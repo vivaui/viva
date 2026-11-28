@@ -136,19 +136,19 @@ func TestCarouselDeterministicStreamAndNoRepeatedPaintAllocations(t *testing.T) 
 // The carousel region moves one slide with the arrows and to the ends with
 // Home/End, without wrapping.
 func TestCarouselStepForKey(t *testing.T) {
-	if next, ok := CarouselStepForKey(gfx.KeyRight, 0, 3, LTR); !ok || next != 1 {
+	if next, ok := CarouselStepForKey(gfx.KeyRight, 0, 3, CarouselHorizontal, LTR); !ok || next != 1 {
 		t.Fatalf("Right = %v, %v", next, ok)
 	}
-	if next, ok := CarouselStepForKey(gfx.KeyLeft, 0, 3, LTR); !ok || next != 0 {
+	if next, ok := CarouselStepForKey(gfx.KeyLeft, 0, 3, CarouselHorizontal, LTR); !ok || next != 0 {
 		t.Fatalf("Left at start = %v, %v", next, ok)
 	}
-	if next, ok := CarouselStepForKey(gfx.KeyEnd, 0, 3, LTR); !ok || next != 2 {
+	if next, ok := CarouselStepForKey(gfx.KeyEnd, 0, 3, CarouselHorizontal, LTR); !ok || next != 2 {
 		t.Fatalf("End = %v, %v", next, ok)
 	}
-	if next, ok := CarouselStepForKey(gfx.KeyHome, 2, 3, LTR); !ok || next != 0 {
+	if next, ok := CarouselStepForKey(gfx.KeyHome, 2, 3, CarouselHorizontal, LTR); !ok || next != 0 {
 		t.Fatalf("Home = %v, %v", next, ok)
 	}
-	if _, ok := CarouselStepForKey(gfx.KeyEnter, 0, 3, LTR); ok {
+	if _, ok := CarouselStepForKey(gfx.KeyEnter, 0, 3, CarouselHorizontal, LTR); ok {
 		t.Fatal("Enter is not a carousel movement")
 	}
 }
@@ -156,28 +156,38 @@ func TestCarouselStepForKey(t *testing.T) {
 // An RTL carousel reads right to left: Left shows the next slide and Right the
 // previous one, while the vertical keys and the ends keep their meaning.
 func TestCarouselStepForKeyFollowsTheReadingDirection(t *testing.T) {
-	if next, ok := CarouselStepForKey(gfx.KeyLeft, 1, 3, RTL); !ok || next != 2 {
+	if next, ok := CarouselStepForKey(gfx.KeyLeft, 1, 3, CarouselHorizontal, RTL); !ok || next != 2 {
 		t.Fatalf("RTL Left = %v, %v", next, ok)
 	}
-	if next, ok := CarouselStepForKey(gfx.KeyRight, 1, 3, RTL); !ok || next != 0 {
+	if next, ok := CarouselStepForKey(gfx.KeyRight, 1, 3, CarouselHorizontal, RTL); !ok || next != 0 {
 		t.Fatalf("RTL Right = %v, %v", next, ok)
 	}
-	if next, ok := CarouselStepForKey(gfx.KeyLeft, 2, 3, RTL); !ok || next != 2 {
+	if next, ok := CarouselStepForKey(gfx.KeyLeft, 2, 3, CarouselHorizontal, RTL); !ok || next != 2 {
 		t.Fatalf("RTL Left at the last slide = %v, %v", next, ok)
 	}
-	if next, ok := CarouselStepForKey(gfx.KeyRight, 0, 3, RTL); !ok || next != 0 {
+	if next, ok := CarouselStepForKey(gfx.KeyRight, 0, 3, CarouselHorizontal, RTL); !ok || next != 0 {
 		t.Fatalf("RTL Right at the first slide = %v, %v", next, ok)
 	}
-	if next, ok := CarouselStepForKey(gfx.KeyUp, 1, 3, RTL); !ok || next != 0 {
+	if next, ok := CarouselStepForKey(gfx.KeyUp, 1, 3, CarouselHorizontal, RTL); !ok || next != 0 {
 		t.Fatalf("RTL Up = %v, %v", next, ok)
 	}
-	if next, ok := CarouselStepForKey(gfx.KeyDown, 1, 3, RTL); !ok || next != 2 {
+	if next, ok := CarouselStepForKey(gfx.KeyDown, 1, 3, CarouselHorizontal, RTL); !ok || next != 2 {
 		t.Fatalf("RTL Down = %v, %v", next, ok)
 	}
-	if next, ok := CarouselStepForKey(gfx.KeyHome, 2, 3, RTL); !ok || next != 0 {
+	if next, ok := CarouselStepForKey(gfx.KeyHome, 2, 3, CarouselHorizontal, RTL); !ok || next != 0 {
 		t.Fatalf("RTL Home = %v, %v", next, ok)
 	}
-	if next, ok := CarouselStepForKey(gfx.KeyEnd, 0, 3, RTL); !ok || next != 2 {
+	if next, ok := CarouselStepForKey(gfx.KeyEnd, 0, 3, CarouselHorizontal, RTL); !ok || next != 2 {
 		t.Fatalf("RTL End = %v, %v", next, ok)
+	}
+	// A vertical carousel ignores the direction: Left and Right keep the previous
+	// and next meaning whichever direction the caller passes.
+	for _, direction := range []Direction{LTR, RTL} {
+		if next, ok := CarouselStepForKey(gfx.KeyLeft, 1, 3, CarouselVertical, direction); !ok || next != 0 {
+			t.Fatalf("vertical %v Left = %v, %v", direction, next, ok)
+		}
+		if next, ok := CarouselStepForKey(gfx.KeyRight, 1, 3, CarouselVertical, direction); !ok || next != 2 {
+			t.Fatalf("vertical %v Right = %v, %v", direction, next, ok)
+		}
 	}
 }

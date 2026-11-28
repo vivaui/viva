@@ -119,19 +119,22 @@ func (carousel Carousel) Label(label string) Carousel {
 }
 
 // CarouselStepForKey is the carousel region's keyboard movement: Left/Up go to
-// the previous slide, Right/Down to the next, and Home/End to the ends. Left
-// and Right follow the reading direction, as the framework's other horizontal
-// roving keys do (TabsKeyDown, CalendarFocusForKey): an RTL carousel reads
-// Left as the next slide and Right as the previous one. The caller owns the
-// index and does not move past either end.
-func CarouselStepForKey(key gfx.Key, index, count int, direction Direction) (int, bool) {
+// the previous slide, Right/Down to the next, and Home/End to the ends. In a
+// horizontal carousel Left and Right follow the reading direction, as the
+// framework's other horizontal roving keys do (TabsKeyDown, CalendarFocusForKey):
+// an RTL carousel reads Left as the next slide and Right as the previous one. A
+// vertical carousel ignores the direction, as Carousel.Direction says, so its
+// Left and Right keep the previous and next meaning. The caller owns the index
+// and does not move past either end.
+func CarouselStepForKey(key gfx.Key, index, count int, orientation CarouselOrientation, direction Direction) (int, bool) {
 	if count <= 0 || index < 0 || index >= count {
 		return index, false
 	}
+	rtl := direction.IsRTL() && orientation == CarouselHorizontal
 	switch key {
 	case gfx.KeyLeft:
 		step := -1
-		if direction.IsRTL() {
+		if rtl {
 			step = 1
 		}
 		if next := index + step; next >= 0 && next < count {
@@ -140,7 +143,7 @@ func CarouselStepForKey(key gfx.Key, index, count int, direction Direction) (int
 		return index, true
 	case gfx.KeyRight:
 		step := 1
-		if direction.IsRTL() {
+		if rtl {
 			step = -1
 		}
 		if next := index + step; next >= 0 && next < count {
