@@ -87,8 +87,9 @@ func (f *Frame) measure(axis int) {
 			n.TextDecor &^= textTruncated
 			first := int32(len(f.Lines))
 			// An empty text has no line at all, as WrapLines gives it none; anything
-			// else that fits is one line and needs no breaking.
-			if n.Text != "" && n.Natural <= n.Rect.Width-n.PadX() && strings.IndexByte(n.Text, '\n') < 0 {
+			// else that fits is one line and needs no breaking. The width it needs is
+			// summed as its preferred width was, so a text given exactly that fits.
+			if n.Text != "" && n.Natural+n.PadX() <= n.Rect.Width && strings.IndexByte(n.Text, '\n') < 0 {
 				f.Lines = append(f.Lines, n.Text)
 			} else {
 				f.Lines = f.wrapText(f.Lines, n)
@@ -378,6 +379,15 @@ func shrinksToRoom(n *Node, extra *Extra) bool {
 	return breaksAnywhere(n, extra) && n.Size[AxisX].Kind == dimAuto && n.Flags&flagBasis == 0
 }
 
+// roundingSlack is the most that summing terms sizes of a container of the given
+// size can be off by in float32: two ulps of the size for each term, the insets and
+// gaps included. It is far below a device pixel, so a shortfall within it is never a
+// real lack of room.
+func roundingSlack(size float32, terms int) float32 {
+	const ulp = 1.0 / (1 << 23) // the float32 machine epsilon
+	return float32(2*(terms+3)) * ulp * max(size, 1)
+}
+
 func offset(align Align, free float32) float32 {
 	switch align {
 	case Center:
@@ -455,6 +465,13 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 			room = max(avail, baseSum+frozenSize+fixed)
 		}
 		free := room - frozenSize - baseSum - fixed
+		if free < 0 && -free <= roundingSlack(room, count) {
+			// A container placed at the size it measured sums the same sizes again here,
+			// in another order, and float32 can leave it a few ulps short. That is
+			// rounding, not a lack of room: taking it from a child would cut a text that
+			// fits exactly down to an ellipsis.
+			free = 0
+		}
 		var violation float32
 		for c := First; c != stop; c = f.Nodes[c].Next {
 			child := &f.Nodes[c]
