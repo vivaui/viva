@@ -97,6 +97,11 @@ jobs:
       # it, and a symbol that needs one usually needs a typed one instead.
       - name: API discipline
         run: go run ./tools/apicheck ./ui ./components ./app ./gfx
+      # Nothing keeps the framework busy while an application is idle: no ticker,
+      # no file access while painting, no frame asked for forever. A line that
+      # needs one says why with //appaudit:allow.
+      - name: Idle and window-thread audit
+        run: go run ./tools/appaudit ./...
 
   # The attribute rules (ADR 0089 stage 3) exist only in the dev build: they
   # report a generic attribute that an element cannot use instead of letting it
