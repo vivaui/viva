@@ -148,4 +148,5 @@ type fieldEntry struct {
 	field *Field
 	box   int32                              // the field's element, for routing inside a wheel panel
 	key   func(gfx.KeyEvent) gfx.EventResult // Box.OnKey, while this field has the keyboard
+	paste func(string) bool                  // Box.OnPaste, offered every paste into this field
 }

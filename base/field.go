@@ -313,6 +313,69 @@ func (b Box) OnKey(handler func(gfx.KeyEvent) gfx.EventResult) Box {
 	panic("ui: OnKey must be chained on a TextField")
 }
 
+// OnPaste gives a TextField or a TextArea a look at every paste into it before
+// the field takes it, from the keyboard, the edit menu or the system's menu.
+// The handler gets the text the paste would insert (a TextField's with its
+// lines folded into one), or nothing when the clipboard holds something else,
+// such as a picture or the files a file manager copied.
+// Returning true takes the paste and leaves the field as it was; returning
+// false lets the text paste as usual. A chat box uses it to attach what was
+// copied:
+//
+//	prompt := ui.TextArea(c, &m.prompt, "Message", "").Height(80)
+//	prompt.OnPaste(func(text string) bool {
+//		if files, err := app.ClipboardFiles(); err == nil {
+//			m.attach(files...)
+//			return true
+//		}
+//		if text != "" {
+//			return false
+//		}
+//		if png, err := app.ClipboardImagePNG(); err == nil {
+//			m.attachPicture(png)
+//			return true
+//		}
+//		return false
+//	})
+//
+// Ask for the files first: most file managers put the file names on the
+// clipboard as text too. A cut is not a paste and is not offered.
+//
+// Not inside a Memo, whose copied fields are not declared.
+func (b Box) OnPaste(handler func(text string) bool) Box {
+	n := b.N()
+	if n.Kind != kindInput && n.Kind != kindTextarea {
+		panic("ui: OnPaste is for a TextField or a TextArea")
+	}
+	if handler == nil {
+		panic("ui: OnPaste needs a handler")
+	}
+	if b.f.memoDepth > 0 {
+		panic("ui: OnPaste in a Memo: a copied field is not declared, so its handler would disappear; declare it outside the Memo")
+	}
+	p := b.f.page
+	if p == nil {
+		panic("ui: OnPaste is for a field of a page")
+	}
+	for i := len(p.fields) - 1; i >= 0; i-- {
+		if p.fields[i].ID == n.ID {
+			p.fields[i].paste = handler
+			return b
+		}
+	}
+	panic("ui: OnPaste must be chained on a TextField or a TextArea")
+}
+
+// fieldPaste is the Box.OnPaste handler of the field id, or nil.
+func (p *Page) fieldPaste(id gfx.ID) func(string) bool {
+	for i := len(p.fields) - 1; i >= 0; i-- {
+		if p.fields[i].ID == id {
+			return p.fields[i].paste
+		}
+	}
+	return nil
+}
+
 // Fields answers Config.TextInput for the fields: the platform asks which editor
 // belongs to the focused control, and gets the one of the field declared with that
 // identity.

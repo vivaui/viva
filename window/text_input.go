@@ -238,6 +238,18 @@ type TextInput struct {
 	// while native editing continues. It combines with the declaration on the
 	// focused Canvas hit.
 	HideNativeOverlays bool
+	// Paste, when set, is offered every paste into the field before the field
+	// takes it, whether the keyboard, a menu or the system asked for it: text
+	// is what the paste would insert (a single-line field's with its lines
+	// folded into one), or empty when the clipboard holds no text (a
+	// TextPasteNoText). Returning true takes the paste: neither Editor
+	// nor OnEvent sees it, the field stays as it was and the window paints
+	// again, so a chat box can attach the files or the picture on the
+	// clipboard (ClipboardFiles, ClipboardImagePNG) rather than paste their
+	// names. Returning false lets the paste go on as usual. A cut, which
+	// arrives as a paste of nothing over the selection, is not offered. It
+	// runs on the window's thread, between paints.
+	Paste func(text string) bool
 }
 
 // Apply routes one native text event into editor. The event kinds and commands are

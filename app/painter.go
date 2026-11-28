@@ -1628,6 +1628,15 @@ func (painter *painter) applyTextEvent(event platform.TextEvent) (platform.TextS
 			return painter.nativeText.State, nil
 		}
 	}
+	if active.Paste != nil && !explicit &&
+		(event.Kind == platform.TextPasteNoText || event.Kind == platform.TextPaste && appEvent.Text != "") &&
+		active.Paste(appEvent.Text) {
+		// The field took the paste itself: what it shows has not changed, but
+		// what it took may change the page, so the window paints again.
+		native := painter.nativeText.State
+		native.Redraw = true
+		return native, nil
+	}
 	if !explicit && !painter.nativeText.Multiline && !painter.nativeText.Terminal &&
 		event.Kind == platform.TextCommandEvent &&
 		(event.Command == platform.TextInsertNewline || event.Command == platform.TextInsertLineBreak) {
