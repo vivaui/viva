@@ -48,7 +48,7 @@ Opt-in page packages live under `ui/<name>` (`ui/codeeditor`, `ui/textview`, `ui
 `ui/calendar`, `ui/carousel`, `ui/markdown`, `ui/columnresize`,
 `ui/avatareditor`, `ui/reordergrid`, `ui/avatar`, `ui/attachment`,
 `ui/message`, `ui/messagescroller`, `ui/command`, `ui/menubar`,
-`ui/navigationmenu`, `ui/hovercard`, `ui/image`, `ui/aspectratio`,
+`ui/navigationmenu`, `ui/hovercard`, `ui/image`, `ui/video`, `ui/aspectratio`,
 `ui/skeleton`, `ui/inputgroup`, `ui/inputotp`, `ui/questionnaire`,
 `ui/metriccard`, `ui/marker`, `ui/sidebar`, `ui/buttongroup`,
 `ui/togglegroup`, `ui/multiselect`,

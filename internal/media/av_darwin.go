@@ -113,11 +113,11 @@ func (e *avEngine) open(s Source) error {
 }
 
 // watch polls the player while it is loading, playing or seeking, and parks
-// when idle (paused after its first frame, ended without looping, or failed)
-// until Play, Seek or SetLoop wakes it.
+// without an active timer when idle (paused after its first frame, ended
+// without looping, or failed) until Play, Seek or SetLoop wakes it.
 func (e *avEngine) watch() {
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
+	timer := time.NewTimer(10 * time.Millisecond)
+	defer timer.Stop()
 	active := true
 	for {
 		if active {
@@ -125,7 +125,13 @@ func (e *avEngine) watch() {
 			case <-e.stop:
 				return
 			case <-e.poke:
-			case <-ticker.C:
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+			case <-timer.C:
 			}
 		} else {
 			select {
@@ -136,6 +142,9 @@ func (e *avEngine) watch() {
 		}
 		wake, keepActive := e.observe()
 		active = keepActive
+		if active {
+			timer.Reset(10 * time.Millisecond)
+		}
 		if wake {
 			e.wakeWindow()
 		}
