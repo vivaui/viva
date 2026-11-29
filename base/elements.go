@@ -329,9 +329,12 @@ func textFieldOf[T TextValue](c C, Value T, Label, placeholder string, Base bool
 func TextArea[T TextValue](c C, Value T, Label, placeholder string, opts ...Option) Box {
 	p := c.page
 	field, id := namedFieldOf(p, pkArea, Value, namedBy("TextArea", opts))
-	maxRunes, _ := limitsOf(opts)
+	maxRunes, count := limitsOf(opts)
 	field.limit(maxRunes)
 	b := c.f.FieldArea(field, id, Label, placeholder)
+	if count {
+		WidgetsOf(c.f).textareas[b.N().Aux].Count = field.countText()
+	}
 	c.f.bindField(b, field)
 	if p.areaKey == nil {
 		p.keyRoute, p.areaKey = (*Page).RouteKey, (*Field).Key // Up and Down by row

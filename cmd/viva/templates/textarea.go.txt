@@ -62,7 +62,7 @@ func paintTextareaContent(canvas *gfx.Canvas, theme gfx.Theme, bounds, area gfx.
 		return
 	}
 	top := min(max(snapshot.InsetTop, 0), max(area.Height, 0))
-	content := gfx.Rect{X: area.X, Y: area.Y + top, Width: textareaMax(0, area.Width-snapshot.InsetRight), Height: textareaMax(0, area.Height-top-snapshot.InsetBottom)}
+	content := gfx.Rect{X: area.X, Y: area.Y + top, Width: textareaMax(0, area.Width-snapshot.InsetRight), Height: textareaMax(0, area.Height-top-snapshot.BottomInset(theme))}
 	// A Secure box shows what its Value is, as bullets: DisplayValue is not its.
 	display := snapshot.DisplayValue
 	if display == "" || snapshot.Secure {
@@ -74,6 +74,16 @@ func paintTextareaContent(canvas *gfx.Canvas, theme gfx.Theme, bounds, area gfx.
 	}
 	if !snapshot.NativeEditing {
 		textareaPaintRows(canvas, theme, content, display, snapshot.Placeholder, snapshot, focused)
+	}
+	if snapshot.Count != "" {
+		// The count of a single-line field is its end addon's text; this is the
+		// same words in the same style, on the row kept for it under the text.
+		color := theme.MutedForeground
+		if snapshot.Disabled {
+			color.Alpha *= 0.50
+		}
+		row := gfx.Rect{X: content.X, Y: content.Y + content.Height, Width: content.Width, Height: base.TextareaCountRow(theme)}
+		canvas.LabelAligned(snapshot.Count, row, gfx.TextStyle{Size: theme.Metrics.FontSizeM, Weight: gfx.WeightMedium, Color: color}, gfx.AlignEnd)
 	}
 	if !snapshot.ID.IsZero() {
 		options := gfx.HitOptions{
