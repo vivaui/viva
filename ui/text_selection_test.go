@@ -517,3 +517,25 @@ func TestTextSelectionAreaDoublePressAtALineEndPicksItsLastWord(t *testing.T) {
 		t.Fatalf("a double press past a line's end copied %q", got)
 	}
 }
+
+// Shift with a press after a double press extends by words, keeping the first one whole.
+func TestTextSelectionAreaShiftPressAfterAWordExtendsByWords(t *testing.T) {
+	line := "connection refused by peer"
+	s := openSelectable(t, func(c ui.C) { ui.Text(c, line) })
+	r := s.text(line)
+	y := r.Y + r.Height/2
+	inside := func(word string) float32 {
+		from := strings.Index(line, word)
+		before, through := s.width(line, line[:from]), s.width(line, line[:from+len(word)])
+		return r.X + before + (through-before)/2
+	}
+	s.must(s.driver.ClickCount(inside("refused"), y, 2))
+	s.must(s.driver.Paint())
+	s.must(s.driver.KeyDown(gfx.KeyShiftLeft, ""))
+	s.must(s.driver.Click(inside("peer"), y))
+	s.must(s.driver.KeyUp(gfx.KeyShiftLeft, ""))
+	s.must(s.driver.Paint())
+	if got := s.copied(); got != "refused by peer" {
+		t.Fatalf("a Shift press after a double press copied %q", got)
+	}
+}

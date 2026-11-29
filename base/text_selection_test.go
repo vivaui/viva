@@ -423,3 +423,34 @@ func TestTextSelectionPointerStaysByCharacter(t *testing.T) {
 		t.Fatalf("a Shift press extended %+v", selection)
 	}
 }
+
+// Shift with a press after a double or triple press extends by words or lines and
+// keeps the picked one whole, on either side of it.
+func TestTextSelectionPointerWithTextShiftPressExtendsByTheUnitPicked(t *testing.T) {
+	var selection TextSelection
+	copied := func() string { return selection.Text(len(unitSelectionTexts), "\n", unitSelectedText) }
+	beta := strings.Index(unitSelectionTexts[0], "beta_two") + 3
+	selection.PointerWithText(unitPress(float32(beta), 1, 2, 0), unitSelectionAt, unitSurfaceText)
+	selection.PointerWithText(selectRelease(float32(beta), 1), unitSelectionAt, unitSurfaceText)
+
+	gamma := strings.Index(unitSelectionTexts[0], "gamma") + 2
+	selection.PointerWithText(unitPress(float32(gamma), 1, 1, gfx.ModifierShift), unitSelectionAt, unitSurfaceText)
+	selection.PointerWithText(selectRelease(float32(gamma), 1), unitSelectionAt, unitSurfaceText)
+	if got := copied(); got != "beta_two 中文测试\ngamma" {
+		t.Fatalf("shift press after the word copied %q", got)
+	}
+
+	selection.PointerWithText(unitPress(2, 1, 1, gfx.ModifierShift), unitSelectionAt, unitSurfaceText)
+	selection.PointerWithText(selectRelease(2, 1), unitSelectionAt, unitSurfaceText)
+	if got := copied(); got != "alpha beta_two" {
+		t.Fatalf("shift press before the word copied %q", got)
+	}
+
+	selection.PointerWithText(unitPress(float32(gamma), 1, 3, 0), unitSelectionAt, unitSurfaceText)
+	selection.PointerWithText(selectRelease(float32(gamma), 1), unitSelectionAt, unitSurfaceText)
+	selection.PointerWithText(unitPress(3, 11, 1, gfx.ModifierShift), unitSelectionAt, unitSurfaceText)
+	selection.PointerWithText(selectRelease(3, 11), unitSelectionAt, unitSurfaceText)
+	if got := copied(); got != "gamma delta\nsecond surface line\n" {
+		t.Fatalf("shift press after the line copied %q", got)
+	}
+}

@@ -203,11 +203,12 @@ func (selection *TextSelection) pointer(
 		if textOf == nil {
 			clicks = 1
 		}
+		shift := event.Modifiers&gfx.ModifierShift != 0
 		value := ""
-		if clicks > 1 {
+		if textOf != nil && (clicks > 1 || shift) {
 			value = textOf(place.Surface)
 		}
-		selection.press(place, clicks, event.Modifiers&gfx.ModifierShift != 0, value)
+		selection.press(place, clicks, shift, value)
 		return TextSelectionResult{Handled: true, Changed: true}
 	case gfx.PointerMove:
 		if !selection.dragging || !event.Captured {
@@ -254,9 +255,16 @@ func selectUnitForClicks(clicks int) selectUnit {
 // press begins a selection at a place for a primary press of clicks clicks:
 // a character for one, the word around it for two, the logical line for more.
 // value is the text of the place's surface, read only for two clicks or more.
-// A single press with shift extends the selection, or from the last press if
-// that selected nothing, instead of beginning a new one.
+// A single press with shift extends the selection instead of beginning a new
+// one: by the unit the selection was picked by, keeping that word or line
+// whole, as double and triple presses do in other text, or by character from
+// the last press if that selected nothing. value is also read for such a press.
 func (selection *TextSelection) press(place TextPoint, clicks int, shift bool, value string) {
+	if shift && clicks == 1 && selection.unit != unitChar && !selection.Empty() {
+		selection.dragging = true
+		selection.extend(place, value)
+		return
+	}
 	if shift && clicks == 1 && (selection.hasAnchor || !selection.Empty()) {
 		anchor := selection.Anchor
 		if selection.Empty() {
