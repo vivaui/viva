@@ -91,6 +91,9 @@ func browserCopyCut(input platform.TextInput, action byte) (string, platform.Tex
 	if !input.CopyOverride {
 		return "", platform.TextEvent{}, false
 	}
+	if action == 'x' && !input.CutAllowed() {
+		return "", platform.TextEvent{}, true
+	}
 	var copied string
 	edit, _, _ := platform.TextClipboardEvent(input.ClipboardState(action), input.Secure, action, nil, func(value string) error {
 		copied = value

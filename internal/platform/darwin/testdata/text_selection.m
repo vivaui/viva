@@ -453,7 +453,7 @@ int main(void) {
         [view beginComposition];
         assert([view performKeyEquivalent:keyEvent(@"a", NSEventModifierFlagCommand)]);
         assert(selectContext->discards == 1);
-        assert(view->editEvents == 2 && view->lastCommand == GO_TEXT_SELECT_ALL);
+        assert(view->editEvents == 3 && view->cancelEvents == 1 && view->lastCommand == GO_TEXT_SELECT_ALL);
         view->recordingContext = nil;
         [selectContext release];
         [view endComposition];
@@ -797,9 +797,18 @@ int main(void) {
         // though the native primary selection is collapsed.
         [view setCopyOverride:@"bc\n  " enabled:YES];
         NSUInteger previousCopies = copyRequests;
+        vivaTestCutAllowed = 0;
+        [board clearContents];
+        [board setString:@"sentinel" forType:NSPasteboardTypeString];
+        NSRange refusedSelection = view.selectedRange;
+        [view cut:nil];
+        assert(view->editEvents == clipboardEdits && copyRequests == previousCopies);
+        assert(NSEqualRanges(view.selectedRange, refusedSelection));
+        assert([[board stringForType:NSPasteboardTypeString] isEqualToString:@"sentinel"]);
         [view copy:nil];
         assert(copyRequests == previousCopies + 1);
         assert([[board stringForType:NSPasteboardTypeString] isEqualToString:@"bc\n  "]);
+        vivaTestCutAllowed = 1;
         [view cut:nil];
         assert(copyRequests == previousCopies + 2);
         assert(view->editEvents == clipboardEdits + 1 && view->lastKind == VIVA_TEXT_PASTE &&
@@ -818,6 +827,19 @@ int main(void) {
         assert([[board stringForType:NSPasteboardTypeString] isEqualToString:@"keep"]);
         assert(view->editEvents == clipboardEdits + 1);
         [view setCopyOverride:nil enabled:NO];
+
+        [view resetText:@"preedit"];
+        view->recordEdits = YES;
+        [view selectTextRange:NSMakeRange(0, 3)];
+        [view beginComposition];
+        [board clearContents];
+        [board setString:@"keep" forType:NSPasteboardTypeString];
+        NSUInteger preeditEdits = view->editEvents;
+        NSRange preeditSelection = view.selectedRange;
+        [view cut:nil];
+        assert(view->editEvents == preeditEdits && NSEqualRanges(view.selectedRange, preeditSelection));
+        assert([[board stringForType:NSPasteboardTypeString] isEqualToString:@"keep"]);
+        [view endComposition];
 
         // Paste inserts the pasteboard text; the case of the key does not matter.
         [board clearContents];

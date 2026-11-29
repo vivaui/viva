@@ -211,6 +211,9 @@ func (state *windowState) textKey(first, second uintptr, mods input.Modifiers) b
 			return state.window == window && state.textEnabled && state.textRevision == revision &&
 				state.textInput.CopyOverride == input.CopyOverride && state.textInput.CopyRectangular == input.CopyRectangular
 		}
+		if action == 'x' && (!input.CutAllowed() || !current()) {
+			return true
+		}
 		clipboard := input.ClipboardState(action)
 		if !current() {
 			return true

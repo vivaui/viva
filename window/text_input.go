@@ -189,6 +189,9 @@ type TextInput struct {
 	// It does not alter the editor's selection or evaluate CopyText during paint.
 	CopyRectangular bool
 	CopyText        func() string
+	// CanCut optionally vetoes Cut before clipboard I/O or a delete event.
+	// It must only inspect the current selection; Copy remains available.
+	CanCut func() bool
 	// AltSendsEscape asks printable Alt/Option chords on a terminal to arrive as
 	// raw key events with the unmodified character in KeyEvent.Text. Terminal
 	// encoders can then send the conventional Escape-prefixed Meta sequence.

@@ -13,6 +13,9 @@ package darwin
 #include <string.h>
 #include "native.h"
 
+extern int vivaCanCut(uintptr_t callbackHandle, void *view);
+extern unsigned char *vivaCopyText(uintptr_t callbackHandle, void *view, size_t *length);
+
 typedef struct { unsigned long start, length; } tentative_range;
 static int tentative_activations, tentative_deactivations, tentative_discards;
 static int tentative_discard_unmarks;
@@ -136,6 +139,23 @@ static int tentative_marked(void *pointer) {
     memcpy(&marked, (char *)object + ivar_getOffset(field), sizeof(marked));
     return marked != NO;
 }
+static int tentative_can_cut(void *pointer) {
+    id object = (id)pointer;
+    uintptr_t handle;
+    Ivar field = class_getInstanceVariable(object_getClass(object), "_callbackHandle");
+    memcpy(&handle, (char *)object + ivar_getOffset(field), sizeof(handle));
+    return vivaCanCut(handle, pointer);
+}
+static size_t tentative_copy_length(void *pointer) {
+    id object = (id)pointer;
+    uintptr_t handle;
+    Ivar field = class_getInstanceVariable(object_getClass(object), "_callbackHandle");
+    memcpy(&handle, (char *)object + ivar_getOffset(field), sizeof(handle));
+    size_t length = 0;
+    unsigned char *value = vivaCopyText(handle, pointer, &length);
+    free(value);
+    return length;
+}
 static void tentative_destroy(void *view) {
     uintptr_t handle = 0;
     tentative_write((id)view, "_callbackHandle", &handle, sizeof(handle));
@@ -200,9 +220,11 @@ func tentativeBridgeDetach(view unsafe.Pointer)        { C.tentative_detach(view
 func tentativeBridgeUnmarkOnDiscard(enabled bool) {
 	C.tentative_unmark_on_discard(C.int(boolInt(enabled)))
 }
-func tentativeBridgeText(view unsafe.Pointer) string { return C.GoString(C.tentative_text(view)) }
-func tentativeBridgeMarked(view unsafe.Pointer) bool { return C.tentative_marked(view) != 0 }
-func resetTentativeBridgeCounts()                    { C.tentative_reset_counts() }
+func tentativeBridgeText(view unsafe.Pointer) string    { return C.GoString(C.tentative_text(view)) }
+func tentativeBridgeMarked(view unsafe.Pointer) bool    { return C.tentative_marked(view) != 0 }
+func tentativeBridgeCanCut(view unsafe.Pointer) bool    { return C.tentative_can_cut(view) != 0 }
+func tentativeBridgeCopyLength(view unsafe.Pointer) int { return int(C.tentative_copy_length(view)) }
+func resetTentativeBridgeCounts()                       { C.tentative_reset_counts() }
 func tentativeBridgeCounts() (int, int, int) {
 	return int(C.tentative_activate_count()), int(C.tentative_deactivate_count()), int(C.tentative_discard_count())
 }

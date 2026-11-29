@@ -21,6 +21,7 @@ type textInputHost struct {
 	mirror           *accessibilityMirror
 	active           *accessibilityDOMNode
 	input            TextInput
+	inputRevision    uint64
 	composing        bool
 	syncing          bool
 	suppressInput    string
@@ -96,6 +97,7 @@ func (host *textInputHost) unbind(node *accessibilityDOMNode) {
 }
 
 func (host *textInputHost) sync(id gfx.ID, input *TextInput, onChange func()) {
+	host.inputRevision++
 	host.onChange = onChange
 	if id.IsZero() || input == nil {
 		host.deactivate(true)
@@ -130,6 +132,7 @@ func (host *textInputHost) deactivate(focusRoot bool) {
 	if host.active == nil {
 		return
 	}
+	host.inputRevision++
 	node := host.active
 	host.syncing = true
 	node.element.Set("value", host.input.State.Value)
@@ -257,6 +260,13 @@ func (host *textInputHost) cutEvent(node *accessibilityDOMNode, event js.Value) 
 }
 
 func (host *textInputHost) copyCutEvent(node *accessibilityDOMNode, event js.Value, action byte) {
+	if action == 'x' && host.active == node {
+		before, revision := host.input, host.inputRevision
+		if !before.CutAllowed() || host.active != node || host.inputRevision != revision || host.input.State != before.State {
+			event.Call("preventDefault")
+			return
+		}
+	}
 	if host.syncing || host.active != node || host.composing || !host.input.CopyOverride && !host.input.Secure {
 		return
 	}
@@ -268,7 +278,11 @@ func (host *textInputHost) copyCutEvent(node *accessibilityDOMNode, event js.Val
 	if data.IsUndefined() || data.IsNull() {
 		return
 	}
+	before, revision := host.input.State, host.inputRevision
 	value, edit, _ := browserCopyCut(host.input, action)
+	if action == 'x' && (host.active != node || host.inputRevision != revision || host.input.State != before) {
+		return
+	}
 	if value == "" {
 		return
 	}

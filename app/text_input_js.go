@@ -15,12 +15,42 @@ func webTextInput(provider TextInputProvider) web.TextInputProvider {
 		return nil
 	}
 	var active *TextInput
-	native := platform.TextInput{
+	var revision uint64
+	var native platform.TextInput
+	native = platform.TextInput{
 		CopyText: func() string {
-			if active == nil || active.CopyText == nil {
+			owner := active
+			if owner == nil || owner.CopyText == nil {
 				return ""
 			}
-			return active.CopyText()
+			before, epoch, editor := native.State, revision, owner.Editor
+			value := owner.CopyText()
+			if active != owner || revision != epoch || native.State != before || owner.Editor != editor {
+				return ""
+			}
+			return value
+		},
+		CanCut: func() bool {
+			owner := active
+			if owner == nil {
+				return false
+			}
+			if owner.CanCut == nil {
+				return true
+			}
+			before, epoch, editor := native.State, revision, owner.Editor
+			ownerState := platformTextState(owner.State)
+			if editor != nil {
+				ownerState = platform.EditorState(editor)
+			}
+			allowed := owner.CanCut()
+			if !allowed || active != owner || revision != epoch || native.State != before || owner.Editor != editor {
+				return false
+			}
+			if editor != nil {
+				return platform.EditorState(editor) == ownerState
+			}
+			return platformTextState(owner.State) == ownerState
 		},
 		OnEvent: func(event platform.TextEvent) (platform.TextState, error) {
 			if active == nil {
@@ -38,6 +68,7 @@ func webTextInput(provider TextInputProvider) web.TextInputProvider {
 		},
 	}
 	return func(context web.TextInputContext) *platform.TextInput {
+		revision++
 		active = provider(TextInputContext{
 			ID: context.ID, Bounds: context.Bounds, Multiline: context.Multiline,
 			Layer: context.Layer, ReadOnly: context.ReadOnly, Secure: context.Secure,

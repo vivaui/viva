@@ -181,14 +181,15 @@ type runState struct {
 	redrawHandler   platform.RedrawHandler
 	// framePresented tells the runtime a frame it handed over is on the screen,
 	// so a present-paced frame clock asks for the next one only then.
-	framePresented  func()
-	closeHandler    CloseRequestHandler
-	textHandler     TextHandler
-	textState       TextState
-	textInput       TextInput
-	textInputActive bool
-	textEventRedraw bool
-	textComposition *nativeTextComposition
+	framePresented    func()
+	closeHandler      CloseRequestHandler
+	textHandler       TextHandler
+	textState         TextState
+	textInput         TextInput
+	textInputActive   bool
+	textInputRevision uint64
+	textEventRedraw   bool
+	textComposition   *nativeTextComposition
 	// web hosts the pages of the window when the application asked for any.
 	web            *webState
 	webReady       func()
@@ -281,6 +282,7 @@ func (window *nativeWindow) MoveTo(origin gfx.Point) {
 }
 
 func (state *runState) setTextInput(input *TextInput) {
+	state.textInputRevision++
 	keepComposition := state.textComposition != nil && input != nil && input.State.TentativeComposition && state.textInputKeepsComposition(input)
 	if input == nil {
 		state.textHandler = nil

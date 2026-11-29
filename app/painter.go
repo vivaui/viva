@@ -165,6 +165,7 @@ type painter struct {
 	// textMenuAt is the press that asked for the menu, until it is taken.
 	textMenuAt     *pointToMenu
 	clipboardText  func() string
+	canCut         func() bool
 	setCursor      func(Cursor) error
 	setCursorImage func(*gfx.CursorImage) error
 	// cursorImage is the picture shown while cursor is CursorImage.
@@ -221,6 +222,16 @@ func newPainterWithClock(canvas *gfx.Canvas, config *Config, clock func() time.D
 			return ""
 		}
 		return value
+	}
+	painter.canCut = func() bool {
+		active := painter.activeText
+		if active == nil || active.CanCut == nil {
+			return true
+		}
+		epoch, before := painter.textEpoch, painter.nativeText.State
+		allowed := active.CanCut()
+		return allowed && painter.activeText == active && painter.textEpoch == epoch && painter.nativeText.State == before &&
+			active.State.Value == before.Value && platformTextState(active.State).Selection == before.Selection
 	}
 	painter.customTitlebar = config.WindowMode == WindowCustomTitlebar
 	if painter.customTitlebar {
@@ -1664,6 +1675,7 @@ func (painter *painter) syncTextInput() platform.TextInputUpdate {
 		CopyOverride:       input.CopyOverride,
 		CopyRectangular:    input.CopyRectangular,
 		CopyText:           painter.clipboardText,
+		CanCut:             painter.canCut,
 		HideNativeOverlays: input.HideNativeOverlays || context.HideNativeOverlays,
 		PointerPlacement:   pointerPlacement,
 		Color: platform.Color{

@@ -484,9 +484,25 @@ func (state *linuxTextInput) key(event platform.KeyEvent) (platform.Frame, bool,
 		return frame, true, err
 	}
 	if action := platform.TextClipboardAction(event); action != 0 {
+		before, beforeState, revision := state.input, state.state, state.inputRevision
+		current := func() bool {
+			return state.enabled && state.inputRevision == revision && sameLinuxTextSession(before, state.input) && state.state == beforeState
+		}
+		if action == 'x' {
+			if !before.CutAllowed() || !current() {
+				return platform.Frame{}, true, nil
+			}
+		}
+		clipboardState := state.input.ClipboardState(action)
+		if action == 'x' && !current() {
+			return platform.Frame{}, true, nil
+		}
 		// A clipboard that cannot be read or written leaves the field as it is.
-		clipboard, changed, err := platform.TextClipboardEvent(state.input.ClipboardState(action), state.input.Secure, action, ClipboardText, SetClipboardText)
+		clipboard, changed, err := platform.TextClipboardEvent(clipboardState, state.input.Secure, action, ClipboardText, SetClipboardText)
 		if err != nil || !changed {
+			return platform.Frame{}, true, nil
+		}
+		if action == 'x' && !current() {
 			return platform.Frame{}, true, nil
 		}
 		frame, err := state.textEvent(clipboard)

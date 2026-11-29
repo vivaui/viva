@@ -451,6 +451,67 @@ func TestDarwinTentativeProbeCommandACancelsBeforeSelecting(t *testing.T) {
 	}
 }
 
+func TestDarwinTentativeProbeLegacyCommandACancelsUnmarkingInputMethod(t *testing.T) {
+	probe := newTentativeBridgeProbe(t, "abc", false)
+	tentativeBridgeMark(probe.view, "zhong'wen", 9, 0, 0, 0, false)
+	probe.assertState(t, "abczhong'wen")
+	if !probe.editor.CompositionActive() || probe.editor.CommittedString() != "abc" {
+		t.Fatal("the marked text was committed before Command+A")
+	}
+	tentativeBridgeUnmarkOnDiscard(true)
+	t.Cleanup(func() { tentativeBridgeUnmarkOnDiscard(false) })
+	if !tentativeBridgeCommandA(probe.view) {
+		t.Fatal("native Command+A was not handled")
+	}
+	probe.assertState(t, "abc")
+	if len(probe.events) != 3 || probe.events[1].Kind != TextCancelComposition ||
+		probe.events[2].Kind != TextCommandEvent || probe.events[2].Command != platform.TextSelectAll ||
+		probe.editor.Selection() != (text.Range{Start: 0, End: 3}) || probe.editor.CanUndo() || tentativeBridgeMarked(probe.view) {
+		t.Fatalf("legacy Command+A retained uncommitted pinyin: events=%+v selection=%+v", probe.events, probe.editor.Selection())
+	}
+}
+
+func TestDarwinTentativeProbeCutPreflightRejectsReplacedPolicyWithSameText(t *testing.T) {
+	probe := newTentativeBridgeProbe(t, "abc", false)
+	probe.editor.SetSelection(text.Range{Start: 0, End: 2})
+	input := probe.state.textInput
+	input.State = platform.EditorState(probe.editor)
+	input.CanCut = func() bool {
+		replacement := probe.state.textInput
+		replacement.CanCut = func() bool { return false }
+		if err := presentTextInput(probe.state, probe.view, TextInputUpdate{Changed: true, Input: &replacement}); err != nil {
+			t.Fatal(err)
+		}
+		return true
+	}
+	if err := presentTextInput(probe.state, probe.view, TextInputUpdate{Changed: true, Input: &input}); err != nil {
+		t.Fatal(err)
+	}
+	if tentativeBridgeCanCut(probe.view) {
+		t.Fatal("an old Cut approval survived a replacement input that now vetoes Cut")
+	}
+}
+
+func TestDarwinTentativeProbeCopyTextRejectsReplacedOwnerBeforeClipboardWrite(t *testing.T) {
+	probe := newTentativeBridgeProbe(t, "abc", false)
+	input := probe.state.textInput
+	input.CopyOverride = true
+	input.CopyText = func() string {
+		replacement := probe.state.textInput
+		replacement.Target = gfx.IDFromBits(8)
+		if err := presentTextInput(probe.state, probe.view, TextInputUpdate{Changed: true, Input: &replacement}); err != nil {
+			t.Fatal(err)
+		}
+		return "ab"
+	}
+	if err := presentTextInput(probe.state, probe.view, TextInputUpdate{Changed: true, Input: &input}); err != nil {
+		t.Fatal(err)
+	}
+	if length := tentativeBridgeCopyLength(probe.view); length != 0 {
+		t.Fatalf("old owner copied %d bytes after replacement", length)
+	}
+}
+
 func TestDarwinTentativeProbeCommandAStopsAfterOwnerReplacement(t *testing.T) {
 	probe := newTentativeBridgeProbe(t, "abc", true)
 	tentativeBridgeMark(probe.view, "x", 1, 0, 0, 0, false)
