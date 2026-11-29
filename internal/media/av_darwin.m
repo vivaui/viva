@@ -94,16 +94,22 @@
     atomic_store(&_ended, true);
 }
 
-- (void)dealloc {
+- (void)close {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [_player pause];
-    [_output release];
-    [_item release];
-    [_player release];
+    [_player replaceCurrentItemWithPlayerItem:nil];
     if (_tempPath != nil) {
         [[NSFileManager defaultManager] removeItemAtPath:_tempPath error:NULL];
         [_tempPath release];
+        _tempPath = nil;
     }
+}
+
+- (void)dealloc {
+    [self close];
+    [_output release];
+    [_item release];
+    [_player release];
     [super dealloc];
 }
 
@@ -227,7 +233,9 @@ void viva_media_close(viva_media_engine *engine) {
         return;
     }
     @autoreleasepool {
-        [(VivaMediaEngine *)engine->object release];
+        VivaMediaEngine *me = (VivaMediaEngine *)engine->object;
+        [me close];
+        [me release];
         free(engine);
     }
 }
@@ -237,7 +245,11 @@ int viva_media_status(viva_media_engine *engine) {
         return 0;
     }
     @autoreleasepool {
-        AVPlayerItemStatus status = ((VivaMediaEngine *)engine->object)->_item.status;
+        VivaMediaEngine *me = (VivaMediaEngine *)engine->object;
+        if (me->_player.status == AVPlayerStatusFailed) {
+            return 2;
+        }
+        AVPlayerItemStatus status = me->_item.status;
         switch (status) {
             case AVPlayerItemStatusReadyToPlay:
                 return 1;
@@ -254,7 +266,8 @@ char *viva_media_error(viva_media_engine *engine) {
         return NULL;
     }
     @autoreleasepool {
-        NSError *failure = ((VivaMediaEngine *)engine->object)->_item.error;
+        VivaMediaEngine *me = (VivaMediaEngine *)engine->object;
+        NSError *failure = me->_item.error != nil ? me->_item.error : me->_player.error;
         if (failure == nil) {
             return NULL;
         }

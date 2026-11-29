@@ -41,36 +41,38 @@ type avSlot struct {
 	handle uintptr        // its IOSurface
 	width  int
 	height int
-	id     uint64
 }
 
 // avEngine plays one video with AVFoundation.
 type avEngine struct {
 	engine *C.viva_media_engine
+	id     uint64 // stable texture identity for this engine's renderer layer
 	stop   chan struct{}
 	poke   chan struct{}
 
-	mu      sync.Mutex
-	wake    func()
-	state   State // Loading until the first picture, then Ready
-	failure error
-	loop    bool
-	rate    float64
-	playing bool
-	ended   bool
-	seeking bool
-	seekAt  time.Duration
-	shown   int // the slot showing, -1 before the first picture
-	width   int
-	height  int
-	closed  bool
+	mu            sync.Mutex
+	wake          func()
+	state         State // Loading until the first picture, then Ready
+	failure       error
+	loop          bool
+	rate          float64
+	playing       bool
+	ended         bool
+	seeking       bool
+	seekAt        time.Duration
+	seekNotified  bool
+	readyNotified bool
+	shown         int // the slot showing, -1 before the first picture
+	width         int
+	height        int
+	closed        bool
 
 	slots [frameSlots]avSlot
 }
 
 // Open opens a video with AVFoundation.
 func Open(s Source) (Engine, error) {
-	e := &avEngine{shown: -1, state: Loading, rate: 1}
+	e := &avEngine{id: sharedIDs.Add(1), shown: -1, state: Loading, rate: 1}
 	if err := e.open(s); err != nil {
 		e.release()
 		return nil, err
@@ -164,7 +166,7 @@ func (e *avEngine) observe() (changed bool, active bool) {
 		C.viva_media_clear_ended(e.engine)
 		C.viva_media_seek(e.engine, 0)
 		C.viva_media_play(e.engine, C.double(e.playRate()))
-		e.ended, e.seeking, e.seekAt = false, true, 0
+		e.ended, e.seeking, e.seekAt, e.seekNotified = false, true, 0, false
 		return true, true
 	}
 	if ended != e.ended {
@@ -185,15 +187,30 @@ func (e *avEngine) observe() (changed bool, active bool) {
 	}
 	if e.seeking {
 		if C.viva_media_seek_landed(e.engine) != 0 {
-			changed = true
+			if !e.seekNotified {
+				e.seekNotified = true
+				changed = true
+			}
+			if e.playing && C.viva_media_has_new_frame(e.engine, C.viva_media_position(e.engine)) != 0 {
+				changed = true
+			}
 		}
 		return changed, true
 	}
 	if e.shown < 0 {
-		return true, true
+		if C.viva_media_status(e.engine) == 1 {
+			if !e.readyNotified {
+				e.readyNotified = true
+				changed = true
+			}
+			if C.viva_media_has_new_frame(e.engine, C.viva_media_position(e.engine)) != 0 {
+				changed = true
+			}
+		}
+		return changed, true
 	}
 	if e.playing {
-		if C.viva_media_has_new_frame(e.engine, C.double(e.time())) != 0 {
+		if C.viva_media_has_new_frame(e.engine, C.viva_media_position(e.engine)) != 0 {
 			changed = true
 		}
 		return changed, true
@@ -211,7 +228,7 @@ func (e *avEngine) Frame() (Picture, bool, bool) {
 		return Picture{}, false, false
 	}
 	slot := &e.slots[e.shown]
-	return Picture{Handle: slot.handle, ID: slot.id, W: slot.width, H: slot.height}, changed, true
+	return Picture{Handle: slot.handle, ID: e.id, W: slot.width, H: slot.height}, changed, true
 }
 
 // pull takes the picture due into the next slot. It forces the picture when
@@ -229,12 +246,20 @@ func (e *avEngine) pull() bool {
 		return false
 	}
 	force := C.int(0)
-	if e.seeking || e.shown < 0 {
+	if e.seeking {
+		force = 1
+		e.seeking = false
+		e.seekAt = 0
+		e.seekNotified = false
+	} else if e.shown < 0 {
 		force = 1
 	}
 	var w, h C.int
 	var surface unsafe.Pointer
-	buffer := C.viva_media_copy_frame(e.engine, C.double(e.time()), force, &w, &h, &surface)
+	// Once a seek has landed, query AVPlayer's live currentTime (not the old
+	// seek target): when playing, the clock has already moved past seekAt and
+	// AVPlayerItemVideoOutput drops frames for stale timestamps.
+	buffer := C.viva_media_copy_frame(e.engine, C.viva_media_position(e.engine), force, &w, &h, &surface)
 	if buffer == nil || w <= 0 || h <= 0 {
 		if buffer != nil {
 			C.viva_media_release_frame(buffer)
@@ -246,29 +271,15 @@ func (e *avEngine) pull() bool {
 	if slot.buffer != nil {
 		C.viva_media_release_frame(slot.buffer)
 	}
-	if slot.id == 0 {
-		slot.id = sharedIDs.Add(1)
-	}
 	slot.buffer = buffer
 	slot.handle = uintptr(surface)
 	slot.width, slot.height = int(w), int(h)
 	e.shown = next
 	e.width, e.height = int(w), int(h)
-	e.seeking = false
-	e.seekAt = 0
 	if e.state == Loading {
 		e.state = Ready
 	}
 	return true
-}
-
-// time is the item time frames are read at: the seek target while a seek is
-// landing, the player's clock otherwise.
-func (e *avEngine) time() float64 {
-	if e.seeking {
-		return e.seekAt.Seconds()
-	}
-	return C.viva_media_position(e.engine)
 }
 
 // playRate is the rate Play plays at.
@@ -359,17 +370,17 @@ func (e *avEngine) Size() (int, int) {
 func (e *avEngine) Duration() time.Duration {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	seconds := C.viva_media_duration(e.engine)
+	seconds := float64(C.viva_media_duration(e.engine))
 	return time.Duration(seconds * float64(time.Second))
 }
 
 func (e *avEngine) Position() time.Duration {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.seeking {
+	if e.seeking && C.viva_media_seek_landed(e.engine) == 0 {
 		return e.seekAt
 	}
-	return time.Duration(C.viva_media_position(e.engine) * float64(time.Second))
+	return time.Duration(float64(C.viva_media_position(e.engine)) * float64(time.Second))
 }
 
 func (e *avEngine) Playing() bool {
@@ -388,7 +399,7 @@ func (e *avEngine) Play() {
 		// Play after the end starts over, as the decoder player does.
 		C.viva_media_clear_ended(e.engine)
 		C.viva_media_seek(e.engine, 0)
-		e.ended, e.seeking, e.seekAt = false, true, 0
+		e.ended, e.seeking, e.seekAt, e.seekNotified = false, true, 0, false
 	}
 	e.playing = true
 	C.viva_media_play(e.engine, C.double(e.playRate()))
@@ -419,6 +430,7 @@ func (e *avEngine) Seek(d time.Duration) {
 	e.ended = false
 	e.seeking = true
 	e.seekAt = d
+	e.seekNotified = false
 	C.viva_media_clear_ended(e.engine)
 	C.viva_media_seek(e.engine, C.double(d.Seconds()))
 	e.mu.Unlock()

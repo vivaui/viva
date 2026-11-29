@@ -746,6 +746,7 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
 
 - (BOOL)forceTextureRebuildWithDevice:(id<MTLDevice>)device scale:(CGFloat)scale viewport:(CGSize)viewport {
     _lastScale = 0;
+    _builtHandle = 0;
     return [self rebuildWithDevice:device scale:scale viewport:viewport];
 }
 
@@ -800,7 +801,7 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
         // The surface follows the engine's ring: a slot may show a new pixel
         // buffer each frame, which becomes this layer's texture. The contents
         // of a surface already wrapped change in place and need no rebuild.
-        if (_texture != nil && _builtHandle == _sharedHandle &&
+        if (_texture != nil && _texture.device == device && _builtHandle == _sharedHandle &&
             _textureWidth == _sharedWidth && _textureHeight == _sharedHeight) {
             return YES;
         }
