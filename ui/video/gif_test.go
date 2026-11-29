@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/gif"
 	"io"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -265,5 +266,55 @@ func TestGIFDecoderDimensions(t *testing.T) {
 	}
 	if _, err := NewGIFDecoder(hugeFrame); err == nil {
 		t.Fatal("oversized GIF frame decoded")
+	}
+}
+
+// TestGIFDecoderRejectsAnAnimationOverBudget checks that a header naming more
+// picture memory than the decoder budget is an error, however small the file
+// and its frames are.
+func TestGIFDecoderRejectsAnAnimationOverBudget(t *testing.T) {
+	g := &gif.GIF{Config: image.Config{Width: 8192, Height: 8192}}
+	f := image.NewPaletted(image.Rect(0, 0, 1, 1), color.Palette{color.Black})
+	g.Image = []*image.Paletted{f}
+	g.Delay = []int{10}
+	g.Disposal = []byte{gif.DisposalNone}
+	var b bytes.Buffer
+	if err := gif.EncodeAll(&b, g); err != nil {
+		t.Fatal(err)
+	}
+	if b.Len() > 1<<10 {
+		t.Fatalf("the test GIF is %d bytes, want a tiny file", b.Len())
+	}
+	if _, err := NewGIFDecoder(b.Bytes()); err == nil {
+		t.Fatal("a GIF whose declared picture needs 512 MB decoded")
+	}
+}
+
+// TestGIFDecoderDoesNotAllocateTheDeclaredCanvas checks that opening a GIF
+// whose screen is larger than its payload does not make the composed picture
+// up front: a 43-byte 4096×4096 GIF must not allocate the 128 MB those
+// pictures take until a frame is asked for.
+func TestGIFDecoderDoesNotAllocateTheDeclaredCanvas(t *testing.T) {
+	g := &gif.GIF{Config: image.Config{Width: 4096, Height: 4096}}
+	f := image.NewPaletted(image.Rect(0, 0, 1, 1), color.Palette{color.Black})
+	g.Image = []*image.Paletted{f}
+	g.Delay = []int{10}
+	g.Disposal = []byte{gif.DisposalNone}
+	var b bytes.Buffer
+	if err := gif.EncodeAll(&b, g); err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	d, err := NewGIFDecoder(b.Bytes())
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatalf("NewGIFDecoder: %v", err)
+	}
+	if d == nil {
+		t.Fatal("NewGIFDecoder returned no decoder")
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 16<<20 {
+		t.Fatalf("NewGIFDecoder allocated %d bytes for a %d-byte GIF with a 4096×4096 screen", alloc, b.Len())
 	}
 }

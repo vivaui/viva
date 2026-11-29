@@ -2,6 +2,7 @@ package video
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/binary"
 	"image"
 	"image/color"
@@ -242,6 +243,7 @@ func TestAPNGDecoderDimensions(t *testing.T) {
 			{"zero width", 0, 1},
 			{"zero height", 1, 0},
 			{"exceeds pixel cap", 10000, 10000},
+			{"needs more than the decoder budget", 8192, 8192},
 			{"pixel buffer overflow", 0x7fffffff, 0x7fffffff},
 			{"largest dimensions", 0xffffffff, 0xffffffff},
 		} {
@@ -259,6 +261,60 @@ func TestAPNGDecoderDimensions(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestAPNGSecondHeaderIsRejected checks that a PNG whose header follows the
+// frames, shrinking the picture they were read against, is an error rather
+// than a frame that slices past the composed pixels. The frame's rectangle
+// would be outside the 1×1 picture the second header names.
+func TestAPNGSecondHeaderIsRejected(t *testing.T) {
+	var compressed bytes.Buffer
+	w := zlib.NewWriter(&compressed)
+	if _, err := w.Write([]byte{0, 255, 0, 0, 255}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	header := func(width, height uint32) []byte {
+		body := make([]byte, 13)
+		binary.BigEndian.PutUint32(body, width)
+		binary.BigEndian.PutUint32(body[4:], height)
+		body[8], body[9] = 8, 6 // 8-bit RGBA
+		var chunk bytes.Buffer
+		writeChunk(&chunk, "IHDR", body)
+		return chunk.Bytes()
+	}
+	var b bytes.Buffer
+	b.Write(pngSignature)
+	b.Write(header(100, 100))
+	fc := make([]byte, 26)
+	binary.BigEndian.PutUint32(fc[4:], 1)   // width
+	binary.BigEndian.PutUint32(fc[8:], 1)   // height
+	binary.BigEndian.PutUint32(fc[12:], 99) // x
+	binary.BigEndian.PutUint32(fc[16:], 99) // y
+	binary.BigEndian.PutUint16(fc[20:], 1)  // delay 1/10
+	binary.BigEndian.PutUint16(fc[22:], 10)
+	writeChunk(&b, "fcTL", fc)
+	writeChunk(&b, "IDAT", compressed.Bytes())
+	b.Write(header(1, 1))
+	writeChunk(&b, "IEND", nil)
+
+	if _, err := NewAPNGDecoder(b.Bytes()); err == nil {
+		t.Fatal("a PNG with a second header decoded; its frame lies outside the picture")
+	}
+}
+
+// TestAPNGDrawClampsAFrameToItsPicture checks the backstop behind the parser:
+// a frame rectangle that disagrees with the picture is cut to it, not sliced
+// past the composed pixels.
+func TestAPNGDrawClampsAFrameToItsPicture(t *testing.T) {
+	d := &apngDecoder{width: 2, height: 2, stride: 8}
+	d.draw(image.NewNRGBA(image.Rect(0, 0, 2, 2)), image.Rect(5, 5, 7, 7), true)
+	d.draw(image.NewNRGBA(image.Rect(0, 0, 2, 2)), image.Rect(-3, -3, -1, -1), true)
+	if len(d.picture) != 16 {
+		t.Fatalf("picture = %d bytes, want 16", len(d.picture))
 	}
 }
 

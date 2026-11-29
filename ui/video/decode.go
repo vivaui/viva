@@ -12,6 +12,24 @@ const defaultFrameDuration = 100 * time.Millisecond
 // a malformed header cannot exhaust memory before decoding pixels.
 const maxDecoderPixels = 8192 * 8192
 
+// maxDecoderBytes caps the decoded memory of one animation: the pictures it
+// composes and the frames it keeps. A GIF keeps every frame it decoded, and
+// both decoders compose a picture the size their header declares, so a small
+// file can name more memory than it holds; an animation past this budget is
+// an error rather than a way to exhaust the machine.
+const maxDecoderBytes = 256 << 20
+
+// pictureBytes is the memory an animation of width by height needs for the
+// pictures it composes: the one it shows, and the copy taken before a frame
+// whose disposal restores it. Both decoders allocate these when they first
+// need them, not when the animation opens.
+func pictureBytes(width, height int) uint64 {
+	if width <= 0 || height <= 0 {
+		return 0
+	}
+	return 8 * uint64(width) * uint64(height)
+}
+
 // Frame is one picture of a decoder.
 type Frame struct {
 	// Pix is the picture's pixels, premultiplied BGRA, Stride bytes a row,

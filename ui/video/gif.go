@@ -31,9 +31,12 @@ type gifDecoder struct {
 // each, and each frame is composed as it plays. A GIF that ends early, with
 // no trailer or cut off in a frame, plays the frames it has whole, and a
 // pixel past its frame's colors is black. The player's SetLoop, not the
-// GIF's loop count, says whether it plays again.
+// GIF's loop count, says whether it plays again. A GIF whose frames and
+// pictures would need more than maxDecoderBytes is an error, and its picture
+// is made when the first frame is asked for, not when the GIF opens.
 func NewGIFDecoder(data []byte) (Decoder, error) {
-	if err := checkGIFDimensions(data); err != nil {
+	framePixels, err := checkGIFDimensions(data)
+	if err != nil {
 		return nil, err
 	}
 	g, err := decodeGIF(data)
@@ -55,9 +58,10 @@ func NewGIFDecoder(data []byte) (Decoder, error) {
 	if w <= 0 || h <= 0 || uint64(w)*uint64(h) > maxDecoderPixels {
 		return nil, errors.New("video: a GIF of an invalid size")
 	}
+	if pictureBytes(w, h)+framePixels > maxDecoderBytes {
+		return nil, errors.New("video: a GIF whose frames and pictures need too much memory")
+	}
 	d := &gifDecoder{g: g, width: w, height: h, stride: 4 * w}
-	d.picture = make([]byte, d.stride*h)
-	d.before = make([]byte, len(d.picture))
 	d.delays = make([]time.Duration, len(g.Image))
 	for i := range d.delays {
 		d.delays[i] = gifFrameDelay(g, i)
@@ -66,59 +70,62 @@ func NewGIFDecoder(data []byte) (Decoder, error) {
 }
 
 // checkGIFDimensions rejects GIFs whose logical screen or frame descriptors
-// exceed maxDecoderPixels before image/gif allocates frame buffers.
-func checkGIFDimensions(data []byte) error {
+// exceed maxDecoderPixels before image/gif allocates frame buffers, and
+// reports how many pixels the frames it names take once decoded.
+func checkGIFDimensions(data []byte) (uint64, error) {
 	const headerAndScreen = 13
 	if len(data) < headerAndScreen || (!bytes.HasPrefix(data, []byte("GIF87a")) && !bytes.HasPrefix(data, []byte("GIF89a"))) {
-		return nil
+		return 0, nil
 	}
 	screenW := uint64(binary.LittleEndian.Uint16(data[6:8]))
 	screenH := uint64(binary.LittleEndian.Uint16(data[8:10]))
 	if screenW*screenH > maxDecoderPixels {
-		return errors.New("video: a GIF of an invalid size")
+		return 0, errors.New("video: a GIF of an invalid size")
 	}
 	off := headerAndScreen
 	if data[10]&0x80 != 0 {
 		off += 3 << (data[10]&7 + 1)
 	}
+	var framePixels uint64
 	for off < len(data) {
 		switch data[off] {
 		case 0x21:
 			if off+2 > len(data) {
-				return nil
+				return framePixels, nil
 			}
 			end, ok := skipSubBlocks(data, off+2)
 			if !ok {
-				return nil
+				return framePixels, nil
 			}
 			off = end
 		case 0x2c:
 			if off+10 > len(data) {
-				return nil
+				return framePixels, nil
 			}
 			fw := uint64(binary.LittleEndian.Uint16(data[off+5 : off+7]))
 			fh := uint64(binary.LittleEndian.Uint16(data[off+7 : off+9]))
 			if fw*fh > maxDecoderPixels {
-				return errors.New("video: a GIF of an invalid size")
+				return 0, errors.New("video: a GIF of an invalid size")
 			}
+			framePixels += fw * fh
 			flags := data[off+9]
 			off += 10
 			if flags&0x80 != 0 {
 				off += 3 << (flags&7 + 1)
 			}
 			if off >= len(data) {
-				return nil
+				return framePixels, nil
 			}
 			end, ok := skipSubBlocks(data, off+1)
 			if !ok {
-				return nil
+				return framePixels, nil
 			}
 			off = end
 		default:
-			return nil
+			return framePixels, nil
 		}
 	}
-	return nil
+	return framePixels, nil
 }
 
 // decodeGIF decodes a GIF, from the part of the file that is whole when the
@@ -251,15 +258,33 @@ func (d *gifDecoder) Next() (Frame, error) {
 // the next over the picture.
 func (d *gifDecoder) advance() {
 	i := d.next
+	d.ensurePicture()
 	if i > 0 {
 		d.undo(i - 1)
 	}
 	d.hasBefore = d.disposal(i) == gif.DisposalPrevious
 	if d.hasBefore {
+		d.ensureBefore()
 		copy(d.before, d.picture)
 	}
 	d.paint(d.g.Image[i])
 	d.next++
+}
+
+// ensurePicture makes the composed picture, when the first frame needs it.
+func (d *gifDecoder) ensurePicture() {
+	if d.picture == nil {
+		d.picture = make([]byte, d.stride*d.height)
+	}
+}
+
+// ensureBefore makes the copy a DisposalPrevious frame restores, when a frame
+// whose disposal asks for it is drawn.
+func (d *gifDecoder) ensureBefore() {
+	d.ensurePicture()
+	if d.before == nil {
+		d.before = make([]byte, len(d.picture))
+	}
 }
 
 // disposal is how frame i goes before the next draws.

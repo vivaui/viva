@@ -49,7 +49,9 @@ type apngFrame struct {
 // NewDecoder, as browsers show them: a frame of 10 ms or less shows for
 // 100 ms. A PNG that is not animated is a video of one frame. Each frame
 // is kept compressed, and decoded as it plays. The player's SetLoop, not
-// the PNG's count of plays, says whether it plays again.
+// the PNG's count of plays, says whether it plays again. A PNG whose frames
+// and pictures would need more than maxDecoderBytes is an error, and its
+// picture is made when the first frame is asked for, not when the PNG opens.
 func NewAPNGDecoder(data []byte) (Decoder, error) {
 	if !bytes.HasPrefix(data, pngSignature) {
 		return nil, errors.New("video: not a PNG")
@@ -59,8 +61,6 @@ func NewAPNGDecoder(data []byte) (Decoder, error) {
 		return nil, err
 	}
 	d.stride = 4 * d.width
-	d.picture = make([]byte, d.stride*d.height)
-	d.before = make([]byte, len(d.picture))
 	return d, nil
 }
 
@@ -69,11 +69,13 @@ func NewAPNGDecoder(data []byte) (Decoder, error) {
 func (d *apngDecoder) read(data []byte) error {
 	var (
 		off          = len(pngSignature)
+		first        = true
 		animated     bool
 		defaultImage []byte     // IDAT pixels of a PNG with no frame control before them
 		current      *apngFrame // the frame the image data belongs to
 		sawHeader    bool
 		sawImage     bool
+		framePixels  uint64 // the pictures the frames name, once decoded
 	)
 	for off < len(data) {
 		kind, body, raw, next, err := pngChunk(data, off)
@@ -81,8 +83,15 @@ func (d *apngDecoder) read(data []byte) error {
 			return err
 		}
 		off = next
+		isFirst := first
+		first = false
 		switch kind {
 		case "IHDR":
+			// The header is the first chunk and appears once; a second one
+			// would leave the frames it already read outside the picture.
+			if !isFirst || sawHeader {
+				return errors.New("video: a PNG with a second header")
+			}
 			if len(body) != 13 {
 				return errors.New("video: a PNG of a bad header")
 			}
@@ -111,6 +120,7 @@ func (d *apngDecoder) read(data []byte) error {
 			if len(d.frames) == 0 && f.dispose == apngDisposePrevious {
 				f.dispose = apngDisposeBackground // there is nothing before it
 			}
+			framePixels += uint64(f.rect.Dx()) * uint64(f.rect.Dy())
 			d.frames = append(d.frames, f)
 			current = &d.frames[len(d.frames)-1]
 		case "IDAT":
@@ -139,11 +149,15 @@ func (d *apngDecoder) read(data []byte) error {
 		if len(defaultImage) == 0 {
 			return errors.New("video: a PNG of no image")
 		}
+		framePixels += uint64(d.width) * uint64(d.height)
 		d.frames = []apngFrame{{
 			pixels: defaultImage,
 			rect:   image.Rect(0, 0, d.width, d.height),
 			delay:  100 * time.Millisecond,
 		}}
+	}
+	if pictureBytes(d.width, d.height)+framePixels > maxDecoderBytes {
+		return errors.New("video: a PNG whose frames and pictures need too much memory")
 	}
 	return nil
 }
@@ -218,16 +232,34 @@ func (d *apngDecoder) advance() error {
 	if err != nil {
 		return err
 	}
+	d.ensurePicture()
 	if i > 0 {
 		d.undo(i - 1)
 	}
 	d.hasBefore = f.dispose == apngDisposePrevious
 	if d.hasBefore {
+		d.ensureBefore()
 		copy(d.before, d.picture)
 	}
 	d.draw(img, f.rect, f.blend == apngBlendOver)
 	d.next++
 	return nil
+}
+
+// ensurePicture makes the composed picture, when the first frame needs it.
+func (d *apngDecoder) ensurePicture() {
+	if d.picture == nil {
+		d.picture = make([]byte, d.stride*d.height)
+	}
+}
+
+// ensureBefore makes the copy a disposal-previous frame restores, when a
+// frame whose dispose asks for it is drawn.
+func (d *apngDecoder) ensureBefore() {
+	d.ensurePicture()
+	if d.before == nil {
+		d.before = make([]byte, len(d.picture))
+	}
 }
 
 // framePNG is the PNG a frame's pixels decode from: the picture's header at
@@ -249,8 +281,13 @@ func (d *apngDecoder) framePNG(f *apngFrame) []byte {
 
 // draw puts a decoded frame over the picture in its rectangle, replacing what
 // is under it or blending with it. Fast paths handle the common concrete
-// PNG image types directly without per-pixel interface boxing.
+// PNG image types directly without per-pixel interface boxing. A rectangle
+// outside the picture is cut to it: the parser refuses a frame outside the
+// header's picture, and this keeps a picture and a frame that disagree from
+// slicing past the composed pixels.
 func (d *apngDecoder) draw(img image.Image, r image.Rectangle, over bool) {
+	d.ensurePicture()
+	r = r.Intersect(image.Rect(0, 0, d.width, d.height))
 	b := img.Bounds()
 	w := min(r.Dx(), b.Dx())
 	h := min(r.Dy(), b.Dy())

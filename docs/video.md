@@ -78,7 +78,10 @@ Both decoders know how many frames come before the one showing at a time, so
 `Seek` starts there and composes the frames before it; a decoder that cannot
 seek ignores `Seek`, and `Position` stays where it was. A GIF decodes into
 memory at once, a byte a pixel for each frame; an APNG keeps each frame
-compressed and decodes it as it plays.
+compressed and decodes it as it plays. Neither makes its composed picture
+until the first frame is asked for, and an animation whose frames and
+pictures would need more memory than the decoder allows is an error rather
+than a small file that pins hundreds of megabytes.
 
 ## Shapes
 
