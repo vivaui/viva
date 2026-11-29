@@ -263,6 +263,9 @@ func (e *avEngine) pull() bool {
 	if e.seeking && C.viva_media_seek_landed(e.engine) == 0 {
 		// Wait for AVFoundation's seek completionHandler before pulling a
 		// frame so we never mistake a pre-seek buffered frame for the target.
+		// The watcher may have parked before a view asked for the picture;
+		// now that one has, wake it to poll for the landing.
+		e.pokeWatcher()
 		return false
 	}
 	force := C.int(0)
