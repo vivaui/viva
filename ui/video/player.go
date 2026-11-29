@@ -109,6 +109,7 @@ func (p *Player) Pause() {
 	} else if p.engine != nil {
 		p.engine.Pause()
 	}
+	p.invalidate()
 }
 
 // Playing reports whether the video is playing: not paused, and not ended.
@@ -230,6 +231,7 @@ func (p *Player) SetLoop(loop bool) {
 	} else if p.engine != nil {
 		p.engine.SetLoop(loop)
 	}
+	p.invalidate()
 }
 
 // SetMuted turns the video's sound off or on. A decoder's frames have no
@@ -240,6 +242,7 @@ func (p *Player) SetMuted(muted bool) {
 	}
 	if p.engine != nil {
 		p.engine.SetMuted(muted)
+		p.invalidate()
 	}
 }
 
@@ -251,6 +254,7 @@ func (p *Player) SetVolume(volume float64) {
 	}
 	if p.engine != nil {
 		p.engine.SetVolume(volume)
+		p.invalidate()
 	}
 }
 
@@ -267,6 +271,7 @@ func (p *Player) SetRate(rate float64) {
 	} else if p.engine != nil {
 		p.engine.SetRate(rate)
 	}
+	p.invalidate()
 }
 
 // Fit chooses how the picture fills the view's box, and returns the player.

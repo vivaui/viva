@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/media"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -192,6 +193,33 @@ func TestDecoderPacesItsFrames(t *testing.T) {
 	h.draw()
 	if delay, ok := h.canvas.NextFrame(); !ok || delay != 50*time.Millisecond {
 		t.Fatalf("at twice the rate the next frame is in %v, %v; want 50ms", delay, ok)
+	}
+}
+
+// Every setting that changes what the view shows wakes the page, as Play and
+// Seek do: a player changed from code does not wait for the next unrelated
+// event to be drawn again.
+func TestPlayerSettingsWakeThePage(t *testing.T) {
+	e := newEngine(media.Picture{Handle: 0x42, ID: 9, W: 640, H: 360})
+	p := newEnginePlayer(e)
+	defer p.Close()
+	h := newHarness(t, p)
+	h.draw()
+	for _, change := range []struct {
+		name string
+		run  func()
+	}{
+		{"Pause", p.Pause},
+		{"SetLoop", func() { p.SetLoop(true) }},
+		{"SetRate", func() { p.SetRate(2) }},
+		{"SetMuted", func() { p.SetMuted(true) }},
+		{"SetVolume", func() { p.SetVolume(0.5) }},
+	} {
+		before := h.wake.calls.Load()
+		change.run()
+		if got := h.wake.calls.Load() - before; got != 1 {
+			t.Errorf("%s made %d repaints, want 1", change.name, got)
+		}
 	}
 }
 
