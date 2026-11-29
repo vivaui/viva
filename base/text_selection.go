@@ -3,8 +3,19 @@ package base
 import (
 	"math"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
+)
+
+// selectUnit is what a press selects and a drag extends by.
+type selectUnit uint8
+
+const (
+	unitChar selectUnit = iota
+	unitWord
+	unitLine
 )
 
 // TextPoint is a place in a run of painted texts that a selection can cross:
@@ -33,9 +44,14 @@ func (point TextPoint) before(other TextPoint) bool {
 // schedules no work: the caller repaints when a result says the selection
 // changed.
 type TextSelection struct {
-	Anchor   TextPoint
-	Focus    TextPoint
-	dragging bool
+	Anchor TextPoint
+	Focus  TextPoint
+
+	dragging  bool
+	unit      selectUnit
+	origin    [2]TextPoint
+	anchorAt  TextPoint
+	hasAnchor bool
 }
 
 // TextRange is the selected part of one text, in byte offsets: of a Text in a
@@ -131,10 +147,10 @@ func (selection *TextSelection) SelectAll(surfaces int, length func(surface int)
 	selection.Select(TextPoint{Surface: first}, TextPoint{Surface: last, Offset: length(last)})
 }
 
-// Pointer follows one pointer event. A primary press begins a selection at the
-// point at() reports for it; a held move extends it; the release ends the drag
-// and drops a selection that covers nothing; the pointer leaving the window
-// ends the drag and keeps what was selected.
+// Pointer follows one pointer event with character granularity. A primary press
+// begins a selection at the point at() reports for it; a held move extends it;
+// the release ends the drag and drops a selection that covers nothing; the pointer
+// leaving the window ends the drag and keeps what was selected.
 //
 // at maps a window point to a place in the surfaces: the surface the point is
 // over, or the nearest, and the offset in it. It reports false for a point that
@@ -143,6 +159,31 @@ func (selection *TextSelection) SelectAll(surfaces int, length func(surface int)
 // go on. A press that should not start a selection, such as one on a link or a
 // button painted over the text, is the caller's to keep from reaching Pointer.
 func (selection *TextSelection) Pointer(event gfx.PointerEvent, at func(gfx.Point) (TextPoint, bool)) TextSelectionResult {
+	return selection.pointer(event, at, nil, false)
+}
+
+// PointerWithText follows one pointer event like Pointer, adding click-count
+// granularity and Shift+click extension using each surface's text: two clicks
+// select a word and drag by words, three or more select a logical line and drag
+// by lines, and a single press with Shift extends from the last press or anchor.
+//
+// textOf returns the full plain text of a surface without copying it (for
+// example MarkdownView.PlainText). It is only read during the call and need
+// not be retained; if nil, PointerWithText falls back to character granularity.
+func (selection *TextSelection) PointerWithText(
+	event gfx.PointerEvent,
+	at func(gfx.Point) (TextPoint, bool),
+	textOf func(surface int) string,
+) TextSelectionResult {
+	return selection.pointer(event, at, textOf, true)
+}
+
+func (selection *TextSelection) pointer(
+	event gfx.PointerEvent,
+	at func(gfx.Point) (TextPoint, bool),
+	textOf func(surface int) string,
+	withAnchor bool,
+) TextSelectionResult {
 	point := gfx.Point{X: event.X, Y: event.Y}
 	switch event.Kind {
 	case gfx.PointerDown:
@@ -153,14 +194,56 @@ func (selection *TextSelection) Pointer(event gfx.PointerEvent, at func(gfx.Poin
 		if !ok {
 			return TextSelectionResult{}
 		}
-		*selection = TextSelection{Anchor: place, Focus: place, dragging: true}
+		clicks := max(event.ClickCount, 1)
+		if withAnchor && event.Modifiers&gfx.ModifierShift != 0 && clicks == 1 && (selection.hasAnchor || !selection.Empty()) {
+			anchor := selection.Anchor
+			if selection.Empty() {
+				anchor = selection.anchorAt
+			}
+			*selection = TextSelection{
+				Anchor:    anchor,
+				Focus:     place,
+				dragging:  true,
+				unit:      unitChar,
+				anchorAt:  anchor,
+				hasAnchor: true,
+			}
+			return TextSelectionResult{Handled: true, Changed: true}
+		}
+		if !withAnchor {
+			*selection = TextSelection{Anchor: place, Focus: place, dragging: true}
+			return TextSelectionResult{Handled: true, Changed: true}
+		}
+		unit := selectUnitForClicks(clicks)
+		from, to := place, place
+		if unit != unitChar && textOf != nil {
+			from, to = selectionUnitSpan(unit, place, textOf(place.Surface))
+		} else {
+			unit = unitChar
+		}
+		*selection = TextSelection{
+			Anchor:    from,
+			Focus:     to,
+			dragging:  true,
+			unit:      unit,
+			origin:    [2]TextPoint{from, to},
+			anchorAt:  place,
+			hasAnchor: true,
+		}
 		return TextSelectionResult{Handled: true, Changed: true}
 	case gfx.PointerMove:
 		if !selection.dragging || !event.Captured {
 			return TextSelectionResult{}
 		}
 		place, ok := at(point)
-		if !ok || place == selection.Focus {
+		if !ok {
+			return TextSelectionResult{Handled: true}
+		}
+		if selection.unit != unitChar && textOf != nil {
+			changed := selection.extendUnit(place, textOf(place.Surface))
+			return TextSelectionResult{Handled: true, Changed: changed}
+		}
+		if place == selection.Focus {
 			return TextSelectionResult{Handled: true}
 		}
 		selection.Focus = place
@@ -170,11 +253,20 @@ func (selection *TextSelection) Pointer(event gfx.PointerEvent, at func(gfx.Poin
 			return TextSelectionResult{}
 		}
 		if place, ok := at(point); ok {
-			selection.Focus = place
+			if selection.unit != unitChar && textOf != nil {
+				selection.extendUnit(place, textOf(place.Surface))
+			} else {
+				selection.Focus = place
+			}
 		}
 		selection.dragging = false
 		if selection.Empty() {
-			selection.Clear()
+			if selection.hasAnchor {
+				anchorAt := selection.anchorAt
+				*selection = TextSelection{anchorAt: anchorAt, hasAnchor: true}
+			} else {
+				selection.Clear()
+			}
 		}
 		return TextSelectionResult{Handled: true, Changed: true}
 	case gfx.PointerExit:
@@ -188,6 +280,72 @@ func (selection *TextSelection) Pointer(event gfx.PointerEvent, at func(gfx.Poin
 		return TextSelectionResult{Handled: true, Changed: true}
 	}
 	return TextSelectionResult{}
+}
+
+func selectUnitForClicks(clicks int) selectUnit {
+	switch {
+	case clicks >= 3:
+		return unitLine
+	case clicks == 2:
+		return unitWord
+	default:
+		return unitChar
+	}
+}
+
+func (selection *TextSelection) extendUnit(place TextPoint, value string) bool {
+	from, to := selectionUnitSpan(selection.unit, place, value)
+	anchor, focus := selection.origin[0], to
+	if from.before(selection.origin[0]) {
+		anchor, focus = selection.origin[1], from
+	}
+	changed := selection.Anchor != anchor || selection.Focus != focus
+	selection.Anchor, selection.Focus = anchor, focus
+	return changed
+}
+
+// selectionUnitSpan returns the word or logical-line bounds around point inside
+// value, or (point, point) for character granularity or empty text.
+func selectionUnitSpan(unit selectUnit, point TextPoint, value string) (TextPoint, TextPoint) {
+	if unit == unitChar || value == "" {
+		return point, point
+	}
+	offset := min(max(point.Offset, 0), len(value))
+	// Snapping to the end of a non-empty line lands on its trailing newline (or
+	// past it at the end of a surface); step onto the last character on that line
+	// so a double-click there picks the trailing word instead of the line break.
+	if unit == unitWord {
+		end := offset
+		if end == len(value) && end > 0 && (value[end-1] == '\n' || value[end-1] == '\r') {
+			end--
+		}
+		if end < len(value) && (value[end] == '\n' || value[end] == '\r') && end > 0 {
+			if prev, size := utf8.DecodeLastRuneInString(value[:end]); prev != '\n' && prev != '\r' {
+				offset = end - size
+			}
+		}
+	}
+	index := utf8.RuneCountInString(value[:offset])
+	var picked text.Range
+	if unit == unitWord {
+		picked = text.WordRange(value, index)
+	} else {
+		picked = text.LineRange(value, index)
+	}
+	from, to := byteOfRune(value, picked.Start), byteOfRune(value, picked.End)
+	return TextPoint{Surface: point.Surface, Offset: from}, TextPoint{Surface: point.Surface, Offset: to}
+}
+
+// byteOfRune is the byte offset of rune index i in value, its length past the end.
+func byteOfRune(value string, i int) int {
+	n := 0
+	for offset := range value {
+		if n == i {
+			return offset
+		}
+		n++
+	}
+	return len(value)
 }
 
 // In is the part of one surface's text the selection covers, to paint
@@ -269,7 +427,19 @@ func (selection *TextSelection) Clamp(surfaces int, length func(surface int) int
 		return TextPoint{Surface: point.Surface, Offset: min(max(point.Offset, 0), length(point.Surface))}
 	}
 	selection.Anchor, selection.Focus = clampPoint(selection.Anchor), clampPoint(selection.Focus)
+	if selection.hasAnchor {
+		selection.anchorAt = clampPoint(selection.anchorAt)
+	}
+	if selection.unit != unitChar {
+		selection.origin[0] = clampPoint(selection.origin[0])
+		selection.origin[1] = clampPoint(selection.origin[1])
+	}
 	if selection.Empty() && !selection.dragging {
+		if selection.hasAnchor {
+			anchorAt := selection.anchorAt
+			*selection = TextSelection{anchorAt: anchorAt, hasAnchor: true}
+			return
+		}
 		selection.Clear()
 	}
 }

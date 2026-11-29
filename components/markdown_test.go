@@ -1973,3 +1973,24 @@ func TestMarkdownImageWithNoDestinationIsOnlyItsAltText(t *testing.T) {
 		t.Errorf("an empty destination laid out %+v and %q", view.images, view.words())
 	}
 }
+
+func TestMarkdownViewPlainTextMatchesSelectedTextWithoutAllocating(t *testing.T) {
+	src := "# Heading\n\nalpha beta_two 中文测试\n\n```\nline one\nline two\n```\n"
+	view, _ := layoutMarkdown(t, src, 240, MarkdownStyle{Size: 12})
+	want := view.SelectedText(base.TextRange{Focus: view.TextLen()})
+	if got := view.PlainText(); got != want || len(got) != view.TextLen() {
+		t.Fatalf("PlainText() = %q (len %d), want %q (len %d)", got, len(got), want, view.TextLen())
+	}
+	allocs := testing.AllocsPerRun(100, func() {
+		if view.PlainText() == "" {
+			t.Fatal("empty view text")
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("MarkdownView.PlainText allocates %v times", allocs)
+	}
+	var empty MarkdownView
+	if empty.PlainText() != "" {
+		t.Fatalf("empty view PlainText() = %q", empty.PlainText())
+	}
+}

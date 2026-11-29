@@ -165,6 +165,9 @@ func (m *State) Height() float32 { return m.View.Height() }
 // TextLen is the length in bytes of the rendered text that can be selected.
 func (m *State) TextLen() int { return m.View.TextLen() }
 
+// PlainText returns a read-only view of the rendered text without copying it.
+func (m *State) PlainText() string { return m.View.PlainText() }
+
 // SelectedText is what a copy of Selection puts on the clipboard.
 func (m *State) SelectedText() string { return m.View.SelectedText(m.Selection) }
 

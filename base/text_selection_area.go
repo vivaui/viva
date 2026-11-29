@@ -4,7 +4,6 @@ import (
 	"math"
 	"strings"
 	"time"
-	"unicode/utf8"
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
@@ -63,15 +62,6 @@ type TextSelectionState struct {
 	scrollRect Rect
 	stepAt     time.Duration
 }
-
-// selectUnit is what a press selects and a drag extends by.
-type selectUnit uint8
-
-const (
-	unitChar selectUnit = iota
-	unitWord
-	unitLine
-)
 
 // selectableText is one text of an area as a paint drew it.
 type selectableText struct {
@@ -387,13 +377,7 @@ func (s *TextSelectionState) onPointer(event gfx.PointerEvent) gfx.EventResult {
 			}
 			s.Selection.Focus = point
 		} else {
-			s.unit = unitChar
-			switch {
-			case clicks >= 3:
-				s.unit = unitLine
-			case clicks == 2:
-				s.unit = unitWord
-			}
+			s.unit = selectUnitForClicks(clicks)
 			s.span[0], s.span[1] = s.unitSpan(point)
 			s.Selection.Select(s.span[0], s.span[1])
 			s.anchor, s.hasAnchor = point, true
@@ -462,28 +446,7 @@ func (s *TextSelectionState) unitSpan(point TextPoint) (TextPoint, TextPoint) {
 	if s.unit == unitChar || point.Surface >= len(s.texts) {
 		return point, point
 	}
-	value := s.texts[point.Surface].text
-	index := utf8.RuneCountInString(value[:min(point.Offset, len(value))])
-	var picked text.Range
-	if s.unit == unitWord {
-		picked = text.WordRange(value, index)
-	} else {
-		picked = text.LineRange(value, index)
-	}
-	from, to := byteOfRune(value, picked.Start), byteOfRune(value, picked.End)
-	return TextPoint{point.Surface, from}, TextPoint{point.Surface, to}
-}
-
-// byteOfRune is the byte offset of rune index i in value, its length past the end.
-func byteOfRune(value string, i int) int {
-	n := 0
-	for offset := range value {
-		if n == i {
-			return offset
-		}
-		n++
-	}
-	return len(value)
+	return selectionUnitSpan(s.unit, point, s.texts[point.Surface].text)
 }
 
 func (s *TextSelectionState) onKey(event gfx.KeyEvent) gfx.EventResult {
