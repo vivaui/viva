@@ -240,6 +240,7 @@ enum {
     VIVA_TEXT_INSERT_LINE_BREAK = 9,
     VIVA_TEXT_UNDO = 10,
     VIVA_TEXT_REDO = 11,
+    VIVA_TEXT_SELECT_ALL = 12,
     /* The rest continue platform.TextCommand's numbering, which the Go side takes
      * as it is; TestNativeTextSelection checks every value against it. */
     VIVA_TEXT_MOVE_LINE_START = 13,
@@ -2292,7 +2293,23 @@ static int viva_navigation_command(SEL selector) {
         // The window's menu has no Edit items, so the editing shortcuts are
         // handled here, before the menu would have been asked.
         if ([characters isEqualToString:@"a"] || [characters isEqualToString:@"A"]) {
-            [self selectAll:nil];
+            _textSelectionDragging = NO;
+            if (_hasMarkedText) {
+                uint64_t generation = _textInputGeneration;
+                if (_tentativeComposition) {
+                    [self endOwnedNativeComposition];
+                } else {
+                    [self.inputContext discardMarkedText];
+                }
+                if (_textInputGeneration != generation || !_textInputEnabled) {
+                    return YES;
+                }
+            }
+            [self emitTextKind:VIVA_TEXT_COMMAND_EVENT
+                          text:@""
+                 selectedRange:NSMakeRange(0, 0)
+               replacementRange:NSMakeRange(NSNotFound, 0)
+                       command:VIVA_TEXT_SELECT_ALL];
             return YES;
         }
         if ([characters isEqualToString:@"c"] || [characters isEqualToString:@"C"]) {
