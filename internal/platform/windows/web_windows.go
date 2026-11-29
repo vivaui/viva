@@ -3,7 +3,6 @@ package windows
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -36,7 +35,6 @@ const (
 	swpShow        = 0x0040
 	rgnDiff        = 4
 	rgnOr          = 2
-	webSchemeTLD   = ".viva-app.invalid"
 )
 
 var (
@@ -363,7 +361,7 @@ func (page *windowsWeb) attach(environment uintptr) {
 			page.serve(environment, args)
 			return 0
 		}), uintptr(unsafe.Pointer(&token)))
-		comCall2(view, viewAddResourceFilter, uintptr(unsafe.Pointer(wide("https://"+scheme.Name+webSchemeTLD+"/*"))), resourceContextAll)
+		comCall2(view, viewAddResourceFilter, uintptr(unsafe.Pointer(wide("https://*."+scheme.Name+webSchemeTLD+"/*"))), resourceContextAll)
 	}
 	switch {
 	case page.config.HTML != "":
@@ -475,14 +473,11 @@ func (page *windowsWeb) documentTitle() string {
 	return wideString(title)
 }
 
-// appAddress is an address as the application knows it: the page's own scheme is served as
-// https://<name>.viva-app.invalid/, and a decision or a load report names the address the
-// application wrote.
+// appAddress is an address as the application knows it; policy and load callbacks never need
+// to know how Windows represents the custom authority in an HTTPS host.
 func (page *windowsWeb) appAddress(address string) string {
 	if scheme := page.config.Scheme; scheme != nil {
-		if rest, ok := strings.CutPrefix(address, "https://"+scheme.Name+webSchemeTLD+"/"); ok {
-			return scheme.Name + "://" + rest
-		}
+		return appWebSchemeAddress(scheme.Name, address)
 	}
 	return address
 }
@@ -597,24 +592,21 @@ func downloadsFolder() string {
 	return platform.DownloadsFolder()
 }
 
-// serve answers a request for the page's scheme, which is served as https://<name>.viva-app.invalid/
-// (WebView2 takes a custom scheme only when it is registered with the environment, before any
-// page exists). The path after the first segment, the host the application wrote, is what Serve gets.
+// serve answers the page's custom scheme through its virtual HTTPS origins. WebView2 takes a
+// native custom scheme only when registered before any page exists. The virtual host keeps the
+// authority, leaving the entire path available to Serve.
 func (page *windowsWeb) serve(environment, args uintptr) {
 	scheme := page.config.Scheme
+	if scheme == nil {
+		return
+	}
 	var request, address uintptr
 	comCall1(args, resourceArgsGetRequest, uintptr(unsafe.Pointer(&request)))
 	comCall1(request, resourceRequestGetURI, uintptr(unsafe.Pointer(&address)))
 	comCall0(request, 2)
-	parsed, err := url.Parse(wideString(address))
-	if err != nil || scheme == nil {
+	path, ok := webSchemeResourcePath(scheme.Name, wideString(address))
+	if !ok {
 		return
-	}
-	path := strings.TrimPrefix(parsed.Path, "/")
-	if _, rest, ok := strings.Cut(path, "/"); ok {
-		path = rest
-	} else {
-		path = ""
 	}
 	if scheme.ServeAsync != nil {
 		page.hold(args, path)
@@ -723,9 +715,7 @@ func webHostProc(window, kind, first, second uintptr) uintptr {
 // mapAddress turns an address in the page's scheme into the one it is served at.
 func (page *windowsWeb) mapAddress(address string) string {
 	if scheme := page.config.Scheme; scheme != nil {
-		if rest, ok := strings.CutPrefix(address, scheme.Name+"://"); ok {
-			return "https://" + scheme.Name + webSchemeTLD + "/" + rest
-		}
+		return mapWebSchemeAddress(scheme.Name, address)
 	}
 	return address
 }

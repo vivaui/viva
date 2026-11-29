@@ -37,8 +37,9 @@ scheme, a message in each direction and a menu that stands over the page.
   after the page closed, is ignored. `Headers` are merged over `Content-Type`, `Content-Length` and
   `Access-Control-Allow-Origin: *`: a name is case-insensitive, and a header with an empty value removes the
   default. A 204 or 304 carries no body. On Windows the scheme is served as
-  `https://name.viva-app.invalid/host/path` (WebView2 only takes a custom scheme registered before any page
-  exists), so write relative URLs in the pages; `OnLoad` reports addresses with the scheme as you wrote it.
+  `https://<encoded-host>.name.viva-app.invalid/path` (WebView2 only takes a custom scheme registered before
+  any page exists). Each custom authority has its own HTTPS origin; root-relative and document-relative
+  resources keep their paths. `OnLoad` and policy callbacks report addresses with the custom scheme.
   `LoadHTML`'s base URL is ignored on Windows.
 - On Linux, the status and headers of a scheme's answer need WebKitGTK's `WebKitURISchemeResponse`, which
   WebKitGTK added in 2.36: 2.36 and newer honour them. An older engine that lacks it finishes with
