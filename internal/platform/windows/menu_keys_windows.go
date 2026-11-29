@@ -157,13 +157,16 @@ func (state *windowState) takeMenuKey(vk, flags uintptr, mods input.Modifiers, f
 		// never reached the menu, so there is nothing to repeat.
 		return true
 	}
-	// Leave system chords such as Alt+Tab and Win+L with Windows. Swallow a
-	// plain Shift press: some input methods use it to toggle language, which
-	// could end the composition while the menu is up.
+	// Leave system chords such as Alt+Tab, Ctrl+Space and Win+L with Windows.
+	// A plain Shift must also reach Windows before an input-source chord, but
+	// keep it from ending an already active composition while the menu is up.
 	mod := modifierKey(vk, flags)
-	systemChord := mods&input.ModifierMeta != 0 || mods&input.ModifierControl != 0 && vk == vkEscape ||
+	systemChord := mods&input.ModifierMeta != 0 || mods&input.ModifierControl != 0 && (vk == vkEscape || vk == 0x20) ||
 		mods&input.ModifierAlt != 0 && (vk == vkTab || vk == vkEscape || vk == 0x73 /* F4 */ || vk == 0x20)
 	if systemChord || mod != input.KeyUnknown && mod.Modifier() != input.ModifierShift {
+		return false
+	}
+	if mod != input.KeyUnknown && mod.Modifier() == input.ModifierShift && !state.imeComposing && !state.textState.Composing {
 		return false
 	}
 	// AltGr types a character of the layout; it is not a menu chord. Leave the
