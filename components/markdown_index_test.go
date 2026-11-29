@@ -119,10 +119,7 @@ func linearCaretAtReference(v *MarkdownView, offset int) (gfx.Rect, bool) {
 }
 
 func TestMarkdownIndexMatchesLinearReferenceOnGrid(t *testing.T) {
-	// Parse-built document combining blank lines inside code blocks, horizontal
-	// rules, tables (including empty and wrapped cells), nested quotes, lists,
-	// links, inline code, and multi-byte UTF-8.
-	parsedSrc := strings.Join([]string{
+	fullSrc := strings.Join([]string{
 		"# Overview",
 		"",
 		"before text with [link](https://example.com) and `code` 中文",
@@ -157,10 +154,33 @@ func TestMarkdownIndexMatchesLinearReferenceOnGrid(t *testing.T) {
 		"",
 		"1. First item",
 		"2. Second item with **bold** and *italic*",
+		"",
+		"- Unordered bullet",
 	}, "\n")
 
-	var parsedDoc markdown.Document
-	parsedDoc.Parse(parsedSrc)
+	edgeSrc := strings.Join([]string{
+		"lead paragraph",
+		"",
+		"---",
+		"",
+		"---",
+		"",
+		"```",
+		"",
+		"",
+		"",
+		"```",
+		"",
+		"| A | B |",
+		"| - | - |",
+		"|  |  |",
+		"",
+		"tail paragraph",
+	}, "\n")
+
+	var fullDoc, edgeDoc markdown.Document
+	fullDoc.Parse(fullSrc)
+	edgeDoc.Parse(edgeSrc)
 
 	// Programmatic document with Labeled blocks and mixed block kinds.
 	var labeledDoc markdown.Document
@@ -184,7 +204,8 @@ func TestMarkdownIndexMatchesLinearReferenceOnGrid(t *testing.T) {
 		doc   *markdown.Document
 		width float32
 	}{
-		{name: "parsed-full-features", doc: &parsedDoc, width: 320},
+		{name: "parsed-full-features", doc: &fullDoc, width: 320},
+		{name: "parsed-empty-blocks-and-rules", doc: &edgeDoc, width: 260},
 		{name: "programmatic-labeled", doc: &labeledDoc, width: 300},
 	}
 
@@ -259,6 +280,87 @@ func TestMarkdownEmptyCodeLinesStayInCodeBlock(t *testing.T) {
 		if !ok || off < codeLo || off > codeHi {
 			t.Fatalf("empty code line at y=%v resolved to offset %d (plain=%q), want inside [%d,%d]", y, off, plain, codeLo, codeHi)
 		}
+	}
+}
+
+func TestMarkdownViewTallTableCellClippedPaintAndHitTest(t *testing.T) {
+	// Single-row table where one cell wraps into >500 visual lines: clipped
+	// Paint emits only the visible cell lines and OffsetAt/CaretAt round-trip.
+	var sb strings.Builder
+	sb.WriteString("| Header A | Header B |\n| --- | --- |\n| Short | ")
+	for i := 0; i < 1200; i++ {
+		if i > 0 {
+			sb.WriteByte(' ')
+		}
+		fmt.Fprintf(&sb, "cellword%04d", i)
+	}
+	sb.WriteString(" |\n")
+
+	var doc markdown.Document
+	doc.Parse(sb.String())
+
+	canvas := markdownCanvas()
+	var view MarkdownView
+	h := view.Layout(canvas, MarkdownStyle{Size: 13, LineHeight: 20}, &doc, 320)
+	if h < 8000 {
+		t.Fatalf("expected tall table height >= 8000, got %v", h)
+	}
+
+	clipTop := h / 2
+	canvas.Reset()
+	view.Paint(canvas, MarkdownPaint{
+		Look: MarkdownLookFor(gfx.Theme{}),
+		X:    0,
+		Y:    -clipTop,
+		Clip: gfx.Rect{X: 0, Y: 0, Width: 320, Height: 200},
+	})
+	if drawn := len(canvas.Texts()); drawn == 0 || drawn > 30 {
+		t.Fatalf("clipped Paint emitted %d texts for 200px slice of tall cell, want 1..30", drawn)
+	}
+
+	off, ok := view.OffsetAt(gfx.Point{X: 200, Y: 100})
+	if !ok {
+		t.Fatal("OffsetAt in tall cell returned ok=false")
+	}
+	rect, ok := view.CaretAt(off)
+	if !ok {
+		t.Fatalf("CaretAt(%d) returned ok=false", off)
+	}
+	if rect.Y < -25 || rect.Y > 225 {
+		t.Fatalf("CaretAt(%d) Y=%v outside painted slice [0, 200]", off, rect.Y)
+	}
+}
+
+func TestMarkdownViewLongQuoteBarClippedPaint(t *testing.T) {
+	// One continuous quote bar spanning hundreds of blocks must still paint
+	// inside a mid-document clip while skipping off-screen paragraphs.
+	var sb strings.Builder
+	for i := 0; i < 400; i++ {
+		fmt.Fprintf(&sb, "> Quoted paragraph %d\n>\n", i)
+	}
+	var doc markdown.Document
+	doc.Parse(sb.String())
+
+	canvas := markdownCanvas()
+	var view MarkdownView
+	h := view.Layout(canvas, MarkdownStyle{Size: 13, LineHeight: 20}, &doc, 420)
+	if h < 6000 {
+		t.Fatalf("expected tall quoted doc, got %v", h)
+	}
+
+	clipTop := h / 2
+	canvas.Reset()
+	view.Paint(canvas, MarkdownPaint{
+		Look: MarkdownLookFor(gfx.Theme{}),
+		X:    0,
+		Y:    -clipTop,
+		Clip: gfx.Rect{X: 0, Y: 0, Width: 420, Height: 200},
+	})
+	if drawn := len(canvas.Texts()); drawn == 0 || drawn > 25 {
+		t.Fatalf("clipped Paint emitted %d texts for 200px slice of 400-block quote, want 1..25", drawn)
+	}
+	if rects := len(canvas.Rectangles()); rects != 1 {
+		t.Fatalf("expected 1 spanning quote bar rectangle inside clip, got %d", rects)
 	}
 }
 
@@ -418,16 +520,13 @@ func TestMarkdownViewLongQuoteBarAndShortBlocksIndex(t *testing.T) {
 }
 
 func BenchmarkMarkdownViewClippedPaintSteady(b *testing.B) {
-	var doc markdown.Document
+	var sb strings.Builder
 	for i := 0; i < 400; i++ {
-		doc.AppendParagraph(1, 0, []markdown.Span{
-			{Text: "Iterators returned by "},
-			{Text: "iterator", Style: markdown.Mono, Link: "symbol:#iterator()"},
-			{Text: " are "},
-			{Text: "fail-fast", Style: markdown.Italic},
-			{Text: " in paragraph."},
-		})
+		sb.WriteString("> Iterators returned by [`iterator`](https://example.com) are *fail-fast* in paragraph.\n\n")
 	}
+	var doc markdown.Document
+	doc.Parse(sb.String())
+
 	canvas := markdownCanvas()
 	var view MarkdownView
 	view.Layout(canvas, MarkdownStyle{Size: 13, LineHeight: 20}, &doc, 500)

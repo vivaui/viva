@@ -1209,6 +1209,7 @@ func (p *Page) TextInput(context window.TextInputContext) *window.TextInput {
 		if entry.ID == context.ID && !context.ID.IsZero() {
 			entry.field.input.Alignment = context.Alignment
 			entry.field.input.Editor = entry.field.ensure()
+			entry.field.input.Paste = entry.paste
 			return &entry.field.input
 		}
 	}
