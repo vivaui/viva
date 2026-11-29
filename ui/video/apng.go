@@ -49,9 +49,10 @@ type apngFrame struct {
 // NewDecoder, as browsers show them: a frame of 10 ms or less shows for
 // 100 ms. A PNG that is not animated is a video of one frame. Each frame
 // is kept compressed, and decoded as it plays. The player's SetLoop, not
-// the PNG's count of plays, says whether it plays again. A PNG whose frames
-// and pictures would need more than maxDecoderBytes is an error, and its
-// picture is made when the first frame is asked for, not when the PNG opens.
+// the PNG's count of plays, says whether it plays again. A PNG whose
+// composed picture and largest frame would need more than maxDecoderBytes
+// is an error, and its picture is made when the first frame is asked for,
+// not when the PNG opens.
 func NewAPNGDecoder(data []byte) (Decoder, error) {
 	if !bytes.HasPrefix(data, pngSignature) {
 		return nil, errors.New("video: not a PNG")
@@ -75,7 +76,7 @@ func (d *apngDecoder) read(data []byte) error {
 		current      *apngFrame // the frame the image data belongs to
 		sawHeader    bool
 		sawImage     bool
-		framePixels  uint64 // the pictures the frames name, once decoded
+		framePixels  uint64 // the pixels of the largest frame, decoded one at a time
 	)
 	for off < len(data) {
 		kind, body, raw, next, err := pngChunk(data, off)
@@ -120,7 +121,9 @@ func (d *apngDecoder) read(data []byte) error {
 			if len(d.frames) == 0 && f.dispose == apngDisposePrevious {
 				f.dispose = apngDisposeBackground // there is nothing before it
 			}
-			framePixels += uint64(f.rect.Dx()) * uint64(f.rect.Dy())
+			if pixels := uint64(f.rect.Dx()) * uint64(f.rect.Dy()); pixels > framePixels {
+				framePixels = pixels
+			}
 			d.frames = append(d.frames, f)
 			current = &d.frames[len(d.frames)-1]
 		case "IDAT":
@@ -149,15 +152,17 @@ func (d *apngDecoder) read(data []byte) error {
 		if len(defaultImage) == 0 {
 			return errors.New("video: a PNG of no image")
 		}
-		framePixels += uint64(d.width) * uint64(d.height)
+		framePixels = uint64(d.width) * uint64(d.height)
 		d.frames = []apngFrame{{
 			pixels: defaultImage,
 			rect:   image.Rect(0, 0, d.width, d.height),
 			delay:  100 * time.Millisecond,
 		}}
 	}
-	if pictureBytes(d.width, d.height)+framePixels > maxDecoderBytes {
-		return errors.New("video: a PNG whose frames and pictures need too much memory")
+	// A frame is decoded one at a time, so the peak is the composed picture,
+	// the copy a disposal may restore, and the largest frame.
+	if pictureBytes(d.width, d.height)+4*framePixels > maxDecoderBytes {
+		return errors.New("video: a PNG whose picture and frames need too much memory")
 	}
 	return nil
 }

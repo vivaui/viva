@@ -35,9 +35,15 @@ type gifDecoder struct {
 // pictures would need more than maxDecoderBytes is an error, and its picture
 // is made when the first frame is asked for, not when the GIF opens.
 func NewGIFDecoder(data []byte) (Decoder, error) {
-	framePixels, err := checkGIFDimensions(data)
+	framePixels, pictureW, pictureH, err := checkGIFDimensions(data)
 	if err != nil {
 		return nil, err
+	}
+	// The picture is the logical screen, or the frames' bounds when the GIF
+	// names none. Check the budget before image/gif decodes and keeps every
+	// frame, so a small file cannot allocate its frames before being refused.
+	if pictureBytes(int(pictureW), int(pictureH))+framePixels > maxDecoderBytes {
+		return nil, errors.New("video: a GIF whose frames and pictures need too much memory")
 	}
 	g, err := decodeGIF(data)
 	if err != nil {
@@ -71,61 +77,77 @@ func NewGIFDecoder(data []byte) (Decoder, error) {
 
 // checkGIFDimensions rejects GIFs whose logical screen or frame descriptors
 // exceed maxDecoderPixels before image/gif allocates frame buffers, and
-// reports how many pixels the frames it names take once decoded.
-func checkGIFDimensions(data []byte) (uint64, error) {
+// reports how many pixels the frames it names take once decoded, and the
+// bounds of the picture they compose.
+func checkGIFDimensions(data []byte) (framePixels, width, height uint64, err error) {
 	const headerAndScreen = 13
 	if len(data) < headerAndScreen || (!bytes.HasPrefix(data, []byte("GIF87a")) && !bytes.HasPrefix(data, []byte("GIF89a"))) {
-		return 0, nil
+		return 0, 0, 0, nil
 	}
-	screenW := uint64(binary.LittleEndian.Uint16(data[6:8]))
-	screenH := uint64(binary.LittleEndian.Uint16(data[8:10]))
-	if screenW*screenH > maxDecoderPixels {
-		return 0, errors.New("video: a GIF of an invalid size")
+	width = uint64(binary.LittleEndian.Uint16(data[6:8]))
+	height = uint64(binary.LittleEndian.Uint16(data[8:10]))
+	if width*height > maxDecoderPixels {
+		return 0, 0, 0, errors.New("video: a GIF of an invalid size")
 	}
 	off := headerAndScreen
 	if data[10]&0x80 != 0 {
 		off += 3 << (data[10]&7 + 1)
 	}
-	var framePixels uint64
+	var maxRight, maxBottom uint64
 	for off < len(data) {
 		switch data[off] {
 		case 0x21:
 			if off+2 > len(data) {
-				return framePixels, nil
+				return framePixels, width, height, nil
 			}
 			end, ok := skipSubBlocks(data, off+2)
 			if !ok {
-				return framePixels, nil
+				return framePixels, width, height, nil
 			}
 			off = end
 		case 0x2c:
 			if off+10 > len(data) {
-				return framePixels, nil
+				return framePixels, width, height, nil
 			}
+			left := uint64(binary.LittleEndian.Uint16(data[off+1 : off+3]))
+			top := uint64(binary.LittleEndian.Uint16(data[off+3 : off+5]))
 			fw := uint64(binary.LittleEndian.Uint16(data[off+5 : off+7]))
 			fh := uint64(binary.LittleEndian.Uint16(data[off+7 : off+9]))
 			if fw*fh > maxDecoderPixels {
-				return 0, errors.New("video: a GIF of an invalid size")
+				return 0, 0, 0, errors.New("video: a GIF of an invalid size")
 			}
 			framePixels += fw * fh
+			if right := left + fw; right > maxRight {
+				maxRight = right
+			}
+			if bottom := top + fh; bottom > maxBottom {
+				maxBottom = bottom
+			}
 			flags := data[off+9]
 			off += 10
 			if flags&0x80 != 0 {
 				off += 3 << (flags&7 + 1)
 			}
 			if off >= len(data) {
-				return framePixels, nil
+				return framePixels, width, height, nil
 			}
 			end, ok := skipSubBlocks(data, off+1)
 			if !ok {
-				return framePixels, nil
+				return framePixels, width, height, nil
 			}
 			off = end
 		default:
-			return framePixels, nil
+			return framePixels, width, height, nil
 		}
 	}
-	return framePixels, nil
+	// A GIF of no logical screen is as big as the frames it holds.
+	if width == 0 {
+		width = maxRight
+	}
+	if height == 0 {
+		height = maxBottom
+	}
+	return framePixels, width, height, nil
 }
 
 // decodeGIF decodes a GIF, from the part of the file that is whole when the
