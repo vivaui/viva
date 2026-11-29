@@ -121,13 +121,21 @@ func (p *Page) declareEditMenu(c C, entry editMenuEntry, labels EditMenuLabels) 
 			}
 		}
 		if menu.Item(labels.Paste).Keys(Primary, "v").Disabled(!editable).Clicked() && chosen() {
-			if value, err := ClipboardText(); err == nil {
-				if !entry.area {
-					value = text.SingleLine(value)
-				}
-				if value != "" {
-					editor.Paste(value)
-				}
+			value, err := ClipboardText()
+			if err != nil {
+				value = ""
+			}
+			folded := value
+			if !entry.area {
+				folded = text.SingleLine(value)
+			}
+			switch paste := p.fieldPaste(id); {
+			case value != "" && folded == "":
+				// None of the text is left on one line: there is nothing to paste.
+			case paste != nil && paste(folded):
+				// Box.OnPaste took it, as it takes a paste from the keyboard.
+			case folded != "":
+				editor.Paste(folded)
 			}
 		}
 		menu.Separator()

@@ -229,7 +229,7 @@ func (m *model) page(c ui.C) {
   `ui/chart`, `ui/sidebar`. Its state type is named by role, not by repeating the package: `calendar.State`,
   `message.Row`, `attachment.Card`. Use `cal`, `msg`, `pic` for locals; a model field may keep the noun
   (`m.calendar`) because a selector never shadows a package.
-- Editors and visuals: `ui/codeeditor`, `ui/textview`, `ui/chart`, `ui/markdown`, `ui/image`, `ui/calendar`, `ui/carousel`,
+- Editors and visuals: `ui/codeeditor`, `ui/textview`, `ui/chart`, `ui/markdown`, `ui/image`, `ui/video`, `ui/calendar`, `ui/carousel`,
   `ui/columnresize`, `ui/reordergrid`. Navigation and overlays: `ui/command`, `ui/menubar`, `ui/navigationmenu`,
   `ui/sidebar`, `ui/hovercard`. Data and inputs: `ui/avatar`, `ui/avatareditor`, `ui/attachment`, `ui/metriccard`,
   `ui/marker`, `ui/skeleton`, `ui/aspectratio`, `ui/questionnaire`, `ui/messagescroller`, `ui/message`,
@@ -263,6 +263,10 @@ func (m *model) page(c ui.C) {
   repaint that delivers Enter, not for a click; `OnKey` is not needed). The label (first string) is never empty.
 - Several rows: `ui.TextArea(c, &m.notes, "Notes", "").Height(120)` (Enter is a new line). Arrow keys and Page Up/Down
   move by row while the platform edits it, and the page routes them; no `OnKey` is needed.
+- A field that takes more than text (a chat box that attaches copied files or a screenshot) chains
+  `.OnPaste(func(text string) bool { ... })` on its TextField or TextArea: it sees every paste first, with the text the
+  paste would insert or "" when the clipboard has none; return true to take it (read `app.ClipboardFiles()` before the
+  text, then `app.ClipboardImagePNG()`), false to let the text paste.
 - Other fields: `ui.TextField(...).Icon(plus)` puts an icon before the text, `.Action(cross, "Clear")` a button at its end
   (`.ActionClicked()` reads it), `.AutoFocus()` takes the focus as it appears and `.Secure()` makes it a password field.
   A search box is a TextField with `.Icon(search)` and `.Action(cross, "Clear")`, as above.
