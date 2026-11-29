@@ -278,6 +278,50 @@ func TestHiddenWindowStaysOpenAndShowBringsItBack(t *testing.T) {
 	}
 }
 
+// A window that hides on close puts back what it holds when it is shown again,
+// before it is on screen; a raise or a restore from minimized is not a return.
+func TestOnShowRunsWhenAHiddenWindowComesBack(t *testing.T) {
+	host := &fakeHost{}
+	useHost(t, host)
+	var window *Window
+	var shown []int // the native shows already made when OnShow ran
+	if err := RunApplication(func(application *Application) error {
+		var err error
+		window, err = application.OpenWindow(Config{Title: "main", OnShow: func() {
+			shown = append(shown, host.windows[0].shows)
+		}}, nil)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	window.Show()
+	host.windows[0].config.OnMinimize(true)
+	window.Show()
+	if len(shown) != 0 {
+		t.Fatalf("OnShow ran for a window that was on screen: %v", shown)
+	}
+	window.Hide()
+	window.Show()
+	window.Show()
+	if len(shown) != 1 || shown[0] != host.windows[0].shows-2 {
+		t.Fatalf("OnShow calls = %v with native shows %d, want one before the hidden window's show", shown, host.windows[0].shows)
+	}
+	if runtime.GOOS == "darwin" {
+		window.Hide()
+		host.windows[0].config.onReopen()
+		if len(shown) != 2 {
+			t.Fatalf("a Dock reopen of the hidden window did not run OnShow: %v", shown)
+		}
+	}
+	calls := len(shown)
+	window.Hide()
+	window.Close()
+	window.Show()
+	if len(shown) != calls {
+		t.Fatalf("a closed window ran OnShow: %v", shown)
+	}
+}
+
 func TestDockReopenThenHideReachesNativeWindow(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("Dock reopen is macOS-specific")

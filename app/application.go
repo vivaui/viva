@@ -117,6 +117,8 @@ type Window struct {
 	control   WindowControl
 	closed    atomic.Bool
 	hidden    atomic.Bool
+	// onShow is Config.OnShow, run when Show brings back a hidden window.
+	onShow func()
 	// minimized mirrors what the platform last reported through OnMinimize.
 	minimized atomic.Bool
 	// maximized mirrors what the platform last reported through OnMaximize.
@@ -161,12 +163,15 @@ func (window *Window) Hide() {
 }
 
 // Show puts the window back on the screen in front of the others and brings
-// the application forward. Showing a window already on screen raises it.
+// the application forward. Showing a window already on screen raises it. A
+// window that Hide took off the screen runs Config.OnShow first.
 func (window *Window) Show() {
 	if window == nil || window.closed.Load() {
 		return
 	}
-	window.hidden.Store(false)
+	if window.hidden.Swap(false) && window.onShow != nil {
+		window.onShow()
+	}
 	window.control.Show()
 }
 
@@ -262,7 +267,7 @@ func (application *Application) OpenWindow(config Config, canvas *gfx.Canvas) (*
 	if application == nil || application.host == nil {
 		return nil, errors.New("app: application is not running")
 	}
-	window := &Window{}
+	window := &Window{onShow: config.OnShow}
 	config.attachPosts()
 	application.mu.Lock()
 	if application.windows == nil {

@@ -247,6 +247,15 @@ type Config struct {
 	// application stop work nobody can see, such as a remote desktop stream.
 	// Hide is the application's own request and is not reported here.
 	OnMinimize func(minimized bool)
+	// OnShow runs when Window.Show puts back a window that Hide took off the
+	// screen, a macOS Dock reopen included. It runs inside Show, before the
+	// window is back on screen, so what it changes is in the first frame the
+	// user sees; an application that sets it calls Show on the window thread,
+	// where menus, status-item clicks and reopen requests already run. Showing
+	// a window that is on screen, or one restored from minimized, does not call
+	// it. It lets an application put back what a window should hold whenever it
+	// is shown, such as the document a window that hides on close reopens with.
+	OnShow func()
 	// OnPinch receives two fingers pinching the window: its begin, each change and its end.
 	// Only a touch screen and a touchpad that can pinch send them; the event says where the
 	// fingers are, how far apart they are against the start and since the last event, and the
