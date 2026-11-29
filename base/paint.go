@@ -247,6 +247,7 @@ func (f *Frame) paintElement(i int32) {
 	if hooks.under != nil {
 		f.runDraw(n, hooks.under)
 	}
+	clipsBelow := 0
 	for c := n.First; c >= 0; c = f.Nodes[c].Next {
 		// PaintChild written out: it does not inline, and this loop paints
 		// nearly every element.
@@ -255,6 +256,18 @@ func (f *Frame) paintElement(i int32) {
 		} else {
 			f.paintElement(c)
 		}
+		if n.OutOfFlow&stickyChildren != 0 && canvas != nil {
+			// What follows a held sticky child is cut off below it, in paint and in
+			// hits, so the child covers its group without changing the paint order
+			// Tab and reading follow.
+			if below, held := f.stuckBelow(n, c); held {
+				canvas.Clip(below)
+				clipsBelow++
+			}
+		}
+	}
+	for ; clipsBelow > 0; clipsBelow-- {
+		canvas.Unclip()
 	}
 	if n.OutOfFlow&absChildren != 0 {
 		f.paintAbsolute(i)

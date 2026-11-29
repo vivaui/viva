@@ -192,6 +192,12 @@ func (f *Frame) shiftSubtreeX(i int32, delta float32) {
 	if delta == 0 {
 		return
 	}
+	f.shiftSubtree(i, AxisX, delta)
+	f.shiftedX = true
+}
+
+// shiftSubtree moves the descendants of element i by delta on an axis.
+func (f *Frame) shiftSubtree(i int32, axis int, delta float32) {
 	start := int(i) + 1
 	end := start
 	for end < len(f.Nodes) {
@@ -208,7 +214,6 @@ func (f *Frame) shiftSubtreeX(i int32, delta float32) {
 		end++
 	}
 	for j := start; j < end; j++ {
-		f.Nodes[j].Rect.X += delta
+		*origin(&f.Nodes[j].Rect, axis) += delta
 	}
-	f.shiftedX = true
 }

@@ -445,10 +445,14 @@ func (f *Frame) End() {
 		}
 		f.shiftedX = false
 	}
+	// Sticky elements are held before the popups are placed, so a popup that hangs
+	// off one opens where it is seen.
+	f.placeSticky(false)
 	for _, index := range f.Floats {
 		f.placePopup(&f.Nodes[index], AxisY)
 		f.solve(index, AxisY)
 	}
+	f.placeSticky(true)
 	f.reportScrolls()
 	f.Scrolls.sweep()
 	f.reportSplitters()
@@ -525,6 +529,8 @@ func (f *Frame) trim() {
 	f.Wraps = trimFlexCapacity(f.Wraps)
 	trimControls(f)
 	f.scratch.abs = trimFlexCapacity(f.scratch.abs)
+	f.scratch.sticky = trimFlexCapacity(f.scratch.sticky)
+	f.scratch.stuck = trimFlexCapacity(f.scratch.stuck)
 	f.scratch.rows = trimFlexCapacity(f.scratch.rows)
 	f.scratch.rowAt = trimFlexCapacity(f.scratch.rowAt)
 	f.scratch.cells = trimFlexCapacity(f.scratch.cells)
