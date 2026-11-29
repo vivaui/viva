@@ -2,6 +2,7 @@ package windows
 
 import (
 	"bytes"
+	_ "embed"
 	"fmt"
 	"image"
 	"runtime"
@@ -79,5 +80,57 @@ func TestFixedPitchLigatureRunShapesTheFont(t *testing.T) {
 	}
 	if bytes.Equal(render(false), render(true)) {
 		t.Fatal("the fixed-pitch renderer drew no ligature for Consolas")
+	}
+}
+
+// testLigatureFont is testdata/VivaTestLigature-Regular.ttf (see ligature_font.py):
+// a fixed-pitch font of 600 units whose contextual alternates join "]#" into one
+// glyph two cells wide, as Maple Mono does in a root prompt.
+//
+//go:embed testdata/VivaTestLigature-Regular.ttf
+var testLigatureFont []byte
+
+// A run that does not ask for ligatures has one glyph on each cell even when the
+// font's default features would join its characters (t8y2/motty#1820): it draws
+// what the same characters draw as runs of their own.
+func TestFixedPitchRunWithoutLigaturesKeepsEveryCharacter(t *testing.T) {
+	engine, err := theTextEngine()
+	if err != nil {
+		t.Skipf("no DirectWrite: %v", err)
+	}
+	family, unregister, err := engine.RegisterFont(testLigatureFont)
+	if err != nil {
+		t.Fatalf("register the test font: %v", err)
+	}
+	t.Cleanup(unregister)
+	rasterizer := newTestRasterizer(t)
+	rasterizer.directOnly = true // GDI shapes nothing; the DirectWrite path is the one that can join
+	const size, cell, width, height = 20, 12, 48, 28
+	white := gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}
+	// Grayscale is how a window over a translucent backdrop draws its text;
+	// ClearType is how an opaque one does.
+	for _, lcd := range []bool{false, true} {
+		render := func(runs ...gfx.TextRun) []byte {
+			t.Helper()
+			label := platform.TextLabel{
+				Value: "]#", Width: width, Height: height, FontSize: size, CellWidth: cell,
+				Mono: true, MonoFace: gfx.MonoFamily(family), Runs: runs,
+			}
+			pixels, _, err := rasterizer.rasterize(label, 1, width, height, lcd, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return bytes.Clone(pixels)
+		}
+		apart := render(
+			gfx.TextRun{Column: 0, Bytes: 1, Cells: 1, Color: white},
+			gfx.TextRun{Column: 1, Bytes: 1, Cells: 1, Color: white},
+		)
+		if bytes.Equal(render(gfx.TextRun{Bytes: 2, Cells: 2, Color: white, Ligatures: true}), apart) {
+			t.Fatalf("ClearType %v: the test font's ]# ligature was not shaped; the test cannot tell a joined run", lcd)
+		}
+		if !bytes.Equal(render(gfx.TextRun{Bytes: 2, Cells: 2, Color: white}), apart) {
+			t.Errorf("ClearType %v: a run without ligatures joined ]# into the font's ligature", lcd)
+		}
 	}
 }

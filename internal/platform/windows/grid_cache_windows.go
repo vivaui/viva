@@ -108,6 +108,21 @@ func (rasterizer *directRasterizer) gridShaped(format gridFormatKey, handle uint
 			release(&layout)
 		}
 	}()
+	all := uint64(shaped.chars) << 32
+	cells := !run.Ligatures && pitch > 0 && printableASCII(piece)
+	if cells {
+		// One glyph per cell (gfx.TextRun.Ligatures): DirectWrite applies a font's
+		// contextual alternates and ligatures by default, which would join
+		// characters such as Maple Mono's ]# however the advances are spaced.
+		// Before the metrics, which a substitution changes.
+		typography, err := rasterizer.cellTypography()
+		if err != nil {
+			return nil, err
+		}
+		if err := hresult(comCall2(layout, writeSetTypography, typography, uintptr(all))); err != nil {
+			return nil, fmt.Errorf("windows: set grid typography: %w", err)
+		}
+	}
 	if err := hresult(comCall1(layout, writeGetMetrics, uintptr(unsafe.Pointer(&shaped.metrics)))); err != nil {
 		return nil, err
 	}
@@ -115,14 +130,13 @@ func (rasterizer *directRasterizer) gridShaped(format gridFormatKey, handle uint
 	if err := hresult(comCall3(layout, writeGetLineMetrics, uintptr(unsafe.Pointer(&shaped.line)), 1, uintptr(unsafe.Pointer(&lines)))); err != nil && lines == 0 {
 		return nil, err
 	}
-	all := uint64(shaped.chars) << 32
 	if run.Underline {
 		comCall2(layout, writeSetUnderline, 1, uintptr(all))
 	}
 	if run.Strike {
 		comCall2(layout, writeSetStrikethrough, 1, uintptr(all))
 	}
-	if !run.Ligatures && pitch > 0 && printableASCII(piece) {
+	if cells {
 		// Every character stands on its cell, whatever the advance of the font.
 		advance := shaped.metrics.WidthTrailing / float32(shaped.chars)
 		if reduction := advance - pitch; reduction != 0 {
@@ -138,6 +152,34 @@ func (rasterizer *directRasterizer) gridShaped(format gridFormatKey, handle uint
 	rasterizer.shaped[key] = shaped
 	ok = true
 	return shaped, nil
+}
+
+// cellTypography returns the typography that turns off the font features that
+// would put anything but one glyph on each cell of a run: ligatures (standard
+// and contextual), contextual alternates, and kerning. It is made once and owned
+// by the rasterizer: callers must not release it.
+func (rasterizer *directRasterizer) cellTypography() (uintptr, error) {
+	if rasterizer.typography != 0 {
+		return rasterizer.typography, nil
+	}
+	var typography uintptr
+	if err := hresult(comCall1(rasterizer.services.write, writeFactoryCreateTypography, uintptr(unsafe.Pointer(&typography)))); err != nil {
+		return 0, fmt.Errorf("windows: create grid typography: %w", err)
+	}
+	for _, tag := range [...]uint32{openTypeTag("liga"), openTypeTag("clig"), openTypeTag("calt"), openTypeTag("kern")} {
+		// DWRITE_FONT_FEATURE{nameTag, parameter 0} fits in one register.
+		if err := hresult(comCall1(typography, writeTypographyAddFontFeature, uintptr(tag))); err != nil {
+			release(&typography)
+			return 0, fmt.Errorf("windows: turn off a grid font feature: %w", err)
+		}
+	}
+	rasterizer.typography = typography
+	return typography, nil
+}
+
+// openTypeTag is DWRITE_MAKE_OPENTYPE_TAG.
+func openTypeTag(name string) uint32 {
+	return uint32(name[0]) | uint32(name[1])<<8 | uint32(name[2])<<16 | uint32(name[3])<<24
 }
 
 // setCharacterSpacing gives a layout direct-write's per-range character spacing.
@@ -161,5 +203,6 @@ func (rasterizer *directRasterizer) releaseGridCache() {
 	for _, shaped := range rasterizer.shaped {
 		release(&shaped.layout)
 	}
+	release(&rasterizer.typography)
 	rasterizer.formats, rasterizer.shaped = nil, nil
 }
