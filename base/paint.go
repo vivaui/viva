@@ -84,6 +84,10 @@ func (f *Frame) paintElement(i int32) {
 	if extra := &f.Exts[n.Ext]; extra.glided && f.Surface != nil && !extra.glideIdentity(n).IsZero() {
 		f.Surface.BeginGlide(extra.glideIdentity(n), 0, gfx.Point{X: n.Rect.X + extra.glideScroll.X, Y: n.Rect.Y + extra.glideScroll.Y}, extra.glide)
 		defer f.Surface.EndPose()
+		if extra.glideHeld {
+			f.Surface.Clip(Rect{X: n.Rect.X, Y: n.Rect.Y, Width: n.Rect.Width, Height: extra.glideHold})
+			defer f.Surface.Unclip()
+		}
 	}
 	if memo := f.Exts[n.Ext].memo; memo != 0 && f.memoFn != nil && f.area == nil {
 		if f.memoFn(f, i, true) {

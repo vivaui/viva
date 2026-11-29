@@ -649,3 +649,124 @@ func TestTreeCompressedIndentKeepsTheHierarchyForKeys(t *testing.T) {
 		t.Fatalf("Left focused %q, want the parent", got)
 	}
 }
+
+// glideTree is a Tree whose rows glide, painted at a clock the test moves.
+type glideTree struct {
+	*treeModel
+	canvas *gfx.Canvas
+	page   *ui.Page
+	now    time.Duration
+}
+
+func newGlideTree(folders []folder) *glideTree {
+	g := &glideTree{treeModel: newTreeModel(folders), canvas: benchCanvas(), page: ui.NewPage(ui.PageConfig{Theme: &pageTheme})}
+	g.state.Glide = gfx.Motion{Duration: 100 * time.Millisecond, Easing: gfx.EaseLinear}
+	g.canvas.SetClock(func() time.Duration { return g.now })
+	return g
+}
+
+func (g *glideTree) draw(at time.Duration) {
+	g.now = at
+	drawPage(g.page, g.canvas, g.treeModel.page)
+}
+
+// seen is the part of each row's text that is painted, by the text of the row, as
+// its top and bottom: what the eye sees, with the clips the rows were painted
+// under taken into account.
+func (g *glideTree) seen(names ...string) map[string][2]float32 {
+	out := map[string][2]float32{}
+	for _, text := range g.canvas.Texts() {
+		for _, name := range names {
+			if text.Value != name {
+				continue
+			}
+			top, bottom := text.Bounds.Y, text.Bounds.Y+text.Bounds.Height
+			if text.HasClip {
+				top, bottom = max(top, text.ClipOf.Y), min(bottom, text.ClipOf.Y+text.ClipOf.Height)
+			}
+			if bottom > top {
+				out[name] = [2]float32{top, bottom}
+			}
+		}
+	}
+	return out
+}
+
+// Opening a folder puts its files in at once under it, and the folders below it
+// slide down to make room. The files must not be painted over the folders that
+// have not got out of the way yet: they show as the room opens.
+func TestTreeOpeningAFolderRevealsItsFilesInsteadOfPaintingThemOverTheFoldersBelow(t *testing.T) {
+	g := newGlideTree([]folder{
+		{Name: "alpha", files: []string{"one", "two", "three"}},
+		{Name: "zeta", files: []string{"last"}},
+	})
+	g.draw(0)
+	g.draw(10 * time.Millisecond)
+	g.folders[0].open = true
+	g.flatten()
+	g.draw(time.Second)
+	names := []string{"alpha", "one", "two", "three", "zeta"}
+	first := g.seen(names...)
+	if _, ok := first["one"]; ok {
+		t.Fatalf("a file shows %v before the folder below it has moved", first["one"])
+	}
+	if _, ok := first["zeta"]; !ok {
+		t.Fatal("the folder below the one that opened is not painted")
+	}
+	g.draw(time.Second + 50*time.Millisecond)
+	if !g.canvas.Animating() {
+		t.Fatal("opening a folder does not animate")
+	}
+	middle := g.seen(names...)
+	zeta := middle["zeta"][0]
+	for _, name := range []string{"one", "two", "three"} {
+		if seen, ok := middle[name]; ok && seen[1] > zeta+0.5 {
+			t.Fatalf("%s is painted down to %v, over zeta which starts at %v", name, seen[1], zeta)
+		}
+	}
+	g.draw(3 * time.Second)
+	if g.canvas.Animating() {
+		t.Fatal("the rows did not arrive")
+	}
+	end := g.seen(names...)
+	for _, name := range names {
+		if _, ok := end[name]; !ok {
+			t.Fatalf("%s is not shown once the rows have arrived", name)
+		}
+	}
+}
+
+// A Tree whose rows glide costs nothing to repaint when nothing moves, and the row
+// hold adds no allocation to the frames in which rows slide.
+func TestTreeGlideRepaintAllocates(t *testing.T) {
+	g := newGlideTree([]folder{{Name: "etc", files: []string{"hosts", "passwd"}}, {Name: "var", files: []string{"log"}}})
+	g.draw(0)
+	g.draw(time.Second)
+	at := 2 * time.Second
+	if allocs := testing.AllocsPerRun(100, func() { at += time.Second; g.draw(at) }); allocs != 0 {
+		t.Fatalf("%v allocations a repaint at rest", allocs)
+	}
+	g.folders[0].open = true
+	g.flatten()
+	at += time.Second
+	g.draw(at) // the frame that adds the rows allocates what a new row needs
+	at += 10 * time.Millisecond
+	if allocs := testing.AllocsPerRun(1, func() { g.draw(at) }); allocs > 4 {
+		t.Fatalf("%v allocations in a frame where rows slide", allocs)
+	}
+}
+
+func BenchmarkTreeGlide(b *testing.B) {
+	folders := make([]folder, 500)
+	for i := range folders {
+		folders[i] = folder{Name: fmt.Sprintf("f%04d", i), open: i%2 == 0, files: []string{"a", "b"}}
+	}
+	g := newGlideTree(folders)
+	g.draw(0)
+	b.ReportAllocs()
+	at := time.Second
+	for b.Loop() {
+		at += time.Second
+		g.draw(at)
+	}
+}

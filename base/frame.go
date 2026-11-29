@@ -199,6 +199,8 @@ type Extra struct {
 	glide         gfx.Motion // Glide: how the element slides to a place the layout moves it to
 	glided        bool
 	glideScroll   gfx.Point
+	glideHold     float32      // how much of a list row that has come in shows while the rows below it slide down to make room
+	glideHeld     bool         // glideHold applies
 	presence      gfx.Presence // Presence: how the element enters and leaves
 	presenced     bool
 	pose          gfx.Pose // Pose: where the element sits relative to its place
@@ -464,6 +466,9 @@ func (f *Frame) End() {
 		defer f.restoreHoverHints(previous, side)
 		f.ellipsis = ellipsisState{}
 		f.setEllipsis(ellipsisState{on: f.page.config.EllipsisTooltips})
+	}
+	if f.page != nil {
+		f.page.holdGlidedRows()
 	}
 	f.PaintChild(0)
 	f.raiseOverNativeViews()
