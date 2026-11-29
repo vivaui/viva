@@ -391,7 +391,7 @@ func BenchmarkTextSelectionPointerWithTextWordDrag(b *testing.B) {
 	selection.PointerWithText(unitPress(64, 1, 2, 0), longSelectionAt, longSelectionText)
 	b.ReportAllocs()
 	for b.Loop() {
-		selection.PointerWithText(selectDrag(512, 1), longSelectionAt, longSelectionText)
+		selection.PointerWithText(selectDrag(float32(len(longSelectionSurface)-8), 1), longSelectionAt, longSelectionText)
 		selection.PointerWithText(selectDrag(8, 1), longSelectionAt, longSelectionText)
 	}
 }
@@ -401,7 +401,25 @@ func BenchmarkTextSelectionPointerWithTextLineDrag(b *testing.B) {
 	selection.PointerWithText(unitPress(64, 1, 3, 0), longSelectionAt, longSelectionText)
 	b.ReportAllocs()
 	for b.Loop() {
-		selection.PointerWithText(selectDrag(512, 1), longSelectionAt, longSelectionText)
+		selection.PointerWithText(selectDrag(float32(len(longSelectionSurface)-8), 1), longSelectionAt, longSelectionText)
 		selection.PointerWithText(selectDrag(8, 1), longSelectionAt, longSelectionText)
+	}
+}
+
+// Pointer selects by character whatever the press says: a double press or one
+// with Shift is for PointerWithText, so existing callers keep their behavior.
+func TestTextSelectionPointerStaysByCharacter(t *testing.T) {
+	var selection TextSelection
+	selection.Pointer(unitPress(2, 1, 2, 0), unitSelectionAt)
+	selection.Pointer(selectRelease(2, 1), unitSelectionAt)
+	if selection != (TextSelection{}) {
+		t.Fatalf("a double press selected %+v", selection)
+	}
+	selection.Pointer(unitPress(2, 1, 1, 0), unitSelectionAt)
+	selection.Pointer(selectRelease(2, 1), unitSelectionAt)
+	selection.Pointer(unitPress(9, 1, 1, gfx.ModifierShift), unitSelectionAt)
+	selection.Pointer(selectRelease(9, 1), unitSelectionAt)
+	if selection != (TextSelection{}) {
+		t.Fatalf("a Shift press extended %+v", selection)
 	}
 }

@@ -147,10 +147,11 @@ func (selection *TextSelection) SelectAll(surfaces int, length func(surface int)
 	selection.Select(TextPoint{Surface: first}, TextPoint{Surface: last, Offset: length(last)})
 }
 
-// Pointer follows one pointer event with character granularity. A primary press
-// begins a selection at the point at() reports for it; a held move extends it;
-// the release ends the drag and drops a selection that covers nothing; the pointer
-// leaving the window ends the drag and keeps what was selected.
+// Pointer follows one pointer event. A primary press begins a selection at the
+// point at() reports for it; a held move extends it; the release ends the drag
+// and drops a selection that covers nothing; the pointer leaving the window
+// ends the drag and keeps what was selected. It selects by character: for words,
+// lines and Shift extension see PointerWithText.
 //
 // at maps a window point to a place in the surfaces: the surface the point is
 // over, or the nearest, and the offset in it. It reports false for a point that
@@ -182,7 +183,7 @@ func (selection *TextSelection) pointer(
 	event gfx.PointerEvent,
 	at func(gfx.Point) (TextPoint, bool),
 	textOf func(surface int) string,
-	withAnchor bool,
+	clickAware bool,
 ) TextSelectionResult {
 	point := gfx.Point{X: event.X, Y: event.Y}
 	switch event.Kind {
@@ -194,42 +195,19 @@ func (selection *TextSelection) pointer(
 		if !ok {
 			return TextSelectionResult{}
 		}
-		clicks := max(event.ClickCount, 1)
-		if withAnchor && event.Modifiers&gfx.ModifierShift != 0 && clicks == 1 && (selection.hasAnchor || !selection.Empty()) {
-			anchor := selection.Anchor
-			if selection.Empty() {
-				anchor = selection.anchorAt
-			}
-			*selection = TextSelection{
-				Anchor:    anchor,
-				Focus:     place,
-				dragging:  true,
-				unit:      unitChar,
-				anchorAt:  anchor,
-				hasAnchor: true,
-			}
-			return TextSelectionResult{Handled: true, Changed: true}
-		}
-		if !withAnchor {
+		if !clickAware {
 			*selection = TextSelection{Anchor: place, Focus: place, dragging: true}
 			return TextSelectionResult{Handled: true, Changed: true}
 		}
-		unit := selectUnitForClicks(clicks)
-		from, to := place, place
-		if unit != unitChar && textOf != nil {
-			from, to = selectionUnitSpan(unit, place, textOf(place.Surface))
-		} else {
-			unit = unitChar
+		clicks := max(event.ClickCount, 1)
+		if textOf == nil {
+			clicks = 1
 		}
-		*selection = TextSelection{
-			Anchor:    from,
-			Focus:     to,
-			dragging:  true,
-			unit:      unit,
-			origin:    [2]TextPoint{from, to},
-			anchorAt:  place,
-			hasAnchor: true,
+		value := ""
+		if clicks > 1 {
+			value = textOf(place.Surface)
 		}
+		selection.press(place, clicks, event.Modifiers&gfx.ModifierShift != 0, value)
 		return TextSelectionResult{Handled: true, Changed: true}
 	case gfx.PointerMove:
 		if !selection.dragging || !event.Captured {
@@ -239,35 +217,15 @@ func (selection *TextSelection) pointer(
 		if !ok {
 			return TextSelectionResult{Handled: true}
 		}
-		if selection.unit != unitChar && textOf != nil {
-			changed := selection.extendUnit(place, textOf(place.Surface))
-			return TextSelectionResult{Handled: true, Changed: changed}
-		}
-		if place == selection.Focus {
-			return TextSelectionResult{Handled: true}
-		}
-		selection.Focus = place
-		return TextSelectionResult{Handled: true, Changed: true}
+		return TextSelectionResult{Handled: true, Changed: selection.extend(place, selection.unitText(place, textOf))}
 	case gfx.PointerUp:
 		if !selection.dragging {
 			return TextSelectionResult{}
 		}
 		if place, ok := at(point); ok {
-			if selection.unit != unitChar && textOf != nil {
-				selection.extendUnit(place, textOf(place.Surface))
-			} else {
-				selection.Focus = place
-			}
+			selection.extend(place, selection.unitText(place, textOf))
 		}
-		selection.dragging = false
-		if selection.Empty() {
-			if selection.hasAnchor {
-				anchorAt := selection.anchorAt
-				*selection = TextSelection{anchorAt: anchorAt, hasAnchor: true}
-			} else {
-				selection.Clear()
-			}
-		}
+		selection.release()
 		return TextSelectionResult{Handled: true, Changed: true}
 	case gfx.PointerExit:
 		// A held press keeps the pointer outside the window, and Exit reaches the
@@ -293,7 +251,51 @@ func selectUnitForClicks(clicks int) selectUnit {
 	}
 }
 
-func (selection *TextSelection) extendUnit(place TextPoint, value string) bool {
+// press begins a selection at a place for a primary press of clicks clicks:
+// a character for one, the word around it for two, the logical line for more.
+// value is the text of the place's surface, read only for two clicks or more.
+// A single press with shift extends the selection, or from the last press if
+// that selected nothing, instead of beginning a new one.
+func (selection *TextSelection) press(place TextPoint, clicks int, shift bool, value string) {
+	if shift && clicks == 1 && (selection.hasAnchor || !selection.Empty()) {
+		anchor := selection.Anchor
+		if selection.Empty() {
+			anchor = selection.anchorAt
+		}
+		*selection = TextSelection{Anchor: anchor, Focus: place, dragging: true, anchorAt: anchor, hasAnchor: true}
+		return
+	}
+	unit := selectUnitForClicks(clicks)
+	from, to := selectionUnitSpan(unit, place, value)
+	*selection = TextSelection{
+		Anchor:    from,
+		Focus:     to,
+		dragging:  true,
+		unit:      unit,
+		origin:    [2]TextPoint{from, to},
+		anchorAt:  place,
+		hasAnchor: true,
+	}
+}
+
+// unitText is the text extend reads for a place: the text of its surface when
+// the press picked words or lines, and nothing for characters.
+func (selection *TextSelection) unitText(place TextPoint, textOf func(surface int) string) string {
+	if selection.unit == unitChar || textOf == nil {
+		return ""
+	}
+	return textOf(place.Surface)
+}
+
+// extend moves the selection to a place by the unit of its press, keeping the
+// unit the press picked whole, and reports whether the selection changed. value
+// is the text of the place's surface, read only for words and lines.
+func (selection *TextSelection) extend(place TextPoint, value string) bool {
+	if selection.unit == unitChar {
+		changed := selection.Focus != place
+		selection.Focus = place
+		return changed
+	}
 	from, to := selectionUnitSpan(selection.unit, place, value)
 	anchor, focus := selection.origin[0], to
 	if from.before(selection.origin[0]) {
@@ -302,6 +304,24 @@ func (selection *TextSelection) extendUnit(place TextPoint, value string) bool {
 	changed := selection.Anchor != anchor || selection.Focus != focus
 	selection.Anchor, selection.Focus = anchor, focus
 	return changed
+}
+
+// release ends the drag of a press, and drops a selection that covers nothing
+// while keeping where the press began for a later Shift press.
+func (selection *TextSelection) release() {
+	selection.dragging = false
+	if selection.Empty() {
+		selection.dropEmpty()
+	}
+}
+
+// dropEmpty clears an empty selection, keeping where the last press began.
+func (selection *TextSelection) dropEmpty() {
+	if !selection.hasAnchor {
+		selection.Clear()
+		return
+	}
+	*selection = TextSelection{anchorAt: selection.anchorAt, hasAnchor: true}
 }
 
 // selectionUnitSpan returns the word or logical-line bounds around point inside
@@ -435,11 +455,6 @@ func (selection *TextSelection) Clamp(surfaces int, length func(surface int) int
 		selection.origin[1] = clampPoint(selection.origin[1])
 	}
 	if selection.Empty() && !selection.dragging {
-		if selection.hasAnchor {
-			anchorAt := selection.anchorAt
-			*selection = TextSelection{anchorAt: anchorAt, hasAnchor: true}
-			return
-		}
-		selection.Clear()
+		selection.dropEmpty()
 	}
 }
