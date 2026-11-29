@@ -50,22 +50,26 @@ type avEngine struct {
 	stop   chan struct{}
 	poke   chan struct{}
 
-	mu            sync.Mutex
-	wake          func()
-	state         State // Loading until the first picture, then Ready
-	failure       error
-	loop          bool
-	rate          float64
-	playing       bool
-	ended         bool
-	seeking       bool
-	seekAt        time.Duration
-	seekNotified  bool
-	readyNotified bool
-	shown         int // the slot showing, -1 before the first picture
-	width         int
-	height        int
-	closed        bool
+	mu           sync.Mutex
+	wake         func()
+	state        State // Loading until the first picture, then Ready
+	failure      error
+	loop         bool
+	rate         float64
+	playing      bool
+	ended        bool
+	seeking      bool
+	seekAt       time.Duration
+	seekNotified bool
+	consumed     bool // a view has asked for a picture with Frame
+	shown        int  // the slot showing, -1 before the first picture
+	width        int
+	height       int
+	closed       bool
+
+	// watchPolls counts the watcher's looks. It lets a test prove that a
+	// player with no view, and a paused one, let the watcher park.
+	watchPolls atomic.Uint64
 
 	slots [frameSlots]avSlot
 }
@@ -112,9 +116,10 @@ func (e *avEngine) open(s Source) error {
 	return nil
 }
 
-// watch polls the player while it is loading, playing or seeking, and parks
-// without an active timer when idle (paused after its first frame, ended
-// without looping, or failed) until Play, Seek or SetLoop wakes it.
+// watch polls the player while it is playing or while a seek a view asked for
+// is landing, and parks without an active timer otherwise: a paused player
+// has nothing to wait for, and a player no view has drawn has no picture to
+// wake. Play, Seek and SetLoop poke it awake again.
 func (e *avEngine) watch() {
 	timer := time.NewTimer(10 * time.Millisecond)
 	defer timer.Stop()
@@ -161,9 +166,22 @@ func (e *avEngine) pokeWatcher() {
 	}
 }
 
+// watcherActive reports whether the watcher has something to wait for:
+// playback in progress, or a seek a view asked for still landing. A paused
+// player has nothing to wait for, whether or not it has a picture, and a
+// player no view has drawn does not poll for a seek either: its first paint
+// asks for the picture and the seek lands then.
+func watcherActive(playing, seeking, consumed bool) bool {
+	if playing {
+		return true
+	}
+	return seeking && consumed
+}
+
 // observe reports whether the window should paint again and whether the
 // watcher should keep polling.
 func (e *avEngine) observe() (changed bool, active bool) {
+	e.watchPolls.Add(1)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
@@ -203,28 +221,20 @@ func (e *avEngine) observe() (changed bool, active bool) {
 			if e.playing && C.viva_media_has_new_frame(e.engine, C.viva_media_position(e.engine)) != 0 {
 				changed = true
 			}
+			// One wake is enough for a paused player: a view pulls the landed
+			// picture, and a player nobody drew has none to pull. A playing
+			// one keeps its watcher, which must see the frames after it and,
+			// with SetLoop, the end.
+			return changed, e.playing
 		}
-		return changed, true
-	}
-	if e.shown < 0 {
-		if C.viva_media_status(e.engine) == 1 {
-			if !e.readyNotified {
-				e.readyNotified = true
-				changed = true
-			}
-			if C.viva_media_has_new_frame(e.engine, C.viva_media_position(e.engine)) != 0 {
-				changed = true
-			}
-		}
-		return changed, true
+		return changed, watcherActive(e.playing, true, e.consumed)
 	}
 	if e.playing {
 		if C.viva_media_has_new_frame(e.engine, C.viva_media_position(e.engine)) != 0 {
 			changed = true
 		}
-		return changed, true
 	}
-	return changed, false
+	return changed, watcherActive(e.playing, false, e.consumed)
 }
 
 // Frame returns the picture showing now, and whether it is newer than the one
@@ -249,6 +259,7 @@ func (e *avEngine) pull() bool {
 	if e.closed {
 		return false
 	}
+	e.consumed = true
 	if e.seeking && C.viva_media_seek_landed(e.engine) == 0 {
 		// Wait for AVFoundation's seek completionHandler before pulling a
 		// frame so we never mistake a pre-seek buffered frame for the target.

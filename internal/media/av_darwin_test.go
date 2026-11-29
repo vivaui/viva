@@ -266,6 +266,86 @@ func TestEngineSeekWhilePlayingReplayLoopAndRate(t *testing.T) {
 	}
 }
 
+// TestWatcherParksWithoutAConsumer checks the watcher's reason to poll: a
+// paused player has none, and a seek is watched only for a player a view has
+// drawn.
+func TestWatcherParksWithoutAConsumer(t *testing.T) {
+	for _, test := range []struct {
+		name                       string
+		playing, seeking, consumed bool
+		want                       bool
+	}{
+		{"paused, no view", false, false, false, false},
+		{"paused after a view", false, false, true, false},
+		{"playing, no view", true, false, false, true},
+		{"playing after a view", true, false, true, true},
+		{"seek with a view", false, true, true, true},
+		{"seek with no view", false, true, false, false},
+		{"seek while playing", true, true, false, true},
+	} {
+		if got := watcherActive(test.playing, test.seeking, test.consumed); got != test.want {
+			t.Errorf("%s: watcherActive(%v, %v, %v) = %v, want %v",
+				test.name, test.playing, test.seeking, test.consumed, got, test.want)
+		}
+	}
+}
+
+// A player no view has drawn has nothing to wait for: it lets the watcher
+// park even when its item becomes ready. A seek from it does not start a poll
+// loop either, while playback keeps the watcher looking for pictures.
+func TestEngineWithoutAViewStaysIdle(t *testing.T) {
+	engine, err := Open(Source{Path: "testdata/colors.mp4"})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer engine.Close()
+	e := engine.(*avEngine)
+
+	// Nothing draws: the watcher looks, learns it has nothing to wait for,
+	// and parks.
+	start := e.watchPolls.Load()
+	time.Sleep(300 * time.Millisecond)
+	if looks := e.watchPolls.Load() - start; looks > 2 {
+		t.Fatalf("a player with no view looked %d times in 300ms", looks)
+	}
+
+	// A seek on a player no view has drawn has no picture to land in.
+	engine.Seek(500 * time.Millisecond)
+	start = e.watchPolls.Load()
+	time.Sleep(400 * time.Millisecond)
+	if looks := e.watchPolls.Load() - start; looks > 2 {
+		t.Fatalf("a seek on a player with no view looked %d times in 400ms", looks)
+	}
+
+	// A view pulls its first picture; a paused player has nothing to wait for
+	// again.
+	deadline := time.Now().Add(5 * time.Second)
+	pulled := false
+	for !pulled && time.Now().Before(deadline) {
+		if _, _, pulled = engine.Frame(); !pulled {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if !pulled {
+		t.Fatal("no picture in 5s")
+	}
+	time.Sleep(100 * time.Millisecond)
+	start = e.watchPolls.Load()
+	time.Sleep(300 * time.Millisecond)
+	if looks := e.watchPolls.Load() - start; looks > 2 {
+		t.Fatalf("a paused player looked %d times in 300ms", looks)
+	}
+
+	// Playback keeps looking: it must see the frames after the seek and the
+	// end, to loop.
+	engine.Play()
+	start = e.watchPolls.Load()
+	time.Sleep(300 * time.Millisecond)
+	if looks := e.watchPolls.Load() - start; looks < 5 {
+		t.Fatalf("a playing player looked %d times in 300ms", looks)
+	}
+}
+
 func TestEngineInvalidFileFails(t *testing.T) {
 	engine, err := Open(Source{Path: "testdata/does_not_exist.mp4"})
 	if err != nil {
