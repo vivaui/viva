@@ -4,7 +4,6 @@ import (
 	"math"
 	"strings"
 	"time"
-	"unicode/utf8"
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
@@ -42,13 +41,6 @@ type TextSelectionState struct {
 	// down, moved whether it has left that spot, and pointer where it is now.
 	pressed, moved bool
 	press, pointer gfx.Point
-	unit           selectUnit
-	// span is the word or line the press picked, which a drag by words or lines
-	// keeps whole. anchor is where the last press began, which Shift with a press
-	// extends from even when that press selected nothing.
-	span      [2]TextPoint
-	anchor    TextPoint
-	hasAnchor bool
 
 	focused  bool // the area had the keyboard focus in the last paint, or lost it to nothing
 	page     *Page
@@ -63,15 +55,6 @@ type TextSelectionState struct {
 	scrollRect Rect
 	stepAt     time.Duration
 }
-
-// selectUnit is what a press selects and a drag extends by.
-type selectUnit uint8
-
-const (
-	unitChar selectUnit = iota
-	unitWord
-	unitLine
-)
 
 // selectableText is one text of an area as a paint drew it.
 type selectableText struct {
@@ -230,7 +213,7 @@ func (s *TextSelectionState) Text() string {
 // Clear drops the selection.
 func (s *TextSelectionState) Clear() {
 	s.Selection.Clear()
-	s.pressed, s.hasAnchor = false, false
+	s.pressed = false
 }
 
 // SelectAll selects every text the area held in its last paint.
@@ -379,25 +362,7 @@ func (s *TextSelectionState) onPointer(event gfx.PointerEvent) gfx.EventResult {
 			s.Clear()
 			return gfx.EventResult{Handled: true, Repaint: had, Focus: s.id}
 		}
-		clicks := max(event.ClickCount, 1)
-		if event.Modifiers&gfx.ModifierShift != 0 && clicks == 1 && (s.hasAnchor || !s.Selection.Empty()) {
-			s.unit = unitChar
-			if s.Selection.Empty() {
-				s.Selection.Anchor = s.anchor
-			}
-			s.Selection.Focus = point
-		} else {
-			s.unit = unitChar
-			switch {
-			case clicks >= 3:
-				s.unit = unitLine
-			case clicks == 2:
-				s.unit = unitWord
-			}
-			s.span[0], s.span[1] = s.unitSpan(point)
-			s.Selection.Select(s.span[0], s.span[1])
-			s.anchor, s.hasAnchor = point, true
-		}
+		s.Selection.press(point, max(event.ClickCount, 1), event.Modifiers&gfx.ModifierShift != 0, s.textOf(point.Surface))
 		s.pressed, s.moved, s.press, s.pointer = true, false, at, at
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: s.id}
 	case gfx.PointerMove:
@@ -418,9 +383,7 @@ func (s *TextSelectionState) onPointer(event gfx.PointerEvent) gfx.EventResult {
 		if s.moved {
 			s.extendTo(at)
 		}
-		if s.Selection.Empty() {
-			s.Selection.Clear()
-		}
+		s.Selection.release()
 		s.publish()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	case gfx.PointerExit:
@@ -428,6 +391,7 @@ func (s *TextSelectionState) onPointer(event gfx.PointerEvent) gfx.EventResult {
 		// the button came up outside the window.
 		if s.pressed {
 			s.pressed = false
+			s.Selection.EndDrag()
 			s.publish()
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
@@ -442,48 +406,16 @@ func (s *TextSelectionState) extendTo(at gfx.Point) bool {
 	if !ok {
 		return false
 	}
-	was := s.Selection
-	if s.unit == unitChar {
-		s.Selection.Focus = point
-	} else {
-		from, to := s.unitSpan(point)
-		if from.before(s.span[0]) {
-			s.Selection.Anchor, s.Selection.Focus = s.span[1], from
-		} else {
-			s.Selection.Anchor, s.Selection.Focus = s.span[0], to
-		}
-	}
-	return s.Selection != was
+	return s.Selection.extend(point, s.textOf(point.Surface))
 }
 
-// unitSpan is the unit of the press around a point: the point itself for
-// characters, the word or the line of its text around it.
-func (s *TextSelectionState) unitSpan(point TextPoint) (TextPoint, TextPoint) {
-	if s.unit == unitChar || point.Surface >= len(s.texts) {
-		return point, point
+// textOf is the text of surface i as the last paint drew it, or nothing for a
+// surface the area does not hold.
+func (s *TextSelectionState) textOf(i int) string {
+	if i < 0 || i >= len(s.texts) {
+		return ""
 	}
-	value := s.texts[point.Surface].text
-	index := utf8.RuneCountInString(value[:min(point.Offset, len(value))])
-	var picked text.Range
-	if s.unit == unitWord {
-		picked = text.WordRange(value, index)
-	} else {
-		picked = text.LineRange(value, index)
-	}
-	from, to := byteOfRune(value, picked.Start), byteOfRune(value, picked.End)
-	return TextPoint{point.Surface, from}, TextPoint{point.Surface, to}
-}
-
-// byteOfRune is the byte offset of rune index i in value, its length past the end.
-func byteOfRune(value string, i int) int {
-	n := 0
-	for offset := range value {
-		if n == i {
-			return offset
-		}
-		n++
-	}
-	return len(value)
+	return s.texts[i].text
 }
 
 func (s *TextSelectionState) onKey(event gfx.KeyEvent) gfx.EventResult {
@@ -648,10 +580,8 @@ func (f *Frame) beginTextArea(s *TextSelectionState) {
 // drag the paint scrolled the texts under.
 func (f *Frame) endTextArea(s *TextSelectionState) {
 	// A press that has not moved yet holds an empty selection, which is the start of
-	// a drag and not one to drop.
-	s.Selection.dragging = s.pressed
+	// a drag and not one to drop: the selection is dragging while the press is held.
 	s.Selection.Clamp(len(s.texts), s.length)
-	s.Selection.dragging = false
 	if s.pressed && s.moved {
 		s.extendTo(s.pointer)
 	}

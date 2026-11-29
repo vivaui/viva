@@ -502,3 +502,18 @@ func TestTextSelectionAreaDragFromTheBlankBeside(t *testing.T) {
 		t.Fatalf("copied %q", got)
 	}
 }
+
+// A double press past the end of a line that has a next one picks the line's last
+// word, not the line break after it.
+func TestTextSelectionAreaDoublePressAtALineEndPicksItsLastWord(t *testing.T) {
+	s := openSelectable(t, func(c ui.C) {
+		ui.Text(c, "first line\nsecond line")
+	})
+	whole := "first line\nsecond line"
+	r := s.text(whole)
+	s.must(s.driver.ClickCount(r.X+s.width(whole, "first line")+2, r.Y+4, 2))
+	s.must(s.driver.Paint())
+	if got := s.copied(); got != "line" {
+		t.Fatalf("a double press past a line's end copied %q", got)
+	}
+}
