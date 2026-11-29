@@ -88,8 +88,11 @@ func (f *Frame) measure(axis int) {
 			first := int32(len(f.Lines))
 			// An empty text has no line at all, as WrapLines gives it none; anything
 			// else that fits is one line and needs no breaking. The width it needs is
-			// summed as its preferred width was, so a text given exactly that fits.
-			if n.Text != "" && n.Natural+n.PadX() <= n.Rect.Width && strings.IndexByte(n.Text, '\n') < 0 {
+			// summed as its preferred width was, so a text given exactly that fits. A
+			// container across the flow derives the room by subtracting its insets, so
+			// float32 can leave the text a few ulps short of the same sum; that is
+			// rounding, not a lack of room.
+			if n.Text != "" && n.Natural+n.PadX() <= n.Rect.Width+roundingSlack(n.Rect.Width, 1) && strings.IndexByte(n.Text, '\n') < 0 {
 				f.Lines = append(f.Lines, n.Text)
 			} else {
 				f.Lines = f.wrapText(f.Lines, n)
