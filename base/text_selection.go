@@ -345,27 +345,13 @@ func selectionUnitSpan(unit selectUnit, point TextPoint, value string) (TextPoin
 			}
 		}
 	}
-	index := utf8.RuneCountInString(value[:offset])
-	var picked text.Range
+	var from, to int
 	if unit == unitWord {
-		picked = text.WordRange(value, index)
+		from, to = text.WordSpan(value, offset)
 	} else {
-		picked = text.LineRange(value, index)
+		from, to = text.LineSpan(value, offset)
 	}
-	from, to := byteOfRune(value, picked.Start), byteOfRune(value, picked.End)
 	return TextPoint{Surface: point.Surface, Offset: from}, TextPoint{Surface: point.Surface, Offset: to}
-}
-
-// byteOfRune is the byte offset of rune index i in value, its length past the end.
-func byteOfRune(value string, i int) int {
-	n := 0
-	for offset := range value {
-		if n == i {
-			return offset
-		}
-		n++
-	}
-	return len(value)
 }
 
 // In is the part of one surface's text the selection covers, to paint
