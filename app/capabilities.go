@@ -69,6 +69,10 @@ const (
 	// CapabilityWindowWatermark means native text patterns can cover canvas and
 	// embedded native views without receiving input.
 	CapabilityWindowWatermark
+	// CapabilityElevatedLaunch means StartElevated can start a copy of the
+	// program with administrator rights after the system's consent prompt.
+	// Only Windows has one.
+	CapabilityElevatedLaunch
 )
 
 // Capabilities is a set of platform integrations.

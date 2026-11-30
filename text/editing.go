@@ -94,20 +94,58 @@ func (editor *Editor) MoveWord(forward, extend bool) {
 // WordRange returns the run around a pointer position, on grapheme boundaries.
 // It reads value in place: what it walks is the word, and the rune index is found
 // by counting, so a drag that extends a selection by words through a long text
-// allocates nothing.
+// allocates nothing. WordSpan is the same run in byte offsets, without the count.
 func WordRange(value string, index int) Range {
 	at, index, ok := lastRuneAt(value, index)
 	if !ok {
 		return Range{}
 	}
-	start := at
+	start, end := wordSpanAt(value, at)
+	return Range{
+		Start: index - utf8.RuneCountInString(value[start:at]),
+		End:   index + utf8.RuneCountInString(value[at:end]),
+	}
+}
+
+// LineRange returns the logical line around a pointer position, including its
+// trailing newline when it has one. It is the selection a triple click takes.
+// LineSpan is the same run in byte offsets, without the count.
+func LineRange(value string, index int) Range {
+	at, index, ok := lastRuneAt(value, index)
+	if !ok {
+		return Range{}
+	}
+	start, end := lineSpanAt(value, at)
+	return Range{
+		Start: index - utf8.RuneCountInString(value[start:at]),
+		End:   index + utf8.RuneCountInString(value[at:end]),
+	}
+}
+
+// WordSpan is the run around the byte offset at in value, on grapheme boundaries,
+// as byte offsets: the same run WordRange finds for the rune at that offset. An
+// offset inside a rune counts as the rune's start, and one at or past the end as
+// the last rune; an empty value has an empty run. It reads only the word and what
+// borders it, so its cost does not depend on the length of value.
+func WordSpan(value string, at int) (start, end int) {
+	at, ok := runeStart(value, at)
+	if !ok {
+		return 0, 0
+	}
+	return wordSpanAt(value, at)
+}
+
+// wordSpanAt is WordSpan for an at that is already the start of a rune, as
+// ranging over value gives it.
+func wordSpanAt(value string, at int) (start, end int) {
+	start = at
 	for start > 0 && !grapheme.Boundary(value, start) {
 		_, size := utf8.DecodeLastRuneInString(value[:start])
 		start -= size
 	}
 	first, _ := utf8.DecodeRuneInString(value[start:])
 	kind := wordClass(first)
-	end := grapheme.Next(value, start)
+	end = grapheme.Next(value, start)
 	for start > 0 {
 		previous := grapheme.Prev(value, start)
 		if r, _ := utf8.DecodeRuneInString(value[previous:]); wordClass(r) != kind {
@@ -121,28 +159,49 @@ func WordRange(value string, index int) Range {
 		}
 		end = grapheme.Next(value, end)
 	}
-	return Range{
-		Start: index - utf8.RuneCountInString(value[start:at]),
-		End:   index + utf8.RuneCountInString(value[at:end]),
-	}
+	return start, end
 }
 
-// LineRange returns the logical line around a pointer position, including its
-// trailing newline when it has one. It is the selection a triple click takes.
-func LineRange(value string, index int) Range {
-	at, index, ok := lastRuneAt(value, index)
+// LineSpan is the logical line around the byte offset at in value, with its
+// trailing newline when it has one, as byte offsets: the same run LineRange finds
+// for the rune at that offset, clamped as WordSpan clamps it.
+func LineSpan(value string, at int) (start, end int) {
+	at, ok := runeStart(value, at)
 	if !ok {
-		return Range{}
+		return 0, 0
 	}
-	start := strings.LastIndexByte(value[:at], '\n') + 1
-	end := len(value)
+	return lineSpanAt(value, at)
+}
+
+// lineSpanAt is LineSpan for an at that is already the start of a rune.
+func lineSpanAt(value string, at int) (start, end int) {
+	start = strings.LastIndexByte(value[:at], '\n') + 1
+	end = len(value)
 	if newline := strings.IndexByte(value[at:], '\n'); newline >= 0 {
 		end = at + newline + 1 // the newline belongs to the line it ends
 	}
-	return Range{
-		Start: index - utf8.RuneCountInString(value[start:at]),
-		End:   index + utf8.RuneCountInString(value[at:end]),
+	return start, end
+}
+
+// runeStart is the start of the rune holding the byte offset at in value: the
+// last rune for an offset at or past the end, and not ok for an empty value.
+func runeStart(value string, at int) (int, bool) {
+	if value == "" {
+		return 0, false
 	}
+	at = min(max(at, 0), len(value)-1)
+	// A byte inside a rune belongs to the rune that starts at most UTFMax-1 bytes
+	// before it; a byte no rune holds is a rune of its own, as ranging over value
+	// reads it.
+	for back := 1; back < utf8.UTFMax && back <= at; back++ {
+		if candidate := at - back; utf8.RuneStart(value[candidate]) {
+			if _, size := utf8.DecodeRuneInString(value[candidate:]); candidate+size > at {
+				return candidate, true
+			}
+			break
+		}
+	}
+	return at, true
 }
 
 // lastRuneAt is the byte offset of the rune at index in value, index clamped to

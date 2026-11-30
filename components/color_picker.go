@@ -163,6 +163,9 @@ func (picker ColorPicker) Paint() ColorPickerLayout {
 	if picker.triggerOnly || !o.Open || o.Disabled || o.Viewport.Width <= 0 || o.Viewport.Height <= 0 {
 		return l
 	}
+	// 弹层使用窗口裁切范围，避免继承表单滚动区域的裁切。
+	c.PushOverlayClip(o.Viewport)
+	defer c.PopOverlayClip()
 	gap, control := theme.Metrics.GapItem, theme.Metrics.ControlHeight
 	errorHeight := float32(0)
 	if o.Error != "" {

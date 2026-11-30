@@ -180,6 +180,14 @@ func (v *MarkdownView) Height() float32 { return v.height }
 // TextLen is the length in bytes of the rendered text that can be selected.
 func (v *MarkdownView) TextLen() int { return len(v.plain) }
 
+// PlainText returns a read-only view of the rendered text, matching TextLen
+// and SelectedText, without copying it. The returned string aliases the view's
+// backing slice until the next Layout call, so callers must read it rather than
+// retain it across layouts.
+func (v *MarkdownView) PlainText() string {
+	return unsafe.String(unsafe.SliceData(v.plain), len(v.plain))
+}
+
 // SelectedText returns the rendered text of sel: what a copy of the selection
 // puts on the clipboard. Offsets are clamped to the laid-out text, so an empty
 // view or a selection outside it returns "".

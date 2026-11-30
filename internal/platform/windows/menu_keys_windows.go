@@ -5,7 +5,7 @@ import (
 	"github.com/vivaui/viva/internal/platform"
 )
 
-const wmMenuKey = wmUpdateIcon + 1
+const wmMenuKey = 0x8058 // after wmSetWatermark
 
 var imeVirtualKey = imm.NewProc("ImmGetVirtualKey")
 

@@ -67,3 +67,5 @@ func driverLoadSecret(string, string) ([]byte, error, bool) { return nil, nil, f
 func driverDeleteSecret(string, string) (error, bool) { return nil, false }
 
 func driverPreventSleep(string) (func(), error, bool) { return nil, nil, false }
+
+func driverStartElevated([]string) (bool, error) { return false, nil }

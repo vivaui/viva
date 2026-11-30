@@ -13,12 +13,13 @@ import (
 
 const openWithCreateNoWindow = 0x08000000
 
+// openWithCommand gives a console program no console window. It must not set
+// HideWindow: that puts SW_HIDE in STARTUPINFO, which Windows applies to the
+// first ShowWindow of a GUI program, so the editor would start with its main
+// window hidden.
 func openWithCommand(executable, path string) *exec.Cmd {
 	command := exec.Command(executable, path)
-	command.SysProcAttr = &syscall.SysProcAttr{
-		HideWindow:    true,
-		CreationFlags: openWithCreateNoWindow,
-	}
+	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: openWithCreateNoWindow}
 	return command
 }
 

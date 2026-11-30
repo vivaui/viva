@@ -612,6 +612,39 @@ func (diff *CodeDiff) GutterAt(point gfx.Point) (row, line int, left, ok bool) {
 	return row, line, left, true
 }
 
+// RowOfOffset is the aligned row that holds the line of the editable text at a
+// byte offset, as last painted. Navigation such as NextHunk starts there when
+// it follows the caret.
+func (diff *CodeDiff) RowOfOffset(offset int) (int, bool) {
+	if !diff.valueSet || len(diff.lines) == 0 {
+		return 0, false
+	}
+	line, _ := codeDiffLineAt(diff.lineStarts, diff.lines, offset)
+	for row, aligned := range diff.snapshot.Result.Rows {
+		if aligned.RightLine == line {
+			return row, true
+		}
+	}
+	return 0, false
+}
+
+// RowOffset is the byte offset in the editable text, as last painted, where an
+// aligned row's line starts. A row with no editable line gives the start of the
+// next one, or the end of the text, which is where a caret moved to the row
+// belongs.
+func (diff *CodeDiff) RowOffset(row int) (int, bool) {
+	rows := diff.snapshot.Result.Rows
+	if !diff.valueSet || row < 0 || row >= len(rows) {
+		return 0, false
+	}
+	for _, aligned := range rows[row:] {
+		if aligned.RightLine >= 0 && aligned.RightLine < len(diff.lineStarts) {
+			return diff.lineStarts[aligned.RightLine], true
+		}
+	}
+	return len(diff.value), true
+}
+
 // RevealRow scrolls an aligned row into the shared viewport without changing
 // the horizontal position. It is suitable for navigating to a hunk's Start.
 func (diff *CodeDiff) RevealRow(row int) {

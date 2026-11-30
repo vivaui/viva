@@ -4,6 +4,7 @@ package headless
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/png"
 	"os"
@@ -226,5 +227,38 @@ func TestControlClipfilesFeedsTheAppsClipboardFileReads(t *testing.T) {
 	}
 	if _, err := app.ClipboardFiles(); err != app.ErrNoFiles {
 		t.Fatalf("copying text leaves the files: %v", err)
+	}
+}
+
+func TestControlReportsAndAnswersElevatedStarts(t *testing.T) {
+	session, err := Open(app.Config{}, nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+
+	if reply, _ := execute(session, "elevatedstarts"); reply != "ok none\n" {
+		t.Fatalf("elevatedstarts before any start = %q", reply)
+	}
+	if err := app.StartElevated("--local-terminal", "pwsh"); err != nil {
+		t.Fatal(err)
+	}
+	if reply, _ := execute(session, "elevatedstarts"); reply != "ok \"--local-terminal pwsh\"\n" {
+		t.Fatalf("elevatedstarts = %q", reply)
+	}
+	if reply, _ := execute(session, "elevatedresult declined"); reply != "ok\n" {
+		t.Fatalf("elevatedresult reply = %q", reply)
+	}
+	if err := app.StartElevated("x"); !errors.Is(err, app.ErrElevationDeclined) {
+		t.Fatalf("StartElevated after a declined result = %v", err)
+	}
+	if reply, _ := execute(session, "elevatedresult"); reply != "ok\n" {
+		t.Fatalf("elevatedresult reset reply = %q", reply)
+	}
+	if err := app.StartElevated("y"); err != nil {
+		t.Fatalf("StartElevated after the reset = %v", err)
+	}
+	if reply, _ := execute(session, "elevatedresult maybe"); !strings.HasPrefix(reply, "error") {
+		t.Fatalf("elevatedresult with an unknown answer = %q", reply)
 	}
 }
