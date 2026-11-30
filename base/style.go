@@ -8,7 +8,7 @@ import "github.com/vivaui/viva/gfx"
 //	f.Row().Pad(8).Radius(8).Hit(id, "Open").Transition().
 //		Hover(ui.Look{}.Background(theme.Hover)).
 //		Pressed(ui.Look{}.Background(theme.Muted)).
-//		Focus(ui.Look{}.Ring(3, ring))
+//		Focus(ui.Look{}.Ring(theme.Metrics.FocusRing(), ring))
 //
 // Hover applies while the pointer is over the element, Pressed while it is held
 // down, Focused while the keyboard has it however it got there, and Focus while the keyboard has it and the focus is to be seen (the way

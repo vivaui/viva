@@ -774,7 +774,8 @@ func buttonRecipe(theme *gfx.Theme, variant ButtonVariant, state gfx.State) Butt
 	}
 	if state.FocusVisible || state.Invalid {
 		ring, border := buttonRing(theme, variant, state.Invalid)
-		look.Ring, look.RingWidth, look.RingRadius = ring, 3, look.Radius+3
+		focus := theme.Metrics.FocusRing()
+		look.Ring, look.RingWidth, look.RingRadius = ring, focus, look.Radius+focus
 		look.RingOutline = theme.Background.Alpha < 1
 		look.Border, look.Bordered = border, true
 	}

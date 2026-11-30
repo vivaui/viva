@@ -594,7 +594,8 @@ func avatarEditorPaintZoom(c *gfx.Canvas, theme gfx.Theme, id gfx.ID, bounds gfx
 		thumbX := track.X + track.Width*fraction
 		thumb := gfx.Rect{X: thumbX - avatarEditorZoomThumb/2, Y: centerY - avatarEditorZoomThumb/2, Width: avatarEditorZoomThumb, Height: avatarEditorZoomThumb}
 		if c.FocusVisible() == id {
-			c.Rounded(expand(thumb, 3), avatarEditorZoomThumb/2+3, theme.Ring)
+			focus := theme.Metrics.FocusRing()
+			c.Rounded(expand(thumb, focus), avatarEditorZoomThumb/2+focus, theme.Ring)
 		}
 		c.Rounded(thumb, avatarEditorZoomThumb/2, theme.Background)
 		c.RoundedBorder(thumb, avatarEditorZoomThumb/2, 1.5, theme.Primary, gfx.Color{})

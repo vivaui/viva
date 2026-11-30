@@ -213,16 +213,17 @@ func (group RadioGroup) Paint() RadioGroupResult {
 			border = group.theme.Primary
 			fill = group.theme.Primary
 		}
+		focus := group.theme.Metrics.FocusRing()
 		switch {
 		case option.Invalid && enabled:
 			// The ring is for a control the user can act on; a selected invalid
 			// option keeps its primary border and still shows it.
-			group.canvas.Rounded(expand(circle, 3), diameter/2+3, invalidRing(&group.theme))
+			group.canvas.Rounded(expand(circle, focus), diameter/2+focus, invalidRing(&group.theme))
 			if !selected {
 				border = invalidBorder(&group.theme)
 			}
 		case focused:
-			group.canvas.Rounded(expand(circle, 3), diameter/2+3, scaledAlpha(group.theme.Ring, 0.50))
+			group.canvas.Rounded(expand(circle, focus), diameter/2+focus, scaledAlpha(group.theme.Ring, 0.50))
 			if !selected {
 				border = group.theme.Ring
 			}

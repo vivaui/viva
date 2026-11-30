@@ -241,7 +241,8 @@ func checkboxRecipe(theme *gfx.Theme, state gfx.State) CheckboxLook {
 		if state.Invalid {
 			look.Ring = invalidRing(theme)
 		}
-		look.RingWidth, look.RingRadius = 3*scale, 7*scale
+		focus := theme.Metrics.FocusRing() * scale
+		look.RingWidth, look.RingRadius = focus, look.Radius+focus
 	}
 	if state.Disabled {
 		look.Fill.Alpha *= 0.50

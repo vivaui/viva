@@ -157,8 +157,8 @@ func TestButtonFocusAndInvalidRingsUseOfficialTokensInDark(t *testing.T) {
 	focusRing := focused.Rectangles()[0]
 	wantFocus := theme.Ring
 	wantFocus.Alpha *= 0.50
-	if focusRing.Color != wantFocus || focusRing.Bounds != (gfx.Rect{X: 1, Y: 1, Width: 106, Height: 38}) {
-		t.Fatalf("focus ring = %+v, want Ring/50 expanded 3px", focusRing)
+	if focusRing.Color != wantFocus || focusRing.Bounds != expand(gfx.Rect{X: 4, Y: 4, Width: 100, Height: theme.Metrics.ControlHeight}, theme.Metrics.FocusRing()) {
+		t.Fatalf("focus ring = %+v, want Ring/50 expanded by the focus ring metric", focusRing)
 	}
 	// The dark outline's surface is a translucent input tint, so nothing covers the
 	// middle of a ring disc: the invalid ring is the danger token drawn as a line, and
