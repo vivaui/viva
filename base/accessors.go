@@ -974,8 +974,9 @@ func (x *ScrollState) GetBarsAlways() bool { return x.barsAlways }
 // GetDetached reads the detached of ScrollState for the styled painting layer.
 func (x *ScrollState) GetDetached() bool { return x.detached }
 
-// GetDragging reads the dragging of ScrollState for the styled painting layer.
-func (x *ScrollState) GetDragging() bool { return x.dragging }
+// GetDragging reads the dragging of ScrollState for the styled painting layer:
+// a held thumb or a held track press, both of which own the pointer.
+func (x *ScrollState) GetDragging() bool { return x.Dragging() }
 
 // GetFollow reads the follow of ScrollState for the styled painting layer.
 func (x *ScrollState) GetFollow() bool { return x.follow }
