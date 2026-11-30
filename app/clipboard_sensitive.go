@@ -28,8 +28,11 @@ import (
 //     clear callback under the GTK shell).
 //
 // Neither SetSensitiveClipboardText nor clear reads clipboard plaintext back.
-// Calling clear more than once is harmless: at most the first call can empty the
-// clipboard, and later calls report (false, nil).
+// Calling clear more than once is harmless: once a call has settled the outcome
+// (the clipboard was emptied, or was found changed) later calls report
+// (false, nil). A call that fails with an error settles nothing, so clear may be
+// called again to retry and the secret is not stranded by a transient failure
+// such as a busy clipboard.
 //
 // Empty strings and strings containing NUL are rejected before touching the
 // clipboard. Targets that cannot attach concealment metadata or verify clipboard
@@ -55,22 +58,23 @@ func SetSensitiveClipboardText(value string) (clear func() (cleared bool, err er
 	return onceClear(clearFn), nil
 }
 
+// onceClear makes clearFn idempotent once it reaches a terminal result: it
+// emptied the clipboard, or it found the clipboard already changed. An error is
+// not terminal, so the next call runs clearFn again. Calls are serialized.
 func onceClear(clearFn func() (bool, error)) func() (bool, error) {
-	var once sync.Once
+	var (
+		mu   sync.Mutex
+		done bool
+	)
 	return func() (bool, error) {
-		var (
-			ran     bool
-			cleared bool
-			err     error
-		)
-		once.Do(func() {
-			ran = true
-			if clearFn != nil {
-				cleared, err = clearFn()
-			}
-		})
-		if !ran {
+		mu.Lock()
+		defer mu.Unlock()
+		if done || clearFn == nil {
 			return false, nil
+		}
+		cleared, err := clearFn()
+		if err == nil || cleared {
+			done = true
 		}
 		return cleared, err
 	}

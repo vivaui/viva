@@ -129,21 +129,6 @@ func (a *gtkApplication) installHooks() {
 			}
 			return
 		},
-		setSensitiveClipboardText: func(value string) (clearFn func() (bool, error), err error) {
-			var generation uintptr
-			if e := a.onMain(func() { generation, err = a.writeSensitiveText(value) }); e != nil {
-				return nil, e
-			}
-			if err != nil {
-				return nil, err
-			}
-			return func() (cleared bool, clearErr error) {
-				if e := a.onMain(func() { cleared, clearErr = a.clearSensitiveText(generation) }); e != nil {
-					return false, e
-				}
-				return cleared, clearErr
-			}, nil
-		},
 		setClipboardHTML: func(html, alt string) (err error) {
 			if e := a.onMain(func() { err = a.writeHTML(html, alt) }); e != nil {
 				return e
@@ -200,6 +185,25 @@ func (a *gtkApplication) installHooks() {
 			}
 			return
 		},
+	}
+	// The sensitive write needs gtk_clipboard_set_with_data; without it the
+	// hook stays nil so SupportsSensitiveClipboard and the write agree.
+	if c, err := a.clipboardAPI(); err == nil && c.setWithData != nil {
+		hooks.setSensitiveClipboardText = func(value string) (clearFn func() (bool, error), err error) {
+			var generation uintptr
+			if e := a.onMain(func() { generation, err = a.writeSensitiveText(value) }); e != nil {
+				return nil, e
+			}
+			if err != nil {
+				return nil, err
+			}
+			return func() (cleared bool, clearErr error) {
+				if e := a.onMain(func() { cleared, clearErr = a.clearSensitiveText(generation) }); e != nil {
+					return false, e
+				}
+				return cleared, clearErr
+			}, nil
+		}
 	}
 	shellHooks.Store(hooks)
 }

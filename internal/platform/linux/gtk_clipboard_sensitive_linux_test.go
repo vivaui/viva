@@ -40,6 +40,9 @@ func TestGTKClipboardSensitiveWriteAndConditionalClear(t *testing.T) {
 	application := &gtkApplication{mainThread: syscall.Gettid()}
 	application.installHooks()
 
+	if SupportsSensitiveClipboard() {
+		t.Fatal("GTK without set_with_data reports sensitive clipboard support")
+	}
 	if _, err := SetSensitiveClipboardText("secret"); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("GTK without set_with_data = %v, want ErrUnsupported", err)
 	}
@@ -54,6 +57,10 @@ func TestGTKClipboardSensitiveWriteAndConditionalClear(t *testing.T) {
 	}
 	clipboards.selectionGet = func(uintptr) uintptr { return 1 }
 	clipboards.selectionSet = func(data, kind uintptr, format int32, bytes *byte, length int32) int32 { return 1 }
+	application.installHooks()
+	if !SupportsSensitiveClipboard() {
+		t.Fatal("GTK with set_with_data reports no sensitive clipboard support")
+	}
 
 	clearFn, err := SetSensitiveClipboardText("s3cret-gtk")
 	if err != nil {

@@ -2,4 +2,4 @@
 
 package app
 
-const capabilityClipboardSensitive Capability = 0
+func clipboardSensitiveCapability() Capability { return 0 }

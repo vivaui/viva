@@ -8,11 +8,25 @@ import (
 	"unicode/utf8"
 )
 
+// SupportsSensitiveClipboard reports whether SetSensitiveClipboardText can mark
+// its copy under the running shell. The XCB backend always can; a shell that
+// owns the clipboard (GTK) can only if it provides the write.
+func SupportsSensitiveClipboard() bool {
+	hooks := shellHooks.Load()
+	return hooks == nil || hooks.setSensitiveClipboardText != nil
+}
+
 // SetSensitiveClipboardText claims CLIPBOARD with value alongside the
 // x-kde-passwordManagerHint ("secret") target so clipboard managers do not
 // record it, suppresses CLIPBOARD_MANAGER hand-off on window close, and returns
 // clear, which releases CLIPBOARD only if this window still owns that exact
 // write generation.
+//
+// The text is held as a Go string in the window's clipboard state and in the
+// caller's own copy, neither of which can be wiped; clear drops the reference
+// and leaves reclamation to the garbage collector. Erasing it would mean a
+// []byte clipboard model threaded through every clipboard write and the
+// selection-serving path, which would still not reach the caller's string.
 func SetSensitiveClipboardText(value string) (func() (bool, error), error) {
 	if value == "" {
 		return nil, fmt.Errorf("linux: sensitive clipboard text is empty")

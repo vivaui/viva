@@ -38,7 +38,7 @@ func sensitiveClipboardFormats() (excludeMonitor, history, cloud uintptr) {
 // SetSensitiveClipboardText writes value as CF_UNICODETEXT alongside Windows'
 // monitor, history and cloud-clipboard exclusion formats in one transaction,
 // and returns clear, which empties the clipboard only if its sequence number has
-// not moved since the transaction closed.
+// not moved since the transaction.
 func SetSensitiveClipboardText(value string) (func() (bool, error), error) {
 	encoded, err := syscall.UTF16FromString(value)
 	if err != nil {
@@ -86,15 +86,29 @@ func SetSensitiveClipboardText(value string) (func() (bool, error), error) {
 			return nil, err
 		}
 	}
-	// CloseClipboard commits the transaction and synthesizes compatible text
-	// formats, which advances the clipboard sequence number; read it right after
-	// closing so clearClipboardAtSequence matches the committed state.
+	// While this thread holds the clipboard open no other process can change it,
+	// so the sequence number read here identifies exactly the content just
+	// written. Reading it only after CloseClipboard would leave a window in which
+	// another application's copy could be mistaken for ours.
+	openSequence := clipboardSequence()
 	closeClipboard.Call()
 	closed = true
-	sequence := clipboardSequence()
+	// Microsoft documents GetClipboardSequenceNumber as advancing when the
+	// clipboard contents change or are emptied and does not say whether
+	// CloseClipboard (which finalizes synthesized text formats) also moves it.
+	// Remember the post-close value too and accept either in clear, so a
+	// number that moves on close cannot strand the secret. When close leaves it
+	// unchanged, which is the expected case, the two are equal and the window
+	// does not exist. This is not exercised on a real Windows host by the
+	// headless tests; VIVA_WINDOWS_CLIPBOARD=1 covers it there.
+	closedSequence := clipboardSequence()
 
 	return func() (bool, error) {
-		return clearClipboardAtSequence(sequence)
+		cleared, err := clearClipboardAtSequence(openSequence)
+		if cleared || err != nil || closedSequence == openSequence {
+			return cleared, err
+		}
+		return clearClipboardAtSequence(closedSequence)
 	}, nil
 }
 

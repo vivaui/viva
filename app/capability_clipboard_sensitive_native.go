@@ -1,5 +1,7 @@
-//go:build (darwin && !ios) || windows || (linux && !android)
+//go:build (darwin && !ios) || windows
 
 package app
 
-const capabilityClipboardSensitive = CapabilityClipboardSensitive
+// clipboardSensitiveCapability reports that SetSensitiveClipboardText can mark
+// its copy on this desktop.
+func clipboardSensitiveCapability() Capability { return CapabilityClipboardSensitive }
