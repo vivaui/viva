@@ -2987,6 +2987,15 @@ static void viva_set_secure_event_input(BOOL on) {
          selectedRange:selectedRange
        replacementRange:replacementRange
                command:0];
+    if (plain.length == 0 && _hasMarkedText) {
+        // AppKit has no separate end of composition: an input method that
+        // clears its marked text (Backspace over the last letter, or Command+
+        // Delete in some) has stopped composing, as NSTextView takes it. The
+        // editor answers the empty mark with an empty composition, so it is
+        // committed here; left open, hasMarkedText would keep telling the
+        // input method there is one, and it would take the next keys for it.
+        [self unmarkText];
+    }
 }
 
 - (void)unmarkText {

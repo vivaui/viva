@@ -96,6 +96,9 @@ static void tentative_select(void *view, unsigned long start, unsigned long leng
 static void tentative_command(void *view) {
     ((void (*)(id, SEL, SEL))objc_msgSend)((id)view, sel_registerName("doCommandBySelector:"), sel_registerName("moveWordLeft:"));
 }
+static void tentative_named_command(void *view, const char *name) {
+    ((void (*)(id, SEL, SEL))objc_msgSend)((id)view, sel_registerName("doCommandBySelector:"), sel_registerName(name));
+}
 static void tentative_resign(void *view) {
     ((BOOL (*)(id, SEL))objc_msgSend)((id)view, sel_registerName("resignFirstResponder"));
 }
@@ -168,8 +171,13 @@ func tentativeBridgeSelect(view unsafe.Pointer, start, length int) {
 	C.tentative_select(view, C.ulong(start), C.ulong(length))
 }
 func tentativeBridgeCommand(view unsafe.Pointer) { C.tentative_command(view) }
-func tentativeBridgeResign(view unsafe.Pointer)  { C.tentative_resign(view) }
-func tentativeBridgeDetach(view unsafe.Pointer)  { C.tentative_detach(view) }
+func tentativeBridgeNamedCommand(view unsafe.Pointer, selector string) {
+	name := C.CString(selector)
+	defer C.free(unsafe.Pointer(name))
+	C.tentative_named_command(view, name)
+}
+func tentativeBridgeResign(view unsafe.Pointer) { C.tentative_resign(view) }
+func tentativeBridgeDetach(view unsafe.Pointer) { C.tentative_detach(view) }
 func tentativeBridgeUnmarkOnDiscard(enabled bool) {
 	C.tentative_unmark_on_discard(C.int(boolInt(enabled)))
 }
