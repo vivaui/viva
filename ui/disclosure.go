@@ -115,7 +115,7 @@ func disclosureHeader(c C, open *bool, title string, disabled bool) Box {
 	if !disabled {
 		header = header.
 			Hover(Look{}.Background(theme.Hover)).
-			Focus(Look{}.Ring(3, fadedRing(theme)))
+			Focus(Look{}.Ring(theme.Metrics.FocusRing(), fadedRing(theme)))
 	}
 	header.Children(func() {
 		base.Text(c, title).

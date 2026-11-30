@@ -56,6 +56,11 @@ func (m Metrics) RadiusItem() float32 { return max(m.RadiusControl-2, 0) }
 // dialog or card surface (RadiusSurface).
 func (m Metrics) RadiusPopup() float32 { return max(m.RadiusSurface-1, 0) }
 
+// FocusRing is how far the keyboard focus halo reaches beyond a control's bounds.
+// Every control draws its ring this wide, so focus reads the same as it moves from
+// a button to a tab, a switch or a checkbox.
+func (m Metrics) FocusRing() float32 { return 2 }
+
 // RadiusOutset is the corner radius of a shape that stands by pixels outside one
 // of radius: a focus ring, a surface with a border around it, or a card larger
 // than a control. A square corner has nothing to follow and stays square, so a

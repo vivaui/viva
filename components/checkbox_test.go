@@ -146,7 +146,7 @@ func TestCheckboxFocusAndInvalidUseOfficialRings(t *testing.T) {
 
 	wantFocus := theme.Ring
 	wantFocus.Alpha *= 0.50
-	if ring := focused.Rectangles()[0]; ring.Color != wantFocus || ring.Bounds != (gfx.Rect{X: 1, Y: 1, Width: 22, Height: 22}) {
+	if ring := focused.Rectangles()[0]; ring.Color != wantFocus || ring.Bounds != expand(gfx.Rect{X: 4, Y: 4, Width: 16, Height: 16}, theme.Metrics.FocusRing()*theme.Metrics.ControlHeight/32) {
 		t.Fatalf("focus ring = %+v", ring)
 	}
 	wantInvalid := withAlpha(theme.Danger, 0.40)

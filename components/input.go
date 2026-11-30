@@ -375,12 +375,6 @@ func inputMaskOffset(value string, offset int) int {
 	return min(count, len(inputBullets)/3) * 3
 }
 
-const (
-	// inputRing is the width of the focus ring around a button-like control
-	// (Vega's ring-3). Text-entry controls have none: focus is their border.
-	inputRing = float32(3)
-)
-
 // textEntryDark reports whether theme is a dark appearance, which Vega fills
 // text-entry controls for (dark:bg-input/30).
 func textEntryDark(theme *gfx.Theme) bool { return theme.Background.Red < 0.5 }

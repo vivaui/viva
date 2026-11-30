@@ -514,7 +514,8 @@ func tabTriggerRecipe(theme *gfx.Theme, variant TabsVariant, state gfx.State) Ta
 	if !state.Disabled && state.FocusVisible {
 		look.Ring = theme.Ring
 		look.Ring.Alpha *= 0.50
-		look.RingWidth, look.RingRadius = 3, radius+3
+		focus := theme.Metrics.FocusRing()
+		look.RingWidth, look.RingRadius = focus, radius+focus
 	}
 	if state.Selected && variant == TabsDefault {
 		fill := theme.Background

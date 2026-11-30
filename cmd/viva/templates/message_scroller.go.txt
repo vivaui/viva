@@ -240,7 +240,8 @@ func (scroller MessageScroller) paintButton(bounds gfx.Rect, id gfx.ID, label st
 	if scroller.canvas.FocusVisible() == id {
 		ring := scroller.theme.Ring
 		ring.Alpha *= 0.50
-		scroller.canvas.Rounded(messageScrollerExpand(bounds, 3), gfx.RadiusOutset(scroller.theme.Metrics.RadiusControl, 3), ring)
+		focus := scroller.theme.Metrics.FocusRing()
+		scroller.canvas.Rounded(messageScrollerExpand(bounds, focus), gfx.RadiusOutset(scroller.theme.Metrics.RadiusControl, focus), ring)
 	}
 	scroller.canvas.RoundedBorder(bounds, scroller.theme.Metrics.RadiusControl, 1, scroller.theme.Border, background)
 	icon := &arrowDownIcon

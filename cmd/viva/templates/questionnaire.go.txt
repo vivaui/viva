@@ -193,7 +193,8 @@ func (questionnaire *Questionnaire) AddChoice(choice QuestionnaireChoice) {
 	if focused {
 		ring := theme.Ring
 		ring.Alpha *= 0.50
-		canvas.Rounded(expand(bounds, 3), radius+3, ring)
+		focus := metrics.FocusRing()
+		canvas.Rounded(expand(bounds, focus), radius+focus, ring)
 	}
 	canvas.RoundedBorder(bounds, radius, 1, border.Over(theme.Background), fill.Over(theme.Background))
 
