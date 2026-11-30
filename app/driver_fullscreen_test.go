@@ -214,3 +214,85 @@ func TestFullscreenCallbackCanRequestExitWithoutCorruptingRestore(t *testing.T) 
 		t.Fatalf("reentrant exit left invalid state/frame: %v, %+v, %v", driver.Fullscreen(), driver.Frame(), states)
 	}
 }
+
+func TestFullscreenAllMonitorsCoversTheBoxAroundEveryMonitor(t *testing.T) {
+	var events []string
+	var driver *Driver
+	var err error
+	driver, err = NewDriver(Config{Title: "fullscreen", Width: 600, Height: 400,
+		OnFullscreen: func(bool) { events = append(events, "fullscreen") },
+		OnFrameChange: func(gfx.Rect) {
+			if driver.Fullscreen() {
+				t.Fatal("a spanning frame was reported as a restorable placement")
+			}
+		},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+	scale := driver.displayScale()
+	// A second display left of the primary and a third below it.
+	monitors := []Monitor{
+		{Width: 1920, Height: 1080, Scale: scale, Primary: true},
+		{X: -1280, Width: 1280, Height: 1024, Scale: scale},
+		{X: 0, Y: 1080, Width: 1920, Height: 1080, Scale: scale},
+	}
+	if err := driver.SetMonitors(monitors); err != nil {
+		t.Fatal(err)
+	}
+	original := driver.Frame()
+	if err := driver.SetFullscreenAllMonitors(true); err != nil {
+		t.Fatal(err)
+	}
+	frame := driver.Frame()
+	want := gfx.Rect{X: -1280 / scale, Y: 0, Width: (1280 + 1920) / scale, Height: 2160 / scale}
+	if frame != want {
+		t.Fatalf("spanning frame = %+v, want %+v", frame, want)
+	}
+	for _, monitor := range monitors {
+		x, y := float32(monitor.X)/scale, float32(monitor.Y)/scale
+		if x < frame.X || y < frame.Y || x+float32(monitor.Width)/scale > frame.X+frame.Width || y+float32(monitor.Height)/scale > frame.Y+frame.Height {
+			t.Fatalf("monitor %+v is outside the window %+v", monitor, frame)
+		}
+	}
+	// Going back to one monitor does not leave fullscreen or fire another callback.
+	count := len(events)
+	if err := driver.SetFullscreen(true); err != nil {
+		t.Fatal(err)
+	}
+	if !driver.Fullscreen() || len(events) != count {
+		t.Fatalf("narrowing to one monitor left fullscreen or repeated the callback: %v", events)
+	}
+	if got := driver.Frame(); got.Width != 1920 || got.Height != 1080 {
+		t.Fatalf("one-monitor frame = %+v", got)
+	}
+	if err := driver.SetFullscreenAllMonitors(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.SetFullscreenAllMonitors(false); err != nil {
+		t.Fatal(err)
+	}
+	if driver.Fullscreen() || driver.Frame() != original {
+		t.Fatalf("leaving did not restore the placement: %+v, want %+v", driver.Frame(), original)
+	}
+}
+
+func TestSetMonitorsRejectsAnImpossibleDesktop(t *testing.T) {
+	driver, err := NewDriver(Config{Title: "monitors", Width: 600, Height: 400}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+	for name, monitors := range map[string][]Monitor{
+		"no primary":     {{Width: 100, Height: 100, Scale: 1}},
+		"two primaries":  {{Width: 100, Height: 100, Scale: 1, Primary: true}, {X: 100, Width: 100, Height: 100, Scale: 1, Primary: true}},
+		"primary moved":  {{X: 5, Width: 100, Height: 100, Scale: 1, Primary: true}},
+		"empty monitor":  {{Width: 0, Height: 100, Scale: 1, Primary: true}},
+		"no scale given": {{Width: 100, Height: 100, Primary: true}},
+	} {
+		if err := driver.SetMonitors(monitors); err == nil {
+			t.Fatalf("%s was accepted", name)
+		}
+	}
+}

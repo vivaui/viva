@@ -24,11 +24,17 @@ import (
 )
 
 type window struct {
-	preview                   bool
-	fullscreen                atomic.Bool
-	topmost                   atomic.Bool
-	topmostConfigured         atomic.Bool
-	fullscreenHandler         func(bool)
+	preview           bool
+	fullscreen        atomic.Bool
+	topmost           atomic.Bool
+	topmostConfigured atomic.Bool
+	fullscreenHandler func(bool)
+	// spanning says the window was asked to be fullscreen across every monitor
+	// and has not been asked for one since; spanReturn is the monitor it was on
+	// before, the one a return to a single monitor names. The event loop owns
+	// both (fullscreen_linux.go).
+	spanning                  bool
+	spanReturn                int
 	minimumSize               *minimumSizeCache
 	mu                        sync.Mutex
 	decorationRequest         *x11DecorationRequest // guarded by mu
@@ -240,6 +246,9 @@ const (
 	commandSetTitle
 	commandPost
 	commandSetIcon
+	commandFullscreenAllMonitors
+	// commandWake does nothing but make the loop look at its connection again.
+	commandWake
 )
 
 type nativeWindow struct {

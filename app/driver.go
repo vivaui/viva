@@ -47,16 +47,22 @@ type Driver struct {
 
 	// origin is where Config.Origin put the content area; MoveWindow changes it
 	// as a window manager would.
-	origin             gfx.Point
-	minimized          bool
-	maximized          bool
-	fullscreen         bool
-	fullscreenRestore  gfx.Rect
-	fullscreenMonitor  gfx.Rect
-	fullscreenChanging bool
-	fullscreenTarget   bool
-	frameMu            sync.Mutex
-	frame              gfx.Rect
+	origin            gfx.Point
+	minimized         bool
+	maximized         bool
+	fullscreen        bool
+	fullscreenRestore gfx.Rect
+	fullscreenMonitor gfx.Rect
+	monitorMu         sync.Mutex
+	monitors          []Monitor
+	// fullscreenSpan is whether the fullscreen window covers every monitor;
+	// fullscreenSpanTarget is what the request in progress asks for.
+	fullscreenSpan       bool
+	fullscreenSpanTarget bool
+	fullscreenChanging   bool
+	fullscreenTarget     bool
+	frameMu              sync.Mutex
+	frame                gfx.Rect
 
 	now       time.Duration
 	animating bool

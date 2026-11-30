@@ -293,6 +293,9 @@ idempotence, normal-placement restoration, full monitor bounds, caption-button
 removal, inert move regions, reentrant requests, and concurrent window state reads.
 Those tests do not establish native window-manager behavior.
 
+`Window.SetFullscreenAllMonitors` and `Window.Monitors` are covered the same way by
+simulated displays; no real multi-monitor span is established by those tests.
+
 Native acceptance still requires these runs on real desktops:
 
 - Windows: enter from normal and maximized placement, cover the monitor rather

@@ -5,6 +5,7 @@ package linux
 import (
 	"os"
 	"strconv"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -41,6 +42,9 @@ type scaleTracker struct {
 	resource string
 	monitors []monitorGeometry
 	randr    *randrAPI
+	// published is what a scale is worked out from, for a goroutine that is not
+	// the event loop: the loop replaces it whenever the settings change.
+	published atomic.Pointer[scaleInputs]
 	// origin is where the last answer came from; only RandR depends on where
 	// the window is.
 	origin scaleOrigin
@@ -117,7 +121,30 @@ func (tracker *scaleTracker) reload() bool {
 	if resource != tracker.resource {
 		tracker.resource, changed = resource, true
 	}
+	tracker.publishInputs()
 	return changed
+}
+
+// publishInputs makes the settings read so far available to scaleOf.
+func (tracker *scaleTracker) publishInputs() {
+	inputs := tracker.environment
+	inputs.XSettings = tracker.settings
+	inputs.ResourceDPI = resourceDPI(tracker.resource)
+	tracker.published.Store(&inputs)
+}
+
+// scaleOf is the display scale of a monitor under the settings last read. Unlike scale it
+// leaves the tracker as it is and may be called from any goroutine.
+func (tracker *scaleTracker) scaleOf(monitor monitorGeometry) float32 {
+	published := tracker.published.Load()
+	if published == nil {
+		return 1
+	}
+	inputs := *published
+	inputs.Monitor = monitor
+	inputs.Screen = monitor.Name
+	scale, _ := chooseScale(inputs)
+	return scale
 }
 
 // property reads a whole property of a window. ok is false when it is absent.
@@ -143,17 +170,24 @@ func (tracker *scaleTracker) property(window, property, kind uint32) ([]byte, bo
 // reloadMonitors asks RandR for the monitors. Without RandR 1.5 the whole screen
 // stands for one monitor, with the physical size the core protocol reports.
 func (tracker *scaleTracker) reloadMonitors() {
-	tracker.monitors = tracker.monitors[:0]
+	tracker.monitors = tracker.readMonitors(tracker.monitors[:0])
+}
+
+// readMonitors appends the monitors in the order the server numbers them, which is the
+// index _NET_WM_FULLSCREEN_MONITORS means. It reads only the server, so any goroutine may
+// call it while the connection is open.
+func (tracker *scaleTracker) readMonitors(list []monitorGeometry) []monitorGeometry {
 	if tracker.randr != nil {
-		tracker.monitors = tracker.randr.monitors(tracker.api, tracker.connection, tracker.screen.Root, tracker.monitors)
+		list = tracker.randr.monitors(tracker.api, tracker.connection, tracker.screen.Root, list)
 	}
-	if len(tracker.monitors) == 0 {
+	if len(list) == 0 {
 		screen := tracker.screen
-		tracker.monitors = append(tracker.monitors, monitorGeometry{
+		list = append(list, monitorGeometry{
 			Width: int(screen.WidthPixels), Height: int(screen.HeightPixels),
 			WidthMM: int(screen.WidthMillimeters), HeightMM: int(screen.HeightMillimeters), Primary: true, valid: true,
 		})
 	}
+	return list
 }
 
 // scale is the display scale for a window whose center is at (x, y) in root

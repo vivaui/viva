@@ -94,6 +94,10 @@ static CGFloat viva_traffic_light_center(NSWindow *window) {
     return NSHeight(window.frame) - NSMidY(button);
 }
 
+/* Whether the window is spanning every screen (see VivaAppDelegate
+ * enterSpan). Defined with VivaWorkspaceWindow, which holds the flag. */
+static BOOL viva_window_spans_screens(NSWindow *window);
+
 /* Centers the traffic lights in a custom titlebar strip taller than the
  * system's own: the titlebar container grows to the strip, so the buttons stay
  * inside it and clickable, and each button is set that far below the top.
@@ -1618,7 +1622,7 @@ static int viva_navigation_command(SEL selector) {
         [self.window makeFirstResponder:self];
     }
     int press = VIVA_PRESS_CLIENT;
-    if ((self.window.styleMask & NSWindowStyleMaskFullScreen) == 0 &&
+    if ((self.window.styleMask & NSWindowStyleMaskFullScreen) == 0 && !viva_window_spans_screens(self.window) &&
         (_windowMode == VIVA_WINDOW_CUSTOM_TITLEBAR || _windowMode == VIVA_WINDOW_FRAMELESS || _windowMode == VIVA_WINDOW_NOTIFICATION) && _callbackHandle != 0) {
         // The application declares where the window moves from (a move region).
         NSPoint local = [self convertPoint:event.locationInWindow fromView:nil];
@@ -3548,10 +3552,33 @@ int viva_start_file_promise_drag(intptr_t drag, const viva_drag_item *items, siz
 
 /* A frameless workspace still owns keyboard focus and the application's main
  * window role. A plain borderless NSWindow declines both by default. */
-@interface VivaWorkspaceWindow : NSWindow
+@protocol VivaSpanningWindowOwner <NSObject>
+- (void)spanningWindowRequestsLeave;
 @end
 
+/* A window that spans every screen is borderless, and AppKit must neither clamp
+ * its frame to one screen nor let toggleFullScreen: turn it into a native full
+ * screen window of one screen: the owner takes it back to the normal window
+ * instead. */
+@interface VivaWorkspaceWindow : NSWindow
+@property(nonatomic, assign) BOOL spansScreens;
+@end
+
+static BOOL viva_window_spans_screens(NSWindow *window) {
+    return [window isKindOfClass:[VivaWorkspaceWindow class]] && ((VivaWorkspaceWindow *)window).spansScreens;
+}
+
 @implementation VivaWorkspaceWindow
+- (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen *)screen {
+    return self.spansScreens ? frameRect : [super constrainFrameRect:frameRect toScreen:screen];
+}
+- (void)toggleFullScreen:(id)sender {
+    if (self.spansScreens && [self.delegate conformsToProtocol:@protocol(VivaSpanningWindowOwner)]) {
+        [(id<VivaSpanningWindowOwner>)self.delegate spanningWindowRequestsLeave];
+        return;
+    }
+    [super toggleFullScreen:sender];
+}
 - (BOOL)canBecomeKeyWindow {
     return (self.styleMask & NSWindowStyleMaskTitled) == 0 || [super canBecomeKeyWindow];
 }
@@ -3589,7 +3616,16 @@ int viva_start_file_promise_drag(intptr_t drag, const viva_drag_item *items, siz
 }
 @end
 
-@interface VivaAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate> {
+/* The bounding box of every screen, in Cocoa's bottom-left screen coordinates. */
+static NSRect viva_screens_union(void) {
+    NSRect union_ = NSZeroRect;
+    for (NSScreen *screen in NSScreen.screens) {
+        union_ = NSIsEmptyRect(union_) ? screen.frame : NSUnionRect(union_, screen.frame);
+    }
+    return union_;
+}
+
+@interface VivaAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, VivaSpanningWindowOwner> {
     viva_watermark _initialWatermark;
     NSString *_initialWatermarkText;
     NSString *_initialWatermarkFamily;
@@ -3631,6 +3667,12 @@ int viva_start_file_promise_drag(intptr_t drag, const viva_drag_item *items, siz
     NSMutableArray<NSView *> *_titlebarWatched; /* views whose frame changes re-center the traffic lights */
     BOOL _fullscreenTarget;
     BOOL _fullscreenTransition;
+    BOOL _fullscreenReported; /* what OnFullscreen last said */
+    BOOL _spanning;           /* borderless over every screen, outside native full screen */
+    BOOL _spanPending;        /* leaving native full screen to span */
+    NSRect _spanFrame;
+    NSWindowStyleMask _spanStyle;
+    NSApplicationPresentationOptions _spanPresentation;
     BOOL _changingDecoration;
     NSWindowStyleMask _decoratedStyle;
     BOOL _decoratedTitlebarTransparent;
@@ -3675,6 +3717,7 @@ int viva_start_file_promise_drag(intptr_t drag, const viva_drag_item *items, siz
 - (void)hideWindow;
 - (void)showWindow;
 - (void)setFullscreen:(BOOL)fullscreen;
+- (int)setFullscreenAllMonitors;
 - (int)changeDecoration:(BOOL)decorated;
 - (void)setWindowTitle:(NSString *)title;
 - (void)setAlwaysOnTop:(BOOL)enabled;
@@ -4091,6 +4134,9 @@ int viva_start_file_promise_drag(intptr_t drag, const viva_drag_item *items, siz
     if ([_window.contentView isKindOfClass:[VivaMetalView class]]) {
         [(VivaMetalView *)_window.contentView detachCallbacks];
     }
+    if (_spanning) { /* the menu bar and the Dock come back with the window */
+        [self endSpanSession];
+    }
     _running = NO;
     if (_callbackHandle != 0) {
         uintptr_t callbackHandle = _callbackHandle;
@@ -4195,6 +4241,9 @@ int viva_start_file_promise_drag(intptr_t drag, const viva_drag_item *items, siz
 - (void)screenParametersChanged:(NSNotification *)notification {
     (void)notification;
     [self updateMinimumSize];
+    if (_spanning) {
+        [_window setFrame:viva_screens_union() display:YES];
+    }
 }
 
 /* Reports the content rectangle on screen after a move or a resize. The frame is
@@ -4240,8 +4289,26 @@ int viva_start_file_promise_drag(intptr_t drag, const viva_drag_item *items, siz
     }
 }
 
+/* Whether the window is fullscreen in either form: AppKit's native full screen
+ * of one screen, or spanning every screen. */
 - (BOOL)isFullscreen {
+    return _spanning || [self isNativeFullscreen];
+}
+
+- (BOOL)isNativeFullscreen {
     return (_window.styleMask & NSWindowStyleMaskFullScreen) != 0;
+}
+
+/* Tells OnFullscreen about a change of the window's fullscreen state, once: a
+ * switch between one screen and all of them is not one. */
+- (void)reportFullscreen:(BOOL)fullscreen {
+    if (_fullscreenReported == fullscreen) {
+        return;
+    }
+    _fullscreenReported = fullscreen;
+    if (_running && _callbackHandle != 0) {
+        vivaWindowFullscreen(_callbackHandle, _window.contentView, fullscreen ? 1 : 0);
+    }
 }
 
 - (int)changeDecoration:(BOOL)decorated {
@@ -4331,16 +4398,144 @@ int viva_start_file_promise_drag(intptr_t drag, const viva_drag_item *items, siz
     }
 }
 
-- (void)setFullscreen:(BOOL)fullscreen {
+/* One screen's native full screen is a Space of its own that AppKit animates,
+ * so the window goes there and back by toggleFullScreen: and the request is
+ * reconciled with where the window is when each transition ends. */
+- (void)applyNativeFullscreen:(BOOL)fullscreen {
     _fullscreenTarget = fullscreen;
-    if (!_fullscreenTransition && [self isFullscreen] != fullscreen) {
+    if (!_fullscreenTransition && [self isNativeFullscreen] != fullscreen) {
         _fullscreenTransition = YES;
         [_window toggleFullScreen:nil];
     }
 }
 
+/* SetFullscreen: fullscreen on one screen, or no fullscreen. Spanning the
+ * screens is left first, without telling OnFullscreen of it. */
+- (void)setFullscreen:(BOOL)fullscreen {
+    _spanPending = NO;
+    if (_spanning) {
+        [self leaveSpan];
+        if (fullscreen) {
+            [self applyNativeFullscreen:YES];
+        } else {
+            [self reportFullscreen:NO];
+            [self reportFrameChange];
+        }
+        return;
+    }
+    [self applyNativeFullscreen:fullscreen];
+}
+
+- (void)spanningWindowRequestsLeave {
+    [self setFullscreen:NO];
+}
+
+/* SetFullscreenAllMonitors(true): 1 when accepted, -1 when the screens are
+ * separate Spaces, where a window never covers more than one of them. With a
+ * single screen this is SetFullscreen(true). */
+- (int)setFullscreenAllMonitors {
+    if (NSScreen.screens.count < 2) {
+        [self setFullscreen:YES];
+        return 1;
+    }
+    if (NSScreen.screensHaveSeparateSpaces) {
+        return -1;
+    }
+    if (_spanning) {
+        [_window setFrame:viva_screens_union() display:YES];
+        return 1;
+    }
+    if (_fullscreenTransition || [self isNativeFullscreen]) {
+        /* Native full screen is left first; the window spans when that ends. */
+        _spanPending = YES;
+        [self applyNativeFullscreen:NO];
+        return 1;
+    }
+    [self enterSpan];
+    return 1;
+}
+
+/* Spanning is not AppKit's full screen: the window turns borderless, takes the
+ * bounding box of every screen above the menu bar, and hides the menu bar and
+ * the Dock. It stays on this Space, so it can cover several displays when they
+ * share one. Everything it changes is remembered for leaveSpan. */
+- (void)enterSpan {
+    if (_spanning || ![_window isKindOfClass:[VivaWorkspaceWindow class]]) {
+        return;
+    }
+    BOOL key = _window.isKeyWindow;
+    if ([_window.contentView isKindOfClass:[VivaMetalView class]]) {
+        [(VivaMetalView *)_window.contentView cancelTitlebarDrag];
+    }
+    _spanFrame = _window.frame;
+    _spanStyle = _window.styleMask;
+    _spanPresentation = NSApp.presentationOptions;
+    _spanning = YES;
+    ((VivaWorkspaceWindow *)_window).spansScreens = YES;
+    _window.styleMask = NSWindowStyleMaskBorderless;
+    _window.level = NSMainMenuWindowLevel + 1;
+    NSApp.presentationOptions = _spanPresentation | NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar;
+    [_window setFrame:viva_screens_union() display:YES];
+    if (key && !_window.isKeyWindow) {
+        [_window makeKeyWindow];
+    }
+    /* Above the menu bar the window would also stay over other applications. */
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(applicationResignedActive:)
+                                                 name:NSApplicationDidResignActiveNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(applicationBecameActive:)
+                                                 name:NSApplicationDidBecomeActiveNotification object:nil];
+    [self reportFullscreen:YES];
+}
+
+/* Gives the application what spanning took from it: the menu bar and the Dock,
+ * and the observers that keep the window from covering other applications. */
+- (void)endSpanSession {
+    _spanning = NO;
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSApplicationDidResignActiveNotification object:nil];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSApplicationDidBecomeActiveNotification object:nil];
+    NSApp.presentationOptions = _spanPresentation;
+}
+
+/* Puts back the frame, style, level and presentation options enterSpan took. */
+- (void)leaveSpan {
+    if (!_spanning) {
+        return;
+    }
+    [self endSpanSession];
+    if ([_window isKindOfClass:[VivaWorkspaceWindow class]]) {
+        ((VivaWorkspaceWindow *)_window).spansScreens = NO;
+    }
+    BOOL key = _window.isKeyWindow;
+    _window.styleMask = _spanStyle;
+    [self setAlwaysOnTop:_alwaysOnTop];
+    [_window setFrame:_spanFrame display:YES];
+    if (_windowMode == VIVA_WINDOW_CUSTOM_TITLEBAR) {
+        [self keepTrafficLightsCentered];
+    }
+    if (key && !_window.isKeyWindow) {
+        [_window makeKeyWindow];
+    }
+}
+
+- (void)applicationResignedActive:(NSNotification *)notification {
+    (void)notification;
+    if (_spanning) {
+        _window.level = NSNormalWindowLevel;
+    }
+}
+
+- (void)applicationBecameActive:(NSNotification *)notification {
+    (void)notification;
+    if (_spanning) {
+        _window.level = NSMainMenuWindowLevel + 1;
+    }
+}
+
 - (void)setAlwaysOnTop:(BOOL)enabled {
     _alwaysOnTop = enabled;
+    if (_spanning) {
+        return; /* leaveSpan sets the level */
+    }
     _window.level = enabled ? NSFloatingWindowLevel : NSNormalWindowLevel;
 }
 
@@ -4353,9 +4548,7 @@ int viva_start_file_promise_drag(intptr_t drag, const viva_drag_item *items, siz
         _fullscreenTarget = YES;
     }
     _fullscreenTransition = YES;
-    if (_running && _callbackHandle != 0) {
-        vivaWindowFullscreen(_callbackHandle, _window.contentView, 1);
-    }
+    [self reportFullscreen:YES];
 }
 
 - (void)windowWillExitFullScreen:(NSNotification *)notification {
@@ -4364,15 +4557,15 @@ int viva_start_file_promise_drag(intptr_t drag, const viva_drag_item *items, siz
         _fullscreenTarget = NO;
     }
     _fullscreenTransition = YES;
-    if (_running && _callbackHandle != 0) {
-        vivaWindowFullscreen(_callbackHandle, _window.contentView, 0);
+    if (!_spanPending) { /* leaving to span is not leaving fullscreen */
+        [self reportFullscreen:NO];
     }
 }
 
 - (void)windowDidEnterFullScreen:(NSNotification *)notification {
     (void)notification;
     _fullscreenTransition = NO;
-    [self setFullscreen:_fullscreenTarget];
+    [self applyNativeFullscreen:_fullscreenTarget];
 }
 
 - (void)windowDidExitFullScreen:(NSNotification *)notification {
@@ -4382,7 +4575,16 @@ int viva_start_file_promise_drag(intptr_t drag, const viva_drag_item *items, siz
         [self keepTrafficLightsCentered];
     }
     [self setAlwaysOnTop:_alwaysOnTop];
-    [self setFullscreen:_fullscreenTarget];
+    if (_spanPending) {
+        _spanPending = NO;
+        if (NSScreen.screens.count > 1 && !NSScreen.screensHaveSeparateSpaces) {
+            [self enterSpan];
+        } else {
+            [self reportFullscreen:NO]; /* the screens changed while leaving */
+        }
+        return;
+    }
+    [self applyNativeFullscreen:_fullscreenTarget];
     [self reportFrameChange];
 }
 
@@ -4390,18 +4592,20 @@ int viva_start_file_promise_drag(intptr_t drag, const viva_drag_item *items, siz
     (void)window;
     _fullscreenTransition = NO;
     _fullscreenTarget = NO;
-    if (_running && _callbackHandle != 0) {
-        vivaWindowFullscreen(_callbackHandle, _window.contentView, 0);
+    if (_spanPending) { /* not fullscreen after all, so nothing to leave */
+        _spanPending = NO;
+        [self enterSpan];
+        return;
     }
+    [self reportFullscreen:NO];
 }
 
 - (void)windowDidFailToExitFullScreen:(NSWindow *)window {
     (void)window;
     _fullscreenTransition = NO;
     _fullscreenTarget = YES;
-    if (_running && _callbackHandle != 0) {
-        vivaWindowFullscreen(_callbackHandle, _window.contentView, 1);
-    }
+    _spanPending = NO;
+    [self reportFullscreen:YES];
 }
 
 - (void)windowWillStartLiveResize:(NSNotification *)notification {
@@ -4442,6 +4646,9 @@ int viva_start_file_promise_drag(intptr_t drag, const viva_drag_item *items, siz
 }
 
 - (void)hideWindow {
+    if (_spanning) { /* a hidden window must not keep the menu bar and the Dock away */
+        [self setFullscreen:NO];
+    }
     [_window orderOut:nil];
 }
 
@@ -4525,7 +4732,7 @@ int viva_start_file_promise_drag(intptr_t drag, const viva_drag_item *items, siz
 /* Puts the top-left of the content area at origin, in top-left screen
  * coordinates. */
 - (void)moveContentTo:(NSPoint)origin {
-    if (_window == nil || !_running) {
+    if (_window == nil || !_running || _spanning) {
         return;
     }
     CGFloat primaryHeight = NSScreen.screens.firstObject.frame.size.height;
@@ -4536,7 +4743,7 @@ int viva_start_file_promise_drag(intptr_t drag, const viva_drag_item *items, siz
 
 /* Changes the content area while keeping its current top-left origin. */
 - (void)setVivaContentSize:(NSSize)size {
-    if (_window == nil || !_running || _window.miniaturized || _window.zoomed ||
+    if (_window == nil || !_running || _window.miniaturized || _window.zoomed || _spanning ||
         (_window.styleMask & NSWindowStyleMaskFullScreen) != 0) {
         return;
     }
@@ -5074,6 +5281,53 @@ int viva_application_set_fullscreen(void *window, int fullscreen) {
         dispatch_sync(dispatch_get_main_queue(), work);
     }
     return found;
+}
+
+/* Makes the window fullscreen over every screen: 1 when accepted, 0 when there
+ * is no such window, -1 for a panel, -2 when the screens are separate Spaces. */
+int viva_application_set_fullscreen_all_monitors(void *window) {
+    __block int found = 0;
+    void (^work)(void) = ^{
+        VivaAppDelegate *delegate = viva_find_window(window);
+        if (delegate != nil && [delegate isPanel]) {
+            found = -1;
+        } else if (delegate != nil) {
+            int status = [delegate setFullscreenAllMonitors];
+            found = status < 0 ? -2 : 1;
+        }
+    };
+    if ([NSThread isMainThread]) {
+        work();
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), work);
+    }
+    return found;
+}
+
+int viva_monitors(viva_monitor *out, int capacity) {
+    __block int count = 0;
+    void (^work)(void) = ^{
+        NSArray<NSScreen *> *screens = NSScreen.screens;
+        CGFloat primaryHeight = screens.firstObject.frame.size.height;
+        for (NSScreen *screen in screens) {
+            if (count < capacity) {
+                NSRect frame = screen.frame;
+                out[count].x = frame.origin.x;
+                out[count].y = primaryHeight - frame.origin.y - frame.size.height;
+                out[count].width = frame.size.width;
+                out[count].height = frame.size.height;
+                out[count].scale = screen.backingScaleFactor;
+                out[count].primary = count == 0;
+            }
+            count++;
+        }
+    };
+    if ([NSThread isMainThread]) {
+        work();
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), work);
+    }
+    return count;
 }
 
 int viva_application_set_title(void *window, const char *title) {

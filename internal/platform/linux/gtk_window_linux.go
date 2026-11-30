@@ -47,10 +47,13 @@ type gtkWindow struct {
 	allocated0    bool
 	cairoSurface  uintptr
 
-	frame       atomic.Pointer[gfx.Rect]
-	decoration  gtkDecorationState
-	maximized   bool
-	fullscreen  atomic.Bool
+	frame      atomic.Pointer[gfx.Rect]
+	decoration gtkDecorationState
+	maximized  bool
+	fullscreen atomic.Bool
+	// spanning says the window was asked to be fullscreen on all monitors and has not been
+	// asked for one since; the loop's thread owns it (gtk_monitors_linux.go).
+	spanning    bool
 	minimized   bool
 	focused     bool
 	focusSerial uint64 // coalesces GDK focus transfers between a Wayland parent and its child
@@ -309,6 +312,11 @@ func (w *gtkWindow) notificationMonitor(display uintptr) uintptr {
 // x11Scale decides the unit and the scale on X11 from the desktop's settings, in the order
 // display_scale.go gives.
 func (w *gtkWindow) x11Scale(display uintptr) (unit int32, scale float32) {
+	return w.scaleOfMonitor(w.g.gdkDisplayPrimary(display))
+}
+
+// scaleOfMonitor is x11Scale for one monitor, 0 for none: the unit and scale a window on it has.
+func (w *gtkWindow) scaleOfMonitor(m uintptr) (unit int32, scale float32) {
 	g := w.g
 	unit = 1
 	var monitor monitorGeometry
@@ -318,7 +326,7 @@ func (w *gtkWindow) x11Scale(display uintptr) (unit int32, scale float32) {
 		QtScreenScaleFactors: os.Getenv("QT_SCREEN_SCALE_FACTORS"),
 		GdkScale:             os.Getenv("GDK_SCALE"),
 	}
-	if m := g.gdkDisplayPrimary(display); m != 0 {
+	if m != 0 {
 		unit = max(g.gdkMonitorScale(m), 1)
 		var rect [4]int32
 		g.gdkMonitorGeometry(m, &rect)
@@ -354,9 +362,10 @@ func (w *gtkWindow) SetFullscreen(fullscreen bool) error {
 	w.app.enqueue(func() {
 		if !w.closed {
 			if fullscreen {
-				w.g.windowFullscreen(w.toplevel)
+				w.fullscreenOn(false)
 			} else {
 				w.g.windowUnfullscreen(w.toplevel)
+				w.fullscreenOnOneMonitor()
 			}
 		}
 	})

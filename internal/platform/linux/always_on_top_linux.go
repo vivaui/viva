@@ -23,7 +23,7 @@ func (window *nativeWindow) SetAlwaysOnTop(enabled bool) error {
 	if win.connection == 0 {
 		return fmt.Errorf("linux: window is closed")
 	}
-	supported, err := win.supportsAbove()
+	supported, err := win.supportsHint(win.frame.above)
 	if err != nil {
 		return err
 	}
