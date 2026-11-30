@@ -2,6 +2,11 @@
 
 #include "../status_item_darwin.h"
 
+@interface NSObject (VivaStatusItemTest)
+- (BOOL)shouldPopMenuForEvent:(NSEvent *)event;
+- (void)handleStatusEvent:(NSEvent *)event;
+@end
+
 double viva_panel_dismissed_at = 0.0;
 static void (*status_remove_hook)(void *item);
 static void (*status_clear_hook)(void);
@@ -14,9 +19,15 @@ void viva_install_status_hooks(void (*remove)(void *item), void (*clear)(void)) 
 static int last_chosen_id = 0;
 static int update_menu_called = 0;
 static void *update_menu_item = NULL;
+static int clicked_count = 0;
+static uintptr_t last_clicked_handle = 0;
+static int last_clicked_button = 0;
 
 void vivaStatusItemClicked(uintptr_t callbackHandle, int button, float x, float y, float width, float height, int panelDismissed) {
-    (void)callbackHandle; (void)button; (void)x; (void)y; (void)width; (void)height; (void)panelDismissed;
+    (void)x; (void)y; (void)width; (void)height; (void)panelDismissed;
+    clicked_count++;
+    last_clicked_handle = callbackHandle;
+    last_clicked_button = button;
 }
 
 void vivaStatusItemHovered(uintptr_t callbackHandle, int entered, float x, float y, float width, float height) {
@@ -91,8 +102,8 @@ int main(void) {
         [NSApp setApplicationIconImage:originalIcon];
         [originalIcon release];
 
-        // 1. Create status item with Menu
-        void *item = viva_status_item_create("Test Tooltip", icon, 1234, 1);
+        // 1. Create status item with Menu only
+        void *item = viva_status_item_create("Test Tooltip", icon, 1234, 1, 0);
         check(item != NULL, "item created");
         update_menu_item = item;
 
@@ -153,14 +164,81 @@ int main(void) {
         check(menu.numberOfItems == 0, "an empty update clears the menu");
 
         // 7. Create status item without Menu (OnClick only)
-        void *clickItem = viva_status_item_create("Click Item", icon, 5678, 0);
+        void *clickItem = viva_status_item_create("Click Item", icon, 5678, 0, 1);
         check(clickItem != NULL, "clickItem created");
         NSStatusItem *clickStatusItem = [(id)clickItem valueForKey:@"_item"];
         check(clickStatusItem != nil, "clickStatusItem exists");
         check(clickStatusItem.menu == nil, "clickStatusItem has no menu");
         check(clickStatusItem.button.target == (id)clickItem, "button target is clickItem");
 
-        // 8. Clean up
+        // 8. Create status item with both OnClick and Menu: primary single/double clicks
+        // invoke OnClick while secondary clicks open the context menu.
+        void *hybridItem = viva_status_item_create("Hybrid Item", icon, 9012, 1, 1);
+        check(hybridItem != NULL, "hybridItem created");
+        NSStatusItem *hybridStatusItem = [(id)hybridItem valueForKey:@"_item"];
+        NSMenu *hybridMenu = [(id)hybridItem valueForKey:@"_menu"];
+        check(hybridStatusItem != nil, "hybridStatusItem exists");
+        check(hybridStatusItem.menu == nil, "hybridStatusItem keeps menu detached for primary clicks");
+        check(hybridMenu != nil, "hybridItem still owns context menu");
+        check(hybridStatusItem.button.target == (id)hybridItem, "hybrid button target is hybridItem");
+
+        NSEvent *leftSingle = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown
+                                                 location:NSZeroPoint
+                                            modifierFlags:0
+                                                timestamp:1.0
+                                             windowNumber:0
+                                                  context:nil
+                                              eventNumber:1
+                                               clickCount:1
+                                                 pressure:1.0];
+        NSEvent *leftDouble = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown
+                                                 location:NSZeroPoint
+                                            modifierFlags:0
+                                                timestamp:1.1
+                                             windowNumber:0
+                                                  context:nil
+                                              eventNumber:2
+                                               clickCount:2
+                                                 pressure:1.0];
+        NSEvent *rightClick = [NSEvent mouseEventWithType:NSEventTypeRightMouseDown
+                                                 location:NSZeroPoint
+                                            modifierFlags:0
+                                                timestamp:1.2
+                                             windowNumber:0
+                                                  context:nil
+                                              eventNumber:3
+                                               clickCount:1
+                                                 pressure:1.0];
+        NSEvent *ctrlLeftClick = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown
+                                                    location:NSZeroPoint
+                                               modifierFlags:NSEventModifierFlagControl
+                                                   timestamp:1.3
+                                                windowNumber:0
+                                                     context:nil
+                                                 eventNumber:4
+                                                  clickCount:1
+                                                    pressure:1.0];
+
+        clicked_count = 0;
+        [(id)hybridItem handleStatusEvent:leftSingle];
+        check(clicked_count == 1 && last_clicked_handle == 9012 && last_clicked_button == 1,
+              "hybrid primary single click triggers OnClick");
+        [(id)hybridItem handleStatusEvent:leftDouble];
+        check(clicked_count == 2 && last_clicked_handle == 9012 && last_clicked_button == 1,
+              "hybrid primary double click triggers OnClick");
+        check([(id)hybridItem shouldPopMenuForEvent:rightClick],
+              "hybrid right click routes to context menu");
+        check([(id)hybridItem shouldPopMenuForEvent:ctrlLeftClick],
+              "hybrid Ctrl+left click routes to context menu");
+        check(![(id)hybridItem shouldPopMenuForEvent:leftSingle],
+              "hybrid left click does not route to context menu");
+
+        // Closing the popped menu detaches it again so subsequent left clicks stay direct.
+        hybridStatusItem.menu = hybridMenu;
+        [hybridMenu.delegate menuDidClose:hybridMenu];
+        check(hybridStatusItem.menu == nil, "menuDidClose detaches menu in hybrid mode");
+
+        // 9. Clean up
         if (status_clear_hook) {
             status_clear_hook();
         }

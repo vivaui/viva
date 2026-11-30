@@ -78,19 +78,23 @@ static NSImage *viva_status_image(viva_status_icon icon) {
     NSMenu *_menu;
     NSTrackingArea *_tracking;
     NSString *_tooltip;
+    BOOL _hasClick;
+    BOOL _poppingMenu;
 }
-- (instancetype)initWithTooltip:(NSString *)tooltip icon:(viva_status_icon)icon callbackHandle:(uintptr_t)callbackHandle hasMenu:(BOOL)hasMenu;
+- (instancetype)initWithTooltip:(NSString *)tooltip icon:(viva_status_icon)icon callbackHandle:(uintptr_t)callbackHandle hasMenu:(BOOL)hasMenu hasClick:(BOOL)hasClick;
 - (BOOL)setIcon:(viva_status_icon)icon;
 - (void)setTooltip:(NSString *)tooltip;
 - (void)trackHover:(BOOL)enabled;
 - (void)remove;
 - (void)setMenuEntries:(const viva_menu_entry *)entries count:(int)count;
 - (void)menuChosen:(NSMenuItem *)sender;
+- (BOOL)shouldPopMenuForEvent:(NSEvent *)event;
+- (void)handleStatusEvent:(NSEvent *)event;
 @end
 
 @implementation VivaStatusItem
 
-- (instancetype)initWithTooltip:(NSString *)tooltip icon:(viva_status_icon)icon callbackHandle:(uintptr_t)callbackHandle hasMenu:(BOOL)hasMenu {
+- (instancetype)initWithTooltip:(NSString *)tooltip icon:(viva_status_icon)icon callbackHandle:(uintptr_t)callbackHandle hasMenu:(BOOL)hasMenu hasClick:(BOOL)hasClick {
     self = [super init];
     if (self == nil) {
         return nil;
@@ -101,6 +105,7 @@ static NSImage *viva_status_image(viva_status_icon icon) {
         return nil;
     }
     _callbackHandle = callbackHandle;
+    _hasClick = hasClick;
     _item = [[[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength] retain];
     _item.button.image = image;
     [self setTooltip:tooltip];
@@ -108,6 +113,8 @@ static NSImage *viva_status_image(viva_status_icon icon) {
         _menu = [[NSMenu alloc] initWithTitle:@""];
         _menu.autoenablesItems = NO;
         _menu.delegate = self;
+    }
+    if (hasMenu && !hasClick) {
         _item.menu = _menu;
     } else {
         _item.button.target = self;
@@ -234,26 +241,59 @@ static NSImage *viva_status_image(viva_status_icon icon) {
     }
 }
 
+- (void)menuDidClose:(NSMenu *)menu {
+    if (menu == _menu && _hasClick && _item != nil) {
+        _item.menu = nil;
+    }
+}
+
 - (void)menuChosen:(NSMenuItem *)sender {
     if (_callbackHandle != 0) {
         vivaStatusItemMenuChosen(_callbackHandle, (int)sender.tag);
     }
 }
 
-- (void)clicked:(id)sender {
-    (void)sender;
+- (BOOL)isSecondaryEvent:(NSEvent *)event {
+    return event != nil && (event.type == NSEventTypeRightMouseDown ||
+                            event.type == NSEventTypeRightMouseUp ||
+                            (event.modifierFlags & NSEventModifierFlagControl) != 0);
+}
+
+- (BOOL)shouldPopMenuForEvent:(NSEvent *)event {
+    return _menu != nil && [self isSecondaryEvent:event];
+}
+
+- (void)popUpMenu {
+    if (_item == nil || _menu == nil || _poppingMenu) {
+        return;
+    }
+    [[self retain] autorelease];
+    _poppingMenu = YES;
+    _item.menu = _menu;
+    [_item.button performClick:nil];
+    _poppingMenu = NO;
+    if (_item != nil && _hasClick) {
+        _item.menu = nil;
+    }
+}
+
+- (void)handleStatusEvent:(NSEvent *)event {
     if (_callbackHandle == 0 || _item == nil) {
         return;
     }
-    NSEvent *event = NSApp.currentEvent;
-    int button = VIVA_STATUS_BUTTON_PRIMARY;
-    if (event.type == NSEventTypeRightMouseDown || event.type == NSEventTypeRightMouseUp ||
-        (event.modifierFlags & NSEventModifierFlagControl) != 0) {
-        button = VIVA_STATUS_BUTTON_SECONDARY;
+    if ([self shouldPopMenuForEvent:event]) {
+        [self popUpMenu];
+        return;
     }
+    int button = [self isSecondaryEvent:event] ? VIVA_STATUS_BUTTON_SECONDARY : VIVA_STATUS_BUTTON_PRIMARY;
     NSRect frame = _item.button.window.frame;
     int dismissed = NSProcessInfo.processInfo.systemUptime - viva_panel_dismissed_at < VIVA_PANEL_DISMISS_WINDOW;
     vivaStatusItemClicked(_callbackHandle, button, frame.origin.x, frame.origin.y, frame.size.width, frame.size.height, dismissed);
+}
+
+- (void)clicked:(id)sender {
+    (void)sender;
+    [self handleStatusEvent:NSApp.currentEvent];
 }
 
 @end
@@ -297,10 +337,10 @@ int viva_application_set_icon(viva_status_icon icon) {
     return viva_application_update_icon(icon);
 }
 
-void *viva_status_item_create(const char *tooltip, viva_status_icon icon, uintptr_t callback_handle, int has_menu) {
+void *viva_status_item_create(const char *tooltip, viva_status_icon icon, uintptr_t callback_handle, int has_menu, int has_click) {
     @autoreleasepool {
         NSString *text = tooltip != NULL ? [NSString stringWithUTF8String:tooltip] : @"";
-        VivaStatusItem *item = [[VivaStatusItem alloc] initWithTooltip:text icon:icon callbackHandle:callback_handle hasMenu:has_menu != 0];
+        VivaStatusItem *item = [[VivaStatusItem alloc] initWithTooltip:text icon:icon callbackHandle:callback_handle hasMenu:has_menu != 0 hasClick:has_click != 0];
         if (item == nil) {
             return NULL;
         }

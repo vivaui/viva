@@ -66,6 +66,8 @@ func TestStatusNotificationRoutesActivationAndContextMenu(t *testing.T) {
 		wantButton              gfx.PointerButton
 	}{
 		{"left with callback and menu", true, true, false, []uint32{0x0201, 0x0202, ninSelect}, 1, 0, gfx.PointerButtonPrimary},
+		{"left double click with callback and menu", true, true, false, []uint32{wmLButtonDblClk, 0x0202}, 1, 0, gfx.PointerButtonPrimary},
+		{"left single then double click with callback and menu", true, true, false, []uint32{0x0201, 0x0202, ninSelect, wmLButtonDblClk, 0x0202}, 2, 0, gfx.PointerButtonPrimary},
 		{"keyboard activation", true, true, false, []uint32{ninKeySelect}, 1, 0, gfx.PointerButtonPrimary},
 		{"right with callback and menu", true, true, false, []uint32{0x0204, 0x0205, wmContextMenu}, 0, 1, gfx.PointerButtonNone},
 		{"left menu only", false, true, false, []uint32{ninSelect}, 0, 1, gfx.PointerButtonNone},
@@ -139,7 +141,11 @@ func TestStatusMessagesOfOneClickCountOnce(t *testing.T) {
 	if primary, _ := count([]uint32{ninKeySelect}); primary != 1 {
 		t.Fatal("selecting the icon from the keyboard did nothing")
 	}
-	if primary, secondary := count([]uint32{moveOver, 0x0201, 0x0203}); primary+secondary != 0 {
+	// Double-click arrives as WM_LBUTTONDBLCLK without a second NIN_SELECT.
+	if primary, secondary := count([]uint32{wmLButtonDblClk, leftUp}); primary != 1 || secondary != 0 {
+		t.Fatalf("a left double click counted %d primary and %d secondary", primary, secondary)
+	}
+	if primary, secondary := count([]uint32{moveOver, 0x0201, 0x0204}); primary+secondary != 0 {
 		t.Fatal("a message that is not a click counted as one")
 	}
 }
