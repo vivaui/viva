@@ -1733,7 +1733,7 @@ func (painter *painter) regionStructuresUnchanged() bool {
 	return painter.diffHits().sameRegions
 }
 
-// sameRegionHit compares the hit fields Focus.Sync copies into an input.Region.
+// sameRegionHit compares the hit fields Focus.Sync uses to rebuild keyboard and pointer routing.
 // It reads the hits by pointer: a hit is large, and a page has thousands of them.
 func sameRegionHit(published, current *gfx.Hit) bool {
 	return published.ID == current.ID &&

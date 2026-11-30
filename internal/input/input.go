@@ -60,8 +60,6 @@ type Region struct {
 	// Layer is the compositing layer the region was declared on. SetRegions
 	// expects regions ordered back to front, so a caller sorts them by it.
 	Layer uint16
-	// DialogFooter identifies the button row traversed by Left/Right/Home/End.
-	DialogFooter gfx.ID
 }
 
 // Key is the internal alias of the public normalized keyboard identity.
@@ -145,12 +143,27 @@ type Router struct {
 	// merely announced again.
 	activeInitial Target
 	returnFocus   Target
+	footerButtons []footerButton
+}
+
+type footerButton struct {
+	row, button gfx.ID
 }
 
 // RegionBuffer is the router's region list emptied, to build the next list in
 // and hand back with SetRegions, so the regions are kept once and never copied.
+// It also clears the previous paint's footer membership.
 // The router routes nothing until it has them back.
-func (router *Router) RegionBuffer() []Region { return router.regions[:0] }
+func (router *Router) RegionBuffer() []Region {
+	router.footerButtons = router.footerButtons[:0]
+	return router.regions[:0]
+}
+
+// AddFooterButton records an enabled member of the active dialog's footer
+// in paint order. Other regions need no row identity.
+func (router *Router) AddFooterButton(row, button gfx.ID) {
+	router.footerButtons = append(router.footerButtons, footerButton{row, button})
+}
 
 // SetRegions replaces the paint-order hit regions, preserving a still-valid
 // focused target. The router keeps regions as given, without a copy: the caller
@@ -459,18 +472,12 @@ func (router *Router) PointerDown(x float32, y float32) Result {
 // KeyDown applies focus traversal and activation behavior.
 func (router *Router) KeyDown(event KeyEvent) Result {
 	if event.Key == KeyTab {
-		return router.moveFocus(int(router.focusedSlot)-1, event.Modifiers&ModifierShift != 0, gfx.ID{})
+		return router.moveFocus(event.Modifiers&ModifierShift != 0)
 	}
-	if event.Modifiers == 0 && router.focusedSlot > 0 {
+	if event.Modifiers == 0 && len(router.footerButtons) != 0 {
 		switch event.Key {
 		case KeyLeft, KeyRight, KeyHome, KeyEnd:
-			start := int(router.focusedSlot) - 1
-			if row := router.regions[start].DialogFooter; !row.IsZero() {
-				if event.Key == KeyHome || event.Key == KeyEnd {
-					start = -1
-				}
-				return router.moveFocus(start, event.Key == KeyLeft || event.Key == KeyEnd, row)
-			}
+			return router.moveFooterFocus(event.Key)
 		}
 	}
 	if !event.Repeat && (event.Key == KeyEnter || event.Key == KeySpace) && !router.focused.IsZero() {
@@ -593,12 +600,43 @@ func (router *Router) Focused() (Target, bool) {
 	return router.focused, !router.focused.IsZero()
 }
 
-func (router *Router) moveFocus(start int, reverse bool, footer gfx.ID) Result {
+func (router *Router) moveFooterFocus(key Key) Result {
+	buttons := router.footerButtons
+	for index, current := range buttons {
+		if current.button != router.focused {
+			continue
+		}
+		step := 1
+		if key == KeyLeft || key == KeyEnd {
+			step = -1
+		}
+		if key == KeyHome {
+			index = len(buttons) - 1
+		} else if key == KeyEnd {
+			index = 0
+		}
+		for range buttons {
+			index = (index + step + len(buttons)) % len(buttons)
+			next := buttons[index]
+			if next.row != current.row {
+				continue
+			}
+			if moved := router.Focus(next.button); moved || next.button == router.focused {
+				return Result{Target: next.button, FocusChanged: moved, FooterTraversal: true}
+			}
+		}
+		break
+	}
+	return Result{Target: router.focused}
+}
+
+func (router *Router) moveFocus(reverse bool) Result {
 	count := len(router.regions)
 	if count == 0 {
 		return Result{}
 	}
 
+	start := int(router.focusedSlot) - 1
 	for step := 1; step <= count; step++ {
 		index := start + step
 		if reverse {
@@ -614,14 +652,14 @@ func (router *Router) moveFocus(start int, reverse bool, footer gfx.ID) Result {
 			index %= count
 		}
 		region := router.regions[index]
-		if region.SkipTab || !footer.IsZero() && (region.DialogFooter != footer || region.Disabled) {
+		if region.SkipTab {
 			continue
 		}
 		if router.focusAvailableRegion(region) {
 			changed := router.focused != region.Target
 			router.focused = region.Target
 			router.focusedSlot = uint32(index + 1)
-			return Result{Target: region.Target, FocusChanged: changed, FooterTraversal: !footer.IsZero()}
+			return Result{Target: region.Target, FocusChanged: changed}
 		}
 	}
 	return Result{Target: router.focused}

@@ -105,11 +105,15 @@ func (f *Focus) WasPainted(id gfx.ID) bool {
 func (f *Focus) Sync(canvas *gfx.Canvas) {
 	before := f.focused
 	regions := f.router.RegionBuffer()
+	scope := canvas.TrappedFocusScope()
 	hits := canvas.Hits()
 	for index := range hits {
 		hit := &hits[index]
 		if hit.Container {
 			continue // semantic regions are not interaction targets
+		}
+		if !hit.DialogFooter.IsZero() && !hit.Disabled && !hit.SkipTab && hit.Focusable && (scope.IsZero() || hit.Scope == scope) {
+			f.router.AddFooterButton(hit.DialogFooter, hit.ID)
 		}
 		regions = append(regions, input.Region{
 			Target:                input.Target(hit.ID),
@@ -118,7 +122,6 @@ func (f *Focus) Sync(canvas *gfx.Canvas) {
 			Focusable:             hit.Focusable,
 			Role:                  hit.Role,
 			SkipTab:               hit.SkipTab,
-			DialogFooter:          hit.DialogFooter,
 			Disabled:              hit.Disabled,
 			FocusableDisabled:     hit.FocusableDisabled,
 			SecondaryWhenDisabled: hit.SecondaryWhenDisabled,
@@ -140,7 +143,7 @@ func (f *Focus) Sync(canvas *gfx.Canvas) {
 	}
 	f.router.SetRegions(regions)
 	f.syncReturns(canvas.FocusReturns(), before)
-	initial, scope := canvas.InitialFocus(), canvas.TrappedFocusScope()
+	initial := canvas.InitialFocus()
 	newScope := scope != f.router.ActiveScope()
 	placed := f.router.SetActiveScope(scope, input.Target(initial))
 	f.applyAutofocus(hits)
