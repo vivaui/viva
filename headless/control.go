@@ -98,6 +98,8 @@ import (
 //	openedurl                  report the last public OpenURL request
 //	openedpath                 report the last OpenPath request
 //	revealedpath               report the last RevealPath request
+//	elevatedstarts             report the StartElevated requests so far, as quoted command lines (none: ok none)
+//	elevatedresult [declined]  make StartElevated answer a refused consent prompt (no argument: a started program)
 //	schemehandlers [SCHEME...] declare which custom URL schemes have a registered application (none: clear)
 //	openfiles PATH...|cancel   queue the next native open-dialog result
 //	opendirectory PATH|cancel  queue the next native directory-dialog result
@@ -184,6 +186,29 @@ func execute(session *Session, line string) (reply string, quit bool) {
 		return finish(nil, " "+strconv.Quote(target))
 	case "schemehandlers":
 		session.driver.SetSchemeHandlers(strings.Fields(rest)...)
+		return finish(nil, "")
+	case "elevatedstarts":
+		if rest != "" {
+			return finish(fmt.Errorf("elevatedstarts takes no arguments"), "")
+		}
+		starts := session.driver.ElevatedStarts()
+		if len(starts) == 0 {
+			return finish(nil, " none")
+		}
+		var lines []string
+		for _, args := range starts {
+			lines = append(lines, strconv.Quote(strings.Join(args, " ")))
+		}
+		return finish(nil, " "+strings.Join(lines, " "))
+	case "elevatedresult":
+		switch rest {
+		case "":
+			session.driver.SetElevatedStartResult(nil)
+		case "declined":
+			session.driver.SetElevatedStartResult(app.ErrElevationDeclined)
+		default:
+			return finish(fmt.Errorf("elevatedresult takes declined or nothing"), "")
+		}
 		return finish(nil, "")
 	case "openedurl":
 		if rest != "" {

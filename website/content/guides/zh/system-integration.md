@@ -314,6 +314,7 @@ func main() {
 
 ## 值得了解的边界
 
+- `app.StartElevated` 在系统的同意提示（Windows 的用户账户控制，见 `Supports(CapabilityElevatedLaunch)`）之后，以管理员权限再启动一个本程序的副本。它从不提升正在运行的进程：提升后的副本是另一个进程，普通权限的进程无法向它输入，这正是管理员终端所需要的边界。同一程序的两个副本不能同时写同一批文件，所以提供提升副本之前，先决定它可以读写什么。它的参数应当按来自低权限进程的请求来校验，因为用户的任何进程都能用同样的方式启动本程序。`app.Elevated` 告诉副本自己是否已经有了这些权限。
 - Linux 上的文件对话框、URL 分发和通知，会在用户请求时启动已安装的桌面工具。Viva 不捆绑 GTK、Qt 或 D-Bus 栈。
 - 在浏览器里，剪贴板和文件选择器按设计返回 `ErrAsyncRequired`。提前返回会谎报成功，而等待会让 WebAssembly 事件循环死锁。
 - 要跟随系统的浅色或深色外观，就在绘制时读取 `app.SystemAppearance`，并只调用一次 `app.WatchSystemAppearance`，传入一个请求重绘的函数。它在事件循环线程上调用，且只在外观真的变了时调用。Linux 不监听桌面门户，而是在窗口获得焦点时重新读取一次，桌面没有给出偏好时返回 `AppearanceUnknown`；无窗口的 `Driver` 在调用 `SetSystemAppearance` 之前也返回 `AppearanceUnknown`。
