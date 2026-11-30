@@ -62,8 +62,8 @@ func SetSensitiveClipboardText(value string) (func() (bool, error), error) {
 	defer unlockClipboardThread()
 
 	owner := activeOwnerWindow()
-	if opened, _, callErr := openClipboard.Call(owner); opened == 0 {
-		return nil, windowsCallError("open clipboard", callErr)
+	if err := openClipboardForWrite(owner); err != nil {
+		return nil, err
 	}
 	closed := false
 	defer func() {
@@ -86,6 +86,9 @@ func SetSensitiveClipboardText(value string) (func() (bool, error), error) {
 			return nil, err
 		}
 	}
+	// CloseClipboard commits the transaction and synthesizes compatible text
+	// formats, which advances the clipboard sequence number; read it right after
+	// closing so clearClipboardAtSequence matches the committed state.
 	closeClipboard.Call()
 	closed = true
 	sequence := clipboardSequence()
@@ -105,8 +108,8 @@ func clearClipboardAtSequence(sequence uint32) (bool, error) {
 		return false, nil
 	}
 	owner := activeOwnerWindow()
-	if opened, _, callErr := openClipboard.Call(owner); opened == 0 {
-		return false, windowsCallError("open clipboard", callErr)
+	if err := openClipboardForWrite(owner); err != nil {
+		return false, err
 	}
 	defer closeClipboard.Call()
 	// Re-check inside OpenClipboard so a write that landed just before open is

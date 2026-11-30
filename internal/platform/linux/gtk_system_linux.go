@@ -376,7 +376,7 @@ func (a *gtkApplication) writeHTML(html, alt string) error {
 	textAtom := c.atomIntern(&textName[0], 0)
 	// The get callback answers the pair by atom; replacing it drops the pair the
 	// previous copy left without making another callback.
-	a.clipboardGeneration++
+	a.dropClipboardBytes()
 	a.clipboardBytes = map[uintptr][]byte{htmlAtom: []byte(html), textAtom: []byte(alt)}
 	get, clear := a.clipboardCallbacks(c)
 	if c.setWithData(c.clipboard, uintptr(unsafe.Pointer(&targets[0])), 2, get, clear, a.clipboardGeneration) == 0 {
@@ -409,7 +409,7 @@ func (a *gtkApplication) writeImage(png []byte) error {
 	pngAtom := c.atomIntern(&pngName[0], 0)
 	// The get callback answers the picture by atom; replacing it drops the one the
 	// previous copy left without making another callback.
-	a.clipboardGeneration++
+	a.dropClipboardBytes()
 	a.clipboardBytes = map[uintptr][]byte{pngAtom: append([]byte(nil), png...)}
 	get, clear := a.clipboardCallbacks(c)
 	if c.setWithData(c.clipboard, uintptr(unsafe.Pointer(&targets[0])), 1, get, clear, a.clipboardGeneration) == 0 {

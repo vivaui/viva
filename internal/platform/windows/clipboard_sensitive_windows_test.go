@@ -49,6 +49,15 @@ func TestSetSensitiveClipboardTextRoundTripAndSequenceClear(t *testing.T) {
 	}
 
 	excludeMonitor, history, cloud := sensitiveClipboardFormats()
+	readFormat := func(format uintptr) ([]byte, error) {
+		lockClipboardThread()
+		defer unlockClipboardThread()
+		if err := openClipboardForWrite(0); err != nil {
+			return nil, err
+		}
+		defer closeClipboard.Call()
+		return clipboardBytes(format, 16)
+	}
 	for name, format := range map[string]uintptr{
 		"ExcludeClipboardContentFromMonitorProcessing": excludeMonitor,
 		"CanIncludeInClipboardHistory":                 history,
@@ -57,7 +66,7 @@ func TestSetSensitiveClipboardTextRoundTripAndSequenceClear(t *testing.T) {
 		if available, _, _ := clipboardFormatAvailable.Call(format); available == 0 {
 			t.Fatalf("missing concealment format %s", name)
 		}
-		block, readErr := clipboardBytes(format, 16)
+		block, readErr := readFormat(format)
 		if readErr != nil {
 			t.Fatalf("read %s: %v", name, readErr)
 		}
