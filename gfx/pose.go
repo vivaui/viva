@@ -238,3 +238,31 @@ func (canvas *Canvas) GlideFrom(id ID, slot uint8, from Point) {
 	entry.origin = Point{X: from.X - entry.channels[0].value(now), Y: from.Y - entry.channels[1].value(now)}
 	entry.placed = true
 }
+
+// GlideShown reports where the canvas shows the element BeginGlide placed under
+// id (slot 0), as of this frame's time: the place its last frame painted, carried
+// on by the slide in flight, in the coordinates BeginGlide's place is measured in.
+// Called before the frame places the element, it is what the eye sees now; a slide
+// that this frame's layout begins starts from exactly this point. It reports false
+// for an element the canvas has not seen painted, for ID zero, outside a frame with
+// a clock and under reduced motion, where an element is only at its place. It
+// allocates nothing.
+func (canvas *Canvas) GlideShown(id ID) (Point, bool) {
+	state := &canvas.motion
+	if !state.active || state.reduce || id.IsZero() {
+		return Point{}, false
+	}
+	index := -1
+	for candidate := range state.poses {
+		if state.poses[candidate].id == id && state.poses[candidate].slot == 0 {
+			index = candidate
+			break
+		}
+	}
+	if index < 0 || !state.poses[index].placed {
+		return Point{}, false
+	}
+	entry := &state.poses[index]
+	now := state.frameTime()
+	return Point{X: entry.origin.X + entry.channels[0].value(now), Y: entry.origin.Y + entry.channels[1].value(now)}, true
+}

@@ -38,6 +38,11 @@ type driverSystem struct {
 	schemes           []string // the URL schemes SetSchemeHandlers declared as registered
 	sleepMu           sync.Mutex
 	sleep             map[string]int // sleep-prevention reasons this run holds, with their counts
+	// elevatedStarts are the command lines the application asked StartElevated
+	// to start, and elevatedResult is what the next requests answer.
+	elevatedMu     sync.Mutex
+	elevatedStarts [][]string
+	elevatedResult error
 	// dragFiles and dragAllowed are what the application last asked to drag out
 	// of a driver-backed window, and dragTaken is the effect the driver's target
 	// took from them; see driverStartFileDrag. dragPromises is the same for a
@@ -304,6 +309,41 @@ func driverPreventSleep(reason string) (func(), error, bool) {
 			system.sleepMu.Unlock()
 		})
 	}, nil, true
+}
+
+// driverStartElevated answers StartElevated in a driver-backed run: it records
+// the request instead of asking the system for administrator rights, so a
+// headless test neither shows a consent prompt nor starts a second program.
+func driverStartElevated(args []string) (bool, error) {
+	system := activeDriverSystem.Load()
+	if system == nil {
+		return false, nil
+	}
+	system.elevatedMu.Lock()
+	defer system.elevatedMu.Unlock()
+	system.elevatedStarts = append(system.elevatedStarts, append([]string(nil), args...))
+	return true, system.elevatedResult
+}
+
+// ElevatedStarts returns the command lines the application asked StartElevated
+// to start in this driver-backed run, in order.
+func (driver *Driver) ElevatedStarts() [][]string {
+	driver.system.elevatedMu.Lock()
+	defer driver.system.elevatedMu.Unlock()
+	starts := make([][]string, len(driver.system.elevatedStarts))
+	for index, args := range driver.system.elevatedStarts {
+		starts[index] = append([]string(nil), args...)
+	}
+	return starts
+}
+
+// SetElevatedStartResult makes StartElevated answer err from now on (nil, the
+// default, is a started program; ErrElevationDeclined is a refused prompt), so
+// a test can see how the application treats a refusal.
+func (driver *Driver) SetElevatedStartResult(err error) {
+	driver.system.elevatedMu.Lock()
+	driver.system.elevatedResult = err
+	driver.system.elevatedMu.Unlock()
 }
 
 // AwakeReasons returns the sleep-prevention reasons a driver-backed run holds,

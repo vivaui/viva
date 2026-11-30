@@ -87,6 +87,10 @@ type TextareaSnapshot struct {
 	InsetBottom float32
 	// InsetRight reserves room for caller-owned controls such as a scrollbar.
 	InsetRight float32
+	// Count is text shown at the end of a row of its own under the rows, above
+	// InsetBottom, such as the "12/80" a page's TextArea shows for ShowCount. The
+	// rows scroll above it as they do above InsetBottom.
+	Count string
 	// Layout makes the rows the application's to move through: it keeps them from
 	// one frame to the next (so a steady paint allocates nothing), scrolls to the
 	// caret and, held by the application's key and pointer handlers, moves the
@@ -107,6 +111,19 @@ type TextareaSnapshot struct {
 	CompositionStart int
 	CompositionEnd   int
 }
+
+// BottomInset is the room the rows keep free at the bottom of the box: InsetBottom,
+// and the row Count is shown on.
+func (snapshot TextareaSnapshot) BottomInset(theme Theme) float32 {
+	inset := max(snapshot.InsetBottom, 0)
+	if snapshot.Count != "" {
+		inset += TextareaCountRow(theme)
+	}
+	return inset
+}
+
+// TextareaCountRow is the height of the row a textarea shows its Count on.
+func TextareaCountRow(theme Theme) float32 { return theme.Metrics.FontSizeM + 7 }
 
 // TextareaMovement is a way of moving the caret of a wrapping Textarea that
 // depends on how its text is laid out in rows.

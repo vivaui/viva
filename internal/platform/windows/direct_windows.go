@@ -41,6 +41,10 @@ const (
 	writeSetCharacterSpacing = 69
 	writeSetUnderline        = 36
 	writeSetStrikethrough    = 37
+	writeSetTypography       = 40
+
+	writeFactoryCreateTypography  = 16 // IDWriteFactory
+	writeTypographyAddFontFeature = 3  // IDWriteTypography
 )
 
 // D2D1_TEXT_ANTIALIAS_MODE, D2D1_ALPHA_MODE and D2D1_DRAW_TEXT_OPTIONS.
@@ -193,6 +197,7 @@ type directRasterizer struct {
 	inkCache         map[inkKey]platform.GridInk
 	formats          map[gridFormatKey]uintptr
 	shaped           map[gridLayoutKey]*gridLayout
+	typography       uintptr            // IDWriteTypography of one glyph per cell; see cellTypography
 	gdi              *gdiGridRasterizer // the GDI face of fixed-pitch runs, made on first use
 	directOnly       bool               // draw fixed-pitch runs with DirectWrite alone; tests compare the two
 }
