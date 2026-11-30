@@ -26,7 +26,8 @@ func TestQueuedMenuKeysLeaveTerminalCompositionWithItsOwner(t *testing.T) {
 		{"E during composition", 'E', 'E', true, false},
 		{"IME-processed C", 'C', vkProcessKey, true, false},
 		{"IME-processed E", 'E', vkProcessKey, true, false},
-		{"keyboard hook", 'E', 'E', true, true},
+		{"C keyboard hook", 'C', 'C', false, true},
+		{"E keyboard hook", 'E', 'E', true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			runtime.LockOSThread()
@@ -82,6 +83,9 @@ func TestQueuedMenuKeysLeaveTerminalCompositionWithItsOwner(t *testing.T) {
 						return platform.Frame{}, nil
 					},
 					OnShortcut: func(event platform.KeyEvent) (platform.Frame, bool, error) {
+						if event.Repeat {
+							t.Error("a repeat reached the shortcut instead of the initial press")
+						}
 						shortcuts = append(shortcuts, event.Text)
 						if menuOpen {
 							checkOwner("shortcut")
@@ -111,15 +115,18 @@ func TestQueuedMenuKeysLeaveTerminalCompositionWithItsOwner(t *testing.T) {
 					if tc.fromHook {
 						// Exercise the installed hook's key route and private message without
 						// sending hardware input to the user's foreground application.
-						if !state.shortcutsHeld || shortcutHook.handle == 0 ||
-							!state.takePhysicalMenuKey(wmKeyDown, &kbdLLHook{VkCode: uint32(tc.sent), ScanCode: uint32(scan)}) {
+						key := kbdLLHook{VkCode: uint32(tc.sent), ScanCode: uint32(scan)}
+						if !state.shortcutsHeld || shortcutHook.handle == 0 || !state.takePhysicalMenuKey(wmKeyDown, &key) {
 							t.Error("the installed hook did not consume the menu press")
+						}
+						if !state.takePhysicalMenuKey(wmKeyUp, &key) {
+							t.Error("the installed hook did not consume the menu release")
 						}
 					} else {
 						postMessage.Call(state.window, wmKeyDown, tc.sent, flags)
+						postMessage.Call(state.window, wmKeyDown, tc.sent, flags|1<<30)
+						postMessage.Call(state.window, wmKeyUp, tc.sent, flags|1<<30|1<<31)
 					}
-					postMessage.Call(state.window, wmKeyDown, tc.sent, flags|1<<30)
-					postMessage.Call(state.window, wmKeyUp, tc.sent, flags|1<<30|1<<31)
 					application.Post(func() {
 						checkOwner("after key up")
 						if state.shortcutsHeld || shortcutHook.handle != 0 {

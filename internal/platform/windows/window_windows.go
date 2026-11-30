@@ -548,6 +548,11 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 	case wmChangeDecoration:
 		state.applyDecoration()
 		return 0
+	case wmMenuKey:
+		if state.ready {
+			state.deliverMenuMessage(first, second)
+			return 0
+		}
 	case wmSetTitle:
 		state.applyTitle()
 		return 0
@@ -1056,9 +1061,6 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 			return 0
 		}
 		state.modifierTap(first, second, true, modifiers())
-	case wmMenuKey:
-		state.deliverMenuMessage(first, second)
-		return 0
 	case wmKeyDown, wmSysKeyDown:
 		if state.textEnabled && state.imeComposing {
 			break // IME candidate keys must not submit or dismiss the surrounding form.
