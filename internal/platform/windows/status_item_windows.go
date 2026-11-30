@@ -27,13 +27,14 @@ const (
 	wmHideWindow = 32772
 	wmShowWindow = 32773
 
-	wmActivate    = 6
-	waInactive    = 0
-	wmContextMenu = 0x007b
-	ninSelect     = 0x0400
-	ninKeySelect  = 0x0401
-	ninPopupOpen  = 0x0406
-	ninPopupClose = 0x0407
+	wmActivate      = 6
+	waInactive      = 0
+	wmContextMenu   = 0x007b
+	wmLButtonDblClk = 0x0203
+	ninSelect       = 0x0400
+	ninKeySelect    = 0x0401
+	ninPopupOpen    = 0x0406
+	ninPopupClose   = 0x0407
 
 	notifySetVersion = 4
 	notifyVersion4   = 4
@@ -434,10 +435,12 @@ func (status *statusState) notified(window, anchor, packed uintptr) {
 // Version 4 reports one press twice: a left click is both WM_LBUTTONUP and
 // NIN_SELECT, a right click both WM_RBUTTONUP and WM_CONTEXTMENU. Only the second
 // of each is taken, because it also covers the keyboard (Enter or Space on the
-// icon, the context menu key), which sends no button message.
+// icon, the context menu key), which sends no button message. A left double-click
+// delivers WM_LBUTTONDBLCLK without a second NIN_SELECT on modern shells, so it
+// is mapped to primary activation as well.
 func statusButton(event uint32) (gfx.PointerButton, bool) {
 	switch event {
-	case ninSelect, ninKeySelect:
+	case ninSelect, ninKeySelect, wmLButtonDblClk:
 		return gfx.PointerButtonPrimary, true
 	case wmContextMenu:
 		return gfx.PointerButtonSecondary, true

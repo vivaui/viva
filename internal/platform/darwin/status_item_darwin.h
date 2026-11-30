@@ -30,7 +30,7 @@ int viva_application_update_icon(viva_status_icon icon);
 /* The points an icon of this many pixels is declared at: the Dock draws it at
  * half its pixel size. The test beside the implementation asserts it too. */
 double viva_dock_icon_points(viva_status_icon icon);
-void *viva_status_item_create(const char *tooltip, viva_status_icon icon, uintptr_t callback_handle, int has_menu);
+void *viva_status_item_create(const char *tooltip, viva_status_icon icon, uintptr_t callback_handle, int has_menu, int has_click);
 int viva_status_item_set_icon(void *item, viva_status_icon icon);
 void viva_status_item_set_tooltip(void *item, const char *tooltip);
 void viva_status_item_track_hover(void *item, int enabled);

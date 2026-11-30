@@ -4448,10 +4448,10 @@ int viva_start_file_promise_drag(intptr_t drag, const viva_drag_item *items, siz
     if (_window.isMiniaturized) {
         [_window deminiaturize:nil];
     }
-    [_window makeKeyAndOrderFront:nil];
     if (_windowMode != VIVA_WINDOW_PANEL) {
         [NSApp activateIgnoringOtherApps:YES];
     }
+    [_window makeKeyAndOrderFront:nil];
 }
 
 /* A Dock reopen must let the owner reset its hidden state before showing. */
@@ -5045,8 +5045,18 @@ void viva_application_set_window_size(void *window, double width, double height)
     });
 }
 
+// Hide and show both queue on the main GCD queue rather than posting
+// NSEventTypeApplicationDefined to NSApp: modal AppKit tracking loops such as
+// NSStatusBarButton's mouseDown tracking dequeue and drop application-defined
+// events before viva_application_run can see them, while the shared main queue
+// still preserves FIFO ordering between Hide and Show.
 void viva_application_hide_window(void *window) {
-    viva_post_window_event(VIVA_HIDE_EVENT, window);
+    if (window == NULL) {
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [viva_find_window(window) hideWindow];
+    });
 }
 
 int viva_application_set_fullscreen(void *window, int fullscreen) {
@@ -5129,7 +5139,12 @@ int viva_application_change_decoration(void *window, int decorated) {
 }
 
 void viva_application_show_window(void *window) {
-    viva_post_window_event(VIVA_SHOW_EVENT, window);
+    if (window == NULL) {
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [viva_find_window(window) showWindow];
+    });
 }
 
 void viva_application_quit(void) {
