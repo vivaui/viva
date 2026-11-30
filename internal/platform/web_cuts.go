@@ -101,6 +101,9 @@ const WebBridgeScript = `(function () {
   };
   var viva = { onmessage: null, postMessage: send,
     deliver: function (text) { if (typeof viva.onmessage === 'function') viva.onmessage({ data: text }); } };
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.addEventListener('message', function (event) { viva.deliver(event.data); });
+  }
   Object.defineProperty(window, 'viva', { value: viva });
 })();`
 

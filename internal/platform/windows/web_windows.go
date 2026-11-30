@@ -766,7 +766,8 @@ func (page *windowsWeb) PostMessage(text string) {
 	if err != nil {
 		return
 	}
-	page.Eval("window.viva.deliver(" + string(encoded) + ");")
+	// A JSON string preserves embedded NULs across WebView2's NUL-terminated input.
+	page.do(func() { comCall1(page.view, viewPostWebMessageAsJSON, uintptr(unsafe.Pointer(wide(string(encoded))))) })
 }
 
 func (page *windowsWeb) Focus() {
