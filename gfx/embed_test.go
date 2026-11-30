@@ -337,13 +337,13 @@ func TestAdoptEmbeddedTakesTheViewsFocusAndModalState(t *testing.T) {
 	mount := testMount(&page, 12)
 	tree := page.Tree()
 	view.TrapFocus(Item(23))
-	view.SetInitialFocus(Item(1))
+	view.SetInitialFocusWithVisibility(Item(1), true)
 	view.SetEscapeTarget(Item(9))
 	view.RequestFocus(Item(4))
 	view.ReleaseFocus(Item(5))
 	page.AdoptEmbedded(&view, mount)
 	if page.TrappedFocusScope() != tree.MountID(mount, Item(23)) ||
-		page.InitialFocus() != tree.MountID(mount, Item(1)) ||
+		page.InitialFocus() != tree.MountID(mount, Item(1)) || !page.InitialFocusVisible() ||
 		page.EscapeTarget() != tree.MountID(mount, Item(9)) ||
 		page.FocusRequest() != tree.MountID(mount, Item(4)) ||
 		page.FocusRelease() != tree.MountID(mount, Item(5)) {

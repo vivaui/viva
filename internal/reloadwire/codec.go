@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	ProtocolVersion = 31
+	ProtocolVersion = 32
 	MaxFrameBytes   = 32 << 20
 	MaxStateBytes   = 8 << 20
 	maxItems        = 200_000
@@ -101,10 +101,11 @@ type CanvasSnapshot struct {
 	Hits      []gfx.Hit
 	// HitTexts is dense: one entry per Hits entry, zero for a hit that
 	// declared no text geometry. Placement is not carried across the wire.
-	HitTexts     []gfx.HitText
-	TrappedScope gfx.ID
-	EscapeTarget gfx.ID
-	InitialFocus gfx.ID
+	HitTexts            []gfx.HitText
+	TrappedScope        gfx.ID
+	EscapeTarget        gfx.ID
+	InitialFocus        gfx.ID
+	InitialFocusVisible bool
 	// Animating reports that a transition was still in flight, so the host
 	// must schedule another frame.
 	Animating bool
@@ -592,6 +593,7 @@ func encodeCanvas(value CanvasSnapshot) ([]byte, error) {
 		result.string(hit.Value)
 		result.string(hit.Hint)
 		result.id(hit.Scope)
+		result.id(hit.DialogFooter)
 		result.u16(hit.Layer)
 		result.u8(uint8(hit.Role))
 		result.bool(hit.Disabled)
@@ -615,6 +617,7 @@ func encodeCanvas(value CanvasSnapshot) ([]byte, error) {
 	result.id(value.TrappedScope)
 	result.id(value.EscapeTarget)
 	result.id(value.InitialFocus)
+	result.bool(value.InitialFocusVisible)
 	result.bool(value.Animating)
 	result.u32(value.FrameDelayMs)
 	return result.data, result.err
@@ -735,7 +738,7 @@ func decodeCanvas(data []byte) (CanvasSnapshot, error) {
 	for index := range result.Hits {
 		result.Hits[index] = gfx.Hit{
 			ID: value.id(), Bounds: decodeRect(&value), Label: value.string(), Value: value.string(), Hint: value.string(),
-			Scope: value.id(), Layer: value.u16(), Role: gfx.Role(value.u8()), Disabled: value.bool(), Checked: value.bool(),
+			Scope: value.id(), DialogFooter: value.id(), Layer: value.u16(), Role: gfx.Role(value.u8()), Disabled: value.bool(), Checked: value.bool(),
 			Selected: value.bool(), Expanded: value.bool(), Multiline: value.bool(), ReadOnly: value.bool(), Invalid: value.bool(), Secure: value.bool(), Focusable: value.bool(), Autofocus: value.bool(), Block: value.bool(), BlockSurface: value.bool(), MovesWindow: value.bool(),
 		}
 		result.HitTexts[index] = gfx.HitText{
@@ -745,6 +748,7 @@ func decodeCanvas(data []byte) (CanvasSnapshot, error) {
 	result.TrappedScope = value.id()
 	result.EscapeTarget = value.id()
 	result.InitialFocus = value.id()
+	result.InitialFocusVisible = value.bool()
 	result.Animating = value.bool()
 	result.FrameDelayMs = value.u32()
 	return result, value.finish()

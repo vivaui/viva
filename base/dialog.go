@@ -77,7 +77,8 @@ func (b Box) Header(fn func()) Box { return b.dialogPart(fn, dialogHeaderPart) }
 func (b Box) Body(fn func()) Box { return b.dialogPart(fn, dialogBodyPart) }
 
 // Footer declares the buttons of a Dialog, laid out against its right edge in the
-// order given, so the last one sits in the corner.
+// order given, so the last one sits in the corner. Left and Right cycle through the
+// enabled buttons and Home and End go to the first and last. Each remains a Tab stop.
 func (b Box) Footer(fn func()) Box { return b.dialogPart(fn, dialogFooterPart) }
 
 const (
@@ -99,6 +100,7 @@ func (b Box) dialogPart(fn func(), partKind int) Box {
 		part = d.header
 	case dialogFooterPart:
 		part = d.footer
+		b.f.Extra(part).focusGroup = dialogFooterButtons
 	}
 	Box{f: b.f, i: part, gen: b.f.gen}.Children(fn)
 	WidgetsOf(b.f).layer = saved

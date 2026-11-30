@@ -15,6 +15,7 @@ type Focus struct {
 	router         input.Router
 	focused        gfx.ID
 	keyboardFocus  bool
+	initialRing    bool
 	pendingFocus   gfx.ID
 	pendingVisible bool
 	// focusClaim is the non-modal focus request already honored, so a popover
@@ -49,12 +50,11 @@ func (f *Focus) Router() *input.Router { return &f.router }
 // Focused returns the target that owns the keyboard, or zero.
 func (f *Focus) Focused() gfx.ID { return f.focused }
 
-// KeyboardFocus reports whether the focus ring is visible because the keyboard
-// moved focus, as opposed to a pointer click.
-func (f *Focus) KeyboardFocus() bool { return f.keyboardFocus }
+// KeyboardFocus reports whether the focused control shows its ring.
+func (f *Focus) KeyboardFocus() bool { return f.keyboardFocus || f.initialRing }
 
 // SetKeyboardFocus changes how focus is presented without moving it.
-func (f *Focus) SetKeyboardFocus(visible bool) { f.keyboardFocus = visible }
+func (f *Focus) SetKeyboardFocus(visible bool) { f.keyboardFocus, f.initialRing = visible, false }
 
 // Carry keeps the focus request the paint that just ended as an event pass made,
 // so the repaint that follows applies it. Canvas.Reset clears a request between
@@ -83,7 +83,7 @@ func (f *Focus) PaintTarget() (gfx.ID, bool) {
 	if !f.pendingFocus.IsZero() {
 		return f.pendingFocus, f.pendingVisible
 	}
-	return f.focused, f.keyboardFocus
+	return f.focused, f.KeyboardFocus()
 }
 
 // EscapeTarget returns the control Escape dismisses, or zero.
@@ -118,6 +118,7 @@ func (f *Focus) Sync(canvas *gfx.Canvas) {
 			Focusable:             hit.Focusable,
 			Role:                  hit.Role,
 			SkipTab:               hit.SkipTab,
+			DialogFooter:          hit.DialogFooter,
 			Disabled:              hit.Disabled,
 			FocusableDisabled:     hit.FocusableDisabled,
 			SecondaryWhenDisabled: hit.SecondaryWhenDisabled,
@@ -139,7 +140,9 @@ func (f *Focus) Sync(canvas *gfx.Canvas) {
 	}
 	f.router.SetRegions(regions)
 	f.syncReturns(canvas.FocusReturns(), before)
-	f.router.SetActiveScope(canvas.TrappedFocusScope(), input.Target(canvas.InitialFocus()))
+	initial, scope := canvas.InitialFocus(), canvas.TrappedFocusScope()
+	newScope := scope != f.router.ActiveScope()
+	placed := f.router.SetActiveScope(scope, input.Target(initial))
 	f.applyAutofocus(hits)
 	request := canvas.FocusRequest()
 	once := canvas.TakeFocusOnce()
@@ -184,6 +187,13 @@ func (f *Focus) Sync(canvas *gfx.Canvas) {
 	}
 	f.escape = canvas.EscapeTarget()
 	f.refresh()
+	// The ring belongs to the scope's initial placement, independently of how
+	// the opener was focused. Do not give it to the opener on return.
+	if newScope || placed {
+		f.initialRing = !scope.IsZero() && canvas.InitialFocusVisible() && !initial.IsZero() && f.focused == initial
+	} else if f.focused != before {
+		f.initialRing = false
+	}
 	f.noteInside()
 }
 
@@ -232,7 +242,7 @@ func (f *Focus) noteInside() {
 // Apply carries out the focus part of an event result. It reports whether the
 // focused target or the presentation of focus changed.
 func (f *Focus) Apply(result gfx.EventResult) bool {
-	before, beforeVisible := f.focused, f.keyboardFocus
+	before, beforeVisible := f.focused, f.KeyboardFocus()
 	if result.Blur {
 		f.pendingFocus = gfx.ID{}
 		f.pendingVisible = false
@@ -251,11 +261,11 @@ func (f *Focus) Apply(result gfx.EventResult) bool {
 	}
 	f.refresh()
 	if f.focused != before {
-		f.keyboardFocus = result.FocusVisible && !f.focused.IsZero()
+		f.SetKeyboardFocus(result.FocusVisible && !f.focused.IsZero())
 	} else if !result.Focus.IsZero() || result.Blur {
-		f.keyboardFocus = result.FocusVisible && !f.focused.IsZero()
+		f.SetKeyboardFocus(result.FocusVisible && !f.focused.IsZero())
 	}
-	return f.focused != before || f.keyboardFocus != beforeVisible || !f.pendingFocus.IsZero()
+	return f.focused != before || f.KeyboardFocus() != beforeVisible || !f.pendingFocus.IsZero()
 }
 
 // PointerDown applies the focus rule of a press: the hit under the pointer takes
@@ -267,7 +277,7 @@ func (f *Focus) PointerDown(x, y float32, target gfx.ID) {
 		f.router.Blur()
 	}
 	f.refresh()
-	f.keyboardFocus = false
+	f.SetKeyboardFocus(false)
 }
 
 // Refresh copies the router's current focus into the cached value. Callers use

@@ -1563,6 +1563,59 @@ func TestModalOpenMovesFocusInsideWithinTheSameFrameAndCloseRestoresIt(t *testin
 	}
 }
 
+func TestDialogShowsInitialButtonFocusUntilAPointerPress(t *testing.T) {
+	for _, role := range []gfx.Role{gfx.RoleButton, gfx.RoleTextField} {
+		var canvas gfx.Canvas
+		opener, initial, scope := gfx.Item(1), gfx.Item(2), gfx.Item(3)
+		open := false
+		config := Config{Title: "dialog", Width: 320, Height: 240}
+		var target gfx.Rect
+		config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
+			canvas.HitWithLabel(opener, gfx.Rect{Width: 32, Height: 24}, "Open")
+			if open {
+				dialog := components.BeginDialog(canvas, gfx.LightTheme(), gfx.Rect{Width: size.Width, Height: size.Height}, components.DialogOptions{
+					Scope: scope, InitialFocusID: initial, ContentSize: gfx.Size{Width: 220, Height: 168},
+				})
+				layout := dialog.Begin("Review", "")
+				target = layout.Footer
+				canvas.HitWithOptions(initial, target, "Default", gfx.HitOptions{Role: role})
+				dialog.End()
+			}
+		}
+		painter := newTestPainter(t, &canvas, config)
+		if _, err := painter.pointerEvent(platform.PointerEvent{Kind: platform.PointerDown, X: 8, Y: 8}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := painter.pointerEvent(platform.PointerEvent{Kind: platform.PointerUp, X: 8, Y: 8}); err != nil {
+			t.Fatal(err)
+		}
+		open = true
+		if _, err := painter.repaint(); err != nil {
+			t.Fatal(err)
+		}
+		if canvas.Focused() != initial || (canvas.FocusVisible() == initial) != (role == gfx.RoleButton) {
+			t.Fatalf("initial role %v: focus %v, visible %v", role, canvas.Focused(), canvas.FocusVisible())
+		}
+		open = false
+		if _, err := painter.repaint(); err != nil {
+			t.Fatal(err)
+		}
+		if canvas.Focused() != opener || !canvas.FocusVisible().IsZero() {
+			t.Fatalf("closing restored focus %v, visible %v", canvas.Focused(), canvas.FocusVisible())
+		}
+		open = true
+		if _, err := painter.repaint(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := painter.pointerEvent(platform.PointerEvent{Kind: platform.PointerDown, X: target.X + 1, Y: target.Y + 1}); err != nil {
+			t.Fatal(err)
+		}
+		if canvas.Focused() != initial || !canvas.FocusVisible().IsZero() {
+			t.Fatalf("press on the dialog control: focus %v, visible %v", canvas.Focused(), canvas.FocusVisible())
+		}
+	}
+}
+
 func BenchmarkPainterModalToggle(b *testing.B) {
 	var canvas gfx.Canvas
 	open := false
