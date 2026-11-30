@@ -41,6 +41,15 @@ int viva_system_pasteboard_put_html(const char *pasteboard, const char *html, co
 int viva_system_pasteboard_html(const char *pasteboard, char **value, char **error_message);
 // Reads a named pasteboard's plain text the same way.
 int viva_system_pasteboard_text(const char *pasteboard, char **value, char **error_message);
+// Writes secret text with NSPasteboardContentsCurrentHostOnly,
+// org.nspasteboard.ConcealedType and org.nspasteboard.TransientType, and stores
+// the resulting changeCount in *change_count; NULL is the general pasteboard.
+int viva_system_pasteboard_put_sensitive_text(const char *pasteboard, const char *text, long *change_count, char **error_message);
+// Clears a named pasteboard (NULL for general) only when its changeCount still
+// equals change_count, setting *cleared to 1 when cleared and 0 when unchanged.
+int viva_system_pasteboard_clear_if_count(const char *pasteboard, long change_count, int *cleared, char **error_message);
+// Reports whether a named pasteboard currently advertises uti (1 yes, 0 no).
+int viva_system_pasteboard_has_type(const char *pasteboard, const char *uti);
 // Shows a modal alert. It must run on the main thread; elsewhere it returns -1.
 int viva_system_show_fatal_error(const char *title, const char *message);
 int viva_system_set_cursor(uint8_t shape, char **error_message);
