@@ -86,6 +86,8 @@ type Driver struct {
 	closed               bool
 	appearanceOpen       bool
 	clipboardRectangular bool
+	clipboardSensitive   bool
+	clipboardGeneration  uint64
 
 	system                   driverSystem
 	openFilesResponses       [driverOpenFilesQueueSize]driverOpenFilesResponse
@@ -1063,12 +1065,19 @@ func (driver *Driver) NativeAppearance() Appearance {
 // returns through gfx.EventResult.ClipboardText.
 func (driver *Driver) Clipboard() string { return driver.clipboard }
 
+// ClipboardSensitive reports whether the driver's private clipboard currently
+// holds concealed text placed there by SetSensitiveClipboardText. Any subsequent
+// clipboard write clears it.
+func (driver *Driver) ClipboardSensitive() bool { return driver.clipboardSensitive }
+
 // SetClipboard replaces the driver's private clipboard.
 func (driver *Driver) SetClipboard(value string) {
 	driver.releaseClipboardPromises()
+	driver.clipboardGeneration++
 	driver.clipboard, driver.system.clipboardImage, driver.system.clipboardFiles = value, nil, nil
 	driver.system.clipboardHTML = ""
 	driver.clipboardRectangular = false
+	driver.clipboardSensitive = false
 }
 
 // LastOpenedURL returns the most recent target passed to OpenURL while this

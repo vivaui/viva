@@ -10,6 +10,10 @@ func driverClipboardText() (string, error, bool) { return "", nil, false }
 
 func driverSetClipboardText(string) (error, bool) { return nil, false }
 
+func driverSetSensitiveClipboardText(string) (func() (bool, error), error, bool) {
+	return nil, nil, false
+}
+
 func driverSetRectangularClipboardText(string) (error, bool) { return nil, false }
 
 func driverClipboardTextWithFormat() (string, bool, error, bool) { return "", false, nil, false }

@@ -53,22 +53,25 @@ type window struct {
 	themed       *themedCursors
 	cursorsTried bool
 	// render is what application cursor pictures need, tried once; renderErr says why it is nil.
-	render         *xcbRender
-	renderTried    bool
-	renderErr      error
-	clipboard      string
-	clipboardHTML  string
-	clipboardFiles []string
-	clipboardImage []byte
-	clipboardAtom  uint32
-	htmlAtom       uint32
-	utf8Atom       uint32
-	textAtom       uint32
-	targetsAtom    uint32
-	uriListAtom    uint32
-	gnomeFilesAtom uint32
-	pngAtom        uint32
-	ownsClipboard  bool
+	render              *xcbRender
+	renderTried         bool
+	renderErr           error
+	clipboard           string
+	clipboardHTML       string
+	clipboardFiles      []string
+	clipboardImage      []byte
+	clipboardAtom       uint32
+	htmlAtom            uint32
+	utf8Atom            uint32
+	textAtom            uint32
+	targetsAtom         uint32
+	uriListAtom         uint32
+	gnomeFilesAtom      uint32
+	pngAtom             uint32
+	passwordHintAtom    uint32
+	ownsClipboard       bool
+	clipboardSecret     bool
+	clipboardGeneration uint64
 	// clipboardFocusedAt is monotonicNow of the last time this window gained the
 	// keyboard. A clipboard read in the moment after that can see no selection
 	// owner (system_linux.go).

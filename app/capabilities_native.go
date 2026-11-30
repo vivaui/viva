@@ -42,6 +42,6 @@ func nativeCapabilities() Capabilities {
 	} else {
 		capabilities |= CapabilityWindowMaximize
 	}
-	capabilities |= capabilityTransparentWindow | capabilityNotificationActivation | capabilityWindowWatermark | capabilityElevatedLaunch
+	capabilities |= capabilityTransparentWindow | capabilityNotificationActivation | capabilityWindowWatermark | capabilityElevatedLaunch | capabilityClipboardSensitive
 	return Capabilities(capabilities)
 }

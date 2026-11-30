@@ -36,3 +36,9 @@ func TestBrowserSaveFileWithCheckboxIsUnsupported(t *testing.T) {
 		t.Fatalf("SaveFileWithCheckbox error = %v", err)
 	}
 }
+
+func TestBrowserSensitiveClipboardIsUnsupported(t *testing.T) {
+	if _, err := SetSensitiveClipboardText("secret"); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("SetSensitiveClipboardText error = %v", err)
+	}
+}

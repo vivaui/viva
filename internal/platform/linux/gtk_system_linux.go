@@ -129,6 +129,21 @@ func (a *gtkApplication) installHooks() {
 			}
 			return
 		},
+		setSensitiveClipboardText: func(value string) (clearFn func() (bool, error), err error) {
+			var generation uintptr
+			if e := a.onMain(func() { generation, err = a.writeSensitiveText(value) }); e != nil {
+				return nil, e
+			}
+			if err != nil {
+				return nil, err
+			}
+			return func() (cleared bool, clearErr error) {
+				if e := a.onMain(func() { cleared, clearErr = a.clearSensitiveText(generation) }); e != nil {
+					return false, e
+				}
+				return cleared, clearErr
+			}, nil
+		},
 		setClipboardHTML: func(html, alt string) (err error) {
 			if e := a.onMain(func() { err = a.writeHTML(html, alt) }); e != nil {
 				return e
@@ -216,6 +231,8 @@ func (a *gtkApplication) writeText(primary bool, value string) error {
 	board := c.clipboard
 	if primary {
 		board = c.primary
+	} else {
+		a.dropClipboardBytes()
 	}
 	if value == "" {
 		c.clear(board)
@@ -224,6 +241,14 @@ func (a *gtkApplication) writeText(primary bool, value string) error {
 	data := cString(value)
 	c.setText(board, &data[0], int32(len(data)-1))
 	return nil
+}
+
+func (a *gtkApplication) dropClipboardBytes() {
+	for _, value := range a.clipboardBytes {
+		clear(value)
+	}
+	a.clipboardBytes = nil
+	a.clipboardGeneration++
 }
 
 // gtkTargetEntry is C's GtkTargetEntry: the target's name, its flags and the
@@ -238,7 +263,7 @@ type gtkTargetEntry struct {
 // making them the first time: purego never releases a callback, so each copy
 // replaces what the callbacks answer (clipboardBytes) instead of making a pair
 // that would retain its bytes for the life of the process.
-func (a *gtkApplication) clipboardCallbacks(c *gtkClipboards) (get, clear uintptr) {
+func (a *gtkApplication) clipboardCallbacks(c *gtkClipboards) (getCb, clearCb uintptr) {
 	if a.clipboardGet != 0 {
 		return a.clipboardGet, a.clipboardClear
 	}
@@ -259,11 +284,75 @@ func (a *gtkApplication) clipboardCallbacks(c *gtkClipboards) (get, clear uintpt
 		// A clear from an older copy arrives after the bytes of the new one are in
 		// place; only the current copy's clear may drop them.
 		if userData == a.clipboardGeneration {
+			for _, value := range a.clipboardBytes {
+				clear(value)
+			}
 			a.clipboardBytes = nil
 		}
 		return 0
 	})
 	return a.clipboardGet, a.clipboardClear
+}
+
+func (a *gtkApplication) writeSensitiveText(value string) (uintptr, error) {
+	c, err := a.clipboardAPI()
+	if err != nil {
+		return 0, err
+	}
+	if c.setWithData == nil {
+		return 0, ErrUnsupported
+	}
+	utf8Name := cString("UTF8_STRING")
+	mimeName := cString("text/plain;charset=utf-8")
+	textName := cString("TEXT")
+	stringName := cString("STRING")
+	hintName := cString("x-kde-passwordManagerHint")
+	targets := [5]gtkTargetEntry{
+		{target: uintptr(unsafe.Pointer(&utf8Name[0]))},
+		{target: uintptr(unsafe.Pointer(&mimeName[0]))},
+		{target: uintptr(unsafe.Pointer(&textName[0]))},
+		{target: uintptr(unsafe.Pointer(&stringName[0]))},
+		{target: uintptr(unsafe.Pointer(&hintName[0]))},
+	}
+	utf8Atom := c.atomIntern(&utf8Name[0], 0)
+	mimeAtom := c.atomIntern(&mimeName[0], 0)
+	textAtom := c.atomIntern(&textName[0], 0)
+	stringAtom := c.atomIntern(&stringName[0], 0)
+	hintAtom := c.atomIntern(&hintName[0], 0)
+	a.dropClipboardBytes()
+	plainBytes := []byte(value)
+	a.clipboardBytes = map[uintptr][]byte{
+		utf8Atom:   plainBytes,
+		mimeAtom:   plainBytes,
+		textAtom:   plainBytes,
+		stringAtom: latin1Clipboard(value),
+		hintAtom:   []byte("secret"),
+	}
+	generation := a.clipboardGeneration
+	get, clearFn := a.clipboardCallbacks(c)
+	if c.setWithData(c.clipboard, uintptr(unsafe.Pointer(&targets[0])), int32(len(targets)), get, clearFn, generation) == 0 {
+		a.dropClipboardBytes()
+		return 0, fmt.Errorf("linux: gtk_clipboard_set_with_data failed")
+	}
+	runtime.KeepAlive(utf8Name)
+	runtime.KeepAlive(mimeName)
+	runtime.KeepAlive(textName)
+	runtime.KeepAlive(stringName)
+	runtime.KeepAlive(hintName)
+	return generation, nil
+}
+
+func (a *gtkApplication) clearSensitiveText(generation uintptr) (bool, error) {
+	if generation == 0 || a.clipboardGeneration != generation || a.clipboardBytes == nil {
+		return false, nil
+	}
+	c, err := a.clipboardAPI()
+	if err != nil {
+		return false, err
+	}
+	a.dropClipboardBytes()
+	c.clear(c.clipboard)
+	return true, nil
 }
 
 // writeHTML makes the clipboard hold html as text/html with alt as its plain
@@ -373,6 +462,7 @@ func (a *gtkApplication) writeFiles(paths []string) error {
 	if c.setURIs == nil {
 		return ErrUnsupported
 	}
+	a.dropClipboardBytes()
 	encoded := make([][]byte, len(paths))
 	pointers := make([]uintptr, len(paths)+1)
 	for index, path := range paths {

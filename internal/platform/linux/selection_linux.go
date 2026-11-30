@@ -66,6 +66,9 @@ func (win *window) ensureClipboardAtoms() error {
 	if win.pngAtom, err = win.api.atom(win.connection, "image/png"); err != nil {
 		return err
 	}
+	if win.passwordHintAtom, err = win.api.atom(win.connection, "x-kde-passwordManagerHint"); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -188,8 +191,16 @@ func (win *window) handleSelectionRequest(request *xcbSelectionRequestEvent) err
 			if request.Selection == win.clipboardAtom && len(win.clipboardImage) > 0 {
 				targets = append(targets, win.pngAtom)
 			}
+			if request.Selection == win.clipboardAtom && win.clipboardSecret && win.passwordHintAtom != 0 {
+				targets = append(targets, win.passwordHintAtom)
+			}
 			win.api.changeProperty(win.connection, xcbPropertyReplace, request.Requestor, property, xcbAtomAtom, 32, uint32(len(targets)), unsafe.Pointer(&targets[0]))
 			notify.Property = property
+		case win.passwordHintAtom:
+			if request.Selection == win.clipboardAtom && win.clipboardSecret && win.passwordHintAtom != 0 &&
+				win.writeSelection(request.Requestor, property, request.Target, []byte("secret")) {
+				notify.Property = property
+			}
 		case win.pngAtom:
 			// The picture of an image copy, passed on as the PNG its owner wrote;
 			// only the CLIPBOARD holds one, and only until another copy.
@@ -309,6 +320,7 @@ func (win *window) handleSelectionClear(event *xcbSelectionClearEvent) {
 	switch {
 	case event.Selection == win.clipboardAtom && win.clipboardAtom != 0:
 		win.clipboard, win.clipboardHTML, win.clipboardFiles, win.clipboardImage = "", "", nil, nil
+		win.clipboardSecret = false
 		win.ownsClipboard = false
 	case event.Selection == xcbAtomPrimary:
 		win.selections.primary = ""
@@ -327,7 +339,10 @@ func (win *window) handleSelectionClear(event *xcbSelectionClearEvent) {
 func (win *window) saveClipboardToManager() {
 	win.mu.Lock()
 	connection, api := win.connection, win.api
-	owned := connection != 0 && win.ownsClipboard && (win.clipboard != "" || len(win.clipboardFiles) > 0 || len(win.clipboardImage) > 0)
+	// Concealed credentials must never be persisted to CLIPBOARD_MANAGER when the
+	// owning window exits.
+	owned := connection != 0 && win.ownsClipboard && !win.clipboardSecret &&
+		(win.clipboard != "" || len(win.clipboardFiles) > 0 || len(win.clipboardImage) > 0)
 	win.mu.Unlock()
 	if !owned || api.convertSelection == nil {
 		return

@@ -414,6 +414,7 @@ func (win *window) clipboardOwnedLocked() bool {
 		return true
 	}
 	win.clipboard, win.clipboardHTML, win.clipboardFiles, win.clipboardImage = "", "", nil, nil
+	win.clipboardSecret = false
 	win.ownsClipboard = false
 	return false
 }
