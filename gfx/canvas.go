@@ -850,6 +850,9 @@ type Canvas struct {
 	// Components that draw content inside a menu use it to tell their own rows
 	// from caller content under the pointer.
 	hoveredRole Role
+	// hoveredDisabled is the disabled hit under the pointer, which is never the
+	// hovered one: it lets a tooltip describe a control that cannot be pressed.
+	hoveredDisabled ID
 	// onSurface reports whether the pointer is on a surface declared with
 	// Canvas.BlockSurface, which is opaque to presses but says the pointer is on
 	// it. A menu row uses it to tell the menu's own padding from the world outside
@@ -2253,6 +2256,7 @@ func (canvas *Canvas) SetInteraction(hovered, pressed, focused ID, focusVisible 
 	canvas.hovered = hovered
 	canvas.hoverFromLayout = false
 	canvas.hoveredRole = 0
+	canvas.hoveredDisabled = ID{}
 	canvas.onSurface = false
 	canvas.pressed = pressed
 	canvas.focused = focused
@@ -2287,6 +2291,20 @@ func (canvas *Canvas) HoveredRole() Role {
 // application paint code should only read it.
 func (canvas *Canvas) SetHoveredRole(role Role) {
 	canvas.hoveredRole = role
+}
+
+// HoveredDisabled returns the disabled hit under the pointer, or the zero ID. A
+// disabled control is never Hovered or Pressed and takes no click; it is
+// reported here only so its Hint can still be shown, as the system's own
+// controls show their tooltip while disabled.
+func (canvas *Canvas) HoveredDisabled() ID {
+	return canvas.hoveredDisabled
+}
+
+// SetHoveredDisabled records the disabled hit under the pointer. It is
+// runtime-facing; application paint code should only read it.
+func (canvas *Canvas) SetHoveredDisabled(id ID) {
+	canvas.hoveredDisabled = id
 }
 
 // PointerOnSurface reports whether the pointer is on a surface declared with

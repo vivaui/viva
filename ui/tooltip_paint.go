@@ -49,6 +49,10 @@ func paintTooltip(f *Frame) {
 	// The element a tooltip belongs to: the one the pointer rests on, or the one a finger
 	// held (the press that opens it, then the element it stays for).
 	target := f.Surface.Hovered()
+	if disabled := f.Surface.HoveredDisabled(); f.HasTooltip(disabled) {
+		// A disabled control is never hovered, but it is the one in front of the pointer.
+		target = disabled
+	}
 	if event, _, ok := f.Surface.PointerPass(); ok && event.Device == gfx.PointerTouch && event.Kind == gfx.PointerDown &&
 		event.Button == gfx.PointerButtonSecondary {
 		target = event.Target

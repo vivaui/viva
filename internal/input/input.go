@@ -231,6 +231,38 @@ func (router *Router) PointerAt(x float32, y float32, secondaryPress bool) (Regi
 	return Region{}, false, false
 }
 
+// DisabledAt is the disabled control the pointer rests on, or zero. It is the
+// front-most region under the point, and it counts only while no enabled
+// control or opaque surface lies in front of it, so it names what the user
+// sees under the pointer. A disabled control is never the hovered target
+// PointerAt returns; this is how the application learns of it to describe it.
+func (router *Router) DisabledAt(x float32, y float32) Target {
+	for index := len(router.regions) - 1; index >= 0; index-- {
+		region := router.regions[index]
+		if !contains(region.Bounds, x, y) {
+			continue
+		}
+		if region.Blocks {
+			if router.activeScope.IsZero() || region.Scope == router.activeScope {
+				return Target{}
+			}
+			continue
+		}
+		if region.Label || region.Target.IsZero() || !router.scopeAvailable(region) {
+			continue
+		}
+		if region.Disabled {
+			return region.Target
+		}
+		return Target{}
+	}
+	return Target{}
+}
+
+func (router *Router) scopeAvailable(region Region) bool {
+	return router.activeScope.IsZero() || region.Scope == router.activeScope
+}
+
 // TouchPoint is where a finger that touched at x, y presses. A fingertip is about 44
 // logical pixels across and a control may be smaller, so a touch that lands near a
 // small control, not on it, presses the control rather than what is behind it: the

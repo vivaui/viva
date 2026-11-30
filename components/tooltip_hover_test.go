@@ -177,3 +177,29 @@ func TestHoverTooltipDismissesOnEscapeAndPress(t *testing.T) {
 		t.Fatal("a press outside the control left the tooltip up")
 	}
 }
+
+// A disabled control is never the hovered hit, yet its hint still opens: the
+// runtime reports it through HoveredDisabled, and only the hint's owner is told.
+func TestHoverTooltipDescribesADisabledControl(t *testing.T) {
+	var hover HoverTooltip
+	viewport := gfx.Rect{Width: 300, Height: 200}
+	frame := func(now time.Duration, hint string) (*gfx.Canvas, bool) {
+		var canvas gfx.Canvas
+		canvas.SetClock(func() time.Duration { return now })
+		canvas.BeginFrame()
+		canvas.HitWithOptions(gfx.Item(7), gfx.Rect{X: 40, Y: 10, Width: 28, Height: 28}, "Export", gfx.HitOptions{Hint: hint, Disabled: true})
+		canvas.SetInteraction(gfx.ID{}, gfx.ID{}, gfx.ID{}, false)
+		canvas.SetHoveredDisabled(gfx.Item(7))
+		painted := hover.Paint(&canvas, gfx.DarkTheme(), viewport, TooltipOptions{}, testTooltipDelay)
+		canvas.EndFrame()
+		return &canvas, painted
+	}
+	frame(0, "Export recording")
+	canvas, painted := frame(testTooltipDelay, "Export recording")
+	if _, ok := tooltipText(canvas, "Export recording"); !painted || !ok {
+		t.Fatalf("no tooltip over a disabled control: painted %v shown %v", painted, ok)
+	}
+	if _, painted := frame(2*testTooltipDelay, ""); painted {
+		t.Fatal("a disabled control without a hint opened a tooltip")
+	}
+}
