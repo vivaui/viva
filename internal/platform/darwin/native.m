@@ -1434,6 +1434,14 @@ static int viva_navigation_command(SEL selector) {
         _metalLayer.device = device;
         _metalLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
         _metalLayer.framebufferOnly = YES;
+        /* The renderer writes sRGB values into a non-sRGB-encoded format. An
+         * untagged layer is sent to the display unmatched, so a panel with a
+         * non-sRGB profile shows flat tints differently (and can band or
+         * flicker) from every tagged app; naming the space lets the system
+         * match it as it does for other windows. */
+        CGColorSpaceRef layerSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        _metalLayer.colorspace = layerSpace;
+        CGColorSpaceRelease(layerSpace);
         /* A transparent clear color must reach the desktop through a frameless
          * surface. Opaque titled windows keep the normal fast path. */
         _metalLayer.opaque = clearColor.alpha >= 1.0 && windowMode != VIVA_WINDOW_PANEL && windowMode != VIVA_WINDOW_PREVIEW;
