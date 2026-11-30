@@ -285,3 +285,54 @@ func TestNotificationCarrierRecoversAfterAModifyAndAddFailure(t *testing.T) {
 		t.Fatalf("the carrier did not recover: added=%v window=%#x", notificationAdded, notificationWindow)
 	}
 }
+
+func TestIconMaskBitsMarksTransparentPixelsAndPadsToWord(t *testing.T) {
+	// Fully transparent 16x16 icon (e.g. blank blinking tray frame) must set
+	// every pixel bit in the 1bpp AND mask so Windows does not render black.
+	blank := make([]byte, 16*16*4)
+	blankMask := iconMaskBits(16, blank)
+	if len(blankMask) != 16*2 {
+		t.Fatalf("16x16 mask length = %d, want 32", len(blankMask))
+	}
+	for i, b := range blankMask {
+		if b != 0xff {
+			t.Fatalf("16x16 blank mask byte %d = %#02x, want 0xff", i, b)
+		}
+	}
+
+	// Non-multiple-of-16 size (3x3) must pad each scan line to 2 bytes (1 WORD)
+	// and set only alpha==0 pixels, MSB first.
+	rgba := []byte{
+		0, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0, 0, // row 0: transparent, opaque, transparent -> 1010_0000 = 0xa0
+		10, 20, 30, 1, 0, 0, 0, 0, 40, 50, 60, 255, // row 1: opaque, transparent, opaque -> 0100_0000 = 0x40
+		1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 0, // row 2: opaque, opaque, transparent -> 0010_0000 = 0x20
+	}
+	got := iconMaskBits(3, rgba)
+	want := []byte{0xa0, 0x00, 0x40, 0x00, 0x20, 0x00}
+	if len(got) != len(want) {
+		t.Fatalf("3x3 mask length = %d, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("3x3 mask[%d] = %#02x, want %#02x", i, got[i], want[i])
+		}
+	}
+}
+
+func TestFillIconPixelsConvertsBGRAAndZeroesTransparentRGB(t *testing.T) {
+	rgba := []byte{
+		10, 20, 30, 255, // opaque
+		99, 88, 77, 0, // transparent with non-zero RGB
+	}
+	dst := make([]byte, len(rgba))
+	fillIconPixels(dst, rgba)
+	want := []byte{
+		30, 20, 10, 255,
+		0, 0, 0, 0,
+	}
+	for i := range want {
+		if dst[i] != want[i] {
+			t.Fatalf("dst[%d] = %d, want %d", i, dst[i], want[i])
+		}
+	}
+}
