@@ -35,40 +35,127 @@ func trackFrame(canvas *gfx.Canvas, p *wideArea) {
 	p.paint(canvas, gfx.Size{})
 }
 
+// thumbLimit is the farthest the area may be scrolled with the pointer at x along
+// a bar's track while paging towards the end: past it the thumb's end would be
+// beyond the pointer.
+func thumbLimit(geometry components.ScrollAreaGeometry, pointer float32, vertical bool) float32 {
+	if vertical {
+		return geometry.VerticalOffsetForThumb(pointer - geometry.VerticalThumb.Height)
+	}
+	return geometry.HorizontalOffsetForThumb(pointer - geometry.HorizontalThumb.Width)
+}
+
 func TestAPressOnTheScrollbarTrackPagesWhileItIsHeld(t *testing.T) {
 	p, canvas, state, vertical, geometry := trackArea(t, 300)
 	var at time.Duration
 	canvas.SetClock(func() time.Duration { return at })
 	x := geometry.VerticalTrack.X + 1
 	bottom := geometry.VerticalTrack.Y + geometry.VerticalTrack.Height - 1
-	target := geometry.VerticalOffsetForThumb(bottom)
+	limit := thumbLimit(geometry, bottom, true)
 
 	if !p.pointer(canvas, vertical, gfx.PointerDown, x, bottom) {
 		t.Fatal("a press on the track was not taken")
 	}
-	if want := min(state.Viewport, target); !nearOffset(t, state.Offset, want) {
-		t.Fatalf("the press paged to %v, want one page %v", state.Offset, want)
+	if state.Offset <= 0 || state.Offset > state.Viewport+0.01 {
+		t.Fatalf("the press paged to %v, want a move of at most one page (%v)", state.Offset, state.Viewport)
 	}
 
-	// The press is held: a page more after the delay, and the last page lands the
-	// thumb on the pointer.
+	// The press is held: the area only moves towards the pointer, never passes
+	// where the thumb's end meets it, and ends there.
 	canvas.SetInteraction(gfx.ID{}, vertical, gfx.ID{}, false)
-	at = ScrollbarTrackDelay
-	trackFrame(canvas, p)
-	if want := min(2*state.Viewport, target); !nearOffset(t, state.Offset, want) {
-		t.Fatalf("the first repeat paged to %v, want %v", state.Offset, want)
+	last := state.Offset
+	for i := 0; i < 6; i++ {
+		at += ScrollbarTrackDelay
+		trackFrame(canvas, p)
+		if state.Offset < last-0.01 || state.Offset > limit+0.01 {
+			t.Fatalf("frame %d moved the area from %v to %v, want forward and within %v", i, last, state.Offset, limit)
+		}
+		last = state.Offset
 	}
-	at += ScrollbarTrackInterval
+	if !nearOffset(t, state.Offset, limit) {
+		t.Fatalf("the held press stopped at %v, want the thumb's end at the pointer, %v", state.Offset, limit)
+	}
+}
+
+func TestAHeldTrackPressEndsOnReleaseWithoutPagingAgain(t *testing.T) {
+	p, canvas, state, vertical, geometry := trackArea(t, 1000)
+	var at time.Duration
+	canvas.SetClock(func() time.Duration { return at })
+	x := geometry.VerticalTrack.X + 1
+	bottom := geometry.VerticalTrack.Y + geometry.VerticalTrack.Height - 1
+
+	p.pointer(canvas, vertical, gfx.PointerDown, x, bottom)
+	canvas.SetInteraction(gfx.ID{}, vertical, gfx.ID{}, false)
+	// The release arrives after the repeat is due: it must not take one more page.
+	at = 10 * ScrollbarTrackDelay
+	held := state.Offset
+	if !p.pointer(canvas, vertical, gfx.PointerUp, x, bottom) {
+		t.Error("the release of a track press was not taken")
+	}
+	if state.Offset != held {
+		t.Errorf("the release paged the area from %v to %v", held, state.Offset)
+	}
+	canvas.SetInteraction(gfx.ID{}, gfx.ID{}, gfx.ID{}, false)
+	at += 10 * ScrollbarTrackDelay
 	trackFrame(canvas, p)
-	if !nearOffset(t, state.Offset, target) {
-		t.Fatalf("the held press stopped at %v, want the thumb at the pointer, %v", state.Offset, target)
+	if state.Offset != held {
+		t.Errorf("a frame after the release moved the area from %v to %v", held, state.Offset)
+	}
+	if state.Dragging() {
+		t.Error("the area still reports a held bar after the release")
+	}
+}
+
+func TestAHeldTrackPressRestsOverTheThumbAndResumesWhenThePointerLeavesIt(t *testing.T) {
+	p, canvas, state, vertical, geometry := trackArea(t, 300)
+	var at time.Duration
+	canvas.SetClock(func() time.Duration { return at })
+	x := geometry.VerticalTrack.X + 1
+	bottom := geometry.VerticalTrack.Y + geometry.VerticalTrack.Height - 1
+	top := geometry.VerticalTrack.Y + 1
+	limit := thumbLimit(geometry, bottom, true)
+
+	p.pointer(canvas, vertical, gfx.PointerDown, x, bottom)
+	canvas.SetInteraction(gfx.ID{}, vertical, gfx.ID{}, false)
+	for i := 0; i < 4; i++ {
+		at += ScrollbarTrackDelay
+		trackFrame(canvas, p)
+	}
+	if !nearOffset(t, state.Offset, limit) {
+		t.Fatalf("the press did not bring the thumb to the pointer: %v, want %v", state.Offset, limit)
 	}
 
-	// Frames that follow a press which reached the pointer page no further.
-	at += 10 * ScrollbarTrackInterval
+	// The thumb is under the pointer: moving within it, and the frames that follow,
+	// leave the area where it is.
+	at += ScrollbarTrackDelay
+	p.pointer(canvas, vertical, gfx.PointerMove, x, bottom-1)
 	trackFrame(canvas, p)
-	if !nearOffset(t, state.Offset, target) {
-		t.Errorf("frames after the thumb reached the pointer moved the area to %v", state.Offset)
+	if !nearOffset(t, state.Offset, limit) {
+		t.Errorf("a pointer over the thumb moved the area to %v", state.Offset)
+	}
+
+	// The pointer goes far up the track while the press is still held: it pages back.
+	p.pointer(canvas, vertical, gfx.PointerMove, x, top)
+	back := state.Offset
+	if back >= limit-0.01 {
+		t.Fatalf("a held press whose pointer left the thumb did not resume: offset %v", back)
+	}
+	for i := 0; i < 4; i++ {
+		at += ScrollbarTrackDelay
+		trackFrame(canvas, p)
+		if state.Offset > back+0.01 {
+			t.Fatalf("paging towards the start moved the area forward, %v to %v", back, state.Offset)
+		}
+		back = state.Offset
+	}
+	if !nearOffset(t, state.Offset, 0) {
+		t.Errorf("the thumb did not reach the pointer at the start: offset %v", state.Offset)
+	}
+
+	// And down again: the press is still held, so it pages forwards once more.
+	p.pointer(canvas, vertical, gfx.PointerMove, x, bottom)
+	if state.Offset <= 0 {
+		t.Errorf("the held press did not resume towards the end: offset %v", state.Offset)
 	}
 }
 
@@ -158,13 +245,29 @@ func TestAPressOnTheTrackPagesByThePageOfItsOwnAxis(t *testing.T) {
 	canvas.SetClock(func() time.Duration { return at })
 	x := geometry.HorizontalTrack.X + geometry.HorizontalTrack.Width - 1
 	y := geometry.HorizontalTrack.Y + geometry.HorizontalTrack.Height/2
-	target := geometry.HorizontalOffsetForThumb(x)
+	limit := thumbLimit(geometry, x, false)
 
 	if !p.pointer(canvas, horizontal, gfx.PointerDown, x, y) {
 		t.Fatal("a press on the horizontal track was not taken")
 	}
-	if want := min(state.ViewportWidth, target); !nearOffset(t, state.OffsetX, want) {
-		t.Fatalf("the press paged to %v across, want the area's width %v", state.OffsetX, want)
+	if state.OffsetX <= 0 || state.OffsetX > state.ViewportWidth+0.01 || state.Offset != 0 {
+		t.Fatalf("the press paged to %v across and %v down, want at most the area's width %v across only", state.OffsetX, state.Offset, state.ViewportWidth)
+	}
+
+	// Held: it keeps paging across, only forwards, and stops where the thumb's end
+	// meets the pointer.
+	canvas.SetInteraction(gfx.ID{}, horizontal, gfx.ID{}, false)
+	last := state.OffsetX
+	for i := 0; i < 6; i++ {
+		at += ScrollbarTrackDelay
+		trackFrame(canvas, p)
+		if state.OffsetX < last-0.01 || state.OffsetX > limit+0.01 {
+			t.Fatalf("frame %d moved the area across from %v to %v, want forward within %v", i, last, state.OffsetX, limit)
+		}
+		last = state.OffsetX
+	}
+	if !nearOffset(t, state.OffsetX, limit) || state.Offset != 0 {
+		t.Errorf("the held press stopped at %v across and %v down, want %v across", state.OffsetX, state.Offset, limit)
 	}
 }
 

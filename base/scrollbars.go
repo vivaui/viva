@@ -30,7 +30,7 @@ const ScrollbarTrackInterval = 100 * time.Millisecond
 // bars, as a Slider does its thumb: a press on the thumb holds it where it was taken
 // and drags it until it is let go, and a press beside the thumb pages the area
 // towards the pointer, repeating while it is held until the thumb reaches the
-// pointer. The canvas captures the pointer for the press, so the moves come to the
+// pointer and resuming if the pointer moves away from it again. The canvas captures the pointer for the press, so the moves come to the
 // bar wherever the pointer is, and a press the runtime stops reporting (a release
 // anywhere, a window that deactivated) ends the paging with it.
 func (f *Frame) DragScrollbar(s *ScrollState, bar gfx.ID, geometry ScrollAreaGeometry, axis int) {
@@ -56,6 +56,15 @@ func (f *Frame) DragScrollbar(s *ScrollState, bar gfx.ID, geometry ScrollAreaGeo
 	if s.track != 0 {
 		if s.trackBar != bar {
 			return // the area's other bar: the press belongs to this one's sibling
+		}
+		// The release is the end of the press, and is taken like the one that lets a
+		// thumb go: it pages no further. The runtime delivers it while the bar is
+		// still the pressed one, but a canvas that no longer reports it held has
+		// lost the press all the same.
+		if have && event.Kind == gfx.PointerUp {
+			s.endTrack()
+			canvas.Consume()
+			return
 		}
 		if canvas.Pressed() != bar {
 			s.endTrack()
@@ -122,36 +131,41 @@ func (f *Frame) DragScrollbar(s *ScrollState, bar gfx.ID, geometry ScrollAreaGeo
 	}
 }
 
-// pageToward pages a held press on the track by one page when a page is due, and
-// stops once the thumb has reached the pointer. It asks for the next frame itself,
-// so the paging runs on the frames it requests and stops with them.
+// pageToward pages a held press on the track by one page when a page is due. The
+// thumb's leading edge is what meets the pointer, as on a desktop: paging down
+// stops when the thumb's end reaches the pointer, paging up when its start does.
+// While the pointer is over the thumb, or the thumb has reached it, the paging
+// rests without ending the press: the press is held until it is let go, so a
+// pointer that moves off the thumb again resumes paging towards it. It asks for the
+// next frame itself, so the paging runs on the frames it requests and stops with
+// them.
 func (s *ScrollState) pageToward(canvas *gfx.Canvas, geometry ScrollAreaGeometry, pointer float32, vertical bool) {
-	var target, offset float32
+	from, length, offset := geometry.VerticalThumb.Y, geometry.VerticalThumb.Height, s.Offset
+	if !vertical {
+		from, length, offset = geometry.HorizontalThumb.X, geometry.HorizontalThumb.Width, s.OffsetX
+	}
+	if pointer >= from && pointer <= from+length {
+		return // the thumb is under the pointer: nothing to page towards
+	}
+	direction := int8(1)
+	thumbAt := pointer - length // paging towards the end: the thumb's end meets the pointer
+	if pointer < from {
+		direction, thumbAt = -1, pointer // towards the start: the thumb's start does
+	}
+	var target float32
 	if vertical {
-		target, offset = geometry.VerticalOffsetForThumb(pointer), s.Offset
+		target = geometry.VerticalOffsetForThumb(thumbAt)
 	} else {
-		target, offset = geometry.HorizontalOffsetForThumb(pointer), s.OffsetX
+		target = geometry.HorizontalOffsetForThumb(thumbAt)
 	}
 	// The pointer is on the other side of the thumb than the press took it: turn
 	// around, and page at once on the new side.
-	direction := int8(1)
-	if target < offset {
-		direction = -1
-	}
 	if direction != s.track {
 		s.track = direction
 		s.trackAt, s.trackPages = 0, 0
 	}
-	// The thumb has reached the pointer, or passed it: land on it and stop.
+	// The area is already at the pointer, or past it (the end of the track): rest.
 	if (direction > 0 && offset >= target) || (direction < 0 && offset <= target) {
-		if offset != target {
-			if vertical {
-				s.ScrollTo(target)
-			} else {
-				s.ScrollToX(target)
-			}
-		}
-		s.endTrack()
 		return
 	}
 	if s.trackAt != 0 {
@@ -183,8 +197,7 @@ func (s *ScrollState) pageToward(canvas *gfx.Canvas, geometry ScrollAreaGeometry
 	s.trackPages++
 	s.trackAt = canvas.Now()
 	if next == target {
-		s.endTrack()
-		return
+		return // landed: the press stays held, and a pointer that moves away resumes it
 	}
 	if s.trackPages <= 1 {
 		canvas.RequestFrameIn(ScrollbarTrackDelay)
