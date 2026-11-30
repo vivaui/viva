@@ -49,10 +49,13 @@
 // A Grid child may span columns and rows (ColSpan, RowSpan); any child may be taken out
 // of the flow and placed by its edges inside its container (Absolute, Top, Right,
 // Bottom, Left, Inset), painted above the in-flow children and winning pointer hits
-// over them; and a Popup is placed on a side of an anchor, flipped to the side with
-// more room when the requested one is too small, kept inside the frame (or Within a
-// rectangle) on both axes, and limited to the frame's size: see popup.go, grid.go and
-// absolute.go for the exact rules.
+// over them; a child of a Scroll's content may be Sticky, held at the top of the
+// nearest Scroll while its place is scrolled away and pushed off by the end of its
+// container, so a group's header stays in view until the next group's takes over;
+// and a Popup is placed on a side of an anchor, flipped to the side with more room
+// when the requested one is too small, kept inside the frame (or Within a rectangle)
+// on both axes, and limited to the frame's size: see popup.go, grid.go, absolute.go
+// and sticky.go in package base for the exact rules.
 //
 // The declaration runs once a frame, then the tree is laid out in one pass and
 // painted in order; pointer and keyboard state are read where a control is

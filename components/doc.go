@@ -169,7 +169,8 @@
 //     gutter hit regions and row navigation. `DiffCodeLines` produces bounded
 //     line alignment with `CodeDiffInline` grapheme changes. `CodeMerge` uses
 //     the same editor and grid for three caller-aligned sources and an editable
-//     center result.
+//     center result, marks the caller's unresolved conflicts, counts them and
+//     finds the next or previous one.
 //   - Image preview: `PaintImageView` clips an immutable bitmap with fit, zoom
 //     and pan; actual size maps one bitmap pixel to one device pixel at any DPI.
 //   - One-time code: `PaintInputOTP` paints segmented code entry;

@@ -50,15 +50,16 @@ type InputNumber struct {
 	field ui.Field
 	keyFn func(gfx.KeyEvent) gfx.EventResult
 
-	min, max  float64
-	step      float64
-	precision int // decimals; negative follows step
-	hint      string
-	readOnly  bool
-	decrease  string
-	increase  string
-	fieldID   gfx.ID
-	fieldOpt  [1]ui.Option
+	min, max   float64
+	step       float64
+	stepPlaces int // decimals step has, worked out when it is set
+	precision  int // decimals; negative follows step
+	hint       string
+	readOnly   bool
+	decrease   string
+	increase   string
+	fieldID    gfx.ID
+	fieldOpt   [1]ui.Option
 
 	value    *float64
 	shown    float64 // the number the field's text was made from
@@ -91,7 +92,7 @@ func (n *InputNumber) Max(max float64) *InputNumber {
 // default. It must be above zero.
 func (n *InputNumber) Step(step float64) *InputNumber {
 	if step > 0 {
-		n.step = step
+		n.step, n.stepPlaces = step, places(step)
 	}
 	return n
 }
@@ -149,7 +150,12 @@ func (n *InputNumber) decimals() int {
 	if n.precision >= 0 {
 		return n.precision
 	}
-	text := strconv.FormatFloat(n.step, 'f', -1, 64)
+	return n.stepPlaces
+}
+
+// places is how many decimals x has written in its shortest exact form.
+func places(x float64) int {
+	text := strconv.FormatFloat(x, 'f', -1, 64)
 	if dot := strings.IndexByte(text, '.'); dot >= 0 {
 		return len(text) - dot - 1
 	}

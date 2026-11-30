@@ -30,7 +30,7 @@ func (watcher *watcher) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ticker := time.NewTicker(watcher.interval)
+	ticker := time.NewTicker(watcher.interval) //appaudit:allow the development reload host scans the source tree it rebuilds from
 	defer ticker.Stop()
 	for {
 		select {

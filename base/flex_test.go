@@ -837,3 +837,41 @@ func TestViewTrimReleasesLargePageNodes(t *testing.T) {
 		t.Fatalf("nodes capacity after a large page = %d, want the spike released", got)
 	}
 }
+
+// A container as wide as it measured gives its child the whole width, even where
+// float32 sums the sizes to a few ulps less when it shares them out: a label that
+// fits exactly is not cut to an ellipsis, with or without padding of its own,
+// whether the container flows along the label's width or across it.
+func TestAContainerAtItsMeasuredWidthKeepsAnEllipsizedLabelWhole(t *testing.T) {
+	for _, across := range []bool{false, true} {
+		for _, pad := range []float32{0, 3} {
+			for i := range 2000 {
+				scale := 0.5 + float32(i)*0.000731
+				canvas := &gfx.Canvas{}
+				canvas.SetTree(&tree)
+				canvas.SetMeasurer(func(Value string, Size, Weight float32) float32 { return float32(len(Value)) * Size * scale })
+				var view View
+				var label Box
+				f := view.Begin(canvas, gfx.LightTheme(), gfx.Rect{Width: 400, Height: 40})
+				f.Row().Height(40).Gap(6).Children(func() {
+					f.Spacer()
+					if across {
+						f.Column().PadX(9).Children(func() {
+							label = f.Text("High").FontSize(12).PadX(pad).Ellipsis()
+						})
+						return
+					}
+					f.Row().PadX(9).Gap(5).Children(func() {
+						f.Slot().Width(12)
+						label = f.Text("High").FontSize(12).PadX(pad).Ellipsis()
+						f.Slot().Width(11)
+					})
+				})
+				f.End()
+				if got := f.Lines[f.Nodes[label.GetI()].LineFirst]; got != "High" {
+					t.Fatalf("across=%v, glyph %v wide and padding %v, the label reads %q in %v, want High", across, 12*scale, pad, got, label.Rect().Width)
+				}
+			}
+		}
+	}
+}

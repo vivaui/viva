@@ -331,7 +331,7 @@ func measureTextareaNode(f *Frame, n *Node) {
 		line = n.LineH
 	}
 	n.Pref = [2]float32{n.PadX(), line + n.PadY()}
-	insets := snapshot.InsetTop + snapshot.InsetBottom
+	insets := snapshot.InsetTop + snapshot.BottomInset(f.Palette)
 	if n.Flags&FlagThemed != 0 {
 		n.Pref = [2]float32{0, max(64, line+n.PadY()+insets)}
 		if n.MaxLines == 0 {

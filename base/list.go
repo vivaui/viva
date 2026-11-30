@@ -24,7 +24,9 @@ type ListState struct {
 	// Glide, when it has a duration, slides a row to the place the list gives it
 	// after rows were added, removed or moved above or among them, instead of
 	// letting it jump: rows must have a Key to keep their identity, and a scroll is
-	// not a move. The zero Motion keeps the rows where the list puts them.
+	// not a move. A row that comes in is revealed as the rows below it slide down to
+	// make room, so it never runs over them. The zero Motion keeps the rows where the
+	// list puts them.
 	Glide gfx.Motion
 	// Label is the text of row i: typing the first letters of a row's text while
 	// the list has the keyboard focus chooses it. It is also the row's name for
@@ -218,7 +220,9 @@ func (s *ListState) HasFocus() bool {
 // list has not laid out is placed at the average height of the rows it has, so the
 // request stays for the paints that show the rows around the target and measure
 // them, and goes once the offset no longer moves; the list asks for those paints
-// itself, and lets the request go if anything else moves the list first.
+// itself, and lets the request go if anything else moves the list first. On a list
+// that follows its end, a row away from the end leaves the end, as a scroll by the
+// user does; ScrollToEnd follows it again.
 func (s *ListState) ScrollTo(row int, align ListAlign) {
 	kind := listScrollStart
 	switch align {
@@ -910,7 +914,9 @@ func (p *Page) ListArea(c C, state *ListState, n int, horizontal bool, row func(
 	id := p.ID(at)
 	// Follow is declared on the area the List returns, after its rows: whether the area
 	// keeps to its end is what the paint before left it, as ScrollState.Pinned says.
-	pinned := c.f.Scrolls.get(id).pinned()
+	// ScrollArea forgets whether it follows until that declaration, so it is kept here.
+	prev := c.f.Scrolls.get(id)
+	pinned, followed := prev.pinned(), prev.follow
 	area := c.f.ScrollArea(id)
 	p.SetNode(area.i, at)
 	in := &state.list
@@ -918,11 +924,17 @@ func (p *Page) ListArea(c C, state *ListState, n int, horizontal bool, row func(
 	state.resize(n)
 	scroll := c.f.Exts[c.f.Nodes[area.i].Ext].scrollState
 	in.Scroll = scroll
+	// The request settles against the follow the paint before declared: a ScrollTo
+	// away from the end of a following list leaves the end, as a scroll by the user
+	// does, instead of the Follow(true) after the rows pulling the list back to it.
+	scroll.follow = followed
 	if state.applyScrollRequest(c.f) {
 		// The area was declared at the offset it had; the layout reads the node, so it
 		// takes the requested one too, which the rows are placed for below (as ScrollAt).
 		c.f.Nodes[area.i].Scroll = scroll.Offset
+		pinned = scroll.pinned()
 	}
+	scroll.follow = false
 	viewport := scroll.Viewport
 	if viewport <= 0 {
 		viewport = c.f.bounds.Height
@@ -1371,4 +1383,48 @@ func (p *Page) ListType(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		return gfx.EventResult{}, false
 	}
 	return gfx.EventResult{}, false
+}
+
+// holdGlidedRows works out, before the page paints, how much of each row of a
+// list that glides may show. A row that came in is placed where the layout
+// puts it at once, while the rows below it are still sliding down from where they
+// were: it would be painted over them. It shows down to the top of the highest of
+// those rows, which grows to the full row as they arrive, so the rows open like a
+// folder rather than land on the ones below. A row that is itself sliding is left
+// alone: two rows that change places pass each other, and both are seen to. It runs
+// in the layout's frame, after the rows are placed and before they are painted, on
+// the places the canvas shows, and costs a lookup of each visible row in the
+// canvas's glides.
+func (p *Page) holdGlidedRows() {
+	f := p.ctx.f
+	canvas := f.Surface
+	if canvas == nil {
+		return
+	}
+	for _, list := range p.lists {
+		if list.state.Glide.Duration <= 0 {
+			continue
+		}
+		below := float32(math.MaxFloat32) // the top of the highest row after this one that is shown above where it will be
+		rows := p.listRows[list.rows:list.until]
+		for k := len(rows) - 1; k >= 0; k-- {
+			n := &f.Nodes[rows[k]]
+			extra := &f.Exts[n.Ext]
+			if !extra.glided {
+				continue
+			}
+			layout := n.Rect.Y + extra.glideScroll.Y
+			shown, known := layout, false
+			if id := extra.glideIdentity(n); !id.IsZero() {
+				if at, ok := canvas.GlideShown(id); ok {
+					shown, known = at.Y, true
+				}
+			}
+			resting := !known || shown-layout < 0.01 && layout-shown < 0.01
+			if resting && below < layout+n.Rect.Height-0.01 {
+				extra.glideHold, extra.glideHeld = max(below-shown, 0), true
+			}
+			below = min(below, shown)
+		}
+	}
 }

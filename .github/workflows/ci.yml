@@ -97,6 +97,11 @@ jobs:
       # it, and a symbol that needs one usually needs a typed one instead.
       - name: API discipline
         run: go run ./tools/apicheck ./ui ./components ./app ./gfx
+      # Nothing keeps the framework busy while an application is idle: no ticker,
+      # no file access while painting, no frame asked for forever. A line that
+      # needs one says why with //appaudit:allow.
+      - name: Idle and window-thread audit
+        run: go run ./tools/appaudit ./...
 
   # The attribute rules (ADR 0089 stage 3) exist only in the dev build: they
   # report a generic attribute that an element cannot use instead of letting it
@@ -388,6 +393,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $passed = $events | ConvertFrom-Json | Where-Object { $_.Action -eq 'pass' -and $_.Test -eq $test }
           if (-not $passed) { throw "$test did not pass on the Windows runner" }
+      # Shared media textures are opened on the WARP device and sampled under
+      # their keyed mutex. The tests skip when the offscreen renderer or a
+      # shared NT handle is unavailable on the runner.
+      - name: Offscreen shared video textures
+        run: go test ./internal/platform/windows -run '^TestOffscreen(DrawsASharedTexture|ClipsASharedTexture|SweepsAgedSharedTexture)$' -count=1 -v -timeout=2m
+      # The media engine's notify object, its shared texture registry and the
+      # renderer adapter choice need no codec; a runner without Media
+      # Foundation skips the first, and one without a Direct3D device the last.
+      - name: Media engine references and adapter
+        run: go test ./internal/media -run '^Test(NotifyRefCountAndDetach|SharedTextureErrorReporting|NewVideoDevice)$' -count=1 -v -timeout=2m
       - name: Web view partitions
         run: go test ./internal/platform/windows -run '^Test(APageWithoutAPartitionAsksForNoProfileOfItsOwn|APartitionNamesTheWebView2Profile|AnEphemeralPartitionIsAnOffTheRecordProfile|EphemeralPagesWithoutAPartitionEachGetAProfileOfTheirOwn)$' -count=1 -v
       - name: Terminal keyboard routing

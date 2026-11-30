@@ -47,8 +47,8 @@ func groupsOf(opts []Option) []SelectGroup {
 func MaxLength(n int) Option { return Option{maxRunes: n} }
 
 // ShowCount shows how many runes a TextField or TextArea holds, and of how many
-// when MaxLength caps it ("12/32"), at the end of the field. It takes the place of
-// an Action.
+// when MaxLength caps it ("12/32"): at the end of a TextField, in the place of an
+// Action, and at the end of a row of its own under a TextArea's text.
 //
 //	ui.TextField(c, &m.title, "Title", "", ui.MaxLength(80), ui.ShowCount())
 func ShowCount() Option { return Option{count: true} }

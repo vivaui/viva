@@ -10,6 +10,16 @@ type CodeMergeRow struct {
 	CurrentChanged, IncomingChanged       bool
 }
 
+// CodeMergeConflict is a caller-owned conflict over the aligned rows from Start
+// up to End, which is exclusive. Resolved records that the user settled it, by
+// accepting a side or by editing the result; the component paints an unresolved
+// conflict as one and skips resolved ones when navigating. The caller decides
+// what a conflict is and when it is resolved.
+type CodeMergeConflict struct {
+	Start, End int
+	Resolved   bool
+}
+
 // CodeMergeAction is a caller-owned action on an aligned row of either source.
 type CodeMergeAction struct {
 	Row      int
@@ -23,13 +33,47 @@ type CodeMergeAction struct {
 // Editor.Result is ignored. Current and Incoming are the caller's split source
 // lines. Action IDs are optional gutter regions; the caller maps their pointer
 // coordinates to an aligned row with ActionAt and decides what accepting means.
+// Conflicts are sorted by Start and do not overlap.
 type CodeMergeSnapshot struct {
 	Current, Incoming []string
 	Rows              []CodeMergeRow
+	Conflicts         []CodeMergeConflict
 	Editor            CodeDiffSnapshot
 	CurrentActionID   gfx.ID
 	IncomingActionID  gfx.ID
 	Actions           []CodeMergeAction
+}
+
+// Unresolved counts the conflicts the user has not resolved yet.
+func (snapshot CodeMergeSnapshot) Unresolved() int {
+	count := 0
+	for _, conflict := range snapshot.Conflicts {
+		if !conflict.Resolved {
+			count++
+		}
+	}
+	return count
+}
+
+// NextConflict finds the index of the next or previous unresolved conflict
+// whose Start lies strictly past or before row, as NextHunk does for a diff. It
+// does not wrap and does not allocate. RowOfOffset gives the row of the
+// result's caret to start from.
+func (snapshot CodeMergeSnapshot) NextConflict(row int, forward bool) (int, bool) {
+	if forward {
+		for index, conflict := range snapshot.Conflicts {
+			if !conflict.Resolved && conflict.Start > row {
+				return index, true
+			}
+		}
+		return 0, false
+	}
+	for index := len(snapshot.Conflicts) - 1; index >= 0; index-- {
+		if conflict := snapshot.Conflicts[index]; !conflict.Resolved && conflict.Start < row {
+			return index, true
+		}
+	}
+	return 0, false
 }
 
 // CodeMerge shares CodeDiff's grid rendering, native text placement, selection,
@@ -162,7 +206,9 @@ func (merge *CodeMerge) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Re
 	merge.currentAction = gfx.Rect{X: currentPane.X, Y: viewport.Y, Width: min(diff.gutter, currentPane.Width), Height: viewport.Height}
 	merge.incomingAction = gfx.Rect{X: incomingPane.X, Y: viewport.Y, Width: min(diff.gutter, incomingPane.Width), Height: viewport.Height}
 	currentShown := diff.leftShown
+	resultColor := diff.snapshot.AddedColor
 	first := max(int(diff.scrollY/diff.rowHeight), 0)
+	conflict := 0
 	for rowIndex := first; rowIndex < len(snapshot.Rows); rowIndex++ {
 		y := viewport.Y + float32(rowIndex)*diff.rowHeight - diff.scrollY
 		if y >= viewport.Y+viewport.Height {
@@ -179,8 +225,15 @@ func (merge *CodeMerge) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Re
 		if row.CurrentChanged || row.IncomingChanged {
 			kind = CodeDiffChanged
 		}
+		for conflict < len(snapshot.Conflicts) && snapshot.Conflicts[conflict].End <= rowIndex {
+			conflict++
+		}
+		if conflict < len(snapshot.Conflicts) && snapshot.Conflicts[conflict].Start <= rowIndex && !snapshot.Conflicts[conflict].Resolved {
+			kind, diff.snapshot.AddedColor = CodeDiffChanged, theme.WarningColor()
+		}
 		diff.paintRowSide(canvas, gfx.Rect{X: resultPane.X, Y: y, Width: resultPane.Width, Height: diff.rowHeight},
 			resultPane, kind, row.ResultLine, false, rowIndex)
+		diff.snapshot.AddedColor = resultColor
 		kind = CodeDiffUnchanged
 		if row.IncomingChanged {
 			kind = CodeDiffChanged

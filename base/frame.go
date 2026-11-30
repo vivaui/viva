@@ -199,6 +199,8 @@ type Extra struct {
 	glide         gfx.Motion // Glide: how the element slides to a place the layout moves it to
 	glided        bool
 	glideScroll   gfx.Point
+	glideHold     float32      // how much of a list row that has come in shows while the rows below it slide down to make room
+	glideHeld     bool         // glideHold applies
 	presence      gfx.Presence // Presence: how the element enters and leaves
 	presenced     bool
 	pose          gfx.Pose // Pose: where the element sits relative to its place
@@ -445,10 +447,14 @@ func (f *Frame) End() {
 		}
 		f.shiftedX = false
 	}
+	// Sticky elements are held before the popups are placed, so a popup that hangs
+	// off one opens where it is seen.
+	f.placeSticky(false)
 	for _, index := range f.Floats {
 		f.placePopup(&f.Nodes[index], AxisY)
 		f.solve(index, AxisY)
 	}
+	f.placeSticky(true)
 	f.reportScrolls()
 	f.Scrolls.sweep()
 	f.reportSplitters()
@@ -460,6 +466,9 @@ func (f *Frame) End() {
 		defer f.restoreHoverHints(previous, side)
 		f.ellipsis = ellipsisState{}
 		f.setEllipsis(ellipsisState{on: f.page.config.EllipsisTooltips})
+	}
+	if f.page != nil {
+		f.page.holdGlidedRows()
 	}
 	f.PaintChild(0)
 	f.raiseOverNativeViews()
@@ -525,6 +534,8 @@ func (f *Frame) trim() {
 	f.Wraps = trimFlexCapacity(f.Wraps)
 	trimControls(f)
 	f.scratch.abs = trimFlexCapacity(f.scratch.abs)
+	f.scratch.sticky = trimFlexCapacity(f.scratch.sticky)
+	f.scratch.stuck = trimFlexCapacity(f.scratch.stuck)
 	f.scratch.rows = trimFlexCapacity(f.scratch.rows)
 	f.scratch.rowAt = trimFlexCapacity(f.scratch.rowAt)
 	f.scratch.cells = trimFlexCapacity(f.scratch.cells)
