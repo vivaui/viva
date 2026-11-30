@@ -51,8 +51,8 @@ func TestTextEntryFamilySharesOneFocusAndInvalidContract(t *testing.T) {
 						len(focused.Rectangles()), len(invalid.Rectangles()), len(idle.Rectangles()))
 				}
 				border, fill := focused.Rectangles()[0], focused.Rectangles()[1]
-				if border.Color != theme.Primary {
-					t.Fatalf("focused border = %+v, want the accent color %+v", border.Color, theme.Primary)
+				if border.Color != theme.Ring {
+					t.Fatalf("focused border = %+v, want the ring color %+v", border.Color, theme.Ring)
 				}
 				if fill != idle.Rectangles()[1] {
 					t.Fatalf("focus changed the fill: %+v, was %+v", fill, idle.Rectangles()[1])
