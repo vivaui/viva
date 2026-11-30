@@ -182,6 +182,9 @@ func (canvas *Canvas) Embed(child *Canvas, origin Point, mount Scope) {
 			continue
 		}
 		hit.ID = tree.MountID(mount, hit.ID)
+		if !hit.DialogFooter.IsZero() {
+			hit.DialogFooter = tree.MountID(mount, hit.DialogFooter)
+		}
 		if hit.Scope.IsZero() {
 			hit.Scope = scope
 		} else {
@@ -224,7 +227,7 @@ func (canvas *Canvas) AdoptEmbedded(child *Canvas, mount Scope) {
 		canvas.TrapFocus(tree.MountID(mount, scope))
 	}
 	if focus := child.InitialFocus(); !focus.IsZero() {
-		canvas.SetInitialFocus(tree.MountID(mount, focus))
+		canvas.SetInitialFocusWithVisibility(tree.MountID(mount, focus), child.InitialFocusVisible())
 	}
 	if target := child.EscapeTarget(); !target.IsZero() {
 		canvas.SetEscapeTarget(tree.MountID(mount, target))

@@ -8,7 +8,8 @@ type FocusOrder func(current int, key gfx.Key, count int) (next int, ok bool)
 type FocusAxis uint8
 
 const (
-	FocusHorizontal FocusAxis = iota + 1 // Left and Right
-	FocusVertical                        // Up and Down
-	FocusBoth                            // all four
+	FocusHorizontal     FocusAxis = iota + 1 // Left and Right
+	FocusVertical                            // Up and Down
+	FocusBoth                                // all four
+	dialogFooterButtons                      // horizontal arrows without coalescing Tab stops
 )

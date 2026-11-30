@@ -682,12 +682,12 @@ type Hit struct {
 	Layer  uint16
 	Role   Role
 	Cursor PointerCursor
-	// CursorImage is HitOptions.CursorImage.
-	CursorImage *CursorImage
 	// CursorImageAt is one plus the index in Canvas.cursorImageAts of
 	// HitOptions.CursorImageAt, or 0 when the hit declared none.
 	CursorImageAt int32
-	Disabled      bool
+	// CursorImage is HitOptions.CursorImage.
+	CursorImage *CursorImage
+	Disabled    bool
 	// FocusableDisabled is HitOptions.FocusableWhenDisabled.
 	FocusableDisabled bool
 	// SecondaryWhenDisabled is HitOptions.SecondaryWhenDisabled.
@@ -713,6 +713,8 @@ type Hit struct {
 	Range             ValueRange
 	// SkipTab is HitOptions.SkipTab.
 	SkipTab bool
+	// DialogFooter identifies the button row that takes Left/Right and Home/End.
+	DialogFooter ID
 	// Autofocus is HitOptions.Autofocus.
 	Autofocus bool
 	// Block marks an opaque region rather than a target: it has no ID and no
@@ -889,9 +891,10 @@ type Canvas struct {
 	hasPointer bool
 	consumed   bool
 	// nativeTextMenu is whether the window shows the system's text menu.
-	nativeTextMenu    bool
-	listensForPointer bool
-	initialFocus      ID
+	nativeTextMenu      bool
+	listensForPointer   bool
+	initialFocusVisible bool
+	initialFocus        ID
 	// focusRequest asks the runtime to focus one hit even without a trap, as a
 	// non-modal popover does. The runtime honors a given request once, so
 	// painting it every frame never pulls focus back after the user leaves.
@@ -1144,6 +1147,7 @@ func (canvas *Canvas) Reset() {
 	canvas.trappedScope = ID{}
 	canvas.escapeTarget = ID{}
 	canvas.initialFocus = ID{}
+	canvas.initialFocusVisible = false
 	canvas.focusRequest = ID{}
 	canvas.focusOnce = ID{}
 	canvas.focusRelease = ID{}
@@ -2147,10 +2151,20 @@ func (canvas *Canvas) FocusReturns() []ID { return canvas.focusReturns }
 // effect while the scope stays open, so painting it every frame never steals
 // focus back from the user.
 func (canvas *Canvas) SetInitialFocus(id ID) {
+	canvas.SetInitialFocusWithVisibility(id, false)
+}
+
+// SetInitialFocusWithVisibility also chooses whether to show the focus ring
+// when the scope gives id its initial focus. Later pointer and keyboard focus
+// follow their usual presentation.
+func (canvas *Canvas) SetInitialFocusWithVisibility(id ID, visible bool) {
 	if depth := len(canvas.focusScopes); depth >= canvas.initialDepth {
-		canvas.initialFocus, canvas.initialDepth = id, depth
+		canvas.initialFocus, canvas.initialDepth, canvas.initialFocusVisible = id, depth, visible
 	}
 }
+
+// InitialFocusVisible reports whether the scope requested a ring on entry.
+func (canvas *Canvas) InitialFocusVisible() bool { return canvas.initialFocusVisible }
 
 // InitialFocus returns the hit named by SetInitialFocus, or zero.
 func (canvas *Canvas) InitialFocus() ID {

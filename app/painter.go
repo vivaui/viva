@@ -750,7 +750,7 @@ func (painter *painter) key(event platform.KeyEvent) (platform.Frame, error) {
 		activated = true
 	}
 	painter.focus.Refresh()
-	if !response.Handled && event.Key == input.KeyTab {
+	if !response.Handled && (event.Key == input.KeyTab || result.FooterTraversal) {
 		painter.focus.SetKeyboardFocus(!painter.focus.Focused().IsZero())
 	}
 	focusChanged := painter.applyEventResult(response)
@@ -1733,7 +1733,7 @@ func (painter *painter) regionStructuresUnchanged() bool {
 	return painter.diffHits().sameRegions
 }
 
-// sameRegionHit compares the hit fields Focus.Sync copies into an input.Region.
+// sameRegionHit compares the hit fields Focus.Sync uses to rebuild keyboard and pointer routing.
 // It reads the hits by pointer: a hit is large, and a page has thousands of them.
 func sameRegionHit(published, current *gfx.Hit) bool {
 	return published.ID == current.ID &&
@@ -1746,6 +1746,7 @@ func sameRegionHit(published, current *gfx.Hit) bool {
 		published.FocusableDisabled == current.FocusableDisabled &&
 		published.SecondaryWhenDisabled == current.SecondaryWhenDisabled &&
 		published.SkipTab == current.SkipTab &&
+		published.DialogFooter == current.DialogFooter &&
 		published.Block == current.Block &&
 		published.BlockSurface == current.BlockSurface &&
 		published.Container == current.Container &&

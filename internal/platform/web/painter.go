@@ -153,7 +153,7 @@ func (p *painter) keyDownCode(event gfx.KeyEvent, code uint32) bool {
 		activated = true
 	}
 	p.focus.Refresh()
-	if !response.Handled && event.Key == gfx.KeyTab {
+	if !response.Handled && (event.Key == gfx.KeyTab || result.FooterTraversal) {
 		p.focus.SetKeyboardFocus(!p.focus.Focused().IsZero())
 	}
 	focusChanged := p.applyEventResult(response)
@@ -498,9 +498,9 @@ func (p *painter) repaint() {
 	p.advanceTouch()
 	for pass := 0; ; pass++ {
 		p.paint()
-		before := p.focus.Focused()
+		before, beforeVisible := p.focus.Focused(), p.focus.KeyboardFocus()
 		p.focus.Sync(p.canvas)
-		if p.focus.Focused() == before || pass > 0 {
+		if pass > 0 || (p.focus.Focused() == before && p.focus.KeyboardFocus() == beforeVisible) {
 			break
 		}
 	}

@@ -94,7 +94,12 @@ func (dialog Dialog) WithoutCloseButton() Dialog {
 //	)
 //	dialog.End()
 func (dialog Dialog) Actions(layout DialogLayout, actions ...ButtonAction) {
+	if dialog.canvas == nil || len(actions) == 0 {
+		return
+	}
+	from := dialog.canvas.Mark()
 	overlayActions(dialog.canvas, dialog.theme, layout.Footer, dialog.options.ButtonSize, dialog.disabled, actions)
+	dialog.canvas.DialogFooter(from)
 }
 
 // The header, the body and the footer are three item gaps apart, as the `gap-6`
@@ -244,7 +249,7 @@ func (dialog Dialog) End() {
 	if !dialog.options.Scope.IsZero() {
 		dialog.canvas.TrapFocus(dialog.options.Scope)
 		if !dialog.disabled {
-			dialog.canvas.SetInitialFocus(dialog.options.InitialFocusID)
+			setDialogInitialFocus(dialog.canvas, dialog.options.InitialFocusID)
 		}
 	}
 	escapeTarget := dialog.options.DismissID
@@ -259,6 +264,23 @@ func (dialog Dialog) End() {
 		dialog.canvas.PopFocusScope()
 	}
 	dialog.canvas.PopLayer()
+}
+
+// A dialog's default action needs a visible keyboard target even when a pointer
+// opened it. An editor takes its normal focus, with its caret.
+func setDialogInitialFocus(canvas *gfx.Canvas, id gfx.ID) {
+	visible := false
+	if !id.IsZero() {
+		hits := canvas.Hits()
+		for i := len(hits) - 1; i >= 0; i-- {
+			hit := &hits[i]
+			if hit.ID == id && hit.Scope == canvas.FocusScope() && hit.Focusable && !hit.IsLabel {
+				visible = hit.Role == gfx.RoleButton && !hit.Disabled
+				break
+			}
+		}
+	}
+	canvas.SetInitialFocusWithVisibility(id, visible)
 }
 
 // contentWidth is the dialog's width: ContentSize.Width, or Vega's `sm:max-w-md`

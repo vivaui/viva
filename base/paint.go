@@ -289,7 +289,11 @@ func (f *Frame) paintElement(i int32) {
 		f.paintBarsFn(f, n, s) // over the content, inside the area's clip
 	}
 	if extra.focusGroup != 0 && canvas != nil {
-		f.groupFn(f, i, extra.focusGroup, group)
+		if extra.focusGroup == dialogFooterButtons {
+			canvas.DialogFooter(group)
+		} else {
+			f.groupFn(f, i, extra.focusGroup, group)
+		}
 	}
 	if extra.tooltip != "" {
 		// The element's hit, which a container, a control or its Draw declared.
