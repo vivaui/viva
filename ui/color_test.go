@@ -291,3 +291,23 @@ func TestColorPickerPanelStandsAboveItsDialog(t *testing.T) {
 		t.Fatalf("open=%v color=%v, want the panel's Apply to reach the picker", state.Open(), color)
 	}
 }
+
+func TestColorPickerPanelEscapesScrollClip(t *testing.T) {
+	var state ui.ColorPickerState
+	color := gfx.RGB(10, 20, 30)
+	d := openPage(t, func(c ui.C) {
+		ui.Scroll(c).Width(360).Height(400).MarginLeft(100).Children(func() {
+			ui.Column(c).Pad(16).Children(func() {
+				ui.ColorPicker(c, &state, &color, "Accent")
+			})
+		})
+	})
+	d.click("Accent")
+	if !state.Open() {
+		t.Fatal("picker did not open")
+	}
+	plane := state.GetLayout().Saturation
+	if hit := d.hit("Saturation and brightness"); hit.Bounds != plane {
+		t.Fatalf("picker plane is clipped: hit=%v want=%v", hit.Bounds, plane)
+	}
+}
