@@ -860,13 +860,26 @@ func (painter *painter) focusLostHandler() platform.FocusLostHandler {
 // activation: it releases the keys that were down and then tells the
 // application, so the callback sees no key still held.
 func (painter *painter) deactivateHandler() platform.DeactivateHandler {
-	if painter.onDeactivate == nil && painter.onKey == nil && painter.onModifierTap == nil {
-		return nil
-	}
 	return painter.deactivate
 }
 
+// activateHandler is what a window hands the platform for gaining the
+// activation: the canvas is active again, and one frame restarts what rested
+// meanwhile (a text caret), before the application hears of it.
+func (painter *painter) activateHandler(next func()) func() {
+	return func() {
+		painter.canvas.SetWindowActive(true)
+		if painter.scheduleFrame != nil {
+			painter.scheduleFrame(0)
+		}
+		if next != nil {
+			next()
+		}
+	}
+}
+
 func (painter *painter) deactivate() (platform.Frame, error) {
+	painter.canvas.SetWindowActive(false)
 	painter.tap.Cancel()
 	repaint := painter.releaseKeys()
 	// The activation takes the pointer too: a press that was down belongs to

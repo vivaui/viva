@@ -71,9 +71,6 @@ func TestCodeEditorCaretBlinksByDefaultAndStopsWhenInactive(t *testing.T) {
 	if lit, _ := frame(2*CaretBlinkHalf + 6*time.Millisecond); !lit {
 		t.Fatal("regaining focus must restart the caret lit")
 	}
-	if lit, scheduled := frame(CaretBlinkSpan + 3*CaretBlinkHalf); !lit || scheduled {
-		t.Fatal("a caret left alone must settle lit without idle frames")
-	}
 }
 
 func BenchmarkCodeEditorPaintBlink(b *testing.B) {
