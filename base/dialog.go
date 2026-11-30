@@ -2,6 +2,7 @@ package base
 
 import (
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/style"
 )
 
 // DialogSpec declares a Dialog. The identities are the application's, as with
@@ -103,6 +104,9 @@ func (b Box) dialogPart(fn func(), partKind int) Box {
 		b.f.Extra(part).focusGroup = dialogFooterButtons
 	}
 	Box{f: b.f, i: part, gen: b.f.gen}.Children(fn)
+	if partKind == dialogFooterPart {
+		b.f.minFooterButtons(part)
+	}
 	WidgetsOf(b.f).layer = saved
 	return b
 }
@@ -124,4 +128,16 @@ func (b Box) Dismissed() bool {
 	}
 	spec := &WidgetsOf(b.f).dialogs[n.Aux].spec
 	return b.f.Surface.Clicked(spec.DismissID) || b.f.Surface.Clicked(spec.CloseID)
+}
+
+// minFooterButtons gives every button under a dialog's footer, however deeply a
+// page nested it, the footer's minimum width unless the page set a width or a floor of its own.
+func (f *Frame) minFooterButtons(parent int32) {
+	for i := f.Nodes[parent].First; i >= 0; i = f.Nodes[i].Next {
+		n := &f.Nodes[i]
+		if n.Kind == KindButton && n.MinS[AxisX] == 0 && n.Size[AxisX].Kind == dimAuto {
+			n.MinS[AxisX] = style.DialogButtonMinWidth
+		}
+		f.minFooterButtons(i)
+	}
 }

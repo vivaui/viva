@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/style"
 )
 
 func TestDialogPaintsCenteredModalLayerAndTypedActions(t *testing.T) {
@@ -165,6 +166,7 @@ func TestDialogActionsFitTheirLabelsAndSitAtTheFooterCorner(t *testing.T) {
 	}
 	for index, label := range []string{"Cancel", "Add Host"} {
 		want := BeginButton(canvas, theme, gfx.ID{}, layout.Footer).SizeToFit(label).BoundsWidth()
+		want = max(want, style.DialogButtonMinWidth)
 		if got := hits[index].Bounds.Width; got != want {
 			t.Errorf("%q button is %v wide, want %v: just its label and padding", label, got, want)
 		}
@@ -197,6 +199,7 @@ func TestDialogActionsFollowTheLabelAcrossLanguagesAndDensities(t *testing.T) {
 			}
 			for index, hit := range hits {
 				want := BeginButton(canvas, theme, gfx.ID{}, layout.Footer).SizeToFit(labels[index]).BoundsWidth()
+				want = max(want, style.DialogButtonMinWidth)
 				if hit.Bounds.Width != want {
 					t.Errorf("density %v, %q: width %v, want %v", density, labels[index], hit.Bounds.Width, want)
 				}

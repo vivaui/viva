@@ -11,6 +11,11 @@ const (
 	ButtonIconInset = 8
 )
 
+// DialogButtonMinWidth is the narrowest a button in a dialog footer is. A label of two
+// CJK characters or a short Latin one would otherwise leave the button taller than it is
+// wide; desktop dialogs give their buttons a minimum width for the same reason.
+const DialogButtonMinWidth = 64
+
 // ButtonIconExtent is the side of the icon square in a button height tall.
 func ButtonIconExtent(height float32) float32 {
 	return max(0, min(float32(ButtonIconSize), height-ButtonIconInset))

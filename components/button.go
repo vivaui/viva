@@ -333,7 +333,7 @@ func (row ButtonRow) Paint(actions ...ButtonAction) {
 	}
 	gaps := row.theme.Metrics.GapItem * float32(len(actions)-1)
 	fitted := func(action ButtonAction) float32 {
-		return row.button(gfx.ID{}, area).SizeToFit(action.Label).BoundsWidth()
+		return max(row.button(gfx.ID{}, area).SizeToFit(action.Label).BoundsWidth(), style.DialogButtonMinWidth)
 	}
 	var labels float32
 	for _, action := range actions {
