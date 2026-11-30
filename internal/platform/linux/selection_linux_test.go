@@ -4,6 +4,8 @@ package linux
 
 import (
 	"bytes"
+	"slices"
+	"strings"
 	"testing"
 	"unsafe"
 )
@@ -112,8 +114,13 @@ func TestAClipboardFileListIsOfferedAsURIsAndNames(t *testing.T) {
 	if got := string(request(15).data); got != "file:///tmp/a%20b.txt\r\nfile:///tmp/%E4%B8%AD.txt\r\n" {
 		t.Fatalf("text/uri-list = %q", got)
 	}
-	if got := string(request(16).data); got != "copy\nfile:///tmp/a%20b.txt\r\nfile:///tmp/%E4%B8%AD.txt\r\n" {
-		t.Fatalf("gnome-copied-files = %q", got)
+	// Nautilus, Nemo and Caja split this target on "\n" alone and open every
+	// line after the first as a URI, so an empty line (a trailing newline) or a
+	// carriage return is a file they cannot name: the paste fails with
+	// "Error getting info for unknown".
+	lines := strings.Split(string(request(16).data), "\n")
+	if want := []string{"copy", "file:///tmp/a%20b.txt", "file:///tmp/%E4%B8%AD.txt"}; !slices.Equal(lines, want) {
+		t.Fatalf("gnome-copied-files lines = %q, want %q", lines, want)
 	}
 	if got := string(request(11).data); got != "a b.txt\n中.txt" {
 		t.Fatalf("UTF8_STRING = %q", got)

@@ -210,8 +210,7 @@ func (win *window) handleSelectionRequest(request *xcbSelectionRequestEvent) err
 			}
 		case win.gnomeFilesAtom:
 			if request.Selection == win.clipboardAtom && len(win.clipboardFiles) > 0 {
-				list := append([]byte("copy\n"), platform.FileURIList(win.clipboardFiles)...)
-				if win.writeSelection(request.Requestor, property, request.Target, list) {
+				if win.writeSelection(request.Requestor, property, request.Target, platform.GnomeCopiedFiles(win.clipboardFiles)) {
 					notify.Property = property
 				}
 			}
