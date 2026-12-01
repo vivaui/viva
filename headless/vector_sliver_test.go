@@ -20,7 +20,7 @@ func TestVectorSliverCoverageStaysLocal(t *testing.T) {
 	if !rendererAvailable {
 		t.Skip("native screenshots need the platform headless renderer")
 	}
-	r := newRenderer()
+	r := newRenderer(app.Config{})
 	defer r.close()
 	faces := [][3]gfx.Point{
 		{{X: 830.1327, Y: 356.20184}, {X: 831.76605, Y: 354.5925}, {X: 832.00903, Y: 354.35315}},
@@ -63,7 +63,7 @@ func TestVectorSliverSharedEdgesAndGradients(t *testing.T) {
 	if !rendererAvailable {
 		t.Skip("native screenshots need the platform headless renderer")
 	}
-	r := newRenderer()
+	r := newRenderer(app.Config{})
 	defer r.close()
 	for _, scale := range []float64{1, 1.1, 1.25, 1.3, 1.5, 1.75, 2, 2.5, 3} {
 		for _, offset := range []gfx.Point{{X: 0, Y: 0}, {X: 401.13, Y: 211.29}, {X: -20.25, Y: -20.25}} {
@@ -131,7 +131,7 @@ func TestVectorInvalidFacesStayEmpty(t *testing.T) {
 		// one outright, so nothing reaches the rasterizer to be tested.
 		t.Skip("the Vulkan backend rejects invalid primitives instead of drawing nothing")
 	}
-	r := newRenderer()
+	r := newRenderer(app.Config{})
 	defer r.close()
 	for _, points := range [][3]gfx.Point{
 		{{X: 4, Y: 4}, {X: 4, Y: 4}, {X: 4, Y: 4}},
@@ -166,7 +166,7 @@ func TestVectorSliverMasksAndClipping(t *testing.T) {
 		// Out-of-range edge masks are a validation error there, not a no-op.
 		t.Skip("the Vulkan backend rejects edge masks above 7")
 	}
-	r := newRenderer()
+	r := newRenderer(app.Config{})
 	defer r.close()
 	for _, scale := range []float64{1, 1.5, 3} {
 		for _, mask := range []uint8{0, 1, 2, 3, 4, 5, 6, 7, 8, 15, 255} {
@@ -213,7 +213,7 @@ func BenchmarkVectorFrame(b *testing.B) {
 	for _, mask := range []uint8{1, 7} {
 		for _, height := range []float32{0.01, 20} {
 			b.Run(fmt.Sprintf("mask%d/height%g", mask, height), func(b *testing.B) {
-				r := newRenderer()
+				r := newRenderer(app.Config{})
 				defer r.close()
 				snapshot := app.Snapshot{Width: 640, Height: 480, Clear: app.Color{Alpha: 1}}
 				for i := 0; i < 256; i++ {

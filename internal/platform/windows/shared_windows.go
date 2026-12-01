@@ -178,7 +178,7 @@ func (renderer *renderer) openShared(label platform.TextLabel) (*sharedTexture, 
 // quad shader, narrowed to its scissor. If the latest slot's keyed mutex times
 // out, it falls back to the last valid slot drawn by this label to avoid a
 // blank-frame flicker.
-func (renderer *renderer) drawSharedTexture(label *labelTexture, scale float32, width, height int, frame *frameConstants, current *scissorRect) {
+func (renderer *renderer) drawSharedTexture(label *labelTexture, scale float32, width, height int, frame *frameConstants, current *scissorRect) error {
 	l := label.label
 	if label.picture != nil || label.view != 0 || label.texture != 0 {
 		// A slot that showed text or a bitmap before keeps nothing of it.
@@ -189,25 +189,28 @@ func (renderer *renderer) drawSharedTexture(label *labelTexture, scale float32, 
 		entry = renderer.acquireShared(renderer.shared[label.lastSharedID])
 	}
 	if entry == nil {
-		return
+		return nil
 	}
 	label.lastSharedID = entry.id
 	scissor, visible := labelScissor(l, scale, width, height)
 	if !visible {
-		return
+		return nil
 	}
 	x, y := platform.DevicePosition(l.X, 0, scale), platform.DevicePosition(l.Y, 0, scale)
 	w, h := platform.DeviceExtent(l.X, l.Width, scale), platform.DeviceExtent(l.Y, l.Height, scale)
 	frame.Bounds = [4]float32{float32(x) / scale, float32(y) / scale, float32(w) / scale, float32(h) / scale}
 	frame.TextShape = [4]float32{l.Width, l.Height, l.ImageRadius, l.ImageFade}
 	frame.TextMode = 0
-	comCall6(renderer.context, 48, renderer.constants, 0, 0, uintptr(unsafe.Pointer(frame)), 0, 0)
+	if err := renderer.writeFrame(frame); err != nil {
+		return err
+	}
 	if scissor != *current {
 		renderer.setScissor(scissor)
 		*current = scissor
 	}
 	comCall3(renderer.context, 8, 1, 1, uintptr(unsafe.Pointer(&entry.view)))
 	comCall2(renderer.context, 13, 6, 0)
+	return nil
 }
 
 // releaseShared releases the keyed mutexes the frame read, its draws issued:

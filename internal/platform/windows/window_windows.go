@@ -424,6 +424,7 @@ func (application *windowsApplication) OpenWindow(config platform.Config) (platf
 		}
 	}
 	state.configureBackdropRenderer()
+	state.renderer.lowMemoryUploads = config.D3D11LowMemoryUploads
 	if err := state.renderer.initialize(state.window, config.ClearColor); err != nil {
 		destroyWindow.Call(state.window)
 		return nil, err

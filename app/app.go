@@ -115,6 +115,12 @@ type Config struct {
 	// Without one, a WindowPanel is centered on the screen.
 	Anchor     StatusAnchor
 	ClearColor Color
+	// D3D11LowMemoryUploads uses a reusable upload buffer for rectangles and
+	// maps drawing constants and mutable label textures. This can reduce the
+	// private working set on some Windows graphics drivers. The default uses
+	// UpdateSubresource. Windows reads this option when the window opens.
+	// Other platforms ignore it.
+	D3D11LowMemoryUploads bool
 	// Transparent composites the window over the desktop: the part of the canvas
 	// left at ClearColor's alpha shows what is behind the window. It makes a
 	// ClearColor of zero mean fully transparent instead of the default fill, and

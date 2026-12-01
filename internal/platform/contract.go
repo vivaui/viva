@@ -52,6 +52,8 @@ type Config struct {
 	TitlebarHeight    float32
 	TrafficLightScale float32
 	ClearColor        Color
+	// D3D11LowMemoryUploads selects the Windows renderer's upload path at creation.
+	D3D11LowMemoryUploads bool
 	// Transparent asks for a window composited over the desktop: ClearColor's
 	// alpha is what shows what is behind it. Adapters that cannot composite
 	// ignore it, and app.Config only sets it where they report the capability.

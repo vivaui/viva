@@ -30,7 +30,7 @@ const defaultScale = 2
 
 const rendererAvailable = true
 
-func newRenderer() *renderer { return &renderer{} }
+func newRenderer(app.Config) *renderer { return &renderer{} }
 
 func (r *renderer) close() {
 	if r.offscreen != nil {
