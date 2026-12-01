@@ -9,6 +9,7 @@ import "github.com/vivaui/viva/gfx"
 type Pointer struct {
 	hovered      gfx.ID
 	hoveredRole  gfx.Role
+	disabled     gfx.ID
 	pressed      gfx.ID
 	target       gfx.ID
 	button       gfx.PointerButton
@@ -20,6 +21,13 @@ func (p *Pointer) SetHovered(target gfx.ID) { p.hovered = target }
 
 // SetHoveredRole records the role of the hovered hit.
 func (p *Pointer) SetHoveredRole(role gfx.Role) { p.hoveredRole = role }
+
+// SetHoveredDisabled records the disabled hit under the pointer, or zero. It is
+// never a press target: it exists so the control can still be described.
+func (p *Pointer) SetHoveredDisabled(target gfx.ID) { p.disabled = target }
+
+// HoveredDisabled returns the disabled hit under the pointer.
+func (p *Pointer) HoveredDisabled() gfx.ID { return p.disabled }
 
 // Hovered returns the hit under the pointer.
 func (p *Pointer) Hovered() gfx.ID { return p.hovered }
@@ -79,6 +87,7 @@ func (p *Pointer) Up() { p.reset() }
 func (p *Pointer) Exit() {
 	p.reset()
 	p.hovered = gfx.ID{}
+	p.disabled = gfx.ID{}
 }
 
 func (p *Pointer) reset() {

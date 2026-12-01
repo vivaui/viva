@@ -132,3 +132,44 @@ func TestFullscreenProtocolUsesMonitorBoundsAndRestores(t *testing.T) {
 		t.Fatalf("invalid fullscreen command: %s", reply)
 	}
 }
+
+func TestApplicationFullscreenAllMonitorsCoversTheListedDisplays(t *testing.T) {
+	host := newApplicationSession(Options{ReferenceText: true})
+	var window *app.Window
+	app.UseApplicationRunner(func(start func(app.Host) error) error { return start(host) })
+	defer app.UseApplicationRunner(nil)
+	err := app.RunApplication(func(application *app.Application) error {
+		var err error
+		window, err = application.OpenWindow(app.Config{Title: "span", Width: 500, Height: 300}, nil)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.closeAll()
+	driver := host.windows[1].session.driver
+	scale := driver.Monitors()[0].Scale
+	if err := driver.SetMonitors([]app.Monitor{
+		{Width: 1920, Height: 1080, Scale: scale, Primary: true},
+		{X: 1920, Width: 1280, Height: 1024, Scale: scale},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	monitors, err := window.Monitors()
+	if err != nil || len(monitors) != 2 || !monitors[0].Primary {
+		t.Fatalf("window.Monitors = %+v, %v", monitors, err)
+	}
+	if err := window.SetFullscreenAllMonitors(true); err != nil {
+		t.Fatal(err)
+	}
+	if window.Fullscreen() {
+		t.Fatal("the request ran off the driver thread")
+	}
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	frame, _ := window.Frame()
+	if !window.Fullscreen() || frame.Width != float32(1920+1280)/scale || frame.Height != float32(1080)/scale {
+		t.Fatalf("spanning window = %v, %+v", window.Fullscreen(), frame)
+	}
+}

@@ -60,8 +60,8 @@ func TestInputFocusFromThePointerAndTheKeyboardTurnsTheBorder(t *testing.T) {
 			if len(focused.Rectangles()) != len(idle.Rectangles()) {
 				t.Fatalf("focus painted %d rectangles, want the %d of a resting field", len(focused.Rectangles()), len(idle.Rectangles()))
 			}
-			if focused.Rectangles()[0].Color != theme.Primary {
-				t.Fatalf("focused border = %+v, want the accent color %+v", focused.Rectangles()[0].Color, theme.Primary)
+			if focused.Rectangles()[0].Color != theme.Ring {
+				t.Fatalf("focused border = %+v, want the ring color %+v", focused.Rectangles()[0].Color, theme.Ring)
 			}
 		})
 	}

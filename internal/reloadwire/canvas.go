@@ -17,19 +17,20 @@ func CaptureCanvas(canvas *gfx.Canvas) CanvasSnapshot {
 		hitTexts[index], _ = canvas.HitText(&hits[index])
 	}
 	return CanvasSnapshot{
-		Rectangles:   append([]gfx.Rectangle(nil), canvas.Rectangles()...),
-		Triangles:    append([]gfx.Triangle(nil), canvas.Triangles()...),
-		Shadows:      append([]gfx.Shadow(nil), canvas.Shadows()...),
-		Images:       append([]gfx.Image(nil), canvas.Images()...),
-		Texts:        append([]gfx.Text(nil), canvas.Texts()...),
-		Runs:         append([]gfx.TextRun(nil), canvas.AllTextRuns()...),
-		Hits:         append([]gfx.Hit(nil), hits...),
-		HitTexts:     hitTexts,
-		TrappedScope: canvas.TrappedFocusScope(),
-		EscapeTarget: canvas.EscapeTarget(),
-		InitialFocus: canvas.InitialFocus(),
-		Animating:    canvas.Animating(),
-		FrameDelayMs: delayMs,
+		Rectangles:          append([]gfx.Rectangle(nil), canvas.Rectangles()...),
+		Triangles:           append([]gfx.Triangle(nil), canvas.Triangles()...),
+		Shadows:             append([]gfx.Shadow(nil), canvas.Shadows()...),
+		Images:              append([]gfx.Image(nil), canvas.Images()...),
+		Texts:               append([]gfx.Text(nil), canvas.Texts()...),
+		Runs:                append([]gfx.TextRun(nil), canvas.AllTextRuns()...),
+		Hits:                append([]gfx.Hit(nil), hits...),
+		HitTexts:            hitTexts,
+		TrappedScope:        canvas.TrappedFocusScope(),
+		EscapeTarget:        canvas.EscapeTarget(),
+		InitialFocus:        canvas.InitialFocus(),
+		InitialFocusVisible: canvas.InitialFocusVisible(),
+		Animating:           canvas.Animating(),
+		FrameDelayMs:        delayMs,
 	}
 }
 
@@ -119,6 +120,7 @@ func ApplyCanvas(canvas *gfx.Canvas, snapshot CanvasSnapshot) {
 			if index < len(snapshot.HitTexts) {
 				text = snapshot.HitTexts[index]
 			}
+			first := len(canvas.Hits())
 			canvas.HitWithOptions(hit.ID, hit.Bounds, hit.Label, gfx.HitOptions{
 				Role: hit.Role, Value: hit.Value, Hint: hit.Hint, Disabled: hit.Disabled,
 				Checked: hit.Checked, Selected: hit.Selected, Expanded: hit.Expanded,
@@ -126,6 +128,9 @@ func ApplyCanvas(canvas *gfx.Canvas, snapshot CanvasSnapshot) {
 				TextBounds: text.Bounds, TextSize: text.Size, TextColor: text.Color, TextWeight: text.Weight,
 				Placement: text.Placement,
 			})
+			if hits := canvas.Hits(); !hit.DialogFooter.IsZero() && len(hits) > first {
+				hits[first].DialogFooter = hit.DialogFooter
+			}
 		}
 		if !hit.Scope.IsZero() {
 			canvas.PopFocusScope()
@@ -136,7 +141,7 @@ func ApplyCanvas(canvas *gfx.Canvas, snapshot CanvasSnapshot) {
 	}
 	canvas.TrapFocus(snapshot.TrappedScope)
 	canvas.SetEscapeTarget(snapshot.EscapeTarget)
-	canvas.SetInitialFocus(snapshot.InitialFocus)
+	canvas.SetInitialFocusWithVisibility(snapshot.InitialFocus, snapshot.InitialFocusVisible)
 	if snapshot.Animating {
 		canvas.RequestFrame()
 	} else if snapshot.FrameDelayMs > 0 {

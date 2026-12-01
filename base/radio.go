@@ -38,7 +38,7 @@ func radio[T comparable](c C, ID gfx.ID, Value *T, option T, Label string) Box {
 	ring.Alpha *= 0.5
 	b.Height(m.ControlHeight).Gap(m.GapItem).Children(func() {
 		Row(c).Width(16).Height(16).Shrink(0).Radius(8).Border(1, border).Background(fill).
-			Items(Center).Justify(Center).StateFrom(b).Focus(Look{}.Border(th.Ring).Ring(3, ring)).
+			Items(Center).Justify(Center).StateFrom(b).Focus(Look{}.Border(th.Ring).Ring(m.FocusRing(), ring)).
 			Children(func() {
 				if chosen {
 					Row(c).Width(8).Height(8).Radius(4).Background(th.PrimaryForeground)

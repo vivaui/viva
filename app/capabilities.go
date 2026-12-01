@@ -73,6 +73,11 @@ const (
 	// program with administrator rights after the system's consent prompt.
 	// Only Windows has one.
 	CapabilityElevatedLaunch
+	// CapabilityClipboardSensitive means SetSensitiveClipboardText can mark
+	// copied text for exclusion from clipboard history, cloud sync and clipboard
+	// managers, and clear it again by clipboard sequence or ownership without
+	// reading the plaintext back.
+	CapabilityClipboardSensitive
 )
 
 // Capabilities is a set of platform integrations.

@@ -126,7 +126,7 @@ func TestCalendarFocusedDayUsesRingAndPreservesTypedSemantics(t *testing.T) {
 	calendar.Paint()
 
 	focusedBounds := calendar.DayBounds(5)
-	wantRingBounds := gfx.Rect{X: focusedBounds.X - 3, Y: focusedBounds.Y - 3, Width: 34, Height: 34}
+	wantRingBounds := expand(focusedBounds, theme.Metrics.FocusRing())
 	foundRing := false
 	for _, rectangle := range canvas.Rectangles() {
 		if rectangle.Bounds == wantRingBounds {

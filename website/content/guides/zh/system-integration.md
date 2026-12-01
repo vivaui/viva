@@ -9,7 +9,7 @@ group: guides
 
 | 能力 | 函数 |
 | --- | --- |
-| 剪贴板文本 | `app.ClipboardText`、`app.SetClipboardText` |
+| 剪贴板文本 | `app.ClipboardText`、`app.SetClipboardText`、`app.SetSensitiveClipboardText` |
 | 文件对话框 | `app.OpenFiles`、`app.OpenDirectory`、`app.SaveFile` |
 | 打开 URL | `app.OpenURL` |
 | 用默认应用打开本地文档(绝不运行程序) | `app.OpenPath` |

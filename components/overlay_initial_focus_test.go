@@ -29,7 +29,7 @@ func TestSheetDrawerAndAlertDialogSetInitialFocus(t *testing.T) {
 	BeginAlertDialog(&alertCanvas, gfx.LightTheme(), gfx.Rect{Width: 800, Height: 600}, AlertDialogOptions{
 		Scope: gfx.Item(7), ActionID: gfx.Item(8), CancelID: gfx.Item(9), InitialFocusID: gfx.Item(8),
 	}).Paint("Title", "Description", "Delete", "Cancel")
-	if alertCanvas.InitialFocus() != gfx.Item(8) {
-		t.Fatalf("alert initial focus = %v", alertCanvas.InitialFocus())
+	if alertCanvas.InitialFocus() != gfx.Item(8) || !alertCanvas.InitialFocusVisible() {
+		t.Fatalf("alert initial focus = %v, visible %v", alertCanvas.InitialFocus(), alertCanvas.InitialFocusVisible())
 	}
 }

@@ -66,6 +66,25 @@ The headless application's `Window.SetFullscreen` queues work for the driver's
 next pump, without a worker or polling. Its command protocol also provides
 `fullscreen on|off` and `fullscreenmonitor x y width height`.
 
+### Fullscreen across every monitor
+
+`window.Monitors()` lists the displays in device pixels of the virtual screen
+(`app.Monitor`: position, size, `Scale`, `Primary`). The primary display is first
+and sits at the origin; one left of or above it has a negative `X` or `Y`.
+`window.SetFullscreenAllMonitors(true)` makes the window fullscreen over the box
+around all of them, as a remote desktop that shows several displays as one
+picture needs. A fullscreen window changes between one monitor and all of them
+with `SetFullscreenAllMonitors(true)` and `SetFullscreen(true)` without leaving
+fullscreen or repeating `OnFullscreen`; `SetFullscreenAllMonitors(false)` leaves it
+like `SetFullscreen(false)`. A host that cannot span returns an error wrapping
+`app.ErrUnsupported` and leaves the window as it was: a Wayland compositor places
+windows itself, and macOS clips a window to one display while System Settings'
+"Displays have separate Spaces" is on.
+
+For tests, `Driver.SetMonitors([]app.Monitor)` defines the displays and
+`Driver.SetFullscreenAllMonitors(bool)` covers them; the headless command
+protocol provides `monitors x y w h [x y w h ...]` and `fullscreen all`.
+
 ## Changing the content size
 
 Call `window.SetSize(width, height)` to ask the window manager for a new content

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/style"
 )
 
 func TestDialogPaintsCenteredModalLayerAndTypedActions(t *testing.T) {
@@ -165,6 +166,7 @@ func TestDialogActionsFitTheirLabelsAndSitAtTheFooterCorner(t *testing.T) {
 	}
 	for index, label := range []string{"Cancel", "Add Host"} {
 		want := BeginButton(canvas, theme, gfx.ID{}, layout.Footer).SizeToFit(label).BoundsWidth()
+		want = max(want, style.DialogButtonMinWidth)
 		if got := hits[index].Bounds.Width; got != want {
 			t.Errorf("%q button is %v wide, want %v: just its label and padding", label, got, want)
 		}
@@ -197,6 +199,7 @@ func TestDialogActionsFollowTheLabelAcrossLanguagesAndDensities(t *testing.T) {
 			}
 			for index, hit := range hits {
 				want := BeginButton(canvas, theme, gfx.ID{}, layout.Footer).SizeToFit(labels[index]).BoundsWidth()
+				want = max(want, style.DialogButtonMinWidth)
 				if hit.Bounds.Width != want {
 					t.Errorf("density %v, %q: width %v, want %v", density, labels[index], hit.Bounds.Width, want)
 				}
@@ -234,6 +237,9 @@ func TestDialogActionsVariantsDisabledAndDisabledDialogs(t *testing.T) {
 	hits := actionHits(canvas, 31, 32)
 	if hits[0].Disabled || !hits[1].Disabled {
 		t.Errorf("per-action Disabled not honored: %+v", hits)
+	}
+	if hits[0].DialogFooter != hits[0].ID || !hits[1].DialogFooter.IsZero() {
+		t.Errorf("footer navigation includes the wrong buttons: %+v", hits)
 	}
 	canvas, _ = footerActions(t, gfx.DarkTheme(), true, 460, ButtonAction{ID: gfx.Item(31), Label: "Cancel"}, ButtonAction{ID: gfx.Item(32), Label: "OK"})
 	for _, hit := range actionHits(canvas, 31, 32) {

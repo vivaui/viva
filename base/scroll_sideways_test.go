@@ -258,12 +258,15 @@ func TestDraggingAScrollbarMovesTheArea(t *testing.T) {
 		t.Errorf("a move after the release was taken, or moved the area from %v to %v", before, state.Offset)
 	}
 
-	// A press at the bottom of the bar, below the thumb, brings the thumb there: the end.
+	// A press at the bottom of the bar, below the thumb, pages towards the pointer:
+	// one page for the press, and the thumb at the pointer for its paging.
 	p.paint(canvas, gfx.Size{})
+	before = state.Offset
 	p.pointer(canvas, vertical, gfx.PointerDown, x, geometry.VerticalTrack.Y+geometry.VerticalTrack.Height-1)
 	p.pointer(canvas, vertical, gfx.PointerUp, x, geometry.VerticalTrack.Y+geometry.VerticalTrack.Height-1)
-	if state.Offset != state.Max() {
-		t.Errorf("a press at the bottom of the bar moved the area to %v, want its end %v", state.Offset, state.Max())
+	target := geometry.VerticalOffsetForThumb(geometry.VerticalTrack.Y + geometry.VerticalTrack.Height - 1)
+	if want := min(before+state.Viewport, target); !near(state.Offset, want) {
+		t.Errorf("a press at the bottom of the bar paged to %v, want %v", state.Offset, want)
 	}
 
 	// The horizontal bar moves the area across, from where its thumb was taken.
@@ -276,8 +279,8 @@ func TestDraggingAScrollbarMovesTheArea(t *testing.T) {
 	if want := geometry.HorizontalOffsetForThumb(thumb.X + 30); !near(state.OffsetX, want) || want <= 0 {
 		t.Errorf("dragged 30 right the area is at %v across, want %v", state.OffsetX, want)
 	}
-	if state.Offset != state.Max() {
-		t.Errorf("dragging across moved the area down too, to %v", state.Offset)
+	if got, want := state.Offset, min(before+state.Viewport, target); !near(got, want) {
+		t.Errorf("dragging across moved the area down to %v, want %v", got, want)
 	}
 }
 

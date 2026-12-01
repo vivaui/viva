@@ -55,7 +55,11 @@ import (
 //	maximize on|off           report the window as maximized or restored, as the window
 //	                          manager would, and call OnMaximize
 //	fullscreen on|off         enter/leave a simulated native fullscreen window
+//	fullscreen all            enter fullscreen across every monitor monitors defines
 //	fullscreenmonitor x y w h full monitor bounds in logical pixels
+//	monitors X Y W H [X Y W H ...]
+//	                          the simulated displays in device pixels, the first the primary
+//	                          at 0 0; the driver's display scale is every display's scale
 //	wait MS                    advance the animation clock
 //	settle [MS]                apply background work until quiet for MS (default 100)
 //	waitfor "text" [MS]        wait up to MS (default 5000) real ms for text on screen;
@@ -443,9 +447,28 @@ func execute(session *Session, line string) (reply string, quit bool) {
 			return finish(session.driver.SetFullscreen(true), "")
 		case "off":
 			return finish(session.driver.SetFullscreen(false), "")
+		case "all":
+			return finish(session.driver.SetFullscreenAllMonitors(true), "")
 		default:
-			return finish(fmt.Errorf("fullscreen takes on or off"), "")
+			return finish(fmt.Errorf("fullscreen takes on, off or all"), "")
 		}
+	case "monitors":
+		if len(arguments) == 0 || len(arguments)%4 != 0 {
+			return finish(fmt.Errorf("monitors takes X Y W H for each display"), "")
+		}
+		values, err := numbers(len(arguments))
+		if err != nil {
+			return finish(err, "")
+		}
+		scale := session.options.Scale
+		monitors := make([]app.Monitor, 0, len(values)/4)
+		for index := 0; index < len(values); index += 4 {
+			monitors = append(monitors, app.Monitor{
+				X: int(values[index]), Y: int(values[index+1]), Width: int(values[index+2]), Height: int(values[index+3]),
+				Scale: float32(scale), Primary: index == 0,
+			})
+		}
+		return finish(session.driver.SetMonitors(monitors), "")
 	case "fullscreenmonitor":
 		bounds, err := numbers(4)
 		if err != nil {

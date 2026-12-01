@@ -9,7 +9,7 @@ The `app` package exposes a small, synchronous set of system integrations. An op
 
 | Capability | Functions |
 | --- | --- |
-| Clipboard text | `app.ClipboardText`, `app.SetClipboardText` |
+| Clipboard text | `app.ClipboardText`, `app.SetClipboardText`, `app.SetSensitiveClipboardText` |
 | File dialogs | `app.OpenFiles`, `app.OpenDirectory`, `app.SaveFile` |
 | Open a URL | `app.OpenURL` |
 | Open a local document in its default application (never a program) | `app.OpenPath` |

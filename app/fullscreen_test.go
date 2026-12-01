@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/platform"
 )
 
 type fullscreenTestControl struct {
@@ -105,5 +106,61 @@ func BenchmarkWindowFullscreen(b *testing.B) {
 		if !window.Fullscreen() {
 			b.Fatal("lost fullscreen")
 		}
+	}
+}
+
+type monitorTestControl struct {
+	fullscreenTestControl
+	listed   []platform.Monitor
+	err      error
+	requests []bool
+}
+
+func (control *monitorTestControl) Monitors() ([]platform.Monitor, error) {
+	return control.listed, control.err
+}
+
+func (control *monitorTestControl) SetFullscreenAllMonitors(fullscreen bool) error {
+	control.requests = append(control.requests, fullscreen)
+	return control.err
+}
+
+func TestWindowMonitorsAndFullscreenAllMonitors(t *testing.T) {
+	control := &monitorTestControl{listed: []platform.Monitor{
+		{Width: 1920, Height: 1080, Scale: 2, Primary: true},
+		{X: 1920, Width: 1280, Height: 1024, Scale: 1},
+	}}
+	for name, host := range map[string]WindowControl{"direct": control, "native": resultWindow{WindowControl: control}} {
+		window := &Window{control: host}
+		monitors, err := window.Monitors()
+		if err != nil || len(monitors) != 2 || !monitors[0].Primary || monitors[1].X != 1920 || monitors[0].Scale != 2 {
+			t.Fatalf("%s: monitors = %+v, %v", name, monitors, err)
+		}
+		if err := window.SetFullscreenAllMonitors(true); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if len(control.requests) != 2 || !control.requests[0] || !control.requests[1] {
+		t.Fatalf("requests = %v", control.requests)
+	}
+
+	// A host that cannot span says so as ErrUnsupported and may still list.
+	control.err = platform.ErrFullscreenAllMonitorsUnsupported
+	window := &Window{control: control}
+	if err := window.SetFullscreenAllMonitors(true); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("a host that cannot span: %v", err)
+	}
+	if _, err := (&Window{control: &fakeWindow{}}).Monitors(); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("a host that cannot list: %v", err)
+	}
+	if err := (&Window{control: &fakeWindow{}}).SetFullscreenAllMonitors(true); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("a host without the control: %v", err)
+	}
+	window.closed.Store(true)
+	if _, err := window.Monitors(); err == nil {
+		t.Fatal("a closed window listed monitors")
+	}
+	if err := window.SetFullscreenAllMonitors(true); err == nil {
+		t.Fatal("a closed window accepted fullscreen")
 	}
 }

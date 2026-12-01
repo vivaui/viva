@@ -916,10 +916,10 @@ int main(void) {
         [view beginComposition];
         view->fakeMarkedMode = 7;
         [view keyDown:escape];
-        assert(view->editEvents == edits + 2);
+        // The emptied mark still left a composition, so it is committed.
+        assert(view->editEvents == edits + 3);
         assert(view->cancelEvents == cancels);
-        assert(view->lastKind == VIVA_TEXT_SET_MARKED);
-        assert([view->lastText length] == 0);
+        assert(view->lastKind == VIVA_TEXT_UNMARK);
 
         edits = view->editEvents;
         cancels = view->cancelEvents;
@@ -943,10 +943,9 @@ int main(void) {
         [view beginComposition];
         view->fakeMarkedMode = 6;
         [view keyDown:escape];
-        assert(view->editEvents == edits + 2);
+        assert(view->editEvents == edits + 3);
         assert(view->cancelEvents == cancels + 1);
-        assert(view->lastKind == VIVA_TEXT_SET_MARKED);
-        assert([view->lastText length] == 0);
+        assert(view->lastKind == VIVA_TEXT_UNMARK);
 
         edits = view->editEvents;
         cancels = view->cancelEvents;
@@ -988,14 +987,23 @@ int main(void) {
 
         // Outside an Escape interpretation an empty mark and an empty insert
         // stay ordinary text events rather than being inferred as cancellation.
+        // An empty mark that leaves a composition open commits it: AppKit has
+        // no other end, and an open one would keep the input method's keys.
         edits = view->editEvents;
         cancels = view->cancelEvents;
         view->fakeMarkedMode = 0;
         [view beginComposition];
         [view setMarkedText:@"" selectedRange:NSMakeRange(0, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
-        assert(view->editEvents == edits + 1);
+        assert(view->editEvents == edits + 2);
         assert(view->cancelEvents == cancels);
+        assert(view->lastKind == VIVA_TEXT_UNMARK);
+        // With nothing marked an empty mark is only the text event.
+        edits = view->editEvents;
+        [view endComposition];
+        [view setMarkedText:@"" selectedRange:NSMakeRange(0, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+        assert(view->editEvents == edits + 1);
         assert(view->lastKind == VIVA_TEXT_SET_MARKED);
+        [view beginComposition];
         [view insertText:@"" replacementRange:NSMakeRange(NSNotFound, 0)];
         assert(view->editEvents == edits + 2);
         assert(view->cancelEvents == cancels);

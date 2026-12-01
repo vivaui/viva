@@ -410,6 +410,8 @@ type motionState struct {
 	// frame; zero means none.
 	wake   time.Duration
 	reduce bool
+	// inactive is set while the window is not the active one.
+	inactive bool
 	// presences are the overlays that are open or still leaving, and open the
 	// groups the current paint pass has begun and not yet ended (presence.go).
 	presences []presenceEntry
@@ -601,6 +603,20 @@ func (canvas *Canvas) Now() time.Duration {
 // the operating system's reduced-motion accessibility preference.
 func (canvas *Canvas) SetReduceMotion(reduce bool) {
 	canvas.motion.reduce = reduce
+}
+
+// SetWindowActive records whether the window the canvas paints is the active
+// one. A canvas is active until its runtime says otherwise, so a static preview
+// or a test needs no call.
+func (canvas *Canvas) SetWindowActive(active bool) {
+	canvas.motion.inactive = !active
+}
+
+// WindowActive reports whether the window is the active one. Something that
+// turns over on its own, like a text caret, rests while it is not, so a window
+// in the background asks for no frames.
+func (canvas *Canvas) WindowActive() bool {
+	return !canvas.motion.inactive
 }
 
 // ReduceMotion reports whether transitions are suppressed.

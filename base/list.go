@@ -1118,7 +1118,7 @@ func (in *listInternals) declareRow(c C, s *ListState, i int, Box Box, row func(
 // clickRow chooses row as a click with info does.
 func (s *ListState) clickRow(p *Page, row int, info gfx.ClickInfo) {
 	epoch := p.epoch
-	if info.Clicks >= 2 {
+	if info.DoubleClick() {
 		s.submit(row, epoch)
 	}
 	switch {

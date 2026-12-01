@@ -50,8 +50,18 @@ type ScrollState struct {
 	touching bool
 	pullAt   time.Duration
 
-	ID         gfx.ID         // the area's identity, which its scrollbars are named under
-	grab       float32        // where along the thumb being dragged the pointer holds it
+	ID   gfx.ID  // the area's identity, which its scrollbars are named under
+	grab float32 // where along the thumb being dragged the pointer holds it
+	// track is the direction a held press on the bar's track pages: -1 towards the
+	// start, +1 towards the end, and zero when no track press is held. trackAt is
+	// when the last page was taken, trackPages how many this press has taken, and
+	// trackSeen the pointer's place along the track, which a frame that delivers no
+	// pointer event still reads.
+	track      int8
+	trackBar   gfx.ID // the bar whose track the press holds, so the other bar leaves it alone
+	trackAt    time.Duration
+	trackPages int
+	trackSeen  float32
 	follow     bool           // Box.Follow: keep the area at its end while the user has not left it
 	detached   bool           // follow is set and the user scrolled up
 	toEnd      bool           // ScrollToEnd was called and no layout has honored it yet
@@ -135,8 +145,14 @@ func (s *ScrollState) Max() float32 { return max(s.Content-s.Viewport, 0) }
 // MaxX is how far a Sideways area can scroll left; zero for any other area.
 func (s *ScrollState) MaxX() float32 { return max(s.ContentWidth-s.ViewportWidth, 0) }
 
-// Dragging reports whether the pointer is dragging one of the area's bars.
-func (s *ScrollState) Dragging() bool { return s.dragging }
+// Dragging reports whether the pointer holds one of the area's bars: dragging its
+// thumb, or paging by holding its track.
+func (s *ScrollState) Dragging() bool { return s.dragging || s.track != 0 }
+
+// endTrack lets a held press on a bar's track go.
+func (s *ScrollState) endTrack() {
+	s.track, s.trackBar, s.trackAt, s.trackPages, s.trackSeen = 0, gfx.ID{}, 0, 0, 0
+}
 
 // AtEnd reports whether the area shows its last row, as of the last layout.
 func (s *ScrollState) AtEnd() bool { return s.Offset >= s.Max()-0.5 }

@@ -55,23 +55,31 @@ func TestCaretBlinkAlternatesAndAsksForTheTurnover(t *testing.T) {
 	}
 }
 
-// A window left alone must not keep asking for frames: after the span the caret
-// stays lit and the canvas comes to rest.
-func TestCaretBlinkRestsAndStopsAsking(t *testing.T) {
+// A focused caret keeps blinking however long it is left alone, as a platform
+// text field's does.
+func TestCaretBlinkNeverGivesUpWhileActive(t *testing.T) {
 	frames := newCaretFrames()
-	start := time.Duration(0)
-	frames.at(start, 3)
+	frames.at(0, 3)
+	at := time.Hour + CaretBlinkHalf + time.Millisecond
+	lit, _, scheduled := frames.at(at, 3)
+	if lit || !scheduled {
+		t.Fatalf("an hour later in the dark half: lit=%v scheduled=%v, want dark and a frame asked for", lit, scheduled)
+	}
+}
 
-	lit, next, scheduled := frames.at(start+CaretBlinkSpan+time.Hour, 3)
-	if !lit {
-		t.Fatal("the idle caret is dark; a window left alone must not blink")
+// A window in the background rests lit and asks for no frames; coming back
+// restarts the caret lit.
+func TestCaretBlinkRestsInAnInactiveWindow(t *testing.T) {
+	frames := newCaretFrames()
+	frames.at(0, 3)
+	frames.canvas.SetWindowActive(false)
+	lit, next, scheduled := frames.at(CaretBlinkHalf+time.Millisecond, 3)
+	if !lit || scheduled {
+		t.Fatalf("inactive window: lit=%v scheduled=%v (next %v), want lit and no frame", lit, scheduled, next)
 	}
-	if scheduled {
-		t.Fatalf("the idle caret still asks for a frame in %v", next)
-	}
-	// It stays at rest on the following frames too.
-	if _, _, scheduled := frames.at(start+CaretBlinkSpan+2*time.Hour, 3); scheduled {
-		t.Fatal("the idle caret asked for another frame")
+	frames.canvas.SetWindowActive(true)
+	if lit, _, scheduled := frames.at(5*CaretBlinkHalf, 3); !lit || !scheduled {
+		t.Fatalf("reactivated: lit=%v scheduled=%v, want lit and blinking again", lit, scheduled)
 	}
 }
 

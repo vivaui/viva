@@ -283,10 +283,11 @@ func (calendar Calendar) paintDay(bounds gfx.Rect, day CalendarDay) {
 func (calendar Calendar) paintFocus(bounds gfx.Rect) {
 	ring := calendar.theme.Ring
 	ring.Alpha *= 0.50
+	focus := calendar.theme.Metrics.FocusRing()
 	calendar.canvas.Rounded(gfx.Rect{
-		X: bounds.X - 3, Y: bounds.Y - 3,
-		Width: bounds.Width + 6, Height: bounds.Height + 6,
-	}, calendar.radius()+3, ring)
+		X: bounds.X - focus, Y: bounds.Y - focus,
+		Width: bounds.Width + 2*focus, Height: bounds.Height + 2*focus,
+	}, calendar.radius()+focus, ring)
 }
 
 func (calendar Calendar) radius() float32 {

@@ -2,6 +2,7 @@ package windows
 
 import (
 	"errors"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -27,13 +28,14 @@ const (
 	wmHideWindow = 32772
 	wmShowWindow = 32773
 
-	wmActivate    = 6
-	waInactive    = 0
-	wmContextMenu = 0x007b
-	ninSelect     = 0x0400
-	ninKeySelect  = 0x0401
-	ninPopupOpen  = 0x0406
-	ninPopupClose = 0x0407
+	wmActivate      = 6
+	waInactive      = 0
+	wmContextMenu   = 0x007b
+	wmLButtonDblClk = 0x0203
+	ninSelect       = 0x0400
+	ninKeySelect    = 0x0401
+	ninPopupOpen    = 0x0406
+	ninPopupClose   = 0x0407
 
 	notifySetVersion = 4
 	notifyVersion4   = 4
@@ -324,6 +326,38 @@ func newStatusHandle(icon platform.StatusIcon) (uintptr, error) {
 	return newIconHandle(icon.Scaled(int(size)))
 }
 
+// fillIconPixels converts straight RGBA pixels into top-down 32bpp BGRA for
+// CreateIconIndirect. Fully transparent pixels are zeroed so legacy AND/XOR
+// fallback rendering leaves the background untouched instead of inverting it.
+func fillIconPixels(dst, rgba []byte) {
+	for index := 0; index < len(dst); index += 4 {
+		if rgba[index+3] == 0 {
+			dst[index], dst[index+1], dst[index+2], dst[index+3] = 0, 0, 0, 0
+			continue
+		}
+		dst[index], dst[index+1], dst[index+2], dst[index+3] = rgba[index+2], rgba[index+1], rgba[index], rgba[index+3]
+	}
+}
+
+// iconMaskBits builds the 1bpp top-down AND mask for CreateBitmap (each scan
+// line padded to a 16-bit WORD boundary, MSB first). A 1 bit marks a
+// transparent pixel (alpha == 0). Windows treats a 32bpp HICON whose alpha
+// channel is entirely zero as a legacy mask-only icon; without transparent mask
+// bits, a blank blinking tray frame renders as a solid black square.
+func iconMaskBits(size int, rgba []byte) []byte {
+	rowBytes := ((size + 15) / 16) * 2
+	mask := make([]byte, rowBytes*size)
+	for y := 0; y < size; y++ {
+		row := mask[y*rowBytes:]
+		for x := 0; x < size; x++ {
+			if rgba[(y*size+x)*4+3] == 0 {
+				row[x>>3] |= 0x80 >> (x & 7)
+			}
+		}
+	}
+	return mask
+}
+
 // newIconHandle makes an HICON of the icon at its own size.
 func newIconHandle(scaled platform.StatusIcon) (uintptr, error) {
 	size := uintptr(scaled.Size)
@@ -341,10 +375,10 @@ func newIconHandle(scaled platform.StatusIcon) (uintptr, error) {
 	}
 	defer deleteObject.Call(color)
 	pixels := unsafe.Slice((*byte)(bits), int(size*size*4))
-	for index := 0; index < len(pixels); index += 4 {
-		pixels[index], pixels[index+1], pixels[index+2], pixels[index+3] = scaled.RGBA[index+2], scaled.RGBA[index+1], scaled.RGBA[index], scaled.RGBA[index+3]
-	}
-	mask, _, callErr := createBitmap.Call(size, size, 1, 1, 0)
+	fillIconPixels(pixels, scaled.RGBA)
+	maskBits := iconMaskBits(scaled.Size, scaled.RGBA)
+	mask, _, callErr := createBitmap.Call(size, size, 1, 1, uintptr(unsafe.Pointer(&maskBits[0])))
+	runtime.KeepAlive(maskBits)
 	if mask == 0 {
 		return 0, windowsCallError("create the icon mask", callErr)
 	}
@@ -434,10 +468,12 @@ func (status *statusState) notified(window, anchor, packed uintptr) {
 // Version 4 reports one press twice: a left click is both WM_LBUTTONUP and
 // NIN_SELECT, a right click both WM_RBUTTONUP and WM_CONTEXTMENU. Only the second
 // of each is taken, because it also covers the keyboard (Enter or Space on the
-// icon, the context menu key), which sends no button message.
+// icon, the context menu key), which sends no button message. A left double-click
+// delivers WM_LBUTTONDBLCLK without a second NIN_SELECT on modern shells, so it
+// is mapped to primary activation as well.
 func statusButton(event uint32) (gfx.PointerButton, bool) {
 	switch event {
-	case ninSelect, ninKeySelect:
+	case ninSelect, ninKeySelect, wmLButtonDblClk:
 		return gfx.PointerButtonPrimary, true
 	case wmContextMenu:
 		return gfx.PointerButtonSecondary, true

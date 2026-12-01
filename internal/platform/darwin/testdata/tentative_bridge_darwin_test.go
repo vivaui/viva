@@ -193,6 +193,35 @@ func TestDarwinTentativeProbeLegacyAndOrdinaryInput(t *testing.T) {
 	}
 }
 
+// An input method that clears its marked text (Backspace over the last letter,
+// or Command+Delete in some) sends an empty mark and nothing else: AppKit has no
+// other end of composition. The view must stop reporting marked text, or the
+// input method keeps taking the next keys for a composition that is gone.
+func TestDarwinTentativeProbeEmptiedMarkEndsTheComposition(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		name := "legacy"
+		if enabled {
+			name = "tentative"
+		}
+		t.Run(name, func(t *testing.T) {
+			probe := newTentativeBridgeProbe(t, "这个软件真不错", enabled)
+			tentativeBridgeMark(probe.view, "zhen'bu'cuo", 11, 0, 0, 0, false)
+			if !tentativeBridgeMarked(probe.view) {
+				t.Fatal("setup: the mark did not start a composition")
+			}
+			tentativeBridgeMark(probe.view, "", 0, 0, 0, 0, false)
+			probe.assertState(t, "这个软件真不错")
+			if _, composing := probe.editor.Composition(); composing || tentativeBridgeMarked(probe.view) {
+				t.Fatalf("composing=%v native marked=%v after the input method cleared its text", composing, tentativeBridgeMarked(probe.view))
+			}
+			tentativeBridgeNamedCommand(probe.view, "deleteBackward:")
+			probe.assertState(t, "这个软件真不")
+			tentativeBridgeNamedCommand(probe.view, "deleteToBeginningOfLine:")
+			probe.assertState(t, "")
+		})
+	}
+}
+
 func TestDarwinTentativeProbePresentationRefreshKeepsContext(t *testing.T) {
 	probe := newTentativeBridgeProbe(t, "abc", true)
 	tentativeBridgeMark(probe.view, "x", 1, 0, 0, 0, false)

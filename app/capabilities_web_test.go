@@ -8,6 +8,9 @@ func TestWebCapabilitiesExposeAsyncNotSynchronousSystemAPIs(t *testing.T) {
 	if Supports(CapabilityClipboardText) {
 		t.Fatal("the browser reports synchronous clipboard text support")
 	}
+	if Supports(CapabilityClipboardSensitive) {
+		t.Fatal("the browser reports sensitive clipboard support")
+	}
 	if !Supports(CapabilityClipboardTextAsync) {
 		t.Fatal("the browser reports no asynchronous clipboard text support")
 	}

@@ -110,6 +110,9 @@ type TextareaSnapshot struct {
 	SelectionRanges  []text.Span
 	CompositionStart int
 	CompositionEnd   int
+	// Blink is the phase of the caret the component paints itself (see
+	// HideEditorText): the caret is drawn only while it is lit. Nil keeps it lit.
+	Blink *CaretBlink
 }
 
 // BottomInset is the room the rows keep free at the bottom of the box: InsetBottom,

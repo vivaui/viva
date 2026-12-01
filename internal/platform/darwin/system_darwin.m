@@ -258,6 +258,103 @@ static NSPasteboard *viva_pasteboard_named(const char *name) {
     return [NSPasteboard pasteboardWithName:viva_string(name)];
 }
 
+int viva_system_pasteboard_put_sensitive_text(const char *pasteboard, const char *text, long *change_count, char **error_message) {
+    if (change_count == NULL) {
+        viva_set_error(error_message, @"clipboard change count output is missing");
+        return -1;
+    }
+    *change_count = 0;
+    __block int status = 0;
+    __block long resulting_count = 0;
+    __block char *failure = NULL;
+    dispatch_block_t operation = ^{
+        @autoreleasepool {
+            NSString *value = viva_string(text);
+            if (value == nil) {
+                failure = viva_copy_utf8(@"clipboard text is not valid UTF-8");
+                status = -1;
+                return;
+            }
+            NSPasteboard *board = viva_pasteboard_named(pasteboard);
+            [board prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];
+            NSData *marker = [NSData data];
+            BOOL ok = [board setData:marker forType:@"org.nspasteboard.ConcealedType"] &&
+                [board setData:marker forType:@"org.nspasteboard.TransientType"] &&
+                [board setString:value forType:NSPasteboardTypeString];
+            if (!ok) {
+                [board clearContents];
+                failure = viva_copy_utf8(@"AppKit refused concealed clipboard text");
+                status = -1;
+                return;
+            }
+            resulting_count = (long)board.changeCount;
+        }
+    };
+    if (pasteboard == NULL) {
+        viva_on_main_sync(operation);
+    } else {
+        operation();
+    }
+    if (status != 0) {
+        if (error_message != NULL) {
+            *error_message = failure;
+        } else {
+            free(failure);
+        }
+        return status;
+    }
+    *change_count = resulting_count;
+    return 0;
+}
+
+int viva_system_pasteboard_clear_if_count(const char *pasteboard, long change_count, int *cleared, char **error_message) {
+    if (cleared == NULL) {
+        viva_set_error(error_message, @"clipboard clear output is missing");
+        return -1;
+    }
+    *cleared = 0;
+    __block int did_clear = 0;
+    dispatch_block_t operation = ^{
+        @autoreleasepool {
+            NSPasteboard *board = viva_pasteboard_named(pasteboard);
+            if ((long)board.changeCount == change_count) {
+                [board clearContents];
+                did_clear = 1;
+            }
+        }
+    };
+    if (pasteboard == NULL) {
+        viva_on_main_sync(operation);
+    } else {
+        operation();
+    }
+    *cleared = did_clear;
+    return 0;
+}
+
+int viva_system_pasteboard_has_type(const char *pasteboard, const char *uti) {
+    if (uti == NULL) {
+        return 0;
+    }
+    __block int present = 0;
+    dispatch_block_t operation = ^{
+        @autoreleasepool {
+            NSString *target = viva_string(uti);
+            if (target == nil) {
+                return;
+            }
+            NSPasteboard *board = viva_pasteboard_named(pasteboard);
+            present = [board.types containsObject:target] ? 1 : 0;
+        }
+    };
+    if (pasteboard == NULL) {
+        viva_on_main_sync(operation);
+    } else {
+        operation();
+    }
+    return present;
+}
+
 // viva_system_pasteboard_put_html writes html as public.html beside alt as
 // public.utf8-plain-text, the pair a rich copy leaves: a reader takes whichever
 // flavour it knows, and a plain reader still pastes.

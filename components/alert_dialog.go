@@ -154,8 +154,10 @@ func (dialog AlertDialog) Begin(title, description, actionLabel, cancelLabel str
 	layout.Body = gfx.Rect{X: textX, Y: min(bodyTop, bodyBottom), Width: textWidth, Height: max(bodyBottom-bodyTop, 0)}
 
 	layout.Cancel, layout.Action = dialog.actionBounds(footer, actionLabel, cancelLabel)
+	from := dialog.canvas.Mark()
 	dialog.paintButton(layout.Cancel, cancelLabel, ButtonOutline, dialog.options.CancelID, dialog.cancelDisabled)
 	dialog.paintButton(layout.Action, actionLabel, dialog.options.ActionVariant, dialog.options.ActionID, dialog.actionDisabled)
+	dialog.canvas.DialogFooter(from)
 	return layout
 }
 
@@ -171,7 +173,7 @@ func (dialog AlertDialog) End() {
 	if !dialog.options.Scope.IsZero() {
 		dialog.canvas.TrapFocus(dialog.options.Scope)
 		if !dialog.cancelDisabled {
-			dialog.canvas.SetInitialFocus(dialog.options.InitialFocusID)
+			setDialogInitialFocus(dialog.canvas, dialog.options.InitialFocusID)
 		}
 	}
 	escapeTarget := dialog.options.CancelID

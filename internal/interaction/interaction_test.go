@@ -68,6 +68,41 @@ func TestFocusKeepsAFocusedTargetAcrossRepaints(t *testing.T) {
 	}
 }
 
+func TestDialogFooterMembershipFollowsTheCurrentPaint(t *testing.T) {
+	var canvas gfx.Canvas
+	var focus Focus
+	paint := func(grouped bool) {
+		canvas.Reset()
+		for _, pair := range [][2]int{{1, 2}, {3, 4}} {
+			row := canvas.Mark()
+			for _, id := range pair {
+				canvas.Hit(gfx.Item(id), gfx.Rect{Width: 40, Height: 40})
+			}
+			if grouped {
+				canvas.DialogFooter(row)
+			}
+		}
+		focus.Sync(&canvas)
+	}
+	paint(true)
+	focus.Apply(gfx.EventResult{Focus: gfx.Item(2)})
+	right := input.KeyEvent{Key: input.KeyRight}
+	if result := focus.Router().KeyDown(right); result.Target != gfx.Item(1) || !result.FooterTraversal {
+		t.Fatalf("Right should wrap in its own footer: %+v", result)
+	}
+	if n := testing.AllocsPerRun(100, func() {
+		focus.Sync(&canvas)
+		focus.Router().KeyDown(right)
+	}); n != 0 {
+		t.Fatalf("repainting and traversing a footer allocated %v times", n)
+	}
+	before, _ := focus.Router().Focused()
+	paint(false)
+	if result := focus.Router().KeyDown(right); result.Target != before || result.FooterTraversal {
+		t.Fatalf("ordinary buttons retained their old footer: %+v", result)
+	}
+}
+
 func TestPendingFocusUsesTheRevealedPaint(t *testing.T) {
 	var canvas gfx.Canvas
 	var focus Focus

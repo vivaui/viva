@@ -136,6 +136,37 @@ func TestSecondaryPressFindsADisabledRegionWithoutAllocating(t *testing.T) {
 	}
 }
 
+func TestDisabledAtNamesOnlyWhatLiesInFront(t *testing.T) {
+	var router Router
+	router.SetRegions([]Region{
+		{Target: gfx.Item(1), Bounds: Rect{Width: 100, Height: 100}},
+		{Target: gfx.Item(2), Bounds: Rect{Width: 50, Height: 50}, Disabled: true},
+		{Target: gfx.Item(3), Bounds: Rect{X: 25, Width: 25, Height: 50}},
+		{Bounds: Rect{Y: 60, Width: 50, Height: 40}, Blocks: true},
+		{Target: gfx.Item(4), Bounds: Rect{Y: 60, Width: 50, Height: 40}, Disabled: true},
+	})
+	for _, test := range []struct {
+		name string
+		x, y float32
+		want gfx.ID
+	}{
+		{"disabled over an enabled one", 10, 10, gfx.Item(2)},
+		{"enabled control in front", 30, 10, gfx.ID{}},
+		{"enabled only", 80, 80, gfx.ID{}},
+		{"outside", 200, 200, gfx.ID{}},
+	} {
+		if got := router.DisabledAt(test.x, test.y); got != test.want {
+			t.Errorf("%s: DisabledAt = %v, want %v", test.name, got, test.want)
+		}
+		if got, _, _ := router.PointerAt(test.x, test.y, false); got.Disabled {
+			t.Errorf("%s: PointerAt returned a disabled region", test.name)
+		}
+	}
+	if allocs := testing.AllocsPerRun(100, func() { router.DisabledAt(10, 10) }); allocs != 0 {
+		t.Fatalf("DisabledAt allocates %v times per call", allocs)
+	}
+}
+
 func BenchmarkPassesSecondary10K(b *testing.B) {
 	regions := make([]Region, 10_000)
 	for index := range regions {

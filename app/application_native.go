@@ -101,6 +101,7 @@ type resultWindow struct {
 // always-on-top, or shortcut capture support.
 var _ platform.WindowSizer = resultWindow{}
 var _ fullscreenControl = resultWindow{}
+var _ monitorControl = resultWindow{}
 var _ alwaysOnTopControl = resultWindow{}
 var _ shortcutCapturer = resultWindow{}
 var _ titleControl = resultWindow{}
@@ -134,6 +135,22 @@ func (window resultWindow) SetFullscreen(fullscreen bool) error {
 func (window resultWindow) Fullscreen() bool {
 	control, ok := window.WindowControl.(fullscreenControl)
 	return ok && control.Fullscreen()
+}
+
+func (window resultWindow) Monitors() ([]platform.Monitor, error) {
+	control, ok := window.WindowControl.(monitorControl)
+	if !ok {
+		return nil, platform.ErrFullscreenAllMonitorsUnsupported
+	}
+	return control.Monitors()
+}
+
+func (window resultWindow) SetFullscreenAllMonitors(fullscreen bool) error {
+	control, ok := window.WindowControl.(monitorControl)
+	if !ok {
+		return platform.ErrFullscreenAllMonitorsUnsupported
+	}
+	return control.SetFullscreenAllMonitors(fullscreen)
 }
 
 func (window resultWindow) SetTitle(title string) error {
@@ -242,19 +259,21 @@ func (host nativeHost) AddStatusItem(config StatusItemConfig) (StatusItemControl
 	if config.Menu != nil {
 		menu = func() []platform.MenuItem { return platformMenu(config.Menu()) }
 	}
+	var onClick func(platform.StatusClick)
+	if config.OnClick != nil {
+		onClick = func(click platform.StatusClick) {
+			config.OnClick(StatusClick{
+				Button:         click.Button,
+				Anchor:         StatusAnchor{rect: click.Anchor, set: true},
+				PanelDismissed: click.PanelDismissed,
+			})
+		}
+	}
 	item, err := host.native.AddStatusItem(platform.StatusItemConfig{
 		Tooltip: config.Tooltip,
 		Icon:    config.Icon.platform(),
 		Menu:    menu,
-		OnClick: func(click platform.StatusClick) {
-			if config.OnClick != nil {
-				config.OnClick(StatusClick{
-					Button:         click.Button,
-					Anchor:         StatusAnchor{rect: click.Anchor, set: true},
-					PanelDismissed: click.PanelDismissed,
-				})
-			}
-		},
+		OnClick: onClick,
 	})
 	if err != nil {
 		return nil, err

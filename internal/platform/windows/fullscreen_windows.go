@@ -20,14 +20,34 @@ type windowPlacement struct {
 	Normal                     rect
 }
 
+// Values of the wmFullscreen request: leave, enter on the window's monitor, and
+// enter across every monitor.
+const (
+	fullscreenOff = iota
+	fullscreenMonitor
+	fullscreenAllMonitors
+)
+
 // SetFullscreen queues an explicit state request on the owning window thread.
 func (window *nativeWindow) SetFullscreen(fullscreen bool) error {
+	if fullscreen {
+		return window.requestFullscreen(fullscreenMonitor)
+	}
+	return window.requestFullscreen(fullscreenOff)
+}
+
+// SetFullscreenAllMonitors queues fullscreen over the box around every monitor.
+// False leaves fullscreen.
+func (window *nativeWindow) SetFullscreenAllMonitors(fullscreen bool) error {
+	if fullscreen {
+		return window.requestFullscreen(fullscreenAllMonitors)
+	}
+	return window.requestFullscreen(fullscreenOff)
+}
+
+func (window *nativeWindow) requestFullscreen(value uintptr) error {
 	if window == nil || window.closed.Load() {
 		return fmt.Errorf("windows: window is closed")
-	}
-	value := uintptr(0)
-	if fullscreen {
-		value = 1
 	}
 	if ok, _, err := postMessage.Call(window.state.window, wmFullscreen, value, 0); ok == 0 {
 		return fmt.Errorf("windows: request fullscreen: %w", err)
@@ -39,10 +59,43 @@ func (window *nativeWindow) Fullscreen() bool {
 	return window != nil && !window.closed.Load() && window.state.fullscreen.Load()
 }
 
-func (state *windowState) setFullscreen(fullscreen bool) {
+// fullscreenBounds is where a fullscreen window goes, in device pixels: the box
+// around every monitor, or the whole of the monitor the window is mostly on,
+// the taskbar's strip included.
+func (state *windowState) fullscreenBounds() (rect, error) {
+	if state.fullscreenSpan {
+		if box, ok := virtualScreen(); ok {
+			return box, nil
+		}
+	}
+	monitor, _, _ := monitorFromWindow.Call(state.window, monitorNearest)
+	info := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
+	if ok, _, err := getMonitorInfo.Call(monitor, uintptr(unsafe.Pointer(&info))); ok == 0 {
+		return rect{}, fmt.Errorf("windows: get fullscreen monitor: %w", err)
+	}
+	return info.Monitor, nil
+}
+
+// setFullscreen enters or leaves fullscreen; span says whether an entered
+// window covers every monitor. A window already fullscreen changes between one
+// monitor and all of them where it is, without a transition callback and
+// without replacing the placement it restores on leaving.
+func (state *windowState) setFullscreen(fullscreen, span bool) {
+	if fullscreen && state.fullscreen.Load() {
+		if state.fullscreenSpan != span {
+			state.fullscreenSpan = span
+			state.fitFullscreenMonitor()
+			if state.config.OnRedraw != nil {
+				frame, err := state.config.OnRedraw()
+				state.frame(frame, err)
+			}
+		}
+		return
+	}
 	if fullscreen == state.fullscreen.Load() {
 		return
 	}
+	state.fullscreenSpan = fullscreen && span
 	const styleIndex = ^uintptr(15) // GWL_STYLE = -16
 	state.fullscreenChanging = true
 	defer func() { state.fullscreenChanging = false }()
@@ -52,10 +105,10 @@ func (state *windowState) setFullscreen(fullscreen bool) {
 			state.fail(fmt.Errorf("windows: remember fullscreen placement: %w", err))
 			return
 		}
-		monitor, _, _ := monitorFromWindow.Call(state.window, monitorNearest)
-		info := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
-		if ok, _, err := getMonitorInfo.Call(monitor, uintptr(unsafe.Pointer(&info))); ok == 0 {
-			state.fail(fmt.Errorf("windows: get fullscreen monitor: %w", err))
+		bounds, err := state.fullscreenBounds()
+		if err != nil {
+			state.fullscreenSpan = false
+			state.fail(err)
 			return
 		}
 		style, _, _ := fullscreenGetStyle.Call(state.window, styleIndex)
@@ -76,9 +129,9 @@ func (state *windowState) setFullscreen(fullscreen bool) {
 			state.fail(err)
 			return
 		}
-		bounds := info.Monitor
 		if ok, _, err := setWindowPosition.Call(state.window, 0, uintptr(bounds.Left), uintptr(bounds.Top),
 			uintptr(bounds.Right-bounds.Left), uintptr(bounds.Bottom-bounds.Top), 0x34); ok == 0 {
+			state.fullscreenSpan = false
 			state.fullscreen.Store(false)
 			if state.config.OnFullscreen != nil {
 				state.config.OnFullscreen(false)
@@ -91,6 +144,7 @@ func (state *windowState) setFullscreen(fullscreen bool) {
 			return
 		}
 	} else {
+		state.fullscreenSpan = false
 		state.fullscreen.Store(false)
 		if state.config.OnFullscreen != nil {
 			state.config.OnFullscreen(false)
@@ -112,10 +166,7 @@ func (state *windowState) setFullscreen(fullscreen bool) {
 }
 
 func (state *windowState) fitFullscreenMonitor() {
-	monitor, _, _ := monitorFromWindow.Call(state.window, monitorNearest)
-	info := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
-	if ok, _, _ := getMonitorInfo.Call(monitor, uintptr(unsafe.Pointer(&info))); ok != 0 {
-		bounds := info.Monitor
+	if bounds, err := state.fullscreenBounds(); err == nil {
 		if ok, _, err := setWindowPosition.Call(state.window, 0, uintptr(bounds.Left), uintptr(bounds.Top),
 			uintptr(bounds.Right-bounds.Left), uintptr(bounds.Bottom-bounds.Top), 0x34); ok == 0 {
 			state.fail(fmt.Errorf("windows: resize fullscreen monitor: %w", err))

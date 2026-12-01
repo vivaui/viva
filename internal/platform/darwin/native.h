@@ -420,6 +420,23 @@ void viva_application_move_window(void *window, double x, double y);
 /* Posts a content resize to the AppKit event loop. */
 void viva_application_set_window_size(void *window, double width, double height);
 int viva_application_set_fullscreen(void *window, int fullscreen);
+/* Makes the window fullscreen over every screen. Returns 1 when accepted, 0 when
+ * there is no such window, -1 for a panel and -2 when the screens are separate
+ * Spaces, where one window cannot cover them; the window is then untouched. */
+int viva_application_set_fullscreen_all_monitors(void *window);
+/* One display of the desktop in Cocoa points with the origin at the top-left of
+ * the primary display (y down), and the display's pixels per point. */
+typedef struct {
+    double x;
+    double y;
+    double width;
+    double height;
+    double scale;
+    int primary;
+} viva_monitor;
+/* Writes up to capacity displays, the primary first, and returns how many there
+ * are. Safe from any thread; off the main thread it waits for it. */
+int viva_monitors(viva_monitor *out, int capacity);
 int viva_application_set_title(void *window, const char *title);
 int viva_application_fullscreen(void *window);
 int viva_application_set_always_on_top(void *window, int enabled);

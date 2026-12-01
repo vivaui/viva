@@ -57,7 +57,8 @@ func ToggleRecipe(theme gfx.Theme, variant ToggleVariant, state gfx.State) style
 		if state.Invalid {
 			ring, edge = invalidRing(&theme), invalidBorder(&theme)
 		}
-		look.Ring, look.RingWidth, look.RingRadius = ring, 3, radius+3
+		focus := theme.Metrics.FocusRing()
+		look.Ring, look.RingWidth, look.RingRadius = ring, focus, radius+focus
 		look.Border, look.Bordered = edge, true
 	}
 	if state.Disabled {

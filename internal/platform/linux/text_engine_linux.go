@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/grapheme"
@@ -218,9 +217,7 @@ func (engine *textEngine) shapeStyle(value string, size, weight float32, italic 
 	if !platform.ValidFontSize(size) {
 		return nil, fmt.Errorf("linux: invalid font size")
 	}
-	if !utf8.ValidString(value) {
-		return nil, fmt.Errorf("linux: text is not valid UTF-8")
-	}
+	value, _ = platform.ValidLabelText(value, nil)
 	family := engine.family
 	if family == "" {
 		family = proportionalFamily

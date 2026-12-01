@@ -455,6 +455,7 @@ func (f *Frame) FieldArea(field *Field, ID gfx.ID, Label, placeholder string) Bo
 		Caret:  input.Caret, SelectionStart: input.SelectionStart, SelectionEnd: input.SelectionEnd,
 		SelectionRanges:  input.SelectionRanges,
 		CompositionStart: input.CompositionStart, CompositionEnd: input.CompositionEnd,
+		Blink: input.Blink,
 	})
 }
 

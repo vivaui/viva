@@ -6,14 +6,12 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
-// A text caret is lit for CaretBlinkHalf, dark for as long, and keeps going for
-// CaretBlinkSpan after the last thing that happened; then it stays lit, so a
-// window left alone asks for no frames. The half period matches the terminal
-// cursor's, so an application that blinks both does not read as two rhythms.
-const (
-	CaretBlinkHalf = 530 * time.Millisecond
-	CaretBlinkSpan = 20 * time.Second
-)
+// A text caret is lit for CaretBlinkHalf and dark for as long, for as long as it
+// is focused in the active window, as every platform's own text field does; a
+// window in the background rests lit and asks for no frames. The half period
+// matches the terminal cursor's, so an application that blinks both does not
+// read as two rhythms.
+const CaretBlinkHalf = 530 * time.Millisecond
 
 // CaretBlink is the phase of one text caret, held by the application next to
 // the text it belongs to. It decides whether this frame paints the caret and
@@ -35,10 +33,15 @@ type CaretBlink struct {
 // Lit reports whether the caret is lit in this frame, and asks for the frame
 // that turns it over. anchor is any value that changes when the caret moves,
 // such as its byte offset; a different anchor restarts the phase. A canvas
-// without a frame clock, a reduced-motion session, and a caret left alone for
-// CaretBlinkSpan all stay lit and ask for nothing.
+// without a frame clock, a reduced-motion session and a window that is not the
+// active one stay lit and ask for nothing.
 func (blink *CaretBlink) Lit(canvas *gfx.Canvas, anchor int) bool {
 	if !canvas.HasClock() {
+		return true
+	}
+	if !canvas.WindowActive() {
+		// The phase restarts lit when the window is active again.
+		blink.seen = false
 		return true
 	}
 	now := canvas.Now()
@@ -46,7 +49,7 @@ func (blink *CaretBlink) Lit(canvas *gfx.Canvas, anchor int) bool {
 		blink.since, blink.anchor, blink.seen = now, anchor, true
 	}
 	elapsed := max(now-blink.since, 0)
-	if elapsed >= CaretBlinkSpan || canvas.ReduceMotion() {
+	if canvas.ReduceMotion() {
 		return true
 	}
 	phase := elapsed % (2 * CaretBlinkHalf)

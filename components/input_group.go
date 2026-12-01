@@ -350,7 +350,8 @@ func inputGroupPaintButton(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect,
 		if canvas.FocusVisible() == slot.ID {
 			ring := theme.Ring
 			ring.Alpha *= 0.50
-			canvas.Rounded(expand(bounds, inputRing), radius+inputRing, ring)
+			focus := theme.Metrics.FocusRing()
+			canvas.Rounded(expand(bounds, focus), radius+focus, ring)
 		}
 		if canvas.Hovered() == slot.ID || canvas.Pressed() == slot.ID {
 			canvas.Rounded(bounds, radius, theme.Accent)
@@ -397,6 +398,7 @@ func inputGroupPaintControl(canvas *gfx.Canvas, theme gfx.Theme, content gfx.Rec
 			Disabled: snapshot.Disabled, ShowCaret: snapshot.ShowCaret, Caret: snapshot.Caret, Secure: snapshot.Secure,
 			SelectionStart: snapshot.SelectionStart, SelectionEnd: snapshot.SelectionEnd,
 			CompositionStart: snapshot.CompositionStart, CompositionEnd: snapshot.CompositionEnd,
+			Blink: snapshot.Blink,
 		}, focused)
 		return
 	}

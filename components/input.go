@@ -375,12 +375,6 @@ func inputMaskOffset(value string, offset int) int {
 	return min(count, len(inputBullets)/3) * 3
 }
 
-const (
-	// inputRing is the width of the focus ring around a button-like control
-	// (Vega's ring-3). Text-entry controls have none: focus is their border.
-	inputRing = float32(3)
-)
-
 // textEntryDark reports whether theme is a dark appearance, which Vega fills
 // text-entry controls for (dark:bg-input/30).
 func textEntryDark(theme *gfx.Theme) bool { return theme.Background.Red < 0.5 }
@@ -394,8 +388,9 @@ func textEntryDark(theme *gfx.Theme) bool { return theme.Background.Red < 0.5 }
 // TextEntryRecipe resolves the text-entry recipe for state:
 //
 //   - border-input and a transparent fill, dark:bg-input/30 (hover input/50);
-//   - focus: the border alone turns the accent color; there is no halo around
-//     the control, which would wash the field and crowd its neighbors;
+//   - focus: the border alone turns the ring color, as shadcn's border-ring;
+//     there is no halo around the control, which would wash the field and
+//     crowd its neighbors;
 //   - invalid: border-destructive, which also wins over the focus color; warning is
 //     the same with the theme's warning color, and invalid wins over it;
 //   - disabled: opacity-50 on all of it.
@@ -438,7 +433,7 @@ func textEntryTokens(theme *gfx.Theme, state gfx.State) (border, fill gfx.Color)
 		}
 	}
 	if state.Focused && !state.Disabled {
-		border = theme.Primary
+		border = theme.Ring
 	}
 	if state.Invalid {
 		border = theme.Danger

@@ -321,7 +321,7 @@ func TestInputKeepsTheRecipeForWhatTheCallerDidNotSet(t *testing.T) {
 		if r.Color == mine {
 			found = true
 		}
-		if r.Color == theme.Primary {
+		if r.Color == theme.Ring {
 			t.Errorf("the recipe's focus border was painted over the caller's: %+v", r)
 		}
 	}
@@ -330,8 +330,8 @@ func TestInputKeepsTheRecipeForWhatTheCallerDidNotSet(t *testing.T) {
 	}
 	// A recipe field the caller did not set still follows the state: the focus border.
 	focused := paint(true, func(b Box) Box { return b.Radius(0) })
-	if focused.Rectangles()[0].Color != theme.Primary.Over(theme.Background) {
-		t.Errorf("focused border = %+v, want the recipe's accent", focused.Rectangles()[0].Color)
+	if focused.Rectangles()[0].Color != theme.Ring.Over(theme.Background) {
+		t.Errorf("focused border = %+v, want the recipe's ring color", focused.Rectangles()[0].Color)
 	}
 }
 

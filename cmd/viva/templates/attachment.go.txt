@@ -354,7 +354,8 @@ func (attachment Attachment) paintAction(action AttachmentAction, bounds gfx.Rec
 		if canvas.FocusVisible() == action.ID {
 			ring := theme.Ring
 			ring.Alpha *= 0.50
-			canvas.Rounded(expand(bounds, 3), radius+3, ring)
+			focus := theme.Metrics.FocusRing()
+			canvas.Rounded(expand(bounds, focus), radius+focus, ring)
 		}
 	}
 	tint := theme.Foreground
