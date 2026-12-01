@@ -145,6 +145,20 @@ func (s *Scene) Apply(frame platform.Frame) (bool, error) {
 	return s.Pending(), nil
 }
 
+// Set replaces the whole scene: the rectangles in paint order and the labels.
+// It is what a renderer that draws whole frames, like an offscreen one, uses.
+func (s *Scene) Set(rectangles []render.Rectangle, labels []platform.TextLabel) error {
+	if err := render.ValidateRectangles(rectangles); err != nil {
+		return err
+	}
+	s.Rects = append(s.Rects[:0], rectangles...)
+	if err := s.setLabels(labels); err != nil {
+		return fmt.Errorf("softscene: %w", err)
+	}
+	s.DamageAll()
+	return nil
+}
+
 // Pending reports whether anything waits to be painted.
 func (s *Scene) Pending() bool {
 	return s.Damage.Right > s.Damage.Left && s.Damage.Bottom > s.Damage.Top

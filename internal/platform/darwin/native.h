@@ -516,6 +516,36 @@ int viva_view_present_cpu(
 /* The view's content size in logical pixels and its device scale; 1 when the
  * view draws with the CPU renderer, 0 otherwise. */
 int viva_view_cpu_geometry(void *view, double *width, double *height, double *scale);
+/* viva_text_input_bitmap_c is the native editor's picture from plain C values:
+ * the offscreen CPU renderer has no view to ask. The caller frees pixels. */
+int viva_text_input_bitmap_c(
+    double scale,
+    const unsigned char *utf8,
+    size_t utf8_length,
+    double font_size,
+    double font_weight,
+    double red,
+    double green,
+    double blue,
+    double alpha,
+    double width,
+    double height,
+    size_t selected_start,
+    size_t selected_length,
+    size_t marked_start,
+    size_t marked_length,
+    int has_marked_text,
+    int caret_visible,
+    int terminal,
+    int hide_native_overlays,
+    int mono_face,
+    double cell_width,
+    double cell_baseline,
+    int alignment,
+    unsigned char **pixels,
+    size_t *pixel_width,
+    size_t *pixel_height
+);
 /* The native editor's picture at scale, in a new buffer the caller frees;
  * 0 when it was drawn, nonzero when no editor is shown or it cannot be. */
 int viva_view_text_input_bitmap(

@@ -5217,8 +5217,12 @@ void *viva_application_open_window(viva_window_config config) {
         id<MTLRenderPipelineState> rectanglePipeline = nil;
         id<MTLRenderPipelineState> textPipeline = nil;
         id<MTLBuffer> rectangleBuffer = nil;
-        int resourceStatus = viva_make_scene_resources(
-            &config, &device, &commandQueue, &rectanglePipeline, &textPipeline, &rectangleBuffer);
+        /* VIVA_SOFTWARE_RENDERING=1 asks for the CPU renderer on a machine with a
+         * device too, as it does on Linux: the window opens without Metal. */
+        const char *rendering = getenv("VIVA_SOFTWARE_RENDERING");
+        int resourceStatus = rendering != NULL && strcmp(rendering, "1") == 0
+            ? 1
+            : viva_make_scene_resources(&config, &device, &commandQueue, &rectanglePipeline, &textPipeline, &rectangleBuffer);
         if (resourceStatus == 1) {
             /* No Metal device: the window is drawn by the CPU renderer the Go
              * side runs, and the view presents its canvas (see VivaMetalView's
@@ -5788,6 +5792,56 @@ int viva_view_cpu_geometry(void *view, double *width, double *height, double *sc
     }
     @autoreleasepool {
         return [(VivaMetalView *)view cpuGeometryWidth:width height:height scale:scale] ? 1 : 0;
+    }
+}
+
+int viva_text_input_bitmap_c(
+    double scale,
+    const unsigned char *utf8,
+    size_t utf8_length,
+    double font_size,
+    double font_weight,
+    double red,
+    double green,
+    double blue,
+    double alpha,
+    double width,
+    double height,
+    size_t selected_start,
+    size_t selected_length,
+    size_t marked_start,
+    size_t marked_length,
+    int has_marked_text,
+    int caret_visible,
+    int terminal,
+    int hide_native_overlays,
+    int mono_face,
+    double cell_width,
+    double cell_baseline,
+    int alignment,
+    unsigned char **pixels,
+    size_t *pixel_width,
+    size_t *pixel_height
+) {
+    if (utf8 == NULL && utf8_length > 0) {
+        return 1;
+    }
+    @autoreleasepool {
+        NSString *shown = [[NSString alloc] initWithBytes:utf8
+                                                   length:utf8_length
+                                                 encoding:NSUTF8StringEncoding];
+        if (shown == nil) {
+            return 2;
+        }
+        NSColor *color = [NSColor colorWithSRGBRed:red green:green blue:blue alpha:alpha];
+        int status = viva_text_input_bitmap(
+            scale, shown, font_size, font_weight, color, CGSizeMake(width, height),
+            NSMakeRange(selected_start, selected_length), has_marked_text != 0,
+            NSMakeRange(marked_start, marked_length), caret_visible != 0,
+            terminal != 0, hide_native_overlays != 0, mono_face, cell_width, cell_baseline,
+            alignment, pixels, pixel_width, pixel_height);
+        [shown release];
+        return status;
     }
 }
 
