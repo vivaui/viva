@@ -1528,7 +1528,7 @@ static int viva_navigation_command(SEL selector) {
 
 
 - (BOOL)isOpaque {
-    return _windowMode != VIVA_WINDOW_PANEL && _windowMode != VIVA_WINDOW_PREVIEW && _windowMode != VIVA_WINDOW_NOTIFICATION;
+    return _metalLayer.isOpaque && _windowMode != VIVA_WINDOW_NOTIFICATION;
 }
 
 - (BOOL)acceptsFirstResponder {
