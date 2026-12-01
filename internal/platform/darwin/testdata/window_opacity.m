@@ -39,6 +39,10 @@ static void check(int mode, double alpha) {
             mode, alpha, view.isOpaque, view.layer.isOpaque, view.opaqueAncestor == view, expected);
         abort();
     }
+    if (view.mouseDownCanMoveWindow) {
+        fprintf(stderr, "mode=%d alpha=%.2f: a press in the view would move the window\n", mode, alpha);
+        abort();
+    }
     [view removeFromSuperview];
     [view release];
     [background release];

@@ -1531,6 +1531,15 @@ static int viva_navigation_command(SEL selector) {
     return _metalLayer.isOpaque && _windowMode != VIVA_WINDOW_NOTIFICATION;
 }
 
+// AppKit answers YES for a view that is not opaque, and then moves the window
+// from any press in the title-bar band, taking it from the page: a tab dragged
+// out of a transparent window moved the whole window. The page declares where
+// the window moves from (a move region, which starts the drag itself), so no
+// press here is the system's.
+- (BOOL)mouseDownCanMoveWindow {
+    return NO;
+}
+
 - (BOOL)acceptsFirstResponder {
     return YES;
 }
