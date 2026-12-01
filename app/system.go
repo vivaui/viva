@@ -187,10 +187,28 @@ func OpenFiles(options OpenFileOptions) ([]string, error) {
 // OpenDirectory asks the user to choose one existing local directory. The Web
 // target cannot expose a directory path and returns ErrUnsupported.
 func OpenDirectory(options OpenDirectoryOptions) (string, error) {
-	if path, err, handled := driverOpenDirectory(options); handled {
-		return path, err
+	paths, err := openDirectories(options, false)
+	if err == nil && len(paths) != 1 {
+		return "", fmt.Errorf("app: expected one directory, got %d", len(paths))
 	}
-	return nativeOpenDirectory(options)
+	if len(paths) == 0 {
+		return "", err
+	}
+	return paths[0], err
+}
+
+// OpenDirectories asks the user to choose one or more existing local directories.
+// Cancellation returns ErrCanceled. On Linux the KDialog fallback can select
+// one directory per call. The Web target returns ErrUnsupported.
+func OpenDirectories(options OpenDirectoryOptions) ([]string, error) {
+	return openDirectories(options, true)
+}
+
+func openDirectories(options OpenDirectoryOptions, multiple bool) ([]string, error) {
+	if paths, err, handled := driverOpenDirectories(options); handled {
+		return paths, err
+	}
+	return nativeOpenDirectories(options, multiple)
 }
 
 // SaveFile presents the platform's save-file picker. The Web target returns

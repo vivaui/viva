@@ -60,14 +60,9 @@ type driverSaveFileResponse struct {
 	err          error
 }
 
-type driverOpenFilesResponse struct {
+type driverOpenPathsResponse struct {
 	paths []string
 	err   error
-}
-
-type driverOpenDirectoryResponse struct {
-	path string
-	err  error
 }
 
 var activeDriverSystem atomic.Pointer[driverSystem]
@@ -491,13 +486,13 @@ func driverOpenFiles(options OpenFileOptions) ([]string, error, bool) {
 	return paths, err, true
 }
 
-func driverOpenDirectory(options OpenDirectoryOptions) (string, error, bool) {
+func driverOpenDirectories(options OpenDirectoryOptions) ([]string, error, bool) {
 	system := activeDriverSystem.Load()
 	if system == nil {
-		return "", nil, false
+		return nil, nil, false
 	}
-	path, err := system.driver.openDirectory(options)
-	return path, err, true
+	paths, err := system.driver.openDirectories(options)
+	return paths, err, true
 }
 
 func driverSaveFile(options SaveFileOptions) (string, error, bool) {
@@ -576,7 +571,7 @@ func (driver *Driver) QueueOpenFiles(paths []string, err error) error {
 		return fmt.Errorf("app: open-files response queue is full")
 	}
 	index := (driver.openFilesHead + driver.openFilesCount) % len(driver.openFilesResponses)
-	driver.openFilesResponses[index] = driverOpenFilesResponse{paths: append([]string(nil), paths...), err: err}
+	driver.openFilesResponses[index] = driverOpenPathsResponse{paths: append([]string(nil), paths...), err: err}
 	driver.openFilesCount++
 	return nil
 }
@@ -594,7 +589,7 @@ func (driver *Driver) openFiles(options OpenFileOptions) ([]string, error) {
 		return nil, ErrNoDriverResponse
 	}
 	response := driver.openFilesResponses[driver.openFilesHead]
-	driver.openFilesResponses[driver.openFilesHead] = driverOpenFilesResponse{}
+	driver.openFilesResponses[driver.openFilesHead] = driverOpenPathsResponse{}
 	driver.openFilesHead = (driver.openFilesHead + 1) % len(driver.openFilesResponses)
 	driver.openFilesCount--
 	return response.paths, response.err
@@ -603,14 +598,27 @@ func (driver *Driver) openFiles(options OpenFileOptions) ([]string, error) {
 // QueueOpenDirectory queues the result returned by the next OpenDirectory
 // call made while driver is active.
 func (driver *Driver) QueueOpenDirectory(path string, err error) error {
-	if err == nil && path == "" {
-		return fmt.Errorf("app: queued open-directory path is empty")
+	if path == "" {
+		return driver.QueueOpenDirectories(nil, err)
+	}
+	return driver.QueueOpenDirectories([]string{path}, err)
+}
+
+// QueueOpenDirectories queues a directory picker result and copies the paths.
+func (driver *Driver) QueueOpenDirectories(paths []string, err error) error {
+	if err == nil && len(paths) == 0 {
+		return fmt.Errorf("app: queued open-directory paths are empty")
+	}
+	for _, path := range paths {
+		if path == "" {
+			return fmt.Errorf("app: queued open-directory path is empty")
+		}
 	}
 	if driver.openDirectoryCount == len(driver.openDirectoryResponses) {
 		return fmt.Errorf("app: open-directory response queue is full")
 	}
 	index := (driver.openDirectoryHead + driver.openDirectoryCount) % len(driver.openDirectoryResponses)
-	driver.openDirectoryResponses[index] = driverOpenDirectoryResponse{path: path, err: err}
+	driver.openDirectoryResponses[index] = driverOpenPathsResponse{paths: append([]string(nil), paths...), err: err}
 	driver.openDirectoryCount++
 	return nil
 }
@@ -621,17 +629,17 @@ func (driver *Driver) LastOpenDirectoryRequest() (OpenDirectoryOptions, bool) {
 	return driver.lastOpenDirectoryRequest, driver.hasOpenDirectoryRequest
 }
 
-func (driver *Driver) openDirectory(options OpenDirectoryOptions) (string, error) {
+func (driver *Driver) openDirectories(options OpenDirectoryOptions) ([]string, error) {
 	driver.lastOpenDirectoryRequest = options
 	driver.hasOpenDirectoryRequest = true
 	if driver.openDirectoryCount == 0 {
-		return "", ErrNoDriverResponse
+		return nil, ErrNoDriverResponse
 	}
 	response := driver.openDirectoryResponses[driver.openDirectoryHead]
-	driver.openDirectoryResponses[driver.openDirectoryHead] = driverOpenDirectoryResponse{}
+	driver.openDirectoryResponses[driver.openDirectoryHead] = driverOpenPathsResponse{}
 	driver.openDirectoryHead = (driver.openDirectoryHead + 1) % len(driver.openDirectoryResponses)
 	driver.openDirectoryCount--
-	return response.path, response.err
+	return response.paths, response.err
 }
 
 // QueueSaveFile queues the result returned by the next SaveFile call made
