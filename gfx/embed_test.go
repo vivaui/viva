@@ -417,3 +417,16 @@ func TestEmbedMovesAQuadLabel(t *testing.T) {
 		}
 	}
 }
+
+// A double click is every second press of a sequence; the press after it
+// starts a new single click.
+func TestDoubleClickIsEverySecondPress(t *testing.T) {
+	for count, want := range map[int]bool{0: false, 1: false, 2: true, 3: false, 4: true, 5: false} {
+		if got := (ClickInfo{Clicks: count}).DoubleClick(); got != want {
+			t.Errorf("click %d: DoubleClick = %t, want %t", count, got, want)
+		}
+		if got := (PointerEvent{Kind: PointerDown, ClickCount: count}).DoubleClick(); got != want {
+			t.Errorf("press %d: DoubleClick = %t, want %t", count, got, want)
+		}
+	}
+}

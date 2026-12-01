@@ -2530,12 +2530,20 @@ func (canvas *Canvas) RunAfterPaint() bool {
 func (canvas *Canvas) ListensForClicks() bool { return canvas.listensForClicks }
 
 // ClickInfo is what the runtime knows of the click an event pass delivers: the
-// modifier keys held when it happened, and whether it was a double click (Clicks
-// 2). The zero value is a plain click with no modifier, as Enter on a control is.
+// modifier keys held when it happened, and how many presses of a quick sequence it
+// closed (Clicks, as PointerEvent.ClickCount counts them). The zero value is a
+// plain click with no modifier, as Enter on a control is.
 type ClickInfo struct {
 	Modifiers Modifiers
 	Clicks    int
 }
+
+// DoubleClick reports whether the click completes a double click: every second
+// press of a sequence does, so the third press is a new single click, as it is
+// in Finder and Explorer. A control that acts on a double click, such as opening
+// a row, asks this instead of comparing Clicks, which keeps counting for text
+// selection and would open the row again on a triple click.
+func (info ClickInfo) DoubleClick() bool { return info.Clicks > 0 && info.Clicks%2 == 0 }
 
 // BeginEventPass makes the next paint the event pass of a click on id, with what
 // the runtime knows of it: Clicked(id) is true in the pass, and ClickInfo says how

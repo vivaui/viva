@@ -714,7 +714,7 @@ func (b Box) ClickModifiers() gfx.Modifiers {
 // the second of a double click.
 func (b Box) DoubleClicked() bool {
 	info, ok := b.clickInfo()
-	return ok && info.Clicks >= 2
+	return ok && info.DoubleClick()
 }
 
 func (b Box) clickInfo() (gfx.ClickInfo, bool) {

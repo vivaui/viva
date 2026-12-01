@@ -164,6 +164,16 @@ func TestEmbeddedListReadsTheClicksModifiers(t *testing.T) {
 	if m.submitted != 1 {
 		t.Fatalf("double click in an embedded page submitted %d", m.submitted)
 	}
+	// The third press of a sequence is a new single click: it chooses the row
+	// without submitting it, and the fourth completes the next double click.
+	click("delta", gfx.ClickInfo{Clicks: 3})
+	if m.submitted != 1 || m.list.Selected() != 3 {
+		t.Fatalf("triple click: submitted row %d, selected %d, want it chosen without a submit", m.submitted, m.list.Selected())
+	}
+	click("delta", gfx.ClickInfo{Clicks: 4})
+	if m.submitted != 3 {
+		t.Fatalf("fourth press submitted row %d, want 3", m.submitted)
+	}
 }
 
 // The arrows move the focus and the choice, Shift extends from the anchor, and
