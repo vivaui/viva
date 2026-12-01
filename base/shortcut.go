@@ -29,6 +29,11 @@ type shortcutEntry struct {
 	focus     gfx.ID
 	scope     gfx.Scope
 	rows      gfx.Scope // a List's or a Tree's rows, which its box's Shortcut also covers
+	// own is the identity of a container that names a place and has a hit of its
+	// own, as a tab holding an icon and a close button does: the focus or a press
+	// on the container itself is on the element, though its identity is not in
+	// the place it names.
+	own gfx.ID
 }
 
 // Shortcut reports whether this paint delivers the chord modifiers+key pressed
@@ -79,7 +84,9 @@ func (b Box) Shortcut(modifiers gfx.Modifiers, key string) bool {
 		panic("ui: Box.Shortcut needs a page: declare it with a ui.C")
 	}
 	if int(b.i) < len(p.Nodes) && p.Nodes[b.i].named {
-		return p.shortcut(&p.ctx, modifiers, key, gfx.ID{}, p.resolve(b.i), p.listRowScope(b.i))
+		ok := p.shortcut(&p.ctx, modifiers, key, gfx.ID{}, p.resolve(b.i), p.listRowScope(b.i))
+		p.shortcuts[len(p.shortcuts)-1].own = b.N().ID
+		return ok
 	}
 	if id := b.N().ID; !id.IsZero() {
 		return p.shortcut(&p.ctx, modifiers, key, id, 0, 0)
@@ -153,7 +160,7 @@ func (p *Page) deliverShortcut(chord keymap.Chord, target gfx.ID) (gfx.EventResu
 				continue
 			}
 		case entry.scope != 0:
-			if target.IsZero() || !p.shortcutCovers(entry, target.Scope()) {
+			if target.IsZero() || target != entry.own && !p.shortcutCovers(entry, target.Scope()) {
 				continue
 			}
 		case !pageWide:

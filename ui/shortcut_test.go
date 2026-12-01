@@ -199,6 +199,7 @@ func TestListShortcutActsWhileARowHasFocus(t *testing.T) {
 // any tab inside it.
 type mouseModel struct {
 	backs, ctrlForwards, tabCloses, stripCloses, pageMiddles, clicks int
+	chipCloses, chipButtons                                          int
 	menu                                                             bool
 }
 
@@ -225,6 +226,18 @@ func (m *mouseModel) page(c ui.C) {
 		})
 		if strip.Shortcut(0, "mouse_middle") {
 			m.stripCloses++
+		}
+		// A tab drawn as a container: its own hit, a title without one, and a
+		// close button inside it.
+		k := c.Key("chip")
+		chip := ui.Row(k).Gap(4).Pad(4).Hit(ui.ID(k), "Chip").Children(func() {
+			ui.Text(c, "Chip title")
+			if ui.Button(k, "Close chip").Clicked() {
+				m.chipButtons++
+			}
+		})
+		if chip.Shortcut(0, "mouse_middle") {
+			m.chipCloses++
 		}
 		ui.Button(c, "Elsewhere")
 		more := ui.Button(c, "More")
@@ -272,6 +285,14 @@ func TestShortcutActsOnMouseButtonsWhereThePressLands(t *testing.T) {
 	d.press("Inside", gfx.PointerButtonMiddle)
 	if m.stripCloses != 1 || m.pageMiddles != 0 {
 		t.Fatalf("middle click in the strip: strip %d, page %d", m.stripCloses, m.pageMiddles)
+	}
+	d.press("Chip", gfx.PointerButtonMiddle)
+	if m.chipCloses != 1 || m.pageMiddles != 0 {
+		t.Fatalf("middle click on a container with a hit of its own: chip %d, page %d", m.chipCloses, m.pageMiddles)
+	}
+	d.press("Close chip", gfx.PointerButtonMiddle)
+	if m.chipCloses != 2 || m.chipButtons != 0 || m.pageMiddles != 0 {
+		t.Fatalf("middle click on a button in the container: chip %d, button %d, page %d", m.chipCloses, m.chipButtons, m.pageMiddles)
 	}
 	d.press("Elsewhere", gfx.PointerButtonMiddle)
 	if m.pageMiddles != 1 || m.tabCloses != 1 || m.stripCloses != 1 {
