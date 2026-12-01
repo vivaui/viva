@@ -176,3 +176,34 @@ func TestInputScrollOffsetIsBoundedByTheLine(t *testing.T) {
 		t.Fatalf("the line scrolls by %v, want its most %v", got, most)
 	}
 }
+
+// The line of a scrolled field is drawn in a box that covers the field: a platform
+// rasterizes a label only within its box, so a box that stopped short of the field's right
+// edge would blank the end of the line while the caret sat at that edge.
+func TestInputScrolledLineBoxCoversTheField(t *testing.T) {
+	const cell = 10
+	theme := gfx.LightTheme()
+	bounds := gfx.Rect{X: 0, Y: 0, Width: 100, Height: 32}
+	value := "0123456789abcdefghij" // 20 cells, twice the field
+	scroll := new(base.InputScroll)
+
+	canvas := fixedWidth(cell)
+	PaintInputContent(canvas, theme, bounds, bounds, InputSnapshot{
+		ID: gfx.Item(1), Label: "Filter", Value: value, Focused: true, ShowCaret: true,
+		Caret: len(value), HideEditorText: true, Scroll: scroll,
+	})
+	var label gfx.Text
+	for _, text := range canvas.Texts() {
+		if text.Value == value {
+			label = text
+			break
+		}
+	}
+	if label.Value == "" {
+		t.Fatal("the line was not painted")
+	}
+	left, right := label.Bounds.X, label.Bounds.X+label.Bounds.Width
+	if left > bounds.X || right < bounds.X+bounds.Width {
+		t.Fatalf("the line's box spans %v..%v, not the field's %v..%v: the end of the scrolled line is not drawn", left, right, bounds.X, bounds.X+bounds.Width)
+	}
+}
