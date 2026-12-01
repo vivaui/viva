@@ -18,7 +18,9 @@ type MarkdownStyle struct {
 	// code blocks are a point smaller.
 	Size float32
 	// LineHeight is the distance between the lines of body text.
-	LineHeight   float32
+	LineHeight float32
+	// HeadingAlign aligns every visual line of a heading, wrapped ones included.
+	// The zero value is markdown.AlignLeft.
 	HeadingAlign markdown.Align
 	// MonoFace is the fixed-pitch family of code.
 	MonoFace gfx.MonoFace
