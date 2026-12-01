@@ -69,3 +69,44 @@ func TestPlacedFrameKeepsAWindowOnALeftMonitor(t *testing.T) {
 		t.Fatalf("frame centered at %d,%d, want -1660,70", x, y)
 	}
 }
+
+// A window that leaves fullscreen gets its old rectangle back, but only while
+// that rectangle is still somewhere the user can reach it. The placement is the
+// one from before the window filled the screen, and nothing has checked it
+// since: the scale, the resolution or the taskbar may have changed, and a window
+// left outside the screen is one the pointer cannot reach.
+func TestFitPlacementKeepsARestoredFrameReachable(t *testing.T) {
+	work := rect{Left: 0, Top: 0, Right: 1920, Bottom: 1040}
+	for _, test := range []struct {
+		name  string
+		frame rect
+		want  rect
+	}{
+		{
+			name:  "a frame still on the screen is given back as it was",
+			frame: rect{Left: 100, Top: 100, Right: 1500, Bottom: 1000},
+			want:  rect{Left: 100, Top: 100, Right: 1500, Bottom: 1000},
+		},
+		{
+			name:  "a frame from a monitor that is gone comes back centered",
+			frame: rect{Left: -1700, Top: 80, Right: 100, Bottom: 980},
+			want:  rect{Left: 60, Top: 70, Right: 1860, Bottom: 970},
+		},
+		{
+			name:  "a frame larger than the work area is shrunk to it",
+			frame: rect{Left: 0, Top: 0, Right: 3840, Bottom: 2160},
+			want:  rect{Left: 0, Top: 0, Right: 1920, Bottom: 1040},
+		},
+		{
+			name:  "a frame below the taskbar is pulled up",
+			frame: rect{Left: 200, Top: 900, Right: 1600, Bottom: 1800},
+			want:  rect{Left: 260, Top: 70, Right: 1660, Bottom: 970},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := fitPlacement(work, test.frame); got != test.want || !frameInside(work, got.Left, got.Top, got.Right-got.Left, got.Bottom-got.Top) {
+				t.Fatalf("fitPlacement(%+v) = %+v, want %+v", test.frame, got, test.want)
+			}
+		})
+	}
+}

@@ -16,3 +16,12 @@ func placedFrame(work rect, x, y, width, height int32) (int32, int32, int32, int
 	}
 	return x, y, width, height
 }
+
+// fitPlacement is placedFrame for a rectangle a window already had, such as the
+// one it returns to when it leaves fullscreen. Giving a window back its old
+// rectangle is only right while that rectangle is still somewhere the user can
+// reach it, and a scale, a resolution or a taskbar can change in the meantime.
+func fitPlacement(work, frame rect) rect {
+	x, y, width, height := placedFrame(work, frame.Left, frame.Top, frame.Right-frame.Left, frame.Bottom-frame.Top)
+	return rect{Left: x, Top: y, Right: x + width, Bottom: y + height}
+}

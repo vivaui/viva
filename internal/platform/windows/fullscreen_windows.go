@@ -186,11 +186,36 @@ func (state *windowState) restoreFullscreenPlacement() error {
 	if err := state.setFullscreenStyle(state.fullscreenStyle); err != nil {
 		return err
 	}
-	if ok, _, err := setWindowPlacement.Call(state.window, uintptr(unsafe.Pointer(&state.fullscreenPlacement))); ok == 0 {
+	// Windows puts the window back exactly where the placement says, even when
+	// that rectangle is no longer somewhere the user can see it: a scale, a
+	// resolution or a taskbar can change while the window fills the screen, and
+	// the user is left with a window that only Win+arrow can bring back. A
+	// window that opens asks placeAtOrigin for the same courtesy.
+	placement := state.fullscreenPlacement
+	placement.Normal = state.placedNormal(placement.Normal)
+	if ok, _, err := setWindowPlacement.Call(state.window, uintptr(unsafe.Pointer(&placement))); ok == 0 {
 		return fmt.Errorf("windows: restore fullscreen placement: %w", err)
 	}
 	if ok, _, err := setWindowPosition.Call(state.window, 0, 0, 0, 0, 0, 0x37); ok == 0 { // FRAMECHANGED | NOMOVE | NOSIZE | NOZORDER | NOACTIVATE
 		return fmt.Errorf("windows: restore fullscreen frame: %w", err)
 	}
 	return nil
+}
+
+// placedNormal is the rectangle a window returns to, kept inside the work area
+// of the monitor it lands on. The rectangle a placement carries is where the
+// window was before it went fullscreen, which nobody has checked since.
+func (state *windowState) placedNormal(normal rect) rect {
+	width, height := normal.Right-normal.Left, normal.Bottom-normal.Top
+	if width <= 0 || height <= 0 {
+		return normal
+	}
+	// MONITOR_DEFAULTTONEAREST packs the point as two 32-bit halves.
+	monitor, _, _ := monitorFromPoint.Call(uintptr(uint32(normal.Left+width/2))|uintptr(uint32(normal.Top+height/2))<<32, monitorNearest)
+	var info monitorInfo
+	info.Size = uint32(unsafe.Sizeof(info))
+	if ok, _, _ := getMonitorInfo.Call(monitor, uintptr(unsafe.Pointer(&info))); ok == 0 {
+		return normal
+	}
+	return fitPlacement(info.Work, normal)
 }
