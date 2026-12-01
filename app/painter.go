@@ -28,7 +28,9 @@ type painter struct {
 	touch touchState
 	// customTitlebar says the page draws the window's titlebar strip itself
 	// (WindowCustomTitlebar), so the window buttons cover part of it.
+	// titlebarStrip is that strip's height (Config.TitlebarHeight).
 	customTitlebar bool
+	titlebarStrip  float32
 	paint          func(canvas *gfx.Canvas, size gfx.Size)
 	onPointer      func(gfx.PointerEvent) gfx.EventResult
 	onKey          func(gfx.KeyEvent) gfx.EventResult
@@ -210,8 +212,11 @@ func newPainterWithClock(canvas *gfx.Canvas, config *Config, clock func() time.D
 		return value
 	}
 	painter.customTitlebar = config.WindowMode == WindowCustomTitlebar
-	if painter.customTitlebar && controlsDrawnByViva {
-		painter.controls = newWindowControls(config)
+	if painter.customTitlebar {
+		painter.titlebarStrip = (platform.Config{TitlebarHeight: config.TitlebarHeight}).TitlebarStrip()
+		if controlsDrawnByViva {
+			painter.controls = newWindowControls(config)
+		}
 	}
 	if _, err := painter.publish(); err != nil {
 		return nil, err
@@ -1126,6 +1131,16 @@ func (painter *painter) titlebarInsets() (leading, trailing float32) {
 	return platformTitlebarInsets()
 }
 
+// titlebarHeight is the height of the titlebar strip the window buttons sit on
+// now: zero for a window whose titlebar is the system's, and zero in full screen,
+// where the buttons are not shown on the strip.
+func (painter *painter) titlebarHeight() float32 {
+	if !painter.customTitlebar || painter.fullscreen {
+		return 0
+	}
+	return painter.titlebarStrip
+}
+
 // focusSettlement is what a paint decided about the focus: nothing yet, synced
 // with the canvas, or kept because the canvas asks for nothing the focus and the
 // input regions do not already reflect.
@@ -1205,6 +1220,7 @@ func (painter *painter) paintCanvas() {
 	painter.canvas.SetHoveredDisabled(painter.pointer.HoveredDisabled())
 	painter.canvas.SetPointerOnSurface(painter.onSurface)
 	painter.canvas.SetTitlebarInsets(painter.titlebarInsets())
+	painter.canvas.SetTitlebarHeight(painter.titlebarHeight())
 	painter.canvas.SetScroll(painter.scrollX, painter.scrollY)
 	painter.canvas.BeginFrame()
 	painter.paint(painter.canvas, painter.size)

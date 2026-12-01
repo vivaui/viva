@@ -860,8 +860,9 @@ type Canvas struct {
 	// it. A menu row uses it to tell the menu's own padding from the world outside
 	// the menu.
 	onSurface bool
-	// titlebarLeading and titlebarTrailing are the window's TitlebarInsets.
-	titlebarLeading, titlebarTrailing float32
+	// titlebarLeading and titlebarTrailing are the window's TitlebarInsets, and
+	// titlebarHeight is the height of its strip (TitlebarHeight).
+	titlebarLeading, titlebarTrailing, titlebarHeight float32
 	// touched is set once a finger has touched the window.
 	touched bool
 	// prevHovered is the hit the pointer was on at the end of the previous
@@ -2346,6 +2347,21 @@ func (canvas *Canvas) TitlebarInsets() (leading, trailing float32) {
 // before each paint.
 func (canvas *Canvas) SetTitlebarInsets(leading, trailing float32) {
 	canvas.titlebarLeading, canvas.titlebarTrailing = leading, trailing
+}
+
+// TitlebarHeight is the height in logical pixels of the strip the window buttons
+// cover the ends of: the custom titlebar's own height, zero for a window whose
+// titlebar is the system's and for one in full screen, where the buttons are not
+// shown. An overlay that anchors to the window's top edge starts under it, as a
+// sheet attaches below the titlebar.
+func (canvas *Canvas) TitlebarHeight() float32 {
+	return canvas.titlebarHeight
+}
+
+// SetTitlebarHeight records the window's TitlebarHeight; the runtime calls it
+// before each paint.
+func (canvas *Canvas) SetTitlebarHeight(height float32) {
+	canvas.titlebarHeight = height
 }
 
 // HoverCrossed reports whether pointer input reached a different hit since the

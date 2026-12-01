@@ -38,7 +38,8 @@ type DrawerSpec struct {
 	Swipe        bool
 	// Inset confines the drawer and its dismiss target to the window less these
 	// edges, as a page leaves a title strip or a status bar it does not own out
-	// of an overlay. Zero covers the whole window.
+	// of an overlay. Zero covers the whole window below the titlebar strip the
+	// window buttons cover, which a Drawer never covers.
 	Inset gfx.Insets
 	// Disabled paints the drawer and its header as inert: it cannot be dismissed
 	// by the pointer, Escape or its close button. The body's own controls keep
@@ -149,7 +150,7 @@ func (d *DrawerDeclaration) swipe(f *Frame, s *DrawerSwipe) bool {
 	}
 	if event, ok := canvas.PointerOn(d.handle); ok {
 		// The pointer's travel toward the edge, and how far the panel reaches from it.
-		content := d.Boxes(canvas, f.Palette, f.bounds.Inset(d.Inset), 0).Content
+		content := d.Boxes(canvas, f.Palette, f.drawerViewport(d.Inset), 0).Content
 		toward, extent := event.Y, content.Height
 		switch d.Side {
 		case DrawerTop:
@@ -197,10 +198,11 @@ type drawerState struct {
 
 // drawer declares a Drawer's root: an element over the whole frame holding the
 // body and footer at the rectangles components.Drawer gives them. The drawer
-// itself covers the frame less its spec's Inset.
+// itself covers the frame less its spec's Inset, and never the titlebar strip
+// (see drawerViewport).
 func (f *Frame) Drawer(spec DrawerDeclaration, footer bool) Box {
 	layer := f.WidgetLayer() + 2
-	viewport := f.bounds.Inset(spec.Inset)
+	viewport := f.drawerViewport(spec.Inset)
 	layout := spec.Boxes(f.Surface, f.Palette, viewport, layer)
 	body := layout.Body
 	switch {
@@ -231,6 +233,25 @@ func (f *Frame) Drawer(spec DrawerDeclaration, footer bool) Box {
 	})
 	WidgetsOf(f).drawers = append(WidgetsOf(f).drawers, d)
 	return root
+}
+
+// drawerViewport is the area a Drawer covers: the frame less inset, and never
+// the strip the window buttons cover at the top of a custom-titlebar window.
+// A panel anchored to the window's top would put its title and close button
+// under the buttons, so it starts below the strip, as a sheet attaches under
+// the titlebar, which stays in view and draggable. An inset that already
+// leaves out more than the strip keeps the smaller area.
+func (f *Frame) drawerViewport(inset gfx.Insets) Rect {
+	viewport := f.bounds.Inset(inset)
+	var strip float32
+	if f.Surface != nil {
+		strip = f.Surface.TitlebarHeight()
+	}
+	if strip > 0 && viewport.Y < strip {
+		viewport.Height = max(viewport.Height-(strip-viewport.Y), 0)
+		viewport.Y = strip
+	}
+	return viewport
 }
 
 // drawerPart declares fn inside a part of a Drawer, on its layer.
