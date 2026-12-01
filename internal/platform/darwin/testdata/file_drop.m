@@ -28,6 +28,7 @@ int vivaFileDropEvent(uintptr_t handle, void *view, int phase, double x, double 
     }
     return drop_answer;
 }
+void vivaTextOverlayChanged(uintptr_t callback_handle, void *view) {}
 void vivaPointerEvent(uintptr_t handle, void *view, int kind, int button, int modifiers, int clickCount, double x, double y, double screenX, double screenY) {}
 // The promised content callback records what it is asked for and answers as the
 // test says.

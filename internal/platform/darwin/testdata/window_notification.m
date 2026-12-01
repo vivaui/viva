@@ -7,6 +7,7 @@
 #include <assert.h>
 
 static unsigned downs, ups;
+void vivaTextOverlayChanged(uintptr_t callback_handle, void *view) {}
 void vivaPointerEvent(uintptr_t handle, void *view, int kind, int button, int modifiers, int clickCount, double x, double y, double screenX, double screenY) {
     assert(handle == 1);
     if (kind == VIVA_POINTER_DOWN) downs++;

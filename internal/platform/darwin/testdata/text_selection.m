@@ -10,6 +10,7 @@
 static int recordedKinds[16];
 static int recordedClicks[16];
 static int recordedCount;
+void vivaTextOverlayChanged(uintptr_t callback_handle, void *view) {}
 void vivaPointerEvent(uintptr_t handle, void *view, int kind, int button, int modifiers, int clickCount, double x, double y, double screenX, double screenY) {
     if (recordedCount < 16) {
         recordedKinds[recordedCount] = kind;
