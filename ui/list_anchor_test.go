@@ -55,27 +55,33 @@ func TestListKeepsTheRowsOnScreenAsRowsAboveAreMeasured(t *testing.T) {
 		d.repaint()
 	}
 	area := d.ListArea("Talk")
+	// The wheel moves content by exactly wheelStep. A row may land up to tolerance
+	// off that, from snapping to whole pixels; a jump is several times the step.
+	const wheelStep = 24
+	const tolerance = wheelStep / 8
+	// Sample a short row in the middle half of the viewport, so neither its bounds
+	// before the wheel nor after it are clipped by the viewport's edges.
+	low, high := area.Y+area.Height/4, area.Y+area.Height*3/4
 	for step := range 300 {
-		// A short row well inside the viewport, so its bounds are not clipped.
 		label := ""
 		var before float32
 		first, last := m.list.Visible()
 		for i := first; i <= last && label == ""; i++ {
-			if y, ok := d.rowTop("row " + strconv.Itoa(i)); ok && i%3 != 2 && y > 100 && y < 300 {
+			if y, ok := d.rowTop("row " + strconv.Itoa(i)); ok && i%3 != 2 && y > low && y < high {
 				label, before = "row "+strconv.Itoa(i), y
 			}
 		}
 		if label == "" {
-			d.wheel(area, 0, -24, 0)
+			d.wheel(area, 0, -wheelStep, 0)
 			continue
 		}
-		d.wheel(area, 0, -24, 0)
+		d.wheel(area, 0, -wheelStep, 0)
 		after, ok := d.rowTop(label)
 		if !ok {
-			t.Fatalf("step %d: a wheel of 24 took %s at %v off the screen", step, label, before)
+			t.Fatalf("step %d: a wheel of %d took %s at %v off the screen", step, wheelStep, label, before)
 		}
-		if moved := after - before; moved < 23 || moved > 25 {
-			t.Fatalf("step %d: a wheel of 24 moved %s by %v", step, label, moved)
+		if moved := after - before; moved < wheelStep-tolerance || moved > wheelStep+tolerance {
+			t.Fatalf("step %d: a wheel of %d moved %s by %v", step, wheelStep, label, moved)
 		}
 	}
 }
