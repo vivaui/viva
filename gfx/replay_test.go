@@ -280,6 +280,27 @@ func TestReplayAtMovesAndRewindTakesBack(t *testing.T) {
 	}
 }
 
+func TestReplayAtMovesTerminalSelectionWithItsHit(t *testing.T) {
+	var canvas Canvas
+	canvas.KeepPrevious(true)
+	row := Rect{X: 4, Y: 8, Width: 20, Height: 16}
+	selection := &TextSelection{Text: "run", Bounds: []Rect{row}}
+	var span Span
+	paintPage(&canvas, 0, func(c *Canvas) {
+		from := c.Mark()
+		c.HitWithOptions(Item(1), row, "Terminal", HitOptions{Role: RoleTerminal, TextSelection: selection})
+		span = c.SpanSince(from)
+	})
+	paintPage(&canvas, 0, func(c *Canvas) {
+		if _, ok := c.ReplayAt(span, 8, 32); !ok {
+			t.Fatal("could not replay terminal")
+		}
+		if got := c.Hits()[0].TextSelection.Bounds[0]; got != row.Offset(8, 32) || selection.Bounds[0] != row {
+			t.Fatalf("replayed row = %v, original = %v", got, selection.Bounds[0])
+		}
+	})
+}
+
 func TestReplayAtRefusesToMoveAcrossAClip(t *testing.T) {
 	var canvas Canvas
 	canvas.KeepPrevious(true)

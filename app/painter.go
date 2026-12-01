@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 	"unicode"
+	"unicode/utf8"
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
@@ -2100,6 +2101,12 @@ func (painter *painter) accessibilityNode(hit *gfx.Hit, focused gfx.ID) platform
 		SetSize:     hit.SetSize,
 		Live:        hit.Live,
 		Range:       hit.Range,
+	}
+	if selected := hit.TextSelection; node.Focused && hit.Role == gfx.RoleTerminal && !hit.Secure && selected != nil {
+		node.TextSelection = selected
+		node.Value = selected.Text
+		node.ReadOnly = true
+		node.Selection = platform.AccessibilitySelection{End: int32(utf8.RuneCountInString(selected.Text)), Valid: true}
 	}
 	if node.Focused && !hit.ID.IsZero() && painter.activeText != nil && !hit.Secure &&
 		(hit.Role == gfx.RoleTextField || hit.Role == gfx.RoleCombobox) && painter.activeText.State.Value == hit.Value {

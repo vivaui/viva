@@ -20,6 +20,8 @@ type Handlers struct {
 	// control for. Zero is a group. RoleTextField or RoleTerminal make it a target
 	// of typing, given to Text.
 	Role gfx.Role
+	// TextSelection is the selected output of a RoleTerminal control.
+	TextSelection *gfx.TextSelection
 	// Cursor is the pointer shown over the control while the pointer is over
 	// it, and while a press it took is still held. Zero is the platform's
 	// arrow; a control of text the user selects, such as an editor or a
@@ -90,7 +92,7 @@ func Control(c C, Label string, h *Handlers) Box {
 	}
 	theme := &c.f.Palette
 	// What the text service is given when Text leaves it unset: the page's body text.
-	return c.f.Slot().HitWith(id, Label, gfx.HitOptions{Role: role, Cursor: h.Cursor,
+	return c.f.Slot().HitWith(id, Label, gfx.HitOptions{Role: role, Cursor: h.Cursor, TextSelection: h.TextSelection,
 		TextSize: theme.Metrics.FontSizeM, TextColor: theme.Foreground})
 }
 
