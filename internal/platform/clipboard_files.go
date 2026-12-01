@@ -133,4 +133,18 @@ func FileURIList(paths []string) []byte {
 	return []byte(list.String())
 }
 
+// GnomeCopiedFiles builds the x-special/gnome-copied-files form Nautilus, Nemo
+// and Caja read: the action, then one URL per line. Unlike text/uri-list, the
+// lines end in a bare LF and the last one has no line ending, because those
+// readers split on LF alone and take every piece as a file, so a carriage
+// return or a trailing newline names a file that does not exist.
+func GnomeCopiedFiles(paths []string) []byte {
+	list := []byte("copy")
+	for _, path := range paths {
+		list = append(list, '\n')
+		list = append(list, (&url.URL{Scheme: "file", Path: path}).String()...)
+	}
+	return list
+}
+
 func utf16ToString(units []uint16) string { return string(utf16.Decode(units)) }

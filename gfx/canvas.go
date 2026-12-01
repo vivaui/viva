@@ -682,12 +682,12 @@ type Hit struct {
 	Layer  uint16
 	Role   Role
 	Cursor PointerCursor
-	// CursorImage is HitOptions.CursorImage.
-	CursorImage *CursorImage
 	// CursorImageAt is one plus the index in Canvas.cursorImageAts of
 	// HitOptions.CursorImageAt, or 0 when the hit declared none.
 	CursorImageAt int32
-	Disabled      bool
+	// CursorImage is HitOptions.CursorImage.
+	CursorImage *CursorImage
+	Disabled    bool
 	// FocusableDisabled is HitOptions.FocusableWhenDisabled.
 	FocusableDisabled bool
 	// SecondaryWhenDisabled is HitOptions.SecondaryWhenDisabled.
@@ -713,6 +713,8 @@ type Hit struct {
 	Range             ValueRange
 	// SkipTab is HitOptions.SkipTab.
 	SkipTab bool
+	// DialogFooter identifies the button row that takes Left/Right and Home/End.
+	DialogFooter ID
 	// Autofocus is HitOptions.Autofocus.
 	Autofocus bool
 	// Block marks an opaque region rather than a target: it has no ID and no
@@ -850,6 +852,9 @@ type Canvas struct {
 	// Components that draw content inside a menu use it to tell their own rows
 	// from caller content under the pointer.
 	hoveredRole Role
+	// hoveredDisabled is the disabled hit under the pointer, which is never the
+	// hovered one: it lets a tooltip describe a control that cannot be pressed.
+	hoveredDisabled ID
 	// onSurface reports whether the pointer is on a surface declared with
 	// Canvas.BlockSurface, which is opaque to presses but says the pointer is on
 	// it. A menu row uses it to tell the menu's own padding from the world outside
@@ -886,9 +891,10 @@ type Canvas struct {
 	hasPointer bool
 	consumed   bool
 	// nativeTextMenu is whether the window shows the system's text menu.
-	nativeTextMenu    bool
-	listensForPointer bool
-	initialFocus      ID
+	nativeTextMenu      bool
+	listensForPointer   bool
+	initialFocusVisible bool
+	initialFocus        ID
 	// focusRequest asks the runtime to focus one hit even without a trap, as a
 	// non-modal popover does. The runtime honors a given request once, so
 	// painting it every frame never pulls focus back after the user leaves.
@@ -1141,6 +1147,7 @@ func (canvas *Canvas) Reset() {
 	canvas.trappedScope = ID{}
 	canvas.escapeTarget = ID{}
 	canvas.initialFocus = ID{}
+	canvas.initialFocusVisible = false
 	canvas.focusRequest = ID{}
 	canvas.focusOnce = ID{}
 	canvas.focusRelease = ID{}
@@ -2144,10 +2151,20 @@ func (canvas *Canvas) FocusReturns() []ID { return canvas.focusReturns }
 // effect while the scope stays open, so painting it every frame never steals
 // focus back from the user.
 func (canvas *Canvas) SetInitialFocus(id ID) {
+	canvas.SetInitialFocusWithVisibility(id, false)
+}
+
+// SetInitialFocusWithVisibility also chooses whether to show the focus ring
+// when the scope gives id its initial focus. Later pointer and keyboard focus
+// follow their usual presentation.
+func (canvas *Canvas) SetInitialFocusWithVisibility(id ID, visible bool) {
 	if depth := len(canvas.focusScopes); depth >= canvas.initialDepth {
-		canvas.initialFocus, canvas.initialDepth = id, depth
+		canvas.initialFocus, canvas.initialDepth, canvas.initialFocusVisible = id, depth, visible
 	}
 }
+
+// InitialFocusVisible reports whether the scope requested a ring on entry.
+func (canvas *Canvas) InitialFocusVisible() bool { return canvas.initialFocusVisible }
 
 // InitialFocus returns the hit named by SetInitialFocus, or zero.
 func (canvas *Canvas) InitialFocus() ID {
@@ -2253,6 +2270,7 @@ func (canvas *Canvas) SetInteraction(hovered, pressed, focused ID, focusVisible 
 	canvas.hovered = hovered
 	canvas.hoverFromLayout = false
 	canvas.hoveredRole = 0
+	canvas.hoveredDisabled = ID{}
 	canvas.onSurface = false
 	canvas.pressed = pressed
 	canvas.focused = focused
@@ -2287,6 +2305,20 @@ func (canvas *Canvas) HoveredRole() Role {
 // application paint code should only read it.
 func (canvas *Canvas) SetHoveredRole(role Role) {
 	canvas.hoveredRole = role
+}
+
+// HoveredDisabled returns the disabled hit under the pointer, or the zero ID. A
+// disabled control is never Hovered or Pressed and takes no click; it is
+// reported here only so its Hint can still be shown, as the system's own
+// controls show their tooltip while disabled.
+func (canvas *Canvas) HoveredDisabled() ID {
+	return canvas.hoveredDisabled
+}
+
+// SetHoveredDisabled records the disabled hit under the pointer. It is
+// runtime-facing; application paint code should only read it.
+func (canvas *Canvas) SetHoveredDisabled(id ID) {
+	canvas.hoveredDisabled = id
 }
 
 // PointerOnSurface reports whether the pointer is on a surface declared with
@@ -2498,12 +2530,20 @@ func (canvas *Canvas) RunAfterPaint() bool {
 func (canvas *Canvas) ListensForClicks() bool { return canvas.listensForClicks }
 
 // ClickInfo is what the runtime knows of the click an event pass delivers: the
-// modifier keys held when it happened, and whether it was a double click (Clicks
-// 2). The zero value is a plain click with no modifier, as Enter on a control is.
+// modifier keys held when it happened, and how many presses of a quick sequence it
+// closed (Clicks, as PointerEvent.ClickCount counts them). The zero value is a
+// plain click with no modifier, as Enter on a control is.
 type ClickInfo struct {
 	Modifiers Modifiers
 	Clicks    int
 }
+
+// DoubleClick reports whether the click completes a double click: every second
+// press of a sequence does, so the third press is a new single click, as it is
+// in Finder and Explorer. A control that acts on a double click, such as opening
+// a row, asks this instead of comparing Clicks, which keeps counting for text
+// selection and would open the row again on a triple click.
+func (info ClickInfo) DoubleClick() bool { return info.Clicks > 0 && info.Clicks%2 == 0 }
 
 // BeginEventPass makes the next paint the event pass of a click on id, with what
 // the runtime knows of it: Clicked(id) is true in the pass, and ClickInfo says how

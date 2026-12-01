@@ -61,7 +61,7 @@ const (
 	toastTextGap   = float32(2)
 	toastPeek      = float32(10)
 	toastStackGap  = float32(10)
-	toastIconSize  = float32(20)
+	toastIconSize  = float32(16)
 	toastCloseSize = float32(20)
 	// A string's measured width and the sum of its clusters can differ by a
 	// fraction; the slack keeps a line that was measured to fit from wrapping.
@@ -217,16 +217,22 @@ func PaintToast(canvas *gfx.Canvas, theme gfx.Theme, viewport gfx.Rect, snapshot
 	canvas.Shadow(bounds, metrics.RadiusSurface, gfx.ShadowStyle{OffsetY: 2, Blur: 4}, gfx.Color{Alpha: 0.06})
 	canvas.Rounded(bounds, metrics.RadiusSurface, theme.Popover)
 
-	// The icon, the text, the action and the close button are centered on the row
-	// the padding leaves.
+	// The text and the action are centered on the row the padding leaves. The icon
+	// and the close button belong to the title: they center on its line, which is
+	// the whole row until a description puts a second line under it.
 	row := gfx.Rect{X: bounds.X + toastPaddingX, Y: bounds.Y + toastPaddingY, Width: bounds.Width - 2*toastPaddingX, Height: bounds.Height - 2*toastPaddingY}
 	textX := row.X
+	titleHeight, descriptionHeight := overlayLineHeight(metrics), toastDescriptionLineHeight(metrics)
+	titleTop := row.Y + (row.Height-geometry.text)/2
+	if geometry.text <= titleHeight {
+		titleTop = row.Y + (row.Height-titleHeight)/2
+	}
 	if geometry.hasIcon {
-		layout.Icon = gfx.Rect{X: row.X, Y: row.Y + (row.Height-toastIconSize)/2, Width: toastIconSize, Height: toastIconSize}
+		layout.Icon = gfx.Rect{X: row.X, Y: titleTop + (titleHeight-toastIconSize)/2, Width: toastIconSize, Height: toastIconSize}
 		paintToastIcon(canvas, theme, layout.Icon, snapshot.Type)
 		textX += toastIconSize + toastItemGap
 	}
-	layout.Close = gfx.Rect{X: row.X + row.Width - toastCloseSize, Y: row.Y + (row.Height-toastCloseSize)/2, Width: toastCloseSize, Height: toastCloseSize}
+	layout.Close = gfx.Rect{X: row.X + row.Width - toastCloseSize, Y: titleTop + (titleHeight-toastCloseSize)/2, Width: toastCloseSize, Height: toastCloseSize}
 	right := layout.Close.X - toastItemGap
 	if geometry.actionWidth > 0 {
 		button := BeginButton(canvas, theme, options.ActionID, gfx.Rect{X: right - geometry.actionWidth, Y: row.Y, Width: geometry.actionWidth}).Small()
@@ -254,7 +260,6 @@ func PaintToast(canvas *gfx.Canvas, theme gfx.Theme, viewport gfx.Rect, snapshot
 	}
 
 	layout.Body = gfx.Rect{X: textX, Y: row.Y + (row.Height-geometry.text)/2, Width: max(0, right-textX), Height: geometry.text}
-	titleHeight, descriptionHeight := overlayLineHeight(metrics), toastDescriptionLineHeight(metrics)
 	canvas.Label(snapshot.Title, gfx.Rect{X: layout.Body.X, Y: layout.Body.Y, Width: layout.Body.Width, Height: titleHeight}, gfx.TextStyle{Size: metrics.FontSizeM, Weight: gfx.WeightMedium, Color: theme.PopoverForeground})
 	overlayParagraph(canvas, lines, gfx.Rect{X: layout.Body.X, Y: layout.Body.Y + titleHeight + toastTextGap, Width: layout.Body.Width}, descriptionHeight, gfx.TextStyle{
 		Size: metrics.FontSizeS, Weight: gfx.WeightRegular, Color: theme.MutedForeground,
@@ -324,7 +329,7 @@ func toastPresence(theme gfx.Theme, position ToastPosition) gfx.Presence {
 const toastSpinnerStep = 100 * time.Millisecond
 
 // paintToastIcon draws the icon of a toast type in the 16px box, as Base UI's
-// ToastIcon does: Lucide's circle-check, info, triangle-alert and octagon-x, in
+// ToastIcon does: Lucide's circle-check, info, triangle-alert and circle-x, in
 // the text color (the error's in the destructive one), and a spinner for a
 // loading toast, which turns with the frame clock and asks for the next step.
 func paintToastIcon(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, kind ToastType) {
@@ -343,7 +348,7 @@ func paintToastIcon(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, kind T
 	case ToastWarning:
 		canvas.DrawIcon(triangleAlertIcon, bounds, theme.PopoverForeground)
 	case ToastError:
-		canvas.DrawIcon(octagonXIcon, bounds, theme.Danger)
+		canvas.DrawIcon(circleXIcon, bounds, theme.Danger)
 	}
 }
 
@@ -365,9 +370,11 @@ var (
 		gfx.ClosePath(),
 		gfx.MoveTo(12, 16), gfx.LineTo(12, 12), gfx.MoveTo(12, 8), gfx.LineTo(12.01, 8),
 	}}
-	octagonXIcon = gfx.Icon{ViewBox: 24, Stroke: 2, Cap: gfx.CapRound, Join: gfx.JoinRound, Commands: []gfx.PathCommand{
-		gfx.MoveTo(7.86, 2), gfx.LineTo(16.14, 2), gfx.LineTo(22, 7.86), gfx.LineTo(22, 16.14), gfx.LineTo(16.14, 22),
-		gfx.LineTo(7.86, 22), gfx.LineTo(2, 16.14), gfx.LineTo(2, 7.86), gfx.ClosePath(),
+	circleXIcon = gfx.Icon{ViewBox: 24, Stroke: 2, Cap: gfx.CapRound, Join: gfx.JoinRound, Commands: []gfx.PathCommand{
+		gfx.MoveTo(22, 12),
+		gfx.CubicTo(22, 17.523, 17.523, 22, 12, 22), gfx.CubicTo(6.477, 22, 2, 17.523, 2, 12),
+		gfx.CubicTo(2, 6.477, 6.477, 2, 12, 2), gfx.CubicTo(17.523, 2, 22, 6.477, 22, 12),
+		gfx.ClosePath(),
 		gfx.MoveTo(15, 9), gfx.LineTo(9, 15), gfx.MoveTo(9, 9), gfx.LineTo(15, 15),
 	}}
 	triangleAlertIcon = gfx.Icon{ViewBox: 24, Stroke: 2, Cap: gfx.CapRound, Join: gfx.JoinRound, Commands: []gfx.PathCommand{

@@ -248,7 +248,7 @@ func switchRecipe(theme *gfx.Theme, state gfx.State, progress float32) SwitchLoo
 		if state.Invalid {
 			look.Ring, look.Border = invalidRing(theme), invalidBorder(theme)
 		}
-		look.RingWidth = 3
+		look.RingWidth = theme.Metrics.FocusRing()
 	}
 	if state.Disabled {
 		look.Track.Alpha *= 0.50

@@ -78,13 +78,15 @@ const (
 
 type windowState struct {
 	// pendingTitle is the title SetTitle asked for, applied on the window thread.
-	pendingTitle        titleRequest
-	pendingWatermark    watermarkRequest
-	watermark           *watermarkOverlay
-	pendingIcon         iconRequest
-	decoration          windowDecoration
-	fullscreen          atomic.Bool
-	fullscreenChanging  bool
+	pendingTitle       titleRequest
+	pendingWatermark   watermarkRequest
+	watermark          *watermarkOverlay
+	pendingIcon        iconRequest
+	decoration         windowDecoration
+	fullscreen         atomic.Bool
+	fullscreenChanging bool
+	// fullscreenSpan is whether the fullscreen window covers every monitor.
+	fullscreenSpan      bool
 	fullscreenStyle     uint32
 	fullscreenPlacement windowPlacement
 	backdropState
@@ -540,7 +542,7 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 		state.resizeClient(int(first&0xffff), int((first>>16)&0xffff))
 		return 0
 	case wmFullscreen:
-		state.setFullscreen(first != 0)
+		state.setFullscreen(first != fullscreenOff, first == fullscreenAllMonitors)
 		return 0
 	case wmSetWatermark:
 		state.applyWatermark()

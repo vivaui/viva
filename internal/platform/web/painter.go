@@ -153,7 +153,7 @@ func (p *painter) keyDownCode(event gfx.KeyEvent, code uint32) bool {
 		activated = true
 	}
 	p.focus.Refresh()
-	if !response.Handled && event.Key == gfx.KeyTab {
+	if !response.Handled && (event.Key == gfx.KeyTab || result.FooterTraversal) {
 		p.focus.SetKeyboardFocus(!p.focus.Focused().IsZero())
 	}
 	focusChanged := p.applyEventResult(response)
@@ -443,6 +443,7 @@ func (p *painter) paint() {
 	focused, visible := p.focus.PaintTarget()
 	p.canvas.SetInteraction(p.pointer.Hovered(), p.pointer.Pressed(), focused, visible)
 	p.canvas.SetHoveredRole(p.pointer.HoveredRole())
+	p.canvas.SetHoveredDisabled(p.pointer.HoveredDisabled())
 	p.canvas.SetPointerOnSurface(p.onSurface)
 	p.canvas.SetScroll(p.scrollX, p.scrollY)
 	p.canvas.BeginFrame()
@@ -497,9 +498,9 @@ func (p *painter) repaint() {
 	p.advanceTouch()
 	for pass := 0; ; pass++ {
 		p.paint()
-		before := p.focus.Focused()
+		before, beforeVisible := p.focus.Focused(), p.focus.KeyboardFocus()
 		p.focus.Sync(p.canvas)
-		if p.focus.Focused() == before || pass > 0 {
+		if pass > 0 || (p.focus.Focused() == before && p.focus.KeyboardFocus() == beforeVisible) {
 			break
 		}
 	}
@@ -675,7 +676,7 @@ func (p *painter) pointerInput(event gfx.PointerEvent) bool {
 	}
 	event.Viewport = gfx.Size{Width: p.width, Height: p.height}
 	beforeHovered, beforePressed := p.pointer.Hovered(), p.pointer.Pressed()
-	beforeSurface := p.onSurface
+	beforeSurface, beforeDisabled := p.onSurface, p.pointer.HoveredDisabled()
 	beforeFocus, beforeKeyboard := p.focus.Focused(), p.focus.KeyboardFocus()
 	inside := event.X >= 0 && event.Y >= 0 && event.X < p.width && event.Y < p.height
 	if event.Kind == gfx.PointerMove && p.pointerOutside && inside {
@@ -692,6 +693,7 @@ func (p *painter) pointerInput(event gfx.PointerEvent) bool {
 		p.pointerOutside = true
 		p.pointer.SetHovered(gfx.ID{})
 		p.pointer.SetHoveredRole(gfx.Role(0))
+		p.pointer.SetHoveredDisabled(gfx.ID{})
 		p.onSurface = false
 		if beforeHovered.IsZero() {
 			return false
@@ -717,7 +719,7 @@ func (p *painter) pointerInput(event gfx.PointerEvent) bool {
 		result.Repaint = true
 	}
 	if p.pointer.Hovered() == beforeHovered && p.pointer.Pressed() == beforePressed &&
-		p.onSurface == beforeSurface &&
+		p.onSurface == beforeSurface && p.pointer.HoveredDisabled() == beforeDisabled &&
 		p.focus.Focused() == beforeFocus && p.focus.KeyboardFocus() == beforeKeyboard &&
 		!focusChanged && !result.Repaint && !placed {
 		if p.canvas.HasCursorImageAt() {
@@ -752,8 +754,10 @@ func (p *painter) endPress(event gfx.PointerEvent) bool {
 func (p *painter) pointerStep(event gfx.PointerEvent) (result gfx.EventResult, focusChanged, placed bool) {
 	p.pointer.SetHovered(gfx.ID{})
 	p.pointer.SetHoveredRole(gfx.Role(0))
+	p.pointer.SetHoveredDisabled(gfx.ID{})
 	p.onSurface = false
 	if event.Kind != gfx.PointerExit {
+		p.pointer.SetHoveredDisabled(p.focus.Router().DisabledAt(event.X, event.Y))
 		secondaryPress := event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary
 		if target, ok, onSurface := p.focus.Router().PointerAt(event.X, event.Y, secondaryPress); ok || onSurface {
 			p.pointer.SetHovered(target.Target)

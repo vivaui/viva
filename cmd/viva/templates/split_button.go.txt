@@ -151,7 +151,8 @@ func (button SplitButton) paintFocus(bounds gfx.Rect, variant ButtonVariant, id 
 		return
 	}
 	ring, _ := buttonRing(&button.theme, variant, false)
-	button.canvas.Rounded(expand(bounds, 3), gfx.RadiusOutset(button.theme.Metrics.RadiusControl, 3), ring)
+	focus := button.theme.Metrics.FocusRing()
+	button.canvas.Rounded(expand(bounds, focus), gfx.RadiusOutset(button.theme.Metrics.RadiusControl, focus), ring)
 }
 
 func (button SplitButton) paintHalf(bounds gfx.Rect, index int, variant ButtonVariant, id gfx.ID, framed bool, radius float32) {

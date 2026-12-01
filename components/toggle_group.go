@@ -291,7 +291,8 @@ func (group ToggleGroup) Paint() ToggleGroupResult {
 		pressed := enabled && group.canvas.Pressed() == option.ID
 		focused := enabled && group.canvas.FocusVisible() == option.ID
 		if focused {
-			group.canvas.Rounded(expand(bounds, 3), radius+3, scaledAlpha(group.theme.Ring, 0.50))
+			focus := group.theme.Metrics.FocusRing()
+			group.canvas.Rounded(expand(bounds, focus), radius+focus, scaledAlpha(group.theme.Ring, 0.50))
 		}
 		fill := group.theme.Background
 		fill.Alpha = 0

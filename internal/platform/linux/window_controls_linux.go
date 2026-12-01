@@ -56,12 +56,14 @@ type frameState struct {
 	maximizedHorizontal        uint32
 	fullscreen                 uint32
 	above                      uint32
-	maximized                  bool
-	maximizePending            bool
-	maximizeTarget             bool
-	lastPress                  uint32
-	lastPressX, lastPressY     int16
-	pressed                    bool
+	// fullscreenMonitors is _NET_WM_FULLSCREEN_MONITORS (fullscreen_linux.go).
+	fullscreenMonitors     uint32
+	maximized              bool
+	maximizePending        bool
+	maximizeTarget         bool
+	lastPress              uint32
+	lastPressX, lastPressY int16
+	pressed                bool
 	// pending is a press on the frame that has not moved yet: the window
 	// manager is asked to move or resize the window only once the pointer
 	// drags, since a request made at the press can reach it after the button
@@ -86,6 +88,7 @@ func (win *window) openFrame() error {
 		{"_NET_WM_STATE_MAXIMIZED_HORZ", &win.frame.maximizedHorizontal},
 		{"_NET_WM_STATE_FULLSCREEN", &win.frame.fullscreen},
 		{"_NET_WM_STATE_ABOVE", &win.frame.above},
+		{"_NET_WM_FULLSCREEN_MONITORS", &win.frame.fullscreenMonitors},
 		{"WM_CHANGE_STATE", &win.frame.changeStateAtom},
 	} {
 		atom, err := win.api.atom(win.connection, item.name)
@@ -97,7 +100,8 @@ func (win *window) openFrame() error {
 	return nil
 }
 
-func (win *window) supportsAbove() (bool, error) {
+// supportsHint reports whether the window manager lists the atom in _NET_SUPPORTED.
+func (win *window) supportsHint(hint uint32) (bool, error) {
 	name, err := win.api.atom(win.connection, "_NET_SUPPORTED")
 	if err != nil {
 		return false, err
@@ -121,7 +125,7 @@ func (win *window) supportsAbove() (bool, error) {
 		return false, nil
 	}
 	for _, atom := range unsafe.Slice((*uint32)(win.api.getPropertyValue(reply)), int(length)/4) {
-		if atom == win.frame.above {
+		if atom == hint {
 			return true, nil
 		}
 	}

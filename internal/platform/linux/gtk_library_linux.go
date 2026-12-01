@@ -163,9 +163,13 @@ type gtkLibrary struct {
 	gdkDisplaySeat       func(display uintptr) uintptr
 	gdkMonitorAtPoint    func(display uintptr, x, y int32) uintptr
 	gdkMonitorAtIndex    func(display uintptr, index int32) uintptr
+	gdkDisplayMonitors   func(display uintptr) int32
 	gdkDisplayMonitorAt  func(display, window uintptr) uintptr
 	gdkMonitorWorkarea   func(monitor uintptr, rect *[4]int32)
 	gdkMonitorGeometry   func(monitor uintptr, rect *[4]int32)
+	// windowFullscreenMode is gdk_window_set_fullscreen_mode (GDK 3.8): nil when absent, which
+	// leaves the window unable to span monitors.
+	windowFullscreenMode func(window uintptr, mode int32)
 	gdkWindowSetCursor   func(window, cursor uintptr)
 	gdkWindowNew         func(parent uintptr, attrs *gdkWindowAttr, mask int32) uintptr
 	gdkWindowShow        func(window uintptr)
@@ -465,6 +469,8 @@ func (g *gtkLibrary) bindAll() {
 	b(&g.gdkDisplayMonitorAt, "gdk_display_get_monitor_at_window")
 	b(&g.gdkMonitorAtPoint, "gdk_display_get_monitor_at_point")
 	b(&g.gdkMonitorAtIndex, "gdk_display_get_monitor")
+	b(&g.gdkDisplayMonitors, "gdk_display_get_n_monitors")
+	g.lookup(&g.windowFullscreenMode, "gdk_window_set_fullscreen_mode")
 	b(&g.gdkMonitorWorkarea, "gdk_monitor_get_workarea")
 	b(&g.gdkMonitorGeometry, "gdk_monitor_get_geometry")
 	b(&g.gdkWindowSetCursor, "gdk_window_set_cursor")

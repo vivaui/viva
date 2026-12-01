@@ -232,15 +232,16 @@ func (state *linuxWindowState) command(command uint32, data []byte) error {
 		win.api.configureWindow(win.connection, win.id,
 			xcbConfigWindowWidth|xcbConfigWindowHeight, &size[0])
 		win.api.flush(win.connection)
-	case commandEnterFullscreen, commandExitFullscreen:
-		action := uint32(0) // _NET_WM_STATE_REMOVE
-		if command == commandEnterFullscreen {
-			action = 1 // _NET_WM_STATE_ADD
-		}
-		win.sendToRoot(win.frame.stateAtom, [5]uint32{action, win.frame.fullscreen, 0, sourceApp})
-		if command == commandExitFullscreen && win.topmostConfigured.Load() && win.topmost.Load() {
+	case commandEnterFullscreen:
+		win.enterFullscreen(false)
+	case commandFullscreenAllMonitors:
+		win.enterFullscreen(true)
+	case commandExitFullscreen:
+		win.exitFullscreen()
+		if win.topmostConfigured.Load() && win.topmost.Load() {
 			win.sendToRoot(win.frame.stateAtom, [5]uint32{1, win.frame.above, 0, sourceApp})
 		}
+	case commandWake:
 	case commandHide:
 		state.hidden = true
 		state.exposed = false

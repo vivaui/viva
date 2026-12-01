@@ -367,9 +367,7 @@ func (services *textServices) configureLayout(value, family string, size, weight
 	if !platform.ValidFontSize(size) {
 		return text.Metrics{}, fmt.Errorf("linux: invalid font size")
 	}
-	if !utf8.ValidString(value) {
-		return text.Metrics{}, fmt.Errorf("linux: text is not valid UTF-8")
-	}
+	value, _ = platform.ValidLabelText(value, nil)
 	description, err := services.description(family, size, weight, italic)
 	if err != nil {
 		return text.Metrics{}, err
@@ -517,6 +515,7 @@ func (services *textServices) rasterize(label platform.TextLabel, scale float32,
 // columns, so every glyph keeps the phase it has in the whole line, and the columns
 // of services.spans are the window's.
 func (services *textServices) rasterizeWindow(label platform.TextLabel, scale float32, skip, width, height int, allowLCD bool) (pixels []byte, lcd bool, err error) {
+	label = validLabel(label)
 	settings := systemFonts()
 	services.spans = services.spans[:0]
 	// A fixed-pitch label is LCD text too, unless it holds a color glyph, which has no
@@ -815,3 +814,25 @@ func (services *textServices) Rasterize(label platform.TextLabel, scale float32,
 func (services *textServices) Spans() []vulkan.ColorSpan { return services.spans }
 
 func (services *textServices) Close() { services.close() }
+
+// validLabel is label with the bytes of its text that are not UTF-8 replaced, as a file
+// name in another encoding holds them: Pango decodes the text and the label would
+// otherwise fail, taking the window's frame with it. Valid text, the usual case, is
+// returned as it is.
+func validLabel(label platform.TextLabel) platform.TextLabel {
+	value, counts := platform.ValidLabelText(label.Value, label.Runs)
+	if counts == nil && len(label.Runs) == 0 {
+		label.Value = value
+		return label
+	}
+	if counts != nil {
+		runs := make([]gfx.TextRun, len(label.Runs))
+		copy(runs, label.Runs)
+		for index := range runs {
+			runs[index].Bytes = counts[index]
+		}
+		label.Runs = runs
+	}
+	label.Value = value
+	return label
+}

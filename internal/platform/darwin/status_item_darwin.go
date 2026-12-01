@@ -43,7 +43,8 @@ func (application *nativeApplication) AddStatusItem(config platform.StatusItemCo
 	pixels := C.CBytes(config.Icon.RGBA)
 	defer C.free(pixels)
 	hasMenu := config.Menu != nil
-	item.token = C.viva_status_item_create(tooltip, nativeStatusIcon(config.Icon, pixels), C.uintptr_t(item.handle), C.int(boolInt(hasMenu)))
+	hasClick := config.OnClick != nil
+	item.token = C.viva_status_item_create(tooltip, nativeStatusIcon(config.Icon, pixels), C.uintptr_t(item.handle), C.int(boolInt(hasMenu)), C.int(boolInt(hasClick)))
 	if item.token == nil {
 		item.handle.Delete()
 		return nil, errors.New("darwin: failed to create the status item")

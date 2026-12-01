@@ -119,7 +119,9 @@ const (
 // ClickCount numbers consecutive presses of one button close together in time
 // and space, as the operating system defines a double click: 1 for a lone
 // press, 2 for the second press of a double click, 3 for a triple click. Down
-// and Up events carry the count of their press; other events carry 0.
+// and Up events carry the count of their press; other events carry 0. Text
+// selection reads the count as it is; a control that acts on a double click asks
+// DoubleClick.
 type PointerEvent struct {
 	Kind      PointerEventKind
 	Button    PointerButton
@@ -140,6 +142,15 @@ type PointerEvent struct {
 	// fingers or pens touching at once; a mouse is pointer 0.
 	Device    PointerDevice
 	PointerID int32
+}
+
+// DoubleClick reports whether the press, or its release, completes a double
+// click: every second press of a sequence does, so the third is a new single click, as it is in
+// Finder and Explorer. A control that acts on a double click, such as opening a
+// row, asks this instead of comparing ClickCount, which keeps counting for text
+// selection and would act again on a triple click.
+func (event PointerEvent) DoubleClick() bool {
+	return ClickInfo{Clicks: event.ClickCount}.DoubleClick()
 }
 
 // Win32Key is the Windows console INPUT_RECORD data of a key event: the

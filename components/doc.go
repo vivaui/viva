@@ -149,8 +149,8 @@
 //     position can be read and set, and offsets map to and from vertical
 //     positions (`CodeEditor.YAtOffset`), for views kept scrolled together.
 //   - Caret blink: `CaretBlink` holds the phase of one text caret, so a focused
-//     editor's caret turns over on the terminal's rhythm and comes to rest lit
-//     when the window is left alone. The application keeps one next to its text
+//     editor's caret turns over on the terminal's rhythm and rests lit while the
+//     window is not the active one. The application keeps one next to its text
 //     and passes the result as ShowCaret.
 //   - Text selection: a drag that begins in one painted text and ends in another
 //     (a MarkdownView, a table, a plain block) is followed by ui.TextSelection,

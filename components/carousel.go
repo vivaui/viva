@@ -323,7 +323,8 @@ func (carousel Carousel) paintControl(bounds gfx.Rect, id gfx.ID, label string, 
 	if !disabled && carousel.canvas.FocusVisible() == id {
 		ring := carousel.theme.Ring
 		ring.Alpha *= 0.50
-		carousel.canvas.Rounded(carouselExpand(bounds, 3), radius+3, ring)
+		focus := carousel.theme.Metrics.FocusRing()
+		carousel.canvas.Rounded(carouselExpand(bounds, focus), radius+focus, ring)
 	}
 	if disabled {
 		background.Alpha *= 0.50

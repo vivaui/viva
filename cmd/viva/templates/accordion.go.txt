@@ -67,7 +67,8 @@ func (accordion *Accordion) Item(id gfx.ID, title string, open bool, contentHeig
 	if focused {
 		focus := accordion.theme.Ring
 		focus.Alpha *= 0.50
-		accordion.canvas.Rounded(expand(header, 3), radius+3, focus)
+		ring := accordion.theme.Metrics.FocusRing()
+		accordion.canvas.Rounded(expand(header, ring), radius+ring, focus)
 	}
 
 	iconSize := float32(16)

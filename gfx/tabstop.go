@@ -1,5 +1,23 @@
 package gfx
 
+// DialogFooter gives the buttons painted since from horizontal keyboard
+// navigation within their row, leaving their ordinary Tab stops in place.
+func (canvas *Canvas) DialogFooter(from Mark) {
+	var row ID
+	hits := canvas.HitsSince(from)
+	for i := range hits {
+		hit := &hits[i]
+		if hit.Role != RoleButton || !hit.Focusable || hit.SkipTab || hit.Disabled || hit.ID.IsZero() ||
+			hit.Layer != from.layer || hit.Scope != from.scope {
+			continue
+		}
+		if row.IsZero() {
+			row = hit.ID
+		}
+		hit.DialogFooter = row
+	}
+}
+
 // OneTabStop makes the focusable hits declared since from one stop of Tab, as the
 // buttons of a toolbar or the tabs of a list are natively: Tab reaches the one that
 // has the focus, else last (the stop of the paint before), else the first, and the

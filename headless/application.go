@@ -107,7 +107,13 @@ func (application *applicationSession) OpenWindow(config app.Config, canvas *gfx
 	}
 	config.OnWake = func() {
 		if request := entry.fullscreenRequest.Swap(0); request != 0 {
-			if err := entry.session.driver.SetFullscreen(request == 2); err != nil {
+			var err error
+			if request == 3 {
+				err = entry.session.driver.SetFullscreenAllMonitors(true)
+			} else {
+				err = entry.session.driver.SetFullscreen(request == 2)
+			}
+			if err != nil {
 				panic(err)
 			}
 		}
@@ -175,19 +181,48 @@ func (window *headlessWindow) SetSize(width, height int) error {
 }
 
 func (window *headlessWindow) SetFullscreen(fullscreen bool) error {
+	request := int32(1)
+	if fullscreen {
+		request = 2
+	}
+	return window.requestFullscreen(request)
+}
+
+// SetFullscreenAllMonitors queues fullscreen over every simulated monitor; false
+// is SetFullscreen(false).
+func (window *headlessWindow) SetFullscreenAllMonitors(fullscreen bool) error {
+	if !fullscreen {
+		return window.SetFullscreen(false)
+	}
+	return window.requestFullscreen(3)
+}
+
+func (window *headlessWindow) requestFullscreen(request int32) error {
 	window.application.mu.Lock()
 	entry := window.application.windows[window.id]
 	window.application.mu.Unlock()
 	if entry == nil {
 		return fmt.Errorf("headless: window is closed")
 	}
-	request := int32(1)
-	if fullscreen {
-		request = 2
-	}
 	entry.fullscreenRequest.Store(request)
 	entry.invalidator.Invalidate()
 	return nil
+}
+
+// Monitors lists the simulated displays, which the monitors command defines.
+func (window *headlessWindow) Monitors() ([]platform.Monitor, error) {
+	window.application.mu.Lock()
+	entry := window.application.windows[window.id]
+	window.application.mu.Unlock()
+	if entry == nil {
+		return nil, fmt.Errorf("headless: window is closed")
+	}
+	listed := entry.session.driver.Monitors()
+	monitors := make([]platform.Monitor, len(listed))
+	for index, monitor := range listed {
+		monitors[index] = platform.Monitor(monitor)
+	}
+	return monitors, nil
 }
 
 // SetTitle records the title the windows command lists.

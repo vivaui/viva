@@ -333,7 +333,7 @@ func (row ButtonRow) Paint(actions ...ButtonAction) {
 	}
 	gaps := row.theme.Metrics.GapItem * float32(len(actions)-1)
 	fitted := func(action ButtonAction) float32 {
-		return row.button(gfx.ID{}, area).SizeToFit(action.Label).BoundsWidth()
+		return max(row.button(gfx.ID{}, area).SizeToFit(action.Label).BoundsWidth(), style.DialogButtonMinWidth)
 	}
 	var labels float32
 	for _, action := range actions {
@@ -774,7 +774,8 @@ func buttonRecipe(theme *gfx.Theme, variant ButtonVariant, state gfx.State) Butt
 	}
 	if state.FocusVisible || state.Invalid {
 		ring, border := buttonRing(theme, variant, state.Invalid)
-		look.Ring, look.RingWidth, look.RingRadius = ring, 3, look.Radius+3
+		focus := theme.Metrics.FocusRing()
+		look.Ring, look.RingWidth, look.RingRadius = ring, focus, look.Radius+focus
 		look.RingOutline = theme.Background.Alpha < 1
 		look.Border, look.Bordered = border, true
 	}

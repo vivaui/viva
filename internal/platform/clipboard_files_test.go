@@ -89,3 +89,22 @@ func TestFileURIListReadsBackAsTheSamePaths(t *testing.T) {
 		t.Fatalf("FileURIList round trip = %q, want %q", got, want)
 	}
 }
+
+func TestGnomeCopiedFilesIsReadableByLFSplittingFileManagers(t *testing.T) {
+	want := []string{"/tmp/a b.txt", "/home/u/中.txt", "/tmp/dir"}
+	data := GnomeCopiedFiles(want)
+	// Nautilus, Nemo and Caja split on LF alone and open every line after the
+	// action as a file: no carriage return and no empty trailing line.
+	lines := strings.Split(string(data), "\n")
+	if lines[0] != "copy" || len(lines) != len(want)+1 {
+		t.Fatalf("GnomeCopiedFiles lines = %q", lines)
+	}
+	for _, line := range lines[1:] {
+		if !strings.HasPrefix(line, "file:///") || strings.ContainsAny(line, "\r ") {
+			t.Fatalf("GnomeCopiedFiles line %q is not a bare file URL", line)
+		}
+	}
+	if got := FilesFromURIList(data); !slices.Equal(got, want) {
+		t.Fatalf("GnomeCopiedFiles round trip = %q, want %q", got, want)
+	}
+}

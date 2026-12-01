@@ -315,6 +315,7 @@ func (painter *painter) pointerInputOf(event platform.PointerEvent, handled *boo
 	}
 	beforeHovered, beforePressed := painter.pointer.Hovered(), painter.pointer.Pressed()
 	beforeRole, beforeSurface := painter.pointer.HoveredRole(), painter.onSurface
+	beforeDisabled := painter.pointer.HoveredDisabled()
 	beforeHoverFromLayout := painter.hoverFromLayout && !beforeHovered.IsZero()
 	painter.hoverFromLayout = false
 	beforeFocus, beforeKeyboard := painter.focus.Focused(), painter.focus.KeyboardFocus()
@@ -365,6 +366,7 @@ func (painter *painter) pointerInputOf(event platform.PointerEvent, handled *boo
 
 	if painter.pointer.Hovered() == beforeHovered && painter.pointer.Pressed() == beforePressed &&
 		painter.pointer.HoveredRole() == beforeRole && painter.onSurface == beforeSurface &&
+		painter.pointer.HoveredDisabled() == beforeDisabled &&
 		!beforeHoverFromLayout &&
 		painter.focus.Focused() == beforeFocus && painter.focus.KeyboardFocus() == beforeKeyboard &&
 		!focusChanged && !result.Repaint {
@@ -437,9 +439,15 @@ func (painter *painter) updateHover(inside, secondaryPress bool) bool {
 	if inside {
 		hit, _, onSurface = painter.focus.Router().PointerAt(painter.pointerAt.X, painter.pointerAt.Y, secondaryPress)
 	}
-	changed := painter.pointer.Hovered() != hit.Target || painter.pointer.HoveredRole() != hit.Role || painter.onSurface != onSurface
+	var disabled gfx.ID
+	if inside {
+		disabled = painter.focus.Router().DisabledAt(painter.pointerAt.X, painter.pointerAt.Y)
+	}
+	changed := painter.pointer.Hovered() != hit.Target || painter.pointer.HoveredRole() != hit.Role || painter.onSurface != onSurface ||
+		painter.pointer.HoveredDisabled() != disabled
 	painter.pointer.SetHovered(hit.Target)
 	painter.pointer.SetHoveredRole(hit.Role)
+	painter.pointer.SetHoveredDisabled(disabled)
 	painter.onSurface = onSurface
 	return changed
 }
@@ -745,7 +753,7 @@ func (painter *painter) key(event platform.KeyEvent) (platform.Frame, error) {
 		activated = true
 	}
 	painter.focus.Refresh()
-	if !response.Handled && event.Key == input.KeyTab {
+	if !response.Handled && (event.Key == input.KeyTab || result.FooterTraversal) {
 		painter.focus.SetKeyboardFocus(!painter.focus.Focused().IsZero())
 	}
 	focusChanged := painter.applyEventResult(response)
@@ -855,13 +863,26 @@ func (painter *painter) focusLostHandler() platform.FocusLostHandler {
 // activation: it releases the keys that were down and then tells the
 // application, so the callback sees no key still held.
 func (painter *painter) deactivateHandler() platform.DeactivateHandler {
-	if painter.onDeactivate == nil && painter.onKey == nil && painter.onModifierTap == nil {
-		return nil
-	}
 	return painter.deactivate
 }
 
+// activateHandler is what a window hands the platform for gaining the
+// activation: the canvas is active again, and one frame restarts what rested
+// meanwhile (a text caret), before the application hears of it.
+func (painter *painter) activateHandler(next func()) func() {
+	return func() {
+		painter.canvas.SetWindowActive(true)
+		if painter.scheduleFrame != nil {
+			painter.scheduleFrame(0)
+		}
+		if next != nil {
+			next()
+		}
+	}
+}
+
 func (painter *painter) deactivate() (platform.Frame, error) {
+	painter.canvas.SetWindowActive(false)
 	painter.tap.Cancel()
 	repaint := painter.releaseKeys()
 	// The activation takes the pointer too: a press that was down belongs to
@@ -1188,6 +1209,7 @@ func (painter *painter) paintCanvas() {
 	painter.canvas.SetInteraction(painter.pointer.Hovered(), painter.pointer.Pressed(), focused, visible)
 	painter.canvas.SetHoverFromLayout(painter.hoverFromLayout)
 	painter.canvas.SetHoveredRole(painter.pointer.HoveredRole())
+	painter.canvas.SetHoveredDisabled(painter.pointer.HoveredDisabled())
 	painter.canvas.SetPointerOnSurface(painter.onSurface)
 	painter.canvas.SetTitlebarInsets(painter.titlebarInsets())
 	painter.canvas.SetScroll(painter.scrollX, painter.scrollY)
@@ -1731,7 +1753,7 @@ func (painter *painter) regionStructuresUnchanged() bool {
 	return painter.diffHits().sameRegions
 }
 
-// sameRegionHit compares the hit fields Focus.Sync copies into an input.Region.
+// sameRegionHit compares the hit fields Focus.Sync uses to rebuild keyboard and pointer routing.
 // It reads the hits by pointer: a hit is large, and a page has thousands of them.
 func sameRegionHit(published, current *gfx.Hit) bool {
 	return published.ID == current.ID &&
@@ -1744,6 +1766,7 @@ func sameRegionHit(published, current *gfx.Hit) bool {
 		published.FocusableDisabled == current.FocusableDisabled &&
 		published.SecondaryWhenDisabled == current.SecondaryWhenDisabled &&
 		published.SkipTab == current.SkipTab &&
+		published.DialogFooter == current.DialogFooter &&
 		published.Block == current.Block &&
 		published.BlockSurface == current.BlockSurface &&
 		published.Container == current.Container &&

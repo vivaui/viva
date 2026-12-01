@@ -106,6 +106,24 @@ func driverSetClipboardText(value string) (error, bool) {
 	return nil, true
 }
 
+func driverSetSensitiveClipboardText(value string) (func() (bool, error), error, bool) {
+	system := activeDriverSystem.Load()
+	if system == nil {
+		return nil, nil, false
+	}
+	driver := system.driver
+	driver.SetClipboard(value)
+	driver.clipboardSensitive = true
+	generation := driver.clipboardGeneration
+	return func() (bool, error) {
+		if driver.clipboardGeneration != generation {
+			return false, nil
+		}
+		driver.SetClipboard("")
+		return true, nil
+	}, nil, true
+}
+
 func driverSetRectangularClipboardText(value string) (error, bool) {
 	system := activeDriverSystem.Load()
 	if system == nil {
@@ -130,9 +148,11 @@ func driverClipboardTextWithFormat() (string, bool, error, bool) {
 // alt as plain text only, like SetClipboard.
 func (driver *Driver) SetClipboardHTML(html, alt string) {
 	driver.releaseClipboardPromises()
+	driver.clipboardGeneration++
 	driver.system.clipboardHTML = html
 	driver.clipboard, driver.system.clipboardImage, driver.system.clipboardFiles = alt, nil, nil
 	driver.clipboardRectangular = false
+	driver.clipboardSensitive = false
 }
 
 // ClipboardHTML is the rich flavour the driver's private clipboard holds, ""
@@ -712,16 +732,20 @@ func driverClipboardImage() (png []byte, err error, handled bool) {
 func (driver *Driver) SetClipboardImage(png []byte) error {
 	driver.releaseClipboardPromises()
 	if len(png) == 0 {
+		driver.clipboardGeneration++
 		driver.system.clipboardImage = nil
+		driver.clipboardSensitive = false
 		return nil
 	}
 	if err := platform.CheckClipboardPNG(png); err != nil {
 		return err
 	}
+	driver.clipboardGeneration++
 	driver.system.clipboardImage = append([]byte(nil), png...)
 	driver.system.clipboardFiles = nil
 	driver.clipboard, driver.system.clipboardHTML = "", ""
 	driver.clipboardRectangular = false
+	driver.clipboardSensitive = false
 	return nil
 }
 
@@ -749,6 +773,8 @@ func driverClipboardFiles() (paths []string, err error, handled bool) {
 // at MaxClipboardFiles. No paths empties the clipboard of files.
 func (driver *Driver) SetClipboardFiles(paths []string) {
 	driver.releaseClipboardPromises()
+	driver.clipboardGeneration++
+	driver.clipboardSensitive = false
 	if len(paths) == 0 {
 		driver.system.clipboardFiles = nil
 		return
@@ -777,11 +803,13 @@ func driverSetClipboardFilePromises(files []FilePromise, released func()) (error
 	}
 	driver := system.driver
 	driver.releaseClipboardPromises()
+	driver.clipboardGeneration++
 	system.clipboardPromises = append([]FilePromise(nil), files...)
 	system.promiseReleased = released
 	driver.clipboard, driver.system.clipboardHTML = "", ""
 	driver.system.clipboardImage, driver.system.clipboardFiles = nil, nil
 	driver.clipboardRectangular = false
+	driver.clipboardSensitive = false
 	return nil, true
 }
 
@@ -791,10 +819,12 @@ func driverSetClipboardFilePromises(files []FilePromise, released func()) (error
 // are gone. The slice is copied.
 func (driver *Driver) SetClipboardFilePromises(files []FilePromise) {
 	driver.releaseClipboardPromises()
+	driver.clipboardGeneration++
 	driver.system.clipboardPromises = append([]FilePromise(nil), files...)
 	driver.clipboard, driver.system.clipboardHTML = "", ""
 	driver.system.clipboardImage, driver.system.clipboardFiles = nil, nil
 	driver.clipboardRectangular = false
+	driver.clipboardSensitive = false
 }
 
 // ClipboardFilePromises is the promises the driver's private clipboard holds,

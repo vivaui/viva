@@ -58,11 +58,11 @@ func (r *renderer) render(snapshot app.Snapshot, scale float64) (*image.RGBA, er
 	if err != nil {
 		return nil, err
 	}
-	// Metal wrote BGRA; the frame is opaque.
+	// Metal wrote premultiplied BGRA, including the window's transparency.
 	picture := image.NewRGBA(image.Rect(0, 0, width, height))
 	for index := 0; index+3 < len(pixels); index += 4 {
 		picture.Pix[index], picture.Pix[index+1], picture.Pix[index+2], picture.Pix[index+3] =
-			pixels[index+2], pixels[index+1], pixels[index], 255
+			pixels[index+2], pixels[index+1], pixels[index], pixels[index+3]
 	}
 	return picture, nil
 }

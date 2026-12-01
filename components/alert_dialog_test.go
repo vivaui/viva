@@ -46,7 +46,7 @@ func TestAlertDialogUsesModalScopeLayerAndTypedButtons(t *testing.T) {
 		t.Fatalf("hits = %+v", canvas.Hits())
 	}
 	for _, hit := range canvas.Hits() {
-		if hit.Scope != gfx.Item(9) || hit.Role != gfx.RoleButton || !hit.Focusable {
+		if hit.Scope != gfx.Item(9) || hit.Role != gfx.RoleButton || !hit.Focusable || hit.DialogFooter != gfx.Item(11) {
 			t.Fatalf("button hit = %+v", hit)
 		}
 	}

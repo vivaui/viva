@@ -24,11 +24,17 @@ import (
 )
 
 type window struct {
-	preview                   bool
-	fullscreen                atomic.Bool
-	topmost                   atomic.Bool
-	topmostConfigured         atomic.Bool
-	fullscreenHandler         func(bool)
+	preview           bool
+	fullscreen        atomic.Bool
+	topmost           atomic.Bool
+	topmostConfigured atomic.Bool
+	fullscreenHandler func(bool)
+	// spanning says the window was asked to be fullscreen across every monitor
+	// and has not been asked for one since; spanReturn is the monitor it was on
+	// before, the one a return to a single monitor names. The event loop owns
+	// both (fullscreen_linux.go).
+	spanning                  bool
+	spanReturn                int
 	minimumSize               *minimumSizeCache
 	mu                        sync.Mutex
 	decorationRequest         *x11DecorationRequest // guarded by mu
@@ -53,22 +59,25 @@ type window struct {
 	themed       *themedCursors
 	cursorsTried bool
 	// render is what application cursor pictures need, tried once; renderErr says why it is nil.
-	render         *xcbRender
-	renderTried    bool
-	renderErr      error
-	clipboard      string
-	clipboardHTML  string
-	clipboardFiles []string
-	clipboardImage []byte
-	clipboardAtom  uint32
-	htmlAtom       uint32
-	utf8Atom       uint32
-	textAtom       uint32
-	targetsAtom    uint32
-	uriListAtom    uint32
-	gnomeFilesAtom uint32
-	pngAtom        uint32
-	ownsClipboard  bool
+	render              *xcbRender
+	renderTried         bool
+	renderErr           error
+	clipboard           string
+	clipboardHTML       string
+	clipboardFiles      []string
+	clipboardImage      []byte
+	clipboardAtom       uint32
+	htmlAtom            uint32
+	utf8Atom            uint32
+	textAtom            uint32
+	targetsAtom         uint32
+	uriListAtom         uint32
+	gnomeFilesAtom      uint32
+	pngAtom             uint32
+	passwordHintAtom    uint32
+	ownsClipboard       bool
+	clipboardSecret     bool
+	clipboardGeneration uint64
 	// clipboardFocusedAt is monotonicNow of the last time this window gained the
 	// keyboard. A clipboard read in the moment after that can see no selection
 	// owner (system_linux.go).
@@ -237,6 +246,9 @@ const (
 	commandSetTitle
 	commandPost
 	commandSetIcon
+	commandFullscreenAllMonitors
+	// commandWake does nothing but make the loop look at its connection again.
+	commandWake
 )
 
 type nativeWindow struct {

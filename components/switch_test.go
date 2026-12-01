@@ -85,7 +85,7 @@ func TestSwitchFocusUsesOfficialRingAndPreviewHasNoHit(t *testing.T) {
 	BeginSwitch(&preview, theme, gfx.ID{}, gfx.Rect{}, false).Paint()
 	want := theme.Ring
 	want.Alpha *= 0.50
-	if ring := focused.Rectangles()[0]; ring.Color != want || ring.Bounds != (gfx.Rect{X: 1, Y: 1, Width: 38, Height: 24.4}) {
+	if ring := focused.Rectangles()[0]; ring.Color != want || ring.Bounds != expand(gfx.Rect{X: 4, Y: 4, Width: 32, Height: 18.4}, theme.Metrics.FocusRing()) {
 		t.Fatalf("focus ring = %+v", ring)
 	}
 	if len(preview.Hits()) != 0 {

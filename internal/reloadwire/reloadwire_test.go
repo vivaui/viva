@@ -55,11 +55,15 @@ func TestCanvasCodecPreservesRetainedOutput(t *testing.T) {
 		TextSize: 12, TextWeight: 600, TextColor: gfx.Color{Red: 0.9, Green: 0.8, Blue: 0.7, Alpha: 1},
 	})
 	canvas.HitWithOptions(gfx.Item(12), gfx.Rect{X: 4, Y: 110, Width: 120, Height: 30}, "Terminal", gfx.HitOptions{Role: gfx.RoleTerminal, Autofocus: true})
+	footer := canvas.Mark()
+	canvas.HitWithLabel(gfx.Item(13), gfx.Rect{Y: 150, Width: 60, Height: 30}, "Cancel")
+	canvas.HitWithLabel(gfx.Item(14), gfx.Rect{X: 70, Y: 150, Width: 60, Height: 30}, "Save")
+	canvas.DialogFooter(footer)
 	canvas.PopFocusScope()
 	canvas.PopLayer()
 	canvas.TrapFocus(gfx.Item(44))
 	canvas.SetEscapeTarget(gfx.Item(9))
-	canvas.SetInitialFocus(gfx.Item(9))
+	canvas.SetInitialFocusWithVisibility(gfx.Item(9), true)
 
 	want := CaptureCanvas(&canvas)
 	data, err := encodeCanvas(want)

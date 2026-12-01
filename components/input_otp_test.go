@@ -254,7 +254,7 @@ func TestInputOTPOnlyTheOuterCornersOfAGroupAreRounded(t *testing.T) {
 
 func TestInputOTPActiveSlotBorderIsCompleteOnEverySide(t *testing.T) {
 	theme := gfx.LightTheme()
-	accent := theme.Primary.Over(theme.Background)
+	ring := theme.Ring.Over(theme.Background)
 	for active := 0; active < 6; active++ {
 		var canvas gfx.Canvas
 		layout := PaintInputOTP(&canvas, theme, gfx.Rect{X: 10, Y: 12}, InputOTPSnapshot{
@@ -277,20 +277,20 @@ func TestInputOTPActiveSlotBorderIsCompleteOnEverySide(t *testing.T) {
 		}
 		for side, point := range probes {
 			rectangle, ok := visibleAt(&canvas, point[0], point[1])
-			if !ok || rectangle.Color != accent {
-				t.Errorf("active slot %d: its %s edge shows %+v, want the accent", active, side, rectangle.Color)
+			if !ok || rectangle.Color != ring {
+				t.Errorf("active slot %d: its %s edge shows %+v, want the ring color", active, side, rectangle.Color)
 			}
 		}
 		// The ring must not leak onto the neighbors' outer edges.
 		if active > 0 && active%3 != 0 {
 			rectangle, _ := visibleAt(&canvas, layout.SlotBounds(active-1).X+0.5, y)
-			if rectangle.Color == accent {
+			if rectangle.Color == ring {
 				t.Errorf("active slot %d recolored the far edge of its left neighbor", active)
 			}
 		}
 		if active < 5 && (active+1)%3 != 0 {
 			rectangle, _ := visibleAt(&canvas, layout.SlotBounds(active+1).X+layout.SlotSize-0.5, y)
-			if rectangle.Color == accent {
+			if rectangle.Color == ring {
 				t.Errorf("active slot %d recolored the far edge of its right neighbor", active)
 			}
 		}

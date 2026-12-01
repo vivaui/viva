@@ -289,6 +289,22 @@ var ErrNoGraphics = errors.New("platform: no graphics driver")
 // ErrFullscreenUnsupported means this host or window kind cannot go fullscreen.
 var ErrFullscreenUnsupported = errors.New("platform: fullscreen is unsupported")
 
+// ErrFullscreenAllMonitorsUnsupported means this host cannot make one window
+// cover every monitor: a Wayland compositor decides where a window goes and has
+// no way to span outputs, and a window kind may have no fullscreen at all.
+var ErrFullscreenAllMonitorsUnsupported = errors.New("platform: fullscreen on all monitors is unsupported")
+
+// Monitor is one display of the desktop, in device pixels of the virtual
+// screen: the primary display's top-left corner is the origin, so a display
+// left of or above it has a negative X or Y.
+type Monitor struct {
+	X, Y, Width, Height int
+	// Scale is the display's device pixels per logical pixel.
+	Scale float32
+	// Primary marks the display the desktop's origin is on.
+	Primary bool
+}
+
 // ErrAlwaysOnTopUnsupported means this host or window kind cannot keep a window
 // above others.
 var ErrAlwaysOnTopUnsupported = errors.New("platform: always-on-top is unsupported")

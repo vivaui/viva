@@ -125,9 +125,10 @@ type KeyEvent struct {
 
 // Result reports state changes and semantic activation caused by an event.
 type Result struct {
-	Target       Target
-	FocusChanged bool
-	Activated    bool
+	Target          Target
+	FocusChanged    bool
+	Activated       bool
+	FooterTraversal bool
 }
 
 // Router retains hit regions and keyboard focus independently from platform
@@ -142,12 +143,27 @@ type Router struct {
 	// merely announced again.
 	activeInitial Target
 	returnFocus   Target
+	footerButtons []footerButton
+}
+
+type footerButton struct {
+	row, button gfx.ID
 }
 
 // RegionBuffer is the router's region list emptied, to build the next list in
 // and hand back with SetRegions, so the regions are kept once and never copied.
+// It also clears the previous paint's footer membership.
 // The router routes nothing until it has them back.
-func (router *Router) RegionBuffer() []Region { return router.regions[:0] }
+func (router *Router) RegionBuffer() []Region {
+	router.footerButtons = router.footerButtons[:0]
+	return router.regions[:0]
+}
+
+// AddFooterButton records an enabled member of the active dialog's footer
+// in paint order. Other regions need no row identity.
+func (router *Router) AddFooterButton(row, button gfx.ID) {
+	router.footerButtons = append(router.footerButtons, footerButton{row, button})
+}
 
 // SetRegions replaces the paint-order hit regions, preserving a still-valid
 // focused target. The router keeps regions as given, without a copy: the caller
@@ -229,6 +245,38 @@ func (router *Router) PointerAt(x float32, y float32, secondaryPress bool) (Regi
 		}
 	}
 	return Region{}, false, false
+}
+
+// DisabledAt is the disabled control the pointer rests on, or zero. It is the
+// front-most region under the point, and it counts only while no enabled
+// control or opaque surface lies in front of it, so it names what the user
+// sees under the pointer. A disabled control is never the hovered target
+// PointerAt returns; this is how the application learns of it to describe it.
+func (router *Router) DisabledAt(x float32, y float32) Target {
+	for index := len(router.regions) - 1; index >= 0; index-- {
+		region := router.regions[index]
+		if !contains(region.Bounds, x, y) {
+			continue
+		}
+		if region.Blocks {
+			if router.activeScope.IsZero() || region.Scope == router.activeScope {
+				return Target{}
+			}
+			continue
+		}
+		if region.Label || region.Target.IsZero() || !router.scopeAvailable(region) {
+			continue
+		}
+		if region.Disabled {
+			return region.Target
+		}
+		return Target{}
+	}
+	return Target{}
+}
+
+func (router *Router) scopeAvailable(region Region) bool {
+	return router.activeScope.IsZero() || region.Scope == router.activeScope
 }
 
 // TouchPoint is where a finger that touched at x, y presses. A fingertip is about 44
@@ -426,6 +474,12 @@ func (router *Router) KeyDown(event KeyEvent) Result {
 	if event.Key == KeyTab {
 		return router.moveFocus(event.Modifiers&ModifierShift != 0)
 	}
+	if event.Modifiers == 0 && len(router.footerButtons) != 0 {
+		switch event.Key {
+		case KeyLeft, KeyRight, KeyHome, KeyEnd:
+			return router.moveFooterFocus(event.Key)
+		}
+	}
 	if !event.Repeat && (event.Key == KeyEnter || event.Key == KeySpace) && !router.focused.IsZero() {
 		if region, ok := router.focusedRegion(); ok {
 			if region.Disabled || !activatesOn(region.Role, event.Key) {
@@ -544,6 +598,36 @@ func (router *Router) Blur() bool {
 // Focused returns the current focused target.
 func (router *Router) Focused() (Target, bool) {
 	return router.focused, !router.focused.IsZero()
+}
+
+func (router *Router) moveFooterFocus(key Key) Result {
+	buttons := router.footerButtons
+	for index, current := range buttons {
+		if current.button != router.focused {
+			continue
+		}
+		step := 1
+		if key == KeyLeft || key == KeyEnd {
+			step = -1
+		}
+		if key == KeyHome {
+			index = len(buttons) - 1
+		} else if key == KeyEnd {
+			index = 0
+		}
+		for range buttons {
+			index = (index + step + len(buttons)) % len(buttons)
+			next := buttons[index]
+			if next.row != current.row {
+				continue
+			}
+			if moved := router.Focus(next.button); moved || next.button == router.focused {
+				return Result{Target: next.button, FocusChanged: moved, FooterTraversal: true}
+			}
+		}
+		break
+	}
+	return Result{Target: router.focused}
 }
 
 func (router *Router) moveFocus(reverse bool) Result {

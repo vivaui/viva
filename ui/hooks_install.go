@@ -157,6 +157,7 @@ func useTable() {
 	})
 }
 func useTree() {
+	useScroll() // a Tree is a scroll area: Scrollbars draws its bars, as for a List
 	installTree.Do(func() { base.PaintTreeRow = treeStateRow; base.TreeDraw = treeStateDraw })
 }
 func useMenu() {

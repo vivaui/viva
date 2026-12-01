@@ -166,11 +166,11 @@ func (control SegmentedControl) Paint() SegmentedControlResult {
 		fill := palette.fill(&control.theme, state)
 		if segmentFocused(state) {
 			// The segment that holds the keyboard, not the whole control.
-			ring := scaledAlpha(control.theme.Ring, 0.50)
+			ring, focus := scaledAlpha(control.theme.Ring, 0.50), control.theme.Metrics.FocusRing()
 			if control.theme.Background.Alpha < 1 {
-				control.canvas.RoundedOutline(segmentedControlExpand(surface, 3), innerRadius+3, 2, ring)
+				control.canvas.RoundedOutline(segmentedControlExpand(surface, focus), innerRadius+focus, 2, ring)
 			} else {
-				control.canvas.Rounded(segmentedControlExpand(surface, 3), innerRadius+3, ring)
+				control.canvas.Rounded(segmentedControlExpand(surface, focus), innerRadius+focus, ring)
 			}
 			paintBordered(control.canvas, control.theme, surface, innerRadius, control.theme.Ring, fill)
 			continue
@@ -279,7 +279,7 @@ func SegmentRecipe(theme gfx.Theme, state gfx.State, groupDisabled bool) Segment
 	palette := newSegmentPalette(&theme, groupDisabled)
 	look := SegmentLook{Fill: palette.fill(&theme, state), Foreground: palette.foreground(&theme, state)}
 	if segmentFocused(state) {
-		look.Border, look.Ring, look.RingWidth = theme.Ring, scaledAlpha(theme.Ring, 0.50), 3
+		look.Border, look.Ring, look.RingWidth = theme.Ring, scaledAlpha(theme.Ring, 0.50), theme.Metrics.FocusRing()
 		look.RingOutline = theme.Background.Alpha < 1
 	}
 	return look

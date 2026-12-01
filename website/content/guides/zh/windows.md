@@ -39,6 +39,12 @@ Windows 使用整个显示器而不是任务栏工作区，并保存之前的位
 
 无头应用的 `Window.SetFullscreen` 把工作排进 driver 的下一次 pump，不需要 worker，也不轮询。它的命令协议还提供 `fullscreen on|off` 和 `fullscreenmonitor x y width height`。
 
+### 跨所有显示器全屏
+
+`window.Monitors()` 以虚拟屏幕的设备像素列出所有显示器（`app.Monitor`：位置、大小、`Scale`、`Primary`）。主显示器排在第一位且位于原点；位于其左侧或上方的显示器 `X` 或 `Y` 为负。`window.SetFullscreenAllMonitors(true)` 让窗口全屏覆盖所有显示器的外接矩形，供把多个显示器当作一幅画面显示的远程桌面使用。全屏中的窗口用 `SetFullscreenAllMonitors(true)` 和 `SetFullscreen(true)` 在单个显示器与全部显示器之间切换，不会退出全屏，也不会再次触发 `OnFullscreen`；`SetFullscreenAllMonitors(false)` 与 `SetFullscreen(false)` 一样退出全屏。不能跨屏的宿主会返回包装了 `app.ErrUnsupported` 的错误，并保持窗口不变：Wayland 合成器自己决定窗口的位置，macOS 在“显示器具有单独的空间”开启时会把窗口裁剪到一个显示器内。
+
+测试时，`Driver.SetMonitors([]app.Monitor)` 定义显示器，`Driver.SetFullscreenAllMonitors(bool)` 覆盖它们；无头命令协议提供 `monitors x y w h [x y w h ...]` 和 `fullscreen all`。
+
 ## 改变内容尺寸
 
 调用 `window.SetSize(width, height)` 请求窗口管理器把内容区域改成给定的逻辑像素尺寸。调用是异步的，可以从任意 goroutine 发起；`Config.OnResize` 报告实际获得的尺寸，它可能被窗口最小尺寸、屏幕工作区或平台上限（宽高必须在 1 到 65535 之间）夹住。最大化、最小化或全屏的窗口会忽略这个请求。`OpenContentWindow` 返回的 `ContentWindow` 转发同一个调用，无头应用会在 driver 的下一次 pump 应用它。不支持该能力的宿主返回一个包装了 `app.ErrUnsupported` 的错误。

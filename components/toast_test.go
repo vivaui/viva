@@ -84,6 +84,25 @@ func TestToastDescriptionWrapsAndTheToastGrows(t *testing.T) {
 	}
 }
 
+func TestToastIconAndCloseStayOnTheTitleLineWhenThereIsADescription(t *testing.T) {
+	var canvas gfx.Canvas
+	viewport := gfx.Rect{Width: 1000, Height: 700}
+	options := ToastOptions{Layer: 3, DismissID: gfx.Item(1)}
+	paint := func(description string) ToastLayout {
+		return PaintToast(&canvas, gfx.LightTheme(), viewport, ToastSnapshot{Title: "Upload failed", Description: description, Type: ToastError}, options)
+	}
+	plain, described := paint(""), paint("The server closed the connection before the whole file had been written.")
+	titleBottom := described.Body.Y + overlayLineHeight(gfx.LightTheme().Metrics)
+	for name, rect := range map[string]gfx.Rect{"icon": described.Icon, "close": described.Close} {
+		if rect.Y < described.Body.Y || rect.Y+rect.Height > titleBottom {
+			t.Errorf("%s %+v is not inside the title line %v..%v", name, rect, described.Body.Y, titleBottom)
+		}
+	}
+	if center := plain.Icon.Y + plain.Icon.Height/2; center != plain.Bounds.Y+plain.Bounds.Height/2 {
+		t.Errorf("a title-only toast's icon center %v is off the toast's center", center)
+	}
+}
+
 func TestToastPositionPicksTheCornerAndLoadingAsksForFramesOnlyWhileShown(t *testing.T) {
 	viewport := gfx.Rect{Width: 1000, Height: 700}
 	var canvas gfx.Canvas

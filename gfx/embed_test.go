@@ -337,13 +337,13 @@ func TestAdoptEmbeddedTakesTheViewsFocusAndModalState(t *testing.T) {
 	mount := testMount(&page, 12)
 	tree := page.Tree()
 	view.TrapFocus(Item(23))
-	view.SetInitialFocus(Item(1))
+	view.SetInitialFocusWithVisibility(Item(1), true)
 	view.SetEscapeTarget(Item(9))
 	view.RequestFocus(Item(4))
 	view.ReleaseFocus(Item(5))
 	page.AdoptEmbedded(&view, mount)
 	if page.TrappedFocusScope() != tree.MountID(mount, Item(23)) ||
-		page.InitialFocus() != tree.MountID(mount, Item(1)) ||
+		page.InitialFocus() != tree.MountID(mount, Item(1)) || !page.InitialFocusVisible() ||
 		page.EscapeTarget() != tree.MountID(mount, Item(9)) ||
 		page.FocusRequest() != tree.MountID(mount, Item(4)) ||
 		page.FocusRelease() != tree.MountID(mount, Item(5)) {
@@ -414,6 +414,19 @@ func TestEmbedMovesAQuadLabel(t *testing.T) {
 		want := Point{X: point.X + 100, Y: point.Y + 200}
 		if !pointNear(texts[0].Quad[corner], want) {
 			t.Fatalf("corner %d = %+v, want %+v", corner, texts[0].Quad[corner], want)
+		}
+	}
+}
+
+// A double click is every second press of a sequence; the press after it
+// starts a new single click.
+func TestDoubleClickIsEverySecondPress(t *testing.T) {
+	for count, want := range map[int]bool{0: false, 1: false, 2: true, 3: false, 4: true, 5: false} {
+		if got := (ClickInfo{Clicks: count}).DoubleClick(); got != want {
+			t.Errorf("click %d: DoubleClick = %t, want %t", count, got, want)
+		}
+		if got := (PointerEvent{Kind: PointerDown, ClickCount: count}).DoubleClick(); got != want {
+			t.Errorf("press %d: DoubleClick = %t, want %t", count, got, want)
 		}
 	}
 }
