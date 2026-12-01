@@ -62,11 +62,15 @@ func framePopover(f *Frame, Anchor Box, spec PopoverSpec) Box {
 		margin = 8
 	}
 	b.Within(f.GetBounds().Inset(gfx.All(margin)))
+	// The panel's layer is decided here, as a Dialog's is: its header and body are
+	// declared on it, so a Select, Combobox or Menu in the panel opens above the
+	// panel instead of under it.
+	layer := max(f.WidgetLayer(), f.GetPopupLayer()) + 2
 	n := b.N()
 	n.Flags |= FlagPopover
 	f.SetPaintPopoverFn(paintPopover)
 	n.Aux = int32(len(base.WidgetsOf(f).GetPopovers()))
-	base.WidgetsOf(f).SetPopovers(append(base.WidgetsOf(f).GetPopovers(), base.NewPopoverDecl(spec, Anchor.GetI(), base.WidgetsOf(f).GetLayer())))
+	base.WidgetsOf(f).SetPopovers(append(base.WidgetsOf(f).GetPopovers(), base.NewPopoverDecl(spec, Anchor.GetI(), layer)))
 	return b
 }
 
@@ -76,7 +80,7 @@ func paintPopover(f *Frame, i int32, n *Node) {
 	d := &base.WidgetsOf(f).GetPopovers()[n.Aux]
 	spec := d.SpecPtr()
 	canvas := f.Surface
-	layer := max(d.GetLayer(), f.GetPopupLayer(), widgetLayerBase) + 2
+	layer := d.GetLayer()
 	canvas.PushLayer(layer)
 	canvas.PushFocusScope(spec.Scope)
 	canvas.ReturnFocus(spec.Scope)

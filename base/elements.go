@@ -375,7 +375,7 @@ func Popover(c C, Anchor Box, open *bool, spec PopoverSpec, body func()) bool {
 	}
 	panel := c.f.Popover(Anchor, spec)
 	p.SetScope(panel.i, scope)
-	panel.Children(func() {
+	panel.popoverPart(func() {
 		if spec.Title != "" || spec.Description != "" {
 			popoverHeader(c, spec)
 		}

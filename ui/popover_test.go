@@ -185,3 +185,40 @@ func TestPopoverInstantKeepsTheLayout(t *testing.T) {
 		t.Fatalf("instant body %+v, animated %+v", instant, animated)
 	}
 }
+
+// A Select in a Popover opens above the panel, not under it: the panel declares
+// its body on its own layer, so the list takes the layer above, as a Select in a
+// Dialog does. The panel at the same layer as its body would otherwise paint over
+// the list.
+func TestPopoverBodySelectOpensAbovePanel(t *testing.T) {
+	open := true
+	size := "S"
+	d := openPage(t, func(c ui.C) {
+		more := ui.Button(c, "More")
+		ui.Popover(c, more, &open, ui.PopoverSpec{Width: 240, Title: "Panel"}, func() {
+			ui.Select(c, &size, []string{"S", "M", "L"}, nil).Placeholder("Size")
+		})
+	})
+	d.click("Size")
+	panelLayer := uint16(0)
+	for _, text := range d.driver.Snapshot().Texts {
+		if text.Value == "Panel" {
+			panelLayer = max(panelLayer, text.Layer)
+		}
+	}
+	if panelLayer == 0 {
+		t.Fatal("the popover title was not painted")
+	}
+	option, found := gfx.Hit{}, false
+	for _, hit := range d.driver.Snapshot().Hits {
+		if hit.Role == gfx.RoleOption && hit.Label == "M" && !hit.IsLabel {
+			option, found = hit, true
+		}
+	}
+	if !found {
+		t.Fatal("the open select shows no option hit")
+	}
+	if option.Layer <= panelLayer {
+		t.Fatalf("the option is on layer %d, not above the panel on %d", option.Layer, panelLayer)
+	}
+}
