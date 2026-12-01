@@ -1498,8 +1498,7 @@ func (x *ScrollState) GetVerticalValue() string { return x.verticalValue }
 // for the styled painting layer.
 func (x *ScrollState) GetHorizontalValue() string { return x.horizontalValue }
 
-// GetViewport reads the area the drawer covers: the frame less its spec's Inset,
-// and below the titlebar strip the window buttons cover.
+// GetViewport reads the area the drawer covers, the frame less its spec's Inset.
 func (x *drawerState) GetViewport() Rect { return x.viewport }
 
 // GetField reads the field of fieldEntry for the styled painting layer.

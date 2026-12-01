@@ -222,12 +222,12 @@ func TestDrawerInsetLeavesTheWindowEdgeOutside(t *testing.T) {
 	}
 }
 
-// In a custom-titlebar window a drawer starts below the strip the window buttons
-// cover: its title and close button never sit under them, and a press on the
-// strip is not a press on the drawer's backdrop. The strip's height is whatever
-// the window configured; the insets at its ends are platform ones and are not
-// what keeps a title clear.
-func TestDrawerStartsBelowTheTitlebar(t *testing.T) {
+// In a custom-titlebar window a drawer still covers the whole window, the
+// titlebar strip included, but its title and close button start below the strip
+// the window buttons cover, and a press on the strip beside the panel is a
+// press on the backdrop. The strip's height is whatever the window configured;
+// the insets at its ends are platform ones and are not what keeps a title clear.
+func TestDrawerHeaderKeepsClearOfTheTitlebar(t *testing.T) {
 	m := &drawerModel{title: "Host", side: ui.DrawerLeft}
 	const strip = float32(36)
 	d := openPageWith(t, ui.PageConfig{View: m.page}, app.Config{
@@ -237,19 +237,14 @@ func TestDrawerStartsBelowTheTitlebar(t *testing.T) {
 	if err := d.driver.Advance(time.Second); err != nil {
 		t.Fatal(err)
 	}
-	if close, name := d.hit("Close drawer").Bounds, d.hit("Name").Bounds; close.Y < strip || name.Y < strip {
-		t.Fatalf("close %v and body %v start above the %vpx titlebar strip", close, name, strip)
+	close, name := d.hit("Close drawer").Bounds, d.hit("Name").Bounds
+	if close.Y < strip || name.Y < strip || close.Y > strip+24 {
+		t.Fatalf("close %v and body %v do not start just under the %vpx titlebar strip", close, name, strip)
 	}
-	if err := d.driver.Click(200, strip/2); err != nil {
-		t.Fatal(err)
-	}
-	if !m.open {
-		t.Fatal("a press on the titlebar strip, outside the drawer's viewport, closed it")
-	}
-	if err := d.driver.Click(400, 200); err != nil {
+	if err := d.driver.Click(400, strip/2); err != nil {
 		t.Fatal(err)
 	}
 	if m.open {
-		t.Fatal("a press beside the left panel did not close it")
+		t.Fatal("the scrim does not cover the titlebar strip: a press there left the drawer open")
 	}
 }
