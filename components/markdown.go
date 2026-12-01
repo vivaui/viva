@@ -18,7 +18,8 @@ type MarkdownStyle struct {
 	// code blocks are a point smaller.
 	Size float32
 	// LineHeight is the distance between the lines of body text.
-	LineHeight float32
+	LineHeight   float32
+	HeadingAlign markdown.Align
 	// MonoFace is the fixed-pitch family of code.
 	MonoFace gfx.MonoFace
 	// CodeInset keeps this much of the right side of every code block free of
@@ -487,7 +488,7 @@ func (v *MarkdownView) Layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 		case markdown.Heading:
 			blkSpan.rowLo = int32(len(v.rowSpans))
 			l.appendSpans(doc.Spans(b))
-			y = l.inline(doc.Spans(b), x0, w, y, l.heading(b.Level, t), markdown.AlignLeft)
+			y = l.inline(doc.Spans(b), x0, w, y, l.heading(b.Level, t), style.HeadingAlign)
 			blkSpan.rowHi = int32(len(v.rowSpans))
 		case markdown.Item:
 			indent := float32(b.Level)*markdownListStep + markdownMarkerW
