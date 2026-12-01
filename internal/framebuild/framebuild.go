@@ -54,7 +54,11 @@ type Builder struct {
 	// cellReplace remembers the font-ready form of lines that hold cell glyphs;
 	// a frame that changed one row of a grid-shaped page sends every row again,
 	// and the rows that did not change rebuild no string and runs.
-	cellReplace   []cellReplaceMemo
+	cellReplace []cellReplaceMemo
+	// overhangRuns holds, for the frame being built, the runs of every grid
+	// line whose label was widened by overhangCells (see appendTextLabel). Each
+	// label's runs are a slice of it; a frame reuses it from the start.
+	overhangRuns  []gfx.TextRun
 	clipRects     [4]gfx.Rect
 	clipped       []gfx.Rectangle
 	clippedPaths  []gfx.Triangle
@@ -185,6 +189,7 @@ func (builder *Builder) Trim() {
 	builder.lastRuns = TrimCapacity(builder.lastRuns)
 	builder.lastImages = TrimCapacity(builder.lastImages)
 	builder.labelImage = TrimCapacity(builder.labelImage)
+	builder.overhangRuns = TrimCapacity(builder.overhangRuns)
 	builder.lastLabelImage = TrimCapacity(builder.lastLabelImage)
 	builder.clipped = TrimCapacity(builder.clipped)
 	builder.clippedPaths = TrimCapacity(builder.clippedPaths)
@@ -715,6 +720,7 @@ func (builder *Builder) setRectangle(id scene.ID, rectangle gfx.Rectangle) {
 func (builder *Builder) syncLabels() {
 	builder.labels = builder.labels[:0]
 	builder.labelImage = builder.labelImage[:0]
+	builder.overhangRuns = builder.overhangRuns[:0]
 	images := builder.clippedImages
 	texts := builder.clippedTexts
 	fontGeneration := builder.canvas.FontGeneration()
@@ -834,6 +840,14 @@ func (builder *Builder) bitmapUpload(image gfx.Image, index int) bool {
 	return !SameImageBitmap(image, builder.lastImages[previous])
 }
 
+// overhangCells is how many cells of a fixed-pitch line's picture lie outside
+// the line's bounds on each side. A glyph may be wider than its cell, as an
+// emoji, an icon font's glyph or an italic one is, and centered in the cell
+// its ink then falls past the cell's edge: past the line's first and last
+// column the picture would end where the line does and cut the glyph. The
+// canvas clip, when there is one, still bounds what shows.
+const overhangCells = 1
+
 // appendTextLabel adds one canvas text to the frame's labels.
 func (builder *Builder) appendTextLabel(label gfx.Text, fontGeneration uint32, shapesBefore uint32) {
 	width := RoundPixel(label.Bounds.Width)
@@ -843,12 +857,27 @@ func (builder *Builder) appendTextLabel(label gfx.Text, fontGeneration uint32, s
 	}
 	// Integer logical-pixel bounds keep the texture exactly one texel per
 	// physical pixel so linear sampling stays crisp on scaled displays.
+	x, originX := RoundPosition(label.Bounds.X), RoundingRemainder(label.Bounds.X)
+	grid := label.Style.Mono && label.RunCount > 0 && label.CellWidth > 0
+	// A grid line's picture is widened by overhangCells on both sides, and its
+	// runs moved right by as many columns, so every glyph stays where the line
+	// put it. A warped line keeps the box its quad maps.
+	widened := grid && !label.HasQuad
+	cutBounds := label.Bounds
+	if widened {
+		margin := overhangCells * label.CellWidth
+		left := label.Bounds.X - margin
+		cutBounds = gfx.Rect{X: left, Y: label.Bounds.Y, Width: label.Bounds.Width + 2*margin, Height: label.Bounds.Height}
+		leftEdge := RoundPosition(left)
+		width += x - leftEdge + RoundPixel(margin)
+		x, originX = leftEdge, RoundingRemainder(left)
+	}
 	entry := platform.TextLabel{
 		Value:    label.Value,
 		Identity: label.Identity,
-		X:        float32(RoundPosition(label.Bounds.X)), Y: float32(RoundPosition(label.Bounds.Y)),
+		X:        float32(x), Y: float32(RoundPosition(label.Bounds.Y)),
 		Width: float32(width), Height: float32(height),
-		OriginX: RoundingRemainder(label.Bounds.X), OriginY: RoundingRemainder(label.Bounds.Y),
+		OriginX: originX, OriginY: RoundingRemainder(label.Bounds.Y),
 		FontSize: label.Style.Size, Weight: label.Style.Weight, Italic: label.Style.Italic,
 		Color: platform.Color{
 			Red: float64(label.Style.Color.Red), Green: float64(label.Style.Color.Green),
@@ -866,8 +895,13 @@ func (builder *Builder) appendTextLabel(label gfx.Text, fontGeneration uint32, s
 		// The font does not draw the cell glyphs; appendCellGlyphs did.
 		entry.Value, entry.Runs = builder.replaceCellGlyphs(entry.Value, entry.Runs)
 	}
+	if widened {
+		entry.Runs = builder.shiftRuns(entry.Runs, overhangCells)
+	}
 	if label.HasClip {
-		if textClipCuts(label) {
+		cut := label
+		cut.Bounds = cutBounds
+		if textClipCuts(cut) {
 			// The clip cuts the label partway: the renderers scissor to it.
 			entry.Clip, entry.Clipped = label.ClipOf, true
 		}
@@ -885,6 +919,19 @@ func (builder *Builder) appendTextLabel(label gfx.Text, fontGeneration uint32, s
 	}
 	builder.labels = append(builder.labels, entry)
 	builder.labelImage = append(builder.labelImage, -1)
+}
+
+// shiftRuns appends runs moved columns to the right to the frame's overhang
+// runs and returns them. The caller's runs are not changed: they are the
+// canvas's own, or the memo's.
+func (builder *Builder) shiftRuns(runs []gfx.TextRun, columns int32) []gfx.TextRun {
+	first := len(builder.overhangRuns)
+	for _, run := range runs {
+		run.Column += columns
+		builder.overhangRuns = append(builder.overhangRuns, run)
+	}
+	end := len(builder.overhangRuns)
+	return builder.overhangRuns[first:end:end]
 }
 
 // cellReplaceLimit bounds the memoized cell glyph replacements: a screen holds

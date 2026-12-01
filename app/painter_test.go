@@ -2800,7 +2800,9 @@ func TestGridLinesDrawBlockElementsAsRectanglesNotText(t *testing.T) {
 		t.Fatalf("the platform was given %+v, want the blocks as blank cells", frame.TextLabels)
 	}
 	label := frame.TextLabels[0]
-	if len(label.Runs) != 4 || label.Runs[1].Bytes != 1 || label.Runs[2].Column != 2 {
+	// The columns are the label's own, which starts a cell before the line (see
+	// framebuild.overhangCells), so they are compared with each other.
+	if len(label.Runs) != 4 || label.Runs[1].Bytes != 1 || label.Runs[2].Column-label.Runs[0].Column != 2 {
 		t.Fatalf("runs after replacing the blocks = %+v", label.Runs)
 	}
 	var blocks int

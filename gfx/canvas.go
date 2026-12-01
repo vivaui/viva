@@ -1761,7 +1761,9 @@ func (canvas *Canvas) TextOffsetAtStyle(value string, style TextStyle, x float32
 // color, weight and slant (TextRun.Italic). A terminal row is one such line,
 // however many colors it holds, so the number and order of labels stays stable
 // while its content changes. Bounds is the whole line; its width should be
-// columns*cellWidth.
+// columns*cellWidth. A glyph wider than its cell may reach a cell past either
+// end of the line; the picture has room for it, and only the canvas clip, when
+// there is one, cuts it.
 // runs must cover value (see TextRun); the canvas copies them, so the caller
 // may reuse the slice as soon as the call returns.
 func (canvas *Canvas) LabelRuns(value string, bounds Rect, style TextStyle, cellWidth float32, runs []TextRun) {
