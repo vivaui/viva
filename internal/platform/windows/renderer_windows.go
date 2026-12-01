@@ -1,6 +1,7 @@
 package windows
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -280,7 +281,7 @@ func (renderer *renderer) createDeviceAndResources(software bool) error {
 			release(&renderer.swap)
 			continue
 		}
-		err := renderer.createResources()
+		err := renderer.createResourcesWithFallback()
 		if err == nil {
 			renderer.describeDevice()
 		}
@@ -340,6 +341,10 @@ func (renderer *renderer) createResources() error {
 	buffer := bufferDesc{Bytes: uint32(unsafe.Sizeof(frameConstants{})), Bind: 4}
 	buffer.Usage, buffer.CPU = renderer.mutableResourceUsage()
 	if err := hresult(comCall3(renderer.device, 3, uintptr(unsafe.Pointer(&buffer)), 0, uintptr(unsafe.Pointer(&renderer.constants)))); err != nil {
+		err = fmt.Errorf("create frame constants: %w", err)
+		if renderer.lowMemoryUploads {
+			return lowMemoryUploadError(err)
+		}
 		return err
 	}
 	blending := blendDesc{}
@@ -370,6 +375,25 @@ func (renderer *renderer) createResources() error {
 	}
 	renderer.publishAdapterLUID()
 	return nil
+}
+
+// createResourcesWithFallback retries pipeline creation with default uploads
+// when a device accepts the requested shaders but rejects a dynamic resource.
+// The device-loss path remains responsible for recreating a removed device.
+func (renderer *renderer) createResourcesWithFallback() error {
+	err := renderer.createResources()
+	if err == nil || !errors.Is(err, errLowMemoryUpload) || renderer.deviceLost() {
+		return err
+	}
+	renderer.lowMemoryUploads = false
+	renderer.releasePipelineResources()
+	return renderer.createResources()
+}
+
+func (renderer *renderer) releasePipelineResources() {
+	for _, object := range [...]*uintptr{&renderer.device1, &renderer.constants, &renderer.blend, &renderer.textBlend, &renderer.raster, &renderer.sampler, &renderer.rectangleVertex, &renderer.rectangleFragment, &renderer.textVertex, &renderer.textFragment} {
+		release(object)
+	}
 }
 
 // storeRectangles copies the changed instances and their layer and clip, then
@@ -438,6 +462,17 @@ func (renderer *renderer) storeRectangles(frame platform.Frame) (first, count in
 }
 
 func (renderer *renderer) apply(frame platform.Frame) error {
+	err := renderer.applyOnce(frame)
+	if err == nil || !errors.Is(err, errLowMemoryUpload) || renderer.deviceLost() {
+		return err
+	}
+	if err := renderer.disableLowMemoryUploads(); err != nil {
+		return err
+	}
+	return renderer.applyOnce(frame)
+}
+
+func (renderer *renderer) applyOnce(frame platform.Frame) error {
 	compositingChanged := false
 	update := frame.Update
 	if !update.Empty() {
@@ -641,6 +676,17 @@ func swapChainResize(bufferWidth, bufferHeight, width, height int, hasTarget, he
 // compositing batch onto it. The window's present and the offscreen render
 // share it, so a screenshot is made of the pixels the window would show.
 func (renderer *renderer) draw(width, height int, scale float32) error {
+	err := renderer.drawOnce(width, height, scale)
+	if err == nil || !errors.Is(err, errLowMemoryUpload) || renderer.deviceLost() {
+		return err
+	}
+	if err := renderer.disableLowMemoryUploads(); err != nil {
+		return err
+	}
+	return renderer.drawOnce(width, height, scale)
+}
+
+func (renderer *renderer) drawOnce(width, height int, scale float32) error {
 	renderer.frameNumber++
 	defer func() {
 		renderer.releaseShared()

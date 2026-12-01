@@ -53,7 +53,7 @@ func NewOffscreenWithConfig(config platform.Config, scale float64) (*Offscreen, 
 	if err := hresult(status); err != nil {
 		return nil, fmt.Errorf("create D3D11 device, hardware and software (WARP) both failed: %w: %w", platform.ErrNoGraphics, err)
 	}
-	if err := offscreen.renderer.createResources(); err != nil {
+	if err := offscreen.renderer.createResourcesWithFallback(); err != nil {
 		offscreen.Close()
 		return nil, err
 	}

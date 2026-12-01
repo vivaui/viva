@@ -1,6 +1,7 @@
 package windows
 
 import (
+	"errors"
 	"fmt"
 	"unsafe"
 )
@@ -11,6 +12,12 @@ const (
 	writeDiscard   = 4 // D3D11_MAP_WRITE_DISCARD
 )
 
+var errLowMemoryUpload = errors.New("low-memory D3D11 upload failed")
+
+func lowMemoryUploadError(err error) error {
+	return fmt.Errorf("%w: %w", errLowMemoryUpload, err)
+}
+
 // The constants and mutable label textures must allow CPU writes only when
 // their updates use Map(WRITE_DISCARD).
 func (renderer *renderer) mutableResourceUsage() (usage, cpu uint32) {
@@ -18,6 +25,32 @@ func (renderer *renderer) mutableResourceUsage() (usage, cpu uint32) {
 		return dynamicUsage, cpuWriteAccess
 	}
 	return 0, 0 // D3D11_USAGE_DEFAULT for UpdateSubresource
+}
+
+// disableLowMemoryUploads switches an existing device to UpdateSubresource for
+// all resources whose descriptors depend on the upload policy. Releasing the
+// optional upload storage first gives the replacement resources the most room
+// to be created when the original failure was caused by memory pressure.
+func (renderer *renderer) disableLowMemoryUploads() error {
+	if !renderer.lowMemoryUploads {
+		return nil
+	}
+	release(&renderer.upload)
+	renderer.uploadCapacity = 0
+	for index := range renderer.labels {
+		if renderer.labels[index].picture == nil {
+			renderer.labels[index].dropTexture()
+		}
+	}
+	description := bufferDesc{Bytes: uint32(unsafe.Sizeof(frameConstants{})), Bind: 4}
+	var constants uintptr
+	if err := hresult(comCall3(renderer.device, 3, uintptr(unsafe.Pointer(&description)), 0, uintptr(unsafe.Pointer(&constants)))); err != nil {
+		return fmt.Errorf("create default frame constants: %w", err)
+	}
+	renderer.lowMemoryUploads = false
+	release(&renderer.constants)
+	renderer.constants = constants
+	return nil
 }
 
 // uploadInstances updates only the changed range of the structured GPU buffer.
@@ -37,14 +70,14 @@ func (renderer *renderer) uploadInstances(first, count int) error {
 		description := bufferDesc{Bytes: uint32(n), Usage: dynamicUsage, Bind: 1, CPU: cpuWriteAccess}
 		var upload uintptr
 		if err := hresult(comCall3(renderer.device, 3, uintptr(unsafe.Pointer(&description)), 0, uintptr(unsafe.Pointer(&upload)))); err != nil {
-			return fmt.Errorf("create scene upload buffer: %w", err)
+			return lowMemoryUploadError(fmt.Errorf("create scene upload buffer: %w", err))
 		}
 		release(&renderer.upload)
 		renderer.upload, renderer.uploadCapacity = upload, n
 	}
 	mapped := &renderer.drawScratch.mapped
 	if err := hresult(comCall5(renderer.context, 14, renderer.upload, 0, writeDiscard, 0, uintptr(unsafe.Pointer(mapped)))); err != nil {
-		return fmt.Errorf("map scene upload buffer: %w", err)
+		return lowMemoryUploadError(fmt.Errorf("map scene upload buffer: %w", err))
 	}
 	copy(unsafe.Slice((*rectangleInstance)(mapped.Data), count), renderer.instances[first:first+count])
 	comCall2(renderer.context, 15, renderer.upload, 0)
@@ -63,7 +96,7 @@ func (renderer *renderer) writeFrame(frame *frameConstants) error {
 	}
 	mapped := &renderer.drawScratch.mapped
 	if err := hresult(comCall5(renderer.context, 14, renderer.constants, 0, writeDiscard, 0, uintptr(unsafe.Pointer(mapped)))); err != nil {
-		return fmt.Errorf("map frame constants: %w", err)
+		return lowMemoryUploadError(fmt.Errorf("map frame constants: %w", err))
 	}
 	*(*frameConstants)(mapped.Data) = *frame
 	comCall2(renderer.context, 15, renderer.constants, 0)
@@ -79,7 +112,7 @@ func (renderer *renderer) writeLabel(texture uintptr, pixels []byte, width, heig
 	}
 	mapped := &renderer.drawScratch.mapped
 	if err := hresult(comCall5(renderer.context, 14, texture, 0, writeDiscard, 0, uintptr(unsafe.Pointer(mapped)))); err != nil {
-		return fmt.Errorf("map label texture: %w", err)
+		return lowMemoryUploadError(fmt.Errorf("map label texture: %w", err))
 	}
 	widthBytes, pitch := width*4, int(mapped.Pitch)
 	if pitch == widthBytes {

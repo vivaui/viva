@@ -1,6 +1,7 @@
 package windows
 
 import (
+	"bytes"
 	"errors"
 	"image/color"
 	"runtime"
@@ -78,6 +79,66 @@ func TestUploadsPreserveOtherInstancesAndBitmapRows(t *testing.T) {
 				t.Errorf("dedicated rectangle upload buffer: got %t, want %t", got, want)
 			}
 		})
+	}
+}
+
+func TestLowMemoryUploadsFallBackToDefaultResources(t *testing.T) {
+	screen := newUploadTestScreen(t, 48, 24, true)
+	const width, height = 7, 6
+	pixels := make([]byte, width*height*4)
+	for index := range pixels {
+		pixels[index] = 255
+	}
+	labels := []platform.TextLabel{{
+		X: 4, Y: 12, Width: width, Height: height,
+		BitmapWidth: width, BitmapHeight: height, BitmapStride: width * 4,
+		Bitmap: pixels, BitmapID: 1,
+	}}
+	before := renderScene(t, screen, []render.Rectangle{{
+		Bounds: scene.Rect{X: 2, Y: 2, Width: 16, Height: 8},
+		Color:  scene.Color{Red: 1, Alpha: 1},
+	}}, labels)
+
+	if !screen.renderer.lowMemoryUploads || screen.renderer.upload == 0 {
+		t.Fatal("the test scene did not use low-memory uploads")
+	}
+	if screen.renderer.labels[0].texture == 0 {
+		t.Fatal("the test scene did not create a mutable label texture")
+	}
+
+	if err := screen.renderer.disableLowMemoryUploads(); err != nil {
+		t.Fatal(err)
+	}
+	if screen.renderer.lowMemoryUploads {
+		t.Fatal("low-memory uploads remained enabled after fallback")
+	}
+	if screen.renderer.upload != 0 || screen.renderer.uploadCapacity != 0 {
+		t.Fatalf("dedicated upload buffer survived fallback: %d bytes", screen.renderer.uploadCapacity)
+	}
+	var constants bufferDesc
+	if err := hresult(comCall1(screen.renderer.constants, 10, uintptr(unsafe.Pointer(&constants)))); err != nil {
+		t.Fatal(err)
+	}
+	if constants.Usage != 0 || constants.CPU != 0 {
+		t.Fatalf("fallback constants usage/CPU = %d/%#x, want 0/0", constants.Usage, constants.CPU)
+	}
+	if screen.renderer.labels[0].texture != 0 {
+		t.Fatal("mutable label texture was not released for recreation")
+	}
+
+	after, err := screen.Image()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before.Pix, after.Pix) {
+		t.Fatal("fallback changed rendered pixels")
+	}
+	var bitmap textureDesc
+	if err := hresult(comCall1(screen.renderer.labels[0].texture, 10, uintptr(unsafe.Pointer(&bitmap)))); err != nil {
+		t.Fatal(err)
+	}
+	if bitmap.Usage != 0 || bitmap.CPU != 0 {
+		t.Fatalf("fallback bitmap usage/CPU = %d/%#x, want 0/0", bitmap.Usage, bitmap.CPU)
 	}
 }
 

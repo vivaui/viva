@@ -451,9 +451,18 @@ func (renderer *renderer) uploadLabel(label *labelTexture, pixels []byte, scale 
 	release(&label.view)
 	release(&label.texture)
 	if err := hresult(comCall3(renderer.device, 5, uintptr(unsafe.Pointer(&description)), uintptr(unsafe.Pointer(&data)), uintptr(unsafe.Pointer(&label.texture)))); err != nil {
+		err = fmt.Errorf("create mutable label texture: %w", err)
+		if renderer.lowMemoryUploads {
+			return lowMemoryUploadError(err)
+		}
 		return err
 	}
 	if err := hresult(comCall3(renderer.device, 7, label.texture, 0, uintptr(unsafe.Pointer(&label.view)))); err != nil {
+		release(&label.texture)
+		err = fmt.Errorf("create mutable label texture view: %w", err)
+		if renderer.lowMemoryUploads {
+			return lowMemoryUploadError(err)
+		}
 		return err
 	}
 	label.scale = scale
