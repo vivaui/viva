@@ -1065,7 +1065,6 @@ static NSString *viva_single_line_paste(NSString *value) {
             self.accessibilitySelectedTextRange = NSMakeRange((NSUInteger)low, (NSUInteger)(high - low));
             self.accessibilityNumberOfCharacters = config.text_length;
         }
-        self.accessibilityFrame = _frameInWindow;
         self.accessibilityFocused = _focused;
         self.accessibilityEnabled = config.disabled == 0;
         self.accessibilitySelected = config.selected != 0;
@@ -1081,6 +1080,21 @@ static NSString *viva_single_line_paste(NSString *value) {
     [_label release];
     [_valueText release];
     [super dealloc];
+}
+
+/* Accessibility frames are screen coordinates: a client (VoiceOver, an
+ * automation script, a window manager moving or previewing the window) places
+ * the element by them and reads them whenever it likes, including after the
+ * window moved without a repaint. The paint gives a node a rectangle in window
+ * coordinates, so convert when the frame is read rather than freezing the
+ * window's origin at the paint. */
+- (NSRect)accessibilityFrame {
+    NSView *view = (NSView *)_view;
+    NSWindow *window = view != nil ? view.window : nil;
+    if (window == nil) {
+        return _frameInWindow;
+    }
+    return [window convertRectToScreen:_frameInWindow];
 }
 
 // perform hands a client's request to the application. The element may be
