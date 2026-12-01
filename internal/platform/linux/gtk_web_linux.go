@@ -1231,7 +1231,7 @@ func (w *gtkWindow) layoutViews() {
 		}})
 		w.places = append(w.places, viewPlace{int32(left), int32(top), int32(right - left), int32(bottom - top)})
 	}
-	w.scene.setViews(w.snapped)
+	w.scene.SetViews(w.snapped)
 	for _, v := range w.views {
 		at, found := viewPlace{}, false
 		for i := range w.snapped {

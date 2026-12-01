@@ -46,7 +46,7 @@ func fakePutImageAPI(calls *[]putCall, capture bool) *xcbAPI {
 
 func testCPUWindow(canvas *raster.Canvas, calls *[]putCall, capture bool) *cpuWindowRenderer {
 	return &cpuWindowRenderer{
-		scene: &softScene{canvas: canvas, scale: 1, clear: scene.Color{Alpha: 1}},
+		scene: &softScene{Canvas: canvas, Scale: 1, Clear: scene.Color{Alpha: 1}},
 		win:   &window{api: fakePutImageAPI(calls, capture), connection: 1, id: 2},
 		gc:    3,
 		depth: 24,
@@ -124,12 +124,12 @@ func TestCPUWindowPresentPaintsAndClearsDamage(t *testing.T) {
 	canvas := raster.NewCanvas(8, 6)
 	var calls []putCall
 	renderer := testCPUWindow(canvas, &calls, true)
-	renderer.scene.rects = []render.Rectangle{{
+	renderer.scene.Rects = []render.Rectangle{{
 		Kind:   scene.KindRectangle,
 		Bounds: scene.Rect{Width: 8, Height: 6},
 		Color:  scene.Color{Red: 1, Alpha: 1},
 	}}
-	renderer.scene.damageAll()
+	renderer.scene.DamageAll()
 
 	if err := renderer.present(); err != nil {
 		t.Fatal(err)
@@ -144,7 +144,7 @@ func TestCPUWindowPresentPaintsAndClearsDamage(t *testing.T) {
 	if pixel := calls[0].data[:4]; pixel[0] != 0 || pixel[1] != 0 || pixel[2] != 255 {
 		t.Fatalf("first pixel %v, want red", pixel)
 	}
-	if renderer.scene.pending() {
+	if renderer.scene.Pending() {
 		t.Fatal("damage remains after present")
 	}
 	if err := renderer.present(); err != nil {
@@ -164,12 +164,12 @@ func TestCPUWindowPresentFullSendsEverything(t *testing.T) {
 	canvas := raster.NewCanvas(8, 6)
 	var calls []putCall
 	renderer := testCPUWindow(canvas, &calls, true)
-	renderer.scene.rects = []render.Rectangle{{
+	renderer.scene.Rects = []render.Rectangle{{
 		Kind:   scene.KindRectangle,
 		Bounds: scene.Rect{Width: 8, Height: 6},
 		Color:  scene.Color{Green: 1, Alpha: 1},
 	}}
-	renderer.scene.damageAll()
+	renderer.scene.DamageAll()
 	if err := renderer.present(); err != nil {
 		t.Fatal(err)
 	}
@@ -216,12 +216,12 @@ func BenchmarkCPUWindowPresent(b *testing.B) {
 	canvas := raster.NewCanvas(1280, 800)
 	var calls []putCall
 	renderer := testCPUWindow(canvas, &calls, false)
-	renderer.scene.rects = []render.Rectangle{
+	renderer.scene.Rects = []render.Rectangle{
 		{Kind: scene.KindRectangle, Bounds: scene.Rect{Width: 1280, Height: 800}, Color: scene.Color{Red: 0.97, Green: 0.97, Blue: 0.98, Alpha: 1}},
 		{Kind: scene.KindRectangle, Bounds: scene.Rect{Width: 220, Height: 800}, Color: scene.Color{Red: 0.93, Green: 0.94, Blue: 0.96, Alpha: 1}},
 	}
 	for i := range 24 {
-		renderer.scene.rects = append(renderer.scene.rects, render.Rectangle{
+		renderer.scene.Rects = append(renderer.scene.Rects, render.Rectangle{
 			Kind: scene.KindRectangle, Bounds: scene.Rect{X: 12, Y: float32(40 + i*28), Width: 196, Height: 24},
 			Color: scene.Color{Red: 0.1, Green: 0.25, Blue: 0.9, Alpha: 0.12}, Radius: 6,
 		})
@@ -230,7 +230,7 @@ func BenchmarkCPUWindowPresent(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(1280 * 800 * 4)
 		for range b.N {
-			renderer.scene.damageAll()
+			renderer.scene.DamageAll()
 			if err := renderer.present(); err != nil {
 				b.Fatal(err)
 			}
@@ -241,7 +241,7 @@ func BenchmarkCPUWindowPresent(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(int64((damage.Right - damage.Left) * (damage.Bottom - damage.Top) * 4))
 		for range b.N {
-			renderer.scene.damage = damage
+			renderer.scene.Damage = damage
 			if err := renderer.present(); err != nil {
 				b.Fatal(err)
 			}
@@ -257,7 +257,7 @@ func framedCPUWindow(t *testing.T) (*cpuWindowRenderer, *[]putCall) {
 	var calls []putCall
 	content := raster.NewCanvas(int(windowframe.ContentSize(width, margin)), int(windowframe.ContentSize(height, margin)))
 	renderer := &cpuWindowRenderer{
-		scene: &softScene{canvas: content, scale: 1, clear: scene.Color{Alpha: 1}, rects: []render.Rectangle{{
+		scene: &softScene{Canvas: content, Scale: 1, Clear: scene.Color{Alpha: 1}, Rects: []render.Rectangle{{
 			Kind:   scene.KindRectangle,
 			Bounds: scene.Rect{Width: float32(content.Width), Height: float32(content.Height)},
 			Color:  scene.Color{Red: 0.2, Green: 0.4, Blue: 0.8, Alpha: 1},
@@ -266,7 +266,7 @@ func framedCPUWindow(t *testing.T) (*cpuWindowRenderer, *[]putCall) {
 		gc:  3, depth: 32, margin: margin, width: width, height: height, scale: 1, full: true,
 	}
 	renderer.out = raster.NewCanvas(width, height)
-	renderer.scene.damageAll()
+	renderer.scene.DamageAll()
 	return renderer, &calls
 }
 
@@ -312,7 +312,7 @@ func TestCPUWindowComposesPartialDamage(t *testing.T) {
 	if err := renderer.present(); err != nil {
 		t.Fatal(err)
 	}
-	renderer.scene.damage = render.Scissor{Left: 10, Top: 5, Right: 18, Bottom: 11}
+	renderer.scene.Damage = render.Scissor{Left: 10, Top: 5, Right: 18, Bottom: 11}
 	if err := renderer.present(); err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +333,7 @@ func TestCPUWindowComposesDamageInARoundedCorner(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := outPixel(renderer.out, 50, 40)
-	renderer.scene.damage = render.Scissor{Left: 0, Top: 0, Right: 11, Bottom: 11}
+	renderer.scene.Damage = render.Scissor{Left: 0, Top: 0, Right: 11, Bottom: 11}
 	if err := renderer.present(); err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +375,7 @@ func BenchmarkCPUWindowFramePresent(b *testing.B) {
 	var calls []putCall
 	content := raster.NewCanvas(int(windowframe.ContentSize(width, margin)), int(windowframe.ContentSize(height, margin)))
 	renderer := &cpuWindowRenderer{
-		scene: &softScene{canvas: content, scale: 1, clear: scene.Color{Alpha: 1}, rects: []render.Rectangle{{
+		scene: &softScene{Canvas: content, Scale: 1, Clear: scene.Color{Alpha: 1}, Rects: []render.Rectangle{{
 			Kind:   scene.KindRectangle,
 			Bounds: scene.Rect{Width: float32(content.Width), Height: float32(content.Height)},
 			Color:  scene.Color{Red: 0.2, Green: 0.4, Blue: 0.8, Alpha: 1},
@@ -384,13 +384,13 @@ func BenchmarkCPUWindowFramePresent(b *testing.B) {
 		gc:  3, depth: 32, margin: margin, width: width, height: height, scale: 1, full: true,
 	}
 	renderer.out = raster.NewCanvas(width, height)
-	renderer.scene.damageAll()
+	renderer.scene.DamageAll()
 	renderer.present()
 	b.Run("full", func(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(width * height * 4)
 		for range b.N {
-			renderer.scene.damageAll()
+			renderer.scene.DamageAll()
 			renderer.full = true
 			if err := renderer.present(); err != nil {
 				b.Fatal(err)
@@ -403,7 +403,7 @@ func BenchmarkCPUWindowFramePresent(b *testing.B) {
 		b.SetBytes(int64((damage.Right - damage.Left) * (damage.Bottom - damage.Top) * 4))
 		for range b.N {
 			renderer.full = false
-			renderer.scene.damage = damage
+			renderer.scene.Damage = damage
 			if err := renderer.present(); err != nil {
 				b.Fatal(err)
 			}

@@ -125,6 +125,19 @@ func deliverPointer(state *runState, view unsafe.Pointer, event PointerEvent) {
 	}
 }
 
+//export vivaTextOverlayChanged
+func vivaTextOverlayChanged(handle C.uintptr_t, view unsafe.Pointer) {
+	state := cgo.Handle(handle).Value().(*runState)
+	if state.cpu == nil {
+		// The window is opening, or was never drawn by the CPU renderer.
+		return
+	}
+	if err := state.cpu.overlayChanged(view); err != nil {
+		state.err = err
+		C.viva_view_close(view)
+	}
+}
+
 //export vivaViewResized
 func vivaViewResized(handle C.uintptr_t, view unsafe.Pointer, width C.double, height C.double) {
 	state := cgo.Handle(handle).Value().(*runState)
@@ -635,6 +648,27 @@ func presentFrame(state *runState, view unsafe.Pointer, frame Frame, syncRender 
 	return err
 }
 
+// presentCPUFrame takes a frame into the CPU renderer's scene, keeps the view's
+// editor state current, and presents what changed. It never touches Metal.
+func presentCPUFrame(state *runState, view unsafe.Pointer, frame Frame) error {
+	if err := presentTextInput(state, view, frame.TextInput); err != nil {
+		return err
+	}
+	if _, err := state.cpu.apply(frame); err != nil {
+		return err
+	}
+	if frame.Accessibility != nil {
+		state.nodes = frame.Accessibility
+		if err := presentAccessibility(view, frame.Accessibility); err != nil {
+			return err
+		}
+	}
+	if state.web != nil {
+		state.web.frame(frame)
+	}
+	return state.cpu.present(view)
+}
+
 // recoverRenderer answers a frame the renderer could not make resources for: it
 // makes the window's Metal resources again and sends the frame once more as a
 // rebuild, because the new instance buffers are empty.
@@ -673,6 +707,9 @@ func (state *runState) recoverResources(view unsafe.Pointer, cause error) error 
 }
 
 func presentFrameOnce(state *runState, view unsafe.Pointer, frame Frame, syncRender bool) error {
+	if state != nil && state.cpu != nil {
+		return presentCPUFrame(state, view, frame)
+	}
 	if state != nil && state.rebuildNextFrame {
 		// The window made its Metal resources again since the last frame, so
 		// the instance buffers hold nothing: a partial update would be

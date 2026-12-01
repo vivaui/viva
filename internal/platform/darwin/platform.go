@@ -14,6 +14,7 @@ import "C"
 
 import (
 	"fmt"
+	"math"
 	"runtime/cgo"
 	"sync"
 	"sync/atomic"
@@ -196,6 +197,8 @@ type runState struct {
 	// devices decides how many times this window may make its Metal resources
 	// again when the renderer loses them.
 	devices platform.DeviceRecovery
+	// cpu draws the window when the machine has no Metal device (see cpu.go).
+	cpu *cpuWindow
 	// rebuildNextFrame says the window's instance buffers are empty because its
 	// resources were made again, so the next frame sends the whole scene.
 	rebuildNextFrame bool
@@ -521,6 +524,29 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 		}
 	}
 	state.window = &nativeWindow{token: token, mode: config.WindowMode}
+	if view := C.viva_application_window_view(token); view != nil {
+		var logicalWidth, logicalHeight, viewScale C.double
+		if C.viva_view_cpu_geometry(view, &logicalWidth, &logicalHeight, &viewScale) == 1 {
+			// The window has no Metal device and is drawn by the CPU renderer.
+			scale := float32(viewScale)
+			deviceWidth := int(math.Ceil(float64(logicalWidth) * float64(viewScale)))
+			deviceHeight := int(math.Ceil(float64(logicalHeight) * float64(viewScale)))
+			cpu, err := newCPUWindow(view, config.ClearColor, config.Rectangles, config.TextLabels, scale, deviceWidth, deviceHeight)
+			if err == nil {
+				err = cpu.refreshOverlay(view, scale)
+			}
+			if err == nil {
+				err = cpu.present(view)
+			}
+			if err != nil {
+				cpu.close()
+				C.viva_application_close_window(token)
+				state.closed = true
+				return nil, err
+			}
+			state.cpu = cpu
+		}
+	}
 	return state.window, nil
 }
 

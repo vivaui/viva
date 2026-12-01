@@ -420,7 +420,7 @@ func (s *waylandSurface) attach() error {
 	}
 	s.viewportWidth, s.viewportHeight, s.regionWidth, s.regionHeight = 0, 0, 0, 0
 	s.positioned(s.offsetX, s.offsetY)
-	s.w.scene.damageAll()
+	s.w.scene.DamageAll()
 	s.resized(w)
 	// A new subsurface takes effect with the next commit of its parent: make GTK draw once more.
 	w.g.widgetQueueDraw(w.toplevel)
@@ -509,10 +509,10 @@ func (s *waylandSurface) updateRegions(w *gtkWindow, width, height int32) {
 	// draws over the page is: the pointer belongs to the page there and to Viva over it.
 	holes := s.holes[:0]
 	scale := float64(w.scale)
-	for i, view := range w.scene.views {
+	for i, view := range w.scene.Views {
 		b := view.Bounds
 		holes = append(holes, int32(math.Floor(float64(b.X))), int32(math.Floor(float64(b.Y))), int32(math.Ceil(float64(b.X+b.Width))), int32(math.Ceil(float64(b.Y+b.Height))))
-		for _, o := range w.scene.overlays(i) {
+		for _, o := range w.scene.Overlays(i) {
 			holes = append(holes, -1, int32(math.Floor(float64(o.Left)/scale)), int32(math.Floor(float64(o.Top)/scale)), int32(math.Ceil(float64(o.Right)/scale)), int32(math.Ceil(float64(o.Bottom)/scale)))
 		}
 		for _, c := range view.Covers {
@@ -664,8 +664,8 @@ func (s *waylandSurface) present(w *gtkWindow) {
 	if s.child == 0 || w.scene == nil {
 		return
 	}
-	canvas := w.scene.canvas
-	damage := w.scene.paint()
+	canvas := w.scene.Canvas
+	damage := w.scene.Paint()
 	c := s.s.c
 	hasDamage := damage.Right > damage.Left && damage.Bottom > damage.Top
 	for _, b := range s.buffers {

@@ -36,7 +36,7 @@ func TestSoftSceneFramesPaintWhatAFullPaintWould(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		live.paint()
+		live.Paint()
 		wantRects, wantLabels := append([]render.Rectangle(nil), rects...), append([]platform.TextLabel(nil), labels...)
 		step := func(name string, frame platform.Frame) {
 			t.Helper()
@@ -46,16 +46,16 @@ func TestSoftSceneFramesPaintWhatAFullPaintWould(t *testing.T) {
 			if frame.TextLabels != nil {
 				wantLabels = append(wantLabels[:0], frame.TextLabels...)
 			}
-			if _, err := live.apply(frame); err != nil {
+			if _, err := live.Apply(frame); err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
-			live.paint()
-			whole, err := newSoftScene(services, live.canvas.Width, live.canvas.Height, scale, clear, wantRects, wantLabels)
+			live.Paint()
+			whole, err := newSoftScene(services, live.Canvas.Width, live.Canvas.Height, scale, clear, wantRects, wantLabels)
 			if err != nil {
 				t.Fatal(err)
 			}
-			whole.paint()
-			if !bytes.Equal(live.canvas.Pix, whole.canvas.Pix) {
+			whole.Paint()
+			if !bytes.Equal(live.Canvas.Pix, whole.Canvas.Pix) {
 				t.Fatalf("scale %g, after %s: canvas differs from a full paint", scale, name)
 			}
 		}
@@ -87,18 +87,18 @@ func TestSoftSceneTypingPaintsOnlyTheLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := live.paint(); got != live.canvas.Bounds() {
+	if got := live.Paint(); got != live.Canvas.Bounds() {
 		t.Fatalf("first paint covers %+v, want the whole canvas", got)
 	}
-	if got := live.paint(); got.Right > got.Left {
+	if got := live.Paint(); got.Right > got.Left {
 		t.Fatalf("a scene with nothing new painted %+v", got)
 	}
 	labels[0].Value = "Hello!"
-	changed, err := live.apply(platform.Frame{TextLabels: labels})
+	changed, err := live.Apply(platform.Frame{TextLabels: labels})
 	if err != nil || !changed {
 		t.Fatalf("apply = %v, %v", changed, err)
 	}
-	got := live.paint()
+	got := live.Paint()
 	if got.Top > 6 || got.Bottom < 26 || got.Bottom > 40 || got.Left > 8 {
 		t.Fatalf("typing repainted %+v, want about the first label's 8,6 70x20", got)
 	}
@@ -115,26 +115,26 @@ func TestSoftSceneMagnifiedBitmapPanRepaintsTheVisibleRegion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scene.paint()
-	probe := 6*scene.canvas.Stride + 8*4
-	if got := scene.canvas.Pix[probe : probe+4]; !bytes.Equal(got, []byte{0, 128, 127, 255}) && !bytes.Equal(got, []byte{0, 128, 128, 255}) {
+	scene.Paint()
+	probe := 6*scene.Canvas.Stride + 8*4
+	if got := scene.Canvas.Pix[probe : probe+4]; !bytes.Equal(got, []byte{0, 128, 127, 255}) && !bytes.Equal(got, []byte{0, 128, 128, 255}) {
 		t.Fatalf("initial zoom sample = %v, want the center of the two source pixels", got)
 	}
 	label.X = -750000
 	label.Clip.X = 7
-	if changed, err := scene.apply(platform.Frame{TextLabels: []platform.TextLabel{label}}); err != nil || !changed {
+	if changed, err := scene.Apply(platform.Frame{TextLabels: []platform.TextLabel{label}}); err != nil || !changed {
 		t.Fatalf("pan: changed=%t, error=%v", changed, err)
 	}
-	scene.paint()
+	scene.Paint()
 	full, err := newSoftScene(nil, 20, 10, 1, clear, nil, []platform.TextLabel{label})
 	if err != nil {
 		t.Fatal(err)
 	}
-	full.paint()
-	if !bytes.Equal(scene.canvas.Pix, full.canvas.Pix) {
+	full.Paint()
+	if !bytes.Equal(scene.Canvas.Pix, full.Canvas.Pix) {
 		t.Fatal("the partial repaint differs from a full paint after pan and clip changes")
 	}
-	if got := scene.canvas.Pix[probe : probe+4]; !bytes.Equal(got, []byte{0, 255, 0, 255}) {
+	if got := scene.Canvas.Pix[probe : probe+4]; !bytes.Equal(got, []byte{0, 255, 0, 255}) {
 		t.Fatalf("panned zoom sample = %v, want the green source edge", got)
 	}
 }
@@ -150,15 +150,15 @@ func TestSoftSceneShrinksWithASuffixUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := soft.applyRectangles(platform.Frame{
+	if _, err := soft.Apply(platform.Frame{
 		Update: render.Update{First: 1, Count: 1, Shrink: true}, Rectangles: rects[:2],
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(soft.rects) != 2 {
-		t.Fatalf("shrunk rectangles = %d", len(soft.rects))
+	if len(soft.Rects) != 2 {
+		t.Fatalf("shrunk rectangles = %d", len(soft.Rects))
 	}
-	if err := soft.applyRectangles(platform.Frame{
+	if _, err := soft.Apply(platform.Frame{
 		Update: render.Update{First: 1, Count: 1}, Rectangles: rects[:1],
 	}); err == nil {
 		t.Fatal("shrink without Shrink accepted")

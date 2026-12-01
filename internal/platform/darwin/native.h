@@ -410,6 +410,8 @@ enum { VIVA_APPLICATION_NOT_MAIN_THREAD = 10 };
 int viva_application_check_thread(void);
 int viva_application_begin(void);
 int viva_application_last_status(void);
+/* The content view of an open window, for the per-frame view functions. */
+void *viva_application_window_view(void *window);
 void *viva_application_open_window(viva_window_config config);
 /* Writes x, y, width, height of the window's content area in top-left screen
  * coordinates and returns 1, or returns 0 when there is no such window. Safe from
@@ -498,6 +500,41 @@ int viva_view_update_accessibility(
 );
 void viva_view_render(void *view);
 void viva_view_render_sync(void *view);
+/* The CPU renderer's window: the Go side paints the canvas and hands the
+ * damaged part here, width by height device pixels, premultiplied BGRA. */
+int viva_view_present_cpu(
+    void *view,
+    const unsigned char *pixels,
+    size_t stride,
+    size_t width,
+    size_t height,
+    size_t x,
+    size_t y,
+    size_t rect_width,
+    size_t rect_height
+);
+/* The view's content size in logical pixels and its device scale; 1 when the
+ * view draws with the CPU renderer, 0 otherwise. */
+int viva_view_cpu_geometry(void *view, double *width, double *height, double *scale);
+/* The native editor's picture at scale, in a new buffer the caller frees;
+ * 0 when it was drawn, nonzero when no editor is shown or it cannot be. */
+int viva_view_text_input_bitmap(
+    void *view,
+    double scale,
+    unsigned char **pixels,
+    size_t *width,
+    size_t *height
+);
+/* The native editor's frame in logical pixels and the layer it draws in;
+ * 0 when no editor is shown. */
+int viva_view_text_input_frame(
+    void *view,
+    double *x,
+    double *y,
+    double *width,
+    double *height,
+    int *layer
+);
 void viva_view_close(void *view);
 // viva_view_popup_text_menu shows a menu of count rows at (x, y) of the view, in
 // the view's top-left coordinates, and returns once it has closed: the command of

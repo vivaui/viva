@@ -78,7 +78,7 @@ func newCPUWindowRenderer(win *window, scale float32, clear platform.Color, rect
 	}
 	gc := win.api.generateID(win.connection)
 	if err := win.checkRequest("create window drawing context", win.api.createGC(win.connection, gc, win.id, 0, nil)); err != nil {
-		scene.close()
+		scene.Close()
 		services.close()
 		return nil, err
 	}
@@ -95,17 +95,17 @@ func newCPUWindowRenderer(win *window, scale float32, clear platform.Color, rect
 // apply takes a frame into the retained scene. Painting waits for present, as
 // the GPU renderer's command recording does.
 func (renderer *cpuWindowRenderer) apply(frame platform.Frame) (bool, error) {
-	return renderer.scene.apply(frame)
+	return renderer.scene.Apply(frame)
 }
 
 // stage is apply: staging exists to defer GPU command recording, and the CPU
 // records nothing until present.
 func (renderer *cpuWindowRenderer) stage(frame platform.Frame) (bool, error) {
-	return renderer.scene.apply(frame)
+	return renderer.scene.Apply(frame)
 }
 
 func (renderer *cpuWindowRenderer) present() error {
-	damage := renderer.scene.paint()
+	damage := renderer.scene.Paint()
 	if renderer.margin == 0 {
 		if damage.Right <= damage.Left || damage.Bottom <= damage.Top {
 			return nil
@@ -117,7 +117,7 @@ func (renderer *cpuWindowRenderer) present() error {
 		} else {
 			renderer.partials++
 		}
-		return renderer.push(renderer.scene.canvas, damage)
+		return renderer.push(renderer.scene.Canvas, damage)
 	}
 	if renderer.full {
 		renderer.composeAll()
@@ -140,7 +140,7 @@ func (renderer *cpuWindowRenderer) present() error {
 }
 
 func (renderer *cpuWindowRenderer) presentFull() error {
-	renderer.scene.damageAll()
+	renderer.scene.DamageAll()
 	renderer.full = true
 	return renderer.present()
 }
@@ -164,7 +164,7 @@ func (renderer *cpuWindowRenderer) composeAll() {
 // composeDamage copies a damaged content rectangle into the composed window
 // picture and puts the shadow back where the rectangle meets a rounded corner.
 func (renderer *cpuWindowRenderer) composeDamage(damage render.Scissor) {
-	src := renderer.scene.canvas
+	src := renderer.scene.Canvas
 	left, top := max(damage.Left, 0), max(damage.Top, 0)
 	right, bottom := min(damage.Right, src.Width), min(damage.Bottom, src.Height)
 	if right <= left || bottom <= top {
@@ -186,7 +186,7 @@ func (renderer *cpuWindowRenderer) composeDamage(damage render.Scissor) {
 }
 
 func (renderer *cpuWindowRenderer) copyContent() {
-	src, out := renderer.scene.canvas, renderer.out
+	src, out := renderer.scene.Canvas, renderer.out
 	offset := int(renderer.margin)
 	for row := 0; row < src.Height; row++ {
 		from := row * src.Stride
@@ -245,7 +245,7 @@ func (renderer *cpuWindowRenderer) maskCorner(index int, area render.Scissor) {
 	if width <= 0 {
 		return
 	}
-	src, out := renderer.scene.canvas, renderer.out
+	src, out := renderer.scene.Canvas, renderer.out
 	offset := int(renderer.margin)
 	rect := scene.Rect{X: float32(offset) / renderer.scale, Y: float32(offset) / renderer.scale, Width: float32(src.Width) / renderer.scale, Height: float32(src.Height) / renderer.scale}
 	for y := area.Top; y < area.Bottom; y++ {
@@ -316,8 +316,8 @@ func (renderer *cpuWindowRenderer) resize(width, height uint32) error {
 	}
 	renderer.width, renderer.height = width, height
 	contentWidth, contentHeight := windowframe.ContentSize(width, renderer.margin), windowframe.ContentSize(height, renderer.margin)
-	if int(contentWidth) != renderer.scene.canvas.Width || int(contentHeight) != renderer.scene.canvas.Height {
-		if err := renderer.scene.resize(int(contentWidth), int(contentHeight)); err != nil {
+	if int(contentWidth) != renderer.scene.Canvas.Width || int(contentHeight) != renderer.scene.Canvas.Height {
+		if err := renderer.scene.Resize(int(contentWidth), int(contentHeight)); err != nil {
 			return err
 		}
 	}
@@ -333,7 +333,7 @@ func (renderer *cpuWindowRenderer) resize(width, height uint32) error {
 }
 
 func (renderer *cpuWindowRenderer) setScale(scale float32) error {
-	if err := renderer.scene.setScale(scale); err != nil {
+	if err := renderer.scene.SetScale(scale); err != nil {
 		return err
 	}
 	renderer.scale = max(scale, 1)
@@ -349,8 +349,8 @@ func (renderer *cpuWindowRenderer) setFrameMargin(margin uint32) error {
 	}
 	renderer.margin = margin
 	contentWidth, contentHeight := windowframe.ContentSize(renderer.width, margin), windowframe.ContentSize(renderer.height, margin)
-	if int(contentWidth) != renderer.scene.canvas.Width || int(contentHeight) != renderer.scene.canvas.Height {
-		if err := renderer.scene.resize(int(contentWidth), int(contentHeight)); err != nil {
+	if int(contentWidth) != renderer.scene.Canvas.Width || int(contentHeight) != renderer.scene.Canvas.Height {
+		if err := renderer.scene.Resize(int(contentWidth), int(contentHeight)); err != nil {
 			return err
 		}
 	}
@@ -368,7 +368,7 @@ func (renderer *cpuWindowRenderer) surfaceSize(width, height uint32) (uint32, ui
 	return width, height
 }
 
-func (renderer *cpuWindowRenderer) refreshText() error { return renderer.scene.refreshText() }
+func (renderer *cpuWindowRenderer) refreshText() error { return renderer.scene.RefreshText() }
 
 func (renderer *cpuWindowRenderer) forgetSurfaceCapabilities() {}
 
@@ -383,10 +383,10 @@ func (renderer *cpuWindowRenderer) deviceSize() (uint32, uint32) {
 }
 
 func (renderer *cpuWindowRenderer) firstRectangle() (render.Rectangle, bool) {
-	if len(renderer.scene.rects) == 0 {
+	if len(renderer.scene.Rects) == 0 {
 		return render.Rectangle{}, false
 	}
-	return renderer.scene.rects[0], true
+	return renderer.scene.Rects[0], true
 }
 
 func (renderer *cpuWindowRenderer) stats() rendererStats {
@@ -395,7 +395,7 @@ func (renderer *cpuWindowRenderer) stats() rendererStats {
 
 func (renderer *cpuWindowRenderer) close() {
 	if renderer.scene != nil {
-		renderer.scene.close()
+		renderer.scene.Close()
 		renderer.scene = nil
 	}
 	if renderer.services != nil {

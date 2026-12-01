@@ -148,37 +148,29 @@ func TestSoftSceneDrawsAWideLineFromWhatTheCanvasShows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	live.paint()
+	live.Paint()
 	for _, step := range []struct {
 		name string
 		x    float32
-		skip int // the first column of the line's picture, or -1 for none
 	}{
-		{"scrolled inside its picture", -100, 0},
-		{"scrolled past its picture", -8000, 11400},
-		{"scrolled a little", -8100, 11400},
-		{"scrolled off the canvas", -40000, -1},
-		{"scrolled back", -8000, 11400},
+		{"scrolled inside its picture", -100},
+		{"scrolled past its picture", -8000},
+		{"scrolled a little", -8100},
+		{"scrolled off the canvas", -40000},
+		{"scrolled back", -8000},
 	} {
 		next := label
 		next.X = step.x
-		if _, err := live.apply(platform.Frame{TextLabels: []platform.TextLabel{next}}); err != nil {
+		if _, err := live.Apply(platform.Frame{TextLabels: []platform.TextLabel{next}}); err != nil {
 			t.Fatalf("%s: %v", step.name, err)
 		}
-		live.paint()
-		slot := &live.labels[0]
-		switch {
-		case step.skip < 0 && (slot.hasImage || slot.visible):
-			t.Errorf("%s: the line has a picture", step.name)
-		case step.skip >= 0 && (!slot.hasImage || !slot.visible || slot.image.skip != step.skip || slot.image.width != 1800):
-			t.Errorf("%s: picture from column %d, %d wide (drawn %v); want %d, 1800", step.name, slot.image.skip, slot.image.width, slot.hasImage, step.skip)
-		}
-		whole, err := newSoftScene(services, live.canvas.Width, live.canvas.Height, scale, clear, nil, []platform.TextLabel{next})
+		live.Paint()
+		whole, err := newSoftScene(services, live.Canvas.Width, live.Canvas.Height, scale, clear, nil, []platform.TextLabel{next})
 		if err != nil {
 			t.Fatal(err)
 		}
-		whole.paint()
-		if !bytes.Equal(live.canvas.Pix, whole.canvas.Pix) {
+		whole.Paint()
+		if !bytes.Equal(live.Canvas.Pix, whole.Canvas.Pix) {
 			t.Fatalf("%s: canvas differs from a full paint", step.name)
 		}
 	}

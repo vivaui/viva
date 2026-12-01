@@ -1221,12 +1221,12 @@ int viva_text_line_rasterize(
     }
 }
 
-// viva_text_input_texture rasterizes the native editor's current appearance:
+// viva_text_input_bitmap rasterizes the native editor's current appearance:
 // the shown text (bullets for a password), the selection or composition, and
-// the caret when it is in its visible phase. It returns a retained texture, or
-// nil when the frame cannot be rasterized.
-id<MTLTexture> viva_text_input_texture(
-    id<MTLDevice> device,
+// the caret when it is in its visible phase. It returns a new premultiplied
+// BGRA buffer (free it with free()), or nonzero when the frame cannot be
+// rasterized: the CPU renderer's editor picture without a Metal device.
+int viva_text_input_bitmap(
     CGFloat scale,
     NSString *shown,
     CGFloat fontSize,
@@ -1242,20 +1242,29 @@ id<MTLTexture> viva_text_input_texture(
     int monoFace,
     CGFloat cellWidth,
     CGFloat cellBaseline,
-    int alignment
+    int alignment,
+    unsigned char **pixels_out,
+    size_t *out_width,
+    size_t *out_height
 ) {
+    if (pixels_out == NULL || out_width == NULL || out_height == NULL || scale <= 0 || !isfinite(scale)) {
+        return 1;
+    }
+    *pixels_out = NULL;
+    *out_width = 0;
+    *out_height = 0;
     size_t pixelWidth = (size_t)MAX(1.0, ceil(frameSize.width * scale));
     size_t pixelHeight = (size_t)MAX(1.0, ceil(frameSize.height * scale));
     if (pixelWidth > 16384 || pixelHeight > 16384 || pixelWidth > SIZE_MAX / 4) {
-        return nil;
+        return 2;
     }
     size_t rowBytes = pixelWidth * 4;
     if (pixelHeight > SIZE_MAX / rowBytes) {
-        return nil;
+        return 2;
     }
     void *pixels = calloc(pixelHeight, rowBytes);
     if (pixels == NULL) {
-        return nil;
+        return 2;
     }
 
     CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
@@ -1271,7 +1280,7 @@ id<MTLTexture> viva_text_input_texture(
     CGColorSpaceRelease(colorSpace);
     if (context == NULL) {
         free(pixels);
-        return nil;
+        return 2;
     }
 
     viva_prepare_text_context(context, scale);
@@ -1279,7 +1288,7 @@ id<MTLTexture> viva_text_input_texture(
     if (!viva_editor_line_made(line)) {
         CGContextRelease(context);
         free(pixels);
-        return nil;
+        return 2;
     }
     CGFloat inset = viva_editor_alignment_inset(line, frameSize.width, alignment, terminal);
 
@@ -1351,6 +1360,44 @@ id<MTLTexture> viva_text_input_texture(
         CGContextFillRect(context, CGRectMake(caret, baseline - descent, 2.0, ascent + descent));
     }
 
+    viva_editor_line_free(line);
+    CGContextRelease(context);
+    *pixels_out = pixels;
+    *out_width = pixelWidth;
+    *out_height = pixelHeight;
+    return 0;
+}
+
+
+// viva_text_input_texture is the bitmap the native editor shows, uploaded to a
+// texture, or nil when the frame cannot be rasterized.
+id<MTLTexture> viva_text_input_texture(
+    id<MTLDevice> device,
+    CGFloat scale,
+    NSString *shown,
+    CGFloat fontSize,
+    CGFloat fontWeight,
+    VivaColor *color,
+    CGSize frameSize,
+    NSRange selectedRange,
+    BOOL hasMarked,
+    NSRange markedRange,
+    BOOL caretVisible,
+    BOOL terminal,
+    BOOL hideNativeOverlays,
+    int monoFace,
+    CGFloat cellWidth,
+    CGFloat cellBaseline,
+    int alignment
+) {
+    unsigned char *pixels = NULL;
+    size_t pixelWidth = 0, pixelHeight = 0;
+    if (viva_text_input_bitmap(scale, shown, fontSize, fontWeight, color, frameSize, selectedRange,
+                               hasMarked, markedRange, caretVisible, terminal, hideNativeOverlays,
+                               monoFace, cellWidth, cellBaseline, alignment,
+                               &pixels, &pixelWidth, &pixelHeight) != 0) {
+        return nil;
+    }
     MTLTextureDescriptor *descriptor = [MTLTextureDescriptor
         texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
                                      width:pixelWidth
@@ -1363,11 +1410,8 @@ id<MTLTexture> viva_text_input_texture(
         [texture replaceRegion:MTLRegionMake2D(0, 0, pixelWidth, pixelHeight)
                    mipmapLevel:0
                      withBytes:pixels
-                   bytesPerRow:rowBytes];
+                   bytesPerRow:pixelWidth * 4];
     }
-
-    viva_editor_line_free(line);
-    CGContextRelease(context);
     free(pixels);
     if (texture == nil) {
         return nil;
