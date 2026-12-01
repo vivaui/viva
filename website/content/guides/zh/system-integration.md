@@ -10,7 +10,7 @@ group: guides
 | 能力 | 函数 |
 | --- | --- |
 | 剪贴板文本 | `app.ClipboardText`、`app.SetClipboardText`、`app.SetSensitiveClipboardText` |
-| 文件对话框 | `app.OpenFiles`、`app.OpenDirectory`、`app.SaveFile` |
+| 文件对话框 | `app.OpenFiles`、`app.OpenDirectory`、`app.OpenDirectories`、`app.SaveFile` |
 | 打开 URL | `app.OpenURL` |
 | 用默认应用打开本地文档(绝不运行程序) | `app.OpenPath` |
 | 用默认浏览器打开本地文件（如 HTML 页面），不论该类型关联到哪个应用 | `app.OpenPathInBrowser` |

@@ -96,12 +96,12 @@ type Driver struct {
 	clipboardGeneration  uint64
 
 	system                   driverSystem
-	openFilesResponses       [driverOpenFilesQueueSize]driverOpenFilesResponse
+	openFilesResponses       [driverOpenFilesQueueSize]driverOpenPathsResponse
 	openFilesHead            int
 	openFilesCount           int
 	lastOpenFilesRequest     OpenFileOptions
 	hasOpenFilesRequest      bool
-	openDirectoryResponses   [driverOpenDirectoryQueueSize]driverOpenDirectoryResponse
+	openDirectoryResponses   [driverOpenDirectoryQueueSize]driverOpenPathsResponse
 	openDirectoryHead        int
 	openDirectoryCount       int
 	lastOpenDirectoryRequest OpenDirectoryOptions

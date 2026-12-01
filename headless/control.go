@@ -107,6 +107,7 @@ import (
 //	schemehandlers [SCHEME...] declare which custom URL schemes have a registered application (none: clear)
 //	openfiles PATH...|cancel   queue the next native open-dialog result
 //	opendirectory PATH|cancel  queue the next native directory-dialog result
+//	opendirectories PATH...|cancel  queue selected paths for a directory picker
 //	savefile PATH|cancel       queue the next native save-dialog result
 //	quit
 func Serve(session *Session, in io.Reader, out io.Writer) error {
@@ -280,6 +281,14 @@ func execute(session *Session, line string) (reply string, quit bool) {
 			return finish(session.driver.QueueOpenDirectory("", app.ErrCanceled), "")
 		}
 		return finish(session.driver.QueueOpenDirectory(arguments[0], nil), "")
+	case "opendirectories":
+		if len(arguments) == 0 {
+			return finish(fmt.Errorf("opendirectories needs paths or cancel"), "")
+		}
+		if len(arguments) == 1 && arguments[0] == "cancel" {
+			return finish(session.driver.QueueOpenDirectories(nil, app.ErrCanceled), "")
+		}
+		return finish(session.driver.QueueOpenDirectories(arguments, nil), "")
 	case "savefile":
 		if len(arguments) != 1 {
 			return finish(fmt.Errorf("savefile needs one path or cancel"), "")

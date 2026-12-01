@@ -267,40 +267,43 @@ func OpenFiles(options OpenFileOptions) ([]string, bool, error) {
 		return nil, false, systemError("open files", nativeError)
 	}
 	defer C.viva_system_free_string_array(result)
+	return openPanelPaths(result), false, nil
+}
+
+func openPanelPaths(result C.viva_system_string_array) []string {
 	items := unsafe.Slice((**C.char)(unsafe.Pointer(result.items)), int(result.count))
 	paths := make([]string, len(items))
 	for index, item := range items {
 		paths[index] = C.GoString(item)
 	}
-	return paths, false, nil
+	return paths
 }
 
-func OpenDirectory(options OpenDirectoryOptions) (string, bool, error) {
+func OpenDirectories(options OpenDirectoryOptions, multiple bool) ([]string, bool, error) {
 	title, err := systemCString("open directory title", options.Title)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	defer C.free(unsafe.Pointer(title))
 	directory, err := systemCString("initial directory", options.InitialDirectory)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	defer C.free(unsafe.Pointer(directory))
 	var result C.viva_system_string_array
 	var nativeError *C.char
-	status := C.viva_system_open_files(title, directory, nil, 0, 0, 1, &result, &nativeError)
+	status := C.viva_system_open_files(title, directory, nil, 0, C.int(systemBoolInt(multiple)), 1, &result, &nativeError)
 	if status == 1 {
-		return "", true, nil
+		return nil, true, nil
 	}
 	if status != 0 {
-		return "", false, systemError("open directory", nativeError)
+		return nil, false, systemError("open directory", nativeError)
 	}
 	defer C.viva_system_free_string_array(result)
-	if result.count != 1 {
-		return "", false, fmt.Errorf("darwin: open directory returned %d paths", result.count)
+	if !multiple && result.count != 1 {
+		return nil, false, fmt.Errorf("darwin: open directory returned %d paths", result.count)
 	}
-	items := unsafe.Slice((**C.char)(unsafe.Pointer(result.items)), 1)
-	return C.GoString(items[0]), false, nil
+	return openPanelPaths(result), false, nil
 }
 
 func SaveFile(options SaveFileOptions) (string, bool, error) {

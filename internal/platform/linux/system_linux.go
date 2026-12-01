@@ -779,35 +779,42 @@ func OpenFiles(options OpenFileOptions) ([]string, bool, error) {
 	return paths, false, nil
 }
 
-func directoryPortalRequest(options OpenDirectoryOptions, parent string) portalFileRequest {
+func directoryPortalRequest(options OpenDirectoryOptions, multiple bool, parent string) portalFileRequest {
 	return portalFileRequest{
-		method: "OpenFile", parent: parent, title: options.Title, directory: true,
+		method: "OpenFile", parent: parent, title: options.Title, directory: true, multiple: multiple,
 		currentFolder: options.InitialDirectory,
 	}
 }
 
-func OpenDirectory(options OpenDirectoryOptions) (string, bool, error) {
-	paths, canceled, err := portalChoose(directoryPortalRequest(options, portalParent()))
+func OpenDirectories(options OpenDirectoryOptions, multiple bool) ([]string, bool, error) {
+	paths, canceled, err := portalChoose(directoryPortalRequest(options, multiple, portalParent()))
 	if !errors.Is(err, errServiceMissing) {
-		return firstPath(paths), canceled, singlePathError(paths, canceled, err, "open directory")
+		if err == nil && !canceled && (len(paths) == 0 || !multiple && len(paths) != 1) {
+			return nil, false, fmt.Errorf("linux: open directory dialog returned %d paths", len(paths))
+		}
+		return paths, canceled, err
 	}
 	backend, executable, err := fileDialogBackend()
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
-	arguments, err := openDirectoryDialogArguments(backend, options)
+	arguments, err := openDirectoryDialogArguments(backend, options, multiple)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	output, canceled, err := runDialog("open directory", executable, arguments)
 	if err != nil || canceled {
-		return "", canceled, err
+		return nil, canceled, err
 	}
-	paths = splitDialogOutput(string(output), "\n")
-	if len(paths) != 1 {
-		return "", false, fmt.Errorf("linux: open directory dialog returned %d paths", len(paths))
+	selection := strings.TrimSuffix(string(output), "\n")
+	if selection == "" {
+		return nil, false, fmt.Errorf("linux: open directory dialog returned no paths")
 	}
-	return paths[0], false, nil
+	if backend == "zenity" && multiple {
+		return strings.Split(selection, dialogSeparator), false, nil
+	}
+	// KDialog's --getexistingdirectory always returns one directory.
+	return []string{selection}, false, nil
 }
 
 func SaveFile(options SaveFileOptions) (string, bool, error) {
@@ -1002,10 +1009,13 @@ func openDialogArguments(backend string, options OpenFileOptions) ([]string, str
 	}
 }
 
-func openDirectoryDialogArguments(backend string, options OpenDirectoryOptions) ([]string, error) {
+func openDirectoryDialogArguments(backend string, options OpenDirectoryOptions, multiple bool) ([]string, error) {
 	switch backend {
 	case "zenity":
 		arguments := []string{"--file-selection", "--directory"}
+		if multiple {
+			arguments = append(arguments, "--multiple", "--separator="+dialogSeparator)
+		}
 		if options.Title != "" {
 			arguments = append(arguments, "--title="+options.Title)
 		}
