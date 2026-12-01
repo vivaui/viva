@@ -67,5 +67,16 @@ type PopoverSpec struct {
 type PopoverDecl struct {
 	spec   PopoverSpec
 	Anchor int32
-	layer  uint16 // the layer the Popover was declared in
+	layer  uint16 // the layer the Popover paints and declares its header and body on
+}
+
+// popoverPart declares fn on the Popover's layer, as dialogPart does for a Dialog:
+// a Select, Combobox or Menu in the panel then opens one layer above it, over the
+// panel, instead of under it.
+func (b Box) popoverPart(fn func()) {
+	d := &WidgetsOf(b.f).popovers[b.N().Aux]
+	saved := WidgetsOf(b.f).layer
+	WidgetsOf(b.f).layer = d.layer
+	b.Children(fn)
+	WidgetsOf(b.f).layer = saved
 }
