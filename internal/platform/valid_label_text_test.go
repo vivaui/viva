@@ -1,6 +1,4 @@
-//go:build darwin && !ios
-
-package darwin
+package platform
 
 import (
 	"reflect"
@@ -12,7 +10,7 @@ import (
 
 // A remote file name in another encoding is not UTF-8; the native layer must still get text
 // it can decode, and the run byte counts must follow the replacement.
-func TestNativeLabelTextReplacesInvalidUTF8(t *testing.T) {
+func TestValidLabelTextReplacesInvalidUTF8(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		value string
@@ -41,7 +39,7 @@ func TestNativeLabelTextReplacesInvalidUTF8(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got, counts := nativeLabelText(test.value, test.runs)
+			got, counts := ValidLabelText(test.value, test.runs)
 			if got != test.want {
 				t.Fatalf("text = %q, want %q", got, test.want)
 			}
@@ -57,11 +55,11 @@ func TestNativeLabelTextReplacesInvalidUTF8(t *testing.T) {
 
 // Valid text is the common case on every redraw of every label: it must pass through
 // unchanged and without allocating.
-func TestNativeLabelTextKeepsValidTextWithoutAllocating(t *testing.T) {
+func TestValidLabelTextKeepsValidTextWithoutAllocating(t *testing.T) {
 	value := "Viva 原生界面 👩‍💻"
 	runs := []gfx.TextRun{{Bytes: 4}}
 	allocs := testing.AllocsPerRun(100, func() {
-		got, counts := nativeLabelText(value, runs)
+		got, counts := ValidLabelText(value, runs)
 		if got != value || counts != nil {
 			t.Fatalf("valid text changed: %q, counts %v", got, counts)
 		}
