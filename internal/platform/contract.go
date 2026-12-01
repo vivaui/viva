@@ -675,6 +675,8 @@ type AccessibilityNode struct {
 	Range gfx.ValueRange
 	// Selection is the selected span of the focused text field's Value.
 	Selection AccessibilitySelection
+	// TextSelection supplies client-coordinate bounds for a terminal's selected output.
+	TextSelection *gfx.TextSelection
 }
 
 // AccessibilitySelection is a span of a text node's Value in Unicode code

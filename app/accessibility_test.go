@@ -16,6 +16,35 @@ func (p *presented) present(frame platform.Frame) error {
 	return nil
 }
 
+func TestTerminalPublishesSelectedTextAndItsChangingBounds(t *testing.T) {
+	var canvas gfx.Canvas
+	selection := &gfx.TextSelection{Text: "界a", Bounds: []gfx.Rect{{X: 8, Y: 12, Width: 24, Height: 16}}}
+	secure := false
+	config := Config{Width: 200, Height: 100}
+	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
+		canvas.HitWithOptions(gfx.Item(1), gfx.Rect{Width: size.Width, Height: size.Height}, "Terminal",
+			gfx.HitOptions{Role: gfx.RoleTerminal, Autofocus: true, Secure: secure, TextSelection: selection})
+	}
+	p := newTestPainter(t, &canvas, config)
+	first := p.accessibility[0]
+	if first.Value != "界a" || !first.ReadOnly || first.TextSelection != selection ||
+		first.Selection != (platform.AccessibilitySelection{End: 2, Valid: true}) {
+		t.Fatalf("selected terminal text = %+v", first)
+	}
+	selection = &gfx.TextSelection{Text: "界a", Bounds: []gfx.Rect{{X: 8, Y: 44, Width: 24, Height: 16}}}
+	frame, err := p.repaint()
+	if err != nil || len(frame.Accessibility) == 0 || frame.Accessibility[0].TextSelection != selection ||
+		platform.DiffAccessibility(first, frame.Accessibility[0])&platform.ChangedSelection == 0 {
+		t.Fatalf("moving the selection to the same word on another line did not publish it: %v, %v", frame.Accessibility, err)
+	}
+	secure = true
+	frame, err = p.repaint()
+	if err != nil || len(frame.Accessibility) == 0 || frame.Accessibility[0].TextSelection != nil ||
+		frame.Accessibility[0].Value != "" || frame.Accessibility[0].Selection.Valid {
+		t.Fatalf("secure terminal exposed a selection: %v, %v", frame.Accessibility, err)
+	}
+}
+
 func TestAccessibilityNodesCarryWhatAssistiveTechnologyNeeds(t *testing.T) {
 	var canvas gfx.Canvas
 	config := Config{Title: "a11y", Width: 200, Height: 120}

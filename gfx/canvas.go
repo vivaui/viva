@@ -482,6 +482,15 @@ const (
 	PointerCursorImage
 )
 
+// TextSelection describes text selected in a custom terminal. Bounds contains
+// one rectangle per visible selected row, in window logical pixels. A selection
+// entirely outside the viewport has no rectangles. Keep the snapshot immutable
+// and reuse it until the selection or its screen position changes.
+type TextSelection struct {
+	Text   string
+	Bounds []Rect
+}
+
 // HitOptions describes interaction and accessibility state without a dynamic
 // property bag. Zero values represent an enabled focusable button.
 type HitOptions struct {
@@ -499,6 +508,9 @@ type HitOptions struct {
 	// cursor, as with CursorImage.
 	CursorImageAt CursorImageFunc
 	Value         string
+	// TextSelection exposes a terminal's selected output independently of its
+	// native text input, which remains at the typing cursor for input methods.
+	TextSelection *TextSelection
 	Hint          string
 	Disabled      bool
 	// FocusableWhenDisabled keeps a disabled control in the Tab order and
@@ -633,7 +645,7 @@ type HitOptions struct {
 // that, CursorImageAt being a function.
 func (options HitOptions) IsZero() bool {
 	return options.Role == 0 && options.Cursor == 0 && options.CursorImage == nil && options.CursorImageAt == nil &&
-		options.Value == "" && options.Hint == "" && !options.Disabled && !options.FocusableWhenDisabled && !options.SecondaryWhenDisabled &&
+		options.Value == "" && options.TextSelection == nil && options.Hint == "" && !options.Disabled && !options.FocusableWhenDisabled && !options.SecondaryWhenDisabled &&
 		!options.Checked && !options.Mixed && !options.Selected && !options.Expanded && !options.Expandable && !options.Multiline && !options.ReadOnly &&
 		!options.Invalid && !options.Secure && options.Description == "" && options.Level == 0 && options.PosInSet == 0 && options.SetSize == 0 &&
 		options.Live == 0 && options.Range == (ValueRange{}) && !options.SkipFocus && !options.SkipTab && !options.Backdrop && !options.PassSecondary &&
@@ -687,7 +699,9 @@ type Hit struct {
 	CursorImageAt int32
 	// CursorImage is HitOptions.CursorImage.
 	CursorImage *CursorImage
-	Disabled    bool
+	// TextSelection is the terminal selection supplied in HitOptions.
+	TextSelection *TextSelection
+	Disabled      bool
 	// FocusableDisabled is HitOptions.FocusableWhenDisabled.
 	FocusableDisabled bool
 	// SecondaryWhenDisabled is HitOptions.SecondaryWhenDisabled.
@@ -1854,6 +1868,7 @@ func (canvas *Canvas) HitWithOptions(id ID, bounds Rect, label string, options H
 	focusable := (!options.Disabled || options.FocusableWhenDisabled) && !options.SkipFocus && !options.Presentational
 	if options.Secure {
 		options.Value = ""
+		options.TextSelection = nil
 	}
 	// The text geometry lives beside the hit so that copying and comparing the
 	// hit list does not carry it. One declaration appends at most one entry, so a
@@ -1878,7 +1893,7 @@ func (canvas *Canvas) HitWithOptions(id ID, bounds Rect, label string, options H
 	}
 	canvas.hits = append(canvas.hits, Hit{
 		ID: id, Bounds: bounds, Label: label,
-		Value: options.Value, Hint: options.Hint,
+		Value: options.Value, Hint: options.Hint, TextSelection: options.TextSelection,
 		Scope: canvas.currentFocusScope(), Layer: canvas.currentLayer(), Role: role, Cursor: options.Cursor,
 		CursorImage: options.CursorImage, CursorImageAt: cursorAt,
 		Disabled: options.Disabled, FocusableDisabled: options.Disabled && options.FocusableWhenDisabled,

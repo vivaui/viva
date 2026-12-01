@@ -250,7 +250,7 @@ func DiffAccessibility(old, next AccessibilityNode) AccessibilityChange {
 	set(old.Level != next.Level, ChangedLevel)
 	set(old.PosInSet != next.PosInSet || old.SetSize != next.SetSize, ChangedPosition)
 	set(old.Live != next.Live, ChangedLive)
-	set(old.Selection != next.Selection, ChangedSelection)
+	set(old.Selection != next.Selection || old.TextSelection != next.TextSelection, ChangedSelection)
 	set(old.X != next.X || old.Y != next.Y || old.Width != next.Width || old.Height != next.Height, ChangedBounds)
 	set(old.Invalid != next.Invalid, ChangedInvalid)
 	return changes

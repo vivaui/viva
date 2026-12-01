@@ -65,10 +65,15 @@ Cost when nobody is listening:
 
 - The tree is flat in paint order. A client sees containers (lists, grids, menus)
   as parents on Linux; Windows and macOS list every node under the window.
-- Text ranges are in code points. Windows `GetBoundingRectangles` and AT-SPI
-  character extents answer with the field's rectangle, and `RangeFromPoint` with
-  the caret: the adapters cannot ask the text layout for a glyph's place. A line
-  is a hard line (up to `\n`); soft-wrapped rows are not known to them.
+- Text ranges are in code points. For a terminal that publishes its selected
+  text and visible row bounds, Windows `GetBoundingRectangles` returns one
+  screen rectangle per visible selected row. `GetVisibleRanges` returns the
+  selected excerpt if any of its rows are visible, and an empty array if all
+  its rows are offscreen. Partially visible excerpts have no per-character
+  bounds or offsets for just the visible part. Other fields and AT-SPI
+  character extents report the field's rectangle. `RangeFromPoint` reports the
+  caret. A line is a hard line
+  (up to `\n`); text navigation does not expose soft-wrapped rows.
 - AT-SPI sentences are lines. `Selection` pattern support is for lists only.
 - No `Table`/`Grid` patterns, no `Drag`, no `Transform`; no Windows UIA on
   arm64 (the callbacks need a floating-point thunk that exists for amd64 only).

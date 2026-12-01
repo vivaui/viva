@@ -1,9 +1,11 @@
 package windows
 
 import (
+	"slices"
 	"sync/atomic"
 	"unsafe"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -29,6 +31,9 @@ type uiaTextRange struct {
 	Table      *uintptr // first, as in uiaInterface: this points at the table
 	Owner      *uiaProvider
 	Start, End int
+	// An excerpt supplied by a custom control only describes this selection;
+	// an equally long selection made later may be on another line entirely.
+	Selection  *gfx.TextSelection
 	References atomic.Uint32
 }
 
@@ -50,8 +55,8 @@ func initializeTextRangeTable(unknown []uintptr) {
 	copy(uiaTextRangeTable[3:], methods[:])
 }
 
-func newTextRange(owner *uiaProvider, start, end int) *uiaTextRange {
-	made := &uiaTextRange{Table: &uiaTextRangeTable[0], Owner: owner, Start: start, End: end}
+func newTextRange(owner *uiaProvider, start, end int, selection *gfx.TextSelection) *uiaTextRange {
+	made := &uiaTextRange{Table: &uiaTextRangeTable[0], Owner: owner, Start: start, End: end, Selection: selection}
 	made.References.Store(1)
 	uiaRanges.Store(uintptr(unsafe.Pointer(made)), made)
 	return made
@@ -72,9 +77,14 @@ func rangeAt(address uintptr) *uiaTextRange {
 	return value.(*uiaTextRange)
 }
 
+func (made *uiaTextRange) snapshot() (platform.AccessibilityNode, bool) {
+	node, ok := made.Owner.snapshot()
+	return node, ok && node.TextSelection == made.Selection
+}
+
 // state is the text the range reads and where it lies in it, clamped.
 func (made *uiaTextRange) state() (node platform.AccessibilityNode, text []rune, start, end int, ok bool) {
-	node, ok = made.Owner.snapshot()
+	node, ok = made.snapshot()
 	if !ok {
 		return node, nil, 0, 0, false
 	}
@@ -179,7 +189,7 @@ func uiaTextGetSelection(this, result uintptr) uintptr {
 		return status
 	}
 	start, end := caret(node, text)
-	array, ok := unknownArrayData([]uintptr{newTextRange(provider, start, end).address()})
+	array, ok := unknownArrayData([]uintptr{newTextRange(provider, start, end, node.TextSelection).address()})
 	if !ok {
 		return windowsResult(resultOutOfMemory)
 	}
@@ -192,11 +202,18 @@ func uiaTextGetVisibleRanges(this, result uintptr) uintptr {
 		return windowsResult(resultPointer)
 	}
 	*(*uintptr)(pointer(result)) = 0
-	provider, _, text, status := textNode(this)
+	provider, node, text, status := textNode(this)
 	if status != 0 {
 		return status
 	}
-	array, ok := unknownArrayData([]uintptr{newTextRange(provider, 0, len(text)).address()})
+	var ranges []uintptr
+	if node.TextSelection == nil || slices.ContainsFunc(node.TextSelection.Bounds, func(row gfx.Rect) bool {
+		_, visible := clipSelectionRow(row, node)
+		return visible
+	}) {
+		ranges = []uintptr{newTextRange(provider, 0, len(text), node.TextSelection).address()}
+	}
+	array, ok := unknownArrayData(ranges)
 	if !ok {
 		return windowsResult(resultOutOfMemory)
 	}
@@ -221,7 +238,7 @@ func uiaTextRangeFromPoint(this, point, result uintptr) uintptr {
 		return status
 	}
 	_, end := caret(node, text)
-	return writeRange(result, newTextRange(provider, end, end))
+	return writeRange(result, newTextRange(provider, end, end, node.TextSelection))
 }
 
 func uiaTextGetDocumentRange(this, result uintptr) uintptr {
@@ -229,11 +246,11 @@ func uiaTextGetDocumentRange(this, result uintptr) uintptr {
 		return windowsResult(resultPointer)
 	}
 	*(*uintptr)(pointer(result)) = 0
-	provider, _, text, status := textNode(this)
+	provider, node, text, status := textNode(this)
 	if status != 0 {
 		return status
 	}
-	return writeRange(result, newTextRange(provider, 0, len(text)))
+	return writeRange(result, newTextRange(provider, 0, len(text), node.TextSelection))
 }
 
 func uiaTextGetSupportedSelection(this, result uintptr) uintptr {
@@ -249,7 +266,7 @@ func uiaRangeClone(this, result uintptr) uintptr {
 	if made == nil {
 		return windowsResult(resultInvalidArgument)
 	}
-	return writeRange(result, newTextRange(made.Owner, made.Start, made.End))
+	return writeRange(result, newTextRange(made.Owner, made.Start, made.End, made.Selection))
 }
 
 func uiaRangeCompare(this, other, result uintptr) uintptr {
@@ -340,7 +357,7 @@ func uiaRangeFindText(this, pattern, backward, ignoreCase, result uintptr) uintp
 	if !ok {
 		return 0
 	}
-	return writeRange(result, newTextRange(made.Owner, start+found, start+foundEnd))
+	return writeRange(result, newTextRange(made.Owner, start+found, start+foundEnd, made.Selection))
 }
 
 // uiaRangeGetAttributeValue says only that the field is read-only or not;
@@ -355,7 +372,7 @@ func uiaRangeGetAttributeValue(this, attribute, result uintptr) uintptr {
 	if made == nil {
 		return windowsResult(resultInvalidArgument)
 	}
-	node, ok := made.Owner.snapshot()
+	node, ok := made.snapshot()
 	if !ok {
 		return windowsResult(resultElementNotAvailable)
 	}
@@ -373,9 +390,8 @@ func uiaRangeGetAttributeValue(this, attribute, result uintptr) uintptr {
 	return 0
 }
 
-// uiaRangeGetBoundingRectangles gives the field's own rectangle: where a glyph
-// falls inside it is the text layout's to say, and the field is the best bound
-// a reader following the range can be given.
+// A custom selection supplies its visible rows. A subrange of it may only
+// cover part of a row, whose character positions the adapter does not know.
 func uiaRangeGetBoundingRectangles(this, result uintptr) uintptr {
 	if result == 0 {
 		return windowsResult(resultPointer)
@@ -385,12 +401,19 @@ func uiaRangeGetBoundingRectangles(this, result uintptr) uintptr {
 	if made == nil {
 		return windowsResult(resultInvalidArgument)
 	}
-	node, ok := made.Owner.snapshot()
+	node, ok := made.snapshot()
 	if !ok {
 		return windowsResult(resultElementNotAvailable)
 	}
-	bounds := made.Owner.Tree.providerBounds(made.Owner, node)
-	array, ok := doubleArrayData([]float64{bounds.X, bounds.Y, bounds.Width, bounds.Height})
+	var coordinates []float64
+	if node.TextSelection == nil {
+		bounds := made.Owner.Tree.providerBounds(made.Owner, node)
+		coordinates = []float64{bounds.X, bounds.Y, bounds.Width, bounds.Height}
+	} else if node.Selection.Valid && made.Start < made.End &&
+		made.Start == int(min(node.Selection.Start, node.Selection.End)) && made.End == int(max(node.Selection.Start, node.Selection.End)) {
+		coordinates = made.Owner.Tree.selectionRectangles(node)
+	}
+	array, ok := doubleArrayData(coordinates)
 	if !ok {
 		return windowsResult(resultOutOfMemory)
 	}
@@ -497,6 +520,9 @@ func uiaRangeSelect(this uintptr) uintptr {
 	node, _, start, end, ok := made.state()
 	if !ok {
 		return windowsResult(resultElementNotAvailable)
+	}
+	if node.TextSelection != nil {
+		return windowsResult(resultNotSupported)
 	}
 	return made.Owner.act(node, platform.AccessibilityRequest{Action: platform.AccessibilitySetSelection, Start: int32(start), End: int32(end)})
 }

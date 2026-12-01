@@ -236,6 +236,13 @@ func (canvas *Canvas) moveSince(from Mark, dx, dy float32) {
 	for i := from.hits; i < uint32(len(canvas.hits)); i++ {
 		hit := &canvas.hits[i]
 		hit.Bounds = hit.Bounds.Offset(dx, dy)
+		if selected := hit.TextSelection; selected != nil && len(selected.Bounds) > 0 {
+			rows := make([]Rect, len(selected.Bounds))
+			for i, row := range selected.Bounds {
+				rows[i] = row.Offset(dx, dy)
+			}
+			hit.TextSelection = &TextSelection{Text: selected.Text, Bounds: rows}
+		}
 		if hit.Text != 0 {
 			if index := int(hit.Text) - 1; index < len(canvas.hitTexts) {
 				canvas.hitTexts[index].Bounds = canvas.hitTexts[index].Bounds.Offset(dx, dy)
