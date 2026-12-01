@@ -1,11 +1,27 @@
 package devreload
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/reloadwire"
 )
+
+func TestReloadKeepsTheWindowsUploadMode(t *testing.T) {
+	host := supervisor{window: reloadwire.WindowConfig{D3D11LowMemoryUploads: true}}
+	if !host.hostConfig().D3D11LowMemoryUploads {
+		t.Fatal("the host dropped the window's upload mode")
+	}
+	if err := compatibleWindow(host.window, host.window); err != nil {
+		t.Fatal(err)
+	}
+	next := host.window
+	next.D3D11LowMemoryUploads = false
+	if err := compatibleWindow(host.window, next); (err != nil) != (runtime.GOOS == "windows") {
+		t.Errorf("changing the D3D11 upload mode on %s: %v", runtime.GOOS, err)
+	}
+}
 
 func TestSupervisorPaintPreservesRealAndVisibleFocus(t *testing.T) {
 	var canvas gfx.Canvas

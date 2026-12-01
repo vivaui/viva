@@ -139,6 +139,7 @@ type renderer struct {
 	direct                                                       *directRasterizer
 	upload                                                       uintptr
 	uploadCapacity                                               int
+	lowMemoryUploads                                             bool
 	instances                                                    []rectangleInstance
 	rectangleClips                                               []render.Rectangle // only Layer, Clipped and Clip are kept
 	rectangleBatches                                             []render.Batch
@@ -336,7 +337,8 @@ func (renderer *renderer) createResources() error {
 			return fmt.Errorf("create shader %d: %w", index, err)
 		}
 	}
-	buffer := bufferDesc{Bytes: uint32(unsafe.Sizeof(frameConstants{})), Usage: dynamicUsage, Bind: 4, CPU: cpuWriteAccess}
+	buffer := bufferDesc{Bytes: uint32(unsafe.Sizeof(frameConstants{})), Bind: 4}
+	buffer.Usage, buffer.CPU = renderer.mutableResourceUsage()
 	if err := hresult(comCall3(renderer.device, 3, uintptr(unsafe.Pointer(&buffer)), 0, uintptr(unsafe.Pointer(&renderer.constants)))); err != nil {
 		return err
 	}

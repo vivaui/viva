@@ -6,9 +6,15 @@ set immediately after the first `Present` from **118.66 MiB to 56.05 MiB**.
 At entry to the renderer for that scene, both builds used about 44.3 MiB.
 
 Both builds used [Motty `2aab32b6`](https://github.com/t8y2/motty/commit/2aab32b627b2352ef405ffbd630e2f85eea83a5e).
-The table compares Viva main (`db30adab`) with the upload change (`7fbfb134`).
+The table compares Viva main (`db30adab`) with the upload change (measured
+as `7fbfb134`, with the same source tree as `32156655`).
 All values are per-build medians. Each interval is calculated per launch before
 taking its median.
+
+To select the optimized path for a new Windows window, set
+`config.D3D11LowMemoryUploads = true` on its `app.Config` before opening it.
+The default (`false`) uses D3D11's `UpdateSubresource`. Each window keeps
+its choice through device recovery. Hardware and WARP both support the option.
 
 | Timing, 16 pairs | Main | Optimized |
 | --- | ---: | ---: |

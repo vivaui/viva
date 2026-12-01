@@ -27,11 +27,19 @@ type Offscreen struct {
 // NewOffscreen creates a renderer for a width x height logical-pixel scene at
 // the given backing scale, cleared to clear before each render.
 func NewOffscreen(width, height int, scale float64, clear platform.Color) (*Offscreen, error) {
+	return NewOffscreenWithConfig(platform.Config{Width: width, Height: height, ClearColor: clear}, scale)
+}
+
+// NewOffscreenWithConfig draws with the window's dimensions, clear color
+// and D3D11 upload policy.
+func NewOffscreenWithConfig(config platform.Config, scale float64) (*Offscreen, error) {
+	width, height := config.Width, config.Height
 	if width < 1 || height < 1 || scale < 1 {
 		return nil, fmt.Errorf("windows: invalid offscreen size %dx%d at %gx", width, height, scale)
 	}
 	offscreen := &Offscreen{width: width, height: height, scale: scale}
-	offscreen.renderer.color = clear
+	offscreen.renderer.color = config.ClearColor
+	offscreen.renderer.lowMemoryUploads = config.D3D11LowMemoryUploads
 	levels := [...]uint32{0xb000}
 	var status uintptr
 	for _, driver := range [...]uintptr{1, 5} {

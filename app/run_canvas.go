@@ -226,6 +226,8 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		OnCloseRequest:   closeHandler,
 		OnClosed:         normalized.OnClosed,
 		DynamicTextInput: normalized.TextInput != nil,
+
+		D3D11LowMemoryUploads: normalized.D3D11LowMemoryUploads,
 	}
 	if normalized.TextInput != nil {
 		config.ReadOnlyTextFocused = func() bool {

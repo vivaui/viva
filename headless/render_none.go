@@ -19,7 +19,7 @@ const (
 
 type renderer struct{}
 
-func newRenderer() *renderer { return &renderer{} }
+func newRenderer(app.Config) *renderer { return &renderer{} }
 
 func (r *renderer) close() {}
 

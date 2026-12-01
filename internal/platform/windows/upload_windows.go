@@ -11,12 +11,27 @@ const (
 	writeDiscard   = 4 // D3D11_MAP_WRITE_DISCARD
 )
 
+// The constants and mutable label textures must allow CPU writes only when
+// their updates use Map(WRITE_DISCARD).
+func (renderer *renderer) mutableResourceUsage() (usage, cpu uint32) {
+	if renderer.lowMemoryUploads {
+		return dynamicUsage, cpuWriteAccess
+	}
+	return 0, 0 // D3D11_USAGE_DEFAULT for UpdateSubresource
+}
+
 // uploadInstances updates only the changed range of the structured GPU buffer.
-// On some Intel drivers the first UpdateSubresource reserves a 64 MiB upload
-// arena, even for a small range. A dynamic copy source lets the driver rename
-// storage still in use while keeping the destination and its other rows intact.
+// The optional copy source avoids a large driver-side allocation observed on
+// Intel Iris Xe on the first UpdateSubresource, even for a small range.
 func (renderer *renderer) uploadInstances(first, count int) error {
 	n := count * rectangleInstanceBytes
+	region := &renderer.drawScratch.copyBox
+	if !renderer.lowMemoryUploads {
+		left := uint32(first * rectangleInstanceBytes)
+		*region = box{Left: left, Right: left + uint32(n), Bottom: 1, Back: 1}
+		comCall6(renderer.context, 48, renderer.buffer, 0, uintptr(unsafe.Pointer(region)), uintptr(unsafe.Pointer(&renderer.instances[first])), 0, 0)
+		return nil
+	}
 	// growInstanceBuffer has already checked the device's byte limit.
 	if n > renderer.uploadCapacity {
 		description := bufferDesc{Bytes: uint32(n), Usage: dynamicUsage, Bind: 1, CPU: cpuWriteAccess}
@@ -35,7 +50,6 @@ func (renderer *renderer) uploadInstances(first, count int) error {
 	comCall2(renderer.context, 15, renderer.upload, 0)
 	// CopySubresourceRegion addresses buffers in bytes. The source begins at
 	// zero after every discard, even for a patch in the middle of the scene.
-	region := &renderer.drawScratch.copyBox
 	*region = box{Right: uint32(n), Bottom: 1, Back: 1}
 	comCall8(renderer.context, 46, renderer.buffer, 0, uintptr(first*rectangleInstanceBytes), 0, 0, renderer.upload, 0, uintptr(unsafe.Pointer(region)))
 	return nil
@@ -43,6 +57,10 @@ func (renderer *renderer) uploadInstances(first, count int) error {
 
 // writeFrame replaces all shader constants for the next draw.
 func (renderer *renderer) writeFrame(frame *frameConstants) error {
+	if !renderer.lowMemoryUploads {
+		comCall6(renderer.context, 48, renderer.constants, 0, 0, uintptr(unsafe.Pointer(frame)), 0, 0)
+		return nil
+	}
 	mapped := &renderer.drawScratch.mapped
 	if err := hresult(comCall5(renderer.context, 14, renderer.constants, 0, writeDiscard, 0, uintptr(unsafe.Pointer(mapped)))); err != nil {
 		return fmt.Errorf("map frame constants: %w", err)
@@ -55,6 +73,10 @@ func (renderer *renderer) writeFrame(frame *frameConstants) error {
 // writeLabel updates a same-size mutable text or bitmap texture. D3D may pad
 // each mapped row, whereas the rasterizer supplies tightly packed BGRA.
 func (renderer *renderer) writeLabel(texture uintptr, pixels []byte, width, height int) error {
+	if !renderer.lowMemoryUploads {
+		comCall6(renderer.context, 48, texture, 0, 0, uintptr(unsafe.Pointer(&pixels[0])), uintptr(width*4), 0)
+		return nil
+	}
 	mapped := &renderer.drawScratch.mapped
 	if err := hresult(comCall5(renderer.context, 14, texture, 0, writeDiscard, 0, uintptr(unsafe.Pointer(mapped)))); err != nil {
 		return fmt.Errorf("map label texture: %w", err)

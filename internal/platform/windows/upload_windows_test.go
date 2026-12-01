@@ -1,16 +1,103 @@
 package windows
 
 import (
+	"errors"
 	"image/color"
+	"runtime"
 	"testing"
+	"unsafe"
 
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/internal/render"
 	"github.com/vivaui/viva/internal/scene"
 )
 
+func TestWindowUploadModeIsIndependent(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	err := RunApplication(func(application platform.Application) error {
+		renderers := make(map[bool]*renderer)
+		for _, lowMemory := range []bool{true, false} {
+			window, err := application.OpenWindow(platform.Config{
+				Title: "Upload test", Width: 64, Height: 64, WindowMode: platform.WindowNotification,
+				ClearColor: black, D3D11LowMemoryUploads: lowMemory,
+			})
+			if err != nil {
+				return err
+			}
+			defer window.Close()
+			renderers[lowMemory] = &window.(*nativeWindow).state.renderer
+		}
+		// Upload the first rectangle after both windows have selected a mode.
+		frame := platform.Frame{Update: initialUpdate(1), Rectangles: []render.Rectangle{
+			{Bounds: scene.Rect{Width: 16, Height: 16}, Color: scene.Color{Red: 1, Alpha: 1}},
+		}}
+		for lowMemory, drawn := range renderers {
+			if err := drawn.apply(frame); err != nil {
+				return err
+			}
+			if got := drawn.upload != 0; got != lowMemory {
+				t.Errorf("window with D3D11LowMemoryUploads=%t has dedicated upload buffer = %t", lowMemory, got)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUploadsPreserveOtherInstancesAndBitmapRows(t *testing.T) {
-	screen := newOffscreen(t, 48, 24, 1)
+	for _, option := range []struct {
+		name       string
+		lowMemory  bool
+		usage, cpu uint32
+	}{
+		{"default", false, 0, 0},
+		{"low-memory", true, dynamicUsage, cpuWriteAccess},
+	} {
+		t.Run(option.name, func(t *testing.T) {
+			screen := newUploadTestScreen(t, 48, 24, option.lowMemory)
+			checkPartialSceneUpload(t, screen)
+
+			// GetDesc on the real D3D resources distinguishes the upload paths
+			// even when both render the same pixels.
+			var constants bufferDesc
+			var bitmap textureDesc
+			if screen.renderer.constants == 0 || screen.renderer.labels[0].texture == 0 {
+				t.Fatal("missing constants or mutable bitmap texture")
+			}
+			comCall1(screen.renderer.constants, 10, uintptr(unsafe.Pointer(&constants)))
+			comCall1(screen.renderer.labels[0].texture, 10, uintptr(unsafe.Pointer(&bitmap)))
+			if constants.Usage != option.usage || constants.CPU != option.cpu ||
+				bitmap.Usage != option.usage || bitmap.CPU != option.cpu {
+				t.Errorf("usage/CPU access: constants %d/%#x, bitmap %d/%#x, want %d/%#x",
+					constants.Usage, constants.CPU, bitmap.Usage, bitmap.CPU, option.usage, option.cpu)
+			}
+			if got, want := screen.renderer.upload != 0, option.lowMemory; got != want {
+				t.Errorf("dedicated rectangle upload buffer: got %t, want %t", got, want)
+			}
+		})
+	}
+}
+
+func newUploadTestScreen(t *testing.T, width, height int, lowMemory bool) *Offscreen {
+	t.Helper()
+	screen, err := NewOffscreenWithConfig(platform.Config{
+		Width: width, Height: height, ClearColor: black, D3D11LowMemoryUploads: lowMemory,
+	}, 1)
+	if errors.Is(err, platform.ErrNoGraphics) {
+		t.Skip(err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(screen.Close)
+	return screen
+}
+
+func checkPartialSceneUpload(t *testing.T, screen *Offscreen) {
+	t.Helper()
 	var rects []render.Rectangle
 	for index, shade := range []scene.Color{{Red: 1, Alpha: 1}, {Green: 1, Alpha: 1}, {Blue: 1, Alpha: 1}} {
 		rects = append(rects, render.Rectangle{Bounds: scene.Rect{X: float32(index * 12), Width: 10, Height: 8}, Color: shade})

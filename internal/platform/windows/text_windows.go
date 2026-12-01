@@ -445,7 +445,8 @@ func (renderer *renderer) uploadLabel(label *labelTexture, pixels []byte, scale 
 		renderer.labelRebuilds++
 		return nil
 	}
-	description := textureDesc{Width: uint32(width), Height: uint32(height), Mips: 1, Array: 1, Format: 87, Samples: 1, Usage: dynamicUsage, Bind: 8, CPU: cpuWriteAccess}
+	description := textureDesc{Width: uint32(width), Height: uint32(height), Mips: 1, Array: 1, Format: 87, Samples: 1, Bind: 8}
+	description.Usage, description.CPU = renderer.mutableResourceUsage()
 	data := resourceData{Data: unsafe.Pointer(&pixels[0]), Pitch: uint32(width * 4)}
 	release(&label.view)
 	release(&label.texture)

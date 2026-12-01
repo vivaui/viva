@@ -432,7 +432,7 @@ func (session *Session) Image() (*image.RGBA, error) {
 		return nil, err
 	}
 	if session.renderer == nil {
-		session.renderer = newRenderer()
+		session.renderer = newRenderer(session.config)
 	}
 	snapshot := session.driver.Snapshot()
 	if session.showInput {
