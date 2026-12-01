@@ -516,6 +516,9 @@ int viva_view_present_cpu(
 /* The view's content size in logical pixels and its device scale; 1 when the
  * view draws with the CPU renderer, 0 otherwise. */
 int viva_view_cpu_geometry(void *view, double *width, double *height, double *scale);
+/* Reports the view's content size and display scale to the application, as a
+ * resize does, so it can repaint the frame it laid out before the window existed. */
+void viva_view_report_size(void *view);
 /* viva_text_input_bitmap_c is the native editor's picture from plain C values:
  * the offscreen CPU renderer has no view to ask. The caller frees pixels. */
 int viva_text_input_bitmap_c(

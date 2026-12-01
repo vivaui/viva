@@ -300,7 +300,8 @@ extern void vivaViewResized(
     uintptr_t callbackHandle,
     void *view,
     double width,
-    double height
+    double height,
+    double scale
 );
 
 extern void vivaRedrawRequested(
@@ -2277,6 +2278,26 @@ static int viva_navigation_command(SEL selector) {
     [self render];
 }
 
+// displayScale is the device pixels per logical pixel of the display the view is
+// on: what the application rounds everything that must land on a whole device
+// pixel for. A view not in a window yet uses the screen it will open on, and a
+// machine where no screen can say gets 1.
+- (CGFloat)displayScale {
+    NSScreen *screen = self.window.screen ?: NSScreen.mainScreen;
+    return screen != nil ? MAX(screen.backingScaleFactor, 1.0) : 1.0;
+}
+
+// reportSize tells the application the content size and display scale this view
+// has. The application laid its first frame out before the window existed, when
+// the scale was still unknown, so the window reports both once it is built and
+// before it draws; a display change reports the same to repaint for the new scale.
+- (void)reportSize {
+    if (!_resizeEventsEnabled || _callbackHandle == 0) {
+        return;
+    }
+    vivaViewResized(_callbackHandle, self, self.bounds.size.width, self.bounds.size.height, [self displayScale]);
+}
+
 - (void)setFrameSize:(NSSize)newSize {
     [super setFrameSize:newSize];
     [self updateDrawableSize];
@@ -2287,7 +2308,7 @@ static int viva_navigation_command(SEL selector) {
         _lastReportedSize = newSize;
         _reportedSize = YES;
         viva_resize_event_count++;
-        vivaViewResized(_callbackHandle, self, newSize.width, newSize.height);
+        [self reportSize];
     } else {
         [self setNeedsDisplay:YES];
     }
@@ -2327,11 +2348,16 @@ static int viva_navigation_command(SEL selector) {
         [self rebuildTextTexture];
     }
     [self rebuildTextLabels];
-    // Moving between displays of different scale lands here with no resize
-    // and no input, so nothing else would draw the rebuilt frame; and
-    // setNeedsDisplay is not honored without drawRect. Render explicitly or
-    // the window shows the old scale's pixels until the next hover.
-    [self render];
+    // Moving between displays of different scale lands here with no resize and
+    // no input, so nothing else would draw the rebuilt frame; and
+    // setNeedsDisplay is not honored without drawRect. A window that reports
+    // sizes repaints from reportSize with the new scale; without one, render
+    // explicitly or the window shows the old scale's pixels until the next hover.
+    BOOL reported = _resizeEventsEnabled && _callbackHandle != 0;
+    [self reportSize];
+    if (!reported) {
+        [self render];
+    }
 }
 
 - (BOOL)rebuildTextLabels {
@@ -2342,8 +2368,7 @@ static int viva_navigation_command(SEL selector) {
 }
 
 - (void)updateDrawableSize {
-    NSScreen *screen = self.window.screen ?: NSScreen.mainScreen;
-    CGFloat scale = screen != nil ? screen.backingScaleFactor : 1.0;
+    CGFloat scale = [self displayScale];
     NSSize size = self.bounds.size;
     if (_cpuMode) {
         _cpuLayer.contentsScale = scale;
@@ -5320,6 +5345,15 @@ static VivaAppDelegate *viva_find_window(void *token) {
 
 void *viva_application_window_view(void *token) {
     return [viva_find_window(token) webHostView];
+}
+
+void viva_view_report_size(void *view) {
+    if (view == NULL) {
+        return;
+    }
+    @autoreleasepool {
+        [(VivaMetalView *)view reportSize];
+    }
 }
 
 static void viva_collect_closed_windows(void) {

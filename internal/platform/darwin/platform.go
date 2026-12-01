@@ -546,6 +546,11 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 			}
 			state.cpu = cpu
 		}
+		// The application painted its first frame before this window existed,
+		// when the display scale was unknown. Report the size and scale the
+		// window really has now, with the CPU renderer ready if this window uses
+		// one, so the repaint lands on the display's pixel grid.
+		C.viva_view_report_size(view)
 	}
 	return state.window, nil
 }

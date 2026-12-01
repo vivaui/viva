@@ -139,7 +139,7 @@ func vivaTextOverlayChanged(handle C.uintptr_t, view unsafe.Pointer) {
 }
 
 //export vivaViewResized
-func vivaViewResized(handle C.uintptr_t, view unsafe.Pointer, width C.double, height C.double) {
+func vivaViewResized(handle C.uintptr_t, view unsafe.Pointer, width C.double, height C.double, scale C.double) {
 	state := cgo.Handle(handle).Value().(*runState)
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -149,7 +149,7 @@ func vivaViewResized(handle C.uintptr_t, view unsafe.Pointer, width C.double, he
 		}
 	}()
 
-	frame, err := state.resizeHandler(Size{Width: float32(width), Height: float32(height)})
+	frame, err := state.resizeHandler(Size{Width: float32(width), Height: float32(height), Scale: float32(scale)})
 	if err == nil {
 		// The layer presents the frame in the same Core Animation transaction as
 		// the new bounds (see -[VivaMetalView beginLiveResizeRelaxation]), so the
