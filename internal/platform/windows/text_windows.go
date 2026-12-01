@@ -438,12 +438,14 @@ func (renderer *renderer) uploadLabel(label *labelTexture, pixels []byte, scale 
 	}
 	if label.texture != 0 && label.view != 0 && label.width == width && label.height == height {
 		// The same size as the texture it replaces: write the new pixels into it.
-		comCall6(renderer.context, 48, label.texture, 0, 0, uintptr(unsafe.Pointer(&pixels[0])), uintptr(width*4), 0)
+		if err := renderer.writeLabel(label.texture, pixels, width, height); err != nil {
+			return err
+		}
 		label.scale, label.skip, label.stale = scale, skip, false
 		renderer.labelRebuilds++
 		return nil
 	}
-	description := textureDesc{Width: uint32(width), Height: uint32(height), Mips: 1, Array: 1, Format: 87, Samples: 1, Usage: 0, Bind: 8} // DEFAULT, not IMMUTABLE: a changed label's pixels are written into it
+	description := textureDesc{Width: uint32(width), Height: uint32(height), Mips: 1, Array: 1, Format: 87, Samples: 1, Usage: dynamicUsage, Bind: 8, CPU: cpuWriteAccess}
 	data := resourceData{Data: unsafe.Pointer(&pixels[0]), Pitch: uint32(width * 4)}
 	release(&label.view)
 	release(&label.texture)
