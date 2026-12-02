@@ -447,3 +447,50 @@ func TestShrinkUpdateTruncatesRetainedInstances(t *testing.T) {
 		t.Fatal("shrink without Shrink accepted")
 	}
 }
+
+// drawOnce must unbind the vertex-shader StructuredBuffer SRV (slot 0) before
+// returning, just as it unbinds the pixel-shader label SRV (slot 1). Otherwise
+// older WARP runtimes (Windows Server 2012/2016) can lose the VS SRV binding
+// across Present while the D3D11 runtime deduplicates the unchanged pointer on
+// the next frame, dropping every filled rectangle and path.
+func TestDrawUnbindsRectangleInstanceSRVBetweenFrames(t *testing.T) {
+	offscreen, err := NewOffscreen(64, 64, 1, platform.Color{})
+	if err != nil {
+		t.Skipf("offscreen D3D11 unavailable: %v", err)
+	}
+	defer offscreen.Close()
+
+	rect := render.Rectangle{
+		Kind:   scene.KindRectangle,
+		Bounds: scene.Rect{X: 0, Y: 0, Width: 64, Height: 64},
+		Color:  scene.Color{Red: 1, Green: 0, Blue: 0, Alpha: 1},
+	}
+	if err := offscreen.Set([]render.Rectangle{rect}, nil); err != nil {
+		t.Fatal(err)
+	}
+	viewBefore := offscreen.renderer.view
+	if viewBefore == 0 {
+		t.Fatal("rectangle instance SRV was not created")
+	}
+
+	for frame := 1; frame <= 2; frame++ {
+		img, err := offscreen.Image()
+		if err != nil {
+			t.Fatalf("frame %d Image: %v", frame, err)
+		}
+		got := img.RGBAAt(32, 32)
+		if got.R < 250 || got.G > 5 || got.B > 5 || got.A != 255 {
+			t.Fatalf("frame %d center pixel = %+v, want opaque red", frame, got)
+		}
+		var bound uintptr
+		// ID3D11DeviceContext::VSGetShaderResources is vtable slot 84.
+		comCall3(offscreen.renderer.context, 84, 0, 1, uintptr(unsafe.Pointer(&bound)))
+		if bound != 0 {
+			release(&bound)
+			t.Fatalf("frame %d left VS slot 0 SRV bound after drawOnce", frame)
+		}
+	}
+	if offscreen.renderer.view != viewBefore {
+		t.Fatal("test did not reuse the same rectangle instance SRV across frames")
+	}
+}

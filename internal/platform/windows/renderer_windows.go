@@ -834,8 +834,14 @@ func (renderer *renderer) drawOnce(width, height int, scale float32) error {
 			}
 		}
 	}
+	// Unbind both the label texture and the rectangle instance SRV at frame end.
+	// Older WARP runtimes (Windows Server 2012/2016) can drop the VS SRV across
+	// flip-model Present while the D3D11 runtime state filter still considers the
+	// same pointer bound, causing subsequent frames that reuse renderer.view to
+	// read zeros for every rectangle and path.
 	scratch.empty = 0
 	comCall3(renderer.context, 8, 1, 1, uintptr(unsafe.Pointer(&scratch.empty)))
+	comCall3(renderer.context, 25, 0, 1, uintptr(unsafe.Pointer(&scratch.empty)))
 	renderer.submissions++
 	return nil
 }
