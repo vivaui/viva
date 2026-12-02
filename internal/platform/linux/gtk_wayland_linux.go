@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/vivaui/viva/internal/input"
 	"github.com/vivaui/viva/internal/platform"
+	"github.com/vivaui/viva/internal/raster"
 	"github.com/vivaui/viva/internal/render"
 )
 
@@ -575,7 +576,7 @@ type wlBuffer struct {
 	stride        int
 	busy, dead    bool
 	// pending is what changed in the canvas since the buffer was last filled.
-	pending render.Scissor
+	pending raster.Region
 }
 
 const wlShmArgb8888 = 0
@@ -598,7 +599,8 @@ func (s *waylandSurface) newBuffer(width, height int) *wlBuffer {
 		return nil
 	}
 	pool := c.create(s.s.shm, 0, c.core["wl_shm_pool"], c.version(s.s.shm), 0, wlArg(fd), wlArg(uint32(size)))
-	b := &wlBuffer{s: s, mem: mem, width: width, height: height, stride: stride, pending: render.Scissor{Right: width, Bottom: height}}
+	b := &wlBuffer{s: s, mem: mem, width: width, height: height, stride: stride}
+	b.pending.Set(render.Scissor{Right: width, Bottom: height})
 	b.buffer = c.create(pool, 0, c.core["wl_buffer"], c.version(pool), 0, 0, wlArg(uint32(width)), wlArg(uint32(height)), wlArg(uint32(stride)), wlShmArgb8888)
 	c.destroy(pool, 1)
 	b.id = wlRegister(b)
@@ -667,10 +669,9 @@ func (s *waylandSurface) present(w *gtkWindow) {
 	canvas := w.scene.Canvas
 	damage := w.scene.Paint()
 	c := s.s.c
-	hasDamage := damage.Right > damage.Left && damage.Bottom > damage.Top
 	for _, b := range s.buffers {
-		if hasDamage {
-			b.pending = unionScissor(b.pending, damage)
+		for _, box := range damage {
+			b.pending.Add(box)
 		}
 	}
 	b := s.freeBuffer(canvas.Width, canvas.Height)
@@ -679,15 +680,19 @@ func (s *waylandSurface) present(w *gtkWindow) {
 		s.deferred = true
 		return
 	}
-	area := intersectScissor(b.pending, canvas.Bounds())
-	if area.Right <= area.Left || area.Bottom <= area.Top {
+	// The buffer is given the frames it missed since it was last filled, as well
+	// as this one's damage, and the compositor is told those rectangles.
+	area := b.pending
+	area.Limit(canvas.Bounds())
+	if area.Empty() {
 		return // the buffer already holds the canvas as it is
 	}
-	for y := area.Top; y < area.Bottom; y++ {
-		copy(b.mem[y*b.stride+area.Left*4:y*b.stride+area.Right*4], canvas.Pix[y*canvas.Stride+area.Left*4:y*canvas.Stride+area.Right*4])
+	for _, box := range area.Rects() {
+		for y := box.Top; y < box.Bottom; y++ {
+			copy(b.mem[y*b.stride+box.Left*4:y*b.stride+box.Right*4], canvas.Pix[y*canvas.Stride+box.Left*4:y*canvas.Stride+box.Right*4])
+		}
 	}
-	b.pending = render.Scissor{}
-	damage = area
+	b.pending.Reset()
 	if c.version(s.child) < 4 && (s.viewportWidth <= 0 || s.viewportHeight <= 0 || canvas.Width <= 0 || canvas.Height <= 0) {
 		// updateRegions sets the viewport and repeats the frame later. Until then, skip the frame: the
 		// buffer copied above is up to date, and the other buffers keep the damage still to be shown.
@@ -695,33 +700,21 @@ func (s *waylandSurface) present(w *gtkWindow) {
 	}
 	b.busy = true
 	c.request(s.child, 1, wlArg(b.buffer), 0, 0) // attach
-	if c.version(s.child) >= 4 {
-		c.request(s.child, 9, wlArg(uint32(damage.Left)), wlArg(uint32(damage.Top)), wlArg(uint32(damage.Right-damage.Left)), wlArg(uint32(damage.Bottom-damage.Top))) // damage_buffer
-	} else {
-		// GDK can create a v3 surface. Damage is then in logical surface coordinates,
-		// after the viewport has mapped the canvas to the window's size.
-		left := int32(math.Floor(float64(damage.Left) * float64(s.viewportWidth) / float64(canvas.Width)))
-		top := int32(math.Floor(float64(damage.Top) * float64(s.viewportHeight) / float64(canvas.Height)))
-		right := int32(math.Ceil(float64(damage.Right) * float64(s.viewportWidth) / float64(canvas.Width)))
-		bottom := int32(math.Ceil(float64(damage.Bottom) * float64(s.viewportHeight) / float64(canvas.Height)))
-		c.request(s.child, 2, wlArg(uint32(left)), wlArg(uint32(top)), wlArg(uint32(right-left)), wlArg(uint32(bottom-top))) // damage
+	for _, damage := range area.Rects() {
+		if c.version(s.child) >= 4 {
+			c.request(s.child, 9, wlArg(uint32(damage.Left)), wlArg(uint32(damage.Top)), wlArg(uint32(damage.Right-damage.Left)), wlArg(uint32(damage.Bottom-damage.Top))) // damage_buffer
+		} else {
+			// GDK can create a v3 surface. Damage is then in logical surface coordinates,
+			// after the viewport has mapped the canvas to the window's size.
+			left := int32(math.Floor(float64(damage.Left) * float64(s.viewportWidth) / float64(canvas.Width)))
+			top := int32(math.Floor(float64(damage.Top) * float64(s.viewportHeight) / float64(canvas.Height)))
+			right := int32(math.Ceil(float64(damage.Right) * float64(s.viewportWidth) / float64(canvas.Width)))
+			bottom := int32(math.Ceil(float64(damage.Bottom) * float64(s.viewportHeight) / float64(canvas.Height)))
+			c.request(s.child, 2, wlArg(uint32(left)), wlArg(uint32(top)), wlArg(uint32(right-left)), wlArg(uint32(bottom-top))) // damage
+		}
 	}
 	c.request(s.child, 6) // commit
 	c.flush(s.s.display)
-}
-
-func unionScissor(a, b render.Scissor) render.Scissor {
-	if a.Right <= a.Left || a.Bottom <= a.Top {
-		return b
-	}
-	if b.Right <= b.Left || b.Bottom <= b.Top {
-		return a
-	}
-	return render.Scissor{Left: min(a.Left, b.Left), Top: min(a.Top, b.Top), Right: max(a.Right, b.Right), Bottom: max(a.Bottom, b.Bottom)}
-}
-
-func intersectScissor(a, b render.Scissor) render.Scissor {
-	return render.Scissor{Left: max(a.Left, b.Left), Top: max(a.Top, b.Top), Right: min(a.Right, b.Right), Bottom: min(a.Bottom, b.Bottom)}
 }
 
 // wp_cursor_shape_device_v1.shape for the cursors the application asks for, in app.Cursor order.

@@ -66,8 +66,11 @@ type Scene struct {
 	hasOverlay bool
 	holes      []raster.Hole
 	drawn      []raster.Label // the labels painted this time, in slot order; scratch
-	// Damage is the part of the canvas that changed since it was last painted.
-	Damage render.Scissor
+	// Damage is the part of the canvas that changed since it was last painted: a
+	// few rectangles, so that two small changes far apart repaint only themselves.
+	Damage raster.Region
+	// painted is what the last Paint drew, which it returns.
+	painted raster.Region
 }
 
 // softLabel is one slot of the label list.
@@ -104,20 +107,13 @@ func New(text Rasterizer, width, height int, scale float32, clear scene.Color, r
 }
 
 // DamageAll marks the whole canvas as changed.
-func (s *Scene) DamageAll() { s.Damage = s.Canvas.Bounds() }
+func (s *Scene) DamageAll() { s.Damage.Set(s.Canvas.Bounds()) }
 
 // addDamage adds a box of device pixels to what must be painted.
 func (s *Scene) addDamage(box render.Scissor) {
 	bounds := s.Canvas.Bounds()
 	box = render.Scissor{Left: max(box.Left, bounds.Left), Top: max(box.Top, bounds.Top), Right: min(box.Right, bounds.Right), Bottom: min(box.Bottom, bounds.Bottom)}
-	if box.Right <= box.Left || box.Bottom <= box.Top {
-		return
-	}
-	if s.Damage.Right <= s.Damage.Left || s.Damage.Bottom <= s.Damage.Top {
-		s.Damage = box
-		return
-	}
-	s.Damage = render.Scissor{Left: min(s.Damage.Left, box.Left), Top: min(s.Damage.Top, box.Top), Right: max(s.Damage.Right, box.Right), Bottom: max(s.Damage.Bottom, box.Bottom)}
+	s.Damage.Add(box)
 }
 
 // Apply takes a frame into the scene and reports whether anything on the canvas
@@ -161,7 +157,7 @@ func (s *Scene) Set(rectangles []render.Rectangle, labels []platform.TextLabel) 
 
 // Pending reports whether anything waits to be painted.
 func (s *Scene) Pending() bool {
-	return s.Damage.Right > s.Damage.Left && s.Damage.Bottom > s.Damage.Top
+	return !s.Damage.Empty()
 }
 
 func (s *Scene) applyRectangles(frame platform.Frame) error {
@@ -415,13 +411,22 @@ func (s *Scene) SetOverlay(label raster.Label, ok bool) {
 	}
 }
 
-// Paint draws what changed into the canvas and returns the region it drew, empty
-// when nothing had changed.
-func (s *Scene) Paint() render.Scissor {
-	if !s.Pending() {
-		return render.Scissor{}
+// Paint draws what changed into the canvas and returns the rectangles it drew,
+// disjoint, none when nothing had changed. A change that covers most of the
+// canvas is drawn as the whole canvas. The rectangles are the scene's own and
+// are valid until the next Paint.
+func (s *Scene) Paint() []render.Scissor {
+	if s.Canvas.Pix == nil && s.Canvas.Width > 0 && s.Canvas.Height > 0 {
+		// Release gave the pixels back: make them again, all of them to be painted.
+		s.Canvas.Resize(s.Canvas.Width, s.Canvas.Height)
+		s.DamageAll()
 	}
-	damage := s.Damage
+	s.Damage.Limit(s.Canvas.Bounds())
+	if !s.Pending() {
+		return nil
+	}
+	s.painted = s.Damage
+	s.Damage.Reset()
 	s.drawn = s.drawn[:0]
 	for i := range s.labels {
 		if s.labels[i].visible {
@@ -431,9 +436,17 @@ func (s *Scene) Paint() render.Scissor {
 	if s.hasOverlay {
 		s.drawn = append(s.drawn, s.overlay)
 	}
+	damage := s.painted.Rects()
 	s.drawer.Draw(s.Canvas, raster.Params{Scale: s.Scale, Clear: s.Clear, Holes: s.holes, Damage: damage}, s.Rects, s.drawn)
-	s.Damage = render.Scissor{}
 	return damage
+}
+
+// Release gives back the canvas's pixels while nothing shows them, as when the
+// window is unmapped; the labels keep their pictures. The next Paint makes the
+// canvas again and paints all of it.
+func (s *Scene) Release() {
+	s.Canvas.Release()
+	s.DamageAll()
 }
 
 // Close releases the pictures.

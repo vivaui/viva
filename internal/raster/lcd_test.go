@@ -123,7 +123,7 @@ func TestLCDLabelDrawAllocatesNothing(t *testing.T) {
 		},
 	}
 	var drawer Rasterizer
-	params := Params{Scale: 1, Clear: scene.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}, Damage: render.Scissor{Right: 64, Bottom: 20}}
+	params := Params{Scale: 1, Clear: scene.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}, Damage: []render.Scissor{{Right: 64, Bottom: 20}}}
 	drawer.Draw(c, params, nil, []Label{label})
 	if allocs := testing.AllocsPerRun(50, func() {
 		drawer.Draw(c, params, nil, []Label{label})

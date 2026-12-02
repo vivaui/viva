@@ -87,10 +87,10 @@ func TestSoftSceneTypingPaintsOnlyTheLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := live.Paint(); got != live.Canvas.Bounds() {
+	if got := live.Paint(); len(got) != 1 || got[0] != live.Canvas.Bounds() {
 		t.Fatalf("first paint covers %+v, want the whole canvas", got)
 	}
-	if got := live.Paint(); got.Right > got.Left {
+	if got := live.Paint(); len(got) != 0 {
 		t.Fatalf("a scene with nothing new painted %+v", got)
 	}
 	labels[0].Value = "Hello!"
@@ -98,7 +98,11 @@ func TestSoftSceneTypingPaintsOnlyTheLine(t *testing.T) {
 	if err != nil || !changed {
 		t.Fatalf("apply = %v, %v", changed, err)
 	}
-	got := live.Paint()
+	painted := live.Paint()
+	if len(painted) != 1 {
+		t.Fatalf("typing repainted %+v, want one rectangle", painted)
+	}
+	got := painted[0]
 	if got.Top > 6 || got.Bottom < 26 || got.Bottom > 40 || got.Left > 8 {
 		t.Fatalf("typing repainted %+v, want about the first label's 8,6 70x20", got)
 	}

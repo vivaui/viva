@@ -316,6 +316,7 @@ func RunApplication(start platform.ApplicationStart) error {
 			application.fail(fmt.Errorf("linux: poll X11 connections failed (errno %d)", *application.windows[0].win.api.errnoLocation()))
 			break
 		}
+		application.trimIdleRenderers()
 		if application.inputMethod != nil {
 			// A key the input method never answered gives up here, not before.
 			application.inputMethod.Expire()
@@ -548,7 +549,32 @@ func (application *linuxApplication) pollTimeout() int32 {
 			timeout = retryTimeout
 		}
 	}
+	for _, state := range application.windows {
+		if state.renderer == nil {
+			continue
+		}
+		if deadline, waiting := state.renderer.trimDeadline(); waiting {
+			trimTimeout := int32(max(time.Until(deadline).Milliseconds()+1, 0))
+			if timeout < 0 || trimTimeout < timeout {
+				timeout = trimTimeout
+			}
+		}
+	}
 	return timeout
+}
+
+// trimIdleRenderers lets the renderers of windows that have been idle since
+// their trim deadline give back what only drawing needs.
+func (application *linuxApplication) trimIdleRenderers() {
+	now := time.Now()
+	for _, state := range application.windows {
+		if state.renderer == nil {
+			continue
+		}
+		if deadline, waiting := state.renderer.trimDeadline(); waiting && !now.Before(deadline) {
+			state.renderer.trimIdle()
+		}
+	}
 }
 
 // bufferedEvent peeks only at events already read from the socket. Preserve
@@ -998,6 +1024,9 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 	case xcbMapNotify, xcbUnmapNotify:
 		if (*xcbMapEvent)(event).Window == win.id && kind == xcbUnmapNotify {
 			state.exposed = false
+			// Nothing shows the window's pixels until it is mapped and exposed again,
+			// and the present that answers the exposure draws them all.
+			renderer.releaseUnmapped()
 		}
 		if kind == xcbMapNotify && (*xcbMapEvent)(event).Window == win.id && state.hidden {
 			// The window manager mapped the window after Hide raced its first

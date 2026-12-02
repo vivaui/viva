@@ -721,12 +721,13 @@ func (w *gtkWindow) queuePaint() {
 		w.wl.present(w)
 		return
 	}
-	d := w.scene.Damage
 	unit := int(w.unit)
-	left, top := d.Left/unit, d.Top/unit
-	w.g.widgetQueueDrawArea(w.area, int32(left), int32(top), int32((d.Right+unit-1)/unit-left), int32((d.Bottom+unit-1)/unit-top))
-	if len(w.pieces) > 0 {
-		w.invalidatePieces(int32(left), int32(top), int32((d.Right+unit-1)/unit), int32((d.Bottom+unit-1)/unit))
+	for _, d := range w.scene.Damage.Rects() {
+		left, top := d.Left/unit, d.Top/unit
+		w.g.widgetQueueDrawArea(w.area, int32(left), int32(top), int32((d.Right+unit-1)/unit-left), int32((d.Bottom+unit-1)/unit-top))
+		if len(w.pieces) > 0 {
+			w.invalidatePieces(int32(left), int32(top), int32((d.Right+unit-1)/unit), int32((d.Bottom+unit-1)/unit))
+		}
 	}
 }
 

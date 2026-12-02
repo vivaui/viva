@@ -5,6 +5,7 @@ package linux
 import (
 	"fmt"
 	"math"
+	"time"
 
 	"github.com/vivaui/viva/internal/platform/windowframe"
 
@@ -51,8 +52,12 @@ type cpuWindowRenderer struct {
 	// full says the next present composes the whole window again.
 	full bool
 	// scratch is where a damaged rectangle narrower than the canvas is packed
-	// row by row, because PutImage takes a rectangle without a stride.
-	scratch []byte
+	// row by row, because PutImage takes a rectangle without a stride. It is
+	// given back once the window has been idle for platform.IdleTrimDelay:
+	// lastPacked is when it was last used, and trimDue says it is still held.
+	scratch    []byte
+	lastPacked time.Time
+	trimDue    bool
 	// checked is set after the first request was checked with the server, so a
 	// wrong depth or drawable fails once with the server's reason instead of
 	// quietly drawing nothing.
@@ -107,7 +112,7 @@ func (renderer *cpuWindowRenderer) stage(frame platform.Frame) (bool, error) {
 func (renderer *cpuWindowRenderer) present() error {
 	damage := renderer.scene.Paint()
 	if renderer.margin == 0 {
-		if damage.Right <= damage.Left || damage.Bottom <= damage.Top {
+		if len(damage) == 0 {
 			return nil
 		}
 		renderer.presents++
@@ -117,26 +122,45 @@ func (renderer *cpuWindowRenderer) present() error {
 		} else {
 			renderer.partials++
 		}
-		return renderer.push(renderer.scene.Canvas, damage)
+		for _, box := range damage {
+			if err := renderer.push(renderer.scene.Canvas, box); err != nil {
+				return err
+			}
+		}
+		renderer.win.api.flush(renderer.win.connection)
+		return nil
 	}
 	if renderer.full {
+		if renderer.out.Pix == nil {
+			renderer.out.Resize(int(renderer.width), int(renderer.height))
+		}
 		renderer.composeAll()
 		renderer.full = false
 		renderer.presents++
 		renderer.rebuilds++
-		return renderer.push(renderer.out, renderer.out.Bounds())
-	}
-	if damage.Right <= damage.Left || damage.Bottom <= damage.Top {
+		if err := renderer.push(renderer.out, renderer.out.Bounds()); err != nil {
+			return err
+		}
+		renderer.win.api.flush(renderer.win.connection)
 		return nil
 	}
-	renderer.composeDamage(damage)
+	if len(damage) == 0 {
+		return nil
+	}
 	renderer.presents++
 	renderer.partials++
 	offset := int(renderer.margin)
-	return renderer.push(renderer.out, render.Scissor{
-		Left: damage.Left + offset, Top: damage.Top + offset,
-		Right: damage.Right + offset, Bottom: damage.Bottom + offset,
-	})
+	for _, box := range damage {
+		renderer.composeDamage(box)
+		if err := renderer.push(renderer.out, render.Scissor{
+			Left: box.Left + offset, Top: box.Top + offset,
+			Right: box.Right + offset, Bottom: box.Bottom + offset,
+		}); err != nil {
+			return err
+		}
+	}
+	renderer.win.api.flush(renderer.win.connection)
+	return nil
 }
 
 func (renderer *cpuWindowRenderer) presentFull() error {
@@ -152,7 +176,7 @@ func (renderer *cpuWindowRenderer) composeAll() {
 		return
 	}
 	renderer.frameDrawer.Draw(renderer.out,
-		raster.Params{Scale: renderer.scale, Damage: renderer.out.Bounds()},
+		raster.Params{Scale: renderer.scale},
 		[]render.Rectangle{renderer.shadowRectangle()}, nil)
 	renderer.cacheCorners()
 	renderer.copyContent()
@@ -262,9 +286,10 @@ func (renderer *cpuWindowRenderer) maskCorner(index int, area render.Scissor) {
 	}
 }
 
-// push copies one damaged region of canvas to the window. A region as wide as
-// the canvas is sent straight from its rows; a narrower one is packed into the
-// scratch buffer first. Both go in bounded strips.
+// push copies one damaged rectangle of canvas to the window. A rectangle as
+// wide as the canvas is sent straight from its rows; a narrower one is packed
+// into the scratch buffer first. Both go in bounded strips. The caller flushes
+// the connection once after the frame's last rectangle.
 func (renderer *cpuWindowRenderer) push(canvas *raster.Canvas, damage render.Scissor) error {
 	left, top := max(damage.Left, 0), max(damage.Top, 0)
 	right, bottom := min(damage.Right, canvas.Width), min(damage.Bottom, canvas.Height)
@@ -284,6 +309,7 @@ func (renderer *cpuWindowRenderer) push(canvas *raster.Canvas, damage render.Sci
 			renderer.scratch = make([]byte, need)
 		}
 		pixels = renderer.scratch[:need]
+		renderer.lastPacked, renderer.trimDue = time.Now(), true
 		for row := range rows {
 			from := (top+row)*canvas.Stride + left*4
 			copy(pixels[row*width*4:(row+1)*width*4], canvas.Pix[from:from+width*4])
@@ -303,8 +329,35 @@ func (renderer *cpuWindowRenderer) push(canvas *raster.Canvas, damage render.Sci
 			}
 		}
 	}
-	renderer.win.api.flush(renderer.win.connection)
 	return nil
+}
+
+// trimDeadline is when the idle window gives back its packing buffer, if it
+// holds one. The event loop sleeps no longer than this, once.
+func (renderer *cpuWindowRenderer) trimDeadline() (time.Time, bool) {
+	return renderer.lastPacked.Add(platform.IdleTrimDelay), renderer.trimDue
+}
+
+// trimIdle gives back the packing buffer, which only a present uses: the next
+// narrow rectangle makes it again.
+func (renderer *cpuWindowRenderer) trimIdle() {
+	renderer.scratch, renderer.trimDue = nil, false
+}
+
+// releaseUnmapped gives back every picture the next full present makes again,
+// while the window is unmapped: the scene's canvas, the composed window and its
+// corner shadows, and the packing buffer. Mapping the window again exposes it,
+// and the full present that answers paints and composes everything; a present
+// before then is a full one too. The label pictures stay, since drawing the
+// text again costs more than keeping it.
+func (renderer *cpuWindowRenderer) releaseUnmapped() {
+	renderer.scene.Release()
+	if renderer.out != nil {
+		renderer.out.Release()
+	}
+	renderer.cornerShadow = [4][]byte{}
+	renderer.trimIdle()
+	renderer.full = true
 }
 
 func (renderer *cpuWindowRenderer) resize(width, height uint32) error {

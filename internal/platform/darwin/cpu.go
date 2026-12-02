@@ -25,9 +25,20 @@ import (
 
 // cpuWindow draws a window with the CPU rasterizer when the machine has no
 // Metal device: the scene is painted on the Go side (internal/softscene and
-// internal/raster), the glyphs are CoreText's, and the view shows the damaged
-// part of the canvas. It is not safe for concurrent use, like the rest of the
-// window, and runs on the event-loop thread.
+// internal/raster), the glyphs are CoreText's, and the view shows the canvas
+// through a few IOSurfaces it sets as its layer's contents in turn. It is not
+// safe for concurrent use, like the rest of the window, and runs on the
+// event-loop thread.
+//
+// The canvas stays the one retained picture of the window and each frame's
+// damage is copied into the surface about to be shown, rather than painted
+// into the surfaces themselves. A surface that missed frames, or that the
+// system emptied while it was purgeable, is then brought up to date by copying
+// what it missed, which costs far less than painting it again; the rasterizer,
+// which reads the pixels it blends over, never reads memory the system may
+// take; and no Go code holds a pointer into a locked surface. The price is the
+// canvas's memory next to the surfaces', of which only the one shown is held
+// while the window is idle.
 type cpuWindow struct {
 	scene *softscene.Scene
 	// overlayPixels backs the native editor's picture in the scene, so a repaint
@@ -35,6 +46,15 @@ type cpuWindow struct {
 	overlayPixels []byte
 	// needOverlay says the native editor's picture changed since it was made.
 	needOverlay bool
+	// missed is, for each of the view's surfaces, what changed in the canvas
+	// since the surface was last filled: the damage of the frames shown in the
+	// others since then, which it must be given before it is shown again.
+	missed [C.VIVA_CPU_SURFACES]raster.Region
+	// rects carries a surface's rectangles to the view without allocating.
+	rects [raster.RegionRects]C.viva_cpu_rect
+	// lost says the view's shown surface was emptied by the system and must be
+	// shown again although the canvas did not change.
+	lost bool
 }
 
 // newCPUWindow makes the CPU renderer of a window whose view has no Metal
@@ -111,9 +131,11 @@ func (c *cpuWindow) apply(frame Frame) (bool, error) {
 	return c.scene.Apply(frame)
 }
 
-// present draws what changed and hands the damaged part of the canvas to the
-// view. A frame whose content changed nothing still refreshes the editor's
-// picture when it asks for one.
+// present draws what changed and shows it: the view picks a surface the window
+// server is done with, which is given what changed since it was last filled
+// (all of the canvas when it is new or was emptied), and shows it. A frame
+// whose content changed nothing still refreshes the editor's picture when it
+// asks for one.
 func (c *cpuWindow) present(view unsafe.Pointer) error {
 	width, height, scale, ok := c.geometry(view)
 	if !ok {
@@ -131,25 +153,51 @@ func (c *cpuWindow) present(view unsafe.Pointer) error {
 		}
 	}
 	damage := c.scene.Paint()
-	if damage.Right <= damage.Left || damage.Bottom <= damage.Top {
+	for index := range c.missed {
+		for _, box := range damage {
+			c.missed[index].Add(box)
+		}
+	}
+	if len(damage) == 0 && !c.lost {
 		return nil
 	}
 	canvas := c.scene.Canvas
 	if len(canvas.Pix) == 0 {
 		return nil
 	}
-	C.viva_view_present_cpu(
-		view,
-		(*C.uchar)(unsafe.Pointer(&canvas.Pix[0])),
-		C.size_t(canvas.Stride),
-		C.size_t(canvas.Width),
-		C.size_t(canvas.Height),
-		C.size_t(damage.Left),
-		C.size_t(damage.Top),
-		C.size_t(damage.Right-damage.Left),
-		C.size_t(damage.Bottom-damage.Top),
-	)
+	var fresh C.int
+	index := C.viva_view_cpu_acquire(view, C.size_t(canvas.Width), C.size_t(canvas.Height), &fresh)
+	if index < 0 || int(index) >= len(c.missed) {
+		// No surface could be made: every one keeps what it missed, and the next
+		// frame tries again.
+		return nil
+	}
+	missed := &c.missed[index]
+	if fresh != 0 {
+		missed.Set(canvas.Bounds())
+	}
+	missed.Limit(canvas.Bounds())
+	count := 0
+	for _, box := range missed.Rects() {
+		c.rects[count] = C.viva_cpu_rect{x: C.size_t(box.Left), y: C.size_t(box.Top), width: C.size_t(box.Right - box.Left), height: C.size_t(box.Bottom - box.Top)}
+		count++
+	}
+	if C.viva_view_cpu_present(view, index, (*C.uchar)(unsafe.Pointer(&canvas.Pix[0])), C.size_t(canvas.Stride),
+		&c.rects[0], C.size_t(count), C.double(platform.IdleTrimDelay.Seconds())) != 0 {
+		// The surface could not be written; the view fills it whole next time.
+		return nil
+	}
+	missed.Reset()
+	c.lost = false
 	return nil
+}
+
+// surfaceLost shows the canvas again after the system emptied the surface the
+// view showed while the window was occluded. The canvas is whole, so this is a
+// copy and not a paint.
+func (c *cpuWindow) surfaceLost(view unsafe.Pointer) error {
+	c.lost = true
+	return c.present(view)
 }
 
 // refreshOverlay takes the native editor's picture from the view and places it

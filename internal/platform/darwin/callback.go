@@ -125,6 +125,18 @@ func deliverPointer(state *runState, view unsafe.Pointer, event PointerEvent) {
 	}
 }
 
+//export vivaCPUSurfaceLost
+func vivaCPUSurfaceLost(handle C.uintptr_t, view unsafe.Pointer) {
+	state := cgo.Handle(handle).Value().(*runState)
+	if state.cpu == nil {
+		return
+	}
+	if err := state.cpu.surfaceLost(view); err != nil {
+		state.err = err
+		C.viva_view_close(view)
+	}
+}
+
 //export vivaTextOverlayChanged
 func vivaTextOverlayChanged(handle C.uintptr_t, view unsafe.Pointer) {
 	state := cgo.Handle(handle).Value().(*runState)

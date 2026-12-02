@@ -69,9 +69,9 @@ type Params struct {
 	Clear scene.Color
 	// Holes are the parts that end up transparent (see Hole).
 	Holes []Hole
-	// Damage is the part of the canvas to redraw, in device pixels. The zero value redraws all of it.
-	// Pixels outside it are not read or written.
-	Damage render.Scissor
+	// Damage is the parts of the canvas to redraw, in device pixels: the rectangles of a Region,
+	// which do not overlap. Empty redraws all of it. Pixels outside them are not read or written.
+	Damage []render.Scissor
 }
 
 // Rasterizer draws frames. It holds scratch lists so that a steady stream of frames allocates
@@ -84,7 +84,8 @@ type Rasterizer struct {
 
 // Draw paints the damaged part of c: clear, then for each layer in ascending order the layer's
 // rectangle instances in paint order and after them its labels in list order. This is the order
-// the GPU backends use, so a popover layer covers the page layer whatever the list order.
+// the GPU backends use, so a popover layer covers the page layer whatever the list order. The
+// scene is sorted once and then drawn into each damaged rectangle in turn.
 func (r *Rasterizer) Draw(c *Canvas, p Params, rects []render.Rectangle, labels []Label) {
 	if c == nil || c.Width <= 0 || c.Height <= 0 {
 		return
@@ -93,25 +94,30 @@ func (r *Rasterizer) Draw(c *Canvas, p Params, rects []render.Rectangle, labels 
 	if !(scale > 0) {
 		scale = 1
 	}
-	damage := c.Bounds()
-	if p.Damage != (render.Scissor{}) {
-		damage = intersect(damage, p.Damage)
-	}
-	if empty(damage) {
-		return
-	}
-	c.clearRegion(damage, p.Clear)
-
 	r.batches = render.GroupBatches(r.batches, rects)
 	r.order = r.order[:0]
 	for i := range labels {
 		r.order = append(r.order, i)
 	}
 	slices.SortStableFunc(r.order, func(a, b int) int { return int(labels[a].Layer) - int(labels[b].Layer) })
-
-	bi, li, hi := 0, 0, 0
 	r.holes = append(r.holes[:0], p.Holes...)
 	slices.SortStableFunc(r.holes, func(a, b Hole) int { return int(a.Layer) - int(b.Layer) })
+	if len(p.Damage) == 0 {
+		r.drawArea(c, c.Bounds(), p.Clear, scale, rects, labels)
+		return
+	}
+	for _, area := range p.Damage {
+		r.drawArea(c, intersect(c.Bounds(), area), p.Clear, scale, rects, labels)
+	}
+}
+
+// drawArea clears one damaged rectangle and draws the sorted scene into it.
+func (r *Rasterizer) drawArea(c *Canvas, damage render.Scissor, clear scene.Color, scale float32, rects []render.Rectangle, labels []Label) {
+	if empty(damage) {
+		return
+	}
+	c.clearRegion(damage, clear)
+	bi, li, hi := 0, 0, 0
 	holes := r.holes
 	for bi < len(r.batches) || li < len(r.order) || hi < len(holes) {
 		layer := uint16(math.MaxUint16)

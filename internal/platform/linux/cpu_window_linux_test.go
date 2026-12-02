@@ -5,6 +5,7 @@ package linux
 import (
 	"bytes"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/vivaui/viva/internal/platform/windowframe"
@@ -241,7 +242,7 @@ func BenchmarkCPUWindowPresent(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(int64((damage.Right - damage.Left) * (damage.Bottom - damage.Top) * 4))
 		for range b.N {
-			renderer.scene.Damage = damage
+			renderer.scene.Damage.Set(damage)
 			if err := renderer.present(); err != nil {
 				b.Fatal(err)
 			}
@@ -312,7 +313,7 @@ func TestCPUWindowComposesPartialDamage(t *testing.T) {
 	if err := renderer.present(); err != nil {
 		t.Fatal(err)
 	}
-	renderer.scene.Damage = render.Scissor{Left: 10, Top: 5, Right: 18, Bottom: 11}
+	renderer.scene.Damage.Set(render.Scissor{Left: 10, Top: 5, Right: 18, Bottom: 11})
 	if err := renderer.present(); err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +334,7 @@ func TestCPUWindowComposesDamageInARoundedCorner(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := outPixel(renderer.out, 50, 40)
-	renderer.scene.Damage = render.Scissor{Left: 0, Top: 0, Right: 11, Bottom: 11}
+	renderer.scene.Damage.Set(render.Scissor{Left: 0, Top: 0, Right: 11, Bottom: 11})
 	if err := renderer.present(); err != nil {
 		t.Fatal(err)
 	}
@@ -403,10 +404,91 @@ func BenchmarkCPUWindowFramePresent(b *testing.B) {
 		b.SetBytes(int64((damage.Right - damage.Left) * (damage.Bottom - damage.Top) * 4))
 		for range b.N {
 			renderer.full = false
-			renderer.scene.Damage = damage
+			renderer.scene.Damage.Set(damage)
 			if err := renderer.present(); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
+}
+
+// Two damaged rectangles far apart are painted and sent as two requests of
+// their own pixels, not as the box around both.
+func TestCPUWindowSendsDistantDamageSeparately(t *testing.T) {
+	canvas := raster.NewCanvas(64, 48)
+	var calls []putCall
+	renderer := testCPUWindow(canvas, &calls, true)
+	renderer.scene.Rects = []render.Rectangle{{Kind: scene.KindRectangle, Bounds: scene.Rect{Width: 64, Height: 48}, Color: scene.Color{Red: 1, Alpha: 1}}}
+	renderer.scene.DamageAll()
+	if err := renderer.present(); err != nil {
+		t.Fatal(err)
+	}
+	caret := render.Scissor{Left: 4, Top: 30, Right: 6, Bottom: 40}
+	clock := render.Scissor{Left: 50, Top: 2, Right: 62, Bottom: 8}
+	renderer.scene.Damage.Add(caret)
+	renderer.scene.Damage.Add(clock)
+	if err := renderer.present(); err != nil {
+		t.Fatal(err)
+	}
+	sent := calls[1:]
+	if len(sent) != 2 {
+		t.Fatalf("%d requests for two distant changes, want 2: %+v", len(sent), sent)
+	}
+	area := 0
+	for _, call := range sent {
+		area += int(call.width) * int(call.height)
+	}
+	if want := 2*10 + 12*6; area != want {
+		t.Fatalf("sent %d pixels for a caret and a clock, want %d", area, want)
+	}
+}
+
+// The packing buffer a narrow rectangle needed is given back once the window
+// has been idle, and nothing more is due after that.
+func TestCPUWindowTrimsThePackingBufferWhenIdle(t *testing.T) {
+	canvas := patternedCanvas(8, 6)
+	var calls []putCall
+	renderer := testCPUWindow(canvas, &calls, true)
+	if _, due := renderer.trimDeadline(); due {
+		t.Fatal("a renderer that packed nothing has a trim due")
+	}
+	before := time.Now()
+	if err := renderer.push(canvas, render.Scissor{Left: 2, Top: 1, Right: 6, Bottom: 4}); err != nil {
+		t.Fatal(err)
+	}
+	deadline, due := renderer.trimDeadline()
+	if !due || deadline.Before(before.Add(platform.IdleTrimDelay)) {
+		t.Fatalf("trim deadline %v (due %v), want %v after the push", deadline, due, platform.IdleTrimDelay)
+	}
+	renderer.trimIdle()
+	if renderer.scratch != nil {
+		t.Fatal("the packing buffer was kept after the idle trim")
+	}
+	if _, due := renderer.trimDeadline(); due {
+		t.Fatal("a trim is still due after the trim")
+	}
+}
+
+// An unmapped window gives back its canvases, and the next present paints and
+// sends the whole window as it was.
+func TestCPUWindowRepaintsAllAfterReleasingWhileUnmapped(t *testing.T) {
+	renderer, calls := framedCPUWindow(t)
+	if err := renderer.present(); err != nil {
+		t.Fatal(err)
+	}
+	want := append([]byte(nil), renderer.out.Pix...)
+	renderer.releaseUnmapped()
+	if renderer.scene.Canvas.Pix != nil || renderer.out.Pix != nil {
+		t.Fatal("an unmapped window kept its canvases")
+	}
+	if err := renderer.present(); err != nil {
+		t.Fatal(err)
+	}
+	last := (*calls)[len(*calls)-1]
+	if last.width != 100 || last.height != 80 {
+		t.Fatalf("the present after the release sent %dx%d, want the whole 100x80 window", last.width, last.height)
+	}
+	if !bytes.Equal(renderer.out.Pix, want) {
+		t.Fatal("the window drawn again differs from the window before the release")
+	}
 }

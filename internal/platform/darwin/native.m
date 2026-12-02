@@ -8,6 +8,7 @@
 #include "label_geometry.h"
 #include "main_menu_darwin.h"
 #import <objc/runtime.h>
+#import <QuartzCore/CATransaction.h>
 
 static uint64_t viva_process_start_ticks;
 static uint64_t viva_pointer_event_count;
@@ -412,6 +413,7 @@ extern void vivaFrameChanged(
 
 extern void vivaWindowMinimized(uintptr_t callbackHandle, void *view, int minimized);
 extern void vivaWindowOccluded(uintptr_t callbackHandle, void *view, int visible);
+extern void vivaCPUSurfaceLost(uintptr_t callbackHandle, void *view);
 extern void vivaWindowFullscreen(uintptr_t callbackHandle, void *view, int fullscreen);
 extern int vivaWindowReopenRequested(uintptr_t callbackHandle, void *view);
 
@@ -1186,13 +1188,31 @@ static NSString *viva_single_line_paste(NSString *value) {
     VivaRenderer *_renderer;
     // A machine with no Metal device draws its window with the CPU rasterizer
     // instead: the Go side paints the canvas and this view shows it in a plain
-    // layer. _cpuPixels is the presentation copy (premultiplied BGRA) the
-    // layer's image is made of.
+    // layer whose contents are one of a few IOSurfaces. The one shown is never
+    // written; a frame is copied into another the window server is done with,
+    // which is then shown (see acquireCPUSurface and presentCPUSurface).
     BOOL _cpuMode;
     CALayer *_cpuLayer;
-    unsigned char *_cpuPixels;
-    size_t _cpuPixelWidth;
-    size_t _cpuPixelHeight;
+    IOSurfaceRef _cpuSurfaces[VIVA_CPU_SURFACES];
+    // _cpuShown is the serial of the frame each surface last showed, 0 for none.
+    uint64_t _cpuShown[VIVA_CPU_SURFACES];
+    // _cpuVolatile says a surface is purgeable, and the system may empty it;
+    // _cpuEmptied says it holds nothing of the canvas and must be filled whole.
+    BOOL _cpuVolatile[VIVA_CPU_SURFACES];
+    BOOL _cpuEmptied[VIVA_CPU_SURFACES];
+    size_t _cpuSurfaceWidth;
+    size_t _cpuSurfaceHeight;
+    int _cpuFront; // the surface shown, -1 for none
+    uint64_t _cpuSerial;
+    // The surfaces off screen become purgeable once no frame has come for
+    // _cpuTrimAfter seconds, by a one-shot timer a burst of frames arms once,
+    // and a surface beyond the shown one and the one shown before it as soon as
+    // the window server lets go of it; while the window is occluded the one
+    // shown is purgeable too.
+    CFTimeInterval _cpuLastPresent;
+    NSTimeInterval _cpuTrimAfter;
+    BOOL _cpuTrimArmed;
+    BOOL _cpuOccluded;
     id<MTLTexture> _textTexture;
     NSString *_text;
     NSRect _textFrame;
@@ -1290,14 +1310,13 @@ static NSString *viva_single_line_paste(NSString *value) {
 - (void)setModifierTapsEnabled:(BOOL)enabled;
 - (void)render;
 - (void)renderWaitingForSchedule:(BOOL)wait;
-- (void)presentCPU:(const unsigned char *)pixels
-             stride:(size_t)stride
-              width:(size_t)width
-             height:(size_t)height
-              rectX:(size_t)x
-              rectY:(size_t)y
-          rectWidth:(size_t)rectWidth
-         rectHeight:(size_t)rectHeight;
+- (int)acquireCPUSurfaceWidth:(size_t)width height:(size_t)height fresh:(int *)fresh;
+- (BOOL)presentCPUSurface:(int)index
+                   pixels:(const unsigned char *)pixels
+                   stride:(size_t)stride
+                    rects:(const viva_cpu_rect *)rects
+                    count:(size_t)count
+                trimAfter:(double)trimAfter;
 - (BOOL)cpuGeometryWidth:(double *)width height:(double *)height scale:(double *)scale;
 - (int)textInputBitmapAtScale:(CGFloat)scale
                        pixels:(unsigned char **)pixels
@@ -1488,6 +1507,7 @@ static int viva_navigation_command(SEL selector) {
             /* The machine has no Metal device: the window is drawn by the CPU
              * rasterizer on the Go side and shown in a plain layer. */
             _cpuMode = YES;
+            _cpuFront = -1;
             _cpuLayer = [[CALayer alloc] init];
             _cpuLayer.opaque = clearColor.alpha >= 1.0 && windowMode != VIVA_WINDOW_PANEL && windowMode != VIVA_WINDOW_PREVIEW;
             if (windowMode == VIVA_WINDOW_PANEL || windowMode == VIVA_WINDOW_NOTIFICATION) {
@@ -1496,6 +1516,10 @@ static int viva_navigation_command(SEL selector) {
             }
             self.wantsLayer = YES;
             self.layer = _cpuLayer;
+            [[NSNotificationCenter defaultCenter] addObserver:self
+                                                     selector:@selector(cpuOcclusionChanged:)
+                                                         name:NSWindowDidChangeOcclusionStateNotification
+                                                       object:nil];
         } else {
             _metalLayer = [[CAMetalLayer alloc] init];
             _metalLayer.device = device;
@@ -1589,8 +1613,8 @@ static int viva_navigation_command(SEL selector) {
     [_textColor release];
     [_renderer release];
     [_metalLayer release];
+    [self releaseCPUSurfaces];
     [_cpuLayer release];
-    free(_cpuPixels);
     [super dealloc];
 }
 
@@ -2568,58 +2592,257 @@ static void viva_set_secure_event_input(BOOL on) {
 - (void)detachCallbacks {
     // The view can outlive its Go window and receive a final mouseExited:.
     _callbackHandle = 0;
+    // The window is closing: the layer keeps the surface it shows for as long
+    // as it is on screen, and the others go now.
+    [self releaseCPUSurfaces];
     [self shutdownTextInput];
 }
 
-// presentCPU copies the damaged part of the CPU renderer's canvas into the
-// layer's picture: the window shows what the Go rasterizer drew.
-- (void)presentCPU:(const unsigned char *)pixels
-             stride:(size_t)stride
-              width:(size_t)width
-             height:(size_t)height
-              rectX:(size_t)x
-              rectY:(size_t)y
-          rectWidth:(size_t)rectWidth
-         rectHeight:(size_t)rectHeight {
-    if (!_cpuMode || pixels == NULL || width < 1 || height < 1 || stride < width * 4) {
-        return;
-    }
-    if (width != _cpuPixelWidth || height != _cpuPixelHeight) {
-        unsigned char *grown = calloc(width * height, 4);
-        if (grown == NULL) {
-            return;
+// releaseCPUSurfaces lets go of the presentation surfaces. The layer keeps the
+// one it shows until its contents change, so the window does not go blank.
+- (void)releaseCPUSurfaces {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(cpuTrimTimerFired) object:nil];
+    _cpuTrimArmed = NO;
+    for (int index = 0; index < VIVA_CPU_SURFACES; index++) {
+        if (_cpuSurfaces[index] != NULL) {
+            CFRelease(_cpuSurfaces[index]);
+            _cpuSurfaces[index] = NULL;
         }
+        _cpuShown[index] = 0;
+        _cpuVolatile[index] = NO;
+        _cpuEmptied[index] = NO;
+    }
+    _cpuFront = -1;
+    _cpuSurfaceWidth = 0;
+    _cpuSurfaceHeight = 0;
+}
+
+// viva_new_cpu_surface makes a presentation surface of premultiplied BGRA.
+static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
+    /* 0x42475241 is 'BGRA', kCVPixelFormatType_32BGRA. */
+    int32_t values[4] = {(int32_t)width, (int32_t)height, 4, 0x42475241};
+    CFNumberRef numbers[4];
+    for (int index = 0; index < 4; index++) {
+        numbers[index] = CFNumberCreate(NULL, kCFNumberSInt32Type, &values[index]);
+    }
+    const void *keys[4] = {kIOSurfaceWidth, kIOSurfaceHeight, kIOSurfaceBytesPerElement, kIOSurfacePixelFormat};
+    CFDictionaryRef properties = CFDictionaryCreate(NULL, keys, (const void **)numbers, 4,
+        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    for (int index = 0; index < 4; index++) {
+        if (numbers[index] != NULL) {
+            CFRelease(numbers[index]);
+        }
+    }
+    if (properties == NULL) {
+        return NULL;
+    }
+    IOSurfaceRef surface = IOSurfaceCreate(properties);
+    CFRelease(properties);
+    if (surface != NULL) {
+        /* The rasterizer writes sRGB values, as the Metal path does into its
+         * sRGB-tagged layer; tagging the surface lets the system match it to a
+         * display with another profile instead of sending it unmatched. */
+        IOSurfaceSetValue(surface, kIOSurfaceColorSpace, kCGColorSpaceSRGB);
+    }
+    return surface;
+}
+
+// acquireCPUSurface picks the surface the next frame is written to. The one
+// shown is not chosen while another can be had: Core Animation may be reading
+// it. Of the others, one the window server no longer uses and that showed a
+// frame most recently is best, since it missed the fewest changes; a third is
+// made only when the previous one is still in use. A purgeable surface is made
+// non-purgeable first, and one the system emptied is reported fresh.
+- (int)acquireCPUSurfaceWidth:(size_t)width height:(size_t)height fresh:(int *)fresh {
+    *fresh = 0;
+    if (!_cpuMode || width < 1 || height < 1 || width > INT32_MAX || height > INT32_MAX) {
+        return -1;
+    }
+    if (width != _cpuSurfaceWidth || height != _cpuSurfaceHeight) {
+        [self releaseCPUSurfaces];
+        _cpuSurfaceWidth = width;
+        _cpuSurfaceHeight = height;
+    }
+    int chosen = -1;
+    for (int index = 0; index < VIVA_CPU_SURFACES; index++) {
+        if (_cpuSurfaces[index] != NULL && index != _cpuFront && !IOSurfaceIsInUse(_cpuSurfaces[index]) &&
+            (chosen < 0 || _cpuShown[index] > _cpuShown[chosen])) {
+            chosen = index;
+        }
+    }
+    for (int index = 0; chosen < 0 && index < VIVA_CPU_SURFACES; index++) {
+        if (_cpuSurfaces[index] != NULL) {
+            continue;
+        }
+        _cpuSurfaces[index] = viva_new_cpu_surface(width, height);
+        if (_cpuSurfaces[index] != NULL) {
+            _cpuShown[index] = 0;
+            _cpuVolatile[index] = NO;
+            _cpuEmptied[index] = YES;
+            chosen = index;
+        }
+        break;
+    }
+    if (chosen < 0) {
+        /* Every other surface is still with the window server, which happens
+         * only when frames come faster than it composites. The one shown longest
+         * ago is the least likely to be read; the one shown is the last resort. */
+        for (int index = 0; index < VIVA_CPU_SURFACES; index++) {
+            if (_cpuSurfaces[index] != NULL && index != _cpuFront && (chosen < 0 || _cpuShown[index] < _cpuShown[chosen])) {
+                chosen = index;
+            }
+        }
+        if (chosen < 0 && _cpuFront >= 0 && _cpuSurfaces[_cpuFront] != NULL) {
+            chosen = _cpuFront;
+        }
+    }
+    if (chosen < 0) {
+        return -1;
+    }
+    if (_cpuVolatile[chosen]) {
+        uint32_t old = kIOSurfacePurgeableNonVolatile;
+        IOSurfaceSetPurgeable(_cpuSurfaces[chosen], kIOSurfacePurgeableNonVolatile, &old);
+        _cpuVolatile[chosen] = NO;
+        if (old == kIOSurfacePurgeableEmpty) {
+            _cpuEmptied[chosen] = YES;
+        }
+    }
+    if (_cpuEmptied[chosen]) {
+        _cpuEmptied[chosen] = NO;
+        *fresh = 1;
+    }
+    return chosen;
+}
+
+// presentCPUSurface copies the rectangles of the canvas into the surface
+// acquireCPUSurface chose and makes it the layer's contents. It reports whether
+// the surface is shown.
+- (BOOL)presentCPUSurface:(int)index
+                   pixels:(const unsigned char *)pixels
+                   stride:(size_t)stride
+                    rects:(const viva_cpu_rect *)rects
+                    count:(size_t)count
+                trimAfter:(double)trimAfter {
+    if (!_cpuMode || index < 0 || index >= VIVA_CPU_SURFACES || _cpuSurfaces[index] == NULL || pixels == NULL ||
+        stride < _cpuSurfaceWidth * 4) {
+        return NO;
+    }
+    IOSurfaceRef surface = _cpuSurfaces[index];
+    if (count > 0) {
+        if (IOSurfaceLock(surface, 0, NULL) != kIOReturnSuccess) {
+            /* The surface's memory cannot be reached: it is filled whole the next
+             * time it is chosen, and the window keeps showing the last frame. */
+            _cpuEmptied[index] = YES;
+            return NO;
+        }
+        unsigned char *base = IOSurfaceGetBaseAddress(surface);
+        size_t row = IOSurfaceGetBytesPerRow(surface);
+        for (size_t at = 0; at < count; at++) {
+            viva_cpu_rect rect = rects[at];
+            if (rect.x >= _cpuSurfaceWidth || rect.y >= _cpuSurfaceHeight) {
+                continue;
+            }
+            size_t width = MIN(rect.width, _cpuSurfaceWidth - rect.x);
+            size_t height = MIN(rect.height, _cpuSurfaceHeight - rect.y);
+            for (size_t line = rect.y; line < rect.y + height; line++) {
+                memcpy(base + line * row + rect.x * 4, pixels + line * stride + rect.x * 4, width * 4);
+            }
+        }
+        IOSurfaceUnlock(surface, 0, NULL);
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    if (index == _cpuFront) {
+        // The same object set again is not shown again.
         _cpuLayer.contents = nil;
-        free(_cpuPixels);
-        _cpuPixels = grown;
-        _cpuPixelWidth = width;
-        _cpuPixelHeight = height;
     }
-    if (x >= width || y >= height) {
+    _cpuLayer.contents = (id)surface;
+    [CATransaction commit];
+    int previous = _cpuFront;
+    _cpuFront = index;
+    _cpuShown[index] = ++_cpuSerial;
+    if (_cpuOccluded) {
+        [self makeCPUSurfacesPurgeableIncludingShown:YES];
+    } else {
+        /* The next frame is written to the surface shown before this one. A
+         * third exists only because that one was still with the window server
+         * during a burst of frames (a live resize); once the server is done with
+         * it, it waits purgeable rather than resident, while a blinking caret
+         * keeps presenting and the idle timer below never runs out. */
+        for (int other = 0; other < VIVA_CPU_SURFACES; other++) {
+            if (other != index && other != previous && _cpuSurfaces[other] != NULL && !_cpuVolatile[other] &&
+                !IOSurfaceIsInUse(_cpuSurfaces[other])) {
+                IOSurfaceSetPurgeable(_cpuSurfaces[other], kIOSurfacePurgeableVolatile, NULL);
+                _cpuVolatile[other] = YES;
+            }
+        }
+    }
+    _cpuLastPresent = CACurrentMediaTime();
+    _cpuTrimAfter = trimAfter;
+    if (!_cpuTrimArmed && trimAfter > 0) {
+        _cpuTrimArmed = YES;
+        [self performSelector:@selector(cpuTrimTimerFired) withObject:nil afterDelay:trimAfter inModes:@[NSRunLoopCommonModes]];
+    }
+    return YES;
+}
+
+// makeCPUSurfacesPurgeable lets the system take the memory of the surfaces off
+// screen, and of the one shown with shown, when it needs it: a purgeable
+// surface stops counting as the process's memory and may be emptied.
+- (void)makeCPUSurfacesPurgeableIncludingShown:(BOOL)shown {
+    for (int index = 0; index < VIVA_CPU_SURFACES; index++) {
+        if (_cpuSurfaces[index] == NULL || _cpuVolatile[index] || (index == _cpuFront && !shown)) {
+            continue;
+        }
+        IOSurfaceSetPurgeable(_cpuSurfaces[index], kIOSurfacePurgeableVolatile, NULL);
+        _cpuVolatile[index] = YES;
+    }
+}
+
+// cpuTrimTimerFired runs once after a burst of frames. It waits out the rest
+// of the idle delay when frames came since it was armed, and otherwise makes
+// the surfaces off screen purgeable and does nothing more until the next frame.
+- (void)cpuTrimTimerFired {
+    _cpuTrimArmed = NO;
+    CFTimeInterval remaining = _cpuTrimAfter - (CACurrentMediaTime() - _cpuLastPresent);
+    if (remaining > 0) {
+        _cpuTrimArmed = YES;
+        [self performSelector:@selector(cpuTrimTimerFired) withObject:nil afterDelay:remaining inModes:@[NSRunLoopCommonModes]];
         return;
     }
-    size_t copyWidth = MIN(rectWidth, width - x);
-    size_t copyHeight = MIN(rectHeight, height - y);
-    for (size_t row = 0; row < copyHeight; row++) {
-        memcpy(_cpuPixels + ((y + row) * width + x) * 4,
-               pixels + (y + row) * stride + x * 4,
-               copyWidth * 4);
-    }
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, _cpuPixels, width * height * 4, NULL);
-    CGImageRef image = provider == NULL ? NULL : CGImageCreate(
-        width, height, 8, 32, width * 4, space,
-        kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst,
-        provider, NULL, false, kCGRenderingIntentDefault);
-    if (provider != NULL) {
-        CGDataProviderRelease(provider);
-    }
-    CGColorSpaceRelease(space);
-    if (image == NULL) {
+    [self makeCPUSurfacesPurgeableIncludingShown:_cpuOccluded];
+}
+
+// cpuOcclusionChanged makes the surface shown purgeable too while nobody can
+// see the window, and takes it back when the window shows again. If the system
+// emptied it meanwhile, the Go side shows the canvas again.
+- (void)cpuOcclusionChanged:(NSNotification *)notification {
+    if (!_cpuMode || notification.object != self.window) {
         return;
     }
-    _cpuLayer.contents = (id)image;
-    CGImageRelease(image);
+    BOOL occluded = (self.window.occlusionState & NSWindowOcclusionStateVisible) == 0;
+    if (occluded == _cpuOccluded) {
+        return;
+    }
+    _cpuOccluded = occluded;
+    if (occluded) {
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(cpuTrimTimerFired) object:nil];
+        _cpuTrimArmed = NO;
+        [self makeCPUSurfacesPurgeableIncludingShown:YES];
+        return;
+    }
+    if (_cpuFront < 0 || _cpuSurfaces[_cpuFront] == NULL || !_cpuVolatile[_cpuFront]) {
+        return;
+    }
+    uint32_t old = kIOSurfacePurgeableNonVolatile;
+    IOSurfaceSetPurgeable(_cpuSurfaces[_cpuFront], kIOSurfacePurgeableNonVolatile, &old);
+    _cpuVolatile[_cpuFront] = NO;
+    if (old == kIOSurfacePurgeableEmpty) {
+        _cpuEmptied[_cpuFront] = YES;
+        if (_callbackHandle != 0) {
+            vivaCPUSurfaceLost(_callbackHandle, self);
+        }
+    }
 }
 
 - (BOOL)cpuGeometryWidth:(double *)width height:(double *)height scale:(double *)scale {
@@ -5810,25 +6033,30 @@ void viva_view_render_sync(void *view) {
     }
 }
 
-int viva_view_present_cpu(
+int viva_view_cpu_acquire(void *view, size_t width, size_t height, int *fresh) {
+    if (view == NULL || fresh == NULL) {
+        return -1;
+    }
+    @autoreleasepool {
+        return [(VivaMetalView *)view acquireCPUSurfaceWidth:width height:height fresh:fresh];
+    }
+}
+
+int viva_view_cpu_present(
     void *view,
+    int index,
     const unsigned char *pixels,
     size_t stride,
-    size_t width,
-    size_t height,
-    size_t x,
-    size_t y,
-    size_t rect_width,
-    size_t rect_height
+    const viva_cpu_rect *rects,
+    size_t count,
+    double trim_after
 ) {
-    if (view == NULL || pixels == NULL) {
+    if (view == NULL || pixels == NULL || (rects == NULL && count > 0)) {
         return 1;
     }
     @autoreleasepool {
-        [(VivaMetalView *)view presentCPU:pixels stride:stride width:width height:height
-                                    rectX:x rectY:y rectWidth:rect_width rectHeight:rect_height];
+        return [(VivaMetalView *)view presentCPUSurface:index pixels:pixels stride:stride rects:rects count:count trimAfter:trim_after] ? 0 : 1;
     }
-    return 0;
 }
 
 int viva_view_cpu_geometry(void *view, double *width, double *height, double *scale) {
