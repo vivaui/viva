@@ -482,7 +482,15 @@ func uiaGetSelection(this, result uintptr) uintptr {
 	return 0
 }
 
-func uiaGetCanSelectMultiple(this, result uintptr) uintptr { return writeBool(result, false) }
+// uiaGetCanSelectMultiple says whether the list lets the user choose several of
+// its items at once.
+func uiaGetCanSelectMultiple(this, result uintptr) uintptr {
+	_, node, status := patternNode(this)
+	if status != 0 {
+		return status
+	}
+	return writeBool(result, node.MultiSelectable)
+}
 
 func uiaGetIsSelectionRequired(this, result uintptr) uintptr { return writeBool(result, false) }
 

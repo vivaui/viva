@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -44,7 +45,7 @@ func newControlsFixture(t testing.TB, mutate func(*Config)) *controlsFixture {
 	actions.ToggleMaximize = func() { fixture.toggles++; fixture.maximized = !fixture.maximized }
 	actions.RequestClose = func() { fixture.shut++ }
 	actions.Maximized = func() bool { return fixture.maximized }
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	fixture.painter = painter
@@ -132,7 +133,7 @@ func TestMaximizeButtonShowsTheOppositeActionAndFollowsTheWindowState(t *testing
 	}
 	idle := len(fixture.canvas.Triangles()) + len(fixture.canvas.Rectangles())
 	fixture.maximized = true
-	if _, err := fixture.painter.repaint(); err != nil {
+	if _, err := fixture.painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if hit, _ := fixture.hit(windowControlMaximize); hit.Label != "Restore" {
@@ -216,7 +217,7 @@ func TestDesktopThemeStyling(t *testing.T) {
 
 	// Adwaita theme produces circular rounded buttons.
 	fixture.painter.controls.theme = desktopAdwaita
-	if _, err := fixture.painter.repaint(); err != nil {
+	if _, err := fixture.painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	var adwaitaRect *gfx.Rectangle
@@ -233,7 +234,7 @@ func TestDesktopThemeStyling(t *testing.T) {
 
 	// Breeze theme also produces circular rounded buttons.
 	fixture.painter.controls.theme = desktopBreeze
-	if _, err := fixture.painter.repaint(); err != nil {
+	if _, err := fixture.painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	var breezeRect *gfx.Rectangle
@@ -276,7 +277,7 @@ func TestWindowControlsStyleIsReadAtEveryPaintAndDefaultsFollowTheClearColor(t *
 		t.Fatalf("glyph color = %+v, want the first style", got)
 	}
 	dark = false
-	if _, err := fixture.painter.repaint(); err != nil {
+	if _, err := fixture.painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if got := glyphColor(); got.Blue != 1 {
@@ -349,7 +350,7 @@ func TestWindowActionsExistOnlyWhereVivaDrawsTheButtons(t *testing.T) {
 
 func TestSteadyStatePaintOfTheWindowButtonsDoesNotAllocate(t *testing.T) {
 	fixture := newControlsFixture(t, nil)
-	if _, err := fixture.painter.repaint(); err != nil {
+	if _, err := fixture.painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	allocations := testing.AllocsPerRun(200, func() {

@@ -104,9 +104,7 @@ func (renderer *renderer) recover(software bool) error {
 	if err := renderer.growInstanceBuffer(len(renderer.instances)); err != nil {
 		return err
 	}
-	region := box{Right: uint32(len(renderer.instances) * rectangleInstanceBytes), Bottom: 1, Back: 1}
-	comCall6(renderer.context, 48, renderer.buffer, 0, uintptr(unsafe.Pointer(&region)), uintptr(unsafe.Pointer(&renderer.instances[0])), 0, 0)
-	return nil
+	return renderer.uploadInstances(0, len(renderer.instances))
 }
 
 // recoverDevice answers a failure that came from a lost device. It refuses when

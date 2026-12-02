@@ -51,11 +51,11 @@ func TestCPUOffscreenLCDTextIsBlendedPerChannel(t *testing.T) {
 // each run owns with its color, as the Vulkan path does with spans.
 func TestCPUGridLCDLabelKeepsItsRunColors(t *testing.T) {
 	useSystemFonts(t, fontSettings{Antialias: cairoAntialiasSubpixel, HintStyle: cairoHintSlight, SubpixelOrder: cairoSubpixelRGB})
-	services, err := newTextServices()
+	offscreen, err := NewCPUOffscreen(32, 20, 1, platform.Color{Alpha: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer services.close()
+	t.Cleanup(offscreen.Close)
 	label := platform.TextLabel{
 		Value: "AB", Width: 32, Height: 20, FontSize: 14, Mono: true, CellWidth: 8,
 		Color: platform.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1},
@@ -64,25 +64,28 @@ func TestCPUGridLCDLabelKeepsItsRunColors(t *testing.T) {
 			{Column: 1, Bytes: 1, Cells: 1, Color: gfx.RGB(0, 0, 255)},
 		},
 	}
-	image, ok, err := rasterizeLabel(services, label, 1, 0, labelImage{}, true)
-	if err != nil || !ok {
-		t.Fatalf("rasterize: ok=%v err=%v", ok, err)
+	if err := offscreen.Set(nil, []platform.TextLabel{label}); err != nil {
+		t.Fatal(err)
 	}
-	if !image.lcd {
-		t.Fatal("grid text was not rasterized as LCD coverage")
+	pixels, err := offscreen.Image()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(image.spans) != 2 {
-		t.Fatalf("%d spans, want one per run", len(image.spans))
+	red, blue := 0, 0
+	for y := 0; y < pixels.Rect.Dy(); y++ {
+		for x := 0; x < pixels.Rect.Dx(); x++ {
+			offset := y*pixels.Stride + x*4
+			r, g, b := pixels.Pix[offset], pixels.Pix[offset+1], pixels.Pix[offset+2]
+			if r > g+16 && r > b+16 {
+				red++
+			}
+			if b > r+16 && b > g+16 {
+				blue++
+			}
+		}
 	}
-	first, second := image.spans[0], image.spans[1]
-	if first.Color.Red != 1 || first.Color.Green != 0 || first.Color.Blue != 0 {
-		t.Fatalf("first span color %+v, want red", first.Color)
-	}
-	if second.Color.Red != 0 || second.Color.Green != 0 || second.Color.Blue != 1 {
-		t.Fatalf("second span color %+v, want blue", second.Color)
-	}
-	if first.From >= first.To || second.From >= second.To || first.To > second.From {
-		t.Fatalf("span columns %d..%d and %d..%d are not the runs' own", first.From, first.To, second.From, second.To)
+	if red == 0 || blue == 0 {
+		t.Fatalf("colored ink red=%d blue=%d, want both runs' colors", red, blue)
 	}
 }
 

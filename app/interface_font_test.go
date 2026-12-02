@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 )
 
 const interfaceFontSample = "The quick brown fox 0123"
@@ -149,7 +150,7 @@ func TestAFamilyChangeSendsTheSameTextToTheRendererAgain(t *testing.T) {
 		return painter.frame.Labels()[0].FontGeneration, painter.frame.Labels()[1].FontGeneration
 	}
 	before, _ := generation()
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +158,7 @@ func TestAFamilyChangeSendsTheSameTextToTheRendererAgain(t *testing.T) {
 		t.Fatal("an unchanged repaint sent its text again")
 	}
 	SetInterfaceFontFamily(family)
-	frame, err = painter.repaint()
+	frame, err = painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +172,7 @@ func TestAFamilyChangeSendsTheSameTextToTheRendererAgain(t *testing.T) {
 	if fixedPitch != 0 {
 		t.Fatalf("fixed-pitch text follows the interface font: generation %d", fixedPitch)
 	}
-	if frame, err = painter.repaint(); err != nil || frame.TextLabels != nil {
+	if frame, err = painter.repaint(frametrace.Invalidate); err != nil || frame.TextLabels != nil {
 		t.Fatalf("a repaint after the change sent its text again (%v)", err)
 	}
 }

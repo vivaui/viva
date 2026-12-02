@@ -880,6 +880,11 @@ func (x *Page) GetShortcutRoute() func(*Page, gfx.KeyEvent) (gfx.EventResult, bo
 	return x.shortcutRoute
 }
 
+// GetPointerShortcutRoute reads the pointerShortcutRoute of Page for the styled painting layer.
+func (x *Page) GetPointerShortcutRoute() func(*Page, gfx.PointerEvent) (gfx.EventResult, bool) {
+	return x.pointerShortcutRoute
+}
+
 // GetShortcuts reads the shortcuts of Page for the styled painting layer.
 func (x *Page) GetShortcuts() []shortcutEntry { return x.shortcuts }
 
@@ -1231,9 +1236,6 @@ func (x *TableState) GetRows() int32 { return x.rows }
 
 // GetScope reads the scope of TableState for the styled painting layer.
 func (x *TableState) GetScope() gfx.Scope { return x.scope }
-
-// GetSelected reads the selected of TableState for the styled painting layer.
-func (x *TableState) GetSelected() int32 { return x.selected }
 
 // GetSortColumn reads the sortColumn of TableState for the styled painting layer.
 func (x *TableState) GetSortColumn() int32 { return x.sortColumn }
@@ -1672,9 +1674,6 @@ func (x *listInternals) GetScope() gfx.Scope { return x.scope }
 // GetScrollX reads the scrollX of listInternals for the styled painting layer.
 func (x *listInternals) GetScrollX() float32 { return x.scrollX }
 
-// GetSelected reads the selected of listInternals for the styled painting layer.
-func (x *listInternals) GetSelected() int32 { return x.selected }
-
 // GetSubmitted reads the submitted of listInternals for the styled painting layer.
 func (x *listInternals) GetSubmitted() bool { return x.submitted }
 
@@ -1881,6 +1880,9 @@ func (x *segmented) GetOptions() []style.SegmentOption { return x.options }
 
 // GetSelected reads the selected of segmented for the styled painting layer.
 func (x *segmented) GetSelected() gfx.ID { return x.selected }
+
+// GetButton reads the button of shortcutEntry for the styled painting layer.
+func (x *shortcutEntry) GetButton() gfx.PointerButton { return x.button }
 
 // GetChar reads the char of shortcutEntry for the styled painting layer.
 func (x *shortcutEntry) GetChar() byte { return x.char }

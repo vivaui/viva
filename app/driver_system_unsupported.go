@@ -52,8 +52,8 @@ func driverOpenFiles(OpenFileOptions) ([]string, error, bool) {
 	return nil, nil, false
 }
 
-func driverOpenDirectory(OpenDirectoryOptions) (string, error, bool) {
-	return "", nil, false
+func driverOpenDirectories(OpenDirectoryOptions) ([]string, error, bool) {
+	return nil, nil, false
 }
 
 func driverSaveFile(SaveFileOptions) (string, error, bool) {

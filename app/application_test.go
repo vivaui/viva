@@ -32,6 +32,7 @@ type fakeWindow struct {
 	config       Config
 	closed       func()
 	hides, shows int
+	attentions   int
 	done         bool
 	// focused is the control that holds the keyboard, which a menu shortcut
 	// aims at before the entry's own action.
@@ -50,6 +51,8 @@ func (window *fakeWindow) Close() {
 }
 func (window *fakeWindow) Hide() { window.hides++ }
 func (window *fakeWindow) Show() { window.shows++ }
+
+func (window *fakeWindow) RequestAttention() error { window.attentions++; return nil }
 
 func (window *fakeWindow) applyResult(result gfx.EventResult) bool {
 	window.applied = append(window.applied, result)
@@ -212,6 +215,57 @@ func TestWindowTracksTheMinimizeThePlatformReports(t *testing.T) {
 	}
 	if len(reported) != 2 || !reported[0] || reported[1] {
 		t.Fatalf("OnMinimize calls = %v", reported)
+	}
+}
+
+func TestRequestAttentionSkipsTheActiveWindow(t *testing.T) {
+	host := &fakeHost{}
+	useHost(t, host)
+	var window *Window
+	if err := RunApplication(func(application *Application) error {
+		var err error
+		window, err = application.OpenWindow(Config{Title: "main"}, nil)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	attention := func() int { return host.windows[0].attentions }
+
+	if err := window.RequestAttention(); err != nil {
+		t.Fatal(err)
+	}
+	if attention() != 1 {
+		t.Fatalf("a background window asked %d times, want 1", attention())
+	}
+	// The platform reports the window taking the user's attention through the
+	// config it was opened with; an active window must not flash or bounce.
+	host.windows[0].config.OnActivate()
+	if err := window.RequestAttention(); err != nil {
+		t.Fatal(err)
+	}
+	if attention() != 1 {
+		t.Fatalf("the active window asked %d times, want 1", attention())
+	}
+	host.windows[0].config.OnDeactivate()
+	if err := window.RequestAttention(); err != nil {
+		t.Fatal(err)
+	}
+	if attention() != 2 {
+		t.Fatalf("the deactivated window asked %d times, want 2", attention())
+	}
+	// A minimized window is not the one the user works in, even if the platform
+	// reports the focus before the minimize.
+	host.windows[0].config.OnActivate()
+	host.windows[0].config.OnMinimize(true)
+	if err := window.RequestAttention(); err != nil {
+		t.Fatal(err)
+	}
+	if attention() != 3 {
+		t.Fatalf("the minimized window asked %d times, want 3", attention())
+	}
+	window.Close()
+	if err := window.RequestAttention(); err == nil {
+		t.Fatal("a closed window asked for attention")
 	}
 }
 

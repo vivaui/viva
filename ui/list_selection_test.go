@@ -374,3 +374,18 @@ func TestListIsOneTabStop(t *testing.T) {
 		t.Fatalf("Tab out of the list reached %q: the other rows are stops too", d.Focused())
 	}
 }
+
+// Shift with an arrow in a list that chooses one row moves the choice, as a plain
+// arrow does: there is no range to extend.
+func TestListOfOneChoiceShiftArrowMoves(t *testing.T) {
+	m := newSelecting("alpha", "beta", "gamma")
+	m.list.Selection = nil
+	d := openPage(t, m.page)
+	d.click("alpha")
+	if err := d.driver.Key(gfx.KeyDown, gfx.ModifierShift); err != nil {
+		t.Fatal(err)
+	}
+	if m.list.Selected() != 1 || d.Focused() != "beta" || m.list.Chosen(0) {
+		t.Fatalf("Shift+Down: selected %d, focus %q, alpha still chosen %v", m.list.Selected(), d.Focused(), m.list.Chosen(0))
+	}
+}

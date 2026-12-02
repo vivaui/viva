@@ -3,6 +3,8 @@
 package linux
 
 import (
+	"time"
+
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/internal/render"
 )
@@ -67,8 +69,11 @@ func (renderer *fakeWindowRenderer) refreshText() error { return nil }
 func (renderer *fakeWindowRenderer) forgetSurfaceCapabilities() {
 	renderer.record("forget")
 }
-func (renderer *fakeWindowRenderer) alpha() bool         { return false }
-func (renderer *fakeWindowRenderer) frameMargin() uint32 { return 0 }
+func (renderer *fakeWindowRenderer) trimDeadline() (time.Time, bool) { return time.Time{}, false }
+func (renderer *fakeWindowRenderer) trimIdle()                       {}
+func (renderer *fakeWindowRenderer) releaseUnmapped()                {}
+func (renderer *fakeWindowRenderer) alpha() bool                     { return false }
+func (renderer *fakeWindowRenderer) frameMargin() uint32             { return 0 }
 func (renderer *fakeWindowRenderer) deviceSize() (uint32, uint32) {
 	return renderer.deviceWidth, renderer.deviceHeight
 }

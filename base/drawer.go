@@ -197,7 +197,9 @@ type drawerState struct {
 
 // drawer declares a Drawer's root: an element over the whole frame holding the
 // body and footer at the rectangles components.Drawer gives them. The drawer
-// itself covers the frame less its spec's Inset.
+// itself covers the frame less its spec's Inset; under a custom titlebar its
+// header starts below the strip the window buttons cover (see
+// components.DrawerOptions.HeaderInset).
 func (f *Frame) Drawer(spec DrawerDeclaration, footer bool) Box {
 	layer := f.WidgetLayer() + 2
 	viewport := f.bounds.Inset(spec.Inset)

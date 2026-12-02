@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	ProtocolVersion = 32
+	ProtocolVersion = 33
 	MaxFrameBytes   = 32 << 20
 	MaxStateBytes   = 8 << 20
 	maxItems        = 200_000
@@ -60,6 +60,8 @@ type WindowConfig struct {
 	HasClose          bool
 	HasSnapshot       bool
 	HasRestore        bool
+
+	D3D11LowMemoryUploads bool
 }
 
 type Hello struct {
@@ -298,6 +300,7 @@ func encodeWindowConfig(result *encoder, value WindowConfig) {
 	result.bool(value.HasClose)
 	result.bool(value.HasSnapshot)
 	result.bool(value.HasRestore)
+	result.bool(value.D3D11LowMemoryUploads)
 }
 
 func decodeWindowConfig(value *decoder) WindowConfig {
@@ -308,6 +311,7 @@ func decodeWindowConfig(value *decoder) WindowConfig {
 		ClearRed:          value.f64(), ClearGreen: value.f64(), ClearBlue: value.f64(), ClearAlpha: value.f64(),
 		HasClick: value.bool(), HasPointer: value.bool(), HasKey: value.bool(), HasShortcut: value.bool(), HasScroll: value.bool(), HasModifierTap: value.bool(),
 		HasClose: value.bool(), HasSnapshot: value.bool(), HasRestore: value.bool(),
+		D3D11LowMemoryUploads: value.bool(),
 	}
 }
 

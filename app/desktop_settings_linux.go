@@ -4,6 +4,7 @@ package app
 
 import (
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -20,7 +21,7 @@ func watchDesktopSettings(canvas *gfx.Canvas, waker *platform.Waker) (stop func(
 			canvas.SetTextEngine(nativeTextEngine())
 		}
 		if waker != nil {
-			waker.Wake()
+			waker.WakeFor(frametrace.Settings)
 		}
 	})
 	return func() { platform.SetDesktopObserver(nil) }

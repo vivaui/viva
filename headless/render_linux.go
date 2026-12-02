@@ -5,6 +5,7 @@ package headless
 import (
 	"errors"
 	"image"
+	"os"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/internal/platform"
@@ -20,8 +21,13 @@ type offscreen interface {
 	Close()
 }
 
+// softwareRenderingRequested says the caller asked for the CPU renderer even
+// where a Vulkan driver exists, as VIVA_SOFTWARE_RENDERING=1 asks of a window.
+func softwareRenderingRequested() bool { return os.Getenv("VIVA_SOFTWARE_RENDERING") == "1" }
+
 // renderer keeps one offscreen renderer, recreated when the frame's size, scale or clear color
-// changes. It draws with Vulkan when there is a driver and with the CPU when there is none.
+// changes. It draws with Vulkan when there is a driver and with the CPU when there is none or
+// VIVA_SOFTWARE_RENDERING asks for it.
 type renderer struct {
 	offscreen     offscreen
 	width, height int
@@ -40,7 +46,7 @@ const defaultScale = 2
 
 const rendererAvailable = true
 
-func newRenderer() *renderer { return &renderer{} }
+func newRenderer(app.Config) *renderer { return &renderer{} }
 
 func (r *renderer) close() {
 	if r.offscreen != nil {
@@ -54,17 +60,23 @@ func (r *renderer) render(snapshot app.Snapshot, scale float64) (*image.RGBA, er
 		r.close()
 		clear := platform.Color{Red: snapshot.Clear.Red, Green: snapshot.Clear.Green, Blue: snapshot.Clear.Blue, Alpha: snapshot.Clear.Alpha}
 		var target offscreen
-		gpu, err := linux.NewOffscreen(snapshot.Width, snapshot.Height, scale, clear)
-		if err == nil {
-			target = gpu
-		} else if errors.Is(err, platform.ErrNoGraphics) {
+		var graphicsErr error
+		if !softwareRenderingRequested() {
+			gpu, err := linux.NewOffscreen(snapshot.Width, snapshot.Height, scale, clear)
+			if err == nil {
+				target = gpu
+			} else if errors.Is(err, platform.ErrNoGraphics) {
+				graphicsErr = err
+			} else {
+				return nil, err
+			}
+		}
+		if target == nil {
 			cpu, cpuErr := linux.NewCPUOffscreen(snapshot.Width, snapshot.Height, scale, clear)
 			if cpuErr != nil {
-				return nil, errors.Join(err, cpuErr)
+				return nil, errors.Join(graphicsErr, cpuErr)
 			}
 			target = cpu
-		} else {
-			return nil, err
 		}
 		r.offscreen, r.width, r.height, r.scale, r.clear = target, snapshot.Width, snapshot.Height, scale, snapshot.Clear
 	}

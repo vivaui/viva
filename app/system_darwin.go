@@ -71,12 +71,12 @@ func nativeOpenFiles(options OpenFileOptions) ([]string, error) {
 	return paths, err
 }
 
-func nativeOpenDirectory(options OpenDirectoryOptions) (string, error) {
-	path, canceled, err := darwinplatform.OpenDirectory(darwinplatform.OpenDirectoryOptions{Title: options.Title, InitialDirectory: options.InitialDirectory})
+func nativeOpenDirectories(options OpenDirectoryOptions, multiple bool) ([]string, error) {
+	paths, canceled, err := darwinplatform.OpenDirectories(darwinplatform.OpenDirectoryOptions{Title: options.Title, InitialDirectory: options.InitialDirectory}, multiple)
 	if canceled {
-		return "", ErrCanceled
+		return nil, ErrCanceled
 	}
-	return path, err
+	return paths, err
 }
 
 func nativeSaveFile(options SaveFileOptions) (string, error) {

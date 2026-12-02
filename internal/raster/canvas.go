@@ -44,6 +44,11 @@ func (c *Canvas) Resize(width, height int) {
 	c.Stride, c.Width, c.Height = width*4, width, height
 }
 
+// Release gives back the pixel storage and keeps the size: Pix is nil until Resize makes it
+// again. It is for a canvas nothing shows for a while, whose pixels are all drawn again before it
+// is next presented.
+func (c *Canvas) Release() { c.Pix = nil }
+
 // Bounds is the whole canvas as a scissor.
 func (c *Canvas) Bounds() render.Scissor {
 	return render.Scissor{Right: c.Width, Bottom: c.Height}

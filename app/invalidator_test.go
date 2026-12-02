@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -50,11 +51,11 @@ func TestInvalidatorAcceptsConcurrentCallers(t *testing.T) {
 
 func TestWakeHandlerAppliesBackgroundResultsBeforeRepainting(t *testing.T) {
 	var order []string
-	repaint := func() (platform.Frame, error) {
+	repaint := func(frametrace.Reason) (platform.Frame, error) {
 		order = append(order, "repaint")
 		return platform.Frame{}, nil
 	}
-	handler := wakeHandler(&platform.Waker{}, nil, func() { order = append(order, "onwake") }, repaint)
+	handler := wakeHandler(&platform.Waker{}, nil, func() { order = append(order, "onwake") }, repaint, nil)
 	if _, err := handler(); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +64,7 @@ func TestWakeHandlerAppliesBackgroundResultsBeforeRepainting(t *testing.T) {
 	}
 
 	order = order[:0]
-	if _, err := wakeHandler(&platform.Waker{}, nil, nil, repaint)(); err != nil {
+	if _, err := wakeHandler(&platform.Waker{}, nil, nil, repaint, nil)(); err != nil {
 		t.Fatal(err)
 	}
 	if len(order) != 1 || order[0] != "repaint" {
@@ -77,10 +78,10 @@ func TestAWindowNobodyCanSeeRunsOnWakeButDoesNotPaintUntilItShows(t *testing.T) 
 	waker.Bind(func() { posted++ })
 	gate := &visibilityGate{waker: &waker}
 	var wakes, paints int
-	handler := wakeHandler(&waker, gate, func() { wakes++ }, func() (platform.Frame, error) {
+	handler := wakeHandler(&waker, gate, func() { wakes++ }, func(frametrace.Reason) (platform.Frame, error) {
 		paints++
 		return platform.Frame{}, nil
-	})
+	}, nil)
 
 	gate.changed(false)
 	for range 3 {

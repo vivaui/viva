@@ -8,10 +8,12 @@ import (
 	"slices"
 	"time"
 	"unicode"
+	"unicode/utf8"
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/framebuild"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/input"
 	"github.com/vivaui/viva/internal/interaction"
 	"github.com/vivaui/viva/internal/platform"
@@ -28,7 +30,9 @@ type painter struct {
 	touch touchState
 	// customTitlebar says the page draws the window's titlebar strip itself
 	// (WindowCustomTitlebar), so the window buttons cover part of it.
+	// titlebarStrip is that strip's height (Config.TitlebarHeight).
 	customTitlebar bool
+	titlebarStrip  float32
 	paint          func(canvas *gfx.Canvas, size gfx.Size)
 	onPointer      func(gfx.PointerEvent) gfx.EventResult
 	onKey          func(gfx.KeyEvent) gfx.EventResult
@@ -141,7 +145,11 @@ type painter struct {
 	scrollY         float32
 	// scheduleFrame asks the runtime for one more frame, after at least the
 	// delay, while a transition is in flight or the application asked for one.
-	scheduleFrame func(delay time.Duration)
+	// The reason is what the frame trace reports the frame for.
+	scheduleFrame func(delay time.Duration, reason frametrace.Reason)
+	// trace writes the window's events and frames to standard error; nil unless
+	// VIVA_TRACE is set, which leaves every trace call behind a nil check.
+	trace *frametrace.Window
 	// noteFrameStart records that a frame is beginning, so the timer measures
 	// its interval from the start of the paint rather than from its end.
 	noteFrameStart func()
@@ -195,8 +203,13 @@ func newPainterWithClock(canvas *gfx.Canvas, config *Config, clock func() time.D
 		size:            gfx.Size{Width: float32(config.Width), Height: float32(config.Height)},
 		frame:           framebuild.New(canvas),
 		accessibility:   make([]platform.AccessibilityNode, 0, len(canvas.Hits())+1),
+		trace:           frametrace.NewStderrWindow(),
 	}
 	painter.onTextEvent = painter.applyTextEvent
+	if painter.trace != nil {
+		painter.trace.Opened(config.Title, config.Width, config.Height)
+		painter.onTextEvent = painter.tracedTextEvent
+	}
 	painter.clipboardText = func() string {
 		active := painter.activeText
 		if active == nil || active.CopyText == nil {
@@ -213,8 +226,11 @@ func newPainterWithClock(canvas *gfx.Canvas, config *Config, clock func() time.D
 		return value
 	}
 	painter.customTitlebar = config.WindowMode == WindowCustomTitlebar
-	if painter.customTitlebar && controlsDrawnByViva {
-		painter.controls = newWindowControls(config)
+	if painter.customTitlebar {
+		painter.titlebarStrip = (platform.Config{TitlebarHeight: config.TitlebarHeight}).TitlebarStrip()
+		if controlsDrawnByViva {
+			painter.controls = newWindowControls(config)
+		}
 	}
 	if _, err := painter.publish(); err != nil {
 		return nil, err
@@ -223,7 +239,7 @@ func newPainterWithClock(canvas *gfx.Canvas, config *Config, clock func() time.D
 		// Repaint once with the injected measurer so the initial frame and
 		// every later repaint agree on text widths; a pre-painted canvas from
 		// the caller would otherwise embed estimated widths.
-		if _, err := painter.repaint(); err != nil {
+		if _, err := painter.repaint(frametrace.Open); err != nil {
 			return nil, err
 		}
 	}
@@ -235,12 +251,19 @@ func newPainterWithClock(canvas *gfx.Canvas, config *Config, clock func() time.D
 func (painter *painter) resize(size platform.Size) (platform.Frame, error) {
 	next := gfx.Size{Width: size.Width, Height: size.Height}
 	changed := next != painter.size
+	reason := frametrace.Resize
+	if size.Scale != painter.scale {
+		reason |= frametrace.Scale
+	}
+	if painter.trace != nil {
+		painter.trace.Resized(size.Width, size.Height, size.Scale)
+	}
 	painter.size, painter.scale = next, size.Scale
 	painter.pointerNeedsHit = painter.pointerNeedsHit || changed
 	if changed && painter.onResize != nil {
 		painter.onResize(next)
 	}
-	return painter.repaint()
+	return painter.repaint(reason)
 }
 
 // pressAt tells a custom-titlebar window what a press at a window point does:
@@ -261,6 +284,9 @@ func (painter *painter) pressAt(x, y float32) platform.PressKind {
 // backdrop would, and the second is the same press aimed at what the overlay
 // was covering, once the paint has taken it away.
 func (painter *painter) pointerEvent(event platform.PointerEvent) (platform.Frame, error) {
+	if painter.trace != nil {
+		painter.trace.Event(frametrace.Pointer, pointerKindNames[event.Kind])
+	}
 	if event.Device == gfx.PointerTouch && touchRuntime.event != nil {
 		return touchRuntime.event(painter, event)
 	}
@@ -311,7 +337,7 @@ func (painter *painter) pointerInputOf(event platform.PointerEvent, handled *boo
 		if !painter.updateHover(false, false) {
 			return platform.Frame{}, nil
 		}
-		return painter.repaintAfterInput()
+		return painter.repaintAfterInput(frametrace.Pointer)
 	}
 	beforeHovered, beforePressed := painter.pointer.Hovered(), painter.pointer.Pressed()
 	beforeRole, beforeSurface := painter.pointer.HoveredRole(), painter.onSurface
@@ -381,7 +407,16 @@ func (painter *painter) pointerInputOf(event platform.PointerEvent, handled *boo
 		}
 		return platform.Frame{}, nil
 	}
-	return painter.repaintAfterInput()
+	return painter.repaintAfterInput(frametrace.Pointer)
+}
+
+// fileDropPhaseNames are the steps of a drag of files in the frame trace.
+var fileDropPhaseNames = [...]string{platform.FileDropOver: "over", platform.FileDropLeave: "leave", platform.FileDropDrop: "drop"}
+
+// pointerKindNames are the pointer events' names in the frame trace.
+var pointerKindNames = [...]string{
+	platform.PointerDown: "down", platform.PointerMove: "move", platform.PointerUp: "up",
+	platform.PointerExit: "exit", platform.PointerCancel: "cancel",
 }
 
 // pointerStep is one pass of a pointer event through hit testing, the press
@@ -638,6 +673,9 @@ func (painter *painter) shortcutHandler(config *Config) platform.ShortcutHandler
 }
 
 func (painter *painter) shortcut(event platform.KeyEvent) (platform.Frame, bool, error) {
+	if painter.trace != nil {
+		painter.trace.Event(frametrace.Key, "shortcut")
+	}
 	painter.tap.Cancel()
 	if painter.onShortcut == nil {
 		return platform.Frame{}, false, nil
@@ -651,7 +689,7 @@ func (painter *painter) shortcut(event platform.KeyEvent) (platform.Frame, bool,
 	if !focusChanged && !response.Repaint {
 		return platform.Frame{}, response.Handled, nil
 	}
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Key)
 	return frame, response.Handled, err
 }
 
@@ -695,6 +733,13 @@ func (painter *painter) keysWanted() bool {
 // Releases and modifier keys exist only for a terminal that asked for them;
 // they never reach a handler otherwise.
 func (painter *painter) key(event platform.KeyEvent) (platform.Frame, error) {
+	if painter.trace != nil {
+		detail := "down"
+		if event.Release {
+			detail = "up"
+		}
+		painter.trace.Event(frametrace.Key, detail)
+	}
 	if event.Release {
 		return painter.keyRelease(event)
 	}
@@ -742,7 +787,7 @@ func (painter *painter) key(event platform.KeyEvent) (platform.Frame, error) {
 		// An input method owns Escape while it is composing: the key cancels
 		// the composition instead of dismissing the overlay behind the field.
 		painter.deliverClick(painter.focus.EscapeTarget(), gfx.ClickInfo{})
-		return painter.repaint()
+		return painter.repaint(frametrace.Key)
 	}
 	result := input.Result{Target: input.Target(painter.focus.Focused())}
 	if !response.Handled {
@@ -760,7 +805,7 @@ func (painter *painter) key(event platform.KeyEvent) (platform.Frame, error) {
 	if painter.focus.Focused() == before && !activated && painter.focus.KeyboardFocus() == beforeKeyboard && !focusChanged && !response.Repaint {
 		return platform.Frame{}, nil
 	}
-	return painter.repaint()
+	return painter.repaint(frametrace.Key)
 }
 
 // afterKeyResponse applies the result of a key handler that has no focus
@@ -769,7 +814,7 @@ func (painter *painter) afterKeyResponse(response gfx.EventResult) (platform.Fra
 	if !painter.applyEventResult(response) && !response.Repaint {
 		return platform.Frame{}, nil
 	}
-	return painter.repaint()
+	return painter.repaint(frametrace.Key)
 }
 
 // keyRelease delivers the end of a key the handler saw go down, with the
@@ -787,7 +832,7 @@ func (painter *painter) keyRelease(event platform.KeyEvent) (platform.Frame, err
 	if err != nil || painted || !tapRepaint {
 		return frame, err
 	}
-	return painter.repaint()
+	return painter.repaint(frametrace.Key)
 }
 
 // releaseHeldKey is keyRelease for the key the handler saw go down.
@@ -809,7 +854,7 @@ func (painter *painter) releaseHeldKey(event platform.KeyEvent) (frame platform.
 	if !painter.applyEventResult(response) && !response.Repaint {
 		return platform.Frame{}, false, nil
 	}
-	frame, err = painter.repaint()
+	frame, err = painter.repaint(frametrace.Key)
 	return frame, true, err
 }
 
@@ -871,9 +916,12 @@ func (painter *painter) deactivateHandler() platform.DeactivateHandler {
 // meanwhile (a text caret), before the application hears of it.
 func (painter *painter) activateHandler(next func()) func() {
 	return func() {
+		if painter.trace != nil {
+			painter.trace.Event(frametrace.Focus, "activate")
+		}
 		painter.canvas.SetWindowActive(true)
 		if painter.scheduleFrame != nil {
-			painter.scheduleFrame(0)
+			painter.scheduleFrame(0, frametrace.Focus)
 		}
 		if next != nil {
 			next()
@@ -882,6 +930,9 @@ func (painter *painter) activateHandler(next func()) func() {
 }
 
 func (painter *painter) deactivate() (platform.Frame, error) {
+	if painter.trace != nil {
+		painter.trace.Event(frametrace.Focus, "deactivate")
+	}
 	painter.canvas.SetWindowActive(false)
 	painter.tap.Cancel()
 	repaint := painter.releaseKeys()
@@ -897,10 +948,13 @@ func (painter *painter) deactivate() (platform.Frame, error) {
 	if !repaint {
 		return platform.Frame{}, nil
 	}
-	return painter.repaint()
+	return painter.repaint(frametrace.Focus)
 }
 
 func (painter *painter) focusLost() (platform.Frame, error) {
+	if painter.trace != nil {
+		painter.trace.Event(frametrace.Focus, "keyboard-lost")
+	}
 	painter.tap.Cancel()
 	repaint := painter.releaseKeys()
 	// A window manager's grab (Alt+Tab, a compositor gesture) takes the
@@ -915,7 +969,7 @@ func (painter *painter) focusLost() (platform.Frame, error) {
 	if !repaint {
 		return platform.Frame{}, nil
 	}
-	return painter.repaint()
+	return painter.repaint(frametrace.Focus)
 }
 
 // noteKeyboardTarget records, after a paint, whether the held keys still have a
@@ -933,6 +987,9 @@ func (painter *painter) fileDrop(event platform.FileDropEvent) (platform.Frame, 
 	if painter.onFileDrop == nil {
 		return platform.Frame{}, false, nil
 	}
+	if painter.trace != nil {
+		painter.trace.Event(frametrace.Drop, fileDropPhaseNames[event.Phase])
+	}
 	target := gfx.ID{}
 	if event.Phase != platform.FileDropLeave {
 		if hit, ok := painter.focus.Router().HitTest(event.X, event.Y); ok {
@@ -947,17 +1004,20 @@ func (painter *painter) fileDrop(event platform.FileDropEvent) (platform.Frame, 
 	if !response.Repaint && !focusChanged {
 		return platform.Frame{}, response.Handled, nil
 	}
-	frame, err := painter.repaintAfterInput()
+	frame, err := painter.repaintAfterInput(frametrace.Drop)
 	return frame, response.Handled, err
 }
 
 func (painter *painter) scroll(event platform.ScrollEvent) (platform.Frame, error) {
+	if painter.trace != nil {
+		painter.trace.Event(frametrace.Scroll, "")
+	}
 	painter.tap.Cancel()
 	painter.touch.StopFling() // a wheel or a touchpad takes over from a fling
 	if !painter.applyScroll(event) {
 		return platform.Frame{}, nil
 	}
-	return painter.repaintAfterInput()
+	return painter.repaintAfterInput(frametrace.Scroll)
 }
 
 // applyScroll gives a scroll to the application, or scrolls the page itself when
@@ -1089,8 +1149,14 @@ func (painter *painter) deliverPointer(event gfx.PointerEvent) bool {
 }
 
 // repaint reruns the paint callback with current interaction state and
-// synchronizes the result with the retained renderer.
-func (painter *painter) repaint() (platform.Frame, error) {
+// synchronizes the result with the retained renderer. The reason is what the
+// frame is painted for, as the frame trace reports it.
+func (painter *painter) repaint(reason frametrace.Reason) (platform.Frame, error) {
+	if painter.trace != nil {
+		// A touch step below may paint the frame itself, through a repaint of
+		// its own: the reason goes with whichever paints it.
+		painter.trace.Note(reason)
+	}
 	if touchRuntime.advance != nil {
 		if frame, done, err := touchRuntime.advance(painter); done {
 			return frame, err
@@ -1101,26 +1167,46 @@ func (painter *painter) repaint() (platform.Frame, error) {
 	}
 	painter.paintCanvas()
 	painter.settleInteraction()
+	var published time.Time
+	if painter.trace != nil {
+		published = time.Now()
+	}
 	frame, err := painter.publish()
 	if err != nil {
 		return platform.Frame{}, err
 	}
+	if painter.trace != nil {
+		painter.traceFrame(frame, time.Since(published))
+	}
 	if painter.keys.TakeDue() && painter.releaseKeys() && painter.scheduleFrame != nil {
-		painter.scheduleFrame(0)
+		painter.scheduleFrame(0, frametrace.Key)
 	}
 	painter.scheduleIfAnimating()
 	return frame, nil
 }
 
+// traceFrame writes the frame line of a frame just published.
+func (painter *painter) traceFrame(frame platform.Frame, publish time.Duration) {
+	labels := -1
+	if frame.TextLabels != nil {
+		labels = len(frame.TextLabels)
+	}
+	painter.trace.Frame(publish, frametrace.Frame{
+		Instances: len(frame.Rectangles), Changed: frame.Update.Count, Rebuild: frame.Update.Rebuild, Shrink: frame.Update.Shrink,
+		Labels: labels, Accessibility: frame.Accessibility != nil, TextInput: frame.TextInput.Changed,
+		NativeViews: frame.NativeViews != nil,
+	})
+}
+
 // repaintAfterInput is repaint for a pointer or wheel event: a window that
 // coalesces input asks its frame clock for the next frame instead, so a burst
 // of events costs one paint and lands on the display's own cadence.
-func (painter *painter) repaintAfterInput() (platform.Frame, error) {
+func (painter *painter) repaintAfterInput(reason frametrace.Reason) (platform.Frame, error) {
 	if painter.coalesceInput && painter.scheduleFrame != nil {
-		painter.scheduleFrame(0)
+		painter.scheduleFrame(0, reason)
 		return platform.Frame{}, nil
 	}
-	return painter.repaint()
+	return painter.repaint(reason)
 }
 
 // titlebarInsets is how much of the titlebar strip the page draws the window
@@ -1131,6 +1217,16 @@ func (painter *painter) titlebarInsets() (leading, trailing float32) {
 		return 0, 0
 	}
 	return platformTitlebarInsets()
+}
+
+// titlebarHeight is the height of the titlebar strip the window buttons sit on
+// now: zero for a window whose titlebar is the system's, and zero in full screen,
+// where the buttons are not shown on the strip.
+func (painter *painter) titlebarHeight() float32 {
+	if !painter.customTitlebar || painter.fullscreen {
+		return 0
+	}
+	return painter.titlebarStrip
 }
 
 // focusSettlement is what a paint decided about the focus: nothing yet, synced
@@ -1212,13 +1308,21 @@ func (painter *painter) paintCanvas() {
 	painter.canvas.SetHoveredDisabled(painter.pointer.HoveredDisabled())
 	painter.canvas.SetPointerOnSurface(painter.onSurface)
 	painter.canvas.SetTitlebarInsets(painter.titlebarInsets())
+	painter.canvas.SetTitlebarHeight(painter.titlebarHeight())
 	painter.canvas.SetScroll(painter.scrollX, painter.scrollY)
+	var started time.Time
+	if painter.trace != nil {
+		started = time.Now()
+	}
 	painter.canvas.BeginFrame()
 	painter.paint(painter.canvas, painter.size)
 	if painter.controls != nil && !painter.fullscreen {
 		painter.controls.paint(painter.canvas, painter.size)
 	}
 	painter.canvas.EndFrame()
+	if painter.trace != nil {
+		painter.trace.Painted(time.Since(started))
+	}
 }
 
 // scheduleIfAnimating asks for exactly one more frame when the last paint left
@@ -1230,7 +1334,11 @@ func (painter *painter) scheduleIfAnimating() {
 		return
 	}
 	if delay, ok := painter.canvas.NextFrame(); ok {
-		painter.scheduleFrame(delay)
+		reason := frametrace.Animation
+		if delay > 0 {
+			reason = frametrace.Timer
+		}
+		painter.scheduleFrame(delay, reason)
 	}
 }
 
@@ -1619,6 +1727,15 @@ func (painter *painter) disableTextInput() platform.TextInputUpdate {
 	painter.textEpoch++
 	painter.textEnabled = false
 	return platform.TextInputUpdate{Changed: true}
+}
+
+// tracedTextEvent is applyTextEvent for a traced window: the platform asks for
+// the frame a text event needs through a redraw after it, so the reason is
+// noted for that frame.
+func (painter *painter) tracedTextEvent(event platform.TextEvent) (platform.TextState, error) {
+	painter.trace.Event(frametrace.Text, "")
+	painter.trace.Note(frametrace.Text)
+	return painter.applyTextEvent(event)
 }
 
 func (painter *painter) applyTextEvent(event platform.TextEvent) (platform.TextState, error) {
@@ -2064,33 +2181,42 @@ func (painter *painter) syncSemantics(incremental bool) (changed bool) {
 // accessibilityNode is the payload entry for one hit.
 func (painter *painter) accessibilityNode(hit *gfx.Hit, focused gfx.ID) platform.AccessibilityNode {
 	node := platform.AccessibilityNode{
-		ID:          hit.ID,
-		Role:        uint8(semanticRole(hit.Role)),
-		X:           hit.Bounds.X,
-		Y:           hit.Bounds.Y,
-		Width:       hit.Bounds.Width,
-		Height:      hit.Bounds.Height,
-		Label:       hit.Label,
-		Value:       hit.Value,
-		Hint:        hit.Hint,
-		Focused:     !hit.ID.IsZero() && hit.ID == focused,
-		Disabled:    hit.Disabled,
-		Checked:     hit.Checked,
-		Mixed:       hit.Mixed,
-		Selected:    hit.Selected,
-		Expanded:    hit.Expanded,
-		Multiline:   hit.Multiline,
-		ReadOnly:    hit.ReadOnly,
-		Invalid:     hit.Invalid,
-		Secure:      hit.Secure,
-		Focusable:   hit.Focusable,
-		Expandable:  hit.Expandable,
-		Description: hit.Description,
-		Level:       hit.Level,
-		PosInSet:    hit.PosInSet,
-		SetSize:     hit.SetSize,
-		Live:        hit.Live,
-		Range:       hit.Range,
+		ID:       hit.ID,
+		Role:     uint8(semanticRole(hit.Role)),
+		X:        hit.Bounds.X,
+		Y:        hit.Bounds.Y,
+		Width:    hit.Bounds.Width,
+		Height:   hit.Bounds.Height,
+		Label:    hit.Label,
+		Value:    hit.Value,
+		Hint:     hit.Hint,
+		Focused:  !hit.ID.IsZero() && hit.ID == focused,
+		Disabled: hit.Disabled,
+		Checked:  hit.Checked,
+		Mixed:    hit.Mixed,
+		Selected: hit.Selected,
+		Expanded: hit.Expanded,
+		Sort:     hit.Sort,
+
+		MultiSelectable: hit.MultiSelectable,
+		Multiline:       hit.Multiline,
+		ReadOnly:        hit.ReadOnly,
+		Invalid:         hit.Invalid,
+		Secure:          hit.Secure,
+		Focusable:       hit.Focusable,
+		Expandable:      hit.Expandable,
+		Description:     hit.Description,
+		Level:           hit.Level,
+		PosInSet:        hit.PosInSet,
+		SetSize:         hit.SetSize,
+		Live:            hit.Live,
+		Range:           hit.Range,
+	}
+	if selected := hit.TextSelection; node.Focused && hit.Role == gfx.RoleTerminal && !hit.Secure && selected != nil {
+		node.TextSelection = selected
+		node.Value = selected.Text
+		node.ReadOnly = true
+		node.Selection = platform.AccessibilitySelection{End: int32(utf8.RuneCountInString(selected.Text)), Valid: true}
 	}
 	if node.Focused && !hit.ID.IsZero() && painter.activeText != nil && !hit.Secure &&
 		(hit.Role == gfx.RoleTextField || hit.Role == gfx.RoleCombobox) && painter.activeText.State.Value == hit.Value {
@@ -2182,6 +2308,8 @@ func semanticRole(role gfx.Role) semantic.Role {
 		return semantic.RoleSeparator
 	case gfx.RoleProgressBar:
 		return semantic.RoleProgress
+	case gfx.RoleColumnHeader:
+		return semantic.RoleColumnHeader
 	default:
 		return semantic.RoleButton
 	}

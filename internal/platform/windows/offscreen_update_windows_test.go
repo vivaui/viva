@@ -16,6 +16,7 @@ import (
 // middle and recolor shapes together.
 func TestOffscreenIncrementalUpdatesDrawWhatARebuildDraws(t *testing.T) {
 	incremental := newOffscreen(t, 160, 120, 1)
+	lowMemory := newUploadTestScreen(t, 160, 120, true)
 	random := rand.New(rand.NewSource(3))
 	graph := scene.New()
 	var store render.Store
@@ -67,16 +68,20 @@ func TestOffscreenIncrementalUpdatesDrawWhatARebuildDraws(t *testing.T) {
 		if !update.Rebuild && !update.Shrink && update.First+update.Count > len(incremental.renderer.instances) {
 			grows++
 		}
-		if err := incremental.renderer.apply(platform.Frame{Update: update, Rectangles: rectangles}); err != nil {
-			t.Fatalf("batch %d: update %+v: %v", batch, update, err)
-		}
-		got, err := incremental.Image()
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := renderScene(t, newOffscreen(t, 160, 120, 1), append([]render.Rectangle(nil), rectangles...), nil)
-		if !bytes.Equal(got.Pix, want.Pix) {
-			t.Fatalf("batch %d: update %+v drew other pixels than a rebuild of %d instances", batch, update, len(rectangles))
+		reference := newOffscreen(t, 160, 120, 1)
+		want := renderScene(t, reference, append([]render.Rectangle(nil), rectangles...), nil)
+		reference.Close() // Each batch needs a fresh reference device only until its pixels are read.
+		for _, screen := range []*Offscreen{incremental, lowMemory} {
+			if err := screen.renderer.apply(platform.Frame{Update: update, Rectangles: rectangles}); err != nil {
+				t.Fatalf("batch %d: update %+v: %v", batch, update, err)
+			}
+			got, err := screen.Image()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got.Pix, want.Pix) {
+				t.Fatalf("batch %d (low-memory uploads %t): update %+v drew other pixels than a rebuild of %d instances", batch, screen.renderer.lowMemoryUploads, update, len(rectangles))
+			}
 		}
 	}
 	if shrinks == 0 || grows == 0 {

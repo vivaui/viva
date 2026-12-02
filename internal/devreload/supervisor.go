@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"runtime"
 	"sync"
 	"time"
 
@@ -43,6 +44,8 @@ func (value *supervisor) hostConfig() app.Config {
 		Paint:             value.paint, OnPointer: value.pointer,
 		OnKey: value.key, OnShortcut: value.shortcut, OnScroll: value.scroll,
 		OnCloseRequest: value.requestClose, Invalidator: &value.invalidator,
+
+		D3D11LowMemoryUploads: value.window.D3D11LowMemoryUploads,
 	}
 	if value.window.HasModifierTap {
 		config.OnModifierTap = value.modifierTap
@@ -305,6 +308,7 @@ func (value *supervisor) clearErrorLocked() { value.lastError = "" }
 
 func compatibleWindow(current, next reloadwire.WindowConfig) error {
 	if current.Title != next.Title || current.Width != next.Width || current.Height != next.Height ||
+		(runtime.GOOS == "windows" && current.D3D11LowMemoryUploads != next.D3D11LowMemoryUploads) ||
 		current.WindowMode != next.WindowMode || current.TitlebarHeight != next.TitlebarHeight || current.TrafficLightScale != next.TrafficLightScale || current.ClearRed != next.ClearRed ||
 		current.ClearGreen != next.ClearGreen || current.ClearBlue != next.ClearBlue || current.ClearAlpha != next.ClearAlpha {
 		return fmt.Errorf("candidate changed immutable window configuration; restart viva dev")

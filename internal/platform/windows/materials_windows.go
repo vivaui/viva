@@ -77,7 +77,7 @@ func (renderer *renderer) initializeComposition(software bool) bool {
 	}
 	err := renderer.createCompositionDevice(software)
 	if err == nil {
-		err = renderer.createResources()
+		err = renderer.createResourcesWithFallback()
 		if err == nil {
 			renderer.describeDevice()
 			return true

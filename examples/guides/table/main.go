@@ -11,21 +11,24 @@ import (
 )
 
 type model struct {
-	table ui.TableState
-	rows  ui.TableRows
+	table   ui.TableState
+	servers ui.TableRows // in the order they were added
+	rows    ui.TableRows // in the order the table shows them
 }
 
 func newModel() *model {
-	return &model{rows: ui.TableRows{
+	m := &model{servers: ui.TableRows{
 		{"web-01", "Running", "eu-west"},
 		{"web-02", "Running", "us-east"},
 		{"db-primary", "Degraded", "eu-west"},
 		{"cache", "Stopped", "us-east"},
 	}}
+	m.sortRows()
+	return m
 }
 
-// page declares the table. A header click sorts the rows; a row click and the
-// arrow keys select a row, and the table keeps the selection and the scroll
+// page declares the table. A header click sorts the rows by that column, up, then
+// down, then back in their own order; a row click and the arrow keys select a row, and the table keeps the selection and the scroll
 // position itself.
 func (m *model) page(c ui.C) {
 	ui.Column(c).Fill().Pad(24).Gap(12).Children(func() {
@@ -49,9 +52,11 @@ func (m *model) page(c ui.C) {
 	})
 }
 
-// sortRows orders the rows by the column the table reports as sorted. The table
-// paints the arrow; the application owns the data and its order.
+// sortRows orders the rows by the column the table reports as sorted, or in their
+// own order when none is. The table paints the arrow; the application owns the
+// data and its order.
 func (m *model) sortRows() {
+	m.rows = append(m.rows[:0], m.servers...)
 	column, descending, ok := m.table.Sort()
 	if !ok {
 		return

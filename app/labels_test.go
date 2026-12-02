@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 )
 
 func accessibilityLabel(t *testing.T, painter *painter, id gfx.ID) string {
@@ -113,7 +114,7 @@ func TestOneChangedLabelOnALargePageUpdatesOnlyItsControl(t *testing.T) {
 		t.Fatalf("initial label = %q", got)
 	}
 	changed = "second"
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if got := accessibilityLabel(t, painter, gfx.Item(4)); got != "second" {
@@ -145,7 +146,7 @@ func TestOneChangedValueOnALargePageUpdatesOnlyItsControl(t *testing.T) {
 		t.Fatalf("initial value = %q", got)
 	}
 	changed = "after"
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if got := accessibilityValue(t, painter, gfx.Item(8)); got != "after" {
@@ -182,7 +183,7 @@ func TestAllLabelsChangedOnALargePageUpdatesEveryControl(t *testing.T) {
 	}
 	painter := labelledPainter(t, paint)
 	words = "second"
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []gfx.ID{gfx.Item(1), gfx.Item(64), gfx.Item(controls)} {

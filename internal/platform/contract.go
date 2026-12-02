@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/input"
 	"github.com/vivaui/viva/internal/render"
 	"github.com/vivaui/viva/text"
@@ -52,6 +53,8 @@ type Config struct {
 	TitlebarHeight    float32
 	TrafficLightScale float32
 	ClearColor        Color
+	// D3D11LowMemoryUploads selects the Windows renderer's upload path at creation.
+	D3D11LowMemoryUploads bool
 	// Transparent asks for a window composited over the desktop: ClearColor's
 	// alpha is what shows what is behind it. Adapters that cannot composite
 	// ignore it, and app.Config only sets it where they report the capability.
@@ -223,6 +226,15 @@ type Window interface {
 // validation and transfers an immutable copy of the pixels to the adapter.
 type WindowIconSetter interface {
 	SetIcon(WindowIcon) error
+}
+
+// WindowAttention is implemented by the windows of an adapter that can ask the
+// desktop to draw the user's attention to a window in the background: a Dock
+// tile bounce on macOS, a taskbar button flash on Windows, an urgency hint on
+// Linux. It is called from any goroutine and a window that is already active
+// is not asked. An adapter without a native equivalent leaves it unimplemented.
+type WindowAttention interface {
+	RequestAttention() error
 }
 
 // WindowMover is implemented by the windows of an adapter that can put a window
@@ -655,6 +667,10 @@ type AccessibilityNode struct {
 	Expanded  bool
 	Multiline bool
 	ReadOnly  bool
+	// MultiSelectable marks a list whose items can be chosen several at once.
+	MultiSelectable bool
+	// Sort is how a column header orders the rows of its table.
+	Sort gfx.SortDirection
 	// Invalid marks a control whose value failed validation.
 	Invalid bool
 	Secure  bool
@@ -675,6 +691,8 @@ type AccessibilityNode struct {
 	Range gfx.ValueRange
 	// Selection is the selected span of the focused text field's Value.
 	Selection AccessibilitySelection
+	// TextSelection supplies client-coordinate bounds for a terminal's selected output.
+	TextSelection *gfx.TextSelection
 }
 
 // AccessibilitySelection is a span of a text node's Value in Unicode code
@@ -822,9 +840,14 @@ type RedrawHandler func() (Frame, error)
 // redraw per frame, not one per wake. A wake after a quiet spell is posted at
 // once, and a window nobody wakes owns no timer. Wakes made after one was posted
 // and before its redraw began join it.
+//
+// A wake may say what it is for (WakeFor). The reasons of the wakes a redraw
+// answers are merged and handed to it by Redrawing, for the frame trace.
 type Waker struct {
 	mu   sync.Mutex
 	wake func()
+	// reasons are those of the wakes since the last redraw began.
+	reasons frametrace.Reason
 
 	spacing time.Duration
 	// last is when the last redraw began; zero before the first.
@@ -858,6 +881,7 @@ func (waker *Waker) Unbind() {
 	waker.mu.Lock()
 	waker.wake = nil
 	waker.posted = false
+	waker.reasons = 0
 	waker.dropHeld()
 	waker.mu.Unlock()
 }
@@ -870,15 +894,29 @@ func (waker *Waker) SetSpacing(spacing time.Duration) {
 	waker.mu.Unlock()
 }
 
-// Redrawing records that a redraw is starting. The caller makes it before it reads what
-// background work published, so a wake made after it asks for another redraw, and one held
-// from before it is not needed any more: this redraw reads what that wake was for.
-func (waker *Waker) Redrawing() {
+// Redrawing records that a redraw is starting, and returns the reasons of the wakes it
+// answers. The caller makes it before it reads what background work published, so a wake
+// made after it asks for another redraw, and one held from before it is not needed any more:
+// this redraw reads what that wake was for.
+func (waker *Waker) Redrawing() frametrace.Reason {
 	waker.mu.Lock()
+	reasons := waker.reasons
+	waker.reasons = 0
 	if waker.spacing > 0 {
 		waker.last = time.Now()
 		waker.posted = false
 		waker.dropHeld()
+	}
+	waker.mu.Unlock()
+	return reasons
+}
+
+// Note records a reason for the redraw a wake already on its way will run, without waking
+// again.
+func (waker *Waker) Note(reason frametrace.Reason) {
+	waker.mu.Lock()
+	if waker.wake != nil {
+		waker.reasons |= reason
 	}
 	waker.mu.Unlock()
 }
@@ -892,12 +930,16 @@ func (waker *Waker) dropHeld() {
 }
 
 // Wake requests one OnRedraw call on the window thread.
-func (waker *Waker) Wake() {
+func (waker *Waker) Wake() { waker.WakeFor(0) }
+
+// WakeFor is Wake for a reason, which the redraw's frame trace reports.
+func (waker *Waker) WakeFor(reason frametrace.Reason) {
 	waker.mu.Lock()
 	defer waker.mu.Unlock()
 	if waker.wake == nil {
 		return
 	}
+	waker.reasons |= reason
 	if waker.spacing == 0 {
 		waker.wake()
 		return

@@ -116,6 +116,9 @@ type window struct {
 	minimizeHandler platform.MinimizeHandler
 	// maximizeHandler is the application's callback, run on the loop.
 	maximizeHandler platform.MaximizeHandler
+	// attentionRequested says the window asked the window manager for the
+	// demands-attention state and has not taken the keyboard since.
+	attentionRequested atomic.Bool
 	// lastFrame is the content rectangle last reported to OnFrameChange.
 	lastFrame       gfx.Rect
 	configureX      int16
@@ -313,6 +316,7 @@ func RunApplication(start platform.ApplicationStart) error {
 			application.fail(fmt.Errorf("linux: poll X11 connections failed (errno %d)", *application.windows[0].win.api.errnoLocation()))
 			break
 		}
+		application.trimIdleRenderers()
 		if application.inputMethod != nil {
 			// A key the input method never answered gives up here, not before.
 			application.inputMethod.Expire()
@@ -545,7 +549,32 @@ func (application *linuxApplication) pollTimeout() int32 {
 			timeout = retryTimeout
 		}
 	}
+	for _, state := range application.windows {
+		if state.renderer == nil {
+			continue
+		}
+		if deadline, waiting := state.renderer.trimDeadline(); waiting {
+			trimTimeout := int32(max(time.Until(deadline).Milliseconds()+1, 0))
+			if timeout < 0 || trimTimeout < timeout {
+				timeout = trimTimeout
+			}
+		}
+	}
 	return timeout
+}
+
+// trimIdleRenderers lets the renderers of windows that have been idle since
+// their trim deadline give back what only drawing needs.
+func (application *linuxApplication) trimIdleRenderers() {
+	now := time.Now()
+	for _, state := range application.windows {
+		if state.renderer == nil {
+			continue
+		}
+		if deadline, waiting := state.renderer.trimDeadline(); waiting && !now.Before(deadline) {
+			state.renderer.trimIdle()
+		}
+	}
 }
 
 // bufferedEvent peeks only at events already read from the socket. Preserve
@@ -995,6 +1024,9 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 	case xcbMapNotify, xcbUnmapNotify:
 		if (*xcbMapEvent)(event).Window == win.id && kind == xcbUnmapNotify {
 			state.exposed = false
+			// Nothing shows the window's pixels until it is mapped and exposed again,
+			// and the present that answers the exposure draws them all.
+			renderer.releaseUnmapped()
 		}
 		if kind == xcbMapNotify && (*xcbMapEvent)(event).Window == win.id && state.hidden {
 			// The window manager mapped the window after Hide raced its first
@@ -1237,6 +1269,16 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 		// The same details, outside a grab, are the window becoming active.
 		if realFocus && keyboardFocus {
 			win.clipboardFocusedAt.Store(monotonicNow())
+			if win.attentionRequested.Swap(false) {
+				// The window manager usually clears the hint on focus; asking it
+				// again keeps the taskbar entry from staying highlighted when a
+				// manager only clears it on its own focus path.
+				win.mu.Lock()
+				if win.connection != 0 {
+					win.sendToRoot(win.frame.stateAtom, [5]uint32{netWMStateRemove, win.frame.demandsAttention, 0, sourceApp})
+				}
+				win.mu.Unlock()
+			}
 			if config.OnActivate != nil {
 				config.OnActivate()
 				if err := state.refreshReadOnlyTextInput(); err != nil {

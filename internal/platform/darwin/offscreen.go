@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"unsafe"
 
+	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/internal/render"
 )
 
@@ -41,7 +42,7 @@ func NewOffscreen(width, height int, scale float64, clear Color) (*Offscreen, er
 		C.double(clear.Red), C.double(clear.Green), C.double(clear.Blue), C.double(clear.Alpha),
 	)
 	if handle == nil {
-		return nil, fmt.Errorf("darwin: no Metal device for offscreen rendering")
+		return nil, fmt.Errorf("darwin: no Metal device for offscreen rendering: %w", platform.ErrNoGraphics)
 	}
 	return &Offscreen{handle: handle, width: width, height: height, scale: scale}, nil
 }

@@ -56,6 +56,9 @@ type frameState struct {
 	maximizedHorizontal        uint32
 	fullscreen                 uint32
 	above                      uint32
+	// demandsAttention is _NET_WM_STATE_DEMANDS_ATTENTION, the taskbar highlight
+	// the window asks for while it is in the background.
+	demandsAttention uint32
 	// fullscreenMonitors is _NET_WM_FULLSCREEN_MONITORS (fullscreen_linux.go).
 	fullscreenMonitors     uint32
 	maximized              bool
@@ -88,6 +91,7 @@ func (win *window) openFrame() error {
 		{"_NET_WM_STATE_MAXIMIZED_HORZ", &win.frame.maximizedHorizontal},
 		{"_NET_WM_STATE_FULLSCREEN", &win.frame.fullscreen},
 		{"_NET_WM_STATE_ABOVE", &win.frame.above},
+		{"_NET_WM_STATE_DEMANDS_ATTENTION", &win.frame.demandsAttention},
 		{"_NET_WM_FULLSCREEN_MONITORS", &win.frame.fullscreenMonitors},
 		{"WM_CHANGE_STATE", &win.frame.changeStateAtom},
 	} {

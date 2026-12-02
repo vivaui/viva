@@ -55,7 +55,7 @@ func (w *gtkWindow) layoutPieces() {
 	unit, ratio := float64(w.unit), float64(w.ratio)
 	boxes, covers := w.pieceBoxes[:0], w.coverBoxes[:0]
 	for i, view := range w.snapped {
-		for _, o := range w.scene.overlays(i) {
+		for _, o := range w.scene.Overlays(i) {
 			boxes = addBox(boxes, box{
 				int32(math.Floor(float64(o.Left) / unit)), int32(math.Floor(float64(o.Top) / unit)),
 				int32(math.Ceil(float64(o.Right) / unit)), int32(math.Ceil(float64(o.Bottom) / unit)),

@@ -35,6 +35,10 @@ type accessibilityDescription struct {
 	PosInSet, SetSize int32
 	Live              string
 	Range             gfx.ValueRange
+	// MultiSelectable is aria-multiselectable of a list, and Sort the aria-sort
+	// of a column header, empty when it sorts nothing.
+	MultiSelectable bool
+	Sort            string
 }
 
 func describeAccessibility(destination []accessibilityDescription, hits []gfx.Hit, activeScope gfx.ID) []accessibilityDescription {
@@ -90,6 +94,9 @@ func describeAccessibility(destination []accessibilityDescription, hits []gfx.Hi
 			SetSize:     hit.SetSize,
 			Live:        accessibilityLive(hit.Live),
 			Range:       hit.Range,
+
+			MultiSelectable: hit.MultiSelectable,
+			Sort:            accessibilitySort(hit.Sort),
 		})
 	}
 	return destination
@@ -113,6 +120,18 @@ func accessibilityLive(live gfx.LiveRegion) string {
 		return "polite"
 	case gfx.LiveAssertive:
 		return "assertive"
+	}
+	return ""
+}
+
+// accessibilitySort is a column header's aria-sort, empty for one the rows are
+// not sorted by, which leaves the attribute off as ARIA asks.
+func accessibilitySort(sort gfx.SortDirection) string {
+	switch sort {
+	case gfx.SortAscending:
+		return "ascending"
+	case gfx.SortDescending:
+		return "descending"
 	}
 	return ""
 }
@@ -189,6 +208,8 @@ func accessibilityRole(role gfx.Role) string {
 		return "separator"
 	case gfx.RoleProgressBar:
 		return "progressbar"
+	case gfx.RoleColumnHeader:
+		return "columnheader"
 	default:
 		return "button"
 	}

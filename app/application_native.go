@@ -7,6 +7,7 @@ import (
 	"runtime"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/keymap"
 )
@@ -107,6 +108,7 @@ var _ shortcutCapturer = resultWindow{}
 var _ titleControl = resultWindow{}
 var _ watermarkControl = resultWindow{}
 var _ windowIconControl = resultWindow{}
+var _ attentionControl = resultWindow{}
 var _ platform.WindowMover = resultWindow{}
 
 // What OpenWindow looks for in a host's window control.
@@ -169,6 +171,14 @@ func (window resultWindow) SetIcon(icon WindowIcon) error {
 	return control.SetIcon(icon.platform())
 }
 
+func (window resultWindow) RequestAttention() error {
+	control, ok := window.WindowControl.(attentionControl)
+	if !ok {
+		return fmt.Errorf("%w: window attention", ErrUnsupported)
+	}
+	return control.RequestAttention()
+}
+
 func (window resultWindow) SetAlwaysOnTop(enabled bool) error {
 	control, ok := window.WindowControl.(alwaysOnTopControl)
 	if !ok {
@@ -209,7 +219,7 @@ func (window resultWindow) applyResult(result gfx.EventResult) bool {
 
 func (window resultWindow) requestRedraw() {
 	if window.waker != nil {
-		window.waker.Wake()
+		window.waker.WakeFor(frametrace.Menu)
 	}
 }
 

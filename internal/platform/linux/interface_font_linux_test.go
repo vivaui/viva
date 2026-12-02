@@ -47,16 +47,16 @@ func TestASoftSceneDrawsALabelAgainWhenTheInterfaceFamilyChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	live.paint()
-	before := bytes.Clone(live.canvas.Pix)
+	live.Paint()
+	before := bytes.Clone(live.Canvas.Pix)
 
 	engine.SetFontFamily(family)
-	changed, err := live.apply(platform.Frame{TextLabels: []platform.TextLabel{interfaceFontLabel(engine.FontGeneration())}})
+	changed, err := live.Apply(platform.Frame{TextLabels: []platform.TextLabel{interfaceFontLabel(engine.FontGeneration())}})
 	if err != nil || !changed {
 		t.Fatalf("a frame with the same text and a new font generation: changed %v, err %v", changed, err)
 	}
-	live.paint()
-	if bytes.Equal(before, live.canvas.Pix) {
+	live.Paint()
+	if bytes.Equal(before, live.Canvas.Pix) {
 		t.Fatalf("the canvas is the same in %q as in the desktop's font: the label kept its old picture", family)
 	}
 }

@@ -303,6 +303,8 @@ typedef struct {
     int selection_start;
     int selection_end;
     int text_length;
+    // A column header's sort: 0 none, 1 ascending, 2 descending (gfx.SortDirection).
+    int sort_direction;
 } viva_accessibility_node;
 
 // What an accessibility client asks of a node (vivaAccessibilityAction).
@@ -410,6 +412,8 @@ enum { VIVA_APPLICATION_NOT_MAIN_THREAD = 10 };
 int viva_application_check_thread(void);
 int viva_application_begin(void);
 int viva_application_last_status(void);
+/* The content view of an open window, for the per-frame view functions. */
+void *viva_application_window_view(void *window);
 void *viva_application_open_window(viva_window_config config);
 /* Writes x, y, width, height of the window's content area in top-left screen
  * coordinates and returns 1, or returns 0 when there is no such window. Safe from
@@ -498,6 +502,91 @@ int viva_view_update_accessibility(
 );
 void viva_view_render(void *view);
 void viva_view_render_sync(void *view);
+/* The CPU renderer's window: the Go side paints the canvas, width by height
+ * device pixels of premultiplied BGRA, and the view shows it through a few
+ * IOSurfaces it sets as its layer's contents in turn. VIVA_CPU_SURFACES is how
+ * many a view keeps; the Go side remembers, for each, what changed in the
+ * canvas since it was last filled. */
+#define VIVA_CPU_SURFACES 3
+typedef struct viva_cpu_rect {
+    size_t x;
+    size_t y;
+    size_t width;
+    size_t height;
+} viva_cpu_rect;
+/* Picks the surface the next frame is written to: one the window server is
+ * done with, other than the one shown, made for width by height pixels. fresh
+ * is set when the surface holds nothing of the canvas -- new, resized, or
+ * emptied by the system while it was purgeable -- and must be filled whole.
+ * Returns the surface's index, or -1 when none can be made. */
+int viva_view_cpu_acquire(void *view, size_t width, size_t height, int *fresh);
+/* Copies the rectangles of the canvas into the surface acquire returned and
+ * shows it; returns 0 when it is shown. Once no frame has come for trim_after
+ * seconds, the surfaces off screen become purgeable. */
+int viva_view_cpu_present(
+    void *view,
+    int index,
+    const unsigned char *pixels,
+    size_t stride,
+    const viva_cpu_rect *rects,
+    size_t count,
+    double trim_after
+);
+/* The view's content size in logical pixels and its device scale; 1 when the
+ * view draws with the CPU renderer, 0 otherwise. */
+int viva_view_cpu_geometry(void *view, double *width, double *height, double *scale);
+/* Reports the view's content size and display scale to the application, as a
+ * resize does, so it can repaint the frame it laid out before the window existed. */
+void viva_view_report_size(void *view);
+/* viva_text_input_bitmap_c is the native editor's picture from plain C values:
+ * the offscreen CPU renderer has no view to ask. The caller frees pixels. */
+int viva_text_input_bitmap_c(
+    double scale,
+    const unsigned char *utf8,
+    size_t utf8_length,
+    double font_size,
+    double font_weight,
+    double red,
+    double green,
+    double blue,
+    double alpha,
+    double width,
+    double height,
+    size_t selected_start,
+    size_t selected_length,
+    size_t marked_start,
+    size_t marked_length,
+    int has_marked_text,
+    int caret_visible,
+    int terminal,
+    int hide_native_overlays,
+    int mono_face,
+    double cell_width,
+    double cell_baseline,
+    int alignment,
+    unsigned char **pixels,
+    size_t *pixel_width,
+    size_t *pixel_height
+);
+/* The native editor's picture at scale, in a new buffer the caller frees;
+ * 0 when it was drawn, nonzero when no editor is shown or it cannot be. */
+int viva_view_text_input_bitmap(
+    void *view,
+    double scale,
+    unsigned char **pixels,
+    size_t *width,
+    size_t *height
+);
+/* The native editor's frame in logical pixels and the layer it draws in;
+ * 0 when no editor is shown. */
+int viva_view_text_input_frame(
+    void *view,
+    double *x,
+    double *y,
+    double *width,
+    double *height,
+    int *layer
+);
 void viva_view_close(void *view);
 // viva_view_popup_text_menu shows a menu of count rows at (x, y) of the view, in
 // the view's top-left coordinates, and returns once it has closed: the command of

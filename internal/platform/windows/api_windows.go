@@ -54,7 +54,7 @@ func vtable(object uintptr, index int) uintptr {
 	return *(*uintptr)(unsafe.Add(pointer(*(*uintptr)(pointer(object))), index*int(unsafe.Sizeof(uintptr(0)))))
 }
 
-// comCall0 to comCall7 call method index of a COM object with that many
+// comCall0 to comCall8 call method index of a COM object with that many
 // arguments after the object itself. They have a fixed arity because a variadic
 // wrapper allocates its argument slice on every call; uintptrescapes keeps what
 // an argument points at alive through the call, which a pointer converted at the
@@ -105,6 +105,12 @@ func comCall6(object uintptr, index int, a0 uintptr, a1 uintptr, a2 uintptr, a3 
 //go:uintptrescapes
 func comCall7(object uintptr, index int, a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr) uintptr {
 	result, _, _ := syscall.SyscallN(vtable(object, index), object, a0, a1, a2, a3, a4, a5, a6)
+	return result
+}
+
+//go:uintptrescapes
+func comCall8(object uintptr, index int, a0, a1, a2, a3, a4, a5, a6, a7 uintptr) uintptr {
+	result, _, _ := syscall.SyscallN(vtable(object, index), object, a0, a1, a2, a3, a4, a5, a6, a7)
 	return result
 }
 
