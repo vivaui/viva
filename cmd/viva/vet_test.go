@@ -43,6 +43,10 @@ func (m *model) page(c ui.C) {
 		ui.Button(c, "Same")
 	}
 	ui.Modal(c, &m.open, "Title", ui.ModalSpec{}, nil, nil)
+	ui.Text(c.Part("note"), "Note")      // a Text takes no name
+	ui.Row(c.Part("aside")).Children(func() {
+		ui.Text(c, "Aside") // the Row is named
+	})
 }
 
 func main() { _ = (&model{}).page }
@@ -80,7 +84,7 @@ func TestVetFindsPageMistakes(t *testing.T) {
 	for _, finding := range findings {
 		got = append(got, finding.check+"@"+strconv.Itoa(finding.pos.Line))
 	}
-	want := []string{"kept-context@14", "unkeyed-button@20"}
+	want := []string{"kept-context@14", "unkeyed-button@20", "named-leaf@36"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("findings = %v, want %v", got, want)
 	}

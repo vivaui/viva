@@ -88,6 +88,11 @@ func (c *Ctx) KeyInt(key int) C {
 
 // Part names the next element by a word of the program: the parts of a component
 // (its trigger, its list), which a test can address by that word.
+//
+// Key, KeyInt and Part name a container or a control. Text, Textf, Paragraph,
+// Wrap, Icon, Image, Spacer, Divider and Spinner have no identity and take no
+// name: a dev build stops on one given a name, a release build drops it, and
+// viva vet reports it (named-leaf). Name the row around them instead.
 func (c *Ctx) Part(Name string) C {
 	checkName("Part", Name)
 	c.Next, c.nextSet = protoName{part: Name, kindOf: 2}, true
