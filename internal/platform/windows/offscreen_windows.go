@@ -27,11 +27,19 @@ type Offscreen struct {
 // NewOffscreen creates a renderer for a width x height logical-pixel scene at
 // the given backing scale, cleared to clear before each render.
 func NewOffscreen(width, height int, scale float64, clear platform.Color) (*Offscreen, error) {
+	return NewOffscreenWithConfig(platform.Config{Width: width, Height: height, ClearColor: clear}, scale)
+}
+
+// NewOffscreenWithConfig draws with the window's dimensions, clear color
+// and D3D11 upload policy.
+func NewOffscreenWithConfig(config platform.Config, scale float64) (*Offscreen, error) {
+	width, height := config.Width, config.Height
 	if width < 1 || height < 1 || scale < 1 {
 		return nil, fmt.Errorf("windows: invalid offscreen size %dx%d at %gx", width, height, scale)
 	}
 	offscreen := &Offscreen{width: width, height: height, scale: scale}
-	offscreen.renderer.color = clear
+	offscreen.renderer.color = config.ClearColor
+	offscreen.renderer.lowMemoryUploads = config.D3D11LowMemoryUploads
 	levels := [...]uint32{0xb000}
 	var status uintptr
 	for _, driver := range [...]uintptr{1, 5} {
@@ -45,7 +53,7 @@ func NewOffscreen(width, height int, scale float64, clear platform.Color) (*Offs
 	if err := hresult(status); err != nil {
 		return nil, fmt.Errorf("create D3D11 device, hardware and software (WARP) both failed: %w: %w", platform.ErrNoGraphics, err)
 	}
-	if err := offscreen.renderer.createResources(); err != nil {
+	if err := offscreen.renderer.createResourcesWithFallback(); err != nil {
 		offscreen.Close()
 		return nil, err
 	}

@@ -71,15 +71,15 @@ func gtkRegionSnapshot(ctx context.Context, app *gtkApplication, probe *gtkRegio
 			resizeCalls:   probe.resizeCalls,
 			resizeEdge:    probe.resizeEdge,
 			scale:         w.scale,
-			canvasWidth:   w.scene.canvas.Width,
+			canvasWidth:   w.scene.Canvas.Width,
 			viewportWidth: int(w.wl.viewportWidth),
-			views:         len(w.scene.views),
+			views:         len(w.scene.Views),
 		}
 		device := w.g.gdkSeatPointer(w.g.gdkDisplaySeat(w.g.gdkDisplayDefault()))
 		state.gdkPointer = w.g.gdkDeviceWindowAt(device, &state.gdkX, &state.gdkY)
 		state.gtkArea = w.g.widgetGetWindow(w.area)
 		if state.views > 0 {
-			state.overlays = len(w.scene.overlays(0))
+			state.overlays = len(w.scene.Overlays(0))
 		}
 		if probe.getFocus != nil {
 			state.gtkFocus = probe.getFocus(w.toplevel)

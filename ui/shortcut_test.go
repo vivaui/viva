@@ -193,3 +193,123 @@ func TestListShortcutActsWhileARowHasFocus(t *testing.T) {
 		t.Fatalf("the List's Delete acted %d times with a row focused", deletes)
 	}
 }
+
+// mouseModel is a window that goes back on the mouse's back button anywhere,
+// closes a tab on a middle click on it, and has a strip whose middle click acts on
+// any tab inside it.
+type mouseModel struct {
+	backs, ctrlForwards, tabCloses, stripCloses, pageMiddles, clicks int
+	chipCloses, chipButtons                                          int
+	menu                                                             bool
+}
+
+func (m *mouseModel) page(c ui.C) {
+	if ui.Shortcut(c, 0, "mouse_back") {
+		m.backs++
+	}
+	if ui.Shortcut(c, ui.Ctrl, "mouse_forward") {
+		m.ctrlForwards++
+	}
+	if ui.Shortcut(c, 0, "mouse_middle") {
+		m.pageMiddles++
+	}
+	ui.Column(c).Pad(16).Gap(8).Children(func() {
+		tab := ui.Button(c, "Tab")
+		if tab.Clicked() {
+			m.clicks++
+		}
+		if tab.Shortcut(0, "mouse_middle") {
+			m.tabCloses++
+		}
+		strip := ui.Row(c).Gap(4).Children(func() {
+			ui.Button(c, "Inside")
+		})
+		if strip.Shortcut(0, "mouse_middle") {
+			m.stripCloses++
+		}
+		// A tab drawn as a container: its own hit, a title without one, and a
+		// close button inside it.
+		k := c.Key("chip")
+		chip := ui.Row(k).Gap(4).Pad(4).Hit(ui.ID(k), "Chip").Children(func() {
+			ui.Text(c, "Chip title")
+			if ui.Button(k, "Close chip").Clicked() {
+				m.chipButtons++
+			}
+		})
+		if chip.Shortcut(0, "mouse_middle") {
+			m.chipCloses++
+		}
+		ui.Button(c, "Elsewhere")
+		more := ui.Button(c, "More")
+		if more.Clicked() {
+			m.menu = !m.menu
+		}
+		ui.Popover(c, more, &m.menu, ui.PopoverSpec{Align: ui.Start}, func() { ui.Button(c, "Rename") })
+	})
+}
+
+func (d *pageDriver) press(Label string, button gfx.PointerButton) {
+	d.t.Helper()
+	x, y := center(d.hit(Label).Bounds)
+	if err := d.driver.Press(x, y, button); err != nil {
+		d.t.Fatal(err)
+	}
+	if err := d.driver.Release(x, y, button); err != nil {
+		d.t.Fatal(err)
+	}
+}
+
+// A mouse button's Shortcut acts on a press wherever it lands, the innermost
+// element's own winning over a page-wide one, and never clicks what it lands on.
+func TestShortcutActsOnMouseButtonsWhereThePressLands(t *testing.T) {
+	m := &mouseModel{}
+	d := openPage(t, m.page)
+
+	d.press("Elsewhere", gfx.PointerButtonBack)
+	if m.backs != 1 {
+		t.Fatalf("back button: backs %d", m.backs)
+	}
+	d.press("Tab", gfx.PointerButtonForward)
+	if m.ctrlForwards != 0 {
+		t.Fatal("forward without Control acted on the Control+forward Shortcut")
+	}
+	d.withModifier(gfx.KeyControlLeft, func() { d.press("Tab", gfx.PointerButtonForward) })
+	if m.ctrlForwards != 1 {
+		t.Fatalf("Control+forward: %d", m.ctrlForwards)
+	}
+
+	d.press("Tab", gfx.PointerButtonMiddle)
+	if m.tabCloses != 1 || m.pageMiddles != 0 || m.clicks != 0 {
+		t.Fatalf("middle click on the tab: tab %d, page %d, clicks %d", m.tabCloses, m.pageMiddles, m.clicks)
+	}
+	d.press("Inside", gfx.PointerButtonMiddle)
+	if m.stripCloses != 1 || m.pageMiddles != 0 {
+		t.Fatalf("middle click in the strip: strip %d, page %d", m.stripCloses, m.pageMiddles)
+	}
+	d.press("Chip", gfx.PointerButtonMiddle)
+	if m.chipCloses != 1 || m.pageMiddles != 0 {
+		t.Fatalf("middle click on a container with a hit of its own: chip %d, page %d", m.chipCloses, m.pageMiddles)
+	}
+	d.press("Close chip", gfx.PointerButtonMiddle)
+	if m.chipCloses != 2 || m.chipButtons != 0 || m.pageMiddles != 0 {
+		t.Fatalf("middle click on a button in the container: chip %d, button %d, page %d", m.chipCloses, m.chipButtons, m.pageMiddles)
+	}
+	d.press("Elsewhere", gfx.PointerButtonMiddle)
+	if m.pageMiddles != 1 || m.tabCloses != 1 || m.stripCloses != 1 {
+		t.Fatalf("middle click elsewhere: page %d, tab %d, strip %d", m.pageMiddles, m.tabCloses, m.stripCloses)
+	}
+
+	d.click("Tab")
+	if m.clicks != 1 || m.tabCloses != 1 {
+		t.Fatalf("primary click: clicks %d, closes %d", m.clicks, m.tabCloses)
+	}
+
+	d.click("More")
+	if !m.menu {
+		t.Fatal("the popover did not open")
+	}
+	d.press("Rename", gfx.PointerButtonBack)
+	if m.backs != 1 {
+		t.Fatal("a page-wide mouse Shortcut acted while an overlay was open")
+	}
+}

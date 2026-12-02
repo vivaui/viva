@@ -3,6 +3,8 @@ package windows
 import (
 	"time"
 	"unsafe"
+
+	"github.com/vivaui/viva/internal/platform"
 )
 
 // A graphics driver keeps what a frame needed (staging copies of uploads,
@@ -17,8 +19,8 @@ import (
 const (
 	trimTimerID = 2
 	// trimIdle is how long a window must go without presenting before its driver
-	// memory is trimmed.
-	trimIdle = 2 * time.Second
+	// memory is trimmed: the delay every platform's renderer waits.
+	trimIdle = platform.IdleTrimDelay
 )
 
 // dxgiDevice3IID is IID_IDXGIDevice3.

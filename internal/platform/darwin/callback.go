@@ -125,8 +125,33 @@ func deliverPointer(state *runState, view unsafe.Pointer, event PointerEvent) {
 	}
 }
 
+//export vivaCPUSurfaceLost
+func vivaCPUSurfaceLost(handle C.uintptr_t, view unsafe.Pointer) {
+	state := cgo.Handle(handle).Value().(*runState)
+	if state.cpu == nil {
+		return
+	}
+	if err := state.cpu.surfaceLost(view); err != nil {
+		state.err = err
+		C.viva_view_close(view)
+	}
+}
+
+//export vivaTextOverlayChanged
+func vivaTextOverlayChanged(handle C.uintptr_t, view unsafe.Pointer) {
+	state := cgo.Handle(handle).Value().(*runState)
+	if state.cpu == nil {
+		// The window is opening, or was never drawn by the CPU renderer.
+		return
+	}
+	if err := state.cpu.overlayChanged(view); err != nil {
+		state.err = err
+		C.viva_view_close(view)
+	}
+}
+
 //export vivaViewResized
-func vivaViewResized(handle C.uintptr_t, view unsafe.Pointer, width C.double, height C.double) {
+func vivaViewResized(handle C.uintptr_t, view unsafe.Pointer, width C.double, height C.double, scale C.double, live C.int) {
 	state := cgo.Handle(handle).Value().(*runState)
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -136,14 +161,16 @@ func vivaViewResized(handle C.uintptr_t, view unsafe.Pointer, width C.double, he
 		}
 	}()
 
-	frame, err := state.resizeHandler(Size{Width: float32(width), Height: float32(height)})
+	frame, err := state.resizeHandler(Size{Width: float32(width), Height: float32(height), Scale: float32(scale)})
 	if err == nil {
-		// The layer presents the frame in the same Core Animation transaction as
-		// the new bounds (see -[VivaMetalView beginLiveResizeRelaxation]), so the
-		// window never scales the previous frame. Waiting for the frame to be
-		// scheduled before returning keeps the next AppKit resize step behind
-		// the frame it belongs to.
-		err = presentFrame(state, view, frame, true)
+		// A live resize presents the frame in the same Core Animation transaction
+		// as the new bounds (see -[VivaMetalView beginLiveResizeRelaxation]), so
+		// the window never scales the previous frame, and waiting for the frame
+		// to be scheduled keeps the next AppKit step behind the frame it belongs
+		// to. A window manager's geometry change is outside any such
+		// transaction: nothing on screen waits for its frame, and waiting there
+		// only lets a blocked drawable hold the main thread.
+		err = presentFrame(state, view, frame, live != 0)
 	}
 	if err == nil && state.web != nil {
 		state.web.layout(true) // the view's height moved the pages with it
@@ -635,6 +662,27 @@ func presentFrame(state *runState, view unsafe.Pointer, frame Frame, syncRender 
 	return err
 }
 
+// presentCPUFrame takes a frame into the CPU renderer's scene, keeps the view's
+// editor state current, and presents what changed. It never touches Metal.
+func presentCPUFrame(state *runState, view unsafe.Pointer, frame Frame) error {
+	if err := presentTextInput(state, view, frame.TextInput); err != nil {
+		return err
+	}
+	if _, err := state.cpu.apply(frame); err != nil {
+		return err
+	}
+	if frame.Accessibility != nil {
+		state.nodes = frame.Accessibility
+		if err := presentAccessibility(view, frame.Accessibility); err != nil {
+			return err
+		}
+	}
+	if state.web != nil {
+		state.web.frame(frame)
+	}
+	return state.cpu.present(view)
+}
+
 // recoverRenderer answers a frame the renderer could not make resources for: it
 // makes the window's Metal resources again and sends the frame once more as a
 // rebuild, because the new instance buffers are empty.
@@ -673,6 +721,9 @@ func (state *runState) recoverResources(view unsafe.Pointer, cause error) error 
 }
 
 func presentFrameOnce(state *runState, view unsafe.Pointer, frame Frame, syncRender bool) error {
+	if state != nil && state.cpu != nil {
+		return presentCPUFrame(state, view, frame)
+	}
 	if state != nil && state.rebuildNextFrame {
 		// The window made its Metal resources again since the last frame, so
 		// the instance buffers hold nothing: a partial update would be

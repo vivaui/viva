@@ -112,3 +112,64 @@ func TestPrimaryIsOneOfTheModifiers(t *testing.T) {
 		t.Fatalf("Primary = %v", Primary)
 	}
 }
+
+func TestFromPointerNamesTheMiddleAndSideButtons(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		event gfx.PointerEvent
+		want  Chord
+		ok    bool
+	}{
+		{"middle", gfx.PointerEvent{Kind: gfx.PointerDown, Button: gfx.PointerButtonMiddle}, Chord{Button: gfx.PointerButtonMiddle}, true},
+		{"back with a modifier", gfx.PointerEvent{Kind: gfx.PointerDown, Button: gfx.PointerButtonBack, Modifiers: gfx.ModifierControl}, Chord{Modifiers: gfx.ModifierControl, Button: gfx.PointerButtonBack}, true},
+		{"forward", gfx.PointerEvent{Kind: gfx.PointerDown, Button: gfx.PointerButtonForward, Modifiers: Primary | gfx.ModifierShift}, Chord{Modifiers: Primary | gfx.ModifierShift, Button: gfx.PointerButtonForward}, true},
+		{"modifiers beyond the four are dropped", gfx.PointerEvent{Button: gfx.PointerButtonMiddle, Modifiers: 1<<6 | gfx.ModifierAlt}, Chord{Modifiers: gfx.ModifierAlt, Button: gfx.PointerButtonMiddle}, true},
+		{"primary selects", gfx.PointerEvent{Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary}, Chord{}, false},
+		{"secondary opens a menu", gfx.PointerEvent{Kind: gfx.PointerDown, Button: gfx.PointerButtonSecondary, Modifiers: Primary}, Chord{}, false},
+		{"no button", gfx.PointerEvent{Kind: gfx.PointerMove}, Chord{}, false},
+	} {
+		got, ok := FromPointer(test.event)
+		if ok != test.ok || got != test.want {
+			t.Errorf("%s: FromPointer = %+v, %v; want %+v, %v", test.name, got, ok, test.want, test.ok)
+		}
+		if got.IsMouse() != test.ok {
+			t.Errorf("%s: IsMouse = %v", test.name, got.IsMouse())
+		}
+	}
+}
+
+func TestMouseChordsWriteThemselvesAndRoundTrip(t *testing.T) {
+	for _, test := range []struct {
+		chord                Chord
+		label, keycap, saved string
+	}{
+		{Chord{Button: gfx.PointerButtonMiddle}, "Middle Click", "Middle Click", "mouse_middle"},
+		{Chord{Modifiers: gfx.ModifierControl, Button: gfx.PointerButtonBack}, "Ctrl+Mouse Back", "Mouse Back", "mouse_back"},
+		{Chord{Modifiers: gfx.ModifierAlt | gfx.ModifierShift, Button: gfx.PointerButtonForward}, "Alt+Shift+Mouse Forward", "Mouse Forward", "mouse_forward"},
+	} {
+		if got := test.chord.Label(); got != test.label {
+			t.Errorf("%+v: Label = %q, want %q", test.chord, got, test.label)
+		}
+		if got := test.chord.Name(); got != test.saved {
+			t.Errorf("%+v: Name = %q, want %q", test.chord, got, test.saved)
+		}
+		if caps := test.chord.Keycaps(nil); len(caps) == 0 || caps[len(caps)-1] != test.keycap {
+			t.Errorf("%+v: Keycaps = %q", test.chord, caps)
+		}
+		parsed, ok := Parse(test.chord.Modifiers, test.chord.Name())
+		if !ok || parsed != test.chord {
+			t.Errorf("Parse(%q) = %+v, %v; want %+v", test.chord.Name(), parsed, ok, test.chord)
+		}
+	}
+	for _, chord := range []Chord{
+		{Button: gfx.PointerButtonPrimary},
+		{Button: gfx.PointerButtonSecondary},
+		{Button: gfx.PointerButtonMiddle, Char: 'a'},
+		{Button: gfx.PointerButtonBack, Key: gfx.KeyTab},
+		{Button: gfx.PointerButtonForward + 1},
+	} {
+		if chord.Valid() || chord.Name() != "" || chord.Label() != "" {
+			t.Errorf("%+v is a valid chord", chord)
+		}
+	}
+}

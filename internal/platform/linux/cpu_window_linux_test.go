@@ -5,6 +5,7 @@ package linux
 import (
 	"bytes"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/vivaui/viva/internal/platform/windowframe"
@@ -46,7 +47,7 @@ func fakePutImageAPI(calls *[]putCall, capture bool) *xcbAPI {
 
 func testCPUWindow(canvas *raster.Canvas, calls *[]putCall, capture bool) *cpuWindowRenderer {
 	return &cpuWindowRenderer{
-		scene: &softScene{canvas: canvas, scale: 1, clear: scene.Color{Alpha: 1}},
+		scene: &softScene{Canvas: canvas, Scale: 1, Clear: scene.Color{Alpha: 1}},
 		win:   &window{api: fakePutImageAPI(calls, capture), connection: 1, id: 2},
 		gc:    3,
 		depth: 24,
@@ -124,12 +125,12 @@ func TestCPUWindowPresentPaintsAndClearsDamage(t *testing.T) {
 	canvas := raster.NewCanvas(8, 6)
 	var calls []putCall
 	renderer := testCPUWindow(canvas, &calls, true)
-	renderer.scene.rects = []render.Rectangle{{
+	renderer.scene.Rects = []render.Rectangle{{
 		Kind:   scene.KindRectangle,
 		Bounds: scene.Rect{Width: 8, Height: 6},
 		Color:  scene.Color{Red: 1, Alpha: 1},
 	}}
-	renderer.scene.damageAll()
+	renderer.scene.DamageAll()
 
 	if err := renderer.present(); err != nil {
 		t.Fatal(err)
@@ -144,7 +145,7 @@ func TestCPUWindowPresentPaintsAndClearsDamage(t *testing.T) {
 	if pixel := calls[0].data[:4]; pixel[0] != 0 || pixel[1] != 0 || pixel[2] != 255 {
 		t.Fatalf("first pixel %v, want red", pixel)
 	}
-	if renderer.scene.pending() {
+	if renderer.scene.Pending() {
 		t.Fatal("damage remains after present")
 	}
 	if err := renderer.present(); err != nil {
@@ -164,12 +165,12 @@ func TestCPUWindowPresentFullSendsEverything(t *testing.T) {
 	canvas := raster.NewCanvas(8, 6)
 	var calls []putCall
 	renderer := testCPUWindow(canvas, &calls, true)
-	renderer.scene.rects = []render.Rectangle{{
+	renderer.scene.Rects = []render.Rectangle{{
 		Kind:   scene.KindRectangle,
 		Bounds: scene.Rect{Width: 8, Height: 6},
 		Color:  scene.Color{Green: 1, Alpha: 1},
 	}}
-	renderer.scene.damageAll()
+	renderer.scene.DamageAll()
 	if err := renderer.present(); err != nil {
 		t.Fatal(err)
 	}
@@ -216,12 +217,12 @@ func BenchmarkCPUWindowPresent(b *testing.B) {
 	canvas := raster.NewCanvas(1280, 800)
 	var calls []putCall
 	renderer := testCPUWindow(canvas, &calls, false)
-	renderer.scene.rects = []render.Rectangle{
+	renderer.scene.Rects = []render.Rectangle{
 		{Kind: scene.KindRectangle, Bounds: scene.Rect{Width: 1280, Height: 800}, Color: scene.Color{Red: 0.97, Green: 0.97, Blue: 0.98, Alpha: 1}},
 		{Kind: scene.KindRectangle, Bounds: scene.Rect{Width: 220, Height: 800}, Color: scene.Color{Red: 0.93, Green: 0.94, Blue: 0.96, Alpha: 1}},
 	}
 	for i := range 24 {
-		renderer.scene.rects = append(renderer.scene.rects, render.Rectangle{
+		renderer.scene.Rects = append(renderer.scene.Rects, render.Rectangle{
 			Kind: scene.KindRectangle, Bounds: scene.Rect{X: 12, Y: float32(40 + i*28), Width: 196, Height: 24},
 			Color: scene.Color{Red: 0.1, Green: 0.25, Blue: 0.9, Alpha: 0.12}, Radius: 6,
 		})
@@ -230,7 +231,7 @@ func BenchmarkCPUWindowPresent(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(1280 * 800 * 4)
 		for range b.N {
-			renderer.scene.damageAll()
+			renderer.scene.DamageAll()
 			if err := renderer.present(); err != nil {
 				b.Fatal(err)
 			}
@@ -241,7 +242,7 @@ func BenchmarkCPUWindowPresent(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(int64((damage.Right - damage.Left) * (damage.Bottom - damage.Top) * 4))
 		for range b.N {
-			renderer.scene.damage = damage
+			renderer.scene.Damage.Set(damage)
 			if err := renderer.present(); err != nil {
 				b.Fatal(err)
 			}
@@ -257,7 +258,7 @@ func framedCPUWindow(t *testing.T) (*cpuWindowRenderer, *[]putCall) {
 	var calls []putCall
 	content := raster.NewCanvas(int(windowframe.ContentSize(width, margin)), int(windowframe.ContentSize(height, margin)))
 	renderer := &cpuWindowRenderer{
-		scene: &softScene{canvas: content, scale: 1, clear: scene.Color{Alpha: 1}, rects: []render.Rectangle{{
+		scene: &softScene{Canvas: content, Scale: 1, Clear: scene.Color{Alpha: 1}, Rects: []render.Rectangle{{
 			Kind:   scene.KindRectangle,
 			Bounds: scene.Rect{Width: float32(content.Width), Height: float32(content.Height)},
 			Color:  scene.Color{Red: 0.2, Green: 0.4, Blue: 0.8, Alpha: 1},
@@ -266,7 +267,7 @@ func framedCPUWindow(t *testing.T) (*cpuWindowRenderer, *[]putCall) {
 		gc:  3, depth: 32, margin: margin, width: width, height: height, scale: 1, full: true,
 	}
 	renderer.out = raster.NewCanvas(width, height)
-	renderer.scene.damageAll()
+	renderer.scene.DamageAll()
 	return renderer, &calls
 }
 
@@ -312,7 +313,7 @@ func TestCPUWindowComposesPartialDamage(t *testing.T) {
 	if err := renderer.present(); err != nil {
 		t.Fatal(err)
 	}
-	renderer.scene.damage = render.Scissor{Left: 10, Top: 5, Right: 18, Bottom: 11}
+	renderer.scene.Damage.Set(render.Scissor{Left: 10, Top: 5, Right: 18, Bottom: 11})
 	if err := renderer.present(); err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +334,7 @@ func TestCPUWindowComposesDamageInARoundedCorner(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := outPixel(renderer.out, 50, 40)
-	renderer.scene.damage = render.Scissor{Left: 0, Top: 0, Right: 11, Bottom: 11}
+	renderer.scene.Damage.Set(render.Scissor{Left: 0, Top: 0, Right: 11, Bottom: 11})
 	if err := renderer.present(); err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +376,7 @@ func BenchmarkCPUWindowFramePresent(b *testing.B) {
 	var calls []putCall
 	content := raster.NewCanvas(int(windowframe.ContentSize(width, margin)), int(windowframe.ContentSize(height, margin)))
 	renderer := &cpuWindowRenderer{
-		scene: &softScene{canvas: content, scale: 1, clear: scene.Color{Alpha: 1}, rects: []render.Rectangle{{
+		scene: &softScene{Canvas: content, Scale: 1, Clear: scene.Color{Alpha: 1}, Rects: []render.Rectangle{{
 			Kind:   scene.KindRectangle,
 			Bounds: scene.Rect{Width: float32(content.Width), Height: float32(content.Height)},
 			Color:  scene.Color{Red: 0.2, Green: 0.4, Blue: 0.8, Alpha: 1},
@@ -384,13 +385,13 @@ func BenchmarkCPUWindowFramePresent(b *testing.B) {
 		gc:  3, depth: 32, margin: margin, width: width, height: height, scale: 1, full: true,
 	}
 	renderer.out = raster.NewCanvas(width, height)
-	renderer.scene.damageAll()
+	renderer.scene.DamageAll()
 	renderer.present()
 	b.Run("full", func(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(width * height * 4)
 		for range b.N {
-			renderer.scene.damageAll()
+			renderer.scene.DamageAll()
 			renderer.full = true
 			if err := renderer.present(); err != nil {
 				b.Fatal(err)
@@ -403,10 +404,91 @@ func BenchmarkCPUWindowFramePresent(b *testing.B) {
 		b.SetBytes(int64((damage.Right - damage.Left) * (damage.Bottom - damage.Top) * 4))
 		for range b.N {
 			renderer.full = false
-			renderer.scene.damage = damage
+			renderer.scene.Damage.Set(damage)
 			if err := renderer.present(); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
+}
+
+// Two damaged rectangles far apart are painted and sent as two requests of
+// their own pixels, not as the box around both.
+func TestCPUWindowSendsDistantDamageSeparately(t *testing.T) {
+	canvas := raster.NewCanvas(64, 48)
+	var calls []putCall
+	renderer := testCPUWindow(canvas, &calls, true)
+	renderer.scene.Rects = []render.Rectangle{{Kind: scene.KindRectangle, Bounds: scene.Rect{Width: 64, Height: 48}, Color: scene.Color{Red: 1, Alpha: 1}}}
+	renderer.scene.DamageAll()
+	if err := renderer.present(); err != nil {
+		t.Fatal(err)
+	}
+	caret := render.Scissor{Left: 4, Top: 30, Right: 6, Bottom: 40}
+	clock := render.Scissor{Left: 50, Top: 2, Right: 62, Bottom: 8}
+	renderer.scene.Damage.Add(caret)
+	renderer.scene.Damage.Add(clock)
+	if err := renderer.present(); err != nil {
+		t.Fatal(err)
+	}
+	sent := calls[1:]
+	if len(sent) != 2 {
+		t.Fatalf("%d requests for two distant changes, want 2: %+v", len(sent), sent)
+	}
+	area := 0
+	for _, call := range sent {
+		area += int(call.width) * int(call.height)
+	}
+	if want := 2*10 + 12*6; area != want {
+		t.Fatalf("sent %d pixels for a caret and a clock, want %d", area, want)
+	}
+}
+
+// The packing buffer a narrow rectangle needed is given back once the window
+// has been idle, and nothing more is due after that.
+func TestCPUWindowTrimsThePackingBufferWhenIdle(t *testing.T) {
+	canvas := patternedCanvas(8, 6)
+	var calls []putCall
+	renderer := testCPUWindow(canvas, &calls, true)
+	if _, due := renderer.trimDeadline(); due {
+		t.Fatal("a renderer that packed nothing has a trim due")
+	}
+	before := time.Now()
+	if err := renderer.push(canvas, render.Scissor{Left: 2, Top: 1, Right: 6, Bottom: 4}); err != nil {
+		t.Fatal(err)
+	}
+	deadline, due := renderer.trimDeadline()
+	if !due || deadline.Before(before.Add(platform.IdleTrimDelay)) {
+		t.Fatalf("trim deadline %v (due %v), want %v after the push", deadline, due, platform.IdleTrimDelay)
+	}
+	renderer.trimIdle()
+	if renderer.scratch != nil {
+		t.Fatal("the packing buffer was kept after the idle trim")
+	}
+	if _, due := renderer.trimDeadline(); due {
+		t.Fatal("a trim is still due after the trim")
+	}
+}
+
+// An unmapped window gives back its canvases, and the next present paints and
+// sends the whole window as it was.
+func TestCPUWindowRepaintsAllAfterReleasingWhileUnmapped(t *testing.T) {
+	renderer, calls := framedCPUWindow(t)
+	if err := renderer.present(); err != nil {
+		t.Fatal(err)
+	}
+	want := append([]byte(nil), renderer.out.Pix...)
+	renderer.releaseUnmapped()
+	if renderer.scene.Canvas.Pix != nil || renderer.out.Pix != nil {
+		t.Fatal("an unmapped window kept its canvases")
+	}
+	if err := renderer.present(); err != nil {
+		t.Fatal(err)
+	}
+	last := (*calls)[len(*calls)-1]
+	if last.width != 100 || last.height != 80 {
+		t.Fatalf("the present after the release sent %dx%d, want the whole 100x80 window", last.width, last.height)
+	}
+	if !bytes.Equal(renderer.out.Pix, want) {
+		t.Fatal("the window drawn again differs from the window before the release")
+	}
 }

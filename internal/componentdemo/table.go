@@ -139,34 +139,37 @@ ui.Table(c, &m.table, ui.TableSpec{
     Source:  &bills,
 })
 ui.Text(c, "项目左对齐，状态居中，金额右对齐。").Muted()`},
-		{ID: "checked", Title: "勾选列", Description: "Checked 在最左加一列复选框，表头复选框全选或清空，部分勾选时为半选；勾选与选中行互不影响，列索引仍是 Columns 的。", Snippet: `// m.checked is a ui.Selection kept in the model: the rows ticked.
+		{ID: "checked", Title: "多选与勾选列", Description: "Selection 让用户选多行：Shift 加点击或方向键连选，Primary（macOS 为 Command）加点击增减，Primary+A 全选。Checkboxes 在最左加一列复选框，显示并修改同一个 Selection；表头复选框全选或清空，部分选中时为半选。列索引仍是 Columns 的。", Snippet: `// m.chosen is a ui.Selection kept in the model: the rows chosen.
+m.table.Selection = &m.chosen
 ui.Table(c, &m.table, ui.TableSpec{
-    Columns: m.columns,
-    Source:  &m.bills,
-    Checked: &m.checked,
+    Columns:    m.columns,
+    Source:     &m.bills,
+    Checkboxes: true,
 })
-if m.table.CheckedChanged() {
-    // the user ticked or unticked a row, or the header's checkbox
+if m.table.Changed() {
+    // the user chose rows: a click, Shift or Primary with a click, a checkbox, the keys
 }
-// m.checked.Has(row) says whether a row is ticked; m.checked.Len() how many.`, PageSnippet: `// m.checked is a ui.Selection kept in the model: the rows ticked.
+// m.chosen.Has(row) says whether a row is chosen; m.chosen.Len() how many.`, PageSnippet: `// m.chosen is a ui.Selection kept in the model: the rows chosen.
+m.table.Selection = &m.chosen
 ui.Table(c, &m.table, ui.TableSpec{
-    Columns: m.columns,
-    Source:  &m.bills,
-    Checked: &m.checked,
+    Columns:    m.columns,
+    Source:     &m.bills,
+    Checkboxes: true,
 })
-if m.table.CheckedChanged() {
-    // the user ticked or unticked a row, or the header's checkbox
+if m.table.Changed() {
+    // the user chose rows: a click, Shift or Primary with a click, a checkbox, the keys
 }
-// m.checked.Has(row) says whether a row is ticked; m.checked.Len() how many.`, PageSnippetZh: `// m.checked is a ui.Selection kept in the model: the rows ticked.
+// m.chosen.Has(row) says whether a row is chosen; m.chosen.Len() how many.`, PageSnippetZh: `// m.chosen is a ui.Selection kept in the model: the rows chosen.
+m.table.Selection = &m.chosen
 ui.Table(c, &m.table, ui.TableSpec{
-    Columns: m.columns,
-    Source:  &m.bills,
-    Checked: &m.checked,
+    Columns:    m.columns,
+    Source:     &m.bills,
+    Checkboxes: true,
 })
-if m.table.CheckedChanged() {
-    // the user ticked or unticked a row, or the header's checkbox
+if m.table.Changed() {
+    // the user chose rows: a click, Shift or Primary with a click, a checkbox, the keys
 }
-// m.checked.Has(row) says whether a row is ticked; m.checked.Len() how many.`},
+// m.chosen.Has(row) says whether a row is chosen; m.chosen.Len() how many.`},
 		{ID: "filter", Title: "列过滤按钮", Description: "Filterable 在表头末尾加漏斗按钮，Filtered 表示该列已过滤；按钮被按下时 FilterClicked 报告列，用 HeaderRect 定位应用自己的筛选菜单。", Snippet: `// m.columns has Filterable set on the Status column, and Filtered while its filter is on.
 table := ui.Table(c, &m.table, ui.TableSpec{Columns: m.columns, Source: &m.bills})
 if column, ok := table.FilterClicked(); ok {
@@ -286,8 +289,9 @@ func (state *State) paintTable(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Siz
 			spec.Columns = columns
 			demo.filterColumns = columns
 		}
+		demo.state.Selection = nil
 		if state.exampleID == "checked" {
-			spec.Checked = &demo.checked
+			demo.state.Selection, spec.Checkboxes = &demo.checked, true
 			spec.SelectAllLabel, spec.SelectRowLabel = state.Text("全选", "Select all rows"), state.Text("选择此行", "Select row")
 		}
 		table := ui.Table(c, &demo.state, spec)

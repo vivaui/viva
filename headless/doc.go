@@ -50,6 +50,13 @@
 //	node, ok := session.AccessByRole(gfx.RoleCheckbox, "Auto update")
 //	if !ok || !node.Checked { ... }
 //
+// PerformAccess makes the request a screen reader would (press, focus, increment, set a value
+// or a selection) through the handler a window's platform adapter calls, so a disabled control
+// or one behind a modal refuses it; LocateNode names the node by selector:
+//
+//	save, _ := session.LocateNode("button:Save")
+//	handled, err := session.PerformAccess(app.AccessRequest{Node: save.ID, Action: app.AccessPress})
+//
 // A session has no notification center: Notifications returns the ones the
 // application sent, in order, instead of showing them.
 //

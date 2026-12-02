@@ -427,6 +427,7 @@ func (w *gtkWindow) setKeyboard(focused bool) {
 		w.ime.setFocused(focused)
 	}
 	if focused {
+		w.g.windowSetUrgency(w.toplevel, 0)
 		if w.config.OnActivate != nil {
 			w.config.OnActivate()
 		}

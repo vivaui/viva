@@ -85,10 +85,15 @@ func (b Box) Clicked() bool {
 }
 
 // Hit makes the element's whole rectangle a pointer target named id, with the
-// accessibility label given, so a row or a card can be clicked or hovered.
+// accessibility label given, so a row or a card can be clicked or hovered. On a
+// Splitter it renames the divider, and the arrow keys of the focused divider
+// follow the new name.
 func (b Box) Hit(ID gfx.ID, Label string) Box {
 	n := b.N()
 	n.ID, n.Label = ID, Label
+	if n.Kind == kindSplitter {
+		WidgetsOf(b.f).splits[n.Aux].state.ID = ID
+	}
 	n.Flags = n.Flags&^flagLabelFor | flagHasHit
 	n.markAttr(attrHit)
 	return b

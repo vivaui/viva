@@ -404,6 +404,9 @@ const (
 	// RoleProgressBar is a read-only progress indicator: it reports a value
 	// between bounds while an operation runs, and activates nothing.
 	RoleProgressBar
+	// RoleColumnHeader is the header of a table's column that the user can
+	// press, to sort the rows by it: HitOptions.Sort says how they are sorted.
+	RoleColumnHeader
 )
 
 // roleNames are the names of the roles: what a selector or a printed tree calls
@@ -414,7 +417,7 @@ var roleNames = [...]string{
 	RoleTextField: "textfield", RoleSlider: "slider", RoleTerminal: "terminal", RoleGroup: "group",
 	RoleMenu: "menu", RoleMenubar: "menubar", RoleListBox: "listbox", RoleOption: "option",
 	RoleGrid: "grid", RoleGridCell: "gridcell", RoleHeading: "heading", RoleStatus: "status",
-	RoleSeparator: "separator", RoleProgressBar: "progressbar",
+	RoleSeparator: "separator", RoleProgressBar: "progressbar", RoleColumnHeader: "columnheader",
 }
 
 // String is the role's name as selectors and printed trees write it, such as
@@ -446,6 +449,17 @@ const (
 	LivePolite
 	// LiveAssertive announces a change at once.
 	LiveAssertive
+)
+
+// SortDirection is how the rows under a column header are ordered by it, for
+// assistive technology (aria-sort). The zero value is a column the rows are not
+// sorted by.
+type SortDirection uint8
+
+const (
+	SortNone SortDirection = iota
+	SortAscending
+	SortDescending
 )
 
 // ValueRange is the numeric value of a slider, a progress bar or a spinner:
@@ -482,6 +496,15 @@ const (
 	PointerCursorImage
 )
 
+// TextSelection describes text selected in a custom terminal. Bounds contains
+// one rectangle per visible selected row, in window logical pixels. A selection
+// entirely outside the viewport has no rectangles. Keep the snapshot immutable
+// and reuse it until the selection or its screen position changes.
+type TextSelection struct {
+	Text   string
+	Bounds []Rect
+}
+
 // HitOptions describes interaction and accessibility state without a dynamic
 // property bag. Zero values represent an enabled focusable button.
 type HitOptions struct {
@@ -499,6 +522,9 @@ type HitOptions struct {
 	// cursor, as with CursorImage.
 	CursorImageAt CursorImageFunc
 	Value         string
+	// TextSelection exposes a terminal's selected output independently of its
+	// native text input, which remains at the typing cursor for input methods.
+	TextSelection *TextSelection
 	Hint          string
 	Disabled      bool
 	// FocusableWhenDisabled keeps a disabled control in the Tab order and
@@ -514,6 +540,12 @@ type HitOptions struct {
 	// Mixed marks a checkbox in the indeterminate state (aria-checked="mixed").
 	Mixed    bool
 	Selected bool
+	// MultiSelectable marks a list whose items the user can choose several of
+	// at once (aria-multiselectable); with Canvas.ContainerWithOptions.
+	MultiSelectable bool
+	// Sort is how a column header orders the rows (aria-sort); with
+	// RoleColumnHeader.
+	Sort     SortDirection
 	Expanded bool
 	// Expandable marks a control that opens and closes something (a disclosure,
 	// an accordion trigger, a menu with a submenu), so assistive technology
@@ -633,8 +665,8 @@ type HitOptions struct {
 // that, CursorImageAt being a function.
 func (options HitOptions) IsZero() bool {
 	return options.Role == 0 && options.Cursor == 0 && options.CursorImage == nil && options.CursorImageAt == nil &&
-		options.Value == "" && options.Hint == "" && !options.Disabled && !options.FocusableWhenDisabled && !options.SecondaryWhenDisabled &&
-		!options.Checked && !options.Mixed && !options.Selected && !options.Expanded && !options.Expandable && !options.Multiline && !options.ReadOnly &&
+		options.Value == "" && options.TextSelection == nil && options.Hint == "" && !options.Disabled && !options.FocusableWhenDisabled && !options.SecondaryWhenDisabled &&
+		!options.Checked && !options.Mixed && !options.Selected && !options.MultiSelectable && options.Sort == SortNone && !options.Expanded && !options.Expandable && !options.Multiline && !options.ReadOnly &&
 		!options.Invalid && !options.Secure && options.Description == "" && options.Level == 0 && options.PosInSet == 0 && options.SetSize == 0 &&
 		options.Live == 0 && options.Range == (ValueRange{}) && !options.SkipFocus && !options.SkipTab && !options.Backdrop && !options.PassSecondary &&
 		!options.PassPrimary && !options.label && !options.Presentational && !options.Autofocus &&
@@ -687,7 +719,9 @@ type Hit struct {
 	CursorImageAt int32
 	// CursorImage is HitOptions.CursorImage.
 	CursorImage *CursorImage
-	Disabled    bool
+	// TextSelection is the terminal selection supplied in HitOptions.
+	TextSelection *TextSelection
+	Disabled      bool
 	// FocusableDisabled is HitOptions.FocusableWhenDisabled.
 	FocusableDisabled bool
 	// SecondaryWhenDisabled is HitOptions.SecondaryWhenDisabled.
@@ -695,7 +729,10 @@ type Hit struct {
 	Checked               bool
 	Mixed                 bool
 	Selected              bool
-	Expanded              bool
+	// MultiSelectable and Sort are the HitOptions fields of the same names.
+	MultiSelectable bool
+	Sort            SortDirection
+	Expanded        bool
 	// Expandable is HitOptions.Expandable.
 	Expandable bool
 	Multiline  bool
@@ -860,8 +897,9 @@ type Canvas struct {
 	// it. A menu row uses it to tell the menu's own padding from the world outside
 	// the menu.
 	onSurface bool
-	// titlebarLeading and titlebarTrailing are the window's TitlebarInsets.
-	titlebarLeading, titlebarTrailing float32
+	// titlebarLeading and titlebarTrailing are the window's TitlebarInsets, and
+	// titlebarHeight is the height of its strip (TitlebarHeight).
+	titlebarLeading, titlebarTrailing, titlebarHeight float32
 	// touched is set once a finger has touched the window.
 	touched bool
 	// prevHovered is the hit the pointer was on at the end of the previous
@@ -1746,7 +1784,9 @@ func (canvas *Canvas) TextOffsetAtStyle(value string, style TextStyle, x float32
 // color, weight and slant (TextRun.Italic). A terminal row is one such line,
 // however many colors it holds, so the number and order of labels stays stable
 // while its content changes. Bounds is the whole line; its width should be
-// columns*cellWidth.
+// columns*cellWidth. A glyph wider than its cell may reach a cell past either
+// end of the line; the picture has room for it, and only the canvas clip, when
+// there is one, cuts it.
 // runs must cover value (see TextRun); the canvas copies them, so the caller
 // may reuse the slice as soon as the call returns.
 func (canvas *Canvas) LabelRuns(value string, bounds Rect, style TextStyle, cellWidth float32, runs []TextRun) {
@@ -1853,6 +1893,7 @@ func (canvas *Canvas) HitWithOptions(id ID, bounds Rect, label string, options H
 	focusable := (!options.Disabled || options.FocusableWhenDisabled) && !options.SkipFocus && !options.Presentational
 	if options.Secure {
 		options.Value = ""
+		options.TextSelection = nil
 	}
 	// The text geometry lives beside the hit so that copying and comparing the
 	// hit list does not carry it. One declaration appends at most one entry, so a
@@ -1877,13 +1918,13 @@ func (canvas *Canvas) HitWithOptions(id ID, bounds Rect, label string, options H
 	}
 	canvas.hits = append(canvas.hits, Hit{
 		ID: id, Bounds: bounds, Label: label,
-		Value: options.Value, Hint: options.Hint,
+		Value: options.Value, Hint: options.Hint, TextSelection: options.TextSelection,
 		Scope: canvas.currentFocusScope(), Layer: canvas.currentLayer(), Role: role, Cursor: options.Cursor,
 		CursorImage: options.CursorImage, CursorImageAt: cursorAt,
 		Disabled: options.Disabled, FocusableDisabled: options.Disabled && options.FocusableWhenDisabled,
 		SecondaryWhenDisabled: options.Disabled && options.SecondaryWhenDisabled,
 		Checked:               options.Checked, Mixed: options.Mixed,
-		Selected: options.Selected, Expanded: options.Expanded, Expandable: options.Expandable || options.Expanded,
+		Selected: options.Selected, Sort: options.Sort, Expanded: options.Expanded, Expandable: options.Expandable || options.Expanded,
 		Multiline: options.Multiline, ReadOnly: options.ReadOnly, Invalid: options.Invalid, Secure: options.Secure,
 		Description: options.Description, Level: options.Level, PosInSet: options.PosInSet, SetSize: options.SetSize,
 		Live: options.Live, Range: options.Range,
@@ -1922,8 +1963,9 @@ func (canvas *Canvas) Container(bounds Rect, role Role, label string) {
 }
 
 // ContainerWithOptions is Container with the accessibility detail of a region:
-// the Level of a heading, the Live setting of a status area, a Description.
-// Other options have no meaning for a region that takes no press.
+// the Level of a heading, the Live setting of a status area, a Description, a
+// list whose items are MultiSelectable. Other options have no meaning for a region
+// that takes no press.
 func (canvas *Canvas) ContainerWithOptions(bounds Rect, role Role, label string, options HitOptions) {
 	if clip, clipped := canvas.clipSnapshot(); clipped {
 		bounds = intersectCanvasRect(bounds, clip)
@@ -1933,7 +1975,7 @@ func (canvas *Canvas) ContainerWithOptions(bounds Rect, role Role, label string,
 	}
 	canvas.hits = append(canvas.hits, Hit{
 		Bounds: bounds, Label: label, Scope: canvas.currentFocusScope(), Layer: canvas.currentLayer(),
-		Role: role, Container: true,
+		Role: role, Container: true, MultiSelectable: options.MultiSelectable,
 		Description: options.Description, Level: options.Level, PosInSet: options.PosInSet, SetSize: options.SetSize,
 		Live: options.Live, Range: options.Range,
 	})
@@ -2346,6 +2388,21 @@ func (canvas *Canvas) TitlebarInsets() (leading, trailing float32) {
 // before each paint.
 func (canvas *Canvas) SetTitlebarInsets(leading, trailing float32) {
 	canvas.titlebarLeading, canvas.titlebarTrailing = leading, trailing
+}
+
+// TitlebarHeight is the height in logical pixels of the strip the window buttons
+// cover the ends of: the custom titlebar's own height, zero for a window whose
+// titlebar is the system's and for one in full screen, where the buttons are not
+// shown. An overlay that anchors to the window's top edge starts under it, as a
+// sheet attaches below the titlebar.
+func (canvas *Canvas) TitlebarHeight() float32 {
+	return canvas.titlebarHeight
+}
+
+// SetTitlebarHeight records the window's TitlebarHeight; the runtime calls it
+// before each paint.
+func (canvas *Canvas) SetTitlebarHeight(height float32) {
+	canvas.titlebarHeight = height
 }
 
 // HoverCrossed reports whether pointer input reached a different hit since the

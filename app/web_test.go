@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -22,22 +23,22 @@ func TestNativeViewsReachThePlatformWhenTheyChange(t *testing.T) {
 		}
 	}}
 	painter := newTestPainter(t, &canvas, config)
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil || frame.NativeViews != nil {
 		t.Fatalf("with no view: %+v, %v", frame.NativeViews, err)
 	}
 	declare = true
-	if frame, err = painter.repaint(); err != nil {
+	if frame, err = painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if len(frame.NativeViews) != 1 || frame.NativeViews[0].ID != 4 || frame.NativeViews[0].Bounds.Width != 140 {
 		t.Fatalf("declared view = %+v, want id 4 cut to the clip", frame.NativeViews)
 	}
-	if frame, err = painter.repaint(); err != nil || frame.NativeViews != nil {
+	if frame, err = painter.repaint(frametrace.Invalidate); err != nil || frame.NativeViews != nil {
 		t.Fatalf("an unchanged view was sent again: %+v, %v", frame.NativeViews, err)
 	}
 	declare = false
-	if frame, err = painter.repaint(); err != nil {
+	if frame, err = painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if frame.NativeViews == nil || len(frame.NativeViews) != 0 {

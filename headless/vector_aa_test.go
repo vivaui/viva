@@ -17,7 +17,7 @@ func TestVectorCoverageAtDeviceScales(t *testing.T) {
 	if !rendererAvailable {
 		t.Skip("native screenshots need the platform headless renderer")
 	}
-	r := newRenderer()
+	r := newRenderer(app.Config{})
 	defer r.close()
 	for _, scale := range []float64{1, 1.1, 1.25, 1.3, 1.5, 1.75, 2, 2.5, 3, 1.25} {
 		t.Run(fmt.Sprintf("%gx", scale), func(t *testing.T) {
@@ -111,7 +111,7 @@ func TestVectorStrokeQuadCoverageIsUniform(t *testing.T) {
 	if !rendererAvailable {
 		t.Skip("native screenshots need the platform headless renderer")
 	}
-	r := newRenderer()
+	r := newRenderer(app.Config{})
 	defer r.close()
 	for _, scale := range []float64{1, 1.25, 1.5, 2} {
 		for _, width := range []float64{1, 1.25, 2, 3} {
@@ -166,7 +166,7 @@ func TestVectorClippedStrokeCoverage(t *testing.T) {
 	if !rendererAvailable {
 		t.Skip("native screenshots need the platform headless renderer")
 	}
-	renderer := newRenderer()
+	renderer := newRenderer(app.Config{})
 	defer renderer.close()
 	icon := gfx.Icon{
 		ViewBox: 32, Stroke: 1, Cap: gfx.CapButt,

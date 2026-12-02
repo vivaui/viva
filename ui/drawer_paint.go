@@ -22,7 +22,7 @@ func drawerDeclComponent(spec *DrawerDecl, Surface *gfx.Canvas, Palette Theme, b
 	drawer := components.BeginDrawer(Surface, Palette, bounds, components.DrawerOptions{
 		Layer: layer, Scope: spec.GetScope(), DismissID: spec.GetDismiss(), CloseID: spec.GetClose(),
 		Side: drawerSideComponent(spec.Side), ContentExtent: spec.Size, InitialFocusID: spec.InitialFocus,
-		HandleID: spec.GetHandle(), Offset: spec.GetOffset(),
+		HandleID: spec.GetHandle(), Offset: spec.GetOffset(), HeaderInset: titlebarHeight(Surface),
 	})
 	if spec.Swipe {
 		drawer = drawer.WithHandle()
@@ -54,10 +54,19 @@ func drawerComponent(spec *DrawerDeclaration, surface *gfx.Canvas, palette Theme
 	drawer := components.BeginDrawer(surface, palette, bounds, components.DrawerOptions{
 		Layer: layer, Scope: spec.GetScope(), DismissID: spec.GetDismiss(), CloseID: spec.GetClose(),
 		Side: drawerSideComponent(spec.Side), ContentExtent: spec.Size, InitialFocusID: spec.InitialFocus,
-		HandleID: spec.GetHandle(), Offset: spec.GetOffset(),
+		HandleID: spec.GetHandle(), Offset: spec.GetOffset(), HeaderInset: titlebarHeight(surface),
 	})
 	if spec.Swipe {
 		drawer = drawer.WithHandle()
 	}
 	return drawer
+}
+
+// titlebarHeight is the strip a drawer's header keeps clear of: the window
+// buttons' strip of a custom-titlebar window, zero without one.
+func titlebarHeight(canvas *gfx.Canvas) float32 {
+	if canvas == nil {
+		return 0
+	}
+	return canvas.TitlebarHeight()
 }

@@ -62,12 +62,12 @@ func nativeOpenFiles(options OpenFileOptions) ([]string, error) {
 	return paths, err
 }
 
-func nativeOpenDirectory(options OpenDirectoryOptions) (string, error) {
-	path, canceled, err := windowsplatform.OpenDirectory(windowsplatform.OpenDirectoryOptions{Title: options.Title, InitialDirectory: options.InitialDirectory})
+func nativeOpenDirectories(options OpenDirectoryOptions, multiple bool) ([]string, error) {
+	paths, canceled, err := windowsplatform.OpenDirectories(windowsplatform.OpenDirectoryOptions{Title: options.Title, InitialDirectory: options.InitialDirectory}, multiple)
 	if canceled {
-		return "", ErrCanceled
+		return nil, ErrCanceled
 	}
-	return path, err
+	return paths, err
 }
 func nativeSaveFile(options SaveFileOptions) (string, error) {
 	filters := make([]windowsplatform.FileFilter, len(options.Filters))

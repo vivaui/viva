@@ -36,7 +36,7 @@ func benchmarkDraw(b *testing.B, scale float32, damaged bool) {
 	params := Params{Scale: scale, Clear: scene.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}}
 	if damaged {
 		// The line a text field redraws as the user types.
-		params.Damage = render.Scissor{Left: int(260 * scale), Top: int(300 * scale), Right: int(460 * scale), Bottom: int(332 * scale)}
+		params.Damage = []render.Scissor{{Left: int(260 * scale), Top: int(300 * scale), Right: int(460 * scale), Bottom: int(332 * scale)}}
 	}
 	var r Rasterizer
 	r.Draw(canvas, params, rects, nil) // warm the scratch lists
@@ -51,6 +51,39 @@ func benchmarkDraw(b *testing.B, scale float32, damaged bool) {
 func BenchmarkDrawWindow(b *testing.B)           { benchmarkDraw(b, 1, false) }
 func BenchmarkDrawWindow150Percent(b *testing.B) { benchmarkDraw(b, 1.5, false) }
 func BenchmarkDrawTypingLine(b *testing.B)       { benchmarkDraw(b, 1, true) }
+
+// BenchmarkDrawTwoDistantChanges draws a frame in which a caret in the content and a clock in the
+// top corner changed: as a region of two rectangles, and as the one box around both that a single
+// damage rectangle would repaint.
+func BenchmarkDrawTwoDistantChanges(b *testing.B) {
+	const width, height = 1280, 800
+	caret := render.Scissor{Left: 300, Top: 500, Right: 302, Bottom: 518}
+	clock := render.Scissor{Left: 1180, Top: 4, Right: 1270, Bottom: 22}
+	var region Region
+	region.Add(caret)
+	region.Add(clock)
+	for _, run := range []struct {
+		name   string
+		damage []render.Scissor
+	}{
+		{"region", region.Rects()},
+		{"bounds", []render.Scissor{region.Bounds()}},
+	} {
+		b.Run(run.name, func(b *testing.B) {
+			canvas := NewCanvas(width, height)
+			rects := uiScene(width, height)
+			params := Params{Scale: 1, Clear: scene.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}}
+			var r Rasterizer
+			r.Draw(canvas, params, rects, nil)
+			params.Damage = run.damage
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				r.Draw(canvas, params, rects, nil)
+			}
+		})
+	}
+}
 
 func TestSteadyFramesAllocateNothing(t *testing.T) {
 	canvas := NewCanvas(640, 400)

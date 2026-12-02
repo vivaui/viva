@@ -103,7 +103,7 @@ func listen(address string) (net.Listener, error) {
 // send hands args to the copy listening on the socket. A socket that nobody
 // listens on is the stale file of a process that died, and the caller replaces
 // it after errNobody.
-func send(address string, args []string) error {
+func send(address string, args []string, _ bool) error {
 	conn, err := net.DialTimeout("unix", address, ioDeadline)
 	if err != nil {
 		return fmt.Errorf("%w: %v", errNobody, err)

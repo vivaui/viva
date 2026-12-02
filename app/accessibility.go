@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/input"
 	"github.com/vivaui/viva/internal/interaction"
 	"github.com/vivaui/viva/internal/platform"
@@ -21,15 +22,19 @@ func (painter *painter) accessibilityHandler(config *Config) platform.Accessibil
 }
 
 // accessibleHit finds the control a request names. Labels share their control's
-// ID and are not controls, and a region declared by Container has no ID.
+// ID and are not controls, a region declared by Container has no ID, and a
+// control behind an open modal is not there for assistive technology.
 func (painter *painter) accessibleHit(id gfx.ID) (gfx.Hit, bool) {
-	return interaction.Control(painter.canvas.Hits(), id)
+	return interaction.Control(painter.canvas.Hits(), painter.canvas.TrappedFocusScope(), id)
 }
 
 // accessibilityRequest carries out one request the way the keyboard or the
 // mouse would, through the same paths, so a control cannot tell assistive
 // technology from a person.
 func (painter *painter) accessibilityRequest(request platform.AccessibilityRequest, present func(platform.Frame) error) (bool, error) {
+	if painter.trace != nil {
+		painter.trace.Event(frametrace.Accessibility, "")
+	}
 	hit, ok := painter.accessibleHit(request.Node)
 	if !ok || (hit.Disabled && !(request.Action == platform.AccessibilityFocus && hit.FocusableDisabled)) {
 		return false, nil
@@ -154,7 +159,7 @@ func (painter *painter) editText(hit gfx.Hit, request platform.AccessibilityRequ
 }
 
 func (painter *painter) presentRepaint(present func(platform.Frame) error) error {
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Accessibility)
 	if err != nil {
 		return err
 	}

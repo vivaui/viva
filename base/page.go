@@ -39,6 +39,7 @@ import (
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/window"
 )
 
@@ -361,20 +362,22 @@ type Page struct {
 	pointerRoute  func(*Page, gfx.PointerEvent) (gfx.EventResult, bool)
 	areaKey       func(*Field, gfx.KeyEvent) gfx.EventResult
 	shortcutRoute func(*Page, gfx.KeyEvent) (gfx.EventResult, bool)
-	menuRoute     func(*Page, gfx.KeyEvent) (gfx.EventResult, bool)
-	roveRoute     func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) // arrow keys in a Choice or Tabs
-	groupRoute    func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) // arrow keys in a FocusGroup
-	sliderRoute   func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) // the keys of a Slider
-	splitRoute    func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) // the keys of a Splitter
-	tableKeyRoute func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) // moves the selection of a Table
-	selectRoute   func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) // opens and moves the list of a Select
-	comboRoute    func(*Page, gfx.KeyEvent) (gfx.EventResult, bool)
-	treeRoute     func(*Page, gfx.KeyEvent) (gfx.EventResult, bool)
-	listRoute     func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) // moves and chooses rows of a List
-	wheelXRoute   func(*Page, gfx.ScrollEvent) (moved, only bool)   // the sideways wheel of a List with RowWidth
-	typeRoute     func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) // a Tree's typeahead, from OnShortcut
-	wheelRoute    func(*Page, gfx.ScrollEvent) (gfx.EventResult, bool)
-	textRoute     func(*Page, gfx.ID) *window.TextInput
+	// pointerShortcutRoute is set by the first mouse button's Shortcut.
+	pointerShortcutRoute func(*Page, gfx.PointerEvent) (gfx.EventResult, bool)
+	menuRoute            func(*Page, gfx.KeyEvent) (gfx.EventResult, bool)
+	roveRoute            func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) // arrow keys in a Choice or Tabs
+	groupRoute           func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) // arrow keys in a FocusGroup
+	sliderRoute          func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) // the keys of a Slider
+	splitRoute           func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) // the keys of a Splitter
+	tableKeyRoute        func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) // moves the selection of a Table
+	selectRoute          func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) // opens and moves the list of a Select
+	comboRoute           func(*Page, gfx.KeyEvent) (gfx.EventResult, bool)
+	treeRoute            func(*Page, gfx.KeyEvent) (gfx.EventResult, bool)
+	listRoute            func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) // moves and chooses rows of a List
+	wheelXRoute          func(*Page, gfx.ScrollEvent) (moved, only bool)   // the sideways wheel of a List with RowWidth
+	typeRoute            func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) // a Tree's typeahead, from OnShortcut
+	wheelRoute           func(*Page, gfx.ScrollEvent) (gfx.EventResult, bool)
+	textRoute            func(*Page, gfx.ID) *window.TextInput
 }
 
 // protoNode is a container of the frame: where it is named (in the container at
@@ -635,6 +638,8 @@ func (p *Page) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	var result gfx.EventResult
 	if done, ok := p.dropPointer(event); ok {
 		result = done
+	} else if done, ok := p.routePointerShortcut(event); ok {
+		result = done
 	} else if p.pointerRoute != nil {
 		if routed, ok := p.pointerRoute(p, event); ok {
 			result = routed
@@ -647,6 +652,15 @@ func (p *Page) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	result.Repaint = result.Repaint || entered || textChanged ||
 		text.Text != "" && (event.Kind == gfx.PointerDown || event.Kind == gfx.PointerUp)
 	return result
+}
+
+// routePointerShortcut gives a press of a mouse button to the Shortcut it makes,
+// before the element under the pointer has it.
+func (p *Page) routePointerShortcut(event gfx.PointerEvent) (gfx.EventResult, bool) {
+	if p.pointerShortcutRoute == nil {
+		return gfx.EventResult{}, false
+	}
+	return p.pointerShortcutRoute(p, event)
 }
 
 // hoverPlaceAt names the innermost scroll area or self-scrolling table under a
@@ -834,6 +848,7 @@ func (p *Page) Draw(Surface *gfx.Canvas, bounds Rect, View func(C)) {
 		if !p.retry || try > 0 || !Surface.Rewind(start) {
 			break
 		}
+		frametrace.Retry()
 	}
 	p.retry = false
 	p.settleHeld()

@@ -7,6 +7,7 @@
 #include <math.h>
 
 // The callbacks native.m reports to Go; this test listens to none of them.
+void vivaTextOverlayChanged(uintptr_t callback_handle, void *view) {}
 void vivaPointerEvent(uintptr_t handle, void *view, int kind, int button, int modifiers, int clickCount, double x, double y, double screenX, double screenY) {}
 #include "window_test_callbacks.h"
 

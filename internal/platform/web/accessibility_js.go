@@ -202,6 +202,13 @@ func applyAccessibilityDescription(node *accessibilityDOMNode, description acces
 	if initial || before.SetSize != description.SetSize {
 		setNumberAttribute(node.element, "aria-setsize", float64(description.SetSize), description.SetSize > 0)
 	}
+	if initial || before.Sort != description.Sort {
+		setOptionalAttribute(node.element, "aria-sort", description.Sort)
+	}
+	if initial || before.Role != description.Role || before.MultiSelectable != description.MultiSelectable {
+		supported := description.Role == "listbox" || description.Role == "grid"
+		setBooleanState(node.element, "aria-multiselectable", description.MultiSelectable, supported && description.MultiSelectable)
+	}
 	if initial || before.Live != description.Live {
 		setOptionalAttribute(node.element, "aria-live", description.Live)
 	}
@@ -285,7 +292,9 @@ func applySelectionStates(element js.Value, description accessibilityDescription
 		setBooleanState(element, "aria-pressed", false, false)
 		setBooleanState(element, "aria-selected", false, false)
 		setBooleanState(element, "aria-current", false, false)
-	case "tab":
+	case "tab", "option", "gridcell":
+		// An item chosen among its siblings says so with aria-selected, which
+		// a list that chooses several reads for each of its options.
 		setBooleanState(element, "aria-selected", description.Selected, true)
 		setBooleanState(element, "aria-pressed", false, false)
 		setBooleanState(element, "aria-checked", false, false)

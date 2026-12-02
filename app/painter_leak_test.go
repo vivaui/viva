@@ -5,6 +5,7 @@ import (
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 )
 
 // Showing a busy page and then an empty one must give back what the page held: the
@@ -28,7 +29,7 @@ func TestAPageThatIsRemovedLeavesNothingRetained(t *testing.T) {
 	settle := func(count int) {
 		t.Helper()
 		rowCount = count
-		if _, err := painter.repaint(); err != nil {
+		if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -67,7 +68,7 @@ func TestALargePageThenASmallOneReleasesSlots(t *testing.T) {
 	settle := func(count int) {
 		t.Helper()
 		rowCount = count
-		if _, err := painter.repaint(); err != nil {
+		if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -27,7 +27,13 @@ func staticWindow(t *testing.T) uintptr {
 // as a recovery from a lost one does, and checks that what it holds in memory is
 // uploaded again: the rectangles to a new buffer, the labels as they are drawn.
 func TestRendererMakesItsDeviceAgain(t *testing.T) {
-	var drawn renderer
+	t.Run("default", func(t *testing.T) { checkDeviceRecovery(t, false) })
+	t.Run("low-memory", func(t *testing.T) { checkDeviceRecovery(t, true) })
+}
+
+func checkDeviceRecovery(t *testing.T, lowMemory bool) {
+	t.Helper()
+	drawn := renderer{lowMemoryUploads: lowMemory}
 	if err := drawn.initialize(staticWindow(t), platform.Color{Alpha: 1}); err != nil {
 		t.Skipf("no graphics device: %v", err)
 	}
@@ -53,6 +59,9 @@ func TestRendererMakesItsDeviceAgain(t *testing.T) {
 		}
 		if drawn.capacity != len(rectangles) || drawn.buffer == 0 || drawn.view == 0 {
 			t.Fatalf("the rectangles were not uploaded again: capacity %d", drawn.capacity)
+		}
+		if got := drawn.upload != 0; got != lowMemory {
+			t.Fatalf("recover(software %v) recreated a dedicated upload buffer = %v, want %v", software, got, lowMemory)
 		}
 		if drawn.labels[0].view != 0 || drawn.labels[0].label.Value != "Viva" {
 			t.Fatal("a label kept a texture of the old device, or lost its text")

@@ -938,11 +938,7 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
         if (textureLeft > 0) {
             CGContextTranslateCTM(context, -(CGFloat)textureLeft / widthScale, 0);
         }
-        if (_runCount > 0) {
-            [self drawRunsInContext:context pixelScale:pixelScale];
-        } else {
-            [self drawLineInContext:context pixelScale:pixelScale];
-        }
+        [self drawInContext:context pixelScale:pixelScale];
         MTLTextureDescriptor *descriptor = [MTLTextureDescriptor
             texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
                                          width:pixelWidth
@@ -988,6 +984,16 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
     _windowRight = windowRight;
     _windowPixelScale = widthScale;
     return YES;
+}
+
+// drawInContext draws the label's picture at the pixel scale: a fixed-pitch
+// line's runs, or an ordinary label's one line.
+- (void)drawInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale {
+    if (_runCount > 0) {
+        [self drawRunsInContext:context pixelScale:pixelScale];
+    } else {
+        [self drawLineInContext:context pixelScale:pixelScale];
+    }
 }
 
 // drawLineInContext draws an ordinary label: one line in one font and color,
@@ -1307,6 +1313,51 @@ int viva_update_label_layers(
     free(source);
     *updated = replacement;
     return 0;
+}
+
+// viva_label_bitmap draws the device columns [skip, skip+width) of a label the
+// way rebuildWithDevice draws a texture, into a caller's premultiplied BGRA
+// buffer: the CPU renderer's picture of the label without a Metal device.
+int viva_label_bitmap(
+    const viva_text_label *config,
+    double scale,
+    size_t skip,
+    size_t width,
+    size_t height,
+    unsigned char *pixels
+) {
+    if (config == NULL || pixels == NULL || !(scale > 0) || width < 1 || height < 1 ||
+        width > 16384 || height > 16384 || width > SIZE_MAX / 4 || height > SIZE_MAX / (width * 4)) {
+        return 1;
+    }
+    @autoreleasepool {
+        VivaTextLayer *layer = [[VivaTextLayer alloc] initWithConfig:*config];
+        if (layer == nil) {
+            return 2;
+        }
+        CGFloat pixelScale = MAX(1.0, ceil(scale));
+        CGFloat widthScale = [layer rasterWidthScale:scale];
+        memset(pixels, 0, width * height * 4);
+        CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+        CGContextRef context = CGBitmapContextCreate(
+            pixels, width, height, 8, width * 4, colorSpace,
+            kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little
+        );
+        CGColorSpaceRelease(colorSpace);
+        if (context == NULL) {
+            [layer release];
+            return 1;
+        }
+        viva_prepare_text_context(context, pixelScale);
+        CGContextScaleCTM(context, widthScale / pixelScale, 1);
+        if (skip > 0) {
+            CGContextTranslateCTM(context, -(CGFloat)skip / widthScale, 0);
+        }
+        [layer drawInContext:context pixelScale:pixelScale];
+        CGContextRelease(context);
+        [layer release];
+        return 0;
+    }
 }
 
 // viva_label_box_quad writes the four corners of an axis-aligned box in the

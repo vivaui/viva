@@ -362,6 +362,12 @@ func TestDriverInterceptsOpenDirectory(t *testing.T) {
 			t.Fatalf("queued OpenDirectory = %q, %v; want %q", path, err, want)
 		}
 	}
+	if err := driver.QueueOpenDirectories([]string{"/tmp/first", "/tmp/second"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenDirectory(OpenDirectoryOptions{}); err == nil {
+		t.Fatal("single-directory picker accepted multiple paths")
+	}
 }
 
 func BenchmarkDriverOpenDirectory(b *testing.B) {

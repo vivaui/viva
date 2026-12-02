@@ -1,6 +1,7 @@
 package windows
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -137,6 +138,9 @@ type renderer struct {
 	rectangleVertex, rectangleFragment, textVertex, textFragment uintptr
 	buffer, view, constants, blend, textBlend, raster, sampler   uintptr
 	direct                                                       *directRasterizer
+	upload                                                       uintptr
+	uploadCapacity                                               int
+	lowMemoryUploads                                             bool
 	instances                                                    []rectangleInstance
 	rectangleClips                                               []render.Rectangle // only Layer, Clipped and Clip are kept
 	rectangleBatches                                             []render.Batch
@@ -277,7 +281,7 @@ func (renderer *renderer) createDeviceAndResources(software bool) error {
 			release(&renderer.swap)
 			continue
 		}
-		err := renderer.createResources()
+		err := renderer.createResourcesWithFallback()
 		if err == nil {
 			renderer.describeDevice()
 		}
@@ -335,7 +339,12 @@ func (renderer *renderer) createResources() error {
 		}
 	}
 	buffer := bufferDesc{Bytes: uint32(unsafe.Sizeof(frameConstants{})), Bind: 4}
+	buffer.Usage, buffer.CPU = renderer.mutableResourceUsage()
 	if err := hresult(comCall3(renderer.device, 3, uintptr(unsafe.Pointer(&buffer)), 0, uintptr(unsafe.Pointer(&renderer.constants)))); err != nil {
+		err = fmt.Errorf("create frame constants: %w", err)
+		if renderer.lowMemoryUploads {
+			return lowMemoryUploadError(err)
+		}
 		return err
 	}
 	blending := blendDesc{}
@@ -366,6 +375,25 @@ func (renderer *renderer) createResources() error {
 	}
 	renderer.publishAdapterLUID()
 	return nil
+}
+
+// createResourcesWithFallback retries pipeline creation with default uploads
+// when a device accepts the requested shaders but rejects a dynamic resource.
+// The device-loss path remains responsible for recreating a removed device.
+func (renderer *renderer) createResourcesWithFallback() error {
+	err := renderer.createResources()
+	if err == nil || !errors.Is(err, errLowMemoryUpload) || renderer.deviceLost() {
+		return err
+	}
+	renderer.lowMemoryUploads = false
+	renderer.releasePipelineResources()
+	return renderer.createResources()
+}
+
+func (renderer *renderer) releasePipelineResources() {
+	for _, object := range [...]*uintptr{&renderer.device1, &renderer.constants, &renderer.blend, &renderer.textBlend, &renderer.raster, &renderer.sampler, &renderer.rectangleVertex, &renderer.rectangleFragment, &renderer.textVertex, &renderer.textFragment} {
+		release(object)
+	}
 }
 
 // storeRectangles copies the changed instances and their layer and clip, then
@@ -434,6 +462,17 @@ func (renderer *renderer) storeRectangles(frame platform.Frame) (first, count in
 }
 
 func (renderer *renderer) apply(frame platform.Frame) error {
+	err := renderer.applyOnce(frame)
+	if err == nil || !errors.Is(err, errLowMemoryUpload) || renderer.deviceLost() {
+		return err
+	}
+	if err := renderer.disableLowMemoryUploads(); err != nil {
+		return err
+	}
+	return renderer.applyOnce(frame)
+}
+
+func (renderer *renderer) applyOnce(frame platform.Frame) error {
 	compositingChanged := false
 	update := frame.Update
 	if !update.Empty() {
@@ -449,8 +488,9 @@ func (renderer *renderer) apply(frame platform.Frame) error {
 			first, count = 0, len(renderer.instances)
 		}
 		if count > 0 {
-			region := box{Left: uint32(first * rectangleInstanceBytes), Right: uint32((first + count) * rectangleInstanceBytes), Bottom: 1, Back: 1}
-			comCall6(renderer.context, 48, renderer.buffer, 0, uintptr(unsafe.Pointer(&region)), uintptr(unsafe.Pointer(&renderer.instances[first])), 0, 0)
+			if err := renderer.uploadInstances(first, count); err != nil {
+				return err
+			}
 		}
 	}
 	if frame.TextLabels != nil {
@@ -636,6 +676,17 @@ func swapChainResize(bufferWidth, bufferHeight, width, height int, hasTarget, he
 // compositing batch onto it. The window's present and the offscreen render
 // share it, so a screenshot is made of the pixels the window would show.
 func (renderer *renderer) draw(width, height int, scale float32) error {
+	err := renderer.drawOnce(width, height, scale)
+	if err == nil || !errors.Is(err, errLowMemoryUpload) || renderer.deviceLost() {
+		return err
+	}
+	if err := renderer.disableLowMemoryUploads(); err != nil {
+		return err
+	}
+	return renderer.drawOnce(width, height, scale)
+}
+
+func (renderer *renderer) drawOnce(width, height int, scale float32) error {
 	renderer.frameNumber++
 	defer func() {
 		renderer.releaseShared()
@@ -669,7 +720,9 @@ func (renderer *renderer) draw(width, height int, scale float32) error {
 	comCall1(renderer.context, 24, 4)
 	frame := &scratch.frame
 	*frame = frameConstants{Width: float32(width) / scale, Height: float32(height) / scale, PixelSize: 1 / scale}
-	comCall6(renderer.context, 48, renderer.constants, 0, 0, uintptr(unsafe.Pointer(frame)), 0, 0)
+	if err := renderer.writeFrame(frame); err != nil {
+		return err
+	}
 	comCall3(renderer.context, 7, 0, 1, uintptr(unsafe.Pointer(&renderer.constants)))  // the vertex shaders
 	comCall3(renderer.context, 16, 0, 1, uintptr(unsafe.Pointer(&renderer.constants))) // the text pixel shader
 	boundKind := compositingBatchKind(0)
@@ -694,7 +747,9 @@ func (renderer *renderer) draw(width, height int, scale float32) error {
 				current = scissor
 			}
 			frame.InstanceOffset = uint32(batch.First)
-			comCall6(renderer.context, 48, renderer.constants, 0, 0, uintptr(unsafe.Pointer(frame)), 0, 0)
+			if err := renderer.writeFrame(frame); err != nil {
+				return err
+			}
 			comCall4(renderer.context, 21, 6, uintptr(batch.Count), 0, uintptr(batch.First))
 		case compositeText:
 			if boundKind != compositeText {
@@ -708,7 +763,9 @@ func (renderer *renderer) draw(width, height int, scale float32) error {
 				index := renderer.labelOrder[labelOffset]
 				label := &renderer.labels[index]
 				if label.label.TextureID != 0 {
-					renderer.drawSharedTexture(label, scale, width, height, frame, &current)
+					if err := renderer.drawSharedTexture(label, scale, width, height, frame, &current); err != nil {
+						return err
+					}
 					continue
 				}
 				if label.label.Width <= 0 || label.label.Height <= 0 || label.label.Value == "" && len(label.label.Bitmap) == 0 {
@@ -744,7 +801,9 @@ func (renderer *renderer) draw(width, height int, scale float32) error {
 				}
 				comCall3(renderer.context, 8, 1, 1, uintptr(unsafe.Pointer(&label.view)))
 				if len(label.spans) == 0 {
-					comCall6(renderer.context, 48, renderer.constants, 0, 0, uintptr(unsafe.Pointer(frame)), 0, 0)
+					if err := renderer.writeFrame(frame); err != nil {
+						return err
+					}
 					if scissor != current {
 						renderer.setScissor(scissor)
 						current = scissor
@@ -763,7 +822,9 @@ func (renderer *renderer) draw(width, height int, scale float32) error {
 						continue
 					}
 					frame.TextColor = [4]float32{span.color.R, span.color.G, span.color.B, span.color.A}
-					comCall6(renderer.context, 48, renderer.constants, 0, 0, uintptr(unsafe.Pointer(frame)), 0, 0)
+					if err := renderer.writeFrame(frame); err != nil {
+						return err
+					}
 					if cut != current {
 						renderer.setScissor(cut)
 						current = cut
@@ -781,6 +842,8 @@ func (renderer *renderer) draw(width, height int, scale float32) error {
 
 // drawScratch holds what draw hands Direct3D by address; see draw.
 type drawScratch struct {
+	mapped   resourceData
+	copyBox  box
 	clear    [4]float32
 	viewport viewport
 	scissor  scissorRect
@@ -837,6 +900,8 @@ func (renderer *renderer) releaseDevice() {
 	renderer.capacity, renderer.width, renderer.height = 0, 0, 0
 	renderer.bufferWidth, renderer.bufferHeight = 0, 0
 	renderer.releaseComposition()
+	release(&renderer.upload)
+	renderer.uploadCapacity = 0
 	for _, object := range [...]*uintptr{&renderer.target, &renderer.swap, &renderer.view, &renderer.buffer, &renderer.constants, &renderer.blend, &renderer.textBlend, &renderer.raster, &renderer.sampler, &renderer.rectangleVertex, &renderer.rectangleFragment, &renderer.textVertex, &renderer.textFragment, &renderer.context, &renderer.device} {
 		release(object)
 	}

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -19,7 +20,7 @@ func TestFrameTimerMeasuresFromTheFrameStart(t *testing.T) {
 	frames.setInterval(20 * time.Millisecond)
 	frames.redrawing() // the frame starts at start
 	now = start.Add(15 * time.Millisecond)
-	frames.request(0)
+	frames.request(0, frametrace.Animation)
 	want := start.Add(20 * time.Millisecond)
 	if !frames.due.Equal(want) {
 		t.Fatalf("due = %v, want the frame start + 20ms, %v", frames.due, want)
@@ -38,7 +39,7 @@ func TestFrameTimerWithPresentPacedInterval(t *testing.T) {
 	frames.now = func() time.Time { return now }
 	frames.setInterval(0)
 	frames.redrawing()
-	frames.request(0)
+	frames.request(0, frametrace.Animation)
 	if frames.armed.Load() {
 		t.Fatal("a present-paced frame asked for its successor before presenting")
 	}
@@ -62,7 +63,7 @@ func TestFrameTimerArmsOutsideAFrame(t *testing.T) {
 	start := time.Unix(300, 0)
 	frames.now = func() time.Time { return start }
 	frames.setInterval(0)
-	frames.request(0)
+	frames.request(0, frametrace.Animation)
 	if want := start.Add(minFrameInterval); !frames.due.Equal(want) {
 		t.Fatalf("due = %v, want %v", frames.due, want)
 	}
@@ -91,8 +92,8 @@ func TestFrameTimerDelayedRequestWaitsFromThePresent(t *testing.T) {
 	frames.now = func() time.Time { return start }
 	frames.setInterval(0)
 	frames.redrawing()
-	frames.request(125 * time.Millisecond)
-	frames.request(0)
+	frames.request(125*time.Millisecond, frametrace.Animation)
+	frames.request(0, frametrace.Animation)
 	frames.presented()
 	if want := start.Add(minFrameInterval); !frames.due.Equal(want) {
 		t.Fatalf("due = %v, want the soonest request, %v", frames.due, want)
@@ -103,7 +104,7 @@ func TestFrameTimerDelayedRequestWaitsFromThePresent(t *testing.T) {
 	frames.now = func() time.Time { return start }
 	frames.setInterval(0)
 	frames.redrawing()
-	frames.request(125 * time.Millisecond)
+	frames.request(125*time.Millisecond, frametrace.Animation)
 	frames.presented()
 	if want := start.Add(125 * time.Millisecond); !frames.due.Equal(want) {
 		t.Fatalf("due = %v, want the delayed request from the present, %v", frames.due, want)
@@ -121,7 +122,7 @@ func TestFrameTimerWithDisplayIntervalArmsWhilePainting(t *testing.T) {
 	frames.setInterval(20 * time.Millisecond)
 	frames.redrawing()
 	now = start.Add(5 * time.Millisecond)
-	frames.request(0)
+	frames.request(0, frametrace.Animation)
 	if want := start.Add(20 * time.Millisecond); !frames.due.Equal(want) {
 		t.Fatalf("due = %v, want the frame start + 20ms, %v", frames.due, want)
 	}
@@ -138,7 +139,7 @@ func BenchmarkFramePresentedFrame(b *testing.B) {
 	b.ReportAllocs()
 	for range b.N {
 		frames.redrawing()
-		frames.request(0)
+		frames.request(0, frametrace.Animation)
 		now = now.Add(time.Millisecond)
 		frames.presented()
 		frames.timer.Stop()
@@ -157,7 +158,7 @@ func TestCoalescedPointerEventLeavesThePaintToTheFrameClock(t *testing.T) {
 	painter := newTestPainter(t, &canvas, config)
 	painter.coalesceInput = true
 	requests := 0
-	painter.scheduleFrame = func(time.Duration) { requests++ }
+	painter.scheduleFrame = func(time.Duration, frametrace.Reason) { requests++ }
 
 	frame, err := painter.pointerEvent(platform.PointerEvent{Kind: platform.PointerMove, X: 10, Y: 10})
 	if err != nil {
@@ -174,7 +175,7 @@ func TestCoalescedPointerEventLeavesThePaintToTheFrameClock(t *testing.T) {
 	}
 
 	// The frame clock's repaint publishes the hover.
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if got := painter.canvas.Hovered(); got != gfx.Item(1) {

@@ -2,6 +2,7 @@ package windows
 
 import (
 	"math"
+	"slices"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -320,6 +321,133 @@ func TestUIATextRangesMoveByUnitAndSelect(t *testing.T) {
 	if rangeAt(rangePointer) != nil {
 		t.Error("a released range is still kept")
 	}
+}
+
+func TestUIASelectedTextRectanglesFollowTheVisibleRows(t *testing.T) {
+	selection := &gfx.TextSelection{Text: "甲\n𐐷", Bounds: []gfx.Rect{
+		{X: 4, Y: 40, Width: 32, Height: 12},
+		{X: 12, Y: 52, Width: 24, Height: 12},
+		{X: 12, Y: 430, Width: 24, Height: 12}, // clipped by the parent control
+	}}
+	node := platform.AccessibilityNode{
+		ID: gfx.Item(1), Role: platform.A11yRoleTextField, Focused: true, ReadOnly: true,
+		X: 10, Y: 20, Width: 600, Height: 400, Value: selection.Text,
+		Selection: platform.AccessibilitySelection{Start: 3, End: 0, Valid: true}, TextSelection: selection,
+	}
+	tree := engagedTree(t, true, []platform.AccessibilityNode{node})
+	tree.setScale(1.5)
+	provider := tree.children[0]
+	field := tree.providerBounds(provider, node)
+	checkVisibleRanges := func(want int) {
+		t.Helper()
+		var array uintptr
+		if status := uiaTextGetVisibleRanges(provider.patternPointer(patternText), uintptr(unsafe.Pointer(&array))); status != 0 {
+			t.Fatalf("GetVisibleRanges = %#x", status)
+		}
+		defer clearVariant(&variant{Type: variantArray | variantUnknown, Value: uint64(array)})
+		if got := uiaTestArrayLength(t, array); got != want {
+			t.Errorf("GetVisibleRanges returned %d ranges, want %d", got, want)
+		}
+	}
+	selectedRange := func() uintptr {
+		t.Helper()
+		var array, data uintptr
+		if status := uiaTextGetSelection(provider.patternPointer(patternText), uintptr(unsafe.Pointer(&array))); status != 0 {
+			t.Fatalf("GetSelection = %#x", status)
+		}
+		t.Cleanup(func() { clearVariant(&variant{Type: variantArray | variantUnknown, Value: uint64(array)}) })
+		if status, _, _ := safeArrayAccessData.Call(array, uintptr(unsafe.Pointer(&data))); status != 0 {
+			t.Fatalf("accessing selected range = %#x", status)
+		}
+		selected := *(*uintptr)(pointer(data))
+		safeArrayUnaccessData.Call(array)
+		return selected
+	}
+	first := selectedRange()
+	checkVisibleRanges(1)
+	var text uintptr
+	if status := uiaRangeGetText(first, ^uintptr(0), uintptr(unsafe.Pointer(&text))); status != 0 || utf16Pointer(text) != selection.Text {
+		t.Fatalf("GetText = %#x %q, want %q", status, utf16Pointer(text), selection.Text)
+	}
+	clearVariant(&variant{Type: variantBSTR, Value: uint64(text)})
+	if status := uiaRangeSelect(first); uint32(status) != resultNotSupported {
+		t.Fatalf("Select on a read-only terminal excerpt = %#x", status)
+	}
+	if got, want := uiaTestRangeRectangles(t, first), []float64{
+		field.X, field.Y + 30, 39, 18, field.X + 3, field.Y + 48, 36, 18,
+	}; !slices.Equal(got, want) {
+		t.Fatalf("selected rectangles = %v, want %v", got, want)
+	}
+	// A character range has no character-level geometry supplied by the terminal.
+	var moved int32
+	if status := uiaRangeMoveEndpointByUnit(first, textRangeEndpointEnd, 0, ^uintptr(1), uintptr(unsafe.Pointer(&moved))); status != 0 || moved != -2 {
+		t.Fatalf("shortening the selected range = %#x, moved %d", status, moved)
+	}
+	if bounds := uiaTestRangeRectangles(t, first); len(bounds) != 0 {
+		t.Fatalf("partial range advertised whole rows: %v", bounds)
+	}
+	first = selectedRange()
+	node.TextSelection = &gfx.TextSelection{Text: "丙\n丁", Bounds: []gfx.Rect{{X: 20, Y: 100, Width: 8, Height: 12}}}
+	node.Value = node.TextSelection.Text
+	if err := tree.update([]platform.AccessibilityNode{node}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := uiaTestRangeRectangles(t, selectedRange()), []float64{field.X + 15, field.Y + 120, 12, 18}; !slices.Equal(got, want) {
+		t.Fatalf("new selection = %v, want %v", got, want)
+	}
+	var array uintptr
+	if status := uiaRangeGetBoundingRectangles(first, uintptr(unsafe.Pointer(&array))); uint32(status) != resultElementNotAvailable {
+		t.Fatalf("superseded selection returned %#x, want UIA_E_ELEMENTNOTAVAILABLE", status)
+	}
+	node.TextSelection = &gfx.TextSelection{Text: node.Value} // selected text scrolled offscreen
+	if err := tree.update([]platform.AccessibilityNode{node}); err != nil {
+		t.Fatal(err)
+	}
+	if bounds := uiaTestRangeRectangles(t, selectedRange()); len(bounds) != 0 {
+		t.Fatalf("offscreen selection bounds = %v", bounds)
+	}
+	checkVisibleRanges(0)
+	node.TextSelection = &gfx.TextSelection{Text: node.Value, Bounds: []gfx.Rect{{X: 20, Y: 430, Width: 8, Height: 12}}}
+	if err := tree.update([]platform.AccessibilityNode{node}); err != nil {
+		t.Fatal(err)
+	}
+	checkVisibleRanges(0)
+	node.TextSelection = nil
+	if err := tree.update([]platform.AccessibilityNode{node}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := uiaTestRangeRectangles(t, selectedRange()), []float64{field.X, field.Y, field.Width, field.Height}; !slices.Equal(got, want) {
+		t.Fatalf("ordinary text field = %v, want %v", got, want)
+	}
+	checkVisibleRanges(1)
+}
+
+func uiaTestArrayLength(t *testing.T, array uintptr) int {
+	t.Helper()
+	var last int32
+	if status, _, _ := automation.NewProc("SafeArrayGetUBound").Call(array, 1, uintptr(unsafe.Pointer(&last))); status != 0 {
+		t.Fatalf("GetUBound = %#x", status)
+	}
+	return int(last) + 1
+}
+
+func uiaTestRangeRectangles(t *testing.T, span uintptr) []float64 {
+	t.Helper()
+	var array uintptr
+	if status := uiaRangeGetBoundingRectangles(span, uintptr(unsafe.Pointer(&array))); status != 0 {
+		t.Fatalf("GetBoundingRectangles = %#x", status)
+	}
+	defer clearVariant(&variant{Type: variantArray | variantR8, Value: uint64(array)})
+	length := uiaTestArrayLength(t, array)
+	if length == 0 {
+		return nil
+	}
+	var data uintptr
+	if status, _, _ := safeArrayAccessData.Call(array, uintptr(unsafe.Pointer(&data))); status != 0 {
+		t.Fatalf("accessing rectangle coordinates = %#x", status)
+	}
+	defer safeArrayUnaccessData.Call(array)
+	return slices.Clone(unsafe.Slice((*float64)(pointer(data)), length))
 }
 
 func TestUIAPatternTablesHaveEveryFunction(t *testing.T) {

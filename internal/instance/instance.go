@@ -50,7 +50,9 @@ type Instance struct {
 // and reports primary false. When primary, handler is called on its own
 // goroutine with the arguments of every later launch. The id names the
 // application; two applications with different ids never meet.
-func Claim(id string, args []string, handler func(args []string)) (instance *Instance, primary bool, err error) {
+// On Windows, allowForeground permits sharing foreground activation rights
+// with the receiving process for this launch.
+func Claim(id string, args []string, allowForeground bool, handler func(args []string)) (instance *Instance, primary bool, err error) {
 	if id == "" {
 		return nil, false, errors.New("instance: an application id is required")
 	}
@@ -67,7 +69,7 @@ func Claim(id string, args []string, handler func(args []string)) (instance *Ins
 			return instance, true, nil
 		}
 		listenErr = attemptErr
-		sendErr := send(address, args)
+		sendErr := send(address, args, allowForeground)
 		if sendErr == nil {
 			return nil, false, nil
 		}

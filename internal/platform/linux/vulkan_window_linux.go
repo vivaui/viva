@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"time"
 	"unsafe"
 
 	"github.com/vivaui/viva/internal/platform"
@@ -107,6 +108,12 @@ func (window *vulkanWindow) stats() rendererStats {
 	return rendererStats{backend: "vulkan", presents: stats.Presents, rebuilds: stats.Rebuilds, partials: stats.Partials}
 }
 func (window *vulkanWindow) close() { window.renderer.Close() }
+
+// The Vulkan renderer's buffers are the swapchain's, which the driver keeps;
+// it has nothing of its own to give back when idle or unmapped.
+func (window *vulkanWindow) trimDeadline() (time.Time, bool) { return time.Time{}, false }
+func (window *vulkanWindow) trimIdle()                       {}
+func (window *vulkanWindow) releaseUnmapped()                {}
 
 // software reports whether the device is a CPU rasterizer (lavapipe).
 func (window *vulkanWindow) software() bool { return window.renderer.Software() }

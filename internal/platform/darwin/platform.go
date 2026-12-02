@@ -4,7 +4,7 @@
 package darwin
 
 /*
-#cgo darwin,!ios LDFLAGS: -framework Cocoa -framework CoreGraphics -framework CoreText -framework Metal -framework QuartzCore
+#cgo darwin,!ios LDFLAGS: -framework Cocoa -framework CoreGraphics -framework CoreText -framework IOSurface -framework Metal -framework QuartzCore
 #cgo ios LDFLAGS: -framework Foundation -framework UIKit -framework CoreGraphics -framework CoreText -framework Metal -framework QuartzCore
 #include <stdlib.h>
 #include "native.h"
@@ -14,6 +14,7 @@ import "C"
 
 import (
 	"fmt"
+	"math"
 	"runtime/cgo"
 	"sync"
 	"sync/atomic"
@@ -196,6 +197,8 @@ type runState struct {
 	// devices decides how many times this window may make its Metal resources
 	// again when the renderer loses them.
 	devices platform.DeviceRecovery
+	// cpu draws the window when the machine has no Metal device (see cpu.go).
+	cpu *cpuWindow
 	// rebuildNextFrame says the window's instance buffers are empty because its
 	// resources were made again, so the next frame sends the whole scene.
 	rebuildNextFrame bool
@@ -521,6 +524,34 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 		}
 	}
 	state.window = &nativeWindow{token: token, mode: config.WindowMode}
+	if view := C.viva_application_window_view(token); view != nil {
+		var logicalWidth, logicalHeight, viewScale C.double
+		if C.viva_view_cpu_geometry(view, &logicalWidth, &logicalHeight, &viewScale) == 1 {
+			// The window has no Metal device and is drawn by the CPU renderer.
+			scale := float32(viewScale)
+			deviceWidth := int(math.Ceil(float64(logicalWidth) * float64(viewScale)))
+			deviceHeight := int(math.Ceil(float64(logicalHeight) * float64(viewScale)))
+			cpu, err := newCPUWindow(view, config.ClearColor, config.Rectangles, config.TextLabels, scale, deviceWidth, deviceHeight)
+			if err == nil {
+				err = cpu.refreshOverlay(view, scale)
+			}
+			if err == nil {
+				err = cpu.present(view)
+			}
+			if err != nil {
+				cpu.close()
+				C.viva_application_close_window(token)
+				state.closed = true
+				return nil, err
+			}
+			state.cpu = cpu
+		}
+		// The application painted its first frame before this window existed,
+		// when the display scale was unknown. Report the size and scale the
+		// window really has now, with the CPU renderer ready if this window uses
+		// one, so the repaint lands on the display's pixel grid.
+		C.viva_view_report_size(view)
+	}
 	return state.window, nil
 }
 
@@ -610,6 +641,7 @@ func makeNativeAccessibility(nodes []AccessibilityNode) (unsafe.Pointer, []unsaf
 			selection_start:    C.int(selectionStart),
 			selection_end:      C.int(selectionEnd),
 			text_length:        C.int(textLength),
+			sort_direction:     C.int(node.Sort),
 		}
 	}
 	// The native side copies labels into NSString during the update call, so

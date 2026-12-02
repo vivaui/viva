@@ -552,8 +552,8 @@ func OpenFiles(options OpenFileOptions) ([]string, bool, error) {
 	return paths, canceled, err
 }
 
-func OpenDirectory(options OpenDirectoryOptions) (string, bool, error) {
-	var path string
+func OpenDirectories(options OpenDirectoryOptions, multiple bool) ([]string, bool, error) {
+	var paths []string
 	canceled := false
 	err := withSTA(func() error {
 		dialog, err := createFileDialog(&openDialogClass, &openDialogInterface)
@@ -561,11 +561,7 @@ func OpenDirectory(options OpenDirectoryOptions) (string, bool, error) {
 			return err
 		}
 		defer release(&dialog)
-		flags := uint32(forceFileSystem | pathMustExist | noChangeDirectory | pickFolders)
-		if err := configureFileDialog(dialog, options.Title, nil, flags); err != nil {
-			return err
-		}
-		if err := setFileDialogDirectory(dialog, options.InitialDirectory); err != nil {
+		if err := configureDirectoryDialog(dialog, options, multiple); err != nil {
 			return err
 		}
 		status := uint32(comCall1(dialog, 3, dialogOwner()))
@@ -576,15 +572,21 @@ func OpenDirectory(options OpenDirectoryOptions) (string, bool, error) {
 		if err := hresult(uintptr(status)); err != nil {
 			return fmt.Errorf("windows: show open directory dialog: %w", err)
 		}
-		var item uintptr
-		if err := hresult(comCall1(dialog, 20, uintptr(unsafe.Pointer(&item)))); err != nil {
-			return fmt.Errorf("windows: get open directory result: %w", err)
-		}
-		defer release(&item)
-		path, err = shellItemPath(item)
+		paths, err = dialogResults(dialog)
 		return err
 	})
-	return path, canceled, err
+	return paths, canceled, err
+}
+
+func configureDirectoryDialog(dialog uintptr, options OpenDirectoryOptions, multiple bool) error {
+	flags := uint32(forceFileSystem | pathMustExist | noChangeDirectory | pickFolders)
+	if multiple {
+		flags |= allowMultiSelect
+	}
+	if err := configureFileDialog(dialog, options.Title, nil, flags); err != nil {
+		return err
+	}
+	return setFileDialogDirectory(dialog, options.InitialDirectory)
 }
 
 func setFileDialogDirectory(dialog uintptr, directory string) error {

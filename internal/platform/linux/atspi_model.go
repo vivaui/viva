@@ -170,6 +170,8 @@ func atspiRole(node platform.AccessibilityNode) uint32 {
 		return atspiRoleSeparator
 	case platform.A11yRoleProgress:
 		return atspiRoleProgressBar
+	case platform.A11yRoleColumnHeader:
+		return atspiRoleColumnHeader
 	}
 	return atspiRolePanel
 }
@@ -179,6 +181,8 @@ func atspiRoleName(role uint32) string {
 	switch role {
 	case atspiRoleCheckBox:
 		return "check box"
+	case atspiRoleColumnHeader:
+		return "column header"
 	case atspiRoleComboBox:
 		return "combo box"
 	case atspiRoleFrame:
@@ -259,6 +263,7 @@ func atspiStates(node platform.AccessibilityNode) [2]uint32 {
 	set(node.Mixed, atspiStateIndeterminate)
 	set(patterns.Has(platform.PatternSelectionItem), atspiStateSelectable)
 	set(node.Selected, atspiStateSelected)
+	set(node.MultiSelectable && patterns.Has(platform.PatternSelection), atspiStateMultiselectable)
 	if patterns.Has(platform.PatternExpandCollapse) {
 		set(true, atspiStateExpandable)
 		set(node.Expanded, atspiStateExpanded)
@@ -360,7 +365,22 @@ func atspiAttributes(node platform.AccessibilityNode) [][2]string {
 	if node.Role == platform.A11yRoleHeading {
 		attributes = append(attributes, [2]string{"xml-roles", "heading"})
 	}
+	// A column header's sort is the object attribute aria-sort maps to.
+	if node.Role == platform.A11yRoleColumnHeader {
+		attributes = append(attributes, [2]string{"sort", atspiSortWord(node.Sort)})
+	}
 	return attributes
+}
+
+// atspiSortWord is a sort direction as the sort attribute writes it.
+func atspiSortWord(sort gfx.SortDirection) string {
+	switch sort {
+	case gfx.SortAscending:
+		return "ascending"
+	case gfx.SortDescending:
+		return "descending"
+	}
+	return "none"
 }
 
 // atspiTextUnit maps a granularity to our text unit. A sentence is not
