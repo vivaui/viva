@@ -26,7 +26,8 @@ type SplitterState struct {
 	// layout while it is non-zero. It lets an application say "the editor gets
 	// two thirds" without knowing the window's size, and a resize keeps the
 	// proportion. A drag or an arrow key updates Ratio from the new position;
-	// set Ratio to zero to hold Pos as pixels instead.
+	// set Ratio to zero to hold Pos as pixels instead. When the room cannot hold
+	// both minimums, the share decides and the minimums give way.
 	Ratio float32
 	ID    gfx.ID
 	// preferred is the width the user chose, which Pos is clamped from when the
@@ -35,6 +36,7 @@ type SplitterState struct {
 	preferred    float32
 	applied      float32
 	hasPreferred bool
+	held         bool // the room cannot hold both minimums, so Ratio fixes the divider
 	dragging     bool
 	startPointer float32
 	startPos     float32
@@ -119,6 +121,9 @@ func (s *SplitterState) keepRatio() {
 }
 
 func (s *SplitterState) limit(pos float32) float32 {
+	if s.held {
+		return s.lo
+	}
 	if s.hi > s.lo {
 		pos = min(pos, s.hi)
 	}
@@ -248,7 +253,7 @@ func (f *Frame) splitLimits(n *Node) (lo, hi, Span float32) {
 	first, second := &f.Nodes[d.First], &f.Nodes[n.Next]
 	Span = *origin(&second.Rect, axis) + *extent(&second.Rect, axis) - *origin(&first.Rect, axis)
 	gaps := Span - *extent(&first.Rect, axis) - *extent(&n.Rect, axis) - *extent(&second.Rect, axis)
-	lo, hi = splitBounds(d.minFirst, d.maxFirst, d.minSecond, d.maxSecond, Span, gaps, *extent(&n.Rect, axis))
+	lo, hi = d.bounds(Span, gaps, *extent(&n.Rect, axis))
 	return lo, hi, Span
 }
 
@@ -264,6 +269,20 @@ func splitBounds(minFirst, maxFirst, minSecond, maxSecond, span, gaps, thickness
 		hi = min(hi, maxFirst)
 	}
 	return lo, max(hi, lo)
+}
+
+// bounds is splitBounds for this splitter, except where the room cannot hold both
+// minimums and a Ratio is set: the divider then stays at the share it names, so
+// the panes keep the proportion the application asked for instead of the first
+// pane keeping its minimum while the second takes what is left, if anything.
+func (d *SplitDecl) bounds(span, gaps, thickness float32) (lo, hi float32) {
+	room := span - gaps - thickness
+	d.state.held = d.state.Ratio > 0 && room > 0 && d.minFirst+d.minSecond > room
+	if d.state.held {
+		pos := min(d.state.Ratio, 1) * room
+		return pos, pos
+	}
+	return splitBounds(d.minFirst, d.maxFirst, d.minSecond, d.maxSecond, span, gaps, thickness)
 }
 
 // placeSplitRatios gives every splitter with a Ratio its first pane's size on
@@ -293,7 +312,7 @@ func (f *Frame) placeSplitRatios(n *Node, axis int, avail float32) {
 		if thickness <= 0 {
 			thickness = splitterThickness
 		}
-		lo, hi := splitBounds(d.minFirst, d.maxFirst, d.minSecond, d.maxSecond, avail, gaps, thickness)
+		lo, hi := d.bounds(avail, gaps, thickness)
 		var pos float32
 		switch {
 		case state.Ratio > 0:

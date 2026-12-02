@@ -175,6 +175,56 @@ func TestSplitterRatioPlacesTheFirstPaneOnTheFirstLayout(t *testing.T) {
 	}
 }
 
+// A divider renamed with Hit takes its arrow keys under the new name, and no
+// longer under the one the splitter was declared with.
+func TestARenamedSplitterTakesItsArrowKeysUnderTheNewName(t *testing.T) {
+	var view View
+	state := SplitterState{Pos: 200}
+	canvas := testCanvas()
+	renamed := gfx.Item(77)
+	view.Draw(canvas, gfx.LightTheme(), gfx.Rect{Width: 400, Height: 100}, func(f *Frame) {
+		f.Row().Fill().Children(func() {
+			f.Column().Width(state.Pos).Children(func() { f.Text("left") })
+			f.Splitter(splitID, &state).Mins(100, 150).Hit(renamed, "Resize")
+			f.Column().Grow(1).Children(func() { f.Text("right") })
+		})
+	})
+	if got := state.Key(gfx.KeyEvent{Key: gfx.KeyRight, Target: splitID}); got.Handled {
+		t.Error("the divider still took keys under its declared name")
+	}
+	before := state.Pos
+	if got := state.Key(gfx.KeyEvent{Key: gfx.KeyRight, Target: renamed}); !got.Handled || state.Pos != before+splitterStep {
+		t.Errorf("Right under the new name: handled=%v pos=%v, want %v", got.Handled, state.Pos, before+splitterStep)
+	}
+}
+
+// A share the room cannot honour next to both minimums still decides where the
+// divider is, so an application that mirrors the share elsewhere sees them agree;
+// the minimums apply again once the room holds them.
+func TestSplitterRatioHoldsWhenTheMinimumsCannotBothFit(t *testing.T) {
+	var view View
+	state := SplitterState{Ratio: 0.3}
+	canvas := testCanvas()
+	size := gfx.Size{}
+	splitPage(&view, &state, 200)(canvas, size) // minimums 100 + 150 > 200 - the bar
+	if want := float32(0.3 * (200 - splitterThickness)); math.Abs(float64(state.Pos-want)) > 0.01 {
+		t.Fatalf("in a room too small for both minimums the first pane is %v, want its share %v", state.Pos, want)
+	}
+	state.Key(gfx.KeyEvent{Key: gfx.KeyRight, Target: splitID})
+	if want := float32(0.3 * (200 - splitterThickness)); math.Abs(float64(state.Pos-want)) > 0.01 {
+		t.Errorf("an arrow key moved the divider off its share to %v", state.Pos)
+	}
+	canvas.Reset()
+	splitPage(&view, &state, 400)(canvas, size)
+	if want := float32(0.3 * (400 - splitterThickness)); math.Abs(float64(state.Pos-want)) > 0.01 || state.Pos < 100 {
+		t.Errorf("once the room holds both minimums the first pane is %v, want %v", state.Pos, want)
+	}
+	state.Key(gfx.KeyEvent{Key: gfx.KeyHome, Target: splitID})
+	if state.Pos != 100 {
+		t.Errorf("Home put the first pane at %v, want its minimum once the room allows it", state.Pos)
+	}
+}
+
 func TestSplitterKeepsItsPositionInRangeWhenTheWindowShrinksAndTakesArrowKeys(t *testing.T) {
 	var view View
 	state := SplitterState{Pos: 300}
