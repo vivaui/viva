@@ -1,5 +1,5 @@
-//go:build js && wasm
+//go:build !viva_host && js && wasm
 
 package app
 
-func nativeSchemeHandlerAvailable(string) (bool, error) { return false, ErrUnsupported }
+func defaultNativeSchemeHandlerAvailable(string) (bool, error) { return false, ErrUnsupported }

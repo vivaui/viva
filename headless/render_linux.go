@@ -1,4 +1,4 @@
-//go:build linux && !android
+//go:build !viva_host && linux && !android
 
 package headless
 

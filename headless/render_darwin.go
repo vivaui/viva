@@ -1,4 +1,4 @@
-//go:build darwin && vivahead && !ios
+//go:build !viva_host && darwin && vivahead && !ios
 
 package headless
 

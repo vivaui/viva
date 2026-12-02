@@ -248,6 +248,9 @@ recorded in `docs/benchmarks/m3-gallery-style-darwin-arm64.md`.
 
 ## Documentation website
 
+External platform hosts can use the [external host backend contracts](docs/host-backends.md)
+while keeping the normal controls, painter and application APIs.
+
 [vivaui.dev](https://vivaui.dev/en/) is the public site, in English and Chinese:
 guides whose code blocks are files under `examples/guides/` that `go test` builds
 and drives headlessly, an API reference generated from the Go source, and a page

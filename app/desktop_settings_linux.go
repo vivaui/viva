@@ -1,4 +1,4 @@
-//go:build linux && !android
+//go:build !viva_host && linux && !android
 
 package app
 
@@ -12,7 +12,7 @@ import (
 // change of the desktop's fonts makes it measure again, a change of the preference for reduced
 // motion reaches its transitions, and the window is redrawn. It costs nothing until the
 // desktop says something changed.
-func watchDesktopSettings(canvas *gfx.Canvas, waker *platform.Waker) (stop func()) {
+func defaultWatchDesktopSettings(canvas *gfx.Canvas, waker *platform.Waker) (stop func()) {
 	platform.SetDesktopObserver(func(changed platform.DesktopSetting) {
 		if changed&platform.SettingMotion != 0 {
 			canvas.SetReduceMotion(nativeReduceMotion())

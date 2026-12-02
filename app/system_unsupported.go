@@ -1,4 +1,4 @@
-//go:build !windows && !darwin && !linux && !(js && wasm)
+//go:build !viva_host && !windows && (!darwin || ios) && (!linux || android) && !(js && wasm)
 
 package app
 
@@ -8,58 +8,58 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
-func nativeReduceMotion() bool                                   { return false }
-func nativeTextEngine() gfx.TextEngine                           { return nil }
-func nativePreferredLanguages() []string                         { return languagesFromEnvironment(os.Getenv) }
-func nativeClipboardText() (string, error)                       { return "", ErrUnsupported }
-func nativeSetClipboardText(string) error                        { return ErrUnsupported }
-func nativeHasClipboardImage() bool                              { return false }
-func nativeClipboardImagePNG() ([]byte, error)                   { return nil, ErrUnsupported }
-func nativeSetClipboardImage([]byte) error                       { return ErrUnsupported }
-func nativeClipboardFiles() ([]string, error)                    { return nil, ErrUnsupported }
-func nativeSetClipboardFiles([]string) error                     { return ErrUnsupported }
-func nativeSetClipboardFilePromises([]FilePromise, func()) error { return ErrUnsupported }
-func nativeOnClipboardChange(func()) error                       { return ErrUnsupported }
-func nativeSetCursor(Cursor) error                               { return ErrUnsupported }
-func nativeSetCursorImage(*gfx.CursorImage) error                { return ErrUnsupported }
-func nativeOpenFiles(OpenFileOptions) ([]string, error)          { return nil, ErrUnsupported }
-func nativeOpenDirectories(OpenDirectoryOptions, bool) ([]string, error) {
+func defaultNativeReduceMotion() bool                                   { return false }
+func defaultNativeTextEngine() gfx.TextEngine                           { return nil }
+func defaultNativePreferredLanguages() []string                         { return languagesFromEnvironment(os.Getenv) }
+func defaultNativeClipboardText() (string, error)                       { return "", ErrUnsupported }
+func defaultNativeSetClipboardText(string) error                        { return ErrUnsupported }
+func defaultNativeHasClipboardImage() bool                              { return false }
+func defaultNativeClipboardImagePNG() ([]byte, error)                   { return nil, ErrUnsupported }
+func defaultNativeSetClipboardImage([]byte) error                       { return ErrUnsupported }
+func defaultNativeClipboardFiles() ([]string, error)                    { return nil, ErrUnsupported }
+func defaultNativeSetClipboardFiles([]string) error                     { return ErrUnsupported }
+func defaultNativeSetClipboardFilePromises([]FilePromise, func()) error { return ErrUnsupported }
+func defaultNativeOnClipboardChange(func()) error                       { return ErrUnsupported }
+func defaultNativeSetCursor(Cursor) error                               { return ErrUnsupported }
+func defaultNativeSetCursorImage(*gfx.CursorImage) error                { return ErrUnsupported }
+func defaultNativeOpenFiles(OpenFileOptions) ([]string, error)          { return nil, ErrUnsupported }
+func defaultNativeOpenDirectories(OpenDirectoryOptions, bool) ([]string, error) {
 	return nil, ErrUnsupported
 }
-func nativeSaveFile(SaveFileOptions) (string, error) { return "", ErrUnsupported }
-func nativeSaveFileWithCheckbox(SaveFileOptions, SaveFileCheckbox) (SaveFileSelection, error) {
+func defaultNativeSaveFile(SaveFileOptions) (string, error) { return "", ErrUnsupported }
+func defaultNativeSaveFileWithCheckbox(SaveFileOptions, SaveFileCheckbox) (SaveFileSelection, error) {
 	return SaveFileSelection{}, ErrUnsupported
 }
-func nativeOpenURL(string) error                      { return ErrUnsupported }
-func nativeRevealPath(string) error                   { return ErrUnsupported }
-func nativePlaySystemSound(SystemSound) error         { return ErrUnsupported }
-func nativeSendNotification(Notification) error       { return ErrUnsupported }
-func nativeStoreSecret(string, string, []byte) error  { return ErrSecretStoreUnavailable }
-func nativeLoadSecret(string, string) ([]byte, error) { return nil, ErrSecretStoreUnavailable }
-func nativeDeleteSecret(string, string) error         { return ErrSecretStoreUnavailable }
+func defaultNativeOpenURL(string) error                      { return ErrUnsupported }
+func defaultNativeRevealPath(string) error                   { return ErrUnsupported }
+func defaultNativePlaySystemSound(SystemSound) error         { return ErrUnsupported }
+func defaultNativeSendNotification(Notification) error       { return ErrUnsupported }
+func defaultNativeStoreSecret(string, string, []byte) error  { return ErrSecretStoreUnavailable }
+func defaultNativeLoadSecret(string, string) ([]byte, error) { return nil, ErrSecretStoreUnavailable }
+func defaultNativeDeleteSecret(string, string) error         { return ErrSecretStoreUnavailable }
 
-func nativeEnableCrashDumps(string) (string, error) { return "", ErrUnsupported }
+func defaultNativeEnableCrashDumps(string) (string, error) { return "", ErrUnsupported }
 
-func nativeShowFatalError(string, string) {}
+func defaultNativeShowFatalError(string, string) {}
 
-func nativeMonospaceFamilies() []string { return nil }
-func nativeFontFamilies() []string      { return nil }
-func nativeFontWeights(string) []int    { return nil }
+func defaultNativeMonospaceFamilies() []string { return nil }
+func defaultNativeFontFamilies() []string      { return nil }
+func defaultNativeFontWeights(string) []int    { return nil }
 
-func nativeAppearance() Appearance { return AppearanceUnknown }
+func defaultNativeAppearance() Appearance { return AppearanceUnknown }
 
-func nativeWatchAppearance() {}
+func defaultNativeWatchAppearance() {}
 
-func nativeSetAppearance(Appearance) {}
+func defaultNativeSetAppearance(Appearance) {}
 
 // nativeStartFileDrag is the Web-independent fallback: a target with neither a
 // window the platform can drag from nor the Web's own drag has no way to take
 // files out of one.
-func nativeStartFileDrag([]string, FileDragEffect) error {
+func defaultNativeStartFileDrag([]string, FileDragEffect) error {
 	return ErrUnsupported
 }
 
-// nativeStartFilePromiseDrag is the same fallback for promised content.
-func nativeStartFilePromiseDrag([]FilePromise) error {
+// defaultNativeStartFilePromiseDrag is the same fallback for promised content.
+func defaultNativeStartFilePromiseDrag([]FilePromise) error {
 	return ErrUnsupported
 }

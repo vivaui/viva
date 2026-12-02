@@ -1,4 +1,4 @@
-//go:build (darwin && !vivahead) || android
+//go:build !viva_host && ((darwin && !vivahead) || android)
 
 package headless
 

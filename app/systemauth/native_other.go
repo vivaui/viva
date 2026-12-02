@@ -1,4 +1,4 @@
-//go:build !windows && (!darwin || ios || !cgo)
+//go:build viva_host || (!windows && (!darwin || ios || !cgo))
 
 package systemauth
 

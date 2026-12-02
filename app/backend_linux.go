@@ -1,4 +1,4 @@
-//go:build linux && !vivagtk && !android
+//go:build linux && !viva_host && !vivagtk && !android
 
 package app
 
@@ -7,7 +7,7 @@ import (
 	linuxplatform "github.com/vivaui/viva/internal/platform/linux"
 )
 
-func runNative(config platform.Config) error { return linuxplatform.Run(config) }
-func runNativeApplication(start platform.ApplicationStart) error {
+func defaultRunNative(config platform.Config) error { return linuxplatform.Run(config) }
+func defaultRunNativeApplication(start platform.ApplicationStart) error {
 	return linuxplatform.RunApplication(start)
 }

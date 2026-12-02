@@ -1,4 +1,4 @@
-//go:build windows || linux
+//go:build viva_host || !darwin
 
 package headless
 
@@ -8,7 +8,6 @@ import (
 	"github.com/vivaui/viva/app"
 )
 
-// drawWindowChrome adds nothing on Windows and Linux: the buttons of a custom
-// titlebar there are Viva's own (app.WindowControls), which the application paints
-// into the scene, so a screenshot already carries them.
+// drawWindowChrome adds nothing: Viva's own buttons are already in the scene,
+// and a custom backend supplies any additional chrome in its offscreen target.
 func drawWindowChrome(*image.RGBA, app.Config, float64) {}

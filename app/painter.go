@@ -226,7 +226,7 @@ func newPainterWithClock(canvas *gfx.Canvas, config *Config, clock func() time.D
 	painter.customTitlebar = config.WindowMode == WindowCustomTitlebar
 	if painter.customTitlebar {
 		painter.titlebarStrip = (platform.Config{TitlebarHeight: config.TitlebarHeight}).TitlebarStrip()
-		if controlsDrawnByViva {
+		if drawsWindowControls() {
 			painter.controls = newWindowControls(config)
 		}
 	}

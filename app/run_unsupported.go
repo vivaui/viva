@@ -1,4 +1,4 @@
-//go:build !darwin && !windows && !linux && !js
+//go:build !viva_host && !darwin && !windows && !linux && !js
 
 package app
 

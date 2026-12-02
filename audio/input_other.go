@@ -1,4 +1,4 @@
-//go:build (!darwin || ios) && !windows && !linux
+//go:build viva_host || ((!darwin || ios) && !windows && !linux)
 
 package audio
 

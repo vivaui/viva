@@ -1,4 +1,4 @@
-//go:build (darwin || linux) && !android
+//go:build !viva_host && (darwin || linux) && !android
 
 package autostart
 

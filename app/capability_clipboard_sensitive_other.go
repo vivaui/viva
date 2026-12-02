@@ -1,4 +1,4 @@
-//go:build (!darwin || ios) && !windows && (!linux || android)
+//go:build ((!darwin || ios) && !windows && (!linux || android)) || (viva_host && linux && !android)
 
 package app
 

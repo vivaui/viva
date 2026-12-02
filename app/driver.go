@@ -1,4 +1,4 @@
-//go:build darwin || windows || linux || (js && wasm)
+//go:build darwin || windows || linux || (js && wasm) || viva_host
 
 package app
 

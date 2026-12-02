@@ -1,10 +1,10 @@
-//go:build linux && !android
+//go:build !viva_host && linux && !android
 
 package app
 
 import linuxplatform "github.com/vivaui/viva/internal/platform/linux"
 
-func nativeSetSensitiveClipboardText(value string) (func() (bool, error), error) {
+func defaultNativeSetSensitiveClipboardText(value string) (func() (bool, error), error) {
 	clearFn, err := linuxplatform.SetSensitiveClipboardText(value)
 	if err != nil {
 		return nil, linuxSystemError(err)
