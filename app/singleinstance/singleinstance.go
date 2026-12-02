@@ -42,10 +42,23 @@ func (claim *Instance) Close() {
 // directories their shells set. An error means the claim could not be made
 // either way; the caller may carry on as an unclaimed copy.
 func SingleInstance(id string, args []string, onLaunch func(args []string)) (claim *Instance, primary bool, err error) {
+	return SingleInstanceWithOptions(id, args, onLaunch, Options{})
+}
+
+// Options controls the handoff from a second launch to the running instance.
+type Options struct {
+	// AllowForeground lets the running copy bring a window forward on Windows
+	// if the calling process has permission. It does not activate a window.
+	// Leave it false for background launches.
+	AllowForeground bool
+}
+
+// SingleInstanceWithOptions is SingleInstance with a choice of handoff options.
+func SingleInstanceWithOptions(id string, args []string, onLaunch func(args []string), options Options) (claim *Instance, primary bool, err error) {
 	if onLaunch == nil {
 		return nil, false, errors.New("singleinstance: a launch handler is required")
 	}
-	inner, primary, err := instance.Claim(id, args, onLaunch)
+	inner, primary, err := instance.Claim(id, args, options.AllowForeground, onLaunch)
 	if err != nil || !primary {
 		return nil, false, err
 	}

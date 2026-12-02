@@ -80,12 +80,12 @@ func TestALongClaimDirectoryKeepsTheSocketPathShort(t *testing.T) {
 	t.Cleanup(func() { claimDirectory = previous })
 
 	got := make(chan []string, 1)
-	first, primary, err := Claim("dev.test.deep", nil, func(args []string) { got <- args })
+	first, primary, err := Claim("dev.test.deep", nil, false, func(args []string) { got <- args })
 	if err != nil || !primary {
 		t.Fatalf("claim with a deep directory: primary %v, err %v", primary, err)
 	}
 	defer first.Close()
-	if second, primary, err := Claim("dev.test.deep", []string{"handoff"}, func([]string) {
+	if second, primary, err := Claim("dev.test.deep", []string{"handoff"}, false, func([]string) {
 		t.Error("the second process must not serve")
 	}); err != nil || primary || second != nil {
 		t.Fatalf("second claim: primary %v, err %v", primary, err)
