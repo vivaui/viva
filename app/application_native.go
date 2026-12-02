@@ -107,6 +107,7 @@ var _ shortcutCapturer = resultWindow{}
 var _ titleControl = resultWindow{}
 var _ watermarkControl = resultWindow{}
 var _ windowIconControl = resultWindow{}
+var _ attentionControl = resultWindow{}
 var _ platform.WindowMover = resultWindow{}
 
 // What OpenWindow looks for in a host's window control.
@@ -167,6 +168,14 @@ func (window resultWindow) SetIcon(icon WindowIcon) error {
 		return fmt.Errorf("%w: window icons", ErrUnsupported)
 	}
 	return control.SetIcon(icon.platform())
+}
+
+func (window resultWindow) RequestAttention() error {
+	control, ok := window.WindowControl.(attentionControl)
+	if !ok {
+		return fmt.Errorf("%w: window attention", ErrUnsupported)
+	}
+	return control.RequestAttention()
 }
 
 func (window resultWindow) SetAlwaysOnTop(enabled bool) error {

@@ -116,6 +116,9 @@ type window struct {
 	minimizeHandler platform.MinimizeHandler
 	// maximizeHandler is the application's callback, run on the loop.
 	maximizeHandler platform.MaximizeHandler
+	// attentionRequested says the window asked the window manager for the
+	// demands-attention state and has not taken the keyboard since.
+	attentionRequested atomic.Bool
 	// lastFrame is the content rectangle last reported to OnFrameChange.
 	lastFrame       gfx.Rect
 	configureX      int16
@@ -1237,6 +1240,16 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 		// The same details, outside a grab, are the window becoming active.
 		if realFocus && keyboardFocus {
 			win.clipboardFocusedAt.Store(monotonicNow())
+			if win.attentionRequested.Swap(false) {
+				// The window manager usually clears the hint on focus; asking it
+				// again keeps the taskbar entry from staying highlighted when a
+				// manager only clears it on its own focus path.
+				win.mu.Lock()
+				if win.connection != 0 {
+					win.sendToRoot(win.frame.stateAtom, [5]uint32{netWMStateRemove, win.frame.demandsAttention, 0, sourceApp})
+				}
+				win.mu.Unlock()
+			}
 			if config.OnActivate != nil {
 				config.OnActivate()
 				if err := state.refreshReadOnlyTextInput(); err != nil {

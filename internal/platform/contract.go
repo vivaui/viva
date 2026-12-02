@@ -227,6 +227,15 @@ type WindowIconSetter interface {
 	SetIcon(WindowIcon) error
 }
 
+// WindowAttention is implemented by the windows of an adapter that can ask the
+// desktop to draw the user's attention to a window in the background: a Dock
+// tile bounce on macOS, a taskbar button flash on Windows, an urgency hint on
+// Linux. It is called from any goroutine and a window that is already active
+// is not asked. An adapter without a native equivalent leaves it unimplemented.
+type WindowAttention interface {
+	RequestAttention() error
+}
+
 // WindowMover is implemented by the windows of an adapter that can put a window
 // somewhere without the user dragging it. MoveTo puts the top-left of the
 // content area at origin, in the screen coordinates of Window.Frame. It is
