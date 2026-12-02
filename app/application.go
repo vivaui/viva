@@ -231,6 +231,11 @@ type attentionControl interface {
 // does nothing for the window that already has the user's attention. The call
 // may come from any goroutine.
 //
+// macOS asks for the application, not for one window: while another window of
+// the application is frontmost the call returns nil and nothing is shown. A
+// window that has not yet received its first activation counts as being in the
+// background.
+//
 // An error wrapping ErrUnsupported means this platform cannot ask. A closed
 // window reports that it is closed.
 func (window *Window) RequestAttention() error {
