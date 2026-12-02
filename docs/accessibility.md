@@ -13,7 +13,10 @@ Role, bounds, name (`Label`), `Value`, `Hint`, `Description`, the states
 (`Focused`, `Disabled`, `Checked`, `Mixed`, `Selected`, `Expanded`,
 `ReadOnly`, `Secure`), `Focusable`, `Expandable`, a heading `Level`, `PosInSet`
 and `SetSize`, a `Live` setting, a numeric `Range` for sliders and labelled
-progress bars, and, for the focused text field, its `Selection` in code points.
+progress bars, `MultiSelectable` for a list whose items can be chosen several at
+once, the `Sort` of a column header (`gfx.SortNone`, `SortAscending`,
+`SortDescending`), and, for the focused text field, its `Selection` in code
+points.
 Components set the extras through `gfx.HitOptions` (and
 `Canvas.ContainerWithOptions` for regions).
 
@@ -53,6 +56,22 @@ A progress bar maps to `NSAccessibilityProgressIndicatorRole` on macOS, UIA's
 `role="progressbar"` on Web; its 0–100 range is exposed as a read-only
 `RangeValue`.
 
+### Tables
+
+`ui.Table` declares its body as a list (`RoleListBox`, named by the element's
+`Label`) and each row as an option whose `Selected` is whether it is chosen, so a
+table reads as a native list view's details mode does. The list is
+`MultiSelectable` when the table has a `TableState.Selection`. A sortable
+column's header is a `RoleColumnHeader` that presses like a button and carries
+the sort:
+
+| | macOS | Windows | Linux | Web |
+|---|---|---|---|---|
+| Column header | `AXButton`, subrole `AXSortButton` (as an `NSTableView` header) | `HeaderItem` (50035), Invoke | `ROLE_COLUMN_HEADER`, action `click` | `role="columnheader"` |
+| Sort direction | `AXSortDirection` ascending, descending or unknown | `AriaProperties` `sort=ascending`/`descending`/`none`; `ItemStatus` `ascending`/`descending` while sorted | object attribute `sort` (`ascending`/`descending`/`none`); `AttributesChanged` when it changes | `aria-sort`, left off while unsorted |
+| Several items chosen | not exposed: AppKit has no such attribute | `Selection.CanSelectMultiple` | state `MULTISELECTABLE`; `state-changed` when it changes | `aria-multiselectable` |
+| Item chosen | `AXSelected` | `SelectionItem.IsSelected` | state `SELECTED` | `aria-selected` |
+
 Cost when nobody is listening:
 
 - Windows builds no element until a client first asks (`WM_GETOBJECT`), keeping
@@ -77,7 +96,11 @@ Cost when nobody is listening:
   character extents report the field's rectangle. `RangeFromPoint` reports the
   caret. A line is a hard line
   (up to `\n`); text navigation does not expose soft-wrapped rows.
-- AT-SPI sentences are lines. `Selection` pattern support is for lists only.
+- AT-SPI sentences are lines. `Selection` pattern support is for lists only. A
+  client reads which items are chosen and whether several can be, but selecting
+  an item, `AddToSelection` included, presses it, which chooses it alone as a
+  plain click does; adding to or taking out of a choice of several is the
+  keyboard's (Shift and Primary with the arrows, Control+Space, Primary+A).
 - No `Table`/`Grid` patterns, no `Drag`, no `Transform`; no Windows UIA on
   arm64 (the callbacks need a floating-point thunk that exists for amd64 only).
 - The `viva dev` reload worker does not carry requests from assistive technology.

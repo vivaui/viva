@@ -42,7 +42,7 @@ func paintTableRows(f *Frame, t *TableDecl, rows Rect, First, Last int, top, con
 		if t.GetState().Scroll.GetDragging() {
 			id = gfx.ID{}
 		}
-		table.RowState(id, cells, components.TableRowState{Selected: row == t.GetState().Selected()})
+		table.RowState(id, cells, components.TableRowState{Selected: t.GetState().Chosen(row)})
 		if lead > 0 && !id.IsZero() {
 			paintRowCheckbox(f, t, row, Rect{X: rows.X, Y: top + float32(row)*rowHeight, Width: t.GetSpec().Columns[0].Width, Height: rowHeight})
 		}
@@ -158,7 +158,9 @@ func paintTableHeaderRow(f *Frame, t *TableDecl, r Rect, headerHeight, rowHeight
 			}
 			canvas.LabelCenter(arrow, Rect{X: x, Y: cell.Y, Width: 12, Height: cell.Height}, gfx.TextStyle{Size: fontSize, Weight: gfx.WeightMedium, Color: f.Palette.MutedForeground})
 		}
-		canvas.HitWithLabel(t.GetSpec().Header.At(column-lead), cell, title)
+		canvas.HitWithOptions(t.GetSpec().Header.At(column-lead), cell, title, gfx.HitOptions{
+			Role: gfx.RoleColumnHeader, Sort: t.GetState().GetSortDirection(column - lead),
+		})
 	}
 	for column, cell := range cells {
 		if column >= lead && column < len(t.GetSpec().Columns) && t.GetSpec().Columns[column].Filterable {
@@ -199,7 +201,8 @@ func paintFilterButton(f *Frame, t *TableDecl, column int, cell Rect) {
 const checkSize = 16
 
 // paintRowCheckbox paints the checkbox of a row in the cell of the column of
-// checkboxes; a click on it was applied where the table was declared.
+// checkboxes, ticked while the row is chosen; a click on it was applied where the
+// table was declared.
 func paintRowCheckbox(f *Frame, t *TableDecl, row int, cell Rect) {
 	canvas := f.Surface
 	id := base.CheckID(canvas, t.GetSpec().Rows, row)
@@ -208,7 +211,7 @@ func paintRowCheckbox(f *Frame, t *TableDecl, row int, cell Rect) {
 		label = "Select row"
 	}
 	box := Rect{X: cell.X + (cell.Width-checkSize)/2, Y: cell.Y + (cell.Height-checkSize)/2, Width: checkSize, Height: checkSize}
-	components.BeginCheckbox(canvas, f.Palette, id, box, t.GetSpec().Checked.Has(row)).Label(label).Paint()
+	components.BeginCheckbox(canvas, f.Palette, id, box, t.GetState().Chosen(row)).Label(label).Paint()
 }
 
 // paintHeaderCheckbox paints the checkbox of the header: ticked when every row is,

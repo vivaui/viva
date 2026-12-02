@@ -433,7 +433,6 @@ func (f *Frame) checkWidgetAttributes(n *Node, name string) {
 		rejectChildren()
 		rejectVariant()
 		rejectSize()
-		rejectLabel()
 		rejectDisabled()
 	case kindInputGroup:
 		rejectPad()

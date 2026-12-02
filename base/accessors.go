@@ -1234,9 +1234,6 @@ func (x *TableState) GetRows() int32 { return x.rows }
 // GetScope reads the scope of TableState for the styled painting layer.
 func (x *TableState) GetScope() gfx.Scope { return x.scope }
 
-// GetSelected reads the selected of TableState for the styled painting layer.
-func (x *TableState) GetSelected() int32 { return x.selected }
-
 // GetSortColumn reads the sortColumn of TableState for the styled painting layer.
 func (x *TableState) GetSortColumn() int32 { return x.sortColumn }
 
@@ -1673,9 +1670,6 @@ func (x *listInternals) GetScope() gfx.Scope { return x.scope }
 
 // GetScrollX reads the scrollX of listInternals for the styled painting layer.
 func (x *listInternals) GetScrollX() float32 { return x.scrollX }
-
-// GetSelected reads the selected of listInternals for the styled painting layer.
-func (x *listInternals) GetSelected() int32 { return x.selected }
 
 // GetSubmitted reads the submitted of listInternals for the styled painting layer.
 func (x *listInternals) GetSubmitted() bool { return x.submitted }

@@ -14,13 +14,43 @@ with its own predecessor, not with whatever the application is on.
 ## Incompatible changes
 
 Newest first. This guide covers the incompatible changes documented here from
-v0.2.2 through v0.6.0 and in v0.6.8 and v0.6.9, including package moves as well
+v0.2.2 through v0.6.0 and in v0.6.8, v0.6.9 and v0.6.12, including package moves as well
 as removed members and changed signatures. Read every entry newer than the
 application's current version, together with the corresponding [release
 notes](releases/). For a target between or newer than those, also check its
 intervening release notes; this page is not a promise that other releases only
 add API. Releases before v0.2.2 are not covered: the release-note archive begins
 there.
+
+### v0.6.12 - a `ui.Table`'s checkboxes are its multiple selection
+
+`TableSpec.Checked` and `TableState.CheckedChanged` are gone. A table chooses
+several rows with `TableState.Selection`, a `*ui.Selection` of row indexes, as a
+`ListState.Selection` does: Shift and Primary with a click or the arrow keys,
+and Primary+A. `TableSpec.Checkboxes` shows that Selection as a leading column
+of checkboxes, so a ticked row and a chosen one are the same; `Changed` reports
+ticks as well as clicks and keys.
+
+```go
+// Before
+ui.Table(c, &m.table, ui.TableSpec{Source: &m.rows, Columns: cols, Checked: &m.ticked})
+if m.table.CheckedChanged() { ... }
+
+// After
+m.table.Selection = &m.ticked
+ui.Table(c, &m.table, ui.TableSpec{Source: &m.rows, Columns: cols, Checkboxes: true})
+if m.table.Changed() { ... }
+```
+
+A click on a row of such a table now chooses that row alone, as it does in a
+list of several; it used to leave the ticks alone.
+
+### v0.6.12 - a sorted `ui.Table` header unsorts on its third click
+
+`TableState.SortBy` on the column already sorted descending now leaves no column
+sorted (ascending, descending, unsorted), where it used to go back to ascending.
+An application that orders its rows after `HeaderClicked` puts them back in their
+own order when `Sort` reports `ok == false`.
 
 ### v0.6.9 - `app.StartFileDrag` no longer reports the effect
 
