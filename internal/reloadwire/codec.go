@@ -6,10 +6,12 @@ import (
 	"math"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
+	"github.com/vivaui/viva/window"
 )
 
 const (
-	ProtocolVersion = 33
+	ProtocolVersion = 34
 	MaxFrameBytes   = 32 << 20
 	MaxStateBytes   = 8 << 20
 	maxItems        = 200_000
@@ -32,6 +34,10 @@ const (
 	messageShortcut
 	messageScroll
 	messageModifierTap
+	messageTextInput
+	messageTextEvent
+	messageTextCopy
+	messageTextPaste
 	messageError = 0x7fff
 	responseFlag = 0x8000
 )
@@ -57,6 +63,7 @@ type WindowConfig struct {
 	HasShortcut       bool
 	HasScroll         bool
 	HasModifierTap    bool
+	HasTextInput      bool
 	HasClose          bool
 	HasSnapshot       bool
 	HasRestore        bool
@@ -102,8 +109,10 @@ type CanvasSnapshot struct {
 	Runs      []gfx.TextRun // the runs Texts refer to by RunFirst and RunCount
 	Hits      []gfx.Hit
 	// HitTexts is dense: one entry per Hits entry, zero for a hit that
-	// declared no text geometry. Placement is not carried across the wire.
+	// declared no text geometry. Its Placement interface is carried as
+	// HitPlacements so snapshots remain plain value data.
 	HitTexts            []gfx.HitText
+	HitPlacements       []HitPlacement
 	TrappedScope        gfx.ID
 	EscapeTarget        gfx.ID
 	InitialFocus        gfx.ID
@@ -115,6 +124,44 @@ type CanvasSnapshot struct {
 	// before the next frame (Canvas.RequestFrameIn), in milliseconds; zero
 	// asks for none.
 	FrameDelayMs uint32
+}
+
+// HitPlacement is the wire snapshot of a hit's gfx.TextPlacement: whether the
+// hit lays its own rows out and where its caret was painted for IME placement.
+type HitPlacement struct {
+	Placed   bool
+	Caret    gfx.Rect
+	HasCaret bool
+}
+
+// TextStateSnapshot pairs a window.TextState with a worker-local numeric token
+// for its opaque text.CompositionIdentity, zero when no owner is enabled.
+type TextStateSnapshot struct {
+	State            window.TextState
+	CompositionOwner uint64
+}
+
+// TextInputSnapshot carries the resolved value fields and capabilities of one
+// worker-owned window.TextInput across the reload wire.
+type TextInputSnapshot struct {
+	Active             bool
+	Bounds             gfx.Rect
+	FontSize           float32
+	Weight             float32
+	Color              gfx.Color
+	MonoFace           gfx.MonoFace
+	Alignment          gfx.Alignment
+	CopyOverride       bool
+	CopyRectangular    bool
+	HasCopyText        bool
+	AltSendsEscape     bool
+	KeyReleases        bool
+	DisableIME         bool
+	NavigationKeys     bool
+	HideNativeOverlays bool
+	HasEventHandler    bool
+	HasPaste           bool
+	State              TextStateSnapshot
 }
 
 type StateSlot struct {
@@ -297,6 +344,7 @@ func encodeWindowConfig(result *encoder, value WindowConfig) {
 	result.bool(value.HasShortcut)
 	result.bool(value.HasScroll)
 	result.bool(value.HasModifierTap)
+	result.bool(value.HasTextInput)
 	result.bool(value.HasClose)
 	result.bool(value.HasSnapshot)
 	result.bool(value.HasRestore)
@@ -310,7 +358,7 @@ func decodeWindowConfig(value *decoder) WindowConfig {
 		TrafficLightScale: value.f32(),
 		ClearRed:          value.f64(), ClearGreen: value.f64(), ClearBlue: value.f64(), ClearAlpha: value.f64(),
 		HasClick: value.bool(), HasPointer: value.bool(), HasKey: value.bool(), HasShortcut: value.bool(), HasScroll: value.bool(), HasModifierTap: value.bool(),
-		HasClose: value.bool(), HasSnapshot: value.bool(), HasRestore: value.bool(),
+		HasTextInput: value.bool(), HasClose: value.bool(), HasSnapshot: value.bool(), HasRestore: value.bool(),
 		D3D11LowMemoryUploads: value.bool(),
 	}
 }
@@ -591,6 +639,10 @@ func encodeCanvas(value CanvasSnapshot) ([]byte, error) {
 		if index < len(value.HitTexts) {
 			text = value.HitTexts[index]
 		}
+		var placement HitPlacement
+		if index < len(value.HitPlacements) {
+			placement = value.HitPlacements[index]
+		}
 		result.id(hit.ID)
 		encodeRect(&result, hit.Bounds)
 		result.string(hit.Label)
@@ -613,10 +665,22 @@ func encodeCanvas(value CanvasSnapshot) ([]byte, error) {
 		result.bool(hit.Block)
 		result.bool(hit.BlockSurface)
 		result.bool(hit.MovesWindow)
+		result.bool(hit.HideNativeOverlays)
+		result.bool(hit.NavigationKeys)
+		result.bool(hit.TypeAhead)
 		encodeRect(&result, text.Bounds)
 		result.f32(text.Size)
 		encodeColor(&result, text.Color)
 		result.f32(text.Weight)
+		result.u8(uint8(text.Alignment))
+		result.f32(text.Scroll)
+		result.bool(placement.Placed)
+		if placement.Placed {
+			result.bool(placement.HasCaret)
+			if placement.HasCaret {
+				encodeRect(&result, placement.Caret)
+			}
+		}
 	}
 	result.id(value.TrappedScope)
 	result.id(value.EscapeTarget)
@@ -744,9 +808,25 @@ func decodeCanvas(data []byte) (CanvasSnapshot, error) {
 			ID: value.id(), Bounds: decodeRect(&value), Label: value.string(), Value: value.string(), Hint: value.string(),
 			Scope: value.id(), DialogFooter: value.id(), Layer: value.u16(), Role: gfx.Role(value.u8()), Disabled: value.bool(), Checked: value.bool(),
 			Selected: value.bool(), Expanded: value.bool(), Multiline: value.bool(), ReadOnly: value.bool(), Invalid: value.bool(), Secure: value.bool(), Focusable: value.bool(), Autofocus: value.bool(), Block: value.bool(), BlockSurface: value.bool(), MovesWindow: value.bool(),
+			HideNativeOverlays: value.bool(), NavigationKeys: value.bool(), TypeAhead: value.bool(),
 		}
-		result.HitTexts[index] = gfx.HitText{
+		text := gfx.HitText{
 			Bounds: decodeRect(&value), Size: value.f32(), Color: decodeColor(&value), Weight: value.f32(),
+			Alignment: gfx.Alignment(value.u8()), Scroll: value.f32(),
+		}
+		if text.Alignment > gfx.AlignEnd && value.err == nil {
+			value.err = fmt.Errorf("invalid reload hit text alignment %d", text.Alignment)
+		}
+		result.HitTexts[index] = text
+		if value.bool() {
+			if result.HitPlacements == nil {
+				result.HitPlacements = make([]HitPlacement, hitCount)
+			}
+			placement := HitPlacement{Placed: true, HasCaret: value.bool()}
+			if placement.HasCaret {
+				placement.Caret = decodeRect(&value)
+			}
+			result.HitPlacements[index] = placement
 		}
 	}
 	result.TrappedScope = value.id()
@@ -836,4 +916,236 @@ func encodeColor(result *encoder, value gfx.Color) {
 }
 func decodeColor(value *decoder) gfx.Color {
 	return gfx.Color{Red: value.f32(), Green: value.f32(), Blue: value.f32(), Alpha: value.f32()}
+}
+
+func encodeTextInputContext(value window.TextInputContext) []byte {
+	var result encoder
+	result.id(value.ID)
+	encodeRect(&result, value.Bounds)
+	result.u16(value.Layer)
+	result.bool(value.Multiline)
+	result.bool(value.ReadOnly)
+	result.bool(value.Secure)
+	result.bool(value.NavigationKeys)
+	result.bool(value.Terminal)
+	result.bool(value.TypeAhead)
+	encodeRect(&result, value.TextBounds)
+	result.f32(value.FontSize)
+	result.f32(value.FontWeight)
+	encodeColor(&result, value.TextColor)
+	result.u8(uint8(value.Alignment))
+	result.f32(value.TextScroll)
+	result.bool(value.HideNativeOverlays)
+	return result.data
+}
+
+func decodeTextInputContext(data []byte) (window.TextInputContext, error) {
+	value := decoder{data: data}
+	result := window.TextInputContext{
+		ID:                 value.id(),
+		Bounds:             decodeRect(&value),
+		Layer:              value.u16(),
+		Multiline:          value.bool(),
+		ReadOnly:           value.bool(),
+		Secure:             value.bool(),
+		NavigationKeys:     value.bool(),
+		Terminal:           value.bool(),
+		TypeAhead:          value.bool(),
+		TextBounds:         decodeRect(&value),
+		FontSize:           value.f32(),
+		FontWeight:         value.f32(),
+		TextColor:          decodeColor(&value),
+		Alignment:          gfx.Alignment(value.u8()),
+		TextScroll:         value.f32(),
+		HideNativeOverlays: value.bool(),
+	}
+	if err := value.finish(); err != nil {
+		return window.TextInputContext{}, err
+	}
+	if result.Alignment > gfx.AlignEnd {
+		return window.TextInputContext{}, fmt.Errorf("invalid reload text input alignment %d", result.Alignment)
+	}
+	return result, nil
+}
+
+func encodeTextRange(result *encoder, value window.TextRange) {
+	result.u32(uint32(int32(value.Start)))
+	result.u32(uint32(int32(value.End)))
+}
+
+func decodeTextRange(value *decoder) window.TextRange {
+	return window.TextRange{Start: int(int32(value.u32())), End: int(int32(value.u32()))}
+}
+
+func encodeTextStateSnapshotInto(result *encoder, value TextStateSnapshot) {
+	result.bool(value.State.SelectionReversed)
+	result.string(value.State.Value)
+	encodeTextRange(result, value.State.Selection)
+	encodeTextRange(result, value.State.Composition)
+	result.bool(value.State.Composing)
+	result.bool(value.State.TentativeComposition)
+	result.bool(value.State.Redraw)
+	result.u64(value.CompositionOwner)
+}
+
+func decodeTextStateSnapshotFrom(value *decoder) TextStateSnapshot {
+	return TextStateSnapshot{
+		State: window.TextState{
+			SelectionReversed:    value.bool(),
+			Value:                value.string(),
+			Selection:            decodeTextRange(value),
+			Composition:          decodeTextRange(value),
+			Composing:            value.bool(),
+			TentativeComposition: value.bool(),
+			Redraw:               value.bool(),
+		},
+		CompositionOwner: value.u64(),
+	}
+}
+
+func encodeTextStateSnapshot(value TextStateSnapshot) ([]byte, error) {
+	var result encoder
+	encodeTextStateSnapshotInto(&result, value)
+	return result.data, result.err
+}
+
+func decodeTextStateSnapshot(data []byte) (TextStateSnapshot, error) {
+	value := decoder{data: data}
+	result := decodeTextStateSnapshotFrom(&value)
+	return result, value.finish()
+}
+
+func encodeTextInputSnapshot(value TextInputSnapshot) ([]byte, error) {
+	var result encoder
+	result.bool(value.Active)
+	if !value.Active {
+		return result.data, result.err
+	}
+	encodeRect(&result, value.Bounds)
+	result.f32(value.FontSize)
+	result.f32(value.Weight)
+	encodeColor(&result, value.Color)
+	result.u16(uint16(value.MonoFace))
+	result.u8(uint8(value.Alignment))
+	result.bool(value.CopyOverride)
+	result.bool(value.CopyRectangular)
+	result.bool(value.HasCopyText)
+	result.bool(value.AltSendsEscape)
+	result.bool(value.KeyReleases)
+	result.bool(value.DisableIME)
+	result.bool(value.NavigationKeys)
+	result.bool(value.HideNativeOverlays)
+	result.bool(value.HasEventHandler)
+	result.bool(value.HasPaste)
+	encodeTextStateSnapshotInto(&result, value.State)
+	return result.data, result.err
+}
+
+func decodeTextInputSnapshot(data []byte) (TextInputSnapshot, error) {
+	value := decoder{data: data}
+	active := value.bool()
+	if !active {
+		return TextInputSnapshot{}, value.finish()
+	}
+	result := TextInputSnapshot{
+		Active:             true,
+		Bounds:             decodeRect(&value),
+		FontSize:           value.f32(),
+		Weight:             value.f32(),
+		Color:              decodeColor(&value),
+		MonoFace:           gfx.MonoFace(value.u16()),
+		Alignment:          gfx.Alignment(value.u8()),
+		CopyOverride:       value.bool(),
+		CopyRectangular:    value.bool(),
+		HasCopyText:        value.bool(),
+		AltSendsEscape:     value.bool(),
+		KeyReleases:        value.bool(),
+		DisableIME:         value.bool(),
+		NavigationKeys:     value.bool(),
+		HideNativeOverlays: value.bool(),
+		HasEventHandler:    value.bool(),
+		HasPaste:           value.bool(),
+		State:              decodeTextStateSnapshotFrom(&value),
+	}
+	if err := value.finish(); err != nil {
+		return TextInputSnapshot{}, err
+	}
+	if result.Alignment > gfx.AlignEnd {
+		return TextInputSnapshot{}, fmt.Errorf("invalid reload text input snapshot alignment %d", result.Alignment)
+	}
+	return result, nil
+}
+
+func encodeTextEvent(value window.TextEvent) ([]byte, error) {
+	var result encoder
+	result.u8(uint8(value.Kind))
+	result.bool(value.Rectangular)
+	result.string(value.Text)
+	encodeTextRange(&result, value.Selection)
+	encodeTextRange(&result, value.MarkedSelection)
+	encodeTextRange(&result, value.Replacement)
+	result.bool(value.HasReplacement)
+	result.u8(uint8(value.Command))
+	result.u8(uint8(value.CompositionPhase))
+	result.u32(uint32(int32(value.ReplacementUTF16.Start)))
+	result.u32(uint32(int32(value.ReplacementUTF16.Length)))
+	result.bool(value.HasReplacementUTF16)
+	return result.data, result.err
+}
+
+func decodeTextEvent(data []byte) (window.TextEvent, error) {
+	value := decoder{data: data}
+	result := window.TextEvent{
+		Kind:                window.TextEventKind(value.u8()),
+		Rectangular:         value.bool(),
+		Text:                value.string(),
+		Selection:           decodeTextRange(&value),
+		MarkedSelection:     decodeTextRange(&value),
+		Replacement:         decodeTextRange(&value),
+		HasReplacement:      value.bool(),
+		Command:             window.TextCommand(value.u8()),
+		CompositionPhase:    text.CompositionPhase(value.u8()),
+		ReplacementUTF16:    text.UTF16Range{Start: int(int32(value.u32())), Length: int(int32(value.u32()))},
+		HasReplacementUTF16: value.bool(),
+	}
+	if err := value.finish(); err != nil {
+		return window.TextEvent{}, err
+	}
+	if result.Kind < window.TextInsert || result.Kind > window.TextCancelComposition {
+		return window.TextEvent{}, fmt.Errorf("invalid reload text event kind %d", result.Kind)
+	}
+	if result.Command > window.TextDeleteToLineEnd {
+		return window.TextEvent{}, fmt.Errorf("invalid reload text command %d", result.Command)
+	}
+	if result.Kind == window.TextCommandEvent && result.Command < window.TextDeleteBackward {
+		return window.TextEvent{}, fmt.Errorf("invalid reload text command %d for command event", result.Command)
+	}
+	if result.CompositionPhase > text.CompositionEmptyCommit {
+		return window.TextEvent{}, fmt.Errorf("invalid reload text composition phase %d", result.CompositionPhase)
+	}
+	return result, nil
+}
+
+func encodeStringPayload(value string) ([]byte, error) {
+	var result encoder
+	result.string(value)
+	return result.data, result.err
+}
+
+func decodeStringPayload(data []byte) (string, error) {
+	value := decoder{data: data}
+	result := value.string()
+	return result, value.finish()
+}
+
+func encodeBoolPayload(flag bool) []byte {
+	var result encoder
+	result.bool(flag)
+	return result.data
+}
+
+func decodeBoolPayload(data []byte) (bool, error) {
+	value := decoder{data: data}
+	result := value.bool()
+	return result, value.finish()
 }
