@@ -13,8 +13,18 @@ func CaptureCanvas(canvas *gfx.Canvas) CanvasSnapshot {
 	}
 	hits := canvas.Hits()
 	hitTexts := make([]gfx.HitText, len(hits))
+	var hitPlacements []HitPlacement
 	for index := range hits {
-		hitTexts[index], _ = canvas.HitText(&hits[index])
+		text, _ := canvas.HitText(&hits[index])
+		if text.Placement != nil {
+			if hitPlacements == nil {
+				hitPlacements = make([]HitPlacement, len(hits))
+			}
+			caret, hasCaret := text.Placement.CaretBounds()
+			hitPlacements[index] = HitPlacement{Placed: true, Caret: caret, HasCaret: hasCaret}
+			text.Placement = nil
+		}
+		hitTexts[index] = text
 	}
 	return CanvasSnapshot{
 		Rectangles:          append([]gfx.Rectangle(nil), canvas.Rectangles()...),
@@ -25,6 +35,7 @@ func CaptureCanvas(canvas *gfx.Canvas) CanvasSnapshot {
 		Runs:                append([]gfx.TextRun(nil), canvas.AllTextRuns()...),
 		Hits:                append([]gfx.Hit(nil), hits...),
 		HitTexts:            hitTexts,
+		HitPlacements:       hitPlacements,
 		TrappedScope:        canvas.TrappedFocusScope(),
 		EscapeTarget:        canvas.EscapeTarget(),
 		InitialFocus:        canvas.InitialFocus(),
@@ -120,13 +131,20 @@ func ApplyCanvas(canvas *gfx.Canvas, snapshot CanvasSnapshot) {
 			if index < len(snapshot.HitTexts) {
 				text = snapshot.HitTexts[index]
 			}
+			placement := text.Placement
+			if placement == nil && index < len(snapshot.HitPlacements) && snapshot.HitPlacements[index].Placed {
+				p := snapshot.HitPlacements[index]
+				placement = staticPlacement{caret: p.Caret, hasCaret: p.HasCaret}
+			}
 			first := len(canvas.Hits())
 			canvas.HitWithOptions(hit.ID, hit.Bounds, hit.Label, gfx.HitOptions{
 				Role: hit.Role, Value: hit.Value, Hint: hit.Hint, Disabled: hit.Disabled,
 				Checked: hit.Checked, Selected: hit.Selected, Expanded: hit.Expanded,
 				Multiline: hit.Multiline, ReadOnly: hit.ReadOnly, Invalid: hit.Invalid, Secure: hit.Secure, SkipFocus: !hit.Focusable, Autofocus: hit.Autofocus,
+				HideNativeOverlays: hit.HideNativeOverlays, NavigationKeys: hit.NavigationKeys, TypeAhead: hit.TypeAhead,
 				TextBounds: text.Bounds, TextSize: text.Size, TextColor: text.Color, TextWeight: text.Weight,
-				Placement: text.Placement,
+				TextAlignment: text.Alignment, TextScroll: text.Scroll,
+				Placement: placement,
 			})
 			if hits := canvas.Hits(); !hit.DialogFooter.IsZero() && len(hits) > first {
 				hits[first].DialogFooter = hit.DialogFooter
@@ -166,3 +184,13 @@ func popLayerAndClip(canvas *gfx.Canvas, layer uint16, hasClip bool) {
 		canvas.PopLayer()
 	}
 }
+
+// staticPlacement carries a worker-painted caret box to the host so multiline
+// fields position the OS IME candidate window at their caret.
+type staticPlacement struct {
+	caret    gfx.Rect
+	hasCaret bool
+}
+
+func (staticPlacement) OffsetAt(gfx.Point) (int, bool)  { return 0, false }
+func (p staticPlacement) CaretBounds() (gfx.Rect, bool) { return p.caret, p.hasCaret }
