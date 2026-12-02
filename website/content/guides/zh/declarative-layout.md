@@ -63,8 +63,8 @@ ui.Run(app.Config{Title: "Settings", Width: 480, Height: 320}, ui.PageConfig{Vie
 
 元素按位置命名：它的种类，以及它在所在容器里同类元素中的序号。另有三条细化：
 
-- 绑定了值的控件以该值的地址命名，值移动时名字跟着走：在密码框上方出现的输入框不会拿走密码框的焦点；过滤列表时，每个复选框的焦点留在它那一行。绑定副本（`v := m.items[k]; ui.Checkbox(c, &v, ...)`）同样可用：它沿用所在位置的名字，调用之后把副本写回即可。
-- 在 `c.Key(item.ID)` 或 `c.KeyInt(id)` 里，元素只在这一行内部编号，所以行出现、消失或移动时，行里的按钮跟着这一行走。行消失两遍绘制之后，它的 Key 才会被复用。行里有 `Button` 的循环要给行加 Key；没加时 `viva vet` 会报告。
+- 绑定了值的控件以该值的地址命名，值移动时名字跟着走：在密码框上方出现的输入框不会拿走密码框的焦点；过滤列表时，每个复选框的焦点留在它那一行。绑定副本（`v := m.items[k]; ui.Checkbox(c, &v, ...)`）同样可用：它沿用所在位置的名字，调用之后把副本写回即可。在 `c.Key` 里或用 `c.Part` 命名的控件，无论绑定到哪个值都保留这个名字；所以副本在两次绘制之间互换地址时（比如行移动后复制进同一个暂存切片），控件的焦点不会跟着互换。
+- 在 `c.Key(item.ID)` 或 `c.KeyInt(id)` 里，元素只在这一行内部编号，所以行出现、消失或移动时，行里的按钮跟着这一行走。行消失两遍绘制之后，它的 Key 才会被复用。行里有 `Button` 的循环要给行加 Key；没加时 `viva vet` 会报告。`Text`、`Icon`、`Spacer` 等叶子元素没有标识，不接受名字：把 Key 或 Part 给它们外面的行（给叶子元素名字时开发构建会停下，`viva vet` 也会报告）。
 - 用户按住一个按钮（按下它，或它有焦点）时，如果某一遍绘制里另一个按钮占了它的位置，这次按下不会递送，焦点也会被放弃。
 
 `ui.TextArea(c, &m.notes, label, placeholder)` 是多行输入框。
@@ -283,7 +283,7 @@ ui.Row(c).Pad(8).Radius(8).Hit(ui.ID(c), "Open").Transition().
 	Focus(ui.Look{}.Ring(3, theme.Ring))
 ```
 
-`Focus` 在焦点应当可见时生效（由按键移动而来，点击不算）；`Hit` 默认可获得焦点，除非用 `HitWith` 指定 `SkipFocus`。几个 Look 按 Focus、Hover、Pressed 的顺序逐字段合并，所以既聚焦又悬停的行会同时显示前者的光环和后者的底色。`Transition()` 按主题的动效在它们之间渐变（`TransitionWith` 可指定其他动效）；没有变化时不会安排任何帧。`StateFrom(row)` 让一个元素跟随另一个元素的状态，行内的内容就能随行变化：`ui.Icon(c, edit).Opacity(0).StateFrom(row).Hover(ui.Look{}.Opacity(1))` 是一个在所在行悬停时才出现的图标。
+`Focus` 在焦点应当可见时生效（由按键移动而来，点击不算）；`Hit` 默认可获得焦点，除非用 `HitWith` 指定 `SkipFocus`。几个 Look 按 Focus、Hover、Pressed 的顺序逐字段合并，所以既聚焦又悬停的行会同时显示前者的光环和后者的底色。`Transition()` 按主题的动效在它们之间渐变（`TransitionWith` 可指定其他动效）；没有变化时不会安排任何帧。`StateFrom(row)` 让一个元素跟随另一个元素的状态，行内的内容就能随行变化：`ui.Icon(c, edit).Opacity(0).StateFrom(row).Hover(ui.Look{}.Opacity(1))` 是一个在所在行悬停时才出现的图标。行的状态包含行内的元素，和 CSS 的 `:hover`、`:focus-within` 一样：指针停在行内按钮上、或键盘焦点在行内时，图标仍然显示；需要据此多声明或少声明内容时，用 `row.StateWithin()` 取同样的状态。自身没有动作的行用 `HitWith(ui.ID(c), "", gfx.HitOptions{Presentational: true})` 接收指针，不会多出 Tab 停靠点。
 
 另有四种不依赖状态的效果。`Ring(width, color)` 在元素外侧画一圈线且不占空间，焦点环就是这样画的。`Opacity(v)` 让元素及其内部的一切（包括控件）淡化；取 0 时仍参与布局、仍可点击；`Image` 不会被淡化。`Gradient(angle, from, to)` 和 `GradientStops(angle, stops...)` 沿圆角用线性渐变填充元素，画在 `Background` 之上、`Border` 之下；角度与 CSS 相同，以向上为 0 顺时针计，`ui.ToRight`、`ui.ToBottomRight` 等给常用方向命名。
 
