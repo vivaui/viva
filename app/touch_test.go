@@ -5,7 +5,9 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/interaction"
+	"github.com/vivaui/viva/internal/platform"
 )
 
 // The touch runtime is tested on every platform, macOS included, where a
@@ -281,5 +283,68 @@ func TestPinchPhasesConvertByNumber(t *testing.T) {
 		if gfx.PinchPhase(c.inner) != c.public {
 			t.Fatalf("phase %d converts to %d, want %d", c.inner, gfx.PinchPhase(c.inner), c.public)
 		}
+	}
+}
+
+// A coalescing window paced by frameTimer still fires press and long-press
+// after an idle gap and across coalesced repaints.
+func TestLongPressFiresOnCoalescingWindowAfterIdle(t *testing.T) {
+	var secondary int
+	config := Config{Title: "long-press", Width: 200, Height: 200}
+	config.Paint = func(canvas *gfx.Canvas, _ gfx.Size) {
+		canvas.HitWithOptions(gfx.Item(touchButton), gfx.Rect{X: 10, Y: 10, Width: 120, Height: 60}, "Row", gfx.HitOptions{Role: gfx.RoleButton})
+		if ev, ok := canvas.PointerOn(gfx.Item(touchButton)); ok && ev.Kind == gfx.PointerDown && ev.Button == gfx.PointerButtonSecondary {
+			secondary++
+		}
+	}
+	var canvas gfx.Canvas
+	painter := newTestPainter(t, &canvas, config)
+
+	epoch := time.Unix(1000, 0)
+	now := epoch
+	painter.canvas.SetClock(func() time.Duration { return now.Sub(epoch) })
+
+	frames := newFrameTimer(func() {})
+	frames.now = func() time.Time { return now }
+	frames.setInterval(16 * time.Millisecond)
+	painter.scheduleFrame = frames.request
+	painter.noteFrameStart = frames.redrawing
+	painter.coalesceInput = true
+	t.Cleanup(frames.stop)
+
+	// Paint an initial frame, then leave the window idle for 2 seconds.
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
+		t.Fatal(err)
+	}
+	frames.presented()
+
+	now = epoch.Add(2 * time.Second)
+	if _, err := painter.pointerEvent(platform.PointerEvent{
+		Kind: platform.PointerDown, Device: gfx.PointerTouch, PointerID: 1,
+		Button: gfx.PointerButtonPrimary, X: 40, Y: 40,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !frames.armed.Load() {
+		t.Fatal("TouchDown did not arm frameTimer")
+	}
+
+	// Drive scheduled frame wake-ups up to TouchLongPress + 100ms.
+	deadline := now.Add(interaction.TouchLongPress + 100*time.Millisecond)
+	for step := 0; step < 16 && frames.armed.Load() && !frames.due.After(deadline); step++ {
+		if frames.timer != nil {
+			frames.timer.Stop()
+		}
+		frames.armed.Store(false)
+		if frames.due.After(now) {
+			now = frames.due
+		}
+		if _, err := painter.repaint(frametrace.Invalidate); err != nil {
+			t.Fatal(err)
+		}
+		frames.presented()
+	}
+	if secondary != 1 {
+		t.Fatalf("secondary presses = %d, want 1", secondary)
 	}
 }

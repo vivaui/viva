@@ -223,3 +223,22 @@ func TestCoalescedPointerEventLeavesThePaintToTheFrameClock(t *testing.T) {
 		t.Fatalf("painted hover = %v, want the declared control", got)
 	}
 }
+
+// A delayed request made while the window is idle (such as a touch press or
+// long-press timeout) is measured from now, not from a stale past frame.
+func TestFrameTimerDelayedRequestAfterIdleWaitsFromNow(t *testing.T) {
+	frames := newFrameTimer(func() {})
+	start := time.Unix(800, 0)
+	now := start
+	frames.now = func() time.Time { return now }
+	frames.setInterval(20 * time.Millisecond)
+	frames.redrawing()
+	frames.presented()
+
+	now = start.Add(2 * time.Second)
+	frames.request(100*time.Millisecond, frametrace.Animation)
+	if want := now.Add(100 * time.Millisecond); !frames.due.Equal(want) {
+		t.Fatalf("due = %v, want now + 100ms (%v)", frames.due, want)
+	}
+	frames.stop()
+}
