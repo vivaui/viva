@@ -115,6 +115,8 @@ func (m *model) page(c ui.C) {
 
 `ui.TextArea` 同样可以成为密码字段：在它上面调用 `.Secure()`，或在其 `ui.Field` 上设置 `Secure`（或设置 `TextareaSnapshot.Secure`）。多行文本区域在圆点之间保留换行，所以它的行、光标、选区和点击定位都与显示文本时一致，`TextareaLayout` 报告的偏移量仍是值里的偏移量。一份密钥大小的机密只在文本变化时重建一次圆点，稳定状态下绘制零分配。没有 `Layout` 时，这样的框从第一行起为每行画一段圆点，不画光标和选区。
 
+机密用完后也不应留在字段里。绑定到字符串的 `.Secure()` 字段在页面不再声明它时，以及程序修改这个字符串时（比如关闭对话框时把它设为 `""`），会被擦除：`Field.Wipe` 用零覆盖编辑器持有的内容，包括文本、撤销与重做记录和输入法的组字，并把字段清空，内存和撤销都找不回机密。应用自己持有的 `ui.Field` 在机密用完后由应用调用 `Wipe`；你自己的编辑器用 `text.Editor.Wipe`。字段写回模型的字符串归你所有：Go 字符串无法被覆盖，所以只在需要的时候把机密留在那里。
+
 ## 多行与附加元素
 
 `components.PaintInputGroup` 接受同类型的快照，支持 `Multiline`，并提供四个附加槽位 `InlineStart`、`InlineEnd`、`BlockStart` 和 `BlockEnd`，用于图标、文字前缀和按钮。`components.PaintTextarea` 和其他字段建立在同样的部件之上；[组件目录](/zh/ui/input/)里每个都有一页，带可运行的示例。
