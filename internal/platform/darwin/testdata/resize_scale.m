@@ -47,7 +47,7 @@ unsigned char *vivaCopyText(uintptr_t handle, void *view, size_t *length) { *len
 static int resize_events;
 static double resize_width, resize_height, resize_scale;
 
-void vivaViewResized(uintptr_t handle, void *view, double width, double height, double scale) {
+void vivaViewResized(uintptr_t handle, void *view, double width, double height, double scale, int live) {
     (void)handle;
     (void)view;
     resize_events++;

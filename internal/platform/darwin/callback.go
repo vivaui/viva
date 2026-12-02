@@ -151,7 +151,7 @@ func vivaTextOverlayChanged(handle C.uintptr_t, view unsafe.Pointer) {
 }
 
 //export vivaViewResized
-func vivaViewResized(handle C.uintptr_t, view unsafe.Pointer, width C.double, height C.double, scale C.double) {
+func vivaViewResized(handle C.uintptr_t, view unsafe.Pointer, width C.double, height C.double, scale C.double, live C.int) {
 	state := cgo.Handle(handle).Value().(*runState)
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -163,12 +163,14 @@ func vivaViewResized(handle C.uintptr_t, view unsafe.Pointer, width C.double, he
 
 	frame, err := state.resizeHandler(Size{Width: float32(width), Height: float32(height), Scale: float32(scale)})
 	if err == nil {
-		// The layer presents the frame in the same Core Animation transaction as
-		// the new bounds (see -[VivaMetalView beginLiveResizeRelaxation]), so the
-		// window never scales the previous frame. Waiting for the frame to be
-		// scheduled before returning keeps the next AppKit resize step behind
-		// the frame it belongs to.
-		err = presentFrame(state, view, frame, true)
+		// A live resize presents the frame in the same Core Animation transaction
+		// as the new bounds (see -[VivaMetalView beginLiveResizeRelaxation]), so
+		// the window never scales the previous frame, and waiting for the frame
+		// to be scheduled keeps the next AppKit step behind the frame it belongs
+		// to. A window manager's geometry change is outside any such
+		// transaction: nothing on screen waits for its frame, and waiting there
+		// only lets a blocked drawable hold the main thread.
+		err = presentFrame(state, view, frame, live != 0)
 	}
 	if err == nil && state.web != nil {
 		state.web.layout(true) // the view's height moved the pages with it

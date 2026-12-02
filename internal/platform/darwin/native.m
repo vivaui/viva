@@ -169,6 +169,14 @@ enum {
 	VIVA_SHOW_EVENT = 0x4753,
 	VIVA_QUIT_EVENT = 0x4751,
 	VIVA_STATUS_REMOVE_EVENT = 0x4754,
+	VIVA_RESIZE_EVENT = 0x4745,
+};
+
+/* How long a frame may stay un-presented before the view assumes it was dropped
+ * and draws again. A frame normally reaches the screen within a display refresh;
+ * one that does not was lost rather than merely late. */
+enum {
+    VIVA_FRAME_IN_FLIGHT_LIMIT_MS = 2000,
 };
 
 
@@ -302,7 +310,8 @@ extern void vivaViewResized(
     void *view,
     double width,
     double height,
-    double scale
+    double scale,
+    int live
 );
 
 extern void vivaRedrawRequested(
@@ -1275,6 +1284,16 @@ static NSString *viva_single_line_paste(NSString *value) {
     NSSize _lastReportedSize;
     BOOL _liveResizeRelaxed;
     BOOL _reportedSize;
+    // A geometry change the window manager made waits for the run loop before it
+    // reaches the application: one animation of the window keeps one layout pass
+    // (see -scheduleResizeReport).
+    BOOL _resizePosted;
+    // Whether a frame handed to the layer is still on its way to the screen. The
+    // next frame would take the last drawable and block this thread in
+    // -[CAMetalLayer nextDrawable] until the window server presents one.
+    BOOL _frameInFlight;
+    uint64_t _frameInFlightSince;
+    BOOL _redrawAfterPresent;
     BOOL _reportedFirstFrame;
     BOOL _profileEnabled;
     NSCursor *_cursor;
@@ -1351,6 +1370,7 @@ static NSString *viva_single_line_paste(NSString *value) {
 - (void)stopCaretBlink;
 - (void)shutdownTextInput;
 - (void)detachCallbacks;
+- (void)trackPresentedDrawable:(id<CAMetalDrawable>)drawable;
 - (void)notifyCompositionLost;
 - (void)endOwnedNativeComposition;
 - (BOOL)rebuildTextTexture;
@@ -2327,10 +2347,17 @@ static int viva_navigation_command(SEL selector) {
 // the scale was still unknown, so the window reports both once it is built and
 // before it draws; a display change reports the same to repaint for the new scale.
 - (void)reportSize {
+    [self reportSizeLive:NO];
+}
+
+/* reportSizeLive says whether the frame belongs to the transaction that changes
+ * the bounds. Only a live resize does (see -resizesInTransaction). */
+- (void)reportSizeLive:(BOOL)live {
     if (!_resizeEventsEnabled || _callbackHandle == 0) {
         return;
     }
-    vivaViewResized(_callbackHandle, self, self.bounds.size.width, self.bounds.size.height, [self displayScale]);
+    vivaViewResized(_callbackHandle, self, self.bounds.size.width, self.bounds.size.height,
+                    [self displayScale], live ? 1 : 0);
 }
 
 - (void)setFrameSize:(NSSize)newSize {
@@ -2343,10 +2370,63 @@ static int viva_navigation_command(SEL selector) {
         _lastReportedSize = newSize;
         _reportedSize = YES;
         viva_resize_event_count++;
-        [self reportSize];
+        if ([self resizesInTransaction]) {
+            // A live resize draws the new bounds in the transaction that changes
+            // them, so the application has to answer it before AppKit's next
+            // step.
+            [self reportSizeLive:YES];
+        } else {
+            // A window manager animates a geometry change in many steps and
+            // every step lands here. Relaying each one would make the
+            // application layout and draw for sizes the window never stops at,
+            // and each draw takes a drawable from the layer (see
+            // -renderWaitingForSchedule:). The report waits for the run loop, so
+            // an animation costs one layout pass instead of one per step.
+            [self scheduleResizeReport];
+        }
     } else {
         [self setNeedsDisplay:YES];
     }
+}
+
+/* resizesInTransaction reports whether the window is changing its geometry in a
+ * transaction that has to show the frame of the new bounds: the user dragging an
+ * edge, or a system resize session relaxed for it. A window manager's geometry
+ * change is neither, and nothing on screen waits for its frame. */
+- (BOOL)resizesInTransaction {
+    return (self.window != nil && self.window.inLiveResize) || _liveResizeRelaxed;
+}
+
+/* scheduleResizeReport posts the report of a window manager's geometry change to
+ * the run loop. A change that lands before the report runs only replaces the
+ * size it will read: the view reads its bounds when the report is delivered. */
+- (void)scheduleResizeReport {
+    if (_resizePosted || _callbackHandle == 0) {
+        return;
+    }
+    _resizePosted = YES;
+    @autoreleasepool {
+        NSEvent *event = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                            location:NSZeroPoint
+                                       modifierFlags:0
+                                           timestamp:0
+                                        windowNumber:0
+                                             context:nil
+                                             subtype:VIVA_RESIZE_EVENT
+                                               data1:(NSInteger)_callbackHandle
+                                               data2:0];
+        [[NSApplication sharedApplication] postEvent:event atStart:NO];
+    }
+}
+
+/* reportPendingResize relays the size the window last settled on. It runs from
+ * the run loop, outside AppKit's layout pass. */
+- (void)reportPendingResize {
+    if (!_resizePosted || _callbackHandle == 0) {
+        return;
+    }
+    _resizePosted = NO;
+    [self reportSize];
 }
 
 - (void)beginLiveResizeRelaxation {
@@ -2592,6 +2672,9 @@ static void viva_set_secure_event_input(BOOL on) {
 - (void)detachCallbacks {
     // The view can outlive its Go window and receive a final mouseExited:.
     _callbackHandle = 0;
+    _resizePosted = NO;
+    _frameInFlight = NO;
+    _redrawAfterPresent = NO;
     // The window is closing: the layer keeps the surface it shows for as long
     // as it is on screen, and the others go now.
     [self releaseCPUSurfaces];
@@ -2920,6 +3003,24 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
         if (_metalLayer.drawableSize.width < 1 || _metalLayer.drawableSize.height < 1) {
             return;
         }
+        if (!wait && _frameInFlight) {
+            // The frame handed over before this one is still on its way to the
+            // screen, so both of the layer's drawables are in flight. Asking for
+            // another would block this thread inside -nextDrawable until the
+            // window server presents one, which takes up to a second: longer
+            // than the animation that asks for the frame in the first place.
+            // Draw after that frame is presented instead
+            // (-trackPresentedDrawable:).
+            if (viva_elapsed_milliseconds(_frameInFlightSince, mach_continuous_time()) < VIVA_FRAME_IN_FLIGHT_LIMIT_MS) {
+                _redrawAfterPresent = YES;
+                return;
+            }
+            // A frame that has not been presented for seconds was dropped: the
+            // graphics device failed, or the window server threw it away. Draw
+            // again rather than hold every later frame back; the wait the guard
+            // exists to avoid then costs one frame, once.
+            _frameInFlight = NO;
+        }
 
         BOOL probe = viva_input_probe_enabled();
         uint64_t waitStart = probe ? mach_continuous_time() : 0;
@@ -2942,6 +3043,18 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
             [drawable addPresentedHandler:^(id<MTLDrawable> presented) {
                 viva_probe_presented(presented.presentedTime);
             }];
+        }
+
+        if (!wait) {
+            // The frame is about to be on its way to the screen: the next one
+            // waits for this one to be presented instead of taking the layer's
+            // last drawable. The handler is registered before the command
+            // buffer is committed; a frame presented before its handler was
+            // registered would never clear the mark and the window would stop
+            // drawing.
+            _frameInFlight = YES;
+            _frameInFlightSince = mach_continuous_time();
+            [self trackPresentedDrawable:drawable];
         }
 
         id<MTLCommandBuffer> commandBuffer = [_renderer renderToDrawable:drawable
@@ -2972,6 +3085,28 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
             _reportedFirstFrame = YES;
         }
     }
+}
+
+/* trackPresentedDrawable clears the in-flight mark once the frame that took the
+ * drawable is on the screen, and draws the frame that was held back while it was
+ * not. */
+- (void)trackPresentedDrawable:(id<CAMetalDrawable>)drawable {
+    [drawable addPresentedHandler:^(id<MTLDrawable> presented) {
+        (void)presented;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (_callbackHandle == 0) {
+                return;
+            }
+            _frameInFlight = NO;
+            if (_redrawAfterPresent) {
+                _redrawAfterPresent = NO;
+                // setNeedsDisplay is not honored without drawRect, so drawing
+                // here is what makes the frame that was held back reach the
+                // screen.
+                [self render];
+            }
+        });
+    }];
 }
 
 /* recoverResources makes the window's Metal resources again after the device
@@ -4199,6 +4334,7 @@ static NSRect viva_screens_union(void) {
 - (BOOL)isHidden;
 - (BOOL)isMiniaturized;
 - (void)requestRedraw:(uintptr_t)callbackHandle;
+- (void)reportPendingResize:(uintptr_t)callbackHandle;
 - (BOOL)isRunning;
 - (int)nativeStatus;
 @end
@@ -5331,6 +5467,17 @@ static NSRect viva_screens_union(void) {
     vivaRedrawRequested(_callbackHandle, _window.contentView);
 }
 
+/* reportPendingResize relays the size a window manager last left the window at,
+ * outside the layout pass that changed it. */
+- (void)reportPendingResize:(uintptr_t)callbackHandle {
+    if (callbackHandle == 0 || callbackHandle != _callbackHandle || _window == nil) {
+        return;
+    }
+    if ([_window.contentView isKindOfClass:[VivaMetalView class]]) {
+        [(VivaMetalView *)_window.contentView reportPendingResize];
+    }
+}
+
 - (BOOL)isRunning {
     return _running;
 }
@@ -5613,7 +5760,12 @@ int viva_application_run(void) {
                                   untilDate:[NSDate distantFuture]
                                      inMode:NSDefaultRunLoopMode
                                     dequeue:YES];
-                if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_REDRAW_EVENT) {
+                if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_RESIZE_EVENT) {
+                    NSUInteger count = viva_application_windows.count;
+                    for (NSUInteger index = 0; index < count; index++) {
+                        [[viva_application_windows objectAtIndex:index] reportPendingResize:(uintptr_t)event.data1];
+                    }
+                } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_REDRAW_EVENT) {
                     NSUInteger count = viva_application_windows.count;
                     for (NSUInteger index = 0; index < count; index++) {
                         [[viva_application_windows objectAtIndex:index] requestRedraw:(uintptr_t)event.data1];

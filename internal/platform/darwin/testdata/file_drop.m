@@ -49,7 +49,7 @@ void vivaFileDragFinished(intptr_t drag) {
     finished_calls++;
     finished_drag = drag;
 }
-void vivaViewResized(uintptr_t handle, void *view, double width, double height, double scale) {}
+void vivaViewResized(uintptr_t handle, void *view, double width, double height, double scale, int live) {}
 void vivaRedrawRequested(uintptr_t handle, void *view) {}
 void vivaKeyEvent(uintptr_t handle, void *view, int key, int modifiers, int repeat, const unsigned char *utf8, size_t utf8Length) {}
 void vivaRawKeyEvent(uintptr_t handle, void *view, int key, int modifiers, int flags, unsigned int code, const unsigned char *utf8, size_t utf8Length, const unsigned char *typed, size_t typedLength) {}
