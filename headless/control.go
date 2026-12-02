@@ -40,6 +40,12 @@ import (
 //	                           key until released. A terminal that asked for key releases
 //	                           sees the presses and releases; elsewhere keydown acts as key
 //	blur                       the window loses the keyboard: held keys are released
+//	access ACTION SEL [VALUE]  make the request a screen reader would of the node SEL names
+//	                           (a selector as for click, found even where something covers it):
+//	                           press | focus | increment | decrement | set SEL VALUE (a number
+//	                           on a slider, the text of a field) | select SEL START END (code
+//	                           points). It goes where a platform adapter's request goes, so a
+//	                           disabled control or one behind a modal refuses: ok handled|refused
 //	type TEXT                  insert the rest of the line into the focused field
 //	compose [TEXT]             set the input-method composition of the focused field to the
 //	                           rest of the line, as an input method does while a syllable is
@@ -403,6 +409,15 @@ func execute(session *Session, line string) (reply string, quit bool) {
 		return finish(session.KeyUp(arguments[0]), "")
 	case "blur":
 		return finish(session.LoseFocus(), "")
+	case "access":
+		handled, err := accessCommand(session, arguments)
+		if err != nil {
+			return finish(err, "")
+		}
+		if handled {
+			return finish(nil, " handled")
+		}
+		return finish(nil, " refused")
 	case "select":
 		span, err := numbers(2)
 		if err != nil {
@@ -645,6 +660,66 @@ func summarizeTexts(snapshot app.Snapshot) string {
 		}
 	}
 	return strings.Join(values, " | ")
+}
+
+// accessCommand runs "access ACTION SELECTOR [VALUE...]": the request a screen reader makes of
+// the node the selector names (see Session.LocateNode). set takes a number on a slider and text
+// on a text field or combobox, as the platforms' value patterns do.
+func accessCommand(session *Session, arguments []string) (bool, error) {
+	if len(arguments) < 2 {
+		return false, fmt.Errorf("access needs an action (press focus increment decrement set select) and a selector")
+	}
+	action, selector, values := arguments[0], arguments[1], arguments[2:]
+	request := app.AccessRequest{}
+	switch action {
+	case "press", "focus", "increment", "decrement":
+		if len(values) != 0 {
+			return false, fmt.Errorf("access %s takes one selector", action)
+		}
+		switch action {
+		case "press":
+			request.Action = app.AccessPress
+		case "focus":
+			request.Action = app.AccessFocus
+		case "increment":
+			request.Action = app.AccessIncrement
+		default:
+			request.Action = app.AccessDecrement
+		}
+	case "set":
+		if len(values) != 1 {
+			return false, fmt.Errorf("access set needs a selector and one value")
+		}
+	case "select":
+		if len(values) != 2 {
+			return false, fmt.Errorf("access select needs a selector, START and END")
+		}
+		start, startErr := strconv.ParseInt(values[0], 10, 32)
+		end, endErr := strconv.ParseInt(values[1], 10, 32)
+		if startErr != nil || endErr != nil {
+			return false, fmt.Errorf("access select: START and END are whole numbers")
+		}
+		request.Action, request.Start, request.End = app.AccessSetSelection, int32(start), int32(end)
+	default:
+		return false, fmt.Errorf("access: unknown action %q (press focus increment decrement set select)", action)
+	}
+	hit, err := session.LocateNode(selector)
+	if err != nil {
+		return false, err
+	}
+	request.Node = hit.ID
+	if action == "set" {
+		if hit.Role == gfx.RoleSlider {
+			number, err := strconv.ParseFloat(values[0], 64)
+			if err != nil {
+				return false, fmt.Errorf("access set: a slider takes a number, not %q", values[0])
+			}
+			request.Action, request.Number = app.AccessSetNumber, number
+		} else {
+			request.Action, request.Text = app.AccessSetText, values[0]
+		}
+	}
+	return session.PerformAccess(request)
 }
 
 // splitArguments splits a request tail on spaces, honoring double quotes.

@@ -217,6 +217,13 @@ func (session *Session) Frame() error { return session.driver.Paint() }
 // name, value, states and range.
 func (session *Session) Access() []app.AccessNode { return session.driver.Accessibility() }
 
+// PerformAccess delivers request as assistive technology would, through the handler a window's
+// platform adapter calls (see app.Driver.PerformAccess); handled is false when the node is gone
+// or refused. LocateNode finds the node a selector names.
+func (session *Session) PerformAccess(request app.AccessRequest) (handled bool, err error) {
+	return session.driver.PerformAccess(request)
+}
+
 // AccessByRole returns the first node in the last frame with role and the
 // accessible name; an empty name matches any node with that role. It is the
 // query a test uses to assert what assistive technology is told.

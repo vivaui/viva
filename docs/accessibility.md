@@ -35,7 +35,10 @@ taking no pointer or focus from the row that holds it.
 | Carried out as | focus, then a completed click (`Clicked`) | focus | Up / Down on the focused slider | Home / End / Up / Down | a native text event over the whole text | a native selection event |
 
 A field with no native editor, a read-only or secure field, and a disabled
-control refuse. Each repaint a request causes is presented in order.
+control refuse. While a modal holds the focus trap, a node outside it is left
+out of the tree and a request that still names it (queued or held from before
+the modal opened) is refused. Each repaint a request causes is presented in
+order.
 
 ## Platforms
 
@@ -78,6 +81,28 @@ Cost when nobody is listening:
 - No `Table`/`Grid` patterns, no `Drag`, no `Transform`; no Windows UIA on
   arm64 (the callbacks need a floating-point thunk that exists for amd64 only).
 - The `viva dev` reload worker does not carry requests from assistive technology.
+
+## Testing
+
+A test reads the tree with `Driver.Accessibility` (`headless.Session.Access`,
+`AccessByRole`, `AccessByName`) and makes requests with `Driver.PerformAccess`
+(`Session.PerformAccess`), which takes an `app.AccessRequest`: `AccessPress`,
+`AccessFocus`, `AccessIncrement`, `AccessDecrement`, `AccessSetNumber`,
+`AccessSetText` or `AccessSetSelection`. It calls the handler a window's
+platform adapter calls, so modal, disabled, read-only and role refusals are
+the ones a screen reader meets. `Session.LocateNode` finds a node by the
+headless selector (`button:Save`, `id:home/save`, a name) without hit testing,
+so a covered node, or one a modal hides, is still named and its refusal
+observed:
+
+```go
+save, _ := session.LocateNode("button:Save")
+handled, err := session.PerformAccess(app.AccessRequest{Node: save.ID, Action: app.AccessPress})
+```
+
+The line protocol has the same requests as `access press|focus|increment|decrement SEL`,
+`access set SEL VALUE` (a number on a slider, text on a field) and
+`access select SEL START END`, answered `ok handled` or `ok refused`.
 
 ## Verification
 

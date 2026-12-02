@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/internal/semantic"
 )
 
@@ -86,6 +87,91 @@ func (driver *Driver) Accessibility() []AccessNode {
 		}
 	}
 	return out
+}
+
+// AccessAction is something assistive technology asks a node to do: the
+// actions every platform adapter (UI Automation patterns, AT-SPI actions and
+// values, NSAccessibility actions) turns its own requests into.
+type AccessAction uint8
+
+const (
+	// AccessPress is the node's default action: click a button or a link,
+	// toggle a checkbox or a switch, choose a radio, a tab, an option or a menu
+	// item, open or close a disclosure; on a text field it places the caret.
+	AccessPress AccessAction = iota + 1
+	// AccessFocus gives the node the keyboard.
+	AccessFocus
+	// AccessIncrement and AccessDecrement move a slider by one step.
+	AccessIncrement
+	AccessDecrement
+	// AccessSetNumber moves a slider to AccessRequest.Number.
+	AccessSetNumber
+	// AccessSetText replaces the text of a text field with AccessRequest.Text.
+	AccessSetText
+	// AccessSetSelection selects the span AccessRequest.Start..End (code
+	// points) of a text field's text, a caret when they are equal.
+	AccessSetSelection
+)
+
+// AccessRequest is one request from assistive technology to the node Node
+// names (AccessNode.ID).
+type AccessRequest struct {
+	Node   gfx.ID
+	Action AccessAction
+	// Number is the value of AccessSetNumber.
+	Number float64
+	// Text is the value of AccessSetText.
+	Text string
+	// Start and End are the span of AccessSetSelection, in code points.
+	Start, End int32
+}
+
+// platformAction is the request's action as the platform adapters deliver it.
+func (action AccessAction) platformAction() (platform.AccessibilityAction, bool) {
+	switch action {
+	case AccessPress:
+		return platform.AccessibilityPress, true
+	case AccessFocus:
+		return platform.AccessibilityFocus, true
+	case AccessIncrement:
+		return platform.AccessibilityIncrement, true
+	case AccessDecrement:
+		return platform.AccessibilityDecrement, true
+	case AccessSetNumber:
+		return platform.AccessibilitySetNumber, true
+	case AccessSetText:
+		return platform.AccessibilitySetText, true
+	case AccessSetSelection:
+		return platform.AccessibilitySetSelection, true
+	}
+	return 0, false
+}
+
+// PerformAccess carries out request as a screen reader or another assistive
+// technology would: it is handed to the same handler a window's platform
+// adapter calls, so a modal that hides the node, a disabled control, a
+// read-only or secure field and a role that does not take the action refuse it
+// as they do on every platform. handled is false when the node is gone or
+// refused; err is a failure of the repaint it caused. Background work posted
+// before it is applied first, as for any other input.
+func (driver *Driver) PerformAccess(request AccessRequest) (handled bool, err error) {
+	if err := driver.Pump(); err != nil {
+		return false, err
+	}
+	action, ok := request.Action.platformAction()
+	if !ok {
+		return false, nil
+	}
+	handler := driver.painter.accessibilityHandler(&driver.config)
+	if handler == nil {
+		return false, nil
+	}
+	// A window hands each repaint to the screen; the driver keeps only the
+	// painter's state, as it does for a key or a click.
+	return handler(platform.AccessibilityRequest{
+		Node: request.Node, Action: action, Number: request.Number,
+		Text: request.Text, Start: request.Start, End: request.End,
+	}, func(platform.Frame) error { return nil })
 }
 
 // accessRole maps the semantic role the platform adapters receive back to the

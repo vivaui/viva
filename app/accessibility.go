@@ -21,9 +21,10 @@ func (painter *painter) accessibilityHandler(config *Config) platform.Accessibil
 }
 
 // accessibleHit finds the control a request names. Labels share their control's
-// ID and are not controls, and a region declared by Container has no ID.
+// ID and are not controls, a region declared by Container has no ID, and a
+// control behind an open modal is not there for assistive technology.
 func (painter *painter) accessibleHit(id gfx.ID) (gfx.Hit, bool) {
-	return interaction.Control(painter.canvas.Hits(), id)
+	return interaction.Control(painter.canvas.Hits(), painter.canvas.TrappedFocusScope(), id)
 }
 
 // accessibilityRequest carries out one request the way the keyboard or the

@@ -221,6 +221,30 @@ func (session *Session) Locate(text string) (gfx.Hit, error) {
 	return gfx.Hit{}, session.noControl(text)
 }
 
+// LocateNode returns the front-most control a selector names (see selector for the forms) the
+// way assistive technology reaches it: by its node, not by a press at its center, so a control
+// something covers, or one a modal now hides, is found too; whether it takes a request is the
+// application's answer (see PerformAccess). A bare name is matched as by the other selectors:
+// the exact accessible name first, then any name containing it.
+func (session *Session) LocateNode(text string) (gfx.Hit, error) {
+	s, err := parseSelector(text)
+	if err != nil {
+		return gfx.Hit{}, err
+	}
+	all := session.controls(session.Snapshot())
+	for _, exact := range []bool{true, false} {
+		for index := len(all) - 1; index >= 0; index-- {
+			if s.matches(all[index], exact) && !all[index].hit.Container {
+				return all[index].hit, nil
+			}
+		}
+		if s.byID || s.label == "" {
+			break
+		}
+	}
+	return gfx.Hit{}, session.noControl(text)
+}
+
 // noControl is the error for a selector nothing answers to, with what the frame does offer.
 func (session *Session) noControl(text string) error {
 	snapshot := session.Snapshot()
