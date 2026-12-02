@@ -410,18 +410,17 @@ func (renderer *renderer) rasterize(label *labelTexture, scale float32, viewport
 			return err
 		}
 	} else {
-		if renderer.direct == nil {
-			if renderer.direct, err = newDirectRasterizer(); err != nil {
-				return err
-			}
-		}
-		// ClearType blends per channel with what is under the text: a window's back
-		// buffer is opaque unless it is composed over a native material.
-		pixels, label.lcd, err = renderer.direct.rasterize(label.label, scale, width, height, (renderer.window != 0 && !renderer.usesComposition()) || renderer.color.Alpha >= 1, skip)
+		rasterizer, err := renderer.directRasterizer()
 		if err != nil {
 			return err
 		}
-		label.spans = append(label.spans, renderer.direct.spans...)
+		// ClearType blends per channel with what is under the text: a window's back
+		// buffer is opaque unless it is composed over a native material.
+		pixels, label.lcd, err = rasterizer.rasterize(label.label, scale, width, height, (renderer.window != 0 && !renderer.usesComposition()) || renderer.color.Alpha >= 1, skip)
+		if err != nil {
+			return err
+		}
+		label.spans = append(label.spans, rasterizer.spans...)
 	}
 	return renderer.uploadLabel(label, pixels, scale, skip, width, height)
 }

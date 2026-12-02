@@ -30,10 +30,11 @@ var dxgiDevice3IID = guid{0x6007896c, 0x3244, 0x4afd, [8]byte{0xbf, 0x18, 0xa6, 
 // IDXGIObject (4), IDXGIDevice (5), IDXGIDevice1 (2), IDXGIDevice2 (3).
 const dxgiDevice3Trim = 17
 
-// trim flushes the device's deferred work and asks the driver to release the
-// memory it caches. A renderer without a device does nothing.
+// trim gives back the text rasterizer's scratch bitmaps, flushes the device's
+// deferred work and asks the driver to release the memory it caches.
 func (renderer *renderer) trim() {
 	renderer.labelPictures.evict(0)
+	renderer.trimRasterizer(time.Now())
 	if renderer.device == 0 || renderer.context == 0 {
 		return
 	}

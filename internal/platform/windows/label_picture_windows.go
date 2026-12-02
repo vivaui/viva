@@ -137,12 +137,13 @@ func (renderer *renderer) pictureChanged(label *labelTexture, scale float32, ski
 }
 
 func (renderer *renderer) pictureHasCompleteInk(label *labelTexture, scale float32, skip, width int) bool {
-	if skip != 0 || renderer.direct == nil || renderer.direct.engine == nil {
+	rasterizer := renderer.madeRasterizer()
+	if skip != 0 || rasterizer == nil || rasterizer.engine == nil {
 		return false
 	}
 	complete := false
 	value := label.label
-	err := renderer.direct.engine.drawStyle(value.Value, value.FontSize*scale, value.Weight, value.Italic, func(line *shapedLine) error {
+	err := rasterizer.engine.drawStyle(value.Value, value.FontSize*scale, value.Weight, value.Italic, func(line *shapedLine) error {
 		var overhang [4]float32
 		if err := hresult(comCall1(line.layout, writeGetOverhangMetrics, uintptr(unsafe.Pointer(&overhang[0])))); err != nil {
 			return err
@@ -160,10 +161,7 @@ func (renderer *renderer) invalidateText() {
 		renderer.labels[index].stale = true
 	}
 	renderer.labelPictures.evict(0)
-	if renderer.direct != nil {
-		renderer.direct.close()
-		renderer.direct = nil
-	}
+	renderer.forgetRasterizer()
 }
 
 func (label *labelTexture) usePicture(picture *labelPicture) {
