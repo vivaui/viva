@@ -115,6 +115,8 @@ Call `.Secure()` on the `ui.TextField` (or set `Secure` on a `ui.Field`, or `Inp
 
 A `ui.TextArea` is a password field the same way: `.Secure()` on it, or `Secure` on its `ui.Field` (or `TextareaSnapshot.Secure`). It keeps its line breaks between the bullets, so its rows, its caret, a selection and a press land where they do for the text, and the offsets its `TextareaLayout` reports stay offsets into the value. A secret the size of a key costs one build of its bullets per edit, and a steady paint allocates nothing. Without a `Layout` such a box paints a run of bullets for each of its rows from the first, and no caret or selection.
 
+A secret should not outlive its use in the field either. A `.Secure()` field bound to a string is wiped when the page no longer declares it, and when the program changes the string (setting it to `""` as a dialog closes): `Field.Wipe` overwrites with zeros what its editor held, the text, its undo and redo and an input method's composition, and leaves it empty, so neither memory nor an undo brings the secret back. A `ui.Field` the application keeps is its own to wipe with `Wipe` once the secret is done with; `text.Editor.Wipe` does the same for an editor of yours. The string the field wrote into your model is yours: Go strings cannot be overwritten, so keep the secret there only as long as you need it.
+
 ## Several lines and addons
 
 `components.PaintInputGroup` takes the same kind of snapshot with `Multiline`, and four addon slots, `InlineStart`, `InlineEnd`, `BlockStart` and `BlockEnd`, for icons, text prefixes and buttons. `components.PaintTextarea` and the other fields build on the same pieces; each has a page in the [component catalog](/en/ui/input/) with runnable examples.
