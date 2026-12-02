@@ -404,6 +404,9 @@ const (
 	// RoleProgressBar is a read-only progress indicator: it reports a value
 	// between bounds while an operation runs, and activates nothing.
 	RoleProgressBar
+	// RoleColumnHeader is the header of a table's column that the user can
+	// press, to sort the rows by it: HitOptions.Sort says how they are sorted.
+	RoleColumnHeader
 )
 
 // roleNames are the names of the roles: what a selector or a printed tree calls
@@ -414,7 +417,7 @@ var roleNames = [...]string{
 	RoleTextField: "textfield", RoleSlider: "slider", RoleTerminal: "terminal", RoleGroup: "group",
 	RoleMenu: "menu", RoleMenubar: "menubar", RoleListBox: "listbox", RoleOption: "option",
 	RoleGrid: "grid", RoleGridCell: "gridcell", RoleHeading: "heading", RoleStatus: "status",
-	RoleSeparator: "separator", RoleProgressBar: "progressbar",
+	RoleSeparator: "separator", RoleProgressBar: "progressbar", RoleColumnHeader: "columnheader",
 }
 
 // String is the role's name as selectors and printed trees write it, such as
@@ -446,6 +449,17 @@ const (
 	LivePolite
 	// LiveAssertive announces a change at once.
 	LiveAssertive
+)
+
+// SortDirection is how the rows under a column header are ordered by it, for
+// assistive technology (aria-sort). The zero value is a column the rows are not
+// sorted by.
+type SortDirection uint8
+
+const (
+	SortNone SortDirection = iota
+	SortAscending
+	SortDescending
 )
 
 // ValueRange is the numeric value of a slider, a progress bar or a spinner:
@@ -526,6 +540,12 @@ type HitOptions struct {
 	// Mixed marks a checkbox in the indeterminate state (aria-checked="mixed").
 	Mixed    bool
 	Selected bool
+	// MultiSelectable marks a list whose items the user can choose several of
+	// at once (aria-multiselectable); with Canvas.ContainerWithOptions.
+	MultiSelectable bool
+	// Sort is how a column header orders the rows (aria-sort); with
+	// RoleColumnHeader.
+	Sort     SortDirection
 	Expanded bool
 	// Expandable marks a control that opens and closes something (a disclosure,
 	// an accordion trigger, a menu with a submenu), so assistive technology
@@ -646,7 +666,7 @@ type HitOptions struct {
 func (options HitOptions) IsZero() bool {
 	return options.Role == 0 && options.Cursor == 0 && options.CursorImage == nil && options.CursorImageAt == nil &&
 		options.Value == "" && options.TextSelection == nil && options.Hint == "" && !options.Disabled && !options.FocusableWhenDisabled && !options.SecondaryWhenDisabled &&
-		!options.Checked && !options.Mixed && !options.Selected && !options.Expanded && !options.Expandable && !options.Multiline && !options.ReadOnly &&
+		!options.Checked && !options.Mixed && !options.Selected && !options.MultiSelectable && options.Sort == SortNone && !options.Expanded && !options.Expandable && !options.Multiline && !options.ReadOnly &&
 		!options.Invalid && !options.Secure && options.Description == "" && options.Level == 0 && options.PosInSet == 0 && options.SetSize == 0 &&
 		options.Live == 0 && options.Range == (ValueRange{}) && !options.SkipFocus && !options.SkipTab && !options.Backdrop && !options.PassSecondary &&
 		!options.PassPrimary && !options.label && !options.Presentational && !options.Autofocus &&
@@ -709,7 +729,10 @@ type Hit struct {
 	Checked               bool
 	Mixed                 bool
 	Selected              bool
-	Expanded              bool
+	// MultiSelectable and Sort are the HitOptions fields of the same names.
+	MultiSelectable bool
+	Sort            SortDirection
+	Expanded        bool
 	// Expandable is HitOptions.Expandable.
 	Expandable bool
 	Multiline  bool
@@ -1901,7 +1924,7 @@ func (canvas *Canvas) HitWithOptions(id ID, bounds Rect, label string, options H
 		Disabled: options.Disabled, FocusableDisabled: options.Disabled && options.FocusableWhenDisabled,
 		SecondaryWhenDisabled: options.Disabled && options.SecondaryWhenDisabled,
 		Checked:               options.Checked, Mixed: options.Mixed,
-		Selected: options.Selected, Expanded: options.Expanded, Expandable: options.Expandable || options.Expanded,
+		Selected: options.Selected, Sort: options.Sort, Expanded: options.Expanded, Expandable: options.Expandable || options.Expanded,
 		Multiline: options.Multiline, ReadOnly: options.ReadOnly, Invalid: options.Invalid, Secure: options.Secure,
 		Description: options.Description, Level: options.Level, PosInSet: options.PosInSet, SetSize: options.SetSize,
 		Live: options.Live, Range: options.Range,
@@ -1940,8 +1963,9 @@ func (canvas *Canvas) Container(bounds Rect, role Role, label string) {
 }
 
 // ContainerWithOptions is Container with the accessibility detail of a region:
-// the Level of a heading, the Live setting of a status area, a Description.
-// Other options have no meaning for a region that takes no press.
+// the Level of a heading, the Live setting of a status area, a Description, a
+// list whose items are MultiSelectable. Other options have no meaning for a region
+// that takes no press.
 func (canvas *Canvas) ContainerWithOptions(bounds Rect, role Role, label string, options HitOptions) {
 	if clip, clipped := canvas.clipSnapshot(); clipped {
 		bounds = intersectCanvasRect(bounds, clip)
@@ -1951,7 +1975,7 @@ func (canvas *Canvas) ContainerWithOptions(bounds Rect, role Role, label string,
 	}
 	canvas.hits = append(canvas.hits, Hit{
 		Bounds: bounds, Label: label, Scope: canvas.currentFocusScope(), Layer: canvas.currentLayer(),
-		Role: role, Container: true,
+		Role: role, Container: true, MultiSelectable: options.MultiSelectable,
 		Description: options.Description, Level: options.Level, PosInSet: options.PosInSet, SetSize: options.SetSize,
 		Live: options.Live, Range: options.Range,
 	})

@@ -31,6 +31,9 @@ const (
 	// A11yRoleProgress is a read-only progress indicator: a range value it
 	// reports, never one it accepts.
 	A11yRoleProgress
+	// A11yRoleColumnHeader is a table column's header that sorts the rows when
+	// pressed; AccessibilityNode.Sort says how they are sorted.
+	A11yRoleColumnHeader
 )
 
 // AccessibilityAction is something assistive technology asks a node to do.
@@ -110,7 +113,7 @@ func (patterns AccessibilityPatterns) Has(want AccessibilityPatterns) bool {
 func (node AccessibilityNode) Patterns() AccessibilityPatterns {
 	var patterns AccessibilityPatterns
 	switch node.Role {
-	case A11yRoleButton, A11yRoleLink, A11yRoleMenuItem:
+	case A11yRoleButton, A11yRoleLink, A11yRoleMenuItem, A11yRoleColumnHeader:
 		patterns |= PatternInvoke
 	case A11yRoleCheckbox, A11yRoleSwitch:
 		patterns |= PatternToggle
@@ -224,6 +227,10 @@ const (
 	ChangedSelection
 	ChangedBounds
 	ChangedInvalid
+	// ChangedSort is a column header's sort direction.
+	ChangedSort
+	// ChangedMultiSelectable is whether a list lets several items be chosen.
+	ChangedMultiSelectable
 )
 
 // DiffAccessibility returns the properties that differ between old and next.
@@ -253,5 +260,7 @@ func DiffAccessibility(old, next AccessibilityNode) AccessibilityChange {
 	set(old.Selection != next.Selection || old.TextSelection != next.TextSelection, ChangedSelection)
 	set(old.X != next.X || old.Y != next.Y || old.Width != next.Width || old.Height != next.Height, ChangedBounds)
 	set(old.Invalid != next.Invalid, ChangedInvalid)
+	set(old.Sort != next.Sort, ChangedSort)
+	set(old.MultiSelectable != next.MultiSelectable, ChangedMultiSelectable)
 	return changes
 }

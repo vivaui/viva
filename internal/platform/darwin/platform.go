@@ -641,6 +641,7 @@ func makeNativeAccessibility(nodes []AccessibilityNode) (unsafe.Pointer, []unsaf
 			selection_start:    C.int(selectionStart),
 			selection_end:      C.int(selectionEnd),
 			text_length:        C.int(textLength),
+			sort_direction:     C.int(node.Sort),
 		}
 	}
 	// The native side copies labels into NSString during the update call, so

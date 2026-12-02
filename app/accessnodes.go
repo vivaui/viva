@@ -40,6 +40,10 @@ type AccessNode struct {
 	// Expandable marks a control that opens and closes something, whatever its
 	// state now.
 	Expandable bool
+	// MultiSelectable marks a list whose items can be chosen several at once.
+	MultiSelectable bool
+	// Sort is how a column header orders the rows of its table.
+	Sort gfx.SortDirection
 
 	// Level is a heading's level or a tree item's depth; zero when not stated.
 	Level uint8
@@ -82,7 +86,7 @@ func (driver *Driver) Accessibility() []AccessNode {
 			Selected: node.Selected, Expanded: node.Expanded, Multiline: node.Multiline,
 			ReadOnly: node.ReadOnly, Invalid: node.Invalid, Secure: node.Secure, Focusable: node.Focusable,
 			Expandable: node.Expandable, Level: node.Level, PosInSet: node.PosInSet, SetSize: node.SetSize,
-			Live: node.Live, Range: node.Range,
+			Live: node.Live, Range: node.Range, Sort: node.Sort, MultiSelectable: node.MultiSelectable,
 			Selection: AccessSelection{Start: node.Selection.Start, End: node.Selection.End, Valid: node.Selection.Valid},
 		}
 	}
@@ -221,6 +225,8 @@ func accessRole(role semantic.Role) gfx.Role {
 		return gfx.RoleSeparator
 	case semantic.RoleProgress:
 		return gfx.RoleProgressBar
+	case semantic.RoleColumnHeader:
+		return gfx.RoleColumnHeader
 	}
 	return 0
 }

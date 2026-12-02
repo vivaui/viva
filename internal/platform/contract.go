@@ -667,6 +667,10 @@ type AccessibilityNode struct {
 	Expanded  bool
 	Multiline bool
 	ReadOnly  bool
+	// MultiSelectable marks a list whose items can be chosen several at once.
+	MultiSelectable bool
+	// Sort is how a column header orders the rows of its table.
+	Sort gfx.SortDirection
 	// Invalid marks a control whose value failed validation.
 	Invalid bool
 	Secure  bool

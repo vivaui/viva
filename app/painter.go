@@ -2174,33 +2174,36 @@ func (painter *painter) syncSemantics(incremental bool) (changed bool) {
 // accessibilityNode is the payload entry for one hit.
 func (painter *painter) accessibilityNode(hit *gfx.Hit, focused gfx.ID) platform.AccessibilityNode {
 	node := platform.AccessibilityNode{
-		ID:          hit.ID,
-		Role:        uint8(semanticRole(hit.Role)),
-		X:           hit.Bounds.X,
-		Y:           hit.Bounds.Y,
-		Width:       hit.Bounds.Width,
-		Height:      hit.Bounds.Height,
-		Label:       hit.Label,
-		Value:       hit.Value,
-		Hint:        hit.Hint,
-		Focused:     !hit.ID.IsZero() && hit.ID == focused,
-		Disabled:    hit.Disabled,
-		Checked:     hit.Checked,
-		Mixed:       hit.Mixed,
-		Selected:    hit.Selected,
-		Expanded:    hit.Expanded,
-		Multiline:   hit.Multiline,
-		ReadOnly:    hit.ReadOnly,
-		Invalid:     hit.Invalid,
-		Secure:      hit.Secure,
-		Focusable:   hit.Focusable,
-		Expandable:  hit.Expandable,
-		Description: hit.Description,
-		Level:       hit.Level,
-		PosInSet:    hit.PosInSet,
-		SetSize:     hit.SetSize,
-		Live:        hit.Live,
-		Range:       hit.Range,
+		ID:       hit.ID,
+		Role:     uint8(semanticRole(hit.Role)),
+		X:        hit.Bounds.X,
+		Y:        hit.Bounds.Y,
+		Width:    hit.Bounds.Width,
+		Height:   hit.Bounds.Height,
+		Label:    hit.Label,
+		Value:    hit.Value,
+		Hint:     hit.Hint,
+		Focused:  !hit.ID.IsZero() && hit.ID == focused,
+		Disabled: hit.Disabled,
+		Checked:  hit.Checked,
+		Mixed:    hit.Mixed,
+		Selected: hit.Selected,
+		Expanded: hit.Expanded,
+		Sort:     hit.Sort,
+
+		MultiSelectable: hit.MultiSelectable,
+		Multiline:       hit.Multiline,
+		ReadOnly:        hit.ReadOnly,
+		Invalid:         hit.Invalid,
+		Secure:          hit.Secure,
+		Focusable:       hit.Focusable,
+		Expandable:      hit.Expandable,
+		Description:     hit.Description,
+		Level:           hit.Level,
+		PosInSet:        hit.PosInSet,
+		SetSize:         hit.SetSize,
+		Live:            hit.Live,
+		Range:           hit.Range,
 	}
 	if selected := hit.TextSelection; node.Focused && hit.Role == gfx.RoleTerminal && !hit.Secure && selected != nil {
 		node.TextSelection = selected
@@ -2298,6 +2301,8 @@ func semanticRole(role gfx.Role) semantic.Role {
 		return semantic.RoleSeparator
 	case gfx.RoleProgressBar:
 		return semantic.RoleProgress
+	case gfx.RoleColumnHeader:
+		return semantic.RoleColumnHeader
 	default:
 		return semantic.RoleButton
 	}

@@ -1014,10 +1014,21 @@ static NSString *viva_single_line_paste(NSString *value) {
             case 22: self.accessibilityRole = NSAccessibilityStaticTextRole; break;
             case 23: self.accessibilityRole = NSAccessibilitySplitterRole; break;
             case 24: self.accessibilityRole = NSAccessibilityProgressIndicatorRole; break;
+            // A sortable column header is a button, as an NSTableView's header
+            // cell is: its subrole says it sorts, and AXSortDirection how.
+            case 25: self.accessibilityRole = NSAccessibilityButtonRole; break;
             default: self.accessibilityRole = NSAccessibilityGroupRole; break;
         }
         if (config.secure) {
             self.accessibilitySubrole = NSAccessibilitySecureTextFieldSubrole;
+        }
+        if (config.role == 25) {
+            self.accessibilitySubrole = NSAccessibilitySortButtonSubrole;
+            switch (config.sort_direction) {
+                case 1: self.accessibilitySortDirection = NSAccessibilitySortDirectionAscending; break;
+                case 2: self.accessibilitySortDirection = NSAccessibilitySortDirectionDescending; break;
+                default: self.accessibilitySortDirection = NSAccessibilitySortDirectionUnknown; break;
+            }
         }
         self.accessibilityLabel = _label;
         NSString *hint = config.hint_length > 0

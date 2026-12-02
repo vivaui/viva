@@ -52,6 +52,9 @@ const (
 	uiaFullDescriptionProperty     = 30159
 	uiaIsDataValidForFormProperty  = 30186
 	uiaHeadingLevelProperty        = 30173
+	uiaItemStatusProperty          = 30026
+	uiaCanSelectMultipleProperty   = 30060
+	uiaAriaPropertiesProperty      = 30102
 
 	// UIA_HeadingLevel1Id is 80051; "none" is one below it.
 	uiaHeadingLevelNone = 80050
@@ -81,6 +84,7 @@ const (
 	uiaDataItemControlType    = 50029
 	uiaWindowControlType      = 50032
 	uiaSeparatorControlType   = 50038
+	uiaHeaderItemControlType  = 50035
 
 	variantEmpty = 0
 	variantI4    = 3
@@ -525,6 +529,9 @@ var propertyOrder = [...]struct {
 	{uiaPositionInSetProperty, platform.ChangedPosition},
 	{uiaSizeOfSetProperty, platform.ChangedPosition},
 	{uiaLiveSettingProperty, platform.ChangedLive},
+	{uiaItemStatusProperty, platform.ChangedSort},
+	{uiaAriaPropertiesProperty, platform.ChangedSort},
+	{uiaCanSelectMultipleProperty, platform.ChangedMultiSelectable},
 }
 
 func appendPropertyChanges(changes []uiaPropertyChange, provider *uiaProvider, oldNode, newNode platform.AccessibilityNode) []uiaPropertyChange {
@@ -1192,6 +1199,8 @@ func controlType(role uint8) int32 {
 		return uiaDataItemControlType
 	case platform.A11yRoleSeparator:
 		return uiaSeparatorControlType
+	case platform.A11yRoleColumnHeader:
+		return uiaHeaderItemControlType
 	default:
 		return uiaGroupControlType
 	}
@@ -1296,9 +1305,38 @@ func propertyVariant(property int32, node platform.AccessibilityNode) (variant, 
 			return variant{}, false
 		}
 		return integerVariant(node.SetSize), true
+	// UI Automation has no sort property: a column header reports its sort as
+	// the aria-sort of AriaProperties, and as the ItemStatus a screen reader
+	// reads after the header's name.
+	case uiaItemStatusProperty:
+		if node.Role != platform.A11yRoleColumnHeader || node.Sort == gfx.SortNone {
+			return variant{}, false
+		}
+		return stringVariant(sortWord(node.Sort))
+	case uiaAriaPropertiesProperty:
+		if node.Role != platform.A11yRoleColumnHeader {
+			return variant{}, false
+		}
+		return stringVariant("sort=" + sortWord(node.Sort))
+	case uiaCanSelectMultipleProperty:
+		if !node.Patterns().Has(platform.PatternSelection) {
+			return variant{}, false
+		}
+		return booleanVariant(node.MultiSelectable), true
 	default:
 		return variant{}, false
 	}
+}
+
+// sortWord is a sort direction as aria-sort writes it.
+func sortWord(sort gfx.SortDirection) string {
+	switch sort {
+	case gfx.SortAscending:
+		return "ascending"
+	case gfx.SortDescending:
+		return "descending"
+	}
+	return "none"
 }
 
 func integerVariant(value int32) variant {
