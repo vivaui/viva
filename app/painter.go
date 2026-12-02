@@ -425,6 +425,7 @@ func (painter *painter) pointerStep(event platform.PointerEvent) (result gfx.Eve
 	painter.updateHover(inside, secondaryPress)
 	edgeChanged = painter.trackEdge(inside)
 
+	focusedBefore := painter.focus.Focused()
 	if event.Kind == platform.PointerDown {
 		painter.pointer.Down(event.Button)
 		painter.focus.PointerDown(event.X, event.Y, painter.pointer.Hovered())
@@ -452,7 +453,7 @@ func (painter *painter) pointerStep(event platform.PointerEvent) (result gfx.Eve
 	if result.Handled {
 		// A handler owns this selection; the default drag must not resume.
 		painter.placing = false
-	} else if painter.placeCaret(event) {
+	} else if painter.placeCaret(event, event.Kind == platform.PointerDown && painter.focus.Focused() != focusedBefore) {
 		result.Repaint = true
 	}
 	return result, focusChanged, edgeChanged
@@ -490,8 +491,12 @@ func (painter *painter) updateHover(inside, secondaryPress bool) bool {
 // puts the caret there and a drag extends the selection from it. A finger's press
 // places it in any field: the platform editor reads the mouse only, and a phone
 // has none. A finger held on a field selects the word under it, as a phone's text
-// field does. It reports whether the selection changed.
-func (painter *painter) placeCaret(event platform.PointerEvent) bool {
+// field does. A press that has just moved the focus into a one-line field is placed here
+// too (focusing): the platform editor was installed for the previous owner when the press
+// arrived, so it never saw that press and the caret would stay where the field's value
+// left it. Later presses on the field, and their drags, are the platform editor's again.
+// It reports whether the selection changed.
+func (painter *painter) placeCaret(event platform.PointerEvent, focusing bool) bool {
 	touch := event.Device == gfx.PointerTouch
 	switch event.Kind {
 	case platform.PointerDown:
@@ -520,7 +525,9 @@ func (painter *painter) placeCaret(event platform.PointerEvent) bool {
 		return false
 	}
 	context, placement, _ := painter.focusedTextField()
-	if placement == nil && !touch || context.ReadOnly || painter.textInput == nil {
+	ownLine := placement == nil && event.Kind == platform.PointerDown && focusing && !context.Terminal && !context.TypeAhead
+	held := event.Kind != platform.PointerDown && painter.placing // a drag of a press this method took
+	if placement == nil && !touch && !ownLine && !held || context.ReadOnly || painter.textInput == nil {
 		painter.placing = false
 		return false
 	}
