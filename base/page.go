@@ -1049,6 +1049,10 @@ func (p *Page) BoundScope(Kind uint8, Value unsafe.Pointer) gfx.Scope {
 // its name. A new value takes its place's name, unless a value declared in an
 // earlier paint than the last still holds it; a value that is new in every paint (a
 // copy) is given the name the last paint's copy had, so a copy works as its place.
+// A control named with a Key or a Part keeps that name whatever value it is bound
+// to: the value the last paint bound to another control does not take that
+// control's name along. A named control that moved to a place no control held in
+// the last paint keeps the name its value had, and its focus with it.
 func (p *Page) boundID(Kind uint8, Value unsafe.Pointer) gfx.ID {
 	at, named := p.Name(Kind)
 	key := boundKey{Value: Value, Kind: Kind}
@@ -1058,7 +1062,7 @@ func (p *Page) boundID(Kind uint8, Value unsafe.Pointer) gfx.ID {
 			key.n++
 			continue
 		}
-		if ok && p.names[entry.ID].seen != p.epoch {
+		if ok && p.names[entry.ID].seen != p.epoch && (!named || !p.keepsPlace(entry.ID, at)) {
 			entry.epoch = p.epoch
 			p.Bound[key] = entry
 			p.claim(entry.ID, entry.born)
@@ -1082,6 +1086,19 @@ func (p *Page) boundID(Kind uint8, Value unsafe.Pointer) gfx.ID {
 		p.noteBound(key, id)
 		return id
 	}
+}
+
+// keepsPlace reports whether a control named at, whose value last held the name
+// id, takes at's name instead: at was held in the last paint, by another control
+// whose value has since moved. A control named at a place that is new follows its
+// value, as one that moved keeps its focus.
+func (p *Page) keepsPlace(id gfx.ID, at Place) bool {
+	place := p.ID(at)
+	if id == place {
+		return false
+	}
+	owner, held := p.names[place]
+	return held && owner.seen+1 == p.epoch
 }
 
 func (p *Page) claim(ID gfx.ID, born uint32) {
