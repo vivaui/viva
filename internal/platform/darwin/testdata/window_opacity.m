@@ -5,6 +5,7 @@
 #include "../main_menu_darwin.m"
 #include <assert.h>
 
+void vivaTextOverlayChanged(uintptr_t callback_handle, void *view) {}
 void vivaPointerEvent(uintptr_t handle, void *view, int kind, int button, int modifiers, int clickCount, double x, double y, double screenX, double screenY) {}
 #include "window_test_callbacks.h"
 
@@ -37,6 +38,10 @@ static void check(int mode, double alpha) {
     if (view.isOpaque != expected || view.opaqueAncestor != (expected ? view : background)) {
         fprintf(stderr, "mode=%d alpha=%.2f viewOpaque=%d layerOpaque=%d selfOpaqueAncestor=%d expected=%d\n",
             mode, alpha, view.isOpaque, view.layer.isOpaque, view.opaqueAncestor == view, expected);
+        abort();
+    }
+    if (view.mouseDownCanMoveWindow) {
+        fprintf(stderr, "mode=%d alpha=%.2f: a press in the view would move the window\n", mode, alpha);
         abort();
     }
     [view removeFromSuperview];

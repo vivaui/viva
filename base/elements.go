@@ -257,9 +257,11 @@ func Splitter(c C, state *SplitterState) Box {
 
 // Table is a Table; its Rows and Header scopes are made from state when spec leaves
 // them zero. It is a whole control as declared: the page gives it the keys that
-// move its selection (TableState.Key), a click on a row selects that row as a
-// List's does, TableState.Changed reports either in the paint that delivers it,
-// and a table none of whose columns has a width shares its width between them.
+// move its selection (TableState.Key) and Primary+A, a click on a row selects
+// that row as a List's does (and, with TableState.Selection, extends or toggles
+// the choice with Shift or Primary), TableState.Changed reports any of them in
+// the paint that delivers it, and a table none of whose columns has a width
+// shares its width between them.
 func Table(c C, state *TableState, spec TableSpec) Box {
 	p := c.page
 	if spec.Rows == 0 || spec.Header == 0 {
@@ -274,12 +276,19 @@ func Table(c C, state *TableState, spec TableSpec) Box {
 	if p.tableKeyRoute == nil {
 		p.keyRoute, p.tableKeyRoute = (*Page).RouteKey, (*Page).tableKey
 	}
+	if p.typeRoute == nil {
+		p.typeRoute = (*Page).TypeKey // Primary+A, offered as a shortcut
+	}
 	if state.changedAt != p.epoch {
 		state.changed = false
 	}
 	b := c.f.Table(state, spec)
+	if state.ticked {
+		state.markChanged(p.epoch)
+	}
 	if row, ok := b.RowClicked(); ok {
-		state.choose(row, p.epoch)
+		info, _ := c.f.Surface.ClickInfo()
+		state.click(row, info.Modifiers, p.epoch)
 	}
 	return b
 }

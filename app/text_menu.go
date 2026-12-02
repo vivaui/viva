@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -51,7 +52,7 @@ func (painter *painter) requestTextMenu(event platform.PointerEvent) (platform.F
 		return platform.Frame{}, nil, false
 	}
 	painter.textMenuAt = &pointToMenu{x: event.X, y: event.Y, at: painter.pointer.Hovered()}
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Pointer)
 	return frame, err, true
 }
 
@@ -95,6 +96,9 @@ func (painter *painter) textMenuItems() []platform.TextMenuItem {
 // performTextMenu runs a command chosen from the menu as the keyboard's chord of
 // the same name would, and returns the frame it caused.
 func (painter *painter) performTextMenu(command platform.TextMenuCommand) (platform.Frame, error) {
+	if painter.trace != nil {
+		painter.trace.Event(frametrace.Menu, "text")
+	}
 	var err error
 	switch command {
 	case platform.TextMenuCut:
@@ -111,7 +115,7 @@ func (painter *painter) performTextMenu(command platform.TextMenuCommand) (platf
 	if err != nil {
 		return platform.Frame{}, err
 	}
-	return painter.repaint()
+	return painter.repaint(frametrace.Menu)
 }
 
 func (painter *painter) readClipboardText() (string, error) {

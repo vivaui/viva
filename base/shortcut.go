@@ -24,16 +24,23 @@ type shortcutEntry struct {
 	modifiers gfx.Modifiers
 	char      byte
 	key       gfx.Key
+	button    gfx.PointerButton
 	ID        gfx.ID
 	focus     gfx.ID
 	scope     gfx.Scope
 	rows      gfx.Scope // a List's or a Tree's rows, which its box's Shortcut also covers
+	// own is the identity of a container that names a place and has a hit of its
+	// own, as a tab holding an icon and a close button does: the focus or a press
+	// on the container itself is on the element, though its identity is not in
+	// the place it names.
+	own gfx.ID
 }
 
 // Shortcut reports whether this paint delivers the chord modifiers+key pressed
 // anywhere in the page: a window's Save or Find, declared next to what it does.
-// key is a character ("s", "/") or a key's name ("enter", "escape", "delete",
-// "f2", "up"; see keymap.Parse).
+// key is a character ("s", "/"), a key's name ("enter", "escape", "delete",
+// "f2", "up") or a mouse button's ("mouse_middle", "mouse_back",
+// "mouse_forward"; see keymap.Parse).
 //
 //	if ui.Shortcut(c, ui.Primary, "s") {
 //		m.save()
@@ -46,6 +53,11 @@ type shortcutEntry struct {
 // field, Combobox or terminal being typed in. While an overlay is open , a page-wide Shortcut does not act
 // (the overlay has the keyboard); Box.Shortcut on an element in it does. Not inside
 // a Memo.
+//
+// A mouse button's Shortcut acts on the press of the button, anywhere in the page,
+// before the press reaches the element under the pointer: a page-wide
+// "mouse_back" goes back wherever the pointer is. While an overlay is open it
+// does not act.
 func Shortcut(c C, modifiers gfx.Modifiers, key string) bool {
 	return c.page.shortcut(c, modifiers, key, gfx.ID{}, 0, 0)
 }
@@ -61,13 +73,20 @@ func Shortcut(c C, modifiers gfx.Modifiers, key string) bool {
 //	if list.Shortcut(0, "delete") {
 //		m.removeSelected()
 //	}
+//
+// A mouse button's Shortcut on an element acts on a press of the button on the
+// element or in it, where the keyboard focus is does not matter: a tab's
+// "mouse_middle" closes the tab pressed. It wins over a page-wide one of the same
+// chord, and the innermost of nested ones acts.
 func (b Box) Shortcut(modifiers gfx.Modifiers, key string) bool {
 	p := b.f.page
 	if p == nil {
 		panic("ui: Box.Shortcut needs a page: declare it with a ui.C")
 	}
 	if int(b.i) < len(p.Nodes) && p.Nodes[b.i].named {
-		return p.shortcut(&p.ctx, modifiers, key, gfx.ID{}, p.resolve(b.i), p.listRowScope(b.i))
+		ok := p.shortcut(&p.ctx, modifiers, key, gfx.ID{}, p.resolve(b.i), p.listRowScope(b.i))
+		p.shortcuts[len(p.shortcuts)-1].own = b.N().ID
+		return ok
 	}
 	if id := b.N().ID; !id.IsZero() {
 		return p.shortcut(&p.ctx, modifiers, key, id, 0, 0)
@@ -82,8 +101,12 @@ func (p *Page) shortcut(c C, modifiers gfx.Modifiers, key string, focus gfx.ID, 
 		panic("ui: Shortcut " + key + ": not a key keymap.Parse names, nor one character")
 	}
 	id := p.ControlID(pkShortcut)
-	p.shortcuts = append(p.shortcuts, shortcutEntry{modifiers: chord.Modifiers, char: chord.Char, key: chord.Key, ID: id, focus: focus, scope: scope, rows: rows})
-	if p.shortcutRoute == nil {
+	p.shortcuts = append(p.shortcuts, shortcutEntry{modifiers: chord.Modifiers, char: chord.Char, key: chord.Key, button: chord.Button, ID: id, focus: focus, scope: scope, rows: rows})
+	if chord.Button != gfx.PointerButtonNone {
+		if p.pointerShortcutRoute == nil {
+			p.pointerShortcutRoute = (*Page).matchPointerShortcut
+		}
+	} else if p.shortcutRoute == nil {
 		p.keyRoute, p.shortcutRoute = (*Page).RouteKey, (*Page).matchShortcut
 	}
 	return c.f.Surface != nil && c.f.Surface.Clicked(id)
@@ -102,14 +125,33 @@ func (p *Page) matchShortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	if chord.Modifiers&(keymap.Primary|gfx.ModifierControl|gfx.ModifierAlt) == 0 && p.typing(event.Target) {
 		return gfx.EventResult{}, false // the key types, or edits, in the field
 	}
-	target := event.Target
-	// A page-wide Shortcut acts with the focus in the page, or with none in a window
-	// the page fills; not while an overlay has the keyboard.
+	return p.deliverShortcut(chord, event.Target)
+}
+
+// matchPointerShortcut finds the mouse button's Shortcut a press makes where it
+// lands, and returns the result that delivers it.
+func (p *Page) matchPointerShortcut(event gfx.PointerEvent) (gfx.EventResult, bool) {
+	if event.Kind != gfx.PointerDown || len(p.shortcuts) == 0 {
+		return gfx.EventResult{}, false
+	}
+	chord, ok := keymap.FromPointer(event)
+	if !ok {
+		return gfx.EventResult{}, false
+	}
+	return p.deliverShortcut(chord, event.Target)
+}
+
+// deliverShortcut finds the Shortcut of chord nearest target, the focus for a key
+// and the element pressed for a mouse button, and returns the result that
+// delivers it.
+func (p *Page) deliverShortcut(chord keymap.Chord, target gfx.ID) (gfx.EventResult, bool) {
+	// A page-wide Shortcut acts with the target in the page, or with none in a
+	// window the page fills; not while an overlay has the keyboard.
 	pageWide := !p.overlay && (p.owns(target) || target.IsZero() && p.window)
 	best := -1
 	for i := range p.shortcuts {
 		entry := &p.shortcuts[i]
-		if entry.modifiers != chord.Modifiers || entry.char != chord.Char || entry.key != chord.Key {
+		if entry.modifiers != chord.Modifiers || entry.char != chord.Char || entry.key != chord.Key || entry.button != chord.Button {
 			continue
 		}
 		switch {
@@ -118,7 +160,7 @@ func (p *Page) matchShortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
 				continue
 			}
 		case entry.scope != 0:
-			if target.IsZero() || !p.shortcutCovers(entry, target.Scope()) {
+			if target.IsZero() || target != entry.own && !p.shortcutCovers(entry, target.Scope()) {
 				continue
 			}
 		case !pageWide:

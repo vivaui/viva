@@ -134,7 +134,7 @@ func TestPreviewNativeX11Contract(t *testing.T) {
 		t.Fatal(err)
 	}
 	cpu := renderer.(*cpuWindowRenderer)
-	if cpu.scene.canvas.Pix[3] != 0 {
+	if cpu.scene.Canvas.Pix[3] != 0 {
 		t.Fatal("transparent preview corner is opaque")
 	}
 	control := &nativeWindow{state: &linuxWindowState{win: win}}

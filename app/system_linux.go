@@ -87,12 +87,12 @@ func nativeOpenFiles(options OpenFileOptions) ([]string, error) {
 	return paths, linuxSystemError(err)
 }
 
-func nativeOpenDirectory(options OpenDirectoryOptions) (string, error) {
-	path, canceled, err := linuxplatform.OpenDirectory(linuxplatform.OpenDirectoryOptions{Title: options.Title, InitialDirectory: options.InitialDirectory})
+func nativeOpenDirectories(options OpenDirectoryOptions, multiple bool) ([]string, error) {
+	paths, canceled, err := linuxplatform.OpenDirectories(linuxplatform.OpenDirectoryOptions{Title: options.Title, InitialDirectory: options.InitialDirectory}, multiple)
 	if canceled {
-		return "", ErrCanceled
+		return nil, ErrCanceled
 	}
-	return path, linuxSystemError(err)
+	return paths, linuxSystemError(err)
 }
 
 func nativeSaveFile(options SaveFileOptions) (string, error) {

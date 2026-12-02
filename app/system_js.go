@@ -74,8 +74,8 @@ func nativeOpenFiles(OpenFileOptions) ([]string, error) {
 	return paths, webSystemError("open files", err)
 }
 
-func nativeOpenDirectory(OpenDirectoryOptions) (string, error) {
-	return "", ErrUnsupported
+func nativeOpenDirectories(OpenDirectoryOptions, bool) ([]string, error) {
+	return nil, ErrUnsupported
 }
 
 func nativeSaveFile(SaveFileOptions) (string, error) {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"sync/atomic"
+	"time"
 
 	"github.com/vivaui/viva/internal/diag"
 	"github.com/vivaui/viva/internal/platform"
@@ -37,6 +38,14 @@ type windowRenderer interface {
 	deviceSize() (uint32, uint32)
 	firstRectangle() (render.Rectangle, bool)
 	stats() rendererStats
+	// trimDeadline is when an idle window gives back memory only drawing needs,
+	// if it holds any; trimIdle gives it back. The event loop bounds its sleep by
+	// the deadline once, so an idle window does nothing after the trim.
+	trimDeadline() (time.Time, bool)
+	trimIdle()
+	// releaseUnmapped gives back what the next full present makes again, while
+	// the window is unmapped and nothing shows its pixels.
+	releaseUnmapped()
 	close()
 }
 

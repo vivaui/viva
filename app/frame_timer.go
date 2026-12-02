@@ -3,6 +3,8 @@ package app
 import (
 	"sync/atomic"
 	"time"
+
+	"github.com/vivaui/viva/internal/frametrace"
 )
 
 // frameInterval is the interval the frame timer starts with, for a workspace
@@ -33,6 +35,13 @@ const minFrameInterval = time.Second / 240
 // next frame starts from an event loop that has read its input.
 type frameTimer struct {
 	wake func()
+	// note, set when the window is traced, hands the reasons of a wake-up to the
+	// redraw it causes (platform.Waker.Note). reasons gathers the reasons of the
+	// requests the armed timer answers, and pendingReasons those of the request
+	// held until the present; both are kept only while note is set.
+	note           func(frametrace.Reason)
+	reasons        atomic.Uint32
+	pendingReasons frametrace.Reason
 	// interval is the display period, zero when presentation blocks. It is
 	// written by the adapter on the window thread and read by request there.
 	interval time.Duration
@@ -84,6 +93,10 @@ func (frames *frameTimer) presented() {
 	}
 	delay := frames.pendingDelay
 	frames.pending = false
+	if frames.note != nil {
+		frames.reasons.Or(uint32(frames.pendingReasons))
+		frames.pendingReasons = 0
+	}
 	frames.arm(delay, frames.now())
 }
 
@@ -94,22 +107,28 @@ func (frames *frameTimer) setInterval(interval time.Duration) {
 	frames.interval = max(interval, 0)
 }
 
-// request asks for the next frame after delay. A presentation-paced window
+// request asks for the next frame after delay, for reason. A presentation-paced window
 // holds the request until presented, so the next frame's message is posted to
 // an event loop that has drained; otherwise it arms the timer at once, never
 // sooner than one display frame, unless a wake-up is already pending. A pending
 // wake-up that is later than the one asked for is brought forward, so an
 // animation that starts while a slow tick is waiting is not held back by it. It
 // must be called from the window thread, which is the timer's only writer.
-func (frames *frameTimer) request(delay time.Duration) {
+func (frames *frameTimer) request(delay time.Duration, reason frametrace.Reason) {
 	if frames.stopped.Load() {
 		return
 	}
 	if frames.painting && frames.interval <= 0 {
+		if frames.note != nil {
+			frames.pendingReasons |= reason
+		}
 		if !frames.pending || delay < frames.pendingDelay {
 			frames.pending, frames.pendingDelay = true, max(delay, 0)
 		}
 		return
+	}
+	if frames.note != nil {
+		frames.reasons.Or(uint32(reason))
 	}
 	now := frames.now()
 	base := frames.last
@@ -135,6 +154,8 @@ func (frames *frameTimer) arm(delay time.Duration, base time.Time) {
 	if !frames.armed.CompareAndSwap(false, true) {
 		// Stop reports whether the timer was still waiting; if it already
 		// fired the wake-up is on its way and the repaint it causes asks again.
+		// The reasons of a request that joins a wake-up already on its way
+		// stay behind; the redraw it causes takes them (orphans).
 		if due.Before(frames.due) && frames.timer.Stop() {
 			frames.due = due
 			frames.timer.Reset(wait)
@@ -150,10 +171,30 @@ func (frames *frameTimer) arm(delay time.Duration, base time.Time) {
 }
 
 func (frames *frameTimer) fire() {
+	// The reasons are taken before the timer is disarmed: a request made after
+	// this either finds the timer still armed, and the redraw this wake-up
+	// causes takes its reasons (orphans), or arms the timer again for its own.
+	var reasons frametrace.Reason
+	if frames.note != nil {
+		reasons = frametrace.Reason(frames.reasons.Swap(0))
+	}
 	frames.armed.Store(false)
 	if !frames.stopped.Load() {
+		if frames.note != nil {
+			frames.note(reasons)
+		}
 		frames.wake()
 	}
+}
+
+// orphans takes the reasons of requests that joined a wake-up already on its way
+// while the timer is disarmed: no later wake-up will carry them, so the redraw
+// running now answers them. It must run on the window thread.
+func (frames *frameTimer) orphans() frametrace.Reason {
+	if frames.note == nil || frames.armed.Load() {
+		return 0
+	}
+	return frametrace.Reason(frames.reasons.Swap(0))
 }
 
 // stop cancels any pending wake-up. Later requests are ignored.

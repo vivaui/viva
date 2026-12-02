@@ -3,12 +3,10 @@ package base
 import (
 	"math"
 	"runtime"
-	"strings"
 	"time"
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/keymap"
 )
 
 // ListState is what a List knows of its rows between paints: the height of each row
@@ -91,9 +89,7 @@ type listInternals struct {
 	n            int
 	scope        gfx.Scope // the list's place in the page
 	rows         gfx.Scope // the identities of its rows, rows.At(key)
-	selected     int32     // 1 + the row the keys are on, or 0
-	Anchor       int32     // 1 + the row a Shift range starts at, or 0
-	Span         int32     // where the last Shift range ended, from the anchor
+	choice       rowChoice // the row the keys are on, and the anchor of a Shift range
 	changed      bool
 	changedAt    uint32 // the paint Changed is reported in
 	submitted    bool
@@ -121,6 +117,12 @@ type listInternals struct {
 	scrollX      float32 // how far the rows are scrolled sideways, as the user left it
 	View         Rect    // the area as painted, for the drag and the width of the rows
 	drag         listDrag
+	// anchorRow is 1 + the row at the top of the viewport in the last paint, or 0, and
+	// anchorAt where that paint chose the offset for it to start. Measuring rows above it
+	// changes where the list computes it to start; the next paint moves the offset by
+	// as much, so what the user is reading stays where it was (see keepAnchor).
+	anchorRow int32
+	anchorAt  float32
 }
 
 // listDeclRow is a row a List or a Tree declared in the last paint: its element
@@ -169,27 +171,26 @@ const (
 )
 
 // Selected is the row the user chose last, or the keys are on, or -1.
-func (s *ListState) Selected() int { return int(s.list.selected) - 1 }
+func (s *ListState) Selected() int { return s.list.choice.Selected() }
 
-// Select chooses row as if the user had clicked it without a modifier; a negative
-// row clears the choice. It does not report Changed, and it scrolls nothing: see
+// Select makes row the selected row, where the keys move from and a Shift range
+// starts; a negative row clears it. It leaves the Selection of a list that
+// chooses several to the application, selecting the row it is on already
+// changes nothing, it does not report Changed, and it scrolls nothing: see
 // ScrollIntoView.
 func (s *ListState) Select(row int) {
-	row = min(max(row, -1), max(s.list.n-1, -1))
-	s.list.selected = int32(row + 1)
-	s.list.Anchor, s.list.Span = s.list.selected, 0
+	s.list.choice.set(min(max(row, -1), max(s.list.n-1, -1)))
+}
+
+// choiceRows is what the list's choice is made over.
+func (s *ListState) choiceRows() choiceRows {
+	return choiceRows{n: s.list.n, selection: s.Selection, key: s.Key, header: s.Header}
 }
 
 // Chosen reports whether row is in the choice: in the Selection when the list has
 // one, else the selected row.
 func (s *ListState) Chosen(row int) bool {
-	if row < 0 || row >= s.list.n {
-		return false
-	}
-	if s.Selection != nil {
-		return s.Selection.Has(s.key(row))
-	}
-	return s.Selected() == row
+	return s.list.choice.chosen(s.choiceRows(), row)
 }
 
 // Changed reports whether the paint that declared the list delivered a choice the
@@ -266,15 +267,7 @@ func (s *ListState) AtEnd() bool {
 // one identity and a click on any of them would reach them all. A paint asks it of
 // every row it declares, so it stays within the inliner's budget, which a message
 // naming the key would exceed.
-func (s *ListState) key(i int) int {
-	if s.Key != nil {
-		i = s.Key(i)
-	}
-	if uint(i) > math.MaxInt32 {
-		panic("ui: a List row's key is outside 0 to 2^31-1, the numbers gfx.Index names; give ListState.Key the items' numbers, not hashes")
-	}
-	return i
-}
+func (s *ListState) key(i int) int { return rowKey(s.Key, i) }
 
 // markChanged records a choice the user made in epoch, the paint its reader sees
 // it in.
@@ -289,77 +282,15 @@ func (s *ListState) submit(row int, epoch uint32) {
 
 // chooseRow makes row the choice, alone, and shows it.
 func (s *ListState) chooseRow(row int, epoch uint32) {
-	if s.Selection != nil {
-		k := s.key(row)
-		if s.Selection.Len() != 1 || !s.Selection.Has(k) {
-			s.Selection.Clear()
-			s.Selection.Add(k)
-			s.markChanged(epoch)
-		}
-	}
-	if s.Selected() != row {
-		s.list.selected = int32(row + 1)
+	if s.list.choice.choose(s.choiceRows(), row) {
 		s.markChanged(epoch)
 	}
-	s.list.Anchor, s.list.Span = int32(row+1), 0
 	s.revealRow(row)
 }
 
 // toggleRow adds row to the choice or takes it out, and shows it.
 func (s *ListState) toggleRow(row int, epoch uint32) {
-	s.Selection.set(s.key(row), !s.Selection.Has(s.key(row)))
-	s.markChanged(epoch)
-	s.list.selected = int32(row + 1)
-	s.list.Anchor, s.list.Span = int32(row+1), 0
-	s.revealRow(row)
-}
-
-// extendRow chooses the rows from the anchor to row, as Shift does: on macOS in
-// place of those it chose last, elsewhere in place of all others unless keep.
-func (s *ListState) extendRow(row int, keep bool, epoch uint32) {
-	sel := s.Selection
-	pivot := int(s.list.Anchor) - 1
-	if pivot < 0 || pivot >= s.list.n {
-		s.chooseRow(row, epoch)
-		return
-	}
-	lo, hi := min(pivot, row), max(pivot, row)
-	changed := false
-	if runtime.GOOS == "darwin" {
-		last := min(max(pivot+int(s.list.Span), 0), s.list.n-1)
-		for j := min(pivot, last); j <= max(pivot, last); j++ {
-			if (j < lo || j > hi) && !s.isHeader(j) && sel.set(s.key(j), false) {
-				changed = true
-			}
-		}
-	} else if !keep {
-		in := 0
-		for j := lo; j <= hi; j++ {
-			if !s.isHeader(j) && sel.Has(s.key(j)) {
-				in++
-			}
-		}
-		if sel.Len() > in {
-			sel.Clear()
-			changed = true
-		}
-	}
-	for j := lo; j <= hi; j++ {
-		if !s.isHeader(j) && sel.set(s.key(j), true) {
-			changed = true
-		}
-	}
-	if changed {
-		s.markChanged(epoch)
-	}
-	s.list.Span = int32(row - pivot)
-	s.leadRow(row, epoch)
-}
-
-// leadRow makes row the one the keys move from, without choosing it.
-func (s *ListState) leadRow(row int, epoch uint32) {
-	if s.Selected() != row {
-		s.list.selected = int32(row + 1)
+	if s.list.choice.toggle(s.choiceRows(), row) {
 		s.markChanged(epoch)
 	}
 	s.revealRow(row)
@@ -367,12 +298,7 @@ func (s *ListState) leadRow(row int, epoch uint32) {
 
 // selectAll chooses every row, and reports whether that changed the choice.
 func (s *ListState) selectAll(epoch uint32) bool {
-	changed := false
-	for i := 0; i < s.list.n; i++ {
-		if !s.isHeader(i) && s.Selection.set(s.key(i), true) {
-			changed = true
-		}
-	}
+	changed := s.list.choice.selectAll(s.choiceRows())
 	if changed {
 		s.markChanged(epoch)
 	}
@@ -610,6 +536,23 @@ func (s *ListState) afterLayout() {
 	}
 }
 
+// keepAnchor moves the offset by as much as the row at the top of the viewport in the
+// last paint moved in content space since: rows above it measured at other heights
+// than the list estimated, or the estimate of the rows still unmeasured changing with
+// them. Without it, a wheel that brings rows in from above (a log opened at its end
+// and read upward) makes the rows on screen jump by the difference, sometimes by
+// more than the viewport. A scroll by the wheel or the keys between the paints moved
+// the offset itself and stays in it. A request to scroll (ScrollTo) places the offset
+// where it asks instead, and a scrollbar drag puts it under the pointer.
+func (s *ListState) keepAnchor(scroll *ScrollState) {
+	in := &s.list
+	row := int(in.anchorRow) - 1
+	if row < 0 || row >= in.n || in.pending != listScrollNone || scroll.Dragging() {
+		return
+	}
+	scroll.Offset += s.top(row) - in.anchorAt
+}
+
 // scrollTarget is where the request kind puts row as the list knows the heights now:
 // the offset to scroll to, and whether the end of the content is what it scrolls to,
 // which only a layout can place.
@@ -784,6 +727,9 @@ type listDecl struct {
 	rows, until int32 // the List's rows in Page.listRows
 	pinned      int32 // the element of the pinned header, or -1
 	pinnedRow   int
+	anchor      int     // the row at the top of the viewport, or -1 when the list does not keep one
+	anchorAt    float32 // where the offset was chosen for the anchor to start, in content space
+	spacer      float32 // the height above the first row declared: where the list placed it
 }
 
 // listOverscan is how many rows a List declares beyond what is visible each way, so
@@ -845,12 +791,7 @@ func List(c C, state *ListState, n int, row func(ListRow)) Box {
 	in := &state.list
 	in.n, in.f = n, c.f
 	in.declared = in.declared[:0]
-	if int(in.selected) > n {
-		in.selected = 0
-	}
-	if int(in.Anchor) > n {
-		in.Anchor = 0
-	}
+	in.choice.clamp(n)
 	if in.changedAt != p.epoch {
 		in.changed = false
 	}
@@ -939,24 +880,30 @@ func (p *Page) ListArea(c C, state *ListState, n int, horizontal bool, row func(
 	if viewport <= 0 {
 		viewport = c.f.bounds.Height
 	}
-	if pinned || scroll.pinned() {
+	atEnd := pinned || scroll.pinned()
+	if atEnd {
 		// The layout puts the area at its end, which the rows that arrived since the
 		// last paint moved: the rows are placed for that end, not for the offset the
 		// area had, which would leave the paint that adds them blank.
 		scroll.Offset = max(state.top(n)-viewport, 0)
 	} else {
+		state.keepAnchor(scroll)
 		// Measuring the previous paint can shorten the estimated content. Choose
 		// rows against that extent before layout clamps the old offset; otherwise
 		// the rows declared at the old end are outside the new viewport.
 		scroll.Offset = min(max(scroll.Offset, 0), max(state.top(n)-viewport, 0))
 	}
+	in.anchorRow = 0
 	// The rows are placed and hit-tested on whole logical pixels, as the layout
 	// applies them, so a label's native texture survives a fractional scroll.
 	offset := snapScroll(scroll.Offset)
 	c.f.Nodes[area.i].Scroll = offset
 	first := max(state.rowAt(offset)-listOverscan, 0)
+	anchor := -1
 	if in.n == 0 {
 		first = 0
+	} else if !atEnd {
+		anchor = min(state.rowAt(offset), in.n-1)
 	}
 	bottom := offset + viewport
 	last := first
@@ -1034,7 +981,8 @@ func (p *Page) ListArea(c C, state *ListState, n int, horizontal bool, row func(
 		}
 	})
 	in.pinned, in.pinnedRow = pinnedNode, pin
-	p.lists = append(p.lists, listDecl{state: state, First: first, rows: int32(start), until: int32(len(p.listRows)), pinned: pinnedNode, pinnedRow: pin})
+	p.lists = append(p.lists, listDecl{state: state, First: first, rows: int32(start), until: int32(len(p.listRows)), pinned: pinnedNode, pinnedRow: pin,
+		anchor: anchor, anchorAt: state.top(max(anchor, 0)), spacer: state.top(first)})
 	return area
 }
 
@@ -1051,7 +999,7 @@ func listRowBox(c C, horizontal bool) Box {
 // first one shown that is not a header.
 func (s *ListState) tabRow() int {
 	in := &s.list
-	if cur := int(in.selected) - 1; cur >= in.First && cur <= in.Last && !s.isHeader(cur) {
+	if cur := in.choice.Selected(); cur >= in.First && cur <= in.Last && !s.isHeader(cur) {
 		return cur
 	}
 	for i := in.First; i <= in.Last; i++ {
@@ -1121,42 +1069,10 @@ func (s *ListState) clickRow(p *Page, row int, info gfx.ClickInfo) {
 	if info.DoubleClick() {
 		s.submit(row, epoch)
 	}
-	switch {
-	case s.Selection == nil:
-		s.chooseRow(row, epoch)
-	case info.Modifiers&gfx.ModifierShift != 0:
-		s.extendRow(row, info.Modifiers&keymap.Primary != 0, epoch)
-	case info.Modifiers&keymap.Primary != 0:
-		s.toggleRow(row, epoch)
-	default:
-		s.chooseRow(row, epoch)
+	if s.list.choice.click(s.choiceRows(), row, info.Modifiers) {
+		s.markChanged(epoch)
 	}
-}
-
-// listMove is how a key moves the choice: choosing the row it reaches, extending
-// from the anchor with Shift, or moving the keys' row without choosing with Primary
-// in a list that chooses several.
-type listMove uint8
-
-const (
-	listChoose listMove = iota + 1
-	listExtend
-	listCursor
-)
-
-// moveOf says how event moves the choice, if it is a key that does.
-func moveOf(event gfx.KeyEvent, multi bool) (listMove, bool) {
-	switch event.Modifiers {
-	case 0:
-		return listChoose, true
-	case gfx.ModifierShift:
-		return listExtend, true
-	case keymap.Primary:
-		if multi {
-			return listCursor, true
-		}
-	}
-	return 0, false
+	s.revealRow(row)
 }
 
 // listKey moves through a List from the row that has the focus: the arrows and
@@ -1246,13 +1162,8 @@ func (p *Page) ListKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 				target = row
 			}
 		}
-		switch how {
-		case listChoose:
-			s.chooseRow(target, p.epoch+1)
-		case listExtend:
-			s.extendRow(target, false, p.epoch+1)
-		case listCursor:
-			s.leadRow(target, p.epoch+1)
+		if s.list.choice.move(s.choiceRows(), how, target) {
+			s.markChanged(p.epoch + 1)
 		}
 		s.revealRow(target)
 		return listFocus(s, target), true
@@ -1306,12 +1217,16 @@ func listFocus(s *ListState, row int) gfx.EventResult {
 }
 
 // typeKey is the OnShortcut handler for printable keys no field is typing in: an
-// open Menu's typeahead, then a Tree's, then a List's and its Primary+A.
+// open Menu's typeahead, then a Tree's, then a List's and its Primary+A, then a
+// Table's Primary+A.
 func (p *Page) TypeKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	if result, ok := p.TreeType(event); ok {
 		return result, true
 	}
-	return p.ListType(event)
+	if result, ok := p.ListType(event); ok {
+		return result, true
+	}
+	return p.tableType(event)
 }
 
 // rowSlotHeight is the room a row takes in the list: its rectangle and the
@@ -1326,8 +1241,23 @@ func rowSlotHeight(node *Node) float32 {
 // measureLists records the heights the layout gave the rows the Lists declared.
 func (p *Page) measureLists() {
 	for _, list := range p.lists {
+		in := &list.state.list
+		at := list.spacer // where the layout placed each row, from the first declared
 		for k, node := range p.listRows[list.rows:list.until] {
-			list.state.measured(list.First+k, rowSlotHeight(&p.ctx.f.Nodes[node]))
+			h := rowSlotHeight(&p.ctx.f.Nodes[node])
+			if list.First+k == list.anchor {
+				// The paint after this one keeps the anchor where the offset was chosen
+				// for it, not where the rows above it measured in this paint put it.
+				in.anchorRow, in.anchorAt = int32(list.anchor+1), list.anchorAt
+				if moved := at - list.anchorAt; moved > 0.5 || moved < -0.5 {
+					// Rows declared above it to fill the overscan measured at other
+					// heights than estimated, so this paint shows it moved: paint
+					// again with the offset kept rather than show that for a frame.
+					p.retry = true
+				}
+			}
+			at += h
+			list.state.measured(list.First+k, h)
 		}
 		if list.pinned >= 0 {
 			list.state.measured(list.pinnedRow, rowSlotHeight(&p.ctx.f.Nodes[list.pinned]))
@@ -1355,7 +1285,7 @@ func (p *Page) ListType(event gfx.KeyEvent) (gfx.EventResult, bool) {
 			continue
 		}
 		epoch := p.epoch + 1
-		if s.Selection != nil && event.Modifiers == keymap.Primary && strings.EqualFold(text, "a") {
+		if s.Selection != nil && isSelectAll(event) {
 			s.selectAll(epoch)
 			return gfx.EventResult{Handled: true, Repaint: true}, true
 		}

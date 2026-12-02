@@ -139,6 +139,7 @@ typedef struct {
 - (BOOL)refreshWindowWithDevice:(id<MTLDevice>)device scale:(CGFloat)scale viewport:(CGSize)viewport;
 - (void)drawLineInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale;
 - (void)drawRunsInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale;
+- (void)drawInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale;
 - (id<MTLTexture>)textureAtIndex:(NSUInteger)index;
 - (NSUInteger)textureCount;
 - (CGRect)quadAtIndex:(NSUInteger)index;
@@ -293,6 +294,32 @@ CGFloat viva_editor_alignment_inset(viva_editor_line line, CGFloat width, int al
 CGFloat viva_editor_visible_caret(CGFloat offset, CGFloat width, int alignment, BOOL terminal);
 CGFloat viva_baseline(CGFloat height, CGFloat fontSize, CGFloat pixelScale);
 CGFloat viva_fixed_baseline(CGFloat height, CGFloat fromTop, CGFloat pixelScale);
+/* viva_text_input_bitmap rasterizes the native editor's current appearance
+ * (shown text, selection or composition, the caret in its visible phase) into
+ * a new premultiplied BGRA buffer the caller frees with free(): it is the
+ * texture's pixels without a Metal device. Returns 0, 1 for invalid
+ * arguments, or 2 when the editor cannot be rasterized. */
+int viva_text_input_bitmap(
+    CGFloat scale,
+    NSString *shown,
+    CGFloat fontSize,
+    CGFloat fontWeight,
+    VivaColor *color,
+    CGSize frameSize,
+    NSRange selectedRange,
+    BOOL hasMarked,
+    NSRange markedRange,
+    BOOL caretVisible,
+    BOOL terminal,
+    BOOL hideNativeOverlays,
+    int monoFace,
+    CGFloat cellWidth,
+    CGFloat cellBaseline,
+    int alignment,
+    unsigned char **pixels,
+    size_t *pixelWidth,
+    size_t *pixelHeight
+);
 id<MTLTexture> viva_text_input_texture(
     id<MTLDevice> device,
     CGFloat scale,
@@ -318,6 +345,19 @@ id<MTLRenderPipelineState> viva_create_pipeline(
     NSString *vertexName,
     NSString *fragmentName,
     NSError **error
+);
+/* viva_label_bitmap draws the device columns [skip, skip+width) of a text
+ * label, height rows tall, into pixels: premultiplied BGRA, width*4 bytes per
+ * row, the glyphs in the label's own color. It is how the CPU renderer asks
+ * CoreText for a label's picture without a Metal device. Returns 0 when
+ * drawn, 1 for invalid arguments, 2 when the label has no picture. */
+int viva_label_bitmap(
+    const viva_text_label *label,
+    double scale,
+    size_t skip,
+    size_t width,
+    size_t height,
+    unsigned char *pixels
 );
 uint64_t viva_hash_bytes(uint64_t hash, const void *data, size_t length);
 float viva_quantized_origin(float value);

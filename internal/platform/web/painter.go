@@ -301,9 +301,10 @@ func (p *painter) fileDrop(phase gfx.FileDropPhase, x, y float32, files []platfo
 
 // accessibleHit finds the control a request names. Labels share their
 // control's ID and are not controls, and a region declared by Container has no
-// target.
+// target, and a control behind an open modal is hidden from assistive
+// technology.
 func (p *painter) accessibleHit(id gfx.ID) (gfx.Hit, bool) {
-	return interaction.Control(p.canvas.Hits(), id)
+	return interaction.Control(p.canvas.Hits(), p.focus.Router().ActiveScope(), id)
 }
 
 // accessibilityFocus gives a control the keyboard, as a Tab onto it would.

@@ -72,6 +72,9 @@ func (c control) flags(focused gfx.ID) []string {
 	add(c.hit.Checked, "checked")
 	add(c.hit.Mixed, "mixed")
 	add(c.hit.Selected, "selected")
+	add(c.hit.MultiSelectable, "multiselectable")
+	add(c.hit.Sort == gfx.SortAscending, "sorted ascending")
+	add(c.hit.Sort == gfx.SortDescending, "sorted descending")
 	add(c.hit.Expandable && c.hit.Expanded, "expanded")
 	add(c.hit.Expandable && !c.hit.Expanded, "collapsed")
 	add(c.hit.ReadOnly, "readonly")
@@ -211,6 +214,30 @@ func (session *Session) Locate(text string) (gfx.Hit, error) {
 	for _, exact := range []bool{true, false} {
 		for index := len(all) - 1; index >= 0; index-- {
 			if s.matches(all[index], exact) && !all[index].covered && !all[index].hit.Container {
+				return all[index].hit, nil
+			}
+		}
+		if s.byID || s.label == "" {
+			break
+		}
+	}
+	return gfx.Hit{}, session.noControl(text)
+}
+
+// LocateNode returns the front-most control a selector names (see selector for the forms) the
+// way assistive technology reaches it: by its node, not by a press at its center, so a control
+// something covers, or one a modal now hides, is found too; whether it takes a request is the
+// application's answer (see PerformAccess). A bare name is matched as by the other selectors:
+// the exact accessible name first, then any name containing it.
+func (session *Session) LocateNode(text string) (gfx.Hit, error) {
+	s, err := parseSelector(text)
+	if err != nil {
+		return gfx.Hit{}, err
+	}
+	all := session.controls(session.Snapshot())
+	for _, exact := range []bool{true, false} {
+		for index := len(all) - 1; index >= 0; index-- {
+			if s.matches(all[index], exact) && !all[index].hit.Container {
 				return all[index].hit, nil
 			}
 		}

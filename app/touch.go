@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/input"
 	"github.com/vivaui/viva/internal/interaction"
 	"github.com/vivaui/viva/internal/platform"
@@ -122,24 +123,24 @@ func (painter *painter) carryTouch(step interaction.TouchStep) (platform.Frame, 
 			t.FlingBlocked() // at the end of what it scrolls
 			step.Wake = false
 		} else if !t.advancing {
-			frame, err = painter.repaintAfterInput()
+			frame, err = painter.repaintAfterInput(frametrace.Scroll)
 		}
 	}
 	if step.ScrollEnds {
 		// The finger lifted: content held past an end springs back, and the frames
 		// that does it come from the layout asking for them.
 		if painter.applyScroll(platform.ScrollEvent{Phase: gfx.ScrollPhaseEnd, X: step.ScrollAtX, Y: step.ScrollAtY}) && !t.advancing {
-			frame, err = painter.repaintAfterInput()
+			frame, err = painter.repaintAfterInput(frametrace.Scroll)
 		}
 	}
 	if step.Pinch != interaction.PinchNone {
 		phase := gfx.PinchPhase(step.Pinch)
 		if painter.applyPinch(phase, step.PinchX, step.PinchY, step.PinchScale, step.PinchDelta, t.modifiers) && !t.advancing {
-			frame, err = painter.repaintAfterInput()
+			frame, err = painter.repaintAfterInput(frametrace.Scroll)
 		}
 	}
 	if step.Wake && painter.scheduleFrame != nil {
-		painter.scheduleFrame(step.WakeAfter)
+		painter.scheduleFrame(step.WakeAfter, frametrace.Pointer)
 	}
 	return frame, err
 }

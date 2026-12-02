@@ -175,6 +175,29 @@ func TestSplitterRatioPlacesTheFirstPaneOnTheFirstLayout(t *testing.T) {
 	}
 }
 
+// A divider renamed with Hit takes its arrow keys under the new name, and no
+// longer under the one the splitter was declared with.
+func TestARenamedSplitterTakesItsArrowKeysUnderTheNewName(t *testing.T) {
+	var view View
+	state := SplitterState{Pos: 200}
+	canvas := testCanvas()
+	renamed := gfx.Item(77)
+	view.Draw(canvas, gfx.LightTheme(), gfx.Rect{Width: 400, Height: 100}, func(f *Frame) {
+		f.Row().Fill().Children(func() {
+			f.Column().Width(state.Pos).Children(func() { f.Text("left") })
+			f.Splitter(splitID, &state).Mins(100, 150).Hit(renamed, "Resize")
+			f.Column().Grow(1).Children(func() { f.Text("right") })
+		})
+	})
+	if got := state.Key(gfx.KeyEvent{Key: gfx.KeyRight, Target: splitID}); got.Handled {
+		t.Error("the divider still took keys under its declared name")
+	}
+	before := state.Pos
+	if got := state.Key(gfx.KeyEvent{Key: gfx.KeyRight, Target: renamed}); !got.Handled || state.Pos != before+splitterStep {
+		t.Errorf("Right under the new name: handled=%v pos=%v, want %v", got.Handled, state.Pos, before+splitterStep)
+	}
+}
+
 func TestSplitterKeepsItsPositionInRangeWhenTheWindowShrinksAndTakesArrowKeys(t *testing.T) {
 	var view View
 	state := SplitterState{Pos: 300}

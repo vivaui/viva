@@ -7,6 +7,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/framebuild"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -33,7 +34,7 @@ func TestBitmapPaintIsRetainedAndClippedWithoutPixelCopies(t *testing.T) {
 	if label.X != 10 || label.Y != 10 || label.Width != 20 || label.Height != 20 || label.BitmapWidth != 2 || label.BitmapHeight != 2 {
 		t.Fatalf("clipped bitmap label = %+v", label)
 	}
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +42,7 @@ func TestBitmapPaintIsRetainedAndClippedWithoutPixelCopies(t *testing.T) {
 		t.Fatal("unchanged bitmap was uploaded again")
 	}
 	caption = "two"
-	frame, err = painter.repaint()
+	frame, err = painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +88,7 @@ func TestBitmapPixelsFollowTheLabelAndNotThePictureOrder(t *testing.T) {
 	// the viewport, so the picture list grows by one.
 	showIcon = true
 	aboutClip = gfx.Rect{X: 0, Y: 200, Width: 40, Height: 5}
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	previous := append([]int32(nil), painter.frame.LastLabelImages()...)
@@ -96,7 +97,7 @@ func TestBitmapPixelsFollowTheLabelAndNotThePictureOrder(t *testing.T) {
 	// one image place, while the labels keep the places the text gives them.
 	showIcon = false
 	aboutClip = gfx.Rect{X: 0, Y: 200, Width: 40, Height: 20}
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +126,7 @@ func TestBitmapPixelsFollowTheLabelAndNotThePictureOrder(t *testing.T) {
 	// A later frame that changes only text sends the bitmaps again, in the same
 	// places; their textures are reused and their pixels stay home.
 	line = "line two"
-	frame, err = painter.repaint()
+	frame, err = painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +169,7 @@ func TestInitialBitmapUploadAfterPreparationPaint(test *testing.T) {
 				test.Fatal("initial frame omitted the bitmap")
 			}
 			caption = "updated"
-			frame, err := painter.repaint()
+			frame, err := painter.repaint(frametrace.Invalidate)
 			if err != nil {
 				test.Fatal(err)
 			}
@@ -210,7 +211,7 @@ func BenchmarkBitmapStartup(bench *testing.B) {
 		}
 		bench.ReportAllocs()
 		for bench.Loop() {
-			if _, err := painter.repaint(); err != nil {
+			if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 				bench.Fatal(err)
 			}
 		}
@@ -260,7 +261,7 @@ func TestBackdropIsBeneathEveryLayerAndShiftsThemOnlyWhilePresent(t *testing.T) 
 	}
 
 	backdrop = false
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +280,7 @@ func TestBackdropIsBeneathEveryLayerAndShiftsThemOnlyWhilePresent(t *testing.T) 
 	}
 
 	backdrop = true
-	frame, err = painter.repaint()
+	frame, err = painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +309,7 @@ func BenchmarkRepaintWithBackdrop(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := painter.repaint(); err != nil {
+		if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -339,7 +340,7 @@ func TestOnlyChangedBitmapsCrossTheNativeBoundary(t *testing.T) {
 	}
 	// A patch inside the first tile: one upload, the other five stay on the GPU.
 	surface.Update(10, 10, 8, 8, make([]byte, 8*8*4), 8*4)
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +349,7 @@ func TestOnlyChangedBitmapsCrossTheNativeBoundary(t *testing.T) {
 	}
 	// A frame that changes only text uploads none.
 	caption = "two"
-	frame, err = painter.repaint()
+	frame, err = painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}

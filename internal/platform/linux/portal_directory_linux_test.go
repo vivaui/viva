@@ -9,17 +9,22 @@ import (
 func TestDirectoryPortalRequestCarriesInitialDirectory(t *testing.T) {
 	for _, directory := range []string{"/tmp/My projects", "/tmp/项目/"} {
 		t.Run(directory, func(t *testing.T) {
-			request := directoryPortalRequest(OpenDirectoryOptions{Title: "Choose folder", InitialDirectory: directory}, "x11:2a")
+			request := directoryPortalRequest(OpenDirectoryOptions{Title: "Choose folder", InitialDirectory: directory}, true, "x11:2a")
 			decoder := dbus.NewDecoder(encodeFileRequest(request, "tok"))
 			if parent, title := decoder.String(), decoder.String(); parent != "x11:2a" || title != "Choose folder" {
 				t.Fatalf("parent %q title %q", parent, title)
 			}
-			seenFolder, seenDirectory := false, false
+			seenFolder, seenDirectory, seenMultiple := false, false, false
 			end := decoder.ArrayLength(8)
 			for decoder.Pos() < end && decoder.Err() == nil {
 				decoder.Align(8)
 				key, signature := decoder.String(), decoder.Signature()
 				switch key {
+				case "multiple":
+					if signature != "b" || !decoder.Bool() {
+						t.Fatal("multiple option is wrong")
+					}
+					seenMultiple = true
 				case "directory":
 					if signature != "b" || !decoder.Bool() {
 						t.Fatal("directory option is wrong")
@@ -42,8 +47,8 @@ func TestDirectoryPortalRequestCarriesInitialDirectory(t *testing.T) {
 					decoder.Skip(signature)
 				}
 			}
-			if decoder.Err() != nil || !decoder.Done() || !seenFolder || !seenDirectory {
-				t.Fatalf("request: error %v, done %v, folder %v, directory %v", decoder.Err(), decoder.Done(), seenFolder, seenDirectory)
+			if decoder.Err() != nil || !decoder.Done() || !seenFolder || !seenDirectory || !seenMultiple {
+				t.Fatalf("request: error %v, done %v, folder %v, directory %v, multiple %v", decoder.Err(), decoder.Done(), seenFolder, seenDirectory, seenMultiple)
 			}
 		})
 	}

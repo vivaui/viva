@@ -18,7 +18,7 @@ func TestFilterButtonReportsItsColumn(t *testing.T) {
 		columns[1].Filterable = true
 		spec := ui.TableSpec{Source: wholeRows{}, Columns: columns}
 		if checkedTable {
-			spec.Checked = &checked
+			state.Selection, spec.Checkboxes = &checked, true
 		}
 		d := openPage(t, func(c ui.C) {
 			table := ui.Table(c, &state, spec).Width(400).Height(200)

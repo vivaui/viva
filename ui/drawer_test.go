@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -218,5 +219,32 @@ func TestDrawerInsetLeavesTheWindowEdgeOutside(t *testing.T) {
 	}
 	if m.open {
 		t.Fatal("a press beside the panel did not close it")
+	}
+}
+
+// In a custom-titlebar window a drawer still covers the whole window, the
+// titlebar strip included, but its title and close button start below the strip
+// the window buttons cover, and a press on the strip beside the panel is a
+// press on the backdrop. The strip's height is whatever the window configured;
+// the insets at its ends are platform ones and are not what keeps a title clear.
+func TestDrawerHeaderKeepsClearOfTheTitlebar(t *testing.T) {
+	m := &drawerModel{title: "Host", side: ui.DrawerLeft}
+	const strip = float32(36)
+	d := openPageWith(t, ui.PageConfig{View: m.page}, app.Config{
+		WindowMode: app.WindowCustomTitlebar, TitlebarHeight: strip, Width: 480, Height: 480,
+	})
+	d.click("Open")
+	if err := d.driver.Advance(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	close, name := d.hit("Close drawer").Bounds, d.hit("Name").Bounds
+	if close.Y < strip || name.Y < strip || close.Y > strip+24 {
+		t.Fatalf("close %v and body %v do not start just under the %vpx titlebar strip", close, name, strip)
+	}
+	if err := d.driver.Click(400, strip/2); err != nil {
+		t.Fatal(err)
+	}
+	if m.open {
+		t.Fatal("the scrim does not cover the titlebar strip: a press there left the drawer open")
 	}
 }

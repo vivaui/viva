@@ -427,6 +427,12 @@ func (bridge *atspiBridge) announceChanges(window *atspiWindow, path string, old
 		state("expanded", next.Expanded)
 		state("collapsed", !next.Expanded)
 	}
+	if changed&platform.ChangedMultiSelectable != 0 {
+		state("multiselectable", next.MultiSelectable)
+	}
+	if changed&platform.ChangedSort != 0 {
+		bridge.emit(path, atspiEventObject, "AttributesChanged", "", 0, 0, nil)
+	}
 	if changed&platform.ChangedName != 0 {
 		bridge.emit(path, atspiEventObject, "PropertyChange", "accessible-name", 0, 0, next.Label)
 	}

@@ -514,7 +514,7 @@ func (w *gtkWindow) cleanup() {
 	}
 	w.releaseSurface()
 	if w.scene != nil {
-		w.scene.close()
+		w.scene.Close()
 		w.scene = nil
 	}
 	if w.text != nil {
@@ -630,11 +630,11 @@ func (w *gtkWindow) resize() {
 		deviceHeight = max(int(math.Round(float64(w.height*w.ratio)))*int(w.unit), 1)
 	}
 	w.releaseSurface()
-	if err := w.scene.setScale(w.scale); err != nil {
+	if err := w.scene.SetScale(w.scale); err != nil {
 		w.app.fail(err)
 		return
 	}
-	if err := w.scene.resize(deviceWidth, deviceHeight); err != nil {
+	if err := w.scene.Resize(deviceWidth, deviceHeight); err != nil {
 		w.app.fail(err)
 		return
 	}
@@ -698,12 +698,12 @@ func (w *gtkWindow) present(frame platform.Frame, err error) {
 
 // apply puts a frame the text layer has merged into the scene, and on to the screen.
 func (w *gtkWindow) apply(frame platform.Frame) {
-	changed, err := w.scene.apply(frame)
+	changed, err := w.scene.Apply(frame)
 	if err != nil {
 		w.app.fail(err)
 		return
 	}
-	if len(w.scene.views) > 0 {
+	if len(w.scene.Views) > 0 {
 		// What Viva draws over a page decides where the pointer is the page's.
 		w.updateOverlayRegions()
 	}
@@ -714,19 +714,20 @@ func (w *gtkWindow) apply(frame platform.Frame) {
 
 // queuePaint asks for the scene's pending damage to reach the screen.
 func (w *gtkWindow) queuePaint() {
-	if w.closed || !w.scene.pending() {
+	if w.closed || !w.scene.Pending() {
 		return
 	}
 	if w.wl != nil {
 		w.wl.present(w)
 		return
 	}
-	d := w.scene.damage
 	unit := int(w.unit)
-	left, top := d.Left/unit, d.Top/unit
-	w.g.widgetQueueDrawArea(w.area, int32(left), int32(top), int32((d.Right+unit-1)/unit-left), int32((d.Bottom+unit-1)/unit-top))
-	if len(w.pieces) > 0 {
-		w.invalidatePieces(int32(left), int32(top), int32((d.Right+unit-1)/unit), int32((d.Bottom+unit-1)/unit))
+	for _, d := range w.scene.Damage.Rects() {
+		left, top := d.Left/unit, d.Top/unit
+		w.g.widgetQueueDrawArea(w.area, int32(left), int32(top), int32((d.Right+unit-1)/unit-left), int32((d.Bottom+unit-1)/unit-top))
+		if len(w.pieces) > 0 {
+			w.invalidatePieces(int32(left), int32(top), int32((d.Right+unit-1)/unit), int32((d.Bottom+unit-1)/unit))
+		}
 	}
 }
 
@@ -736,7 +737,7 @@ func (w *gtkWindow) draw(widget, cr uintptr) {
 	if w.wl != nil || w.closed {
 		return
 	}
-	w.scene.paint()
+	w.scene.Paint()
 	surface := w.canvasSurface()
 	if surface == 0 {
 		return
@@ -763,7 +764,7 @@ func (w *gtkWindow) canvasSurface() uintptr {
 	if w.cairoSurface != 0 {
 		return w.cairoSurface
 	}
-	canvas := w.scene.canvas
+	canvas := w.scene.Canvas
 	surface := w.g.cairoSurfaceForData(&canvas.Pix[0], cairoFormatARGB32, int32(canvas.Width), int32(canvas.Height), int32(canvas.Stride))
 	if surface == 0 {
 		return 0
@@ -833,7 +834,7 @@ func (w *gtkWindow) refreshText() {
 	if w.closed || w.scene == nil {
 		return
 	}
-	if err := w.scene.refreshText(); err != nil {
+	if err := w.scene.RefreshText(); err != nil {
 		w.app.fail(err)
 		return
 	}

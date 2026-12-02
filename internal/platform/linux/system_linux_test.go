@@ -240,19 +240,45 @@ func TestFileDialogArguments(t *testing.T) {
 	if !reflect.DeepEqual(save, []string{"--file-selection", "--save", "--confirm-overwrite", "--title=Save", "--filename=notes.txt", "--file-filter=Text | *.txt *.md"}) {
 		t.Fatalf("save arguments = %#v", save)
 	}
-	zenityDirectory, err := openDirectoryDialogArguments("zenity", OpenDirectoryOptions{Title: "Choose folder"})
+	zenityDirectory, err := openDirectoryDialogArguments("zenity", OpenDirectoryOptions{Title: "Choose folder"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(zenityDirectory, []string{"--file-selection", "--directory", "--title=Choose folder"}) {
 		t.Fatalf("zenity directory arguments = %#v", zenityDirectory)
 	}
-	kdialogDirectory, err := openDirectoryDialogArguments("kdialog", OpenDirectoryOptions{Title: "Choose folder"})
+	kdialogDirectory, err := openDirectoryDialogArguments("kdialog", OpenDirectoryOptions{Title: "Choose folder"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(kdialogDirectory, []string{"--getexistingdirectory", "", "--title", "Choose folder"}) {
 		t.Fatalf("kdialog directory arguments = %#v", kdialogDirectory)
+	}
+}
+
+func TestOpenDirectoriesReturnsAllZenitySelections(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+filepath.Join(bin, "no-bus"))
+	t.Setenv("PATH", bin)
+	// Emulate the helper's command-line contract. Without --multiple Zenity
+	// only lets the user select the first directory.
+	script := `#!/bin/sh
+case " $* " in
+  *" --multiple "*) ;;
+  *) printf '%s\n' '/tmp/第一组'; exit 0 ;;
+esac
+for arg do
+  case "$arg" in --separator=*) sep=${arg#--separator=} ;; esac
+done
+printf '%s%s%s\n' '/tmp/第一组' "$sep" '/tmp/with
+newline'
+`
+	if err := os.WriteFile(filepath.Join(bin, "zenity"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	paths, canceled, err := OpenDirectories(OpenDirectoryOptions{}, true)
+	if want := []string{"/tmp/第一组", "/tmp/with\nnewline"}; err != nil || canceled || !reflect.DeepEqual(paths, want) {
+		t.Fatalf("selected %q, canceled %t, err %v; want %q", paths, canceled, err, want)
 	}
 }
 
@@ -610,7 +636,7 @@ func TestOpenDirectoryInitialDirectory(t *testing.T) {
 	for _, directory := range []string{"/tmp/My projects", "/tmp/My projects/"} {
 		for _, backend := range []string{"zenity", "kdialog"} {
 			t.Run(backend+directory, func(t *testing.T) {
-				got, err := openDirectoryDialogArguments(backend, OpenDirectoryOptions{Title: "Choose folder", InitialDirectory: directory})
+				got, err := openDirectoryDialogArguments(backend, OpenDirectoryOptions{Title: "Choose folder", InitialDirectory: directory}, false)
 				if err != nil {
 					t.Fatal(err)
 				}

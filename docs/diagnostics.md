@@ -147,7 +147,78 @@ A panic the application recovers itself enters the stream with
 - No timer, goroutine, file descriptor or connection is created by either
   package.
 - Nothing is written to stderr unless the application's handler does it. The
-  few platform messages that still go to stderr are independent of this stream.
+  few platform messages that still go to stderr, and the frame trace below, are
+  independent of this stream.
+
+## Frame trace
+
+`VIVA_TRACE=1` makes every window write one line to stderr for each event it
+receives and each frame it paints, so a developer can see why a frame was
+painted and find redundant redraws and idle wake-ups. A window left alone
+prints nothing; a line that keeps coming while nobody touches the window is
+the bug. It works the same in a real window and in the headless driver. Any
+value but empty and `0` turns it on; it is read once, at start.
+
+```text
+viva trace: w1 open "Editor" 900x600
+viva trace: w1 frame 1 reason=open passes=1 retries=0 paint=3.100ms publish=0.840ms instances=412 changed=all labels=37 accessibility
+viva trace: w1 event pointer move
+viva trace: w1 frame 2 reason=pointer passes=1 retries=0 paint=0.410ms publish=0.060ms instances=412 changed=3 present=1.920ms
+viva trace: w1 frame 3 reason=timer passes=1 retries=0 paint=0.380ms publish=0.030ms instances=412 changed=1 present=1.700ms
+viva trace: w1 frame 4 reason=invalidate passes=1 retries=0 paint=0.400ms publish=0.020ms instances=412 changed=0 empty present=0.110ms
+viva trace: w1 event visibility hidden
+viva trace: w1 skip hidden reason=invalidate
+viva trace: w1 close
+```
+
+`w1` numbers the process's windows in the order they opened. An `event` line
+names the kind of event and a detail: `pointer down|move|up|exit|cancel`,
+`key down|up|shortcut`, `text`, `scroll`, `drop over|leave|drop`, `menu text`,
+`accessibility`, `resize <width>x<height>@<scale>`, `resize enter|leave` (full
+screen), `focus activate|deactivate|keyboard-lost`, `visibility
+shown|hidden|minimize|restore`.
+
+A `frame` line has these fields, in this order:
+
+| Field | Meaning |
+| --- | --- |
+| `reason` | why the frame was painted; several reasons are joined by commas when one frame answers several requests |
+| `passes` | runs of the page's paint function since the previous frame: settling the focus and hover after a layout change, and the event passes input delivers to controls, are counted |
+| `retries` | paints a `ui` page took back and did again inside those passes, because a memoized part or a container query did not fit |
+| `paint` | time in the paint function for those passes; layout is value code inside it, so it is included |
+| `publish` | time reconciling the painted canvas with the retained scene, the input regions and the accessibility tree |
+| `instances` | retained render instances after the frame |
+| `changed` | instances the renderer uploads again, `all` for a rebuild; `shrink` follows when the list got shorter |
+| `labels` | text labels handed over again; absent when they were kept |
+| `accessibility`, `text-input`, `native-views` | present when the frame changed the accessibility tree, the platform's text editor or the native views |
+| `empty` | the frame gave the platform nothing to do: it was redundant |
+| `present` | time from handing the frame over to the platform reporting it presented; absent where the platform does not report it |
+
+The reasons are:
+
+| Reason | Requested by |
+| --- | --- |
+| `open` | the first frame |
+| `resize`, `scale` | a new window size or full-screen state; a new display scale |
+| `visibility` | a window shown again, painting the frame it skipped while hidden |
+| `focus` | the window gaining or losing the activation or the keyboard |
+| `pointer`, `key`, `text`, `scroll`, `drop` | input: mouse, pen and finger; keys and shortcuts; text input and input methods; wheel, touchpad and pinch; files dragged from the system |
+| `menu`, `accessibility` | a menu command; a request from assistive technology |
+| `animation` | a transition in flight, asking for the next frame |
+| `timer` | a frame the page asked for later, such as a caret's next blink |
+| `invalidate` | the application from outside a paint: `Invalidator.Invalidate` or `Post`, an embedded web view, `Driver.Paint` |
+| `settings` | a change of the desktop's fonts or motion preference |
+| `system` | a redraw the platform asked for with no cause recorded in Viva, such as an exposed window |
+
+A wake of a window nobody can see runs `OnWake` but skips the paint; it writes a
+`skip hidden` line with the reasons it was woken for, so a background producer
+that keeps waking a hidden window shows up too.
+
+The trace is not part of the diagnostic stream: frames are not failures, a busy
+window paints a hundred a second, and they would push the events a capture ring
+exists for out of it. Its cost when off is a nil check per traced call site; the
+frame requests carry their reason as a bit set, which costs nothing measurable,
+and a steady frame allocates nothing with the trace off or on.
 
 ## What this is not
 
@@ -157,5 +228,6 @@ A panic the application recovers itself enters the stream with
   batching. Sending diagnostics somewhere is an application decision, made
   visible in its handler.
 - Not a tracing system: no spans, no correlation IDs. A handler that wants them
-  can add attributes of its own.
+  can add attributes of its own. The frame trace above is a developer switch,
+  not a stream.
 - Not backpressure-aware: a handler that blocks blocks the reporter.

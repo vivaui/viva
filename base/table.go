@@ -2,6 +2,7 @@ package base
 
 import (
 	"math"
+	"runtime"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/style"
@@ -48,14 +49,15 @@ type TableSpec struct {
 	// width still fits. It applies to the preferred width and to painting.
 	FitHeadings bool
 	Source      TableSource
-	// Checked, when set, gives the table a leading column of checkboxes, one for each
-	// row, and a checkbox in the header that checks or clears every row: the rows
-	// checked are the keys of the Selection, the application's to read and to change.
-	// It is separate from the row the user has selected (TableState.Selected), as the
-	// ticks of a file list are from its highlighted row. The column is not one of
-	// Columns: the indexes of Source.Cell, Header and TableState.SortBy stay those of
-	// Columns.
-	Checked *Selection
+	// Checkboxes, in a table whose state has a Selection, gives it a leading column
+	// with a checkbox for each row, ticked while the row is chosen, and one in the
+	// header that chooses every row or none: the checkboxes show the Selection and
+	// change it, as a Primary click on the row would, so a ticked row and a chosen
+	// one are the same thing. Space ticks or unticks the row the keys are on. The
+	// column is not one of Columns: the indexes of Source.Cell, Header and
+	// TableState.SortBy stay those of Columns. A table without a Selection has no
+	// column of checkboxes.
+	Checkboxes bool
 	// SelectAllLabel and SelectRowLabel are the accessible names of the header's
 	// checkbox and of a row's, "Select all rows" and "Select row" when empty.
 	SelectAllLabel, SelectRowLabel string
@@ -121,14 +123,26 @@ type tableRoute struct {
 // selected row, the sort, and, when the table has a height of its own, how far it is
 // scrolled. The zero value is a table with nothing selected, unsorted, at the top.
 type TableState struct {
+	// Selection, when set, lets the user choose several rows, which it holds by
+	// their indexes in Source, as a List's Selection does: a click chooses one,
+	// Primary (Command on macOS, Control elsewhere) with a click adds a row or
+	// takes it out, Shift with a click or the arrow keys chooses those from the
+	// row last chosen, and Primary+A chooses all. On Linux and Windows Control
+	// with the keys moves without choosing, and Control+Space adds the row there
+	// or takes it out. Selected, set as well, is the row last chosen, where the
+	// keys move from. The indexes are the rows' places in Source: an application
+	// that reorders or removes rows moves or takes out the keys with them. Nil, the
+	// default, chooses one row at a time.
+	Selection *Selection
+
 	// Scroll is the scroll position of a table with a height of its own (a Height,
 	// Fill or Grow that is less than its rows need), and, when its explicit column
 	// widths are wider than it, how far across it is scrolled. Give config.OnScroll
 	// state.Wheel, or call it for the table under the pointer. A table in a
 	// ScrollArea is as tall as its rows, as wide as its area makes it, and needs
 	// none of it.
-	Scroll   ScrollState
-	selected int32 // 1 + the row, or 0
+	Scroll ScrollState
+	choice rowChoice // the selected row, and where a Shift range starts
 	// changed is a selection the user made, reported by Changed in the paint
 	// changedAt: the one a click is delivered in, or the one after a key.
 	changed    bool
@@ -138,12 +152,18 @@ type TableState struct {
 	reveal     bool  // scroll the selected row into view at the next paint
 	rows, page int32 // as of the last paint: how many rows, how many fit at once
 	lead       int32 // 1 when the last paint had a column of checkboxes in front
-	// checkedChanged is whether the paint being declared delivered a tick or untick:
-	// see CheckedChanged.
-	checkedChanged bool
+	// ticked is whether the paint being declared applied a click on one of its
+	// checkboxes, which the page reports through Changed.
+	ticked bool
 	// checkDone is the checkbox whose click this paint has already applied, so a
 	// table painted in two passes (frozen columns) applies it once.
 	checkDone gfx.ID
+	// checkboxes is whether the last paint showed a column of checkboxes, so
+	// Space ticks the row the keys are on.
+	checkboxes bool
+	// tabRows is the identities of the rows and checkboxes of the last paint, to
+	// make them one stop of Tab. It keeps its capacity across frames.
+	tabRows []gfx.ID
 	// headerY and headerHeight are where the header was painted last, for HeaderRect.
 	headerY, headerHeight float32
 	rowFirst, rowEnd      int32     // the declared source rows: rowFirst <= i < rowEnd
@@ -157,45 +177,77 @@ type TableState struct {
 	cellRowHeight float32
 }
 
-// Selected is the selected row, or -1.
-func (s *TableState) Selected() int { return int(s.selected) - 1 }
+// Selected is the selected row, or -1: in a table with a Selection, the row last
+// chosen, where the keys move from.
+func (s *TableState) Selected() int { return s.choice.Selected() }
 
-// Changed reports whether the paint that declared the table delivered a row the
-// user chose: a click on a row, or a key that moved the selection. It is true in
-// the paint that delivers it, and in the one after a key between paints, and
-// false again in the next, as ListState.Changed is. Select by the program does
-// not set it.
+// Chosen reports whether row is in the choice: in the Selection when the table has
+// one, else the selected row.
+func (s *TableState) Chosen(row int) bool { return s.choice.chosen(s.choiceRows(), row) }
+
+// Changed reports whether the paint that declared the table delivered a choice the
+// user made: a click on a row or a checkbox, a key that moved the selection or
+// changed the Selection. It is true in the paint that delivers it, and in the one
+// after a key between paints, and false again in the next, as ListState.Changed
+// is. Select by the program does not set it.
 func (s *TableState) Changed() bool { return s.changed }
 
-// choose selects row as the user's choice, reported by Changed in epoch.
-func (s *TableState) choose(row int, epoch uint32) {
-	if s.Selected() != row {
-		s.changed, s.changedAt = true, epoch
-	}
-	s.Select(row)
+// choiceRows is what the table's choice is made over, as of the last paint.
+func (s *TableState) choiceRows() choiceRows {
+	return choiceRows{n: int(s.rows), selection: s.Selection}
 }
 
-// Select selects a row; a negative row clears the selection.
-func (s *TableState) Select(row int) { s.selected = int32(max(row, -1) + 1) }
+// markChanged records a choice the user made, reported by Changed in epoch.
+func (s *TableState) markChanged(epoch uint32) { s.changed, s.changedAt = true, epoch }
+
+// click chooses row as a click with modifiers does, reported by Changed in epoch.
+func (s *TableState) click(row int, modifiers gfx.Modifiers, epoch uint32) {
+	if s.choice.click(s.choiceRows(), row, modifiers) {
+		s.markChanged(epoch)
+	}
+}
+
+// Select makes row the selected row, where the keys move from and a Shift range
+// starts; a negative row clears it. It leaves the Selection of a table that
+// chooses several to the application, and selecting the row it is on already
+// changes nothing.
+func (s *TableState) Select(row int) { s.choice.set(row) }
 
 // Sort is the sorted column and its direction; ok is false when nothing is sorted.
 func (s *TableState) Sort() (column int, descending, ok bool) {
 	return int(s.sortColumn) - 1, s.descending, s.sortColumn > 0
 }
 
-// SortBy is what a click on a column's header does: sort by it ascending, or reverse
-// it when it is the sorted one already. The application orders its rows by what Sort
-// says.
+// SortBy is what a click on a column's header does: sort by it ascending, then
+// descending when it is sorted ascending already, then leave the rows unsorted
+// when it is sorted descending, as a native table's header and a data table's
+// sorter cycle. The application orders its rows by what Sort says, and back in
+// their own order when Sort says nothing is sorted.
 func (s *TableState) SortBy(column int) {
-	if int(s.sortColumn) == column+1 {
-		s.descending = !s.descending
-		return
+	switch {
+	case int(s.sortColumn) != column+1:
+		s.sortColumn, s.descending = int32(column)+1, false
+	case !s.descending:
+		s.descending = true
+	default:
+		s.ClearSort()
 	}
-	s.sortColumn, s.descending = int32(column)+1, false
 }
 
 // ClearSort leaves no column sorted.
 func (s *TableState) ClearSort() { s.sortColumn, s.descending = 0, false }
+
+// GetSortDirection is how the header of column shows its sort to assistive
+// technology, for the styled painting layer.
+func (s *TableState) GetSortDirection(column int) gfx.SortDirection {
+	switch {
+	case int(s.sortColumn) != column+1:
+		return gfx.SortNone
+	case s.descending:
+		return gfx.SortDescending
+	}
+	return gfx.SortAscending
+}
 
 // Wheel applies a scroll event to a table that scrolls itself; see ScrollState.Wheel.
 func (s *TableState) Wheel(event gfx.ScrollEvent) gfx.EventResult { return s.Scroll.Wheel(event) }
@@ -203,17 +255,45 @@ func (s *TableState) Wheel(event gfx.ScrollEvent) gfx.EventResult { return s.Scr
 // Key moves the selection when a row of the table has the keyboard: Up and Down by a
 // row, PageUp and PageDown by what is on screen, Home and End to the first and last
 // row. The new row is selected, takes the keyboard focus and is scrolled into view
-// (in the table's own scroll position, or in the nearest ScrollArea around it). A
-// page routes a declared Table its keys; a host that paints a table without a page
-// gives Key to Config.OnKey. It ignores every other key and any other focus, and
-// reports Handled only for the keys it used.
+// (in the table's own scroll position, or in the nearest ScrollArea around it). In a
+// table with a Selection, Shift with those keys chooses the rows from the anchor,
+// Primary moves without choosing, Control+Space (off macOS) adds the row the keys
+// are on or takes it out, and Space does so in a table with Checkboxes. A page
+// routes a declared Table its keys, and gives it Primary+A, which chooses every
+// row; a host that paints a table without a page gives Key to Config.OnKey. It
+// ignores every other key and any other focus, and reports Handled only for the
+// keys it used.
 func (s *TableState) Key(event gfx.KeyEvent) gfx.EventResult {
-	if s.rows == 0 || event.Modifiers&(gfx.ModifierControl|gfx.ModifierMeta|gfx.ModifierAlt) != 0 {
-		return gfx.EventResult{}
+	result, _ := s.key(event)
+	return result
+}
+
+// key is Key, and whether it changed the choice.
+func (s *TableState) key(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if s.rows == 0 {
+		return gfx.EventResult{}, false
 	}
 	at, ok := event.Target.In(s.scope)
+	if !ok || at < 0 || at >= int(s.rows) {
+		return gfx.EventResult{}, false
+	}
+	rows := s.choiceRows()
+	if rows.selection != nil && isSelectAll(event) {
+		return gfx.EventResult{Handled: true, Repaint: true}, s.choice.selectAll(rows)
+	}
+	if event.Key == gfx.KeySpace && rows.selection != nil {
+		toggles := s.checkboxes && event.Modifiers == 0 ||
+			runtime.GOOS != "darwin" && event.Modifiers == gfx.ModifierControl
+		if !toggles {
+			// Not the row's activation, which would choose it alone.
+			return gfx.EventResult{Handled: event.Modifiers == 0}, false
+		}
+		s.choice.toggle(rows, at)
+		return s.focusRow(at), true
+	}
+	how, ok := moveOf(event, rows.selection != nil)
 	if !ok {
-		return gfx.EventResult{}
+		return gfx.EventResult{}, false
 	}
 	last, page := int(s.rows)-1, max(int(s.page)-1, 1)
 	row := at
@@ -231,10 +311,16 @@ func (s *TableState) Key(event gfx.KeyEvent) gfx.EventResult {
 	case gfx.KeyEnd:
 		row = last
 	default:
-		return gfx.EventResult{}
+		return gfx.EventResult{}, false
 	}
 	row = min(max(row, 0), last)
-	s.Select(row)
+	changed := s.choice.move(rows, how, row)
+	return s.focusRow(row), changed
+}
+
+// focusRow is the result that gives row the keyboard focus, visibly, and scrolls
+// it into view at the next paint.
+func (s *TableState) focusRow(row int) gfx.EventResult {
 	s.reveal = true
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: s.scope.At(row), FocusVisible: true}
 }
@@ -247,15 +333,23 @@ func (p *Page) tableKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	}
 	for i := range p.tables {
 		state := p.tables[i].state
-		before := state.Selected()
-		if result := state.Key(event); result.Handled {
-			if state.Selected() != before {
-				state.changed, state.changedAt = true, p.epoch+1
+		if result, changed := state.key(event); result.Handled {
+			if changed {
+				state.markChanged(p.epoch + 1)
 			}
 			return result, true
 		}
 	}
 	return gfx.EventResult{}, false
+}
+
+// tableType gives Primary+A, which a window offers as a shortcut, to the Table
+// whose row has the keyboard.
+func (p *Page) tableType(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if !isSelectAll(event) {
+		return gfx.EventResult{}, false
+	}
+	return p.tableKey(event)
 }
 
 type TableDecl struct {
@@ -319,7 +413,11 @@ func (f *Frame) Table(state *TableState, spec TableSpec) Box {
 		rows = max(spec.Source.Len(), 0)
 	}
 	decl := TableDecl{spec: spec, state: state, rows: rows, userColumns: spec.Columns}
-	state.checkedChanged, state.checkDone = false, gfx.ID{}
+	state.ticked, state.checkDone = false, gfx.ID{}
+	// The choice is made over the rows of this paint: a click it delivers and the
+	// keys before the next one see as many as the application declared.
+	state.rows = int32(rows)
+	state.choice.clamp(rows)
 	if index < cap(*decls) {
 		// Reuse the titles, and the fitted columns of a table that fits or shares,
 		// of this table from the last paint even though the fit itself waits for
@@ -331,7 +429,7 @@ func (f *Frame) Table(state *TableState, spec TableSpec) Box {
 		}
 	}
 	*decls = append(*decls, decl)
-	if spec.Checked != nil {
+	if spec.Checkboxes && state.Selection != nil {
 		f.applyCheckClick(&(*decls)[index])
 	}
 	return b
@@ -385,7 +483,7 @@ const tableCheckWidth = 40
 // that goes with it in front of the titles, for a table given Checked.
 func (t *TableDecl) addLead() {
 	t.lead = 0
-	if t.spec.Checked == nil {
+	if !t.spec.Checkboxes || t.state.Selection == nil {
 		return
 	}
 	t.lead = 1
@@ -593,7 +691,7 @@ func (f *Frame) paintTable(n *Node) {
 	if !sideways {
 		s.OffsetX = 0 // an outer ScrollArea owns the table's geometry instead
 	}
-	t.state.rows, t.state.scope = int32(t.rows), t.spec.Rows
+	t.state.rows, t.state.scope, t.state.checkboxes = int32(t.rows), t.spec.Rows, t.lead > 0
 	if t.state.reveal {
 		f.RevealSelected(n, t, body, rowHeight, headerHeight, scrolls)
 	}
@@ -657,6 +755,10 @@ func (f *Frame) paintTable(n *Node) {
 		// bottom rule needing room below it.
 		f.paintTableHeader(t, Rect{X: left, Y: r.Y, Width: contentWidth, Height: r.Height}, body, headerHeight, rowHeight, sideways && frozenWidth == 0, frozenWidth)
 	}
+	// The rows are one list for assistive technology, named by the element's
+	// Label, of which the user chooses several when the table has a Selection.
+	canvas.ContainerWithOptions(body, gfx.RoleListBox, n.Label, gfx.HitOptions{MultiSelectable: t.state.Selection != nil})
+	rowsMark := canvas.Mark()
 	if last > first {
 		extra := float32(0)
 		if top+float32(last)*rowHeight < r.Y+r.Height {
@@ -691,6 +793,14 @@ func (f *Frame) paintTable(n *Node) {
 		if sideways && frozenWidth > 0 {
 			canvas.Fill(Rect{X: seam - tableFrozenSeparator, Y: top + float32(first)*rowHeight, Width: tableFrozenSeparator, Height: float32(last-first)*rowHeight + extra}, f.Palette.Border)
 		}
+		// The rows, and their checkboxes, are one stop of Tab, as a native
+		// table is: the row that has the keyboard, else the selected row, else
+		// the first on screen. The arrows move between them.
+		var stop gfx.ID
+		if row := t.state.Selected(); row >= first && row < last {
+			stop = t.spec.Rows.At(row)
+		}
+		_, t.state.tabRows = canvas.OneTabStop(rowsMark, stop, t.state.tabRows[:0])
 	}
 	if scrolls || sticky {
 		if headerHeight > 0 {

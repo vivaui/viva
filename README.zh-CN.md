@@ -11,7 +11,7 @@
   <a href="https://docs.qq.com/doc/DVXZWdWFscGxjaWVP"><img src="https://img.shields.io/badge/Viva_交流群-扫码加入-07C160?style=for-the-badge&logo=wechat&logoColor=white" alt="Viva 交流群" /></a>
 </p>
 
-Viva 是一个 Go 优先、GPU 原生的桌面框架。应用通过操作系统自己的窗口和 GPU API 绘制——Cocoa 与 Metal、Win32 与 Direct3D 11、XCB 与 Vulkan——不使用 WebView，不捆绑浏览器引擎，也不捆绑运行时。它追求小的二进制产物、低的空闲资源占用，以及对原生平台能力的直接访问。需要展示网页内容的应用可以在 Viva 的绘制旁边承载系统自带的网页视图（WebKitGTK、WKWebView、WebView2）：它是可选的，第一个页面打开时才加载，不捆绑任何东西。
+Viva 是一个 Go 优先的桌面框架。应用通过操作系统自己的窗口和 GPU API 绘制——Cocoa 与 Metal、Win32 与 Direct3D 11、XCB 与 Vulkan——在没有图形设备的机器上，则用 Viva 自带的 CPU 光栅器绘制。它不使用 WebView，不捆绑浏览器引擎，也不捆绑运行时。它追求小的二进制产物、低的空闲资源占用，以及对原生平台能力的直接访问。需要展示网页内容的应用可以在 Viva 的绘制旁边承载系统自带的网页视图（WebKitGTK、WKWebView、WebView2）：它是可选的，第一个页面打开时才加载，不捆绑任何东西。
 
 下面的状态列表是今天实际能跑的东西。
 
@@ -32,7 +32,7 @@ viva dev .        # hot reload: save a file, the window updates and keeps its st
 
 `viva init` 会写一个可直接运行的项目：一个窗口、一个不用打开窗口就能驱动它的测试、`viva.toml`，以及一份描述编程模型的 `AGENTS.md`。`viva build` 把发布程序写到 `build/`，`viva package` 写出平台自己的包。
 
-环境要求：Go 1.26 或更新版本（缺失时 viva 会自己下载）。macOS 上需要 Xcode 命令行工具，因为 Viva 通过 cgo 访问 Cocoa 和 Metal；Linux 上需要带系统 XCB、Pango 和 Cairo 库的 X11（可选的 GTK 3 外壳用 `-tags vivagtk` 构建，是原生 Wayland 客户端，需要系统的 GTK 3），Vulkan 加载库和驱动用于 GPU 加速，缺失时窗口用 CPU 渲染；Windows 上需要 Win32、Direct3D 11 和 DirectWrite。Viva 在运行时加载系统库，自身不捆绑任何一个。
+环境要求：Go 1.26 或更新版本（缺失时 viva 会自己下载）。macOS 上需要 Xcode 命令行工具，因为 Viva 通过 cgo 访问 Cocoa 和 Metal（没有 Metal 设备的 Mac，例如 Intel 虚拟机，用 CPU 绘制）；Linux 上需要带系统 XCB、Pango 和 Cairo 库的 X11（可选的 GTK 3 外壳用 `-tags vivagtk` 构建，是原生 Wayland 客户端，需要系统的 GTK 3），Vulkan 加载库和驱动用于 GPU 加速，缺失时窗口用 CPU 渲染；Windows 上需要 Win32、Direct3D 11 和 DirectWrite。Viva 在运行时加载系统库，自身不捆绑任何一个。
 
 当前版本是 `v0.6.9`；要固定版本就写明（`@v0.6.9`）。指南、API 参考和带实时预览的组件目录在 [`website/`](website/) 里，本地用 `npm run dev` 运行；也已经发布在 [vivaui.dev](https://vivaui.dev/zh/)。
 
@@ -48,6 +48,7 @@ Viva 面向 macOS、Windows 和 Linux 上的原生桌面应用，同时把 WebAs
 
 - macOS 原生窗口与事件循环。
 - 直接 Metal 清屏与呈现。
+- 没有 Metal 设备的 Mac（例如 Intel 虚拟机）由 CPU 渲染器绘制窗口和无头截图：与 GPU 路径共用同一套保留场景，文字由 CoreText 给出；`VIVA_SOFTWARE_RENDERING=1` 可在任何 Mac 上强制使用它。
 - 扁平的分代保留式场景，节点标识稳定。
 - 合并后的 O(1) 局部矩形更新，热路径零分配。
 - 预编译 Metal 着色器与实例化矩形渲染。

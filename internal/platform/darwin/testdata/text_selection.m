@@ -10,13 +10,14 @@
 static int recordedKinds[16];
 static int recordedClicks[16];
 static int recordedCount;
+void vivaTextOverlayChanged(uintptr_t callback_handle, void *view) {}
 void vivaPointerEvent(uintptr_t handle, void *view, int kind, int button, int modifiers, int clickCount, double x, double y, double screenX, double screenY) {
     if (recordedCount < 16) {
         recordedKinds[recordedCount] = kind;
         recordedClicks[recordedCount++] = clickCount;
     }
 }
-void vivaViewResized(uintptr_t handle, void *view, double width, double height) {}
+void vivaViewResized(uintptr_t handle, void *view, double width, double height, double scale, int live) {}
 void vivaRedrawRequested(uintptr_t handle, void *view) {}
 // viva_test_keyboard_event builds a real key event, so characters re-applied
 // with modifiers are resolved by the active layout and key code.

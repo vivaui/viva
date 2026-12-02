@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -234,7 +235,7 @@ func TestStoppingTheRequestForReleasesReleasesHeldKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	probe.keys, probe.releases = nil, false
-	if err := driver.redraw(); err != nil {
+	if err := driver.redraw(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if got := summary(probe.keys); !reflect.DeepEqual(got, []string{"left up"}) {

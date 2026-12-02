@@ -333,6 +333,19 @@ func TestTableHeaderClicksSortAndShowTheArrow(t *testing.T) {
 	if column, descending, ok := state.Sort(); column != 0 || !descending || !ok {
 		t.Errorf("a second click gives %d %v %v, want a descending sort of column 0", column, descending, ok)
 	}
+	state.SortBy(0)
+	if _, _, ok := state.Sort(); ok {
+		t.Error("a third click on the sorted column left it sorted; it unsorts the rows")
+	}
+	state.SortBy(0)
+	if column, descending, ok := state.Sort(); column != 0 || descending || !ok {
+		t.Errorf("a fourth click gives %d %v %v, want an ascending sort of column 0 again", column, descending, ok)
+	}
+	state.SortBy(1)
+	if column, descending, ok := state.Sort(); column != 1 || descending || !ok {
+		t.Errorf("a click on another column gives %d %v %v, want it sorted ascending", column, descending, ok)
+	}
+	state.ClearSort()
 	canvas = testCanvas()
 	canvas.BeginEventPass(tableScope.At(1), gfx.ClickInfo{})
 	if _, row := draw(canvas); row != 1 {
@@ -347,6 +360,14 @@ func TestTableAllocatesNothingOnceWarm(t *testing.T) {
 	rows := &countingRows{n: 10000}
 	var state TableState
 	state.SortBy(1)
+	// A table that chooses several rows paints the same: the rows it shows ask
+	// the Selection whether they are chosen.
+	var chosen Selection
+	for _, row := range []int{3, 500, 501, 9999} {
+		chosen.Add(row)
+	}
+	state.Selection = &chosen
+	state.Select(500)
 	columns := titledColumns(tableColumns, tableTitles, allSortable)
 	run := func() {
 		canvas.Reset()
@@ -499,5 +520,42 @@ func TestTableInAScrollAreaKeepsItsHeaderAndKeysScrollTheArea(t *testing.T) {
 	rowY := 40 + headH + float32(selected)*rowH - view.ScrollState(listID).Offset
 	if selected <= 10 || rowY < headH || rowY+rowH > 200 {
 		t.Errorf("selected row %d is at y=%v in a 200 tall area scrolled to %v, want it fully visible below the header", selected, rowY, view.ScrollState(listID).Offset)
+	}
+}
+
+// The header of a sortable column is a column header that says how the rows are
+// sorted, as a header click cycles it: by it ascending, descending, then not.
+func TestTableHeaderReportsItsSort(t *testing.T) {
+	theme := gfx.LightTheme()
+	data := TableRows{{"b", "2"}, {"a", "1"}}
+	var state TableState
+	header := func() gfx.Hit {
+		t.Helper()
+		canvas := testCanvas()
+		var view View
+		view.Draw(canvas, theme, gfx.Rect{Width: 300, Height: 200}, func(f *Frame) {
+			f.Column().Children(func() {
+				f.Table(&state, TableSpec{Rows: tableScope, Header: headerScope, Columns: titledColumns(tableColumns[:2], []string{"Name", "N"}, []bool{true, true}), Source: &data})
+			})
+		})
+		for _, hit := range canvas.Hits() {
+			if hit.ID == headerScope.At(0) {
+				return hit
+			}
+		}
+		t.Fatal("no header hit for the Name column")
+		return gfx.Hit{}
+	}
+	for step, want := range []gfx.SortDirection{gfx.SortNone, gfx.SortAscending, gfx.SortDescending, gfx.SortNone} {
+		if step > 0 {
+			state.SortBy(0)
+		}
+		hit := header()
+		if hit.Role != gfx.RoleColumnHeader || !hit.Focusable {
+			t.Fatalf("step %d: the header is role %v, focusable %v; want a focusable column header", step, hit.Role, hit.Focusable)
+		}
+		if hit.Sort != want {
+			t.Fatalf("after %d clicks the header reports sort %v, want %v", step, hit.Sort, want)
+		}
 	}
 }

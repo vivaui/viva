@@ -87,7 +87,7 @@ func TestOnlyTheDamagedPartIsTouched(t *testing.T) {
 	var r Rasterizer
 	r.Draw(c, Params{Scale: 1, Clear: white}, []render.Rectangle{rect(0, 0, 8, 8, blue)}, nil)
 	before := append([]byte(nil), c.Pix...)
-	r.Draw(c, Params{Scale: 1, Clear: white, Damage: render.Scissor{Left: 2, Top: 2, Right: 4, Bottom: 4}},
+	r.Draw(c, Params{Scale: 1, Clear: white, Damage: []render.Scissor{{Left: 2, Top: 2, Right: 4, Bottom: 4}}},
 		[]render.Rectangle{rect(0, 0, 8, 8, red)}, nil)
 	for y := 0; y < 8; y++ {
 		for x := 0; x < 8; x++ {

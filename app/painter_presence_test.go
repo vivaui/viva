@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/text"
 )
 
@@ -41,18 +42,18 @@ func TestPresenceExitPublishesLabelsPastTheWindowEdge(t *testing.T) {
 	}
 
 	now += 200 * time.Millisecond
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	startPanelX := painter.frame.ClippedRectangles()[0].Bounds.X
 	startLabelX := painter.frame.Labels()[0].X
 	show = false
 	now += 16 * time.Millisecond
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	now += 50 * time.Millisecond
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +72,7 @@ func TestPresenceExitPublishesLabelsPastTheWindowEdge(t *testing.T) {
 	}
 
 	now += 100 * time.Millisecond
-	frame, err = painter.repaint()
+	frame, err = painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +121,7 @@ func TestPresenceCarriesNativeTextInputWithTheDrawer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if painter.focus.Focused() != gfx.Item(2) {
@@ -135,7 +136,7 @@ func TestPresenceCarriesNativeTextInputWithTheDrawer(t *testing.T) {
 	}
 
 	now += 100 * time.Millisecond
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if painter.nativeText.X != field.X || painter.nativeText.CaretX != caret.X {

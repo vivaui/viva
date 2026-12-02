@@ -225,9 +225,8 @@ func inputPaintLine(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, value,
 	// bounds, and those should describe the glyph line the field draws. It is moved
 	// with the caret, on the same offset the caret and selection take.
 	lineTop, lineHeight := inputLineBox(bounds, fontSize)
-	glyphs := gfx.Rect{X: bounds.X, Y: lineTop, Width: bounds.Width, Height: lineHeight}
-	glyphs.X -= scroll
-	canvas.LabelAligned(value, glyphs, style, snapshot.Alignment)
+	glyphs := inputLineFrame(bounds, origin, lineTop, lineHeight)
+	canvas.LabelAligned(value, glyphs, style, gfx.AlignLeft)
 	for _, selection := range selections {
 		if selection.Width <= 0 {
 			continue
@@ -239,7 +238,7 @@ func inputPaintLine(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, value,
 		}
 		selected := textStyle
 		selected.Color = selectedColor
-		canvas.LabelAligned(value, glyphs, selected, snapshot.Alignment)
+		canvas.LabelAligned(value, glyphs, selected, gfx.AlignLeft)
 		canvas.Unclip()
 	}
 	canvas.Unclip()
@@ -313,6 +312,15 @@ func inputTextRanges(canvas *gfx.Canvas, dst []gfx.Rect, bounds gfx.Rect, top, h
 func inputLineBox(bounds gfx.Rect, fontSize float32) (top, height float32) {
 	height = inputMax(0, min(fontSize+6, bounds.Height))
 	return bounds.Y + (bounds.Height-height)/2, height
+}
+
+// inputLineFrame is the box a line of value is drawn in, from origin, the left end where
+// the line stands: it reaches the field's right edge. A platform rasterizes a label only
+// within its box, so a box no wider than the field would blank the end of a line scrolled
+// past the field's left edge, while the caret sat at the field's edge. The part of the line
+// past the field's edge is clipped anyway, so the box need not be the line's full width.
+func inputLineFrame(bounds gfx.Rect, origin, top, height float32) gfx.Rect {
+	return gfx.Rect{X: origin, Y: top, Width: max(bounds.Width, bounds.X+bounds.Width-origin), Height: height}
 }
 
 // inputLineBand is the vertical band a line of text of fontSize occupies in a

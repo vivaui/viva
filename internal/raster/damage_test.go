@@ -33,8 +33,8 @@ func randomInstance(random *rand.Rand, width, height float32) render.Rectangle {
 	return instance
 }
 
-// Redrawing only the Box of what changed gives the pixels a full redraw gives: this is what lets a
-// presenter keep a damage region instead of repainting the window.
+// Redrawing only the Boxes of what changed, gathered in a Region, gives the pixels a full redraw
+// gives: this is what lets a presenter keep a damage region instead of repainting the window.
 func TestRedrawingTheBoxOfAChangeEqualsRedrawingAll(t *testing.T) {
 	const width, height = 96, 72
 	for _, scale := range []float32{1, 1.25, 1.5, 2} {
@@ -46,11 +46,11 @@ func TestRedrawingTheBoxOfAChangeEqualsRedrawingAll(t *testing.T) {
 				scene1[i] = randomInstance(random, width, height)
 			}
 			scene2 := append([]render.Rectangle(nil), scene1...)
-			var damage render.Scissor
+			var damage Region
 			for _, index := range random.Perm(count)[:1+random.Intn(3)] {
 				scene2[index] = randomInstance(random, width, height)
 				for _, instance := range []*render.Rectangle{&scene1[index], &scene2[index]} {
-					damage = union(damage, Box(instance, scale))
+					damage.Add(Box(instance, scale))
 				}
 			}
 			size := func() (int, int) { return int(width * scale), int(height * scale) }
@@ -59,24 +59,15 @@ func TestRedrawingTheBoxOfAChangeEqualsRedrawingAll(t *testing.T) {
 			var drawer Rasterizer
 			params := Params{Scale: scale, Clear: white}
 			drawer.Draw(partial, params, scene1, nil)
-			params.Damage = intersect(partial.Bounds(), damage)
+			damage.Limit(partial.Bounds())
+			params.Damage = damage.Rects()
 			drawer.Draw(partial, params, scene2, nil)
 			drawer.Draw(full, Params{Scale: scale, Clear: white}, scene2, nil)
 			if !bytes.Equal(partial.Pix, full.Pix) {
-				t.Fatalf("scale %g round %d: redrawing %+v differs from redrawing all", scale, round, damage)
+				t.Fatalf("scale %g round %d: redrawing %+v differs from redrawing all", scale, round, damage.Rects())
 			}
 		}
 	}
-}
-
-func union(a, b render.Scissor) render.Scissor {
-	if empty(a) {
-		return b
-	}
-	if empty(b) {
-		return a
-	}
-	return render.Scissor{Left: min(a.Left, b.Left), Top: min(a.Top, b.Top), Right: max(a.Right, b.Right), Bottom: max(a.Bottom, b.Bottom)}
 }
 
 // Nothing an instance paints lies outside its Box, whatever the shape.

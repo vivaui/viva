@@ -47,3 +47,29 @@ func TestFileDialogInitialDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDirectoryDialogSelectionMode(t *testing.T) {
+	for _, multiple := range []bool{false, true} {
+		err := withSTA(func() error {
+			dialog, err := createFileDialog(&openDialogClass, &openDialogInterface)
+			if err != nil {
+				return err
+			}
+			defer release(&dialog)
+			if err := configureDirectoryDialog(dialog, OpenDirectoryOptions{}, multiple); err != nil {
+				return err
+			}
+			var flags uint32
+			if err := hresult(comCall1(dialog, 10, uintptr(unsafe.Pointer(&flags)))); err != nil {
+				return err
+			}
+			if flags&pickFolders == 0 || (flags&allowMultiSelect != 0) != multiple {
+				return fmt.Errorf("directory dialog options %#x for multiple=%t", flags, multiple)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -162,13 +162,20 @@ GPU when the desktop asks for it and the window is opaque, and in grayscale othe
 a compositing desktop it also draws the transparent frame margin (shadow and round
 corners) of a custom-titlebar window. If the CPU renderer cannot start either,
 `OpenWindow` fails with an error that wraps `app.ErrNoGraphics` and names what to install.
-macOS always has Metal. A server with no display at all (most cloud machines) cannot open
-a window on any platform: give it a virtual display (Xvfb or Xvnc on Linux) or use the
-headless build (`-tags vivahead`), which renders offscreen.
-The Linux headless renderer needs no Vulkan driver: with none it draws on the CPU
-(`internal/raster`), within a few levels of the Vulkan pipelines per channel (checked
-against lavapipe), with the same LCD text antialiasing when the desktop asks for it and
-the target is opaque.
+macOS draws with Metal when the machine has a device. A Mac without one (an Intel virtual
+machine is the common case) draws its window with the same CPU scene: `internal/softscene`
+shared with the Linux path, labels rasterized by CoreText, the canvas presented in a plain
+layer, and the native text editor composited in its layer. `VIVA_SOFTWARE_RENDERING=1`
+asks for it on a Mac that does have Metal. A server with no display at all (most cloud
+machines) cannot open a window on any platform: give it a virtual display (Xvfb or Xvnc on
+Linux) or use the headless build (`-tags vivahead`), which renders offscreen.
+The headless renderer needs no graphics driver of its own: with no Vulkan driver on Linux,
+or no Metal device on macOS, it draws on the CPU (`internal/raster`), within a few levels
+of the GPU pipelines per channel (checked against lavapipe on Linux), with the same LCD
+text antialiasing when the desktop asks for it and the target is opaque. On macOS the CPU
+headless renderer also draws the native text editor, as the window does.
+`VIVA_SOFTWARE_RENDERING=1` asks for the CPU renderer in headless builds on Linux and
+macOS, so the CPU pipelines can be exercised on a machine that has a device.
 The Linux test machine is a virtual display plus lavapipe. The case of no Vulkan
 loader at all is covered by a unit test and by the CPU renderer's live X11 test run
 with the loader hidden, not by a machine that physically lacks the library.

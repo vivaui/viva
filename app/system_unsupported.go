@@ -23,8 +23,10 @@ func nativeOnClipboardChange(func()) error                       { return ErrUns
 func nativeSetCursor(Cursor) error                               { return ErrUnsupported }
 func nativeSetCursorImage(*gfx.CursorImage) error                { return ErrUnsupported }
 func nativeOpenFiles(OpenFileOptions) ([]string, error)          { return nil, ErrUnsupported }
-func nativeOpenDirectory(OpenDirectoryOptions) (string, error)   { return "", ErrUnsupported }
-func nativeSaveFile(SaveFileOptions) (string, error)             { return "", ErrUnsupported }
+func nativeOpenDirectories(OpenDirectoryOptions, bool) ([]string, error) {
+	return nil, ErrUnsupported
+}
+func nativeSaveFile(SaveFileOptions) (string, error) { return "", ErrUnsupported }
 func nativeSaveFileWithCheckbox(SaveFileOptions, SaveFileCheckbox) (SaveFileSelection, error) {
 	return SaveFileSelection{}, ErrUnsupported
 }

@@ -117,6 +117,9 @@ type Window struct {
 	control   WindowControl
 	closed    atomic.Bool
 	hidden    atomic.Bool
+	// active mirrors what the platform last reported through OnActivate and
+	// OnDeactivate. A hidden or minimized window is not active.
+	active atomic.Bool
 	// onShow is Config.OnShow, run when Show brings back a hidden window.
 	onShow func()
 	// minimized mirrors what the platform last reported through OnMinimize.
@@ -159,6 +162,7 @@ func (window *Window) Hide() {
 	if window == nil || window.closed.Load() || window.hidden.Swap(true) {
 		return
 	}
+	window.active.Store(false)
 	window.control.Hide()
 }
 
@@ -212,6 +216,40 @@ func (window *Window) Minimized() bool {
 // be called from any goroutine.
 func (window *Window) Maximized() bool {
 	return window != nil && window.maximized.Load()
+}
+
+// attentionControl is what a window control offers when its platform can ask
+// the desktop to draw the user's attention to the window.
+type attentionControl interface {
+	RequestAttention() error
+}
+
+// RequestAttention asks the desktop to draw the user's attention to the window
+// when it is in the background: the Dock tile bounces on macOS, the taskbar
+// button flashes on Windows, and the taskbar entry asks for attention on Linux.
+// It is meant for something that waits on the user, such as a confirmation, and
+// does nothing for the window that already has the user's attention. The call
+// may come from any goroutine.
+//
+// macOS asks for the application, not for one window: while another window of
+// the application is frontmost the call returns nil and nothing is shown. A
+// window that has not yet received its first activation counts as being in the
+// background.
+//
+// An error wrapping ErrUnsupported means this platform cannot ask. A closed
+// window reports that it is closed.
+func (window *Window) RequestAttention() error {
+	if window == nil || window.closed.Load() {
+		return fmt.Errorf("app: window is closed")
+	}
+	if window.active.Load() && !window.minimized.Load() {
+		return nil
+	}
+	control, ok := window.control.(attentionControl)
+	if !ok {
+		return fmt.Errorf("%w: window attention", ErrUnsupported)
+	}
+	return control.RequestAttention()
 }
 
 // shortcutCapturer is what a window control offers when its platform can take the system's
@@ -289,10 +327,19 @@ func (application *Application) OpenWindow(config Config, canvas *gfx.Canvas) (*
 	}
 	onActivate := config.OnActivate
 	config.OnActivate = func() {
+		window.active.Store(true)
 		application.setActive(window)
 		if onActivate != nil {
 			onActivate()
 		}
+	}
+	onDeactivate := config.OnDeactivate
+	config.OnDeactivate = func() gfx.EventResult {
+		window.active.Store(false)
+		if onDeactivate != nil {
+			return onDeactivate()
+		}
+		return gfx.EventResult{}
 	}
 	// The runtime tracks the minimize state for every window, so Window.Minimized
 	// answers even when the application did not ask for OnMinimize. There is no
@@ -300,6 +347,9 @@ func (application *Application) OpenWindow(config Config, canvas *gfx.Canvas) (*
 	onMinimize := config.OnMinimize
 	config.OnMinimize = func(minimized bool) {
 		window.minimized.Store(minimized)
+		if minimized {
+			window.active.Store(false)
+		}
 		if onMinimize != nil {
 			onMinimize(minimized)
 		}

@@ -11,9 +11,10 @@
   <a href="https://docs.qq.com/doc/DVXZWdWFscGxjaWVP"><img src="https://img.shields.io/badge/Viva_交流群-扫码加入-07C160?style=for-the-badge&logo=wechat&logoColor=white" alt="Viva 交流群" /></a>
 </p>
 
-Viva is a Go-first, GPU-native desktop framework. Applications draw through
-the platform's own window and GPU APIs — Cocoa and Metal, Win32 and Direct3D 11,
-XCB and Vulkan — with no WebView, no browser engine, and no bundled runtime. It
+Viva is a Go-first desktop framework. Applications draw through the platform's
+own window and GPU APIs — Cocoa and Metal, Win32 and Direct3D 11, XCB and
+Vulkan — and, on a machine with no graphics device, with Viva's own CPU
+rasterizer. There is no WebView, no browser engine, and no bundled runtime. It
 is aimed at small binaries, low idle resource usage, and direct access to native
 platform capabilities. An application that needs web content can host the
 system's own web view beside Viva's drawing (WebKitGTK, WKWebView, WebView2): it
@@ -50,7 +51,8 @@ opening one, `viva.toml`, and an `AGENTS.md` describing the programming model.
 platform's own bundle.
 
 Requirements: Go 1.26 or newer (viva fetches it when missing). On macOS the Xcode command-line tools, because
-Viva reaches Cocoa and Metal through cgo; on Linux, X11 with the system XCB,
+Viva reaches Cocoa and Metal through cgo (a Mac with no Metal device, like an
+Intel virtual machine, draws on the CPU); on Linux, X11 with the system XCB,
 Pango and Cairo libraries (the opt-in GTK 3 shell, `-tags vivagtk`, is a native
 Wayland client and needs the system's GTK 3), and a Vulkan loader and driver for GPU acceleration
 (a machine without them draws on the CPU); on Windows, Win32 with Direct3D 11
@@ -170,6 +172,9 @@ WebView and no bundled rendering runtime.
 - A separate retained semantic accessibility tree.
 - Direct CoreText shaping, system-font fallback, GPU-composited text textures,
   and a bounded measurement cache.
+- A CPU renderer for a Mac with no Metal device (an Intel virtual machine): the
+  window and headless screenshots are drawn by the same retained scene and
+  CoreText rasterizer, and `VIVA_SOFTWARE_RENDERING=1` asks for it on any Mac.
 - Experimental Windows shell with Win32 events, D3D11 retained rendering,
   embedded DXBC shaders, DirectWrite measurement, and bounded GDI label
   textures; native builds do not load a shader compiler.

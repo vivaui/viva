@@ -29,4 +29,7 @@ const (
 	RoleStatus
 	RoleSeparator
 	RoleProgress
+	// RoleColumnHeader is a table column's header that sorts the rows when
+	// pressed.
+	RoleColumnHeader
 )
