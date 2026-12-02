@@ -130,6 +130,52 @@ func TestStateFromMakesWhatIsInsideFollowTheContainer(t *testing.T) {
 	}
 }
 
+// An element that follows a row keeps the row's looks while the pointer or the
+// keyboard is on something the row holds, as a pencil revealed on hover stays
+// while the pointer moves onto it; what is outside the row does not count.
+func TestStateFromTakesInWhatTheContainerHolds(t *testing.T) {
+	outside := tree.ID(page, "style-outside")
+	for _, test := range []struct {
+		name             string
+		hovered, focused gfx.ID
+		visible          bool
+		want             gfx.Color
+	}{
+		{"pointer on the button in the row", styleChild, gfx.ID{}, false, colorHover},
+		{"keyboard on the button in the row", gfx.ID{}, styleChild, true, colorPressed},
+		{"pointer outside the row", outside, gfx.ID{}, false, gfx.Color{}},
+		{"keyboard outside the row", gfx.ID{}, outside, true, gfx.Color{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			canvas := styleCanvas(test.hovered, gfx.ID{}, test.focused, test.visible)
+			var view View
+			view.Draw(canvas, gfx.LightTheme(), gfx.Rect{Width: 300, Height: 100}, func(f *Frame) {
+				f.Column().Children(func() {
+					row := f.Row().Size(200, 40).HitWith(styleRow, "", gfx.HitOptions{Presentational: true})
+					row.Children(func() {
+						f.Text("edit").Color(colorRest).FontSize(10).Opacity(0).StateFrom(row).
+							Hover(Look{}.Opacity(1).Color(colorHover)).Focus(Look{}.Opacity(1).Color(colorPressed))
+						f.Row().Size(20, 20).Hit(styleChild, "button")
+					})
+					f.Row().Size(20, 20).Hit(outside, "outside")
+				})
+			})
+			var edit *gfx.Text
+			for index, shown := range canvas.Texts() {
+				if shown.Value == "edit" {
+					edit = &canvas.Texts()[index]
+				}
+			}
+			switch {
+			case test.want != (gfx.Color{}) && (edit == nil || edit.Style.Color != test.want):
+				t.Fatalf("the text that follows the row is %+v, want %+v", edit, test.want)
+			case test.want == (gfx.Color{}) && edit != nil && edit.Style.Color.Alpha != 0:
+				t.Fatalf("the text that follows the row is %+v, want it invisible", edit)
+			}
+		})
+	}
+}
+
 // drawFrames paints the row once per entry of times, with the hover as given, and
 // returns the fill after each.
 func TestTransitionFadesBetweenLooksAndSettles(t *testing.T) {
