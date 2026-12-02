@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/internal/semantic"
 	"github.com/vivaui/viva/text"
@@ -358,11 +359,11 @@ func TestFocusedTextFieldRepaintDoesNotAllocate(t *testing.T) {
 	if !painter.textEnabled {
 		t.Fatal("the text field did not take focus")
 	}
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	allocs := testing.AllocsPerRun(100, func() {
-		if _, err := painter.repaint(); err != nil {
+		if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 			t.Fatal(err)
 		}
 	})

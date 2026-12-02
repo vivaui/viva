@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -108,6 +109,56 @@ func maximizeHandler(callback func(bool)) platform.MaximizeHandler {
 	return platform.MaximizeHandler(callback)
 }
 
+// traceVisibility reports the window's visibility changes in its frame trace
+// before handler, which may be nil; an untraced window gets handler itself.
+func traceVisibility(trace *frametrace.Window, handler platform.VisibilityHandler) platform.VisibilityHandler {
+	if trace == nil {
+		return handler
+	}
+	return func(visible bool) {
+		detail := "hidden"
+		if visible {
+			detail = "shown"
+		}
+		trace.Event(frametrace.Visibility, detail)
+		if handler != nil {
+			handler(visible)
+		}
+	}
+}
+
+// traceMinimize reports minimizing and restoring in the window's frame trace
+// before handler, which may be nil; an untraced window gets handler itself.
+func traceMinimize(trace *frametrace.Window, handler platform.MinimizeHandler) platform.MinimizeHandler {
+	if trace == nil {
+		return handler
+	}
+	return func(minimized bool) {
+		detail := "restore"
+		if minimized {
+			detail = "minimize"
+		}
+		trace.Event(frametrace.Visibility, detail)
+		if handler != nil {
+			handler(minimized)
+		}
+	}
+}
+
+// traceClosed writes the window's last trace line before handler, which may be
+// nil; an untraced window gets handler itself.
+func traceClosed(trace *frametrace.Window, handler func()) func() {
+	if trace == nil {
+		return handler
+	}
+	return func() {
+		trace.Closed()
+		if handler != nil {
+			handler()
+		}
+	}
+}
+
 // nativeWindowConfig is the window a platform adapter opens: the painter's
 // initial scene, input and text state, plus the callbacks that keep it current.
 // It reads no native API, so the wiring can be assembled and driven without the
@@ -127,6 +178,9 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 			waker = &platform.Waker{}
 		}
 		frames = newFrameTimer(waker.Wake)
+		if painter.trace != nil {
+			frames.note = waker.Note
+		}
 		painter.scheduleFrame = frames.request
 		painter.noteFrameStart = frames.redrawing
 		painter.coalesceInput = true
@@ -136,6 +190,13 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 	var framePresented func()
 	if frames != nil {
 		framePresented = frames.presented
+		if trace := painter.trace; trace != nil {
+			trace.AwaitPresent()
+			framePresented = func() {
+				frames.presented()
+				trace.Presented()
+			}
+		}
 		setFrameInterval = func(interval time.Duration) {
 			frames.setInterval(interval)
 			if waker != nil {
@@ -148,7 +209,8 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 	var pointerHandler platform.PointerHandler
 	var keyHandler platform.KeyHandler
 	var scrollHandler platform.ScrollHandler
-	var redrawHandler platform.RedrawHandler = painter.repaint
+	// A redraw without a waker is one the platform asked for.
+	redrawHandler := func() (platform.Frame, error) { return painter.repaint(frametrace.System) }
 	var gate *visibilityGate
 	if normalized.Paint != nil || painter.controls != nil || normalized.OnResize != nil || normalized.OnFullscreen != nil {
 		resizeHandler = painter.resize
@@ -169,7 +231,11 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 	if waker != nil {
 		waker.SetSpacing(frameInterval)
 		gate = &visibilityGate{waker: waker}
-		redrawHandler = wakeHandler(waker, gate, normalized.OnWake, painter.repaint)
+		var trace *wakeTrace
+		if painter.trace != nil {
+			trace = &wakeTrace{window: painter.trace, frames: frames}
+		}
+		redrawHandler = wakeHandler(waker, gate, normalized.OnWake, painter.repaint, trace)
 	}
 	var closeHandler platform.CloseRequestHandler
 	if normalized.OnCloseRequest != nil {
@@ -202,8 +268,8 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		Accessibility:    painter.accessibility,
 		OnResize:         resizeHandler,
 		OnFrameChange:    frameChangeHandler(normalized.OnFrameChange),
-		OnMinimize:       minimizeHandler(normalized.OnMinimize),
-		OnVisibility:     gate.handler(),
+		OnMinimize:       traceMinimize(painter.trace, minimizeHandler(normalized.OnMinimize)),
+		OnVisibility:     traceVisibility(painter.trace, gate.handler()),
 		OnMaximize:       maximizeHandler(normalized.OnMaximize),
 		OnFullscreen:     painter.fullscreenHandler(normalized.OnFullscreen),
 		OnReopen:         normalized.onReopen,
@@ -224,7 +290,7 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		FramePresented:   framePresented,
 		Waker:            waker,
 		OnCloseRequest:   closeHandler,
-		OnClosed:         normalized.OnClosed,
+		OnClosed:         traceClosed(painter.trace, normalized.OnClosed),
 		DynamicTextInput: normalized.TextInput != nil,
 
 		D3D11LowMemoryUploads: normalized.D3D11LowMemoryUploads,

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 )
 
 // A labelled page used to cost O(controls*hits) in nameFromLabels. This keeps
@@ -25,7 +26,7 @@ func BenchmarkPainterLabelledPage(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for b.Loop() {
-				if _, err := painter.repaint(); err != nil {
+				if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -59,7 +60,7 @@ func BenchmarkPainterLabelledPageChanged(b *testing.B) {
 				} else {
 					label = "odd"
 				}
-				if _, err := painter.repaint(); err != nil {
+				if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 					b.Fatal(err)
 				}
 			}
@@ -97,7 +98,7 @@ func BenchmarkPainterLabelledPageOneChanged(b *testing.B) {
 				} else {
 					label = "odd"
 				}
-				if _, err := painter.repaint(); err != nil {
+				if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 					b.Fatal(err)
 				}
 			}

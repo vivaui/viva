@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 )
 
 // A keystroke in a grid-shaped page re-sends every row's label; the rows that
@@ -36,7 +37,7 @@ func BenchmarkPainterBorderedRowsOneChanged(b *testing.B) {
 			values[changed] = "┌────┤ title ├────┐ padding"
 		}
 		changed = (changed + 1) % rows
-		if _, err := painter.repaint(); err != nil {
+		if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 			b.Fatal(err)
 		}
 	}

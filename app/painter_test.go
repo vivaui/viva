@@ -6,6 +6,7 @@ import (
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/input"
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/internal/render"
@@ -123,7 +124,7 @@ func TestFocusTrapEscapeDismissesAndRestoresFocus(t *testing.T) {
 	}
 
 	open = true
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if painter.focus.Router().ActiveScope() != gfx.Item(99) || !painter.focus.Focused().IsZero() {
@@ -261,7 +262,7 @@ func TestTextInputRestoresStaticLabelInBlurFrame(t *testing.T) {
 			if len(frame.TextLabels) != 1 || frame.TextLabels[0].Value != input.State.Value {
 				t.Fatalf("blur frame lost the edited label: %+v", frame.TextLabels)
 			}
-			idle, err := painter.repaint()
+			idle, err := painter.repaint(frametrace.Invalidate)
 			if err != nil || !idle.Update.Empty() || idle.TextLabels != nil || idle.TextInput.Changed {
 				t.Fatalf("unchanged blurred repaint did work: %+v, %v", idle, err)
 			}
@@ -328,7 +329,7 @@ func TestPainterTextSetSelectionPreservesRuneIndicesAndSynchronizesOwner(t *test
 			if next != wantNative || painter.nativeText.State != wantNative {
 				t.Fatalf("native result = %+v, state = %+v, want %+v", next, painter.nativeText.State, wantNative)
 			}
-			frame, err = painter.repaint()
+			frame, err = painter.repaint(frametrace.Invalidate)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -481,12 +482,12 @@ func TestRepaintWithOnlyTheClipChangedRepublishesTheLabel(t *testing.T) {
 		canvas.Unclip()
 	}
 	painter := newTestPainter(t, &canvas, config)
-	if frame, err := painter.repaint(); err != nil || frame.TextLabels != nil {
+	if frame, err := painter.repaint(frametrace.Invalidate); err != nil || frame.TextLabels != nil {
 		t.Fatalf("unchanged repaint = %+v, %v; want no labels", frame.TextLabels, err)
 	}
 
 	clip.Height = 8
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -508,7 +509,7 @@ func TestRepaintLayerOnlyChangePublishesCompositingUpdate(t *testing.T) {
 	painter := newTestPainter(t, &canvas, config)
 
 	layer = 5
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -550,7 +551,7 @@ func TestRepaintLayersFollowPrimitivesWhenRectanglesGrowAfterTriangles(t *testin
 	painter := newTestPainter(t, &canvas, config)
 
 	overlay = true
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +585,7 @@ func TestRepaintLayersFollowPrimitivesWhenRectanglesGrowAfterTriangles(t *testin
 	// Closing and reopening exercises both removal and re-insertion.
 	for _, open := range []bool{false, true, false} {
 		overlay = open
-		frame, err = painter.repaint()
+		frame, err = painter.repaint(frametrace.Invalidate)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -807,7 +808,7 @@ func TestStationaryPointerFollowsNewHitGeometry(t *testing.T) {
 	}
 
 	covered = true
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	check(gfx.ID{}, 0, CursorArrow, true)
@@ -815,7 +816,7 @@ func TestStationaryPointerFollowsNewHitGeometry(t *testing.T) {
 		t.Fatalf("scroll and repaints sent pointer events, got %d events", events)
 	}
 	before := paints
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if paints != before+1 {
@@ -823,7 +824,7 @@ func TestStationaryPointerFollowsNewHitGeometry(t *testing.T) {
 	}
 
 	covered = false
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	check(gfx.Item(8), gfx.RoleTextField, CursorText, false)
@@ -840,7 +841,7 @@ func TestStationaryPointerFollowsNewHitGeometry(t *testing.T) {
 	covered = false
 	// An exit carries no useful coordinates. A later paint must not treat
 	// its zero position as a pointer that moved onto the exposed item.
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	check(gfx.ID{}, 0, CursorArrow, false)
@@ -1545,7 +1546,7 @@ func TestModalOpenMovesFocusInsideWithinTheSameFrameAndCloseRestoresIt(t *testin
 	// Steady state: the scope is already open, so repainting must neither
 	// pull focus back nor paint twice.
 	before := paints
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if paints != before+1 || painter.focus.Focused() != gfx.Item(int(field)) {
@@ -1590,21 +1591,21 @@ func TestDialogShowsInitialButtonFocusUntilAPointerPress(t *testing.T) {
 			t.Fatal(err)
 		}
 		open = true
-		if _, err := painter.repaint(); err != nil {
+		if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 			t.Fatal(err)
 		}
 		if canvas.Focused() != initial || (canvas.FocusVisible() == initial) != (role == gfx.RoleButton) {
 			t.Fatalf("initial role %v: focus %v, visible %v", role, canvas.Focused(), canvas.FocusVisible())
 		}
 		open = false
-		if _, err := painter.repaint(); err != nil {
+		if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 			t.Fatal(err)
 		}
 		if canvas.Focused() != opener || !canvas.FocusVisible().IsZero() {
 			t.Fatalf("closing restored focus %v, visible %v", canvas.Focused(), canvas.FocusVisible())
 		}
 		open = true
-		if _, err := painter.repaint(); err != nil {
+		if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := painter.pointerEvent(platform.PointerEvent{Kind: platform.PointerDown, X: target.X + 1, Y: target.Y + 1}); err != nil {
@@ -1640,7 +1641,7 @@ func BenchmarkPainterModalToggle(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		open = !open
-		if _, err := painter.repaint(); err != nil {
+		if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -1674,7 +1675,7 @@ func TestPressAtReportsControlsMoveRegionsAndTheClientArea(t *testing.T) {
 		t.Fatal("a press outside every move region must stay the application's")
 	}
 	modal = true
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if painter.pressAt(310, 16) == platform.PressControl {
@@ -1818,7 +1819,7 @@ func TestRepaintRecoloringEveryPrimitiveRefreshesEveryInstance(t *testing.T) {
 
 	background = gfx.Color{Red: 0.97, Green: 0.97, Blue: 0.98, Alpha: 1}
 	tint = gfx.Color{Red: 0.1, Green: 0.1, Blue: 0.15, Alpha: 1}
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1867,7 +1868,7 @@ func TestRepaintRecoloringWhileTheTriangleCountChangesRefreshesEveryInstance(t *
 
 	second = long
 	tint = gfx.Color{Red: 0.1, Green: 0.1, Blue: 0.15, Alpha: 1}
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1908,14 +1909,14 @@ func TestRepaintRecoloringRectanglesBehindShrinkingTrianglesRefreshesEverything(
 	painter := newTestPainter(t, &canvas, config)
 
 	extra = 3 // new rectangle nodes, appended behind the triangles
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	trianglesBefore := len(canvas.Triangles())
 
 	icon = short
 	tint = gfx.Color{Red: 0.1, Green: 0.1, Blue: 0.15, Alpha: 1}
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatalf("repaint: %v", err)
 	}
@@ -1951,7 +1952,7 @@ func TestRepaintRebuildsRenderStateThatDisagreesWithTheScene(t *testing.T) {
 
 	*painter.frame.Store() = render.Store{} // forget every node the scene believes was published
 	tint = gfx.Color{Red: 0.2, Green: 0.4, Blue: 0.6, Alpha: 1}
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatalf("repaint: %v", err)
 	}
@@ -1969,7 +1970,7 @@ func TestRepaintRebuildsRenderStateThatDisagreesWithTheScene(t *testing.T) {
 
 	// And it keeps working incrementally afterwards.
 	tint = gfx.Color{Red: 0.6, Green: 0.4, Blue: 0.2, Alpha: 1}
-	frame, err = painter.repaint()
+	frame, err = painter.repaint(frametrace.Invalidate)
 	if err != nil || frame.Update.Empty() || frame.Rectangles[0].Color.Red != 0.6 {
 		t.Fatalf("incremental repaint after recovery: update=%+v err=%v", frame.Update, err)
 	}
@@ -2061,12 +2062,12 @@ func TestNativeTextInputKeepsDeclaredFontWeight(t *testing.T) {
 		t.Fatalf("native text weight = %+v, want %v", frame.TextInput.Input, weight)
 	}
 	weight = gfx.WeightMedium
-	frame, err = painter.repaint()
+	frame, err = painter.repaint(frametrace.Invalidate)
 	if err != nil || !frame.TextInput.Changed || frame.TextInput.Input == nil || frame.TextInput.Input.Weight != weight {
 		t.Fatalf("weight update = %+v, %v", frame.TextInput, err)
 	}
 	override = true
-	frame, err = painter.repaint()
+	frame, err = painter.repaint(frametrace.Invalidate)
 	if err != nil || !frame.TextInput.Changed || frame.TextInput.Input == nil || frame.TextInput.Input.Weight != gfx.WeightBold {
 		t.Fatalf("explicit weight = %+v, %v", frame.TextInput, err)
 	}
@@ -2414,7 +2415,7 @@ func TestTerminalAltPolicyIsPublishedAndUpdated(t *testing.T) {
 	}
 
 	altSendsEscape = true
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2422,14 +2423,14 @@ func TestTerminalAltPolicyIsPublishedAndUpdated(t *testing.T) {
 		t.Fatalf("Alt policy update = %+v", frame.TextInput)
 	}
 	monoFace = gfx.MonoClassic
-	frame, err = painter.repaint()
+	frame, err = painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !frame.TextInput.Changed || frame.TextInput.Input == nil || frame.TextInput.Input.MonoFace != gfx.MonoClassic {
 		t.Fatalf("mono face update = %+v", frame.TextInput)
 	}
-	if frame, err = painter.repaint(); err != nil || frame.TextInput.Changed {
+	if frame, err = painter.repaint(frametrace.Invalidate); err != nil || frame.TextInput.Changed {
 		t.Fatalf("unchanged Alt policy republished = %+v, %v", frame.TextInput, err)
 	}
 }
@@ -2629,7 +2630,7 @@ func TestPopoverInitialFocusIsHonoredOnce(t *testing.T) {
 	if painter.focus.Focused() == gfx.Item(5) {
 		t.Fatal("Tab could not leave the open popover")
 	}
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if painter.focus.Focused() == gfx.Item(5) {
@@ -2649,7 +2650,7 @@ func TestPainterAppendsOneShapeWithoutRebuild(t *testing.T) {
 			}
 		}})
 	count = 2
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2672,7 +2673,7 @@ func TestPainterDropsLabelsWithoutAreaOrFontSize(t *testing.T) {
 	if len(painter.frame.Labels()) != 1 || painter.frame.Labels()[0].Value != "visible" {
 		t.Fatalf("labels = %+v, want only the visible one", painter.frame.Labels())
 	}
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatalf("repaint failed: %v", err)
 	}
 }
@@ -2704,7 +2705,7 @@ func TestPainterDropsSubpixelAndClippedImages(t *testing.T) {
 	if painter.frame.Labels()[0].Width <= 0 || painter.frame.Labels()[0].Height <= 0 {
 		t.Fatalf("visible image label has non-positive dimensions: %+v", painter.frame.Labels()[0])
 	}
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatalf("repaint failed: %v", err)
 	}
 }
@@ -2747,7 +2748,7 @@ func TestPainterDisablesTextInputOnSubpixelBounds(t *testing.T) {
 
 	// Shrink the text field bounds to subpixel (< 0.5) to simulate extreme resize compression
 	fieldWidth = 0.3
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatalf("repaint failed when field is subpixel: %v", err)
 	}
@@ -2760,7 +2761,7 @@ func TestPainterDisablesTextInputOnSubpixelBounds(t *testing.T) {
 
 	// Expand the text field bounds back to normal
 	fieldWidth = 100
-	frame, err = painter.repaint()
+	frame, err = painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatalf("repaint failed after restoring field bounds: %v", err)
 	}
@@ -2877,7 +2878,7 @@ func TestRepaintShrinksWhenAShapeIsRemoved(t *testing.T) {
 	var canvas gfx.Canvas
 	painter := newTestPainter(t, &canvas, config)
 	removed = 1
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}

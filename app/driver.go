@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/input"
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/internal/scene"
@@ -67,8 +68,11 @@ type Driver struct {
 	now       time.Duration
 	animating bool
 	frameDue  time.Duration // virtual time the next requested frame is due
-	wake      atomic.Bool
-	wakeSent  chan struct{}
+	// frameReasons are the reasons of the frame requests the due frame answers,
+	// for the frame trace.
+	frameReasons frametrace.Reason
+	wake         atomic.Bool
+	wakeSent     chan struct{}
 
 	// modifierKeys is the modifier keys KeyDown holds, one bit per
 	// gfx.KeyShiftLeft..ui.KeyMetaRight.
@@ -170,12 +174,13 @@ func NewDriver(config Config, canvas *gfx.Canvas) (*Driver, error) {
 	driver.painter.enableTextMenu(true)
 	driver.painter.setCursor = func(Cursor) error { return nil }
 	driver.painter.setCursorImage = func(*gfx.CursorImage) error { return nil }
-	driver.painter.scheduleFrame = func(delay time.Duration) {
+	driver.painter.scheduleFrame = func(delay time.Duration, reason frametrace.Reason) {
 		due := driver.now + delay
 		if !driver.animating || due < driver.frameDue {
 			driver.frameDue = due
 		}
 		driver.animating = true
+		driver.frameReasons |= reason
 	}
 	driver.painter.scheduleIfAnimating()
 	if err := driver.registerSystem(); err != nil {
@@ -197,6 +202,9 @@ func (driver *Driver) Close() {
 		return
 	}
 	driver.closed = true
+	if driver.painter != nil && driver.painter.trace != nil {
+		driver.painter.trace.Closed()
+	}
 	liveDrivers.Release()
 	if driver.appearanceOpen {
 		leaveDriverAppearance()
@@ -235,15 +243,19 @@ func (driver *Driver) Pump() error {
 	if !driver.wake.Swap(false) {
 		return nil
 	}
-	return driver.redraw()
+	var reasons frametrace.Reason
+	if invalidator := driver.config.Invalidator; invalidator != nil {
+		reasons = invalidator.waker.Redrawing()
+	}
+	return driver.redraw(reasons)
 }
 
-// redraw is the window's redraw handler: OnWake, then a repaint.
-func (driver *Driver) redraw() error {
+// redraw is the window's redraw handler: OnWake, then a repaint for reasons.
+func (driver *Driver) redraw(reasons frametrace.Reason) error {
 	if driver.config.OnWake != nil {
 		driver.config.OnWake()
 	}
-	_, err := driver.painter.repaint()
+	_, err := driver.painter.repaint(reasons)
 	return err
 }
 
@@ -265,7 +277,7 @@ func (driver *Driver) Paint() error {
 	if err := driver.Pump(); err != nil {
 		return err
 	}
-	return driver.redraw()
+	return driver.redraw(frametrace.Invalidate)
 }
 
 // Advance moves virtual time forward by duration, repainting at frame cadence
@@ -281,9 +293,11 @@ func (driver *Driver) Advance(duration time.Duration) error {
 		}
 		if driver.animating && driver.now >= driver.frameDue {
 			driver.animating = false
+			reasons := driver.frameReasons
+			driver.frameReasons = 0
 			// A due frame reaches the application the way the window's timer
 			// does: OnWake first, then the repaint.
-			if err := driver.redraw(); err != nil {
+			if err := driver.redraw(reasons); err != nil {
 				return err
 			}
 		}
@@ -915,14 +929,14 @@ func (driver *Driver) textKey(key gfx.Key, modifiers gfx.Modifiers) error {
 // presentation changed.
 func (driver *Driver) textEvent(event platform.TextEvent) error {
 	previous := driver.painter.nativeText.State
-	next, err := driver.painter.applyTextEvent(event)
+	next, err := driver.painter.onTextEvent(event)
 	if err != nil {
 		return err
 	}
 	if !platform.TextInputPresentationChanged(driver.painter.nativeText.Terminal, previous, next) {
 		return nil
 	}
-	return driver.redraw()
+	return driver.redraw(frametrace.Text)
 }
 
 // Type inserts text into the focused text field, replacing its selection.

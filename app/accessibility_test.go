@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/text"
 )
@@ -32,13 +33,13 @@ func TestTerminalPublishesSelectedTextAndItsChangingBounds(t *testing.T) {
 		t.Fatalf("selected terminal text = %+v", first)
 	}
 	selection = &gfx.TextSelection{Text: "界a", Bounds: []gfx.Rect{{X: 8, Y: 44, Width: 24, Height: 16}}}
-	frame, err := p.repaint()
+	frame, err := p.repaint(frametrace.Invalidate)
 	if err != nil || len(frame.Accessibility) == 0 || frame.Accessibility[0].TextSelection != selection ||
 		platform.DiffAccessibility(first, frame.Accessibility[0])&platform.ChangedSelection == 0 {
 		t.Fatalf("moving the selection to the same word on another line did not publish it: %v, %v", frame.Accessibility, err)
 	}
 	secure = true
-	frame, err = p.repaint()
+	frame, err = p.repaint(frametrace.Invalidate)
 	if err != nil || len(frame.Accessibility) == 0 || frame.Accessibility[0].TextSelection != nil ||
 		frame.Accessibility[0].Value != "" || frame.Accessibility[0].Selection.Valid {
 		t.Fatalf("secure terminal exposed a selection: %v, %v", frame.Accessibility, err)
@@ -283,7 +284,7 @@ func TestSyncSemanticsUpdatesZeroIDContainerOnIncrementalPaint(t *testing.T) {
 	width = 904
 	role = gfx.RoleGroup
 	label = "Article A"
-	if err := driver.redraw(); err != nil {
+	if err := driver.redraw(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	nodes := driver.Accessibility()

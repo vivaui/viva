@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/text"
 )
@@ -72,7 +73,7 @@ func TestDriverHonorsATerminalsAltSendsEscapePolicy(t *testing.T) {
 	}
 
 	probe.altMeta = true
-	if err := driver.redraw(); err != nil {
+	if err := driver.redraw(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if err := driver.Chord(gfx.ModifierAlt, "X"); err != nil {

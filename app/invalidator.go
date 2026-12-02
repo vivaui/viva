@@ -3,6 +3,7 @@ package app
 import (
 	"sync"
 
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/window"
 )
@@ -34,7 +35,7 @@ var _ window.Invalidator = (*Invalidator)(nil)
 // Invalidate requests one repaint on the window thread. It is safe to call
 // from any goroutine and never blocks on the application.
 func (invalidator *Invalidator) Invalidate() {
-	invalidator.waker.Wake()
+	invalidator.waker.WakeFor(frametrace.Invalidate)
 }
 
 // postLimit bounds the updates waiting for one window.
@@ -143,16 +144,31 @@ func (invalidator *Invalidator) closePosts() {
 //
 // The waker is told the redraw has begun before OnWake reads anything, which is what puts
 // the next wake on the frame grid. A window the gate says nobody can see runs OnWake and
-// skips the repaint.
-func wakeHandler(waker *platform.Waker, gate *visibilityGate, onWake func(), repaint platform.RedrawHandler) platform.RedrawHandler {
+// skips the repaint. The repaint is given the reasons of the wakes it answers; a traced
+// window (trace not nil) also takes those of frame requests that joined a wake already on
+// its way, and reports a skipped repaint.
+func wakeHandler(waker *platform.Waker, gate *visibilityGate, onWake func(), repaint func(frametrace.Reason) (platform.Frame, error), trace *wakeTrace) platform.RedrawHandler {
 	return func() (platform.Frame, error) {
-		waker.Redrawing()
+		reasons := waker.Redrawing()
+		if trace != nil && trace.frames != nil {
+			reasons |= trace.frames.orphans()
+		}
 		if onWake != nil {
 			onWake()
 		}
 		if gate != nil && gate.skipPaint() {
+			if trace != nil {
+				trace.window.Skipped(reasons)
+			}
 			return platform.Frame{}, nil
 		}
-		return repaint()
+		return repaint(reasons)
 	}
+}
+
+// wakeTrace is where the redraw of a traced window finds its frame trace and the
+// frame requests whose reasons it may answer.
+type wakeTrace struct {
+	window *frametrace.Window
+	frames *frameTimer
 }

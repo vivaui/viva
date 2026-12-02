@@ -39,6 +39,7 @@ import (
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/window"
 )
 
@@ -838,6 +839,7 @@ func (p *Page) Draw(Surface *gfx.Canvas, bounds Rect, View func(C)) {
 		if !p.retry || try > 0 || !Surface.Rewind(start) {
 			break
 		}
+		frametrace.Retry()
 	}
 	p.retry = false
 	p.settleHeld()

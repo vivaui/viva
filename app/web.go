@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -72,7 +73,7 @@ func (host *WebHost) repaintWith(painter *painter) {
 	if host != nil {
 		host.repaint = func() {
 			if painter.scheduleFrame != nil {
-				painter.scheduleFrame(0)
+				painter.scheduleFrame(0, frametrace.Invalidate)
 			}
 		}
 	}

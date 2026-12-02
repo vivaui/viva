@@ -1,6 +1,9 @@
 package app
 
-import "github.com/vivaui/viva/internal/platform"
+import (
+	"github.com/vivaui/viva/internal/frametrace"
+	"github.com/vivaui/viva/internal/platform"
+)
 
 // visibilityGate keeps a window nobody can see from painting. The platform says when the window
 // is hidden, minimized, covered or on a desktop that is not showing; while it is, a wake still
@@ -18,7 +21,7 @@ type visibilityGate struct {
 func (gate *visibilityGate) changed(visible bool) {
 	gate.hidden = !visible
 	if visible && gate.missed {
-		gate.waker.Wake()
+		gate.waker.WakeFor(frametrace.Visibility)
 	}
 }
 

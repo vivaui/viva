@@ -7,6 +7,7 @@ import (
 	"runtime"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/keymap"
 )
@@ -218,7 +219,7 @@ func (window resultWindow) applyResult(result gfx.EventResult) bool {
 
 func (window resultWindow) requestRedraw() {
 	if window.waker != nil {
-		window.waker.Wake()
+		window.waker.WakeFor(frametrace.Menu)
 	}
 }
 

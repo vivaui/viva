@@ -46,7 +46,8 @@ mentions every exported method and theme field.
 - [web-deployment.md](web-deployment.md) — the browser build, its capability
   matrix, lifecycle mapping, static-hosting headers and security limits.
 - [diagnostics.md](diagnostics.md) — the structured event stream, its slog
-  adapters, the recent-event ring and fault context.
+  adapters, the recent-event ring and fault context, and the `VIVA_TRACE`
+  frame trace for finding redundant redraws.
 - [upgrading.md](upgrading.md) — moving an application to a newer Viva, and the
   call-site changes each release asks for.
 - [updating.md](updating.md) — the signed feed, the client API, and what each

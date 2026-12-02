@@ -1,12 +1,14 @@
 package app
 
 import (
+	"io"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -21,7 +23,7 @@ type motionHarness struct {
 	theme    gfx.Theme
 }
 
-func newMotionHarness(t *testing.T) *motionHarness {
+func newMotionHarness(t testing.TB) *motionHarness {
 	t.Helper()
 	harness := &motionHarness{canvas: &gfx.Canvas{}, now: time.Second, theme: gfx.LightTheme()}
 	config := Config{Title: "motion", Width: 120, Height: 60}
@@ -31,22 +33,22 @@ func newMotionHarness(t *testing.T) *motionHarness {
 	onClick(&config, func(id gfx.ID) { harness.checked = !harness.checked })
 	harness.painter = newTestPainter(t, harness.canvas, config)
 	harness.canvas.SetClock(func() time.Duration { return harness.now })
-	harness.painter.scheduleFrame = func(time.Duration) { harness.requests++ }
+	harness.painter.scheduleFrame = func(time.Duration, frametrace.Reason) { harness.requests++ }
 	return harness
 }
 
 // frame plays the role of the platform's redraw callback.
-func (harness *motionHarness) frame(t *testing.T, advance time.Duration) platform.Frame {
+func (harness *motionHarness) frame(t testing.TB, advance time.Duration) platform.Frame {
 	t.Helper()
 	harness.now += advance
-	frame, err := harness.painter.repaint()
+	frame, err := harness.painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return frame
 }
 
-func (harness *motionHarness) click(t *testing.T) platform.Frame {
+func (harness *motionHarness) click(t testing.TB) platform.Frame {
 	t.Helper()
 	var frame platform.Frame
 	for _, kind := range []platform.PointerEventKind{platform.PointerMove, platform.PointerDown, platform.PointerUp} {
@@ -114,19 +116,26 @@ func TestClickSchedulesFramesUntilTransitionSettles(t *testing.T) {
 	}
 }
 
+// Mid-flight frames allocate nothing with the frame trace off, the default, and
+// nothing either while it writes a line for each of them.
 func TestMidFlightFramesDoNotAllocate(t *testing.T) {
-	harness := newMotionHarness(t)
-	harness.theme.Transition.Duration = 10 * time.Minute
-	harness.click(t)
-	harness.frame(t, time.Second)
-	allocations := testing.AllocsPerRun(200, func() {
-		harness.now += 8 * time.Millisecond
-		if _, err := harness.painter.repaint(); err != nil {
-			t.Fatal(err)
+	for _, traced := range []bool{false, true} {
+		harness := newMotionHarness(t)
+		if traced {
+			harness.painter.trace = frametrace.NewWindow(io.Discard)
 		}
-	})
-	if allocations != 0 || !harness.canvas.Animating() {
-		t.Fatalf("mid-flight frames allocated %v times (animating=%v)", allocations, harness.canvas.Animating())
+		harness.theme.Transition.Duration = 10 * time.Minute
+		harness.click(t)
+		harness.frame(t, time.Second)
+		allocations := testing.AllocsPerRun(200, func() {
+			harness.now += 8 * time.Millisecond
+			if _, err := harness.painter.repaint(frametrace.Animation); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if allocations != 0 || !harness.canvas.Animating() {
+			t.Fatalf("traced=%v: mid-flight frames allocated %v times (animating=%v)", traced, allocations, harness.canvas.Animating())
+		}
 	}
 }
 
@@ -154,7 +163,7 @@ func TestFrameTimerCoalescesRequestsIntoOneWake(t *testing.T) {
 	defer frames.stop()
 
 	for range 10 {
-		frames.request(0)
+		frames.request(0, frametrace.Animation)
 	}
 	waitForWake(t, woken)
 	if wakes.Load() != 1 {
@@ -167,7 +176,7 @@ func TestFrameTimerCoalescesRequestsIntoOneWake(t *testing.T) {
 		t.Fatal("timer re-armed itself without a request")
 	case <-time.After(4 * frameInterval):
 	}
-	frames.request(0)
+	frames.request(0, frametrace.Animation)
 	waitForWake(t, woken)
 	if wakes.Load() != 2 {
 		t.Fatalf("second request produced %d total wakes", wakes.Load())
@@ -177,9 +186,9 @@ func TestFrameTimerCoalescesRequestsIntoOneWake(t *testing.T) {
 func TestFrameTimerStopCancelsPendingWake(t *testing.T) {
 	var wakes atomic.Int32
 	frames := newFrameTimer(func() { wakes.Add(1) })
-	frames.request(0)
+	frames.request(0, frametrace.Animation)
 	frames.stop()
-	frames.request(0)
+	frames.request(0, frametrace.Animation)
 	time.Sleep(6 * frameInterval)
 	if wakes.Load() != 0 {
 		t.Fatalf("stopped timer woke the loop %d times", wakes.Load())
@@ -199,7 +208,7 @@ func TestFrameLoopRunsThroughRealTimerAndSettles(t *testing.T) {
 	redraws := 0
 	for harness.canvas.Animating() {
 		waitForWake(t, woken)
-		if _, err := harness.painter.repaint(); err != nil {
+		if _, err := harness.painter.repaint(frametrace.Invalidate); err != nil {
 			t.Fatal(err)
 		}
 		redraws++
@@ -243,7 +252,7 @@ func BenchmarkPainterAnimatedSwitchFrame(b *testing.B) {
 		b.Fatal(err)
 	}
 	harness.canvas.SetClock(func() time.Duration { return harness.now })
-	harness.painter.scheduleFrame = func(time.Duration) {}
+	harness.painter.scheduleFrame = func(time.Duration, frametrace.Reason) {}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for index := range b.N {
@@ -251,7 +260,7 @@ func BenchmarkPainterAnimatedSwitchFrame(b *testing.B) {
 		if index%20 == 0 {
 			harness.checked = !harness.checked
 		}
-		if _, err := harness.painter.repaint(); err != nil {
+		if _, err := harness.painter.repaint(frametrace.Invalidate); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -271,13 +280,13 @@ func TestPainterSchedulesADelayedFrameWithItsDelay(t *testing.T) {
 	}
 	painter := newTestPainter(t, &canvas, config)
 	var delays []time.Duration
-	painter.scheduleFrame = func(delay time.Duration) { delays = append(delays, delay) }
+	painter.scheduleFrame = func(delay time.Duration, _ frametrace.Reason) { delays = append(delays, delay) }
 
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	asked = false
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if len(delays) != 1 || delays[0] != 125*time.Millisecond {
@@ -292,7 +301,7 @@ func TestFrameTimerWaitsForTheRequestedDelay(t *testing.T) {
 
 	const delay = 60 * time.Millisecond
 	start := time.Now()
-	frames.request(delay)
+	frames.request(delay, frametrace.Animation)
 	waitForWake(t, woken)
 	if elapsed := time.Since(start); elapsed < delay {
 		t.Fatalf("woke after %v, before the %v asked for", elapsed, delay)
@@ -306,15 +315,15 @@ func TestFrameTimerBringsAPendingWakeForward(t *testing.T) {
 	defer frames.stop()
 
 	start := time.Now()
-	frames.request(5 * time.Second)
-	frames.request(0)
+	frames.request(5*time.Second, frametrace.Animation)
+	frames.request(0, frametrace.Animation)
 	waitForWake(t, woken)
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("the immediate request waited %v behind a 5s tick", elapsed)
 	}
 	// And a later request does not push a sooner pending wake back.
-	frames.request(0)
-	frames.request(5 * time.Second)
+	frames.request(0, frametrace.Animation)
+	frames.request(5*time.Second, frametrace.Animation)
 	start = time.Now()
 	waitForWake(t, woken)
 	if elapsed := time.Since(start); elapsed > time.Second {

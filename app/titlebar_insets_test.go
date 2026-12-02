@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 )
 
 // The page reads how much of its titlebar strip the window buttons cover from
@@ -19,7 +20,7 @@ func TestTitlebarInsetsFollowTheWindow(t *testing.T) {
 		config.Paint = func(canvas *gfx.Canvas, size gfx.Size) { leading, trailing = canvas.TitlebarInsets() }
 		painter := newTestPainter(t, &canvas, config)
 		painter.fullscreenHandler(nil)(fullscreen)
-		if _, err := painter.repaint(); err != nil {
+		if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 			t.Fatal(err)
 		}
 		return leading, trailing

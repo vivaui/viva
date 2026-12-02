@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/internal/input"
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/text"
@@ -28,7 +29,7 @@ func TestRepaintReusesRegionsAndSemanticsWhenTheHitsAreUnchanged(t *testing.T) {
 	painter := newTestPainter(t, &canvas, config)
 	reused := painter.reusedHits
 
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +53,7 @@ func TestRepaintReusesRegionsButPublishesAChangedLabel(t *testing.T) {
 	regions := append([]input.Region(nil), painter.focus.Router().Regions()...)
 
 	page.label = "Save and close"
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +78,7 @@ func TestRepaintPublishesABoundsChangeAfterTheGateOpens(t *testing.T) {
 	painter := newTestPainter(t, &canvas, config)
 
 	page.bounds = gfx.Rect{X: 100, Width: 80, Height: 20}
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if target, ok := painter.focus.Router().HitTest(140, 10); !ok || target != gfx.Item(1) {
@@ -175,7 +176,7 @@ func TestRepaintReleasesFocusWhenThePaintAsksWithoutChangingHits(t *testing.T) {
 		t.Fatalf("focused = %v, want the only control", painter.focus.Focused())
 	}
 	release = true
-	if _, err := painter.repaint(); err != nil {
+	if _, err := painter.repaint(frametrace.Invalidate); err != nil {
 		t.Fatal(err)
 	}
 	if !painter.focus.Focused().IsZero() {
@@ -194,7 +195,7 @@ func TestRepaintComparesLabelsByText(t *testing.T) {
 	painter := newTestPainter(t, &canvas, config)
 
 	page.label = fresh("Clicked 3 times")
-	frame, err := painter.repaint()
+	frame, err := painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +204,7 @@ func TestRepaintComparesLabelsByText(t *testing.T) {
 	}
 
 	page.label = fresh("Clicked 4 times")
-	frame, err = painter.repaint()
+	frame, err = painter.repaint(frametrace.Invalidate)
 	if err != nil {
 		t.Fatal(err)
 	}
