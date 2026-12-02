@@ -331,6 +331,43 @@ func (checker *vetChecker) call(call *ast.CallExpr, stack []ast.Node) {
 	case "Memo":
 		checker.memo(call)
 	}
+	if namelessLeaves[selector.Sel.Name] {
+		checker.namedLeaf(call, selector.Sel.Name)
+	}
+}
+
+// namelessLeaves are the elements of package ui that take no name: they have no
+// identity, state or focus, so a Key or a Part names nothing on them.
+var namelessLeaves = map[string]bool{
+	"Text": true, "Textf": true, "Paragraph": true, "Wrap": true,
+	"Icon": true, "Image": true, "Spacer": true, "Divider": true, "Spinner": true,
+}
+
+// namedLeaf reports a Key or a Part given straight to an element that takes no
+// name: the dev build stops on it, and a release build drops the name.
+func (checker *vetChecker) namedLeaf(call *ast.CallExpr, element string) {
+	if len(call.Args) == 0 {
+		return
+	}
+	naming, ok := call.Args[0].(*ast.CallExpr)
+	if !ok {
+		return
+	}
+	selector, ok := naming.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return
+	}
+	switch selector.Sel.Name {
+	case "Key", "KeyInt", "Part":
+	default:
+		return
+	}
+	if t := checker.info.Types[selector.X].Type; t == nil || !isContext(t) {
+		return
+	}
+	checker.report(call, "named-leaf", fmt.Sprintf(
+		"ui.%s takes no name, so this %s names nothing (a dev build stops here): give the %s to the row or control around it, or pass c",
+		element, selector.Sel.Name, selector.Sel.Name))
 }
 
 // unkeyedButton reports a Button with the same label in every row of a loop

@@ -23,7 +23,8 @@ import "github.com/vivaui/viva/gfx"
 //
 // StateFrom makes an element follow the state of another instead of its own, so
 // a pencil that appears when its row is hovered, or an icon that takes the row's
-// color, is declared on the pencil and the icon:
+// color, is declared on the pencil and the icon. The row's state takes in what it
+// holds, so the pencil stays while the pointer is on it:
 //
 //	row := f.Row().Hit(id, "Host")
 //	row.Children(func() {
@@ -205,7 +206,11 @@ func (b Box) Focused(look Look) Box { b.States().Focused = look; return b }
 
 // StateFrom makes the element take its Hover, Pressed and Focus looks, and the
 // timeline of its Transition, from the state of container instead of its own, so
-// that what is inside a row changes with the row.
+// that what is inside a row changes with the row. The container's state takes in
+// what it holds, as StateWithin says: a row stays hovered while the pointer is on
+// a button in it, and focused while the keyboard is. The container needs an
+// identity to be followed; HitWith with gfx.HitOptions.Presentational gives a row
+// one that only takes the pointer.
 func (b Box) StateFrom(container Box) Box { b.States().follow = container.i + 1; return b }
 
 // Transition fades the element between its looks over the theme's Transition
@@ -390,6 +395,12 @@ func (f *Frame) resolve(n *Node, Extra *Extra) resolved {
 	canvas := f.Surface
 	focus, hover, pressed := target(canvas.FocusVisible() == source), target(canvas.Hovered() == source), target(canvas.Pressed() == source)
 	focused := target(canvas.Focused() == source)
+	if looks.follow != 0 {
+		// A followed container is hovered, pressed or focused while anything in it is.
+		within := f.stateWithin(looks.follow - 1)
+		focus, hover, pressed = target(within.FocusVisible), target(within.Hovered), target(within.Pressed)
+		focused = target(within.Focused)
+	}
 	if f.Disabled(n) {
 		hover, pressed = 0, 0
 		if !Extra.hit.FocusableWhenDisabled {

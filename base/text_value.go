@@ -47,6 +47,12 @@ func fieldOf[T TextValue](p *Page, Kind uint8, Value T) (*Field, gfx.ID) {
 		switch typed := bound.field.Text(); {
 		case typed != bound.synced:
 			*v, bound.synced = typed, typed
+		case *v != bound.synced && bound.field.secret:
+			// A secret the program replaced, or cleared, is not an edit to undo back.
+			bound.field.Wipe()
+			bound.field.SetText(*v)
+			bound.field.ensure().ClearHistory()
+			bound.synced = *v
 		case *v != bound.synced:
 			bound.field.follow(*v)
 			bound.synced = *v
@@ -111,10 +117,16 @@ func (field *Field) follow(value string) {
 }
 
 // sweepTexts forgets the fields of strings whose names the page no longer keeps:
-// a field a Memo copies keeps its name, and so its editor.
+// a field a Memo copies keeps its name, and so its editor. A Secure field is
+// wiped as it is forgotten, so its editor does not wait for the garbage
+// collector with the secret in it.
 func (p *Page) sweepTexts() {
-	for id := range p.texts {
+	for id, bound := range p.texts {
 		if _, ok := p.names[id]; !ok {
+			if bound.field.secret {
+				bound.field.Wipe()
+				bound.synced = ""
+			}
 			delete(p.texts, id)
 		}
 	}
@@ -139,6 +151,13 @@ func (b Box) NavigationKeys() Box {
 // clipboard and the platform's suggestions: a password. It is Field.Secure for a
 // field bound to a string, for a TextField as for the rows of a TextArea.
 //
+// A Secure field bound to a string is wiped (Field.Wipe) when it is no longer
+// declared and when the program changes the string: setting it to "" as a
+// dialog closes leaves no undo that brings the text back, and zeros the
+// editor's buffers. The bound string itself is the application's and, like any
+// Go string, cannot be cleared. A field whose last declaration was not Secure
+// (a password shown in clear) is not wiped.
+//
 //	ui.TextField(c, &m.password, "Password", "").Secure()
 //	ui.TextArea(c, &m.privateKey, "Private key", "").Secure()
 func (b Box) Secure() Box {
@@ -150,6 +169,14 @@ func (b Box) Secure() Box {
 		WidgetsOf(b.f).textareas[n.Aux].Secure = true
 	default:
 		panic("ui: Secure is for a TextField or TextArea")
+	}
+	if p := b.f.page; p != nil {
+		for i := len(p.fields) - 1; i >= 0; i-- {
+			if p.fields[i].ID == n.ID {
+				p.fields[i].field.secret = true
+				break
+			}
+		}
 	}
 	return b
 }

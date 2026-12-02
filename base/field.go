@@ -92,6 +92,10 @@ type Field struct {
 	// FieldArea once and as a Field since keeps its layout but moves by its line.
 	area *TextareaLayout
 	rows bool
+	// secret is whether the last declaration made the field Secure (Box.Secure):
+	// such a field bound to a string is wiped when the page forgets it and when
+	// the program replaces its text, so neither the editor nor its undo keeps it.
+	secret bool
 }
 
 // Restrict limits what edits may put into the field: accept reports whether a rune
@@ -395,7 +399,8 @@ func Fields(fields ...*Field) func(window.TextInputContext) *window.TextInput {
 // snapshot is what the field is painted from: focus, platform editing and the caret are
 // filled in for the frame being declared.
 func (field *Field) Snapshot(f *Frame, ID gfx.ID, Label, placeholder string) InputSnapshot {
-	field.rows = false // FieldArea sets it again after
+	field.rows = false   // FieldArea sets it again after
+	field.secret = false // Box.Secure sets it again after
 	editor := field.ensure()
 	field.ID = ID
 	value := editor.String()
