@@ -112,49 +112,52 @@ type Services struct {
 	RevealPath                  func(path string) error
 	RegisterGlobalShortcut      func(s GlobalShortcut, pressed func()) (func(), error)
 
-	RequestClipboardImage  func(func([]byte, error))
-	ReduceMotion           func() bool
-	PreferredLanguages     func() []string
-	ClipboardText          func() (string, error)
-	SetClipboardText       func(value string) error
-	HasClipboardImage      func() bool
-	ClipboardImagePNG      func() ([]byte, error)
-	OnClipboardChange      func(notify func()) error
-	SetCursor              func(cursor uint8) error
-	SetCursorImage         func(image *gfx.CursorImage) error
-	OpenFiles              func(options OpenFileOptions) ([]string, error)
-	OpenDirectories        func(options OpenDirectoryOptions, multiple bool) ([]string, error)
-	SaveFile               func(options SaveFileOptions) (string, error)
-	OpenURL                func(target string) error
-	OpenWith               func(executable, path string) error
-	OpenInBrowser          func(path string) error
-	PlaySystemSound        func(sound uint8) error
-	SendNotification       func(notification Notification) error
-	ShowNotification       func(notification Notification, events NotificationEvents) (func(), error)
-	SetAutostart           func(entry Autostart, enabled bool) error
-	AutostartEnabled       func(id string) (bool, error)
-	StoreSecret            func(service, account string, secret []byte) error
-	LoadSecret             func(service, account string) ([]byte, error)
-	DeleteSecret           func(service, account string) error
-	EnableCrashDumps       func(directory string) (string, error)
-	ShowFatalError         func(title, message string)
-	MonospaceFamilies      func() []string
-	FontFamilies           func() []string
-	FontWeights            func(family string) []int
-	Appearance             func() uint8
-	WatchAppearance        func()
-	SetAppearance          func(appearance uint8)
-	SetPrimarySelection    func(value string) error
-	PrimarySelection       func() (string, error)
-	SchemeHandlerAvailable func(scheme string) (bool, error)
-	FileIcon               func(path string, pixels int) ([]byte, error)
-	HighContrast           func() bool
-	WatchSettings          func(func(platform.DesktopSetting)) func()
-	DrawsWindowControls    func() bool
-	TitlebarInsets         func() (leading, trailing float32)
-	TextMenus              func() bool
-	Elevated               func() bool
-	StartElevated          func(executable string, args []string) error
+	RequestClipboardImage         func(func([]byte, error))
+	ReduceMotion                  func() bool
+	PreferredLanguages            func() []string
+	ClipboardText                 func() (string, error)
+	SetClipboardText              func(value string) error
+	HasClipboardImage             func() bool
+	ClipboardImagePNG             func() ([]byte, error)
+	OnClipboardChange             func(notify func()) error
+	SetCursor                     func(cursor uint8) error
+	SetCursorImage                func(image *gfx.CursorImage) error
+	OpenFiles                     func(options OpenFileOptions) ([]string, error)
+	OpenFilesAsync                func(options OpenFileOptions, done func([]platform.FileRef, error)) error
+	OpenDirectories               func(options OpenDirectoryOptions, multiple bool) ([]string, error)
+	SaveFile                      func(options SaveFileOptions) (string, error)
+	SaveFileAsync                 func(options SaveFileOptions, done func(platform.FileSink, error)) error
+	OpenURL                       func(target string) error
+	OpenWith                      func(executable, path string) error
+	OpenInBrowser                 func(path string) error
+	PlaySystemSound               func(sound uint8) error
+	SendNotification              func(notification Notification) error
+	ShowNotification              func(notification Notification, events NotificationEvents) (func(), error)
+	RequestNotificationPermission func(done func(uint8, error)) error
+	SetAutostart                  func(entry Autostart, enabled bool) error
+	AutostartEnabled              func(id string) (bool, error)
+	StoreSecret                   func(service, account string, secret []byte) error
+	LoadSecret                    func(service, account string) ([]byte, error)
+	DeleteSecret                  func(service, account string) error
+	EnableCrashDumps              func(directory string) (string, error)
+	ShowFatalError                func(title, message string)
+	MonospaceFamilies             func() []string
+	FontFamilies                  func() []string
+	FontWeights                   func(family string) []int
+	Appearance                    func() uint8
+	WatchAppearance               func()
+	SetAppearance                 func(appearance uint8)
+	SetPrimarySelection           func(value string) error
+	PrimarySelection              func() (string, error)
+	SchemeHandlerAvailable        func(scheme string) (bool, error)
+	FileIcon                      func(path string, pixels int) ([]byte, error)
+	HighContrast                  func() bool
+	WatchSettings                 func(func(platform.DesktopSetting)) func()
+	DrawsWindowControls           func() bool
+	TitlebarInsets                func() (leading, trailing float32)
+	TextMenus                     func() bool
+	Elevated                      func() bool
+	StartElevated                 func(executable string, args []string) error
 }
 
 // Backend is the adapted external host installed by host.Use.

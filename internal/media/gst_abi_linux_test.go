@@ -1,4 +1,4 @@
-//go:build linux && (amd64 || arm64) && gstabi
+//go:build !viva_host && linux && (amd64 || arm64) && gstabi
 
 package media
 

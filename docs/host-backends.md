@@ -7,27 +7,37 @@ keep using the normal Viva packages (`app`, `gfx`, `ui`, `components`); platform
 implementation belongs to the external adapter.
 
 Build with `-tags viva_host` to exclude Viva's built-in desktop, browser,
-authentication and audio implementations. The host must supply a text engine,
-window/event handling and a renderer. Ordinary applications that do not import
-package `host` link none of it.
+authentication, audio, media and desktop file-watcher implementations (pure-Go
+Linux `inotify` remains available on Linux-compatible targets unless overridden
+through `host/filewatch`). The host must supply a text engine, window/event
+handling and a renderer. Ordinary applications that do not import package
+`host` or its opt-in subpackages link none of them.
 
 ## Packages
 
 - `github.com/vivaui/viva/host`: installs the backend via `host.Use`, exposes
   `host.Backend`, `host.HostedBackend`, `host.Services`, `host.Offscreen`,
-  `host.OffscreenBackend`, shared editing/clipboard/preedit helpers, and
-  generated type/constant/error aliases of `internal/platform` (kept in sync by
-  `go generate ./host` and verified by `host.TestGeneratedUpToDate`).
+  `host.OffscreenBackend`, optional `Window*` / `Application*` /
+  `LocatedFileRef` capability interfaces, shared editing/clipboard/preedit
+  helpers, and generated type/constant/error aliases of `internal/platform`
+  (kept in sync by `go generate ./host` and verified by
+  `host.TestGeneratedUpToDate`).
 - `github.com/vivaui/viva/host/scene`: generated aliases of `internal/scene`.
 - `github.com/vivaui/viva/host/render`: generated aliases of `internal/render`.
 - `github.com/vivaui/viva/host/input`: generated aliases of `internal/input`.
 - `github.com/vivaui/viva/host/raster`: optional pure-Go CPU offscreen scene
   renderer (`raster.New(config, rasterize)`), kept separate so hosts that do not
   need CPU offscreen rasterization do not link `internal/raster`.
+- `github.com/vivaui/viva/host/media`: optional native video engine factory
+  (`media.UseFactory`) for `ui/video.Open`, `OpenURL` and `OpenData`.
+  Installing a non-nil factory also enables shared GPU textures
+  (`gfx.NativeTexture`) in the frame builder.
+- `github.com/vivaui/viva/host/filewatch`: optional external directory watcher
+  hook (`filewatch.UseOpener`) for `app.WatchDirectory` and `app.WatchTree`.
 
 Frames are borrowed: consume them before invoking another framework callback.
 
-## Services
+## Services and opt-in subsystem hooks
 
 `Backend.Services` supplies optional platform operations. Once a backend is
 installed, absent services report `app.ErrUnsupported` or the documented empty
@@ -49,8 +59,47 @@ preserve the framework's normal behavior.
   reserved widths in logical pixels for `app.TitlebarInsets`; a missing callback
   returns zero for both. A backend that enables Viva's buttons normally reserves
   `3 * app.WindowControlWidth` at the trailing end.
+- `Services.NativeTextures` reports whether the host's renderer draws shared GPU
+  textures (`gfx.NativeTexture`) carried in `Frame.TextLabels`. Hosts that only
+  need native textures for `ui/video` get this enabled automatically when
+  installing a factory through `host/media.UseFactory`.
+- `Services.RequestNotificationPermission`, `Services.OpenFilesAsync` and
+  `Services.SaveFileAsync` let non-blocking or sandboxed hosts supply
+  asynchronous notification prompts and file pickers (`host.FileRef`, optional
+  `host.LocatedFileRef`, and `host.FileSink`) without blocking the UI thread.
+  When absent, `OpenFilesAsync` and `SaveFileAsync` fall back to `OpenFiles` and
+  `SaveFile`, and `RequestNotificationPermission` reports
+  `app.NotificationPermissionGranted`.
 - `app/proxy.UseResolver` and `app/proxy.UseTransport` register external proxy
   lookup and ordered failover wrappers (see [system integrations](system-integrations.md)).
+- `audio.UseOutput` and `audio.UseInput` register external PCM output and
+  capture device openers (`audio.OutputDevice`, `audio.InputDevice`) for
+  `audio.Open` and `audio.OpenInput`.
+- `app/systemauth.Use` registers an external `systemauth.Provider` (including
+  `systemauth.VerificationBiometric`) for `systemauth.Method` and
+  `systemauth.Verify`.
+- `app/singleinstance.UseClaimer` registers an external `singleinstance.Claimer`
+  for `singleinstance.SingleInstance` on platforms whose OS lifecycle manages
+  single-instance launch delivery instead of Unix sockets or named pipes.
+- `host/media.UseFactory` and `host/filewatch.UseOpener` wire native video
+  decoding and directory watching without pulling those packages into ordinary
+  applications.
+
+## Optional capability interfaces
+
+In addition to required methods on `host.Window`, `host.Application`,
+`host.WebView` and `gfx.TextEngine`, external hosts may implement any subset of
+the following optional interfaces:
+
+- **Window** (`host`): `WindowSizer`, `WindowMover`, `WindowIconSetter`,
+  `WindowFullscreen`, `WindowMonitors`, `WindowTitle`, `WindowAlwaysOnTop`,
+  `WindowDecoration`, `WindowWatermark`, `WindowShortcutCapturer`.
+- **Application** (`host`): `ApplicationMenuBar`, `ApplicationDragPreview`,
+  `ApplicationOpenURL`, `ApplicationOpenFile`, `ApplicationQuitRequest`,
+  `ApplicationReopen`.
+- **WebView** (`host`): `WebDevTools` (open pages via `Config.Web`).
+- **TextEngine** (`gfx`): `gfx.StyledTextEngine`, `gfx.FontRegistrar`,
+  `gfx.FontThickener`, `gfx.FontFamilyAware`, `gfx.MonoWeightAware`.
 
 ## Offscreen rendering (`host/raster`)
 
@@ -93,13 +142,13 @@ window closes."
 
 ```sh
 go generate ./host
-CGO_ENABLED=0 go test -tags viva_host ./app ./app/proxy ./app/singleinstance ./host/... ./headless/...
-go test ./app ./host/... ./internal/raster
-CGO_ENABLED=0 go build -tags viva_host ./app/... ./host/... ./headless/... ./audio/...
+CGO_ENABLED=0 go test -tags viva_host ./app ./app/proxy ./app/singleinstance ./app/systemauth ./audio ./host/... ./headless/... ./internal/filewatch ./internal/framebuild ./internal/media ./ui/video
+go test ./app ./app/systemauth ./audio ./host/... ./internal/raster ./internal/framebuild ./ui/video
+CGO_ENABLED=0 go build -tags viva_host ./app/... ./audio/... ./host/... ./headless/... ./internal/media/... ./internal/filewatch/... ./ui/video/...
 ```
 
 These tests cover generated contract freshness, production painter frames,
-offscreen rasterization and service ownership. Actual GPU, input-method, window
-and service behavior must also be checked in each adapter's host environment. A
-public contract does not imply every adapter implements all optional
-capabilities.
+offscreen rasterization, optional capability interfaces, subsystem hooks and
+service ownership. Actual GPU, input-method, window, audio, media and service
+behavior must also be checked in each adapter's host environment. A public
+contract does not imply every adapter implements all optional capabilities.

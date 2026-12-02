@@ -1,4 +1,4 @@
-//go:build darwin && !ios
+//go:build !viva_host && darwin && !ios
 
 #include <CoreServices/CoreServices.h>
 #include <dispatch/dispatch.h>

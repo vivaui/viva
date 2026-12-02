@@ -1,3 +1,5 @@
+//go:build !viva_host && darwin && cgo && (amd64 || arm64)
+
 // The AVFoundation side of the macOS media engine. It is written in manual
 // retain/release, like the rest of the native backends, and every function
 // that makes Objective-C objects drains its own autorelease pool: the Go

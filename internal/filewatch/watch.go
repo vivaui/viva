@@ -86,7 +86,19 @@ func openWatch(dir string, tree bool, skip func(string) bool, wake func()) (*Wat
 		return nil, errors.New("filewatch: a wake function is required")
 	}
 	w := &Watch{wake: wake, tree: tree, skip: skip}
-	back, err := openBackend(dir, w)
+	var (
+		back backend
+		err  error
+	)
+	if opener := selectedOpener(); opener != nil {
+		var closeFn func()
+		closeFn, err = opener(dir, tree, skip, watchSink{w: w})
+		if err == nil {
+			back = funcBackend{closeFn: closeFn}
+		}
+	} else {
+		back, err = openBackend(dir, w)
+	}
 	if err != nil {
 		return nil, err
 	}

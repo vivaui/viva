@@ -1,4 +1,4 @@
-//go:build darwin && cgo && (amd64 || arm64)
+//go:build !viva_host && darwin && cgo && (amd64 || arm64)
 
 package media
 
@@ -74,8 +74,8 @@ type avEngine struct {
 	slots [frameSlots]avSlot
 }
 
-// Open opens a video with AVFoundation.
-func Open(s Source) (Engine, error) {
+// defaultOpen opens a video with AVFoundation.
+func defaultOpen(s Source) (Engine, error) {
 	e := &avEngine{id: sharedIDs.Add(1), shown: -1, state: Loading, rate: 1}
 	if err := e.open(s); err != nil {
 		e.release()

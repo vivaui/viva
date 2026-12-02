@@ -8,20 +8,33 @@ package singleinstance
 
 import (
 	"errors"
+	"sync"
 
 	"github.com/vivaui/viva/internal/instance"
 )
 
 // Instance is this process's claim to be the one running copy of an
 // application. Close releases it.
-type Instance struct{ inner *instance.Instance }
+type Instance struct {
+	inner   *instance.Instance
+	closeFn func()
+	once    sync.Once
+}
 
 // Close releases the claim, so that the next launch starts afresh. It is safe
 // to call on a nil Instance and more than once.
 func (claim *Instance) Close() {
-	if claim != nil {
-		claim.inner.Close()
+	if claim == nil {
+		return
 	}
+	claim.once.Do(func() {
+		if claim.inner != nil {
+			claim.inner.Close()
+		}
+		if claim.closeFn != nil {
+			claim.closeFn()
+		}
+	})
 }
 
 // SingleInstance keeps an application to one running copy per user. Call it
@@ -57,6 +70,16 @@ type Options struct {
 func SingleInstanceWithOptions(id string, args []string, onLaunch func(args []string), options Options) (claim *Instance, primary bool, err error) {
 	if onLaunch == nil {
 		return nil, false, errors.New("singleinstance: a launch handler is required")
+	}
+	if claimer := selectedClaimer(); claimer != nil {
+		if id == "" {
+			return nil, false, errors.New("singleinstance: an application id is required")
+		}
+		closeFn, primary, err := claimer(id, args, onLaunch)
+		if err != nil || !primary {
+			return nil, false, err
+		}
+		return &Instance{closeFn: closeFn}, true, nil
 	}
 	inner, primary, err := instance.Claim(id, args, options.AllowForeground, onLaunch)
 	if err != nil || !primary {

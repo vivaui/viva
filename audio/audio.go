@@ -237,6 +237,16 @@ func loadDevice(format Format) (dev device, err error) {
 			dev, err = nil, fmt.Errorf("audio: %v", recovered)
 		}
 	}()
+	if opener := selectedOutputOpener(); opener != nil {
+		ext, err := opener(format)
+		if err != nil {
+			return nil, err
+		}
+		if ext == nil {
+			return nil, ErrUnsupported
+		}
+		return hostOutputDevice{dev: ext}, nil
+	}
 	return openDevice(format)
 }
 

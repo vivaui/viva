@@ -10,10 +10,20 @@ import (
 	"sync"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/hostbridge"
 	"github.com/vivaui/viva/internal/platform"
 )
 
 func asyncOpenFiles(options OpenFileOptions, done func([]platform.FileRef, error)) error {
+	if b := hostbridge.Selected(); b != nil {
+		if f := b.Services().OpenFilesAsync; f != nil {
+			return f(hostbridge.OpenFileOptions{
+				Title:         options.Title,
+				Filters:       toBridgeFilters(options.Filters),
+				AllowMultiple: options.AllowMultiple,
+			}, done)
+		}
+	}
 	paths, err := OpenFiles(options)
 	if err != nil {
 		done(nil, err)
@@ -33,6 +43,16 @@ func asyncOpenFiles(options OpenFileOptions, done func([]platform.FileRef, error
 }
 
 func asyncSaveFile(options SaveFileOptions, done func(platform.FileSink, error)) error {
+	if b := hostbridge.Selected(); b != nil {
+		if f := b.Services().SaveFileAsync; f != nil {
+			return f(hostbridge.SaveFileOptions{
+				Title:            options.Title,
+				SuggestedName:    options.SuggestedName,
+				DefaultExtension: options.DefaultExtension,
+				Filters:          toBridgeFilters(options.Filters),
+			}, done)
+		}
+	}
 	path, err := SaveFile(options)
 	if err != nil {
 		done(nil, err)

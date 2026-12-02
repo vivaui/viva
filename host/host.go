@@ -82,52 +82,59 @@ type Services struct {
 	RevealPath                  func(path string) error
 	RegisterGlobalShortcut      func(s app.GlobalShortcut, pressed func()) (func(), error)
 
-	RequestClipboardImage  func(func([]byte, error))
-	ReduceMotion           func() bool
-	PreferredLanguages     func() []string
-	ClipboardText          func() (string, error)
-	SetClipboardText       func(value string) error
-	HasClipboardImage      func() bool
-	ClipboardImagePNG      func() ([]byte, error)
-	OnClipboardChange      func(notify func()) error
-	SetCursor              func(cursor app.Cursor) error
-	SetCursorImage         func(image *gfx.CursorImage) error
-	OpenFiles              func(options app.OpenFileOptions) ([]string, error)
-	OpenDirectories        func(options app.OpenDirectoryOptions, multiple bool) ([]string, error)
-	SaveFile               func(options app.SaveFileOptions) (string, error)
-	OpenURL                func(target string) error
-	OpenWith               func(executable, path string) error
-	OpenInBrowser          func(path string) error
-	PlaySystemSound        func(sound app.SystemSound) error
-	SendNotification       func(notification app.Notification) error
-	ShowNotification       func(notification app.Notification, events app.NotificationEvents) (func(), error)
-	SetAutostart           func(entry app.Autostart, enabled bool) error
-	AutostartEnabled       func(id string) (bool, error)
-	StoreSecret            func(service, account string, secret []byte) error
-	LoadSecret             func(service, account string) ([]byte, error)
-	DeleteSecret           func(service, account string) error
-	EnableCrashDumps       func(directory string) (string, error)
-	ShowFatalError         func(title, message string)
-	MonospaceFamilies      func() []string
-	FontFamilies           func() []string
-	FontWeights            func(family string) []int
-	Appearance             func() app.Appearance
-	WatchAppearance        func()
-	SetAppearance          func(appearance app.Appearance)
-	SetPrimarySelection    func(value string) error
-	PrimarySelection       func() (string, error)
-	SchemeHandlerAvailable func(scheme string) (bool, error)
-	FileIcon               func(path string, pixels int) ([]byte, error)
-	HighContrast           func() bool
-	WatchSettings          func(func(DesktopSetting)) func()
+	RequestClipboardImage         func(func([]byte, error))
+	ReduceMotion                  func() bool
+	PreferredLanguages            func() []string
+	ClipboardText                 func() (string, error)
+	SetClipboardText              func(value string) error
+	HasClipboardImage             func() bool
+	ClipboardImagePNG             func() ([]byte, error)
+	OnClipboardChange             func(notify func()) error
+	SetCursor                     func(cursor app.Cursor) error
+	SetCursorImage                func(image *gfx.CursorImage) error
+	OpenFiles                     func(options app.OpenFileOptions) ([]string, error)
+	OpenFilesAsync                func(options app.OpenFileOptions, done func([]FileRef, error)) error
+	OpenDirectories               func(options app.OpenDirectoryOptions, multiple bool) ([]string, error)
+	SaveFile                      func(options app.SaveFileOptions) (string, error)
+	SaveFileAsync                 func(options app.SaveFileOptions, done func(FileSink, error)) error
+	OpenURL                       func(target string) error
+	OpenWith                      func(executable, path string) error
+	OpenInBrowser                 func(path string) error
+	PlaySystemSound               func(sound app.SystemSound) error
+	SendNotification              func(notification app.Notification) error
+	ShowNotification              func(notification app.Notification, events app.NotificationEvents) (func(), error)
+	RequestNotificationPermission func(done func(app.NotificationPermission, error)) error
+	SetAutostart                  func(entry app.Autostart, enabled bool) error
+	AutostartEnabled              func(id string) (bool, error)
+	StoreSecret                   func(service, account string, secret []byte) error
+	LoadSecret                    func(service, account string) ([]byte, error)
+	DeleteSecret                  func(service, account string) error
+	EnableCrashDumps              func(directory string) (string, error)
+	ShowFatalError                func(title, message string)
+	MonospaceFamilies             func() []string
+	FontFamilies                  func() []string
+	FontWeights                   func(family string) []int
+	Appearance                    func() app.Appearance
+	WatchAppearance               func()
+	SetAppearance                 func(appearance app.Appearance)
+	SetPrimarySelection           func(value string) error
+	PrimarySelection              func() (string, error)
+	SchemeHandlerAvailable        func(scheme string) (bool, error)
+	FileIcon                      func(path string, pixels int) ([]byte, error)
+	HighContrast                  func() bool
+	WatchSettings                 func(func(DesktopSetting)) func()
 	// DrawsWindowControls reports whether Viva should draw custom-titlebar buttons.
 	// A missing callback leaves them to the host; absent TitlebarInsets returns zero.
 	DrawsWindowControls func() bool
 	TitlebarInsets      func() (leading, trailing float32)
 	// TextMenus reports whether the host shows its own context menu for text fields.
-	TextMenus     func() bool
-	Elevated      func() bool
-	StartElevated func(executable string, args []string) error
+	TextMenus func() bool
+	// NativeTextures reports whether the host's renderer draws shared GPU
+	// textures (gfx.NativeTexture) in Frame.TextLabels. Installing a video
+	// factory through host/media.UseFactory also enables native textures.
+	NativeTextures func() bool
+	Elevated       func() bool
+	StartElevated  func(executable string, args []string) error
 }
 
 // Use selects an external native backend before app.RunCanvas or
@@ -136,6 +143,7 @@ type Services struct {
 // process-level startup wiring.
 func Use(backend Backend) error {
 	if backend == nil {
+		platform.SetHostNativeTextures(false)
 		hostbridge.Install(nil)
 		return nil
 	}
@@ -148,6 +156,8 @@ func Use(backend Backend) error {
 	if ob, ok := backend.(OffscreenBackend); ok {
 		offscreenFn = ob.NewOffscreen
 	}
+	svc := backend.Services()
+	platform.SetHostNativeTextures(svc.NativeTextures != nil && svc.NativeTextures())
 	hostbridge.Install(&hostbridge.Backend{
 		ExternallyDriven: driven,
 		Run:              backend.Run,
@@ -231,6 +241,15 @@ func adaptServices(s Services) hostbridge.Services {
 			})
 		}
 	}
+	if s.OpenFilesAsync != nil {
+		out.OpenFilesAsync = func(o hostbridge.OpenFileOptions, done func([]FileRef, error)) error {
+			return s.OpenFilesAsync(app.OpenFileOptions{
+				Title:         o.Title,
+				Filters:       toAppFilters(o.Filters),
+				AllowMultiple: o.AllowMultiple,
+			}, done)
+		}
+	}
 	if s.OpenDirectories != nil {
 		out.OpenDirectories = func(o hostbridge.OpenDirectoryOptions, multiple bool) ([]string, error) {
 			return s.OpenDirectories(app.OpenDirectoryOptions{
@@ -247,6 +266,16 @@ func adaptServices(s Services) hostbridge.Services {
 				DefaultExtension: o.DefaultExtension,
 				Filters:          toAppFilters(o.Filters),
 			})
+		}
+	}
+	if s.SaveFileAsync != nil {
+		out.SaveFileAsync = func(o hostbridge.SaveFileOptions, done func(FileSink, error)) error {
+			return s.SaveFileAsync(app.SaveFileOptions{
+				Title:            o.Title,
+				SuggestedName:    o.SuggestedName,
+				DefaultExtension: o.DefaultExtension,
+				Filters:          toAppFilters(o.Filters),
+			}, done)
 		}
 	}
 	if s.SaveFileWithCheckbox != nil {
@@ -275,6 +304,13 @@ func adaptServices(s Services) hostbridge.Services {
 			return s.ShowNotification(app.Notification{Title: n.Title, Body: n.Body}, app.NotificationEvents{
 				OnActivate: e.OnActivate,
 				OnError:    e.OnError,
+			})
+		}
+	}
+	if s.RequestNotificationPermission != nil {
+		out.RequestNotificationPermission = func(done func(uint8, error)) error {
+			return s.RequestNotificationPermission(func(p app.NotificationPermission, err error) {
+				done(uint8(p), err)
 			})
 		}
 	}

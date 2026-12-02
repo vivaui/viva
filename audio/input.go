@@ -190,6 +190,16 @@ func loadInputDevice(format Format) (dev inputDevice, err error) {
 			dev, err = nil, fmt.Errorf("audio: %v", recovered)
 		}
 	}()
+	if opener := selectedInputOpener(); opener != nil {
+		ext, err := opener(format)
+		if err != nil {
+			return nil, err
+		}
+		if ext == nil {
+			return nil, ErrInputUnsupported
+		}
+		return hostInputDevice{dev: ext}, nil
+	}
 	return openInputDevice(format)
 }
 

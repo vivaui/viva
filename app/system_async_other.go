@@ -2,6 +2,8 @@
 
 package app
 
+import "github.com/vivaui/viva/internal/hostbridge"
+
 func nativeClipboardTextAsync(done func(string, error)) error {
 	value, err := ClipboardText()
 	done(value, err)
@@ -24,6 +26,13 @@ func nativeSetClipboardImageAsync(png []byte, done func(error)) error {
 }
 
 func nativeRequestNotificationPermission(done func(NotificationPermission, error)) error {
+	if b := hostbridge.Selected(); b != nil {
+		if f := b.Services().RequestNotificationPermission; f != nil {
+			return f(func(permission uint8, err error) {
+				done(NotificationPermission(permission), err)
+			})
+		}
+	}
 	done(NotificationPermissionGranted, nil)
 	return nil
 }

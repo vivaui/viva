@@ -1,4 +1,4 @@
-//go:build linux && (amd64 || arm64)
+//go:build !viva_host && linux && (amd64 || arm64)
 
 package media
 
@@ -249,7 +249,7 @@ type gstEngine struct {
 	callbacks              sync.RWMutex
 }
 
-func Open(s Source) (Engine, error) {
+func defaultOpen(s Source) (Engine, error) {
 	if err := loadGStreamer(); err != nil {
 		return nil, err
 	}
