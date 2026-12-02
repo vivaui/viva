@@ -880,6 +880,11 @@ func (x *Page) GetShortcutRoute() func(*Page, gfx.KeyEvent) (gfx.EventResult, bo
 	return x.shortcutRoute
 }
 
+// GetPointerShortcutRoute reads the pointerShortcutRoute of Page for the styled painting layer.
+func (x *Page) GetPointerShortcutRoute() func(*Page, gfx.PointerEvent) (gfx.EventResult, bool) {
+	return x.pointerShortcutRoute
+}
+
 // GetShortcuts reads the shortcuts of Page for the styled painting layer.
 func (x *Page) GetShortcuts() []shortcutEntry { return x.shortcuts }
 
@@ -1878,6 +1883,9 @@ func (x *segmented) GetOptions() []style.SegmentOption { return x.options }
 
 // GetSelected reads the selected of segmented for the styled painting layer.
 func (x *segmented) GetSelected() gfx.ID { return x.selected }
+
+// GetButton reads the button of shortcutEntry for the styled painting layer.
+func (x *shortcutEntry) GetButton() gfx.PointerButton { return x.button }
 
 // GetChar reads the char of shortcutEntry for the styled painting layer.
 func (x *shortcutEntry) GetChar() byte { return x.char }

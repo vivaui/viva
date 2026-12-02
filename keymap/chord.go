@@ -6,14 +6,20 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
-// Chord is a modifier set and one key: a printable character in Char, or a
-// named key in Key. A valid chord sets exactly one of the two. Letters are
-// stored in lower case, so Shift+P is Modifiers Shift with Char 'p'. The zero
-// Chord is no chord at all.
+// Chord is a modifier set and one key: a printable character in Char, a named
+// key in Key, or a mouse button in Button. A valid chord sets exactly one of the
+// three. Letters are stored in lower case, so Shift+P is Modifiers Shift with
+// Char 'p'. The zero Chord is no chord at all.
+//
+// The buttons a chord may use are the middle button and the two side buttons
+// (gfx.PointerButtonMiddle, PointerButtonBack, PointerButtonForward): the
+// primary and secondary buttons select, drag and open menus, so a chord never
+// takes them.
 type Chord struct {
 	Modifiers gfx.Modifiers
 	Char      byte
 	Key       gfx.Key
+	Button    gfx.PointerButton
 }
 
 const modifierMask = gfx.ModifierShift | gfx.ModifierControl | gfx.ModifierAlt | gfx.ModifierMeta
@@ -55,6 +61,28 @@ var namedKeys = [...]struct {
 	{gfx.KeyF12, "F12", "F12", "f12"},
 }
 
+// mouseButtons are the mouse buttons a chord may use, written the same three
+// ways as namedKeys.
+var mouseButtons = [...]struct {
+	button gfx.PointerButton
+	label  string
+	keycap string
+	saved  string
+}{
+	{gfx.PointerButtonMiddle, "Middle Click", "Middle Click", "mouse_middle"},
+	{gfx.PointerButtonBack, "Mouse Back", "Mouse Back", "mouse_back"},
+	{gfx.PointerButtonForward, "Mouse Forward", "Mouse Forward", "mouse_forward"},
+}
+
+func mouseButton(button gfx.PointerButton) (int, bool) {
+	for index := range mouseButtons {
+		if mouseButtons[index].button == button {
+			return index, true
+		}
+	}
+	return 0, false
+}
+
 func namedKey(key gfx.Key) (int, bool) {
 	for index := range namedKeys {
 		if namedKeys[index].key == key {
@@ -65,11 +93,15 @@ func namedKey(key gfx.Key) (int, bool) {
 }
 
 // Valid reports whether the chord can be bound: only the four modifiers, and
-// either a named key or a printable ASCII character that is not an upper-case
-// letter.
+// one of a named key, a printable ASCII character that is not an upper-case
+// letter, or the middle or a side mouse button.
 func (chord Chord) Valid() bool {
 	if chord.Modifiers&^modifierMask != 0 {
 		return false
+	}
+	if chord.Button != gfx.PointerButtonNone {
+		_, bound := mouseButton(chord.Button)
+		return bound && chord.Key == gfx.KeyUnknown && chord.Char == 0
 	}
 	if chord.Key != gfx.KeyUnknown {
 		_, named := namedKey(chord.Key)
@@ -103,6 +135,21 @@ func FromEvent(event gfx.KeyEvent) (chord Chord, ok bool) {
 	return chord, chord.Valid()
 }
 
+// FromPointer is the chord a press of a mouse button makes: the button with the
+// modifiers held. ok is false for a button a chord cannot use: the primary and
+// secondary buttons, or none. A shortcut acts on the press, so a caller that
+// records chords offers PointerDown events.
+func FromPointer(event gfx.PointerEvent) (chord Chord, ok bool) {
+	chord = Chord{Modifiers: event.Modifiers & modifierMask, Button: event.Button}
+	if !chord.Valid() {
+		return Chord{}, false
+	}
+	return chord, true
+}
+
+// IsMouse reports whether the chord is a mouse button rather than a key.
+func (chord Chord) IsMouse() bool { return chord.Button != gfx.PointerButtonNone }
+
 // Label is the chord as a sentence, modifiers first: "Cmd+Shift+P",
 // "Ctrl+Tab", "Alt+Space". The names are the same on every platform; a menu
 // that wants the platform's symbols uses Keycaps. An invalid chord has no label.
@@ -122,6 +169,10 @@ func (chord Chord) Label() string {
 	}
 	if chord.Modifiers&gfx.ModifierShift != 0 {
 		label.WriteString("Shift+")
+	}
+	if index, ok := mouseButton(chord.Button); ok {
+		label.WriteString(mouseButtons[index].label)
+		return label.String()
 	}
 	if index, ok := namedKey(chord.Key); ok {
 		label.WriteString(namedKeys[index].label)
@@ -164,6 +215,9 @@ func (chord Chord) Keycaps(dst []string) []string {
 	if chord.Modifiers&gfx.ModifierMeta != 0 {
 		dst = append(dst, modifierKeycap(gfx.ModifierMeta))
 	}
+	if index, ok := mouseButton(chord.Button); ok {
+		return append(dst, mouseButtons[index].keycap)
+	}
 	if index, ok := namedKey(chord.Key); ok {
 		return append(dst, namedKeys[index].keycap)
 	}
@@ -174,11 +228,15 @@ func (chord Chord) Keycaps(dst []string) []string {
 }
 
 // Name is the chord's key as a settings file writes it, without the modifiers:
-// the character, or the name of a named key ("page_up", "f5"). An invalid chord
-// has no name. Parse reads it back.
+// the character, the name of a named key ("page_up", "f5"), or of a mouse
+// button ("mouse_middle", "mouse_back", "mouse_forward"). An invalid chord has
+// no name. Parse reads it back.
 func (chord Chord) Name() string {
 	if !chord.Valid() {
 		return ""
+	}
+	if index, ok := mouseButton(chord.Button); ok {
+		return mouseButtons[index].saved
 	}
 	if index, ok := namedKey(chord.Key); ok {
 		return namedKeys[index].saved
@@ -188,9 +246,15 @@ func (chord Chord) Name() string {
 
 // Parse is the inverse of Name: the chord with the given modifiers and the key
 // the name stands for. An upper-case letter is read as its lower-case form. ok
-// is false for a name that is neither a named key nor one character, and for a
-// result that is not a valid chord.
+// is false for a name that is neither a named key, a mouse button nor one
+// character, and for a result that is not a valid chord.
 func Parse(modifiers gfx.Modifiers, name string) (Chord, bool) {
+	for index := range mouseButtons {
+		if mouseButtons[index].saved == name {
+			chord := Chord{Modifiers: modifiers, Button: mouseButtons[index].button}
+			return chord, chord.Valid()
+		}
+	}
 	for index := range namedKeys {
 		if namedKeys[index].saved == name {
 			chord := Chord{Modifiers: modifiers, Key: namedKeys[index].key}

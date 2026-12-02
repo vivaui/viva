@@ -1,9 +1,10 @@
-// Package keymap names keyboard shortcuts and keeps a user-editable table of
+// Package keymap names keyboard and mouse-button shortcuts and keeps a user-editable table of
 // them.
 //
-// A Chord is a set of modifiers and one key: a printable ASCII character, or
-// one of the named keys that type nothing (Tab, the arrows, the function keys).
-// Chord.FromEvent turns the gfx.KeyEvent a window delivers into one, and a chord
+// A Chord is a set of modifiers and one key: a printable ASCII character, one
+// of the named keys that type nothing (Tab, the arrows, the function keys), or
+// the middle or a side mouse button. FromEvent turns the gfx.KeyEvent a window
+// delivers into one and FromPointer a press of a mouse button, and a chord
 // writes itself three ways: Label for a sentence ("Cmd+Shift+P"), Keycaps for
 // the symbols a menu paints (⌘ ⇧ P on macOS, Ctrl Shift P elsewhere) and Name
 // for a settings file ("page_up"), which Parse reads back.
