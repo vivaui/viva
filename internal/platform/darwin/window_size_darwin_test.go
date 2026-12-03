@@ -14,7 +14,7 @@ func TestNativeWindowContentSize(t *testing.T) {
 	executable := filepath.Join(t.TempDir(), "window-size")
 	command := exec.Command("xcrun", "clang", "-fno-objc-arc", "-Werror",
 		"-Wno-deprecated-declarations", "testdata/window_size.m", "-o", executable,
-		"-framework", "Cocoa", "-framework", "CoreText", "-framework", "Metal", "-framework", "QuartzCore")
+		"-framework", "Cocoa", "-framework", "CoreText", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "IOSurface")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("compile native window size test: %v\n%s", err, output)
 	}
