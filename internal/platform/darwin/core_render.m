@@ -1859,8 +1859,21 @@ int viva_make_scene_resources(
                      inputTexture, inputFrame, inputLayer, viewport,
                      drawable.texture.width, drawable.texture.height);
     [encoder endEncoding];
-    [commandBuffer presentDrawable:drawable];
-    [commandBuffer commit];
+    if (_layer.presentsWithTransaction) {
+        /* A layer that presents with its transaction shows the drawable in the
+         * Core Animation transaction of the thread that calls -present. The
+         * command buffer's own -presentDrawable: calls it from Metal's
+         * scheduling thread, whose implicit transaction is not the one that
+         * changes the layer's bounds and may not be committed for a long time,
+         * so the frame would not reach the screen. Present here, once the
+         * work is scheduled, as Core Animation documents for this mode. */
+        [commandBuffer commit];
+        [commandBuffer waitUntilScheduled];
+        [drawable present];
+    } else {
+        [commandBuffer presentDrawable:drawable];
+        [commandBuffer commit];
+    }
     viva_gpu_submission_count++;
     return commandBuffer;
 }

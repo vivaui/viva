@@ -2396,7 +2396,7 @@ static int viva_navigation_command(SEL selector) {
  * edge, or a system resize session relaxed for it. A window manager's geometry
  * change is neither, and nothing on screen waits for its frame. */
 - (BOOL)resizesInTransaction {
-    return (self.window != nil && self.window.inLiveResize) || _liveResizeRelaxed;
+    return _liveResizeRelaxed;
 }
 
 /* scheduleResizeReport posts the report of a window manager's geometry change to
@@ -2449,13 +2449,15 @@ static int viva_navigation_command(SEL selector) {
         return;
     }
     _liveResizeRelaxed = NO;
+    // The bounds no longer change, so the last frame needs no transaction of
+    // its own: present it the ordinary way.
+    if (!_cpuMode) {
+        _metalLayer.presentsWithTransaction = NO;
+    }
     [_renderer forceRebuildTextLabelsWithViewport:self.bounds.size];
     // setNeedsDisplay is not honored without drawRect; render explicitly so
     // the refreshed textures actually reach the screen.
     [self render];
-    if (!_cpuMode) {
-        _metalLayer.presentsWithTransaction = NO;
-    }
 }
 
 - (void)viewDidChangeBackingProperties {
@@ -5221,6 +5223,14 @@ static NSRect viva_screens_union(void) {
 
 - (void)windowWillStartLiveResize:(NSNotification *)notification {
     (void)notification;
+    /* From macOS 26 a window manager's resize (an accessibility size change)
+     * runs as a spring animation inside a live resize session too. Only the
+     * user dragging an edge holds a mouse button; an animation draws its steps
+     * through the coalesced report (-scheduleResizeReport) instead of making
+     * every step lay out and wait for its frame. */
+    if (([NSEvent pressedMouseButtons] & 1) == 0) {
+        return;
+    }
     if ([_window.contentView isKindOfClass:[VivaMetalView class]]) {
         [(VivaMetalView *)_window.contentView beginLiveResizeRelaxation];
     }

@@ -16,6 +16,7 @@ void vivaRawKeyEvent(uintptr_t handle, void *view, int key, int modifiers, int f
 void vivaWindowActivated(uintptr_t handle) {}
 void vivaWindowDeactivated(uintptr_t handle, void *view) {}
 void vivaFocusLost(uintptr_t handle, void *view) {}
+void vivaCPUSurfaceLost(uintptr_t handle, void *view) {}
 int vivaTerminalCells(uint32_t character) { return 1; }
 int vivaAccessibilityAction(uintptr_t handle, void *view, uint64_t node, int action, double number, const unsigned char *utf8, size_t utf8Length, int start, int end) { return 0; }
 viva_text_line *vivaShapedLine(const unsigned char *utf8, size_t length, double size, double weight) { return viva_text_line_create(utf8, length, size, weight); }
