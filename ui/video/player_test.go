@@ -25,7 +25,7 @@ type harness struct {
 	now    time.Duration
 }
 
-func newHarness(t *testing.T, p *Player) *harness {
+func newHarness(t testing.TB, p *Player) *harness {
 	t.Helper()
 	h := &harness{player: p, canvas: new(gfx.Canvas), wake: new(fakeWake)}
 	h.canvas.SetClock(func() time.Duration { return h.now })

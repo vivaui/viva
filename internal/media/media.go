@@ -1,6 +1,6 @@
 // Package media is the contract between a video player and a system media
-// engine: an engine decodes a video and hands out its pictures, as GPU
-// textures the renderer shares, and knows nothing of gfx or of a window.
+// engine: an engine decodes a video and hands out its pictures as shared GPU
+// textures or BGRA pixels, and knows nothing of gfx or of a window.
 package media
 
 import (
@@ -21,7 +21,7 @@ type Source struct {
 	Path string
 	// Data is the video in memory; URL is empty then. Engines copy the bytes
 	// when opening (into a memory stream on Windows, or a temporary file on
-	// macOS).
+	// macOS and Linux).
 	Data []byte
 }
 
@@ -32,6 +32,11 @@ type Picture struct {
 	Handle uintptr // the shared texture: an NT handle, or an IOSurface on macOS
 	ID     uint64  // stable while the texture lives
 	W, H   int
+	// Pix is premultiplied BGRA when the system cannot share a texture.
+	// It remains valid until the next Frame call or Close. Stride is bytes
+	// per row; Handle is zero for these pictures.
+	Pix    []byte
+	Stride int
 }
 
 // State is where an engine is in loading and playing its video.
@@ -61,7 +66,8 @@ type Engine interface {
 	// Frame returns the picture the engine has now, whether it is newer
 	// than the one Frame returned before, and whether there is one.
 	Frame() (picture Picture, changed bool, ok bool)
-	// Interval is how often the engine shows a picture, 60 a second.
+	// Interval is how often a view should poll for a picture. Zero means
+	// the engine wakes the view for every picture and needs no polling.
 	Interval() time.Duration
 	State() (State, error)
 	Size() (w, h int)
