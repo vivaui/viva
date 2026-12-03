@@ -66,6 +66,9 @@ return `ErrUnsupported`; a missing codec or damaged source is reported by
 `Err` after loading (an unavailable codec wraps `ErrUnsupported`). Playback
 uses the system's default audio output.
 
+For network sources, buffering pauses the pipeline until enough data arrives.
+Completing the buffer does not resume a player the application has paused.
+
 GStreamer supplies BGRA pictures to a bounded pair of buffers; the view copies
 the latest picture into a bitmap for Vulkan or the CPU renderer. Unlike the
 Windows and macOS path, this involves CPU copies. Pictures larger than 64 MiB

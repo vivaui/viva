@@ -9,16 +9,22 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
+
+	"github.com/ebitengine/purego"
 )
 
 func openTestGStreamer(t *testing.T, source Source) Engine {
 	t.Helper()
 	e, err := Open(source)
 	if errors.Is(err, ErrUnsupported) {
+		if os.Getenv("VIVA_REQUIRE_GSTREAMER") == "1" {
+			t.Fatal(err)
+		}
 		t.Skip(err)
 	}
 	if err != nil {
@@ -42,6 +48,9 @@ func awaitGStreamer(t *testing.T, e Engine, check func() bool) {
 	for !check() {
 		if state, err := e.State(); state == Failed {
 			if errors.Is(err, ErrUnsupported) {
+				if os.Getenv("VIVA_REQUIRE_GSTREAMER") == "1" {
+					t.Fatal(err)
+				}
 				t.Skipf("system codec unavailable: %v", err)
 			}
 			t.Fatalf("playback failed: %v", err)
@@ -51,6 +60,85 @@ func awaitGStreamer(t *testing.T, e Engine, check func() bool) {
 		case <-deadline.C:
 			t.Fatal("timed out waiting for GStreamer")
 		}
+	}
+}
+
+func TestGStreamerBufferingRespectsPlaybackIntent(t *testing.T) {
+	e := openTestGStreamer(t, Source{Path: "testdata/colors.mp4"}).(*gstEngine)
+	awaitGStreamer(t, e, func() bool { _, _, ok := e.Frame(); return ok })
+	e.SetLoop(true) // Buffering must not accidentally rewind a looping source.
+	e.Seek(2 * time.Second)
+	awaitGStreamer(t, e, func() bool { _, _, ok := e.Frame(); return ok && e.Position() >= time.Second })
+	lib, err := purego.Dlopen("libgstreamer-1.0.so.0", purego.RTLD_NOW|purego.RTLD_LOCAL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer purego.Dlclose(lib)
+	var message func(unsafe.Pointer, int32) unsafe.Pointer
+	var post func(unsafe.Pointer, unsafe.Pointer) int32
+	var getState func(unsafe.Pointer, *int32, *int32, uint64) int32
+	purego.RegisterLibFunc(&message, lib, "gst_message_new_buffering")
+	purego.RegisterLibFunc(&post, lib, "gst_element_post_message")
+	purego.RegisterLibFunc(&getState, lib, "gst_element_get_state")
+	waitState := func(want int32) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			var state, pending int32
+			getState(e.pipeline, &state, &pending, 0)
+			if state == want && pending == 0 {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("native state=%d pending=%d; want %d", state, pending, want)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	e.Play()
+	waitState(gstPlaying)
+	post(e.pipeline, message(e.pipeline, 10))
+	waitState(gstPaused)
+	if state, _ := e.State(); state != Buffering {
+		t.Fatalf("buffering state=%d", state)
+	}
+	e.Pause()
+	post(e.pipeline, message(e.pipeline, 100))
+	// Let the asynchronous completion execute before checking that the user's
+	// Pause won over the older buffer-resume request.
+	time.Sleep(100 * time.Millisecond)
+	waitState(gstPaused)
+	if e.Playing() || e.Position() < time.Second {
+		t.Fatal("buffer completion resumed or rewound a paused source")
+	}
+	e.Play()
+	waitState(gstPlaying)
+	post(e.pipeline, message(e.pipeline, 10))
+	waitState(gstPaused)
+	post(e.pipeline, message(e.pipeline, 100))
+	waitState(gstPlaying)
+	// A queued buffer callback must also be harmless when Close wins.
+	post(e.pipeline, message(e.pipeline, 10))
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGStreamerImmediateErrorPreservesCause(t *testing.T) {
+	if err := loadGStreamer(); err != nil {
+		if os.Getenv("VIVA_REQUIRE_GSTREAMER") == "1" {
+			t.Fatal(err)
+		}
+		t.Skip(err)
+	}
+	e, err := Open(Source{Path: filepath.Join(t.TempDir(), "missing.mp4")})
+	if err == nil {
+		defer e.Close()
+		awaitGStreamer(t, e, func() bool { state, _ := e.State(); return state == Failed })
+		_, err = e.State()
+	}
+	if err == nil || strings.Contains(err.Error(), "GStreamer could not load the source") {
+		t.Fatalf("lost the native failure: %v", err)
 	}
 }
 

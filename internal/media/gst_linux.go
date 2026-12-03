@@ -228,21 +228,24 @@ func gstErrorText(detail *gstError) string {
 }
 
 type gstEngine struct {
-	pipeline, sink, bus   unsafe.Pointer
-	info                  *gstVideoInfo
-	id                    uintptr
-	temp                  string
-	mu                    sync.Mutex
-	wake                  func()
-	state                 State
-	failure               error
-	closed, playing, loop bool
-	rate                  float64
-	pending, shown        []byte
-	width, height         int
-	sequence, consumed    uint64
-	seekPending           bool
-	seekAt                time.Duration
+	pipeline, sink, bus    unsafe.Pointer
+	info                   *gstVideoInfo
+	id                     uintptr
+	temp                   string
+	mu                     sync.Mutex
+	control                sync.Mutex // serializes UI controls, async controls and Close
+	wake                   func()
+	state                  State
+	failure                error
+	closed, playing, loop  bool
+	rate                   float64
+	pending, shown         []byte
+	width, height          int
+	sequence, consumed     uint64
+	seekPending            bool
+	seekAt                 time.Duration
+	buffering, live        bool
+	restart, controlQueued bool
 }
 
 func Open(s Source) (Engine, error) {
@@ -297,25 +300,9 @@ func Open(s Source) (Engine, error) {
 		gstCallbacks.sink.preroll = purego.NewCallback(func(sink unsafe.Pointer, id uintptr) int32 { return gstReceive(sink, id, true) })
 		gstCallbacks.sink.sample = purego.NewCallback(func(sink unsafe.Pointer, id uintptr) int32 { return gstReceive(sink, id, false) })
 		gstCallbacks.bus = purego.NewCallback(gstBusMessage)
-		gstCallbacks.restart = purego.NewCallback(func(element unsafe.Pointer, id uintptr) {
+		gstCallbacks.restart = purego.NewCallback(func(_ unsafe.Pointer, id uintptr) {
 			if e := gstLookup(id); e != nil {
-				e.mu.Lock()
-				restart := !e.closed && (e.loop || e.seekPending)
-				rate := e.rate
-				at := time.Duration(0)
-				if e.seekPending {
-					at = e.seekAt
-					e.seekPending = false
-				}
-				e.mu.Unlock()
-				if restart {
-					// call_async keeps element alive even if Close retires the
-					// engine while this callback is entering. GStreamer serializes
-					// the flushing seek against its own state changes.
-					if gst.seek(element, rate, gstTime, gstSeekFlush|gstSeekAccurate, gstSeekSet, int64(at), gstSeekNone, -1) == 0 {
-						e.fail(errors.New("video: the source cannot seek or loop"))
-					}
-				}
+				e.applyControl()
 			}
 		})
 	})
@@ -330,10 +317,18 @@ func Open(s Source) (Engine, error) {
 	e.string(e.pipeline, "uri", uri)
 	e.bus = gst.bus(e.pipeline)
 	gst.busHandler(e.bus, gstCallbacks.bus, e.id, 0)
-	if gst.setState(e.pipeline, gstPaused) == 0 {
+	result := gst.setState(e.pipeline, gstPaused)
+	if result == 0 {
+		_, failure := e.State()
 		_ = e.Close()
+		if failure != nil {
+			return nil, failure
+		}
 		return nil, errors.New("video: GStreamer could not load the source; check its codec plugins")
 	}
+	e.mu.Lock()
+	e.live = result == 3 // GST_STATE_CHANGE_NO_PREROLL
+	e.mu.Unlock()
 	return e, nil
 }
 
@@ -414,7 +409,11 @@ func gstReceive(sink unsafe.Pointer, id uintptr, preroll bool) int32 {
 	}
 	e.width, e.height = w, h
 	e.sequence++
-	e.state = Ready
+	if e.buffering {
+		e.state = Buffering
+	} else {
+		e.state = Ready
+	}
 	e.mu.Unlock()
 	e.notify()
 	return 0
@@ -427,6 +426,7 @@ func gstBusMessage(_ unsafe.Pointer, message unsafe.Pointer, id uintptr) int32 {
 		case 1: // EOS; seeking from the streaming thread would deadlock.
 			e.mu.Lock()
 			loop := e.loop && !e.closed
+			e.restart = loop
 			if !loop {
 				e.state = Ended
 				e.playing = false
@@ -456,7 +456,8 @@ func gstBusMessage(_ unsafe.Pointer, message unsafe.Pointer, id uintptr) int32 {
 			var percent int32
 			gst.parseBuffering(message, &percent)
 			e.mu.Lock()
-			if !e.closed && e.failure == nil {
+			if !e.closed && e.failure == nil && !e.live {
+				e.buffering = percent < 100
 				if percent < 100 {
 					e.state = Buffering
 				} else if e.sequence != 0 {
@@ -464,6 +465,7 @@ func gstBusMessage(_ unsafe.Pointer, message unsafe.Pointer, id uintptr) int32 {
 				}
 			}
 			e.mu.Unlock()
+			e.queueControl()
 			e.notify()
 		case 1 << 21: // ASYNC_DONE: a paused seek or initial preroll completed.
 			e.mu.Lock()
@@ -481,16 +483,56 @@ func gstBusMessage(_ unsafe.Pointer, message unsafe.Pointer, id uintptr) int32 {
 
 func (e *gstEngine) queueControl() {
 	e.mu.Lock()
-	if e.closed {
+	if e.closed || e.controlQueued {
 		e.mu.Unlock()
 		return
 	}
+	e.controlQueued = true
 	// Hold a native reference while handing work off: Close may retire the
 	// engine before GStreamer's async callback starts.
 	pipeline := gst.refSink(e.pipeline)
 	e.mu.Unlock()
 	gst.callAsync(pipeline, gstCallbacks.restart, e.id, 0)
 	gst.unref(pipeline)
+}
+
+// A bus handler runs on the posting thread, which may be a streaming thread.
+// State changes and flushing seeks must run elsewhere. Read the latest intent
+// after taking control, so an old buffering callback cannot undo Pause or Close.
+func (e *gstEngine) applyControl() {
+	e.control.Lock()
+	defer e.control.Unlock()
+	e.mu.Lock()
+	e.controlQueued = false
+	if e.closed || e.failure != nil {
+		e.mu.Unlock()
+		return
+	}
+	seek := e.seekPending && e.sequence != 0
+	at, rate := e.seekAt, e.rate
+	if e.restart {
+		if e.loop {
+			seek, at = true, 0
+		} else {
+			e.state, e.playing = Ended, false
+		}
+		e.restart = false
+	}
+	if seek {
+		e.seekPending = false
+	}
+	state := int32(gstPaused)
+	if e.playing && !e.buffering {
+		state = gstPlaying
+	}
+	e.mu.Unlock()
+	if seek && gst.seek(e.pipeline, rate, gstTime, gstSeekFlush|gstSeekAccurate, gstSeekSet, int64(at), gstSeekNone, -1) == 0 {
+		e.fail(errors.New("video: the source cannot seek or loop"))
+		return
+	}
+	if gst.setState(e.pipeline, state) == 0 {
+		e.fail(errors.New("video: GStreamer could not change playback state"))
+	}
 }
 
 func (e *gstEngine) notify() {
@@ -563,15 +605,17 @@ func (e *gstEngine) Play() {
 		return
 	}
 	e.mu.Lock()
+	if e.failure != nil {
+		e.mu.Unlock()
+		return
+	}
 	ended := e.state == Ended
 	e.playing = true
 	e.mu.Unlock()
 	if ended {
 		e.Seek(0)
 	}
-	if gst.setState(e.pipeline, gstPlaying) == 0 {
-		e.fail(errors.New("video: GStreamer could not start playback"))
-	}
+	e.applyControl()
 }
 func (e *gstEngine) Pause() {
 	if e.closed {
@@ -580,9 +624,11 @@ func (e *gstEngine) Pause() {
 	e.mu.Lock()
 	e.playing = false
 	e.mu.Unlock()
-	gst.setState(e.pipeline, gstPaused)
+	e.applyControl()
 }
 func (e *gstEngine) Seek(at time.Duration) {
+	e.control.Lock()
+	defer e.control.Unlock()
 	if e.closed {
 		return
 	}
@@ -600,7 +646,9 @@ func (e *gstEngine) Seek(at time.Duration) {
 	e.mu.Unlock()
 	if gst.seek(e.pipeline, rate, gstTime, gstSeekFlush|gstSeekAccurate, gstSeekSet, int64(max(0, at)), gstSeekNone, -1) != 0 {
 		e.mu.Lock()
-		e.state = Ready
+		if e.failure == nil && !e.buffering {
+			e.state = Ready
+		}
 		e.mu.Unlock()
 	}
 }
@@ -625,6 +673,8 @@ func (e *gstEngine) SetMuted(muted bool) {
 	}
 }
 func (e *gstEngine) Close() error {
+	e.control.Lock()
+	defer e.control.Unlock()
 	e.mu.Lock()
 	if e.closed {
 		e.mu.Unlock()
