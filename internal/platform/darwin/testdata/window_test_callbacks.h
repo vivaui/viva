@@ -38,3 +38,5 @@ unsigned char *vivaCopyText(uintptr_t handle, void *view, size_t *length) { *len
 // The promised content callbacks the drag source reports to Go.
 int vivaFilePromiseContent(intptr_t drag, int item, const char *path) { return 1; }
 void vivaFileDragFinished(intptr_t drag) {}
+
+void vivaCPUSurfaceLost(uintptr_t handle, void *view) {}
