@@ -47,6 +47,23 @@ func TestTextPointerEventPlacesCaretAtNearestCharacter(t *testing.T) {
 	}
 }
 
+func TestSelfPaintedTextPointerPlacementIsLeftToTheApplication(t *testing.T) {
+	state := windowState{
+		textEnabled: true,
+		textInput: platform.TextInput{
+			X: 10, Y: 20, Width: 100, Height: 30, FontSize: 16, PointerPlacement: true,
+		},
+		textState:  platform.TextState{Value: "host-name 副本", Selection: text.Range{Start: 12, End: 12}},
+		textEngine: fixedAdvanceEngine{advance: 10},
+	}
+	event, handled, err := state.textPointerEvent(platform.PointerEvent{
+		Kind: platform.PointerDown, Button: gfx.PointerButtonPrimary, X: 29, Y: 35,
+	})
+	if err != nil || handled || event != (platform.TextEvent{}) {
+		t.Fatalf("text pointer = event:%+v handled:%v err:%v, want application ownership", event, handled, err)
+	}
+}
+
 func TestInitializeTextLabel(t *testing.T) {
 	input := platform.TextInput{
 		X: 4, Y: 5, Width: 120, Height: 30, FontSize: 16, Layer: 600, Color: platform.Color{Alpha: 1},

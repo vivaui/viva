@@ -4,6 +4,7 @@ package web
 
 import (
 	"math"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -568,6 +569,7 @@ func (p *painter) syncTextInput() {
 	p.textInput.Multiline = field.Multiline
 	p.textInput.Placed = text.Placement != nil
 	p.textInput.Terminal = context.Terminal || context.TypeAhead
+	p.textInput.PointerPlacement = field.HideNativeOverlays && !p.textInput.Terminal
 	p.textInput.Secure = field.Secure
 	p.textInput.NavigationKeys = input.NavigationKeys || context.NavigationKeys
 	p.textInput.HideNativeOverlays = input.HideNativeOverlays || field.HideNativeOverlays
@@ -852,7 +854,7 @@ func (p *painter) placeCaret(event gfx.PointerEvent) bool {
 			continue
 		}
 		textInfo, hasText := p.canvas.HitText(hit)
-		if !hasText || textInfo.Placement == nil {
+		if !hasText || textInfo.Placement == nil && !hit.HideNativeOverlays {
 			continue
 		}
 		if p.textInputID != p.focus.Focused() {
@@ -861,9 +863,28 @@ func (p *painter) placeCaret(event gfx.PointerEvent) bool {
 		if p.textInputID != p.focus.Focused() {
 			return false
 		}
-		offset, ok := textInfo.Placement.OffsetAt(gfx.Point{X: event.X, Y: event.Y})
-		if !ok {
-			return false
+		var offset int
+		if textInfo.Placement != nil {
+			var ok bool
+			offset, ok = textInfo.Placement.OffsetAt(gfx.Point{X: event.X, Y: event.Y})
+			if !ok {
+				return false
+			}
+		} else {
+			value := p.textInput.State.Value
+			shown := value
+			if p.textInput.Secure {
+				shown = strings.Repeat("•", utf8.RuneCountInString(value))
+			}
+			style := gfx.TextStyle{Size: textInfo.Size, Weight: textInfo.Weight}
+			origin := p.canvas.LabelOrigin(shown, textInfo.Bounds, style, textInfo.Alignment) - textInfo.Scroll
+			shownOffset := p.canvas.TextOffsetAtStyle(shown, style, event.X-origin)
+			shownOffset = max(0, min(shownOffset, len(shown)))
+			index := utf8.RuneCountInString(shown[:shownOffset])
+			for offset = 0; index > 0 && offset < len(value); index-- {
+				_, size := utf8.DecodeRuneInString(value[offset:])
+				offset += size
+			}
 		}
 		value := p.textInput.State.Value
 		index := utf8.RuneCountInString(value[:max(0, min(offset, len(value)))])

@@ -220,6 +220,33 @@ func TestLinuxTextPointerPlacesCaretAtNearestCharacter(t *testing.T) {
 	}
 }
 
+func TestLinuxSelfPaintedFieldLeavesPointerPlacementToTheApplication(t *testing.T) {
+	state, editor := newEditableLinuxInput(t, "host-name 副本", 160)
+	state.input.PointerPlacement = true
+	before := editor.Selection()
+	if _, handled, err := state.pointer(platform.PointerEvent{
+		Kind: platform.PointerDown, Button: gfx.PointerButtonPrimary, X: 80, Y: 20,
+	}); err != nil || handled {
+		t.Fatalf("pointer handled=%v err=%v, want the application to place the caret", handled, err)
+	}
+	if got := editor.Selection(); got != before {
+		t.Fatalf("native pointer changed selection to %+v, want application ownership", got)
+	}
+}
+
+func TestLinuxPointerPlacementChangeStartsANewTextSession(t *testing.T) {
+	previous := platform.TextInput{
+		Target: gfx.Item(1), Width: 120, Height: 28, FontSize: 16,
+		State:   platform.TextState{Value: "host-name", Selection: text.Range{Start: 9, End: 9}},
+		OnEvent: func(platform.TextEvent) (platform.TextState, error) { return platform.TextState{}, nil },
+	}
+	next := previous
+	next.PointerPlacement = true
+	if sameLinuxTextSession(previous, next) {
+		t.Fatal("a field that changed pointer placement kept its native text session")
+	}
+}
+
 func TestLinuxTextInputAlignmentMatchesGlyphCaretUnderlineAndPointer(t *testing.T) {
 	for _, testcase := range []struct {
 		alignment gfx.Alignment

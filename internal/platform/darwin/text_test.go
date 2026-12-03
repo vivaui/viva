@@ -401,6 +401,13 @@ func TestNativeTextInputCarriesDisableIME(t *testing.T) {
 	}
 }
 
+func TestNativeTextInputCarriesPointerPlacement(t *testing.T) {
+	native := makeNativeTextInput(TextInput{PointerPlacement: true}, nil)
+	if native.pointer_placement == 0 {
+		t.Fatal("PointerPlacement was not passed to AppKit")
+	}
+}
+
 // A surface that keeps the input method off must not take a composition as
 // kept: its text state belongs to the machine it shows.
 func TestTextInputThatDisablesIMEKeepsNoComposition(t *testing.T) {

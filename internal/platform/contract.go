@@ -1116,6 +1116,10 @@ type TextInput struct {
 	// invisible while preserving text input, IME and clipboard behavior.
 	// Canvas components that draw those overlays themselves set it.
 	HideNativeOverlays bool
+	// PointerPlacement says the application places a caret and selection for
+	// pointer events, because it paints the text at geometry the native editor
+	// does not know (for example, a horizontally scrolled single-line field).
+	PointerPlacement bool
 }
 
 // ClipboardState presents the application-owned selection only for a non-secure

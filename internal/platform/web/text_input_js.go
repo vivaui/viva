@@ -189,7 +189,7 @@ func (host *textInputHost) show(element js.Value) {
 	style.Set("opacity", "1")
 	style.Set("overflow", "hidden")
 	style.Set("clipPath", "none")
-	if host.input.Placed {
+	if host.input.Placed || host.input.PointerPlacement {
 		style.Set("pointerEvents", "none")
 	} else {
 		style.Set("pointerEvents", "auto")
