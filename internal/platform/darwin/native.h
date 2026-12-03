@@ -90,6 +90,8 @@ typedef struct {
     // platform editor's single-line overlays hidden while retaining input, IME
     // and clipboard behavior.
     int hide_native_overlays;
+    // The application places the caret from the painted text geometry.
+    int pointer_placement;
 	int mono_face;
     // The width of one terminal cell, which a terminal's preedit text is laid on.
     float cell_width;

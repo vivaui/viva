@@ -1238,6 +1238,7 @@ static NSString *viva_single_line_paste(NSString *value) {
     BOOL _textInputEnabled;
     BOOL _textInputMultiline;
     BOOL _textPlaced;
+    BOOL _textPointerPlacement;
     BOOL _textNavigationKeys;
     NSRect _textCaretFrame;
     BOOL _textSecure;
@@ -1468,6 +1469,7 @@ static int viva_navigation_command(SEL selector) {
         _textInputEnabled = textInput.enabled != 0;
         _textInputMultiline = textInput.multiline != 0;
         _textPlaced = textInput.placed != 0;
+        _textPointerPlacement = textInput.pointer_placement != 0;
         _textNavigationKeys = textInput.navigation_keys != 0;
         _textLayer = textInput.layer;
         _textCaretFrame = NSMakeRect(textInput.caret_x, textInput.caret_y, textInput.caret_width, textInput.caret_height);
@@ -1771,8 +1773,8 @@ static int viva_navigation_command(SEL selector) {
         if (!_textDisableIME) {
             [self.inputContext activate];
         }
-        if (_textPlaced) {
-            // The application puts the caret where the press landed, by rows.
+        if (_textPlaced || _textPointerPlacement) {
+            // The application places the caret from its painted text geometry.
             _textSelectionDragging = NO;
             return;
         }
@@ -3340,6 +3342,7 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
     _tentativeComposition = textInput.tentative_composition != 0;
     _textInputMultiline = textInput.multiline != 0;
     _textPlaced = textInput.placed != 0;
+    _textPointerPlacement = textInput.pointer_placement != 0;
     _textNavigationKeys = textInput.navigation_keys != 0;
     _textLayer = textInput.layer;
     _textCaretFrame = NSMakeRect(textInput.caret_x, textInput.caret_y, textInput.caret_width, textInput.caret_height);

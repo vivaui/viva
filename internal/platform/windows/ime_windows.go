@@ -325,7 +325,7 @@ func (state *windowState) lineExtent(line textLine, size float32, runes text.Ran
 }
 
 func (state *windowState) textPointerEvent(event platform.PointerEvent) (platform.TextEvent, bool, error) {
-	if !state.textEnabled || state.textInput.Terminal || state.textInput.Placed || state.imeComposing {
+	if !state.textEnabled || state.textInput.Terminal || state.textInput.Placed || state.textInput.PointerPlacement || state.imeComposing {
 		state.textDragging = false
 		return platform.TextEvent{}, false, nil
 	}
@@ -485,12 +485,13 @@ func (state *windowState) applyTextInputUpdateWithCancel(update platform.TextInp
 		return false, false, err
 	}
 	wasEnabled := state.textEnabled
-	// A placed/multiline editor updates its caret after every preedit. The
+	// A placed editor updates its caret after every preedit. The
 	// text event has already installed the acknowledged state before redraw;
 	// moving that same editor must not send CPS_CANCEL to the input method.
 	replaced := update.Input == nil || state.textInput.Target != update.Input.Target ||
 		state.textInput.Multiline != update.Input.Multiline || state.textInput.Secure != update.Input.Secure ||
 		state.textInput.Terminal != update.Input.Terminal || state.textInput.Placed != update.Input.Placed ||
+		state.textInput.PointerPlacement != update.Input.PointerPlacement ||
 		state.textState != update.Input.State.WithoutRedraw()
 	if replaced {
 		state.textRevision++

@@ -288,7 +288,7 @@ func sameLinuxTextSession(previous, next platform.TextInput) bool {
 		previous.Terminal == next.Terminal && previous.CopyOverride == next.CopyOverride &&
 		previous.AltSendsEscape == next.AltSendsEscape && previous.KeyReleases == next.KeyReleases &&
 		previous.DisableIME == next.DisableIME && previous.NavigationKeys == next.NavigationKeys &&
-		previous.Placed == next.Placed
+		previous.Placed == next.Placed && previous.PointerPlacement == next.PointerPlacement
 }
 
 func (state *linuxTextInput) rebuild() error {
@@ -334,14 +334,14 @@ func (state *linuxTextInput) rebuild() error {
 		return state.prefixWidth(shown, values, min(max(index-first, 0), len(values)), inputState.FontSize)
 	}
 	// The caret decides what part of a long text shows. A component that places its own
-	// text (Placed) scrolls it itself.
+	// text (Placed or PointerPlacement) scrolls it itself.
 	caretX, err := prefixWidth(caretIndex)
 	if err != nil {
 		return err
 	}
 	textWidth := state.engine.Width(shown, inputState.FontSize, inputState.Weight)
 	state.scroll = 0
-	if !inputState.Placed {
+	if !inputState.Placed && !inputState.PointerPlacement {
 		state.scroll = state.scrollFor(inputState.Width, caretX, textWidth)
 	}
 	inset := platform.TextAlignmentInset(inputState.Alignment, inputState.Width, textWidth, inputState.Terminal, inputState.Placed)
@@ -531,7 +531,7 @@ func (state *linuxTextInput) key(event platform.KeyEvent) (platform.Frame, bool,
 }
 
 func (state *linuxTextInput) pointer(event platform.PointerEvent) (platform.Frame, bool, error) {
-	if !state.enabled || state.input.Terminal || state.input.Placed || state.state.Composing {
+	if !state.enabled || state.input.Terminal || state.input.Placed || state.input.PointerPlacement || state.state.Composing {
 		state.dragging = false
 		return platform.Frame{}, false, nil
 	}

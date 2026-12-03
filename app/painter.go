@@ -527,7 +527,8 @@ func (painter *painter) placeCaret(event platform.PointerEvent, focusing bool) b
 	context, placement, _ := painter.focusedTextField()
 	ownLine := placement == nil && event.Kind == platform.PointerDown && focusing && !context.Terminal && !context.TypeAhead
 	held := event.Kind != platform.PointerDown && painter.placing // a drag of a press this method took
-	if placement == nil && !touch && !ownLine && !held || context.ReadOnly || painter.textInput == nil {
+	pointerPlacement := placement != nil || context.HideNativeOverlays && !context.Terminal && !context.TypeAhead
+	if !pointerPlacement && !touch && !ownLine && !held || context.ReadOnly || painter.textInput == nil {
 		painter.placing = false
 		return false
 	}
@@ -1644,6 +1645,7 @@ func (painter *painter) syncTextInput() platform.TextInputUpdate {
 		cellWidth, _ = painter.canvas.MonoCellSize(fontSize, input.MonoFace)
 		baseline = painter.canvas.MonoBaseline(fontSize, input.MonoFace, bounds.Height)
 	}
+	pointerPlacement := placement != nil || context.HideNativeOverlays && !context.Terminal && !context.TypeAhead
 	if context.Terminal || context.TypeAhead || placement != nil {
 		// Terminal and self-placed inputs keep the fixed origin they had before
 		// alignment existed.
@@ -1663,6 +1665,7 @@ func (painter *painter) syncTextInput() platform.TextInputUpdate {
 		CopyRectangular:    input.CopyRectangular,
 		CopyText:           painter.clipboardText,
 		HideNativeOverlays: input.HideNativeOverlays || context.HideNativeOverlays,
+		PointerPlacement:   pointerPlacement,
 		Color: platform.Color{
 			Red: float64(tint.Red), Green: float64(tint.Green),
 			Blue: float64(tint.Blue), Alpha: float64(tint.Alpha),
@@ -1684,6 +1687,7 @@ func (painter *painter) syncTextInput() platform.TextInputUpdate {
 	if !painter.textEnabled || previousEditor != nextEditor || painter.nativeText.Target != native.Target ||
 		painter.nativeText.Multiline != native.Multiline || painter.nativeText.Secure != native.Secure ||
 		painter.nativeText.Terminal != native.Terminal || painter.nativeText.Placed != native.Placed ||
+		painter.nativeText.PointerPlacement != native.PointerPlacement ||
 		painter.nativeText.DisableIME != native.DisableIME || painter.nativeText.State != native.State {
 		painter.textEpoch++
 	}
@@ -1829,7 +1833,7 @@ func samePlatformTextInput(left, right platform.TextInput) bool {
 		left.AltSendsEscape == right.AltSendsEscape && left.KeyReleases == right.KeyReleases && left.DisableIME == right.DisableIME &&
 		left.NavigationKeys == right.NavigationKeys &&
 		left.CopyOverride == right.CopyOverride && left.CopyRectangular == right.CopyRectangular &&
-		left.HideNativeOverlays == right.HideNativeOverlays &&
+		left.HideNativeOverlays == right.HideNativeOverlays && left.PointerPlacement == right.PointerPlacement &&
 		left.Placed == right.Placed && left.CaretX == right.CaretX && left.CaretY == right.CaretY &&
 		left.CaretWidth == right.CaretWidth && left.CaretHeight == right.CaretHeight &&
 		left.Color == right.Color && left.State == right.State
