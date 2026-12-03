@@ -9,7 +9,7 @@ package media
 #include <gst/app/gstappsink.h>
 #include <gst/video/video.h>
 
-static void viva_gst_abi_layout(size_t out[32]) {
+static void viva_gst_abi_layout(size_t out[33]) {
 	out[0] = sizeof(GValue);
 	out[1] = offsetof(GValue, data);
 	out[2] = sizeof(GError);
@@ -40,8 +40,9 @@ static void viva_gst_abi_layout(size_t out[32]) {
 	out[27] = offsetof(GstAppSinkCallbacks, new_preroll);
 	out[28] = offsetof(GstAppSinkCallbacks, new_sample);
 	out[29] = offsetof(GstAppSinkCallbacks, new_event);
-	out[30] = offsetof(GstAppSinkCallbacks, _gst_reserved);
-	out[31] = offsetof(GstMessage, type);
+	out[30] = offsetof(GstAppSinkCallbacks, propose_allocation);
+	out[31] = offsetof(GstAppSinkCallbacks, _gst_reserved);
+	out[32] = offsetof(GstMessage, type);
 }
 */
 import "C"
@@ -52,10 +53,10 @@ import (
 )
 
 func gstABILayoutMismatches() []string {
-	var header [32]C.size_t
+	var header [33]C.size_t
 	C.viva_gst_abi_layout(&header[0])
 
-	goLayout := [32]uintptr{
+	goLayout := [33]uintptr{
 		unsafe.Sizeof(gstValue{}),
 		unsafe.Offsetof(gstValue{}.data),
 		unsafe.Sizeof(gstError{}),
@@ -86,10 +87,11 @@ func gstABILayoutMismatches() []string {
 		unsafe.Offsetof(gstSinkCallbacks{}.preroll),
 		unsafe.Offsetof(gstSinkCallbacks{}.sample),
 		unsafe.Offsetof(gstSinkCallbacks{}.newEvent),
+		unsafe.Offsetof(gstSinkCallbacks{}.proposeAllocation),
 		unsafe.Offsetof(gstSinkCallbacks{}.reserved),
 		unsafe.Offsetof(gstMessage{}.kind),
 	}
-	names := [32]string{
+	names := [33]string{
 		"sizeof(GValue)", "GValue.data", "sizeof(GError)", "GError.message",
 		"sizeof(GstMapInfo)", "GstMapInfo.memory", "GstMapInfo.flags",
 		"GstMapInfo.data", "GstMapInfo.size", "GstMapInfo.maxsize",
@@ -101,7 +103,8 @@ func gstABILayoutMismatches() []string {
 		"GstVideoMeta.stride", "sizeof(GstAppSinkCallbacks)",
 		"GstAppSinkCallbacks.eos", "GstAppSinkCallbacks.new_preroll",
 		"GstAppSinkCallbacks.new_sample", "GstAppSinkCallbacks.new_event",
-		"GstAppSinkCallbacks._gst_reserved", "GstMessage.type",
+		"GstAppSinkCallbacks.propose_allocation", "GstAppSinkCallbacks._gst_reserved",
+		"GstMessage.type",
 	}
 	var mismatches []string
 	for i, goValue := range goLayout {

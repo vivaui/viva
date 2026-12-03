@@ -106,8 +106,8 @@ type gstVideoInfo struct {
 	stride                          [4]int32
 }
 type gstSinkCallbacks struct {
-	eos, preroll, sample, newEvent uintptr
-	reserved                       [3]uintptr
+	eos, preroll, sample, newEvent, proposeAllocation uintptr
+	reserved                                          [2]uintptr
 }
 type gstMessage struct {
 	mini [64]byte
