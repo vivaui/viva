@@ -116,6 +116,7 @@ func newIMEHarness(t testing.TB) *imeHarness {
 	harness.ime = &linuxIME{
 		app: &linuxApplication{inputMethodTried: true}, text: harness.input, router: router, context: harness.context,
 		origin: func() (int32, int32) { return harness.origin[0], harness.origin[1] },
+		getenv: func(string) string { return "" }, // tests model X11; Wayland scaling is covered separately
 	}
 	router.ime = harness.ime
 	harness.ime.router = router
