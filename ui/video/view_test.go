@@ -127,7 +127,7 @@ func TestViewClipsCover(t *testing.T) {
 
 // Before the first picture the view paints nothing and looks again soon.
 func TestViewPollsForTheFirstPicture(t *testing.T) {
-	e := &fakeEngine{state: media.Loading, w: 640, h: 360}
+	e := &fakeEngine{state: media.Loading, w: 640, h: 360, interval: time.Second / 60}
 	p := newEnginePlayer(e)
 	defer p.Close()
 	h := newHarness(t, p)
@@ -137,6 +137,47 @@ func TestViewPollsForTheFirstPicture(t *testing.T) {
 	}
 	if delay, ok := h.canvas.NextFrame(); !ok || delay != pollInterval {
 		t.Fatalf("the next look is in %v, %v; want %v", delay, ok, pollInterval)
+	}
+}
+
+func TestViewDrawsSystemMemoryPictureWithoutPolling(t *testing.T) {
+	e := newEngine(media.Picture{ID: 12, W: 2, H: 1, Pix: []byte{0, 0, 255, 255, 0, 255, 0, 255}, Stride: 8})
+	e.interval = 0
+	p := newEnginePlayer(e)
+	defer p.Close()
+	h := newHarness(t, p)
+	h.draw()
+	images := h.canvas.Images()
+	if len(images) != 1 || images[0].Texture != nil || p.bitmap.Width != 2 || len(p.bitmap.Pix) != 8 {
+		t.Fatalf("system-memory picture was not drawn: %v", images)
+	}
+	if _, ok := h.canvas.NextFrame(); ok {
+		t.Fatal("event-driven engine requested a polling frame")
+	}
+	version := p.bitmap.Version
+	e.changed = false
+	h.draw()
+	if p.bitmap.Version != version {
+		t.Fatal("unchanged picture was uploaded again")
+	}
+	// The renderer owns its copy until the next picture is drawn.
+	e.picture.Pix[0] = 10
+	if p.bitmap.Pix[0] != 0 {
+		t.Fatal("view retained the engine's mutable memory")
+	}
+}
+
+func BenchmarkSystemMemoryVideoView(b *testing.B) {
+	e := newEngine(media.Picture{ID: 12, W: 640, H: 360, Pix: make([]byte, 640*360*4), Stride: 640 * 4})
+	e.interval = 0
+	p := newEnginePlayer(e)
+	defer p.Close()
+	h := newHarness(b, p)
+	h.draw()
+	b.ReportAllocs()
+	for b.Loop() {
+		e.changed = true
+		h.draw()
 	}
 }
 

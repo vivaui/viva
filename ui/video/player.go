@@ -343,6 +343,23 @@ func (p *Player) draw(d *ui.DrawContext) {
 // drawEngine draws the engine's picture, opening its texture on the GPU.
 func (p *Player) drawEngine(d *ui.DrawContext) {
 	picture, changed, ok := p.engine.Frame()
+	if ok && picture.Handle == 0 && len(picture.Pix) != 0 {
+		if changed || p.bitmap.ID == 0 {
+			p.copyFrame(Frame{Pix: picture.Pix, Width: picture.W, Height: picture.H, Stride: picture.Stride})
+		}
+		bounds := fitRect(p.fit, d.Rect, p.bitmap.Width, p.bitmap.Height)
+		if p.fit == Cover {
+			d.Canvas.Clip(d.Rect)
+		}
+		d.Canvas.DrawBitmapShaded(p.bitmap, gfx.Rect{Width: float32(p.bitmap.Width), Height: float32(p.bitmap.Height)}, bounds, 0, 1-d.Opacity)
+		if p.fit == Cover {
+			d.Canvas.Unclip()
+		}
+		if interval := p.engine.Interval(); interval > 0 && d.Canvas.HasClock() && p.engine.Playing() {
+			d.Canvas.RequestFrameIn(frameInterval(interval, p.rate))
+		}
+		return
+	}
 	if ok && (changed || p.texture.ID != picture.ID || p.texture.Handle != picture.Handle ||
 		p.texture.Width != picture.W || p.texture.Height != picture.H) {
 		p.textureVersion++
@@ -360,6 +377,9 @@ func (p *Player) drawEngine(d *ui.DrawContext) {
 		}
 	}
 	if !d.Canvas.HasClock() {
+		return
+	}
+	if p.engine.Interval() <= 0 {
 		return
 	}
 	if state == Ended || state == Failed {

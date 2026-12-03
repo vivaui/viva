@@ -53,9 +53,25 @@ On Windows the engine shares an NT handle of a Direct3D texture, and the
 renderer opens it on its own device, the two synchronizing with a keyed
 mutex. On macOS the engine hands over a `CVPixelBuffer`'s IOSurface, and the
 renderer wraps it as a Metal texture. Either way a frame is drawn without a
-copy through memory. A build for another system, a Windows without Media
+copy through memory. An unsupported target, a Windows without Media
 Foundation, or a macOS built without cgo, returns `ErrUnsupported` from all
 three Open functions.
+
+On Linux (amd64 and arm64), the system's GStreamer 1.10 or newer plays the
+video and its sound. The libraries are loaded only when a video opens, without
+cgo or a bundled runtime. Install the GStreamer playback and app plugins
+(Base), demuxers (Good), and the codecs the application needs (for example the
+distribution's Libav plugin for H.264). Missing libraries or playback plugins
+return `ErrUnsupported`; a missing codec or damaged source is reported by
+`Err` after loading (an unavailable codec wraps `ErrUnsupported`). Playback
+uses the system's default audio output.
+
+GStreamer supplies BGRA pictures to a bounded pair of buffers; the view copies
+the latest picture into a bitmap for Vulkan or the CPU renderer. Unlike the
+Windows and macOS path, this involves CPU copies. Pictures larger than 64 MiB
+are rejected. Streaming callbacks wake the view for new pictures and state
+changes, so a paused preview has no polling timer. `OpenData` uses a temporary
+file, removed by `Close`, as on macOS.
 
 ## GIF and APNG
 

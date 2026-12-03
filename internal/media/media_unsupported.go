@@ -1,4 +1,4 @@
-//go:build !((windows && (amd64 || arm64)) || (darwin && cgo && (amd64 || arm64)))
+//go:build !(((windows || linux) && (amd64 || arm64)) || (darwin && cgo && (amd64 || arm64)))
 
 package media
 
