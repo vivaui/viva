@@ -69,12 +69,13 @@ uses the system's default audio output.
 For network sources, buffering pauses the pipeline until enough data arrives.
 Completing the buffer does not resume a player the application has paused.
 
-GStreamer supplies BGRA pictures to a bounded pair of buffers; the view copies
-the latest picture into a bitmap for Vulkan or the CPU renderer. Unlike the
-Windows and macOS path, this involves CPU copies. Pictures larger than 64 MiB
-are rejected. Streaming callbacks wake the view for new pictures and state
-changes, so a paused preview has no polling timer. `OpenData` uses a temporary
-file, removed by `Close`, as on macOS.
+GStreamer supplies opaque BGRx pictures to a bounded pair of buffers; the view
+copies the latest picture into a bitmap for Vulkan or the CPU renderer. Unlike
+the Windows and macOS path, this involves CPU copies. Pictures larger than
+64 MiB are rejected. Streaming callbacks wake the view for new pictures and
+state changes, so a paused preview has no polling timer. `OpenData` uses a
+temporary file, removed by `Close`, as on macOS. A process crash can leave this
+temporary file behind.
 
 ## GIF and APNG
 
