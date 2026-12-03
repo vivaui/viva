@@ -21,6 +21,10 @@ type FindBarSnapshot struct {
 	Find, Replacement InputSnapshot
 	// Replacing shows the replacement row.
 	Replacing bool
+	// CompactReplacement matches the replacement field to the Find field width
+	// and places its action buttons beside it, shrinking the field only when the
+	// actions need room. It applies only when Replacing.
+	CompactReplacement bool
 	// The IDs of the bar's buttons. A zero ID leaves its button out.
 	PreviousID, NextID, CloseID                 gfx.ID
 	MatchCaseID, WholeWordID, RegexpID          gfx.ID
@@ -194,36 +198,100 @@ func PaintFindBar(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, snapshot
 
 	if snapshot.Replacing {
 		y += row + findBarRowGap
-		right := bounds.X + bounds.Width - findBarPadding
-		buttons := [...]struct {
-			id   gfx.ID
-			text string
-			name string
-		}{
-			{snapshot.ReplaceAllID, snapshot.ReplaceAllText, snapshot.Labels.ReplaceAll},
-			{snapshot.ReplaceOneID, snapshot.ReplaceOneText, snapshot.Labels.ReplaceOne},
+		if snapshot.CompactReplacement {
+			layout.Replacement = paintCompactFindBarReplacement(canvas, theme, bounds, left, y, row, layout.Find.Width, snapshot)
+		} else {
+			right := bounds.X + bounds.Width - findBarPadding
+			buttons := [...]struct {
+				id   gfx.ID
+				text string
+				name string
+			}{
+				{snapshot.ReplaceAllID, snapshot.ReplaceAllText, snapshot.Labels.ReplaceAll},
+				{snapshot.ReplaceOneID, snapshot.ReplaceOneText, snapshot.Labels.ReplaceOne},
+			}
+			for _, entry := range buttons {
+				if entry.id.IsZero() {
+					continue
+				}
+				caption := entry.text
+				if caption == "" {
+					caption = entry.name
+				}
+				button := BeginButton(canvas, theme, entry.id, gfx.Rect{X: right, Y: y, Height: row}).XSmall().SizeToFit(caption)
+				button.bounds.X = right - button.bounds.Width
+				button.bounds.Y = y + (row-button.bounds.Height)/2
+				if snapshot.Disabled {
+					button = button.Disabled()
+				}
+				button.Outline(caption)
+				right -= button.bounds.Width + findBarGap
+			}
+			layout.Replacement = gfx.Rect{X: left, Y: y, Width: max(right-left+findBarGap, 0), Height: row}
+			PaintInput(canvas, theme, layout.Replacement, snapshot.Replacement)
 		}
-		for _, entry := range buttons {
-			if entry.id.IsZero() {
-				continue
-			}
-			caption := entry.text
-			if caption == "" {
-				caption = entry.name
-			}
-			button := BeginButton(canvas, theme, entry.id, gfx.Rect{X: right, Y: y, Height: row}).XSmall().SizeToFit(caption)
-			button.bounds.X = right - button.bounds.Width
-			button.bounds.Y = y + (row-button.bounds.Height)/2
-			if snapshot.Disabled {
-				button = button.Disabled()
-			}
-			button.Outline(caption)
-			right -= button.bounds.Width + findBarGap
-		}
-		layout.Replacement = gfx.Rect{X: left, Y: y, Width: max(right-left+findBarGap, 0), Height: row}
-		PaintInput(canvas, theme, layout.Replacement, snapshot.Replacement)
 	}
 	return layout
+}
+
+// paintCompactFindBarReplacement matches the Find field width when the declared
+// actions leave room, placing them immediately after it and shrinking the field
+// only as much as a narrow bar requires.
+func paintCompactFindBarReplacement(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, left, y, row, findWidth float32, snapshot FindBarSnapshot) gfx.Rect {
+	buttons := [...]struct {
+		id   gfx.ID
+		text string
+		name string
+	}{
+		{snapshot.ReplaceOneID, snapshot.ReplaceOneText, snapshot.Labels.ReplaceOne},
+		{snapshot.ReplaceAllID, snapshot.ReplaceAllText, snapshot.Labels.ReplaceAll},
+	}
+	var measured [len(buttons)]Button
+	var captions [len(buttons)]string
+	buttonCount := 0
+	totalButtonWidth := float32(0)
+	for i, entry := range buttons {
+		if entry.id.IsZero() {
+			continue
+		}
+		caption := entry.text
+		if caption == "" {
+			caption = entry.name
+		}
+		captions[i] = caption
+		measured[i] = BeginButton(canvas, theme, entry.id, gfx.Rect{Y: y, Height: row}).XSmall().SizeToFit(caption)
+		totalButtonWidth += measured[i].bounds.Width
+		buttonCount++
+	}
+
+	right := bounds.X + bounds.Width - findBarPadding
+	gapWidth := float32(buttonCount) * findBarGap
+	fieldWidth := min(findWidth, max(right-left-totalButtonWidth-gapWidth, 0))
+	buttonWidthScale := float32(1)
+	availableButtonWidth := max(right-left-fieldWidth-gapWidth, 0)
+	if totalButtonWidth > availableButtonWidth && totalButtonWidth > 0 {
+		buttonWidthScale = availableButtonWidth / totalButtonWidth
+	}
+	field := gfx.Rect{X: left, Y: y, Width: fieldWidth, Height: row}
+	PaintInput(canvas, theme, field, snapshot.Replacement)
+
+	x := left + fieldWidth
+	for i, entry := range buttons {
+		if entry.id.IsZero() {
+			continue
+		}
+		x += findBarGap
+		button := measured[i]
+		button.bounds.Width *= buttonWidthScale
+		button.bounds.X = x
+		button.bounds.Y = y + (row-button.bounds.Height)/2
+		if snapshot.Disabled {
+			button = button.Disabled()
+		}
+		button.Outline(captions[i])
+		x += button.bounds.Width
+	}
+	return field
 }
 
 // paintFindBarToggle paints one option toggle: its caption in the fixed-pitch

@@ -97,6 +97,193 @@ func TestFindBarFieldTakesWhatTheButtonsLeaveAndTheStatusGivesWayFirst(t *testin
 	}
 }
 
+func TestFindBarDefaultReplacementLayout(t *testing.T) {
+	theme := gfx.LightTheme()
+	bounds := gfx.Rect{X: 20, Y: 30, Width: 480}
+	var canvas gfx.Canvas
+	layout := PaintFindBar(&canvas, theme, bounds, findBarFixture(true))
+	if layout.Replacement.Width <= bounds.Width/2 {
+		t.Fatalf("default replacement field is %v wide, want it to keep the existing full row", layout.Replacement.Width)
+	}
+	hits := hitsByID(&canvas)
+	replaceAll := hits[gfx.Item(11)]
+	if right, want := replaceAll.Bounds.X+replaceAll.Bounds.Width, bounds.X+bounds.Width-findBarPadding; right != want {
+		t.Fatalf("default Replace All right edge %v, want existing bar edge %v", right, want)
+	}
+}
+
+func TestFindBarCompactReplacementFieldMatchesFindFieldAndKeepsActionsAdjacent(t *testing.T) {
+	theme := gfx.LightTheme()
+	bounds := gfx.Rect{X: 20, Y: 30, Width: 480}
+	snapshot := findBarFixture(true)
+	snapshot.CompactReplacement = true
+	var canvas gfx.Canvas
+	layout := PaintFindBar(&canvas, theme, bounds, snapshot)
+	if width, want := layout.Replacement.Width, layout.Find.Width; width != want {
+		t.Fatalf("compact replacement field width = %v, want the Find field width (%v)", width, want)
+	}
+	hits := hitsByID(&canvas)
+	one, all := hits[gfx.Item(10)].Bounds, hits[gfx.Item(11)].Bounds
+	if gap := one.X - (layout.Replacement.X + layout.Replacement.Width); gap < findBarGap-0.01 || gap > findBarGap+0.01 {
+		t.Fatalf("Replace starts %v after the field, want gap %v", gap, findBarGap)
+	}
+	if gap := all.X - (one.X + one.Width); gap < findBarGap-0.01 || gap > findBarGap+0.01 {
+		t.Fatalf("Replace All starts %v after Replace, want gap %v", gap, findBarGap)
+	}
+}
+
+func TestFindBarCompactReplacementShrinksForLocalizedActionsAndNarrowBars(t *testing.T) {
+	theme := gfx.LightTheme()
+	bounds := gfx.Rect{X: 20, Y: 30, Width: 240}
+	snapshot := findBarFixture(true)
+	snapshot.ReplaceOneText, snapshot.ReplaceAllText = "替换", "全部替换"
+	snapshot.CompactReplacement = true
+	var canvas gfx.Canvas
+	layout := PaintFindBar(&canvas, theme, bounds, snapshot)
+	if layout.Replacement.Width <= 0 || layout.Replacement.Width > layout.Find.Width {
+		t.Fatalf("narrow localized replacement field width = %v, want a positive width no wider than Find (%v)", layout.Replacement.Width, layout.Find.Width)
+	}
+	hits := hitsByID(&canvas)
+	one, all := hits[gfx.Item(10)].Bounds, hits[gfx.Item(11)].Bounds
+	for id, rect := range map[gfx.ID]gfx.Rect{gfx.Item(2): layout.Replacement, gfx.Item(10): one, gfx.Item(11): all} {
+		if rect.X < layout.Bounds.X || rect.X+rect.Width > layout.Bounds.X+layout.Bounds.Width+0.01 {
+			t.Errorf("%v at %+v leaves compact bar %+v", id, rect, layout.Bounds)
+		}
+	}
+	if one.X < layout.Replacement.X+layout.Replacement.Width || all.X < one.X+one.Width {
+		t.Fatalf("localized compact controls overlap: field %+v, Replace %+v, Replace All %+v", layout.Replacement, one, all)
+	}
+}
+
+func TestFindBarCompactReplacementKeepsLongActionCaptionsInsideTheBar(t *testing.T) {
+	theme := gfx.LightTheme()
+	bounds := gfx.Rect{X: 20, Y: 30, Width: 240}
+	snapshot := findBarFixture(true)
+	snapshot.ReplaceOneText = "一个非常非常非常非常非常非常非常非常非常非常非常非常长的替换按钮"
+	snapshot.ReplaceAllText = "全部"
+	snapshot.CompactReplacement = true
+	var canvas gfx.Canvas
+	layout := PaintFindBar(&canvas, theme, bounds, snapshot)
+
+	hits := hitsByID(&canvas)
+	for _, id := range []gfx.ID{gfx.Item(10), gfx.Item(11)} {
+		hit, ok := hits[id]
+		if !ok {
+			t.Fatalf("compact action %v has no hit", id)
+		}
+		rect := hit.Bounds
+		if rect.X < layout.Bounds.X || rect.X+rect.Width > layout.Bounds.X+layout.Bounds.Width+0.01 {
+			t.Errorf("%v at %+v leaves compact bar %+v", id, rect, layout.Bounds)
+		}
+	}
+	one, all := hits[gfx.Item(10)].Bounds, hits[gfx.Item(11)].Bounds
+	if one.X < layout.Replacement.X+layout.Replacement.Width || all.X < one.X+one.Width {
+		t.Fatalf("long-caption compact controls overlap: field %+v, Replace %+v, Replace All %+v", layout.Replacement, one, all)
+	}
+}
+
+func TestFindBarCompactReplacementLeavesOutMissingActionIDs(t *testing.T) {
+	theme := gfx.LightTheme()
+	for _, test := range []struct {
+		name                   string
+		replaceOne, replaceAll bool
+	}{
+		{name: "one action", replaceOne: true},
+		{name: "no actions"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			snapshot := findBarFixture(true)
+			if !test.replaceOne {
+				snapshot.ReplaceOneID = gfx.ID{}
+			}
+			if !test.replaceAll {
+				snapshot.ReplaceAllID = gfx.ID{}
+			}
+			snapshot.CompactReplacement = true
+			var canvas gfx.Canvas
+			layout := PaintFindBar(&canvas, theme, gfx.Rect{Width: 480}, snapshot)
+			hits := hitsByID(&canvas)
+			if _, ok := hits[gfx.Item(10)]; ok != test.replaceOne {
+				t.Errorf("Replace hit present = %v, want %v", ok, test.replaceOne)
+			}
+			if _, ok := hits[gfx.Item(11)]; ok != test.replaceAll {
+				t.Errorf("Replace All hit present = %v, want %v", ok, test.replaceAll)
+			}
+			if layout.Replacement.Width != layout.Find.Width {
+				t.Errorf("replacement field width = %v, want Find width %v", layout.Replacement.Width, layout.Find.Width)
+			}
+		})
+	}
+}
+
+func TestFindBarCompactReplacementOnlyAppliesWhenReplacing(t *testing.T) {
+	snapshot := findBarFixture(false)
+	snapshot.CompactReplacement = true
+	var canvas gfx.Canvas
+	layout := PaintFindBar(&canvas, gfx.LightTheme(), gfx.Rect{Width: 480}, snapshot)
+	if layout.Replacement != (gfx.Rect{}) {
+		t.Fatalf("non-replacing compact bar has a replacement field: %+v", layout.Replacement)
+	}
+	if _, ok := hitsByID(&canvas)[gfx.Item(2)]; ok {
+		t.Fatal("non-replacing compact bar declares the replacement input")
+	}
+}
+
+func TestFindBarCompactReplacementKeepsDisabledActionsDisabled(t *testing.T) {
+	snapshot := findBarFixture(true)
+	snapshot.Disabled = true
+	snapshot.CompactReplacement = true
+	var canvas gfx.Canvas
+	PaintFindBar(&canvas, gfx.LightTheme(), gfx.Rect{Width: 480}, snapshot)
+	hits := hitsByID(&canvas)
+	for _, id := range []gfx.ID{gfx.Item(10), gfx.Item(11)} {
+		if !hits[id].Disabled {
+			t.Errorf("%v accepts a click though there is nothing to replace", id)
+		}
+	}
+}
+
+func TestFindBarCompactReplacementSteadyPaintAllocatesNothing(t *testing.T) {
+	theme := gfx.LightTheme()
+	snapshot := findBarFixture(true)
+	snapshot.CompactReplacement = true
+	var canvas gfx.Canvas
+	paint := func() {
+		canvas.Reset()
+		PaintFindBar(&canvas, theme, gfx.Rect{Width: 480}, snapshot)
+	}
+	paint()
+	if allocations := testing.AllocsPerRun(100, paint); allocations != 0 {
+		t.Fatalf("steady compact find bar allocations: %g", allocations)
+	}
+}
+
+func BenchmarkFindBarPaint(b *testing.B) {
+	theme := gfx.LightTheme()
+	findOnly := findBarFixture(false)
+	defaultReplace := findBarFixture(true)
+	compactReplace := defaultReplace
+	compactReplace.CompactReplacement = true
+	for _, test := range [...]struct {
+		name     string
+		snapshot FindBarSnapshot
+	}{
+		{name: "find_only", snapshot: findOnly},
+		{name: "replace_default", snapshot: defaultReplace},
+		{name: "replace_compact", snapshot: compactReplace},
+	} {
+		b.Run(test.name, func(b *testing.B) {
+			var canvas gfx.Canvas
+			bounds := gfx.Rect{Width: 480}
+			b.ReportAllocs()
+			for range b.N {
+				canvas.Reset()
+				PaintFindBar(&canvas, theme, bounds, test.snapshot)
+			}
+		})
+	}
+}
+
 func TestFindBarOptionsAreCheckedStatesAndNamed(t *testing.T) {
 	theme := gfx.LightTheme()
 	snapshot := findBarFixture(false)
