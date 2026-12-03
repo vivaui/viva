@@ -14,7 +14,7 @@ func TestNativeDockReopenUsesWindowHandler(t *testing.T) {
 	executable := filepath.Join(t.TempDir(), "dock-reopen")
 	command := exec.Command("xcrun", "clang", "-fno-objc-arc", "-Werror",
 		"-Wno-deprecated-declarations", "testdata/dock_reopen.m", "-o", executable,
-		"-framework", "Cocoa", "-framework", "CoreText", "-framework", "Metal", "-framework", "QuartzCore")
+		"-framework", "Cocoa", "-framework", "CoreText", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "IOSurface")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("compile native Dock reopen test: %v\n%s", err, output)
 	}
