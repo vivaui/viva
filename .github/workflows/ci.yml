@@ -338,7 +338,7 @@ jobs:
       - name: Native AppKit notification focus and click
         working-directory: internal/platform/darwin
         run: |
-          xcrun clang -fno-objc-arc -Werror -Wno-deprecated-declarations testdata/window_notification.m -o "$RUNNER_TEMP/window-notification" -framework Cocoa -framework CoreText -framework Metal -framework QuartzCore
+          xcrun clang -fno-objc-arc -Werror -Wno-deprecated-declarations testdata/window_notification.m -o "$RUNNER_TEMP/window-notification" -framework Cocoa -framework CoreText -framework Metal -framework QuartzCore -framework IOSurface
           "$RUNNER_TEMP/window-notification"
       # A package with no darwin file compiles to the same source on every
       # operating system, so the lint job's `go vet ./...` already covers it;

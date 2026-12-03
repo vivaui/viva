@@ -19,6 +19,7 @@ void vivaPointerEvent(uintptr_t handle, void *view, int kind, int button, int mo
 }
 void vivaViewResized(uintptr_t handle, void *view, double width, double height, double scale, int live) {}
 void vivaRedrawRequested(uintptr_t handle, void *view) {}
+void vivaCPUSurfaceLost(uintptr_t handle, void *view) {}
 // viva_test_keyboard_event builds a real key event, so characters re-applied
 // with modifiers are resolved by the active layout and key code.
 static NSEvent *viva_test_keyboard_event(unsigned short key_code, CGEventFlags flags) {
