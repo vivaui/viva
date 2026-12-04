@@ -407,6 +407,11 @@ func (field *Field) Snapshot(f *Frame, ID gfx.ID, Label, placeholder string) Inp
 	field.changed = value != field.seen
 	field.seen = value
 	focused := f.Surface != nil && f.Surface.Focused() == ID
+	if !focused {
+		// Discard the blink phase, not the field state. The next time this
+		// field takes the keyboard its caret should start lit.
+		field.blink.Rest()
+	}
 	selection := editor.Selection()
 	snapshot := InputSnapshot{
 		ID: ID, Label: Label, Value: value, Placeholder: placeholder, Secure: field.Secure, Invalid: field.Invalid, Warning: field.Warning, Disabled: field.Disabled, ReadOnly: field.ReadOnly, Hint: field.Hint,

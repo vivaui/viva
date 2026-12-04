@@ -4,6 +4,7 @@ package base
 
 import (
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -65,6 +66,92 @@ func TestFieldsTakeTypedTextThroughTheDriver(t *testing.T) {
 	name.SetText("Grace")
 	if name.Text() != "Grace" {
 		t.Errorf("SetText gave %q", name.Text())
+	}
+}
+
+// Leaving a self-painted field in its dark phase must not carry that phase
+// back when the same editor and caret position regain the keyboard.
+func TestFieldCaretRestartsWhenFocusReturns(t *testing.T) {
+	var password, code Field
+	password.Secure = true
+	password.SetText("secret")
+	var view View
+	passwordID, codeID := tree.ID(page, "password"), tree.ID(page, "code")
+	config := app.Config{
+		Tree: &tree, Title: "form", Width: 300, Height: 120,
+		Paint: func(surface *gfx.Canvas, size gfx.Size) {
+			view.Draw(surface, gfx.LightTheme(), gfx.Rect{Width: size.Width, Height: size.Height}, func(f *Frame) {
+				f.Column().Fill().Pad(12).Gap(8).Children(func() {
+					f.Field(&password, passwordID, "Password", "")
+					f.Field(&code, codeID, "Code", "")
+				})
+			})
+		},
+		TextInput: Fields(&password, &code),
+	}
+	var canvas gfx.Canvas
+	driver, err := app.NewDriver(config, &canvas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+
+	var bounds gfx.Rect
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.ID == passwordID {
+			bounds = hit.Bounds
+			break
+		}
+	}
+	if bounds.Width == 0 {
+		t.Fatal("password field is not on screen")
+	}
+	if err := driver.Click(bounds.X+bounds.Width/2, bounds.Y+bounds.Height/2); err != nil {
+		t.Fatal(err)
+	}
+	passwordCaret := func() bool {
+		for _, p := range driver.Snapshot().Primitives {
+			if p.Bounds.Width == 1 && p.Bounds.Height > 1 &&
+				p.Bounds.Y > bounds.Y && p.Bounds.Y+p.Bounds.Height < bounds.Y+bounds.Height {
+				return true
+			}
+		}
+		return false
+	}
+	if !passwordCaret() {
+		t.Fatal("the initially focused field has no caret")
+	}
+	advance := func(d time.Duration) {
+		t.Helper()
+		if err := driver.Advance(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	advance(CaretBlinkHalf + time.Millisecond)
+	if passwordCaret() {
+		t.Fatal("the caret did not enter its dark phase")
+	}
+	if err := driver.Key(gfx.KeyTab, 0); err != nil {
+		t.Fatal(err)
+	}
+	if canvas.Focused() != codeID || passwordCaret() {
+		t.Fatal("Tab did not move the caret to the code field")
+	}
+	if err := driver.Key(gfx.KeyTab, gfx.ModifierShift); err != nil {
+		t.Fatal(err)
+	}
+	if canvas.Focused() != passwordID {
+		t.Fatal("Shift-Tab did not refocus the password field")
+	}
+	if !passwordCaret() {
+		t.Fatal("the caret stayed dark on refocus")
+	}
+	if password.Text() != "secret" || password.ensure().Caret() != len("secret") {
+		t.Fatal("refocusing changed the password or caret position")
+	}
+	advance(CaretBlinkHalf + time.Millisecond)
+	if passwordCaret() {
+		t.Fatal("the refocused caret did not resume blinking")
 	}
 }
 
