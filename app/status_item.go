@@ -128,10 +128,28 @@ func (item *StatusItem) SetIcon(icon StatusIcon) error {
 	return item.control.SetIcon(icon)
 }
 
+// statusTitleControl is the optional part of StatusItemControl used by hosts
+// that can show text beside the status icon, such as the macOS menu bar.
+type statusTitleControl interface {
+	SetTitle(string)
+}
+
 // SetTooltip replaces the text shown while the pointer rests on the icon.
 func (item *StatusItem) SetTooltip(tooltip string) {
 	if item != nil && !item.removed.Load() {
 		item.control.SetTooltip(tooltip)
+	}
+}
+
+// SetTitle sets short text beside the status icon on hosts that support it
+// (such as the macOS menu bar). An empty string clears the text and restores
+// the square icon width. Hosts without status text ignore it.
+func (item *StatusItem) SetTitle(title string) {
+	if item == nil || item.removed.Load() {
+		return
+	}
+	if control, ok := item.control.(statusTitleControl); ok {
+		control.SetTitle(title)
 	}
 }
 

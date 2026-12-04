@@ -80,6 +80,15 @@ func (item *nativeStatusItem) SetTooltip(tooltip string) {
 	C.viva_status_item_set_tooltip(item.token, text)
 }
 
+func (item *nativeStatusItem) SetTitle(title string) {
+	if item.removed.Load() {
+		return
+	}
+	text := C.CString(title)
+	defer C.free(unsafe.Pointer(text))
+	C.viva_status_item_set_title(item.token, text)
+}
+
 // Remove posts the removal to the event loop, so it may be called anywhere.
 func (item *nativeStatusItem) Remove() {
 	if !item.removed.Swap(true) {
