@@ -48,8 +48,8 @@ func PaintSonner(canvas *gfx.Canvas, theme gfx.Theme, viewport gfx.Rect, toasts 
 		if toast.Snapshot.Limited {
 			continue
 		}
-		var scratch overlayLines
-		geometry, _ := toastMeasure(canvas, theme, viewport, toast.Snapshot, sonnerToastOptions(options, toast, 0), &scratch)
+		var scratch toastLines
+		geometry := toastMeasure(canvas, theme, viewport, toast.Snapshot, sonnerToastOptions(options, toast, 0), &scratch)
 		stackWidth = max(stackWidth, geometry.width)
 	}
 	var stack SonnerLayout
@@ -64,7 +64,7 @@ func PaintSonner(canvas *gfx.Canvas, theme gfx.Theme, viewport gfx.Rect, toasts 
 		toastOptions.width = stackWidth
 		if options.Expanded && !snapshot.Limited {
 			// The toast sits after the ones in front of it, each with its own
-			// wrapped text at the stack's width.
+			// wrapped title and description at the stack's width.
 			reach := sonnerReach(canvas, theme, viewport, toasts, options, index, stackWidth)
 			if top {
 				snapshot.OffsetY += reach

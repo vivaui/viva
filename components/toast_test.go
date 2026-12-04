@@ -2,6 +2,7 @@ package components
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -103,6 +104,277 @@ func TestToastIconAndCloseStayOnTheTitleLineWhenThereIsADescription(t *testing.T
 	}
 }
 
+// longToastTitle is a message wider than a whole toast, of the kind an
+// application shows after an import: it was cut in the middle of a letter, with
+// no ellipsis, when the title took one line.
+const longToastTitle = "Imported into the library: 12 lines from the shared configuration file"
+
+// toastTitleTexts is the title lines a toast painted, top to bottom: the text
+// labels in the body's column that are set in the title's weight.
+func toastTitleTexts(canvas *gfx.Canvas, layout ToastLayout) []gfx.Text {
+	var lines []gfx.Text
+	for _, text := range canvas.Texts() {
+		if text.Style.Weight == gfx.WeightMedium && text.Bounds.X == layout.Body.X {
+			lines = append(lines, text)
+		}
+	}
+	return lines
+}
+
+// requireTitleFitsBody fails when a title line is wider than the label it is
+// drawn in, which the platform would cut in the middle of a character.
+func requireTitleFitsBody(t *testing.T, name string, canvas *gfx.Canvas, layout ToastLayout) []gfx.Text {
+	t.Helper()
+	lines := toastTitleTexts(canvas, layout)
+	for _, line := range lines {
+		if width := canvas.TextWidthWeight(line.Value, line.Style.Size, line.Style.Weight); width > layout.Body.Width {
+			t.Errorf("%s: title line %q is %v wide in a body %v wide", name, line.Value, width, layout.Body.Width)
+		}
+		if line.Bounds.Width != layout.Body.Width {
+			t.Errorf("%s: title line %q is drawn in %v, not the body's %v", name, line.Value, line.Bounds.Width, layout.Body.Width)
+		}
+	}
+	return lines
+}
+
+// A title wider than the body wraps as a description does, instead of being cut
+// in the middle of a character, and the toast grows by the lines it gains.
+func TestToastLongTitleWrapsInsideTheBodyAndTheToastGrows(t *testing.T) {
+	var canvas gfx.Canvas
+	theme := gfx.LightTheme()
+	viewport := gfx.Rect{Width: 1000, Height: 700}
+	line := overlayLineHeight(theme.Metrics)
+	if width := canvas.TextWidthWeight(longToastTitle, theme.Metrics.FontSizeM, gfx.WeightMedium); width <= toastMaxWidth {
+		t.Fatalf("the title is %v wide, no wider than a toast: the test would prove nothing", width)
+	}
+	options := ToastOptions{Layer: 3, DismissID: gfx.Item(1)}
+
+	short := PaintToast(&canvas, theme, viewport, ToastSnapshot{Title: "Saved", Type: ToastSuccess}, options)
+	if lines := requireTitleFitsBody(t, "short", &canvas, short); len(lines) != 1 {
+		t.Fatalf("a short title painted %d lines", len(lines))
+	}
+	// A short title stays the compact one-line bar it was.
+	if want := 2*toastPaddingY + line; short.Bounds.Height != want {
+		t.Fatalf("short toast is %v high, want %v", short.Bounds.Height, want)
+	}
+
+	canvas.Reset()
+	long := PaintToast(&canvas, theme, viewport, ToastSnapshot{Title: longToastTitle, Type: ToastSuccess}, options)
+	lines := requireTitleFitsBody(t, "long", &canvas, long)
+	if len(lines) < 2 {
+		t.Fatalf("the long title painted %d lines, want it wrapped", len(lines))
+	}
+	if long.Bounds.Width != toastMaxWidth {
+		t.Fatalf("a title wider than a toast makes it %v wide, want the maximum %v", long.Bounds.Width, toastMaxWidth)
+	}
+	if want := 2*toastPaddingY + float32(len(lines))*line; long.Bounds.Height != want {
+		t.Fatalf("long toast is %v high with %d title lines, want %v", long.Bounds.Height, len(lines), want)
+	}
+	// It grows up from the same bottom edge, and nothing is dropped or added to the text.
+	if long.Bounds.Y+long.Bounds.Height != short.Bounds.Y+short.Bounds.Height {
+		t.Fatalf("short %+v, long %+v: want the bottom edge kept", short.Bounds, long.Bounds)
+	}
+	var joined []string
+	for index, text := range lines {
+		joined = append(joined, strings.TrimSpace(text.Value))
+		if want := long.Body.Y + float32(index)*line; text.Bounds.Y != want || text.Bounds.Height != line {
+			t.Errorf("title line %d is at %v..%v, want %v high from %v", index, text.Bounds.Y, text.Bounds.Height, line, want)
+		}
+	}
+	if got := strings.Join(joined, " "); got != longToastTitle {
+		t.Fatalf("wrapped title reads %q, want %q", got, longToastTitle)
+	}
+	if long.Body.Y < long.Bounds.Y+toastPaddingY || long.Body.Y+long.Body.Height > long.Bounds.Y+long.Bounds.Height-toastPaddingY {
+		t.Fatalf("body %+v is outside the toast %+v", long.Body, long.Bounds)
+	}
+}
+
+// The description goes under the last line of a wrapped title, and the icon and
+// the close button stay on the first line, as they do beside a one-line title.
+func TestToastWrappedTitleKeepsTheDescriptionBelowAndIconAndCloseOnTheFirstLine(t *testing.T) {
+	var canvas gfx.Canvas
+	theme := gfx.LightTheme()
+	metrics := theme.Metrics
+	viewport := gfx.Rect{Width: 1000, Height: 700}
+	title, line := longToastTitle, overlayLineHeight(metrics)
+	layout := PaintToast(&canvas, theme, viewport, ToastSnapshot{Title: title, Description: "Nothing else changed.", Type: ToastInfo}, ToastOptions{Layer: 3, DismissID: gfx.Item(1)})
+	lines := requireTitleFitsBody(t, "described", &canvas, layout)
+	if len(lines) < 2 {
+		t.Fatalf("the title painted %d lines", len(lines))
+	}
+	var description gfx.Text
+	for _, text := range canvas.Texts() {
+		if text.Style.Weight == gfx.WeightRegular && text.Style.Size == metrics.FontSizeS {
+			description = text
+		}
+	}
+	if description.Value != "Nothing else changed." {
+		t.Fatalf("description line = %q", description.Value)
+	}
+	titleBottom := layout.Body.Y + float32(len(lines))*line
+	if description.Bounds.Y != titleBottom+toastTextGap {
+		t.Errorf("description starts at %v, want %v under the last title line", description.Bounds.Y, titleBottom+toastTextGap)
+	}
+	if want := 2*toastPaddingY + float32(len(lines))*line + toastTextGap + toastDescriptionLineHeight(metrics); layout.Bounds.Height != want {
+		t.Errorf("toast is %v high, want %v", layout.Bounds.Height, want)
+	}
+	firstLine := layout.Body.Y + line/2
+	for name, rect := range map[string]gfx.Rect{"icon": layout.Icon, "close": layout.Close} {
+		if center := rect.Y + rect.Height/2; center != firstLine {
+			t.Errorf("%s %+v is centered at %v, not on the first title line's %v", name, rect, center, firstLine)
+		}
+	}
+}
+
+// A title wraps at the body whatever the toast carries beside it, or however
+// narrow the window leaves it.
+func TestToastTitleNeverOverflowsItsLabelWhateverSitsBesideIt(t *testing.T) {
+	theme := gfx.LightTheme()
+	for _, test := range []struct {
+		name     string
+		viewport gfx.Rect
+		kind     ToastType
+		options  ToastOptions
+	}{
+		{"close", gfx.Rect{Width: 1000, Height: 700}, ToastDefault, ToastOptions{DismissID: gfx.Item(1)}},
+		{"no close", gfx.Rect{Width: 1000, Height: 700}, ToastDefault, ToastOptions{}},
+		{"icon and close", gfx.Rect{Width: 1000, Height: 700}, ToastSuccess, ToastOptions{DismissID: gfx.Item(1)}},
+		{"icon, action and close", gfx.Rect{Width: 1000, Height: 700}, ToastWarning, ToastOptions{DismissID: gfx.Item(1), ActionID: gfx.Item(2), ActionLabel: "Open library"}},
+		{"icon and action, no close", gfx.Rect{Width: 1000, Height: 700}, ToastError, ToastOptions{ActionID: gfx.Item(2), ActionLabel: "Undo"}},
+		{"narrow window", gfx.Rect{Width: 220, Height: 700}, ToastSuccess, ToastOptions{DismissID: gfx.Item(1)}},
+		{"top right", gfx.Rect{X: 40, Y: 30, Width: 1000, Height: 700}, ToastInfo, ToastOptions{DismissID: gfx.Item(1), Position: ToastTopRight}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var canvas gfx.Canvas
+			options := test.options
+			options.Layer = 3
+			layout := PaintToast(&canvas, theme, test.viewport, ToastSnapshot{Title: longToastTitle, Type: test.kind}, options)
+			lines := requireTitleFitsBody(t, test.name, &canvas, layout)
+			if len(lines) < 2 {
+				t.Fatalf("the title painted %d lines", len(lines))
+			}
+			if got := ToastHeight(&canvas, theme, test.viewport, ToastSnapshot{Title: longToastTitle, Type: test.kind}, options); got != layout.Bounds.Height {
+				t.Errorf("ToastHeight = %v, the painted toast is %v high", got, layout.Bounds.Height)
+			}
+			if layout.Bounds.X < test.viewport.X || layout.Bounds.X+layout.Bounds.Width > test.viewport.X+test.viewport.Width {
+				t.Errorf("toast %+v is outside the viewport %+v", layout.Bounds, test.viewport)
+			}
+		})
+	}
+}
+
+// A title that needs more than the wrapping allows ends in an ellipsis, as a
+// description does, and the toast is as high as the lines it paints.
+func TestToastEndlessTitleIsCutToTheLineLimitWithAnEllipsis(t *testing.T) {
+	var canvas gfx.Canvas
+	theme := gfx.LightTheme()
+	viewport := gfx.Rect{Width: 1000, Height: 700}
+	title := strings.Repeat(longToastTitle+" ", 12)
+	layout := PaintToast(&canvas, theme, viewport, ToastSnapshot{Title: title}, ToastOptions{Layer: 3, DismissID: gfx.Item(1)})
+	lines := requireTitleFitsBody(t, "endless", &canvas, layout)
+	if len(lines) != overlayMaxLines || !strings.HasSuffix(lines[len(lines)-1].Value, "…") {
+		t.Fatalf("an endless title painted %d lines, the last %q", len(lines), lines[len(lines)-1].Value)
+	}
+	if want := 2*toastPaddingY + float32(overlayMaxLines)*overlayLineHeight(theme.Metrics); layout.Bounds.Height != want {
+		t.Fatalf("toast is %v high, want %v", layout.Bounds.Height, want)
+	}
+}
+
+// An empty title keeps its line: the description stays where it was, below it.
+func TestToastEmptyTitleKeepsItsLine(t *testing.T) {
+	var canvas gfx.Canvas
+	theme := gfx.LightTheme()
+	layout := PaintToast(&canvas, theme, gfx.Rect{Width: 1000, Height: 700}, ToastSnapshot{Description: "Only a description."}, ToastOptions{Layer: 3, DismissID: gfx.Item(1)})
+	if want := 2*toastPaddingY + overlayLineHeight(theme.Metrics) + toastTextGap + toastDescriptionLineHeight(theme.Metrics); layout.Bounds.Height != want {
+		t.Fatalf("toast is %v high, want %v", layout.Bounds.Height, want)
+	}
+}
+
+// A stack hands every card one width, and each card wraps its own title at that
+// width: a card with a short title is still a one-line bar, and a card behind a
+// tall one sits after the whole of it.
+func TestSonnerStackWrapsTitlesAtTheSharedWidthAndStacksTheirHeights(t *testing.T) {
+	theme := gfx.LightTheme()
+	line := overlayLineHeight(theme.Metrics)
+	viewport := gfx.Rect{Width: 1000, Height: 700}
+	toasts := []SonnerToast{
+		{Snapshot: ToastSnapshot{Title: "Saved", Type: ToastSuccess}, DismissID: gfx.Item(1)},
+		{Snapshot: ToastSnapshot{Title: longToastTitle, Type: ToastInfo}, DismissID: gfx.Item(2)},
+		{Snapshot: ToastSnapshot{Title: "Synced"}, DismissID: gfx.Item(3)},
+	}
+	var canvas gfx.Canvas
+	expanded := PaintSonner(&canvas, theme, viewport, toasts, SonnerOptions{Layer: 20, Expanded: true})
+	if expanded.Painted != 3 {
+		t.Fatalf("painted = %d", expanded.Painted)
+	}
+	// The one long title is what the other cards are measured against: they take
+	// its width, and none of the titles is wider than the label it is drawn in.
+	titleLines := map[string]int{}
+	for _, text := range canvas.Texts() {
+		if text.Style.Weight != gfx.WeightMedium || text.Value == "" {
+			continue
+		}
+		if width := canvas.TextWidthWeight(text.Value, text.Style.Size, text.Style.Weight); width > text.Bounds.Width {
+			t.Errorf("title line %q is %v wide in a label %v wide", text.Value, width, text.Bounds.Width)
+		}
+		switch text.Value {
+		case "Saved", "Synced":
+			titleLines[text.Value]++
+		default:
+			titleLines["long"]++
+		}
+	}
+	if titleLines["Saved"] != 1 || titleLines["Synced"] != 1 || titleLines["long"] < 2 {
+		t.Fatalf("title lines per card = %v", titleLines)
+	}
+	card := 2 * toastPaddingY
+	want := (card + line) + toastStackGap + (card + float32(titleLines["long"])*line) + toastStackGap + (card + line)
+	if expanded.Bounds.Height != want || expanded.Bounds.Y+expanded.Bounds.Height != viewport.Height-toastInset {
+		t.Fatalf("expanded stack %+v, want %v high ending at the inset edge", expanded.Bounds, want)
+	}
+	if expanded.Bounds.Width != toastMaxWidth {
+		t.Fatalf("expanded stack is %v wide, want the long title's %v", expanded.Bounds.Width, toastMaxWidth)
+	}
+
+	// Collapsed, the cards share the bottom edge, each behind the front one 5%
+	// smaller and 10px higher, so the tall card's wrapped height is what reaches
+	// highest: 95% of it, lifted one peek.
+	canvas.Reset()
+	collapsed := PaintSonner(&canvas, theme, viewport, toasts, SonnerOptions{Layer: 20})
+	tall := card + float32(titleLines["long"])*line
+	reach := max(card+line, (1-toastStackScale)*tall+toastPeek, (1-2*toastStackScale)*(card+line)+2*toastPeek)
+	bottom := viewport.Height - toastInset
+	if diff := collapsed.Bounds.Y - (bottom - reach); collapsed.Painted != 3 || collapsed.Bounds.Y+collapsed.Bounds.Height != bottom || diff < -0.01 || diff > 0.01 {
+		t.Fatalf("collapsed stack %+v, want it %v high ending at %v", collapsed.Bounds, reach, bottom)
+	}
+
+	// The expanded order and the top position keep the same arithmetic.
+	canvas.Reset()
+	top := PaintSonner(&canvas, theme, viewport, toasts, SonnerOptions{Layer: 20, Expanded: true, Position: ToastTopRight})
+	if top.Bounds.Height != want || top.Bounds.Y != viewport.Y+toastInset {
+		t.Fatalf("expanded top stack %+v, want %v high from the inset edge", top.Bounds, want)
+	}
+}
+
+// Wrapping a title builds no string and allocates nothing once warm, alone or
+// in a stack.
+func TestToastWrappedTitlePaintIsAllocationFreeAfterWarmup(t *testing.T) {
+	var canvas gfx.Canvas
+	toasts := []SonnerToast{
+		{Snapshot: ToastSnapshot{Title: longToastTitle, Description: "Nothing else changed.", Type: ToastSuccess}, Scope: gfx.Item(20), DismissID: gfx.Item(1), ActionID: gfx.Item(3), ActionLabel: "Open"},
+		{Snapshot: ToastSnapshot{Title: "Saved"}, Scope: gfx.Item(21), DismissID: gfx.Item(2)},
+	}
+	paint := func() {
+		canvas.Reset()
+		PaintToast(&canvas, gfx.DarkTheme(), gfx.Rect{Width: 800, Height: 600}, toasts[0].Snapshot, ToastOptions{Layer: 10, DismissID: gfx.Item(1)})
+		PaintSonner(&canvas, gfx.DarkTheme(), gfx.Rect{Width: 800, Height: 600}, toasts, SonnerOptions{Layer: 16, Expanded: true})
+	}
+	paint()
+	if allocations := testing.AllocsPerRun(100, paint); allocations != 0 {
+		t.Fatalf("wrapped toast allocations = %v", allocations)
+	}
+}
+
 func TestToastPositionPicksTheCornerAndLoadingAsksForFramesOnlyWhileShown(t *testing.T) {
 	viewport := gfx.Rect{Width: 1000, Height: 700}
 	var canvas gfx.Canvas
@@ -141,6 +413,16 @@ func TestToastWithoutDismissIDHasNoCloseButton(t *testing.T) {
 	}
 	if withoutClose.Bounds.Width >= withClose.Bounds.Width {
 		t.Fatalf("with close %+v, without %+v: want the close room gone", withClose.Bounds, withoutClose.Bounds)
+	}
+}
+
+// Without a close button the body runs to the end of the row, which is the
+// width it was measured at: a title that fits its measured line must fit its label.
+func TestToastBodyHoldsItsTitleWithoutACloseButton(t *testing.T) {
+	var canvas gfx.Canvas
+	layout := PaintToast(&canvas, gfx.LightTheme(), gfx.Rect{Width: 1000, Height: 700}, ToastSnapshot{Title: "Copied to the clipboard"}, ToastOptions{Layer: 1})
+	if lines := requireTitleFitsBody(t, "no close", &canvas, layout); len(lines) != 1 {
+		t.Fatalf("a short title painted %d lines", len(lines))
 	}
 }
 
