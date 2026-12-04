@@ -12,6 +12,7 @@ import (
 const (
 	credTypeGeneric         = 1
 	credPersistLocalMachine = 2
+	errorNotEnoughMemory    = 8    // ERROR_NOT_ENOUGH_MEMORY
 	errorNotFound           = 1168 // ERROR_NOT_FOUND
 	errorNoSuchLogonSession = 1312 // ERROR_NO_SUCH_LOGON_SESSION
 	errorBadUsername        = 2202 // ERROR_BAD_USERNAME
@@ -57,6 +58,13 @@ func secretError(operation string, code syscall.Errno) error {
 			return fmt.Errorf("%w: %s: %v", platform.ErrSecretStoreUnavailable, operation, code)
 		}
 		return platform.ErrSecretNotFound
+	case errorNotEnoughMemory:
+		if operation == "write" {
+			// CredWrite reports a Credential Manager that the user's entries,
+			// from every program, have filled to its capacity this way; even
+			// a one-byte secret is refused, so it is not about the secret.
+			return fmt.Errorf("%w: %s: %v", platform.ErrSecretStoreFull, operation, code)
+		}
 	case errorAccessDenied:
 		return fmt.Errorf("%w: %s: %v", platform.ErrSecretDenied, operation, code)
 	case errorNoSuchLogonSession:

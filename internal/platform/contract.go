@@ -288,6 +288,8 @@ var (
 	ErrSecretStoreUnavailable = errors.New("platform: the system has no secret store")
 	// ErrSecretDenied means the user or the system refused access to the store.
 	ErrSecretDenied = errors.New("platform: access to the secret store was denied")
+	// ErrSecretStoreFull means the store exists but will not take another secret.
+	ErrSecretStoreFull = errors.New("platform: the secret store is full")
 )
 
 // ErrNoGraphics is returned by OpenWindow (wrapped, with what to install) when the
