@@ -25,6 +25,9 @@ const (
 	// EaseEmphasized is cubic-bezier(0.22, 1, 0.36, 1), a long, soft landing: the
 	// slide of a drawer or a toast.
 	EaseEmphasized
+	// EaseDecelerate is cubic-bezier(0.34, 0.69, 0.1, 1): a quick start and a long,
+	// soft stop, the curve the height of an opening panel follows.
+	EaseDecelerate
 )
 
 // Motion is one timed state change. A zero Duration is an instant change, so
@@ -126,6 +129,8 @@ func (easing Easing) At(progress float32) float32 {
 		return float32(bezier{0.25, 0.1, 0.25, 1}.solve(float64(progress)))
 	case EaseEmphasized:
 		return float32(bezier{0.22, 1, 0.36, 1}.solve(float64(progress)))
+	case EaseDecelerate:
+		return float32(bezier{0.34, 0.69, 0.1, 1}.solve(float64(progress)))
 	}
 	return progress
 }

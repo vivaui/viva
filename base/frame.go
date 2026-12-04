@@ -126,6 +126,7 @@ type Node struct {
 	Status               style.Status // the outcome a Progress reports through its fill
 	Circle               bool         // a Progress drawn as a ring
 	Pie                  bool         // a Progress ring drawn as a filled disc
+	Concealed            float32      // the share of the element's height that is folded away: 0 is all of it, 1 none of it
 	Segments             uint8        // a Progress bar drawn as this many separate segments; zero is one bar
 	Loading              bool         // a Button that is busy: a spinner in its icon slot, and presses are not delivered
 	RowSpan              uint8        // the rows a Grid child covers; zero is one

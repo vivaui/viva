@@ -106,6 +106,9 @@ func (f *Frame) measure(axis int) {
 		if d := n.Size[axis]; d.Kind == dimPx {
 			n.Pref[axis] = d.Value
 		}
+		if axis == AxisY && n.Concealed > 0 {
+			n.Pref[axis] *= 1 - n.Concealed
+		}
 		n.Raw[axis] = n.Pref[axis]
 		n.Pref[axis] = clamp(n.Pref[axis], n.MinS[axis], n.MaxS[axis])
 		// A baseline is measured on the clamped size, the one paint lays the

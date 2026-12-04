@@ -2,6 +2,7 @@ package ui_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -109,5 +110,62 @@ func BenchmarkPageAccordion(b *testing.B) {
 		drawPage(page, canvas, func(c ui.C) {
 			ui.Accordion(c, state, items)
 		})
+	}
+}
+
+func TestPageAccordionPanelOpensOneRowAndSkipsDisabledRows(t *testing.T) {
+	state := ui.NewAccordionState(3)
+	state.Style = ui.AccordionPanel
+	d := openPage(t, func(c ui.C) {
+		ui.Accordion(c, state, []ui.AccordionItem{
+			{Title: "Company", Content: func() { ui.Button(c, "Company details") }},
+			{Title: "Introduce", Disabled: true, Content: func() { ui.Button(c, "Introduce details") }},
+			{Title: "Technology", Extra: "more", Content: func() { ui.Button(c, "Technology details") }},
+		})
+	})
+	settle := func() {
+		t.Helper()
+		if err := d.driver.Advance(time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.click("Company")
+	settle()
+	if !state.Open[0] || !d.has("Company details") {
+		t.Fatalf("open = %v, clicking the first header did not open it", state.Open)
+	}
+	d.click("Introduce")
+	settle()
+	if state.Open[1] || d.has("Introduce details") {
+		t.Fatal("a disabled row opened")
+	}
+	d.click("Technology")
+	settle()
+	if state.Open[0] || !state.Open[2] || d.has("Company details") || !d.has("Technology details") {
+		t.Fatalf("open = %v, want only Technology", state.Open)
+	}
+}
+
+// An opening panel grows over time instead of appearing: it is taller than closed and
+// shorter than open while the motion runs, and reaches the open height when it ends.
+func TestPageAccordionPanelOpensWithMotion(t *testing.T) {
+	state := ui.NewAccordionState(1)
+	state.Style = ui.AccordionPanel
+	var root ui.Box
+	d := openPage(t, func(c ui.C) {
+		root = ui.Accordion(c, state, []ui.AccordionItem{{Title: "Company", Content: func() { ui.Text(c, "Company details").Height(60) }}})
+	})
+	closed := root.Rect().Height
+	d.click("Company")
+	if err := d.driver.Advance(40 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	partly := root.Rect().Height
+	if err := d.driver.Advance(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	open := root.Rect().Height
+	if !(closed < partly && partly < open) {
+		t.Fatalf("heights closed %v, partly open %v, open %v: want them to grow", closed, partly, open)
 	}
 }

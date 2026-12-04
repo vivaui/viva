@@ -355,6 +355,22 @@ func (b Box) Shadow(level gfx.ShadowLevel) Box {
 // Clip keeps what is drawn inside the element to its rectangle.
 func (b Box) Clip() Box { b.N().Flags |= flagClip; return b }
 
+// Reveal shows the top share of the element's height, a fraction from 0 to 1: its
+// children are laid out at their natural size and the element is only that share as tall,
+// clipping what is below. It is how a panel opens and closes with motion, the caller
+// passing the progress of its own animation (gfx.Canvas.Animate) frame by frame. At 1
+// nothing is hidden, and at 0 the element has no height. A caller declares children of
+// a fully hidden element only if it wants them reachable: they are not hidden from the
+// keyboard or assistive technology.
+//
+//	panel := f.Column().Reveal(canvas.Animate(id, 0, open, motion))
+func (b Box) Reveal(share float32) Box {
+	n := b.N()
+	n.Concealed = 1 - min(max(share, 0), 1)
+	n.Flags |= flagClip
+	return b
+}
+
 // Text: FontSize, Bold, Weight, Italic, Strike, Color, Muted and Mono style a
 // Text; TextCenter centers it in its rectangle. On a control, FontSize is the
 // size of its text in place of the theme's body size.

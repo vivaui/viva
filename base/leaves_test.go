@@ -494,3 +494,30 @@ func TestSplitterMaxsCapsTheFirstPane(t *testing.T) {
 		t.Fatalf("End put the first pane at %v, want Maxs' 180", state.Pos)
 	}
 }
+
+// Reveal shows a share of an element's height and clips the rest, while its children keep
+// the size they have when it is whole.
+func TestRevealShowsAShareOfTheHeightWithoutSquashingChildren(t *testing.T) {
+	heights := func(share float32) (panel, child float32) {
+		var view View
+		var p, c Box
+		view.Draw(testCanvas(), gfx.LightTheme(), gfx.Rect{Width: 300, Height: 300}, func(f *Frame) {
+			f.Column().Children(func() {
+				p = f.Column().FillWidth().Reveal(share)
+				p.Children(func() { c = f.Column().FillWidth().Height(80) })
+			})
+		})
+		return p.Rect().Height, c.Rect().Height
+	}
+	whole, child := heights(1)
+	if whole != 80 || child != 80 {
+		t.Fatalf("a whole panel is %v with a child of %v, want 80 and 80", whole, child)
+	}
+	half, child := heights(0.5)
+	if half != 40 || child != 80 {
+		t.Fatalf("a half-revealed panel is %v with a child of %v, want 40 and 80", half, child)
+	}
+	if none, _ := heights(0); none != 0 {
+		t.Fatalf("a hidden panel is %v tall, want 0", none)
+	}
+}
