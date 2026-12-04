@@ -422,6 +422,11 @@ func (w *gtkWindow) setKeyboard(focused bool) {
 	w.app.atspiActive(w, focused)
 	if focused {
 		w.app.active = w
+		// The lock keys may have been changed while this window had no
+		// keyboard, and no event here said so.
+		if modifiers, ok := w.modifierState(); ok {
+			w.noteLockKeys(uint32(modifiers))
+		}
 	}
 	if w.ime != nil {
 		w.ime.setFocused(focused)
@@ -515,6 +520,7 @@ func (w *gtkWindow) keyEvent(event uintptr) uintptr {
 		return 0
 	}
 	e := (*gdkEventKey)(unsafePointer(event))
+	w.noteLockKeys(e.State)
 	if e.Type == gdkKeyRelease {
 		w.keyRelease(e, event)
 		return 1

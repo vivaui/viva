@@ -642,6 +642,7 @@ func (runtime *runtime) bindEvents() {
 		}
 		event := args[0]
 		code := webKeyCode(event.Get("code").String())
+		noteLockKeys(event)
 		changed := false
 		composing := event.Get("isComposing").Bool() || event.Get("keyCode").Int() == 229
 		if !composing && !runtime.painter.textInputID.IsZero() && runtime.painter.textInput.Terminal && runtime.painter.keyWanted() {
@@ -677,6 +678,7 @@ func (runtime *runtime) bindEvents() {
 	}))
 	runtime.focusRoot.Call("addEventListener", "keydown", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		event := args[0]
+		noteLockKeys(event)
 		modifiers := webModifiers(event.Get("shiftKey").Bool(), event.Get("ctrlKey").Bool(), event.Get("altKey").Bool(), event.Get("metaKey").Bool())
 		composing := event.Get("isComposing").Bool() || event.Get("keyCode").Int() == 229
 		if key, ok := webModifierKey(event.Get("code").String()); ok {

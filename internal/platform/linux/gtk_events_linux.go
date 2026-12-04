@@ -57,6 +57,7 @@ const (
 	gdkLockMask    = 1 << 1
 	gdkControlMask = 1 << 2
 	gdkMod1Mask    = 1 << 3 // Alt
+	gdkMod2Mask    = 1 << 4 // Num Lock, as X11 keyboards put it
 	gdkSuperMask   = 1 << 26
 	gdkMetaMask    = 1 << 28
 	gdkButton1Mask = 1 << 8

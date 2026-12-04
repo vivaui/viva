@@ -1223,6 +1223,7 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 		return false, router.pointerExit()
 	case xcbKeyPress:
 		inputEvent := (*xcbInputEvent)(event)
+		win.noteLockKeys(inputEvent.State)
 		if win.source.active && normalizedKeysym(win.keymap.keysym(inputEvent.Detail, 0)) == input.KeyEscape {
 			win.sourceDragEscape()
 		}
@@ -1236,6 +1237,7 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 		return false, router.key(&win.keymap, inputEvent, repeat)
 	case xcbKeyRelease:
 		inputEvent := (*xcbInputEvent)(event)
+		win.noteLockKeys(inputEvent.State)
 		state.pendingKeyReleaseDetail, state.pendingKeyReleaseTime = inputEvent.Detail, inputEvent.Time
 		if state.keyReleased(inputEvent) {
 			return false, router.release(&win.keymap, inputEvent)
@@ -1287,6 +1289,11 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 			}
 		}
 		if keyboardFocus {
+			// The lock keys may have been changed in another window while this
+			// one had no keyboard, and no event here said so.
+			if modifiers, ok := win.modifierState(); ok {
+				win.noteLockKeys(modifiers)
+			}
 			// A key pressed or released while another window or a grab held the
 			// keyboard left no event here. The server's bitmap says which keys
 			// are really down, including ones still held across the change; a
