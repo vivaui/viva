@@ -59,17 +59,17 @@ func TestProgressIsFilledToItsFractionAndSizedLikeABar(t *testing.T) {
 			f.Row().Children(func() { row = f.Progress(gfx.ID{}, 2) }) // more than full is full
 		})
 	})
-	near(t, "in a column", column.Rect(), gfx.Rect{X: 10, Y: 10, Width: 280, Height: 6})
-	near(t, "in a row", row.Rect(), gfx.Rect{X: 10, Y: 24, Width: 160, Height: 6})
+	near(t, "in a column", column.Rect(), gfx.Rect{X: 10, Y: 10, Width: 280, Height: ProgressHeight})
+	near(t, "in a row", row.Rect(), gfx.Rect{X: 10, Y: 18 + ProgressHeight, Width: 160, Height: ProgressHeight})
 	rects := canvas.Rectangles()
 	if len(rects) < 4 {
 		t.Fatalf("%d rectangles painted, want a track and a fill for each bar", len(rects))
 	}
-	// The fill is the full pill clipped to the fraction.
-	if got := rects[1].ClipOf.Width; got < 69.9 || got > 70.1 {
+	// The fill is a pill as wide as the fraction.
+	if got := rects[1].Bounds.Width; got < 69.9 || got > 70.1 {
 		t.Errorf("a quarter-full bar of 280 has a fill %v wide, want 70", got)
 	}
-	if got := rects[3].ClipOf.Width; got != 160 {
+	if got := rects[3].Bounds.Width; got != 160 {
 		t.Errorf("an over-full bar has a fill %v wide, want the track's 160", got)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/style"
 )
 
 func TestButtonVectorIconKeepsAccessibleLabel(t *testing.T) {
@@ -32,7 +33,8 @@ func TestButtonIconAndTextFitTogether(t *testing.T) {
 	if len(canvas.Triangles()) == 0 || len(canvas.Texts()) != 1 || canvas.Texts()[0].Value != "Save" {
 		t.Fatal("leading icon button must retain its visible text")
 	}
-	want := canvas.TextWidthWeight("Save", gfx.LightTheme().Metrics.FontSizeM, gfx.WeightMedium) + 20 + 16 + 8
+	_, padding, _, _ := style.ButtonGeometry(gfx.LightTheme().Metrics, style.SizeDefault)
+	want := canvas.TextWidthWeight("Save", gfx.LightTheme().Metrics.FontSizeM, gfx.WeightMedium) + 2*padding + 16 + 8
 	if button.BoundsWidth() != want {
 		t.Fatalf("icon and label fitted width = %v, want %v", button.BoundsWidth(), want)
 	}
@@ -179,8 +181,10 @@ func TestButtonSizeToFitUsesSelectedPadding(t *testing.T) {
 	var canvas gfx.Canvas
 	defaultButton := BeginButton(&canvas, theme, gfx.ID{}, gfx.Rect{}).SizeToFit("Download")
 	xsmallButton := BeginButton(&canvas, theme, gfx.ID{}, gfx.Rect{}).XSmall().SizeToFit("Download")
-	wantDefault := canvas.TextWidthWeight("Download", theme.Metrics.FontSizeM, gfx.WeightMedium) + 20
-	wantXSmall := canvas.TextWidthWeight("Download", theme.Metrics.FontSizeS, gfx.WeightMedium) + 16
+	_, defaultPadding, _, _ := style.ButtonGeometry(theme.Metrics, style.SizeDefault)
+	_, xsmallPadding, _, _ := style.ButtonGeometry(theme.Metrics, style.SizeXSmall)
+	wantDefault := canvas.TextWidthWeight("Download", theme.Metrics.FontSizeM, gfx.WeightMedium) + 2*defaultPadding
+	wantXSmall := canvas.TextWidthWeight("Download", theme.Metrics.FontSizeS, gfx.WeightMedium) + 2*xsmallPadding
 	if defaultButton.BoundsWidth() != wantDefault || xsmallButton.BoundsWidth() != wantXSmall {
 		t.Fatalf("fitted widths = %v and %v, want %v and %v", defaultButton.BoundsWidth(), xsmallButton.BoundsWidth(), wantDefault, wantXSmall)
 	}

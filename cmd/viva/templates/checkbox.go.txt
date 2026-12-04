@@ -226,6 +226,10 @@ func checkboxRecipe(theme *gfx.Theme, state gfx.State) CheckboxLook {
 	look.Fill.Alpha = 0
 	if isDark(theme) {
 		look.Fill = scaledAlpha(theme.Input, 0.30)
+	} else {
+		// The Input token is a hairline for fields; a box that has to read on its own needs
+		// a firmer edge than that on white.
+		look.Border = theme.Input.Mix(theme.Foreground, 0.16)
 	}
 	if on {
 		look.Fill, look.Border = theme.Primary, theme.Primary

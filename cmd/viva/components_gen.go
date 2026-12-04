@@ -158,6 +158,7 @@ var componentRequires = map[string][]string{
 	"navigation-menu":         {"dialog", "direction", "hover-card", "tree"},
 	"pagination":              {"breadcrumb", "tree"},
 	"popover":                 {"dialog"},
+	"progress":                {"button"},
 	"questionnaire":           {"button", "checkbox", "input"},
 	"radio-group":             {"button", "direction"},
 	"resizable":               {"button"},
