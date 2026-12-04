@@ -404,7 +404,19 @@ func win32KeyRecord(first, second uintptr, unicode, repeat uint16, altGr bool) g
 	}
 }
 
+// consoleKeyCharacter is the console character of a key under keys. Alt
+// without Control is left out of the state ToUnicodeEx sees: with Alt held the
+// system reads the key as a digit of an Alt+numpad code and accumulates it, even
+// with toUnicodeKeepState, and the scan code alone cannot say that an arrow is
+// the extended key rather than the keypad's. Releasing Alt would then type the
+// code's character after the arrows were already sent, so Alt+Left would also
+// type "," (44). Alt changes no console character; the record's control state
+// carries it. Control+Alt is AltGr, which does, and is kept.
 func consoleKeyCharacter(vk uintptr, scan uint16, keys *[256]byte) uint16 {
+	const vkControl, vkMenu, vkLeftMenu, vkRightMenu = 0x11, 0x12, 0xa4, 0xa5
+	if keys[vkControl]&0x80 == 0 {
+		keys[vkMenu], keys[vkLeftMenu], keys[vkRightMenu] = 0, 0, 0
+	}
 	var typed [8]uint16
 	layout, _, _ := getKeyboardLayout.Call(0)
 	count, _, _ := toUnicodeEx.Call(vk, uintptr(scan), uintptr(unsafe.Pointer(&keys[0])),
