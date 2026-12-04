@@ -468,6 +468,12 @@ func MeasureMono(size float32, face gfx.MonoFace) (width, height float32, err er
 // monoFamily is the Pango family list of a face: its primary font, then the
 // families that draw what the primary lacks, in the order the application gave,
 // then the generic fixed-pitch family fontconfig chooses for the rest.
+//
+// The names are joined by a bare comma: pango_font_description_set_family splits
+// the list on commas without trimming, so ", monospace" would hand fontconfig a
+// family named " monospace". That is no generic family, so fontconfig adds
+// sans-serif instead, and a locale whose sans-serif is bound strongly (Noto Sans
+// CJK SC for Chinese on Debian) drew the terminal's ASCII in a proportional face.
 func monoFamily(face gfx.MonoFace) string {
 	name := gfx.MonoFamilyName(face)
 	fallbacks := gfx.MonoFallbacks(face)
@@ -485,11 +491,11 @@ func monoFamily(face gfx.MonoFace) string {
 	list := name
 	for _, fallback := range fallbacks {
 		if list != "" {
-			list += ", "
+			list += ","
 		}
 		list += fallback
 	}
-	return list + ", monospace"
+	return list + ",monospace"
 }
 
 func NewTextMeasurer() (text.MeasureFunc, func(), error) {
