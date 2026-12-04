@@ -56,6 +56,82 @@ func TestLinuxTextEventCarriesNativeStateThroughApplicationRedraw(t *testing.T) 
 	}
 }
 
+func TestLinuxCutPreflightRejectsReplacedPolicyWithSameText(t *testing.T) {
+	previousHooks := shellHooks.Load()
+	t.Cleanup(func() { shellHooks.Store(previousHooks) })
+	clipboard := "sentinel"
+	shellHooks.Store(&desktopHooks{setClipboardText: func(value string) error {
+		clipboard = value
+		return nil
+	}})
+	selected := platform.TextState{Value: "abc", Selection: text.Range{Start: 0, End: 2}}
+	deletions := 0
+	state := &linuxTextInput{
+		enabled: true,
+		config:  &platform.Config{DynamicTextInput: true},
+		engine:  fixedAdvanceEngine{},
+		state:   selected,
+		input: platform.TextInput{
+			Target: gfx.Item(1), Width: 100, Height: 24, FontSize: 14, State: selected,
+			OnEvent: func(platform.TextEvent) (platform.TextState, error) {
+				deletions++
+				return selected, nil
+			},
+		},
+	}
+	state.input.CanCut = func() bool {
+		replacement := state.input
+		replacement.CanCut = func() bool { return false }
+		if _, err := state.applyUpdate(platform.TextInputUpdate{Changed: true, Input: &replacement}); err != nil {
+			t.Fatal(err)
+		}
+		return true
+	}
+	_, handled, err := state.key(platform.KeyEvent{Modifiers: input.ModifierControl, Text: "x"})
+	if err != nil || !handled || clipboard != "sentinel" || deletions != 0 {
+		t.Fatalf("replaced Cut policy: handled=%t err=%v clipboard=%q deletions=%d", handled, err, clipboard, deletions)
+	}
+}
+
+func TestLinuxCutCopyTextRejectsReplacedOwnerBeforeClipboardWrite(t *testing.T) {
+	previousHooks := shellHooks.Load()
+	t.Cleanup(func() { shellHooks.Store(previousHooks) })
+	clipboard := "sentinel"
+	shellHooks.Store(&desktopHooks{setClipboardText: func(value string) error {
+		clipboard = value
+		return nil
+	}})
+	selected := platform.TextState{Value: "abc", Selection: text.Range{Start: 0, End: 2}}
+	deletions := 0
+	state := &linuxTextInput{
+		enabled: true,
+		config:  &platform.Config{DynamicTextInput: true},
+		engine:  fixedAdvanceEngine{},
+		state:   selected,
+		input: platform.TextInput{
+			Target: gfx.Item(1), Width: 100, Height: 24, FontSize: 14, State: selected,
+			CopyOverride: true,
+			CanCut:       func() bool { return true },
+			OnEvent: func(platform.TextEvent) (platform.TextState, error) {
+				deletions++
+				return selected, nil
+			},
+		},
+	}
+	state.input.CopyText = func() string {
+		replacement := state.input
+		replacement.Target = gfx.Item(2)
+		if _, err := state.applyUpdate(platform.TextInputUpdate{Changed: true, Input: &replacement}); err != nil {
+			t.Fatal(err)
+		}
+		return "ab"
+	}
+	_, handled, err := state.key(platform.KeyEvent{Modifiers: input.ModifierControl, Text: "x"})
+	if err != nil || !handled || clipboard != "sentinel" || deletions != 0 {
+		t.Fatalf("replaced Cut owner: handled=%t err=%v clipboard=%q deletions=%d", handled, err, clipboard, deletions)
+	}
+}
+
 func TestLinuxSelfPaintingInputHidesSelectionAndCaretButKeepsComposition(t *testing.T) {
 	state := &linuxTextInput{
 		config: &platform.Config{DynamicTextInput: true},

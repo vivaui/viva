@@ -205,11 +205,15 @@ func (state *windowState) textKey(first, second uintptr, mods input.Modifiers) b
 	repeat := second&(1<<30) != 0
 	editKey := platform.KeyEvent{Key: normalizedKey(first), Modifiers: mods, Repeat: repeat, Text: shortcutText(first)}
 	if action := platform.TextClipboardAction(editKey); action != 0 {
-		window, revision := state.window, state.textRevision
+		window, revision, policyGeneration := state.window, state.textRevision, state.textPolicyGeneration
 		input := state.textInput
 		current := func() bool {
-			return state.window == window && state.textEnabled && state.textRevision == revision &&
+			return state.window == window && state.textEnabled &&
+				state.textRevision == revision && state.textPolicyGeneration == policyGeneration &&
 				state.textInput.CopyOverride == input.CopyOverride && state.textInput.CopyRectangular == input.CopyRectangular
+		}
+		if action == 'x' && (!input.CutAllowed() || !current()) {
+			return true
 		}
 		clipboard := input.ClipboardState(action)
 		if !current() {

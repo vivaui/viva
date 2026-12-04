@@ -6,6 +6,8 @@
 #include <assert.h>
 #include <objc/runtime.h>
 
+_Static_assert(VIVA_TEXT_SELECT_ALL == GO_TEXT_SELECT_ALL, "SelectAll command mismatch");
+
 // Records the click counts native button events report, and nothing else.
 static int recordedKinds[16];
 static int recordedClicks[16];
@@ -426,9 +428,14 @@ int main(void) {
         }
 
         [view resetText:@"A中😀B"];
+        view->recordEdits = YES;
         assert([view performKeyEquivalent:keyEvent(@"a", NSEventModifierFlagCommand)]);
-        assert(NSEqualRanges(view.selectedRange, NSMakeRange(0, 5)));
-        assert(view->selectionEvents == 1);
+        assert([view performKeyEquivalent:keyEvent(@"a", NSEventModifierFlagCommand)]);
+        assert(view->editEvents == 2);
+        assert(view->lastKind == VIVA_TEXT_COMMAND_EVENT);
+        assert(view->lastCommand == GO_TEXT_SELECT_ALL);
+        assert(view->selectionEvents == 0);
+        view->recordEdits = NO;
         [view doCommandBySelector:@selector(selectAll:)];
         [view selectAll:nil];
         assert(view->selectionEvents == 1);
@@ -437,8 +444,29 @@ int main(void) {
         assert(![view performKeyEquivalent:keyEvent(@"a", NSEventModifierFlagControl)]);
         assert(![view performKeyEquivalent:keyEvent(@"q", NSEventModifierFlagCommand)]);
         assert(view->selectionEvents == 0);
+        view->recordEdits = YES;
         assert([view performKeyEquivalent:keyEvent(@"A", NSEventModifierFlagCommand | NSEventModifierFlagCapsLock)]);
-        assert(view->selectionEvents == 1);
+        assert(view->editEvents == 1 && view->lastCommand == GO_TEXT_SELECT_ALL);
+        assert(view->selectionEvents == 0);
+        RecordingInputContext *selectContext = [[RecordingInputContext alloc] init];
+        view->recordingContext = selectContext;
+        [view beginComposition];
+        assert([view performKeyEquivalent:keyEvent(@"a", NSEventModifierFlagCommand)]);
+        assert(selectContext->discards == 1);
+        assert(view->editEvents == 3 && view->cancelEvents == 1 && view->lastCommand == GO_TEXT_SELECT_ALL);
+        view->recordingContext = nil;
+        [selectContext release];
+        [view endComposition];
+        [view resetText:@"drag selection"];
+        [view enablePointerCallbacks];
+        [view mouseDown:[view mouseEvent:NSEventTypeLeftMouseDown offset:0]];
+        assert([view dragging]);
+        view->recordEdits = YES;
+        assert([view performKeyEquivalent:keyEvent(@"a", NSEventModifierFlagCommand)]);
+        assert(![view dragging]);
+        assert(view->editEvents == 1 && view->lastCommand == GO_TEXT_SELECT_ALL);
+        [view disablePointerCallbacks];
+        view->recordEdits = NO;
 
         for (NSString *value in @[@"", @"A中😀B", @"Ae\u0301👩‍💻🇨🇳Z"]) {
             [view resetText:value];
@@ -769,9 +797,18 @@ int main(void) {
         // though the native primary selection is collapsed.
         [view setCopyOverride:@"bc\n  " enabled:YES];
         NSUInteger previousCopies = copyRequests;
+        vivaTestCutAllowed = 0;
+        [board clearContents];
+        [board setString:@"sentinel" forType:NSPasteboardTypeString];
+        NSRange refusedSelection = view.selectedRange;
+        [view cut:nil];
+        assert(view->editEvents == clipboardEdits && copyRequests == previousCopies);
+        assert(NSEqualRanges(view.selectedRange, refusedSelection));
+        assert([[board stringForType:NSPasteboardTypeString] isEqualToString:@"sentinel"]);
         [view copy:nil];
         assert(copyRequests == previousCopies + 1);
         assert([[board stringForType:NSPasteboardTypeString] isEqualToString:@"bc\n  "]);
+        vivaTestCutAllowed = 1;
         [view cut:nil];
         assert(copyRequests == previousCopies + 2);
         assert(view->editEvents == clipboardEdits + 1 && view->lastKind == VIVA_TEXT_PASTE &&
@@ -790,6 +827,19 @@ int main(void) {
         assert([[board stringForType:NSPasteboardTypeString] isEqualToString:@"keep"]);
         assert(view->editEvents == clipboardEdits + 1);
         [view setCopyOverride:nil enabled:NO];
+
+        [view resetText:@"preedit"];
+        view->recordEdits = YES;
+        [view selectTextRange:NSMakeRange(0, 3)];
+        [view beginComposition];
+        [board clearContents];
+        [board setString:@"keep" forType:NSPasteboardTypeString];
+        NSUInteger preeditEdits = view->editEvents;
+        NSRange preeditSelection = view.selectedRange;
+        [view cut:nil];
+        assert(view->editEvents == preeditEdits && NSEqualRanges(view.selectedRange, preeditSelection));
+        assert([[board stringForType:NSPasteboardTypeString] isEqualToString:@"keep"]);
+        [view endComposition];
 
         // Paste inserts the pasteboard text; the case of the key does not matter.
         [board clearContents];

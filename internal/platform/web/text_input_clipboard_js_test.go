@@ -75,3 +75,57 @@ func TestBrowserClipboardEventCopiesAndCutsOverride(t *testing.T) {
 		t.Fatalf("nil override: copied=%q prevented=%d edits=%d value=%q", copied, prevented, edits, element.Get("value").String())
 	}
 }
+
+func TestBrowserCutPreflightRejectsReplacedPolicyWithSameText(t *testing.T) {
+	prevented := 0
+	preventDefault := js.FuncOf(func(js.Value, []js.Value) any {
+		prevented++
+		return nil
+	})
+	t.Cleanup(preventDefault.Release)
+	event := js.ValueOf(map[string]any{"preventDefault": preventDefault})
+	node := &accessibilityDOMNode{}
+	selected := platform.TextState{Value: "abc", Selection: text.Range{Start: 0, End: 2}}
+	host := &textInputHost{active: node, input: platform.TextInput{State: selected}}
+	host.input.CanCut = func() bool {
+		host.active = &accessibilityDOMNode{}
+		return true
+	}
+	host.cutEvent(node, event)
+	if prevented != 1 {
+		t.Fatal("an old Cut approval let the browser cut after its owner changed")
+	}
+}
+
+func TestBrowserCutCopyTextRejectsReplacedOwnerBeforeClipboardWrite(t *testing.T) {
+	prevented, copied := 0, 0
+	preventDefault := js.FuncOf(func(js.Value, []js.Value) any {
+		prevented++
+		return nil
+	})
+	setData := js.FuncOf(func(js.Value, []js.Value) any {
+		copied++
+		return nil
+	})
+	setSelectionRange := js.FuncOf(func(js.Value, []js.Value) any { return nil })
+	t.Cleanup(preventDefault.Release)
+	t.Cleanup(setData.Release)
+	t.Cleanup(setSelectionRange.Release)
+	event := js.ValueOf(map[string]any{
+		"preventDefault": preventDefault,
+		"clipboardData":  js.ValueOf(map[string]any{"setData": setData}),
+	})
+	node := &accessibilityDOMNode{element: js.ValueOf(map[string]any{
+		"value": "abc", "selectionStart": 0, "selectionEnd": 2, "setSelectionRange": setSelectionRange,
+	})}
+	selected := platform.TextState{Value: "abc", Selection: text.Range{Start: 0, End: 2}}
+	host := &textInputHost{active: node, input: platform.TextInput{CopyOverride: true, State: selected}}
+	host.input.CopyText = func() string {
+		host.active = &accessibilityDOMNode{}
+		return "ab"
+	}
+	host.cutEvent(node, event)
+	if prevented != 1 || copied != 0 {
+		t.Fatalf("replaced Cut owner: prevented=%d clipboard writes=%d", prevented, copied)
+	}
+}

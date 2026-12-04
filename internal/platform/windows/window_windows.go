@@ -150,7 +150,10 @@ type windowState struct {
 	imeEpoch uint64
 	// textRevision advances for every installed acknowledgment or input owner;
 	// an End that merely stops an IMM message tail must not discard its Result.
-	textRevision                 uint64
+	textRevision uint64
+	// textPolicyGeneration advances whenever the installed text input owner,
+	// clipboard override metadata, or a Cut preflight policy is replaced.
+	textPolicyGeneration         uint64
 	pendingHighSurrogate         uint16
 	accessibility                uiaTree
 	pendingKey                   pendingKey
