@@ -45,12 +45,16 @@ func TestMarkerProgressPaintsASpinnerInTheIconSlot(t *testing.T) {
 	theme := gfx.LightTheme()
 	var canvas gfx.Canvas
 	MarkerProgress(&canvas, theme, gfx.Rect{Width: 240}, MarkerDefault, 2, "Thinking")
-	if len(canvas.Rectangles()) == 0 {
+	if len(canvas.Triangles()) == 0 {
 		t.Fatal("no spinner spokes")
 	}
-	spoke, text := canvas.Rectangles()[0], canvas.Texts()[0]
-	if spoke.Bounds.X+spoke.Bounds.Width > text.Bounds.X {
-		t.Fatalf("the spinner %+v runs into the text %+v", spoke.Bounds, text.Bounds)
+	spoke, text := canvas.Triangles()[0], canvas.Texts()[0]
+	right := spoke.Points[0].X
+	for _, point := range spoke.Points[1:] {
+		right = max(right, point.X)
+	}
+	if right > text.Bounds.X {
+		t.Fatalf("the spinner extends to %.2f and runs into the text %+v", right, text.Bounds)
 	}
 }
 

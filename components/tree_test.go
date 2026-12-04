@@ -61,7 +61,7 @@ func TestTreeLoadingBranchHasASpinnerAndNoDisclosureHit(t *testing.T) {
 			t.Fatalf("a loading branch declares its disclosure: %+v", hit)
 		}
 	}
-	if len(canvas.Rectangles()) == 0 {
+	if len(canvas.Triangles()) == 0 {
 		t.Fatal("a loading branch paints no spinner")
 	}
 	if allocations := testing.AllocsPerRun(100, loading); allocations != 0 {
