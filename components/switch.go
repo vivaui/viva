@@ -239,6 +239,9 @@ func switchRecipe(theme *gfx.Theme, state gfx.State, progress float32) SwitchLoo
 	if isDark(theme) {
 		trackOff.Alpha *= 0.80
 		thumbOff, thumbOn = theme.Foreground, theme.PrimaryForeground
+	} else {
+		// A track as pale as a field's hairline barely shows on white.
+		trackOff = trackOff.Mix(theme.Foreground, 0.10)
 	}
 	look := SwitchLook{Track: trackOff.Mix(trackOn, progress), Thumb: thumbOff.Mix(thumbOn, progress), Shadow: gfx.ShadowXS}
 	if state.FocusVisible || state.Invalid {
