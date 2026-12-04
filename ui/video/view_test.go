@@ -22,6 +22,7 @@ type fakeEngine struct {
 	playing  bool
 	interval time.Duration
 	wake     func()
+	bindWake bool
 	closes   int
 	loop     bool
 	rate     float64
@@ -30,7 +31,12 @@ type fakeEngine struct {
 	seeked   time.Duration
 }
 
-func (e *fakeEngine) SetWake(wake func())                { e.wake = wake }
+func (e *fakeEngine) SetWake(wake func()) {
+	e.wake = wake
+	if e.bindWake && wake != nil {
+		wake()
+	}
+}
 func (e *fakeEngine) Frame() (media.Picture, bool, bool) { return e.picture, e.changed, e.ok }
 func (e *fakeEngine) Interval() time.Duration            { return e.interval }
 func (e *fakeEngine) State() (media.State, error)        { return e.state, e.err }
@@ -195,6 +201,34 @@ func TestViewSetsTheEngineWake(t *testing.T) {
 	e.wake()
 	if got := h.wake.calls.Load() - before; got != 1 {
 		t.Fatalf("the engine's wake made %d repaints, want 1", got)
+	}
+}
+
+func TestPausedViewDoesNotRebindWakeAndFollowsItsPage(t *testing.T) {
+	e := newEngine(media.Picture{Handle: 0x42, ID: 9, W: 640, H: 360})
+	e.playing, e.bindWake = false, true
+	p := newEnginePlayer(e)
+	defer p.Close()
+	first := newHarness(t, p)
+	defer first.page.Close()
+	first.draw()
+	before := first.wake.calls.Load()
+	if before == 0 {
+		t.Fatal("binding a ready engine did not wake the page")
+	}
+	for range 4 {
+		first.draw()
+	}
+	if got := first.wake.calls.Load(); got != before {
+		t.Fatalf("painting a paused view requested more paints: %d -> %d", before, got)
+	}
+	second := newHarness(t, p)
+	defer second.page.Close()
+	second.draw()
+	oldPage, newPage := first.wake.calls.Load(), second.wake.calls.Load()
+	e.wake()
+	if first.wake.calls.Load() != oldPage || second.wake.calls.Load() != newPage+1 {
+		t.Fatal("the engine wake did not follow the player to its current page")
 	}
 }
 

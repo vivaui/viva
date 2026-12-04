@@ -311,11 +311,11 @@ func (p *Player) prepare(c ui.C) {
 		p.prepared = true
 		p.handlers.Role = gfx.RoleGroup
 		p.drawFn = p.draw
-	}
-	if p.engine != nil {
-		// The engine wakes the window from its own threads when its state
-		// changes; it is told again each paint, in case the page changed.
-		p.engine.SetWake(p.wake)
+		if p.engine != nil {
+			// Binding may notify an already-ready engine. Install once: the
+			// callback reads inv above, so it follows later page changes.
+			p.engine.SetWake(p.wake)
+		}
 	}
 }
 
