@@ -1678,6 +1678,43 @@ int viva_make_scene_resources(
     return 0;
 }
 
+static const NSUInteger kVivaRectangleBufferPoolLimit = 4;
+
+@implementation VivaRectangleBuffer
+
+@synthesize buffer = _buffer;
+@synthesize capacity = _capacity;
+
+- (instancetype)initWithBuffer:(id<MTLBuffer>)buffer capacity:(NSUInteger)capacity {
+    self = [super init];
+    if (self == nil) {
+        return nil;
+    }
+    _buffer = [buffer retain];
+    _capacity = capacity;
+    _inFlight = 0;
+    return self;
+}
+
+- (void)dealloc {
+    [_buffer release];
+    [super dealloc];
+}
+
+- (BOOL)isInFlight {
+    return __atomic_load_n(&_inFlight, __ATOMIC_ACQUIRE) > 0;
+}
+
+- (void)beginGPUUse {
+    __atomic_fetch_add(&_inFlight, 1, __ATOMIC_RELAXED);
+}
+
+- (void)endGPUUse {
+    __atomic_fetch_sub(&_inFlight, 1, __ATOMIC_RELEASE);
+}
+
+@end
+
 @interface VivaRenderer (Plan)
 - (BOOL)replaceCompositePlanForRectangles:(const viva_rectangle *)rectangles
                                     clips:(const viva_clip *)clips
@@ -1685,6 +1722,7 @@ int viva_make_scene_resources(
                                  textLayers:(const uint16_t *)textLayers
                            textShapesBefore:(const uint32_t *)textShapesBefore
                                   textCount:(NSUInteger)textCount;
+- (VivaRectangleBuffer *)newWritableRectangleBufferWithCapacity:(NSUInteger)neededCapacity;
 @end
 
 @implementation VivaRenderer
@@ -1713,9 +1751,19 @@ int viva_make_scene_resources(
     _layer = [layer retain];
     _commandQueue = [commandQueue retain];
     _rectanglePipeline = [rectanglePipeline retain];
-    _rectangleBuffer = [rectangleBuffer retain];
+    _rectangleBufferPool = [[NSMutableArray alloc] initWithCapacity:kVivaRectangleBufferPoolLimit];
+    if (rectangleBuffer != nil) {
+        _rectangleBuffer = [[VivaRectangleBuffer alloc] initWithBuffer:rectangleBuffer
+                                                              capacity:rectangleCount];
+        if (_rectangleBuffer == nil) {
+            [self release];
+            return nil;
+        }
+        [_rectangleBufferPool addObject:_rectangleBuffer];
+    }
     _rectangleCount = rectangleCount;
     _rectangleCapacity = rectangleCount;
+    _rectangleClipsCapacity = rectangleCount;
     if (rectangleCount > 0) {
         _rectangleClips = malloc(rectangleCount * sizeof(viva_clip));
         if (_rectangleClips == NULL) {
@@ -1754,7 +1802,7 @@ int viva_make_scene_resources(
         return nil;
     }
     if (![self replaceCompositePlanForRectangles:
-            rectangleBuffer == nil ? NULL : rectangleBuffer.contents
+            _rectangleBuffer == nil ? NULL : _rectangleBuffer.buffer.contents
                                            clips:_rectangleClips
                                   rectangleCount:rectangleCount
                                        textLayers:_textLabelLayers
@@ -1773,12 +1821,62 @@ int viva_make_scene_resources(
     free(_textLabelLayers);
     free(_textLabelShapesBefore);
     [_rectangleBuffer release];
+    [_rectangleBufferPool release];
     [_rectanglePipeline release];
     [_textLabels release];
     [_textPipeline release];
     [_commandQueue release];
     [_layer release];
     [super dealloc];
+}
+
+// newWritableRectangleBufferWithCapacity returns a retained buffer that no
+// committed GPU command buffer is currently reading, reusing an idle pooled
+// buffer when one already has enough capacity.
+- (VivaRectangleBuffer *)newWritableRectangleBufferWithCapacity:(NSUInteger)neededCapacity {
+    VivaRectangleBuffer *best = nil;
+    for (VivaRectangleBuffer *entry in _rectangleBufferPool) {
+        if ([entry isInFlight] || entry.capacity < neededCapacity) {
+            continue;
+        }
+        if (best == nil || entry.capacity < best.capacity) {
+            best = entry;
+        }
+    }
+    if (best != nil) {
+        return [best retain];
+    }
+    id<MTLBuffer> raw = [_layer.device
+        newBufferWithLength:neededCapacity * sizeof(viva_rectangle)
+                    options:MTLResourceStorageModeShared];
+    if (raw == nil) {
+        return nil;
+    }
+    VivaRectangleBuffer *created = [[VivaRectangleBuffer alloc] initWithBuffer:raw
+                                                                      capacity:neededCapacity];
+    [raw release];
+    if (created == nil) {
+        return nil;
+    }
+    while (_rectangleBufferPool.count >= kVivaRectangleBufferPoolLimit) {
+        NSUInteger evictIndex = NSNotFound;
+        NSUInteger smallestCapacity = NSUIntegerMax;
+        for (NSUInteger index = 0; index < _rectangleBufferPool.count; index++) {
+            VivaRectangleBuffer *entry = _rectangleBufferPool[index];
+            if (entry != _rectangleBuffer && ![entry isInFlight] && entry.capacity < smallestCapacity) {
+                smallestCapacity = entry.capacity;
+                evictIndex = index;
+            }
+        }
+        if (evictIndex == NSNotFound) {
+            break;
+        }
+        [_rectangleBufferPool removeObjectAtIndex:evictIndex];
+    }
+    if (_rectangleBufferPool.count < kVivaRectangleBufferPoolLimit) {
+        [_rectangleBufferPool addObject:created];
+    }
+    return created;
 }
 
 - (BOOL)replaceCompositePlanForRectangles:(const viva_rectangle *)rectangles
@@ -1852,13 +1950,24 @@ int viva_make_scene_resources(
     pass.colorAttachments[0].storeAction = MTLStoreActionStore;
     pass.colorAttachments[0].clearColor = _clearColor;
 
+    VivaRectangleBuffer *activeRectangles = _rectangleBuffer;
     id<MTLCommandBuffer> commandBuffer = [_commandQueue commandBuffer];
     id<MTLRenderCommandEncoder> encoder = [commandBuffer renderCommandEncoderWithDescriptor:pass];
-    viva_encode_scene(encoder, _rectanglePipeline, _textPipeline, _rectangleBuffer,
+    viva_encode_scene(encoder, _rectanglePipeline, _textPipeline,
+                     activeRectangles == nil ? nil : activeRectangles.buffer,
                      _compositeCommands, _compositeCommandCount, _textLabels,
                      inputTexture, inputFrame, inputLayer, viewport,
                      drawable.texture.width, drawable.texture.height);
     [encoder endEncoding];
+    if (activeRectangles != nil && commandBuffer != nil) {
+        [activeRectangles beginGPUUse];
+        [activeRectangles retain];
+        [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> completed) {
+            (void)completed;
+            [activeRectangles endGPUUse];
+            [activeRectangles release];
+        }];
+    }
     if (_layer.presentsWithTransaction) {
         /* A layer that presents with its transaction shows the drawable in the
          * Core Animation transaction of the thread that calls -present. The
@@ -1932,10 +2041,12 @@ int viva_make_scene_resources(
         // sends every instance again, as a rebuild.
         [_rectangleBuffer release];
         _rectangleBuffer = nil;
+        [_rectangleBufferPool removeAllObjects];
         free(_rectangleClips);
         _rectangleClips = NULL;
         _rectangleCount = 0;
         _rectangleCapacity = 0;
+        _rectangleClipsCapacity = 0;
         free(_compositeCommands);
         _compositeCommands = NULL;
         _compositeCommandCount = 0;
@@ -1959,7 +2070,7 @@ int viva_make_scene_resources(
                   count:(NSUInteger)count
                 rebuild:(BOOL)rebuild {
     if (rebuild) {
-        id<MTLBuffer> replacement = nil;
+        VivaRectangleBuffer *replacement = nil;
         viva_clip *replacementClips = NULL;
         if (totalCount > 0) {
             if (_rectanglePipeline == nil || clips == NULL) {
@@ -1970,10 +2081,16 @@ int viva_make_scene_resources(
                 return 3;
             }
             memcpy(replacementClips, clips, totalCount * sizeof(viva_clip));
-            replacement = [_layer.device
+            id<MTLBuffer> raw = [_layer.device
                 newBufferWithBytes:rectangles
                             length:totalCount * sizeof(viva_rectangle)
                            options:MTLResourceStorageModeShared];
+            if (raw == nil) {
+                free(replacementClips);
+                return 3;
+            }
+            replacement = [[VivaRectangleBuffer alloc] initWithBuffer:raw capacity:totalCount];
+            [raw release];
             if (replacement == nil) {
                 free(replacementClips);
                 return 3;
@@ -1982,7 +2099,7 @@ int viva_make_scene_resources(
             // bytes newBufferWithBytes copies are already complete.
         }
         if (![self replaceCompositePlanForRectangles:
-                replacement == nil ? NULL : replacement.contents
+                replacement == nil ? NULL : replacement.buffer.contents
                                                clips:replacementClips
                                       rectangleCount:totalCount
                                            textLayers:_textLabelLayers
@@ -1994,30 +2111,44 @@ int viva_make_scene_resources(
         }
         [_rectangleBuffer release];
         free(_rectangleClips);
+        // Drop idle oversized buffers so a rebuild re-tightens memory, while
+        // keeping any in-flight buffer alive until its command buffer finishes.
+        for (NSInteger index = (NSInteger)_rectangleBufferPool.count - 1; index >= 0; index--) {
+            if (![_rectangleBufferPool[(NSUInteger)index] isInFlight]) {
+                [_rectangleBufferPool removeObjectAtIndex:(NSUInteger)index];
+            }
+        }
         _rectangleClips = replacementClips;
         _rectangleBuffer = replacement;
+        if (replacement != nil && _rectangleBufferPool.count < kVivaRectangleBufferPoolLimit) {
+            [_rectangleBufferPool addObject:replacement];
+        }
         _rectangleCount = totalCount;
         _rectangleCapacity = totalCount;
+        _rectangleClipsCapacity = totalCount;
         viva_gpu_uploaded_bytes += totalCount * sizeof(viva_rectangle);
         viva_gpu_full_rebuild_count++;
         return 0;
     }
-    BOOL shrank = totalCount < _rectangleCount;
+    NSUInteger previousCount = _rectangleCount;
+    BOOL shrank = totalCount < previousCount;
     if (shrank) {
         if (first + count != totalCount) {
             return 2;
         }
-        _rectangleCount = totalCount;
     }
     if (count == 0) {
-        if (shrank && ![self replaceCompositePlanForRectangles:
-                _rectangleBuffer == nil ? NULL : _rectangleBuffer.contents
-                                       clips:_rectangleClips
-                              rectangleCount:_rectangleCount
-                                   textLayers:_textLabelLayers
-                             textShapesBefore:_textLabelShapesBefore
-                                    textCount:_textLabelCount]) {
-            return 3;
+        if (shrank) {
+            if (![self replaceCompositePlanForRectangles:
+                    _rectangleBuffer == nil ? NULL : _rectangleBuffer.buffer.contents
+                                           clips:_rectangleClips
+                                  rectangleCount:totalCount
+                                       textLayers:_textLabelLayers
+                                 textShapesBefore:_textLabelShapesBefore
+                                        textCount:_textLabelCount]) {
+                return 3;
+            }
+            _rectangleCount = totalCount;
         }
         return 0;
     }
@@ -2025,66 +2156,74 @@ int viva_make_scene_resources(
         first > totalCount || count > totalCount - first) {
         return 2;
     }
-    BOOL grew = totalCount > _rectangleCount;
-    BOOL reallocated = NO;
-    if (grew) {
-        // The scene appended instances. A stream that appends every frame
-        // must not allocate, copy and re-flush the whole buffer each time,
-        // so the buffers carry headroom; a rebuild re-tightens them to the
-        // exact count. The headroom is only made when the new count no
-        // longer fits: growing on every append multiplied the capacity by
-        // a quarter per frame while the scene appended one instance, and
-        // the request passed what the device hands out within a few dozen
-        // appends.
-        if (first > _rectangleCount || first + count != totalCount) {
-            return 2;
+    BOOL grew = totalCount > previousCount;
+    if (grew && (first > previousCount || first + count != totalCount)) {
+        return 2;
+    }
+    NSUInteger neededCapacity = _rectangleCapacity;
+    if (grew || neededCapacity < totalCount) {
+        neededCapacity = viva_rectangle_capacity(_rectangleCapacity, totalCount);
+    }
+    if (totalCount > _rectangleClipsCapacity) {
+        NSUInteger clipCapacity = viva_rectangle_capacity(_rectangleClipsCapacity, totalCount);
+        viva_clip *replacementClips = malloc(clipCapacity * sizeof(viva_clip));
+        if (replacementClips == NULL) {
+            return 3;
         }
-        NSUInteger capacity = viva_rectangle_capacity(_rectangleCapacity, totalCount);
-        if (capacity != _rectangleCapacity) {
-            id<MTLBuffer> replacement = [_layer.device
-                newBufferWithLength:capacity * sizeof(viva_rectangle)
-                            options:MTLResourceStorageModeShared];
-            if (replacement == nil) {
-                return 3;
-            }
-            viva_clip *replacementClips = malloc(capacity * sizeof(viva_clip));
-            if (replacementClips == NULL) {
-                [replacement release];
-                return 3;
-            }
-            memcpy(replacementClips, _rectangleClips, _rectangleCount * sizeof(viva_clip));
-            memcpy(replacement.contents, _rectangleBuffer.contents, _rectangleCount * sizeof(viva_rectangle));
-            [_rectangleBuffer release];
-            free(_rectangleClips);
-            _rectangleBuffer = replacement;
-            _rectangleClips = replacementClips;
-            _rectangleCapacity = capacity;
-            reallocated = YES;
+        memcpy(replacementClips, _rectangleClips, previousCount * sizeof(viva_clip));
+        free(_rectangleClips);
+        _rectangleClips = replacementClips;
+        _rectangleClipsCapacity = clipCapacity;
+    }
+    VivaRectangleBuffer *target = _rectangleBuffer;
+    BOOL swapped = NO;
+    // Never overwrite a shared MTLBuffer while an earlier GPU command buffer is
+    // still reading it: rapid scrolling submits partial updates every frame, and
+    // mutating the active buffer in place races with the GPU vertex shader.
+    if ([_rectangleBuffer isInFlight] || _rectangleBuffer.capacity < neededCapacity) {
+        target = [self newWritableRectangleBufferWithCapacity:neededCapacity];
+        if (target == nil) {
+            return 3;
         }
-        _rectangleCount = totalCount;
+        const viva_rectangle *sourceRectangles = (const viva_rectangle *)_rectangleBuffer.buffer.contents;
+        viva_rectangle *destRectangles = (viva_rectangle *)target.buffer.contents;
+        if (first > 0) {
+            memcpy(destRectangles, sourceRectangles, first * sizeof(viva_rectangle));
+        }
+        memcpy(destRectangles + first, rectangles, count * sizeof(viva_rectangle));
+        NSUInteger suffixStart = first + count;
+        NSUInteger suffixEnd = previousCount < totalCount ? previousCount : totalCount;
+        if (suffixStart < suffixEnd) {
+            memcpy(destRectangles + suffixStart,
+                   sourceRectangles + suffixStart,
+                   (suffixEnd - suffixStart) * sizeof(viva_rectangle));
+        }
+        swapped = YES;
+    } else {
+        memcpy(
+            (uint8_t *)_rectangleBuffer.buffer.contents + first * sizeof(viva_rectangle),
+            rectangles,
+            count * sizeof(viva_rectangle)
+        );
     }
     memcpy(_rectangleClips + first, clips, count * sizeof(viva_clip));
-    memcpy(
-        (uint8_t *)_rectangleBuffer.contents + first * sizeof(viva_rectangle),
-        rectangles,
-        count * sizeof(viva_rectangle)
-    );
-    // The staged instances carry their layer in reserved0, so the memcpy
-    // above has already written every field this buffer holds.
-#if TARGET_OS_OSX
-    [_rectangleBuffer didModifyRange:NSMakeRange(
-        reallocated ? 0 : first * sizeof(viva_rectangle),
-        reallocated ? totalCount * sizeof(viva_rectangle) : count * sizeof(viva_rectangle)
-    )];
-#endif
-    if (![self replaceCompositePlanForRectangles:_rectangleBuffer.contents
+    if (![self replaceCompositePlanForRectangles:target.buffer.contents
                                            clips:_rectangleClips
-                                  rectangleCount:_rectangleCount
+                                  rectangleCount:totalCount
                                        textLayers:_textLabelLayers
                                  textShapesBefore:_textLabelShapesBefore
                                         textCount:_textLabelCount]) {
+        if (swapped) {
+            [target release];
+        }
         return 3;
     }
+    if (swapped) {
+        [_rectangleBuffer release];
+        _rectangleBuffer = target;
+        _rectangleCapacity = target.capacity;
+    }
+    _rectangleCount = totalCount;
     viva_gpu_uploaded_bytes += count * sizeof(viva_rectangle);
     viva_gpu_partial_update_count++;
     return 0;
@@ -2117,7 +2256,7 @@ int viva_make_scene_resources(
         return status;
     }
     if (![self replaceCompositePlanForRectangles:
-            _rectangleBuffer == nil ? NULL : _rectangleBuffer.contents
+            _rectangleBuffer == nil ? NULL : _rectangleBuffer.buffer.contents
                                            clips:_rectangleClips
                                   rectangleCount:_rectangleCount
                                        textLayers:replacementLayers
