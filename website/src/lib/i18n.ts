@@ -130,6 +130,7 @@ const chineseComponentNames: Record<string, string> = {
   textarea: '多行输入',
   'aspect-ratio': '宽高比',
   card: '卡片',
+  dock: '面板停靠',
   resizable: '可调整大小',
   'scroll-area': '滚动区域',
   separator: '分隔线',
@@ -386,6 +387,9 @@ const chineseSections: Record<string, Record<string, Omit<Section, 'ID'>>> = {
   list: {
     usage: { Title: '页面层列表', Text: '示例调用页面层的 ui.List：行是应用声明的元素，列表负责虚拟化、选择、键盘、typeahead、吸顶分组、拖动排序和横向滚动；模型持有 ListState、选择集合与行数据。', Items: ['名称、大小与修改时间并排，行宽大于列表时可横向滚动。', 'Header 标出的分组标题在滚动时留在顶部，直到下一组标题把它顶走。', 'Selection 让点击与 Shift、Primary 组合选择多行；Reorder 在放下后由应用改数据。'] },
     keyboard: { Title: '键盘与状态', Text: '方向键、Home、End 和翻页键移动并选择，Shift 扩展，Primary+方向键只移动；Enter 或双击报告 Submitted，输入行名开头会跳到该行。', Items: ['行是列表的选项，Tab 只停一次，落在键盘所在的行。', '焦点、悬停、按下和滚动状态由页面与 Canvas 提供，应用不重复保存。'] },
+  },
+  dock: {
+    usage: { Title: '矩形布局', Text: 'Dock 将调用方持有的面板排布在内容区域的左侧、右侧和底部。它只返回几何位置；面板绘制、缩放、拖动与状态均由调用方负责。', Items: ['空间不足时，Rank 值较小的面板优先保留位置；Extent 和 Min 分别控制首选尺寸与最小尺寸。', '底部面板共用一个区域，每个面板都必须有足够的 Span。', 'DockDropAt 会在放置区域内选择最近的边缘；DockPreview 返回对应的预览轮廓。'] },
   },
   button: {
     usage: { Title: '用法', Text: '示例用 ui.Button(c, "标签") 声明按钮；Clicked 在同一条声明里返回点击或键盘激活。重绘时元素按位置或 Key 保持身份，状态由应用持有。', Items: ['Default、Secondary、Outline、Ghost、Destructive、Link 共用同一个交互模型。', '按钮默认按标签测量宽度；需要固定尺寸时用 Width。', 'XSmall、Small、Large 与图标尺寸由显式选项指定；纯图标按钮也需要可访问名称。'] },
