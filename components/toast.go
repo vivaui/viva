@@ -228,7 +228,11 @@ func PaintToast(canvas *gfx.Canvas, theme gfx.Theme, viewport gfx.Rect, snapshot
 	// sonner's 0 4px 12px rgb(0 0 0 / 10%) with a crisper edge under it.
 	canvas.Shadow(bounds, metrics.RadiusSurface, gfx.ShadowStyle{OffsetY: 4, Blur: 12}, gfx.Color{Alpha: 0.10})
 	canvas.Shadow(bounds, metrics.RadiusSurface, gfx.ShadowStyle{OffsetY: 2, Blur: 4}, gfx.Color{Alpha: 0.06})
-	canvas.Rounded(bounds, metrics.RadiusSurface, theme.Popover)
+	if fill, edge, tinted := toastTint(theme, snapshot.Type); tinted {
+		canvas.RoundedBorder(bounds, metrics.RadiusSurface, 1, edge, fill)
+	} else {
+		canvas.Rounded(bounds, metrics.RadiusSurface, theme.Popover)
+	}
 
 	// The text and the action are centered on the row the padding leaves. The icon
 	// and the close button belong to the title: they center on its first line,
@@ -347,8 +351,43 @@ func toastPresence(theme gfx.Theme, position ToastPosition) gfx.Presence {
 const toastSpinnerStep = 100 * time.Millisecond
 
 // paintToastIcon draws the icon of a toast type in the 16px box, as Base UI's
+// toastInfoColor is the info icon's color: the primary color, lightened on a dark surface where
+// the primary is too deep to read against its own tint.
+func toastInfoColor(theme gfx.Theme) gfx.Color {
+	if isDark(&theme) {
+		return theme.Primary.Mix(gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}, 0.45)
+	}
+	return theme.Primary
+}
+
+// toastTint is the surface of a toast that reports an outcome: the popover surface with
+// a little of the outcome's color mixed in, and a hairline of that color around it, so the
+// kind reads before the icon does. A plain or loading toast has none.
+func toastTint(theme gfx.Theme, kind ToastType) (fill, edge gfx.Color, tinted bool) {
+	var hue gfx.Color
+	switch kind {
+	case ToastSuccess:
+		hue = theme.Success
+	case ToastInfo:
+		hue = theme.Primary
+	case ToastWarning:
+		hue = theme.WarningColor()
+	case ToastError:
+		hue = theme.Danger
+	default:
+		return gfx.Color{}, gfx.Color{}, false
+	}
+	strength := float32(0.09)
+	if isDark(&theme) {
+		strength = 0.16
+	}
+	fill = theme.Popover.Mix(hue, strength)
+	edge = theme.Popover.Mix(hue, strength*2.6)
+	return fill, edge, true
+}
+
 // ToastIcon does: Lucide's circle-check, info, triangle-alert and circle-x, in
-// the text color (the error's in the destructive one), and a spinner for a
+// the outcome's color, and a spinner for a
 // loading toast, which turns with the frame clock and asks for the next step.
 func paintToastIcon(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, kind ToastType) {
 	switch kind {
@@ -362,9 +401,9 @@ func paintToastIcon(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, kind T
 	case ToastSuccess:
 		canvas.DrawIcon(circleCheckIcon, bounds, theme.Success)
 	case ToastInfo:
-		canvas.DrawIcon(infoIcon, bounds, theme.PopoverForeground)
+		canvas.DrawIcon(infoIcon, bounds, toastInfoColor(theme))
 	case ToastWarning:
-		canvas.DrawIcon(triangleAlertIcon, bounds, theme.PopoverForeground)
+		canvas.DrawIcon(triangleAlertIcon, bounds, theme.WarningColor())
 	case ToastError:
 		canvas.DrawIcon(circleXIcon, bounds, theme.Danger)
 	}
