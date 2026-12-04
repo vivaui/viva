@@ -50,6 +50,10 @@ type Script struct {
 	// program loads at runtime. They are installed under Destination and removed
 	// with the program.
 	Files []ExtraFile
+	// Windows is the oldest Windows the program loads on, as ProgramWindows
+	// reads it. The installer refuses an older system, and never one before
+	// MinimumWindows; the zero value asks for MinimumWindows.
+	Windows WindowsVersion
 }
 
 // FileType is one kind of document: a description and its extensions without
@@ -177,7 +181,8 @@ func (script Script) Generate() ([]byte, error) {
 	line("ManifestDPIAware true")
 	// The WinVer checks read GetVersionEx, which Windows 8.1 and later fake to
 	// 6.2 unless the manifest names the running version. Naming every version
-	// the installer can run on keeps ${AtLeastWin10} true on Windows 10.
+	// the installer can run on keeps ${AtLeastWin8.1} and ${AtLeastWin10} true
+	// where they hold.
 	line("ManifestSupportedOS Win7 Win8 Win8.1 Win10")
 	line("")
 	line(`!define APP_NAME "%s"`, fields["name"])
@@ -235,11 +240,11 @@ func (script Script) Generate() ([]byte, error) {
 		line(`LangString NEEDS_ARCH ${LANG_ENGLISH} "This ${APP_NAME} is built for Windows on ARM64."`)
 		line(`LangString NEEDS_ARCH ${LANG_SIMPCHINESE} "此 ${APP_NAME} 适用于 ARM64 版 Windows。"`)
 	}
-	// Every Viva program is built with a Go runtime that needs Windows 10 or
-	// Windows Server 2016, so the program would crash before it could log or
-	// show a message on an older system. Stop at the installer instead.
-	line(`LangString NEEDS_WINDOWS ${LANG_ENGLISH} "${APP_NAME} needs Windows 10 or Windows Server 2016 or later."`)
-	line(`LangString NEEDS_WINDOWS ${LANG_SIMPCHINESE} "${APP_NAME} 需要 Windows 10 或 Windows Server 2016 或更高版本。"`)
+	// On an older Windows than the program needs, the loader refuses it or it
+	// stops before it could log or show a message. Stop at the installer instead.
+	windowsCheck, windowsEnglish, windowsChinese := windowsRequirement(script.Windows)
+	line(`LangString NEEDS_WINDOWS ${LANG_ENGLISH} "${APP_NAME} needs %s or later."`, windowsEnglish)
+	line(`LangString NEEDS_WINDOWS ${LANG_SIMPCHINESE} "${APP_NAME} 需要 %s 或更高版本。"`, windowsChinese)
 	line("")
 	line(`VIProductVersion "%s"`, numeric)
 	line(`VIFileVersion "%s"`, numeric)
@@ -340,7 +345,7 @@ func (script Script) Generate() ([]byte, error) {
 	line("")
 
 	line(`Function .onInit`)
-	line(`  ${IfNot} ${AtLeastWin10}`)
+	line(`  ${IfNot} ${%s}`, windowsCheck)
 	line(`    MessageBox MB_OK|MB_ICONSTOP "$(NEEDS_WINDOWS)" /SD IDOK`)
 	line(`    Abort`)
 	line(`  ${EndIf}`)
