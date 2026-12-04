@@ -392,17 +392,16 @@ func (drawer Drawer) handleBounds(content gfx.Rect) gfx.Rect {
 }
 
 func (drawer Drawer) paintClose(bounds gfx.Rect) {
-	fill := drawer.theme.Background
-	fill.Alpha = 0
 	foreground := drawer.theme.MutedForeground
-	if !drawer.disabled && drawer.canvas.Hovered() == drawer.options.CloseID {
-		fill = drawer.theme.Accent
+	active := !drawer.disabled && (drawer.canvas.Hovered() == drawer.options.CloseID || drawer.canvas.Focused() == drawer.options.CloseID)
+	if active {
+		fill := drawer.theme.Accent
 		foreground = drawer.theme.AccentForeground
+		drawer.canvas.Rounded(closeFillBounds(bounds, drawer.theme.Metrics), drawer.theme.Metrics.RadiusItem(), fill)
 	}
 	if drawer.disabled {
 		foreground.Alpha *= 0.50
 	}
-	drawer.canvas.Rounded(bounds, drawer.theme.Metrics.RadiusControl, fill)
 	paintCross(drawer.canvas, bounds, 16, foreground)
 	drawer.canvas.HitWithOptions(drawer.options.CloseID, bounds, "Close drawer", gfx.HitOptions{Role: gfx.RoleButton, Disabled: drawer.disabled})
 }
