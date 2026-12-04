@@ -20,17 +20,23 @@ func macFileTypes(kinds []manifest.FileType) []appbundle.FileType {
 }
 
 func linuxFileTypes(kinds []manifest.FileType) []mimeinfo.Type {
-	result := make([]mimeinfo.Type, len(kinds))
-	for index, kind := range kinds {
-		result[index] = mimeinfo.Type{MIME: kind.MIME, Name: kind.Name, Extensions: kind.Extensions}
+	result := make([]mimeinfo.Type, 0, len(kinds))
+	for _, kind := range kinds {
+		if len(kind.Extensions) == 0 {
+			continue
+		}
+		result = append(result, mimeinfo.Type{MIME: kind.MIME, Name: kind.Name, Extensions: kind.Extensions})
 	}
 	return result
 }
 
 func windowsFileTypes(kinds []manifest.FileType) []winpkg.FileType {
-	result := make([]winpkg.FileType, len(kinds))
-	for index, kind := range kinds {
-		result[index] = winpkg.FileType{Name: kind.Name, Extensions: kind.Extensions}
+	result := make([]winpkg.FileType, 0, len(kinds))
+	for _, kind := range kinds {
+		if len(kind.Extensions) == 0 {
+			continue
+		}
+		result = append(result, winpkg.FileType{Name: kind.Name, Extensions: kind.Extensions})
 	}
 	return result
 }
@@ -44,10 +50,15 @@ func reportOpening(output io.Writer, app manifest.App, startsProgram bool) {
 	}
 	var parts []string
 	for _, kind := range app.FileTypes {
-		parts = append(parts, "."+strings.Join(kind.Extensions, " ."))
+		if len(kind.Extensions) > 0 {
+			parts = append(parts, "."+strings.Join(kind.Extensions, " ."))
+		}
 	}
 	for _, scheme := range app.URLSchemes {
 		parts = append(parts, scheme+"://")
+	}
+	if len(parts) == 0 {
+		return
 	}
 	fmt.Fprintf(output, "  opens    %s\n", strings.Join(parts, " "))
 	if startsProgram {

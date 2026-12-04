@@ -192,11 +192,14 @@ func (info Info) Plist() ([]byte, error) {
 		buffer.WriteString("\t<key>CFBundleDocumentTypes</key>\n\t<array>\n")
 		for _, kind := range info.FileTypes {
 			buffer.WriteString("\t\t<dict>\n\t\t\t<key>CFBundleTypeName</key>\n\t\t\t<string>" + escape(kind.Name) + "</string>\n")
-			buffer.WriteString("\t\t\t<key>CFBundleTypeExtensions</key>\n\t\t\t<array>\n")
-			for _, extension := range kind.Extensions {
-				buffer.WriteString("\t\t\t\t<string>" + escape(extension) + "</string>\n")
+			if len(kind.Extensions) > 0 {
+				buffer.WriteString("\t\t\t<key>CFBundleTypeExtensions</key>\n\t\t\t<array>\n")
+				for _, extension := range kind.Extensions {
+					buffer.WriteString("\t\t\t\t<string>" + escape(extension) + "</string>\n")
+				}
+				buffer.WriteString("\t\t\t</array>\n")
 			}
-			buffer.WriteString("\t\t\t</array>\n\t\t\t<key>CFBundleTypeRole</key>\n\t\t\t<string>Editor</string>\n")
+			buffer.WriteString("\t\t\t<key>CFBundleTypeRole</key>\n\t\t\t<string>Editor</string>\n")
 			if kind.UTI != "" {
 				buffer.WriteString("\t\t\t<key>LSItemContentTypes</key>\n\t\t\t<array>\n")
 				buffer.WriteString("\t\t\t\t<string>" + escape(kind.UTI) + "</string>\n")

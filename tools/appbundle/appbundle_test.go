@@ -575,6 +575,22 @@ func TestPlistRegistersFileTypes(t *testing.T) {
 	}
 }
 
+func TestPlistCanRegisterUTIOnlyFileTypes(t *testing.T) {
+	info := sampleInfo()
+	info.FileTypes = []FileType{{Name: "Folder", UTI: "public.folder"}}
+	data, err := info.Plist()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	if !strings.Contains(text, "<string>public.folder</string>") {
+		t.Fatalf("plist lacks the folder UTI:\n%s", text)
+	}
+	if strings.Contains(text, "CFBundleTypeExtensions") {
+		t.Fatalf("plist invent extensions for a UTI-only type:\n%s", text)
+	}
+}
+
 func TestPlistCanRegisterFileTypesByExtensionAlone(t *testing.T) {
 	info := sampleInfo()
 	info.FileTypes = []FileType{{Name: "Text", Extensions: []string{"txt"}}}
