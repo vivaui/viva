@@ -401,3 +401,66 @@ func TestAfterPaintDefersOnlyInTheEventPass(t *testing.T) {
 		t.Fatalf("deferred functions ran as %v, want [1 2] once", order)
 	}
 }
+
+// While delivery is suspended a paint reads no event and can defer nothing, and
+// what the pass did before it stays done; resumed, the event is there again for
+// what is painted after.
+func TestSuspendedDeliveryIsReadOnlyUntilResumed(t *testing.T) {
+	var canvas Canvas
+	var tree Tree
+	id := tree.ID(tree.Feature("page"), "go")
+	list := tree.Sub(tree.Feature("page"), tree.Name("rows"))
+	ran := 0
+	canvas.Reset()
+
+	info := ClickInfo{Modifiers: ModifierShift, Clicks: 2}
+	canvas.BeginEventPass(id, info)
+	canvas.AfterPaint(func() { ran++ })
+	held := canvas.SuspendDelivery()
+	if canvas.Clicked(id) || canvas.Delivering() {
+		t.Fatal("a suspended click pass still delivers the click")
+	}
+	if _, ok := canvas.ClickTarget(); ok {
+		t.Fatal("a suspended click pass still names a target")
+	}
+	if _, ok := canvas.ClickInfo(); ok {
+		t.Fatal("a suspended click pass still describes the click")
+	}
+	canvas.AfterPaint(func() { ran += 10 })
+	canvas.ResumeDelivery(held)
+	if got, ok := canvas.ClickInfo(); !canvas.Clicked(id) || !ok || got != info {
+		t.Fatalf("the resumed pass delivers Clicked %v, info %v %v; want the click as it began", canvas.Clicked(id), got, ok)
+	}
+	canvas.EndEventPass()
+	canvas.RunAfterPaint()
+	if ran != 1 {
+		t.Fatalf("deferred work ran to %d, want only what the pass deferred before it was suspended (1)", ran)
+	}
+
+	event := PointerEvent{Kind: PointerDown, Button: PointerButtonPrimary, Target: list.At(3)}
+	canvas.BeginPointerPass(event)
+	canvas.Consume()
+	held = canvas.SuspendDelivery()
+	if _, ok := canvas.PointerOn(list.At(3)); ok {
+		t.Fatal("a suspended pointer pass still delivers the event")
+	}
+	if _, _, ok := canvas.PointerIn(list); ok {
+		t.Fatal("a suspended pointer pass still delivers the event to its list")
+	}
+	if _, _, ok := canvas.PointerPass(); ok || canvas.Delivering() {
+		t.Fatal("a suspended pointer pass still reports the event")
+	}
+	canvas.ResumeDelivery(held)
+	if got, ok := canvas.PointerOn(list.At(3)); !ok || got != event {
+		t.Fatal("the resumed pass does not deliver the pointer event")
+	}
+	if !canvas.EndPointerPass() {
+		t.Fatal("the event consumed before the pass was suspended is no longer consumed")
+	}
+
+	held = canvas.SuspendDelivery()
+	canvas.ResumeDelivery(held)
+	if canvas.Delivering() || canvas.Clicked(id) {
+		t.Fatal("suspending and resuming an ordinary paint made it deliver")
+	}
+}
