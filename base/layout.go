@@ -217,7 +217,7 @@ func (f *Frame) measureContainer(n *Node, axis int) {
 	case axis == AxisY:
 		n.Content = total
 	case s != nil:
-		s.ContentWidth = total
+		s.ContentWidth = max(total, s.minContentWidth)
 	default:
 		return
 	}
