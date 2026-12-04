@@ -39,7 +39,6 @@ import (
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/internal/frametrace"
 	"github.com/vivaui/viva/window"
 )
 
@@ -204,6 +203,9 @@ type protoBound struct {
 type PageConfig struct {
 	// View declares the page. It is what Paint draws.
 	View func(C)
+	// OnRetry runs when a paint is taken back and drawn again because a Memo
+	// could not reuse its previous paint or a container query changed.
+	OnRetry func()
 	// Tree is the identity tree the page names its elements in. Nil takes the one
 	// of the app.Config given to Configure, or else one of the page's own. A window
 	// that paints more than one Page gives each its Tree and a Root of its own.
@@ -845,7 +847,9 @@ func (p *Page) Draw(Surface *gfx.Canvas, bounds Rect, View func(C)) {
 	start := Surface.Mark()
 	p.paintOnce(Surface, bounds, View)
 	if p.retry && Surface.Rewind(start) {
-		frametrace.Retry()
+		if p.config.OnRetry != nil {
+			p.config.OnRetry()
+		}
 		// The view declares its handlers again. The event pass's event already
 		// reached them in the paint taken back, so it is held out of this one: a
 		// Shortcut that folds a sidebar a Container measures would otherwise fold it

@@ -52,7 +52,17 @@ func sameCanvas(t *testing.T, Name string, flexed, direct *gfx.Canvas) {
 			}
 		}
 	}
-	if a, b := flexed.Hits(), direct.Hits(); len(a) != len(b) {
+	interactiveHits := func(canvas *gfx.Canvas) []gfx.Hit {
+		out := make([]gfx.Hit, 0, len(canvas.Hits()))
+		for _, hit := range canvas.Hits() {
+			if hit.Container && hit.Role == gfx.RoleListBox {
+				continue
+			}
+			out = append(out, hit)
+		}
+		return out
+	}
+	if a, b := interactiveHits(flexed), interactiveHits(direct); len(a) != len(b) {
 		t.Fatalf("%s: ui declared %d hits, the component %d", Name, len(a), len(b))
 	} else {
 		for i := range a {

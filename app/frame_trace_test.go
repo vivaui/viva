@@ -94,6 +94,21 @@ func TestFrameTraceAttributesAWakeToItsInvalidator(t *testing.T) {
 	}
 }
 
+func TestFrameTraceCountsAReportedRetry(t *testing.T) {
+	wasOn := frametrace.On
+	frametrace.On = true
+	t.Cleanup(func() { frametrace.On = wasOn })
+	driver, out := tracedDriver(t, Config{})
+	TraceFrameRetry()
+	if err := driver.Paint(); err != nil {
+		t.Fatal(err)
+	}
+	lines := frameLines(out)
+	if len(lines) != 1 || !strings.Contains(lines[0], "retries=1") {
+		t.Fatalf("frame retry traced as %q", lines)
+	}
+}
+
 // The frame timer hands the reasons of the requests it answers to the wake-up
 // it posts.
 func TestFrameTimerCarriesTheReasonsOfItsRequests(t *testing.T) {

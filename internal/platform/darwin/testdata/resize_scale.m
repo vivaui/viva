@@ -57,6 +57,19 @@ void vivaViewResized(uintptr_t handle, void *view, double width, double height, 
     resize_scale = scale;
 }
 
+static void deliverQueuedResize(VivaMetalView *view) {
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2.0];
+    NSEvent *event = [[NSApplication sharedApplication]
+        nextEventMatchingMask:NSEventMaskApplicationDefined
+                    untilDate:deadline
+                       inMode:NSDefaultRunLoopMode
+                      dequeue:YES];
+    assert(event != nil);
+    assert(event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_RESIZE_EVENT);
+    assert(event.data1 == 42);
+    [view reportPendingResize];
+}
+
 static VivaMetalView *metalView(NSRect frame, id<MTLDevice> device) {
     return [[VivaMetalView alloc]
         initWithFrame:frame
@@ -117,6 +130,7 @@ int main(void) {
         // A resize carries the display scale with the new size, so cells and
         // icons are rounded for the display they land on.
         [view setFrameSize:NSMakeSize(400, 300)];
+        deliverQueuedResize(view);
         assert(resize_events == 2);
         assert(fabs(resize_width - 400) < 0.5 && fabs(resize_height - 300) < 0.5);
         assert(fabs(resize_scale - expected) < 0.001);
