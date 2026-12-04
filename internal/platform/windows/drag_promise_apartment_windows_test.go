@@ -14,7 +14,7 @@ import (
 	"github.com/vivaui/viva/internal/platform"
 )
 
-func TestSlowPromisedDropKeepsTheWindowResponsive(t *testing.T) {
+func TestPromisedFileDragKeepsTheWindowResponsiveDuringASlowDrop(t *testing.T) {
 	state, closeWindow := openDropWindow(t, false, make(chan platform.FileDropEvent, 1))
 	defer closeWindow()
 	listed := make(chan struct{})
@@ -90,7 +90,7 @@ func TestSlowPromisedDropKeepsTheWindowResponsive(t *testing.T) {
 	}
 }
 
-func TestCancelAndFailedFolderDoNotLeaveAPromisedDrag(t *testing.T) {
+func TestPromisedFileDragCanReportAFolderErrorAfterCancel(t *testing.T) {
 	state, closeWindow := openDropWindow(t, false, make(chan platform.FileDropEvent, 1))
 	defer closeWindow()
 	listErr := errors.New("read directory failed")
@@ -121,7 +121,7 @@ func TestCancelAndFailedFolderDoNotLeaveAPromisedDrag(t *testing.T) {
 	}
 }
 
-func TestPromisedStreamAndFormatEnumKeepTheirApartment(t *testing.T) {
+func TestPromisedFileDragStreamsAndEnumeratorsKeepTheirApartment(t *testing.T) {
 	data, object := newPromiseObject(t, promiseFixture(t))
 	released := false
 	data.promise.apartment = true
@@ -143,7 +143,7 @@ func TestPromisedStreamAndFormatEnumKeepTheirApartment(t *testing.T) {
 	}
 }
 
-func TestOverLimitPromisedFolderReportsItsErrorToTheSource(t *testing.T) {
+func TestPromisedFileDragReportsAnOverLimitFolderToTheSource(t *testing.T) {
 	state, closeWindow := openDropWindow(t, false, make(chan platform.FileDropEvent, 1))
 	defer closeWindow()
 	files := []platform.FilePromise{{Name: "models", Directory: true, List: func() ([]platform.FilePromise, error) {
@@ -170,7 +170,7 @@ func TestOverLimitPromisedFolderReportsItsErrorToTheSource(t *testing.T) {
 	}
 }
 
-func TestPreviousCopyDoesNotCancelANewPromiseGesture(t *testing.T) {
+func TestPromisedFileDragDoesNotCancelTheNextGesture(t *testing.T) {
 	state, closeWindow := openDropWindow(t, false, make(chan platform.FileDropEvent, 1))
 	defer closeWindow()
 	roots := promiseFixture(t)
