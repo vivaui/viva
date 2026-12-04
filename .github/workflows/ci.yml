@@ -213,6 +213,7 @@ jobs:
   linux-video:
     needs: changes
     if: needs.changes.outputs.code == 'true'
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -237,11 +238,22 @@ jobs:
             gstreamer1.0-plugins-base \
             gstreamer1.0-plugins-good \
             libgstreamer1.0-dev \
-            libgstreamer-plugins-base1.0-dev
+            libgstreamer-plugins-base1.0-dev \
+            xvfb libx11-xcb1 libxkbcommon-x11-0 libfontconfig1 \
+            libvulkan1 mesa-vulkan-drivers fonts-dejavu-core
       - name: verify ABI and exercise playback
         env:
           VIVA_REQUIRE_GSTREAMER: '1'
         run: go test -race -tags gstabi ./internal/media -count=1
+      - name: verify native playback and paused idle frames
+        env:
+          VIVA_REQUIRE_GSTREAMER: '1'
+          VIVA_LINUX_VIDEO_NATIVE: '1'
+        run: |
+          go test ./ui/video -run '^TestPausedViewDoesNotRebindWakeAndFollowsItsPage$' -count=10 -timeout=30s
+          for attempt in 1 2 3; do
+            xvfb-run -a go test ./ui/video -run '^TestLinuxNativeVideoView$' -count=1 -timeout=30s -v
+          done
       - name: measure opaque frame copies
         run: |
           go test -tags gstabi ./internal/media -run '^$' \
