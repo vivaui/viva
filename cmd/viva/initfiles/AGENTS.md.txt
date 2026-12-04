@@ -148,7 +148,10 @@ func (m *model) page(c ui.C) {
   up (and again when they scroll back down; `.Follow(m.autoScroll)` makes it a switch); `Following()` says whether it is
   attached to the end now, `Prepend(delta)` keeps the reader's rows in place when content above changes, and `Pinned()` says the next
   layout puts it at its end before `Offset` has caught up. `.Sideways()` scrolls left and right too (`OffsetX`,
-  `ContentWidth`, `ViewportWidth`, `MaxX()` and `ScrollToX(px)`), and `.Scrollbars()` draws draggable bars over the
+  `ContentWidth`, `ViewportWidth`, `MaxX()` and `ScrollToX(px)`). `.MinContentWidth(px)` sets a minimum content width
+  inside a sideways area's padding, even when it has no children: use it on a sideways List to keep its separate
+  column headers scrollable when the list is empty; wider children still set the width. Do not combine a List's
+  `RowWidth` with `.Sideways()`, since they keep independent offsets. `.Scrollbars()` draws draggable bars over the
   overflowing edges. The bars are the hover style: they appear while the pointer is over the area or the view
   moves, stay a moment after the pointer leaves, and fade out; `.AlwaysScrollbars()` keeps them drawn at rest
   instead of revealing them on hover. `.ScrollbarSize(px)` sets their thickness (a right `Pad` leaves the gutter
