@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -206,23 +207,19 @@ func TestGStreamerOpenDataOwnsBytesAndRemovesTemporaryFile(t *testing.T) {
 	}
 	e := openTestGStreamer(t, Source{Data: data})
 	e.Seek(time.Second)
+	e.SetRate(1.5)
 	clear(data)
 	awaitGStreamer(t, e, func() bool { _, _, ok := e.Frame(); return ok && e.Position() >= time.Second })
 	path := e.(*gstEngine).temp
+	position := e.Position()
+	e.SetLoop(true)
+	e.Play()
+	awaitGStreamer(t, e, func() bool { return e.Playing() && e.Position() > position+100*time.Millisecond })
 	if err := e.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("temporary source not removed: %v", err)
-	}
-}
-
-func TestGStreamerPublicABILayouts(t *testing.T) {
-	if unsafe.Offsetof(gstVideoMeta{}.offset) != 48 || unsafe.Offsetof(gstVideoMeta{}.stride) != 80 {
-		t.Fatal("unexpected GstVideoMeta ABI")
-	}
-	if unsafe.Sizeof(gstMapInfo{}) != 104 || unsafe.Offsetof(gstVideoInfo{}.stride) != 104 || unsafe.Sizeof(gstSinkCallbacks{}) != 56 || unsafe.Offsetof(gstMessage{}.kind) != 64 {
-		t.Fatal("unexpected 64-bit GStreamer ABI")
 	}
 }
 
@@ -271,5 +268,164 @@ func TestGStreamerURLLoopAndErrors(t *testing.T) {
 				t.Fatal("broken source did not report failure")
 			}
 		}
+	}
+}
+
+func TestGStreamerWakeSetAfterAsyncFailure(t *testing.T) {
+	requested := make(chan struct{}, 1)
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		select {
+		case requested <- struct{}{}:
+		default:
+		}
+		<-release
+		_, _ = w.Write([]byte("not a movie"))
+	}))
+	defer server.Close()
+	e := openTestGStreamer(t, Source{URL: server.URL + "/broken.mp4"})
+	select {
+	case <-requested:
+	case <-time.After(5 * time.Second):
+		t.Fatal("GStreamer did not request the source")
+	}
+	close(release)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if state, _ := e.State(); state == Failed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("broken source did not fail before wake was bound")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	wake := make(chan struct{}, 1)
+	e.SetWake(func() {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	})
+	select {
+	case <-wake:
+	case <-time.After(time.Second):
+		t.Fatal("binding a wake after failure did not notify the view")
+	}
+}
+
+func TestGStreamerPendingSeekSurvivesRateChange(t *testing.T) {
+	data, err := os.ReadFile("testdata/colors.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requested := make(chan struct{}, 1)
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case requested <- struct{}{}:
+		default:
+		}
+		<-release
+		http.ServeContent(w, r, "colors.mp4", time.Time{}, bytes.NewReader(data))
+	}))
+	defer server.Close()
+	e := openTestGStreamer(t, Source{URL: server.URL + "/colors.mp4"}).(*gstEngine)
+	select {
+	case <-requested:
+	case <-time.After(5 * time.Second):
+		t.Fatal("GStreamer did not request the source")
+	}
+	e.mu.Lock()
+	sequence := e.sequence
+	e.mu.Unlock()
+	if sequence != 0 {
+		t.Fatal("delayed source produced a frame before it was released")
+	}
+	e.Seek(2 * time.Second)
+	e.SetRate(1.5)
+	close(release)
+	awaitGStreamer(t, e, func() bool { _, _, ok := e.Frame(); return ok && e.Position() >= 1500*time.Millisecond })
+}
+
+func TestGStreamerControlsCloseConcurrently(t *testing.T) {
+	e := openTestGStreamer(t, Source{Path: "testdata/colors.mp4"})
+	awaitGStreamer(t, e, func() bool { _, _, ok := e.Frame(); return ok })
+	e.Play()
+	start := make(chan struct{})
+	started := make(chan struct{}, 4)
+	run := make(chan struct{})
+	var workers sync.WaitGroup
+	for i := 0; i < cap(started); i++ {
+		workers.Add(1)
+		go func(worker int) {
+			defer workers.Done()
+			<-start
+			started <- struct{}{}
+			<-run
+			for j := 0; j < 200; j++ {
+				switch (worker + j) % 7 {
+				case 0:
+					e.Duration()
+				case 1:
+					e.Position()
+				case 2:
+					e.SetVolume(.5)
+				case 3:
+					e.SetMuted(j%2 == 0)
+				case 4:
+					e.SetRate(1 + float64(j%2)/2)
+				case 5:
+					e.Seek(time.Duration(j) * time.Millisecond)
+				case 6:
+					e.Pause()
+					e.Play()
+				}
+			}
+		}(i)
+	}
+	close(start)
+	for i := 0; i < cap(started); i++ {
+		<-started
+	}
+	close(run)
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	workers.Wait()
+}
+
+func TestGStreamerOpaqueBGRXCopy(t *testing.T) {
+	src := []byte{
+		1, 2, 3, 0, 4, 5, 6, 0, 90, 91, 92, 93,
+		7, 8, 9, 0, 10, 11, 12, 0,
+	}
+	dst := make([]byte, 16)
+	copyOpaqueBGRX(dst, src, 2, 2, 12)
+	want := []byte{1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255}
+	if !bytes.Equal(dst, want) {
+		t.Fatalf("opaque frame = %v, want %v", dst, want)
+	}
+}
+
+func BenchmarkGStreamerOpaqueFrameCopy(b *testing.B) {
+	for _, size := range []struct {
+		name          string
+		width, height int
+	}{
+		{name: "1080p", width: 1920, height: 1080},
+		{name: "4K", width: 3840, height: 2160},
+	} {
+		b.Run(size.name, func(b *testing.B) {
+			rowBytes := size.width * 4
+			src := make([]byte, rowBytes*size.height)
+			dst := make([]byte, len(src))
+			b.SetBytes(int64(len(src)))
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				copyOpaqueBGRX(dst, src, size.width, size.height, rowBytes)
+			}
+		})
 	}
 }

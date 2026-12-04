@@ -2732,6 +2732,42 @@ func (canvas *Canvas) DeliverPointer(event PointerEvent, size Size, paint func(*
 	return consumed
 }
 
+// Delivery is the event of a pass, a click's or a pointer event's, as
+// SuspendDelivery took it out of the canvas for ResumeDelivery to put back.
+type Delivery struct {
+	clicked    ID
+	clickInfo  ClickInfo
+	eventPass  bool
+	pointer    PointerEvent
+	hasPointer bool
+}
+
+// SuspendDelivery takes the event out of the pass until ResumeDelivery puts it
+// back: what is painted in between is read-only, as an ordinary paint is.
+// Clicked, ClickedIn, ClickTarget, ClickInfo, PointerOn, PointerIn and
+// PointerPass answer nothing, Delivering reports false, and AfterPaint and
+// Consume do nothing. What the pass did before stays done: the functions it
+// deferred, the event a control consumed, the focus it asked for.
+//
+// A paint that declares the same handlers again within one pass suspends the
+// event around the second declaration: a page that paints once more to answer
+// a container query from the layout it just found (ui.Page.Draw) does, since
+// its first paint ran the handlers the event reached and what they changed is
+// not taken back. Outside a pass both are free and change nothing.
+func (canvas *Canvas) SuspendDelivery() Delivery {
+	held := Delivery{clicked: canvas.clicked, clickInfo: canvas.clickInfo, eventPass: canvas.eventPass, pointer: canvas.pointer, hasPointer: canvas.hasPointer}
+	canvas.clicked, canvas.clickInfo, canvas.eventPass = ID{}, ClickInfo{}, false
+	canvas.pointer, canvas.hasPointer = PointerEvent{}, false
+	return held
+}
+
+// ResumeDelivery puts back the event SuspendDelivery took, for what is painted
+// after: the rest of a host's paint that declares its own handlers once.
+func (canvas *Canvas) ResumeDelivery(held Delivery) {
+	canvas.clicked, canvas.clickInfo, canvas.eventPass = held.clicked, held.clickInfo, held.eventPass
+	canvas.pointer, canvas.hasPointer = held.pointer, held.hasPointer
+}
+
 // monoWidth is the width of value set in the fixed-pitch face of style: the cells
 // monoCells counts for its characters.
 func (canvas *Canvas) monoWidth(value string, style TextStyle) float32 {

@@ -91,6 +91,51 @@ static void assertAligned(NSWindow *window, const char *when) {
     }
 }
 
+static void assertSystemTitlebarUpdates(CGFloat scale) {
+    NSWindow *window = customTitlebarWindow(800, 600);
+    VivaAppDelegate *delegate = [VivaAppDelegate alloc];
+    [delegate setValue:window forKey:@"_window"];
+    [delegate setValue:@36 forKey:@"_titlebarHeight"];
+    [delegate setValue:@(scale) forKey:@"_trafficLightScale"];
+    [delegate setValue:@(VIVA_WINDOW_CUSTOM_TITLEBAR) forKey:@"_windowMode"];
+    window.delegate = delegate;
+    [delegate keepTrafficLightsCentered];
+    CGFloat centers[3];
+    for (int index = 0; index < 3; index++) {
+        centers[index] = NSMidX([window standardWindowButton:viva_traffic_buttons[index]].frame);
+    }
+    for (int pass = 0; pass < 4; pass++) {
+        // A system-initiated update (such as window sharing) bypasses
+        // setWindowTitle:. Native title changes exercise the same AppKit
+        // button layout using public APIs. A burst also exercises coalescing.
+        for (int update = 0; update < 8; update++) {
+            window.title = [NSString stringWithFormat:@"system update %d/%d", pass, update];
+        }
+        assertAligned(window, "after a system titlebar update");
+        assertCenter(window, 18, "after a system titlebar update");
+        for (int index = 0; index < 3; index++) {
+            NSButton *button = [window standardWindowButton:viva_traffic_buttons[index]];
+            NSRect rect = [button convertRect:button.bounds toView:nil];
+            // AppKit owns horizontal spacing and may reset a scaled button's
+            // x origin on its first layout. Subsequent updates must not drift.
+            if (pass == 0 && scale > 0) {
+                centers[index] = NSMidX(button.frame);
+            }
+            if (fabs(NSMidX(button.frame) - centers[index]) >= 0.01) {
+                fprintf(stderr, "scale %.2f pass %d button %d center x %.2f, want %.2f, frame %s bounds %s\n",
+                    scale, pass, index, NSMidX(button.frame), centers[index],
+                    NSStringFromRect(button.frame).UTF8String, NSStringFromRect(button.bounds).UTF8String);
+                abort();
+            }
+            assert(NSMinX(rect) >= 0 && NSMaxX(rect) <= NSWidth(window.frame));
+            assert(NSMinY(rect) >= 0 && NSMaxY(rect) <= NSHeight(window.frame));
+            assert(fabs(NSWidth(button.frame) / NSWidth(button.bounds) - (scale > 0 ? scale : 1)) < 0.01);
+        }
+    }
+    window.delegate = nil;
+    [delegate release];
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -177,11 +222,15 @@ int main(void) {
         [delegate setWindowTitle:@"project - file"];
         assertAligned(window, "after the title changed again");
         assert(fabs(NSWidth(scaledClose.frame) / NSWidth(scaledClose.bounds) - compactScale) < 0.01);
+
         [delegate setAlwaysOnTop:YES];
         assert(window.level == NSFloatingWindowLevel);
         [delegate setAlwaysOnTop:NO];
         assert(window.level == NSNormalWindowLevel);
         [delegate release];
+
+        assertSystemTitlebarUpdates(0);
+        assertSystemTitlebarUpdates(compactScale);
 
         // A window with no traffic lights to move is left alone.
         viva_place_traffic_lights(nil, 36, 0);

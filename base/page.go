@@ -807,11 +807,15 @@ func (p *Page) Paint(Surface *gfx.Canvas, Size Size) {
 }
 
 // Draw declares view in bounds of canvas. When a Memo's copy does not fit where
-// the page put it, what the page painted is taken back and it is painted again,
-// with that Memo declared. A page drawn into a frame slot by Slot.Draw is laid
-// out at the slot's rectangle; a page given no Tree names its controls in the
-// canvas's. A host that draws a page this way routes its input with Key,
-// Pointer, Wheel and TextInput; Config does that for a whole window.
+// the page put it, or a container query got another answer than the layout
+// gives, what the page painted is taken back and it is painted again, with that
+// Memo declared and the query answered from the layout. In an event pass the
+// second paint does not deliver the event again: the first one ran the handlers
+// it reached, and what they changed is not taken back. A page drawn into a frame
+// slot by Slot.Draw is laid out at the slot's rectangle; a page given no Tree
+// names its controls in the canvas's. A host that draws a page this way routes
+// its input with Key, Pointer, Wheel and TextInput; Config does that for a whole
+// window.
 //
 // Clicks are the part of that routing a host completes itself when it paints and
 // presents the canvas on its own. Clicked(id) is true only in an event pass,
@@ -839,12 +843,16 @@ func (p *Page) Draw(Surface *gfx.Canvas, bounds Rect, View func(C)) {
 		Surface.SetTree(p.tree)
 	}
 	start := Surface.Mark()
-	for try := 0; ; try++ {
-		p.paintOnce(Surface, bounds, View)
-		if !p.retry || try > 0 || !Surface.Rewind(start) {
-			break
-		}
+	p.paintOnce(Surface, bounds, View)
+	if p.retry && Surface.Rewind(start) {
 		frametrace.Retry()
+		// The view declares its handlers again. The event pass's event already
+		// reached them in the paint taken back, so it is held out of this one: a
+		// Shortcut that folds a sidebar a Container measures would otherwise fold it
+		// back.
+		held := Surface.SuspendDelivery()
+		p.paintOnce(Surface, bounds, View)
+		Surface.ResumeDelivery(held)
 	}
 	p.retry = false
 	p.settleHeld()

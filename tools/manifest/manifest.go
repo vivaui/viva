@@ -68,8 +68,8 @@ type App struct {
 	// ssh://host links. Each package format registers them with the system.
 	URLSchemes []string
 	// FileTypes are the document types the application opens. Each package
-	// format registers them with the system, which then offers the application
-	// for those files and passes their paths as arguments.
+	// format registers the types it can represent with the system, which then
+	// offers the application for those files and passes their paths as arguments.
 	FileTypes []FileType
 }
 
@@ -78,10 +78,13 @@ type FileType struct {
 	// Name is the description the system shows, such as "Markdown document".
 	Name string
 	// Extensions are the file name extensions, lower case without the dot.
+	// A UTI-only type such as public.folder may leave them empty; macOS can
+	// register it by UTI, while Linux and Windows skip it.
 	Extensions []string
 	// MIME is the media type; it defaults to application/x-<id>-<first extension>,
 	// which belongs to the application alone. Name a registered type, such as
-	// text/markdown, for a format other programs know too.
+	// text/markdown, for a format other programs know too. A UTI-only type may
+	// leave it empty.
 	MIME string
 	// UTI is the macOS Uniform Type Identifier, such as
 	// net.daringfireball.markdown. Empty leaves LSItemContentTypes out and
@@ -490,8 +493,8 @@ func (app *App) validateFileTypes() error {
 		if kind.Name == "" || strings.IndexFunc(kind.Name, func(r rune) bool { return r < ' ' || r == 0x7f }) >= 0 {
 			return fail(index, "name", "is required and must be one line of text, such as \"Markdown document\"")
 		}
-		if len(kind.Extensions) == 0 {
-			return fail(index, "extensions", "needs at least one extension, such as [\"md\"]")
+		if len(kind.Extensions) == 0 && kind.UTI == "" {
+			return fail(index, "extensions", "needs at least one extension or a UTI, such as [\"md\"] or \"public.folder\"")
 		}
 		for _, extension := range kind.Extensions {
 			if !extensionPattern.MatchString(extension) {
@@ -502,13 +505,13 @@ func (app *App) validateFileTypes() error {
 			}
 			extensions[extension] = index
 		}
-		if kind.MIME == "" {
+		if kind.MIME == "" && len(kind.Extensions) > 0 {
 			if app.ID == "" {
 				return fail(index, "mime", "has no default without [app] id; set one or name the type")
 			}
 			kind.MIME = "application/x-" + strings.ToLower(strings.ReplaceAll(app.ID, ".", "-")) + "-" + kind.Extensions[0]
 		}
-		if !mimePattern.MatchString(kind.MIME) {
+		if kind.MIME != "" && !mimePattern.MatchString(kind.MIME) {
 			return fail(index, "mime", "%q is not a media type such as text/markdown", kind.MIME)
 		}
 		if kind.UTI != "" && !utiPattern.MatchString(kind.UTI) {
@@ -520,10 +523,12 @@ func (app *App) validateFileTypes() error {
 		if kind.UTI != "" {
 			utis[kind.UTI] = index
 		}
-		if other, taken := mimes[kind.MIME]; taken {
-			return fail(index, "mime", "%q is already the type of #%d", kind.MIME, other+1)
+		if kind.MIME != "" {
+			if other, taken := mimes[kind.MIME]; taken {
+				return fail(index, "mime", "%q is already the type of #%d", kind.MIME, other+1)
+			}
+			mimes[kind.MIME] = index
 		}
-		mimes[kind.MIME] = index
 	}
 	return nil
 }

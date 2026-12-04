@@ -106,8 +106,8 @@ type gstVideoInfo struct {
 	stride                          [4]int32
 }
 type gstSinkCallbacks struct {
-	eos, preroll, sample uintptr
-	reserved             [4]uintptr
+	eos, preroll, sample, newEvent, proposeAllocation uintptr
+	reserved                                          [2]uintptr
 }
 type gstMessage struct {
 	mini [64]byte
@@ -246,6 +246,7 @@ type gstEngine struct {
 	seekAt                 time.Duration
 	buffering, live        bool
 	restart, controlQueued bool
+	callbacks              sync.RWMutex
 }
 
 func Open(s Source) (Engine, error) {
@@ -306,7 +307,7 @@ func Open(s Source) (Engine, error) {
 			}
 		})
 	})
-	caps := gst.caps("video/x-raw,format=BGRA")
+	caps := gst.caps("video/x-raw,format=BGRx")
 	gst.setCaps(e.sink, caps)
 	gst.miniUnref(caps)
 	gst.maxBuffers(e.sink, 1)
@@ -344,6 +345,18 @@ func gstReceive(sink unsafe.Pointer, id uintptr, preroll bool) int32 {
 	if e == nil {
 		return -2
 	}
+	e.callbacks.RLock()
+	defer e.callbacks.RUnlock()
+	e.mu.Lock()
+	if e.closed {
+		e.mu.Unlock()
+		return -2
+	}
+	info := e.info
+	e.mu.Unlock()
+	if info == nil {
+		return -2
+	}
 	var sample unsafe.Pointer
 	if preroll {
 		sample = gst.pullPreroll(sink)
@@ -354,7 +367,6 @@ func gstReceive(sink unsafe.Pointer, id uintptr, preroll bool) int32 {
 		return 0
 	}
 	defer gst.miniUnref(sample)
-	info := e.info
 	if gst.infoCaps(info, gst.sampleCaps(sample)) == 0 {
 		e.fail(errors.New("video: invalid GStreamer video caps"))
 		return -5
@@ -392,21 +404,8 @@ func gstReceive(sink unsafe.Pointer, id uintptr, preroll bool) int32 {
 	} else {
 		e.pending = e.pending[:length]
 	}
-	for row := 0; row < h; row++ {
-		pixels := unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(mapped.data), offset+uintptr(row*stride))), w*4)
-		copy(e.pending[row*w*4:], pixels)
-	}
-	// Raw BGRA has straight alpha; Viva's bitmaps use premultiplied alpha.
-	if info.flags&2 == 0 {
-		for i := 0; i < len(e.pending); i += 4 {
-			a := uint32(e.pending[i+3])
-			if a != 255 {
-				for c := 0; c < 3; c++ {
-					e.pending[i+c] = byte((uint32(e.pending[i+c])*a + 127) / 255)
-				}
-			}
-		}
-	}
+	pixels := unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(mapped.data), offset)), int(need))
+	copyOpaqueBGRX(e.pending, pixels, w, h, stride)
 	e.width, e.height = w, h
 	e.sequence++
 	if e.buffering {
@@ -417,6 +416,17 @@ func gstReceive(sink unsafe.Pointer, id uintptr, preroll bool) int32 {
 	e.mu.Unlock()
 	e.notify()
 	return 0
+}
+
+func copyOpaqueBGRX(dst, src []byte, width, height, stride int) {
+	rowBytes := width * 4
+	for y := 0; y < height; y++ {
+		row := dst[y*rowBytes : (y+1)*rowBytes]
+		copy(row, src[y*stride:y*stride+rowBytes])
+		for x := 3; x < rowBytes; x += 4 {
+			row[x] = 0xff
+		}
+	}
 }
 
 func gstBusMessage(_ unsafe.Pointer, message unsafe.Pointer, id uintptr) int32 {
@@ -559,7 +569,7 @@ func (e *gstEngine) fail(err error) {
 func (e *gstEngine) SetWake(wake func()) {
 	e.mu.Lock()
 	e.wake = wake
-	ready := e.sequence != 0 && e.consumed == 0
+	ready := e.state != Loading || e.sequence != 0 && e.consumed == 0
 	e.mu.Unlock()
 	if ready {
 		e.notify()
@@ -586,26 +596,39 @@ func (e *gstEngine) Frame() (Picture, bool, bool) {
 	return Picture{ID: uint64(e.id), W: e.width, H: e.height, Pix: e.shown, Stride: e.width * 4}, changed, true
 }
 func (e *gstEngine) Duration() time.Duration {
+	e.control.Lock()
+	defer e.control.Unlock()
+	return e.durationLocked()
+}
+func (e *gstEngine) durationLocked() time.Duration {
 	var d int64
-	if !e.closed && gst.queryDuration(e.pipeline, gstTime, &d) != 0 && d > 0 {
+	e.mu.Lock()
+	pipeline, closed := e.pipeline, e.closed
+	e.mu.Unlock()
+	if !closed && pipeline != nil && gst.queryDuration(pipeline, gstTime, &d) != 0 && d > 0 {
 		return time.Duration(d)
 	}
 	return 0
 }
 func (e *gstEngine) Position() time.Duration {
+	e.control.Lock()
+	defer e.control.Unlock()
+	return e.positionLocked()
+}
+func (e *gstEngine) positionLocked() time.Duration {
 	var d int64
-	if !e.closed && gst.queryPosition(e.pipeline, gstTime, &d) != 0 && d > 0 {
+	e.mu.Lock()
+	pipeline, closed := e.pipeline, e.closed
+	e.mu.Unlock()
+	if !closed && pipeline != nil && gst.queryPosition(pipeline, gstTime, &d) != 0 && d > 0 {
 		return time.Duration(d)
 	}
 	return 0
 }
 func (e *gstEngine) Playing() bool { e.mu.Lock(); defer e.mu.Unlock(); return e.playing && !e.closed }
 func (e *gstEngine) Play() {
-	if e.closed {
-		return
-	}
 	e.mu.Lock()
-	if e.failure != nil {
+	if e.closed || e.failure != nil {
 		e.mu.Unlock()
 		return
 	}
@@ -618,10 +641,11 @@ func (e *gstEngine) Play() {
 	e.applyControl()
 }
 func (e *gstEngine) Pause() {
+	e.mu.Lock()
 	if e.closed {
+		e.mu.Unlock()
 		return
 	}
-	e.mu.Lock()
 	e.playing = false
 	e.mu.Unlock()
 	e.applyControl()
@@ -629,10 +653,13 @@ func (e *gstEngine) Pause() {
 func (e *gstEngine) Seek(at time.Duration) {
 	e.control.Lock()
 	defer e.control.Unlock()
-	if e.closed {
+	e.mu.Lock()
+	closed := e.closed
+	e.mu.Unlock()
+	if closed {
 		return
 	}
-	if d := e.Duration(); d > 0 {
+	if d := e.durationLocked(); d > 0 {
 		at = min(at, d)
 	}
 	e.mu.Lock()
@@ -654,22 +681,57 @@ func (e *gstEngine) Seek(at time.Duration) {
 }
 func (e *gstEngine) SetLoop(loop bool) { e.mu.Lock(); e.loop = loop; e.mu.Unlock() }
 func (e *gstEngine) SetRate(rate float64) {
-	if e.closed || rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
+	if rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
 		return
 	}
+	e.control.Lock()
+	defer e.control.Unlock()
 	e.mu.Lock()
+	if e.closed {
+		e.mu.Unlock()
+		return
+	}
 	e.rate = rate
+	if e.sequence == 0 {
+		if !e.seekPending {
+			e.seekAt = 0
+		}
+		e.seekPending = true
+		e.mu.Unlock()
+		return
+	}
+	pipeline := e.pipeline
 	e.mu.Unlock()
-	e.Seek(e.Position())
+	at := e.positionLocked()
+	if pipeline != nil && gst.seek(pipeline, rate, gstTime, gstSeekFlush|gstSeekAccurate, gstSeekSet, int64(max(0, at)), gstSeekNone, -1) == 0 {
+		e.mu.Lock()
+		if e.failure == nil && !e.buffering {
+			e.state = Ready
+		}
+		e.mu.Unlock()
+	}
 }
 func (e *gstEngine) SetVolume(volume float64) {
-	if !e.closed && !math.IsNaN(volume) {
-		e.number(e.pipeline, "volume", max(0, min(1, volume)))
+	if math.IsNaN(volume) {
+		return
+	}
+	e.control.Lock()
+	defer e.control.Unlock()
+	e.mu.Lock()
+	pipeline, closed := e.pipeline, e.closed
+	e.mu.Unlock()
+	if !closed && pipeline != nil {
+		e.number(pipeline, "volume", max(0, min(1, volume)))
 	}
 }
 func (e *gstEngine) SetMuted(muted bool) {
-	if !e.closed {
-		e.boolean(e.pipeline, "mute", muted)
+	e.control.Lock()
+	defer e.control.Unlock()
+	e.mu.Lock()
+	pipeline, closed := e.pipeline, e.closed
+	e.mu.Unlock()
+	if !closed && pipeline != nil {
+		e.boolean(pipeline, "mute", muted)
 	}
 }
 func (e *gstEngine) Close() error {
@@ -685,35 +747,37 @@ func (e *gstEngine) Close() error {
 	e.playing = false
 	e.state = Ended
 	e.failure = nil
+	pipeline, sink, bus, info := e.pipeline, e.sink, e.bus, e.info
 	e.mu.Unlock()
-	if e.pipeline != nil {
-		gst.setState(e.pipeline, gstNull)
+	if pipeline != nil {
+		gst.setState(pipeline, gstNull)
 	}
-	if e.bus != nil {
-		gst.busHandler(e.bus, 0, 0, 0)
-		gst.unref(e.bus)
+	if bus != nil {
+		gst.busHandler(bus, 0, 0, 0)
+		gst.unref(bus)
 	}
-	if e.sink != nil {
-		gst.setCallbacks(e.sink, &gstSinkCallbacks{}, 0, 0)
+	if sink != nil {
+		gst.setCallbacks(sink, &gstSinkCallbacks{}, 0, 0)
 	}
+	e.callbacks.Lock()
+	defer e.callbacks.Unlock()
 	gstLive.Lock()
 	delete(gstLive.engines, e.id)
 	gstLive.Unlock()
-	if e.pipeline != nil {
-		gst.unref(e.pipeline)
+	if pipeline != nil {
+		gst.unref(pipeline)
 	}
-	if e.sink != nil {
-		gst.unref(e.sink)
-	}
-	e.pipeline, e.sink, e.bus = nil, nil, nil
-	if e.info != nil {
-		gst.infoFree(e.info)
-		e.info = nil
+	if sink != nil {
+		gst.unref(sink)
 	}
 	e.mu.Lock()
+	e.pipeline, e.sink, e.bus, e.info = nil, nil, nil, nil
 	e.pending, e.shown = nil, nil
 	e.width, e.height = 0, 0
 	e.mu.Unlock()
+	if info != nil {
+		gst.infoFree(info)
+	}
 	if e.temp != "" {
 		return os.Remove(e.temp)
 	}

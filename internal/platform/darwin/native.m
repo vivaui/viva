@@ -103,8 +103,9 @@ static BOOL viva_window_spans_screens(NSWindow *window);
  * system's own: the titlebar container grows to the strip, so the buttons stay
  * inside it and clickable, and each button is set that far below the top.
  * Idempotent. AppKit puts the buttons back at the system's height on every
- * layout, so callers place them again whenever a button or the container
- * reports a frame change (see keepTrafficLightsCentered). A scale in (0, 1)
+ * layout, so callers place them again when a button or the container reports
+ * a frame change and reconcile after the layout (see titlebarChanged:).
+ * A scale in (0, 1)
  * shrinks the buttons around their original centers whether or not the strip
  * is taller; a strip no taller than the system's keeps the system's positions,
  * and a full screen window keeps the system's layout. */
@@ -4276,6 +4277,7 @@ static NSRect viva_screens_union(void) {
     CGFloat _titlebarHeight;
     CGFloat _trafficLightScale;
     BOOL _placingTrafficLights;
+    BOOL _trafficLightsPlacementPending;
     NSMutableArray<NSView *> *_titlebarWatched; /* views whose frame changes re-center the traffic lights */
     BOOL _fullscreenTarget;
     BOOL _fullscreenTransition;
@@ -4761,8 +4763,8 @@ static NSRect viva_screens_union(void) {
 /* Centers the traffic lights in the app's titlebar strip and keeps them there.
  * AppKit moves the buttons back every time it lays the titlebar out (a resize,
  * becoming key, a theme change), and reports it as a frame change of the button
- * or the container, so the placement is redone in that very pass and the
- * buttons are never drawn at the system's height. Entering and leaving full
+ * or the container, so the placement is redone in that pass and once more
+ * after any remaining system layout. Entering and leaving full
  * screen replaces the container, so the watched views are collected again. */
 // Frame notifications may fire synchronously between setting frame and bounds.
 // Suppress reentry until the scaled drawing coordinates are fully restored.
@@ -4806,7 +4808,21 @@ static NSRect viva_screens_union(void) {
 
 - (void)titlebarChanged:(NSNotification *)notification {
     (void)notification;
+    BOOL placing = _placingTrafficLights;
     [self placeTrafficLights];
+    // AppKit can still be laying out the other buttons, and its native button
+    // ignores a reentrant move while sending its own frame notification. A
+    // window-sharing update can therefore leave the zoom button at the system
+    // height after the synchronous pass. Reconcile once after that layout has
+    // returned; notifications from our own placement must not queue more work.
+    if (placing || _trafficLightsPlacementPending) {
+        return;
+    }
+    _trafficLightsPlacementPending = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        _trafficLightsPlacementPending = NO;
+        [self placeTrafficLights];
+    });
 }
 
 /* AppKit reports some of the buttons' moves a turn of the run loop late, so the
