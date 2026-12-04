@@ -5,7 +5,7 @@ package windows
 import (
 	"fmt"
 	"io"
-	"runtime"
+
 	"strings"
 	"sync"
 	"syscall"
@@ -22,10 +22,8 @@ import (
 // order. This is what dragging a file off a remote server needs, because the
 // file may not exist on this computer at all until the drop happens.
 //
-// The descriptor is the whole tree, so it is built before DoDragDrop starts:
-// Windows has no way to add an item to a drag in progress. A very large folder
-// is therefore enumerated before the pointer leaves the application (bounded by
-// platform.MaxClipboardFiles).
+// A target requests the whole tree as one descriptor. A promised drag serves
+// that tree and its content streams on a separate COM apartment.
 //
 // The shell may keep the streams after DoDragDrop returns, so the objects are
 // kept in an explicit registry (promiseRoots) that the garbage collector cannot
@@ -110,12 +108,14 @@ type promiseItem struct {
 
 // promiseDrag is the promised payload of a fileDataObject.
 type promiseDrag struct {
+	apartment  bool                   // streams and enumerators keep their serving apartment alive
+	roots      []platform.FilePromise // listed on first GetData in the drag apartment
+	listErr    error
 	items      []promiseItem
 	descriptor uint16
 	contents   uint16
-	// released runs once when the object's last reference is gone, which for a
-	// promise put on the clipboard is when something replaced it. It is nil for
-	// a drag, whose end is DoDragDrop returning.
+	// released runs when the last reference is gone. It signals clipboard
+	// ownership loss or lets the serving drag apartment exit.
 	released func()
 }
 
@@ -139,7 +139,11 @@ func (drag *promiseDrag) takes(asked formatEtc) bool {
 	case drag.descriptor:
 		return asked.Index == lindexNone && asked.Medium&tymedHGlobal != 0
 	case drag.contents:
-		return asked.Index >= lindexNone && int(asked.Index) < len(drag.items) && asked.Medium&tymedIStream != 0
+		limit := len(drag.items)
+		if drag.roots != nil {
+			limit = platform.MaxClipboardFiles
+		}
+		return asked.Index >= lindexNone && int(asked.Index) < limit && asked.Medium&tymedIStream != 0
 	}
 	return false
 }
@@ -150,6 +154,13 @@ func (data *fileDataObject) promiseGetData(asked formatEtc, medium uintptr) uint
 	drag := data.promise
 	if !drag.takes(asked) {
 		return dvEFormatEtc
+	}
+	if drag.roots != nil {
+		drag.items, drag.listErr = promiseItems(drag.roots)
+		drag.roots = nil
+	}
+	if drag.listErr != nil {
+		return eFail
 	}
 	if asked.Format == drag.descriptor {
 		handle, err := drag.descriptorHandle()
@@ -219,7 +230,7 @@ func (item promiseItem) descriptor() fileDescriptorW {
 	return out
 }
 
-// promiseItems flattens the tree Windows must describe before the drag starts.
+// promiseItems flattens the tree in the order of the shell descriptor.
 // The names become the backslash-separated relative paths the shell understands.
 func promiseItems(files []platform.FilePromise) ([]promiseItem, error) {
 	items := make([]promiseItem, 0, len(files))
@@ -286,6 +297,7 @@ func (drag *promiseDrag) newStream(owner *fileDataObject, index int) *promiseStr
 	}
 	streamTableOnce.Do(newPromiseStreamTable)
 	stream := &promiseStream{table: &streamTable, refs: 1, owner: owner, item: drag.items[index]}
+	owner.holdApartment()
 	pinPromiseStream(stream)
 	return stream
 }
@@ -341,9 +353,10 @@ func streamAddRef(this uintptr) uintptr {
 
 func streamRelease(this uintptr) uintptr {
 	stream := streamOf(this)
-	if stream.refs > 0 {
-		stream.refs--
+	if stream.refs == 0 {
+		return 0
 	}
+	stream.refs--
 	if stream.refs == 0 {
 		stream.mu.Lock()
 		if stream.reader != nil {
@@ -352,6 +365,7 @@ func streamRelease(this uintptr) uintptr {
 		}
 		stream.mu.Unlock()
 		unpinPromiseStream(stream)
+		stream.owner.releaseApartment()
 	}
 	return uintptr(stream.refs)
 }
@@ -492,9 +506,8 @@ func streamStat(this, stat, flags uintptr) uintptr {
 }
 
 // StartFilePromiseDrag takes files out of the application's active window whose
-// content the application produces when the target reads it. The whole tree is
-// described to the shell before the drag starts, so the call may walk a folder on
-// the event-loop thread; Open runs when the shell reads each file.
+// content the application produces when the target reads it. The native drag and
+// its content streams run on a separate OLE thread.
 func StartFilePromiseDrag(files []platform.FilePromise) error {
 	state := active.Load()
 	if state == nil || state.window == 0 {
@@ -507,42 +520,5 @@ func StartFilePromiseDrag(files []platform.FilePromise) error {
 	if len(files) == 0 {
 		return fmt.Errorf("windows: no files to drag out of the window")
 	}
-	descriptor, contents := fileGroupDescriptorFormat(), fileContentsFormat()
-	if descriptor == 0 || contents == 0 {
-		return fmt.Errorf("windows: the shell's file formats could not be registered")
-	}
-	items, err := promiseItems(files)
-	if err != nil {
-		return err
-	}
-	if !state.application.oleReady {
-		if status, _, _ := oleInitialize.Call(0); int32(uint32(status)) < 0 {
-			return hresult(status)
-		}
-		state.application.oleReady = true
-	}
-	dataTableOnce.Do(newFileDataTable)
-	sourceTableOnce.Do(newFileSourceTable)
-	data := &fileDataObject{table: &dataTable, refs: 1}
-	data.promise = &promiseDrag{items: items, descriptor: descriptor, contents: contents}
-	pinPromiseDrag(data)
-	source := &fileDropSource{table: &sourceTable, refs: 1}
-	var effect uint32
-	status, _, _ := doDragDrop.Call(
-		uintptr(unsafe.Pointer(data)),
-		uintptr(unsafe.Pointer(source)),
-		uintptr(platform.DragEffectCopy),
-		uintptr(unsafe.Pointer(&effect)),
-	)
-	runtime.KeepAlive(data)
-	runtime.KeepAlive(source)
-	if uint32(status) == dragdropSDrop || uint32(status) == dragdropSCancel {
-		postMessage.Call(state.window, wmDragEnded, 0, 0)
-	}
-	if err := hresult(status); err != nil {
-		// The drag never ran, so nothing holds the object it was built for.
-		unpinPromiseDrag(data)
-		return err
-	}
-	return nil
+	return state.dragPromises(files, dropPromisedFiles)
 }

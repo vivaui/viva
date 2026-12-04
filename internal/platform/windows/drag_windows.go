@@ -108,8 +108,9 @@ func (data *fileDataObject) formatAt(index int) formatEtc {
 // fileDropSource is the IDropSource of the same drag: what ends it and which
 // cursors it shows.
 type fileDropSource struct {
-	table *[5]uintptr
-	refs  int32
+	table   *[5]uintptr
+	gesture *promiseGesture
+	refs    int32
 }
 
 // fileFormatEnum is the IEnumFORMATETC that lists what the data object offers:
@@ -230,6 +231,17 @@ func dropListHandle(paths []string) (uintptr, error) {
 	return handle, nil
 }
 
+func (data *fileDataObject) holdApartment() {
+	if data != nil && data.promise != nil && data.promise.apartment {
+		dataAddRef(uintptr(unsafe.Pointer(data)))
+	}
+}
+func (data *fileDataObject) releaseApartment() {
+	if data != nil && data.promise != nil && data.promise.apartment {
+		dataRelease(uintptr(unsafe.Pointer(data)))
+	}
+}
+
 func dataQueryInterface(this, riid, object uintptr) uintptr {
 	return answerInterface(this, riid, object, &dataOf(this).refs, iidDataObject)
 }
@@ -309,6 +321,7 @@ func dataEnumFormatEtc(this, direction, out uintptr) uintptr {
 	enumTableOnce.Do(newFileEnumTable)
 	data := dataOf(this)
 	enum := &fileFormatEnum{table: &enumTable, refs: 1, owner: data}
+	data.holdApartment()
 	data.enums = append(data.enums, enum)
 	*(*uintptr)(pointer(out)) = uintptr(unsafe.Pointer(enum))
 	return sOK
@@ -350,6 +363,18 @@ func sourceRelease(this uintptr) uintptr {
 // it with a drop; the target still decides whether it takes anything. The
 // modifier keys are left to the target, which is what the default cursors show.
 func sourceQueryContinueDrag(this, escape, keys uintptr) uintptr {
+	if this != 0 && sourceOf(this).gesture != nil {
+		gesture := sourceOf(this).gesture
+		if gesture.canceled.Load() {
+			escape = 1
+		}
+		if gesture.dropped.Load() {
+			keys = 0
+		}
+		if escape != 0 || keys&mkAnyButton == 0 {
+			gesture.releaseInput()
+		}
+	}
 	if escape != 0 {
 		return dragdropSCancel
 	}
@@ -377,6 +402,9 @@ func enumRelease(this uintptr) uintptr {
 	enum := enumOf(this)
 	if enum.refs > 0 {
 		enum.refs--
+		if enum.refs == 0 {
+			enum.owner.releaseApartment()
+		}
 	}
 	return uintptr(enum.refs)
 }
@@ -434,6 +462,7 @@ func enumClone(this, out uintptr) uintptr {
 	enum := enumOf(this)
 	clone := &fileFormatEnum{table: &enumTable, refs: 1, at: enum.at, owner: enum.owner}
 	if owner := clone.owner; owner != nil {
+		owner.holdApartment()
 		owner.enums = append(owner.enums, clone)
 	}
 	*(*uintptr)(pointer(out)) = uintptr(unsafe.Pointer(clone))
