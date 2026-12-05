@@ -3,6 +3,9 @@
 package linux
 
 import (
+	"os"
+	"strconv"
+	"strings"
 	"unicode/utf8"
 	"unsafe"
 
@@ -26,6 +29,7 @@ type linuxIME struct {
 	router eventRouter
 	// origin is where the window's top-left corner is on the screen.
 	origin  func() (x, y int32)
+	getenv  func(string) string
 	context inputMethodContext
 	target  gfx.ID
 	owner   text.CompositionIdentity
@@ -88,7 +92,7 @@ func (application *linuxApplication) newIME(win *window, textInput *linuxTextInp
 	if application.inputMethodDaemon() == nil {
 		return nil
 	}
-	ime := &linuxIME{app: application, text: textInput, router: router, origin: win.contentOrigin}
+	ime := &linuxIME{app: application, text: textInput, router: router, origin: win.contentOrigin, getenv: os.Getenv}
 	ime.router.ime = ime
 	if !ime.open() {
 		return nil
@@ -279,6 +283,38 @@ func (ime *linuxIME) deleteSurrounding(offset, count int) {
 	}
 }
 
+// imeCursorScale converts the cursor rectangle from X root pixels, where the
+// XCB app lives, into the coordinate space the input method's panel expects.
+//
+// On X11 the panel is an X client too: both use root pixels, so no conversion
+// is needed. On Wayland the app runs through XWayland and root pixels are
+// device pixels, while shell panels such as GNOME Shell's kimpanel position
+// candidates in logical pixels. Dividing by the display scale reconciles the
+// two; without it the candidate box drifts towards the bottom-right, further
+// the further the caret is from the origin.
+//
+// VIVA_LINUX_IME_COORD_SCALE overrides the factor when set to a positive
+// number; "1" disables the conversion. This is an escape hatch for panels
+// that use a different coordinate space, not something apps need to set.
+func imeCursorScale(scale float32, getenv func(string) string) float64 {
+	if getenv == nil {
+		return 1
+	}
+	wayland := strings.EqualFold(getenv("XDG_SESSION_TYPE"), "wayland") || getenv("WAYLAND_DISPLAY") != ""
+	if !wayland {
+		return 1
+	}
+	if override := getenv("VIVA_LINUX_IME_COORD_SCALE"); override != "" {
+		if factor, err := strconv.ParseFloat(override, 64); err == nil && factor > 0 {
+			return factor
+		}
+	}
+	if scale <= 1 {
+		return 1
+	}
+	return 1 / float64(scale)
+}
+
 // updateCursor tells the engine's panel where to put the candidate window.
 func (ime *linuxIME) updateCursor() {
 	if !ime.current() || !ime.active {
@@ -289,6 +325,14 @@ func (ime *linuxIME) updateCursor() {
 	// The caret is logical, the engine wants screen pixels.
 	scale := ime.router.displayScale()
 	location := [4]int32{originX + int32(x*scale), originY + int32(y*scale), int32(width * scale), int32(height * scale)}
+	if factor := imeCursorScale(scale, ime.getenv); factor != 1 {
+		location = [4]int32{
+			int32(float64(location[0]) * factor),
+			int32(float64(location[1]) * factor),
+			int32(float64(location[2]) * factor),
+			int32(float64(location[3]) * factor),
+		}
+	}
 	if ime.haveCursor && location == ime.cursor {
 		return
 	}
