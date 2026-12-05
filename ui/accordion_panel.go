@@ -34,7 +34,9 @@ func accordionPanel(c C, state *AccordionState, items []AccordionItem) Box {
 	theme := *c.Theme()
 	root := base.Column(c).FillWidth().Clip()
 	if !state.Borderless {
-		root = root.Border(1, theme.Border).Radius(theme.Metrics.RadiusControl)
+		// The border goes over the rows: a clip is a rectangle, so the square corners of the
+		// first and last row would otherwise cover the rounded border at the corners.
+		root = root.Radius(theme.Metrics.RadiusControl).DrawOver(paintPanelBorder)
 	}
 	root.Children(func() {
 		for i := range items {
@@ -64,6 +66,11 @@ func accordionPanel(c C, state *AccordionState, items []AccordionItem) Box {
 		}
 	})
 	return root
+}
+
+// paintPanelBorder draws the panel's outer border over its rows.
+func paintPanelBorder(d *DrawContext) {
+	d.Canvas.RoundedOutline(d.Rect, d.Theme.Metrics.RadiusControl, 1, d.Fade(d.Theme.Border))
 }
 
 // panelProgress is how far a panel's header has opened, 0 closed to 1 open, which the
