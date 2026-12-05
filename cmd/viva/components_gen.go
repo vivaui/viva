@@ -167,7 +167,7 @@ var componentRequires = map[string][]string{
 	"sheet":                   {"button", "dialog"},
 	"sidebar":                 {"button"},
 	"single-select":           {"checkbox", "dialog", "dropdown-menu", "hierarchy-menu", "input", "popover", "tree"},
-	"slider":                  {"button", "direction"},
+	"slider":                  {"button", "direction", "progress"},
 	"sonner":                  {"toast"},
 	"split-button":            {"button", "button-group", "tree"},
 	"switch":                  {"button", "spinner"},

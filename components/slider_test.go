@@ -85,7 +85,7 @@ func TestSliderVerticalMapsMaximumAtTop(t *testing.T) {
 	var canvas gfx.Canvas
 	slider := BeginSlider(&canvas, gfx.LightTheme(), gfx.Item(75), gfx.Rect{X: 10, Y: 20, Width: 32, Height: 216}, 25).Vertical()
 	geometry := slider.Paint("Brightness")
-	if geometry.Track.Width != 6 || geometry.Active.Width != 6 {
+	if geometry.Track.Width != sliderTrack || geometry.Active.Width != sliderTrack {
 		t.Fatalf("vertical geometry = %+v", geometry)
 	}
 	if got := slider.ValueAt(geometry.Track.Y); got != 100 {

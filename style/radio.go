@@ -73,3 +73,11 @@ func RadioRecipe(theme *gfx.Theme, chosen bool, state gfx.State) CheckboxLook {
 	}
 	return look
 }
+
+// CheckboxMotion is the 0.3 s pop that passes its size a little, which a check, a radio's dot and a
+// slider's thumb share: Arco Design's overshoot curve.
+var CheckboxMotion = gfx.Motion{Duration: 300 * time.Millisecond, Easing: gfx.EaseOvershoot}
+
+// SliderThumbExtent is the diameter of a slider's thumb at rest, a ring 12 across on a 2 unit road. The
+// thumb's center travels from half of it inside one end of the track to half of it inside the other.
+const SliderThumbExtent = 12

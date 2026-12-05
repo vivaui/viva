@@ -3,6 +3,7 @@ package {{PACKAGE}}
 import (
 	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/style"
 )
 
 // SliderThumbValue is one stable thumb in a range slider. Keep IDs and order
@@ -146,11 +147,13 @@ func (slider Slider) Paint(label string) SliderGeometry {
 		return SliderGeometry{}
 	}
 	geometry := slider.geometry()
-	trackColor := slider.theme.Muted
+	// The road is a 2 unit line in a pale gray, the bar over it the primary color; disabled, both
+	// are grays, the bar the darker.
+	trackColor := ProgressTrackColor(slider.theme)
 	activeColor := slider.theme.Primary
 	if slider.disabled {
-		trackColor.Alpha *= 0.50
-		activeColor.Alpha *= 0.50
+		trackColor = slider.theme.Muted
+		activeColor = ProgressTrackColor(slider.theme)
 	}
 	slider.canvas.Rounded(geometry.Track, geometry.Track.Height/2, trackColor)
 	activeRadius := geometry.Active.Height / 2
@@ -167,22 +170,37 @@ func (slider Slider) Paint(label string) SliderGeometry {
 		hovered := enabled && slider.canvas.Hovered() == id
 		focused := enabled && slider.canvas.FocusVisible() == id
 		pressed := enabled && slider.canvas.Pressed() == id
-		if focused || hovered || pressed {
-			ring := slider.theme.Ring
-			ring.Alpha *= 0.50
-			if pressed {
-				ring.Alpha = slider.theme.Ring.Alpha * 0.80 // the held thumb's halo is stronger
-			}
-			slider.canvas.Rounded(expand(thumb, 4), thumb.Height/2+4, ring)
+		// The thumb swells from 12 to 14 under the pointer or while it is held, with a pop that
+		// passes its size, and lifts on a shadow as it does.
+		swell := float32(0)
+		if hovered || pressed {
+			swell = 1
+		}
+		if !id.IsZero() {
+			swell = slider.canvas.Animate(id, sliderThumbSlot, swell, style.MotionFor(&slider.theme, style.CheckboxMotion))
+		}
+		scale := 1 + swell*(sliderThumbHot/sliderThumb-1)
+		shown := gfx.Rect{
+			X: thumb.X + thumb.Width*(1-scale)/2, Y: thumb.Y + thumb.Height*(1-scale)/2,
+			Width: thumb.Width * scale, Height: thumb.Height * scale,
+		}
+		if focused {
+			ring := slider.theme.Primary
+			ring.Alpha = 0.35
+			slider.canvas.Rounded(expand(shown, 2), shown.Height/2+2, ring)
 		}
 		thumbBorder := slider.theme.Primary
-		thumbFill := gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}
-		if slider.disabled || thumbDisabled {
-			thumbBorder.Alpha *= 0.50
-			thumbFill.Alpha *= 0.50
+		thumbFill := slider.theme.Background
+		if isDark(&slider.theme) {
+			thumbFill = slider.theme.Background.Mix(slider.theme.Foreground, 0.10)
 		}
-		slider.canvas.Elevate(thumb, thumb.Height/2, gfx.ShadowSM) // shadow-sm
-		paintBordered(slider.canvas, slider.theme, thumb, thumb.Height/2, thumbBorder, thumbFill)
+		if slider.disabled || thumbDisabled {
+			thumbBorder = ProgressTrackColor(slider.theme)
+		}
+		if swell > 0 {
+			slider.canvas.Shadow(shown, shown.Height/2, gfx.ShadowStyle{OffsetY: 2, Blur: 6}, gfx.Color{Alpha: 0.18 * min(swell, 1)})
+		}
+		paintBorderedWidth(slider.canvas, slider.theme, shown, shown.Height/2, 2, thumbBorder, thumbFill)
 		if !id.IsZero() {
 			hitLabel := label
 			if len(slider.thumbs) > 0 && slider.thumbs[index].Label != "" {
@@ -202,6 +220,13 @@ func (slider Slider) Paint(label string) SliderGeometry {
 	return geometry
 }
 
+// sliderThumbSlot is the slot of a slider thumb's swell among those of its hit ID, and sliderThumbHot
+// the thumb's diameter while it swells.
+const (
+	sliderThumbSlot = 14
+	sliderThumbHot  = float32(14)
+)
+
 // paintMarks draws a dot on the track at each mark, light over the filled part and dark
 // over the rest, and the labels of the marks under the track.
 func (slider Slider) paintMarks(geometry SliderGeometry, trackColor gfx.Color) {
@@ -210,26 +235,30 @@ func (slider Slider) paintMarks(geometry SliderGeometry, trackColor gfx.Color) {
 	}
 	origin, extent := slider.travel()
 	_, end := slider.activeFractions()
-	const dot = float32(4)
-	over := slider.theme.PrimaryForeground
+	// A mark is an 8 across ring on the road: the road's color before the bar reaches it and the
+	// bar's after, with the page's own color inside.
+	const dot = float32(8)
 	rest := slider.theme.MutedForeground
 	if slider.disabled {
-		over.Alpha *= 0.50
 		rest.Alpha *= 0.50
 	}
+	inside := slider.theme.Background
 	for _, mark := range slider.marks {
 		fraction := slider.fraction(mark.Value)
-		color := rest
+		ring := trackColor
 		if fraction <= end {
-			color = over
+			ring = slider.theme.Primary
+			if slider.disabled {
+				ring = ProgressTrackColor(slider.theme)
+			}
 		}
 		if slider.vertical {
 			y := origin + extent*(1-fraction)
-			slider.canvas.Rounded(gfx.Rect{X: geometry.Track.X + (geometry.Track.Width-dot)/2, Y: y - dot/2, Width: dot, Height: dot}, dot/2, color)
+			paintBorderedWidth(slider.canvas, slider.theme, gfx.Rect{X: geometry.Track.X + (geometry.Track.Width-dot)/2, Y: y - dot/2, Width: dot, Height: dot}, dot/2, 2, ring, inside)
 			continue
 		}
 		x := origin + extent*fraction
-		slider.canvas.Rounded(gfx.Rect{X: x - dot/2, Y: geometry.Track.Y + (geometry.Track.Height-dot)/2, Width: dot, Height: dot}, dot/2, color)
+		paintBorderedWidth(slider.canvas, slider.theme, gfx.Rect{X: x - dot/2, Y: geometry.Track.Y + (geometry.Track.Height-dot)/2, Width: dot, Height: dot}, dot/2, 2, ring, inside)
 		if mark.Label != "" {
 			label := gfx.Rect{X: x - 48, Y: geometry.Bounds.Y + geometry.Bounds.Height + 2, Width: 96, Height: slider.theme.Metrics.FontSizeS + 6}
 			slider.canvas.LabelCenter(mark.Label, label, gfx.TextStyle{Size: slider.theme.Metrics.FontSizeS, Weight: gfx.WeightRegular, Color: rest})
@@ -288,10 +317,11 @@ func (slider Slider) resolvedBounds() gfx.Rect {
 	return bounds
 }
 
-// sliderThumb and sliderTrack are the thumb's diameter and the track's thickness.
+// sliderThumb is the diameter of a slider's thumb at rest (style.SliderThumbExtent), and sliderTrack
+// the thickness of the road it rides.
 const (
-	sliderThumb = float32(16)
-	sliderTrack = float32(6)
+	sliderThumb = float32(style.SliderThumbExtent)
+	sliderTrack = float32(2)
 )
 
 // trackBounds is the groove: the slider's whole length, as Vega's w-full track.
