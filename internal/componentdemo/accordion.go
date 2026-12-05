@@ -78,94 +78,94 @@ ui.Accordion(c, m.faq, []ui.AccordionItem{
 })`},
 		{ID: "panel", Title: "基础面板", Description: "带边框的面板：标题前的三角在展开时转向下方，内容区在浅色底上以 0.2 秒的曲线展开；单项可禁用，可在标题末尾放附加文字。", Snippet: `m.panel.Style = ui.AccordionPanel
 ui.Accordion(c, m.panel, []ui.AccordionItem{
-    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: body},
-    {Title: "Introduce", Content: body, Disabled: true},
-    {Title: "The Underlying AI Technology", Content: body},
+    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: m.body},
+    {Title: "Introduce", Content: m.body, Disabled: true},
+    {Title: "The Underlying AI Technology", Content: m.body},
 })`, PageSnippet: `m.panel.Style = ui.AccordionPanel
 ui.Accordion(c, m.panel, []ui.AccordionItem{
-    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: body},
-    {Title: "Introduce", Content: body, Disabled: true},
-    {Title: "The Underlying AI Technology", Content: body},
+    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: m.body},
+    {Title: "Introduce", Content: m.body, Disabled: true},
+    {Title: "The Underlying AI Technology", Content: m.body},
 })`, PageSnippetZh: `m.panel.Style = ui.AccordionPanel
 ui.Accordion(c, m.panel, []ui.AccordionItem{
-    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: body},
-    {Title: "Introduce", Content: body, Disabled: true},
-    {Title: "The Underlying AI Technology", Content: body},
+    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: m.body},
+    {Title: "Introduce", Content: m.body, Disabled: true},
+    {Title: "The Underlying AI Technology", Content: m.body},
 })`},
 		{ID: "panel-borderless", Title: "简洁面板", Description: "去掉外边框和圆角。", Snippet: `m.panel.Style = ui.AccordionPanel
 ui.Accordion(c, m.panel, []ui.AccordionItem{
-    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: body},
-    {Title: "Introduce", Content: body, Disabled: true},
-    {Title: "The Underlying AI Technology", Content: body},
+    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: m.body},
+    {Title: "Introduce", Content: m.body, Disabled: true},
+    {Title: "The Underlying AI Technology", Content: m.body},
 })
 m.panel.Borderless = true`, PageSnippet: `m.panel.Style = ui.AccordionPanel
 ui.Accordion(c, m.panel, []ui.AccordionItem{
-    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: body},
-    {Title: "Introduce", Content: body, Disabled: true},
-    {Title: "The Underlying AI Technology", Content: body},
+    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: m.body},
+    {Title: "Introduce", Content: m.body, Disabled: true},
+    {Title: "The Underlying AI Technology", Content: m.body},
 })
 m.panel.Borderless = true`, PageSnippetZh: `m.panel.Style = ui.AccordionPanel
 ui.Accordion(c, m.panel, []ui.AccordionItem{
-    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: body},
-    {Title: "Introduce", Content: body, Disabled: true},
-    {Title: "The Underlying AI Technology", Content: body},
+    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: m.body},
+    {Title: "Introduce", Content: m.body, Disabled: true},
+    {Title: "The Underlying AI Technology", Content: m.body},
 })
 m.panel.Borderless = true`},
 		{ID: "panel-nested", Title: "嵌套面板", Description: "面板的内容里可以再放一个面板。", Snippet: `m.panel.Style = ui.AccordionPanel
 ui.Accordion(c, m.panel, []ui.AccordionItem{
-    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: body},
-    {Title: "Introduce", Content: body, Disabled: true},
-    {Title: "The Underlying AI Technology", Content: body},
+    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: m.body},
+    {Title: "Introduce", Content: m.body, Disabled: true},
+    {Title: "The Underlying AI Technology", Content: m.body},
 })
 // a panel inside Content: ui.Accordion(c, nested, items)`, PageSnippet: `m.panel.Style = ui.AccordionPanel
 ui.Accordion(c, m.panel, []ui.AccordionItem{
-    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: body},
-    {Title: "Introduce", Content: body, Disabled: true},
-    {Title: "The Underlying AI Technology", Content: body},
+    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: m.body},
+    {Title: "Introduce", Content: m.body, Disabled: true},
+    {Title: "The Underlying AI Technology", Content: m.body},
 })
 // a panel inside Content: ui.Accordion(c, nested, items)`, PageSnippetZh: `m.panel.Style = ui.AccordionPanel
 ui.Accordion(c, m.panel, []ui.AccordionItem{
-    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: body},
-    {Title: "Introduce", Content: body, Disabled: true},
-    {Title: "The Underlying AI Technology", Content: body},
+    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: m.body},
+    {Title: "Introduce", Content: m.body, Disabled: true},
+    {Title: "The Underlying AI Technology", Content: m.body},
 })
 // a panel inside Content: ui.Accordion(c, nested, items)`},
 		{ID: "panel-icon-right", Title: "右侧图标", Description: "三角放在标题行末尾。", Snippet: `m.panel.Style = ui.AccordionPanel
 ui.Accordion(c, m.panel, []ui.AccordionItem{
-    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: body},
-    {Title: "Introduce", Content: body, Disabled: true},
-    {Title: "The Underlying AI Technology", Content: body},
+    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: m.body},
+    {Title: "Introduce", Content: m.body, Disabled: true},
+    {Title: "The Underlying AI Technology", Content: m.body},
 })
 m.panel.IconRight = true`, PageSnippet: `m.panel.Style = ui.AccordionPanel
 ui.Accordion(c, m.panel, []ui.AccordionItem{
-    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: body},
-    {Title: "Introduce", Content: body, Disabled: true},
-    {Title: "The Underlying AI Technology", Content: body},
+    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: m.body},
+    {Title: "Introduce", Content: m.body, Disabled: true},
+    {Title: "The Underlying AI Technology", Content: m.body},
 })
 m.panel.IconRight = true`, PageSnippetZh: `m.panel.Style = ui.AccordionPanel
 ui.Accordion(c, m.panel, []ui.AccordionItem{
-    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: body},
-    {Title: "Introduce", Content: body, Disabled: true},
-    {Title: "The Underlying AI Technology", Content: body},
+    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: m.body},
+    {Title: "Introduce", Content: m.body, Disabled: true},
+    {Title: "The Underlying AI Technology", Content: m.body},
 })
 m.panel.IconRight = true`},
 		{ID: "panel-no-icon", Title: "隐藏图标", Description: "单项用 NoIcon 去掉三角。", Snippet: `m.panel.Style = ui.AccordionPanel
 ui.Accordion(c, m.panel, []ui.AccordionItem{
-    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: body},
-    {Title: "Introduce", Content: body, Disabled: true},
-    {Title: "The Underlying AI Technology", Content: body},
+    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: m.body},
+    {Title: "Introduce", Content: m.body, Disabled: true},
+    {Title: "The Underlying AI Technology", Content: m.body},
 })
 // AccordionItem{Title: "…", NoIcon: true}`, PageSnippet: `m.panel.Style = ui.AccordionPanel
 ui.Accordion(c, m.panel, []ui.AccordionItem{
-    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: body},
-    {Title: "Introduce", Content: body, Disabled: true},
-    {Title: "The Underlying AI Technology", Content: body},
+    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: m.body},
+    {Title: "Introduce", Content: m.body, Disabled: true},
+    {Title: "The Underlying AI Technology", Content: m.body},
 })
 // AccordionItem{Title: "…", NoIcon: true}`, PageSnippetZh: `m.panel.Style = ui.AccordionPanel
 ui.Accordion(c, m.panel, []ui.AccordionItem{
-    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: body},
-    {Title: "Introduce", Content: body, Disabled: true},
-    {Title: "The Underlying AI Technology", Content: body},
+    {Title: "Beijing Toutiao Technology Co., Ltd.", Content: m.body},
+    {Title: "Introduce", Content: m.body, Disabled: true},
+    {Title: "The Underlying AI Technology", Content: m.body},
 })
 // AccordionItem{Title: "…", NoIcon: true}`},
 	},

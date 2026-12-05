@@ -796,6 +796,9 @@ type Hit struct {
 // until the next PopClip with the same depth.
 type Clip struct {
 	Bounds Rect
+	// Radius rounds the corners of Bounds (see Canvas.ClipRounded). The scissor a
+	// primitive carries is still the rectangle; the corners are cut at record time.
+	Radius float32
 }
 
 // Canvas retains paint primitives and hit regions in deterministic
@@ -1399,6 +1402,9 @@ func (canvas *Canvas) Rounded(bounds Rect, radius float32, color Color) {
 }
 
 func (canvas *Canvas) appendRectangle(bounds Rect, color Color, radius float32) {
+	if clip, ok := canvas.roundedClip(); ok && canvas.appendRectangleRounded(clip, bounds, color, radius) {
+		return
+	}
 	rectangle := Rectangle{Bounds: bounds, Color: color, Radius: radius, Layer: canvas.currentLayer(), Order: canvas.nextOrder()}
 	rectangle.ClipOf, rectangle.HasClip = canvas.clipSnapshot()
 	canvas.rectangles = append(canvas.rectangles, rectangle)

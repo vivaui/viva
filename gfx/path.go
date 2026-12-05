@@ -920,6 +920,11 @@ func (canvas *Canvas) appendTriangle(a, b, c Point, color Color) {
 }
 
 func (canvas *Canvas) appendTriangleEdges(a, b, c Point, color Color, edgeMask uint8) {
+	if edgeMask&^triangleAllEdges == 0 {
+		if clip, ok := canvas.roundedClip(); ok && canvas.appendTriangleRounded(clip, [3]Point{a, b, c}, color, edgeMask) {
+			return
+		}
+	}
 	triangle := Triangle{
 		Points:   [3]Point{a, b, c},
 		Color:    color,
