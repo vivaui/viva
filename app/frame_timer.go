@@ -82,6 +82,12 @@ func (frames *frameTimer) redrawing() {
 // handed it: it presented the frame or found nothing to present. The timer then
 // asks for the next frame the paint requested, so the event loop is left idle
 // until then. It must run on the window thread.
+//
+// A present-paced display does not return until it has taken the frame, which
+// is about one refresh. That time already counts toward a delayed request.
+// Waiting the whole delay again after it skips a refresh: an animation that
+// asked for a frame every 16ms then runs at half rate and only looks smooth
+// while pointer events ask for the next frame at display cadence.
 func (frames *frameTimer) presented() {
 	if frames.stopped.Load() {
 		return
@@ -97,7 +103,17 @@ func (frames *frameTimer) presented() {
 		frames.reasons.Or(uint32(frames.pendingReasons))
 		frames.pendingReasons = 0
 	}
-	frames.arm(delay, frames.now())
+	now := frames.now()
+	if delay > 0 && !frames.last.IsZero() {
+		if spent := now.Sub(frames.last); spent > 0 {
+			if spent >= delay {
+				delay = 0
+			} else {
+				delay -= spent
+			}
+		}
+	}
+	frames.arm(delay, now)
 }
 
 // setInterval tells the timer how the window is paced: zero when a presented
