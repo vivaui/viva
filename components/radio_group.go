@@ -222,7 +222,7 @@ func (group RadioGroup) Paint() RadioGroupResult {
 		inner := diameter - 2*look.BorderWidth
 		dot := style.RadioDotScale(selected)
 		if !option.ID.IsZero() {
-			dot = group.canvas.Animate(option.ID, radioDotSlot, dot, style.RadioMotion)
+			dot = group.canvas.Animate(option.ID, radioDotSlot, dot, style.MotionFor(&group.theme, style.RadioMotion))
 		}
 		size := inner * dot
 		group.canvas.Rounded(gfx.Rect{

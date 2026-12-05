@@ -533,6 +533,39 @@ func (b Box) SwitchRecipe(recipe func(gfx.Theme, gfx.State, float32) style.Switc
 	return b
 }
 
+// SwitchType shapes a Switch: style.SwitchTypeCircle, the default pill, SwitchTypeRound, a
+// rounded rectangle with a square thumb, or SwitchTypeLine, a thin line with a thumb that
+// stands out of it. Other elements ignore it.
+//
+//	ui.Switch(c, &m.on, "Running").SwitchType(ui.SwitchTypeLine)
+func (b Box) SwitchType(kind style.SwitchType) Box {
+	if n := b.N(); n.Kind == kindSwitch {
+		b.f.Extra(b.i).switchKind = kind
+	}
+	return b
+}
+
+// SwitchText shows checked in a Switch's track while it is on and unchecked while it is off, on
+// the side away from the thumb. The track grows to hold it. Other elements ignore it.
+//
+//	ui.Switch(c, &m.on, "Running").SwitchText("ON", "OFF")
+func (b Box) SwitchText(checked, unchecked string) Box {
+	if n := b.N(); n.Kind == kindSwitch {
+		extra := b.f.Extra(b.i)
+		extra.switchTexts = [2]string{checked, unchecked}
+	}
+	return b
+}
+
+// SwitchIcons draws checked in a Switch's thumb while it is on and unchecked while it is off.
+// Other elements ignore it.
+func (b Box) SwitchIcons(checked, unchecked gfx.Icon) Box {
+	if n := b.N(); n.Kind == kindSwitch {
+		b.f.Extra(b.i).switchIcons = [2]gfx.Icon{checked, unchecked}
+	}
+	return b
+}
+
 // ButtonRecipe gives one Button its own look: the function is asked for the colors, radius
 // and ring of the button in each state, as PageConfig.Styles.Button is for every button of a
 // page, and wins over it. Start from components.ButtonRecipe and change what differs:

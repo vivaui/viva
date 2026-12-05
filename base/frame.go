@@ -192,6 +192,9 @@ type Extra struct {
 	iconTransform gfx.IconTransform                                          // moves the icon inside its box without moving the box
 	buttonRecipe  func(gfx.Theme, style.Variant, gfx.State) style.ButtonLook // ButtonRecipe: this button's own look
 	switchRecipe  func(gfx.Theme, gfx.State, float32) style.SwitchLook       // SwitchRecipe: this switch's own look
+	switchKind    style.SwitchType                                           // SwitchType: the shape of this switch
+	switchTexts   [2]string                                                  // SwitchText: shown in the track when on and when off
+	switchIcons   [2]gfx.Icon                                                // SwitchIcons: shown in the thumb when on and when off
 	border        Color
 	shadow        gfx.ShadowLevel
 	ring          Color   // Ring: a line around the outside of the element

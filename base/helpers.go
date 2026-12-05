@@ -92,9 +92,9 @@ func nextEnabledTab(current gfx.ID, options []TabOption, step int) gfx.ID {
 func SwitchExtent(theme gfx.Theme, small bool) (width, height float32) {
 	scale := theme.Metrics.ControlHeight / 32
 	if small {
-		return 24 * scale, 14 * scale
+		return 28 * scale, 16 * scale
 	}
-	return 32 * scale, 18.4 * scale
+	return 40 * scale, 24 * scale
 }
 
 // SliderKeyDown applies Base UI's slider keyboard pattern to value with Base

@@ -35,6 +35,11 @@ type ControlView struct {
 	Icon gfx.Icon
 	// SwitchRecipe is a switch's own look, when the caller gave one.
 	SwitchRecipe func(gfx.Theme, gfx.State, float32) style.SwitchLook
+	// SwitchKind, SwitchTexts and SwitchIcons are a switch's shape, the text in its track and the
+	// icon in its thumb, each when it is on (index 0) and when it is off (1).
+	SwitchKind  style.SwitchType
+	SwitchTexts [2]string
+	SwitchIcons [2]gfx.Icon
 }
 
 // viewOf is the view of element n a control painter is given.
@@ -47,5 +52,6 @@ func ViewOf(f *Frame, n *Node) ControlView {
 		Disabled: n.Flags&flagDisabled != 0, Icon: extra.icon,
 		Color: n.Color, HasColor: n.Flags&flagHasColor != 0,
 		SwitchRecipe: extra.switchRecipe,
+		SwitchKind:   extra.switchKind, SwitchTexts: extra.switchTexts, SwitchIcons: extra.switchIcons,
 	}
 }

@@ -125,11 +125,11 @@ func TestSwitchRecipeFollowsTheTravelAndTheState(t *testing.T) {
 	if off.Track == on.Track || off.Bordered || on.RingWidth != 0 {
 		t.Errorf("off %+v on %+v", off, on)
 	}
-	if got := SwitchRecipe(theme, gfx.State{Invalid: true}, 0); !got.Bordered || got.Border != invalidBorder(&theme) || got.RingWidth <= 0 {
+	if got := SwitchRecipe(theme, gfx.State{Invalid: true}, 0); got.Ring != invalidRing(&theme) || got.RingWidth <= 0 {
 		t.Errorf("invalid look = %+v", got)
 	}
-	if got := SwitchRecipe(theme, gfx.State{Disabled: true}, 1); got.Track.Alpha >= on.Track.Alpha {
-		t.Errorf("a disabled track is not dimmed: %+v", got)
+	if got := SwitchRecipe(theme, gfx.State{Disabled: true}, 1); got.Track == on.Track || got.Track.Alpha != 1 {
+		t.Errorf("a disabled track is not a tint of its own: %+v", got)
 	}
 }
 

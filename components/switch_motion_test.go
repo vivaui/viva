@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/style"
 )
 
 // frameClock is a settable clock for animated test canvases.
@@ -49,7 +50,7 @@ func TestSwitchSlidesThumbAndFadesTrackBetweenStates(t *testing.T) {
 		t.Fatal("accessibility state must report the destination immediately")
 	}
 
-	paintSwitchFrame(canvas, clock, theme, start+theme.Transition.Duration/2, 1, true)
+	paintSwitchFrame(canvas, clock, theme, start+style.SwitchMotion.Duration/2, 1, true)
 	track, thumb := canvas.Rectangles()[0], canvas.Rectangles()[1]
 	if !canvas.Animating() {
 		t.Fatal("switch should still be in flight at half duration")
@@ -64,7 +65,7 @@ func TestSwitchSlidesThumbAndFadesTrackBetweenStates(t *testing.T) {
 		t.Fatalf("thumb must only translate: %+v vs %+v", thumb.Bounds, offThumb.Bounds)
 	}
 
-	paintSwitchFrame(canvas, clock, theme, start+theme.Transition.Duration, 1, true)
+	paintSwitchFrame(canvas, clock, theme, start+style.SwitchMotion.Duration, 1, true)
 	if canvas.Animating() {
 		t.Fatal("switch must settle at the end of its transition")
 	}
@@ -78,9 +79,9 @@ func TestSwitchReversalContinuesFromCurrentThumb(t *testing.T) {
 	canvas, clock := newAnimatedCanvas()
 	paintSwitchFrame(canvas, clock, theme, 0, 1, false)
 	paintSwitchFrame(canvas, clock, theme, time.Second, 1, true)
-	paintSwitchFrame(canvas, clock, theme, time.Second+theme.Transition.Duration/2, 1, true)
+	paintSwitchFrame(canvas, clock, theme, time.Second+style.SwitchMotion.Duration/2, 1, true)
 	mid := canvas.Rectangles()[1].Bounds.X
-	paintSwitchFrame(canvas, clock, theme, time.Second+theme.Transition.Duration/2, 1, false)
+	paintSwitchFrame(canvas, clock, theme, time.Second+style.SwitchMotion.Duration/2, 1, false)
 	if got := canvas.Rectangles()[1].Bounds.X; got != mid {
 		t.Fatalf("reversing mid-flight jumped the thumb from %v to %v", mid, got)
 	}
@@ -105,7 +106,8 @@ func TestSwitchWithoutMotionPaintsFinalStateImmediately(t *testing.T) {
 	}
 }
 
-func TestSwitchDisabledAlphaAppliesToBlendedColors(t *testing.T) {
+// A disabled switch in motion blends the pale tints, not the active colors faded.
+func TestSwitchDisabledBlendsItsOwnTints(t *testing.T) {
 	theme := gfx.LightTheme()
 	canvas, clock := newAnimatedCanvas()
 	paintSwitchFrame(canvas, clock, theme, 0, 1, false)
@@ -114,8 +116,8 @@ func TestSwitchDisabledAlphaAppliesToBlendedColors(t *testing.T) {
 	canvas.Reset()
 	BeginSwitch(canvas, theme, gfx.Item(1), gfx.Rect{X: 20, Y: 20}, true).Disabled().Paint()
 	canvas.EndFrame()
-	if got := canvas.Rectangles()[0].Color.Alpha; got != 0.5 {
-		t.Fatalf("disabled switch track alpha at the start of a transition = %v, want 0.5", got)
+	if got, want := canvas.Rectangles()[0].Color, SwitchRecipe(theme, gfx.State{Disabled: true}, 0).Track; got != want {
+		t.Fatalf("disabled switch track at the start of a transition = %+v, want its off tint %+v", got, want)
 	}
 }
 

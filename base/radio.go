@@ -48,7 +48,7 @@ func radio[T comparable](c C, ID gfx.ID, Value *T, option T, Label string) Box {
 		inner := diameter - 2*look.BorderWidth
 		dot := style.RadioDotScale(chosen)
 		if canvas := c.f.Surface; canvas != nil && !ID.IsZero() {
-			dot = canvas.Animate(ID, radioDotSlot, dot, style.RadioMotion)
+			dot = canvas.Animate(ID, radioDotSlot, dot, style.MotionFor(&th, style.RadioMotion))
 		}
 		circle.Children(func() {
 			Row(c).Width(inner * dot).Height(inner * dot).Radius(inner * dot / 2).Background(look.Mark).Shrink(0)

@@ -170,7 +170,7 @@ var componentRequires = map[string][]string{
 	"slider":                  {"button", "direction"},
 	"sonner":                  {"toast"},
 	"split-button":            {"button", "button-group", "tree"},
-	"switch":                  {"button"},
+	"switch":                  {"button", "spinner"},
 	"tabs":                    {"button", "direction", "segmented-control"},
 	"textarea":                {"input"},
 	"toast":                   {"button", "dialog", "spinner"},

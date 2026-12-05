@@ -190,8 +190,9 @@ func (checkbox Checkbox) Paint() CheckboxResult {
 		check = 1
 	}
 	if !checkbox.id.IsZero() {
-		check = checkbox.canvas.Animate(checkbox.id, checkboxCheckSlot, check, checkboxMotion)
-		dash = checkbox.canvas.Animate(checkbox.id, checkboxDashSlot, dash, checkboxMotion)
+		motion := style.MotionFor(&checkbox.theme, checkboxMotion)
+		check = checkbox.canvas.Animate(checkbox.id, checkboxCheckSlot, check, motion)
+		dash = checkbox.canvas.Animate(checkbox.id, checkboxDashSlot, dash, motion)
 	}
 	PaintCheckboxMarkScaled(checkbox.canvas, checkbox.canvas.SnapBox(checkbox.bounds, look.Radius), check, dash, look.Mark)
 	if !checkbox.id.IsZero() {
