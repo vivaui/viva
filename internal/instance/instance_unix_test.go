@@ -4,9 +4,11 @@ package instance
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -97,5 +99,191 @@ func TestALongClaimDirectoryKeepsTheSocketPathShort(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("the arguments never arrived")
+	}
+}
+
+func TestCloseDoesNotRemoveNewerClaimSocket(t *testing.T) {
+	isolate(t)
+	const id = "dev.test.close-race"
+
+	first, primary, err := Claim(id, nil, false, func([]string) {})
+	if err != nil || !primary {
+		t.Fatalf("first claim: primary=%v err=%v", primary, err)
+	}
+	// Simulate the window after first's listener stopped accepting and another
+	// process claimed the address before first.Close finishes removing the path.
+	first.listener.Close()
+	<-first.done
+
+	got := make(chan []string, 1)
+	second, primary, err := Claim(id, nil, false, func(args []string) { got <- args })
+	if err != nil || !primary {
+		t.Fatalf("second claim: primary=%v err=%v", primary, err)
+	}
+	defer second.Close()
+
+	first.Close()
+
+	third, primary, err := Claim(id, []string{"handoff"}, false, func([]string) {
+		t.Error("third process became primary while second is still running")
+	})
+	if third != nil {
+		third.Close()
+	}
+	if err != nil || primary {
+		t.Fatalf("third claim after first.Close(): primary=%v err=%v", primary, err)
+	}
+	select {
+	case args := <-got:
+		if len(args) != 1 || args[0] != "handoff" {
+			t.Fatalf("second handler got %q, want [handoff]", args)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("handoff to second never arrived")
+	}
+}
+
+func TestConcurrentStaleClaimProducesSinglePrimary(t *testing.T) {
+	isolate(t)
+	const id = "dev.test.stale-race"
+	const workers = 8
+	const rounds = 20
+
+	addr, err := claimAddress(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for round := range rounds {
+		stale, err := net.Listen("unix", addr)
+		if err != nil {
+			t.Fatalf("round %d: create stale socket: %v", round, err)
+		}
+		if ul, ok := stale.(*net.UnixListener); ok {
+			ul.SetUnlinkOnClose(false)
+		}
+		stale.Close()
+
+		var ready sync.WaitGroup
+		ready.Add(workers)
+		start := make(chan struct{})
+		type result struct {
+			inst    *Instance
+			primary bool
+			err     error
+		}
+		results := make([]result, workers)
+		delivered := make(chan string, workers)
+
+		var done sync.WaitGroup
+		done.Add(workers)
+		for i := range workers {
+			go func(idx int) {
+				defer done.Done()
+				ready.Done()
+				<-start
+				inst, primary, err := Claim(id, []string{fmt.Sprintf("worker-%d", idx)}, false, func(args []string) {
+					if len(args) == 1 {
+						delivered <- args[0]
+					}
+				})
+				results[idx] = result{inst: inst, primary: primary, err: err}
+			}(i)
+		}
+		ready.Wait()
+		close(start)
+		done.Wait()
+
+		var primaries []*Instance
+		for idx, res := range results {
+			if res.err != nil {
+				for _, p := range primaries {
+					p.Close()
+				}
+				t.Fatalf("round %d worker %d: claim err=%v", round, idx, res.err)
+			}
+			if res.primary {
+				primaries = append(primaries, res.inst)
+			}
+		}
+		if len(primaries) != 1 {
+			for _, p := range primaries {
+				p.Close()
+			}
+			t.Fatalf("round %d: got %d primaries, want 1", round, len(primaries))
+		}
+		if len(delivered) != workers-1 {
+			primaries[0].Close()
+			t.Fatalf("round %d: delivered %d launches, want %d", round, len(delivered), workers-1)
+		}
+
+		// Verify the winner's socket is still present by handing off one more launch.
+		probe, primary, err := Claim(id, []string{"probe"}, false, func([]string) {})
+		if probe != nil {
+			probe.Close()
+		}
+		if err != nil || primary {
+			primaries[0].Close()
+			t.Fatalf("round %d: probe after race: primary=%v err=%v", round, primary, err)
+		}
+		primaries[0].Close()
+	}
+}
+
+func TestConcurrentClaimAndCloseKeepsLiveSocket(t *testing.T) {
+	isolate(t)
+	const id = "dev.test.concurrent-close"
+	const rounds = 25
+
+	for round := range rounds {
+		first, primary, err := Claim(id, nil, false, func([]string) {})
+		if err != nil || !primary {
+			t.Fatalf("round %d: initial claim: primary=%v err=%v", round, primary, err)
+		}
+
+		var ready sync.WaitGroup
+		ready.Add(2)
+		start := make(chan struct{})
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			ready.Done()
+			<-start
+			first.Close()
+		}()
+
+		var second *Instance
+		var secondPrimary bool
+		var secondErr error
+		go func() {
+			defer wg.Done()
+			ready.Done()
+			<-start
+			second, secondPrimary, secondErr = Claim(id, []string{"from-second"}, false, func([]string) {})
+		}()
+
+		ready.Wait()
+		close(start)
+		wg.Wait()
+
+		if secondErr != nil {
+			if second != nil {
+				second.Close()
+			}
+			t.Fatalf("round %d: second claim err=%v", round, secondErr)
+		}
+		if secondPrimary {
+			// If second became primary, first.Close() must not have unlinked second's socket.
+			probe, probePrimary, probeErr := Claim(id, []string{"probe"}, false, func([]string) {})
+			if probe != nil {
+				probe.Close()
+			}
+			second.Close()
+			if probeErr != nil || probePrimary {
+				t.Fatalf("round %d: probe while second primary: primary=%v err=%v", round, probePrimary, probeErr)
+			}
+		}
 	}
 }

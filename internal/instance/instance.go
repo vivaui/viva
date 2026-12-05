@@ -2,8 +2,10 @@
 
 // Package instance makes an application run once per user. The first process
 // listens at the claim address; a later one connects, hands over its command
-// line and exits. No file lock, polling or timer is involved: the first process
-// holds one blocked accept, and nothing else runs until a second process starts.
+// line and exits. No polling, timer or held lock is involved while running: the
+// first process holds one blocked accept, and nothing else runs until a second
+// process starts. On Unix, claim creation and removal briefly synchronize via a
+// per-address flock file so concurrent launches cannot unlink a live claim.
 //
 // The address belongs to the user, not to the environment: a copy started from
 // a desktop and one started from a terminal must find each other, and their
@@ -42,6 +44,7 @@ const (
 type Instance struct {
 	listener net.Listener
 	address  string
+	release  func()
 	once     sync.Once
 	done     chan struct{}
 }
@@ -62,9 +65,14 @@ func Claim(id string, args []string, allowForeground bool, handler func(args []s
 	}
 	var listenErr error
 	for attempt := 0; attempt < 3; attempt++ {
-		listener, attemptErr := listen(address)
+		listener, release, stale, attemptErr := listen(address)
 		if attemptErr == nil {
-			instance = &Instance{listener: listener, address: address, done: make(chan struct{})}
+			instance = &Instance{
+				listener: listener,
+				address:  address,
+				release:  release,
+				done:     make(chan struct{}),
+			}
 			go instance.serve(handler)
 			return instance, true, nil
 		}
@@ -77,7 +85,7 @@ func Claim(id string, args []string, allowForeground bool, handler func(args []s
 			return nil, false, sendErr
 		}
 		// Nobody answers: the address is left from a process that died.
-		discard(address)
+		discard(address, stale)
 	}
 	return nil, false, claimFailure(address, listenErr)
 }
@@ -97,8 +105,11 @@ func (instance *Instance) Close() {
 		return
 	}
 	instance.once.Do(func() {
-		instance.listener.Close()
-		discard(instance.address)
+		if instance.release != nil {
+			instance.release()
+		} else {
+			instance.listener.Close()
+		}
 		<-instance.done
 	})
 }
