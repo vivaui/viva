@@ -74,9 +74,13 @@ func TestCheckboxRecipePaintsAsTheComponentDoes(t *testing.T) {
 				look := CheckboxRecipe(theme, state)
 				got.Elevate(bounds, look.Radius, look.Shadow)
 				if look.RingWidth > 0 {
-					got.Rounded(expand(bounds, look.RingWidth), look.RingRadius, look.Ring)
+					ringRadius := look.RingRadius
+					if ringRadius <= 0 {
+						ringRadius = look.Radius + look.RingWidth
+					}
+					got.Rounded(expand(bounds, look.RingWidth), ringRadius, look.Ring)
 				}
-				paintBordered(&got, theme, bounds, look.Radius, look.Border, look.Fill)
+				paintBorderedWidth(&got, theme, bounds, look.Radius, max(look.BorderWidth, 1), look.Border, look.Fill)
 				PaintCheckboxMark(&got, bounds, state, look.Mark)
 				_ = id
 				if !reflect.DeepEqual(noOrders(want.Rectangles()), noOrders(got.Rectangles())) || !reflect.DeepEqual(noShadowOrders(want.Shadows()), noShadowOrders(got.Shadows())) ||

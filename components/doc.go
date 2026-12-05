@@ -98,7 +98,7 @@
 //     is its look as plain values.
 //   - Checkbox: `BeginCheckbox` paints the checked/unchecked box and check
 //     mark; `CheckboxRecipe` is its look as plain values and
-//     `PaintCheckboxMark` draws its mark, for a box the application draws
+//     `PaintCheckboxMark` draws its mark, `PaintCheckboxMarkScaled` mid-animation, for a box the application draws
 //     itself.
 //   - Color picker: `BeginColorPicker` paints an anchored HSV panel, optional
 //     alpha slider, caller-owned HEX input, and clear/cancel/apply actions.

@@ -21,11 +21,14 @@ func TestRadioGroupPaintsOfficialSelectionAndTypedDisabledHit(t *testing.T) {
 	if len(canvas.Rectangles()) != 9 || len(canvas.Texts()) != 3 {
 		t.Fatalf("radio commands = %d rectangles, %d texts", len(canvas.Rectangles()), len(canvas.Texts()))
 	}
-	if canvas.Rectangles()[2].Color.Alpha != 0 {
-		t.Fatalf("unselected indicator is visible: %+v", canvas.Rectangles()[2])
+	// An unselected radio's disc is the surface itself and fills the room inside the line; the
+	// selected one's is white and has shrunk to a dot.
+	rectangles := canvas.Rectangles()
+	if rectangles[2].Color != rectangles[1].Color || rectangles[5].Bounds.Width >= rectangles[2].Bounds.Width {
+		t.Fatalf("unselected disc %+v, selected disc %+v", rectangles[2], rectangles[5])
 	}
-	if canvas.Rectangles()[3].Color != theme.Primary || canvas.Rectangles()[5].Color != theme.PrimaryForeground {
-		t.Fatalf("selected radio colors = %+v", canvas.Rectangles()[3:6])
+	if rectangles[3].Color != theme.Primary || rectangles[5].Color != theme.PrimaryForeground {
+		t.Fatalf("selected radio colors = %+v", rectangles[3:6])
 	}
 	if len(canvas.Hits()) != 3 || canvas.Hits()[1].Role != gfx.RoleRadio || !canvas.Hits()[1].Checked || !canvas.Hits()[1].Selected || !canvas.Hits()[2].Disabled {
 		t.Fatalf("radio hits = %+v", canvas.Hits())

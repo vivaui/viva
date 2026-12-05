@@ -111,7 +111,7 @@ func SliderKeyDown(value, minimum, maximum, step float32, direction WritingDirec
 }
 
 // CheckboxExtent is the side of a checkbox's square at the theme's density.
-func CheckboxExtent(theme gfx.Theme) float32 { return 16 * theme.Metrics.ControlHeight / 32 }
+func CheckboxExtent(theme gfx.Theme) float32 { return 14 * theme.Metrics.ControlHeight / 32 }
 
 // ClampOverlay keeps an overlay opened at point inside viewport, except for its
 // margin. Unlike PlaceOverlay, a context menu that fits above the pointer but

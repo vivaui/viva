@@ -185,7 +185,7 @@ func (f *Frame) applyRecipes() {
 				n.Radius = look.Radius
 			}
 			if n.Flags&flagSetBorder == 0 {
-				n.BorderWidth = 1
+				n.BorderWidth = max(look.BorderWidth, 1)
 			}
 		case kindSwitch:
 			theme := f.RecipeTheme(n, &f.scratch.theme)
@@ -403,7 +403,7 @@ func (f *Frame) themedDefaults(n *Node, Extra *Extra, s *resolved) {
 		}
 		if n.Flags&flagSetBorder == 0 {
 			s.border = look.Border
-			s.borderWidth = 1
+			s.borderWidth = max(look.BorderWidth, 1)
 		}
 		if n.Flags&flagSetShadow == 0 {
 			s.shadow = look.Shadow
@@ -411,6 +411,7 @@ func (f *Frame) themedDefaults(n *Node, Extra *Extra, s *resolved) {
 		if Extra.ringWidth <= 0 && look.RingWidth > 0 {
 			s.ring, s.ringWidth = look.Ring, look.RingWidth
 			s.ringFilled = true
+			s.ringRadius = look.RingRadius
 		}
 		return
 	case kindSwitch:

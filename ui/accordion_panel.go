@@ -21,7 +21,7 @@ const (
 )
 
 // panelMotion is how long a panel takes to open, close and turn its caret.
-var panelMotion = gfx.Motion{Duration: 200 * time.Millisecond, Easing: gfx.EaseDecelerate}
+var panelMotion = gfx.Motion{Duration: 200 * time.Millisecond, Easing: gfx.EaseSettle}
 
 // panelHeaderHeight is the height of one header: the title line, the padding around
 // it, and the hairline under an open one.

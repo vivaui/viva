@@ -437,12 +437,17 @@ type buttonStyle struct {
 // onto the page (the theme's Background) first, as the Input recipe does. A fill
 // with no alpha therefore leaves the page showing.
 func paintBordered(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, radius float32, border, fill gfx.Color) {
+	paintBorderedWidth(canvas, theme, bounds, radius, 1, border, fill)
+}
+
+// paintBorderedWidth is paintBordered with a line width of its own.
+func paintBorderedWidth(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, radius, width float32, border, fill gfx.Color) {
 	if theme.Background.Alpha < 1 {
 		canvas.Rounded(bounds, radius, fill)
-		canvas.RoundedOutline(bounds, radius, 1, border)
+		canvas.RoundedOutline(bounds, radius, width, border)
 		return
 	}
-	canvas.RoundedBorder(bounds, radius, 1, border.Over(theme.Background), fill.Over(theme.Background))
+	canvas.RoundedBorder(bounds, radius, width, border.Over(theme.Background), fill.Over(theme.Background))
 }
 
 // isDark reports whether the theme is a dark appearance. Viva's Theme has no
