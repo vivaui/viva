@@ -18,6 +18,13 @@ import (
 // old process to exit before it gives up without changing anything.
 const helperTimeoutSeconds = 60
 
+// helperPollsPerSecond is how often the helper checks whether the old process
+// is gone. Waiting in whole seconds leaves the application closed for up to a
+// second after it exits, which the Dock shows as the icon disappearing and
+// coming back; half a second keeps that gap below what the eye notices while
+// keeping the helper's checks infrequent.
+const helperPollsPerSecond = 2
+
 // install replaces the running application bundle with the one options.Artifact
 // holds. It checks the archive first, then starts a detached helper and calls
 // quit, so the helper can wait for this process to exit, swap the bundles and
@@ -342,11 +349,11 @@ func helperScript(plan replacementPlan) string {
 	script.WriteString("trap cleanup EXIT\n\n")
 	script.WriteString("waited=0\n")
 	script.WriteString("while kill -0 \"$parent\" 2>/dev/null; do\n")
-	fmt.Fprintf(&script, "\tif [ \"$waited\" -ge %d ]; then\n", helperTimeoutSeconds)
+	fmt.Fprintf(&script, "\tif [ \"$waited\" -ge %d ]; then\n", helperTimeoutSeconds*helperPollsPerSecond)
 	fmt.Fprintf(&script, "\t\techo 'viva update: the old process did not exit within %d seconds' >&2\n", helperTimeoutSeconds)
 	script.WriteString("\t\texit 1\n")
 	script.WriteString("\tfi\n")
-	script.WriteString("\tsleep 1\n")
+	script.WriteString("\tsleep 0.5\n")
 	script.WriteString("\twaited=$((waited + 1))\n")
 	script.WriteString("done\n\n")
 	script.WriteString("rm -rf \"$backup\" || exit 1\n")
