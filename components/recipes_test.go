@@ -363,6 +363,12 @@ func TestSegmentRecipeRaisesTheSelectedChoiceAndRingsTheFocusedOne(t *testing.T)
 		if SegmentRecipe(theme, gfx.State{Hovered: true}, false).Foreground != theme.Foreground {
 			t.Errorf("%s: a hovered choice's label is not raised", name)
 		}
+		// The pill is the group's indicator: the pointer must not repaint it. On a light
+		// theme a tint toward the foreground would walk it into the track and leave the
+		// chosen choice looking like a resting one.
+		if hovered := SegmentRecipe(theme, gfx.State{Selected: true, Hovered: true}, false); hovered.Fill != selected.Fill {
+			t.Errorf("%s: hovering the selected choice repainted its pill: %+v, want %+v", name, hovered.Fill, selected.Fill)
+		}
 		focus := SegmentRecipe(theme, gfx.State{FocusVisible: true}, false)
 		if focus.RingWidth <= 0 || focus.Border != theme.Ring || focus.RingOutline != (theme.Background.Alpha < 1) {
 			t.Errorf("%s: focused choice = %+v", name, focus)
