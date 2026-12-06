@@ -477,6 +477,42 @@ func TestEnsureClosedMovesARunningProgramAsideBeforeAskingTheUser(t *testing.T) 
 	}
 }
 
+func TestGenerateChecksRunningProcessAndAutoLaunchesOnInteractiveUpgrade(t *testing.T) {
+	got := generate(t, sample())
+	for _, want := range []string{
+		`Function ${un}IsAppRunning`,
+		`CreateToolhelp32Snapshot`,
+		`Process32FirstW`,
+		`Process32NextW`,
+		`Function ${un}WaitForAppClosed`,
+		`Call WaitForAppClosed`,
+		`Call un.WaitForAppClosed`,
+		`!define MUI_PAGE_CUSTOMFUNCTION_PRE FinishPagePre`,
+		`Function FinishPagePre`,
+		`Exec '"$INSTDIR\${APP_EXE}"'`,
+		"Quit\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("user-scope script lacks %q", want)
+		}
+	}
+	ensureStart := strings.Index(got, "Function ${un}EnsureClosed")
+	ensureBody := got[ensureStart:]
+	ensureBody = ensureBody[:strings.Index(ensureBody, "FunctionEnd")]
+	if !strings.Contains(ensureBody, "${If} ${Silent}") {
+		t.Errorf("EnsureClosed must only rename a running executable aside during silent installs:\n%s", ensureBody)
+	}
+
+	machine := sample()
+	machine.Scope = ScopeMachine
+	machineGot := generate(t, machine)
+	for _, unwanted := range []string{"FinishPagePre", "WasUpgrade"} {
+		if strings.Contains(machineGot, unwanted) {
+			t.Errorf("machine-scope script must not auto-launch elevated app (%q)", unwanted)
+		}
+	}
+}
+
 // A loaded native file (conpty.dll, OpenConsole.exe) can be renamed but not
 // deleted, so the installer must move it aside before writing over it, exactly
 // as it does for its own image. Asking first would end a silent install.
