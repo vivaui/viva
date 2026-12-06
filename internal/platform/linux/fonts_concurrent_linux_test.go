@@ -89,3 +89,57 @@ func TestFontScanServicesOwnIndependentFontMaps(t *testing.T) {
 		t.Fatal("an isolated font map must measure the same family as the first")
 	}
 }
+
+func TestMonospaceFamiliesConcurrentWithFontRegistration(t *testing.T) {
+	// 原生库崩溃不可 recover，用子进程保护其余测试。
+	const probeEnv = "VIVA_TEST_CONCURRENT_FONT_REGISTER"
+	if os.Getenv(probeEnv) != "1" {
+		command := exec.Command(os.Args[0], "-test.run=^TestMonospaceFamiliesConcurrentWithFontRegistration$", "-test.timeout=120s", "-test.v")
+		command.Env = append(os.Environ(), probeEnv+"=1")
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("concurrent font registration: %v\n%s", err, output)
+		}
+		return
+	}
+
+	// 模拟窗口线程注册随包字体、后台字体选择器同时枚举等宽字体。
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	engine, err := newTextEngine()
+	if err != nil {
+		t.Skipf("Pango unavailable: %v", err)
+	}
+	defer engine.close()
+	if len(FontFamilies()) == 0 {
+		t.Skip("no installed fonts")
+	}
+	var workers sync.WaitGroup
+	start := make(chan struct{})
+	for worker := 0; worker < 4; worker++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			<-start
+			for iteration := 0; iteration < 8; iteration++ {
+				if len(MonospaceFamilies()) == 0 {
+					t.Error("concurrent scan returned no monospace fonts")
+					return
+				}
+			}
+		}()
+	}
+	close(start)
+	var registerErr error
+	for iteration := 0; iteration < 40; iteration++ {
+		_, unregister, err := engine.RegisterFont(testIconsFont)
+		if err != nil {
+			registerErr = err
+			break
+		}
+		unregister()
+	}
+	workers.Wait()
+	if registerErr != nil {
+		t.Fatalf("register the test font: %v", registerErr)
+	}
+}

@@ -47,6 +47,8 @@ func FontFamilies() []string { return fontFamilies(false) }
 // fallback disabled catches every family that draws printable ASCII on one grid;
 // when Pango is unavailable, it falls back to fontconfig's fixed-pitch spacings.
 func fontFamilies(mono bool) []string {
+	fontConfigMu.RLock()
+	defer fontConfigMu.RUnlock()
 	library, err := purego.Dlopen("libfontconfig.so.1", purego.RTLD_NOW|purego.RTLD_LOCAL)
 	if err != nil {
 		return nil
