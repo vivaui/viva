@@ -631,7 +631,7 @@ func TestPackageLinuxPrerelease(t *testing.T) {
 	if err := os.WriteFile(program, []byte("fixture"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	_, err := runLinuxPackage(t, dir, "--format", "tar.gz,deb,rpm", "--program", program, "-o", dir)
+	_, err := runLinuxPackage(t, dir, "--format", "tar.gz,deb,rpm,pkgbuild", "--program", program, "-o", dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -642,6 +642,23 @@ func TestPackageLinuxPrerelease(t *testing.T) {
 	} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Fatal(err)
+		}
+	}
+	const pkgver = "2.0.1pre.autobuild.20261206123456"
+	const archive = "fixture-notes-" + version + "-linux-amd64.tar.gz"
+	for _, recipe := range []struct{ name, versionLine, sourceLine string }{
+		{"PKGBUILD", "pkgver='" + pkgver + "'", "source=('" + archive + "')"},
+		{".SRCINFO", "\tpkgver = " + pkgver, "\tsource = " + archive},
+	} {
+		data, err := os.ReadFile(filepath.Join(dir, recipe.name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(string(data), "\n")
+		for _, want := range []string{recipe.versionLine, recipe.sourceLine} {
+			if !slices.Contains(lines, want) {
+				t.Errorf("%s lacks %q", recipe.name, want)
+			}
 		}
 	}
 }
