@@ -623,3 +623,25 @@ func TestPackageLinuxRefusesABadPKGBUILDURL(t *testing.T) {
 		t.Errorf("a PKGBUILD was written after the failure: %v", statErr)
 	}
 }
+
+func TestPackageLinuxPrerelease(t *testing.T) {
+	const version = "2.0.1-autobuild.20261206123456"
+	dir := packageLinuxFixture(t, strings.Replace(linuxTOML, "2.0.1", version, 1), 128)
+	program := filepath.Join(dir, "program")
+	if err := os.WriteFile(program, []byte("fixture"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := runLinuxPackage(t, dir, "--format", "tar.gz,deb,rpm", "--program", program, "-o", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{
+		"fixture-notes-" + version + "-linux-amd64.tar.gz",
+		"fixture-notes_2.0.1~autobuild.20261206123456_amd64.deb",
+		"fixture-notes-2.0.1~autobuild.20261206123456-1.x86_64.rpm",
+	} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
