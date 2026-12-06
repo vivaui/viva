@@ -155,6 +155,78 @@ func TestFieldCaretRestartsWhenFocusReturns(t *testing.T) {
 	}
 }
 
+// Clicking a field that already has focus must make its caret visible even
+// when the click leaves the caret at the same position in its dark phase.
+func TestFieldCaretRestartsWhenClickedWhileFocused(t *testing.T) {
+	var password Field
+	password.Secure = true
+	var view View
+	passwordID := tree.ID(page, "password")
+	config := app.Config{
+		Tree: &tree, Title: "form", Width: 300, Height: 120,
+		Paint: func(surface *gfx.Canvas, size gfx.Size) {
+			view.Draw(surface, gfx.LightTheme(), gfx.Rect{Width: size.Width, Height: size.Height}, func(f *Frame) {
+				f.Column().Fill().Pad(12).Children(func() {
+					f.Field(&password, passwordID, "Password", "")
+				})
+			})
+		},
+		TextInput: Fields(&password),
+	}
+	var canvas gfx.Canvas
+	driver, err := app.NewDriver(config, &canvas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+
+	var bounds gfx.Rect
+	for _, hit := range driver.Snapshot().Hits {
+		if hit.ID == passwordID {
+			bounds = hit.Bounds
+			break
+		}
+	}
+	if bounds.Width == 0 {
+		t.Fatal("password field is not on screen")
+	}
+	click := func() {
+		t.Helper()
+		if err := driver.Click(bounds.X+bounds.Width/2, bounds.Y+bounds.Height/2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	caretVisible := func() bool {
+		for _, primitive := range driver.Snapshot().Primitives {
+			r := primitive.Bounds
+			if r.Width == 1 && r.Height > 1 && r.X > bounds.X && r.X < bounds.X+bounds.Width &&
+				r.Y > bounds.Y && r.Y+r.Height < bounds.Y+bounds.Height {
+				return true
+			}
+		}
+		return false
+	}
+
+	click()
+	if canvas.Focused() != passwordID {
+		t.Fatalf("click focused %v, want %v", canvas.Focused(), passwordID)
+	}
+	if !caretVisible() {
+		t.Fatal("the initially focused password field has no caret")
+	}
+	if err := driver.Advance(CaretBlinkHalf + time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if caretVisible() {
+		t.Fatal("the password caret did not enter its dark phase")
+	}
+
+	click()
+	if canvas.Focused() != passwordID || !caretVisible() {
+		t.Fatal("clicking the already-focused field did not make its caret visible")
+	}
+}
+
 // Enter pressed in a field reports Submitted once, in the paint that delivers it; a
 // click on the field, typing, and Enter in a field that is not focused do not.
 func TestEnterInAFieldIsSubmittedOnceAndAClickIsNot(t *testing.T) {
