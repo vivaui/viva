@@ -36,6 +36,11 @@ type Icon struct {
 	// in order. They are what a multi-color glyph (a file-type icon, a brand
 	// mark) is made of; the tint contributes only its alpha to them.
 	Layers []IconLayer
+	// Bitmap, when non-nil, is a raster icon painted with DrawBitmapShaded
+	// instead of vector Commands and Layers. Prefer vector SVG icons whenever
+	// possible; Bitmap is for raster-only artwork (such as PNG icons with soft
+	// multi-color blurs). The tint contributes only its alpha.
+	Bitmap *Bitmap
 }
 
 // IconLayer is one filled shape of a multi-color icon.
@@ -303,9 +308,14 @@ func (icon Icon) contour(from, to int) Icon {
 	return part
 }
 
+// hasBitmap reports whether the icon carries a non-empty raster bitmap.
+func (icon Icon) hasBitmap() bool {
+	return icon.Bitmap != nil && icon.Bitmap.Width > 0 && icon.Bitmap.Height > 0
+}
+
 // paints reports whether the icon has anything to draw at this tint's alpha.
 func (icon Icon) paints(tint Color) bool {
-	return tint.Alpha > 0 && icon.ViewBox > 0 && (len(icon.Commands) > 0 || len(icon.Layers) > 0)
+	return tint.Alpha > 0 && icon.ViewBox > 0 && (len(icon.Commands) > 0 || len(icon.Layers) > 0 || icon.hasBitmap())
 }
 
 // moves reports whether the transform changes the painted icon.
@@ -366,7 +376,16 @@ func (canvas *Canvas) DrawIcon(icon Icon, bounds Rect, tint Color) {
 	if !ok {
 		return
 	}
+	if icon.hasBitmap() {
+		canvas.drawIconBitmap(*icon.Bitmap, target, tint)
+		return
+	}
 	canvas.drawIconCached(icon, target.Width, Point{X: target.X, Y: target.Y}, tint)
+}
+
+func (canvas *Canvas) drawIconBitmap(bitmap Bitmap, target Rect, tint Color) {
+	source := Rect{Width: float32(bitmap.Width), Height: float32(bitmap.Height)}
+	canvas.DrawBitmapShaded(bitmap, source, target, 0, 1-tint.Alpha)
 }
 
 // DrawIconTransformed paints an icon like DrawIcon, moved by transform: scaled
@@ -395,6 +414,26 @@ func (canvas *Canvas) DrawIconTransformed(icon Icon, bounds Rect, tint Color, tr
 	if transform.ClipToBox {
 		canvas.Clip(target)
 		defer canvas.Unclip()
+	}
+	if icon.hasBitmap() {
+		scale := transform.Scale
+		if scale == 0 {
+			scale = 1
+		}
+		scaleY := scale * transform.scaleY()
+		units := iconUnitsAt(icon, target)
+		dx := transform.Translate.X*units.x + transform.Offset.X
+		dy := transform.Translate.Y*units.y + transform.Offset.Y
+		w := target.Width * scale
+		h := target.Height * scaleY
+		moved := Rect{
+			X:      target.X + (target.Width-w)*0.5 + dx,
+			Y:      target.Y + (target.Height-h)*0.5 + dy,
+			Width:  w,
+			Height: h,
+		}
+		canvas.drawIconBitmap(*icon.Bitmap, moved, tint)
+		return
 	}
 	if !transform.geometry() {
 		canvas.drawIconClipped(icon, target, tint, transform)
