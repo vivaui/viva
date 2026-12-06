@@ -55,7 +55,8 @@ type Spec struct {
 	Selection gfx.Color
 	// Scroll makes the view an area of its own that scrolls, keeps to the newest line
 	// while the user has not scrolled up (Follow) and fills the area's height. Without it
-	// the view is as tall as its text, to be placed in a scrolling area.
+	// the view is as tall as its text, to be placed in a scrolling area. Dragging a
+	// selection to the edge of a Sideways area scrolls an unwrapped view across it.
 	Scroll bool
 	Follow bool
 	// Wrap breaks a line wider than the view into rows, at a space where it can.
@@ -108,13 +109,11 @@ type View struct {
 	rows         []row
 	wrapCols     int
 
-	// pressed says a primary press on the view is held; press is where it went down and
-	// moved whether it has left that spot, and pointer where the pointer is now.
-	pressed bool
-	moved   bool
-	press   gfx.Point
-	pointer gfx.Point
-	clicks  int
+	// moved includes Shift with a press, which extends the selection without dragging.
+	// dragged is set only once the pointer moves far enough from press.
+	pressed, moved, dragged bool
+	press, pointer          gfx.Point
+	clicks                  int
 	// stepAt is when the drag past an edge last scrolled the area.
 	stepAt time.Duration
 
@@ -254,6 +253,12 @@ func (v *View) Declare(c ui.C, spec Spec) ui.Box {
 	}
 	canvas := c.Canvas()
 	v.canvas = canvas
+	// Capture can end without a release reaching the view, as when a window deactivates.
+	if v.pressed {
+		pressed := canvas.Pressed()
+		_, onPart := pressed.In(v.input.Parts())
+		v.pressed = pressed == v.id || onPart
+	}
 	v.cellW, v.cellH = canvas.MonoCellSize(spec.Font.Size, spec.Font.MonoFace)
 	v.lineH = max(spec.LineHeight, v.cellH)
 	v.layout(v.width)
@@ -266,7 +271,7 @@ func (v *View) Declare(c ui.C, spec Spec) ui.Box {
 			v.toEnd = false
 			state.ScrollToEnd()
 		}
-		v.dragScroll(canvas, state)
+		v.dragScroll(canvas, outer)
 		if v.scrollSet {
 			v.scrollSet = false
 			if index, ok := v.firstRowOf(v.scrollLine); ok {
@@ -296,6 +301,7 @@ func (v *View) Declare(c ui.C, spec Spec) ui.Box {
 		outer = ui.Column(c).FillWidth().Height(height).Children(func() {
 			control = v.control(c, spec.Label).Fill()
 		})
+		v.dragScroll(canvas, outer)
 	}
 	if control.Shortcut(ui.Primary, "c") && v.Has() {
 		text, copy := v.Text(), spec.Copy
@@ -353,32 +359,62 @@ func (l *wrapLayout) PlaceHeight(ctx *ui.LayoutContext, bounds ui.Rect) {
 	}
 }
 
-// dragScroll scrolls the area while a drag holds the pointer past its top or bottom edge,
-// a step of rows every 50 ms that grows with the distance, as a code editor does.
-func (v *View) dragScroll(canvas *gfx.Canvas, state *ui.ScrollState) {
-	if !v.pressed || !v.moved || v.lineH <= 0 {
+// dragScroll moves the scroll area during declaration so layout and the selection's
+// window-to-text mapping both see the new offset in this paint.
+func (v *View) dragScroll(canvas *gfx.Canvas, box ui.Box) {
+	if !v.pressed || !v.moved || v.clip.Width <= 0 || v.clip.Height <= 0 {
 		return
 	}
-	top, bottom := v.clip.Y, v.clip.Y+v.clip.Height
-	distance := float32(0)
-	switch {
-	case v.pointer.Y < top:
-		distance = v.pointer.Y - top
-	case v.pointer.Y > bottom:
-		distance = v.pointer.Y - bottom
-	default:
+	if v.spec.Scroll {
+		state := box.ScrollState()
+		y := v.pointer.Y
+		distance := y - min(max(y, v.clip.Y), v.clip.Y+v.clip.Height)
+		if offset := v.dragOffset(canvas, state.Offset, state.Max(), distance, v.lineH); offset != state.Offset {
+			state.ScrollTo(offset)
+			box.N().Scroll = state.Offset
+		}
 		return
+	}
+	if !v.dragged {
+		return
+	}
+	state, viewport := box.ScrollAncestor()
+	if state == nil || viewport.Width <= 0 {
+		return
+	}
+	// The area's edge can coincide with the edge of the window. Start within one
+	// cell of it, and take several cells per step so a long line stays reachable.
+	band := min(v.cellW, viewport.Width/4)
+	x := v.pointer.X
+	distance := x - min(max(x, viewport.X+band), viewport.X+viewport.Width-band)
+	if distance != 0 {
+		state.ScrollToX(v.dragOffset(canvas, state.OffsetX, state.MaxX(), distance, 3*v.cellW))
+	}
+}
+
+// dragOffset takes a step every 50 ms, faster the farther the pointer is past
+// the edge. Once the area reaches its limit there is no more work to schedule.
+func (v *View) dragOffset(canvas *gfx.Canvas, offset, limit, distance, unit float32) float32 {
+	forward := distance > 0
+	if unit <= 0 || !(forward && offset < limit || distance < 0 && offset > 0) {
+		return offset
 	}
 	now := canvas.Now()
-	if now-v.stepAt >= dragStep {
-		v.stepAt = now
-		lines := min(1+float32(math.Abs(float64(distance)))/v.lineH, 8)
-		if distance < 0 {
-			lines = -lines
-		}
-		state.ScrollTo(min(max(state.Offset+float32(int(lines))*v.lineH, 0), state.Max()))
+	if remaining := dragStep - (now - v.stepAt); remaining > 0 {
+		canvas.RequestFrameIn(remaining)
+		return offset
 	}
-	canvas.RequestFrameIn(dragStep)
+	v.stepAt = now
+	units := min(1+float32(math.Abs(float64(distance)))/unit, 8)
+	delta := float32(int(units)) * unit
+	if !forward {
+		delta = -delta
+	}
+	next := min(max(offset+delta, 0), limit)
+	if next != offset && (forward && next < limit || !forward && next > 0) {
+		canvas.RequestFrameIn(dragStep)
+	}
+	return next
 }
 
 const dragStep = 50 * time.Millisecond
@@ -415,7 +451,8 @@ func (v *View) onPointer(event gfx.PointerEvent) gfx.EventResult {
 			v.trailHeld, v.trailLine = true, n
 			return gfx.EventResult{Handled: true, Focus: v.id}
 		}
-		v.pressed, v.moved, v.press, v.pointer, v.clicks = true, false, at, at, max(event.ClickCount, 1)
+		v.pressed, v.moved, v.dragged = true, false, false
+		v.press, v.pointer, v.clicks = at, at, max(event.ClickCount, 1)
 		p, ok := v.pointAt(at, v.clicks == 1)
 		if !ok {
 			v.Selection.Clear()
@@ -433,7 +470,10 @@ func (v *View) onPointer(event gfx.PointerEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: v.trailHeld, Repaint: v.hoverAt(at)}
 		}
 		v.pointer = at
-		if !v.moved && math.Abs(float64(at.X-v.press.X)) < 3 && math.Abs(float64(at.Y-v.press.Y)) < 3 {
+		if !v.dragged {
+			v.dragged = math.Abs(float64(at.X-v.press.X)) >= 3 || math.Abs(float64(at.Y-v.press.Y)) >= 3
+		}
+		if !v.moved && !v.dragged {
 			return gfx.EventResult{Handled: true}
 		}
 		v.moved = true

@@ -159,6 +159,8 @@ func (m *model) page(c ui.C) {
   every bar that does not set its own. `.ScrollbarIDs(vertical, horizontal)` names the two bars with your own
   identities (by default they are named under the area's), and `.ScrollbarLabels(vertical, horizontal)` names
   them to assistive technology.
+  A control can ask its Box for `ScrollAncestor()`, the nearest enclosing area's state and the
+  last visible viewport for a sideways area. The state is nil outside a scroll area.
   An area a paint does not declare forgets its offset (a closed dialog, another tab).
 
 ### Menus, dialogs and popups

@@ -40,6 +40,7 @@ type ScrollState struct {
 	OffsetX       float32 // how far a Sideways area is scrolled left
 	ContentWidth  float32 // the width of everything inside, as of the last layout
 	ViewportWidth float32 // the width of the area itself, less its padding
+	viewportClip  Rect    // the sideways viewport as clipped in the last paint
 
 	// pull is how far a finger (or a fling that ran into an end) has carried the content
 	// past an end, in pixels a finger moved: negative past the start, positive past the
@@ -767,6 +768,17 @@ func (b Box) ScrollState() *ScrollState {
 		panic("ui: ScrollState is for a scroll area: ui.Scroll, or the area of a List or a Tree")
 	}
 	return b.f.Exts[n.Ext].scrollState
+}
+
+// ScrollAncestor returns the state of the nearest scroll area around b. For a Sideways
+// area it also returns the viewport clipped to what was visible in the last paint.
+// The state is nil outside a scroll area. Ask again in each paint, as with ScrollState.
+func (b Box) ScrollAncestor() (*ScrollState, Rect) {
+	state, _ := b.f.ScrollAncestor(b.N())
+	if state != nil && state.sideways {
+		return state, state.viewportClip
+	}
+	return state, Rect{}
 }
 
 // reportScrolls tells each ScrollArea's state how tall its content and itself are, and

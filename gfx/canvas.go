@@ -1858,6 +1858,14 @@ func (canvas *Canvas) clipSnapshot() (Rect, bool) {
 	return intersection, true
 }
 
+// ClippedRect returns the part of bounds inside the active rectangular clips.
+func (canvas *Canvas) ClippedRect(bounds Rect) Rect {
+	if clip, ok := canvas.clipSnapshot(); ok {
+		return intersectCanvasRect(bounds, clip)
+	}
+	return bounds
+}
+
 func intersectCanvasRect(a, b Rect) Rect {
 	left := max32v(a.X, b.X)
 	top := max32v(a.Y, b.Y)
