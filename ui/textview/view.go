@@ -64,6 +64,9 @@ type Spec struct {
 	// and ends it in an ellipsis in the color it was cut in. The text cut off is still
 	// selected and copied.
 	Ellipsis bool
+	// ContentWidth, when positive on a scrolling view that does not wrap, makes the area
+	// scroll sideways too, at least this wide (or as wide as the viewport).
+	ContentWidth float32
 	// Revision, when not zero, changes whenever the lines or their trails do, so a view
 	// that wraps breaks its lines again only when it or the width changed. Zero breaks them
 	// on every paint.
@@ -260,13 +263,19 @@ func (v *View) Declare(c ui.C, spec Spec) ui.Box {
 	height := float32(v.rowCount())*v.lineH + 2*spec.PadY
 	var control, outer ui.Box
 	if spec.Scroll {
+		sideways := !spec.Wrap && spec.ContentWidth > 0
 		outer = ui.Scroll(c).Scrollbars().Follow(spec.Follow).Label(spec.Label)
+		if sideways {
+			outer = outer.Sideways()
+		}
 		state := outer.ScrollState()
 		if v.toEnd {
 			v.toEnd = false
 			state.ScrollToEnd()
 		}
-		v.dragScroll(canvas, state)
+		if v.dragScroll(canvas, state) {
+			outer.N().Scroll = state.Offset
+		}
 		if v.scrollSet {
 			v.scrollSet = false
 			if index, ok := v.firstRowOf(v.scrollLine); ok {
@@ -281,7 +290,11 @@ func (v *View) Declare(c ui.C, spec Spec) ui.Box {
 		}
 		height = max(height, state.Viewport)
 		outer.Children(func() {
-			control = v.control(c, spec.Label).FillWidth().Height(height)
+			if sideways {
+				control = v.control(c, spec.Label).MinWidth(spec.ContentWidth).FillWidth().Height(height)
+			} else {
+				control = v.control(c, spec.Label).FillWidth().Height(height)
+			}
 		})
 	} else if spec.Wrap {
 		// The rows depend on the width, which the page knows only once it lays the view
@@ -353,32 +366,50 @@ func (l *wrapLayout) PlaceHeight(ctx *ui.LayoutContext, bounds ui.Rect) {
 	}
 }
 
-// dragScroll scrolls the area while a drag holds the pointer past its top or bottom edge,
-// a step of rows every 50 ms that grows with the distance, as a code editor does.
-func (v *View) dragScroll(canvas *gfx.Canvas, state *ui.ScrollState) {
+// dragScroll scrolls the area while a drag holds the pointer at or past an edge, stepping
+// every 50 ms at a rate that grows with the distance, as a code editor does. It reports
+// whether it changed the vertical offset.
+func (v *View) dragScroll(canvas *gfx.Canvas, state *ui.ScrollState) bool {
 	if !v.pressed || !v.moved || v.lineH <= 0 {
-		return
+		return false
 	}
 	top, bottom := v.clip.Y, v.clip.Y+v.clip.Height
-	distance := float32(0)
+	dirY, distY := float32(0), float32(0)
 	switch {
-	case v.pointer.Y < top:
-		distance = v.pointer.Y - top
-	case v.pointer.Y > bottom:
-		distance = v.pointer.Y - bottom
-	default:
-		return
+	case v.pointer.Y <= top && state.Offset > 0:
+		dirY, distY = -1, top-v.pointer.Y
+	case v.pointer.Y >= bottom && state.Offset < state.Max():
+		dirY, distY = 1, v.pointer.Y-bottom
 	}
+	left, right := v.clip.X, v.clip.X+v.clip.Width
+	dirX, distX := float32(0), float32(0)
+	if v.cellW > 0 && state.MaxX() > 0 {
+		switch {
+		case v.pointer.X <= left && state.OffsetX > 0:
+			dirX, distX = -1, left-v.pointer.X
+		case v.pointer.X >= right && state.OffsetX < state.MaxX():
+			dirX, distX = 1, v.pointer.X-right
+		}
+	}
+	if dirY == 0 && dirX == 0 {
+		return false
+	}
+	movedY := false
 	now := canvas.Now()
 	if now-v.stepAt >= dragStep {
 		v.stepAt = now
-		lines := min(1+float32(math.Abs(float64(distance)))/v.lineH, 8)
-		if distance < 0 {
-			lines = -lines
+		if dirY != 0 {
+			lines := min(1+distY/v.lineH, 8)
+			state.ScrollTo(min(max(state.Offset+dirY*float32(int(lines))*v.lineH, 0), state.Max()))
+			movedY = true
 		}
-		state.ScrollTo(min(max(state.Offset+float32(int(lines))*v.lineH, 0), state.Max()))
+		if dirX != 0 {
+			cols := min(2+distX/v.cellW, 16)
+			state.ScrollToX(min(max(state.OffsetX+dirX*float32(int(cols))*v.cellW, 0), state.MaxX()))
+		}
 	}
 	canvas.RequestFrameIn(dragStep)
+	return movedY
 }
 
 const dragStep = 50 * time.Millisecond
