@@ -8,6 +8,17 @@ import (
 	"github.com/vivaui/viva/internal/platform"
 )
 
+func TestStagingChunkFitsAlignedOffset(t *testing.T) {
+	chunk := stagingChunk{size: 20, used: 16}
+	if !chunk.fits(4) {
+		t.Fatal("the final four bytes should fit")
+	}
+	chunk.used = 32
+	if chunk.fits(4) {
+		t.Fatal("an aligned offset past the end should require another chunk")
+	}
+}
+
 // Labels uploaded frame after frame go through the staging chunks the renderer
 // keeps: no upload waits for the whole device, a page larger than a chunk takes
 // more and the next upload merges them back into one, and what is drawn is the
