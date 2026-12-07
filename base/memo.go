@@ -196,7 +196,10 @@ func (p *Page) memoHit(entry *memoEntry, same bool) bool {
 			return false
 		}
 	}
-	return canvas.CanReplay(entry.Span) || entry.Span.Empty()
+	// The clips the part paints under are opened as the page paints, after this:
+	// whether the copy fits under them is checked as it is made (memoPaint), and
+	// one that does not is declared in the paint taken again.
+	return canvas.Kept(entry.Span) || entry.Span.Empty()
 }
 
 // memoPaint is the frame's paint hook for a Memo's element.
