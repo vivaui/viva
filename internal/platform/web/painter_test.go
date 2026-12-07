@@ -53,6 +53,56 @@ func TestPlacedEditorPointerSelectsCanvasOffsets(t *testing.T) {
 	}
 }
 
+func TestSelfPaintedTextFieldPlacesCaretInScrolledText(t *testing.T) {
+	var canvas gfx.Canvas
+	canvas.SetTextEngine(gfx.ReferenceTextEngine())
+	value := "host-name 副本"
+	editor := text.NewEditor(value)
+	id := gfx.Item(2)
+	bounds := gfx.Rect{Width: 80, Height: 28}
+	style := gfx.TextStyle{Size: 14, Weight: gfx.WeightRegular}
+	const scroll = float32(28)
+	config := Config{
+		Paint: func(canvas *gfx.Canvas, _ gfx.Size) {
+			canvas.HitWithOptions(id, bounds, "Host name", gfx.HitOptions{
+				Role: gfx.RoleTextField, Value: value, Autofocus: true,
+				TextBounds: bounds, TextSize: style.Size, TextWeight: style.Weight,
+				TextAlignment: gfx.AlignLeft, TextScroll: scroll, HideNativeOverlays: true,
+			})
+		},
+		TextInput: EditorInputs(func(hit gfx.ID) (*text.Editor, bool) { return editor, hit == id }),
+	}
+	painter := newPainter(&canvas, &config)
+	painter.width, painter.height = 100, 40
+	painter.repaint()
+	pointAt := func(index int) float32 {
+		return bounds.X + canvas.TextCaretStyle(value, style, editor.ByteOffset(index)) - scroll
+	}
+	press := func(kind gfx.PointerEventKind, index int) {
+		t.Helper()
+		painter.pointerEvent(gfx.PointerEvent{
+			Kind: kind, Button: gfx.PointerButtonPrimary,
+			X: pointAt(index), Y: bounds.Y + bounds.Height/2,
+		})
+	}
+
+	press(gfx.PointerDown, 10) // before 副本
+	press(gfx.PointerUp, 10)
+	if got := editor.Selection(); got != (text.Range{Start: 10, End: 10}) {
+		t.Fatalf("caret before the scrolled suffix = %+v, want 10", got)
+	}
+	if !painter.textInput.PointerPlacement || painter.textInput.Placed {
+		t.Fatalf("single-line self-painted field placement = placed:%t pointer:%t, want pointer only", painter.textInput.Placed, painter.textInput.PointerPlacement)
+	}
+
+	press(gfx.PointerDown, 10)
+	press(gfx.PointerMove, 12)
+	press(gfx.PointerUp, 12)
+	if got := editor.Selection(); got != (text.Range{Start: 10, End: 12}) {
+		t.Fatalf("drag selection over 副本 = %+v, want 10..12", got)
+	}
+}
+
 func TestPlacedRowKeysBelongToCanvas(t *testing.T) {
 	for _, key := range []input.Key{input.KeyUp, input.KeyDown, input.KeyHome, input.KeyEnd, input.KeyPageUp, input.KeyPageDown} {
 		if !placedRowKey(TextInput{Placed: true}, key, 0) || placedRowKey(TextInput{}, key, 0) {

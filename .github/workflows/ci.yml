@@ -209,6 +209,64 @@ jobs:
             xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' \
             go test -tags vivagtk ./internal/platform/linux -run '^TestGTKClipboardChangeNative$' -count=1 -timeout=60s -v
 
+  # GStreamer is an optional Linux backend with hand-declared public ABI
+  # layouts. Compare those layouts to the installed headers and exercise the
+  # native decoder on both Linux architectures shipped by the application.
+  linux-video:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: install GStreamer headers and playback plugins
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            gstreamer1.0-libav \
+            gstreamer1.0-plugins-bad \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good \
+            libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev \
+            xvfb libx11-xcb1 libxkbcommon-x11-0 libfontconfig1 \
+            libvulkan1 mesa-vulkan-drivers fonts-dejavu-core
+      - name: verify ABI and exercise playback
+        env:
+          VIVA_REQUIRE_GSTREAMER: '1'
+        run: go test -race -tags gstabi ./internal/media -count=1
+      - name: verify native playback and paused idle frames
+        env:
+          VIVA_REQUIRE_GSTREAMER: '1'
+          VIVA_LINUX_VIDEO_NATIVE: '1'
+        run: |
+          go test ./ui/video -run '^TestPausedViewDoesNotRebindWakeAndFollowsItsPage$' -count=10 -timeout=30s
+          for attempt in 1 2 3; do
+            xvfb-run -a go test ./ui/video -run '^TestLinuxNativeVideoView$' -count=1 -timeout=30s -v
+          done
+      - name: measure opaque frame copies
+        run: |
+          go test -tags gstabi ./internal/media -run '^$' \
+            -bench '^BenchmarkGStreamerOpaqueFrameCopy$' -benchmem -count=1 | tee /tmp/video-bench.txt
+          {
+            echo '### GStreamer frame-copy benchmark (${{ matrix.arch }})'
+            echo '```text'
+            cat /tmp/video-bench.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # The browser target is a release target: it compiles every package, runs the
   # shared tests under GOOS=js, and builds the browser entry points and a guide.
   # The browser gate below is separate so installing Playwright's system
@@ -430,7 +488,7 @@ jobs:
       - name: Native Direct2D text origins, hidden labels and font fallback
         run: go test ./internal/platform/windows -run '^Test(DirectTextLayoutOriginByValue|HiddenNativeEditorDoesNotDrawColorEmoji|TextEngineRasterizesProportionalText|RegisteredFontDrawsFallbackCharacters)$' -count=1 -v
       - name: Promised file drag
-        run: go test ./internal/platform/windows -run '^Test(ThePromiseDataObject|ThePromiseStream|ThePromiseEnumerator|PromiseNames)' -count=1 -v
+        run: go test ./internal/platform/windows -run '^Test(ThePromiseDataObject|ThePromiseStream|ThePromiseEnumerator|PromiseNames|PromisedFileDrag)' -count=1 -v
       # The installer contracts, including WinVerifyTrust's struct layout, only
       # compile and run on Windows.
       - name: Update installer contracts
@@ -517,7 +575,7 @@ jobs:
   passed:
     name: ci passed
     if: always()
-    needs: [changes, lint, dev-attributes, cross-vet, web, web-browser, test, darwin, disk-image, windows-materials, windows-arm64-text, benchmarks, size]
+    needs: [changes, lint, dev-attributes, cross-vet, linux-video, web, web-browser, test, darwin, disk-image, windows-materials, windows-arm64-text, benchmarks, size]
     runs-on: ubuntu-latest
     steps:
       - name: every job this change needed passed

@@ -2,7 +2,11 @@ package {{PACKAGE}}
 
 import (
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/style"
 )
+
+// radioDotSlot is the slot of a radio's animated dot among those of its hit ID.
+const radioDotSlot = 13
 
 // RadioOption is one stable choice in a RadioGroup.
 type RadioOption struct {
@@ -201,53 +205,29 @@ func (group RadioGroup) Paint() RadioGroupResult {
 		focused := enabled && group.canvas.FocusVisible() == option.ID
 		selected := !option.ID.IsZero() && option.ID == group.selected
 
-		diameter := float32(16)
+		scale := group.theme.Metrics.ControlHeight / 32
+		diameter := style.RadioDiameter * scale
 		circle := gfx.Rect{X: row.X, Y: row.Y + (row.Height-diameter)/2, Width: diameter, Height: diameter}
-		border := group.theme.Input
-		fill := group.theme.Background
-		fill.Alpha = 0
-		if isDark(&group.theme) {
-			fill = scaledAlpha(group.theme.Input, 0.30)
+		state := gfx.State{
+			FocusVisible: focused, Disabled: group.disabled || option.Disabled, Invalid: option.Invalid,
+			Hovered: enabled && group.canvas.Hovered() == option.ID,
 		}
-		if selected {
-			border = group.theme.Primary
-			fill = group.theme.Primary
+		look := style.RadioRecipe(&group.theme, selected, state)
+		if look.RingWidth > 0 {
+			group.canvas.Rounded(expand(circle, look.RingWidth), look.RingRadius, look.Ring)
 		}
-		focus := group.theme.Metrics.FocusRing()
-		switch {
-		case option.Invalid && enabled:
-			// The ring is for a control the user can act on; a selected invalid
-			// option keeps its primary border and still shows it.
-			group.canvas.Rounded(expand(circle, focus), diameter/2+focus, invalidRing(&group.theme))
-			if !selected {
-				border = invalidBorder(&group.theme)
-			}
-		case focused:
-			group.canvas.Rounded(expand(circle, focus), diameter/2+focus, scaledAlpha(group.theme.Ring, 0.50))
-			if !selected {
-				border = group.theme.Ring
-			}
-		case option.Invalid && !selected:
-			border = invalidBorder(&group.theme)
+		paintBorderedWidth(group.canvas, group.theme, circle, diameter/2, look.BorderWidth, look.Border, look.Fill)
+		// The disc inside the line shrinks to a dot as the option is picked and swells back as
+		// another is.
+		inner := diameter - 2*look.BorderWidth
+		dot := style.RadioDotScale(selected)
+		if !option.ID.IsZero() {
+			dot = group.canvas.Animate(option.ID, radioDotSlot, dot, style.MotionFor(&group.theme, style.RadioMotion))
 		}
-		if group.disabled || option.Disabled {
-			border.Alpha *= 0.50
-			fill.Alpha *= 0.50
-		}
-		paintBordered(group.canvas, group.theme, circle, diameter/2, border, fill)
-		indicatorSize := float32(8)
-		indicator := group.theme.PrimaryForeground
-		if !selected {
-			indicator.Alpha = 0
-		}
-		if (group.disabled || option.Disabled) && selected {
-			indicator.Alpha *= 0.50
-		}
+		size := inner * dot
 		group.canvas.Rounded(gfx.Rect{
-			X: circle.X + (diameter-indicatorSize)/2, Y: circle.Y + (diameter-indicatorSize)/2,
-			Width: indicatorSize, Height: indicatorSize,
-		}, indicatorSize/2, indicator)
-
+			X: circle.X + (diameter-size)/2, Y: circle.Y + (diameter-size)/2, Width: size, Height: size,
+		}, size/2, look.Mark.Over(group.theme.Background))
 		foreground := group.theme.Foreground
 		if group.disabled || option.Disabled {
 			foreground.Alpha *= 0.50

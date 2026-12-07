@@ -31,15 +31,17 @@ type FileFilter struct {
 }
 
 type OpenFileOptions struct {
-	Title         string
-	Filters       []FileFilter
-	AllowMultiple bool
+	Title           string
+	Filters         []FileFilter
+	AllowMultiple   bool
+	ShowHiddenFiles bool
 }
 
 type OpenDirectoryOptions struct {
 	Title string
 	// InitialDirectory is the starting folder. Empty uses the platform default.
 	InitialDirectory string
+	ShowHiddenFiles  bool
 }
 
 type SaveFileOptions struct {
@@ -256,6 +258,7 @@ func OpenFiles(options OpenFileOptions) ([]string, bool, error) {
 		C.size_t(len(nativeExtensions)),
 		C.int(systemBoolInt(options.AllowMultiple)),
 		0,
+		C.int(systemBoolInt(options.ShowHiddenFiles)),
 		&result,
 		&nativeError,
 	)
@@ -292,7 +295,7 @@ func OpenDirectories(options OpenDirectoryOptions, multiple bool) ([]string, boo
 	defer C.free(unsafe.Pointer(directory))
 	var result C.viva_system_string_array
 	var nativeError *C.char
-	status := C.viva_system_open_files(title, directory, nil, 0, C.int(systemBoolInt(multiple)), 1, &result, &nativeError)
+	status := C.viva_system_open_files(title, directory, nil, 0, C.int(systemBoolInt(multiple)), 1, C.int(systemBoolInt(options.ShowHiddenFiles)), &result, &nativeError)
 	if status == 1 {
 		return nil, true, nil
 	}

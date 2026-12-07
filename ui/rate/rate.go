@@ -28,25 +28,49 @@ package rate
 import (
 	"math"
 	"strconv"
+	"time"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/style"
 	"github.com/vivaui/viva/ui"
 )
 
-// DefaultColor is the color of a chosen star unless Color gives another.
-var DefaultColor = gfx.RGB(245, 183, 0)
+// DefaultColor is the color of a chosen star unless Color gives another: Arco Design's gold-6. While
+// the pointer previews a score, the stars up to it take the lighter hoverColor, gold-5.
+var (
+	DefaultColor = gfx.RGB(247, 186, 30)
+	hoverColor   = gfx.RGB(249, 204, 69)
+)
 
-// starPath is Lucide's star, as a closed outline.
-var starPath = []gfx.PathCommand{
-	gfx.MoveTo(12, 2), gfx.LineTo(15.09, 8.26), gfx.LineTo(22, 9.27), gfx.LineTo(17, 14.14),
-	gfx.LineTo(18.18, 21.02), gfx.LineTo(12, 17.77), gfx.LineTo(5.82, 21.02), gfx.LineTo(7, 14.14),
-	gfx.LineTo(2, 9.27), gfx.LineTo(8.91, 8.26), gfx.ClosePath(),
+// starPoints is a five pointed star in a 24 unit box; drawn filled and stroked in one color with
+// round joins, its points come out rounded.
+var starPoints = [10][2]float32{
+	{12, 3.2}, {14.6, 9.0}, {20.9, 9.6}, {16.1, 13.8}, {17.6, 20.0},
+	{12, 16.8}, {6.4, 20.0}, {7.9, 13.8}, {3.1, 9.6}, {9.4, 9.0},
 }
 
-var (
-	solidStar   = gfx.Icon{ViewBox: 24, Commands: starPath}
-	outlineStar = gfx.Icon{ViewBox: 24, Stroke: 1.5, Cap: gfx.CapRound, Join: gfx.JoinRound, Commands: starPath}
+// drawStar paints one star in bounds, in color, with rounded points.
+func drawStar(canvas *gfx.Canvas, bounds gfx.Rect, color gfx.Color) {
+	builder := canvas.PathBuilder()
+	for i, point := range starPoints {
+		if i == 0 {
+			builder.MoveTo(point[0], point[1])
+		} else {
+			builder.LineTo(point[0], point[1])
+		}
+	}
+	builder.Close()
+	canvas.DrawPath(builder.Path(24, 24), bounds, gfx.PathStyle{Fill: color, Stroke: color, StrokeWidth: 2.2, Join: gfx.JoinRound})
+}
+
+// swellSlot is the slot of a star's swell among those of its part; a star under the pointer grows
+// to swellScale and settles when the pointer leaves, over 0.2 s.
+const (
+	swellSlot  = 15
+	swellScale = 1.2
 )
+
+var swellMotion = gfx.Motion{Duration: 200 * time.Millisecond, Easing: gfx.EaseSettle}
 
 // names are the accessible names of the stars, made once.
 var names [16]string
@@ -138,7 +162,7 @@ func (r *Rate) Color(color gfx.Color) *Rate {
 // Changed reports whether the user chose a new score since the last paint.
 func (r *Rate) Changed() bool { return r.reported }
 
-const gap = 4
+const gap = 8
 
 // step is the smallest change of the score.
 func (r *Rate) step() float32 {
@@ -284,28 +308,44 @@ func (r *Rate) draw(d *ui.DrawContext) {
 	color := r.color
 	if color == (gfx.Color{}) {
 		color = DefaultColor
+		if r.hover > 0 && !r.readOnly {
+			color = hoverColor
+		}
 	}
+	gray := theme.Muted.Mix(theme.Foreground, 0.16)
 	rest := r.focusPart(*r.value)
 	for i := range r.count {
-		star := r.starRect(d.Rect, i)
-		canvas.DrawIcon(solidStar, star, theme.Border)
+		slot := r.starRect(d.Rect, i)
+		star := slot
+		if !r.readOnly {
+			target := float32(0)
+			if r.hover > float32(i) && r.hover <= float32(i+1) {
+				target = 1
+			}
+			grown := 1 + canvas.Animate(parts.At(i), swellSlot, target, style.MotionFor(theme, swellMotion))*(swellScale-1)
+			star = gfx.Rect{
+				X: slot.X - slot.Width*(grown-1)/2, Y: slot.Y - slot.Height*(grown-1)/2,
+				Width: slot.Width * grown, Height: slot.Height * grown,
+			}
+		}
+		drawStar(canvas, star, gray)
 		switch filled := min(max(shown-float32(i), 0), 1); {
 		case filled >= 1:
-			canvas.DrawIcon(solidStar, star, color)
+			drawStar(canvas, star, color)
 		case filled > 0:
 			canvas.Clip(gfx.Rect{X: star.X, Y: star.Y, Width: star.Width * filled, Height: star.Height})
-			canvas.DrawIcon(solidStar, star, color)
+			drawStar(canvas, star, color)
 			canvas.Unclip()
 		}
 		if r.readOnly {
 			continue
 		}
 		if canvas.FocusVisible() == parts.At(i) {
-			ring(canvas, theme, gfx.Rect{X: star.X - 2, Y: star.Y - 2, Width: star.Width + 4, Height: star.Height + 4})
+			ring(canvas, theme, gfx.Rect{X: slot.X - 2, Y: slot.Y - 2, Width: slot.Width + 4, Height: slot.Height + 4})
 		}
-		// The stars are one radio group and one tab stop: the one that holds the
-		// score is checked and takes the focus, and the arrow keys move it.
-		canvas.HitWithOptions(parts.At(i), star, name(i), gfx.HitOptions{
+		// The stars are one radio group and one tab stop: the one that holds the score is checked
+		// and takes the focus, and the arrow keys move it.
+		canvas.HitWithOptions(parts.At(i), slot, name(i), gfx.HitOptions{
 			Role: gfx.RoleRadio, Checked: *r.value > 0 && i == rest, SkipFocus: i != rest, SkipTab: i != rest,
 			PosInSet: int32(i + 1), SetSize: int32(r.count),
 		})

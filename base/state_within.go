@@ -36,34 +36,28 @@ func (f *Frame) stateWithin(i int32) gfx.State {
 	}
 	hovered, pressed, focused, visible := canvas.Hovered(), canvas.Pressed(), canvas.Focused(), canvas.FocusVisible()
 	var state gfx.State
-	// The elements declared inside follow the element without a gap: those after
-	// it whose parents lead back to it. A popup declared inside has no parent in
-	// the flow and is passed over.
-	for at := i; at < int32(len(f.Nodes)); at++ {
+	// The element and what was declared inside it, through the tree's links: a
+	// popup declared inside belongs to no container, so it and what it holds are
+	// not reached, while the elements declared after it still are.
+	for at := i; at >= 0; {
 		n := &f.Nodes[at]
-		if at != i && n.Parent == -1 {
+		if !n.ID.IsZero() {
+			state.Hovered = state.Hovered || n.ID == hovered
+			state.Pressed = state.Pressed || n.ID == pressed
+			state.Focused = state.Focused || n.ID == focused
+			state.FocusVisible = state.FocusVisible || n.ID == visible
+		}
+		if n.First >= 0 {
+			at = n.First
 			continue
 		}
-		if at != i && !f.holds(i, at) {
+		for at != i && f.Nodes[at].Next < 0 {
+			at = f.Nodes[at].Parent
+		}
+		if at == i {
 			break
 		}
-		if n.ID.IsZero() {
-			continue
-		}
-		state.Hovered = state.Hovered || n.ID == hovered
-		state.Pressed = state.Pressed || n.ID == pressed
-		state.Focused = state.Focused || n.ID == focused
-		state.FocusVisible = state.FocusVisible || n.ID == visible
+		at = f.Nodes[at].Next
 	}
 	return state
-}
-
-// holds reports whether element inner was declared inside element outer.
-func (f *Frame) holds(outer, inner int32) bool {
-	for at := f.Nodes[inner].Parent; at >= outer; at = f.Nodes[at].Parent {
-		if at == outer {
-			return true
-		}
-	}
-	return false
 }

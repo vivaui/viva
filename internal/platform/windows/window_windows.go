@@ -77,6 +77,7 @@ const (
 )
 
 type windowState struct {
+	promiseGesture *promiseGesture
 	// pendingTitle is the title SetTitle asked for, applied on the window thread.
 	pendingTitle       titleRequest
 	pendingWatermark   watermarkRequest
@@ -150,7 +151,10 @@ type windowState struct {
 	imeEpoch uint64
 	// textRevision advances for every installed acknowledgment or input owner;
 	// an End that merely stops an IMM message tail must not discard its Result.
-	textRevision                 uint64
+	textRevision uint64
+	// textPolicyGeneration advances whenever the installed text input owner,
+	// clipboard override metadata, or a Cut preflight policy is replaced.
+	textPolicyGeneration         uint64
 	pendingHighSurrogate         uint16
 	accessibility                uiaTree
 	pendingKey                   pendingKey
@@ -305,23 +309,27 @@ func RunApplication(start platform.ApplicationStart) error {
 		if received == 0 {
 			break
 		}
-		if event.Window == 0 && event.Kind == wmQuitApplication {
-			application.closeAll()
-			continue
-		}
-		if event.Window == 0 && event.Kind == wmPost {
-			application.drainPosts()
-			continue
-		}
-		// A handled printable shortcut must never reach TranslateMessage:
-		// it would enqueue WM_CHAR even if windowProc consumes WM_KEYDOWN.
-		if offerQueuedShortcut(&event) {
-			continue
-		}
-		translateMessage.Call(uintptr(unsafe.Pointer(&event)))
-		dispatchMessage.Call(uintptr(unsafe.Pointer(&event)))
+		application.dispatch(&event)
 	}
 	return application.firstErr
+}
+
+func (application *windowsApplication) dispatch(event *message) {
+	if event.Window == 0 && event.Kind == wmQuitApplication {
+		application.closeAll()
+		return
+	}
+	if event.Window == 0 && event.Kind == wmPost {
+		application.drainPosts()
+		return
+	}
+	// A handled printable shortcut must never reach TranslateMessage:
+	// it would enqueue WM_CHAR even if windowProc consumes WM_KEYDOWN.
+	if offerQueuedShortcut(event) {
+		return
+	}
+	translateMessage.Call(uintptr(unsafe.Pointer(event)))
+	dispatchMessage.Call(uintptr(unsafe.Pointer(event)))
 }
 
 func (application *windowsApplication) OpenWindow(config platform.Config) (platform.Window, error) {

@@ -288,7 +288,7 @@ func sameLinuxTextSession(previous, next platform.TextInput) bool {
 		previous.Terminal == next.Terminal && previous.CopyOverride == next.CopyOverride &&
 		previous.AltSendsEscape == next.AltSendsEscape && previous.KeyReleases == next.KeyReleases &&
 		previous.DisableIME == next.DisableIME && previous.NavigationKeys == next.NavigationKeys &&
-		previous.Placed == next.Placed
+		previous.Placed == next.Placed && previous.PointerPlacement == next.PointerPlacement
 }
 
 func (state *linuxTextInput) rebuild() error {
@@ -334,14 +334,14 @@ func (state *linuxTextInput) rebuild() error {
 		return state.prefixWidth(shown, values, min(max(index-first, 0), len(values)), inputState.FontSize)
 	}
 	// The caret decides what part of a long text shows. A component that places its own
-	// text (Placed) scrolls it itself.
+	// text (Placed or PointerPlacement) scrolls it itself.
 	caretX, err := prefixWidth(caretIndex)
 	if err != nil {
 		return err
 	}
 	textWidth := state.engine.Width(shown, inputState.FontSize, inputState.Weight)
 	state.scroll = 0
-	if !inputState.Placed {
+	if !inputState.Placed && !inputState.PointerPlacement {
 		state.scroll = state.scrollFor(inputState.Width, caretX, textWidth)
 	}
 	inset := platform.TextAlignmentInset(inputState.Alignment, inputState.Width, textWidth, inputState.Terminal, inputState.Placed)
@@ -484,9 +484,25 @@ func (state *linuxTextInput) key(event platform.KeyEvent) (platform.Frame, bool,
 		return frame, true, err
 	}
 	if action := platform.TextClipboardAction(event); action != 0 {
+		before, beforeState, revision := state.input, state.state, state.inputRevision
+		current := func() bool {
+			return state.enabled && state.inputRevision == revision && sameLinuxTextSession(before, state.input) && state.state == beforeState
+		}
+		if action == 'x' {
+			if !before.CutAllowed() || !current() {
+				return platform.Frame{}, true, nil
+			}
+		}
+		clipboardState := state.input.ClipboardState(action)
+		if action == 'x' && !current() {
+			return platform.Frame{}, true, nil
+		}
 		// A clipboard that cannot be read or written leaves the field as it is.
-		clipboard, changed, err := platform.TextClipboardEvent(state.input.ClipboardState(action), state.input.Secure, action, ClipboardText, SetClipboardText)
+		clipboard, changed, err := platform.TextClipboardEvent(clipboardState, state.input.Secure, action, ClipboardText, SetClipboardText)
 		if err != nil || !changed {
+			return platform.Frame{}, true, nil
+		}
+		if action == 'x' && !current() {
 			return platform.Frame{}, true, nil
 		}
 		frame, err := state.textEvent(clipboard)
@@ -531,7 +547,7 @@ func (state *linuxTextInput) key(event platform.KeyEvent) (platform.Frame, bool,
 }
 
 func (state *linuxTextInput) pointer(event platform.PointerEvent) (platform.Frame, bool, error) {
-	if !state.enabled || state.input.Terminal || state.input.Placed || state.state.Composing {
+	if !state.enabled || state.input.Terminal || state.input.Placed || state.input.PointerPlacement || state.state.Composing {
 		state.dragging = false
 		return platform.Frame{}, false, nil
 	}

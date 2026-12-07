@@ -22,6 +22,7 @@ type fakeEngine struct {
 	playing  bool
 	interval time.Duration
 	wake     func()
+	bindWake bool
 	closes   int
 	loop     bool
 	rate     float64
@@ -30,7 +31,12 @@ type fakeEngine struct {
 	seeked   time.Duration
 }
 
-func (e *fakeEngine) SetWake(wake func())                { e.wake = wake }
+func (e *fakeEngine) SetWake(wake func()) {
+	e.wake = wake
+	if e.bindWake && wake != nil {
+		wake()
+	}
+}
 func (e *fakeEngine) Frame() (media.Picture, bool, bool) { return e.picture, e.changed, e.ok }
 func (e *fakeEngine) Interval() time.Duration            { return e.interval }
 func (e *fakeEngine) State() (media.State, error)        { return e.state, e.err }
@@ -127,7 +133,7 @@ func TestViewClipsCover(t *testing.T) {
 
 // Before the first picture the view paints nothing and looks again soon.
 func TestViewPollsForTheFirstPicture(t *testing.T) {
-	e := &fakeEngine{state: media.Loading, w: 640, h: 360}
+	e := &fakeEngine{state: media.Loading, w: 640, h: 360, interval: time.Second / 60}
 	p := newEnginePlayer(e)
 	defer p.Close()
 	h := newHarness(t, p)
@@ -137,6 +143,47 @@ func TestViewPollsForTheFirstPicture(t *testing.T) {
 	}
 	if delay, ok := h.canvas.NextFrame(); !ok || delay != pollInterval {
 		t.Fatalf("the next look is in %v, %v; want %v", delay, ok, pollInterval)
+	}
+}
+
+func TestViewDrawsSystemMemoryPictureWithoutPolling(t *testing.T) {
+	e := newEngine(media.Picture{ID: 12, W: 2, H: 1, Pix: []byte{0, 0, 255, 255, 0, 255, 0, 255}, Stride: 8})
+	e.interval = 0
+	p := newEnginePlayer(e)
+	defer p.Close()
+	h := newHarness(t, p)
+	h.draw()
+	images := h.canvas.Images()
+	if len(images) != 1 || images[0].Texture != nil || p.bitmap.Width != 2 || len(p.bitmap.Pix) != 8 {
+		t.Fatalf("system-memory picture was not drawn: %v", images)
+	}
+	if _, ok := h.canvas.NextFrame(); ok {
+		t.Fatal("event-driven engine requested a polling frame")
+	}
+	version := p.bitmap.Version
+	e.changed = false
+	h.draw()
+	if p.bitmap.Version != version {
+		t.Fatal("unchanged picture was uploaded again")
+	}
+	// The renderer owns its copy until the next picture is drawn.
+	e.picture.Pix[0] = 10
+	if p.bitmap.Pix[0] != 0 {
+		t.Fatal("view retained the engine's mutable memory")
+	}
+}
+
+func BenchmarkSystemMemoryVideoView(b *testing.B) {
+	e := newEngine(media.Picture{ID: 12, W: 640, H: 360, Pix: make([]byte, 640*360*4), Stride: 640 * 4})
+	e.interval = 0
+	p := newEnginePlayer(e)
+	defer p.Close()
+	h := newHarness(b, p)
+	h.draw()
+	b.ReportAllocs()
+	for b.Loop() {
+		e.changed = true
+		h.draw()
 	}
 }
 
@@ -154,6 +201,34 @@ func TestViewSetsTheEngineWake(t *testing.T) {
 	e.wake()
 	if got := h.wake.calls.Load() - before; got != 1 {
 		t.Fatalf("the engine's wake made %d repaints, want 1", got)
+	}
+}
+
+func TestPausedViewDoesNotRebindWakeAndFollowsItsPage(t *testing.T) {
+	e := newEngine(media.Picture{Handle: 0x42, ID: 9, W: 640, H: 360})
+	e.playing, e.bindWake = false, true
+	p := newEnginePlayer(e)
+	defer p.Close()
+	first := newHarness(t, p)
+	defer first.page.Close()
+	first.draw()
+	before := first.wake.calls.Load()
+	if before == 0 {
+		t.Fatal("binding a ready engine did not wake the page")
+	}
+	for range 4 {
+		first.draw()
+	}
+	if got := first.wake.calls.Load(); got != before {
+		t.Fatalf("painting a paused view requested more paints: %d -> %d", before, got)
+	}
+	second := newHarness(t, p)
+	defer second.page.Close()
+	second.draw()
+	oldPage, newPage := first.wake.calls.Load(), second.wake.calls.Load()
+	e.wake()
+	if first.wake.calls.Load() != oldPage || second.wake.calls.Load() != newPage+1 {
+		t.Fatal("the engine wake did not follow the player to its current page")
 	}
 }
 

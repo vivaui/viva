@@ -32,8 +32,7 @@ func checkboxSurfaceRect(f *Frame, n *Node) Rect {
 // switchSurfaceRect is the track a Switch paints inside its element; an explicit
 // Width or Height sizes the track, as it does every other control's surface.
 func switchSurfaceRect(f *Frame, n *Node) Rect {
-	small := n.Flags&FlagSmall != 0
-	width, height := components.SwitchExtent(f.Palette, small)
+	width, height := switchTrackExtent(f, n)
 	r := n.Rect
 	// An explicit pixel size, and a Fill or Percent size the layout resolved,
 	// both size the track. A track stretched across a row keeps its caption, so
@@ -54,6 +53,17 @@ func switchSurfaceRect(f *Frame, n *Node) Rect {
 		x = r.X
 	}
 	return Rect{X: x, Y: r.Y + (r.Height-height)/2, Width: width, Height: height}
+}
+
+// switchTrackExtent is the size of a Switch's track: its kind's, widened for the text of the
+// state it is in.
+func switchTrackExtent(f *Frame, n *Node) (width, height float32) {
+	extra := &f.Exts[n.Ext]
+	text := extra.GetSwitchTexts()[1]
+	if n.Flags&FlagChecked != 0 {
+		text = extra.GetSwitchTexts()[0]
+	}
+	return components.SwitchTrackExtent(f.Surface, f.Palette, n.Flags&FlagSmall != 0, extra.GetSwitchKind(), text)
 }
 
 // captionWidth is the width a Switch's caption takes at the element's text
@@ -146,13 +156,15 @@ func paintSwitch(f *Frame, v ControlView, n *Node) {
 	if v.Text != "" && !themed {
 		f.PaintCaptionView(v, bounds)
 	}
-	control := components.BeginSwitch(canvas, f.Palette, v.ID, bounds, v.Flags&FlagChecked != 0)
+	control := components.BeginSwitch(canvas, f.Palette, v.ID, bounds, v.Flags&FlagChecked != 0).
+		Type(v.SwitchKind).Text(v.SwitchTexts[0], v.SwitchTexts[1]).Icons(v.SwitchIcons[0], v.SwitchIcons[1])
 	if v.Exact {
 		control = control.HitBounds(v.Rect)
 	}
 	if themed {
 		control = control.UnpaintedSurface().ThumbColor(f.GetSwitchLook().Thumb)
-	} else if recipe := v.SwitchRecipe; recipe != nil {
+	}
+	if recipe := v.SwitchRecipe; recipe != nil {
 		control = control.Recipe(recipe)
 	} else if f.GetStyles() != nil && f.GetStyles().Switch != nil {
 		control = control.Recipe(f.GetStyles().Switch)
@@ -173,13 +185,10 @@ func paintSwitch(f *Frame, v ControlView, n *Node) {
 	if disabled {
 		control = control.Disabled()
 	}
-	result := control.Paint()
-	if n.Loading && result.Thumb.Width > 0 {
-		spinner := f.Palette
-		spinner.Foreground = f.Palette.MutedForeground
-		size := result.Thumb.Width * 0.75
-		components.PaintSpinner(canvas, spinner, Rect{X: result.Thumb.X + (result.Thumb.Width-size)/2, Y: result.Thumb.Y + (result.Thumb.Height-size)/2, Width: size, Height: size}, components.SpinnerPhase(buttonSpinnerPhase(f, n)))
+	if n.Loading {
+		control = control.Loading()
 	}
+	control.Paint()
 }
 
 func paintInputGroup(f *Frame, v ControlView) {
@@ -255,10 +264,9 @@ func measureCheckboxNode(f *Frame, n *Node) {
 }
 
 func measureSwitchNode(f *Frame, n *Node) {
-	w, h := components.SwitchHitExtent(f.Palette, n.Flags&FlagSmall != 0)
-	n.Pref = [2]float32{w, h}
+	control, trackHeight := switchTrackExtent(f, n)
+	n.Pref = [2]float32{control + 24, trackHeight + 16}
 	if n.Text != "" {
-		control, _ := components.SwitchExtent(f.Palette, n.Flags&FlagSmall != 0)
 		weight := gfx.WeightMedium
 		if n.WeightSet || n.Weight != 0 {
 			weight = n.Weight
@@ -358,6 +366,9 @@ func measureWidgetNode(f *Frame, n *Node) { f.MeasureWidget(n) }
 
 func measureProgressNode(f *Frame, n *Node) {
 	n.Pref = [2]float32{ProgressWidth, ProgressHeight}
+	if n.Text != "" && !n.Circle {
+		n.Pref[AxisY] = f.Palette.Metrics.FontSizeS + 8
+	}
 	if n.Circle {
 		n.Pref = [2]float32{ProgressRing, ProgressRing}
 	}

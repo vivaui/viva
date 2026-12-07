@@ -78,6 +78,9 @@ const (
 	// managers, and clear it again by clipboard sequence or ownership without
 	// reading the plaintext back.
 	CapabilityClipboardSensitive
+	// CapabilityUserDataProtection means ProtectUserData can seal data for the
+	// signed-in user on this computer. Only Windows (DPAPI) has it.
+	CapabilityUserDataProtection
 )
 
 // Capabilities is a set of platform integrations.

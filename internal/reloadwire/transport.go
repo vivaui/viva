@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/window"
 )
 
 var frameMagic = [4]byte{'G', 'O', 'P', 'R'}
@@ -185,6 +186,46 @@ func (client *Client) ModifierTap(ctx context.Context, event gfx.ModifierTapEven
 		return gfx.EventResult{}, err
 	}
 	return decodeEventResult(payload)
+}
+
+func (client *Client) TextInput(ctx context.Context, context window.TextInputContext) (TextInputSnapshot, error) {
+	payload, err := client.request(ctx, messageTextInput, encodeTextInputContext(context))
+	if err != nil {
+		return TextInputSnapshot{}, err
+	}
+	return decodeTextInputSnapshot(payload)
+}
+
+func (client *Client) TextEvent(ctx context.Context, event window.TextEvent) (TextStateSnapshot, error) {
+	encoded, err := encodeTextEvent(event)
+	if err != nil {
+		return TextStateSnapshot{}, err
+	}
+	payload, err := client.request(ctx, messageTextEvent, encoded)
+	if err != nil {
+		return TextStateSnapshot{}, err
+	}
+	return decodeTextStateSnapshot(payload)
+}
+
+func (client *Client) TextCopy(ctx context.Context) (string, error) {
+	payload, err := client.request(ctx, messageTextCopy, nil)
+	if err != nil {
+		return "", err
+	}
+	return decodeStringPayload(payload)
+}
+
+func (client *Client) TextPaste(ctx context.Context, value string) (bool, error) {
+	encoded, err := encodeStringPayload(value)
+	if err != nil {
+		return false, err
+	}
+	payload, err := client.request(ctx, messageTextPaste, encoded)
+	if err != nil {
+		return false, err
+	}
+	return decodeBoolPayload(payload)
 }
 
 func (client *Client) SnapshotState(ctx context.Context) ([]StateSlot, error) {

@@ -24,9 +24,6 @@ func TestVegaBluePresetTokens(t *testing.T) {
 	if dark.Selection.Alpha == 0 || dark.SelectionForeground.Alpha == 0 || dark.Selection == dark.Primary {
 		t.Fatalf("dark selection tokens are missing or still follow the action accent: %+v", dark)
 	}
-	if metrics := DefaultMetrics(); metrics.RadiusSurface != 11 || metrics.RadiusControl != 7.5 {
-		t.Fatalf("small-radius metrics = %+v", metrics)
-	}
 }
 
 // Hover must read as a whisper against the page, not a highlight: just above

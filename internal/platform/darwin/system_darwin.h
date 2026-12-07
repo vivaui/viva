@@ -61,6 +61,7 @@ int viva_system_open_files(
     size_t extension_count,
     int allow_multiple,
     int choose_directories,
+    int show_hidden_files,
     viva_system_string_array *paths,
     char **error_message
 );

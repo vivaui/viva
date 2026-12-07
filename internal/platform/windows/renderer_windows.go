@@ -137,7 +137,7 @@ type renderer struct {
 	device1                                                      uintptr // ID3D11Device1, for opening shared textures
 	rectangleVertex, rectangleFragment, textVertex, textFragment uintptr
 	buffer, view, constants, blend, textBlend, raster, sampler   uintptr
-	direct                                                       *directRasterizer
+	direct                                                       *directRasterizer // the offscreen renderer's own; windows share one, see text_share_windows.go
 	upload                                                       uintptr
 	uploadCapacity                                               int
 	lowMemoryUploads                                             bool
@@ -173,6 +173,11 @@ type renderer struct {
 	shared      map[uint64]*sharedTexture
 	acquired    []*sharedTexture
 	frameNumber uint64
+	// windowDevice is the shared device the renderer draws with, or zero when it
+	// made its own (see device_share_windows.go); joinedText says it counts as a
+	// user of the shared text rasterizer.
+	windowDevice uintptr
+	joinedText   bool
 }
 
 var textureIID = guid{0x6f15aaf2, 0xd208, 0x4e89, [8]byte{0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c}}
@@ -258,7 +263,6 @@ func (renderer *renderer) createDeviceAndResources(software bool) error {
 	if renderer.initializeComposition(software) {
 		return nil
 	}
-	levels := [...]uint32{0xb000}
 	drivers := []uintptr{1, 5} // D3D_DRIVER_TYPE_HARDWARE, then _WARP
 	if software {
 		drivers = drivers[1:]
@@ -266,19 +270,15 @@ func (renderer *renderer) createDeviceAndResources(software bool) error {
 	var status uintptr
 	var failure error
 	for _, driver := range drivers {
-		status, _, _ = createD3DDevice.Call(0, driver, 0, 0x20, uintptr(unsafe.Pointer(&levels[0])), 1, 7, uintptr(unsafe.Pointer(&renderer.device)), 0, uintptr(unsafe.Pointer(&renderer.context)))
+		status = renderer.acquireWindowDevice(driver)
 		if err := hresult(status); err != nil {
 			failure = err
-			release(&renderer.context)
-			release(&renderer.device)
 			continue
 		}
-		renderer.software = driver == 5
 		if err := renderer.createWindowSwapChain(); err != nil {
 			failure = err
-			release(&renderer.context)
-			release(&renderer.device)
 			release(&renderer.swap)
+			renderer.releaseWindowDevice()
 			continue
 		}
 		err := renderer.createResourcesWithFallback()
@@ -834,8 +834,14 @@ func (renderer *renderer) drawOnce(width, height int, scale float32) error {
 			}
 		}
 	}
+	// Unbind both the label texture and the rectangle instance SRV at frame end.
+	// Older WARP runtimes (Windows Server 2012/2016) can drop the VS SRV across
+	// flip-model Present while the D3D11 runtime state filter still considers the
+	// same pointer bound, causing subsequent frames that reuse renderer.view to
+	// read zeros for every rectangle and path.
 	scratch.empty = 0
 	comCall3(renderer.context, 8, 1, 1, uintptr(unsafe.Pointer(&scratch.empty)))
+	comCall3(renderer.context, 25, 0, 1, uintptr(unsafe.Pointer(&scratch.empty)))
 	renderer.submissions++
 	return nil
 }
@@ -861,10 +867,7 @@ func (renderer *renderer) close() {
 	for index := range renderer.labels {
 		renderer.labels[index].close()
 	}
-	if renderer.direct != nil {
-		renderer.direct.close()
-		renderer.direct = nil
-	}
+	renderer.leaveRasterizer()
 	renderer.labels = nil
 	renderer.labelOrder = nil
 	renderer.labelFrame = nil
@@ -902,7 +905,8 @@ func (renderer *renderer) releaseDevice() {
 	renderer.releaseComposition()
 	release(&renderer.upload)
 	renderer.uploadCapacity = 0
-	for _, object := range [...]*uintptr{&renderer.target, &renderer.swap, &renderer.view, &renderer.buffer, &renderer.constants, &renderer.blend, &renderer.textBlend, &renderer.raster, &renderer.sampler, &renderer.rectangleVertex, &renderer.rectangleFragment, &renderer.textVertex, &renderer.textFragment, &renderer.context, &renderer.device} {
+	for _, object := range [...]*uintptr{&renderer.target, &renderer.swap, &renderer.view, &renderer.buffer, &renderer.constants, &renderer.blend, &renderer.textBlend, &renderer.raster, &renderer.sampler, &renderer.rectangleVertex, &renderer.rectangleFragment, &renderer.textVertex, &renderer.textFragment} {
 		release(object)
 	}
+	renderer.releaseWindowDevice()
 }

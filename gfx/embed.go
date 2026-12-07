@@ -38,8 +38,8 @@ func (canvas *Canvas) BeginEmbedded(parent *Canvas, mount Scope) {
 	canvas.clicked, _ = tree.Local(mount, parent.clicked)
 	canvas.clickInfo = parent.clickInfo
 	canvas.eventPass = parent.eventPass
+	canvas.pointer, canvas.hasPointer = parent.pointer, parent.hasPointer
 	if parent.hasPointer {
-		canvas.pointer, canvas.hasPointer = parent.pointer, true
 		canvas.pointer.Target, _ = tree.Local(mount, parent.pointer.Target)
 	}
 	canvas.measurer = parent.measurer

@@ -36,6 +36,15 @@ const (
 	StatusDanger  = style.StatusDanger
 )
 
+// SwitchType is the shape of a Switch; see Box.SwitchType.
+type SwitchType = style.SwitchType
+
+const (
+	SwitchTypeCircle = style.SwitchTypeCircle
+	SwitchTypeRound  = style.SwitchTypeRound
+	SwitchTypeLine   = style.SwitchTypeLine
+)
+
 type Rect = base.Rect
 type Size = base.Size
 type Point = base.Point

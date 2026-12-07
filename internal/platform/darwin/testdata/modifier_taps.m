@@ -7,6 +7,7 @@
 
 // The callbacks native.m reports to Go. The raw key one records what it is told.
 static int raw_calls, raw_key, raw_modifiers, raw_flags;
+static int raw_presses;
 static unsigned int raw_code;
 static int plain_key_calls;
 
@@ -23,6 +24,9 @@ void vivaCPUSurfaceLost(uintptr_t handle, void *view) {}
 void vivaKeyEvent(uintptr_t handle, void *view, int key, int modifiers, int repeat, const unsigned char *utf8, size_t utf8Length) { plain_key_calls++; }
 void vivaRawKeyEvent(uintptr_t handle, void *view, int key, int modifiers, int flags, unsigned int code, const unsigned char *utf8, size_t utf8Length, const unsigned char *typed, size_t typedLength) {
     raw_calls++;
+    if (flags == 0) {
+        raw_presses++;
+    }
     raw_key = key;
     raw_modifiers = modifiers;
     raw_flags = flags;
@@ -108,6 +112,24 @@ int main(void) {
         [view setModifierTapsEnabled:NO];
         [view flagsChanged:flags_event(56, shiftDown)];
         assert(raw_calls == 4);
+
+        /* A window that asked for the whole keyboard hears Caps Lock as a whole
+         * keystroke per press, whichever way the state turned: a remote desktop
+         * toggles its own lock on the press. */
+        [view setValue:[NSNumber numberWithBool:YES] forKey:@"_textInputEnabled"];
+        [view setValue:[NSNumber numberWithBool:YES] forKey:@"_textTerminal"];
+        [view setValue:[NSNumber numberWithBool:YES] forKey:@"_textKeyReleases"];
+        int presses_before = raw_presses;
+        [view flagsChanged:flags_event(57, NSEventModifierFlagCapsLock)];
+        assert(raw_calls == 6 && raw_presses == presses_before + 1);
+        assert(raw_key == VIVA_KEY_CAPS_LOCK);
+        assert(raw_flags == 2);          /* the release that follows the press */
+        assert(raw_code == 57 + 1);
+        [view flagsChanged:flags_event(57, 0)];
+        assert(raw_calls == 8 && raw_presses == presses_before + 2);
+        assert(raw_key == VIVA_KEY_CAPS_LOCK);
+        assert(raw_flags == 2);          /* Caps Lock turned off is a press too */
+        assert(raw_code == 57 + 1);
     }
     printf("modifier taps: ok\n");
     return 0;

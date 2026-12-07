@@ -23,13 +23,27 @@ ui.Progress(c, 0.6).Segments(5)`},
 }
 
 func (state *State) paintProgressRing(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
-	state.drawPage(canvas, theme, size, 480, state.Text("Progress · 环形", "Progress · Ring"), func(c ui.C) {
-		ui.Progress(c, 0.6).Segments(5).Label(state.Text("阶段", "Stages"))
+	state.drawPage(canvas, theme, size, 640, state.Text("Progress · 环形", "Progress · Ring"), func(c ui.C) {
+		ui.Column(c).Gap(14).Children(func() {
+			ui.Progress(c, 0).Value("Waiting...")
+			ui.Progress(c, 0.3).Value("30%")
+			ui.Progress(c, 0.8).Status(ui.StatusDanger).Value("80%")
+			ui.Progress(c, 1).Status(ui.StatusSuccess).Value("100%")
+			ui.Progress(c, 0.6).Segments(5).Label(state.Text("阶段", "Stages"))
+		})
 		ui.Row(c).Gap(20).Items(ui.Center).Children(func() {
-			ui.Progress(c, 0.25).Circle().Label(state.Text("上传", "Upload"))
-			ui.Progress(c, 0.7).Circle().Status(ui.StatusSuccess).Size(80, 80).Label(state.Text("同步", "Sync"))
-			ui.Progress(c, 0.9).Circle().Status(ui.StatusWarning).Size(48, 48).Label(state.Text("磁盘", "Disk"))
-			ui.Progress(c, 1).Circle().Status(ui.StatusDanger).Size(48, 48).Label(state.Text("失败", "Failed"))
+			ui.Progress(c, 0).Circle().Value("0%")
+			ui.Progress(c, 0.3).Circle().Value("30%")
+			ui.Progress(c, 1).Circle().Status(ui.StatusSuccess).Size(80, 80).Value("100%")
+			ui.Progress(c, 0.8).Circle().Status(ui.StatusDanger).Size(48, 48).Value("80%")
+		})
+		ui.Row(c).Gap(20).Items(ui.Center).Children(func() {
+			ui.Progress(c, 0.3).Circle().Size(16, 16).Label(state.Text("上传", "Upload"))
+			ui.Progress(c, 0.8).Circle().Status(ui.StatusDanger).Size(16, 16).Label(state.Text("失败", "Failed"))
+			ui.Progress(c, 1).Circle().Status(ui.StatusSuccess).Size(16, 16).Label(state.Text("完成", "Done"))
+			ui.Progress(c, 0.3).Pie().Size(16, 16).Label(state.Text("饼", "Pie"))
+			ui.Progress(c, 0.6).Pie().Status(ui.StatusDanger).Size(16, 16).Label(state.Text("饼", "Pie"))
+			ui.Progress(c, 1).Pie().Status(ui.StatusSuccess).Size(16, 16).Label(state.Text("饼", "Pie"))
 		})
 	})
 }

@@ -74,13 +74,18 @@ func packageWindows(request packageRequest) error {
 	exe := plan.executable + ".exe"
 	var warnings []string
 	var written []string // label and path pairs, reported after the summary header
+	var windowsNeeded winpkg.WindowsVersion
 	if request.wants("nsis") {
+		if windowsNeeded, err = winpkg.ProgramWindows(request.program); err != nil {
+			return err
+		}
 		scope := loaded.Windows.InstallScope()
 		script := winpkg.Script{
 			Name: loaded.App.Name, Version: loaded.App.Version, Publisher: loaded.Windows.Publisher,
 			URL: loaded.Windows.URL, ID: loaded.App.ID, Scope: scope, Executable: exe,
 			Program: request.program, Arch: plan.arch, URLSchemes: loaded.App.URLSchemes,
 			FileTypes: windowsFileTypes(loaded.App.FileTypes), Files: extras,
+			Windows: windowsNeeded,
 		}
 		if iconData != nil {
 			script.Icon = filepath.Join(filepath.Dir(request.program), "icon.ico")
@@ -137,6 +142,11 @@ func packageWindows(request packageRequest) error {
 			where = "in Program Files, asks for administrator rights"
 		}
 		fmt.Fprintf(output, "  scope    %s: installs %s\n", scope, where)
+		refused := windowsNeeded
+		if refused.Less(winpkg.MinimumWindows) {
+			refused = winpkg.MinimumWindows
+		}
+		fmt.Fprintf(output, "  windows  the installer refuses Windows before %s (the program loads on %s)\n", refused, windowsNeeded)
 		switch {
 		case icon == "":
 			fmt.Fprintf(output, "  icon     none (set [app] icon in %s)\n", manifest.FileName)

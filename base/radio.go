@@ -1,6 +1,9 @@
 package base
 
-import "github.com/vivaui/viva/gfx"
+import (
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/style"
+)
 
 // Radio adds one option of a radio group, shadcn's RadioGroupItem with its label: a
 // 16 pixel circle that is filled with the primary color and holds a dot while *value is
@@ -29,25 +32,34 @@ func radio[T comparable](c C, ID gfx.ID, Value *T, option T, Label string) Box {
 		*Value = option
 	}
 	chosen := *Value == option
-	border, fill := th.Input, th.Background
-	fill.Alpha = 0
-	if chosen {
-		border, fill = th.Primary, th.Primary
-	}
-	ring := th.Ring
-	ring.Alpha *= 0.5
+	state := b.State()
+	state.Disabled = c.f.Disabled(b.N())
+	look := style.RadioRecipe(&th, chosen, state)
+	diameter := style.RadioDiameter * m.ControlHeight / 32
 	b.Height(m.ControlHeight).Gap(m.GapItem).Children(func() {
-		Row(c).Width(16).Height(16).Shrink(0).Radius(8).Border(1, border).Background(fill).
-			Items(Center).Justify(Center).StateFrom(b).Focus(Look{}.Border(th.Ring).Ring(m.FocusRing(), ring)).
-			Children(func() {
-				if chosen {
-					Row(c).Width(8).Height(8).Radius(4).Background(th.PrimaryForeground)
-				}
-			})
+		circle := Row(c).Width(diameter).Height(diameter).Shrink(0).Radius(diameter/2).
+			Border(look.BorderWidth, look.Border).Background(look.Fill).
+			Items(Center).Justify(Center)
+		if look.RingWidth > 0 {
+			circle = circle.Ring(look.RingWidth, look.Ring)
+		}
+		// The disc inside the line shrinks to a dot as the option is chosen and swells back
+		// as another is: one animated value, kept for the option's own identity.
+		inner := diameter - 2*look.BorderWidth
+		dot := style.RadioDotScale(chosen)
+		if canvas := c.f.Surface; canvas != nil && !ID.IsZero() {
+			dot = canvas.Animate(ID, radioDotSlot, dot, style.MotionFor(&th, style.RadioMotion))
+		}
+		circle.Children(func() {
+			Row(c).Width(inner * dot).Height(inner * dot).Radius(inner * dot / 2).Background(look.Mark).Shrink(0)
+		})
 		Text(c, Label).FontSize(m.FontSizeM).Weight(gfx.WeightMedium).Ellipsis()
 	})
 	return b
 }
+
+// radioDotSlot is the slot of a radio's animated dot among those of its identity.
+const radioDotSlot = 13
 
 // RadioGroup adds a column for the Radio options inside it: Tab reaches the chosen one
 // (else the first) and goes on out of the group, and the arrow keys move the focus,

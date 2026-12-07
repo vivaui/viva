@@ -84,6 +84,7 @@ static NSImage *viva_status_image(viva_status_icon icon) {
 - (instancetype)initWithTooltip:(NSString *)tooltip icon:(viva_status_icon)icon callbackHandle:(uintptr_t)callbackHandle hasMenu:(BOOL)hasMenu hasClick:(BOOL)hasClick;
 - (BOOL)setIcon:(viva_status_icon)icon;
 - (void)setTooltip:(NSString *)tooltip;
+- (void)setStatusTitle:(NSString *)title;
 - (void)trackHover:(BOOL)enabled;
 - (void)remove;
 - (void)setMenuEntries:(const viva_menu_entry *)entries count:(int)count;
@@ -145,6 +146,21 @@ static NSImage *viva_status_image(viva_status_icon icon) {
     _tooltip = text;
     if (_tracking == nil) {
         _item.button.toolTip = _tooltip;
+    }
+}
+
+- (void)setStatusTitle:(NSString *)title {
+    if (_item == nil) {
+        return;
+    }
+    if (title != nil && title.length > 0) {
+        _item.length = NSVariableStatusItemLength;
+        _item.button.imagePosition = NSImageLeft;
+        _item.button.title = title;
+    } else {
+        _item.button.title = @"";
+        _item.button.imagePosition = NSImageOnly;
+        _item.length = NSSquareStatusItemLength;
     }
 }
 
@@ -369,6 +385,12 @@ void viva_status_item_set_menu_entries(void *item, const viva_menu_entry *entrie
 void viva_status_item_set_tooltip(void *item, const char *tooltip) {
     @autoreleasepool {
         [(VivaStatusItem *)item setTooltip:tooltip != NULL ? [NSString stringWithUTF8String:tooltip] : @""];
+    }
+}
+
+void viva_status_item_set_title(void *item, const char *title) {
+    @autoreleasepool {
+        [(VivaStatusItem *)item setStatusTitle:title != NULL ? [NSString stringWithUTF8String:title] : @""];
     }
 }
 

@@ -35,12 +35,13 @@ func newReloadWorkerConfig(config Config, canvas *gfx.Canvas) reloadwire.WorkerC
 			ClearBlue: config.ClearColor.Blue, ClearAlpha: config.ClearColor.Alpha,
 			HasClick: config.Paint != nil, HasPointer: config.OnPointer != nil || config.Paint != nil,
 			HasKey: config.OnKey != nil, HasShortcut: config.OnShortcut != nil, HasScroll: config.OnScroll != nil, HasModifierTap: config.OnModifierTap != nil,
-			HasClose:    config.OnCloseRequest != nil,
-			HasSnapshot: config.Reload.Snapshot != nil, HasRestore: config.Reload.Restore != nil,
+			HasTextInput: config.TextInput != nil,
+			HasClose:     config.OnCloseRequest != nil,
+			HasSnapshot:  config.Reload.Snapshot != nil, HasRestore: config.Reload.Restore != nil,
 
 			D3D11LowMemoryUploads: config.D3D11LowMemoryUploads,
 		},
-		Canvas: canvas, Paint: config.Paint,
+		Canvas: canvas, Paint: config.Paint, TextInput: config.TextInput,
 		Pointer: config.OnPointer, Key: config.OnKey, Shortcut: config.OnShortcut, Scroll: config.OnScroll, ModifierTap: config.OnModifierTap,
 		CloseRequest: config.OnCloseRequest,
 	}

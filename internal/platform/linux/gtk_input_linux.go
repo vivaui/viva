@@ -155,6 +155,7 @@ func (w *gtkWindow) scrollAt(scroll platform.ScrollEvent) {
 }
 
 func (w *gtkWindow) pointerMove(x, y, rootX, rootY float64, state uint32, eventTime uint32) {
+	w.noteLockKeys(state)
 	lx, ly := w.logical(x, y)
 	if w.pointer.pending {
 		if state&gdkButton1Mask == 0 {
@@ -189,6 +190,7 @@ func (w *gtkWindow) pointerCancel() {
 }
 
 func (w *gtkWindow) pointerButton(e *gdkEventButton, dx, dy float64) uintptr {
+	w.noteLockKeys(e.State)
 	down := e.Type == gdkButtonPress
 	x, y := w.logical(e.X+dx, e.Y+dy)
 	if down && e.Button == 1 && w.frameDrag(e, x, y) {
@@ -268,6 +270,7 @@ func clickTimingGTK(w *gtkWindow) (time.Duration, float32) {
 }
 
 func (w *gtkWindow) scrollEvent(event uintptr, e *gdkEventScroll, dx, dy float64) uintptr {
+	w.noteLockKeys(e.State)
 	if w.config.OnScroll == nil {
 		return 0
 	}
@@ -422,6 +425,11 @@ func (w *gtkWindow) setKeyboard(focused bool) {
 	w.app.atspiActive(w, focused)
 	if focused {
 		w.app.active = w
+		// The lock keys may have been changed while this window had no
+		// keyboard, and no event here said so.
+		if modifiers, ok := w.modifierState(); ok {
+			w.noteLockKeys(uint32(modifiers))
+		}
 	}
 	if w.ime != nil {
 		w.ime.setFocused(focused)
@@ -515,6 +523,7 @@ func (w *gtkWindow) keyEvent(event uintptr) uintptr {
 		return 0
 	}
 	e := (*gdkEventKey)(unsafePointer(event))
+	w.noteLockKeys(e.State)
 	if e.Type == gdkKeyRelease {
 		w.keyRelease(e, event)
 		return 1

@@ -71,6 +71,20 @@ const (
 	ModifierMeta
 )
 
+// LockKeys is which of the keyboard's lock keys are on, as the platform keeps
+// them for the whole keyboard: Caps Lock makes letters capitals, Num Lock turns
+// the keypad into digits and Scroll Lock changes what the arrow keys scroll.
+// A lock key is not a modifier (see KeyCapsLock): it stays on after it is
+// released, so a key event cannot be relied on to say what it is now — another
+// window may have changed it. An application that shows another machine's
+// desktop tells that machine which of them are on, so both keyboards type the
+// same.
+type LockKeys struct {
+	CapsLock   bool
+	NumLock    bool
+	ScrollLock bool
+}
+
 // PointerEventKind identifies one normalized pointer phase.
 type PointerEventKind uint8
 

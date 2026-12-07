@@ -32,9 +32,21 @@ const (
 	llkhfExtended      = 0x01
 	llkhfAltDown       = 0x20
 	vkTab              = 0x09
+	vkShift            = 0x10
+	vkControl          = 0x11
+	vkMenu             = 0x12
 	vkEscape           = 0x1b
 	vkLeftWin          = 0x5b
 	vkRightWin         = 0x5c
+	vkLShift           = 0xa0
+	vkRShift           = 0xa1
+	vkLControl         = 0xa2
+	vkRControl         = 0xa3
+	vkLMenu            = 0xa4
+	vkRMenu            = 0xa5
+	vkVolumeMute       = 0xad
+	vkMediaPlayPause   = 0xb3
+	vkPacket           = 0xe7
 )
 
 func asyncKeyDown(vk uintptr) bool {
@@ -79,6 +91,9 @@ func (window *nativeWindow) CaptureSystemShortcuts(capture bool) error {
 // syncShortcutHook installs the hook while this window wants the shortcuts and has the focus, and
 // removes it when no window does. It runs on the windows' thread.
 func (state *windowState) syncShortcutHook() {
+	if !state.shortcuts.Load() {
+		shortcutHook.taken = [256]bool{}
+	}
 	want := (state.shortcuts.Load() || state.menuKeys.open || state.menuKeys.held != 0) && state.focused && state.window != 0
 	if want == state.shortcutsHeld {
 		return
@@ -132,20 +147,27 @@ func shortcutHookProc(code, kind, data uintptr) (result uintptr) {
 	return result
 }
 
-// takeSystemShortcut decides whether this key belongs to the system's shortcuts and, if so, hands it
-// to the foreground window as an ordinary key message.
+// takeSystemShortcut decides whether this key belongs to the captured keyboard
+// and, if so, hands it to the foreground window as an ordinary key message so
+// neither the shell nor host global hotkeys (RegisterHotKey or earlier hooks)
+// intercept it first.
 func (state *windowState) takeSystemShortcut(kind uintptr, event *kbdLLHook) bool {
-	if event.VkCode > 0xff {
+	if event.VkCode == 0 || event.VkCode > 0xff {
 		return false
 	}
 	down := kind == wmKeyDown || kind == wmSysKeyDown
 	vk := event.VkCode
-	if !shortcutKeyBelongsToSystem(vk, down, shortcutHook.taken[vk]) {
+	altDown := event.Flags&llkhfAltDown != 0
+	imeFieldFocused := state.textEnabled && !state.textInput.DisableIME
+	if imeFieldFocused {
+		if !shortcutKeyBelongsToSystem(vk, down, altDown, shortcutHook.taken[vk]) {
+			return false
+		}
+	} else if !shortcutKeyBelongsToCapture(vk, down, shortcutHook.taken[vk]) {
 		return false
 	}
 	wasTaken := shortcutHook.taken[vk]
 	shortcutHook.taken[vk] = down
-	altDown := event.Flags&llkhfAltDown != 0
 	message := uintptr(wmKeyDown)
 	switch {
 	case down && altDown:
@@ -159,10 +181,35 @@ func (state *windowState) takeSystemShortcut(kind uintptr, event *kbdLLHook) boo
 	return true
 }
 
+// shortcutKeyBelongsToCapture reports whether a key should be intercepted by the
+// low-level hook when the window captures all non-IME keyboard input (such as a
+// remote desktop session). Standard modifiers and lock keys pass through so
+// Windows keeps keyboard state, TranslateMessage, and lock LEDs in sync; every
+// other key (including function keys, PrintScreen, Win keys, and chords) is
+// eaten before host RegisterHotKey or earlier hooks can act on it.
+func shortcutKeyBelongsToCapture(vk uint32, down, tookPress bool) bool {
+	if !down {
+		return tookPress || vk == vkLeftWin || vk == vkRightWin
+	}
+	switch vk {
+	case 0,
+		vkShift, vkLShift, vkRShift,
+		vkControl, vkLControl, vkRControl,
+		vkMenu, vkLMenu, vkRMenu,
+		vkCapital, vkNumLock, vkScroll,
+		vkProcessKey, vkPacket:
+		return false
+	}
+	if vk >= vkVolumeMute && vk <= vkMediaPlayPause {
+		return false
+	}
+	return true
+}
+
 // shortcutKeyBelongsToSystem says whether the key is part of a shortcut the system keeps: the
 // Windows key and every chord it starts, Alt+Tab, Alt+Esc and Ctrl+Esc (which includes
 // Ctrl+Shift+Esc). The release of a key whose press was eaten is eaten as well.
-func shortcutKeyBelongsToSystem(vk uint32, down, tookPress bool) bool {
+func shortcutKeyBelongsToSystem(vk uint32, down, altDown, tookPress bool) bool {
 	if !down && tookPress {
 		return true
 	}
@@ -181,11 +228,11 @@ func shortcutKeyBelongsToSystem(vk uint32, down, tookPress bool) bool {
 		return false
 	}
 	switch {
-	case held(vkLeftWin, vkRightWin):
+	case shortcutHook.taken[vkLeftWin] || shortcutHook.taken[vkRightWin] || held(vkLeftWin, vkRightWin):
 		return true
-	case held(0xa4, 0xa5) && (vk == vkTab || vk == vkEscape): // Alt, left and right
+	case (altDown || held(vkLMenu, vkRMenu)) && (vk == vkTab || vk == vkEscape): // Alt, left and right
 		return true
-	case held(0xa2, 0xa3) && vk == vkEscape: // Control, left and right
+	case held(vkLControl, vkRControl) && vk == vkEscape: // Control, left and right
 		return true
 	}
 	return false

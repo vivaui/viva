@@ -115,6 +115,22 @@ int main(void) {
         check(viva_status_item_set_icon(item, icon) == 1, "menu bar template update accepted");
         check(statusItem.button.image.isTemplate, "menu bar preserves system monochrome template policy");
 
+        viva_status_item_set_title(item, "12");
+        check(statusItem.length == NSVariableStatusItemLength, "non-empty title switches to variable width");
+        check(statusItem.button.imagePosition == NSImageLeft, "non-empty title places icon left of text");
+        check([statusItem.button.title isEqualToString:@"12"], "non-empty title text is set");
+
+        viva_status_item_set_title(item, "");
+        check([statusItem.button.title isEqualToString:@""], "empty title clears button text");
+        check(statusItem.button.imagePosition == NSImageOnly, "empty title restores icon-only layout");
+        check(statusItem.length == NSSquareStatusItemLength, "empty title restores square width");
+
+        viva_status_item_set_title(item, "99+");
+        viva_status_item_set_title(item, NULL);
+        check([statusItem.button.title isEqualToString:@""], "NULL title clears button text");
+        check(statusItem.button.imagePosition == NSImageOnly, "NULL title restores icon-only layout");
+        check(statusItem.length == NSSquareStatusItemLength, "NULL title restores square width");
+
         NSMenu *menu = statusItem.menu;
         check(menu != nil, "NSStatusItem has menu");
         check(menu.delegate == (id<NSMenuDelegate>)item, "NSMenu delegate is item");

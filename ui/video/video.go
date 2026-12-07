@@ -17,7 +17,8 @@
 // State Loading until its first picture, and Play starts it. The system's
 // decoders play what the system plays: H.264 in MP4 and MOV on Windows, where
 // Media Foundation has them, and on macOS, where AVFoundation has them.
-// Elsewhere Open reports ErrUnsupported, and the application may show a GIF in
+// On Linux GStreamer is loaded from the system on first use. Elsewhere Open
+// reports ErrUnsupported, and the application may show a GIF in
 // its place. A player made with NewDecoder plays on every system.
 //
 // A player's methods are called on the UI thread. Keep one in the model, call
@@ -55,7 +56,7 @@ func OpenURL(url string) (*Player, error) {
 
 // OpenData opens a video in memory, as one embedded in the application,
 // without the application writing it to a file. Windows copies the bytes into
-// a memory stream (SHCreateMemStream); macOS's AVFoundation reads a file, so
+// a memory stream (SHCreateMemStream); macOS and Linux read a file, so
 // the engine writes the bytes to a temporary file, which it removes when the
 // player closes. The caller may reuse or modify data after OpenData returns.
 func OpenData(data []byte) (*Player, error) {

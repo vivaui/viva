@@ -147,6 +147,22 @@ typedef struct {
 - (CGFloat)rasterWidthScale:(CGFloat)scale;
 @end
 
+// VivaRectangleBuffer owns one shared MTLBuffer of viva_rectangle instances and
+// tracks how many committed GPU command buffers are still reading it. While
+// inFlight is non-zero, the CPU must not overwrite the buffer in place.
+@interface VivaRectangleBuffer : NSObject {
+    id<MTLBuffer> _buffer;
+    NSUInteger _capacity;
+    int _inFlight;
+}
+@property(nonatomic, readonly) id<MTLBuffer> buffer;
+@property(nonatomic, readonly) NSUInteger capacity;
+- (instancetype)initWithBuffer:(id<MTLBuffer>)buffer capacity:(NSUInteger)capacity;
+- (BOOL)isInFlight;
+- (void)beginGPUUse;
+- (void)endGPUUse;
+@end
+
 // VivaRenderer draws the scene of one surface into a CAMetalLayer: the rectangle
 // instances, the label layers and the native editor's texture, in the order the
 // composite plan gives. The surface owns its layer and its events; the renderer
@@ -157,12 +173,14 @@ typedef struct {
     id<MTLCommandQueue> _commandQueue;
     id<MTLRenderPipelineState> _rectanglePipeline;
     id<MTLRenderPipelineState> _textPipeline;
-    id<MTLBuffer> _rectangleBuffer;
+    VivaRectangleBuffer *_rectangleBuffer;
+    NSMutableArray<VivaRectangleBuffer *> *_rectangleBufferPool;
     NSUInteger _rectangleCount;
     // Capacity is the slots the buffers hold; count is the instances the scene
     // owns. An append past the capacity grows it by doubling; rebuilds
     // re-tighten it to the exact count.
     NSUInteger _rectangleCapacity;
+    NSUInteger _rectangleClipsCapacity;
     viva_clip *_rectangleClips;
     NSMutableArray<VivaTextLayer *> *_textLabels;
     uint16_t *_textLabelLayers;

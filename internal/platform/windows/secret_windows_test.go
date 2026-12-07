@@ -21,3 +21,15 @@ func TestSecretWriteNotFoundIsAnUnavailableStore(t *testing.T) {
 		}
 	}
 }
+
+// A Credential Manager filled by the user's entries refuses a write with
+// ERROR_NOT_ENOUGH_MEMORY; that is a full store, not a missing one, and the same
+// code from a read is not reinterpreted.
+func TestSecretWriteOutOfMemoryIsAFullStore(t *testing.T) {
+	if err := secretError("write", errorNotEnoughMemory); !errors.Is(err, platform.ErrSecretStoreFull) {
+		t.Fatalf("write error 8 = %v, want ErrSecretStoreFull", err)
+	}
+	if err := secretError("read", errorNotEnoughMemory); errors.Is(err, platform.ErrSecretStoreFull) {
+		t.Fatalf("read error 8 = %v, must not be a full store", err)
+	}
+}

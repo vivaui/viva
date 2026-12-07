@@ -19,8 +19,16 @@ func TestReloadWorkerConfigForwardsInputHandlers(t *testing.T) {
 	keyResult := gfx.EventResult{Focus: gfx.Item(5), Repaint: true}
 	shortcutResult := gfx.EventResult{Handled: true, Repaint: true}
 	scrollResult := gfx.EventResult{Blur: true}
+	textContext := TextInputContext{ID: gfx.Item(13), Bounds: gfx.Rect{Width: 160, Height: 28}, FontSize: 14}
+	wantTextInput := &TextInput{Bounds: textContext.Bounds, FontSize: 14, State: TextState{Value: "中文"}}
 	config := Config{
 		Paint: func(*gfx.Canvas, gfx.Size) {},
+		TextInput: func(ctx TextInputContext) *TextInput {
+			if ctx != textContext {
+				t.Fatalf("text input context = %+v, want %+v", ctx, textContext)
+			}
+			return wantTextInput
+		},
 		OnPointer: func(event gfx.PointerEvent) gfx.EventResult {
 			if event != pointer {
 				t.Fatalf("pointer = %+v, want %+v", event, pointer)
@@ -47,8 +55,11 @@ func TestReloadWorkerConfigForwardsInputHandlers(t *testing.T) {
 		},
 	}
 	worker := newReloadWorkerConfig(config, &gfx.Canvas{})
-	if !worker.Window.HasClick || !worker.Window.HasPointer || !worker.Window.HasKey || !worker.Window.HasShortcut || !worker.Window.HasScroll {
+	if !worker.Window.HasClick || !worker.Window.HasPointer || !worker.Window.HasKey || !worker.Window.HasShortcut || !worker.Window.HasScroll || !worker.Window.HasTextInput {
 		t.Fatalf("worker capabilities = %+v", worker.Window)
+	}
+	if worker.TextInput == nil || worker.TextInput(textContext) != wantTextInput {
+		t.Fatalf("text input handler was not forwarded")
 	}
 	if got := worker.Pointer(pointer); got != pointerResult {
 		t.Fatalf("pointer result = %+v, want %+v", got, pointerResult)

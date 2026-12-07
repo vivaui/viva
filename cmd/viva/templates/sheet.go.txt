@@ -247,17 +247,16 @@ func (sheet Sheet) paintInnerBorder(content gfx.Rect) {
 }
 
 func (sheet Sheet) paintClose(bounds gfx.Rect) {
-	fill := sheet.theme.Background
-	fill.Alpha = 0
 	foreground := sheet.theme.MutedForeground
-	if !sheet.disabled && sheet.canvas.Hovered() == sheet.options.CloseID {
-		fill = sheet.theme.Accent
+	active := !sheet.disabled && (sheet.canvas.Hovered() == sheet.options.CloseID || sheet.canvas.Focused() == sheet.options.CloseID)
+	if active {
+		fill := sheet.theme.Accent
 		foreground = sheet.theme.AccentForeground
+		sheet.canvas.Rounded(closeFillBounds(bounds, sheet.theme.Metrics), sheet.theme.Metrics.RadiusItem(), fill)
 	}
 	if sheet.disabled {
 		foreground.Alpha *= 0.50
 	}
-	sheet.canvas.Rounded(bounds, sheet.theme.Metrics.RadiusControl, fill)
 	paintCross(sheet.canvas, bounds, 16, foreground)
 	if !sheet.options.CloseID.IsZero() {
 		sheet.canvas.HitWithOptions(sheet.options.CloseID, bounds, "Close sheet", gfx.HitOptions{Role: gfx.RoleButton, Disabled: sheet.disabled})

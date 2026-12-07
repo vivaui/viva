@@ -185,7 +185,7 @@ func (f *Frame) applyRecipes() {
 				n.Radius = look.Radius
 			}
 			if n.Flags&flagSetBorder == 0 {
-				n.BorderWidth = 1
+				n.BorderWidth = max(look.BorderWidth, 1)
 			}
 		case kindSwitch:
 			theme := f.RecipeTheme(n, &f.scratch.theme)
@@ -195,15 +195,6 @@ func (f *Frame) applyRecipes() {
 			}
 			if n.Flags&flagHasRadius == 0 {
 				n.Radius = height / 2
-			}
-			if n.Flags&flagSetBorder == 0 {
-				bordered := n.Flags&FlagInvalid != 0
-				if c := f.Surface; c != nil && !n.ID.IsZero() {
-					bordered = bordered || c.FocusVisible() == n.ID
-				}
-				if bordered {
-					n.BorderWidth = 1
-				}
 			}
 		}
 	}
@@ -403,7 +394,7 @@ func (f *Frame) themedDefaults(n *Node, Extra *Extra, s *resolved) {
 		}
 		if n.Flags&flagSetBorder == 0 {
 			s.border = look.Border
-			s.borderWidth = 1
+			s.borderWidth = max(look.BorderWidth, 1)
 		}
 		if n.Flags&flagSetShadow == 0 {
 			s.shadow = look.Shadow
@@ -411,6 +402,7 @@ func (f *Frame) themedDefaults(n *Node, Extra *Extra, s *resolved) {
 		if Extra.ringWidth <= 0 && look.RingWidth > 0 {
 			s.ring, s.ringWidth = look.Ring, look.RingWidth
 			s.ringFilled = true
+			s.ringRadius = look.RingRadius
 		}
 		return
 	case kindSwitch:
@@ -421,15 +413,22 @@ func (f *Frame) themedDefaults(n *Node, Extra *Extra, s *resolved) {
 			state.Pressed = c.Pressed() == n.ID
 			state.FocusVisible = c.FocusVisible() == n.ID
 		}
-		state.Disabled = f.Disabled(n)
+		state.Disabled = f.Disabled(n) || n.Loading
+		if n.Flags&flagHasRadius == 0 && Extra.switchKind == style.SwitchTypeRound {
+			// The shape is chosen after the element is declared, so its corners are set here:
+			// a round switch has those of a small control, 4, and 2 for the small one.
+			n.Radius = 4 * theme.Metrics.ControlHeight / 32
+			if n.Flags&flagSmall != 0 {
+				n.Radius = 2 * theme.Metrics.ControlHeight / 32
+			}
+		}
 		progress := float32(0)
 		if state.Checked {
 			progress = 1
 		}
 		if c := f.Surface; c != nil && !n.ID.IsZero() {
-			progress = c.Animate(n.ID, SwitchCheckedSlot, progress, theme.Transition)
+			progress = c.Animate(n.ID, SwitchCheckedSlot, progress, style.MotionFor(theme, style.SwitchMotion))
 		}
-		bordered := state.FocusVisible || state.Invalid
 		look := style.SwitchLook{}
 		if own := f.Exts[n.Ext].GetSwitchRecipe(); own != nil {
 			look = own(*theme, state, progress)
@@ -439,10 +438,12 @@ func (f *Frame) themedDefaults(n *Node, Extra *Extra, s *resolved) {
 		f.switchPainted = look
 		if n.Flags&flagSetBackground == 0 {
 			s.Background = look.Track
-		}
-		if n.Flags&flagSetBorder == 0 && bordered {
-			s.border = look.Border
-			s.borderWidth = 1
+			if Extra.switchKind == style.SwitchTypeLine {
+				// A line switch is not a pill: the control draws its line, and the element
+				// has no surface of its own.
+				s.Background = gfx.Color{}
+				look.RingWidth = 0
+			}
 		}
 		if n.Flags&flagSetShadow == 0 {
 			s.shadow = look.Shadow

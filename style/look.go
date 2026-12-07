@@ -44,6 +44,8 @@ type CheckboxLook struct {
 	Fill, Border, Mark gfx.Color
 	// Radius is the corner radius of the box.
 	Radius float32
+	// BorderWidth is the thickness of the line; zero is one.
+	BorderWidth float32
 	// Shadow is the elevation under the box.
 	Shadow gfx.ShadowLevel
 	// Ring is the halo of a focused or invalid box; it is transparent, with a zero

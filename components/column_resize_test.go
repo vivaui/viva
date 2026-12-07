@@ -154,3 +154,42 @@ func TestColumnResizePaintAllocatesNothing(t *testing.T) {
 		t.Fatalf("column resize paint allocations = %v", allocations)
 	}
 }
+
+// OnReach keeps the handles where the user reaches for them: at rest no
+// divider is drawn, a divider under the pointer or in a drag is drawn, and the
+// hit regions are the same either way.
+func TestColumnResizeOnReachDrawsDividersOnlyUnderThePointer(t *testing.T) {
+	var canvas gfx.Canvas
+	resize := columnResizeFixture(&canvas).OnReach()
+	columns, dividers, hits := make([]gfx.Rect, 3), make([]gfx.Rect, 2), make([]gfx.Rect, 2)
+	labels := []string{"Resize name", "Resize size"}
+	layout := resize.Paint(columns, dividers, hits, labels)
+	if len(canvas.Rectangles()) != 0 {
+		t.Fatalf("dividers drawn at rest = %d rectangles", len(canvas.Rectangles()))
+	}
+	if len(canvas.Hits()) != 2 {
+		t.Fatalf("handles at rest = %d hits", len(canvas.Hits()))
+	}
+	drawn := func(hovered, pressed gfx.ID) []gfx.Rect {
+		canvas.Reset()
+		canvas.SetInteraction(hovered, pressed, gfx.ID{}, false)
+		resize.Paint(columns, dividers, hits, labels)
+		var rects []gfx.Rect
+		for _, rectangle := range canvas.Rectangles() {
+			rects = append(rects, rectangle.Bounds)
+		}
+		return rects
+	}
+	if rects := drawn(gfx.Item(11), gfx.ID{}); len(rects) == 0 {
+		t.Fatal("the hovered divider was not drawn")
+	} else {
+		for _, rect := range rects {
+			if rect.X == layout.Dividers[1].X {
+				t.Fatalf("a divider the pointer is not on was drawn: %+v", rect)
+			}
+		}
+	}
+	if rects := drawn(gfx.Item(12), gfx.Item(12)); len(rects) == 0 {
+		t.Fatal("the dragged divider was not drawn")
+	}
+}

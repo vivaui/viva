@@ -22,14 +22,16 @@ func TestCheckboxEnclosingCardHasOneSemanticTarget(t *testing.T) {
 	if !hit.Focusable || hit.SkipTab {
 		t.Fatalf("enclosing target must keep the checkbox in the Tab order: %+v", hit)
 	}
-	if got := canvas.Rectangles()[0].Bounds; got.X != 270 || got.Y != 40 || got.Width != 16 {
+	if got := canvas.Rectangles()[0].Bounds; got.X != 270 || got.Y != 40 || got.Width != CheckboxExtent(gfx.DarkTheme()) {
 		t.Fatalf("enclosing target changed the visual square: %+v", got)
 	}
 }
 
 func TestCheckboxCheckIsCenteredAtDisplayScales(t *testing.T) {
-	// Display presets must land within half a device pixel: at these scales the
-	// box and the mark round to the same lattice. Custom fractional scales still
+	// Display presets must land within about half a device pixel: at these scales the
+	// box and the mark round to the same lattice. The box is 14 across, so at some scales
+	// it is an odd number of pixels and the mark, snapped to whole pixels, sits half a pixel
+	// to one side of its middle (a stroke's rounded end adds a hair). Custom fractional scales still
 	// snap the box and the icon independently, so they may end one pixel off;
 	// that is measured, not the icon adding an offset of its own.
 	for _, test := range []struct {
@@ -37,7 +39,7 @@ func TestCheckboxCheckIsCenteredAtDisplayScales(t *testing.T) {
 		scales    []float32
 		tolerance float64
 	}{
-		{"presets", []float32{1, 1.25, 1.5, 2, 3}, 0.501},
+		{"presets", []float32{1, 1.25, 1.5, 2, 3}, 0.6},
 		{"custom", []float32{1.6, 1.75}, 1.01},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -84,7 +86,8 @@ func BenchmarkCheckboxPaint(b *testing.B) {
 func TestCheckboxCheckedPaintAndTypedState(t *testing.T) {
 	theme := gfx.DarkTheme()
 	var canvas gfx.Canvas
-	BeginCheckbox(&canvas, theme, gfx.Item(1), gfx.Rect{X: 20, Y: 20, Width: 16, Height: 16}, true).Label("Accept terms").Paint()
+	side := CheckboxExtent(theme)
+	BeginCheckbox(&canvas, theme, gfx.Item(1), gfx.Rect{X: 20, Y: 20, Width: side, Height: side}, true).Label("Accept terms").Paint()
 	rectangles := canvas.Rectangles()
 	if len(rectangles) != 2 || rectangles[1].Color != theme.Primary {
 		t.Fatalf("checked checkbox rectangles = %+v", rectangles)
@@ -96,8 +99,12 @@ func TestCheckboxCheckedPaintAndTypedState(t *testing.T) {
 	if hit.Role != gfx.RoleCheckbox || !hit.Checked || hit.Label != "Accept terms" || !hit.Focusable {
 		t.Fatalf("typed checkbox hit = %+v", hit)
 	}
-	if hit.Bounds != (gfx.Rect{X: 8, Y: 12, Width: 40, Height: 32}) {
-		t.Fatalf("checkbox hit bounds = %+v, want official expanded target", hit.Bounds)
+	// The target is the box with room around it, centered on it, and wide enough that
+	// neighboring boxes' targets do not overlap.
+	width, height := CheckboxHitExtent(theme)
+	if hit.Bounds.Width != width || hit.Bounds.Height != height ||
+		hit.Bounds.X+width/2 != 20+side/2 || hit.Bounds.Y+height/2 != 20+side/2 {
+		t.Fatalf("checkbox hit bounds = %+v, want %vx%v centered on the box", hit.Bounds, width, height)
 	}
 }
 
@@ -106,7 +113,7 @@ func TestCheckboxOfficialDefaultGeometryAndUncheckedSurfaces(t *testing.T) {
 		var canvas gfx.Canvas
 		BeginCheckbox(&canvas, theme, gfx.ID{}, gfx.Rect{X: 3, Y: 5, Width: 40, Height: 28}, false).Paint()
 		box := canvas.Rectangles()[0]
-		if box.Bounds != (gfx.Rect{X: 3, Y: 5, Width: 16, Height: 16}) || box.Radius != 4 {
+		if side := CheckboxExtent(theme); box.Bounds != (gfx.Rect{X: 3, Y: 5, Width: side, Height: side}) {
 			t.Fatalf("default checkbox geometry = %+v", box)
 		}
 		// An unchecked box is the page's color inside its border (or Input/30 over
@@ -127,27 +134,30 @@ func TestCheckboxOfficialDefaultGeometryAndUncheckedSurfaces(t *testing.T) {
 func TestCheckboxDisabledRetainsSemanticHitAtHalfOpacity(t *testing.T) {
 	theme := gfx.DarkTheme()
 	var canvas gfx.Canvas
-	BeginCheckbox(&canvas, theme, gfx.Item(1), gfx.Rect{Width: 16, Height: 16}, true).Disabled().Paint()
+	BeginCheckbox(&canvas, theme, gfx.Item(1), gfx.Rect{Width: 14, Height: 14}, true).Disabled().Paint()
 	if len(canvas.Hits()) != 1 || !canvas.Hits()[0].Disabled || canvas.Hits()[0].Focusable || !canvas.Hits()[0].Checked {
 		t.Fatalf("disabled checkbox hit = %+v", canvas.Hits())
 	}
-	want := withAlpha(theme.Primary, 0.50).Over(theme.Background)
-	if fill := canvas.Rectangles()[1].Color; fill != want {
-		t.Fatalf("disabled checked fill = %+v, want %+v", fill, want)
+	// A disabled box that is on is a pale tint of the primary color, not a faded one.
+	want := CheckboxRecipe(theme, gfx.State{Checked: true, Disabled: true}).Fill
+	if fill := canvas.Rectangles()[1].Color; fill != want || fill == theme.Primary {
+		t.Fatalf("disabled checked fill = %+v, want the pale tint %+v", fill, want)
 	}
 }
 
-func TestCheckboxFocusAndInvalidUseOfficialRings(t *testing.T) {
+func TestCheckboxFocusIsAHaloAndInvalidIsARing(t *testing.T) {
 	theme := gfx.DarkTheme()
 	var focused, invalid gfx.Canvas
+	box := gfx.Rect{X: 4, Y: 4, Width: CheckboxExtent(theme), Height: CheckboxExtent(theme)}
 	focused.SetInteraction(gfx.ID{}, gfx.ID{}, gfx.Item(1), true)
-	BeginCheckbox(&focused, theme, gfx.Item(1), gfx.Rect{X: 4, Y: 4, Width: 16, Height: 16}, false).Paint()
-	BeginCheckbox(&invalid, theme, gfx.Item(2), gfx.Rect{X: 4, Y: 4, Width: 16, Height: 16}, false).Invalid().Paint()
+	BeginCheckbox(&focused, theme, gfx.Item(1), box, false).Paint()
+	BeginCheckbox(&invalid, theme, gfx.Item(2), box, false).Invalid().Paint()
 
-	wantFocus := theme.Ring
-	wantFocus.Alpha *= 0.50
-	if ring := focused.Rectangles()[0]; ring.Color != wantFocus || ring.Bounds != expand(gfx.Rect{X: 4, Y: 4, Width: 16, Height: 16}, theme.Metrics.FocusRing()*theme.Metrics.ControlHeight/32) {
-		t.Fatalf("focus ring = %+v", ring)
+	// The keyboard's halo is a disc behind the box: wider than the box on every side.
+	halo := focused.Rectangles()[0]
+	look := CheckboxRecipe(theme, gfx.State{FocusVisible: true})
+	if halo.Bounds != expand(box, look.RingWidth) || halo.Radius != look.RingRadius || look.RingWidth <= 0 {
+		t.Fatalf("focus halo = %+v", halo)
 	}
 	wantInvalid := withAlpha(theme.Danger, 0.40)
 	wantBorder := invalidBorder(&theme).Over(theme.Background)

@@ -392,3 +392,96 @@ func TestOverlayButtonSizeSetsTheFooterAndTheButtonsInIt(t *testing.T) {
 		}
 	}
 }
+
+func TestDialogCloseHoverFillIsSmallerThanItsHitTarget(t *testing.T) {
+	closeID := gfx.Item(12)
+	for _, tc := range []struct {
+		name    string
+		density gfx.Density
+		want    float32
+	}{
+		{"regular", gfx.DensityRegular, 24},
+		{"compact", gfx.DensityCompact, 20},
+		{"large", gfx.DensityLarge, 30},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			theme := gfx.DarkTheme()
+			theme.Metrics = theme.Metrics.WithDensity(tc.density)
+			var canvas gfx.Canvas
+			canvas.SetInteraction(closeID, gfx.ID{}, gfx.ID{}, false)
+			layout := BeginDialog(&canvas, theme, gfx.Rect{Width: 800, Height: 600}, DialogOptions{
+				Layer: 1, CloseID: closeID, ContentSize: gfx.Size{Width: 400, Height: 220},
+			}).Paint("Edit profile", "Make changes and save.")
+
+			var fill *gfx.Rectangle
+			for index := range canvas.Rectangles() {
+				rectangle := &canvas.Rectangles()[index]
+				if rectangle.Color != theme.Accent {
+					continue
+				}
+				if rectangle.Bounds.X < layout.Close.X || rectangle.Bounds.Y < layout.Close.Y ||
+					rectangle.Bounds.Right() > layout.Close.Right() || rectangle.Bounds.Bottom() > layout.Close.Bottom() {
+					continue
+				}
+				fill = rectangle
+			}
+			if fill == nil {
+				t.Fatal("no hover fill inside the close button")
+			}
+			if fill.Bounds.Width != tc.want || fill.Bounds.Height != tc.want {
+				t.Fatalf("hover fill = %vx%v, want %vx%v", fill.Bounds.Width, fill.Bounds.Height, tc.want, tc.want)
+			}
+			if fill.Radius != theme.Metrics.RadiusItem() {
+				t.Fatalf("hover fill radius = %v, want %v", fill.Radius, theme.Metrics.RadiusItem())
+			}
+			if got := fill.Bounds.X + fill.Bounds.Width/2; got != layout.Close.X+layout.Close.Width/2 {
+				t.Fatalf("hover fill center x = %v, want %v", got, layout.Close.X+layout.Close.Width/2)
+			}
+			if got := fill.Bounds.Y + fill.Bounds.Height/2; got != layout.Close.Y+layout.Close.Height/2 {
+				t.Fatalf("hover fill center y = %v, want %v", got, layout.Close.Y+layout.Close.Height/2)
+			}
+
+			// The hit target keeps the full control height, so the pointer still
+			// gets the density's normal target.
+			var hit *gfx.Hit
+			for _, candidate := range canvas.Hits() {
+				if candidate.ID == closeID {
+					hit = &candidate
+				}
+			}
+			if hit == nil || hit.Bounds != layout.Close || layout.Close.Width != theme.Metrics.ControlHeight {
+				t.Fatalf("close hit = %+v, layout = %+v, control height = %v", hit, layout.Close, theme.Metrics.ControlHeight)
+			}
+		})
+	}
+}
+
+func TestDialogCloseFillsOnFocusAsWellAsHover(t *testing.T) {
+	theme := gfx.DarkTheme()
+	closeID := gfx.Item(12)
+	paint := func(hovered, focused gfx.ID) *gfx.Canvas {
+		var canvas gfx.Canvas
+		canvas.SetInteraction(hovered, gfx.ID{}, focused, true)
+		BeginDialog(&canvas, theme, gfx.Rect{Width: 800, Height: 600}, DialogOptions{
+			Layer: 1, CloseID: closeID, ContentSize: gfx.Size{Width: 400, Height: 220},
+		}).Paint("Edit profile", "Make changes and save.")
+		return &canvas
+	}
+	hasFill := func(canvas *gfx.Canvas) bool {
+		for _, rectangle := range canvas.Rectangles() {
+			if rectangle.Color == theme.Accent {
+				return true
+			}
+		}
+		return false
+	}
+	if hasFill(paint(gfx.ID{}, gfx.ID{})) {
+		t.Fatal("close button painted a fill without hover or focus")
+	}
+	if !hasFill(paint(closeID, gfx.ID{})) {
+		t.Fatal("close button has no fill while hovered")
+	}
+	if !hasFill(paint(gfx.ID{}, closeID)) {
+		t.Fatal("close button has no fill while focused")
+	}
+}

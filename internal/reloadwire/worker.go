@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
+	"github.com/vivaui/viva/window"
 )
 
 const (
@@ -19,9 +21,11 @@ const (
 
 type WorkerConfig struct {
 	lastSize     gfx.Size // the size of the last paint request, for the event pass
+	textState    workerTextState
 	Window       WindowConfig
 	Canvas       *gfx.Canvas
 	Paint        func(*gfx.Canvas, gfx.Size)
+	TextInput    window.TextInputProvider
 	Pointer      func(gfx.PointerEvent) gfx.EventResult
 	Key          func(gfx.KeyEvent) gfx.EventResult
 	Shortcut     func(gfx.KeyEvent) gfx.EventResult
@@ -106,6 +110,9 @@ func handleRequest(config *WorkerConfig, canvas *gfx.Canvas, base CanvasSnapshot
 		value, err := decodePaintRequest(request.payload)
 		if err != nil {
 			return nil, err, false
+		}
+		if !config.textState.target.IsZero() && value.Focused != config.textState.target {
+			config.textState.settle()
 		}
 		canvas.SetInteraction(value.Hovered, value.Pressed, value.Focused, value.FocusVisible)
 		// SetInteraction clears the surface flag, so the request has to restore it:
@@ -210,6 +217,37 @@ func handleRequest(config *WorkerConfig, canvas *gfx.Canvas, base CanvasSnapshot
 			result = config.ModifierTap(event)
 		}
 		return encodeEventResult(result), nil, false
+	case messageTextInput:
+		context, err := decodeTextInputContext(request.payload)
+		if err != nil {
+			return nil, err, false
+		}
+		snapshot := config.textState.resolve(config.TextInput, context)
+		payload, err := encodeTextInputSnapshot(snapshot)
+		return payload, err, false
+	case messageTextEvent:
+		event, err := decodeTextEvent(request.payload)
+		if err != nil {
+			return nil, err, false
+		}
+		next, err := config.textState.applyEvent(event)
+		if err != nil {
+			return nil, err, false
+		}
+		payload, err := encodeTextStateSnapshot(next)
+		return payload, err, false
+	case messageTextCopy:
+		if len(request.payload) != 0 {
+			return nil, fmt.Errorf("text-copy request must be empty"), false
+		}
+		payload, err := encodeStringPayload(config.textState.copyText())
+		return payload, err, false
+	case messageTextPaste:
+		value, err := decodeStringPayload(request.payload)
+		if err != nil {
+			return nil, err, false
+		}
+		return encodeBoolPayload(config.textState.paste(value)), nil, false
 	case messageSnapshotState:
 		if len(request.payload) != 0 {
 			return nil, fmt.Errorf("snapshot-state request must be empty"), false
@@ -253,5 +291,161 @@ func handleRequest(config *WorkerConfig, canvas *gfx.Canvas, base CanvasSnapshot
 		return nil, nil, true
 	default:
 		return nil, fmt.Errorf("unsupported reload request kind %d", request.kind), false
+	}
+}
+
+type workerTextState struct {
+	active    *window.TextInput
+	editor    *text.Editor
+	target    gfx.ID
+	secure    bool
+	terminal  bool
+	owners    map[text.CompositionIdentity]uint64
+	nextOwner uint64
+}
+
+func (state *workerTextState) resolve(provider window.TextInputProvider, context window.TextInputContext) TextInputSnapshot {
+	if provider == nil {
+		state.settle()
+		return TextInputSnapshot{}
+	}
+	input := provider(context)
+	var nextEditor *text.Editor
+	if input != nil {
+		nextEditor = input.Editor
+	}
+	if state.editor != nil && (state.editor != nextEditor || state.target != context.ID) {
+		state.settle()
+	}
+	if input == nil {
+		state.active, state.editor, state.target = nil, nil, gfx.ID{}
+		return TextInputSnapshot{}
+	}
+	state.active = input
+	state.editor = input.Editor
+	state.target = context.ID
+	state.secure = context.Secure
+	state.terminal = context.Terminal || context.TypeAhead
+	current := input.State
+	if input.Editor != nil {
+		current = textStateOf(input.Editor)
+		input.State = current
+	}
+	return TextInputSnapshot{
+		Active:             true,
+		Bounds:             input.Bounds,
+		FontSize:           input.FontSize,
+		Weight:             input.Weight,
+		Color:              input.Color,
+		MonoFace:           input.MonoFace,
+		Alignment:          input.Alignment,
+		CopyOverride:       input.CopyOverride,
+		CopyRectangular:    input.CopyRectangular,
+		HasCopyText:        input.CopyText != nil,
+		AltSendsEscape:     input.AltSendsEscape,
+		KeyReleases:        input.KeyReleases,
+		DisableIME:         input.DisableIME,
+		NavigationKeys:     input.NavigationKeys,
+		HideNativeOverlays: input.HideNativeOverlays,
+		HasEventHandler:    input.Editor != nil || input.OnEvent != nil,
+		HasPaste:           input.Paste != nil,
+		State:              state.snapshot(current),
+	}
+}
+
+func (state *workerTextState) applyEvent(event window.TextEvent) (TextStateSnapshot, error) {
+	active := state.active
+	editor := state.editor
+	if editor == nil && active != nil {
+		editor = active.Editor
+	}
+	if active == nil || (editor == nil && active.OnEvent == nil) {
+		return TextStateSnapshot{}, fmt.Errorf("reload worker: native text event without an active handler")
+	}
+	var next window.TextState
+	if editor != nil {
+		accepted := event.Apply(editor)
+		if state.secure && accepted && !editor.TentativeCompositionActive() {
+			editor.ClearHistory()
+		}
+		next = textStateOf(editor)
+	} else {
+		var err error
+		next, err = active.OnEvent(event)
+		if err != nil {
+			return TextStateSnapshot{}, err
+		}
+	}
+	active.State = next
+	return state.snapshot(next), nil
+}
+
+func (state *workerTextState) copyText() string {
+	if state.active == nil || state.active.CopyText == nil {
+		return ""
+	}
+	return state.active.CopyText()
+}
+
+func (state *workerTextState) paste(value string) bool {
+	if state.active == nil || state.active.Paste == nil {
+		return false
+	}
+	return state.active.Paste(value)
+}
+
+func (state *workerTextState) settle() {
+	editor := state.editor
+	state.editor = nil
+	state.active = nil
+	state.target = gfx.ID{}
+	if editor == nil {
+		return
+	}
+	if editor.TentativeCompositionActive() {
+		phase := text.CompositionCommit
+		if state.terminal {
+			phase = text.CompositionCancel
+		}
+		editor.ApplyComposition(text.CompositionEvent{Phase: phase})
+		if phase == text.CompositionCommit && state.secure {
+			editor.ClearHistory()
+		}
+	}
+	editor.BreakUndoGroup()
+}
+
+func (state *workerTextState) snapshot(value window.TextState) TextStateSnapshot {
+	var owner uint64
+	if value.TentativeComposition && value.CompositionIdentity != (text.CompositionIdentity{}) {
+		owner = state.ownerToken(value.CompositionIdentity)
+	}
+	value.CompositionIdentity = text.CompositionIdentity{}
+	return TextStateSnapshot{State: value, CompositionOwner: owner}
+}
+
+func (state *workerTextState) ownerToken(identity text.CompositionIdentity) uint64 {
+	if token, ok := state.owners[identity]; ok {
+		return token
+	}
+	if state.owners == nil {
+		state.owners = make(map[text.CompositionIdentity]uint64)
+	}
+	state.nextOwner++
+	state.owners[identity] = state.nextOwner
+	return state.nextOwner
+}
+
+func textStateOf(editor *text.Editor) window.TextState {
+	selection := editor.Selection()
+	composition, composing := editor.Composition()
+	return window.TextState{
+		Value:                editor.String(),
+		Selection:            window.TextRange{Start: selection.Start, End: selection.End},
+		SelectionReversed:    selection.Start != selection.End && editor.Caret() == selection.Start,
+		Composition:          window.TextRange{Start: composition.Start, End: composition.End},
+		Composing:            composing,
+		TentativeComposition: editor.TentativeCompositionEnabled(),
+		CompositionIdentity:  editor.TentativeCompositionIdentity(),
 	}
 }

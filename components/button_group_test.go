@@ -103,6 +103,22 @@ func TestButtonGroupEndItemsAreRoundedOnlyOutside(t *testing.T) {
 	}
 }
 
+func TestButtonGroupSquareOutlineKeepsRadiiNonNegative(t *testing.T) {
+	options := [...]ButtonGroupOption{
+		{ID: gfx.Item(61), Label: "Save", Variant: ButtonOutline},
+		{ID: gfx.Item(62), Label: "Preview", Variant: ButtonOutline},
+	}
+	theme := gfx.LightTheme()
+	theme.Metrics.RadiusControl, theme.Metrics.RadiusSurface = 0, 0
+	var canvas gfx.Canvas
+	BeginButtonGroup(&canvas, theme, gfx.Rect{Width: 270}, options[:]).Paint()
+	for _, rectangle := range canvas.Rectangles() {
+		if rectangle.Radius < 0 {
+			t.Fatalf("square button group emitted invalid radius: %+v", rectangle)
+		}
+	}
+}
+
 func TestButtonGroupClickedReportsTheClickedAction(t *testing.T) {
 	var canvas gfx.Canvas
 	canvas.BeginEventPass(gfx.Item(62), gfx.ClickInfo{})

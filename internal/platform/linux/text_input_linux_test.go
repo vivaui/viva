@@ -56,6 +56,82 @@ func TestLinuxTextEventCarriesNativeStateThroughApplicationRedraw(t *testing.T) 
 	}
 }
 
+func TestLinuxCutPreflightRejectsReplacedPolicyWithSameText(t *testing.T) {
+	previousHooks := shellHooks.Load()
+	t.Cleanup(func() { shellHooks.Store(previousHooks) })
+	clipboard := "sentinel"
+	shellHooks.Store(&desktopHooks{setClipboardText: func(value string) error {
+		clipboard = value
+		return nil
+	}})
+	selected := platform.TextState{Value: "abc", Selection: text.Range{Start: 0, End: 2}}
+	deletions := 0
+	state := &linuxTextInput{
+		enabled: true,
+		config:  &platform.Config{DynamicTextInput: true},
+		engine:  fixedAdvanceEngine{},
+		state:   selected,
+		input: platform.TextInput{
+			Target: gfx.Item(1), Width: 100, Height: 24, FontSize: 14, State: selected,
+			OnEvent: func(platform.TextEvent) (platform.TextState, error) {
+				deletions++
+				return selected, nil
+			},
+		},
+	}
+	state.input.CanCut = func() bool {
+		replacement := state.input
+		replacement.CanCut = func() bool { return false }
+		if _, err := state.applyUpdate(platform.TextInputUpdate{Changed: true, Input: &replacement}); err != nil {
+			t.Fatal(err)
+		}
+		return true
+	}
+	_, handled, err := state.key(platform.KeyEvent{Modifiers: input.ModifierControl, Text: "x"})
+	if err != nil || !handled || clipboard != "sentinel" || deletions != 0 {
+		t.Fatalf("replaced Cut policy: handled=%t err=%v clipboard=%q deletions=%d", handled, err, clipboard, deletions)
+	}
+}
+
+func TestLinuxCutCopyTextRejectsReplacedOwnerBeforeClipboardWrite(t *testing.T) {
+	previousHooks := shellHooks.Load()
+	t.Cleanup(func() { shellHooks.Store(previousHooks) })
+	clipboard := "sentinel"
+	shellHooks.Store(&desktopHooks{setClipboardText: func(value string) error {
+		clipboard = value
+		return nil
+	}})
+	selected := platform.TextState{Value: "abc", Selection: text.Range{Start: 0, End: 2}}
+	deletions := 0
+	state := &linuxTextInput{
+		enabled: true,
+		config:  &platform.Config{DynamicTextInput: true},
+		engine:  fixedAdvanceEngine{},
+		state:   selected,
+		input: platform.TextInput{
+			Target: gfx.Item(1), Width: 100, Height: 24, FontSize: 14, State: selected,
+			CopyOverride: true,
+			CanCut:       func() bool { return true },
+			OnEvent: func(platform.TextEvent) (platform.TextState, error) {
+				deletions++
+				return selected, nil
+			},
+		},
+	}
+	state.input.CopyText = func() string {
+		replacement := state.input
+		replacement.Target = gfx.Item(2)
+		if _, err := state.applyUpdate(platform.TextInputUpdate{Changed: true, Input: &replacement}); err != nil {
+			t.Fatal(err)
+		}
+		return "ab"
+	}
+	_, handled, err := state.key(platform.KeyEvent{Modifiers: input.ModifierControl, Text: "x"})
+	if err != nil || !handled || clipboard != "sentinel" || deletions != 0 {
+		t.Fatalf("replaced Cut owner: handled=%t err=%v clipboard=%q deletions=%d", handled, err, clipboard, deletions)
+	}
+}
+
 func TestLinuxSelfPaintingInputHidesSelectionAndCaretButKeepsComposition(t *testing.T) {
 	state := &linuxTextInput{
 		config: &platform.Config{DynamicTextInput: true},
@@ -217,6 +293,33 @@ func TestLinuxTextPointerPlacesCaretAtNearestCharacter(t *testing.T) {
 	}
 	if _, handled, err = state.pointer(platform.PointerEvent{Kind: platform.PointerDown, Button: gfx.PointerButtonPrimary, X: 111, Y: 35}); err != nil || handled {
 		t.Fatalf("outside pointer handled=%v err=%v", handled, err)
+	}
+}
+
+func TestLinuxSelfPaintedFieldLeavesPointerPlacementToTheApplication(t *testing.T) {
+	state, editor := newEditableLinuxInput(t, "host-name 副本", 160)
+	state.input.PointerPlacement = true
+	before := editor.Selection()
+	if _, handled, err := state.pointer(platform.PointerEvent{
+		Kind: platform.PointerDown, Button: gfx.PointerButtonPrimary, X: 80, Y: 20,
+	}); err != nil || handled {
+		t.Fatalf("pointer handled=%v err=%v, want the application to place the caret", handled, err)
+	}
+	if got := editor.Selection(); got != before {
+		t.Fatalf("native pointer changed selection to %+v, want application ownership", got)
+	}
+}
+
+func TestLinuxPointerPlacementChangeStartsANewTextSession(t *testing.T) {
+	previous := platform.TextInput{
+		Target: gfx.Item(1), Width: 120, Height: 28, FontSize: 16,
+		State:   platform.TextState{Value: "host-name", Selection: text.Range{Start: 9, End: 9}},
+		OnEvent: func(platform.TextEvent) (platform.TextState, error) { return platform.TextState{}, nil },
+	}
+	next := previous
+	next.PointerPlacement = true
+	if sameLinuxTextSession(previous, next) {
+		t.Fatal("a field that changed pointer placement kept its native text session")
 	}
 }
 

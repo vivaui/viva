@@ -86,7 +86,7 @@ func (m Metrics) TextInsetX() float32 { return max(m.PadControlX-1, 0) }
 func DefaultMetrics() Metrics {
 	return Metrics{
 		ControlHeight: 32,
-		RadiusControl: 7.5,
+		RadiusControl: 6,
 		RadiusSurface: 11,
 		FontSizeS:     12,
 		FontSizeM:     14,
@@ -103,13 +103,13 @@ func (m Metrics) WithDensity(density Density) Metrics {
 	switch density {
 	case DensityCompact:
 		preset = Metrics{
-			ControlHeight: 26, RadiusControl: 5.5, RadiusSurface: 9,
+			ControlHeight: 26, RadiusControl: 4.5, RadiusSurface: 9,
 			FontSizeS: 11, FontSizeM: 13, FontSizeL: 22,
 			PadControlX: 10, PadSurface: 14, GapItem: 6,
 		}
 	case DensityLarge:
 		preset = Metrics{
-			ControlHeight: 40, RadiusControl: 9, RadiusSurface: 13,
+			ControlHeight: 40, RadiusControl: 7, RadiusSurface: 13,
 			FontSizeS: 14, FontSizeM: 16, FontSizeL: 30,
 			PadControlX: 18, PadSurface: 24, GapItem: 10,
 		}
