@@ -165,6 +165,13 @@ type runState struct {
 	minimizeHandler   platform.MinimizeHandler
 	visibilityHandler platform.VisibilityHandler
 	fullscreenHandler func(bool)
+	windowBorderColor func() platform.Color
+	windowClearColor  platform.Color
+	lastBorderColor   platform.Color
+	borderColorSet    bool
+	borderVisible     bool
+	customTitlebar    bool
+	fullscreen        bool
 	onReopen          func()
 	onActivate        func()
 	keyHandler        KeyHandler
@@ -410,7 +417,9 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 	}
 
 	state := &runState{application: application, onClosed: config.OnClosed, waker: config.Waker, closeHandler: config.OnCloseRequest, pressAt: config.PressAt,
-		frameHandler: config.OnFrameChange, minimizeHandler: config.OnMinimize, visibilityHandler: config.OnVisibility, fullscreenHandler: config.OnFullscreen, onReopen: config.OnReopen, onActivate: config.OnActivate}
+		frameHandler: config.OnFrameChange, minimizeHandler: config.OnMinimize, visibilityHandler: config.OnVisibility, fullscreenHandler: config.OnFullscreen,
+		windowBorderColor: config.WindowBorderColor, windowClearColor: config.ClearColor, customTitlebar: config.WindowMode == platform.WindowCustomTitlebar,
+		onReopen: config.OnReopen, onActivate: config.OnActivate}
 	state.pointerHandler = config.OnPointer
 	state.takeTextMenu = config.TakeTextMenu
 	state.resizeHandler = config.OnResize
@@ -529,6 +538,11 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 	}
 	state.window = &nativeWindow{token: token, mode: config.WindowMode}
 	if view := C.viva_application_window_view(token); view != nil {
+		if err := state.presentWindowBorderColor(view); err != nil {
+			C.viva_application_close_window(token)
+			state.closed = true
+			return nil, err
+		}
 		var logicalWidth, logicalHeight, viewScale C.double
 		if C.viva_view_cpu_geometry(view, &logicalWidth, &logicalHeight, &viewScale) == 1 {
 			// The window has no Metal device and is drawn by the CPU renderer.

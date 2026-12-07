@@ -64,14 +64,13 @@ type Config struct {
 	// adapter could not composite the window (no compositing manager, or a
 	// window kind that has no alpha surface).
 	OnTransparentChange func(active bool)
-	// WindowBorderColor, when set, is read on the window thread with every
-	// frame and names the color of the border the desktop draws around a
-	// custom-titlebar window. Windows 11 composites that border against what
-	// is behind the window rather than against the window's own pixels, so
-	// the background shows through it; a color that matches the window's own
-	// edge makes the border continuous instead. Nil, or a color that is not
-	// opaque, leaves the system's border. Adapters without such a border
-	// ignore it.
+	// WindowBorderColor is read on the window thread with every frame and names
+	// the color of the border around a custom-titlebar window. Windows 11 uses
+	// its system border, which composites against what is behind the window;
+	// macOS draws a one-point border just inside the content edge. A color that
+	// matches the window's own edge makes either border continuous. Nil uses
+	// ClearColor. A non-opaque color leaves the Windows system border and draws
+	// no macOS border. Adapters without a border ignore it.
 	WindowBorderColor func() Color
 	WindowMaterials
 	Rectangles    []render.Rectangle
