@@ -483,3 +483,58 @@ func TestReplayKeepsAPositionDependentCursorPicture(t *testing.T) {
 	}
 	t.Fatal("the replayed hit is gone")
 }
+
+// A replayed hit keeps its own text geometry and pointer picture when what it
+// replays did not start the paint: Hit.Text and Hit.CursorImageAt index the
+// whole paint's lists, so a copy moves them by where the span began there and
+// where it lands now, not by where it lands alone.
+func TestReplayKeepsTheTextOfAHitAfterOthers(t *testing.T) {
+	picture, err := NewCursorImage(1, 1, 0, 0, 1, []byte{0, 0, 0, 255})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := NewCursorImage(1, 1, 0, 0, 1, []byte{255, 255, 255, 255})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := func(c *Canvas) { // a field with text geometry and a pointer picture of its own
+		c.HitWithOptions(Item(9), Rect{Width: 10, Height: 10}, "before", HitOptions{
+			TextBounds: Rect{X: 1, Width: 1, Height: 1}, TextSize: 11,
+			Cursor: PointerCursorImage, CursorImageAt: func(Point) *CursorImage { return other },
+		})
+	}
+	var canvas Canvas
+	canvas.KeepPrevious(true)
+	var span Span
+	paintPage(&canvas, 0, func(c *Canvas) {
+		before(c)
+		from := c.Mark()
+		c.HitWithOptions(Item(1), Rect{X: 20, Width: 10, Height: 10}, "field", HitOptions{
+			TextBounds: Rect{X: 22, Width: 5, Height: 5}, TextSize: 13,
+			Cursor: PointerCursorImage, CursorImageAt: func(Point) *CursorImage { return picture },
+		})
+		span = c.SpanSince(from)
+	})
+	paintPage(&canvas, 0, func(c *Canvas) {
+		before(c)
+		before(c) // the copy lands later than it was painted
+		if _, ok := c.Replay(span); !ok {
+			t.Fatal("the hit could not be replayed")
+		}
+	})
+	for index := range canvas.Hits() {
+		hit := &canvas.Hits()[index]
+		if hit.ID != Item(1) {
+			continue
+		}
+		text, ok := canvas.HitText(hit)
+		if !ok || text.Size != 13 || text.Bounds.X != 22 {
+			t.Fatalf("the replayed hit's text = %+v (%v), want the one it declared", text, ok)
+		}
+		if imageAt := canvas.CursorImageAt(hit); imageAt == nil || imageAt(Point{}) != picture {
+			t.Fatal("the replayed hit's pointer picture is not the one it declared")
+		}
+		return
+	}
+	t.Fatal("the replayed hit is missing")
+}

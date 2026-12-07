@@ -137,12 +137,15 @@ func (canvas *Canvas) ReplayAt(span Span, dx, dy float32) (Span, bool) {
 	}
 	hitBase := len(canvas.hits)
 	canvas.hits = append(canvas.hits, old.hits[f.hits:t.hits]...)
+	// Text and CursorImageAt index the whole paint's lists, counted from one:
+	// a copy moves them from where the span began then to where it lands now.
+	textShift, cursorShift := textBase-int32(f.hitTexts), cursorBase-int32(f.cursorImageAts)
 	for index := hitBase; index < len(canvas.hits); index++ {
 		if canvas.hits[index].Text != 0 {
-			canvas.hits[index].Text += textBase
+			canvas.hits[index].Text += textShift
 		}
 		if canvas.hits[index].CursorImageAt != 0 {
-			canvas.hits[index].CursorImageAt += cursorBase
+			canvas.hits[index].CursorImageAt += cursorShift
 		}
 	}
 	canvas.nativeViews = append(canvas.nativeViews, old.nativeViews[f.nativeViews:t.nativeViews]...)
