@@ -5,6 +5,10 @@
 // installs a Backend with Use before running an application; controls, layout
 // and application code keep using the normal Viva packages.
 //
+// Experimental: this package and its subpackages track Viva's internal
+// platform, scene, render and input contracts and carry no backwards
+// compatibility promise between releases.
+//
 // Ordinary applications that do not import package host link none of it.
 package host
 
@@ -132,9 +136,12 @@ type Services struct {
 	// NativeTextures reports whether the host's renderer draws shared GPU
 	// textures (gfx.NativeTexture) in Frame.TextLabels. Installing a video
 	// factory through host/media.UseFactory also enables native textures.
-	NativeTextures func() bool
-	Elevated       func() bool
-	StartElevated  func(executable string, args []string) error
+	NativeTextures    func() bool
+	Elevated          func() bool
+	StartElevated     func(executable string, args []string) error
+	LockKeys          func() gfx.LockKeys
+	ProtectUserData   func(data []byte) ([]byte, error)
+	UnprotectUserData func(sealed []byte) ([]byte, error)
 }
 
 // Use selects an external native backend before app.RunCanvas or
@@ -216,6 +223,9 @@ func adaptServices(s Services) hostbridge.Services {
 		TextMenus:                   s.TextMenus,
 		Elevated:                    s.Elevated,
 		StartElevated:               s.StartElevated,
+		LockKeys:                    s.LockKeys,
+		ProtectUserData:             s.ProtectUserData,
+		UnprotectUserData:           s.UnprotectUserData,
 	}
 	if s.Capabilities != nil {
 		out.Capabilities = func() uint64 { return uint64(s.Capabilities()) }
@@ -235,18 +245,20 @@ func adaptServices(s Services) hostbridge.Services {
 	if s.OpenFiles != nil {
 		out.OpenFiles = func(o hostbridge.OpenFileOptions) ([]string, error) {
 			return s.OpenFiles(app.OpenFileOptions{
-				Title:         o.Title,
-				Filters:       toAppFilters(o.Filters),
-				AllowMultiple: o.AllowMultiple,
+				Title:           o.Title,
+				Filters:         toAppFilters(o.Filters),
+				AllowMultiple:   o.AllowMultiple,
+				ShowHiddenFiles: o.ShowHiddenFiles,
 			})
 		}
 	}
 	if s.OpenFilesAsync != nil {
 		out.OpenFilesAsync = func(o hostbridge.OpenFileOptions, done func([]FileRef, error)) error {
 			return s.OpenFilesAsync(app.OpenFileOptions{
-				Title:         o.Title,
-				Filters:       toAppFilters(o.Filters),
-				AllowMultiple: o.AllowMultiple,
+				Title:           o.Title,
+				Filters:         toAppFilters(o.Filters),
+				AllowMultiple:   o.AllowMultiple,
+				ShowHiddenFiles: o.ShowHiddenFiles,
 			}, done)
 		}
 	}
@@ -255,6 +267,7 @@ func adaptServices(s Services) hostbridge.Services {
 			return s.OpenDirectories(app.OpenDirectoryOptions{
 				Title:            o.Title,
 				InitialDirectory: o.InitialDirectory,
+				ShowHiddenFiles:  o.ShowHiddenFiles,
 			}, multiple)
 		}
 	}

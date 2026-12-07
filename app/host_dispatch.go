@@ -268,9 +268,10 @@ func nativeOpenFiles(options OpenFileOptions) ([]string, error) {
 	if b := hostbridge.Selected(); b != nil {
 		if f := b.Services().OpenFiles; f != nil {
 			return f(hostbridge.OpenFileOptions{
-				Title:         options.Title,
-				Filters:       toBridgeFilters(options.Filters),
-				AllowMultiple: options.AllowMultiple,
+				Title:           options.Title,
+				Filters:         toBridgeFilters(options.Filters),
+				AllowMultiple:   options.AllowMultiple,
+				ShowHiddenFiles: options.ShowHiddenFiles,
 			})
 		}
 		return nil, ErrUnsupported
@@ -284,6 +285,7 @@ func nativeOpenDirectories(options OpenDirectoryOptions, multiple bool) ([]strin
 			return f(hostbridge.OpenDirectoryOptions{
 				Title:            options.Title,
 				InitialDirectory: options.InitialDirectory,
+				ShowHiddenFiles:  options.ShowHiddenFiles,
 			}, multiple)
 		}
 		return nil, ErrUnsupported
@@ -650,4 +652,34 @@ func nativeRegisterGlobalShortcut(s GlobalShortcut, pressed func()) (func(), err
 		return nil, ErrUnsupported
 	}
 	return defaultNativeRegisterGlobalShortcut(s, pressed)
+}
+
+func nativeLockKeys() gfx.LockKeys {
+	if b := hostbridge.Selected(); b != nil {
+		if f := b.Services().LockKeys; f != nil {
+			return f()
+		}
+		return gfx.LockKeys{}
+	}
+	return defaultNativeLockKeys()
+}
+
+func nativeProtectUserData(data []byte) ([]byte, error) {
+	if b := hostbridge.Selected(); b != nil {
+		if f := b.Services().ProtectUserData; f != nil {
+			return f(data)
+		}
+		return nil, ErrUnsupported
+	}
+	return defaultNativeProtectUserData(data)
+}
+
+func nativeUnprotectUserData(sealed []byte) ([]byte, error) {
+	if b := hostbridge.Selected(); b != nil {
+		if f := b.Services().UnprotectUserData; f != nil {
+			return f(sealed)
+		}
+		return nil, ErrUnsupported
+	}
+	return defaultNativeUnprotectUserData(sealed)
 }

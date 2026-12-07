@@ -18,9 +18,10 @@ func asyncOpenFiles(options OpenFileOptions, done func([]platform.FileRef, error
 	if b := hostbridge.Selected(); b != nil {
 		if f := b.Services().OpenFilesAsync; f != nil {
 			return f(hostbridge.OpenFileOptions{
-				Title:         options.Title,
-				Filters:       toBridgeFilters(options.Filters),
-				AllowMultiple: options.AllowMultiple,
+				Title:           options.Title,
+				Filters:         toBridgeFilters(options.Filters),
+				AllowMultiple:   options.AllowMultiple,
+				ShowHiddenFiles: options.ShowHiddenFiles,
 			}, done)
 		}
 	}

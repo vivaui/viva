@@ -1,4 +1,4 @@
-//go:build darwin && !ios
+//go:build !viva_host && darwin && !ios
 
 package app
 
@@ -7,4 +7,4 @@ import (
 	darwinplatform "github.com/vivaui/viva/internal/platform/darwin"
 )
 
-func nativeLockKeys() gfx.LockKeys { return darwinplatform.LockKeys() }
+func defaultNativeLockKeys() gfx.LockKeys { return darwinplatform.LockKeys() }

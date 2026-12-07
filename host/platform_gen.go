@@ -101,6 +101,7 @@ type (
 	WebViewConfig          = platform.WebViewConfig
 	Window                 = platform.Window
 	WindowActions          = platform.WindowActions
+	WindowAttention        = platform.WindowAttention
 	WindowEdge             = platform.WindowEdge
 	WindowIcon             = platform.WindowIcon
 	WindowIconSetter       = platform.WindowIconSetter
@@ -114,6 +115,7 @@ const (
 	A11yRoleApplication                     = platform.A11yRoleApplication
 	A11yRoleButton                          = platform.A11yRoleButton
 	A11yRoleCheckbox                        = platform.A11yRoleCheckbox
+	A11yRoleColumnHeader                    = platform.A11yRoleColumnHeader
 	A11yRoleCombobox                        = platform.A11yRoleCombobox
 	A11yRoleGrid                            = platform.A11yRoleGrid
 	A11yRoleGridCell                        = platform.A11yRoleGridCell
@@ -156,6 +158,7 @@ const (
 	ChangedInvalid                          = platform.ChangedInvalid
 	ChangedLevel                            = platform.ChangedLevel
 	ChangedLive                             = platform.ChangedLive
+	ChangedMultiSelectable                  = platform.ChangedMultiSelectable
 	ChangedName                             = platform.ChangedName
 	ChangedPassword                         = platform.ChangedPassword
 	ChangedPosition                         = platform.ChangedPosition
@@ -164,6 +167,7 @@ const (
 	ChangedRole                             = platform.ChangedRole
 	ChangedSelected                         = platform.ChangedSelected
 	ChangedSelection                        = platform.ChangedSelection
+	ChangedSort                             = platform.ChangedSort
 	ChangedToggle                           = platform.ChangedToggle
 	ChangedValue                            = platform.ChangedValue
 	DefaultTitlebarHeight                   = platform.DefaultTitlebarHeight
@@ -190,6 +194,7 @@ const (
 	FileDropDrop                            = platform.FileDropDrop
 	FileDropLeave                           = platform.FileDropLeave
 	FileDropOver                            = platform.FileDropOver
+	IdleTrimDelay                           = platform.IdleTrimDelay
 	LabelTextureLimit                       = platform.LabelTextureLimit
 	LabelTexturePixels                      = platform.LabelTexturePixels
 	MacInset                                = platform.MacInset
@@ -319,6 +324,7 @@ var (
 	ErrNoGraphics                       = platform.ErrNoGraphics
 	ErrSecretDenied                     = platform.ErrSecretDenied
 	ErrSecretNotFound                   = platform.ErrSecretNotFound
+	ErrSecretStoreFull                  = platform.ErrSecretStoreFull
 	ErrSecretStoreUnavailable           = platform.ErrSecretStoreUnavailable
 	ErrStatusAreaUnavailable            = platform.ErrStatusAreaUnavailable
 	ErrWebViewUnsupported               = platform.ErrWebViewUnsupported

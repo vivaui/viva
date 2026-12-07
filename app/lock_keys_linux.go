@@ -1,4 +1,4 @@
-//go:build linux && !android
+//go:build !viva_host && linux && !android
 
 package app
 
@@ -7,4 +7,4 @@ import (
 	linuxplatform "github.com/vivaui/viva/internal/platform/linux"
 )
 
-func nativeLockKeys() gfx.LockKeys { return linuxplatform.LockKeys() }
+func defaultNativeLockKeys() gfx.LockKeys { return linuxplatform.LockKeys() }

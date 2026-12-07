@@ -9,14 +9,11 @@ package singleinstance
 import (
 	"errors"
 	"sync"
-
-	"github.com/vivaui/viva/internal/instance"
 )
 
 // Instance is this process's claim to be the one running copy of an
 // application. Close releases it.
 type Instance struct {
-	inner   *instance.Instance
 	closeFn func()
 	once    sync.Once
 }
@@ -28,9 +25,6 @@ func (claim *Instance) Close() {
 		return
 	}
 	claim.once.Do(func() {
-		if claim.inner != nil {
-			claim.inner.Close()
-		}
 		if claim.closeFn != nil {
 			claim.closeFn()
 		}
@@ -81,9 +75,9 @@ func SingleInstanceWithOptions(id string, args []string, onLaunch func(args []st
 		}
 		return &Instance{closeFn: closeFn}, true, nil
 	}
-	inner, primary, err := instance.Claim(id, args, options.AllowForeground, onLaunch)
+	closeFn, primary, err := defaultClaim(id, args, options.AllowForeground, onLaunch)
 	if err != nil || !primary {
 		return nil, false, err
 	}
-	return &Instance{inner: inner}, true, nil
+	return &Instance{closeFn: closeFn}, true, nil
 }

@@ -21,15 +21,17 @@ type FileFilter struct {
 
 // OpenFileOptions mirrors app.OpenFileOptions.
 type OpenFileOptions struct {
-	Title         string
-	Filters       []FileFilter
-	AllowMultiple bool
+	Title           string
+	Filters         []FileFilter
+	AllowMultiple   bool
+	ShowHiddenFiles bool
 }
 
 // OpenDirectoryOptions mirrors app.OpenDirectoryOptions.
 type OpenDirectoryOptions struct {
 	Title            string
 	InitialDirectory string
+	ShowHiddenFiles  bool
 }
 
 // SaveFileOptions mirrors app.SaveFileOptions.
@@ -158,6 +160,9 @@ type Services struct {
 	TextMenus                     func() bool
 	Elevated                      func() bool
 	StartElevated                 func(executable string, args []string) error
+	LockKeys                      func() gfx.LockKeys
+	ProtectUserData               func(data []byte) ([]byte, error)
+	UnprotectUserData             func(sealed []byte) ([]byte, error)
 }
 
 // Backend is the adapted external host installed by host.Use.

@@ -1,7 +1,7 @@
-//go:build !windows && !darwin && !linux && !(js && wasm)
+//go:build viva_host || (!windows && !(darwin && !ios) && !(linux && !android) && !(js && wasm))
 
 package app
 
 import "github.com/vivaui/viva/gfx"
 
-func nativeLockKeys() gfx.LockKeys { return gfx.LockKeys{} }
+func defaultNativeLockKeys() gfx.LockKeys { return gfx.LockKeys{} }

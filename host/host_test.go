@@ -3,6 +3,7 @@
 package host_test
 
 import (
+	"bytes"
 	"errors"
 	"reflect"
 	"testing"
@@ -259,5 +260,58 @@ func TestBackendWindowControlsAndTitlebarInsets(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestExternalBackendLockKeysUserDataAndShowHiddenFiles(t *testing.T) {
+	var sawFileHidden, sawDirHidden bool
+	b := &externalBackend{
+		services: host.Services{
+			LockKeys: func() gfx.LockKeys {
+				return gfx.LockKeys{CapsLock: true, NumLock: true}
+			},
+			ProtectUserData: func(data []byte) ([]byte, error) {
+				out := make([]byte, len(data)+4)
+				copy(out, "seal")
+				copy(out[4:], data)
+				return out, nil
+			},
+			UnprotectUserData: func(sealed []byte) ([]byte, error) {
+				return append([]byte(nil), sealed[4:]...), nil
+			},
+			OpenFiles: func(o app.OpenFileOptions) ([]string, error) {
+				sawFileHidden = o.ShowHiddenFiles
+				return []string{"/tmp/a"}, nil
+			},
+			OpenDirectories: func(o app.OpenDirectoryOptions, multiple bool) ([]string, error) {
+				sawDirHidden = o.ShowHiddenFiles
+				return []string{"/tmp"}, nil
+			},
+		},
+	}
+	if err := host.Use(b); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = host.Use(nil) })
+
+	if got := app.LockKeys(); !got.CapsLock || !got.NumLock || got.ScrollLock {
+		t.Fatalf("LockKeys = %+v, want CapsLock+NumLock", got)
+	}
+	sealed, err := app.ProtectUserData([]byte("secret"))
+	if err != nil {
+		t.Fatalf("ProtectUserData: %v", err)
+	}
+	plain, err := app.UnprotectUserData(sealed)
+	if err != nil || !bytes.Equal(plain, []byte("secret")) {
+		t.Fatalf("UnprotectUserData = (%q, %v), want secret", plain, err)
+	}
+	if _, err := app.OpenFiles(app.OpenFileOptions{ShowHiddenFiles: true}); err != nil {
+		t.Fatalf("OpenFiles: %v", err)
+	}
+	if _, err := app.OpenDirectories(app.OpenDirectoryOptions{ShowHiddenFiles: true}); err != nil {
+		t.Fatalf("OpenDirectories: %v", err)
+	}
+	if !sawFileHidden || !sawDirHidden {
+		t.Fatalf("ShowHiddenFiles forwarding = (files:%v, dirs:%v), want both true", sawFileHidden, sawDirHidden)
 	}
 }

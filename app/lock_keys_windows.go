@@ -1,4 +1,4 @@
-//go:build windows
+//go:build !viva_host && windows
 
 package app
 
@@ -7,4 +7,4 @@ import (
 	windowsplatform "github.com/vivaui/viva/internal/platform/windows"
 )
 
-func nativeLockKeys() gfx.LockKeys { return windowsplatform.LockKeys() }
+func defaultNativeLockKeys() gfx.LockKeys { return windowsplatform.LockKeys() }

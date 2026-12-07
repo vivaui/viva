@@ -93,7 +93,8 @@ the following optional interfaces:
 
 - **Window** (`host`): `WindowSizer`, `WindowMover`, `WindowIconSetter`,
   `WindowFullscreen`, `WindowMonitors`, `WindowTitle`, `WindowAlwaysOnTop`,
-  `WindowDecoration`, `WindowWatermark`, `WindowShortcutCapturer`.
+  `WindowDecoration`, `WindowWatermark`, `WindowShortcutCapturer`,
+  `WindowAttention`.
 - **Application** (`host`): `ApplicationMenuBar`, `ApplicationDragPreview`,
   `ApplicationOpenURL`, `ApplicationOpenFile`, `ApplicationQuitRequest`,
   `ApplicationReopen`.
