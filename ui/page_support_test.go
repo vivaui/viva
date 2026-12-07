@@ -177,6 +177,7 @@ func (m *fleetModel) Frame(f *ui.Frame) {
 }
 
 func BenchmarkFrameFleet(b *testing.B) {
+	ui.InstallPainters()
 	canvas := benchCanvas()
 	canvas.SetTree(&benchTree)
 	m := newFleetModel()
