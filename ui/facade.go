@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/window"
@@ -435,7 +436,17 @@ func MaxLength(n int) Option { return base.MaxLength(n) }
 // ShowCount shows the rune count at the end of a text field; see base.ShowCount.
 func ShowCount() Option { return base.ShowCount() }
 
-func NewPage(config PageConfig) *Page { useTooltip(); return base.NewPage(config) }
+func NewPage(config PageConfig) *Page {
+	useTooltip()
+	onRetry := config.OnRetry
+	config.OnRetry = func() {
+		app.TraceFrameRetry()
+		if onRetry != nil {
+			onRetry()
+		}
+	}
+	return base.NewPage(config)
+}
 
 func Shortcut(c C, modifiers gfx.Modifiers, key string) bool {
 	return base.Shortcut(c, modifiers, key)

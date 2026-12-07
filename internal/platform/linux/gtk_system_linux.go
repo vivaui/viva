@@ -42,58 +42,70 @@ type gtkClipboards struct {
 	selectionGet  func(data uintptr) uintptr
 
 	clipboard, primary uintptr
+	display            uintptr
 	ok                 bool
 }
 
 var clipboards gtkClipboards
 
 func (a *gtkApplication) clipboardAPI() (*gtkClipboards, error) {
-	if clipboards.ok {
-		return &clipboards, nil
-	}
-	g := a.g
 	c := &clipboards
-	for _, name := range []struct {
-		function any
-		symbol   string
-	}{
-		{&c.atomIntern, "gdk_atom_intern"}, {&c.get, "gtk_clipboard_get"}, {&c.waitText, "gtk_clipboard_wait_for_text"},
-		{&c.setText, "gtk_clipboard_set_text"}, {&c.hasImage, "gtk_clipboard_wait_is_image_available"},
-		{&c.waitImage, "gtk_clipboard_wait_for_image"}, {&c.setImage, "gtk_clipboard_set_image"}, {&c.clear, "gtk_clipboard_clear"},
-	} {
-		if !g.lookup(name.function, name.symbol) {
-			return nil, fmt.Errorf("linux: the installed GTK lacks %s", name.symbol)
+	g := a.g
+	if !c.ok {
+		for _, name := range []struct {
+			function any
+			symbol   string
+		}{
+			{&c.atomIntern, "gdk_atom_intern"}, {&c.get, "gtk_clipboard_get"}, {&c.waitText, "gtk_clipboard_wait_for_text"},
+			{&c.setText, "gtk_clipboard_set_text"}, {&c.hasImage, "gtk_clipboard_wait_is_image_available"},
+			{&c.waitImage, "gtk_clipboard_wait_for_image"}, {&c.setImage, "gtk_clipboard_set_image"}, {&c.clear, "gtk_clipboard_clear"},
+		} {
+			if !g.lookup(name.function, name.symbol) {
+				return nil, fmt.Errorf("linux: the installed GTK lacks %s", name.symbol)
+			}
 		}
-	}
-	selection := func(name string) uintptr {
-		text := cString(name)
-		return c.get(c.atomIntern(&text[0], 0))
-	}
-	c.clipboard, c.primary = selection("CLIPBOARD"), selection("PRIMARY")
-	// Copied files are optional too: an older GTK without them still has the rest.
-	if !g.lookup(&c.waitURIs, "gtk_clipboard_wait_for_uris") || !g.lookup(&c.strfreev, "g_strfreev") {
-		c.waitURIs, c.strfreev = nil, nil
-	}
-	if !g.lookup(&c.setURIs, "gtk_clipboard_set_uris") {
-		c.setURIs = nil
-	}
-	// Images need gdk-pixbuf, which GTK links but this program has not opened. Without it text
-	// still works.
-	if library, err := purego.Dlopen("libgdk_pixbuf-2.0.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL); err == nil {
-		g.libraries = append(g.libraries, library)
-		if !g.lookup(&c.saveBuffer, "gdk_pixbuf_save_to_bufferv") {
-			c.saveBuffer = nil
+		// Copied files are optional too: an older GTK without them still has the rest.
+		if !g.lookup(&c.waitURIs, "gtk_clipboard_wait_for_uris") || !g.lookup(&c.strfreev, "g_strfreev") {
+			c.waitURIs, c.strfreev = nil, nil
 		}
+		if !g.lookup(&c.setURIs, "gtk_clipboard_set_uris") {
+			c.setURIs = nil
+		}
+		// Images need gdk-pixbuf, which GTK links but this program has not opened. Without it text
+		// still works.
+		if library, err := purego.Dlopen("libgdk_pixbuf-2.0.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL); err == nil {
+			g.libraries = append(g.libraries, library)
+			if !g.lookup(&c.saveBuffer, "gdk_pixbuf_save_to_bufferv") {
+				c.saveBuffer = nil
+			}
+		}
+		// The rich pair is optional as the file list is: an older GTK without
+		// gtk_clipboard_set_with_data still has plain text.
+		if !g.lookup(&c.setWithData, "gtk_clipboard_set_with_data") ||
+			!g.lookup(&c.selectionData, "gtk_selection_data_get_data") ||
+			!g.lookup(&c.selectionSet, "gtk_selection_data_set") ||
+			!g.lookup(&c.selectionGet, "gtk_selection_data_get_target") {
+			c.setWithData, c.selectionData, c.selectionSet, c.selectionGet = nil, nil, nil, nil
+		}
+		c.ok = true
 	}
-	// The rich pair is optional as the file list is: an older GTK without
-	// gtk_clipboard_set_with_data still has plain text.
-	if !g.lookup(&c.setWithData, "gtk_clipboard_set_with_data") ||
-		!g.lookup(&c.selectionData, "gtk_selection_data_get_data") ||
-		!g.lookup(&c.selectionSet, "gtk_selection_data_set") ||
-		!g.lookup(&c.selectionGet, "gtk_selection_data_get_target") {
-		c.setWithData, c.selectionData, c.selectionSet, c.selectionGet = nil, nil, nil, nil
+
+	if g == nil {
+		return c, nil
 	}
-	c.ok = true
+	display := g.gdkDisplayDefault()
+	if display == 0 {
+		c.clipboard, c.primary, c.display = 0, 0, 0
+		return c, nil
+	}
+	if c.display != display || c.clipboard == 0 || c.primary == 0 {
+		selection := func(name string) uintptr {
+			text := cString(name)
+			return c.get(c.atomIntern(&text[0], 0))
+		}
+		c.clipboard, c.primary = selection("CLIPBOARD"), selection("PRIMARY")
+		c.display = display
+	}
 	return c, nil
 }
 

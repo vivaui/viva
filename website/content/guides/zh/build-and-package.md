@@ -87,6 +87,8 @@ viva build --target web                     # build/web/：程序、加载器、
 
 ## 打包
 
+预发布版可以把 `[app] version` 写成 `1.2.0-rc.1`，也可以用 `viva package --app-version 1.2.0-rc.1` 只覆盖本次打包的元数据。客户端检查更新时使用同一个完整版本，生成更新源时传给 `viva feed -version`。预发布标识由字母、数字和分隔各段的点组成。macOS 和 Windows 的数字版本字段保存基础版本。完整版本分别写在 macOS 的 `VivaUpdateVersion` 和 Windows 的产品版本字符串中。deb 和 rpm 用 `~` 引出后缀，让预发布版排在同号正式版之前。Arch 将 `pkgver` 写为 `1.2.0pre.rc.1`，这样 pacman 会提示升级到同号正式版。归档文件名保留原始版本。
+
 ```sh
 viva package                                    # build/Notes.app
 viva package --format app,zip,dmg

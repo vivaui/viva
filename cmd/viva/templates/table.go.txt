@@ -440,7 +440,9 @@ func (table *Table) paintRow(id gfx.ID, cells []string, state TableRowState, kin
 		remaining -= width
 	}
 	if kind == tableRowBody && !id.IsZero() {
-		table.canvas.HitWithLabel(id, rowBounds, tableRowLabel(cells))
+		// A body row is an item the user chooses, as a native table's row is: it
+		// says whether it is chosen, as its surface shows.
+		table.canvas.HitWithOptions(id, rowBounds, tableRowLabel(cells), gfx.HitOptions{Role: gfx.RoleOption, Selected: state.Selected})
 	}
 	table.y += height
 	if table.y < bottom {

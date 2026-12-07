@@ -2,6 +2,7 @@ package componentdemo
 
 var groupCComponents = []Component{
 	columnResizeComponent,
+	dockComponent,
 	navigationMenuComponent,
 	paginationComponent,
 	popoverComponent,

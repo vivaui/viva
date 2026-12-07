@@ -1,6 +1,7 @@
 // Window fixtures define the pointer callback they need and ignore the other Go callbacks.
 void vivaViewResized(uintptr_t handle, void *view, double width, double height, double scale, int live) {}
 void vivaRedrawRequested(uintptr_t handle, void *view) {}
+void vivaCPUSurfaceLost(uintptr_t handle, void *view) {}
 void vivaKeyEvent(uintptr_t handle, void *view, int key, int modifiers, int repeat, const unsigned char *utf8, size_t utf8Length) {}
 void vivaRawKeyEvent(uintptr_t handle, void *view, int key, int modifiers, int flags, unsigned int code, const unsigned char *utf8, size_t utf8Length, const unsigned char *typed, size_t typedLength) {}
 void vivaWindowActivated(uintptr_t handle) {}

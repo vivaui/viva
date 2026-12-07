@@ -106,7 +106,7 @@ func TestParseRejectsWithTheLineNumber(t *testing.T) {
 		{"bad escape", "[app]\nname = \"a\\qb\"\n", "viva.toml:2: invalid escape character"},
 		// Well-formed TOML with a value viva cannot use: reported by key.
 		{"bad id", "[app]\nid = \"notes\"\n", `viva.toml: [app] id: "notes" is not a reverse-DNS identifier such as dev.example.notes`},
-		{"bad version", "[app]\nversion = \"v1\"\n", `viva.toml: [app] version: "v1" must be one to three dot-separated numbers, such as 1.2.0`},
+		{"bad version", "[app]\nversion = \"v1\"\n", `viva.toml: [app] version: "v1" must be a dotted numeric version or a prerelease such as 1.2.0-rc.1`},
 		{"name with a slash", "[app]\nname = \"a/b\"\n", "viva.toml: [app] name:"},
 		{"executable with a path", "[app]\nexecutable = \"bin/x\"\n", "viva.toml: [app] executable:"},
 		{"bad tag", "[build]\ntags = [\"a b\"]\n", `viva.toml: [build] tags: tag "a b" is not a valid build tag`},

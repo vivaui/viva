@@ -10,6 +10,7 @@
 void vivaTextOverlayChanged(uintptr_t callback_handle, void *view) {}
 void vivaPointerEvent(uintptr_t handle, void *view, int kind, int button, int modifiers, int clickCount, double x, double y, double screenX, double screenY) {}
 void vivaRedrawRequested(uintptr_t handle, void *view) {}
+void vivaCPUSurfaceLost(uintptr_t handle, void *view) {}
 void vivaKeyEvent(uintptr_t handle, void *view, int key, int modifiers, int repeat, const unsigned char *utf8, size_t utf8Length) {}
 void vivaRawKeyEvent(uintptr_t handle, void *view, int key, int modifiers, int flags, unsigned int code, const unsigned char *utf8, size_t utf8Length, const unsigned char *typed, size_t typedLength) {}
 void vivaWindowActivated(uintptr_t handle) {}
@@ -54,6 +55,19 @@ void vivaViewResized(uintptr_t handle, void *view, double width, double height, 
     resize_width = width;
     resize_height = height;
     resize_scale = scale;
+}
+
+static void deliverQueuedResize(VivaMetalView *view) {
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2.0];
+    NSEvent *event = [[NSApplication sharedApplication]
+        nextEventMatchingMask:NSEventMaskApplicationDefined
+                    untilDate:deadline
+                       inMode:NSDefaultRunLoopMode
+                      dequeue:YES];
+    assert(event != nil);
+    assert(event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_RESIZE_EVENT);
+    assert(event.data1 == 42);
+    [view reportPendingResize];
 }
 
 static VivaMetalView *metalView(NSRect frame, id<MTLDevice> device) {
@@ -116,6 +130,7 @@ int main(void) {
         // A resize carries the display scale with the new size, so cells and
         // icons are rounded for the display they land on.
         [view setFrameSize:NSMakeSize(400, 300)];
+        deliverQueuedResize(view);
         assert(resize_events == 2);
         assert(fabs(resize_width - 400) < 0.5 && fabs(resize_height - 300) < 0.5);
         assert(fabs(resize_scale - expected) < 0.001);

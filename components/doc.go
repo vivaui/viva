@@ -217,6 +217,10 @@
 //     ratio inside bounds.
 //   - Resizable: `BeginResizable` paints a two-panel split with a draggable
 //     handle.
+//   - Dock: `Dock` fits side and bottom panels around a content area, shrinking
+//     or dropping lower-priority panels when space is short; `DockDropAt`
+//     chooses a drop edge and `DockPreview` computes its preview area. These
+//     functions lay out rectangles only; the caller owns painting and input.
 //   - Column resize: `BeginColumnResize` lays out a row of columns and the
 //     draggable dividers between them, mapping a pointer to the new widths or
 //     a double click to the column's content width.

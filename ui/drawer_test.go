@@ -17,9 +17,12 @@ type drawerModel struct {
 	saves, behind  int
 	Name           string
 	inset          gfx.Insets
+	titleLeading   float32
+	titleTrailing  float32
 }
 
 func (m *drawerModel) page(c ui.C) {
+	m.titleLeading, m.titleTrailing = c.TitlebarInsets()
 	if ui.Shortcut(c, ui.Primary, "s") {
 		m.saves++
 	}
@@ -241,7 +244,12 @@ func TestDrawerHeaderKeepsClearOfTheTitlebar(t *testing.T) {
 	if close.Y < strip || name.Y < strip || close.Y > strip+24 {
 		t.Fatalf("close %v and body %v do not start just under the %vpx titlebar strip", close, name, strip)
 	}
-	if err := d.driver.Click(400, strip/2); err != nil {
+	left := max(float32(300), m.titleLeading)
+	right := float32(480) - m.titleTrailing
+	if left >= right {
+		t.Fatalf("no unoccupied titlebar region remains beside the drawer: leading %v, trailing %v", m.titleLeading, m.titleTrailing)
+	}
+	if err := d.driver.Click((left+right)/2, strip/2); err != nil {
 		t.Fatal(err)
 	}
 	if m.open {

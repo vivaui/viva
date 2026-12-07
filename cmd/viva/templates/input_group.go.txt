@@ -398,6 +398,7 @@ func inputGroupPaintControl(canvas *gfx.Canvas, theme gfx.Theme, content gfx.Rec
 			Disabled: snapshot.Disabled, ShowCaret: snapshot.ShowCaret, Caret: snapshot.Caret, Secure: snapshot.Secure,
 			SelectionStart: snapshot.SelectionStart, SelectionEnd: snapshot.SelectionEnd,
 			CompositionStart: snapshot.CompositionStart, CompositionEnd: snapshot.CompositionEnd,
+			Blink: snapshot.Blink,
 		}, focused)
 		return
 	}

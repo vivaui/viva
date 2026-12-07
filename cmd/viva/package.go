@@ -59,7 +59,7 @@ func runPackage(arguments []string, output, errorOutput io.Writer) error {
 	flags := flag.NewFlagSet("package", flag.ContinueOnError)
 	var shared buildFlags
 	shared.register(flags, "darwin")
-	var requested, formatList, program string
+	var requested, formatList, program, appVersion string
 	var makeZip bool
 	var sign signingOptions
 	var extraFiles []string
@@ -67,6 +67,7 @@ func runPackage(arguments []string, output, errorOutput io.Writer) error {
 	flags.StringVar(&requested, "o", "", "where to write: the .app for darwin, the output directory otherwise; default is [build] out")
 	flags.StringVar(&requested, "out", "", "same as -o")
 	flags.StringVar(&formatList, "format", "", "comma-separated formats: darwin app, zip, dmg; windows nsis, zip; linux tar.gz, deb, pkgbuild, rpm")
+	flags.StringVar(&appVersion, "app-version", "", "override the application version for this package")
 	flags.StringVar(&program, "program", "", "package this already built executable instead of building one (it must be for --target and --arch)")
 	flags.StringVar(&pkgbuildURL, "pkgbuild-url", "", "linux pkgbuild: where makepkg downloads the tar.gz from (default: beside the PKGBUILD)")
 	flags.BoolVar(&makeZip, "zip", false, "same as adding zip to --format")
@@ -105,6 +106,12 @@ func runPackage(arguments []string, output, errorOutput io.Writer) error {
 	plan, err := newPlan(shared, "")
 	if err != nil {
 		return err
+	}
+	if appVersion != "" {
+		if err := manifest.ValidateAppVersion(appVersion); err != nil {
+			return err
+		}
+		plan.manifest.App.Version = appVersion
 	}
 	if err := plan.manifest.RequirePackaging(); err != nil {
 		return err
