@@ -94,7 +94,9 @@ func (p *Page) paintKept(Surface *gfx.Canvas, bounds Rect) bool {
 	start := Surface.Mark()
 	p.retry = false
 	f.Surface = Surface
+	f.reusing = true
 	f.paint()
+	f.reusing = false
 	if p.retry {
 		p.retry = false
 		if Surface.Rewind(start) {

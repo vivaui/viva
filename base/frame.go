@@ -283,6 +283,7 @@ type Frame struct {
 	memoDepth                       int                // how many Memos of a page are recording what is declared now
 	cull                            []cullBox          // where each element may paint and whether it must be painted (cull.go)
 	noCull                          int32              // how many open elements paint everything inside them (a Memo recording or copying)
+	reusing                         bool               // the paint is a paint of the last declaration again (reuse.go)
 	page                            *Page              // the page declaring this frame; nil for a frame of the application's
 	tooltips                        bool               // an element was given a Tooltip: End paints the one the pointer rests on
 	tooltip                         any                // the tooltip state the layer above owns: see tooltipOf
@@ -486,7 +487,11 @@ func (f *Frame) paint() {
 		f.ellipsis = ellipsisState{}
 		f.setEllipsis(ellipsisState{on: f.page.config.EllipsisTooltips})
 	}
-	f.prepareCull()
+	if !f.reusing {
+		// A paint of the same declaration has the same elements and layout, and so
+		// the same reach and the same elements to keep (cull.go).
+		f.prepareCull()
+	}
 	f.PaintChild(0)
 	f.raiseOverNativeViews()
 	if f.popupLayer != 0 {

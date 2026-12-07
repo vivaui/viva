@@ -59,6 +59,18 @@ func (m *reuseModel) view(c ui.C) {
 				ui.Text(c, "Opens the guide")
 			}
 		})
+		ui.Row(c).Gap(8).Children(func() {
+			// A card whose inside follows the card's hover, and a box that fades
+			// with its own: what is inside them changes with a hover of its parent.
+			card := ui.Row(c).Pad(4).Hit(gfx.Item(7001), "Card")
+			card.Children(func() {
+				ui.Row(c).Size(24, 16).Background(gfx.RGB(220, 220, 220)).StateFrom(card).
+					Hover(ui.Look{}.Background(gfx.RGB(40, 90, 200)))
+			})
+			ui.Row(c).Pad(4).Hit(gfx.Item(7002), "Fade").Hover(ui.Look{}.Opacity(0.4)).Children(func() {
+				ui.Text(c, "faded")
+			})
+		})
 		ui.RadioGroup(c).Children(func() {
 			ui.Radio(c, &m.radio, 0, "First")
 			ui.Radio(c, &m.radio, 1, "Second")
@@ -176,7 +188,7 @@ func runReuseScript(t *testing.T, readsHover, noPad bool) ([]shown, []string, in
 		}
 	}
 	record("open")
-	for _, label := range []string{"Add", "Check", "Switch", "Pad", "Help", "Pad", "First", "Second", "General", "Advanced", "More", "Info", "Open", "Search"} {
+	for _, label := range []string{"Add", "Check", "Card", "Fade", "Card", "Switch", "Pad", "Help", "Pad", "First", "Second", "General", "Advanced", "More", "Info", "Open", "Search"} {
 		hover(label)
 	}
 	click("Check")
@@ -274,7 +286,7 @@ func compareReuse(t *testing.T, readsHover, noPad bool) int {
 // hear the pointer and so hides what the page alone asks of the canvas.
 func TestReusedDeclarationShowsWhatDeclaringShows(t *testing.T) {
 	for _, noPad := range []bool{false, true} {
-		if count := compareReuse(t, false, noPad); count == 0 {
+		if paints := compareReuse(t, false, noPad); paints == 0 {
 			t.Fatalf("no paint reused the page's declaration (no pad: %v): the comparison proves nothing", noPad)
 		}
 	}
