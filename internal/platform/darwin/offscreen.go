@@ -67,15 +67,12 @@ func (offscreen *Offscreen) Set(rectangles []render.Rectangle, labels []TextLabe
 	}
 
 	if len(labels) > 0 {
-		memory, strings, count, err := makeNativeTextLabels(labels)
+		staging, err := makeNativeTextLabels(labels)
 		if err != nil {
 			return err
 		}
-		status := C.viva_offscreen_set_labels(offscreen.handle, (*C.viva_text_label)(memory), C.size_t(count))
-		C.free(memory)
-		for _, value := range strings {
-			C.free(value)
-		}
+		status := C.viva_offscreen_set_labels(offscreen.handle, staging.labels(), C.size_t(staging.count))
+		staging.free()
 		if status != 0 {
 			return fmt.Errorf("darwin: offscreen label rasterization failed")
 		}
