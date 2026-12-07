@@ -865,10 +865,22 @@ type Waker struct {
 	// dropped a post without redrawing must not silence every wake after it.
 	posted   bool
 	postedAt time.Time
+	// retry sends a posted wake again when no redraw begins within postedStale.
+	// An adapter may take the post and never deliver it, and the wake it carried
+	// is then lost until another wake happens to come; the last wake of a quiet
+	// window has no other. retries bounds the attempts, so a window that cannot
+	// process events holds no endless timer.
+	retry   *time.Timer
+	retries int
 }
 
 // postedStale is how long a posted wake is trusted to be on its way.
 const postedStale = 250 * time.Millisecond
+
+// postRetryLimit bounds the times one posted wake is sent again: an adapter
+// that drops every post must not keep a timer running for the life of the
+// window.
+const postRetryLimit = 4
 
 // Bind installs the adapter's post primitive.
 func (waker *Waker) Bind(wake func()) {
@@ -884,6 +896,7 @@ func (waker *Waker) Unbind() {
 	waker.posted = false
 	waker.reasons = 0
 	waker.dropHeld()
+	waker.stopRetry()
 	waker.mu.Unlock()
 }
 
@@ -907,6 +920,7 @@ func (waker *Waker) Redrawing() frametrace.Reason {
 		waker.last = time.Now()
 		waker.posted = false
 		waker.dropHeld()
+		waker.stopRetry()
 	}
 	waker.mu.Unlock()
 	return reasons
@@ -967,8 +981,49 @@ func (waker *Waker) WakeFor(reason frametrace.Reason) {
 
 // post hands a wake to the adapter; the lock is held.
 func (waker *Waker) post(now time.Time) {
+	waker.retries = 0
+	waker.handToAdapter(now)
+}
+
+// handToAdapter gives the adapter one post and arranges its retry; the lock is
+// held.
+func (waker *Waker) handToAdapter(now time.Time) {
 	waker.posted, waker.postedAt = true, now
+	waker.armRetry()
 	waker.wake()
+}
+
+// stopRetry forgets a pending retry; the lock is held.
+func (waker *Waker) stopRetry() {
+	if waker.retry != nil {
+		waker.retry.Stop()
+	}
+}
+
+// armRetry asks for the posted wake to be sent again if no redraw begins; the
+// lock is held.
+func (waker *Waker) armRetry() {
+	if waker.retry == nil {
+		waker.retry = time.AfterFunc(postedStale, waker.retryPost)
+		return
+	}
+	waker.retry.Reset(postedStale)
+}
+
+// retryPost sends a posted wake again when the adapter took it but no redraw
+// began within postedStale: the event was dropped, and nothing else may ask for
+// the frame it carried.
+func (waker *Waker) retryPost() {
+	waker.mu.Lock()
+	defer waker.mu.Unlock()
+	if !waker.posted || waker.wake == nil {
+		return
+	}
+	if waker.retries >= postRetryLimit {
+		return
+	}
+	waker.retries++
+	waker.handToAdapter(time.Now())
 }
 
 // release posts the held wake when the grid reaches it, unless that wake was dropped meanwhile.
