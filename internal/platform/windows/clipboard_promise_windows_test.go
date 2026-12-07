@@ -282,10 +282,10 @@ func TestClipboardFilePromisesKeepTheWindowResponsiveDuringASlowRead(t *testing.
 }
 
 type blockingPromiseReader struct {
-	reading chan struct{}
-	allow   chan struct{}
-	body    string
-	offset  int
+	reading  chan struct{}
+	allow    chan struct{}
+	body     string
+	offset   int
 	notified bool
 }
 

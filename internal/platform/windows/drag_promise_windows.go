@@ -258,12 +258,25 @@ type promiseStream struct {
 	owner *fileDataObject
 	item  promiseItem
 	mu    sync.Mutex
-	// reader is the content, opened on the first Read.
-	reader  io.ReadCloser
-	buf     []byte
+	// started, failed and offset describe the content the worker has produced
+	// so far; mu guards them against Seek and Release.
 	started bool
 	failed  bool
 	offset  uint64
+	// worker, ready and the two channels exist from the first Read until the
+	// stream is released. Blocking open and Read calls run on the worker so
+	// the apartment thread can keep answering sent messages; one worker and
+	// one auto-reset event serve every Read of the stream.
+	worker   bool
+	ready    uintptr
+	requests chan []byte
+	outcomes chan readOutcome
+}
+
+// readOutcome is what one worker pass produced.
+type readOutcome struct {
+	read   int
+	failed bool
 }
 
 var (
@@ -359,12 +372,12 @@ func streamRelease(this uintptr) uintptr {
 	}
 	stream.refs--
 	if stream.refs == 0 {
-		stream.mu.Lock()
-		if stream.reader != nil {
-			stream.reader.Close()
-			stream.reader = nil
+		if stream.worker {
+			// The worker closes the content as it exits; the event is ours.
+			close(stream.requests)
+			closeHandle.Call(stream.ready)
+			stream.worker = false
 		}
-		stream.mu.Unlock()
 		unpinPromiseStream(stream)
 		stream.owner.releaseApartment()
 	}
@@ -375,104 +388,46 @@ func streamRelease(this uintptr) uintptr {
 // short read is S_FALSE, which is how an IStream says the file ended. An error
 // with nothing read is STG_E_READFAULT, which the shell shows as a failed copy.
 //
-// Blocking open/Read calls run on a goroutine while this COM apartment thread
-// waits with MsgWaitForMultipleObjects(QS_SENDMESSAGE), so cross-thread sent
-// messages such as WM_DESTROYCLIPBOARD (when another copy replaces the
+// Blocking open/Read calls run on the stream's worker while this COM apartment
+// thread waits with MsgWaitForMultipleObjects(QS_SENDMESSAGE), so cross-thread
+// sent messages such as WM_DESTROYCLIPBOARD (when another copy replaces the
 // clipboard during a slow paste) are delivered immediately instead of blocking
-// the caller behind remote I/O.
+// the caller behind remote I/O. The wait never gives up before the worker is
+// done, so the worker may fill the caller's buffer directly.
 func streamRead(this, pv, cb, pcbRead uintptr) uintptr {
 	stream := streamOf(this)
 	want := int(uint32(cb))
 	stream.mu.Lock()
-	if stream.failed {
-		stream.mu.Unlock()
+	failed := stream.failed
+	stream.mu.Unlock()
+	if failed || !stream.startWorker() {
 		setUint32(pcbRead, 0)
 		return stgEReadFault
 	}
-	started := stream.started
-	reader := stream.reader
+
 	var buf []byte
 	if want > 0 && pv != 0 {
-		if cap(stream.buf) < want {
-			stream.buf = make([]byte, want)
-		}
-		buf = stream.buf[:want]
+		buf = unsafe.Slice((*byte)(pointer(pv)), want)
 	}
-	stream.mu.Unlock()
-
-	type readOutcome struct {
-		reader  io.ReadCloser
-		started bool
-		read    int
-		failed  bool
+	stream.requests <- buf
+	for {
+		res, _, _ := msgWaitForMultipleObjects.Call(1, uintptr(unsafe.Pointer(&stream.ready)), 0, waitInfinite, qsSendMessage)
+		if res == waitObject0+1 {
+			var msg message
+			peekClipboardMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, pmNoRemove)
+			continue
+		}
+		break
 	}
-	done := make(chan readOutcome, 1)
-	ready, _, _ := createEvent.Call(0, 1, 0, 0)
-	if ready != 0 {
-		defer closeHandle.Call(ready)
-	}
-	go func() {
-		out := readOutcome{reader: reader, started: started}
-		if !out.started {
-			opened, err := stream.item.open()
-			if err != nil {
-				out.failed = true
-				done <- out
-				if ready != 0 {
-					setEvent.Call(ready)
-				}
-				return
-			}
-			out.reader, out.started = opened, true
-		}
-		if len(buf) > 0 {
-			for out.read < len(buf) {
-				n, err := out.reader.Read(buf[out.read:])
-				out.read += n
-				if err != nil {
-					if err != io.EOF {
-						out.failed = true
-					}
-					break
-				}
-				if n == 0 {
-					break
-				}
-			}
-		}
-		done <- out
-		if ready != 0 {
-			setEvent.Call(ready)
-		}
-	}()
-
-	if ready != 0 {
-		for {
-			res, _, _ := msgWaitForMultipleObjects.Call(1, uintptr(unsafe.Pointer(&ready)), 0, waitInfinite, qsSendMessage)
-			if res == waitObject0 {
-				break
-			}
-			if res == waitObject0+1 {
-				var msg message
-				peekClipboardMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, pmNoRemove)
-				continue
-			}
-			break
-		}
-	}
-	out := <-done
+	out := <-stream.outcomes
 
 	stream.mu.Lock()
-	stream.reader = out.reader
-	stream.started = out.started
+	stream.started = true
 	if out.failed {
 		stream.failed = true
 	}
-	if out.read > 0 && pv != 0 {
-		copy(unsafe.Slice((*byte)(pointer(pv)), out.read), buf[:out.read])
-	}
 	stream.offset += uint64(out.read)
-	failed := stream.failed
+	failed = stream.failed
 	stream.mu.Unlock()
 
 	setUint32(pcbRead, uint32(out.read))
@@ -483,6 +438,65 @@ func streamRead(this, pv, cb, pcbRead uintptr) uintptr {
 		return sFalse
 	}
 	return sOK
+}
+
+// startWorker creates the stream's worker and event on first use. It reports
+// false when the event cannot be created, which fails the read instead of
+// waiting without pumping messages.
+func (stream *promiseStream) startWorker() bool {
+	if stream.worker {
+		return true
+	}
+	ready, _, _ := createEvent.Call(0, 0, 0, 0)
+	if ready == 0 {
+		return false
+	}
+	stream.ready = ready
+	stream.requests = make(chan []byte)
+	stream.outcomes = make(chan readOutcome, 1)
+	stream.worker = true
+	go stream.serve(stream.requests, stream.outcomes, ready)
+	return true
+}
+
+// serve opens the content on the first request and fills each request's buffer,
+// then signals the apartment thread. It owns the reader and closes it when the
+// stream is released.
+func (stream *promiseStream) serve(requests <-chan []byte, outcomes chan<- readOutcome, ready uintptr) {
+	var reader io.ReadCloser
+	defer func() {
+		if reader != nil {
+			reader.Close()
+		}
+	}()
+	for buf := range requests {
+		var out readOutcome
+		if reader == nil {
+			opened, err := stream.item.open()
+			if err != nil {
+				out.failed = true
+				outcomes <- out
+				setEvent.Call(ready)
+				continue
+			}
+			reader = opened
+		}
+		for out.read < len(buf) {
+			n, err := reader.Read(buf[out.read:])
+			out.read += n
+			if err != nil {
+				if err != io.EOF {
+					out.failed = true
+				}
+				break
+			}
+			if n == 0 {
+				break
+			}
+		}
+		outcomes <- out
+		setEvent.Call(ready)
+	}
 }
 
 func setUint32(address uintptr, value uint32) {
