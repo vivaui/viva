@@ -112,7 +112,7 @@ func (group ButtonGroup) Paint() ButtonGroupResult {
 	if framed {
 		group.canvas.Elevate(group.bounds, radius, gfx.ShadowXS) // the outline buttons' shadow-xs
 		paintBordered(group.canvas, group.theme, group.bounds, radius, outlineBorder(&group.theme), gfx.Color{})
-		radius--
+		radius = max(radius-1, 0)
 	}
 	for index, option := range group.options {
 		bounds := group.optionBounds(index, float32(count))
