@@ -118,7 +118,43 @@ type Document struct {
 	stack []int // marker indents of the open list levels
 	code  []byte
 	work  int // inline scanning left, see inline.go
+
+	// src is the text the last Parse read, and mark is the parser's state just
+	// before the line that opened the last block of it. A text that begins with
+	// src is parsed from mark: a message that is still arriving costs its last
+	// block, the only one more text can change, and not the whole text again.
+	src    string
+	mark   parseMark
+	parsed bool
 }
+
+// maxMarkDepth is how deep the open list levels may be for a mark to be taken:
+// a mark keeps them, and a list nested deeper than this is not worth keeping.
+const maxMarkDepth = 32
+
+// parseMark is the state of a parse just before one of its lines: where that
+// line starts, how much of each of the document's arrays the lines before it
+// filled and which list levels were open. It is only taken at a line a longer
+// text can be parsed from, so no fenced block is open in the state it holds.
+type parseMark struct {
+	pos    int // where the line starts
+	blocks int
+	spans  int
+	cells  int
+	code   int
+	open   int
+	// hi and end are where the open block's spans and its last line ended when
+	// the mark was taken: the lines after the mark are what grew them.
+	hi  int32
+	end int
+	// levels are the open list levels, which the lines after the mark pop and
+	// push again: what they were at the mark is not what they are at its end.
+	levels [maxMarkDepth]int32
+	depth  int
+}
+
+// Source returns the text the last Parse read, and "" before the first one.
+func (d *Document) Source() string { return d.src }
 
 // Spans returns the inline content of a Paragraph, Heading or Item. It is valid
 // until the next call to Parse.
@@ -150,13 +186,11 @@ const (
 	maxNesting = 6
 )
 
-// Parse replaces the content of d with the blocks of src.
+// Parse replaces the content of d with the blocks of src. When src begins with
+// the text the last Parse read, only the last block of that text is parsed
+// again: more text can extend the block that was open, and it cannot reach the
+// ones before it. The result is what parsing src from nothing gives.
 func (d *Document) Parse(src string) {
-	d.Blocks = d.Blocks[:0]
-	d.spans = d.spans[:0]
-	d.cells = d.cells[:0]
-	d.stack = d.stack[:0]
-
 	var (
 		code       bool // inside a fenced block
 		raw        bool // its text is a slice of src; otherwise it is collected in d.code
@@ -171,6 +205,24 @@ func (d *Document) Parse(src string) {
 		// paragraph or item just before it, with no blank line between. -1 if none.
 		open = -1
 	)
+	mark := parseMark{open: -1}
+	if d.parsed && len(src) >= len(d.src) && src[:len(d.src)] == d.src {
+		mark = d.mark
+	}
+	d.Blocks = d.Blocks[:mark.blocks]
+	d.spans = d.spans[:mark.spans]
+	d.cells = d.cells[:mark.cells]
+	d.stack = d.stack[:0]
+	for _, level := range mark.levels[:mark.depth] {
+		d.stack = append(d.stack, int(level))
+	}
+	d.code = d.code[:mark.code]
+	open = mark.open
+	if open >= 0 {
+		// The block the mark's line continues has grown since: take it back to
+		// what it was when the mark was taken.
+		d.Blocks[open].hi, d.Blocks[open].End = mark.hi, mark.end
+	}
 	finishCode := func() {
 		block := &d.Blocks[len(d.Blocks)-1]
 		if raw {
@@ -180,7 +232,34 @@ func (d *Document) Parse(src string) {
 		}
 		code = false
 	}
-	for pos := 0; pos < len(src); {
+	// pending is the state before the line being parsed. Once that line is
+	// parsed, and at the end of the loop, it becomes one of two marks: blockMark
+	// when the line opened a block, and lineMark when it is a line a longer
+	// text can be parsed from. More text can only reach the last line of the
+	// text and what follows it, so lineMark is the one a text that grew is
+	// parsed from.
+	//
+	// Neither is taken at a line a longer text can reach back from: inside a
+	// fenced block, whose state a mark does not carry; inside a table, whose
+	// columns it does not carry either; or under a line with a pipe in it, which
+	// a separator line appended below turns into the header of a table.
+	var blockMark, lineMark parseMark
+	lineSet := false
+	pending := mark
+	pendingOK := true
+	prevPipe := false
+	commit := func() {
+		if !pendingOK {
+			return
+		}
+		if len(d.Blocks) > pending.blocks {
+			blockMark = pending
+		}
+		lineMark, lineSet = pending, true
+	}
+	tableUntil := 0
+	for pos := mark.pos; pos < len(src); {
+		commit()
 		lineStart := pos
 		end := strings.IndexByte(src[pos:], '\n')
 		if end < 0 {
@@ -192,6 +271,19 @@ func (d *Document) Parse(src string) {
 		}
 		line := strings.TrimSuffix(src[lineStart:end], "\r")
 		lineEnd := lineStart + len(line)
+		pendingOK = !code && lineStart >= tableUntil && !prevPipe && len(d.stack) <= maxMarkDepth
+		if pendingOK {
+			pending = parseMark{
+				pos: lineStart, blocks: len(d.Blocks), spans: len(d.spans), cells: len(d.cells),
+				code: len(d.code), open: open, depth: len(d.stack),
+			}
+			for index, level := range d.stack {
+				pending.levels[index] = int32(level)
+			}
+			if open >= 0 {
+				pending.hi, pending.end = d.Blocks[open].hi, d.Blocks[open].End
+			}
+		}
 
 		if code {
 			body := line
@@ -217,6 +309,7 @@ func (d *Document) Parse(src string) {
 
 		quote, line := stripQuote(line)
 		trimmed, indent := trimIndent(line)
+		prevPipe = strings.IndexByte(trimmed, '|') >= 0
 		if trimmed == "" {
 			open = -1
 			continue
@@ -267,6 +360,7 @@ func (d *Document) Parse(src string) {
 		if pos < len(src) && strings.IndexByte(trimmed, '|') >= 0 {
 			if columns := tableSeparator(src[pos:]); columns > 0 {
 				pos = d.table(trimmed, src, pos, quote, columns)
+				tableUntil = pos
 				// The table ends where its last row does, before that row's break.
 				table := &d.Blocks[len(d.Blocks)-1]
 				table.Start, table.End = lineStart, pos
@@ -304,9 +398,15 @@ func (d *Document) Parse(src string) {
 		d.Blocks = append(d.Blocks, Block{Kind: Paragraph, Level: min(level, maxLevel), Quote: quote, Start: lineStart, End: lineEnd, lo: lo, hi: int32(len(d.spans))})
 		open = len(d.Blocks) - 1
 	}
+	commit()
+	mark = blockMark
+	if lineSet {
+		mark = lineMark
+	}
 	if code {
 		finishCode()
 	}
+	d.src, d.mark, d.parsed = src, mark, true
 }
 
 // stripQuote removes the block quote markers at the start of line and counts them.

@@ -230,6 +230,86 @@ func TestParsingAgainDoesNotAllocate(t *testing.T) {
 	}
 }
 
+// same reports whether two documents hold the same blocks, spans and cells.
+func same(a, b *Document) bool {
+	if len(a.Blocks) != len(b.Blocks) || len(a.spans) != len(b.spans) || len(a.cells) != len(b.cells) {
+		return false
+	}
+	for index := range a.Blocks {
+		if a.Blocks[index] != b.Blocks[index] {
+			return false
+		}
+	}
+	for index := range a.spans {
+		if a.spans[index] != b.spans[index] {
+			return false
+		}
+	}
+	for index := range a.cells {
+		if a.cells[index] != b.cells[index] {
+			return false
+		}
+	}
+	return true
+}
+
+// A text that is still arriving is parsed from the block that was open, and
+// what that gives must be what parsing the text from nothing gives: a streamed
+// answer is read as it grows, one delta at a time.
+func TestATextThatGrowsParsesAsItWouldFromNothing(t *testing.T) {
+	for _, src := range []string{
+		"# T\n- **a** `b` [c](https://d.e)\n> q\n```x\ny\n```\n| a | b |\n|---|---|\n| 1 | 2 |\n中文 **粗**\n",
+		"a paragraph that goes on\nand on\n\n- item\n  - nested\n    continued\n\n```go\nfunc main() {\n\tfmt.Println(\"hi\")\n}\n```\ntail\n",
+		"1. one\n2. two\n\n> quoted\n> > deeper\n\n---\n\n| h |\n|---|\n| a |\n| b |\n",
+		"```\nunclosed code\nstill streaming",
+		"",
+	} {
+		var grown Document
+		for end := 0; end <= len(src); end++ {
+			if !utf8.ValidString(src[:end]) {
+				continue
+			}
+			grown.Parse(src[:end])
+			var fresh Document
+			fresh.Parse(src[:end])
+			if !same(&grown, &fresh) {
+				t.Fatalf("%q at %d bytes:\ngrown %s\nfresh %s", src, end, dump(&grown), dump(&fresh))
+			}
+			// The mark is a place inside the text, and a longer text is parsed
+			// from it: never from before the text or past its end.
+			if grown.mark.pos < 0 || grown.mark.pos > end || grown.mark.blocks > len(grown.Blocks) {
+				t.Fatalf("%q at %d bytes: mark %+v is not a place in the text", src, end, grown.mark)
+			}
+			if end > 0 && grown.mark.pos == 0 && len(grown.Blocks) > 1 {
+				t.Fatalf("%q at %d bytes: no mark was taken inside the text", src, end)
+			}
+		}
+		// A text that is not a longer version of the last one starts over.
+		var fresh Document
+		fresh.Parse("something else entirely")
+		grown.Parse("something else entirely")
+		if !same(&grown, &fresh) {
+			t.Fatalf("%q replaced by other text:\ngrown %s\nfresh %s", src, dump(&grown), dump(&fresh))
+		}
+		grown.Parse(src[:len(src)/2])
+		fresh.Parse(src[:len(src)/2])
+		if !same(&grown, &fresh) {
+			t.Fatalf("%q cut short:\ngrown %s\nfresh %s", src, dump(&grown), dump(&fresh))
+		}
+	}
+}
+
+func BenchmarkParseGrown(b *testing.B) {
+	src := strings.Repeat("## Title\nSome **bold** and `code` with [a link](https://example.com).\n- item *one*\n- item two\n> quote\n", 400)
+	var d Document
+	d.Parse(src)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(src)))
+	for b.Loop() {
+		d.Parse(src + " and one more line of the answer")
+	}
+}
+
 func TestHostileTextCostsLinearTime(t *testing.T) {
 	// Without a budget each of these is quadratic: every opener scans to the
 	// end of the line for a closer that is not there.
@@ -253,6 +333,19 @@ func FuzzParse(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, src string) {
 		var d Document
+		// A text is read as it arrives, one piece at a time: every prefix of it
+		// must parse to what parsing that prefix from nothing gives.
+		for end := 0; end <= len(src); end++ {
+			if !utf8.ValidString(src[:end]) {
+				continue
+			}
+			d.Parse(src[:end])
+			var fresh Document
+			fresh.Parse(src[:end])
+			if !same(&d, &fresh) {
+				t.Fatalf("%q at %d bytes:\ngrown %s\nfresh %s", src, end, dump(&d), dump(&fresh))
+			}
+		}
 		d.Parse(src)
 		last := 0
 		for index := range d.Blocks {
