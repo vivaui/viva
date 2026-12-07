@@ -44,6 +44,7 @@ func (canvas *Canvas) StateOf(id ID) State {
 	if canvas == nil || id.IsZero() {
 		return State{}
 	}
+	canvas.noteVolatile() // the hover is part of the answer
 	return State{
 		Hovered:      canvas.hovered == id,
 		Pressed:      canvas.pressed == id,

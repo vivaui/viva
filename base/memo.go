@@ -190,7 +190,7 @@ func (p *Page) memoHit(entry *memoEntry, same bool) bool {
 		canvas.FontGeneration() != entry.fonts || canvas.Delivering() || canvas.Animating() {
 		return false
 	}
-	hovered, pressed, focused := canvas.Hovered(), canvas.Pressed(), canvas.Focused()
+	hovered, pressed, focused, _ := canvas.Interaction() // the engine's own question, not the page's: not a read of the hover
 	for _, hit := range canvas.PreviousHits(entry.Span) {
 		if !hit.ID.IsZero() && (hit.ID == hovered || hit.ID == pressed || hit.ID == focused) {
 			return false
@@ -333,7 +333,4 @@ func (p *Page) sweepMemos() {
 			delete(p.memos, id)
 		}
 	}
-	clear(p.memoBoxes)
-	p.memoBoxes = p.memoBoxes[:0]
-	p.memoChecks = p.memoChecks[:0]
 }

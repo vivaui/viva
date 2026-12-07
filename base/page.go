@@ -335,8 +335,12 @@ type Page struct {
 	memos       map[gfx.ID]*memoEntry
 	memoBoxes   []memoBox
 	memoChecks  []memoCheckOf
-	recording   []*memoEntry // the Memos being declared, outermost first
-	retry       bool         // a Memo's copy failed, or a container query was answered wrong: the paint is done again
+	// kept is what the last declaration leaves for the paints that do not
+	// declare, and inputs counts the events the page's handlers took (reuse.go).
+	kept      keptDeclaration
+	inputs    uint64
+	recording []*memoEntry // the Memos being declared, outermost first
+	retry     bool         // a Memo's copy failed, or a container query was answered wrong: the paint is done again
 	// containers are this paint's Containers, answers the container queries
 	// asked of them, and containerWidths the Containers' widths at the last
 	// layout, which the queries read (responsive.go).
@@ -586,6 +590,7 @@ func (p *Page) routePointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 // then base's. A full-window page has nothing behind its overlays, so they do
 // not take keys here.
 func (p *Page) onKey(event gfx.KeyEvent) gfx.EventResult {
+	p.inputs++
 	if result, ok := p.cancelDrag(event); ok {
 		return result
 	}
@@ -634,18 +639,25 @@ func (p *Page) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	textChanged := !text.SameText(p.hoverText)
 	p.hoverText = text
 	var result gfx.EventResult
+	// Only the pointer moving over the page, with no handler taking it, leaves
+	// the page as it was declared (reuse.go): any other event, and any event a
+	// route or the application's own handler is given, counts as input.
+	taken := event.Kind != gfx.PointerMove
 	if done, ok := p.dropPointer(event); ok {
-		result = done
+		result, taken = done, true
 	} else if done, ok := p.routePointerShortcut(event); ok {
-		result = done
+		result, taken = done, true
 	} else if p.pointerRoute != nil {
 		if routed, ok := p.pointerRoute(p, event); ok {
-			result = routed
+			result, taken = routed, true
 		} else if p.basePointer != nil {
-			result = p.basePointer(event)
+			result, taken = p.basePointer(event), true
 		}
 	} else if p.basePointer != nil {
-		result = p.basePointer(event)
+		result, taken = p.basePointer(event), true
+	}
+	if taken {
+		p.inputs++
 	}
 	result.Repaint = result.Repaint || entered || textChanged ||
 		text.Text != "" && (event.Kind == gfx.PointerDown || event.Kind == gfx.PointerUp)
@@ -805,7 +817,11 @@ func (p *Page) Paint(Surface *gfx.Canvas, Size Size) {
 		background = *p.config.Background
 	}
 	Surface.Fill(bounds, background)
+	if p.paintKept(Surface, bounds) {
+		return
+	}
 	p.Draw(Surface, bounds, p.config.View)
+	p.keep(Surface, bounds)
 }
 
 // Draw declares view in bounds of canvas. When a Memo's copy does not fit where
@@ -870,6 +886,11 @@ func (p *Page) Draw(Surface *gfx.Canvas, bounds Rect, View func(C)) {
 func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func(C)) {
 	p.epoch++
 	p.retry = false
+	// A Memo's element names its box here until the page declares again: a paint
+	// that does not declare paints the same elements.
+	clear(p.memoBoxes)
+	p.memoBoxes = p.memoBoxes[:0]
+	p.memoChecks = p.memoChecks[:0]
 	p.overlay = false
 	clear(p.fields)
 	p.fields = p.fields[:0]
@@ -917,8 +938,16 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func(C)) {
 	f.page = p
 	p.ctx.page, p.ctx.f, p.ctx.nextSet = p, f, false
 	p.Nodes = append(p.Nodes[:0], protoNode{scope: p.root, named: true, parentNode: -1}) // node 0, the root column
+	if Surface != nil {
+		Surface.BeginDeclaration()
+	}
 	View(&p.ctx)
 	p.declareEditMenus(&p.ctx)
+	if Surface != nil {
+		p.kept.volatile = Surface.EndDeclaration()
+		p.kept.focusRequest = Surface.FocusRequest() // AutoFocus's, before the paint's own
+	}
+	p.kept.glides = p.glidingLists()
 	f.End()
 	if p.settleContainers() {
 		p.retry = true
@@ -1300,6 +1329,7 @@ func (p *Page) PointerOver(r Rect) bool {
 // wheel to the page gives RouteWheel instead, so the page does not fall back into
 // the handler already routing it.
 func (p *Page) Wheel(event gfx.ScrollEvent) gfx.EventResult {
+	p.inputs++
 	if result := p.RouteWheel(event); result.Handled || result.Repaint {
 		return result
 	}
@@ -1317,6 +1347,7 @@ func (p *Page) Wheel(event gfx.ScrollEvent) gfx.EventResult {
 // from its own OnScroll calls this, so the page cannot hand the same event back to
 // the handler that is already routing it.
 func (p *Page) RouteWheel(event gfx.ScrollEvent) gfx.EventResult {
+	p.inputs++
 	if h := p.controlOf(event.Target); h != nil && h.Scroll != nil {
 		if result := h.Scroll(event); result.Handled {
 			return result

@@ -466,6 +466,18 @@ func (f *Frame) End() {
 	f.Scrolls.sweep()
 	f.reportSplitters()
 	if f.page != nil {
+		f.page.holdGlidedRows()
+	}
+	f.paint()
+	f.trim()
+}
+
+// paint paints what the frame laid out. It reads the nodes, the layout and the
+// pointer and focus state the canvas holds, and changes nothing a later paint of
+// the same layout reads, so a page that keeps its declaration while only the
+// pointer moves paints it again (reuse.go).
+func (f *Frame) paint() {
+	if f.page != nil {
 		// Truncated text shows its complete value only where the page or an
 		// EllipsisTooltip turned the tooltips on, beside the side EllipsisTooltipOn
 		// gave; components read both from the canvas.
@@ -473,9 +485,6 @@ func (f *Frame) End() {
 		defer f.restoreHoverHints(previous, side)
 		f.ellipsis = ellipsisState{}
 		f.setEllipsis(ellipsisState{on: f.page.config.EllipsisTooltips})
-	}
-	if f.page != nil {
-		f.page.holdGlidedRows()
 	}
 	f.prepareCull()
 	f.PaintChild(0)
@@ -501,7 +510,6 @@ func (f *Frame) End() {
 	} else if f.paintTooltipFn != nil {
 		f.tooltip = nil
 	}
-	f.trim()
 }
 
 // trim releases the backing arrays of a large page after it has been replaced

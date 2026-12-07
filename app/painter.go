@@ -22,10 +22,17 @@ import (
 	"github.com/vivaui/viva/text"
 )
 
+// hoverOnlyReasons are the causes of a paint that reach no application code:
+// the pointer's hover, a transition in flight and a frame the page asked for
+// later. A paint asked for by them alone is gfx.Canvas.HoverOnly.
+const hoverOnlyReasons = frametrace.Pointer | frametrace.Animation | frametrace.Timer
+
 // painter reconciles immediate canvas paints with the retained scene and the
 // native label list, so an unchanged repaint performs no renderer work.
 type painter struct {
 	fullscreen bool
+	// reasons are the causes of the repaint being painted, or zero outside one.
+	reasons frametrace.Reason
 	// touch reads a finger's presses, pans and flings (touch.go).
 	touch touchState
 	// customTitlebar says the page draws the window's titlebar strip itself
@@ -1167,8 +1174,10 @@ func (painter *painter) repaint(reason frametrace.Reason) (platform.Frame, error
 	if painter.noteFrameStart != nil {
 		painter.noteFrameStart()
 	}
+	painter.reasons = reason
 	painter.paintCanvas()
 	painter.settleInteraction()
+	painter.reasons = 0
 	var published time.Time
 	if painter.trace != nil {
 		published = time.Now()
@@ -1305,6 +1314,10 @@ func (painter *painter) paintCanvas() {
 	}
 	focused, visible := painter.focus.PaintTarget()
 	painter.canvas.SetInteraction(painter.pointer.Hovered(), painter.pointer.Pressed(), focused, visible)
+	// A paint the pointer's hover, a transition or a timer asked for alone may
+	// paint the page's last declaration again (base/reuse.go); one asked for by
+	// anything else, or made outside repaint (an event pass), declares.
+	painter.canvas.SetHoverOnly(painter.reasons != 0 && painter.reasons&^hoverOnlyReasons == 0)
 	painter.canvas.SetHoverFromLayout(painter.hoverFromLayout)
 	painter.canvas.SetHoveredRole(painter.pointer.HoveredRole())
 	painter.canvas.SetHoveredDisabled(painter.pointer.HoveredDisabled())
