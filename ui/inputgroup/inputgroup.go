@@ -296,6 +296,7 @@ func (g *Group) draw(d *ui.DrawContext) {
 		SelectionStart: input.SelectionStart, SelectionEnd: input.SelectionEnd,
 		CompositionStart: input.CompositionStart, CompositionEnd: input.CompositionEnd,
 		Blink:       input.Blink,
+		Scroll:      input.Scroll,
 		InlineStart: g.inlineStart, InlineEnd: g.inlineEnd,
 		BlockStart: g.blockStart, BlockEnd: g.blockEnd,
 	}
