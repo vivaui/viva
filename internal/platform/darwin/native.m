@@ -2309,6 +2309,13 @@ static int viva_navigation_command(SEL selector) {
 }
 
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
+    // Let a focused native subview (such as a WKWebView) take its own shortcuts
+    // even when a Viva text field kept _textInputEnabled before losing first responder.
+    NSResponder *first = self.window.firstResponder;
+    if (first != nil && first != self &&
+        [first isKindOfClass:[NSView class]] && [(NSView *)first isDescendantOf:self]) {
+        return [super performKeyEquivalent:event];
+    }
     NSEventModifierFlags modifiers = event.modifierFlags &
         (NSEventModifierFlagCommand | NSEventModifierFlagControl |
          NSEventModifierFlagOption | NSEventModifierFlagShift);
