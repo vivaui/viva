@@ -2316,6 +2316,11 @@ func (canvas *Canvas) Unclip() {
 	}
 }
 
+// ClipBounds returns the rectangle the open clips leave visible, and whether
+// any clip is open: what is painted outside it does not show, and a hit
+// declared outside it is not declared. An overlay starts at its own viewport.
+func (canvas *Canvas) ClipBounds() (Rect, bool) { return canvas.clipSnapshot() }
+
 // Clips returns the retained clip stack. The result is invalidated by the
 // next Reset.
 func (canvas *Canvas) Clips() []Clip {
