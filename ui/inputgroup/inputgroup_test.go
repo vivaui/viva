@@ -1,6 +1,7 @@
 package inputgroup_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -158,6 +159,28 @@ func TestGroupAddons(t *testing.T) {
 	if !hasText(canvas, "Search") || hasText(canvas, "Clear domain") {
 		t.Fatal("the spinner did not replace the action")
 	}
+}
+
+// A value wider than the group scrolls its line, as a standalone field does.
+func TestGroupScrollsALongFieldValue(t *testing.T) {
+	long := strings.Repeat("x", 80)
+	var field ui.Field
+	field.SetText(long)
+	var group inputgroup.Group
+	group = *inputgroup.New(&field)
+	_, canvas := open(t, func(c ui.C) {
+		group.View(c, "Long value").FillWidth()
+	})
+	for _, text := range canvas.Texts() {
+		if text.Value != long {
+			continue
+		}
+		if text.Bounds.X >= 0 {
+			t.Fatalf("the long value still starts at %v: the group did not scroll", text.Bounds.X)
+		}
+		return
+	}
+	t.Fatal("the long field was not painted")
 }
 
 func TestWarmPaintAllocatesNothing(t *testing.T) {
