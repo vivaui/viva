@@ -513,6 +513,71 @@ func TestGenerateChecksRunningProcessAndAutoLaunchesOnInteractiveUpgrade(t *test
 	}
 }
 
+// functionBody is one function of the generated script, from its header to the
+// first FunctionEnd.
+func functionBody(t *testing.T, script, header string) string {
+	t.Helper()
+	start := strings.Index(script, header)
+	if start < 0 {
+		t.Fatalf("the script lacks %q:\n%s", header, script)
+	}
+	body := script[start:]
+	if end := strings.Index(body, "FunctionEnd"); end >= 0 {
+		body = body[:end]
+	}
+	return body
+}
+
+// A program that lives only in the notification area cannot be quit by the user
+// the dialog tells them to find, so an interactive install closes the copy that
+// holds the installed image itself. The Restart Manager is the API Windows
+// installers use for this: it reports the processes using that file, window or
+// not, and shuts them down.
+func TestWaitForAppClosedClosesTheRunningProgram(t *testing.T) {
+	script := generate(t, sample())
+	closeBody := functionBody(t, script, "Function ${un}CloseRunningApp")
+	start := strings.Index(closeBody, "RmStartSession")
+	register := strings.Index(closeBody, "RmRegisterResources")
+	shutdown := strings.Index(closeBody, "RmShutdown")
+	if start < 0 || register < start || shutdown < register {
+		t.Fatalf("CloseRunningApp does not register the image before shutting it down:\n%s", closeBody)
+	}
+	if !strings.Contains(closeBody[:shutdown], `$INSTDIR\${APP_EXE}`) {
+		t.Errorf("CloseRunningApp does not name the installed image:\n%s", closeBody)
+	}
+	shutdownLine := closeBody[shutdown:]
+	shutdownLine = shutdownLine[:strings.Index(shutdownLine, "\n")]
+	if !strings.Contains(shutdownLine, "i 1") {
+		t.Errorf("CloseRunningApp does not force the shutdown of a copy with no window:\n%s", closeBody)
+	}
+
+	waitBody := functionBody(t, script, "Function ${un}WaitForAppClosed")
+	confirm := strings.Index(waitBody, "MessageBox MB_OKCANCEL")
+	closeCall := strings.Index(waitBody, "Call ${un}CloseRunningApp")
+	if confirm < 0 || closeCall < 0 || confirm > closeCall {
+		t.Fatalf("WaitForAppClosed closes the program without asking first:\n%s", waitBody)
+	}
+	fallback := strings.Index(waitBody, "CLOSE_APP_QUIT")
+	if fallback < 0 || fallback < closeCall {
+		t.Errorf("WaitForAppClosed does not ask the user when the program stays:\n%s", waitBody)
+	}
+}
+
+// A silent install is the auto-updater's: it must never wait for a person or
+// close the program it is updating (see the loaded-file regression in the
+// issue that introduced EnsureFileWritable).
+func TestSilentInstallDoesNotCloseTheRunningProgram(t *testing.T) {
+	body := functionBody(t, generate(t, sample()), "Function ${un}WaitForAppClosed")
+	silent := strings.Index(body, "${If} ${Silent}")
+	closeCall := strings.Index(body, "Call ${un}CloseRunningApp")
+	if silent < 0 || closeCall < 0 || silent > closeCall {
+		t.Fatalf("WaitForAppClosed closes the program before the silent check:\n%s", body)
+	}
+	if !strings.Contains(body[silent:closeCall], "Return") {
+		t.Errorf("a silent install does not return before closing the program:\n%s", body)
+	}
+}
+
 // A loaded native file (conpty.dll, OpenConsole.exe) can be renamed but not
 // deleted, so the installer must move it aside before writing over it, exactly
 // as it does for its own image. Asking first would end a silent install.

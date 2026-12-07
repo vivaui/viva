@@ -236,8 +236,10 @@ func (script Script) Generate() ([]byte, error) {
 		line(`Var WasUpgrade`)
 		line("")
 	}
-	line(`LangString CLOSE_APP ${LANG_ENGLISH} "${APP_NAME} is currently running.$\r$\n$\r$\nPlease quit ${APP_NAME} completely (including from the system tray), then click Retry to continue or Cancel to abort."`)
-	line(`LangString CLOSE_APP ${LANG_SIMPCHINESE} "检测到 ${APP_NAME} 正在运行。$\r$\n$\r$\n请先彻底退出 ${APP_NAME}（可在系统托盘右键选择退出），然后点击“重试”继续，或点击“取消”中止。"`)
+	line(`LangString CLOSE_APP ${LANG_ENGLISH} "${APP_NAME} is running. It will be closed to continue.$\r$\n$\r$\nSave anything unsaved in ${APP_NAME}, then click OK to continue or Cancel to stop."`)
+	line(`LangString CLOSE_APP ${LANG_SIMPCHINESE} "检测到 ${APP_NAME} 正在运行，继续前会先关闭它。$\r$\n$\r$\n请先保存 ${APP_NAME} 中尚未保存的内容，然后点击“确定”继续，或点击“取消”中止。"`)
+	line(`LangString CLOSE_APP_QUIT ${LANG_ENGLISH} "${APP_NAME} is still running.$\r$\n$\r$\nPlease quit ${APP_NAME} completely (including from the system tray), then click Retry to continue or Cancel to abort."`)
+	line(`LangString CLOSE_APP_QUIT ${LANG_SIMPCHINESE} "检测到 ${APP_NAME} 正在运行。$\r$\n$\r$\n请先彻底退出 ${APP_NAME}（可在系统托盘右键选择退出），然后点击“重试”继续，或点击“取消”中止。"`)
 	line(`LangString CREATE_DESKTOP_SHORTCUT ${LANG_ENGLISH} "Create a desktop shortcut"`)
 	line(`LangString CREATE_DESKTOP_SHORTCUT ${LANG_SIMPCHINESE} "创建桌面快捷方式"`)
 	if script.Arch == "amd64" {
@@ -266,10 +268,15 @@ func (script Script) Generate() ([]byte, error) {
 	line("")
 
 	// Detect whether ${APP_EXE} is currently running via Win32 Toolhelp32
-	// snapshots (no external plugin or subprocess needed). Interactive installs
-	// and uninstalls prompt the user to quit the running app before continuing;
-	// silent installs (/S, used by the auto-updater) skip the prompt so they
-	// never abort unattended updates.
+	// snapshots (no external plugin or subprocess needed). An interactive
+	// install or uninstall then closes that program itself: it may be reachable
+	// only through a notification-area icon (or a start-at-login copy may have
+	// no window at all), and Windows will not let setup replace the loaded
+	// image while it runs. The Restart Manager is the API Windows installers use
+	// for this; the program is stopped by the image it was loaded from, so a
+	// same-named program installed elsewhere is left alone. Silent installs
+	// (/S, used by the auto-updater) close nothing so they never abort
+	// unattended updates.
 	line(`!macro CheckRunning un`)
 	line(`Function ${un}IsAppRunning`)
 	line(`  Push $1`)
@@ -301,6 +308,56 @@ func (script Script) Generate() ([]byte, error) {
 	line(`  Pop $1`)
 	line(`FunctionEnd`)
 	line("")
+	line(`; Closes the programs holding $INSTDIR\${APP_EXE}: the Restart Manager`)
+	line(`; reports the ones using that image and shuts them down, window or not.`)
+	line(`Function ${un}CloseRunningApp`)
+	line(`  Push $0`)
+	line(`  Push $1`)
+	line(`  Push $2`)
+	line(`  Push $3`)
+	line(`  Push $4`)
+	line(`  System::Call '*(&w64 "") p.r1'`)
+	line(`  System::Call '*(&w260 "$INSTDIR\${APP_EXE}") p.r2'`)
+	line(`  System::Call '*(p r2) p.r3'`)
+	line(`  System::Call 'rstrtmgr::RmStartSession(*i .r0, i 0, p r1) i.r4'`)
+	line(`  ${If} $4 == 0`)
+	line(`    System::Call 'rstrtmgr::RmRegisterResources(i r0, i 1, p r3, i 0, p 0, i 0, p 0) i.r4'`)
+	line(`    ${If} $4 == 0`)
+	line(`      ; RmForceShutdown: a copy started at login has no window to answer an`)
+	line(`      ; end-session message, and setup has already asked the user.`)
+	line(`      System::Call 'rstrtmgr::RmShutdown(i r0, i 1, p 0) i.r4'`)
+	line(`    ${EndIf}`)
+	line(`    System::Call 'rstrtmgr::RmEndSession(i r0)'`)
+	line(`  ${EndIf}`)
+	line(`  System::Free $3`)
+	line(`  System::Free $2`)
+	line(`  System::Free $1`)
+	line(`  Pop $4`)
+	line(`  Pop $3`)
+	line(`  Pop $2`)
+	line(`  Pop $1`)
+	line(`  Pop $0`)
+	line(`FunctionEnd`)
+	line("")
+	line(`; Gives the closed program up to ten seconds to leave the process table.`)
+	line(`Function ${un}WaitForAppExit`)
+	line(`  Push $1`)
+	line(`  StrCpy $1 0`)
+	line(`  wait_for_exit:`)
+	line(`  Call ${un}IsAppRunning`)
+	line(`  ${If} $0 != 1`)
+	line(`    Pop $1`)
+	line(`    Return`)
+	line(`  ${EndIf}`)
+	line(`  IntOp $1 $1 + 1`)
+	line(`  ${If} $1 > 50`)
+	line(`    Pop $1`)
+	line(`    Return`)
+	line(`  ${EndIf}`)
+	line(`  Sleep 200`)
+	line(`  Goto wait_for_exit`)
+	line(`FunctionEnd`)
+	line("")
 	line(`Function ${un}WaitForAppClosed`)
 	line(`  ${If} ${Silent}`)
 	line(`    Return`)
@@ -309,9 +366,20 @@ func (script Script) Generate() ([]byte, error) {
 	line(`  check_running:`)
 	line(`  Call ${un}IsAppRunning`)
 	line(`  ${If} $0 == 1`)
-	line(`    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CLOSE_APP)" /SD IDCANCEL IDRETRY check_running`)
+	line(`    MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(CLOSE_APP)" /SD IDCANCEL IDOK close_running`)
 	line(`    Pop $0`)
 	line(`    Abort`)
+	line(`    close_running:`)
+	line(`    Call ${un}CloseRunningApp`)
+	line(`    Call ${un}WaitForAppExit`)
+	line(`    Call ${un}IsAppRunning`)
+	line(`    ; Something still answers to the name but not to this image: ask the`)
+	line(`    ; user to quit that copy after all.`)
+	line(`    ${If} $0 == 1`)
+	line(`      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CLOSE_APP_QUIT)" /SD IDCANCEL IDRETRY check_running`)
+	line(`      Pop $0`)
+	line(`      Abort`)
+	line(`    ${EndIf}`)
 	line(`  ${EndIf}`)
 	line(`  Pop $0`)
 	line(`FunctionEnd`)
@@ -325,9 +393,10 @@ func (script Script) Generate() ([]byte, error) {
 	//
 	// In silent mode (/S), Windows refuses to delete a running image but allows
 	// renaming it aside so unattended updates do not abort. In interactive mode,
-	// WaitForAppClosed and the retry prompt require the user to close the
-	// running app first instead of leaving an old instance active alongside the
-	// newly installed files.
+	// WaitForAppClosed has already closed the running app; if the image still
+	// cannot be deleted, something else holds it, so the user is asked to quit
+	// the program and retry rather than leaving an old instance beside the newly
+	// installed files.
 	line(`!macro EnsureClosed un`)
 	line(`Function ${un}EnsureClosed`)
 	line(`  retry:`)
@@ -352,7 +421,7 @@ func (script Script) Generate() ([]byte, error) {
 	line(`    ${EndIf}`)
 	line(`    Pop $1`)
 	line(`  ${EndIf}`)
-	line(`  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CLOSE_APP)" /SD IDCANCEL IDRETRY retry`)
+	line(`  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CLOSE_APP_QUIT)" /SD IDCANCEL IDRETRY retry`)
 	line(`  Abort`)
 	line(`FunctionEnd`)
 	line(`!macroend`)
@@ -384,7 +453,7 @@ func (script Script) Generate() ([]byte, error) {
 	line(`    Pop $0`)
 	line(`    Return`)
 	line(`  ${EndIf}`)
-	line(`  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CLOSE_APP)" /SD IDCANCEL IDRETRY retry_file`)
+	line(`  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CLOSE_APP_QUIT)" /SD IDCANCEL IDRETRY retry_file`)
 	line(`  Abort`)
 	line(`FunctionEnd`)
 	line("")
