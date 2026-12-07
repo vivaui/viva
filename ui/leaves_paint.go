@@ -124,7 +124,7 @@ func paintProgressHit(f *Frame, n *Node, r Rect, fraction float32) {
 func paintSpinner(f *Frame, n *Node) {
 	canvas := f.Surface
 	phase := components.SpinnerPhase(0)
-	if !canvas.ReduceMotion() {
+	if !canvas.ReduceMotion() && canvas.WindowActive() {
 		phase = components.SpinnerPhase(canvas.Now() / SpinnerStep % 8)
 		if f.Visible(n) {
 			canvas.RequestFrameIn(SpinnerStep)

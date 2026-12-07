@@ -194,3 +194,64 @@ func TestSwitchLoadingIsBusyButNotDisabled(t *testing.T) {
 		t.Fatalf("loading switch hit = %+v, spinner triangles %d", hit, len(canvas.Triangles()))
 	}
 }
+
+// A loading switch in an inactive window stays loading and non-interactive while
+// resting its spinner so the background window asks for no frames.
+func TestSwitchLoadingRestsInInactiveWindow(t *testing.T) {
+	var canvas gfx.Canvas
+	theme := gfx.LightTheme()
+
+	canvas.BeginFrame()
+	BeginSwitch(&canvas, theme, gfx.Item(1), gfx.Rect{}, true).Loading().Paint()
+	canvas.EndFrame()
+	if _, scheduled := canvas.NextFrame(); !scheduled {
+		t.Fatal("loading switch in active window did not schedule a frame")
+	}
+
+	canvas.SetWindowActive(false)
+	canvas.SetInteraction(gfx.Item(1), gfx.ID{}, gfx.ID{}, false)
+	canvas.Reset()
+	canvas.BeginFrame()
+	result := BeginSwitch(&canvas, theme, gfx.Item(1), gfx.Rect{}, true).Loading().Paint()
+	canvas.EndFrame()
+	if _, scheduled := canvas.NextFrame(); scheduled {
+		t.Fatal("loading switch in inactive window still scheduled a frame")
+	}
+	hit := canvas.Hits()[0]
+	if hit.Disabled || !hit.SkipTab || result.Clicked() || len(canvas.Triangles()) == 0 {
+		t.Fatalf("inactive loading switch lost loading state: hit=%+v clicked=%v triangles=%d", hit, result.Clicked(), len(canvas.Triangles()))
+	}
+
+	canvas.SetWindowActive(true)
+	canvas.Reset()
+	canvas.BeginFrame()
+	BeginSwitch(&canvas, theme, gfx.Item(1), gfx.Rect{}, true).Loading().Paint()
+	canvas.EndFrame()
+	if _, scheduled := canvas.NextFrame(); !scheduled {
+		t.Fatal("loading switch did not resume scheduling frames when window became active")
+	}
+}
+
+func TestToastLoadingRestsInInactiveWindow(t *testing.T) {
+	var canvas gfx.Canvas
+	theme := gfx.LightTheme()
+
+	canvas.BeginFrame()
+	paintToastIcon(&canvas, theme, gfx.Rect{Width: 16, Height: 16}, ToastLoading)
+	canvas.EndFrame()
+	if _, scheduled := canvas.NextFrame(); !scheduled {
+		t.Fatal("loading toast in active window did not schedule a frame")
+	}
+
+	canvas.SetWindowActive(false)
+	canvas.Reset()
+	canvas.BeginFrame()
+	paintToastIcon(&canvas, theme, gfx.Rect{Width: 16, Height: 16}, ToastLoading)
+	canvas.EndFrame()
+	if _, scheduled := canvas.NextFrame(); scheduled {
+		t.Fatal("loading toast in inactive window still scheduled a frame")
+	}
+	if len(canvas.Triangles()) == 0 {
+		t.Fatal("loading toast in inactive window stopped painting its spinner")
+	}
+}

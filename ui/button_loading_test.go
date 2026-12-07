@@ -3,6 +3,7 @@ package ui_test
 import (
 	"testing"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -88,5 +89,56 @@ func TestLoadingSwitchRepaintsWithoutAllocating(t *testing.T) {
 	d.repaint()
 	if allocs := testing.AllocsPerRun(100, d.repaint); allocs != 0 {
 		t.Fatalf("%v allocations a repaint", allocs)
+	}
+}
+
+func TestLoadingControlsRestInInactiveWindow(t *testing.T) {
+	on := true
+	page := ui.NewPage(ui.PageConfig{
+		View: func(c ui.C) {
+			ui.Column(c).Children(func() {
+				ui.Switch(c, &on, "Forwarding").Loading(true)
+				ui.Button(c, "Connect").Loading(true)
+				ui.Spinner(c)
+			})
+		},
+	})
+	var canvas gfx.Canvas
+	size := gfx.Size{Width: 320, Height: 200}
+
+	canvas.BeginFrame()
+	page.Paint(&canvas, size)
+	canvas.EndFrame()
+	if _, scheduled := canvas.NextFrame(); !scheduled {
+		t.Fatal("loading controls in active window did not schedule a frame")
+	}
+
+	canvas.SetWindowActive(false)
+	canvas.Reset()
+	canvas.BeginFrame()
+	page.Paint(&canvas, size)
+	canvas.EndFrame()
+	if _, scheduled := canvas.NextFrame(); scheduled {
+		t.Fatal("loading controls in inactive window still scheduled a frame")
+	}
+	var switchHit gfx.Hit
+	var found bool
+	for _, hit := range canvas.Hits() {
+		if hit.Label == "Forwarding" && hit.Role == gfx.RoleSwitch {
+			switchHit, found = hit, true
+			break
+		}
+	}
+	if !found || switchHit.Disabled || !switchHit.SkipTab {
+		t.Fatalf("inactive loading switch hit = %+v (found=%v), want loading non-tabbable switch", switchHit, found)
+	}
+
+	canvas.SetWindowActive(true)
+	canvas.Reset()
+	canvas.BeginFrame()
+	page.Paint(&canvas, size)
+	canvas.EndFrame()
+	if _, scheduled := canvas.NextFrame(); !scheduled {
+		t.Fatal("loading controls did not resume scheduling frames when window became active")
 	}
 }

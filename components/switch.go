@@ -404,7 +404,7 @@ func (switchControl Switch) paintThumbMark(canvas *gfx.Canvas, thumb gfx.Rect, p
 	box := gfx.Rect{X: thumb.X + (thumb.Width-size)/2, Y: thumb.Y + (thumb.Height-size)/2, Width: size, Height: size}
 	if switchControl.loading {
 		phase := SpinnerPhase(0)
-		if !canvas.ReduceMotion() {
+		if !canvas.ReduceMotion() && canvas.WindowActive() {
 			phase = SpinnerPhase(canvas.Now() / switchSpinnerStep % 8)
 			canvas.RequestFrameIn(switchSpinnerStep)
 		}

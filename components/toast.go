@@ -393,7 +393,7 @@ func paintToastIcon(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, kind T
 	switch kind {
 	case ToastLoading:
 		phase := SpinnerPhase(0)
-		if !canvas.ReduceMotion() {
+		if !canvas.ReduceMotion() && canvas.WindowActive() {
 			phase = SpinnerPhase(canvas.Now() / toastSpinnerStep % 8)
 			canvas.RequestFrameIn(toastSpinnerStep)
 		}

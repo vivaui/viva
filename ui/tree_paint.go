@@ -75,10 +75,10 @@ func treeStateDraw(s *TreeState, d *DrawContext) {
 }
 
 // spinnerPhase is the frame of the indicator of a branch whose children are being
-// fetched: it turns while the row is on screen and holds still when the system asks
-// for reduced motion.
+// fetched: it turns while the row is on screen in an active window and holds still
+// when the window is inactive or the system asks for reduced motion.
 func spinnerPhase(d *DrawContext) uint8 {
-	if d.Canvas.ReduceMotion() {
+	if d.Canvas.ReduceMotion() || !d.Canvas.WindowActive() {
 		return 0
 	}
 	if d.Frame.Visible(d.Node) {

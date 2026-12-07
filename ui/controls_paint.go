@@ -467,9 +467,10 @@ func paintButton(f *Frame, n *Node) {
 }
 
 // buttonSpinnerPhase is the frame of the indicator of a busy button: it turns while the
-// button is on screen and holds still when the system asks for reduced motion.
+// button is on screen in an active window and holds still when the window is inactive
+// or the system asks for reduced motion.
 func buttonSpinnerPhase(f *Frame, n *Node) uint8 {
-	if !n.Loading || f.Surface.ReduceMotion() {
+	if !n.Loading || f.Surface.ReduceMotion() || !f.Surface.WindowActive() {
 		return 0
 	}
 	if f.Visible(n) {
