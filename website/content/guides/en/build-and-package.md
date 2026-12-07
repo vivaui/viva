@@ -87,6 +87,8 @@ A release build uses `-trimpath`, strips symbols and fixes the build ID, so the 
 
 ## Packaging
 
+For a prerelease, set `[app] version` to e.g. `1.2.0-rc.1`, or run `viva package --app-version 1.2.0-rc.1` to override the package metadata for one build. Pass the same full version to your update client and to `viva feed -version`. Prerelease identifiers use letters and digits separated by dots. macOS and Windows store the numeric base in their native numeric fields; the complete version is available in the macOS `VivaUpdateVersion` key and the Windows product version string. Debian and RPM use `~` before the suffix so the prerelease sorts before the final version. Arch uses `pkgver=1.2.0pre.rc.1` so pacman offers the final release as an upgrade. The archive keeps its original version.
+
 ```sh
 viva package                                    # build/Notes.app
 viva package --format app,zip,dmg

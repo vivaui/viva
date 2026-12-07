@@ -432,3 +432,14 @@ func TestInstallStagesAnAppliedPatch(t *testing.T) {
 		t.Errorf("staged program = %q, %v", got, err)
 	}
 }
+
+func TestBundleUpdateVersionTakesPrecedence(t *testing.T) {
+	short := "<key>CFBundleShortVersionString</key><string>2.0.0</string>"
+	full := "<key>VivaUpdateVersion</key><string>2.0.0-rc.1</string>"
+	for _, fields := range []string{short + full, full + short} {
+		info, err := parseBundleInfoXML([]byte("<plist><dict>" + fields + "</dict></plist>"))
+		if err != nil || info.Version != "2.0.0-rc.1" {
+			t.Fatalf("%+v, %v", info, err)
+		}
+	}
+}

@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/vivaui/viva/internal/packageversion"
 )
 
 // Installation scopes.
@@ -109,8 +111,8 @@ func (script Script) Generate() ([]byte, error) {
 		return nil, fmt.Errorf("winpkg: the name %q is used as a directory name, so it cannot contain < > : \" / \\ | ? * or end in a dot or space", name)
 	case !idPattern.MatchString(script.ID):
 		return nil, fmt.Errorf("winpkg: the identifier %q must be letters, digits, . _ - (it names a registry key)", script.ID)
-	case !versionPattern.MatchString(script.Version):
-		return nil, fmt.Errorf("winpkg: the version %q must be up to four dot-separated numbers", script.Version)
+	case !versionPattern.MatchString(script.Version) && !packageversion.IsPrerelease(script.Version):
+		return nil, fmt.Errorf("winpkg: the version %q must be a numeric version or a portable prerelease", script.Version)
 	case !exePattern.MatchString(script.Executable):
 		return nil, fmt.Errorf("winpkg: the executable %q must be a plain file name ending in .exe", script.Executable)
 	case script.Program == "" || script.Output == "":
@@ -145,7 +147,8 @@ func (script Script) Generate() ([]byte, error) {
 	if script.Arch != "amd64" && script.Arch != "arm64" {
 		return nil, fmt.Errorf("winpkg: unknown architecture %q; use amd64 or arm64", script.Arch)
 	}
-	numeric, err := numericVersion(script.Version)
+	base, _, _ := strings.Cut(script.Version, "-")
+	numeric, err := numericVersion(base)
 	if err != nil {
 		return nil, err
 	}

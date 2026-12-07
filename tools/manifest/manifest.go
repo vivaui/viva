@@ -17,6 +17,8 @@ import (
 	"strings"
 
 	toml "github.com/pelletier/go-toml/v2"
+
+	"github.com/vivaui/viva/internal/packageversion"
 )
 
 // FileName is the project file viva looks for in the module directory.
@@ -436,8 +438,8 @@ func (manifest *Manifest) validate() error {
 	if app.ID != "" && !idPattern.MatchString(app.ID) {
 		return fail("app", "id", "%q is not a reverse-DNS identifier such as dev.example.notes", app.ID)
 	}
-	if !versionPattern.MatchString(app.Version) {
-		return fail("app", "version", "%q must be one to three dot-separated numbers, such as 1.2.0", app.Version)
+	if err := ValidateAppVersion(app.Version); err != nil {
+		return fail("app", "version", "%v", err)
 	}
 	if app.Executable != "" && !executablePattern.MatchString(app.Executable) {
 		return fail("app", "executable", "%q must be a plain file name (letters, digits, . _ -)", app.Executable)
@@ -554,6 +556,14 @@ func versionPart(parts []string, index int) int {
 	}
 	number, _ := strconv.Atoi(parts[index])
 	return number
+}
+
+// ValidateAppVersion accepts historic dotted versions and portable prerelease versions.
+func ValidateAppVersion(version string) error {
+	if versionPattern.MatchString(version) || packageversion.IsPrerelease(version) {
+		return nil
+	}
+	return fmt.Errorf("%q must be a dotted numeric version or a prerelease such as 1.2.0-rc.1", version)
 }
 
 // RequirePackaging reports what is missing for a packaged application.

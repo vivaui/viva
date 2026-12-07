@@ -976,3 +976,14 @@ func TestBuildWithFileTypesAndLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestPrereleaseInstallerVersion(t *testing.T) {
+	s := sample()
+	s.Version = "2.0.1-autobuild.20261206123456"
+	text := generate(t, s)
+	for _, want := range []string{`VIProductVersion "2.0.1.0"`, `!define APP_VERSION "2.0.1-autobuild.20261206123456"`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %s", want)
+		}
+	}
+}

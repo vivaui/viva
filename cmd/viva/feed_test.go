@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -10,6 +11,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -785,5 +788,79 @@ func TestFeedAddsAWindowsPortablePatch(t *testing.T) {
 		if strings.Contains(file.Path, "motty-data") {
 			t.Fatalf("the excluded data folder is in the patch: %+v", manifest.Files)
 		}
+	}
+}
+
+// Exercises the package-version override, the release CLI and the installed client's
+// trust and download path using two builds of the same source manifest.
+func TestAutoBuildSignedDeltaRoundTrip(t *testing.T) {
+	const a = "2.0.1-autobuild.20261206090000"
+	const b = "2.0.1-autobuild.20261206100000"
+	dir := fixture(t, feedTestBasicTOML)
+	oldDir, dist := t.TempDir(), t.TempDir()
+	program := bytes.Repeat([]byte("old executable contents!"), 4096)
+	for _, build := range []struct{ version, out string }{{a, oldDir}, {b, dist}} {
+		if build.version == b {
+			program[0] = 'N'
+		}
+		file := filepath.Join(build.out, "fixture-notes")
+		if err := os.WriteFile(file, program, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := runLinuxPackage(t, dir, "--app-version", build.version, "--program", file, "-o", build.out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	server := httptest.NewTLSServer(http.FileServer(http.Dir(dist)))
+	t.Cleanup(server.Close)
+	key, public := feedTestKey(t, t.TempDir())
+	feedPath := filepath.Join(dist, "autobuild.json")
+	oldArchive := filepath.Join(oldDir, "fixture-notes-"+a+"-linux-amd64.tar.gz")
+	if err := runFeed([]string{"-C", dir, "-dir", dist, "-out", feedPath, "-version", b,
+		"-channel", "autobuild", "-base-url", server.URL, "-key", key,
+		"-patch-max-ratio", "0", "-patch-from", "linux/amd64=" + a + "=" + oldArchive}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	client, err := update.New(update.Config{App: "dev.example.notes", Channel: "autobuild", Current: a,
+		FeedURL: server.URL + "/autobuild.json", HTTP: server.Client(), PublicKeys: []ed25519.PublicKey{public}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	feed, err := client.Check(ctx)
+	if err != nil || feed == nil || feed.Latest.Version != b {
+		t.Fatalf("check: %+v, %v", feed, err)
+	}
+	asset, err := feed.Asset("linux", "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch, ok := asset.PatchFrom(a)
+	if !ok {
+		t.Fatal("the signed feed has no patch from the installed build")
+	}
+	name, err := client.DownloadPatch(ctx, asset, patch, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := update.ReadPatch(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	rebuilt := t.TempDir()
+	if err := reader.Apply(oldDir, rebuilt); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(rebuilt, "fixture-notes"))
+	if err != nil || !bytes.Equal(got, program) {
+		t.Fatalf("rebuilt program differs: %v", err)
+	}
+	if err := os.WriteFile(feedPath+".sig", []byte("broken signature"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Check(ctx); err == nil {
+		t.Fatal("accepted a damaged feed signature")
 	}
 }

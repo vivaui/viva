@@ -73,7 +73,7 @@ func linuxApplication(plan buildPlan, program []byte, category string, icons []l
 		maintainer = loaded.App.Name
 	}
 	return debpkg.Package{
-		Executable: plan.executable, ID: loaded.App.ID, Name: loaded.App.Name, Version: loaded.App.Version, Arch: plan.arch,
+		Executable: plan.executable, ID: loaded.App.ID, Name: loaded.App.Name, Version: strings.Replace(loaded.App.Version, "-", "~", 1), Arch: plan.arch,
 		Maintainer: maintainer, Homepage: loaded.Linux.Homepage, Comment: loaded.Linux.Comment, Category: category,
 		Keywords: loaded.Linux.Keywords, URLSchemes: loaded.App.URLSchemes, FileTypes: linuxFileTypes(loaded.App.FileTypes),
 		Program: program, Icons: icons,
@@ -215,8 +215,11 @@ func packageLinux(request packageRequest) error {
 		if maintainer == "" {
 			maintainer = loaded.App.Name
 		}
+		// Arch sorts a letter suffix before the final version, but a separated suffix after it.
+		// Use a fixed letter prefix so numeric prerelease identifiers also sort before the final.
+		pkgver := strings.Replace(loaded.App.Version, "-", "pre.", 1)
 		spec := pkgbuild.Package{
-			Executable: plan.executable, ID: loaded.App.ID, Name: loaded.App.Name, Version: loaded.App.Version, Arch: plan.arch,
+			Executable: plan.executable, ID: loaded.App.ID, Name: loaded.App.Name, Version: pkgver, Arch: plan.arch,
 			Maintainer: maintainer, Homepage: loaded.Linux.Homepage, Comment: loaded.Linux.Comment,
 			Depends: archDepends(loaded.Linux.ArchDepends), OptDepends: archOptDepends(loaded.Linux.ArchDepends),
 			Archive: tarballName, SHA256: tarballHash,

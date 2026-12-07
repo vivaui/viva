@@ -80,7 +80,7 @@ type Info struct {
 	Name string
 	// ID is the bundle identifier.
 	ID string
-	// Version is both the short version and the build version.
+	// Version is the update identity. Apple version fields use its numeric base.
 	Version string
 	// Executable is the file name inside Contents/MacOS.
 	Executable string
@@ -113,7 +113,7 @@ var managedKeys = map[string]bool{
 	"CFBundleDevelopmentRegion": true, "CFBundleDocumentTypes": true, "CFBundleDisplayName": true, "CFBundleExecutable": true,
 	"CFBundleIconFile": true, "CFBundleIdentifier": true, "CFBundleInfoDictionaryVersion": true,
 	"CFBundleName": true, "CFBundlePackageType": true, "CFBundleURLTypes": true, "CFBundleShortVersionString": true,
-	"CFBundleVersion": true, "LSApplicationCategoryType": true, "LSMinimumSystemVersion": true,
+	"VivaUpdateVersion": true, "CFBundleVersion": true, "LSApplicationCategoryType": true, "LSMinimumSystemVersion": true,
 	"NSHighResolutionCapable": true, "NSHumanReadableCopyright": true, "NSPrincipalClass": true,
 }
 
@@ -164,8 +164,12 @@ func (info Info) Plist() ([]byte, error) {
 	text("CFBundleInfoDictionaryVersion", "6.0")
 	text("CFBundleName", info.Name)
 	text("CFBundlePackageType", "APPL")
-	text("CFBundleShortVersionString", info.Version)
-	text("CFBundleVersion", info.Version)
+	base, _, pre := strings.Cut(info.Version, "-")
+	text("CFBundleShortVersionString", base)
+	text("CFBundleVersion", base)
+	if pre {
+		text("VivaUpdateVersion", info.Version)
+	}
 	text("LSApplicationCategoryType", info.Category)
 	text("LSMinimumSystemVersion", info.MinSystem)
 	flag("NSHighResolutionCapable", true)
