@@ -905,6 +905,7 @@ int viva_system_open_files(
     size_t extension_count,
     int allow_multiple,
     int choose_directories,
+    int show_hidden_files,
     viva_system_string_array *paths,
     char **error_message
 ) {
@@ -938,6 +939,7 @@ int viva_system_open_files(
             panel.canChooseDirectories = choose_directories != 0;
             panel.allowsMultipleSelection = allow_multiple != 0;
             panel.resolvesAliases = YES;
+            panel.showsHiddenFiles = show_hidden_files != 0;
             NSString *directory = viva_string(initial_directory);
             if (directory.length > 0) {
                 panel.directoryURL = [NSURL fileURLWithPath:directory isDirectory:YES];

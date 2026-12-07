@@ -1032,6 +1032,9 @@ func (driver *Driver) ShortcutChord(modifiers gfx.Modifiers, character rune) (bo
 
 func (driver *Driver) clipboardEdit(action byte) error {
 	input := driver.painter.nativeText
+	if action == 'x' && !input.CutAllowed() {
+		return nil
+	}
 	rectangular := false
 	event, changed, err := platform.TextClipboardEvent(input.ClipboardState(action), input.Secure, action,
 		func() (string, error) { rectangular = driver.clipboardRectangular; return driver.clipboard, nil },

@@ -64,14 +64,13 @@ type Config struct {
 	// adapter could not composite the window (no compositing manager, or a
 	// window kind that has no alpha surface).
 	OnTransparentChange func(active bool)
-	// WindowBorderColor, when set, is read on the window thread with every
-	// frame and names the color of the border the desktop draws around a
-	// custom-titlebar window. Windows 11 composites that border against what
-	// is behind the window rather than against the window's own pixels, so
-	// the background shows through it; a color that matches the window's own
-	// edge makes the border continuous instead. Nil, or a color that is not
-	// opaque, leaves the system's border. Adapters without such a border
-	// ignore it.
+	// WindowBorderColor is read on the window thread with every frame and names
+	// the color of the border around a custom-titlebar window. Windows 11 uses
+	// its system border, which composites against what is behind the window;
+	// macOS draws a one-point border just inside the content edge. A color that
+	// matches the window's own edge makes either border continuous. Nil uses
+	// ClearColor. A non-opaque color leaves the Windows system border and draws
+	// no macOS border. Adapters without a border ignore it.
 	WindowBorderColor func() Color
 	WindowMaterials
 	Rectangles    []render.Rectangle
@@ -288,6 +287,8 @@ var (
 	ErrSecretStoreUnavailable = errors.New("platform: the system has no secret store")
 	// ErrSecretDenied means the user or the system refused access to the store.
 	ErrSecretDenied = errors.New("platform: access to the secret store was denied")
+	// ErrSecretStoreFull means the store exists but will not take another secret.
+	ErrSecretStoreFull = errors.New("platform: the secret store is full")
 )
 
 // ErrNoGraphics is returned by OpenWindow (wrapped, with what to install) when the
@@ -1069,6 +1070,9 @@ type TextInput struct {
 	// CopyText is evaluated only for a non-secure Copy/Cut action. A nil callback
 	// or empty result leaves the clipboard and document unchanged.
 	CopyText func() string
+	// CanCut is checked before a Cut reads the selection or writes the clipboard.
+	// A nil callback allows ordinary cuts. It must not mutate the editor.
+	CanCut func() bool
 	// CellWidth is the width of one cell of the terminal's grid, in logical pixels:
 	// gfx.Canvas.MonoCellSize for the input's FontSize and MonoFace. A Terminal input's
 	// preedit is drawn on that pitch and its caret and underline are measured by it, so
@@ -1116,6 +1120,10 @@ type TextInput struct {
 	// invisible while preserving text input, IME and clipboard behavior.
 	// Canvas components that draw those overlays themselves set it.
 	HideNativeOverlays bool
+	// PointerPlacement says the application places a caret and selection for
+	// pointer events, because it paints the text at geometry the native editor
+	// does not know (for example, a horizontally scrolled single-line field).
+	PointerPlacement bool
 }
 
 // ClipboardState presents the application-owned selection only for a non-secure
@@ -1129,6 +1137,10 @@ func (input TextInput) ClipboardState(action byte) TextState {
 		value = input.CopyText()
 	}
 	return TextState{Value: value, Selection: text.Range{End: utf8.RuneCountInString(value)}}
+}
+
+func (input TextInput) CutAllowed() bool {
+	return !input.Secure && !input.State.Composing && (input.CanCut == nil || input.CanCut())
 }
 
 // TextState is the complete platform-neutral state mirrored by NSTextInputClient.

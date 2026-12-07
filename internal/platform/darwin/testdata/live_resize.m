@@ -11,12 +11,12 @@ void vivaTextOverlayChanged(uintptr_t callback_handle, void *view) {}
 void vivaPointerEvent(uintptr_t handle, void *view, int kind, int button, int modifiers, int clickCount, double x, double y, double screenX, double screenY) {}
 void vivaViewResized(uintptr_t handle, void *view, double width, double height, double scale, int live) {}
 void vivaRedrawRequested(uintptr_t handle, void *view) {}
-void vivaCPUSurfaceLost(uintptr_t handle, void *view) {}
 void vivaKeyEvent(uintptr_t handle, void *view, int key, int modifiers, int repeat, const unsigned char *utf8, size_t utf8Length) {}
 void vivaRawKeyEvent(uintptr_t handle, void *view, int key, int modifiers, int flags, unsigned int code, const unsigned char *utf8, size_t utf8Length, const unsigned char *typed, size_t typedLength) {}
 void vivaWindowActivated(uintptr_t handle) {}
 void vivaWindowDeactivated(uintptr_t handle, void *view) {}
 void vivaFocusLost(uintptr_t handle, void *view) {}
+void vivaCPUSurfaceLost(uintptr_t handle, void *view) {}
 int vivaTerminalCells(uint32_t character) { return 1; }
 int vivaAccessibilityAction(uintptr_t handle, void *view, uint64_t node, int action, double number, const unsigned char *utf8, size_t utf8Length, int start, int end) { return 0; }
 viva_text_line *vivaShapedLine(const unsigned char *utf8, size_t length, double size, double weight) { return viva_text_line_create(utf8, length, size, weight); }

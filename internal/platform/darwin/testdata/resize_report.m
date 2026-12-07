@@ -110,6 +110,31 @@ int main(void) {
         assert(resizeLive == 1);
         [view endLiveResizeRelaxation];
 
+        // From macOS 26 a window manager's animated resize runs inside a live
+        // resize session as well (t8y2/motty#2176). With no mouse button held it
+        // is not the user dragging an edge, so its steps keep the coalesced
+        // report instead of each laying out and waiting for its frame.
+        if (([NSEvent pressedMouseButtons] & 1) == 0) {
+            NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 800, 600)
+                                                           styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable
+                                                             backing:NSBackingStoreBuffered
+                                                               defer:YES];
+            window.contentView = view;
+            VivaAppDelegate *delegate = [[VivaAppDelegate alloc] init];
+            [delegate setValue:window forKey:@"_window"];
+            NSNotification *started = [NSNotification notificationWithName:NSWindowWillStartLiveResizeNotification object:window];
+            [delegate windowWillStartLiveResize:started];
+            // Moving into a window reports the size once; count from there.
+            int before = resizeReports;
+            [view setFrameSize:NSMakeSize(900, 640)];
+            [view setFrameSize:NSMakeSize(960, 700)];
+            assert(resizeReports == before);
+            [view reportPendingResize];
+            assert(resizeReports == before + 1 && resizeWidth == 960 && resizeHeight == 700);
+            assert(resizeLive == 0);
+            [delegate windowDidEndLiveResize:[NSNotification notificationWithName:NSWindowDidEndLiveResizeNotification object:window]];
+        }
+
         printf("resize report: 3 animated steps became 1 report, live reported at once\n");
         [view release];
     }

@@ -347,10 +347,11 @@ func (state *State) paintToolbar(canvas *gfx.Canvas, theme gfx.Theme, width floa
 	// buttons for a breadcrumb; the page's own heading already names where you are.
 	if titleWidth := width - labelX - 210; titleWidth >= 96 {
 		if state.page != 0 {
-			if components.BeginButton(canvas, theme, hitPageCatalog, gfx.Rect{X: labelX, Y: top, Width: 96}).Small().Ghost("Components").Clicked() {
+			catalogButton := components.BeginButton(canvas, theme, hitPageCatalog, gfx.Rect{X: labelX, Y: top}).Small().SizeToFit("Components")
+			if catalogButton.Ghost("Components").Clicked() {
 				page = 0
 			}
-			labelX += 108
+			labelX += catalogButton.BoundsWidth() + 12
 			title = catalog[state.page-1].Title
 		}
 		canvas.Label(title, gfx.Rect{

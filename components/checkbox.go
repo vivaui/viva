@@ -1,6 +1,8 @@
 package components
 
 import (
+	"time"
+
 	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/style"
@@ -158,6 +160,9 @@ func (checkbox Checkbox) Paint() CheckboxResult {
 		Checked: checkbox.checked, Mixed: checkbox.indeterminate, FocusVisible: checkbox.focused,
 		Invalid: checkbox.invalid, Disabled: checkbox.disabled,
 	}
+	if !checkbox.id.IsZero() {
+		state.Hovered = checkbox.canvas.Hovered() == checkbox.id
+	}
 	look := checkboxRecipe(&checkbox.theme, state)
 	if checkbox.recipe != nil {
 		look = checkbox.recipe(checkbox.theme, state)
@@ -166,13 +171,30 @@ func (checkbox Checkbox) Paint() CheckboxResult {
 		look.Mark = checkbox.markColor
 	}
 	if !checkbox.unpaintedSurface {
-		checkbox.canvas.Elevate(checkbox.bounds, look.Radius, look.Shadow) // shadow-xs
+		checkbox.canvas.Elevate(checkbox.bounds, look.Radius, look.Shadow)
 		if look.RingWidth > 0 {
-			checkbox.canvas.Rounded(expand(checkbox.bounds, look.RingWidth), look.RingRadius, look.Ring)
+			ringRadius := look.RingRadius
+			if ringRadius <= 0 {
+				ringRadius = look.Radius + look.RingWidth
+			}
+			checkbox.canvas.Rounded(expand(checkbox.bounds, look.RingWidth), ringRadius, look.Ring)
 		}
-		paintBordered(checkbox.canvas, checkbox.theme, checkbox.bounds, look.Radius, look.Border, look.Fill)
+		paintBorderedWidth(checkbox.canvas, checkbox.theme, checkbox.bounds, look.Radius, max(look.BorderWidth, 1), look.Border, look.Fill)
 	}
-	PaintCheckboxMark(checkbox.canvas, checkbox.bounds, state, look.Mark)
+	// The check and the dash pop in and out rather than switching: each is animated on
+	// its own, so going from mixed to checked trades one for the other.
+	check, dash := float32(0), float32(0)
+	if checkbox.indeterminate {
+		dash = 1
+	} else if checkbox.checked {
+		check = 1
+	}
+	if !checkbox.id.IsZero() {
+		motion := style.MotionFor(&checkbox.theme, checkboxMotion)
+		check = checkbox.canvas.Animate(checkbox.id, checkboxCheckSlot, check, motion)
+		dash = checkbox.canvas.Animate(checkbox.id, checkboxDashSlot, dash, motion)
+	}
+	PaintCheckboxMarkScaled(checkbox.canvas, checkbox.canvas.SnapBox(checkbox.bounds, look.Radius), check, dash, look.Mark)
 	if !checkbox.id.IsZero() {
 		hitBounds := gfx.Rect{
 			X: checkbox.bounds.X - 12*scale, Y: checkbox.bounds.Y - 8*scale,
@@ -216,38 +238,44 @@ func CheckboxRecipe(theme gfx.Theme, state gfx.State) CheckboxLook {
 
 // checkboxRecipe is the recipe for a theme that is not to be copied: the controls paint every frame,
 // and a Theme is large.
+//
+// The box follows Arco Design's: a 2 unit line around a plain surface that darkens when the
+// pointer is over it, a halo behind an unchecked box under the pointer and behind any box
+// the keyboard is on, a primary fill with no line when it is on, and a disabled box in a
+// pale tint with the mark in the surface's color.
 func checkboxRecipe(theme *gfx.Theme, state gfx.State) CheckboxLook {
 	scale := theme.Metrics.ControlHeight / 32
 	on := state.Checked || state.Mixed
 	look := CheckboxLook{
 		Fill: theme.Background, Border: theme.Input, Mark: theme.PrimaryForeground,
-		Radius: 4 * scale, Shadow: gfx.ShadowXS,
+		Radius: 4 * scale, BorderWidth: 2 * scale,
 	}
-	look.Fill.Alpha = 0
 	if isDark(theme) {
 		look.Fill = scaledAlpha(theme.Input, 0.30)
 	}
-	if on {
+	switch {
+	case on && state.Disabled:
+		look.Fill = theme.Primary.Mix(theme.Background, 0.55)
+		look.Border = look.Fill
+		look.Mark = theme.Muted
+	case on:
 		look.Fill, look.Border = theme.Primary, theme.Primary
-	}
-	if state.FocusVisible && !on {
-		look.Border = theme.Ring
+	case state.Disabled:
+		look.Fill = theme.Muted
+	case state.Hovered:
+		look.Border = theme.Input.Mix(theme.Foreground, 0.14)
 	}
 	if state.Invalid && !on {
 		look.Border = invalidBorder(theme)
 	}
-	if state.FocusVisible || state.Invalid {
-		look.Ring = scaledAlpha(theme.Ring, 0.50)
-		if state.Invalid {
-			look.Ring = invalidRing(theme)
-		}
+	if state.Invalid {
+		look.Ring = invalidRing(theme)
 		focus := theme.Metrics.FocusRing() * scale
 		look.RingWidth, look.RingRadius = focus, look.Radius+focus
-	}
-	if state.Disabled {
-		look.Fill.Alpha *= 0.50
-		look.Border.Alpha *= 0.50
-		look.Mark.Alpha *= 0.50
+	} else if !state.Disabled && (state.FocusVisible || state.Hovered && !on) {
+		// The halo is a disc 24 across behind the 14 box.
+		look.Ring = theme.Muted
+		look.RingWidth, look.RingRadius = 5*scale, 12*scale
 	}
 	if theme.Background.Alpha >= 1 {
 		look.Fill, look.Border = look.Fill.Over(theme.Background), look.Border.Over(theme.Background)
@@ -255,22 +283,55 @@ func checkboxRecipe(theme *gfx.Theme, state gfx.State) CheckboxLook {
 	return look
 }
 
+// checkboxMotion is how the check or dash pops in: 0.3 s, passing its size a little.
+var checkboxMotion = gfx.Motion{Duration: 300 * time.Millisecond, Easing: gfx.EaseOvershoot}
+
+// Slots of a checkbox's animated marks among those of its hit ID.
+const (
+	checkboxCheckSlot = 11
+	checkboxDashSlot  = 12
+)
+
+// The check, drawn on a 24 unit grid as a stroked polyline of the Arco check: its corner low
+// and left of center, its long arm reaching the upper right. It scales about a point at three
+// quarters of its height, so it grows out of its corner.
+var (
+	checkboxCheckIcon = gfx.Icon{ViewBox: 24, Stroke: 3.05, Cap: gfx.CapRound, Join: gfx.JoinRound, Commands: []gfx.PathCommand{
+		gfx.MoveTo(2.8, 13.2), gfx.LineTo(8.7, 19.5), gfx.LineTo(20.9, 4.5),
+	}}
+	checkboxCheckAnchor = gfx.Point{X: 12, Y: 17}
+)
+
 // PaintCheckboxMark draws the mark of a checkbox in bounds, the box: a dash when mixed,
-// a check when checked, nothing otherwise. The check is the vector the shadcn checkbox
-// draws, so a box of the application's own shows the same mark.
+// a check when checked, nothing otherwise, each at full size.
 func PaintCheckboxMark(canvas *gfx.Canvas, bounds gfx.Rect, state gfx.State, color gfx.Color) {
-	side := min(bounds.Width, bounds.Height)
+	check, dash := float32(0), float32(0)
 	switch {
 	case state.Mixed:
-		dash := side * 0.5
-		thickness := max(side/8, 1)
-		canvas.Fill(gfx.Rect{
-			X:     bounds.X + (bounds.Width-dash)/2,
-			Y:     bounds.Y + (bounds.Height-thickness)/2,
-			Width: dash, Height: thickness,
-		}, color)
+		dash = 1
 	case state.Checked:
-		paintCheck(canvas, bounds, side*0.875, color)
+		check = 1
+	}
+	PaintCheckboxMarkScaled(canvas, bounds, check, dash, color)
+}
+
+// PaintCheckboxMarkScaled draws the check at the scale check and the dash at the scale dash, 0
+// to about 1: the middle of a pop-in, which passes 1 a little. A box that animates its own
+// state passes the values canvas.Animate gives it.
+func PaintCheckboxMarkScaled(canvas *gfx.Canvas, bounds gfx.Rect, check, dash float32, color gfx.Color) {
+	side := min(bounds.Width, bounds.Height)
+	if dash > 0.01 {
+		width, height := side*6/14*dash, side*2/14*dash
+		canvas.Rounded(gfx.Rect{
+			X: bounds.X + (bounds.Width-width)/2, Y: bounds.Y + (bounds.Height-height)/2,
+			Width: width, Height: height,
+		}, min(side*0.5/14, height/2), color)
+	}
+	if check > 0.01 {
+		icon := side * 8 / 14
+		canvas.DrawIconTransformed(checkboxCheckIcon, gfx.Rect{
+			X: bounds.X + (bounds.Width-icon)/2, Y: bounds.Y + (bounds.Height-icon)/2, Width: icon, Height: icon,
+		}, color, gfx.IconTransform{Scale: check, Anchor: &checkboxCheckAnchor})
 	}
 }
 func CheckboxExtent(theme gfx.Theme) float32 { return base.CheckboxExtent(theme) }

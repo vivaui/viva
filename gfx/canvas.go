@@ -796,6 +796,9 @@ type Hit struct {
 // until the next PopClip with the same depth.
 type Clip struct {
 	Bounds Rect
+	// Radius rounds the corners of Bounds (see Canvas.ClipRounded). The scissor a
+	// primitive carries is still the rectangle; the corners are cut at record time.
+	Radius float32
 }
 
 // Canvas retains paint primitives and hit regions in deterministic
@@ -1399,6 +1402,9 @@ func (canvas *Canvas) Rounded(bounds Rect, radius float32, color Color) {
 }
 
 func (canvas *Canvas) appendRectangle(bounds Rect, color Color, radius float32) {
+	if clip, ok := canvas.roundedClip(); ok && canvas.appendRectangleRounded(clip, bounds, color, radius) {
+		return
+	}
 	rectangle := Rectangle{Bounds: bounds, Color: color, Radius: radius, Layer: canvas.currentLayer(), Order: canvas.nextOrder()}
 	rectangle.ClipOf, rectangle.HasClip = canvas.clipSnapshot()
 	canvas.rectangles = append(canvas.rectangles, rectangle)
@@ -1496,6 +1502,17 @@ func (canvas *Canvas) snapRect(bounds Rect, radius float32) Rect {
 // snapBox is snapRect for the outer edge of a bordered box, which is a box whatever its size: it
 // has no hairline rule.
 func (canvas *Canvas) snapBox(bounds Rect, radius float32) Rect {
+	return canvas.SnapBox(bounds, radius)
+}
+
+// SnapBox is bounds as a bordered box of the given corner radius lands on the display's pixels
+// (see SetPixelScale): the rectangle RoundedBorder paints. A mark drawn inside such a box
+// centers on this one, not on the logical bounds, which differ at a scale where the box is
+// not a whole number of pixels. With no scale set, bounds come back as they are.
+func (canvas *Canvas) SnapBox(bounds Rect, radius float32) Rect {
+	if canvas.pixelScale <= 0 {
+		return bounds
+	}
 	if bounds.Width <= 0 || bounds.Height <= 0 {
 		return bounds
 	}

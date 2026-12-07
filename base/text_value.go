@@ -153,7 +153,10 @@ func (b Box) NavigationKeys() Box {
 //
 // A Secure field bound to a string is wiped (Field.Wipe) when it is no longer
 // declared and when the program changes the string: setting it to "" as a
-// dialog closes leaves neither the text nor an undo that brings it back.
+// dialog closes leaves no undo that brings the text back, and zeros the
+// editor's buffers. The bound string itself is the application's and, like any
+// Go string, cannot be cleared. A field whose last declaration was not Secure
+// (a password shown in clear) is not wiped.
 //
 //	ui.TextField(c, &m.password, "Password", "").Secure()
 //	ui.TextArea(c, &m.privateKey, "Private key", "").Secure()

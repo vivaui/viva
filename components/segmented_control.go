@@ -258,7 +258,8 @@ func segmentedControlBlend(color, overlay gfx.Color, amount float32) gfx.Color {
 // SegmentLook is the look of one choice of a segmented control in one state.
 type SegmentLook struct {
 	// Fill is the choice's background: the raised pill when it is the selected one, the
-	// track's own color (transparent over a translucent theme) while it rests.
+	// track's own color (transparent over a translucent theme) while it rests. The
+	// selected choice keeps its pill while hovered, and is tinted only while pressed.
 	Fill gfx.Color
 	// Foreground is the color of the label: muted until the choice is selected or under the
 	// pointer, and muted again when it is disabled.
@@ -273,8 +274,8 @@ type SegmentLook struct {
 
 // SegmentRecipe resolves the look of one choice. Selected, Hovered, Pressed, FocusVisible and
 // Disabled of state are read; groupDisabled says the whole control is disabled, which changes
-// the track the choices rest on. A pure function, the one definition the control is painted
-// from.
+// the track the choices rest on. Hovering a selected choice leaves its pill alone: only a press
+// tints it. A pure function, the one definition the control is painted from.
 func SegmentRecipe(theme gfx.Theme, state gfx.State, groupDisabled bool) SegmentLook {
 	palette := newSegmentPalette(&theme, groupDisabled)
 	look := SegmentLook{Fill: palette.fill(&theme, state), Foreground: palette.foreground(&theme, state)}
@@ -305,7 +306,13 @@ func newSegmentPalette(theme *gfx.Theme, groupDisabled bool) segmentPalette {
 	return segmentPalette{track: trackFill, selected: selectedFill}
 }
 
-// fill is the background of a choice in a state.
+// fill is the background of a choice in a state. The selected choice keeps its
+// whole pill under the pointer: the pill is the group's one indicator, so a
+// hover tint would weaken the choice exactly where the pointer is about to
+// click. On a light theme the pill is the lighter of the two, and a tint toward
+// the foreground walks it into the track, leaving the chosen choice looking
+// like a resting one. Its label already sits at full contrast, and the choices
+// that are not chosen answer the pointer with the track's hover fill.
 func (p segmentPalette) fill(theme *gfx.Theme, state gfx.State) gfx.Color {
 	enabled := !state.Disabled
 	hovered, pressed := enabled && state.Hovered, enabled && state.Pressed
@@ -317,8 +324,6 @@ func (p segmentPalette) fill(theme *gfx.Theme, state gfx.State) gfx.Color {
 	switch {
 	case state.Selected && pressed:
 		fill = segmentedControlBlend(p.selected, theme.Foreground, 0.08)
-	case state.Selected && hovered:
-		fill = segmentedControlBlend(p.selected, theme.Foreground, 0.04)
 	case state.Selected:
 		fill = p.selected
 	case pressed:

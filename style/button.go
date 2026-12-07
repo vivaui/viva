@@ -27,7 +27,7 @@ func ButtonIconExtent(height float32) float32 {
 // FontSize of its own replaces those two; the rest stays the size's.
 func ButtonGeometry(m gfx.Metrics, size Size) (height, padding, fontSize float32, iconOnly bool) {
 	height = m.ControlHeight
-	padding = 10
+	padding = 14
 	fontSize = m.FontSizeM
 	switch size {
 	case SizeXSmall:

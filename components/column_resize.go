@@ -37,6 +37,9 @@ type ColumnResize struct {
 	ids      []gfx.ID
 	gap      float32
 	hitSize  float32
+	// onReach is set by OnReach: a divider is drawn only while the pointer is
+	// over it or drags it.
+	onReach bool
 }
 
 // BeginColumnResize starts the description of a row of columns. widths is the
@@ -74,6 +77,15 @@ func (resize ColumnResize) Gap(gap float32) ColumnResize {
 // divider. The visible line stays one pixel wide.
 func (resize ColumnResize) HandleSize(size float32) ColumnResize {
 	resize.hitSize = max(size, 1)
+	return resize
+}
+
+// OnReach draws a divider's line only while the pointer is over it or drags
+// it, instead of at rest. A header that is a quiet row of labels then shows
+// the handles where the user reaches for them, and nowhere else. The hit
+// regions and the drag are the same either way.
+func (resize ColumnResize) OnReach() ColumnResize {
+	resize.onReach = true
 	return resize
 }
 
@@ -124,16 +136,19 @@ func (resize ColumnResize) Paint(columns, dividers, hits []gfx.Rect, labels []st
 		if divider.Width <= 0 || divider.Height <= 0 {
 			continue
 		}
-		resize.canvas.Fill(divider, resize.theme.Border)
 		var id gfx.ID
 		if index < len(resize.ids) {
 			id = resize.ids[index]
 		}
+		pressed := !id.IsZero() && resize.canvas.Pressed() == id
+		reached := pressed || !id.IsZero() && resize.canvas.Hovered() == id
+		if !resize.onReach || reached {
+			resize.canvas.Fill(divider, resize.theme.Border)
+		}
 		if id.IsZero() {
 			continue
 		}
-		pressed := resize.canvas.Pressed() == id
-		if pressed || resize.canvas.Hovered() == id {
+		if reached {
 			line := resize.theme.Ring
 			if pressed {
 				line = resize.theme.Primary

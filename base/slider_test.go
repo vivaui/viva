@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/style"
 )
 
 var volumeID = tree.ID(page, "volume")
@@ -43,26 +44,27 @@ func (p *sliderPage) pointer(t *testing.T, Surface *gfx.Canvas, Kind gfx.Pointer
 }
 
 // The track of a horizontal slider 200 wide runs between the thumb's two half widths.
-const trackFrom, trackTo = float32(8), float32(192)
+// The track of a horizontal slider 200 wide runs between the thumb's two half widths.
+const trackFrom, trackTo = float32(style.SliderThumbExtent) / 2, 200 - float32(style.SliderThumbExtent)/2
 
 func TestSliderDragMovesTheValueAndStaysInRange(t *testing.T) {
 	p := &sliderPage{}
-	p.state.Value = 20
+	p.state.Value = 25
 	canvas := testCanvas()
 	p.paint(canvas, gfx.Size{})
 	y := p.Box.Rect().Y + 8
-	thumb := trackFrom + (trackTo-trackFrom)*0.2
+	thumb := trackFrom + (trackTo-trackFrom)*0.25
 
 	// Taking the thumb where it is changes nothing; moving drags it by the distance moved.
-	if !p.pointer(t, canvas, gfx.PointerDown, thumb, y) || p.state.Value != 20 || p.changed != 0 {
-		t.Fatalf("grabbing the thumb made %v and %d changes, want it to stay 20 with none", p.state.Value, p.changed)
+	if !p.pointer(t, canvas, gfx.PointerDown, thumb, y) || p.state.Value != 25 || p.changed != 0 {
+		t.Fatalf("grabbing the thumb made %v and %d changes, want it to stay 25 with none", p.state.Value, p.changed)
 	}
 	if !p.state.Dragging() {
 		t.Fatal("a press on the thumb did not start a drag")
 	}
-	p.pointer(t, canvas, gfx.PointerMove, thumb+(trackTo-trackFrom)*0.3, y)
+	p.pointer(t, canvas, gfx.PointerMove, thumb+(trackTo-trackFrom)*0.25, y)
 	if v := p.state.Value; v < 49.9 || v > 50.1 || p.changed != 1 {
-		t.Errorf("dragged a third of the track right: value %v after %d changes, want 50 after 1", v, p.changed)
+		t.Errorf("dragged a quarter of the track right: value %v after %d changes, want 50 after 1", v, p.changed)
 	}
 	p.pointer(t, canvas, gfx.PointerMove, 5000, y)
 	if p.state.Value != 100 {
@@ -202,7 +204,7 @@ func TestAVerticalSliderRaisesTheValueUpwardsAndSizesItself(t *testing.T) {
 	p.paint(canvas, gfx.Size{})
 	r := p.Box.Rect()
 	near(t, "vertical slider", r, gfx.Rect{Width: 16, Height: 160})
-	bottom, top := r.Y+r.Height-8, r.Y+8
+	bottom, top := r.Y+r.Height-float32(style.SliderThumbExtent)/2, r.Y+float32(style.SliderThumbExtent)/2
 	x := r.X + 8
 	p.pointer(t, canvas, gfx.PointerDown, x, bottom)
 	if p.state.Value != 0 {
@@ -284,9 +286,10 @@ func (p *sliderBasePage) paint(Surface *gfx.Canvas, Size gfx.Size) {
 	p.View.Draw(Surface, gfx.LightTheme(), gfx.Rect{Width: 200, Height: 200}, func(f *Frame) {
 		f.Column().Fill().Children(func() {
 			p.Box = f.SliderBase(volumeID, &p.state).Label("Volume").Draw(func(d *DrawContext) {
-				x := d.Rect.X + 8 + p.state.Fraction()*(d.Rect.Width-16)
-				p.thumb = gfx.Rect{X: x - 8, Y: d.Rect.Y, Width: 16, Height: 16}
-				d.Canvas.Rounded(p.thumb, 8, gfx.Color{Alpha: 1})
+				half := float32(style.SliderThumbExtent) / 2
+				x := d.Rect.X + half + p.state.Fraction()*(d.Rect.Width-2*half)
+				p.thumb = gfx.Rect{X: x - half, Y: d.Rect.Y, Width: 2 * half, Height: 2 * half}
+				d.Canvas.Rounded(p.thumb, half, gfx.Color{Alpha: 1})
 			})
 		})
 	})
@@ -307,7 +310,8 @@ func TestSliderBaseDragsAndReportsLikeASliderAndDrawsNothingOfItsOwn(t *testing.
 		!hits[0].Range.Set || hits[0].Range.Now != 20 || hits[0].Range.Max != 100 {
 		t.Fatalf("hits = %+v", hits)
 	}
-	if got, want := p.thumb.X+8, p.Box.Rect().X+8+0.2*(p.Box.Rect().Width-16); got != want {
+	half := float32(style.SliderThumbExtent) / 2
+	if got, want := p.thumb.X+half, p.Box.Rect().X+half+0.2*(p.Box.Rect().Width-2*half); got != want {
 		t.Errorf("the thumb is centered at %v, want %v", got, want)
 	}
 	press := func(Kind gfx.PointerEventKind, x float32) {

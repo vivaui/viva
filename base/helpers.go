@@ -92,9 +92,9 @@ func nextEnabledTab(current gfx.ID, options []TabOption, step int) gfx.ID {
 func SwitchExtent(theme gfx.Theme, small bool) (width, height float32) {
 	scale := theme.Metrics.ControlHeight / 32
 	if small {
-		return 24 * scale, 14 * scale
+		return 28 * scale, 16 * scale
 	}
-	return 32 * scale, 18.4 * scale
+	return 40 * scale, 24 * scale
 }
 
 // SliderKeyDown applies Base UI's slider keyboard pattern to value with Base
@@ -111,7 +111,7 @@ func SliderKeyDown(value, minimum, maximum, step float32, direction WritingDirec
 }
 
 // CheckboxExtent is the side of a checkbox's square at the theme's density.
-func CheckboxExtent(theme gfx.Theme) float32 { return 16 * theme.Metrics.ControlHeight / 32 }
+func CheckboxExtent(theme gfx.Theme) float32 { return 14 * theme.Metrics.ControlHeight / 32 }
 
 // ClampOverlay keeps an overlay opened at point inside viewport, except for its
 // margin. Unlike PlaceOverlay, a context menu that fits above the pointer but

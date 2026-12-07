@@ -53,3 +53,31 @@ func TestStateWithinTakesInWhatTheElementHolds(t *testing.T) {
 		t.Errorf("keyboard on the first row's button: own %+v, within %+v, second row within %+v", own[0], within[0], within[1])
 	}
 }
+
+// A popup declared inside a row, such as a popover left open while the pointer
+// moves on, does not end the row:
+// the pointer on a button declared after it is still on the row.
+func TestStateWithinTakesInWhatFollowsAPopupDeclaredInside(t *testing.T) {
+	var within gfx.State
+	open := true
+	d := openPage(t, func(c ui.C) {
+		ui.Column(c).Pad(16).Children(func() {
+			row := ui.Row(c).Width(400).Height(40).Gap(8).Items(ui.Center)
+			row.Children(func() {
+				anchor := ui.Button(c, "Open")
+				ui.Popover(c, anchor, &open, ui.PopoverSpec{NoDismiss: true}, func() {
+					ui.Text(c, "Inside the popover")
+				})
+				ui.Button(c, "After")
+			})
+			within = row.StateWithin()
+		})
+	})
+	if err := d.driver.Move(center(d.hit("After").Bounds)); err != nil {
+		t.Fatal(err)
+	}
+	d.repaint()
+	if !within.Hovered {
+		t.Errorf("pointer on the button declared after the popover: row within %+v", within)
+	}
+}

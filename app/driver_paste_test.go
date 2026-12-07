@@ -49,6 +49,7 @@ func TestPasteWithNoTextTellsTheFieldAndChangesNothing(t *testing.T) {
 	if err := driver.Click(50, 25); err != nil {
 		t.Fatal(err)
 	}
+	events = events[:0] // the press that focused the field placed its caret; the paste is what is under test
 	if err := driver.SetClipboardImage(onePixelPNG(t)); err != nil {
 		t.Fatal(err)
 	}

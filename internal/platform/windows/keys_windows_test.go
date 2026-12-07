@@ -4,7 +4,10 @@ package windows
 
 import (
 	"errors"
+	"runtime"
+	"syscall"
 	"testing"
+	"unsafe"
 
 	"github.com/vivaui/viva/internal/input"
 	"github.com/vivaui/viva/internal/platform"
@@ -200,6 +203,56 @@ func TestConsoleKeyCharacterTranslatesControlChords(t *testing.T) {
 		scan := uint16(keyCode(test.vk, 0) & 0xff)
 		if got := consoleKeyCharacter(test.vk, scan, &keys); got != test.want {
 			t.Errorf("vk=%d control=%v: character=%d, want %d", test.vk, test.control, got, test.want)
+		}
+	}
+}
+
+// The console character of a key pressed under Alt must not become a digit of an
+// Alt+numpad code. The gray arrows share their scan codes with the keypad's 4, 6,
+// 8 and 2, so Alt+Left translated with Alt in the state left "44" behind, and
+// releasing Alt typed "," after the arrow had already been sent (#2107 in Motty).
+func TestConsoleKeyCharacterStartsNoAltNumpadCode(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	class, _ := syscall.UTF16PtrFromString("STATIC")
+	const messageOnly = ^uintptr(2) // HWND_MESSAGE
+	window, _, err := createWindow.Call(0, uintptr(unsafe.Pointer(class)), 0, 0, 0, 0, 0, 0, messageOnly, 0, 0, 0)
+	if window == 0 {
+		t.Fatalf("create window: %v", err)
+	}
+	defer destroyWindow.Call(window)
+	peek := user.NewProc("PeekMessageW")
+	const removeMessage, wmSysChar = 1, 0x106
+	drain := func() (typed []uintptr) {
+		var message windowsMessage
+		for {
+			if ok, _, _ := peek.Call(uintptr(unsafe.Pointer(&message)), window, 0, 0, removeMessage); ok == 0 {
+				return typed
+			}
+			if message.Message == wmChar || message.Message == wmSysChar {
+				typed = append(typed, message.WParam)
+			}
+		}
+	}
+	drain()
+	for _, arrow := range []struct {
+		vk   uintptr
+		scan uint16
+	}{{0x25, 0x4b}, {0x26, 0x48}, {0x27, 0x4d}, {0x28, 0x50}} {
+		var keys [256]byte
+		keys[0x12], keys[0xa4] = 0x80, 0x80 // left Alt held
+		// The press and the release each translate the arrow, as win32Key does.
+		for range 2 {
+			held := keys
+			if got := consoleKeyCharacter(arrow.vk, arrow.scan, &held); got != 0 {
+				t.Errorf("vk=%#x under Alt: character=%#x, want none", arrow.vk, got)
+			}
+		}
+		const altScan = 0x38
+		release := windowsMessage{Hwnd: window, Message: wmSysKeyUp, WParam: 0x12, LParam: 1 | altScan<<16 | 1<<29 | 1<<30 | 1<<31}
+		translateMessage.Call(uintptr(unsafe.Pointer(&release)))
+		if typed := drain(); len(typed) != 0 {
+			t.Errorf("vk=%#x: releasing Alt typed %#x", arrow.vk, typed)
 		}
 	}
 }

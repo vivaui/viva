@@ -103,8 +103,9 @@ static BOOL viva_window_spans_screens(NSWindow *window);
  * system's own: the titlebar container grows to the strip, so the buttons stay
  * inside it and clickable, and each button is set that far below the top.
  * Idempotent. AppKit puts the buttons back at the system's height on every
- * layout, so callers place them again whenever a button or the container
- * reports a frame change (see keepTrafficLightsCentered). A scale in (0, 1)
+ * layout, so callers place them again when a button or the container reports
+ * a frame change and reconcile after the layout (see titlebarChanged:).
+ * A scale in (0, 1)
  * shrinks the buttons around their original centers whether or not the strip
  * is taller; a strip no taller than the system's keeps the system's positions,
  * and a full screen window keeps the system's layout. */
@@ -206,6 +207,7 @@ enum {
     VIVA_KEY_ALT_RIGHT = 33,
     VIVA_KEY_META_LEFT = 34,
     VIVA_KEY_META_RIGHT = 35,
+    VIVA_KEY_CAPS_LOCK = 36,
 };
 
 /* Modifier bits mirror input.Modifiers values. */
@@ -239,6 +241,7 @@ enum {
     VIVA_TEXT_INSERT_LINE_BREAK = 9,
     VIVA_TEXT_UNDO = 10,
     VIVA_TEXT_REDO = 11,
+    VIVA_TEXT_SELECT_ALL = 12,
     /* The rest continue platform.TextCommand's numbering, which the Go side takes
      * as it is; TestNativeTextSelection checks every value against it. */
     VIVA_TEXT_MOVE_LINE_START = 13,
@@ -457,6 +460,10 @@ extern void vivaCompositionInput(
 );
 
 extern unsigned char *vivaCopyText(uintptr_t callbackHandle, void *view, size_t *length);
+static int vivaTestCutAllowed = 1;
+__attribute__((weak)) int vivaCanCut(uintptr_t callbackHandle, void *view) {
+    return vivaTestCutAllowed;
+}
 extern void vivaTextCompositionLost(uintptr_t callbackHandle, void *view, int reason);
 
 extern int vivaPressAt(
@@ -707,6 +714,19 @@ int viva_modifier_key_change(unsigned short key_code, unsigned long flags, int *
     }
     *pressed = (flags & mask) != 0;
     return key;
+}
+
+/* viva_lock_key_change names the lock key a flagsChanged event is about, and
+ * whether it is on. A lock key has no device dependent bit: its state is the
+ * modifier flag itself. It returns 0 for a key that is not a lock key. */
+int viva_lock_key_change(unsigned short key_code, unsigned long flags, int *pressed) {
+    switch (key_code) {
+        case 57: /* Caps Lock */
+            *pressed = (flags & NSEventModifierFlagCapsLock) != 0;
+            return VIVA_KEY_CAPS_LOCK;
+        default:
+            return 0;
+    }
 }
 
 int viva_text_input_row_key_is_raw(int placed, int composing, int key, int command) {
@@ -1238,6 +1258,7 @@ static NSString *viva_single_line_paste(NSString *value) {
     BOOL _textInputEnabled;
     BOOL _textInputMultiline;
     BOOL _textPlaced;
+    BOOL _textPointerPlacement;
     BOOL _textNavigationKeys;
     NSRect _textCaretFrame;
     BOOL _textSecure;
@@ -1373,6 +1394,7 @@ static NSString *viva_single_line_paste(NSString *value) {
 - (void)trackPresentedDrawable:(id<CAMetalDrawable>)drawable;
 - (void)notifyCompositionLost;
 - (void)endOwnedNativeComposition;
+- (void)cancelMarkedSelectionComposition;
 - (BOOL)rebuildTextTexture;
 - (BOOL)rebuildTextLabels;
 - (viva_editor_line)newTextLine;
@@ -1468,6 +1490,7 @@ static int viva_navigation_command(SEL selector) {
         _textInputEnabled = textInput.enabled != 0;
         _textInputMultiline = textInput.multiline != 0;
         _textPlaced = textInput.placed != 0;
+        _textPointerPlacement = textInput.pointer_placement != 0;
         _textNavigationKeys = textInput.navigation_keys != 0;
         _textLayer = textInput.layer;
         _textCaretFrame = NSMakeRect(textInput.caret_x, textInput.caret_y, textInput.caret_width, textInput.caret_height);
@@ -1771,8 +1794,8 @@ static int viva_navigation_command(SEL selector) {
         if (!_textDisableIME) {
             [self.inputContext activate];
         }
-        if (_textPlaced) {
-            // The application puts the caret where the press landed, by rows.
+        if (_textPlaced || _textPointerPlacement) {
+            // The application places the caret from its painted text geometry.
             _textSelectionDragging = NO;
             return;
         }
@@ -2246,6 +2269,17 @@ static int viva_navigation_command(SEL selector) {
                 pressed ? 0 : 2, (unsigned int)event.keyCode + 1, NULL, 0, NULL, 0);
             return;
         }
+        /* A lock key types nothing and switches no input method, so it is
+         * reported to a window that asked for the whole keyboard and still goes
+         * on to AppKit. AppKit reports the toggle, not a key going down and up:
+         * one event per press, whichever way the state turned. A whole keystroke
+         * is reported for it, so a remote desktop that toggles its own lock on
+         * the press follows this one exactly. */
+        unsigned int code = (unsigned int)event.keyCode + 1;
+        if ((key = viva_lock_key_change(event.keyCode, (unsigned long)event.modifierFlags, &pressed)) != 0) {
+            vivaRawKeyEvent(_callbackHandle, self, key, viva_modifier_flags(event.modifierFlags), 0, code, NULL, 0, NULL, 0);
+            vivaRawKeyEvent(_callbackHandle, self, key, viva_modifier_flags(event.modifierFlags), 2, code, NULL, 0, NULL, 0);
+        }
     }
     if (_modifierTapsEnabled && _keyEventsEnabled && _callbackHandle != 0) {
         /* The application listens for a modifier pressed on its own: report the
@@ -2289,7 +2323,19 @@ static int viva_navigation_command(SEL selector) {
         // The window's menu has no Edit items, so the editing shortcuts are
         // handled here, before the menu would have been asked.
         if ([characters isEqualToString:@"a"] || [characters isEqualToString:@"A"]) {
-            [self selectAll:nil];
+            _textSelectionDragging = NO;
+            if (_hasMarkedText) {
+                uint64_t generation = _textInputGeneration;
+                [self cancelMarkedSelectionComposition];
+                if (_textInputGeneration != generation || !_textInputEnabled) {
+                    return YES;
+                }
+            }
+            [self emitTextKind:VIVA_TEXT_COMMAND_EVENT
+                          text:@""
+                 selectedRange:NSMakeRange(0, 0)
+               replacementRange:NSMakeRange(NSNotFound, 0)
+                       command:VIVA_TEXT_SELECT_ALL];
             return YES;
         }
         if ([characters isEqualToString:@"c"] || [characters isEqualToString:@"C"]) {
@@ -2394,7 +2440,7 @@ static int viva_navigation_command(SEL selector) {
  * edge, or a system resize session relaxed for it. A window manager's geometry
  * change is neither, and nothing on screen waits for its frame. */
 - (BOOL)resizesInTransaction {
-    return (self.window != nil && self.window.inLiveResize) || _liveResizeRelaxed;
+    return _liveResizeRelaxed;
 }
 
 /* scheduleResizeReport posts the report of a window manager's geometry change to
@@ -2447,13 +2493,15 @@ static int viva_navigation_command(SEL selector) {
         return;
     }
     _liveResizeRelaxed = NO;
+    // The bounds no longer change, so the last frame needs no transaction of
+    // its own: present it the ordinary way.
+    if (!_cpuMode) {
+        _metalLayer.presentsWithTransaction = NO;
+    }
     [_renderer forceRebuildTextLabelsWithViewport:self.bounds.size];
     // setNeedsDisplay is not honored without drawRect; render explicitly so
     // the refreshed textures actually reach the screen.
     [self render];
-    if (!_cpuMode) {
-        _metalLayer.presentsWithTransaction = NO;
-    }
 }
 
 - (void)viewDidChangeBackingProperties {
@@ -2648,6 +2696,30 @@ static void viva_set_secure_event_input(BOOL on) {
     _discardingComposition = previousDiscarding;
     if (_textInputGeneration == generation) {
         [self notifyCompositionLost];
+    }
+}
+
+- (void)cancelMarkedSelectionComposition {
+    if (!_hasMarkedText) {
+        return;
+    }
+    if (_tentativeComposition) {
+        [self endOwnedNativeComposition];
+        return;
+    }
+    uint64_t generation = _textInputGeneration;
+    _hasMarkedText = NO;
+    _markedRange = NSMakeRange(0, 0);
+    BOOL previousDiscarding = _discardingComposition;
+    _discardingComposition = YES;
+    [self.inputContext discardMarkedText];
+    _discardingComposition = previousDiscarding;
+    if (_textInputGeneration == generation && _textInputEnabled) {
+        [self emitTextKind:VIVA_TEXT_CANCEL_COMPOSITION
+                      text:@""
+             selectedRange:NSMakeRange(0, 0)
+           replacementRange:NSMakeRange(NSNotFound, 0)
+                   command:0];
     }
 }
 
@@ -3340,6 +3412,7 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
     _tentativeComposition = textInput.tentative_composition != 0;
     _textInputMultiline = textInput.multiline != 0;
     _textPlaced = textInput.placed != 0;
+    _textPointerPlacement = textInput.pointer_placement != 0;
     _textNavigationKeys = textInput.navigation_keys != 0;
     _textLayer = textInput.layer;
     _textCaretFrame = NSMakeRect(textInput.caret_x, textInput.caret_y, textInput.caret_width, textInput.caret_height);
@@ -3771,8 +3844,11 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
     [self copyToPasteboard];
 }
 
-// cut: copies, then asks the application to remove its selection.
+// The application can veto an unsafe source edit before the pasteboard changes.
 - (void)cut:(id)sender {
+    if (!_textInputEnabled || _textSecure || _hasMarkedText || !vivaCanCut(_callbackHandle, self)) {
+        return;
+    }
     if (![self copyToPasteboard]) {
         return;
     }
@@ -4271,6 +4347,7 @@ static NSRect viva_screens_union(void) {
     CGFloat _titlebarHeight;
     CGFloat _trafficLightScale;
     BOOL _placingTrafficLights;
+    BOOL _trafficLightsPlacementPending;
     NSMutableArray<NSView *> *_titlebarWatched; /* views whose frame changes re-center the traffic lights */
     BOOL _fullscreenTarget;
     BOOL _fullscreenTransition;
@@ -4756,8 +4833,8 @@ static NSRect viva_screens_union(void) {
 /* Centers the traffic lights in the app's titlebar strip and keeps them there.
  * AppKit moves the buttons back every time it lays the titlebar out (a resize,
  * becoming key, a theme change), and reports it as a frame change of the button
- * or the container, so the placement is redone in that very pass and the
- * buttons are never drawn at the system's height. Entering and leaving full
+ * or the container, so the placement is redone in that pass and once more
+ * after any remaining system layout. Entering and leaving full
  * screen replaces the container, so the watched views are collected again. */
 // Frame notifications may fire synchronously between setting frame and bounds.
 // Suppress reentry until the scaled drawing coordinates are fully restored.
@@ -4801,7 +4878,21 @@ static NSRect viva_screens_union(void) {
 
 - (void)titlebarChanged:(NSNotification *)notification {
     (void)notification;
+    BOOL placing = _placingTrafficLights;
     [self placeTrafficLights];
+    // AppKit can still be laying out the other buttons, and its native button
+    // ignores a reentrant move while sending its own frame notification. A
+    // window-sharing update can therefore leave the zoom button at the system
+    // height after the synchronous pass. Reconcile once after that layout has
+    // returned; notifications from our own placement must not queue more work.
+    if (placing || _trafficLightsPlacementPending) {
+        return;
+    }
+    _trafficLightsPlacementPending = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        _trafficLightsPlacementPending = NO;
+        [self placeTrafficLights];
+    });
 }
 
 /* AppKit reports some of the buttons' moves a turn of the run loop late, so the
@@ -5218,6 +5309,14 @@ static NSRect viva_screens_union(void) {
 
 - (void)windowWillStartLiveResize:(NSNotification *)notification {
     (void)notification;
+    /* From macOS 26 a window manager's resize (an accessibility size change)
+     * runs as a spring animation inside a live resize session too. Only the
+     * user dragging an edge holds a mouse button; an animation draws its steps
+     * through the coalesced report (-scheduleResizeReport) instead of making
+     * every step lay out and wait for its frame. */
+    if (([NSEvent pressedMouseButtons] & 1) == 0) {
+        return;
+    }
     if ([_window.contentView isKindOfClass:[VivaMetalView class]]) {
         [(VivaMetalView *)_window.contentView beginLiveResizeRelaxation];
     }
@@ -5519,11 +5618,23 @@ static void viva_reset_profile_counters(void) {
 
 @implementation VivaApplicationDelegate
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
-    (void)sender;
     if (vivaApplicationQuitRequested()) {
         return NSTerminateCancel;
     }
     viva_application_close_all();
+    // Dock Quit arrives as an Apple Event inside nextEventMatchingMask:;
+    // returning NSTerminateCancel without posting an event leaves
+    // viva_application_run blocked until an unrelated NSEvent arrives.
+    NSEvent *wakeEvent = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                            location:NSZeroPoint
+                                       modifierFlags:0
+                                           timestamp:0
+                                        windowNumber:0
+                                             context:nil
+                                             subtype:0
+                                               data1:0
+                                               data2:0];
+    [sender postEvent:wakeEvent atStart:YES];
     return NSTerminateCancel;
 }
 

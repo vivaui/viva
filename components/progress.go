@@ -1,16 +1,27 @@
 package components
 
-import "github.com/vivaui/viva/gfx"
+import (
+	"github.com/vivaui/viva/gfx"
+)
 
-// progressHeight is the track's h-1.5.
-const progressHeight = 6
+// progressHeight is the thickness of a bar's track.
+const progressHeight = 4
+
+// ProgressTrackColor is the color of the unfilled part of a progress bar or ring. In a
+// light theme the Muted fill is too close to white to show where the bar ends, so a
+// little foreground is mixed in; a dark theme's Muted already reads.
+func ProgressTrackColor(theme gfx.Theme) gfx.Color {
+	if isDark(&theme) {
+		return theme.Muted
+	}
+	return theme.Muted.Mix(theme.Foreground, 0.06)
+}
 
 // Progress paints the official bounded horizontal progress track and
 // indicator. A non-finite or negative fraction is treated as zero.
 //
-// Like the source, the indicator is a plain bar inside a rounded track that
-// clips it: its left end follows the track's round end at any width, and its
-// right end is flat until the bar fills the track.
+// The indicator is a pill of its own, round at both ends at any width, laid on the
+// left of the track.
 func Progress(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, fraction float32) {
 	if canvas == nil || bounds.Width <= 0 {
 		return
@@ -23,8 +34,10 @@ func Progress(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, fraction flo
 	} else if fraction > 1 {
 		fraction = 1
 	}
-	canvas.Rounded(bounds, bounds.Height/2, theme.Muted)
-	paintProgressIndicator(canvas, theme, bounds, 0, bounds.Width*fraction)
+	canvas.Rounded(bounds, bounds.Height/2, ProgressTrackColor(theme))
+	if width := bounds.Width * fraction; width > 0 {
+		canvas.Rounded(gfx.Rect{X: bounds.X, Y: bounds.Y, Width: width, Height: bounds.Height}, min(bounds.Height, width)/2, theme.Primary)
+	}
 }
 
 // ProgressIndeterminate paints a track whose indicator is a segment sliding
@@ -39,7 +52,7 @@ func ProgressIndeterminate(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect,
 		bounds.Height = progressHeight
 	}
 	phase = min(max(phase, 0), 1)
-	canvas.Rounded(bounds, bounds.Height/2, theme.Muted)
+	canvas.Rounded(bounds, bounds.Height/2, ProgressTrackColor(theme))
 	segment := bounds.Width * 0.4
 	start := -segment + (bounds.Width+segment)*phase
 	paintProgressIndicator(canvas, theme, bounds, max(start, 0), min(start+segment, bounds.Width))
@@ -77,4 +90,34 @@ func PaintProgressRow(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, labe
 	track := gfx.Rect{X: bounds.X, Y: bounds.Y + line + metrics.GapItem*1.5, Width: bounds.Width, Height: progressHeight}
 	Progress(canvas, theme, track, fraction)
 	return track
+}
+
+// Status marks of a progress bar or ring, on a 24 unit grid with a round 2 unit stroke
+// (the check) and a solid disc (the alert). Each is a literal so the linker keeps it as data.
+var (
+	progressCheckIcon = gfx.Icon{ViewBox: 24, Stroke: 2.5, Cap: gfx.CapRound, Join: gfx.JoinRound, Commands: []gfx.PathCommand{
+		gfx.MoveTo(4.5, 12.5), gfx.LineTo(9.5, 17.5), gfx.LineTo(19.5, 7),
+	}}
+	progressExclamationIcon = gfx.Icon{ViewBox: 24, Stroke: 2.5, Cap: gfx.CapRound, Join: gfx.JoinRound, Commands: []gfx.PathCommand{
+		gfx.MoveTo(12, 3.5), gfx.LineTo(12, 14), gfx.MoveTo(12, 20), gfx.LineTo(12.01, 20),
+	}}
+)
+
+// PaintProgressCheck draws the check that stands for a finished progress in color.
+func PaintProgressCheck(canvas *gfx.Canvas, bounds gfx.Rect, color gfx.Color) {
+	canvas.DrawIcon(progressCheckIcon, bounds, color)
+}
+
+// PaintProgressExclamation draws the exclamation mark that stands for a failed
+// progress in color.
+func PaintProgressExclamation(canvas *gfx.Canvas, bounds gfx.Rect, color gfx.Color) {
+	canvas.DrawIcon(progressExclamationIcon, bounds, color)
+}
+
+// PaintProgressAlert draws a solid disc of color with the exclamation mark cut out of it,
+// the mark beside the text of a failed bar.
+func PaintProgressAlert(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, color gfx.Color) {
+	canvas.Rounded(bounds, min(bounds.Width, bounds.Height)/2, color)
+	inner := gfx.Rect{X: bounds.X + bounds.Width*0.2, Y: bounds.Y + bounds.Height*0.2, Width: bounds.Width * 0.6, Height: bounds.Height * 0.6}
+	canvas.DrawIcon(progressExclamationIcon, inner, theme.Background)
 }

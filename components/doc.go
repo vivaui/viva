@@ -98,7 +98,7 @@
 //     is its look as plain values.
 //   - Checkbox: `BeginCheckbox` paints the checked/unchecked box and check
 //     mark; `CheckboxRecipe` is its look as plain values and
-//     `PaintCheckboxMark` draws its mark, for a box the application draws
+//     `PaintCheckboxMark` draws its mark, `PaintCheckboxMarkScaled` mid-animation, for a box the application draws
 //     itself.
 //   - Color picker: `BeginColorPicker` paints an anchored HSV panel, optional
 //     alpha slider, caller-owned HEX input, and clear/cancel/apply actions.
@@ -289,7 +289,10 @@
 //     pause/resume, while the caller owns swipe and the exit.
 //   - Progress: `Progress` paints a determinate bar for a fraction,
 //     `ProgressIndeterminate` a sliding segment for unknown length, and
-//     `PaintProgressRow` adds the label and value line above the track.
+//     `PaintProgressRow` adds the label and value line above the track;
+//     `ProgressTrackColor` is the unfilled color, and `PaintProgressCheck`,
+//     `PaintProgressExclamation` and `PaintProgressAlert` the marks of a finished
+//     or failed one.
 //   - Spinner: `PaintSpinner` paints the loading indicator for a phase.
 //   - Skeleton: `BeginSkeleton` paints a loading placeholder block.
 //   - Empty: `Empty` paints a centered empty state with line icon, title,

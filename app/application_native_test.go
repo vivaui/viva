@@ -5,6 +5,8 @@ package app
 import (
 	"errors"
 	"testing"
+
+	"github.com/vivaui/viva/internal/platform"
 )
 
 func TestResultWindowForwardsSetSize(t *testing.T) {
@@ -70,4 +72,27 @@ func TestResultWindowForwardsSetDecorated(t *testing.T) {
 	if err := unsupported.SetDecorated(false, func(error) {}); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("wrapped unsupported native error = %v", err)
 	}
+}
+
+type nativeTitleStatusItem struct {
+	platform.StatusItem
+	titles []string
+}
+
+func (item *nativeTitleStatusItem) SetTitle(title string) {
+	item.titles = append(item.titles, title)
+}
+
+func TestNativeStatusItemForwardsSetTitle(t *testing.T) {
+	supported := &nativeTitleStatusItem{}
+	item := &StatusItem{control: nativeStatusItem{item: supported}}
+	item.SetTitle("3")
+	item.SetTitle("")
+	if len(supported.titles) != 2 || supported.titles[0] != "3" || supported.titles[1] != "" {
+		t.Fatalf("forwarded titles = %q, want [\"3\" \"\"]", supported.titles)
+	}
+
+	// Native platforms without SetTitle ignore the call without panicking.
+	unsupported := &StatusItem{control: nativeStatusItem{item: struct{ platform.StatusItem }{}}}
+	unsupported.SetTitle("3")
 }

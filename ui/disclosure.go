@@ -8,10 +8,28 @@ import (
 
 // AccordionItem is one disclosure row of an Accordion. Content is declared only
 // while the row is open.
+//
+// Disabled makes this row's header inert. Extra is a second line of text at the
+// far end of the header and NoIcon takes the expand icon away; both belong to the
+// AccordionPanel look and a plain Accordion ignores them.
 type AccordionItem struct {
-	Title   string
-	Content func()
+	Title    string
+	Content  func()
+	Disabled bool
+	Extra    string
+	NoIcon   bool
 }
+
+// AccordionStyle is the look of an Accordion.
+type AccordionStyle uint8
+
+const (
+	// AccordionPlain is rows on the page separated by hairlines, a chevron at the end.
+	AccordionPlain AccordionStyle = iota
+	// AccordionPanel is a bordered panel: a header row per item with a caret beside the
+	// title, and the content on a tinted ground that opens and closes with motion.
+	AccordionPanel
+)
 
 // AccordionState is the caller-owned expansion of an Accordion. Open has one
 // entry per item and keeps its length for as long as the state is used; indexing
@@ -19,10 +37,17 @@ type AccordionItem struct {
 //
 // Multiple allows more than one row open at once. By default opening a row closes
 // the others. Disabled makes every header inert.
+//
+// Style picks the look. The remaining fields belong to AccordionPanel: Borderless
+// takes the outer border and corners away, and IconRight puts the caret at the end
+// of the header instead of before the title.
 type AccordionState struct {
-	Open     []bool
-	Multiple bool
-	Disabled bool
+	Open       []bool
+	Multiple   bool
+	Disabled   bool
+	Style      AccordionStyle
+	Borderless bool
+	IconRight  bool
 }
 
 // NewAccordionState makes state for n items, all closed.
@@ -49,6 +74,9 @@ func Accordion(c C, state *AccordionState, items []AccordionItem) Box {
 	if len(state.Open) != len(items) {
 		panic("ui: AccordionState.Open needs one entry per item and must keep its length")
 	}
+	if state.Style == AccordionPanel {
+		return accordionPanel(c, state, items)
+	}
 	root := base.Column(c).FillWidth()
 	root.Children(func() {
 		for i := range items {
@@ -57,7 +85,7 @@ func Accordion(c C, state *AccordionState, items []AccordionItem) Box {
 			}
 			index := i
 			base.Column(c).FillWidth().Children(func() {
-				header := disclosureHeader(c, &state.Open[index], items[index].Title, state.Disabled)
+				header := disclosureHeader(c, &state.Open[index], items[index].Title, state.Disabled || items[index].Disabled)
 				if header.Clicked() && !state.Multiple {
 					for j := range state.Open {
 						if j != index {

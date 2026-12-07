@@ -92,6 +92,8 @@ func (engine *textEngine) RegisterFont(data []byte) (string, func(), error) {
 // changeFonts runs edit on fontconfig's application fonts and makes Pango and the engine start
 // over with the result.
 func (engine *textEngine) changeFonts(app *fontConfigApp, edit func() error) error {
+	fontConfigMu.Lock()
+	defer fontConfigMu.Unlock()
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
 	if err := edit(); err != nil {

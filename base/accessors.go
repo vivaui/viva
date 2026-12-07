@@ -333,6 +333,12 @@ func (x *Extra) GetSwatchSkipTab() bool { return x.swatchSkipTab }
 // GetSwatchValue reads the swatchValue of Extra for the styled painting layer.
 func (x *Extra) GetSwatchValue() Color { return x.swatchValue }
 
+// GetSwitchKind, GetSwitchTexts and GetSwitchIcons read a switch's shape, track text and
+// thumb icons for the styled painting layer.
+func (x *Extra) GetSwitchKind() style.SwitchType { return x.switchKind }
+func (x *Extra) GetSwitchTexts() [2]string       { return x.switchTexts }
+func (x *Extra) GetSwitchIcons() [2]gfx.Icon     { return x.switchIcons }
+
 // GetSwitchRecipe reads the switchRecipe of Extra for the styled painting layer.
 func (x *Extra) GetSwitchRecipe() func(gfx.Theme, gfx.State, float32) style.SwitchLook {
 	return x.switchRecipe

@@ -146,6 +146,26 @@ func TestBeginEmbeddedHandsTheViewItsOwnInteraction(t *testing.T) {
 	}
 }
 
+func TestBeginEmbeddedClearsPointerDeliveryWhenParentSuspends(t *testing.T) {
+	var page, view Canvas
+	mount := testMount(&page, 3)
+	target := page.Tree().MountID(mount, Item(12))
+	event := PointerEvent{Kind: PointerDown, Button: PointerButtonPrimary, Target: target}
+	page.BeginPointerPass(event)
+	view.BeginEmbedded(&page, mount)
+	if got, ok := view.PointerOn(Item(12)); !ok || got.Kind != PointerDown {
+		t.Fatal("the pointer event did not reach the embedded view")
+	}
+
+	held := page.SuspendDelivery()
+	view.BeginEmbedded(&page, mount)
+	if _, ok := view.PointerOn(Item(12)); ok {
+		t.Fatal("the embedded view retained pointer delivery after the parent suspended it")
+	}
+	page.ResumeDelivery(held)
+	page.EndPointerPass()
+}
+
 func TestBeginEmbeddedHandsTheViewTheClickItDelivers(t *testing.T) {
 	var page, view Canvas
 	mount := testMount(&page, 11)

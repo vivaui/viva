@@ -165,6 +165,13 @@ type runState struct {
 	minimizeHandler   platform.MinimizeHandler
 	visibilityHandler platform.VisibilityHandler
 	fullscreenHandler func(bool)
+	windowBorderColor func() platform.Color
+	windowClearColor  platform.Color
+	lastBorderColor   platform.Color
+	borderColorSet    bool
+	borderVisible     bool
+	customTitlebar    bool
+	fullscreen        bool
 	onReopen          func()
 	onActivate        func()
 	keyHandler        KeyHandler
@@ -181,14 +188,15 @@ type runState struct {
 	redrawHandler   platform.RedrawHandler
 	// framePresented tells the runtime a frame it handed over is on the screen,
 	// so a present-paced frame clock asks for the next one only then.
-	framePresented  func()
-	closeHandler    CloseRequestHandler
-	textHandler     TextHandler
-	textState       TextState
-	textInput       TextInput
-	textInputActive bool
-	textEventRedraw bool
-	textComposition *nativeTextComposition
+	framePresented    func()
+	closeHandler      CloseRequestHandler
+	textHandler       TextHandler
+	textState         TextState
+	textInput         TextInput
+	textInputActive   bool
+	textInputRevision uint64
+	textEventRedraw   bool
+	textComposition   *nativeTextComposition
 	// web hosts the pages of the window when the application asked for any.
 	web            *webState
 	webReady       func()
@@ -281,6 +289,7 @@ func (window *nativeWindow) MoveTo(origin gfx.Point) {
 }
 
 func (state *runState) setTextInput(input *TextInput) {
+	state.textInputRevision++
 	keepComposition := state.textComposition != nil && input != nil && input.State.TentativeComposition && state.textInputKeepsComposition(input)
 	if input == nil {
 		state.textHandler = nil
@@ -319,6 +328,7 @@ func (state *runState) textInputKeepsComposition(next *TextInput) bool {
 		state.textInput.Target == next.Target &&
 		state.textInput.Multiline == next.Multiline && state.textInput.Secure == next.Secure &&
 		state.textInput.Terminal == next.Terminal && state.textInput.Placed == next.Placed &&
+		state.textInput.PointerPlacement == next.PointerPlacement &&
 		state.textInput.DisableIME == next.DisableIME &&
 		state.textState == next.State.WithoutRedraw()
 }
@@ -328,7 +338,8 @@ func sameTextInputPresentation(left, right TextInput) bool {
 		left.Width == right.Width && left.Height == right.Height &&
 		left.FontSize == right.FontSize && left.FontGeneration == right.FontGeneration &&
 		left.Alignment == right.Alignment && left.Layer == right.Layer && left.Multiline == right.Multiline && left.Secure == right.Secure &&
-		left.Terminal == right.Terminal && left.MonoFace == right.MonoFace && left.AltSendsEscape == right.AltSendsEscape && left.KeyReleases == right.KeyReleases && left.DisableIME == right.DisableIME && left.Color == right.Color &&
+		left.Terminal == right.Terminal && left.PointerPlacement == right.PointerPlacement &&
+		left.MonoFace == right.MonoFace && left.AltSendsEscape == right.AltSendsEscape && left.KeyReleases == right.KeyReleases && left.DisableIME == right.DisableIME && left.Color == right.Color &&
 		left.CopyOverride == right.CopyOverride &&
 		left.State == right.State
 }
@@ -406,7 +417,9 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 	}
 
 	state := &runState{application: application, onClosed: config.OnClosed, waker: config.Waker, closeHandler: config.OnCloseRequest, pressAt: config.PressAt,
-		frameHandler: config.OnFrameChange, minimizeHandler: config.OnMinimize, visibilityHandler: config.OnVisibility, fullscreenHandler: config.OnFullscreen, onReopen: config.OnReopen, onActivate: config.OnActivate}
+		frameHandler: config.OnFrameChange, minimizeHandler: config.OnMinimize, visibilityHandler: config.OnVisibility, fullscreenHandler: config.OnFullscreen,
+		windowBorderColor: config.WindowBorderColor, windowClearColor: config.ClearColor, customTitlebar: config.WindowMode == platform.WindowCustomTitlebar,
+		onReopen: config.OnReopen, onActivate: config.OnActivate}
 	state.pointerHandler = config.OnPointer
 	state.takeTextMenu = config.TakeTextMenu
 	state.resizeHandler = config.OnResize
@@ -525,6 +538,11 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 	}
 	state.window = &nativeWindow{token: token, mode: config.WindowMode}
 	if view := C.viva_application_window_view(token); view != nil {
+		if err := state.presentWindowBorderColor(view); err != nil {
+			C.viva_application_close_window(token)
+			state.closed = true
+			return nil, err
+		}
 		var logicalWidth, logicalHeight, viewScale C.double
 		if C.viva_view_cpu_geometry(view, &logicalWidth, &logicalHeight, &viewScale) == 1 {
 			// The window has no Metal device and is drawn by the CPU renderer.
@@ -944,6 +962,7 @@ func makeNativeTextInput(input TextInput, value unsafe.Pointer) C.viva_text_inpu
 		secure:                C.int(boolInt(input.Secure)),
 		terminal:              C.int(boolInt(input.Terminal)),
 		hide_native_overlays:  C.int(boolInt(input.HideNativeOverlays)),
+		pointer_placement:     C.int(boolInt(input.PointerPlacement)),
 		mono_face:             C.int(input.MonoFace),
 		cell_width:            C.float(input.CellWidth),
 		baseline:              C.float(input.Baseline),

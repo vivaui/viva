@@ -90,6 +90,8 @@ typedef struct {
     // platform editor's single-line overlays hidden while retaining input, IME
     // and clipboard behavior.
     int hide_native_overlays;
+    // The application places the caret from the painted text geometry.
+    int pointer_placement;
 	int mono_face;
     // The width of one terminal cell, which a terminal's preedit text is laid on.
     float cell_width;
@@ -467,6 +469,16 @@ int viva_view_update_rectangles(
  * renderer lost its resources; the scene must be sent again as a rebuild.
  * Returns 0 on success. */
 int viva_view_recover(void *view);
+/* Sets the custom-titlebar edge color. Non-opaque colors hide the inner edge;
+ * visible controls whether the edge is shown during fullscreen transitions. */
+int viva_view_set_window_border_color(
+    void *view,
+    double red,
+    double green,
+    double blue,
+    double alpha,
+    int visible
+);
 int viva_view_update_labels(
     void *view,
     const viva_text_label *labels,

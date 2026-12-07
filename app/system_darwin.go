@@ -64,6 +64,7 @@ func nativeOpenFiles(options OpenFileOptions) ([]string, error) {
 	}
 	paths, canceled, err := darwinplatform.OpenFiles(darwinplatform.OpenFileOptions{
 		Title: options.Title, Filters: filters, AllowMultiple: options.AllowMultiple,
+		ShowHiddenFiles: options.ShowHiddenFiles,
 	})
 	if canceled {
 		return nil, ErrCanceled
@@ -72,7 +73,10 @@ func nativeOpenFiles(options OpenFileOptions) ([]string, error) {
 }
 
 func nativeOpenDirectories(options OpenDirectoryOptions, multiple bool) ([]string, error) {
-	paths, canceled, err := darwinplatform.OpenDirectories(darwinplatform.OpenDirectoryOptions{Title: options.Title, InitialDirectory: options.InitialDirectory}, multiple)
+	paths, canceled, err := darwinplatform.OpenDirectories(darwinplatform.OpenDirectoryOptions{
+		Title: options.Title, InitialDirectory: options.InitialDirectory,
+		ShowHiddenFiles: options.ShowHiddenFiles,
+	}, multiple)
 	if canceled {
 		return nil, ErrCanceled
 	}

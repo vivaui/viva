@@ -21,8 +21,8 @@ var describeDeviceOnce sync.Once
 
 // describeDevice reports the graphics path once per process: which driver and
 // adapter stand behind the Direct3D device, its feature level, and whether
-// DirectComposition or the window's own swap chain presents. Every window makes
-// its own device the same way, so the first one speaks for the rest.
+// DirectComposition or the window's own swap chain presents. Windows share their
+// device (see device_share_windows.go), so the first one speaks for the rest.
 func (renderer *renderer) describeDevice() {
 	describeDeviceOnce.Do(func() {
 		if !diag.Enabled(diag.Info) {

@@ -101,9 +101,10 @@ func StartFileDrag(paths []string, allowed FileDragEffect) error {
 // go. A target takes a copy only, so nothing is moved or deleted at the source.
 //
 // It is called on the event-loop thread, from the handler of the pointer event
-// that starts the drag, like StartFileDrag. Windows enumerates the whole tree
-// before the drag starts and blocks until the drop ends; macOS and Linux return
-// once the drag is running, and may call Open and List after it ends. An error
+// that starts the drag, like StartFileDrag. Windows returns when the native
+// drop ends. The window continues to process input while the target requests
+// directories and streams. macOS and Linux return once the drag is running.
+// A target may retain promised content after the call returns. An error
 // wrapping ErrUnsupported means this target cannot take files out of a window.
 // A tree of more than MaxDragFiles items is refused.
 func StartFilePromiseDrag(files []FilePromise) error {

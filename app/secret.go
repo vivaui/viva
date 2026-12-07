@@ -14,6 +14,12 @@ var (
 	// ask: no Secret Service on the session bus, or a target without one. An
 	// application then keeps its secrets another way or does not keep them.
 	ErrSecretStoreUnavailable = errors.New("app: the system has no secret store")
+	// ErrSecretStoreFull reports that the system's secret store exists but
+	// refuses another secret: the Windows Credential Manager does once the
+	// user's entries, from every program, fill it. The error names the cause; an
+	// application that must keep the secret anyway can seal it with
+	// ProtectUserData where CapabilityUserDataProtection is present.
+	ErrSecretStoreFull = errors.New("app: the system's secret store is full")
 )
 
 // MaxSecretSize is the longest secret StoreSecret accepts, in bytes. It is what

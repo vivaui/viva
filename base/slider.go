@@ -7,7 +7,7 @@ import (
 )
 
 // sliderLength and sliderThickness are what a Slider is when it is given neither: the
-// thumb is sliderThickness across, the track is as long as the container is wide (or
+// slider is sliderThickness thick (room for the thumb to swell), the track is as long as the container is wide (or
 // sliderLength in a Row).
 const (
 	sliderLength    = 160
@@ -97,13 +97,13 @@ func (f *Frame) Slider(ID gfx.ID, state *SliderState) Box {
 // the track, the keyboard (SliderState.Key), the range and the step, and the slider it is
 // to a screen reader, with no track or thumb painted. They are the caller's, drawn with
 // Draw; State.Fraction says how far along the range the value is, and the thumb is
-// sliderThickness (16) across for the pointer to take it where it is drawn. Range, Step,
+// 12 across (style.SliderThumbExtent) in a slider 16 thick, for the pointer to take it where it is drawn. Range, Step,
 // Label, Vertical, Disabled and Changed work as on Slider.
 //
 //	f.SliderBase(id, &m.volume).Height(16).Draw(func(d *ui.DrawContext) {
-//		x := d.Rect.X + 8 + m.volume.Fraction()*(d.Rect.Width-16)
+//		x := d.Rect.X + 6 + m.volume.Fraction()*(d.Rect.Width-12)
 //		d.Canvas.Rounded(d.Rect, 3, trackColor)
-//		d.Canvas.Rounded(Rect{X: x - 8, Y: d.Rect.Y, Width: 16, Height: 16}, 8, thumbColor)
+//		d.Canvas.Rounded(Rect{X: x - 6, Y: d.Rect.Y + 2, Width: 12, Height: 12}, 6, thumbColor)
 //	})
 func (f *Frame) SliderBase(ID gfx.ID, state *SliderState) Box {
 	b := f.Box(kindSlider)

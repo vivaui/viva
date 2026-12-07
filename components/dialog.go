@@ -316,22 +316,36 @@ func (dialog Dialog) contentBounds(width, headerHeight float32) gfx.Rect {
 }
 
 func (dialog Dialog) paintClose(bounds gfx.Rect) {
-	fill := dialog.theme.Background
-	fill.Alpha = 0
 	foreground := dialog.theme.MutedForeground
-	if dialog.canvas.Hovered() == dialog.options.CloseID && !dialog.disabled {
-		fill = dialog.theme.Accent
+	active := !dialog.disabled && (dialog.canvas.Hovered() == dialog.options.CloseID || dialog.canvas.Focused() == dialog.options.CloseID)
+	if active {
+		fill := dialog.theme.Accent
 		foreground = dialog.theme.AccentForeground
+		dialog.canvas.Rounded(closeFillBounds(bounds, dialog.theme.Metrics), dialog.theme.Metrics.RadiusItem(), fill)
 	}
 	if dialog.disabled {
 		foreground.Alpha *= 0.50
 	}
-	dialog.canvas.Rounded(bounds, dialog.theme.Metrics.RadiusControl, fill)
 	paintCross(dialog.canvas, bounds, 16, foreground)
 	if !dialog.options.CloseID.IsZero() {
 		dialog.canvas.HitWithOptions(dialog.options.CloseID, bounds, "Close dialog", gfx.HitOptions{
 			Role: gfx.RoleButton, Disabled: dialog.disabled,
 		})
+	}
+}
+
+// closeFillBounds is the hover and focus background painted inside a close
+// button's hit target. The hit target keeps the full control height for the
+// pointer, but the filled square is three quarters of it (bounded below by
+// 20px), so an overlay's close control does not read as a full-size button.
+func closeFillBounds(bounds gfx.Rect, metrics gfx.Metrics) gfx.Rect {
+	side := max(float32(20), metrics.ControlHeight*0.75)
+	side = min(side, min(bounds.Width, bounds.Height))
+	return gfx.Rect{
+		X:      bounds.X + (bounds.Width-side)/2,
+		Y:      bounds.Y + (bounds.Height-side)/2,
+		Width:  side,
+		Height: side,
 	}
 }
 

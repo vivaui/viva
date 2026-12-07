@@ -190,24 +190,27 @@ type gtkLibrary struct {
 	gdkKeyvalToUnicode   func(keyval uint32) uint32
 	gdkKeymapDefault     func() uintptr
 	gdkKeymapEntries     func(keymap uintptr, keycode uint32, keys *uintptr, keyvals *uintptr, count *int32) int32
-	gdkSetProgramClass   func(class *byte)
-	gdkScreenRGBAVisual  func(screen uintptr) uintptr
-	gdkScreenComposited  func(screen uintptr) int32
-	gdkSeatPointer       func(seat uintptr) uintptr
-	gdkDeviceWindowAt    func(device uintptr, x, y *int32) uintptr
-	gdkDevicePosition    func(device uintptr, screen *uintptr, x, y *int32)
-	gdkPixbufNewData     func(data uintptr, colorspace, alpha, bits, width, height, stride int32, destroy, destroyData uintptr) uintptr
-	settingsDefault      func() uintptr
-	objectGetProperty    func(object uintptr, name *byte, value *gValue)
-	valueInit            func(value *gValue, gtype uintptr) uintptr
-	valueInt             func(value *gValue) int32
-	valueString          func(value *gValue) uintptr
-	valueBool            func(value *gValue) int32
-	valueUnset           func(value *gValue)
-	listAppend           func(list, data uintptr) uintptr
-	listFree             func(list uintptr)
-	userSpecialDir       func(kind int32) uintptr
-	filenameToURI        func(filename, hostname *byte, err **byte) uintptr
+	// gdkKeymapModifierState is nil where the installed GDK has no such
+	// function; nothing in the shell needs it but the lock keys it answers.
+	gdkKeymapModifierState func(keymap uintptr) uint32
+	gdkSetProgramClass     func(class *byte)
+	gdkScreenRGBAVisual    func(screen uintptr) uintptr
+	gdkScreenComposited    func(screen uintptr) int32
+	gdkSeatPointer         func(seat uintptr) uintptr
+	gdkDeviceWindowAt      func(device uintptr, x, y *int32) uintptr
+	gdkDevicePosition      func(device uintptr, screen *uintptr, x, y *int32)
+	gdkPixbufNewData       func(data uintptr, colorspace, alpha, bits, width, height, stride int32, destroy, destroyData uintptr) uintptr
+	settingsDefault        func() uintptr
+	objectGetProperty      func(object uintptr, name *byte, value *gValue)
+	valueInit              func(value *gValue, gtype uintptr) uintptr
+	valueInt               func(value *gValue) int32
+	valueString            func(value *gValue) uintptr
+	valueBool              func(value *gValue) int32
+	valueUnset             func(value *gValue)
+	listAppend             func(list, data uintptr) uintptr
+	listFree               func(list uintptr)
+	userSpecialDir         func(kind int32) uintptr
+	filenameToURI          func(filename, hostname *byte, err **byte) uintptr
 
 	// cairo.
 	cairoSurfaceForData func(data *byte, format, width, height, stride int32) uintptr
@@ -494,6 +497,9 @@ func (g *gtkLibrary) bindAll() {
 	b(&g.gdkKeyvalToUnicode, "gdk_keyval_to_unicode")
 	b(&g.gdkKeymapDefault, "gdk_keymap_get_default")
 	b(&g.gdkKeymapEntries, "gdk_keymap_get_entries_for_keycode")
+	// Optional: an older GDK leaves the field nil, and the lock keys are then
+	// whatever the last key event said.
+	g.lookup(&g.gdkKeymapModifierState, "gdk_keymap_get_modifier_state")
 	b(&g.gdkSetProgramClass, "gdk_set_program_class")
 	b(&g.gdkScreenRGBAVisual, "gdk_screen_get_rgba_visual")
 	b(&g.gdkScreenComposited, "gdk_screen_is_composited")

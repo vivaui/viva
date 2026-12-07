@@ -6,11 +6,15 @@ package darwin
 #include <objc/runtime.h>
 #include <objc/message.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 #include <stdint.h>
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include "native.h"
+
+extern int vivaCanCut(uintptr_t callbackHandle, void *view);
+extern unsigned char *vivaCopyText(uintptr_t callbackHandle, void *view, size_t *length);
 
 typedef struct { unsigned long start, length; } tentative_range;
 static int tentative_activations, tentative_deactivations, tentative_discards;
@@ -99,6 +103,23 @@ static void tentative_command(void *view) {
 static void tentative_named_command(void *view, const char *name) {
     ((void (*)(id, SEL, SEL))objc_msgSend)((id)view, sel_registerName("doCommandBySelector:"), sel_registerName(name));
 }
+static int tentative_command_a(void *view) {
+    id pool = ((id (*)(id, SEL))objc_msgSend)((id)objc_getClass("NSAutoreleasePool"), sel_registerName("alloc"));
+    pool = ((id (*)(id, SEL))objc_msgSend)(pool, sel_registerName("init"));
+    CGEventRef keyEvent = CGEventCreateKeyboardEvent(NULL, 0, true);
+    if (keyEvent == NULL) {
+        ((void (*)(id, SEL))objc_msgSend)(pool, sel_registerName("drain"));
+        return 0;
+    }
+    UniChar character = 'a';
+    CGEventKeyboardSetUnicodeString(keyEvent, 1, &character);
+    CGEventSetFlags(keyEvent, kCGEventFlagMaskCommand);
+    id event = ((id (*)(id, SEL, CGEventRef))objc_msgSend)((id)objc_getClass("NSEvent"), sel_registerName("eventWithCGEvent:"), keyEvent);
+    CFRelease(keyEvent);
+    int handled = ((BOOL (*)(id, SEL, id))objc_msgSend)((id)view, sel_registerName("performKeyEquivalent:"), event);
+    ((void (*)(id, SEL))objc_msgSend)(pool, sel_registerName("drain"));
+    return handled;
+}
 static void tentative_resign(void *view) {
     ((BOOL (*)(id, SEL))objc_msgSend)((id)view, sel_registerName("resignFirstResponder"));
 }
@@ -117,6 +138,23 @@ static int tentative_marked(void *pointer) {
     Ivar field = class_getInstanceVariable(object_getClass(object), "_hasMarkedText");
     memcpy(&marked, (char *)object + ivar_getOffset(field), sizeof(marked));
     return marked != NO;
+}
+static int tentative_can_cut(void *pointer) {
+    id object = (id)pointer;
+    uintptr_t handle;
+    Ivar field = class_getInstanceVariable(object_getClass(object), "_callbackHandle");
+    memcpy(&handle, (char *)object + ivar_getOffset(field), sizeof(handle));
+    return vivaCanCut(handle, pointer);
+}
+static size_t tentative_copy_length(void *pointer) {
+    id object = (id)pointer;
+    uintptr_t handle;
+    Ivar field = class_getInstanceVariable(object_getClass(object), "_callbackHandle");
+    memcpy(&handle, (char *)object + ivar_getOffset(field), sizeof(handle));
+    size_t length = 0;
+    unsigned char *value = vivaCopyText(handle, pointer, &length);
+    free(value);
+    return length;
 }
 static void tentative_destroy(void *view) {
     uintptr_t handle = 0;
@@ -176,14 +214,17 @@ func tentativeBridgeNamedCommand(view unsafe.Pointer, selector string) {
 	defer C.free(unsafe.Pointer(name))
 	C.tentative_named_command(view, name)
 }
-func tentativeBridgeResign(view unsafe.Pointer) { C.tentative_resign(view) }
-func tentativeBridgeDetach(view unsafe.Pointer) { C.tentative_detach(view) }
+func tentativeBridgeCommandA(view unsafe.Pointer) bool { return C.tentative_command_a(view) != 0 }
+func tentativeBridgeResign(view unsafe.Pointer)        { C.tentative_resign(view) }
+func tentativeBridgeDetach(view unsafe.Pointer)        { C.tentative_detach(view) }
 func tentativeBridgeUnmarkOnDiscard(enabled bool) {
 	C.tentative_unmark_on_discard(C.int(boolInt(enabled)))
 }
-func tentativeBridgeText(view unsafe.Pointer) string { return C.GoString(C.tentative_text(view)) }
-func tentativeBridgeMarked(view unsafe.Pointer) bool { return C.tentative_marked(view) != 0 }
-func resetTentativeBridgeCounts()                    { C.tentative_reset_counts() }
+func tentativeBridgeText(view unsafe.Pointer) string    { return C.GoString(C.tentative_text(view)) }
+func tentativeBridgeMarked(view unsafe.Pointer) bool    { return C.tentative_marked(view) != 0 }
+func tentativeBridgeCanCut(view unsafe.Pointer) bool    { return C.tentative_can_cut(view) != 0 }
+func tentativeBridgeCopyLength(view unsafe.Pointer) int { return int(C.tentative_copy_length(view)) }
+func resetTentativeBridgeCounts()                       { C.tentative_reset_counts() }
 func tentativeBridgeCounts() (int, int, int) {
 	return int(C.tentative_activate_count()), int(C.tentative_deactivate_count()), int(C.tentative_discard_count())
 }

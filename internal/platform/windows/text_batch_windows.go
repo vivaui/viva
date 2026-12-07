@@ -271,16 +271,3 @@ func (renderer *renderer) prepareLabels(scale float32, viewport int) error {
 	}
 	return flush()
 }
-
-// directRasterizer returns the process's DirectWrite/Direct2D rasterizer,
-// making it on first use.
-func (renderer *renderer) directRasterizer() (*directRasterizer, error) {
-	if renderer.direct == nil {
-		rasterizer, err := newDirectRasterizer()
-		if err != nil {
-			return nil, err
-		}
-		renderer.direct = rasterizer
-	}
-	return renderer.direct, nil
-}

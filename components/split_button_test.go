@@ -103,3 +103,17 @@ func TestSplitButtonOutlineHasOneOuterBorderAndStablePaint(t *testing.T) {
 		t.Fatalf("split button paint allocations = %v", allocations)
 	}
 }
+
+func TestSplitButtonSquareOutlineKeepsRadiiNonNegative(t *testing.T) {
+	options := splitButtonTestOptions
+	options.Variant = ButtonOutline
+	theme := gfx.LightTheme()
+	theme.Metrics.RadiusControl, theme.Metrics.RadiusSurface = 0, 0
+	var canvas gfx.Canvas
+	BeginSplitButton(&canvas, theme, gfx.Rect{Width: 112, Height: 32}, options).Paint()
+	for _, rectangle := range canvas.Rectangles() {
+		if rectangle.Radius < 0 {
+			t.Fatalf("square split button emitted invalid radius: %+v", rectangle)
+		}
+	}
+}

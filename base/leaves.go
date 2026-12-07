@@ -9,7 +9,7 @@ import (
 
 // progressHeight and progressWidth are what a Progress is when it is given neither.
 const (
-	ProgressHeight = 6
+	ProgressHeight = 4
 	ProgressWidth  = 160
 	// ProgressRing is the side of a circular Progress given no size.
 	ProgressRing = 64
@@ -65,6 +65,38 @@ func (b Box) Circle() Box {
 		panic("ui: Circle is for a Progress")
 	}
 	n.Circle = true
+	return b
+}
+
+// Pie draws a Progress as a disc that fills clockwise from twelve o'clock like a pie
+// chart, 64 across unless given a Size: a small, quiet mark for a row that has no room
+// for a ring. It takes the status color, a success replaces it with a check, and a
+// Value is not shown.
+//
+//	ui.Progress(c, m.done/m.total).Pie().Size(16, 16)
+func (b Box) Pie() Box {
+	n := b.N()
+	if n.Kind != kindProgress {
+		panic("ui: Pie is for a Progress")
+	}
+	n.Circle, n.Pie = true, true
+	return b
+}
+
+// Value shows text next to a bar, at its end, or in the middle of a ring: the figure the
+// caller formats ("30%", "Waiting..."). A danger status adds an alert icon after the
+// text of a bar and shows an exclamation in place of the text in a ring; a success
+// shows a check in place of the text in a ring. A bar given a Value takes the height of
+// a line of text and keeps its track centered on it.
+//
+//	ui.Progress(c, 0.3).Value("30%")
+//	ui.Progress(c, 1).Circle().Status(ui.StatusSuccess).Value("100%")
+func (b Box) Value(text string) Box {
+	n := b.N()
+	if n.Kind != kindProgress {
+		panic("ui: Value is for a Progress")
+	}
+	n.Text = text
 	return b
 }
 

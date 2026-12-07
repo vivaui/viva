@@ -25,6 +25,12 @@ const (
 	// EaseEmphasized is cubic-bezier(0.22, 1, 0.36, 1), a long, soft landing: the
 	// slide of a drawer or a toast.
 	EaseEmphasized
+	// EaseSettle is cubic-bezier(0.34, 0.69, 0.1, 1): a quick start and a long, soft
+	// stop, the curve the height of an opening panel follows.
+	EaseSettle
+	// EaseOvershoot is cubic-bezier(0.3, 1.3, 0.3, 1): it passes its target by a few
+	// percent and settles back, the pop of a check mark or a radio dot appearing.
+	EaseOvershoot
 )
 
 // Motion is one timed state change. A zero Duration is an instant change, so
@@ -126,6 +132,10 @@ func (easing Easing) At(progress float32) float32 {
 		return float32(bezier{0.25, 0.1, 0.25, 1}.solve(float64(progress)))
 	case EaseEmphasized:
 		return float32(bezier{0.22, 1, 0.36, 1}.solve(float64(progress)))
+	case EaseSettle:
+		return float32(bezier{0.34, 0.69, 0.1, 1}.solve(float64(progress)))
+	case EaseOvershoot:
+		return float32(bezier{0.3, 1.3, 0.3, 1}.solve(float64(progress)))
 	}
 	return progress
 }
@@ -304,7 +314,8 @@ func (slot *motionSlot) value(now time.Duration) float32 {
 		return slot.from
 	}
 	progress := float32(float64(elapsed) / float64(slot.duration))
-	return Lerp(slot.from, slot.to, slot.easing.At(progress))
+	// Not Lerp: its factor is clamped, and an overshooting curve goes past 1 on purpose.
+	return slot.from + (slot.to-slot.from)*slot.easing.At(progress)
 }
 
 // Springs are at rest within these distances of the target, in value units and

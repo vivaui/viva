@@ -81,6 +81,7 @@ func TestPackageWindowsMakesAnInstallerAndAZip(t *testing.T) {
 	for _, want := range []string{
 		"packaged ", "  app      Fixture Notes 2.0.1 (dev.example.notes)", "  target   windows/amd64",
 		"  program  ", "  scope    user: installs under the user's profile", "  nsis     ", "  zip      ",
+		"  windows  the installer refuses Windows before ",
 		"  signing  none: Windows SmartScreen warns on an unsigned installer",
 	} {
 		if !strings.Contains(got, want) {

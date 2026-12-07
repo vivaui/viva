@@ -74,9 +74,13 @@ func TestCheckboxRecipePaintsAsTheComponentDoes(t *testing.T) {
 				look := CheckboxRecipe(theme, state)
 				got.Elevate(bounds, look.Radius, look.Shadow)
 				if look.RingWidth > 0 {
-					got.Rounded(expand(bounds, look.RingWidth), look.RingRadius, look.Ring)
+					ringRadius := look.RingRadius
+					if ringRadius <= 0 {
+						ringRadius = look.Radius + look.RingWidth
+					}
+					got.Rounded(expand(bounds, look.RingWidth), ringRadius, look.Ring)
 				}
-				paintBordered(&got, theme, bounds, look.Radius, look.Border, look.Fill)
+				paintBorderedWidth(&got, theme, bounds, look.Radius, max(look.BorderWidth, 1), look.Border, look.Fill)
 				PaintCheckboxMark(&got, bounds, state, look.Mark)
 				_ = id
 				if !reflect.DeepEqual(noOrders(want.Rectangles()), noOrders(got.Rectangles())) || !reflect.DeepEqual(noShadowOrders(want.Shadows()), noShadowOrders(got.Shadows())) ||
@@ -121,11 +125,11 @@ func TestSwitchRecipeFollowsTheTravelAndTheState(t *testing.T) {
 	if off.Track == on.Track || off.Bordered || on.RingWidth != 0 {
 		t.Errorf("off %+v on %+v", off, on)
 	}
-	if got := SwitchRecipe(theme, gfx.State{Invalid: true}, 0); !got.Bordered || got.Border != invalidBorder(&theme) || got.RingWidth <= 0 {
+	if got := SwitchRecipe(theme, gfx.State{Invalid: true}, 0); got.Ring != invalidRing(&theme) || got.RingWidth <= 0 {
 		t.Errorf("invalid look = %+v", got)
 	}
-	if got := SwitchRecipe(theme, gfx.State{Disabled: true}, 1); got.Track.Alpha >= on.Track.Alpha {
-		t.Errorf("a disabled track is not dimmed: %+v", got)
+	if got := SwitchRecipe(theme, gfx.State{Disabled: true}, 1); got.Track == on.Track || got.Track.Alpha != 1 {
+		t.Errorf("a disabled track is not a tint of its own: %+v", got)
 	}
 }
 
@@ -358,6 +362,12 @@ func TestSegmentRecipeRaisesTheSelectedChoiceAndRingsTheFocusedOne(t *testing.T)
 		}
 		if SegmentRecipe(theme, gfx.State{Hovered: true}, false).Foreground != theme.Foreground {
 			t.Errorf("%s: a hovered choice's label is not raised", name)
+		}
+		// The pill is the group's indicator: the pointer must not repaint it. On a light
+		// theme a tint toward the foreground would walk it into the track and leave the
+		// chosen choice looking like a resting one.
+		if hovered := SegmentRecipe(theme, gfx.State{Selected: true, Hovered: true}, false); hovered.Fill != selected.Fill {
+			t.Errorf("%s: hovering the selected choice repainted its pill: %+v, want %+v", name, hovered.Fill, selected.Fill)
 		}
 		focus := SegmentRecipe(theme, gfx.State{FocusVisible: true}, false)
 		if focus.RingWidth <= 0 || focus.Border != theme.Ring || focus.RingOutline != (theme.Background.Alpha < 1) {
