@@ -125,6 +125,8 @@ type Node struct {
 	ButtonSize           style.Size
 	Status               style.Status // the outcome a Progress reports through its fill
 	Circle               bool         // a Progress drawn as a ring
+	Pie                  bool         // a Progress ring drawn as a filled disc
+	Concealed            float32      // the share of the element's height that is folded away: 0 is all of it, 1 none of it
 	Segments             uint8        // a Progress bar drawn as this many separate segments; zero is one bar
 	Loading              bool         // a Button that is busy: a spinner in its icon slot, and presses are not delivered
 	RowSpan              uint8        // the rows a Grid child covers; zero is one
@@ -190,6 +192,9 @@ type Extra struct {
 	iconTransform gfx.IconTransform                                          // moves the icon inside its box without moving the box
 	buttonRecipe  func(gfx.Theme, style.Variant, gfx.State) style.ButtonLook // ButtonRecipe: this button's own look
 	switchRecipe  func(gfx.Theme, gfx.State, float32) style.SwitchLook       // SwitchRecipe: this switch's own look
+	switchKind    style.SwitchType                                           // SwitchType: the shape of this switch
+	switchTexts   [2]string                                                  // SwitchText: shown in the track when on and when off
+	switchIcons   [2]gfx.Icon                                                // SwitchIcons: shown in the thumb when on and when off
 	border        Color
 	shadow        gfx.ShadowLevel
 	ring          Color   // Ring: a line around the outside of the element

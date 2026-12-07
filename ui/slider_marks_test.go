@@ -1,8 +1,10 @@
 package ui_test
 
 import (
+	"slices"
 	"testing"
 
+	"github.com/vivaui/viva/style"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -24,14 +26,19 @@ func TestSliderMarksPaintTheirWordsAndMakeRoom(t *testing.T) {
 	}
 	// The dots sit on the track at the values they mark: the first where the thumb's
 	// center rests at the minimum, the last at the maximum, the middle one half way.
+	// A dot is a ring 8 across; the thumb's inside is 8 across too, so a center the thumb shares
+	// with the first dot counts once, and only the marked slider's own band is read.
 	var centers []float32
+	r := marked.Rect()
 	for _, primitive := range d.driver.Snapshot().Primitives {
-		if primitive.Radius == 2 && primitive.Bounds.Width == 4 {
-			centers = append(centers, primitive.Bounds.X+2)
+		if primitive.Radius == 4 && primitive.Bounds.Width == 8 && primitive.Bounds.Y >= r.Y && primitive.Bounds.Y < r.Y+r.Height {
+			if center := primitive.Bounds.X + 4; !slices.Contains(centers, center) {
+				centers = append(centers, center)
+			}
 		}
 	}
-	r := marked.Rect()
-	want := []float32{r.X + 8, r.X + r.Width/2, r.X + r.Width - 8}
+	half := float32(style.SliderThumbExtent) / 2
+	want := []float32{r.X + half, r.X + r.Width/2, r.X + r.Width - half}
 	if len(centers) != 3 {
 		t.Fatalf("dots = %v, want one for each of the 3 marks", centers)
 	}

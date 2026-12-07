@@ -870,8 +870,10 @@ func vivaCopyText(handle C.uintptr_t, _ unsafe.Pointer, length *C.size_t) (resul
 			*length = 0
 		}
 	}()
+	before, revision := state.textState, state.textInputRevision
 	value := state.textInput.CopyText()
-	if value == "" || !utf8.ValidString(value) {
+	if value == "" || !utf8.ValidString(value) || state.closed || !state.textInputActive ||
+		state.textState != before || state.textInputRevision != revision {
 		return nil
 	}
 	memory := C.malloc(C.size_t(len(value)))
@@ -881,6 +883,25 @@ func vivaCopyText(handle C.uintptr_t, _ unsafe.Pointer, length *C.size_t) (resul
 	copy(unsafe.Slice((*byte)(memory), len(value)), value)
 	*length = C.size_t(len(value))
 	return (*C.uchar)(memory)
+}
+
+//export vivaCanCut
+func vivaCanCut(handle C.uintptr_t, _ unsafe.Pointer) (allowed C.int) {
+	state, ok := runStateFor(handle)
+	if !ok || state.closed || !state.textInputActive {
+		return 0
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			platform.ReportFault("darwin: cut preflight callback", recovered)
+			allowed = 0
+		}
+	}()
+	before, revision := state.textState, state.textInputRevision
+	if !state.textInput.CutAllowed() || state.closed || !state.textInputActive || state.textState != before || state.textInputRevision != revision {
+		return 0
+	}
+	return 1
 }
 
 func presentAccessibility(view unsafe.Pointer, nodes []AccessibilityNode) error {

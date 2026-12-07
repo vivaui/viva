@@ -311,12 +311,18 @@ func TestInputGroupSpinnerSlotPaintsWithoutAHit(t *testing.T) {
 		t.Fatalf("hits = %+v, want only the text field", canvas.Hits())
 	}
 	spokes := 0
-	for _, rectangle := range canvas.Rectangles() {
-		if rectangle.Bounds.X >= layout.InlineEnd.X && rectangle.Bounds.Width <= 16 {
+	for _, triangle := range canvas.Triangles() {
+		inside := true
+		for _, point := range triangle.Points {
+			if point.X < layout.InlineEnd.X || point.X > layout.InlineEnd.X+layout.InlineEnd.Width {
+				inside = false
+			}
+		}
+		if inside {
 			spokes++
 		}
 	}
-	if spokes < 8 {
-		t.Fatalf("only %d spinner shapes inside the slot", spokes)
+	if spokes == 0 {
+		t.Fatal("no spinner shapes inside the slot")
 	}
 }

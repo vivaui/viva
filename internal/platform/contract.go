@@ -1071,6 +1071,9 @@ type TextInput struct {
 	// CopyText is evaluated only for a non-secure Copy/Cut action. A nil callback
 	// or empty result leaves the clipboard and document unchanged.
 	CopyText func() string
+	// CanCut is checked before a Cut reads the selection or writes the clipboard.
+	// A nil callback allows ordinary cuts. It must not mutate the editor.
+	CanCut func() bool
 	// CellWidth is the width of one cell of the terminal's grid, in logical pixels:
 	// gfx.Canvas.MonoCellSize for the input's FontSize and MonoFace. A Terminal input's
 	// preedit is drawn on that pitch and its caret and underline are measured by it, so
@@ -1135,6 +1138,10 @@ func (input TextInput) ClipboardState(action byte) TextState {
 		value = input.CopyText()
 	}
 	return TextState{Value: value, Selection: text.Range{End: utf8.RuneCountInString(value)}}
+}
+
+func (input TextInput) CutAllowed() bool {
+	return !input.Secure && !input.State.Composing && (input.CanCut == nil || input.CanCut())
 }
 
 // TextState is the complete platform-neutral state mirrored by NSTextInputClient.

@@ -57,19 +57,20 @@ type ScrollState struct {
 	// when the last page was taken, trackPages how many this press has taken, and
 	// trackSeen the pointer's place along the track, which a frame that delivers no
 	// pointer event still reads.
-	track      int8
-	trackBar   gfx.ID // the bar whose track the press holds, so the other bar leaves it alone
-	trackAt    time.Duration
-	trackPages int
-	trackSeen  float32
-	follow     bool    // Box.Follow: keep the area at its end while the user has not left it
-	detached   bool    // follow is set and the user scrolled up
-	toEnd      bool    // ScrollToEnd was called and no layout has honored it yet
-	sideways   bool    // Box.Sideways: the area scrolls left and right too
-	bars       bool    // Box.Scrollbars: the area draws its own scrollbars
-	barsAlways bool    // AlwaysScrollbars: they stay drawn at rest
-	dragging   bool    // a press on one of the area's scrollbars has the pointer
-	barSize    float32 // ScrollbarSize: the bars' thickness; zero is the hover default
+	track           int8
+	trackBar        gfx.ID // the bar whose track the press holds, so the other bar leaves it alone
+	trackAt         time.Duration
+	trackPages      int
+	trackSeen       float32
+	follow          bool    // Box.Follow: keep the area at its end while the user has not left it
+	detached        bool    // follow is set and the user scrolled up
+	toEnd           bool    // ScrollToEnd was called and no layout has honored it yet
+	sideways        bool    // Box.Sideways: the area scrolls left and right too
+	bars            bool    // Box.Scrollbars: the area draws its own scrollbars
+	barsAlways      bool    // AlwaysScrollbars: they stay drawn at rest
+	dragging        bool    // a press on one of the area's scrollbars has the pointer
+	barSize         float32 // ScrollbarSize: the bars' thickness; zero is the hover default
+	minContentWidth float32 // MinContentWidth: minimum width of a sideways area's content
 	// The bars' reveal: the offsets as of the last paint (a change lights the
 	// bars), and when they were last lit, so they linger for scrollbarLinger
 	// after the view moves or the pointer leaves.
@@ -611,6 +612,7 @@ func (f *Frame) ScrollArea(ID gfx.ID) Box {
 	}
 	state := f.Scrolls.get(ID)
 	state.ID, state.follow, state.sideways, state.bars, state.barSize = ID, false, false, false, 0
+	state.minContentWidth = 0
 	state.verticalID, state.horizontalID, state.verticalLabel, state.horizontalLabel = gfx.ID{}, gfx.ID{}, "", ""
 	state.verticalValue, state.horizontalValue = "", ""
 	b := f.Scroll(state.Offset)
@@ -645,6 +647,19 @@ func (b Box) Sideways() Box {
 	b.N().markAttr(attrScroll)
 	if s := b.areaState(); s != nil {
 		s.sideways = true
+	}
+	return b
+}
+
+// MinContentWidth gives a Sideways area's content a minimum width, even when it
+// has no children. Wider children still determine the content width. This is
+// useful for a List whose separate column header remains visible when it has no
+// rows. The width is inside the area's padding and does not widen the viewport.
+// It has no effect on a box that is not a Sideways scroll area.
+func (b Box) MinContentWidth(width float32) Box {
+	b.N().markAttr(attrScroll)
+	if s := b.areaState(); s != nil {
+		s.minContentWidth = max(width, 0)
 	}
 	return b
 }

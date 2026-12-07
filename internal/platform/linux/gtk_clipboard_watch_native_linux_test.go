@@ -12,6 +12,25 @@ import (
 	"github.com/vivaui/viva/internal/platform"
 )
 
+func TestGTKClipboardAPIWaitsForAnInitializedDisplay(t *testing.T) {
+	previous := clipboards
+	t.Cleanup(func() { clipboards = previous })
+	called := false
+	clipboards = gtkClipboards{
+		ok:         true,
+		atomIntern: func(*byte, int32) uintptr { called = true; return 1 },
+		get:        func(uintptr) uintptr { called = true; return 1 },
+	}
+	application := &gtkApplication{g: &gtkLibrary{gdkDisplayDefault: func() uintptr { return 0 }}}
+	api, err := application.clipboardAPI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if api != &clipboards || called {
+		t.Fatalf("clipboard objects initialized without a display: API %p, called %t", api, called)
+	}
+}
+
 func TestGTKClipboardChangeNative(t *testing.T) {
 	backend := os.Getenv("VIVA_TEST_GTK_CLIPBOARD_WATCH")
 	if backend != "x11" && backend != "wayland" {

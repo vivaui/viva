@@ -59,17 +59,17 @@ func TestProgressIsFilledToItsFractionAndSizedLikeABar(t *testing.T) {
 			f.Row().Children(func() { row = f.Progress(gfx.ID{}, 2) }) // more than full is full
 		})
 	})
-	near(t, "in a column", column.Rect(), gfx.Rect{X: 10, Y: 10, Width: 280, Height: 6})
-	near(t, "in a row", row.Rect(), gfx.Rect{X: 10, Y: 24, Width: 160, Height: 6})
+	near(t, "in a column", column.Rect(), gfx.Rect{X: 10, Y: 10, Width: 280, Height: ProgressHeight})
+	near(t, "in a row", row.Rect(), gfx.Rect{X: 10, Y: 18 + ProgressHeight, Width: 160, Height: ProgressHeight})
 	rects := canvas.Rectangles()
 	if len(rects) < 4 {
 		t.Fatalf("%d rectangles painted, want a track and a fill for each bar", len(rects))
 	}
-	// The fill is the full pill clipped to the fraction.
-	if got := rects[1].ClipOf.Width; got < 69.9 || got > 70.1 {
+	// The fill is a pill as wide as the fraction.
+	if got := rects[1].Bounds.Width; got < 69.9 || got > 70.1 {
 		t.Errorf("a quarter-full bar of 280 has a fill %v wide, want 70", got)
 	}
-	if got := rects[3].ClipOf.Width; got != 160 {
+	if got := rects[3].Bounds.Width; got != 160 {
 		t.Errorf("an over-full bar has a fill %v wide, want the track's 160", got)
 	}
 }
@@ -492,5 +492,32 @@ func TestSplitterMaxsCapsTheFirstPane(t *testing.T) {
 	state.Key(gfx.KeyEvent{Key: gfx.KeyEnd, Target: splitID})
 	if state.Pos != 180 {
 		t.Fatalf("End put the first pane at %v, want Maxs' 180", state.Pos)
+	}
+}
+
+// Reveal shows a share of an element's height and clips the rest, while its children keep
+// the size they have when it is whole.
+func TestRevealShowsAShareOfTheHeightWithoutSquashingChildren(t *testing.T) {
+	heights := func(share float32) (panel, child float32) {
+		var view View
+		var p, c Box
+		view.Draw(testCanvas(), gfx.LightTheme(), gfx.Rect{Width: 300, Height: 300}, func(f *Frame) {
+			f.Column().Children(func() {
+				p = f.Column().FillWidth().Reveal(share)
+				p.Children(func() { c = f.Column().FillWidth().Height(80) })
+			})
+		})
+		return p.Rect().Height, c.Rect().Height
+	}
+	whole, child := heights(1)
+	if whole != 80 || child != 80 {
+		t.Fatalf("a whole panel is %v with a child of %v, want 80 and 80", whole, child)
+	}
+	half, child := heights(0.5)
+	if half != 40 || child != 80 {
+		t.Fatalf("a half-revealed panel is %v with a child of %v, want 40 and 80", half, child)
+	}
+	if none, _ := heights(0); none != 0 {
+		t.Fatalf("a hidden panel is %v tall, want 0", none)
 	}
 }

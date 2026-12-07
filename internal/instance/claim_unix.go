@@ -3,11 +3,16 @@
 package instance
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // maxSocketPath is below the 104 bytes a Unix socket path may have on macOS.
@@ -89,27 +94,114 @@ func socketPathIn(dir, id string) (string, error) {
 	return socket, nil
 }
 
-// listen takes the address. It fails while another copy's socket is there, which
-// is what makes the first process the one that runs.
-func listen(address string) (net.Listener, error) {
-	listener, err := net.Listen("unix", address)
+type staleClaim struct {
+	info os.FileInfo
+}
+
+func lockPathFor(address string) string {
+	return address + ".lock"
+}
+
+func lockClaimFile(lockPath string) (*os.File, error) {
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	os.Chmod(address, 0o600)
-	return listener, nil
+	for {
+		err := unix.Flock(int(f.Fd()), unix.LOCK_EX)
+		if err == nil {
+			return f, nil
+		}
+		if err != unix.EINTR {
+			_ = f.Close()
+			return nil, err
+		}
+	}
+}
+
+func unlockClaimFile(f *os.File) {
+	if f == nil {
+		return
+	}
+	_ = unix.Flock(int(f.Fd()), unix.LOCK_UN)
+	_ = f.Close()
+}
+
+// listen takes the address under a short-lived flock so concurrent claims do
+// not race on socket creation or stale-file removal. It disables automatic
+// unlink-on-close on the Unix listener so only the verified owner removes the
+// socket file while holding the lock.
+func listen(address string) (net.Listener, func(), staleClaim, error) {
+	lockPath := lockPathFor(address)
+	lockFile, err := lockClaimFile(lockPath)
+	if err != nil {
+		return nil, nil, staleClaim{}, err
+	}
+	defer unlockClaimFile(lockFile)
+
+	listener, err := net.Listen("unix", address)
+	if err != nil {
+		info, _ := os.Lstat(address)
+		return nil, nil, staleClaim{info: info}, err
+	}
+	if ul, ok := listener.(*net.UnixListener); ok {
+		ul.SetUnlinkOnClose(false)
+	}
+	if err := os.Chmod(address, 0o600); err != nil {
+		_ = listener.Close()
+		_ = os.Remove(address)
+		return nil, nil, staleClaim{}, err
+	}
+	info, err := os.Lstat(address)
+	if err != nil {
+		_ = listener.Close()
+		_ = os.Remove(address)
+		return nil, nil, staleClaim{}, err
+	}
+	release := func() {
+		lf, lockErr := lockClaimFile(lockPath)
+		_ = listener.Close()
+		if lockErr == nil {
+			if cur, statErr := os.Lstat(address); statErr == nil && os.SameFile(cur, info) {
+				_ = os.Remove(address)
+			}
+			unlockClaimFile(lf)
+		}
+	}
+	return listener, release, staleClaim{}, nil
 }
 
 // send hands args to the copy listening on the socket. A socket that nobody
-// listens on is the stale file of a process that died, and the caller replaces
-// it after errNobody.
+// listens on — or a listener that closes its unaccepted queue mid-handshake —
+// means the primary is gone, so the caller may reclaim the address after errNobody.
 func send(address string, args []string, _ bool) error {
 	conn, err := net.DialTimeout("unix", address, ioDeadline)
 	if err != nil {
 		return fmt.Errorf("%w: %v", errNobody, err)
 	}
-	return sendArgs(conn, args)
+	if err := sendArgs(conn, args); err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) {
+			return fmt.Errorf("%w: %v", errNobody, err)
+		}
+		return err
+	}
+	return nil
 }
 
-// discard removes a socket nobody listens on.
-func discard(address string) { os.Remove(address) }
+// discard removes a stale socket only if the path still points to the same file
+// observed when listen failed, preventing a late starter from unlinking a newer
+// primary's socket.
+func discard(address string, stale staleClaim) {
+	if stale.info == nil {
+		return
+	}
+	lockFile, err := lockClaimFile(lockPathFor(address))
+	if err != nil {
+		return
+	}
+	defer unlockClaimFile(lockFile)
+
+	if cur, err := os.Lstat(address); err == nil && os.SameFile(cur, stale.info) {
+		_ = os.Remove(address)
+	}
+}

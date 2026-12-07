@@ -186,6 +186,12 @@ func textareaPaintRows(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, val
 		width = 0
 	}
 
+	// A caret the component paints keeps its own blink phase.
+	showCaret := focused && snapshot.ShowCaret && !snapshot.Disabled
+	if showCaret && snapshot.Blink != nil {
+		showCaret = snapshot.Blink.Lit(canvas, snapshot.Caret)
+	}
+
 	// The layout follows the text of the box, not its hint.
 	layout := snapshot.Layout
 	rows := textareaRows{canvas: canvas, text: value, size: fontSize, width: width}
@@ -294,12 +300,12 @@ func textareaPaintRows(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, val
 			if holdsCaret {
 				caretOffset := textareaBoundary(line, min(caret-row.Start, len(line)))
 				x := min(origin+canvas.TextCaret(line, fontSize, gfx.WeightRegular, caretOffset), labelBounds.X+labelBounds.Width-1)
-				textareaPlaceCaret(canvas, theme, layout, lineBounds, x, focused && snapshot.ShowCaret && !snapshot.Disabled)
+				textareaPlaceCaret(canvas, theme, layout, lineBounds, x, showCaret)
 			}
 		}
 		if placeholderShown && index == 0 {
 			// An empty box has its caret at the start, in front of the hint.
-			textareaPlaceCaret(canvas, theme, layout, lineBounds, origin, focused && snapshot.ShowCaret && !snapshot.Disabled)
+			textareaPlaceCaret(canvas, theme, layout, lineBounds, origin, showCaret)
 		}
 		paintTextareaLine(canvas, snapshot, line, labelBounds, style)
 		for _, selection := range selections {

@@ -326,6 +326,13 @@ func (hover *HoverTooltip) ShowOnFocus() { hover.focus = true }
 // for hits without a Hint.
 func (hover *HoverTooltip) Paint(canvas *gfx.Canvas, theme gfx.Theme, viewport gfx.Rect, options TooltipOptions, delay time.Duration) bool {
 	hovered := canvas.Hovered()
+	// A disabled control is never hovered, but its Hint still describes it, as the
+	// system's own controls show a tooltip while disabled.
+	if disabled := canvas.HoveredDisabled(); !disabled.IsZero() {
+		if _, ok := hoverHintHit(canvas.Hits(), disabled); ok {
+			hovered = disabled
+		}
+	}
 	hover.holdByFinger(canvas)
 	if !canvas.Pressed().IsZero() && hover.held.IsZero() {
 		if !hover.shown.IsZero() {

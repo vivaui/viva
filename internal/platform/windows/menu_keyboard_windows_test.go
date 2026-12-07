@@ -170,11 +170,13 @@ func TestMenuKeysPreserveSystemChordsAndShift(t *testing.T) {
 	}{
 		{vkTab, input.ModifierAlt}, {0x73, input.ModifierAlt},
 		{vkEscape, input.ModifierControl}, {'L', input.ModifierMeta},
+		{0x20, input.ModifierControl}, {0x20, input.ModifierControl | input.ModifierShift},
 	} {
 		if state.takeMenuKey(key.vk, 1, key.mods, false) {
 			t.Fatalf("captured system chord: %+v", key)
 		}
 	}
+	state.imeComposing = true
 	var mods []input.Modifiers
 	state.config.OnShortcut = func(event platform.KeyEvent) (platform.Frame, bool, error) {
 		mods = append(mods, event.Modifiers)
@@ -183,6 +185,36 @@ func TestMenuKeysPreserveSystemChordsAndShift(t *testing.T) {
 	if !state.takeMenuKey(0x10, 1, 0, false) || !state.takeMenuKey('E', 1, 0, false) ||
 		!slices.Equal(mods, []input.Modifiers{input.ModifierShift}) {
 		t.Errorf("Shift+E should remain modified when the menu consumes Shift, got %v", mods)
+	}
+}
+
+func TestMenuLeavesShiftForInputSourceSwitchWhenNotComposing(t *testing.T) {
+	for _, order := range []string{"shift-first", "control-first"} {
+		t.Run(order, func(t *testing.T) {
+			state := windowState{menuKeys: menuKeyboard{open: true}}
+			shiftModifiers := input.Modifiers(0)
+			if order == "control-first" {
+				shiftModifiers = input.ModifierControl
+			}
+			if state.takeMenuKey(0x10, 1, shiftModifiers, false) ||
+				state.takeMenuKey(0x20, 1, input.ModifierControl|input.ModifierShift, false) ||
+				state.menuKeys.held != 0 || state.menuKeys.shiftHeld {
+				t.Fatal("input-source chord lost its Shift press or Space to the menu")
+			}
+		})
+	}
+}
+
+func TestMenuKeepsShiftDuringPendingPreedit(t *testing.T) {
+	state := windowState{
+		menuKeys:  menuKeyboard{open: true},
+		textState: platform.TextState{Composing: true, Value: "ni"},
+	}
+	if !state.takeMenuKey(0x10, 1, 0, false) || !state.menuKeys.shiftHeld || state.menuKeys.held != 1 {
+		t.Fatal("the menu let Shift end an active preedit")
+	}
+	if !state.takeMenuKey(0x10, 1<<31, 0, false) || state.menuKeys.shiftHeld || state.menuKeys.held != 0 {
+		t.Fatal("the menu did not release its protected Shift key")
 	}
 }
 

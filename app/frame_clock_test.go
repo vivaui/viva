@@ -84,8 +84,11 @@ func TestFrameTimerPresentedWithoutRequest(t *testing.T) {
 	frames.stop()
 }
 
-// A delayed request (a spinner stepping) is measured from the present, and the
-// soonest of several requests in one frame wins.
+// A delayed request (a spinner stepping) is measured from the start of the
+// frame. When the present returns at once that is the present itself, and the
+// soonest of several requests in one frame wins. Time a blocking present
+// already took is part of the delay, so a one-frame animation is not asked to
+// wait another frame after the display has taken this one.
 func TestFrameTimerDelayedRequestWaitsFromThePresent(t *testing.T) {
 	frames := newFrameTimer(func() {})
 	start := time.Unix(500, 0)
@@ -108,6 +111,44 @@ func TestFrameTimerDelayedRequestWaitsFromThePresent(t *testing.T) {
 	frames.presented()
 	if want := start.Add(125 * time.Millisecond); !frames.due.Equal(want) {
 		t.Fatalf("due = %v, want the delayed request from the present, %v", frames.due, want)
+	}
+	frames.stop()
+}
+
+// A present that already took as long as the delay must not wait that long
+// again. The connection page asks for a frame every 16ms; on a display that
+// blocks in present, waiting another 16ms skips a refresh and the rail only
+// catches up while the pointer is moving.
+func TestFrameTimerPresentTimeCountsTowardAShortDelay(t *testing.T) {
+	frames := newFrameTimer(func() {})
+	start := time.Unix(800, 0)
+	now := start
+	frames.now = func() time.Time { return now }
+	frames.setInterval(0)
+	frames.redrawing()
+	frames.request(16*time.Millisecond, frametrace.Timer)
+	now = start.Add(16 * time.Millisecond)
+	frames.presented()
+	if want := now.Add(minFrameInterval); !frames.due.Equal(want) {
+		t.Fatalf("due = %v, want %v after a present that already took 16ms", frames.due, want)
+	}
+	frames.stop()
+}
+
+// A longer delay keeps the part the present did not already use, so the
+// deadline stays where the paint asked for it.
+func TestFrameTimerKeepsTheRemainderOfADelayAfterPresent(t *testing.T) {
+	frames := newFrameTimer(func() {})
+	start := time.Unix(900, 0)
+	now := start
+	frames.now = func() time.Time { return now }
+	frames.setInterval(0)
+	frames.redrawing()
+	frames.request(125*time.Millisecond, frametrace.Timer)
+	now = start.Add(16 * time.Millisecond)
+	frames.presented()
+	if want := start.Add(125 * time.Millisecond); !frames.due.Equal(want) {
+		t.Fatalf("due = %v, want the deadline the paint asked for, %v", frames.due, want)
 	}
 	frames.stop()
 }

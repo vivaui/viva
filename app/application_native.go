@@ -325,7 +325,12 @@ func (item nativeStatusItem) SetIcon(icon StatusIcon) error {
 	return item.item.SetIcon(icon.platform())
 }
 func (item nativeStatusItem) SetTooltip(tooltip string) { item.item.SetTooltip(tooltip) }
-func (item nativeStatusItem) Remove()                   { item.item.Remove() }
+func (item nativeStatusItem) SetTitle(title string) {
+	if setter, ok := item.item.(interface{ SetTitle(string) }); ok {
+		setter.SetTitle(title)
+	}
+}
+func (item nativeStatusItem) Remove() { item.item.Remove() }
 func (item nativeStatusItem) SetStatusHover(handler func(StatusAnchor, bool)) bool {
 	if handler == nil {
 		return item.item.SetHover(nil)

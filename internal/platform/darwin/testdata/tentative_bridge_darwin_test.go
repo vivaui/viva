@@ -431,6 +431,124 @@ func TestDarwinTentativeProbeSelectionCancelsBeforeCoordinates(t *testing.T) {
 	}
 }
 
+func TestDarwinTentativeProbeCommandACancelsBeforeSelecting(t *testing.T) {
+	probe := newTentativeBridgeProbe(t, "abc", true)
+	tentativeBridgeMark(probe.view, "x", 1, 0, 0, 0, false)
+	probe.assertState(t, "abcx")
+	tentativeBridgeUnmarkOnDiscard(true)
+	t.Cleanup(func() { tentativeBridgeUnmarkOnDiscard(false) })
+	if !tentativeBridgeCommandA(probe.view) {
+		t.Fatal("native Command+A was not handled")
+	}
+	probe.assertState(t, "abc")
+	if len(probe.events) != 3 || probe.events[1].CompositionPhase != text.CompositionCancel ||
+		probe.events[2].Kind != TextCommandEvent || probe.events[2].Command != platform.TextSelectAll ||
+		probe.editor.Selection() != (text.Range{Start: 0, End: 3}) || probe.editor.CanUndo() || tentativeBridgeMarked(probe.view) {
+		t.Fatalf("native Command+A selected before canceling preedit: events=%+v selection=%+v", probe.events, probe.editor.Selection())
+	}
+	if !tentativeBridgeCommandA(probe.view) || len(probe.events) != 4 || probe.events[3].Command != platform.TextSelectAll || probe.editor.String() != "abc" || probe.editor.CanUndo() {
+		t.Fatalf("repeated native Command+A did not deliver a second safe command: events=%+v", probe.events)
+	}
+}
+
+func TestDarwinTentativeProbeLegacyCommandACancelsUnmarkingInputMethod(t *testing.T) {
+	probe := newTentativeBridgeProbe(t, "abc", false)
+	tentativeBridgeMark(probe.view, "zhong'wen", 9, 0, 0, 0, false)
+	probe.assertState(t, "abczhong'wen")
+	if !probe.editor.CompositionActive() || probe.editor.CommittedString() != "abc" {
+		t.Fatal("the marked text was committed before Command+A")
+	}
+	tentativeBridgeUnmarkOnDiscard(true)
+	t.Cleanup(func() { tentativeBridgeUnmarkOnDiscard(false) })
+	if !tentativeBridgeCommandA(probe.view) {
+		t.Fatal("native Command+A was not handled")
+	}
+	probe.assertState(t, "abc")
+	if len(probe.events) != 3 || probe.events[1].Kind != TextCancelComposition ||
+		probe.events[2].Kind != TextCommandEvent || probe.events[2].Command != platform.TextSelectAll ||
+		probe.editor.Selection() != (text.Range{Start: 0, End: 3}) || probe.editor.CanUndo() || tentativeBridgeMarked(probe.view) {
+		t.Fatalf("legacy Command+A retained uncommitted pinyin: events=%+v selection=%+v", probe.events, probe.editor.Selection())
+	}
+}
+
+func TestDarwinTentativeProbeCutPreflightRejectsReplacedPolicyWithSameText(t *testing.T) {
+	probe := newTentativeBridgeProbe(t, "abc", false)
+	probe.editor.SetSelection(text.Range{Start: 0, End: 2})
+	input := probe.state.textInput
+	input.State = platform.EditorState(probe.editor)
+	input.CanCut = func() bool {
+		replacement := probe.state.textInput
+		replacement.CanCut = func() bool { return false }
+		if err := presentTextInput(probe.state, probe.view, TextInputUpdate{Changed: true, Input: &replacement}); err != nil {
+			t.Fatal(err)
+		}
+		return true
+	}
+	if err := presentTextInput(probe.state, probe.view, TextInputUpdate{Changed: true, Input: &input}); err != nil {
+		t.Fatal(err)
+	}
+	if tentativeBridgeCanCut(probe.view) {
+		t.Fatal("an old Cut approval survived a replacement input that now vetoes Cut")
+	}
+}
+
+func TestDarwinTentativeProbeCopyTextRejectsReplacedOwnerBeforeClipboardWrite(t *testing.T) {
+	probe := newTentativeBridgeProbe(t, "abc", false)
+	input := probe.state.textInput
+	input.CopyOverride = true
+	input.CopyText = func() string {
+		replacement := probe.state.textInput
+		replacement.Target = gfx.IDFromBits(8)
+		if err := presentTextInput(probe.state, probe.view, TextInputUpdate{Changed: true, Input: &replacement}); err != nil {
+			t.Fatal(err)
+		}
+		return "ab"
+	}
+	if err := presentTextInput(probe.state, probe.view, TextInputUpdate{Changed: true, Input: &input}); err != nil {
+		t.Fatal(err)
+	}
+	if length := tentativeBridgeCopyLength(probe.view); length != 0 {
+		t.Fatalf("old owner copied %d bytes after replacement", length)
+	}
+}
+
+func TestDarwinTentativeProbeCommandAStopsAfterOwnerReplacement(t *testing.T) {
+	probe := newTentativeBridgeProbe(t, "abc", true)
+	tentativeBridgeMark(probe.view, "x", 1, 0, 0, 0, false)
+	nextEditor := text.NewEditor("replacement")
+	if !nextEditor.EnableTentativeComposition() {
+		t.Fatal("replacement editor refused tentative composition")
+	}
+	var nextEvents []TextEvent
+	probe.state.textHandler = func(event TextEvent) (TextState, error) {
+		probe.events = append(probe.events, event)
+		event.Apply(probe.editor)
+		if event.CompositionPhase == text.CompositionCancel {
+			input := probe.state.textInput
+			input.Target = gfx.IDFromBits(8)
+			input.State = platform.EditorState(nextEditor)
+			input.OnEvent = func(next TextEvent) (TextState, error) {
+				nextEvents = append(nextEvents, next)
+				next.Apply(nextEditor)
+				return platform.EditorState(nextEditor), nil
+			}
+			if err := presentTextInput(probe.state, probe.view, TextInputUpdate{Changed: true, Input: &input}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return platform.EditorState(probe.editor), nil
+	}
+	probe.state.textInput.OnEvent = probe.state.textHandler
+	if !tentativeBridgeCommandA(probe.view) {
+		t.Fatal("native Command+A was not handled")
+	}
+	if probe.editor.String() != "abc" || probe.editor.CompositionActive() || probe.editor.CanUndo() || len(nextEvents) != 0 ||
+		len(probe.events) != 2 || probe.events[1].CompositionPhase != text.CompositionCancel ||
+		probe.state.textInput.Target != gfx.IDFromBits(8) || nextEditor.String() != "replacement" || probe.state.err != nil {
+		t.Fatalf("Command+A reached a replacement owner or kept preedit: old=%q next=%q events=%+v nextEvents=%+v error=%v", probe.editor.String(), nextEditor.String(), probe.events, nextEvents, probe.state.err)
+	}
+}
+
 func TestDarwinTentativeProbeSelectionCannotFollowAReplacementOwner(t *testing.T) {
 	for _, name := range []string{"same target", "different target", "passive owner"} {
 		t.Run(name, func(t *testing.T) {

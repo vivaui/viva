@@ -603,10 +603,10 @@ func TestTypingInTheMiddleOfAnOTPFillsSlotsInTurnAndAdvances(t *testing.T) {
 	}
 	// The focus border on screen follows: the accent-colored border now sits on slot 3.
 	theme := state.Theme()
-	accent := theme.Primary.Over(theme.Background)
+	ringColor := theme.Ring.Over(theme.Background)
 	ring := 0
 	for _, primitive := range driver.Snapshot().Primitives {
-		if primitive.Kind == app.RectanglePrimitive && primitive.Color == accent && primitive.Layer == 0 {
+		if primitive.Kind == app.RectanglePrimitive && primitive.Color == ringColor && primitive.Layer == 0 {
 			slot := slotCenters(driver, field)[3]
 			if primitive.Bounds.X <= slot && slot <= primitive.Bounds.X+primitive.Bounds.Width && primitive.Bounds.Y <= y && y <= primitive.Bounds.Y+primitive.Bounds.Height {
 				ring++

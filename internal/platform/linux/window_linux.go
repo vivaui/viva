@@ -14,6 +14,8 @@ import (
 	"time"
 	"unsafe"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/vivaui/viva/internal/platform/windowframe"
 	"github.com/vivaui/viva/internal/render"
 
@@ -103,8 +105,13 @@ type window struct {
 	// source is the drag out of this window (drag_linux.go). The event-loop
 	// thread owns it; lastRootX/Y and lastEventTime are the pointer event that
 	// started it, which the source must know while the application handles it.
-	source               xdndSource
-	application          *linuxApplication
+	source      xdndSource
+	application *linuxApplication
+	// redrawAsked is set by a thread that wants one OnRedraw. The event loop
+	// clears it. A client message cannot carry this: the thread that flushes
+	// it can read the reply into libxcb's queue, and poll on the X socket
+	// never sees those bytes.
+	redrawAsked          atomic.Bool
 	lastRootX, lastRootY int16
 	lastEventTime        uint32
 	dragGeneration       uint64
@@ -233,6 +240,12 @@ type linuxApplication struct {
 	postMu   sync.Mutex
 	posts    []func()
 	postWake atomic.Bool
+
+	// loopWake is the pipe the loop polls beside the X socket, so a thread
+	// other than the loop can wake it. loopWakeReady is false until the pipe
+	// exists and after it is closed; the write end is not a safe fd then.
+	loopWake      [2]int
+	loopWakeReady atomic.Bool
 }
 
 // Commands another goroutine posts to a window's event loop through
@@ -274,6 +287,8 @@ func RunApplication(start platform.ApplicationStart) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	application := &linuxApplication{}
+	application.openLoopWake()
+	defer application.closeLoopWake()
 	defer stopClipboardWatch()
 	defer application.closeStatus()
 	defer application.atspiClose()
@@ -299,9 +314,12 @@ func RunApplication(start platform.ApplicationStart) error {
 			break
 		}
 		timeout := application.pollTimeout()
-		// A synchronous XCB reply (including renderer setup) can move events
-		// out of the socket into libxcb's queue. poll cannot see those bytes.
-		// Dispatch them before sleeping, without polling an idle application.
+		// A synchronous XCB reply, including the flush that posts a client
+		// message from another thread, can move events out of the socket into
+		// libxcb's queue. poll cannot see those bytes. Dispatch them before
+		// sleeping, without polling an idle application. The loop wake pipe
+		// covers the same hole after this check: that flush can still read
+		// the reply while this thread is already blocked in poll.
 		for _, state := range states {
 			if state != nil && state.bufferedEvent() {
 				timeout = 0
@@ -332,6 +350,8 @@ func RunApplication(start platform.ApplicationStart) error {
 			}
 			if state == nil {
 				switch {
+				case application.loopWakeReady.Load() && int(descriptor.FD) == application.loopWake[0]:
+					application.drainLoopWake()
 				case application.inputMethod != nil && int(descriptor.FD) == application.inputMethod.FD():
 					application.serveInputMethod()
 				case application.desktop != nil && int(descriptor.FD) == application.desktop.conn.FD():
@@ -362,6 +382,9 @@ func RunApplication(start platform.ApplicationStart) error {
 					break
 				}
 			}
+		}
+		if err := application.dispatchAskedRedraws(); err != nil {
+			application.fail(err)
 		}
 		if application.quit {
 			application.closeAll()
@@ -492,6 +515,73 @@ func (application *linuxApplication) OpenWindow(config platform.Config) (platfor
 	return &nativeWindow{state: state}, nil
 }
 
+// openLoopWake creates the pipe the event loop polls so another thread can
+// wake it. A failure leaves the loop on client messages alone.
+func (application *linuxApplication) openLoopWake() {
+	var fds [2]int
+	if err := unix.Pipe(fds[:]); err != nil {
+		return
+	}
+	for _, fd := range fds {
+		unix.CloseOnExec(fd)
+		_ = unix.SetNonblock(fd, true)
+	}
+	application.loopWake = fds
+	application.loopWakeReady.Store(true)
+}
+
+// closeLoopWake closes the pipe. Later wakes do nothing.
+func (application *linuxApplication) closeLoopWake() {
+	if !application.loopWakeReady.Swap(false) {
+		return
+	}
+	_ = unix.Close(application.loopWake[0])
+	_ = unix.Close(application.loopWake[1])
+}
+
+// notifyLoop asks the event loop to look at its connections and at any redraw
+// a window has asked for. It is safe from any goroutine.
+func (application *linuxApplication) notifyLoop() {
+	if application == nil || !application.loopWakeReady.Load() {
+		return
+	}
+	var token [1]byte
+	_, _ = unix.Write(application.loopWake[1], token[:])
+}
+
+// drainLoopWake reads every byte waiting on the pipe. A byte left there makes
+// the next poll return immediately.
+func (application *linuxApplication) drainLoopWake() {
+	var buf [256]byte
+	for {
+		n, err := unix.Read(application.loopWake[0], buf[:])
+		if n == 0 || err != nil {
+			return
+		}
+	}
+}
+
+// dispatchAskedRedraws runs the redraws other threads asked for. The client
+// message that used to carry the same request is not what wakes the loop.
+func (application *linuxApplication) dispatchAskedRedraws() error {
+	for _, state := range application.windows {
+		if state == nil || state.win == nil || !state.win.redrawAsked.Swap(false) {
+			continue
+		}
+		if !application.contains(state) || state.config.OnRedraw == nil {
+			continue
+		}
+		frame, err := state.config.OnRedraw()
+		if err != nil {
+			return err
+		}
+		if err := state.router.present(frame); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (application *linuxApplication) rebuildPoll() {
 	count := len(application.windows)
 	if application.status != nil {
@@ -504,6 +594,9 @@ func (application *linuxApplication) rebuildPoll() {
 		count++
 	}
 	if application.atspi.fd() >= 0 {
+		count++
+	}
+	if application.loopWakeReady.Load() {
 		count++
 	}
 	application.pollFDs = make([]pollFD, count)
@@ -527,6 +620,10 @@ func (application *linuxApplication) rebuildPoll() {
 	}
 	if fd := application.atspi.fd(); fd >= 0 {
 		application.pollFDs[next] = pollFD{FD: int32(fd), Events: 1}
+		next++
+	}
+	if application.loopWakeReady.Load() {
+		application.pollFDs[next] = pollFD{FD: int32(application.loopWake[0]), Events: 1}
 	}
 }
 
@@ -1223,6 +1320,7 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 		return false, router.pointerExit()
 	case xcbKeyPress:
 		inputEvent := (*xcbInputEvent)(event)
+		win.noteLockKeys(inputEvent.State)
 		if win.source.active && normalizedKeysym(win.keymap.keysym(inputEvent.Detail, 0)) == input.KeyEscape {
 			win.sourceDragEscape()
 		}
@@ -1236,6 +1334,7 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 		return false, router.key(&win.keymap, inputEvent, repeat)
 	case xcbKeyRelease:
 		inputEvent := (*xcbInputEvent)(event)
+		win.noteLockKeys(inputEvent.State)
 		state.pendingKeyReleaseDetail, state.pendingKeyReleaseTime = inputEvent.Detail, inputEvent.Time
 		if state.keyReleased(inputEvent) {
 			return false, router.release(&win.keymap, inputEvent)
@@ -1287,6 +1386,11 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 			}
 		}
 		if keyboardFocus {
+			// The lock keys may have been changed in another window while this
+			// one had no keyboard, and no event here said so.
+			if modifiers, ok := win.modifierState(); ok {
+				win.noteLockKeys(modifiers)
+			}
 			// A key pressed or released while another window or a grab held the
 			// keyboard left no event here. The server's bitmap says which keys
 			// are really down, including ones still held across the change; a
@@ -1730,6 +1834,17 @@ func (application *linuxApplication) openWindow(config platform.Config) (*window
 }
 
 func (win *window) postRedraw() {
+	// The frame clock posts this from a timer goroutine. xcb_flush on that
+	// thread polls the X socket and reads whatever the server already wrote,
+	// including this message's own echo, into libxcb's queue. The event loop
+	// is blocked in poll on that same socket and does not wake, so an
+	// animation with no other X event never paints again. The pipe is polled
+	// beside the socket; the loop runs the redraw from the flag.
+	if win.application != nil && win.application.loopWakeReady.Load() {
+		win.redrawAsked.Store(true)
+		win.application.notifyLoop()
+		return
+	}
 	win.postClientMessage(win.redrawAtom, 0)
 }
 
@@ -1752,6 +1867,9 @@ func (win *window) postClientMessage(atom, value uint32) {
 	binary.LittleEndian.PutUint32(event.Data[:4], value)
 	win.api.sendEvent(win.connection, 0, win.id, 0, (*byte)(unsafe.Pointer(&event)))
 	win.api.flush(win.connection)
+	if win.application != nil {
+		win.application.notifyLoop()
+	}
 }
 
 func (win *window) postClientSize(width, height uint32) {
@@ -1771,6 +1889,9 @@ func (win *window) postClientSize(width, height uint32) {
 	binary.LittleEndian.PutUint32(event.Data[8:12], height)
 	win.api.sendEvent(win.connection, 0, win.id, 0, (*byte)(unsafe.Pointer(&event)))
 	win.api.flush(win.connection)
+	if win.application != nil {
+		win.application.notifyLoop()
+	}
 }
 
 func (win *window) close() {

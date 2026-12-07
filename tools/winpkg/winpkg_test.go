@@ -285,32 +285,47 @@ func TestGenerateUserScope(t *testing.T) {
 	}
 }
 
-// The program cannot start on Windows before 10: its Go runtime needs that
-// version, so the installer must stop first. The manifest entry is part of the
-// check: without it GetVersionEx reports 6.2 even on Windows 10.
-func TestGenerateRefusesWindowsBefore10(t *testing.T) {
-	got := generate(t, sample())
-	for _, want := range []string{
-		`!include "WinVer.nsh"`,
-		"ManifestSupportedOS Win7 Win8 Win8.1 Win10\n",
-		`LangString NEEDS_WINDOWS ${LANG_ENGLISH} "${APP_NAME} needs Windows 10 or Windows Server 2016 or later."`,
-		`LangString NEEDS_WINDOWS ${LANG_SIMPCHINESE} "${APP_NAME} 需要 Windows 10 或 Windows Server 2016 或更高版本。"`,
+// The installer stops on a Windows older than the program loads on, and never
+// lets it start before MinimumWindows. The manifest entry is part of the
+// check: without it GetVersionEx reports 6.2 even on Windows 8.1 and 10.
+func TestGenerateRefusesWindowsOlderThanTheProgramNeeds(t *testing.T) {
+	for _, test := range []struct {
+		program WindowsVersion
+		check   string
+		release string
+	}{
+		{WindowsVersion{}, "AtLeastWin8", "Windows 8 or Windows Server 2012"},
+		{WindowsVersion{6, 1}, "AtLeastWin8", "Windows 8 or Windows Server 2012"},
+		{WindowsVersion{6, 2}, "AtLeastWin8", "Windows 8 or Windows Server 2012"},
+		{WindowsVersion{6, 3}, "AtLeastWin8.1", "Windows 8.1 or Windows Server 2012 R2"},
+		{WindowsVersion{10, 0}, "AtLeastWin10", "Windows 10 or Windows Server 2016"},
 	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("the script lacks %q", want)
-		}
-	}
-	init := got[strings.Index(got, `Function .onInit`):]
-	init = init[:strings.Index(init, `FunctionEnd`)]
-	guard := strings.Index(init, `${IfNot} ${AtLeastWin10}`)
-	if guard < 0 {
-		t.Fatal("the .onInit function does not check the Windows version")
-	}
-	if !strings.Contains(init[guard:], "Abort") {
-		t.Error("the version check does not stop the install")
-	}
-	if !strings.Contains(init[guard:], "$(NEEDS_WINDOWS)") {
-		t.Error("the version check does not say what is needed")
+		t.Run(test.program.String(), func(t *testing.T) {
+			script := sample()
+			script.Windows = test.program
+			got := generate(t, script)
+			for _, want := range []string{
+				`!include "WinVer.nsh"`,
+				"ManifestSupportedOS Win7 Win8 Win8.1 Win10\n",
+				`LangString NEEDS_WINDOWS ${LANG_ENGLISH} "${APP_NAME} needs ` + test.release + ` or later."`,
+			} {
+				if !strings.Contains(got, want) {
+					t.Errorf("the script lacks %q", want)
+				}
+			}
+			init := got[strings.Index(got, `Function .onInit`):]
+			init = init[:strings.Index(init, `FunctionEnd`)]
+			guard := strings.Index(init, `${IfNot} ${`+test.check+`}`)
+			if guard < 0 {
+				t.Fatalf("the .onInit function does not check ${%s}", test.check)
+			}
+			if !strings.Contains(init[guard:], "Abort") {
+				t.Error("the version check does not stop the install")
+			}
+			if !strings.Contains(init[guard:], "$(NEEDS_WINDOWS)") {
+				t.Error("the version check does not say what is needed")
+			}
+		})
 	}
 }
 
@@ -459,6 +474,42 @@ func TestEnsureClosedMovesARunningProgramAsideBeforeAskingTheUser(t *testing.T) 
 	uninstall := got[strings.Index(got, `Section "Uninstall"`):]
 	if !strings.Contains(uninstall, leftovers) {
 		t.Errorf("the uninstaller does not clear what an update moved aside:\n%s", uninstall)
+	}
+}
+
+func TestGenerateChecksRunningProcessAndAutoLaunchesOnInteractiveUpgrade(t *testing.T) {
+	got := generate(t, sample())
+	for _, want := range []string{
+		`Function ${un}IsAppRunning`,
+		`CreateToolhelp32Snapshot`,
+		`Process32FirstW`,
+		`Process32NextW`,
+		`Function ${un}WaitForAppClosed`,
+		`Call WaitForAppClosed`,
+		`Call un.WaitForAppClosed`,
+		`!define MUI_PAGE_CUSTOMFUNCTION_PRE FinishPagePre`,
+		`Function FinishPagePre`,
+		`Exec '"$INSTDIR\${APP_EXE}"'`,
+		"Quit\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("user-scope script lacks %q", want)
+		}
+	}
+	ensureStart := strings.Index(got, "Function ${un}EnsureClosed")
+	ensureBody := got[ensureStart:]
+	ensureBody = ensureBody[:strings.Index(ensureBody, "FunctionEnd")]
+	if !strings.Contains(ensureBody, "${If} ${Silent}") {
+		t.Errorf("EnsureClosed must only rename a running executable aside during silent installs:\n%s", ensureBody)
+	}
+
+	machine := sample()
+	machine.Scope = ScopeMachine
+	machineGot := generate(t, machine)
+	for _, unwanted := range []string{"FinishPagePre", "WasUpgrade"} {
+		if strings.Contains(machineGot, unwanted) {
+			t.Errorf("machine-scope script must not auto-launch elevated app (%q)", unwanted)
+		}
 	}
 }
 

@@ -207,6 +207,7 @@ enum {
     VIVA_KEY_ALT_RIGHT = 33,
     VIVA_KEY_META_LEFT = 34,
     VIVA_KEY_META_RIGHT = 35,
+    VIVA_KEY_CAPS_LOCK = 36,
 };
 
 /* Modifier bits mirror input.Modifiers values. */
@@ -240,6 +241,7 @@ enum {
     VIVA_TEXT_INSERT_LINE_BREAK = 9,
     VIVA_TEXT_UNDO = 10,
     VIVA_TEXT_REDO = 11,
+    VIVA_TEXT_SELECT_ALL = 12,
     /* The rest continue platform.TextCommand's numbering, which the Go side takes
      * as it is; TestNativeTextSelection checks every value against it. */
     VIVA_TEXT_MOVE_LINE_START = 13,
@@ -458,6 +460,10 @@ extern void vivaCompositionInput(
 );
 
 extern unsigned char *vivaCopyText(uintptr_t callbackHandle, void *view, size_t *length);
+static int vivaTestCutAllowed = 1;
+__attribute__((weak)) int vivaCanCut(uintptr_t callbackHandle, void *view) {
+    return vivaTestCutAllowed;
+}
 extern void vivaTextCompositionLost(uintptr_t callbackHandle, void *view, int reason);
 
 extern int vivaPressAt(
@@ -708,6 +714,19 @@ int viva_modifier_key_change(unsigned short key_code, unsigned long flags, int *
     }
     *pressed = (flags & mask) != 0;
     return key;
+}
+
+/* viva_lock_key_change names the lock key a flagsChanged event is about, and
+ * whether it is on. A lock key has no device dependent bit: its state is the
+ * modifier flag itself. It returns 0 for a key that is not a lock key. */
+int viva_lock_key_change(unsigned short key_code, unsigned long flags, int *pressed) {
+    switch (key_code) {
+        case 57: /* Caps Lock */
+            *pressed = (flags & NSEventModifierFlagCapsLock) != 0;
+            return VIVA_KEY_CAPS_LOCK;
+        default:
+            return 0;
+    }
 }
 
 int viva_text_input_row_key_is_raw(int placed, int composing, int key, int command) {
@@ -1375,6 +1394,7 @@ static NSString *viva_single_line_paste(NSString *value) {
 - (void)trackPresentedDrawable:(id<CAMetalDrawable>)drawable;
 - (void)notifyCompositionLost;
 - (void)endOwnedNativeComposition;
+- (void)cancelMarkedSelectionComposition;
 - (BOOL)rebuildTextTexture;
 - (BOOL)rebuildTextLabels;
 - (viva_editor_line)newTextLine;
@@ -2249,6 +2269,17 @@ static int viva_navigation_command(SEL selector) {
                 pressed ? 0 : 2, (unsigned int)event.keyCode + 1, NULL, 0, NULL, 0);
             return;
         }
+        /* A lock key types nothing and switches no input method, so it is
+         * reported to a window that asked for the whole keyboard and still goes
+         * on to AppKit. AppKit reports the toggle, not a key going down and up:
+         * one event per press, whichever way the state turned. A whole keystroke
+         * is reported for it, so a remote desktop that toggles its own lock on
+         * the press follows this one exactly. */
+        unsigned int code = (unsigned int)event.keyCode + 1;
+        if ((key = viva_lock_key_change(event.keyCode, (unsigned long)event.modifierFlags, &pressed)) != 0) {
+            vivaRawKeyEvent(_callbackHandle, self, key, viva_modifier_flags(event.modifierFlags), 0, code, NULL, 0, NULL, 0);
+            vivaRawKeyEvent(_callbackHandle, self, key, viva_modifier_flags(event.modifierFlags), 2, code, NULL, 0, NULL, 0);
+        }
     }
     if (_modifierTapsEnabled && _keyEventsEnabled && _callbackHandle != 0) {
         /* The application listens for a modifier pressed on its own: report the
@@ -2292,7 +2323,19 @@ static int viva_navigation_command(SEL selector) {
         // The window's menu has no Edit items, so the editing shortcuts are
         // handled here, before the menu would have been asked.
         if ([characters isEqualToString:@"a"] || [characters isEqualToString:@"A"]) {
-            [self selectAll:nil];
+            _textSelectionDragging = NO;
+            if (_hasMarkedText) {
+                uint64_t generation = _textInputGeneration;
+                [self cancelMarkedSelectionComposition];
+                if (_textInputGeneration != generation || !_textInputEnabled) {
+                    return YES;
+                }
+            }
+            [self emitTextKind:VIVA_TEXT_COMMAND_EVENT
+                          text:@""
+                 selectedRange:NSMakeRange(0, 0)
+               replacementRange:NSMakeRange(NSNotFound, 0)
+                       command:VIVA_TEXT_SELECT_ALL];
             return YES;
         }
         if ([characters isEqualToString:@"c"] || [characters isEqualToString:@"C"]) {
@@ -2653,6 +2696,30 @@ static void viva_set_secure_event_input(BOOL on) {
     _discardingComposition = previousDiscarding;
     if (_textInputGeneration == generation) {
         [self notifyCompositionLost];
+    }
+}
+
+- (void)cancelMarkedSelectionComposition {
+    if (!_hasMarkedText) {
+        return;
+    }
+    if (_tentativeComposition) {
+        [self endOwnedNativeComposition];
+        return;
+    }
+    uint64_t generation = _textInputGeneration;
+    _hasMarkedText = NO;
+    _markedRange = NSMakeRange(0, 0);
+    BOOL previousDiscarding = _discardingComposition;
+    _discardingComposition = YES;
+    [self.inputContext discardMarkedText];
+    _discardingComposition = previousDiscarding;
+    if (_textInputGeneration == generation && _textInputEnabled) {
+        [self emitTextKind:VIVA_TEXT_CANCEL_COMPOSITION
+                      text:@""
+             selectedRange:NSMakeRange(0, 0)
+           replacementRange:NSMakeRange(NSNotFound, 0)
+                   command:0];
     }
 }
 
@@ -3777,8 +3844,11 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
     [self copyToPasteboard];
 }
 
-// cut: copies, then asks the application to remove its selection.
+// The application can veto an unsafe source edit before the pasteboard changes.
 - (void)cut:(id)sender {
+    if (!_textInputEnabled || _textSecure || _hasMarkedText || !vivaCanCut(_callbackHandle, self)) {
+        return;
+    }
     if (![self copyToPasteboard]) {
         return;
     }

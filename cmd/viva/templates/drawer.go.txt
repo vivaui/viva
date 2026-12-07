@@ -45,6 +45,12 @@ type DrawerOptions struct {
 	// DrawerSwipe.Offset reports it: Layout and Begin place every part that much
 	// closer to closed, and the scrim fades with it.
 	Offset float32
+	// HeaderInset is where the header must start at the earliest: the bottom
+	// edge, from the window's top, of the strip the window buttons of a custom
+	// titlebar cover. The panel and the scrim still cover the strip, as a
+	// sidebar runs under the traffic lights; the title and the close button
+	// begin under it, as far as the panel reaches into it. Zero is nothing.
+	HeaderInset float32
 }
 
 func absFloat32(value float32) float32 {
@@ -177,8 +183,20 @@ func (drawer Drawer) layout(scratch *overlayLines, description string) (DrawerLa
 	padding := metrics.PadSurface
 	lines := overlayWrap(drawer.canvas, scratch, description, metrics.FontSizeM, gfx.WeightRegular, drawer.contentWidth()-2*padding)
 	headerHeight := drawerHeaderHeight(metrics, len(lines))
+	// The close button is a control's height; a one-line title is shorter, and
+	// the header takes the taller of the two so the button stays above the body.
+	if !drawer.options.CloseID.IsZero() {
+		headerHeight = max(headerHeight, metrics.ControlHeight)
+	}
 	content := drawer.contentBounds(headerHeight)
 	inner := content.Inset(gfx.All(padding))
+	// The panel runs under the titlebar's buttons; only its header keeps clear
+	// of them, starting at the strip's bottom edge as far as the panel's top
+	// lies within the strip.
+	if overlap := drawer.options.HeaderInset - inner.Y; overlap > 0 {
+		inner.Y += min(overlap, inner.Height)
+		inner.Height = max(0, inner.Height-overlap)
+	}
 	layout := DrawerLayout{Content: content}
 	if drawer.showHandle {
 		layout.Handle = drawer.handleBounds(content)
@@ -196,7 +214,7 @@ func (drawer Drawer) layout(scratch *overlayLines, description string) (DrawerLa
 	layout.Body = gfx.Rect{X: inner.X, Y: layout.Header.Y + layout.Header.Height + metrics.GapItem, Width: inner.Width, Height: max(0, layout.Footer.Y-layout.Header.Y-layout.Header.Height-metrics.GapItem*2)}
 	if !drawer.options.CloseID.IsZero() {
 		closeSize := metrics.ControlHeight
-		layout.Close = gfx.Rect{X: content.X + content.Width - padding - closeSize, Y: content.Y + padding, Width: closeSize, Height: closeSize}
+		layout.Close = gfx.Rect{X: content.X + content.Width - padding - closeSize, Y: inner.Y, Width: closeSize, Height: closeSize}
 	}
 	return layout, lines
 }
@@ -374,17 +392,16 @@ func (drawer Drawer) handleBounds(content gfx.Rect) gfx.Rect {
 }
 
 func (drawer Drawer) paintClose(bounds gfx.Rect) {
-	fill := drawer.theme.Background
-	fill.Alpha = 0
 	foreground := drawer.theme.MutedForeground
-	if !drawer.disabled && drawer.canvas.Hovered() == drawer.options.CloseID {
-		fill = drawer.theme.Accent
+	active := !drawer.disabled && (drawer.canvas.Hovered() == drawer.options.CloseID || drawer.canvas.Focused() == drawer.options.CloseID)
+	if active {
+		fill := drawer.theme.Accent
 		foreground = drawer.theme.AccentForeground
+		drawer.canvas.Rounded(closeFillBounds(bounds, drawer.theme.Metrics), drawer.theme.Metrics.RadiusItem(), fill)
 	}
 	if drawer.disabled {
 		foreground.Alpha *= 0.50
 	}
-	drawer.canvas.Rounded(bounds, drawer.theme.Metrics.RadiusControl, fill)
 	paintCross(drawer.canvas, bounds, 16, foreground)
 	drawer.canvas.HitWithOptions(drawer.options.CloseID, bounds, "Close drawer", gfx.HitOptions{Role: gfx.RoleButton, Disabled: drawer.disabled})
 }

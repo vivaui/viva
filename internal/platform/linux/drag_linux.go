@@ -240,6 +240,9 @@ func (win *window) noteInputEvent(input *xcbInputEvent) {
 	if input.Time != 0 {
 		win.lastEventTime = input.Time
 	}
+	// Every pointer event carries the modifiers in effect, so a click keeps the
+	// lock keys current even when no key was pressed since the last one.
+	win.noteLockKeys(input.State)
 }
 
 // isSourceDragMessage reports whether a client message is the target answering

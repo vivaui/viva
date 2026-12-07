@@ -134,7 +134,9 @@ func (f *Frame) paintElement(i int32) {
 	}
 	f.paintRing(surface, n.Radius, &style) // outside the rectangle: before a Clip of the element's own
 	if n.Flags&flagClip != 0 {
-		canvas.Clip(r)
+		// An element that clips and has a radius clips to its rounded shape, as overflow
+		// hidden does in CSS.
+		canvas.ClipRounded(r, n.Radius)
 		defer canvas.Unclip()
 	}
 

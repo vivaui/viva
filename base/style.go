@@ -366,6 +366,9 @@ type resolved struct {
 	// opaque page and over a translucent one.
 	ringFilled bool
 	ringLine   float32
+	// ringRadius is the outer corner radius of the ring when its recipe gives one, as a
+	// round halo around a small square box needs; zero follows the element's radius.
+	ringRadius float32
 }
 
 func (f *Frame) resolve(n *Node, Extra *Extra) resolved {
@@ -472,7 +475,9 @@ func (f *Frame) paintRing(r Rect, Radius float32, s *resolved) {
 	}
 	w := s.ringWidth
 	outer := Rect{X: r.X - w, Y: r.Y - w, Width: r.Width + 2*w, Height: r.Height + 2*w}
-	if Radius > 0 {
+	if s.ringRadius > 0 {
+		Radius = s.ringRadius
+	} else if Radius > 0 {
 		Radius += w
 	}
 	switch {

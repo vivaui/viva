@@ -8,6 +8,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/input"
+	"github.com/vivaui/viva/style"
 	"github.com/vivaui/viva/text"
 )
 
@@ -172,7 +173,7 @@ func TestSwitchMotionSettlesWithoutIdleFrames(t *testing.T) {
 	if !canvas.Animating() || !findHit(t, &canvas, switchToggle.At(0)).Checked {
 		t.Fatal("switch did not animate toward its immediate semantic destination")
 	}
-	paintFrame(&canvas, state, testSize, 2*time.Second+gfx.DefaultMotion().Duration, false)
+	paintFrame(&canvas, state, testSize, 2*time.Second+style.SwitchMotion.Duration, false)
 	if canvas.Animating() {
 		t.Fatal("switch transition did not terminate")
 	}

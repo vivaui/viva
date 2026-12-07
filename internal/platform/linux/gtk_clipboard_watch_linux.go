@@ -53,13 +53,17 @@ func (a *gtkApplication) setClipboardWatch(notify func()) error {
 		// cannot report copies that happen while another client is focused.
 		return unsupported("clipboard change events are not available on GTK Wayland")
 	}
+	display := a.g.gdkDisplayDefault()
+	if display == 0 {
+		return unsupported("clipboard change events need an initialized GTK display")
+	}
 	if w.signal != 0 {
 		w.notify = notify
 		return nil
 	}
 	var supportsSelectionNotification func(uintptr) int32
 	if !a.g.lookup(&supportsSelectionNotification, "gdk_display_supports_selection_notification") ||
-		supportsSelectionNotification(a.g.gdkDisplayDefault()) == 0 {
+		supportsSelectionNotification(display) == 0 {
 		return unsupported("the GTK display does not support clipboard change notifications")
 	}
 	clipboard, err := a.clipboardAPI()

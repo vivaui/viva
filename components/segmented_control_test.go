@@ -69,6 +69,24 @@ func TestSegmentedControlPointerFeedbackKeepsCommandTopology(t *testing.T) {
 	}
 }
 
+// The chosen choice is told by its pill alone, so the pointer resting on it must
+// paint the same frame: a hover tint would weaken that one indicator exactly where
+// the click is about to land.
+func TestSegmentedControlHoveringTheSelectedChoicePaintsTheSameFrame(t *testing.T) {
+	bounds := gfx.Rect{Width: 180, Height: 32}
+	for name, theme := range recipeThemes() {
+		paint := func(hovered uint32) []gfx.Rectangle {
+			var canvas gfx.Canvas
+			canvas.SetInteraction(gfx.Item(int(hovered)), gfx.ID{}, gfx.ID{}, false)
+			BeginSegmentedControl(&canvas, theme, bounds, segmentedControlTestOptions[:], gfx.Item(12)).Paint()
+			return slices.Clone(canvas.Rectangles())
+		}
+		if resting, hovered := paint(0), paint(12); !slices.Equal(resting, hovered) {
+			t.Errorf("%s: hovering the selected choice repainted the control", name)
+		}
+	}
+}
+
 func TestSegmentedControlDeclaresRadiosAndKeepsDisabledOnesInTheTree(t *testing.T) {
 	options := segmentedControlTestOptions
 	options[1].Disabled = true

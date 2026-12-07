@@ -165,6 +165,7 @@ type painter struct {
 	// textMenuAt is the press that asked for the menu, until it is taken.
 	textMenuAt     *pointToMenu
 	clipboardText  func() string
+	canCut         func() bool
 	setCursor      func(Cursor) error
 	setCursorImage func(*gfx.CursorImage) error
 	// cursorImage is the picture shown while cursor is CursorImage.
@@ -1607,6 +1608,18 @@ func (painter *painter) syncTextInput() platform.TextInputUpdate {
 	if input == nil {
 		return painter.disableTextInput()
 	}
+	if painter.canCut == nil && input.CanCut != nil {
+		painter.canCut = func() bool {
+			active := painter.activeText
+			if active == nil || active.CanCut == nil {
+				return true
+			}
+			epoch, before := painter.textEpoch, painter.nativeText.State
+			allowed := active.CanCut()
+			return allowed && painter.activeText == active && painter.textEpoch == epoch && painter.nativeText.State == before &&
+				active.State.Value == before.Value && platformTextState(active.State).Selection == before.Selection
+		}
+	}
 	// What the application leaves unset comes from the component's declaration.
 	bounds, fontSize, weight, tint := input.Bounds, input.FontSize, input.Weight, input.Color
 	alignment := input.Alignment
@@ -1664,6 +1677,7 @@ func (painter *painter) syncTextInput() platform.TextInputUpdate {
 		CopyOverride:       input.CopyOverride,
 		CopyRectangular:    input.CopyRectangular,
 		CopyText:           painter.clipboardText,
+		CanCut:             painter.canCut,
 		HideNativeOverlays: input.HideNativeOverlays || context.HideNativeOverlays,
 		PointerPlacement:   pointerPlacement,
 		Color: platform.Color{

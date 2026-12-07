@@ -50,6 +50,10 @@ type Script struct {
 	// program loads at runtime. They are installed under Destination and removed
 	// with the program.
 	Files []ExtraFile
+	// Windows is the oldest Windows the program loads on, as ProgramWindows
+	// reads it. The installer refuses an older system, and never one before
+	// MinimumWindows; the zero value asks for MinimumWindows.
+	Windows WindowsVersion
 }
 
 // FileType is one kind of document: a description and its extensions without
@@ -177,7 +181,8 @@ func (script Script) Generate() ([]byte, error) {
 	line("ManifestDPIAware true")
 	// The WinVer checks read GetVersionEx, which Windows 8.1 and later fake to
 	// 6.2 unless the manifest names the running version. Naming every version
-	// the installer can run on keeps ${AtLeastWin10} true on Windows 10.
+	// the installer can run on keeps ${AtLeastWin8.1} and ${AtLeastWin10} true
+	// where they hold.
 	line("ManifestSupportedOS Win7 Win8 Win8.1 Win10")
 	line("")
 	line(`!define APP_NAME "%s"`, fields["name"])
@@ -218,14 +223,21 @@ func (script Script) Generate() ([]byte, error) {
 	line(`!insertmacro MUI_PAGE_WELCOME`)
 	line(`!insertmacro MUI_PAGE_DIRECTORY`)
 	line(`!insertmacro MUI_PAGE_INSTFILES`)
+	if scope == ScopeUser {
+		line(`!define MUI_PAGE_CUSTOMFUNCTION_PRE FinishPagePre`)
+	}
 	line(`!insertmacro MUI_PAGE_FINISH`)
 	line(`!insertmacro MUI_UNPAGE_CONFIRM`)
 	line(`!insertmacro MUI_UNPAGE_INSTFILES`)
 	line(`!insertmacro MUI_LANGUAGE "English"`)
 	line(`!insertmacro MUI_LANGUAGE "SimpChinese"`)
 	line("")
-	line(`LangString CLOSE_APP ${LANG_ENGLISH} "Close ${APP_NAME} and try again."`)
-	line(`LangString CLOSE_APP ${LANG_SIMPCHINESE} "请先关闭 ${APP_NAME}，然后重试。"`)
+	if scope == ScopeUser {
+		line(`Var WasUpgrade`)
+		line("")
+	}
+	line(`LangString CLOSE_APP ${LANG_ENGLISH} "${APP_NAME} is currently running.$\r$\n$\r$\nPlease quit ${APP_NAME} completely (including from the system tray), then click Retry to continue or Cancel to abort."`)
+	line(`LangString CLOSE_APP ${LANG_SIMPCHINESE} "检测到 ${APP_NAME} 正在运行。$\r$\n$\r$\n请先彻底退出 ${APP_NAME}（可在系统托盘右键选择退出），然后点击“重试”继续，或点击“取消”中止。"`)
 	line(`LangString CREATE_DESKTOP_SHORTCUT ${LANG_ENGLISH} "Create a desktop shortcut"`)
 	line(`LangString CREATE_DESKTOP_SHORTCUT ${LANG_SIMPCHINESE} "创建桌面快捷方式"`)
 	if script.Arch == "amd64" {
@@ -235,11 +247,11 @@ func (script Script) Generate() ([]byte, error) {
 		line(`LangString NEEDS_ARCH ${LANG_ENGLISH} "This ${APP_NAME} is built for Windows on ARM64."`)
 		line(`LangString NEEDS_ARCH ${LANG_SIMPCHINESE} "此 ${APP_NAME} 适用于 ARM64 版 Windows。"`)
 	}
-	// Every Viva program is built with a Go runtime that needs Windows 10 or
-	// Windows Server 2016, so the program would crash before it could log or
-	// show a message on an older system. Stop at the installer instead.
-	line(`LangString NEEDS_WINDOWS ${LANG_ENGLISH} "${APP_NAME} needs Windows 10 or Windows Server 2016 or later."`)
-	line(`LangString NEEDS_WINDOWS ${LANG_SIMPCHINESE} "${APP_NAME} 需要 Windows 10 或 Windows Server 2016 或更高版本。"`)
+	// On an older Windows than the program needs, the loader refuses it or it
+	// stops before it could log or show a message. Stop at the installer instead.
+	windowsCheck, windowsEnglish, windowsChinese := windowsRequirement(script.Windows)
+	line(`LangString NEEDS_WINDOWS ${LANG_ENGLISH} "${APP_NAME} needs %s or later."`, windowsEnglish)
+	line(`LangString NEEDS_WINDOWS ${LANG_SIMPCHINESE} "${APP_NAME} 需要 %s 或更高版本。"`, windowsChinese)
 	line("")
 	line(`VIProductVersion "%s"`, numeric)
 	line(`VIFileVersion "%s"`, numeric)
@@ -253,18 +265,73 @@ func (script Script) Generate() ([]byte, error) {
 	}
 	line("")
 
+	// Detect whether ${APP_EXE} is currently running via Win32 Toolhelp32
+	// snapshots (no external plugin or subprocess needed). Interactive installs
+	// and uninstalls prompt the user to quit the running app before continuing;
+	// silent installs (/S, used by the auto-updater) skip the prompt so they
+	// never abort unattended updates.
+	line(`!macro CheckRunning un`)
+	line(`Function ${un}IsAppRunning`)
+	line(`  Push $1`)
+	line(`  Push $2`)
+	line(`  Push $3`)
+	line(`  Push $4`)
+	line(`  StrCpy $0 0`)
+	line(`  System::Call 'kernel32::CreateToolhelp32Snapshot(i 2, i 0) p.r1'`)
+	line(`  ${If} $1 P<> -1`)
+	line(`    ; 32-bit PROCESSENTRY32W: 9*4-byte header + WCHAR[260] = 556 bytes.`)
+	line(`    System::Call '*(i 556, i 0, i 0, p 0, i 0, i 0, i 0, i 0, i 0, &w260 "") p.r2'`)
+	line(`    ${If} $2 P<> 0`)
+	line(`      System::Call 'kernel32::Process32FirstW(p r1, p r2) i.r3'`)
+	line(`      ${DoWhile} $3 != 0`)
+	line(`        System::Call '*$2(i, i, i, p, i, i, i, i, i, &w260 .r4)'`)
+	line(`        ${If} $4 == "${APP_EXE}"`)
+	line(`          StrCpy $0 1`)
+	line(`          ${ExitDo}`)
+	line(`        ${EndIf}`)
+	line(`        System::Call 'kernel32::Process32NextW(p r1, p r2) i.r3'`)
+	line(`      ${Loop}`)
+	line(`      System::Free $2`)
+	line(`    ${EndIf}`)
+	line(`    System::Call 'kernel32::CloseHandle(p r1)'`)
+	line(`  ${EndIf}`)
+	line(`  Pop $4`)
+	line(`  Pop $3`)
+	line(`  Pop $2`)
+	line(`  Pop $1`)
+	line(`FunctionEnd`)
+	line("")
+	line(`Function ${un}WaitForAppClosed`)
+	line(`  ${If} ${Silent}`)
+	line(`    Return`)
+	line(`  ${EndIf}`)
+	line(`  Push $0`)
+	line(`  check_running:`)
+	line(`  Call ${un}IsAppRunning`)
+	line(`  ${If} $0 == 1`)
+	line(`    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CLOSE_APP)" /SD IDCANCEL IDRETRY check_running`)
+	line(`    Pop $0`)
+	line(`    Abort`)
+	line(`  ${EndIf}`)
+	line(`  Pop $0`)
+	line(`FunctionEnd`)
+	line(`!macroend`)
+	line(`!insertmacro CheckRunning ""`)
+	line(`!insertmacro CheckRunning "un."`)
+	line("")
+
 	// The installer and the uninstaller each need their own copy of this
 	// function, and a macro keeps the two the same.
 	//
-	// Windows refuses to delete or overwrite the image of a running program but
-	// does allow renaming it: the process keeps running the old image and the
-	// next launch gets the new one. Asking the user would end a silent install
-	// (/S), where the message box answers itself with cancel, and any process
-	// that outlives its window (an agent's MCP server, say) would block every
-	// update, so move the file aside first and only ask when even that failed.
+	// In silent mode (/S), Windows refuses to delete a running image but allows
+	// renaming it aside so unattended updates do not abort. In interactive mode,
+	// WaitForAppClosed and the retry prompt require the user to close the
+	// running app first instead of leaving an old instance active alongside the
+	// newly installed files.
 	line(`!macro EnsureClosed un`)
 	line(`Function ${un}EnsureClosed`)
 	line(`  retry:`)
+	line(`  Call ${un}WaitForAppClosed`)
 	line(`  ${IfNot} ${FileExists} "$INSTDIR\${APP_EXE}"`)
 	line(`    Return`)
 	line(`  ${EndIf}`)
@@ -273,16 +340,18 @@ func (script Script) Generate() ([]byte, error) {
 	line(`  ${IfNot} ${Errors}`)
 	line(`    Return`)
 	line(`  ${EndIf}`)
-	line(`  ; A running image can be renamed but not deleted, so move it aside.`)
-	line(`  Push $1`)
-	line(`  System::Call 'kernel32::GetTickCount()i .r1'`)
-	line(`  ClearErrors`)
-	line(`  Rename "$INSTDIR\${APP_EXE}" "$INSTDIR\${APP_EXE}.$1.old"`)
-	line(`  ${IfNot} ${Errors}`)
+	line(`  ; A running image can be renamed but not deleted, so move it aside in silent installs.`)
+	line(`  ${If} ${Silent}`)
+	line(`    Push $1`)
+	line(`    System::Call 'kernel32::GetTickCount()i .r1'`)
+	line(`    ClearErrors`)
+	line(`    Rename "$INSTDIR\${APP_EXE}" "$INSTDIR\${APP_EXE}.$1.old"`)
+	line(`    ${IfNot} ${Errors}`)
+	line(`      Pop $1`)
+	line(`      Return`)
+	line(`    ${EndIf}`)
 	line(`    Pop $1`)
-	line(`    Return`)
 	line(`  ${EndIf}`)
-	line(`  Pop $1`)
 	line(`  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CLOSE_APP)" /SD IDCANCEL IDRETRY retry`)
 	line(`  Abort`)
 	line(`FunctionEnd`)
@@ -340,7 +409,7 @@ func (script Script) Generate() ([]byte, error) {
 	line("")
 
 	line(`Function .onInit`)
-	line(`  ${IfNot} ${AtLeastWin10}`)
+	line(`  ${IfNot} ${%s}`, windowsCheck)
 	line(`    MessageBox MB_OK|MB_ICONSTOP "$(NEEDS_WINDOWS)" /SD IDOK`)
 	line(`    Abort`)
 	line(`  ${EndIf}`)
@@ -364,14 +433,39 @@ func (script Script) Generate() ([]byte, error) {
 		line(`  SetShellVarContext current`)
 	}
 	line(`  ; Reinstalling goes where the application already is, unless /D= chose a place.`)
-	line(`  ${If} $INSTDIR == "%s"`, installDir)
-	line(`    ReadRegStr $0 %s "${UNINSTALL_KEY}" "InstallLocation"`, root)
-	line(`    ${If} $0 != ""`)
+	line(`  ReadRegStr $0 %s "${UNINSTALL_KEY}" "InstallLocation"`, root)
+	line(`  ${If} $0 != ""`)
+	if scope == ScopeUser {
+		line(`    StrCpy $WasUpgrade "1"`)
+	}
+	line(`    ${If} $INSTDIR == "%s"`, installDir)
 	line(`      StrCpy $INSTDIR $0`)
 	line(`    ${EndIf}`)
 	line(`  ${EndIf}`)
+	if scope == ScopeUser {
+		line(`  ${If} ${FileExists} "$INSTDIR\${APP_EXE}"`)
+		line(`    StrCpy $WasUpgrade "1"`)
+		line(`  ${EndIf}`)
+		line(`  Call IsAppRunning`)
+		line(`  ${If} $0 == 1`)
+		line(`    StrCpy $WasUpgrade "1"`)
+		line(`  ${EndIf}`)
+	}
+	line(`  Call WaitForAppClosed`)
 	line(`FunctionEnd`)
 	line("")
+	if scope == ScopeUser {
+		line(`; Manual upgrades automatically launch the updated app once installation`)
+		line(`; finishes instead of leaving the user on an extra Finish confirmation page.`)
+		line(`Function FinishPagePre`)
+		line(`  ${If} $WasUpgrade == "1"`)
+		line(`    SetOutPath "$INSTDIR"`)
+		line(`    Exec '"$INSTDIR\${APP_EXE}"'`)
+		line(`    Quit`)
+		line(`  ${EndIf}`)
+		line(`FunctionEnd`)
+		line("")
+	}
 	line(`Function un.onInit`)
 	line(`  SetRegView 64`)
 	if scope == ScopeMachine {
@@ -379,11 +473,17 @@ func (script Script) Generate() ([]byte, error) {
 	} else {
 		line(`  SetShellVarContext current`)
 	}
+	line(`  Call un.WaitForAppClosed`)
 	line(`FunctionEnd`)
 	line("")
 
 	line(`Section "${APP_NAME}" SecMain`)
 	line(`  SectionIn RO`)
+	if scope == ScopeUser {
+		line(`  ${If} ${FileExists} "$INSTDIR\${APP_EXE}"`)
+		line(`    StrCpy $WasUpgrade "1"`)
+		line(`  ${EndIf}`)
+	}
 	line(`  Call EnsureClosed`)
 	line(`  ; What an earlier update moved aside goes once nothing holds it.`)
 	line(`  ClearErrors`)

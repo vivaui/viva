@@ -3,6 +3,7 @@ package textview_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -13,16 +14,17 @@ import (
 
 // output is a view of lines in a headless window, with what its links and trails did.
 type output struct {
-	t       *testing.T
-	driver  *app.Driver
-	view    textview.View
-	lines   textview.Strings
-	link    string // the text a span links, on every line that holds it
-	trail   int    // the line a Button trail is drawn after, or -1
-	opened  []string
-	pressed []int
-	copied  []string
-	hook    bool // copy through Spec.Copy instead of the clipboard
+	t            *testing.T
+	driver       *app.Driver
+	view         textview.View
+	lines        textview.Strings
+	link         string // the text a span links, on every line that holds it
+	trail        int    // the line a Button trail is drawn after, or -1
+	opened       []string
+	pressed      []int
+	copied       []string
+	hook         bool    // copy through Spec.Copy instead of the clipboard
+	contentWidth float32 // when positive, enables sideways scrolling
 }
 
 func openOutput(t *testing.T, lines ...string) *output {
@@ -41,13 +43,14 @@ func openOutput(t *testing.T, lines ...string) *output {
 
 func (o *output) declare(c ui.C) {
 	spec := textview.Spec{
-		Label:      "Output",
-		Source:     o.lines,
-		Font:       gfx.TextStyle{Size: 13, Mono: true, Color: gfx.RGB(0x20, 0x20, 0x20)},
-		LineHeight: 18,
-		PadX:       4,
-		Selection:  gfx.RGBA(0x40, 0x80, 0xff, 0.4),
-		Scroll:     true,
+		Label:        "Output",
+		Source:       o.lines,
+		Font:         gfx.TextStyle{Size: 13, Mono: true, Color: gfx.RGB(0x20, 0x20, 0x20)},
+		LineHeight:   18,
+		PadX:         4,
+		Selection:    gfx.RGBA(0x40, 0x80, 0xff, 0.4),
+		Scroll:       true,
+		ContentWidth: o.contentWidth,
 		Spans: func(n int, text string, dst []textview.Span) []textview.Span {
 			if at := strings.Index(text, o.link); o.link != "" && at >= 0 {
 				dst = append(dst, textview.Span{From: at, To: at + len(o.link), Link: true, Color: gfx.RGB(0, 0, 0xc0)})
@@ -449,6 +452,48 @@ func TestPaintAndCopyKeepGraphemesWhole(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDragPastHorizontalEdgesScrollsSidewaysAndSelects(t *testing.T) {
+	prefix := strings.Repeat("alpha-", 20)
+	suffix := "TARGET_TAIL_END"
+	line := prefix + suffix
+	o := openOutput(t, line)
+	o.contentWidth = 2000
+	o.must(o.driver.Paint())
+
+	// Start dragging near the start of the line and hold the pointer at the right edge
+	// of the viewport: the view must scroll sideways and extend the selection into the
+	// tail that was off-screen.
+	startX, startY := o.at(0, 6)
+	o.must(o.driver.Press(startX, startY, gfx.PointerButtonPrimary))
+	o.must(o.driver.Move(640, startY))
+	for range 40 {
+		o.must(o.driver.Advance(50 * time.Millisecond))
+		if strings.HasSuffix(o.view.Text(), suffix) {
+			break
+		}
+	}
+	o.must(o.driver.Release(640, startY, gfx.PointerButtonPrimary))
+	if got := o.copyShortcut(); !strings.HasSuffix(got, suffix) || !strings.HasPrefix(got, "alpha-") {
+		t.Fatalf("dragging to the right edge copied %q, want selection reaching %q", got, suffix)
+	}
+
+	// Now start near the end (currently visible after scrolling right) and drag to the
+	// left edge: the view must scroll back left and include the beginning of the line.
+	endX, endY := o.at(0, len(line)-3)
+	o.must(o.driver.Press(endX, endY, gfx.PointerButtonPrimary))
+	o.must(o.driver.Move(0, endY))
+	for range 40 {
+		o.must(o.driver.Advance(50 * time.Millisecond))
+		if strings.HasPrefix(o.view.Text(), "alpha-") {
+			break
+		}
+	}
+	o.must(o.driver.Release(0, endY, gfx.PointerButtonPrimary))
+	if got := o.copyShortcut(); !strings.HasPrefix(got, "alpha-") {
+		t.Fatalf("dragging to the left edge copied %q, want selection reaching the start", got)
 	}
 }
 

@@ -106,6 +106,7 @@ func (state *windowState) initializeText() error {
 	state.textInput = *state.config.TextInput
 	state.textState = state.textInput.State
 	state.textEnabled = true
+	state.textPolicyGeneration++
 	state.caretVisible = true
 	state.resizeTextStorage(state.baseRectangleCount+textRectangleCount, state.baseTextLabelCount+1)
 	return state.updateTextVisuals()
@@ -127,6 +128,7 @@ func (state *windowState) endIMEComposition() {
 func (state *windowState) closeText() {
 	state.imeEpoch++
 	state.textRevision++
+	state.textPolicyGeneration++
 	state.textEnabled = false
 	state.imeComposing, state.imeHasTarget = false, false
 	state.stopCaretTimer()
@@ -493,8 +495,15 @@ func (state *windowState) applyTextInputUpdateWithCancel(update platform.TextInp
 		state.textInput.Terminal != update.Input.Terminal || state.textInput.Placed != update.Input.Placed ||
 		state.textInput.PointerPlacement != update.Input.PointerPlacement ||
 		state.textState != update.Input.State.WithoutRedraw()
+	policyReplaced := replaced || !wasEnabled || update.Input == nil ||
+		state.textInput.CanCut != nil || update.Input.CanCut != nil ||
+		state.textInput.CopyOverride != update.Input.CopyOverride ||
+		state.textInput.CopyRectangular != update.Input.CopyRectangular
 	if replaced {
 		state.textRevision++
+	}
+	if policyReplaced {
+		state.textPolicyGeneration++
 	}
 	revision := state.textRevision
 	if wasEnabled && replaced {

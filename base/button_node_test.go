@@ -7,6 +7,7 @@ import (
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/style"
 )
 
 // A themed Button is an element like any other: Pad, Weight and Color on it are the
@@ -56,7 +57,7 @@ func TestButtonPadIsThePaddingOfItsContent(t *testing.T) {
 	plain := probeButton(t, nil, func(f *Frame) Box { return f.Button(save, "Save") })
 	padded := probeButton(t, nil, func(f *Frame) Box { return f.Button(save, "Save").PadX(30) })
 	// The padding either side of the label is the caller's instead of the size's.
-	if got, want := padded.box.Width-plain.box.Width, float32(2*(30-10)); got != want {
+	if got, want := padded.box.Width-plain.box.Width, 2*(30-buttonPadding()); got != want {
 		t.Errorf("PadX(30) widened the button by %v, want %v", got, want)
 	}
 	for name, p := range map[string]buttonProbe{"plain": plain, "padded": padded} {
@@ -78,7 +79,7 @@ func TestButtonPaddedOnOneSideKeepsTheOthers(t *testing.T) {
 		t.Errorf("PadTop widened the button from %v to %v", plain.box.Width, top.box.Width)
 	}
 	left := probeButton(t, nil, func(f *Frame) Box { return f.Button(save, "Save").PadLeft(40) })
-	if got, want := left.box.Width-plain.box.Width, float32(40-10); got != want {
+	if got, want := left.box.Width-plain.box.Width, 40-buttonPadding(); got != want {
 		t.Errorf("PadLeft(40) widened the button by %v, want %v", got, want)
 	}
 }
@@ -286,4 +287,10 @@ func TestFocusedGhostButtonKeepsItsMiddleClear(t *testing.T) {
 			t.Fatalf("the focus ring fills the ghost button's middle: %+v", rectangle)
 		}
 	}
+}
+
+// buttonPadding is the padding either side of the label the default size gives.
+func buttonPadding() float32 {
+	_, padding, _, _ := style.ButtonGeometry(gfx.LightTheme().Metrics, style.SizeDefault)
+	return padding
 }

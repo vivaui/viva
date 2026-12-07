@@ -140,7 +140,7 @@ func TestCatalogAndSelection(t *testing.T) {
 		"button":   {"default", "variants", "disabled"},
 		"badge":    {"default", "variants", "long-text"},
 		"checkbox": {"default", "selection", "states"},
-		"switch":   {"default", "sizes", "states"},
+		"switch":   {"default", "sizes", "states", "types"},
 		"input":    {"default", "placeholder", "invalid", "states", "custom"},
 		"dialog":   {"default", "confirm", "destructive"},
 	}

@@ -8,30 +8,59 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
-// spinnerSpokeRectangles returns the rectangles painted for one spoke:
-// straight spokes are one pill, diagonal spokes are a staircase of strips.
-func spinnerSpokeRectangles(canvas *gfx.Canvas, spoke int) []gfx.Rectangle {
-	start := spoke/2*(1+spinnerDiagonalRows) + spoke%2
-	count := 1
-	if spoke%2 == 1 {
-		count = spinnerDiagonalRows
+// spinnerSpokeTriangles returns the contiguous triangles of one radial stroke.
+// Each stroke is painted in one call with one color, so its color change is the
+// boundary. The assertions also require exactly eight such runs.
+func spinnerSpokeTriangles(canvas *gfx.Canvas, spoke int) []gfx.Triangle {
+	triangles := canvas.Triangles()
+	start := 0
+	for index := range spinnerSpokes {
+		end := start + 1
+		for end < len(triangles) && triangles[end].Color == triangles[start].Color {
+			end++
+		}
+		if end == len(triangles) && index != len(spinnerSpokes)-1 {
+			break
+		}
+		if index == spoke {
+			return triangles[start:end]
+		}
+		start = end
 	}
-	return canvas.Rectangles()[start : start+count]
+	return nil
 }
 
-func TestSpinnerPaintsExplicitOfficialSizedFrame(t *testing.T) {
+func spinnerTriangleArea(triangles []gfx.Triangle) float64 {
+	area := 0.0
+	for _, triangle := range triangles {
+		a, b, c := triangle.Points[0], triangle.Points[1], triangle.Points[2]
+		area += math.Abs(float64((b.X-a.X)*(c.Y-a.Y)-(b.Y-a.Y)*(c.X-a.X))) / 2
+	}
+	return area
+}
+
+func TestSpinnerPaintsExplicitSixteenPixelFrame(t *testing.T) {
 	var canvas gfx.Canvas
 	layout := PaintSpinner(&canvas, gfx.LightTheme(), gfx.Rect{X: 10, Y: 20, Width: 20, Height: 24}, 10)
 	if layout != (SpinnerLayout{Bounds: gfx.Rect{X: 12, Y: 24, Width: 16, Height: 16}, Phase: 2, Label: "Loading"}) {
 		t.Fatalf("layout = %+v", layout)
 	}
-	if want := 4 + 4*spinnerDiagonalRows; len(canvas.Rectangles()) != want || len(canvas.Texts()) != 0 || len(canvas.Hits()) != 0 {
-		t.Fatalf("spinner primitives: rectangles=%d (want %d) texts=%d hits=%d", len(canvas.Rectangles()), want, len(canvas.Texts()), len(canvas.Hits()))
+	if len(canvas.Rectangles()) != 0 || len(canvas.Triangles()) == 0 || len(canvas.Texts()) != 0 || len(canvas.Hits()) != 0 {
+		t.Fatalf("spinner primitives: rectangles=%d triangles=%d texts=%d hits=%d", len(canvas.Rectangles()), len(canvas.Triangles()), len(canvas.Texts()), len(canvas.Hits()))
 	}
-	for index, rectangle := range canvas.Rectangles() {
-		if rectangle.Color.Alpha <= 0 || rectangle.Color.Alpha > 1 {
-			t.Fatalf("rectangle %d alpha = %v", index, rectangle.Color.Alpha)
+	for index, triangle := range canvas.Triangles() {
+		if triangle.Color.Alpha <= 0 || triangle.Color.Alpha > 1 {
+			t.Fatalf("triangle %d alpha = %v", index, triangle.Color.Alpha)
 		}
+	}
+	runs := 1
+	for index := 1; index < len(canvas.Triangles()); index++ {
+		if canvas.Triangles()[index].Color != canvas.Triangles()[index-1].Color {
+			runs++
+		}
+	}
+	if runs != len(spinnerSpokes) {
+		t.Fatalf("spinner color runs = %d, want one per spoke (%d)", runs, len(spinnerSpokes))
 	}
 }
 
@@ -39,13 +68,13 @@ func TestSpinnerFadeTrailsBehindTheClockwiseHead(t *testing.T) {
 	var canvas gfx.Canvas
 	PaintSpinner(&canvas, gfx.LightTheme(), gfx.Rect{Width: 16, Height: 16}, 2)
 	alpha := func(spoke int) float32 {
-		rectangles := spinnerSpokeRectangles(&canvas, spoke)
-		for _, rectangle := range rectangles {
-			if rectangle.Color != rectangles[0].Color {
-				t.Fatalf("spoke %d is not one uniform color: %+v", spoke, rectangles)
+		triangles := spinnerSpokeTriangles(&canvas, spoke)
+		for _, triangle := range triangles {
+			if triangle.Color != triangles[0].Color {
+				t.Fatalf("spoke %d is not one uniform color: %+v", spoke, triangles)
 			}
 		}
-		return rectangles[0].Color.Alpha
+		return triangles[0].Color.Alpha
 	}
 	if head := alpha(2); head != 1 {
 		t.Fatalf("head alpha = %v", head)
@@ -63,62 +92,42 @@ func TestSpinnerFadeTrailsBehindTheClockwiseHead(t *testing.T) {
 	}
 }
 
-func TestSpinnerDiagonalSpokesAreSlantedStaircases(t *testing.T) {
+func TestSpinnerSpokesShareSmoothRoundCapsAndStayInsideTheIcon(t *testing.T) {
 	var canvas gfx.Canvas
-	PaintSpinner(&canvas, gfx.LightTheme(), gfx.Rect{Width: 16, Height: 16}, 0)
-	// Outward direction of each diagonal spoke: top-right, bottom-right,
-	// bottom-left, top-left.
-	directions := [4][2]float32{{1, -1}, {1, 1}, {-1, 1}, {-1, -1}}
-	for diagonal, direction := range directions {
-		rows := spinnerSpokeRectangles(&canvas, diagonal*2+1)
-		for index := 1; index < len(rows); index++ {
-			previous, row := rows[index-1], rows[index]
-			if math.Abs(float64(row.Bounds.Y-(previous.Bounds.Y+previous.Bounds.Height))) > 1e-4 {
-				t.Fatalf("diagonal %d strips must abut vertically: %+v then %+v", diagonal, previous.Bounds, row.Bounds)
-			}
-			shift := (row.Bounds.X + row.Bounds.Width/2) - (previous.Bounds.X + previous.Bounds.Width/2)
-			if want := spinnerDiagonalStep * direction[0] * direction[1]; math.Abs(float64(shift-want)) > 1e-4 {
-				t.Fatalf("diagonal %d strip %d moved %v sideways, want %v for a 45 degree edge", diagonal, index, shift, want)
-			}
-		}
-		first, last := rows[0], rows[len(rows)-1]
-		if first.Bounds.Width >= rows[1].Bounds.Width || last.Bounds.Width >= rows[len(rows)-2].Bounds.Width {
-			t.Fatalf("diagonal %d tips must be narrower than the body: %+v", diagonal, rows)
-		}
-		middle := rows[len(rows)/2]
-		x, y := middle.Bounds.X+middle.Bounds.Width/2-8, middle.Bounds.Y-8
-		if x*direction[0] <= 0 || y*direction[1] <= 0 {
-			t.Fatalf("diagonal %d points away from its quadrant: offset (%v, %v)", diagonal, x, y)
-		}
-	}
-}
-
-func TestSpinnerSpokesAreSymmetricAndStayInsideTheIcon(t *testing.T) {
-	var canvas gfx.Canvas
+	theme := gfx.DarkTheme()
+	// Translucent strokes use the non-overlapping tessellation, whose area can
+	// be checked against a capsule. Opaque strokes deliberately overlap at caps.
+	theme.Foreground.Alpha = 0.5
 	for _, bounds := range []gfx.Rect{{Width: 16, Height: 16}, {X: 3, Y: 5, Width: 8, Height: 8}, {X: 1, Y: 2, Width: 24, Height: 24}} {
 		canvas.Reset()
-		layout := PaintSpinner(&canvas, gfx.DarkTheme(), bounds, 0)
+		layout := PaintSpinner(&canvas, theme, bounds, 0)
 		center := layout.Bounds.X + layout.Bounds.Width/2
 		middle := layout.Bounds.Y + layout.Bounds.Height/2
-		for index, rectangle := range canvas.Rectangles() {
-			b := rectangle.Bounds
-			if b.X < layout.Bounds.X || b.Y < layout.Bounds.Y ||
-				b.X+b.Width > layout.Bounds.X+layout.Bounds.Width || b.Y+b.Height > layout.Bounds.Y+layout.Bounds.Height {
-				t.Fatalf("bounds %+v: rectangle %d %+v leaves the icon %+v", bounds, index, b, layout.Bounds)
+		radius := layout.Bounds.Width / spinnerSize
+		wantArea := float64(radius * radius * (math.Pi + 2*(spinnerSpokeOuter-spinnerSpokeInner)))
+		var firstArea float64
+		for spoke := range spinnerSpokes {
+			triangles := spinnerSpokeTriangles(&canvas, spoke)
+			area := spinnerTriangleArea(triangles)
+			// The path tessellator approximates each semicircle with chords;
+			// small icons have a slightly larger relative approximation error.
+			if math.Abs(area-wantArea) > 0.05*wantArea {
+				t.Fatalf("bounds %+v: spoke %d area = %v, want a round-capped radial stroke of area about %v", bounds, spoke, area, wantArea)
 			}
-		}
-		const tolerance = 1e-4
-		near := func(a, b float32) bool { return math.Abs(float64(a-b)) < tolerance }
-		topRight, topLeft := spinnerSpokeRectangles(&canvas, 1), spinnerSpokeRectangles(&canvas, 7)
-		bottomRight := spinnerSpokeRectangles(&canvas, 3)
-		for row := range topRight {
-			right, left := topRight[row].Bounds, topLeft[row].Bounds
-			if !near(left.X, 2*center-(right.X+right.Width)) || !near(left.Y, right.Y) || !near(left.Width, right.Width) {
-				t.Fatalf("bounds %+v: top-left row %d %+v does not mirror top-right %+v", bounds, row, left, right)
+			if spoke == 0 {
+				firstArea = area
+			} else if math.Abs(area-firstArea) > 0.001*wantArea {
+				t.Fatalf("bounds %+v: spoke %d area = %v differs from the other spokes (%v)", bounds, spoke, area, firstArea)
 			}
-			below := bottomRight[len(bottomRight)-1-row].Bounds
-			if !near(below.X, right.X) || !near(below.Y, 2*middle-(right.Y+right.Height)) || !near(below.Width, right.Width) {
-				t.Fatalf("bounds %+v: bottom-right row %d %+v does not mirror top-right %+v", bounds, row, below, right)
+			for index, triangle := range triangles {
+				for _, point := range triangle.Points {
+					distance := math.Hypot(float64(point.X-center), float64(point.Y-middle))
+					minRadius := float64((spinnerSpokeInner - spinnerSpokeWidth/2) * radius)
+					maxRadius := float64((spinnerSpokeOuter + spinnerSpokeWidth/2) * radius)
+					if distance < minRadius-0.001 || distance > maxRadius+0.001 {
+						t.Fatalf("bounds %+v: spoke %d triangle %d vertex %+v is %.3f from the center, outside [%.3f, %.3f]", bounds, spoke, index, point, distance, minRadius, maxRadius)
+					}
+				}
 			}
 		}
 	}
@@ -131,12 +140,12 @@ func TestSpinnerFitsSmallBoundsAndPaintsDeterministically(t *testing.T) {
 		PaintSpinner(&canvas, gfx.DarkTheme(), gfx.Rect{X: 1, Y: 2, Width: 8, Height: 12}, 7)
 	}
 	paint()
-	if got := canvas.Rectangles()[0].Bounds; got != (gfx.Rect{X: 4.5, Y: 4, Width: 1, Height: 2}) {
-		t.Fatalf("first segment = %+v", got)
+	if got := len(canvas.Rectangles()); got != 0 {
+		t.Fatalf("rectangles = %d, want vector strokes only", got)
 	}
-	rectangles := slices.Clone(canvas.Rectangles())
+	triangles := slices.Clone(canvas.Triangles())
 	paint()
-	if !slices.Equal(rectangles, canvas.Rectangles()) {
+	if !slices.Equal(triangles, canvas.Triangles()) {
 		t.Fatal("spinner frame changed")
 	}
 	if allocations := testing.AllocsPerRun(100, paint); allocations != 0 {
@@ -149,8 +158,8 @@ func TestSpinnerRejectsEmptyPaint(t *testing.T) {
 	if layout := PaintSpinner(&canvas, gfx.LightTheme(), gfx.Rect{Width: 0, Height: 16}, 0); layout != (SpinnerLayout{}) {
 		t.Fatalf("empty layout = %+v", layout)
 	}
-	if len(canvas.Rectangles()) != 0 {
-		t.Fatalf("empty spinner painted %+v", canvas.Rectangles())
+	if len(canvas.Rectangles()) != 0 || len(canvas.Triangles()) != 0 {
+		t.Fatalf("empty spinner painted %d rectangles and %d triangles", len(canvas.Rectangles()), len(canvas.Triangles()))
 	}
 }
 

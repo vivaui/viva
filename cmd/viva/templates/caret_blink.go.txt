@@ -6,7 +6,4 @@ import "github.com/vivaui/viva/base"
 // snapshots can name it without the engine depending on a design system.
 type CaretBlink = base.CaretBlink
 
-const (
-	CaretBlinkHalf = base.CaretBlinkHalf
-	CaretBlinkSpan = base.CaretBlinkSpan
-)
+const CaretBlinkHalf = base.CaretBlinkHalf

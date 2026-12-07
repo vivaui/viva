@@ -131,7 +131,7 @@ func TestProgressPaintsSpinnerAndLabel(t *testing.T) {
 	if !hasText(canvas, "Thinking") {
 		t.Fatal("the progress marker did not paint its label")
 	}
-	if len(canvas.Rectangles()) == 0 {
+	if len(canvas.Triangles()) == 0 {
 		t.Fatal("the progress marker did not paint the spinner")
 	}
 	if canvas.Animating() {

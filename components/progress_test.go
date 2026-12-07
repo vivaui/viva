@@ -15,17 +15,20 @@ func TestProgressIndicatorIsClippedToItsFractionAndNeverLeavesTheTrack(t *testin
 		clamped := min(max(fraction, 0), 1)
 		rectangles := canvas.Rectangles()
 		if clamped == 0 {
-			if len(rectangles) != 1 || rectangles[0].Color != theme.Muted {
+			if len(rectangles) != 1 || rectangles[0].Color != ProgressTrackColor(theme) {
 				t.Fatalf("fraction %v painted %d rectangles, want only the track", fraction, len(rectangles))
 			}
 			continue
 		}
 		indicator := rectangles[len(rectangles)-1]
-		if indicator.Color != theme.Primary || !indicator.HasClip {
+		if indicator.Color != theme.Primary {
 			t.Fatalf("fraction %v indicator = %+v", fraction, indicator)
 		}
-		if got, want := indicator.ClipOf.Width, 200*clamped; got < want-0.01 || got > want+0.01 {
-			t.Fatalf("fraction %v clips the indicator to %v, want %v", fraction, got, want)
+		if got, want := indicator.Bounds.Width, 200*clamped; got < want-0.01 || got > want+0.01 {
+			t.Fatalf("fraction %v paints the indicator %v wide, want %v", fraction, got, want)
+		}
+		if indicator.Bounds.X != track.X || indicator.Bounds.Height != track.Height || indicator.Radius != min(track.Height, indicator.Bounds.Width)/2 {
+			t.Fatalf("fraction %v indicator %+v is not a pill on the track's left", fraction, indicator)
 		}
 	}
 }

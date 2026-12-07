@@ -84,8 +84,9 @@ func (painter *painter) textMenuItems() []platform.TextMenuItem {
 	selected := selection.Start != selection.End
 	composing := input.State.Composing
 	canCopy := selected && !input.Secure && !composing
+	canCut := canCopy && input.CutAllowed()
 	return []platform.TextMenuItem{
-		{Command: platform.TextMenuCut, Title: labels.Cut, Disabled: !canCopy},
+		{Command: platform.TextMenuCut, Title: labels.Cut, Disabled: !canCut},
 		{Command: platform.TextMenuCopy, Title: labels.Copy, Disabled: !canCopy},
 		{Command: platform.TextMenuPaste, Title: labels.Paste, Disabled: composing},
 		{},
@@ -137,6 +138,9 @@ func (painter *painter) writeClipboardText(value string) error {
 // against the clipboard read and write give.
 func (painter *painter) clipboardEdit(action byte, read func() (string, error), write func(string) error) error {
 	input := painter.nativeText
+	if action == 'x' && !input.CutAllowed() {
+		return nil
+	}
 	event, changed, err := platform.TextClipboardEvent(input.ClipboardState(action), input.Secure, action, read, write)
 	if err != nil || !changed {
 		return err
