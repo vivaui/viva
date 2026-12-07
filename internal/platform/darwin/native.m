@@ -5618,11 +5618,23 @@ static void viva_reset_profile_counters(void) {
 
 @implementation VivaApplicationDelegate
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
-    (void)sender;
     if (vivaApplicationQuitRequested()) {
         return NSTerminateCancel;
     }
     viva_application_close_all();
+    // Dock Quit arrives as an Apple Event inside nextEventMatchingMask:;
+    // returning NSTerminateCancel without posting an event leaves
+    // viva_application_run blocked until an unrelated NSEvent arrives.
+    NSEvent *wakeEvent = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                            location:NSZeroPoint
+                                       modifierFlags:0
+                                           timestamp:0
+                                        windowNumber:0
+                                             context:nil
+                                             subtype:0
+                                               data1:0
+                                               data2:0];
+    [sender postEvent:wakeEvent atStart:YES];
     return NSTerminateCancel;
 }
 
