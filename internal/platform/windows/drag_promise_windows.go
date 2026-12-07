@@ -260,6 +260,7 @@ type promiseStream struct {
 	mu    sync.Mutex
 	// reader is the content, opened on the first Read.
 	reader  io.ReadCloser
+	buf     []byte
 	started bool
 	failed  bool
 	offset  uint64
@@ -373,47 +374,112 @@ func streamRelease(this uintptr) uintptr {
 // streamRead produces the file's bytes. The first call opens the content; a
 // short read is S_FALSE, which is how an IStream says the file ended. An error
 // with nothing read is STG_E_READFAULT, which the shell shows as a failed copy.
+//
+// Blocking open/Read calls run on a goroutine while this COM apartment thread
+// waits with MsgWaitForMultipleObjects(QS_SENDMESSAGE), so cross-thread sent
+// messages such as WM_DESTROYCLIPBOARD (when another copy replaces the
+// clipboard during a slow paste) are delivered immediately instead of blocking
+// the caller behind remote I/O.
 func streamRead(this, pv, cb, pcbRead uintptr) uintptr {
 	stream := streamOf(this)
 	want := int(uint32(cb))
 	stream.mu.Lock()
-	defer stream.mu.Unlock()
 	if stream.failed {
+		stream.mu.Unlock()
 		setUint32(pcbRead, 0)
 		return stgEReadFault
 	}
-	if !stream.started {
-		reader, err := stream.item.open()
-		if err != nil {
-			stream.failed = true
-			setUint32(pcbRead, 0)
-			return stgEReadFault
-		}
-		stream.reader, stream.started = reader, true
-	}
-	read := 0
+	started := stream.started
+	reader := stream.reader
+	var buf []byte
 	if want > 0 && pv != 0 {
-		buffer := unsafe.Slice((*byte)(pointer(pv)), want)
-		for read < want {
-			n, err := stream.reader.Read(buffer[read:])
-			read += n
+		if cap(stream.buf) < want {
+			stream.buf = make([]byte, want)
+		}
+		buf = stream.buf[:want]
+	}
+	stream.mu.Unlock()
+
+	type readOutcome struct {
+		reader  io.ReadCloser
+		started bool
+		read    int
+		failed  bool
+	}
+	done := make(chan readOutcome, 1)
+	ready, _, _ := createEvent.Call(0, 1, 0, 0)
+	if ready != 0 {
+		defer closeHandle.Call(ready)
+	}
+	go func() {
+		out := readOutcome{reader: reader, started: started}
+		if !out.started {
+			opened, err := stream.item.open()
 			if err != nil {
-				if err != io.EOF {
-					stream.failed = true
+				out.failed = true
+				done <- out
+				if ready != 0 {
+					setEvent.Call(ready)
 				}
-				break
+				return
 			}
-			if n == 0 {
-				break
+			out.reader, out.started = opened, true
+		}
+		if len(buf) > 0 {
+			for out.read < len(buf) {
+				n, err := out.reader.Read(buf[out.read:])
+				out.read += n
+				if err != nil {
+					if err != io.EOF {
+						out.failed = true
+					}
+					break
+				}
+				if n == 0 {
+					break
+				}
 			}
 		}
+		done <- out
+		if ready != 0 {
+			setEvent.Call(ready)
+		}
+	}()
+
+	if ready != 0 {
+		for {
+			res, _, _ := msgWaitForMultipleObjects.Call(1, uintptr(unsafe.Pointer(&ready)), 0, waitInfinite, qsSendMessage)
+			if res == waitObject0 {
+				break
+			}
+			if res == waitObject0+1 {
+				var msg message
+				peekClipboardMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, pmNoRemove)
+				continue
+			}
+			break
+		}
 	}
-	stream.offset += uint64(read)
-	setUint32(pcbRead, uint32(read))
-	if stream.failed && read == 0 {
+	out := <-done
+
+	stream.mu.Lock()
+	stream.reader = out.reader
+	stream.started = out.started
+	if out.failed {
+		stream.failed = true
+	}
+	if out.read > 0 && pv != 0 {
+		copy(unsafe.Slice((*byte)(pointer(pv)), out.read), buf[:out.read])
+	}
+	stream.offset += uint64(out.read)
+	failed := stream.failed
+	stream.mu.Unlock()
+
+	setUint32(pcbRead, uint32(out.read))
+	if failed && out.read == 0 {
 		return stgEReadFault
 	}
-	if read < want {
+	if out.read < want {
 		return sFalse
 	}
 	return sOK
