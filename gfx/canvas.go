@@ -1537,13 +1537,54 @@ func (canvas *Canvas) snapSpan(origin, length float32, keepSize, allowHairline b
 }
 
 func (canvas *Canvas) roundToDevice(value float32) float32 {
-	return float32(math.Floor(float64(value)*float64(canvas.pixelScale)+0.5)) / canvas.pixelScale
+	return SnapEdge(value, canvas.pixelScale)
 }
 
 // borderWidth is a thickness in logical pixels made whole device pixels, rounded down and at
 // least one, as browsers do: 1 point is 1 pixel at 125% and 150%, 2 points are 3 at 150%.
 func (canvas *Canvas) borderWidth(width float32) float32 {
-	return float32(math.Max(math.Floor(float64(width)*float64(canvas.pixelScale)+1e-3), 1)) / canvas.pixelScale
+	return SnapBorderWidth(width, canvas.pixelScale)
+}
+
+// SnapScale is the display scale SetPixelScale configured for pixel snapping,
+// or zero when the canvas keeps exact logical coordinates.
+func (canvas *Canvas) SnapScale() float32 {
+	if canvas == nil || canvas.pixelScale <= 0 {
+		return 0
+	}
+	return canvas.pixelScale
+}
+
+// BorderWidth is width, in logical pixels, made whole device pixels on a
+// canvas that knows the display scale (see SetPixelScale): rounded down and at
+// least one, as RoundedBorder and hairline fills draw it. With no scale set, a
+// positive width comes back as it is.
+func (canvas *Canvas) BorderWidth(width float32) float32 {
+	return SnapBorderWidth(width, canvas.SnapScale())
+}
+
+// SnapEdge rounds a logical-pixel coordinate to the nearest whole device pixel
+// at scale (1.25 at 125%), matching the edge Fill and SnapBox place a rectangle
+// on. A zero or negative scale returns value unchanged.
+func SnapEdge(value, scale float32) float32 {
+	if scale <= 0 {
+		return value
+	}
+	return float32(math.Floor(float64(value)*float64(scale)+0.5)) / scale
+}
+
+// SnapBorderWidth turns a logical-pixel thickness into whole device pixels at
+// scale, rounded down and at least one (1 point is 1 pixel at 125% and 150%, 2
+// points are 3 at 150%), matching RoundedBorder and hairline fills. Non-positive
+// widths return zero; a zero or negative scale returns width unchanged.
+func SnapBorderWidth(width, scale float32) float32 {
+	if width <= 0 {
+		return 0
+	}
+	if scale <= 0 {
+		return width
+	}
+	return float32(math.Max(math.Floor(float64(width)*float64(scale)+1e-3), 1)) / scale
 }
 
 // Alignment selects horizontal label placement within its bounds.
