@@ -478,3 +478,22 @@ func TestCanvasHoverCrossedReportsOnlyMovesBetweenHits(t *testing.T) {
 		t.Fatal("the pointer moving onto another hit was not a crossing")
 	}
 }
+
+func TestSnapBorderWidthAndEdgeMatchCanvasSnapping(t *testing.T) {
+	var unscaled Canvas
+	if unscaled.SnapScale() != 0 || unscaled.BorderWidth(1) != 1 || SnapEdge(10.3, 0) != 10.3 || SnapBorderWidth(1, 0) != 1 || SnapBorderWidth(0, 1.5) != 0 {
+		t.Fatalf("unscaled answers changed: scale=%v border=%v", unscaled.SnapScale(), unscaled.BorderWidth(1))
+	}
+	for _, scale := range []float32{1, 1.25, 1.5, 1.75, 2, 2.5} {
+		var canvas Canvas
+		canvas.SetPixelScale(scale)
+		if canvas.SnapScale() != scale {
+			t.Fatalf("SnapScale = %v, want %v", canvas.SnapScale(), scale)
+		}
+		canvas.Fill(Rect{X: 10.4, Y: 20, Width: 1, Height: 30}, Color{Alpha: 1})
+		got := canvas.Rectangles()[0].Bounds
+		if got.X != SnapEdge(10.4, scale) || got.Width != canvas.BorderWidth(1) || got.Width != SnapBorderWidth(1, scale) {
+			t.Fatalf("scale %v: Fill hairline %+v != SnapEdge %v / BorderWidth %v", scale, got, SnapEdge(10.4, scale), canvas.BorderWidth(1))
+		}
+	}
+}
