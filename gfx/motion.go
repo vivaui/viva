@@ -264,6 +264,7 @@ type motionSlot struct {
 	id       ID
 	slot     uint8
 	seen     uint32
+	declared bool // last read by a page's declaration, not its paint (KeepDeclaredMotion)
 	from     float32
 	to       float32
 	start    time.Duration
@@ -287,6 +288,7 @@ type onceSlot struct {
 	id       ID
 	slot     uint8
 	seen     uint32
+	declared bool // last read by a page's declaration, not its paint (KeepDeclaredMotion)
 	start    time.Duration
 	duration time.Duration
 	active   bool
@@ -557,6 +559,7 @@ func (canvas *Canvas) HasClock() bool {
 // worker canvas. The runtime paints again at display cadence until a frame
 // stops asking.
 func (canvas *Canvas) RequestFrame() {
+	canvas.noteVolatile()
 	canvas.motion.animating = true
 }
 
@@ -568,6 +571,7 @@ func (canvas *Canvas) RequestFrame() {
 // idle. A delay of zero or less is RequestFrame. When several are made in one
 // frame the soonest wins.
 func (canvas *Canvas) RequestFrameIn(delay time.Duration) {
+	canvas.noteVolatile()
 	if delay <= 0 {
 		canvas.motion.animating = true
 		return
@@ -597,6 +601,7 @@ func (canvas *Canvas) NextFrame() (delay time.Duration, ok bool) {
 // its pauses on. Painters that run transitions elsewhere, such as the development
 // reload host, forward it to the process that does.
 func (canvas *Canvas) Now() time.Duration {
+	canvas.noteVolatile()
 	state := &canvas.motion
 	if state.clock == nil {
 		return state.now
@@ -652,7 +657,7 @@ func (canvas *Canvas) Animate(id ID, slot uint8, target float32, motion Motion) 
 	}
 	now := state.frameTime()
 	entry := state.slotFor(id, slot, target, now)
-	entry.seen = state.frame
+	entry.seen, entry.declared = state.frame, canvas.declaring
 	if state.reduce || motion.Duration <= 0 {
 		entry.from, entry.to, entry.duration = target, target, 0
 		return target
@@ -664,6 +669,7 @@ func (canvas *Canvas) Animate(id ID, slot uint8, target float32, motion Motion) 
 	}
 	if !entry.settled(now) {
 		state.animating = true
+		canvas.noteVolatile() // a value in flight changes with the time
 	}
 	return entry.value(now)
 }
@@ -683,7 +689,7 @@ func (canvas *Canvas) PlayOnce(id ID, slot uint8, trigger bool, duration time.Du
 	}
 	now := state.frameTime()
 	entry := state.onceSlotFor(id, slot, now)
-	entry.seen = state.frame
+	entry.seen, entry.declared = state.frame, canvas.declaring
 	if state.reduce || duration <= 0 {
 		entry.active = false
 		entry.triggered = trigger
@@ -705,6 +711,7 @@ func (canvas *Canvas) PlayOnce(id ID, slot uint8, trigger bool, duration time.Du
 		elapsed = 0
 	}
 	state.animating = true
+	canvas.noteVolatile() // a pass in flight changes with the time
 	return float32(float64(elapsed) / float64(entry.duration)), true
 }
 

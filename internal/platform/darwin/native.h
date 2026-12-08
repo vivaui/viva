@@ -230,6 +230,9 @@ typedef struct {
     uint32_t texture_height;
 } viva_text_label;
 
+// viva_label_texture_rebuild_count counts label textures drawn since launch.
+extern uint64_t viva_label_texture_rebuild_count;
+
 // viva_clip is the region, in logical pixels, that one rectangle or triangle
 // instance may paint. clipped is 0 for an instance no clip cuts; its other fields
 // are then ignored.
@@ -469,6 +472,16 @@ int viva_view_update_rectangles(
  * renderer lost its resources; the scene must be sent again as a rebuild.
  * Returns 0 on success. */
 int viva_view_recover(void *view);
+/* Sets the custom-titlebar edge color. Non-opaque colors hide the inner edge;
+ * visible controls whether the edge is shown during fullscreen transitions. */
+int viva_view_set_window_border_color(
+    void *view,
+    double red,
+    double green,
+    double blue,
+    double alpha,
+    int visible
+);
 int viva_view_update_labels(
     void *view,
     const viva_text_label *labels,

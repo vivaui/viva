@@ -95,6 +95,7 @@ func (s *FileDropState) contains(x, y float32) bool {
 // onFileDrop gives one step of a drag of files to the area under the point,
 // then to the host's own OnFileDrop when no area took it.
 func (p *Page) onFileDrop(event gfx.FileDropEvent) gfx.EventResult {
+	p.inputs++
 	var result gfx.EventResult
 	var taken *FileDropState
 	if event.Phase != gfx.FileDropLeave {

@@ -925,7 +925,11 @@ type Canvas struct {
 	clicked                     ID
 	clickInfo                   ClickInfo
 	eventPass, listensForClicks bool
-	afterPaint                  []func()
+	// declaring is set while a page declares (BeginDeclaration); volatile, when
+	// that declaration read the hover or the time (declaration.go). hoverOnly
+	// is what the runtime said of the coming paint (SetHoverOnly).
+	declaring, volatile, hoverOnly bool
+	afterPaint                     []func()
 	// pointer is the pointer event the event pass is delivering; consumed records
 	// that a control took it; listensForPointer that the last paint asked.
 	pointer    PointerEvent
@@ -2316,6 +2320,11 @@ func (canvas *Canvas) Unclip() {
 	}
 }
 
+// ClipBounds returns the rectangle the open clips leave visible, and whether
+// any clip is open: what is painted outside it does not show, and a hit
+// declared outside it is not declared. An overlay starts at its own viewport.
+func (canvas *Canvas) ClipBounds() (Rect, bool) { return canvas.clipSnapshot() }
+
 // Clips returns the retained clip stack. The result is invalidated by the
 // next Reset.
 func (canvas *Canvas) Clips() []Clip {
@@ -2338,6 +2347,7 @@ func (canvas *Canvas) SetInteraction(hovered, pressed, focused ID, focusVisible 
 
 // Hovered returns the hit ID currently under the pointer, or the zero ID.
 func (canvas *Canvas) Hovered() ID {
+	canvas.noteVolatile()
 	return canvas.hovered
 }
 
@@ -2345,6 +2355,7 @@ func (canvas *Canvas) Hovered() ID {
 // hits under a stationary pointer. It can update the highlight without
 // moving a menu's keyboard cursor.
 func (canvas *Canvas) HoverFromLayout() bool {
+	canvas.noteVolatile()
 	return canvas.hoverFromLayout
 }
 
@@ -2357,6 +2368,7 @@ func (canvas *Canvas) SetHoverFromLayout(fromLayout bool) {
 // HoveredRole returns the role of the hovered hit, or the zero role when the
 // runtime did not record one.
 func (canvas *Canvas) HoveredRole() Role {
+	canvas.noteVolatile()
 	return canvas.hoveredRole
 }
 
@@ -2371,6 +2383,7 @@ func (canvas *Canvas) SetHoveredRole(role Role) {
 // reported here only so its Hint can still be shown, as the system's own
 // controls show their tooltip while disabled.
 func (canvas *Canvas) HoveredDisabled() ID {
+	canvas.noteVolatile()
 	return canvas.hoveredDisabled
 }
 
@@ -2384,6 +2397,7 @@ func (canvas *Canvas) SetHoveredDisabled(id ID) {
 // BlockSurface, such as the panel of an open menu. Unlike Hovered it is true over
 // the surface's padding and separators, which declare no control of their own.
 func (canvas *Canvas) PointerOnSurface() bool {
+	canvas.noteVolatile()
 	return canvas.onSurface
 }
 
@@ -2427,6 +2441,7 @@ func (canvas *Canvas) SetTitlebarHeight(height float32) {
 // Lists use it to move their current row without taking it back from the
 // keyboard while the pointer rests in place.
 func (canvas *Canvas) HoverCrossed() bool {
+	canvas.noteVolatile()
 	return !canvas.hoverFromLayout && (canvas.hovered != canvas.prevHovered ||
 		canvas.prevHoverFromLayout && !canvas.hovered.IsZero())
 }

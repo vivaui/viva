@@ -602,3 +602,17 @@ func TestPlistCanRegisterFileTypesByExtensionAlone(t *testing.T) {
 		t.Fatalf("plist has a UTI that was not supplied:\n%s", data)
 	}
 }
+
+func TestPrereleasePlistVersions(t *testing.T) {
+	info := sampleInfo()
+	info.Version = "2.1.0-autobuild.20261206123456"
+	data, err := info.Plist()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]string{"CFBundleShortVersionString": "2.1.0", "CFBundleVersion": "2.1.0", "VivaUpdateVersion": info.Version} {
+		if !strings.Contains(string(data), "<key>"+key+"</key>\n\t<string>"+value+"</string>") {
+			t.Fatalf("missing %s=%s in %s", key, value, data)
+		}
+	}
+}

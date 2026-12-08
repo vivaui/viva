@@ -37,3 +37,23 @@ func TestAPictureThePageNoLongerShowsIsReleased(t *testing.T) {
 	}
 	t.Fatal("the picture is still reachable after the page stopped showing it")
 }
+
+// A page whose rows a Memo copies declares a few elements a paint after
+// declaring hundreds. Its arrays are trimmed once, and then it paints without
+// allocating: trimming must not hand it a fresh array of the same size every
+// frame, which it did once an Extra grew past 1 KiB.
+func TestAPageThatShrankPaintsWithoutAllocating(t *testing.T) {
+	m := newMemoModel(200)
+	mp := newMemoPage()
+	view := func(c ui.C) {
+		ui.Column(c).Fill().Children(func() {
+			ui.Memo(c, 1, func() { m.View(c) })
+		})
+	}
+	for range 3 {
+		mp.draw(view)
+	}
+	if allocs := testing.AllocsPerRun(20, func() { mp.draw(view) }); allocs != 0 {
+		t.Fatalf("a steady paint of the copied page allocated %v times", allocs)
+	}
+}

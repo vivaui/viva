@@ -1,6 +1,8 @@
 package components
 
 import (
+	"sync"
+
 	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/gfx"
 )
@@ -25,22 +27,31 @@ const (
 // from twelve o'clock. The stroke's centerline stops one radius inside the
 // icon, leaving a round cap at either end. Sharing the geometry keeps painting
 // allocation-free and gives diagonal spokes the same smooth caps as the rest.
-var spinnerSpokes = func() [8]gfx.Path {
-	const diagonal = float32(0.7071067811865476)
-	directions := [8][2]float32{
-		{0, -1}, {diagonal, -diagonal}, {1, 0}, {diagonal, diagonal},
-		{0, 1}, {-diagonal, diagonal}, {-1, 0}, {-diagonal, -diagonal},
-	}
-	var spokes [8]gfx.Path
-	for index, direction := range directions {
-		center := spinnerSize / 2
-		spokes[index] = gfx.NewPath(spinnerSize, spinnerSize,
-			gfx.MoveTo(center+direction[0]*spinnerSpokeInner, center+direction[1]*spinnerSpokeInner),
-			gfx.LineTo(center+direction[0]*spinnerSpokeOuter, center+direction[1]*spinnerSpokeOuter),
-		)
-	}
-	return spokes
-}()
+// gfx.Path has no literal form, so the spokes are built by the first spinner
+// that paints instead of by a package initializer every importing program would
+// run.
+var (
+	spinnerSpokes     [8]gfx.Path
+	spinnerSpokesOnce sync.Once
+)
+
+func spinnerSpokePaths() *[8]gfx.Path {
+	spinnerSpokesOnce.Do(func() {
+		const diagonal = float32(0.7071067811865476)
+		directions := [8][2]float32{
+			{0, -1}, {diagonal, -diagonal}, {1, 0}, {diagonal, diagonal},
+			{0, 1}, {-diagonal, diagonal}, {-1, 0}, {-diagonal, -diagonal},
+		}
+		for index, direction := range directions {
+			center := spinnerSize / 2
+			spinnerSpokes[index] = gfx.NewPath(spinnerSize, spinnerSize,
+				gfx.MoveTo(center+direction[0]*spinnerSpokeInner, center+direction[1]*spinnerSpokeInner),
+				gfx.LineTo(center+direction[0]*spinnerSpokeOuter, center+direction[1]*spinnerSpokeOuter),
+			)
+		}
+	})
+	return &spinnerSpokes
+}
 
 // SpinnerLayout reports the fitted icon geometry and semantic label.
 type SpinnerLayout struct {
@@ -65,8 +76,9 @@ func PaintSpinner(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, phase Sp
 		Height: size,
 	}
 	phase %= spinnerPhaseCount
-	for index, spoke := range spinnerSpokes {
-		distance := (int(phase) - index + len(spinnerSpokes)) % len(spinnerSpokes)
+	spokes := spinnerSpokePaths()
+	for index, spoke := range spokes {
+		distance := (int(phase) - index + len(spokes)) % len(spokes)
 		color := theme.Foreground
 		color.Alpha *= 1 - float32(distance)*0.10
 		canvas.DrawPath(spoke, icon, gfx.PathStyle{

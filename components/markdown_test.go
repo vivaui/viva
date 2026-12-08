@@ -1994,3 +1994,203 @@ func TestMarkdownViewPlainTextMatchesSelectedTextWithoutAllocating(t *testing.T)
 		t.Fatalf("empty view PlainText() = %q", empty.PlainText())
 	}
 }
+
+// sameLayout reports whether two views laid out the same document the same way:
+// every array they paint and select from, and the height they report.
+func sameLayout(a, b *MarkdownView) bool {
+	if a.height != b.height || len(a.pieces) != len(b.pieces) || len(a.boxes) != len(b.boxes) ||
+		len(a.links) != len(b.links) || len(a.codes) != len(b.codes) || len(a.images) != len(b.images) ||
+		len(a.anchors) != len(b.anchors) || string(a.plain) != string(b.plain) ||
+		len(a.blockSpans) != len(b.blockSpans) || len(a.rowSpans) != len(b.rowSpans) ||
+		len(a.cellSpans) != len(b.cellSpans) || len(a.tableRows) != len(b.tableRows) ||
+		len(a.plainPieces) != len(b.plainPieces) || len(a.runs) != len(b.runs) ||
+		string(a.numbers) != string(b.numbers) || string(a.tabs) != string(b.tabs) ||
+		len(a.tabBound) != len(b.tabBound) || a.bars != b.bars {
+		return false
+	}
+	for i := range a.pieces {
+		if a.pieces[i] != b.pieces[i] {
+			return false
+		}
+	}
+	for i := range a.boxes {
+		if a.boxes[i] != b.boxes[i] {
+			return false
+		}
+	}
+	for i := range a.links {
+		if a.links[i] != b.links[i] {
+			return false
+		}
+	}
+	for i := range a.images {
+		if a.images[i].x != b.images[i].x || a.images[i].y != b.images[i].y ||
+			a.images[i].w != b.images[i].w || a.images[i].h != b.images[i].h {
+			return false
+		}
+	}
+	for i := range a.codes {
+		if a.codes[i] != b.codes[i] {
+			return false
+		}
+	}
+	for i := range a.anchors {
+		if a.anchors[i] != b.anchors[i] {
+			return false
+		}
+	}
+	for i := range a.blockSpans {
+		if a.blockSpans[i] != b.blockSpans[i] {
+			return false
+		}
+	}
+	for i := range a.rowSpans {
+		if a.rowSpans[i] != b.rowSpans[i] {
+			return false
+		}
+	}
+	for i := range a.cellSpans {
+		if a.cellSpans[i] != b.cellSpans[i] {
+			return false
+		}
+	}
+	for i := range a.tableRows {
+		if a.tableRows[i] != b.tableRows[i] {
+			return false
+		}
+	}
+	for i := range a.plainPieces {
+		if a.plainPieces[i] != b.plainPieces[i] {
+			return false
+		}
+	}
+	for i := range a.runs {
+		if a.runs[i] != b.runs[i] {
+			return false
+		}
+	}
+	for level := range a.quoteBarIdx {
+		if len(a.quoteBarIdx[level]) != len(b.quoteBarIdx[level]) {
+			return false
+		}
+		for i := range a.quoteBarIdx[level] {
+			if a.quoteBarIdx[level][i] != b.quoteBarIdx[level][i] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// A message that is still arriving is laid out from where the last layout
+// stopped, and what that gives must be what laying the whole text out gives: a
+// streamed answer is laid out one delta at a time.
+func TestLayoutAppendLaysOutWhatLayoutWould(t *testing.T) {
+	style := MarkdownStyle{Size: 12, Highlight: func(language, line string, dst []MarkdownCodeRun) []MarkdownCodeRun {
+		return append(dst, MarkdownCodeRun{Start: 0, End: min(len(line), 4), Class: CodeKeyword})
+	}}
+	for _, src := range []string{
+		"# T\n- **a** `b` [c](https://d.e)\n> q\n```x\ny\nz\n```\n| a | b |\n|---|---|\n| 1 | 2 |\n中文 **粗**\n",
+		"a paragraph that goes on\nand on\n\n- item\n  - nested\n    continued\n\n```go\nfunc main() {\n\tfmt.Println(\"hi\")\n}\n```\ntail\n",
+		"```\nunclosed code\nstill streaming",
+		"> quoted\n> > deeper\n\n---\n\n| h |\n|---|\n| a |\n| b |\n",
+	} {
+		canvas := markdownCanvas()
+		var doc markdown.Document
+		var grown MarkdownView
+		for end := 0; end <= len(src); end++ {
+			if !utf8.ValidString(src[:end]) {
+				continue
+			}
+			doc.Parse(src[:end])
+			grown.LayoutAppend(canvas, style, &doc, 200)
+			var fresh markdown.Document
+			var want MarkdownView
+			fresh.Parse(src[:end])
+			want.Layout(canvas, style, &fresh, 200)
+			if !sameLayout(&grown, &want) {
+				t.Fatalf("%q at %d bytes: the appended layout differs from the whole one", src, end)
+			}
+		}
+		// A text that is not a longer version of the last one starts over.
+		var fresh markdown.Document
+		var want MarkdownView
+		fresh.Parse("something else entirely")
+		want.Layout(canvas, style, &fresh, 200)
+		doc.Parse("something else entirely")
+		grown.LayoutAppend(canvas, style, &doc, 200)
+		if !sameLayout(&grown, &want) {
+			t.Fatalf("%q replaced by other text: the appended layout differs from the whole one", src)
+		}
+		// So does another width, and another style.
+		fresh.Parse(src)
+		want.Layout(canvas, style, &fresh, 120)
+		doc.Parse(src)
+		grown.LayoutAppend(canvas, style, &doc, 120)
+		if !sameLayout(&grown, &want) {
+			t.Fatalf("%q at another width: the appended layout differs from the whole one", src)
+		}
+	}
+}
+
+func BenchmarkLayoutAppendGrown(b *testing.B) {
+	src := "# Title\n\nSome **bold** text with `code` and a [link](https://example.com) in it.\n\n```go\n" +
+		strings.Repeat("func renderFrame(canvas *gfx.Canvas, size gfx.Size) error { return nil }\n", 400) + "```\n"
+	grown := src + "\tmore\n"
+	canvas := markdownCanvas()
+	style := MarkdownStyle{Size: 12}
+	var doc markdown.Document
+	var view MarkdownView
+	doc.Parse(src)
+	view.Layout(canvas, style, &doc, 400)
+	// Both lay the same two texts out; only the second text differs, whole or
+	// from where the first one stopped.
+	for _, tc := range []struct {
+		name string
+		lay  func(*markdown.Document)
+	}{
+		{"append", func(d *markdown.Document) { view.LayoutAppend(canvas, style, d, 400) }},
+		{"whole", func(d *markdown.Document) { view.Layout(canvas, style, d, 400) }},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				doc.Parse(grown)
+				tc.lay(&doc)
+				doc.Parse(src)
+				view.Layout(canvas, style, &doc, 400)
+			}
+		})
+	}
+}
+
+func FuzzLayoutAppend(f *testing.F) {
+	for _, seed := range []string{
+		"", "# h\n- a\n  - b\n", "**a** _b_ `c` [d](https://e)", "```\ncode", "| a |\n|---|\n| b |",
+		"> > q\n> r", "1. a\n2) b", "text\n\n```go\nx := 1\n```\ntail\n", "a | b\n---|---\n",
+	} {
+		f.Add(seed)
+	}
+	style := MarkdownStyle{Size: 12, Highlight: func(language, line string, dst []MarkdownCodeRun) []MarkdownCodeRun {
+		return append(dst, MarkdownCodeRun{Start: 0, End: min(len(line), 4), Class: CodeKeyword})
+	}}
+	f.Fuzz(func(t *testing.T, src string) {
+		canvas := markdownCanvas()
+		var doc markdown.Document
+		var grown MarkdownView
+		for end := 0; end <= len(src); end++ {
+			if !utf8.ValidString(src[:end]) {
+				continue
+			}
+			doc.Parse(src[:end])
+			grown.LayoutAppend(canvas, style, &doc, 200)
+			var fresh markdown.Document
+			var want MarkdownView
+			fresh.Parse(src[:end])
+			want.Layout(canvas, style, &fresh, 200)
+			if !sameLayout(&grown, &want) {
+				t.Fatalf("%q at %d bytes: the appended layout differs from the whole one", src, end)
+			}
+		}
+	})
+}

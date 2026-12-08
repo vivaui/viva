@@ -230,6 +230,7 @@ func (p *Page) typing(ID gfx.ID) bool {
 // printable keys (Primary+S), and a printable key itself when nothing edits text:
 // an open Menu's typeahead, then a Shortcut's, then base's.
 func (p *Page) onShortcut(event gfx.KeyEvent) gfx.EventResult {
+	p.inputs++
 	if p.menuRoute != nil && event.Modifiers&^gfx.ModifierShift == 0 {
 		// A printable key, when nothing edits text: an open Menu's typeahead.
 		if result, ok := p.menuRoute(p, event); ok {

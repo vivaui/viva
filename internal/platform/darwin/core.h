@@ -59,7 +59,6 @@ typedef struct {
 } viva_mono_family_traits;
 
 @interface VivaTextLayer : NSObject {
-    NSString *_value;
     CGRect _frame;
     CGRect _clip;     // where the label may paint, when _clipped
     BOOL _clipped;
@@ -81,7 +80,7 @@ typedef struct {
     int _monoFace;
     CGFloat _cellWidth;
     CGFloat _baseline;
-    NSData *_utf8;       // the text as bytes, to slice into runs; only for run labels
+    NSData *_utf8;       // the text as sent: compared each frame, drawn from; nil when empty
     viva_text_run *_runs; // owned copy; NULL for an ordinary label
     size_t _runCount;
     NSData *_bitmap;
@@ -260,7 +259,6 @@ extern uint64_t viva_gpu_uploaded_bytes;
 extern uint64_t viva_gpu_full_rebuild_count;
 extern uint64_t viva_gpu_partial_update_count;
 extern uint64_t viva_text_texture_rebuild_count;
-extern uint64_t viva_label_texture_rebuild_count;
 extern uint64_t viva_label_update_count;
 extern NSUInteger viva_label_initial_count;
 

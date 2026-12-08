@@ -152,7 +152,7 @@ func (state *windowState) keyDown(first, second uintptr, mods input.Modifiers) b
 	}
 	code := keyCode(first, second)
 	if key := normalizedKey(first); key != input.KeyUnknown && !spaceIsText(first, mods) {
-		if key == input.KeyF4 && mods&input.ModifierAlt != 0 {
+		if key == input.KeyF4 && mods&input.ModifierAlt != 0 && !state.shortcuts.Load() {
 			return false // Alt+F4 closes the window
 		}
 		state.sendKey(platform.KeyEvent{Key: key, Modifiers: mods, Repeat: repeat, Code: code, Win32: win32Key(first, second, 0, uint16(second&0xffff))})

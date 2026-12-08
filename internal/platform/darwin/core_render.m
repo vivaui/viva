@@ -237,12 +237,30 @@ id<MTLRenderPipelineState> viva_create_pipeline(
     return pipeline;
 }
 
+// viva_hash_bytes folds length bytes into hash eight at a time. Every label's
+// text, runs and unnamed bitmap pass through it on every label update, so it
+// must not walk them a byte at a time. The value only picks reuse candidates
+// within one process (matchesConfig confirms), so it need not be stable
+// across builds.
+static inline uint64_t viva_hash_mix(uint64_t hash, uint64_t word) {
+    hash = (hash ^ word) * 0x9E3779B97F4A7C15ULL;
+    return hash ^ (hash >> 29);
+}
+
 uint64_t viva_hash_bytes(uint64_t hash, const void *data, size_t length) {
     const unsigned char *bytes = (const unsigned char *)data;
-    for (size_t index = 0; index < length; index++) {
-        hash = (hash ^ bytes[index]) * 1099511628211ULL;
+    size_t index = 0;
+    for (; index + 8 <= length; index += 8) {
+        uint64_t word;
+        memcpy(&word, bytes + index, 8);
+        hash = viva_hash_mix(hash, word);
     }
-    return hash;
+    uint64_t tail = 0;
+    if (index < length) { // data may be NULL when length is 0
+        memcpy(&tail, bytes + index, length - index);
+    }
+    // The length goes in with the tail so "a" and "a\0" differ.
+    return viva_hash_mix(viva_hash_mix(hash, tail), (uint64_t)length);
 }
 
 // viva_plan_label_reuse decides which old label texture each new label can take
@@ -487,19 +505,8 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
 - (instancetype)initWithConfig:(viva_text_label)config {
     self = [super init];
     if (self != nil) {
-        // Bitmap labels carry no UTF-8 buffer. Give them an explicit empty
-        // string so image-only labels can still own a Metal texture.
-        if (config.utf8_length == 0) {
-            _value = [@"" retain];
-        } else if (config.utf8 == NULL) {
-            [self release];
-            return nil;
-        } else {
-            _value = [[NSString alloc] initWithBytes:config.utf8
-                                              length:config.utf8_length
-                                            encoding:NSUTF8StringEncoding];
-        }
-        if (_value == nil) {
+        // Bitmap labels carry no UTF-8 buffer; their _utf8 stays nil.
+        if (config.utf8_length > 0 && config.utf8 == NULL) {
             [self release];
             return nil;
         }
@@ -530,7 +537,13 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
             }
             memcpy(_runs, config.runs, config.run_count * sizeof(viva_text_run));
             _runCount = config.run_count;
+        }
+        if (config.utf8_length > 0) {
             _utf8 = [[NSData alloc] initWithBytes:config.utf8 length:config.utf8_length];
+            if (_utf8 == nil) {
+                [self release];
+                return nil;
+            }
         }
         if ((config.flags & VIVA_LABEL_BITMAP) != 0) {
             // An image the Go side did not send has nothing to draw from: fail the update
@@ -575,7 +588,6 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
     }
     [_texture release];
     [_additionalTextures release];
-    [_value release];
     [_utf8 release];
     [_bitmap release];
     free(_runs);
@@ -641,8 +653,11 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
             return NO;
         }
     }
-    size_t valueLength = [_value lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
-    if (config.utf8_length != valueLength) {
+    // Compare the bytes the label was made from, not the NSString: converting
+    // it back to UTF-8 costs a transcode per label per frame, and the round
+    // trip is not exact (a leading byte order mark is dropped), so such a
+    // label would never match and would be redrawn every frame.
+    if (config.utf8_length != _utf8.length) {
         return NO;
     }
     if (config.utf8_length == 0) {
@@ -651,7 +666,7 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
     if (config.utf8 == NULL) {
         return NO;
     }
-    return memcmp(config.utf8, [_value UTF8String], config.utf8_length) == 0;
+    return memcmp(config.utf8, _utf8.bytes, config.utf8_length) == 0;
 }
 
 - (void)updateClipFromConfig:(viva_text_label)config {
@@ -999,6 +1014,14 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
 // drawLineInContext draws an ordinary label: one line in one font and color,
 // vertically centered.
 - (void)drawLineInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale {
+    // The label keeps its text as the bytes it arrived in (to compare against
+    // the next frame's); the string is made only to draw, which happens once
+    // per texture rather than once per frame.
+    NSString *value = _utf8 == nil ? [@"" retain]
+        : [[NSString alloc] initWithBytes:_utf8.bytes length:_utf8.length encoding:NSUTF8StringEncoding];
+    if (value == nil) {
+        return;
+    }
     CGColorRef foreground = CGColorCreateSRGB(_red, _green, _blue, _alpha);
     CGFloat baseline = _baseline > 0
         ? viva_fixed_baseline(_frame.size.height, _baseline, pixelScale)
@@ -1013,19 +1036,20 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
         // name fails for the monospaced system font at a weight, whose name is private
         // to that instance, and CoreText answers with Times New Roman) and, for the
         // clusters no family of it draws, the installed fallback.
-        CTLineRef line = viva_mono_fallback_line(_value, viva_mono_font(_fontSize, _fontWeight, _monoFace), _monoFace, foreground);
+        CTLineRef line = viva_mono_fallback_line(value, viva_mono_font(_fontSize, _fontWeight, _monoFace), _monoFace, foreground);
         if (line != NULL) {
             CGContextSetTextPosition(context, _originX, baseline);
             CTLineDraw(line, context);
             CFRelease(line);
         }
     } else {
-        viva_text_line *shaped = viva_shared_text_line_style(_value, _fontSize, _fontWeight, _italic);
+        viva_text_line *shaped = viva_shared_text_line_style(value, _fontSize, _fontWeight, _italic);
         if (shaped != NULL) {
             viva_draw_text_line(context, shaped, foreground, _originX, baseline);
             viva_text_line_release(shaped);
         }
     }
+    [value release];
     CFRelease(foreground);
 }
 

@@ -82,6 +82,11 @@ type poseTarget struct {
 }
 
 // EndPose closes the group opened by BeginPose and places it.
+// Posing reports whether a pose, a glide or a presence is open: what is painted
+// now is moved, scaled or faded as it closes, so where it shows is not where it
+// was painted.
+func (canvas *Canvas) Posing() bool { return len(canvas.motion.open) > 0 }
+
 func (canvas *Canvas) EndPose() {
 	state := &canvas.motion
 	if len(state.open) == 0 {

@@ -17,6 +17,10 @@ type stagingChunk struct {
 	size, used     uint64
 }
 
+func (chunk *stagingChunk) fits(need uint64) bool {
+	return chunk.used <= chunk.size && need <= chunk.size-chunk.used
+}
+
 // textStaging is where an upload's label pixels wait for the copy into their
 // images: chunks kept between uploads, so a steady page allocates no staging
 // memory, and an upload fence instead of waiting for the whole device to idle.
@@ -77,7 +81,7 @@ func (staging *textStaging) begin(renderer *Renderer) error {
 func (staging *textStaging) stage(renderer *Renderer, pixels []byte) (buffer uintptr, offset uint64, err error) {
 	need := uint64(len(pixels))
 	last := len(staging.chunks) - 1
-	if last < 0 || staging.chunks[last].size-staging.chunks[last].used < need {
+	if last < 0 || !staging.chunks[last].fits(need) {
 		size := uint64(stagingChunkMinimum)
 		if last >= 0 {
 			size = max(size, staging.chunks[last].size*2)

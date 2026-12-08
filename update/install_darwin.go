@@ -199,7 +199,7 @@ type bundleInfo struct {
 	Version    string
 }
 
-// readBundleInfo reads the bundle identifier and short version from the
+// readBundleInfo reads the bundle identifier and update version from the
 // Info.plist inside app. It parses the XML form itself and asks plutil only
 // when the file uses another property-list format.
 func readBundleInfo(app string) (bundleInfo, error) {
@@ -237,6 +237,7 @@ func parseBundleInfoXML(data []byte) (bundleInfo, error) {
 	var stack []string
 	var key string
 	var info bundleInfo
+	var updateVersion string
 	dictionary := false
 	for {
 		token, err := decoder.Token()
@@ -271,6 +272,8 @@ func parseBundleInfoXML(data []byte) (bundleInfo, error) {
 				switch key {
 				case "CFBundleIdentifier":
 					info.Identifier = value
+				case "VivaUpdateVersion":
+					updateVersion = value
 				case "CFBundleShortVersionString":
 					info.Version = value
 				}
@@ -283,6 +286,9 @@ func parseBundleInfoXML(data []byte) (bundleInfo, error) {
 				stack = stack[:len(stack)-1]
 			}
 		}
+	}
+	if updateVersion != "" {
+		info.Version = updateVersion
 	}
 	if !dictionary {
 		return bundleInfo{}, fmt.Errorf("no plist dictionary")

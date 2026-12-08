@@ -96,13 +96,13 @@ func TestMakeNativeTextLabelsFiltersInvalidDimensions(t *testing.T) {
 		{Width: 20, Height: 20, Bitmap: make([]byte, 20*20*4), BitmapWidth: 20, BitmapHeight: 20, BitmapStride: 20 * 4},
 		{Value: "invalid bitmap dims", Width: 0, Height: 20, Bitmap: make([]byte, 20*20*4), BitmapWidth: 20, BitmapHeight: 20, BitmapStride: 20 * 4},
 	}
-	memory, strings, count, err := makeNativeTextLabels(labels)
+	staging, err := makeNativeTextLabels(labels)
 	if err != nil {
 		t.Fatalf("makeNativeTextLabels failed: %v", err)
 	}
-	defer freeNativeTextLabels(memory, strings)
-	if count != 3 {
-		t.Fatalf("valid count = %d, want 3", count)
+	defer staging.free()
+	if staging.count != 3 {
+		t.Fatalf("valid count = %d, want 3", staging.count)
 	}
 }
 
@@ -111,13 +111,13 @@ func TestMakeNativeTextLabelsAllInvalidReturnsNil(t *testing.T) {
 		{Value: "zero width", Width: 0, Height: 16, FontSize: 14},
 		{Value: "zero height", Width: 100, Height: 0, FontSize: 14},
 	}
-	memory, strings, count, err := makeNativeTextLabels(labels)
+	staging, err := makeNativeTextLabels(labels)
 	if err != nil {
 		t.Fatalf("makeNativeTextLabels failed: %v", err)
 	}
-	defer freeNativeTextLabels(memory, strings)
-	if count != 0 || memory != nil {
-		t.Fatalf("count = %d, memory = %p; want count=0 and memory=nil", count, memory)
+	defer staging.free()
+	if staging.count != 0 || staging.memory != nil {
+		t.Fatalf("count = %d, memory = %p; want count=0 and memory=nil", staging.count, staging.memory)
 	}
 }
 

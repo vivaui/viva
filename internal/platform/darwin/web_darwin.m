@@ -414,6 +414,63 @@ static CGPathRef viva_web_outline(NSRect bounds, CGFloat requested, BOOL flipped
 - (void)closeDevTools;
 @end
 
+// The window's menu has no Edit items, so a focused page handles standard macOS
+// editing shortcuts here, matching VivaView's own performKeyEquivalent:.
+static SEL viva_web_edit_action(NSEvent *event) {
+    if (event.type != NSEventTypeKeyDown) {
+        return NULL;
+    }
+    NSEventModifierFlags modifiers = event.modifierFlags &
+        (NSEventModifierFlagCommand | NSEventModifierFlagControl |
+         NSEventModifierFlagOption | NSEventModifierFlagShift);
+    NSString *characters = event.characters;
+    if (characters.length == 0) {
+        characters = event.charactersIgnoringModifiers;
+    }
+    if (characters.length != 1) {
+        return NULL;
+    }
+    NSString *lower = characters.lowercaseString;
+    if (modifiers == NSEventModifierFlagCommand) {
+        if ([lower isEqualToString:@"a"]) {
+            return @selector(selectAll:);
+        }
+        if ([lower isEqualToString:@"c"]) {
+            return @selector(copy:);
+        }
+        if ([lower isEqualToString:@"x"]) {
+            return @selector(cut:);
+        }
+        if ([lower isEqualToString:@"v"]) {
+            return @selector(paste:);
+        }
+        if ([lower isEqualToString:@"z"]) {
+            return @selector(undo:);
+        }
+    } else if (modifiers == (NSEventModifierFlagCommand | NSEventModifierFlagShift)) {
+        if ([lower isEqualToString:@"z"]) {
+            return @selector(redo:);
+        }
+    }
+    return NULL;
+}
+
+static BOOL viva_web_dispatch_edit_action(NSView *web, NSResponder *first, SEL action) {
+    if (web.window.isKeyWindow && [NSApp sendAction:action to:nil from:web]) {
+        return YES;
+    }
+    for (NSResponder *responder = first; responder != nil; responder = responder.nextResponder) {
+        if ([responder respondsToSelector:action]) {
+            ((void (*)(id, SEL, id))objc_msgSend)(responder, action, web);
+            return YES;
+        }
+        if (responder == web.window) {
+            break;
+        }
+    }
+    return NO;
+}
+
 @implementation VivaWebView
 
 - (void)dealloc {
@@ -562,6 +619,21 @@ static CGPathRef viva_web_outline(NSRect bounds, CGFloat requested, BOOL flipped
     if (host.window != nil && viva_window_at_pointer() == host.window && NSPointInRect(point, host.bounds)) {
         [host mouseMoved:event];
     }
+}
+
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+    if (!self.hidden && self.window != nil) {
+        NSResponder *first = self.window.firstResponder;
+        BOOL focused = (first == self) ||
+            ([first isKindOfClass:[NSView class]] && [(NSView *)first isDescendantOf:self]);
+        if (focused) {
+            SEL action = viva_web_edit_action(event);
+            if (action != NULL && viva_web_dispatch_edit_action(self, first, action)) {
+                return YES;
+            }
+        }
+    }
+    return [super performKeyEquivalent:event];
 }
 
 @end

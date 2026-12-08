@@ -165,6 +165,13 @@ type runState struct {
 	minimizeHandler   platform.MinimizeHandler
 	visibilityHandler platform.VisibilityHandler
 	fullscreenHandler func(bool)
+	windowBorderColor func() platform.Color
+	windowClearColor  platform.Color
+	lastBorderColor   platform.Color
+	borderColorSet    bool
+	borderVisible     bool
+	customTitlebar    bool
+	fullscreen        bool
 	onReopen          func()
 	onActivate        func()
 	keyHandler        KeyHandler
@@ -374,16 +381,11 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 		shaderMemory = C.CBytes(sceneShaderLibrary)
 		defer C.free(shaderMemory)
 	}
-	labelMemory, labelStrings, labelCount, err := makeNativeTextLabels(config.TextLabels)
+	labelStaging, err := makeNativeTextLabels(config.TextLabels)
 	if err != nil {
 		return nil, err
 	}
-	if labelMemory != nil {
-		defer C.free(labelMemory)
-	}
-	for _, value := range labelStrings {
-		defer C.free(value)
-	}
+	defer labelStaging.free()
 	if len(config.Rectangles) > 0 {
 		rectangleSize := C.size_t(unsafe.Sizeof(C.viva_rectangle{}))
 		rectangleMemory = C.malloc(C.size_t(len(config.Rectangles)) * rectangleSize)
@@ -410,7 +412,9 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 	}
 
 	state := &runState{application: application, onClosed: config.OnClosed, waker: config.Waker, closeHandler: config.OnCloseRequest, pressAt: config.PressAt,
-		frameHandler: config.OnFrameChange, minimizeHandler: config.OnMinimize, visibilityHandler: config.OnVisibility, fullscreenHandler: config.OnFullscreen, onReopen: config.OnReopen, onActivate: config.OnActivate}
+		frameHandler: config.OnFrameChange, minimizeHandler: config.OnMinimize, visibilityHandler: config.OnVisibility, fullscreenHandler: config.OnFullscreen,
+		windowBorderColor: config.WindowBorderColor, windowClearColor: config.ClearColor, customTitlebar: config.WindowMode == platform.WindowCustomTitlebar,
+		onReopen: config.OnReopen, onActivate: config.OnActivate}
 	state.pointerHandler = config.OnPointer
 	state.takeTextMenu = config.TakeTextMenu
 	state.resizeHandler = config.OnResize
@@ -471,8 +475,8 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 		rectangles:                (*C.viva_rectangle)(rectangleMemory),
 		rectangle_clips:           (*C.viva_clip)(clipMemory),
 		rectangle_count:           C.size_t(len(config.Rectangles)),
-		text_labels:               (*C.viva_text_label)(labelMemory),
-		text_label_count:          C.size_t(labelCount),
+		text_labels:               labelStaging.labels(),
+		text_label_count:          C.size_t(labelStaging.count),
 		accessibility:             (*C.viva_accessibility_node)(accessibilityMemory),
 		accessibility_count:       C.size_t(len(config.Accessibility)),
 		text_input:                nativeText,
@@ -529,6 +533,11 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 	}
 	state.window = &nativeWindow{token: token, mode: config.WindowMode}
 	if view := C.viva_application_window_view(token); view != nil {
+		if err := state.presentWindowBorderColor(view); err != nil {
+			C.viva_application_close_window(token)
+			state.closed = true
+			return nil, err
+		}
 		var logicalWidth, logicalHeight, viewScale C.double
 		if C.viva_view_cpu_geometry(view, &logicalWidth, &logicalHeight, &viewScale) == 1 {
 			// The window has no Metal device and is drawn by the CPU renderer.
@@ -708,48 +717,118 @@ func textRunFlags(run gfx.TextRun) uint32 {
 	return flags
 }
 
-func makeNativeTextLabels(labels []TextLabel) (unsafe.Pointer, []unsafe.Pointer, int, error) {
+// labelStaging is the C memory one batch of labels is packed into: one block
+// holding the label structs, then their runs, then their text and uploaded
+// pixels. A frame with N labels used to make up to 3N separate C allocations
+// and a Go copy of every string; it now makes one. The native side copies
+// what it keeps before the call returns, so the block is freed right after.
+type labelStaging struct {
+	memory unsafe.Pointer
+	count  int
+}
+
+func (staging labelStaging) labels() *C.viva_text_label {
+	return (*C.viva_text_label)(staging.memory)
+}
+
+func (staging labelStaging) free() {
+	if staging.memory != nil {
+		C.free(staging.memory)
+	}
+}
+
+// stageLabel checks one label and reports what packing it takes: whether it
+// is drawn at all, how many bytes of its pixels make up the picture (the slice
+// may run longer), and whether those are copied this time. Both passes of
+// makeNativeTextLabels ask it, so the first need not keep a record per label.
+func stageLabel(index int, label *TextLabel) (drawn bool, bitmap int, upload bool, err error) {
+	hasBitmap := len(label.Bitmap) > 0
+	texture := label.TextureID != 0
+	if label.Width <= 0 || label.Height <= 0 || !hasBitmap && !texture && label.FontSize <= 0 {
+		return false, 0, false, nil
+	}
+	if len(label.Runs) > 0 && label.CellWidth <= 0 {
+		return false, 0, false, fmt.Errorf("darwin: text label %d has runs but no cell width", index)
+	}
+	if hasBitmap {
+		if label.BitmapWidth <= 0 || label.BitmapHeight <= 0 || label.BitmapStride < label.BitmapWidth*4 {
+			return false, 0, false, fmt.Errorf("darwin: bitmap label %d has invalid dimensions", index)
+		}
+		bitmap = (label.BitmapHeight-1)*label.BitmapStride + label.BitmapWidth*4
+		if bitmap < 0 || len(label.Bitmap) < bitmap {
+			return false, 0, false, fmt.Errorf("darwin: bitmap label %d has a short payload", index)
+		}
+		upload = label.BitmapUpload
+	}
+	if texture && (label.TextureHandle == 0 || label.TextureWidth <= 0 || label.TextureHeight <= 0) {
+		return false, 0, false, fmt.Errorf("darwin: texture label %d has invalid dimensions", index)
+	}
+	return true, bitmap, upload, nil
+}
+
+func makeNativeTextLabels(labels []TextLabel) (labelStaging, error) {
 	if len(labels) == 0 {
-		return nil, nil, 0, nil
+		return labelStaging{}, nil
 	}
 	syncMonoFamilies()
-	size := C.size_t(unsafe.Sizeof(C.viva_text_label{}))
-	memory := C.malloc(C.size_t(len(labels)) * size)
-	if memory == nil {
-		return nil, nil, 0, fmt.Errorf("darwin: failed to allocate text label staging memory")
-	}
-	strings := make([]unsafe.Pointer, 0, len(labels))
-	native := unsafe.Slice((*C.viva_text_label)(memory), len(labels))
-	fail := func(err error) (unsafe.Pointer, []unsafe.Pointer, int, error) {
-		for _, value := range strings {
-			C.free(value)
+
+	// First pass: validate, and size the block.
+	valid, runs, bytes := 0, 0, 0
+	for index := range labels {
+		label := &labels[index]
+		drawn, bitmap, upload, err := stageLabel(index, label)
+		if err != nil {
+			return labelStaging{}, err
 		}
-		C.free(memory)
-		return nil, nil, 0, err
-	}
-	validCount := 0
-	for index, label := range labels {
-		bitmap := len(label.Bitmap) > 0
-		texture := label.TextureID != 0
-		if label.Width <= 0 || label.Height <= 0 || !bitmap && !texture && label.FontSize <= 0 {
+		if !drawn {
 			continue
 		}
+		content, _ := platform.ValidLabelText(label.Value, label.Runs)
+		valid++
+		runs += len(label.Runs)
+		bytes += len(content)
+		if upload {
+			bytes += bitmap
+		}
+	}
+	if valid == 0 {
+		return labelStaging{}, nil
+	}
+	labelSize := int(unsafe.Sizeof(C.viva_text_label{}))
+	runSize := int(unsafe.Sizeof(C.viva_text_run{}))
+	runOffset := valid * labelSize
+	byteOffset := runOffset + runs*runSize
+	memory := C.malloc(C.size_t(byteOffset + bytes))
+	if memory == nil {
+		return labelStaging{}, fmt.Errorf("darwin: failed to allocate text label staging memory")
+	}
+	native := unsafe.Slice((*C.viva_text_label)(memory), valid)
+	var packedRuns []C.viva_text_run
+	if runs > 0 {
+		packedRuns = unsafe.Slice((*C.viva_text_run)(unsafe.Add(memory, runOffset)), runs)
+	}
+	block := unsafe.Slice((*byte)(memory), byteOffset+bytes)[byteOffset:]
+
+	// Second pass: pack.
+	validCount := 0
+	for index := range labels {
+		label := &labels[index]
+		drawn, bitmapLength, upload, _ := stageLabel(index, label)
+		if !drawn {
+			continue
+		}
+		bitmap := len(label.Bitmap) > 0
+		texture := label.TextureID != 0
 		content, runBytes := platform.ValidLabelText(label.Value, label.Runs)
-		value := textBytes(content)
-		if value != nil {
-			strings = append(strings, value)
+		var value unsafe.Pointer
+		if content != "" {
+			value = unsafe.Pointer(&block[0])
+			block = block[copy(block, content):]
 		}
 		var runs *C.viva_text_run
 		if len(label.Runs) > 0 {
-			if label.CellWidth <= 0 {
-				return fail(fmt.Errorf("darwin: text label %d has runs but no cell width", index))
-			}
-			runMemory := C.malloc(C.size_t(len(label.Runs)) * C.size_t(unsafe.Sizeof(C.viva_text_run{})))
-			if runMemory == nil {
-				return fail(fmt.Errorf("darwin: failed to allocate text run staging memory"))
-			}
-			strings = append(strings, runMemory)
-			packed := unsafe.Slice((*C.viva_text_run)(runMemory), len(label.Runs))
+			packed := packedRuns[:len(label.Runs)]
+			packedRuns = packedRuns[len(label.Runs):]
 			for at, run := range label.Runs {
 				bytes := run.Bytes
 				if runBytes != nil {
@@ -767,7 +846,7 @@ func makeNativeTextLabels(labels []TextLabel) (unsafe.Pointer, []unsafe.Pointer,
 					alpha:  C.float(run.Color.Alpha),
 				}
 			}
-			runs = (*C.viva_text_run)(runMemory)
+			runs = &packed[0]
 		}
 		var flags C.uint32_t
 		if label.Mono || len(label.Runs) > 0 {
@@ -781,26 +860,13 @@ func makeNativeTextLabels(labels []TextLabel) (unsafe.Pointer, []unsafe.Pointer,
 		}
 		var bitmapMemory unsafe.Pointer
 		if bitmap {
-			if label.BitmapWidth <= 0 || label.BitmapHeight <= 0 || label.BitmapStride < label.BitmapWidth*4 {
-				return fail(fmt.Errorf("darwin: bitmap label %d has invalid dimensions", index))
-			}
-			required := (label.BitmapHeight-1)*label.BitmapStride + label.BitmapWidth*4
-			if required < 0 || len(label.Bitmap) < required {
-				return fail(fmt.Errorf("darwin: bitmap label %d has a short payload", index))
-			}
-			if label.BitmapUpload {
-				bitmapMemory = C.CBytes(label.Bitmap[:required])
-				if bitmapMemory == nil {
-					return fail(fmt.Errorf("darwin: failed to allocate bitmap staging memory"))
-				}
-				strings = append(strings, bitmapMemory)
+			if upload {
+				bitmapMemory = unsafe.Pointer(&block[0])
+				block = block[copy(block, label.Bitmap[:bitmapLength]):]
 			}
 			flags |= C.VIVA_LABEL_BITMAP
 		}
 		if texture {
-			if label.TextureHandle == 0 || label.TextureWidth <= 0 || label.TextureHeight <= 0 {
-				return fail(fmt.Errorf("darwin: texture label %d has invalid dimensions", index))
-			}
 			flags |= C.VIVA_LABEL_TEXTURE
 		}
 		native[validCount] = C.viva_text_label{
@@ -824,7 +890,7 @@ func makeNativeTextLabels(labels []TextLabel) (unsafe.Pointer, []unsafe.Pointer,
 			baseline:        C.float(label.Baseline),
 			flags:           flags,
 			bitmap:          (*C.uchar)(bitmapMemory),
-			bitmap_length:   C.size_t(len(label.Bitmap)),
+			bitmap_length:   C.size_t(bitmapLength),
 			bitmap_width:    C.uint32_t(max(label.BitmapWidth, 0)),
 			bitmap_height:   C.uint32_t(max(label.BitmapHeight, 0)),
 			bitmap_stride:   C.uint32_t(max(label.BitmapStride, 0)),
@@ -863,23 +929,7 @@ func makeNativeTextLabels(labels []TextLabel) (unsafe.Pointer, []unsafe.Pointer,
 		}
 		validCount++
 	}
-	if validCount == 0 {
-		for _, value := range strings {
-			C.free(value)
-		}
-		C.free(memory)
-		return nil, nil, 0, nil
-	}
-	return memory, strings, validCount, nil
-}
-
-func freeNativeTextLabels(memory unsafe.Pointer, strings []unsafe.Pointer) {
-	for _, value := range strings {
-		C.free(value)
-	}
-	if memory != nil {
-		C.free(memory)
-	}
+	return labelStaging{memory: memory, count: validCount}, nil
 }
 
 func validateTextInput(input *TextInput) error {
@@ -1136,6 +1186,12 @@ func labelABI() (labelSize, runsOffset, runSize uintptr) {
 func labelQuadABI() (quadOffset, tintOffset uintptr) {
 	return unsafe.Offsetof(C.viva_text_label{}.quad),
 		unsafe.Offsetof(C.viva_text_label{}.tint)
+}
+
+// labelTextureRebuilds is how many label textures have been drawn since the
+// process started; a test reads it before and after an update.
+func labelTextureRebuilds() uint64 {
+	return uint64(C.viva_label_texture_rebuild_count)
 }
 
 // rectangleCapacity is the instance slots the renderer's rectangle buffers

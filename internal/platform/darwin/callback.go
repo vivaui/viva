@@ -277,12 +277,18 @@ func vivaWindowFullscreen(handle C.uintptr_t, view unsafe.Pointer, fullscreen C.
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			platform.ReportFault("darwin: AppKit fullscreen callback", recovered)
-			state.err = fmt.Errorf("darwin: fullscreen handler panicked: %v", recovered)
+			state.err = fmt.Errorf("darwin: fullscreen callback panicked: %v", recovered)
 			C.viva_view_close(view)
 		}
 	}()
+	state.fullscreen = fullscreen != 0
+	if err := state.presentWindowBorderColor(view); err != nil {
+		state.err = err
+		C.viva_view_close(view)
+		return
+	}
 	if state.fullscreenHandler != nil {
-		state.fullscreenHandler(fullscreen != 0)
+		state.fullscreenHandler(state.fullscreen)
 	}
 	if state.redrawHandler != nil {
 		vivaRedrawRequested(handle, view)
@@ -721,6 +727,9 @@ func (state *runState) recoverResources(view unsafe.Pointer, cause error) error 
 }
 
 func presentFrameOnce(state *runState, view unsafe.Pointer, frame Frame, syncRender bool) error {
+	if err := state.presentWindowBorderColor(view); err != nil {
+		return err
+	}
 	if state != nil && state.cpu != nil {
 		return presentCPUFrame(state, view, frame)
 	}
@@ -761,6 +770,34 @@ func presentFrameOnce(state *runState, view unsafe.Pointer, frame Frame, syncRen
 			C.viva_view_render(view)
 		}
 	}
+	return nil
+}
+
+func (state *runState) presentWindowBorderColor(view unsafe.Pointer) error {
+	if state == nil || !state.customTitlebar {
+		return nil
+	}
+	color := state.windowClearColor
+	if state.windowBorderColor != nil {
+		color = state.windowBorderColor()
+	}
+	visible := !state.fullscreen
+	if state.borderColorSet && color == state.lastBorderColor && visible == state.borderVisible {
+		return nil
+	}
+	if status := C.viva_view_set_window_border_color(
+		view,
+		C.double(color.Red),
+		C.double(color.Green),
+		C.double(color.Blue),
+		C.double(color.Alpha),
+		C.int(boolInt(visible)),
+	); status != 0 {
+		return fmt.Errorf("darwin: native window border update failed with status %d", status)
+	}
+	state.lastBorderColor = color
+	state.borderColorSet = true
+	state.borderVisible = visible
 	return nil
 }
 
@@ -1277,18 +1314,12 @@ func updateRectangles(state *runState, view unsafe.Pointer, update render.Update
 }
 
 func updateLabels(view unsafe.Pointer, labels []TextLabel) error {
-	var memory unsafe.Pointer
-	var strings []unsafe.Pointer
-	var count int
-	if len(labels) > 0 {
-		var err error
-		memory, strings, count, err = makeNativeTextLabels(labels)
-		if err != nil {
-			return err
-		}
-		defer freeNativeTextLabels(memory, strings)
+	staging, err := makeNativeTextLabels(labels)
+	if err != nil {
+		return err
 	}
-	status := C.viva_view_update_labels(view, (*C.viva_text_label)(memory), C.size_t(count))
+	defer staging.free()
+	status := C.viva_view_update_labels(view, staging.labels(), C.size_t(staging.count))
 	switch status {
 	case 0:
 		return nil

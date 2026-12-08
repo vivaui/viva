@@ -355,6 +355,21 @@ static NSEvent *keyEvent(NSString *characters, NSEventModifierFlags modifiers) {
         charactersIgnoringModifiers:characters isARepeat:NO keyCode:0];
 }
 
+@interface RecordingSubview : NSView {
+@public
+    int keyEquivalents;
+}
+@end
+
+@implementation RecordingSubview
+- (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+    (void)event;
+    keyEquivalents++;
+    return YES;
+}
+@end
+
 int main(void) {
     @autoreleasepool {
         SelectionView *view = [[SelectionView alloc] initWithFrame:NSMakeRect(0, 0, 480, 320)];
@@ -1321,6 +1336,36 @@ int main(void) {
             assert([view textIndexForLocalPoint:NSMakePoint(origin.x + 500, 0)] == 6);
         }
         [view setTerminal:NO];
+
+        // When a native subview (such as a WKWebView) owns first responder, VivaView
+        // must yield performKeyEquivalent: to it even if a canvas text field stayed enabled.
+        {
+            NSWindow *hostWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 400, 300)
+                                                               styleMask:NSWindowStyleMaskTitled
+                                                                 backing:NSBackingStoreBuffered
+                                                                   defer:NO];
+            hostWindow.contentView = view;
+            [view resetText:@"keep canvas text"];
+            view->recordEdits = YES;
+            RecordingSubview *child = [[RecordingSubview alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)];
+            [view addSubview:child];
+            assert([hostWindow makeFirstResponder:child]);
+            // Control+Tab is claimed before the subview check: a page that owns
+            // the keyboard must not take the tab-switch chord from the application.
+            rawCount = 0;
+            assert([view performKeyEquivalent:keyEvent(@"\t", NSEventModifierFlagControl)]);
+            assert(rawCount == 1 && rawKeys[0] == VIVA_KEY_TAB && rawModifiers[0] == VIVA_MODIFIER_CONTROL);
+            assert(child->keyEquivalents == 0);
+            assert([view performKeyEquivalent:keyEvent(@"a", NSEventModifierFlagCommand)]);
+            assert([view performKeyEquivalent:keyEvent(@"c", NSEventModifierFlagCommand)]);
+            assert(child->keyEquivalents == 2);
+            assert(view->editEvents == 0);
+            [child removeFromSuperview];
+            [child release];
+            hostWindow.contentView = nil;
+            [hostWindow release];
+            view->recordEdits = NO;
+        }
 
         [view resetText:@"close"];
         [view mouseDown:[view mouseEvent:NSEventTypeLeftMouseDown offset:0]];

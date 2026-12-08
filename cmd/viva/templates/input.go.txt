@@ -213,12 +213,6 @@ func inputPaintLine(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, value,
 			canvas.Fill(gfx.Rect{X: composition.X, Y: bandTop + bandHeight - 1, Width: composition.Width, Height: 1}, underline)
 		}
 	}
-	if focused && snapshot.ShowCaret && !snapshot.Disabled {
-		caret := inputBoundary(value, snapshot.Caret)
-		x := origin + canvas.TextCaretStyle(value, textStyle, caret)
-		caretHeight := min(inputCaretHeight(fontSize), bandHeight)
-		canvas.Fill(gfx.Rect{X: x, Y: bandTop + (bandHeight-caretHeight)/2, Width: 1, Height: caretHeight}, ink)
-	}
 	// The line is centered in the field like the caret and the selection, but its
 	// box is the text's line box (20px at the 14px body size), not the taller
 	// band the caret and selection fill: accessibility and parity report label
@@ -240,6 +234,15 @@ func inputPaintLine(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, value,
 		selected.Color = selectedColor
 		canvas.LabelAligned(value, glyphs, selected, gfx.AlignLeft)
 		canvas.Unclip()
+	}
+	// The caret sits above the line, including an empty field's insertion point
+	// at the line origin. Painting it after the label keeps the start caret visible
+	// when the line has no glyphs or begins with placeholder text.
+	if focused && snapshot.ShowCaret && !snapshot.Disabled {
+		caret := inputBoundary(value, snapshot.Caret)
+		x := origin + canvas.TextCaretStyle(value, textStyle, caret)
+		caretHeight := min(inputCaretHeight(fontSize), bandHeight)
+		canvas.Fill(gfx.Rect{X: x, Y: bandTop + (bandHeight-caretHeight)/2, Width: 1, Height: caretHeight}, ink)
 	}
 	canvas.Unclip()
 	return scroll

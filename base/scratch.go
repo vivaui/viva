@@ -35,7 +35,12 @@ func releaseTail[T any](items []T, end *int) {
 // trimFlexCapacity gives back a slice's backing array when it is far larger
 // than its content. A page that once had a large table should not keep that
 // capacity for the view's whole life. Large is counted in elements and in
-// bytes: 4096 small ones, or 64 KiB of large ones such as a 776-byte Extra.
+// bytes: 4096 small ones, or 64 KiB of large ones such as an Extra.
+//
+// A trim must at least halve the capacity. The floor it trims to is counted in
+// elements, so for an element large enough the floor is itself past minBytes:
+// without that rule every frame of a small page would trim the same floor-sized
+// array again and allocate it anew.
 func trimFlexCapacity[T any](Items []T) []T {
 	const minCapacity, minBytes = 4096, 64 << 10
 	const ratio = 4
@@ -44,7 +49,11 @@ func trimFlexCapacity[T any](Items []T) []T {
 	if !large || len(Items)*ratio >= cap(Items) {
 		return Items
 	}
-	next := make([]T, len(Items), max(len(Items)*2, minCapacity/64))
+	size := max(len(Items)*2, minCapacity/64)
+	if size*2 > cap(Items) {
+		return Items
+	}
+	next := make([]T, len(Items), size)
 	copy(next, Items)
 	return next
 }

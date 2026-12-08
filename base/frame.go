@@ -281,6 +281,9 @@ type Frame struct {
 	States                          []stateLooks       // what Hover, Pressed and Focus declared, by element
 	Draws                           []drawHooks        // what Draw and DrawOver declared, by element
 	memoDepth                       int                // how many Memos of a page are recording what is declared now
+	cull                            []cullBox          // where each element may paint and whether it must be painted (cull.go)
+	noCull                          int32              // how many open elements paint everything inside them (a Memo recording or copying)
+	reusing                         bool               // the paint is a paint of the last declaration again (reuse.go)
 	page                            *Page              // the page declaring this frame; nil for a frame of the application's
 	tooltips                        bool               // an element was given a Tooltip: End paints the one the pointer rests on
 	tooltip                         any                // the tooltip state the layer above owns: see tooltipOf
@@ -464,6 +467,18 @@ func (f *Frame) End() {
 	f.Scrolls.sweep()
 	f.reportSplitters()
 	if f.page != nil {
+		f.page.holdGlidedRows()
+	}
+	f.paint()
+	f.trim()
+}
+
+// paint paints what the frame laid out. It reads the nodes, the layout and the
+// pointer and focus state the canvas holds, and changes nothing a later paint of
+// the same layout reads, so a page that keeps its declaration while only the
+// pointer moves paints it again (reuse.go).
+func (f *Frame) paint() {
+	if f.page != nil {
 		// Truncated text shows its complete value only where the page or an
 		// EllipsisTooltip turned the tooltips on, beside the side EllipsisTooltipOn
 		// gave; components read both from the canvas.
@@ -472,8 +487,10 @@ func (f *Frame) End() {
 		f.ellipsis = ellipsisState{}
 		f.setEllipsis(ellipsisState{on: f.page.config.EllipsisTooltips})
 	}
-	if f.page != nil {
-		f.page.holdGlidedRows()
+	if !f.reusing {
+		// A paint of the same declaration has the same elements and layout, and so
+		// the same reach and the same elements to keep (cull.go).
+		f.prepareCull()
 	}
 	f.PaintChild(0)
 	f.raiseOverNativeViews()
@@ -498,7 +515,6 @@ func (f *Frame) End() {
 	} else if f.paintTooltipFn != nil {
 		f.tooltip = nil
 	}
-	f.trim()
 }
 
 // trim releases the backing arrays of a large page after it has been replaced

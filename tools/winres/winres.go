@@ -34,7 +34,7 @@ type Info struct {
 	Name string
 	// Description is what Task Manager lists the program as.
 	Description string
-	// Version is dotted decimal such as 1.2.3; at most four numbers are kept.
+	// Version is the full product version. The fixed resource uses its numeric base.
 	Version   string
 	Publisher string
 	Copyright string
@@ -174,7 +174,8 @@ func utf16Z(text string) []byte {
 }
 
 func versionNumbers(version string) (numbers [4]uint32) {
-	for index, part := range strings.SplitN(version, ".", 4) {
+	base, _, _ := strings.Cut(version, "-")
+	for index, part := range strings.SplitN(base, ".", 4) {
 		digits := part
 		for position, r := range part {
 			if r < '0' || r > '9' {
