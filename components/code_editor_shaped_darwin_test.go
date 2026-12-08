@@ -351,3 +351,11 @@ func TestCodeEditorCoreTextRTLKeyboardSelectionAcrossWrap(t *testing.T) {
 func TestCodeEditorCoreTextRTLWithDefaultEditorDecorations(t *testing.T) {
 	testCodeEditorRTLWithDefaultEditorDecorations(t, darwin.SharedTextEngine())
 }
+
+func TestCodeEditorCoreTextWrappedRTLRowsShareRightEdge(t *testing.T) {
+	testCodeEditorWrappedRTLRowsShareRightEdge(t, darwin.SharedTextEngine())
+}
+
+func TestCodeEditorCoreTextRTLFallbackAlignsGridAndEmptyRows(t *testing.T) {
+	testCodeEditorRTLFallbackAlignsGridAndEmptyRows(t, darwin.SharedTextEngine())
+}

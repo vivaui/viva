@@ -29,6 +29,7 @@ type codeShaping struct {
 	rows       map[int32]codeShapedRow
 	rowBytes   int
 	rowLimit   int
+	caretRow   int32
 	paragraphs [2]codeShapedParagraph // keep the caret's and the visible paragraph warm
 	hit        gfx.TextHit
 	hitRow     int32
@@ -40,6 +41,7 @@ type codeShapedRow struct {
 	value     string
 	carets    []gfx.FittedMonoCaret
 	direction gfx.TextDirection
+	bytes     int
 }
 
 type codeShapedParagraph struct {
@@ -67,13 +69,13 @@ func (editor *CodeEditor) configureShaping(canvas *gfx.Canvas, snapshot CodeEdit
 			paragraphs: [2]codeShapedParagraph{{start: -1}, {start: -1}}}
 		editor.shaping = s
 	}
+	s.caretRow = editor.rows[editor.rowOf(gridCaretStart(editor.text, snapshot.Caret))].start
 	s.rowLimit = codeShapedMaxCachedRows
 	if editor.lineHeight > 0 {
 		s.rowLimit = max(s.rowLimit, int(editor.content.Height/editor.lineHeight)+2)
 	}
 	if len(s.rows) > s.rowLimit {
-		clear(s.rows)
-		s.rowBytes = 0
+		editor.trimShapedRows()
 	}
 	if s.hitValid && s.hit.Offset != snapshot.Caret {
 		s.hitValid = false
@@ -93,12 +95,35 @@ func (editor *CodeEditor) shapedRow(row codeRow) []gfx.FittedMonoCaret {
 	// Charge for the source and any expansion (such as tabs or isolate markers).
 	bytes = max(bytes, len(shaped.value))
 	if len(s.rows) >= s.rowLimit || s.rowBytes+bytes > codeShapedCacheBytes {
-		clear(s.rows)
-		s.rowBytes = 0
+		editor.trimShapedRows()
+		// The viewport and caret are the minimum working set, even when
+		// larger than the ordinary byte budget. Retain this queried row too;
+		// the next pressure eviction can discard it once it is offscreen.
 	}
+	shaped.bytes = bytes
 	s.rows[row.start] = shaped
 	s.rowBytes += bytes
 	return shaped.carets
+}
+
+// shapedRowVisible includes the partially visible rows at both viewport edges.
+func (editor *CodeEditor) shapedRowVisible(start int32) bool {
+	if editor.lineHeight <= 0 || len(editor.rows) == 0 {
+		return false
+	}
+	first := min(len(editor.rows)-1, max(0, int(editor.scrollY/editor.lineHeight)))
+	last := min(len(editor.rows)-1, max(first, int((editor.scrollY+editor.content.Height)/editor.lineHeight)))
+	return start >= editor.rows[first].start && start <= editor.rows[last].start
+}
+
+func (editor *CodeEditor) trimShapedRows() {
+	s := editor.shaping
+	for start, row := range s.rows {
+		if start != s.caretRow && !editor.shapedRowVisible(start) {
+			delete(s.rows, start)
+			s.rowBytes -= row.bytes
+		}
+	}
 }
 
 func (editor *CodeEditor) measureShapedRow(row codeRow) codeShapedRow {
@@ -283,12 +308,11 @@ func (editor *CodeEditor) shapedRowInset(row codeRow) float32 {
 	if editor.shaping == nil || editor.shaping.direction != gfx.DirectionRTL {
 		return 0
 	}
-	width := editor.content.Width
-	if !editor.wrap {
-		width += editor.maxScrollX()
-	}
-	// Keep one cell beyond the rightmost caret, as the scroll range does.
-	return max(0, width-float32(row.cells+1)*editor.cellWidth)
+	// Reserve the trailing cell where it fits, but choose a common edge for
+	// the whole layout before subtracting this row's width. Clamping each
+	// row's inset separately made a full wrapped row protrude past short ones.
+	edge := max(editor.content.Width-editor.cellWidth, float32(editor.widest)*editor.cellWidth)
+	return edge - float32(row.cells)*editor.cellWidth
 }
 
 func (editor *CodeEditor) shapedCaretX(row codeRow, offset int) (float32, bool) {

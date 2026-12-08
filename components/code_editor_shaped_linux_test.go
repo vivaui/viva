@@ -129,3 +129,19 @@ func TestCodeEditorPangoWrapAndTabKeepSourceOffsets(t *testing.T) {
 		t.Errorf("LTR continuation kept its old RTL geometry: %+v", carets)
 	}
 }
+
+func TestCodeEditorPangoWrappedRTLRowsShareRightEdge(t *testing.T) {
+	engine := linux.TextEngine()
+	if engine == nil {
+		t.Skip("native text engine unavailable")
+	}
+	testCodeEditorWrappedRTLRowsShareRightEdge(t, engine)
+}
+
+func TestCodeEditorPangoRTLFallbackAlignsGridAndEmptyRows(t *testing.T) {
+	engine := linux.TextEngine()
+	if engine == nil {
+		t.Skip("native text engine unavailable")
+	}
+	testCodeEditorRTLFallbackAlignsGridAndEmptyRows(t, engine)
+}

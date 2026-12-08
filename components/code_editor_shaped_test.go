@@ -41,6 +41,120 @@ func TestCodeEditorShapedCacheHoldsATallViewport(t *testing.T) {
 	}
 }
 
+// Source bytes in view may exceed the ordinary cache budget.
+func TestCodeEditorShapedCacheHoldsLargeVisibleRows(t *testing.T) {
+	const lines = 50
+	row := strings.Repeat("a", 8190) + "א"
+	f := newCodeFixture(strings.Repeat(row+"\n", lines-1) + row)
+	engine := &countingShapedEngine{TextEngine: gfx.ReferenceTextEngine()}
+	f.canvas.SetTextEngine(engine)
+	f.snapshot.ShapedBidi = true
+	f.bounds.Height = 1400
+	f.paint()
+	if engine.calls < lines {
+		t.Fatalf("first paint shaped %d rows, want at least %d", engine.calls, lines)
+	}
+	engine.calls = 0
+	f.paint()
+	if engine.calls != 0 {
+		t.Fatalf("unchanged viewport reshaped %d large rows, want 0", engine.calls)
+	}
+}
+
+func TestCodeEditorRTLFallbackAlignsGridAndEmptyRows(t *testing.T) {
+	testCodeEditorRTLFallbackAlignsGridAndEmptyRows(t, gfx.ReferenceTextEngine())
+}
+
+func testCodeEditorRTLFallbackAlignsGridAndEmptyRows(t *testing.T, engine gfx.TextEngine) {
+	t.Helper()
+	for _, test := range []struct {
+		name, value string
+		reps        []CodeRepresentation
+	}{
+		{name: "no fitted engine", value: "אבג"},
+		{name: "representation", value: "a\x01א", reps: []CodeRepresentation{{Character: '\x01', Label: "SOH", Blob: true}}},
+		{name: "oversize row", value: strings.Repeat("א", 32769)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newCodeFixture(test.value + "\n\n")
+			if test.name == "no fitted engine" {
+				f.canvas.SetTextEngine(gfx.ReferenceTextEngine())
+			} else {
+				f.canvas.SetTextEngine(engine)
+			}
+			f.snapshot.ShapedBidi, f.snapshot.Direction = true, gfx.DirectionRTL
+			f.snapshot.Representations = test.reps
+			f.snapshot.Caret = len(test.value)
+			f.snapshot.SelectionStart, f.snapshot.SelectionEnd = len(test.value)+1, len(test.value)+2
+			f.paint()
+			caret, ok := f.editor.CaretBounds()
+			if !ok {
+				t.Fatal("grid caret missing")
+			}
+			labels := f.canvas.Texts()
+			if len(labels) == 0 {
+				t.Fatal("grid text missing")
+			}
+			label := labels[len(labels)-1].Bounds
+			if !near(label.X+label.Width, caret.X) {
+				t.Fatalf("grid text right edge %g, caret %g", label.X+label.Width, caret.X)
+			}
+			selections := f.fills(f.theme.Selection)
+			if len(selections) != 1 || !near(selections[0].X, caret.X) {
+				t.Fatalf("empty-line selection %+v, want X=%g", selections, caret.X)
+			}
+			f.snapshot.Caret = len(test.value) + 1
+			f.paint()
+			blank, ok := f.editor.CaretBounds()
+			if !ok || !near(blank.X, caret.X) {
+				t.Fatalf("blank caret %+v, want right edge %g", blank, caret.X)
+			}
+			f.snapshot.Caret = 0
+			f.paint()
+			first, ok := f.editor.CaretBounds()
+			if !ok {
+				t.Fatal("row start missing")
+			}
+			if at, ok := f.editor.OffsetAt(gfx.Point{X: first.X, Y: first.Y + first.Height/2}); !ok || at != 0 {
+				t.Fatalf("grid hit = %d, %v, want 0", at, ok)
+			}
+			f.snapshot.Caret = len(test.value)
+			f.snapshot.SelectionStart, f.snapshot.SelectionEnd = len(test.value)-2, len(test.value)
+			f.snapshot.CompositionStart, f.snapshot.CompositionEnd = len(test.value)-2, len(test.value)
+			f.paint()
+			if len(f.editor.shapedRow(f.editor.rows[0])) != 0 {
+				t.Fatal("expected grid fallback")
+			}
+			caret, ok = f.editor.CaretBounds()
+			if !ok {
+				t.Fatal("end caret missing")
+			}
+			selections = f.fills(f.theme.Selection)
+			if len(selections) != 1 || !near(selections[0].X+selections[0].Width, caret.X) || !near(selections[0].Width, f.editor.cellWidth) {
+				t.Fatalf("last grapheme selection %+v, end caret %+v", selections, caret)
+			}
+			underlined := false
+			for _, fill := range f.fills(f.theme.Foreground) {
+				if fill.Height == 1 && near(fill.X, caret.X-f.editor.cellWidth) && near(fill.Width, f.editor.cellWidth) {
+					underlined = true
+				}
+			}
+			if !underlined {
+				t.Fatal("grid composition underline lost its aligned grapheme")
+			}
+			if at, virtual, ok := f.editor.OffsetWithVirtualAt(gfx.Point{X: caret.X + f.editor.cellWidth, Y: caret.Y + caret.Height/2}); !ok || at != len(test.value) || virtual != 1 {
+				t.Fatalf("virtual hit = (%d,%d,%v), want (%d,1,true)", at, virtual, ok, len(test.value))
+			}
+			f.snapshot.Caret = f.editor.Move(f.snapshot.Value, len(test.value), TextareaMoveDown)
+			f.paint()
+			if down, ok := f.editor.CaretBounds(); !ok || !near(down.X, caret.X) {
+				t.Fatalf("Down lost the right edge: %+v, want X=%g", down, caret.X)
+			}
+
+		})
+	}
+}
+
 func testCodeEditorBidiOverrideAcrossSoftBreak(t *testing.T, engine gfx.TextEngine) {
 	t.Helper()
 	for _, test := range []struct{ name, value, character string }{
@@ -405,5 +519,74 @@ func TestCodeEditorShapedHighlightKeepsTheFullRunAndSelectionStyle(t *testing.T)
 			runs[0].Color != want.color || runs[0].Italic != want.italic {
 			t.Errorf("clip %d: bounds=%+v run=%+v; want column %d with %+v", i, label.ClipOf, runs[0], i, want)
 		}
+	}
+}
+
+func testCodeEditorWrappedRTLRowsShareRightEdge(t *testing.T, engine gfx.TextEngine) {
+	f := newCodeFixture("אבגדה\n")
+	f.canvas.SetTextEngine(engine)
+	f.snapshot.ShapedBidi, f.snapshot.Wrap, f.snapshot.Direction = true, true, gfx.DirectionRTL
+	f.bounds.Width = f.widthFor(3)
+	f.paint()
+	labels := f.canvas.Texts()
+	if len(labels) != 2 {
+		t.Fatalf("got %d labels, want two wrapped rows", len(labels))
+	}
+	edge := labels[0].Bounds.X + labels[0].Bounds.Width
+	if got := labels[1].Bounds.X + labels[1].Bounds.Width; !near(got, edge) {
+		t.Fatalf("wrapped right edges %g and %g differ", edge, got)
+	}
+	f.snapshot.Caret = len(f.snapshot.Value)
+	f.paint()
+	if caret, ok := f.editor.CaretBounds(); !ok || !near(caret.X, edge) {
+		t.Fatalf("empty RTL caret %+v, want X=%g", caret, edge)
+	}
+}
+
+func TestCodeEditorShapedCacheReleasesRowsAfterScrolling(t *testing.T) {
+	row := strings.Repeat("a", 8190) + "א"
+	f := newCodeFixture(strings.Repeat(row+"\n", 149) + row)
+	engine := &countingShapedEngine{TextEngine: gfx.ReferenceTextEngine()}
+	f.canvas.SetTextEngine(engine)
+	f.snapshot.ShapedBidi = true
+	f.bounds.Height = 1100
+	f.paint()
+	for _, y := range []float32{1100, 2000, 0} {
+		f.editor.SetScrollY(y)
+		f.paint()
+		engine.calls = 0
+		f.paint()
+		if engine.calls != 0 {
+			t.Fatalf("unchanged viewport at %g reshaped %d rows", y, engine.calls)
+		}
+		// At most the visible rows, the caret, and one queried offscreen row.
+		maxRows := int(f.editor.content.Height/f.editor.lineHeight) + 4
+		if f.editor.shaping.rowBytes > maxRows*len(row) {
+			t.Fatalf("cache retained offscreen history: %d bytes", f.editor.shaping.rowBytes)
+		}
+	}
+}
+
+func TestCodeEditorRTLGridSymbolsFollowHorizontalScroll(t *testing.T) {
+	f := newCodeFixture(" \x01א\n" + strings.Repeat("aא", 200))
+	f.snapshot.ShapedBidi, f.snapshot.Direction = true, gfx.DirectionRTL
+	f.snapshot.Representations = []CodeRepresentation{{Character: '\x01', Label: "SOH", Blob: true}}
+	f.snapshot.ShowWhitespace = true
+	f.snapshot.InvisibleColor = gfx.RGB(31, 82, 173)
+	f.paint()
+	if f.editor.ScrollX() == 0 {
+		t.Fatal("fixture must scroll horizontally")
+	}
+	if marks := f.fills(f.snapshot.InvisibleColor); len(marks) != 1 {
+		t.Fatalf("visible space marker missing after scroll: %+v", marks)
+	}
+	blob := false
+	for _, fill := range f.fills(f.theme.Foreground) {
+		if near(fill.Width, 3*f.editor.cellWidth-2) {
+			blob = true
+		}
+	}
+	if !blob {
+		t.Fatal("visible represented-character blob missing after scroll")
 	}
 }

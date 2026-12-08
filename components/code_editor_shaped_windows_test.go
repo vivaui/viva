@@ -13,3 +13,19 @@ func TestCodeEditorDirectWriteCarriesBidiOverrideAcrossSoftBreak(t *testing.T) {
 	}
 	testCodeEditorBidiOverrideAcrossSoftBreak(t, engine)
 }
+
+func TestCodeEditorDirectWriteWrappedRTLRowsShareRightEdge(t *testing.T) {
+	engine := windows.TextEngine()
+	if engine == nil {
+		t.Fatal("DirectWrite unavailable")
+	}
+	testCodeEditorWrappedRTLRowsShareRightEdge(t, engine)
+}
+
+func TestCodeEditorDirectWriteRTLFallbackAlignsGridAndEmptyRows(t *testing.T) {
+	engine := windows.TextEngine()
+	if engine == nil {
+		t.Fatal("DirectWrite unavailable")
+	}
+	testCodeEditorRTLFallbackAlignsGridAndEmptyRows(t, engine)
+}

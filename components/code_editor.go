@@ -143,12 +143,12 @@ type CodeEditorSnapshot struct {
 	// MonoFace is the fixed-pitch font the code is set in.
 	MonoFace gfx.MonoFace
 	// ShapedBidi opts grid rows into native bidi shaping where available.
-	// Rows with represented characters use the logical grid, as do editors
-	// showing whitespace or line endings.
+	// Rows with represented characters or oversized source use the logical
+	// grid. Whitespace and line-ending markers share the shaped geometry.
 	// Horizontal movement remains caller-owned.
 	ShapedBidi bool
 	// Direction sets the paragraph direction for shaped rows. Auto takes it
-	// from each logical line. RTL aligns shaped and empty rows to the right.
+	// from each logical line. RTL aligns shaped, grid and empty rows to the right.
 	// It does not change the gutter or keyboard policy.
 	Direction gfx.TextDirection
 	// TabWidth is the width of a tab stop in cells; zero is four.
@@ -454,6 +454,10 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 	caretRow := editor.rowOf(caret)
 	caretColumn := editor.columnOf(editor.rows[caretRow], caret)
 	caretX, shapedCaret := editor.shapedCaretX(editor.rows[caretRow], caret)
+	if !shapedCaret && editor.shapedRowInset(editor.rows[caretRow]) > 0 {
+		caretX = editor.shapedRowInset(editor.rows[caretRow]) + float32(caretColumn)*cellWidth
+		shapedCaret = true
+	}
 	editor.extraCarets = editor.extraCarets[:0]
 	for _, extra := range snapshot.ExtraCarets {
 		offset := gridCaretStart(value, extra.Offset)
@@ -464,7 +468,9 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 		if shaped {
 			x += float32(virtual) * cellWidth
 		} else {
-			x = float32(column) * cellWidth
+			inset := editor.shapedRowInset(editor.rows[row])
+			x = inset + float32(column)*cellWidth
+			shaped = inset > 0
 		}
 		editor.extraCarets = append(editor.extraCarets, codeExtraCaret{row: row, column: column, x: x, shaped: shaped})
 	}
@@ -742,7 +748,7 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 			if marker.PlaceholderID.IsZero() {
 				continue
 			}
-			badge := foldBadgeRect(row, y, left, cellWidth, lineHeight, cellHeight)
+			badge := foldBadgeRect(row, y, left+editor.shapedRowInset(row), cellWidth, lineHeight, cellHeight)
 			if badge.X+badge.Width <= content.X || badge.X >= content.X+content.Width {
 				continue
 			}
@@ -982,7 +988,13 @@ func (paint *codePaint) row(index int, y float32) {
 			return
 		}
 	}
-	left := editor.content.X - editor.scrollX
+	inset := editor.shapedRowInset(row)
+	left := editor.content.X - editor.scrollX + inset
+	firstColumn, lastColumn := paint.firstColumn, paint.lastColumn
+	if inset > 0 {
+		paint.firstColumn = max(0, int((editor.scrollX-inset)/paint.cellWidth))
+		paint.lastColumn = int((editor.scrollX-inset+editor.content.Width)/paint.cellWidth) + 8
+	}
 	rowStart, rowEnd := int(row.start), int(row.end)
 	if paint.showIndentGuides && editor.firstOfLine(index) {
 		paint.indentGuides(row, y, left)
@@ -1093,7 +1105,7 @@ func (paint *codePaint) row(index int, y float32) {
 	}
 	if paint.showEOL && paint.endsWithLineBreak(index, rowEnd) {
 		if rowStart == rowEnd && editor.shaping != nil && editor.shaping.direction == gfx.DirectionRTL {
-			paint.lineEnding(row, y, left+editor.shapedRowInset(row), true)
+			paint.lineEnding(row, y, left, true)
 		} else {
 			paint.lineEnding(row, y, left+float32(row.cells)*paint.cellWidth, false)
 		}
@@ -1108,6 +1120,7 @@ func (paint *codePaint) row(index int, y float32) {
 	if !paint.deferOverlays {
 		paint.overlays(index, y)
 	}
+	paint.firstColumn, paint.lastColumn = firstColumn, lastColumn
 }
 
 func (editor *CodeEditor) isFoldHeader(line int) bool {
@@ -1174,7 +1187,7 @@ func (paint *codePaint) overlays(index int, y float32) {
 			walker := columnWalker{editor: editor, row: row, at: rowStart}
 			first, last := walker.column(max(paint.compositionStart, rowStart)), walker.column(min(paint.compositionEnd, rowEnd))
 			if last > first {
-				canvas.Fill(gfx.Rect{X: left + float32(first)*paint.cellWidth, Y: y + paint.lineHeight - 3, Width: float32(last-first) * paint.cellWidth, Height: 1}, paint.foreground)
+				canvas.Fill(gfx.Rect{X: left + editor.shapedRowInset(row) + float32(first)*paint.cellWidth, Y: y + paint.lineHeight - 3, Width: float32(last-first) * paint.cellWidth, Height: 1}, paint.foreground)
 			}
 		}
 	}

@@ -229,11 +229,8 @@ func (paint *codeDecorationPaint) indicatorLayers(layers []CodeEditorIndicatorLa
 				continue
 			}
 			walker := columnWalker{editor: editor, row: row, at: start}
-			left := editor.content.X - editor.scrollX
+			left := editor.content.X - editor.scrollX + editor.shapedRowInset(row)
 			carets := editor.shapedRow(row)
-			if len(carets) != 0 || row.start == row.end {
-				left += editor.shapedRowInset(row)
-			}
 			for _, span := range layer.Spans[first:] {
 				if span.Start > end || span.Start == end && (!point || editor.softWrapped(index)) {
 					break
