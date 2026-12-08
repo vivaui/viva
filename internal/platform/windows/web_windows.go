@@ -2,7 +2,9 @@ package windows
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -10,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
@@ -121,6 +124,8 @@ type windowsWeb struct {
 	// refused is a main frame navigation the application's Navigate cancelled. The runtime reports
 	// the cancellation as the navigation's end, which the application already answered.
 	refused bool
+	// cancelCookies finishes any in-flight Cookies callbacks if the view closes before completion.
+	cancelCookies []func()
 }
 
 func newWebHost(state *windowState, host *platform.WebHost, initial []platform.NativeView) *webHost {
@@ -551,20 +556,22 @@ func (page *windowsWeb) addDownloadHandler() {
 	}), uintptr(unsafe.Pointer(&token)))
 }
 
-// downloadStarting asks the application about a download before the runtime writes it. The result
-// file path is a free name in the user's downloads folder, and the runtime's own download UI is
-// hidden either way.
+// downloadStarting asks the application about a download before the runtime writes it. When
+// DownloadDestination is set, the runtime writes to a temporary sibling file and atomically
+// replaces the chosen destination on completion; otherwise the file goes under a free name in the
+// user's downloads folder. The runtime's own download UI is hidden either way.
 func (page *windowsWeb) downloadStarting(args uintptr) {
 	var operation uintptr
 	if comCall1(args, downloadArgsGetOperation, uintptr(unsafe.Pointer(&operation))) != 0 || operation == 0 {
 		comCall1(args, downloadArgsPutCancel, 1)
 		return
 	}
+	defer comCall0(operation, 2)
 	var address uintptr
 	comCall1(operation, downloadGetURI, uintptr(unsafe.Pointer(&address)))
 	url := page.appAddress(wideString(address))
 	comCall1(args, downloadArgsPutHandled, 1)
-	if page.config.Download == nil || !page.config.Download(url) {
+	if !platform.AllowDownload(page.config, url) {
 		comCall1(args, downloadArgsPutCancel, 1)
 		return
 	}
@@ -573,12 +580,48 @@ func (page *windowsWeb) downloadStarting(args uintptr) {
 	if comCall1(args, downloadArgsGetResultPath, uintptr(unsafe.Pointer(&result))) == 0 && result != 0 {
 		suggested = filepath.Base(wideString(result))
 	}
-	folder := downloadsFolder()
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		comCall1(args, downloadArgsPutCancel, 1)
-		return
+	name := platform.DownloadFileName(suggested, url)
+	var destination string
+	if page.config.DownloadDestination != nil {
+		finalPath, tempPath, ok := platform.PrepareDownloadDestination(page.config.DownloadDestination(url, name))
+		if !ok {
+			comCall1(args, downloadArgsPutCancel, 1)
+			return
+		}
+		var stateToken int64
+		var finished atomic.Bool
+		stateHandler := newHandler(func(sender, _ uintptr) uintptr {
+			var state uint32
+			if comCall1(sender, downloadGetState, uintptr(unsafe.Pointer(&state))) != 0 {
+				return 0
+			}
+			switch state {
+			case downloadStateCompleted:
+				if finished.CompareAndSwap(false, true) {
+					_ = platform.CommitDownloadDestination(tempPath, finalPath)
+					comCall1(sender, downloadRemoveStateChanged, uintptr(stateToken))
+				}
+			case downloadStateInterrupted:
+				if finished.CompareAndSwap(false, true) {
+					platform.CleanupDownloadTemp(tempPath)
+					comCall1(sender, downloadRemoveStateChanged, uintptr(stateToken))
+				}
+			}
+			return 0
+		})
+		if status := comCall2(operation, downloadAddStateChanged, stateHandler, uintptr(unsafe.Pointer(&stateToken))); int32(uint32(status)) < 0 {
+			comCall1(args, downloadArgsPutCancel, 1)
+			return
+		}
+		destination = tempPath
+	} else {
+		folder := downloadsFolder()
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			comCall1(args, downloadArgsPutCancel, 1)
+			return
+		}
+		destination = platform.FreeDownloadPath(folder, name)
 	}
-	destination := platform.FreeDownloadPath(folder, platform.DownloadFileName(suggested, url))
 	comCall1(args, downloadArgsPutResultPath, uintptr(unsafe.Pointer(wide(destination))))
 }
 
@@ -773,12 +816,140 @@ func (page *windowsWeb) Focus() {
 	page.do(func() { comCall1(page.controller, controllerMoveFocus, 0) })
 }
 
+var _ platform.WebCookies = (*windowsWeb)(nil)
+
+func windowsCookieFromFields(name, value, domain, path string, expiresUnix float64, isSession, isHTTPOnly, isSecure bool, sameSite uint32) platform.WebCookie {
+	var expires time.Time
+	// WebView2 reports -1 for session cookies alongside get_IsSession == TRUE.
+	if !isSession && expiresUnix >= 0 && !math.IsNaN(expiresUnix) && !math.IsInf(expiresUnix, 0) {
+		sec, frac := math.Modf(expiresUnix)
+		expires = time.Unix(int64(sec), int64(frac*1e9)).UTC()
+	}
+	kind := platform.WebCookieSameSiteNone
+	switch sameSite {
+	case 1:
+		kind = platform.WebCookieSameSiteLax
+	case 2:
+		kind = platform.WebCookieSameSiteStrict
+	}
+	// Chromium / WebView2 prefixes domain-wide cookies with '.' and omits it for host-only cookies.
+	hostOnly := domain != "" && !strings.HasPrefix(domain, ".")
+	return platform.WebCookie{
+		Name:     name,
+		Value:    value,
+		Domain:   domain,
+		Path:     path,
+		Expires:  expires,
+		HostOnly: hostOnly,
+		Secure:   isSecure,
+		HTTPOnly: isHTTPOnly,
+		SameSite: kind,
+	}
+}
+
+// Cookies asynchronously reads HTTP cookies from this page's WebView2 profile via ICoreWebView2_2.
+func (page *windowsWeb) Cookies(address string, done func([]platform.WebCookie, error)) error {
+	if done == nil {
+		return errors.New("windows: web cookies completion callback is required")
+	}
+	if page.closed {
+		return platform.ErrWebViewClosed
+	}
+	if _, _, _, err := platform.ParseCookieFilterURL(address); err != nil {
+		return err
+	}
+	var finishOnce sync.Once
+	finish := func(cookies []platform.WebCookie, err error) {
+		finishOnce.Do(func() { done(cookies, err) })
+	}
+	page.cancelCookies = append(page.cancelCookies, func() {
+		finish(nil, platform.ErrWebViewClosed)
+	})
+	page.do(func() {
+		if page.closed || page.view == 0 {
+			finish(nil, platform.ErrWebViewClosed)
+			return
+		}
+		var view2 uintptr
+		if status := comCall2(page.view, 0, uintptr(unsafe.Pointer(&iidWebView2_2)), uintptr(unsafe.Pointer(&view2))); int32(uint32(status)) < 0 || view2 == 0 {
+			finish(nil, fmt.Errorf("%w: WebView2 runtime lacks ICoreWebView2_2 cookie manager", platform.ErrWebViewUnsupported))
+			return
+		}
+		defer comCall0(view2, 2)
+		var manager uintptr
+		if status := comCall1(view2, view2GetCookieManager, uintptr(unsafe.Pointer(&manager))); int32(uint32(status)) < 0 || manager == 0 {
+			finish(nil, fmt.Errorf("windows: get WebView2 cookie manager: HRESULT %#x", uint32(status)))
+			return
+		}
+		defer comCall0(manager, 2)
+		handler := newHandler(func(status, list uintptr) uintptr {
+			if page.closed {
+				finish(nil, platform.ErrWebViewClosed)
+				return 0
+			}
+			if int32(uint32(status)) < 0 || list == 0 {
+				finish(nil, fmt.Errorf("windows: read WebView2 cookies: HRESULT %#x", uint32(status)))
+				return 0
+			}
+			var count uint32
+			if hr := comCall1(list, cookieListGetCount, uintptr(unsafe.Pointer(&count))); int32(uint32(hr)) < 0 {
+				finish(nil, fmt.Errorf("windows: count WebView2 cookies: HRESULT %#x", uint32(hr)))
+				return 0
+			}
+			cookies := make([]platform.WebCookie, 0, count)
+			for index := uint32(0); index < count; index++ {
+				var item uintptr
+				if comCall2(list, cookieListGetValueAtIdx, uintptr(index), uintptr(unsafe.Pointer(&item))) != 0 || item == 0 {
+					continue
+				}
+				var namePtr, valuePtr, domainPtr, pathPtr uintptr
+				var expiresUnix float64
+				var isHTTPOnly, isSecure, isSession int32
+				var sameSite uint32
+				comCall1(item, cookieGetName, uintptr(unsafe.Pointer(&namePtr)))
+				comCall1(item, cookieGetValue, uintptr(unsafe.Pointer(&valuePtr)))
+				comCall1(item, cookieGetDomain, uintptr(unsafe.Pointer(&domainPtr)))
+				comCall1(item, cookieGetPath, uintptr(unsafe.Pointer(&pathPtr)))
+				comCall1(item, cookieGetExpires, uintptr(unsafe.Pointer(&expiresUnix)))
+				comCall1(item, cookieGetIsHTTPOnly, uintptr(unsafe.Pointer(&isHTTPOnly)))
+				comCall1(item, cookieGetSameSite, uintptr(unsafe.Pointer(&sameSite)))
+				comCall1(item, cookieGetIsSecure, uintptr(unsafe.Pointer(&isSecure)))
+				comCall1(item, cookieGetIsSession, uintptr(unsafe.Pointer(&isSession)))
+				comCall0(item, 2)
+				cookies = append(cookies, windowsCookieFromFields(
+					wideString(namePtr),
+					wideString(valuePtr),
+					wideString(domainPtr),
+					wideString(pathPtr),
+					expiresUnix,
+					isSession != 0,
+					isHTTPOnly != 0,
+					isSecure != 0,
+					sameSite,
+				))
+			}
+			filtered, err := platform.FilterWebCookies(cookies, address, time.Now())
+			finish(filtered, err)
+			return 0
+		})
+		if status := comCall2(manager, cookieManagerGetCookies, uintptr(unsafe.Pointer(wide(address))), handler); int32(uint32(status)) < 0 {
+			finish(nil, fmt.Errorf("windows: request WebView2 cookies: HRESULT %#x", uint32(status)))
+		}
+	})
+	return nil
+}
+
 func (page *windowsWeb) Close() {
 	if page.closed {
 		return
 	}
 	page.closed = true
 	page.loading = false
+	cancelCookies := page.cancelCookies
+	page.cancelCookies = nil
+	for _, cancel := range cancelCookies {
+		cancel()
+	}
 	delete(page.host.pages, page.id)
 	page.release()
 }

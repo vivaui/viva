@@ -14,9 +14,11 @@ int vivaWebNavigate(uintptr_t handle, uint32_t id, char *url, int mainFrame, int
 }
 int vivaWebNewWindow(uintptr_t handle, uint32_t id, char *url) { (void)handle; (void)id; (void)url; return 0; }
 int vivaWebDownload(uintptr_t handle, uint32_t id, char *url) { (void)handle; (void)id; (void)url; return 0; }
-char *vivaWebDownloadPath(char *folder, char *suggested, char *address) {
-    (void)folder; (void)suggested; (void)address; return NULL;
+char *vivaWebDownloadPath(uintptr_t handle, uint32_t id, uint64_t downloadID, char *folder, char *disposition, char *suggested, char *address) {
+    (void)handle; (void)id; (void)downloadID; (void)folder; (void)disposition; (void)suggested; (void)address; return NULL;
 }
+void vivaWebDownloadDone(uint64_t downloadID, int succeeded) { (void)downloadID; (void)succeeded; }
+void vivaWebCookies(uint64_t request, char *payload) { (void)request; (void)payload; }
 int vivaWebServe(uintptr_t handle, uint32_t id, char *scheme, char *path, int *status,
                  char **headers, unsigned char **data, size_t *length) {
     (void)handle; (void)id; (void)scheme; (void)path; (void)status; (void)headers; (void)data; (void)length; return 0;

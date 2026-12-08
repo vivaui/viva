@@ -421,6 +421,20 @@ const (
 	viewOpenDevToolsWindow = 51
 	viewAddWebResourceReq  = 55
 	viewAddResourceFilter  = 57
+	// ICoreWebView2_2 adds get_CookieManager after DOMContentLoaded (slot 66).
+	view2GetCookieManager   = 66
+	cookieManagerGetCookies = 5
+	cookieListGetCount      = 3
+	cookieListGetValueAtIdx = 4
+	cookieGetName           = 3
+	cookieGetValue          = 4
+	cookieGetDomain         = 6
+	cookieGetPath           = 7
+	cookieGetExpires        = 8
+	cookieGetIsHTTPOnly     = 10
+	cookieGetSameSite       = 12
+	cookieGetIsSecure       = 14
+	cookieGetIsSession      = 16
 	// ICoreWebView2_4 adds DownloadStarting after every ICoreWebView2_3 method.
 	viewAddDownloadStarting = 75
 	messageTryGetString     = 5
@@ -438,7 +452,12 @@ const (
 	downloadArgsGetResultPath    = 6
 	downloadArgsPutResultPath    = 7
 	downloadArgsPutHandled       = 9
+	downloadAddStateChanged      = 7
+	downloadRemoveStateChanged   = 8
 	downloadGetURI               = 9
+	downloadGetState             = 16
+	downloadStateInterrupted     = 1
+	downloadStateCompleted       = 2
 	resourceArgsGetRequest       = 3
 	resourceArgsPutResponse      = 5
 	// ICoreWebView2WebResourceRequestedEventArgs::GetDeferral holds the request open.
@@ -467,6 +486,9 @@ var iidEnvironment10 = guid{0xee0eb9df, 0x6f12, 0x46ce, [8]byte{0xb5, 0x3f, 0x3f
 
 // ICoreWebView2Settings2 from WebView2 SDK WebView2.h; UserAgent follows base settings.
 var iidSettings2 = guid{0xee9a0f68, 0xf46c, 0x4e32, [8]byte{0xac, 0x23, 0xef, 0x8c, 0xac, 0x22, 0x4d, 0x2a}}
+
+// iidWebView2_2 is ICoreWebView2_2, which exposes get_CookieManager.
+var iidWebView2_2 = guid{0x9e8f0cf8, 0xe670, 0x4b5e, [8]byte{0xb2, 0xbc, 0x73, 0xe0, 0x61, 0xe3, 0x18, 0x4c}}
 
 // iidProcessFailedArgs2 is ICoreWebView2ProcessFailedEventArgs2, the arguments of ProcessFailed that
 // say why the process went (WebView2 SDK 1.0.818.41, Runtime 94 and newer, which is older than the
