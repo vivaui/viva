@@ -39,6 +39,7 @@ func Run(config Config) error {
 		WindowMaterials:     normalized.windowMaterials(),
 		Transparent:         normalized.Transparent,
 		OnTransparentChange: normalized.OnTransparentChange,
+		WindowBlur:          blurRadius(normalized.WindowBlur),
 		TitlebarHeight:      normalized.TitlebarHeight,
 		TrafficLightScale:   normalized.TrafficLightScale,
 		ClearColor: platform.Color{

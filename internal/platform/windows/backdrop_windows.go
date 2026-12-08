@@ -81,11 +81,18 @@ func (state *windowState) applyBackdrop() {
 		return
 	}
 	active := false
-	if state.renderer.composition || state.backdropActive {
-		if api == backdropAccent {
-			active = state.applyAccentBackdrop(style)
-		} else if api == backdropSystem {
-			active = state.applySystemBackdrop(style)
+	if state.backdropRewrite(style) {
+		if state.renderer.composition || state.backdropActive {
+			if api == backdropAccent {
+				active = state.applyAccentBackdrop(style)
+			} else if api == backdropSystem {
+				active = state.applySystemBackdrop(style)
+			}
+		}
+		if style.Kind == platform.BackdropNone && state.config.Transparent {
+			// Clearing the material rewrote the frame; let the swap chain's
+			// alpha reach the desktop again.
+			state.applyTransparent()
 		}
 	}
 	first := !state.backdropNotified
@@ -116,6 +123,16 @@ func (state *windowState) applyBackdrop() {
 		}
 	}
 	state.applyTitlebarTheme()
+}
+
+// backdropRewrite says whether applying style needs the native material calls.
+// A window that asked for no material must not have DWM's composition rewritten:
+// a Transparent window's opaque sheet is turned off by applyTransparent, and
+// extending the frame or writing DWMSBT_NONE again brings the sheet back. Only a
+// material that was applied before has to be cleared.
+func (state *windowState) backdropRewrite(style platform.BackdropStyle) bool {
+	return style.Kind != platform.BackdropNone ||
+		state.backdropStyle.Kind != platform.BackdropNone || state.backdropActive
 }
 
 func (state *windowState) applySystemBackdrop(style platform.BackdropStyle) bool {

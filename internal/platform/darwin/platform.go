@@ -170,6 +170,13 @@ type runState struct {
 	lastBorderColor   platform.Color
 	borderColorSet    bool
 	borderVisible     bool
+	// windowBlur is the application's blur radius callback; blurSet and
+	// lastBlur remember the radius the window server already has, and
+	// blurUnavailable stops asking after the private symbols were not found.
+	windowBlur        func() int
+	blurSet           bool
+	blurUnavailable   bool
+	lastBlur          int
 	customTitlebar    bool
 	fullscreen        bool
 	onReopen          func()
@@ -414,7 +421,7 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 	state := &runState{application: application, onClosed: config.OnClosed, waker: config.Waker, closeHandler: config.OnCloseRequest, pressAt: config.PressAt,
 		frameHandler: config.OnFrameChange, minimizeHandler: config.OnMinimize, visibilityHandler: config.OnVisibility, fullscreenHandler: config.OnFullscreen,
 		windowBorderColor: config.WindowBorderColor, windowClearColor: config.ClearColor, customTitlebar: config.WindowMode == platform.WindowCustomTitlebar,
-		onReopen: config.OnReopen, onActivate: config.OnActivate}
+		windowBlur: config.WindowBlur, onReopen: config.OnReopen, onActivate: config.OnActivate}
 	state.pointerHandler = config.OnPointer
 	state.takeTextMenu = config.TakeTextMenu
 	state.resizeHandler = config.OnResize

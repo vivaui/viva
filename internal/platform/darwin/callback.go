@@ -649,6 +649,11 @@ func planTextEvent(terminal bool, previous, next TextState) textEventPlan {
 }
 
 func presentFrame(state *runState, view unsafe.Pointer, frame Frame, syncRender bool) error {
+	if state != nil {
+		// Before the frame, so the first translucent frame already carries the
+		// blur it was painted for.
+		state.applyWindowBlur()
+	}
 	err := presentFrameOnce(state, view, frame, syncRender)
 	if err == nil {
 		if state != nil && state.framePresented != nil {
