@@ -42,8 +42,9 @@ func normalizeGlobalShortcut(s GlobalShortcut) (GlobalShortcut, error) {
 // thread-safe Show/Hide or an Invalidator to update UI state. No registration,
 // worker or native resource exists until this function is used. Driver-backed
 // runs keep bindings private and expose Driver.PressGlobalShortcut for tests.
-// System registration is available on Windows, macOS and Linux/X11. Wayland
-// and other backends return ErrUnsupported; focused-window shortcuts still work.
+// System registration is available on Windows, macOS, Linux/X11, and Linux/Wayland
+// via the XDG Desktop Portal GlobalShortcuts interface. Sessions without a
+// supported backend return ErrUnsupported; focused-window shortcuts still work.
 // On macOS, register and stop from the main thread or while the main event loop
 // is running.
 func RegisterGlobalShortcut(s GlobalShortcut, pressed func()) (stop func(), err error) {

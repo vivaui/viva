@@ -3,6 +3,7 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"strconv"
 	"strings"
@@ -11,9 +12,17 @@ import (
 )
 
 func nativeRegisterGlobalShortcut(s GlobalShortcut, pressed func()) (func(), error) {
-	// An XWayland grab does not reach native Wayland clients.
-	if os.Getenv("DISPLAY") == "" || strings.EqualFold(os.Getenv("XDG_SESSION_TYPE"), "wayland") {
-		return nil, ErrUnsupported
+	// An XWayland grab does not reach native Wayland clients; use the XDG
+	// Desktop Portal GlobalShortcuts interface under Wayland or without X11.
+	if os.Getenv("DISPLAY") == "" || strings.EqualFold(os.Getenv("XDG_SESSION_TYPE"), "wayland") || os.Getenv("WAYLAND_DISPLAY") != "" {
+		stop, err := linuxplatform.RegisterPortalGlobalShortcut(s.Modifiers, s.Key, pressed)
+		if err != nil {
+			if errors.Is(err, linuxplatform.ErrGlobalShortcutUnsupported) {
+				return nil, ErrUnsupported
+			}
+			return nil, err
+		}
+		return stop, nil
 	}
 	var symbol uint32
 	switch {
