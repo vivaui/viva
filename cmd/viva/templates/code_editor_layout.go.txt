@@ -32,6 +32,9 @@ func codeCells(r rune, column, tabWidth int) int {
 	if r == '\t' {
 		return tabWidth - column%tabWidth
 	}
+	if codeBidiControl(r) {
+		return 0
+	}
 	return text.CellWidth(r)
 }
 
@@ -172,6 +175,14 @@ func (editor *CodeEditor) fitWithRepresentations(value string, cols int, wrap bo
 		if editor.text == value || editor.refit(value) {
 			return
 		}
+	}
+	if s := editor.shaping; s != nil {
+		// A refit invalidates row geometry, not the caret the viewport last
+		// followed. Keep the previous direction for configureShaping to compare.
+		clear(s.rows)
+		s.rowBytes = 0
+		s.hitValid = false
+		editor.goalActive = false
 	}
 	editor.fitted, editor.cols, editor.wrap, editor.tabWidth, editor.text = true, cols, wrap, tabWidth, value
 	editor.foldInput = append(editor.foldInput[:0], folds...)
@@ -570,7 +581,7 @@ func (editor *CodeEditor) OffsetWithVirtualAt(point gfx.Point) (offset, virtualC
 	if editor.shaping != nil {
 		editor.shaping.hitValid = false
 	}
-	column := x / editor.cellWidth
+	column := (x - editor.shapedRowInset(row)) / editor.cellWidth
 	offset = editor.offsetAtColumn(row, column)
 	editor.setUpstream(offset, offset == int(row.end) && editor.softWrapped(index))
 	if offset == int(row.end) && !editor.softWrapped(index) {
@@ -649,7 +660,7 @@ func (editor *CodeEditor) Move(text string, caret int, movement TextareaMovement
 		step = -step
 	}
 	if !editor.goalActive || editor.goalCaret != caret {
-		editor.goal = float32(editor.columnOf(row, caret))
+		editor.goal = float32(editor.columnOf(row, caret)) + editor.shapedRowInset(row)/editor.cellWidth
 		if x, shaped := editor.shapedCaretX(row, caret); shaped && editor.cellWidth > 0 {
 			editor.goal = x / editor.cellWidth
 		}
@@ -669,7 +680,7 @@ func (editor *CodeEditor) Move(text string, caret int, movement TextareaMovement
 		if shaped {
 			offset = hit.Offset
 		} else {
-			offset = editor.offsetAtColumn(editor.rows[target], editor.goal)
+			offset = editor.offsetAtColumn(editor.rows[target], editor.goal-editor.shapedRowInset(editor.rows[target])/editor.cellWidth)
 		}
 		upstream = offset == int(editor.rows[target].end) && editor.softWrapped(target)
 	}
