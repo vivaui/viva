@@ -1,6 +1,7 @@
 package components
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -70,10 +71,12 @@ func testCodeEditorRTLFallbackAlignsGridAndEmptyRows(t *testing.T, engine gfx.Te
 	for _, test := range []struct {
 		name, value string
 		reps        []CodeRepresentation
+		cell        float32
 	}{
 		{name: "no fitted engine", value: "אבג"},
 		{name: "representation", value: "a\x01א", reps: []CodeRepresentation{{Character: '\x01', Label: "SOH", Blob: true}}},
 		{name: "oversize row", value: strings.Repeat("א", 32769)},
+		{name: "oversize row fractional cells", value: strings.Repeat("א", 32769), cell: 8.4052734375},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newCodeFixture(test.value + "\n\n")
@@ -81,6 +84,9 @@ func testCodeEditorRTLFallbackAlignsGridAndEmptyRows(t *testing.T, engine gfx.Te
 				f.canvas.SetTextEngine(gfx.ReferenceTextEngine())
 			} else {
 				f.canvas.SetTextEngine(engine)
+			}
+			if test.cell > 0 {
+				f.canvas.SetCellMeasurer(func(float32, gfx.MonoFace) (float32, float32) { return test.cell, 21 })
 			}
 			f.snapshot.ShapedBidi, f.snapshot.Direction = true, gfx.DirectionRTL
 			f.snapshot.Representations = test.reps
@@ -95,18 +101,25 @@ func testCodeEditorRTLFallbackAlignsGridAndEmptyRows(t *testing.T, engine gfx.Te
 			if len(labels) == 0 {
 				t.Fatal("grid text missing")
 			}
+			// Clipped text and caret positions group float32 world coordinates
+			// differently. On a 32K-cell row, cancellation (and fused versus
+			// unfused arithmetic) can exceed 0.01 px. Allow two ULPs of the
+			// row span; ordinary rows keep the existing 0.01 px tolerance.
+			span := float32(f.editor.rows[0].cells) * f.editor.cellWidth
+			tolerance := max(float32(0.01), 2*(math.Nextafter32(span, span*2)-span))
+			aligned := func(a, b float32) bool { return max(a-b, b-a) < tolerance }
 			label := labels[len(labels)-1].Bounds
-			if !near(label.X+label.Width, caret.X) {
+			if !aligned(label.X+label.Width, caret.X) {
 				t.Fatalf("grid text right edge %g, caret %g", label.X+label.Width, caret.X)
 			}
 			selections := f.fills(f.theme.Selection)
-			if len(selections) != 1 || !near(selections[0].X, caret.X) {
+			if len(selections) != 1 || !aligned(selections[0].X, caret.X) {
 				t.Fatalf("empty-line selection %+v, want X=%g", selections, caret.X)
 			}
 			f.snapshot.Caret = len(test.value) + 1
 			f.paint()
 			blank, ok := f.editor.CaretBounds()
-			if !ok || !near(blank.X, caret.X) {
+			if !ok || !aligned(blank.X, caret.X) {
 				t.Fatalf("blank caret %+v, want right edge %g", blank, caret.X)
 			}
 			f.snapshot.Caret = 0
@@ -130,12 +143,12 @@ func testCodeEditorRTLFallbackAlignsGridAndEmptyRows(t *testing.T, engine gfx.Te
 				t.Fatal("end caret missing")
 			}
 			selections = f.fills(f.theme.Selection)
-			if len(selections) != 1 || !near(selections[0].X+selections[0].Width, caret.X) || !near(selections[0].Width, f.editor.cellWidth) {
+			if len(selections) != 1 || !aligned(selections[0].X+selections[0].Width, caret.X) || !aligned(selections[0].Width, f.editor.cellWidth) {
 				t.Fatalf("last grapheme selection %+v, end caret %+v", selections, caret)
 			}
 			underlined := false
 			for _, fill := range f.fills(f.theme.Foreground) {
-				if fill.Height == 1 && near(fill.X, caret.X-f.editor.cellWidth) && near(fill.Width, f.editor.cellWidth) {
+				if fill.Height == 1 && aligned(fill.X, caret.X-f.editor.cellWidth) && aligned(fill.Width, f.editor.cellWidth) {
 					underlined = true
 				}
 			}
@@ -147,7 +160,7 @@ func testCodeEditorRTLFallbackAlignsGridAndEmptyRows(t *testing.T, engine gfx.Te
 			}
 			f.snapshot.Caret = f.editor.Move(f.snapshot.Value, len(test.value), TextareaMoveDown)
 			f.paint()
-			if down, ok := f.editor.CaretBounds(); !ok || !near(down.X, caret.X) {
+			if down, ok := f.editor.CaretBounds(); !ok || !aligned(down.X, caret.X) {
 				t.Fatalf("Down lost the right edge: %+v, want X=%g", down, caret.X)
 			}
 
