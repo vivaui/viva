@@ -1,4 +1,4 @@
-//go:build vivadev && (darwin || windows || linux)
+//go:build vivadev && (darwin || windows || linux || viva_host)
 
 package app
 

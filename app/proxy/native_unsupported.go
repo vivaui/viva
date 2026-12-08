@@ -1,4 +1,4 @@
-//go:build (!darwin || ios) && !windows && !linux && !(js && wasm)
+//go:build viva_host || ((!darwin || ios) && !windows && (!linux || android) && !(js && wasm))
 
 package proxy
 

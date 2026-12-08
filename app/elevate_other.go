@@ -1,11 +1,11 @@
-//go:build !windows
+//go:build !viva_host && !windows
 
 package app
 
 import "fmt"
 
-func nativeElevated() bool { return false }
+func defaultNativeElevated() bool { return false }
 
-func nativeStartElevated(string, []string) error {
+func defaultNativeStartElevated(string, []string) error {
 	return fmt.Errorf("%w: elevated start", ErrUnsupported)
 }

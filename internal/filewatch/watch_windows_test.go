@@ -27,6 +27,9 @@ func TestWindowsReplacingWatchedDirectoryAsksForResync(t *testing.T) {
 				default:
 				}
 			})
+			if err == ErrUnsupported {
+				t.Skip(err)
+			}
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -1,9 +1,9 @@
-//go:build !windows && !linux && !darwin
+//go:build viva_host || (!windows && (!linux || android) && (!darwin || ios))
 
 package app
 
-// controlsDrawnByViva is false where there is no native window to give controls.
-const controlsDrawnByViva = false
+// platformDrawsWindowControls is false where there is no native window to give controls.
+func platformDrawsWindowControls() bool { return false }
 
 // platformTitlebarInsets is how much of a WindowCustomTitlebar's strip the
 // window buttons cover while they show: leading at the start of the strip,

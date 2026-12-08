@@ -1,4 +1,4 @@
-//go:build darwin || windows || linux
+//go:build darwin || windows || linux || (viva_host && !js)
 
 // Package singleinstance keeps an application to one running copy per user.
 // It is separate from package app because it uses a local socket or named pipe
@@ -8,20 +8,27 @@ package singleinstance
 
 import (
 	"errors"
-
-	"github.com/vivaui/viva/internal/instance"
+	"sync"
 )
 
 // Instance is this process's claim to be the one running copy of an
 // application. Close releases it.
-type Instance struct{ inner *instance.Instance }
+type Instance struct {
+	closeFn func()
+	once    sync.Once
+}
 
 // Close releases the claim, so that the next launch starts afresh. It is safe
 // to call on a nil Instance and more than once.
 func (claim *Instance) Close() {
-	if claim != nil {
-		claim.inner.Close()
+	if claim == nil {
+		return
 	}
+	claim.once.Do(func() {
+		if claim.closeFn != nil {
+			claim.closeFn()
+		}
+	})
 }
 
 // SingleInstance keeps an application to one running copy per user. Call it
@@ -58,9 +65,19 @@ func SingleInstanceWithOptions(id string, args []string, onLaunch func(args []st
 	if onLaunch == nil {
 		return nil, false, errors.New("singleinstance: a launch handler is required")
 	}
-	inner, primary, err := instance.Claim(id, args, options.AllowForeground, onLaunch)
+	if claimer := selectedClaimer(); claimer != nil {
+		if id == "" {
+			return nil, false, errors.New("singleinstance: an application id is required")
+		}
+		closeFn, primary, err := claimer(id, args, onLaunch)
+		if err != nil || !primary {
+			return nil, false, err
+		}
+		return &Instance{closeFn: closeFn}, true, nil
+	}
+	closeFn, primary, err := defaultClaim(id, args, options.AllowForeground, onLaunch)
 	if err != nil || !primary {
 		return nil, false, err
 	}
-	return &Instance{inner: inner}, true, nil
+	return &Instance{closeFn: closeFn}, true, nil
 }

@@ -1,3 +1,5 @@
+//go:build !viva_host && windows
+
 package systemauth
 
 import (

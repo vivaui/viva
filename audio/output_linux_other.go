@@ -1,4 +1,4 @@
-//go:build linux && !amd64 && !arm64 && !android
+//go:build !viva_host && linux && !amd64 && !arm64 && !android
 
 package audio
 

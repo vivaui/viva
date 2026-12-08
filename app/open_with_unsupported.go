@@ -1,9 +1,9 @@
-//go:build !windows && !darwin && !linux
+//go:build !viva_host && !windows && !darwin && !linux
 
 package app
 
 import "fmt"
 
-func nativeOpenWith(_, _ string) error {
+func defaultNativeOpenWith(_, _ string) error {
 	return fmt.Errorf("%w: OpenWith", ErrUnsupported)
 }

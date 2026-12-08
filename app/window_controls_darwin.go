@@ -1,9 +1,9 @@
-//go:build darwin && !ios
+//go:build !viva_host && darwin && !ios
 
 package app
 
-// controlsDrawnByViva is false on macOS: the system draws the traffic lights.
-const controlsDrawnByViva = false
+// platformDrawsWindowControls is false on macOS: the system draws the traffic lights.
+func platformDrawsWindowControls() bool { return false }
 
 // platformTitlebarInsets is how much of a WindowCustomTitlebar's strip the
 // window buttons cover while they show: leading at the start of the strip,

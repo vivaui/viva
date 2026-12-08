@@ -1,9 +1,9 @@
-//go:build js && wasm
+//go:build !viva_host && js && wasm
 
 package app
 
 import webplatform "github.com/vivaui/viva/internal/platform/web"
 
-func nativeSetClipboardHTML(html, alt string) error {
+func defaultNativeSetClipboardHTML(html, alt string) error {
 	return webSystemError("write clipboard html", webplatform.SetClipboardHTML(html, alt))
 }

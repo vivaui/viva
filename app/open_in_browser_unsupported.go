@@ -1,9 +1,9 @@
-//go:build !windows && !darwin && !linux
+//go:build !viva_host && !windows && (!darwin || ios) && (!linux || android)
 
 package app
 
 import "fmt"
 
-func nativeOpenInBrowser(string) error {
+func defaultNativeOpenInBrowser(string) error {
 	return fmt.Errorf("%w: OpenPathInBrowser", ErrUnsupported)
 }

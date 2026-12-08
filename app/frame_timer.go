@@ -148,7 +148,7 @@ func (frames *frameTimer) request(delay time.Duration, reason frametrace.Reason)
 	}
 	now := frames.now()
 	base := frames.last
-	if base.IsZero() {
+	if base.IsZero() || (!frames.painting && delay > 0) {
 		base = now
 	}
 	frames.arm(delay, base)

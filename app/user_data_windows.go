@@ -1,4 +1,4 @@
-//go:build windows
+//go:build !viva_host && windows
 
 package app
 
@@ -9,10 +9,10 @@ import (
 // capabilityUserDataProtection reports that ProtectUserData seals with DPAPI.
 const capabilityUserDataProtection = CapabilityUserDataProtection
 
-func nativeProtectUserData(data []byte) ([]byte, error) {
+func defaultNativeProtectUserData(data []byte) ([]byte, error) {
 	return windowsplatform.ProtectUserData(data)
 }
 
-func nativeUnprotectUserData(sealed []byte) ([]byte, error) {
+func defaultNativeUnprotectUserData(sealed []byte) ([]byte, error) {
 	return windowsplatform.UnprotectUserData(sealed)
 }

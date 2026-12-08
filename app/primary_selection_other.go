@@ -1,6 +1,6 @@
-//go:build !linux || android
+//go:build !viva_host && (!linux || android)
 
 package app
 
-func nativeSetPrimarySelection(string) error  { return ErrUnsupported }
-func nativePrimarySelection() (string, error) { return "", ErrUnsupported }
+func defaultNativeSetPrimarySelection(string) error  { return ErrUnsupported }
+func defaultNativePrimarySelection() (string, error) { return "", ErrUnsupported }

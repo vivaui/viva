@@ -1,4 +1,4 @@
-//go:build darwin && !ios
+//go:build !viva_host && darwin && !ios
 
 package app
 
@@ -7,7 +7,7 @@ import (
 	darwinplatform "github.com/vivaui/viva/internal/platform/darwin"
 )
 
-func nativeShowNotification(notification Notification, events NotificationEvents) (func(), error) {
+func defaultNativeShowNotification(notification Notification, events NotificationEvents) (func(), error) {
 	failed := func(err error) {
 		err = darwinNotificationError(err)
 		if events.OnError != nil {

@@ -1,7 +1,7 @@
-//go:build (!darwin && !windows) || ios
+//go:build !viva_host && ((!darwin && !windows) || ios)
 
 package app
 
-func nativeShowNotification(Notification, NotificationEvents) (func(), error) {
+func defaultNativeShowNotification(Notification, NotificationEvents) (func(), error) {
 	return nil, ErrUnsupported
 }

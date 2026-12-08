@@ -1,4 +1,4 @@
-//go:build !(js && wasm)
+//go:build !(js && wasm) || viva_host
 
 package app
 

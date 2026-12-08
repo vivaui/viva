@@ -1,5 +1,7 @@
 package app
 
+import "github.com/vivaui/viva/internal/hostbridge"
+
 // Capability names a platform integration an application may use. Capabilities
 // are static for a build target; a runtime permission may still refuse an
 // individual call.
@@ -92,7 +94,15 @@ func (capabilities Capabilities) Has(capability Capability) bool {
 }
 
 // SystemCapabilities reports the integrations this build target provides.
-func SystemCapabilities() Capabilities { return nativeCapabilities() }
+func SystemCapabilities() Capabilities {
+	if b := hostbridge.Selected(); b != nil {
+		if f := b.Services().Capabilities; f != nil {
+			return Capabilities(f())
+		}
+		return 0
+	}
+	return nativeCapabilities()
+}
 
 // Supports reports whether this build target provides capability.
 func Supports(capability Capability) bool { return SystemCapabilities().Has(capability) }

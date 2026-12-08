@@ -1,4 +1,4 @@
-//go:build windows
+//go:build !viva_host && windows
 
 package app
 
@@ -9,7 +9,7 @@ import (
 	windowsplatform "github.com/vivaui/viva/internal/platform/windows"
 )
 
-func nativeRegisterGlobalShortcut(s GlobalShortcut, pressed func()) (func(), error) {
+func defaultNativeRegisterGlobalShortcut(s GlobalShortcut, pressed func()) (func(), error) {
 	var modifiers uint32
 	if s.Modifiers&gfx.ModifierAlt != 0 {
 		modifiers |= 1

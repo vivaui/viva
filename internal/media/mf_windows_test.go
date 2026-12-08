@@ -1,4 +1,4 @@
-//go:build windows && (amd64 || arm64)
+//go:build !viva_host && windows && (amd64 || arm64)
 
 package media
 

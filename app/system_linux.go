@@ -1,4 +1,4 @@
-//go:build linux && !android
+//go:build !viva_host && linux && !android
 
 package app
 
@@ -13,67 +13,67 @@ import (
 
 // nativeReduceMotion is the desktop's preference for less animation: the settings portal,
 // the XSETTINGS manager, or KDE's animation speed, whichever the desktop has.
-func nativeReduceMotion() bool { return linuxplatform.ReduceMotion() }
+func defaultNativeReduceMotion() bool { return linuxplatform.ReduceMotion() }
 
 // nativeTextEngine is the platform's text engine; nil keeps the reference metrics.
-func nativeTextEngine() gfx.TextEngine { return linuxplatform.TextEngine() }
+func defaultNativeTextEngine() gfx.TextEngine { return linuxplatform.TextEngine() }
 
-func nativePreferredLanguages() []string { return languagesFromEnvironment(os.Getenv) }
+func defaultNativePreferredLanguages() []string { return languagesFromEnvironment(os.Getenv) }
 
-func nativeClipboardText() (string, error) {
+func defaultNativeClipboardText() (string, error) {
 	value, err := linuxplatform.ClipboardText()
 	return value, linuxSystemError(err)
 }
 
-func nativeOnClipboardChange(notify func()) error {
+func defaultNativeOnClipboardChange(notify func()) error {
 	return linuxSystemError(linuxplatform.OnClipboardChange(notify))
 }
 
-func nativeSetClipboardText(value string) error {
+func defaultNativeSetClipboardText(value string) error {
 	return linuxSystemError(linuxplatform.SetClipboardText(value))
 }
 
-func nativeHasClipboardImage() bool { return linuxplatform.HasClipboardImage() }
+func defaultNativeHasClipboardImage() bool { return linuxplatform.HasClipboardImage() }
 
-func nativeClipboardFiles() ([]string, error) {
+func defaultNativeClipboardFiles() ([]string, error) {
 	paths, err := linuxplatform.ClipboardFiles()
 	return paths, linuxSystemError(err)
 }
 
-func nativeSetClipboardFiles(paths []string) error {
+func defaultNativeSetClipboardFiles(paths []string) error {
 	return linuxSystemError(linuxplatform.SetClipboardFiles(paths))
 }
 
-// nativeSetClipboardFilePromises is absent: a file manager copies the paths the
+// defaultNativeSetClipboardFilePromises is absent: a file manager copies the paths the
 // clipboard names, so a promise that has no path yet cannot be pasted.
-func nativeSetClipboardFilePromises([]FilePromise, func()) error { return ErrUnsupported }
+func defaultNativeSetClipboardFilePromises([]FilePromise, func()) error { return ErrUnsupported }
 
-func nativeStartFileDrag(paths []string, allowed FileDragEffect) error {
+func defaultNativeStartFileDrag(paths []string, allowed FileDragEffect) error {
 	return linuxSystemError(linuxplatform.StartFileDrag(paths, allowed))
 }
 
-func nativeStartFilePromiseDrag(files []FilePromise) error {
+func defaultNativeStartFilePromiseDrag(files []FilePromise) error {
 	return linuxSystemError(linuxplatform.StartFilePromiseDrag(files))
 }
 
-func nativeClipboardImagePNG() ([]byte, error) {
+func defaultNativeClipboardImagePNG() ([]byte, error) {
 	png, err := linuxplatform.ClipboardImagePNG()
 	return png, linuxSystemError(err)
 }
 
-func nativeSetClipboardImage(png []byte) error {
+func defaultNativeSetClipboardImage(png []byte) error {
 	return linuxSystemError(linuxplatform.SetClipboardImage(png))
 }
 
-func nativeSetCursor(cursor Cursor) error {
+func defaultNativeSetCursor(cursor Cursor) error {
 	return linuxSystemError(linuxplatform.SetCursorShape(uint8(cursor)))
 }
 
-func nativeSetCursorImage(image *gfx.CursorImage) error {
+func defaultNativeSetCursorImage(image *gfx.CursorImage) error {
 	return linuxSystemError(linuxplatform.SetCursorImage(image))
 }
 
-func nativeOpenFiles(options OpenFileOptions) ([]string, error) {
+func defaultNativeOpenFiles(options OpenFileOptions) ([]string, error) {
 	filters := make([]linuxplatform.FileFilter, len(options.Filters))
 	for index, filter := range options.Filters {
 		filters[index] = linuxplatform.FileFilter{Name: filter.Name, Pattern: filter.Pattern}
@@ -87,7 +87,7 @@ func nativeOpenFiles(options OpenFileOptions) ([]string, error) {
 	return paths, linuxSystemError(err)
 }
 
-func nativeOpenDirectories(options OpenDirectoryOptions, multiple bool) ([]string, error) {
+func defaultNativeOpenDirectories(options OpenDirectoryOptions, multiple bool) ([]string, error) {
 	paths, canceled, err := linuxplatform.OpenDirectories(linuxplatform.OpenDirectoryOptions{Title: options.Title, InitialDirectory: options.InitialDirectory}, multiple)
 	if canceled {
 		return nil, ErrCanceled
@@ -95,7 +95,7 @@ func nativeOpenDirectories(options OpenDirectoryOptions, multiple bool) ([]strin
 	return paths, linuxSystemError(err)
 }
 
-func nativeSaveFile(options SaveFileOptions) (string, error) {
+func defaultNativeSaveFile(options SaveFileOptions) (string, error) {
 	filters := make([]linuxplatform.FileFilter, len(options.Filters))
 	for index, filter := range options.Filters {
 		filters[index] = linuxplatform.FileFilter{Name: filter.Name, Pattern: filter.Pattern}
@@ -110,7 +110,7 @@ func nativeSaveFile(options SaveFileOptions) (string, error) {
 	return path, linuxSystemError(err)
 }
 
-func nativeSaveFileWithCheckbox(options SaveFileOptions, checkbox SaveFileCheckbox) (SaveFileSelection, error) {
+func defaultNativeSaveFileWithCheckbox(options SaveFileOptions, checkbox SaveFileCheckbox) (SaveFileSelection, error) {
 	filters := make([]linuxplatform.FileFilter, len(options.Filters))
 	for index, filter := range options.Filters {
 		filters[index] = linuxplatform.FileFilter{Name: filter.Name, Pattern: filter.Pattern}
@@ -128,27 +128,27 @@ func nativeSaveFileWithCheckbox(options SaveFileOptions, checkbox SaveFileCheckb
 	return SaveFileSelection{Path: path, Checked: checked}, nil
 }
 
-func nativeOpenURL(target string) error {
+func defaultNativeOpenURL(target string) error {
 	return linuxSystemError(linuxplatform.OpenURL(target))
 }
 
-func nativeRevealPath(path string) error {
+func defaultNativeRevealPath(path string) error {
 	return linuxSystemError(linuxplatform.RevealPath(path))
 }
 
-func nativeOpenWith(executable, path string) error {
+func defaultNativeOpenWith(executable, path string) error {
 	return linuxSystemError(linuxplatform.OpenWith(executable, path))
 }
 
-func nativeOpenInBrowser(path string) error {
+func defaultNativeOpenInBrowser(path string) error {
 	return linuxSystemError(linuxplatform.OpenInBrowser(path))
 }
 
-func nativePlaySystemSound(sound SystemSound) error {
+func defaultNativePlaySystemSound(sound SystemSound) error {
 	return linuxSystemError(linuxplatform.PlaySystemSound(uint8(sound)))
 }
 
-func nativeSendNotification(notification Notification) error {
+func defaultNativeSendNotification(notification Notification) error {
 	return linuxSystemError(linuxplatform.SendNotification(notification.Title, notification.Body))
 }
 
@@ -162,32 +162,32 @@ func linuxSystemError(err error) error {
 	return err
 }
 
-func nativeStoreSecret(service, account string, secret []byte) error {
+func defaultNativeStoreSecret(service, account string, secret []byte) error {
 	return secretError(linuxplatform.StoreSecret(service, account, secret))
 }
 
-func nativeLoadSecret(service, account string) ([]byte, error) {
+func defaultNativeLoadSecret(service, account string) ([]byte, error) {
 	secret, err := linuxplatform.LoadSecret(service, account)
 	return secret, secretError(err)
 }
 
-func nativeDeleteSecret(service, account string) error {
+func defaultNativeDeleteSecret(service, account string) error {
 	return secretError(linuxplatform.DeleteSecret(service, account))
 }
 
-func nativeEnableCrashDumps(string) (string, error) { return "", ErrUnsupported }
+func defaultNativeEnableCrashDumps(string) (string, error) { return "", ErrUnsupported }
 
-func nativeShowFatalError(title, message string) { linuxplatform.ShowFatalError(title, message) }
+func defaultNativeShowFatalError(title, message string) { linuxplatform.ShowFatalError(title, message) }
 
-func nativeMonospaceFamilies() []string { return linuxplatform.MonospaceFamilies() }
-func nativeFontFamilies() []string      { return linuxplatform.FontFamilies() }
+func defaultNativeMonospaceFamilies() []string { return linuxplatform.MonospaceFamilies() }
+func defaultNativeFontFamilies() []string      { return linuxplatform.FontFamilies() }
 
 // nativeFontWeights is empty: the linux engine follows a family but not the weights it
 // is drawn at.
-func nativeFontWeights(string) []int { return nil }
+func defaultNativeFontWeights(string) []int { return nil }
 
-func nativeAppearance() Appearance { return appearanceOf(linuxplatform.DarkAppearance()) }
+func defaultNativeAppearance() Appearance { return appearanceOf(linuxplatform.DarkAppearance()) }
 
-func nativeWatchAppearance() {} // the event loop listens while an observer is set (platform.DesktopWatched)
+func defaultNativeWatchAppearance() {} // the event loop listens while an observer is set (platform.DesktopWatched)
 
-func nativeSetAppearance(Appearance) {} // Viva draws the window buttons
+func defaultNativeSetAppearance(Appearance) {} // Viva draws the window buttons

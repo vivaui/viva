@@ -1,4 +1,4 @@
-//go:build js && wasm
+//go:build !viva_host && js && wasm
 
 package app
 
@@ -7,4 +7,4 @@ import (
 	webplatform "github.com/vivaui/viva/internal/platform/web"
 )
 
-func nativeLockKeys() gfx.LockKeys { return webplatform.LockKeys() }
+func defaultNativeLockKeys() gfx.LockKeys { return webplatform.LockKeys() }

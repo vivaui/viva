@@ -1,4 +1,4 @@
-//go:build !android
+//go:build !viva_host && !android
 
 package app
 
@@ -10,7 +10,7 @@ import (
 	linuxplatform "github.com/vivaui/viva/internal/platform/linux"
 )
 
-func nativeRegisterGlobalShortcut(s GlobalShortcut, pressed func()) (func(), error) {
+func defaultNativeRegisterGlobalShortcut(s GlobalShortcut, pressed func()) (func(), error) {
 	// An XWayland grab does not reach native Wayland clients.
 	if os.Getenv("DISPLAY") == "" || strings.EqualFold(os.Getenv("XDG_SESSION_TYPE"), "wayland") {
 		return nil, ErrUnsupported

@@ -1,4 +1,4 @@
-//go:build darwin && cgo && (amd64 || arm64)
+//go:build !viva_host && darwin && cgo && (amd64 || arm64)
 
 package media
 

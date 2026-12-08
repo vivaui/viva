@@ -2,4 +2,10 @@
 
 package app
 
-func setReopenHandler(*Config, *Window) {}
+import "github.com/vivaui/viva/internal/hostbridge"
+
+func setReopenHandler(config *Config, window *Window) {
+	if hostbridge.Selected() != nil {
+		config.onReopen = window.Show
+	}
+}

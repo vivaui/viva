@@ -1,4 +1,4 @@
-//go:build windows
+//go:build !viva_host && windows
 
 package app
 
@@ -9,9 +9,9 @@ import (
 	windowsplatform "github.com/vivaui/viva/internal/platform/windows"
 )
 
-func nativeElevated() bool { return windowsplatform.Elevated() }
+func defaultNativeElevated() bool { return windowsplatform.Elevated() }
 
-func nativeStartElevated(executable string, args []string) error {
+func defaultNativeStartElevated(executable string, args []string) error {
 	err := windowsplatform.StartElevated(executable, args)
 	if errors.Is(err, windowsplatform.ErrElevationDeclined) {
 		return fmt.Errorf("%w", ErrElevationDeclined)

@@ -1,4 +1,4 @@
-//go:build !linux || android
+//go:build !viva_host && (!linux || android)
 
 package app
 
@@ -9,4 +9,4 @@ import (
 
 // watchDesktopSettings has nothing to watch here: these targets read the fonts and the
 // motion preference when the window opens.
-func watchDesktopSettings(*gfx.Canvas, *platform.Waker) (stop func()) { return func() {} }
+func defaultWatchDesktopSettings(*gfx.Canvas, *platform.Waker) (stop func()) { return func() {} }

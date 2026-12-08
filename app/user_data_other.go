@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build viva_host || !windows
 
 package app
 
@@ -6,6 +6,6 @@ package app
 // bound to the signed-in user; the secret store is the only place for keys.
 const capabilityUserDataProtection Capability = 0
 
-func nativeProtectUserData([]byte) ([]byte, error) { return nil, ErrUnsupported }
+func defaultNativeProtectUserData([]byte) ([]byte, error) { return nil, ErrUnsupported }
 
-func nativeUnprotectUserData([]byte) ([]byte, error) { return nil, ErrUnsupported }
+func defaultNativeUnprotectUserData([]byte) ([]byte, error) { return nil, ErrUnsupported }

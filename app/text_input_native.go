@@ -1,4 +1,4 @@
-//go:build darwin || windows || android
+//go:build !viva_host && (darwin || windows || android)
 
 package app
 

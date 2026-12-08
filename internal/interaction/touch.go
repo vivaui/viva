@@ -244,13 +244,20 @@ func (t *Touch) StopFling() { t.flinging = false }
 // its tap timeout passed, its secondary press once it was held long enough, and
 // the next step of a fling.
 func (t *Touch) Advance(now time.Duration) TouchStep {
+	elapsed := max(now-t.down, 0)
 	switch {
-	case t.phase == touchPending && t.pressDue && now-t.down >= TouchTapTimeout:
-		return t.press(now)
-	case t.phase == touchPressed && t.longPressDue && now-t.down >= TouchLongPress:
-		// Held still: the press becomes a secondary press, as a right click.
-		t.longPressDue, t.phase = false, touchLong
-		return TouchStep{Cancel: true, Secondary: true, X: t.lastX, Y: t.lastY, Clicks: 1}
+	case t.phase == touchPending && t.pressDue:
+		if elapsed >= TouchTapTimeout {
+			return t.press(now)
+		}
+		return TouchStep{Wake: true, WakeAfter: TouchTapTimeout - elapsed}
+	case t.phase == touchPressed && t.longPressDue:
+		if elapsed >= TouchLongPress {
+			// Held still: the press becomes a secondary press, as a right click.
+			t.longPressDue, t.phase = false, touchLong
+			return TouchStep{Cancel: true, Secondary: true, X: t.lastX, Y: t.lastY, Clicks: 1}
+		}
+		return TouchStep{Wake: true, WakeAfter: TouchLongPress - elapsed}
 	case t.flinging:
 		return t.fling(now)
 	}

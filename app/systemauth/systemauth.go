@@ -43,10 +43,19 @@ const (
 	// VerificationDevicePassword is the device-owner password, on a Mac without
 	// Touch ID.
 	VerificationDevicePassword
+	// VerificationBiometric is a platform biometric check (such as face or
+	// fingerprint) provided by an external host, with any device credential
+	// fallback the platform offers.
+	VerificationBiometric
 )
 
 // Method checks the system's authentication configuration without opening a prompt.
-func Method() VerificationMethod { return nativeMethod() }
+func Method() VerificationMethod {
+	if p := selectedProvider(); p != nil {
+		return p.Method()
+	}
+	return nativeMethod()
+}
 
 var prompt = make(chan struct{}, 1)
 
@@ -68,7 +77,12 @@ func Verify(ctx context.Context, reason string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	err := nativeVerify(ctx, reason)
+	var err error
+	if p := selectedProvider(); p != nil {
+		err = p.Verify(ctx, reason)
+	} else {
+		err = nativeVerify(ctx, reason)
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

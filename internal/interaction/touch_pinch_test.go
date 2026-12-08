@@ -103,3 +103,34 @@ func TestCancelEndsAPinch(t *testing.T) {
 		t.Fatalf("cancel of a pinch: %+v active=%v", step, touch.Active())
 	}
 }
+
+// An intervening repaint before the tap or long-press deadline keeps the
+// remaining wake-up scheduled so neither timer is silently dropped.
+func TestEarlyAdvanceKeepsPendingPressAndLongPressTimersAlive(t *testing.T) {
+	var touch Touch
+	downAt := 500 * time.Millisecond
+	first := touch.Down(1, 40, 40, downAt, false)
+	if !first.Wake || first.WakeAfter != TouchTapTimeout {
+		t.Fatalf("Down = %+v, want wake after %v", first, TouchTapTimeout)
+	}
+
+	early := touch.Advance(downAt + 25*time.Millisecond)
+	if early.Press || !early.Wake || early.WakeAfter != TouchTapTimeout-25*time.Millisecond {
+		t.Fatalf("early pending Advance = %+v, want remaining wake %v", early, TouchTapTimeout-25*time.Millisecond)
+	}
+
+	pressed := touch.Advance(downAt + TouchTapTimeout)
+	if !pressed.Press || !pressed.Wake || pressed.WakeAfter != TouchLongPress-TouchTapTimeout {
+		t.Fatalf("press Advance = %+v, want Press + wake %v", pressed, TouchLongPress-TouchTapTimeout)
+	}
+
+	mid := touch.Advance(downAt + TouchTapTimeout + 8*time.Millisecond)
+	if mid.Secondary || !mid.Wake || mid.WakeAfter != TouchLongPress-TouchTapTimeout-8*time.Millisecond {
+		t.Fatalf("mid-hold Advance = %+v, want remaining long-press wake %v", mid, TouchLongPress-TouchTapTimeout-8*time.Millisecond)
+	}
+
+	long := touch.Advance(downAt + TouchLongPress)
+	if !long.Cancel || !long.Secondary {
+		t.Fatalf("long-press Advance = %+v, want Cancel + Secondary", long)
+	}
+}

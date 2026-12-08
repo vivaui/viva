@@ -1,4 +1,4 @@
-//go:build darwin && !ios && cgo
+//go:build !viva_host && darwin && !ios && cgo
 
 package systemauth
 

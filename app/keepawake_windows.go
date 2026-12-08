@@ -1,4 +1,4 @@
-//go:build windows
+//go:build !viva_host && windows
 
 package app
 
@@ -9,7 +9,7 @@ import (
 	windowsplatform "github.com/vivaui/viva/internal/platform/windows"
 )
 
-func nativePreventSleep(reason string) (func(), error) {
+func defaultNativePreventSleep(reason string) (func(), error) {
 	release, err := windowsplatform.PreventSleep(reason)
 	if errors.Is(err, windowsplatform.ErrSleepUnavailable) {
 		return nil, fmt.Errorf("%w: %v", ErrSleepPreventionUnavailable, err)

@@ -1,7 +1,7 @@
-//go:build js && wasm
+//go:build !viva_host && js && wasm
 
 package app
 
 // nativePreventSleep has no page API to ask: a page cannot keep the machine
 // awake.
-func nativePreventSleep(string) (func(), error) { return nil, ErrSleepPreventionUnavailable }
+func defaultNativePreventSleep(string) (func(), error) { return nil, ErrSleepPreventionUnavailable }

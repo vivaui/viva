@@ -1,5 +1,5 @@
-//go:build ios || linux || windows
+//go:build !viva_host && (!darwin || ios)
 
 package app
 
-func checkNativeApplicationThread() error { return nil }
+func defaultCheckNativeApplicationThread() error { return nil }

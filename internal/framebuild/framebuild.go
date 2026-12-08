@@ -371,7 +371,7 @@ func (builder *Builder) appendImage(image gfx.Image) {
 		// A shared texture has no pixels in Go to cut: the renderer scissors
 		// the whole texture to the clip instead. A platform without shared
 		// textures drops it rather than paint a picture it cannot read.
-		if !platform.NativeTextures {
+		if !platform.NativeTexturesEnabled() {
 			return
 		}
 		if image.HasClip {

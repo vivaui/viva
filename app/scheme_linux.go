@@ -1,10 +1,10 @@
-//go:build linux && !android
+//go:build !viva_host && linux && !android
 
 package app
 
 import linuxplatform "github.com/vivaui/viva/internal/platform/linux"
 
-func nativeSchemeHandlerAvailable(scheme string) (bool, error) {
+func defaultNativeSchemeHandlerAvailable(scheme string) (bool, error) {
 	available, err := linuxplatform.SchemeHandlerAvailable(scheme)
 	return available, linuxSystemError(err)
 }

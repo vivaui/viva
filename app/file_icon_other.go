@@ -1,5 +1,5 @@
-//go:build !darwin && !windows
+//go:build !viva_host && !darwin && !windows
 
 package app
 
-func nativeFileIcon(string, int) ([]byte, error) { return nil, ErrUnsupported }
+func defaultNativeFileIcon(string, int) ([]byte, error) { return nil, ErrUnsupported }

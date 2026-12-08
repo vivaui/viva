@@ -1,11 +1,13 @@
+//go:build !viva_host && windows
+
 package app
 
 import windowsplatform "github.com/vivaui/viva/internal/platform/windows"
 
-func nativeSetRectangularClipboardText(value string) error {
+func defaultNativeSetRectangularClipboardText(value string) error {
 	return windowsplatform.SetClipboardRectangularText(value)
 }
 
-func nativeClipboardTextWithFormat() (string, bool, error) {
+func defaultNativeClipboardTextWithFormat() (string, bool, error) {
 	return windowsplatform.ClipboardTextWithFormat()
 }

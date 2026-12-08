@@ -1,5 +1,7 @@
-//go:build !windows && !linux && !darwin
+//go:build !viva_host && !windows && !linux && !darwin
 
 package app
 
-func nativeRegisterGlobalShortcut(GlobalShortcut, func()) (func(), error) { return nil, ErrUnsupported }
+func defaultNativeRegisterGlobalShortcut(GlobalShortcut, func()) (func(), error) {
+	return nil, ErrUnsupported
+}

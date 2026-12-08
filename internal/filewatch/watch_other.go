@@ -1,4 +1,4 @@
-//go:build (!linux || android) && (!darwin || ios) && !windows
+//go:build ((!linux || android) && (!darwin || ios || viva_host) && (!windows || viva_host)) || (darwin && !ios && !cgo && !viva_host)
 
 package filewatch
 

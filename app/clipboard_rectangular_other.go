@@ -1,12 +1,12 @@
-//go:build !windows
+//go:build !viva_host && !windows
 
 package app
 
-func nativeSetRectangularClipboardText(value string) error {
+func defaultNativeSetRectangularClipboardText(value string) error {
 	return nativeSetClipboardText(value)
 }
 
-func nativeClipboardTextWithFormat() (string, bool, error) {
+func defaultNativeClipboardTextWithFormat() (string, bool, error) {
 	value, err := nativeClipboardText()
 	return value, false, err
 }

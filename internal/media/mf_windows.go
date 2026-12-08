@@ -1,4 +1,4 @@
-//go:build windows && (amd64 || arm64)
+//go:build !viva_host && windows && (amd64 || arm64)
 
 package media
 
@@ -332,8 +332,8 @@ type frameSlot struct {
 	width, height int
 }
 
-// Open opens a video with Media Foundation.
-func Open(s Source) (Engine, error) {
+// defaultOpen opens a video with Media Foundation.
+func defaultOpen(s Source) (Engine, error) {
 	if err := loadMediaFoundation(); err != nil {
 		return nil, err
 	}
