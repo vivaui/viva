@@ -973,8 +973,11 @@ type Canvas struct {
 	tree           *Tree
 	iconCache      *iconCache
 	iconPaintCache *iconPaintCache
-	pixelScale     float32 // survives Reset; zero is referenceScale
-	focusVisible   bool
+	// iconBitmapCache keeps turned, mirrored and clipped bitmap icons; see
+	// icon_bitmap.go.
+	iconBitmapCache *iconBitmapCache
+	pixelScale      float32 // survives Reset; zero is referenceScale
+	focusVisible    bool
 	// motion survives Reset: transitions span many paint passes.
 	motion motionState
 }

@@ -40,6 +40,11 @@ type Icon struct {
 	// instead of vector Commands and Layers. Prefer vector SVG icons whenever
 	// possible; Bitmap is for raster-only artwork (such as PNG icons with soft
 	// multi-color blurs). The tint contributes only its alpha.
+	//
+	// DrawIconTransformed moves a bitmap exactly as it moves a glyph: the same
+	// scale, mirroring, rotation and anchor, and the same reveal, box and
+	// view-box clips. A bitmap has no contours, so IconTransform.Parts leave it
+	// whole.
 	Bitmap *Bitmap
 }
 
@@ -348,6 +353,28 @@ func (transform IconTransform) scaleY() float32 {
 	return transform.ScaleY
 }
 
+// placement is where the transform puts an icon laid out in target: scaled and
+// turned about its anchor, then translated and offset. Glyphs and bitmaps are
+// both painted through it, so a raster icon cannot drift from a vector one.
+func (transform IconTransform) placement(icon Icon, target Rect) (iconPlacement, iconUnits) {
+	scale := transform.Scale
+	if scale == 0 {
+		scale = 1
+	}
+	units := iconUnitsAt(icon, target)
+	center := Point{X: target.Width * 0.5, Y: target.Height * 0.5}
+	if transform.Anchor != nil {
+		center = units.point(*transform.Anchor)
+	}
+	offset := Point{
+		X: transform.Translate.X*units.x + transform.Offset.X,
+		Y: transform.Translate.Y*units.y + transform.Offset.Y,
+	}
+	place := iconPlacementAtSize(center, offset, transform.Rotate, scale, scale*transform.scaleY())
+	place.origin = Point{X: target.X, Y: target.Y}
+	return place, units
+}
+
 // partsMove reports whether any listed contour moves on its own.
 func (transform IconTransform) partsMove() bool {
 	for _, part := range transform.Parts {
@@ -383,11 +410,6 @@ func (canvas *Canvas) DrawIcon(icon Icon, bounds Rect, tint Color) {
 	canvas.drawIconCached(icon, target.Width, Point{X: target.X, Y: target.Y}, tint)
 }
 
-func (canvas *Canvas) drawIconBitmap(bitmap Bitmap, target Rect, tint Color) {
-	source := Rect{Width: float32(bitmap.Width), Height: float32(bitmap.Height)}
-	canvas.DrawBitmapShaded(bitmap, source, target, 0, 1-tint.Alpha)
-}
-
 // DrawIconTransformed paints an icon like DrawIcon, moved by transform: scaled
 // and turned about the center of its box, then offset. Vector geometry uses
 // cached tessellation; bitmap icons are resampled into the transformed bounds
@@ -416,53 +438,14 @@ func (canvas *Canvas) DrawIconTransformed(icon Icon, bounds Rect, tint Color, tr
 		defer canvas.Unclip()
 	}
 	if icon.hasBitmap() {
-		scale := transform.Scale
-		if scale == 0 {
-			scale = 1
-		}
-		scaleY := scale * transform.scaleY()
-		if transform.Rotate != 0 || scale <= 0 || scaleY <= 0 ||
-			transform.Anchor != nil && (scale != 1 || scaleY != 1) || transform.Clip != nil {
-			canvas.drawIconBitmapTransformed(icon, target, tint, transform, scale, scaleY)
-			return
-		}
-		units := iconUnitsAt(icon, target)
-		dx := transform.Translate.X*units.x + transform.Offset.X
-		dy := transform.Translate.Y*units.y + transform.Offset.Y
-		w := target.Width * scale
-		h := target.Height * scaleY
-		moved := Rect{
-			X:      target.X + (target.Width-w)*0.5 + dx,
-			Y:      target.Y + (target.Height-h)*0.5 + dy,
-			Width:  w,
-			Height: h,
-		}
-		canvas.drawIconBitmap(*icon.Bitmap, moved, tint)
+		canvas.drawIconBitmapTransformed(icon, target, tint, transform)
 		return
 	}
 	if !transform.geometry() {
 		canvas.drawIconClipped(icon, target, tint, transform)
 		return
 	}
-	scale := transform.Scale
-	if scale == 0 {
-		scale = 1
-	}
-	if transform.ScaleY == 0 {
-		// ScaleY is a stretch on top of Scale; zero does not switch it off.
-		transform.ScaleY = 1
-	}
-	units := iconUnitsAt(icon, target)
-	center := Point{X: target.Width * 0.5, Y: target.Height * 0.5}
-	if transform.Anchor != nil {
-		center = units.point(*transform.Anchor)
-	}
-	offset := Point{
-		X: transform.Translate.X*units.x + transform.Offset.X,
-		Y: transform.Translate.Y*units.y + transform.Offset.Y,
-	}
-	place := iconPlacementAtSize(center, offset, transform.Rotate, scale, scale*transform.scaleY())
-	place.origin = Point{X: target.X, Y: target.Y}
+	place, units := transform.placement(icon, target)
 	var clip *iconClipShape
 	if transform.Clip != nil {
 		shape := iconClipShapeAt(*transform.Clip, units, place)
