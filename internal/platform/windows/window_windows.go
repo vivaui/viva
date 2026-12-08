@@ -28,6 +28,8 @@ const (
 	wmSetFocus         = 7
 	wmPaint            = 15
 	wmClose            = 16
+	wmQueryEndSession  = 0x0011 // WM_QUERYENDSESSION
+	wmEndSession       = 0x0016 // WM_ENDSESSION
 	wmErase            = 20
 	wmSetCursor        = 32
 	wmGetObject        = 61
@@ -213,6 +215,10 @@ type windowsApplication struct {
 	posts      []func()
 	postWake   atomic.Bool
 	wakeWindow atomic.Uintptr
+	// inGetMessage is true while RunApplication is blocked inside GetMessageW.
+	// A synchronous cross-process WM_CLOSE or WM_ENDSESSION destroys the last
+	// window before GetMessageW returns, so only then must PostQuitMessage wake it.
+	inGetMessage bool
 }
 
 type nativeWindow struct {
@@ -301,7 +307,9 @@ func RunApplication(start platform.ApplicationStart) error {
 	}
 	var event message
 	for application.windows > 0 {
+		application.inGetMessage = true
 		received, _, messageErr := getMessage.Call(uintptr(unsafe.Pointer(&event)), 0, 0, 0)
+		application.inGetMessage = false
 		if int32(received) == -1 {
 			application.closeAll()
 			return fmt.Errorf("windows: event loop: %w", messageErr)
@@ -633,6 +641,17 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 			state.config.OnCloseRequest(func() { postMessage.Call(window, wmAllowClose, 0, 0) })
 		} else {
 			destroyWindow.Call(window)
+		}
+		return 0
+	case wmQueryEndSession:
+		// Accept OS shutdown and Restart Manager close queries without closing yet;
+		// the actual decision arrives in WM_ENDSESSION.
+		return 1
+	case wmEndSession:
+		if first != 0 && state.application != nil {
+			// The session or installer is closing the application: bypass
+			// OnCloseRequest (such as close-to-tray) and tear down like Quit.
+			state.application.closeAll()
 		}
 		return 0
 	case wmErase:
@@ -1461,6 +1480,9 @@ func (state *windowState) destroyed(window uintptr) {
 	defer func() {
 		release()
 		active.CompareAndSwap(state, nil)
+		if state.application != nil && state.application.inGetMessage && state.application.windows == 0 {
+			postQuitMessage.Call(0)
+		}
 	}()
 	state.stopCaretTimer()
 	state.closeBackdropPower()

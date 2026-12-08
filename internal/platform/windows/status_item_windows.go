@@ -138,6 +138,7 @@ const panelDismissWindow = 350 * time.Millisecond
 // statusState is what the application keeps for its status items: one hidden
 // window that receives their messages.
 type statusState struct {
+	application    *windowsApplication
 	class          *uint16
 	window         uintptr
 	taskbarCreated uint32
@@ -209,7 +210,7 @@ func (application *windowsApplication) ensureStatusWindow() error {
 	created, _ := syscall.UTF16PtrFromString("TaskbarCreated")
 	message, _, _ := registerWindowMessage.Call(uintptr(unsafe.Pointer(created)))
 	// ID 1 belongs to the notification of SendNotification.
-	application.status = &statusState{class: name, window: window, taskbarCreated: uint32(message), nextID: 2, items: make(map[uint32]*statusItem)}
+	application.status = &statusState{application: application, class: name, window: window, taskbarCreated: uint32(message), nextID: 2, items: make(map[uint32]*statusItem)}
 	statusStates.Store(window, application.status)
 	statusWindowHandle.Store(window)
 	return nil
@@ -405,6 +406,13 @@ func statusProc(window, kind, first, second uintptr) (result uintptr) {
 	}
 	status := value.(*statusState)
 	switch {
+	case kind == wmQueryEndSession:
+		return 1
+	case kind == wmEndSession:
+		if first != 0 && status.application != nil {
+			status.application.closeAll()
+		}
+		return 0
 	case kind == wmStatusNotify:
 		status.notified(window, first, second)
 		return 0
