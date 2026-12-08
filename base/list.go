@@ -95,7 +95,8 @@ type listInternals struct {
 	submitted    bool
 	submittedRow int32
 	submittedAt  uint32
-	First, Last  int // the rows the last paint showed, last below first when none
+	entered      bool // the submission is Enter's, which the runtime delivers as a click on the row
+	First, Last  int  // the rows the last paint showed, last below first when none
 	laidOut      bool
 	Scroll       *ScrollState
 	pending      listScroll // where the application asked to scroll
@@ -200,7 +201,9 @@ func (s *ListState) Chosen(row int) bool {
 func (s *ListState) Changed() bool { return s.list.changed }
 
 // Submitted reports the row Enter or a double click submitted, and whether this
-// paint delivered one.
+// paint delivered one. Both are delivered as a click on the row, so the paint that
+// reports them is that click's event pass, where Ctx.After runs a handler that
+// changes the list outside the paint.
 func (s *ListState) Submitted() (int, bool) {
 	return int(s.list.submittedRow) - 1, s.list.submitted
 }
@@ -796,7 +799,7 @@ func List(c C, state *ListState, n int, row func(ListRow)) Box {
 		in.changed = false
 	}
 	if in.submittedAt != p.epoch {
-		in.submitted = false
+		in.submitted, in.entered = false, false
 	}
 	if in.paint == nil {
 		in.paint, in.over, in.block = in.draw, in.drawOver, blockBehind // made once: a method value made in each paint allocates
@@ -1045,8 +1048,12 @@ func (in *listInternals) declareRow(c C, s *ListState, i int, Box Box, row func(
 	id := in.rows.At(key)
 	label := s.rowName(i)
 	if canvas := c.f.Surface; canvas != nil && !id.IsZero() && canvas.Clicked(id) {
-		info, _ := canvas.ClickInfo()
-		s.clickRow(c.page, i, info)
+		if in.entered && int(in.submittedRow) == i+1 {
+			in.entered = false // Enter's click: the row is submitted, the choice stays
+		} else {
+			info, _ := canvas.ClickInfo()
+			s.clickRow(c.page, i, info)
+		}
 	}
 	options := gfx.HitOptions{Role: gfx.RoleOption, Selected: s.Chosen(i)}
 	if in.n > 0 {
@@ -1112,8 +1119,13 @@ func (p *Page) ListKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		}
 		n := s.list.n
 		if event.Key == gfx.KeyEnter && event.Modifiers == 0 {
+			// Enter is a click on the row, as on a focused button: the runtime
+			// paints its event pass next, the paint that reports Submitted, so a
+			// handler deferred with Ctx.After runs. A host that runs no event pass
+			// reports it in the next paint all the same.
 			s.submit(row, p.epoch+1)
-			return gfx.EventResult{Handled: true, Repaint: true}, true
+			s.list.entered = true
+			return gfx.EventResult{Handled: true, Repaint: true, Activate: event.Target}, true
 		}
 		if event.Key == gfx.KeySpace {
 			if s.Selection == nil {
