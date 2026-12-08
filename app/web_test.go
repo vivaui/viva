@@ -189,6 +189,114 @@ func TestNavigationDecisionsReachThePlatform(t *testing.T) {
 	}
 }
 
+func TestDownloadDestinationAndCookiesReachThePlatform(t *testing.T) {
+	var got platform.WebViewConfig
+	cookies := []platform.WebCookie{{
+		Name:     "session_id",
+		Value:    "sid-123",
+		Domain:   ".example.com",
+		Path:     "/",
+		Secure:   true,
+		HTTPOnly: true,
+		SameSite: WebCookieSameSiteLax,
+	}}
+	var page *testCookieWebView
+	host := &WebHost{native: &platform.WebHost{Open: func(config platform.WebViewConfig) (platform.WebView, error) {
+		got = config
+		page = &testCookieWebView{cookies: cookies}
+		return page, nil
+	}}}
+	view, err := host.Open(WebViewConfig{
+		URL: "https://example.com/",
+		DownloadDestination: func(url, suggested string) string {
+			return "/tmp/" + suggested
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DownloadDestination == nil || got.DownloadDestination("https://example.com/a", "report.pdf") != "/tmp/report.pdf" {
+		t.Fatal("DownloadDestination did not reach the platform")
+	}
+	var received []WebCookie
+	var receivedErr error
+	if err := view.Cookies("https://example.com/", func(items []WebCookie, err error) {
+		received = items
+		receivedErr = err
+	}); err != nil {
+		t.Fatalf("Cookies returned error: %v", err)
+	}
+	if receivedErr != nil || page.lastCookieURL != "https://example.com/" || len(received) != 1 ||
+		received[0].Name != "session_id" || received[0].Value != "sid-123" ||
+		!received[0].HTTPOnly || !received[0].Secure || received[0].SameSite != WebCookieSameSiteLax {
+		t.Fatalf("Cookies got %+v, %v for %q", received, receivedErr, page.lastCookieURL)
+	}
+
+	// Empty cookie store returns an empty slice and nil error, distinct from ErrUnsupported.
+	page.cookies = []platform.WebCookie{}
+	received = nil
+	if err := view.Cookies("", func(items []WebCookie, err error) {
+		received = items
+		receivedErr = err
+	}); err != nil {
+		t.Fatalf("empty store Cookies returned error: %v", err)
+	}
+	if receivedErr != nil || received == nil || len(received) != 0 {
+		t.Fatalf("empty store got %#v, %v; want empty non-nil slice and nil error", received, receivedErr)
+	}
+
+	// Unsupported platforms (Linux, headless, web) return ErrUnsupported without invoking done.
+	unsupported := &WebView{native: &testWebView{}}
+	called := false
+	err = unsupported.Cookies("https://example.com/", func([]WebCookie, error) {
+		called = true
+	})
+	if !errors.Is(err, ErrUnsupported) || called {
+		t.Fatalf("unsupported Cookies = %v (called=%v), want ErrUnsupported and no callback", err, called)
+	}
+
+	// Platform-reported ErrWebViewUnsupported wraps ErrUnsupported.
+	page.err = platform.ErrWebViewUnsupported
+	err = view.Cookies("https://example.com/", func([]WebCookie, error) {
+		called = true
+	})
+	if !errors.Is(err, ErrUnsupported) || called {
+		t.Fatalf("platform unsupported Cookies = %v (called=%v), want ErrUnsupported and no callback", err, called)
+	}
+	page.err = nil
+
+	// Invalid filter URL, nil callback, nil view, and closed view return an error without calling done.
+	if err := view.Cookies("not-a-url", func([]WebCookie, error) { called = true }); err == nil || called {
+		t.Fatalf("invalid URL Cookies = %v (called=%v), want error and no callback", err, called)
+	}
+	if err := view.Cookies("", nil); err == nil {
+		t.Fatal("nil callback Cookies = nil, want error")
+	}
+	if err := (*WebView)(nil).Cookies("", func([]WebCookie, error) { called = true }); err == nil || called {
+		t.Fatalf("nil view Cookies = %v (called=%v), want error and no callback", err, called)
+	}
+	view.Close()
+	if err := view.Cookies("", func([]WebCookie, error) { called = true }); err == nil || called {
+		t.Fatalf("closed view Cookies = %v (called=%v), want error and no callback", err, called)
+	}
+}
+
+type testCookieWebView struct {
+	testWebView
+	cookies       []platform.WebCookie
+	lastCookieURL string
+	err           error
+}
+
+func (view *testCookieWebView) Cookies(url string, done func([]platform.WebCookie, error)) error {
+	if view.err != nil {
+		return view.err
+	}
+	view.lastCookieURL = url
+	done(view.cookies, nil)
+	return nil
+}
+
 func TestNavigationDecisionsStayUnset(t *testing.T) {
 	var got platform.WebViewConfig
 	host := &WebHost{native: &platform.WebHost{Open: func(config platform.WebViewConfig) (platform.WebView, error) {
@@ -198,7 +306,7 @@ func TestNavigationDecisionsStayUnset(t *testing.T) {
 	if _, err := host.Open(WebViewConfig{}); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("err = %v", err)
 	}
-	if got.Navigate != nil || got.NewWindow != nil || got.Download != nil || got.BridgeMainFrameOnly {
+	if got.Navigate != nil || got.NewWindow != nil || got.Download != nil || got.DownloadDestination != nil || got.BridgeMainFrameOnly {
 		t.Fatalf("unset decisions reached the platform as %+v", got)
 	}
 }
