@@ -2324,6 +2324,15 @@ static int viva_navigation_command(SEL selector) {
             event.isARepeat ? 1 : 0, NULL, 0);
         return YES;
     }
+    // A focused native subview (such as a WKWebView) takes the editing shortcuts
+    // itself; _textInputEnabled can still be set by a text field that lost the
+    // keyboard to it, and the edit branches below must not answer in its place.
+    // Control+Tab was claimed above, before the window could take it.
+    NSResponder *first = self.window.firstResponder;
+    if (first != nil && first != self &&
+        [first isKindOfClass:[NSView class]] && [(NSView *)first isDescendantOf:self]) {
+        return [super performKeyEquivalent:event];
+    }
     if (_textInputEnabled && _textTerminal && modifiers == NSEventModifierFlagCommand) {
         // A terminal has no selection to edit yet; only paste is meant here.
         if ([characters isEqualToString:@"v"] || [characters isEqualToString:@"V"]) {
