@@ -207,7 +207,7 @@ func hasIconRow(m *MenuItems) bool {
 	return false
 }
 
-func hasIcon(icon gfx.Icon) bool { return len(icon.Commands) > 0 || len(icon.Layers) > 0 }
+func hasIcon(icon gfx.Icon) bool { return icon.HasContent() }
 
 // menuItemRow is row i as the components paint it. Its Keys are the MenuItems'
 // scratch, good until the next row. inset, which hasIconRow gives, makes a row

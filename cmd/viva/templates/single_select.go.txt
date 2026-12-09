@@ -10,7 +10,7 @@ import (
 
 // singleSelectIcon reports whether an icon has anything to paint.
 func singleSelectIcon(icon gfx.Icon) bool {
-	return len(icon.Commands) > 0 || len(icon.Layers) > 0
+	return icon.HasContent()
 }
 
 // singleSelectDetailGap is the space between an option's label and its detail.

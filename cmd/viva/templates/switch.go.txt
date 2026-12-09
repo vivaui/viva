@@ -385,7 +385,7 @@ func (switchControl Switch) paintThumbMark(canvas *gfx.Canvas, thumb gfx.Rect, p
 	if switchControl.checked {
 		icon = switchControl.checkedIcon
 	}
-	hasIcon := len(icon.Commands) > 0 || len(icon.Layers) > 0
+	hasIcon := icon.HasContent()
 	if !hasIcon && !switchControl.loading {
 		return
 	}

@@ -46,7 +46,7 @@ func paintTabs(f *Frame, n *Node) {
 				ID: t.GetScope().At(index), Label: label, Icon: glyph,
 				// An icon-only strip still needs a glyph to paint; a zero one
 				// leaves the tab text-only, as TabIconOnly documents.
-				IconOnly: iconOnly && (len(glyph.Commands) > 0 || len(glyph.Layers) > 0),
+				IconOnly: iconOnly && glyph.HasContent(),
 			})
 		}
 		selected := gfx.ID{}

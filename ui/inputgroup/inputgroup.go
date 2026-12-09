@@ -261,7 +261,7 @@ func (g *Group) textButtonSize() components.InputGroupButtonSize {
 }
 
 func (g *Group) buttonSizeFor(slot components.InputGroupSlot) components.InputGroupButtonSize {
-	if slot.Text == "" && (len(slot.Icon.Commands) != 0 || len(slot.Icon.Layers) != 0) {
+	if slot.Text == "" && slot.Icon.HasContent() {
 		return g.iconButtonSize()
 	}
 	return g.textButtonSize()

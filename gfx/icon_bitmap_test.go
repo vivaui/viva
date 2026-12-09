@@ -356,3 +356,87 @@ func TestBitmapIconShrinksWithoutAliasing(t *testing.T) {
 		t.Fatal("no pixel is fully covered")
 	}
 }
+
+// HasContent is the one check controls use to decide whether an icon shows: a
+// raster icon with no vector commands counts, an empty bitmap does not.
+func TestIconHasContent(t *testing.T) {
+	bitmap := testQuadrantBitmap(1)
+	tests := []struct {
+		name string
+		icon Icon
+		want bool
+	}{
+		{"zero", Icon{}, false},
+		{"view box only", Icon{ViewBox: 24}, false},
+		{"commands", Icon{ViewBox: 24, Commands: []PathCommand{MoveTo(0, 0), LineTo(24, 24)}}, true},
+		{"layers", Icon{ViewBox: 24, Layers: []IconLayer{{Fill: Color{Alpha: 1}, Commands: []PathCommand{MoveTo(0, 0), LineTo(24, 24)}}}}, true},
+		{"bitmap", Icon{ViewBox: 4, Bitmap: &bitmap}, true},
+		{"empty bitmap", Icon{ViewBox: 4, Bitmap: &Bitmap{}}, false},
+	}
+	for _, test := range tests {
+		if got := test.icon.HasContent(); got != test.want {
+			t.Errorf("%s: HasContent() = %v, want %v", test.name, got, test.want)
+		}
+	}
+}
+
+// testBenchBitmap is a 64×64 picture with soft edges, the size of a raster
+// icon an application ships for 32 point at 2x.
+func testBenchBitmap(id uint64) Bitmap {
+	bitmap := Bitmap{Width: 64, Height: 64, Stride: 256, Pix: make([]byte, 64*256), ID: id, Version: 1}
+	for y := range 64 {
+		for x := range 64 {
+			alpha := byte(min(x, y, 63-x, 63-y) * 8)
+			copy(bitmap.Pix[y*256+x*4:], []byte{byte(x * 4), byte(y * 4), 128, 255})
+			bitmap.Pix[y*256+x*4+3] = max(alpha, 1)
+		}
+	}
+	return bitmap
+}
+
+// A raster icon that does not stay upright is resampled on the CPU. With an ID
+// the picture is resampled once and replayed (also when it scrolls by whole
+// device pixels); with ID 0 it is resampled every frame, which is what the
+// Bitmap documentation warns about.
+func BenchmarkDrawIconTransformedBitmap(b *testing.B) {
+	tint := Color{Alpha: 1}
+	tests := []struct {
+		name      string
+		id        uint64
+		transform IconTransform
+		scroll    bool
+	}{
+		{"upright", 1, IconTransform{Offset: Point{X: 1}}, false},
+		{"rotate/resample", 0, IconTransform{Rotate: 0.4}, false},
+		{"rotate/cached", 1, IconTransform{Rotate: 0.4}, false},
+		{"rotate/cached-scroll", 1, IconTransform{Rotate: 0.4}, true},
+		{"mirror/resample", 0, IconTransform{Scale: -1}, false},
+		{"mirror/cached", 1, IconTransform{Scale: -1}, false},
+		{"clip/resample", 0, IconTransform{Clip: &IconClip{Bounds: Rect{X: 8, Y: 8, Width: 48, Height: 48}, Radius: 12}}, false},
+		{"clip/cached", 1, IconTransform{Clip: &IconClip{Bounds: Rect{X: 8, Y: 8, Width: 48, Height: 48}, Radius: 12}}, false},
+		{"shrink/resample", 0, IconTransform{Rotate: 0.4, Scale: 0.25}, false},
+		{"shrink/cached", 1, IconTransform{Rotate: 0.4, Scale: 0.25}, false},
+	}
+	for _, test := range tests {
+		b.Run(test.name, func(b *testing.B) {
+			bitmap := testBenchBitmap(test.id)
+			icon := Icon{ViewBox: 64, Bitmap: &bitmap}
+			var canvas Canvas
+			canvas.SetPixelScale(2)
+			bounds := Rect{X: 40, Y: 40, Width: 32, Height: 32}
+			b.ReportAllocs()
+			frame := 0
+			for b.Loop() {
+				canvas.Reset()
+				if test.scroll {
+					bounds.Y = 40 + float32(frame%64)*0.5
+					frame++
+				}
+				canvas.DrawIconTransformed(icon, bounds, tint, test.transform)
+			}
+			if len(canvas.Images()) != 1 {
+				b.Fatalf("painted %d images, want 1", len(canvas.Images()))
+			}
+		})
+	}
+}

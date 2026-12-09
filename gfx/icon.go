@@ -45,6 +45,16 @@ type Icon struct {
 	// scale, mirroring, rotation and anchor, and the same reveal, box and
 	// view-box clips. A bitmap has no contours, so IconTransform.Parts leave it
 	// whole.
+	//
+	// No renderer turns or mirrors an image, so a transform that rotates,
+	// mirrors or clips a bitmap resamples it on the CPU. A resampled picture
+	// larger than about 2048 device pixels square is not drawn. Resampled
+	// pictures are cached by the bitmap's ID and Version; a bitmap with ID 0
+	// cannot be told apart from new pixels and is resampled on every frame, so
+	// give a bitmap that stays turned, mirrored or clipped an ID.
+	//
+	// Check HasContent, not Commands and Layers, to decide whether an icon has
+	// anything to show.
 	Bitmap *Bitmap
 }
 
@@ -318,9 +328,17 @@ func (icon Icon) hasBitmap() bool {
 	return icon.Bitmap != nil && icon.Bitmap.Width > 0 && icon.Bitmap.Height > 0
 }
 
+// HasContent reports whether the icon carries anything to paint: vector
+// Commands, color Layers or a non-empty Bitmap. The zero Icon has none, and
+// a control that takes an optional icon leaves out the icon's room when it
+// reports false.
+func (icon Icon) HasContent() bool {
+	return len(icon.Commands) > 0 || len(icon.Layers) > 0 || icon.hasBitmap()
+}
+
 // paints reports whether the icon has anything to draw at this tint's alpha.
 func (icon Icon) paints(tint Color) bool {
-	return tint.Alpha > 0 && icon.ViewBox > 0 && (len(icon.Commands) > 0 || len(icon.Layers) > 0 || icon.hasBitmap())
+	return tint.Alpha > 0 && icon.ViewBox > 0 && icon.HasContent()
 }
 
 // moves reports whether the transform changes the painted icon.

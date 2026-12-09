@@ -747,7 +747,7 @@ func menuItemWidth(canvas *gfx.Canvas, theme gfx.Theme, item menuItem, indicator
 	case item.Kind == menuSubmenu:
 		right += menuIconSize + 4
 	}
-	if len(item.Icon.Commands) > 0 || len(item.Icon.Layers) > 0 {
+	if item.Icon.HasContent() {
 		left += menuIconSize + menuIconGap
 	}
 	textWidth := canvas.TextWidth(item.Label, theme.Metrics.FontSizeM)
@@ -913,7 +913,7 @@ func (menu *menuSurface) paintItem(bounds gfx.Rect, item menuItem) {
 		}
 		paintCheck(canvas, gfx.Rect{X: x, Y: labelY, Width: menuIconSize, Height: labelHeight}, menuIconSize, foreground)
 	}
-	if len(item.Icon.Commands) > 0 || len(item.Icon.Layers) > 0 {
+	if item.Icon.HasContent() {
 		side := min(menuIconSize, labelHeight)
 		canvas.DrawIcon(item.Icon, gfx.Rect{X: bounds.X + left, Y: labelY + (labelHeight-side)/2, Width: side, Height: side}, foreground)
 		left += menuIconSize + menuIconGap

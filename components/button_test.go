@@ -349,3 +349,45 @@ func TestFocusedButtonRingDoesNotFillAnUnpaintedSurface(t *testing.T) {
 		}
 	}
 }
+
+// testBitmapIcon is a raster-only icon: a Bitmap and no vector Commands.
+func testBitmapIcon() gfx.Icon {
+	bitmap := gfx.Bitmap{Width: 2, Height: 2, Stride: 8, Pix: []byte{
+		255, 0, 0, 255, 0, 255, 0, 255,
+		0, 0, 255, 255, 255, 255, 255, 255,
+	}, ID: 1, Version: 1}
+	return gfx.Icon{ViewBox: 2, Bitmap: &bitmap}
+}
+
+// A button whose icon is only a bitmap paints it and makes room for it exactly
+// as it does for a vector icon.
+func TestButtonPaintsABitmapOnlyIcon(t *testing.T) {
+	theme := gfx.LightTheme()
+	var vector, raster gfx.Canvas
+	want := BeginButton(&vector, theme, gfx.Item(1), gfx.Rect{X: 10}).WithIcon(checkIcon).SizeToFit("Save")
+	got := BeginButton(&raster, theme, gfx.Item(1), gfx.Rect{X: 10}).WithIcon(testBitmapIcon()).SizeToFit("Save")
+	if got.BoundsWidth() != want.BoundsWidth() {
+		t.Fatalf("bitmap icon button is %v wide, vector icon button %v", got.BoundsWidth(), want.BoundsWidth())
+	}
+	want.Default("Save")
+	got.Default("Save")
+	images := raster.Images()
+	if len(images) != 1 {
+		t.Fatalf("bitmap icon button painted %d images, want 1", len(images))
+	}
+	if len(raster.Texts()) != 1 || len(vector.Texts()) != 1 || raster.Texts()[0].Bounds.X != vector.Texts()[0].Bounds.X {
+		t.Fatalf("label of the bitmap icon button is not where the vector icon button puts it: %+v, %+v", raster.Texts(), vector.Texts())
+	}
+	if label := raster.Texts()[0].Bounds; images[0].Bounds.X+images[0].Bounds.Width > label.X {
+		t.Fatalf("bitmap icon %+v overlaps the label %+v", images[0].Bounds, label)
+	}
+
+	var iconOnly gfx.Canvas
+	BeginButton(&iconOnly, theme, gfx.Item(1), gfx.Rect{Width: 80}).WithIcon(testBitmapIcon()).Icon().Ghost("Edit panel")
+	if len(iconOnly.Images()) != 1 || len(iconOnly.Texts()) != 0 {
+		t.Fatalf("icon-only bitmap button painted %d images and %d texts, want the icon alone", len(iconOnly.Images()), len(iconOnly.Texts()))
+	}
+	if hit := iconOnly.Hits()[0]; hit.Label != "Edit panel" || hit.Bounds.Width != 32 {
+		t.Fatalf("icon-only bitmap button semantics: %+v", hit)
+	}
+}

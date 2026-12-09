@@ -127,7 +127,7 @@ func (f *Frame) measureTabs(n *Node) {
 		width := f.Surface.TextWidthWeight(label, fontSize, weight)
 		if t.icon != nil {
 			icon := t.icon(index)
-			if len(icon.Commands) > 0 || len(icon.Layers) > 0 {
+			if icon.HasContent() {
 				if t.iconOnly {
 					width = fontSize
 				} else {

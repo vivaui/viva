@@ -428,7 +428,7 @@ func measureButton(f *Frame, n *Node) [2]float32 {
 		return [2]float32{height, height} // an icon button is as wide as it is tall
 	}
 	width := n.PadX() + f.Surface.TextWidthWeight(n.Label, fontSize, buttonWeight(n))
-	if icon := f.Exts[n.Ext].GetIcon(); len(icon.Commands) > 0 || len(icon.Layers) > 0 || n.Loading {
+	if icon := f.Exts[n.Ext].GetIcon(); icon.HasContent() || n.Loading {
 		width += style.ButtonIconExtent(height)
 		if n.Label != "" {
 			width += n.Gap
@@ -470,7 +470,7 @@ func paintButton(f *Frame, n *Node) {
 	area := buttonContentArea(f, n)
 	room := f.ContentRect(n)
 	need := f.Surface.TextWidthWeight(n.Label, fontSize, buttonWeight(n))
-	if icon := extra.GetIcon(); len(icon.Commands) != 0 || len(icon.Layers) != 0 || n.Loading {
+	if icon := extra.GetIcon(); icon.HasContent() || n.Loading {
 		need += style.ButtonIconExtent(n.Rect.Height)
 		if n.Label != "" {
 			need += n.Gap
