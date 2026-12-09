@@ -976,7 +976,7 @@ func (menu *menuSurface) end() {
 		}
 		if !scroll.BarID.IsZero() {
 			menu.canvas.HitWithOptions(scroll.BarID, gfx.Rect{X: menu.bounds.X + menu.bounds.Width - 2 - menuBarWidth, Y: menu.top, Width: menuBarWidth, Height: view},
-				"Scroll", gfx.HitOptions{Role: gfx.RoleSlider, SkipFocus: true})
+				"Scroll", gfx.HitOptions{Role: gfx.RoleSlider, SkipFocus: true, TakesEdge: true})
 			// A press the pointer pass delivers to the bar drags the thumb: the
 			// press was taken here, so the runtime captured it and the moves
 			// follow wherever the pointer goes. Without this ask the bar

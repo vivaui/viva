@@ -408,7 +408,9 @@ func TestPointerOverAWindowEdgeShowsTheResizeCursor(t *testing.T) {
 		}
 	}
 
-	// The top edge yields to a control: the close button keeps its own cursor.
+	// The top edge yields to any control: the close button keeps its own cursor.
+	// The sides and the bottom yield only to a control that keeps the edge for
+	// itself, so an ordinary control over them still shows the resize cursor.
 	move(600-20, 2)
 	if last() == CursorResizeVertical {
 		t.Error("the top edge over a window button showed the resize cursor")
@@ -426,6 +428,42 @@ func TestPointerOverAWindowEdgeShowsTheResizeCursor(t *testing.T) {
 	move(2, 150)
 	if last() == CursorResizeHorizontal {
 		t.Error("a maximized window showed a resize cursor")
+	}
+}
+
+// A control on a side edge keeps the resize edge only when it asks for it: an
+// ordinary control covering the pane leaves the side resizing, while a control
+// that keeps the edge takes the press and the pointer shows its own cursor.
+func TestAControlOnASideEdgeKeepsTheResizeOnlyWhenItAsks(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		takesEdge bool
+		want      Cursor
+	}{
+		{"an ordinary control leaves the edge resizing", false, CursorResizeHorizontal},
+		{"a control that keeps the edge takes it", true, CursorArrow},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newControlsFixture(t, func(config *Config) {
+				config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
+					canvas.Fill(gfx.Rect{Width: size.Width, Height: 36}, gfx.Color{Red: 0.1, Green: 0.1, Blue: 0.12, Alpha: 1})
+					canvas.HitWithOptions(gfx.Item(9), gfx.Rect{X: size.Width - 30, Y: 36, Width: 30, Height: size.Height - 36}, "Pane",
+						gfx.HitOptions{Role: gfx.RoleGroup, TakesEdge: test.takesEdge})
+				}
+			})
+			var cursors []Cursor
+			fixture.painter.setCursor = func(cursor Cursor) error { cursors = append(cursors, cursor); return nil }
+			if _, err := fixture.painter.pointerEvent(platform.PointerEvent{Kind: platform.PointerMove, X: 597, Y: 150}); err != nil {
+				t.Fatal(err)
+			}
+			got := CursorArrow
+			if len(cursors) > 0 {
+				got = cursors[len(cursors)-1]
+			}
+			if got != test.want {
+				t.Errorf("cursor = %d, want %d", got, test.want)
+			}
+		})
 	}
 }
 

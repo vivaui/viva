@@ -129,6 +129,7 @@ func (f *Focus) Sync(canvas *gfx.Canvas) {
 			BlockSurface:          hit.BlockSurface,
 			Label:                 hit.IsLabel,
 			Backdrop:              hit.Backdrop,
+			TakesEdge:             hit.TakesEdge,
 			MovesWindow:           hit.MovesWindow,
 			PassSecondary:         hit.PassSecondary, PassPrimary: hit.PassPrimary,
 			Layer: hit.Layer,
