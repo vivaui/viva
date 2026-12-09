@@ -29,11 +29,11 @@ func BenchmarkStageBitmapUpload(b *testing.B) {
 		b.Run(test.name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				memory, strings, _, err := makeNativeTextLabels(test.labels)
+				staging, err := makeNativeTextLabels(test.labels)
 				if err != nil {
 					b.Fatal(err)
 				}
-				freeAccessibility(memory, strings)
+				staging.free()
 			}
 		})
 	}

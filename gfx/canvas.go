@@ -586,6 +586,13 @@ type HitOptions struct {
 	// including over a move region of a custom titlebar, which still moves the
 	// window once the pointer drags (see MoveRegion).
 	Backdrop bool
+	// TakesEdge marks a control that keeps the window's resize edge for itself
+	// where it reaches the border, as a scrollbar drawn up to the frame does. A
+	// control under the pointer normally lets the edge resize the window; this
+	// one takes the press instead, so the drag moves the thumb. The corners
+	// still resize, so the window keeps a grip, and ordinary controls leave it
+	// off so their edges keep resizing.
+	TakesEdge bool
 	// PassSecondary, on a Backdrop, makes a secondary press the way a native
 	// menu takes it: the press dismisses the overlay as a click on the backdrop
 	// would, and once the overlay is gone it is delivered again to whatever lies
@@ -671,7 +678,7 @@ func (options HitOptions) IsZero() bool {
 		options.Live == 0 && options.Range == (ValueRange{}) && !options.SkipFocus && !options.SkipTab && !options.Backdrop && !options.PassSecondary &&
 		!options.PassPrimary && !options.label && !options.Presentational && !options.Autofocus &&
 		options.TextBounds == (Rect{}) && options.TextSize == 0 && options.TextWeight == 0 && options.TextColor == (Color{}) && options.TextAlignment == 0 &&
-		options.TextScroll == 0 && !options.HideNativeOverlays && !options.NavigationKeys && !options.TypeAhead && options.Placement == nil
+		options.TextScroll == 0 && !options.HideNativeOverlays && !options.NavigationKeys && !options.TypeAhead && !options.TakesEdge && options.Placement == nil
 }
 
 // TextPlacement is what a text field that lays its own rows out tells the
@@ -773,6 +780,8 @@ type Hit struct {
 	IsLabel bool
 	// Backdrop is HitOptions.Backdrop.
 	Backdrop bool
+	// TakesEdge is HitOptions.TakesEdge.
+	TakesEdge bool
 	// MovesWindow marks a region of a custom-titlebar or notification window that moves the
 	// window when pressed (see Canvas.MoveRegion). It has no ID and no
 	// accessibility node.
@@ -925,7 +934,11 @@ type Canvas struct {
 	clicked                     ID
 	clickInfo                   ClickInfo
 	eventPass, listensForClicks bool
-	afterPaint                  []func()
+	// declaring is set while a page declares (BeginDeclaration); volatile, when
+	// that declaration read the hover or the time (declaration.go). hoverOnly
+	// is what the runtime said of the coming paint (SetHoverOnly).
+	declaring, volatile, hoverOnly bool
+	afterPaint                     []func()
 	// pointer is the pointer event the event pass is delivering; consumed records
 	// that a control took it; listensForPointer that the last paint asked.
 	pointer    PointerEvent
@@ -1533,13 +1546,54 @@ func (canvas *Canvas) snapSpan(origin, length float32, keepSize, allowHairline b
 }
 
 func (canvas *Canvas) roundToDevice(value float32) float32 {
-	return float32(math.Floor(float64(value)*float64(canvas.pixelScale)+0.5)) / canvas.pixelScale
+	return SnapEdge(value, canvas.pixelScale)
 }
 
 // borderWidth is a thickness in logical pixels made whole device pixels, rounded down and at
 // least one, as browsers do: 1 point is 1 pixel at 125% and 150%, 2 points are 3 at 150%.
 func (canvas *Canvas) borderWidth(width float32) float32 {
-	return float32(math.Max(math.Floor(float64(width)*float64(canvas.pixelScale)+1e-3), 1)) / canvas.pixelScale
+	return SnapBorderWidth(width, canvas.pixelScale)
+}
+
+// SnapScale is the display scale SetPixelScale configured for pixel snapping,
+// or zero when the canvas keeps exact logical coordinates.
+func (canvas *Canvas) SnapScale() float32 {
+	if canvas == nil || canvas.pixelScale <= 0 {
+		return 0
+	}
+	return canvas.pixelScale
+}
+
+// BorderWidth is width, in logical pixels, made whole device pixels on a
+// canvas that knows the display scale (see SetPixelScale): rounded down and at
+// least one, as RoundedBorder and hairline fills draw it. With no scale set, a
+// positive width comes back as it is.
+func (canvas *Canvas) BorderWidth(width float32) float32 {
+	return SnapBorderWidth(width, canvas.SnapScale())
+}
+
+// SnapEdge rounds a logical-pixel coordinate to the nearest whole device pixel
+// at scale (1.25 at 125%), matching the edge Fill and SnapBox place a rectangle
+// on. A zero or negative scale returns value unchanged.
+func SnapEdge(value, scale float32) float32 {
+	if scale <= 0 {
+		return value
+	}
+	return float32(math.Floor(float64(value)*float64(scale)+0.5)) / scale
+}
+
+// SnapBorderWidth turns a logical-pixel thickness into whole device pixels at
+// scale, rounded down and at least one (1 point is 1 pixel at 125% and 150%, 2
+// points are 3 at 150%), matching RoundedBorder and hairline fills. Non-positive
+// widths return zero; a zero or negative scale returns width unchanged.
+func SnapBorderWidth(width, scale float32) float32 {
+	if width <= 0 {
+		return 0
+	}
+	if scale <= 0 {
+		return width
+	}
+	return float32(math.Max(math.Floor(float64(width)*float64(scale)+1e-3), 1)) / scale
 }
 
 // Alignment selects horizontal label placement within its bounds.
@@ -1947,6 +2001,7 @@ func (canvas *Canvas) HitWithOptions(id ID, bounds Rect, label string, options H
 		Live: options.Live, Range: options.Range,
 		Focusable: focusable, SkipTab: focusable && options.SkipTab, Autofocus: options.Autofocus && focusable, IsLabel: options.label, Presentational: options.Presentational, Backdrop: options.Backdrop,
 		PassSecondary: options.Backdrop && options.PassSecondary, PassPrimary: options.Backdrop && options.PassPrimary,
+		TakesEdge:          options.TakesEdge,
 		HideNativeOverlays: options.HideNativeOverlays,
 		NavigationKeys:     options.NavigationKeys,
 		TypeAhead:          options.TypeAhead,
@@ -2316,6 +2371,11 @@ func (canvas *Canvas) Unclip() {
 	}
 }
 
+// ClipBounds returns the rectangle the open clips leave visible, and whether
+// any clip is open: what is painted outside it does not show, and a hit
+// declared outside it is not declared. An overlay starts at its own viewport.
+func (canvas *Canvas) ClipBounds() (Rect, bool) { return canvas.clipSnapshot() }
+
 // Clips returns the retained clip stack. The result is invalidated by the
 // next Reset.
 func (canvas *Canvas) Clips() []Clip {
@@ -2338,6 +2398,7 @@ func (canvas *Canvas) SetInteraction(hovered, pressed, focused ID, focusVisible 
 
 // Hovered returns the hit ID currently under the pointer, or the zero ID.
 func (canvas *Canvas) Hovered() ID {
+	canvas.noteVolatile()
 	return canvas.hovered
 }
 
@@ -2345,6 +2406,7 @@ func (canvas *Canvas) Hovered() ID {
 // hits under a stationary pointer. It can update the highlight without
 // moving a menu's keyboard cursor.
 func (canvas *Canvas) HoverFromLayout() bool {
+	canvas.noteVolatile()
 	return canvas.hoverFromLayout
 }
 
@@ -2357,6 +2419,7 @@ func (canvas *Canvas) SetHoverFromLayout(fromLayout bool) {
 // HoveredRole returns the role of the hovered hit, or the zero role when the
 // runtime did not record one.
 func (canvas *Canvas) HoveredRole() Role {
+	canvas.noteVolatile()
 	return canvas.hoveredRole
 }
 
@@ -2371,6 +2434,7 @@ func (canvas *Canvas) SetHoveredRole(role Role) {
 // reported here only so its Hint can still be shown, as the system's own
 // controls show their tooltip while disabled.
 func (canvas *Canvas) HoveredDisabled() ID {
+	canvas.noteVolatile()
 	return canvas.hoveredDisabled
 }
 
@@ -2384,6 +2448,7 @@ func (canvas *Canvas) SetHoveredDisabled(id ID) {
 // BlockSurface, such as the panel of an open menu. Unlike Hovered it is true over
 // the surface's padding and separators, which declare no control of their own.
 func (canvas *Canvas) PointerOnSurface() bool {
+	canvas.noteVolatile()
 	return canvas.onSurface
 }
 
@@ -2427,6 +2492,7 @@ func (canvas *Canvas) SetTitlebarHeight(height float32) {
 // Lists use it to move their current row without taking it back from the
 // keyboard while the pointer rests in place.
 func (canvas *Canvas) HoverCrossed() bool {
+	canvas.noteVolatile()
 	return !canvas.hoverFromLayout && (canvas.hovered != canvas.prevHovered ||
 		canvas.prevHoverFromLayout && !canvas.hovered.IsZero())
 }

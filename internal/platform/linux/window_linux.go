@@ -90,6 +90,14 @@ type window struct {
 	// width and height are the window's size in device pixels, as X reports it;
 	// the application sees them divided by the display scale.
 	width, height uint32
+	// windowBlur is the application's blur radius callback. blurAtom caches
+	// _KDE_NET_WM_BLUR_BEHIND_REGION; blurApplied and the size remember the
+	// property last sent, so a compositor sees one update per change.
+	windowBlur  func() int
+	blurAtom    uint32
+	blurApplied bool
+	blurWidth   uint32
+	blurHeight  uint32
 	// depth is the drawable depth the window was created with: the root depth,
 	// or 32 for a window whose drawn frame needs alpha. It decides how a CPU
 	// renderer sends its pixels.
@@ -454,6 +462,7 @@ func (application *linuxApplication) OpenWindow(config platform.Config) (platfor
 		config: config, text: textInput, scale: win.displayScale, modifierKeys: newModifierTracker(),
 		clicks: &input.ClickCounter{Interval: 500 * time.Millisecond, Distance: 4},
 		present: func(frame platform.Frame) error {
+			win.applyWindowBlur()
 			if ime != nil {
 				defer ime.sync()
 			}
@@ -1626,7 +1635,7 @@ func (application *linuxApplication) openWindow(config platform.Config) (*window
 		api.disconnect(connection)
 		return nil, fmt.Errorf("linux: X server has no screen")
 	}
-	win := &window{api: api, connection: connection, screen: iterator.Data, application: application}
+	win := &window{api: api, connection: connection, screen: iterator.Data, application: application, windowBlur: config.WindowBlur}
 	// The scale decides the window's size in device pixels. Where the window
 	// will be is not known yet; the requested origin is the best guess of which
 	// monitor, and the first ConfigureNotify corrects it.

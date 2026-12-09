@@ -147,6 +147,11 @@ func (state *windowState) hitTest(screenX, screenY int32) uintptr {
 	}
 	return classifyPoint(x, y, width, height, scale, state.zoomed(), func() platform.PressKind {
 		return state.pressAt(float32(x)/scale, float32(y)/scale)
+	}, func() bool {
+		if state.config.EdgeClaimAt == nil {
+			return false
+		}
+		return state.config.EdgeClaimAt(float32(x)/scale, float32(y)/scale)
 	})
 }
 
@@ -243,14 +248,23 @@ func (state *windowState) pressAt(x, y float32) platform.PressKind {
 
 // classifyPoint is the hit-test code of a point inside a window of the given
 // size in pixels: a resize edge or corner, the caption, or the client area.
-// press says what a press at the point does. A move region is the caption; one
-// under a backdrop is the client's too, so that the application hears the press,
-// and the window moves from it once the pointer drags (see
+// press says what a press at the point does, and takesEdge whether the control
+// there keeps the window edge for itself (see platform.EdgeAt). A move region is
+// the caption; one under a backdrop is the client's too, so that the application
+// hears the press, and the window moves from it once the pointer drags (see
 // windowState.dragCaption).
-func classifyPoint(x, y, width, height int32, scale float32, zoomed bool, press func() platform.PressKind) uintptr {
+func classifyPoint(x, y, width, height int32, scale float32, zoomed bool, press func() platform.PressKind, takesEdge func() bool) uintptr {
 	kind := press()
 	if !zoomed {
-		if edge := platform.EdgeAt(float32(x)/scale, float32(y)/scale, float32(width)/scale, float32(height)/scale, kind == platform.PressControl); edge != platform.EdgeNone {
+		// Only a control on a side or the bottom reads the answer, so ask only
+		// there: EdgeAt ignores it elsewhere, and the walk it costs runs on
+		// every mouse move.
+		border := platform.EdgeBorder * scale
+		takesEdgeValue := false
+		if kind == platform.PressControl && (float32(x) < border || float32(x) >= float32(width)-border || float32(y) >= float32(height)-border) {
+			takesEdgeValue = takesEdge()
+		}
+		if edge := platform.EdgeAt(float32(x)/scale, float32(y)/scale, float32(width)/scale, float32(height)/scale, kind == platform.PressControl, takesEdgeValue); edge != platform.EdgeNone {
 			return edgeHitCode[edge]
 		}
 	}

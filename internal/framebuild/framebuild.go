@@ -54,7 +54,7 @@ type Builder struct {
 	// cellReplace remembers the font-ready form of lines that hold cell glyphs;
 	// a frame that changed one row of a grid-shaped page sends every row again,
 	// and the rows that did not change rebuild no string and runs.
-	cellReplace []cellReplaceMemo
+	cellReplace cellReplaceMemo
 	// overhangRuns holds, for the frame being built, the runs of every grid
 	// line whose label was widened by overhangCells (see appendTextLabel). Each
 	// label's runs are a slice of it; a frame reuses it from the start.
@@ -174,7 +174,7 @@ func (builder *Builder) Trim() {
 		}
 		// A page the scene rebuilt wholesale shows other lines; its memoized
 		// replacements are stale retention.
-		builder.cellReplace = builder.cellReplace[:0]
+		builder.cellReplace.reset()
 	}
 	// Lists refilled from zero keep what an earlier frame put past their length:
 	// pictures and label strings of a page that shrank. Clear that first.
@@ -934,16 +934,87 @@ func (builder *Builder) shiftRuns(runs []gfx.TextRun, columns int32) []gfx.TextR
 	return builder.overhangRuns[first:end:end]
 }
 
-// cellReplaceLimit bounds the memoized cell glyph replacements: a screen holds
-// its grid's rows and a little slack, and past the limit the memo starts over
-// rather than keeping every line a session ever showed.
+// cellReplaceLimit bounds each generation of memoized cell glyph
+// replacements: a screen holds its grid's rows and a little slack.
 const cellReplaceLimit = 256
 
-// cellReplaceMemo is one line's font-ready form: out is what ReplaceCellGlyphs
+// cellReplaceKey finds a line's memo: its text and a digest of its runs. The
+// runs themselves are compared on a hit, so the digest only has to spread.
+type cellReplaceKey struct {
+	value string
+	runs  uint64
+}
+
+// cellReplaced is one line's font-ready form: out is what ReplaceCellGlyphs
 // built for in, kept while the same value and runs keep arriving.
+type cellReplaced struct {
+	inRuns   []gfx.TextRun
+	outValue string
+	outRuns  []gfx.TextRun
+}
+
+// cellReplaceMemo holds two generations of replacements. A line is looked up
+// in the current one, then in the previous one (and moved forward); when the
+// current one is full it becomes the previous and the old previous is
+// emptied. Lines shown every frame therefore stay, a session's history does
+// not, and a grid a little larger than the limit does not start over on every
+// frame as a single table that empties when full would.
 type cellReplaceMemo struct {
-	inValue, outValue string
-	inRuns, outRuns   []gfx.TextRun
+	current, previous map[cellReplaceKey]cellReplaced
+}
+
+func (memo *cellReplaceMemo) reset() {
+	clear(memo.current)
+	clear(memo.previous)
+}
+
+func (memo *cellReplaceMemo) find(key cellReplaceKey, runs []gfx.TextRun) (cellReplaced, bool) {
+	if found, ok := memo.current[key]; ok && slices.Equal(found.inRuns, runs) {
+		return found, true
+	}
+	if found, ok := memo.previous[key]; ok && slices.Equal(found.inRuns, runs) {
+		delete(memo.previous, key)
+		memo.store(key, found)
+		return found, true
+	}
+	return cellReplaced{}, false
+}
+
+func (memo *cellReplaceMemo) store(key cellReplaceKey, replaced cellReplaced) {
+	if memo.current == nil {
+		memo.current = make(map[cellReplaceKey]cellReplaced, cellReplaceLimit)
+	}
+	if _, ok := memo.current[key]; !ok && len(memo.current) >= cellReplaceLimit {
+		memo.previous, memo.current = memo.current, memo.previous
+		if memo.current == nil {
+			memo.current = make(map[cellReplaceKey]cellReplaced, cellReplaceLimit)
+		}
+		clear(memo.current)
+	}
+	memo.current[key] = replaced
+}
+
+// runsDigest folds what each run says into one word.
+func runsDigest(runs []gfx.TextRun) uint64 {
+	hash := uint64(14695981039346656037)
+	mix := func(word uint64) {
+		hash = (hash ^ word) * 0x9E3779B97F4A7C15
+		hash ^= hash >> 29
+	}
+	for _, run := range runs {
+		mix(uint64(uint32(run.Column)) | uint64(uint32(run.Bytes))<<32)
+		mix(uint64(uint32(run.Cells)) | uint64(math.Float32bits(run.Weight))<<32)
+		mix(uint64(math.Float32bits(run.Color.Red)) | uint64(math.Float32bits(run.Color.Green))<<32)
+		mix(uint64(math.Float32bits(run.Color.Blue)) | uint64(math.Float32bits(run.Color.Alpha))<<32)
+		var flags uint64
+		for bit, on := range [...]bool{run.Italic, run.Underline, run.Strike, run.Ligatures} {
+			if on {
+				flags |= 1 << bit
+			}
+		}
+		mix(flags)
+	}
+	return hash
 }
 
 // replaceCellGlyphs is gfx.ReplaceCellGlyphs with a memory. A label sync that
@@ -952,10 +1023,9 @@ type cellReplaceMemo struct {
 // line and its runs, which is most of the garbage a keystroke in a bordered
 // grid page otherwise makes.
 func (builder *Builder) replaceCellGlyphs(value string, runs []gfx.TextRun) (string, []gfx.TextRun) {
-	for i := range builder.cellReplace {
-		if memo := &builder.cellReplace[i]; memo.inValue == value && slices.Equal(memo.inRuns, runs) {
-			return memo.outValue, memo.outRuns
-		}
+	key := cellReplaceKey{value: value, runs: runsDigest(runs)}
+	if found, ok := builder.cellReplace.find(key, runs); ok {
+		return found.outValue, found.outRuns
 	}
 	outValue, outRuns := gfx.ReplaceCellGlyphs(value, runs)
 	// A line without cell glyphs comes back as it went in; it has nothing to
@@ -963,11 +1033,8 @@ func (builder *Builder) replaceCellGlyphs(value string, runs []gfx.TextRun) (str
 	if len(outRuns) == 0 || len(runs) == 0 || &outRuns[0] == &runs[0] {
 		return outValue, outRuns
 	}
-	if len(builder.cellReplace) >= cellReplaceLimit {
-		builder.cellReplace = builder.cellReplace[:0]
-	}
-	builder.cellReplace = append(builder.cellReplace, cellReplaceMemo{
-		inValue: value, inRuns: append([]gfx.TextRun(nil), runs...),
+	builder.cellReplace.store(key, cellReplaced{
+		inRuns:   append([]gfx.TextRun(nil), runs...),
 		outValue: outValue, outRuns: outRuns,
 	})
 	return outValue, outRuns

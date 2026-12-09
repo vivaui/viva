@@ -190,13 +190,16 @@ func (p *Page) memoHit(entry *memoEntry, same bool) bool {
 		canvas.FontGeneration() != entry.fonts || canvas.Delivering() || canvas.Animating() {
 		return false
 	}
-	hovered, pressed, focused := canvas.Hovered(), canvas.Pressed(), canvas.Focused()
+	hovered, pressed, focused, _ := canvas.Interaction() // the engine's own question, not the page's: not a read of the hover
 	for _, hit := range canvas.PreviousHits(entry.Span) {
 		if !hit.ID.IsZero() && (hit.ID == hovered || hit.ID == pressed || hit.ID == focused) {
 			return false
 		}
 	}
-	return canvas.CanReplay(entry.Span) || entry.Span.Empty()
+	// The clips the part paints under are opened as the page paints, after this:
+	// whether the copy fits under them is checked as it is made (memoPaint), and
+	// one that does not is declared in the paint taken again.
+	return canvas.Kept(entry.Span) || entry.Span.Empty()
 }
 
 // memoPaint is the frame's paint hook for a Memo's element.
@@ -330,7 +333,4 @@ func (p *Page) sweepMemos() {
 			delete(p.memos, id)
 		}
 	}
-	clear(p.memoBoxes)
-	p.memoBoxes = p.memoBoxes[:0]
-	p.memoChecks = p.memoChecks[:0]
 }

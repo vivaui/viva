@@ -40,6 +40,44 @@ func TestInputCapturesGeometryDisplayAndSemantics(t *testing.T) {
 	}
 }
 
+// An empty focused field paints its caret above the placeholder. Both start at
+// the line origin, so painting the line after the caret hides the insertion
+// point behind the placeholder's first glyph.
+func TestInputEmptyCaretPaintsAboveItsPlaceholder(t *testing.T) {
+	theme := gfx.LightTheme()
+	var canvas gfx.Canvas
+	PaintInput(&canvas, theme, gfx.Rect{X: 10, Y: 20, Width: 180}, InputSnapshot{
+		ID: gfx.Item(7), Label: "Password", Placeholder: "Password",
+		Focused: true, ShowCaret: true, Caret: 0,
+	})
+	texts := canvas.Texts()
+	if len(texts) != 1 || texts[0].Value != "Password" {
+		t.Fatalf("texts = %+v, want the placeholder", texts)
+	}
+	var caret gfx.Rect
+	var caretOrder uint32
+	found := false
+	for _, rectangle := range canvas.Rectangles() {
+		if rectangle.Bounds.Width == 1 {
+			if found {
+				t.Fatalf("more than one one-pixel rectangle: %+v", canvas.Rectangles())
+			}
+			found = true
+			caret = rectangle.Bounds
+			caretOrder = rectangle.Order
+		}
+	}
+	if !found {
+		t.Fatalf("no caret rectangle: %+v", canvas.Rectangles())
+	}
+	if caretOrder < texts[0].Order {
+		t.Errorf("caret order %d is below the placeholder's %d", caretOrder, texts[0].Order)
+	}
+	if caret.X != texts[0].Bounds.X {
+		t.Errorf("caret starts at x=%v, placeholder at x=%v", caret.X, texts[0].Bounds.X)
+	}
+}
+
 // Focus is the same however it arrived (pointer or keyboard): the border turns
 // to the accent color. The family contract is in field_focus_test.go; this pins
 // that Input honors the canvas's focus.

@@ -28,6 +28,8 @@ const (
 	wmSetFocus         = 7
 	wmPaint            = 15
 	wmClose            = 16
+	wmQueryEndSession  = 0x0011 // WM_QUERYENDSESSION
+	wmEndSession       = 0x0016 // WM_ENDSESSION
 	wmErase            = 20
 	wmSetCursor        = 32
 	wmGetObject        = 61
@@ -108,9 +110,9 @@ type windowState struct {
 	hiddenByShow, shownVisible, shownKnown bool
 	maximized                              bool
 	lastFrame                              gfx.Rect
-	scale                                  float32
-	placingNotification                    bool
-	scaleFixed                             bool // VIVA_SCALE set it: the display's own scale is ignored
+	scale                 float32
+	suppressDPIReposition bool
+	scaleFixed            bool // VIVA_SCALE set it: the display's own scale is ignored
 	err                                    error
 	pointerEvents, resizeEvents, keyEvents uint64
 	started                                time.Time
@@ -213,6 +215,10 @@ type windowsApplication struct {
 	posts      []func()
 	postWake   atomic.Bool
 	wakeWindow atomic.Uintptr
+	// inGetMessage is true while RunApplication is blocked inside GetMessageW.
+	// A synchronous cross-process WM_CLOSE or WM_ENDSESSION destroys the last
+	// window before GetMessageW returns, so only then must PostQuitMessage wake it.
+	inGetMessage bool
 }
 
 type nativeWindow struct {
@@ -301,7 +307,9 @@ func RunApplication(start platform.ApplicationStart) error {
 	}
 	var event message
 	for application.windows > 0 {
+		application.inGetMessage = true
 		received, _, messageErr := getMessage.Call(uintptr(unsafe.Pointer(&event)), 0, 0, 0)
+		application.inGetMessage = false
 		if int32(received) == -1 {
 			application.closeAll()
 			return fmt.Errorf("windows: event loop: %w", messageErr)
@@ -413,22 +421,15 @@ func (application *windowsApplication) OpenWindow(config platform.Config) (platf
 	state.applyTitlebarTheme()
 	state.acceptFiles()
 	state.setIcons(config.Icon)
-	if state.scale != 1 {
-		bounds = rect{Right: int32(float32(config.Width) * state.scale), Bottom: int32(float32(config.Height) * state.scale)}
-		if state.customFrame() {
-			// The client area is the whole window: there is no frame to add.
-		} else if adjustWindow.Find() == nil {
-			adjustWindow.Call(uintptr(unsafe.Pointer(&bounds)), style, 0, 0, uintptr(state.scale*96))
-		} else {
-			adjustWindowLegacy.Call(uintptr(unsafe.Pointer(&bounds)), style, 0, 0)
-		}
-		setWindowPosition.Call(state.window, 0, 0, 0, uintptr(bounds.Right-bounds.Left), uintptr(bounds.Bottom-bounds.Top), 0x16)
+	if state.scale != 1 && (config.HasOrigin || config.WindowMode == platform.WindowPanel) {
+		width, height := state.outerWindowSize(style, state.scale)
+		setWindowPosition.Call(state.window, 0, 0, 0, uintptr(width), uintptr(height), 0x16)
 	}
 	if config.WindowMode != platform.WindowPanel && config.WindowMode != platform.WindowNotification {
 		if config.HasOrigin {
 			state.placeAtOrigin(config.Origin)
 		} else {
-			state.placeOnScreen()
+			state.placeOnScreen(style)
 		}
 	}
 	state.configureBackdropRenderer()
@@ -635,6 +636,17 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 			destroyWindow.Call(window)
 		}
 		return 0
+	case wmQueryEndSession:
+		// Accept OS shutdown and Restart Manager close queries without closing yet;
+		// the actual decision arrives in WM_ENDSESSION.
+		return 1
+	case wmEndSession:
+		if first != 0 && state.application != nil {
+			// The session or installer is closing the application: bypass
+			// OnCloseRequest (such as close-to-tray) and tear down like Quit.
+			state.application.closeAll()
+		}
+		return 0
 	case wmErase:
 		return 1
 	case wmApplyCursor:
@@ -691,7 +703,7 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 		// take the suggested bounds: placement sized the window at the old
 		// monitor's scale. Nothing is painted or resized yet.
 		if !state.ready {
-			if !state.placingNotification {
+			if !state.suppressDPIReposition {
 				bounds := (*rect)(pointer(second))
 				setWindowPosition.Call(window, 0, uintptr(bounds.Left), uintptr(bounds.Top), uintptr(bounds.Right-bounds.Left), uintptr(bounds.Bottom-bounds.Top), 0x14)
 			}
@@ -933,7 +945,7 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 		resizes := state.resizeEvents
 		if state.fullscreen.Load() {
 			state.fitFullscreenMonitor()
-		} else if !state.placingNotification {
+		} else if !state.suppressDPIReposition {
 			setWindowPosition.Call(window, 0, uintptr(bounds.Left), uintptr(bounds.Top), uintptr(bounds.Right-bounds.Left), uintptr(bounds.Bottom-bounds.Top), 0x14)
 		}
 		if state.sizingMove || state.sizing {
@@ -1461,6 +1473,9 @@ func (state *windowState) destroyed(window uintptr) {
 	defer func() {
 		release()
 		active.CompareAndSwap(state, nil)
+		if state.application != nil && state.application.inGetMessage && state.application.windows == 0 {
+			postQuitMessage.Call(0)
+		}
 	}()
 	state.stopCaretTimer()
 	state.closeBackdropPower()

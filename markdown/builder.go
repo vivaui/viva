@@ -17,11 +17,19 @@ func (d *Document) Reset() {
 	d.cells = d.cells[:0]
 	d.stack = d.stack[:0]
 	d.code = d.code[:0]
+	d.forgetSource()
+}
+
+// forgetSource drops what the last Parse remembered of its text. Blocks built
+// by hand are not that text's blocks, so a later Parse must not resume from it.
+func (d *Document) forgetSource() {
+	d.src, d.mark, d.parsed = "", parseMark{}, false
 }
 
 // AppendParagraph adds a Paragraph block with caller-supplied spans. Unlike
 // Parse, spans are preserved as given, including opaque caller link targets.
 func (d *Document) AppendParagraph(quote, level int, spans []Span) {
+	d.forgetSource()
 	lo := int32(len(d.spans))
 	d.spans = append(d.spans, spans...)
 	d.Blocks = append(d.Blocks, Block{
@@ -35,6 +43,7 @@ func (d *Document) AppendParagraph(quote, level int, spans []Span) {
 
 // AppendHeading adds a Heading block at heading level 1..6.
 func (d *Document) AppendHeading(quote, level int, spans []Span) {
+	d.forgetSource()
 	lo := int32(len(d.spans))
 	d.spans = append(d.spans, spans...)
 	d.Blocks = append(d.Blocks, Block{
@@ -49,6 +58,7 @@ func (d *Document) AppendHeading(quote, level int, spans []Span) {
 // AppendItem adds a list item block. number == 0 renders a bullet; number > 0
 // renders an ordered marker.
 func (d *Document) AppendItem(quote, level, number int, spans []Span) {
+	d.forgetSource()
 	lo := int32(len(d.spans))
 	d.spans = append(d.spans, spans...)
 	if number < 0 {
@@ -66,6 +76,7 @@ func (d *Document) AppendItem(quote, level, number int, spans []Span) {
 
 // AppendCode adds a preformatted code block.
 func (d *Document) AppendCode(quote int, info, text string) {
+	d.forgetSource()
 	d.Blocks = append(d.Blocks, Block{
 		Kind:  Code,
 		Quote: clampInt(quote, 0, maxQuote),
@@ -76,6 +87,7 @@ func (d *Document) AppendCode(quote int, info, text string) {
 
 // AppendRule adds a horizontal divider rule.
 func (d *Document) AppendRule(quote int) {
+	d.forgetSource()
 	d.Blocks = append(d.Blocks, Block{
 		Kind:  Rule,
 		Quote: clampInt(quote, 0, maxQuote),
@@ -84,6 +96,7 @@ func (d *Document) AppendRule(quote int) {
 
 // AppendLabeled adds a borderless two-column label–content block.
 func (d *Document) AppendLabeled(quote int, label, value []Span) {
+	d.forgetSource()
 	labelLo := int32(len(d.spans))
 	d.spans = append(d.spans, label...)
 	labelHi := int32(len(d.spans))
@@ -103,6 +116,7 @@ func (d *Document) AppendLabeled(quote int, label, value []Span) {
 // cells. Rows shorter than columns are padded with empty cells; extra columns
 // past maxColumns are ignored.
 func (d *Document) AppendTable(quote, columns int, rows [][]TableCell) {
+	d.forgetSource()
 	columns = clampInt(columns, 0, maxColumns)
 	if columns == 0 || len(rows) == 0 {
 		return

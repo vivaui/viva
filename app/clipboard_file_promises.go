@@ -27,7 +27,8 @@ import (
 // the application keeps its eager copy in that case. macOS and Linux file
 // managers read files by path and have no way to ask for a paste's content
 // later, so only Windows takes this. The call is made on the event-loop thread,
-// like StartFilePromiseDrag, because the platform clipboard is owned there.
+// like StartFilePromiseDrag; Windows hands the clipboard to a dedicated
+// apartment thread, so a slow paste never blocks that loop.
 func SetClipboardFilePromises(files []FilePromise, released func()) error {
 	if len(files) == 0 {
 		return fmt.Errorf("app: no files to put on the clipboard")

@@ -40,6 +40,7 @@ func validFeed() Feed {
 				asset("windows", "amd64", FormatZIP),
 				asset("windows", "amd64", FormatNSIS),
 				asset("linux", "arm64", FormatTarGz),
+				asset("linux", "loong64", FormatTarGz),
 			},
 		},
 	}
@@ -108,6 +109,7 @@ func TestFeedPicksOneArchivePerPlatform(t *testing.T) {
 		{"darwin", "arm64", FormatZIP},
 		{"windows", "amd64", FormatNSIS},
 		{"linux", "arm64", FormatTarGz},
+		{"linux", "loong64", FormatTarGz},
 	}
 	for _, test := range tests {
 		asset, err := feed.Asset(test.goos, test.goarch)

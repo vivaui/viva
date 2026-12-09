@@ -51,6 +51,10 @@ type Region struct {
 	// MovesWindow marks a region a custom-titlebar window is moved from (see
 	// gfx.Canvas.MoveRegion). Target is zero; it is never a hit target.
 	MovesWindow bool
+	// TakesEdge marks a control that keeps the window's resize edge for itself
+	// where it reaches the border (see gfx.HitOptions.TakesEdge): the edge under
+	// it yields the press to the control instead of resizing the window.
+	TakesEdge bool
 	// PassSecondary marks a Backdrop that hands a secondary press on to what lies
 	// beneath once it is dismissed (see gfx.HitOptions).
 	PassSecondary bool
@@ -383,6 +387,20 @@ const (
 // are found in every focus scope, so a modal does not stop the window from being
 // moved by its titlebar.
 func (router *Router) PressAt(x float32, y float32) PressKind {
+	return router.resolvePress(x, y).kind
+}
+
+// pressTarget is what a press at a point resolves to: how the press is answered
+// and which region answered it.
+type pressTarget struct {
+	kind   PressKind
+	region Region
+}
+
+// resolvePress walks the regions once for PressAt and TakesEdgeAt, so both
+// always answer for the same control. Keeping one walk is what stops the edge a
+// control is granted and the control a press lands on from drifting apart.
+func (router *Router) resolvePress(x float32, y float32) pressTarget {
 	backdrop := false
 	for index := len(router.regions) - 1; index >= 0; index-- {
 		region := router.regions[index]
@@ -392,22 +410,32 @@ func (router *Router) PressAt(x float32, y float32) PressKind {
 		switch {
 		case region.MovesWindow:
 			if backdrop {
-				return PressMoveOnDrag
+				return pressTarget{kind: PressMoveOnDrag, region: region}
 			}
-			return PressMove
+			return pressTarget{kind: PressMove, region: region}
 		case region.Blocks:
 			if router.activeScope.IsZero() || region.Scope == router.activeScope {
-				return PressClient
+				return pressTarget{kind: PressClient, region: region}
 			}
 		case region.Backdrop:
 			if router.hitAvailable(region) {
 				backdrop = true
 			}
 		case router.hitAvailable(region):
-			return PressControl
+			return pressTarget{kind: PressControl, region: region}
 		}
 	}
-	return PressClient
+	return pressTarget{}
+}
+
+// TakesEdgeAt reports whether the control that a press at the point would reach
+// keeps the window's resize edge for itself (see gfx.HitOptions.TakesEdge). It
+// walks the regions the way PressAt does, so it answers for the same control a
+// press would land on: false when no control is there, when a move region ends
+// the walk, or when the control leaves the edge alone.
+func (router *Router) TakesEdgeAt(x float32, y float32) bool {
+	target := router.resolvePress(x, y)
+	return target.kind == PressControl && target.region.TakesEdge
 }
 
 // PassesSecondary reports whether the front-most hit at the point is a backdrop

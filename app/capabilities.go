@@ -81,6 +81,13 @@ const (
 	// CapabilityUserDataProtection means ProtectUserData can seal data for the
 	// signed-in user on this computer. Only Windows (DPAPI) has it.
 	CapabilityUserDataProtection
+	// CapabilityWindowBlur means a positive Config.WindowBlur radius blurs what
+	// lies behind the window.
+	CapabilityWindowBlur
+	// CapabilityWindowBlurRadius means Config.WindowBlur's radius is honored in
+	// points. Without it a positive radius selects the platform's own strength:
+	// a system material or a compositor effect.
+	CapabilityWindowBlurRadius
 )
 
 // Capabilities is a set of platform integrations.

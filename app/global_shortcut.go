@@ -15,6 +15,30 @@ type GlobalShortcut struct {
 	Key       string
 }
 
+// GlobalShortcutStatus describes the registration outcome of a system-wide
+// shortcut. Synchronous backends (Windows, macOS, X11, and the test driver)
+// report GlobalShortcutBound before registration returns; asynchronous backends
+// such as the XDG Desktop Portal report the final status once the desktop
+// completes, cancels, or fails the bind request.
+type GlobalShortcutStatus uint8
+
+const (
+	GlobalShortcutPending GlobalShortcutStatus = iota
+	GlobalShortcutBound
+	GlobalShortcutCanceled
+	GlobalShortcutFailed
+)
+
+// GlobalShortcutResult is the statically typed completion outcome of a global
+// shortcut registration. When the desktop allows the user to remap the trigger
+// (as the XDG Desktop Portal may), Trigger carries the desktop's trigger
+// description if reported.
+type GlobalShortcutResult struct {
+	Status  GlobalShortcutStatus
+	Trigger string
+	Err     error
+}
+
 func normalizeGlobalShortcut(s GlobalShortcut) (GlobalShortcut, error) {
 	s.Key = strings.ToUpper(strings.TrimSpace(s.Key))
 	if s.Modifiers == 0 || s.Modifiers & ^(gfx.ModifierControl|gfx.ModifierAlt|gfx.ModifierShift|gfx.ModifierMeta) != 0 {
@@ -37,16 +61,34 @@ func normalizeGlobalShortcut(s GlobalShortcut) (GlobalShortcut, error) {
 }
 
 // RegisterGlobalShortcut registers a binding until the returned stop is called.
-// Stop is idempotent. An in-flight callback may finish after stop. The callback
-// may run off the window thread: use a window's
-// thread-safe Show/Hide or an Invalidator to update UI state. No registration,
-// worker or native resource exists until this function is used. Driver-backed
-// runs keep bindings private and expose Driver.PressGlobalShortcut for tests.
-// System registration is available on Windows, macOS and Linux/X11. Wayland
-// and other backends return ErrUnsupported; focused-window shortcuts still work.
+// Stop is idempotent and safe to call from inside pressed. An in-flight
+// callback may finish after stop. The callback may run off the window thread:
+// use a window's thread-safe Show/Hide or an Invalidator to update UI state. No
+// registration, worker or native resource exists until this function is used.
+// Driver-backed runs keep bindings private and expose
+// Driver.PressGlobalShortcut for tests.
+// System registration is available on Windows, macOS, Linux/X11, and
+// Linux/Wayland via the XDG Desktop Portal GlobalShortcuts interface. Sessions
+// without a supported backend return ErrUnsupported; focused-window shortcuts
+// still work. On Linux/Wayland, portal session setup is synchronous and bounded
+// (up to the D-Bus call timeout plus a 2s session response wait) so missing
+// portals are reported immediately, while BindShortcuts completes
+// asynchronously; use RegisterGlobalShortcutWithResult to observe the final
+// portal bind status and any user-remapped trigger.
 // On macOS, register and stop from the main thread or while the main event loop
 // is running.
 func RegisterGlobalShortcut(s GlobalShortcut, pressed func()) (stop func(), err error) {
+	return RegisterGlobalShortcutWithResult(s, pressed, nil)
+}
+
+// RegisterGlobalShortcutWithResult is like RegisterGlobalShortcut, and calls
+// completed (when non-nil) at most once with the final registration outcome.
+// Synchronous backends invoke completed with GlobalShortcutBound before
+// returning; asynchronous backends (the XDG Desktop Portal on Wayland) invoke
+// completed off the calling thread once the portal finishes or rejects
+// BindShortcuts, avoiding blocking the caller on a desktop confirmation dialog.
+// Stop is safe to call from inside pressed or completed.
+func RegisterGlobalShortcutWithResult(s GlobalShortcut, pressed func(), completed func(GlobalShortcutResult)) (stop func(), err error) {
 	s, err = normalizeGlobalShortcut(s)
 	if err != nil {
 		return nil, err
@@ -55,7 +97,10 @@ func RegisterGlobalShortcut(s GlobalShortcut, pressed func()) (stop func(), err 
 		return nil, fmt.Errorf("app: global shortcut callback is nil")
 	}
 	if stop, err, handled := driverRegisterGlobalShortcut(s, pressed); handled {
+		if err == nil && completed != nil {
+			completed(GlobalShortcutResult{Status: GlobalShortcutBound})
+		}
 		return stop, err
 	}
-	return nativeRegisterGlobalShortcut(s, pressed)
+	return nativeRegisterGlobalShortcutWithResult(s, pressed, completed)
 }

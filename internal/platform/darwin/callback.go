@@ -649,6 +649,11 @@ func planTextEvent(terminal bool, previous, next TextState) textEventPlan {
 }
 
 func presentFrame(state *runState, view unsafe.Pointer, frame Frame, syncRender bool) error {
+	if state != nil {
+		// Before the frame, so the first translucent frame already carries the
+		// blur it was painted for.
+		state.applyWindowBlur()
+	}
 	err := presentFrameOnce(state, view, frame, syncRender)
 	if err == nil {
 		if state != nil && state.framePresented != nil {
@@ -1314,18 +1319,12 @@ func updateRectangles(state *runState, view unsafe.Pointer, update render.Update
 }
 
 func updateLabels(view unsafe.Pointer, labels []TextLabel) error {
-	var memory unsafe.Pointer
-	var strings []unsafe.Pointer
-	var count int
-	if len(labels) > 0 {
-		var err error
-		memory, strings, count, err = makeNativeTextLabels(labels)
-		if err != nil {
-			return err
-		}
-		defer freeNativeTextLabels(memory, strings)
+	staging, err := makeNativeTextLabels(labels)
+	if err != nil {
+		return err
 	}
-	status := C.viva_view_update_labels(view, (*C.viva_text_label)(memory), C.size_t(count))
+	defer staging.free()
+	status := C.viva_view_update_labels(view, staging.labels(), C.size_t(staging.count))
 	switch status {
 	case 0:
 		return nil

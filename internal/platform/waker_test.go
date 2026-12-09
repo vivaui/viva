@@ -136,6 +136,53 @@ func TestARedrawTakesTheHeldWakeAndNoTimerOutlivesUnbind(t *testing.T) {
 	}
 }
 
+// An adapter can take a post and never deliver it. The wake it carried must not
+// be lost when no other wake follows: the last frame of a quiet window has no
+// second chance.
+func TestADroppedPostIsSentAgainUntilARedrawBegins(t *testing.T) {
+	var waker Waker
+	var wakes atomic.Int32
+	waker.Bind(func() { wakes.Add(1) }) // the adapter never delivers: a dropped post
+	waker.SetSpacing(time.Millisecond)
+
+	waker.Wake()
+	if got := wakes.Load(); got != 1 {
+		t.Fatalf("posted %d times, want 1", got)
+	}
+	deadline := time.Now().Add(5 * postedStale)
+	for wakes.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(postedStale / 10)
+	}
+	if got := wakes.Load(); got < 2 {
+		t.Fatal("a dropped post was never sent again")
+	}
+
+	// The redraw the post was for takes it: nothing more is sent.
+	waker.Redrawing()
+	posted := wakes.Load()
+	time.Sleep(3 * postedStale)
+	if got := wakes.Load(); got != posted {
+		t.Fatalf("retried %d times after a redraw began", got-posted)
+	}
+	waker.Unbind()
+}
+
+// An adapter that drops every post must not keep a timer running for the life
+// of the window.
+func TestADroppedPostIsRetriedOnlyAFewTimes(t *testing.T) {
+	var waker Waker
+	var wakes atomic.Int32
+	waker.Bind(func() { wakes.Add(1) })
+	waker.SetSpacing(time.Millisecond)
+
+	waker.Wake()
+	time.Sleep(time.Duration(postRetryLimit+2) * postedStale)
+	if got, limit := wakes.Load(), int32(1+postRetryLimit); got > limit {
+		t.Fatalf("posted %d times, want at most %d", got, limit)
+	}
+	waker.Unbind()
+}
+
 // A wake made while another is held or posted is a lock, a clock read and a comparison.
 func BenchmarkWakeJoinsAHeldWake(b *testing.B) {
 	var waker Waker

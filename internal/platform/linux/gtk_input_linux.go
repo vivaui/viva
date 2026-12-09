@@ -331,9 +331,15 @@ func (w *gtkWindow) frameDrag(e *gdkEventButton, x, y float32) bool {
 	if w.config.PressAt != nil {
 		press = w.config.PressAt(x, y)
 	}
+	takesEdge := false
+	if press == platform.PressControl && w.config.EdgeClaimAt != nil {
+		takesEdge = w.config.EdgeClaimAt(x, y)
+	}
 	if !notification && !w.maximized {
-		// The top edge yields to a control, so the buttons work up to the top.
-		if edge := platform.EdgeAt(x, y, w.width, w.height, press == platform.PressControl); edge != platform.EdgeNone {
+		// The top edge yields to any control, so the buttons work up to the top;
+		// the sides and the bottom yield only to a control that keeps the edge
+		// for itself, such as a scrollbar drawn to the frame.
+		if edge := platform.EdgeAt(x, y, w.width, w.height, press == platform.PressControl, takesEdge); edge != platform.EdgeNone {
 			w.g.windowBeginResize(w.toplevel, gdkEdge(edge), 1, int32(e.XRoot), int32(e.YRoot), e.Time)
 			return true
 		}

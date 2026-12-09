@@ -80,29 +80,37 @@ func TestClassifyPointFindsEdgesCornersCaptionAndClient(t *testing.T) {
 		scale  float32
 		zoomed bool
 		press  func() platform.PressKind
-		want   uintptr
+		// edge says the control at the point keeps the window edge for itself
+		// (gfx.HitOptions.TakesEdge).
+		edge bool
+		want uintptr
 	}{
-		{"top left corner", 2, 2, 1, false, client, htTopLeft},
-		{"top right corner", 797, 2, 1, false, client, htTopRight},
-		{"bottom left corner", 2, 597, 1, false, client, htBottomLeft},
-		{"bottom right corner", 797, 597, 1, false, client, htBottomRight},
-		{"left", 2, 300, 1, false, client, htLeft},
-		{"right", 797, 300, 1, false, client, htRight},
-		{"bottom", 400, 597, 1, false, client, htBottom},
-		{"top", 400, 2, 1, false, client, htTop},
-		{"left edge near the top is a corner", 2, 10, 1, false, client, htTopLeft},
-		{"a move region is the caption", 400, 20, 1, false, move, htCaption},
-		{"a control is the client's", 400, 20, 1, false, control, htClient},
-		{"a backdrop over a move region is the client's, which moves the window on a drag", 400, 20, 1, false, onDrag, htClient},
-		{"the top edge yields to a control", 400, 2, 1, false, control, htClient},
-		{"the top edge does not yield to a backdrop", 400, 2, 1, false, onDrag, htTop},
-		{"the sides do not yield to a control", 797, 300, 1, false, control, htRight},
-		{"the client area", 400, 300, 1, false, client, htClient},
-		{"a scaled border", 8, 300, 1.5, false, client, htLeft},
-		{"a maximized window has no edges", 2, 300, 1, true, client, htClient},
-		{"a maximized window still moves from a move region", 2, 20, 1, true, move, htCaption},
+		{"top left corner", 2, 2, 1, false, client, false, htTopLeft},
+		{"top right corner", 797, 2, 1, false, client, false, htTopRight},
+		{"bottom left corner", 2, 597, 1, false, client, false, htBottomLeft},
+		{"bottom right corner", 797, 597, 1, false, client, false, htBottomRight},
+		{"left", 2, 300, 1, false, client, false, htLeft},
+		{"right", 797, 300, 1, false, client, false, htRight},
+		{"bottom", 400, 597, 1, false, client, false, htBottom},
+		{"top", 400, 2, 1, false, client, false, htTop},
+		{"left edge near the top is a corner", 2, 10, 1, false, client, false, htTopLeft},
+		{"a move region is the caption", 400, 20, 1, false, move, false, htCaption},
+		{"a control is the client's", 400, 20, 1, false, control, false, htClient},
+		{"a backdrop over a move region is the client's, which moves the window on a drag", 400, 20, 1, false, onDrag, false, htClient},
+		{"the top edge yields to a control even without asking", 400, 2, 1, false, control, false, htClient},
+		{"the top edge does not yield to a backdrop", 400, 2, 1, false, onDrag, false, htTop},
+		{"the right edge resizes under an ordinary control", 797, 300, 1, false, control, false, htRight},
+		{"the right edge yields to a control that keeps it", 797, 300, 1, false, control, true, htClient},
+		{"the left edge yields to a control that keeps it", 2, 300, 1, false, control, true, htClient},
+		{"the bottom edge yields to a control that keeps it", 400, 597, 1, false, control, true, htClient},
+		{"the corner zone resizes under an ordinary control", 797, 10, 1, false, control, false, htTopRight},
+		{"the corner zone still resizes under a control that keeps the edge", 797, 10, 1, false, control, true, htTopRight},
+		{"the client area", 400, 300, 1, false, client, false, htClient},
+		{"a scaled border", 8, 300, 1.5, false, client, false, htLeft},
+		{"a maximized window has no edges", 2, 300, 1, true, client, false, htClient},
+		{"a maximized window still moves from a move region", 2, 20, 1, true, move, false, htCaption},
 	} {
-		if got := classifyPoint(test.x, test.y, 800, 600, test.scale, test.zoomed, test.press); got != test.want {
+		if got := classifyPoint(test.x, test.y, 800, 600, test.scale, test.zoomed, test.press, func() bool { return test.edge }); got != test.want {
 			t.Errorf("%s: got %d, want %d", test.name, got, test.want)
 		}
 	}

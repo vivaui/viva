@@ -59,9 +59,10 @@ type xcbVisualIterator struct {
 }
 
 // frameMode is VIVA_LINUX_FRAME. "off" never draws a frame. "on" draws it where the
-// desktop composites. "force" draws it without asking, for tests. Anything else
-// is automatic: where the desktop composites, the graphics device is a GPU, and
-// the window manager supports synchronized resize.
+// desktop composites, even if the window manager does not read
+// _GTK_FRAME_EXTENTS. "force" draws it without asking, for tests. Anything else
+// is automatic: where the desktop composites, the window manager reads
+// _GTK_FRAME_EXTENTS, and the graphics device is a GPU.
 func frameMode() string { return os.Getenv("VIVA_LINUX_FRAME") }
 
 // argbVisual finds the 32-bit TrueColor visual with the usual alpha-red-green-blue
@@ -126,6 +127,20 @@ func (win *window) wantsFrame(screenIndex int32) (visual uint32, ok bool) {
 		// for it anyway.
 		if mode != "on" && vulkanRenderingRequested() && vulkan.DeviceIsSoftware() {
 			return 0, false
+		}
+		// The margin is only invisible to a window manager that reads
+		// _GTK_FRAME_EXTENTS, and it says so in _NET_SUPPORTED, as GTK checks
+		// before drawing its own shadow. A tiling manager that ignores the
+		// property tiles the margin too, leaving a transparent ring between its
+		// border and the content, so there the window keeps the plain frame.
+		if mode != "on" {
+			atom, err := win.api.atom(win.connection, "_GTK_FRAME_EXTENTS")
+			if err != nil {
+				return 0, false
+			}
+			if supported, err := win.supportsHint(atom); err != nil || !supported {
+				return 0, false
+			}
 		}
 		// Synchronized resize (_NET_WM_SYNC_REQUEST) would keep the inset margin
 		// flush during a drag, but Mutter does not advertise it; requiring it

@@ -153,6 +153,41 @@ func TestMemoRowsMoveWithoutBeingDeclared(t *testing.T) {
 	}
 }
 
+// Rows in a Scroll are copied as rows outside one are: the scroll area's clip is
+// opened as the page paints, after the Memo decides, and the copy checks it.
+// Rows the area scrolls are copied moved, and show as rows declared there.
+func TestMemoRowsInAScrollAreCopied(t *testing.T) {
+	m := newMemoModel(12)
+	offset := float32(0)
+	view := func(c ui.C) {
+		area := ui.Scroll(c).FillWidth().Height(200)
+		area.ScrollState().ScrollTo(offset)
+		area.Children(func() {
+			for i := range m.rows {
+				r := &m.rows[i]
+				ui.Memo(c.KeyInt(r.ID), r.version, func() { m.row(c, r) })
+			}
+		})
+	}
+	mp := newMemoPage()
+	mp.draw(view)
+	mp.draw(view)
+	m.calls = 0
+	mp.draw(view)
+	if m.calls != 0 {
+		t.Fatalf("%d rows in the Scroll were declared, not copied", m.calls)
+	}
+	offset = 4 // within the rows, so each moves under the clip without leaving it
+	mp.draw(view)
+	mp.draw(view)
+	fresh := newMemoPage()
+	fresh.draw(view)
+	fresh.draw(view)
+	if !reflect.DeepEqual(mp.output(), fresh.output()) {
+		t.Fatal("the rows copied in the Scroll differ from the rows declared there")
+	}
+}
+
 func TestMemoDeclaresAgainWhenTheWindowResizes(t *testing.T) {
 	m := newMemoModel(5)
 	mp := newMemoPage()

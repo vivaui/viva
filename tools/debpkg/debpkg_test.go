@@ -264,6 +264,11 @@ func TestPackageName(t *testing.T) {
 	if err != nil || name != "fixture-notes_2.0.1_amd64.deb" {
 		t.Errorf("FileName = %q, %v", name, err)
 	}
+	loong := sample()
+	loong.Arch = "loong64"
+	if name, err := loong.FileName(); err != nil || name != "fixture-notes_2.0.1_loong64.deb" {
+		t.Errorf("loong64 FileName = %q, %v", name, err)
+	}
 }
 
 func TestRejectsBadPackages(t *testing.T) {

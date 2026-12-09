@@ -50,3 +50,12 @@ func BenchmarkCheckSchemeURL(b *testing.B) {
 		}
 	}
 }
+
+func TestSchemeRouteRefusesAReservedScheme(t *testing.T) {
+	if _, err := DefaultSchemeRoute("https"); err == nil {
+		t.Fatal("https is OpenURL's, not a custom scheme")
+	}
+	if err := ClaimSchemeHandler("file"); err == nil {
+		t.Fatal("file is not a custom scheme to claim")
+	}
+}

@@ -25,7 +25,7 @@ type Package struct {
 	// Name is the display name, used when no Comment is set.
 	Name    string
 	Version string
-	// Arch is amd64 or arm64.
+	// Arch is amd64, arm64 or loong64.
 	Arch       string
 	Maintainer string
 	Homepage   string
@@ -66,16 +66,18 @@ func PackageName(executable string) (string, error) {
 	return name, nil
 }
 
-// ArchName maps a Go architecture to Arch's: amd64 is x86_64 and arm64 is
-// aarch64.
+// ArchName maps a Go architecture to Arch's: amd64 is x86_64, arm64 is
+// aarch64 and loong64 is loong64.
 func ArchName(arch string) (string, error) {
 	switch arch {
 	case "amd64":
 		return "x86_64", nil
 	case "arm64":
 		return "aarch64", nil
+	case "loong64":
+		return "loong64", nil
 	}
-	return "", fmt.Errorf("pkgbuild: architecture %q must be amd64 or arm64", arch)
+	return "", fmt.Errorf("pkgbuild: architecture %q must be amd64, arm64 or loong64", arch)
 }
 
 func (pkg Package) check() error {

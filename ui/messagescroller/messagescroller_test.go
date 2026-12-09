@@ -142,10 +142,26 @@ func TestViewDeclaresControlledStream(t *testing.T) {
 		t.Fatalf("settled = %g content %g viewport %g, want 0/310/%g",
 			m.view.SettledOffset(), m.view.ContentHeight(), m.view.ViewportHeight(), m.geom.ViewportExtent)
 	}
-	for _, label := range testLabels {
-		if _, ok := m.viewText(label); !ok {
-			t.Fatalf("the content row %q was not painted", label)
+	// The caller's rows are what the stream shows: those in view at the top, and
+	// the rest once the stream is scrolled to its end.
+	shown := func(at float32) {
+		t.Helper()
+		for i, label := range testLabels {
+			top := float32(i)*62 - at
+			if top+62 <= 0 || top >= m.geom.ViewportExtent {
+				continue // out of view
+			}
+			if _, ok := m.viewText(label); !ok {
+				t.Fatalf("at %v, the content row %q in view was not painted", at, label)
+			}
 		}
+	}
+	shown(0)
+	m.view.Offset = m.geom.MaxOffset
+	m.draw()
+	shown(m.geom.Offset)
+	if m.geom.Offset != m.geom.MaxOffset {
+		t.Fatalf("the stream is at %v, want its end %v", m.geom.Offset, m.geom.MaxOffset)
 	}
 }
 

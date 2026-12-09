@@ -28,13 +28,18 @@ func radio[T comparable](c C, ID gfx.ID, Value *T, option T, Label string) Box {
 	m := th.Metrics
 	b := c.f.RadioBase(ID, Label, *Value == option)
 	choose(c, b, Value, option)
-	if b.State().FocusVisible && *Value != option {
+	// The arrow keys of a RadioGroup move the focus, and with it the choice: the
+	// focus is read, not the hover, which the halo below follows as it is painted.
+	if canvas := c.f.Surface; canvas != nil && canvas.FocusVisible() == ID && *Value != option {
 		*Value = option
 	}
 	chosen := *Value == option
-	state := b.State()
-	state.Disabled = c.f.Disabled(b.N())
-	look := style.RadioRecipe(&th, chosen, state)
+	disabled := c.f.Disabled(b.N())
+	look := style.RadioRecipe(&th, chosen, gfx.State{Disabled: disabled})
+	// The halo the keyboard's focus, and the pointer over an option not chosen,
+	// put around the circle: looks the paint resolves for the option's state, so a
+	// hover changes no declaration (base/reuse.go).
+	halo := style.RadioRecipe(&th, chosen, gfx.State{FocusVisible: true})
 	diameter := style.RadioDiameter * m.ControlHeight / 32
 	b.Height(m.ControlHeight).Gap(m.GapItem).Children(func() {
 		circle := Row(c).Width(diameter).Height(diameter).Shrink(0).Radius(diameter/2).
@@ -42,6 +47,13 @@ func radio[T comparable](c C, ID gfx.ID, Value *T, option T, Label string) Box {
 			Items(Center).Justify(Center)
 		if look.RingWidth > 0 {
 			circle = circle.Ring(look.RingWidth, look.Ring)
+		}
+		if !disabled && halo.RingWidth > 0 {
+			ring := Look{}.Ring(halo.RingWidth, halo.Ring)
+			circle = circle.StateFrom(b).Focus(ring)
+			if !chosen {
+				circle = circle.Hover(ring)
+			}
 		}
 		// The disc inside the line shrinks to a dot as the option is chosen and swells back
 		// as another is: one animated value, kept for the option's own identity.

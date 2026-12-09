@@ -25,6 +25,9 @@ func (f *Frame) paintWithEllipsisTip(i int32) {
 }
 
 func (f *Frame) paintElement(i int32) {
+	if f.culled(i) {
+		return
+	}
 	n := &f.Nodes[i]
 	if !n.FocusScope.IsZero() {
 		// A menu's page controls paint in the menu's focus scope, so a press on
@@ -93,7 +96,10 @@ func (f *Frame) paintElement(i int32) {
 		if f.memoFn(f, i, true) {
 			return
 		}
-		defer f.memoFn(f, i, false)
+		// What the Memo records is what a later paint copies, wherever its part is
+		// then: all of it is painted.
+		f.noCull++
+		defer func() { f.noCull--; f.memoFn(f, i, false) }()
 	}
 	r := n.Rect
 	// A themed control whose own surface is smaller than the element (a checkbox

@@ -22,10 +22,17 @@ import (
 	"github.com/vivaui/viva/text"
 )
 
+// hoverOnlyReasons are the causes of a paint that reach no application code:
+// the pointer's hover, a transition in flight and a frame the page asked for
+// later. A paint asked for by them alone is gfx.Canvas.HoverOnly.
+const hoverOnlyReasons = frametrace.Pointer | frametrace.Animation | frametrace.Timer
+
 // painter reconciles immediate canvas paints with the retained scene and the
 // native label list, so an unchanged repaint performs no renderer work.
 type painter struct {
 	fullscreen bool
+	// reasons are the causes of the repaint being painted, or zero outside one.
+	reasons frametrace.Reason
 	// touch reads a finger's presses, pans and flings (touch.go).
 	touch touchState
 	// customTitlebar says the page draws the window's titlebar strip itself
@@ -275,6 +282,16 @@ func (painter *painter) pressAt(x, y float32) platform.PressKind {
 		return platform.PressClient
 	}
 	return painter.focus.Router().PressAt(x, y)
+}
+
+// takesEdgeAt reports whether the control under a point keeps the window's
+// resize edge for itself (see gfx.HitOptions.TakesEdge), as a scrollbar drawn to
+// the frame does.
+func (painter *painter) takesEdgeAt(x, y float32) bool {
+	if painter.fullscreen {
+		return false
+	}
+	return painter.focus.Router().TakesEdgeAt(x, y)
 }
 
 // pointer applies one native pointer event to the interaction state machine
@@ -1174,8 +1191,10 @@ func (painter *painter) repaint(reason frametrace.Reason) (platform.Frame, error
 	if painter.noteFrameStart != nil {
 		painter.noteFrameStart()
 	}
+	painter.reasons = reason
 	painter.paintCanvas()
 	painter.settleInteraction()
+	painter.reasons = 0
 	var published time.Time
 	if painter.trace != nil {
 		published = time.Now()
@@ -1213,6 +1232,11 @@ func (painter *painter) traceFrame(frame platform.Frame, publish time.Duration) 
 func (painter *painter) repaintAfterInput(reason frametrace.Reason) (platform.Frame, error) {
 	if painter.coalesceInput && painter.scheduleFrame != nil {
 		painter.scheduleFrame(0, reason)
+		if reason == frametrace.Pointer {
+			// The hit is already resolved. Update the cursor before a fast
+			// pass over a narrow control can come and go between frames.
+			return platform.Frame{}, painter.syncCursor()
+		}
 		return platform.Frame{}, nil
 	}
 	return painter.repaint(reason)
@@ -1312,6 +1336,10 @@ func (painter *painter) paintCanvas() {
 	}
 	focused, visible := painter.focus.PaintTarget()
 	painter.canvas.SetInteraction(painter.pointer.Hovered(), painter.pointer.Pressed(), focused, visible)
+	// A paint the pointer's hover, a transition or a timer asked for alone may
+	// paint the page's last declaration again (base/reuse.go); one asked for by
+	// anything else, or made outside repaint (an event pass), declares.
+	painter.canvas.SetHoverOnly(painter.reasons != 0 && painter.reasons&^hoverOnlyReasons == 0)
 	painter.canvas.SetHoverFromLayout(painter.hoverFromLayout)
 	painter.canvas.SetHoveredRole(painter.pointer.HoveredRole())
 	painter.canvas.SetHoveredDisabled(painter.pointer.HoveredDisabled())
@@ -1916,6 +1944,7 @@ func sameRegionHit(published, current *gfx.Hit) bool {
 		published.Presentational == current.Presentational &&
 		published.Backdrop == current.Backdrop &&
 		published.MovesWindow == current.MovesWindow &&
+		published.TakesEdge == current.TakesEdge &&
 		published.PassSecondary == current.PassSecondary &&
 		published.PassPrimary == current.PassPrimary &&
 		published.Autofocus == current.Autofocus
