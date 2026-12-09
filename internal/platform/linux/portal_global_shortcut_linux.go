@@ -23,19 +23,88 @@ const (
 	portalSessions             = portalPath + "/session/"
 	portalShortcutID           = "global-shortcut"
 	portalShortcutDescription  = "Global shortcut"
-	portalShortcutSetupTimeout = 3 * time.Second
+	portalShortcutSetupTimeout = 2 * time.Second
 )
 
 // ErrGlobalShortcutUnsupported reports that the current desktop session does
-// not provide the XDG GlobalShortcuts portal.
+// not provide a session bus or the XDG GlobalShortcuts portal.
 var ErrGlobalShortcutUnsupported = errServiceMissing
+
+// ErrGlobalShortcutCanceled reports that the user dismissed or rejected the
+// desktop portal's shortcut request.
+var ErrGlobalShortcutCanceled = errors.New("linux: global shortcut registration was canceled")
+
+// PortalGlobalShortcutStatus is the outcome of an asynchronous XDG Desktop
+// Portal BindShortcuts request.
+type PortalGlobalShortcutStatus uint8
+
+const (
+	PortalGlobalShortcutPending PortalGlobalShortcutStatus = iota
+	PortalGlobalShortcutBound
+	PortalGlobalShortcutCanceled
+	PortalGlobalShortcutFailed
+)
+
+// PortalGlobalShortcutResult carries the statically typed completion status of
+// BindShortcuts. Trigger is the desktop's human-readable trigger description
+// returned in the portal's bound shortcuts list (which may reflect a user
+// remap in the portal dialog).
+type PortalGlobalShortcutResult struct {
+	Status  PortalGlobalShortcutStatus
+	Trigger string
+	Err     error
+}
+
+// LookupGlobalShortcutKey maps a normalized app.GlobalShortcut key name to both
+// its X11 keysym (for XCB grabs) and its XDG Shortcuts Specification key name
+// (for the XDG GlobalShortcuts portal).
+func LookupGlobalShortcutKey(key string) (x11Symbol uint32, xdgName string, ok bool) {
+	key = strings.ToUpper(strings.TrimSpace(key))
+	switch {
+	case len(key) == 1 && key[0] >= 'A' && key[0] <= 'Z':
+		lower := key[0] + ('a' - 'A')
+		return uint32(lower), string(lower), true
+	case len(key) == 1 && key[0] >= '0' && key[0] <= '9':
+		return uint32(key[0]), key, true
+	case strings.HasPrefix(key, "F"):
+		n, err := strconv.Atoi(key[1:])
+		if err != nil || n < 1 || n > 24 {
+			return 0, "", false
+		}
+		return 0xffbe + uint32(n-1), "F" + strconv.Itoa(n), true
+	case key == "SPACE":
+		return ' ', "space", true
+	case key == "ENTER":
+		return 0xff0d, "Return", true
+	case key == "ESCAPE":
+		return 0xff1b, "Escape", true
+	case key == "TAB":
+		return 0xff09, "Tab", true
+	default:
+		return 0, "", false
+	}
+}
 
 // RegisterPortalGlobalShortcut registers a system-wide shortcut through the
 // XDG Desktop Portal (org.freedesktop.portal.GlobalShortcuts), allowing
 // Wayland sessions to deliver global activations without X11 key grabs.
-// If the session bus or GlobalShortcuts portal is unavailable, the returned
-// error wraps ErrGlobalShortcutUnsupported.
-func RegisterPortalGlobalShortcut(modifiers gfx.Modifiers, key string, pressed func()) (func(), error) {
+//
+// CreateSession is synchronous and bounded (D-Bus call timeout plus
+// portalShortcutSetupTimeout) so an absent session bus or missing portal
+// interface is reported immediately as ErrGlobalShortcutUnsupported while
+// real portal failures return distinct errors. BindShortcuts completes
+// asynchronously on the portal loop so the calling thread is never blocked on
+// a desktop confirmation dialog; when completed is non-nil it is invoked at
+// most once with the portal's BindShortcuts outcome and any bound trigger
+// description.
+//
+// Per the XDG GlobalShortcuts specification, session_handle_token only names
+// the per-connection D-Bus session object path; desktop portals persist user
+// approvals across restarts by application ID and shortcut ID (portalShortcutID).
+//
+// The returned stop is idempotent and safe to call from inside pressed or
+// completed (an in-flight callback may finish after stop returns).
+func RegisterPortalGlobalShortcut(modifiers gfx.Modifiers, xdgKey string, pressed func(), completed func(PortalGlobalShortcutResult)) (func(), error) {
 	if pressed == nil {
 		return nil, errors.New("linux: global shortcut callback is nil")
 	}
@@ -43,7 +112,7 @@ func RegisterPortalGlobalShortcut(modifiers gfx.Modifiers, key string, pressed f
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrGlobalShortcutUnsupported, err)
 	}
-	stop, err := registerPortalGlobalShortcutOnConn(conn, modifiers, key, pressed)
+	stop, err := registerPortalGlobalShortcutOnConn(conn, modifiers, xdgKey, pressed, completed)
 	if err != nil {
 		conn.Close()
 		return nil, err
@@ -51,10 +120,10 @@ func RegisterPortalGlobalShortcut(modifiers gfx.Modifiers, key string, pressed f
 	return stop, nil
 }
 
-func registerPortalGlobalShortcutOnConn(conn *dbus.Conn, modifiers gfx.Modifiers, key string, pressed func()) (func(), error) {
-	trigger, ok := portalShortcutTrigger(modifiers, key)
+func registerPortalGlobalShortcutOnConn(conn *dbus.Conn, modifiers gfx.Modifiers, xdgKey string, pressed func(), completed func(PortalGlobalShortcutResult)) (func(), error) {
+	trigger, ok := portalShortcutTrigger(modifiers, xdgKey)
 	if !ok {
-		return nil, fmt.Errorf("linux: unsupported portal global shortcut key %q", key)
+		return nil, fmt.Errorf("linux: unsupported portal global shortcut key %q", xdgKey)
 	}
 	createToken := fmt.Sprintf("viva_gs_create_%d_%d", os.Getpid(), requestCounter.Add(1))
 	sessionToken := fmt.Sprintf("viva_gs_session_%d_%d", os.Getpid(), requestCounter.Add(1))
@@ -64,21 +133,33 @@ func registerPortalGlobalShortcutOnConn(conn *dbus.Conn, modifiers gfx.Modifiers
 	bindHandle := requestHandle(conn.UniqueName(), bindToken)
 
 	if err := addMatch(conn, "type='signal',sender='"+portalName+"',interface='"+portalRequest+"',member='Response',path='"+createHandle+"'"); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrGlobalShortcutUnsupported, err)
+		if busServiceMissing(err) {
+			return nil, fmt.Errorf("%w: %v", ErrGlobalShortcutUnsupported, err)
+		}
+		return nil, fmt.Errorf("linux: global shortcuts portal AddMatch: %w", err)
 	}
 	if err := addMatch(conn, "type='signal',sender='"+portalName+"',interface='"+portalRequest+"',member='Response',path='"+bindHandle+"'"); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrGlobalShortcutUnsupported, err)
+		if busServiceMissing(err) {
+			return nil, fmt.Errorf("%w: %v", ErrGlobalShortcutUnsupported, err)
+		}
+		return nil, fmt.Errorf("linux: global shortcuts portal AddMatch: %w", err)
 	}
 	if err := addMatch(conn, "type='signal',sender='"+portalName+"',interface='"+portalGlobalShortcuts+"',member='Activated'"); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrGlobalShortcutUnsupported, err)
+		if busServiceMissing(err) {
+			return nil, fmt.Errorf("%w: %v", ErrGlobalShortcutUnsupported, err)
+		}
+		return nil, fmt.Errorf("linux: global shortcuts portal AddMatch: %w", err)
 	}
 	if err := addMatch(conn, portalGoneMatch); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrGlobalShortcutUnsupported, err)
+		if busServiceMissing(err) {
+			return nil, fmt.Errorf("%w: %v", ErrGlobalShortcutUnsupported, err)
+		}
+		return nil, fmt.Errorf("linux: global shortcuts portal AddMatch: %w", err)
 	}
 
 	reply, err := conn.Call(portalName, portalPath, portalGlobalShortcuts, "CreateSession", "a{sv}", encodeCreateSessionOptions(createToken, sessionToken))
 	if err != nil {
-		if busServiceMissing(err) || isPortalBackendError(err) {
+		if busServiceMissing(err) || isPortalNotSupportedError(err) {
 			return nil, fmt.Errorf("%w: %v", ErrGlobalShortcutUnsupported, err)
 		}
 		return nil, fmt.Errorf("linux: global shortcuts portal CreateSession: %w", err)
@@ -86,7 +167,7 @@ func registerPortalGlobalShortcutOnConn(conn *dbus.Conn, modifiers gfx.Modifiers
 	if actual := reply.Args().String(); actual != "" && actual != createHandle {
 		createHandle = actual
 		if err := addMatch(conn, "type='signal',sender='"+portalName+"',interface='"+portalRequest+"',member='Response',path='"+createHandle+"'"); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("linux: global shortcuts portal AddMatch: %w", err)
 		}
 	}
 
@@ -117,15 +198,19 @@ func registerPortalGlobalShortcutOnConn(conn *dbus.Conn, modifiers gfx.Modifiers
 	}
 
 	done := make(chan struct{})
-	callbackDone := make(chan struct{})
 	callbacks := make(chan struct{}, 1)
+	results := make(chan PortalGlobalShortcutResult, 1)
 
 	go func() {
-		defer close(callbackDone)
 		for {
 			select {
-			case <-done:
-				return
+			case res, ok := <-results:
+				if !ok {
+					return
+				}
+				if completed != nil {
+					completed(res)
+				}
 			case <-callbacks:
 				select {
 				case <-done:
@@ -133,6 +218,17 @@ func registerPortalGlobalShortcutOnConn(conn *dbus.Conn, modifiers gfx.Modifiers
 				default:
 				}
 				pressed()
+			case <-done:
+				// Drain any final completion result sent just before the poll
+				// loop exited (for example a BindShortcuts failure/cancellation).
+				select {
+				case res, ok := <-results:
+					if ok && completed != nil {
+						completed(res)
+					}
+				default:
+				}
+				return
 			}
 		}
 	}()
@@ -141,21 +237,42 @@ func registerPortalGlobalShortcutOnConn(conn *dbus.Conn, modifiers gfx.Modifiers
 		defer close(done)
 		defer wakeRead.Close()
 		defer wakeWrite.Close()
-		runPortalShortcutLoop(conn, int32(wakeRead.Fd()), sessionPath, bindSerial, bindHandle, callbacks)
+		runPortalShortcutLoop(conn, int32(wakeRead.Fd()), sessionPath, bindSerial, bindHandle, callbacks, results)
 	}()
 
+	// Wait only on done (the poll loop that owns the D-Bus socket), never on
+	// the callback goroutine, so calling stop() from inside pressed or
+	// completed cannot deadlock.
 	var once sync.Once
 	return func() {
 		once.Do(func() {
 			_ = wakeWrite.Close()
 			<-done
-			<-callbackDone
 		})
 	}, nil
 }
 
-func runPortalShortcutLoop(conn *dbus.Conn, wakeFD int32, sessionPath string, bindSerial uint32, bindHandle string, callbacks chan<- struct{}) {
+func runPortalShortcutLoop(
+	conn *dbus.Conn,
+	wakeFD int32,
+	sessionPath string,
+	bindSerial uint32,
+	bindHandle string,
+	callbacks chan<- struct{},
+	results chan<- PortalGlobalShortcutResult,
+) {
 	bindPending := true
+	reportResult := func(res PortalGlobalShortcutResult) {
+		if !bindPending {
+			return
+		}
+		bindPending = false
+		select {
+		case results <- res:
+		default:
+		}
+	}
+
 	defer func() {
 		if bindPending && bindHandle != "" {
 			_, _ = conn.Send(portalName, bindHandle, portalRequest, "Close", "", nil)
@@ -172,6 +289,10 @@ func runPortalShortcutLoop(conn *dbus.Conn, wakeFD int32, sessionPath string, bi
 	for {
 		messages, err := conn.Receive()
 		if err != nil {
+			reportResult(PortalGlobalShortcutResult{
+				Status: PortalGlobalShortcutFailed,
+				Err:    fmt.Errorf("linux: global shortcuts portal connection closed: %w", err),
+			})
 			return
 		}
 		for _, message := range messages {
@@ -179,18 +300,53 @@ func runPortalShortcutLoop(conn *dbus.Conn, wakeFD int32, sessionPath string, bi
 			switch message.Type {
 			case dbus.TypeReturn:
 				if message.ReplySerial == bindSerial && message.Signature == "o" {
-					if actual := message.Args().String(); actual != "" {
+					if actual := message.Args().String(); actual != "" && actual != bindHandle {
 						bindHandle = actual
+						_ = addMatch(conn, "type='signal',sender='"+portalName+"',interface='"+portalRequest+"',member='Response',path='"+bindHandle+"'")
 					}
 				}
 			case dbus.TypeError:
 				if message.ReplySerial == bindSerial {
-					bindPending = false
+					text := ""
+					if message.Signature == "s" {
+						text = message.Args().String()
+					}
+					reportResult(PortalGlobalShortcutResult{
+						Status: PortalGlobalShortcutFailed,
+						Err:    &dbus.Error{Name: message.ErrorName, Text: text},
+					})
+					return
 				}
 			case dbus.TypeSignal:
 				switch {
 				case message.Interface == portalRequest && message.Member == "Response" && message.Path == bindHandle:
-					bindPending = false
+					code, boundTrigger, parseErr := parseBindShortcutsResponse(message.Body, portalShortcutID)
+					if parseErr != nil {
+						reportResult(PortalGlobalShortcutResult{
+							Status: PortalGlobalShortcutFailed,
+							Err:    fmt.Errorf("linux: global shortcuts portal BindShortcuts answered badly: %w", parseErr),
+						})
+						return
+					}
+					switch code {
+					case 0:
+						reportResult(PortalGlobalShortcutResult{
+							Status:  PortalGlobalShortcutBound,
+							Trigger: boundTrigger,
+						})
+					case 1:
+						reportResult(PortalGlobalShortcutResult{
+							Status: PortalGlobalShortcutCanceled,
+							Err:    ErrGlobalShortcutCanceled,
+						})
+						return
+					default:
+						reportResult(PortalGlobalShortcutResult{
+							Status: PortalGlobalShortcutFailed,
+							Err:    fmt.Errorf("linux: global shortcuts portal BindShortcuts failed (response %d)", code),
+						})
+						return
+					}
 				case message.Interface == portalGlobalShortcuts && message.Member == "Activated":
 					sigSession, sigID, parseErr := parseActivatedSignal(message.Body)
 					if parseErr == nil && sigSession == sessionPath && sigID == portalShortcutID {
@@ -202,6 +358,10 @@ func runPortalShortcutLoop(conn *dbus.Conn, wakeFD int32, sessionPath string, bi
 				case message.Member == "NameOwnerChanged" && message.Signature == "sss":
 					args := message.Args()
 					if name, _, owner := args.String(), args.String(), args.String(); name == portalName && owner == "" {
+						reportResult(PortalGlobalShortcutResult{
+							Status: PortalGlobalShortcutFailed,
+							Err:    errors.New("linux: desktop portal exited before BindShortcuts completed"),
+						})
 						return
 					}
 				}
@@ -213,9 +373,21 @@ func runPortalShortcutLoop(conn *dbus.Conn, wakeFD int32, sessionPath string, bi
 			if errors.Is(err, syscall.EINTR) {
 				continue
 			}
+			reportResult(PortalGlobalShortcutResult{
+				Status: PortalGlobalShortcutFailed,
+				Err:    fmt.Errorf("linux: global shortcuts portal poll: %w", err),
+			})
 			return
 		}
-		if fds[1].Revents != 0 || fds[0].Revents&(unix.POLLERR|unix.POLLHUP|unix.POLLNVAL) != 0 {
+		if fds[1].Revents != 0 {
+			// Caller invoked stop().
+			return
+		}
+		if fds[0].Revents&(unix.POLLERR|unix.POLLHUP|unix.POLLNVAL) != 0 {
+			reportResult(PortalGlobalShortcutResult{
+				Status: PortalGlobalShortcutFailed,
+				Err:    errors.New("linux: global shortcuts portal socket closed"),
+			})
 			return
 		}
 	}
@@ -226,11 +398,11 @@ func waitPortalCreateSession(conn *dbus.Conn, createHandle, fallbackSession stri
 	for {
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
-			return "", fmt.Errorf("%w: global shortcuts portal CreateSession timed out", ErrGlobalShortcutUnsupported)
+			return "", errors.New("linux: global shortcuts portal CreateSession timed out")
 		}
 		messages, err := conn.Wait(remaining)
 		if err != nil {
-			return "", fmt.Errorf("%w: %v", ErrGlobalShortcutUnsupported, err)
+			return "", fmt.Errorf("linux: global shortcuts portal CreateSession: %w", err)
 		}
 		for _, message := range messages {
 			message.CloseFDs()
@@ -241,32 +413,35 @@ func waitPortalCreateSession(conn *dbus.Conn, createHandle, fallbackSession stri
 			case message.Interface == portalRequest && message.Member == "Response" && message.Path == createHandle:
 				code, sessionPath, parseErr := parseCreateSessionResponse(message.Body)
 				if parseErr != nil {
-					return "", fmt.Errorf("linux: global shortcuts portal answered badly: %w", parseErr)
+					return "", fmt.Errorf("linux: global shortcuts portal CreateSession answered badly: %w", parseErr)
 				}
-				if code != 0 {
-					return "", fmt.Errorf("%w: global shortcuts session rejected (%d)", ErrGlobalShortcutUnsupported, code)
+				switch code {
+				case 0:
+					if sessionPath == "" {
+						sessionPath = fallbackSession
+					}
+					return sessionPath, nil
+				case 1:
+					return "", fmt.Errorf("%w: CreateSession canceled", ErrGlobalShortcutCanceled)
+				default:
+					return "", fmt.Errorf("linux: global shortcuts portal CreateSession failed (response %d)", code)
 				}
-				if sessionPath == "" {
-					sessionPath = fallbackSession
-				}
-				return sessionPath, nil
 			case message.Member == "NameOwnerChanged" && message.Signature == "sss":
 				args := message.Args()
 				if name, _, owner := args.String(), args.String(), args.String(); name == portalName && owner == "" {
-					return "", fmt.Errorf("%w: desktop portal exited", ErrGlobalShortcutUnsupported)
+					return "", errors.New("linux: desktop portal exited during CreateSession")
 				}
 			}
 		}
 	}
 }
 
-func isPortalBackendError(err error) bool {
+func isPortalNotSupportedError(err error) bool {
 	var failure *dbus.Error
 	if !errors.As(err, &failure) {
 		return false
 	}
-	return strings.HasPrefix(failure.Name, "org.freedesktop.portal.Error") ||
-		failure.Name == "org.freedesktop.DBus.Error.NotSupported"
+	return failure.Name == "org.freedesktop.DBus.Error.NotSupported"
 }
 
 func sessionHandle(uniqueName, token string) string {
@@ -274,37 +449,12 @@ func sessionHandle(uniqueName, token string) string {
 	return portalSessions + sender + "/" + token
 }
 
-// portalShortcutTrigger formats a normalized global shortcut into an XDG
-// Shortcuts Specification trigger string (for example "CTRL+ALT+m").
-func portalShortcutTrigger(modifiers gfx.Modifiers, key string) (string, bool) {
-	key = strings.ToUpper(strings.TrimSpace(key))
-	if modifiers == 0 || modifiers & ^(gfx.ModifierControl|gfx.ModifierAlt|gfx.ModifierShift|gfx.ModifierMeta) != 0 {
+// portalShortcutTrigger formats modifiers and an XDG Shortcuts Specification
+// key name into a preferred_trigger string (for example "CTRL+ALT+m").
+func portalShortcutTrigger(modifiers gfx.Modifiers, xdgKey string) (string, bool) {
+	if xdgKey == "" || modifiers == 0 || modifiers & ^(gfx.ModifierControl|gfx.ModifierAlt|gfx.ModifierShift|gfx.ModifierMeta) != 0 {
 		return "", false
 	}
-	var keySym string
-	switch {
-	case len(key) == 1 && key[0] >= 'A' && key[0] <= 'Z':
-		keySym = strings.ToLower(key)
-	case len(key) == 1 && key[0] >= '0' && key[0] <= '9':
-		keySym = key
-	case strings.HasPrefix(key, "F"):
-		n, err := strconv.Atoi(key[1:])
-		if err != nil || n < 1 || n > 24 {
-			return "", false
-		}
-		keySym = "F" + strconv.Itoa(n)
-	case key == "SPACE":
-		keySym = "space"
-	case key == "ENTER":
-		keySym = "Return"
-	case key == "ESCAPE":
-		keySym = "Escape"
-	case key == "TAB":
-		keySym = "Tab"
-	default:
-		return "", false
-	}
-
 	var parts []string
 	if modifiers&gfx.ModifierControl != 0 {
 		parts = append(parts, "CTRL")
@@ -318,7 +468,7 @@ func portalShortcutTrigger(modifiers gfx.Modifiers, key string) (string, bool) {
 	if modifiers&gfx.ModifierMeta != 0 {
 		parts = append(parts, "LOGO")
 	}
-	parts = append(parts, keySym)
+	parts = append(parts, xdgKey)
 	return strings.Join(parts, "+"), true
 }
 
@@ -371,6 +521,38 @@ func parseCreateSessionResponse(body []byte) (code uint32, sessionPath string, e
 		decoder.Skip(signature)
 	}
 	return code, sessionPath, decoder.Err()
+}
+
+func parseBindShortcutsResponse(body []byte, targetID string) (code uint32, triggerDescription string, err error) {
+	decoder := dbus.NewDecoder(body)
+	code = decoder.Uint32()
+	end := decoder.ArrayLength(8)
+	for decoder.Pos() < end && decoder.Err() == nil {
+		decoder.Align(8)
+		key := decoder.String()
+		signature := decoder.Signature()
+		if key == "shortcuts" && signature == "a(sa{sv})" {
+			listEnd := decoder.ArrayLength(8)
+			for decoder.Pos() < listEnd && decoder.Err() == nil {
+				decoder.Align(8)
+				id := decoder.String()
+				propsEnd := decoder.ArrayLength(8)
+				for decoder.Pos() < propsEnd && decoder.Err() == nil {
+					decoder.Align(8)
+					propKey := decoder.String()
+					propSig := decoder.Signature()
+					if id == targetID && propKey == "trigger_description" && propSig == "s" {
+						triggerDescription = decoder.String()
+						continue
+					}
+					decoder.Skip(propSig)
+				}
+			}
+			continue
+		}
+		decoder.Skip(signature)
+	}
+	return code, triggerDescription, decoder.Err()
 }
 
 func parseActivatedSignal(body []byte) (sessionPath, shortcutID string, err error) {

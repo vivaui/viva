@@ -18,31 +18,42 @@ import (
 	"github.com/vivaui/viva/internal/dbus"
 )
 
-func TestPortalShortcutTrigger(t *testing.T) {
+func TestLookupGlobalShortcutKeyAndTrigger(t *testing.T) {
 	cases := []struct {
-		name      string
-		modifiers gfx.Modifiers
-		key       string
-		want      string
-		ok        bool
+		name        string
+		modifiers   gfx.Modifiers
+		key         string
+		wantSymbol  uint32
+		wantXDG     string
+		wantTrigger string
+		ok          bool
 	}{
-		{"Ctrl+Alt+M", gfx.ModifierControl | gfx.ModifierAlt, "M", "CTRL+ALT+m", true},
-		{"Ctrl+Shift+Space", gfx.ModifierControl | gfx.ModifierShift, "SPACE", "CTRL+SHIFT+space", true},
-		{"Meta+F12", gfx.ModifierMeta, "F12", "LOGO+F12", true},
-		{"Alt+Enter", gfx.ModifierAlt, "ENTER", "ALT+Return", true},
-		{"Ctrl+Tab", gfx.ModifierControl, "TAB", "CTRL+Tab", true},
-		{"Alt+Escape", gfx.ModifierAlt, "ESCAPE", "ALT+Escape", true},
-		{"Ctrl+Alt+5", gfx.ModifierControl | gfx.ModifierAlt, "5", "CTRL+ALT+5", true},
-		{"no modifiers", 0, "M", "", false},
-		{"unsupported key", gfx.ModifierControl, "HOME", "", false},
+		{"Ctrl+Alt+M", gfx.ModifierControl | gfx.ModifierAlt, "M", 'm', "m", "CTRL+ALT+m", true},
+		{"Ctrl+Shift+Space", gfx.ModifierControl | gfx.ModifierShift, "SPACE", ' ', "space", "CTRL+SHIFT+space", true},
+		{"Meta+F12", gfx.ModifierMeta, "F12", 0xffc9, "F12", "LOGO+F12", true},
+		{"Alt+Enter", gfx.ModifierAlt, "ENTER", 0xff0d, "Return", "ALT+Return", true},
+		{"Ctrl+Tab", gfx.ModifierControl, "TAB", 0xff09, "Tab", "CTRL+Tab", true},
+		{"Alt+Escape", gfx.ModifierAlt, "ESCAPE", 0xff1b, "Escape", "ALT+Escape", true},
+		{"Ctrl+Alt+5", gfx.ModifierControl | gfx.ModifierAlt, "5", '5', "5", "CTRL+ALT+5", true},
+		{"unsupported key", gfx.ModifierControl, "HOME", 0, "", "", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := portalShortcutTrigger(tc.modifiers, tc.key)
-			if ok != tc.ok || got != tc.want {
-				t.Fatalf("portalShortcutTrigger(%v, %q) = (%q, %v), want (%q, %v)", tc.modifiers, tc.key, got, ok, tc.want, tc.ok)
+			sym, xdg, ok := LookupGlobalShortcutKey(tc.key)
+			if ok != tc.ok || sym != tc.wantSymbol || xdg != tc.wantXDG {
+				t.Fatalf("LookupGlobalShortcutKey(%q) = (%#x, %q, %v), want (%#x, %q, %v)", tc.key, sym, xdg, ok, tc.wantSymbol, tc.wantXDG, tc.ok)
+			}
+			if !tc.ok {
+				return
+			}
+			got, trigOK := portalShortcutTrigger(tc.modifiers, xdg)
+			if !trigOK || got != tc.wantTrigger {
+				t.Fatalf("portalShortcutTrigger(%v, %q) = (%q, %v), want (%q, true)", tc.modifiers, xdg, got, trigOK, tc.wantTrigger)
 			}
 		})
+	}
+	if _, ok := portalShortcutTrigger(0, "m"); ok {
+		t.Fatal("portalShortcutTrigger accepted zero modifiers")
 	}
 }
 
@@ -70,6 +81,10 @@ type fakeGlobalShortcutPortal struct {
 	conn             net.Conn
 	reader           *bufio.Reader
 	createErrName    string
+	createRespCode   uint32
+	bindErrName      string
+	bindRespCode     uint32
+	bindTriggerDesc  string
 	holdBindResponse bool
 
 	mu            sync.Mutex
@@ -249,9 +264,11 @@ func (f *fakeGlobalShortcutPortal) run() {
 			_ = f.writeMsg(dbus.TypeReturn, msg.Serial, "", "", "", "", "o", ret.Bytes())
 
 			var sig dbus.Encoder
-			sig.Uint32(0)
+			sig.Uint32(f.createRespCode)
 			m := sig.BeginArray(8)
-			writeStringOption(&sig, "session_handle", sessPath)
+			if f.createRespCode == 0 {
+				writeStringOption(&sig, "session_handle", sessPath)
+			}
 			sig.EndArray(m)
 			_ = f.writeMsg(dbus.TypeSignal, 0, reqPath, portalRequest, "Response", "", "ua{sv}", sig.Bytes())
 
@@ -275,14 +292,34 @@ func (f *fakeGlobalShortcutPortal) run() {
 			f.boundTrigger = props["preferred_trigger"]
 			f.mu.Unlock()
 
+			if f.bindErrName != "" {
+				var b dbus.Encoder
+				b.String("bind rejected by desktop")
+				_ = f.writeMsg(dbus.TypeError, msg.Serial, "", "", "", f.bindErrName, "s", b.Bytes())
+				bindOnce.Do(func() { close(f.bindReceived) })
+				continue
+			}
+
 			var ret dbus.Encoder
 			ret.String(reqPath)
 			_ = f.writeMsg(dbus.TypeReturn, msg.Serial, "", "", "", "", "o", ret.Bytes())
 
 			if !f.holdBindResponse {
 				var sig dbus.Encoder
-				sig.Uint32(0)
+				sig.Uint32(f.bindRespCode)
 				m := sig.BeginArray(8)
+				if f.bindRespCode == 0 && f.bindTriggerDesc != "" {
+					sig.Align(8)
+					sig.String("shortcuts")
+					sig.Variant("a(sa{sv})")
+					scArr := sig.BeginArray(8)
+					sig.Align(8)
+					sig.String(id)
+					scProps := sig.BeginArray(8)
+					writeStringOption(&sig, "trigger_description", f.bindTriggerDesc)
+					sig.EndArray(scProps)
+					sig.EndArray(scArr)
+				}
 				sig.EndArray(m)
 				_ = f.writeMsg(dbus.TypeSignal, 0, reqPath, portalRequest, "Response", "", "ua{sv}", sig.Bytes())
 			}
@@ -338,12 +375,17 @@ func startFakePortalSocket(t *testing.T, configure func(*fakeGlobalShortcutPorta
 }
 
 func TestPortalGlobalShortcutEndToEndOverUnixSocket(t *testing.T) {
-	addr, srvCh := startFakePortalSocket(t, nil)
+	addr, srvCh := startFakePortalSocket(t, func(s *fakeGlobalShortcutPortal) {
+		s.bindTriggerDesc = "Ctrl+Shift+M"
+	})
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
 
 	pressed := make(chan struct{}, 2)
-	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "M", func() {
+	results := make(chan PortalGlobalShortcutResult, 1)
+	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", func() {
 		pressed <- struct{}{}
+	}, func(res PortalGlobalShortcutResult) {
+		results <- res
 	})
 	if err != nil {
 		t.Fatalf("RegisterPortalGlobalShortcut failed: %v", err)
@@ -354,6 +396,15 @@ func TestPortalGlobalShortcutEndToEndOverUnixSocket(t *testing.T) {
 	case <-srv.bindReceived:
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for BindShortcuts")
+	}
+
+	select {
+	case res := <-results:
+		if res.Status != PortalGlobalShortcutBound || res.Err != nil || res.Trigger != "Ctrl+Shift+M" {
+			t.Fatalf("completion = %+v, want Bound with Trigger=%q", res, "Ctrl+Shift+M")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for BindShortcuts completion result")
 	}
 
 	srv.mu.Lock()
@@ -384,13 +435,104 @@ func TestPortalGlobalShortcutEndToEndOverUnixSocket(t *testing.T) {
 	}
 }
 
+func TestPortalGlobalShortcutBindCanceledResponse(t *testing.T) {
+	addr, _ := startFakePortalSocket(t, func(s *fakeGlobalShortcutPortal) {
+		s.bindRespCode = 1
+	})
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+
+	results := make(chan PortalGlobalShortcutResult, 1)
+	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", func() {}, func(res PortalGlobalShortcutResult) {
+		results <- res
+	})
+	if err != nil {
+		t.Fatalf("RegisterPortalGlobalShortcut failed: %v", err)
+	}
+	defer stop()
+
+	select {
+	case res := <-results:
+		if res.Status != PortalGlobalShortcutCanceled || !errors.Is(res.Err, ErrGlobalShortcutCanceled) {
+			t.Fatalf("completion = %+v, want Canceled with ErrGlobalShortcutCanceled", res)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for canceled completion result")
+	}
+}
+
+func TestPortalGlobalShortcutBindFailedResponse(t *testing.T) {
+	addr, _ := startFakePortalSocket(t, func(s *fakeGlobalShortcutPortal) {
+		s.bindRespCode = 2
+	})
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+
+	results := make(chan PortalGlobalShortcutResult, 1)
+	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", func() {}, func(res PortalGlobalShortcutResult) {
+		results <- res
+	})
+	if err != nil {
+		t.Fatalf("RegisterPortalGlobalShortcut failed: %v", err)
+	}
+	defer stop()
+
+	select {
+	case res := <-results:
+		if res.Status != PortalGlobalShortcutFailed || res.Err == nil || errors.Is(res.Err, ErrGlobalShortcutUnsupported) {
+			t.Fatalf("completion = %+v, want Failed with distinct error", res)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for failed completion result")
+	}
+}
+
+func TestPortalGlobalShortcutBindDBusError(t *testing.T) {
+	addr, _ := startFakePortalSocket(t, func(s *fakeGlobalShortcutPortal) {
+		s.bindErrName = "org.freedesktop.portal.Error.NotAllowed"
+	})
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+
+	results := make(chan PortalGlobalShortcutResult, 1)
+	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", func() {}, func(res PortalGlobalShortcutResult) {
+		results <- res
+	})
+	if err != nil {
+		t.Fatalf("RegisterPortalGlobalShortcut failed: %v", err)
+	}
+	defer stop()
+
+	select {
+	case res := <-results:
+		var dbusErr *dbus.Error
+		if res.Status != PortalGlobalShortcutFailed || !errors.As(res.Err, &dbusErr) || dbusErr.Name != "org.freedesktop.portal.Error.NotAllowed" {
+			t.Fatalf("completion = %+v, want Failed with dbus.Error NotAllowed", res)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for BindShortcuts D-Bus error result")
+	}
+}
+
+func TestPortalGlobalShortcutCreateSessionFailedIsNotUnsupported(t *testing.T) {
+	addr, _ := startFakePortalSocket(t, func(s *fakeGlobalShortcutPortal) {
+		s.createRespCode = 2
+	})
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+
+	_, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", func() {}, nil)
+	if err == nil {
+		t.Fatal("expected error for non-zero CreateSession response")
+	}
+	if errors.Is(err, ErrGlobalShortcutUnsupported) {
+		t.Fatalf("CreateSession response 2 must not be mapped to ErrGlobalShortcutUnsupported: %v", err)
+	}
+}
+
 func TestPortalGlobalShortcutReturnsUnsupportedWhenPortalMissing(t *testing.T) {
 	addr, _ := startFakePortalSocket(t, func(s *fakeGlobalShortcutPortal) {
 		s.createErrName = "org.freedesktop.DBus.Error.UnknownInterface"
 	})
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
 
-	_, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "M", func() {})
+	_, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", func() {}, nil)
 	if !errors.Is(err, ErrGlobalShortcutUnsupported) {
 		t.Fatalf("err = %v, want ErrGlobalShortcutUnsupported", err)
 	}
@@ -402,7 +544,7 @@ func TestPortalGlobalShortcutStopCancelsPendingBind(t *testing.T) {
 	})
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
 
-	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "M", func() {})
+	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", func() {}, nil)
 	if err != nil {
 		t.Fatalf("RegisterPortalGlobalShortcut failed: %v", err)
 	}
@@ -424,5 +566,40 @@ func TestPortalGlobalShortcutStopCancelsPendingBind(t *testing.T) {
 	case <-srv.sessionClosed:
 	case <-time.After(2 * time.Second):
 		t.Fatal("expected Session.Close on stop")
+	}
+}
+
+func TestPortalGlobalShortcutStopFromCallbackDoesNotDeadlock(t *testing.T) {
+	addr, srvCh := startFakePortalSocket(t, nil)
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+
+	var stop func()
+	ready := make(chan struct{})
+	stoppedInCallback := make(chan struct{})
+	var err error
+	stop, err = RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", func() {
+		<-ready
+		stop()
+		close(stoppedInCallback)
+	}, nil)
+	if err != nil {
+		t.Fatalf("RegisterPortalGlobalShortcut failed: %v", err)
+	}
+	close(ready)
+
+	srv := <-srvCh
+	select {
+	case <-srv.bindReceived:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for BindShortcuts")
+	}
+	if err := srv.emitActivated(portalShortcutID); err != nil {
+		t.Fatalf("emitActivated: %v", err)
+	}
+
+	select {
+	case <-stoppedInCallback:
+	case <-time.After(2 * time.Second):
+		t.Fatal("calling stop() from inside pressed callback deadlocked")
 	}
 }
