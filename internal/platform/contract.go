@@ -85,8 +85,13 @@ type Config struct {
 	// PressAt says what a press at a window point in logical pixels does, so a
 	// custom-titlebar window knows whether to move there (see PressKind). Nil
 	// means PressClient everywhere.
-	PressAt  func(x, y float32) PressKind
-	OnResize ResizeHandler
+	PressAt func(x, y float32) PressKind
+	// EdgeClaimAt says whether the control under a window point keeps the
+	// resize edge for itself (see gfx.HitOptions.TakesEdge), so the edge under a
+	// scrollbar drawn to the frame answers the press to the scrollbar rather than
+	// resizing the window. Nil means no control takes an edge.
+	EdgeClaimAt func(x, y float32) bool
+	OnResize    ResizeHandler
 	// OnFrameChange, when set, runs on the window thread after the window's
 	// content rectangle moved or changed size on screen. It receives the same
 	// rectangle Frame reports, so an application can save where its window was.

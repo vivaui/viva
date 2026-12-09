@@ -317,10 +317,16 @@ func (win *window) beginWindowMove(config platform.Config, event *xcbInputEvent)
 	if config.PressAt != nil {
 		press = config.PressAt(x, y)
 	}
+	takesEdge := false
+	if press == platform.PressControl && config.EdgeClaimAt != nil {
+		takesEdge = config.EdgeClaimAt(x, y)
+	}
 	direction, ok := uint32(moveResizeMove), false
 	if !notification && !win.frame.maximized {
-		// The top edge yields to a control, so the buttons work up to the top.
-		edge := platform.EdgeAt(x, y, float32(windowframe.ContentSize(win.width, win.margin))/scale, float32(windowframe.ContentSize(win.height, win.margin))/scale, press == platform.PressControl)
+		// The top edge yields to any control, so the buttons work up to the top;
+		// the sides and the bottom yield only to a control that keeps the edge
+		// for itself, such as a scrollbar drawn to the frame.
+		edge := platform.EdgeAt(x, y, float32(windowframe.ContentSize(win.width, win.margin))/scale, float32(windowframe.ContentSize(win.height, win.margin))/scale, press == platform.PressControl, takesEdge)
 		if ok = edge != platform.EdgeNone; ok {
 			direction = moveResizeDirection(edge)
 		}

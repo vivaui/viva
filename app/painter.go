@@ -281,6 +281,16 @@ func (painter *painter) pressAt(x, y float32) platform.PressKind {
 	return painter.focus.Router().PressAt(x, y)
 }
 
+// takesEdgeAt reports whether the control under a point keeps the window's
+// resize edge for itself (see gfx.HitOptions.TakesEdge), as a scrollbar drawn to
+// the frame does.
+func (painter *painter) takesEdgeAt(x, y float32) bool {
+	if painter.fullscreen {
+		return false
+	}
+	return painter.focus.Router().TakesEdgeAt(x, y)
+}
+
 // pointer applies one native pointer event to the interaction state machine
 // and repaints only when hover or pressed state actually changed.
 //
@@ -1927,6 +1937,7 @@ func sameRegionHit(published, current *gfx.Hit) bool {
 		published.Presentational == current.Presentational &&
 		published.Backdrop == current.Backdrop &&
 		published.MovesWindow == current.MovesWindow &&
+		published.TakesEdge == current.TakesEdge &&
 		published.PassSecondary == current.PassSecondary &&
 		published.PassPrimary == current.PassPrimary &&
 		published.Autofocus == current.Autofocus
