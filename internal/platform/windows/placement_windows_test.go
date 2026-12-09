@@ -69,3 +69,27 @@ func TestPlacedFrameKeepsAWindowOnALeftMonitor(t *testing.T) {
 		t.Fatalf("frame centered at %d,%d, want -1660,70", x, y)
 	}
 }
+
+func TestCenteredFrame(t *testing.T) {
+	t.Run("primary_monitor", func(t *testing.T) {
+		work := rect{Left: 0, Top: 0, Right: 1920, Bottom: 1040}
+		x, y, w, h := centeredFrame(work, 1100, 780)
+		if x != 410 || y != 130 || w != 1100 || h != 780 {
+			t.Fatalf("centeredFrame = (%d,%d %dx%d), want (410,130 1100x780)", x, y, w, h)
+		}
+	})
+	t.Run("left_monitor_negative_origin", func(t *testing.T) {
+		work := rect{Left: -2560, Top: 0, Right: 0, Bottom: 1400}
+		x, y, w, h := centeredFrame(work, 1650, 1170)
+		if x != -2105 || y != 115 || w != 1650 || h != 1170 {
+			t.Fatalf("centeredFrame = (%d,%d %dx%d), want (-2105,115 1650x1170)", x, y, w, h)
+		}
+	})
+	t.Run("oversized_clamped_to_work_area", func(t *testing.T) {
+		work := rect{Left: 0, Top: 0, Right: 1366, Bottom: 728}
+		x, y, w, h := centeredFrame(work, 1650, 1170)
+		if x != 0 || y != 0 || w != 1366 || h != 728 {
+			t.Fatalf("centeredFrame = (%d,%d %dx%d), want (0,0 1366x728)", x, y, w, h)
+		}
+	})
+}

@@ -110,9 +110,9 @@ type windowState struct {
 	hiddenByShow, shownVisible, shownKnown bool
 	maximized                              bool
 	lastFrame                              gfx.Rect
-	scale                                  float32
-	placingNotification                    bool
-	scaleFixed                             bool // VIVA_SCALE set it: the display's own scale is ignored
+	scale                 float32
+	suppressDPIReposition bool
+	scaleFixed            bool // VIVA_SCALE set it: the display's own scale is ignored
 	err                                    error
 	pointerEvents, resizeEvents, keyEvents uint64
 	started                                time.Time
@@ -421,22 +421,15 @@ func (application *windowsApplication) OpenWindow(config platform.Config) (platf
 	state.applyTitlebarTheme()
 	state.acceptFiles()
 	state.setIcons(config.Icon)
-	if state.scale != 1 {
-		bounds = rect{Right: int32(float32(config.Width) * state.scale), Bottom: int32(float32(config.Height) * state.scale)}
-		if state.customFrame() {
-			// The client area is the whole window: there is no frame to add.
-		} else if adjustWindow.Find() == nil {
-			adjustWindow.Call(uintptr(unsafe.Pointer(&bounds)), style, 0, 0, uintptr(state.scale*96))
-		} else {
-			adjustWindowLegacy.Call(uintptr(unsafe.Pointer(&bounds)), style, 0, 0)
-		}
-		setWindowPosition.Call(state.window, 0, 0, 0, uintptr(bounds.Right-bounds.Left), uintptr(bounds.Bottom-bounds.Top), 0x16)
+	if state.scale != 1 && (config.HasOrigin || config.WindowMode == platform.WindowPanel) {
+		width, height := state.outerWindowSize(style, state.scale)
+		setWindowPosition.Call(state.window, 0, 0, 0, uintptr(width), uintptr(height), 0x16)
 	}
 	if config.WindowMode != platform.WindowPanel && config.WindowMode != platform.WindowNotification {
 		if config.HasOrigin {
 			state.placeAtOrigin(config.Origin)
 		} else {
-			state.placeOnScreen()
+			state.placeOnScreen(style)
 		}
 	}
 	state.configureBackdropRenderer()
@@ -710,7 +703,7 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 		// take the suggested bounds: placement sized the window at the old
 		// monitor's scale. Nothing is painted or resized yet.
 		if !state.ready {
-			if !state.placingNotification {
+			if !state.suppressDPIReposition {
 				bounds := (*rect)(pointer(second))
 				setWindowPosition.Call(window, 0, uintptr(bounds.Left), uintptr(bounds.Top), uintptr(bounds.Right-bounds.Left), uintptr(bounds.Bottom-bounds.Top), 0x14)
 			}
@@ -952,7 +945,7 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 		resizes := state.resizeEvents
 		if state.fullscreen.Load() {
 			state.fitFullscreenMonitor()
-		} else if !state.placingNotification {
+		} else if !state.suppressDPIReposition {
 			setWindowPosition.Call(window, 0, uintptr(bounds.Left), uintptr(bounds.Top), uintptr(bounds.Right-bounds.Left), uintptr(bounds.Bottom-bounds.Top), 0x14)
 		}
 		if state.sizingMove || state.sizing {
