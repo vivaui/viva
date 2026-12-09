@@ -211,6 +211,10 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 	var scrollHandler platform.ScrollHandler
 	// A redraw without a waker is one the platform asked for.
 	redrawHandler := func() (platform.Frame, error) { return painter.repaint(frametrace.System) }
+	// The repaint a text event asks for: like the pointer and key handlers it
+	// paints without running OnWake (see textRedrawHandler). Falls back to the
+	// plain repaint until the waker, and so the visibility gate, is built.
+	textRedraw := redrawHandler
 	var gate *visibilityGate
 	if normalized.Paint != nil || painter.controls != nil || normalized.OnResize != nil || normalized.OnFullscreen != nil {
 		resizeHandler = painter.resize
@@ -236,6 +240,7 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 			trace = &wakeTrace{window: painter.trace, frames: frames}
 		}
 		redrawHandler = wakeHandler(waker, gate, normalized.OnWake, painter.repaint, trace)
+		textRedraw = textRedrawHandler(gate, painter.repaint, trace)
 	}
 	var closeHandler platform.CloseRequestHandler
 	if normalized.OnCloseRequest != nil {
@@ -288,6 +293,7 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		OnScroll:         scrollHandler,
 		OnFileDrop:       dropHandler,
 		OnRedraw:         redrawHandler,
+		OnTextRedraw:     textRedraw,
 		SetFrameInterval: setFrameInterval,
 		FramePresented:   framePresented,
 		Waker:            waker,
