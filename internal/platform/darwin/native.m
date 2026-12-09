@@ -6026,6 +6026,12 @@ int viva_application_set_window_blur(void *token, int radius) {
     }
     int32_t connection = viva_cgs_connection();
     int32_t status = viva_cgs_set_blur(connection, (intptr_t)[window windowNumber], (intptr_t)radius);
+    if (status == 0 || radius <= 0) {
+        /* A fully clear background disables the window's rounded corner mask for
+         * this backdrop, so the blur would fill the square corners. Toggle a
+         * near-transparent background with the blur so the mask clips it. */
+        viva_window_blur_apply_background((void *)window, radius);
+    }
     return status == 0 ? 0 : 3;
 }
 
