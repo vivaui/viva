@@ -123,7 +123,7 @@ func (p *Picker) draw(d *ui.DrawContext) {
 		OptionIDs: p.spec.Options, RemoveIDs: p.spec.Removes,
 		Label: p.spec.Label, Placeholder: p.spec.Placeholder,
 		EmptyLabel: p.spec.EmptyLabel, CreatePrefix: p.spec.CreatePrefix,
-		Viewport: d.Frame.GetBounds(), Layer: d.Frame.WidgetLayer() + 2,
+		Viewport: d.Frame.GetBounds(), Layer: max(d.Frame.WidgetLayer(), d.Frame.GetPopupLayer()) + 2,
 		Disabled: d.State.Disabled, Invalid: p.spec.Invalid, MaxRows: p.spec.MaxRows,
 	}
 	components.PaintMultiSelect(d.Canvas, *d.Theme, d.Rect, p.State, options)

@@ -43,9 +43,12 @@ func paintDrawer(f *Frame, n *Node) {
 		drawer = drawer.Disabled()
 	}
 	drawer.Begin(d.SpecPtr().GetTitle(), d.SpecPtr().Description)
+	savedLayer := base.WidgetsOf(f).GetLayer()
+	base.WidgetsOf(f).SetLayer(d.GetLayer())
 	for c := n.First; c >= 0; c = f.Nodes[c].Next {
 		f.PaintChild(c)
 	}
+	base.WidgetsOf(f).SetLayer(savedLayer)
 	drawer.End()
 }
 
