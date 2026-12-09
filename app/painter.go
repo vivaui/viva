@@ -1215,6 +1215,11 @@ func (painter *painter) traceFrame(frame platform.Frame, publish time.Duration) 
 func (painter *painter) repaintAfterInput(reason frametrace.Reason) (platform.Frame, error) {
 	if painter.coalesceInput && painter.scheduleFrame != nil {
 		painter.scheduleFrame(0, reason)
+		if reason == frametrace.Pointer {
+			// The hit is already resolved. Update the cursor before a fast
+			// pass over a narrow control can come and go between frames.
+			return platform.Frame{}, painter.syncCursor()
+		}
 		return platform.Frame{}, nil
 	}
 	return painter.repaint(reason)
