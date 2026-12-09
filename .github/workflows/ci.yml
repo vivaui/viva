@@ -158,7 +158,7 @@ jobs:
           status=0
           pids=""
           # linux/amd64 is the lint job's `go vet ./...`, over every package.
-          for target in linux/arm64 windows/amd64 windows/arm64; do
+          for target in linux/arm64 linux/loong64 windows/amd64 windows/arm64; do
             GOOS=${target%/*} GOARCH=${target#*/} \
               go vet ./internal/... ./app/ ./cmd/... ./components/... ./update/... &
             pids="$pids $!"

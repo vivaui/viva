@@ -38,7 +38,7 @@ type Package struct {
 	// Name is the display name in the menu.
 	Name    string
 	Version string
-	// Arch is amd64 or arm64.
+	// Arch is amd64, arm64 or loong64.
 	Arch       string
 	Maintainer string
 	Homepage   string
@@ -99,8 +99,8 @@ func (pkg Package) check() error {
 	switch {
 	case !versionPattern.MatchString(pkg.Version):
 		return fmt.Errorf("debpkg: %q is not a Debian version (it must start with a digit)", pkg.Version)
-	case pkg.Arch != "amd64" && pkg.Arch != "arm64":
-		return fmt.Errorf("debpkg: architecture %q must be amd64 or arm64", pkg.Arch)
+	case pkg.Arch != "amd64" && pkg.Arch != "arm64" && pkg.Arch != "loong64":
+		return fmt.Errorf("debpkg: architecture %q must be amd64, arm64 or loong64", pkg.Arch)
 	case !idPattern.MatchString(pkg.ID):
 		return fmt.Errorf("debpkg: %q cannot name a desktop file", pkg.ID)
 	case pkg.Name == "":

@@ -63,7 +63,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: tools/release/build.sh "$TAG" dist linux/amd64 linux/arm64 windows/amd64 windows/arm64
+      - run: tools/release/build.sh "$TAG" dist linux/amd64 linux/arm64 linux/loong64 windows/amd64 windows/arm64
       - uses: actions/upload-artifact@v4
         with:
           name: archives-other
@@ -125,7 +125,7 @@ jobs:
             echo "release name must be 'Viva $TAG'" >&2; exit 1; }
           # A rerun finds the archives a failed run already attached; anything
           # else on the draft is not ours to publish.
-          unexpected=$(jq -r '.assets[].name' <<<"$release" | grep -Ev '^(viva_v[^/]+_(darwin|linux|windows)_(amd64|arm64)\.(tar\.gz|zip)|SHA256SUMS|viva\.rb|viva\.json)$' || true)
+          unexpected=$(jq -r '.assets[].name' <<<"$release" | grep -Ev '^(viva_v[^/]+_(darwin|linux|windows)_(amd64|arm64|loong64)\.(tar\.gz|zip)|SHA256SUMS|viva\.rb|viva\.json)$' || true)
           test -z "$unexpected" || {
             echo "release has assets Viva does not publish: $unexpected" >&2; exit 1; }
           test -n "$(jq -r '.body' <<<"$release")" || {

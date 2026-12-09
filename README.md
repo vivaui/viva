@@ -297,7 +297,8 @@ plus notarytool credentials; `--no-sign` turns both off. `--arch amd64` builds
 the other Darwin architecture from either host: the build keeps cgo and the
 Objective-C/Metal bridge and lets clang emit the other Mach-O slice. The
 [Build and package guide](https://vivaui.dev/en/docs/build-and-package/) covers
-every target, installer format and flag.
+every target, installer format and flag. On Linux, `--arch` also accepts
+`loong64` for LoongArch (the upstream Go LP64D ABI).
 
 Linux and Windows builds disable cgo by default. Applications that link their
 own C or Rust libraries can use `viva build --cgo` or `viva package --cgo` and

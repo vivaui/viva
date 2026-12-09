@@ -274,7 +274,7 @@ func scanArtifacts(dir, baseURL, version string) ([]update.Asset, error) {
 // artifactName matches the names viva package writes:
 // <program>-<version>-<os>-<arch>[-setup].<zip|tar.gz|exe>. The version is
 // captured so a feed cannot name one version and list an archive of another.
-var artifactName = regexp.MustCompile(`-(v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)*)-(darwin|windows|linux)-(amd64|arm64)(-setup)?\.(zip|tar\.gz|exe)$`)
+var artifactName = regexp.MustCompile(`-(v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)*)-(darwin|windows|linux)-(amd64|arm64|loong64)(-setup)?\.(zip|tar\.gz|exe)$`)
 
 // classifyArtifact names the platform, architecture, format and version of a
 // file from the name viva package gives it. Any other file is ignored, which
@@ -450,8 +450,8 @@ func parsePatchFrom(value string) (patchFrom, error) {
 	if !ok || (goos != "darwin" && goos != "linux" && goos != "windows") {
 		return patchFrom{}, fmt.Errorf("--patch-from %q: patches are made for darwin, linux and windows", target)
 	}
-	if goarch != "amd64" && goarch != "arm64" {
-		return patchFrom{}, fmt.Errorf("--patch-from %q: architecture must be amd64 or arm64", target)
+	if goarch != "amd64" && goarch != "arm64" && goarch != "loong64" {
+		return patchFrom{}, fmt.Errorf("--patch-from %q: architecture must be amd64, arm64 or loong64", target)
 	}
 	return patchFrom{os: goos, arch: goarch, version: version, archive: archive}, nil
 }

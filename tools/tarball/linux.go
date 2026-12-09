@@ -21,7 +21,7 @@ type Linux struct {
 	// Name is the display name in the menu.
 	Name    string
 	Version string
-	// Arch is amd64 or arm64.
+	// Arch is amd64, arm64 or loong64.
 	Arch     string
 	Comment  string
 	Category string
@@ -54,8 +54,8 @@ func (spec Linux) check() error {
 		return errors.New("tarball: the application needs a display name")
 	case spec.Version == "" || strings.ContainsAny(spec.Version, "/ \t\n"):
 		return fmt.Errorf("tarball: %q is not a usable version", spec.Version)
-	case spec.Arch != "amd64" && spec.Arch != "arm64":
-		return fmt.Errorf("tarball: architecture %q must be amd64 or arm64", spec.Arch)
+	case spec.Arch != "amd64" && spec.Arch != "arm64" && spec.Arch != "loong64":
+		return fmt.Errorf("tarball: architecture %q must be amd64, arm64 or loong64", spec.Arch)
 	case len(spec.Program) == 0:
 		return errors.New("tarball: the program is empty")
 	case (len(spec.Icon) == 0) != (spec.IconPixels == 0):

@@ -102,6 +102,10 @@ func TestFeedWritesASignedFeed(t *testing.T) {
 			"fixture-notes-2.0.1-linux-arm64.tar.gz", "linux arm64",
 			"https://cdn.example.com/apps/fixture-notes-2.0.1-linux-arm64.tar.gz",
 		},
+		{"linux", "loong64", update.FormatTarGz}: {
+			"fixture-notes-2.0.1-linux-loong64.tar.gz", "linux loong64",
+			"https://cdn.example.com/apps/fixture-notes-2.0.1-linux-loong64.tar.gz",
+		},
 	}
 	for _, asset := range expected {
 		writeFeedFile(t, filepath.Join(dist, asset.name), asset.content)
@@ -210,7 +214,7 @@ func TestFeedWritesASignedFeed(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		out, out + ".sig", "  app      dev.example.notes", "  version  2.0.1", "  channel  beta", "  assets   6",
+		out, out + ".sig", "  app      dev.example.notes", "  version  2.0.1", "  channel  beta", "  assets   7",
 	} {
 		if !strings.Contains(output.String(), want) {
 			t.Errorf("the report lacks %q:\n%s", want, output.String())
