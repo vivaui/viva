@@ -16,3 +16,13 @@ func placedFrame(work rect, x, y, width, height int32) (int32, int32, int32, int
 	}
 	return x, y, width, height
 }
+
+// centeredFrame centers a window of width by height inside work, shrinking it
+// to fit when work is smaller.
+func centeredFrame(work rect, width, height int32) (int32, int32, int32, int32) {
+	areaWidth, areaHeight := work.Right-work.Left, work.Bottom-work.Top
+	width, height = min(width, areaWidth), min(height, areaHeight)
+	x := work.Left + (areaWidth-width)/2
+	y := work.Top + (areaHeight-height)/2
+	return x, y, width, height
+}
