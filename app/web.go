@@ -127,10 +127,21 @@ type WebViewConfig struct {
 	// change: without this option the engine opened the window itself. True opens the address in
 	// the system's browser, outside the page.
 	NewWindow func(url string) bool
-	// Download decides a download before it starts; nil refuses it. That is a change: without this
-	// option Windows and Linux let the engine save the file. True saves it in the user's downloads
-	// folder.
+	// Download decides a download before it starts; when both Download and DownloadDestination are
+	// nil, downloads are refused. That is a change: without these options Windows and Linux let the
+	// engine save the file. Returning true allows the download: when DownloadDestination is nil it
+	// is saved under a free name in the user's downloads folder; when DownloadDestination is also
+	// set, Download runs first and DownloadDestination is called only if Download returns true.
 	Download func(url string) bool
+	// DownloadDestination chooses where an allowed download is saved before its body is written.
+	// When Download is nil, setting DownloadDestination alone allows downloads to reach this
+	// callback; when both are set, Download must return true before DownloadDestination is called.
+	// suggested is the cleaned file name from the response or URL. Returning an empty or
+	// non-absolute path (or an existing directory) cancels the download. Returning an absolute file
+	// path writes to a temporary sibling file and atomically replaces that destination on success,
+	// leaving any existing file untouched if the download fails or is cancelled; confirming
+	// overwrites with the user belongs to the application.
+	DownloadDestination func(url, suggested string) string
 	// BridgeMainFrameOnly injects window.viva into the main frame only, so an embedded frame does
 	// not get the bridge. False keeps it in every frame, as today.
 	BridgeMainFrameOnly bool
@@ -302,6 +313,7 @@ type WebView struct {
 	id     gfx.NativeViewID
 	native platform.WebView
 	host   *WebHost
+	closed bool
 }
 
 // loopbackAddress reports whether address is an IP of this machine and a port.
@@ -425,6 +437,7 @@ func (host *WebHost) Open(config WebViewConfig) (*WebView, error) {
 	}
 	platformConfig.NewWindow = config.NewWindow
 	platformConfig.Download = config.Download
+	platformConfig.DownloadDestination = config.DownloadDestination
 	platformConfig.BridgeMainFrameOnly = config.BridgeMainFrameOnly
 	native, err := host.native.Open(platformConfig)
 	if err != nil {
@@ -492,6 +505,7 @@ func (view *WebView) Focus() { view.native.Focus() }
 
 // Close closes the page. Its NativeView stops being placed.
 func (view *WebView) Close() {
+	view.closed = true
 	view.native.Close()
 	view.host.requestPaint()
 }

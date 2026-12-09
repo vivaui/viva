@@ -419,6 +419,12 @@ int viva_application_begin(void);
 int viva_application_last_status(void);
 /* The content view of an open window, for the per-frame view functions. */
 void *viva_application_window_view(void *window);
+/* Blurs what lies behind the window by radius points; 0 removes it. Returns 0
+ * when applied, 1 when the window server's private symbols are unavailable, and
+ * 2 for a window that is not open. */
+int viva_application_set_window_blur(void *window, int radius);
+/* Reports whether the window server's blur symbols can be resolved. */
+int viva_window_blur_available(void);
 void *viva_application_open_window(viva_window_config config);
 /* Writes x, y, width, height of the window's content area in top-left screen
  * coordinates and returns 1, or returns 0 when there is no such window. Safe from

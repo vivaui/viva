@@ -13,11 +13,14 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
@@ -268,6 +271,48 @@ func (page *darwinWeb) ShowDevTools() error {
 }
 
 var _ platform.WebDevTools = (*darwinWeb)(nil)
+var _ platform.WebCookies = (*darwinWeb)(nil)
+
+type darwinCookieRequest struct {
+	page *darwinWeb
+	url  string
+	done func([]platform.WebCookie, error)
+}
+
+type darwinDownloadTarget struct {
+	tempPath  string
+	finalPath string
+}
+
+var (
+	darwinCookieMu      sync.Mutex
+	darwinCookieNext    uint64
+	darwinCookiePending = map[uint64]darwinCookieRequest{}
+
+	darwinDownloadMu      sync.Mutex
+	darwinDownloadTargets = map[uint64]darwinDownloadTarget{}
+)
+
+// Cookies asynchronously reads HTTP cookies from this page's WKWebsiteDataStore.
+func (page *darwinWeb) Cookies(address string, done func([]platform.WebCookie, error)) error {
+	if done == nil {
+		return errors.New("darwin: web cookies completion callback is required")
+	}
+	if !page.usable() {
+		return platform.ErrWebViewClosed
+	}
+	if _, _, _, err := platform.ParseCookieFilterURL(address); err != nil {
+		return err
+	}
+	darwinCookieMu.Lock()
+	darwinCookieNext++
+	request := darwinCookieNext
+	darwinCookiePending[request] = darwinCookieRequest{page: page, url: address, done: done}
+	darwinCookieMu.Unlock()
+
+	C.viva_web_cookies(page.native, C.uint64_t(request))
+	return nil
+}
 
 func (page *darwinWeb) Close() {
 	if !page.usable() {
@@ -275,6 +320,20 @@ func (page *darwinWeb) Close() {
 	}
 	page.closed = true
 	delete(page.state.pages, page.id)
+	var cancelled []func([]platform.WebCookie, error)
+	darwinCookieMu.Lock()
+	for id, req := range darwinCookiePending {
+		if req.page == page {
+			delete(darwinCookiePending, id)
+			cancelled = append(cancelled, req.done)
+		}
+	}
+	darwinCookieMu.Unlock()
+	for _, done := range cancelled {
+		if done != nil {
+			done(nil, platform.ErrWebViewClosed)
+		}
+	}
 	C.viva_web_close(page.native)
 }
 
@@ -465,35 +524,181 @@ func vivaWebNewWindow(handle C.uintptr_t, id C.uint32_t, url *C.char) C.int {
 }
 
 // vivaWebDownload asks the application about a download before its body is written. It answers 1
-// to allow and 0 otherwise, which is what an application that set no Download wants.
+// to allow and 0 otherwise, which is what an application that set neither Download nor
+// DownloadDestination wants.
 //
 //export vivaWebDownload
 func vivaWebDownload(handle C.uintptr_t, id C.uint32_t, url *C.char) C.int {
 	page := pageOf(handle, id)
-	if page == nil || page.config.Download == nil {
-		return 0
-	}
-	if !page.config.Download(C.GoString(url)) {
+	if page == nil || !platform.AllowDownload(page.config, C.GoString(url)) {
 		return 0
 	}
 	return 1
 }
 
-// vivaWebDownloadPath is where a download the application allowed is saved: a free name under
-// folder, or under the user's downloads folder when the platform names none. The caller frees the
-// result.
+func darwinDecodeCharset(raw []byte, charset string) (string, bool) {
+	if len(raw) == 0 {
+		return "", false
+	}
+	cs := C.CString(charset)
+	defer C.free(unsafe.Pointer(cs))
+	decoded := C.viva_web_decode_charset((*C.uchar)(unsafe.Pointer(&raw[0])), C.size_t(len(raw)), cs)
+	if decoded == nil {
+		return "", false
+	}
+	defer C.free(unsafe.Pointer(decoded))
+	return C.GoString(decoded), true
+}
+
+// vivaWebDownloadPath is where a download the application allowed is saved: either a temporary
+// sibling path for DownloadDestination (committed atomically in vivaWebDownloadDone on success), or
+// a free name under folder (or the user's downloads folder). Returning NULL cancels the download.
+// The caller frees the result.
 //
 //export vivaWebDownloadPath
-func vivaWebDownloadPath(folder, suggested, address *C.char) *C.char {
-	directory := C.GoString(folder)
+func vivaWebDownloadPath(handle C.uintptr_t, id C.uint32_t, downloadID C.uint64_t, folder, disposition, suggested, address *C.char) *C.char {
+	resolved := darwinResolveDownloadPath(
+		pageOf(handle, id),
+		uint64(downloadID),
+		C.GoString(folder),
+		C.GoString(disposition),
+		C.GoString(suggested),
+		C.GoString(address),
+	)
+	if resolved == "" {
+		return nil
+	}
+	return C.CString(resolved)
+}
+
+func darwinResolveDownloadPath(page *darwinWeb, downloadID uint64, folder, disposition, suggested, urlText string) string {
+	name := platform.DecodeDownloadFileName(disposition, suggested, urlText, darwinDecodeCharset)
+	if page != nil && page.config.DownloadDestination != nil {
+		finalPath, tempPath, ok := platform.PrepareDownloadDestination(page.config.DownloadDestination(urlText, name))
+		if !ok {
+			return ""
+		}
+		darwinDownloadMu.Lock()
+		darwinDownloadTargets[downloadID] = darwinDownloadTarget{tempPath: tempPath, finalPath: finalPath}
+		darwinDownloadMu.Unlock()
+		return tempPath
+	}
+	directory := folder
 	if directory == "" {
 		directory = platform.DownloadsFolder()
 	}
 	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return nil
+		return ""
 	}
-	name := platform.DownloadFileName(C.GoString(suggested), C.GoString(address))
-	return C.CString(platform.FreeDownloadPath(directory, name))
+	return platform.FreeDownloadPath(directory, name)
+}
+
+// vivaWebDownloadDone commits a staged DownloadDestination temporary file on success or removes it
+// on failure/cancellation without touching any existing file at the final destination.
+//
+//export vivaWebDownloadDone
+func vivaWebDownloadDone(downloadID C.uint64_t, succeeded C.int) {
+	darwinFinishDownload(uint64(downloadID), succeeded != 0)
+}
+
+func darwinFinishDownload(downloadID uint64, succeeded bool) {
+	darwinDownloadMu.Lock()
+	target, ok := darwinDownloadTargets[downloadID]
+	delete(darwinDownloadTargets, downloadID)
+	darwinDownloadMu.Unlock()
+	if !ok {
+		return
+	}
+	if succeeded {
+		_ = platform.CommitDownloadDestination(target.tempPath, target.finalPath)
+		return
+	}
+	platform.CleanupDownloadTemp(target.tempPath)
+}
+
+func darwinDecodeCookiesJSON(data []byte) ([]platform.WebCookie, error) {
+	var raw []struct {
+		Name        string  `json:"name"`
+		Value       string  `json:"value"`
+		Domain      string  `json:"domain"`
+		Path        string  `json:"path"`
+		HostOnly    bool    `json:"hostOnly"`
+		Secure      bool    `json:"secure"`
+		HTTPOnly    bool    `json:"httpOnly"`
+		SessionOnly bool    `json:"sessionOnly"`
+		ExpiresUnix float64 `json:"expiresUnix"`
+		SameSite    uint8   `json:"sameSite"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+	cookies := make([]platform.WebCookie, len(raw))
+	for index, item := range raw {
+		var expires time.Time
+		if !item.SessionOnly && !math.IsNaN(item.ExpiresUnix) && !math.IsInf(item.ExpiresUnix, 0) {
+			sec, frac := math.Modf(item.ExpiresUnix)
+			expires = time.Unix(int64(sec), int64(frac*1e9)).UTC()
+		}
+		sameSite := platform.WebCookieSameSiteNone
+		switch item.SameSite {
+		case 1:
+			sameSite = platform.WebCookieSameSiteLax
+		case 2:
+			sameSite = platform.WebCookieSameSiteStrict
+		}
+		cookies[index] = platform.WebCookie{
+			Name:     item.Name,
+			Value:    item.Value,
+			Domain:   item.Domain,
+			Path:     item.Path,
+			Expires:  expires,
+			HostOnly: item.HostOnly,
+			Secure:   item.Secure,
+			HTTPOnly: item.HTTPOnly,
+			SameSite: sameSite,
+		}
+	}
+	return cookies, nil
+}
+
+// vivaWebCookies completes a Cookies request on the main thread.
+//
+//export vivaWebCookies
+func vivaWebCookies(request C.uint64_t, payload *C.char) {
+	var data []byte
+	if payload != nil {
+		data = []byte(C.GoString(payload))
+	}
+	darwinCompleteCookies(uint64(request), data, payload != nil, time.Now())
+}
+
+func darwinCompleteCookies(request uint64, data []byte, hasPayload bool, now time.Time) {
+	darwinCookieMu.Lock()
+	pending, ok := darwinCookiePending[request]
+	delete(darwinCookiePending, request)
+	darwinCookieMu.Unlock()
+	if !ok || pending.done == nil {
+		return
+	}
+	if pending.page != nil && pending.page.closed {
+		pending.done(nil, platform.ErrWebViewClosed)
+		return
+	}
+	if !hasPayload {
+		pending.done(nil, errors.New("darwin: failed to read web cookies"))
+		return
+	}
+	cookies, err := darwinDecodeCookiesJSON(data)
+	if err != nil {
+		pending.done(nil, err)
+		return
+	}
+	filtered, err := platform.FilterWebCookies(cookies, pending.url, now)
+	if err != nil {
+		pending.done(nil, err)
+		return
+	}
+	pending.done(filtered, nil)
 }
 
 //export vivaWebServe

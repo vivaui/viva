@@ -234,6 +234,64 @@ func TestListSubmitted(t *testing.T) {
 	}
 }
 
+// Enter submits in the event pass of a click on the row, as a double click does,
+// so a handler deferred with After runs: one that removes the row it opens changes
+// the list being declared and cannot run inside the paint.
+func TestListEnterRunsAfter(t *testing.T) {
+	m := newSelecting("alpha", "beta", "gamma")
+	m.list.Label = func(i int) string { return m.names[i] }
+	var opened []string
+	view := func(c ui.C) {
+		m.page(c)
+		if i, ok := m.list.Submitted(); ok {
+			c.After(func() {
+				opened = append(opened, m.names[i])
+				m.names = append(m.names[:i:i], m.names[i+1:]...)
+			})
+		}
+	}
+	d := openPage(t, view)
+	d.click("beta")
+	d.key(gfx.KeyEnter)
+	if len(opened) != 1 || opened[0] != "beta" {
+		t.Fatalf("Enter ran %v after the paint", opened)
+	}
+	if d.has("beta") {
+		t.Fatal("the repaint after Enter still shows the removed row")
+	}
+	d.repaint()
+	if len(opened) != 1 {
+		t.Fatalf("After ran again on the next paint: %v", opened)
+	}
+	r := d.hit("gamma").Bounds
+	if err := d.driver.DoubleClick(r.X+8, r.Y+4); err != nil {
+		t.Fatal(err)
+	}
+	if len(opened) != 2 || opened[1] != "gamma" {
+		t.Fatalf("double click ran %v after the paint", opened)
+	}
+}
+
+// Enter's click on the row submits it and leaves the choice as it was: rows chosen
+// with Shift stay chosen, and Changed reports nothing.
+func TestListEnterKeepsTheChoice(t *testing.T) {
+	m := newSelecting("alpha", "beta", "gamma")
+	d := openPage(t, m.page)
+	d.click("alpha")
+	d.withModifier(gfx.KeyShiftLeft, func() { d.click("gamma") })
+	changed := m.changed
+	d.key(gfx.KeyEnter)
+	if m.submitted != 2 {
+		t.Fatalf("Enter submitted %d", m.submitted)
+	}
+	if m.selection.Len() != 3 || m.list.Selected() != 2 {
+		t.Fatalf("Enter changed the choice: selected %d, %d chosen", m.list.Selected(), m.selection.Len())
+	}
+	if m.changed != changed {
+		t.Fatalf("Enter reported a change: %d after %d", m.changed, changed)
+	}
+}
+
 // Typing the first letters of a name moves to that row; the same letter again goes
 // to the next row it begins; a pause starts the word anew.
 func TestListTypeahead(t *testing.T) {

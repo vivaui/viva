@@ -302,6 +302,12 @@ const (
 // create signal, and a response is left to the engine's own policy.
 const webDecisionNavigation = 0
 
+type gtkPendingDownload struct {
+	tempPath  string
+	finalPath string
+	failed    bool
+}
+
 // gtkWebView is one page.
 type gtkWebView struct {
 	w       *gtkWindow
@@ -319,6 +325,7 @@ type gtkWebView struct {
 	// connection to it; only a shared owner's connection is removed by hand.
 	downloadOwner   uintptr
 	downloadHandler uint64
+	downloads       map[uintptr]*gtkPendingDownload
 	// at is where the widget is, in widget units; zoom is the page's zoom.
 	at   viewPlace
 	zoom float64
@@ -850,6 +857,13 @@ func (v *gtkWebView) release() {
 		v.w.g.signalDisc(v.downloadOwner, v.downloadHandler)
 	}
 	v.downloadHandler, v.downloadOwner = 0, 0
+	for download, pending := range v.downloads {
+		if v.k.downloadCancel != nil {
+			v.k.downloadCancel(download)
+		}
+		platform.CleanupDownloadTemp(pending.tempPath)
+	}
+	clear(v.downloads)
 	if v.private != nil {
 		v.private.leave(v.w.g)
 		v.private = nil
@@ -1048,7 +1062,8 @@ func (v *gtkWebView) downloadStarted(download uintptr) {
 }
 
 // downloadDestination names the file and asks the application before the body is written. A
-// refused download is cancelled; an allowed one is never saved over a file that exists.
+// refused download is cancelled; DownloadDestination stages into a temporary sibling file and
+// atomically replaces the chosen destination on finish, while the default path never overwrites.
 func (v *gtkWebView) downloadDestination(download uintptr, suggested string) {
 	if v.closed {
 		v.k.downloadCancel(download)
@@ -1058,22 +1073,43 @@ func (v *gtkWebView) downloadDestination(download uintptr, suggested string) {
 	if request := v.k.downloadRequest(download); request != 0 {
 		address = goString(v.k.uriRequestURI(request))
 	}
-	if v.config.Download == nil || !v.config.Download(address) {
+	if !platform.AllowDownload(v.config, address) {
 		v.k.downloadCancel(download)
 		return
 	}
-	folder := downloadsFolder(v.w.g)
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		v.k.downloadCancel(download)
-		return
+	name := platform.DownloadFileName(suggested, address)
+	var destination string
+	if v.config.DownloadDestination != nil {
+		finalPath, tempPath, ok := platform.PrepareDownloadDestination(v.config.DownloadDestination(address, name))
+		if !ok {
+			v.k.downloadCancel(download)
+			return
+		}
+		if v.downloads == nil {
+			v.downloads = map[uintptr]*gtkPendingDownload{}
+		}
+		v.downloads[download] = &gtkPendingDownload{tempPath: tempPath, finalPath: finalPath}
+		v.w.g.connect(download, "failed", callbacks().webDownloadFailed, v.handle)
+		v.w.g.connect(download, "finished", callbacks().webDownloadFinished, v.handle)
+		destination = tempPath
+	} else {
+		folder := downloadsFolder(v.w.g)
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			v.k.downloadCancel(download)
+			return
+		}
+		destination = platform.FreeDownloadPath(folder, name)
 	}
-	destination := platform.FreeDownloadPath(folder, platform.DownloadFileName(suggested, address))
 	text := cString(destination)
 	if v.k.downloadDestinationPath {
 		v.k.downloadSetDestination(download, &text[0])
 	} else {
 		uri := v.w.g.filenameToURI(&text[0], nil, nil)
 		if uri == 0 {
+			if pending := v.downloads[download]; pending != nil {
+				delete(v.downloads, download)
+				platform.CleanupDownloadTemp(pending.tempPath)
+			}
 			v.k.downloadCancel(download)
 			return
 		}
@@ -1081,6 +1117,26 @@ func (v *gtkWebView) downloadDestination(download uintptr, suggested string) {
 		v.k.downloadSetDestination(download, (*byte)(unsafePointer(uri)))
 	}
 	v.k.downloadAllowOverwrite(download, 0)
+}
+
+func (v *gtkWebView) downloadFailed(download uintptr) {
+	if pending := v.downloads[download]; pending != nil {
+		pending.failed = true
+		platform.CleanupDownloadTemp(pending.tempPath)
+	}
+}
+
+func (v *gtkWebView) downloadFinished(download uintptr) {
+	pending := v.downloads[download]
+	if pending == nil {
+		return
+	}
+	delete(v.downloads, download)
+	if pending.failed {
+		platform.CleanupDownloadTemp(pending.tempPath)
+		return
+	}
+	_ = platform.CommitDownloadDestination(pending.tempPath, pending.finalPath)
 }
 
 // downloadsFolder is where the desktop says the user keeps downloads (the XDG special directory),

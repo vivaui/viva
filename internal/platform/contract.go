@@ -64,6 +64,11 @@ type Config struct {
 	// adapter could not composite the window (no compositing manager, or a
 	// window kind that has no alpha surface).
 	OnTransparentChange func(active bool)
+	// WindowBlur, when set, is read on the window thread after each paint and
+	// returns the radius in points of a blur applied to what lies behind the
+	// window; zero disables it. An adapter with a fixed system material treats
+	// any positive radius as that material. Adapters without a blur ignore it.
+	WindowBlur func() int
 	// WindowBorderColor is read on the window thread with every frame and names
 	// the color of the border around a custom-titlebar window. Windows 11 uses
 	// its system border, which composites against what is behind the window;

@@ -21,7 +21,9 @@ extern void vivaWebProcessTerminated(uintptr_t handle, uint32_t id);
 extern int vivaWebNavigate(uintptr_t handle, uint32_t id, char *url, int mainFrame, int userGesture);
 extern int vivaWebNewWindow(uintptr_t handle, uint32_t id, char *url);
 extern int vivaWebDownload(uintptr_t handle, uint32_t id, char *url);
-extern char *vivaWebDownloadPath(char *folder, char *suggested, char *address);
+extern char *vivaWebDownloadPath(uintptr_t handle, uint32_t id, uint64_t downloadID, char *folder, char *disposition, char *suggested, char *address);
+extern void vivaWebDownloadDone(uint64_t downloadID, int succeeded);
+extern void vivaWebCookies(uint64_t request, char *payload);
 extern int vivaWebServe(uintptr_t handle, uint32_t id, char *scheme, char *path, int *status,
                         char **headers, unsigned char **data, size_t *length);
 extern int vivaWebServeAsync(uintptr_t handle, uint32_t id, char *scheme, char *path, uint64_t request);
@@ -47,6 +49,7 @@ static void viva_web_main(void (^work)(void)) {
     NSMutableDictionary<NSNumber *, id<WKURLSchemeTask>> *_tasks;
     NSMutableDictionary<NSValue *, NSNumber *> *_taskIDs;
     NSMutableArray<WKDownload *> *_downloads; // kept until each finishes, since WKDownload keeps a weak delegate
+    NSMutableDictionary<NSValue *, NSNumber *> *_downloadIDs;
 }
 - (void)answerRequest:(uint64_t)request status:(int)status headers:(char *)headers data:(unsigned char *)data length:(size_t)length;
 - (void)cancelTasks;
@@ -56,6 +59,7 @@ static void viva_web_main(void (^work)(void)) {
 // only: start and stop are main-thread calls, and an answer from Go is marshaled there first.
 static NSMutableDictionary<NSNumber *, VivaWebBridge *> *viva_web_answers;
 static uint64_t viva_web_next_request;
+static uint64_t viva_web_next_download;
 
 @implementation VivaWebBridge
 
@@ -65,6 +69,7 @@ static uint64_t viva_web_next_request;
         _tasks = [[NSMutableDictionary alloc] init];
         _taskIDs = [[NSMutableDictionary alloc] init];
         _downloads = [[NSMutableArray alloc] init];
+        _downloadIDs = [[NSMutableDictionary alloc] init];
     }
     return self;
 }
@@ -73,6 +78,7 @@ static uint64_t viva_web_next_request;
     [_tasks release];
     [_taskIDs release];
     [_downloads release];
+    [_downloadIDs release];
     [super dealloc];
 }
 
@@ -184,12 +190,18 @@ static uint64_t viva_web_next_request;
     [_downloads addObject:download];
 }
 
-// The destination is a free name in the user's downloads folder, so a second download of the same
-// name never replaces the first.
+// Resolves the download destination on Go's side: either a temporary sibling path for an
+// application-chosen DownloadDestination (committed atomically on finish and cleaned up on failure),
+// or a free name in the user's downloads folder so a second download never replaces the first.
 - (void)download:(WKDownload *)download decideDestinationUsingResponse:(NSURLResponse *)response suggestedFilename:(NSString *)suggestedFilename completionHandler:(void (^)(NSURL * _Nullable))completionHandler API_AVAILABLE(macos(11.3)) {
     NSString *folder = NSSearchPathForDirectoriesInDomains(NSDownloadsDirectory, NSUserDomainMask, YES).firstObject;
     NSString *address = response.URL.absoluteString;
-    char *path = vivaWebDownloadPath((char *)(folder != nil ? folder.UTF8String : ""),
+    NSHTTPURLResponse *http = [response isKindOfClass:[NSHTTPURLResponse class]] ? (NSHTTPURLResponse *)response : nil;
+    NSString *disposition = [http valueForHTTPHeaderField:@"Content-Disposition"];
+    uint64_t downloadID = ++viva_web_next_download;
+    char *path = vivaWebDownloadPath(_handle, _id, downloadID,
+                                     (char *)(folder != nil ? folder.UTF8String : ""),
+                                     (char *)(disposition != nil ? disposition.UTF8String : ""),
                                      (char *)(suggestedFilename != nil ? suggestedFilename.UTF8String : ""),
                                      (char *)(address != nil ? address.UTF8String : ""));
     if (path == NULL) {
@@ -198,16 +210,36 @@ static uint64_t viva_web_next_request;
     }
     NSString *destination = [NSString stringWithUTF8String:path];
     free(path);
-    completionHandler(destination != nil ? [NSURL fileURLWithPath:destination] : nil);
+    if (destination == nil) {
+        vivaWebDownloadDone(downloadID, 0);
+        completionHandler(nil);
+        return;
+    }
+    [_downloadIDs setObject:@(downloadID) forKey:[NSValue valueWithPointer:download]];
+    completionHandler([NSURL fileURLWithPath:destination]);
 }
 
 - (void)downloadDidFinish:(WKDownload *)download API_AVAILABLE(macos(11.3)) {
+    NSValue *key = [NSValue valueWithPointer:download];
+    NSNumber *downloadID = [_downloadIDs objectForKey:key];
+    if (downloadID != nil) {
+        uint64_t idValue = downloadID.unsignedLongLongValue;
+        [_downloadIDs removeObjectForKey:key];
+        vivaWebDownloadDone(idValue, 1);
+    }
     [_downloads removeObject:download];
 }
 
 - (void)download:(WKDownload *)download didFailWithError:(NSError *)error resumeData:(NSData *)resumeData API_AVAILABLE(macos(11.3)) {
     (void)error;
     (void)resumeData;
+    NSValue *key = [NSValue valueWithPointer:download];
+    NSNumber *downloadID = [_downloadIDs objectForKey:key];
+    if (downloadID != nil) {
+        uint64_t idValue = downloadID.unsignedLongLongValue;
+        [_downloadIDs removeObjectForKey:key];
+        vivaWebDownloadDone(idValue, 0);
+    }
     [_downloads removeObject:download];
 }
 
@@ -863,6 +895,86 @@ int viva_web_show_dev_tools(void *web) {
         shown = 1;
     });
     return shown;
+}
+
+static NSData *viva_web_encode_cookies(NSArray<NSHTTPCookie *> *cookies) {
+    NSMutableArray<NSDictionary<NSString *, id> *> *items = [NSMutableArray arrayWithCapacity:cookies.count];
+    for (NSHTTPCookie *cookie in cookies) {
+        NSString *domain = cookie.domain ?: @"";
+        // In NSHTTPCookie, domain-wide cookies carry a leading '.' while host-only cookies do not.
+        BOOL hostOnly = domain.length > 0 && ![domain hasPrefix:@"."];
+        BOOL sessionOnly = cookie.isSessionOnly || cookie.expiresDate == nil;
+        double expiresUnix = sessionOnly ? 0.0 : cookie.expiresDate.timeIntervalSince1970;
+        int sameSite = 0;
+        if (@available(macOS 10.15, *)) {
+            NSHTTPCookieStringPolicy policy = cookie.sameSitePolicy;
+            if ([policy isEqualToString:NSHTTPCookieSameSiteLax]) {
+                sameSite = 1;
+            } else if ([policy isEqualToString:NSHTTPCookieSameSiteStrict]) {
+                sameSite = 2;
+            }
+        }
+        [items addObject:@{
+            @"name": cookie.name ?: @"",
+            @"value": cookie.value ?: @"",
+            @"domain": domain,
+            @"path": cookie.path ?: @"",
+            @"hostOnly": @(hostOnly),
+            @"secure": @(cookie.isSecure),
+            @"httpOnly": @(cookie.isHTTPOnly),
+            @"sessionOnly": @(sessionOnly),
+            @"expiresUnix": @(expiresUnix),
+            @"sameSite": @(sameSite),
+        }];
+    }
+    return [NSJSONSerialization dataWithJSONObject:items options:0 error:nil];
+}
+
+void viva_web_cookies(void *web, uint64_t request) {
+    viva_web_main(^{
+        VivaWebView *view = (VivaWebView *)web;
+        WKHTTPCookieStore *store = view.configuration.websiteDataStore.httpCookieStore;
+        if (store == nil) {
+            vivaWebCookies(request, NULL);
+            return;
+        }
+        [store getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
+            NSData *encoded = viva_web_encode_cookies(cookies);
+            if (encoded == nil) {
+                vivaWebCookies(request, NULL);
+                return;
+            }
+            NSString *json = [[[NSString alloc] initWithData:encoded encoding:NSUTF8StringEncoding] autorelease];
+            vivaWebCookies(request, (char *)(json != nil ? json.UTF8String : NULL));
+        }];
+    });
+}
+
+char *viva_web_decode_charset(const unsigned char *data, size_t length, const char *charset) {
+    if (data == NULL || length == 0 || charset == NULL) {
+        return NULL;
+    }
+    CFStringEncoding cfEncoding = kCFStringEncodingInvalidId;
+    if (strcasecmp(charset, "gb18030") == 0 || strcasecmp(charset, "gbk") == 0 ||
+        strcasecmp(charset, "gb2312") == 0 || strcasecmp(charset, "gb_2312-80") == 0 ||
+        strcasecmp(charset, "csgb2312") == 0) {
+        cfEncoding = kCFStringEncodingGB_18030_2000;
+    } else if (strcasecmp(charset, "big5") == 0 || strcasecmp(charset, "big5-hkscs") == 0) {
+        cfEncoding = kCFStringEncodingBig5;
+    } else {
+        return NULL;
+    }
+    NSStringEncoding encoding = CFStringConvertEncodingToNSStringEncoding(cfEncoding);
+    @autoreleasepool {
+        NSString *decoded = [[NSString alloc] initWithBytes:data length:length encoding:encoding];
+        if (decoded == nil) {
+            return NULL;
+        }
+        const char *utf8 = decoded.UTF8String;
+        char *copy = utf8 != NULL ? strdup(utf8) : NULL;
+        [decoded release];
+        return copy;
+    }
 }
 
 char *viva_web_title(void *web) {

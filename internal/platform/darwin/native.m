@@ -5957,6 +5957,84 @@ static VivaAppDelegate *viva_find_window(void *token) {
     return nil;
 }
 
+/* The window server's blur API is private: CGSSetWindowBackgroundBlurRadius and
+ * the connection it applies to are resolved at runtime, so a system without
+ * them opens an unblurred window instead of failing to launch. */
+typedef int32_t (*viva_cgs_connection_fn)(void);
+typedef int32_t (*viva_cgs_set_blur_fn)(int32_t, intptr_t, intptr_t);
+
+@interface VivaAppDelegate (VivaWindowBlur)
+- (NSWindow *)vivaBlurWindow;
+@end
+
+static viva_cgs_connection_fn viva_cgs_connection;
+static viva_cgs_set_blur_fn viva_cgs_set_blur;
+static int viva_cgs_blur_resolved;
+
+static void viva_resolve_window_blur(void) {
+    if (viva_cgs_blur_resolved) {
+        return;
+    }
+    viva_cgs_blur_resolved = 1;
+    const char *images[] = {
+        "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight",
+        "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics",
+    };
+    for (size_t index = 0; index < sizeof(images) / sizeof(images[0]); index++) {
+        void *image = dlopen(images[index], RTLD_LAZY | RTLD_LOCAL);
+        if (image == NULL) {
+            continue;
+        }
+        if (viva_cgs_connection == NULL) {
+            viva_cgs_connection = (viva_cgs_connection_fn)dlsym(image, "CGSDefaultConnectionForThread");
+        }
+        if (viva_cgs_connection == NULL) {
+            viva_cgs_connection = (viva_cgs_connection_fn)dlsym(image, "CGSDefaultConnection");
+        }
+        if (viva_cgs_set_blur == NULL) {
+            viva_cgs_set_blur = (viva_cgs_set_blur_fn)dlsym(image, "CGSSetWindowBackgroundBlurRadius");
+        }
+        if (viva_cgs_connection != NULL && viva_cgs_set_blur != NULL) {
+            return;
+        }
+    }
+    if (viva_cgs_connection == NULL) {
+        viva_cgs_connection = (viva_cgs_connection_fn)dlsym(RTLD_DEFAULT, "CGSDefaultConnectionForThread");
+    }
+    if (viva_cgs_connection == NULL) {
+        viva_cgs_connection = (viva_cgs_connection_fn)dlsym(RTLD_DEFAULT, "CGSDefaultConnection");
+    }
+    if (viva_cgs_set_blur == NULL) {
+        viva_cgs_set_blur = (viva_cgs_set_blur_fn)dlsym(RTLD_DEFAULT, "CGSSetWindowBackgroundBlurRadius");
+    }
+}
+
+int viva_window_blur_available(void) {
+    viva_resolve_window_blur();
+    return viva_cgs_connection != NULL && viva_cgs_set_blur != NULL;
+}
+
+int viva_application_set_window_blur(void *token, int radius) {
+    VivaAppDelegate *delegate = viva_find_window(token);
+    NSWindow *window = [delegate vivaBlurWindow];
+    if (delegate == nil || window == nil) {
+        return 2;
+    }
+    viva_resolve_window_blur();
+    if (viva_cgs_connection == NULL || viva_cgs_set_blur == NULL) {
+        return 1;
+    }
+    int32_t connection = viva_cgs_connection();
+    int32_t status = viva_cgs_set_blur(connection, (intptr_t)[window windowNumber], (intptr_t)radius);
+    return status == 0 ? 0 : 3;
+}
+
+@implementation VivaAppDelegate (VivaWindowBlur)
+- (NSWindow *)vivaBlurWindow {
+    return _window;
+}
+@end
+
 @interface VivaAppDelegate (VivaWebHost)
 - (NSView *)webHostView;
 @end

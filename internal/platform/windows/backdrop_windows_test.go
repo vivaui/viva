@@ -121,7 +121,7 @@ func TestWindowBackdropSwitchResizeAndDeviceRecovery(t *testing.T) {
 		t.Fatal("composition unexpectedly fell back")
 	}
 	getAttribute := dwm.NewProc("DwmGetWindowAttribute")
-	for _, choice := range []platform.BackdropStyle{
+	for index, choice := range []platform.BackdropStyle{
 		{}, {Kind: platform.BackdropMica, Dark: true},
 		{Kind: platform.BackdropAcrylic, Dark: true},
 		{Kind: platform.BackdropMicaAlt, Dark: true},
@@ -134,10 +134,17 @@ func TestWindowBackdropSwitchResizeAndDeviceRecovery(t *testing.T) {
 		if state.backdropActive != wantActive {
 			t.Fatalf("%+v: active = %v", choice, state.backdropActive)
 		}
+		wantKind := uint32(choice.Kind) + 1
+		if index == 0 {
+			// Nothing was applied yet, so DWM keeps the state it opened with.
+			// Rewriting it would bring back the opaque sheet of a Transparent
+			// window (see applyBackdrop).
+			wantKind = 0
+		}
 		var kind uint32
 		status, _, _ := getAttribute.Call(state.window, dwmSystemBackdropType, uintptr(unsafe.Pointer(&kind)), unsafe.Sizeof(kind))
-		if hresult(status) != nil || kind != uint32(choice.Kind)+1 {
-			t.Fatalf("DWM kind = %d, status = %x", kind, status)
+		if hresult(status) != nil || kind != wantKind {
+			t.Fatalf("%+v: DWM kind = %d, want %d, status = %x", choice, kind, wantKind, status)
 		}
 		if wantActive && state.renderer.color.Alpha != 0 {
 			t.Fatal("material hidden by opaque clear")
@@ -365,5 +372,22 @@ func BenchmarkBackdropFallbackBitmap(b *testing.B) {
 		if err := offscreen.renderer.draw(512, 512, 1); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// A transparent window that asks for no material keeps the composition
+// applyTransparent set up. Rewriting DWM's frame or backdrop for it brings the
+// opaque sheet back and hides the desktop (see applyBackdrop).
+func TestNoMaterialLeavesATransparentWindowsDWMAlone(t *testing.T) {
+	state := &windowState{window: 1}
+	if state.backdropRewrite(platform.BackdropStyle{Kind: platform.BackdropNone}) {
+		t.Fatal("a window without a material would rewrite DWM")
+	}
+	state.backdropStyle = platform.BackdropStyle{Kind: platform.BackdropAcrylic}
+	if !state.backdropRewrite(platform.BackdropStyle{Kind: platform.BackdropNone}) {
+		t.Fatal("clearing an applied material would leave it on the window")
+	}
+	if !state.backdropRewrite(platform.BackdropStyle{Kind: platform.BackdropMica}) {
+		t.Fatal("a material was not applied")
 	}
 }

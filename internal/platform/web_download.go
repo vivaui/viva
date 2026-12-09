@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 )
 
 // DownloadsFolder is where a download the application allowed goes when the platform cannot say
@@ -140,4 +141,78 @@ func FreeDownloadPath(folder, name string) string {
 			return candidate
 		}
 	}
+}
+
+var downloadTempSeq atomic.Uint64
+
+// AllowDownload reports whether a download of address is allowed to proceed
+// under config. When both Download and DownloadDestination are nil, downloads
+// are refused. When Download is set, it runs first and must return true before
+// DownloadDestination may run.
+func AllowDownload(config WebViewConfig, address string) bool {
+	if config.Download == nil && config.DownloadDestination == nil {
+		return false
+	}
+	if config.Download != nil {
+		return config.Download(address)
+	}
+	return true
+}
+
+// PrepareDownloadDestination validates an application-chosen destination path
+// and allocates a non-existent temporary sibling path in the same directory so
+// every engine writes to the temporary path first and atomically replaces
+// finalPath only after the download completes.
+//
+// Empty paths, non-absolute paths, and existing directories are rejected.
+func PrepareDownloadDestination(raw string) (finalPath, tempPath string, ok bool) {
+	destination := strings.TrimSpace(raw)
+	if destination == "" || !filepath.IsAbs(destination) {
+		return "", "", false
+	}
+	if strings.HasSuffix(destination, "/") || strings.HasSuffix(destination, `\`) {
+		return "", "", false
+	}
+	destination = filepath.Clean(destination)
+	if info, err := os.Lstat(destination); err == nil && info.IsDir() {
+		return "", "", false
+	}
+	dir := filepath.Dir(destination)
+	base := filepath.Base(destination)
+	if base == "" || base == "." || base == string(filepath.Separator) {
+		return "", "", false
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", "", false
+	}
+	pid := os.Getpid()
+	for {
+		seq := downloadTempSeq.Add(1)
+		candidate := filepath.Join(dir, fmt.Sprintf(".%s.viva-download-%d-%d.tmp", base, pid, seq))
+		if _, err := os.Lstat(candidate); os.IsNotExist(err) {
+			return destination, candidate, true
+		}
+	}
+}
+
+// CommitDownloadDestination atomically moves the completed download from
+// tempPath into finalPath, replacing an existing file only on success.
+func CommitDownloadDestination(tempPath, finalPath string) error {
+	if tempPath == "" || finalPath == "" {
+		return nil
+	}
+	if err := os.Rename(tempPath, finalPath); err != nil {
+		_ = os.Remove(tempPath)
+		return err
+	}
+	return nil
+}
+
+// CleanupDownloadTemp removes a temporary download file left by a failed or
+// cancelled download without touching the final destination path.
+func CleanupDownloadTemp(tempPath string) {
+	if tempPath == "" {
+		return
+	}
+	_ = os.Remove(tempPath)
 }
