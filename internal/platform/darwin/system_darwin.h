@@ -91,6 +91,15 @@ int viva_system_reveal_path(const char *path, char **error_message);
 // Whether any application is registered for the URL scheme (no trailing colon):
 // 1 yes, 0 no, -1 failure with *error_message.
 int viva_system_scheme_handler(const char *scheme, char **error_message);
+// The application that handles the URL scheme (no trailing colon): 0 with
+// *handler set ("" when none) and *this_app 1 when it is this application,
+// -1 failure with *error_message.
+int viva_system_scheme_route(const char *scheme, char **handler, int *this_app, char **error_message);
+// Makes this application the scheme's handler: 0 success, -1 failure.
+int viva_system_scheme_claim(const char *scheme, char **error_message);
+// Puts previous back as the scheme's handler, or reports that the platform
+// cannot clear it: 0 success, -1 failure.
+int viva_system_scheme_release(const char *scheme, const char *previous, char **error_message);
 // The application https links open in, the default browser: 1 with *path set,
 // 0 when there is none, -1 failure with *error_message.
 int viva_system_default_browser(char **path, char **error_message);

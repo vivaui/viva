@@ -1,6 +1,7 @@
 //go:build !ios
 
 #import <AppKit/AppKit.h>
+#import <CoreServices/CoreServices.h>
 #import <UserNotifications/UserNotifications.h>
 #import <dispatch/dispatch.h>
 
@@ -1296,6 +1297,76 @@ int viva_system_scheme_handler(const char *scheme, char **error_message) {
             return -1;
         }
         return [NSWorkspace.sharedWorkspace URLsForApplicationsToOpenURL:url].count > 0 ? 1 : 0;
+    }
+}
+
+int viva_system_scheme_route(const char *scheme, char **handler, int *this_app, char **error_message) {
+    // LaunchServices answers from any thread, as the lookup above does.
+    @autoreleasepool {
+        NSString *value = viva_string(scheme);
+        if (value.length == 0) {
+            viva_set_error(error_message, @"URL scheme is empty");
+            return -1;
+        }
+        CFStringRef current = LSCopyDefaultHandlerForURLScheme((__bridge CFStringRef)value);
+        NSString *own = NSBundle.mainBundle.bundleIdentifier;
+        if (current == NULL) {
+            if (handler != NULL) {
+                *handler = viva_copy_utf8(@"");
+            }
+            if (this_app != NULL) {
+                *this_app = 0;
+            }
+            return 0;
+        }
+        NSString *name = (__bridge NSString *)current;
+        if (handler != NULL) {
+            *handler = viva_copy_utf8(name);
+        }
+        if (this_app != NULL) {
+            *this_app = (own != nil && [own isEqualToString:name]) ? 1 : 0;
+        }
+        CFRelease(current);
+        return 0;
+    }
+}
+
+int viva_system_scheme_claim(const char *scheme, char **error_message) {
+    @autoreleasepool {
+        NSString *value = viva_string(scheme);
+        NSString *own = NSBundle.mainBundle.bundleIdentifier;
+        if (value.length == 0 || own == nil) {
+            viva_set_error(error_message, @"this application has no bundle identifier to claim the scheme");
+            return -1;
+        }
+        OSStatus status = LSSetDefaultHandlerForURLScheme((__bridge CFStringRef)value, (__bridge CFStringRef)own);
+        if (status != noErr) {
+            viva_set_error(error_message, [NSString stringWithFormat:@"LaunchServices refused the scheme (OSStatus %d)", (int)status]);
+            return -1;
+        }
+        return 0;
+    }
+}
+
+int viva_system_scheme_release(const char *scheme, const char *previous, char **error_message) {
+    @autoreleasepool {
+        NSString *value = viva_string(scheme);
+        NSString *back = viva_string(previous);
+        NSString *own = NSBundle.mainBundle.bundleIdentifier;
+        if (value.length == 0) {
+            viva_set_error(error_message, @"URL scheme is empty");
+            return -1;
+        }
+        if (back.length > 0 && (own == nil || ![back isEqualToString:own])) {
+            OSStatus status = LSSetDefaultHandlerForURLScheme((__bridge CFStringRef)value, (__bridge CFStringRef)back);
+            if (status != noErr) {
+                viva_set_error(error_message, [NSString stringWithFormat:@"LaunchServices refused the scheme (OSStatus %d)", (int)status]);
+                return -1;
+            }
+            return 0;
+        }
+        viva_set_error(error_message, @"macOS cannot clear a URL scheme's handler; choose another application in System Settings");
+        return -1;
     }
 }
 
