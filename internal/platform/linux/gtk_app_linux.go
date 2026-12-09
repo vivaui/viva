@@ -328,7 +328,7 @@ func typeNameOf(g *gtkLibrary, object uintptr) string {
 // frees a callback and allows a fixed number, so a window must not make its own. The window a call
 // is for travels in the data pointer, as its id.
 type gtkCallbacks struct {
-	task, descriptor, settings, dragMotion, dragLeave, dragDrop, dragData, event, capturePress, draw, allocate, destroy, deleteEvent, mapped, unmapped, commit, preeditStart, preedit, preeditEnd, surrounding, deleteSurrounding, retireIME, releaseIME, redraw, webMessage, webLoad, webFailed, webProcessTerminated, webScheme, webDecide, webCreate, webDownload, webDestination uintptr
+	task, descriptor, settings, dragMotion, dragLeave, dragDrop, dragData, event, capturePress, draw, allocate, destroy, deleteEvent, mapped, unmapped, commit, preeditStart, preedit, preeditEnd, surrounding, deleteSurrounding, retireIME, releaseIME, redraw, webMessage, webLoad, webFailed, webProcessTerminated, webScheme, webDecide, webCreate, webDownload, webDestination, webDownloadFailed, webDownloadFinished uintptr
 }
 
 var (
@@ -521,6 +521,20 @@ func callbacks() *gtkCallbacks {
 				}
 				v.downloadDestination(download, goString(suggested))
 				return 1
+			}),
+			// void failed(download, error, handle).
+			webDownloadFailed: purego.NewCallback(func(download, _, handle uintptr) uintptr {
+				if v := webViews[handle]; v != nil {
+					v.downloadFailed(download)
+				}
+				return 0
+			}),
+			// void finished(download, handle).
+			webDownloadFinished: purego.NewCallback(func(download, handle uintptr) uintptr {
+				if v := webViews[handle]; v != nil {
+					v.downloadFinished(download)
+				}
+				return 0
 			}),
 			commit: purego.NewCallback(func(context, text, id uintptr) uintptr {
 				if ime := gtkIMEByContext(context, id); ime != nil {

@@ -28,28 +28,37 @@ const (
 )
 
 // EdgeAt reports which edge a point of a width x height window is on, or
-// EdgeNone. overControl says the application has a control under the point: the
-// top edge yields to it, so a button stays usable up to the top of the strip,
-// while the sides and the bottom do not.
-func EdgeAt(x, y, width, height float32, overControl bool) WindowEdge {
+// EdgeNone. overControl says the application has a control under the point; the
+// top edge yields to any control, so a titlebar button drawn up to the strip
+// stays usable there. controlTakesEdge says that control keeps the window edge
+// for itself (see gfx.HitOptions.TakesEdge), as a scrollbar drawn to the frame
+// does: the sides and the bottom yield to it as well, so the drag moves the
+// thumb instead of resizing the window. A control that does not ask for the edge
+// leaves the sides and bottom resizing, so a terminal covering the whole pane
+// still resizes from every border. The corners keep their grip — a point within
+// EdgeCorner of a corner still resizes as that corner — so a control covering a
+// whole side cannot take the window's last grip, because an edge with nothing
+// left to grab is worse than one a scrollbar sits on.
+func EdgeAt(x, y, width, height float32, overControl, controlTakesEdge bool) WindowEdge {
 	left, right := x < EdgeBorder, x >= width-EdgeBorder
 	top, bottom := y < EdgeBorder, y >= height-EdgeBorder
 	nearLeft, nearRight := x < EdgeCorner, x >= width-EdgeCorner
 	nearTop, nearBottom := y < EdgeCorner, y >= height-EdgeCorner
+	yieldsSide := overControl && controlTakesEdge
 	switch {
 	case left && nearTop, top && nearLeft && !overControl:
 		return EdgeTopLeft
 	case right && nearTop, top && nearRight && !overControl:
 		return EdgeTopRight
-	case left && nearBottom, bottom && nearLeft:
+	case left && nearBottom, bottom && nearLeft && !yieldsSide:
 		return EdgeBottomLeft
-	case right && nearBottom, bottom && nearRight:
+	case right && nearBottom, bottom && nearRight && !yieldsSide:
 		return EdgeBottomRight
-	case left:
+	case left && !yieldsSide:
 		return EdgeLeft
-	case right:
+	case right && !yieldsSide:
 		return EdgeRight
-	case bottom:
+	case bottom && !yieldsSide:
 		return EdgeBottom
 	case top && !overControl:
 		return EdgeTop

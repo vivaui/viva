@@ -78,7 +78,7 @@ func (canvas *Canvas) SpanSince(from Mark) Span { return Span{from: from, to: ca
 // that keeps it, under the clip, layer and focus scope in effect now, so Replay
 // can copy it unchanged.
 func (canvas *Canvas) CanReplay(span Span) bool {
-	if !canvas.previous.keep || span.Empty() || span.from.epoch+1 != canvas.previous.epoch || !canvas.previous.lists.holds(span) {
+	if !canvas.Kept(span) {
 		return false
 	}
 	clip, clipped := canvas.clipSnapshot()
@@ -137,12 +137,15 @@ func (canvas *Canvas) ReplayAt(span Span, dx, dy float32) (Span, bool) {
 	}
 	hitBase := len(canvas.hits)
 	canvas.hits = append(canvas.hits, old.hits[f.hits:t.hits]...)
+	// Text and CursorImageAt index the whole paint's lists, counted from one:
+	// a copy moves them from where the span began then to where it lands now.
+	textShift, cursorShift := textBase-int32(f.hitTexts), cursorBase-int32(f.cursorImageAts)
 	for index := hitBase; index < len(canvas.hits); index++ {
 		if canvas.hits[index].Text != 0 {
-			canvas.hits[index].Text += textBase
+			canvas.hits[index].Text += textShift
 		}
 		if canvas.hits[index].CursorImageAt != 0 {
-			canvas.hits[index].CursorImageAt += cursorBase
+			canvas.hits[index].CursorImageAt += cursorShift
 		}
 	}
 	canvas.nativeViews = append(canvas.nativeViews, old.nativeViews[f.nativeViews:t.nativeViews]...)
@@ -297,10 +300,19 @@ func (canvas *Canvas) Rewind(to Mark) bool {
 	return true
 }
 
+// Kept reports whether the previous paint still holds what span painted. A
+// part is planned as a copy with it before the paint that copies it, while the
+// clips, layers and focus scopes it will paint under are not open yet: the copy
+// itself (Replay, ReplayAt) checks with CanReplay that they are the ones it was
+// painted under.
+func (canvas *Canvas) Kept(span Span) bool {
+	return canvas.previous.keep && !span.Empty() && span.from.epoch+1 == canvas.previous.epoch && canvas.previous.lists.holds(span)
+}
+
 // PreviousHits are the hit regions span declared, in the previous paint: what a
 // cache asks to know whether a part's controls are hovered, pressed or focused.
 func (canvas *Canvas) PreviousHits(span Span) []Hit {
-	if !canvas.previous.keep || span.Empty() || span.from.epoch+1 != canvas.previous.epoch || !canvas.previous.lists.holds(span) {
+	if !canvas.Kept(span) {
 		return nil
 	}
 	return canvas.previous.lists.hits[span.from.hits:span.to.hits]

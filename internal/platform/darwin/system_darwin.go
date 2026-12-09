@@ -427,6 +427,61 @@ func SchemeHandlerAvailable(scheme string) (bool, error) {
 	return status == 1, nil
 }
 
+// DefaultSchemeHandler reports the application the system routes scheme to and
+// whether it is this one.
+func DefaultSchemeHandler(scheme string) (handler string, thisApp bool, err error) {
+	nativeScheme, err := systemCString("URL scheme", scheme)
+	if err != nil {
+		return "", false, err
+	}
+	defer C.free(unsafe.Pointer(nativeScheme))
+	var nativeHandler, nativeError *C.char
+	var thisAppFlag C.int
+	if C.viva_system_scheme_route(nativeScheme, &nativeHandler, &thisAppFlag, &nativeError) != 0 {
+		return "", false, systemError("look up the URL scheme handler", nativeError)
+	}
+	if nativeHandler != nil {
+		handler = C.GoString(nativeHandler)
+		C.viva_system_free(unsafe.Pointer(nativeHandler))
+	}
+	return handler, thisAppFlag != 0, nil
+}
+
+// ClaimSchemeHandler makes this application the scheme's handler.
+func ClaimSchemeHandler(scheme string) error {
+	nativeScheme, err := systemCString("URL scheme", scheme)
+	if err != nil {
+		return err
+	}
+	defer C.free(unsafe.Pointer(nativeScheme))
+	var nativeError *C.char
+	if C.viva_system_scheme_claim(nativeScheme, &nativeError) != 0 {
+		return systemError("claim the URL scheme handler", nativeError)
+	}
+	return nil
+}
+
+// ReleaseSchemeHandler puts previous back as the scheme's handler. When there
+// is no other previous handler, it hands the scheme to another application that
+// also opens it, because macOS cannot clear a handler this application declares.
+func ReleaseSchemeHandler(scheme, previous string) error {
+	nativeScheme, err := systemCString("URL scheme", scheme)
+	if err != nil {
+		return err
+	}
+	defer C.free(unsafe.Pointer(nativeScheme))
+	nativePrevious, err := systemCString("previous URL scheme handler", previous)
+	if err != nil {
+		return err
+	}
+	defer C.free(unsafe.Pointer(nativePrevious))
+	var nativeError *C.char
+	if C.viva_system_scheme_release(nativeScheme, nativePrevious, &nativeError) != 0 {
+		return systemError("release the URL scheme handler", nativeError)
+	}
+	return nil
+}
+
 // OpenInBrowser opens the file at path in the default browser, the application
 // https links open in, through open, whose exit status reports whether the
 // handoff worked. Without a default browser it returns platform.ErrNoBrowser.

@@ -19,7 +19,14 @@ const mebibyte = 1 << 20
 
 var (
 	buildTargets = []string{"darwin", "windows", "linux", "web"}
-	buildArches  = []string{"arm64", "amd64"}
+	// buildArchesFor lists the architectures each target can build. amd64 and
+	// arm64 are native on all three desktop systems; LoongArch (loong64) is a
+	// Linux target only, and the web target is wasm regardless of -arch.
+	buildArchesFor = map[string][]string{
+		"darwin":  {"arm64", "amd64"},
+		"windows": {"arm64", "amd64"},
+		"linux":   {"arm64", "amd64", "loong64"},
+	}
 )
 
 // buildPlan is everything needed to run one go build.
@@ -157,7 +164,7 @@ func (shared *buildFlags) register(flags *flag.FlagSet, defaultTarget string) {
 	flags.StringVar(&shared.dir, "C", ".", "directory holding viva.toml and the Go module")
 	flags.StringVar(&shared.dir, "dir", ".", "same as -C")
 	flags.StringVar(&shared.target, "target", defaultTarget, "darwin, windows, linux or web")
-	flags.StringVar(&shared.arch, "arch", runtime.GOARCH, "arm64 or amd64 (not used by web)")
+	flags.StringVar(&shared.arch, "arch", runtime.GOARCH, "arm64, amd64, or loong64 on Linux (not used by web)")
 	flags.StringVar(&shared.tags, "tags", "", "comma-separated build tags, added to [build] tags")
 	flags.BoolVar(&shared.debug, "debug", false, "keep symbols and debug information (not the release size)")
 	flags.BoolVar(&shared.cgo, "cgo", false, "enable application cgo on Linux and Windows (requires a target C compiler)")
@@ -168,8 +175,11 @@ func newPlan(shared buildFlags, packageArgument string) (buildPlan, error) {
 	if !contains(buildTargets, shared.target) {
 		return buildPlan{}, fmt.Errorf("unknown target %q; use one of: %s", shared.target, strings.Join(buildTargets, ", "))
 	}
-	if shared.target != "web" && !contains(buildArches, shared.arch) {
-		return buildPlan{}, fmt.Errorf("unknown architecture %q; use one of: %s", shared.arch, strings.Join(buildArches, ", "))
+	if shared.target != "web" {
+		arches := buildArchesFor[shared.target]
+		if !contains(arches, shared.arch) {
+			return buildPlan{}, fmt.Errorf("unknown architecture %q for %s; use one of: %s", shared.arch, shared.target, strings.Join(arches, ", "))
+		}
 	}
 	if shared.target == "web" && shared.cgo {
 		return buildPlan{}, errors.New("the web target does not support cgo")

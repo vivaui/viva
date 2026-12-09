@@ -17,11 +17,12 @@ func PaintSeparator(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, orient
 		return
 	}
 	canvas.Container(bounds, gfx.RoleSeparator, "")
+	line := canvas.BorderWidth(1)
 	if orientation == SeparatorVertical {
-		x := bounds.X + (bounds.Width-1)/2
-		canvas.Fill(gfx.Rect{X: x, Y: bounds.Y, Width: 1, Height: bounds.Height}, theme.Border)
+		x := bounds.X + max(bounds.Width-line, 0)/2
+		canvas.Fill(gfx.Rect{X: x, Y: bounds.Y, Width: line, Height: bounds.Height}, theme.Border)
 		return
 	}
-	y := bounds.Y + (bounds.Height-1)/2
-	canvas.Fill(gfx.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 1}, theme.Border)
+	y := bounds.Y + max(bounds.Height-line, 0)/2
+	canvas.Fill(gfx.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: line}, theme.Border)
 }

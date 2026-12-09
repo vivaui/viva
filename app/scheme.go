@@ -95,3 +95,63 @@ func checkSchemeURL(scheme, target string) error {
 	}
 	return nil
 }
+
+// SchemeRoute is the application the system uses for a custom URL scheme.
+type SchemeRoute struct {
+	// Handler names that application: a bundle identifier on macOS, an
+	// executable path on Windows, a desktop entry file on Linux. Empty when no
+	// application has claimed the scheme.
+	Handler string
+	// ThisApp reports whether Handler is this application.
+	ThisApp bool
+}
+
+// DefaultSchemeRoute reports which application the system routes a custom URL
+// scheme to, so a setting can say whether the scheme's links open here or in
+// another program. It reads the system's own registration and launches nothing.
+// Where SchemeHandlerAvailable only says whether anything claims the scheme,
+// this tells this application apart from another, which is what a "handle these
+// links" choice has to show. A platform that cannot tell them apart returns
+// ErrUnsupported, and the caller should then offer the choice without claiming a
+// current state. The scheme follows OpenSchemeURL's rules.
+func DefaultSchemeRoute(scheme string) (SchemeRoute, error) {
+	if err := checkScheme(scheme); err != nil {
+		return SchemeRoute{}, err
+	}
+	if route, handled := driverSchemeRoute(scheme); handled {
+		return route, nil
+	}
+	return nativeSchemeRoute(scheme)
+}
+
+// ClaimSchemeHandler makes this application the system's handler for the custom
+// URL scheme, so scheme:// links open here. It changes the user's association,
+// which a setting asks for first rather than the application doing on its own.
+// The scheme follows OpenSchemeURL's rules.
+func ClaimSchemeHandler(scheme string) error {
+	if err := checkScheme(scheme); err != nil {
+		return err
+	}
+	if err, handled := driverClaimScheme(scheme); handled {
+		return err
+	}
+	return nativeClaimScheme(scheme)
+}
+
+// ReleaseSchemeHandler stops this application from being the custom URL scheme's
+// handler. previous is the handler DefaultSchemeRoute reported before this
+// application claimed the scheme; the platform puts it back when it names another
+// application. Without one, Windows removes this application's own association,
+// macOS hands the scheme to another application that opens it, and Linux returns
+// ErrUnsupported; the caller can then send the user to the system's own settings.
+// macOS fails when nothing else opens the scheme, since it cannot clear a handler
+// this application declares. The scheme follows OpenSchemeURL's rules.
+func ReleaseSchemeHandler(scheme, previous string) error {
+	if err := checkScheme(scheme); err != nil {
+		return err
+	}
+	if err, handled := driverReleaseScheme(scheme, previous); handled {
+		return err
+	}
+	return nativeReleaseScheme(scheme, previous)
+}

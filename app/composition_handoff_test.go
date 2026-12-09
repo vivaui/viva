@@ -5,6 +5,7 @@ import (
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/framebuild"
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/text"
 )
@@ -198,7 +199,7 @@ func BenchmarkPainterTextInputSync(b *testing.B) {
 			cached := &TextInput{Editor: editor, Bounds: gfx.Rect{Width: 120, Height: 24}, FontSize: 13}
 			var canvas gfx.Canvas
 			canvas.HitWithOptions(gfx.Item(11), cached.Bounds, "Field", gfx.HitOptions{Role: gfx.RoleTextField, Autofocus: true})
-			owner := &painter{canvas: &canvas, textInput: func(TextInputContext) *TextInput { return cached }}
+			owner := &painter{canvas: &canvas, frame: framebuild.New(&canvas), textInput: func(TextInputContext) *TextInput { return cached }}
 			owner.focus.Sync(&canvas)
 			owner.syncTextInput()
 			if !owner.textEnabled {

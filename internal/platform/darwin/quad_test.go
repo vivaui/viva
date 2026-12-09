@@ -25,13 +25,14 @@ func TestMakeNativeTextLabelsCarriesQuadAndTint(t *testing.T) {
 		},
 	}
 	plain := TextLabel{Value: "plain", X: 0, Y: 0, Width: 100, Height: 20, FontSize: 14}
-	memory, strings, count, err := makeNativeTextLabels([]TextLabel{warped, plain})
+	staging, err := makeNativeTextLabels([]TextLabel{warped, plain})
 	if err != nil {
 		t.Fatalf("makeNativeTextLabels failed: %v", err)
 	}
-	defer freeNativeTextLabels(memory, strings)
-	if count != 2 {
-		t.Fatalf("count = %d, want 2", count)
+	defer staging.free()
+	memory := staging.memory
+	if staging.count != 2 {
+		t.Fatalf("count = %d, want 2", staging.count)
 	}
 	// The quad and its tints close the native structure: eight corner floats
 	// followed by sixteen colour floats. Reading them back by offset pins where

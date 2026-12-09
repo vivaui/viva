@@ -61,6 +61,9 @@ mentions every exported method and theme field.
 - [windows-text-editing.md](windows-text-editing.md) — what the Windows text
   field overlay owns, how its texture is bounded, and what still needs a real
   window.
+- [window-blur.md](window-blur.md) — blurring what lies behind a window on
+  macOS, Windows and X11, the radius each platform honors, and the compositor
+  limits.
 - [benchmarks/](benchmarks/) — every measurement, with the machine, the build
   mode, and the method recorded alongside the numbers.
 - [benchmarks/2026-10-25-performance-audit-darwin-arm64.md](benchmarks/2026-10-25-performance-audit-darwin-arm64.md)

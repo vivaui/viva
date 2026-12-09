@@ -79,6 +79,7 @@ The file is decoded strictly. An unknown table or key, a duplicate or a value of
 ```sh
 viva build                                  # a macOS program in build/ (target darwin, arm64, by default)
 viva build --target linux --arch amd64
+viva build --target linux --arch loong64     # Linux LoongArch
 viva build --target windows --arch amd64
 viva build --target web                     # build/web/: program, loader, index.html
 ```

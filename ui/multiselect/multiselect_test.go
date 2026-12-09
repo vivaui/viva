@@ -234,3 +234,79 @@ func TestPickerWheelScrollsTheOpenPopup(t *testing.T) {
 		}
 	}
 }
+
+// 验证放在自定义高层 Dialog 内的多选框展开后，输入框与下拉选项均位于对话框图层之上，
+// 不会被对话框背景遮挡，且可正常点选。
+func TestPickerInHighLayerDialogOpensAboveTheDialog(t *testing.T) {
+	const dialogLayer uint16 = 600
+	state := &base.MultiSelectState{AllowCreate: true}
+	state.SetOptions([]base.MultiSelectOption{{Value: "dev", Label: "Development"}, {Value: "ops", Label: "Operations"}})
+	pick := multiselect.New(state)
+
+	var tree gfx.Tree
+	feature := tree.Feature("dialog-tags")
+	dlgScope := tree.ID(feature, "dialog-scope")
+	opts := tree.Sub(feature, tree.Name("options"))
+	rem := tree.Sub(feature, tree.Name("removes"))
+	var box ui.Box
+
+	page := ui.NewPage(ui.PageConfig{Tree: &tree, View: func(c ui.C) {
+		dialog := ui.Dialog(c, ui.DialogSpec{
+			Title: "Batch Edit", Width: 420, Height: 260, Layer: dialogLayer, Scope: dlgScope,
+		})
+		dialog.Body(func() {
+			box = pick.View(c, multiselect.Spec{
+				Label: "Tags", Placeholder: "Add a tag", Options: opts, Removes: rem,
+			}).FillWidth()
+		})
+	}})
+	inv := new(app.Invalidator)
+	drv, err := app.NewDriver(ui.Configure(page, app.Config{Width: 640, Height: 480, Invalidator: inv}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(drv.Close)
+	repaint := func() {
+		inv.Invalidate()
+		if err := drv.Pump(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repaint()
+
+	// 点击多选框右侧下拉区域展开弹窗
+	r := box.Rect()
+	if err := drv.Click(r.X+r.Width-10, r.Y+r.Height/2); err != nil {
+		t.Fatal(err)
+	}
+	repaint()
+	if !state.Open {
+		t.Fatal("clicking the trigger inside a high-layer dialog did not open the multiselect popup")
+	}
+
+	var inputHit, optionHit gfx.Hit
+	var foundInput, foundOption bool
+	for _, hit := range drv.Snapshot().Hits {
+		if hit.ID == box.N().ID {
+			inputHit, foundInput = hit, true
+		}
+		if hit.ID == opts.At(0) {
+			optionHit, foundOption = hit, true
+		}
+	}
+	if !foundInput || inputHit.Layer <= dialogLayer {
+		t.Fatalf("opened multiselect input hit = %+v (found=%v), want layer > %d", inputHit, foundInput, dialogLayer)
+	}
+	if !foundOption || optionHit.Layer <= dialogLayer {
+		t.Fatalf("opened multiselect option hit = %+v (found=%v), want layer > %d", optionHit, foundOption, dialogLayer)
+	}
+
+	// 点击第一个选项应正常选中
+	if err := drv.Click(center(optionHit.Bounds)); err != nil {
+		t.Fatal(err)
+	}
+	repaint()
+	if got := state.Values(); len(got) != 1 || got[0] != "dev" {
+		t.Fatalf("values after clicking option in dialog = %v, want [dev]", got)
+	}
+}

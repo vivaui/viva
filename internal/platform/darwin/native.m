@@ -1315,6 +1315,14 @@ static NSString *viva_single_line_paste(NSString *value) {
     BOOL _frameInFlight;
     uint64_t _frameInFlightSince;
     BOOL _redrawAfterPresent;
+    // A frame's scene reached the renderer but not a drawable yet: the window
+    // server had none to give (a covered window gets none), the previous frame
+    // was still in flight, or the queue refused the command buffer. The scene
+    // stays in the renderer, so one retry draws it; without one, an idle
+    // application would keep showing the frame before it until something else
+    // asked for a paint.
+    BOOL _drawDeferred;
+    NSTimer *_drawRetryTimer;
     BOOL _reportedFirstFrame;
     BOOL _profileEnabled;
     NSCursor *_cursor;
@@ -1350,6 +1358,10 @@ static NSString *viva_single_line_paste(NSString *value) {
 - (void)setModifierTapsEnabled:(BOOL)enabled;
 - (void)render;
 - (void)renderWaitingForSchedule:(BOOL)wait;
+- (void)renderDeferredIfNeeded;
+- (void)deferDrawAfter:(NSTimeInterval)delay;
+- (void)cancelDrawRetry;
+- (void)drawRetryTimerFired:(NSTimer *)timer;
 - (int)acquireCPUSurfaceWidth:(size_t)width height:(size_t)height fresh:(int *)fresh;
 - (BOOL)presentCPUSurface:(int)index
                    pixels:(const unsigned char *)pixels
@@ -1649,6 +1661,7 @@ static int viva_navigation_command(SEL selector) {
     _textInputEnabled = NO;
     [self syncSecureEventInput];
     [self stopCaretBlink];
+    [self cancelDrawRetry];
     [_cursor release];
     [_textTexture release];
     [_accessibilityElements release];
@@ -2311,6 +2324,15 @@ static int viva_navigation_command(SEL selector) {
             event.isARepeat ? 1 : 0, NULL, 0);
         return YES;
     }
+    // A focused native subview (such as a WKWebView) takes the editing shortcuts
+    // itself; _textInputEnabled can still be set by a text field that lost the
+    // keyboard to it, and the edit branches below must not answer in its place.
+    // Control+Tab was claimed above, before the window could take it.
+    NSResponder *first = self.window.firstResponder;
+    if (first != nil && first != self &&
+        [first isKindOfClass:[NSView class]] && [(NSView *)first isDescendantOf:self]) {
+        return [super performKeyEquivalent:event];
+    }
     if (_textInputEnabled && _textTerminal && modifiers == NSEventModifierFlagCommand) {
         // A terminal has no selection to edit yet; only paste is meant here.
         if ([characters isEqualToString:@"v"] || [characters isEqualToString:@"V"]) {
@@ -2747,6 +2769,8 @@ static void viva_set_secure_event_input(BOOL on) {
     _resizePosted = NO;
     _frameInFlight = NO;
     _redrawAfterPresent = NO;
+    _drawDeferred = NO;
+    [self cancelDrawRetry];
     // The window is closing: the layer keeps the surface it shows for as long
     // as it is on screen, and the others go now.
     [self releaseCPUSurfaces];
@@ -3082,9 +3106,11 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
             // window server presents one, which takes up to a second: longer
             // than the animation that asks for the frame in the first place.
             // Draw after that frame is presented instead
-            // (-trackPresentedDrawable:).
+            // (-trackPresentedDrawable:). The scene is deferred: if the frame
+            // never reaches the screen, the window becoming visible draws it.
             if (viva_elapsed_milliseconds(_frameInFlightSince, mach_continuous_time()) < VIVA_FRAME_IN_FLIGHT_LIMIT_MS) {
                 _redrawAfterPresent = YES;
+                _drawDeferred = YES;
                 return;
             }
             // A frame that has not been presented for seconds was dropped: the
@@ -3109,6 +3135,11 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
             [viva_input_probe_lock unlock];
         }
         if (drawable == nil) {
+            // Nothing can draw the scene now. A covered window gets no drawable
+            // and is drawn when it becomes visible (-renderDeferredIfNeeded);
+            // a visible one gets a retry, because no later frame may be asked
+            // for and the window would otherwise stay a frame behind.
+            [self deferDrawAfter:VIVA_FRAME_IN_FLIGHT_LIMIT_MS / 1000.0];
             return;
         }
         if (probe) {
@@ -3137,6 +3168,20 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
         if (probe) {
             viva_probe_committed();
         }
+        if (commandBuffer == nil) {
+            // The queue made no command buffer, so nothing was drawn and the
+            // drawable taken above was not presented. Wait for another attempt
+            // rather than counting this frame as on its way.
+            if (!wait) {
+                _frameInFlight = NO;
+                _redrawAfterPresent = YES;
+            }
+            [self deferDrawAfter:VIVA_FRAME_IN_FLIGHT_LIMIT_MS / 1000.0];
+            return;
+        }
+        _drawDeferred = NO;
+        _redrawAfterPresent = NO;
+        [self cancelDrawRetry];
 
         if (wait) {
             // A live resize must not return to AppKit before the frame is
@@ -3156,6 +3201,85 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
             fflush(stderr);
             _reportedFirstFrame = YES;
         }
+    }
+}
+
+/* deferDrawAfter records that the frame just handed to the renderer has not
+ * reached a drawable, and asks for one attempt when the window can take it
+ * again. The scene is retained by the renderer, so the attempt draws exactly
+ * what the application last painted; a later successful draw, or the frame it
+ * was waiting for being presented, cancels it. */
+- (void)deferDrawAfter:(NSTimeInterval)delay {
+    if (_cpuMode) {
+        return;
+    }
+    _drawDeferred = YES;
+    if (_drawRetryTimer != nil || _callbackHandle == 0) {
+        return;
+    }
+    _drawRetryTimer = [[NSTimer timerWithTimeInterval:MAX(delay, 0.05)
+                                               target:self
+                                             selector:@selector(drawRetryTimerFired:)
+                                             userInfo:nil
+                                              repeats:NO] retain];
+    [[NSRunLoop mainRunLoop] addTimer:_drawRetryTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)cancelDrawRetry {
+    if (_drawRetryTimer == nil) {
+        return;
+    }
+    [_drawRetryTimer invalidate];
+    [_drawRetryTimer release];
+    _drawRetryTimer = nil;
+}
+
+/* drawRetryTimerFired runs the deferred draw once the window can take one. A
+ * window nobody can see gets no drawable from the window server, so it waits
+ * for the visibility change to draw it (-renderDeferredIfNeeded). */
+- (void)drawRetryTimerFired:(NSTimer *)timer {
+    if (timer != _drawRetryTimer) {
+        return;
+    }
+    [_drawRetryTimer release];
+    _drawRetryTimer = nil;
+    if (_callbackHandle == 0 || !_drawDeferred || _cpuMode) {
+        return;
+    }
+    NSWindow *window = self.window;
+    if (window == nil || (window.occlusionState & NSWindowOcclusionStateVisible) == 0) {
+        return;
+    }
+    if (_frameInFlight) {
+        uint64_t age = viva_elapsed_milliseconds(_frameInFlightSince, mach_continuous_time());
+        if (age < VIVA_FRAME_IN_FLIGHT_LIMIT_MS) {
+            // A newer frame is still on its way; wait out the rest of its limit.
+            [self deferDrawAfter:(VIVA_FRAME_IN_FLIGHT_LIMIT_MS - age) / 1000.0];
+            return;
+        }
+        _frameInFlight = NO;
+    }
+    [self render];
+}
+
+/* renderDeferredIfNeeded draws the scene a covered window could not take, and
+ * redraws one whose submit was never confirmed. It runs when the window becomes
+ * visible again: the missing frame is otherwise lost, because the runtime is
+ * not told that its last paint never reached the screen and asks for no other. */
+- (void)renderDeferredIfNeeded {
+    if (_cpuMode || _callbackHandle == 0 || (!_drawDeferred && !_frameInFlight)) {
+        return;
+    }
+    NSWindow *window = self.window;
+    if (window == nil || (window.occlusionState & NSWindowOcclusionStateVisible) == 0) {
+        return;
+    }
+    [self render];
+    if (_drawDeferred) {
+        // Still no drawable, or a frame the window server never presented is
+        // in flight. Keep a retry so the deferred scene is not left behind;
+        // this path runs once per visibility change, not per frame.
+        [self deferDrawAfter:VIVA_FRAME_IN_FLIGHT_LIMIT_MS / 1000.0];
     }
 }
 
@@ -4983,8 +5107,16 @@ static NSRect viva_screens_union(void) {
 // hidden or on a space that is not showing is not visible.
 - (void)windowDidChangeOcclusionState:(NSNotification *)notification {
     (void)notification;
+    BOOL visible = (_window.occlusionState & NSWindowOcclusionStateVisible) != 0;
     if (_visibilityEventsEnabled && _running && _callbackHandle != 0) {
-        vivaWindowOccluded(_callbackHandle, _window.contentView, (_window.occlusionState & NSWindowOcclusionStateVisible) != 0);
+        vivaWindowOccluded(_callbackHandle, _window.contentView, visible);
+    }
+    // A frame the window server could not take while the window was off screen
+    // is still the renderer's scene. Draw it now that a drawable exists: the
+    // application is not told that its last paint never reached the screen, so
+    // nothing else would ask for it.
+    if (visible && [_window.contentView isKindOfClass:[VivaMetalView class]]) {
+        [(VivaMetalView *)_window.contentView renderDeferredIfNeeded];
     }
 }
 
@@ -5824,6 +5956,84 @@ static VivaAppDelegate *viva_find_window(void *token) {
     }
     return nil;
 }
+
+/* The window server's blur API is private: CGSSetWindowBackgroundBlurRadius and
+ * the connection it applies to are resolved at runtime, so a system without
+ * them opens an unblurred window instead of failing to launch. */
+typedef int32_t (*viva_cgs_connection_fn)(void);
+typedef int32_t (*viva_cgs_set_blur_fn)(int32_t, intptr_t, intptr_t);
+
+@interface VivaAppDelegate (VivaWindowBlur)
+- (NSWindow *)vivaBlurWindow;
+@end
+
+static viva_cgs_connection_fn viva_cgs_connection;
+static viva_cgs_set_blur_fn viva_cgs_set_blur;
+static int viva_cgs_blur_resolved;
+
+static void viva_resolve_window_blur(void) {
+    if (viva_cgs_blur_resolved) {
+        return;
+    }
+    viva_cgs_blur_resolved = 1;
+    const char *images[] = {
+        "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight",
+        "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics",
+    };
+    for (size_t index = 0; index < sizeof(images) / sizeof(images[0]); index++) {
+        void *image = dlopen(images[index], RTLD_LAZY | RTLD_LOCAL);
+        if (image == NULL) {
+            continue;
+        }
+        if (viva_cgs_connection == NULL) {
+            viva_cgs_connection = (viva_cgs_connection_fn)dlsym(image, "CGSDefaultConnectionForThread");
+        }
+        if (viva_cgs_connection == NULL) {
+            viva_cgs_connection = (viva_cgs_connection_fn)dlsym(image, "CGSDefaultConnection");
+        }
+        if (viva_cgs_set_blur == NULL) {
+            viva_cgs_set_blur = (viva_cgs_set_blur_fn)dlsym(image, "CGSSetWindowBackgroundBlurRadius");
+        }
+        if (viva_cgs_connection != NULL && viva_cgs_set_blur != NULL) {
+            return;
+        }
+    }
+    if (viva_cgs_connection == NULL) {
+        viva_cgs_connection = (viva_cgs_connection_fn)dlsym(RTLD_DEFAULT, "CGSDefaultConnectionForThread");
+    }
+    if (viva_cgs_connection == NULL) {
+        viva_cgs_connection = (viva_cgs_connection_fn)dlsym(RTLD_DEFAULT, "CGSDefaultConnection");
+    }
+    if (viva_cgs_set_blur == NULL) {
+        viva_cgs_set_blur = (viva_cgs_set_blur_fn)dlsym(RTLD_DEFAULT, "CGSSetWindowBackgroundBlurRadius");
+    }
+}
+
+int viva_window_blur_available(void) {
+    viva_resolve_window_blur();
+    return viva_cgs_connection != NULL && viva_cgs_set_blur != NULL;
+}
+
+int viva_application_set_window_blur(void *token, int radius) {
+    VivaAppDelegate *delegate = viva_find_window(token);
+    NSWindow *window = [delegate vivaBlurWindow];
+    if (delegate == nil || window == nil) {
+        return 2;
+    }
+    viva_resolve_window_blur();
+    if (viva_cgs_connection == NULL || viva_cgs_set_blur == NULL) {
+        return 1;
+    }
+    int32_t connection = viva_cgs_connection();
+    int32_t status = viva_cgs_set_blur(connection, (intptr_t)[window windowNumber], (intptr_t)radius);
+    return status == 0 ? 0 : 3;
+}
+
+@implementation VivaAppDelegate (VivaWindowBlur)
+- (NSWindow *)vivaBlurWindow {
+    return _window;
+}
+@end
 
 @interface VivaAppDelegate (VivaWebHost)
 - (NSView *)webHostView;

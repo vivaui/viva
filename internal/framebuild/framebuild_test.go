@@ -1,6 +1,7 @@
 package framebuild
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -338,5 +339,49 @@ func TestBuilderSendsOnlyTheInstancesWhoseClipMoved(t *testing.T) {
 	total := len(frame.Rectangles)
 	if total != page+rows-1 || frame.Update.Rebuild || !frame.Update.Shrink || frame.Update.First+frame.Update.Count != total || !covers(frame.Update, page) {
 		t.Fatalf("a row left while the clips moved: total %d, update %+v, want a shrinking range from row %d to the total", total, frame.Update, page)
+	}
+}
+
+// A terminal that scrolls shows a new line each frame while the rest of its
+// screen stays. Those rows keep their replacements however many lines have
+// gone past: a memo that empties when full rebuilds the whole screen each time
+// the history reaches its limit.
+func TestReplaceCellGlyphsMemoKeepsTheScreenWhileLinesStreamPast(t *testing.T) {
+	builder := New(&gfx.Canvas{})
+	line := func(number int) (string, []gfx.TextRun) {
+		value := fmt.Sprintf("│ %6d │", number)
+		return value, []gfx.TextRun{{Bytes: int32(len(value)), Cells: 10, Color: gfx.Color{Alpha: 1}}}
+	}
+	const screen = 40
+	built := map[int]*gfx.TextRun{}
+	for frame := range 4 * cellReplaceLimit {
+		for number := frame; number < frame+screen; number++ {
+			value, runs := line(number)
+			_, out := builder.replaceCellGlyphs(value, runs)
+			if earlier, ok := built[number]; ok && earlier != &out[0] {
+				t.Fatalf("frame %d rebuilt line %d, which stayed on screen", frame, number)
+			}
+			built[number] = &out[0]
+		}
+	}
+}
+
+// BenchmarkReplaceCellGlyphsSteady is a bordered grid page resent after one
+// keystroke: every row's line is one the memo already holds.
+func BenchmarkReplaceCellGlyphsSteady(b *testing.B) {
+	builder := New(&gfx.Canvas{})
+	const rows = 120
+	values := make([]string, rows)
+	runs := make([][]gfx.TextRun, rows)
+	for row := range rows {
+		values[row] = fmt.Sprintf("│ %-20s │ %8d │ %-30s │", "host", row, "connected")
+		runs[row] = []gfx.TextRun{{Bytes: int32(len(values[row])), Cells: 70, Color: gfx.Color{Alpha: 1}}}
+		builder.replaceCellGlyphs(values[row], runs[row])
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		for row := range rows {
+			builder.replaceCellGlyphs(values[row], runs[row])
+		}
 	}
 }

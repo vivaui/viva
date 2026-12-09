@@ -77,18 +77,17 @@ func (coreTextRasterizer) Rasterize(label platform.TextLabel, scale float32, ski
 	if width < 1 || height < 1 || !(scale > 0) {
 		return nil, false, fmt.Errorf("darwin: invalid label window %dx%d at %g", width, height, scale)
 	}
-	memory, strings, count, err := makeNativeTextLabels([]platform.TextLabel{label})
+	staging, err := makeNativeTextLabels([]platform.TextLabel{label})
 	if err != nil {
 		return nil, false, err
 	}
-	if count == 0 {
-		freeNativeTextLabels(memory, strings)
+	defer staging.free()
+	if staging.count == 0 {
 		return nil, false, nil
 	}
-	defer freeNativeTextLabels(memory, strings)
 	pixels := make([]byte, width*height*4)
 	status := C.viva_label_bitmap(
-		(*C.viva_text_label)(memory),
+		staging.labels(),
 		C.double(scale),
 		C.size_t(skip),
 		C.size_t(width),

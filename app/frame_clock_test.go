@@ -223,3 +223,50 @@ func TestCoalescedPointerEventLeavesThePaintToTheFrameClock(t *testing.T) {
 		t.Fatalf("painted hover = %v, want the declared control", got)
 	}
 }
+
+func TestCoalescedPointerUpdatesCursorBeforePaint(t *testing.T) {
+	target := gfx.Item(1)
+	var paints int
+	config := Config{Title: "resize cursor", Width: 200, Height: 100}
+	config.Paint = func(canvas *gfx.Canvas, _ gfx.Size) {
+		paints++
+		canvas.HitWithOptions(target, gfx.Rect{X: 80, Width: 20, Height: 100}, "Resize",
+			gfx.HitOptions{Role: gfx.RoleSeparator, Cursor: gfx.PointerCursorResizeHorizontal})
+	}
+	var canvas gfx.Canvas
+	painter := newTestPainter(t, &canvas, config)
+	painter.coalesceInput = true
+	painter.scheduleFrame = func(time.Duration, frametrace.Reason) {}
+	cursor := CursorArrow
+	cursorUpdates := 0
+	painter.setCursor = func(next Cursor) error {
+		cursor, cursorUpdates = next, cursorUpdates+1
+		return nil
+	}
+
+	// Cross the strip before the frame clock has had a chance to paint.
+	initialPaints := paints
+	for _, step := range []struct {
+		x    float32
+		want Cursor
+	}{
+		{79, CursorArrow},
+		{80, CursorResizeHorizontal},
+		{95, CursorResizeHorizontal},
+		{100, CursorArrow},
+	} {
+		frame, err := painter.pointerEvent(platform.PointerEvent{Kind: platform.PointerMove, X: step.x, Y: 40})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cursor != step.want {
+			t.Errorf("cursor at x=%g before the next frame = %v, want %v", step.x, cursor, step.want)
+		}
+		if paints != initialPaints || !frame.Update.Empty() || frame.Accessibility != nil {
+			t.Fatalf("the coalesced move at x=%g painted before the frame clock", step.x)
+		}
+	}
+	if cursorUpdates != 2 {
+		t.Errorf("platform cursor updates = %d, want one on entry and one on exit", cursorUpdates)
+	}
+}

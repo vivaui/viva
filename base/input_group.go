@@ -116,7 +116,11 @@ type InputGroupSnapshot struct {
 	CompositionEnd   int
 	// Blink is the phase of the caret the component paints for a single-line control;
 	// see InputSnapshot.Blink. A multi-line control paints its caret steady.
-	Blink       *CaretBlink
+	Blink *CaretBlink
+	// Scroll keeps a single-line value longer than the control in view of its
+	// caret, as InputSnapshot.Scroll; nil leaves the line at its start. A
+	// multi-line control does not use it.
+	Scroll      *InputScroll
 	InlineStart InputGroupSlot
 	InlineEnd   InputGroupSlot
 	BlockStart  InputGroupSlot

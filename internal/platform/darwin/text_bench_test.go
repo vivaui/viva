@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -42,5 +43,71 @@ func BenchmarkRasterizeInterfaceLabels(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// steadyLabels is a busy page: 80 terminal rows with colour runs over 320
+// interface labels. Each round changes one row, as one keystroke does.
+func steadyLabels(round int) []TextLabel {
+	labels := make([]TextLabel, 0, 400)
+	for row := range 80 {
+		value := fmt.Sprintf("user@host:~/src/project$ ls -la --color=auto %04d", row)
+		if row == 40 {
+			value = fmt.Sprintf("user@host:~$ echo %d", round)
+		}
+		labels = append(labels, TextLabel{
+			Value: value, X: 220, Y: float32(row * 18), Width: 900, Height: 18,
+			FontSize: 13, Mono: true, CellWidth: 7.8, Baseline: 13,
+			Color: platform.Color{Alpha: 1},
+			Runs: []gfx.TextRun{
+				{Column: 0, Bytes: 9, Cells: 9, Color: gfx.Color{Green: 0.6, Alpha: 1}},
+				{Column: 9, Bytes: int32(len(value) - 9), Cells: int32(len(value) - 9), Color: gfx.Color{Alpha: 1}},
+			},
+		})
+	}
+	for index := range 320 {
+		labels = append(labels, TextLabel{
+			Value: fmt.Sprintf("Sidebar item %d", index), X: 10, Y: float32(index * 22), Width: 200, Height: 20,
+			FontSize: 13, Color: platform.Color{Alpha: 1},
+		})
+	}
+	return labels
+}
+
+// BenchmarkStageLabels is the Go side of handing a frame's labels to the
+// native renderer: packing them into C memory and freeing it.
+func BenchmarkStageLabels(b *testing.B) {
+	labels := steadyLabels(0)
+	b.ReportAllocs()
+	for b.Loop() {
+		staging, err := makeNativeTextLabels(labels)
+		if err != nil {
+			b.Fatal(err)
+		}
+		staging.free()
+	}
+}
+
+// BenchmarkSetLabelsOneChanged is a keystroke on a busy page: 400 labels sent,
+// one of them new. Every other label's texture is reused.
+func BenchmarkSetLabelsOneChanged(b *testing.B) {
+	offscreen, err := NewOffscreen(1280, 800, 2, platform.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1})
+	if err != nil {
+		b.Skipf("no Metal device: %v", err)
+	}
+	defer offscreen.Close()
+	rounds := [2][]TextLabel{steadyLabels(0), steadyLabels(1)}
+	for _, labels := range rounds {
+		if err := offscreen.Set(nil, labels, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+	round := 0
+	b.ReportAllocs()
+	for b.Loop() {
+		round++
+		if err := offscreen.Set(nil, rounds[round%2], nil); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

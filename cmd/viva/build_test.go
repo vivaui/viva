@@ -231,6 +231,8 @@ func TestNewPlanRejectsWhatCannotBeBuilt(t *testing.T) {
 	}{
 		{"unknown target", buildFlags{dir: dir, target: "plan9", arch: "arm64"}, `unknown target "plan9"`},
 		{"unknown arch", buildFlags{dir: dir, target: "linux", arch: "riscv"}, `unknown architecture "riscv"`},
+		{"loong64 on Windows", buildFlags{dir: dir, target: "windows", arch: "loong64"}, `unknown architecture "loong64"`},
+		{"loong64 on darwin", buildFlags{dir: dir, target: "darwin", arch: "loong64"}, `unknown architecture "loong64"`},
 		{"web without an entry point", buildFlags{dir: dir, target: "web", arch: "arm64"}, "[web] package"},
 	} {
 		if _, err := newPlan(test.shared, ""); err == nil || !strings.Contains(err.Error(), test.want) {
@@ -246,6 +248,14 @@ func TestNewPlanRejectsWhatCannotBeBuilt(t *testing.T) {
 	web := fixture(t, "[web]\npackage = \"./web\"\n")
 	if _, err := newPlan(buildFlags{dir: web, target: "web", arch: "riscv"}, ""); err != nil {
 		t.Errorf("web with an irrelevant arch: %v", err)
+	}
+}
+
+func TestNewPlanAcceptsLoong64OnLinux(t *testing.T) {
+	dir := fixture(t, notesTOML)
+	plan := loadPlan(t, dir, buildFlags{target: "linux", arch: "loong64"}, "")
+	if plan.target != "linux" || plan.arch != "loong64" {
+		t.Errorf("linux/loong64 plan = target %q arch %q", plan.target, plan.arch)
 	}
 }
 

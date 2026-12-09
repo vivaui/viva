@@ -138,6 +138,7 @@ const panelDismissWindow = 350 * time.Millisecond
 // statusState is what the application keeps for its status items: one hidden
 // window that receives their messages.
 type statusState struct {
+	application    *windowsApplication
 	class          *uint16
 	window         uintptr
 	taskbarCreated uint32
@@ -209,7 +210,7 @@ func (application *windowsApplication) ensureStatusWindow() error {
 	created, _ := syscall.UTF16PtrFromString("TaskbarCreated")
 	message, _, _ := registerWindowMessage.Call(uintptr(unsafe.Pointer(created)))
 	// ID 1 belongs to the notification of SendNotification.
-	application.status = &statusState{class: name, window: window, taskbarCreated: uint32(message), nextID: 2, items: make(map[uint32]*statusItem)}
+	application.status = &statusState{application: application, class: name, window: window, taskbarCreated: uint32(message), nextID: 2, items: make(map[uint32]*statusItem)}
 	statusStates.Store(window, application.status)
 	statusWindowHandle.Store(window)
 	return nil
@@ -405,6 +406,13 @@ func statusProc(window, kind, first, second uintptr) (result uintptr) {
 	}
 	status := value.(*statusState)
 	switch {
+	case kind == wmQueryEndSession:
+		return 1
+	case kind == wmEndSession:
+		if first != 0 && status.application != nil {
+			status.application.closeAll()
+		}
+		return 0
 	case kind == wmStatusNotify:
 		status.notified(window, first, second)
 		return 0
@@ -580,26 +588,82 @@ func cursorMonitor() uintptr {
 	return monitor
 }
 
+// placementMonitor returns the monitor of the currently foreground Viva window
+// (when visible and not minimized) so secondary windows opened by click or
+// shortcut land on the display the user is working in; otherwise it falls back
+// to the monitor under the pointer.
+func (state *windowState) placementMonitor() uintptr {
+	if foreground, _, _ := getForegroundWindow.Call(); foreground != 0 && foreground != state.window {
+		if raw, ok := windowStates.Load(foreground); ok {
+			if owner := raw.(*windowState); owner != nil && owner.application == state.application && !owner.minimized && !owner.hiddenByShow {
+				if monitor, _, _ := monitorFromWindow.Call(foreground, monitorNearest); monitor != 0 {
+					return monitor
+				}
+			}
+		}
+	}
+	return cursorMonitor()
+}
+
+// monitorScale returns the effective scale factor of monitor, respecting a
+// VIVA_SCALE override and falling back to state.scale when unavailable.
+func (state *windowState) monitorScale(monitor uintptr) float32 {
+	scale := state.scale
+	if !state.scaleFixed && monitorEffectiveDPI.Find() == nil {
+		var dpiX, dpiY uint32
+		hr, _, _ := monitorEffectiveDPI.Call(monitor, 0, uintptr(unsafe.Pointer(&dpiX)), uintptr(unsafe.Pointer(&dpiY)))
+		if int32(hr) == 0 && dpiX != 0 {
+			scale = float32(dpiX) / 96
+		}
+	}
+	return scale
+}
+
+// outerWindowSize returns the physical outer dimensions of the window for the
+// requested logical client size at scale, including standard non-client chrome
+// when the window does not draw a custom frame.
+func (state *windowState) outerWindowSize(style uintptr, scale float32) (int32, int32) {
+	bounds := rect{Right: int32(float32(state.config.Width) * scale), Bottom: int32(float32(state.config.Height) * scale)}
+	if !state.customFrame() {
+		if adjustWindow.Find() == nil {
+			adjustWindow.Call(uintptr(unsafe.Pointer(&bounds)), style, 0, 0, uintptr(scale*96))
+		} else {
+			adjustWindowLegacy.Call(uintptr(unsafe.Pointer(&bounds)), style, 0, 0)
+		}
+	}
+	return bounds.Right - bounds.Left, bounds.Bottom - bounds.Top
+}
+
 // placeOnScreen puts a new window in the middle of the part of the screen
-// windows may use, and makes one that is larger than that fit it. Left to the
-// system's default position a big window starts partway down the screen and runs
-// off the bottom of it, behind the taskbar.
-func (state *windowState) placeOnScreen() {
-	var bounds rect
-	getWindowRect.Call(state.window, uintptr(unsafe.Pointer(&bounds)))
+// windows may use, sized for that monitor's DPI, and shrinks one that is larger
+// than the work area to fit. Left to the system's default position a big window
+// starts partway down the screen and runs off the bottom of it, behind the
+// taskbar.
+func (state *windowState) placeOnScreen(style uintptr) {
 	var info monitorInfo
 	info.Size = uint32(unsafe.Sizeof(info))
-	monitor := cursorMonitor()
+	monitor := state.placementMonitor()
 	if ok, _, _ := getMonitorInfo.Call(monitor, uintptr(unsafe.Pointer(&info))); ok == 0 {
 		return
 	}
-	width, height := bounds.Right-bounds.Left, bounds.Bottom-bounds.Top
-	areaWidth, areaHeight := info.Work.Right-info.Work.Left, info.Work.Bottom-info.Work.Top
-	width, height = min(width, areaWidth), min(height, areaHeight)
-	x := info.Work.Left + (areaWidth-width)/2
-	y := info.Work.Top + (areaHeight-height)/2
-	// SWP_NOZORDER | SWP_NOACTIVATE: the size too, for a window that did not fit.
+	scale := state.monitorScale(monitor)
+	width, height := state.outerWindowSize(style, scale)
+	if width <= 0 || height <= 0 {
+		var bounds rect
+		getWindowRect.Call(state.window, uintptr(unsafe.Pointer(&bounds)))
+		width, height = bounds.Right-bounds.Left, bounds.Bottom-bounds.Top
+	}
+	x, y, width, height := centeredFrame(info.Work, width, height)
+	if !state.scaleFixed && scale > 0 {
+		state.scale = scale
+		state.configureClicks()
+	}
+	// The target monitor's DPI is already included in the size and centered
+	// position. A synchronous WM_DPICHANGED still updates scale/clicks, but must
+	// not replace this centered frame with the OS suggested rect.
+	state.suppressDPIReposition = true
 	setWindowPosition.Call(state.window, 0, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0x14)
+	state.suppressDPIReposition = false
 }
 
 // placeAtOrigin puts the content area's top-left at a screen point given in

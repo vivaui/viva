@@ -438,13 +438,16 @@ func TestListReorderRepaintAllocates(t *testing.T) {
 
 // --- rows wider than the list ---
 
-// widthModel has a name and, after a wide gap, a size in every row.
+// widthModel has a name and, after a wide gap, a size in every row. size is
+// the first row's size as the last paint laid it out: where the rows end, read
+// from the layout, as it is out of view until the rows are scrolled to it.
 type widthModel struct {
 	list  ui.ListState
 	names []string
 	c     ui.C
 	rowFn func(ui.ListRow)
 	head  func(ui.C)
+	size  ui.Box
 }
 
 func newWidthModel(rowWidth float32, names ...string) *widthModel {
@@ -458,7 +461,10 @@ func newWidthModel(rowWidth float32, names ...string) *widthModel {
 func (m *widthModel) row(row ui.ListRow) {
 	row.Element.Height(24).PadX(8).Children(func() {
 		ui.Text(m.c, m.names[row.Index]).Grow(1)
-		ui.Text(m.c, "size").Width(60).TextEnd()
+		size := ui.Text(m.c, "size").Width(60).TextEnd()
+		if row.Index == 0 {
+			m.size = size
+		}
 	})
 }
 
@@ -488,13 +494,13 @@ func TestListRowWidthScrollsSideways(t *testing.T) {
 	d := openPage(t, m.page)
 	d.repaint()
 	area := d.ListArea("Items")
-	x0 := firstX(d, "size")
+	x0 := m.size.Rect().X
 	if x0 < area.X+700 {
 		t.Fatalf("the size is at %v: the rows are not 800 px wide, the size at their end", x0)
 	}
 
 	d.wheel(area, 100, 0, 0)
-	if got := firstX(d, "size"); got != x0-100 || m.list.ScrollX() != 100 {
+	if got := m.size.Rect().X; got != x0-100 || m.list.ScrollX() != 100 {
 		t.Fatalf("after 100 px: size at %v (was %v), ScrollX %v", got, x0, m.list.ScrollX())
 	}
 	d.wheel(area, 0, 30, gfx.ModifierShift)
@@ -518,12 +524,12 @@ func TestListRowWidthScrollsSideways(t *testing.T) {
 	dn := openPage(t, narrow.page)
 	dn.repaint()
 	nArea := dn.ListArea("Items")
-	before := firstX(dn, "size")
+	before := narrow.size.Rect().X
 	if before < nArea.X+nArea.Width-80 {
 		t.Fatalf("rows narrower than the list did not grow to its width: size at %v, list %v", before, nArea)
 	}
 	dn.wheel(nArea, 100, 0, 0)
-	if narrow.list.ScrollX() != 0 || firstX(dn, "size") != before {
+	if narrow.list.ScrollX() != 0 || narrow.size.Rect().X != before {
 		t.Fatalf("a list wide enough scrolled: ScrollX %v", narrow.list.ScrollX())
 	}
 }
@@ -553,30 +559,29 @@ func TestListRowWidthOffsetFollowsTheWindow(t *testing.T) {
 // the list does not move; the rows' pointer regions stay inside the list.
 func TestListRowWidthHeaderFollowsAndHitsStayInside(t *testing.T) {
 	m := newWidthModel(800, "alpha", "beta")
+	var name, end ui.Box // the header's columns as the last paint laid them out
 	m.head = func(c ui.C) {
 		ui.Row(c).Clip().Height(24).Children(func() {
 			ui.Row(c).Width(800).PadX(8).ScrollWith(&m.list).Children(func() {
-				ui.Text(c, "Name header").Grow(1)
-				ui.Text(c, "End header").Width(60).TextEnd()
+				name = ui.Text(c, "Name header").Grow(1)
+				end = ui.Text(c, "End header").Width(60).TextEnd()
 			})
 		})
 	}
 	d := openPage(t, m.page)
 	d.repaint()
 	area := d.ListArea("Items")
-	h0 := firstX(d, "Name header")
-	e0 := firstX(d, "End header")
-	s0 := firstX(d, "size")
+	h0, e0, s0 := name.Rect().X, end.Rect().X, m.size.Rect().X
 	d.wheel(area, 90, 0, 0)
-	if got := firstX(d, "Name header"); got != h0-90 {
+	if got := name.Rect().X; got != h0-90 {
 		t.Fatalf("the header at %v, want %v: it did not follow the rows", got, h0-90)
 	}
 	// A header column aligned to the end must follow too: a negative margin widens the
 	// header row instead of moving it, which leaves its end columns behind.
-	if got := firstX(d, "End header"); got != e0-90 {
+	if got := end.Rect().X; got != e0-90 {
 		t.Fatalf("the header's end column at %v, want %v: it did not follow the rows", got, e0-90)
 	}
-	if got, want := firstX(d, "End header")-firstX(d, "size"), e0-s0; got != want {
+	if got, want := end.Rect().X-m.size.Rect().X, e0-s0; got != want {
 		t.Fatalf("the header's end column is %v from the rows' end, want %v", got, want)
 	}
 	row := d.hit("alpha").Bounds

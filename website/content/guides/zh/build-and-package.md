@@ -79,6 +79,7 @@ entitlements = "app.entitlements"   # 可选：连同 hardened runtime 一起签
 ```sh
 viva build                                  # build/ 里的 macOS 程序（默认目标 darwin、arm64）
 viva build --target linux --arch amd64
+viva build --target linux --arch loong64     # Linux LoongArch
 viva build --target windows --arch amd64
 viva build --target web                     # build/web/：程序、加载器、index.html
 ```

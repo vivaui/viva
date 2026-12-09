@@ -32,6 +32,17 @@ func (config Config) windowMaterials() platform.WindowMaterials {
 			style := backdrop()
 			return platform.BackdropStyle{Kind: platform.BackdropKind(style.Kind), Dark: style.Dark}
 		}
+	} else if config.WindowBlur != nil {
+		// Windows draws a blur with the Acrylic material, which carries its own
+		// fixed strength. An application that named a material keeps it.
+		blur := config.WindowBlur
+		materials.WindowBackdrop = func() platform.BackdropStyle {
+			style := blur()
+			if clampBlurRadius(style.Radius) == 0 {
+				return platform.BackdropStyle{Kind: platform.BackdropNone}
+			}
+			return platform.BackdropStyle{Kind: platform.BackdropAcrylic, Dark: style.Dark}
+		}
 	}
 	return materials
 }

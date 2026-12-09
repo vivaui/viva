@@ -245,6 +245,24 @@ func TestPackageLinuxOutputDirectoryAndArm64(t *testing.T) {
 	}
 }
 
+func TestPackageLinuxLoong64(t *testing.T) {
+	dir := packageLinuxFixture(t, "[app]\nname = \"Notes\"\nid = \"dev.example.notes\"\n", 0)
+	out := filepath.Join(t.TempDir(), "dist", "linux")
+	var output bytes.Buffer
+	err := runCLI([]string{"package", "-C", dir, "--target", "linux", "--arch", "loong64", "-o", out, "--format", "tar.gz,deb"}, &output, io.Discard)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, output.String())
+	}
+	for _, name := range []string{"notes-0.1.0-linux-loong64.tar.gz", "notes_0.1.0_loong64.deb"} {
+		if _, err := os.Stat(filepath.Join(out, name)); err != nil {
+			t.Error(err)
+		}
+	}
+	if !strings.Contains(output.String(), "target   linux/loong64") {
+		t.Errorf("the report:\n%s", output.String())
+	}
+}
+
 func TestPackageLinuxWarnsAboutASmallIcon(t *testing.T) {
 	dir := packageLinuxFixture(t, linuxTOML, 128)
 	output, err := runLinuxPackage(t, dir, "--format", "deb")
@@ -282,7 +300,7 @@ func TestPackageLinuxMakesAnRPM(t *testing.T) {
 // libraries; the cursor theme library and the GPU loader are recommended, because
 // the X cursor font and the CPU renderer cover a machine without them.
 func TestPackageLinuxRPMDeclaresRuntimeLibraries(t *testing.T) {
-	for _, arch := range []struct{ goarch, rpm string }{{"amd64", "x86_64"}, {"arm64", "aarch64"}} {
+	for _, arch := range []struct{ goarch, rpm string }{{"amd64", "x86_64"}, {"arm64", "aarch64"}, {"loong64", "loongarch64"}} {
 		t.Run(arch.goarch, func(t *testing.T) {
 			dir := packageLinuxFixture(t, linuxTOML, 256)
 			if _, err := runLinuxPackage(t, dir, "--format", "rpm", "--arch", arch.goarch); err != nil {
