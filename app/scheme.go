@@ -140,11 +140,12 @@ func ClaimSchemeHandler(scheme string) error {
 
 // ReleaseSchemeHandler stops this application from being the custom URL scheme's
 // handler. previous is the handler DefaultSchemeRoute reported before this
-// application claimed the scheme; the platform puts it back. An empty previous,
-// or one this application could not record, removes this application's own
-// registration where the platform keeps one and returns ErrUnsupported where it
-// cannot, so the caller can send the user to the system's own settings instead.
-// The scheme follows OpenSchemeURL's rules.
+// application claimed the scheme; the platform puts it back when it names another
+// application. Without one, Windows removes this application's own association,
+// macOS hands the scheme to another application that opens it, and Linux returns
+// ErrUnsupported; the caller can then send the user to the system's own settings.
+// macOS fails when nothing else opens the scheme, since it cannot clear a handler
+// this application declares. The scheme follows OpenSchemeURL's rules.
 func ReleaseSchemeHandler(scheme, previous string) error {
 	if err := checkScheme(scheme); err != nil {
 		return err

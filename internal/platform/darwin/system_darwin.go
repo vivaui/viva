@@ -461,7 +461,9 @@ func ClaimSchemeHandler(scheme string) error {
 	return nil
 }
 
-// ReleaseSchemeHandler puts previous back as the scheme's handler.
+// ReleaseSchemeHandler puts previous back as the scheme's handler. When there
+// is no other previous handler, it hands the scheme to another application that
+// also opens it, because macOS cannot clear a handler this application declares.
 func ReleaseSchemeHandler(scheme, previous string) error {
 	nativeScheme, err := systemCString("URL scheme", scheme)
 	if err != nil {

@@ -97,8 +97,10 @@ int viva_system_scheme_handler(const char *scheme, char **error_message);
 int viva_system_scheme_route(const char *scheme, char **handler, int *this_app, char **error_message);
 // Makes this application the scheme's handler: 0 success, -1 failure.
 int viva_system_scheme_claim(const char *scheme, char **error_message);
-// Puts previous back as the scheme's handler, or reports that the platform
-// cannot clear it: 0 success, -1 failure.
+// Puts previous back as the scheme's handler. When previous names no other
+// application, hands the scheme to another registered application instead,
+// since macOS cannot clear a handler this application declares. Fails only when
+// no other application can open the scheme: 0 success, -1 failure.
 int viva_system_scheme_release(const char *scheme, const char *previous, char **error_message);
 // The application https links open in, the default browser: 1 with *path set,
 // 0 when there is none, -1 failure with *error_message.
