@@ -41,7 +41,7 @@ func compileWindowOpacityFixture(t testing.TB) string {
 	t.Helper()
 	executable := filepath.Join(t.TempDir(), "window-opacity")
 	command := exec.Command("xcrun", "clang", "-fno-objc-arc", "-Werror",
-		"-Wno-deprecated-declarations", "testdata/window_opacity.m", "window_blur_darwin.m", "-o", executable,
+		"-Wno-deprecated-declarations", "testdata/window_opacity.m", "-o", executable,
 		"-framework", "Cocoa", "-framework", "CoreText", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "IOSurface")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("compile native window opacity fixture: %v\n%s", err, output)
