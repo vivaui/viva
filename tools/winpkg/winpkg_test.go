@@ -472,7 +472,7 @@ func TestEnsureClosedMovesARunningProgramAsideBeforeAskingTheUser(t *testing.T) 
 		t.Errorf("the installer does not clear what an earlier update moved aside:\n%s", install)
 	}
 	uninstall := got[strings.Index(got, `Section "Uninstall"`):]
-	if !strings.Contains(uninstall, leftovers) {
+	if !strings.Contains(uninstall, `Delete /REBOOTOK "$INSTDIR\${APP_EXE}.*.old"`) {
 		t.Errorf("the uninstaller does not clear what an update moved aside:\n%s", uninstall)
 	}
 }
@@ -484,6 +484,8 @@ func TestGenerateChecksRunningProcessAndAutoLaunchesOnInteractiveUpgrade(t *test
 		`CreateToolhelp32Snapshot`,
 		`Process32FirstW`,
 		`Process32NextW`,
+		`QueryFullProcessImageNameW`,
+		`$INSTDIR\${APP_EXE}`,
 		`Function ${un}WaitForAppClosed`,
 		`Call WaitForAppClosed`,
 		`Call un.WaitForAppClosed`,
@@ -496,11 +498,12 @@ func TestGenerateChecksRunningProcessAndAutoLaunchesOnInteractiveUpgrade(t *test
 			t.Errorf("user-scope script lacks %q", want)
 		}
 	}
-	ensureStart := strings.Index(got, "Function ${un}EnsureClosed")
-	ensureBody := got[ensureStart:]
-	ensureBody = ensureBody[:strings.Index(ensureBody, "FunctionEnd")]
-	if !strings.Contains(ensureBody, "${If} ${Silent}") {
-		t.Errorf("EnsureClosed must only rename a running executable aside during silent installs:\n%s", ensureBody)
+	ensureBody := functionBody(t, got, "Function ${un}EnsureClosed")
+	if strings.Contains(ensureBody, "${If} ${Silent}") {
+		t.Errorf("EnsureClosed must allow renaming a held executable aside in interactive installs too:\n%s", ensureBody)
+	}
+	if !strings.Contains(ensureBody, `Rename "$INSTDIR\${APP_EXE}" "$INSTDIR\${APP_EXE}.$1.old"`) {
+		t.Errorf("EnsureClosed does not rename a held executable aside:\n%s", ensureBody)
 	}
 
 	machine := sample()
@@ -510,6 +513,9 @@ func TestGenerateChecksRunningProcessAndAutoLaunchesOnInteractiveUpgrade(t *test
 		if strings.Contains(machineGot, unwanted) {
 			t.Errorf("machine-scope script must not auto-launch elevated app (%q)", unwanted)
 		}
+	}
+	if !strings.Contains(machineGot, "Var ClosedDir") {
+		t.Error("machine-scope script lacks Var ClosedDir")
 	}
 }
 
@@ -528,11 +534,31 @@ func functionBody(t *testing.T, script, header string) string {
 	return body
 }
 
+// IsAppRunning must match the full image path ($INSTDIR\${APP_EXE}), not just
+// the executable file name, so a portable or development copy in another folder
+// does not block installation.
+func TestIsAppRunningChecksInstalledImagePath(t *testing.T) {
+	body := functionBody(t, generate(t, sample()), "Function ${un}IsAppRunning")
+	for _, want := range []string{
+		`${IfNot} ${FileExists} "$INSTDIR\${APP_EXE}"`,
+		`OpenProcess(i 0x1000`,
+		`QueryFullProcessImageNameW`,
+		`$7 == "$INSTDIR\${APP_EXE}"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("IsAppRunning lacks %q:\n%s", want, body)
+		}
+	}
+}
+
 // A program that lives only in the notification area cannot be quit by the user
 // the dialog tells them to find, so an interactive install closes the copy that
 // holds the installed image itself. The Restart Manager is the API Windows
 // installers use for this: it reports the processes using that file, window or
-// not, and shuts them down.
+// not, and shuts them down. When a background helper (such as a stdio MCP
+// server) is respawned immediately or an elevated copy remains, WaitForAppClosed
+// records $ClosedDir instead of looping forever so EnsureClosed can rename the
+// held image aside.
 func TestWaitForAppClosedClosesTheRunningProgram(t *testing.T) {
 	script := generate(t, sample())
 	closeBody := functionBody(t, script, "Function ${un}CloseRunningApp")
@@ -557,9 +583,11 @@ func TestWaitForAppClosedClosesTheRunningProgram(t *testing.T) {
 	if confirm < 0 || closeCall < 0 || confirm > closeCall {
 		t.Fatalf("WaitForAppClosed closes the program without asking first:\n%s", waitBody)
 	}
-	fallback := strings.Index(waitBody, "CLOSE_APP_QUIT")
-	if fallback < 0 || fallback < closeCall {
-		t.Errorf("WaitForAppClosed does not ask the user when the program stays:\n%s", waitBody)
+	if !strings.Contains(waitBody, `${If} $ClosedDir == "$INSTDIR"`) || !strings.Contains(waitBody, `StrCpy $ClosedDir "$INSTDIR"`) {
+		t.Errorf("WaitForAppClosed does not record $ClosedDir to avoid prompting twice:\n%s", waitBody)
+	}
+	if strings.Contains(waitBody, "CLOSE_APP_QUIT") {
+		t.Errorf("WaitForAppClosed must not block forever before EnsureClosed can rename a held image aside:\n%s", waitBody)
 	}
 }
 

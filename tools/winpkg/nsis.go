@@ -235,10 +235,11 @@ func (script Script) Generate() ([]byte, error) {
 	line(`!insertmacro MUI_LANGUAGE "English"`)
 	line(`!insertmacro MUI_LANGUAGE "SimpChinese"`)
 	line("")
+	line(`Var ClosedDir`)
 	if scope == ScopeUser {
 		line(`Var WasUpgrade`)
-		line("")
 	}
+	line("")
 	line(`LangString CLOSE_APP ${LANG_ENGLISH} "${APP_NAME} is running. It will be closed to continue.$\r$\n$\r$\nSave anything unsaved in ${APP_NAME}, then click OK to continue or Cancel to stop."`)
 	line(`LangString CLOSE_APP ${LANG_SIMPCHINESE} "检测到 ${APP_NAME} 正在运行，继续前会先关闭它。$\r$\n$\r$\n请先保存 ${APP_NAME} 中尚未保存的内容，然后点击“确定”继续，或点击“取消”中止。"`)
 	line(`LangString CLOSE_APP_QUIT ${LANG_ENGLISH} "${APP_NAME} is still running.$\r$\n$\r$\nPlease quit ${APP_NAME} completely (including from the system tray), then click Retry to continue or Cancel to abort."`)
@@ -270,22 +271,30 @@ func (script Script) Generate() ([]byte, error) {
 	}
 	line("")
 
-	// Detect whether ${APP_EXE} is currently running via Win32 Toolhelp32
-	// snapshots (no external plugin or subprocess needed). An interactive
-	// install or uninstall then closes that program itself: it may be reachable
-	// only through a notification-area icon (or a start-at-login copy may have
-	// no window at all), and Windows will not let setup replace the loaded
-	// image while it runs. The Restart Manager is the API Windows installers use
-	// for this; the program is stopped by the image it was loaded from, so a
-	// same-named program installed elsewhere is left alone. Silent installs
+	// Detect whether $INSTDIR\${APP_EXE} is currently running via Win32
+	// Toolhelp32 snapshots and QueryFullProcessImageNameW (no external plugin
+	// or subprocess needed). Matching the full image path leaves a same-named
+	// copy running from another directory (such as a portable or development
+	// build) untouched. An interactive install or uninstall then asks and closes
+	// the running copy via the Restart Manager, which shuts down processes
+	// loaded from that image whether or not they have a window. Silent installs
 	// (/S, used by the auto-updater) close nothing so they never abort
 	// unattended updates.
 	line(`!macro CheckRunning un`)
 	line(`Function ${un}IsAppRunning`)
+	line(`  ${IfNot} ${FileExists} "$INSTDIR\${APP_EXE}"`)
+	line(`    StrCpy $0 0`)
+	line(`    Return`)
+	line(`  ${EndIf}`)
 	line(`  Push $1`)
 	line(`  Push $2`)
 	line(`  Push $3`)
 	line(`  Push $4`)
+	line(`  Push $5`)
+	line(`  Push $6`)
+	line(`  Push $7`)
+	line(`  Push $8`)
+	line(`  Push $9`)
 	line(`  StrCpy $0 0`)
 	line(`  System::Call 'kernel32::CreateToolhelp32Snapshot(i 2, i 0) p.r1'`)
 	line(`  ${If} $1 P<> -1`)
@@ -294,10 +303,20 @@ func (script Script) Generate() ([]byte, error) {
 	line(`    ${If} $2 P<> 0`)
 	line(`      System::Call 'kernel32::Process32FirstW(p r1, p r2) i.r3'`)
 	line(`      ${DoWhile} $3 != 0`)
-	line(`        System::Call '*$2(i, i, i, p, i, i, i, i, i, &w260 .r4)'`)
+	line(`        System::Call '*$2(i, i, i .r5, p, i, i, i, i, i, &w260 .r4)'`)
 	line(`        ${If} $4 == "${APP_EXE}"`)
-	line(`          StrCpy $0 1`)
-	line(`          ${ExitDo}`)
+	line(`          ; PROCESS_QUERY_LIMITED_INFORMATION = 0x1000`)
+	line(`          System::Call 'kernel32::OpenProcess(i 0x1000, i 0, i r5) p.r6'`)
+	line(`          ${If} $6 P<> 0`)
+	line(`            StrCpy $8 ${NSIS_MAX_STRLEN}`)
+	line(`            System::Call 'kernel32::QueryFullProcessImageNameW(p r6, i 0, t .r7, *i r8r8) i.r9'`)
+	line(`            System::Call 'kernel32::CloseHandle(p r6)'`)
+	line(`            ${If} $9 != 0`)
+	line(`            ${AndIf} $7 == "$INSTDIR\${APP_EXE}"`)
+	line(`              StrCpy $0 1`)
+	line(`              ${ExitDo}`)
+	line(`            ${EndIf}`)
+	line(`          ${EndIf}`)
 	line(`        ${EndIf}`)
 	line(`        System::Call 'kernel32::Process32NextW(p r1, p r2) i.r3'`)
 	line(`      ${Loop}`)
@@ -305,6 +324,11 @@ func (script Script) Generate() ([]byte, error) {
 	line(`    ${EndIf}`)
 	line(`    System::Call 'kernel32::CloseHandle(p r1)'`)
 	line(`  ${EndIf}`)
+	line(`  Pop $9`)
+	line(`  Pop $8`)
+	line(`  Pop $7`)
+	line(`  Pop $6`)
+	line(`  Pop $5`)
 	line(`  Pop $4`)
 	line(`  Pop $3`)
 	line(`  Pop $2`)
@@ -342,7 +366,7 @@ func (script Script) Generate() ([]byte, error) {
 	line(`  Pop $0`)
 	line(`FunctionEnd`)
 	line("")
-	line(`; Gives the closed program up to ten seconds to leave the process table.`)
+	line(`; Gives the closed program up to three seconds to leave the process table.`)
 	line(`Function ${un}WaitForAppExit`)
 	line(`  Push $1`)
 	line(`  StrCpy $1 0`)
@@ -353,7 +377,7 @@ func (script Script) Generate() ([]byte, error) {
 	line(`    Return`)
 	line(`  ${EndIf}`)
 	line(`  IntOp $1 $1 + 1`)
-	line(`  ${If} $1 > 50`)
+	line(`  ${If} $1 > 15`)
 	line(`    Pop $1`)
 	line(`    Return`)
 	line(`  ${EndIf}`)
@@ -365,8 +389,10 @@ func (script Script) Generate() ([]byte, error) {
 	line(`  ${If} ${Silent}`)
 	line(`    Return`)
 	line(`  ${EndIf}`)
+	line(`  ${If} $ClosedDir == "$INSTDIR"`)
+	line(`    Return`)
+	line(`  ${EndIf}`)
 	line(`  Push $0`)
-	line(`  check_running:`)
 	line(`  Call ${un}IsAppRunning`)
 	line(`  ${If} $0 == 1`)
 	line(`    MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(CLOSE_APP)" /SD IDCANCEL IDOK close_running`)
@@ -375,14 +401,7 @@ func (script Script) Generate() ([]byte, error) {
 	line(`    close_running:`)
 	line(`    Call ${un}CloseRunningApp`)
 	line(`    Call ${un}WaitForAppExit`)
-	line(`    Call ${un}IsAppRunning`)
-	line(`    ; Something still answers to the name but not to this image: ask the`)
-	line(`    ; user to quit that copy after all.`)
-	line(`    ${If} $0 == 1`)
-	line(`      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CLOSE_APP_QUIT)" /SD IDCANCEL IDRETRY check_running`)
-	line(`      Pop $0`)
-	line(`      Abort`)
-	line(`    ${EndIf}`)
+	line(`    StrCpy $ClosedDir "$INSTDIR"`)
 	line(`  ${EndIf}`)
 	line(`  Pop $0`)
 	line(`FunctionEnd`)
@@ -394,12 +413,13 @@ func (script Script) Generate() ([]byte, error) {
 	// The installer and the uninstaller each need their own copy of this
 	// function, and a macro keeps the two the same.
 	//
-	// In silent mode (/S), Windows refuses to delete a running image but allows
-	// renaming it aside so unattended updates do not abort. In interactive mode,
-	// WaitForAppClosed has already closed the running app; if the image still
-	// cannot be deleted, something else holds it, so the user is asked to quit
-	// the program and retry rather than leaving an old instance beside the newly
-	// installed files.
+	// In interactive mode, WaitForAppClosed has already asked and closed the
+	// running app. If the image still cannot be deleted—because an external host
+	// immediately respawned a background helper (such as a stdio MCP server), an
+	// elevated copy could not be stopped, or a scanner holds the file—Windows
+	// still permits renaming a running executable aside on the same volume, just
+	// as EnsureFileWritable does for native runtime files. Only when both Delete
+	// and Rename fail is the user asked to quit and retry.
 	line(`!macro EnsureClosed un`)
 	line(`Function ${un}EnsureClosed`)
 	line(`  retry:`)
@@ -412,18 +432,16 @@ func (script Script) Generate() ([]byte, error) {
 	line(`  ${IfNot} ${Errors}`)
 	line(`    Return`)
 	line(`  ${EndIf}`)
-	line(`  ; A running image can be renamed but not deleted, so move it aside in silent installs.`)
-	line(`  ${If} ${Silent}`)
-	line(`    Push $1`)
-	line(`    System::Call 'kernel32::GetTickCount()i .r1'`)
-	line(`    ClearErrors`)
-	line(`    Rename "$INSTDIR\${APP_EXE}" "$INSTDIR\${APP_EXE}.$1.old"`)
-	line(`    ${IfNot} ${Errors}`)
-	line(`      Pop $1`)
-	line(`      Return`)
-	line(`    ${EndIf}`)
+	line(`  ; A running image can be renamed even when it cannot be deleted, so move it aside.`)
+	line(`  Push $1`)
+	line(`  System::Call 'kernel32::GetTickCount()i .r1'`)
+	line(`  ClearErrors`)
+	line(`  Rename "$INSTDIR\${APP_EXE}" "$INSTDIR\${APP_EXE}.$1.old"`)
+	line(`  ${IfNot} ${Errors}`)
 	line(`    Pop $1`)
+	line(`    Return`)
 	line(`  ${EndIf}`)
+	line(`  Pop $1`)
 	line(`  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CLOSE_APP_QUIT)" /SD IDCANCEL IDRETRY retry`)
 	line(`  Abort`)
 	line(`FunctionEnd`)
@@ -660,7 +678,7 @@ func (script Script) Generate() ([]byte, error) {
 	line(`Section "Uninstall"`)
 	line(`  Call un.EnsureClosed`)
 	line(`  ClearErrors`)
-	line(`  Delete "$INSTDIR\${APP_EXE}.*.old"`)
+	line(`  Delete /REBOOTOK "$INSTDIR\${APP_EXE}.*.old"`)
 	line(`  Delete "$INSTDIR\${APP_EXE}"`)
 	if script.Icon != "" {
 		line(`  Delete "$INSTDIR\${APP_ICON}"`)
