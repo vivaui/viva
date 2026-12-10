@@ -146,7 +146,7 @@ jobs:
   cross-vet:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Keep the native X11/GTK fixture packages available.
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
