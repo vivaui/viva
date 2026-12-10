@@ -18,7 +18,7 @@ type TextRow struct{ Start, End int }
 // wraps, so each paragraph is a row. Nothing is allocated, so a caller that
 // needs only the rows in view can ask for them one at a time.
 func (canvas *Canvas) WrapRow(value string, from int, size, weight, width float32) (row TextRow, next int) {
-	return wrapRow(canvas, value, from, size, weight, width)
+	return wrapRow(canvas, value, from, lineFont{size: size, weight: weight}, width)
 }
 
 // WrapRowEstimate is WrapRow with the widths taken from the reference metrics a canvas
@@ -29,10 +29,20 @@ func (canvas *Canvas) WrapRow(value string, from int, size, weight, width float3
 //
 //	row, next := gfx.WrapRowEstimate(text, from, 13, gfx.WeightRegular, width)
 func WrapRowEstimate(value string, from int, size, weight, width float32) (row TextRow, next int) {
-	return wrapRow(referenceMeasure{}, value, from, size, weight, width)
+	return wrapRow(referenceMeasure{}, value, from, lineFont{size: size, weight: weight}, width)
 }
 
-func wrapRow(measure lineMeasure, value string, from int, size, weight, width float32) (row TextRow, next int) {
+// WrapRowStyle is WrapRow with the font of style, including a fixed-pitch face.
+func (canvas *Canvas) WrapRowStyle(value string, from int, style TextStyle, width float32) (row TextRow, next int) {
+	return wrapRow(canvas, value, from, fontOf(style), width)
+}
+
+// WrapRowEstimateStyle uses reference metrics to estimate WrapRowStyle without shaping.
+func WrapRowEstimateStyle(value string, from int, style TextStyle, width float32) (row TextRow, next int) {
+	return wrapRow(referenceMeasure{}, value, from, fontOf(style), width)
+}
+
+func wrapRow(measure lineMeasure, value string, from int, font lineFont, width float32) (row TextRow, next int) {
 	from = max(0, min(from, len(value)))
 	end := len(value)
 	if newline := strings.IndexByte(value[from:], '\n'); newline >= 0 {
@@ -49,7 +59,7 @@ func wrapRow(measure lineMeasure, value string, from int, size, weight, width fl
 		return TextRow{Start: from, End: end}, next
 	}
 	line := value[from:end]
-	fit, all := fitPrefix(measure, line, lineFont{size: size, weight: weight}, width)
+	fit, all := fitPrefix(measure, line, font, width)
 	if all {
 		return TextRow{Start: from, End: end}, next
 	}

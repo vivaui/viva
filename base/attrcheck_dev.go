@@ -187,7 +187,7 @@ func (f *Frame) attributeChildContainer(n *Node) bool {
 // checkTextAttributes reports the element-level type attributes n ignores.
 func (f *Frame) checkTextAttributes(n *Node, name string, mono, face, line, align bool, wrap bool) {
 	if !mono && n.Flags&flagMono != 0 {
-		f.badAttribute(n, name, "Mono", "Mono styles a Text or a single-line text field; this element paints no monospace text")
+		f.badAttribute(n, name, "Mono", "Mono styles a Text or text field; this element paints no monospace text")
 	}
 	// A text field shapes its own value in the painter that reads Mono; no element
 	// that reaches this check reads Italic, so setting it is reported, not ignored.
@@ -200,7 +200,7 @@ func (f *Frame) checkTextAttributes(n *Node, name string, mono, face, line, alig
 		f.badAttribute(n, name, "Strike", "Strike styles a Text; this element draws no struck-through text")
 	}
 	if !face && n.Face != 0 {
-		f.badAttribute(n, name, "MonoFace", "MonoFace styles a Text or a single-line text field; this element paints no monospace text")
+		f.badAttribute(n, name, "MonoFace", "MonoFace styles a Text or text field; this element paints no monospace text")
 	}
 	if !line && n.LineH > 0 {
 		f.badAttribute(n, name, "LineHeight", "LineHeight styles the text this element lays out; this element lays out no text")
@@ -258,7 +258,7 @@ func (f *Frame) checkThemedAttributes(n *Node, name string) {
 			f.badAttribute(n, name, "Variant", "an Input has no variants")
 		}
 	case kindTextarea:
-		f.checkTextAttributes(n, name, false, false, true, false, true)
+		f.checkTextAttributes(n, name, true, true, true, false, true)
 		f.checkButtonSize(n, name, false)
 		if n.Variant != 0 {
 			f.badAttribute(n, name, "Variant", "a Textarea has no variants")

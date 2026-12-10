@@ -87,6 +87,9 @@ type TextareaSnapshot struct {
 	InsetBottom float32
 	// InsetRight reserves room for caller-owned controls such as a scrollbar.
 	InsetRight float32
+	// Mono lays the text out on the fixed-pitch grid of MonoFace.
+	Mono     bool
+	MonoFace gfx.MonoFace
 	// Count is text shown at the end of a row of its own under the rows, above
 	// InsetBottom, such as the "12/80" a page's TextArea shows for ShowCount. The
 	// rows scroll above it as they do above InsetBottom.
@@ -174,6 +177,8 @@ type TextareaLayout struct {
 	text   string
 	Rows   []gfx.TextRow
 	wrap   bool
+	mono   bool
+	face   gfx.MonoFace
 	size   float32
 	width  float32 // the width rows were wrapped to
 	fonts  uint32  // the canvas's FontGeneration the rows were measured in
@@ -184,11 +189,12 @@ type TextareaLayout struct {
 	// the estimate Fit made; estimated counts the estimated ones.
 	exact     []bool
 	estimated int
-	fitted    bool
+	cell      float32 // the advance of a fixed-pitch cell, including display scale
 	// boxWidth is the outer width the box was last laid out in, which AutoGrow
 	// measures the next time the page lays the box out. It is zero before the
 	// first paint.
 	boxWidth float32
+	fitted   bool
 
 	// What the last paint showed.
 	Painted    bool
@@ -262,10 +268,14 @@ func (layout *TextareaLayout) rows(value string) string {
 // rowOffset is an offset into the value in the rows' terms: where its bullet
 // starts. A layout that shows the text itself maps nothing.
 func (layout *TextareaLayout) rowOffset(offset int) int {
-	if !layout.concealed.on {
+	c := &layout.concealed
+	if !c.on {
 		return offset
 	}
-	return text.BulletOffset(layout.concealed.value, offset)
+	if offset == len(c.value) {
+		return len(c.bullets)
+	}
+	return text.BulletOffset(c.value, offset)
 }
 
 // textOffset is an offset into the rows in the value's terms.
@@ -345,12 +355,8 @@ func (layout *TextareaLayout) Wheel(event gfx.ScrollEvent) bool {
 // after a final newline. The rows it wraps are the ones the next paint at that
 // width uses.
 func (layout *TextareaLayout) RowCount(canvas *gfx.Canvas, theme gfx.Theme, text string, width float32, noWrap bool) int {
-	return layout.rowCount(canvas, theme, text, width, noWrap, -1)
-}
-
-func (layout *TextareaLayout) rowCount(canvas *gfx.Canvas, theme gfx.Theme, text string, width float32, noWrap bool, most int) int {
 	layout.Fit(canvas, text, theme.Metrics.FontSizeM, textareaMax(0, width-2*theme.Metrics.TextInsetX()), !noWrap)
-	return layout.realizeUpTo(most)
+	return layout.realizeUpTo(-1)
 }
 
 // ContentHeight is the height a box of outer width width needs to show text
@@ -367,8 +373,16 @@ func (layout *TextareaLayout) ContentHeight(canvas *gfx.Canvas, theme gfx.Theme,
 // rows, and taller than maxRows rows when it takes more. A negative maxRows is
 // ContentHeight.
 func (layout *TextareaLayout) ContentHeightUpTo(canvas *gfx.Canvas, theme gfx.Theme, text string, width float32, noWrap bool, maxRows int) float32 {
-	rows := layout.rowCount(canvas, theme, text, width, noWrap, maxRows)
-	return textareaMax(64, float32(rows)*(theme.Metrics.FontSizeM+7)+2*textareaPadY)
+	width = textareaMax(0, width-2*theme.Metrics.TextInsetX())
+	return layout.ContentHeightUpToStyle(canvas, text, gfx.TextStyle{Size: theme.Metrics.FontSizeM}, width, noWrap, maxRows)
+}
+
+// ContentHeightUpToStyle is ContentHeightUpTo for a styled textarea. Width is the
+// space available to the rows inside the control's horizontal padding.
+func (layout *TextareaLayout) ContentHeightUpToStyle(canvas *gfx.Canvas, text string, style gfx.TextStyle, width float32, noWrap bool, maxRows int) float32 {
+	layout.FitStyle(canvas, text, style, width, !noWrap)
+	rows := layout.realizeUpTo(maxRows)
+	return textareaMax(64, float32(rows)*(style.Size+7)+2*textareaPadY)
 }
 
 // BoxWidth is the outer width the box was last laid out in, which AutoGrow
@@ -433,7 +447,7 @@ func (layout *TextareaLayout) Move(value string, caret int, movement TextareaMov
 	if !layout.Painted || layout.canvas == nil {
 		return at
 	}
-	layout.Fit(layout.canvas, value, layout.size, layout.width, layout.wrap)
+	layout.FitStyle(layout.canvas, value, layout.textStyle(), layout.width, layout.wrap)
 	caret = layout.rowOffset(at)
 	row := layout.RowOf(caret)
 	switch movement {
@@ -496,15 +510,32 @@ func (layout *TextareaLayout) setUpstream(offset int, upstream bool) {
 // rows after them move by the length the edit added or removed. Other fonts, a size or
 // a width lay the whole text out again.
 func (layout *TextareaLayout) Fit(canvas *gfx.Canvas, value string, size, width float32, wrap bool) {
+	layout.FitStyle(canvas, value, gfx.TextStyle{Size: size}, width, wrap)
+}
+
+// FitStyle is Fit with the size and fixed-pitch face from style. A proportional
+// textarea measures in regular weight; a fixed-pitch textarea measures by cells.
+func (layout *TextareaLayout) FitStyle(canvas *gfx.Canvas, value string, style gfx.TextStyle, width float32, wrap bool) {
+	var face gfx.MonoFace
+	var cell float32
+	if style.Mono {
+		face = style.MonoFace
+		if wrap {
+			cell, _ = canvas.MonoCellSize(style.Size, face)
+		}
+	}
 	fonts := canvas.FontGeneration()
-	same := layout.fitted && layout.canvas == canvas && layout.fonts == fonts && layout.wrap == wrap && layout.size == size && layout.width == width
+	same := layout.fitted && layout.canvas == canvas && layout.fonts == fonts &&
+		layout.wrap == wrap && layout.size == style.Size && layout.width == width &&
+		layout.mono == style.Mono && layout.face == face && layout.cell == cell
 	layout.canvas = canvas
 	// The rows are the value's, or the bullets a concealed layout shows for it.
 	text := layout.rows(value)
 	if same && layout.text == text {
 		return
 	}
-	layout.size, layout.width, layout.wrap = size, width, wrap
+	layout.size, layout.width, layout.wrap = style.Size, width, wrap
+	layout.mono, layout.face, layout.cell = style.Mono, face, cell
 	if same {
 		layout.rewrap(text)
 	} else {
@@ -512,6 +543,10 @@ func (layout *TextareaLayout) Fit(canvas *gfx.Canvas, value string, size, width 
 		layout.estimate(text, 0, len(text)+1)
 	}
 	layout.fitted, layout.fonts, layout.text = true, fonts, text
+}
+
+func (layout *TextareaLayout) textStyle() gfx.TextStyle {
+	return gfx.TextStyle{Size: layout.size, Weight: gfx.WeightRegular, Mono: layout.mono, MonoFace: layout.face}
 }
 
 // wrapWidth is the width rows wrap at, 0 for rows that never wrap.
@@ -526,9 +561,10 @@ func (layout *TextareaLayout) wrapWidth() float32 {
 // at from to the one before resume (len(text)+1 for the last).
 func (layout *TextareaLayout) estimate(text string, from, resume int) {
 	width := layout.wrapWidth()
+	style := layout.textStyle()
 	for at := from; at >= 0 && at < resume; {
 		var row gfx.TextRow
-		row, at = gfx.WrapRowEstimate(text, at, layout.size, gfx.WeightRegular, width)
+		row, at = gfx.WrapRowEstimateStyle(text, at, style, width)
 		layout.Rows = append(layout.Rows, row)
 		// A row that does not wrap is measured by nothing, so it is what the canvas gives.
 		layout.exact = append(layout.exact, width <= 0)
@@ -639,7 +675,7 @@ func (layout *TextareaLayout) realize(first, last int) bool {
 			}
 			for at := layout.Rows[row].Start; at >= 0 && at < resume; {
 				var wrapped gfx.TextRow
-				wrapped, at = layout.canvas.WrapRow(text, at, layout.size, gfx.WeightRegular, width)
+				wrapped, at = layout.canvas.WrapRowStyle(text, at, layout.textStyle(), width)
 				layout.Rows = append(layout.Rows, wrapped)
 				layout.exact = append(layout.exact, true)
 			}
@@ -768,12 +804,12 @@ func (layout *TextareaLayout) columnOf(row, offset int) float32 {
 	line := layout.shown(row)
 	origin := layout.origin(line)
 	local := textareaBoundary(line, min(max(offset-r.Start, 0), len(line)))
-	return origin + layout.canvas.TextCaret(line, layout.size, gfx.WeightRegular, local) - layout.Content.X
+	return origin + layout.canvas.TextCaretStyle(line, layout.textStyle(), local) - layout.Content.X
 }
 
 // origin is the left end of a line as drawn in the content.
 func (layout *TextareaLayout) origin(line string) float32 {
-	return layout.canvas.LabelOrigin(line, gfx.Rect{X: layout.Content.X, Width: layout.Content.Width}, gfx.TextStyle{Size: layout.size, Weight: gfx.WeightRegular}, gfx.AlignStart)
+	return layout.canvas.LabelOrigin(line, gfx.Rect{X: layout.Content.X, Width: layout.Content.Width}, layout.textStyle(), gfx.AlignStart)
 }
 
 // offsetInRow is the offset on row nearest to column x from the left edge of the
@@ -781,7 +817,7 @@ func (layout *TextareaLayout) origin(line string) float32 {
 func (layout *TextareaLayout) offsetInRow(row int, x float32) (int, bool) {
 	r := layout.Rows[row]
 	line := layout.shown(row)
-	local := layout.canvas.TextOffsetAt(line, layout.size, gfx.WeightRegular, x+layout.Content.X-layout.origin(line))
+	local := layout.canvas.TextOffsetAtStyle(line, layout.textStyle(), x+layout.Content.X-layout.origin(line))
 	local = textareaBoundary(line, min(max(local, 0), len(line)))
 	offset := r.Start + local
 	next, wrapped := layout.next(row)
