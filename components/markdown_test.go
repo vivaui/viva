@@ -2133,6 +2133,26 @@ func TestLayoutAppendLaysOutWhatLayoutWould(t *testing.T) {
 	}
 }
 
+// A document built with the Append calls has no text a later one could have
+// grown from, and a run of Labeled blocks measures its label column over the
+// whole run. LayoutAppend lays it out whole, as Layout does, even when the run
+// grew by a block with a wider label.
+func TestLayoutAppendStartsOverForABuiltDocument(t *testing.T) {
+	canvas := markdownCanvas()
+	style := MarkdownStyle{Size: 12}
+	var doc markdown.Document
+	var grown MarkdownView
+	doc.AppendLabeled(0, []markdown.Span{{Text: "A:"}}, []markdown.Span{{Text: "one"}})
+	grown.LayoutAppend(canvas, style, &doc, 300)
+	doc.AppendLabeled(0, []markdown.Span{{Text: "A much longer label:"}}, []markdown.Span{{Text: "two"}})
+	grown.LayoutAppend(canvas, style, &doc, 300)
+	var want MarkdownView
+	want.Layout(canvas, style, &doc, 300)
+	if !sameLayout(&grown, &want) {
+		t.Fatal("a built document grown by a Labeled block: the appended layout differs from the whole one")
+	}
+}
+
 func BenchmarkLayoutAppendGrown(b *testing.B) {
 	src := "# Title\n\nSome **bold** text with `code` and a [link](https://example.com) in it.\n\n```go\n" +
 		strings.Repeat("func renderFrame(canvas *gfx.Canvas, size gfx.Size) error { return nil }\n", 400) + "```\n"

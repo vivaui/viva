@@ -255,6 +255,35 @@ func TestBuilderRestagesOnlyChangedBitmaps(t *testing.T) {
 	}
 }
 
+func TestBuilderCarriesBitmapQuadsAsUploadedAxisAlignedPixels(t *testing.T) {
+	bitmap := opaqueBitmap(12, 1, 2, 4)
+	white := gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}
+	quad := gfx.Quad{
+		Points: [4]gfx.Point{{X: 4, Y: 1}, {X: 4, Y: 3}, {Y: 1}, {Y: 3}},
+		Tint:   [4]gfx.Color{white, white, white, white},
+	}
+	var canvas gfx.Canvas
+	canvas.SetPixelScale(1)
+	canvas.DrawBitmapQuad(bitmap, gfx.Rect{Width: 2, Height: 4}, quad, 0)
+
+	builder := New(&canvas)
+	if _, err := builder.Build(); err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	labels := builder.Labels()
+	if len(labels) != 1 {
+		t.Fatalf("label count = %d, want 1", len(labels))
+	}
+	label := labels[0]
+	if label.X != 0 || label.Y != 1 || label.Width != 4 || label.Height != 2 {
+		t.Fatalf("warped image bounds = (%v, %v, %v, %v), want (0, 1, 4, 2)", label.X, label.Y, label.Width, label.Height)
+	}
+	if label.HasQuad || label.BitmapID != 0 || !label.BitmapUpload ||
+		label.BitmapWidth != 4 || label.BitmapHeight != 2 {
+		t.Fatalf("warped image label = %+v, want uploaded axis-aligned pixels", label)
+	}
+}
+
 // The memo hands a line that arrives unchanged back as it replaced it, and a
 // line whose runs changed — a recolour keeps the value — gets a replacement
 // built for the new runs, not the remembered one.

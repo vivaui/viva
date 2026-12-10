@@ -326,6 +326,12 @@ func (v *MarkdownView) resumeFor(canvas *gfx.Canvas, style MarkdownStyle, doc *m
 		r.bodyFace != style.Face || r.codeSize != style.CodeSize || r.tabWidth != style.TabWidth || r.fontGeneration != canvas.FontGeneration() {
 		return nil
 	}
+	// A document built with Reset and the Append calls has no text to compare,
+	// and its Labeled runs size their label column over every block of the run,
+	// which a layout resumed part way into the run cannot see. It starts over.
+	if doc.Source() == "" {
+		return nil
+	}
 	// The text of the document only grew: every byte laid out is still there,
 	// so a block whose place in the text did not move is the same block.
 	if !strings.HasPrefix(doc.Source(), r.src) {
@@ -502,6 +508,7 @@ const (
 	markdownCodePadY  = 8
 	markdownCellPadX  = 8
 	markdownCellPadY  = 5
+	markdownLabelGap  = 12
 	markdownMaxLines  = 20000 // the most lines one layout produces
 )
 
@@ -694,6 +701,10 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 	if start <= last {
 		v.resume.before, v.resume.code, v.resume.inline = mdMark{}, mdMark{}, mdMark{}
 	}
+	// A run of Labeled blocks shares one label column, measured over the whole
+	// run when its first block is laid out. labeledEnd is where that run ends.
+	labeledEnd := -1
+	labeledColW := float32(0)
 	laid := true
 	for index := start; index < len(doc.Blocks); index++ {
 		if l.lines >= markdownMaxLines {
@@ -757,6 +768,24 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 			blkSpan.tableRowLo = int32(len(v.tableRows))
 			y = l.table(b, x0, w, y, t)
 			blkSpan.tableRowHi = int32(len(v.tableRows))
+		case markdown.Labeled:
+			if index >= labeledEnd {
+				labelFont := t
+				labelFont.color = mdColMuted
+				maxLabel := float32(0)
+				end := index
+				for end < len(doc.Blocks) && doc.Blocks[end].Kind == markdown.Labeled && doc.Blocks[end].Quote == b.Quote {
+					if ls := doc.LabelSpans(&doc.Blocks[end]); len(ls) > 0 {
+						maxLabel = max(maxLabel, l.natural(ls, labelFont))
+					}
+					end++
+				}
+				labeledEnd = end
+				labeledColW = min(maxLabel, max(w*0.28, 48))
+			}
+			blkSpan.cellLo = int32(len(v.cellSpans))
+			y = l.labeled(b, x0, w, y, t, labeledColW)
+			blkSpan.cellHi = int32(len(v.cellSpans))
 		}
 		blkSpan.bottom = y
 		v.blockSpans = append(v.blockSpans, blkSpan)
@@ -837,12 +866,52 @@ func (l *mdLayout) gap(prev, cur *markdown.Block) float32 {
 	switch {
 	case prev.Kind == markdown.Item && (cur.Kind == markdown.Item || cur.Kind == markdown.Paragraph && cur.Level > 0):
 		return float32(int(lh * 0.25))
+	case prev.Kind == markdown.Labeled && cur.Kind == markdown.Labeled:
+		return float32(int(lh * 0.25))
 	case cur.Kind == markdown.Heading:
 		return float32(int(lh * 0.75))
 	case prev.Kind == markdown.Heading:
 		return float32(int(lh * 0.3))
 	}
 	return float32(int(lh * 0.45))
+}
+
+// labeled lays out one borderless two-column label–content block.
+func (l *mdLayout) labeled(b *markdown.Block, x, width, y float32, t mdFont, labelW float32) float32 {
+	v, doc := l.v, l.doc
+	labelSpans := doc.LabelSpans(b)
+	valueSpans := doc.Spans(b)
+	labelFont := t
+	labelFont.color = mdColMuted
+	top := y
+
+	lRowLo := int32(len(v.rowSpans))
+	labelEnd := top
+	if len(labelSpans) > 0 && labelW > 0 {
+		l.appendSpans(labelSpans)
+		labelEnd = l.inline(labelSpans, x, labelW, top, labelFont, markdown.AlignLeft)
+	}
+	v.cellSpans = append(v.cellSpans, mdCellSpan{rowLo: lRowLo, rowHi: int32(len(v.rowSpans))})
+
+	if len(labelSpans) > 0 && len(valueSpans) > 0 {
+		v.plain = append(v.plain, ' ')
+	}
+
+	valX := x
+	valW := width
+	if labelW > 0 {
+		valX = x + labelW + markdownLabelGap
+		valW = max(width-labelW-markdownLabelGap, 40)
+	}
+	vRowLo := int32(len(v.rowSpans))
+	valEnd := top
+	if len(valueSpans) > 0 {
+		l.appendSpans(valueSpans)
+		valEnd = l.inline(valueSpans, valX, valW, top, t, markdown.AlignLeft)
+	}
+	v.cellSpans = append(v.cellSpans, mdCellSpan{rowLo: vRowLo, rowHi: int32(len(v.rowSpans))})
+
+	return max(max(labelEnd, valEnd), top+t.line)
 }
 
 // quoteBars keeps one bar per quote level running through the blocks inside it.

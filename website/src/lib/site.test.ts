@@ -8,7 +8,8 @@ import { skillFiles, skillNames, skillPath } from './skills.ts';
 
 const guides = new URL('../../content/guides/', import.meta.url);
 const slugs = (locale: string) => readdirSync(new URL(`${locale}/`, guides)).filter(name => name.endsWith('.md')).map(name => name.slice(0, -3)).sort();
-const read = (locale: string, slug: string) => readFileSync(new URL(`${locale}/${slug}.md`, guides), 'utf8');
+const readText = (file: URL) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+const read = (locale: string, slug: string) => readText(new URL(`${locale}/${slug}.md`, guides));
 const han = /\p{Script=Han}/u;
 
 function walk(value: unknown, visit: (text: string) => void) {
@@ -100,7 +101,7 @@ test('the code a guide shows is the code the examples run', () => {
       for (const block of marked(text)) {
         blocks++;
         assert.ok(existsSync(new URL(block.path, examples)), `${locale}/${slug}: no examples/guides/${block.path}`);
-        assert.equal(block.code, readFileSync(new URL(block.path, examples), 'utf8').replace(/\n+$/, ''), `${locale}/${slug}: ${block.path} differs; run npm run sync:examples`);
+        assert.equal(block.code, readText(new URL(block.path, examples)).replace(/\n+$/, ''), `${locale}/${slug}: ${block.path} differs; run npm run sync:examples`);
       }
     }
   }
@@ -138,7 +139,7 @@ test('every skill is named like its directory and the coding-agent guide install
   const names = skillNames();
   assert.ok(names.length >= 1);
   for (const name of names) {
-    const text = readFileSync(new URL(`../../../docs/skills/${name}/SKILL.md`, import.meta.url), 'utf8');
+    const text = readText(new URL(`../../../docs/skills/${name}/SKILL.md`, import.meta.url));
     assert.match(text, new RegExp(`^---\\nname: ${name}\\n`), `${name}: front matter name`);
     const files = skillFiles(name);
     assert.ok(files.includes('SKILL.md'), `${name}: no SKILL.md`);

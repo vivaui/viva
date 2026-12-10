@@ -504,3 +504,36 @@ func TestImagesAreParsedInsideTableCells(t *testing.T) {
 		t.Error("no image span in the table cells")
 	}
 }
+
+// Reset and the Append calls replace what the last Parse read, so a Parse of a
+// longer version of that text afterwards parses it from nothing rather than
+// resuming from a mark the built blocks overwrote.
+func TestParseAfterBuildStartsOver(t *testing.T) {
+	var d Document
+	d.Parse("first paragraph\n\nsecond")
+	d.Reset()
+	d.AppendHeading(0, 1, []Span{{Text: "built"}})
+	d.AppendParagraph(0, 0, []Span{{Text: "by hand"}})
+	if d.Source() != "" {
+		t.Fatalf("Source after Reset and Append = %q, want empty", d.Source())
+	}
+	d.Parse("first paragraph\n\nsecond and more")
+	var want Document
+	want.Parse("first paragraph\n\nsecond and more")
+	if len(d.Blocks) != len(want.Blocks) {
+		t.Fatalf("blocks = %d, want %d", len(d.Blocks), len(want.Blocks))
+	}
+	for i := range want.Blocks {
+		if d.Blocks[i].Kind != want.Blocks[i].Kind || spansText(d.Spans(&d.Blocks[i])) != spansText(want.Spans(&want.Blocks[i])) {
+			t.Fatalf("block %d = %v %q, want %v %q", i, d.Blocks[i].Kind, spansText(d.Spans(&d.Blocks[i])), want.Blocks[i].Kind, spansText(want.Spans(&want.Blocks[i])))
+		}
+	}
+}
+
+func spansText(spans []Span) string {
+	var b strings.Builder
+	for _, s := range spans {
+		b.WriteString(s.Text)
+	}
+	return b.String()
+}

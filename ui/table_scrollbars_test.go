@@ -307,6 +307,7 @@ func TestAlwaysScrollbarsStayAtRest(t *testing.T) {
 	if bar.Bounds.Width != 10 {
 		t.Fatalf("bar width = %v, want 10", bar.Bounds.Width)
 	}
+
 	r := area.Rect()
 	if bar.Bounds.X+bar.Bounds.Width < r.X+r.Width-10 || bar.Bounds.X > r.X+r.Width {
 		t.Fatalf("the bar at %v is not against the area's right edge %v", bar.Bounds, r)
@@ -314,5 +315,44 @@ func TestAlwaysScrollbarsStayAtRest(t *testing.T) {
 	d.driver.Move(2, 2)
 	if !d.has("Vertical scrollbar") {
 		t.Fatal("the bar left when the pointer did")
+	}
+}
+
+func TestScrollAreaBarsInheritPageStylePerField(t *testing.T) {
+	pageStyle := components.ScrollBarStyle{Size: 14, HoverSize: 12, Inset: 2, MinThumb: 35}
+	for _, test := range []struct {
+		name     string
+		override components.ScrollBarStyle
+		want     components.ScrollBarStyle
+	}{
+		{"none", components.ScrollBarStyle{}, pageStyle},
+		{"size", components.ScrollBarStyle{Size: 16}, components.ScrollBarStyle{Size: 16, HoverSize: 12, Inset: 2, MinThumb: 35}},
+		{"hover", components.ScrollBarStyle{HoverSize: 16}, components.ScrollBarStyle{Size: 14, HoverSize: 16, Inset: 2, MinThumb: 35}},
+		{"inset", components.ScrollBarStyle{Inset: 3}, components.ScrollBarStyle{Size: 14, HoverSize: 12, Inset: 3, MinThumb: 35}},
+		{"thumb", components.ScrollBarStyle{MinThumb: 45}, components.ScrollBarStyle{Size: 14, HoverSize: 12, Inset: 2, MinThumb: 45}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var area ui.Box
+			d := openPageWith(t, ui.PageConfig{BarStyle: pageStyle, View: func(c ui.C) {
+				ui.Column(c).Fill().Pad(20).Children(func() {
+					area = ui.Scroll(c).Size(300, 200).AlwaysScrollbars().Bars(test.override).Children(func() {
+						ui.Slot(c).Height(2000)
+					})
+				})
+			}}, app.Config{})
+			bounds := area.Rect()
+			state := area.ScrollState()
+			expected := components.BeginScrollArea(nil, pageTheme, bounds, gfx.Size{Width: state.ContentWidth, Height: state.Content}).
+				Bars(test.want).HoverScrollbars(true).Geometry()
+			if got := d.hit("Vertical scrollbar").Bounds; got != expected.VerticalTrack {
+				t.Fatalf("track = %+v, want %+v", got, expected.VerticalTrack)
+			}
+			for _, primitive := range d.driver.Snapshot().Primitives {
+				if primitive.Kind == app.RectanglePrimitive && primitive.Bounds == expected.VerticalThumb {
+					return
+				}
+			}
+			t.Fatalf("missing thumb at %+v", expected.VerticalThumb)
+		})
 	}
 }

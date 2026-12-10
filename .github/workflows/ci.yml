@@ -197,7 +197,9 @@ jobs:
         run: |
           sudo apt-get install -y xvfb xdotool libx11-xcb1 ||
             { sudo apt-get update && sudo apt-get install -y xvfb xdotool libx11-xcb1; }
-          xvfb-run -a go test ./internal/platform/linux -run '^TestNativeX11(GlobalShortcut|WindowIconPropertyUpdates)$' -count=1 -v
+          # Each test opens and closes its own connection. Keep the shared X server
+          # available between the last disconnect and the next test's first connect.
+          xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' go test ./internal/platform/linux -run '^TestNativeX11(GlobalShortcut|WindowIconPropertyUpdates)$' -count=1 -v
       - name: Native X11 clipboard formats and ownership
         run: |
           sudo apt-get install -y xclip python3-gi gir1.2-gtk-3.0 ||
@@ -447,6 +449,8 @@ jobs:
         run: go test ./internal/platform/windows ./app -run '^Test(FileDialogInitialDirectory|DriverInterceptsOpenDirectory)$' -count=1 -v
       - name: Native directory watches
         run: go test ./internal/filewatch -count=1 -timeout=1m
+      - name: WebView2 host messages
+        run: go test ./internal/platform/windows -run '^TestWebViewPostsStringsThroughNativeMessages$' -count=1 -timeout=1m
       - name: Material contracts and controls (WARP)
         run: go test ./internal/platform/windows ./ui ./components ./headless ./app -run 'Test(Backdrop|WindowBackdrop|OpeningMaximized|Notification|TaskbarCreated|CompositionClear|CompositionFallback|CompositionCreation|CustomBackdrop|AcrylicAccent|LegacyAcrylic|RoundedOutline|Translucent|MonospaceFamilies|FontWeights|(The)?MonoWeights|(The)?InterfaceWeights|EveryListedFamilyResolves|EngineReportsTheFontsUnderline|AlwaysOnTop|SaveDialogCheckbox|FileIcon|NativeStructureABI|ResizePresents|WindowSwapChain|LiveResize|FlipWindowResize|RedrawWaits|ContinuousRedraw|NoOpFrame|SameSize|ZeroSize|ResizeTimer|RedrawQueue|NativeRedrawMessage|CompositionSupersededFrame|DragPreview|QueuedMenuKeysLeaveTerminalCompositionWithItsOwner|MenuKeysPreserveSystemChordsAndShift|TerminalMenuStopsCapturingWhenWindowLosesFocus|DisabledIMEOffersMenuShortcutDuringComposition)' -count=1 -v
       - name: Offscreen incremental frame pixels

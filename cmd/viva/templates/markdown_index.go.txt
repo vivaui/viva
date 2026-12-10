@@ -14,9 +14,9 @@ import (
 // and CaretAt query these flat reusable indices in O(log N + visible) time
 // without steady-state allocations.
 
-// mdRowSpan indexes one laid-out visual line of a block or table cell. Ranges
-// refer to contiguous slices of MarkdownView's backing arrays in exact emission
-// order.
+// mdRowSpan indexes one laid-out visual line of a block, table cell, or
+// Labeled column. Ranges refer to contiguous slices of MarkdownView's backing
+// arrays in exact emission order.
 type mdRowSpan struct {
 	y, bottom        float32
 	pieceLo, pieceHi int32
@@ -25,7 +25,8 @@ type mdRowSpan struct {
 	imageLo, imageHi int32
 }
 
-// mdCellSpan indexes the monotonic visual rows of one table cell.
+// mdCellSpan indexes the monotonic visual rows of one table cell or one column
+// of a Labeled block.
 type mdCellSpan struct {
 	rowLo, rowHi int32
 }
@@ -45,8 +46,48 @@ type mdBlockSpan struct {
 	y, bottom              float32
 	rowLo, rowHi           int32
 	tableRowLo, tableRowHi int32
+	cellLo, cellHi         int32
 	blockBox               int32 // mdBoxCode or mdBoxLine, or -1
 	markerPiece            int32 // Item bullet/number piece, or -1
+}
+
+// AllocatedBytes reports a conservative estimate of the heap bytes retained by
+// v's backing slices, including spare slice capacity.
+func (v *MarkdownView) AllocatedBytes() int {
+	total := cap(v.pieces)*int(unsafe.Sizeof(mdPiece{})) +
+		cap(v.runs)*int(unsafe.Sizeof(mdCodeRun{})) +
+		cap(v.hl)*int(unsafe.Sizeof(MarkdownCodeRun{})) +
+		cap(v.scratch)*int(unsafe.Sizeof(gfx.TextRun{})) +
+		cap(v.selScratch)*int(unsafe.Sizeof(gfx.TextSpan{})) +
+		cap(v.boxes)*int(unsafe.Sizeof(mdBox{})) +
+		cap(v.links)*int(unsafe.Sizeof(mdLink{})) +
+		cap(v.codes)*int(unsafe.Sizeof(MarkdownCode{})) +
+		cap(v.images)*int(unsafe.Sizeof(mdImage{})) +
+		cap(v.anchors)*int(unsafe.Sizeof(MarkdownAnchor{})) +
+		cap(v.atoms)*int(unsafe.Sizeof(mdAtom{})) +
+		cap(v.numbers) +
+		cap(v.tabs) +
+		cap(v.tabBound)*int(unsafe.Sizeof(int32(0))) +
+		cap(v.plain) +
+		cap(v.spanBase)*int(unsafe.Sizeof(int32(0))) +
+		cap(v.blockSpans)*int(unsafe.Sizeof(mdBlockSpan{})) +
+		cap(v.rowSpans)*int(unsafe.Sizeof(mdRowSpan{})) +
+		cap(v.cellSpans)*int(unsafe.Sizeof(mdCellSpan{})) +
+		cap(v.tableRows)*int(unsafe.Sizeof(mdTableRowSpan{})) +
+		cap(v.plainPieces)*int(unsafe.Sizeof(int32(0)))
+	for i := range v.quoteBarIdx {
+		total += cap(v.quoteBarIdx[i]) * int(unsafe.Sizeof(int32(0)))
+	}
+	return total
+}
+
+// BlockAnchorTop returns the laid-out vertical top coordinate of top-level
+// block index, or (0, false) if index is out of range.
+func (v *MarkdownView) BlockAnchorTop(index int) (float32, bool) {
+	if index < 0 || index >= len(v.blockSpans) {
+		return 0, false
+	}
+	return v.blockSpans[index].y, true
 }
 
 func (v *MarkdownView) visibleBlockRange(clipped bool, clipTop, clipBottom float32) (int, int) {
@@ -114,7 +155,8 @@ func (v *MarkdownView) visibleQuoteBars(level int, clipped bool, clipTop, clipBo
 func (v *MarkdownView) visitVisibleRows(firstBlk, lastBlk int, clipped bool, clipTop, clipBottom float32, fn func(row *mdRowSpan)) {
 	for bi := firstBlk; bi < lastBlk; bi++ {
 		blk := &v.blockSpans[bi]
-		if blk.kind == markdown.Table {
+		switch blk.kind {
+		case markdown.Table:
 			tRows := v.tableRows[blk.tableRowLo:blk.tableRowHi]
 			rLo, rHi := visibleTableRowRange(tRows, clipped, clipTop, clipBottom)
 			for ri := rLo; ri < rHi; ri++ {
@@ -128,12 +170,21 @@ func (v *MarkdownView) visitVisibleRows(firstBlk, lastBlk int, clipped bool, cli
 					}
 				}
 			}
-			continue
-		}
-		rows := v.rowSpans[blk.rowLo:blk.rowHi]
-		lo, hi := visibleRowRange(rows, clipped, clipTop, clipBottom)
-		for k := lo; k < hi; k++ {
-			fn(&rows[k])
+		case markdown.Labeled:
+			for ci := blk.cellLo; ci < blk.cellHi; ci++ {
+				cell := &v.cellSpans[ci]
+				cRows := v.rowSpans[cell.rowLo:cell.rowHi]
+				lo, hi := visibleRowRange(cRows, clipped, clipTop, clipBottom)
+				for k := lo; k < hi; k++ {
+					fn(&cRows[k])
+				}
+			}
+		default:
+			rows := v.rowSpans[blk.rowLo:blk.rowHi]
+			lo, hi := visibleRowRange(rows, clipped, clipTop, clipBottom)
+			for k := lo; k < hi; k++ {
+				fn(&rows[k])
+			}
 		}
 	}
 }
@@ -261,7 +312,8 @@ func (v *MarkdownView) offsetAtIndexed(x, y float32) (int, bool) {
 	}
 
 	checkBlock := func(blk *mdBlockSpan) (int, bool) {
-		if blk.kind == markdown.Table {
+		switch blk.kind {
+		case markdown.Table:
 			tRows := v.tableRows[blk.tableRowLo:blk.tableRowHi]
 			trn := len(tRows)
 			if trn == 0 {
@@ -294,10 +346,17 @@ func (v *MarkdownView) offsetAtIndexed(x, y float32) (int, bool) {
 					down++
 				}
 			}
-			return 0, false
-		}
-		if off, hit := checkRowsNearY(v.rowSpans[blk.rowLo:blk.rowHi]); hit {
-			return off, true
+		case markdown.Labeled:
+			for ci := blk.cellLo; ci < blk.cellHi; ci++ {
+				cell := &v.cellSpans[ci]
+				if off, hit := checkRowsNearY(v.rowSpans[cell.rowLo:cell.rowHi]); hit {
+					return off, true
+				}
+			}
+		default:
+			if off, hit := checkRowsNearY(v.rowSpans[blk.rowLo:blk.rowHi]); hit {
+				return off, true
+			}
 		}
 		return 0, false
 	}

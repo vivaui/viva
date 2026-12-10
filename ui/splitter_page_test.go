@@ -58,3 +58,53 @@ func TestSplitterPreferredWidthSurvivesANarrowWindow(t *testing.T) {
 		t.Fatalf("after the window grew the first pane is %v, want its preferred 300", split.Pos)
 	}
 }
+
+type syncedSplitModel struct {
+	split     ui.SplitterState
+	paneWidth float32
+}
+
+func (m *syncedSplitModel) view(c ui.C) {
+	m.paneWidth = m.split.Pos
+	ui.Row(c).Fill().Children(func() {
+		ui.Column(c).Width(m.paneWidth).Hit(gfx.Item(1), "First pane").Children(func() { ui.Text(c, "left") })
+		ui.Splitter(c, &m.split).Mins(80, 80).Label("Resize panes")
+		ui.Column(c).Grow(1).Children(func() { ui.Text(c, "right") })
+	})
+}
+
+// Dragging a Splitter updates state.Pos during the pointer event pass; the
+// repaint that follows must declare again rather than replaying the
+// pre-mutation declaration kept during Delivering().
+func TestSplitterDragUpdatesSyncedPaneOnRepaint(t *testing.T) {
+	m := &syncedSplitModel{split: ui.SplitterState{Pos: 200}}
+	d := openPage(t, m.view)
+	x, y := center(d.hit("Resize panes").Bounds)
+	if err := d.driver.Press(x, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.driver.Move(x+60, y); err != nil {
+		t.Fatal(err)
+	}
+	if m.split.Pos != 260 {
+		t.Fatalf("after drag move split.Pos = %v, want 260", m.split.Pos)
+	}
+	if m.paneWidth != 260 {
+		t.Fatalf("after drag move paneWidth = %v, want 260 (stale declaration reused)", m.paneWidth)
+	}
+	if got := d.hit("First pane").Bounds.Width; got != 260 {
+		t.Fatalf("after drag move First pane width = %v, want 260", got)
+	}
+	if err := d.driver.Move(x+20, y); err != nil {
+		t.Fatal(err)
+	}
+	if m.split.Pos != 220 || m.paneWidth != 220 {
+		t.Fatalf("after second drag move split.Pos = %v, paneWidth = %v, want 220", m.split.Pos, m.paneWidth)
+	}
+	if got := d.hit("First pane").Bounds.Width; got != 220 {
+		t.Fatalf("after second drag move First pane width = %v, want 220", got)
+	}
+	if err := d.driver.Release(x+20, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+}

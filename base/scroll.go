@@ -62,15 +62,16 @@ type ScrollState struct {
 	trackAt         time.Duration
 	trackPages      int
 	trackSeen       float32
-	follow          bool    // Box.Follow: keep the area at its end while the user has not left it
-	detached        bool    // follow is set and the user scrolled up
-	toEnd           bool    // ScrollToEnd was called and no layout has honored it yet
-	sideways        bool    // Box.Sideways: the area scrolls left and right too
-	bars            bool    // Box.Scrollbars: the area draws its own scrollbars
-	barsAlways      bool    // AlwaysScrollbars: they stay drawn at rest
-	dragging        bool    // a press on one of the area's scrollbars has the pointer
-	barSize         float32 // ScrollbarSize: the bars' thickness; zero is the hover default
-	minContentWidth float32 // MinContentWidth: minimum width of a sideways area's content
+	follow          bool           // Box.Follow: keep the area at its end while the user has not left it
+	detached        bool           // follow is set and the user scrolled up
+	toEnd           bool           // ScrollToEnd was called and no layout has honored it yet
+	sideways        bool           // Box.Sideways: the area scrolls left and right too
+	bars            bool           // Box.Scrollbars: the area draws its own scrollbars
+	barsAlways      bool           // AlwaysScrollbars: they stay drawn at rest
+	dragging        bool           // a press on one of the area's scrollbars has the pointer
+	barSize         float32        // ScrollbarSize: the bars' thickness; zero is the hover default
+	barStyle        ScrollBarStyle // Bars: per-area bar geometry overrides
+	minContentWidth float32        // MinContentWidth: minimum width of a sideways area's content
 	// The bars' reveal: the offsets as of the last paint (a change lights the
 	// bars), and when they were last lit, so they linger for scrollbarLinger
 	// after the view moves or the pointer leaves.
@@ -520,13 +521,18 @@ func (f *Frame) wheelArea(panel int32, event gfx.ScrollEvent) (result gfx.EventR
 	}
 	if finger {
 		// Nothing under the finger can scroll further, so the innermost area that has
-		// anywhere to scroll gives at its end.
+		// anywhere to scroll gives at its end. A panel keeps the search inside it, as
+		// it does above: a finger over a Popover or a modal Dialog never carries the
+		// page beneath it.
 		for i := len(f.Nodes) - 1; i >= 0; i-- {
 			if int32(i) < panel {
 				break
 			}
 			n := &f.Nodes[i]
 			if n.Ext == 0 || f.Exts[n.Ext].scrollState == nil || f.Exts[n.Ext].scrollManual || !f.within(int32(i), panel) {
+				continue
+			}
+			if !f.within(int32(i), panel) {
 				continue
 			}
 			if s := f.Exts[n.Ext].scrollState; s.Max() > 0 && f.ContainsPoint(i, event.X, event.Y) &&
@@ -612,6 +618,7 @@ func (f *Frame) ScrollArea(ID gfx.ID) Box {
 	}
 	state := f.Scrolls.get(ID)
 	state.ID, state.follow, state.sideways, state.bars, state.barSize = ID, false, false, false, 0
+	state.barStyle = ScrollBarStyle{}
 	state.minContentWidth = 0
 	state.verticalID, state.horizontalID, state.verticalLabel, state.horizontalLabel = gfx.ID{}, gfx.ID{}, "", ""
 	state.verticalValue, state.horizontalValue = "", ""
@@ -724,6 +731,15 @@ func (b Box) ScrollbarSize(Size float32) Box {
 	b.N().markAttr(attrScroll)
 	if s := b.areaState(); s != nil {
 		s.barSize = Size
+	}
+	return b
+}
+
+// Bars sets the scrollbar geometry for this ScrollArea. Zero fields keep the
+// page's BarStyle or Viva's defaults.
+func (b Box) Bars(style ScrollBarStyle) Box {
+	if s := b.areaState(); s != nil {
+		s.barStyle = style
 	}
 	return b
 }

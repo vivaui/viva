@@ -135,6 +135,7 @@ mistakes an absence for an oversight. Items marked *measured* were tried or size
 | A flat accessibility tree | Windows, macOS | Every node hangs from the window; Linux derives parents from geometry. |
 | XIM input | Linux | Composition goes through IBus (IBus and Fcitx5's IBus frontend) or Fcitx 4's own protocol; XIM-only applications cannot compose. |
 | Text in arbitrary quads | Windows, Linux, Web, headless | `Canvas.LabelQuad` warps a line into a general quad on macOS and WebGL2. Canvas2D approximates it with horizontal strips and a corner-to-corner tint gradient. Windows, Linux and headless paint the line axis-aligned in its bounds, readable but unwarped. `Canvas.FillQuad` is two triangles and draws on every backend. |
+| Bitmap images in arbitrary quads | all | `Canvas.DrawBitmapQuad` resamples source pixels into an axis-aligned image before platform rendering, so every backend preserves the quad without requiring native image warping. Output is bounded to 16,384 pixels per side and 16 million pixels total. |
 
 ## Test environments
 
