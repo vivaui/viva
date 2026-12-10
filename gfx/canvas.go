@@ -231,7 +231,8 @@ const (
 // The characters IsCellGlyph names — Block Elements, Box Drawing, Braille, the corner shapes of
 // Geometric Shapes, Powerline and the Symbols for Legacy Computing — are not drawn from a font:
 // the renderer draws their geometry in the cell, so neighbouring cells meet without a seam; see
-// Canvas.CellGlyphGeometry.
+// Canvas.CellGlyphGeometry. A whole shaped bidirectional run keeps these characters
+// in the font so its shaping and visual order remain intact.
 //
 // Ligatures asks the fixed-pitch renderer to shape the run as one line instead
 // of placing one glyph per cell, so a font's programming ligatures appear. The

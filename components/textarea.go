@@ -68,12 +68,6 @@ func paintTextareaContent(canvas *gfx.Canvas, theme gfx.Theme, bounds, area gfx.
 	if display == "" || snapshot.Secure {
 		display = snapshot.Value
 	}
-	// The platform editor supplies input to a fixed-pitch textarea; the component
-	// supplies its glyphs and overlays, so their geometry follows the same grid.
-	if snapshot.Mono && snapshot.NativeEditing {
-		snapshot.NativeEditing = false
-		snapshot.ShowCaret = !snapshot.ReadOnly
-	}
 	layout := snapshot.Layout
 	if layout != nil {
 		layout.Painted, layout.CaretShown = false, false
@@ -98,7 +92,7 @@ func paintTextareaContent(canvas *gfx.Canvas, theme gfx.Theme, bounds, area gfx.
 			Secure:     snapshot.Secure,
 			TextBounds: content, TextSize: textareaHitSize(theme, snapshot), TextColor: theme.Foreground,
 		}
-		if snapshot.HideEditorText || snapshot.Mono {
+		if snapshot.HideEditorText {
 			options.TextColor = gfx.Color{}
 			options.HideNativeOverlays = true
 		}
@@ -180,7 +174,9 @@ func textareaPaintRows(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, val
 	}
 	style := gfx.TextStyle{Size: fontSize, Weight: weight, Color: color, Mono: snapshot.Mono, MonoFace: snapshot.MonoFace}
 	metrics := style
-	metrics.Weight = gfx.WeightRegular
+	if !metrics.Mono {
+		metrics.Weight = gfx.WeightRegular
+	}
 	// concealed is a Secure box that keeps no rows: it shows a run of bullets for
 	// each row of its text, from the first, and no caret, selection or composition.
 	concealed := snapshot.Secure && snapshot.Layout == nil
@@ -213,6 +209,7 @@ func textareaPaintRows(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, val
 		layout.FitStyle(canvas, value, metrics, bounds.Width, !snapshot.NoWrap)
 		rows.text = layout.RowsText()
 		rowsOffsets(layout, &offsets)
+		layout.PrepareMono(offsets[0], snapshot.Mono && snapshot.PaintLine == nil)
 		if snapshot.Secure {
 			selectionRanges = nil
 		}
@@ -241,6 +238,11 @@ func textareaPaintRows(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, val
 	clip.X -= overhang
 	clip.Width += 2 * overhang
 	canvas.Clip(clip)
+	var scratch gfx.FittedMonoLine
+	shapedLine := &scratch
+	if layout != nil {
+		shapedLine = layout.MonoLine()
+	}
 	for {
 		row, after, ok := rows.next()
 		if !ok {
@@ -267,6 +269,10 @@ func textareaPaintRows(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, val
 			paintBullets(canvas, snapshot, utf8.RuneCountInString(raw), labelBounds, style)
 			continue
 		}
+		var shaped *gfx.FittedMonoLine
+		if snapshot.Mono && snapshot.PaintLine == nil && shapedLine.Fit(canvas, line, metrics) {
+			shaped = shapedLine
+		}
 		var selections []gfx.Rect
 		var lineSelections [4]gfx.Rect
 		// At a wrap, the end of one row is the start of the next: the caret is drawn on
@@ -285,10 +291,10 @@ func textareaPaintRows(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, val
 				selections = lineSelections[:0]
 				for _, span := range selectionRanges {
 					start, end := textareaRange(value, span.Start, span.End)
-					selections = textareaLineRanges(canvas, selections, labelBounds, origin, line, metrics, row.Start, lineEnd, start, end)
+					selections = textareaLineRanges(canvas, selections, labelBounds, origin, line, metrics, shaped, row.Start, lineEnd, start, end)
 				}
 			} else {
-				selections = textareaLineRanges(canvas, lineSelections[:0], labelBounds, origin, line, metrics, row.Start, lineEnd, selectionStart, selectionEnd)
+				selections = textareaLineRanges(canvas, lineSelections[:0], labelBounds, origin, line, metrics, shaped, row.Start, lineEnd, selectionStart, selectionEnd)
 			}
 			selectionColor, _ := selectionColors(theme)
 			if snapshot.Disabled {
@@ -302,12 +308,19 @@ func textareaPaintRows(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, val
 			if snapshot.Disabled {
 				underline.Alpha *= 0.50
 			}
-			for _, composition := range textareaLineRanges(canvas, underlines[:0], labelBounds, origin, line, metrics, row.Start, lineEnd, compositionStart, compositionEnd) {
+			for _, composition := range textareaLineRanges(canvas, underlines[:0], labelBounds, origin, line, metrics, shaped, row.Start, lineEnd, compositionStart, compositionEnd) {
 				canvas.Fill(gfx.Rect{X: composition.X, Y: lineBounds.Y + lineHeight - 3, Width: composition.Width, Height: 1}, underline)
 			}
 			if holdsCaret {
 				caretOffset := textareaBoundary(line, min(caret-row.Start, len(line)))
-				x := min(origin+canvas.TextCaretStyle(line, metrics, caretOffset), labelBounds.X+labelBounds.Width-1)
+				column := canvas.TextCaretStyle(line, metrics, caretOffset)
+				if shaped != nil {
+					column = shaped.Caret(caretOffset)
+					if layout != nil {
+						column = layout.MonoCaret(row.Start, caret, shaped)
+					}
+				}
+				x := min(origin+column, labelBounds.X+labelBounds.Width-1)
 				textareaPlaceCaret(canvas, theme, layout, lineBounds, x, showCaret)
 			}
 		}
@@ -315,7 +328,7 @@ func textareaPaintRows(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, val
 			// An empty box has its caret at the start, in front of the hint.
 			textareaPlaceCaret(canvas, theme, layout, lineBounds, origin, showCaret)
 		}
-		paintTextareaLine(canvas, snapshot, line, labelBounds, style)
+		paintFittedTextareaLine(canvas, snapshot, line, labelBounds, origin, style, shaped)
 		for _, selection := range selections {
 			if selection.Width <= 0 {
 				continue
@@ -327,11 +340,20 @@ func textareaPaintRows(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, val
 			}
 			selectedStyle := style
 			selectedStyle.Color = selectedColor
-			paintTextareaLine(canvas, snapshot, line, labelBounds, selectedStyle)
+			paintFittedTextareaLine(canvas, snapshot, line, labelBounds, origin, selectedStyle, shaped)
 			canvas.Unclip()
 		}
 	}
 	canvas.Unclip()
+}
+
+func paintFittedTextareaLine(canvas *gfx.Canvas, snapshot TextareaSnapshot, line string, bounds gfx.Rect, origin float32, style gfx.TextStyle, shaped *gfx.FittedMonoLine) {
+	if shaped != nil {
+		bounds.X = origin
+		shaped.Label(canvas, bounds, style)
+		return
+	}
+	paintTextareaLine(canvas, snapshot, line, bounds, style)
 }
 
 // rowsOffsets moves the caret, selection and composition offsets into the rows'
@@ -391,7 +413,7 @@ func textareaPlaceCaret(canvas *gfx.Canvas, theme gfx.Theme, layout *TextareaLay
 // textareaLineRanges appends the rectangles of the part of [start, end) that lies on the
 // line (starting at lineStart in the value and drawn from x = origin), one for
 // left-to-right text, more where the range crosses a change of direction.
-func textareaLineRanges(canvas *gfx.Canvas, dst []gfx.Rect, bounds gfx.Rect, origin float32, line string, style gfx.TextStyle, lineStart, lineEnd, start, end int) []gfx.Rect {
+func textareaLineRanges(canvas *gfx.Canvas, dst []gfx.Rect, bounds gfx.Rect, origin float32, line string, style gfx.TextStyle, shaped *gfx.FittedMonoLine, lineStart, lineEnd, start, end int) []gfx.Rect {
 	start = max(start, lineStart)
 	end = min(end, lineEnd)
 	if end <= start {
@@ -400,7 +422,13 @@ func textareaLineRanges(canvas *gfx.Canvas, dst []gfx.Rect, bounds gfx.Rect, ori
 	localStart := textareaBoundary(line, start-lineStart)
 	localEnd := textareaBoundary(line, end-lineStart)
 	var spans [4]gfx.TextSpan
-	for _, span := range canvas.TextSelectionStyle(spans[:0], line, style, localStart, localEnd) {
+	selected := spans[:0]
+	if shaped != nil {
+		selected = shaped.Selection(selected, localStart, localEnd)
+	} else {
+		selected = canvas.TextSelectionStyle(selected, line, style, localStart, localEnd)
+	}
+	for _, span := range selected {
 		x, width := origin+span.X, span.Width
 		if x+width > bounds.X+bounds.Width {
 			width = bounds.X + bounds.Width - x

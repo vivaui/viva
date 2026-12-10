@@ -3,6 +3,8 @@ package gfx
 import (
 	"math"
 	"unicode/utf8"
+
+	"github.com/vivaui/viva/internal/textmetrics"
 )
 
 // IsCellGlyph reports whether r is a character a fixed-pitch line draws as geometry in its cell
@@ -421,6 +423,9 @@ func (canvas *Canvas) eachCellGlyph(text Text, visit func(column, cells int32, r
 	}
 	eachRun(text.Value, runs, func(index int, segment string) {
 		run := runs[index]
+		if run.Ligatures && textmetrics.Bidirectional(segment) {
+			return
+		}
 		column := run.Column
 		// A run that holds one character knows how many cells it takes; a terminal sends every
 		// character that is not plain ASCII in a run of its own, so a wide block or braille
@@ -456,11 +461,21 @@ func eachRun(value string, runs []TextRun, visit func(index int, segment string)
 
 // ReplaceCellGlyphs is the value and runs of a LabelRuns line as a font should draw them:
 // every cell glyph becomes a space, which holds its cell and draws nothing, since
-// CellGlyphGeometry draws it. The runs are adjusted to the shorter text; the rest of the line
+// CellGlyphGeometry draws it. A fitted bidirectional run keeps its glyphs in the
+// shaped text instead. The runs are adjusted to the shorter text; the rest of the line
 // keeps its columns. A line without cell glyphs is returned as it is, without allocating;
 // otherwise the result is new and the arguments are left alone.
 func ReplaceCellGlyphs(value string, runs []TextRun) (string, []TextRun) {
 	if !hasCellGlyph(value) {
+		return value, runs
+	}
+	replaceable := false
+	eachRun(value, runs, func(index int, segment string) {
+		if !(runs[index].Ligatures && textmetrics.Bidirectional(segment)) && hasCellGlyph(segment) {
+			replaceable = true
+		}
+	})
+	if !replaceable {
 		return value, runs
 	}
 	text := make([]byte, 0, len(value))
@@ -468,6 +483,10 @@ func ReplaceCellGlyphs(value string, runs []TextRun) (string, []TextRun) {
 	copy(replaced, runs)
 	rest := eachRun(value, replaced, func(index int, segment string) {
 		before := len(text)
+		if replaced[index].Ligatures && textmetrics.Bidirectional(segment) {
+			text = append(text, segment...)
+			return
+		}
 		for at := 0; at < len(segment); {
 			if isCellGlyphAt(segment, at) {
 				_, size := utf8.DecodeRuneInString(segment[at:])

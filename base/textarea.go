@@ -173,15 +173,22 @@ const (
 // The zero value is ready. It is not safe for concurrent use, and one layout
 // serves one textarea.
 type TextareaLayout struct {
-	canvas *gfx.Canvas
-	text   string
-	Rows   []gfx.TextRow
-	wrap   bool
-	mono   bool
-	face   gfx.MonoFace
-	size   float32
-	width  float32 // the width rows were wrapped to
-	fonts  uint32  // the canvas's FontGeneration the rows were measured in
+	canvas   *gfx.Canvas
+	text     string
+	Rows     []gfx.TextRow
+	wrap     bool
+	mono     bool
+	face     gfx.MonoFace
+	weight   float32
+	monoLine gfx.FittedMonoLine
+	// A clicked bidi boundary can have two visual edges.
+	monoHit      gfx.TextHit
+	monoHitRow   int
+	monoHitValid bool
+	fittedMono   bool
+	size         float32
+	width        float32 // the width rows were wrapped to
+	fonts        uint32  // the canvas's FontGeneration the rows were measured in
 	// concealed is the secret whose rows these are while the box is a Secure
 	// one; off, the rows are the text's own.
 	concealed concealedText
@@ -437,6 +444,9 @@ func (layout *TextareaLayout) CaretBounds() (gfx.Rect, bool) {
 // into the value.
 func (layout *TextareaLayout) Move(value string, caret int, movement TextareaMovement) int {
 	at := textareaBoundary(value, caret)
+	if layout.monoHitValid && layout.monoHit.Offset != layout.rowOffset(at) {
+		layout.monoHitValid = false
+	}
 	rows := layout.rows(value)
 	switch movement {
 	case TextareaMoveTextStart:
@@ -525,17 +535,22 @@ func (layout *TextareaLayout) FitStyle(canvas *gfx.Canvas, value string, style g
 		}
 	}
 	fonts := canvas.FontGeneration()
+	weight := float32(0)
+	if style.Mono {
+		weight = style.Weight
+	}
 	same := layout.fitted && layout.canvas == canvas && layout.fonts == fonts &&
 		layout.wrap == wrap && layout.size == style.Size && layout.width == width &&
-		layout.mono == style.Mono && layout.face == face && layout.cell == cell
+		layout.mono == style.Mono && layout.face == face && layout.cell == cell && layout.weight == weight
 	layout.canvas = canvas
 	// The rows are the value's, or the bullets a concealed layout shows for it.
 	text := layout.rows(value)
 	if same && layout.text == text {
 		return
 	}
+	layout.monoHitValid = false
 	layout.size, layout.width, layout.wrap = style.Size, width, wrap
-	layout.mono, layout.face, layout.cell = style.Mono, face, cell
+	layout.mono, layout.face, layout.cell, layout.weight = style.Mono, face, cell, weight
 	if same {
 		layout.rewrap(text)
 	} else {
@@ -546,7 +561,31 @@ func (layout *TextareaLayout) FitStyle(canvas *gfx.Canvas, value string, style g
 }
 
 func (layout *TextareaLayout) textStyle() gfx.TextStyle {
-	return gfx.TextStyle{Size: layout.size, Weight: gfx.WeightRegular, Mono: layout.mono, MonoFace: layout.face}
+	weight := float32(gfx.WeightRegular)
+	if layout.mono {
+		weight = layout.weight
+	}
+	return gfx.TextStyle{Size: layout.size, Weight: weight, Mono: layout.mono, MonoFace: layout.face}
+}
+
+// MonoLine is the reusable fitted geometry for the row currently being painted.
+func (layout *TextareaLayout) MonoLine() *gfx.FittedMonoLine { return &layout.monoLine }
+
+// PrepareMono selects the presentation used by this paint and discards stale
+// click affinity when the editor moves its caret independently.
+func (layout *TextareaLayout) PrepareMono(caret int, fitted bool) {
+	if layout.fittedMono != fitted || layout.monoHitValid && layout.monoHit.Offset != caret {
+		layout.monoHitValid = false
+	}
+	layout.fittedMono = fitted
+}
+
+// MonoCaret returns the fitted caret edge, retaining the edge chosen by a hit.
+func (layout *TextareaLayout) MonoCaret(rowStart, offset int, line *gfx.FittedMonoLine) float32 {
+	if layout.monoHitValid && layout.monoHitRow == rowStart && layout.monoHit.Offset == offset {
+		return layout.monoHit.X
+	}
+	return line.Caret(offset - rowStart)
 }
 
 // wrapWidth is the width rows wrap at, 0 for rows that never wrap.
@@ -804,6 +843,9 @@ func (layout *TextareaLayout) columnOf(row, offset int) float32 {
 	line := layout.shown(row)
 	origin := layout.origin(line)
 	local := textareaBoundary(line, min(max(offset-r.Start, 0), len(line)))
+	if layout.fittedMono && layout.monoLine.Fit(layout.canvas, line, layout.textStyle()) {
+		return origin + layout.MonoCaret(r.Start, r.Start+local, &layout.monoLine) - layout.Content.X
+	}
 	return origin + layout.canvas.TextCaretStyle(line, layout.textStyle(), local) - layout.Content.X
 }
 
@@ -817,7 +859,17 @@ func (layout *TextareaLayout) origin(line string) float32 {
 func (layout *TextareaLayout) offsetInRow(row int, x float32) (int, bool) {
 	r := layout.Rows[row]
 	line := layout.shown(row)
-	local := layout.canvas.TextOffsetAtStyle(line, layout.textStyle(), x+layout.Content.X-layout.origin(line))
+	x += layout.Content.X - layout.origin(line)
+	var local int
+	if layout.fittedMono && layout.monoLine.Fit(layout.canvas, line, layout.textStyle()) {
+		hit := layout.monoLine.Hit(x)
+		local = hit.Offset
+		hit.Offset += r.Start
+		layout.monoHit, layout.monoHitRow, layout.monoHitValid = hit, r.Start, true
+	} else {
+		layout.monoHitValid = false
+		local = layout.canvas.TextOffsetAtStyle(line, layout.textStyle(), x)
+	}
 	local = textareaBoundary(line, min(max(local, 0), len(line)))
 	offset := r.Start + local
 	next, wrapped := layout.next(row)
