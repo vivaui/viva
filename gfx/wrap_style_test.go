@@ -45,6 +45,30 @@ func TestWrapLinesStyleUsesTheProportionalFaceForBreaksAndCachedEllipsis(t *test
 	}
 }
 
+func TestWrapRowsStyleUsesTheSameFaceAndKeepsSourceByteRanges(t *testing.T) {
+	var canvas Canvas
+	canvas.SetTextEngine(&faceWrapEngine{})
+	value := "abcdef 中文\r\nlast\n"
+	for _, face := range []FontFace{0, 1, 2} {
+		style := TextStyle{Size: 2, Face: face}
+		rows := canvas.WrapRowsStyle(nil, value, style, 6)
+		lines := canvas.WrapLinesStyle(nil, value, style, 6, 100, nil)
+		var shown []string
+		position := 0
+		for _, row := range rows {
+			if gap := value[position:row.Start]; gap != "" && gap != "\n" && gap != "\r\n" {
+				t.Fatalf("face=%v omitted source bytes %q", face, gap)
+			}
+			shown = append(shown, strings.TrimRight(value[row.Start:row.End], " "))
+			position = row.End
+		}
+		shown = shown[:len(shown)-1]
+		if strings.Join(shown, "|") != strings.Join(lines, "|") {
+			t.Fatalf("face=%v rows=%q lines=%q", face, shown, lines)
+		}
+	}
+}
+
 // cellWrapper is wrapper with a fixed-pitch cell one unit wide: a proportional width is a
 // count of characters and a Mono one a count of cells, so where the two disagree is where
 // a wide character sits.

@@ -22,6 +22,8 @@ type MarkdownStyle struct {
 	Face gfx.FontFace
 	// CodeSize sizes inline and fenced code. Zero keeps the relative default.
 	CodeSize float32
+	// TabWidth is the code tab stop in cells; zero is four, as in CodeEditor.
+	TabWidth int
 	// LineHeight is the distance between the lines of body text.
 	LineHeight float32
 	// HeadingAlign aligns every visual line of a heading, wrapped ones included.
@@ -188,6 +190,7 @@ type MarkdownView struct {
 	bars        [markdownMaxQuote + 1]int32
 	face        gfx.MonoFace
 	bodyFace    gfx.FontFace
+	tabWidth    int
 	height      float32
 	resume      mdResume
 }
@@ -205,6 +208,7 @@ type mdResume struct {
 	monoFace       gfx.MonoFace
 	bodyFace       gfx.FontFace
 	codeSize       float32
+	tabWidth       int
 	fontGeneration uint32
 	codeInset      float32
 	src            string // the text of the document it laid out
@@ -319,7 +323,7 @@ func (v *MarkdownView) resumeFor(canvas *gfx.Canvas, style MarkdownStyle, doc *m
 	r := &v.resume
 	if !r.valid || r.width != width || r.size != style.Size || r.lineHeight != style.LineHeight ||
 		r.headingAlign != style.HeadingAlign || r.monoFace != style.MonoFace || r.codeInset != style.CodeInset ||
-		r.bodyFace != style.Face || r.codeSize != style.CodeSize || r.fontGeneration != canvas.FontGeneration() {
+		r.bodyFace != style.Face || r.codeSize != style.CodeSize || r.tabWidth != style.TabWidth || r.fontGeneration != canvas.FontGeneration() {
 		return nil
 	}
 	// The text of the document only grew: every byte laid out is still there,
@@ -415,7 +419,8 @@ func (v *MarkdownView) codeOffsetAt(piece *mdPiece, x float32) int {
 		r, n := utf8.DecodeRune(source[at:])
 		cells := monoRuneCells(r)
 		if r == '\t' && piece.spread {
-			cells = 4 - column%4
+			width := markdownTabWidth(v.tabWidth)
+			cells = width - column%width
 		}
 		end := display + float32(cells)*cell
 		if x < end {
@@ -452,7 +457,8 @@ func (v *MarkdownView) codeDisplayRange(piece *mdPiece, start, end int) (int, in
 		}
 		r, n := utf8.DecodeRune(source[at:])
 		if r == '\t' {
-			fill := 4 - column%4
+			width := markdownTabWidth(v.tabWidth)
+			fill := width - column%width
 			display += fill
 			column += fill
 		} else {
@@ -655,6 +661,7 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 	}
 	v.face = style.MonoFace
 	v.bodyFace = style.Face
+	v.tabWidth = markdownTabWidth(style.TabWidth)
 	v.measure = canvas
 	v.painted = false
 	l := mdLayout{v: v, canvas: canvas, style: style, doc: doc, width: width}
@@ -763,6 +770,7 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 	v.resume.width, v.resume.size, v.resume.lineHeight = width, style.Size, style.LineHeight
 	v.resume.headingAlign, v.resume.monoFace, v.resume.codeInset = style.HeadingAlign, style.MonoFace, style.CodeInset
 	v.resume.bodyFace, v.resume.codeSize, v.resume.fontGeneration = style.Face, style.CodeSize, canvas.FontGeneration()
+	v.resume.tabWidth = style.TabWidth
 	v.resume.src = doc.Source()
 	v.resume.after = mdMark{}
 	if laid {
@@ -1053,6 +1061,13 @@ func (l *mdLayout) resumeCode(m *mdMark, body mdFont) float32 {
 // maps every byte boundary of the result to a byte offset of line: a boundary
 // inside a spread tab belongs to the tab, and the boundary after it belongs to
 // the byte after the tab. A line without tabs returns itself and a linear bound.
+func markdownTabWidth(width int) int {
+	if width <= 0 {
+		return 4
+	}
+	return min(width, 16)
+}
+
 func (v *MarkdownView) spreadTabs(line string) (string, []int32) {
 	if strings.IndexByte(line, '\t') < 0 {
 		// Nothing to spread and the display bytes are the source bytes: no
@@ -1065,7 +1080,8 @@ func (v *MarkdownView) spreadTabs(line string) (string, []int32) {
 	for index := 0; index < len(line); {
 		r, n := utf8.DecodeRuneInString(line[index:])
 		if r == '\t' {
-			fill := 4 - cells%4
+			width := markdownTabWidth(v.tabWidth)
+			fill := width - cells%width
 			for i := 0; i < fill; i++ {
 				v.tabs = append(v.tabs, ' ')
 				cells++

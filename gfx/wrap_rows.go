@@ -18,7 +18,7 @@ type TextRow struct{ Start, End int }
 // wraps, so each paragraph is a row. Nothing is allocated, so a caller that
 // needs only the rows in view can ask for them one at a time.
 func (canvas *Canvas) WrapRow(value string, from int, size, weight, width float32) (row TextRow, next int) {
-	return wrapRow(canvas, value, from, size, weight, width)
+	return wrapRow(canvas, value, from, lineFont{size: size, weight: weight}, width)
 }
 
 // WrapRowEstimate is WrapRow with the widths taken from the reference metrics a canvas
@@ -29,10 +29,10 @@ func (canvas *Canvas) WrapRow(value string, from int, size, weight, width float3
 //
 //	row, next := gfx.WrapRowEstimate(text, from, 13, gfx.WeightRegular, width)
 func WrapRowEstimate(value string, from int, size, weight, width float32) (row TextRow, next int) {
-	return wrapRow(referenceMeasure{}, value, from, size, weight, width)
+	return wrapRow(referenceMeasure{}, value, from, lineFont{size: size, weight: weight}, width)
 }
 
-func wrapRow(measure lineMeasure, value string, from int, size, weight, width float32) (row TextRow, next int) {
+func wrapRow(measure lineMeasure, value string, from int, font lineFont, width float32) (row TextRow, next int) {
 	from = max(0, min(from, len(value)))
 	end := len(value)
 	if newline := strings.IndexByte(value[from:], '\n'); newline >= 0 {
@@ -49,7 +49,7 @@ func wrapRow(measure lineMeasure, value string, from int, size, weight, width fl
 		return TextRow{Start: from, End: end}, next
 	}
 	line := value[from:end]
-	fit, all := fitPrefix(measure, line, lineFont{size: size, weight: weight}, width)
+	fit, all := fitPrefix(measure, line, font, width)
 	if all {
 		return TextRow{Start: from, End: end}, next
 	}
@@ -65,9 +65,15 @@ func wrapRow(measure lineMeasure, value string, from int, size, weight, width fl
 // row to a Label, with the rows in hand, is how an editor maps between a byte
 // offset and a place on the screen.
 func (canvas *Canvas) WrapRows(dst []TextRow, value string, size, weight, width float32) []TextRow {
+	return canvas.WrapRowsStyle(dst, value, TextStyle{Size: size, Weight: weight}, width)
+}
+
+// WrapRowsStyle keeps WrapRows' source byte ranges while measuring each row in
+// style, as TextWidthStyle does. It preserves line breaks and hanging spaces.
+func (canvas *Canvas) WrapRowsStyle(dst []TextRow, value string, style TextStyle, width float32) []TextRow {
 	for from := 0; from >= 0; {
 		var row TextRow
-		row, from = canvas.WrapRow(value, from, size, weight, width)
+		row, from = wrapRow(canvas, value, from, fontOf(style), width)
 		dst = append(dst, row)
 	}
 	return dst

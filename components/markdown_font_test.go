@@ -2,6 +2,7 @@ package components
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"unicode/utf8"
 
@@ -109,6 +110,37 @@ func TestMarkdownAppendRelayoutsWhenFaceCodeSizeOrFontGenerationChanges(t *testi
 		fresh.Layout(canvas, style, &document, 160)
 		if view.Height() != fresh.Height() || !reflect.DeepEqual(view.pieces, fresh.pieces) {
 			t.Fatal("append layout kept geometry from an earlier font or code size")
+		}
+	}
+}
+
+func TestMarkdownTabWidthKeepsPaintHitSelectionAndSourceConsistent(t *testing.T) {
+	canvas := markdownCanvas()
+	var document markdown.Document
+	document.Parse("```go\na\tb\n```\n")
+	var view MarkdownView
+	for _, width := range []int{2, 4, 0} {
+		style := MarkdownStyle{Size: 12, TabWidth: width}
+		view.LayoutAppend(canvas, style, &document, 300)
+		view.Paint(canvas, MarkdownPaint{})
+		piece := &view.pieces[0]
+		cells := width
+		if cells == 0 {
+			cells = 4
+		}
+		if piece.text != "a"+strings.Repeat(" ", cells-1)+"b" || view.PlainText() != "a\tb" {
+			t.Fatalf("tab=%d display=%q source=%q", width, piece.text, view.PlainText())
+		}
+		start, end := view.codeDisplayRange(piece, 1, 2)
+		if start != 1 || end != cells {
+			t.Fatalf("tab=%d selection display=%d..%d", width, start, end)
+		}
+		caret, ok := view.CaretAt(2)
+		if !ok || abs32(caret.X-(piece.x+float32(cells)*piece.cell)) > 0.01 {
+			t.Fatalf("tab=%d caret=%+v", width, caret)
+		}
+		if offset, ok := view.OffsetAt(gfx.Point{X: caret.X, Y: caret.Y + 1}); !ok || offset != 2 {
+			t.Fatalf("tab=%d hit=%d %v", width, offset, ok)
 		}
 	}
 }
