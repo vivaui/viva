@@ -43,6 +43,7 @@ const (
 	wmIMEEnd           = 270
 	wmIMEComposition   = 271
 	wmIMERequest       = 0x0288
+	wmCopy             = 0x0301
 	wmTimer            = 275
 	mkLButton          = 1
 	mkAnyButton        = 0x73 // MK_LBUTTON, MK_RBUTTON, MK_MBUTTON, MK_XBUTTON1 and MK_XBUTTON2
@@ -130,6 +131,7 @@ type windowState struct {
 	// (any goroutine sets it); shortcutsHeld says this window's share of the hook is installed.
 	shortcuts                              atomic.Bool
 	shortcutsHeld                          bool
+	shortcutOffered                        bool
 	menuKeys                               menuKeyboard
 	caretTimer                             uintptr
 	baseRectangleCount, baseTextLabelCount int
@@ -1084,7 +1086,22 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 			return 0
 		}
 		state.modifierTap(first, second, true, modifiers())
+	case wmCopy:
+		if state.textEnabled && !state.imeComposing && !state.textInput.Terminal {
+			if state.textKey('C', 0, input.ModifierControl) {
+				return 0
+			}
+		}
+		if state.config.OnShortcut != nil && !state.imeComposing {
+			frame, handled, err := state.config.OnShortcut(platform.KeyEvent{Modifiers: input.ModifierControl, Text: "c"})
+			state.frame(frame, err)
+			if handled || err != nil {
+				return 0
+			}
+		}
 	case wmKeyDown, wmSysKeyDown:
+		offered := state.shortcutOffered
+		state.shortcutOffered = false
 		if state.textEnabled && state.imeComposing {
 			break // IME candidate keys must not submit or dismiss the surrounding form.
 		}
@@ -1097,6 +1114,9 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 			if state.keyDown(first, second, modifiers) {
 				return 0
 			}
+		}
+		if !offered && !wanted && !state.imeComposing && state.offerShortcut(first, second, modifiers) {
+			return 0
 		}
 		if state.textEnabled && !state.imeComposing && !wanted && state.textKey(first, second, modifiers) {
 			return 0
