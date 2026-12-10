@@ -1513,7 +1513,7 @@ static int viva_request_notification_authorization(
     dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
     __block BOOL granted = NO;
     __block NSError *failure = nil;
-    [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
+    [center requestAuthorizationWithOptions:(UNAuthorizationOptionBadge | UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
                           completionHandler:^(BOOL allowed, NSError *error) {
         granted = allowed;
         failure = [error retain];
@@ -1676,7 +1676,7 @@ int viva_system_show_interactive_notification(const char *identifier, const char
         [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
             if (!viva_interactive_notification_active(key)) return;
             if (settings.authorizationStatus == UNAuthorizationStatusNotDetermined) {
-                [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
+                [center requestAuthorizationWithOptions:(UNAuthorizationOptionBadge | UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
                                   completionHandler:^(BOOL allowed, NSError *error) {
                     if (!viva_interactive_notification_active(key)) return;
                     if (!allowed || error != nil) {
