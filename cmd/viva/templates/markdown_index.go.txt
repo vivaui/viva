@@ -342,7 +342,7 @@ func (v *MarkdownView) offsetAtIndexed(x, y float32) (int, bool) {
 	if piece.mono {
 		local = v.codeOffsetAt(piece, localX)
 	} else {
-		local = v.measure.TextOffsetAtStyle(piece.text, gfx.TextStyle{Size: piece.size, Weight: piece.weight, Italic: piece.italic}, localX)
+		local = v.measure.TextOffsetAtStyle(piece.text, gfx.TextStyle{Size: piece.size, Weight: piece.weight, Italic: piece.italic, Face: v.bodyFace}, localX)
 	}
 	local = min(max(local, 0), int(piece.plainHi-piece.plainLo))
 	return int(piece.plainLo) + local, true
