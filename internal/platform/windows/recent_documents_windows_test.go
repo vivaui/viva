@@ -20,8 +20,8 @@ func TestDesktopRecentCarriesTheExplicitAppIDWithoutWritingHistory(t *testing.T)
 			calls++
 			runtime.GC()
 			if identity == "" {
-				if kind != 3 || wideString(uintptr(data)) != path {
-					t.Errorf("default identity recent kind=%d path=%q", kind, wideString(uintptr(data)))
+				if kind != 3 || utf16PtrToString((*uint16)(data)) != path {
+					t.Errorf("default identity recent kind=%d path=%q", kind, utf16PtrToString((*uint16)(data)))
 				}
 				return
 			}
@@ -31,8 +31,8 @@ func TestDesktopRecentCarriesTheExplicitAppIDWithoutWritingHistory(t *testing.T)
 			}
 			// SHARDAPPIDINFOIDLIST is exactly two pointers on every Windows ABI.
 			info := *(*[2]uintptr)(data)
-			if wideString(info[1]) != identity {
-				t.Errorf("recent AppID=%q", wideString(info[1]))
+			if utf16PtrToString((*uint16)(pointer(info[1]))) != identity {
+				t.Errorf("recent AppID=%q", utf16PtrToString((*uint16)(pointer(info[1]))))
 			}
 			var buffer [32768]uint16
 			ok, _, err := shell.NewProc("SHGetPathFromIDListW").Call(info[0], uintptr(unsafe.Pointer(&buffer[0])))

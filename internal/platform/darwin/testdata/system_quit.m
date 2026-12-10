@@ -1,6 +1,7 @@
 #include "../core_text.m"
 #include "../core_render.m"
 #include "../watermark_darwin.m"
+#include "../window_blur_darwin.m"
 #include "../native.m"
 #include "../window_blur_darwin.m"
 #include "../main_menu_darwin.m"

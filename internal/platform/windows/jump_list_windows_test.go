@@ -38,7 +38,7 @@ func TestDesktopJumpTaskTitlePropertyUsesTheNativeVariantLayout(t *testing.T) {
 		runtime.GC()
 		property := (*propertyKey)(pointer(key))
 		variant := (*stringProperty)(pointer(value))
-		if property.ID != 2 || property.Format.Data1 != 0xf29f85e0 || variant.Kind != 31 || wideString(uintptr(unsafe.Pointer(variant.Text))) != "新窗口" {
+		if property.ID != 2 || property.Format.Data1 != 0xf29f85e0 || variant.Kind != 31 || utf16PtrToString(variant.Text) != "新窗口" {
 			t.Error("task title was not a live native PKEY_Title/VT_LPWSTR")
 		}
 		return 0
@@ -71,7 +71,7 @@ func TestDesktopJumpListCommitsKnownRecentAndNeverReinsertsRemovedFiles(t *testi
 			object := newJumpTestObject(&table)
 			table[3] = syscall.NewCallback(func(this, value uintptr) uintptr {
 				calls = append(calls, 3)
-				if wideString(value) != "Viva.Test" {
+				if utf16PtrToString((*uint16)(pointer(value))) != "Viva.Test" {
 					t.Error("wrong AppID")
 				}
 				if failure == 3 {

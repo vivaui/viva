@@ -25,7 +25,6 @@ func currentApplicationID() (string, error) {
 	if err := hresult(status); err != nil {
 		return "", fmt.Errorf("windows: read application identity: %w", err)
 	}
-	defer taskMemoryFree.Call(uintptr(unsafe.Pointer(identity)))
 	return wideString(uintptr(unsafe.Pointer(identity))), nil
 }
 
