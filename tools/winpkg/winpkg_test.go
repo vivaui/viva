@@ -472,7 +472,7 @@ func TestEnsureClosedMovesARunningProgramAsideBeforeAskingTheUser(t *testing.T) 
 		t.Errorf("the installer does not clear what an earlier update moved aside:\n%s", install)
 	}
 	uninstall := got[strings.Index(got, `Section "Uninstall"`):]
-	if !strings.Contains(uninstall, `Delete /REBOOTOK "$INSTDIR\${APP_EXE}.*.old"`) {
+	if !strings.Contains(uninstall, `Call un.CleanupOldExecutables`) {
 		t.Errorf("the uninstaller does not clear what an update moved aside:\n%s", uninstall)
 	}
 }
@@ -514,9 +514,6 @@ func TestGenerateChecksRunningProcessAndAutoLaunchesOnInteractiveUpgrade(t *test
 			t.Errorf("machine-scope script must not auto-launch elevated app (%q)", unwanted)
 		}
 	}
-	if !strings.Contains(machineGot, "Var ClosedDir") {
-		t.Error("machine-scope script lacks Var ClosedDir")
-	}
 }
 
 // functionBody is one function of the generated script, from its header to the
@@ -557,8 +554,7 @@ func TestIsAppRunningChecksInstalledImagePath(t *testing.T) {
 // installers use for this: it reports the processes using that file, window or
 // not, and shuts them down. When a background helper (such as a stdio MCP
 // server) is respawned immediately or an elevated copy remains, WaitForAppClosed
-// records $ClosedDir instead of looping forever so EnsureClosed can rename the
-// held image aside.
+// asks only once per check phase, so EnsureClosed can rename the held image aside.
 func TestWaitForAppClosedClosesTheRunningProgram(t *testing.T) {
 	script := generate(t, sample())
 	closeBody := functionBody(t, script, "Function ${un}CloseRunningApp")
@@ -583,11 +579,106 @@ func TestWaitForAppClosedClosesTheRunningProgram(t *testing.T) {
 	if confirm < 0 || closeCall < 0 || confirm > closeCall {
 		t.Fatalf("WaitForAppClosed closes the program without asking first:\n%s", waitBody)
 	}
-	if !strings.Contains(waitBody, `${If} $ClosedDir == "$INSTDIR"`) || !strings.Contains(waitBody, `StrCpy $ClosedDir "$INSTDIR"`) {
-		t.Errorf("WaitForAppClosed does not record $ClosedDir to avoid prompting twice:\n%s", waitBody)
-	}
 	if strings.Contains(waitBody, "CLOSE_APP_QUIT") {
 		t.Errorf("WaitForAppClosed must not block forever before EnsureClosed can rename a held image aside:\n%s", waitBody)
+	}
+}
+
+func TestRunningCheckFailsSafelyAndIsRepeatedBeforeReplacement(t *testing.T) {
+	script := generate(t, sample())
+	detect := functionBody(t, script, "Function ${un}IsAppRunning")
+	for _, failure := range []string{
+		"${ElseIf} $9 == 0\n              StrCpy $0 2",
+		"${Else}\n            StrCpy $0 2",
+	} {
+		if !strings.Contains(detect, failure) {
+			t.Errorf("failed process query does not report unknown: %q", failure)
+		}
+	}
+	wait := functionBody(t, script, "Function ${un}WaitForAppClosed")
+	if !strings.Contains(wait, `${If} $0 == 2`) || !strings.Contains(wait, `$(CHECK_APP_FAILED)`) ||
+		!strings.Contains(wait, "SetErrorLevel 1\n    Abort") {
+		t.Errorf("an unknown running state must retry or abort:\n%s", wait)
+	}
+	ensure := functionBody(t, script, "Function ${un}EnsureClosed")
+	if strings.Index(ensure, "Call ${un}WaitForAppClosed") < 0 ||
+		strings.Index(ensure, "Call ${un}WaitForAppClosed") > strings.Index(ensure, `Delete "$INSTDIR\${APP_EXE}"`) {
+		t.Errorf("replacement must recheck the selected directory before deletion:\n%s", ensure)
+	}
+}
+
+func TestRespawnDoesNotRepeatClosePromptWithinCheckPhase(t *testing.T) {
+	script := generate(t, sample())
+	wait := functionBody(t, script, "Function ${un}WaitForAppClosed")
+	guard := strings.Index(wait, `${AndIf} $ClosedDir != "$INSTDIR"`)
+	confirm := strings.Index(wait, `MessageBox MB_OKCANCEL`)
+	record := strings.Index(wait, `StrCpy $ClosedDir "$INSTDIR"`)
+	shutdown := strings.Index(wait, `Call ${un}CloseRunningApp`)
+	recheck := strings.Index(wait, `Goto check_running`)
+	if guard < 0 || confirm < guard || record < confirm || shutdown < record || recheck < shutdown {
+		t.Errorf("a respawn or unknown-state retry must not repeat a confirmed shutdown:\n%s", wait)
+	}
+	ensure := functionBody(t, script, "Function ${un}EnsureClosed")
+	retry := strings.Index(ensure, "  retry:")
+	if retry < 0 || strings.Contains(ensure[retry:], `StrCpy $ClosedDir`) {
+		t.Errorf("an internal retry must retain the close confirmation:\n%s", ensure)
+	}
+}
+
+func TestNewCheckPhaseRechecksAfterWizard(t *testing.T) {
+	for _, scope := range []string{ScopeUser, ScopeMachine} {
+		t.Run(scope, func(t *testing.T) {
+			s := sample()
+			s.Scope = scope
+			script := generate(t, s)
+			for _, name := range []string{"Function .onInit", "Function un.onInit"} {
+				if !strings.Contains(functionBody(t, script, name), "WaitForAppClosed") {
+					t.Errorf("%s must check before its wizard", name)
+				}
+			}
+			ensure := functionBody(t, script, "Function ${un}EnsureClosed")
+			reset := strings.Index(ensure, `StrCpy $ClosedDir ""`)
+			retry := strings.Index(ensure, "  retry:")
+			check := strings.Index(ensure, "Call ${un}WaitForAppClosed")
+			if reset < 0 || retry < reset || check < retry {
+				t.Errorf("a new replacement phase must clear the prior wizard check:\n%s", ensure)
+			}
+			for _, call := range []string{"Call EnsureClosed", "Call un.EnsureClosed"} {
+				if !strings.Contains(script, call) {
+					t.Errorf("missing replacement phase %q", call)
+				}
+			}
+		})
+	}
+}
+
+func TestUninstallKeepsRegistrationWhenOldExecutableCannotBeRemoved(t *testing.T) {
+	for _, scope := range []string{ScopeUser, ScopeMachine} {
+		t.Run(scope, func(t *testing.T) {
+			s := sample()
+			s.Scope = scope
+			script := generate(t, s)
+			body := functionBody(t, script, "Function un.CleanupOldExecutables")
+			for _, want := range []string{
+				`Delete "$INSTDIR\$2"`,
+				`MoveFileExW(w "$INSTDIR\$2", p 0, i 4) i.r0`,
+				`${If} $0 == 0`,
+				`$(CLEANUP_APP_FAILED)`,
+				"SetErrorLevel 1\n          Abort",
+				"SetRebootFlag true",
+			} {
+				if !strings.Contains(body, want) {
+					t.Errorf("cleanup lacks %q:\n%s", want, body)
+				}
+			}
+			uninstall := script[strings.Index(script, `Section "Uninstall"`):]
+			ensure := strings.Index(uninstall, "Call un.EnsureClosed")
+			cleanup := strings.Index(uninstall, "Call un.CleanupOldExecutables")
+			unregister := strings.Index(uninstall, `DeleteRegKey `)
+			if ensure < 0 || cleanup < ensure || unregister < cleanup || strings.Count(uninstall, "Call un.CleanupOldExecutables") != 1 {
+				t.Errorf("uninstall must clean up once, after confirmation and before unregistering:\n%s", uninstall)
+			}
+		})
 	}
 }
 
