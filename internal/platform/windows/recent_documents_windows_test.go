@@ -36,9 +36,11 @@ func TestDesktopRecentCarriesTheExplicitAppIDWithoutWritingHistory(t *testing.T)
 			}
 			var buffer [32768]uint16
 			ok, _, err := shell.NewProc("SHGetPathFromIDListW").Call(info[0], uintptr(unsafe.Pointer(&buffer[0])))
-			if ok == 0 || syscall.UTF16ToString(buffer[:]) != path {
+			if ok == 0 {
 				t.Errorf("recent PIDL path=%q err=%v", syscall.UTF16ToString(buffer[:]), err)
+				return
 			}
+			assertDesktopFileIdentity(t, syscall.UTF16ToString(buffer[:]), path)
 		})
 		if err != nil || calls != 1 {
 			t.Fatalf("recent notifications=%d err=%v", calls, err)

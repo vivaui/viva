@@ -172,13 +172,31 @@ func TestDesktopJumpTaskUsesNativePathArgumentsAndIcon(t *testing.T) {
 		if err := hresult(comCall3(link, 16, uintptr(unsafe.Pointer(&icon[0])), uintptr(len(icon)), uintptr(unsafe.Pointer(&index)))); err != nil {
 			return err
 		}
-		if syscall.UTF16ToString(path[:]) != executable || syscall.UTF16ToString(args[:]) != ComposeCommandLine(arguments) || syscall.UTF16ToString(icon[:]) != executable || index != 0 {
+		assertDesktopFileIdentity(t, syscall.UTF16ToString(path[:]), executable)
+		assertDesktopFileIdentity(t, syscall.UTF16ToString(icon[:]), executable)
+		if syscall.UTF16ToString(args[:]) != ComposeCommandLine(arguments) || index != 0 {
 			t.Fatalf("link path=%q args=%q icon=%q index=%d", syscall.UTF16ToString(path[:]), syscall.UTF16ToString(args[:]), syscall.UTF16ToString(icon[:]), index)
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func assertDesktopFileIdentity(t *testing.T, got, want string) {
+	t.Helper()
+	gotInfo, err := os.Stat(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantInfo, err := os.Stat(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The shell expands a CI temporary path's 8.3 spelling to its long name.
+	if !os.SameFile(gotInfo, wantInfo) {
+		t.Errorf("file=%q, want %q", got, want)
 	}
 }
 
