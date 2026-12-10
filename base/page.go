@@ -825,6 +825,10 @@ func (p *Page) Paint(Surface *gfx.Canvas, Size Size) {
 		return
 	}
 	p.Draw(Surface, bounds, p.config.View)
+	if Surface != nil && Surface.Delivering() {
+		p.kept.ok = false
+		return
+	}
 	p.keep(Surface, bounds)
 }
 
