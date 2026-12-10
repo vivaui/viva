@@ -27,7 +27,8 @@ var appearancePin atomic.Int32
 var redrawWindow = user.NewProc("RedrawWindow")
 
 // SetAppearance pins the look of what the system draws for the application's
-// windows, which is their title bar: light, dark, or (neither) the system's own.
+// windows, including their title bars and WebView2 color scheme: light, dark,
+// or (neither) the system's own.
 func SetAppearance(light, dark bool) {
 	mode := int32(0)
 	switch {
@@ -78,10 +79,15 @@ func (state *windowState) applyTitlebarTheme() (changed bool) {
 	return true
 }
 
-// settingsChanged follows a system setting that moved: the title bar is drawn
-// again if its colors are no longer the ones in force. Most settings that move
-// say nothing about it, and cost nothing.
+// settingsChanged follows a system setting that moved: the title bar and any
+// WebView2 pages update only if their colors are no longer the ones in force.
+// Most settings that move say nothing about it, and cost nothing.
 func (state *windowState) settingsChanged() {
+	if state.web != nil {
+		for _, page := range state.web.pages {
+			page.applyAppearance()
+		}
+	}
 	state.refreshBackdrop()
 	if state.applyTitlebarTheme() && state.ready && redrawWindow.Find() == nil {
 		redrawWindow.Call(state.window, 0, 0, rdwFrame)

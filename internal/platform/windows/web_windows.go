@@ -126,6 +126,10 @@ type windowsWeb struct {
 	refused bool
 	// cancelCookies finishes any in-flight Cookies callbacks if the view closes before completion.
 	cancelCookies []func()
+	// appearanceApplied and appliedAppearance cache the last WebView2 profile color scheme
+	// applied by this page so unrelated WM_SETTINGCHANGE broadcasts cost nothing.
+	appearanceApplied bool
+	appliedAppearance int32
 }
 
 func newWebHost(state *windowState, host *platform.WebHost, initial []platform.NativeView) *webHost {
@@ -323,6 +327,7 @@ func (page *windowsWeb) attach(environment uintptr) {
 		page.fail(err)
 		return
 	}
+	page.applyAppearance()
 	var token int64
 	comCall2(view, viewAddMessageReceived, newHandler(func(_, args uintptr) uintptr {
 		var text uintptr
