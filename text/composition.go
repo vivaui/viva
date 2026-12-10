@@ -480,6 +480,9 @@ func (editor *Editor) compositionPlanPreviousInsert(plan *compositionPlan, start
 // stay cancelable within the single-action bound.
 func (editor *Editor) compositionPlanFits(state *compositionState, plan compositionPlan) bool {
 	room := maxSingleEditRunes - compositionHeaderRunes - editorSidecarRunes
+	if editor.undoValueState() != nil {
+		room -= undoValueHeaderRunes
+	}
 	if plan.payload < 0 || plan.units < 0 || plan.payload > room {
 		return false
 	}

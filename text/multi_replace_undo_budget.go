@@ -89,10 +89,13 @@ func (editor *Editor) validateUndoCost(unitCost, primitives int) error {
 	}
 	history := editor.historyState()
 	if history == nil {
+		persistent := editor.undoValueCost()
 		if editor.journal != nil && editor.journal.historyJournal() != nil {
-			return ErrUndoBudget
+			// A producer that was already unavailable has no live prefix for
+			// this batch to invalidate. Its retained header still costs room.
+			persistent += editor.journal.historyJournal().cost
 		}
-		if unitCost+settledComposition > maxSingleEditRunes {
+		if unitCost+persistent+settledComposition > maxSingleEditRunes {
 			return ErrUndoBudget
 		}
 		return nil
@@ -107,7 +110,7 @@ func (editor *Editor) validateUndoCost(unitCost, primitives int) error {
 	// Old delivery frames may expire normally. The new frame and its backing
 	// must remain; this is the exact minimum after enforceHistoryBudget drops
 	// older frames. captureHistoryPrimitives reserves two steps per primitive.
-	frameCost := historyHeaderRunes + capacity*historyFrameRunes + 2*primitives*historyStepRunes
+	frameCost := historyHeaderRunes + capacity*historyFrameRunes + 2*primitives*historyStepRunes + editor.undoValueCost()
 	if prefixCost+unitCost+frameCost+unsettledComposition > maxSingleEditRunes {
 		return ErrUndoBudget
 	}

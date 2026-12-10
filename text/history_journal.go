@@ -339,6 +339,7 @@ func (editor *Editor) historyCost() int {
 		cost += editor.journal.historyJournal().cost
 	}
 	cost += editor.compositionCost()
+	cost += editor.undoValueCost()
 	return cost
 }
 

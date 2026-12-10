@@ -21,6 +21,11 @@ type ReplaceRangesOptions struct {
 	// AfterSelection is copied, validated against the resulting rune count, and
 	// retained by Undo/Redo. Nil keeps the default caret after the last target.
 	AfterSelection *Range
+	// AfterUndoValue changes a TrackUndoValue scalar with this text Undo unit.
+	// The value is copied, and Undo/Redo restore its before/after values. It
+	// requires prior TrackUndoValue initialization and does not force an empty
+	// or equal-text no-op to create history or discard Redo.
+	AfterUndoValue *uint64
 	// ApplyUnchanged reports target primitives even when final text is equal.
 	// Without save-point or complete-history tracking, equal text and LF labels
 	// add no Undo unit and preserve Redo. Save points, complete history and
@@ -73,6 +78,9 @@ func (editor *Editor) validateReplaceRanges(edits []Replacement, options Replace
 	if editor.accept != nil || editor.maxRunes > 0 {
 		return fmt.Errorf("cannot replace ranges in a restricted editor")
 	}
+	if options.AfterUndoValue != nil && editor.undoValueState() == nil {
+		return fmt.Errorf("Undo value tracking must be enabled before replacement")
+	}
 	previousStart, previousEnd := -1, -1
 	resultingRunes := editor.runes.Len()
 	for index, edit := range edits {
@@ -106,6 +114,10 @@ func (editor *Editor) ReplaceRangesWith(edits []Replacement, options ReplaceRang
 	if len(edits) == 0 {
 		return nil
 	}
+	if options.AfterUndoValue != nil {
+		value := *options.AfterUndoValue
+		options.AfterUndoValue = &value
+	}
 	if options.RequireUndo {
 		if err := editor.validateUndoMinimum(edits, options); err != nil {
 			return err
@@ -120,7 +132,7 @@ func (editor *Editor) ReplaceRangesWith(edits []Replacement, options ReplaceRang
 			return err
 		}
 	}
-	editor.commitBatch(plan.target, string(plan.replacement), plan.primitives, plan.contexts, options.AfterSelection, plan.labels)
+	editor.commitBatch(plan.target, string(plan.replacement), plan.primitives, plan.contexts, options.AfterSelection, options.AfterUndoValue, plan.labels)
 	return nil
 }
 
@@ -216,7 +228,7 @@ func (editor *Editor) planReplaceRanges(edits []Replacement, options ReplaceRang
 	return rangeReplacementPlan{target: Range{Start: start, End: end}, replacement: replacement, primitives: primitives, contexts: contexts, labels: labelPlan, applies: true}, nil
 }
 
-func (editor *Editor) commitBatch(target Range, replacement string, primitives []Edit, contexts []lineContext, after *Range, labelPlan *lfLabelPlan) {
+func (editor *Editor) commitBatch(target Range, replacement string, primitives []Edit, contexts []lineContext, after *Range, afterUndoValue *uint64, labelPlan *lfLabelPlan) {
 	target = normalizeRange(target, editor.runes.Len())
 	// Empty targets do not become primitives. Retain only the accepted backing
 	// in producer mode, including the line contexts keyed by that same slice.
@@ -250,7 +262,7 @@ func (editor *Editor) commitBatch(target Range, replacement string, primitives [
 		editor.SetSelection(*after)
 	}
 	if len(primitives) != 0 {
-		editor.recordWithPrimitives(change, before, editor.selectionState(), editSeparate, primitives)
+		editor.recordWithPrimitives(change, before, editor.selectionState(), editSeparate, primitives, afterUndoValue)
 	}
 	editor.rememberLineBatch(primitives, contexts)
 	editor.recordBatchEdits(primitives, contexts, false)
