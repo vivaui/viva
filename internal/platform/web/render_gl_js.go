@@ -29,6 +29,7 @@ type textKey struct {
 	fontGen   uint32
 	mono      bool
 	monoFace  gfx.MonoFace
+	face      gfx.FontFace
 	cellWidth float32
 	baseline  float32
 	runs      uint64
@@ -505,7 +506,7 @@ func (renderer *glRenderer) rasterizeTile(label platform.TextLabel, deviceWidth,
 			Value:  label.Value,
 			Bounds: gfx.Rect{X: label.X + label.OriginX, Y: label.Y + label.OriginY, Width: label.Width, Height: label.Height},
 			Style: gfx.TextStyle{
-				Size: label.FontSize, Weight: label.Weight, Italic: label.Italic,
+				Size: label.FontSize, Weight: label.Weight, Italic: label.Italic, Face: label.Face,
 				Color: platformColor(label.Color), Mono: label.Mono, MonoFace: label.MonoFace,
 			},
 			Baseline: label.Baseline,
@@ -534,7 +535,7 @@ func premultipliedBGRA(rgba []byte) []byte {
 func (renderer *glRenderer) key(label platform.TextLabel) textKey {
 	key := textKey{
 		id: label.BitmapID, version: label.BitmapVersion,
-		value: label.Value, size: label.FontSize, weight: label.Weight, italic: label.Italic,
+		value: label.Value, size: label.FontSize, weight: label.Weight, italic: label.Italic, face: label.Face,
 		color: label.Color, fontGen: label.FontGeneration, mono: label.Mono, monoFace: label.MonoFace,
 		cellWidth: label.CellWidth, baseline: label.Baseline, identity: label.Identity,
 		width: label.BitmapWidth, height: label.BitmapHeight, stride: label.BitmapStride,

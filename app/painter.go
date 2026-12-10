@@ -1591,7 +1591,7 @@ func (painter *painter) focusedTextField() (TextInputContext, gfx.TextPlacement,
 		ID: hit.ID, Bounds: hit.Bounds, Layer: hit.Layer, Terminal: hit.Role == gfx.RoleTerminal, TypeAhead: hit.TypeAhead && hit.Role != gfx.RoleTerminal,
 		Multiline: hit.Multiline, ReadOnly: hit.ReadOnly, Secure: hit.Secure,
 		NavigationKeys: hit.NavigationKeys,
-		TextBounds:     text.Bounds, FontSize: text.Size, FontWeight: text.Weight, TextColor: text.Color, Alignment: text.Alignment,
+		TextBounds:     text.Bounds, FontSize: text.Size, FontWeight: text.Weight, Face: text.Face, TextColor: text.Color, Alignment: text.Alignment,
 		TextScroll:         text.Scroll,
 		HideNativeOverlays: hit.HideNativeOverlays,
 	}
@@ -1666,6 +1666,10 @@ func (painter *painter) syncTextInput() platform.TextInputUpdate {
 	if weight == 0 {
 		weight = context.FontWeight
 	}
+	face := input.Face
+	if face == 0 {
+		face = context.Face
+	}
 	if tint == (gfx.Color{}) {
 		tint = context.TextColor
 	}
@@ -1698,7 +1702,7 @@ func (painter *painter) syncTextInput() platform.TextInputUpdate {
 		Target: context.ID,
 		X:      bounds.X, Y: bounds.Y,
 		Width: bounds.Width, Height: bounds.Height,
-		FontSize: fontSize, Weight: weight, FontGeneration: painter.canvas.FontGeneration(),
+		FontSize: fontSize, Weight: weight, Face: face, FontGeneration: painter.canvas.FontGeneration(),
 		Alignment: alignment, Layer: painter.frame.PlatformLayer(context.Layer), Multiline: context.Multiline, Secure: context.Secure, Terminal: context.Terminal || context.TypeAhead,
 		AltSendsEscape: input.AltSendsEscape, KeyReleases: context.Terminal && input.KeyReleases, DisableIME: input.DisableIME, MonoFace: input.MonoFace, CellWidth: cellWidth, Baseline: baseline,
 		NavigationKeys:     input.NavigationKeys || context.NavigationKeys,
@@ -1870,7 +1874,7 @@ func (painter *painter) applyTextEvent(event platform.TextEvent) (platform.TextS
 
 func samePlatformTextInput(left, right platform.TextInput) bool {
 	return left.Target == right.Target && left.X == right.X && left.Y == right.Y && left.Width == right.Width && left.Height == right.Height &&
-		left.FontSize == right.FontSize && left.Weight == right.Weight && left.FontGeneration == right.FontGeneration &&
+		left.FontSize == right.FontSize && left.Weight == right.Weight && left.Face == right.Face && left.FontGeneration == right.FontGeneration &&
 		left.Alignment == right.Alignment && left.Layer == right.Layer && left.Multiline == right.Multiline && left.Secure == right.Secure && left.Terminal == right.Terminal && left.MonoFace == right.MonoFace && left.CellWidth == right.CellWidth && left.Baseline == right.Baseline &&
 		left.AltSendsEscape == right.AltSendsEscape && left.KeyReleases == right.KeyReleases && left.DisableIME == right.DisableIME &&
 		left.NavigationKeys == right.NavigationKeys &&

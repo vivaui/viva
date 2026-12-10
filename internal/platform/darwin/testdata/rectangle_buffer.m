@@ -11,6 +11,7 @@ viva_text_line *vivaShapedLine(const unsigned char *utf8, size_t length, double 
 viva_text_line *vivaShapedLineStyle(const unsigned char *utf8, size_t length, double size, double weight, int italic) {
     return viva_text_line_create_style(utf8, length, size, weight, italic);
 }
+viva_text_line *vivaShapedLineFace(const unsigned char *utf8, size_t length, double size, double weight, int italic, int face) { return viva_text_line_create_face(utf8, length, size, weight, italic, face); }
 
 static viva_rectangle make_rect(float x, float y, float layer) {
     viva_rectangle rect = {0};

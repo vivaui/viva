@@ -80,6 +80,7 @@ BOOL viva_color_srgb(VivaColor *color, CGFloat rgba[4]) {
 // drawing here reaches the same cache.
 extern viva_text_line *vivaShapedLine(const unsigned char *utf8, size_t length, double size, double weight);
 extern viva_text_line *vivaShapedLineStyle(const unsigned char *utf8, size_t length, double size, double weight, int italic);
+extern viva_text_line *vivaShapedLineFace(const unsigned char *utf8, size_t length, double size, double weight, int italic, int face);
 
 // viva_interface_family is the family viva_text_set_family last named, "" for the
 // system font. A plain C buffer, not an NSString: nothing here manages memory for
@@ -138,6 +139,10 @@ void viva_text_set_family(const char *family) {
 }
 
 viva_text_line *viva_text_line_create_style(const unsigned char *utf8, size_t length, double font_size, double font_weight, int italic) {
+    return viva_text_line_create_face(utf8, length, font_size, font_weight, italic, 0);
+}
+
+viva_text_line *viva_text_line_create_face(const unsigned char *utf8, size_t length, double font_size, double font_weight, int italic, int face) {
     @autoreleasepool {
         static const unsigned char empty[1] = {0};
         CFStringRef string = CFStringCreateWithBytes(
@@ -145,7 +150,7 @@ viva_text_line *viva_text_line_create_style(const unsigned char *utf8, size_t le
         if (string == NULL) {
             return NULL;
         }
-        CTFontRef font = viva_system_font_style(font_size, font_weight, italic != 0);
+        CTFontRef font = viva_face_font_style(font_size, font_weight, italic != 0, face);
         if (font == NULL) {
             CFRelease(string);
             return NULL;
@@ -370,6 +375,11 @@ viva_text_line *viva_shared_text_line_style(NSString *shown, CGFloat fontSize, C
     return vivaShapedLineStyle(bytes != nil ? (const unsigned char *)bytes.bytes : NULL, bytes != nil ? bytes.length : 0, fontSize, weight, italic ? 1 : 0);
 }
 
+viva_text_line *viva_shared_text_line_face(NSString *shown, CGFloat fontSize, CGFloat weight, BOOL italic, int face) {
+    NSData *bytes = [shown dataUsingEncoding:NSUTF8StringEncoding];
+    return vivaShapedLineFace(bytes != nil ? (const unsigned char *)bytes.bytes : NULL, bytes != nil ? bytes.length : 0, fontSize, weight, italic ? 1 : 0, face);
+}
+
 // viva_draw_text_line draws the shaped line in one call, its origin at x on baseline, in
 // color (the line carries none, so the same line serves every color).
 // VIVA_SYNTHETIC_ITALIC_SLANT is the shear of a glyph drawn in italics from a font that has
@@ -552,6 +562,56 @@ void viva_mono_face_traits(int face, NSString **family, BOOL *classic, NSArray<N
         *classic = viva_mono_classic[face];
         *fallbacks = [[viva_mono_fallbacks[face] retain] autorelease];
     }
+}
+
+CTFontRef viva_face_font_style(CGFloat size, CGFloat weight, BOOL italic, int face) {
+    if (face < 2) {
+        return viva_system_font_style(size, weight, italic);
+    }
+    NSString *family = nil;
+    BOOL classic = NO;
+    NSArray<NSString *> *fallbacks = nil;
+    viva_mono_face_traits(face, &family, &classic, &fallbacks);
+    CTFontRef base = NULL;
+    if (family != nil) {
+        VivaFontDescriptor *descriptor = [VivaFontDescriptor fontDescriptorWithFontAttributes:@{
+            VivaFontFamilyAttribute: family,
+            VivaFontTraitsAttribute: @{VivaFontWeightTrait: @(weight)},
+        }];
+        VivaFont *named = [VivaFont fontWithDescriptor:descriptor size:size];
+        if (named != nil) {
+            base = (CTFontRef)CFRetain(named);
+        }
+    }
+    if (base == NULL) {
+        base = viva_system_font(size, weight);
+    }
+    if (base == NULL) {
+        return NULL;
+    }
+    if (fallbacks.count > 0) {
+        NSMutableArray<VivaFontDescriptor *> *cascade = [NSMutableArray arrayWithCapacity:fallbacks.count];
+        for (NSString *name in fallbacks) {
+            [cascade addObject:[VivaFontDescriptor fontDescriptorWithFontAttributes:@{VivaFontFamilyAttribute: name}]];
+        }
+        CTFontDescriptorRef descriptor = CTFontCopyFontDescriptor(base);
+        CTFontDescriptorRef stacked = CTFontDescriptorCreateCopyWithAttributes(descriptor, (CFDictionaryRef)@{VivaFontCascadeListAttribute: cascade});
+        CTFontRef copy = CTFontCreateCopyWithAttributes(base, size, NULL, stacked);
+        CFRelease(stacked);
+        CFRelease(descriptor);
+        if (copy != NULL) {
+            CFRelease(base);
+            base = copy;
+        }
+    }
+    if (italic) {
+        CTFontRef copy = CTFontCreateCopyWithSymbolicTraits(base, size, NULL, kCTFontItalicTrait, kCTFontItalicTrait);
+        if (copy != NULL) {
+            CFRelease(base);
+            base = copy;
+        }
+    }
+    return base;
 }
 
 // viva_mono_font_on_a_grid reports whether the font advances every printable ASCII
@@ -1138,13 +1198,13 @@ void viva_draw_terminal_preedit(
 // viva_new_editor_line is the geometry of the text the editor shows: one shaped line
 // shared with layout for proportional text, the terminal's cells for a terminal. A line
 // that was not made could not be shaped.
-viva_editor_line viva_new_editor_line(NSString *shown, CGFloat fontSize, CGFloat fontWeight, BOOL terminal, CGFloat cellWidth) {
+viva_editor_line viva_new_editor_line(NSString *shown, CGFloat fontSize, CGFloat fontWeight, BOOL terminal, CGFloat cellWidth, int face) {
     viva_editor_line line = {NULL, nil, 0};
     if (terminal) {
         line.grid = [shown copy];
         line.cell = cellWidth;
     } else {
-        line.shaped = viva_shared_text_line(shown, fontSize, fontWeight);
+        line.shaped = viva_shared_text_line_face(shown, fontSize, fontWeight, NO, face);
     }
     return line;
 }
@@ -1240,6 +1300,7 @@ int viva_text_input_bitmap(
     BOOL terminal,
     BOOL hideNativeOverlays,
     int monoFace,
+    int face,
     CGFloat cellWidth,
     CGFloat cellBaseline,
     int alignment,
@@ -1284,7 +1345,7 @@ int viva_text_input_bitmap(
     }
 
     viva_prepare_text_context(context, scale);
-    viva_editor_line line = viva_new_editor_line(shown, fontSize, fontWeight, terminal, cellWidth);
+    viva_editor_line line = viva_new_editor_line(shown, fontSize, fontWeight, terminal, cellWidth, face);
     if (!viva_editor_line_made(line)) {
         CGContextRelease(context);
         free(pixels);
@@ -1386,6 +1447,7 @@ id<MTLTexture> viva_text_input_texture(
     BOOL terminal,
     BOOL hideNativeOverlays,
     int monoFace,
+    int face,
     CGFloat cellWidth,
     CGFloat cellBaseline,
     int alignment
@@ -1394,7 +1456,7 @@ id<MTLTexture> viva_text_input_texture(
     size_t pixelWidth = 0, pixelHeight = 0;
     if (viva_text_input_bitmap(scale, shown, fontSize, fontWeight, color, frameSize, selectedRange,
                                hasMarked, markedRange, caretVisible, terminal, hideNativeOverlays,
-                               monoFace, cellWidth, cellBaseline, alignment,
+                               monoFace, face, cellWidth, cellBaseline, alignment,
                                &pixels, &pixelWidth, &pixelHeight) != 0) {
         return nil;
     }

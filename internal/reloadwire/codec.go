@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
@@ -11,7 +12,7 @@ import (
 )
 
 const (
-	ProtocolVersion = 35
+	ProtocolVersion = 36
 	MaxFrameBytes   = 32 << 20
 	MaxStateBytes   = 8 << 20
 	maxItems        = 200_000
@@ -148,6 +149,7 @@ type TextInputSnapshot struct {
 	Bounds             gfx.Rect
 	FontSize           float32
 	Weight             float32
+	Face               gfx.FontFace
 	Color              gfx.Color
 	MonoFace           gfx.MonoFace
 	Alignment          gfx.Alignment
@@ -610,6 +612,7 @@ func encodeCanvas(value CanvasSnapshot) ([]byte, error) {
 		result.f32(text.Style.Size)
 		result.f32(text.Style.Weight)
 		result.bool(text.Style.Italic)
+		encodeFontFace(&result, text.Style.Face)
 		encodeColor(&result, text.Style.Color)
 		result.bool(text.Style.Mono)
 		result.u16(uint16(text.Style.MonoFace))
@@ -673,6 +676,7 @@ func encodeCanvas(value CanvasSnapshot) ([]byte, error) {
 		result.f32(text.Size)
 		encodeColor(&result, text.Color)
 		result.f32(text.Weight)
+		encodeFontFace(&result, text.Face)
 		result.u8(uint8(text.Alignment))
 		result.f32(text.Scroll)
 		result.bool(placement.Placed)
@@ -775,7 +779,7 @@ func decodeCanvas(data []byte) (CanvasSnapshot, error) {
 	for index := range result.Texts {
 		text := gfx.Text{
 			Value: value.string(), Bounds: decodeRect(&value),
-			Style: gfx.TextStyle{Size: value.f32(), Weight: value.f32(), Italic: value.bool(), Color: decodeColor(&value)},
+			Style: gfx.TextStyle{Size: value.f32(), Weight: value.f32(), Italic: value.bool(), Face: decodeFontFace(&value), Color: decodeColor(&value)},
 		}
 		text.Style.Mono = value.bool()
 		text.Style.MonoFace = gfx.MonoFace(value.u16())
@@ -813,6 +817,7 @@ func decodeCanvas(data []byte) (CanvasSnapshot, error) {
 		}
 		text := gfx.HitText{
 			Bounds: decodeRect(&value), Size: value.f32(), Color: decodeColor(&value), Weight: value.f32(),
+			Face:      decodeFontFace(&value),
 			Alignment: gfx.Alignment(value.u8()), Scroll: value.f32(),
 		}
 		if text.Alignment > gfx.AlignEnd && value.err == nil {
@@ -933,6 +938,7 @@ func encodeTextInputContext(value window.TextInputContext) []byte {
 	encodeRect(&result, value.TextBounds)
 	result.f32(value.FontSize)
 	result.f32(value.FontWeight)
+	encodeFontFace(&result, value.Face)
 	encodeColor(&result, value.TextColor)
 	result.u8(uint8(value.Alignment))
 	result.f32(value.TextScroll)
@@ -955,6 +961,7 @@ func decodeTextInputContext(data []byte) (window.TextInputContext, error) {
 		TextBounds:         decodeRect(&value),
 		FontSize:           value.f32(),
 		FontWeight:         value.f32(),
+		Face:               decodeFontFace(&value),
 		TextColor:          decodeColor(&value),
 		Alignment:          gfx.Alignment(value.u8()),
 		TextScroll:         value.f32(),
@@ -1025,6 +1032,7 @@ func encodeTextInputSnapshot(value TextInputSnapshot) ([]byte, error) {
 	encodeRect(&result, value.Bounds)
 	result.f32(value.FontSize)
 	result.f32(value.Weight)
+	encodeFontFace(&result, value.Face)
 	encodeColor(&result, value.Color)
 	result.u16(uint16(value.MonoFace))
 	result.u8(uint8(value.Alignment))
@@ -1053,6 +1061,7 @@ func decodeTextInputSnapshot(data []byte) (TextInputSnapshot, error) {
 		Bounds:             decodeRect(&value),
 		FontSize:           value.f32(),
 		Weight:             value.f32(),
+		Face:               decodeFontFace(&value),
 		Color:              decodeColor(&value),
 		MonoFace:           gfx.MonoFace(value.u16()),
 		Alignment:          gfx.Alignment(value.u8()),
@@ -1075,6 +1084,35 @@ func decodeTextInputSnapshot(data []byte) (TextInputSnapshot, error) {
 		return TextInputSnapshot{}, fmt.Errorf("invalid reload text input snapshot alignment %d", result.Alignment)
 	}
 	return result, nil
+}
+
+// Font handles are process-local: a worker sends the definition, and the host
+// interns it in its own registry instead of interpreting the worker's number.
+func encodeFontFace(result *encoder, face gfx.FontFace) {
+	result.string(gfx.FontFamilyName(face))
+	fallbacks := gfx.FontFallbacks(face)
+	result.u8(uint8(len(fallbacks)))
+	for _, family := range fallbacks {
+		result.string(family)
+	}
+}
+
+func decodeFontFace(value *decoder) gfx.FontFace {
+	family := value.string()
+	count := int(value.u8())
+	if count > 8 {
+		value.err = fmt.Errorf("reload font face exceeds 8 fallback families")
+		return 0
+	}
+	fallbacks := make([]string, count)
+	for index := range fallbacks {
+		fallbacks[index] = value.string()
+	}
+	face := gfx.FontStack(gfx.FontFamily(family), fallbacks...)
+	if gfx.FontFamilyName(face) != family || !slices.Equal(gfx.FontFallbacks(face), fallbacks) {
+		value.err = fmt.Errorf("reload font face could not be registered")
+	}
+	return face
 }
 
 func encodeTextEvent(value window.TextEvent) ([]byte, error) {

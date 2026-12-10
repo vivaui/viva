@@ -16,6 +16,10 @@ func cssFont(fontSize, weight float32) string {
 }
 
 func cssFontStyle(fontSize, weight float32, italic bool) string {
+	return cssFaceFont(fontSize, weight, italic, 0)
+}
+
+func cssFaceFont(fontSize, weight float32, italic bool, face gfx.FontFace) string {
 	cssWeight := 400
 	switch {
 	case weight >= 0.34:
@@ -30,9 +34,20 @@ func cssFontStyle(fontSize, weight float32, italic bool) string {
 		slant = "italic "
 	}
 	family := "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
-	if named := lineengine.InterfaceFamily(); named != "" {
-		family = cssFamily(named) + ", " + family
+	named := gfx.FontFamilyName(face)
+	if named == "" {
+		named = lineengine.InterfaceFamily()
 	}
+	var names strings.Builder
+	if named != "" {
+		names.WriteString(cssFamily(named))
+		names.WriteString(", ")
+	}
+	for _, fallback := range gfx.FontFallbacks(face) {
+		names.WriteString(cssFamily(fallback))
+		names.WriteString(", ")
+	}
+	family = names.String() + family
 	return fmt.Sprintf("%s%d %gpx %s", slant, cssWeight, fontSize, family)
 }
 

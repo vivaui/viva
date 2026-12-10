@@ -727,6 +727,15 @@ func TestTextureContentChangedPreservesLabelRunsTextureWhenGrowingWithinPrevious
 	}
 }
 
+func TestProportionalFaceChangesVulkanTextureIdentity(t *testing.T) {
+	first := platform.TextLabel{Value: "Prose", Width: 100, Height: 20, FontSize: 14, Face: gfx.FontFamily("DejaVu Sans")}
+	second := first
+	second.Face = gfx.FontFamily("DejaVu Serif")
+	if textureKey(first) == textureKey(second) || !textureContentChanged(first, second) {
+		t.Fatal("changing only the proportional face retained the previous glyph texture")
+	}
+}
+
 func TestVulkanTextUpdatePreservesTexturesAcrossIndexShift(t *testing.T) {
 	makeLabel := func(val string, y float32) platform.TextLabel {
 		return platform.TextLabel{

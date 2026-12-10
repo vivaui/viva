@@ -549,7 +549,7 @@ func (p *painter) syncTextInput() {
 		ID: field.ID, Bounds: field.Bounds, Layer: field.Layer, Multiline: field.Multiline,
 		ReadOnly: field.ReadOnly, Secure: field.Secure, NavigationKeys: field.NavigationKeys,
 		Terminal: field.Role == gfx.RoleTerminal, TypeAhead: field.TypeAhead && field.Role != gfx.RoleTerminal,
-		TextBounds: text.Bounds, FontSize: text.Size, FontWeight: text.Weight, TextColor: text.Color, Alignment: text.Alignment,
+		TextBounds: text.Bounds, FontSize: text.Size, FontWeight: text.Weight, Face: text.Face, TextColor: text.Color, Alignment: text.Alignment,
 		HideNativeOverlays: field.HideNativeOverlays,
 	}
 	if field.ReadOnly {
@@ -586,6 +586,9 @@ func (p *painter) syncTextInput() {
 	}
 	if p.textInput.Weight == 0 {
 		p.textInput.Weight = text.Weight
+	}
+	if p.textInput.Face == 0 {
+		p.textInput.Face = text.Face
 	}
 	if p.textInput.Color == (platform.Color{}) {
 		tint := text.Color

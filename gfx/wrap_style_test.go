@@ -5,6 +5,46 @@ import (
 	"testing"
 )
 
+type faceWrapEngine struct{ halfEngine }
+
+func (engine *faceWrapEngine) WidthFace(value string, style TextStyle) float32 {
+	return engine.Width(value, style.Size*(1+float32(style.Face)), style.Weight)
+}
+
+func (engine *faceWrapEngine) CaretFace(value string, style TextStyle, offset int) float32 {
+	return engine.Caret(value, style.Size*(1+float32(style.Face)), style.Weight, offset)
+}
+
+func (engine *faceWrapEngine) SelectionFace(dst []TextSpan, value string, style TextStyle, start, end int) []TextSpan {
+	return engine.Selection(dst, value, style.Size*(1+float32(style.Face)), style.Weight, start, end)
+}
+
+func (engine *faceWrapEngine) HitFace(value string, style TextStyle, x float32) TextHit {
+	offset := engine.OffsetAt(value, style.Size*(1+float32(style.Face)), style.Weight, x)
+	return TextHit{Offset: offset, X: engine.CaretFace(value, style, offset)}
+}
+
+func TestWrapLinesStyleUsesTheProportionalFaceForBreaksAndCachedEllipsis(t *testing.T) {
+	var canvas Canvas
+	canvas.SetTextEngine(&faceWrapEngine{})
+	style := TextStyle{Size: 2, Face: 1}
+	if lines := canvas.WrapLinesStyle(nil, "abcdef", style, 6, 10, nil); strings.Join(lines, "|") != "abc|def" {
+		t.Fatalf("named-face lines=%q, want abc|def", lines)
+	}
+	var cache EllipsisCache
+	for range 3 {
+		for _, face := range []FontFace{0, 1, 2} {
+			style.Face = face
+			for _, memo := range []*EllipsisCache{&cache, nil} {
+				lines := canvas.WrapLinesStyle(nil, "abcdefghijklmnop", style, 6, 1, memo)
+				if len(lines) != 1 || canvas.TextWidthStyle(lines[0], style) > 6 {
+					t.Fatalf("face %d ellipsis overflow: %q", face, lines)
+				}
+			}
+		}
+	}
+}
+
 // cellWrapper is wrapper with a fixed-pitch cell one unit wide: a proportional width is a
 // count of characters and a Mono one a count of cells, so where the two disagree is where
 // a wide character sits.

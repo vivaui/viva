@@ -186,7 +186,7 @@ func (host *textInputHost) show(element js.Value) {
 	if host.input.Terminal || host.input.MonoFace != gfx.MonoSystem {
 		style.Set("font", cssMonoFont(host.input.FontSize, host.input.Weight, false, host.input.MonoFace))
 	} else {
-		style.Set("font", cssFont(host.input.FontSize, host.input.Weight))
+		style.Set("font", cssFaceFont(host.input.FontSize, host.input.Weight, false, host.input.Face))
 	}
 	style.Set("textAlign", textAlignCSS(host.input.Alignment))
 	style.Set("opacity", "1")

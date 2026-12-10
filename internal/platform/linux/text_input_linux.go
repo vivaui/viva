@@ -313,7 +313,7 @@ func (state *linuxTextInput) rebuild() error {
 	}
 	state.labels[len(state.baseLabels)] = platform.TextLabel{
 		Value: shown, X: inputState.X, Y: inputState.Y, Width: inputState.Width, Height: inputState.Height,
-		FontSize: inputState.FontSize, Weight: inputState.Weight, FontGeneration: inputState.FontGeneration, Color: inputState.Color, Layer: inputState.Layer, Mono: inputState.Terminal, MonoFace: inputState.MonoFace, Baseline: inputState.Baseline,
+		FontSize: inputState.FontSize, Weight: inputState.Weight, Face: inputState.Face, FontGeneration: inputState.FontGeneration, Color: inputState.Color, Layer: inputState.Layer, Mono: inputState.Terminal, MonoFace: inputState.MonoFace, Baseline: inputState.Baseline,
 		// The editor draws over the field, caret and selection: after every shape.
 		ShapesBefore: uint32(len(state.rectangles)),
 	}
@@ -339,7 +339,12 @@ func (state *linuxTextInput) rebuild() error {
 	if err != nil {
 		return err
 	}
-	textWidth := state.engine.Width(shown, inputState.FontSize, inputState.Weight)
+	var textWidth float32
+	if engine, ok := state.engine.(gfx.FaceTextEngine); ok {
+		textWidth = engine.WidthFace(shown, gfx.TextStyle{Size: inputState.FontSize, Weight: inputState.Weight, Face: inputState.Face})
+	} else {
+		textWidth = state.engine.Width(shown, inputState.FontSize, inputState.Weight)
+	}
 	state.scroll = 0
 	if !inputState.Placed && !inputState.PointerPlacement {
 		state.scroll = state.scrollFor(inputState.Width, caretX, textWidth)
@@ -445,6 +450,9 @@ func (state *linuxTextInput) rebuildTerminalPreedit(shown string) {
 func (state *linuxTextInput) prefixWidth(shown string, values []rune, end int, size float32) (float32, error) {
 	if end <= 0 {
 		return 0, nil
+	}
+	if engine, ok := state.engine.(gfx.FaceTextEngine); ok {
+		return engine.CaretFace(shown, gfx.TextStyle{Size: size, Weight: state.input.Weight, Face: state.input.Face}, len(string(values[:end]))), nil
 	}
 	return state.engine.Caret(shown, size, state.input.Weight, len(string(values[:end]))), nil
 }
@@ -682,7 +690,12 @@ func (state *linuxTextInput) nearestTextIndex(x float32) (int, error) {
 	// One line is laid out: the caret's (see rebuild), and the click is on it.
 	start, end, first := platform.TextLine(shown, state.caretIndex())
 	shown = shown[start:end]
-	offset := state.engine.OffsetAt(shown, state.input.FontSize, state.input.Weight, x)
+	var offset int
+	if engine, ok := state.engine.(gfx.FaceTextEngine); ok {
+		offset = engine.HitFace(shown, gfx.TextStyle{Size: state.input.FontSize, Weight: state.input.Weight, Face: state.input.Face}, x).Offset
+	} else {
+		offset = state.engine.OffsetAt(shown, state.input.FontSize, state.input.Weight, x)
+	}
 	return first + utf8.RuneCountInString(shown[:max(0, min(offset, len(shown)))]), nil
 }
 

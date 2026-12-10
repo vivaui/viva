@@ -21,11 +21,13 @@ import (
 type Key struct {
 	Value        string
 	Size, Weight float32
+	Face         uint16
 }
 
 type cacheKey struct {
 	value        string
 	size, weight uint32
+	face         uint16
 }
 
 func (key Key) identity() cacheKey {
@@ -36,7 +38,7 @@ func (key Key) identity() cacheKey {
 	if weight == 0 {
 		weight = 0
 	}
-	return cacheKey{value: key.Value, size: math.Float32bits(size), weight: math.Float32bits(weight)}
+	return cacheKey{value: key.Value, size: math.Float32bits(size), weight: math.Float32bits(weight), face: key.Face}
 }
 
 // Cache maps keys to a platform's shaped lines.

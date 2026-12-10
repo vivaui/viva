@@ -1192,6 +1192,7 @@ type Label struct {
 	FontSize         float32
 	Weight           float32
 	Italic           bool
+	Face             gfx.FontFace
 	Color            gfx.Color
 	Layer            uint16
 	// ShapesBefore is how many shape instances the frame painted before this
@@ -1240,6 +1241,7 @@ type Editor struct {
 	Bounds      gfx.Rect
 	FontSize    float32
 	Weight      float32
+	Face        gfx.FontFace
 	Alignment   gfx.Alignment
 	Layer       uint16
 	MonoFace    gfx.MonoFace
@@ -1388,7 +1390,7 @@ func (driver *Driver) Snapshot() Snapshot {
 			OriginX:  label.OriginX, OriginY: label.OriginY,
 			FontSize: label.FontSize, Weight: label.Weight, Italic: label.Italic,
 			Color: gfx.Color{Red: float32(label.Color.Red), Green: float32(label.Color.Green), Blue: float32(label.Color.Blue), Alpha: float32(label.Color.Alpha)},
-			Layer: label.Layer, ShapesBefore: label.ShapesBefore, FontGeneration: label.FontGeneration,
+			Layer: label.Layer, ShapesBefore: label.ShapesBefore, FontGeneration: label.FontGeneration, Face: label.Face,
 			Mono: label.Mono, MonoFace: label.MonoFace, CellWidth: label.CellWidth, Baseline: label.Baseline, Runs: append([]gfx.TextRun(nil), label.Runs...),
 			Clip: label.Clip, Clipped: label.Clipped,
 			BitmapWidth: label.BitmapWidth, BitmapHeight: label.BitmapHeight, BitmapStride: label.BitmapStride,
@@ -1410,7 +1412,7 @@ func (driver *Driver) Snapshot() Snapshot {
 		input := painter.nativeText
 		snapshot.Editor = &Editor{
 			Bounds:   gfx.Rect{X: input.X, Y: input.Y, Width: input.Width, Height: input.Height},
-			FontSize: input.FontSize, Weight: input.Weight, Alignment: input.Alignment,
+			FontSize: input.FontSize, Weight: input.Weight, Face: input.Face, Alignment: input.Alignment,
 			// Layer keeps a field inside a popup, dialog or sheet above that
 			// surface's own paint in an offscreen render, as it already is in a
 			// window.

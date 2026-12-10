@@ -149,6 +149,7 @@ type TextInputContext struct {
 	TextBounds gfx.Rect
 	FontSize   float32
 	FontWeight float32
+	Face       gfx.FontFace
 	TextColor  gfx.Color
 	Alignment  gfx.Alignment
 	// TextScroll is how far a field that paints its own line moved it left to keep its
@@ -174,6 +175,8 @@ type TextInput struct {
 	Bounds   gfx.Rect
 	FontSize float32
 	Weight   float32
+	// Face chooses a proportional font, or follows the hit's text face when zero.
+	Face     gfx.FontFace
 	Color    gfx.Color
 	MonoFace gfx.MonoFace
 	// Alignment places a fitted line within Bounds. Zero keeps the existing

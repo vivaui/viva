@@ -89,6 +89,48 @@ func (browser *fakeBrowser) Rects(value string, size, weight float32, rtl bool, 
 
 type italicBrowser struct{ fakeBrowser }
 
+type faceBrowser struct{ fakeBrowser }
+
+func (browser *faceBrowser) WidthFace(value string, style gfx.TextStyle, rtl bool) float32 {
+	return browser.fakeBrowser.Width(value, style.Size*(1+float32(style.Face)), style.Weight, rtl)
+}
+
+func (browser *faceBrowser) RectsFace(value string, style gfx.TextStyle, rtl bool, bounds []int32, lefts, rights []float32) {
+	browser.fakeBrowser.Rects(value, style.Size*(1+float32(style.Face)), style.Weight, rtl, bounds, lefts, rights)
+}
+
+func TestPerRunFacesShareNoGeometryAndAllocateNothingWhenWarm(t *testing.T) {
+	browser := &faceBrowser{}
+	engine := New(browser)
+	spans := make([]gfx.TextSpan, 0, 1)
+	query := func() {
+		for face := gfx.FontFace(0); face < 2; face++ {
+			style := gfx.TextStyle{Size: 10, Face: face}
+			width := float32(20) * (1 + float32(face))
+			if got := engine.WidthFace("abcd", style); got != width {
+				t.Fatalf("face %d: width=%g, want %g", face, got, width)
+			}
+			if got := engine.CaretFace("abcd", style, 2); got != width/2 {
+				t.Fatalf("face %d: caret=%g, want %g", face, got, width/2)
+			}
+			if hit := engine.HitFace("abcd", style, width*0.75); hit.Offset != 3 || hit.X != width*0.75 {
+				t.Fatalf("face %d: hit=%+v", face, hit)
+			}
+			spans = engine.SelectionFace(spans[:0], "abcd", style, 0, 4)
+			if len(spans) != 1 || spans[0].Width != width {
+				t.Fatalf("face %d: selection=%+v", face, spans)
+			}
+		}
+	}
+	query()
+	if allocations := testing.AllocsPerRun(100, query); allocations != 0 {
+		t.Fatalf("warm face queries allocated %g times", allocations)
+	}
+	if browser.widths != 2 || browser.rectCalls != 2 {
+		t.Fatalf("warm face queries measured %d widths and %d geometries", browser.widths, browser.rectCalls)
+	}
+}
+
 func (browser *italicBrowser) WidthStyle(value string, size, weight float32, italic, rtl bool) float32 {
 	width := browser.fakeBrowser.Width(value, size, weight, rtl)
 	if italic {

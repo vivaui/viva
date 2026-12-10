@@ -69,7 +69,8 @@ func TestBuilderCharacterizesTheFrame(t *testing.T) {
 	canvas.Fill(sharpBounds, sharp)
 	canvas.Rounded(roundBounds, 8, round)
 	canvas.Shadow(shadowBounds, 4, gfx.ShadowStyle{OffsetY: 2, Blur: 6}, shade)
-	canvas.Label("proportional", proportional, gfx.TextStyle{Size: 12, Weight: 400, Color: textColor})
+	face := gfx.FontFamily("Frame Test Prose")
+	canvas.Label("proportional", proportional, gfx.TextStyle{Size: 12, Weight: 400, Face: face, Color: textColor})
 	canvas.Clip(clip)
 	canvas.Fill(cutBounds, cut)
 	canvas.Label("cut label", gfx.Rect{X: 30, Y: 40, Width: 60, Height: 12}, gfx.TextStyle{Size: 12, Color: textColor})
@@ -157,7 +158,7 @@ func TestBuilderCharacterizesTheFrame(t *testing.T) {
 		t.Errorf("backdrop label = %+v", got)
 	}
 	if got := labels[1]; got.Value != "proportional" || got.Layer != 1 || got.ShapesBefore != 3 ||
-		got.FontSize != 12 || got.Weight != 400 || got.Color != platformColor(textColor) || got.Mono {
+		got.FontSize != 12 || got.Weight != 400 || got.Face != face || got.Color != platformColor(textColor) || got.Mono {
 		t.Errorf("proportional label = %+v", got)
 	}
 	if got := labels[2]; got.Value != "cut label" || got.Layer != 1 || got.ShapesBefore != 4 ||

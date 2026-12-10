@@ -365,6 +365,18 @@ func TestLabelPicturesDoNotRetainUnremovableMapKeys(t *testing.T) {
 	}
 }
 
+func TestProportionalFacesHaveSeparateRetainedPictures(t *testing.T) {
+	var renderer renderer
+	label := labelTexture{label: pictureLabels(platform.Color{Alpha: 1})[0]}
+	label.label.Face = gfx.FontFamily("Arial")
+	first, firstOK := renderer.pictureKey(&label, 1, 0, 300, 40)
+	label.label.Face = gfx.FontFamily("Georgia")
+	second, secondOK := renderer.pictureKey(&label, 1, 0, 300, 40)
+	if !firstOK || !secondOK || first == second {
+		t.Fatal("two proportional faces shared one label picture cache key")
+	}
+}
+
 func BenchmarkLabelPicturePageSwitch(b *testing.B) {
 	for _, cached := range []bool{false, true} {
 		for _, warm := range []bool{false, true} {
