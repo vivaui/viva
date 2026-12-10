@@ -73,15 +73,220 @@ func TestTextareaTypedSemanticsAndCommandBoundary(t *testing.T) {
 }
 
 func TestTextareaNativeEditingLeavesGlyphsToPlatform(t *testing.T) {
-	var canvas gfx.Canvas
-	PaintTextarea(&canvas, gfx.LightTheme(), gfx.Rect{Width: 180, Height: 80}, TextareaSnapshot{
-		ID: gfx.Item(9), Label: "Notes", Value: "native\ntext", NativeEditing: true, Focused: true,
-	})
-	if len(canvas.Texts()) != 0 {
-		t.Fatalf("native editing painted duplicate text: %+v", canvas.Texts())
+	for _, mono := range []bool{false, true} {
+		var canvas gfx.Canvas
+		PaintTextarea(&canvas, gfx.LightTheme(), gfx.Rect{Width: 180, Height: 80}, TextareaSnapshot{
+			ID: gfx.Item(9), Label: "Notes", Value: "native\ntext", NativeEditing: true, Focused: true, Mono: mono,
+		})
+		if len(canvas.Texts()) != 0 {
+			t.Fatalf("mono=%v: native editing painted duplicate text: %+v", mono, canvas.Texts())
+		}
+		hits := canvas.Hits()
+		if len(hits) != 1 || hits[0].Value != "native\ntext" || !hits[0].Multiline || hits[0].HideNativeOverlays {
+			t.Fatalf("mono=%v: native editing semantics = %+v", mono, hits)
+		}
+		text, ok := canvas.HitText(&hits[0])
+		if !ok || text.Color.Alpha == 0 {
+			t.Fatalf("mono=%v: native editor text hidden: %+v", mono, text)
+		}
 	}
-	if hits := canvas.Hits(); len(hits) != 1 || hits[0].Value != "native\ntext" || !hits[0].Multiline {
-		t.Fatalf("native editing semantics = %+v", hits)
+}
+
+func TestMonoTextareaSelfPaintsCallerSelection(t *testing.T) {
+	var canvas gfx.Canvas
+	var layout TextareaLayout
+	theme := gfx.LightTheme()
+	PaintTextarea(&canvas, theme, gfx.Rect{Width: 180, Height: 80}, TextareaSnapshot{
+		ID: gfx.Item(9), Value: "native", Focused: true, Mono: true,
+		HideEditorText: true, ShowCaret: true, Layout: &layout,
+		Caret: 4, SelectionStart: 1, SelectionEnd: 4,
+	})
+	hits := canvas.Hits()
+	if len(hits) != 1 || !hits[0].HideNativeOverlays {
+		t.Fatal("self-painted textarea did not hide native overlays")
+	}
+	caret, ok := layout.CaretBounds()
+	if !ok || caret.X <= layout.Content.X {
+		t.Fatalf("caller caret was not placed within the text: %+v, %v", caret, ok)
+	}
+	for _, rectangle := range canvas.Rectangles() {
+		if rectangle.Color == theme.Selection && rectangle.Bounds.Width > 0 {
+			return
+		}
+	}
+	t.Fatal("caller selection was not painted")
+}
+
+type textareaBidiEngine struct{ gfx.TextEngine }
+
+func (textareaBidiEngine) FittedMonoCarets(dst []gfx.FittedMonoCaret, value string, _ gfx.TextStyle, span float32) ([]gfx.FittedMonoCaret, bool) {
+	switch value {
+	case "aאבz":
+		return append(dst,
+			gfx.FittedMonoCaret{Offset: 0, Leading: 0, Trailing: 0},
+			gfx.FittedMonoCaret{Offset: 1, Leading: span * .75, Trailing: span * .25},
+			gfx.FittedMonoCaret{Offset: 3, Leading: span * .5, Trailing: span * .5},
+			gfx.FittedMonoCaret{Offset: 5, Leading: span * .75, Trailing: span * .25},
+			gfx.FittedMonoCaret{Offset: 6, Leading: span, Trailing: span},
+		), true
+	case "אב":
+		return append(dst,
+			gfx.FittedMonoCaret{Offset: 0, Leading: span, Trailing: span},
+			gfx.FittedMonoCaret{Offset: 2, Leading: span * .5, Trailing: span * .5},
+			gfx.FittedMonoCaret{Offset: 4, Leading: 0, Trailing: 0},
+		), true
+	}
+	return dst, false
+}
+
+func TestMonoTextareaBidiGeometryFollowsFittedLabel(t *testing.T) {
+	for _, tc := range []struct {
+		name, value                         string
+		caret, selectionStart, selectionEnd int
+		caretColumn, selectionColumn        float32
+		hits                                []struct {
+			column, caretColumn float32
+			offset              int
+		}
+	}{
+		{"mixed", "aאבz", 3, 1, 3, 2, 2, []struct {
+			column, caretColumn float32
+			offset              int
+		}{{.9, 1, 1}, {2.9, 3, 1}}},
+		{"rtl", "אב", 2, 0, 2, 1, 1, []struct {
+			column, caretColumn float32
+			offset              int
+		}{{1.1, 1, 2}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var canvas gfx.Canvas
+			canvas.SetTextEngine(textareaBidiEngine{gfx.ReferenceTextEngine()})
+			var layout TextareaLayout
+			theme := gfx.LightTheme()
+			snapshot := TextareaSnapshot{ID: gfx.Item(1), Value: tc.value, Mono: true, Focused: true,
+				HideEditorText: true, ShowCaret: true, Layout: &layout, Caret: tc.caret,
+				SelectionStart: tc.selectionStart, SelectionEnd: tc.selectionEnd}
+			paint := func() {
+				canvas.Reset()
+				PaintTextarea(&canvas, theme, gfx.Rect{Width: 240, Height: 80}, snapshot)
+			}
+			paint()
+			text := canvas.Texts()[0]
+			runs := canvas.TextRuns(text)
+			if len(runs) != 1 || !runs[0].Ligatures || text.Value != tc.value {
+				t.Fatalf("bidi line was not painted as one fitted run: %+v", text)
+			}
+			cell := text.CellWidth
+			caret, ok := layout.CaretBounds()
+			if !ok || !near(caret.X, text.Bounds.X+tc.caretColumn*cell) {
+				t.Fatalf("caret = %+v, %v; line = %+v", caret, ok, text)
+			}
+			found := false
+			for _, rectangle := range canvas.Rectangles() {
+				if rectangle.Color == theme.Selection && near(rectangle.Bounds.X, text.Bounds.X+tc.selectionColumn*cell) && near(rectangle.Bounds.Width, cell) {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("selection did not cover the visually selected glyph")
+			}
+			if tc.name == "mixed" {
+				snapshot.SelectionStart, snapshot.SelectionEnd = 0, 3
+				paint()
+				var left, right bool
+				for _, rectangle := range canvas.Rectangles() {
+					if rectangle.Color != theme.Selection || !near(rectangle.Bounds.Width, cell) {
+						continue
+					}
+					left = left || near(rectangle.Bounds.X, text.Bounds.X)
+					right = right || near(rectangle.Bounds.X, text.Bounds.X+2*cell)
+				}
+				if !left || !right {
+					t.Fatal("mixed-direction selection did not paint both visual spans")
+				}
+			}
+			for _, hit := range tc.hits {
+				at, ok := layout.OffsetAt(gfx.Point{X: text.Bounds.X + hit.column*cell, Y: text.Bounds.Y + 1})
+				if !ok || at != hit.offset {
+					t.Fatalf("hit at column %v = %d, %v; want %d", hit.column, at, ok, hit.offset)
+				}
+				snapshot.Caret = at
+				paint()
+				caret, ok = layout.CaretBounds()
+				if !ok || !near(caret.X, text.Bounds.X+hit.caretColumn*cell) {
+					t.Fatalf("caret after hit at %v = %+v, %v", hit.column, caret, ok)
+				}
+			}
+		})
+	}
+}
+
+func TestMonoTextareaBidiFallsBackWhenShapingUnavailable(t *testing.T) {
+	var canvas gfx.Canvas
+	var layout TextareaLayout
+	PaintTextarea(&canvas, gfx.LightTheme(), gfx.Rect{Width: 240, Height: 80}, TextareaSnapshot{
+		ID: gfx.Item(1), Value: "aאבz", Mono: true, Layout: &layout, Caret: 3,
+	})
+	if text := canvas.Texts()[0]; text.RunCount != 0 {
+		t.Fatalf("unshaped fallback changed its native label: %+v", text)
+	}
+	if _, ok := layout.CaretBounds(); !ok {
+		t.Fatal("fallback lost the caret")
+	}
+}
+
+func TestMonoTextareaBidiPaintAndHitAllocations(t *testing.T) {
+	var canvas gfx.Canvas
+	canvas.SetTextEngine(textareaBidiEngine{gfx.ReferenceTextEngine()})
+	var layout TextareaLayout
+	theme := gfx.LightTheme()
+	snapshot := TextareaSnapshot{
+		ID: gfx.Item(1), Value: "aאבz", Mono: true, Focused: true,
+		HideEditorText: true, ShowCaret: true, Layout: &layout,
+		Caret: 3, SelectionStart: 0, SelectionEnd: 3,
+	}
+	paint := func() {
+		canvas.Reset()
+		PaintTextarea(&canvas, theme, gfx.Rect{Width: 240, Height: 80}, snapshot)
+	}
+	paint()
+	label := canvas.Texts()[0]
+	point := gfx.Point{X: label.Bounds.X + 2.9*label.CellWidth, Y: label.Bounds.Y + 1}
+	hit := func() {
+		if offset, ok := layout.OffsetAt(point); !ok || offset != 1 {
+			t.Fatalf("bidi hit = %d, %v; want byte 1", offset, ok)
+		}
+	}
+	hit()
+	if allocations := testing.AllocsPerRun(100, paint); allocations != 0 {
+		t.Errorf("warmed bidi textarea paint allocated %v times per run", allocations)
+	} else {
+		t.Logf("warmed bidi textarea paint: %v allocations per run", allocations)
+	}
+	if allocations := testing.AllocsPerRun(100, hit); allocations != 0 {
+		t.Errorf("warmed bidi textarea hit allocated %v times per run", allocations)
+	} else {
+		t.Logf("warmed bidi textarea hit: %v allocations per run", allocations)
+	}
+}
+
+func BenchmarkMonoTextareaBidiPaint(b *testing.B) {
+	var canvas gfx.Canvas
+	canvas.SetTextEngine(textareaBidiEngine{gfx.ReferenceTextEngine()})
+	var layout TextareaLayout
+	theme := gfx.LightTheme()
+	snapshot := TextareaSnapshot{
+		ID: gfx.Item(1), Value: "aאבz", Mono: true, Focused: true,
+		HideEditorText: true, ShowCaret: true, Layout: &layout,
+		Caret: 3, SelectionStart: 0, SelectionEnd: 3,
+	}
+	bounds := gfx.Rect{Width: 240, Height: 80}
+	PaintTextarea(&canvas, theme, bounds, snapshot)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		canvas.Reset()
+		PaintTextarea(&canvas, theme, bounds, snapshot)
 	}
 }
 

@@ -59,6 +59,10 @@ type keptDeclaration struct {
 // keep records the declaration Draw just made, for the paints after it.
 func (p *Page) keep(Surface *gfx.Canvas, bounds Rect) {
 	k := &p.kept
+	if Surface == nil || Surface.Delivering() {
+		k.ok = false
+		return
+	}
 	k.ok = !declareEveryPaint && !k.volatile && !k.glides && p.View.Frame != nil && p.View.Frame.done
 	k.bounds, k.theme, k.inputs = bounds, p.themeEpoch, p.inputs
 	k.scale, k.fonts = Surface.PixelScale(), Surface.FontGeneration()

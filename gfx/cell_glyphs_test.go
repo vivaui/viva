@@ -232,6 +232,21 @@ func TestReplaceCellGlyphs(t *testing.T) {
 	}
 }
 
+func TestFittedBidiRunKeepsCellGlyphsInShapedText(t *testing.T) {
+	value := "aאב█"
+	run := TextRun{Bytes: int32(len(value)), Cells: 4, Ligatures: true, Color: Color{Alpha: 1}}
+	got, runs := ReplaceCellGlyphs(value, []TextRun{run})
+	if got != value || runs[0] != run {
+		t.Fatalf("fitted bidi run changed to %q, %+v", got, runs)
+	}
+	var canvas Canvas
+	canvas.LabelRuns(value, Rect{Width: 100, Height: 20}, TextStyle{Size: 12, Mono: true}, 8, []TextRun{run})
+	shapes := canvas.CellGlyphGeometry(CellGlyphShapes{}, canvas.Texts()[0])
+	if len(shapes.Rectangles) != 0 || len(shapes.Triangles) != 0 {
+		t.Fatalf("fitted bidi run drew cell geometry over shaped text: %+v", shapes)
+	}
+}
+
 // FuzzReplaceCellGlyphs feeds terminal bytes to ReplaceCellGlyphs split into runs at
 // arbitrary byte offsets, including the middle of a glyph: whatever walks those bytes,
 // the text stays the same characters with every whole glyph standing in for one space,

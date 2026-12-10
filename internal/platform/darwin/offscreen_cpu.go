@@ -106,7 +106,7 @@ func (offscreen *CPUOffscreen) inputOverlay(input *TextInput) (raster.Label, boo
 		C.double(input.Width), C.double(input.Height),
 		C.size_t(start), C.size_t(end-start), C.size_t(markedStart), C.size_t(markedEnd-markedStart),
 		C.int(boolInt(input.State.Composing)), C.int(1), C.int(boolInt(input.Terminal)),
-		C.int(boolInt(input.HideNativeOverlays)), C.int(input.MonoFace),
+		C.int(boolInt(input.HideNativeOverlays)), C.int(input.MonoFace), C.int(input.Face),
 		C.double(input.CellWidth), C.double(input.Baseline), C.int(alignment),
 		&pixels, &pixelWidth, &pixelHeight,
 	)

@@ -336,6 +336,7 @@ func (state *workerTextState) resolve(provider window.TextInputProvider, context
 		Bounds:             input.Bounds,
 		FontSize:           input.FontSize,
 		Weight:             input.Weight,
+		Face:               input.Face,
 		Color:              input.Color,
 		MonoFace:           input.MonoFace,
 		Alignment:          input.Alignment,

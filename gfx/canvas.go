@@ -171,6 +171,9 @@ type TextStyle struct {
 	Weight float32
 	Italic bool
 	Color  Color
+	// Face selects a proportional family without changing the interface font.
+	// Mono lines use MonoFace instead.
+	Face FontFace
 	// Mono selects the system fixed-pitch font instead of the proportional
 	// one and sets the line on its grid: every character stands on the cells of
 	// Canvas.MonoCellSize, a wide character on two and a combining mark on the
@@ -231,7 +234,8 @@ const (
 // The characters IsCellGlyph names — Block Elements, Box Drawing, Braille, the corner shapes of
 // Geometric Shapes, Powerline and the Symbols for Legacy Computing — are not drawn from a font:
 // the renderer draws their geometry in the cell, so neighbouring cells meet without a seam; see
-// Canvas.CellGlyphGeometry.
+// Canvas.CellGlyphGeometry. A whole shaped bidirectional run keeps these characters
+// in the font so its shaping and visual order remain intact.
 //
 // Ligatures asks the fixed-pitch renderer to shape the run as one line instead
 // of placing one glyph per cell, so a font's programming ligatures appear. The
@@ -627,6 +631,7 @@ type HitOptions struct {
 	TextBounds Rect
 	TextSize   float32
 	TextWeight float32
+	TextFace   FontFace
 	TextColor  Color
 	// TextAlignment is the line's placement within TextBounds. Zero preserves
 	// an ordinary input's left alignment; the component resolves its default.
@@ -677,7 +682,7 @@ func (options HitOptions) IsZero() bool {
 		!options.Invalid && !options.Secure && options.Description == "" && options.Level == 0 && options.PosInSet == 0 && options.SetSize == 0 &&
 		options.Live == 0 && options.Range == (ValueRange{}) && !options.SkipFocus && !options.SkipTab && !options.Backdrop && !options.PassSecondary &&
 		!options.PassPrimary && !options.label && !options.Presentational && !options.Autofocus &&
-		options.TextBounds == (Rect{}) && options.TextSize == 0 && options.TextWeight == 0 && options.TextColor == (Color{}) && options.TextAlignment == 0 &&
+		options.TextBounds == (Rect{}) && options.TextSize == 0 && options.TextWeight == 0 && options.TextFace == 0 && options.TextColor == (Color{}) && options.TextAlignment == 0 &&
 		options.TextScroll == 0 && !options.HideNativeOverlays && !options.NavigationKeys && !options.TypeAhead && !options.TakesEdge && options.Placement == nil
 }
 
@@ -701,6 +706,7 @@ type HitText struct {
 	Bounds    Rect
 	Size      float32
 	Weight    float32
+	Face      FontFace
 	Color     Color
 	Alignment Alignment
 	Placement TextPlacement
@@ -1146,10 +1152,15 @@ func (canvas *Canvas) TextWidthWeight(value string, size, weight float32) float3
 // every character on the cells of its face (MonoCellSize), as a Mono Label draws it, so its
 // width is the cell times the cells it covers: one for each character, two for a wide one
 // (East Asian Width F or W) and none for a combining mark. Only Size, Weight, Italic, Mono
-// and MonoFace of the style matter.
+// Face and MonoFace of the style matter.
 func (canvas *Canvas) TextWidthStyle(value string, style TextStyle) float32 {
 	if style.Mono {
 		return canvas.monoWidth(value, style)
+	}
+	if style.Face != 0 && canvas.measurer == nil {
+		if engine, ok := canvas.engine.(FaceTextEngine); ok {
+			return engine.WidthFace(value, style)
+		}
 	}
 	if !style.Italic || value == "" {
 		return canvas.TextWidthWeight(value, style.Size, style.Weight)
@@ -1745,6 +1756,11 @@ func (canvas *Canvas) TextCaretStyle(value string, style TextStyle, offset int) 
 	if style.Mono {
 		return canvas.monoWidth(value[:clampOffset(value, offset)], style)
 	}
+	if style.Face != 0 && canvas.measurer == nil {
+		if engine, ok := canvas.engine.(FaceTextEngine); ok {
+			return engine.CaretFace(value, style, clampOffset(value, offset))
+		}
+	}
 	if !style.Italic {
 		return canvas.TextCaret(value, style.Size, style.Weight, offset)
 	}
@@ -1785,6 +1801,13 @@ func (canvas *Canvas) TextSelectionStyle(dst []TextSpan, value string, style Tex
 			start, end = end, start
 		}
 		return append(dst, TextSpan{X: canvas.monoWidth(value[:start], style), Width: canvas.monoWidth(value[start:end], style)})
+	}
+	if style.Face != 0 && canvas.measurer == nil {
+		if engine, ok := canvas.engine.(FaceTextEngine); ok {
+			start, end = clampOffset(value, start), clampOffset(value, end)
+			canvas.spans = engine.SelectionFace(canvas.spans[:0], value, style, min(start, end), max(start, end))
+			return append(dst, canvas.spans...)
+		}
 	}
 	if !style.Italic {
 		return canvas.TextSelection(dst, value, style.Size, style.Weight, start, end)
@@ -1832,11 +1855,30 @@ func (canvas *Canvas) TextHitAt(value string, size, weight, x float32) TextHit {
 	return TextHit{Offset: offset, X: canvas.TextCaret(value, size, weight, offset)}
 }
 
+// TextHitAtStyle is TextHitAt with the same face and slant as the drawn line.
+func (canvas *Canvas) TextHitAtStyle(value string, style TextStyle, x float32) TextHit {
+	if !style.Mono && canvas.measurer == nil {
+		if engine, ok := canvas.engine.(FaceTextEngine); ok {
+			return engine.HitFace(value, style, x)
+		}
+	}
+	if !style.Mono && !style.Italic {
+		return canvas.TextHitAt(value, style.Size, style.Weight, x)
+	}
+	offset := canvas.TextOffsetAtStyle(value, style, x)
+	return TextHit{Offset: offset, X: canvas.TextCaretStyle(value, style, offset)}
+}
+
 // TextOffsetAtStyle is TextOffsetAt for a style that may be italic or fixed-pitch (see
 // TextWidthStyle).
 func (canvas *Canvas) TextOffsetAtStyle(value string, style TextStyle, x float32) int {
 	if style.Mono {
 		return offsetAtByPrefix(value, x, func(prefix string) float32 { return canvas.monoWidth(prefix, style) })
+	}
+	if style.Face != 0 && canvas.measurer == nil {
+		if engine, ok := canvas.engine.(FaceTextEngine); ok {
+			return clampOffset(value, engine.HitFace(value, style, x).Offset)
+		}
 	}
 	if !style.Italic {
 		return canvas.TextOffsetAt(value, style.Size, style.Weight, x)
@@ -1970,10 +2012,10 @@ func (canvas *Canvas) HitWithOptions(id ID, bounds Rect, label string, options H
 	// hit list does not carry it. One declaration appends at most one entry, so a
 	// stretch of hits owns a contiguous stretch of hitTexts (see replay.go).
 	var text int32
-	if options.TextBounds != (Rect{}) || options.TextSize != 0 || options.TextWeight != 0 ||
+	if options.TextBounds != (Rect{}) || options.TextSize != 0 || options.TextWeight != 0 || options.TextFace != 0 ||
 		options.TextColor != (Color{}) || options.TextAlignment != 0 || options.TextScroll != 0 || options.Placement != nil {
 		canvas.hitTexts = append(canvas.hitTexts, HitText{
-			Bounds: options.TextBounds, Size: options.TextSize, Weight: options.TextWeight,
+			Bounds: options.TextBounds, Size: options.TextSize, Weight: options.TextWeight, Face: options.TextFace,
 			Color: options.TextColor, Alignment: options.TextAlignment, Placement: options.Placement,
 			Scroll: options.TextScroll,
 		})

@@ -509,6 +509,7 @@ type TextLabel struct {
 	FontSize float32
 	Weight   float32
 	Italic   bool
+	Face     gfx.FontFace
 	Color    Color
 	Layer    uint16
 	// ShapesBefore is how many shape instances the frame painted before this
@@ -1125,6 +1126,7 @@ type TextInput struct {
 	Height   float32
 	FontSize float32
 	Weight   float32
+	Face     gfx.FontFace
 	// FontGeneration is the canvas font generation the text is drawn in
 	// (gfx.Canvas.FontGeneration). The platform holds a picture of the editor, so a
 	// field already on screen has to be drawn again when the fonts change under it.

@@ -25,6 +25,10 @@ type ScrollAreaLayout struct {
 	// Frozen pins the leading Frozen pixels of the content while the rest
 	// scrolls; only the horizontal track and thumb shrink to the moving window.
 	Frozen float32
+	// Inset is the gap between a bar and its track's edge; 0 keeps scrollAreaBarInset.
+	Inset float32
+	// MinThumb is the shortest a thumb gets; 0 keeps scrollAreaMinThumb.
+	MinThumb float32
 }
 
 // LayoutScrollArea computes the viewport, translated content, tracks, thumbs and
@@ -58,12 +62,21 @@ func LayoutScrollArea(bounds gfx.Rect, content gfx.Size, layout ScrollAreaLayout
 	hasHorizontal := maximumX > 0 && viewport.Height > 0
 	hasVertical := maximumY > 0 && viewport.Width > 0
 
+	inset := scrollAreaFiniteNonNegative(layout.Inset)
+	if inset <= 0 {
+		inset = scrollAreaBarInset
+	}
+	minThumb := scrollAreaFiniteNonNegative(layout.MinThumb)
+	if minThumb <= 0 {
+		minThumb = scrollAreaMinThumb
+	}
 	geometry := ScrollAreaGeometry{
 		Bounds: bounds, Viewport: viewport,
 		Content: gfx.Rect{
 			X: viewport.X - offsetX, Y: viewport.Y - offsetY,
 			Width: contentWidth, Height: contentHeight,
 		},
+		Inset:   inset,
 		OffsetX: offsetX, OffsetY: offsetY,
 		MaxOffsetX: maximumX, MaxOffsetY: maximumY,
 	}
@@ -84,7 +97,7 @@ func LayoutScrollArea(bounds gfx.Rect, content gfx.Size, layout ScrollAreaLayout
 			X: bounds.X + bounds.Width - barSize, Y: bounds.Y,
 			Width: barSize, Height: verticalExtent,
 		}
-		geometry.VerticalThumb = scrollAreaThumb(geometry.VerticalTrack, true, viewport.Height, contentHeight, offsetY, maximumY)
+		geometry.VerticalThumb = scrollAreaThumb(geometry.VerticalTrack, true, viewport.Height, contentHeight, offsetY, maximumY, inset, minThumb)
 	}
 	if hasHorizontal {
 		trackX := bounds.X
@@ -97,7 +110,7 @@ func LayoutScrollArea(bounds gfx.Rect, content gfx.Size, layout ScrollAreaLayout
 			X: trackX, Y: bounds.Y + bounds.Height - barSize,
 			Width: scrollAreaMax(horizontalExtent-(trackX-bounds.X), 0), Height: barSize,
 		}
-		geometry.HorizontalThumb = scrollAreaThumb(geometry.HorizontalTrack, false, horizontalViewport, contentWidth-frozen, offsetX, maximumX)
+		geometry.HorizontalThumb = scrollAreaThumb(geometry.HorizontalTrack, false, horizontalViewport, contentWidth-frozen, offsetX, maximumX, inset, minThumb)
 	}
 	return geometry
 }
@@ -128,11 +141,11 @@ func scrollAreaReservedViewport(bounds gfx.Rect, contentWidth, contentHeight, ba
 	return viewport
 }
 
-func scrollAreaThumb(track gfx.Rect, vertical bool, viewportExtent, contentExtent, offset, maximum float32) gfx.Rect {
+func scrollAreaThumb(track gfx.Rect, vertical bool, viewportExtent, contentExtent, offset, maximum, inset, minThumb float32) gfx.Rect {
 	inner := gfx.Rect{
-		X: track.X + scrollAreaBarInset, Y: track.Y + scrollAreaBarInset,
-		Width:  scrollAreaMax(track.Width-scrollAreaBarInset*2, 0),
-		Height: scrollAreaMax(track.Height-scrollAreaBarInset*2, 0),
+		X: track.X + inset, Y: track.Y + inset,
+		Width:  scrollAreaMax(track.Width-inset*2, 0),
+		Height: scrollAreaMax(track.Height-inset*2, 0),
 	}
 	trackExtent := inner.Width
 	if vertical {
@@ -142,7 +155,7 @@ func scrollAreaThumb(track gfx.Rect, vertical bool, viewportExtent, contentExten
 		return gfx.Rect{}
 	}
 	thumbExtent := trackExtent * viewportExtent / contentExtent
-	thumbExtent = scrollAreaClamp(thumbExtent, scrollAreaMin(scrollAreaMinThumb, trackExtent), trackExtent)
+	thumbExtent = scrollAreaClamp(thumbExtent, scrollAreaMin(minThumb, trackExtent), trackExtent)
 	position := float32(0)
 	if maximum > 0 {
 		position = (trackExtent - thumbExtent) * offset / maximum

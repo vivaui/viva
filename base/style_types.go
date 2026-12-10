@@ -40,6 +40,24 @@ type HoverIntent struct {
 	since  time.Time
 }
 
+// TreeDisclosure replaces the chevrons a tree draws for its branches: the icon of a
+// closed and of an open branch, their size, and the width of the column they occupy
+// before the row's content.
+type TreeDisclosure struct {
+	Collapsed, Expanded gfx.Icon
+	Size                float32
+	Slot                float32
+}
+
+// ScrollBarStyle overrides the geometry of a scroll area's bars. Zero fields keep
+// Viva's own values, so an application changes only what it needs.
+type ScrollBarStyle struct {
+	Size      float32 // the track width; 0 keeps 10
+	HoverSize float32 // the width of the hover overlay thumb; 0 keeps 6
+	Inset     float32 // the gap between a bar and its track's edge; 0 keeps 1
+	MinThumb  float32 // the least thumb length; 0 keeps 18
+}
+
 // ScrollAreaGeometry is the complete deterministic layout of one externally
 // controlled scroll area. Content is already translated by the clamped offset.
 type ScrollAreaGeometry struct {
@@ -51,10 +69,13 @@ type ScrollAreaGeometry struct {
 	HorizontalTrack gfx.Rect
 	HorizontalThumb gfx.Rect
 	Corner          gfx.Rect
-	OffsetX         float32
-	OffsetY         float32
-	MaxOffsetX      float32
-	MaxOffsetY      float32
+	// Inset is the gap the bars keep from their tracks' edges, so a caller turning a drag
+	// on a thumb into an offset uses the same value the area drew with.
+	Inset      float32
+	OffsetX    float32
+	OffsetY    float32
+	MaxOffsetX float32
+	MaxOffsetY float32
 }
 
 // resolve fills the fields the caller left zero with the overlay dialog's.
@@ -152,17 +173,25 @@ func (intent *HoverIntent) Rest(target gfx.ID, now time.Time, delay time.Duratio
 // Reset forgets the current candidate, as leaving the control does.
 func (intent *HoverIntent) Reset() { *intent = HoverIntent{} }
 
+func (geometry ScrollAreaGeometry) inset() float32 {
+	if geometry.Inset > 0 {
+		return geometry.Inset
+	}
+	return scrollAreaBarInset
+}
+
 // VerticalOffsetForThumb returns the content offset that places the top edge
 // of the vertical thumb at thumbTop: the inverse of the thumb placement, clamped
 // to [0, MaxOffsetY]. A caller turns a pointer drag on the scrollbar into its
 // owned offset with it, without repeating the track insets. It is zero when
 // the area does not scroll vertically.
 func (geometry ScrollAreaGeometry) VerticalOffsetForThumb(thumbTop float32) float32 {
-	travel := scrollAreaMax(geometry.VerticalTrack.Height-scrollAreaBarInset*2, 0) - geometry.VerticalThumb.Height
+	inset := geometry.inset()
+	travel := scrollAreaMax(geometry.VerticalTrack.Height-inset*2, 0) - geometry.VerticalThumb.Height
 	if travel <= 0 || geometry.MaxOffsetY <= 0 {
 		return 0
 	}
-	ratio := (thumbTop - (geometry.VerticalTrack.Y + scrollAreaBarInset)) / travel
+	ratio := (thumbTop - (geometry.VerticalTrack.Y + inset)) / travel
 	return scrollAreaClamp(ratio*geometry.MaxOffsetY, 0, geometry.MaxOffsetY)
 }
 
@@ -170,11 +199,12 @@ func (geometry ScrollAreaGeometry) VerticalOffsetForThumb(thumbTop float32) floa
 // of the horizontal thumb at thumbLeft. It is zero when the area does not scroll
 // horizontally.
 func (geometry ScrollAreaGeometry) HorizontalOffsetForThumb(thumbLeft float32) float32 {
-	travel := scrollAreaMax(geometry.HorizontalTrack.Width-scrollAreaBarInset*2, 0) - geometry.HorizontalThumb.Width
+	inset := geometry.inset()
+	travel := scrollAreaMax(geometry.HorizontalTrack.Width-inset*2, 0) - geometry.HorizontalThumb.Width
 	if travel <= 0 || geometry.MaxOffsetX <= 0 {
 		return 0
 	}
-	ratio := (thumbLeft - (geometry.HorizontalTrack.X + scrollAreaBarInset)) / travel
+	ratio := (thumbLeft - (geometry.HorizontalTrack.X + inset)) / travel
 	return scrollAreaClamp(ratio*geometry.MaxOffsetX, 0, geometry.MaxOffsetX)
 }
 

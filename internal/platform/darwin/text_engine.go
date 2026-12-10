@@ -73,6 +73,7 @@ var _ gfx.FontFamilyAware = (*TextEngine)(nil)
 var _ gfx.FontThickener = (*TextEngine)(nil)
 var _ gfx.TextRasterizer = (*TextEngine)(nil)
 var _ gfx.MonoCellEngine = (*TextEngine)(nil)
+var _ gfx.FaceTextEngine = (*TextEngine)(nil)
 
 // SetFontFamily implements gfx.FontFamilyAware: the family the interface's text is
 // shaped in, "" for the system font. The name is told to C, which holds it for
@@ -133,41 +134,37 @@ func (engine *TextEngine) Reset() {
 
 // line is the shaped line for value; the cache owns it and the lock must be held.
 func (engine *TextEngine) line(value string, size, weight float32) *C.viva_text_line {
-	key := textcache.Key{Value: value, Size: size, Weight: weight}
-	if line, ok := engine.cache.Get(key); ok {
-		return line
-	}
-	var data *C.uchar
-	if len(value) > 0 {
-		data = (*C.uchar)(unsafe.Pointer(unsafe.StringData(value)))
-	}
-	line := C.viva_text_line_create(data, C.size_t(len(value)), C.double(size), C.double(weight))
-	if line != nil {
-		engine.cache.Put(key, line)
-	}
-	return line
+	return engine.lineFace(value, size, weight, false, 0)
 }
 
 func (engine *TextEngine) lineStyle(value string, size, weight float32, italic bool) *C.viva_text_line {
-	if !italic {
-		return engine.line(value, size, weight)
+	return engine.lineFace(value, size, weight, italic, 0)
+}
+
+func (engine *TextEngine) lineFace(value string, size, weight float32, italic bool, face gfx.FontFace) *C.viva_text_line {
+	cache := engine.cache
+	if italic {
+		if engine.italicCache == nil {
+			engine.italicCache = textcache.New(lineCacheLimit, func(line *C.viva_text_line) { C.viva_text_line_release(line) })
+		}
+		cache = engine.italicCache
 	}
-	if engine.italicCache == nil {
-		engine.italicCache = textcache.New(lineCacheLimit, func(line *C.viva_text_line) { C.viva_text_line_release(line) })
-	}
-	key := textcache.Key{Value: value, Size: size, Weight: weight}
-	if line, ok := engine.italicCache.Get(key); ok {
+	key := textcache.Key{Value: value, Size: size, Weight: weight, Face: uint16(face)}
+	if line, ok := cache.Get(key); ok {
 		return line
+	}
+	if face != 0 {
+		syncMonoFamilies()
 	}
 	var data *C.uchar
 	if len(value) > 0 {
 		data = (*C.uchar)(unsafe.Pointer(unsafe.StringData(value)))
 	}
-	line := C.viva_text_line_create_style(data, C.size_t(len(value)), C.double(size), C.double(weight), 1)
+	line := C.viva_text_line_create_face(data, C.size_t(len(value)), C.double(size), C.double(weight), C.int(boolInt(italic)), C.int(face))
 	if line == nil {
 		return nil
 	}
-	engine.italicCache.Put(key, line)
+	cache.Put(key, line)
 	return line
 }
 
@@ -181,11 +178,12 @@ func (engine *TextEngine) retainedLine(value string, size, weight float32) *C.vi
 }
 
 func (engine *TextEngine) retainedLineStyle(value string, size, weight float32, italic bool) *C.viva_text_line {
-	if !italic {
-		return engine.retainedLine(value, size, weight)
-	}
+	return engine.retainedLineFace(value, size, weight, italic, 0)
+}
+
+func (engine *TextEngine) retainedLineFace(value string, size, weight float32, italic bool, face gfx.FontFace) *C.viva_text_line {
 	engine.mutex.Lock()
-	line := engine.lineStyle(value, size, weight, italic)
+	line := engine.lineFace(value, size, weight, italic, face)
 	C.viva_text_line_retain(line)
 	engine.mutex.Unlock()
 	return line
@@ -206,15 +204,16 @@ func (engine *TextEngine) Width(value string, size, weight float32) float32 {
 }
 
 func (engine *TextEngine) WidthStyle(value string, size, weight float32, italic bool) float32 {
-	if !italic {
-		return engine.Width(value, size, weight)
-	}
-	if value == "" || size <= 0 {
+	return engine.WidthFace(value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic})
+}
+
+func (engine *TextEngine) WidthFace(value string, style gfx.TextStyle) float32 {
+	if value == "" || style.Size <= 0 {
 		return 0
 	}
 	engine.mutex.Lock()
 	defer engine.mutex.Unlock()
-	line := engine.lineStyle(value, size, weight, italic)
+	line := engine.lineFace(value, style.Size, style.Weight, style.Italic, style.Face)
 	if line == nil {
 		return 0
 	}
@@ -241,7 +240,7 @@ func (engine *TextEngine) RasterizeText(value string, style gfx.TextStyle, scale
 	}
 
 	engine.mutex.Lock()
-	line := engine.lineStyle(value, style.Size, style.Weight, style.Italic)
+	line := engine.lineFace(value, style.Size, style.Weight, style.Italic, style.Face)
 	if line != nil {
 		C.viva_text_line_retain(line)
 	}
@@ -288,12 +287,16 @@ func (engine *TextEngine) Caret(value string, size, weight float32, offset int) 
 }
 
 func (engine *TextEngine) CaretStyle(value string, size, weight float32, italic bool, offset int) float32 {
-	if value == "" || size <= 0 {
+	return engine.CaretFace(value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic}, offset)
+}
+
+func (engine *TextEngine) CaretFace(value string, style gfx.TextStyle, offset int) float32 {
+	if value == "" || style.Size <= 0 {
 		return 0
 	}
 	engine.mutex.Lock()
 	defer engine.mutex.Unlock()
-	line := engine.lineStyle(value, size, weight, italic)
+	line := engine.lineFace(value, style.Size, style.Weight, style.Italic, style.Face)
 	if line == nil {
 		return 0
 	}
@@ -306,12 +309,16 @@ func (engine *TextEngine) Selection(dst []gfx.TextSpan, value string, size, weig
 }
 
 func (engine *TextEngine) SelectionStyle(dst []gfx.TextSpan, value string, size, weight float32, italic bool, start, end int) []gfx.TextSpan {
-	if value == "" || size <= 0 {
+	return engine.SelectionFace(dst, value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic}, start, end)
+}
+
+func (engine *TextEngine) SelectionFace(dst []gfx.TextSpan, value string, style gfx.TextStyle, start, end int) []gfx.TextSpan {
+	if value == "" || style.Size <= 0 {
 		return append(dst, gfx.TextSpan{})
 	}
 	engine.mutex.Lock()
 	defer engine.mutex.Unlock()
-	line := engine.lineStyle(value, size, weight, italic)
+	line := engine.lineFace(value, style.Size, style.Weight, style.Italic, style.Face)
 	if line == nil {
 		return append(dst, gfx.TextSpan{})
 	}
@@ -329,12 +336,16 @@ func (engine *TextEngine) OffsetAt(value string, size, weight, x float32) int {
 
 // HitAt reports the selected CoreText boundary and the caret edge nearest x.
 func (engine *TextEngine) HitAt(value string, size, weight, x float32) gfx.TextHit {
-	if value == "" || size <= 0 {
+	return engine.HitFace(value, gfx.TextStyle{Size: size, Weight: weight}, x)
+}
+
+func (engine *TextEngine) HitFace(value string, style gfx.TextStyle, x float32) gfx.TextHit {
+	if value == "" || style.Size <= 0 {
 		return gfx.TextHit{}
 	}
 	engine.mutex.Lock()
 	defer engine.mutex.Unlock()
-	line := engine.line(value, size, weight)
+	line := engine.lineFace(value, style.Size, style.Weight, style.Italic, style.Face)
 	if line == nil {
 		return gfx.TextHit{}
 	}

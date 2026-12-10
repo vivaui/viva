@@ -178,23 +178,42 @@ func TestMarkdownIndexMatchesLinearReferenceOnGrid(t *testing.T) {
 		"tail paragraph",
 	}, "\n")
 
+	var fullDoc, edgeDoc markdown.Document
+	fullDoc.Parse(fullSrc)
+	edgeDoc.Parse(edgeSrc)
+
+	// Programmatic document with Labeled blocks and mixed block kinds.
+	var labeledDoc markdown.Document
+	labeledDoc.Reset()
+	labeledDoc.AppendParagraph(0, 0, []markdown.Span{{Text: "Lead paragraph before labeled rows."}})
+	labeledDoc.AppendCode(0, "java", "a();\n\n\n\nb();")
+	labeledDoc.AppendRule(0)
+	labeledDoc.AppendLabeled(0, []markdown.Span{{Text: "Since:"}}, []markdown.Span{{Text: "1.2"}})
+	labeledDoc.AppendLabeled(0, []markdown.Span{{Text: "See also:"}}, []markdown.Span{
+		{Text: "Collection", Style: markdown.Mono, Link: "symbol:Collection"},
+		{Text: ", "},
+		{Text: "List", Style: markdown.Mono, Link: "symbol:List"},
+	})
+	labeledDoc.AppendLabeled(0, []markdown.Span{{Text: "Type parameters:"}}, []markdown.Span{
+		{Text: "<E>", Style: markdown.Mono},
+		{Text: " – the type of elements in this list wrapped onto another line"},
+	})
+
 	cases := []struct {
 		name  string
-		src   string
+		doc   *markdown.Document
 		width float32
 	}{
-		{name: "parsed-full-features", src: fullSrc, width: 320},
-		{name: "parsed-empty-blocks-and-rules", src: edgeSrc, width: 260},
+		{name: "parsed-full-features", doc: &fullDoc, width: 320},
+		{name: "parsed-empty-blocks-and-rules", doc: &edgeDoc, width: 260},
+		{name: "programmatic-labeled", doc: &labeledDoc, width: 300},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var doc markdown.Document
-			doc.Parse(tc.src)
-
 			canvas := markdownCanvas()
 			var view MarkdownView
-			h := view.Layout(canvas, MarkdownStyle{Size: 13, LineHeight: 20}, &doc, tc.width)
+			h := view.Layout(canvas, MarkdownStyle{Size: 13, LineHeight: 20}, tc.doc, tc.width)
 			if h <= 0 {
 				t.Fatalf("expected positive height, got %v", h)
 			}
@@ -342,6 +361,161 @@ func TestMarkdownViewLongQuoteBarClippedPaint(t *testing.T) {
 	}
 	if rects := len(canvas.Rectangles()); rects != 1 {
 		t.Fatalf("expected 1 spanning quote bar rectangle inside clip, got %d", rects)
+	}
+}
+
+func TestMarkdownBuilderLabeledAndOpaqueLinks(t *testing.T) {
+	var doc markdown.Document
+	doc.Reset()
+	doc.AppendParagraph(0, 0, []markdown.Span{
+		{Text: "Iterators returned by "},
+		{Text: "iterator", Style: markdown.Mono, Link: "symbol:#iterator()"},
+		{Text: " are "},
+		{Text: "fail-fast", Style: markdown.Italic},
+		{Text: "."},
+	})
+	doc.AppendLabeled(0, []markdown.Span{{Text: "Since:"}}, []markdown.Span{{Text: "1.2"}})
+	doc.AppendLabeled(0, []markdown.Span{{Text: "See also:"}}, []markdown.Span{
+		{Text: "Collection", Style: markdown.Mono, Link: "symbol:Collection"},
+		{Text: ", "},
+		{Text: "List", Style: markdown.Mono, Link: "symbol:List"},
+	})
+	doc.AppendLabeled(0, []markdown.Span{{Text: "Type parameters:"}}, []markdown.Span{
+		{Text: "<E>", Style: markdown.Mono},
+		{Text: " – the type of elements"},
+	})
+	doc.AppendLabeled(0, []markdown.Span{{Text: "Author:"}}, []markdown.Span{{Text: "Josh"}})
+
+	canvas := markdownCanvas()
+	var view MarkdownView
+	h := view.Layout(canvas, MarkdownStyle{Size: 13, LineHeight: 20}, &doc, 460)
+	if h <= 0 {
+		t.Fatalf("expected positive height, got %v", h)
+	}
+	if view.LinkCount() != 3 {
+		t.Fatalf("LinkCount = %d, want 3", view.LinkCount())
+	}
+	if got := view.Link(0); got != "symbol:#iterator()" {
+		t.Fatalf("Link(0) = %q, want opaque symbol target", got)
+	}
+	if view.AllocatedBytes() <= 0 || doc.AllocatedBytes() <= 0 {
+		t.Fatalf("expected positive AllocatedBytes: view=%d doc=%d", view.AllocatedBytes(), doc.AllocatedBytes())
+	}
+
+	// Verify aligned Labeled value columns start at the same X using public CaretAt
+	// (comparing plain-text rows with each other and inline-code rows with each other,
+	// since inline code pills include their internal horizontal padding).
+	canvas.Reset()
+	view.Paint(canvas, MarkdownPaint{Look: MarkdownLookFor(gfx.Theme{})})
+	plain := view.SelectedText(base.TextRange{Anchor: 0, Focus: view.TextLen()})
+	caretX := func(needle string) float32 {
+		t.Helper()
+		off := strings.Index(plain, needle)
+		if off < 0 {
+			t.Fatalf("missing %q in rendered text %q", needle, plain)
+		}
+		rect, ok := view.CaretAt(off)
+		if !ok {
+			t.Fatalf("CaretAt(%q=%d) returned ok=false", needle, off)
+		}
+		return rect.X
+	}
+	plainA, plainB := caretX("1.2"), caretX("Josh")
+	monoA, monoB := caretX("Collection"), caretX("<E>")
+	if plainA != plainB {
+		t.Fatalf("labeled plain value column misaligned: %v vs %v", plainA, plainB)
+	}
+	if monoA != monoB {
+		t.Fatalf("labeled mono value column misaligned: %v vs %v", monoA, monoB)
+	}
+	if monoA < plainA {
+		t.Fatalf("expected inline-code value X (%v) >= plain value X (%v)", monoA, plainA)
+	}
+}
+
+func TestMarkdownViewTallTableCellFourLevelIndex(t *testing.T) {
+	// Single-row table where one cell wraps into >1000 visual lines: clipped
+	// Paint and OffsetAt must visit only visible cell lines, not all 1000.
+	tallSpans := make([]markdown.Span, 0, 2200)
+	for i := 0; i < 1100; i++ {
+		if i > 0 {
+			tallSpans = append(tallSpans, markdown.Span{Text: markdown.Newline})
+		}
+		tallSpans = append(tallSpans, markdown.Span{Text: fmt.Sprintf("cell-line-%04d", i)})
+	}
+	var doc markdown.Document
+	doc.AppendTable(0, 2, [][]markdown.TableCell{
+		{
+			{Spans: []markdown.Span{{Text: "Header A"}}},
+			{Spans: []markdown.Span{{Text: "Header B"}}},
+		},
+		{
+			{Spans: []markdown.Span{{Text: "Short"}}},
+			{Spans: tallSpans},
+		},
+	})
+
+	canvas := markdownCanvas()
+	var view MarkdownView
+	h := view.Layout(canvas, MarkdownStyle{Size: 13, LineHeight: 20}, &doc, 400)
+	if h < 15000 {
+		t.Fatalf("expected tall table height >= 15000, got %v", h)
+	}
+
+	// Count rows visited for a 200px viewport slice in the middle of the tall cell.
+	clipTop, clipBottom := float32(10000), float32(10200)
+	firstBlk, lastBlk := view.visibleBlockRange(true, clipTop, clipBottom)
+	visited := 0
+	view.visitVisibleRows(firstBlk, lastBlk, true, clipTop, clipBottom, func(*mdRowSpan) {
+		visited++
+	})
+	if visited == 0 || visited > 20 {
+		t.Fatalf("visited %d rows for 200px slice of 1100-line cell, want 1..20", visited)
+	}
+
+	// Paint the slice and verify OffsetAt + CaretAt round-trip inside the middle of the cell.
+	canvas.Reset()
+	view.Paint(canvas, MarkdownPaint{
+		Look: MarkdownLookFor(gfx.Theme{}),
+		X:    0,
+		Y:    -clipTop,
+		Clip: gfx.Rect{X: 0, Y: 0, Width: 400, Height: 200},
+	})
+	off, ok := view.OffsetAt(gfx.Point{X: 220, Y: 100})
+	if !ok {
+		t.Fatal("OffsetAt in tall cell returned ok=false")
+	}
+	rect, ok := view.CaretAt(off)
+	if !ok {
+		t.Fatalf("CaretAt(%d) returned ok=false", off)
+	}
+	if rect.Y < -25 || rect.Y > 225 {
+		t.Fatalf("CaretAt(%d) Y=%v outside painted slice [0, 200]", off, rect.Y)
+	}
+}
+
+func TestMarkdownViewLongQuoteBarAndShortBlocksIndex(t *testing.T) {
+	// Counterexample check: one quote bar spanning many blocks does not force
+	// visiting off-screen blocks or off-screen quote bars.
+	var doc markdown.Document
+	for i := 0; i < 600; i++ {
+		doc.AppendParagraph(1, 0, []markdown.Span{{Text: fmt.Sprintf("Quoted paragraph %d", i)}})
+	}
+	canvas := markdownCanvas()
+	var view MarkdownView
+	h := view.Layout(canvas, MarkdownStyle{Size: 13, LineHeight: 20}, &doc, 420)
+	if h < 10000 {
+		t.Fatalf("expected tall quoted doc, got %v", h)
+	}
+
+	clipTop, clipBottom := float32(5000), float32(5200)
+	firstBlk, lastBlk := view.visibleBlockRange(true, clipTop, clipBottom)
+	if count := lastBlk - firstBlk; count == 0 || count > 20 {
+		t.Fatalf("visible blocks = %d, want 1..20", count)
+	}
+	bars := view.visibleQuoteBars(0, true, clipTop, clipBottom)
+	if len(bars) != 1 {
+		t.Fatalf("visible quote bars at depth 0 = %d, want 1", len(bars))
 	}
 }
 

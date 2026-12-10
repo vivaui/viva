@@ -79,6 +79,9 @@ type TreeState struct {
 	c               C
 	rowLabel        func(int) string
 	Content         func(int)
+	// Disclosure replaces the arrows the tree draws for branches and the width of the
+	// column they occupy before the row's content. Nil keeps Viva's defaults.
+	Disclosure *TreeDisclosure
 	// customKeys leaves the arrow, Home, End and Page keys to the application
 	// (TreeKeys(false)); it is reset by each declaration.
 	customKeys bool

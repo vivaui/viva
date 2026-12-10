@@ -69,7 +69,8 @@ func TestBuilderCharacterizesTheFrame(t *testing.T) {
 	canvas.Fill(sharpBounds, sharp)
 	canvas.Rounded(roundBounds, 8, round)
 	canvas.Shadow(shadowBounds, 4, gfx.ShadowStyle{OffsetY: 2, Blur: 6}, shade)
-	canvas.Label("proportional", proportional, gfx.TextStyle{Size: 12, Weight: 400, Color: textColor})
+	face := gfx.FontFamily("Frame Test Prose")
+	canvas.Label("proportional", proportional, gfx.TextStyle{Size: 12, Weight: 400, Face: face, Color: textColor})
 	canvas.Clip(clip)
 	canvas.Fill(cutBounds, cut)
 	canvas.Label("cut label", gfx.Rect{X: 30, Y: 40, Width: 60, Height: 12}, gfx.TextStyle{Size: 12, Color: textColor})
@@ -157,7 +158,7 @@ func TestBuilderCharacterizesTheFrame(t *testing.T) {
 		t.Errorf("backdrop label = %+v", got)
 	}
 	if got := labels[1]; got.Value != "proportional" || got.Layer != 1 || got.ShapesBefore != 3 ||
-		got.FontSize != 12 || got.Weight != 400 || got.Color != platformColor(textColor) || got.Mono {
+		got.FontSize != 12 || got.Weight != 400 || got.Face != face || got.Color != platformColor(textColor) || got.Mono {
 		t.Errorf("proportional label = %+v", got)
 	}
 	if got := labels[2]; got.Value != "cut label" || got.Layer != 1 || got.ShapesBefore != 4 ||
@@ -251,6 +252,35 @@ func TestBuilderRestagesOnlyChangedBitmaps(t *testing.T) {
 	}
 	if !frame.TextLabels[0].BitmapUpload || frame.TextLabels[0].BitmapVersion != 2 {
 		t.Fatalf("changed bitmap label = %+v, want its pixels and version 2", frame.TextLabels[0])
+	}
+}
+
+func TestBuilderCarriesBitmapQuadsAsUploadedAxisAlignedPixels(t *testing.T) {
+	bitmap := opaqueBitmap(12, 1, 2, 4)
+	white := gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}
+	quad := gfx.Quad{
+		Points: [4]gfx.Point{{X: 4, Y: 1}, {X: 4, Y: 3}, {Y: 1}, {Y: 3}},
+		Tint:   [4]gfx.Color{white, white, white, white},
+	}
+	var canvas gfx.Canvas
+	canvas.SetPixelScale(1)
+	canvas.DrawBitmapQuad(bitmap, gfx.Rect{Width: 2, Height: 4}, quad, 0)
+
+	builder := New(&canvas)
+	if _, err := builder.Build(); err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	labels := builder.Labels()
+	if len(labels) != 1 {
+		t.Fatalf("label count = %d, want 1", len(labels))
+	}
+	label := labels[0]
+	if label.X != 0 || label.Y != 1 || label.Width != 4 || label.Height != 2 {
+		t.Fatalf("warped image bounds = (%v, %v, %v, %v), want (0, 1, 4, 2)", label.X, label.Y, label.Width, label.Height)
+	}
+	if label.HasQuad || label.BitmapID != 0 || !label.BitmapUpload ||
+		label.BitmapWidth != 4 || label.BitmapHeight != 2 {
+		t.Fatalf("warped image label = %+v, want uploaded axis-aligned pixels", label)
 	}
 }
 

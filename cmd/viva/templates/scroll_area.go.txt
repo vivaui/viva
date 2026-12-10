@@ -11,6 +11,9 @@ const (
 	scrollAreaBarInset     float32 = 1
 )
 
+// ScrollBarStyle overrides the geometry of a scroll area's bars.
+type ScrollBarStyle = base.ScrollBarStyle
+
 // ScrollArea paints the visible scrollbars around a caller-painted clipped
 // viewport. The caller owns offsets and content extents. Scoped wheel routing,
 // pointer capture, inertial scrolling, and scroll scheduling belong to the
@@ -35,6 +38,7 @@ type ScrollArea struct {
 	hoverBars           bool
 	barsRevealed        bool
 	barWidth            float32
+	bar                 ScrollBarStyle
 	frozen              float32
 	contentClipIsActive bool
 }
@@ -113,6 +117,12 @@ func (area ScrollArea) ScrollbarSize(size float32) ScrollArea {
 	return area
 }
 
+// Bars overrides the scrollbar geometry. Zero fields keep Viva's defaults.
+func (area ScrollArea) Bars(style ScrollBarStyle) ScrollArea {
+	area.bar = style
+	return area
+}
+
 // Frozen declares that the leading px of the content stays pinned at the
 // viewport's leading edge while the rest scrolls, as the frozen columns of a
 // table stay put. The pinned width leaves MaxOffsetX the value an unfrozen
@@ -139,7 +149,13 @@ func (area ScrollArea) barSize() float32 {
 		return width
 	}
 	if area.hoverBars {
+		if width := scrollAreaFiniteNonNegative(area.bar.HoverSize); width > 0 {
+			return width
+		}
 		return scrollAreaHoverBarSize
+	}
+	if width := scrollAreaFiniteNonNegative(area.bar.Size); width > 0 {
+		return width
 	}
 	return scrollAreaBarSize
 }
@@ -153,6 +169,7 @@ func (area ScrollArea) Geometry() ScrollAreaGeometry {
 	return base.LayoutScrollArea(area.bounds, area.contentSize, base.ScrollAreaLayout{
 		OffsetX: area.offsetX, OffsetY: area.offsetY,
 		BarSize: area.barSize(), ReserveBars: area.reserveBars, Frozen: area.frozen,
+		Inset: area.bar.Inset, MinThumb: area.bar.MinThumb,
 	})
 }
 

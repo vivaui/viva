@@ -45,8 +45,15 @@ func TestSceneryKeepsTheEditorsDeclaredAlignment(t *testing.T) {
 }
 
 func TestSceneryKeepsProportionalItalicLabel(t *testing.T) {
-	_, labels, _ := scenery(app.Snapshot{Labels: []app.Label{{Value: "Italic", FontSize: 16, Italic: true}}})
-	if len(labels) != 1 || !labels[0].Italic {
+	face := gfx.FontFamily("Convert Test Prose")
+	_, labels, input := scenery(app.Snapshot{
+		Labels: []app.Label{{Value: "Italic", FontSize: 16, Italic: true, Face: face}},
+		Editor: &app.Editor{FontSize: 16, Face: face},
+	})
+	if len(labels) != 1 || !labels[0].Italic || labels[0].Face != face {
 		t.Fatalf("italic label = %+v", labels)
+	}
+	if input == nil || input.Face != face {
+		t.Fatalf("proportional editor = %+v", input)
 	}
 }

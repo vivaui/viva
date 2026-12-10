@@ -72,7 +72,7 @@ func (canvas *Canvas) WrapLinesCached(dst []string, value string, size, weight, 
 // width, a wide character taking two cells and a combining mark none, and its last line is
 // cut to the cells left beside the ellipsis; a style.Italic one is measured in the italic
 // face. Where a line may break is as WrapLines says. Only Size, Weight, Italic, Mono and
-// MonoFace of the style matter.
+// Face and MonoFace of the style matter.
 //
 //	style := gfx.TextStyle{Size: 12, Mono: true, Color: muted}
 //	lines := canvas.WrapLinesStyle(scratch[:0], commitSubject, style, bounds.Width, 3, &cache)
@@ -83,19 +83,19 @@ func (canvas *Canvas) WrapLinesStyle(dst []string, value string, style TextStyle
 	return canvas.wrapLines(dst, value, fontOf(style), width, maxLines, cache)
 }
 
-// lineFont is what the width of a line depends on: the Size, Weight, Italic, Mono and
-// MonoFace of the TextStyle it is drawn in. A face is kept only for a Mono font, so the
-// fonts of two lines measured alike are equal.
+// lineFont keeps the size, weight, slant and applicable face of a TextStyle.
 type lineFont struct {
 	size, weight float32
 	italic, mono bool
-	face         MonoFace
+	face         uint16
 }
 
 func fontOf(style TextStyle) lineFont {
 	font := lineFont{size: style.Size, weight: style.Weight, italic: style.Italic, mono: style.Mono}
 	if style.Mono {
-		font.face = style.MonoFace
+		font.face = uint16(style.MonoFace)
+	} else {
+		font.face = uint16(style.Face)
 	}
 	return font
 }
@@ -103,10 +103,10 @@ func fontOf(style TextStyle) lineFont {
 // widthIn is how wide value is in font, as TextWidthStyle measures it; a plain font is
 // measured as TextWidthWeight measures it.
 func (canvas *Canvas) widthIn(value string, font lineFont) float32 {
-	if !font.mono && !font.italic {
+	if !font.mono && !font.italic && font.face == 0 {
 		return canvas.TextWidthWeight(value, font.size, font.weight)
 	}
-	return canvas.TextWidthStyle(value, TextStyle{Size: font.size, Weight: font.weight, Italic: font.italic, Mono: font.mono, MonoFace: font.face})
+	return canvas.TextWidthStyle(value, TextStyle{Size: font.size, Weight: font.weight, Italic: font.italic, Mono: font.mono, Face: FontFace(font.face), MonoFace: MonoFace(font.face)})
 }
 
 // wrapLines is WrapLinesStyle in font.
@@ -300,11 +300,14 @@ type lineMeasure interface {
 	widthIn(value string, font lineFont) float32
 }
 
-// referenceMeasure measures a plain line with the reference metrics, as a canvas without a
+// referenceMeasure measures a line with the reference metrics, as a canvas without a
 // text engine does: no shaping, so it is cheap however many lines it measures.
 type referenceMeasure struct{}
 
 func (referenceMeasure) widthIn(value string, font lineFont) float32 {
+	if font.mono {
+		return float32(monoTextCells(value)) * (font.size * textmetrics.MonoAdvance)
+	}
 	return textmetrics.Width(value, font.size, font.weight)
 }
 
