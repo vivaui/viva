@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode/utf8"
 )
 
 // ErrExecutablePath is returned by OpenPath for a file the system would run
@@ -20,9 +21,12 @@ var ErrExecutablePath = errors.New("app: the file would be run, not opened")
 // that the system would execute (a program, a script host's file, an installer,
 // a shortcut, a bundle) is refused with ErrExecutablePath, because a path that
 // came from somewhere else must never become a way to run it. The path must be
-// absolute and name a regular file, not a link or a directory. Driver-backed
-// runs record the request without asking the system to open anything.
+// valid UTF-8, absolute, and name a regular file, not a link or a directory.
+// Driver-backed runs record the request without asking the system to open anything.
 func OpenPath(path string) error {
+	if !utf8.ValidString(path) {
+		return fmt.Errorf("app: path is not valid UTF-8")
+	}
 	if strings.IndexByte(path, 0) >= 0 {
 		return fmt.Errorf("app: path contains NUL")
 	}
