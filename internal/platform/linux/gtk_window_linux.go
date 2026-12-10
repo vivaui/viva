@@ -385,6 +385,15 @@ func (w *gtkWindow) SetTitle(title string) error {
 	return nil
 }
 
+func (w *gtkWindow) Minimize() error {
+	w.app.Post(func() {
+		if !w.closed {
+			w.g.windowIconify(w.toplevel)
+		}
+	})
+	return nil
+}
+
 func (w *gtkWindow) SetAlwaysOnTop(enabled bool) error {
 	if w == nil || w.app == nil {
 		return fmt.Errorf("linux: window is closed")

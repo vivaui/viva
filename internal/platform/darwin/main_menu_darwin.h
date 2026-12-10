@@ -4,6 +4,7 @@
 #define VIVA_MAIN_MENU_DARWIN_H
 
 #import <Cocoa/Cocoa.h>
+#include "menu_bar_darwin.h"
 
 /* Installs the menu bar every Viva application has: the application menu with
  * Hide, Hide Others, Show All and Quit, and a Window menu with Minimize, Zoom

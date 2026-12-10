@@ -23,11 +23,14 @@ type driverGlobalBinding struct {
 }
 
 type driverSystem struct {
-	globalBindings []*driverGlobalBinding
-	globalMu       sync.Mutex
-	driver         *Driver
-	clipboardImage []byte   // PNG bytes; the clipboard holds this or text, never both
-	clipboardFiles []string // paths of copied files, held beside the text a file manager adds
+	recentMu          sync.Mutex
+	recentDocument    string
+	hasRecentDocument bool
+	globalBindings    []*driverGlobalBinding
+	globalMu          sync.Mutex
+	driver            *Driver
+	clipboardImage    []byte   // PNG bytes; the clipboard holds this or text, never both
+	clipboardFiles    []string // paths of copied files, held beside the text a file manager adds
 	// clipboardPromises are the files put on the clipboard without producing
 	// their content (see driverSetClipboardFilePromises), and promiseReleased
 	// runs once when something else replaces them.
@@ -486,6 +489,28 @@ func driverOpenPath(path string) (error, bool) {
 	system.driver.openedPath = path
 	system.driver.hasOpenedPath = true
 	return nil, true
+}
+
+func driverAddRecentDocument(path string) (error, bool) {
+	system := activeDriverSystem.Load()
+	if system == nil {
+		if nonNativeSystemUsed.Load() {
+			return fmt.Errorf("app: recent documents need an active headless driver: %w", ErrUnsupported), true
+		}
+		return nil, false
+	}
+	system.recentMu.Lock()
+	system.recentDocument, system.hasRecentDocument = path, true
+	system.recentMu.Unlock()
+	return nil, true
+}
+
+// LastRecentDocument is the document this driver recorded for desktop history;
+// driver-backed runs never alter the user's real system history.
+func (driver *Driver) LastRecentDocument() (string, bool) {
+	driver.system.recentMu.Lock()
+	defer driver.system.recentMu.Unlock()
+	return driver.system.recentDocument, driver.system.hasRecentDocument
 }
 
 func driverRevealPath(path string) (error, bool) {

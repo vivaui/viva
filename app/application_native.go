@@ -57,6 +57,28 @@ func RunApplication(start func(*Application) error) error {
 // nativeHost is the Host over a platform adapter.
 type nativeHost struct{ native platform.Application }
 
+func (host nativeHost) SetDockMenu(items []MenuBarItem) error {
+	native, ok := host.native.(interface {
+		SetDockMenu([]platform.MenuBarItem) error
+	})
+	if !ok {
+		return fmt.Errorf("%w: the Dock menu", ErrUnsupported)
+	}
+	return native.SetDockMenu(platformMenuItems(items))
+}
+
+func (host nativeHost) SetJumpList(value JumpList) error {
+	native, ok := host.native.(interface{ SetJumpList(platform.JumpList) error })
+	if !ok {
+		return fmt.Errorf("%w: the Windows Jump List", ErrUnsupported)
+	}
+	items := platform.JumpList{Recent: value.Recent, Tasks: make([]platform.JumpListTask, len(value.Tasks))}
+	for index, task := range value.Tasks {
+		items.Tasks[index] = platform.JumpListTask{Title: task.Title, Arguments: task.Arguments}
+	}
+	return native.SetJumpList(items)
+}
+
 var _ notificationHost = nativeHost{}
 
 func (host nativeHost) OpenWindow(config Config, canvas *gfx.Canvas, closed func()) (WindowControl, error) {
@@ -170,6 +192,22 @@ func (window resultWindow) SetTitle(title string) error {
 		return fmt.Errorf("%w: window titles", ErrUnsupported)
 	}
 	return control.SetTitle(title)
+}
+
+func (window resultWindow) Minimize() error {
+	control, ok := window.WindowControl.(interface{ Minimize() error })
+	if !ok {
+		return fmt.Errorf("%w: minimizing windows", ErrUnsupported)
+	}
+	return control.Minimize()
+}
+
+func (window resultWindow) SetDocumentIdentity(value DocumentIdentity) error {
+	control, ok := window.WindowControl.(interface{ SetDocumentIdentity(string, bool) error })
+	if !ok {
+		return fmt.Errorf("%w: native document identity", ErrUnsupported)
+	}
+	return control.SetDocumentIdentity(value.Path, value.Edited)
 }
 
 func (window resultWindow) SetIcon(icon WindowIcon) error {

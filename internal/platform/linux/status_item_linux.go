@@ -180,6 +180,8 @@ func (win *window) markPanel(config platform.Config, x, y int16) error {
 func (state *linuxWindowState) command(command uint32, data []byte) error {
 	win := state.win
 	switch command {
+	case commandMinimize:
+		win.minimize()
 	case commandSetTitle:
 		win.applyPendingTitle()
 	case commandSetIcon:

@@ -21,5 +21,8 @@ void viva_menu_add_submenu(void *menu, const char *title, void *submenu);
 void viva_menu_bar_begin(void);
 void viva_menu_bar_add(void *menu);
 void viva_menu_bar_install(void);
+/* The Dock owns the installed retained menu. NULL clears it. */
+void viva_menu_dock_install(void *menu);
+void *viva_menu_dock_get(void);
 
 #endif

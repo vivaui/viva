@@ -4532,6 +4532,8 @@ static NSRect viva_screens_union(void) {
 - (int)setFullscreenAllMonitors;
 - (int)changeDecoration:(BOOL)decorated;
 - (void)setWindowTitle:(NSString *)title;
+- (BOOL)minimizeWindow;
+- (void)setDocumentPath:(NSString *)path edited:(BOOL)edited;
 - (void)setAlwaysOnTop:(BOOL)enabled;
 - (BOOL)isFullscreen;
 - (void)reopenWindow;
@@ -5233,6 +5235,19 @@ static NSRect viva_screens_union(void) {
     }
 }
 
+- (BOOL)minimizeWindow {
+    if (_window == nil || !_running || !(_window.styleMask & NSWindowStyleMaskMiniaturizable)) {
+        return NO;
+    }
+    [_window miniaturize:nil];
+    return YES;
+}
+
+- (void)setDocumentPath:(NSString *)path edited:(BOOL)edited {
+    _window.representedURL = path.length > 0 ? [NSURL fileURLWithPath:path] : nil;
+    _window.documentEdited = edited;
+}
+
 /* One screen's native full screen is a Space of its own that AppKit animates,
  * so the window goes there and back by toggleFullScreen: and the request is
  * reconciled with where the window is when each transition ends. */
@@ -5762,6 +5777,11 @@ static void viva_reset_profile_counters(void) {
 @end
 
 @implementation VivaApplicationDelegate
+- (NSMenu *)applicationDockMenu:(NSApplication *)sender {
+    (void)sender;
+    return (NSMenu *)viva_menu_dock_get();
+}
+
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     if (vivaApplicationQuitRequested()) {
         return NSTerminateCancel;
@@ -6352,6 +6372,36 @@ int viva_application_set_title(void *window, const char *title) {
     } else {
         dispatch_sync(dispatch_get_main_queue(), work);
     }
+    [value release];
+    return found;
+}
+
+int viva_application_minimize_window(void *window) {
+    __block int status = 0;
+    void (^work)(void) = ^{
+        VivaAppDelegate *delegate = viva_find_window(window);
+        if (delegate != nil) {
+            status = [delegate minimizeWindow] ? 1 : -1;
+        }
+    };
+    if ([NSThread isMainThread]) { work(); }
+    else { dispatch_sync(dispatch_get_main_queue(), work); }
+    return status;
+}
+
+int viva_application_set_document_identity(void *window, const char *path, int edited) {
+    NSString *value = [[NSString alloc] initWithUTF8String:path != NULL ? path : ""];
+    if (value == nil) { return 0; }
+    __block int found = 0;
+    void (^work)(void) = ^{
+        VivaAppDelegate *delegate = viva_find_window(window);
+        if (delegate != nil) {
+            [delegate setDocumentPath:value edited:edited != 0];
+            found = 1;
+        }
+    };
+    if ([NSThread isMainThread]) { work(); }
+    else { dispatch_sync(dispatch_get_main_queue(), work); }
     [value release];
     return found;
 }
