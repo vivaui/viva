@@ -119,15 +119,13 @@ func TestMarkdownTabWidthKeepsPaintHitSelectionAndSourceConsistent(t *testing.T)
 	var document markdown.Document
 	document.Parse("```go\na\tb\n```\n")
 	var view MarkdownView
-	for _, width := range []int{2, 4, 0} {
+	for _, check := range []struct{ width, cells int }{{2, 2}, {4, 4}, {0, 4}, {-1, 4}, {17, 16}, {int(^uint(0) >> 1), 16}} {
+		width := check.width
 		style := MarkdownStyle{Size: 12, TabWidth: width}
 		view.LayoutAppend(canvas, style, &document, 300)
 		view.Paint(canvas, MarkdownPaint{})
 		piece := &view.pieces[0]
-		cells := width
-		if cells == 0 {
-			cells = 4
-		}
+		cells := check.cells
 		if piece.text != "a"+strings.Repeat(" ", cells-1)+"b" || view.PlainText() != "a\tb" {
 			t.Fatalf("tab=%d display=%q source=%q", width, piece.text, view.PlainText())
 		}
