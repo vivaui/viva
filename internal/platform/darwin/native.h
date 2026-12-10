@@ -425,6 +425,10 @@ void *viva_application_window_view(void *window);
 int viva_application_set_window_blur(void *window, int radius);
 /* Reports whether the window server's blur symbols can be resolved. */
 int viva_window_blur_available(void);
+/* Keeps the window's rounded corner mask clipping the window server's blur,
+ * which a fully clear background disables: while radius is positive a
+ * near-transparent background replaces the clear one, and zero restores it. */
+void viva_window_blur_apply_background(void *window, int radius);
 void *viva_application_open_window(viva_window_config config);
 /* Writes x, y, width, height of the window's content area in top-left screen
  * coordinates and returns 1, or returns 0 when there is no such window. Safe from

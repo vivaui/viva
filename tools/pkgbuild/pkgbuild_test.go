@@ -35,7 +35,7 @@ func TestPackageName(t *testing.T) {
 }
 
 func TestArchName(t *testing.T) {
-	cases := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}
+	cases := map[string]string{"amd64": "x86_64", "arm64": "aarch64", "loong64": "loong64"}
 	for input, want := range cases {
 		if got, err := ArchName(input); err != nil || got != want {
 			t.Errorf("ArchName(%q) = %q, %v; want %q", input, got, err, want)

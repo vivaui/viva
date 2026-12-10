@@ -158,7 +158,7 @@ func (p *Picker) draw(d *ui.DrawContext) {
 	}
 	options := base.HierarchyMenuOptions{
 		OptionIDs: p.spec.OptionIDs, ScrollID: p.spec.ScrollID,
-		Scope: p.spec.Scope, Layer: d.Frame.WidgetLayer() + 2, Label: p.spec.Label,
+		Scope: p.spec.Scope, Layer: max(d.Frame.WidgetLayer(), d.Frame.GetPopupLayer()) + 2, Label: p.spec.Label,
 		EmptyLabel: p.spec.EmptyLabel, Viewport: d.Frame.GetBounds(), MaxRows: p.spec.MaxRows,
 		Overlay: true, DismissID: p.spec.DismissID,
 	}

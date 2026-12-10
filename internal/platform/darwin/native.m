@@ -6026,6 +6026,12 @@ int viva_application_set_window_blur(void *token, int radius) {
     }
     int32_t connection = viva_cgs_connection();
     int32_t status = viva_cgs_set_blur(connection, (intptr_t)[window windowNumber], (intptr_t)radius);
+    if (status == 0 || radius <= 0) {
+        /* A fully clear background disables the window's rounded corner mask for
+         * this backdrop, so the blur would fill the square corners. Toggle a
+         * near-transparent background with the blur so the mask clips it. */
+        viva_window_blur_apply_background((void *)window, radius);
+    }
     return status == 0 ? 0 : 3;
 }
 
@@ -6379,16 +6385,29 @@ void viva_application_show_window(void *window) {
 
 void viva_application_quit(void) {
     @autoreleasepool {
-        NSEvent *event = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
-                                            location:NSZeroPoint
-                                       modifierFlags:0
-                                           timestamp:0
-                                        windowNumber:0
-                                             context:nil
-                                             subtype:VIVA_QUIT_EVENT
-                                               data1:0
-                                               data2:0];
-        [[NSApplication sharedApplication] postEvent:event atStart:NO];
+        // Queue the quit on the main queue instead of posting an
+        // application-defined event straight away. A status item's menu tracks
+        // in a nested AppKit loop that dequeues and drops application-defined
+        // events before viva_application_run can see them, so a Quit chosen from
+        // the status menu (or any other AppKit modal tracking loop) would be
+        // lost: the icon stayed and the program never closed. Close the windows
+        // from the main queue, as window hide/show do, and wake the loop so it
+        // notices they are gone when nothing else is pending.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            @autoreleasepool {
+                viva_application_close_all();
+                NSEvent *wake = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                                   location:NSZeroPoint
+                                              modifierFlags:0
+                                                  timestamp:0
+                                               windowNumber:0
+                                                    context:nil
+                                                    subtype:0
+                                                      data1:0
+                                                      data2:0];
+                [[NSApplication sharedApplication] postEvent:wake atStart:NO];
+            }
+        });
     }
 }
 

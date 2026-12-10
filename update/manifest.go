@@ -59,7 +59,7 @@ type Release struct {
 // Asset is one downloadable archive.
 type Asset struct {
 	// OS and Arch are runtime.GOOS and runtime.GOARCH values: darwin, windows
-	// or linux, and amd64 or arm64.
+	// or linux, and amd64, arm64 or loong64.
 	OS   string `json:"os"`
 	Arch string `json:"arch"`
 	// Format is FormatZIP, FormatNSIS or FormatTarGz.
@@ -185,9 +185,9 @@ func (asset Asset) validate() error {
 		return fmt.Errorf("os %q is not darwin, windows or linux", asset.OS)
 	}
 	switch asset.Arch {
-	case "amd64", "arm64":
+	case "amd64", "arm64", "loong64":
 	default:
-		return fmt.Errorf("arch %q is not amd64 or arm64", asset.Arch)
+		return fmt.Errorf("arch %q is not amd64, arm64 or loong64", asset.Arch)
 	}
 	switch asset.Format {
 	case FormatZIP, FormatNSIS, FormatTarGz:

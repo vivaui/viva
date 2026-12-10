@@ -586,6 +586,13 @@ type HitOptions struct {
 	// including over a move region of a custom titlebar, which still moves the
 	// window once the pointer drags (see MoveRegion).
 	Backdrop bool
+	// TakesEdge marks a control that keeps the window's resize edge for itself
+	// where it reaches the border, as a scrollbar drawn up to the frame does. A
+	// control under the pointer normally lets the edge resize the window; this
+	// one takes the press instead, so the drag moves the thumb. The corners
+	// still resize, so the window keeps a grip, and ordinary controls leave it
+	// off so their edges keep resizing.
+	TakesEdge bool
 	// PassSecondary, on a Backdrop, makes a secondary press the way a native
 	// menu takes it: the press dismisses the overlay as a click on the backdrop
 	// would, and once the overlay is gone it is delivered again to whatever lies
@@ -671,7 +678,7 @@ func (options HitOptions) IsZero() bool {
 		options.Live == 0 && options.Range == (ValueRange{}) && !options.SkipFocus && !options.SkipTab && !options.Backdrop && !options.PassSecondary &&
 		!options.PassPrimary && !options.label && !options.Presentational && !options.Autofocus &&
 		options.TextBounds == (Rect{}) && options.TextSize == 0 && options.TextWeight == 0 && options.TextColor == (Color{}) && options.TextAlignment == 0 &&
-		options.TextScroll == 0 && !options.HideNativeOverlays && !options.NavigationKeys && !options.TypeAhead && options.Placement == nil
+		options.TextScroll == 0 && !options.HideNativeOverlays && !options.NavigationKeys && !options.TypeAhead && !options.TakesEdge && options.Placement == nil
 }
 
 // TextPlacement is what a text field that lays its own rows out tells the
@@ -773,6 +780,8 @@ type Hit struct {
 	IsLabel bool
 	// Backdrop is HitOptions.Backdrop.
 	Backdrop bool
+	// TakesEdge is HitOptions.TakesEdge.
+	TakesEdge bool
 	// MovesWindow marks a region of a custom-titlebar or notification window that moves the
 	// window when pressed (see Canvas.MoveRegion). It has no ID and no
 	// accessibility node.
@@ -1992,6 +2001,7 @@ func (canvas *Canvas) HitWithOptions(id ID, bounds Rect, label string, options H
 		Live: options.Live, Range: options.Range,
 		Focusable: focusable, SkipTab: focusable && options.SkipTab, Autofocus: options.Autofocus && focusable, IsLabel: options.label, Presentational: options.Presentational, Backdrop: options.Backdrop,
 		PassSecondary: options.Backdrop && options.PassSecondary, PassPrimary: options.Backdrop && options.PassPrimary,
+		TakesEdge:          options.TakesEdge,
 		HideNativeOverlays: options.HideNativeOverlays,
 		NavigationKeys:     options.NavigationKeys,
 		TypeAhead:          options.TypeAhead,

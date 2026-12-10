@@ -936,7 +936,16 @@ func (driver *Driver) textEvent(event platform.TextEvent) error {
 	if !platform.TextInputPresentationChanged(driver.painter.nativeText.Terminal, previous, next) {
 		return nil
 	}
-	return driver.redraw(frametrace.Text)
+	return driver.redrawText(frametrace.Text)
+}
+
+// redrawText is the repaint a text event asks for: it paints without running
+// OnWake, as a window adapter does through Config.OnTextRedraw. The edit is
+// already applied, and OnWake is for background work, not input; the input
+// methods above pump that work first.
+func (driver *Driver) redrawText(reasons frametrace.Reason) error {
+	_, err := driver.painter.repaint(reasons)
+	return err
 }
 
 // Type inserts text into the focused text field, replacing its selection.

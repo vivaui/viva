@@ -3,39 +3,75 @@
 package app
 
 import (
+	"errors"
+	"fmt"
 	"os"
-	"strconv"
 	"strings"
 
 	linuxplatform "github.com/vivaui/viva/internal/platform/linux"
 )
 
-func nativeRegisterGlobalShortcut(s GlobalShortcut, pressed func()) (func(), error) {
-	// An XWayland grab does not reach native Wayland clients.
-	if os.Getenv("DISPLAY") == "" || strings.EqualFold(os.Getenv("XDG_SESSION_TYPE"), "wayland") {
-		return nil, ErrUnsupported
+func nativeRegisterGlobalShortcutWithResult(s GlobalShortcut, pressed func(), completed func(GlobalShortcutResult)) (func(), error) {
+	symbol, xdgKey, ok := linuxplatform.LookupGlobalShortcutKey(s.Key)
+	if !ok {
+		return nil, fmt.Errorf("app: unsupported global shortcut key %q", s.Key)
 	}
-	var symbol uint32
-	switch {
-	case len(s.Key) == 1:
-		symbol = uint32(s.Key[0])
-		if symbol >= 'A' && symbol <= 'Z' {
-			symbol += 'a' - 'A'
+
+	display := os.Getenv("DISPLAY")
+	sessionType := os.Getenv("XDG_SESSION_TYPE")
+	waylandDisplay := os.Getenv("WAYLAND_DISPLAY")
+
+	// Session routing:
+	// - Explicit Wayland or missing DISPLAY: use XDG GlobalShortcuts portal only
+	//   (an XWayland grab does not reach native Wayland clients).
+	// - Ambiguous session (XDG_SESSION_TYPE unset, both WAYLAND_DISPLAY and
+	//   DISPLAY set): try the portal first and fall back to X11 if unavailable.
+	// - Explicit X11 (or any non-Wayland session with DISPLAY): use X11 XCB
+	//   directly, even if a leftover WAYLAND_DISPLAY is present in the env.
+	portalOnly := display == "" || strings.EqualFold(sessionType, "wayland")
+	tryPortalFirst := sessionType == "" && waylandDisplay != ""
+
+	if portalOnly || tryPortalFirst {
+		var onPortalResult func(linuxplatform.PortalGlobalShortcutResult)
+		if completed != nil {
+			onPortalResult = func(res linuxplatform.PortalGlobalShortcutResult) {
+				completed(GlobalShortcutResult{
+					Status:  mapPortalGlobalShortcutStatus(res.Status),
+					Trigger: res.Trigger,
+					Err:     res.Err,
+				})
+			}
 		}
-	case s.Key[0] == 'F':
-		n, _ := strconv.Atoi(s.Key[1:])
-		symbol = 0xffbe + uint32(n-1)
+		stop, err := linuxplatform.RegisterPortalGlobalShortcut(s.Modifiers, xdgKey, pressed, onPortalResult)
+		if err == nil {
+			return stop, nil
+		}
+		if errors.Is(err, linuxplatform.ErrGlobalShortcutUnsupported) {
+			if portalOnly {
+				return nil, ErrUnsupported
+			}
+			// Ambiguous session with no portal: fall back to X11 XCB below.
+		} else {
+			return nil, err
+		}
+	}
+
+	stop, err := linuxplatform.RegisterGlobalShortcut(s.Modifiers, symbol, pressed)
+	if err == nil && completed != nil {
+		completed(GlobalShortcutResult{Status: GlobalShortcutBound})
+	}
+	return stop, err
+}
+
+func mapPortalGlobalShortcutStatus(status linuxplatform.PortalGlobalShortcutStatus) GlobalShortcutStatus {
+	switch status {
+	case linuxplatform.PortalGlobalShortcutBound:
+		return GlobalShortcutBound
+	case linuxplatform.PortalGlobalShortcutCanceled:
+		return GlobalShortcutCanceled
+	case linuxplatform.PortalGlobalShortcutFailed:
+		return GlobalShortcutFailed
 	default:
-		switch s.Key {
-		case "SPACE":
-			symbol = ' '
-		case "ENTER":
-			symbol = 0xff0d
-		case "ESCAPE":
-			symbol = 0xff1b
-		case "TAB":
-			symbol = 0xff09
-		}
+		return GlobalShortcutPending
 	}
-	return linuxplatform.RegisterGlobalShortcut(s.Modifiers, symbol, pressed)
 }

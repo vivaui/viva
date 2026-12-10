@@ -85,8 +85,13 @@ type Config struct {
 	// PressAt says what a press at a window point in logical pixels does, so a
 	// custom-titlebar window knows whether to move there (see PressKind). Nil
 	// means PressClient everywhere.
-	PressAt  func(x, y float32) PressKind
-	OnResize ResizeHandler
+	PressAt func(x, y float32) PressKind
+	// EdgeClaimAt says whether the control under a window point keeps the
+	// resize edge for itself (see gfx.HitOptions.TakesEdge), so the edge under a
+	// scrollbar drawn to the frame answers the press to the scrollbar rather than
+	// resizing the window. Nil means no control takes an edge.
+	EdgeClaimAt func(x, y float32) bool
+	OnResize    ResizeHandler
 	// OnFrameChange, when set, runs on the window thread after the window's
 	// content rectangle moved or changed size on screen. It receives the same
 	// rectangle Frame reports, so an application can save where its window was.
@@ -145,6 +150,14 @@ type Config struct {
 	// event-loop thread and presents the frames it hands back.
 	OnAccessibility AccessibilityHandler
 	OnRedraw        RedrawHandler
+	// OnTextRedraw, when set, repaints after a native text event changed what the
+	// focused editor shows: typing, an input method's composition, a paste. It is
+	// the text-input counterpart of the redraw the pointer and key handlers do
+	// themselves, and unlike OnRedraw it must not run the application's OnWake:
+	// the text system has already applied the edit, and OnWake is for the
+	// background work an Invalidate, Post or transition asked for, not input. An
+	// adapter calls TextRedraw for that repaint; nil falls back to OnRedraw.
+	OnTextRedraw RedrawHandler
 	// SetFrameInterval, when set, is called by the adapter on the window thread
 	// once it knows how the window's frames are paced: the interval between
 	// display frames, or zero when presenting a frame blocks until the display
@@ -833,6 +846,17 @@ type FileDropHandler func(FileDropEvent) (Frame, bool, error)
 // RedrawHandler repaints in response to one explicit cross-thread wake-up.
 // Platform adapters always invoke it on their native window thread.
 type RedrawHandler func() (Frame, error)
+
+// TextRedraw is the handler an adapter calls for the repaint a native text event
+// asks for: OnTextRedraw when the application set one, else OnRedraw, which
+// falls back to running OnWake for a window that predates the separate handler.
+// It returns nil when neither is set, so the adapter need not repeat the check.
+func (config *Config) TextRedraw() RedrawHandler {
+	if config.OnTextRedraw != nil {
+		return config.OnTextRedraw
+	}
+	return config.OnRedraw
+}
 
 // Waker posts one redraw event to the native event loop from any goroutine.
 // An adapter binds its thread-safe post primitive when its loop starts and

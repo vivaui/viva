@@ -54,6 +54,31 @@ func TestGlobalShortcutValidation(t *testing.T) {
 	}
 }
 
+func TestRegisterGlobalShortcutWithResultReportsBoundOnDriver(t *testing.T) {
+	d, err := NewDriver(Config{Width: 160, Height: 100}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	var got GlobalShortcutResult
+	called := false
+	stop, err := RegisterGlobalShortcutWithResult(
+		GlobalShortcut{Modifiers: gfx.ModifierControl | gfx.ModifierAlt, Key: "m"},
+		func() {},
+		func(res GlobalShortcutResult) {
+			called = true
+			got = res
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	if !called || got.Status != GlobalShortcutBound || got.Err != nil {
+		t.Fatalf("completed = (%v, %+v), want (true, Bound)", called, got)
+	}
+}
+
 func BenchmarkDriverGlobalShortcutRegistration(b *testing.B) {
 	d, err := NewDriver(Config{Width: 160, Height: 100}, nil)
 	if err != nil {

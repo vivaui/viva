@@ -1307,3 +1307,47 @@ func TestDriverFollowsAPositionDependentCursorImageWithoutRepainting(t *testing.
 		t.Fatalf("the pointer was set %d times, want the two pictures once each", len(shown))
 	}
 }
+
+// Typing repaints through a text event without running OnWake, as a window
+// does: the input is already applied, so whatever the application advances per
+// frame must not stand in front of the echoed character. A real wake still runs
+// OnWake, so background work is not dropped.
+func TestDriverTextEventRepaintsWithoutOnWake(t *testing.T) {
+	editor := text.NewEditor("")
+	wakes, paints := 0, 0
+	driver, err := NewDriver(Config{
+		Title: "typing", Width: 240, Height: 80,
+		OnWake: func() { wakes++ },
+		Paint: func(canvas *gfx.Canvas, _ gfx.Size) {
+			paints++
+			canvas.HitWithOptions(gfx.Item(1), gfx.Rect{Width: 200, Height: 30}, "Field", gfx.HitOptions{
+				Role: gfx.RoleTextField,
+			})
+		},
+		TextInput: func(TextInputContext) *TextInput { return &TextInput{Editor: editor} },
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+
+	if err := driver.Click(20, 15); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	wakesBefore, paintsBefore := wakes, paints
+	if err := driver.Type("hello"); err != nil {
+		t.Fatal(err)
+	}
+	if editor.String() != "hello" {
+		t.Fatalf("editor = %q after typing", editor.String())
+	}
+	if wakes != wakesBefore {
+		t.Fatalf("typing ran OnWake %d times, want none", wakes-wakesBefore)
+	}
+	if paints == paintsBefore {
+		t.Fatal("typing painted nothing")
+	}
+}

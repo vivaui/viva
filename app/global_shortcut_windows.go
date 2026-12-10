@@ -9,6 +9,14 @@ import (
 	windowsplatform "github.com/vivaui/viva/internal/platform/windows"
 )
 
+func nativeRegisterGlobalShortcutWithResult(s GlobalShortcut, pressed func(), completed func(GlobalShortcutResult)) (func(), error) {
+	stop, err := nativeRegisterGlobalShortcut(s, pressed)
+	if err == nil && completed != nil {
+		completed(GlobalShortcutResult{Status: GlobalShortcutBound})
+	}
+	return stop, err
+}
+
 func nativeRegisterGlobalShortcut(s GlobalShortcut, pressed func()) (func(), error) {
 	var modifiers uint32
 	if s.Modifiers&gfx.ModifierAlt != 0 {

@@ -225,6 +225,9 @@ func (scroller MessageScroller) paintThumb(geometry MessageScrollerGeometry) {
 		scroller.canvas.HitWithOptions(scroller.scrollbarID, geometry.Track, scroller.scrollbarLabel, gfx.HitOptions{
 			Role: gfx.RoleSlider, Value: scroller.scrollbarValue,
 			Disabled: scroller.disabled,
+			// The bar reaches the window's frame in a message pane; it keeps that
+			// edge for itself so a drag there moves the thumb, not the window.
+			TakesEdge: true,
 		})
 	}
 }

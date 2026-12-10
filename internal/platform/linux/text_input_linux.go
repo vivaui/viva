@@ -721,8 +721,8 @@ func (state *linuxTextInput) dispatchTextEvent(event platform.TextEvent) (frame 
 	}
 	state.restartCaretBlink()
 	revision = state.inputRevision
-	if state.config.OnRedraw != nil {
-		frame, err := state.config.OnRedraw()
+	if textRedraw := state.config.TextRedraw(); textRedraw != nil {
+		frame, err := textRedraw()
 		if err == nil && state.inputRevision != revision {
 			// The callback's scene and input belong to an older acknowledgment.
 			// Refresh the current mirror, including after a nested terminal no-op.

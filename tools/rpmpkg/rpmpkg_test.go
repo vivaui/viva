@@ -41,6 +41,10 @@ func TestFileNameFollowsRPMConvention(t *testing.T) {
 	if name, _ = pkg.FileName(); !strings.HasSuffix(name, ".aarch64.rpm") {
 		t.Fatalf("arm64 FileName() = %q, want aarch64 suffix", name)
 	}
+	pkg.App.Arch = "loong64"
+	if name, _ = pkg.FileName(); !strings.HasSuffix(name, ".loongarch64.rpm") {
+		t.Fatalf("loong64 FileName() = %q, want loongarch64 suffix", name)
+	}
 }
 
 func TestRejectsVersionsRPMCannotName(t *testing.T) {

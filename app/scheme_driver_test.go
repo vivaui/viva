@@ -36,3 +36,45 @@ func TestDriverRecordsASchemeURLAndAnswersFromDeclaredHandlers(t *testing.T) {
 		t.Fatal("a link for another scheme was accepted")
 	}
 }
+
+func TestDriverRoutesClaimsAndReleasesAScheme(t *testing.T) {
+	driver, err := NewDriver(Config{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+
+	route, err := DefaultSchemeRoute("jms")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if route.Handler != "" || route.ThisApp {
+		t.Fatalf("unset route = %+v", route)
+	}
+
+	driver.SetSchemeRoute("jms", SchemeRoute{Handler: "com.jumpserver.client"})
+	if route, _ = DefaultSchemeRoute("jms"); route.ThisApp || route.Handler != "com.jumpserver.client" {
+		t.Fatalf("route to another app = %+v", route)
+	}
+
+	if err := ClaimSchemeHandler("jms"); err != nil {
+		t.Fatal(err)
+	}
+	if route, _ = DefaultSchemeRoute("jms"); !route.ThisApp {
+		t.Fatalf("after claim route = %+v", route)
+	}
+
+	if err := ReleaseSchemeHandler("jms", "com.jumpserver.client"); err != nil {
+		t.Fatal(err)
+	}
+	if route, _ = DefaultSchemeRoute("jms"); route.ThisApp || route.Handler != "com.jumpserver.client" {
+		t.Fatalf("after releasing back = %+v", route)
+	}
+
+	if err := ReleaseSchemeHandler("jms", ""); err != nil {
+		t.Fatal(err)
+	}
+	if route, _ = DefaultSchemeRoute("jms"); route.ThisApp || route.Handler != "" {
+		t.Fatalf("after clearing = %+v", route)
+	}
+}

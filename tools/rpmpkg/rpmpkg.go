@@ -63,8 +63,10 @@ func rpmArch(arch string) (string, error) {
 		return "x86_64", nil
 	case "arm64":
 		return "aarch64", nil
+	case "loong64":
+		return "loongarch64", nil
 	}
-	return "", fmt.Errorf("rpmpkg: architecture %q must be amd64 or arm64", arch)
+	return "", fmt.Errorf("rpmpkg: architecture %q must be amd64, arm64 or loong64", arch)
 }
 
 func (pkg Package) release() string {

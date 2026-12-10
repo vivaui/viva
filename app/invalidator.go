@@ -166,6 +166,26 @@ func wakeHandler(waker *platform.Waker, gate *visibilityGate, onWake func(), rep
 	}
 }
 
+// textRedrawHandler is the repaint a native text event asks for. Unlike
+// wakeHandler it does not run OnWake: the text system has already applied the
+// edit, so there is no background work to settle first. Running OnWake here
+// would put whatever the application advances per frame — an application that
+// parses a terminal's output in OnWake, say — in front of the echoed character,
+// so typing would wait behind output instead of painting at once. Pointer and
+// key events already repaint this way, without OnWake; this makes text input
+// match them. A window nobody can see still skips the paint.
+func textRedrawHandler(gate *visibilityGate, repaint func(frametrace.Reason) (platform.Frame, error), trace *wakeTrace) platform.RedrawHandler {
+	return func() (platform.Frame, error) {
+		if gate != nil && gate.skipPaint() {
+			if trace != nil {
+				trace.window.Skipped(frametrace.Text)
+			}
+			return platform.Frame{}, nil
+		}
+		return repaint(frametrace.Text)
+	}
+}
+
 // wakeTrace is where the redraw of a traced window finds its frame trace and the
 // frame requests whose reasons it may answer.
 type wakeTrace struct {

@@ -437,8 +437,8 @@ func (state *windowState) textEventFrameWithCancel(event platform.TextEvent, can
 		return platform.Frame{}, false, err
 	}
 	revision = state.textRevision
-	if state.config.OnRedraw != nil {
-		frame, err := state.config.OnRedraw()
+	if textRedraw := state.config.TextRedraw(); textRedraw != nil {
+		frame, err := textRedraw()
 		if err == nil && state.textRevision != revision {
 			// A nested no-op may have acknowledged state without submitting a
 			// frame. Refresh the latest native mirror, without replaying old input.

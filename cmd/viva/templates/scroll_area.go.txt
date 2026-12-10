@@ -212,6 +212,9 @@ func (area ScrollArea) paintScrollbar(track, thumb gfx.Rect, id gfx.ID, label, v
 	if !id.IsZero() {
 		area.canvas.HitWithOptions(id, track, label, gfx.HitOptions{
 			Role: gfx.RoleSeparator, Value: value, Disabled: area.disabled, SkipFocus: true,
+			// The bar is often drawn up to the window's frame; it keeps that
+			// edge for itself so a drag there moves the thumb, not the window.
+			TakesEdge: true,
 		})
 	}
 }

@@ -33,9 +33,10 @@ type driverSystem struct {
 	// runs once when something else replaces them.
 	clipboardPromises []FilePromise
 	promiseReleased   func()
-	clipboardHTML     string   // the rich flavour SetClipboardHTML last wrote beside the plain one
-	primary           string   // the primary selection (Linux only), private like the clipboard
-	schemes           []string // the URL schemes SetSchemeHandlers declared as registered
+	clipboardHTML     string                 // the rich flavour SetClipboardHTML last wrote beside the plain one
+	primary           string                 // the primary selection (Linux only), private like the clipboard
+	schemes           []string               // the URL schemes SetSchemeHandlers declared as registered
+	schemeRoutes      map[string]SchemeRoute // the handler each scheme routes to in this run
 	sleepMu           sync.Mutex
 	sleep             map[string]int // sleep-prevention reasons this run holds, with their counts
 	// elevatedStarts are the command lines the application asked StartElevated
@@ -423,6 +424,58 @@ func driverSchemeHandler(scheme string) (available, handled bool) {
 		}
 	}
 	return false, true
+}
+
+// SetSchemeRoute declares which application this run routes a custom URL scheme
+// to, so DefaultSchemeRoute answers from it instead of the machine under test.
+// A route with an empty Handler marks the scheme unregistered.
+func (driver *Driver) SetSchemeRoute(scheme string, route SchemeRoute) {
+	system := &driver.system
+	if system.schemeRoutes == nil {
+		system.schemeRoutes = make(map[string]SchemeRoute)
+	}
+	system.schemeRoutes[scheme] = route
+}
+
+// driverSchemeRoute answers DefaultSchemeRoute in a driver-backed run.
+func driverSchemeRoute(scheme string) (SchemeRoute, bool) {
+	system := activeDriverSystem.Load()
+	if system == nil {
+		return SchemeRoute{}, false
+	}
+	return system.schemeRoutes[scheme], true
+}
+
+// driverClaimScheme routes the scheme to this driver, as claiming the scheme in
+// the application's name would.
+func driverClaimScheme(scheme string) (err error, handled bool) {
+	system := activeDriverSystem.Load()
+	if system == nil {
+		return nil, false
+	}
+	if system.schemeRoutes == nil {
+		system.schemeRoutes = make(map[string]SchemeRoute)
+	}
+	system.schemeRoutes[scheme] = SchemeRoute{Handler: "driver", ThisApp: true}
+	return nil, true
+}
+
+// driverReleaseScheme restores previous, or clears this driver's claim when
+// previous is empty.
+func driverReleaseScheme(scheme, previous string) (err error, handled bool) {
+	system := activeDriverSystem.Load()
+	if system == nil {
+		return nil, false
+	}
+	if system.schemeRoutes == nil {
+		system.schemeRoutes = make(map[string]SchemeRoute)
+	}
+	if previous == "" || previous == "driver" {
+		delete(system.schemeRoutes, scheme)
+		return nil, true
+	}
+	system.schemeRoutes[scheme] = SchemeRoute{Handler: previous}
+	return nil, true
 }
 
 func driverOpenPath(path string) (error, bool) {

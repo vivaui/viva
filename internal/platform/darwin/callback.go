@@ -1124,7 +1124,7 @@ func deliverTextInputEvent(state *runState, view unsafe.Pointer, event TextEvent
 		if composition != nil {
 			composition.depth++
 		}
-		err = updateText(view, next, endsComposition, !redraw || state.redrawHandler == nil)
+		err = updateText(view, next, endsComposition, !redraw || state.textRedrawHandler == nil)
 		if composition != nil {
 			composition.depth--
 		}
@@ -1141,7 +1141,7 @@ func deliverTextInputEvent(state *runState, view unsafe.Pointer, event TextEvent
 				if composition != nil {
 					composition.depth++
 				}
-				err = updateText(view, next, endsComposition, !redraw || state.redrawHandler == nil)
+				err = updateText(view, next, endsComposition, !redraw || state.textRedrawHandler == nil)
 				if composition != nil {
 					composition.depth--
 				}
@@ -1172,9 +1172,9 @@ func deliverTextInputEvent(state *runState, view unsafe.Pointer, event TextEvent
 	if !next.TentativeComposition {
 		state.textComposition = nil
 	}
-	if redraw && state.redrawHandler != nil && plan.render {
+	if redraw && state.textRedrawHandler != nil && plan.render {
 		state.textEventRedraw = plan.render
-		frame, redrawErr := state.redrawHandler()
+		frame, redrawErr := state.textRedrawHandler()
 		if redrawErr == nil {
 			redrawErr = presentFrame(state, view, frame, false)
 		}

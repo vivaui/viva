@@ -81,8 +81,11 @@ func paintDialog(f *Frame, n *Node) {
 		dialog = dialog.Disabled()
 	}
 	dialog.Begin(d.GetSpec().Title, d.GetSpec().Description)
+	savedLayer := base.WidgetsOf(f).GetLayer()
+	base.WidgetsOf(f).SetLayer(d.GetLayer())
 	for c := n.First; c >= 0; c = f.Nodes[c].Next {
 		f.PaintChild(c)
 	}
+	base.WidgetsOf(f).SetLayer(savedLayer)
 	dialog.End()
 }
