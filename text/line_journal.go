@@ -194,11 +194,18 @@ func (editor *Editor) forgetLineBatch(edit *historyEdit) int {
 	if editor.journal != nil && editor.journal.lines != nil && len(edit.primitives) > 0 {
 		batches := editor.journal.lines.batches
 		key := &edit.primitives[0]
-		retained := len(batches[key]) * lineContextRunes
+		retained := editor.lineBatchCost(edit)
 		delete(batches, key)
 		return retained
 	}
 	return 0
+}
+
+func (editor *Editor) lineBatchCost(edit *historyEdit) int {
+	if editor.journal == nil || editor.journal.lines == nil || len(edit.primitives) == 0 {
+		return 0
+	}
+	return len(editor.journal.lines.batches[&edit.primitives[0]]) * lineContextRunes
 }
 
 func (editor *Editor) lineBatchContexts(primitives []Edit) []lineContext {

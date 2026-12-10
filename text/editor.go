@@ -54,7 +54,11 @@ type historyEdit struct {
 }
 
 func (edit *historyEdit) retainedRunes() int {
-	return len(edit.removed) + len(edit.inserted) + historyPrimitiveRunes*len(edit.primitives)
+	return historyTextRunes(len(edit.removed), len(edit.inserted), len(edit.primitives))
+}
+
+func historyTextRunes(removed, inserted, primitives int) int {
+	return removed + inserted + historyPrimitiveRunes*primitives
 }
 
 type textChange struct {
