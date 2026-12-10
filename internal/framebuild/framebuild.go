@@ -878,7 +878,7 @@ func (builder *Builder) appendTextLabel(label gfx.Text, fontGeneration uint32, s
 		X:        float32(x), Y: float32(RoundPosition(label.Bounds.Y)),
 		Width: float32(width), Height: float32(height),
 		OriginX: originX, OriginY: RoundingRemainder(label.Bounds.Y),
-		FontSize: label.Style.Size, Weight: label.Style.Weight, Italic: label.Style.Italic,
+		FontSize: label.Style.Size, Weight: label.Style.Weight, Italic: label.Style.Italic, Face: label.Style.Face,
 		Color: platform.Color{
 			Red: float64(label.Style.Color.Red), Green: float64(label.Style.Color.Green),
 			Blue: float64(label.Style.Color.Blue), Alpha: float64(label.Style.Color.Alpha),

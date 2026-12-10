@@ -40,6 +40,11 @@ type StyledMeasurer interface {
 	RectsStyle(value string, size, weight float32, italic, rtl bool, bounds []int32, lefts, rights []float32)
 }
 
+type FaceMeasurer interface {
+	WidthFace(value string, style gfx.TextStyle, rtl bool) float32
+	RectsFace(value string, style gfx.TextStyle, rtl bool, bounds []int32, lefts, rights []float32)
+}
+
 type Rasterizer interface {
 	RasterizeText(value string, style gfx.TextStyle, scale float32, width, height int) (gfx.Bitmap, error)
 }
@@ -142,24 +147,30 @@ func (engine *Engine) line(value string, size, weight float32) *measuredLine {
 }
 
 func (engine *Engine) lineStyle(value string, size, weight float32, italic bool) *measuredLine {
+	return engine.lineFace(value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic})
+}
+
+func (engine *Engine) lineFace(value string, style gfx.TextStyle) *measuredLine {
 	engine.syncGeneration()
 	lines := engine.lines
-	if italic {
+	if style.Italic {
 		if engine.italicLines == nil {
 			engine.italicLines = textcache.New[*measuredLine](lineCacheLimit, nil)
 		}
 		lines = engine.italicLines
 	}
-	key := textcache.Key{Value: value, Size: size, Weight: weight}
+	key := textcache.Key{Value: value, Size: style.Size, Weight: style.Weight, Face: uint16(style.Face)}
 	if line, ok := lines.Get(key); ok {
 		return line
 	}
 	rtl := bidi.BaseDirection(value) == bidi.RTL
 	var width float32
-	if styled, ok := engine.measurer.(StyledMeasurer); ok && italic {
-		width = styled.WidthStyle(value, size, weight, italic, rtl)
+	if faced, ok := engine.measurer.(FaceMeasurer); ok {
+		width = faced.WidthFace(value, style, rtl)
+	} else if styled, ok := engine.measurer.(StyledMeasurer); ok && style.Italic {
+		width = styled.WidthStyle(value, style.Size, style.Weight, style.Italic, rtl)
 	} else {
-		width = engine.measurer.Width(value, size, weight, rtl)
+		width = engine.measurer.Width(value, style.Size, style.Weight, rtl)
 	}
 	line := &measuredLine{width: width, rtl: rtl}
 	lines.Put(key, line)
@@ -171,6 +182,10 @@ func (engine *Engine) geometry(value string, size, weight float32, line *measure
 }
 
 func (engine *Engine) geometryStyle(value string, size, weight float32, italic bool, line *measuredLine) *clusterRects {
+	return engine.geometryFace(value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic}, line)
+}
+
+func (engine *Engine) geometryFace(value string, style gfx.TextStyle, line *measuredLine) *clusterRects {
 	engine.syncGeneration()
 	if line.clusters != nil {
 		return line.clusters
@@ -197,10 +212,12 @@ func (engine *Engine) geometryStyle(value string, size, weight float32, italic b
 	}
 	bounds[count] = units
 	rects := &clusterRects{starts: starts, left: make([]float32, count), right: make([]float32, count), rtl: make([]bool, count)}
-	if styled, ok := engine.measurer.(StyledMeasurer); ok && italic {
-		styled.RectsStyle(value, size, weight, italic, line.rtl, bounds, rects.left, rects.right)
+	if faced, ok := engine.measurer.(FaceMeasurer); ok {
+		faced.RectsFace(value, style, line.rtl, bounds, rects.left, rects.right)
+	} else if styled, ok := engine.measurer.(StyledMeasurer); ok && style.Italic {
+		styled.RectsStyle(value, style.Size, style.Weight, style.Italic, line.rtl, bounds, rects.left, rects.right)
 	} else {
-		engine.measurer.Rects(value, size, weight, line.rtl, bounds, rects.left, rects.right)
+		engine.measurer.Rects(value, style.Size, style.Weight, line.rtl, bounds, rects.left, rects.right)
 	}
 
 	direction := bidi.LTR
@@ -263,10 +280,14 @@ func (engine *Engine) Width(value string, size, weight float32) float32 {
 }
 
 func (engine *Engine) WidthStyle(value string, size, weight float32, italic bool) float32 {
+	return engine.WidthFace(value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic})
+}
+
+func (engine *Engine) WidthFace(value string, style gfx.TextStyle) float32 {
 	if value == "" {
 		return 0
 	}
-	return engine.lineStyle(value, size, weight, italic).width
+	return engine.lineFace(value, style).width
 }
 
 // Caret implements gfx.TextEngine.
@@ -275,10 +296,14 @@ func (engine *Engine) Caret(value string, size, weight float32, offset int) floa
 }
 
 func (engine *Engine) CaretStyle(value string, size, weight float32, italic bool, offset int) float32 {
+	return engine.CaretFace(value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic}, offset)
+}
+
+func (engine *Engine) CaretFace(value string, style gfx.TextStyle, offset int) float32 {
 	if value == "" {
 		return 0
 	}
-	rects := engine.geometryStyle(value, size, weight, italic, engine.lineStyle(value, size, weight, italic))
+	rects := engine.geometryFace(value, style, engine.lineFace(value, style))
 	offset = max(0, min(offset, len(value)))
 	if offset == len(value) {
 		return rects.caret(len(rects.left))
@@ -294,10 +319,14 @@ func (engine *Engine) Selection(dst []gfx.TextSpan, value string, size, weight f
 }
 
 func (engine *Engine) SelectionStyle(dst []gfx.TextSpan, value string, size, weight float32, italic bool, start, end int) []gfx.TextSpan {
+	return engine.SelectionFace(dst, value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic}, start, end)
+}
+
+func (engine *Engine) SelectionFace(dst []gfx.TextSpan, value string, style gfx.TextStyle, start, end int) []gfx.TextSpan {
 	if value == "" {
 		return dst
 	}
-	rects := engine.geometryStyle(value, size, weight, italic, engine.lineStyle(value, size, weight, italic))
+	rects := engine.geometryFace(value, style, engine.lineFace(value, style))
 	first, last := rects.boundary(start, len(value)), rects.boundary(end, len(value))
 	if first > last {
 		first, last = last, first
@@ -361,10 +390,14 @@ func (engine *Engine) OffsetAt(value string, size, weight, x float32) int {
 }
 
 func (engine *Engine) OffsetAtStyle(value string, size, weight float32, italic bool, x float32) int {
+	return engine.HitFace(value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic}, x).Offset
+}
+
+func (engine *Engine) HitFace(value string, style gfx.TextStyle, x float32) gfx.TextHit {
 	if value == "" {
-		return 0
+		return gfx.TextHit{}
 	}
-	rects := engine.geometryStyle(value, size, weight, italic, engine.lineStyle(value, size, weight, italic))
+	rects := engine.geometryFace(value, style, engine.lineFace(value, style))
 	best, bestDistance := 0, float32(-1)
 	for cluster := 0; cluster <= len(rects.left); cluster++ {
 		distance := rects.caret(cluster) - x
@@ -375,8 +408,9 @@ func (engine *Engine) OffsetAtStyle(value string, size, weight float32, italic b
 			best, bestDistance = cluster, distance
 		}
 	}
-	return int(rects.starts[best])
+	return gfx.TextHit{Offset: int(rects.starts[best]), X: rects.caret(best)}
 }
 
 var _ gfx.TextEngine = (*Engine)(nil)
 var _ gfx.StyledTextEngine = (*Engine)(nil)
+var _ gfx.FaceTextEngine = (*Engine)(nil)

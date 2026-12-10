@@ -75,9 +75,15 @@ func wrapRow(measure lineMeasure, value string, from int, font lineFont, width f
 // row to a Label, with the rows in hand, is how an editor maps between a byte
 // offset and a place on the screen.
 func (canvas *Canvas) WrapRows(dst []TextRow, value string, size, weight, width float32) []TextRow {
+	return canvas.WrapRowsStyle(dst, value, TextStyle{Size: size, Weight: weight}, width)
+}
+
+// WrapRowsStyle keeps WrapRows' source byte ranges while measuring each row in
+// style, as TextWidthStyle does. It preserves line breaks and hanging spaces.
+func (canvas *Canvas) WrapRowsStyle(dst []TextRow, value string, style TextStyle, width float32) []TextRow {
 	for from := 0; from >= 0; {
 		var row TextRow
-		row, from = canvas.WrapRow(value, from, size, weight, width)
+		row, from = wrapRow(canvas, value, from, fontOf(style), width)
 		dst = append(dst, row)
 	}
 	return dst

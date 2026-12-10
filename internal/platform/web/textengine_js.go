@@ -72,7 +72,7 @@ func (measurer *domMeasurer) rasterizeText(value string, style gfx.TextStyle, sc
 		context.Set("direction", "rtl")
 	}
 
-	context.Set("font", cssFont(style.Size*scale, 0))
+	context.Set("font", cssFaceFont(style.Size*scale, 0, false, style.Face))
 	metrics := context.Call("measureText", "Ag")
 	ascent := metrics.Get("fontBoundingBoxAscent").Float()
 	descent := metrics.Get("fontBoundingBoxDescent").Float()
@@ -81,7 +81,7 @@ func (measurer *domMeasurer) rasterizeText(value string, style gfx.TextStyle, sc
 		descent = metrics.Get("actualBoundingBoxDescent").Float()
 	}
 	baseline := (float64(height)-ascent-descent)*0.5 + ascent
-	context.Set("font", cssFontStyle(style.Size*scale, style.Weight, style.Italic))
+	context.Set("font", cssFaceFont(style.Size*scale, style.Weight, style.Italic, style.Face))
 	context.Call("fillText", value, 0, baseline)
 
 	data := context.Call("getImageData", 0, 0, width, height).Get("data")
@@ -121,7 +121,11 @@ func (measurer *domMeasurer) Width(value string, size, weight float32, rtl bool)
 }
 
 func (measurer *domMeasurer) widthStyle(value string, size, weight float32, italic, rtl bool) float32 {
-	if font := cssFontStyle(size, weight, italic); font != measurer.font {
+	return measurer.WidthFace(value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic}, rtl)
+}
+
+func (measurer *domMeasurer) WidthFace(value string, style gfx.TextStyle, rtl bool) float32 {
+	if font := cssFaceFont(style.Size, style.Weight, style.Italic, style.Face); font != measurer.font {
 		measurer.context.Set("font", font)
 		measurer.font = font
 	}
@@ -156,10 +160,14 @@ func (measurer *domMeasurer) Rects(value string, size, weight float32, rtl bool,
 }
 
 func (measurer *domMeasurer) rectsStyle(value string, size, weight float32, italic, rtl bool, bounds []int32, lefts, rights []float32) {
+	measurer.RectsFace(value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic}, rtl, bounds, lefts, rights)
+}
+
+func (measurer *domMeasurer) RectsFace(value string, style gfx.TextStyle, rtl bool, bounds []int32, lefts, rights []float32) {
 	if !measurer.ruler.Truthy() {
 		measurer.mountRuler()
 	}
-	if font := cssFontStyle(size, weight, italic); font != measurer.rulerFont {
+	if font := cssFaceFont(style.Size, style.Weight, style.Italic, style.Face); font != measurer.rulerFont {
 		measurer.ruler.Get("style").Set("font", font)
 		measurer.rulerFont = font
 	}

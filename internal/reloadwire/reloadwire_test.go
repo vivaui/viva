@@ -37,7 +37,8 @@ func TestCanvasCodecPreservesRetainedOutput(t *testing.T) {
 	canvas.DrawBitmapRegion(gfx.Bitmap{
 		Pix: []byte{0, 0, 255, 255, 0, 255, 0, 255}, Width: 2, Height: 1, Stride: 8, ID: 55, Version: 2,
 	}, gfx.Rect{X: 1, Width: 1, Height: 1}, gfx.Rect{X: 10, Y: 10, Width: 20, Height: 10})
-	canvas.Label("reload", gfx.Rect{X: 5, Y: 6, Width: 50, Height: 14}, gfx.TextStyle{Size: 12, Weight: 600, Italic: true, Color: gfx.Color{Alpha: 1}})
+	face := gfx.FontStack(gfx.FontFamily("Wire Prose"), "Wire CJK")
+	canvas.Label("reload", gfx.Rect{X: 5, Y: 6, Width: 50, Height: 14}, gfx.TextStyle{Size: 12, Weight: 600, Italic: true, Face: face, Color: gfx.Color{Alpha: 1}})
 	canvas.LabelQuad("warped", gfx.Rect{X: 12, Y: 20, Width: 48, Height: 16}, gfx.Quad{
 		Points: [4]gfx.Point{{X: 12, Y: 20}, {X: 56, Y: 22}, {X: 12, Y: 36}, {X: 56, Y: 38}},
 		Tint:   [4]gfx.Color{{Red: 1, Green: 1, Blue: 1, Alpha: 1}, {Red: 0.9, Green: 0.9, Blue: 0.9, Alpha: 1}, {Red: 1, Green: 1, Blue: 1, Alpha: 1}, {Red: 0.9, Green: 0.9, Blue: 0.9, Alpha: 1}},
@@ -52,7 +53,7 @@ func TestCanvasCodecPreservesRetainedOutput(t *testing.T) {
 	canvas.HitWithOptions(gfx.Item(10), gfx.Rect{X: 4, Y: 40, Width: 60, Height: 20}, "Password", gfx.HitOptions{Role: gfx.RoleTextField, Value: "never", Secure: true})
 	canvas.HitWithOptions(gfx.Item(11), gfx.Rect{X: 4, Y: 70, Width: 120, Height: 30}, "Name", gfx.HitOptions{
 		Role: gfx.RoleTextField, Invalid: true, TextBounds: gfx.Rect{X: 16, Y: 70, Width: 96, Height: 30},
-		TextSize: 12, TextWeight: 600, TextColor: gfx.Color{Red: 0.9, Green: 0.8, Blue: 0.7, Alpha: 1},
+		TextSize: 12, TextWeight: 600, TextFace: face, TextColor: gfx.Color{Red: 0.9, Green: 0.8, Blue: 0.7, Alpha: 1},
 	})
 	canvas.HitWithOptions(gfx.Item(12), gfx.Rect{X: 4, Y: 110, Width: 120, Height: 30}, "Terminal", gfx.HitOptions{Role: gfx.RoleTerminal, Autofocus: true})
 	footer := canvas.Mark()

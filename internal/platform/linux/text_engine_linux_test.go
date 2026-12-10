@@ -11,9 +11,38 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/internal/textenginetest"
+	"github.com/vivaui/viva/text"
 )
 
 var _ gfx.StyledTextEngine = (*textEngine)(nil)
+
+func TestProportionalFacesPassNativeShapingContract(t *testing.T) {
+	textenginetest.RunFaces(t, newTestEngine(t), "DejaVu Sans", "DejaVu Serif")
+}
+
+func TestProportionalFaceReachesNativeEditorAndCandidateGeometry(t *testing.T) {
+	engine := newTestEngine(t)
+	face := gfx.FontFamily("DejaVu Serif")
+	style := gfx.TextStyle{Size: 20, Face: face}
+	input := platform.TextInput{
+		X: 10, Width: 300, Height: 40, FontSize: style.Size, Face: face,
+		State: platform.TextState{Value: "Wim 012345中文", Selection: text.Range{Start: 1, End: 3}},
+	}
+	state := &linuxTextInput{enabled: true, engine: engine, input: input, state: input.State}
+	if err := state.rebuild(); err != nil {
+		t.Fatal(err)
+	}
+	if len(state.labels) != 1 || state.labels[0].Face != face {
+		t.Fatalf("native editor label lost its face: %+v", state.labels)
+	}
+	caret := engine.CaretFace(input.State.Value, style, 3)
+	if math.Abs(float64(state.caret.Bounds.X-input.X-caret)) > .01 {
+		t.Fatalf("candidate anchor x=%g, want %g", state.caret.Bounds.X, input.X+caret)
+	}
+	if index, err := state.nearestTextIndex(caret); err != nil || index != 3 {
+		t.Fatalf("native pointer hit=%d err=%v, want boundary 3", index, err)
+	}
+}
 
 func TestItalicPangoLineHasSeparateCacheEntry(t *testing.T) {
 	engine := newTestEngine(t)

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/lineengine"
 )
 
 func TestAFixedPitchFaceNamesItsFallbacksToTheBrowserInOrderBeforeTheGenericFamily(t *testing.T) {
@@ -19,5 +20,22 @@ func TestAFixedPitchFaceNamesItsFallbacksToTheBrowserInOrderBeforeTheGenericFami
 	}
 	if got := cssMonoFamilies(gfx.MonoSystem); got != "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" {
 		t.Errorf("system = %q", got)
+	}
+}
+
+func TestProportionalCSSKeepsNamedFacesIndependentOfInterfaceFamily(t *testing.T) {
+	engine := lineengine.New(&domMeasurer{})
+	original := lineengine.InterfaceFamily()
+	defer engine.SetFontFamily(original)
+	face := gfx.FontStack(gfx.FontFamily("Test Prose"), "Test CJK")
+	engine.SetFontFamily("Test UI")
+	before := cssFaceFont(18, gfx.WeightBold, true, face)
+	engine.SetFontFamily("Other UI")
+	if got := cssFaceFont(18, gfx.WeightBold, true, face); got != before {
+		t.Fatalf("interface family changed an explicit face: %q -> %q", before, got)
+	}
+	want := "italic 700 18px 'Test Prose', 'Test CJK', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+	if before != want {
+		t.Fatalf("explicit face CSS=%q, want %q", before, want)
 	}
 }

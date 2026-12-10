@@ -102,6 +102,17 @@ type StyledTextEngine interface {
 	OffsetAtStyle(value string, size, weight float32, italic bool, x float32) int
 }
 
+// FaceTextEngine shapes a proportional line in TextStyle.Face without changing
+// the interface font. Every query and the renderer use that same retained line.
+// Engines without this optional capability keep the interface-font behavior.
+type FaceTextEngine interface {
+	TextEngine
+	WidthFace(value string, style TextStyle) float32
+	CaretFace(value string, style TextStyle, offset int) float32
+	SelectionFace(dst []TextSpan, value string, style TextStyle, start, end int) []TextSpan
+	HitFace(value string, style TextStyle, x float32) TextHit
+}
+
 // MonoCellEngine is a TextEngine that measures the character cell of a fixed-pitch
 // face: the platform engines implement it. Canvas.MonoCellSize asks it, so a terminal
 // is laid out on the pitch and line height of the font it is drawn in, and

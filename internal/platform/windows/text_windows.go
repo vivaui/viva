@@ -340,7 +340,7 @@ func labelContentChanged(previous, next platform.TextLabel) bool {
 		return true
 	}
 	isBitmap := len(previous.Bitmap) > 0 || len(next.Bitmap) > 0
-	return previous.Value != next.Value || (!isBitmap && previous.Height != next.Height) || previous.FontSize != next.FontSize || previous.Weight != next.Weight || previous.Italic != next.Italic || previous.Color != next.Color || previous.FontGeneration != next.FontGeneration ||
+	return previous.Value != next.Value || (!isBitmap && previous.Height != next.Height) || previous.FontSize != next.FontSize || previous.Weight != next.Weight || previous.Italic != next.Italic || previous.Face != next.Face || previous.Color != next.Color || previous.FontGeneration != next.FontGeneration ||
 		previous.Mono != next.Mono || previous.MonoFace != next.MonoFace || previous.CellWidth != next.CellWidth || !sameRuns(previous.Runs, next.Runs) ||
 		previous.Baseline != next.Baseline ||
 		previous.BitmapID != next.BitmapID || previous.BitmapVersion != next.BitmapVersion || previous.BitmapWidth != next.BitmapWidth ||

@@ -25,11 +25,12 @@ type TextInputContext struct {
 	Terminal bool
 	// TypeAhead reports a hit that takes typed text without being a text field.
 	TypeAhead bool
-	// TextBounds, FontSize, FontWeight, TextColor and Alignment are the text
+	// TextBounds, FontSize, FontWeight, Face, TextColor and Alignment are the text
 	// geometry the component declared; they fill what the input leaves unset.
 	TextBounds         gfx.Rect
 	FontSize           float32
 	FontWeight         float32
+	Face               gfx.FontFace
 	TextColor          gfx.Color
 	Alignment          gfx.Alignment
 	HideNativeOverlays bool

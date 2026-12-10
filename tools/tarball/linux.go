@@ -139,7 +139,9 @@ Remove it again with the same prefix:
 Or skip installing and run ./@APP@ from this directory.
 
 The program needs a Vulkan driver (libvulkan.so.1), libxcb and libcairo on the
-system, as every Viva application does. This archive is not signed.
+system, as every Viva application does. It follows the desktop's cursor theme and
+size through libxcb-cursor or libXcursor; without either, the pointer uses a fixed
+small glyph. This archive is not signed.
 `
 
 // script is install.sh: POSIX sh, so it runs under dash as well as bash. Only

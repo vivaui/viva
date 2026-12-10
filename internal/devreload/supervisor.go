@@ -223,6 +223,7 @@ func (value *supervisor) textInput(inputContext app.TextInputContext) *app.TextI
 		Bounds:             snapshot.Bounds,
 		FontSize:           snapshot.FontSize,
 		Weight:             snapshot.Weight,
+		Face:               snapshot.Face,
 		Color:              snapshot.Color,
 		MonoFace:           snapshot.MonoFace,
 		Alignment:          snapshot.Alignment,

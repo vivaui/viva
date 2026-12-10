@@ -122,6 +122,11 @@ func (p *Page) reusable(Surface *gfx.Canvas, bounds Rect) bool {
 		Surface.PixelScale() != k.scale || Surface.FontGeneration() != k.fonts {
 		return false
 	}
+	for _, slot := range f.Scrolls.slots {
+		if slot.state.pull != 0 && !slot.state.touching {
+			return false // the spring changes row positions until the content is home
+		}
+	}
 	hovered, pressed, focused, focusVisible := Surface.Interaction()
 	if pressed != k.pressed || focused != k.focused || focusVisible != k.focusVisible {
 		return false
