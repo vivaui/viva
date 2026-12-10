@@ -17,6 +17,13 @@ type MarkdownStyle struct {
 	// Size is the body text size. Headings are scaled from it, inline code and
 	// code blocks are a point smaller.
 	Size float32
+	// Face is the proportional family of body text, headings, and list markers.
+	// Zero follows the interface font.
+	Face gfx.FontFace
+	// CodeSize sizes inline and fenced code. Zero keeps the relative default.
+	CodeSize float32
+	// TabWidth is the code tab stop in cells; zero is four, as in CodeEditor.
+	TabWidth int
 	// LineHeight is the distance between the lines of body text.
 	LineHeight float32
 	// HeadingAlign aligns every visual line of a heading, wrapped ones included.
@@ -51,6 +58,13 @@ type MarkdownStyle struct {
 	// document's text, for search and copy, while an image itself has no caret or
 	// selection highlight.
 	Image func(destination string) (gfx.Bitmap, bool)
+}
+
+func (style MarkdownStyle) codeSize(body float32) float32 {
+	if style.CodeSize > 0 {
+		return max(style.CodeSize, 9)
+	}
+	return max(body-1, 9)
 }
 
 // MarkdownCodeClass says what a stretch of code is, which MarkdownLook.Code turns
@@ -175,6 +189,8 @@ type MarkdownView struct {
 	painted     bool
 	bars        [markdownMaxQuote + 1]int32
 	face        gfx.MonoFace
+	bodyFace    gfx.FontFace
+	tabWidth    int
 	height      float32
 	resume      mdResume
 }
@@ -184,14 +200,18 @@ type MarkdownView struct {
 type mdResume struct {
 	// The inputs of the layout that left it. A layout with other inputs starts
 	// over.
-	valid        bool
-	width        float32
-	size         float32
-	lineHeight   float32
-	headingAlign markdown.Align
-	monoFace     gfx.MonoFace
-	codeInset    float32
-	src          string // the text of the document it laid out
+	valid          bool
+	width          float32
+	size           float32
+	lineHeight     float32
+	headingAlign   markdown.Align
+	monoFace       gfx.MonoFace
+	bodyFace       gfx.FontFace
+	codeSize       float32
+	tabWidth       int
+	fontGeneration uint32
+	codeInset      float32
+	src            string // the text of the document it laid out
 	// Four places to resume from, the one that keeps the most first: after the
 	// last block, inside its code, inside its text, and before it.
 	after, code, inline, before mdMark
@@ -299,10 +319,11 @@ func (m *mdMark) holds(doc *markdown.Document) bool {
 // resumeFor returns the mark a layout of doc may resume from: nothing, when
 // the text did not merely grow at the end of what this view laid out, or when
 // the style, the width or the blocks up to a mark are not what they were.
-func (v *MarkdownView) resumeFor(style MarkdownStyle, doc *markdown.Document, width float32) *mdMark {
+func (v *MarkdownView) resumeFor(canvas *gfx.Canvas, style MarkdownStyle, doc *markdown.Document, width float32) *mdMark {
 	r := &v.resume
 	if !r.valid || r.width != width || r.size != style.Size || r.lineHeight != style.LineHeight ||
-		r.headingAlign != style.HeadingAlign || r.monoFace != style.MonoFace || r.codeInset != style.CodeInset {
+		r.headingAlign != style.HeadingAlign || r.monoFace != style.MonoFace || r.codeInset != style.CodeInset ||
+		r.bodyFace != style.Face || r.codeSize != style.CodeSize || r.tabWidth != style.TabWidth || r.fontGeneration != canvas.FontGeneration() {
 		return nil
 	}
 	// The text of the document only grew: every byte laid out is still there,
@@ -366,7 +387,7 @@ func (v *MarkdownView) caretAdvance(piece *mdPiece, local int) float32 {
 		_, display := v.codeDisplayRange(piece, local, local)
 		advance = piece.padX + float32(monoCells(piece.text[:display]))*piece.cell
 	} else {
-		advance = v.measure.TextCaretStyle(piece.text, gfx.TextStyle{Size: piece.size, Weight: piece.weight, Italic: piece.italic}, local)
+		advance = v.measure.TextCaretStyle(piece.text, gfx.TextStyle{Size: piece.size, Weight: piece.weight, Italic: piece.italic, Face: v.bodyFace}, local)
 	}
 	return advance
 }
@@ -398,7 +419,8 @@ func (v *MarkdownView) codeOffsetAt(piece *mdPiece, x float32) int {
 		r, n := utf8.DecodeRune(source[at:])
 		cells := monoRuneCells(r)
 		if r == '\t' && piece.spread {
-			cells = 4 - column%4
+			width := markdownTabWidth(v.tabWidth)
+			cells = width - column%width
 		}
 		end := display + float32(cells)*cell
 		if x < end {
@@ -435,7 +457,8 @@ func (v *MarkdownView) codeDisplayRange(piece *mdPiece, start, end int) (int, in
 		}
 		r, n := utf8.DecodeRune(source[at:])
 		if r == '\t' {
-			fill := 4 - column%4
+			width := markdownTabWidth(v.tabWidth)
+			fill := width - column%width
 			display += fill
 			column += fill
 		} else {
@@ -612,7 +635,7 @@ func (v *MarkdownView) LayoutAppend(canvas *gfx.Canvas, style MarkdownStyle, doc
 	if style.LineHeight <= 0 {
 		style.LineHeight = float32(int(style.Size*1.55 + 0.5))
 	}
-	return v.layout(canvas, style, doc, max(width, 40), v.resumeFor(style, doc, max(width, 40)))
+	return v.layout(canvas, style, doc, max(width, 40), v.resumeFor(canvas, style, doc, max(width, 40)))
 }
 
 func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *markdown.Document, width float32, from *mdMark) float32 {
@@ -637,6 +660,8 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 		v.plainPieces = v.plainPieces[:0]
 	}
 	v.face = style.MonoFace
+	v.bodyFace = style.Face
+	v.tabWidth = markdownTabWidth(style.TabWidth)
 	v.measure = canvas
 	v.painted = false
 	l := mdLayout{v: v, canvas: canvas, style: style, doc: doc, width: width}
@@ -744,6 +769,8 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 	v.resume.valid = true
 	v.resume.width, v.resume.size, v.resume.lineHeight = width, style.Size, style.LineHeight
 	v.resume.headingAlign, v.resume.monoFace, v.resume.codeInset = style.HeadingAlign, style.MonoFace, style.CodeInset
+	v.resume.bodyFace, v.resume.codeSize, v.resume.fontGeneration = style.Face, style.CodeSize, canvas.FontGeneration()
+	v.resume.tabWidth = style.TabWidth
 	v.resume.src = doc.Source()
 	v.resume.after = mdMark{}
 	if laid {
@@ -848,7 +875,7 @@ func (l *mdLayout) marker(b *markdown.Block, x, y float32, t mdFont) {
 		v.numbers = append(v.numbers, '.')
 		text = unsafe.String(&v.numbers[start], len(v.numbers)-start)
 	}
-	w := l.canvas.TextWidthWeight(text, t.size, gfx.WeightRegular)
+	w := l.canvas.TextWidthStyle(text, gfx.TextStyle{Size: t.size, Weight: gfx.WeightRegular, Face: l.style.Face})
 	v.pieces = append(v.pieces, mdPiece{
 		plainLo: -1, plainHi: -1,
 		text: text, x: x + markdownMarkerW - 6 - w, y: y, w: w + 2, h: t.line, size: t.size,
@@ -862,7 +889,7 @@ func (l *mdLayout) marker(b *markdown.Block, x, y float32, t mdFont) {
 // lines of it there were; a block laid out whole passes zero for all three.
 func (l *mdLayout) code(b *markdown.Block, x, width, y float32, from int, top float32, lines int) float32 {
 	v, style := l.v, l.style
-	size := max(style.Size-1, 9)
+	size := style.codeSize(style.Size)
 	cell, height := l.canvas.MonoCellSize(size, style.MonoFace)
 	if cell <= 0 {
 		cell = size * 0.6
@@ -1034,6 +1061,13 @@ func (l *mdLayout) resumeCode(m *mdMark, body mdFont) float32 {
 // maps every byte boundary of the result to a byte offset of line: a boundary
 // inside a spread tab belongs to the tab, and the boundary after it belongs to
 // the byte after the tab. A line without tabs returns itself and a linear bound.
+func markdownTabWidth(width int) int {
+	if width <= 0 {
+		return 4
+	}
+	return min(width, 16)
+}
+
 func (v *MarkdownView) spreadTabs(line string) (string, []int32) {
 	if strings.IndexByte(line, '\t') < 0 {
 		// Nothing to spread and the display bytes are the source bytes: no
@@ -1046,7 +1080,8 @@ func (v *MarkdownView) spreadTabs(line string) (string, []int32) {
 	for index := 0; index < len(line); {
 		r, n := utf8.DecodeRuneInString(line[index:])
 		if r == '\t' {
-			fill := 4 - cells%4
+			width := markdownTabWidth(v.tabWidth)
+			fill := width - cells%width
 			for i := 0; i < fill; i++ {
 				v.tabs = append(v.tabs, ' ')
 				cells++
@@ -1353,12 +1388,12 @@ func closesLine(r rune) bool {
 // ideographs, and the code that sits between blanks.
 func (l *mdLayout) atomize(spans []markdown.Span, t mdFont) {
 	atoms := l.v.atoms[:0]
-	monoSize := max(t.size-1, 9)
+	monoSize := l.style.codeSize(t.size)
 	cell, _ := l.canvas.MonoCellSize(monoSize, l.style.MonoFace)
 	// A blank is as wide as one of the regular face whatever its span's weight, so that
 	// emphasis does not move the words around it. An italic span's blank is the italic face's.
-	space := l.canvas.TextWidthWeight(" ", t.size, gfx.WeightRegular)
-	italicSpace := l.canvas.TextWidthStyle(" ", gfx.TextStyle{Size: t.size, Weight: gfx.WeightRegular, Italic: true})
+	space := l.canvas.TextWidthStyle(" ", gfx.TextStyle{Size: t.size, Weight: gfx.WeightRegular, Face: l.style.Face})
+	italicSpace := l.canvas.TextWidthStyle(" ", gfx.TextStyle{Size: t.size, Weight: gfx.WeightRegular, Italic: true, Face: l.style.Face})
 	var pending float32
 	for si, sp := range spans {
 		if sp.Text == markdown.Newline {
@@ -1431,10 +1466,8 @@ func (l *mdLayout) atomize(spans []markdown.Span, t mdFont) {
 			var w float32
 			if mono {
 				w = float32(monoCells(text[i:j]))*cell + 2*markdownInlinePad
-			} else if italic {
-				w = l.canvas.TextWidthStyle(text[i:j], gfx.TextStyle{Size: size, Weight: weight, Italic: true})
 			} else {
-				w = l.canvas.TextWidthWeight(text[i:j], size, weight)
+				w = l.canvas.TextWidthStyle(text[i:j], gfx.TextStyle{Size: size, Weight: weight, Italic: italic, Face: l.style.Face})
 			}
 			atoms = append(atoms, mdAtom{span: int32(si), lo: int32(i), hi: int32(j), w: w, glue: glue})
 			i = j
@@ -1561,12 +1594,9 @@ func (m *mdLine) reset() {
 func (m *mdLine) spanWidth(sp markdown.Span, text string) float32 {
 	size, weight := m.t.size, spanWeight(m.t.weight, sp.Style)
 	if sp.Style&markdown.Mono == 0 {
-		if sp.Style&markdown.Italic != 0 {
-			return m.l.canvas.TextWidthStyle(text, gfx.TextStyle{Size: size, Weight: weight, Italic: true})
-		}
-		return m.l.canvas.TextWidthWeight(text, size, weight)
+		return m.l.canvas.TextWidthStyle(text, gfx.TextStyle{Size: size, Weight: weight, Italic: sp.Style&markdown.Italic != 0, Face: m.l.style.Face})
 	}
-	size = max(size-1, 9)
+	size = m.l.style.codeSize(size)
 	cell, _ := m.l.canvas.MonoCellSize(size, m.l.style.MonoFace)
 	if cell <= 0 {
 		cell = size * 0.6
@@ -1796,10 +1826,15 @@ func (m *mdLine) place(a mdAtom) {
 	}
 	m.closePiece()
 	size, weight, color := m.t.size, spanWeight(m.t.weight, sp.Style), m.t.color
+	height := m.t.line
 	var cell, padX float32
 	if mono {
-		size = max(size-1, 9)
+		size = l.style.codeSize(size)
 		padX = markdownInlinePad
+		if l.style.CodeSize > 0 {
+			height = max(height, size*1.5)
+			m.tall = max(m.tall, height-4)
+		}
 		cell, _ = l.canvas.MonoCellSize(size, l.style.MonoFace)
 		if cell <= 0 {
 			cell = size * 0.6
@@ -1810,7 +1845,7 @@ func (m *mdLine) place(a mdAtom) {
 	}
 	v.pieces = append(v.pieces, mdPiece{
 		plainLo: base + int32(a.lo), plainHi: base + int32(a.hi), cell: cell, padX: padX,
-		text: sp.Text[a.lo:a.hi], x: m.x0 + m.x, y: m.y, w: a.w, h: m.t.line,
+		text: sp.Text[a.lo:a.hi], x: m.x0 + m.x, y: m.y, w: a.w, h: height,
 		size: size, weight: weight, color: color, mono: mono, italic: sp.Style&markdown.Italic != 0, strike: sp.Style&markdown.Strike != 0, link: -1,
 	})
 	m.piece, m.span, m.lo = len(v.pieces)-1, a.span, a.lo
@@ -2017,7 +2052,7 @@ func (v *MarkdownView) Paint(canvas *gfx.Canvas, p MarkdownPaint) {
 					}
 					continue
 				}
-				v.selScratch = canvas.TextSelectionStyle(v.selScratch[:0], piece.text, gfx.TextStyle{Size: piece.size, Weight: piece.weight, Italic: piece.italic},
+				v.selScratch = canvas.TextSelectionStyle(v.selScratch[:0], piece.text, gfx.TextStyle{Size: piece.size, Weight: piece.weight, Italic: piece.italic, Face: v.bodyFace},
 					lo-int(piece.plainLo), hi-int(piece.plainLo))
 				for _, span := range v.selScratch {
 					canvas.Fill(gfx.Rect{X: p.X + piece.x + span.X, Y: p.Y + piece.y, Width: span.Width, Height: piece.h}, look.Selection)
@@ -2059,7 +2094,7 @@ func (v *MarkdownView) Paint(canvas *gfx.Canvas, p MarkdownPaint) {
 				Size: piece.size, Weight: piece.weight, Color: color, Mono: true, MonoFace: v.face,
 			}, piece.cell, v.scratch)
 		} else {
-			canvas.Label(piece.text, rect, gfx.TextStyle{Size: piece.size, Weight: piece.weight, Italic: piece.italic, Color: color, Mono: piece.mono, MonoFace: v.face})
+			canvas.Label(piece.text, rect, gfx.TextStyle{Size: piece.size, Weight: piece.weight, Italic: piece.italic, Color: color, Mono: piece.mono, MonoFace: v.face, Face: v.bodyFace})
 		}
 		if piece.strike {
 			canvas.Fill(gfx.Rect{X: rect.X, Y: rect.Y + rect.Height/2, Width: rect.Width, Height: 1}, color)

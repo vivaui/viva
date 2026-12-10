@@ -108,6 +108,7 @@ var _ gfx.FontFamilyAware = (*textEngine)(nil)
 var _ gfx.TextRasterizer = (*textEngine)(nil)
 var _ gfx.MonoCellEngine = (*textEngine)(nil)
 var _ gfx.FittedMonoCaretEngine = (*textEngine)(nil)
+var _ gfx.FaceTextEngine = (*textEngine)(nil)
 
 // FittedMonoCarets measures the upright layout used for fitted bidi runs.
 func (engine *textEngine) FittedMonoCarets(dst []gfx.FittedMonoCaret, value string, style gfx.TextStyle, span float32) ([]gfx.FittedMonoCaret, bool) {
@@ -141,7 +142,7 @@ func (engine *textEngine) FittedMonoCarets(dst []gfx.FittedMonoCaret, value stri
 // and Cairo text path as the native label renderer.
 func (engine *textEngine) RasterizeText(value string, style gfx.TextStyle, scale float32, width, height int) (gfx.Bitmap, error) {
 	pixels, err := engine.services.draw(platform.TextLabel{
-		Value: value, FontSize: style.Size, Weight: style.Weight, Italic: style.Italic,
+		Value: value, FontSize: style.Size, Weight: style.Weight, Italic: style.Italic, Face: style.Face,
 		Color: platform.Color{
 			Red: float64(style.Color.Red), Green: float64(style.Color.Green),
 			Blue: float64(style.Color.Blue), Alpha: float64(style.Color.Alpha),
@@ -219,6 +220,10 @@ func (engine *textEngine) lineLocked(value string, size, weight float32) (*shape
 }
 
 func (engine *textEngine) lineStyleLocked(value string, size, weight float32, italic bool) (*shapedLine, error) {
+	return engine.lineFaceLocked(value, size, weight, italic, 0)
+}
+
+func (engine *textEngine) lineFaceLocked(value string, size, weight float32, italic bool, face gfx.FontFace) (*shapedLine, error) {
 	cache := engine.cache
 	if italic {
 		if engine.italicCache == nil {
@@ -226,11 +231,11 @@ func (engine *textEngine) lineStyleLocked(value string, size, weight float32, it
 		}
 		cache = engine.italicCache
 	}
-	key := textcache.Key{Value: value, Size: size, Weight: weight}
+	key := textcache.Key{Value: value, Size: size, Weight: weight, Face: uint16(face)}
 	if line, ok := cache.Get(key); ok {
 		return line, nil
 	}
-	line, err := engine.shapeStyle(value, size, weight, italic)
+	line, err := engine.shapeFace(value, size, weight, italic, face)
 	if err != nil {
 		return nil, err
 	}
@@ -243,14 +248,24 @@ func (engine *textEngine) shape(value string, size, weight float32) (*shapedLine
 }
 
 func (engine *textEngine) shapeStyle(value string, size, weight float32, italic bool) (*shapedLine, error) {
+	return engine.shapeFace(value, size, weight, italic, 0)
+}
+
+func (engine *textEngine) shapeFace(value string, size, weight float32, italic bool, face gfx.FontFace) (*shapedLine, error) {
 	services := engine.services
 	if !platform.ValidFontSize(size) {
 		return nil, fmt.Errorf("linux: invalid font size")
 	}
 	value, _ = platform.ValidLabelText(value, nil)
-	family := engine.family
+	family := gfx.FontFamilyName(face)
+	if family == "" {
+		family = engine.family
+	}
 	if family == "" {
 		family = proportionalFamily
+	}
+	for _, fallback := range gfx.FontFallbacks(face) {
+		family += "," + fallback
 	}
 	description, err := services.description(family, size, weight, italic)
 	if err != nil {
@@ -317,7 +332,11 @@ func (engine *textEngine) shaped(value string, size, weight float32) *shapedLine
 }
 
 func (engine *textEngine) shapedStyle(value string, size, weight float32, italic bool) *shapedLine {
-	line, err := engine.lineStyleLocked(value, size, weight, italic)
+	return engine.shapedFace(value, size, weight, italic, 0)
+}
+
+func (engine *textEngine) shapedFace(value string, size, weight float32, italic bool, face gfx.FontFace) *shapedLine {
+	line, err := engine.lineFaceLocked(value, size, weight, italic, face)
 	if err != nil {
 		return nil
 	}
@@ -345,14 +364,18 @@ func (engine *textEngine) Width(value string, size, weight float32) float32 {
 }
 
 func (engine *textEngine) WidthStyle(value string, size, weight float32, italic bool) float32 {
+	return engine.WidthFace(value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic})
+}
+
+func (engine *textEngine) WidthFace(value string, style gfx.TextStyle) float32 {
 	if value == "" {
 		return 0
 	}
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	line, err := engine.lineStyleLocked(value, size, weight, italic)
+	line, err := engine.lineFaceLocked(value, style.Size, style.Weight, style.Italic, style.Face)
 	if err != nil {
-		return engine.reference.Width(value, size, weight)
+		return engine.reference.Width(value, style.Size, style.Weight)
 	}
 	return line.width
 }
@@ -363,14 +386,18 @@ func (engine *textEngine) Caret(value string, size, weight float32, offset int) 
 }
 
 func (engine *textEngine) CaretStyle(value string, size, weight float32, italic bool, offset int) float32 {
+	return engine.CaretFace(value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic}, offset)
+}
+
+func (engine *textEngine) CaretFace(value string, style gfx.TextStyle, offset int) float32 {
 	if value == "" {
 		return 0
 	}
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	line := engine.shapedStyle(value, size, weight, italic)
+	line := engine.shapedFace(value, style.Size, style.Weight, style.Italic, style.Face)
 	if line == nil {
-		return engine.reference.Caret(value, size, weight, offset)
+		return engine.reference.Caret(value, style.Size, style.Weight, offset)
 	}
 	return line.carets[line.boundary(max(0, min(offset, len(value))))]
 }
@@ -382,14 +409,18 @@ func (engine *textEngine) Selection(dst []gfx.TextSpan, value string, size, weig
 }
 
 func (engine *textEngine) SelectionStyle(dst []gfx.TextSpan, value string, size, weight float32, italic bool, start, end int) []gfx.TextSpan {
+	return engine.SelectionFace(dst, value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic}, start, end)
+}
+
+func (engine *textEngine) SelectionFace(dst []gfx.TextSpan, value string, style gfx.TextStyle, start, end int) []gfx.TextSpan {
 	if value == "" {
 		return append(dst, gfx.TextSpan{})
 	}
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	line := engine.shapedStyle(value, size, weight, italic)
+	line := engine.shapedFace(value, style.Size, style.Weight, style.Italic, style.Face)
 	if line == nil {
-		return engine.reference.Selection(dst, value, size, weight, start, end)
+		return engine.reference.Selection(dst, value, style.Size, style.Weight, start, end)
 	}
 	first := line.boundary(max(0, min(start, len(value))))
 	last := line.boundary(max(0, min(end, len(value))))
@@ -447,17 +478,23 @@ func (engine *textEngine) OffsetAt(value string, size, weight, x float32) int {
 }
 
 func (engine *textEngine) OffsetAtStyle(value string, size, weight float32, italic bool, x float32) int {
+	return engine.HitFace(value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic}, x).Offset
+}
+
+func (engine *textEngine) HitFace(value string, style gfx.TextStyle, x float32) gfx.TextHit {
 	if value == "" {
-		return 0
+		return gfx.TextHit{}
 	}
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	line := engine.shapedStyle(value, size, weight, italic)
+	line := engine.shapedFace(value, style.Size, style.Weight, style.Italic, style.Face)
 	if line == nil {
-		return engine.reference.OffsetAt(value, size, weight, x)
+		offset := engine.reference.OffsetAt(value, style.Size, style.Weight, x)
+		return gfx.TextHit{Offset: offset, X: engine.reference.Caret(value, style.Size, style.Weight, offset)}
 	}
 	if line.hasRTL {
-		return line.hitDirectionalCluster(x)
+		offset := line.hitDirectionalCluster(x)
+		return gfx.TextHit{Offset: offset, X: line.carets[line.boundary(offset)]}
 	}
 	best, bestDistance := 0, float32(-1)
 	for index, caret := range line.carets {
@@ -469,7 +506,7 @@ func (engine *textEngine) OffsetAtStyle(value string, size, weight float32, ital
 			best, bestDistance = index, distance
 		}
 	}
-	return int(line.offsets[best])
+	return gfx.TextHit{Offset: int(line.offsets[best]), X: line.carets[best]}
 }
 
 func (line *shapedLine) hitDirectionalCluster(x float32) int {

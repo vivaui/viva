@@ -635,7 +635,7 @@ func (services *textServices) drawLine(context uintptr, label platform.TextLabel
 	}
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	line, err := engine.lineStyleLocked(label.Value, label.FontSize*scale, label.Weight, label.Italic)
+	line, err := engine.lineFaceLocked(label.Value, label.FontSize*scale, label.Weight, label.Italic, label.Face)
 	if err != nil {
 		return err
 	}

@@ -51,11 +51,16 @@ func vivaShapedLine(utf8 *C.uchar, length C.size_t, size, weight C.double) *C.vi
 
 //export vivaShapedLineStyle
 func vivaShapedLineStyle(utf8 *C.uchar, length C.size_t, size, weight C.double, italic C.int) *C.viva_text_line {
+	return vivaShapedLineFace(utf8, length, size, weight, italic, 0)
+}
+
+//export vivaShapedLineFace
+func vivaShapedLineFace(utf8 *C.uchar, length C.size_t, size, weight C.double, italic, face C.int) *C.viva_text_line {
 	value := ""
 	if length > 0 {
 		value = unsafe.String((*byte)(unsafe.Pointer(utf8)), int(length))
 	}
-	return sharedTextEngine().retainedLineStyle(value, float32(size), float32(weight), italic != 0)
+	return sharedTextEngine().retainedLineFace(value, float32(size), float32(weight), italic != 0, gfx.FontFace(face))
 }
 
 //export vivaOpenFile

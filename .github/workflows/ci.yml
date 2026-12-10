@@ -171,7 +171,7 @@ jobs:
         run: |
           sudo apt-get install -y libpangocairo-1.0-0 fonts-noto-color-emoji ||
             { sudo apt-get update && sudo apt-get install -y libpangocairo-1.0-0 fonts-noto-color-emoji; }
-          go test ./internal/platform/linux -run '^(TestTextEngineRasterizesProportionalText$|TestFittedPango)' -count=1 -v
+          go test ./internal/platform/linux -run '^(TestTextEngineRasterizesProportionalText$|TestFittedPango|TestProportionalFace)' -count=1 -v
           go test ./components -run '^TestCodeEditorPango' -count=1 -v
           go test ./app -run '^TestPainterPublishesBothImeAnchorsOfOneBidiOffset$' -count=1 -v
       - name: GTK optional capability contracts
@@ -418,6 +418,9 @@ jobs:
           done
           exit "$status"
 
+      - name: Native per-run proportional fonts and editor overlays
+        run: go test -tags vivahead ./internal/platform/darwin -run '^Test(ProportionalFace|NamedProportionalFace)' -count=1 -v
+
       - name: Native Carbon global shortcut
         env:
           VIVA_NATIVE_GLOBAL_SHORTCUT_TEST: '1'
@@ -484,7 +487,7 @@ jobs:
           VIVA_WINDOWS_CLIPBOARD: '1'
         run: go test ./internal/platform/windows -run '^TestColumnClipboardNative' -count=1 -v -timeout=2m
       - name: Native Direct2D text origins, hidden labels and font fallback
-        run: go test ./internal/platform/windows -run '^Test(DirectTextLayoutOriginByValue|HiddenNativeEditorDoesNotDrawColorEmoji|TextEngineRasterizesProportionalText|RegisteredFontDrawsFallbackCharacters)$' -count=1 -v
+        run: go test ./internal/platform/windows -run '^Test(DirectTextLayoutOriginByValue|HiddenNativeEditorDoesNotDrawColorEmoji|TextEngineRasterizesProportionalText|RegisteredFontDrawsFallbackCharacters|ProportionalFacesPassNativeShapingContract|ProportionalFacesHaveSeparateRetainedPictures|TextInputOverlayFollowsTheShapedLine)$' -count=1 -v
       - name: Promised file drag
         run: go test ./internal/platform/windows -run '^Test(ThePromiseDataObject|ThePromiseStream|ThePromiseEnumerator|PromiseNames|PromisedFileDrag)' -count=1 -v
       - name: Native DirectWrite fitted bidi text

@@ -79,6 +79,20 @@ func TestReplacingAValueReleasesTheOldOne(t *testing.T) {
 	}
 }
 
+func TestShapedLinesWithDifferentFacesDoNotReplaceEachOther(t *testing.T) {
+	cache := New[int](4, nil)
+	first := Key{Value: "same text", Size: 16, Face: 2}
+	second := Key{Value: "same text", Size: 16, Face: 3}
+	cache.Put(first, 11)
+	cache.Put(second, 29)
+	if got, ok := cache.Get(first); !ok || got != 11 {
+		t.Fatalf("the second face replaced the first face's shaped line: got=%d ok=%t", got, ok)
+	}
+	if got, ok := cache.Get(second); !ok || got != 29 {
+		t.Fatalf("the second face lost its own shaped line: got=%d ok=%t", got, ok)
+	}
+}
+
 func BenchmarkHit(b *testing.B) {
 	cache := New[int](256, nil)
 	key := Key{Value: "192.168.1.1 主机", Size: 14, Weight: 0}

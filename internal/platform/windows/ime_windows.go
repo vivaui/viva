@@ -153,7 +153,7 @@ func (state *windowState) updateTextVisuals() error {
 	label := platform.TextLabel{
 		Value: line.value, X: originX, Y: input.Y,
 		Width:  max(input.Width+state.textScroll, textWidth+textCaretWidth),
-		Height: input.Height, FontSize: input.FontSize, Weight: input.Weight, FontGeneration: input.FontGeneration, Color: input.Color, Layer: input.Layer,
+		Height: input.Height, FontSize: input.FontSize, Weight: input.Weight, Face: input.Face, FontGeneration: input.FontGeneration, Color: input.Color, Layer: input.Layer,
 		Clipped: true, Clip: gfx.Rect{X: input.X, Y: input.Y, Width: input.Width, Height: input.Height},
 		// The editor draws over the field, caret and selection: after every shape.
 		ShapesBefore: uint32(len(state.textRectangles)),
@@ -290,6 +290,9 @@ func (state *windowState) lineWidth(line textLine, size float32) float32 {
 	if state.textInput.Terminal {
 		return state.lineCaret(line, size, utf8.RuneCountInString(state.textDisplayValue()))
 	}
+	if engine, ok := state.textEngine.(gfx.FaceTextEngine); ok {
+		return engine.WidthFace(line.value, gfx.TextStyle{Size: size, Weight: state.textInput.Weight, Face: state.textInput.Face})
+	}
 	return state.textEngine.Width(line.value, size, state.textInput.Weight)
 }
 
@@ -298,6 +301,9 @@ func (state *windowState) lineWidth(line textLine, size float32) float32 {
 func (state *windowState) lineCaret(line textLine, size float32, runeIndex int) float32 {
 	if state.textInput.Terminal {
 		return float32(platform.TerminalPreeditColumn(state.textDisplayValue(), runeIndex)) * state.textInput.CellWidth
+	}
+	if engine, ok := state.textEngine.(gfx.FaceTextEngine); ok {
+		return engine.CaretFace(line.value, gfx.TextStyle{Size: size, Weight: state.textInput.Weight, Face: state.textInput.Face}, line.byteAt(runeIndex))
 	}
 	return state.textEngine.Caret(line.value, size, state.textInput.Weight, line.byteAt(runeIndex))
 }
@@ -315,7 +321,11 @@ func (state *windowState) lineExtent(line textLine, size float32, runes text.Ran
 	if state.textInput.Terminal {
 		return state.lineCaret(line, size, runes.Start), state.lineCaret(line, size, runes.End)
 	}
-	state.textSpans = state.textEngine.Selection(state.textSpans[:0], line.value, size, state.textInput.Weight, line.byteAt(runes.Start), line.byteAt(runes.End))
+	if engine, ok := state.textEngine.(gfx.FaceTextEngine); ok {
+		state.textSpans = engine.SelectionFace(state.textSpans[:0], line.value, gfx.TextStyle{Size: size, Weight: state.textInput.Weight, Face: state.textInput.Face}, line.byteAt(runes.Start), line.byteAt(runes.End))
+	} else {
+		state.textSpans = state.textEngine.Selection(state.textSpans[:0], line.value, size, state.textInput.Weight, line.byteAt(runes.Start), line.byteAt(runes.End))
+	}
 	if len(state.textSpans) == 0 {
 		return 0, 0
 	}
@@ -353,7 +363,12 @@ func (state *windowState) textPointerEvent(event platform.PointerEvent) (platfor
 	}
 	line := state.layoutLine()
 	inset := platform.TextAlignmentInset(input.Alignment, input.Width, state.lineWidth(line, input.FontSize), input.Terminal, input.Placed)
-	offset := state.textEngine.OffsetAt(line.value, input.FontSize, input.Weight, event.X-input.X-inset+state.textScroll)
+	var offset int
+	if engine, ok := state.textEngine.(gfx.FaceTextEngine); ok {
+		offset = engine.HitFace(line.value, gfx.TextStyle{Size: input.FontSize, Weight: input.Weight, Face: input.Face}, event.X-input.X-inset+state.textScroll).Offset
+	} else {
+		offset = state.textEngine.OffsetAt(line.value, input.FontSize, input.Weight, event.X-input.X-inset+state.textScroll)
+	}
 	index := line.first + utf8.RuneCountInString(line.value[:max(0, min(offset, len(line.value)))])
 	if event.Kind == platform.PointerDown {
 		state.textDragAnchor = index

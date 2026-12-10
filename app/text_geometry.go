@@ -46,8 +46,11 @@ func (painter *painter) focusedTextGeometry() (textGeometry, bool) {
 	}
 	geometry := textGeometry{
 		canvas: painter.canvas, placement: placement, bounds: context.TextBounds,
-		style:     gfx.TextStyle{Size: context.FontSize, Weight: context.FontWeight},
+		style:     gfx.TextStyle{Size: context.FontSize, Weight: context.FontWeight, Face: context.Face},
 		alignment: context.Alignment, value: value, shown: value, scroll: context.TextScroll,
+	}
+	if input.Face != 0 {
+		geometry.style.Face = input.Face
 	}
 	if placement == nil && (context.TextBounds.Width <= 0 || context.TextBounds.Height <= 0 || context.FontSize <= 0) {
 		return textGeometry{}, false

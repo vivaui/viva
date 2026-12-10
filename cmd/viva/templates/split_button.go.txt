@@ -84,7 +84,7 @@ func (button SplitButton) Paint() SplitButtonResult {
 	if framed {
 		button.canvas.Elevate(bounds, radius, gfx.ShadowXS)
 		paintBordered(button.canvas, theme, bounds, radius, outlineBorder(&theme), gfx.Color{})
-		radius--
+		radius = max(radius-1, 0)
 	}
 
 	button.paintFocus(geometry.Primary, variant, button.options.PrimaryID)

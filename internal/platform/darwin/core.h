@@ -76,6 +76,7 @@ typedef struct {
     CGFloat _originY;
     uint64_t _hash;
     uint32_t _fontGeneration; // the interface font generation the picture was made in
+    uint16_t _face;
     BOOL _mono;
     int _monoFace;
     CGFloat _cellWidth;
@@ -266,9 +267,11 @@ extern NSUInteger viva_label_initial_count;
 NSRange viva_clamp_range(NSRange range, NSUInteger length);
 CTFontRef viva_system_font(CGFloat size, CGFloat weight);
 CTFontRef viva_system_font_style(CGFloat size, CGFloat weight, BOOL italic);
+CTFontRef viva_face_font_style(CGFloat size, CGFloat weight, BOOL italic, int face);
 CFIndex viva_cluster_start(CFStringRef string, size_t offset);
 viva_text_line *viva_shared_text_line(NSString *shown, CGFloat fontSize, CGFloat weight);
 viva_text_line *viva_shared_text_line_style(NSString *shown, CGFloat fontSize, CGFloat weight, BOOL italic);
+viva_text_line *viva_shared_text_line_face(NSString *shown, CGFloat fontSize, CGFloat weight, BOOL italic, int face);
 BOOL viva_run_needs_slant(CTRunRef run);
 void viva_draw_text_line(CGContextRef context, const viva_text_line *line, CGColorRef color, CGFloat x, CGFloat baseline);
 void viva_editor_line_free(viva_editor_line line);
@@ -305,7 +308,7 @@ void viva_draw_terminal_preedit(
     CGContextRef context, NSString *shown, CGFloat fontSize, int monoFace,
     VivaColor *color, CGFloat cellWidth, CGFloat baseline
 );
-viva_editor_line viva_new_editor_line(NSString *shown, CGFloat fontSize, CGFloat fontWeight, BOOL terminal, CGFloat cellWidth);
+viva_editor_line viva_new_editor_line(NSString *shown, CGFloat fontSize, CGFloat fontWeight, BOOL terminal, CGFloat cellWidth, int face);
 CGFloat viva_editor_alignment_inset(viva_editor_line line, CGFloat width, int alignment, BOOL terminal);
 CGFloat viva_editor_visible_caret(CGFloat offset, CGFloat width, int alignment, BOOL terminal);
 CGFloat viva_baseline(CGFloat height, CGFloat fontSize, CGFloat pixelScale);
@@ -329,6 +332,7 @@ int viva_text_input_bitmap(
     BOOL terminal,
     BOOL hideNativeOverlays,
     int monoFace,
+    int face,
     CGFloat cellWidth,
     CGFloat cellBaseline,
     int alignment,
@@ -351,6 +355,7 @@ id<MTLTexture> viva_text_input_texture(
     BOOL terminal,
     BOOL hideNativeOverlays,
     int monoFace,
+    int face,
     CGFloat cellWidth,
     CGFloat cellBaseline,
     int alignment

@@ -85,3 +85,39 @@ func TestFontChangeRedrawsTheTextInput(t *testing.T) {
 		t.Fatalf("the fonts changed, yet the field was not drawn again: %+v", update)
 	}
 }
+
+func TestDeclaredFaceReachesNativeInputAndPointerGeometry(t *testing.T) {
+	first, second := gfx.FontFamily("Arial"), gfx.FontFamily("Georgia")
+	var canvas gfx.Canvas
+	input := &TextInput{Editor: text.NewEditor("same")}
+	painter := newTestPainter(t, &canvas, Config{
+		Title: "faces", Width: 200, Height: 100,
+		Paint: func(c *gfx.Canvas, _ gfx.Size) {
+			c.HitWithOptions(gfx.Item(1), gfx.Rect{Width: 100, Height: 24}, "field", gfx.HitOptions{
+				Role: gfx.RoleTextField, TextSize: 16, TextFace: first, TextBounds: gfx.Rect{Width: 100, Height: 24},
+			})
+		},
+		TextInput: func(context TextInputContext) *TextInput {
+			if context.Face != first {
+				t.Fatalf("the text declaration lost its face: got %d, want %d", context.Face, first)
+			}
+			return input
+		},
+	})
+	for _, kind := range []platform.PointerEventKind{platform.PointerDown, platform.PointerUp} {
+		if _, err := painter.pointerEvent(platform.PointerEvent{Kind: kind, X: 10, Y: 10}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if painter.nativeText.Face != first {
+		t.Fatalf("native input face = %d, want %d", painter.nativeText.Face, first)
+	}
+	geometry, ok := painter.focusedTextGeometry()
+	if !ok || geometry.style.Face != first {
+		t.Fatalf("pointer geometry lost the declared face: %+v ok=%t", geometry.style, ok)
+	}
+	input.Face = second
+	if update := painter.syncTextInput(); !update.Changed || update.Input == nil || update.Input.Face != second {
+		t.Fatalf("an explicit face override did not redraw the native input: %+v", update)
+	}
+}

@@ -12,22 +12,23 @@ import (
 
 // warpKey identifies a rasterized label reused for a warped draw.
 type warpKey struct {
-	value          string
-	size, weight   float32
-	italic, mono   bool
-	face           gfx.MonoFace
-	cell, baseline float32
-	color          platform.Color
-	fontGen        uint32
-	runs           uint64
-	width, height  int
-	scale          float32
-	bitmapID       uint64
-	bitmapVersion  uint32
-	bitmapW        int
-	bitmapH        int
-	bitmapStride   int
-	bitmapHash     uint64
+	value            string
+	size, weight     float32
+	italic, mono     bool
+	face             gfx.MonoFace
+	proportionalFace gfx.FontFace
+	cell, baseline   float32
+	color            platform.Color
+	fontGen          uint32
+	runs             uint64
+	width, height    int
+	scale            float32
+	bitmapID         uint64
+	bitmapVersion    uint32
+	bitmapW          int
+	bitmapH          int
+	bitmapStride     int
+	bitmapHash       uint64
 }
 
 // drawWarpedLabel paints a label whose picture lands on four arbitrary corners.
@@ -89,7 +90,7 @@ func (runtime *runtime) warpLabelCanvas(label platform.TextLabel) (js.Value, int
 	}
 	key := warpKey{
 		value: label.Value, size: label.FontSize, weight: label.Weight, italic: label.Italic,
-		mono: label.Mono, face: label.MonoFace, cell: label.CellWidth, baseline: label.Baseline,
+		mono: label.Mono, face: label.MonoFace, proportionalFace: label.Face, cell: label.CellWidth, baseline: label.Baseline,
 		color: label.Color, fontGen: label.FontGeneration, runs: hashRuns(label.Runs),
 		width: width, height: height, scale: runtime.dpr,
 		bitmapID: label.BitmapID, bitmapVersion: label.BitmapVersion,
@@ -128,7 +129,7 @@ func (runtime *runtime) warpLabelCanvas(label platform.TextLabel) (js.Value, int
 					Width: label.Width, Height: label.Height,
 				},
 				Style: gfx.TextStyle{
-					Size: label.FontSize, Weight: label.Weight, Italic: label.Italic,
+					Size: label.FontSize, Weight: label.Weight, Italic: label.Italic, Face: label.Face,
 					Color: platformColor(label.Color), Mono: label.Mono, MonoFace: label.MonoFace,
 				},
 				Baseline: label.Baseline,
