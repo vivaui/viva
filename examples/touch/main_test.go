@@ -208,8 +208,8 @@ func TestAFingerBesideASwitchTurnsItOn(t *testing.T) {
 	if b.Height >= 44 && b.Width >= 44 {
 		t.Skip("the switch is already as big as a fingertip")
 	}
-	// Just above the switch, outside what it is drawn as but within the 44 px a fingertip needs.
-	x, y := b.X+b.Width/2, b.Y-3
+	// Halfway into the extra reach above the switch, inside the 44 px fingertip target.
+	x, y := b.X+b.Width/2, b.Y-(44-b.Height)/4
 	if err := driver.TouchDown(1, x, y); err != nil {
 		t.Fatal(err)
 	}

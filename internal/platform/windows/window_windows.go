@@ -110,9 +110,9 @@ type windowState struct {
 	hiddenByShow, shownVisible, shownKnown bool
 	maximized                              bool
 	lastFrame                              gfx.Rect
-	scale                 float32
-	suppressDPIReposition bool
-	scaleFixed            bool // VIVA_SCALE set it: the display's own scale is ignored
+	scale                                  float32
+	suppressDPIReposition                  bool
+	scaleFixed                             bool // VIVA_SCALE set it: the display's own scale is ignored
 	err                                    error
 	pointerEvents, resizeEvents, keyEvents uint64
 	started                                time.Time
