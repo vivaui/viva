@@ -32,6 +32,16 @@ func WrapRowEstimate(value string, from int, size, weight, width float32) (row T
 	return wrapRow(referenceMeasure{}, value, from, lineFont{size: size, weight: weight}, width)
 }
 
+// WrapRowStyle is WrapRow with the font of style, including a fixed-pitch face.
+func (canvas *Canvas) WrapRowStyle(value string, from int, style TextStyle, width float32) (row TextRow, next int) {
+	return wrapRow(canvas, value, from, fontOf(style), width)
+}
+
+// WrapRowEstimateStyle uses reference metrics to estimate WrapRowStyle without shaping.
+func WrapRowEstimateStyle(value string, from int, style TextStyle, width float32) (row TextRow, next int) {
+	return wrapRow(referenceMeasure{}, value, from, fontOf(style), width)
+}
+
 func wrapRow(measure lineMeasure, value string, from int, font lineFont, width float32) (row TextRow, next int) {
 	from = max(0, min(from, len(value)))
 	end := len(value)

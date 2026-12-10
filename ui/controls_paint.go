@@ -353,8 +353,30 @@ func measureTextareaNode(f *Frame, n *Node) {
 		// paint records and then asks for before it is shown.
 		if layout := snapshot.Layout; layout != nil {
 			if width := layout.BoxWidth(); width > 0 {
-				height := layout.ContentHeightUpTo(f.Surface, f.Palette, snapshot.LayoutText(), width, snapshot.NoWrap, int(n.MaxLines))
-				maxHeight := float32(n.MaxLines)*line + 2*base.TextareaPadY
+				maxRows := int(n.MaxLines)
+				var height float32
+				if n.Flags&FlagMono != 0 || snapshot.Mono {
+					if n.FontSize > 0 {
+						textSize = n.FontSize
+					}
+					face := snapshot.MonoFace
+					if n.Flags&FlagMono != 0 {
+						face = n.Face
+					}
+					inset := n.PadX()
+					if n.Flags&(FlagThemed|FlagSetPad) == FlagThemed {
+						var theme gfx.Theme
+						inset = 2 * f.RecipeTheme(n, &theme).Metrics.TextInsetX()
+					}
+					width = max(0, width-inset-snapshot.InsetRight)
+					style := gfx.TextStyle{Size: textSize, Mono: true, MonoFace: face}
+					layout.Conceal(snapshot.Secure)
+					height = layout.ContentHeightUpToStyle(f.Surface, snapshot.LayoutText(), style, width, snapshot.NoWrap, maxRows)
+					line = textSize + 7
+				} else {
+					height = layout.ContentHeightUpTo(f.Surface, f.Palette, snapshot.LayoutText(), width, snapshot.NoWrap, maxRows)
+				}
+				maxHeight := float32(maxRows)*line + 2*base.TextareaPadY
 				n.Pref[AxisY] = max(64, min(height, maxHeight))
 			}
 		}
@@ -548,6 +570,9 @@ func paintTextarea(f *Frame, n *Node) {
 	}
 	if n.WeightSet || n.Weight != 0 {
 		snapshot.TextWeight = n.Weight
+	}
+	if n.Flags&FlagMono != 0 {
+		snapshot.Mono, snapshot.MonoFace = true, n.Face
 	}
 	if n.MaxLines > 0 {
 		if layout := snapshot.Layout; layout != nil {

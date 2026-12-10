@@ -300,11 +300,14 @@ type lineMeasure interface {
 	widthIn(value string, font lineFont) float32
 }
 
-// referenceMeasure measures a plain line with the reference metrics, as a canvas without a
+// referenceMeasure measures a line with the reference metrics, as a canvas without a
 // text engine does: no shaping, so it is cheap however many lines it measures.
 type referenceMeasure struct{}
 
 func (referenceMeasure) widthIn(value string, font lineFont) float32 {
+	if font.mono {
+		return float32(monoTextCells(value)) * (font.size * textmetrics.MonoAdvance)
+	}
 	return textmetrics.Width(value, font.size, font.weight)
 }
 
