@@ -144,7 +144,8 @@ var _ gfx.TextPlacement = (*MarkdownView)(nil)
 //	view.Paint(canvas, components.MarkdownPaint{Look: components.MarkdownLookFor(theme), X: x, Y: y, Links: links})
 //
 // Layout measures text and is the expensive half: do it when the text or the
-// width changed, and call Paint every frame.
+// width changed, and call Paint every frame. A message that is still arriving
+// is laid out with LayoutAppend, which keeps what did not change.
 type MarkdownView struct {
 	pieces      []mdPiece
 	runs        []mdCodeRun
@@ -175,6 +176,146 @@ type MarkdownView struct {
 	bars        [markdownMaxQuote + 1]int32
 	face        gfx.MonoFace
 	height      float32
+	resume      mdResume
+}
+
+// mdResume is where a layout stopped, so that a document which only grew at the
+// end can be laid out from there instead of from its first block.
+type mdResume struct {
+	// The inputs of the layout that left it. A layout with other inputs starts
+	// over.
+	valid        bool
+	width        float32
+	size         float32
+	lineHeight   float32
+	headingAlign markdown.Align
+	monoFace     gfx.MonoFace
+	codeInset    float32
+	src          string // the text of the document it laid out
+	// Four places to resume from, the one that keeps the most first: after the
+	// last block, inside its code, inside its text, and before it.
+	after, code, inline, before mdMark
+}
+
+// mdMark is the state of a layout at one point: the block it resumes at and
+// what the view's arrays held there. A mark is only used when the document
+// still has the block it names where it was, so that what was laid out up to
+// it is what the document still says.
+type mdMark struct {
+	set   bool
+	block int // the block the layout resumes at
+	prev  int // the block before it, -1 when it is the first
+	// start and kind are the block the layout resumes at, end the end of the
+	// block before it; -1 when there is none.
+	start, end int
+	kind       markdown.Kind
+	y          float32
+	lines      int
+	// code marks a point inside a Code block: at bytes of its text, codeLines
+	// lines of it, are laid out. inline marks one inside a block of text: its
+	// first span span of the block is laid out. top is where the block starts,
+	// rowLo the row its first line is on and markerPiece its list marker.
+	code        bool
+	at          int
+	codeLines   int
+	inline      bool
+	span        int
+	top         float32
+	rowLo       int32
+	markerPiece int32
+
+	pieces, boxes, links, codes, images, anchors int
+	numbers, runs, tabs, tabBound, plain         int
+	blockSpans, rowSpans, cellSpans, tableRows   int
+	bars                                         [markdownMaxQuote + 1]int32
+	quoteBars                                    [markdownMaxQuote]int
+}
+
+// mark records the state of a layout at the block it resumes at.
+func (v *MarkdownView) mark(doc *markdown.Document, block, prev int, y float32, lines int) mdMark {
+	m := mdMark{
+		set: true, block: block, prev: prev, y: y, lines: lines, start: -1, end: -1,
+		pieces: len(v.pieces), boxes: len(v.boxes), links: len(v.links), codes: len(v.codes),
+		images: len(v.images), anchors: len(v.anchors), numbers: len(v.numbers), runs: len(v.runs),
+		tabs: len(v.tabs), tabBound: len(v.tabBound), plain: len(v.plain),
+		blockSpans: len(v.blockSpans), rowSpans: len(v.rowSpans), cellSpans: len(v.cellSpans),
+		tableRows: len(v.tableRows), bars: v.bars,
+	}
+	for level := range v.quoteBarIdx {
+		m.quoteBars[level] = len(v.quoteBarIdx[level])
+	}
+	if block < len(doc.Blocks) {
+		m.start, m.kind = doc.Blocks[block].Start, doc.Blocks[block].Kind
+	}
+	if prev >= 0 && prev < len(doc.Blocks) {
+		m.end = doc.Blocks[prev].End
+	}
+	return m
+}
+
+// restore cuts the view's arrays back to what a mark recorded.
+func (v *MarkdownView) restore(m *mdMark) {
+	v.pieces, v.boxes, v.links, v.codes = v.pieces[:m.pieces], v.boxes[:m.boxes], v.links[:m.links], v.codes[:m.codes]
+	v.images, v.anchors, v.numbers, v.runs = v.images[:m.images], v.anchors[:m.anchors], v.numbers[:m.numbers], v.runs[:m.runs]
+	v.tabs, v.tabBound, v.plain = v.tabs[:m.tabs], v.tabBound[:m.tabBound], v.plain[:m.plain]
+	v.blockSpans, v.rowSpans, v.cellSpans = v.blockSpans[:m.blockSpans], v.rowSpans[:m.rowSpans], v.cellSpans[:m.cellSpans]
+	v.tableRows = v.tableRows[:m.tableRows]
+	v.bars = m.bars
+	for level := range v.quoteBarIdx {
+		v.quoteBarIdx[level] = v.quoteBarIdx[level][:m.quoteBars[level]]
+	}
+}
+
+// holds reports whether the document still has the blocks a mark was taken
+// between, at the places in the text they were at. A mark taken after the last
+// block names no block of its own; what it stands on is the block before it.
+func (m *mdMark) holds(doc *markdown.Document) bool {
+	if !m.set || m.block < 0 || m.block > len(doc.Blocks) {
+		return false
+	}
+	if m.start >= 0 {
+		if m.block >= len(doc.Blocks) {
+			return false
+		}
+		b := &doc.Blocks[m.block]
+		if b.Start != m.start || b.Kind != m.kind {
+			return false
+		}
+		if m.code && (b.Kind != markdown.Code || len(b.Text) < m.at) {
+			return false
+		}
+		if m.inline && len(doc.Spans(b)) < m.span {
+			return false
+		}
+	}
+	if m.prev >= 0 {
+		if m.prev >= len(doc.Blocks) || doc.Blocks[m.prev].End != m.end {
+			return false
+		}
+	}
+	return true
+}
+
+// resumeFor returns the mark a layout of doc may resume from: nothing, when
+// the text did not merely grow at the end of what this view laid out, or when
+// the style, the width or the blocks up to a mark are not what they were.
+func (v *MarkdownView) resumeFor(style MarkdownStyle, doc *markdown.Document, width float32) *mdMark {
+	r := &v.resume
+	if !r.valid || r.width != width || r.size != style.Size || r.lineHeight != style.LineHeight ||
+		r.headingAlign != style.HeadingAlign || r.monoFace != style.MonoFace || r.codeInset != style.CodeInset {
+		return nil
+	}
+	// The text of the document only grew: every byte laid out is still there,
+	// so a block whose place in the text did not move is the same block.
+	if !strings.HasPrefix(doc.Source(), r.src) {
+		return nil
+	}
+	for _, m := range []*mdMark{&r.after, &r.code, &r.inline, &r.before} {
+		if m.holds(doc) {
+			return m
+		}
+	}
+	return nil
 }
 
 // Height is the height of the laid-out document.
@@ -434,39 +575,111 @@ type mdLayout struct {
 	canvas *gfx.Canvas
 	style  MarkdownStyle
 	doc    *markdown.Document
+	width  float32
 	lines  int
+	// lastBlock is set while the last block of the document is laid out: only
+	// then does the layout leave a mark inside it.
+	lastBlock bool
+	// What a mark needs to name the block being laid out: where it starts, the
+	// row its first line is on, its list marker and how many spans of it the
+	// text handed to inline leaves out.
+	top         float32
+	rowLo       int32
+	markerPiece int32
+	spanOffset  int
 }
 
 // Layout positions the blocks of doc in a column width wide and returns its
 // height. Positions are relative to the point the document is painted at.
 func (v *MarkdownView) Layout(canvas *gfx.Canvas, style MarkdownStyle, doc *markdown.Document, width float32) float32 {
+	return v.layout(canvas, style, doc, width, nil)
+}
+
+// LayoutAppend is Layout for a document whose text only grew at the end since
+// this view last laid it out, with the same style, width and canvas metrics:
+// what did not change keeps its layout, and only the blocks from there on are
+// laid out again. A streamed answer grows a few bytes at a time, and laying out
+// all of it again for every delta costs the whole answer per frame.
+//
+// It returns what Layout returns for the same arguments. Call it only when the
+// text may have grown; anything else (a new width or style, a text that was
+// edited or replaced, a Highlight or Image callback that changed) belongs to
+// Layout, which starts over.
+func (v *MarkdownView) LayoutAppend(canvas *gfx.Canvas, style MarkdownStyle, doc *markdown.Document, width float32) float32 {
 	if style.Size <= 0 {
 		style.Size = 13
 	}
 	if style.LineHeight <= 0 {
 		style.LineHeight = float32(int(style.Size*1.55 + 0.5))
 	}
-	v.images = v.images[:0]
-	v.pieces, v.boxes, v.links, v.codes, v.anchors, v.numbers, v.runs, v.tabs, v.tabBound, v.plain, v.spanBase = v.pieces[:0], v.boxes[:0], v.links[:0], v.codes[:0], v.anchors[:0], v.numbers[:0], v.runs[:0], v.tabs[:0], v.tabBound[:0], v.plain[:0], v.spanBase[:0]
-	v.blockSpans, v.rowSpans, v.cellSpans, v.tableRows, v.plainPieces = v.blockSpans[:0], v.rowSpans[:0], v.cellSpans[:0], v.tableRows[:0], v.plainPieces[:0]
-	for qi := range v.quoteBarIdx {
-		v.quoteBarIdx[qi] = v.quoteBarIdx[qi][:0]
+	return v.layout(canvas, style, doc, max(width, 40), v.resumeFor(style, doc, max(width, 40)))
+}
+
+func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *markdown.Document, width float32, from *mdMark) float32 {
+	if style.Size <= 0 {
+		style.Size = 13
 	}
-	v.bars = [markdownMaxQuote + 1]int32{}
+	if style.LineHeight <= 0 {
+		style.LineHeight = float32(int(style.Size*1.55 + 0.5))
+	}
+	width = max(width, 40)
+	if from == nil {
+		v.images = v.images[:0]
+		v.pieces, v.boxes, v.links, v.codes, v.anchors, v.numbers, v.runs, v.tabs, v.tabBound, v.plain, v.spanBase = v.pieces[:0], v.boxes[:0], v.links[:0], v.codes[:0], v.anchors[:0], v.numbers[:0], v.runs[:0], v.tabs[:0], v.tabBound[:0], v.plain[:0], v.spanBase[:0]
+		v.blockSpans, v.rowSpans, v.cellSpans, v.tableRows, v.plainPieces = v.blockSpans[:0], v.rowSpans[:0], v.cellSpans[:0], v.tableRows[:0], v.plainPieces[:0]
+		for qi := range v.quoteBarIdx {
+			v.quoteBarIdx[qi] = v.quoteBarIdx[qi][:0]
+		}
+		v.bars = [markdownMaxQuote + 1]int32{}
+		v.resume.before, v.resume.code, v.resume.inline = mdMark{}, mdMark{}, mdMark{}
+	} else {
+		v.restore(from)
+		v.plainPieces = v.plainPieces[:0]
+	}
 	v.face = style.MonoFace
 	v.measure = canvas
 	v.painted = false
-	l := mdLayout{v: v, canvas: canvas, style: style, doc: doc}
-	width = max(width, 40)
+	l := mdLayout{v: v, canvas: canvas, style: style, doc: doc, width: width}
 
 	body := mdFont{size: style.Size, line: style.LineHeight, weight: gfx.WeightRegular, color: mdColText}
 	y := float32(0)
 	var prev *markdown.Block
-	for index := range doc.Blocks {
+	start := 0
+	last := len(doc.Blocks) - 1
+	if from != nil {
+		y, l.lines, start = from.y, from.lines, from.block
+		if from.prev >= 0 {
+			prev = &doc.Blocks[from.prev]
+		}
+		switch {
+		case from.code:
+			l.lastBlock = from.block == last
+			y = l.resumeCode(from, body)
+			prev = &doc.Blocks[from.block]
+			start = from.block + 1
+		case from.inline:
+			l.lastBlock = from.block == last
+			y = l.resumeInline(from, body)
+			prev = &doc.Blocks[from.block]
+			start = from.block + 1
+		}
+	}
+	// The marks of the last block are only kept while it is laid out again:
+	// a layout that starts after it has nothing to replace them with.
+	if start <= last {
+		v.resume.before, v.resume.code, v.resume.inline = mdMark{}, mdMark{}, mdMark{}
+	}
+	laid := true
+	for index := start; index < len(doc.Blocks); index++ {
 		if l.lines >= markdownMaxLines {
+			laid = false
 			break
 		}
 		b := &doc.Blocks[index]
+		l.lastBlock = index == last
+		if l.lastBlock {
+			v.resume.before = v.mark(doc, index, index-1, y, l.lines)
+		}
 		y += l.gap(prev, b)
 		x0 := float32(b.Quote) * markdownQuoteStep
 		w := width - x0
@@ -477,6 +690,7 @@ func (v *MarkdownView) Layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 		}
 		l.blockBreak()
 		blkSpan := mdBlockSpan{kind: b.Kind, y: top, blockBox: -1, markerPiece: -1}
+		l.top, l.rowLo, l.markerPiece, l.spanOffset = top, int32(len(v.rowSpans)), -1, 0
 		switch b.Kind {
 		case markdown.Paragraph:
 			indent := float32(0)
@@ -495,6 +709,7 @@ func (v *MarkdownView) Layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 		case markdown.Item:
 			indent := float32(b.Level)*markdownListStep + markdownMarkerW
 			blkSpan.markerPiece = int32(len(v.pieces))
+			l.markerPiece = blkSpan.markerPiece
 			l.marker(b, x0+float32(b.Level)*markdownListStep, y, t)
 			blkSpan.rowLo = int32(len(v.rowSpans))
 			l.appendSpans(doc.Spans(b))
@@ -503,7 +718,8 @@ func (v *MarkdownView) Layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 			y = max(y, top+t.line)
 		case markdown.Code:
 			blkSpan.rowLo = int32(len(v.rowSpans))
-			y = l.code(b, x0, w, y)
+			l.rowLo = blkSpan.rowLo
+			y = l.code(b, x0, w, y+markdownCodePadY, 0, y, 0)
 			blkSpan.rowHi = int32(len(v.rowSpans))
 			if len(v.boxes) > 0 && v.boxes[len(v.boxes)-1].kind == mdBoxCode {
 				blkSpan.blockBox = int32(len(v.boxes) - 1)
@@ -522,6 +738,17 @@ func (v *MarkdownView) Layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 		l.quoteBars(b.Quote, top, y)
 		v.anchors = append(v.anchors, MarkdownAnchor{Start: b.Start, End: b.End, Top: top, Bottom: y})
 		prev = b
+	}
+	// What a later layout can resume from: after the last block, once the whole
+	// document is laid out.
+	v.resume.valid = true
+	v.resume.width, v.resume.size, v.resume.lineHeight = width, style.Size, style.LineHeight
+	v.resume.headingAlign, v.resume.monoFace, v.resume.codeInset = style.HeadingAlign, style.MonoFace, style.CodeInset
+	v.resume.src = doc.Source()
+	v.resume.after = mdMark{}
+	if laid {
+		prevIndex := len(doc.Blocks) - 1
+		v.resume.after = v.mark(doc, len(doc.Blocks), prevIndex, y, l.lines)
 	}
 	for i := range v.pieces {
 		if v.pieces[i].plainLo >= 0 {
@@ -629,8 +856,11 @@ func (l *mdLayout) marker(b *markdown.Block, x, y float32, t mdFont) {
 	})
 }
 
-// code lays out a fenced block.
-func (l *mdLayout) code(b *markdown.Block, x, width, y float32) float32 {
+// code lays out the lines of a fenced block from y, which is where its first
+// line goes: the block's own top padding is already behind it. from is how much
+// of the block's text is laid out, top where the block starts and lines how many
+// lines of it there were; a block laid out whole passes zero for all three.
+func (l *mdLayout) code(b *markdown.Block, x, width, y float32, from int, top float32, lines int) float32 {
 	v, style := l.v, l.style
 	size := max(style.Size-1, 9)
 	cell, height := l.canvas.MonoCellSize(size, style.MonoFace)
@@ -638,10 +868,9 @@ func (l *mdLayout) code(b *markdown.Block, x, width, y float32) float32 {
 		cell = size * 0.6
 	}
 	cols := max(int((width-2*markdownCodePadX-style.CodeInset)/cell), 4)
-	top := y
-	y += markdownCodePadY
-	text := b.Text
-	for lineIndex := 0; ; lineIndex++ {
+	at := from
+	text := b.Text[from:]
+	for lineIndex := lines; ; lineIndex++ {
 		source, rest, more := cutLine(text)
 		if lineIndex > 0 {
 			v.plain = append(v.plain, '\n')
@@ -695,12 +924,108 @@ func (l *mdLayout) code(b *markdown.Block, x, width, y float32) float32 {
 		if !more {
 			break
 		}
+		at += len(text) - len(rest)
 		text = rest
+		if l.lastBlock {
+			// Every line but the last one is whole: what a later layout of a
+			// longer text resumes from.
+			l.markCode(at, y, top, lineIndex+1)
+		}
 	}
 	y += markdownCodePadY
 	rect := gfx.Rect{X: x, Y: top, Width: width, Height: y - top}
 	v.boxes = append(v.boxes, mdBox{kind: mdBoxCode, x: rect.X, y: rect.Y, w: rect.Width, h: rect.Height})
 	v.codes = append(v.codes, MarkdownCode{Bounds: rect, Text: b.Text})
+	return y
+}
+
+// markCode leaves the mark a later layout of a longer text resumes from: at
+// bytes of the block's text, and so many lines of it, are laid out.
+func (l *mdLayout) markCode(at int, y, top float32, lines int) {
+	index := len(l.doc.Blocks) - 1
+	mark := l.v.mark(l.doc, index, index-1, y, l.lines)
+	mark.code, mark.at, mark.codeLines, mark.top, mark.rowLo = true, at, lines, top, l.rowLo
+	l.v.resume.code = mark
+}
+
+// markInline leaves the mark a later layout of a longer text resumes from: the
+// first span spans of the block are laid out, and so much of the rendered text
+// is all of it up to there.
+func (l *mdLayout) markInline(span int, y float32) {
+	v := l.v
+	index := len(l.doc.Blocks) - 1
+	mark := v.mark(l.doc, index, index-1, y, l.lines)
+	mark.inline, mark.span, mark.top, mark.rowLo, mark.markerPiece = true, span, l.top, l.rowLo, l.markerPiece
+	// spanBase holds the spans handed to inline, which a resumed layout starts
+	// part way into.
+	if at := span - l.spanOffset; at >= 0 && at < len(v.spanBase) {
+		mark.plain = int(v.spanBase[at])
+	}
+	v.resume.inline = mark
+}
+
+// resumeInline lays out the spans of a block of text a mark stopped before, and
+// records the block itself as the loop does for a block it lays out whole.
+func (l *mdLayout) resumeInline(m *mdMark, body mdFont) float32 {
+	v, doc := l.v, l.doc
+	b := &doc.Blocks[m.block]
+	x0 := float32(b.Quote) * markdownQuoteStep
+	w := l.width - x0
+	t := body
+	if b.Quote > 0 {
+		t.color = mdColMuted
+	}
+	spans := doc.Spans(b)[m.span:]
+	l.top, l.rowLo, l.markerPiece, l.spanOffset = m.top, m.rowLo, m.markerPiece, m.span
+	blkSpan := mdBlockSpan{kind: b.Kind, y: m.top, blockBox: -1, markerPiece: m.markerPiece, rowLo: m.rowLo}
+	y := m.y
+	switch b.Kind {
+	case markdown.Paragraph:
+		indent := float32(0)
+		if b.Level > 0 {
+			indent = float32(b.Level-1)*markdownListStep + markdownMarkerW
+		}
+		l.appendSpans(spans)
+		y = l.inline(spans, x0+indent, w-indent, y, t, markdown.AlignLeft)
+	case markdown.Heading:
+		l.appendSpans(spans)
+		y = l.inline(spans, x0, w, y, l.heading(b.Level, t), l.style.HeadingAlign)
+	case markdown.Item:
+		indent := float32(b.Level)*markdownListStep + markdownMarkerW
+		l.appendSpans(spans)
+		y = l.inline(spans, x0+indent, w-indent, y, t, markdown.AlignLeft)
+		y = max(y, m.top+t.line)
+	}
+	blkSpan.rowHi = int32(len(v.rowSpans))
+	blkSpan.bottom = y
+	v.blockSpans = append(v.blockSpans, blkSpan)
+	l.quoteBars(b.Quote, m.top, y)
+	v.anchors = append(v.anchors, MarkdownAnchor{Start: b.Start, End: b.End, Top: m.top, Bottom: y})
+	return y
+}
+
+// resumeCode lays out what is left of the Code block a mark stopped inside and
+// records the block itself, as the loop does for a block it lays out whole.
+func (l *mdLayout) resumeCode(m *mdMark, body mdFont) float32 {
+	v, doc := l.v, l.doc
+	b := &doc.Blocks[m.block]
+	x0 := float32(b.Quote) * markdownQuoteStep
+	w := l.width - x0
+	t := body
+	if b.Quote > 0 {
+		t.color = mdColMuted
+	}
+	blkSpan := mdBlockSpan{kind: b.Kind, y: m.top, blockBox: -1, markerPiece: -1, rowLo: m.rowLo}
+	l.top, l.rowLo = m.top, m.rowLo
+	y := l.code(b, x0, w, m.y, m.at, m.top, m.codeLines)
+	blkSpan.rowHi = int32(len(v.rowSpans))
+	if len(v.boxes) > 0 && v.boxes[len(v.boxes)-1].kind == mdBoxCode {
+		blkSpan.blockBox = int32(len(v.boxes) - 1)
+	}
+	blkSpan.bottom = y
+	v.blockSpans = append(v.blockSpans, blkSpan)
+	l.quoteBars(b.Quote, m.top, y)
+	v.anchors = append(v.anchors, MarkdownAnchor{Start: b.Start, End: b.End, Top: m.top, Bottom: y})
 	return y
 }
 
@@ -1166,6 +1491,11 @@ func (l *mdLayout) inline(spans []markdown.Span, x, width, y float32, t mdFont, 
 		}
 		if a.brk {
 			m.endLine()
+			if l.lastBlock {
+				// The line this newline ended is whole: what a later layout of
+				// a longer text resumes from.
+				l.markInline(int(a.span)+l.spanOffset+1, m.y)
+			}
 			continue
 		}
 		// Most atoms sit well inside the line. They fit without consulting the

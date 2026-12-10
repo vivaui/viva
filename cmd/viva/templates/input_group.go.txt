@@ -109,8 +109,9 @@ func PaintInputGroup(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, snaps
 	inputGroupPaintSlot(canvas, theme, layout.InlineEnd, snapshot.InlineEnd, false, false, snapshot.Disabled)
 	content := inputGroupContent(theme, layout.Control, snapshot.Multiline,
 		snapshot.InlineStart.Kind != InputGroupSlotNone, snapshot.InlineEnd.Kind != InputGroupSlotNone)
+	var textScroll float32
 	if (!snapshot.NativeEditing || snapshot.HideEditorText) && content.Width > 0 && content.Height > 0 {
-		inputGroupPaintControl(canvas, theme, content, snapshot, focused)
+		textScroll = inputGroupPaintControl(canvas, theme, content, snapshot, focused)
 	}
 
 	if !snapshot.ID.IsZero() && layout.Control.Width > 0 {
@@ -128,6 +129,7 @@ func PaintInputGroup(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, snaps
 			Invalid:        snapshot.Invalid,
 			NavigationKeys: snapshot.NavigationKeys,
 			TextBounds:     textBounds, TextSize: theme.Metrics.FontSizeM, TextColor: theme.Foreground,
+			TextScroll: snapScrollText(textScroll),
 		}
 		if snapshot.HideEditorText {
 			options.TextColor = gfx.Color{}
@@ -387,7 +389,7 @@ func inputGroupPaintButton(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect,
 // inputGroupPaintControl paints the embedded control's text through the same
 // painters as a standalone Input (single line, so Secure, bidirectional text
 // and the selection look all match) or Textarea (several rows).
-func inputGroupPaintControl(canvas *gfx.Canvas, theme gfx.Theme, content gfx.Rect, snapshot InputGroupSnapshot, focused bool) {
+func inputGroupPaintControl(canvas *gfx.Canvas, theme gfx.Theme, content gfx.Rect, snapshot InputGroupSnapshot, focused bool) float32 {
 	if snapshot.Multiline {
 		// Its rows are those of the bullets it shows while it is a password field.
 		display := snapshot.DisplayValue
@@ -400,17 +402,18 @@ func inputGroupPaintControl(canvas *gfx.Canvas, theme gfx.Theme, content gfx.Rec
 			CompositionStart: snapshot.CompositionStart, CompositionEnd: snapshot.CompositionEnd,
 			Blink: snapshot.Blink,
 		}, focused)
-		return
+		return 0
 	}
 	showCaret := snapshot.ShowCaret
 	if focused && showCaret && snapshot.Blink != nil {
 		showCaret = snapshot.Blink.Lit(canvas, snapshot.Caret)
 	}
-	inputPaintText(canvas, theme, content, InputSnapshot{
+	return inputPaintText(canvas, theme, content, InputSnapshot{
 		Value: snapshot.Value, DisplayValue: snapshot.DisplayValue, Placeholder: snapshot.Placeholder,
 		Disabled: snapshot.Disabled, Secure: snapshot.Secure, ShowCaret: showCaret, Caret: snapshot.Caret,
 		SelectionStart: snapshot.SelectionStart, SelectionEnd: snapshot.SelectionEnd,
 		CompositionStart: snapshot.CompositionStart, CompositionEnd: snapshot.CompositionEnd,
+		HideEditorText: snapshot.HideEditorText, Scroll: snapshot.Scroll,
 	}, focused)
 }
 
