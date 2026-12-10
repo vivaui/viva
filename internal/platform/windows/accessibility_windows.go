@@ -820,7 +820,7 @@ func uiaGetPropertyValue(this, property, result uintptr) uintptr {
 		if provider.Root {
 			value = integerVariant(uiaWindowControlType)
 		} else {
-			value = integerVariant(controlType(node.Role))
+			value = integerVariant(controlTypeForNode(node))
 		}
 	case uiaNameProperty:
 		if provider.Root {
@@ -1154,6 +1154,17 @@ func clipSelectionRow(row gfx.Rect, node platform.AccessibilityNode) (gfx.Rect, 
 	return gfx.Rect{X: left, Y: top, Width: right - left, Height: bottom - top}, right > left && bottom > top
 }
 
+// controlTypeForNode reports the UI Automation control type for node.
+// A non-secure group carrying an active custom text selection presents itself
+// as a Text element so UIA clients that skip generic Group containers still
+// inspect its TextPattern and ValuePattern.
+func controlTypeForNode(node platform.AccessibilityNode) int32 {
+	if node.Role == platform.A11yRoleGroup && node.TextSelection != nil && !node.Secure {
+		return uiaTextControlType
+	}
+	return controlType(node.Role)
+}
+
 // controlType is the UI Automation control type for a node role (see
 // platform.A11yRole*). Roles with no control type of their own are the closest
 // one: UI Automation has no heading, status or switch.
@@ -1245,7 +1256,7 @@ func propertyVariant(property int32, node platform.AccessibilityNode) (variant, 
 	case uiaNameProperty:
 		return stringVariant(node.Label)
 	case uiaControlTypeProperty:
-		return integerVariant(controlType(node.Role)), true
+		return integerVariant(controlTypeForNode(node)), true
 	case uiaHasKeyboardFocusProperty:
 		return booleanVariant(node.Focused), true
 	case uiaIsKeyboardFocusableProperty:

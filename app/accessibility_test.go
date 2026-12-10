@@ -46,6 +46,44 @@ func TestTerminalPublishesSelectedTextAndItsChangingBounds(t *testing.T) {
 	}
 }
 
+func TestReadOnlyControlPublishesCustomTextSelection(t *testing.T) {
+	var canvas gfx.Canvas
+	selection := &gfx.TextSelection{Text: "hello 世界", Bounds: []gfx.Rect{{X: 12, Y: 18, Width: 64, Height: 18}}}
+	secure := false
+	config := Config{Width: 200, Height: 100}
+	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
+		canvas.HitWithOptions(gfx.Item(1), gfx.Rect{Width: size.Width, Height: size.Height}, "Message",
+			gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true, Secure: secure, TextSelection: selection})
+	}
+	p := newTestPainter(t, &canvas, config)
+	first := p.accessibility[0]
+	if first.Value != "hello 世界" || !first.ReadOnly || first.TextSelection != selection ||
+		first.Selection != (platform.AccessibilitySelection{End: 8, Valid: true}) ||
+		!first.Patterns().Has(platform.PatternText) {
+		t.Fatalf("read-only custom text selection = %+v", first)
+	}
+	selection = &gfx.TextSelection{Text: "世界", Bounds: []gfx.Rect{{X: 48, Y: 18, Width: 28, Height: 18}}}
+	frame, err := p.repaint(frametrace.Invalidate)
+	if err != nil || len(frame.Accessibility) == 0 || frame.Accessibility[0].TextSelection != selection ||
+		platform.DiffAccessibility(first, frame.Accessibility[0])&platform.ChangedSelection == 0 {
+		t.Fatalf("updating read-only text selection did not publish change: %v, %v", frame.Accessibility, err)
+	}
+	secure = true
+	frame, err = p.repaint(frametrace.Invalidate)
+	if err != nil || len(frame.Accessibility) == 0 || frame.Accessibility[0].TextSelection != nil ||
+		frame.Accessibility[0].Value != "" || frame.Accessibility[0].Selection.Valid ||
+		frame.Accessibility[0].Patterns().Has(platform.PatternText) {
+		t.Fatalf("secure control exposed a selection: %v, %v", frame.Accessibility, err)
+	}
+	secure = false
+	selection = nil
+	frame, err = p.repaint(frametrace.Invalidate)
+	if err != nil || len(frame.Accessibility) == 0 || frame.Accessibility[0].TextSelection != nil ||
+		frame.Accessibility[0].Selection.Valid || frame.Accessibility[0].Patterns().Has(platform.PatternText) {
+		t.Fatalf("clearing custom text selection left stale state: %v, %v", frame.Accessibility, err)
+	}
+}
+
 func TestAccessibilityNodesCarryWhatAssistiveTechnologyNeeds(t *testing.T) {
 	var canvas gfx.Canvas
 	config := Config{Title: "a11y", Width: 200, Height: 120}

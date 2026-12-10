@@ -2270,7 +2270,9 @@ func (painter *painter) accessibilityNode(hit *gfx.Hit, focused gfx.ID) platform
 		Live:            hit.Live,
 		Range:           hit.Range,
 	}
-	if selected := hit.TextSelection; node.Focused && hit.Role == gfx.RoleTerminal && !hit.Secure && selected != nil {
+	if selected := hit.TextSelection; !hit.Secure && selected != nil &&
+		(hit.Role == gfx.RoleTerminal && node.Focused ||
+			hit.Role != gfx.RoleTerminal && hit.Role != gfx.RoleTextField && hit.Role != gfx.RoleCombobox) {
 		node.TextSelection = selected
 		node.Value = selected.Text
 		node.ReadOnly = true

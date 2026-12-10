@@ -215,6 +215,7 @@ func TestUIAOffersPatternsFromTheNode(t *testing.T) {
 		{ID: gfx.Item(4), Role: platform.A11yRoleTextField, Value: "hello"},
 		{ID: gfx.Item(5), Role: platform.A11yRoleProgress, Range: gfx.ValueRange{Now: 4, Min: 0, Max: 10, Set: true}},
 		{Role: platform.A11yRoleHeading},
+		{ID: gfx.Item(6), Role: platform.A11yRoleGroup, ReadOnly: true, Value: "selected", Selection: platform.AccessibilitySelection{End: 8, Valid: true}, TextSelection: &gfx.TextSelection{Text: "selected"}},
 	}
 	tree := engagedTree(t, true, nodes)
 	want := [][]uiaPatternKind{
@@ -224,6 +225,7 @@ func TestUIAOffersPatternsFromTheNode(t *testing.T) {
 		{patternValue, patternText},
 		{patternRangeValue},
 		{},
+		{patternValue, patternText},
 	}
 	for index, kinds := range want {
 		for kind := uiaPatternKind(0); kind < patternKinds; kind++ {
@@ -246,7 +248,7 @@ func TestUIAOffersPatternsFromTheNode(t *testing.T) {
 	if !passive.children[4].supports(patternRangeValue) {
 		t.Error("a progress bar's read-only range was not offered without a handler")
 	}
-	if !passive.children[3].supports(patternText) {
+	if !passive.children[3].supports(patternText) || !passive.children[6].supports(patternText) {
 		t.Error("reading text needs no handler")
 	}
 }

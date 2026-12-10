@@ -3,6 +3,7 @@ package platform
 import (
 	"testing"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/semantic"
 )
 
@@ -41,6 +42,8 @@ func TestAccessibilityPatternsFollowRoleAndState(t *testing.T) {
 		{"checkbox", AccessibilityNode{Role: A11yRoleCheckbox}, PatternToggle},
 		{"tab", AccessibilityNode{Role: A11yRoleTab}, PatternSelectionItem},
 		{"text field", AccessibilityNode{Role: A11yRoleTextField}, PatternValue | PatternText},
+		{"group with custom text selection", AccessibilityNode{Role: A11yRoleGroup, TextSelection: &gfx.TextSelection{Text: "hi"}}, PatternValue | PatternText},
+		{"secure group with custom text selection", AccessibilityNode{Role: A11yRoleGroup, Secure: true, TextSelection: &gfx.TextSelection{Text: "hi"}}, 0},
 		{"slider with range", AccessibilityNode{Role: A11yRoleSlider, Range: rangeOf(1, 0, 10)}, PatternValue | PatternRangeValue},
 		{"slider without range", AccessibilityNode{Role: A11yRoleSlider}, PatternValue},
 		{"progress with range", AccessibilityNode{Role: A11yRoleProgress, Range: rangeOf(1, 0, 10)}, PatternRangeValue},
