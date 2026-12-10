@@ -202,6 +202,23 @@ func TestTextEventRedrawRecognizesAlreadyAppliedNativeState(t *testing.T) {
 	if state.textInputAlreadyUpdated(&copied) {
 		t.Fatal("changed clipboard selection was skipped")
 	}
+	caretMoved := *input
+	caretMoved.Placed = true
+	caretMoved.CaretX, caretMoved.CaretY, caretMoved.CaretWidth, caretMoved.CaretHeight = 42, 24, 1, 21
+	if state.textInputAlreadyUpdated(&caretMoved) {
+		t.Fatal("changed placed caret geometry was skipped")
+	}
+	state.setTextInput(&caretMoved)
+	caretNext := caretMoved
+	caretNext.CaretX += 28
+	if state.textInputAlreadyUpdated(&caretNext) {
+		t.Fatal("advanced placed caret was skipped during text-event redraw")
+	}
+	caretWrapped := caretMoved
+	caretWrapped.CaretX, caretWrapped.CaretY = 12, 45
+	if state.textInputAlreadyUpdated(&caretWrapped) {
+		t.Fatal("wrapped placed caret row was skipped during text-event redraw")
+	}
 	if state.textInputAlreadyUpdated(nil) {
 		t.Fatal("disable update was skipped")
 	}
@@ -224,6 +241,11 @@ func TestTextInputReplacementDecidesWhetherCompositionSurvives(t *testing.T) {
 	grown.State.Redraw = true
 	if !state.textInputKeepsComposition(&grown) {
 		t.Fatal("a layout update of the composing editor was treated as a replacement")
+	}
+	caretMoved := *input
+	caretMoved.CaretX, caretMoved.CaretY, caretMoved.CaretWidth, caretMoved.CaretHeight = 84, 24, 1, 21
+	if !state.textInputKeepsComposition(&caretMoved) {
+		t.Fatal("a placed caret update of the composing editor was treated as a replacement")
 	}
 	// A different field replacing this one ends the composition even when the
 	// text, geometry and presentation are identical.
