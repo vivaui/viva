@@ -284,7 +284,7 @@ func TestReplayAtMovesTerminalSelectionWithItsHit(t *testing.T) {
 	var canvas Canvas
 	canvas.KeepPrevious(true)
 	row := Rect{X: 4, Y: 8, Width: 20, Height: 16}
-	selection := &TextSelection{Text: "run", Bounds: []Rect{row}}
+	selection := &TextSelection{Text: "run", Start: 4, End: 7, Bounds: []Rect{row}}
 	var span Span
 	paintPage(&canvas, 0, func(c *Canvas) {
 		from := c.Mark()
@@ -295,8 +295,9 @@ func TestReplayAtMovesTerminalSelectionWithItsHit(t *testing.T) {
 		if _, ok := c.ReplayAt(span, 8, 32); !ok {
 			t.Fatal("could not replay terminal")
 		}
-		if got := c.Hits()[0].TextSelection.Bounds[0]; got != row.Offset(8, 32) || selection.Bounds[0] != row {
-			t.Fatalf("replayed row = %v, original = %v", got, selection.Bounds[0])
+		got := c.Hits()[0].TextSelection
+		if got.Bounds[0] != row.Offset(8, 32) || selection.Bounds[0] != row || got.Start != 4 || got.End != 7 {
+			t.Fatalf("replayed selection = %+v, original = %+v", got, selection)
 		}
 	})
 }

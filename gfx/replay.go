@@ -244,7 +244,7 @@ func (canvas *Canvas) moveSince(from Mark, dx, dy float32) {
 			for i, row := range selected.Bounds {
 				rows[i] = row.Offset(dx, dy)
 			}
-			hit.TextSelection = &TextSelection{Text: selected.Text, Bounds: rows}
+			hit.TextSelection = &TextSelection{Text: selected.Text, Start: selected.Start, End: selected.End, Bounds: rows}
 		}
 		if hit.Text != 0 {
 			if index := int(hit.Text) - 1; index < len(canvas.hitTexts) {

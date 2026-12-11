@@ -964,6 +964,8 @@ static NSString *viva_single_line_paste(NSString *value) {
 @interface VivaAccessibleElement : NSAccessibilityElement {
     NSString *_label;
     NSString *_valueText;
+    NSArray *_selectionBounds;
+    NSRange _selectedRange;
     NSRect _frameInWindow;
     BOOL _focused;
     BOOL _configured;
@@ -1007,6 +1009,7 @@ static NSString *viva_single_line_paste(NSString *value) {
         _callbackHandle = callbackHandle;
         _view = view;
         _valueText = [@"" retain];
+        _selectionBounds = [[NSArray alloc] init];
         if (config.label_length > 0) {
             _label = [[NSString alloc] initWithBytes:config.label
                                               length:config.label_length
@@ -1105,8 +1108,19 @@ static NSString *viva_single_line_paste(NSString *value) {
         if (config.selection_valid) {
             int low = config.selection_start < config.selection_end ? config.selection_start : config.selection_end;
             int high = config.selection_start < config.selection_end ? config.selection_end : config.selection_start;
-            self.accessibilitySelectedTextRange = NSMakeRange((NSUInteger)low, (NSUInteger)(high - low));
+            _selectedRange = NSMakeRange((NSUInteger)low, (NSUInteger)(high - low));
+            self.accessibilitySelectedTextRange = _selectedRange;
             self.accessibilityNumberOfCharacters = config.text_length;
+        }
+        if (config.selection_bounds != NULL && config.selection_bounds_count > 0) {
+            NSMutableArray *bounds = [NSMutableArray arrayWithCapacity:config.selection_bounds_count];
+            for (size_t index = 0; index < config.selection_bounds_count; index++) {
+                viva_accessibility_rect row = config.selection_bounds[index];
+                NSRect rect = NSMakeRect(row.x, windowFrame.size.height - row.y - row.height, row.width, row.height);
+                [bounds addObject:[NSValue valueWithRect:rect]];
+            }
+            [_selectionBounds release];
+            _selectionBounds = [bounds copy];
         }
         self.accessibilityFocused = _focused;
         self.accessibilityEnabled = config.disabled == 0;
@@ -1122,6 +1136,7 @@ static NSString *viva_single_line_paste(NSString *value) {
 - (void)dealloc {
     [_label release];
     [_valueText release];
+    [_selectionBounds release];
     [super dealloc];
 }
 
@@ -1138,6 +1153,27 @@ static NSString *viva_single_line_paste(NSString *value) {
         return _frameInWindow;
     }
     return [window convertRectToScreen:_frameInWindow];
+}
+
+- (NSRect)accessibilityFrameForRange:(NSRange)range {
+    // The paint supplies one rectangle per visible row, not character geometry.
+    // Use their union for the selected range and leave other ranges to AppKit.
+    if (NSEqualRanges(range, _selectedRange) && _selectionBounds.count > 0) {
+        NSRect bounds = NSZeroRect;
+        BOOL first = YES;
+        NSView *view = (NSView *)_view;
+        NSWindow *window = view != nil ? view.window : nil;
+        for (NSValue *value in _selectionBounds) {
+            NSRect row = [value rectValue];
+            if (window != nil) {
+                row = [window convertRectToScreen:row];
+            }
+            bounds = first ? row : NSUnionRect(bounds, row);
+            first = NO;
+        }
+        return bounds;
+    }
+    return [super accessibilityFrameForRange:range];
 }
 
 // perform hands a client's request to the application. The element may be

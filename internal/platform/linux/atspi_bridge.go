@@ -944,14 +944,19 @@ func (bridge *atspiBridge) answerText(target atspiTarget, call *dbus.Message) at
 	case "GetDefaultAttributes", "GetDefaultAttributeSet":
 		return answerWith("a{ss}", func(e *dbus.Encoder) { encodeStringMap(e, nil) })
 	case "GetCharacterExtents", "GetRangeExtents":
-		// Where a glyph falls inside the field is the text layout's to say;
-		// the field's own rectangle is the bound a reader can be given.
 		args := call.Args()
-		args.Int32()
+		start := args.Int32()
+		end := start
 		if call.Member == "GetRangeExtents" {
-			args.Int32()
+			end = args.Int32()
 		}
-		x, y, width, height := bridge.extentsOf(target, args.Uint32())
+		coordinates := args.Uint32()
+		x, y, width, height := bridge.extentsOf(target, coordinates)
+		if call.Member == "GetRangeExtents" {
+			if bounds, ok := selectedTextBounds(node, start, end); ok {
+				x, y, width, height = bridge.selectionExtents(target, bounds, coordinates)
+			}
+		}
 		return answerWith("iiii", func(e *dbus.Encoder) { e.Int32(x); e.Int32(y); e.Int32(width); e.Int32(height) })
 	case "GetOffsetAtPoint":
 		return answerInt(int32(caret))
@@ -984,6 +989,51 @@ func (bridge *atspiBridge) answerText(target atspiTarget, call *dbus.Message) at
 		return answerBool(false)
 	}
 	return unknownMethod(call)
+}
+
+// selectedTextBounds returns the union of the supplied row rectangles for the
+// complete selected range; the snapshot has no per-character geometry.
+func selectedTextBounds(node platform.AccessibilityNode, start, end int32) (gfx.Rect, bool) {
+	if node.TextSelection == nil || !node.Selection.Valid {
+		return gfx.Rect{}, false
+	}
+	selectionStart, selectionEnd := node.Selection.Start, node.Selection.End
+	if selectionStart > selectionEnd {
+		selectionStart, selectionEnd = selectionEnd, selectionStart
+	}
+	if start != selectionStart || end != selectionEnd {
+		return gfx.Rect{}, false
+	}
+	var bounds gfx.Rect
+	found := false
+	for _, row := range node.TextSelection.Bounds {
+		if row.Width <= 0 || row.Height <= 0 {
+			continue
+		}
+		if !found {
+			bounds, found = row, true
+			continue
+		}
+		right := max(bounds.X+bounds.Width, row.X+row.Width)
+		bottom := max(bounds.Y+bounds.Height, row.Y+row.Height)
+		bounds.X, bounds.Y = min(bounds.X, row.X), min(bounds.Y, row.Y)
+		bounds.Width, bounds.Height = right-bounds.X, bottom-bounds.Y
+	}
+	return bounds, found
+}
+
+func (bridge *atspiBridge) selectionExtents(target atspiTarget, bounds gfx.Rect, coordinates uint32) (x, y, width, height int32) {
+	if target.window == nil {
+		return 0, 0, 0, 0
+	}
+	originX, originY, scale := target.window.geometry()
+	if coordinates != 0 {
+		originX, originY = 0, 0
+	}
+	return int32(originX) + int32(math.Round(float64(bounds.X*scale))),
+		int32(originY) + int32(math.Round(float64(bounds.Y*scale))),
+		int32(math.Round(float64(bounds.Width * scale))),
+		int32(math.Round(float64(bounds.Height * scale)))
 }
 
 func (bridge *atspiBridge) answerEditable(target atspiTarget, call *dbus.Message) atspiAnswer {
