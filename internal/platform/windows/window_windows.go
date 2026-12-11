@@ -1106,6 +1106,9 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 			break // IME candidate keys must not submit or dismiss the surrounding form.
 		}
 		modifiers := modifiers()
+		if !offered && !state.imeComposing && state.offerShortcut(first, second, modifiers) {
+			return 0
+		}
 		wanted := state.wantsKeyReleases()
 		if !wanted {
 			state.modifierTap(first, second, false, modifiers)
@@ -1114,9 +1117,6 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 			if state.keyDown(first, second, modifiers) {
 				return 0
 			}
-		}
-		if !offered && !wanted && !state.imeComposing && state.offerShortcut(first, second, modifiers) {
-			return 0
 		}
 		if state.textEnabled && !state.imeComposing && !wanted && state.textKey(first, second, modifiers) {
 			return 0

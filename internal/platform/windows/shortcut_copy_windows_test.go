@@ -57,3 +57,99 @@ func TestQueuedKeyDownClearsShortcutOfferedBeforeWindowProc(t *testing.T) {
 		t.Fatalf("shortcuts = %d, want 0", shortcuts)
 	}
 }
+
+func TestSentPrintableKeyDownOffersShortcutToTerminal(t *testing.T) {
+	for _, handled := range []bool{true, false} {
+		name := "unhandled"
+		if handled {
+			name = "handled"
+		}
+		t.Run(name, func(t *testing.T) {
+			window := uintptr(0x51a010)
+			if handled {
+				window++
+			}
+			var events []platform.KeyEvent
+			shortcuts := 0
+			state := &windowState{
+				textEnabled: true,
+				textInput:   platform.TextInput{Terminal: true, KeyReleases: true},
+				config: platform.Config{
+					OnKey: func(event platform.KeyEvent) (platform.Frame, error) {
+						events = append(events, event)
+						return platform.Frame{}, nil
+					},
+					OnShortcut: func(event platform.KeyEvent) (platform.Frame, bool, error) {
+						shortcuts++
+						if event.Text != "x" {
+							t.Errorf("shortcut text = %q, want x", event.Text)
+						}
+						return platform.Frame{}, handled, nil
+					},
+				},
+			}
+			previous := active.Load()
+			windowStates.Store(window, state)
+			defer func() {
+				windowStates.Delete(window)
+				active.Store(previous)
+			}()
+
+			windowProc(window, wmKeyDown, 'X', 0x2d<<16|1)
+			if shortcuts != 1 {
+				t.Fatalf("OnShortcut calls = %d, want 1", shortcuts)
+			}
+			if handled {
+				if len(events) != 0 || state.pendingKey.set {
+					t.Fatalf("handled shortcut sent key events %+v or left pending key %+v", events, state.pendingKey)
+				}
+				return
+			}
+
+			if !state.pendingKey.set {
+				t.Fatal("unhandled shortcut did not preserve the terminal key press")
+			}
+			windowProc(window, wmChar, 'x', 0)
+			windowProc(window, wmKeyUp, 'X', 0x2d<<16|1<<31|1)
+			if len(events) != 2 || events[0].Release || !events[1].Release {
+				t.Fatalf("terminal events = %+v, want one press followed by its release", events)
+			}
+			if events[0].Code == 0 || events[0].Code != events[1].Code {
+				t.Fatalf("terminal key codes = %d, %d; want matching non-zero identities", events[0].Code, events[1].Code)
+			}
+		})
+	}
+}
+
+func TestQueuedTerminalShortcutIsNotOfferedAgainInWindowProc(t *testing.T) {
+	const window uintptr = 0x51a020
+	shortcuts := 0
+	state := &windowState{
+		textEnabled: true,
+		textInput:   platform.TextInput{Terminal: true, KeyReleases: true},
+		config: platform.Config{
+			OnShortcut: func(platform.KeyEvent) (platform.Frame, bool, error) {
+				shortcuts++
+				return platform.Frame{}, false, nil
+			},
+		},
+	}
+	previous := active.Load()
+	windowStates.Store(window, state)
+	defer func() {
+		windowStates.Delete(window)
+		active.Store(previous)
+	}()
+
+	event := &message{Window: window, Kind: wmKeyDown, First: 'X', Second: 0x2d<<16 | 1}
+	if offerQueuedShortcut(event) {
+		t.Fatal("unhandled queued shortcut was consumed")
+	}
+	windowProc(window, uintptr(event.Kind), event.First, event.Second)
+	if shortcuts != 1 {
+		t.Fatalf("OnShortcut calls = %d, want one queued offer", shortcuts)
+	}
+	if !state.pendingKey.set {
+		t.Fatal("unhandled queued shortcut did not continue to terminal key dispatch")
+	}
+}
