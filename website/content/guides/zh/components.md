@@ -229,7 +229,7 @@ func (m *model) clipView() {
 			if ui.Slider(&m.seek).Range(0, duration).Grow(1).Label("Position").Changed() {
 				p.Seek(time.Duration(float64(m.seek.Value) * float64(time.Second)))
 			}
-			ui.Text(clock(p.Position())+" / "+clock(p.Duration())).Color(white)
+			ui.Text(clock(p.Position()) + " / " + clock(p.Duration())).Color(white)
 			if ui.Button("Close").Clicked() {
 				m.closeClip()
 			}

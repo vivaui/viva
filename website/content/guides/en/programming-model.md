@@ -84,10 +84,11 @@ func (m *model) page() {
 			m.status = "working"
 			go func() {
 				result := slowWork()
-				// Post runs the update on the window thread: the goroutine
-				// never touches what the page reads.
+				// Post runs the update on the window thread; the goroutine
+				// never touches what the page reads. It reports whether the
+				// update was accepted: false means the window is closing.
 				if !m.delivery.Post(func() { m.status = result }) {
-					log.Print("the window is closing")
+					log.Print("the window is closing; the result is dropped")
 				}
 			}()
 		}

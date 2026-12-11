@@ -79,13 +79,13 @@ func (m *model) page() {
 // row is one mailbox: a row a click chooses and the keys move through, with a
 // context menu on a secondary press.
 func (m *model) row(r ui.ListRow) {
-	theme := r.C.Theme()
+	theme := ui.PageTheme()
 	r.Element.Pad(8).PadX(12).Hover(ui.Look{}.Background(theme.Hover))
 	if r.Index == m.selected() {
 		r.Element.Background(theme.Hover)
 	}
-	ui.Text(r.C, mailboxes[r.Index])
-	ui.ContextMenu(r.C, r.Element, func(menu *ui.MenuItems) {
+	ui.Text(mailboxes[r.Index])
+	ui.ContextMenu(r.Element, func(menu *ui.MenuItems) {
 		if menu.Item("Open").Clicked() {
 			m.context = "Opened " + mailboxes[r.Index]
 		}

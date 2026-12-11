@@ -212,7 +212,7 @@ func (m *model) page() {
 		})
 
 		handled, total := m.handled(), len(m.hosts)
-		ui.Progress(float32(handled)/float32(max(total, 1))).FillWidth()
+		ui.Progress(float32(handled) / float32(max(total, 1))).FillWidth()
 		ui.Row().FillWidth().Gap(10).Items(ui.Center).Children(func() {
 			ui.Textf("%d of %d handled", handled, total).FontSize(12).Muted().Mono()
 			ui.Spacer()
@@ -358,7 +358,7 @@ func (m *model) page() {
 			m.sortRows()
 		}
 		if row := m.table.Selected(); row >= 0 {
-			ui.Text("Selected: "+m.rows[row][0]).Muted()
+			ui.Text("Selected: " + m.rows[row][0]).Muted()
 		}
 	})
 }

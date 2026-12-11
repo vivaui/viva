@@ -38,7 +38,7 @@ func (m *model) page() {
 			m.saved = m.name
 		}
 		if m.saved != "" {
-			ui.Text("Saved "+m.saved).Muted()
+			ui.Text("Saved " + m.saved).Muted()
 		}
 	})
 }
