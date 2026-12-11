@@ -351,6 +351,11 @@ func (editor *Editor) enforceHistoryBudget() {
 	for len(history.frames) > 1 && editor.historyCost() > maxHistoryRunes {
 		history.dropOldestFrame()
 	}
+	// Expire oversized delivery metadata before it can discard a retainable Undo unit.
+	withoutDelivery := editor.historyCost() - history.cost + historyHeaderRunes
+	if len(history.frames) == 1 && (history.cost > maxSingleEditRunes || withoutDelivery <= maxSingleEditRunes && editor.historyCost() > maxSingleEditRunes) {
+		history.dropOldestFrame()
+	}
 }
 
 type historyReplayPrimitive struct {
@@ -449,6 +454,12 @@ func invalidateHistoryFromOwned(history *historyJournal, first int) {
 		// Dropping unreachable Undo units does not remove any committed frame.
 		for index := 0; index < first; index++ {
 			history.retainedFrom += len(editor.historyReplayPrimitives(&editor.history[index]))
+		}
+		if history.save >= 0 && history.save < history.retainedFrom {
+			history.save = -1
+		}
+		if history.detach >= 0 && history.detach < history.retainedFrom {
+			history.detach = -1
 		}
 		return
 	}

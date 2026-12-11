@@ -114,10 +114,5 @@ func (editor *Editor) validateUndoCost(unitCost, primitives int) error {
 	if prefixCost+unitCost+frameCost+unsettledComposition > maxSingleEditRunes {
 		return ErrUndoBudget
 	}
-	if editor.historyIndex != 0 && (editor.historyIndex+1 > maxHistoryEntries || prefixCost+unitCost+frameCost+settledComposition > maxHistoryRunes) {
-		// Evicting an older Undo unit invalidates the complete producer even
-		// when the newest unit itself would still be Undoable.
-		return ErrUndoBudget
-	}
 	return nil
 }

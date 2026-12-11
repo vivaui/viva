@@ -32,8 +32,8 @@ type ReplaceRangesOptions struct {
 	// pending LF labels retain actual replacements in history.
 	ApplyUnchanged bool
 	// RequireUndo refuses a batch before mutation if its Undo unit cannot be
-	// retained, or an enabled complete-history producer would be invalidated
-	// by history eviction. Ordinary frame-window expiry is still bounded.
+	// retained, or its committed primitives could not be delivered by an
+	// enabled complete-history producer. Ordinary frame-window expiry is still bounded.
 	// The default keeps the editor's existing eviction behavior.
 	RequireUndo bool
 }

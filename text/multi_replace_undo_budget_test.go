@@ -42,7 +42,7 @@ func TestRequireUndoRejectsLargeSparseBatchWithoutMutation(t *testing.T) {
 	}
 }
 
-func TestRequireUndoRejectsProducerInvalidationFromPrefixEviction(t *testing.T) {
+func TestRequireUndoKeepsDeliveryWhenPrefixRetires(t *testing.T) {
 	value := "a\n" + strings.Repeat("x", 1<<20) + "\n"
 	editor := NewEditor(value)
 	cursor := mustTrackHistory(t, editor)
@@ -51,17 +51,14 @@ func TestRequireUndoRejectsProducerInvalidationFromPrefixEviction(t *testing.T) 
 	editor.BreakUndoGroup()
 	_, cursor, _ = editor.HistorySince(cursor)
 	before := editor.String()
-	if err := editor.ReplaceRangesWith(sparseLineEndingBatch(editor), ReplaceRangesOptions{RequireUndo: true}); !errors.Is(err, ErrUndoBudget) {
-		t.Fatalf("prefix budget=%v", err)
+	if err := editor.ReplaceRangesWith(sparseLineEndingBatch(editor), ReplaceRangesOptions{RequireUndo: true}); err != nil {
+		t.Fatal(err)
 	}
-	if editor.String() != before || !editor.CanUndo() {
-		t.Fatal("rejection changed the retained input")
+	if frames, _, ok := editor.HistorySince(cursor); !ok || len(frames) != 1 {
+		t.Fatal("prefix retirement discarded delivery")
 	}
-	if frames, _, ok := editor.HistorySince(cursor); !ok || len(frames) != 0 {
-		t.Fatal("prefix refusal changed producer")
-	}
-	if !editor.Undo() || editor.String() != value {
-		t.Fatal("the preexisting Undo was changed")
+	if !editor.Undo() || editor.String() != before || editor.CanUndo() {
+		t.Fatal("new unit was not retained or retired prefix survived")
 	}
 }
 
