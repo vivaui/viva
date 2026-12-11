@@ -37,14 +37,23 @@ static BOOL viva_dock_badge_parse_count(NSString *text, NSInteger *outCount) {
     return YES;
 }
 
+static NSInteger viva_dock_badge_notification_count(NSString *text) {
+    NSInteger count = 0;
+    if (!viva_dock_badge_parse_count(text, &count)) {
+        return 0;
+    }
+    return count;
+}
+
+static UNAuthorizationOptions viva_dock_badge_authorization_options(void) {
+    return UNAuthorizationOptionBadge;
+}
+
 static void viva_dock_badge_sync_notification_center(NSString *text) {
     if (!viva_dock_badge_is_bundled()) {
         return;
     }
-    NSInteger count = 0;
-    if (!viva_dock_badge_parse_count(text, &count)) {
-        return;
-    }
+    NSInteger count = viva_dock_badge_notification_count(text);
     if (@available(macOS 13.0, *)) {
         [UNUserNotificationCenter.currentNotificationCenter setBadgeCount:count
                                                     withCompletionHandler:^(NSError *error) {
@@ -112,9 +121,7 @@ static void viva_dock_badge_ensure_authorization(void) {
         if (!needsRequest) {
             return;
         }
-        [center requestAuthorizationWithOptions:(UNAuthorizationOptionBadge |
-                                                 UNAuthorizationOptionAlert |
-                                                 UNAuthorizationOptionSound)
+        [center requestAuthorizationWithOptions:viva_dock_badge_authorization_options()
                               completionHandler:^(BOOL granted, NSError *error) {
             (void)error;
             if (!granted) {
