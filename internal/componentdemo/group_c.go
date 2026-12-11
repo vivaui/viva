@@ -3,18 +3,17 @@ package componentdemo
 import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
 )
 
 // caption declares the muted explanatory line under a specimen; it wraps instead of
 // clipping, so it stays readable at the narrowest stage.
-func caption(ui.C, string) {}
+func caption(string) {}
 
 // drawStage lays content over the whole stage, with no page title: for a demo
 // whose body is the stage itself, such as the calendar or the sidebar. It shares
 // the State's Page with drawPage, so identities, theme and page memory follow
 // the same rules; the caller declares the root container that fills the stage.
-func (state *State) drawStage(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size, content func(c ui.C)) {
+func (state *State) drawStage(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size, content func()) {
 	state.pageFor(theme).Draw(canvas, gfx.Rect{Width: size.Width, Height: size.Height}, content)
 }
 

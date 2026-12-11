@@ -7,7 +7,7 @@
 //	card.Reset().ID(m.fileID).Title("product-demo.mov").Meta(states[m.state]).
 //		File().Uploading(0.64)
 //	card.OnClick(m.nextState)
-//	card.View(c, "product-demo.mov").FillWidth()
+//	card.View("product-demo.mov").FillWidth()
 //	if card.Clicked() {
 //		m.state = (m.state + 1) % len(states)
 //	}
@@ -16,7 +16,7 @@
 //	group.Reset()
 //	group.Add().ID(m.removeIDs[0]).Title("release-notes.md").Meta("18 KB").
 //		Small().Action(m.removeID, "Remove release-notes.md", icon, m.remove)
-//	group.View(c, "Attachments")
+//	group.View("Attachments")
 //
 // The caller owns the title, meta line, kind, icon, state, progress, action
 // identities and callbacks; the wrapper owns the control's handlers and draw
@@ -194,18 +194,16 @@ func (a *Card) Action(id gfx.ID, label string, icon gfx.Icon, onClick func()) *C
 // OnClick sets the callback run when the card's own trigger is clicked.
 func (a *Card) OnClick(fn func()) *Card { a.onClick = fn; return a }
 
-// View declares the attachment at c. label names the card for assistive
-// technology. The box is the card's natural size; give it a wider box to let
-// the card fill it.
-//
-// Declare the view on its own, not inside a Memo.
-func (a *Card) View(c ui.C, label string) ui.Box {
+// View declares the attachment. label names the card for assistive technology.
+// The box is the card's natural size; give it a wider box to let the card fill
+// it.
+func (a *Card) View(label string) ui.Box {
 	if a == nil {
 		panic("attachment: View needs its Card")
 	}
 	a.prepare()
-	size := a.naturalSize(c.Canvas(), *c.Theme())
-	return ui.Control(c, label, &a.handlers).Size(size.Width, size.Height).Draw(a.drawFn)
+	size := a.naturalSize(ui.Canvas(), *ui.PageTheme())
+	return ui.Control(label, &a.handlers).Size(size.Width, size.Height).Draw(a.drawFn)
 }
 
 // Clicked reports whether the paint just made delivered a click on the card's
@@ -321,20 +319,18 @@ func (g *Group) Add() *Card {
 	return &g.items[len(g.items)-1]
 }
 
-// View declares the group at c. label names the row for assistive technology.
-// The box is as wide as the cards and gaps, and as tall as the tallest card
-// plus the component's vertical padding. Cards that do not fit the box are not
-// painted, as in the component's group; wrap the group or drop cards instead of
-// letting them overflow.
-//
-// Declare the view on its own, not inside a Memo.
-func (g *Group) View(c ui.C, label string) ui.Box {
+// View declares the group. label names the row for assistive technology. The
+// box is as wide as the cards and gaps, and as tall as the tallest card plus
+// the component's vertical padding. Cards that do not fit the box are not
+// painted, as in the component's group; wrap the group or drop cards instead
+// of letting them overflow.
+func (g *Group) View(label string) ui.Box {
 	if g == nil {
 		panic("attachment: View needs its Group")
 	}
 	g.prepare()
-	width, height := g.naturalSize(c.Canvas(), *c.Theme())
-	return ui.Control(c, label, &g.handlers).Size(width, height).Draw(g.drawFn)
+	width, height := g.naturalSize(ui.Canvas(), *ui.PageTheme())
+	return ui.Control(label, &g.handlers).Size(width, height).Draw(g.drawFn)
 }
 
 // Clicked reports whether the paint just made delivered a click on the card or

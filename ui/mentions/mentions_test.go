@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/mentions"
 )
 
@@ -18,9 +19,9 @@ type model struct {
 	options []mentions.Option
 }
 
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(16).Children(func() {
-		m.m.View(c, &m.field, "Message", "", mentions.Spec{Options: m.options, Empty: "No one"}).FillWidth()
+func (m *model) page() {
+	ui.Column().Fill().Pad(16).Children(func() {
+		m.m.View(&m.field, "Message", "", mentions.Spec{Options: m.options, Empty: "No one"}).FillWidth()
 		if o, ok := m.m.Chosen(); ok {
 			m.chosen = append(m.chosen, o.Label)
 		}
@@ -36,7 +37,7 @@ func open(t *testing.T) (*model, driver) {
 	t.Helper()
 	m := &model{m: mentions.New(), options: people}
 	page := ui.NewPage(ui.PageConfig{View: m.page})
-	d, err := app.NewDriver(ui.Configure(page, app.Config{Width: 400, Height: 320, Invalidator: new(app.Invalidator)}), nil)
+	d, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 400, Height: 320, Invalidator: new(app.Invalidator)}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

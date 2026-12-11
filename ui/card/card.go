@@ -3,12 +3,12 @@
 // and something at its end), a body and an optional footer. A page declares it
 // with a Spec and the body:
 //
-//	card.View(c, card.Spec{
+//	card.View(card.Spec{
 //		Title:       "Native preview",
 //		Description: "Keeps scene nodes and repaints only when content changes.",
-//		Extra:       func() { ui.Button(c, "Open").Outline().Small() },
+//		Extra:       func() { ui.Button("Open").Outline().Small() },
 //	}, func() {
-//		ui.Text(c, "0").FontSize(28).Bold()
+//		ui.Text("0").FontSize(28).Bold()
 //	}).FillWidth()
 //
 // The body, Extra and Footer are page declarations, so what they hold keeps its
@@ -54,11 +54,10 @@ type Spec struct {
 	Flat bool
 }
 
-// View declares the card at c with body as its content. The card is as tall as
-// its sections; give it FillWidth or a Width. Declare the view on its own, not
-// inside a Memo.
-func View(c ui.C, spec Spec, body func()) ui.Box {
-	theme := c.Theme()
+// View declares the card with body as its content. The card is as tall as its
+// sections; give it FillWidth or a Width.
+func View(spec Spec, body func()) ui.Box {
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
 	pad, gap := float32(24), float32(8)
 	if spec.Size == Small {
@@ -66,15 +65,15 @@ func View(c ui.C, spec Spec, body func()) ui.Box {
 	}
 	rim := theme.Foreground
 	rim.Alpha *= 0.10
-	box := ui.Column(c).Pad(pad).Gap(gap).Background(theme.Card).Border(1, rim).Radius(metrics.RadiusSurface + 4)
+	box := ui.Column().Pad(pad).Gap(gap).Background(theme.Card).Border(1, rim).Radius(metrics.RadiusSurface + 4)
 	if !spec.Flat {
 		box = box.Shadow(gfx.ShadowXS)
 	}
 	box.Children(func() {
 		if spec.Title != "" || spec.Description != "" || spec.Extra != nil {
-			header(c, theme, spec)
+			header(theme, spec)
 			if spec.HeaderBorder {
-				ui.Divider(c)
+				ui.Divider()
 			}
 		}
 		if body != nil {
@@ -82,7 +81,7 @@ func View(c ui.C, spec Spec, body func()) ui.Box {
 		}
 		if spec.Footer != nil {
 			if spec.FooterBorder {
-				ui.Divider(c)
+				ui.Divider()
 			}
 			spec.Footer()
 		}
@@ -91,15 +90,15 @@ func View(c ui.C, spec Spec, body func()) ui.Box {
 }
 
 // header declares the title and description with the Extra at their end.
-func header(c ui.C, theme *gfx.Theme, spec Spec) {
+func header(theme *gfx.Theme, spec Spec) {
 	metrics := theme.Metrics
-	ui.Row(c).FillWidth().Items(ui.Start).Gap(metrics.GapItem).Children(func() {
-		ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
+	ui.Row().FillWidth().Items(ui.Start).Gap(metrics.GapItem).Children(func() {
+		ui.Column().Grow(1).Basis(0).Gap(2).Children(func() {
 			if spec.Title != "" {
-				ui.Text(c, spec.Title).FontSize(metrics.FontSizeM + 2).Weight(gfx.WeightSemibold)
+				ui.Text(spec.Title).FontSize(metrics.FontSizeM + 2).Weight(gfx.WeightSemibold)
 			}
 			if spec.Description != "" {
-				ui.Wrap(c, spec.Description).FontSize(metrics.FontSizeS).Muted()
+				ui.Wrap(spec.Description).FontSize(metrics.FontSizeS).Muted()
 			}
 		})
 		if spec.Extra != nil {

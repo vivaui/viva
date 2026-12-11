@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 )
@@ -29,7 +30,7 @@ func ids(s *ColorPickerState, trigger gfx.ID) components.ColorPickerIDs {
 	return components.ColorPickerIDs{Trigger: trigger, Saturation: at(0), Hue: at(1), Alpha: at(2), Hex: at(3), Clear: at(4), Cancel: at(5), Apply: at(6), Dismiss: at(7)}
 }
 
-func paintColorPickerPanel(s *ColorPickerState, d *DrawContext, c C, ID gfx.ID, look ColorPickerLook) {
+func paintColorPickerPanel(s *ColorPickerState, d *DrawContext, ID gfx.ID, look ColorPickerLook) {
 	canvas := d.Canvas
 	ids := ids(s, ID)
 	if canvas.Clicked(ID) {
@@ -57,14 +58,14 @@ func paintColorPickerPanel(s *ColorPickerState, d *DrawContext, c C, ID gfx.ID, 
 	options := components.ColorPickerOptions{
 		IDs: ids, Labels: labels, Value: value, Open: s.GetOpen(), Empty: empty, ShowAlpha: s.ShowsAlpha(), Live: s.Live(),
 		RoundTrigger: look.GetRound(), TriggerIcon: look.GetIcon(), SaturationText: s.Summary,
-		Viewport: Rect{Width: c.Bounds().Width, Height: c.Bounds().Height}, Layer: s.GetLayer(),
+		Viewport: Rect{Width: base.PageBounds().Width, Height: base.PageBounds().Height}, Layer: s.GetLayer(),
 	}
 	if s.GetOpen() {
 		options.Scope = s.GetHandlers().GetParts().At(8)
 		if s.Live() {
 			options.Scope = canvas.FocusScope()
 		}
-		options.Hex = s.HexPtr().Snapshot(c.GetF(), ids.Hex, labels.Hex, "#3B82F6")
+		options.Hex = s.HexPtr().Snapshot(base.CurrentFrame(), ids.Hex, labels.Hex, "#3B82F6")
 		if s.GetInvalid() {
 			options.Error = labels.InvalidColor
 			if options.Error == "" {

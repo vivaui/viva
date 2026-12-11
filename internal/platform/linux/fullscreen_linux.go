@@ -167,5 +167,6 @@ func (win *window) observeFullscreen(fullscreen bool) {
 	}
 	if win.fullscreenHandler != nil {
 		win.fullscreenHandler(fullscreen)
+		win.fullscreenNotified = true
 	}
 }

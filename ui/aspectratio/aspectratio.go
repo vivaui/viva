@@ -4,10 +4,10 @@
 //	media := aspectratio.New()
 //	...
 //	media.Ratio(16, 9)
-//	aspectratio.View(c, "16:9 release preview", media, func() {
-//		ui.Column(c).Radius(c.Theme().Metrics.RadiusSurface).
-//			Background(c.Theme().Muted).Children(func() {
-//			ui.Text(c, "16:9 release preview").Muted()
+//	aspectratio.View("16:9 release preview", media, func() {
+//		ui.Column().Radius(ui.PageTheme().Metrics.RadiusSurface).
+//			Background(ui.PageTheme().Muted).Children(func() {
+//			ui.Text("16:9 release preview").Muted()
 //		})
 //	}).FillWidth().MaxWidth(520)
 //
@@ -61,12 +61,10 @@ func (b *Box) Ratio(width, height float32) *Box {
 // Square sets the 1:1 ratio.
 func (b *Box) Square() *Box { return b.Ratio(1, 1) }
 
-// View declares the ratio box at c. label names the region for assistive
+// View declares the ratio box. label names the region for assistive
 // technology. content declares the caller's page children; each in-flow child
 // is laid out in the full aspect box. The caller sizes the box in the page.
-//
-// Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, box *Box, content func()) ui.Box {
+func View(label string, box *Box, content func()) ui.Box {
 	if box == nil {
 		panic("aspectratio: View needs its Box")
 	}
@@ -74,8 +72,8 @@ func View(c ui.C, label string, box *Box, content func()) ui.Box {
 		panic("aspectratio: View needs its content")
 	}
 	box.link()
-	return ui.CustomLayout(c, &box.layout).
-		HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true}).
+	return ui.CustomLayout(&box.layout).
+		HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true}).
 		Children(content)
 }
 

@@ -20,19 +20,19 @@ import (
 func TestAWheelOverAPopoverStaysInThePanel(t *testing.T) {
 	open := true
 	var list, area ui.Box
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			projects := ui.Button(c, "Projects")
-			ui.Popover(c, projects, &open, ui.PopoverSpec{Width: 200}, func() {
-				list = ui.Scroll(c).FillWidth().MaxHeight(150).Children(func() {
+	d := openPage(t, func() {
+		ui.Column().Fill().Children(func() {
+			projects := ui.Button("Projects")
+			ui.Popover(projects, &open, ui.PopoverSpec{Width: 200}, func() {
+				list = ui.Scroll().FillWidth().MaxHeight(150).Children(func() {
 					for range 20 {
-						ui.Slot(c).Height(30)
+						ui.Slot().Height(30)
 					}
 				})
 			})
-			area = ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			area = ui.Scroll().Grow(1).FillWidth().Children(func() {
 				for range 40 {
-					ui.Slot(c).Height(30)
+					ui.Slot().Height(30)
 				}
 			})
 		})
@@ -86,15 +86,15 @@ func TestATableInAPopoverTakesTheWheelAndTheTableUnderItDoesNot(t *testing.T) {
 	open := true
 	var inner, under ui.TableState
 	var panelTable, pageTable ui.Box
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			projects := ui.Button(c, "Projects")
-			ui.Popover(c, projects, &open, ui.PopoverSpec{Width: 200}, func() {
-				panelTable = ui.Table(c, &inner, ui.TableSpec{
+	d := openPage(t, func() {
+		ui.Column().Fill().Children(func() {
+			projects := ui.Button("Projects")
+			ui.Popover(projects, &open, ui.PopoverSpec{Width: 200}, func() {
+				panelTable = ui.Table(&inner, ui.TableSpec{
 					Columns: []components.TableColumn{{}}, Rows: gfx.Item(1).Scope(), Source: &rows,
 				}).FillWidth().Height(150)
 			})
-			pageTable = ui.Table(c, &under, ui.TableSpec{
+			pageTable = ui.Table(&under, ui.TableSpec{
 				Columns: []components.TableColumn{{}}, Rows: gfx.Item(2).Scope(), Source: &rows,
 			}).FillWidth().Height(320)
 		})
@@ -131,15 +131,15 @@ func TestATableInAPopoverTakesTheWheelAndTheTableUnderItDoesNot(t *testing.T) {
 func TestAWheelOverAModalLeavesThePageUnderIt(t *testing.T) {
 	open := true
 	var area ui.Box
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			area = ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+	d := openPage(t, func() {
+		ui.Column().Fill().Children(func() {
+			area = ui.Scroll().Grow(1).FillWidth().Children(func() {
 				for range 40 {
-					ui.Slot(c).Height(30)
+					ui.Slot().Height(30)
 				}
 			})
 		})
-		ui.Modal(c, &open, "Rename", ui.ModalSpec{}, func() { ui.Text(c, "A short body") }, nil)
+		ui.Modal(&open, "Rename", ui.ModalSpec{}, func() { ui.Text("A short body") }, nil)
 	})
 	page := area.ScrollState()
 	r := area.Rect()
@@ -164,12 +164,12 @@ func TestAlertDialogKeepsTheWheelFromTheTableBehindIt(t *testing.T) {
 	var state ui.TableState
 	var table ui.Box
 	open := true
-	d := openPageWith(t, ui.PageConfig{Tree: &tree, View: func(c ui.C) {
-		table = ui.Table(c, &state, ui.TableSpec{
+	d := openPageWith(t, ui.PageConfig{Tree: &tree, View: func() {
+		table = ui.Table(&state, ui.TableSpec{
 			Columns: []components.TableColumn{{}}, Rows: tree.Sub(scope, tree.Name("rows")), Source: &rows,
 		}).Fill()
 		if open {
-			ui.AlertDialog(c, &open, ui.AlertDialogSpec{
+			ui.AlertDialog(&open, ui.AlertDialogSpec{
 				Title: "Discard changes?", Description: "This cannot be undone.",
 				Scope: scope.At(0), ActionID: scope.At(1), CancelID: scope.At(2),
 				ActionLabel: "Discard", CancelLabel: "Cancel",
@@ -211,15 +211,15 @@ func TestDrawerKeepsTheWheelOverItsPanel(t *testing.T) {
 				rows[i] = []string{"row"}
 			}
 			var inside, footer ui.Box
-			d := openPage(t, func(c ui.C) {
-				ui.Table(c, &behind, ui.TableSpec{
+			d := openPage(t, func() {
+				ui.Table(&behind, ui.TableSpec{
 					Columns: []components.TableColumn{{}}, Rows: gfx.Item(1).Scope(), Source: &rows,
 				}).Fill()
-				ui.Drawer(c, &open, "Inspector", ui.DrawerSpec{Size: 240, NonModal: nonModal}, func() {
-					inside = ui.Scroll(c).FillWidth().Height(120).Shrink(0).Children(func() {
-						ui.Slot(c).Height(1000).Shrink(0)
+				ui.Drawer(&open, "Inspector", ui.DrawerSpec{Size: 240, NonModal: nonModal}, func() {
+					inside = ui.Scroll().FillWidth().Height(120).Shrink(0).Children(func() {
+						ui.Slot().Height(1000).Shrink(0)
 					})
-				}, func() { footer = ui.Button(c, "Done") })
+				}, func() { footer = ui.Button("Done") })
 			})
 			if err := d.driver.Advance(time.Second); err != nil {
 				t.Fatal(err)
@@ -273,17 +273,17 @@ func TestDialogKeepsTheWheelFromIndependentRoutesBehindIt(t *testing.T) {
 			for i := range rows {
 				rows[i] = []string{"row"}
 			}
-			declare := func(c ui.C, i int) ui.Box {
+			declare := func(i int) ui.Box {
 				switch kind {
 				case "table":
-					return ui.Table(c, &tables[i], ui.TableSpec{
+					return ui.Table(&tables[i], ui.TableSpec{
 						Columns: []components.TableColumn{{}}, Rows: gfx.Item(i + 1).Scope(), Source: &rows,
 					})
 				case "textarea":
-					return ui.TextArea(c, &fields[i], "Notes", "")
+					return ui.TextArea(&fields[i], "Notes", "")
 				default:
-					return ui.List(c, &lists[i], 60, func(row ui.ListRow) {
-						row.Element.Height(30).Children(func() { ui.Text(row.C, "row") })
+					return ui.List(&lists[i], 60, func(row ui.ListRow) {
+						row.Element.Height(30).Children(func() { ui.Text("row") })
 					})
 				}
 			}
@@ -298,10 +298,10 @@ func TestDialogKeepsTheWheelFromIndependentRoutesBehindIt(t *testing.T) {
 				}
 			}
 			open := true
-			d := openPage(t, func(c ui.C) {
-				boxes[0] = declare(c, 0).Fill()
-				ui.Modal(c, &open, "Details", ui.ModalSpec{}, func() {
-					boxes[1] = declare(c, 1).FillWidth().Height(150).Shrink(0)
+			d := openPage(t, func() {
+				boxes[0] = declare(0).Fill()
+				ui.Modal(&open, "Details", ui.ModalSpec{}, func() {
+					boxes[1] = declare(1).FillWidth().Height(150).Shrink(0)
 				}, nil)
 			})
 			if err := d.driver.Advance(time.Second); err != nil {
@@ -347,16 +347,16 @@ func TestPopoverWheelFallbackBelongsOnlyToScrollAt(t *testing.T) {
 	var area ui.Box
 	var page *ui.Page
 	calls := 0
-	d := openPageWith(t, ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			anchor := ui.Button(c, "Projects")
-			ui.Popover(c, anchor, &open, ui.PopoverSpec{Align: ui.Start}, func() {
+	d := openPageWith(t, ui.PageConfig{View: func() {
+		ui.Column().Fill().Children(func() {
+			anchor := ui.Button("Projects")
+			ui.Popover(anchor, &open, ui.PopoverSpec{Align: ui.Start}, func() {
 				if manual {
-					area = ui.ScrollAt(c, 0)
+					area = ui.ScrollAt(0)
 				} else {
-					area = ui.Scroll(c)
+					area = ui.Scroll()
 				}
-				area.FillWidth().Height(100).Children(func() { ui.Slot(c).Height(1000) })
+				area.FillWidth().Height(100).Children(func() { ui.Slot().Height(1000) })
 			})
 		})
 	}}, app.Config{OnScroll: func(event gfx.ScrollEvent) gfx.EventResult {

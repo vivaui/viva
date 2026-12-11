@@ -2,7 +2,6 @@ package componentdemo
 
 import (
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/inputnumber"
 )
 
@@ -15,17 +14,17 @@ var inputNumberComponent = Component{
 	Examples: []Example{
 		{ID: "default", Title: "带范围的数字", Description: "输入数字后回车或失焦生效，超出范围会被夹回；上下键步进，PageUp/PageDown 十倍。", Snippet: `m.port = inputnumber.New().Min(1).Max(65535)
 // in the page:
-m.port.View(c, "Port", &m.portValue).Width(180)
+m.port.View("Port", &m.portValue).Width(180)
 if m.port.Changed() {
     // m.portValue holds the new number
 }`, PageSnippet: `m.port = inputnumber.New().Min(1).Max(65535)
 // in the page:
-m.port.View(c, "Port", &m.portValue).Width(180)
+m.port.View("Port", &m.portValue).Width(180)
 if m.port.Changed() {
     // m.portValue holds the new number
 }`, PageSnippetZh: `m.port = inputnumber.New().Min(1).Max(65535)
 // 在页面中：
-m.port.View(c, "Port", &m.portValue).Width(180)
+m.port.View("Port", &m.portValue).Width(180)
 if m.port.Changed() {
     // m.portValue 已经是新的数字
 }`},
@@ -80,12 +79,12 @@ func (state *State) paintInputNumber(canvas *gfx.Canvas, theme gfx.Theme, size g
 		demo.port.Field().Bind(state.editor)
 		demo.opacity.Field().Bind(state.editor)
 	}
-	state.drawPage(canvas, theme, size, 320, state.Text("Input Number · 数字输入", "Input Number"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 320, state.Text("Input Number · 数字输入", "Input Number"), func() {
 		if state.exampleID == "decimals" {
-			demo.opacity.View(c, state.Text("不透明度", "Opacity"), &demo.b).Width(200)
-			demo.total.View(c, state.Text("总数", "Total"), &demo.c).Width(200)
+			demo.opacity.View(state.Text("不透明度", "Opacity"), &demo.b).Width(200)
+			demo.total.View(state.Text("总数", "Total"), &demo.c).Width(200)
 			return
 		}
-		demo.port.View(c, state.Text("端口", "Port"), &demo.a).Width(200)
+		demo.port.View(state.Text("端口", "Port"), &demo.a).Width(200)
 	})
 }

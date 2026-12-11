@@ -8,15 +8,16 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/typography"
 )
 
 func open(t *testing.T, tx *typography.Text, value string, spec typography.Spec) *headless.Session {
 	t.Helper()
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() { tx.View(c, value, spec).FillWidth() })
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Pad(16).Children(func() { tx.View(value, spec).FillWidth() })
 	}})
-	session, err := headless.Open(ui.Configure(page, app.Config{Title: "Text", Width: 420, Height: 360}), nil, headless.Options{Scale: 1})
+	session, err := headless.Open(desktop.Configure(page, app.Config{Title: "Text", Width: 420, Height: 360}), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,15 +72,15 @@ func TestCopyPutsTheWholeTextOnTheClipboard(t *testing.T) {
 	tx := typography.New()
 	copied := 0
 	spec := typography.Spec{Rows: 2, Copyable: true}
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			tx.View(c, long, spec).FillWidth()
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Pad(16).Children(func() {
+			tx.View(long, spec).FillWidth()
 			if tx.Copied() {
 				copied++
 			}
 		})
 	}})
-	session, err := headless.Open(ui.Configure(page, app.Config{Title: "Text", Width: 420, Height: 360}), nil, headless.Options{Scale: 1})
+	session, err := headless.Open(desktop.Configure(page, app.Config{Title: "Text", Width: 420, Height: 360}), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

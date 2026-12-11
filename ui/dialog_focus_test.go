@@ -12,13 +12,13 @@ import (
 // control that opened it as it closes.
 func TestADialogTakesTheKeyboardOnItsFirstControl(t *testing.T) {
 	open := false
-	d := openPage(t, func(c ui.C) {
-		if ui.Button(c, "Open dialog").Clicked() {
+	d := openPage(t, func() {
+		if ui.Button("Open dialog").Clicked() {
 			open = true
 		}
 		if open {
-			dialog := ui.Dialog(c, ui.DialogSpec{Title: "Rename", Scope: gfx.Item(900), DismissID: gfx.Item(901), CloseID: gfx.Item(902)})
-			dialog.Body(func() { ui.Button(c, "First") })
+			dialog := ui.Dialog(ui.DialogSpec{Title: "Rename", Scope: gfx.Item(900), DismissID: gfx.Item(901), CloseID: gfx.Item(902)})
+			dialog.Body(func() { ui.Button("First") })
 			if dialog.Dismissed() {
 				open = false
 			}

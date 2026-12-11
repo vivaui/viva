@@ -121,7 +121,7 @@ func BeginTabs(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, options []T
 // index: selected is the number of the active tab, or -1. Paint reports the tab
 // that was clicked:
 //
-//	if index, ok := components.BeginTabList(c, theme, bounds, tabs, labels, current).Paint().Clicked(); ok {
+//	if index, ok := components.BeginTabList(theme, bounds, tabs, labels, current).Paint().Clicked(); ok {
 //		current = index
 //	}
 func BeginTabList(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, list gfx.Scope, labels []string, selected int) Tabs {

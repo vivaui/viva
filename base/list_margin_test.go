@@ -17,10 +17,10 @@ func TestListReachesItsLastRowWhenEveryRowSetsAMargin(t *testing.T) {
 	canvas := testCanvas()
 	var list ListState
 	var last Box
-	draw := func(c C) {
+	draw := func() {
 		last = Box{}
-		Column(c).Fill().Children(func() {
-			List(c, &list, rows, func(row ListRow) {
+		Column().Fill().Children(func() {
+			List(&list, rows, func(row ListRow) {
 				box := row.Element.Height(rowHeight).MarginBottom(rowGap)
 				if row.Index == rows-1 {
 					last = box

@@ -125,8 +125,9 @@ func commands() []command {
 		{name: "vet", usage: "vet [-C dir] [packages]",
 			summary: "Find the mistakes in a page that compile but do the wrong thing.",
 			detail: "Reports a Button with the same label in every row of a loop whose rows have no Key (a click can move\n" +
-				"to the wrong row), a ui.C, Box or Frame kept past the paint it belongs to or given to a goroutine, and a\n" +
-				"ui.Memo whose value does not cover a field its function reads. Run it with go vet; a line, or the line\n" +
+				"to the wrong row), a Box or Frame kept past the paint it belongs to or given to a goroutine, and a\n" +
+				"ui.Memo whose value does not cover a field its function reads, and a Delivery.Post whose result is thrown\n" +
+				"away. Run it with go vet; a line, or the line\n" +
 				"above it, with \"viva:ignore <check>\" silences one. The exit status is non-zero when it finds something.\n" +
 				"Packages default to ./...",
 			run: func(arguments []string, output, errorOutput io.Writer) error {
@@ -134,7 +135,7 @@ func commands() []command {
 			}},
 		{name: "form", usage: "form [-C dir] [-type T,...]",
 			summary: "Write a Form method declaring a control for each field of a struct tagged form.",
-			detail: "Writes viva_form.go in the package's directory: func (v *T) Form(c ui.C) ui.Box, a column with a\n" +
+			detail: "Writes viva_form.go in the package's directory: func (v *T) Form() ui.Box, a column with a\n" +
 				"Switch for a bool (form:\"Label,checkbox\" for a Checkbox), a TextField for a ui.Field (placeholder:\"...\"),\n" +
 				"a Slider for a ui.SliderState, and a Choice for a field with choices:\"options\" or choices:\"options,nameFunc\"\n" +
 				"naming a package-level slice and a func(T) string (form:\"Label,select\" for a Select). Fields without a form\n" +

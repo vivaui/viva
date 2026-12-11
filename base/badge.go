@@ -6,8 +6,8 @@ package base
 // identity with Hit, which makes a click on it report that identity (a removable
 // tag's remove button, a link).
 //
-//	ui.Badge(c, "beta").Secondary()
-//	ui.Badge(c, tag+" ×").Secondary().Hit(tagID, tag)
+//	ui.Badge("beta").Secondary()
+//	ui.Badge(tag+" ×").Secondary().Hit(tagID, tag)
 func (f *Frame) Badge(Label string) Box {
 	b := f.Box(kindBadge)
 	n := &f.Nodes[b.i]
@@ -20,7 +20,9 @@ func (f *Frame) Badge(Label string) Box {
 }
 
 // Badge adds a badge to a page.
-func Badge(c C, Label string) Box {
+func Badge(Label string) Box {
+	c := current()
+
 	if c == nil || c.page == nil || c.f == nil {
 		panic("ui: Badge is for a page")
 	}

@@ -16,9 +16,9 @@ func tabsLabel(index int) string { return [...]string{"General", "Keys", "Advanc
 // The calls a page makes on a Tabs strip reach the strip and its labels.
 func TestTabsPagePropertiesReachTheStrip(t *testing.T) {
 	current, ink, fill := 1, gfx.Color{Red: 1, Alpha: 1}, gfx.Color{Blue: 1, Alpha: 1}
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(20).Children(func() {
-			ui.Tabs(c, &current, tabsChoices, tabsLabel).FontSize(18).Weight(gfx.WeightBold).
+	d := openPage(t, func() {
+		ui.Column().Pad(20).Children(func() {
+			ui.Tabs(&current, tabsChoices, tabsLabel).FontSize(18).Weight(gfx.WeightBold).
 				Color(ink).Pad(7).Radius(4).Background(fill).Height(44)
 		})
 	})
@@ -80,8 +80,8 @@ func TestPageStylesDressTabs(t *testing.T) {
 		return style.ButtonLook{Background: fill, Filled: true, Radius: 8}
 	}}
 	d := openPageWith(t, ui.PageConfig{
-		View: func(c ui.C) {
-			ui.Column(c).Pad(20).Children(func() { ui.Tabs(c, &current, tabsChoices, tabsLabel) })
+		View: func() {
+			ui.Column().Pad(20).Children(func() { ui.Tabs(&current, tabsChoices, tabsLabel) })
 		},
 		Styles: styles,
 	}, app.Config{})
@@ -122,11 +122,11 @@ func BenchmarkPageTabs(b *testing.B) {
 
 // denseTabs is a page of tab strips: the default and line variants, horizontal
 // and vertical, at the sizes a settings page uses.
-func denseTabs(c ui.C) {
-	ui.Column(c).Fill().Pad(12).Gap(8).Children(func() {
+func denseTabs() {
+	ui.Column().Fill().Pad(12).Gap(8).Children(func() {
 		for row := 0; row < 12; row++ {
-			ui.Row(c).FillWidth().Gap(8).Children(func() {
-				tabs := ui.Tabs(c, &tabsState, tabsChoices, tabsLabel)
+			ui.Row().FillWidth().Gap(8).Children(func() {
+				tabs := ui.Tabs(&tabsState, tabsChoices, tabsLabel)
 				switch row % 4 {
 				case 1:
 					tabs.Line()

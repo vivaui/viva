@@ -8,8 +8,8 @@ import (
 
 func TestKbdLaysKeycapsSideBySide(t *testing.T) {
 	var group ui.Box
-	openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(8).Children(func() { group = ui.Kbd(c, "⌘", "W") })
+	openPage(t, func() {
+		ui.Column().Pad(8).Children(func() { group = ui.Kbd("⌘", "W") })
 	})
 	r := group.Rect()
 	if r.Width <= 2*20 || r.Height < 12 {

@@ -11,7 +11,7 @@
 //			Active(m.section == "components").
 //		Separator().
 //		Account(m.accountID, "Skyler").Icon("S")
-//	sidebar.View(c, "Application navigation", &m.nav).Width(240).FillHeight()
+//	sidebar.View("Application navigation", &m.nav).Width(240).FillHeight()
 //
 // The caller owns the selection, the collapsed/open state and the callbacks.
 // Active marks the current destination, Collapsed asks for the icon-only rail,
@@ -283,21 +283,18 @@ func (s *State) SubDisabled(disabled bool) *State {
 	return s
 }
 
-// View declares the sidebar at c. label names it for assistive technology. Give
-// it a width and height; the component fills the box.
-//
-// Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, sidebar *State) ui.Box {
+// View declares the sidebar. label names it for assistive technology. Give it
+// a width and height; the component fills the box.
+func View(label string, sidebar *State) ui.Box {
 	if sidebar == nil {
 		panic("sidebar: View needs its State")
 	}
 	sidebar.prepare()
-	return ui.Control(c, label, &sidebar.handlers).Draw(sidebar.drawFn)
+	return ui.Control(label, &sidebar.handlers).Draw(sidebar.drawFn)
 }
 
-// View declares the sidebar at c, for a page that keeps the State in its
-// model.
-func (s *State) View(c ui.C, label string) ui.Box { return View(c, label, s) }
+// View declares the sidebar, for a page that keeps the State in its model.
+func (s *State) View(label string) ui.Box { return View(label, s) }
 
 // Selected is the identity clicked in the paint just made, or zero. It is not
 // retained across paints: read it after View, where the click is handled.

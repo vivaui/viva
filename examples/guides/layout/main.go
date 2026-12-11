@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 type model struct {
@@ -13,20 +14,20 @@ type model struct {
 	notes bool
 }
 
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(24).Gap(12).Children(func() {
-		ui.Text(c, "Deploy settings").FontSize(18).Bold()
-		ui.Text(c, "Where the build goes when it passes.").Muted()
-		ui.Divider(c)
-		ui.Row(c).Items(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "Notify the team")
-			ui.Spacer(c)
-			ui.Switch(c, &m.notes, "Notify the team")
+func (m *model) page() {
+	ui.Column().Fill().Pad(24).Gap(12).Children(func() {
+		ui.Text("Deploy settings").FontSize(18).Bold()
+		ui.Text("Where the build goes when it passes.").Muted()
+		ui.Divider()
+		ui.Row().Items(ui.Center).Gap(8).Children(func() {
+			ui.Text("Notify the team")
+			ui.Spacer()
+			ui.Switch(&m.notes, "Notify the team")
 		})
-		ui.Spacer(c)
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			ui.Button(c, "Cancel").Outline()
-			if ui.Button(c, "Save").Clicked() {
+		ui.Spacer()
+		ui.Row().Gap(8).Justify(ui.End).Children(func() {
+			ui.Button("Cancel").Outline()
+			if ui.Button("Save").Clicked() {
 				m.saved = true
 			}
 		})
@@ -36,7 +37,7 @@ func (m *model) page(c ui.C) {
 func newConfig(m *model) app.Config {
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: m.page, Theme: &theme})
-	return ui.Configure(page, app.Config{Title: "Layout", Width: 420, Height: 220})
+	return desktop.Configure(page, app.Config{Title: "Layout", Width: 420, Height: 220})
 }
 
 func main() {

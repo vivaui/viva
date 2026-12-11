@@ -31,7 +31,9 @@ type PaginationDecl struct {
 }
 
 // Pagination adds a row of page items to a page.
-func Pagination(c C, Items []PaginationItem) Box {
+func Pagination(Items []PaginationItem) Box {
+	c := current()
+
 	if c == nil || c.page == nil || c.f == nil {
 		panic("ui: Pagination is for a page")
 	}
@@ -50,7 +52,7 @@ func (f *Frame) PaginationItems(n *Node) []style.PaginationItem {
 // application's identity. Chosen reports the item a paint is delivering a click
 // on. Keep the items in the model, as a page number row is kept:
 //
-//	ui.Pagination(c, []ui.PaginationItem{
+//	ui.Pagination([]ui.PaginationItem{
 //		{ID: prevID, Label: "Previous", Kind: ui.PaginationPrevious, Disabled: m.page == 0},
 //		{Label: strconv.Itoa(m.page + 1), Kind: ui.PaginationPage, Current: true},
 //		{ID: nextID, Label: "Next", Kind: ui.PaginationNext, Disabled: m.page+1 == m.pages},

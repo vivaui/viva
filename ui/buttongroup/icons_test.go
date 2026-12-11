@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/buttongroup"
 )
 
@@ -26,13 +25,13 @@ func newIconGroupModel() *iconGroupModel {
 	return m
 }
 
-func (m *iconGroupModel) view(c ui.C) {
+func (m *iconGroupModel) view() {
 	g := &m.group
 	g.Reset()
 	for i, label := range [...]string{"Source", "Split", "Preview"} {
 		g.Item(m.ids[i], label).Icon(groupIcon).IconOnly().Outline()
 	}
-	g.Selected(m.selected).View(c, "View mode").Size(96, 28)
+	g.Selected(m.selected).View("View mode").Size(96, 28)
 }
 
 // An icon-only group keeps names, tooltips and caller-owned selection, not

@@ -7,6 +7,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // AppKit must start on the process's main thread.
@@ -30,15 +31,15 @@ func run(application *app.Application) error {
 		main.Show()
 	}
 	build := func() app.StatusPreview {
-		page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-			ui.Column(c).Fill().Pad(12).Gap(8).Children(func() {
-				ui.Text(c, fmt.Sprintf("%d unread messages", unread))
-				if ui.Button(c, "Open application").Clicked() {
-					c.Canvas().AfterPaint(show)
+		page := ui.NewPage(ui.PageConfig{View: func() {
+			ui.Column().Fill().Pad(12).Gap(8).Children(func() {
+				ui.Text(fmt.Sprintf("%d unread messages", unread))
+				if ui.Button("Open application").Clicked() {
+					ui.Canvas().AfterPaint(show)
 				}
 			})
 		}})
-		config := ui.Configure(page, app.Config{
+		config := desktop.Configure(page, app.Config{
 			Title: "Unread messages", Width: 240, Height: 96, Invalidator: &previewWake,
 			OnClosed: func() { preview = nil },
 		})
@@ -52,11 +53,11 @@ func run(application *app.Application) error {
 		}}
 	}
 	var err error
-	main, err = ui.OpenWindow(application, app.Config{Title: "Status preview", Width: 400, Height: 180, Invalidator: &wake}, ui.PageConfig{
-		View: func(c ui.C) {
-			ui.Column(c).Fill().Pad(24).Gap(12).Children(func() {
-				ui.Text(c, fmt.Sprintf("%d unread messages", unread))
-				if ui.Button(c, "Add a message").Clicked() {
+	main, err = desktop.OpenWindow(application, app.Config{Title: "Status preview", Width: 400, Height: 180, Invalidator: &wake}, ui.PageConfig{
+		View: func() {
+			ui.Column().Fill().Pad(24).Gap(12).Children(func() {
+				ui.Text(fmt.Sprintf("%d unread messages", unread))
+				if ui.Button("Add a message").Clicked() {
 					unread++
 					previewWake.Invalidate()
 					if tray != nil {

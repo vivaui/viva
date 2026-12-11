@@ -5,7 +5,7 @@
 //
 //	m.path = breadcrumb.New()
 //	// in the page:
-//	m.path.View(c, "Location", breadcrumb.Spec{Items: m.places, Max: 4})
+//	m.path.View("Location", breadcrumb.Spec{Items: m.places, Max: 4})
 //	if i, ok := m.path.Clicked(); ok {
 //		m.goTo(i)
 //	}
@@ -58,6 +58,12 @@ type Spec struct {
 type Breadcrumb struct {
 	open    bool
 	clicked int // 1 + the item chosen in the paint being declared, or 0
+	// hidden are the places behind the ellipsis, and hiddenFrom the place of
+	// the first of them: what the menu lists. menuFn is the menu's function,
+	// which the Menu keeps for a later paint; it reads them when it runs.
+	hidden     []Item
+	hiddenFrom int
+	menuFn     func(*ui.MenuItems)
 }
 
 // New returns a breadcrumb.
@@ -67,14 +73,14 @@ func New() *Breadcrumb { return &Breadcrumb{} }
 // the path or from the menu behind the ellipsis.
 func (b *Breadcrumb) Clicked() (int, bool) { return b.clicked - 1, b.clicked > 0 }
 
-// View declares the path at c. label names it for assistive technology. The path
-// is one line high. Declare the view on its own, not inside a Memo.
-func (b *Breadcrumb) View(c ui.C, label string, spec Spec) ui.Box {
+// View declares the path. label names it for assistive technology. The path is
+// one line high.
+func (b *Breadcrumb) View(label string, spec Spec) ui.Box {
 	if b == nil {
 		panic("breadcrumb: View needs its Breadcrumb")
 	}
 	b.clicked = 0
-	theme := c.Theme()
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
 	separator := spec.Separator
 	if separator == "" {
@@ -90,19 +96,20 @@ func (b *Breadcrumb) View(c ui.C, label string, spec Spec) ui.Box {
 	if spec.Max >= 3 && len(spec.Items) > spec.Max {
 		hideFrom, hideTo = 1, len(spec.Items)-(spec.Max-1)
 	}
-	root := ui.Row(c).Items(ui.Center).Gap(metrics.GapItem * 0.5)
-	root = root.HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+	root := ui.Row().Items(ui.Center).Gap(metrics.GapItem * 0.5)
+	root = root.HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	root.Children(func() {
 		for i := range spec.Items {
 			if i >= hideFrom && i < hideTo {
 				if i == hideFrom {
-					b.ellipsis(c, spec, hideFrom, hideTo, more)
-					ui.Text(c, separator).Muted().Shrink(0)
+					b.ellipsis(spec, hideFrom, hideTo, more)
+					ui.Text(separator).Muted().Shrink(0)
 				}
 				continue
 			}
 			item := spec.Items[i]
-			text := ui.Text(c.KeyInt(i), item.Label).Shrink(0)
+			ui.KeyInt(i)
+			text := ui.Text(item.Label).Shrink(0)
 			switch {
 			case i == last:
 				text.Weight(gfx.WeightMedium)
@@ -110,14 +117,14 @@ func (b *Breadcrumb) View(c ui.C, label string, spec Spec) ui.Box {
 				text.Muted().Opacity(0.5)
 			default:
 				text.Muted()
-				text.HitWith(ui.ID(c), item.Label, gfx.HitOptions{Role: gfx.RoleLink})
+				text.HitWith(ui.ID(), item.Label, gfx.HitOptions{Role: gfx.RoleLink})
 				text.Hover(ui.Look{}.Color(theme.Foreground))
 				if text.Clicked() {
 					b.clicked = i + 1
 				}
 			}
 			if i != last {
-				ui.Text(c, separator).Muted().Shrink(0)
+				ui.Text(separator).Muted().Shrink(0)
 			}
 		}
 	})
@@ -125,20 +132,24 @@ func (b *Breadcrumb) View(c ui.C, label string, spec Spec) ui.Box {
 }
 
 // ellipsis declares the button for the hidden places and the menu that lists them.
-func (b *Breadcrumb) ellipsis(c ui.C, spec Spec, from, to int, label string) {
-	trigger := ui.Button(c, label).Icon(dotsIcon).IconOnly().Ghost().Shrink(0)
+func (b *Breadcrumb) ellipsis(spec Spec, from, to int, label string) {
+	trigger := ui.Button(label).Icon(dotsIcon).IconOnly().Ghost().Shrink(0)
 	if trigger.Clicked() {
 		b.open = !b.open
 	}
-	ui.Menu(c, trigger, &b.open, func(menu *ui.MenuItems) {
-		for i := from; i < to; i++ {
-			item := menu.Item(spec.Items[i].Label)
-			if spec.Items[i].Disabled {
-				item.Disabled(true)
-			}
-			if item.Clicked() {
-				b.clicked = i + 1
+	b.hidden, b.hiddenFrom = spec.Items[from:to], from
+	if b.menuFn == nil {
+		b.menuFn = func(menu *ui.MenuItems) {
+			for i, hidden := range b.hidden {
+				item := menu.Item(hidden.Label)
+				if hidden.Disabled {
+					item.Disabled(true)
+				}
+				if item.Clicked() {
+					b.clicked = b.hiddenFrom + i + 1
+				}
 			}
 		}
-	})
+	}
+	ui.Menu(trigger, &b.open, b.menuFn)
 }

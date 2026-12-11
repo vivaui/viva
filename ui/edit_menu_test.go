@@ -32,7 +32,7 @@ func (d *pageDriver) menuItem(Label string) (gfx.Hit, bool) {
 
 // openCanvasMenus is openPage for a page that keeps its text menus its own, drawn
 // in the window: the platform's is shown otherwise.
-func openCanvasMenus(t *testing.T, View func(ui.C)) *pageDriver {
+func openCanvasMenus(t *testing.T, View func()) *pageDriver {
 	t.Helper()
 	return openPageWith(t, ui.PageConfig{View: View, CanvasMenus: true}, app.Config{})
 }
@@ -44,10 +44,10 @@ func TestTextFieldEditMenu(t *testing.T) {
 	var name, other ui.Field
 	editor := text.NewEditor("hello world")
 	name.Bind(editor)
-	d := openCanvasMenus(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.TextField(c, &name, "Name", "")
-			ui.TextField(c, &other, "Other", "")
+	d := openCanvasMenus(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.TextField(&name, "Name", "")
+			ui.TextField(&other, "Other", "")
 		})
 	})
 	d.click("Other")
@@ -93,8 +93,8 @@ func TestTextFieldEditMenu(t *testing.T) {
 // A TextArea keeps the lines it pastes.
 func TestTextAreaEditMenuKeepsLines(t *testing.T) {
 	var notes ui.Field
-	d := openCanvasMenus(t, func(c ui.C) {
-		ui.TextArea(c, &notes, "Notes", "").Height(120)
+	d := openCanvasMenus(t, func() {
+		ui.TextArea(&notes, "Notes", "").Height(120)
 	})
 	d.driver.SetClipboard("one\ntwo")
 	d.secondaryClick("Notes")
@@ -110,10 +110,10 @@ func TestEditMenuHonoursSecretAndReadOnly(t *testing.T) {
 	password.Secure = true
 	password.SetText("hunter2")
 	token.SetText("abc")
-	d := openCanvasMenus(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.TextField(c, &password, "Password", "")
-			ui.TextField(c, &token, "Token", "").ReadOnly(true)
+	d := openCanvasMenus(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.TextField(&password, "Password", "")
+			ui.TextField(&token, "Token", "").ReadOnly(true)
 		})
 	})
 	d.secondaryClick("Password")
@@ -149,11 +149,11 @@ func TestEditMenuLabelsAndOptOut(t *testing.T) {
 	var plain, own ui.Field
 	d := openPageWith(t, ui.PageConfig{
 		EditMenu: &ui.EditMenuLabels{Paste: "粘贴"}, CanvasMenus: true,
-		View: func(c ui.C) {
-			ui.Column(c).Pad(16).Gap(8).Children(func() {
-				ui.TextField(c, &plain, "Plain", "")
-				box := ui.TextField(c, &own, "Own", "", ui.WithoutEditMenu())
-				ui.ContextMenu(c, box, func(menu *ui.MenuItems) { menu.Item("Mine") })
+		View: func() {
+			ui.Column().Pad(16).Gap(8).Children(func() {
+				ui.TextField(&plain, "Plain", "")
+				box := ui.TextField(&own, "Own", "", ui.WithoutEditMenu())
+				ui.ContextMenu(box, func(menu *ui.MenuItems) { menu.Item("Mine") })
 			})
 		},
 	}, app.Config{})
@@ -177,9 +177,9 @@ func TestEditMenuLabelsAndOptOut(t *testing.T) {
 // A field in a Dialog has its menu over the dialog, where it can be reached.
 func TestEditMenuOverADialog(t *testing.T) {
 	var name ui.Field
-	d := openCanvasMenus(t, func(c ui.C) {
-		dialog := ui.Dialog(c, ui.DialogSpec{Title: "Host", Scope: gfx.Item(900), DismissID: gfx.Item(901), CloseID: gfx.Item(902)})
-		dialog.Body(func() { ui.TextField(c, &name, "Name", "") })
+	d := openCanvasMenus(t, func() {
+		dialog := ui.Dialog(ui.DialogSpec{Title: "Host", Scope: gfx.Item(900), DismissID: gfx.Item(901), CloseID: gfx.Item(902)})
+		dialog.Body(func() { ui.TextField(&name, "Name", "") })
 	})
 	d.driver.SetClipboard("db1")
 	d.secondaryClick("Name")
@@ -198,13 +198,13 @@ type denseFields struct {
 	plain  bool
 }
 
-func (m *denseFields) page(c ui.C) {
-	ui.Column(c).Fill().Pad(12).Gap(6).Children(func() {
+func (m *denseFields) page() {
+	ui.Column().Fill().Pad(12).Gap(6).Children(func() {
 		for i := range m.fields {
 			if m.plain {
-				ui.TextField(c, &m.fields[i], "Field", "", ui.WithID(gfx.Item(100+i)), ui.WithoutEditMenu())
+				ui.TextField(&m.fields[i], "Field", "", ui.WithID(gfx.Item(100+i)), ui.WithoutEditMenu())
 			} else {
-				ui.TextField(c, &m.fields[i], "Field", "", ui.WithID(gfx.Item(100+i)))
+				ui.TextField(&m.fields[i], "Field", "", ui.WithID(gfx.Item(100+i)))
 			}
 		}
 	})
@@ -232,11 +232,11 @@ func BenchmarkPageTextFieldsEditMenu(b *testing.B) {
 func TestEditMenuTakesTheKeyboardInADialog(t *testing.T) {
 	var name ui.Field
 	name.SetText("abc")
-	d := openCanvasMenus(t, func(c ui.C) {
-		dialog := ui.Dialog(c, ui.DialogSpec{Title: "Host", Scope: gfx.Item(900), DismissID: gfx.Item(901), CloseID: gfx.Item(902)})
+	d := openCanvasMenus(t, func() {
+		dialog := ui.Dialog(ui.DialogSpec{Title: "Host", Scope: gfx.Item(900), DismissID: gfx.Item(901), CloseID: gfx.Item(902)})
 		dialog.Body(func() {
-			ui.Button(c, "First")
-			ui.TextField(c, &name, "Name", "")
+			ui.Button("First")
+			ui.TextField(&name, "Name", "")
 		})
 	})
 	if d.Focused() == "Name" {
@@ -255,11 +255,11 @@ func TestEditMenuTakesTheKeyboardInADialog(t *testing.T) {
 func TestTextFieldMenuIsTheSystemsByDefault(t *testing.T) {
 	var name, own ui.Field
 	words := &ui.EditMenuLabels{Paste: "粘贴"}
-	d := openPageWith(t, ui.PageConfig{EditMenu: words, View: func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.TextField(c, &name, "Name", "")
-			box := ui.TextField(c, &own, "Own", "", ui.WithoutEditMenu())
-			ui.ContextMenu(c, box, func(menu *ui.MenuItems) { menu.Item("Mine") })
+	d := openPageWith(t, ui.PageConfig{EditMenu: words, View: func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.TextField(&name, "Name", "")
+			box := ui.TextField(&own, "Own", "", ui.WithoutEditMenu())
+			ui.ContextMenu(box, func(menu *ui.MenuItems) { menu.Item("Mine") })
 		})
 	}}, app.Config{})
 	d.secondaryClick("Name")
@@ -301,7 +301,7 @@ func TestTextFieldMenuIsTheSystemsByDefault(t *testing.T) {
 func TestReadOnlyFieldKeepsThePagesMenuBesideTheSystems(t *testing.T) {
 	var token ui.Field
 	token.SetText("abc")
-	d := openPage(t, func(c ui.C) { ui.TextField(c, &token, "Token", "").ReadOnly(true) })
+	d := openPage(t, func() { ui.TextField(&token, "Token", "").ReadOnly(true) })
 	d.secondaryClick("Token")
 	if d.driver.TextMenu() != nil {
 		t.Fatal("the system's menu opened for a field it has no editor for")

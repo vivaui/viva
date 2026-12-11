@@ -2,13 +2,13 @@
 // table or a page shows when there is nothing in it, with the next step to take.
 // A page declares it with a Spec and, optionally, the actions under the words:
 //
-//	empty.View(c, empty.Spec{
+//	empty.View(empty.Spec{
 //		Icon:        m.folderIcon,
 //		Boxed:       true,
 //		Title:       "No projects yet",
 //		Description: "Create a project to get started.",
 //	}, func() {
-//		ui.Button(c, "Create project")
+//		ui.Button("Create project")
 //	}).Fill()
 //
 // The media is the icon, bare or Boxed in a muted rounded square; the title is
@@ -41,31 +41,31 @@ type Spec struct {
 	Title, Description string
 }
 
-// View declares the empty state at c, with actions, when not nil, declaring what
-// the user can do under the words. Declare the view on its own, not inside a Memo.
-func View(c ui.C, spec Spec, actions func()) ui.Box {
-	theme := c.Theme()
+// View declares the empty state, with actions, when not nil, declaring what
+// the user can do under the words.
+func View(spec Spec, actions func()) ui.Box {
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
-	root := ui.Column(c).Center().Gap(metrics.GapItem).Pad(metrics.PadSurface * 2)
+	root := ui.Column().Center().Gap(metrics.GapItem).Pad(metrics.PadSurface * 2)
 	root.Children(func() {
 		if spec.Icon.ViewBox > 0 {
 			if spec.Boxed {
 				side := metrics.ControlHeight + metrics.GapItem
-				ui.Column(c).Size(side, side).Center().Radius(metrics.RadiusSurface).Background(theme.Muted).Children(func() {
-					ui.Icon(c, spec.Icon).Size(24, 24)
+				ui.Column().Size(side, side).Center().Radius(metrics.RadiusSurface).Background(theme.Muted).Children(func() {
+					ui.Icon(spec.Icon).Size(24, 24)
 				})
 			} else {
-				ui.Icon(c, spec.Icon).Size(32, 32).Muted()
+				ui.Icon(spec.Icon).Size(32, 32).Muted()
 			}
 		}
 		if spec.Title != "" {
-			ui.Text(c, spec.Title).FontSize(metrics.FontSizeM + 5).Weight(gfx.WeightMedium).TextCenter().MaxWidth(maxWidth)
+			ui.Text(spec.Title).FontSize(metrics.FontSizeM + 5).Weight(gfx.WeightMedium).TextCenter().MaxWidth(maxWidth)
 		}
 		if spec.Description != "" {
-			ui.Wrap(c, spec.Description).Muted().TextCenter().MaxWidth(maxWidth)
+			ui.Wrap(spec.Description).Muted().TextCenter().MaxWidth(maxWidth)
 		}
 		if actions != nil {
-			ui.Row(c).Gap(metrics.GapItem).MarginSides(metrics.GapItem, 0, 0, 0).Items(ui.Center).Children(actions)
+			ui.Row().Gap(metrics.GapItem).MarginSides(metrics.GapItem, 0, 0, 0).Items(ui.Center).Children(actions)
 		}
 	})
 	return root

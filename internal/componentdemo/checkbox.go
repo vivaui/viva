@@ -9,39 +9,39 @@ var checkboxComponent = Component{
 	ID: "checkbox", Title: "Checkbox", Category: "Forms", Summary: "由调用方保存选择的复选框。",
 	paint: (*State).paintCheckbox,
 	Examples: []Example{
-		{ID: "default", Title: "接受条款", Description: "点击切换勾选；语义状态与可见反馈同步。", Snippet: `ui.Row(c).Gap(12).Items(ui.Center).Children(func() {
-    ui.Checkbox(c, &accepted, "").Hit(terms, "Accept terms of use")
-    ui.Text(c, "Accept terms of use").FontSize(theme.Metrics.FontSizeM)
-})`, PageSnippet: `ui.Checkbox(c, &m.accepted, "Accept terms of use")`, PageSnippetZh: `ui.Checkbox(c, &m.accepted, "接受使用条款")`},
+		{ID: "default", Title: "接受条款", Description: "点击切换勾选；语义状态与可见反馈同步。", Snippet: `ui.Row().Gap(12).Items(ui.Center).Children(func() {
+    ui.Checkbox(&accepted, "").Hit(terms, "Accept terms of use")
+    ui.Text("Accept terms of use").FontSize(theme.Metrics.FontSizeM)
+})`, PageSnippet: `ui.Checkbox(&m.accepted, "Accept terms of use")`, PageSnippetZh: `ui.Checkbox(&m.accepted, "接受使用条款")`},
 		{ID: "selection", Title: "多项选择", Description: "三项桌面偏好独立选择，不模拟生产 API 尚未提供的混合态。", Snippet: `boxes := tree.Sub(page, tree.Name("box"))
 for index, label := range [...]string{"Show line numbers", "Format on save", "Restore last window"} {
     checked := selected&(1<<index) != 0
-    ui.Row(c).Gap(12).Items(ui.Center).Children(func() {
-        if ui.Checkbox(c, &checked, "").Hit(boxes.At(index), label).Clicked() {
+    ui.Row().Gap(12).Items(ui.Center).Children(func() {
+        if ui.Checkbox(&checked, "").Hit(boxes.At(index), label).Clicked() {
             selected ^= 1 << index
         }
-        ui.Text(c, label).FontSize(theme.Metrics.FontSizeM)
+        ui.Text(label).FontSize(theme.Metrics.FontSizeM)
     })
 }`, PageSnippet: `labels := [...]string{"Show line numbers", "Format on save", "Restore last window"}
 for index := range labels {
-    ui.Checkbox(c, &m.preferences[index], labels[index])
+    ui.Checkbox(&m.preferences[index], labels[index])
 }`, PageSnippetZh: `labels := [...]string{"显示行号", "保存时格式化", "恢复上次窗口"}
 for index := range labels {
-    ui.Checkbox(c, &m.preferences[index], labels[index])
+    ui.Checkbox(&m.preferences[index], labels[index])
 }`},
 		{ID: "states", Title: "校验与禁用", Description: "必选项未选时显示校验状态，另有两个禁用样本。", Snippet: `required := false
 off, on := false, true
-ui.Checkbox(c, &required, "Required: accept terms of use").Invalid(!required)
-ui.Checkbox(c, &off, "Disabled · Unchecked").Disabled(true)
-ui.Checkbox(c, &on, "Disabled · Checked").Disabled(true)`, PageSnippet: `m.required = false
+ui.Checkbox(&required, "Required: accept terms of use").Invalid(!required)
+ui.Checkbox(&off, "Disabled · Unchecked").Disabled(true)
+ui.Checkbox(&on, "Disabled · Checked").Disabled(true)`, PageSnippet: `m.required = false
 m.on = true
-ui.Checkbox(c, &m.required, "Required: accept terms of use").Invalid(!m.required)
-ui.Checkbox(c, &m.off, "Disabled · Unchecked").Disabled(true)
-ui.Checkbox(c, &m.on, "Disabled · Checked").Disabled(true)`, PageSnippetZh: `m.required = false
+ui.Checkbox(&m.required, "Required: accept terms of use").Invalid(!m.required)
+ui.Checkbox(&m.off, "Disabled · Unchecked").Disabled(true)
+ui.Checkbox(&m.on, "Disabled · Checked").Disabled(true)`, PageSnippetZh: `m.required = false
 m.on = true
-ui.Checkbox(c, &m.required, "必选：接受使用条款").Invalid(!m.required)
-ui.Checkbox(c, &m.off, "禁用 · 未选择").Disabled(true)
-ui.Checkbox(c, &m.on, "禁用 · 已选择").Disabled(true)`},
+ui.Checkbox(&m.required, "必选：接受使用条款").Invalid(!m.required)
+ui.Checkbox(&m.off, "禁用 · 未选择").Disabled(true)
+ui.Checkbox(&m.on, "禁用 · 已选择").Disabled(true)`},
 	},
 }
 
@@ -75,14 +75,14 @@ func (state *State) paintCheckbox(canvas *gfx.Canvas, theme gfx.Theme, size gfx.
 	if state.exampleID == "default" && state.checkbox.boxes[0] {
 		caption = state.Text("已接受使用条款。", "Terms accepted.")
 	}
-	state.drawPage(canvas, theme, size, 480, state.Text("Checkbox · 显式选择", "Checkbox · Explicit selection"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 480, state.Text("Checkbox · 显式选择", "Checkbox · Explicit selection"), func() {
 		for index, label := range labels {
-			ui.Row(c).Gap(12).Items(ui.Center).Children(func() {
-				ui.Checkbox(c, &state.checkbox.boxes[index], "").Hit(checkboxBox.At(index), label)
-				ui.Text(c, label).FontSize(theme.Metrics.FontSizeM)
+			ui.Row().Gap(12).Items(ui.Center).Children(func() {
+				ui.Checkbox(&state.checkbox.boxes[index], "").Hit(checkboxBox.At(index), label)
+				ui.Text(label).FontSize(theme.Metrics.FontSizeM)
 			})
 		}
-		ui.Text(c, caption).FontSize(theme.Metrics.FontSizeS).Muted()
+		ui.Text(caption).FontSize(theme.Metrics.FontSizeS).Muted()
 	})
 }
 
@@ -94,16 +94,16 @@ func (state *State) paintCheckboxStates(canvas *gfx.Canvas, theme gfx.Theme, siz
 		state.Text("禁用 · 未选择", "Disabled · Unchecked"),
 		state.Text("禁用 · 已选择", "Disabled · Checked"),
 	}
-	state.drawPage(canvas, theme, size, 480, state.Text("Checkbox · 显式选择", "Checkbox · Explicit selection"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 480, state.Text("Checkbox · 显式选择", "Checkbox · Explicit selection"), func() {
 		for index, label := range labels {
 			checked := state.checkbox.selected&(1<<index) != 0
 			disabled := index > 0
 			if disabled {
 				checked = index == 2
 			}
-			ui.Row(c).Gap(12).Items(ui.Center).PadX(12).MarginY(2).Children(func() {
+			ui.Row().Gap(12).Items(ui.Center).PadX(12).MarginY(2).Children(func() {
 				state.checkbox.boxes[index] = checked
-				if ui.Checkbox(c, &state.checkbox.boxes[index], "").
+				if ui.Checkbox(&state.checkbox.boxes[index], "").
 					Hit(checkboxBox.At(index), label).
 					Invalid(index == 0 && !checked).
 					Disabled(disabled).Clicked() {
@@ -113,10 +113,10 @@ func (state *State) paintCheckboxStates(canvas *gfx.Canvas, theme gfx.Theme, siz
 				if disabled {
 					color.Alpha *= 0.50
 				}
-				ui.Text(c, label).FontSize(theme.Metrics.FontSizeM).Color(color)
+				ui.Text(label).FontSize(theme.Metrics.FontSizeM).Color(color)
 			})
 		}
-		ui.Text(c, state.Text("点击方框，或用 Tab / Space 切换。", "Click the box, or press Tab / Space to toggle.")).
+		ui.Text(state.Text("点击方框，或用 Tab / Space 切换。", "Click the box, or press Tab / Space to toggle.")).
 			FontSize(theme.Metrics.FontSizeS).Muted()
 	})
 }

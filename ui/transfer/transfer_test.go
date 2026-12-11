@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/transfer"
 )
 
@@ -17,15 +18,15 @@ var changes int
 func open(t *testing.T, tr *transfer.Transfer, items []transfer.Item) *headless.Session {
 	t.Helper()
 	changes = 0
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			tr.View(c, "Groups", transfer.Spec{Items: items, Titles: [2]string{"Available", "Selected"}}).FillWidth()
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Pad(16).Children(func() {
+			tr.View("Groups", transfer.Spec{Items: items, Titles: [2]string{"Available", "Selected"}}).FillWidth()
 			if tr.Changed() {
 				changes++
 			}
 		})
 	}})
-	session, err := headless.Open(ui.Configure(page, app.Config{Title: "Transfer", Width: 640, Height: 420}), nil, headless.Options{Scale: 1})
+	session, err := headless.Open(desktop.Configure(page, app.Config{Title: "Transfer", Width: 640, Height: 420}), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

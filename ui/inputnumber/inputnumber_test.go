@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/inputnumber"
 )
 
@@ -19,16 +20,16 @@ var changes int
 func open(t *testing.T, n *inputnumber.InputNumber, value *float64) *headless.Session {
 	t.Helper()
 	changes = 0
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			n.View(c, "Port", value).Width(200)
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			n.View("Port", value).Width(200)
 			if n.Changed() {
 				changes++
 			}
-			ui.Button(c, "Elsewhere")
+			ui.Button("Elsewhere")
 		})
 	}})
-	session, err := headless.Open(ui.Configure(page, app.Config{Title: "Number", Width: 360, Height: 200}), nil, headless.Options{Scale: 1})
+	session, err := headless.Open(desktop.Configure(page, app.Config{Title: "Number", Width: 360, Height: 200}), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

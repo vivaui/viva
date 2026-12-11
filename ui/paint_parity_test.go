@@ -126,7 +126,7 @@ func requirePainted(t *testing.T, name string, snapshot paintSnapshot, rects, te
 
 // paintOnPage paints view on a fresh page of the given theme and size and
 // returns the frame's picture.
-func paintOnPage(theme gfx.Theme, viewport gfx.Rect, view func(ui.C)) paintSnapshot {
+func paintOnPage(theme gfx.Theme, viewport gfx.Rect, view func()) paintSnapshot {
 	canvas := benchCanvas()
 	page := ui.NewPage(ui.PageConfig{Theme: &theme, View: view})
 	canvas.Reset()
@@ -139,9 +139,9 @@ func paintOnPage(theme gfx.Theme, viewport gfx.Rect, view func(ui.C)) paintSnaps
 // slotView is a page whose only element is a slot at rect that paints fn. It is
 // how the components path is put on a page: the same page plumbing, theme and
 // text measurer as the control, without the control's declaration.
-func slotView(rect gfx.Rect, paint func(*ui.DrawContext)) func(ui.C) {
-	return func(c ui.C) {
-		ui.Slot(c).Absolute().Left(rect.X).Top(rect.Y).Size(rect.Width, rect.Height).Draw(paint)
+func slotView(rect gfx.Rect, paint func(*ui.DrawContext)) func() {
+	return func() {
+		ui.Slot().Absolute().Left(rect.X).Top(rect.Y).Size(rect.Width, rect.Height).Draw(paint)
 	}
 }
 
@@ -189,9 +189,9 @@ func TestCheckboxPaintParity(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			checked := test.checked
 			var element ui.Box
-			pageView := func(c ui.C) {
-				ui.Column(c).Pad(16).Children(func() {
-					element = ui.Checkbox(c, &checked, test.caption).
+			pageView := func() {
+				ui.Column().Pad(16).Children(func() {
+					element = ui.Checkbox(&checked, test.caption).
 						Mixed(test.mixed).Disabled(test.disabled).Invalid(test.invalid)
 				})
 			}
@@ -250,9 +250,9 @@ func TestSwitchPaintParity(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			on := test.on
 			var element ui.Box
-			pageView := func(c ui.C) {
-				ui.Column(c).Pad(16).Children(func() {
-					element = ui.Switch(c, &on, test.caption)
+			pageView := func() {
+				ui.Column().Pad(16).Children(func() {
+					element = ui.Switch(&on, test.caption)
 					if test.small {
 						element = element.Small()
 					}
@@ -312,9 +312,9 @@ func TestSelectPaintParity(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			value := test.value
 			var element ui.Box
-			pageView := func(c ui.C) {
-				ui.Column(c).Pad(16).Children(func() {
-					element = ui.Select(c, &value, choices, nil).Placeholder("Size").
+			pageView := func() {
+				ui.Column().Pad(16).Children(func() {
+					element = ui.Select(&value, choices, nil).Placeholder("Size").
 						Disabled(test.disabled).Invalid(test.invalid).Width(220)
 				})
 			}
@@ -351,9 +351,9 @@ func TestTablePaintParity(t *testing.T) {
 	var state ui.TableState
 	state.Select(1)
 	var element ui.Box
-	pageView := func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			element = ui.Table(c, &state, ui.TableSpec{
+	pageView := func() {
+		ui.Column().Pad(16).Children(func() {
+			element = ui.Table(&state, ui.TableSpec{
 				Columns: titledColumns(columns, headers, nil),
 				Source:  &rows,
 			}).Width(240)
@@ -394,7 +394,7 @@ func TestToastPaintParity(t *testing.T) {
 	var toaster ui.Toaster
 	toaster.Show("Saved", "The host list was written", ui.ToastSuccess)
 	toaster.ShowAction("Connection lost", "Retrying in 5 seconds", ui.ToastError, "Retry")
-	pageView := func(c ui.C) { ui.Toasts(c, &toaster) }
+	pageView := func() { ui.Toasts(&toaster) }
 	page := paintOnPage(theme, pageViewport, pageView)
 	requirePainted(t, "toasts", page, 1, 2) // two titles, at least
 
@@ -425,8 +425,8 @@ func TestDrawerPaintParity(t *testing.T) {
 	theme := gfx.LightTheme()
 	const size = 300
 	open := true
-	pageView := func(c ui.C) {
-		ui.Drawer(c, &open, "Host details", ui.DrawerSpec{
+	pageView := func() {
+		ui.Drawer(&open, "Host details", ui.DrawerSpec{
 			Description: "The selected host and its services", Side: ui.DrawerRight, Size: size,
 		}, nil, nil)
 	}

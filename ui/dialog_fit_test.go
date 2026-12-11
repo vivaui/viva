@@ -31,20 +31,20 @@ func TestDialogWithoutAHeightFitsItsDescriptionAndBody(t *testing.T) {
 		t.Run(tc.Name, func(t *testing.T) {
 			var want float32
 			dialogHeight := func(explicit bool) float32 {
-				d := openPage(t, func(c ui.C) {
+				d := openPage(t, func() {
 					spec := ui.DialogSpec{Title: "Title", Description: tc.description, Width: tc.width,
 						Scope: gfx.Item(7), CloseID: gfx.Item(8)}
 					if explicit {
-						layout := components.BeginDialog(c.Canvas(), *c.Theme(), gfx.Rect{Width: c.Bounds().Width, Height: c.Bounds().Height},
+						layout := components.BeginDialog(ui.Canvas(), *ui.PageTheme(), gfx.Rect{Width: ui.PageBounds().Width, Height: ui.PageBounds().Height},
 							components.DialogOptions{ContentSize: gfx.Size{Width: tc.width}, FitBody: true}).Layout(tc.description)
 						spec.Height = layout.Content.Height + tc.body
 						want = spec.Height
 					}
-					dialog := ui.Dialog(c, spec)
+					dialog := ui.Dialog(spec)
 					dialog.Body(func() {
-						ui.Column(c).Height(tc.body).Hit(ui.ID(c), "body")
+						ui.Column().Height(tc.body).Hit(ui.ID(), "body")
 					})
-					dialog.Footer(func() { ui.Button(c, "OK") })
+					dialog.Footer(func() { ui.Button("OK") })
 				})
 				// The surface runs from the top of the title to the bottom of the footer, less the
 				// padding the surface keeps around them; the footer button is the last thing in it.

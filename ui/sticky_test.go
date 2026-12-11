@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // A grouped list in a ScrollArea keeps the current group's header, with its
@@ -16,13 +17,13 @@ func TestStickyGroupHeaderWorksWhileHeldInAScrollArea(t *testing.T) {
 	collapsed := [3]bool{}
 	labels := [3]string{"Group A", "Group B", "Group C"}
 	rowPressed := ""
-	view := func(c ui.C) {
-		ui.Scroll(c).Fill().Children(func() {
+	view := func() {
+		ui.Scroll().Fill().Children(func() {
 			for g := range labels {
-				ui.Column(c).FillWidth().Children(func() {
-					ui.Row(c).Sticky().FillWidth().Background(pageTheme.Card).Pad(4).Children(func() {
-						ui.Text(c, labels[g]).Grow(1)
-						if ui.Button(c, "Collapse "+labels[g]).Clicked() {
+				ui.Column().FillWidth().Children(func() {
+					ui.Row().Sticky().FillWidth().Background(pageTheme.Card).Pad(4).Children(func() {
+						ui.Text(labels[g]).Grow(1)
+						if ui.Button("Collapse " + labels[g]).Clicked() {
 							collapsed[g] = !collapsed[g]
 						}
 					})
@@ -30,7 +31,7 @@ func TestStickyGroupHeaderWorksWhileHeldInAScrollArea(t *testing.T) {
 						return
 					}
 					for r := range 8 {
-						if ui.Button(c, labels[g]+" row "+string(rune('1'+r))).FillWidth().Clicked() {
+						if ui.Button(labels[g] + " row " + string(rune('1'+r))).FillWidth().Clicked() {
 							rowPressed = labels[g]
 						}
 					}
@@ -39,7 +40,7 @@ func TestStickyGroupHeaderWorksWhileHeldInAScrollArea(t *testing.T) {
 		})
 	}
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &pageTheme})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 360, Height: 240}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 360, Height: 240}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,12 +93,12 @@ func TestStickyGroupHeaderWorksWhileHeldInAScrollArea(t *testing.T) {
 	if got := hit("Collapse Group A").Bounds.Y; got != top {
 		t.Fatalf("group A's header is at %v before Tab, want it held at %v", got, top)
 	}
+	// The header button the click focused kept the focus while it scrolled
+	// away and back, as a focused control does; Tab goes on from it to the
+	// group's rows, under the held header.
 	first := hit("Collapse Group A").ID
-	if err := driver.Key(gfx.KeyTab, 0); err != nil {
-		t.Fatal(err)
-	}
 	if got := driver.Snapshot().Focused; got != first {
-		t.Fatalf("the first Tab focused %v, want group A's header button %v", got, first)
+		t.Fatalf("the focus is on %v, want group A's header button %v, which the click focused", got, first)
 	}
 	if err := driver.Key(gfx.KeyTab, 0); err != nil {
 		t.Fatal(err)
@@ -108,5 +109,5 @@ func TestStickyGroupHeaderWorksWhileHeldInAScrollArea(t *testing.T) {
 			return
 		}
 	}
-	t.Fatalf("the second Tab focused %v, want a row of group A after its held header", focused)
+	t.Fatalf("Tab from the held header focused %v, want a row of group A", focused)
 }

@@ -85,8 +85,10 @@ func (state *windowState) setFullscreen(fullscreen, span bool) {
 		if state.fullscreenSpan != span {
 			state.fullscreenSpan = span
 			state.fitFullscreenMonitor()
-			if state.config.OnRedraw != nil {
-				frame, err := state.config.OnRedraw()
+			// No callback of the application ran: this is a redraw the window
+			// asks for, not one that follows its code.
+			if redraw := state.config.OnRedraw; redraw != nil {
+				frame, err := redraw()
 				state.frame(frame, err)
 			}
 		}
@@ -159,8 +161,8 @@ func (state *windowState) setFullscreen(fullscreen, span bool) {
 	if !fullscreen {
 		state.reportFrame()
 	}
-	if state.config.OnRedraw != nil {
-		frame, err := state.config.OnRedraw()
+	if redraw := state.config.AppRedraw(); redraw != nil {
+		frame, err := redraw()
 		state.frame(frame, err)
 	}
 }

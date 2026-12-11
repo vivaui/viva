@@ -20,20 +20,20 @@ var (
 
 func testTheme() gfx.Theme { return gfx.LightTheme() }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 560, Height: 240}, view)
 	canvas.EndFrame()
 }
 
-func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(ui.C), id gfx.ID) {
+func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(), id gfx.ID) {
 	canvas.BeginEventPass(id, gfx.ClickInfo{})
 	draw(page, canvas, view)
 	canvas.EndEventPass()
 }
 
-func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
+func open(t testing.TB, view func()) (*ui.Page, *gfx.Canvas) {
 	t.Helper()
 	theme := testTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
@@ -79,8 +79,8 @@ func (m *model) init() {
 		Action(clearID, testIcon, "Clear domain", func() { m.cleared++ })
 }
 
-func (m *model) view(c ui.C) {
-	m.group.View(c, "Project domain").FillWidth()
+func (m *model) view() {
+	m.group.View("Project domain").FillWidth()
 }
 
 // The group paints the caller's field text and addons, and the action's click
@@ -127,8 +127,8 @@ func TestGroupAddons(t *testing.T) {
 	field.SetText("viva.dev")
 	var group inputgroup.Group
 	group = *inputgroup.New(&field).Suffix("@viva.dev")
-	page, canvas := open(t, func(c ui.C) {
-		group.View(c, "Project domain").FillWidth()
+	page, canvas := open(t, func() {
+		group.View("Project domain").FillWidth()
 	})
 	_ = page
 	if !hasText(canvas, "@viva.dev") {
@@ -142,8 +142,8 @@ func TestGroupAddons(t *testing.T) {
 		Button(buttonID, "Invite", nil).
 		Small().
 		DisableAction()
-	_, canvas = open(t, func(c ui.C) {
-		group.View(c, "Release description").FillWidth()
+	_, canvas = open(t, func() {
+		group.View("Release description").FillWidth()
 	})
 	if !hasText(canvas, "Release description") || !hasText(canvas, "⌘↵") {
 		t.Fatal("the block addons were not painted")
@@ -153,8 +153,8 @@ func TestGroupAddons(t *testing.T) {
 	}
 
 	group = *inputgroup.New(&field).Prefix("Search").Spinner(2)
-	_, canvas = open(t, func(c ui.C) {
-		group.View(c, "Search").FillWidth()
+	_, canvas = open(t, func() {
+		group.View("Search").FillWidth()
 	})
 	if !hasText(canvas, "Search") || hasText(canvas, "Clear domain") {
 		t.Fatal("the spinner did not replace the action")
@@ -168,8 +168,8 @@ func TestGroupScrollsALongFieldValue(t *testing.T) {
 	field.SetText(long)
 	var group inputgroup.Group
 	group = *inputgroup.New(&field)
-	_, canvas := open(t, func(c ui.C) {
-		group.View(c, "Long value").FillWidth()
+	_, canvas := open(t, func() {
+		group.View("Long value").FillWidth()
 	})
 	for _, text := range canvas.Texts() {
 		if text.Value != long {

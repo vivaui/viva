@@ -24,8 +24,8 @@ if canvas.Clicked(file) {
     open = !open
 }`,
 			PageSnippet: `// m.menubar.Selected holds the row chosen during the last paint.
-file, view, help := ui.ID(c), ui.ID(c), ui.ID(c)
-newWindow, showGrid, deleteItem, reload := ui.ID(c), ui.ID(c), ui.ID(c), ui.ID(c)
+file, view, help := ui.ID(), ui.ID(), ui.ID()
+newWindow, showGrid, deleteItem, reload := ui.ID(), ui.ID(), ui.ID(), ui.ID()
 bar := &m.menubar
 if bar.Selected == showGrid {
     m.grid = !m.grid
@@ -39,10 +39,10 @@ bar.Trigger(file, "File").
     Item(deleteItem, "Delete workspace").Destructive()
 bar.Trigger(view, "View").Item(reload, "Reload")
 bar.Trigger(help, "Help")
-menubar.View(c, "Menubar", bar).FillWidth().Height(c.Theme().Metrics.ControlHeight)`,
+menubar.View("Menubar", bar).FillWidth().Height(ui.PageTheme().Metrics.ControlHeight)`,
 			PageSnippetZh: `// m.menubar.Selected 保存上一次绘制中选中的行。
-file, view, help := ui.ID(c), ui.ID(c), ui.ID(c)
-newWindow, showGrid, deleteItem, reload := ui.ID(c), ui.ID(c), ui.ID(c), ui.ID(c)
+file, view, help := ui.ID(), ui.ID(), ui.ID()
+newWindow, showGrid, deleteItem, reload := ui.ID(), ui.ID(), ui.ID(), ui.ID()
 bar := &m.menubar
 if bar.Selected == showGrid {
     m.grid = !m.grid
@@ -56,7 +56,7 @@ bar.Trigger(file, "File").
     Item(deleteItem, "Delete workspace").Destructive()
 bar.Trigger(view, "View").Item(reload, "Reload")
 bar.Trigger(help, "Help")
-menubar.View(c, "Menubar", bar).FillWidth().Height(c.Theme().Metrics.ControlHeight)`},
+menubar.View("Menubar", bar).FillWidth().Height(ui.PageTheme().Metrics.ControlHeight)`},
 		{ID: "states", Title: "菜单项状态", Description: "复选、禁用和危险菜单项。", Snippet: `options := components.MenubarOverlayOptions{
     Layer: 2, DismissID: tree.ID(page, "file"),
 }
@@ -71,8 +71,8 @@ content.AddItem(components.MenubarItem{
     Variant: components.MenubarItemDestructive, Disabled: true,
 })
 content.End()`,
-			PageSnippet: `file, view, help := ui.ID(c), ui.ID(c), ui.ID(c)
-newWindow, showGrid, deleteItem, reload := ui.ID(c), ui.ID(c), ui.ID(c), ui.ID(c)
+			PageSnippet: `file, view, help := ui.ID(), ui.ID(), ui.ID()
+newWindow, showGrid, deleteItem, reload := ui.ID(), ui.ID(), ui.ID(), ui.ID()
 bar := &m.menubar
 if bar.Selected == showGrid {
     m.grid = !m.grid
@@ -87,9 +87,9 @@ bar.Trigger(file, "File").
     Item(deleteItem, "Delete workspace").Destructive().Disabled()
 bar.Trigger(view, "View").Item(reload, "Reload")
 bar.Trigger(help, "Help").Disabled()
-menubar.View(c, "Menubar", bar).FillWidth().Height(c.Theme().Metrics.ControlHeight)`,
-			PageSnippetZh: `file, view, help := ui.ID(c), ui.ID(c), ui.ID(c)
-newWindow, showGrid, deleteItem, reload := ui.ID(c), ui.ID(c), ui.ID(c), ui.ID(c)
+menubar.View("Menubar", bar).FillWidth().Height(ui.PageTheme().Metrics.ControlHeight)`,
+			PageSnippetZh: `file, view, help := ui.ID(), ui.ID(), ui.ID()
+newWindow, showGrid, deleteItem, reload := ui.ID(), ui.ID(), ui.ID(), ui.ID()
 bar := &m.menubar
 if bar.Selected == showGrid {
     m.grid = !m.grid
@@ -104,7 +104,7 @@ bar.Trigger(file, "File").
     Item(deleteItem, "Delete workspace").Destructive().Disabled()
 bar.Trigger(view, "View").Item(reload, "Reload")
 bar.Trigger(help, "Help").Disabled()
-menubar.View(c, "Menubar", bar).FillWidth().Height(c.Theme().Metrics.ControlHeight)`},
+menubar.View("Menubar", bar).FillWidth().Height(ui.PageTheme().Metrics.ControlHeight)`},
 	},
 }
 
@@ -152,11 +152,11 @@ func (state *State) paintMenubar(canvas *gfx.Canvas, theme gfx.Theme, size gfx.S
 		bar.Disabled()
 	}
 
-	state.drawPage(canvas, theme, size, 560, state.Text("Menubar · 桌面菜单", "Menubar · Desktop menu"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 560, state.Text("Menubar · 桌面菜单", "Menubar · Desktop menu"), func() {
 		if !open {
-			ui.Text(c, state.Text("点击 File 查看弹出菜单。", "Click File to open the popup menu.")).FontSize(theme.Metrics.FontSizeS).Muted()
+			ui.Text(state.Text("点击 File 查看弹出菜单。", "Click File to open the popup menu.")).FontSize(theme.Metrics.FontSizeS).Muted()
 		}
-		menubar.View(c, "Menubar", bar).FillWidth().Height(theme.Metrics.ControlHeight)
+		menubar.View("Menubar", bar).FillWidth().Height(theme.Metrics.ControlHeight)
 	})
 
 	// Mirror the control's caller-owned state into the demo's flags, which the

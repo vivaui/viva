@@ -10,14 +10,14 @@ import (
 
 func measure(value string, size, weight float32) float32 { return float32(len(value)) * size * 0.55 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.BeginFrame()
 	canvas.Reset()
 	page.Draw(canvas, gfx.Rect{Width: 600, Height: 400}, view)
 	canvas.EndFrame()
 }
 
-func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
+func open(t testing.TB, view func()) (*ui.Page, *gfx.Canvas) {
 	t.Helper()
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
@@ -39,7 +39,7 @@ func TestStatusColorsTheIcon(t *testing.T) {
 		"danger":  {ui.StatusDanger, theme.Danger},
 		"info":    {ui.StatusDefault, theme.MutedForeground},
 	} {
-		view := func(c ui.C) { result.View(c, result.Spec{Status: test.status, Title: "Done"}, nil).Fill() }
+		view := func() { result.View(result.Spec{Status: test.status, Title: "Done"}, nil).Fill() }
 		_, canvas := open(t, view)
 		found := false
 		for _, triangle := range canvas.Triangles() {
@@ -56,11 +56,9 @@ func TestStatusColorsTheIcon(t *testing.T) {
 
 // The actions sit under the words and are page controls of their own.
 func TestActionsSitUnderTheWords(t *testing.T) {
-	var c0 ui.C
-	actions := func() { ui.Button(c0, "Done") }
-	view := func(c ui.C) {
-		c0 = c
-		result.View(c, result.Spec{Title: "Key imported", Description: "In your vault."}, actions).Fill()
+	actions := func() { ui.Button("Done") }
+	view := func() {
+		result.View(result.Spec{Title: "Key imported", Description: "In your vault."}, actions).Fill()
 	}
 	_, canvas := open(t, view)
 	y := map[string]float32{}
@@ -73,11 +71,9 @@ func TestActionsSitUnderTheWords(t *testing.T) {
 }
 
 func TestWarmPaintAllocatesNothing(t *testing.T) {
-	var c0 ui.C
-	actions := func() { ui.Button(c0, "Done") }
-	view := func(c ui.C) {
-		c0 = c
-		result.View(c, result.Spec{Status: ui.StatusWarning, Title: "Check", Description: "Look again."}, actions).Fill()
+	actions := func() { ui.Button("Done") }
+	view := func() {
+		result.View(result.Spec{Status: ui.StatusWarning, Title: "Check", Description: "Look again."}, actions).Fill()
 	}
 	page, canvas := open(t, view)
 	if allocations := testing.AllocsPerRun(100, func() { draw(page, canvas, view) }); allocations != 0 {
@@ -86,7 +82,7 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 }
 
 func BenchmarkViewPaint(b *testing.B) {
-	view := func(c ui.C) { result.View(c, result.Spec{Status: ui.StatusSuccess, Title: "Done"}, nil).Fill() }
+	view := func() { result.View(result.Spec{Status: ui.StatusSuccess, Title: "Done"}, nil).Fill() }
 	page, canvas := open(b, view)
 	b.ReportAllocs()
 	b.ResetTimer()

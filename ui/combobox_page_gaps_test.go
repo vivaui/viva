@@ -23,9 +23,9 @@ func roleHits(d *pageDriver, role gfx.Role) int {
 func TestComboboxInitiallyOpenQueryAndInvalid(t *testing.T) {
 	frameworks := []string{"Viva Native", "WebGPU", "Headless tests"}
 	var value string
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			ui.Combobox(c, &value, frameworks, nil, "Framework").
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			ui.Combobox(&value, frameworks, nil, "Framework").
 				Empty("No matching frameworks").Invalid(true).InitiallyOpen(true).InitialQuery("mobile")
 		})
 	})
@@ -72,8 +72,8 @@ func TestComboboxInitiallyOpenQueryAndInvalid(t *testing.T) {
 // without allocating.
 func TestComboboxInitialOptionsPaintWithoutAllocating(t *testing.T) {
 	choice := "beta"
-	d := openPage(t, func(c ui.C) {
-		ui.Combobox(c, &choice, []string{"alpha", "beta", "gamma"}, nil, "Choice").
+	d := openPage(t, func() {
+		ui.Combobox(&choice, []string{"alpha", "beta", "gamma"}, nil, "Choice").
 			Clearable().Invalid(true).InitiallyOpen(true).InitialQuery("a")
 	})
 	d.repaint()

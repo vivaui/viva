@@ -16,7 +16,7 @@ var testPhoto = func() gfx.Bitmap {
 	return gfx.Bitmap{Pix: pix, Width: 4, Height: 4, Stride: 16, ID: 1, Version: 1}
 }()
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 420, Height: 260}, view)
@@ -45,7 +45,7 @@ func hasText(canvas *gfx.Canvas, value string) bool {
 	return false
 }
 
-func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
+func open(t testing.TB, view func()) (*ui.Page, *gfx.Canvas) {
 	t.Helper()
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
@@ -59,9 +59,9 @@ func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
 func TestViewPaintsConfiguredAvatar(t *testing.T) {
 	var person avatar.State
 	theme := gfx.LightTheme()
-	view := func(c ui.C) {
+	view := func() {
 		person.Reset().Initials("SK").Name("Skyler").Tint(theme.Primary).Diameter(64).Online()
-		person.View(c, "Skyler").Size(64, 64)
+		person.View("Skyler").Size(64, 64)
 	}
 	_, canvas := open(t, view)
 
@@ -80,9 +80,9 @@ func TestViewPaintsConfiguredAvatar(t *testing.T) {
 // An image avatar paints the caller's bitmap and does not paint the initials.
 func TestImageAvatarPaintsBitmap(t *testing.T) {
 	var person avatar.State
-	view := func(c ui.C) {
+	view := func() {
 		person.Reset().Image(testPhoto).Initials("NO").Diameter(40)
-		person.View(c, "Photo").Size(40, 40)
+		person.View("Photo").Size(40, 40)
 	}
 	_, canvas := open(t, view)
 	if len(canvas.Images()) == 0 {
@@ -98,13 +98,13 @@ func TestImageAvatarPaintsBitmap(t *testing.T) {
 func TestGroupPaintsMembersAtTheCallerOverlap(t *testing.T) {
 	var group avatar.Group
 	theme := gfx.LightTheme()
-	view := func(c ui.C) {
+	view := func() {
 		group.Reset().Diameter(40).Overlap(8)
 		group.Add().Initials("AD").Name("Ada").Tint(theme.Primary).Online()
 		group.Add().Initials("BO").Name("Bo")
 		group.Add().Initials("CH").Name("Chen")
 		group.AddCount("+8")
-		group.View(c, "Collaborators")
+		group.View("Collaborators")
 	}
 	_, canvas := open(t, view)
 
@@ -123,12 +123,12 @@ func TestGroupPaintsMembersAtTheCallerOverlap(t *testing.T) {
 // Overlap is a caller choice: zero spaces the members edge to edge.
 func TestGroupOverlapChangesTheExtent(t *testing.T) {
 	var group avatar.Group
-	view := func(c ui.C) {
+	view := func() {
 		group.Reset().Diameter(40).Overlap(0)
 		group.Add().Initials("A")
 		group.Add().Initials("B")
 		group.Add().Initials("C")
-		group.View(c, "Collaborators")
+		group.View("Collaborators")
 	}
 	_, canvas := open(t, view)
 	if control := hit(t, canvas, "Collaborators"); control.Bounds.Width != 120 {
@@ -140,15 +140,15 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 	var person avatar.State
 	var group avatar.Group
 	theme := gfx.LightTheme()
-	view := func(c ui.C) {
+	view := func() {
 		person.Reset().Initials("SK").Name("Skyler").Tint(theme.Primary).Diameter(64).Online()
-		person.View(c, "Skyler").Size(64, 64)
+		person.View("Skyler").Size(64, 64)
 		group.Reset().Diameter(40).Overlap(8)
 		group.Add().Initials("AD").Name("Ada").Online()
 		group.Add().Initials("BO").Name("Bo")
 		group.Add().Image(testPhoto).Name("Photo")
 		group.AddCount("+8")
-		group.View(c, "Collaborators")
+		group.View("Collaborators")
 	}
 	page, canvas := open(t, view)
 	if allocations := testing.AllocsPerRun(100, func() { draw(page, canvas, view) }); allocations != 0 {
@@ -160,15 +160,15 @@ func BenchmarkViewPaint(b *testing.B) {
 	var person avatar.State
 	var group avatar.Group
 	theme := gfx.LightTheme()
-	view := func(c ui.C) {
+	view := func() {
 		person.Reset().Initials("SK").Name("Skyler").Tint(theme.Primary).Diameter(64).Online()
-		person.View(c, "Skyler").Size(64, 64)
+		person.View("Skyler").Size(64, 64)
 		group.Reset().Diameter(40).Overlap(8)
 		group.Add().Initials("AD").Name("Ada").Online()
 		group.Add().Initials("BO").Name("Bo")
 		group.Add().Image(testPhoto).Name("Photo")
 		group.AddCount("+8")
-		group.View(c, "Collaborators")
+		group.View("Collaborators")
 	}
 	page, canvas := open(b, view)
 	b.ReportAllocs()

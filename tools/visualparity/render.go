@@ -105,7 +105,7 @@ func renderScene(sc *scene, dark bool, scale float64, wantImage, reference bool,
 	if dark {
 		theme = gfx.DarkTheme()
 	}
-	view := func(c ui.C) { sc.build(c, theme) }
+	view := func() { sc.build(theme) }
 	page := ui.NewPage(ui.PageConfig{View: view, Tree: &tree, Root: "parity", Theme: &theme})
 	config := app.Config{
 		Title: sc.name, Width: sc.width, Height: sc.height, ClearColor: appColor(theme.Background), Tree: &tree,

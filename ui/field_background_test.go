@@ -7,6 +7,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 func TestFieldBackgroundSnapshotSurvivesTypingAndDropsStaleResult(t *testing.T) {
@@ -32,19 +33,19 @@ func TestFieldBackgroundSnapshotSurvivesTypingAndDropsStaleResult(t *testing.T) 
 		}
 	})
 	var delivered []string
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Fill().Pad(16).Children(func() {
-			ui.TextField(c, &draft, "草稿", "请输入")
-			ui.Effect(c, state, draft.Text())
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Fill().Pad(16).Children(func() {
+			ui.TextField(&draft, "草稿", "请输入")
+			ui.Effect(state, draft.Text())
 			if result, err, ok := state.Take(); ok && err == nil {
 				delivered = append(delivered, result)
 				preview.SetText(result)
 			}
-			ui.Text(c, preview.Text())
+			ui.Text(preview.Text())
 		})
 	}})
 	var invalidator app.Invalidator
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{
 		Title: "后台文本快照", Width: 480, Height: 240, Invalidator: &invalidator,
 	}), benchCanvas())
 	if err != nil {

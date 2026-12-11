@@ -4,7 +4,7 @@
 //
 //	m.moves = transfer.New()
 //	// in the page:
-//	m.moves.View(c, "Groups", transfer.Spec{Items: m.groups, Titles: [2]string{"Available", "Selected"}})
+//	m.moves.View("Groups", transfer.Spec{Items: m.groups, Titles: [2]string{"Available", "Selected"}})
 //	if m.moves.Changed() {
 //		// items moved; m.groups[i].Target says which side each is on
 //	}
@@ -127,11 +127,10 @@ func (t *Transfer) move(items []Item, from bool) {
 	}
 }
 
-// View declares the two lists and the buttons between them at c. label names the
-// control for assistive technology. The control is as wide as the room it is given
-// and as tall as Height plus the heads; give it FillWidth. Declare the view on its
-// own, not inside a Memo.
-func (t *Transfer) View(c ui.C, label string, spec Spec) ui.Box {
+// View declares the two lists and the buttons between them. label names the
+// control for assistive technology. The control is as wide as the room it is
+// given and as tall as Height plus the heads; give it FillWidth.
+func (t *Transfer) View(label string, spec Spec) ui.Box {
 	if t == nil {
 		panic("transfer: View needs its Transfer")
 	}
@@ -147,47 +146,47 @@ func (t *Transfer) View(c ui.C, label string, spec Spec) ui.Box {
 	if moves[1] == "" {
 		moves[1] = "Move left"
 	}
-	theme := c.Theme()
-	root := ui.Row(c).Items(ui.Center).Gap(theme.Metrics.GapItem)
+	theme := ui.PageTheme()
+	root := ui.Row().Items(ui.Center).Gap(theme.Metrics.GapItem)
 	// The lists are made of controls of their own, so the row names the group
 	// without a hit that would overlap theirs.
 	root = root.Label(label)
 	root.Children(func() {
-		t.panel(c, spec, false, height)
-		ui.Column(c).Gap(theme.Metrics.GapItem).Shrink(0).Children(func() {
+		t.panel(spec, false, height)
+		ui.Column().Gap(theme.Metrics.GapItem).Shrink(0).Children(func() {
 			_, leftTicked, _ := stats(spec.Items, false)
 			_, rightTicked, _ := stats(spec.Items, true)
-			if ui.Button(c, moves[0]).Icon(rightIcon).IconOnly().Outline().Disabled(leftTicked == 0).Clicked() {
+			if ui.Button(moves[0]).Icon(rightIcon).IconOnly().Outline().Disabled(leftTicked == 0).Clicked() {
 				t.move(spec.Items, false)
 			}
-			if ui.Button(c, moves[1]).Icon(leftIcon).IconOnly().Outline().Disabled(rightTicked == 0).Clicked() {
+			if ui.Button(moves[1]).Icon(leftIcon).IconOnly().Outline().Disabled(rightTicked == 0).Clicked() {
 				t.move(spec.Items, true)
 			}
 		})
-		t.panel(c, spec, true, height)
+		t.panel(spec, true, height)
 	})
 	return root
 }
 
 // panel declares one list: its head with the tick for all, the title and the
 // count, and the scrolling rows.
-func (t *Transfer) panel(c ui.C, spec Spec, target bool, height float32) {
-	theme := c.Theme()
+func (t *Transfer) panel(spec Spec, target bool, height float32) {
+	theme := ui.PageTheme()
 	side := 0
 	if target {
 		side = 1
 	}
 	total, ticked, every := stats(spec.Items, target)
 	t.all[side] = every
-	box := ui.Column(c).Grow(1).Basis(0).Border(1, theme.Border).Radius(theme.Metrics.RadiusControl).Clip()
+	box := ui.Column().Grow(1).Basis(0).Border(1, theme.Border).Radius(theme.Metrics.RadiusControl).Clip()
 	box.Children(func() {
-		head := ui.Row(c).FillWidth().Items(ui.Center).Gap(theme.Metrics.GapItem).Pad(theme.Metrics.GapItem)
+		head := ui.Row().FillWidth().Items(ui.Center).Gap(theme.Metrics.GapItem).Pad(theme.Metrics.GapItem)
 		head.Children(func() {
 			// The title is a label of the tick, as a row of words beside a control is.
-			id := ui.ID(c)
-			all := ui.Checkbox(c, &t.all[side], "").Hit(id, spec.Titles[side])
+			id := ui.ID()
+			all := ui.Checkbox(&t.all[side], "").Hit(id, spec.Titles[side])
 			if spec.Titles[side] != "" {
-				ui.Text(c, spec.Titles[side]).LabelFor(id)
+				ui.Text(spec.Titles[side]).LabelFor(id)
 			}
 			if all.Changed() {
 				for i := range spec.Items {
@@ -197,12 +196,12 @@ func (t *Transfer) panel(c ui.C, spec Spec, target bool, height float32) {
 					}
 				}
 			}
-			ui.Spacer(c).Grow(1)
-			ui.Text(c, t.counts[side].set(ticked, total)).FontSize(theme.Metrics.FontSizeS).Muted()
+			ui.Spacer().Grow(1)
+			ui.Text(t.counts[side].set(ticked, total)).FontSize(theme.Metrics.FontSizeS).Muted()
 		})
-		ui.Spacer(c).FillWidth().Height(1).Grow(0).Shrink(0).Background(theme.Border)
-		ui.Scroll(c).FillWidth().Height(height).Children(func() {
-			ui.Column(c).FillWidth().Pad(theme.Metrics.GapItem).Gap(theme.Metrics.GapItem).Children(func() {
+		ui.Spacer().FillWidth().Height(1).Grow(0).Shrink(0).Background(theme.Border)
+		ui.Scroll().FillWidth().Height(height).Children(func() {
+			ui.Column().FillWidth().Pad(theme.Metrics.GapItem).Gap(theme.Metrics.GapItem).Children(func() {
 				for i := range spec.Items {
 					item := &spec.Items[i]
 					if item.Target != target {
@@ -210,10 +209,11 @@ func (t *Transfer) panel(c ui.C, spec Spec, target bool, height float32) {
 					}
 					// Keyed by the item's place in the caller's slice, so an item that moves
 					// to the other list keeps its name.
-					id := ui.ID(c.KeyInt(i))
-					ui.Row(c).FillWidth().Items(ui.Center).Gap(theme.Metrics.GapItem).Children(func() {
-						ui.Checkbox(c, &item.Checked, "").Hit(id, item.Title).Disabled(item.Disabled)
-						title := ui.Text(c, item.Title).LabelFor(id).Grow(1)
+					ui.KeyInt(i)
+					id := ui.ID()
+					ui.Row().FillWidth().Items(ui.Center).Gap(theme.Metrics.GapItem).Children(func() {
+						ui.Checkbox(&item.Checked, "").Hit(id, item.Title).Disabled(item.Disabled)
+						title := ui.Text(item.Title).LabelFor(id).Grow(1)
 						if item.Disabled {
 							title.Muted()
 						}

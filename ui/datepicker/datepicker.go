@@ -4,7 +4,7 @@
 //
 //	m.due = datepicker.New().Placeholder("Pick a date")
 //	// in the page:
-//	m.due.View(c, "Due date", &m.dueDate).Width(220)
+//	m.due.View("Due date", &m.dueDate).Width(220)
 //	if m.due.Changed() {
 //		// the user chose a date; m.dueDate holds it
 //	}
@@ -108,6 +108,11 @@ type DatePicker struct {
 	shownText  string
 	titleMonth time.Time
 	titleText  string
+
+	// The panel's function, which the Popover keeps for a later paint: made
+	// when the label changes, not on every paint.
+	panelLabel string
+	panelFn    func()
 }
 
 // New returns a date field of English words that shows a date as 2006-01-02.
@@ -281,10 +286,9 @@ func (d *DatePicker) key(event gfx.KeyEvent) gfx.EventResult {
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: d.handlers.Parts().At(d.index(d.cursor)), FocusVisible: true}
 }
 
-// View declares the field at c, showing and editing *value. label names it for
-// assistive technology. The button is one control high; give it a Width. Declare
-// the view on its own, not inside a Memo.
-func (d *DatePicker) View(c ui.C, label string, value *time.Time) ui.Box {
+// View declares the field, showing and editing *value. label names it for
+// assistive technology. The button is one control high; give it a Width.
+func (d *DatePicker) View(label string, value *time.Time) ui.Box {
 	if d == nil {
 		panic("datepicker: View needs its DatePicker")
 	}
@@ -301,7 +305,7 @@ func (d *DatePicker) View(c ui.C, label string, value *time.Time) ui.Box {
 			d.shownText = value.Format(d.layout)
 		}
 	}
-	trigger := ui.Button(c, d.shownText).Outline().Icon(calendarIcon)
+	trigger := ui.Button(d.shownText).Outline().Icon(calendarIcon)
 	if value.IsZero() {
 		trigger.Muted()
 	}
@@ -315,23 +319,25 @@ func (d *DatePicker) View(c ui.C, label string, value *time.Time) ui.Box {
 			d.focusOnOpen = true
 		}
 	}
-	ui.Popover(c, trigger, &d.open, ui.PopoverSpec{Align: ui.Start, Padding: padding, Width: panel}, func() {
-		d.month(c, label)
-	})
+	if d.panelFn == nil || d.panelLabel != label {
+		d.panelLabel = label
+		d.panelFn = func() { d.month(label) }
+	}
+	ui.Popover(trigger, &d.open, ui.PopoverSpec{Align: ui.Start, Padding: padding, Width: panel}, d.panelFn)
 	return trigger
 }
 
 // month declares the header, the days of the week and the days of the month.
-func (d *DatePicker) month(c ui.C, label string) {
+func (d *DatePicker) month(label string) {
 	if !monthStart(d.cursor).Equal(d.titleMonth) || d.titleText == "" {
 		d.titleMonth = monthStart(d.cursor)
 		d.titleText = d.labels.Months[d.cursor.Month()-1] + " " + strconv.Itoa(d.cursor.Year())
 	}
-	ui.Column(c).Gap(4).Children(func() {
-		ui.Row(c).Items(ui.Center).Children(func() {
-			previous := ui.Button(c, d.labels.Previous).Icon(previousIcon).IconOnly().Ghost()
-			ui.Text(c, d.titleText).Grow(1).TextCenter().Weight(gfx.WeightMedium)
-			next := ui.Button(c, d.labels.Next).Icon(nextIcon).IconOnly().Ghost()
+	ui.Column().Gap(4).Children(func() {
+		ui.Row().Items(ui.Center).Children(func() {
+			previous := ui.Button(d.labels.Previous).Icon(previousIcon).IconOnly().Ghost()
+			ui.Text(d.titleText).Grow(1).TextCenter().Weight(gfx.WeightMedium)
+			next := ui.Button(d.labels.Next).Icon(nextIcon).IconOnly().Ghost()
 			if previous.Clicked() {
 				d.shiftMonth(-1)
 			}
@@ -339,15 +345,15 @@ func (d *DatePicker) month(c ui.C, label string) {
 				d.shiftMonth(1)
 			}
 		})
-		ui.Row(c).Children(func() {
+		ui.Row().Children(func() {
 			for i := range 7 {
 				name := d.labels.Weekdays[(int(d.first)+i)%7]
-				ui.Row(c).Size(cell, cell*2/3).Shrink(0).Center().Children(func() {
-					ui.Text(c, name).Muted().FontSize(c.Theme().Metrics.FontSizeS)
+				ui.Row().Size(cell, cell*2/3).Shrink(0).Center().Children(func() {
+					ui.Text(name).Muted().FontSize(ui.PageTheme().Metrics.FontSizeS)
 				})
 			}
 		})
-		ui.Control(c, label, &d.handlers).Size(7*cell, weeks*cell).Shrink(0).Draw(d.drawFn)
+		ui.Control(label, &d.handlers).Size(7*cell, weeks*cell).Shrink(0).Draw(d.drawFn)
 	})
 }
 

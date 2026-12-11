@@ -17,7 +17,7 @@ import (
 // its placeholder until Placeholder says otherwise; nameOf names the choices, or is
 // nil for strings.
 //
-//	ui.Combobox(c, &m.timezone, zones, Zone.String, "Time zone").Width(240)
+//	ui.Combobox(&m.timezone, zones, Zone.String, "Time zone").Width(240)
 //
 // Clearable adds a button that clears the choice, Empty says what the list shows
 // when nothing matches, and Creatable offers what was typed as a new choice, which
@@ -25,9 +25,11 @@ import (
 // search by and a disabled state. InitiallyOpen and InitialQuery start the list open
 // with a search, once; Invalid marks the field as one whose value is wrong.
 //
-// Not inside a Memo.
-func Combobox[T comparable](c C, Value *T, choices []T, nameOf func(T) string, Label string) Box {
-	return combobox(c, Value, choices, nameOf, Label)
+// A Memo retains the field's input routes and its list: the open list is
+// declared on its own each paint, with the focus, dismissal and viewport
+// bookkeeping it holds.
+func Combobox[T comparable](Value *T, choices []T, nameOf func(T) string, Label string) Box {
+	return combobox(Value, choices, nameOf, Label)
 }
 
 // ComboboxOption describes one choice of a Combobox, as Describe gives it: Label is its
@@ -49,9 +51,13 @@ type ComboboxOption struct {
 // ComboboxPaint is room in an option's row and what paints it: see ComboboxOption.
 type ComboboxPaint = SingleSelectPaint
 
-func combobox[T comparable](c C, Value *T, choices []T, nameOf func(T) string, Label string) Box {
+func combobox[T comparable](Value *T, choices []T, nameOf func(T) string, Label string) Box {
+	c := current()
+
 	p := c.page
-	p.ForbidInMemo("Combobox")
+	if Value == nil {
+		panic("ui: Combobox needs its value")
+	}
 	if Label == "" {
 		panic("ui: Combobox needs a label: it is the field's name for assistive technology")
 	}
@@ -115,7 +121,7 @@ func combobox[T comparable](c C, Value *T, choices []T, nameOf func(T) string, L
 		state.list.SetValue(key)
 		state.synced = key
 	}
-	if state.list.Open {
+	if state.list.Open && !state.disabled {
 		p.overlay = true
 	}
 	state.f, state.Label, state.placeholder = f, Label, Label
@@ -128,10 +134,13 @@ func combobox[T comparable](c C, Value *T, choices []T, nameOf func(T) string, L
 	// wide as its container, a control tall.
 	b := f.Slot().Height(f.Palette.Metrics.ControlHeight)
 	b.N().ID = ids.input // what Tooltip, Shortcut and AutoFocus name
-	state.Node, state.gen = b.i, b.gen
+	state.Node, state.gen, state.placeNode, state.placeOffset = b.i, b.gen, b.i, Rect{}
 	b.Draw(state.paint)
+	if state.paintList == nil {
+		state.paintList = state.drawList // made once, as the field's painter is
+	}
 	f.BindDone(b, changed)
-	p.combos = append(p.combos, state)
+	keepCombo(p, state, Value)
 	if p.comboRoute == nil {
 		p.keyRoute, p.comboRoute = (*Page).RouteKey, (*Page).ComboKey
 		p.wheelRoute, p.textRoute = (*Page).OverlayWheel, (*Page).ComboText
@@ -142,17 +151,29 @@ func combobox[T comparable](c C, Value *T, choices []T, nameOf func(T) string, L
 // comboState is what a Combobox keeps between paints: the list's state, the search
 // editor's platform input, and its options keyed by their index.
 type ComboState struct {
-	list    SingleSelectState
-	input   window.TextInput
-	ids     comboIDs
-	labels  []string
-	descs   []ComboboxOption // what Describe last gave, to tell a change
-	scratch []ComboboxOption
-	keys    []string // keys[i] is the Value of option i: its index
-	opts    []SingleSelectOption
-	synced  string // the chosen key as *value and the list last agreed on it
-	created string // what the user created in this paint, for Created
-	paint   func(*DrawContext)
+	route     *comboRoute
+	list      SingleSelectState
+	input     window.TextInput
+	ids       comboIDs
+	labels    []string
+	descs     []ComboboxOption // what Describe last gave, to tell a change
+	scratch   []ComboboxOption
+	keys      []string // keys[i] is the Value of option i: its index
+	opts      []SingleSelectOption
+	synced    string // the chosen key as *value and the list last agreed on it
+	created   string // what the user created in this paint, for Created
+	paint     func(*DrawContext)
+	paintList func(*DrawContext) // the open list, declared on its own
+
+	// Where the list is placed from. The element that holds the field's place
+	// in this paint is placeNode: the field itself when its caller declared it,
+	// the element that kept the caller's place when it did not, where the field
+	// lies from that element's origin being what the field was last painted at
+	// (fieldOffset, taken from the part's own element).
+	placeNode   int32
+	placeOffset Rect
+	fieldOffset Rect
+	disabled    bool // the field was painted disabled
 
 	f                         *Frame
 	Node                      int32
@@ -233,7 +254,7 @@ func (b Box) Empty(Text string) Box {
 // clicked and still writes its value. Invalid(false) makes a condition the
 // declaration's own. Other elements ignore it.
 //
-//	ui.Checkbox(c, &m.terms, "Accept terms").Invalid(!m.terms)
+//	ui.Checkbox(&m.terms, "Accept terms").Invalid(!m.terms)
 func (b Box) Invalid(invalid bool) Box {
 	if s := b.ComboState(); s != nil {
 		s.Invalid = invalid
@@ -264,7 +285,7 @@ func (b Box) InitiallyOpen(open bool) Box {
 		return b
 	}
 	s.list.Open = true
-	if s.f != nil && s.f.page != nil {
+	if s.f != nil && s.f.page != nil && !s.disabled {
 		s.f.page.overlay = true
 	}
 	return b
@@ -300,7 +321,7 @@ func (b Box) Creatable(prefix string) Box {
 // Created reports what the user typed and chose as a new choice in this paint. The
 // value is not changed: add it to the choices and set the value to it.
 //
-//	field := ui.Combobox(c, &m.group, m.groups, nil, "Group").Creatable("")
+//	field := ui.Combobox(&m.group, m.groups, nil, "Group").Creatable("")
 //	if name, ok := field.Created(); ok {
 //		m.groups = append(m.groups, name)
 //		m.group = name
@@ -397,7 +418,7 @@ func (s *ComboState) setOptions(labels []string) {
 // every choice in every paint, so keep it to reading fields. It goes by position, since a
 // method cannot take the choice type.
 //
-//	ui.Combobox(c, &m.host, hosts, Host.String, "Host").Describe(func(i int) ui.ComboboxOption {
+//	ui.Combobox(&m.host, hosts, Host.String, "Host").Describe(func(i int) ui.ComboboxOption {
 //		h := hosts[i]
 //		return ui.ComboboxOption{Detail: h.Address, Search: h.Group, Disabled: !h.Online}
 //	})

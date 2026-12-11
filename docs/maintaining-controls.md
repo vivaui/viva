@@ -20,7 +20,7 @@ app is the platform loop below ui; it knows nothing of pages.
 - `components` is the style library: recipes and canvas painters. It may import
   `base` for the state a copied recipe reads, but not `ui` or `app`.
 - `ui` composes `base` and `components`, installs the painting hooks, and is the
-  application-facing facade. Applications declare pages with `ui.C`.
+  application-facing facade. Applications declare pages with `ui`.
 
 `internal/layering` checks both forbidden and allowed edges; a new dependency is
 an explicit edit there.
@@ -44,6 +44,8 @@ There are two authoring paths, and they are not duplicates:
 may keep Begin are pure measurement, whole-canvas drawing, pixel-fixed slots and
 copied source. See `private/docs/decisions/0085-begin-stays-in-components.md`.
 
+`ui/desktop` is the page layer's host: `desktop.Run`, `desktop.OpenWindow` and `desktop.Configure` show a page in a window, and it is the one page package that imports `app`; keep it that way, so `ui` and the other page packages build without the platform runtime.
+
 Opt-in page packages live under `ui/<name>` (`ui/codeeditor`, `ui/textview`, `ui/chart`,
 `ui/calendar`, `ui/carousel`, `ui/markdown`, `ui/columnresize`,
 `ui/avatareditor`, `ui/reordergrid`, `ui/avatar`, `ui/attachment`,
@@ -62,7 +64,7 @@ directory at the repository root for a page widget.
 See `private/docs/decisions/0086-opt-in-page-views.md`.
 
 `ui/textview` is the read-only selectable output control: keep a `textview.View`
-in the model and call its `Declare(c, textview.Spec{Source: lines, ...})` method.
+in the model and call its `Declare(textview.Spec{Source: lines, ...})` method.
 The caller owns the lines, spans and actions; the package owns selection, layout
 and input, without a text editor or undo model.
 
@@ -74,7 +76,7 @@ role, not by repeating the package: `calendar.State`, `message.Row`,
 `attachment.Card`, `hovercard.Card`. Keep local variables out of the package's
 name (`cal`, `msg`, `pic`); a model field may keep the domain noun
 (`m.calendar`) because a selector never shadows a package. A package exposes
-either `pkg.View(c, label, &state)` or a `state.View(c, label)` method; keep new
+either `pkg.View(label, &state)` or a `state.View(label)` method; keep new
 packages to one of the two and document which one.
 
 ### Page controls inside a custom slot
@@ -84,9 +86,9 @@ paints the same picture and declares the same control hit. This is the bridge
 for an application surface that keeps its own layout but wants a page control:
 
 ```go
-slot := ui.Slot(c).Size(22, 24).Shrink(0)
+slot := ui.Slot().Size(22, 24).Shrink(0)
 slot.Children(func() {
-    ui.Checkbox(c, &copy, "").
+    ui.Checkbox(&copy, "").
         Absolute().Left(0).Top(0).Size(16, 16).
         Hit(id, label)
 })

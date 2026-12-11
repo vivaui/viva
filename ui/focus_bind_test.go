@@ -18,13 +18,13 @@ type focusModel struct {
 	seen  int
 }
 
-func (m *focusModel) View(c ui.C) {
-	ui.Column(c).Fill().Children(func() {
-		ui.FocusBind(ui.Button(c, "A"), &m.focus, focusA)
+func (m *focusModel) View() {
+	ui.Column().Fill().Children(func() {
+		ui.FocusBind(ui.Button("A"), &m.focus, focusA)
 		if m.showB {
-			ui.FocusBind(ui.Button(c, "B"), &m.focus, focusB)
+			ui.FocusBind(ui.Button("B"), &m.focus, focusB)
 		}
-		m.seen = ui.FocusedValue(c, &m.focus)
+		m.seen = ui.FocusedValue(&m.focus)
 	})
 }
 
@@ -100,24 +100,34 @@ func TestFocusBindNeedsAnIdentity(t *testing.T) {
 	}()
 	var focus int
 	page := ui.NewPage(ui.PageConfig{})
-	drawPage(page, benchCanvas(), func(c ui.C) {
-		ui.FocusBind(ui.Slot(c).Size(10, 10), &focus, 1)
+	drawPage(page, benchCanvas(), func() {
+		ui.FocusBind(ui.Slot().Size(10, 10), &focus, 1)
 	})
 }
 
-func TestFocusBindInAMemoPanics(t *testing.T) {
-	defer func() {
-		if r := recover(); r == nil || !strings.Contains(r.(string), "Memo") {
-			t.Fatalf("recover() = %v, want a Memo panic", r)
-		}
-	}()
-	var focus int
-	page := ui.NewPage(ui.PageConfig{})
-	drawPage(page, benchCanvas(), func(c ui.C) {
-		ui.Memo(c, 1, func() {
-			ui.FocusBind(ui.Button(c, "A"), &focus, 1)
-		})
+func TestFocusBindInAMemoRetainsRequestsAndFeedback(t *testing.T) {
+	m := &focusModel{focus: focusB, showB: true}
+	d := openPage(t, func() {
+		ui.MemoOn(m.showB, func() { m.View() })
 	})
+	if !focusSettled(d, "B") {
+		t.Fatal("a retained focus binding did not apply its initial request")
+	}
+	d.click("A")
+	d.repaint()
+	if m.focus != focusA || d.Focused() != "A" {
+		t.Fatal("a retained binding did not follow the user's focus")
+	}
+	m.focus = focusB
+	if !focusSettled(d, "B") {
+		t.Fatal("a retained binding did not apply a programmatic request")
+	}
+	m.showB = false
+	d.repaint()
+	m.showB = true
+	if !focusSettled(d, "B") {
+		t.Fatal("a retained binding did not focus its remounted target")
+	}
 }
 
 func TestFocusBindSteadyPaintAllocatesNothing(t *testing.T) {

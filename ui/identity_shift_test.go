@@ -12,13 +12,13 @@ import (
 // presses Save, not the banner's Dismiss that now holds Save's old name.
 func TestFocusFollowsAButtonWhoseNumberMoved(t *testing.T) {
 	show, got := false, ""
-	d := openPage(t, func(c ui.C) {
+	d := openPage(t, func() {
 		if show {
-			if ui.Button(c, "Dismiss banner").Clicked() {
+			if ui.Button("Dismiss banner").Clicked() {
 				got = "dismiss"
 			}
 		}
-		if ui.Button(c, "Save").Clicked() {
+		if ui.Button("Save").Clicked() {
 			got = "save"
 		}
 	})
@@ -37,9 +37,9 @@ func TestFocusFollowsAButtonWhoseNumberMoved(t *testing.T) {
 // A focused button whose own label changes is the same button: it keeps the focus.
 func TestARelabeledButtonKeepsTheFocus(t *testing.T) {
 	label := "Connect"
-	d := openPage(t, func(c ui.C) {
-		ui.Button(c, label)
-		ui.Button(c, "Cancel")
+	d := openPage(t, func() {
+		ui.Button(label)
+		ui.Button("Cancel")
 	})
 	d.key(gfx.KeyTab)
 	label = "Connecting…"

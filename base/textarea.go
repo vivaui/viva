@@ -947,7 +947,7 @@ const TextareaPadY = 8
 // the box is laid out in and sizes the box before placement, so the text is not
 // measured twice: the same TextareaLayout the paint uses keeps the rows.
 //
-//	ui.TextArea(c, &m.notes, "Notes", "").AutoGrow(5)
+//	ui.TextArea(&m.notes, "Notes", "").AutoGrow(5)
 //
 // An explicit Height still fixes the box, as a declared size wins over a
 // measured one, and MaxHeight or MinHeight bound the measured height. It is for

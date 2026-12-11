@@ -20,7 +20,7 @@ func TestStatusAndCheckColorTheLabel(t *testing.T) {
 		"danger":  {tag.Spec{Status: ui.StatusDanger}, theme.Danger},
 		"checked": {tag.Spec{Checkable: true, Checked: true}, theme.PrimaryForeground},
 	} {
-		view := func(c ui.C) { tag.View(c, "label", test.spec) }
+		view := func() { tag.View("label", test.spec) }
 		page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 		canvas := &gfx.Canvas{}
 		canvas.BeginFrame()
@@ -48,7 +48,7 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 		"checkbox": {Checkable: true, Checked: true, Outlined: true, Size: tag.Large},
 	} {
 		t.Run(name, func(t *testing.T) {
-			view := func(c ui.C) { tag.View(c, "production", spec) }
+			view := func() { tag.View("production", spec) }
 			theme := gfx.LightTheme()
 			page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 			canvas := &gfx.Canvas{}
@@ -68,7 +68,7 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 }
 
 func BenchmarkViewPaint(b *testing.B) {
-	view := func(c ui.C) { tag.View(c, "production", tag.Spec{Closable: true, Status: ui.StatusSuccess}) }
+	view := func() { tag.View("production", tag.Spec{Closable: true, Status: ui.StatusSuccess}) }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 	canvas := &gfx.Canvas{}

@@ -3,14 +3,14 @@
 // replies nested under it. A page declares each comment with a Spec, and the
 // replies by declaring comments inside Replies:
 //
-//	comment.View(c, comment.Spec{
+//	comment.View(comment.Spec{
 //		Avatar: &m.avatars[i], Author: post.Author, Time: post.When, Content: post.Text,
 //		Actions: func() {
-//			if ui.Button(c, "Reply").Ghost().Small().Clicked() {
+//			if ui.Button("Reply").Ghost().Small().Clicked() {
 //				m.replyTo = i
 //			}
 //		},
-//		Replies: func() { m.replies(c, post) },
+//		Replies: func() { m.replies(post) },
 //	}).FillWidth()
 //
 // The control keeps no state: the actions are the page's own buttons, so it
@@ -50,14 +50,13 @@ type Spec struct {
 	Replies func()
 }
 
-// View declares the comment at c. The comment is as wide as the room it is
-// given and as tall as its content; give it FillWidth. Declare it on its own,
-// not inside a Memo; key the comments of a list with c.Key so each keeps its
-// own state.
-func View(c ui.C, spec Spec) ui.Box {
-	theme := c.Theme()
+// View declares the comment. The comment is as wide as the room it is given
+// and as tall as its content; give it FillWidth. Key the comments of a list
+// with ui.Key so each keeps its own state.
+func View(spec Spec) ui.Box {
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
-	root := ui.Row(c).Items(ui.Start).Gap(metrics.GapItem)
+	root := ui.Row().Items(ui.Start).Gap(metrics.GapItem)
 	root.Children(func() {
 		if spec.Avatar != nil {
 			label := spec.Author
@@ -65,27 +64,27 @@ func View(c ui.C, spec Spec) ui.Box {
 				label = "Avatar"
 			}
 			spec.Avatar.Diameter(avatarSize)
-			spec.Avatar.View(c, label).Size(avatarSize, avatarSize).Shrink(0)
+			spec.Avatar.View(label).Size(avatarSize, avatarSize).Shrink(0)
 		}
-		ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
+		ui.Column().Grow(1).Basis(0).Gap(4).Children(func() {
 			if spec.Author != "" || spec.Time != "" {
-				ui.Row(c).Items(ui.Center).Gap(metrics.GapItem).Children(func() {
+				ui.Row().Items(ui.Center).Gap(metrics.GapItem).Children(func() {
 					if spec.Author != "" {
-						ui.Text(c, spec.Author).Weight(gfx.WeightMedium).Ellipsis().Shrink(1)
+						ui.Text(spec.Author).Weight(gfx.WeightMedium).Ellipsis().Shrink(1)
 					}
 					if spec.Time != "" {
-						ui.Text(c, spec.Time).FontSize(metrics.FontSizeS).Muted().Shrink(0)
+						ui.Text(spec.Time).FontSize(metrics.FontSizeS).Muted().Shrink(0)
 					}
 				})
 			}
 			if spec.Content != "" {
-				ui.Wrap(c, spec.Content).FillWidth()
+				ui.Wrap(spec.Content).FillWidth()
 			}
 			if spec.Actions != nil {
-				ui.Row(c).Items(ui.Center).Gap(metrics.GapItem * 0.5).Children(spec.Actions)
+				ui.Row().Items(ui.Center).Gap(metrics.GapItem * 0.5).Children(spec.Actions)
 			}
 			if spec.Replies != nil {
-				ui.Column(c).FillWidth().Gap(metrics.GapItem).MarginSides(metrics.GapItem, 0, 0, 0).Children(spec.Replies)
+				ui.Column().FillWidth().Gap(metrics.GapItem).MarginSides(metrics.GapItem, 0, 0, 0).Children(spec.Replies)
 			}
 		})
 	})

@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/video"
 )
 
@@ -16,7 +17,7 @@ import (
 func open(t *testing.T, m *model) *app.Driver {
 	t.Helper()
 	page := ui.NewPage(ui.PageConfig{View: m.page})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 640, Height: 400}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 640, Height: 400}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

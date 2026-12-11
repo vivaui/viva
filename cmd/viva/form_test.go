@@ -64,14 +64,14 @@ func TestFormDeclaresAControlPerTaggedField(t *testing.T) {
 	text := string(source)
 	for _, want := range []string{
 		formHeader,
-		`func (v *Settings) Form(c ui.C) ui.Box {`,
-		`ui.TextField(c, &v.Name, "Name", "Your name")`,
-		`ui.TextField(c, &v.Command, "Command", "")`,
-		`ui.Switch(c, &v.Sync, "Sync over SSH")`,
-		`ui.Checkbox(c, &v.Beta, "Beta builds")`,
-		`ui.Choice(c, &v.Theme, themes, Theme.String)`,
-		`ui.Select(c, &v.Size, sizes, nil)`,
-		`ui.Slider(c, &v.Volume)`,
+		`func (v *Settings) Form() ui.Box {`,
+		`ui.TextField(&v.Name, "Name", "Your name")`,
+		`ui.TextField(&v.Command, "Command", "")`,
+		`ui.Switch(&v.Sync, "Sync over SSH")`,
+		`ui.Checkbox(&v.Beta, "Beta builds")`,
+		`ui.Choice(&v.Theme, themes, Theme.String)`,
+		`ui.Select(&v.Size, sizes, nil)`,
+		`ui.Slider(&v.Volume)`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("generated code lacks %s:\n%s", want, text)
@@ -144,12 +144,13 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 func TestForm(t *testing.T) {
 	s := &Settings{Size: "Small"}
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) { s.Form(c).Pad(16) }})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 480, Height: 480}), nil)
+	page := ui.NewPage(ui.PageConfig{View: func() { s.Form().Pad(16) }})
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 480, Height: 480}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

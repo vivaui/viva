@@ -10,8 +10,8 @@ import (
 // dimmed as a Disabled one is.
 func TestLoadingButtonDeliversNoPress(t *testing.T) {
 	loading, clicks := false, 0
-	d := openPage(t, func(c ui.C) {
-		if ui.Button(c, "Connect").Loading(loading).Clicked() {
+	d := openPage(t, func() {
+		if ui.Button("Connect").Loading(loading).Clicked() {
 			clicks++
 		}
 	})
@@ -35,7 +35,7 @@ func TestLoadingButtonDeliversNoPress(t *testing.T) {
 func TestLoadingButtonPaintsASpinnerAndHoldsRoomForIt(t *testing.T) {
 	width := func(loading bool) (float32, int) {
 		var box ui.Box
-		d := openPage(t, func(c ui.C) { box = ui.Button(c, "Connect").Loading(loading) })
+		d := openPage(t, func() { box = ui.Button("Connect").Loading(loading) })
 		return box.Rect().Width, len(d.driver.Snapshot().Primitives)
 	}
 	idleWidth, idlePrimitives := width(false)
@@ -49,7 +49,7 @@ func TestLoadingButtonPaintsASpinnerAndHoldsRoomForIt(t *testing.T) {
 }
 
 func TestLoadingButtonRepaintsWithoutAllocating(t *testing.T) {
-	d := openPage(t, func(c ui.C) { ui.Button(c, "Connect").Loading(true) })
+	d := openPage(t, func() { ui.Button("Connect").Loading(true) })
 	d.repaint()
 	d.repaint()
 	if allocs := testing.AllocsPerRun(100, d.repaint); allocs != 0 {
@@ -61,7 +61,7 @@ func TestLoadingButtonRepaintsWithoutAllocating(t *testing.T) {
 // spinner on its thumb.
 func TestLoadingSwitchHoldsItsValueAndSpins(t *testing.T) {
 	on, loading := false, false
-	d := openPage(t, func(c ui.C) { ui.Switch(c, &on, "Forwarding").Loading(loading) })
+	d := openPage(t, func() { ui.Switch(&on, "Forwarding").Loading(loading) })
 	idle := len(d.driver.Snapshot().Primitives)
 	d.click("Forwarding")
 	if !on {
@@ -83,7 +83,7 @@ func TestLoadingSwitchHoldsItsValueAndSpins(t *testing.T) {
 
 func TestLoadingSwitchRepaintsWithoutAllocating(t *testing.T) {
 	on := true
-	d := openPage(t, func(c ui.C) { ui.Switch(c, &on, "Forwarding").Loading(true) })
+	d := openPage(t, func() { ui.Switch(&on, "Forwarding").Loading(true) })
 	d.repaint()
 	d.repaint()
 	if allocs := testing.AllocsPerRun(100, d.repaint); allocs != 0 {

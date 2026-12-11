@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/breadcrumb"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 var chosen []int
@@ -16,15 +17,15 @@ var chosen []int
 func open(t *testing.T, b *breadcrumb.Breadcrumb, spec breadcrumb.Spec) *headless.Session {
 	t.Helper()
 	chosen = nil
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			b.View(c, "Location", spec)
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Pad(16).Children(func() {
+			b.View("Location", spec)
 			if i, ok := b.Clicked(); ok {
 				chosen = append(chosen, i)
 			}
 		})
 	}})
-	session, err := headless.Open(ui.Configure(page, app.Config{Title: "Path", Width: 640, Height: 200}), nil, headless.Options{Scale: 1})
+	session, err := headless.Open(desktop.Configure(page, app.Config{Title: "Path", Width: 640, Height: 200}), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,7 +16,7 @@ if swatch.Paint().Clicked() {
 }`, PageSnippet: `colors := [...]ui.Color{{}, ui.RGB(33, 196, 94), ui.RGB(59, 130, 245), ui.RGB(240, 69, 69)}
 labels := [...]string{"No color", "Green", "Blue", "Red (disabled)"}
 for index, color := range colors {
-    swatch := ui.ColorSwatch(c, color, m.color == color, labels[index]).TabStop(m.color == color)
+    swatch := ui.ColorSwatch(color, m.color == color, labels[index]).TabStop(m.color == color)
     if index == 3 {
         swatch = swatch.Disabled(true)
     }
@@ -26,7 +26,7 @@ for index, color := range colors {
 }`, PageSnippetZh: `colors := [...]ui.Color{{}, ui.RGB(33, 196, 94), ui.RGB(59, 130, 245), ui.RGB(240, 69, 69)}
 labels := [...]string{"No color", "Green", "Blue", "Red (disabled)"}
 for index, color := range colors {
-    swatch := ui.ColorSwatch(c, color, m.color == color, labels[index]).TabStop(m.color == color)
+    swatch := ui.ColorSwatch(color, m.color == color, labels[index]).TabStop(m.color == color)
     if index == 3 {
         swatch = swatch.Disabled(true)
     }
@@ -64,11 +64,11 @@ func (state *State) keyColorSwatch(event gfx.KeyEvent) gfx.EventResult {
 func (state *State) paintColorSwatch(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	colors := [...]gfx.Color{{}, {Green: 0.77, Red: 0.13, Blue: 0.37, Alpha: 1}, {Red: 0.23, Green: 0.51, Blue: 0.96, Alpha: 1}, {Red: 0.94, Green: 0.27, Blue: 0.27, Alpha: 1}}
 	labels := [...]string{"No color", "Green", "Blue", "Red (disabled)"}
-	state.drawPage(canvas, theme, size, 360, state.Text("连接颜色", "Connection color"), func(c ui.C) {
-		ui.Row(c).Gap(12).Children(func() {
+	state.drawPage(canvas, theme, size, 360, state.Text("连接颜色", "Connection color"), func() {
+		ui.Row().Gap(12).Children(func() {
 			for i, color := range colors {
 				selected := state.values[0] == int32(i)
-				swatch := ui.ColorSwatch(c, color, selected, labels[i]).
+				swatch := ui.ColorSwatch(color, selected, labels[i]).
 					Hit(colorSwatchItems.At(i), labels[i]).
 					TabStop(selected)
 				if i == 3 {
@@ -79,7 +79,7 @@ func (state *State) paintColorSwatch(canvas *gfx.Canvas, theme gfx.Theme, size g
 				}
 			}
 		})
-		ui.Wrap(c, state.Text("Tab 进入色板，方向键移动，Space 选择。", "Tab enters the palette, arrows move, and Space selects.")).
+		ui.Wrap(state.Text("Tab 进入色板，方向键移动，Space 选择。", "Tab enters the palette, arrows move, and Space selects.")).
 			FontSize(theme.Metrics.FontSizeS).Muted()
 	})
 }

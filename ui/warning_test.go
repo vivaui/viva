@@ -25,13 +25,13 @@ func TestWarningBorderOfTextControls(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			var field ui.Field
 			warn, invalid := false, false
-			d := openPage(t, func(c ui.C) {
+			d := openPage(t, func() {
 				field.Invalid = invalid
 				var box ui.Box
 				if kind == "text field" {
-					box = ui.TextField(c, &field, "Name", "")
+					box = ui.TextField(&field, "Name", "")
 				} else {
-					box = ui.TextArea(c, &field, "Name", "").Height(80)
+					box = ui.TextArea(&field, "Name", "").Height(80)
 				}
 				box.Warning(warn)
 			})
@@ -61,7 +61,7 @@ func TestWarningBorderOfTextControls(t *testing.T) {
 func TestFieldWarning(t *testing.T) {
 	var field ui.Field
 	field.Warning = true
-	d := openPage(t, func(c ui.C) { ui.TextField(c, &field, "Name", "") })
+	d := openPage(t, func() { ui.TextField(&field, "Name", "") })
 	if !hasColor(d, pageTheme.Warning) {
 		t.Fatal("a Field with Warning set paints no warning border")
 	}
@@ -78,7 +78,7 @@ func TestProgressStatusColorsTheFill(t *testing.T) {
 		"warning": {ui.StatusWarning, pageTheme.Warning},
 		"danger":  {ui.StatusDanger, pageTheme.Danger},
 	} {
-		d := openPage(t, func(c ui.C) { ui.Progress(c, 0.5).Status(test.status).Width(200) })
+		d := openPage(t, func() { ui.Progress(0.5).Status(test.status).Width(200) })
 		if !hasColor(d, test.want) {
 			t.Fatalf("%s: the fill is not painted in %+v", name, test.want)
 		}

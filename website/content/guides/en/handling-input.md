@@ -5,7 +5,7 @@ order: 4
 group: guides
 ---
 
-Input in a page is declared where it acts. A click is read where the control is declared: `ui.Button(c, "Save").Clicked()` is true in the paint that delivers it. `ui.List` chooses the row clicked and moves the choice with the arrow keys by itself; `ui.Splitter` captures the drag and keeps the panes in their limits by itself; a secondary press is `ui.ContextMenu` on the row. The page routes the window's pointer, keys, wheel and text input to the controls it declared, and `app.Config` keeps typed callbacks for input the page does not model, such as a custom-painted control or a host that routes another page's events. This guide covers both layers. The example below is a panel with a draggable divider, a list you click and move through with the arrow keys, a context menu, a keyboard shortcut and wheel scrolling.
+Input in a page is declared where it acts. A click is read where the control is declared: `ui.Button("Save").Clicked()` is true in the paint that delivers it. `ui.List` chooses the row clicked and moves the choice with the arrow keys by itself; `ui.Splitter` captures the drag and keeps the panes in their limits by itself; a secondary press is `ui.ContextMenu` on the row. The page routes the window's pointer, keys, wheel and text input to the controls it declared, and `app.Config` keeps typed callbacks for input the page does not model, such as a custom-painted control or a host that routes another page's events. This guide covers both layers. The example below is a panel with a draggable divider, a list you click and move through with the arrow keys, a context menu, a keyboard shortcut and wheel scrolling.
 
 <!-- example: input/main.go -->
 ```go
@@ -17,6 +17,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 var mailboxes = []string{"Inbox", "Drafts", "Sent", "Archive", "Trash"}
@@ -48,29 +49,29 @@ func (m *model) selected() int {
 
 // page declares the window. Each control writes what it changed into the model,
 // and the page reads that state as it declares the next paint.
-func (m *model) page(c ui.C) {
+func (m *model) page() {
 	// A shortcut is declared where it acts, as a click is read where it acts.
-	if ui.Shortcut(c, ui.Primary, "k") {
+	if ui.Shortcut(ui.Primary, "k") {
 		m.palette = !m.palette
 	}
 
-	theme := c.Theme()
+	theme := ui.PageTheme()
 	detail := mailboxes[m.selected()] + " selected"
 	if m.palette {
 		detail = "Command palette"
 	}
-	ui.Row(c).Fill().Children(func() {
+	ui.Row().Fill().Children(func() {
 		// The first pane is as wide as the splitter's state says; the list itself
 		// keeps its selection and scrolling.
-		ui.Column(c).Width(m.split.Pos).Background(theme.Card).Children(func() {
-			ui.List(c, &m.list, len(mailboxes), m.row).Label("Mailboxes").Grow(1)
+		ui.Column().Width(m.split.Pos).Background(theme.Card).Children(func() {
+			ui.List(&m.list, len(mailboxes), m.row).Label("Mailboxes").Grow(1)
 		})
 		// The splitter is the draggable divider: it captures the pointer, shows
 		// the resize cursor and keeps both panes within their minimum sizes.
-		ui.Splitter(c, &m.split).Mins(120, 200).Label("Resize panes")
-		ui.Column(c).Grow(1).Pad(16).Gap(8).Children(func() {
-			ui.Text(c, detail)
-			ui.Text(c, m.context).Muted()
+		ui.Splitter(&m.split).Mins(120, 200).Label("Resize panes")
+		ui.Column().Grow(1).Pad(16).Gap(8).Children(func() {
+			ui.Text(detail)
+			ui.Text(m.context).Muted()
 		})
 	})
 }
@@ -94,7 +95,7 @@ func (m *model) row(r ui.ListRow) {
 func newConfig(m *model) app.Config {
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: m.page, Theme: &theme})
-	return ui.Configure(page, app.Config{
+	return desktop.Configure(page, app.Config{
 		Title: "Input", Width: 640, Height: 360,
 		// The page routes pointer, wheel, keys and text input to the controls it
 		// declares; the focused splitter gets its arrow keys from the page.
@@ -111,13 +112,13 @@ func main() {
 
 ## Identities
 
-A page does not name its elements by hand. It names each by its place among the elements of its kind in its parent, and a row by `c.Key`, `c.KeyInt` or, in a `ui.List`, `ListState.Key`, so focus, hover and press follow a row as rows are inserted above it. The names are also accessible names: `ListState.Label` names a row for assistive technology, is the text the type-ahead that moves to it matches, and is what a test finds it by; `ListState.Name`, when set, is the name assistive technology reads and the test looks for, for a row whose spoken name is more than its text. `Box.Label` names a container such as the list. A test finds a control by the same name a user hears, with no coordinates or tree identifiers of its own.
+A page does not name its elements by hand. It names each by its place among the elements of its kind in its parent, and a row by `ui.Key`, `ui.KeyInt` or, in a `ui.List`, `ListState.Key`, so focus, hover and press follow a row as rows are inserted above it. The names are also accessible names: `ListState.Label` names a row for assistive technology, is the text the type-ahead that moves to it matches, and is what a test finds it by; `ListState.Name`, when set, is the name assistive technology reads and the test looks for, for a row whose spoken name is more than its text. `Box.Label` names a container such as the list. A test finds a control by the same name a user hears, with no coordinates or tree identifiers of its own.
 
-A control of your own takes `ui.ID(c)`. An application page names neither a `gfx.Tree` nor its controls by hand.
+A control of your own takes `ui.ID()`. An application page names neither a `gfx.Tree` nor its controls by hand.
 
 ## Pointer
 
-A click is handled where the control is declared: `ui.Button(c, "Save").Clicked()`, or `ListRow.Selected()` as the list shows the choice the click made. A drag between two panes needs no handler either: `ui.Splitter(c, &m.split)` captures the pointer, shows the resize cursor and keeps both panes within their minimum sizes, and the example only gives the first pane `m.split.Pos` wide. The context menu is declared on its target as well: `ui.ContextMenu(c, row.Element, ...)` opens at the pointer on a secondary press, and Shift+F10 opens it from the keyboard.
+A click is handled where the control is declared: `ui.Button("Save").Clicked()`, or `ListRow.Selected()` as the list shows the choice the click made. A drag between two panes needs no handler either: `ui.Splitter(&m.split)` captures the pointer, shows the resize cursor and keeps both panes within their minimum sizes, and the example only gives the first pane `m.split.Pos` wide. The context menu is declared on its target as well: `ui.ContextMenu(row.Element, ...)` opens at the pointer on a secondary press, and Shift+F10 opens it from the keyboard.
 
 `OnPointer` is for what the page does not model: a custom-painted control or a host that routes another page's pointer events. It receives down, move, up and exit events in logical window pixels, and `Target` is the identity under the pointer. A press keeps its original target through the move and up events that follow, and `Captured` is true while that is the case, which is what makes a drag of your own work even when the pointer leaves the control. The moves of a drag may be coalesced to the latest queued position, as the platform does natively, so a handler depends on the coordinates rather than on the number of calls: a drag that follows the displacement from its press still ends where the pointer is.
 
@@ -130,7 +131,7 @@ The page routes keys to the control with the focus. A `ui.List` uses them itself
 A `ui.Splitter` keeps its keyboard behavior in its own state, so give `SplitterState.Key` to the window's key callback and the focused divider moves with the arrow keys:
 
 ```go
-ui.Configure(page, app.Config{OnKey: m.split.Key /* ... */})
+desktop.Configure(page, app.Config{OnKey: m.split.Key /* ... */})
 ```
 
 `OnKey` receives the key events the page did not take, for the focused target. `Target` says which one, so a handler checks it before acting. `Key` names navigation, editing and function keys (`KeyDown`, `KeyEscape`, `KeyEnter`, `KeyTab`…). For a chord such as Ctrl+C, `Key` is `KeyUnknown` and `Text` holds the character without modifiers. A control of your own takes its keys through `ui.Handlers` instead; `OnKey` is the fallback below the page.
@@ -140,7 +141,7 @@ Focus is tracked for you. Where an element is declared, `Box.State().Focused`, `
 To keep the focus in the model, use `ui.FocusBind` on the control. Setting the field moves the focus there; a focus the user moves writes back into the field; `ui.FocusedValue` reads the focus that is committed, not a request waiting for a hidden element. The request is edge-triggered and waits while the control is not declared:
 
 ```go
-ui.FocusBind(ui.TextField(c, &m.query, "Search", ""), &m.focus, focusSearch)
+ui.FocusBind(ui.TextField(&m.query, "Search", ""), &m.focus, focusSearch)
 // m.focus = focusSearch moves the focus there; FocusedValue reports where it is.
 ```
 
@@ -148,7 +149,7 @@ The control needs an identity (a control, or a container given `Hit`), and a bin
 
 ## Shortcuts
 
-A page declares its shortcuts where they act: the example's `if ui.Shortcut(c, ui.Primary, "k") { m.palette = !m.palette }`. `ui.Primary` is Command on macOS and Control on Windows and Linux, so no helper is needed. `Box.Shortcut` on a container or control acts only while the focus is in it, the innermost of nested ones winning. A chord without Primary, Ctrl or Alt is left to a field or terminal being typed in, and while a Popover, Modal, Menu, or Select or Combobox list is open the page's own shortcuts wait.
+A page declares its shortcuts where they act: the example's `if ui.Shortcut(ui.Primary, "k") { m.palette = !m.palette }`. `ui.Primary` is Command on macOS and Control on Windows and Linux, so no helper is needed. `Box.Shortcut` on a container or control acts only while the focus is in it, the innermost of nested ones winning. A chord without Primary, Ctrl or Alt is left to a field or terminal being typed in, and while a Popover, Modal, Menu, or Select or Combobox list is open the page's own shortcuts wait.
 
 A handler of your own that matches a chord and wants it to act as a click on a control returns `EventResult.Activate` with that control's identity: the paint runs as the click's event pass, as for Enter on a focused button.
 

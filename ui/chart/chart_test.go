@@ -8,12 +8,13 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/chart"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // The month data of the components' own area chart examples.
 var (
-	desktop = []float32{186, 305, 237, 73, 209, 214}
-	mobile  = []float32{80, 200, 120, 190, 130, 140}
+	desktopVisits = []float32{186, 305, 237, 73, 209, 214}
+	mobileVisits  = []float32{80, 200, 120, 190, 130, 140}
 )
 
 func areaChart() components.AreaChart {
@@ -22,7 +23,7 @@ func areaChart() components.AreaChart {
 			{Key: "desktop", Label: "Desktop", Color: gfx.Color{Red: .2, Green: .4, Blue: .8, Alpha: 1}},
 			{Key: "mobile", Label: "Mobile", Color: gfx.Color{Red: .8, Green: .4, Blue: .2, Alpha: 1}},
 		},
-		Values:  [][]float32{desktop, mobile},
+		Values:  [][]float32{desktopVisits, mobileVisits},
 		Curve:   components.ChartCurveMonotone,
 		Grid:    components.ChartGridHorizontal,
 		Label:   "Monthly visitors",
@@ -36,7 +37,7 @@ func barChart() components.BarChart {
 			{Key: "desktop", Label: "Desktop", Color: gfx.Color{Red: .2, Green: .4, Blue: .8, Alpha: 1}},
 			{Key: "mobile", Label: "Mobile", Color: gfx.Color{Red: .8, Green: .4, Blue: .2, Alpha: 1}},
 		},
-		Values:  [][]float32{desktop, mobile},
+		Values:  [][]float32{desktopVisits, mobileVisits},
 		Grid:    components.ChartGridHorizontal,
 		Label:   "Monthly visitors",
 		Version: 1,
@@ -64,7 +65,7 @@ func openArea(t *testing.T) *harness {
 	h.area.OnHover = func(index int, active bool) { h.hover, h.active, h.hovers = index, active, h.hovers+1 }
 	h.area.OnPointer = func(gfx.PointerEvent) gfx.EventResult { h.moves++; return gfx.EventResult{} }
 	h.area.OnScroll = func(gfx.ScrollEvent) gfx.EventResult { h.wheels++; return gfx.EventResult{} }
-	h.open(func(c ui.C) { h.box = chart.View(c, "Visitors", h.area).Size(400, 240) })
+	h.open(func() { h.box = chart.View("Visitors", h.area).Size(400, 240) })
 	return h
 }
 
@@ -72,17 +73,17 @@ func openBar(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{t: t, bar: &chart.BarChartView{Chart: barChart()}, hover: -1}
 	h.bar.OnHover = func(index int, active bool) { h.hover, h.active, h.hovers = index, active, h.hovers+1 }
-	h.open(func(c ui.C) { h.box = chart.Bar(c, "Visitors", h.bar).Size(400, 240) })
+	h.open(func() { h.box = chart.Bar("Visitors", h.bar).Size(400, 240) })
 	return h
 }
 
-func (h *harness) open(view func(ui.C)) {
+func (h *harness) open(view func()) {
 	h.t.Helper()
 	var tree gfx.Tree
 	h.page = ui.NewPage(ui.PageConfig{Tree: &tree, View: view})
 	h.inv = new(app.Invalidator)
 	var err error
-	h.drv, err = app.NewDriver(ui.Configure(h.page, app.Config{Width: 480, Height: 320, Invalidator: h.inv}), nil)
+	h.drv, err = app.NewDriver(desktop.Configure(h.page, app.Config{Width: 480, Height: 320, Invalidator: h.inv}), nil)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -235,7 +236,7 @@ func TestBarViewPointerHover(t *testing.T) {
 	}
 }
 
-func paintPage(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func paintPage(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 480, Height: 320}, view)
@@ -246,8 +247,8 @@ func paintPage(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
 // draw function are made once, and the components painter reuses ChartState.
 func BenchmarkAreaViewPaint(b *testing.B) {
 	view := &chart.AreaChartView{Chart: areaChart()}
-	viewFn := func(c ui.C) {
-		chart.View(c, "Visitors", view).Size(400, 240)
+	viewFn := func() {
+		chart.View("Visitors", view).Size(400, 240)
 	}
 	var tree gfx.Tree
 	page := ui.NewPage(ui.PageConfig{Tree: &tree, View: viewFn})
@@ -300,8 +301,8 @@ func TestContainerViewPaint(t *testing.T) {
 		bounds = layout.Bounds
 		d.Canvas.Fill(layout.PlotBounds, gfx.Color{Alpha: .1})
 	}
-	viewFn := func(c ui.C) {
-		chart.ContainerView(c, "Commits", container).Size(400, 240)
+	viewFn := func() {
+		chart.ContainerView("Commits", container).Size(400, 240)
 	}
 	var tree gfx.Tree
 	page := ui.NewPage(ui.PageConfig{Tree: &tree, View: viewFn})
@@ -338,8 +339,8 @@ func TestContainerViewPaint(t *testing.T) {
 // made once with the container.
 func BenchmarkContainerViewPaint(b *testing.B) {
 	container := newContainer()
-	viewFn := func(c ui.C) {
-		chart.ContainerView(c, "Commits", container).Size(400, 240)
+	viewFn := func() {
+		chart.ContainerView("Commits", container).Size(400, 240)
 	}
 	var tree gfx.Tree
 	page := ui.NewPage(ui.PageConfig{Tree: &tree, View: viewFn})

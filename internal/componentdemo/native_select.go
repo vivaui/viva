@@ -17,35 +17,35 @@ var nativeSelectComponent = Component{
 if canvas.Clicked(tree.ID(page, "environment")) {
     open = !open
 }`, PageSnippet: `environment := "Production"
-ui.Select(c, &environment, []string{"Development", "Staging", "Production"}, nil).
+ui.Select(&environment, []string{"Development", "Staging", "Production"}, nil).
     Label("Environment").Hint("Choose environment")`, PageSnippetZh: `environment := "Production"
-ui.Select(c, &environment, []string{"Development", "Staging", "Production"}, nil).
+ui.Select(&environment, []string{"Development", "Staging", "Production"}, nil).
     Label("Environment").Hint("Choose environment")`},
 		{ID: "states", Title: "选择器状态", Description: "紧凑、无效与禁用触发器。", Snippet: `regions := []string{"us-east", "eu-west", "ap-south"}
 teams := []string{"No team"}
 plans := []string{"Enterprise"}
-ui.Select(c, &region, regions, nil).
+ui.Select(&region, regions, nil).
     Label("Region").Placeholder("Select a region").Small()
-ui.Select(c, &team, teams, nil).
+ui.Select(&team, teams, nil).
     Label("Team").Placeholder("No team").Invalid(team == "")
 plan := "Enterprise"
-ui.Select(c, &plan, plans, nil).Label("Plan").Disabled(true)`, PageSnippet: `regions := []string{"us-east", "eu-west", "ap-south"}
+ui.Select(&plan, plans, nil).Label("Plan").Disabled(true)`, PageSnippet: `regions := []string{"us-east", "eu-west", "ap-south"}
 teams := []string{"No team"}
 plans := []string{"Enterprise"}
-ui.Select(c, &m.region, regions, nil).
+ui.Select(&m.region, regions, nil).
     Label("Region").Placeholder("Select a region").Small()
-ui.Select(c, &m.team, teams, nil).
+ui.Select(&m.team, teams, nil).
     Label("Team").Placeholder("No team").Invalid(m.team == "")
 m.plan = "Enterprise"
-ui.Select(c, &m.plan, plans, nil).Label("Plan").Disabled(true)`, PageSnippetZh: `regions := []string{"us-east", "eu-west", "ap-south"}
+ui.Select(&m.plan, plans, nil).Label("Plan").Disabled(true)`, PageSnippetZh: `regions := []string{"us-east", "eu-west", "ap-south"}
 teams := []string{"No team"}
 plans := []string{"Enterprise"}
-ui.Select(c, &m.region, regions, nil).
+ui.Select(&m.region, regions, nil).
     Label("Region").Placeholder("Select a region").Small()
-ui.Select(c, &m.team, teams, nil).
+ui.Select(&m.team, teams, nil).
     Label("Team").Placeholder("No team").Invalid(m.team == "")
 m.plan = "Enterprise"
-ui.Select(c, &m.plan, plans, nil).Label("Plan").Disabled(true)`},
+ui.Select(&m.plan, plans, nil).Label("Plan").Disabled(true)`},
 	},
 }
 
@@ -65,15 +65,15 @@ type nativeSelectStatesDemo struct {
 func (state *State) paintNativeSelect(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	environments := []string{"Development", "Staging", "Production"}
 	if state.exampleID == "default" {
-		state.drawPage(canvas, theme, size, 560, state.Text("Native Select · 系统弹窗", "Native Select · System popup"), func(c ui.C) {
-			demo := ui.State[nativeSelectDemo](c, "native-select-demo")
+		state.drawPage(canvas, theme, size, 560, state.Text("Native Select · 系统弹窗", "Native Select · System popup"), func() {
+			demo := ui.State[nativeSelectDemo]("native-select-demo")
 			if !demo.ready {
 				demo.ready, demo.environment = true, "Production"
 			}
-			ui.Select(c, &demo.environment, environments, nil).
+			ui.Select(&demo.environment, environments, nil).
 				Label("Environment").Hint("Choose environment").FillWidth()
 			state.values[0] = nativeSelectValueIndex(demo.environment)
-			ui.Text(c, state.Text("平台适配器负责系统弹窗。", "The platform adapter owns the system popup.")).FontSize(theme.Metrics.FontSizeS).Muted()
+			ui.Text(state.Text("平台适配器负责系统弹窗。", "The platform adapter owns the system popup.")).FontSize(theme.Metrics.FontSizeS).Muted()
 		})
 		return
 	}
@@ -81,16 +81,16 @@ func (state *State) paintNativeSelect(canvas *gfx.Canvas, theme gfx.Theme, size 
 	regions := []string{"us-east", "eu-west", "ap-south"}
 	teams := []string{"No team"}
 	plans := []string{"Enterprise"}
-	state.drawPage(canvas, theme, size, 560, state.Text("Native Select · 系统弹窗", "Native Select · System popup"), func(c ui.C) {
-		demo := ui.State[nativeSelectStatesDemo](c, "native-select-states")
+	state.drawPage(canvas, theme, size, 560, state.Text("Native Select · 系统弹窗", "Native Select · System popup"), func() {
+		demo := ui.State[nativeSelectStatesDemo]("native-select-states")
 		if !demo.ready {
 			demo.ready, demo.plan = true, "Enterprise"
 		}
-		ui.Select(c, &demo.region, regions, nil).
+		ui.Select(&demo.region, regions, nil).
 			Label("Region").Placeholder("Select a region").Small().FillWidth()
-		ui.Select(c, &demo.team, teams, nil).
+		ui.Select(&demo.team, teams, nil).
 			Label("Team").Placeholder("No team").Invalid(demo.team == "").FillWidth()
-		ui.Select(c, &demo.plan, plans, nil).Label("Plan").Disabled(true).FillWidth()
+		ui.Select(&demo.plan, plans, nil).Label("Plan").Disabled(true).FillWidth()
 	})
 }
 

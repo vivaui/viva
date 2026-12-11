@@ -47,11 +47,11 @@ func (m *model) wire() {
 	}
 }
 
-func (m *model) viewPage(c ui.C) {
-	markdown.View(c, "Answer", &m.view).FillWidth().Height(320)
+func (m *model) viewPage() {
+	markdown.View("Answer", &m.view).FillWidth().Height(320)
 }
 
-func drawPage(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func drawPage(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 480, Height: 360}, view)

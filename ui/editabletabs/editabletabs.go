@@ -6,7 +6,7 @@
 //
 //	m.strip = editabletabs.New()
 //	// in the page:
-//	m.strip.View(c, "Sessions", &m.active, editabletabs.Spec{Tabs: m.tabs, Addable: true}).FillWidth()
+//	m.strip.View("Sessions", &m.active, editabletabs.Spec{Tabs: m.tabs, Addable: true}).FillWidth()
 //	if i, ok := m.strip.Closed(); ok {
 //		m.closeTab(i)
 //	}
@@ -126,10 +126,10 @@ func (t *EditableTabs) closable(i int) bool {
 	return i >= 0 && i < len(t.spec.Tabs) && !t.spec.Tabs[i].Pinned && !t.spec.Tabs[i].Disabled
 }
 
-// View declares the strip at c, showing *active as the active tab. label names the
-// strip for assistive technology. The strip is one line high; give it FillWidth.
-// Declare the view on its own, not inside a Memo.
-func (t *EditableTabs) View(c ui.C, label string, active *int, spec Spec) ui.Box {
+// View declares the strip, showing *active as the active tab. label names the
+// strip for assistive technology. The strip is one line high; give it
+// FillWidth.
+func (t *EditableTabs) View(label string, active *int, spec Spec) ui.Box {
 	if t == nil {
 		panic("editabletabs: View needs its EditableTabs")
 	}
@@ -154,7 +154,7 @@ func (t *EditableTabs) View(c ui.C, label string, active *int, spec Spec) ui.Box
 	if *active != t.seen {
 		t.seen, t.revealI = *active, *active
 	}
-	return ui.Control(c, label, &t.handlers).Height(height).Shrink(0).Draw(t.drawFn)
+	return ui.Control(label, &t.handlers).Height(height).Shrink(0).Draw(t.drawFn)
 }
 
 func (t *EditableTabs) focusInside() bool {

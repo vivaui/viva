@@ -50,18 +50,16 @@ type Tooltip struct {
 	Options components.ChartTooltipOptions
 }
 
-// ContainerView declares c's chart container. It paints the container chrome,
+// ContainerView declares the chart container. It paints the container chrome,
 // calls Container.Draw with the resolved layout, and paints Container.Tooltip
 // when one is set. The returned box is full width and 200 high unless a Width
 // or Height follows it. label names the control for assistive technology.
-//
-// Declare the container with the model, not inside a Memo.
-func ContainerView(c ui.C, label string, container *Container) ui.Box {
+func ContainerView(label string, container *Container) ui.Box {
 	if container == nil {
 		panic("chart: ContainerView needs its Container")
 	}
 	container.prepare()
-	return ui.Control(c, label, &container.handlers).
+	return ui.Control(label, &container.handlers).
 		FillWidth().Height(containerDefaultHeight).
 		Draw(container.drawFn)
 }

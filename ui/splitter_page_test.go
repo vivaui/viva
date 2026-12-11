@@ -7,12 +7,12 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-func splitPageWith(split *ui.SplitterState) func(ui.C) {
-	return func(c ui.C) {
-		ui.Row(c).Fill().Children(func() {
-			ui.Column(c).Width(split.Pos).Children(func() { ui.Text(c, "left") })
-			ui.Splitter(c, split).Mins(80, 80).Label("Resize panes")
-			ui.Column(c).Grow(1).Children(func() { ui.Text(c, "right") })
+func splitPageWith(split *ui.SplitterState) func() {
+	return func() {
+		ui.Row().Fill().Children(func() {
+			ui.Column().Width(split.Pos).Children(func() { ui.Text("left") })
+			ui.Splitter(split).Mins(80, 80).Label("Resize panes")
+			ui.Column().Grow(1).Children(func() { ui.Text("right") })
 		})
 	}
 }
@@ -64,12 +64,12 @@ type syncedSplitModel struct {
 	paneWidth float32
 }
 
-func (m *syncedSplitModel) view(c ui.C) {
+func (m *syncedSplitModel) view() {
 	m.paneWidth = m.split.Pos
-	ui.Row(c).Fill().Children(func() {
-		ui.Column(c).Width(m.paneWidth).Hit(gfx.Item(1), "First pane").Children(func() { ui.Text(c, "left") })
-		ui.Splitter(c, &m.split).Mins(80, 80).Label("Resize panes")
-		ui.Column(c).Grow(1).Children(func() { ui.Text(c, "right") })
+	ui.Row().Fill().Children(func() {
+		ui.Column().Width(m.paneWidth).Hit(gfx.Item(1), "First pane").Children(func() { ui.Text("left") })
+		ui.Splitter(&m.split).Mins(80, 80).Label("Resize panes")
+		ui.Column().Grow(1).Children(func() { ui.Text("right") })
 	})
 }
 

@@ -27,8 +27,8 @@ func newModel(titles ...string) *model {
 func TestWarmPaintAllocatesNothing(t *testing.T) {
 	m := newModel("alpha", "beta", "gamma")
 	m.tabs[0].Pinned = true
-	view := func(c ui.C) {
-		m.strip.View(c, "Sessions", &m.active, editabletabs.Spec{Tabs: m.tabs, Addable: true}).FillWidth()
+	view := func() {
+		m.strip.View("Sessions", &m.active, editabletabs.Spec{Tabs: m.tabs, Addable: true}).FillWidth()
 	}
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
@@ -48,8 +48,8 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 
 func BenchmarkViewPaint(b *testing.B) {
 	m := newModel("alpha", "beta", "gamma", "delta")
-	view := func(c ui.C) {
-		m.strip.View(c, "Sessions", &m.active, editabletabs.Spec{Tabs: m.tabs, Addable: true}).FillWidth()
+	view := func() {
+		m.strip.View("Sessions", &m.active, editabletabs.Spec{Tabs: m.tabs, Addable: true}).FillWidth()
 	}
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})

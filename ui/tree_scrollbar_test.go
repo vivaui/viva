@@ -26,8 +26,8 @@ func TestTreeInstallsItsOwnScrollbars(t *testing.T) {
 	canvas := &gfx.Canvas{}
 	canvas.SetTree(&tree)
 	canvas.BeginFrame()
-	page.Draw(canvas, gfx.Rect{Width: 200, Height: 96}, func(c C) {
-		Tree(c, &state, 10, func(i int) string { return fmt.Sprintf("row %d", i) }, nil).
+	page.Draw(canvas, gfx.Rect{Width: 200, Height: 96}, func() {
+		Tree(&state, 10, func(i int) string { return fmt.Sprintf("row %d", i) }, nil).
 			Size(200, 96).AlwaysScrollbars()
 	})
 	canvas.EndFrame()

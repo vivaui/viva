@@ -10,10 +10,10 @@ import (
 // only its look.
 func TestRadioBaseHonoursDisabled(t *testing.T) {
 	value := "one"
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.RadioBase(c, &value, "one", "one").Pad(6).Children(func() { ui.Text(c, "one") })
-			ui.RadioBase(c, &value, "two", "two").Pad(6).Children(func() { ui.Text(c, "two") }).Disabled(true)
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.RadioBase(&value, "one", "one").Pad(6).Children(func() { ui.Text("one") })
+			ui.RadioBase(&value, "two", "two").Pad(6).Children(func() { ui.Text("two") }).Disabled(true)
 		})
 	})
 	d.click("two")

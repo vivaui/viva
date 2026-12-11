@@ -20,15 +20,15 @@ group := components.BeginRadioGroup(canvas, theme, bounds, options, selected)
 if id, ok := group.Paint().Clicked(); ok {
     selected = id
 }`, PageSnippet: `plan := "Team"
-ui.RadioGroup(c).Children(func() {
-    ui.Radio(c, &plan, "Personal", "Personal")
-    ui.Radio(c, &plan, "Team", "Team")
-    ui.Radio(c, &plan, "Enterprise", "Enterprise")
+ui.RadioGroup().Children(func() {
+    ui.Radio(&plan, "Personal", "Personal")
+    ui.Radio(&plan, "Team", "Team")
+    ui.Radio(&plan, "Enterprise", "Enterprise")
 })`, PageSnippetZh: `plan := "Team"
-ui.RadioGroup(c).Children(func() {
-    ui.Radio(c, &plan, "Personal", "Personal")
-    ui.Radio(c, &plan, "Team", "Team")
-    ui.Radio(c, &plan, "Enterprise", "Enterprise")
+ui.RadioGroup().Children(func() {
+    ui.Radio(&plan, "Personal", "Personal")
+    ui.Radio(&plan, "Team", "Team")
+    ui.Radio(&plan, "Enterprise", "Enterprise")
 })`},
 		{ID: "horizontal", Title: "横向选择", Description: "等宽横向选项适合紧凑筛选。", Snippet: `plan := tree.Sub(page, tree.Name("plan"))
 options := []components.RadioOption{
@@ -40,15 +40,15 @@ group := components.BeginRadioGroup(canvas, theme, bounds, options, selected)
 if id, ok := group.Horizontal().Paint().Clicked(); ok {
     selected = id
 }`, PageSnippet: `plan := "Team"
-ui.Row(c).Gap(12).FocusGroup(ui.FocusHorizontal).Children(func() {
-    ui.Radio(c, &plan, "Personal", "Personal")
-    ui.Radio(c, &plan, "Team", "Team")
-    ui.Radio(c, &plan, "Enterprise", "Enterprise")
+ui.Row().Gap(12).FocusGroup(ui.FocusHorizontal).Children(func() {
+    ui.Radio(&plan, "Personal", "Personal")
+    ui.Radio(&plan, "Team", "Team")
+    ui.Radio(&plan, "Enterprise", "Enterprise")
 })`, PageSnippetZh: `plan := "Team"
-ui.Row(c).Gap(12).FocusGroup(ui.FocusHorizontal).Children(func() {
-    ui.Radio(c, &plan, "Personal", "Personal")
-    ui.Radio(c, &plan, "Team", "Team")
-    ui.Radio(c, &plan, "Enterprise", "Enterprise")
+ui.Row().Gap(12).FocusGroup(ui.FocusHorizontal).Children(func() {
+    ui.Radio(&plan, "Personal", "Personal")
+    ui.Radio(&plan, "Team", "Team")
+    ui.Radio(&plan, "Enterprise", "Enterprise")
 })`},
 		{ID: "states", Title: "禁用与无效", Description: "展示选中、无效和局部禁用语义。", Snippet: `plan := tree.Sub(page, tree.Name("plan"))
 options := []components.RadioOption{
@@ -60,15 +60,15 @@ group := components.BeginRadioGroup(canvas, theme, bounds, options, selected)
 if id, ok := group.Paint().Clicked(); ok {
     selected = id
 }`, PageSnippet: `plan := "Team"
-ui.RadioGroup(c).Children(func() {
-    ui.Radio(c, &plan, "Personal", "Personal")
-    ui.Radio(c, &plan, "Team", "Team")
-    ui.Radio(c, &plan, "Enterprise", "Enterprise").Disabled(true)
+ui.RadioGroup().Children(func() {
+    ui.Radio(&plan, "Personal", "Personal")
+    ui.Radio(&plan, "Team", "Team")
+    ui.Radio(&plan, "Enterprise", "Enterprise").Disabled(true)
 })`, PageSnippetZh: `plan := "Team"
-ui.RadioGroup(c).Children(func() {
-    ui.Radio(c, &plan, "Personal", "Personal")
-    ui.Radio(c, &plan, "Team", "Team")
-    ui.Radio(c, &plan, "Enterprise", "Enterprise").Disabled(true)
+ui.RadioGroup().Children(func() {
+    ui.Radio(&plan, "Personal", "Personal")
+    ui.Radio(&plan, "Team", "Team")
+    ui.Radio(&plan, "Enterprise", "Enterprise").Disabled(true)
 })`},
 	},
 }
@@ -129,25 +129,25 @@ func (state *State) paintRadioGroup(canvas *gfx.Canvas, theme gfx.Theme, size gf
 	}
 	horizontal := state.exampleID == "horizontal" && min(size.Width-48, float32(520)) >= 360
 	plans := [...]string{"Personal", "Team", "Enterprise"}
-	state.drawPage(canvas, theme, size, 520, "Workspace plan", func(c ui.C) {
-		page := ui.State[radioPageState](c, "plan")
+	state.drawPage(canvas, theme, size, 520, "Workspace plan", func() {
+		page := ui.State[radioPageState]("plan")
 		if !page.init {
 			page.plan, page.init = plans[state.values[0]], true
 		}
 		radios := func() {
 			for index, plan := range plans {
-				ui.Radio(c, &page.plan, plan, plan, ui.WithID(radioGroupItem.At(index)))
+				ui.Radio(&page.plan, plan, plan, ui.WithID(radioGroupItem.At(index)))
 			}
 		}
 		if horizontal {
-			ui.Row(c).Gap(12).FocusGroup(ui.FocusHorizontal).Children(radios)
+			ui.Row().Gap(12).FocusGroup(ui.FocusHorizontal).Children(radios)
 		} else {
-			ui.RadioGroup(c).Children(radios)
+			ui.RadioGroup().Children(radios)
 		}
 		if index := radioPlanIndex(plans[:], page.plan); index >= 0 {
 			state.values[0] = int32(index)
 		}
-		caption(c, state.Text("方向键移动焦点并更新调用方选中值。", "Arrow keys move focus and update the caller's selection."))
+		caption(state.Text("方向键移动焦点并更新调用方选中值。", "Arrow keys move focus and update the caller's selection."))
 	})
 }
 
@@ -164,9 +164,9 @@ func radioPlanIndex(plans []string, plan string) int {
 // Radio has no per-option invalid state.
 func (state *State) paintRadioGroupStates(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	var slot ui.Box
-	state.drawPage(canvas, theme, size, 520, "Workspace plan", func(c ui.C) {
-		slot = ui.Slot(c).Height(theme.Metrics.ControlHeight*3 + 24)
-		caption(c, state.Text("方向键移动焦点并更新调用方选中值。", "Arrow keys move focus and update the caller's selection."))
+	state.drawPage(canvas, theme, size, 520, "Workspace plan", func() {
+		slot = ui.Slot().Height(theme.Metrics.ControlHeight*3 + 24)
+		caption(state.Text("方向键移动焦点并更新调用方选中值。", "Arrow keys move focus and update the caller's selection."))
 	})
 	options := state.radioGroupOptionsFor()
 	group := components.BeginRadioGroup(canvas, theme, slot.Rect(), options[:], radioGroupItem.At(int(state.values[0])))

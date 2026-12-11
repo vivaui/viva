@@ -27,16 +27,16 @@ func newRowIdentityModel(rows int) *rowIdentityModel {
 	return m
 }
 
-func (m *rowIdentityModel) table(c ui.C, state *ui.TableState) {
-	ui.Table(c, state, ui.TableSpec{
+func (m *rowIdentityModel) table(state *ui.TableState) {
+	ui.Table(state, ui.TableSpec{
 		Columns:   []components.TableColumn{{}},
 		Source:    &m.rows,
 		RowHeight: 20,
 	}).Height(100)
 }
 
-func (m *rowIdentityModel) page(c ui.C) {
-	m.table(c, &m.First)
+func (m *rowIdentityModel) page() {
+	m.table(&m.First)
 }
 
 func (m *rowIdentityModel) pointer(event gfx.PointerEvent) gfx.EventResult {
@@ -117,11 +117,11 @@ func TestTableRowIDRoutesRealPointerAcrossScroll(t *testing.T) {
 
 func TestTableRowsIdentitiesArePerTableAndStableInAnOuterScroll(t *testing.T) {
 	m := newRowIdentityModel(40)
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			ui.Scroll(c).Grow(1).Children(func() {
-				m.table(c, &m.First)
-				m.table(c, &m.second)
+	d := openPage(t, func() {
+		ui.Column().Fill().Children(func() {
+			ui.Scroll().Grow(1).Children(func() {
+				m.table(&m.First)
+				m.table(&m.second)
 			})
 		})
 	})
@@ -176,10 +176,10 @@ func TestTableRowIDLastDeclarationAndZeroState(t *testing.T) {
 	other := tree.Sub(page, tree.Name("other"))
 	second := false
 	var state ui.TableState
-	d := openPage(t, func(c ui.C) {
-		ui.Table(c, &state, ui.TableSpec{Rows: rows, Columns: []ui.TableColumn{{}}, Source: &m.rows, RowHeight: 20})
+	d := openPage(t, func() {
+		ui.Table(&state, ui.TableSpec{Rows: rows, Columns: []ui.TableColumn{{}}, Source: &m.rows, RowHeight: 20})
 		if second {
-			ui.Table(c, &state, ui.TableSpec{Rows: other, Columns: []ui.TableColumn{{}}, Source: &m.rows, RowHeight: 20})
+			ui.Table(&state, ui.TableSpec{Rows: other, Columns: []ui.TableColumn{{}}, Source: &m.rows, RowHeight: 20})
 		}
 	})
 	firstID, ok := state.RowID(0)

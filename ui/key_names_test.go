@@ -14,12 +14,13 @@ import (
 // changes.
 func TestAKeyGivenToATextDoesNotRenameTheNextElement(t *testing.T) {
 	rows, painted := 2, 0
-	d := openPage(t, func(c ui.C) {
+	d := openPage(t, func() {
 		for i := range rows {
-			ui.Text(c.KeyInt(i), "row")
+			ui.KeyInt(i)
+			ui.Text("row")
 		}
-		ui.Row(c).Children(func() {
-			count := ui.State[int](c, "paints")
+		ui.Row().Children(func() {
+			count := ui.State[int]("paints")
 			*count++
 			painted = *count
 		})

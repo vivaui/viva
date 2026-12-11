@@ -464,11 +464,14 @@ func (w *gtkWindow) stateChanged(e *gdkEventWindowState) {
 	if e.Changed&gdkWindowStateFullscreen != 0 {
 		fullscreen := e.New&gdkWindowStateFullscreen != 0
 		if w.observeFullscreen(fullscreen) {
-			if w.config.OnRedraw != nil {
+			// A redraw that follows the application's callback, or one the
+			// window asks for when there is none to run.
+			if w.config.OnFullscreen != nil {
+				w.appRedraw()
+			} else {
 				w.redraw()
 			}
 		}
-
 	}
 	if e.Changed&gdkWindowStateMaximized != 0 {
 		maximized := e.New&gdkWindowStateMaximized != 0
@@ -478,11 +481,13 @@ func (w *gtkWindow) stateChanged(e *gdkEventWindowState) {
 		if w.wl != nil {
 			w.wl.updateRegions(w, int32(w.width+0.5), int32(w.height+0.5))
 		}
+		// The controls show whether the window is maximized: a redraw that
+		// follows the application's callback, or one the window asks for when
+		// there is none to run.
 		if changed && w.config.OnMaximize != nil {
 			w.config.OnMaximize(w.maximized)
-		}
-		if w.config.OnRedraw != nil {
-			// The controls show whether the window is maximized.
+			w.appRedraw()
+		} else {
 			w.redraw()
 		}
 	}

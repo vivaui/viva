@@ -12,7 +12,7 @@ import (
 // the permanent application facade.
 type Color = base.Color
 
-// Breakpoint is where a responsive change begins (Box.From, C.AtLeast): a window
+// Breakpoint is where a responsive change begins (Box.From, AtLeast): a window
 // size class, or Width(n) for the nearest Container.
 type Breakpoint = base.Breakpoint
 
@@ -77,14 +77,12 @@ type Identity = gfx.ID
 
 // The values a custom control's Handlers and a Draw callback work with.
 type (
-	Canvas       = gfx.Canvas
 	Bitmap       = gfx.Bitmap
 	KeyEvent     = gfx.KeyEvent
 	PointerEvent = gfx.PointerEvent
 	ScrollEvent  = gfx.ScrollEvent
 	EventResult  = gfx.EventResult
 	Modifiers    = gfx.Modifiers
-	Key          = gfx.Key
 	Role         = gfx.Role
 	// ControlState is the hovered, pressed, focused, selected and disabled state
 	// a recipe and a Draw callback are given.

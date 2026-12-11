@@ -8,15 +8,16 @@ import (
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/avatar"
 	"github.com/vivaui/viva/ui/comment"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 type model struct {
 	avatars [2]*avatar.State
 	replied int
-	view    func(ui.C)
+	view    func()
 	actions [2]func()
 	reply   func()
-	top     func(ui.C)
+	top     func()
 }
 
 func newModel() *model {
@@ -24,20 +25,18 @@ func newModel() *model {
 	for i := range m.avatars {
 		m.avatars[i] = avatar.New().Initials("AB")
 	}
-	var c ui.C
 	m.actions[0] = func() {
-		if ui.Button(c, "Reply").Ghost().Small().Clicked() {
+		if ui.Button("Reply").Ghost().Small().Clicked() {
 			m.replied++
 		}
 	}
 	m.reply = func() {
-		comment.View(c, comment.Spec{Avatar: m.avatars[1], Author: "Grace", Time: "1h", Content: "Agreed.", Actions: m.actions[1]}).FillWidth()
+		comment.View(comment.Spec{Avatar: m.avatars[1], Author: "Grace", Time: "1h", Content: "Agreed.", Actions: m.actions[1]}).FillWidth()
 	}
 	m.actions[1] = func() {}
-	m.view = func(cc ui.C) {
-		c = cc
-		ui.Column(c).Fill().Pad(16).Children(func() {
-			comment.View(c, comment.Spec{Avatar: m.avatars[0], Author: "Ada", Time: "2h ago", Content: "A longer comment that wraps over more than one line when the column is narrow enough.", Actions: m.actions[0], Replies: m.reply}).FillWidth()
+	m.view = func() {
+		ui.Column().Fill().Pad(16).Children(func() {
+			comment.View(comment.Spec{Avatar: m.avatars[0], Author: "Ada", Time: "2h ago", Content: "A longer comment that wraps over more than one line when the column is narrow enough.", Actions: m.actions[0], Replies: m.reply}).FillWidth()
 		})
 	}
 	return m
@@ -46,7 +45,7 @@ func newModel() *model {
 func TestActionsAndRepliesAreDeclared(t *testing.T) {
 	m := newModel()
 	page := ui.NewPage(ui.PageConfig{View: m.view})
-	d, err := app.NewDriver(ui.Configure(page, app.Config{Width: 320, Height: 320, Invalidator: new(app.Invalidator)}), nil)
+	d, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 320, Height: 320, Invalidator: new(app.Invalidator)}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

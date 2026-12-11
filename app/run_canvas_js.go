@@ -28,13 +28,19 @@ func RunCanvas(config Config, canvas *gfx.Canvas) error {
 	if err != nil {
 		return err
 	}
-	normalized.attachPosts()
-	defer normalized.Invalidator.closePosts()
+	normalized.attachDelivery()
+	defer normalized.closeDelivery()
 	if canvas == nil {
 		canvas = &gfx.Canvas{}
 	}
 	if normalized.Tree != nil {
 		canvas.SetTree(normalized.Tree)
+	}
+	// The wake function is built once: it is what drains the Delivery and
+	// runs OnWake, and the page calls it on every wake.
+	var onWake func()
+	if wake := normalized.wakeFunc(); wake != nil {
+		onWake = func() { wake() }
 	}
 	page := web.Config{
 		Title: normalized.Title, Width: normalized.Width, Height: normalized.Height,
@@ -50,7 +56,7 @@ func RunCanvas(config Config, canvas *gfx.Canvas) error {
 		OnClosed: normalized.OnClosed, OnActivate: normalized.OnActivate,
 		TextInput: webTextInput(normalized.TextInput),
 		Canvas:    canvas,
-		OnWake:    normalized.OnWake,
+		OnWake:    onWake,
 	}
 	if normalized.Invalidator != nil {
 		page.Waker = &normalized.Invalidator.waker

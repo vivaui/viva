@@ -17,11 +17,11 @@ import (
 // a press outside closing it. Choosing an item closes the menu; the focus goes
 // back to the anchor.
 //
-//	more := ui.Button(c, "More").Outline()
+//	more := ui.Button("More").Outline()
 //	if more.Clicked() {
 //		m.menu = !m.menu
 //	}
-//	ui.Menu(c, more, &m.menu, func(menu *ui.MenuItems) {
+//	ui.Menu(more, &m.menu, func(menu *ui.MenuItems) {
 //		if menu.Item("Rename").Clicked() {
 //			m.rename()
 //		}
@@ -43,22 +43,34 @@ import (
 // and Beside to its right, for a row of a list whose actions should not cover the
 // rows under it.
 //
-// Not inside a Memo.
-func Menu(c C, Anchor Box, open *bool, body func(*MenuItems)) {
+// A retained caller keeps the menu's independent declaration root and anchor.
+func Menu(Anchor Box, open *bool, body func(*MenuItems)) {
+	c := current()
+
 	p := c.page
-	p.ForbidInMemo("Menu")
+	if open == nil {
+		panic("ui: Menu needs its open state")
+	}
+	p.rootKeepsState()
+	if len(p.recording) != 0 {
+		p.declareElementMenu(Anchor, open, body)
+		return
+	}
 	if !*open {
 		return
 	}
 	scope := p.BoundScope(pkMenu, unsafe.Pointer(open))
 	menu := stateIn[MenuItems](p, scope, "menu")
 	menu.context = false
-	p.DeclareMenu(c, menu, scope, open, Anchor.i, nil, body)
+	p.DeclareMenu(menu, scope, open, Anchor.i, nil, body)
 }
 
 // AnchorRect is the rectangle the menu opens against: its anchor element's, or the
 // one MenuAt was given, as of the last layout.
 func (m *MenuItems) AnchorRect() Rect {
+	if m.anchor != nil {
+		return m.anchor.rect
+	}
 	if m.Anchor >= 0 && m.f != nil && int(m.Anchor) < len(m.f.Nodes) {
 		return m.f.Nodes[m.Anchor].Rect
 	}
@@ -71,21 +83,30 @@ func (m *MenuItems) AnchorRect() Rect {
 // Beside it as Menu does, flipped and kept inside the window by the same rules.
 // The keyboard goes back to where it was when it closes.
 //
-//	ui.MenuAt(c, &m.tabMenu, m.tabRect, func(menu *ui.MenuItems) {
+//	ui.MenuAt(&m.tabMenu, m.tabRect, func(menu *ui.MenuItems) {
 //		if menu.Item("Close tab").Clicked() { m.closeTab() }
 //	})
 //
-// Not inside a Memo.
-func MenuAt(c C, open *bool, anchor Rect, body func(*MenuItems)) {
+// MenuAt keeps its independent declaration root when its caller is retained.
+func MenuAt(open *bool, anchor Rect, body func(*MenuItems)) {
+	c := current()
+
 	p := c.page
-	p.ForbidInMemo("Menu")
+	if open == nil {
+		panic("ui: MenuAt needs its open state")
+	}
+	p.rootKeepsState()
+	if len(p.recording) != 0 {
+		p.declareMenuAt(open, anchor, body)
+		return
+	}
 	if !*open {
 		return
 	}
 	scope := p.BoundScope(pkMenu, unsafe.Pointer(open))
 	menu := stateIn[MenuItems](p, scope, "menu")
 	menu.context = false
-	p.DeclareMenu(c, menu, scope, open, -1, &menuOrigin{open: open, at: anchor, anchored: true}, body)
+	p.DeclareMenu(menu, scope, open, -1, &menuOrigin{open: open, at: anchor, anchored: true}, body)
 }
 
 // ContextMenu shows the items body declares at the pointer when target is pressed
@@ -95,14 +116,15 @@ func MenuAt(c C, open *bool, anchor Rect, body func(*MenuItems)) {
 // container given Hit, or a LabelFor element, whose menu opens on the control
 // it names.
 //
-//	row := ui.Row(c.KeyInt(h.ID)).Hit(ui.ID(c), h.Name).Children(...)
-//	ui.ContextMenu(c, row, func(menu *ui.MenuItems) {
+//	ui.KeyInt(h.ID)
+//	row := ui.Row().Hit(ui.ID(), h.Name).Children(...)
+//	ui.ContextMenu(row, func(menu *ui.MenuItems) {
 //		if menu.Item("Connect").Clicked() { m.connect(h) }
 //	})
 //
-// Not inside a Memo.
-func ContextMenu(c C, target Box, body func(*MenuItems)) {
-	contextMenu(c, target, gfx.Scope(0), nil, body)
+// Its target and independent menu root remain registered in a retained caller.
+func ContextMenu(target Box, body func(*MenuItems)) {
+	contextMenu(target, gfx.Scope(0), nil, body)
 }
 
 // ContextMenuAt shows a context menu at a point the application captured on its
@@ -112,20 +134,50 @@ func ContextMenu(c C, target Box, body func(*MenuItems)) {
 // the control whose focus and secondary-press token the menu takes; open owns
 // dismissal, just as it does for Menu.
 //
-// Not inside a Memo.
-func ContextMenuAt(c C, target Box, open *bool, at gfx.Point, body func(*MenuItems)) {
+// Its target and independent menu root remain registered in a retained caller.
+func ContextMenuAt(target Box, open *bool, at gfx.Point, body func(*MenuItems)) {
+	c := current()
+
+	if open == nil {
+		panic("ui: ContextMenuAt needs its open state")
+	}
+	if len(c.page.recording) != 0 {
+		c.page.declareContextMenu(target, open, Rect{X: at.X, Y: at.Y}, body)
+		return
+	}
 	if !*open {
 		return
 	}
-	contextMenu(c, target, c.page.BoundScope(pkMenu, unsafe.Pointer(open)), &menuOrigin{open: open, at: Rect{X: at.X, Y: at.Y}}, body)
+	contextMenu(target, c.page.BoundScope(pkMenu, unsafe.Pointer(open)), &menuOrigin{open: open, at: Rect{X: at.X, Y: at.Y}}, body)
 }
 
 func (m *MenuItems) RowHeight(height float32) { m.rowSize = height }
 
-func contextMenu(c C, target Box, Bound gfx.Scope, opened *menuOrigin, body func(*MenuItems)) {
+func contextMenu(target Box, Bound gfx.Scope, opened *menuOrigin, body func(*MenuItems)) {
+	c := current()
+
 	p := c.page
-	p.ForbidInMemo("ContextMenu")
-	id := target.N().ID
+	p.rootKeepsState()
+	if len(p.recording) != 0 {
+		p.declareContextMenu(target, nil, Rect{}, body)
+		return
+	}
+	contextMenuTarget(target, nil, Bound, opened, body)
+}
+
+func contextMenuTarget(target Box, field *fieldEntry, Bound gfx.Scope, opened *menuOrigin, body func(*MenuItems)) {
+	c := current()
+
+	p := c.page
+	id, node := gfx.ID{}, int32(-1)
+	if field != nil {
+		id = field.ID
+		if field.epoch == p.epoch {
+			node = field.box
+		}
+	} else {
+		id, node = target.N().ID, target.i
+	}
 	if id.IsZero() {
 		panic("ui: ContextMenu needs a target with an identity: a control, or a container given Hit")
 	}
@@ -135,7 +187,7 @@ func contextMenu(c C, target Box, Bound gfx.Scope, opened *menuOrigin, body func
 	}
 	menu := stateIn[MenuItems](p, scope, "context")
 	menu.context = true
-	p.contexts = append(p.contexts, contextTarget{ID: id, menu: menu, f: c.f, target: target.i})
+	p.contexts = append(p.contexts, contextTarget{ID: id, menu: menu, f: c.f, target: node, field: field})
 	if p.menuRoute == nil {
 		p.keyRoute, p.menuRoute = (*Page).RouteKey, (*Page).MenuKey
 		p.wheelRoute = (*Page).OverlayWheel
@@ -164,7 +216,7 @@ func contextMenu(c C, target Box, Bound gfx.Scope, opened *menuOrigin, body func
 			// press on one of its parts.
 			scope = p.tree.Sub(scope, p.menuName)
 		}
-		p.DeclareMenu(c, menu, scope, open, -1, opened, body)
+		p.DeclareMenu(menu, scope, open, -1, opened, body)
 	}
 }
 
@@ -186,6 +238,8 @@ type contextTarget struct {
 	menu   *MenuItems
 	f      *Frame
 	target int32
+	field  *fieldEntry
+	anchor *layoutAnchor
 }
 
 // hasPageContent reports whether any row is declared in the page.
@@ -201,6 +255,7 @@ func (m *MenuItems) hasPageContent() bool {
 // declare declares the menu's rows with body, and, as the pointer rests on its
 // rows, opens or closes its submenu.
 func (m *MenuItems) declare(body func(*MenuItems)) {
+	clear(m.Items)
 	m.Items = m.Items[:0]
 	m.subMenu = nil
 	body(m)
@@ -208,6 +263,7 @@ func (m *MenuItems) declare(body func(*MenuItems)) {
 		m.sub, m.subMenu = -1, nil // its row is gone, or disabled after Sub
 	}
 	m.hover()
+	m.Items = trimFlexCapacity(m.Items)
 }
 
 // submenuDelay is how long the pointer rests on a row before the submenu it opens or
@@ -273,6 +329,7 @@ type MenuItems struct {
 	f         *Frame
 	open      *bool
 	Anchor    int32 // the element a Menu hangs off; -1 for a ContextMenu
+	anchor    *layoutAnchor
 	scope     gfx.Scope
 	layer     uint16
 
@@ -303,6 +360,25 @@ type MenuItems struct {
 	drawItem     func(MenuItemParts)
 	panelPainter func(*gfx.Canvas, gfx.Rect, gfx.Theme)
 	itemPainter  func(style.MenuItemPaint)
+
+	// What MemoCheck compares of the popup's paint; nil until it is checked.
+	paintCheck *menuPaintCheck
+}
+
+// menuPaintCheck is what MemoCheck remembers of a Menu popup's paints: the
+// last one, and whether the coming one is a paint the menu had to paint as it
+// did the last time. It is kept out of MenuItems, which every retained menu
+// holds, so that only a menu under check pays for it.
+type menuPaintCheck struct {
+	compare bool // the popup of this paint is compared with the last one
+	mark    gfx.Mark
+	time    gfx.TimeObservation
+	span    gfx.Span
+	at      Rect
+	set     bool
+	held    bool // the pointer, the press or the focus was on one of the popup's controls
+	moving  bool // the popup read the clock or something was in flight
+	epoch   uint32
 }
 
 // MenuItemParts is one row of a menu declared Unpainted. The application paints
@@ -396,7 +472,7 @@ type MenuRow struct {
 	trailing      func(Surface *gfx.Canvas, bounds gfx.Rect, Palette gfx.Theme)
 	height        float32                                                       // a content row's height
 	Content       func(Surface *gfx.Canvas, bounds gfx.Rect, Palette gfx.Theme) // what paints a content row
-	pageContent   func(c C, bounds Rect)                                        // what a page content row declares
+	pageContent   func(bounds Rect)                                             // what a page content row declares
 	checked       int8                                                          // 1 a checked checkbox, 2 an unchecked one, 3 a chosen radio, 4 an unchosen one
 }
 
@@ -499,7 +575,7 @@ func (m *MenuItems) Content(height float32, body func(Surface *gfx.Canvas, bound
 // as a strip of color swatches. It is not an item, so the keyboard passes over it.
 // The row is placed where the menu's rows put it; it is for a menu that does not
 // scroll its rows.
-func (m *MenuItems) ContentPage(height float32, body func(c C, bounds Rect)) {
+func (m *MenuItems) ContentPage(height float32, body func(bounds Rect)) {
 	m.Items = append(m.Items, MenuRow{Kind: MenuRowPageContent, height: height, pageContent: body})
 }
 
@@ -639,6 +715,8 @@ func (p *Page) MenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		var trigger gfx.ID
 		if m.Anchor >= 0 {
 			trigger = m.f.Nodes[m.Anchor].ID
+		} else if m.anchor != nil {
+			trigger = m.anchor.id
 		}
 		_, inside := event.Target.In(m.scope)
 		// A context menu is modal: its arrows move through it from wherever the focus is,
@@ -682,7 +760,14 @@ func (p *Page) MenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	if event.Key == gfx.KeyF10 && event.Modifiers == gfx.ModifierShift && !event.Release {
 		for _, target := range p.contexts {
 			if target.ID == event.Target && !target.menu.shown {
-				r := target.f.Nodes[target.target].Rect
+				r := Rect{}
+				if target.anchor != nil {
+					r = target.anchor.rect
+				} else if target.target >= 0 {
+					r = target.f.Nodes[target.target].Rect
+				} else if target.field != nil && target.field.cache != nil {
+					r = target.field.cache.bounds
+				}
 				target.menu.shown, target.menu.at = true, Rect{X: r.X, Y: r.Y + r.Height}
 				return gfx.EventResult{Handled: true, Repaint: true}, true
 			}
@@ -749,7 +834,9 @@ func (p *Page) MenuWheel(event gfx.ScrollEvent) (gfx.EventResult, bool) {
 
 // declareMenu declares an open menu: its rows, its size, and the popup that places
 // it, under the anchor element or, with anchor -1, at menu.at.
-func (p *Page) DeclareMenu(c C, menu *MenuItems, scope gfx.Scope, open *bool, Anchor int32, opened *menuOrigin, body func(*MenuItems)) {
+func (p *Page) DeclareMenu(menu *MenuItems, scope gfx.Scope, open *bool, Anchor int32, opened *menuOrigin, body func(*MenuItems)) {
+	c := current()
+
 	p.overlay = true
 	if menu.paint == nil {
 		menu.paint = menu.draw // made once: a method value made in each paint allocates
@@ -774,7 +861,21 @@ func (p *Page) DeclareMenu(c C, menu *MenuItems, scope gfx.Scope, open *bool, An
 	}
 	width, height := menu.Size()
 	popup := f.Popup()
-	if Anchor >= 0 {
+	p.rootKeepsState()
+	if len(p.recording) != 0 {
+		p.SetScope(popup.i, scope)
+	}
+	if menu.anchor != nil {
+		anchor := PopupAnchor{node: -1, retained: menu.anchor}
+		switch menu.side {
+		case menuAbove:
+			anchor.Above(popup, 4, Start)
+		case MenuBeside:
+			anchor.Beside(popup, 4, Start)
+		default:
+			anchor.Below(popup, 4, Start)
+		}
+	} else if Anchor >= 0 {
 		anchorBox := Box{f: f, i: Anchor, gen: f.gen}
 		switch menu.side {
 		case menuAbove:
@@ -800,6 +901,15 @@ func (p *Page) DeclareMenu(c C, menu *MenuItems, scope gfx.Scope, open *bool, An
 	}
 	popup.Size(width, height).Within(f.bounds.Inset(gfx.All(DropdownMenuPadding)))
 	popup.Draw(menu.paint)
+	if p.menuRetained && p.checkingMemos() {
+		if menu.paintCheck == nil {
+			menu.paintCheck = new(menuPaintCheck)
+		}
+		menu.paintCheck.compare = p.menuCompare
+		f.Extra(popup.i).menu = p.menuBox(menu)
+	} else if menu.paintCheck != nil {
+		menu.paintCheck.compare = false
+	}
 	if menu.hasPageContent() {
 		// The page row is a child of the popup: it paints and takes hits in the
 		// menu's layer and focus scope, over the canvas rows the menu drew under it.
@@ -807,9 +917,13 @@ func (p *Page) DeclareMenu(c C, menu *MenuItems, scope gfx.Scope, open *bool, An
 			f.popupLayer = menu.layer
 		}
 		f.Nodes[popup.i].FocusScope = menu.scope.At(MenuFocus)
-		popup.Children(func() { menu.declarePageRows(c, width, height) })
+		popup.Children(func() { menu.declarePageRows(width, height) })
 	}
 	p.menus = append(p.menus, menu)
+	p.ensureMenuRoutes()
+}
+
+func (p *Page) ensureMenuRoutes() {
 	if p.menuRoute == nil {
 		p.keyRoute, p.menuRoute = (*Page).RouteKey, (*Page).MenuKey
 		p.wheelRoute = (*Page).OverlayWheel
@@ -836,7 +950,7 @@ func (m *MenuItems) Size() (width, height float32) {
 
 // declarePageRows declares the page controls of every page content row at the
 // place the menu's rows and scroll put them.
-func (m *MenuItems) declarePageRows(c C, width, height float32) {
+func (m *MenuItems) declarePageRows(width, height float32) {
 	pad := float32(DropdownMenuPadding)
 	y := pad - m.Scroll.Offset
 	for i := range m.Items {
@@ -845,8 +959,8 @@ func (m *MenuItems) declarePageRows(c C, width, height float32) {
 			y+row.height > 0 && y < height {
 			pageY, pageHeight := y, row.height
 			bounds := Rect{X: pad, Y: pageY, Width: max(width-2*pad, 0), Height: pageHeight}
-			Column(c).Absolute().Left(bounds.X).Top(bounds.Y).Width(bounds.Width).Height(bounds.Height).Children(func() {
-				row.pageContent(c, bounds)
+			Column().Absolute().Left(bounds.X).Top(bounds.Y).Width(bounds.Width).Height(bounds.Height).Children(func() {
+				row.pageContent(bounds)
 			})
 		}
 		y += m.rowExtent(i)

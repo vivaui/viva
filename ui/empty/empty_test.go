@@ -12,14 +12,14 @@ var icon = gfx.Icon{ViewBox: 24, Stroke: 2, Cap: gfx.CapRound, Join: gfx.JoinRou
 
 func measure(value string, size, weight float32) float32 { return float32(len(value)) * size * 0.55 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.BeginFrame()
 	canvas.Reset()
 	page.Draw(canvas, gfx.Rect{Width: 600, Height: 400}, view)
 	canvas.EndFrame()
 }
 
-func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
+func open(t testing.TB, view func()) (*ui.Page, *gfx.Canvas) {
 	t.Helper()
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
@@ -41,11 +41,9 @@ func textAt(canvas *gfx.Canvas, value string) (gfx.Text, bool) {
 
 // The words are centered in the room given, with the actions under them.
 func TestStateIsCenteredWithActionsBelow(t *testing.T) {
-	var c0 ui.C
-	actions := func() { ui.Button(c0, "Create project") }
-	view := func(c ui.C) {
-		c0 = c
-		empty.View(c, empty.Spec{Icon: icon, Title: "No projects yet", Description: "Create one."}, actions).Fill()
+	actions := func() { ui.Button("Create project") }
+	view := func() {
+		empty.View(empty.Spec{Icon: icon, Title: "No projects yet", Description: "Create one."}, actions).Fill()
 	}
 	_, canvas := open(t, view)
 	title, ok := textAt(canvas, "No projects yet")
@@ -67,7 +65,7 @@ func TestStateIsCenteredWithActionsBelow(t *testing.T) {
 func TestBoxedIconHasAMutedSquare(t *testing.T) {
 	theme := gfx.LightTheme()
 	squares := func(boxed bool) int {
-		view := func(c ui.C) { empty.View(c, empty.Spec{Icon: icon, Boxed: boxed, Title: "None"}, nil).Fill() }
+		view := func() { empty.View(empty.Spec{Icon: icon, Boxed: boxed, Title: "None"}, nil).Fill() }
 		_, canvas := open(t, view)
 		n := 0
 		for _, rectangle := range canvas.Rectangles() {
@@ -83,11 +81,9 @@ func TestBoxedIconHasAMutedSquare(t *testing.T) {
 }
 
 func TestWarmPaintAllocatesNothing(t *testing.T) {
-	var c0 ui.C
-	actions := func() { ui.Button(c0, "Create") }
-	view := func(c ui.C) {
-		c0 = c
-		empty.View(c, empty.Spec{Icon: icon, Boxed: true, Title: "None", Description: "Create one."}, actions).Fill()
+	actions := func() { ui.Button("Create") }
+	view := func() {
+		empty.View(empty.Spec{Icon: icon, Boxed: true, Title: "None", Description: "Create one."}, actions).Fill()
 	}
 	page, canvas := open(t, view)
 	if allocations := testing.AllocsPerRun(100, func() { draw(page, canvas, view) }); allocations != 0 {
@@ -96,8 +92,8 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 }
 
 func BenchmarkViewPaint(b *testing.B) {
-	view := func(c ui.C) {
-		empty.View(c, empty.Spec{Icon: icon, Title: "None", Description: "Create one."}, nil).Fill()
+	view := func() {
+		empty.View(empty.Spec{Icon: icon, Title: "None", Description: "Create one."}, nil).Fill()
 	}
 	page, canvas := open(b, view)
 	b.ReportAllocs()

@@ -9,12 +9,12 @@ import (
 // A page Bubble is a row-sized surface: it measures its wrapped text, stays
 // inside 80% of its row and carries a hit named by the caller.
 func TestPageBubbleSizesToItsText(t *testing.T) {
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).FillWidth().Children(func() {
-			ui.Bubble(c, "A short message", ui.BubbleMuted).
-				Hit(ui.ID(c), "Short").Self(ui.Start)
-			ui.Bubble(c, "A much longer message that has to wrap onto more than one line in a narrow window", ui.BubbleTinted).
-				Hit(ui.ID(c), "Long").Self(ui.End)
+	d := openPage(t, func() {
+		ui.Column().FillWidth().Children(func() {
+			ui.Bubble("A short message", ui.BubbleMuted).
+				Hit(ui.ID(), "Short").Self(ui.Start)
+			ui.Bubble("A much longer message that has to wrap onto more than one line in a narrow window", ui.BubbleTinted).
+				Hit(ui.ID(), "Long").Self(ui.End)
 		})
 	})
 	short, long := d.hit("Short"), d.hit("Long")

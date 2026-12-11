@@ -9,15 +9,16 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/tag"
 )
 
 // open runs a page of one tag and reports what the page read from it.
 func open(t *testing.T, spec tag.Spec, closed, toggled *int) *headless.Session {
 	t.Helper()
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			result := tag.View(c, "production", spec)
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Pad(16).Children(func() {
+			result := tag.View("production", spec)
 			if result.Closed {
 				*closed++
 			}
@@ -26,7 +27,7 @@ func open(t *testing.T, spec tag.Spec, closed, toggled *int) *headless.Session {
 			}
 		})
 	}})
-	session, err := headless.Open(ui.Configure(page, app.Config{Title: "Tag", Width: 320, Height: 120}), nil, headless.Options{Scale: 1})
+	session, err := headless.Open(desktop.Configure(page, app.Config{Title: "Tag", Width: 320, Height: 120}), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

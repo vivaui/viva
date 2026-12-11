@@ -66,8 +66,8 @@ func (m *model) wire() {
 	}
 }
 
-func (m *model) viewPage(c ui.C) {
-	avatareditor.View(c, "Editor", &m.view).Size(360, 260)
+func (m *model) viewPage() {
+	avatareditor.View("Editor", &m.view).Size(360, 260)
 }
 
 func (m *model) open(t testing.TB) {
@@ -78,14 +78,14 @@ func (m *model) open(t testing.TB) {
 	draw(m.page, m.canvas, m.viewPage)
 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 400, Height: 320}, view)
 	canvas.EndFrame()
 }
 
-func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(ui.C), id gfx.ID) {
+func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(), id gfx.ID) {
 	canvas.BeginEventPass(id, gfx.ClickInfo{})
 	draw(page, canvas, view)
 	canvas.EndEventPass()
@@ -196,7 +196,7 @@ func TestZeroIdentityIsOmitted(t *testing.T) {
 	view.Bitmap = testBitmap()
 	view.IDs = avatareditor.IDs{Canvas: testCanvas, ZoomIn: testZoomIn}
 	view.Labels = avatareditor.Labels{Canvas: "Avatar crop", Reset: "Reset"}
-	viewPage := func(c ui.C) { avatareditor.View(c, "Editor", &view).Size(360, 260) }
+	viewPage := func() { avatareditor.View("Editor", &view).Size(360, 260) }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: viewPage, Theme: &theme})
 	canvas := new(gfx.Canvas)

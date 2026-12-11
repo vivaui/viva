@@ -10,19 +10,20 @@ import (
 	"github.com/vivaui/viva/internal/reloadwire"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/window"
 )
 
 func TestSupervisorForwardsTextInputAndIMECompositionThroughAppDriver(t *testing.T) {
 	var name string
 	page := ui.NewPage(ui.PageConfig{
-		View: func(c ui.C) {
-			ui.Column(c).Fill().Pad(16).Children(func() {
-				ui.TextField(c, &name, "Name", "Your name").Width(240)
+		View: func() {
+			ui.Column().Fill().Pad(16).Children(func() {
+				ui.TextField(&name, "Name", "Your name").Width(240)
 			})
 		},
 	})
-	pageConfig := ui.Configure(page, app.Config{Title: "IME", Width: 360, Height: 160})
+	pageConfig := desktop.Configure(page, app.Config{Title: "IME", Width: 360, Height: 160})
 
 	worker, shutdown := startInputWorker(t, reloadwire.WorkerConfig{
 		Window: reloadwire.WindowConfig{

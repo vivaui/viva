@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // selectable is a headless window with one TextSelectionArea, declared by body.
@@ -17,15 +18,15 @@ type selectable struct {
 	driver *app.Driver
 	canvas *gfx.Canvas
 	area   ui.TextSelectionState
-	body   func(c ui.C)
+	body   func()
 }
 
-func openSelectable(t *testing.T, body func(c ui.C)) *selectable {
+func openSelectable(t *testing.T, body func()) *selectable {
 	t.Helper()
 	s := &selectable{t: t, body: body}
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Fill().Pad(16).Gap(8).Children(func() {
-			ui.TextSelectionArea(c, &s.area).FillWidth().Gap(4).Children(func() { s.body(c) })
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Fill().Pad(16).Gap(8).Children(func() {
+			ui.TextSelectionArea(&s.area).FillWidth().Gap(4).Children(func() { s.body() })
 		})
 	}})
 	s.open(page)
@@ -35,7 +36,7 @@ func openSelectable(t *testing.T, body func(c ui.C)) *selectable {
 func (s *selectable) open(page *ui.Page) {
 	s.t.Helper()
 	s.canvas = &gfx.Canvas{}
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 640, Height: 360}), s.canvas)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 640, Height: 360}), s.canvas)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -104,9 +105,9 @@ func (s *selectable) copied() string {
 // A drag from one text into another selects the end of the first and the start of the
 // second, and copies them as their source, one per line.
 func TestTextSelectionAreaDragsAcrossTexts(t *testing.T) {
-	s := openSelectable(t, func(c ui.C) {
-		ui.Text(c, "host key fingerprint")
-		ui.Text(c, "SHA256:abcdef")
+	s := openSelectable(t, func() {
+		ui.Text("host key fingerprint")
+		ui.Text("SHA256:abcdef")
 	})
 	fx, fy := s.start("host key fingerprint")
 	tx, ty := s.end("SHA256:abcdef")
@@ -122,11 +123,11 @@ func TestTextSelectionAreaDragsAcrossTexts(t *testing.T) {
 // A label and its value side by side in a row copy as one line, joined with a tab, so
 // rows of them paste into a table.
 func TestTextSelectionAreaJoinsARowWithATab(t *testing.T) {
-	s := openSelectable(t, func(c ui.C) {
+	s := openSelectable(t, func() {
 		for _, row := range [][2]string{{"Address", "10.0.0.2"}, {"Type", "ed25519"}} {
-			ui.Row(c).Gap(6).Children(func() {
-				ui.Text(c, row[0]).Width(90)
-				ui.Text(c, row[1])
+			ui.Row().Gap(6).Children(func() {
+				ui.Text(row[0]).Width(90)
+				ui.Text(row[1])
 			})
 		}
 	})
@@ -143,8 +144,8 @@ func TestTextSelectionAreaJoinsARowWithATab(t *testing.T) {
 
 // A double press selects the word under the pointer and a triple press its line.
 func TestTextSelectionAreaSelectsAWordAndALine(t *testing.T) {
-	s := openSelectable(t, func(c ui.C) {
-		ui.Text(c, "connection refused by peer")
+	s := openSelectable(t, func() {
+		ui.Text("connection refused by peer")
 	})
 	r := s.text("connection refused by peer")
 	line := "connection refused by peer"
@@ -164,9 +165,9 @@ func TestTextSelectionAreaSelectsAWordAndALine(t *testing.T) {
 
 // Shift with a press extends the selection from where it began.
 func TestTextSelectionAreaShiftPressExtends(t *testing.T) {
-	s := openSelectable(t, func(c ui.C) {
-		ui.Text(c, "first line")
-		ui.Text(c, "second line")
+	s := openSelectable(t, func() {
+		ui.Text("first line")
+		ui.Text("second line")
 	})
 	r := s.text("first line")
 	x, y := r.X+s.width("first line", "first "), r.Y+r.Height/2
@@ -185,13 +186,13 @@ func TestTextSelectionAreaShiftPressExtends(t *testing.T) {
 // clicks it, and Select All leaves its words out; nor is what Unselectable takes out.
 func TestTextSelectionAreaLeavesControlsAlone(t *testing.T) {
 	clicks := 0
-	s := openSelectable(t, func(c ui.C) {
-		ui.Text(c, "error: timeout")
-		if ui.Button(c, "Retry").Clicked() {
+	s := openSelectable(t, func() {
+		ui.Text("error: timeout")
+		if ui.Button("Retry").Clicked() {
 			clicks++
 		}
-		ui.Text(c, "decoration").Unselectable()
-		ui.Text(c, "after")
+		ui.Text("decoration").Unselectable()
+		ui.Text("after")
 	})
 	b := s.text("Retry")
 	s.must(s.driver.Click(b.X+b.Width/2, b.Y+b.Height/2))
@@ -213,8 +214,8 @@ func TestTextSelectionAreaLeavesControlsAlone(t *testing.T) {
 // A text cut short by an ellipsis copies whole.
 func TestTextSelectionAreaCopiesTheTextAnEllipsisCut(t *testing.T) {
 	long := strings.Repeat("/very/long/remote/path", 12)
-	s := openSelectable(t, func(c ui.C) {
-		ui.Text(c, long).Ellipsis()
+	s := openSelectable(t, func() {
+		ui.Text(long).Ellipsis()
 	})
 	var shown gfx.Rect
 	for _, text := range s.driver.Snapshot().Texts {
@@ -237,13 +238,13 @@ func TestTextSelectionAreaCopiesTheTextAnEllipsisCut(t *testing.T) {
 func TestTextSelectionAreaDropsTheSelection(t *testing.T) {
 	var field string
 	s := &selectable{t: t}
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Fill().Pad(16).Gap(8).Children(func() {
-			ui.TextSelectionArea(c, &s.area).FillWidth().Children(func() {
-				ui.Text(c, "selected words")
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Fill().Pad(16).Gap(8).Children(func() {
+			ui.TextSelectionArea(&s.area).FillWidth().Children(func() {
+				ui.Text("selected words")
 			})
-			ui.Spacer(c).Height(80)
-			ui.TextField(c, &field, "Name", "type here").Width(200)
+			ui.Spacer().Height(80)
+			ui.TextField(&field, "Name", "type here").Width(200)
 		})
 	}})
 	s.open(page)
@@ -280,8 +281,8 @@ func TestTextSelectionAreaDropsTheSelection(t *testing.T) {
 
 // A secondary press opens Copy and Select All; Copy puts the selection on the clipboard.
 func TestTextSelectionAreaMenuCopies(t *testing.T) {
-	s := openSelectable(t, func(c ui.C) {
-		ui.Text(c, "ssh: handshake failed")
+	s := openSelectable(t, func() {
+		ui.Text("ssh: handshake failed")
 	})
 	fx, fy := s.start("ssh: handshake failed")
 	tx, ty := s.end("ssh: handshake failed")
@@ -301,9 +302,9 @@ func TestTextSelectionAreaMenuCopies(t *testing.T) {
 // Shift with an arrow key moves the end of the selection by a character, into the next
 // text past the end of one.
 func TestTextSelectionAreaShiftArrowExtends(t *testing.T) {
-	s := openSelectable(t, func(c ui.C) {
-		ui.Text(c, "ab")
-		ui.Text(c, "cd")
+	s := openSelectable(t, func() {
+		ui.Text("ab")
+		ui.Text("cd")
 	})
 	fx, fy := s.start("ab")
 	tx, ty := s.end("ab")
@@ -325,11 +326,11 @@ func TestTextSelectionAreaDragScrollsItsArea(t *testing.T) {
 	for i := range lines {
 		lines[i] = "line " + string(rune('A'+i%26)) + strings.Repeat("x", i)
 	}
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Scroll(c).Height(200).FillWidth().Children(func() {
-			ui.TextSelectionArea(c, &s.area).FillWidth().Children(func() {
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Scroll().Height(200).FillWidth().Children(func() {
+			ui.TextSelectionArea(&s.area).FillWidth().Children(func() {
 				for _, line := range lines {
-					ui.Text(c, line)
+					ui.Text(line)
 				}
 			})
 		})
@@ -352,8 +353,8 @@ func TestTextSelectionAreaDragScrollsItsArea(t *testing.T) {
 
 // Selecting fills the primary selection where the desktop has one.
 func TestTextSelectionAreaFillsThePrimarySelection(t *testing.T) {
-	s := openSelectable(t, func(c ui.C) {
-		ui.Text(c, "middle click pastes this")
+	s := openSelectable(t, func() {
+		ui.Text("middle click pastes this")
 	})
 	if _, err := app.PrimarySelection(); err == app.ErrUnsupported {
 		t.Skip("only an X11 desktop has a primary selection")
@@ -366,13 +367,13 @@ func TestTextSelectionAreaFillsThePrimarySelection(t *testing.T) {
 	}
 }
 
-func selectionPage(area *ui.TextSelectionState) func(ui.C) {
-	return func(c ui.C) {
-		ui.TextSelectionArea(c, area).FillWidth().Gap(4).Children(func() {
+func selectionPage(area *ui.TextSelectionState) func() {
+	return func() {
+		ui.TextSelectionArea(area).FillWidth().Gap(4).Children(func() {
 			for i := range 40 {
-				ui.Row(c).Gap(6).Children(func() {
-					ui.Text(c, detailLabels[i%len(detailLabels)]).Width(120)
-					ui.Paragraph(c, "a value long enough to wrap onto a second line at this width", 2).Width(180)
+				ui.Row().Gap(6).Children(func() {
+					ui.Text(detailLabels[i%len(detailLabels)]).Width(120)
+					ui.Paragraph("a value long enough to wrap onto a second line at this width", 2).Width(180)
 				})
 			}
 		})
@@ -398,12 +399,12 @@ func TestTextSelectionAreaPaintAllocatesNothing(t *testing.T) {
 
 // BenchmarkTextSelectionArea is the cost of the same texts in an area and out of one.
 func BenchmarkTextSelectionArea(b *testing.B) {
-	plain := func(c ui.C) {
-		ui.Column(c).FillWidth().Gap(4).Children(func() {
+	plain := func() {
+		ui.Column().FillWidth().Gap(4).Children(func() {
 			for i := range 40 {
-				ui.Row(c).Gap(6).Children(func() {
-					ui.Text(c, detailLabels[i%len(detailLabels)]).Width(120)
-					ui.Paragraph(c, "a value long enough to wrap onto a second line at this width", 2).Width(180)
+				ui.Row().Gap(6).Children(func() {
+					ui.Text(detailLabels[i%len(detailLabels)]).Width(120)
+					ui.Paragraph("a value long enough to wrap onto a second line at this width", 2).Width(180)
 				})
 			}
 		})
@@ -411,7 +412,7 @@ func BenchmarkTextSelectionArea(b *testing.B) {
 	var area ui.TextSelectionState
 	for _, bench := range []struct {
 		name string
-		view func(ui.C)
+		view func()
 	}{{"plain", plain}, {"area", selectionPage(&area)}} {
 		b.Run(bench.name, func(b *testing.B) {
 			page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
@@ -428,9 +429,10 @@ func BenchmarkTextSelectionArea(b *testing.B) {
 // A group region that names its content for assistive technology does not take the
 // text inside it out of the area, as a button does.
 func TestTextSelectionAreaKeepsTheTextOfAGroupRegion(t *testing.T) {
-	s := openSelectable(t, func(c ui.C) {
-		ui.Row(c).HitWith(ui.ID(c.Part("path")), "Path", gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true, SkipTab: true}).
-			Children(func() { ui.Text(c, "/srv/backups/2026-11-26.tar.gz") })
+	s := openSelectable(t, func() {
+		ui.Part("path")
+		ui.Row().HitWith(ui.ID(), "Path", gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true, SkipTab: true}).
+			Children(func() { ui.Text("/srv/backups/2026-11-26.tar.gz") })
 	})
 	fx, fy := s.start("/srv/backups/2026-11-26.tar.gz")
 	tx, ty := s.end("/srv/backups/2026-11-26.tar.gz")
@@ -446,12 +448,12 @@ func TestTextSelectionAreaStateCopiedByValue(t *testing.T) {
 	var first, second ui.TextSelectionState
 	showSecond := false
 	s := &selectable{t: t}
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
+	page := ui.NewPage(ui.PageConfig{View: func() {
 		area := &first
 		if showSecond {
 			area = &second
 		}
-		ui.TextSelectionArea(c, area).FillWidth().Children(func() { ui.Text(c, "copied state") })
+		ui.TextSelectionArea(area).FillWidth().Children(func() { ui.Text("copied state") })
 	}})
 	s.open(page)
 	fx, fy := s.start("copied state")
@@ -469,9 +471,9 @@ func TestTextSelectionAreaStateCopiedByValue(t *testing.T) {
 // Select All from the menu selects everything and gives the area the keyboard back, so
 // Primary+C copies what it selected.
 func TestTextSelectionAreaMenuGivesTheKeyboardBack(t *testing.T) {
-	s := openSelectable(t, func(c ui.C) {
-		ui.Text(c, "first")
-		ui.Text(c, "second")
+	s := openSelectable(t, func() {
+		ui.Text("first")
+		ui.Text("second")
 	})
 	x, y := s.start("first")
 	s.must(s.driver.Press(x, y, gfx.PointerButtonSecondary))
@@ -489,10 +491,10 @@ func TestTextSelectionAreaMenuGivesTheKeyboardBack(t *testing.T) {
 // A drag that begins in the blank part of the area, beside the words, selects from the
 // nearest of them.
 func TestTextSelectionAreaDragFromTheBlankBeside(t *testing.T) {
-	s := openSelectable(t, func(c ui.C) {
-		ui.Row(c).Gap(24).Children(func() {
-			ui.Spacer(c).Width(30)
-			ui.Text(c, "build 2026.11.26")
+	s := openSelectable(t, func() {
+		ui.Row().Gap(24).Children(func() {
+			ui.Spacer().Width(30)
+			ui.Text("build 2026.11.26")
 		})
 	})
 	r := s.text("build 2026.11.26")
@@ -506,8 +508,8 @@ func TestTextSelectionAreaDragFromTheBlankBeside(t *testing.T) {
 // A double press past the end of a line that has a next one picks the line's last
 // word, not the line break after it.
 func TestTextSelectionAreaDoublePressAtALineEndPicksItsLastWord(t *testing.T) {
-	s := openSelectable(t, func(c ui.C) {
-		ui.Text(c, "first line\nsecond line")
+	s := openSelectable(t, func() {
+		ui.Text("first line\nsecond line")
 	})
 	whole := "first line\nsecond line"
 	r := s.text(whole)
@@ -521,7 +523,7 @@ func TestTextSelectionAreaDoublePressAtALineEndPicksItsLastWord(t *testing.T) {
 // Shift with a press after a double press extends by words, keeping the first one whole.
 func TestTextSelectionAreaShiftPressAfterAWordExtendsByWords(t *testing.T) {
 	line := "connection refused by peer"
-	s := openSelectable(t, func(c ui.C) { ui.Text(c, line) })
+	s := openSelectable(t, func() { ui.Text(line) })
 	r := s.text(line)
 	y := r.Y + r.Height/2
 	inside := func(word string) float32 {

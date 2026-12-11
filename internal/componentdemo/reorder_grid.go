@@ -61,7 +61,7 @@ grid := m.reorderGrid
 grid.HandleHitSlop = 8
 grid.Draw = m.drawReorderGrid
 grid.Move = m.applyReorderMove
-grid.View(c, "Host order").FillWidth().Height(220)
+grid.View("Host order").FillWidth().Height(220)
 // Pointer, key and wheel callbacks are optional observers; the wrapper routes
 // reorder input to State either way.`,
 		PageSnippetZh: `// m.reorderGrid 是 reordergrid.Grid。
@@ -69,15 +69,15 @@ grid := m.reorderGrid
 grid.HandleHitSlop = 8
 grid.Draw = m.drawReorderGrid
 grid.Move = m.applyReorderMove
-grid.View(c, "主机排序").FillWidth().Height(220)
+grid.View("主机排序").FillWidth().Height(220)
 // Pointer、按键和滚轮回调是可选的观察者；重排输入始终由包装路由到 State。`,
 	}},
 }
 
 func (state *State) paintReorderGrid(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	demo := state.reorderGrid
-	state.drawPage(canvas, theme, size, 620, state.Text("Reorder Grid · 卡片顺序", "Reorder Grid · Card order"), func(c ui.C) {
-		reordergrid.View(c, state.Text("主机排序", "Host order"), &demo.view).FillWidth().Height(220)
+	state.drawPage(canvas, theme, size, 620, state.Text("Reorder Grid · 卡片顺序", "Reorder Grid · Card order"), func() {
+		reordergrid.View(state.Text("主机排序", "Host order"), &demo.view).FillWidth().Height(220)
 	})
 }
 

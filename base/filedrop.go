@@ -7,7 +7,7 @@ import "github.com/vivaui/viva/gfx"
 // the model, next to the state the drop changes, and declare the area every
 // paint:
 //
-//	ui.Column(c).FillWidth().DropFiles(&m.drop)
+//	ui.Column().FillWidth().DropFiles(&m.drop)
 //	// in the page, after the area:
 //	if m.drop.Over() { /* paint the highlight */ }
 //	if files, paths := m.drop.Dropped(); len(files) > 0 { /* take them */ }
@@ -21,9 +21,10 @@ import "github.com/vivaui/viva/gfx"
 //
 // The files are the window's (gfx.FileDropEvent): Files read the same way on
 // every platform, and Paths are absolute file system paths on a native target
-// and empty in a browser. Do not declare an area inside a Memo: a copied area
-// would not declare it again. One state is one area.
+// and empty in a browser. Areas inside a Memo keep their route and follow the
+// cached area's position. One state is one area.
 type FileDropState struct {
+	route *fileDropRoute
 	frame *Frame
 	gen   uint32
 	epoch uint32 // the page paint this state was registered for
@@ -46,7 +47,10 @@ func (b Box) DropFiles(state *FileDropState) Box {
 	if p == nil {
 		panic("ui: DropFiles is for a page's element; a view surface has no window to drop on")
 	}
-	p.ForbidInMemo("DropFiles")
+	if route := b.retainedDialogRoot(); route != nil {
+		previous := route.enterInput()
+		defer route.leaveInput(previous)
+	}
 	state.begin(b.f)
 	state.node, state.declared = b.i, true
 	return b
@@ -68,18 +72,23 @@ func (s *FileDropState) Dropped() (files []gfx.FileDropFile, paths []string) {
 // the page that routes the files. The first declaration of a paint clears the
 // last one's.
 func (s *FileDropState) begin(f *Frame) {
+	if f.page != nil {
+		f.page.keepFileDrop(s)
+	}
 	if s.frame == f && s.gen == f.gen {
 		return
 	}
 	s.frame, s.gen, s.declared = f, f.gen, false
-	if p := f.page; p != nil && s.epoch != p.epoch {
-		s.epoch = p.epoch
-		p.fileDrops = append(p.fileDrops, s)
+	if f.page != nil {
+		s.epoch = f.page.epoch
 	}
 }
 
 // contains reports whether the point is over the declared area.
 func (s *FileDropState) contains(x, y float32) bool {
+	if route := s.route; route != nil {
+		return route.owner != nil && s.declared && pointInRect(x, y, route.rect)
+	}
 	if !s.declared || s.frame == nil || int(s.node) >= len(s.frame.Nodes) {
 		return false
 	}

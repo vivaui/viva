@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/internal/input"
 	"github.com/vivaui/viva/internal/render"
 	"github.com/vivaui/viva/text"
+	"github.com/vivaui/viva/window"
 )
 
 // Color is a linear RGBA clear color.
@@ -158,6 +159,11 @@ type Config struct {
 	// background work an Invalidate, Post or transition asked for, not input. An
 	// adapter calls TextRedraw for that repaint; nil falls back to OnRedraw.
 	OnTextRedraw RedrawHandler
+	// OnAppRedraw, when set, is OnRedraw for a redraw that follows an
+	// application callback the adapter ran without a wake of its own: the
+	// window went fullscreen or maximized, or it was activated. The host tells
+	// it apart from one the pointer's hover or a timer asked for.
+	OnAppRedraw RedrawHandler
 	// SetFrameInterval, when set, is called by the adapter on the window thread
 	// once it knows how the window's frames are paced: the interval between
 	// display frames, or zero when presenting a frame blocks until the display
@@ -872,6 +878,16 @@ func (config *Config) TextRedraw() RedrawHandler {
 	return config.OnRedraw
 }
 
+// AppRedraw is the handler an adapter calls to repaint after an application
+// callback it ran without a wake of its own: OnAppRedraw, or OnRedraw when the
+// host gave none.
+func (config *Config) AppRedraw() RedrawHandler {
+	if config.OnAppRedraw != nil {
+		return config.OnAppRedraw
+	}
+	return config.OnRedraw
+}
+
 // Waker posts one redraw event to the native event loop from any goroutine.
 // An adapter binds its thread-safe post primitive when its loop starts and
 // unbinds it before teardown; waking while unbound is a no-op. It needs no
@@ -890,6 +906,10 @@ func (config *Config) TextRedraw() RedrawHandler {
 type Waker struct {
 	mu   sync.Mutex
 	wake func()
+	// bindHook is called outside the lock after Bind installs a post primitive.
+	// It is the hook of the loop that bound last: a waker has one post
+	// primitive, so an Invalidator belongs to one window.
+	bindHook func()
 	// reasons are those of the wakes since the last redraw began.
 	reasons frametrace.Reason
 
@@ -929,6 +949,19 @@ const postRetryLimit = 4
 func (waker *Waker) Bind(wake func()) {
 	waker.mu.Lock()
 	waker.wake = wake
+	hook := waker.bindHook
+	waker.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+}
+
+// SetBindHook sets a function Bind calls after it installs a post primitive:
+// what asked for a wake before the loop could deliver one asks again. It
+// replaces the function set before, as Bind replaces the primitive.
+func (waker *Waker) SetBindHook(hook func()) {
+	waker.mu.Lock()
+	waker.bindHook = hook
 	waker.mu.Unlock()
 }
 
@@ -1363,123 +1396,28 @@ type TextEvent struct {
 // TextHandler applies one native edit and returns the complete new state.
 type TextHandler func(TextEvent) (TextState, error)
 
-// Apply routes one platform text event into editor: the way a runtime connects
-// a platform text service straight to a Go-owned editor. A replacement range, if
-// the event names one, is selected first, so the event acts on it. A marked-text
-// update that names the active composition itself is the input method continuing
-// that composition: selecting the range first would end it, so the cancel
-// snapshot would hold the preedit instead of the text the composition replaced.
-// False reports refused explicit input; legacy events return true, including
-// their ordinary no-ops.
+// Apply routes one platform text event into editor. The algorithm is the
+// window contract's (window.TextEvent.Apply), which the application's own events
+// take too: the kinds and commands are the same values, so this converts the
+// ranges and delegates.
 func (event TextEvent) Apply(editor *text.Editor) bool {
-	if event.CompositionPhase != text.CompositionNone && editor.TentativeCompositionEnabled() {
-		// Rejected explicit input must not be retried as a legacy mutation.
-		return editor.ApplyComposition(text.CompositionEvent{
-			Phase:               event.CompositionPhase,
-			Text:                event.Text,
-			Selected:            event.MarkedSelection,
-			Replacement:         event.Replacement,
-			HasReplacement:      event.HasReplacement,
-			ReplacementUTF16:    event.ReplacementUTF16,
-			HasReplacementUTF16: event.HasReplacementUTF16,
-		})
-	}
-	if event.HasReplacement && !event.actsOnActiveComposition(editor) {
-		replacement := event.Replacement
-		if selection := editor.Selection(); selection == replacement && selection.Start != selection.End && editor.Caret() == selection.Start {
-			// The selection is backwards: selecting the ordered range would flip
-			// it before the composition records the selection it must restore.
-			replacement = text.Range{Start: replacement.End, End: replacement.Start}
-		}
-		editor.SetSelection(replacement)
-	}
-	switch event.Kind {
-	case TextInsert:
-		editor.Type(event.Text)
-	case TextPaste:
-		editor.Paste(event.Text)
-	case TextSetMarked:
-		editor.SetMarkedText(event.Text, event.MarkedSelection)
-	case TextUnmark:
-		editor.Unmark()
-	case TextCancelComposition:
-		editor.CancelComposition()
-	case TextSetSelection:
-		editor.SetSelection(event.Selection)
-	case TextCommandEvent:
-		switch event.Command {
-		case TextDeleteBackward:
-			editor.Backspace()
-		case TextDeleteForward:
-			editor.DeleteForward()
-		case TextMoveLeft:
-			editor.MoveLeft(false)
-		case TextMoveRight:
-			editor.MoveRight(false)
-		case TextMoveLeftAndModifySelection:
-			editor.MoveLeft(true)
-		case TextMoveRightAndModifySelection:
-			editor.MoveRight(true)
-		case TextInsertNewline, TextInsertLineBreak:
-			editor.NewLine()
-		case TextInsertTab:
-			editor.Tab()
-		case TextUndo:
-			editor.Undo()
-		case TextRedo:
-			editor.Redo()
-		case TextSelectAll:
-			editor.SetSelection(text.Range{End: editor.RuneCount()})
-		case TextMoveLineStart:
-			editor.MoveLineBoundary(false, false)
-		case TextMoveLineEnd:
-			editor.MoveLineBoundary(true, false)
-		case TextMoveLineStartAndModifySelection:
-			editor.MoveLineBoundary(false, true)
-		case TextMoveLineEndAndModifySelection:
-			editor.MoveLineBoundary(true, true)
-		case TextMoveDocumentStart:
-			editor.MoveTo(0, false)
-		case TextMoveDocumentEnd:
-			editor.MoveTo(editor.RuneCount(), false)
-		case TextMoveDocumentStartAndModifySelection:
-			editor.MoveTo(0, true)
-		case TextMoveDocumentEndAndModifySelection:
-			editor.MoveTo(editor.RuneCount(), true)
-		case TextMoveWordLeft:
-			editor.MoveWord(false, false)
-		case TextMoveWordRight:
-			editor.MoveWord(true, false)
-		case TextMoveWordLeftAndModifySelection:
-			editor.MoveWord(false, true)
-		case TextMoveWordRightAndModifySelection:
-			editor.MoveWord(true, true)
-		case TextDeleteWordBackward:
-			editor.DeleteWord(false)
-		case TextDeleteWordForward:
-			editor.DeleteWord(true)
-		case TextDeleteToLineStart:
-			editor.DeleteToLineBoundary(false)
-		case TextDeleteToLineEnd:
-			editor.DeleteToLineBoundary(true)
-		}
-	}
-	return true
+	return window.TextEvent{
+		Kind:                window.TextEventKind(event.Kind),
+		Rectangular:         event.Rectangular,
+		Text:                event.Text,
+		Selection:           windowRange(event.Selection),
+		MarkedSelection:     windowRange(event.MarkedSelection),
+		Replacement:         windowRange(event.Replacement),
+		HasReplacement:      event.HasReplacement,
+		Command:             window.TextCommand(event.Command),
+		CompositionPhase:    event.CompositionPhase,
+		ReplacementUTF16:    event.ReplacementUTF16,
+		HasReplacementUTF16: event.HasReplacementUTF16,
+	}.Apply(editor)
 }
 
-// actsOnActiveComposition reports whether the event updates or commits the
-// composition that is already active, instead of acting on some other range that
-// must be selected first. Selecting the composition's own range would end it
-// before the event runs, so a cancel would restore the previous preedit and a
-// commit would land in a separate undo unit from the composition it commits.
-func (event TextEvent) actsOnActiveComposition(editor *text.Editor) bool {
-	switch event.Kind {
-	case TextSetMarked, TextInsert:
-	default:
-		return false
-	}
-	composition, composing := editor.Composition()
-	return composing && composition == event.Replacement
+func windowRange(value text.Range) window.TextRange {
+	return window.TextRange{Start: value.Start, End: value.End}
 }
 
 // TextHistoryCommand recognizes the conventional primary-modifier undo and

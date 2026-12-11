@@ -18,14 +18,14 @@ func measure(value string, size, weight float32) float32 {
 	return float32(len(value)) * size * 0.55
 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.BeginFrame()
 	canvas.Reset()
 	page.Draw(canvas, gfx.Rect{Width: 480, Height: 240}, view)
 	canvas.EndFrame()
 }
 
-func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
+func open(t testing.TB, view func()) (*ui.Page, *gfx.Canvas) {
 	t.Helper()
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
@@ -46,7 +46,7 @@ func hitByLabel(canvas *gfx.Canvas, label string) (gfx.Hit, bool) {
 	return gfx.Hit{}, false
 }
 
-func click(page *ui.Page, canvas *gfx.Canvas, view func(ui.C), id gfx.ID) {
+func click(page *ui.Page, canvas *gfx.Canvas, view func(), id gfx.ID) {
 	canvas.BeginEventPass(id, gfx.ClickInfo{})
 	draw(page, canvas, view)
 	canvas.EndEventPass()
@@ -70,8 +70,8 @@ func markerFills(canvas *gfx.Canvas, color gfx.Color) int {
 func TestStepsStandByTheirPlaceFromTheCurrentOne(t *testing.T) {
 	theme := gfx.LightTheme()
 	current := 1
-	view := func(c ui.C) {
-		steps.View(c, "Checkout", &current, steps.Spec{Steps: items}).FillWidth()
+	view := func() {
+		steps.View("Checkout", &current, steps.Spec{Steps: items}).FillWidth()
 	}
 	_, canvas := open(t, view)
 	for name, want := range map[string]struct {
@@ -94,8 +94,8 @@ func TestStepsStandByTheirPlaceFromTheCurrentOne(t *testing.T) {
 func TestStepsShowAFailedCurrentStep(t *testing.T) {
 	theme := gfx.LightTheme()
 	current := 1
-	view := func(c ui.C) {
-		steps.View(c, "Checkout", &current, steps.Spec{Steps: items, Status: steps.Error}).FillWidth()
+	view := func() {
+		steps.View("Checkout", &current, steps.Spec{Steps: items, Status: steps.Error}).FillWidth()
 	}
 	_, canvas := open(t, view)
 	if got := markerFills(canvas, theme.Danger); got != 1 {
@@ -110,8 +110,8 @@ func TestStepsShowAFailedCurrentStep(t *testing.T) {
 // clickable offers no step to click.
 func TestStepsClickMovesTheCurrentStep(t *testing.T) {
 	current := 0
-	view := func(c ui.C) {
-		steps.View(c, "Checkout", &current, steps.Spec{Steps: items, Clickable: true}).FillWidth()
+	view := func() {
+		steps.View("Checkout", &current, steps.Spec{Steps: items, Clickable: true}).FillWidth()
 	}
 	page, canvas := open(t, view)
 	hit, ok := hitByLabel(canvas, "Done")
@@ -124,8 +124,8 @@ func TestStepsClickMovesTheCurrentStep(t *testing.T) {
 	}
 
 	still := 0
-	fixed := func(c ui.C) {
-		steps.View(c, "Checkout", &still, steps.Spec{Steps: items}).FillWidth()
+	fixed := func() {
+		steps.View("Checkout", &still, steps.Spec{Steps: items}).FillWidth()
 	}
 	_, canvas = open(t, fixed)
 	if _, ok := hitByLabel(canvas, "Done"); ok {
@@ -140,7 +140,7 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			current := 1
-			view := func(c ui.C) { steps.View(c, "Checkout", &current, spec).FillWidth() }
+			view := func() { steps.View("Checkout", &current, spec).FillWidth() }
 			page, canvas := open(t, view)
 			if allocations := testing.AllocsPerRun(100, func() { draw(page, canvas, view) }); allocations != 0 {
 				t.Fatalf("warm paint allocated %v times, want 0", allocations)
@@ -151,7 +151,7 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 
 func BenchmarkViewPaint(b *testing.B) {
 	current := 1
-	view := func(c ui.C) { steps.View(c, "Checkout", &current, steps.Spec{Steps: items}).FillWidth() }
+	view := func() { steps.View("Checkout", &current, steps.Spec{Steps: items}).FillWidth() }
 	page, canvas := open(b, view)
 	b.ReportAllocs()
 	b.ResetTimer()

@@ -16,19 +16,18 @@ func TestKeyedSwitchKeepsItsNameWhenItsValueMoves(t *testing.T) {
 		enabled := map[string]bool{"Alpha": false, "Beta": false}
 		var scratch [2]bool
 		swapped := false
-		d := openPage(t, func(c ui.C) {
-			ui.Column(c).Children(func() {
+		d := openPage(t, func() {
+			ui.Column().Children(func() {
 				for i, name := range []string{"Alpha", "Beta"} {
 					slot := i
 					if swapped {
 						slot = 1 - i
 					}
 					scratch[slot] = enabled[name]
-					in := c
 					if named {
-						in = c.Key(name)
+						ui.Key(name)
 					}
-					if ui.SwitchBase(in, &scratch[slot], name).Size(32, 19).Changed() {
+					if ui.SwitchBase(&scratch[slot], name).Size(32, 19).Changed() {
 						enabled[name] = scratch[slot]
 					}
 				}
@@ -63,13 +62,15 @@ func TestKeyedSwitchKeepsItsNameWhenItsValueMoves(t *testing.T) {
 func TestKeyedSwitchThatMovesToANewPlaceKeepsItsFocus(t *testing.T) {
 	on := false
 	wide := false
-	d := openPage(t, func(c ui.C) {
+	d := openPage(t, func() {
 		layout := "narrow"
 		if wide {
 			layout = "wide"
 		}
-		ui.Column(c.Key(layout)).Children(func() {
-			ui.SwitchBase(c.Key("prompt"), &on, "Prompt").Size(32, 19)
+		ui.Key(layout)
+		ui.Column().Children(func() {
+			ui.Key("prompt")
+			ui.SwitchBase(&on, "Prompt").Size(32, 19)
 		})
 	})
 	d.click("Prompt")

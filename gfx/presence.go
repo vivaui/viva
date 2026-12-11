@@ -177,6 +177,7 @@ func (canvas *Canvas) BeginPresence(id ID, slot uint8, presence Presence, pivot 
 			entry.easing = presence.Motion.Easing
 		}
 		open.entry = index
+		canvas.noteTransition(transitionPresence, id, slot)
 	}
 	state.open = append(state.open, open)
 }
@@ -200,6 +201,7 @@ func (canvas *Canvas) EndPresence() {
 	progress := entry.value(now)
 	if !entry.settled(now) {
 		state.animating = true
+		canvas.noteTime() // an overlay on its way in must be painted until it is there
 	}
 	if progress < 1 {
 		entry.presence.apply(canvas, open, entry.pivot, progress, false)

@@ -2,7 +2,7 @@
 // title, a value and a trend, with an optional description and icon. A page
 // declares the visible data with chained options:
 //
-//	metriccard.View(c, "Active sessions", metriccard.New().
+//	metriccard.View("Active sessions", metriccard.New().
 //		Title("Active sessions").Value("12,840").
 //		Trend("+18.2% from last week").Up()).
 //		FillWidth().Height(150)
@@ -42,7 +42,7 @@ type Metric struct {
 	description string
 	icon        gfx.Icon
 	kind        trendKind
-	content     func(ui.C)
+	content     func()
 }
 
 // New returns an empty card.
@@ -83,42 +83,39 @@ func (m Metric) Icon(icon gfx.Icon) Metric { m.icon = icon; return m }
 // Content paints caller content below the card's rows, inside its padding. The
 // callback declares page elements, so their identities and handlers are the
 // caller's own. It is not painted when nil.
-func (m Metric) Content(content func(ui.C)) Metric { m.content = content; return m }
+func (m Metric) Content(content func()) Metric { m.content = content; return m }
 
-// View declares the card at c. label names the card for assistive technology.
-// Give it a size; the card is as tall as its rows and, when the caller gives a
-// height, fills it. Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, metric Metric) ui.Box {
-	if c == nil {
-		panic("metriccard: View needs a page")
-	}
-	theme := c.Theme()
+// View declares the card. label names the card for assistive technology. Give
+// it a size; the card is as tall as its rows and, when the caller gives a
+// height, fills it.
+func View(label string, metric Metric) ui.Box {
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
-	card := ui.Column(c).Pad(metrics.PadSurface).Gap(metrics.GapItem*0.75).
+	card := ui.Column().Pad(metrics.PadSurface).Gap(metrics.GapItem*0.75).
 		Background(theme.Card).Border(1, theme.Border).Radius(metrics.RadiusSurface)
 	if label != "" {
-		card = card.HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+		card = card.HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	}
 	card.Children(func() {
 		if metric.title != "" || metric.icon.ViewBox > 0 {
-			ui.Row(c).FillWidth().Items(ui.Center).Gap(metrics.GapItem).Children(func() {
+			ui.Row().FillWidth().Items(ui.Center).Gap(metrics.GapItem).Children(func() {
 				if metric.title != "" {
-					ui.Text(c, metric.title).
+					ui.Text(metric.title).
 						FontSize(metrics.FontSizeS).Weight(gfx.WeightMedium).Muted().Grow(1)
 				} else {
-					ui.Spacer(c).Grow(1)
+					ui.Spacer().Grow(1)
 				}
 				if metric.icon.ViewBox > 0 {
-					ui.Icon(c, metric.icon).Size(16, 16).Muted()
+					ui.Icon(metric.icon).Size(16, 16).Muted()
 				}
 			})
 		}
 		if metric.value != "" {
-			ui.Text(c, metric.value).
+			ui.Text(metric.value).
 				FontSize(metrics.FontSizeL - 2).Weight(gfx.WeightSemibold)
 		}
 		if metric.trend != "" {
-			trend := ui.Text(c, metric.trend).
+			trend := ui.Text(metric.trend).
 				FontSize(metrics.FontSizeS).Weight(gfx.WeightMedium)
 			switch metric.kind {
 			case trendUp:
@@ -130,10 +127,10 @@ func View(c ui.C, label string, metric Metric) ui.Box {
 			}
 		}
 		if metric.description != "" {
-			ui.Text(c, metric.description).FontSize(metrics.FontSizeS).Muted()
+			ui.Text(metric.description).FontSize(metrics.FontSizeS).Muted()
 		}
 		if metric.content != nil {
-			metric.content(c)
+			metric.content()
 		}
 	})
 	return card

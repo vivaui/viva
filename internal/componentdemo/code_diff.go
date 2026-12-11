@@ -93,7 +93,7 @@ m.diff.Snapshot.Language = "yaml"
 m.diff.Snapshot.Hint = "Edit the right pane; the left pane remains the server baseline."
 m.diff.Snapshot.VerticalScrollbarID = codeeditor.Shown
 m.diff.Snapshot.HorizontalScrollbarID = codeeditor.Shown
-codeeditor.DiffView(c, "Local edited version", &m.diff).Fill()`,
+codeeditor.DiffView("Local edited version", &m.diff).Fill()`,
 		PageSnippetZh: `server := "server: production\n" +
     "replicas: 2\n" +
     "logLevel: info\n" +
@@ -115,7 +115,7 @@ m.diff.Snapshot.Language = "yaml"
 m.diff.Snapshot.Hint = "编辑右侧文本，左侧保持为服务器基准版本。"
 m.diff.Snapshot.VerticalScrollbarID = codeeditor.Shown
 m.diff.Snapshot.HorizontalScrollbarID = codeeditor.Shown
-codeeditor.DiffView(c, "本地编辑版本", &m.diff).Fill()`,
+codeeditor.DiffView("本地编辑版本", &m.diff).Fill()`,
 	}},
 }
 
@@ -149,9 +149,9 @@ func (state *State) paintCodeDiff(canvas *gfx.Canvas, theme gfx.Theme, size gfx.
 	}
 
 	var stage ui.Box
-	state.drawPage(canvas, theme, size, 660, state.Text("Code Diff · 保存前对比", "Code Diff · Compare before saving"), func(c ui.C) {
-		stage = ui.Slot(c).FillWidth().Height(min(float32(230), max(size.Height-105, 120)))
-		ui.Wrap(c, state.Text(
+	state.drawPage(canvas, theme, size, 660, state.Text("Code Diff · 保存前对比", "Code Diff · Compare before saving"), func() {
+		stage = ui.Slot().FillWidth().Height(min(float32(230), max(size.Height-105, 120)))
+		ui.Wrap(state.Text(
 			"差异统计根据当前右侧文本重新计算；滚动和编辑状态由调用方持有。",
 			"Diff statistics follow the current right text; scrolling and editing stay caller-owned.",
 		)).FontSize(theme.Metrics.FontSizeS).Muted()

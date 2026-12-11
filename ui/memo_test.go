@@ -22,6 +22,9 @@ type memoModel struct {
 	rows  []memoRow
 	calls int // how many times a row was declared
 	top   string
+	// fns are the rows' functions, made once: the tests drive the same rows
+	// across paints.
+	fns []func()
 }
 
 func newMemoModel(n int) *memoModel {
@@ -29,26 +32,32 @@ func newMemoModel(n int) *memoModel {
 	for i := range n {
 		m.rows = append(m.rows, memoRow{ID: i, Name: "host " + strconv.Itoa(i), version: 1})
 	}
+	m.fns = make([]func(), len(m.rows))
+	for i := range m.rows {
+		r := &m.rows[i]
+		m.fns[i] = func() { m.row(r) }
+	}
 	return m
 }
 
-func (m *memoModel) row(c ui.C, r *memoRow) {
+func (m *memoModel) row(r *memoRow) {
 	m.calls++
-	ui.Row(c).Pad(8).Gap(8).Children(func() {
-		ui.Text(c, r.Name)
-		ui.Checkbox(c, &r.done, "")
-		ui.Button(c, "Open")
+	ui.Row().Pad(8).Gap(8).Children(func() {
+		ui.Text(r.Name)
+		ui.Checkbox(&r.done, "")
+		ui.Button("Open")
 	})
 }
 
-func (m *memoModel) View(c ui.C) {
-	ui.Column(c).Fill().Gap(4).Children(func() {
+func (m *memoModel) View() {
+	ui.Column().Fill().Gap(4).Children(func() {
 		if m.top != "" {
-			ui.Text(c, m.top).Height(30)
+			ui.Text(m.top).Height(30)
 		}
 		for i := range m.rows {
 			r := &m.rows[i]
-			ui.Memo(c.KeyInt(r.ID), r.version, func() { m.row(c, r) })
+			ui.KeyInt(r.ID)
+			ui.MemoOn(r.version, m.fns[i])
 		}
 	})
 }
@@ -69,7 +78,7 @@ func newMemoPageWith(config ui.PageConfig) *memoPage {
 	return &memoPage{page: ui.NewPage(config), Surface: canvas}
 }
 
-func (mp *memoPage) draw(View func(ui.C)) { drawPage(mp.page, mp.Surface, View) }
+func (mp *memoPage) draw(View func()) { drawPage(mp.page, mp.Surface, View) }
 
 type painted struct {
 	Rectangles []gfx.Rectangle
@@ -159,13 +168,14 @@ func TestMemoRowsMoveWithoutBeingDeclared(t *testing.T) {
 func TestMemoRowsInAScrollAreCopied(t *testing.T) {
 	m := newMemoModel(12)
 	offset := float32(0)
-	view := func(c ui.C) {
-		area := ui.Scroll(c).FillWidth().Height(200)
+	view := func() {
+		area := ui.Scroll().FillWidth().Height(200)
 		area.ScrollState().ScrollTo(offset)
 		area.Children(func() {
 			for i := range m.rows {
 				r := &m.rows[i]
-				ui.Memo(c.KeyInt(r.ID), r.version, func() { m.row(c, r) })
+				ui.KeyInt(r.ID)
+				ui.MemoOn(r.version, func() { m.row(r) })
 			}
 		})
 	}
@@ -208,14 +218,15 @@ func TestMemoDeclaresAgainWhenTheWindowResizes(t *testing.T) {
 func TestMemoRowsStayInteractive(t *testing.T) {
 	m := newMemoModel(3)
 	opened := -1
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Gap(4).Children(func() {
+	view := func() {
+		ui.Column().Fill().Gap(4).Children(func() {
 			for i := range m.rows {
 				r := &m.rows[i]
-				ui.Memo(c.KeyInt(r.ID), r.version, func() {
-					ui.Row(c).Gap(8).Children(func() {
-						ui.Checkbox(c, &r.done, r.Name)
-						if ui.Button(c, "Open "+r.Name).Clicked() {
+				ui.KeyInt(r.ID)
+				ui.MemoOn(r.version, func() {
+					ui.Row().Gap(8).Children(func() {
+						ui.Checkbox(&r.done, r.Name)
+						if ui.Button("Open " + r.Name).Clicked() {
 							opened = r.ID
 						}
 					})
@@ -266,11 +277,12 @@ func TestMemoCheckCatchesAValueThatMissesAChange(t *testing.T) {
 func TestMemoValueSnapshotDeclaresAgainOnChange(t *testing.T) {
 	m := newMemoModel(5)
 	mp := newMemoPage()
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Gap(4).Children(func() {
+	view := func() {
+		ui.Column().Fill().Gap(4).Children(func() {
 			for i := range m.rows {
 				r := &m.rows[i]
-				ui.Memo(c.KeyInt(r.ID), *r, func() { m.row(c, r) })
+				ui.KeyInt(r.ID)
+				ui.MemoOn(*r, func() { m.row(r) })
 			}
 		})
 	}
@@ -290,11 +302,12 @@ func TestMemoValueSnapshotDeclaresAgainOnChange(t *testing.T) {
 func TestMemoValueSnapshotSteadyPaintAllocatesNothing(t *testing.T) {
 	m := newMemoModel(100)
 	mp := newMemoPage()
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Gap(4).Children(func() {
+	view := func() {
+		ui.Column().Fill().Gap(4).Children(func() {
 			for i := range m.rows {
 				r := &m.rows[i]
-				ui.Memo(c.KeyInt(r.ID), *r, func() { m.row(c, r) })
+				ui.KeyInt(r.ID)
+				ui.MemoOn(*r, m.fns[i])
 			}
 		})
 	}
@@ -337,11 +350,12 @@ func TestMemoDeclaresAgainWhenTheInheritedOpacityChanges(t *testing.T) {
 	m := newMemoModel(3)
 	mp := newMemoPage()
 	opacity := float32(1)
-	view := func(c ui.C) {
-		ui.Column(c).Opacity(opacity).Children(func() {
+	view := func() {
+		ui.Column().Opacity(opacity).Children(func() {
 			for i := range m.rows {
 				r := &m.rows[i]
-				ui.Memo(c.KeyInt(r.ID), r.version, func() { m.row(c, r) })
+				ui.KeyInt(r.ID)
+				ui.MemoOn(r.version, func() { m.row(r) })
 			}
 		})
 	}
@@ -380,15 +394,22 @@ func TestMemoDeclaresAgainWhenTheFontGenerationChanges(t *testing.T) {
 	}
 }
 
+// What a Memo cannot keep is what a copied part would lose. The controls that
+// keep state by identity are retained now; a Dialog's root content is declared
+// outside its parts, so it is still refused rather than silently dropped.
 func TestMemoRejectsWhatItCannotKeep(t *testing.T) {
 	defer func() {
-		if r := recover(); r == nil || !strings.Contains(r.(string), "in a Memo") {
+		if r := recover(); r == nil || !strings.Contains(r.(string), "not retained") {
 			t.Fatalf("recover() = %v", r)
 		}
 	}()
 	mp := newMemoPage()
-	mp.draw(func(c ui.C) {
-		ui.Memo(c, 1, func() { ui.Scroll(c) })
+	mp.draw(func() {
+		ui.MemoOn(1, func() {
+			ui.Dialog(ui.DialogSpec{Title: "Review", Scope: gfx.Item(900)}).Children(func() {
+				ui.Text("Direct content")
+			})
+		})
 	})
 }
 
@@ -414,11 +435,12 @@ func TestMemoRetainedHeapStaysFlat(t *testing.T) {
 		return stats.HeapAlloc
 	}
 	page := 0
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
+	view := func() {
+		ui.Column().Fill().Children(func() {
 			for i := range m.rows {
 				r := &m.rows[i]
-				ui.Memo(c.KeyInt(page*30+i), 1, func() { m.row(c, r) })
+				ui.KeyInt(page*30 + i)
+				ui.MemoOn(1, func() { m.row(r) })
 			}
 		})
 	}
@@ -446,11 +468,12 @@ func textsOf(Surface *gfx.Canvas) string {
 func BenchmarkRows200Declared(b *testing.B) {
 	m := newMemoModel(200)
 	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Gap(4).Children(func() {
+	view := func() {
+		ui.Column().Fill().Gap(4).Children(func() {
 			for i := range m.rows {
 				r := &m.rows[i]
-				ui.Row(c.KeyInt(r.ID)).Children(func() { m.row(c, r) })
+				ui.KeyInt(r.ID)
+				ui.Row().Children(func() { m.row(r) })
 			}
 		})
 	}
@@ -474,11 +497,12 @@ func BenchmarkRows200Memo(b *testing.B) {
 func BenchmarkRows200MemoValue(b *testing.B) {
 	m := newMemoModel(200)
 	mp := newMemoPage()
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Gap(4).Children(func() {
+	view := func() {
+		ui.Column().Fill().Gap(4).Children(func() {
 			for i := range m.rows {
 				r := &m.rows[i]
-				ui.Memo(c.KeyInt(r.ID), *r, func() { m.row(c, r) })
+				ui.KeyInt(r.ID)
+				ui.MemoOn(*r, func() { m.row(r) })
 			}
 		})
 	}
@@ -506,9 +530,9 @@ func BenchmarkRows200MemoList(b *testing.B) {
 	m := newMemoModel(200)
 	mp := newMemoPage()
 	var version uint64 = 1
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			ui.Memo(c, version, func() { m.View(c) })
+	view := func() {
+		ui.Column().Fill().Children(func() {
+			ui.MemoOn(version, func() { m.View() })
 		})
 	}
 	mp.draw(view)

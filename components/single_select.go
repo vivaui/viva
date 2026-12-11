@@ -55,38 +55,93 @@ func popupWidth(s *SingleSelectState, canvas *gfx.Canvas, theme gfx.Theme, choic
 
 // PaintSingleSelect shares text-entry and menu primitives with Combobox and
 // MultiSelect. The query stays a native editor; no chip or multi-selection is
-// introduced when the selected value changes.
+// introduced when the selected value changes. It paints the field and, while it
+// is open, the list.
 func PaintSingleSelect(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, s *SingleSelectState, o SingleSelectOptions) SingleSelectLayout {
+	open := openSingleSelect(canvas, theme, bounds, s, o)
+	if open {
+		holdSingleSelectList(canvas, o)
+	}
+	layout, painted := paintSingleSelectField(canvas, theme, bounds, s, o)
+	if open {
+		// The list holds its own layer and focus scope, at the depth the field's
+		// were held at: a sibling overlay declared later wins, as it did.
+		releaseSingleSelectList(canvas)
+	}
+	if painted && open {
+		layout.Popup = paintSingleSelectList(canvas, theme, layout.Bounds, s, o)
+	}
+	return layout
+}
+
+// PaintSingleSelectField paints the field of a single select without its list.
+// While the list is open the field is painted in the list's layer and focus
+// scope, behind its backdrop hit, so that a press on the field of an open
+// select is the field's, as a press on a row is the row's.
+func PaintSingleSelectField(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, s *SingleSelectState, o SingleSelectOptions) SingleSelectLayout {
+	open := openSingleSelect(canvas, theme, bounds, s, o)
+	if open {
+		holdSingleSelectList(canvas, o)
+	}
+	layout, _ := paintSingleSelectField(canvas, theme, bounds, s, o)
+	if open {
+		releaseSingleSelectList(canvas)
+	}
+	return layout
+}
+
+// openSingleSelect reports whether a select at bounds is painted with its list
+// open: it settles the field's height, lets a query that changed open the list,
+// and reports whether there is a canvas and room to paint in.
+func openSingleSelect(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, s *SingleSelectState, o SingleSelectOptions) bool {
+	if bounds.Height <= 0 {
+		bounds.Height = theme.Metrics.ControlHeight
+	}
+	if canvas == nil || bounds.Width <= 0 || bounds.Height <= 0 {
+		return false
+	}
+	s.Choices()
+	return s.Open && !o.Disabled
+}
+
+// holdSingleSelectList holds the layer and the focus scope of an open list
+// around the field, and declares the viewport backdrop that dismisses the list:
+// the field's own hits follow it, in front of it. releaseSingleSelectList ends
+// the hold.
+func holdSingleSelectList(canvas *gfx.Canvas, o SingleSelectOptions) {
+	floating := o.Viewport.Width > 0 && o.Viewport.Height > 0
+	canvas.PushLayer(o.Layer)
+	canvas.PushFocusScope(o.Scope)
+	if floating {
+		canvas.PushOverlayClip(o.Viewport)
+	}
+	canvas.HitWithOptions(o.DismissID, o.Viewport, o.Label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Backdrop: true, PassSecondary: true})
+	if floating {
+		canvas.PopOverlayClip()
+	}
+}
+
+func releaseSingleSelectList(canvas *gfx.Canvas) {
+	canvas.PopFocusScope()
+	canvas.PopLayer()
+}
+
+// paintSingleSelectField paints the field and reports whether it painted: a
+// field with no canvas or no room is not one.
+func paintSingleSelectField(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, s *SingleSelectState, o SingleSelectOptions) (SingleSelectLayout, bool) {
 	if bounds.Height <= 0 {
 		bounds.Height = theme.Metrics.ControlHeight
 	}
 	layout := SingleSelectLayout{Bounds: bounds}
 	if canvas == nil || bounds.Width <= 0 || bounds.Height <= 0 {
-		return layout
+		return layout, false
 	}
-	choices := s.Choices()
+	s.Choices() // a query that changed opens the list, as it did when one painter did both
 	open := s.Open && !o.Disabled
-	floating := o.Viewport.Width > 0 && o.Viewport.Height > 0
 	if s.OpenPainted && !open && canvas.Focused() == o.InputID {
 		canvas.RequestFocus(o.InputID)
 	}
 	s.OpenPainted = open
-	if open {
-		canvas.PushLayer(o.Layer)
-		defer canvas.PopLayer()
-		canvas.PushFocusScope(o.Scope)
-		defer canvas.PopFocusScope()
-		canvas.TrapFocus(o.Scope)
-		canvas.SetInitialFocus(o.InputID)
-		canvas.SetEscapeTarget(o.DismissID)
-		if floating {
-			canvas.PushOverlayClip(o.Viewport)
-		}
-		canvas.HitWithOptions(o.DismissID, o.Viewport, o.Label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Backdrop: true, PassSecondary: true})
-		if floating {
-			canvas.PopOverlayClip()
-		}
-	}
 	paintTextEntrySurface(canvas, &theme, bounds, gfx.State{Focused: canvas.Focused() == o.InputID || open, Disabled: o.Disabled, Invalid: o.Invalid})
 	canvas.HitWithOptions(o.TriggerID, bounds, o.Label, gfx.HitOptions{Role: gfx.RoleButton, Expanded: open, Disabled: o.Disabled, SkipFocus: true, Invalid: o.Invalid})
 	trigger := gfx.Rect{X: bounds.X + bounds.Width - 28, Y: bounds.Y + (bounds.Height-24)/2, Width: 24, Height: 24}
@@ -146,48 +201,72 @@ func PaintSingleSelect(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, s *
 		canvas.RequestFocus(o.InputID)
 		s.FocusInput = false
 	}
-	if !open {
-		return layout
+	return layout, true
+}
+
+// PaintSingleSelectList paints the open list of a single select under the field
+// at bounds, with the layer, focus scope, focus trap and Escape target it holds
+// while it is open, and returns where the list was painted. The viewport
+// backdrop is the field's: PaintSingleSelectField declares it in front of the
+// field's hits, and a caller that is kept has it in what it painted when the
+// list was open. A Combobox declares the list on its own, so that a caller
+// which is kept still shows its open list.
+func PaintSingleSelectList(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, s *SingleSelectState, o SingleSelectOptions) gfx.Rect {
+	if canvas == nil || !s.Open || o.Disabled {
+		return gfx.Rect{}
 	}
+	return paintSingleSelectList(canvas, theme, bounds, s, o)
+}
+
+func paintSingleSelectList(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, s *SingleSelectState, o SingleSelectOptions) gfx.Rect {
+	choices := s.Choices()
+	floating := o.Viewport.Width > 0 && o.Viewport.Height > 0
+	canvas.PushLayer(o.Layer)
+	defer canvas.PopLayer()
+	canvas.PushFocusScope(o.Scope)
+	defer canvas.PopFocusScope()
+	canvas.TrapFocus(o.Scope)
+	canvas.SetInitialFocus(o.InputID)
+	canvas.SetEscapeTarget(o.DismissID)
+	var popup gfx.Rect
 	if s.TreeActive() {
-		layout.Popup = PaintHierarchyMenu(canvas, theme, bounds, &s.Tree, HierarchyMenuOptions{
+		return PaintHierarchyMenu(canvas, theme, bounds, &s.Tree, HierarchyMenuOptions{
 			OptionIDs: o.OptionIDs, ScrollID: o.ScrollID, Scope: o.Scope, Layer: o.Layer, Label: o.Label,
 			EmptyLabel: o.EmptyLabel, Viewport: o.Viewport, MaxRows: o.MaxRows,
 		})
-		return layout
 	}
 	rows := o.MaxRows
 	if rows <= 0 {
 		rows = 7
 	}
 	height := float32(max(1, min(len(choices), rows))*32 + 8)
-	layout.Popup = gfx.Rect{X: bounds.X, Y: bounds.Y + bounds.Height + 6, Width: bounds.Width, Height: height}
+	popup = gfx.Rect{X: bounds.X, Y: bounds.Y + bounds.Height + 6, Width: bounds.Width, Height: height}
 	// Like Radix's popper content, the list is at least as wide as the field and
 	// grows to its longest label so options that share a long prefix stay
 	// distinguishable, until the viewport stops it.
-	if want := popupWidth(s, canvas, theme, choices, o); want > layout.Popup.Width {
-		layout.Popup.Width = want
+	if want := popupWidth(s, canvas, theme, choices, o); want > popup.Width {
+		popup.Width = want
 		if o.Viewport.Width > 0 {
-			layout.Popup.Width = min(want, max(o.Viewport.Width-2, bounds.Width))
-			layout.Popup.X = max(o.Viewport.X+1, min(layout.Popup.X, o.Viewport.X+o.Viewport.Width-1-layout.Popup.Width))
+			popup.Width = min(want, max(o.Viewport.Width-2, bounds.Width))
+			popup.X = max(o.Viewport.X+1, min(popup.X, o.Viewport.X+o.Viewport.Width-1-popup.Width))
 		}
 	}
-	placeList(&layout.Popup, bounds, height, o.Viewport)
+	placeList(&popup, bounds, height, o.Viewport)
 	if floating {
 		canvas.PushOverlayClip(o.Viewport)
 		defer canvas.PopOverlayClip()
 	}
-	canvas.Block(layout.Popup)
+	canvas.Block(popup)
 	// The list enters and leaves as a select's does: faded and slid from the
 	// trigger's side, its last frame kept while it leaves.
-	side := popupSideOf(layout.Popup, bounds)
+	side := popupSideOf(popup, bounds)
 	canvas.BeginPresence(overlayKey(o.TriggerID, o.DismissID, o.Scope), overlaySurfacePart,
-		popupPresence(theme, overlayDuration, side), popupPivot(layout.Popup, side, bounds))
+		popupPresence(theme, overlayDuration, side), popupPivot(popup, side, bounds))
 	defer canvas.EndPresence()
-	canvas.Container(layout.Popup, gfx.RoleListBox, o.Label)
-	paintPopupSurface(canvas, &theme, layout.Popup, gfx.ShadowMD)
+	canvas.Container(popup, gfx.RoleListBox, o.Label)
+	paintPopupSurface(canvas, &theme, popup, gfx.ShadowMD)
 	s.Scroll.BarID = o.ScrollID
-	menu := menuSurface{canvas: canvas, theme: theme, bounds: layout.Popup, options: menuSurfaceOptions{layer: o.Layer, scope: o.Scope, scroll: &s.Scroll}, top: layout.Popup.Y + 4, bottom: layout.Popup.Y + layout.Popup.Height - 4, viewHeight: layout.Popup.Height - 8}
+	menu := menuSurface{canvas: canvas, theme: theme, bounds: popup, options: menuSurfaceOptions{layer: o.Layer, scope: o.Scope, scroll: &s.Scroll}, top: popup.Y + 4, bottom: popup.Y + popup.Height - 4, viewHeight: popup.Height - 8}
 	menu.beginScroll()
 	// Move the cursor before any row is painted: syncing it while the rows are
 	// drawn would tint the previous row and the new one in the same frame.
@@ -252,14 +331,14 @@ func PaintSingleSelect(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, s *
 		})
 	}
 	if len(choices) == 0 {
-		canvas.LabelCenter(o.EmptyLabel, layout.Popup, gfx.TextStyle{Size: theme.Metrics.FontSizeM, Color: theme.MutedForeground})
+		canvas.LabelCenter(o.EmptyLabel, popup, gfx.TextStyle{Size: theme.Metrics.FontSizeM, Color: theme.MutedForeground})
 	}
 	menu.end()
 	if s.Reveal && s.Scroll.Reveal(o.OptionIDs.At(s.Active)) {
 		canvas.RequestFrame()
 	}
 	s.Reveal = false
-	return layout
+	return popup
 }
 
 // paintLabelAndDetail paints a label in the width it has and, after it, the muted detail in

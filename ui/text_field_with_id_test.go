@@ -16,8 +16,8 @@ func TestTextFieldWithIDEditsTheBoundEditorUnderItsExplicitName(t *testing.T) {
 	var field ui.Field
 	field.Bind(editor)
 	search := gfx.Item(9)
-	d := openPage(t, func(c ui.C) {
-		ui.TextField(c, &field, "Search", "", ui.WithID(search)).NavigationKeys()
+	d := openPage(t, func() {
+		ui.TextField(&field, "Search", "", ui.WithID(search)).NavigationKeys()
 	})
 	hit := d.hit("Search")
 	if hit.ID != search {
@@ -44,8 +44,8 @@ func TestTextFieldWithIDKeptInTheModelIsStable(t *testing.T) {
 	field.Bind(editor)
 	search := gfx.Item(9)
 	changed := 0
-	d := openPage(t, func(c ui.C) {
-		if ui.TextField(c, &field, "Search", "", ui.WithID(search)).Changed() {
+	d := openPage(t, func() {
+		if ui.TextField(&field, "Search", "", ui.WithID(search)).Changed() {
 			changed++
 		}
 	})
@@ -73,8 +73,8 @@ func TestFieldBindIsNotAnEdit(t *testing.T) {
 	field.Bind(editor)
 	search := gfx.Item(9)
 	changed := 0
-	d := openPage(t, func(c ui.C) {
-		if ui.TextField(c, &field, "Search", "", ui.WithID(search)).Changed() {
+	d := openPage(t, func() {
+		if ui.TextField(&field, "Search", "", ui.WithID(search)).Changed() {
 			changed++
 		}
 	})
@@ -94,9 +94,9 @@ func TestFieldBindIsNotAnEdit(t *testing.T) {
 func TestTextFieldWithIDNamesAModelString(t *testing.T) {
 	var query, other string
 	search := gfx.Item(9)
-	d := openPage(t, func(c ui.C) {
-		ui.TextField(c, &query, "Search", "", ui.WithID(search))
-		ui.TextField(c, &other, "Other", "")
+	d := openPage(t, func() {
+		ui.TextField(&query, "Search", "", ui.WithID(search))
+		ui.TextField(&other, "Other", "")
 	})
 	if hit := d.hit("Search"); hit.ID != search {
 		t.Fatalf("hit identity = %v, want the explicit %v", hit.ID, search)
@@ -120,7 +120,7 @@ func TestTextFieldTakesOneWithID(t *testing.T) {
 		}
 	}()
 	var query string
-	openPage(t, func(c ui.C) {
-		ui.TextField(c, &query, "Search", "", ui.WithID(gfx.Item(1)), ui.WithID(gfx.Item(2)))
+	openPage(t, func() {
+		ui.TextField(&query, "Search", "", ui.WithID(gfx.Item(1)), ui.WithID(gfx.Item(2)))
 	})
 }

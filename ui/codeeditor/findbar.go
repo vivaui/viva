@@ -59,17 +59,17 @@ type FindBar struct {
 	wired    bool
 }
 
-// FindBarView declares the bar at c, sized to components.FindBarHeight. Give it
-// a width. The bar paints itself as a floating surface and declares the hits of
+// FindBarView declares the bar, sized to components.FindBarHeight. Give it a
+// width. The bar paints itself as a floating surface and declares the hits of
 // its inputs and buttons; the wrapper owns the control's identity and input
 // routing, so a call site never makes a components control itself.
-func FindBarView(c ui.C, label string, bar *FindBar) ui.Box {
+func FindBarView(label string, bar *FindBar) ui.Box {
 	if bar == nil {
 		panic("codeeditor: FindBarView needs its FindBar")
 	}
 	bar.prepare()
-	return ui.Control(c, label, &bar.handlers).
-		Height(components.FindBarHeight(*c.Theme(), bar.Snapshot.Replacing)).
+	return ui.Control(label, &bar.handlers).
+		Height(components.FindBarHeight(*ui.PageTheme(), bar.Snapshot.Replacing)).
 		Draw(bar.drawFn)
 }
 

@@ -7,7 +7,7 @@ group: guides
 
 ## 一个窗口还是多个
 
-`app.RunCanvas` 打开单个窗口，窗口关闭时返回。需要多个窗口，或者窗口隐藏后应用仍要继续运行时，使用 `app.RunApplication`。它的启动回调在原生事件循环线程上运行一次，用 `ui.OpenWindow(application, config, ui.PageConfig{View: ...})` 打开第一个窗口，它会创建页面和画布；页面通过 `ui.Application(c)` 拿到所属的应用，用来打开更多窗口；之后的窗口从这个回调里，或者从别的窗口的回调里打开，那些回调运行在同一个线程上。
+`app.RunCanvas` 打开单个窗口，窗口关闭时返回。需要多个窗口，或者窗口隐藏后应用仍要继续运行时，使用 `app.RunApplication`。它的启动回调在原生事件循环线程上运行一次，用 `desktop.OpenWindow(application, config, ui.PageConfig{View: ...})` 打开第一个窗口，它会创建页面和画布；页面通过 `desktop.Application()` 拿到所属的应用，用来打开更多窗口；之后的窗口从这个回调里，或者从别的窗口的回调里打开，那些回调运行在同一个线程上。
 
 每个窗口都有自己的画布、绘制回调、焦点、输入状态和关闭处理。最后一个窗口关闭时，或有人调用 `Application.Quit` 时，事件循环结束；`Quit` 会关闭所有窗口，无论它们的关闭处理怎么说。
 
@@ -23,7 +23,7 @@ group: guides
 | `WindowPanel` | 无外框的临时弹出窗口，位于其他窗口之上，用来在状态栏图标旁边打开。 |
 | `WindowNotification` | 接受鼠标操作但不抢键盘焦点的桌面浮窗，用于后台任务的结果提示；Wayland 下位置、层级与焦点由合成器决定。 |
 
-使用自定义标题栏时，窗口按钮在 macOS 上由系统绘制，在 Windows 和 Linux 上由 Viva 绘制。无论哪种，它们都会盖住条带的一部分，所以用 `c.TitlebarInsets()` 询问盖住多少，让自己的内容避开。`Config.TitlebarHeight` 设置条带高度（Viva 放置自绘按钮和 macOS 红绿灯的位置）；窗口从你标记了 `MovesWindow` 的那一行移动，行内的控件仍然接收自己的点击，行上方打开的菜单或对话框会被那里的点击关闭，指针拖动后窗口才移动。`Config.WindowControls` 给 Viva 绘制的按钮定样式，使它们跟随你的主题。
+使用自定义标题栏时，窗口按钮在 macOS 上由系统绘制，在 Windows 和 Linux 上由 Viva 绘制。无论哪种，它们都会盖住条带的一部分，所以用 `ui.TitlebarInsets()` 询问盖住多少，让自己的内容避开。`Config.TitlebarHeight` 设置条带高度（Viva 放置自绘按钮和 macOS 红绿灯的位置）；窗口从你标记了 `MovesWindow` 的那一行移动，行内的控件仍然接收自己的点击，行上方打开的菜单或对话框会被那里的点击关闭，指针拖动后窗口才移动。`Config.WindowControls` 给 Viva 绘制的按钮定样式，使它们跟随你的主题。
 
 ## 全屏
 
@@ -51,7 +51,7 @@ Windows 使用整个显示器而不是任务栏工作区，并保存之前的位
 
 ## 完整示例
 
-下面的程序打开一个自定义标题栏窗口，其中的“Settings”按钮会打开第二个窗口，并且在有未保存的笔记时拒绝关闭。顶部条带是一个普通的 `ui.Row`，用 `c.TitlebarInsets()` 留出内边距，所以标题不会压到窗口按钮下面；确认框是 `ui.Modal`，只在有关闭请求挂起时才声明：
+下面的程序打开一个自定义标题栏窗口，其中的“Settings”按钮会打开第二个窗口，并且在有未保存的笔记时拒绝关闭。顶部条带是一个普通的 `ui.Row`，用 `ui.TitlebarInsets()` 留出内边距，所以标题不会压到窗口按钮下面；确认框是 `ui.Modal`，只在有关闭请求挂起时才声明：
 
 <!-- example: windows/main.go -->
 ```go
@@ -63,6 +63,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 type notes struct {
@@ -71,29 +72,29 @@ type notes struct {
 	allowClose     func()
 }
 
-func (state *notes) page(c ui.C) {
+func (state *notes) page() {
 	// The bar is as tall as the title bar and leaves room for the window buttons
 	// on whichever side the platform puts them.
-	leading, trailing := c.TitlebarInsets()
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Height(28).PadRight(trailing).PadLeft(leading).Items(ui.Center).MovesWindow().Children(func() {
-			ui.Text(c, "Notes").Muted()
+	leading, trailing := ui.TitlebarInsets()
+	ui.Column().Fill().Children(func() {
+		ui.Row().Height(28).PadRight(trailing).PadLeft(leading).Items(ui.Center).MovesWindow().Children(func() {
+			ui.Text("Notes").Muted()
 		})
-		ui.Column(c).Grow(1).Pad(24).Items(ui.Start).Children(func() {
-			if ui.Button(c, "Settings").Outline().Clicked() {
+		ui.Column().Grow(1).Pad(24).Items(ui.Start).Children(func() {
+			if ui.Button("Settings").Outline().Clicked() {
 				// Windows are opened from the start callback or from another
 				// window's callbacks, which run on the native event-loop thread.
-				_, _ = ui.OpenWindow(ui.Application(c), app.Config{Title: "Settings", Width: 420, Height: 320},
-					ui.PageConfig{View: func(c ui.C) { ui.Text(c, "Settings").FontSize(20).Bold() }})
+				_, _ = desktop.OpenWindow(desktop.Application(), app.Config{Title: "Settings", Width: 420, Height: 320},
+					ui.PageConfig{View: func() { ui.Text("Settings").FontSize(20).Bold() }})
 			}
 		})
-		ui.Modal(c, &state.confirmClosing, "Discard changes?", ui.ModalSpec{
+		ui.Modal(&state.confirmClosing, "Discard changes?", ui.ModalSpec{
 			Description: "The note has not been saved.", Width: 400, NoClose: true,
 		}, nil, func() {
-			if ui.Button(c, "Keep editing").Outline().Clicked() {
+			if ui.Button("Keep editing").Outline().Clicked() {
 				state.confirmClosing = false
 			}
-			if ui.Button(c, "Discard").Destructive().Clicked() {
+			if ui.Button("Discard").Destructive().Clicked() {
 				state.confirmClosing = false
 				state.unsaved = false
 				state.allowClose()
@@ -107,7 +108,7 @@ func main() {
 	state := &notes{unsaved: true}
 
 	err := app.RunApplication(func(application *app.Application) error {
-		_, err := ui.OpenWindow(application, app.Config{
+		_, err := desktop.OpenWindow(application, app.Config{
 			Title: "Notes", Width: 720, Height: 480,
 			// Content runs full height under a transparent title bar; the window
 			// moves from the row marked MovesWindow. Keep your own content clear of
@@ -192,6 +193,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"log"
 )
 
@@ -200,8 +202,8 @@ func main() {
 	if app.Supports(app.CapabilityWindowWatermark) {
 		config.Watermark = app.Watermark{Text: "DRAFT", Angle: -25, FontWeight: gfx.WeightLight, Insets: gfx.All(24)}
 	}
-	if err := ui.Run(config, ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Fill().Pad(24).Children(func() { ui.Button(c, "The watermark does not intercept input") })
+	if err := desktop.Run(config, ui.PageConfig{View: func() {
+		ui.Column().Fill().Pad(24).Children(func() { ui.Button("The watermark does not intercept input") })
 	}}); err != nil {
 		log.Fatal(err)
 	}

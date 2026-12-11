@@ -9,11 +9,11 @@ import (
 // ui.Flow wraps on a page as Frame.Flow does, and a steady paint allocates nothing.
 func TestPageFlowWrapsAndAllocatesNothing(t *testing.T) {
 	var cells [12]ui.Box
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			ui.Flow(c).Gap(10).LineGap(5).Children(func() {
+	view := func() {
+		ui.Column().Fill().Children(func() {
+			ui.Flow().Gap(10).LineGap(5).Children(func() {
 				for i := range cells {
-					cells[i] = ui.Slot(c).Width(90).Height(20)
+					cells[i] = ui.Slot().Width(90).Height(20)
 				}
 			})
 		})

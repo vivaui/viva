@@ -5,6 +5,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"log"
 )
 
@@ -13,8 +14,8 @@ func main() {
 	if app.Supports(app.CapabilityWindowWatermark) {
 		config.Watermark = app.Watermark{Text: "DRAFT", Angle: -25, FontWeight: gfx.WeightLight, Insets: gfx.All(24)}
 	}
-	if err := ui.Run(config, ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Fill().Pad(24).Children(func() { ui.Button(c, "The watermark does not intercept input") })
+	if err := desktop.Run(config, ui.PageConfig{View: func() {
+		ui.Column().Fill().Pad(24).Children(func() { ui.Button("The watermark does not intercept input") })
 	}}); err != nil {
 		log.Fatal(err)
 	}

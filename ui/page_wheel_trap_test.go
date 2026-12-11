@@ -17,19 +17,19 @@ func TestWheelOverAnAreaBehindATrappedDialogGoesNowhere(t *testing.T) {
 	scope := tree.Sub(root, tree.Name("scope"))
 	var behind, inside ui.Box
 	open := true
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			behind = ui.Scroll(c).Grow(1).Children(func() {
-				ui.Slot(c).Height(2000).Shrink(0)
+	view := func() {
+		ui.Column().Fill().Children(func() {
+			behind = ui.Scroll().Grow(1).Children(func() {
+				ui.Slot().Height(2000).Shrink(0)
 			})
 		})
 		if !open {
 			return
 		}
-		dialog := ui.Dialog(c, ui.DialogSpec{Title: "Trap", Scope: scope.ID(tree.Name("scope")), Width: 320, Height: 300})
+		dialog := ui.Dialog(ui.DialogSpec{Title: "Trap", Scope: scope.ID(tree.Name("scope")), Width: 320, Height: 300})
 		dialog.Body(func() {
-			inside = ui.Scroll(c).Height(80).Shrink(0).Children(func() {
-				ui.Slot(c).Height(1000).Shrink(0)
+			inside = ui.Scroll().Height(80).Shrink(0).Children(func() {
+				ui.Slot().Height(1000).Shrink(0)
 			})
 		})
 	}

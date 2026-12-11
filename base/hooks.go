@@ -11,8 +11,9 @@ import (
 // that drives base directly. The engine below never imports the appearance code.
 var (
 	PaintSwatch          func(f *Frame, n *Node, r Rect)
-	PaintPickerPanel     func(s *ColorPickerState, d *DrawContext, c C, ID gfx.ID, look ColorPickerLook)
+	PaintPickerPanel     func(s *ColorPickerState, d *DrawContext, ID gfx.ID, look ColorPickerLook)
 	PaintCombo           func(s *ComboState, d *DrawContext)
+	PaintComboList       func(s *ComboState, d *DrawContext)
 	PaintAddons          func(f *Frame, n *Node, snapshot InputSnapshot, a *FieldAddons)
 	PaintScrollbars      func(f *Frame, n *Node, s *ScrollState)
 	PaintTooltip         func(f *Frame)
@@ -45,7 +46,7 @@ var (
 	ControlSurfaceRect func(f *Frame, n *Node) Rect
 	SliderPointer      func(f *Frame, n *Node, s *SliderState)
 	BuildDialog        func(f *Frame, spec DialogSpec) Box
-	BuildPopover       func(f *Frame, anchor Box, spec PopoverSpec) Box
+	BuildPopover       func(f *Frame, anchor PopupAnchor, spec PopoverSpec) Box
 	DrawerBoxes        func(spec DrawerDeclaration, surface *gfx.Canvas, palette Theme, bounds Rect, layer uint16) DrawerRects
 )
 
@@ -126,15 +127,34 @@ func (f *Frame) paintSwatch(n *Node, r Rect) {
 	}
 }
 
-func (s *ColorPickerState) paint(d *DrawContext, c C, ID gfx.ID, look ColorPickerLook) {
+func (s *ColorPickerState) paint(d *DrawContext, ID gfx.ID, look ColorPickerLook) {
 	if PaintPickerPanel != nil {
-		PaintPickerPanel(s, d, c, ID, look)
+		PaintPickerPanel(s, d, ID, look)
 	}
 }
 
 func (s *ComboState) draw(d *DrawContext) {
+	if f := s.f; f != nil {
+		n := &f.Nodes[s.Node]
+		s.disabled = n.Flags&flagDisabled != 0
+		s.fieldOffset = d.Rect.Offset(-n.Rect.X, -n.Rect.Y)
+		// The part it is in is the innermost element a scope's box was made for.
+		for at := n.Parent; at >= 0; at = f.Nodes[at].Parent {
+			if f.Nodes[at].memo != 0 {
+				box := f.Nodes[at].Rect
+				s.fieldOffset = d.Rect.Offset(-box.X, -box.Y)
+				break
+			}
+		}
+	}
 	if PaintCombo != nil {
 		PaintCombo(s, d)
+	}
+}
+
+func (s *ComboState) drawList(d *DrawContext) {
+	if PaintComboList != nil {
+		PaintComboList(s, d)
 	}
 }
 
@@ -153,7 +173,15 @@ func (f *Frame) Dialog(spec DialogSpec) Box {
 
 func (f *Frame) Popover(anchor Box, spec PopoverSpec) Box {
 	if BuildPopover != nil {
-		return BuildPopover(f, anchor, spec)
+		anchor.N()
+		return BuildPopover(f, PopupAnchor{node: anchor.i}, spec)
+	}
+	return Box{}
+}
+
+func (f *Frame) retainedPopover(anchor *layoutAnchor, spec PopoverSpec) Box {
+	if BuildPopover != nil {
+		return BuildPopover(f, PopupAnchor{node: -1, retained: anchor}, spec)
 	}
 	return Box{}
 }

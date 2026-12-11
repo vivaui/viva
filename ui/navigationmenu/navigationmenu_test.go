@@ -44,7 +44,7 @@ func (m *model) wire() {
 	}
 }
 
-func (m *model) view(c ui.C) {
+func (m *model) view() {
 	m.menu.DirectContent = m.direct
 	if m.menu.Selected == guideID {
 		m.page = "guide"
@@ -63,7 +63,7 @@ func (m *model) view(c ui.C) {
 		Description("Read the source-owned recipes.").
 		Value("/components").Active(m.page == "components")
 	m.menu.Trigger(pricingID, "Pricing")
-	m.menu.View(c, "Navigation menu").Width(520).Height(36)
+	m.menu.View("Navigation menu").Width(520).Height(36)
 }
 
 func openPage(t *testing.T, m *model) (*ui.Page, *gfx.Canvas) {
@@ -82,14 +82,14 @@ func benchCanvas() *gfx.Canvas {
 	return canvas
 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 600, Height: 400}, view)
 	canvas.EndFrame()
 }
 
-func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(ui.C), id gfx.ID) {
+func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(), id gfx.ID) {
 	canvas.BeginEventPass(id, gfx.ClickInfo{})
 	draw(page, canvas, view)
 	canvas.EndEventPass()

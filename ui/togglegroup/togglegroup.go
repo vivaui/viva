@@ -8,7 +8,7 @@
 //	}
 //
 //	m.group.Items("Left", "Center", "Right").Single(&m.alignment).Outline()
-//	m.group.View(c, "Text alignment").SizeToFit()
+//	m.group.View("Text alignment").SizeToFit()
 //
 // Items declares the visible labels in one call, so configuring a group in each
 // paint does not accumulate items. Item-level options (Disable, ItemID) are
@@ -207,22 +207,20 @@ func (g *Group) ItemID(index int, id gfx.ID) *Group {
 	return g
 }
 
-// View declares the group at c. label names the control for assistive
-// technology. The box is one item tall, or as tall as the column for a vertical
-// group; a horizontal group fills the width unless SizeToFit gives it a natural
-// one. Chain Width or MaxWidth after View to bound a vertical group.
-//
-// Declare the view on its own, not inside a Memo.
-func (g *Group) View(c ui.C, label string) ui.Box {
+// View declares the group. label names the control for assistive technology.
+// The box is one item tall, or as tall as the column for a vertical group; a
+// horizontal group fills the width unless SizeToFit gives it a natural one.
+// Chain Width or MaxWidth after View to bound a vertical group.
+func (g *Group) View(label string) ui.Box {
 	if g == nil {
 		panic("togglegroup: View needs its Group")
 	}
 	g.prepare()
-	box := ui.Control(c, label, &g.handlers)
+	box := ui.Control(label, &g.handlers)
 	// The items are the focusable stops; the group itself is a semantic
 	// container, not another stop of the Tab order.
 	box = box.HitWith(box.N().ID, label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
-	height := controlHeight(*c.Theme(), g.size)
+	height := controlHeight(*ui.PageTheme(), g.size)
 	count := len(g.labels)
 	switch {
 	case g.vertical && count > 0:
@@ -230,8 +228,8 @@ func (g *Group) View(c ui.C, label string) ui.Box {
 	case !g.vertical && count > 0:
 		box = box.Height(height)
 	}
-	if g.fit && count > 0 && c.Canvas() != nil {
-		box = box.Width(g.fittedWidth(c.Canvas(), *c.Theme()))
+	if g.fit && count > 0 && ui.Canvas() != nil {
+		box = box.Width(g.fittedWidth(ui.Canvas(), *ui.PageTheme()))
 	} else {
 		box = box.FillWidth()
 	}

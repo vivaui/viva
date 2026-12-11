@@ -12,14 +12,14 @@ type overlayModel struct {
 	Content ui.Box
 }
 
-func (m *overlayModel) View(c ui.C) {
-	ui.Column(c).Fill().Pad(10).Children(func() {
-		m.Content = ui.Button(c, "Content")
+func (m *overlayModel) View() {
+	ui.Column().Fill().Pad(10).Children(func() {
+		m.Content = ui.Button("Content")
 	})
-	m.overlay = ui.Overlay(c, ui.OverlaySpec{
+	m.overlay = ui.Overlay(ui.OverlaySpec{
 		Band: ui.LayerPaneChrome, Bounds: gfx.Rect{X: 40, Y: 40, Width: 160, Height: 120},
 	}).Children(func() {
-		ui.Button(c, "Overlay")
+		ui.Button("Overlay")
 	})
 }
 
@@ -68,14 +68,14 @@ type dialogOverlayModel struct {
 	open    bool
 }
 
-func (m *dialogOverlayModel) View(c ui.C) {
-	m.overlay = ui.Overlay(c, ui.OverlaySpec{
+func (m *dialogOverlayModel) View() {
+	m.overlay = ui.Overlay(ui.OverlaySpec{
 		Band: ui.LayerPaneChrome, Bounds: gfx.Rect{X: 0, Y: 0, Width: 120, Height: 120},
 	}).Children(func() {
-		ui.Button(c, "Overlay")
+		ui.Button("Overlay")
 	})
-	ui.Modal(c, &m.open, "Settings", ui.ModalSpec{}, func() {
-		ui.Button(c, "Inside")
+	ui.Modal(&m.open, "Settings", ui.ModalSpec{}, func() {
+		ui.Button("Inside")
 	}, nil)
 }
 
@@ -128,16 +128,16 @@ type blockOverlayModel struct {
 	underClicks int
 }
 
-func (m *blockOverlayModel) View(c ui.C) {
-	ui.Column(c).Fill().Children(func() {
-		if ui.Button(c, "Under").Size(180, 180).Clicked() {
+func (m *blockOverlayModel) View() {
+	ui.Column().Fill().Children(func() {
+		if ui.Button("Under").Size(180, 180).Clicked() {
 			m.underClicks++
 		}
 	})
-	ui.Overlay(c, ui.OverlaySpec{
+	ui.Overlay(ui.OverlaySpec{
 		Band: ui.LayerPaneChrome, Bounds: gfx.Rect{Width: 200, Height: 200},
 	}).Children(func() {
-		ui.Slot(c).Fill().Draw(func(d *ui.DrawContext) { d.Canvas.Block(d.Rect) })
+		ui.Slot().Fill().Draw(func(d *ui.DrawContext) { d.Canvas.Block(d.Rect) })
 	})
 }
 

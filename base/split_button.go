@@ -9,7 +9,7 @@ import (
 // The two halves share one surface and variant, with their own hit identities,
 // hover, focus rings, names and hints.
 //
-//	d := ui.SplitButton(c, ui.SplitButtonSpec{
+//	d := ui.SplitButton(ui.SplitButtonSpec{
 //		PrimaryID: saveID, MenuID: saveMenuID, Label: "Save",
 //		MenuLabel: "Save as", MenuHint: "Compare and save",
 //	})
@@ -61,7 +61,9 @@ func (f *Frame) SplitButton(spec SplitButtonSpec) Box {
 
 // SplitButton adds a split button to a page. An identity left zero is named by the
 // page, as a Button's is; give both to keep the application's own names.
-func SplitButton(c C, spec SplitButtonSpec) Box {
+func SplitButton(spec SplitButtonSpec) Box {
+	c := current()
+
 	if c == nil || c.page == nil || c.f == nil {
 		panic("ui: SplitButton is for a page")
 	}

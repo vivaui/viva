@@ -17,11 +17,11 @@ type model struct {
 	action int
 }
 
-func (m *model) viewPage(c ui.C) {
-	message.View(c, "Incoming message", m.view).FillWidth()
+func (m *model) viewPage() {
+	message.View("Incoming message", m.view).FillWidth()
 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 400, Height: 300}, view)
@@ -126,13 +126,13 @@ func TestEndMirrorsTheRow(t *testing.T) {
 func TestContentAndActions(t *testing.T) {
 	m := &model{}
 	m.view = message.New().Avatar("AR").Body("this text is replaced").
-		Content(func(c ui.C) {
+		Content(func() {
 			m.body++
-			ui.Text(c, "Rich body")
+			ui.Text("Rich body")
 		}).
-		Actions(func(c ui.C) {
+		Actions(func() {
 			m.action++
-			ui.Text(c, "Reply")
+			ui.Text("Reply")
 		})
 	open(t, m)
 
@@ -151,8 +151,8 @@ func TestContentAndActions(t *testing.T) {
 func TestReservedAvatarAndGroup(t *testing.T) {
 	theme := gfx.LightTheme()
 	var canvas gfx.Canvas
-	view := func(c ui.C) {
-		message.Group(c, "Ari",
+	view := func() {
+		message.Group("Ari",
 			message.New().ReserveAvatar().Body("First line."),
 			message.New().Avatar("AR").Body("Second line."),
 		).FillWidth()

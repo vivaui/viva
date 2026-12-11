@@ -3,14 +3,14 @@
 // progress row. It wraps components.Marker and components.MarkerProgress in a
 // ui.Control, so a page declares the visible content with chained options:
 //
-//	marker.View(c, "Updated 2 minutes ago", marker.New().
+//	marker.View("Updated 2 minutes ago", marker.New().
 //		Icon(m.clockIcon).Label("Updated 2 minutes ago"))
 //
-//	marker.View(c, "October 2026", marker.New().
+//	marker.View("October 2026", marker.New().
 //		Separator().Label("October 2026"))
 //
 //	phase = (phase + 1) % 8
-//	marker.View(c, "Thinking", marker.New().
+//	marker.View("Thinking", marker.New().
 //		Progress(phase).Label("Thinking"))
 //
 // The caller owns the progress phase and the frames that advance it, as for
@@ -89,24 +89,21 @@ func (m *State) Progress(phase Phase) *State {
 	return m
 }
 
-// View declares the marker at c. label names the row for assistive technology.
-// The box is full width and as tall as the component's line, plus its rule for
-// the border variant; a Width or Height after it overrides that.
-//
-// Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, marker *State) ui.Box {
+// View declares the marker. label names the row for assistive technology. The
+// box is full width and as tall as the component's line, plus its rule for the
+// border variant; a Width or Height after it overrides that.
+func View(label string, marker *State) ui.Box {
 	if marker == nil {
 		panic("marker: View needs its State")
 	}
 	marker.prepare()
-	return ui.Control(c, label, &marker.handlers).
-		FillWidth().Height(marker.height(*c.Theme())).
+	return ui.Control(label, &marker.handlers).
+		FillWidth().Height(marker.height(*ui.PageTheme())).
 		Draw(marker.drawFn)
 }
 
-// View declares the marker at c, for a page that keeps the State in its
-// model.
-func (m *State) View(c ui.C, label string) ui.Box { return View(c, label, m) }
+// View declares the marker, for a page that keeps the State in its model.
+func (m *State) View(label string) ui.Box { return View(label, m) }
 
 func (m *State) prepare() {
 	if m.prepared {

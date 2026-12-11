@@ -4,7 +4,6 @@ import (
 	"slices"
 
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/inputtag"
 )
 
@@ -16,21 +15,21 @@ var inputTagComponent = Component{
 	},
 	Examples: []Example{
 		{ID: "default", Title: "输入多个值", Description: "控件只报告添加与删除，标签列表由页面持有；重复、空白与超出上限的值被拒绝并让输入框显示无效外观。", Snippet: `m.hosts = inputtag.New()
-m.hosts.View(c, "Allowed hosts", m.allowed, inputtag.Spec{Placeholder: "Add a host"}).FillWidth()
+m.hosts.View("Allowed hosts", m.allowed, inputtag.Spec{Placeholder: "Add a host"}).FillWidth()
 if value, ok := m.hosts.Added(); ok {
     m.allowed = append(m.allowed, value)
 }
 if i, ok := m.hosts.Removed(); ok {
     m.allowed = slices.Delete(m.allowed, i, i+1)
 }`, PageSnippet: `m.hosts = inputtag.New()
-m.hosts.View(c, "Allowed hosts", m.allowed, inputtag.Spec{Placeholder: "Add a host"}).FillWidth()
+m.hosts.View("Allowed hosts", m.allowed, inputtag.Spec{Placeholder: "Add a host"}).FillWidth()
 if value, ok := m.hosts.Added(); ok {
     m.allowed = append(m.allowed, value)
 }
 if i, ok := m.hosts.Removed(); ok {
     m.allowed = slices.Delete(m.allowed, i, i+1)
 }`, PageSnippetZh: `m.hosts = inputtag.New()
-m.hosts.View(c, "Allowed hosts", m.allowed, inputtag.Spec{Placeholder: "Add a host"}).FillWidth()
+m.hosts.View("Allowed hosts", m.allowed, inputtag.Spec{Placeholder: "Add a host"}).FillWidth()
 if value, ok := m.hosts.Added(); ok {
     m.allowed = append(m.allowed, value)
 }
@@ -70,8 +69,8 @@ func (state *State) paintInputTag(canvas *gfx.Canvas, theme gfx.Theme, size gfx.
 		demo.bound = true
 		demo.t.Field().Bind(state.editor)
 	}
-	state.drawPage(canvas, theme, size, 440, state.Text("Input Tag · 标签输入", "Input Tag"), func(c ui.C) {
-		demo.t.View(c, state.Text("允许的主机", "Allowed hosts"), demo.tags, inputtag.Spec{
+	state.drawPage(canvas, theme, size, 440, state.Text("Input Tag · 标签输入", "Input Tag"), func() {
+		demo.t.View(state.Text("允许的主机", "Allowed hosts"), demo.tags, inputtag.Spec{
 			Placeholder: state.Text("添加主机", "Add a host"), MaxTags: 6, RemoveLabel: state.Text("移除", "Remove"),
 		}).FillWidth()
 		if value, ok := demo.t.Added(); ok {

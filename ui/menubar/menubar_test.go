@@ -42,7 +42,7 @@ func (m *model) wire() {
 	}
 }
 
-func (m *model) view(c ui.C) {
+func (m *model) view() {
 	m.bar.Reset()
 	m.bar.Trigger(fileID, "File").
 		Item(newID, "New window").Shortcut("⌘N").
@@ -50,7 +50,7 @@ func (m *model) view(c ui.C) {
 		Separator().
 		Item(deleteID, "Delete workspace").Destructive()
 	m.bar.Trigger(viewID, "View").Item(reloadID, "Reload")
-	m.bar.View(c, "State").Width(420).Height(36)
+	m.bar.View("State").Width(420).Height(36)
 	if m.bar.Selected == gridID {
 		m.grid = !m.grid
 		m.bar.Selected = gfx.ID{}
@@ -73,14 +73,14 @@ func benchCanvas() *gfx.Canvas {
 	return canvas
 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 600, Height: 400}, view)
 	canvas.EndFrame()
 }
 
-func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(ui.C), id gfx.ID) {
+func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(), id gfx.ID) {
 	canvas.BeginEventPass(id, gfx.ClickInfo{})
 	draw(page, canvas, view)
 	canvas.EndEventPass()

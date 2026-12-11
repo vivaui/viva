@@ -126,6 +126,7 @@ type Node struct {
 	Status               style.Status // the outcome a Progress reports through its fill
 	Circle               bool         // a Progress drawn as a ring
 	Pie                  bool         // a Progress ring drawn as a filled disc
+	splits               bool         // a container with a Splitter among its children: its layout places the split first
 	Concealed            float32      // the share of the element's height that is folded away: 0 is all of it, 1 none of it
 	Segments             uint8        // a Progress bar drawn as this many separate segments; zero is one bar
 	Loading              bool         // a Button that is busy: a spinner in its icon slot, and presses are not delivered
@@ -164,6 +165,10 @@ type Node struct {
 	Rect       Rect
 	Band       uint16 // the compositing band the subtree paints on (Overlay); zero is the page's
 	FocusScope gfx.ID // the focus scope the subtree paints in, when it is not the page's
+	// memo is 1 + the index the element's cache has with whoever declared it
+	// (memoFn), or 0. It is on the element rather than in its Extra: every row
+	// of a list has one, and an Extra is a kilobyte.
+	memo int32
 }
 
 // placement says where a Popup goes.
@@ -227,7 +232,7 @@ type Extra struct {
 	scrollManual  bool             // ScrollAt: the application owns the offset and wheel input
 	nativeView    gfx.NativeViewID // the native view that fills the element (NativeView)
 	bind          int32            // 1 + the index of the element's binding in frame.binds, or 0 (see bind.go)
-	memo          int32            // 1 + the index the element's cache has with whoever declared it (memoFn), or 0
+	menu          int32            // 1 + the index of the Menu whose popup the element is, in Page.menuPaints (menuFn), or 0
 	Draws         int32            // 1 + the index of the element's Draw and DrawOver callbacks in frame.draws, or 0 for none
 	tooltip       string           // what Tooltip says over the element; empty for none
 	overflowTip   string           // full text already shortened by the application
@@ -252,7 +257,7 @@ type Extra struct {
 // frame is one page being declared. It is handed to the function given to
 // view.Draw; its methods add elements to the container being filled.
 //
-// frame is the engine under Page: a page declares with C and Box, and the page
+// frame is the engine under Page: a page declares with Box, and the page
 // gives the frame the declarations. Tests and previews that need the engine
 // paint through a View; applications do not reach a frame.
 type Frame struct {
@@ -282,13 +287,17 @@ type Frame struct {
 	Draws                           []drawHooks        // what Draw and DrawOver declared, by element
 	memoDepth                       int                // how many Memos of a page are recording what is declared now
 	cull                            []cullBox          // where each element may paint and whether it must be painted (cull.go)
+	childRuns                       []childRun         // the containers whose children are found by place (cull.go)
+	runChildren                     []int32            // their children, in order, for childRuns
+	runAlways                       []int32            // the children of childRuns painted wherever they are
 	noCull                          int32              // how many open elements paint everything inside them (a Memo recording or copying)
 	reusing                         bool               // the paint is a paint of the last declaration again (reuse.go)
 	page                            *Page              // the page declaring this frame; nil for a frame of the application's
 	tooltips                        bool               // an element was given a Tooltip: End paints the one the pointer rests on
+	tipNodes                        []int32            // the elements given a Tooltip, which HasTooltip looks through
 	tooltip                         any                // the tooltip state the layer above owns: see tooltipOf
 	drawContext                     DrawContext        // what a Draw callback is handed, reused for the frame
-	pickerCtx                       Ctx                // the declaration context a ColorPicker's painter is handed, reused for the frame
+	pickerCtx                       declCtx            // the declaration context a ColorPicker's painter is handed, reused for the frame
 	Gradients                       []gradient         // the gradients of the elements that have one
 	Stops                           []gfx.GradientStop // their stops, in the order declared
 	paintStops                      []gfx.GradientStop // the stops of the gradient being painted, faded
@@ -313,7 +322,17 @@ type Frame struct {
 	captionFn      func(f *Frame, n *Node, control Rect)
 	// memoFn paints, or begins (before) and ends the paint of, an element a cache
 	// declared; it reports whether the element is painted and its paint is done.
-	memoFn           func(f *Frame, i int32, before bool) bool
+	memoFn func(f *Frame, i int32, before bool) bool
+	// textMark and textEnd are the marks around the area's own primitives for the
+	// text being painted: its hit region and the selection over it. boxStates is
+	// what each scope box being painted was in when its paint began, and
+	// paletteEpoch counts the times the frame took another palette.
+	textMark, textEnd gfx.Mark
+	boxStates         []areaBoxState
+	paletteEpoch      uint32
+	// menuFn begins (before) and ends the paint of a Menu's popup, which
+	// MemoCheck compares as a whole.
+	menuFn           func(f *Frame, i int32, before bool) bool
 	Lines            []string
 	highlights       []textHighlight
 	paintHighlightFn func(*Frame, *Node, string, Rect, gfx.TextStyle, gfx.Alignment)
@@ -334,15 +353,16 @@ type Frame struct {
 	// tails is how long each reused slice that holds pointers was when the last
 	// frame ended: what lies past its length up to there is the last frame's,
 	// cleared by releaseTail so a page that shrank does not keep it reachable.
-	tails     frameTails
-	scratch   scratch       // memory the layout borrows, see scratch.go
-	layoutCtx LayoutContext // the context a CustomLayout is handed, reused
-	Scrolls   scrollStore   // the ScrollStates of the page's ScrollAreas, by identity
-	Parent    int32
-	bounds    Rect
-	gen       uint32 // the paint this frame is declaring; a Box names it
-	shiftedX  bool   // a CustomLayout moved children after their width was solved
-	done      bool
+	tails        frameTails
+	scratch      scratch       // memory the layout borrows, see scratch.go
+	layoutCtx    LayoutContext // the context a CustomLayout is handed, reused
+	Scrolls      scrollStore   // the ScrollStates of the page's ScrollAreas, by identity
+	scrollRoutes []scrollRoute
+	Parent       int32
+	bounds       Rect
+	gen          uint32 // the paint this frame is declaring; a Box names it
+	shiftedX     bool   // a CustomLayout moved children after their width was solved
+	done         bool
 }
 
 // view keeps the memory a page is laid out in between frames. It is the engine
@@ -401,7 +421,7 @@ func (View *View) Begin(Surface *gfx.Canvas, Palette Theme, bounds Rect) *Frame 
 	f.popupLayer = 0
 	f.memoDepth = 0
 	f.page = nil
-	f.tooltips = false
+	f.tooltips, f.tipNodes = false, f.tipNodes[:0]
 	f.nativeMark = 0
 	if Surface != nil {
 		f.nativeMark = len(Surface.NativeViews())
@@ -435,11 +455,14 @@ func (f *Frame) End() {
 	f.resolveTables()
 	f.resolveDialogFocus()
 	root := &f.Nodes[0]
+	if f.Surface != nil {
+		f.Surface.BeginLayout() // the lines this layout measures are the page's
+	}
 	f.measure(AxisX)
 	root.Rect.X, root.Rect.Width = f.bounds.X, f.bounds.Width
 	f.solve(0, AxisX)
 	for _, index := range f.Floats {
-		f.placePopup(&f.Nodes[index], AxisX)
+		f.placePopup(index, AxisX)
 		f.solve(index, AxisX)
 	}
 	f.measure(AxisY)
@@ -450,7 +473,7 @@ func (f *Frame) End() {
 		// Their subtrees moved with them, and a popup that hangs off one is placed
 		// again from the anchor's final rectangle before its height is placed.
 		for _, index := range f.Floats {
-			f.placePopup(&f.Nodes[index], AxisX)
+			f.placePopup(index, AxisX)
 			f.solve(index, AxisX)
 		}
 		f.shiftedX = false
@@ -459,7 +482,7 @@ func (f *Frame) End() {
 	// off one opens where it is seen.
 	f.placeSticky(false)
 	for _, index := range f.Floats {
-		f.placePopup(&f.Nodes[index], AxisY)
+		f.placePopup(index, AxisY)
 		f.solve(index, AxisY)
 	}
 	f.placeSticky(true)
@@ -467,6 +490,7 @@ func (f *Frame) End() {
 	f.Scrolls.sweep()
 	f.reportSplitters()
 	if f.page != nil {
+		f.page.finishLayoutAnchors(f)
 		f.page.holdGlidedRows()
 	}
 	f.paint()
@@ -478,6 +502,8 @@ func (f *Frame) End() {
 // the same layout reads, so a page that keeps its declaration while only the
 // pointer moves paints it again (reuse.go).
 func (f *Frame) paint() {
+	clear(f.scrollRoutes)
+	f.scrollRoutes = f.scrollRoutes[:0]
 	if f.page != nil {
 		// Truncated text shows its complete value only where the page or an
 		// EllipsisTooltip turned the tooltips on, beside the side EllipsisTooltipOn
@@ -521,6 +547,7 @@ func (f *Frame) paint() {
 // by a smaller one. It keeps every element, so the Box results of this frame
 // (Rect, Clicked, TabClicked and so on) stay valid.
 func (f *Frame) trim() {
+	f.scrollRoutes = trimFlexCapacity(f.scrollRoutes)
 	// Cache entries past the wrapped texts this frame declared belong to a
 	// larger page that is gone: they are cut off here and cleared below.
 	if f.wrapCursor < len(f.Wraps) {
@@ -630,6 +657,9 @@ func (f *Frame) Popup() Box {
 	f.Parent = saved
 	f.Floats = append(f.Floats, b.i)
 	f.popupFrom = append(f.popupFrom, popupFrom{popup: b.i, from: saved})
+	if f.page != nil {
+		f.page.notePopup(b.i)
+	}
 	return b
 }
 
@@ -832,6 +862,9 @@ func (f *Frame) Extra(i int32) *Extra {
 func (f *Frame) checkHits() {
 	for i := range f.Nodes {
 		n := &f.Nodes[i]
+		if f.page != nil && f.page.anchorNames != nil && !n.ID.IsZero() {
+			f.page.noteAnchorNode(f, int32(i), n.ID)
+		}
 		if n.Kind != kindContainer || n.Flags&flagHasHit == 0 || n.Flags&flagChildren != 0 || n.First >= 0 {
 			continue
 		}
@@ -840,5 +873,8 @@ func (f *Frame) checkHits() {
 		}
 		panic("ui: a Row, Column or Stack given Hit(" + n.Label + ") has no Children and no size, background or border, so it is empty: " +
 			"declare what it shows with Children(func() { ... }) before Clicked(), e.g. f.Row().Hit(id, name).Children(func() { f.Text(name) }).Clicked()")
+	}
+	if f.page != nil {
+		f.page.bindLayoutAnchorScopes(f)
 	}
 }

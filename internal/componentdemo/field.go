@@ -21,12 +21,12 @@ components.PaintInput(canvas, theme, control, components.InputSnapshot{
     ID: email, Label: "Work email", Value: value,
 })`, PageSnippet: `m.field.Description = "Used only for release notifications."
 // m.email starts as "team@viva.dev".
-ui.FormField(c, &m.field, "Work email").Children(func() {
-    ui.TextField(c, &m.email, "Work email", "")
+ui.FormField(&m.field, "Work email").Children(func() {
+    ui.TextField(&m.email, "Work email", "")
 })`, PageSnippetZh: `m.field.Description = "Used only for release notifications."
 // m.email starts as "team@viva.dev".
-ui.FormField(c, &m.field, "Work email").Children(func() {
-    ui.TextField(c, &m.email, "Work email", "")
+ui.FormField(&m.field, "Work email").Children(func() {
+    ui.TextField(&m.email, "Work email", "")
 })`},
 		{ID: "orientations", Title: "响应式方向", Description: "窄窗口垂直，宽窗口切换为水平布局。", Snippet: `email := tree.ID(page, "email")
 field := components.BeginField(canvas, theme, bounds).For(email).
@@ -37,13 +37,13 @@ components.PaintInput(canvas, theme, control, components.InputSnapshot{
 })`, PageSnippet: `m.field.Description = "Used only for release notifications."
 m.field.Orientation = ui.FieldResponsive
 // m.email starts as "team@viva.dev".
-ui.FormField(c, &m.field, "Work email").Children(func() {
-    ui.TextField(c, &m.email, "Work email", "")
+ui.FormField(&m.field, "Work email").Children(func() {
+    ui.TextField(&m.email, "Work email", "")
 })`, PageSnippetZh: `m.field.Description = "Used only for release notifications."
 m.field.Orientation = ui.FieldResponsive
 // m.email starts as "team@viva.dev".
-ui.FormField(c, &m.field, "Work email").Children(func() {
-    ui.TextField(c, &m.email, "Work email", "")
+ui.FormField(&m.field, "Work email").Children(func() {
+    ui.TextField(&m.email, "Work email", "")
 })`},
 		{ID: "invalid", Title: "错误状态", Description: "必填、无效元数据与无效输入保持一致。", Snippet: `email := tree.ID(page, "email")
 invalid := !strings.Contains(value, "@")
@@ -63,8 +63,8 @@ m.field.Invalid = !strings.Contains(m.email, "@")
 if m.field.Invalid {
     m.field.Error = "Enter a valid work email."
 }
-ui.FormField(c, &m.field, "Work email").Children(func() {
-    ui.TextField(c, &m.email, "Work email", "")
+ui.FormField(&m.field, "Work email").Children(func() {
+    ui.TextField(&m.email, "Work email", "")
 })`, PageSnippetZh: `// m.email starts as "team".
 m.field.Description = "Used only for release notifications."
 m.field.Required = true
@@ -72,8 +72,8 @@ m.field.Invalid = !strings.Contains(m.email, "@")
 if m.field.Invalid {
     m.field.Error = "Enter a valid work email."
 }
-ui.FormField(c, &m.field, "Work email").Children(func() {
-    ui.TextField(c, &m.email, "Work email", "")
+ui.FormField(&m.field, "Work email").Children(func() {
+    ui.TextField(&m.email, "Work email", "")
 })`},
 	},
 }
@@ -94,9 +94,9 @@ func fieldInitial(exampleID string) string {
 
 func (state *State) paintField(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	initial := fieldInitial(state.exampleID)
-	state.drawPage(canvas, theme, size, 600, state.Text("Field · 结构化字段", "Field · Structured field"), func(c ui.C) {
-		field := ui.State[ui.Field](c, "email")
-		form := ui.State[ui.FormFieldState](c, "field")
+	state.drawPage(canvas, theme, size, 600, state.Text("Field · 结构化字段", "Field · Structured field"), func() {
+		field := ui.State[ui.Field]("email")
+		form := ui.State[ui.FormFieldState]("field")
 		state.bindPageField(field, initial)
 		form.Description = "Used only for release notifications."
 		form.For = fieldInput
@@ -112,8 +112,8 @@ func (state *State) paintField(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Siz
 				form.Error = "Enter a valid work email."
 			}
 		}
-		ui.FormField(c, form, "Work email").Children(func() {
-			ui.TextField(c, field, "Work email", "", ui.WithID(fieldInput)).ReadOnly(!state.editing)
+		ui.FormField(form, "Work email").Children(func() {
+			ui.TextField(field, "Work email", "", ui.WithID(fieldInput)).ReadOnly(!state.editing)
 		})
 	})
 }

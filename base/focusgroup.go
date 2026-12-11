@@ -36,9 +36,10 @@ import (
 // keeps its own Tab stop and the arrows it takes, and a Control keeps the keys it
 // handles.
 //
-//	ui.Row(c).Gap(4).FocusGroup(ui.FocusHorizontal).Children(func() {
+//	ui.Row().Gap(4).FocusGroup(ui.FocusHorizontal).Children(func() {
 //		for _, tool := range tools {
-//			if ui.Button(c.Key(tool.Name), tool.Name).Clicked() { m.tool = tool }
+//			ui.Key(tool.Name)
+//			if ui.Button(tool.Name).Clicked() { m.tool = tool }
 //		}
 //	})
 //
@@ -66,7 +67,7 @@ func (b Box) FocusGroup(axis FocusAxis) Box {
 // a grid moves by row and column instead of by declaration order. Call it after
 // FocusGroup. The function is kept as it is: keep it in the model, not in the
 // paint, and make it handle the keys it wants; any other key falls back to the
-// group's axis. Not inside a Memo.
+// group's axis.
 func (b Box) FocusOrder(order FocusOrder) Box {
 	if order == nil {
 		panic("ui: FocusOrder needs a function")
@@ -90,6 +91,11 @@ type focusGroup struct {
 type groupStop struct {
 	ID    gfx.ID
 	epoch uint32
+	key   gfx.ID
+	owner *identityOwner
+	axis  FocusAxis
+	order FocusOrder
+	ids   []gfx.ID
 }
 
 // endFocusGroup finishes painting container i, a FocusGroup, whose hits start at from:
@@ -100,27 +106,18 @@ func (f *Frame) endFocusGroup(i int32, axis FocusAxis, from gfx.Mark) {
 		return
 	}
 	key := p.nodeID(i)
-	start := int32(len(p.groupIDs))
-	stop, ids := canvas.OneTabStop(from, p.groupStops[key].ID, p.groupIDs)
+	last := gfx.ID{}
+	if previous := p.groupStops[key]; previous != nil {
+		last = previous.ID
+	}
+	start := len(p.groupIDs)
+	stop, ids := canvas.OneTabStop(from, last, p.groupIDs)
 	p.groupIDs = ids
 	if stop.IsZero() {
 		return
 	}
-	if p.groupStops == nil {
-		p.groupStops = map[gfx.ID]groupStop{}
-	}
-	p.groupStops[key] = groupStop{ID: stop, epoch: p.epoch}
 	order := f.Exts[f.Nodes[i].Ext].focusOrder
-	p.groups = append(p.groups, focusGroup{axis: axis, order: order, start: start, end: int32(len(ids))})
-}
-
-// sweepGroups forgets the Tab stop of the groups the paint did not declare.
-func (p *Page) sweepGroups() {
-	for key, stop := range p.groupStops {
-		if stop.epoch != p.epoch {
-			delete(p.groupStops, key)
-		}
-	}
+	p.keepFocusGroup(key, stop, axis, order, ids[start:])
 }
 
 // nodeID is the identity of container i, named by its place.

@@ -19,32 +19,32 @@ drawer.Actions(layout, components.ButtonAction{ID: saveID, Label: "Save"})
 drawer.End()
 if canvas.Clicked(saveID) || canvas.Clicked(closeID) { open = false }`, PageSnippet: `open := true
 if !open {
-    if ui.Button(c, "Open drawer").Clicked() {
+    if ui.Button("Open drawer").Clicked() {
         open = true
     }
 }
-ui.Drawer(c, &open, "Workspace settings", ui.DrawerSpec{
+ui.Drawer(&open, "Workspace settings", ui.DrawerSpec{
     Side: ui.DrawerBottom, Size: 248, Swipe: true,
     Description: "Applies immediately.",
 }, func() {
-    ui.Text(c, "Native settings.")
+    ui.Text("Native settings.")
 }, func() {
-    if ui.Button(c, "Save changes").Clicked() {
+    if ui.Button("Save changes").Clicked() {
         open = false
     }
 })`, PageSnippetZh: `open := true
 if !open {
-    if ui.Button(c, "打开抽屉").Clicked() {
+    if ui.Button("打开抽屉").Clicked() {
         open = true
     }
 }
-ui.Drawer(c, &open, "工作区设置", ui.DrawerSpec{
+ui.Drawer(&open, "工作区设置", ui.DrawerSpec{
     Side: ui.DrawerBottom, Size: 248, Swipe: true,
     Description: "立即生效。",
 }, func() {
-    ui.Text(c, "原生设置。")
+    ui.Text("原生设置。")
 }, func() {
-    if ui.Button(c, "保存更改").Clicked() {
+    if ui.Button("保存更改").Clicked() {
         open = false
     }
 })`},
@@ -58,32 +58,32 @@ drawer.Actions(layout, components.ButtonAction{ID: saveID, Label: "Save changes"
 drawer.End()
 if canvas.Clicked(saveID) || canvas.Clicked(closeID) { open = false }`, PageSnippet: `open := true
 if !open {
-    if ui.Button(c, "Open drawer").Clicked() {
+    if ui.Button("Open drawer").Clicked() {
         open = true
     }
 }
-ui.Drawer(c, &open, "Workspace settings", ui.DrawerSpec{
+ui.Drawer(&open, "Workspace settings", ui.DrawerSpec{
     Side: ui.DrawerRight, Size: 300,
     Description: "Same modal contract on the right edge.",
 }, func() {
-    ui.Text(c, "Native settings.")
+    ui.Text("Native settings.")
 }, func() {
-    if ui.Button(c, "Save changes").Clicked() {
+    if ui.Button("Save changes").Clicked() {
         open = false
     }
 })`, PageSnippetZh: `open := true
 if !open {
-    if ui.Button(c, "打开抽屉").Clicked() {
+    if ui.Button("打开抽屉").Clicked() {
         open = true
     }
 }
-ui.Drawer(c, &open, "工作区设置", ui.DrawerSpec{
+ui.Drawer(&open, "工作区设置", ui.DrawerSpec{
     Side: ui.DrawerRight, Size: 300,
     Description: "右侧边缘使用相同的模态契约。",
 }, func() {
-    ui.Text(c, "原生设置。")
+    ui.Text("原生设置。")
 }, func() {
-    if ui.Button(c, "保存更改").Clicked() {
+    if ui.Button("保存更改").Clicked() {
         open = false
     }
 })`},
@@ -94,26 +94,26 @@ layout := drawer.Begin("Workspace settings", "Structure remains visible; interac
 drawer.Actions(layout, components.ButtonAction{ID: saveID, Label: "Save changes"})
 drawer.End()`, PageSnippet: `open := true
 if !open {
-    ui.Button(c, "Open drawer").Disabled(true)
+    ui.Button("Open drawer").Disabled(true)
 }
-ui.Drawer(c, &open, "Workspace settings", ui.DrawerSpec{
+ui.Drawer(&open, "Workspace settings", ui.DrawerSpec{
     Side: ui.DrawerBottom, Size: 248, Disabled: true,
     Description: "Structure remains visible; interaction is off.",
 }, func() {
-    ui.Text(c, "Native settings.")
+    ui.Text("Native settings.")
 }, func() {
-    ui.Button(c, "Save changes").Disabled(true)
+    ui.Button("Save changes").Disabled(true)
 })`, PageSnippetZh: `open := true
 if !open {
-    ui.Button(c, "打开抽屉").Disabled(true)
+    ui.Button("打开抽屉").Disabled(true)
 }
-ui.Drawer(c, &open, "工作区设置", ui.DrawerSpec{
+ui.Drawer(&open, "工作区设置", ui.DrawerSpec{
     Side: ui.DrawerBottom, Size: 248, Disabled: true,
     Description: "结构保持可见，交互已关闭。",
 }, func() {
-    ui.Text(c, "原生设置。")
+    ui.Text("原生设置。")
 }, func() {
-    ui.Button(c, "保存更改").Disabled(true)
+    ui.Button("保存更改").Disabled(true)
 })`},
 	},
 }
@@ -127,11 +127,11 @@ var (
 func (state *State) initializeDrawer() { state.flags |= 1 }
 
 func (state *State) paintDrawer(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
-	state.drawPage(canvas, theme, size, 480, state.Text("Drawer · 边缘模态", "Drawer · Edge modal"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 480, state.Text("Drawer · 边缘模态", "Drawer · Edge modal"), func() {
 		// The drawer's open state lives on the page; the demo's flag mirrors it so
 		// the surrounding state stays inspectable.
-		open := ui.State[bool](c, "open")
-		seeded := ui.State[bool](c, "seeded")
+		open := ui.State[bool]("open")
+		seeded := ui.State[bool]("seeded")
 		if !*seeded {
 			*open = state.flags&1 != 0
 			*seeded = true
@@ -139,8 +139,8 @@ func (state *State) paintDrawer(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Si
 		if !*open {
 			label := state.Text("打开抽屉", "Open drawer")
 			if state.exampleID == "disabled" {
-				ui.Button(c, label).Self(ui.Start).Hit(drawerOpen, label).Disabled(true)
-			} else if ui.Button(c, label).Self(ui.Start).Hit(drawerOpen, label).Clicked() {
+				ui.Button(label).Self(ui.Start).Hit(drawerOpen, label).Disabled(true)
+			} else if ui.Button(label).Self(ui.Start).Hit(drawerOpen, label).Clicked() {
 				*open = true
 			}
 		}
@@ -148,7 +148,7 @@ func (state *State) paintDrawer(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Si
 			Side: ui.DrawerBottom, Size: 248,
 			Description: state.Text("立即生效。", "Applies immediately."),
 		}
-		title, body := state.Text("工作区设置", "Workspace settings"), state.Text("原生设置。", "Native settings.")
+		title := state.Text("工作区设置", "Workspace settings")
 		switch state.exampleID {
 		case "default":
 			spec.Swipe = true
@@ -159,22 +159,36 @@ func (state *State) paintDrawer(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Si
 			spec.Disabled = true
 			spec.Description = state.Text("结构保持可见，交互已关闭。", "Structure remains visible; interaction is off.")
 		}
-		ui.Drawer(c, open, title, spec, func() {
-			ui.Text(c, body)
-		}, func() {
-			save := state.Text("保存更改", "Save changes")
-			if state.exampleID == "disabled" {
-				ui.Button(c, save).Hit(drawerSave, save).Disabled(true)
-				return
-			}
-			if ui.Button(c, save).Hit(drawerSave, save).Clicked() {
-				*open = false
-			}
-		})
+		keep := state.kept()
+		if keep.drawerBody == nil {
+			keep.drawerBody = state.declareDrawerBody
+			keep.drawerFooter = state.declareDrawerFooter(open)
+		}
+		ui.Drawer(open, title, spec, keep.drawerBody, keep.drawerFooter)
 		if *open {
 			state.flags |= 1
 		} else {
 			state.flags &^= 1
 		}
 	})
+}
+
+// declareDrawerBody is the Drawer's body, made once: a Drawer in a scope keeps
+// it for a later paint. Its footer holds the page's open state.
+func (state *State) declareDrawerBody() {
+	ui.Text(state.Text("原生设置。", "Native settings."))
+}
+
+func (state *State) declareDrawerFooter(open *bool) func() {
+	save := func() {
+		label := state.Text("保存更改", "Save changes")
+		if state.exampleID == "disabled" {
+			ui.Button(label).Hit(drawerSave, label).Disabled(true)
+			return
+		}
+		if ui.Button(label).Hit(drawerSave, label).Clicked() {
+			*open = false
+		}
+	}
+	return save
 }

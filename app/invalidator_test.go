@@ -55,7 +55,7 @@ func TestWakeHandlerAppliesBackgroundResultsBeforeRepainting(t *testing.T) {
 		order = append(order, "repaint")
 		return platform.Frame{}, nil
 	}
-	handler := wakeHandler(&platform.Waker{}, nil, func() { order = append(order, "onwake") }, repaint, nil)
+	handler := wakeHandler(&platform.Waker{}, nil, func() bool { order = append(order, "onwake"); return true }, repaint, nil, nil, 0)
 	if _, err := handler(); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestWakeHandlerAppliesBackgroundResultsBeforeRepainting(t *testing.T) {
 	}
 
 	order = order[:0]
-	if _, err := wakeHandler(&platform.Waker{}, nil, nil, repaint, nil)(); err != nil {
+	if _, err := wakeHandler(&platform.Waker{}, nil, nil, repaint, nil, nil, 0)(); err != nil {
 		t.Fatal(err)
 	}
 	if len(order) != 1 || order[0] != "repaint" {
@@ -78,10 +78,10 @@ func TestAWindowNobodyCanSeeRunsOnWakeButDoesNotPaintUntilItShows(t *testing.T) 
 	waker.Bind(func() { posted++ })
 	gate := &visibilityGate{waker: &waker}
 	var wakes, paints int
-	handler := wakeHandler(&waker, gate, func() { wakes++ }, func(frametrace.Reason) (platform.Frame, error) {
+	handler := wakeHandler(&waker, gate, func() bool { wakes++; return true }, func(frametrace.Reason) (platform.Frame, error) {
 		paints++
 		return platform.Frame{}, nil
-	}, nil)
+	}, nil, nil, 0)
 
 	gate.changed(false)
 	for range 3 {

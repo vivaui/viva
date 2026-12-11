@@ -35,10 +35,12 @@ const minFrameInterval = time.Second / 240
 // next frame starts from an event loop that has read its input.
 type frameTimer struct {
 	wake func()
-	// note, set when the window is traced, hands the reasons of a wake-up to the
-	// redraw it causes (platform.Waker.Note). reasons gathers the reasons of the
-	// requests the armed timer answers, and pendingReasons those of the request
-	// held until the present; both are kept only while note is set.
+	// note hands the reasons of a wake-up to the redraw it causes
+	// (platform.Waker.Note). reasons gathers the reasons of the requests the
+	// armed timer answers, and pendingReasons those of the request held until
+	// the present. What a redraw is for decides what it may skip (a paint that
+	// reached no application code), so the reasons are kept whether or not the
+	// window is traced.
 	note           func(frametrace.Reason)
 	reasons        atomic.Uint32
 	pendingReasons frametrace.Reason
@@ -99,10 +101,8 @@ func (frames *frameTimer) presented() {
 	}
 	delay := frames.pendingDelay
 	frames.pending = false
-	if frames.note != nil {
-		frames.reasons.Or(uint32(frames.pendingReasons))
-		frames.pendingReasons = 0
-	}
+	frames.reasons.Or(uint32(frames.pendingReasons))
+	frames.pendingReasons = 0
 	now := frames.now()
 	if delay > 0 && !frames.last.IsZero() {
 		if spent := now.Sub(frames.last); spent > 0 {
@@ -135,17 +135,13 @@ func (frames *frameTimer) request(delay time.Duration, reason frametrace.Reason)
 		return
 	}
 	if frames.painting && frames.interval <= 0 {
-		if frames.note != nil {
-			frames.pendingReasons |= reason
-		}
+		frames.pendingReasons |= reason
 		if !frames.pending || delay < frames.pendingDelay {
 			frames.pending, frames.pendingDelay = true, max(delay, 0)
 		}
 		return
 	}
-	if frames.note != nil {
-		frames.reasons.Or(uint32(reason))
-	}
+	frames.reasons.Or(uint32(reason))
 	now := frames.now()
 	base := frames.last
 	if base.IsZero() {
@@ -190,10 +186,7 @@ func (frames *frameTimer) fire() {
 	// The reasons are taken before the timer is disarmed: a request made after
 	// this either finds the timer still armed, and the redraw this wake-up
 	// causes takes its reasons (orphans), or arms the timer again for its own.
-	var reasons frametrace.Reason
-	if frames.note != nil {
-		reasons = frametrace.Reason(frames.reasons.Swap(0))
-	}
+	reasons := frametrace.Reason(frames.reasons.Swap(0))
 	frames.armed.Store(false)
 	if !frames.stopped.Load() {
 		if frames.note != nil {
@@ -207,7 +200,7 @@ func (frames *frameTimer) fire() {
 // while the timer is disarmed: no later wake-up will carry them, so the redraw
 // running now answers them. It must run on the window thread.
 func (frames *frameTimer) orphans() frametrace.Reason {
-	if frames.note == nil || frames.armed.Load() {
+	if frames.armed.Load() {
 		return 0
 	}
 	return frametrace.Reason(frames.reasons.Swap(0))

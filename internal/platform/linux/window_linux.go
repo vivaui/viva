@@ -135,6 +135,10 @@ type window struct {
 	minimizeHandler platform.MinimizeHandler
 	// maximizeHandler is the application's callback, run on the loop.
 	maximizeHandler platform.MaximizeHandler
+	// fullscreenNotified says the fullscreen callback ran since the window
+	// state was last read: what tells a redraw that follows it from one the
+	// window asks for. The event loop owns it.
+	fullscreenNotified bool
 	// attentionRequested says the window asked the window manager for the
 	// demands-attention state and has not taken the keyboard since.
 	attentionRequested atomic.Bool
@@ -910,13 +914,15 @@ func (state *linuxWindowState) coalesceConfigures(event unsafe.Pointer) unsafe.P
 }
 
 // syncMaximized reads the window's maximized state from the window manager
-// and notifies the application if it changed.
-func (state *linuxWindowState) syncMaximized() (bool, error) {
+// and notifies the application if it changed. It reports whether the state
+// changed and whether an application callback ran for the change.
+func (state *linuxWindowState) syncMaximized() (changed, notified bool, err error) {
 	win := state.win
 	beforeFullscreen := win.fullscreen.Load()
+	win.fullscreenNotified = false
 	maximized, err := win.readMaximized()
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if win.frame.maximizePending {
 		if maximized == win.frame.maximizeTarget {
@@ -925,8 +931,8 @@ func (state *linuxWindowState) syncMaximized() (bool, error) {
 			maximized = win.frame.maximizeTarget
 		}
 	}
-	changed := win.setMaximized(maximized)
-	return changed || beforeFullscreen != win.fullscreen.Load(), nil
+	changed, notified = win.setMaximized(maximized)
+	return changed || beforeFullscreen != win.fullscreen.Load(), notified || win.fullscreenNotified, nil
 }
 
 func (application *linuxApplication) contains(target *linuxWindowState) bool {
@@ -1078,11 +1084,12 @@ func (state *linuxWindowState) reportFrame() (int32, int32, bool) {
 // input owner before a queued key is routed through the old disabled owner.
 func (state *linuxWindowState) refreshReadOnlyTextInput() error {
 	config := state.config
+	redraw := config.AppRedraw()
 	if !config.DynamicTextInput || state.text == nil || state.text.enabled ||
-		config.ReadOnlyTextFocused == nil || !config.ReadOnlyTextFocused() || config.OnRedraw == nil {
+		config.ReadOnlyTextFocused == nil || !config.ReadOnlyTextFocused() || redraw == nil {
 		return nil
 	}
-	return state.router.presentFrame(config.OnRedraw())
+	return state.router.presentFrame(redraw())
 }
 
 // presentCaret draws a frame that changed only the native caret.
@@ -1201,7 +1208,7 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 			// The desktop's settings changed: the user may have chosen another scale.
 			return false, state.refreshScale(true)
 		}
-		changed, err := win.propertyChanged((*xcbPropertyEvent)(event))
+		changed, notified, err := win.propertyChanged((*xcbPropertyEvent)(event))
 		if err != nil {
 			return false, err
 		}
@@ -1214,11 +1221,19 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 				}
 				state.frameGeometryDirty = state.frameGeometryDirty || marginChanged
 			}
-			if !marginChanged && config.OnRedraw != nil {
-				// The buttons show whether the window is maximized.
-				var frame platform.Frame
-				if frame, err = config.OnRedraw(); err == nil {
-					err = router.present(frame)
+			if !marginChanged {
+				// The buttons show whether the window is maximized: a redraw
+				// that follows the application's callback, or one the window
+				// asks for when there is none to run.
+				redraw := config.OnRedraw
+				if notified {
+					redraw = config.AppRedraw()
+				}
+				if redraw != nil {
+					var frame platform.Frame
+					if frame, err = redraw(); err == nil {
+						err = router.present(frame)
+					}
 				}
 			}
 		}
@@ -1251,9 +1266,10 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 		}
 		marginChanged := false
 		maximizedChanged := false
+		maximizedNotified := false
 		if win.frame.stateAtom != 0 && (win.frame.maximizePending || win.frameWanted || configure.Window != win.id) {
 			var err error
-			maximizedChanged, err = state.syncMaximized()
+			maximizedChanged, maximizedNotified, err = state.syncMaximized()
 			if err != nil {
 				return false, err
 			}
@@ -1275,9 +1291,15 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 			state.frameGeometryDirty = false
 			resized = true
 		}
-		if !resized && maximizedChanged && config.OnRedraw != nil {
-			if frame, err := config.OnRedraw(); err == nil {
-				_ = router.present(frame)
+		if !resized && maximizedChanged {
+			redraw := config.OnRedraw
+			if maximizedNotified {
+				redraw = config.AppRedraw()
+			}
+			if redraw != nil {
+				if frame, err := redraw(); err == nil {
+					_ = router.present(frame)
+				}
 			}
 		}
 		if (moved || resized) && win.tracker != nil && win.tracker.followsPosition() {

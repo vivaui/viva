@@ -10,9 +10,9 @@ import (
 // program puts in it, and reports the user's edit, not the program's, as Changed.
 func TestTextFieldBindsAString(t *testing.T) {
 	name, changes := "Ada", 0
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			if ui.TextField(c, &name, "Name", "").Width(240).Changed() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			if ui.TextField(&name, "Name", "").Width(240).Changed() {
 				changes++
 			}
 		})
@@ -39,10 +39,10 @@ func TestTextFieldBindsAString(t *testing.T) {
 // A field bound to a string keeps its editor while a Memo copies it.
 func TestTextFieldStringInAMemoKeepsItsEditor(t *testing.T) {
 	name, version := "", uint64(1)
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.Button(c, "Other")
-			ui.Memo(c, version, func() { ui.TextField(c, &name, "Name", "").Width(240) })
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.Button("Other")
+			ui.MemoOn(version, func() { ui.TextField(&name, "Name", "").Width(240) })
 		})
 	})
 	d.click("Name")
@@ -60,8 +60,8 @@ func TestTextFieldStringInAMemoKeepsItsEditor(t *testing.T) {
 // Secure masks a field bound to a string as Field.Secure does.
 func TestTextFieldSecure(t *testing.T) {
 	password := "hunter2"
-	d := openPage(t, func(c ui.C) {
-		ui.TextField(c, &password, "Password", "").Width(240).Secure()
+	d := openPage(t, func() {
+		ui.TextField(&password, "Password", "").Width(240).Secure()
 	})
 	hit := d.hit("Password")
 	if !hit.Secure || hit.Value != "" {
@@ -72,8 +72,8 @@ func TestTextFieldSecure(t *testing.T) {
 func BenchmarkTextFieldString(b *testing.B) {
 	name := "Ada Lovelace"
 	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-	view := func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() { ui.TextField(c, &name, "Name", "").Width(240) })
+	view := func() {
+		ui.Column().Pad(16).Children(func() { ui.TextField(&name, "Name", "").Width(240) })
 	}
 	b.ReportAllocs()
 	for b.Loop() {

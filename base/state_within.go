@@ -14,7 +14,7 @@ import "github.com/vivaui/viva/gfx"
 // own: HitWith and gfx.HitOptions.Presentational give it one that only takes the
 // pointer, with no accessibility node and no tab stop.
 //
-//	row := ui.Row(c).HitWith(ui.ID(c), "", gfx.HitOptions{Presentational: true})
+//	row := ui.Row().HitWith(ui.ID(), "", gfx.HitOptions{Presentational: true})
 //	row.Children(func() { ... })
 //	if row.StateWithin().Interacting() { ... }
 func (b Box) StateWithin() gfx.State {

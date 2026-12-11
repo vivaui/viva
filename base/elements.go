@@ -10,14 +10,24 @@ import (
 // Containers. Each has a name in its parent, so what is declared inside it is
 // named within it.
 
-func Row(c C) Box    { return c.page.container(c.f.Row()) }
-func Column(c C) Box { return c.page.container(c.f.Column()) }
-func Stack(c C) Box  { return c.page.container(c.f.Stack()) }
+func Row() Box {
+	c := current()
+	return c.page.container(c.f.Row())
+}
+func Column() Box {
+	c := current()
+	return c.page.container(c.f.Column())
+}
+func Stack() Box {
+	c := current()
+	return c.page.container(c.f.Stack())
+}
 
 // Scroll is a scroll area whose offset is kept by the area's own name.
-func Scroll(c C) Box {
+func Scroll() Box {
+	c := current()
+
 	p := c.page
-	p.ForbidInMemo("Scroll")
 	at, _ := p.Name(pkContainer)
 	b := c.f.ScrollArea(p.ID(at))
 	p.SetNode(b.i, at)
@@ -30,66 +40,105 @@ func Scroll(c C) Box {
 // the ScrollState between paints.
 // The application's Config.OnScroll owns wheel input for this area; the page
 // must not change a position that the next declaration will overwrite.
-func ScrollAt(c C, offset float32) Box {
-	b := Scroll(c)
+func ScrollAt(offset float32) Box {
+	b := Scroll()
 	offset = max(offset, 0)
-	b.ScrollState().Offset = offset
+	b.ScrollState().ScrollTo(offset)
 	b.f.Extra(b.i).scrollManual = true
-	b.N().Scroll = offset // the layout reads the node; ScrollArea set it from the old state
 	return b
 }
 
 // Leaves without identity.
 
-func Text(c C, Value string) Box { return c.f.Text(Value) }
+func Text(Value string) Box {
+	c := current()
+	return c.f.Text(Value)
+}
 
 // Textf allocates its string in every paint.
-func Textf(c C, format string, args ...any) Box { return c.f.Text(fmt.Sprintf(format, args...)) }
-func Spacer(c C) Box                            { return c.f.Spacer() }
+func Textf(format string, args ...any) Box {
+	c := current()
+	return c.f.Text(fmt.Sprintf(format, args...))
+}
+func Spacer() Box {
+	c := current()
+	return c.f.Spacer()
+}
 
 // Divider draws a one-pixel separator line.
-func Divider(c C) Box { return c.f.Divider() }
-func Progress(c C, fraction float32) Box {
+func Divider() Box {
+	c := current()
+	return c.f.Divider()
+}
+func Progress(fraction float32) Box {
+	c := current()
+
 	return c.f.Progress(c.page.ControlID(pkProgress), fraction)
 }
-func Spinner(c C) Box                  { return c.f.Spinner() }
-func Icon(c C, icon gfx.Icon) Box      { return c.f.Icon(icon) }
-func Image(c C, bitmap gfx.Bitmap) Box { return c.f.Image(bitmap) }
+func Spinner() Box {
+	c := current()
+	return c.f.Spinner()
+}
+func Icon(icon gfx.Icon) Box {
+	c := current()
+	return c.f.Icon(icon)
+}
+func Image(bitmap gfx.Bitmap) Box {
+	c := current()
+	return c.f.Image(bitmap)
+}
 
 // Paragraph is text that wraps to the width it gets, at most maxLines lines:
 // zero or less takes as many lines as the width needs, as Box.MaxLines.
-func Paragraph(c C, Value string, MaxLines int) Box { return c.f.Paragraph(Value, MaxLines) }
+func Paragraph(Value string, MaxLines int) Box {
+	c := current()
+	return c.f.Paragraph(Value, MaxLines)
+}
 
 // Wrap is text that wraps to the width it gets, with no line limit: Paragraph
 // without a maximum.
-func Wrap(c C, Value string) Box { return c.f.Wrap(Value) }
+func Wrap(Value string) Box {
+	c := current()
+	return c.f.Wrap(Value)
+}
 
 // Slot reserves room for something painted by hand (Draw) or a native view
 // (NativeView): Rect says where, once the page is laid out.
-func Slot(c C) Box { return c.f.Slot() }
+func Slot() Box {
+	c := current()
+	return c.f.Slot()
+}
 
 // Grid lays its children in equal cells at least minCell wide.
-func Grid(c C, minCell float32) Box { return c.page.container(c.f.Grid(minCell)) }
+func Grid(minCell float32) Box {
+	c := current()
+	return c.page.container(c.f.Grid(minCell))
+}
 
 // Flow lays its children out left to right and wraps onto a new line when the next
 // does not fit, as a Row that wraps; LineGap sets the space between lines.
-func Flow(c C) Box { return c.page.container(c.f.Flow()) }
+func Flow() Box {
+	c := current()
+	return c.page.container(c.f.Flow())
+}
 
 // CustomLayout declares a container whose in-flow children layout measures and
 // places: a masonry, a dock, a flow of cards, a layout of the application's own.
 // The layout runs in four phases (see Layout); the page keeps identity, focus, hits,
 // clipping and absolute children. The layout owns the children's sizes and positions,
 // so Width, Height, Fill, Grow, Shrink and Margin on them are not applied here. Wrap
-// it in Scroll, List or Tree for scrolling and virtualization. Not inside a Memo.
+// it in Scroll, List or Tree for scrolling and virtualization. Inside a Memo,
+// cover the layout's application data with the Memo value, like its children.
 //
-//	ui.CustomLayout(c, &m.masonry).FillWidth().Children(func() {
+//	ui.CustomLayout(&m.masonry).FillWidth().Children(func() {
 //		for _, card := range m.cards {
-//			ui.Column(c).Height(card.height).Children(card.body)
+//			ui.Column().Height(card.height).Children(card.body)
 //		}
 //	})
-func CustomLayout(c C, layout Layout) Box {
+func CustomLayout(layout Layout) Box {
+	c := current()
+
 	p := c.page
-	p.ForbidInMemo("CustomLayout")
 	if layout == nil {
 		panic("ui: CustomLayout needs a Layout")
 	}
@@ -99,7 +148,9 @@ func CustomLayout(c C, layout Layout) Box {
 // Controls.
 
 // Button adds a button; Clicked reports a click on it.
-func Button(c C, Label string) Box {
+func Button(Label string) Box {
+	c := current()
+
 	id := c.page.ControlID(pkButton)
 	b := c.f.Button(id, Label)
 	c.page.Guard(b, id, Label)
@@ -111,7 +162,9 @@ func Button(c C, Label string) Box {
 // when the paint ends; reading *value earlier in that paint sees the previous value,
 // and a Disabled declared after the box still holds. Invalid(true) gives it the
 // destructive validation look.
-func Checkbox(c C, Value *bool, Label string) Box {
+func Checkbox(Value *bool, Label string) Box {
+	c := current()
+
 	b := c.f.Checkbox(c.page.boundID(pkCheckbox, unsafe.Pointer(Value)), *Value)
 	if Label != "" {
 		b.Caption(Label)
@@ -123,7 +176,9 @@ func Checkbox(c C, Value *bool, Label string) Box {
 // Switch is Checkbox's two-state switch. Like Checkbox, it writes *value when Clicked
 // or Changed is first read on it, or else when the paint ends; reading *value earlier
 // in that paint sees the previous value.
-func Switch(c C, Value *bool, Label string) Box {
+func Switch(Value *bool, Label string) Box {
+	c := current()
+
 	b := c.f.Switch(c.page.boundID(pkSwitch, unsafe.Pointer(Value)), *Value)
 	if Label != "" {
 		b.Caption(Label)
@@ -160,7 +215,9 @@ func options[T comparable](p *Page, Value *T, options []T, Label func(T) string)
 
 // pick writes the option a click chose into *value, where the control is declared,
 // and records whether it did for Changed.
-func pick[T comparable](c C, b Box, Value *T, options []T, index int, ok bool) {
+func pick[T comparable](b Box, Value *T, options []T, index int, ok bool) {
+	c := current()
+
 	changed := ok && index < len(options) && options[index] != *Value
 	if changed {
 		*Value = options[index]
@@ -173,29 +230,33 @@ func pick[T comparable](c C, b Box, Value *T, options []T, index int, ok bool) {
 // compile; label names them, or is nil for options that are strings. Mark an
 // option as unavailable with DisabledOptions, one entry per choice:
 //
-//	ui.Choice(c, &m.theme, []Theme{Light, Dark}, Theme.String)
-//	ui.Choice(c, &m.size, []string{"S", "M", "L"}, nil).DisabledOptions([]bool{false, false, true})
-func Choice[T comparable](c C, Value *T, choices []T, Label func(T) string) Box {
+//	ui.Choice(&m.theme, []Theme{Light, Dark}, Theme.String)
+//	ui.Choice(&m.size, []string{"S", "M", "L"}, nil).DisabledOptions([]bool{false, false, true})
+func Choice[T comparable](Value *T, choices []T, Label func(T) string) Box {
+	c := current()
+
 	p := c.page
 	scope := p.BoundScope(pkChoice, unsafe.Pointer(Value))
 	labels, selected := options(p, Value, choices, Label)
 	b := c.f.Choice(scope, labels, selected)
-	p.rove(c.f, b, false)
+	p.rove(c.f, b, scope, false)
 	index, ok := b.ChosenIndex()
-	pick(c, b, Value, choices, index, ok)
+	pick(b, Value, choices, index, ok)
 	return b
 }
 
 // Tabs is a tab strip over tabs, *value the active one; a click sets it. Declare
 // what the active tab shows after it.
-func Tabs[T comparable](c C, Value *T, tabs []T, Label func(T) string) Box {
+func Tabs[T comparable](Value *T, tabs []T, Label func(T) string) Box {
+	c := current()
+
 	p := c.page
 	scope := p.BoundScope(pkTabs, unsafe.Pointer(Value))
 	labels, selected := options(p, Value, tabs, Label)
 	b := c.f.Tabs(scope, labels, selected)
-	p.rove(c.f, b, true)
+	p.rove(c.f, b, scope, true)
 	index, ok := b.TabClicked()
-	pick(c, b, Value, tabs, index, ok)
+	pick(b, Value, tabs, index, ok)
 	return b
 }
 
@@ -206,14 +267,16 @@ func Tabs[T comparable](c C, Value *T, tabs []T, Label func(T) string) Box {
 // already names: the trigger's hit is id, so a row's words can be its LabelFor and the
 // application's key and focus routing can target it. The list's options keep the
 // page's own identities.
-func Select[T comparable](c C, Value *T, choices []T, Label func(T) string, opts ...Option) Box {
-	return selectOf(c, Value, choices, Label, nil, false, namedBy("Select", opts), groupsOf(opts))
+func Select[T comparable](Value *T, choices []T, Label func(T) string, opts ...Option) Box {
+	return selectOf(Value, choices, Label, nil, false, namedBy("Select", opts), groupsOf(opts))
 }
 
 // selectOf is Select, or SelectBase when base is set: the same control without
 // the theme's look. icons are indexed by option like the labels; nil is the
 // select without icons.
-func selectOf[T comparable](c C, Value *T, choices []T, Label func(T) string, icons []gfx.Icon, Base bool, ID gfx.ID, groups []SelectGroup) Box {
+func selectOf[T comparable](Value *T, choices []T, Label func(T) string, icons []gfx.Icon, Base bool, ID gfx.ID, groups []SelectGroup) Box {
+	c := current()
+
 	p := c.page
 	scope := p.BoundScope(pkSelect, unsafe.Pointer(Value))
 	state := stateIn[SelectState](p, scope, "select") // its open list follows its value
@@ -229,12 +292,12 @@ func selectOf[T comparable](c C, Value *T, choices []T, Label func(T) string, ic
 		b.optionGroups(groups)
 	}
 	state.trigger = ID
-	p.selects = append(p.selects, state)
-	if p.keyRoute == nil {
+	p.keepSelect(state)
+	if p.selectRoute == nil {
 		p.keyRoute, p.selectRoute = (*Page).RouteKey, (*Page).selectKey
 	}
 	index, ok := b.Picked()
-	pick(c, b, Value, choices, index, ok)
+	pick(b, Value, choices, index, ok)
 	if state.Open {
 		p.overlay = true // its open list holds the pointer and keys as a Popover does
 	}
@@ -242,17 +305,23 @@ func selectOf[T comparable](c C, Value *T, choices []T, Label func(T) string, ic
 }
 
 // Slider is a slider over state.Value; Range, Step and Changed are the frame's.
-func Slider(c C, state *SliderState) Box {
+func Slider(state *SliderState) Box {
+	c := current()
+
+	b := c.f.Slider(c.page.boundID(pkSlider, unsafe.Pointer(state)), state)
 	c.page.slides(state)
-	return c.f.Slider(c.page.boundID(pkSlider, unsafe.Pointer(state)), state)
+	return b
 }
 
 // Splitter is a draggable divider between the panes around it, at state.Pos. The
 // page routes the arrow keys of the focused divider to SplitterState.Key, so they
 // work without giving it to the window's key callback.
-func Splitter(c C, state *SplitterState) Box {
+func Splitter(state *SplitterState) Box {
+	c := current()
+
+	b := c.f.Splitter(c.page.boundID(pkSplitter, unsafe.Pointer(state)), state)
 	c.page.splits(state)
-	return c.f.Splitter(c.page.boundID(pkSplitter, unsafe.Pointer(state)), state)
+	return b
 }
 
 // Table is a Table; its Rows and Header scopes are made from state when spec leaves
@@ -262,7 +331,9 @@ func Splitter(c C, state *SplitterState) Box {
 // the choice with Shift or Primary), TableState.Changed reports any of them in
 // the paint that delivers it, and a table none of whose columns has a width
 // shares its width between them.
-func Table(c C, state *TableState, spec TableSpec) Box {
+func Table(state *TableState, spec TableSpec) Box {
+	c := current()
+
 	p := c.page
 	if spec.Rows == 0 || spec.Header == 0 {
 		scope := p.BoundScope(pkTable, unsafe.Pointer(state))
@@ -299,18 +370,22 @@ func Table(c C, state *TableState, spec TableSpec) Box {
 // window's own input routing, an initial focus or a test; Field.Bind gives it an
 // editor the application keeps and reads itself.
 //
-//	ui.TextField(c, &m.name, "Name", "Your name")
-//	ui.TextField(c, &m.query, "Search", "", ui.WithID(m.searchID))
-func TextField[T TextValue](c C, Value T, Label, placeholder string, opts ...Option) Box {
-	b, field := textFieldOf(c, Value, Label, placeholder, false, namedBy("TextField", opts), opts)
+//	ui.TextField(&m.name, "Name", "Your name")
+//	ui.TextField(&m.query, "Search", "", ui.WithID(m.searchID))
+func TextField[T TextValue](Value T, Label, placeholder string, opts ...Option) Box {
+	c := current()
+
+	b, field := textFieldOf(Value, Label, placeholder, false, namedBy("TextField", opts), opts)
 	if hasEditMenu(opts) {
-		c.page.addEditMenu(c, b, field, false)
+		c.page.addEditMenu(b, field, false)
 	}
 	return b
 }
 
 // textFieldOf is TextField, or TextFieldBase when base is set.
-func textFieldOf[T TextValue](c C, Value T, Label, placeholder string, Base bool, named gfx.ID, opts []Option) (Box, *Field) {
+func textFieldOf[T TextValue](Value T, Label, placeholder string, Base bool, named gfx.ID, opts []Option) (Box, *Field) {
+	c := current()
+
 	p := c.page
 	field, id := namedFieldOf(p, pkField, Value, named)
 	maxRunes, count := limitsOf(opts)
@@ -325,7 +400,7 @@ func textFieldOf[T TextValue](c C, Value T, Label, placeholder string, Base bool
 	if count {
 		b.Addons().SetEnd(InputGroupSlot{Kind: InputGroupSlotText, Text: field.countText()})
 	}
-	p.fields = append(p.fields, fieldEntry{ID: id, field: field, box: b.i})
+	p.keepField(id, field, b.i, false)
 	return b, field
 }
 
@@ -334,8 +409,10 @@ func textFieldOf[T TextValue](c C, Value T, Label, placeholder string, Base bool
 // The page gives the platform its editor, as for a TextField, and WithID names it
 // the same way; it has no Submitted.
 //
-//	ui.TextArea(c, &m.notes, "Notes", "Anything to add").Height(120)
-func TextArea[T TextValue](c C, Value T, Label, placeholder string, opts ...Option) Box {
+//	ui.TextArea(&m.notes, "Notes", "Anything to add").Height(120)
+func TextArea[T TextValue](Value T, Label, placeholder string, opts ...Option) Box {
+	c := current()
+
 	p := c.page
 	field, id := namedFieldOf(p, pkArea, Value, namedBy("TextArea", opts))
 	maxRunes, count := limitsOf(opts)
@@ -348,9 +425,9 @@ func TextArea[T TextValue](c C, Value T, Label, placeholder string, opts ...Opti
 	if p.areaKey == nil {
 		p.keyRoute, p.areaKey = (*Page).RouteKey, (*Field).Key // Up and Down by row
 	}
-	p.fields = append(p.fields, fieldEntry{ID: id, field: field, box: b.i})
+	p.keepField(id, field, b.i, true)
 	if hasEditMenu(opts) {
-		p.addEditMenu(c, b, field, true)
+		p.addEditMenu(b, field, true)
 	}
 	return b
 }
@@ -365,12 +442,20 @@ func TextArea[T TextValue](c C, Value T, Label, placeholder string, opts ...Opti
 // DismissID it leaves zero are made from open. Its zero Align centers the panel on the
 // anchor, and Start lines it up with the anchor's start.
 //
-//	more := ui.Button(c, "More")
+//	more := ui.Button("More")
 //	if more.Clicked() { m.menu = !m.menu }
-//	ui.Popover(c, more, &m.menu, ui.PopoverSpec{Align: ui.Start}, func() { ... })
-func Popover(c C, Anchor Box, open *bool, spec PopoverSpec, body func()) bool {
+//	ui.Popover(more, &m.menu, ui.PopoverSpec{Align: ui.Start}, func() { ... })
+func Popover(Anchor Box, open *bool, spec PopoverSpec, body func()) bool {
+	c := current()
+
 	p := c.page
-	p.ForbidInMemo("Popover")
+	if open == nil {
+		panic("ui: Popover needs its open state")
+	}
+	p.rootKeepsState()
+	if len(p.recording) != 0 {
+		return p.declarePopover(Anchor, open, spec, body)
+	}
 	if !*open {
 		return false
 	}
@@ -386,7 +471,7 @@ func Popover(c C, Anchor Box, open *bool, spec PopoverSpec, body func()) bool {
 	p.SetScope(panel.i, scope)
 	panel.popoverPart(func() {
 		if spec.Title != "" || spec.Description != "" {
-			popoverHeader(c, spec)
+			popoverHeader(spec)
 		}
 		body()
 	})
@@ -398,7 +483,9 @@ func Popover(c C, Anchor Box, open *bool, spec PopoverSpec, body func()) bool {
 }
 
 // popoverHeader declares the title and description at the head of a Popover.
-func popoverHeader(c C, spec PopoverSpec) {
+func popoverHeader(spec PopoverSpec) {
+	c := current()
+
 	// The panel's gap is GapItem; a header is a surface padding above its body, as
 	// components.Popover has it.
 	gap := c.f.Palette.Metrics
@@ -410,9 +497,9 @@ func popoverHeader(c C, spec PopoverSpec) {
 	if weight == 0 {
 		weight = gfx.WeightMedium
 	}
-	Column(c).FillWidth().Gap(4).MarginBottom(padding - gap.GapItem).Children(func() {
+	Column().FillWidth().Gap(4).MarginBottom(padding - gap.GapItem).Children(func() {
 		if spec.Title != "" {
-			Text(c, spec.Title).Weight(weight)
+			Text(spec.Title).Weight(weight)
 		}
 		if spec.Description != "" {
 			c.f.Wrap(spec.Description).Muted()
@@ -439,38 +526,10 @@ type ModalSpec struct {
 // it. The title is the dialog's name for assistive technology. body and footer may
 // be nil. spec gives it a description, a size, no close button or an initial focus; the
 // zero ModalSpec is the plain dialog.
-func Modal(c C, open *bool, title string, spec ModalSpec, body, footer func()) bool {
-	p := c.page
-	p.ForbidInMemo("Modal")
-	if !*open {
-		return false
-	}
-	p.overlay = true
-	if title == "" {
-		panic("ui: Modal needs a title: it is the dialog's name for assistive technology")
-	}
-	scope := p.BoundScope(pkModal, unsafe.Pointer(open))
-	dialog := c.f.Dialog(DialogSpec{
-		Title: title, Description: spec.Description, Width: spec.Width, Height: spec.Height, NoClose: spec.NoClose,
-		Scope: scope.At(0), DismissID: scope.At(1), CloseID: scope.At(2), InitialFocusID: spec.InitialFocus,
-	})
-	d := &WidgetsOf(c.f).dialogs[dialog.N().Aux]
-	p.SetScope(d.body, scope)
-	p.SetScope(d.footer, scope)
-	if body != nil {
-		dialog.Body(body)
-	}
-	if footer != nil {
-		dialog.Footer(footer)
-	}
-	if spec.InitialFocus.IsZero() {
-		c.f.focusFirstControl(dialog)
-	}
-	if dialog.Dismissed() {
-		*open = false
-		return true
-	}
-	return false
+func Modal(open *bool, title string, spec ModalSpec, body, footer func()) bool {
+	c := current()
+
+	return c.page.declareModal(open, title, spec, body, footer)
 }
 
 // Describe writes an identity of the page as its path, for test failures.

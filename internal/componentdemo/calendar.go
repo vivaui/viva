@@ -44,7 +44,7 @@ cal := &calendar.State{Options: calendar.Options{
     PreviousID: previous, NextID: next,
     PreviousLabel: "Previous month", NextLabel: "Next month",
 }}
-calendar.View(c, "Calendar", cal).FillWidth().MaxWidth(360)
+calendar.View("Calendar", cal).FillWidth().MaxWidth(360)
 if cal.Clicked(previous) {
     m.month = -1
 } else if cal.Clicked(next) {
@@ -69,7 +69,7 @@ cal := &calendar.State{Options: calendar.Options{
     PreviousID: previous, NextID: next,
     PreviousLabel: "上个月", NextLabel: "下个月",
 }}
-calendar.View(c, "日历", cal).FillWidth().MaxWidth(360)
+calendar.View("日历", cal).FillWidth().MaxWidth(360)
 if cal.Clicked(previous) {
     m.month = -1
 } else if cal.Clicked(next) {
@@ -102,7 +102,7 @@ cal := &calendar.State{Options: calendar.Options{
     PreviousID: m.previous, NextID: m.next,
     PreviousLabel: "Previous month", NextLabel: "Next month",
 }}
-calendar.View(c, "Calendar", cal).FillWidth().MaxWidth(360)`, PageSnippetZh: `days := []calendar.Day{
+calendar.View("Calendar", cal).FillWidth().MaxWidth(360)`, PageSnippetZh: `days := []calendar.Day{
     {Label: "29", Outside: true},
     {Label: "30", Outside: true},
     {Label: "1"}, {Label: "2"}, {Label: "3"}, {Label: "4"}, {Label: "5"},
@@ -122,7 +122,7 @@ cal := &calendar.State{Options: calendar.Options{
     PreviousID: m.previous, NextID: m.next,
     PreviousLabel: "上个月", NextLabel: "下个月",
 }}
-calendar.View(c, "日历", cal).FillWidth().MaxWidth(360)`},
+calendar.View("日历", cal).FillWidth().MaxWidth(360)`},
 	},
 }
 
@@ -241,9 +241,9 @@ func (state *State) paintCalendar(canvas *gfx.Canvas, theme gfx.Theme, size gfx.
 		PreviousLabel: state.Text("上个月", "Previous month"), NextLabel: state.Text("下个月", "Next month"),
 	}
 	// The calendar is the whole demo: it takes the stage, at most 360 wide.
-	state.drawStage(canvas, theme, size, func(c ui.C) {
-		ui.Column(c).Fill().Pad(18).Items(ui.Center).Children(func() {
-			calendar.View(c, state.Text("日历", "Calendar"), &demo.view).
+	state.drawStage(canvas, theme, size, func() {
+		ui.Column().Fill().Pad(18).Items(ui.Center).Children(func() {
+			calendar.View(state.Text("日历", "Calendar"), &demo.view).
 				FillWidth().MaxWidth(360).FillHeight()
 		})
 	})

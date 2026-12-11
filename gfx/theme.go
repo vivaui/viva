@@ -233,7 +233,7 @@ func (theme Theme) WithFontSize(size float32) Theme {
 // alone. Use Metrics.ScaledText for explicit sizes, including line heights:
 //
 //	look := gfx.LightTheme().WithTextScale(1.5)
-//	ui.Text(c, title).FontSize(look.Metrics.ScaledText(20)).LineHeight(look.Metrics.ScaledText(28))
+//	ui.Text(title).FontSize(look.Metrics.ScaledText(20)).LineHeight(look.Metrics.ScaledText(28))
 //
 // Passing one restores the original scale. It ignores non-positive or
 // non-finite scales and scales that would overflow a font size or round a

@@ -14,9 +14,9 @@ var testIcon = gfx.Icon{ViewBox: 24, Stroke: 2, Commands: []gfx.PathCommand{gfx.
 // reaches the field.
 func TestFieldIconAndAction(t *testing.T) {
 	query, clears := "", 0
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Items(ui.Start).Children(func() {
-			field := ui.TextField(c, &query, "Search", "Search hosts").Width(240).Icon(testIcon).Action(testIcon, "Clear")
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Items(ui.Start).Children(func() {
+			field := ui.TextField(&query, "Search", "Search hosts").Width(240).Icon(testIcon).Action(testIcon, "Clear")
 			if field.ActionClicked() {
 				clears++
 				query = ""
@@ -48,8 +48,8 @@ func TestFieldIconAndAction(t *testing.T) {
 func BenchmarkFieldAddons(b *testing.B) {
 	query := "web"
 	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-	view := func(c ui.C) {
-		ui.TextField(c, &query, "Search", "").Width(240).Icon(testIcon).Action(testIcon, "Clear")
+	view := func() {
+		ui.TextField(&query, "Search", "").Width(240).Icon(testIcon).Action(testIcon, "Clear")
 	}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -60,9 +60,9 @@ func BenchmarkFieldAddons(b *testing.B) {
 // A Button's Icon makes it wider by the icon than the same button without one.
 func TestButtonIcon(t *testing.T) {
 	width := func(icon bool) float32 {
-		d := openPage(t, func(c ui.C) {
-			ui.Row(c).Pad(16).Children(func() {
-				b := ui.Button(c, "Save")
+		d := openPage(t, func() {
+			ui.Row().Pad(16).Children(func() {
+				b := ui.Button("Save")
 				if icon {
 					b.Icon(testIcon)
 				}

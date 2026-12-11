@@ -15,8 +15,8 @@ if err != nil {
 }
 m.player.Fit(video.Cover).SetLoop(false)
 ...
-video.View(c, "Trailer", m.player).Fill().Height(240)
-if ui.Button(c, "Pause").Clicked() {
+video.View("Trailer", m.player).Fill().Height(240)
+if ui.Button("Pause").Clicked() {
     m.player.Pause()
 }
 ```

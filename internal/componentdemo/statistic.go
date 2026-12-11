@@ -13,12 +13,12 @@ var statisticComponent = Component{
 	Source: "ui/statistic/statistic.go", paint: (*State).paintStatistic,
 	Examples: []Example{
 		{ID: "default", Title: "数值读数", Description: "只显示数字本身；Precision 定小数位，Group 加千分位，Status 着状态色，NaN 与无穷显示为破折号。", Snippet: `m.sessions = statistic.New()
-m.sessions.View(c, statistic.Spec{Title: "Active sessions", Value: m.count, Group: true})
-m.latency.View(c, statistic.Spec{Title: "Latency", Value: m.ms, Precision: 1, Suffix: "ms"})`, PageSnippet: `m.sessions = statistic.New()
-m.sessions.View(c, statistic.Spec{Title: "Active sessions", Value: m.count, Group: true})
-m.latency.View(c, statistic.Spec{Title: "Latency", Value: m.ms, Precision: 1, Suffix: "ms"})`, PageSnippetZh: `m.sessions = statistic.New()
-m.sessions.View(c, statistic.Spec{Title: "Active sessions", Value: m.count, Group: true})
-m.latency.View(c, statistic.Spec{Title: "Latency", Value: m.ms, Precision: 1, Suffix: "ms"})`},
+m.sessions.View(statistic.Spec{Title: "Active sessions", Value: m.count, Group: true})
+m.latency.View(statistic.Spec{Title: "Latency", Value: m.ms, Precision: 1, Suffix: "ms"})`, PageSnippet: `m.sessions = statistic.New()
+m.sessions.View(statistic.Spec{Title: "Active sessions", Value: m.count, Group: true})
+m.latency.View(statistic.Spec{Title: "Latency", Value: m.ms, Precision: 1, Suffix: "ms"})`, PageSnippetZh: `m.sessions = statistic.New()
+m.sessions.View(statistic.Spec{Title: "Active sessions", Value: m.count, Group: true})
+m.latency.View(statistic.Spec{Title: "Latency", Value: m.ms, Precision: 1, Suffix: "ms"})`},
 	},
 }
 
@@ -37,12 +37,12 @@ func statisticDemoFor(state *State) *statisticDemo {
 
 func (state *State) paintStatistic(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	demo := statisticDemoFor(state)
-	state.drawPage(canvas, theme, size, 520, state.Text("Statistic · 统计数值", "Statistic"), func(c ui.C) {
-		ui.Row(c).Gap(40).Children(func() {
-			demo.sessions.View(c, statistic.Spec{Title: state.Text("活跃会话", "Active sessions"), Value: 12840, Group: true})
-			demo.latency.View(c, statistic.Spec{Title: state.Text("延迟", "Latency"), Value: 23.46, Precision: 1, Suffix: " ms", Status: ui.StatusSuccess})
-			demo.errors.View(c, statistic.Spec{Title: state.Text("错误率", "Error rate"), Value: 4.2, Precision: 1, Suffix: "%", Status: ui.StatusDanger})
-			demo.missing.View(c, statistic.Spec{Title: state.Text("无数据", "No data"), Value: math.NaN()})
+	state.drawPage(canvas, theme, size, 520, state.Text("Statistic · 统计数值", "Statistic"), func() {
+		ui.Row().Gap(40).Children(func() {
+			demo.sessions.View(statistic.Spec{Title: state.Text("活跃会话", "Active sessions"), Value: 12840, Group: true})
+			demo.latency.View(statistic.Spec{Title: state.Text("延迟", "Latency"), Value: 23.46, Precision: 1, Suffix: " ms", Status: ui.StatusSuccess})
+			demo.errors.View(statistic.Spec{Title: state.Text("错误率", "Error rate"), Value: 4.2, Precision: 1, Suffix: "%", Status: ui.StatusDanger})
+			demo.missing.View(statistic.Spec{Title: state.Text("无数据", "No data"), Value: math.NaN()})
 		})
 	})
 }

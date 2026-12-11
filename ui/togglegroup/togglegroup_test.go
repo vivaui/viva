@@ -12,7 +12,7 @@ func measure(value string, size, weight float32) float32 {
 	return float32(len(value)) * size * 0.55
 }
 
-func drawGroup(t *testing.T, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
+func drawGroup(t *testing.T, view func()) (*ui.Page, *gfx.Canvas) {
 	t.Helper()
 	page := ui.NewPage(ui.PageConfig{View: view})
 	canvas := &gfx.Canvas{}
@@ -21,14 +21,14 @@ func drawGroup(t *testing.T, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
 	return page, canvas
 }
 
-func redraw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func redraw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.BeginFrame()
 	canvas.Reset()
 	page.Draw(canvas, gfx.Rect{Width: 320, Height: 160}, view)
 	canvas.EndFrame()
 }
 
-func clickItem(page *ui.Page, canvas *gfx.Canvas, view func(ui.C), id gfx.ID) {
+func clickItem(page *ui.Page, canvas *gfx.Canvas, view func(), id gfx.ID) {
 	canvas.BeginEventPass(id, gfx.ClickInfo{})
 	redraw(page, canvas, view)
 	canvas.EndEventPass()
@@ -99,7 +99,7 @@ func joinedSurface(bounds gfx.Rect, index, count int) gfx.Rect {
 func TestJoinedOutlineSharesEdgesAndRoundsOnlyOuterCorners(t *testing.T) {
 	var group togglegroup.Group
 	group.Items("Left", "Center", "Right").Outline()
-	view := func(c ui.C) { group.View(c, "Text alignment").Width(120) }
+	view := func() { group.View("Text alignment").Width(120) }
 	_, canvas := drawGroup(t, view)
 	hits := itemHits(t, canvas, "Left", "Center", "Right")
 	if hitByLabel(t, canvas, "Text alignment").Focusable {
@@ -132,7 +132,7 @@ func TestJoinedOutlineSharesEdgesAndRoundsOnlyOuterCorners(t *testing.T) {
 func TestVerticalItemsShareHorizontalEdges(t *testing.T) {
 	var group togglegroup.Group
 	group.Items("Left", "Center", "Right").Vertical().Outline()
-	view := func(c ui.C) { group.View(c, "Text alignment").Width(120) }
+	view := func() { group.View("Text alignment").Width(120) }
 	_, canvas := drawGroup(t, view)
 	hits := itemHits(t, canvas, "Left", "Center", "Right")
 	for index := 0; index < len(hits)-1; index++ {
@@ -152,7 +152,7 @@ func TestSingleChoiceWritesTheCallerIndex(t *testing.T) {
 	var group togglegroup.Group
 	group.Items("Left", "Center", "Right").Single(&selected).Outline().
 		OnChange(func(index int, active bool) { changed = append(changed, index) })
-	view := func(c ui.C) { group.View(c, "Text alignment").Width(120) }
+	view := func() { group.View("Text alignment").Width(120) }
 	page, canvas := drawGroup(t, view)
 	if !hitByLabel(t, canvas, "Left").Checked {
 		t.Fatal("the initial selection is not painted")
@@ -187,7 +187,7 @@ func TestMultipleChoiceTogglesTheCallerBits(t *testing.T) {
 				changed = append(changed, -index)
 			}
 		})
-	view := func(c ui.C) { group.View(c, "Text styles").Width(120) }
+	view := func() { group.View("Text styles").Width(120) }
 	page, canvas := drawGroup(t, view)
 	bold := hitByLabel(t, canvas, "Bold").ID
 	italic := hitByLabel(t, canvas, "Italic").ID
@@ -218,7 +218,7 @@ func TestDisabledItemAndGroupAreInert(t *testing.T) {
 	selected := 0
 	var group togglegroup.Group
 	group.Items("Left", "Center", "Right").Single(&selected).Disable(1).Outline()
-	view := func(c ui.C) { group.View(c, "Text alignment").Width(120) }
+	view := func() { group.View("Text alignment").Width(120) }
 	page, canvas := drawGroup(t, view)
 	center := hitByLabel(t, canvas, "Center")
 	if !center.Disabled {
@@ -236,7 +236,7 @@ func TestDisabledItemAndGroupAreInert(t *testing.T) {
 	var locked togglegroup.Group
 	lockedSelected := 0
 	locked.Items("Left", "Center", "Right").Single(&lockedSelected).Outline().Disabled()
-	lockedView := func(c ui.C) { locked.View(c, "Locked alignment").Width(120) }
+	lockedView := func() { locked.View("Locked alignment").Width(120) }
 	lockedPage, lockedCanvas := drawGroup(t, lockedView)
 	for _, label := range []string{"Left", "Center", "Right"} {
 		if !hitByLabel(t, lockedCanvas, label).Disabled {
@@ -253,7 +253,7 @@ func TestKeyboardMovesFocusAndActivates(t *testing.T) {
 	selected := 0
 	var group togglegroup.Group
 	group.Items("Left", "Center", "Right").Single(&selected).Outline()
-	view := func(c ui.C) { group.View(c, "Text alignment").Width(120) }
+	view := func() { group.View("Text alignment").Width(120) }
 	page, canvas := drawGroup(t, view)
 	left := hitByLabel(t, canvas, "Left").ID
 	center := hitByLabel(t, canvas, "Center").ID
@@ -283,7 +283,7 @@ func TestMultipleKeyboardMovesFocusWithoutToggling(t *testing.T) {
 	active := make([]bool, 3)
 	var group togglegroup.Group
 	group.Items("Bold", "Italic", "Underline").Multiple(active).Outline()
-	view := func(c ui.C) { group.View(c, "Text styles").Width(120) }
+	view := func() { group.View("Text styles").Width(120) }
 	page, canvas := drawGroup(t, view)
 	bold := hitByLabel(t, canvas, "Bold").ID
 	italic := hitByLabel(t, canvas, "Italic").ID
@@ -304,7 +304,7 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 	selected := 0
 	var group togglegroup.Group
 	group.Items("Left", "Center", "Right").Single(&selected).Outline()
-	view := func(c ui.C) { group.View(c, "Text alignment").Width(120) }
+	view := func() { group.View("Text alignment").Width(120) }
 	page, canvas := drawGroup(t, view)
 	paint := func() { redraw(page, canvas, view) }
 	if allocations := testing.AllocsPerRun(100, paint); allocations != 0 {
@@ -316,7 +316,7 @@ func BenchmarkView(b *testing.B) {
 	selected := 0
 	var group togglegroup.Group
 	group.Items("Left", "Center", "Right").Single(&selected).Outline()
-	view := func(c ui.C) { group.View(c, "Text alignment").Width(120) }
+	view := func() { group.View("Text alignment").Width(120) }
 	page := ui.NewPage(ui.PageConfig{View: view})
 	canvas := &gfx.Canvas{}
 	canvas.SetMeasurer(measure)

@@ -14,24 +14,24 @@ var avatarComponent = Component{
     Name: "Skyler", Initials: "SK", Tint: theme.Primary,
     Status: components.AvatarStatusOnline,
 })`, PageSnippet: `// m.avatar* were made with avatar.New() in the model.
-look := c.Theme()
+look := ui.PageTheme()
 person := m.avatar
 person.Reset().Initials("SK").Name("Skyler").Tint(look.Primary).Diameter(64).Online()
-ui.Row(c).Gap(20).Items(ui.Center).Children(func() {
-    person.View(c, "Skyler").Size(64, 64)
-    ui.Column(c).Gap(4).Children(func() {
-        ui.Text(c, "Skyler").FontSize(look.Metrics.FontSizeM).Bold()
-        ui.Text(c, "Online · Local development").FontSize(look.Metrics.FontSizeS).Muted()
+ui.Row().Gap(20).Items(ui.Center).Children(func() {
+    person.View("Skyler").Size(64, 64)
+    ui.Column().Gap(4).Children(func() {
+        ui.Text("Skyler").FontSize(look.Metrics.FontSizeM).Bold()
+        ui.Text("Online · Local development").FontSize(look.Metrics.FontSizeS).Muted()
     })
 })`, PageSnippetZh: `// m.avatar* 在 model 中用 avatar.New() 创建。
-look := c.Theme()
+look := ui.PageTheme()
 person := m.avatar
 person.Reset().Initials("SK").Name("Skyler").Tint(look.Primary).Diameter(64).Online()
-ui.Row(c).Gap(20).Items(ui.Center).Children(func() {
-    person.View(c, "Skyler").Size(64, 64)
-    ui.Column(c).Gap(4).Children(func() {
-        ui.Text(c, "Skyler").FontSize(look.Metrics.FontSizeM).Bold()
-        ui.Text(c, "在线 · 本地开发").FontSize(look.Metrics.FontSizeS).Muted()
+ui.Row().Gap(20).Items(ui.Center).Children(func() {
+    person.View("Skyler").Size(64, 64)
+    ui.Column().Gap(4).Children(func() {
+        ui.Text("Skyler").FontSize(look.Metrics.FontSizeM).Bold()
+        ui.Text("在线 · 本地开发").FontSize(look.Metrics.FontSizeS).Muted()
     })
 })`},
 		{ID: "sizes", Title: "尺寸、回退与图片", Description: "展示小型、默认和大型尺寸，以及带图片的头像。", Snippet: `components.Avatar(canvas, theme, small, components.AvatarData{
@@ -46,7 +46,7 @@ components.Avatar(canvas, theme, large, components.AvatarData{
 components.Avatar(canvas, theme, photo, components.AvatarData{
     Name: "Photo", Image: photoBitmap, Size: components.AvatarSizeLarge,
 })`, PageSnippet: `// m.avatar* were made with avatar.New() in the model.
-look := c.Theme()
+look := ui.PageTheme()
 small := m.smallAvatar
 small.Reset().Initials("L").Name("Lin").Diameter(24).Online()
 standard := m.standardAvatar
@@ -56,25 +56,25 @@ large.Reset().Name("Guest").Diameter(40).Offline()
 photo := m.photoAvatar
 // m.photo is the app's asset image.
 photo.Reset().Image(m.photo).Name("Photo").Diameter(40)
-ui.Row(c).Gap(24).Items(ui.Start).Children(func() {
-    ui.Column(c).Gap(8).Items(ui.Center).Children(func() {
-        small.View(c, "Lin").Size(24, 24)
-        ui.Text(c, "24 px").FontSize(look.Metrics.FontSizeS).Muted()
+ui.Row().Gap(24).Items(ui.Start).Children(func() {
+    ui.Column().Gap(8).Items(ui.Center).Children(func() {
+        small.View("Lin").Size(24, 24)
+        ui.Text("24 px").FontSize(look.Metrics.FontSizeS).Muted()
     })
-    ui.Column(c).Gap(8).Items(ui.Center).Children(func() {
-        standard.View(c, "Skyler").Size(32, 32)
-        ui.Text(c, "32 px").FontSize(look.Metrics.FontSizeS).Muted()
+    ui.Column().Gap(8).Items(ui.Center).Children(func() {
+        standard.View("Skyler").Size(32, 32)
+        ui.Text("32 px").FontSize(look.Metrics.FontSizeS).Muted()
     })
-    ui.Column(c).Gap(8).Items(ui.Center).Children(func() {
-        large.View(c, "Guest").Size(40, 40)
-        ui.Text(c, "40 px").FontSize(look.Metrics.FontSizeS).Muted()
+    ui.Column().Gap(8).Items(ui.Center).Children(func() {
+        large.View("Guest").Size(40, 40)
+        ui.Text("40 px").FontSize(look.Metrics.FontSizeS).Muted()
     })
-    ui.Column(c).Gap(8).Items(ui.Center).Children(func() {
-        photo.View(c, "Photo").Size(40, 40)
-        ui.Text(c, "Image").FontSize(look.Metrics.FontSizeS).Muted()
+    ui.Column().Gap(8).Items(ui.Center).Children(func() {
+        photo.View("Photo").Size(40, 40)
+        ui.Text("Image").FontSize(look.Metrics.FontSizeS).Muted()
     })
 })`, PageSnippetZh: `// m.avatar* 在 model 中用 avatar.New() 创建。
-look := c.Theme()
+look := ui.PageTheme()
 small := m.smallAvatar
 small.Reset().Initials("L").Name("Lin").Diameter(24).Online()
 standard := m.standardAvatar
@@ -84,22 +84,22 @@ large.Reset().Name("Guest").Diameter(40).Offline()
 photo := m.photoAvatar
 // m.photo 是应用自带的图片资源。
 photo.Reset().Image(m.photo).Name("Photo").Diameter(40)
-ui.Row(c).Gap(24).Items(ui.Start).Children(func() {
-    ui.Column(c).Gap(8).Items(ui.Center).Children(func() {
-        small.View(c, "Lin").Size(24, 24)
-        ui.Text(c, "24 px").FontSize(look.Metrics.FontSizeS).Muted()
+ui.Row().Gap(24).Items(ui.Start).Children(func() {
+    ui.Column().Gap(8).Items(ui.Center).Children(func() {
+        small.View("Lin").Size(24, 24)
+        ui.Text("24 px").FontSize(look.Metrics.FontSizeS).Muted()
     })
-    ui.Column(c).Gap(8).Items(ui.Center).Children(func() {
-        standard.View(c, "Skyler").Size(32, 32)
-        ui.Text(c, "32 px").FontSize(look.Metrics.FontSizeS).Muted()
+    ui.Column().Gap(8).Items(ui.Center).Children(func() {
+        standard.View("Skyler").Size(32, 32)
+        ui.Text("32 px").FontSize(look.Metrics.FontSizeS).Muted()
     })
-    ui.Column(c).Gap(8).Items(ui.Center).Children(func() {
-        large.View(c, "Guest").Size(40, 40)
-        ui.Text(c, "40 px").FontSize(look.Metrics.FontSizeS).Muted()
+    ui.Column().Gap(8).Items(ui.Center).Children(func() {
+        large.View("Guest").Size(40, 40)
+        ui.Text("40 px").FontSize(look.Metrics.FontSizeS).Muted()
     })
-    ui.Column(c).Gap(8).Items(ui.Center).Children(func() {
-        photo.View(c, "Photo").Size(40, 40)
-        ui.Text(c, "图片").FontSize(look.Metrics.FontSizeS).Muted()
+    ui.Column().Gap(8).Items(ui.Center).Children(func() {
+        photo.View("Photo").Size(40, 40)
+        ui.Text("图片").FontSize(look.Metrics.FontSizeS).Muted()
     })
 })`},
 		{ID: "group", Title: "头像组", Description: "使用生产 AvatarGroup 形成固定重叠间距。", Snippet: `group := components.BeginAvatarGroup(canvas, theme, bounds, components.AvatarSizeLarge)
@@ -111,7 +111,7 @@ group.Add(components.AvatarData{Name: "Bo", Initials: "BO", Tint: theme.Success}
 group.Add(components.AvatarData{Name: "Chen", Initials: "CH", Tint: theme.Danger})
 group.Add(components.AvatarData{Name: "Photo", Image: photoBitmap})
 group.AddCount("+8")`, PageSnippet: `// m.avatar* were made with avatar.New() in the model.
-look := c.Theme()
+look := ui.PageTheme()
 group := m.avatarGroup
 group.Reset().Diameter(40).Overlap(8)
 group.Add().Initials("AD").Name("Ada").Tint(look.Primary).Online()
@@ -120,11 +120,11 @@ group.Add().Initials("CH").Name("Chen").Tint(look.Danger)
 // m.photo is the app's asset image.
 group.Add().Image(m.photo).Name("Photo")
 group.AddCount("+8")
-ui.Column(c).Gap(8).Items(ui.Start).Children(func() {
-    group.View(c, "Collaborators")
-    ui.Text(c, "12 collaborators").FontSize(look.Metrics.FontSizeS).Muted()
+ui.Column().Gap(8).Items(ui.Start).Children(func() {
+    group.View("Collaborators")
+    ui.Text("12 collaborators").FontSize(look.Metrics.FontSizeS).Muted()
 })`, PageSnippetZh: `// m.avatar* 在 model 中用 avatar.New() 创建。
-look := c.Theme()
+look := ui.PageTheme()
 group := m.avatarGroup
 group.Reset().Diameter(40).Overlap(8)
 group.Add().Initials("AD").Name("Ada").Tint(look.Primary).Online()
@@ -133,9 +133,9 @@ group.Add().Initials("陈").Name("陈").Tint(look.Danger)
 // m.photo 是应用自带的图片资源。
 group.Add().Image(m.photo).Name("Photo")
 group.AddCount("+8")
-ui.Column(c).Gap(8).Items(ui.Start).Children(func() {
-    group.View(c, "协作者")
-    ui.Text(c, "12 位协作者").FontSize(look.Metrics.FontSizeS).Muted()
+ui.Column().Gap(8).Items(ui.Start).Children(func() {
+    group.View("协作者")
+    ui.Text("12 位协作者").FontSize(look.Metrics.FontSizeS).Muted()
 })`},
 	},
 }
@@ -185,18 +185,18 @@ func avatarDemoFor(state *State) *avatarDemo {
 
 func (state *State) paintAvatar(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	demo := avatarDemoFor(state)
-	state.drawPage(canvas, theme, size, 520, state.Text("Avatar · 团队成员", "Avatar · Team members"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 520, state.Text("Avatar · 团队成员", "Avatar · Team members"), func() {
 		switch state.exampleID {
 		case "sizes":
 			demo.small.Reset().Initials("L").Name("Lin").Diameter(24).Online()
 			demo.standard.Reset().Initials("SK").Name("Skyler").Tint(theme.Primary).Diameter(32).Busy()
 			demo.large.Reset().Name("Guest").Diameter(40).Offline()
 			demo.photo.Reset().Image(avatarPhoto).Name("Photo").Diameter(40)
-			ui.Row(c).Gap(24).Items(ui.Start).Children(func() {
-				avatarSample(c, theme, demo.small, "Lin", 24, "24 px")
-				avatarSample(c, theme, demo.standard, "Skyler", 32, "32 px")
-				avatarSample(c, theme, demo.large, "Guest", 40, "40 px")
-				avatarSample(c, theme, demo.photo, "Photo", 40, state.Text("图片", "Image"))
+			ui.Row().Gap(24).Items(ui.Start).Children(func() {
+				avatarSample(theme, demo.small, "Lin", 24, "24 px")
+				avatarSample(theme, demo.standard, "Skyler", 32, "32 px")
+				avatarSample(theme, demo.large, "Guest", 40, "40 px")
+				avatarSample(theme, demo.photo, "Photo", 40, state.Text("图片", "Image"))
 			})
 		case "group":
 			group := demo.group
@@ -206,17 +206,17 @@ func (state *State) paintAvatar(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Si
 			group.Add().Initials(state.Text("陈", "CH")).Name(state.Text("陈", "Chen")).Tint(theme.Danger)
 			group.Add().Image(avatarPhoto).Name("Photo")
 			group.AddCount("+8")
-			ui.Column(c).Gap(8).Items(ui.Start).Children(func() {
-				group.View(c, state.Text("协作者", "Collaborators"))
-				ui.Text(c, state.Text("12 位协作者", "12 collaborators")).FontSize(theme.Metrics.FontSizeS).Muted()
+			ui.Column().Gap(8).Items(ui.Start).Children(func() {
+				group.View(state.Text("协作者", "Collaborators"))
+				ui.Text(state.Text("12 位协作者", "12 collaborators")).FontSize(theme.Metrics.FontSizeS).Muted()
 			})
 		default:
 			demo.single.Reset().Initials("SK").Name("Skyler").Tint(theme.Primary).Diameter(64).Online()
-			ui.Row(c).Gap(20).Items(ui.Center).Children(func() {
-				demo.single.View(c, "Skyler").Size(64, 64)
-				ui.Column(c).Gap(4).Children(func() {
-					ui.Text(c, "Skyler").FontSize(theme.Metrics.FontSizeM).Weight(gfx.WeightSemibold)
-					ui.Text(c, state.Text("在线 · 本地开发", "Online · Local development")).FontSize(theme.Metrics.FontSizeS).Muted()
+			ui.Row().Gap(20).Items(ui.Center).Children(func() {
+				demo.single.View("Skyler").Size(64, 64)
+				ui.Column().Gap(4).Children(func() {
+					ui.Text("Skyler").FontSize(theme.Metrics.FontSizeM).Weight(gfx.WeightSemibold)
+					ui.Text(state.Text("在线 · 本地开发", "Online · Local development")).FontSize(theme.Metrics.FontSizeS).Muted()
 				})
 			})
 		}
@@ -224,9 +224,9 @@ func (state *State) paintAvatar(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Si
 }
 
 // avatarSample declares one labelled avatar of the sizes example.
-func avatarSample(c ui.C, theme gfx.Theme, person *avatar.State, name string, side float32, label string) {
-	ui.Column(c).Gap(8).Items(ui.Center).Children(func() {
-		person.View(c, name).Size(side, side)
-		ui.Text(c, label).FontSize(theme.Metrics.FontSizeS).Muted()
+func avatarSample(theme gfx.Theme, person *avatar.State, name string, side float32, label string) {
+	ui.Column().Gap(8).Items(ui.Center).Children(func() {
+		person.View(name).Size(side, side)
+		ui.Text(label).FontSize(theme.Metrics.FontSizeS).Muted()
 	})
 }

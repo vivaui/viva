@@ -10,37 +10,44 @@ import (
 )
 
 type drawerModel struct {
-	open, nonModal bool
-	swipe          bool
-	title          string
-	side           ui.DrawerSide
-	saves, behind  int
-	Name           string
-	inset          gfx.Insets
-	titleLeading   float32
-	titleTrailing  float32
+	open, nonModal   bool
+	swipe            bool
+	title            string
+	side             ui.DrawerSide
+	saves, behind    int
+	Name             string
+	inset            gfx.Insets
+	titleLeading     float32
+	titleTrailing    float32
+	bodyFn, footerFn func()
 }
 
-func (m *drawerModel) page(c ui.C) {
-	m.titleLeading, m.titleTrailing = c.TitlebarInsets()
-	if ui.Shortcut(c, ui.Primary, "s") {
+func (m *drawerModel) page() {
+	m.titleLeading, m.titleTrailing = ui.TitlebarInsets()
+	if ui.Shortcut(ui.Primary, "s") {
 		m.saves++
 	}
-	ui.Column(c).Pad(16).Gap(8).Children(func() {
-		if ui.Button(c, "Open").Clicked() {
+	ui.Column().Pad(16).Gap(8).Children(func() {
+		if ui.Button("Open").Clicked() {
 			m.open = true
 		}
-		if ui.Button(c, "Behind").Clicked() {
+		if ui.Button("Behind").Clicked() {
 			m.behind++
 		}
 	})
-	ui.Drawer(c, &m.open, m.title, ui.DrawerSpec{Side: m.side, Size: 300, NonModal: m.nonModal, Swipe: m.swipe, Inset: m.inset}, func() {
-		ui.TextField(c, &m.Name, "Name", "")
-	}, func() {
-		if ui.Button(c, "Done").Clicked() {
-			m.open = false
+	// A Drawer keeps the body and footer it is given for a later paint, so a
+	// closure made here would be allocated on every one: they are made once.
+	if m.bodyFn == nil {
+		m.bodyFn = func() {
+			ui.TextField(&m.Name, "Name", "")
 		}
-	})
+		m.footerFn = func() {
+			if ui.Button("Done").Clicked() {
+				m.open = false
+			}
+		}
+	}
+	ui.Drawer(&m.open, m.title, ui.DrawerSpec{Side: m.side, Size: 300, NonModal: m.nonModal, Swipe: m.swipe, Inset: m.inset}, m.bodyFn, m.footerFn)
 }
 
 // A Drawer comes in from its edge with its body in the panel, takes the keyboard for

@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/tour"
 )
 
@@ -21,15 +22,15 @@ type model struct {
 	finished int
 }
 
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(16).Gap(12).Children(func() {
-		save := ui.Button(c, "Save File")
+func (m *model) page() {
+	ui.Column().Fill().Pad(16).Gap(12).Children(func() {
+		save := ui.Button("Save File")
 		m.t.Target(0, save)
 		if !m.hideSync {
-			sync := ui.Button(c, "Sync Now")
+			sync := ui.Button("Sync Now")
 			m.t.Target(1, sync)
 		}
-		m.t.View(c, tour.Spec{Steps: steps})
+		m.t.View(tour.Spec{Steps: steps})
 		if m.t.Finished() {
 			m.finished++
 		}
@@ -47,7 +48,7 @@ func open(t *testing.T, m *model) driver {
 	m.t = tour.New()
 	page := ui.NewPage(ui.PageConfig{View: m.page})
 	wake := new(app.Invalidator)
-	d, err := app.NewDriver(ui.Configure(page, app.Config{Width: 480, Height: 360, Invalidator: wake}), nil)
+	d, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 480, Height: 360, Invalidator: wake}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

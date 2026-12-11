@@ -61,9 +61,9 @@ func (demo *reorderDemoState) row(row ui.ListRow) {
 	item := demo.order[row.Index]
 	label := demo.labels[item]
 	row.Element.Height(48).PadX(12).Gap(12).Items(ui.Center).Children(func() {
-		ui.Icon(row.C, reorderGripIcon).Size(16, 16).
+		ui.Icon(reorderGripIcon).Size(16, 16).
 			Hit(reorderDemoHandles.At(item), demo.hitLabels[item])
-		ui.Text(row.C, label).Grow(1)
+		ui.Text(label).Grow(1)
 	})
 }
 
@@ -88,8 +88,8 @@ var reorderListComponent = Component{
 		state.reorder = demo
 	},
 	paint: func(state *State, canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
-		state.drawPage(canvas, theme, size, 440, state.Text("Reorder List · 入口顺序", "Reorder List · Shortcut order"), func(c ui.C) {
-			ui.List(c, &state.reorder.list, len(state.reorder.order), state.reorder.rowFn).
+		state.drawPage(canvas, theme, size, 440, state.Text("Reorder List · 入口顺序", "Reorder List · Shortcut order"), func() {
+			ui.List(&state.reorder.list, len(state.reorder.order), state.reorder.rowFn).
 				Label(state.Text("快捷入口", "Shortcuts")).Height(192)
 		})
 	},
@@ -110,21 +110,21 @@ _ = result`, PageSnippet: `m.list.Key = func(i int) int { return i }
 m.list.Label = func(i int) string { return m.items[i] }
 m.list.Reorder = m.move
 m.list.Handle = m.handles
-ui.List(c, &m.list, len(m.items), func(row ui.ListRow) {
+ui.List(&m.list, len(m.items), func(row ui.ListRow) {
     row.Element.Height(48).PadX(12).Gap(12).Items(ui.Center).Children(func() {
-        ui.Icon(row.C, m.gripIcon).Size(16, 16).
+        ui.Icon(m.gripIcon).Size(16, 16).
             Hit(m.handles.At(row.Index), "Reorder "+m.items[row.Index])
-        ui.Text(row.C, m.items[row.Index]).Grow(1)
+        ui.Text(m.items[row.Index]).Grow(1)
     })
 }).Label("Shortcuts")`, PageSnippetZh: `m.list.Key = func(i int) int { return i }
 m.list.Label = func(i int) string { return m.items[i] }
 m.list.Reorder = m.move
 m.list.Handle = m.handles
-ui.List(c, &m.list, len(m.items), func(row ui.ListRow) {
+ui.List(&m.list, len(m.items), func(row ui.ListRow) {
     row.Element.Height(48).PadX(12).Gap(12).Items(ui.Center).Children(func() {
-        ui.Icon(row.C, m.gripIcon).Size(16, 16).
+        ui.Icon(m.gripIcon).Size(16, 16).
             Hit(m.handles.At(row.Index), "重新排序 "+m.items[row.Index])
-        ui.Text(row.C, m.items[row.Index]).Grow(1)
+        ui.Text(m.items[row.Index]).Grow(1)
     })
 }).Label("快捷入口")`}},
 }

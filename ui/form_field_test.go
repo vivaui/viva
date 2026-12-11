@@ -14,9 +14,9 @@ type formFieldModel struct {
 	control ui.Box
 }
 
-func (m *formFieldModel) View(c ui.C) {
-	m.field = ui.FormField(c, &m.state, "Email").Width(220).Children(func() {
-		m.control = ui.Slot(c)
+func (m *formFieldModel) View() {
+	m.field = ui.FormField(&m.state, "Email").Width(220).Children(func() {
+		m.control = ui.Slot()
 	})
 }
 
@@ -62,11 +62,11 @@ type fixedFormFieldModel struct {
 	control ui.Box
 }
 
-func (m *fixedFormFieldModel) View(c ui.C) {
-	ui.Column(c).Fill().Pad(10).Children(func() {
-		ui.Row(c).Height(70).Width(240).Children(func() {
-			m.field = ui.FormField(c, &m.state, "Proxy").Grow(1).Children(func() {
-				m.control = ui.Row(c).Fill()
+func (m *fixedFormFieldModel) View() {
+	ui.Column().Fill().Pad(10).Children(func() {
+		ui.Row().Height(70).Width(240).Children(func() {
+			m.field = ui.FormField(&m.state, "Proxy").Grow(1).Children(func() {
+				m.control = ui.Row().Fill()
 			})
 		})
 	})
@@ -102,10 +102,10 @@ type popupFieldModel struct {
 
 var fieldZones = []string{"Asia/Shanghai", "Asia/Tokyo", "Europe/Berlin"}
 
-func (m *popupFieldModel) View(c ui.C) {
-	ui.Column(c).Fill().Pad(10).Items(ui.Start).Children(func() {
-		m.field = ui.FormField(c, &m.state, "Zone").Width(240).Children(func() {
-			ui.Combobox(c, &m.zone, fieldZones, nil, "Time zone")
+func (m *popupFieldModel) View() {
+	ui.Column().Fill().Pad(10).Items(ui.Start).Children(func() {
+		m.field = ui.FormField(&m.state, "Zone").Width(240).Children(func() {
+			ui.Combobox(&m.zone, fieldZones, nil, "Time zone")
 		})
 	})
 }

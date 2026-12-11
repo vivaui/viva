@@ -15,9 +15,9 @@ func TestPageParagraphBreaksAnywhereInsideItsColumn(t *testing.T) {
 	const value = "https://example.com/a/b/c/d/e/f/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const width = 120
 	draw := func(wrap func(b ui.Box) ui.Box) (lines []string, widest float32, start float32) {
-		view := func(c ui.C) {
-			ui.Column(c).Width(width).Items(ui.Center).Children(func() {
-				wrap(ui.Wrap(c, value).FontSize(14))
+		view := func() {
+			ui.Column().Width(width).Items(ui.Center).Children(func() {
+				wrap(ui.Wrap(value).FontSize(14))
 			})
 		}
 		page := ui.NewPage(ui.PageConfig{View: view})

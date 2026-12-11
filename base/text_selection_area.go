@@ -10,15 +10,11 @@ import (
 	"github.com/vivaui/viva/text"
 )
 
-// SetPrimarySelection makes text the primary selection of an X11 desktop, which
-// selecting text fills and a middle click pastes. The styled layer installs the
-// system's; a host that installs nothing has none.
-var SetPrimarySelection func(string) error
-
 // TextSelectionState is the selection of one TextSelectionArea: what the user has
 // selected in it and where the last paint drew its texts. Keep it in the model
 // next to what the area shows; its zero value selects nothing.
 type TextSelectionState struct {
+	route *textSelectionRoute
 	// Selection is the selected run, from the press (Anchor) to where the pointer
 	// or the keyboard took it (Focus). Surface numbers the area's texts in reading
 	// order, as the last paint drew them; Offset is a byte offset in that text.
@@ -33,8 +29,8 @@ type TextSelectionState struct {
 	// paints are read against.
 	texts []selectableText
 	lines []selectableLine
-	// parent is the element the last text collected sits in, and inRow whether
-	// that element lays its children out in a row, which joins two texts with a tab.
+	// parent is the element the last text collected sits in: two texts in one
+	// element that lays its children out in a row are joined with a tab.
 	parent int32
 
 	// pressed says a primary press on a text is held; press is where it went
@@ -69,6 +65,43 @@ type selectableText struct {
 	tab bool
 }
 
+// areaBoxState is what a scope's box is painted in when its paint begins: the
+// area's own primitives for a text of the scope are painted again from there
+// when the scope is kept, so a text painted in another state is not replayed.
+type areaBoxState struct {
+	opacity float32
+	palette uint32
+	clip    Rect
+	radius  float32
+	clipped bool
+	posing  bool
+	layer   uint16
+	scope   gfx.ID
+}
+
+// textBoxState is the state the next primitive is painted in.
+func (f *Frame) textBoxState() areaBoxState {
+	if f.Surface == nil {
+		return areaBoxState{}
+	}
+	clip, clipped := f.Surface.ClipBounds()
+	return areaBoxState{
+		opacity: f.Opacity, palette: f.paletteEpoch, clip: clip, radius: f.Surface.ClipRadius(), clipped: clipped,
+		posing: f.Surface.Posing(), layer: f.Surface.CurrentLayer(), scope: f.Surface.FocusScope(),
+	}
+}
+
+// textFragment is a text of an area that a scope painted: the text as the area
+// has it (its lines being the scope's own, in its memoArea) and the
+// marks of the area's own primitives for it, the hit region and the selection
+// over it. A paint that keeps the scope adds the text to the area again, paints
+// those primitives again and replays what the scope painted between them.
+type textFragment struct {
+	text             selectableText
+	area             *TextSelectionState
+	areaFrom, areaTo gfx.Mark
+}
+
 // selectableLine is one line of a text: the source bytes from to to, drawn as
 // shown in bounds. A line cut short by an ellipsis shows fewer bytes than it
 // covers: the cut-off rest belongs to it.
@@ -99,14 +132,16 @@ type selectableLine struct {
 //
 // The area takes no Tab stop. Its texts are copied as their source: a text cut
 // short by an ellipsis copies whole. Texts side by side in a row are joined with a
-// tab, others with a line break. A text inside a Memo is drawn but not selected.
+// tab, others with a line break. A retained area keeps its text geometry;
+// nested Memos declare their text while that geometry is being collected.
 //
-//	ui.TextSelectionArea(c, &m.details).Gap(6).Children(func() {
-//		ui.Text(c, m.fingerprint)
+//	ui.TextSelectionArea(&m.details).Gap(6).Children(func() {
+//		ui.Text(m.fingerprint)
 //	})
-func TextSelectionArea(c C, state *TextSelectionState) Box {
+func TextSelectionArea(state *TextSelectionState) Box {
+	c := current()
+
 	p := c.page
-	p.ForbidInMemo("TextSelectionArea")
 	if state == nil {
 		panic("ui: TextSelectionArea needs its state")
 	}
@@ -118,7 +153,7 @@ func TextSelectionArea(c C, state *TextSelectionState) Box {
 		state.menuBody = state.menu
 	}
 	state.handlers.parts = p.tree.Sub(id.Scope(), id.Name())
-	p.controls = append(p.controls, controlEntry{ID: id, handlers: &state.handlers})
+	p.keepControl(id, &state.handlers)
 	if p.pointerRoute == nil {
 		p.keyRoute, p.pointerRoute = (*Page).RouteKey, (*Page).routePointer
 	}
@@ -145,14 +180,15 @@ func TextSelectionArea(c C, state *TextSelectionState) Box {
 	c.f.textAreas = append(c.f.textAreas, state)
 	c.f.Extra(b.i).textArea = int32(len(c.f.textAreas))
 
-	if p.shortcut(c, Primary, "c", id, 0, 0) && state.Has() {
+	if p.shortcut(Primary, "c", id, 0, 0, gfx.ID{}) && state.Has() {
 		state.copy()
 	}
-	if p.shortcut(c, Primary, "a", id, 0, 0) {
+	if p.shortcut(Primary, "a", id, 0, 0, gfx.ID{}) {
 		state.SelectAll()
 	}
 	state.page = p
-	ContextMenuAt(c, b, &state.menuOpen, state.menuAt, state.menuBody)
+	p.keepTextSelection(state)
+	ContextMenuAt(b, &state.menuOpen, state.menuAt, state.menuBody)
 	return b
 }
 
@@ -251,21 +287,21 @@ func (s *TextSelectionState) followFocus(focused gfx.ID) {
 }
 
 func (s *TextSelectionState) copy() {
-	if value := s.Text(); value != "" && SetClipboardText != nil {
-		_ = SetClipboardText(value)
+	if value := s.Text(); value != "" && s.page != nil && s.page.clipboard != nil {
+		_ = s.page.clipboard.SetClipboardText(value)
 	}
 }
 
 // publish makes the selection the primary selection, where the desktop has one.
 func (s *TextSelectionState) publish() {
-	if SetPrimarySelection == nil {
+	if s.page == nil || s.page.clipboard == nil {
 		return
 	}
 	value := s.Text()
 	if value == "" || value == s.primary {
 		return
 	}
-	if SetPrimarySelection(value) == nil {
+	if s.page.clipboard.SetPrimarySelection(value) == nil {
 		s.primary = value
 	}
 }
@@ -423,6 +459,14 @@ func (s *TextSelectionState) onKey(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	switch event.Key {
+	case gfx.KeyF10:
+		if event.Modifiers != gfx.ModifierShift || s.canvas == nil {
+			return gfx.EventResult{}
+		}
+		if bounds, ok := s.canvas.HitBounds(s.id); ok {
+			s.menuOpen, s.menuAt = true, gfx.Point{X: bounds.X, Y: bounds.Y + bounds.Height}
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: s.id}
+		}
 	case gfx.KeyEscape:
 		if s.Selection.Empty() {
 			return gfx.EventResult{}
@@ -614,6 +658,11 @@ func (f *Frame) paintSelection() {
 	if canvas == nil {
 		return
 	}
+	f.textMark = canvas.Mark()
+	defer func() {
+		f.textEnd = canvas.Mark()
+		f.recordTextFragment()
+	}()
 	surface := len(s.texts) - 1
 	t := &s.texts[surface]
 	canvas.HitWithOptions(s.handlers.parts.At(surface), t.bounds, "", gfx.HitOptions{Role: gfx.RoleGroup, Cursor: gfx.PointerCursorText, Presentational: true})
@@ -635,6 +684,47 @@ func (f *Frame) paintSelection() {
 		origin := canvas.LabelOrigin(line.shown, line.bounds, t.style, t.align)
 		for _, span := range f.selectionSpans {
 			canvas.Fill(Rect{X: origin + span.X, Y: line.bounds.Y, Width: span.Width, Height: line.bounds.Height}, color)
+		}
+	}
+}
+
+// recordTextFragment keeps the text just painted, with the marks of the area's
+// primitives for it, in every scope painting it: a scope that is kept is not
+// painted again, and the area is collected on every paint.
+func (f *Frame) recordTextFragment() {
+	p := f.page
+	if p == nil || p.paintingMemo == nil || f.area == nil || len(f.area.texts) == 0 {
+		return
+	}
+	s := f.area
+	t := s.texts[len(s.texts)-1]
+	lines := s.lines[t.first : t.first+t.count]
+	state := f.textBoxState()
+	same := true
+	for i := range f.boxStates {
+		if f.boxStates[i] != state {
+			same = false
+			break
+		}
+	}
+	for memo := p.paintingMemo; memo != nil; memo = memo.parent {
+		if !memo.hasBox {
+			continue // a scope with no element of its own is never kept, and nothing would clear what it held
+		}
+		a := memo.area
+		if a == nil {
+			a = &memoArea{}
+			memo.area = a
+		}
+		kept := t
+		kept.first = int32(len(a.fragmentLines))
+		a.fragmentLines = append(a.fragmentLines, lines...)
+		a.fragments = append(a.fragments, textFragment{text: kept, area: s, areaFrom: f.textMark, areaTo: f.textEnd})
+		// A text painted in another state than the scope's box, or a text of
+		// another area than the scope's first, is not replayed into the area: the
+		// part is declared.
+		if !same || a.fragments[0].area != s {
+			a.state = true
 		}
 	}
 }

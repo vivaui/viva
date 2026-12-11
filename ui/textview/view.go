@@ -4,7 +4,6 @@ import (
 	"math"
 	"time"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -249,13 +248,13 @@ func (v *View) Visible() (int, int) {
 
 // Declare declares the view with spec and returns its outermost box: the scrolling area
 // or the container sized to its text.
-func (v *View) Declare(c ui.C, spec Spec) ui.Box {
+func (v *View) Declare(spec Spec) ui.Box {
 	v.spec = spec
 	if v.draw == nil {
 		v.draw = v.paint
 		v.input = ui.Handlers{Role: gfx.RoleGroup, Pointer: v.onPointer, Key: v.onKey}
 	}
-	canvas := c.Canvas()
+	canvas := ui.Canvas()
 	v.canvas = canvas
 	v.cellW, v.cellH = canvas.MonoCellSize(spec.Font.Size, spec.Font.MonoFace)
 	v.lineH = max(spec.LineHeight, v.cellH)
@@ -264,7 +263,7 @@ func (v *View) Declare(c ui.C, spec Spec) ui.Box {
 	var control, outer ui.Box
 	if spec.Scroll {
 		sideways := !spec.Wrap && spec.ContentWidth > 0
-		outer = ui.Scroll(c).Scrollbars().Follow(spec.Follow).Label(spec.Label)
+		outer = ui.Scroll().Scrollbars().Follow(spec.Follow).Label(spec.Label)
 		if sideways {
 			outer = outer.Sideways()
 		}
@@ -291,48 +290,53 @@ func (v *View) Declare(c ui.C, spec Spec) ui.Box {
 		height = max(height, state.Viewport)
 		outer.Children(func() {
 			if sideways {
-				control = v.control(c, spec.Label).MinWidth(spec.ContentWidth).FillWidth().Height(height)
+				control = v.control(spec.Label).MinWidth(spec.ContentWidth).FillWidth().Height(height)
 			} else {
-				control = v.control(c, spec.Label).FillWidth().Height(height)
+				control = v.control(spec.Label).FillWidth().Height(height)
 			}
 		})
 	} else if spec.Wrap {
 		// The rows depend on the width, which the page knows only once it lays the view
 		// out: the layout wraps the lines there, before it asks for the height.
 		v.wrap.v = v
-		outer = ui.CustomLayout(c, &v.wrap).FillWidth().Children(func() {
-			control = v.control(c, spec.Label)
+		outer = ui.CustomLayout(&v.wrap).FillWidth().Children(func() {
+			control = v.control(spec.Label)
 		})
 	} else {
 		// Parts belong to one instance, including when the view has no scroll or wrap
 		// container. This also consumes a Key the caller gave this view.
-		outer = ui.Column(c).FillWidth().Height(height).Children(func() {
-			control = v.control(c, spec.Label).Fill()
+		outer = ui.Column().FillWidth().Height(height).Children(func() {
+			control = v.control(spec.Label).Fill()
 		})
 	}
 	if control.Shortcut(ui.Primary, "c") && v.Has() {
 		text, copy := v.Text(), spec.Copy
-		c.After(func() {
+		clipboard := ui.CurrentPage().Clipboard()
+		ui.After(func() {
 			if copy != nil {
 				copy(text)
 				return
 			}
-			_ = app.SetClipboardText(text)
+			if clipboard != nil {
+				_ = clipboard.SetClipboardText(text)
+			}
 		})
 	}
 	if control.Shortcut(ui.Primary, "a") {
 		v.SelectAll()
 	}
 	if spec.Menu != nil {
-		ui.ContextMenuAt(c, control, &v.menuOpen, v.menuAt, spec.Menu)
+		ui.ContextMenuAt(control, &v.menuOpen, v.menuAt, spec.Menu)
 	}
 	return outer
 }
 
 // control declares the control the text is drawn in, with the text cursor over it.
-func (v *View) control(c ui.C, label string) ui.Box {
-	v.id = ui.ID(c.Part("text"))
-	return ui.Control(c.Part("text"), label, &v.input).
+func (v *View) control(label string) ui.Box {
+	ui.Part("text")
+	v.id = ui.ID()
+	ui.Part("text")
+	return ui.Control(label, &v.input).
 		HitWith(v.id, label, gfx.HitOptions{Role: gfx.RoleGroup, Cursor: gfx.PointerCursorText}).
 		Draw(v.draw)
 }

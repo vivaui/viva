@@ -7,14 +7,14 @@
 //		Offset:       m.offset,
 //		EarlierLabel: "Earlier messages",
 //		LaterLabel:   "Later messages",
-//		Content: func(c ui.C) {
+//		Content: func() {
 //			for _, message := range m.messages {
-//				ui.Row(c).Height(62).Children(message)
+//				ui.Row().Height(62).Children(message)
 //			}
 //		},
 //	}
 //	stream.OnScroll = func(offset float32) { m.offset = offset }
-//	messagescroller.View(c, "Conversation", stream).FillWidth().Height(280)
+//	messagescroller.View("Conversation", stream).FillWidth().Height(280)
 //
 // The caller owns the offset and the content; the view owns no timer, follows
 // no content by itself and schedules no frame. The scroll area is declared with
@@ -88,7 +88,7 @@ type State struct {
 
 	// Content declares the caller-owned rows inside the scroll area. The area
 	// lays them out as a column.
-	Content func(ui.C)
+	Content func()
 
 	// OnScroll receives the clamped offset after the reader scrolls: a wheel
 	// given to Wheel, a key given to Key, or a drag of the area's scrollbar.
@@ -104,12 +104,10 @@ type State struct {
 	settled   bool
 }
 
-// View declares the scrolling message stream at c. label names the control for
+// View declares the scrolling message stream. label names the control for
 // assistive technology. Give it a height: the area takes the room the toolbar
 // leaves and clips what does not fit.
-//
-// Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, scroller *State) ui.Box {
+func View(label string, scroller *State) ui.Box {
 	if scroller == nil {
 		panic("messagescroller: View needs its State")
 	}
@@ -123,16 +121,16 @@ func View(c ui.C, label string, scroller *State) ui.Box {
 		scroller.reportOffset(offset)
 	}
 
-	metrics := c.Theme().Metrics
-	column := ui.Column(c).Gap(metrics.GapItem)
+	metrics := ui.PageTheme().Metrics
+	column := ui.Column().Gap(metrics.GapItem)
 	if label != "" {
-		column = column.HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+		column = column.HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	}
 	column.Children(func() {
 		if scroller.EarlierLabel != "" || scroller.LaterLabel != "" {
-			scroller.toolbar(c)
+			scroller.toolbar()
 		}
-		area := ui.ScrollAt(c, offset).Grow(1)
+		area := ui.ScrollAt(offset).Grow(1)
 		if scroller.ScrollbarLabel != "" || scroller.ScrollbarValue != "" {
 			area = area.ScrollbarLabels(scroller.ScrollbarLabel, "").
 				ScrollbarValues(scroller.ScrollbarValue, "")
@@ -143,7 +141,7 @@ func View(c ui.C, label string, scroller *State) ui.Box {
 		area = area.AlwaysScrollbars()
 		area.Children(func() {
 			if scroller.Content != nil {
-				scroller.Content(c)
+				scroller.Content()
 			}
 		})
 		scroller.area = area
@@ -254,11 +252,11 @@ func (s *State) apply(state *ui.ScrollState, input func(*ui.ScrollState) gfx.Eve
 
 // toolbar declares the two jump controls. They are present but inert at the
 // ends they cannot leave, so the stream does not change height as it scrolls.
-func (s *State) toolbar(c ui.C) {
-	row := ui.Row(c).Gap(c.Theme().Metrics.GapItem)
+func (s *State) toolbar() {
+	row := ui.Row().Gap(ui.PageTheme().Metrics.GapItem)
 	row.Children(func() {
 		if s.EarlierLabel != "" {
-			button := ui.Button(c, s.EarlierLabel).Small()
+			button := ui.Button(s.EarlierLabel).Small()
 			if !s.EarlierID.IsZero() {
 				button = button.Hit(s.EarlierID, s.EarlierLabel)
 			}
@@ -270,7 +268,7 @@ func (s *State) toolbar(c ui.C) {
 			}
 		}
 		if s.LaterLabel != "" {
-			button := ui.Button(c, s.LaterLabel).Small()
+			button := ui.Button(s.LaterLabel).Small()
 			if !s.LaterID.IsZero() {
 				button = button.Hit(s.LaterID, s.LaterLabel)
 			}

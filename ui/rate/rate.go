@@ -4,7 +4,7 @@
 //
 //	m.rate = rate.New().AllowHalf()
 //	// in the page:
-//	m.rate.View(c, "Rating", &m.score)
+//	m.rate.View("Rating", &m.score)
 //	if m.rate.Changed() {
 //		// the user chose a new score; m.score already holds it
 //	}
@@ -172,9 +172,9 @@ func (r *Rate) step() float32 {
 	return 1
 }
 
-// View declares the rating at c, showing and editing *score. label names it for
-// assistive technology. Declare the view on its own, not inside a Memo.
-func (r *Rate) View(c ui.C, label string, score *float32) ui.Box {
+// View declares the rating, showing and editing *score. label names it for
+// assistive technology.
+func (r *Rate) View(label string, score *float32) ui.Box {
 	if r == nil {
 		panic("rate: View needs its Rate")
 	}
@@ -189,7 +189,7 @@ func (r *Rate) View(c ui.C, label string, score *float32) ui.Box {
 		r.handlers.Role = gfx.RoleStatus
 	}
 	width := float32(r.count)*r.size + float32(r.count-1)*gap
-	return ui.Control(c, label, &r.handlers).Size(width, r.size).Shrink(0).Draw(r.drawFn)
+	return ui.Control(label, &r.handlers).Size(width, r.size).Shrink(0).Draw(r.drawFn)
 }
 
 // clamp is score as one the rating can show: from zero to Count, in whole

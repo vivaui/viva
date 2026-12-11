@@ -5,6 +5,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 type model struct {
@@ -13,19 +14,19 @@ type model struct {
 
 // page declares a chart's frame and the button that feeds it. The page lays the
 // chart's element out; what is drawn inside it is the chart's own.
-func (m *model) page(c ui.C) {
-	theme := c.Theme()
-	ui.Column(c).Fill().Pad(24).Gap(16).Children(func() {
-		ui.Text(c, "Samples").FontSize(20).Bold()
-		ui.Row(c).FillWidth().Height(120).Radius(8).Background(theme.Card).Border(1, theme.Border).
-			Hit(ui.ID(c), "Samples chart").
+func (m *model) page() {
+	theme := ui.PageTheme()
+	ui.Column().Fill().Pad(24).Gap(16).Children(func() {
+		ui.Text("Samples").FontSize(20).Bold()
+		ui.Row().FillWidth().Height(120).Radius(8).Background(theme.Card).Border(1, theme.Border).
+			Hit(ui.ID(), "Samples chart").
 			Draw(m.bars).
 			DrawOver(func(d *ui.DrawContext) {
 				if d.State.Hovered {
 					d.Canvas.Fill(d.Rect, d.Fade(theme.Foreground.WithAlpha(0.06)))
 				}
 			})
-		if ui.Button(c, "Add a sample").Clicked() {
+		if ui.Button("Add a sample").Clicked() {
 			m.samples = append(m.samples, float32(len(m.samples)%7+1)/8)
 		}
 	})
@@ -51,7 +52,7 @@ func (m *model) bars(d *ui.DrawContext) {
 
 func main() {
 	m := &model{samples: []float32{0.3, 0.6, 0.45}}
-	if err := ui.Run(app.Config{Title: "Samples", Width: 480, Height: 300}, ui.PageConfig{View: m.page}); err != nil {
+	if err := desktop.Run(app.Config{Title: "Samples", Width: 480, Height: 300}, ui.PageConfig{View: m.page}); err != nil {
 		log.Fatal(err)
 	}
 }

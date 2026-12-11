@@ -13,7 +13,7 @@ func testTheme() *gfx.Theme {
 	return &theme
 }
 
-func drawPage(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func drawPage(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 640, Height: 240}, view)
@@ -24,8 +24,8 @@ func TestViewPaintsCellsAndDividers(t *testing.T) {
 	first, second := gfx.ID{}, gfx.ID{}
 	var columns columnresize.Columns
 	var painted int
-	view := func(c ui.C) {
-		first, second = ui.ID(c), ui.ID(c)
+	view := func() {
+		first, second = ui.ID(), ui.ID()
 		columns = columnresize.Columns{
 			Widths: []float32{260, 90, 140}, Minimums: []float32{120, 54, 76},
 			Fits: []float32{180, 64, 100}, Gap: 8,
@@ -35,7 +35,7 @@ func TestViewPaintsCellsAndDividers(t *testing.T) {
 				d.Canvas.Fill(bounds, d.Theme.Muted)
 			},
 		}
-		columnresize.View(c, "Files", &columns).FillWidth().Height(180)
+		columnresize.View("Files", &columns).FillWidth().Height(180)
 	}
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: testTheme()})
 	canvas := new(gfx.Canvas)
@@ -69,9 +69,9 @@ func BenchmarkViewWarmPaint(b *testing.B) {
 	minimums := []float32{120, 54, 76}
 	cell := func(*ui.DrawContext, int, gfx.Rect) {}
 	var columns columnresize.Columns
-	view := func(c ui.C) {
+	view := func() {
 		columns.Widths, columns.Minimums, columns.Gap, columns.Cell = widths, minimums, 8, cell
-		columnresize.View(c, "Files", &columns).FillWidth().Height(180)
+		columnresize.View("Files", &columns).FillWidth().Height(180)
 	}
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: testTheme()})
 	canvas := new(gfx.Canvas)

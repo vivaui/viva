@@ -60,13 +60,14 @@ func (p *Page) PointerDown() bool { return p != nil && p.pointerDown }
 // While the pointer is over shortened text inside the element whose complete
 // value EllipsisTooltip or OverflowTooltip shows, that tip shows instead.
 //
-//	ui.Button(c, "").Icon(trash).Tooltip("Delete")
+//	ui.Button("").Icon(trash).Tooltip("Delete")
 func (b Box) Tooltip(Text string) Box {
 	if b.N().ID.IsZero() {
 		panic("ui: Tooltip needs an element with an identity: a control, or a container given Hit")
 	}
 	b.f.Extra(b.i).tooltip = Text
 	b.f.tooltips = true
+	b.f.tipNodes = append(b.f.tipNodes, b.i)
 	b.f.paintTooltipFn = (*Frame).paintTooltip
 	return b
 }
@@ -88,7 +89,7 @@ const (
 // tip opens on the opposite one. The tooltips of shortened text take their side
 // from EllipsisTooltipOn instead.
 //
-//	ui.Button(c, "").Icon(info).Tooltip("Applies to new terminals").TooltipOn(ui.TooltipRight)
+//	ui.Button("").Icon(info).Tooltip("Applies to new terminals").TooltipOn(ui.TooltipRight)
 func (b Box) TooltipOn(side TooltipSide) Box {
 	if b.N().ID.IsZero() {
 		panic("ui: TooltipOn needs an element with an identity: a control, or a container given Hit")
@@ -114,9 +115,8 @@ func (f *Frame) HasTooltip(ID gfx.ID) bool {
 	if ID.IsZero() {
 		return false
 	}
-	for i := range f.Nodes {
-		n := &f.Nodes[i]
-		if n.ID == ID && n.Ext != 0 && f.Exts[n.Ext].tooltip != "" {
+	for _, i := range f.tipNodes {
+		if n := &f.Nodes[i]; n.ID == ID && f.Exts[n.Ext].tooltip != "" {
 			return true
 		}
 	}

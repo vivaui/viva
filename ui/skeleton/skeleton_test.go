@@ -16,22 +16,22 @@ type model struct {
 	theme                      gfx.Theme
 }
 
-func (m *model) viewPage(c ui.C) {
+func (m *model) viewPage() {
 	// A page reconfigures the placeholders every paint; the draw functions and
 	// any storage stay on the values in the model.
 	m.block.Reset().Block().Size(100, 10).Opacity(1)
 	m.text.Reset().Text().Size(120, 14).Opacity(1)
 	m.circle.Reset().Circle().Size(40, 56).Opacity(1)
 	m.faded.Reset().Block().Size(80, 8).Opacity(0.5)
-	ui.Column(c).Gap(6).Children(func() {
-		skeleton.View(c, "Block placeholder", &m.block)
-		skeleton.View(c, "Text placeholder", &m.text)
-		skeleton.View(c, "Circle placeholder", &m.circle)
-		skeleton.View(c, "Faded placeholder", &m.faded)
+	ui.Column().Gap(6).Children(func() {
+		skeleton.View("Block placeholder", &m.block)
+		skeleton.View("Text placeholder", &m.text)
+		skeleton.View("Circle placeholder", &m.circle)
+		skeleton.View("Faded placeholder", &m.faded)
 	})
 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 400, Height: 300}, view)
@@ -93,8 +93,8 @@ func TestRadiusOverridesCircle(t *testing.T) {
 	m.circle.Reset().Circle().Size(40, 56).Radius(7)
 	m.page = ui.NewPage(ui.PageConfig{Theme: &m.theme})
 	m.canvas = new(gfx.Canvas)
-	draw(m.page, m.canvas, func(c ui.C) {
-		skeleton.View(c, "Circle", &m.circle)
+	draw(m.page, m.canvas, func() {
+		skeleton.View("Circle", &m.circle)
 	})
 	rectangles := m.canvas.Rectangles()
 	if len(rectangles) != 1 {
@@ -115,8 +115,8 @@ func TestResetClearsVisualOptions(t *testing.T) {
 	m.block = placeholder
 	m.page = ui.NewPage(ui.PageConfig{Theme: &m.theme})
 	m.canvas = new(gfx.Canvas)
-	draw(m.page, m.canvas, func(c ui.C) {
-		skeleton.View(c, "Block", &m.block)
+	draw(m.page, m.canvas, func() {
+		skeleton.View("Block", &m.block)
 	})
 	rectangles := m.canvas.Rectangles()
 	if len(rectangles) != 1 {

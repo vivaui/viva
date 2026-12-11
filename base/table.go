@@ -32,7 +32,7 @@ func (t *TableRows) Cell(row, column int) string {
 // TableSpec declares a Table.
 type TableSpec struct {
 	// Rows names the rows: row i is Rows.At(i). Header names the header cells of
-	// the Sortable columns: column c is Header.At(c). Header may be zero when
+	// the Sortable columns: column c is Header.At(). Header may be zero when
 	// nothing is sortable.
 	Rows, Header gfx.Scope
 	// Columns are the columns, each with its Title, Width, Alignment and Sortable:
@@ -123,6 +123,7 @@ type tableRoute struct {
 // selected row, the sort, and, when the table has a height of its own, how far it is
 // scrolled. The zero value is a table with nothing selected, unsorted, at the top.
 type TableState struct {
+	route *tableLifetime
 	// Selection, when set, lets the user choose several rows, which it holds by
 	// their indexes in Source, as a List's Selection does: a click chooses one,
 	// Primary (Command on macOS, Control elsewhere) with a click adds a row or
@@ -674,12 +675,6 @@ func (f *Frame) paintTable(n *Node) {
 	if !flexibleLast && declaredWidth > contentWidth {
 		contentWidth = declaredWidth
 	}
-	if f.page != nil {
-		f.page.tables = append(f.page.tables, tableRoute{
-			root: f.rootOf(n.Parent), state: t.state, bounds: r, Scrolls: scrolls, sideways: sideways,
-			bar: t.spec.Scrollbar, horizontal: t.spec.HorizontalScrollbar,
-		})
-	}
 	var offset, offsetX float32
 	s := &t.state.Scroll
 	s.sideways = true // TableState.Wheel accepts both axes; only the overflows below can move.
@@ -810,6 +805,12 @@ func (f *Frame) paintTable(n *Node) {
 	}
 	if scrolls || sideways {
 		f.paintTableScrollbars(t, r, body, gfx.Size{Width: contentWidth, Height: content}, offsetX, offset, frozenWidth)
+	}
+	if f.page != nil {
+		f.page.keepTableRoute(tableRoute{
+			root: f.rootOf(n.Parent), state: t.state, bounds: r, Scrolls: scrolls, sideways: sideways,
+			bar: t.spec.Scrollbar, horizontal: t.spec.HorizontalScrollbar,
+		}, !selfContained || sticky)
 	}
 }
 

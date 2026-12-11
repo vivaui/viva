@@ -12,12 +12,12 @@ var metricCardComponent = Component{
 	Examples: []Example{
 		{ID: "default", Title: "单项指标", Description: "生产 MetricCard 展示当前值、正向趋势、周期说明和图标。", Snippet: `// bounds is the dashboard slot reserved for the card.
 components.MetricCard(canvas, theme, bounds, "Active sessions",
-    "12,840", "+18.2% from last week", true)`, PageSnippet: `metriccard.View(c, "Active sessions", metriccard.New().
+    "12,840", "+18.2% from last week", true)`, PageSnippet: `metriccard.View("Active sessions", metriccard.New().
     Title("Active sessions").Value("12,840").
     Trend("+18.2% from last week").Up().
     Description("Compared with the previous 7 days").
     Icon(m.metricIcon)).
-    FillWidth().Height(150)`, PageSnippetZh: `metriccard.View(c, "Active sessions", metriccard.New().
+    FillWidth().Height(150)`, PageSnippetZh: `metriccard.View("Active sessions", metriccard.New().
     Title("Active sessions").Value("12,840").
     Trend("+18.2% from last week").Up().
     Description("Compared with the previous 7 days").
@@ -26,18 +26,18 @@ components.MetricCard(canvas, theme, bounds, "Active sessions",
 		{ID: "trends", Title: "趋势对比", Description: "正向和负向趋势并列展示。", Snippet: `// left and right are equal-width slots in the page's row.
 // true paints the trend in Success; false paints it in Danger.
 components.MetricCard(canvas, theme, left, "Revenue", "$48.2K", "+12.4%", true)
-components.MetricCard(canvas, theme, right, "Refunds", "$1.3K", "+4.1%", false)`, PageSnippet: `ui.Row(c).FillWidth().Gap(16).Children(func() {
-    metriccard.View(c, "Revenue", metriccard.New().
+components.MetricCard(canvas, theme, right, "Refunds", "$1.3K", "+4.1%", false)`, PageSnippet: `ui.Row().FillWidth().Gap(16).Children(func() {
+    metriccard.View("Revenue", metriccard.New().
         Title("Revenue").Value("$48.2K").Trend("+12.4%").Up()).
         Grow(1).Height(120)
-    metriccard.View(c, "Refunds", metriccard.New().
+    metriccard.View("Refunds", metriccard.New().
         Title("Refunds").Value("$1.3K").Trend("+4.1%").Down()).
         Grow(1).Height(120)
-})`, PageSnippetZh: `ui.Row(c).FillWidth().Gap(16).Children(func() {
-    metriccard.View(c, "Revenue", metriccard.New().
+})`, PageSnippetZh: `ui.Row().FillWidth().Gap(16).Children(func() {
+    metriccard.View("Revenue", metriccard.New().
         Title("Revenue").Value("$48.2K").Trend("+12.4%").Up()).
         Grow(1).Height(120)
-    metriccard.View(c, "Refunds", metriccard.New().
+    metriccard.View("Refunds", metriccard.New().
         Title("Refunds").Value("$1.3K").Trend("+4.1%").Down()).
         Grow(1).Height(120)
 })`},
@@ -54,27 +54,27 @@ func (state *State) paintMetricCard(canvas *gfx.Canvas, theme gfx.Theme, size gf
 	// Two cards share a row when the page is wide enough for both; otherwise
 	// the second example stacks them.
 	wide := state.exampleID == "trends" && min(size.Width-48, float32(600)) >= 480
-	state.drawPage(canvas, theme, size, 600, state.Text("Metric Card · 关键指标", "Metric Card · Key metrics"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 600, state.Text("Metric Card · 关键指标", "Metric Card · Key metrics"), func() {
 		switch {
 		case wide:
-			ui.Row(c).FillWidth().Gap(16).Children(func() {
-				metriccard.View(c, "Revenue", metriccard.New().
+			ui.Row().FillWidth().Gap(16).Children(func() {
+				metriccard.View("Revenue", metriccard.New().
 					Title("Revenue").Value("$48.2K").Trend("+12.4%").Up()).
 					Grow(1).Height(120)
-				metriccard.View(c, "Refunds", metriccard.New().
+				metriccard.View("Refunds", metriccard.New().
 					Title("Refunds").Value("$1.3K").Trend("+4.1%").Down()).
 					Grow(1).Height(120)
 			})
 		case state.exampleID == "trends":
-			metriccard.View(c, "Active sessions", metriccard.New().
+			metriccard.View("Active sessions", metriccard.New().
 				Title("Active sessions").Value("12,840").
 				Trend("+18.2% from last week").Up()).
 				FillWidth().Height(120)
-			metriccard.View(c, "Error rate", metriccard.New().
+			metriccard.View("Error rate", metriccard.New().
 				Title("Error rate").Value("0.42%").Trend("-0.08% improvement").Up()).
 				FillWidth().Height(120)
 		default:
-			metriccard.View(c, "Active sessions", metriccard.New().
+			metriccard.View("Active sessions", metriccard.New().
 				Title("Active sessions").Value("12,840").
 				Trend("+18.2% from last week").Up().
 				Description("Compared with the previous 7 days").

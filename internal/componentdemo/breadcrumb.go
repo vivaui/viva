@@ -20,12 +20,12 @@ if index, ok := canvas.ClickedIn(links); ok {
     selected = int32(index + 1)
 }`, PageSnippet: `m.path = breadcrumb.New()
 // m.places is a []breadcrumb.Item kept in the model.
-m.path.View(c, "Location", breadcrumb.Spec{Items: m.places})
+m.path.View("Location", breadcrumb.Spec{Items: m.places})
 if i, ok := m.path.Clicked(); ok {
     m.goTo(i)
 }`, PageSnippetZh: `m.path = breadcrumb.New()
 // m.places 是保存在模型里的 []breadcrumb.Item。
-m.path.View(c, "Location", breadcrumb.Spec{Items: m.places})
+m.path.View("Location", breadcrumb.Spec{Items: m.places})
 if i, ok := m.path.Clicked(); ok {
     m.goTo(i)
 }`},
@@ -34,10 +34,10 @@ breadcrumb := components.BeginBreadcrumb(canvas, theme, trail.Rect())
 breadcrumb.AddLink(links.At(0), "Workspace")
 breadcrumb.AddEllipsis(tree.ID(page, "more"))
 breadcrumb.AddLink(links.At(1), "Components")
-breadcrumb.AddCurrent("Breadcrumb")`, PageSnippet: `m.path.View(c, "Location", breadcrumb.Spec{
+breadcrumb.AddCurrent("Breadcrumb")`, PageSnippet: `m.path.View("Location", breadcrumb.Spec{
     Items: m.places,
     Max:   3,
-})`, PageSnippetZh: `m.path.View(c, "Location", breadcrumb.Spec{
+})`, PageSnippetZh: `m.path.View("Location", breadcrumb.Spec{
     Items: m.places,
     Max:   3,
 })`},
@@ -76,14 +76,14 @@ func (state *State) paintBreadcrumb(canvas *gfx.Canvas, theme gfx.Theme, size gf
 	if state.exampleID == "overflow" {
 		spec.Max = 3
 	}
-	state.drawPage(canvas, theme, size, 620, state.Text("Breadcrumb · 当前上下文", "Breadcrumb · Current context"), func(c ui.C) {
-		demo.path.View(c, state.Text("位置", "Location"), spec)
+	state.drawPage(canvas, theme, size, 620, state.Text("Breadcrumb · 当前上下文", "Breadcrumb · Current context"), func() {
+		demo.path.View(state.Text("位置", "Location"), spec)
 		if i, ok := demo.path.Clicked(); ok {
 			state.values[0] = 2
 			if i == 0 {
 				state.values[0] = 1
 			}
 		}
-		ui.Text(c, caption).FontSize(theme.Metrics.FontSizeS).Muted()
+		ui.Text(caption).FontSize(theme.Metrics.FontSizeS).Muted()
 	})
 }

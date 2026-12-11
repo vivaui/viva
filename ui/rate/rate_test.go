@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/rate"
 )
 
@@ -17,15 +18,15 @@ var changes int
 // open runs a page holding one rating over *score, headlessly.
 func open(t *testing.T, r *rate.Rate, score *float32) *headless.Session {
 	t.Helper()
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			r.View(c, "Rating", score)
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Pad(16).Children(func() {
+			r.View("Rating", score)
 			if r.Changed() {
 				changes++
 			}
 		})
 	}})
-	session, err := headless.Open(ui.Configure(page, app.Config{Title: "Rate", Width: 320, Height: 120}), nil, headless.Options{Scale: 1})
+	session, err := headless.Open(desktop.Configure(page, app.Config{Title: "Rate", Width: 320, Height: 120}), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

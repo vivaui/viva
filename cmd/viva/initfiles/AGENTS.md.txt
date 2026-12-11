@@ -39,20 +39,20 @@ The loop for every change:
 | You are building | Read | Main calls |
 | --- | --- | --- |
 | Settings, preferences, login, a wizard, steppers, a search box | Forms and fields | `ui.FormField`, `ui.TextField`, `ui.Switch`, `ui.Choice`, `ui.Button`, `viva form` |
-| A list: todo, cart, inbox, notifications, a log, kanban, master-detail | Lists, trees and scrolling | `ui.List`, `ui.ListState`, `ui.Scroll`, `c.KeyInt`, `ui.Row` |
+| A list: todo, cart, inbox, notifications, a log, kanban, master-detail | Lists, trees and scrolling | `ui.List`, `ui.ListState`, `ui.Scroll`, `ui.KeyInt`, `ui.Row` |
 | A table with sortable columns | Tables | `ui.Table`, `ui.TableSpec`, `ui.TableRows`, `components.TableColumn` |
 | Tabs or a navigation strip | Tabs and select | `ui.Tabs`, `ui.Choice`, a `switch` on the value |
 | A tree, a file tree, a gallery, a calendar grid | Lists, trees and scrolling | `ui.Tree`, `ui.TreeState`, `ui.Grid`, `ui.Flow` |
 | A dialog, menu, popup, drawer or dashboard | Menus, dialogs and popups | `ui.Modal`, `ui.Dialog`, `ui.Menu`, `ui.Popover`, `ui.Drawer` |
-| Animation, a progress bar, a timer, a media player | Animation and time | `c.Canvas().Now()`, `c.Canvas().RequestFrame()`, `ui.Progress`, `ui.Spinner` |
-| Light/dark, a color picker, custom colors | The theme | `gfx.LightTheme()`, `gfx.DarkTheme()`, `PageConfig.Theme`, `c.Theme()` |
+| Animation, a progress bar, a timer, a media player | Animation and time | `ui.Canvas().Now()`, `ui.Canvas().RequestFrame()`, `ui.Progress`, `ui.Spinner` |
+| Light/dark, a color picker, custom colors | The theme | `gfx.LightTheme()`, `gfx.DarkTheme()`, `PageConfig.Theme`, `ui.PageTheme()` |
 | A split pane, a divider, drag and drop | Keys, drag and the mouse | `ui.Splitter`, `ui.DragState`, `.DragSource`, `.DropTarget` |
 | A chat or a log that follows its end | Lists, trees and scrolling | `ui.Scroll(...).Follow(true)`, `MaxWidthPercent`, `Justify` |
-| A second window, a tray window | Several windows | `app.RunApplication`, `ui.OpenWindow`, `ui.Application(c)` |
+| A second window, a tray window | Several windows | `app.RunApplication`, `desktop.OpenWindow`, `desktop.Application()` |
 
 ## How a window works
 
-The window's page is a function, `page(c ui.C)` in main.go, which `ui.Run` paints.
+The window's page is a function, `func (m *model) page()` in main.go, which `desktop.Run` paints.
 It is called again after every event that could change the picture. It draws the whole
 window from your state, and it may be called many times, so it must be cheap and must not
 change state, with one exception: a click is handled where its control is declared (below).
@@ -60,60 +60,64 @@ Nothing draws unless an event, `Invalidate`, or a running animation asks for a f
 is no frame loop to write.
 
 State lives in a struct (`model` in main.go). The page reads it. Never keep a `ui.Box`,
-a `ui.C`, a `gfx.Canvas` or a closure given to `Children` after the page returns; `Box.Valid()`
+a `gfx.Canvas` or a closure given to `Children` after the page returns; `Box.Valid()`
 says whether one still names an element of the current paint.
 
-## Pages: ui.C
+## Pages and elements
 
-Every element is a function of `ui` that takes the page's `c` first: layout, text, controls,
+Every element is a function of `ui` that takes no context: layout, text, controls,
 overlays, lists, and your own components. What follows the call is the same chain as below
 (`.Pad`, `.Gap`, `.Grow`, `.Children(func() { ... })`). A page imports `ui` alone: colors, geometry and the
 theme are there too (`ui.RGB`, `ui.Color`, `ui.Rect`, `ui.Theme`, `ui.LightTheme()`). Package `gfx` is for
 what is below a page: painting, input events, keys and identities. Controls take the value they change:
 
 ```go
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(24).Gap(12).Children(func() {
-		ui.TextField(c, &m.name, "Name", "Your name") // m.name is a string; typing needs nothing more
-		ui.Switch(c, &m.notify, "Notify me")          // a click flips m.notify
-		ui.Choice(c, &m.theme, themes, nil)           // m.theme is one of themes ([]string here; else pass a label func)
-		ui.Select(c, &m.size, sizes, nil)             // a drop-down; its open state is its own
-		ui.Scroll(c).Grow(1).Children(func() {
+func (m *model) page() {
+	ui.Column().Fill().Pad(24).Gap(12).Children(func() {
+		ui.TextField(&m.name, "Name", "Your name") // m.name is a string; typing needs nothing more
+		ui.Switch(&m.notify, "Notify me")          // a click flips m.notify
+		ui.Choice(&m.theme, themes, nil)           // m.theme is one of themes ([]string here; else pass a label func)
+		ui.Select(&m.size, sizes, nil)             // a drop-down; its open state is its own
+		ui.Scroll().Grow(1).Children(func() {
 			for i := range m.hosts {
 				h := &m.hosts[i]
-				ui.Row(c.KeyInt(h.ID)).Gap(8).Children(func() { // Key a row by its item: it keeps focus as rows move
-					ui.Checkbox(c, &h.Done, h.Name)
-					if ui.Button(c, "Delete").Ghost().Clicked() {
-						c.After(func() { m.remove(h.ID) }) // changes the list: after the paint
+				ui.KeyInt(h.ID) // Key a row by its item: it keeps focus as rows move
+				ui.Row().Gap(8).Children(func() {
+					ui.Checkbox(&h.Done, h.Name)
+					if ui.Button("Delete").Ghost().Clicked() {
+						ui.After(func() { m.remove(h.ID) }) // changes the list: after the paint
 					}
 				})
 			}
 		})
-		if ui.Button(c, "Save").Clicked() { m.save() }
+		if ui.Button("Save").Clicked() { m.save() }
 	})
-	ui.Modal(c, &m.confirm, "Delete host?", ui.ModalSpec{}, func() { /* body */ }, func() { /* footer buttons */ })
-	ui.Popover(c, anchorBox, &m.menuOpen, ui.PopoverSpec{}, func() { /* the panel */ })
+	ui.Modal(&m.confirm, "Delete host?", ui.ModalSpec{}, func() { /* body */ }, func() { /* footer buttons */ })
+	ui.Popover(anchorBox, &m.menuOpen, ui.PopoverSpec{}, func() { /* the panel */ })
 }
 ```
 
 ### Names, keys and state
 
-- `c.Key("text")` / `c.KeyInt(id)` name the next element (a row); `c.Part("word")` names a part of a
+- `ui.Key("text")` / `ui.KeyInt(id)` are statements that name the next element (a row); `ui.Part("word")` names a part of a
   component. Everything else is named by its place in its parent: no names to declare.
-- Bind fields of the model (`&h.Done`). A copy (`v := m.viewed[id]; ui.Checkbox(c, &v, ...)`) works too:
-  write it back on `.Changed()`. A control inside `c.Key` or named with `c.Part` keeps that name whatever it
+- Bind fields of the model (`&h.Done`). A copy (`v := m.viewed[id]; ui.Checkbox(&v, ...)`) works too:
+  write it back on `.Changed()`. A control named with `ui.Key`, `ui.KeyInt` or `ui.Part` keeps that name whatever it
   is bound to.
 - `Changed()` reports the paint in which a bound control changed its value; `Clicked()` on a `Button`.
   `Popover` and `Modal` set their `*bool` to false when dismissed (Escape, a press outside, the close
   button) and give the focus back.
-- `ui.ID(c)` names the next element of the page (a `Hit` box, a `Control`, a recipe); `c.Theme()` is the
-  theme; `c.Bounds()` and `c.Canvas()` are for measuring.
+- `ui.ID()` names the next element of the page (a `Hit` box, a `Control`, a recipe); `ui.PageTheme()` is the
+  theme; `ui.PageBounds()` and `ui.Canvas()` are for measuring.
 - In a test, find controls by their name (`Hit.Label`), as main_test.go does.
 
 ### Lists, trees and scrolling
 
-- Long lists: `ui.List(c, &m.list, len(items), func(row ui.ListRow) { row.Element.PadX(8).Children(...) })` declares only the rows
-  on screen; style the row with `row.Element`, declare what is in it with `row.C`, name the list with `.Label("Files")`. A click
+- A list of rows: `ui.Each(m.items, Item.ID, func(it Item) { ... })` keeps every row while its item compares equal; in a
+  long scrolled list put it straight in `ui.Scroll().Lazy()`, which declares only the rows near the view and gives the
+  rest their room, so ten thousand rows cost what the screen shows. A row's `ui.State` lasts while it is out of view.
+- A long list the keyboard moves through as a whole: `ui.List(&m.list, len(items), func(row ui.ListRow) { row.Element.PadX(8).Children(...) })` declares only the rows
+  on screen; style the row with `row.Element`, declare what is in it with `row.Element.Children(func() { ... })`, name the list with `.Label("Files")`. A click
   chooses a row (`m.list.Selected()`, `Changed()`), the arrows, Home, End and Page Up/Down move, Enter or a double click is
   `m.list.Submitted()`, and `m.list.Label = func(i int) string` makes typing a row's first letters move to it (`m.list.Name = func(i int) string`
   is the name assistive technology reads when a row speaks more than its text, and `m.list.NoTypeahead` leaves typed keys to the page).
@@ -129,16 +133,16 @@ func (m *model) page(c ui.C) {
   them there, in the model. `m.list.Handle = grips` (a `gfx.Scope`) makes a drag start only on the hit each row names in that
   scope, as a grip, so the row body keeps its clicks; the arrows, Home and End on a focused grip then reorder without Alt. `m.list.RowWidth = 900` makes the rows at least that wide and the list scrolls sideways (the
   horizontal wheel, or the wheel with Shift); a column header above it follows with
-  `ui.Row(c).Clip().Children(func() { ui.Row(c).Width(900).ScrollWith(&m.list).Children(titles) })`.
-- A tree: keep a `ui.TreeState` with `Node` describing each visible row, `ui.Tree(c, &m.tree, n, label, nil)`,
+  `ui.Row().Clip().Children(func() { ui.Row().Width(900).ScrollWith(&m.list).Children(titles) })`.
+- A tree: keep a `ui.TreeState` with `Node` describing each visible row, `ui.Tree(&m.tree, n, label, nil)`,
   then `m.tree.Toggled()` (open or close that branch, give the tree its new rows) and `m.tree.Chosen()`.
   To load a branch's children on demand, answer `Toggled()` by fetching and set `TreeNode.Loading` on that row
   until they arrive: it shows a spinner in place of the chevron and takes no second press.
   Typing the start of a name moves to that row. To drag rows, set `m.tree.CanDrop = func(from, to int,
   where ui.TreeDrop) bool` (`TreeDropBefore`, `TreeDropInside`, `TreeDropAfter`) and read `m.tree.Dropped()`;
-  change the rows in `c.After`, since the paint that reports the drop is declaring them.
+  change the rows in `ui.After`, since the paint that reports the drop is declaring them.
   `m.tree.RowID(i)` (`DisclosureID(i)` for the chevron; `ListState` has `RowID`) is a row's identity, to focus it or find its hit.
-- To read or move a page's scroll area: `area := ui.Scroll(c).Grow(1)` then `area.ScrollState()` has `Offset`,
+- To read or move a page's scroll area: `area := ui.Scroll().Grow(1)` then `area.ScrollState()` has `Offset`,
   `Content`, `Viewport`, `Max()`, `AtEnd()`, `Pinned()`, `Dragging()`, `ScrollTo(px)`, `ScrollToEnd()` and
   `Key(event, step)` for a pane the page gives the keyboard (also for the area a `ui.List` or `ui.Tree` returns);
   ask for it in each paint and do not keep the pointer. `BarGeometry(bounds, barSize)` is the tracks and thumb for a
@@ -165,38 +169,38 @@ func (m *model) page(c ui.C) {
 ### Menus, dialogs and popups
 
 - `.Tooltip("Delete")` on a control is the tip shown while the pointer rests on it (and its description).
-- A menu of actions off a button: `ui.Menu(c, more, &m.menu, func(menu *ui.MenuItems) { if menu.Item("Rename").Clicked() { ... } })`;
+- A menu of actions off a button: `ui.Menu(more, &m.menu, func(menu *ui.MenuItems) { if menu.Item("Rename").Clicked() { ... } })`;
   `menu.Item("Rename").ID()` is the row's identity, for anchoring a part or context menu; `menu.Separator()`,
   `menu.Label("Group")`, `.Destructive()`, `.Disabled(x)`. Choosing an item closes it.
   Typing a letter goes to the item it begins. `menu.Sub("Move to", func(to *ui.MenuItems) { ... })` is a submenu
   (opens as the pointer rests on it, on a click, or on Right/Enter/Space; Left goes back), in a ContextMenu too.
-- A right-click menu: `ui.ContextMenu(c, row, func(menu *ui.MenuItems) { ... })` (Shift+F10 opens it too); items
+- A right-click menu: `ui.ContextMenu(row, func(menu *ui.MenuItems) { ... })` (Shift+F10 opens it too); items
   take `.Icon(icon)`, `.Keys(ui.Primary, "c")` (shown, not bound), `.Checked(on)` and `.Chosen(on)`.
-- A row a menu cannot say: `menu.ContentPage(40, func(c ui.C, bounds ui.Rect) { ui.ColorSwatch(c, ...) })` declares page controls
+- A row a menu cannot say: `menu.ContentPage(40, func(bounds ui.Rect) { ui.ColorSwatch(...) })` declares page controls
   in a row of their own (the keyboard passes over it); `menu.Content(height, paint)` is the canvas painter for a row
   the page cannot declare.
-- `ui.Select(c, &m.size, choices, nil, ui.WithID(id))` names a control the application holds an identity for: a row's words can be its `LabelFor`, and the application's key and focus routing can target it.
-- `ui.TextField(c, &m.title, "Title", "", ui.MaxLength(80), ui.ShowCount())` caps a text control at 80 runes and shows "n/80" at the end of a `TextField` (it takes the place of an `Action`); `ui.MaxLength` also takes a `TextArea`. A model-kept `ui.Field` uses `Field.Restrict(accept, maxRunes)`.
+- `ui.Select(&m.size, choices, nil, ui.WithID(id))` names a control the application holds an identity for: a row's words can be its `LabelFor`, and the application's key and focus routing can target it.
+- `ui.TextField(&m.title, "Title", "", ui.MaxLength(80), ui.ShowCount())` caps a text control at 80 runes and shows "n/80" at the end of a `TextField` (it takes the place of an `Action`); `ui.MaxLength` also takes a `TextArea`. A model-kept `ui.Field` uses `Field.Restrict(accept, maxRunes)`.
 - `.Warning(m.port == "22")` on a `TextField` or `TextArea` paints the warning border (the theme's `Warning` color) for a value that needs a look but did not fail; a field marked `Invalid` keeps its destructive border over it. A model-kept `ui.Field` sets `Field.Warning`; `inputgroup.Group.Warning(bool)` does the same for a group.
-- `ui.Progress(c, m.done/m.total).Status(ui.StatusSuccess)` fills a progress bar in the theme's color for the outcome (success, warning or danger) instead of the primary one; it is the status vocabulary an alert and a tag use. `.Circle()` draws the progress as a ring that fills clockwise (64 across unless sized; `Indeterminate()` makes it a turning arc), `ui.Progress(c, m.done/m.total).Circle().Size(80, 80)`. `.Segments(5)` draws the bar as five separate segments with the first ones filled for the fraction, for work that comes in stages. `.Value("30%")` shows the figure at the end of a bar or in the middle of a ring (a danger adds an alert icon, a success in a ring becomes a check), and `.Pie().Size(16, 16)` draws the fraction as a pie-chart disc, a small mark for a row of text. `Box.Reveal(share)` shows the top share (0 to 1) of an element's height and clips the rest while its children keep their size, so a panel can open with motion: pass the progress of `canvas.Animate`. `ui.Accordion` with `state.Style = ui.AccordionPanel` is a bordered panel that does this (`Borderless`, `IconRight`, and per item `Disabled`, `Extra`, `NoIcon`).
-- `ui.Button(c, "Connect").Loading(m.connecting).Clicked()` marks a button busy: a spinner takes the place of its icon (or stands before its label), the button keeps its look and delivers no press while it is on, so the work cannot start twice. `ui.Switch(c, &m.forwarding, "Forwarding").Loading(m.applying)` does the same for a switch: the spinner turns on the thumb and the bound value is not flipped while it is on. `.SwitchType(ui.SwitchTypeRound)` or `ui.SwitchTypeLine` changes the switch's shape (the default is the pill), `.SwitchText("ON", "OFF")` puts text in the track on the side away from the thumb (the track grows to hold it), and `.SwitchIcons(checked, unchecked)` draws an icon in the thumb.
-- `ui.Slider(c, &m.quality).Range(0, 100).Step(25).Marks(m.marks)` puts a dot on the track at each `ui.SliderMark{Value, Label}` and the label under it (a horizontal slider with a labelled mark is taller by the room the words take); keep the `[]ui.SliderMark` in the model.
-- `ui.Select(c, &m.host, m.hosts, nil, ui.SelectGroups(m.groups))` puts a heading row before the first option of each `ui.SelectGroup{Label, From}`; the choices must be in group order. A heading is not an option (no focus, click or type-ahead), and `Picked`, `DisabledOptions` and `Icons` keep the choices' own indexes.
-- Color choices: `ui.ColorSwatch(c, color, chosen, "Red")` is a radio (`.Flush()` fills its border with the color, `.TabStop(chosen)` makes one swatch the Tab stop, `ColorSwatchID` keeps an application identity); `ui.ColorPicker(c, &m.picker, &m.color, "Accent")` opens a panel to pick one, `.Draft()` follows the drag before Apply and `.Applied()` says a choice was committed.
-- A side panel: `ui.Drawer(c, &m.open, "Title", ui.DrawerSpec{Side: ui.DrawerLeft, Size: 320}, body, footer)`;
+- `ui.Progress(m.done/m.total).Status(ui.StatusSuccess)` fills a progress bar in the theme's color for the outcome (success, warning or danger) instead of the primary one; it is the status vocabulary an alert and a tag use. `.Circle()` draws the progress as a ring that fills clockwise (64 across unless sized; `Indeterminate()` makes it a turning arc), `ui.Progress(m.done/m.total).Circle().Size(80, 80)`. `.Segments(5)` draws the bar as five separate segments with the first ones filled for the fraction, for work that comes in stages. `.Value("30%")` shows the figure at the end of a bar or in the middle of a ring (a danger adds an alert icon, a success in a ring becomes a check), and `.Pie().Size(16, 16)` draws the fraction as a pie-chart disc, a small mark for a row of text. `Box.Reveal(share)` shows the top share (0 to 1) of an element's height and clips the rest while its children keep their size, so a panel can open with motion: pass the progress of `canvas.Animate`. `ui.Accordion` with `state.Style = ui.AccordionPanel` is a bordered panel that does this (`Borderless`, `IconRight`, and per item `Disabled`, `Extra`, `NoIcon`).
+- `ui.Button("Connect").Loading(m.connecting).Clicked()` marks a button busy: a spinner takes the place of its icon (or stands before its label), the button keeps its look and delivers no press while it is on, so the work cannot start twice. `ui.Switch(&m.forwarding, "Forwarding").Loading(m.applying)` does the same for a switch: the spinner turns on the thumb and the bound value is not flipped while it is on. `.SwitchType(ui.SwitchTypeRound)` or `ui.SwitchTypeLine` changes the switch's shape (the default is the pill), `.SwitchText("ON", "OFF")` puts text in the track on the side away from the thumb (the track grows to hold it), and `.SwitchIcons(checked, unchecked)` draws an icon in the thumb.
+- `ui.Slider(&m.quality).Range(0, 100).Step(25).Marks(m.marks)` puts a dot on the track at each `ui.SliderMark{Value, Label}` and the label under it (a horizontal slider with a labelled mark is taller by the room the words take); keep the `[]ui.SliderMark` in the model.
+- `ui.Select(&m.host, m.hosts, nil, ui.SelectGroups(m.groups))` puts a heading row before the first option of each `ui.SelectGroup{Label, From}`; the choices must be in group order. A heading is not an option (no focus, click or type-ahead), and `Picked`, `DisabledOptions` and `Icons` keep the choices' own indexes.
+- Color choices: `ui.ColorSwatch(color, chosen, "Red")` is a radio (`.Flush()` fills its border with the color, `.TabStop(chosen)` makes one swatch the Tab stop, `ColorSwatchID` keeps an application identity); `ui.ColorPicker(&m.picker, &m.color, "Accent")` opens a panel to pick one, `.Draft()` follows the drag before Apply and `.Applied()` says a choice was committed.
+- A side panel: `ui.Drawer(&m.open, "Title", ui.DrawerSpec{Side: ui.DrawerLeft, Size: 320}, body, footer)`;
   an empty title gives the body the whole panel, `NonModal` keeps the keyboard on the page, `Swipe` adds a
   handle that a drag toward the edge closes it by (past half its size, or thrown).
-- A modal dialog: declare it while it is open, `ui.Modal(c, &m.confirm, "Delete host?", ui.ModalSpec{}, body, footer)`; the title is
+- A modal dialog: declare it while it is open, `ui.Modal(&m.confirm, "Delete host?", ui.ModalSpec{}, body, footer)`; the title is
   required because it names the dialog for screen readers, and `body`/`footer` may be nil. It is centered over a scrim,
   keeps the keyboard while open and gives it back as it closes; a press on the scrim, the close button and Escape set
-  `m.confirm` to false. `ui.Modal(c, &m.confirm, "Delete host?", ui.ModalSpec{Description: "...", Width: 400}, body, footer)`
+  `m.confirm` to false. `ui.Modal(&m.confirm, "Delete host?", ui.ModalSpec{Description: "...", Width: 400}, body, footer)`
   adds a description, a size, `NoClose` or `InitialFocus`. For a dialog whose identities the application names itself, use
-  `ui.Dialog(c, ui.DialogSpec{...})`: `Scope`, `DismissID`, `CloseID` and `InitialFocusID` are yours, `.Header(fn)`,
+  `ui.Dialog(ui.DialogSpec{...})`: `Scope`, `DismissID`, `CloseID` and `InitialFocusID` are yours, `.Header(fn)`,
   `.Body(fn)` and `.Footer(fn)` declare it, and `.Dismissed()` reports the closing click. Do not write an Escape handler
   for any of these; they dismiss themselves.
-- A popup of your own: `ui.Popover(c, anchor, &m.open, ui.PopoverSpec{Width: 220, Align: ui.Start}, body)`; it opens off its anchor,
+- A popup of your own: `ui.Popover(anchor, &m.open, ui.PopoverSpec{Width: 220, Align: ui.Start}, body)`; it opens off its anchor,
   flips when there is no room, closes on Escape or an outside press, and gives the focus back. A floating region that
-  is none of these is `ui.Overlay(c, ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: r})` (or `ui.LayerDrag` for a
+  is none of these is `ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: r})` (or `ui.LayerDrag` for a
   drag ghost): it takes no room, paints after the page and below Viva's menus and dialogs, and its children are page
   elements. Its empty surface lets presses through unless a `Canvas.Block` covers it. Do not build a popup from a
   `Slot` and a `Hit`; the page's overlays keep the pointer, focus and dismissal a popup needs. A component author who
@@ -210,19 +214,19 @@ func (m *model) page(c ui.C) {
 - `ui.Choice` (a segmented single choice) and `ui.Tabs` are one tab stop each; the arrow keys, Home and End move to an
   option and choose it, so do not wire `components.SegmentedControlKeyDown` or `TabsKeyDown` yourself.
   `Choice`, `Tabs` and `Select` write the value in the declaration, so disable them with an `if`, not a chained
-  `.Disabled`: `if !m.locked { if ui.Tabs(c, &m.tab, tabs, nil).Changed() { ... } }`. `Tabs` and `Select` also honor a
+  `.Disabled`: `if !m.locked { if ui.Tabs(&m.tab, tabs, nil).Changed() { ... } }`. `Tabs` and `Select` also honor a
   chained `.Disabled` for input; `Choice` ignores it, so never rely on it there.
-- Hierarchical path values ("School/Class A") use the opt-in package `github.com/vivaui/viva/ui/hierarchypicker`: `state := hierarchypicker.NewState(paths)`, keep `picker := hierarchypicker.New(state)` in the model, and declare `picker.View(c, hierarchypicker.Spec{Label: "Group", OptionIDs: groupOptions}).FillWidth()`; `SetValue`/`Value` read and set the full path.
-- Removable chips with a filtered query are the opt-in package `github.com/vivaui/viva/ui/multiselect`: keep `picker := multiselect.New(&m.tags)` in the model and declare `picker.View(c, multiselect.Spec{Label: "Tags", Options: tagOptions, Removes: tagRemoves}).FillWidth()`; `tagOptions.At(i)` and `tagRemoves.At(i)` name the popup rows and chip remove buttons. Import it only when used.
-- A long list to choose from by typing: `ui.Combobox(c, &m.zone, zones, Zone.String, "Time zone")` (Select's
+- Hierarchical path values ("School/Class A") use the opt-in package `github.com/vivaui/viva/ui/hierarchypicker`: `state := hierarchypicker.NewState(paths)`, keep `picker := hierarchypicker.New(state)` in the model, and declare `picker.View(hierarchypicker.Spec{Label: "Group", OptionIDs: groupOptions}).FillWidth()`; `SetValue`/`Value` read and set the full path.
+- Removable chips with a filtered query are the opt-in package `github.com/vivaui/viva/ui/multiselect`: keep `picker := multiselect.New(&m.tags)` in the model and declare `picker.View(multiselect.Spec{Label: "Tags", Options: tagOptions, Removes: tagRemoves}).FillWidth()`; `tagOptions.At(i)` and `tagRemoves.At(i)` name the popup rows and chip remove buttons. Import it only when used.
+- A long list to choose from by typing: `ui.Combobox(&m.zone, zones, Zone.String, "Time zone")` (Select's
   arguments plus a label); it filters as the user types. `.Clearable()` adds a clear button, `.Empty("No zone")`
   is what an empty list says, `.Creatable("")` offers what was typed as a new choice, read with `.Created()`.
-- A button with an icon: `ui.Button(c, "New host").Icon(plus)`; `.Icon(trash).IconOnly()` for the icon alone.
+- A button with an icon: `ui.Button("New host").Icon(plus)`; `.Icon(trash).IconOnly()` for the icon alone.
 - Toasts: keep a `ui.Toaster` in the model, `m.toaster.Show("Saved", "", ui.ToastSuccess)`, and declare
-  `ui.Toasts(c, &m.toaster)` once, last in the page. `ShowAction(title, "", kind, "Undo")` adds a button,
+  `ui.Toasts(&m.toaster)` once, last in the page. `ShowAction(title, "", kind, "Undo")` adds a button,
   `m.toaster.Acted()` (after `Toasts`) reports its press; a `ui.ToastLoading` toast stays until
   `m.toaster.Done(id, title, "", ui.ToastSuccess)` replaces it; `Toaster.Position` picks the corner.
-- Keyboard shortcuts are declared where they act: `if ui.Shortcut(c, ui.Primary, "s") { m.save() }` (Primary is
+- Keyboard shortcuts are declared where they act: `if ui.Shortcut(ui.Primary, "s") { m.save() }` (Primary is
   Command on macOS, Control elsewhere); `list.Shortcut(0, "delete")` on a container or control acts only while the
   focus is in it, the innermost one winning. A chord without Primary, Ctrl or Alt is left to a field being typed in.
 
@@ -233,6 +237,7 @@ func (m *model) page(c ui.C) {
   `ui/chart`, `ui/sidebar`. Its state type is named by role, not by repeating the package: `calendar.State`,
   `message.Row`, `attachment.Card`. Use `cal`, `msg`, `pic` for locals; a model field may keep the noun
   (`m.calendar`) because a selector never shadows a package.
+- Windows: `ui/desktop` shows a page in a window of the platform (`desktop.Run`, `desktop.OpenWindow`, `desktop.Configure`, `desktop.Application`, `desktop.OpenFiles`); it is the one page package that links the platform runtime, so a page, a component and their tests import `ui` alone.
 - Editors and visuals: `ui/codeeditor`, `ui/textview`, `ui/chart`, `ui/markdown`, `ui/image`, `ui/video`, `ui/calendar`, `ui/carousel`,
   `ui/columnresize`, `ui/reordergrid`. Navigation and overlays: `ui/command`, `ui/menubar`, `ui/navigationmenu`,
   `ui/sidebar`, `ui/hovercard`. Data and inputs: `ui/avatar`, `ui/avatareditor`, `ui/attachment`, `ui/metriccard`,
@@ -241,10 +246,10 @@ func (m *model) page(c ui.C) {
   `ui/steps`, `ui/descriptions`, `ui/timeline`, `ui/rate`, `ui/inputnumber`, `ui/datepicker`, `ui/timepicker`,
   `ui/transfer`, `ui/alert`, `ui/tag`, `ui/breadcrumb`, `ui/card`, `ui/empty`, `ui/result`, `ui/pagination`, `ui/editabletabs`, `ui/popconfirm`, `ui/divider`, `ui/typography`, `ui/validate`, `ui/upload`, `ui/anchor`, `ui/comment`, `ui/imagepreview`, `ui/mentions`, `ui/tour`, `ui/overflowlist`, `ui/statistic`, `ui/inputtag`, `ui/autocomplete`, `ui/indicator`.
 - For read-only selectable output, keep a `textview.View` in the model and call
-  `m.output.Declare(c, textview.Spec{Source: lines, Scroll: true})`. The caller owns the
+  `m.output.Declare(textview.Spec{Source: lines, Scroll: true})`. The caller owns the
   lines, spans and actions; `ui/textview` owns selection and drawing without an editing model.
-- Some packages expose `pkg.View(c, label, &state)` (`calendar.View`, `markdown.View`); others a method on the state
-  (`avatar.New().View(c, label)`, `questionnaire.New().View(c, label)`). `go doc github.com/vivaui/viva/ui/<package>`
+- Some packages expose `pkg.View(label, &state)` (`calendar.View`, `markdown.View`); others a method on the state
+  (`avatar.New().View(label)`, `questionnaire.New().View(label)`). `go doc github.com/vivaui/viva/ui/<package>`
   shows which.
 - A page control can sit inside a `ui.Slot` at the rectangle a component painted: keep the slot's size, declare the
   control with `.Absolute().Left(0).Top(0).Size(...).Hit(id, label)`, and bind a copy (`checked := m.checked`) when the
@@ -256,16 +261,16 @@ func (m *model) page(c ui.C) {
 ### Forms and fields
 
 - A field shown but not edited takes `.ReadOnly(true)`; it keeps its text and look, takes focus, and refuses typing:
-  `ui.TextField(c, &m.release, "Version", "").ReadOnly(true)`.
-- Text fields that just work: `ui.TextField(c, &m.name, "Name", "placeholder")` binds a string of the model, and
-  `ui.TextField(c, &m.query, "Search", "")` binds a `ui.Field` when the program reads the caret or selection too
+  `ui.TextField(&m.release, "Version", "").ReadOnly(true)`.
+- Text fields that just work: `ui.TextField(&m.name, "Name", "placeholder")` binds a string of the model, and
+  `ui.TextField(&m.query, "Search", "")` binds a `ui.Field` when the program reads the caret or selection too
   (`m.query.Secure = true` for that field). Typing, caret, selection, clipboard and input methods work; the page's
   `Config` gives the platform the editor, so no `Config.TextInput` is needed for them. Read a string as `m.name`;
   read a field with `m.query.Text()` and set it with `SetText("x")`. Do not build `text.Editor`s or snapshots by hand.
   In a `Row` a field has no width of its own: give it `Grow(1)` or `Width`, or it is invisible.
-  Enter in a field: `if ui.TextField(c, &m.draft, "Message", "Type").Submitted() { m.send(); m.draft = "" }` (true only in the
+  Enter in a field: `if ui.TextField(&m.draft, "Message", "Type").Submitted() { m.send(); m.draft = "" }` (true only in the
   repaint that delivers Enter, not for a click; `OnKey` is not needed). The label (first string) is never empty.
-- Several rows: `ui.TextArea(c, &m.notes, "Notes", "").Height(120)` (Enter is a new line). Arrow keys and Page Up/Down
+- Several rows: `ui.TextArea(&m.notes, "Notes", "").Height(120)` (Enter is a new line). Arrow keys and Page Up/Down
   move by row while the platform edits it, and the page routes them; no `OnKey` is needed.
 - A field that takes more than text (a chat box that attaches copied files or a screenshot) chains
   `.OnPaste(func(text string) bool { ... })` on its TextField or TextArea: it sees every paste first, with the text the
@@ -274,18 +279,18 @@ func (m *model) page(c ui.C) {
 - Other fields: `ui.TextField(...).Icon(plus)` puts an icon before the text, `.Action(cross, "Clear")` a button at its end
   (`.ActionClicked()` reads it), `.AutoFocus()` takes the focus as it appears and `.Secure()` makes it a password field.
   A search box is a TextField with `.Icon(search)` and `.Action(cross, "Clear")`, as above.
-- A form row declared by hand is `ui.FormField(c, &m.proxyField, "Proxy").FillWidth().Children(func() { ... })`: the title
+- A form row declared by hand is `ui.FormField(&m.proxyField, "Proxy").FillWidth().Children(func() { ... })`: the title
   and exactly one control child sit in the slot `components.BeginField` uses, at the same rhythm. Keep the
   `ui.FormFieldState` in the model beside the value; it neither binds the value nor labels the control.
 - A settings form from tags: tag the struct's fields (`form:"Label"`, `choices:"options,nameFunc"`, `placeholder:"..."`)
-  and run `go tool viva form` (or `//go:generate go tool viva form`); it writes `Form(c ui.C) ui.Box`.
+  and run `go tool viva form` (or `//go:generate go tool viva form`); it writes `Form() ui.Box`.
 - Focus that lives in the model: `ui.FocusBind(ui.TextField(...), &m.focus, focusSearch)`, where `focusSearch` is a value
   of the model's own (`const focusSearch = "search"`): setting `m.focus` moves the focus, a user's focus writes back, and
-  `ui.FocusedValue(c, &m.focus)` reads the committed one. The element needs a control or a Hit, and the binding is not for a `Memo`.
+  `ui.FocusedValue(&m.focus)` reads the committed one. The element needs a control or a Hit, and the binding is not for a `Memo`.
 
 ### Custom controls, looks and components
 
-- A control of your own (terminal, editor, drawing canvas): `ui.Control(c, "Label", &m.handlers).Grow(1).Draw(m.draw)`;
+- A control of your own (terminal, editor, drawing canvas): `ui.Control("Label", &m.handlers).Grow(1).Draw(m.draw)`;
   `ui.Handlers` has Key, Pointer, Scroll and, with Role `gfx.RoleTerminal` or `gfx.RoleTextField`, Text for typing
   and input methods. Keep the Handlers and the draw function in the model; declare no identities.
   A control with several interactive parts (the stars of a rating, a graph's nodes) declares them as it draws:
@@ -293,23 +298,25 @@ func (m *model) page(c ui.C) {
   the same Handlers with the part as the event's Target (`event.Target.In(m.handlers.Parts())` gives i). A printable key
   typed while the control or a part has the focus reaches Key with its Text (Key zero), so typeahead needs no extra wiring.
 - A toolbar, or any row or column of controls that is one Tab stop with arrow keys between them:
-  `ui.Row(c).FocusGroup(ui.FocusHorizontal).Children(...)` (`FocusVertical`, `FocusBoth`); Tab reaches the member that had the
+  `ui.Row().FocusGroup(ui.FocusHorizontal).Children(...)` (`FocusVertical`, `FocusBoth`); Tab reaches the member that had the
   focus last, the arrows and Home/End move among the members (wrapping), and a text field, combobox or slider inside keeps its own.
 - A control with a look of your own: `ui.ButtonBase`, `CheckboxBase`, `SwitchBase`, `ToggleBase`, `RadioBase`, `TabBase`,
   `SliderBase`, `SelectBase` and `TextFieldBase` are the controls without their look, bound like their dressed forms; give them
   Background, Border, Radius and Draw (and Children, for the row-shaped ones). Do not copy a control to restyle it.
-- A part that rarely changes: `ui.Memo(c.KeyInt(id), *item, func() { ... })` is copied from the last
-  paint while that value compares equal: pass the row (or a comparable key of what the function
-  reads), not a counter you must remember to bump.
-- Your own component is a function of the same shape: `func Card(c ui.C, title string, body func()) ui.Box`.
-  Its own small state (whether it is open) is `ui.State[bool](c, "open")`; the application's state stays in the model.
-  A component that places its children by its own rule uses `ui.CustomLayout(c, &m.layout)` and implements `ui.Layout`
+- A part that rarely changes: `ui.Memo(func() { ... })` is copied from the last paint while no tracked value (`ui.Var`)
+  its function read changed; `ui.MemoOn(*item, func() { ... })` also compares a plain value, so pass the row (or a
+  comparable key of what the function reads), not a counter you must remember to bump. Name either with `ui.Key` before
+  it, or let it be named by its place.
+- Your own component is a function of the same shape: `func Card(title string, body func()) ui.Box`.
+  Its own small state (whether it is open) is `open := ui.State[bool]("open")`, a `*bool` its handlers write and its
+  controls bind (`ui.Switch(open, "Details")`); the application's state stays in the model.
+  A component that places its children by its own rule uses `ui.CustomLayout(&m.layout)` and implements `ui.Layout`
   (`MeasureWidth`, `PlaceWidth`, `MeasureHeight`, `PlaceHeight`); the page keeps identity, focus, hits and clipping.
-- An independent window is a page: `ui.Run` or `ui.NewPage(...).Config(base)` wires its input. A pane of a window is a keyed container in the same page, not a second `Page`; do not draw a page into a slot in application code.
+- An independent window is a page: `desktop.Run` or `desktop.Configure(ui.NewPage(...), base)` wires its input. A pane of a window is a keyed container in the same page, not a second `Page`; do not draw a page into a slot in application code.
 - A page of the system's web engine (WebKitGTK on Linux, WKWebView on macOS, WebView2 on Windows): put an
   `app.WebHost` in `Config.Web`, open the page in its `OnReady` (`host.Open(app.WebViewConfig{URL: ...})`, or `HTML`
   with a `Scheme` that serves your own resources), keep the `*app.WebView`, and in the page give it the room of a slot:
-  `ui.Slot(c).Grow(1).NativeView(m.view.ID())`. It fills the slot inside its clips and scrolls with it; menus, popovers
+  `ui.Slot().Grow(1).NativeView(m.view.ID())`. It fills the slot inside its clips and scrolls with it; menus, popovers
   and dialogs are painted above it automatically. The page talks to the app with `window.viva.postMessage(text)` /
   `viva.onmessage`, and the app with `OnMessage` and `view.PostMessage(text)`. Calls on the host and the page run on the
   window thread. `Open` fails with `app.ErrUnsupported` when the platform or the installed engine cannot host pages: show
@@ -327,7 +334,7 @@ func (m *model) page(c ui.C) {
   `d.Canvas.Hit(part, r)`; a target part needs no `Hit`.
 - Files dragged from the system land on a box declared with `.DropFiles(&m.drop)`, a `ui.FileDropState` in the
   model: `m.drop.Over()` paints the highlight while files are over it, and `m.drop.Dropped()` returns the files
-  (and their paths, empty in a browser) once. `ui.OpenFiles(c, options, done)` is the system's picker, answering
+  (and their paths, empty in a browser) once. `desktop.OpenFiles(options, done)` is the system's picker, answering
   with files that read the same way; `ui.FilePath(file)` is a file's path where there is one. For a whole upload
   area with a file list, use `ui/upload`, `ui/anchor`, `ui/comment`, `ui/imagepreview`, `ui/mentions`, `ui/tour`, `ui/overflowlist`, `ui/statistic`, `ui/inputtag`, `ui/autocomplete`, `ui/indicator`.
 - For a divider between two panes, use `ui.Splitter` (see "Keys, drag and the mouse"), not a `DragState`.
@@ -339,12 +346,12 @@ running anything; a test under `app.NewDriver` panics on them where they happen,
 
 | You wrote | What goes wrong | Write instead |
 | --- | --- | --- |
-| `for ... { ui.Button(c, "Delete") }` with no Key | a row added above moves the click to another row | `ui.Row(c.KeyInt(item.ID)).Children(func() { ui.Button(c, "Delete") })` |
-| a `ui.C` in a struct field or a global | it is valid only inside the page function | keep the `*ui.Page`, pass `c` down |
-| deleting from the list inside its loop on `Clicked` | the loop still runs over it | `c.After(func() { m.remove(id) })` |
-| `ui.Modal(c, &open, "", ...)` | panics: a dialog needs a title | give it one; it names the dialog for screen readers |
-| two rows with `c.Key("x")` in one parent | panics | key rows by something unique (an ID) |
-| a `ui.Memo` whose function reads something its value does not cover | the part shows stale content | pass the row (or a comparable key of what the function reads); `ui.MemoCheck(true)` in a test panics on it |
+| `for ... { ui.Button("Delete") }` with no Key | a row added above moves the click to another row | `ui.KeyInt(item.ID)` before `ui.Row().Children(func() { ui.Button("Delete") })` |
+| a `ui.Box` in a struct field or a global | it names a node of one paint, which the next paint reuses | keep the `*ui.Page` and a `gfx.ID`, or pass the value down as a parameter |
+| deleting from the list inside its loop on `Clicked` | the loop still runs over it | `ui.After(func() { m.remove(id) })` |
+| `ui.Modal(&open, "", ...)` | panics: a dialog needs a title | give it one; it names the dialog for screen readers |
+| two rows with `ui.Key("x")` in one parent | panics | key rows by something unique (an ID) |
+| a `ui.Memo` or `ui.MemoOn` whose function reads something neither a tracked value nor its value covers | the part shows stale content | pass the row (or a comparable key of what the function reads); `ui.MemoCheck(true)` in a test panics on it |
 
 A line, or the line above it, with `// viva:ignore unkeyed-button` (or `kept-context`, `memo-value`) silences
 one finding you have checked.
@@ -361,36 +368,34 @@ framework telling you which rule you crossed; do not work around it by moving th
 | `ui: FormField needs its FormFieldState` | Keep one `ui.FormFieldState` per field in the model and pass `&m.proxyField`, not the value. |
 | `ui: FormField takes one control child` | Wrap the controls in a `Row` or `Column`; the field has one slot. |
 | `ui: a Row, Column or Stack given Hit` | A container with `Hit` needs `Children`, a size, a background or a border, or it is empty. |
-| `ui: two siblings have the key` | Key each row by its item (`c.KeyInt(item.ID)`), not by a constant. |
+| `ui: two siblings have the key` | Key each row by its item (`ui.KeyInt(item.ID)`), not by a constant. |
 | `ui: an element was declared after the page was laid out` | Declare elements in the page function, not in a `Draw` callback or after `End`. |
-| `ui: Effect in a Memo` | Declare the `ui.Effect` outside the `Memo`; a copied part is not declared. |
 | `ui: FocusBind needs an element with an identity` | Give the element a `Control`, a `Hit` or a key before `FocusBind`. |
 | `ui: AutoFocus needs an element with an identity` | The same: a control, or a container after `Hit`. |
 | `ui: Tooltip needs an element with an identity` | The same: a control, or a container after `Hit`. |
 | `cannot use n (variable of type int) as float32` | Every length is a `float32`: `Width(float32(n))`, `Pad(float32(n))`, `Gap(float32(n))`. |
 | `undefined: FocusSearch` / `RoleTerminal` | Define your own focus value (`const focusSearch = "search"`); roles are `gfx.RoleTerminal`, `gfx.RoleTextField`. |
-| `cannot use c (variable of type ui.C) as gfx.Color` | `Ring` takes a color: `Ring(3, theme.Ring)`, not `Ring(3, c)`. |
 | a text field in a `Row` is invisible | A field has no preferred width: give it `Grow(1)` or `Width(...)`. |
-| `undefined: ui.Box` as a constructor | There is no `Box` constructor; a control call returns one: `b := ui.Button(c, "Filter")`. |
+| `undefined: ui.Box` as a constructor | There is no `Box` constructor; a control call returns one: `b := ui.Button("Filter")`. |
 
 ## Laying a page out (package github.com/vivaui/viva/ui)
 
 Describe the page; do not compute coordinates.
 
 ```go
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(24).Gap(12).Children(func() {
-		ui.Text(c, "Title").FontSize(20).Bold()
-		ui.Paragraph(c, description, 3).Muted()          // wraps; at most 3 lines
-		ui.Row(c).Gap(8).Items(ui.Center).Children(func() {
-			ui.Text(c, "Notify me")
-			ui.Spacer(c)                               // pushes what follows to the far edge
-			ui.Switch(c, &m.notify, "").Small()
+func (m *model) page() {
+	ui.Column().Fill().Pad(24).Gap(12).Children(func() {
+		ui.Text("Title").FontSize(20).Bold()
+		ui.Paragraph(description, 3).Muted()          // wraps; at most 3 lines
+		ui.Row().Gap(8).Items(ui.Center).Children(func() {
+			ui.Text("Notify me")
+			ui.Spacer()                               // pushes what follows to the far edge
+			ui.Switch(&m.notify, "").Small()
 		})
-		ui.Scroll(c).Grow(1).Gap(4).Children(func() { /* long content */ })
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			ui.Button(c, "Cancel").Outline()
-			if ui.Button(c, "Save").Clicked() { m.save() }
+		ui.Scroll().Grow(1).Gap(4).Children(func() { /* long content */ })
+		ui.Row().Gap(8).Justify(ui.End).Children(func() {
+			ui.Button("Cancel").Outline()
+			if ui.Button("Save").Clicked() { m.save() }
 		})
 	})
 }
@@ -398,8 +403,8 @@ func (m *model) page(c ui.C) {
 
 ### Page, containers and space
 
-- The window's `*ui.Page` is made by `ui.Run` or `ui.NewPage` and lives with the
-  window; the page function only declares with `c`. A `ui.C` and the `Box`es of one
+- The window's `*ui.Page` is made by `desktop.Run` or `ui.NewPage` and lives with the
+  window; the page function only declares. The `Box`es of one
   paint are valid only while that paint runs.
 - Containers: `Row` (left to right), `Column` (top to bottom), `Stack` (on top of each
   other), `Grid(minCell)` (as many equal columns as fit), `Flow` (a row that wraps onto
@@ -425,7 +430,7 @@ func (m *model) page(c ui.C) {
 ### Look, effects and states
 
 - Look: `Background`, `Radius`, `Border(width, color)`, `Shadow(gfx.ShadowMD)` (a drop shadow under the fill; `ShadowXS` to `ShadowLG`), `Clip`. A circle (an avatar, a dot) is a
-  square box with `Radius(size/2)` and `Center()`: `ui.Row(c).Size(32, 32).Radius(16).Background(theme.Primary).Center().Children(func() { ui.Text(c, "AB") })`.
+  square box with `Radius(size/2)` and `Center()`: `ui.Row().Size(32, 32).Radius(16).Background(theme.Primary).Center().Children(func() { ui.Text("AB") })`.
 - Effects, all typed and checked by the compiler (there is no class string): `Ring(3, theme.Ring)` draws a line around the
   outside without taking room (a focus ring); `Opacity(0.5)` fades the element and everything in it (it is still laid out
   and clickable); `Gradient(ui.ToBottomRight, from, to)` and `GradientStops(angle, gfx.Stop(0, a), gfx.Stop(1, b), ...)`
@@ -437,10 +442,10 @@ func (m *model) page(c ui.C) {
   `Color`, `Ring`, `Shadow` and `Opacity`; looks combine field by field (Focus, then Hover, then Pressed win).
   `Transition()` fades between them over the theme's motion and schedules nothing while at rest. `StateFrom(row)` makes a
   child follow its row's state: a pencil that shows on hover is
-  `ui.Icon(c, edit).Opacity(0).StateFrom(row).Hover(ui.Look{}.Opacity(1))`. The row's state takes in what it holds (the
+  `ui.Icon(edit).Opacity(0).StateFrom(row).Hover(ui.Look{}.Opacity(1))`. The row's state takes in what it holds (the
   pencil stays while the pointer is on it); `row.StateWithin()` gives that state to a declaration.
 - Finished, themed examples to copy (settings row, list row with a hover action, avatar, badge, stat card, gradient hero, icon button, empty state): <https://github.com/vivaui/viva/tree/main/examples/recipes>, with guidance in <https://github.com/vivaui/viva/blob/main/docs/skills/building-with-viva/recipes.md>.
-- Icons move inside their box, not the box: `ui.Icon(c, glyph).IconTransform(gfx.IconTransform{Rotate: radians, Scale: 0.9, Offset: gfx.Point{X: 2, Y: 0}})`
+- Icons move inside their box, not the box: `ui.Icon(glyph).IconTransform(gfx.IconTransform{Rotate: radians, Scale: 0.9, Offset: gfx.Point{X: 2, Y: 0}})`
   turns and scales the glyph about the center of its box and moves it after that, while the row keeps its place, its
   size and its hit region. The zero `gfx.IconTransform` is the still icon, and a paint that passes one costs nothing.
 - A glyph's parts move on their own: `glyph.Contours()` splits the glyph into one icon per contour, and
@@ -449,17 +454,17 @@ func (m *model) page(c ui.C) {
   them; pin the contours you address with a test that paints the part and checks where it lands. Filled `Layers` are
   not contours: they paint once, unchanged, while parts move.
 - A hover gesture has a small caller-owned driver: keep a `components.IconHover` and declare
-  `id := ui.ID(c); ui.Icon(c, glyph).Hit(id, "Action").BindIconHover(ui.BindIconHover(&m.hover, id))`. It waits for the pointer
+  `id := ui.ID(); ui.Icon(glyph).Hit(id, "Action").BindIconHover(ui.BindIconHover(&m.hover, id))`. It waits for the pointer
   to rest, plays once, and finishes even if the pointer leaves; `IconHover.Progress` exposes the linear progress
   when a glyph needs its own motion. `BindIconHover` only moves the glyph inside its box.
-- Window: in a `WindowCustomTitlebar` window nothing moves the window unless you say where: `ui.Row(c).Height(36).MovesWindow().Children(...)` on the top bar
+- Window: in a `WindowCustomTitlebar` window nothing moves the window unless you say where: `ui.Row().Height(36).MovesWindow().Children(...)` on the top bar
   (controls inside it still take their own clicks; a menu or dialog open over it is dismissed by a click there and the window moves once the pointer drags).
 
 ### Text and icons
 
 - Text: `FontSize`, `Weight`, `Bold`, `Italic`, `Strike`, `Color`, `Highlight`, `Muted`, `Mono`, `MonoFace`, `TextCenter`, `TextEnd`, `TextDirection`, `LineHeight`;
   `Ellipsis()` keeps a Text to one line and ends it with … when it does not fit; `MaxLines(n)` lets a Text
-  break into at most n lines (the last ends with …), `ui.Wrap(c, text)` into as many as the width needs. A
+  break into at most n lines (the last ends with …), `ui.Wrap(text)` into as many as the width needs. A
   paragraph its container does not stretch asks for its widest line, so a long URL or path runs out over the
   container; `OverflowWrap(ui.OverflowWrapAnywhere)` makes it ask for the room it has instead and break that
   word between whole characters. Lines break where Unicode (UAX #14) allows: at spaces, after hyphens and
@@ -480,19 +485,19 @@ func (m *model) page(c ui.C) {
 ### Buttons and controls
 
 - Buttons (the plain one is the primary; there is no `Primary()`): `Secondary`, `Outline`, `Ghost`, `Link`, `Destructive`, `DestructiveOutline`, or `Variant(v)` for one chosen at run time (the last variant set wins; they do not combine),
-  `XSmall`, `Small`, `Large`, `IconOnly`, `Disabled(cond bool)` (so `ui.Button(c, "-").Disabled(m.n <= 0)`, no `if`).
-- A control call returns a `ui.Box` (there is no `ui.Box` constructor); keep it when you need it later: `filter := ui.Button(c, "Filter")`.
+  `XSmall`, `Small`, `Large`, `IconOnly`, `Disabled(cond bool)` (so `ui.Button("-").Disabled(m.n <= 0)`, no `if`).
+- A control call returns a `ui.Box` (there is no `ui.Box` constructor); keep it when you need it later: `filter := ui.Button("Filter")`.
   A bound Checkbox, Switch, Choice or Tabs writes its value where it is declared, so a click you do not read still changes it;
-  read `.Changed()` for work that follows the change: `if ui.Switch(c, &m.auto, "Auto-scroll").Changed() { m.persist() }`.
+  read `.Changed()` for work that follows the change: `if ui.Switch(&m.auto, "Auto-scroll").Changed() { m.persist() }`.
   `Label` is the name a screen reader or a test finds the control by, so give one to every control that has no text of
   its own, and put the visible caption in a `ui.Text` beside it. A header row of named controls is a `Row` of `Button`s
   (`.Ghost()`) or `Hit` boxes; each is found by its label.
 - Controls with your own look: every control with the theme's look has a Base, the same control without one, and the look is then
-  the element's own. `ui.ButtonBase(c, "name")` (give it `Children`), `ui.TextFieldBase(c, &m.cell, "Cell", "")` for a
-  single-line field without a look, and `ui.TextArea` for the multi-row field, `ui.CheckboxBase(c, &m.on, "name")`, `ui.SwitchBase` and `ui.ToggleBase(c, &m.bold, "Bold")` the
-  two-state controls, `ui.SliderBase(c, &m.volume)` a slider whose thumb you draw where `state.Fraction()` says, and
-  `ui.TabBase(c, &m.tab, tab, label)`, `ui.RadioBase(c, &m.mode, option, label)` and `ui.SelectBase(c, &m.size, sizes, nil)` the items of
-  composites. A select with your own look: `sel := ui.SelectBase(c, &m.size, sizes, nil)`, draw the trigger in its `Draw`, and
+  the element's own. `ui.ButtonBase("name")` (give it `Children`), `ui.TextFieldBase(&m.cell, "Cell", "")` for a
+  single-line field without a look, and `ui.TextArea` for the multi-row field, `ui.CheckboxBase(&m.on, "name")`, `ui.SwitchBase` and `ui.ToggleBase(&m.bold, "Bold")` the
+  two-state controls, `ui.SliderBase(&m.volume)` a slider whose thumb you draw where `state.Fraction()` says, and
+  `ui.TabBase(&m.tab, tab, label)`, `ui.RadioBase(&m.mode, option, label)` and `ui.SelectBase(&m.size, sizes, nil)` the items of
+  composites. A select with your own look: `sel := ui.SelectBase(&m.size, sizes, nil)`, draw the trigger in its `Draw`, and
   when `list, ok := sel.Popup()` draw the open list too (`sel.Part(i)` is option i's rectangle); its state, `Picked`, popup, focus
   scope, Escape and type-ahead are the select's.
   Dress any element with the calls it takes (`Pad`, `Border`, `Radius`, `Background`, `Shadow`, `Hover`, `Focus`; on a text field also
@@ -502,21 +507,21 @@ func (m *model) page(c ui.C) {
   `Focused`, `FocusVisible`, `Disabled`, `Checked`; `Box.State()` is the same while declaring), `d.Label` and `d.Fade(color)` are yours.
   A Draw callback only paints and may run more than once a paint. The theme's look is a pure function you can start from:
   `components.TextEntryRecipe`, `CheckboxRecipe`, `SwitchRecipe`, `ButtonRecipe`. `ui.TextField` and `ui.TextArea` take `Radius`,
-  `Border`, `Background`, `Shadow` and `Pad` too: what you set replaces the recipe's, the rest stays, so `ui.TextField(c, &m.x, "X", "").Radius(0)` is a square shadcn field.
-- Interactive rows and cards: `ui.Row(c).Pad(8).Hit(ui.ID(c), name).Children(func() { ui.Text(c, name) }).Clicked()`.
-  `ui.ID(c)` names the next element of the page (a `Hit` box, a `Control`, a recipe); a `c.Key`/`c.KeyInt` before it names
-  a row, and `c.Part("word")` names a part of a component. `HitWith(id, label, gfx.HitOptions)` adds `Cursor`
+  `Border`, `Background`, `Shadow` and `Pad` too: what you set replaces the recipe's, the rest stays, so `ui.TextField(&m.x, "X", "").Radius(0)` is a square shadcn field.
+- Interactive rows and cards: `ui.Row().Pad(8).Hit(ui.ID(), name).Children(func() { ui.Text(name) }).Clicked()`.
+  `ui.ID()` names the next element of the page (a `Hit` box, a `Control`, a recipe); a `ui.Key`/`ui.KeyInt` before it names
+  a row, and `ui.Part("word")` names a part of a component. `HitWith(id, label, gfx.HitOptions)` adds `Cursor`
   (`gfx.PointerCursorResizeHorizontal`, `gfx.PointerCursorHand`, ...), `Selected`, `Disabled` and `Role`. `Hit` only makes a
   pointer target and an accessibility name; it paints nothing, so a container with `Hit` and no `Children` (and no size or
   background) panics at the first paint. A part of a row a component owns, such as a Tree row's name that carries the
-  row's `ContextMenu`, is `ui.Text(c, name).LabelFor(m.tree.RowID(i))`: a label of the row, which a click, the hover
+  row's `ContextMenu`, is `ui.Text(name).LabelFor(m.tree.RowID(i))`: a label of the row, which a click, the hover
   and a right click reach as the row, where a `Hit` would be a control of its own that takes the row's clicks.
-- A segmented choice among labels: `if ui.Choice(c, &m.theme, themes, nil).Changed() { m.saveTheme() }`; the choice writes
+- A segmented choice among labels: `if ui.Choice(&m.theme, themes, nil).Changed() { m.saveTheme() }`; the choice writes
   the option itself, so `m.theme` is the selected value (`Theme.String` names options that are not strings).
   `ChosenIndex()` reports the option index a click chose on a `ui.Choice` strip (the call the bound form uses itself), for
-  a caller that needs the index. `ui.Tabs(c, &m.tab, tabs, nil)` is a tab strip with the same write; declare the active
+  a caller that needs the index. `ui.Tabs(&m.tab, tabs, nil)` is a tab strip with the same write; declare the active
   tab's content after it, for the value it wrote, and `TabClicked()` reports the tab index a click chose when you need the
-  index rather than the value. `ui.Divider(c)` has no vertical mode: put it in a `Row` to divide horizontally
+  index rather than the value. `ui.Divider()` has no vertical mode: put it in a `Row` to divide horizontally
   (`Box.Vertical()` is for tabs, not a Divider).
 
 ### Tables
@@ -530,7 +535,7 @@ func (m *model) page(c ui.C) {
       {Title: "Name", Width: 160, Sortable: true},
       {Title: "Age", Sortable: true}, // no width: the last column takes the rest
   }
-  t := ui.Table(c, &m.table, ui.TableSpec{Source: &m.data, Striped: true, Columns: columns})
+  t := ui.Table(&m.table, ui.TableSpec{Source: &m.data, Striped: true, Columns: columns})
   if i, ok := t.RowClicked(); ok { m.table.Select(i) }       // Selected() is the row or -1, ClearSort() unsorts
   if col, ok := t.HeaderClicked(); ok { m.table.SortBy(col); m.sortData() } // Sort() returns (column, descending, ok)
   ```
@@ -544,20 +549,20 @@ func (m *model) page(c ui.C) {
   `ScrollbarGutter` keeps a strip beside the columns for it. An application painting its own vertical bar sets
   `HideHoverScrollbars: true` to omit the anonymous vertical hover thumb only; the horizontal overlay, gutter, wheel,
   and an explicitly identified draggable `Scrollbar` are unchanged. The page gives the wheel to a self-scrolling table under the pointer; give the `app.Config` passed to
-  `ui.Configure` `OnKey: m.table.Key` for Up/Down/Page/Home/End selection (a host that routes its own scroll gives
+  `desktop.Configure` `OnKey: m.table.Key` for Up/Down/Page/Home/End selection (a host that routes its own scroll gives
   `m.table.Wheel` the wheel).
 
 ### Tabs and select
 
-- Tabs: `if ui.Tabs(c, &m.tab, tabs, nil).Line().Changed() { ... }`, then declare the active tab's content under it with an
+- Tabs: `if ui.Tabs(&m.tab, tabs, nil).Line().Changed() { ... }`, then declare the active tab's content under it with an
   ordinary `switch m.tab`. `Line()` is the underlined variant (it draws 5 px under the strip), `Vertical()` stacks the tabs,
   and `TabIcons(func(i int) gfx.Icon)` puts an icon before each label without a second constructor. A strip too narrow for
   its labels adds `TabIconOnly()`: it paints the icons alone and keeps each label as the tab's accessible name and hint.
   `Choice`, `Tabs` and `Select` write the value in the declaration, so disable them with an `if`, not a chained
-  `.Disabled`: `if !m.locked { if ui.Tabs(c, &m.tab, tabs, nil).Changed() { ... } }`. `Tabs` and `Select` also honor a
+  `.Disabled`: `if !m.locked { if ui.Tabs(&m.tab, tabs, nil).Changed() { ... } }`. `Tabs` and `Select` also honor a
   chained `.Disabled` for input; `Choice` ignores it, so never rely on it there.
 - A drop-down select: keep the value in the model; whether the list is open is the Select's own state:
-  `if ui.Select(c, &m.size, sizes, nil).Placeholder("Size").Changed() { m.load(m.size) }`. The list is placed under the
+  `if ui.Select(&m.size, sizes, nil).Placeholder("Size").Changed() { m.load(m.size) }`. The list is placed under the
   trigger (above it when there is no room), painted over everything, and scrolls when it is taller than the window; the page
   routes the wheel to it while it is open. `.ListMaxWidth(px)` and `.ListMaxHeight(px)` cap the open list: its width
   never grows past the cap (nor shrinks below the trigger), and its height counts the padding and the scroll arrows, so
@@ -569,7 +574,7 @@ func (m *model) page(c ui.C) {
 - A page of the system's web engine inside the window (WebKitGTK on Linux, WKWebView on macOS, WebView2 on Windows):
   put an `app.WebHost` in `Config.Web`, open the page in its `OnReady` (`host.Open(app.WebViewConfig{URL: ...})`, or `HTML`
   with a `Scheme` that serves your own resources), keep the `*app.WebView`, and in the page give it the room of a slot:
-  `ui.Slot(c).Grow(1).NativeView(m.view.ID())`. It fills the slot inside its clips and scrolls with it; menus, popovers
+  `ui.Slot().Grow(1).NativeView(m.view.ID())`. It fills the slot inside its clips and scrolls with it; menus, popovers
   and dialogs are painted above it automatically. The page talks to the app with `window.viva.postMessage(text)` /
   `viva.onmessage`, and the app with `OnMessage` and `view.PostMessage(text)`. Calls on the host and the page run on the
   window thread. `Open` fails with `app.ErrUnsupported` when the platform or the installed engine cannot host pages: show
@@ -580,18 +585,18 @@ func (m *model) page(c ui.C) {
   (`Bottom`, `Left`; a negative edge reaches outside), `.Inset(0)` for all four, with `Width/Height/Size` or both
   edges of an axis to stretch between them. It takes no room, does not move its siblings, is painted and clicked
   above them, and edges do nothing without `.Absolute()`. A badge on an avatar, a close button on a card, an overlay
-  (`ui.Stack(c).Children(...)` holding it), a toast stack at the bottom right of the page
-  (`ui.Column(c).Absolute().Right(16).Bottom(16).Gap(8)`).
-- Your own painting inside a laid-out page: `ui.Slot(c)` reserves a rectangle, and `Box.Rect()` says where it ended up
+  (`ui.Stack().Children(...)` holding it), a toast stack at the bottom right of the page
+  (`ui.Column().Absolute().Right(16).Bottom(16).Gap(8)`).
+- Your own painting inside a laid-out page: `ui.Slot()` reserves a rectangle, and `Box.Rect()` says where it ended up
   once the page is laid out. Paint it in a `Draw` callback (`Box.Draw(func(d *ui.DrawContext) { ... })`), which is given
   the element's `Rect` in its place, or use the rectangle in the same event pass after the page function returns; do not
-  keep the `Box` for a later paint. `c.Canvas()` is the canvas for measuring or reading pointer and focus state, and
-  `c.Bounds()` is the rectangle the whole page was laid out in, known before the page returns.
+  keep the `Box` for a later paint. `ui.Canvas()` is the canvas for measuring or reading pointer and focus state, and
+  `ui.PageBounds()` is the rectangle the whole page was laid out in, known before the page returns.
 
 ### Sliders and scrolling
 
 - A slider (volume, zoom, a threshold): a `ui.SliderState` in the model holds the number in `Value` (set it before the first paint), and
-  `if ui.Slider(c, &m.volume).Range(0, 1).Step(0.05).Label("Volume").Changed() { m.player.SetVolume(m.volume.Value) }` draws it
+  `if ui.Slider(&m.volume).Range(0, 1).Step(0.05).Label("Volume").Changed() { m.player.SetVolume(m.volume.Value) }` draws it
   (`Range` defaults to 0..100, `Step` is optional, `Vertical()` makes it tall, `Disabled(cond)` dims it, 16 high and as wide as its column
   or 160 in a row unless given a `Width`). A drag, a click on the track and the arrow keys all keep `Value` inside the range; the page
   routes the focused slider's keys, so no `Config.OnKey` is needed. `Changed()` is true in the one paint that delivers a user's change,
@@ -604,12 +609,12 @@ func (m *model) page(c ui.C) {
 
 ## Component authoring (page functions)
 
-A component is a function of the page, declared where it is used: `func Card(c ui.C, title string, body func()) ui.Box`.
-It composes the same `ui` elements as the application, keeps its own small state with `ui.State[T](c, "open")`, and never
-declares a `gfx.Tree`, opens a window or holds a `C` past the paint. A hit or a test names it with `ui.ID(c)` (the next
-element's identity) or `c.Part("word")` when the name must be stable.
+A component is a function of the page, declared where it is used: `func Card(title string, body func()) ui.Box`.
+It composes the same `ui` elements as the application, keeps its own small state with `ui.State[T]("open")`, and never
+declares a `gfx.Tree`, opens a window or holds a `Box` past the paint. A hit or a test names it with `ui.ID()` (the next
+element's identity) or `ui.Part("word")` when the name must be stable.
 
-- A component from `github.com/vivaui/viva/components` with no `ui` wrapper is painted in a slot: declare `ui.Slot(c)` and
+- A component from `github.com/vivaui/viva/components` with no `ui` wrapper is painted in a slot: declare `ui.Slot()` and
   paint the component's `Paint...` function in the slot's `Draw` callback (`components.PaintInput(d.Canvas, *d.Theme, d.Rect, snapshot)`).
   For a control whose input the page must route, declare its `ui` element or its Base (`ui.ButtonBase`, `ui.TextFieldBase`, ...).
   Do not copy a control to restyle it.
@@ -626,17 +631,17 @@ asks for a repaint, `Handled: true` stops the default handling; it is a struct, 
 `Config.OnPointer func(gfx.PointerEvent) gfx.EventResult` receives pointer input the page does not model: `e.Kind` is
 `gfx.PointerDown`, `PointerMove`, `PointerUp` or `PointerExit`, `e.X`/`e.Y` are window pixels, `e.Target` is the identity
 pressed (it stays the pressed one while a drag runs). Two panes with a draggable divider need none of it: keep a
-`ui.SplitterState` in the model, give the first pane its `Pos` and declare `ui.Splitter(c, &m.split)` between them (the
+`ui.SplitterState` in the model, give the first pane its `Pos` and declare `ui.Splitter(&m.split)` between them (the
 pointer is captured, the resize cursor shows, `Mins` and `Maxs` bound both panes, and the page routes the focused
 divider's arrow keys (or give `SplitterState.Key` to the config's `OnKey`); a width the user chose comes back after a
 window that was too narrow for it grows, and `m.split.Dragging()` says a drag is running):
 
 ```go
 m.split = ui.SplitterState{Pos: 240} // once, in newModel
-ui.Row(c).Fill().Children(func() {
-	ui.Column(c).Width(m.split.Pos).Children(func() { /* left pane */ })
-	ui.Splitter(c, &m.split).Mins(120, 200)
-	ui.Column(c).Grow(1).Children(func() { /* right pane */ })
+ui.Row().Fill().Children(func() {
+	ui.Column().Width(m.split.Pos).Children(func() { /* left pane */ })
+	ui.Splitter(&m.split).Mins(120, 200)
+	ui.Column().Grow(1).Children(func() { /* right pane */ })
 })
 ```
 
@@ -647,25 +652,25 @@ pointer keeps the eight-pixel strip around it.
 ## Animation and time
 
 Nothing runs by itself. A paint that must be followed by another (a progress bar, a spinner) calls
-`c.Canvas().RequestFrame()` (or `RequestFrameIn(d)`) and keeps asking while it is still moving; when it stops asking the
-window goes idle again. `c.Canvas().Now()` is the animation clock (a `time.Duration`): store `began := c.Canvas().Now()`
+`ui.Canvas().RequestFrame()` (or `RequestFrameIn(d)`) and keeps asking while it is still moving; when it stops asking the
+window goes idle again. `ui.Canvas().Now()` is the animation clock (a `time.Duration`): store `began := ui.Canvas().Now()`
 when the thing starts and derive the state from the difference in the page function, never from a ticker or goroutine.
-`c.Canvas().Animate(id, slot, target, gfx.DefaultMotion())` eases a value toward a target for you (hover fades, sliding
+`ui.Canvas().Animate(id, slot, target, gfx.DefaultMotion())` eases a value toward a target for you (hover fades, sliding
 indicators). Ask it for `gfx.EaseLinear` and it becomes a clock for a motion with keyframes of your own, each segment
 eased by `gfx.CubicBezier(x1, y1, x2, y2)` (the CSS curve): a press that turns an icon and settles it back is one click,
 one slot and one map of stop times.
 
 ```go
-canvas := c.Canvas()
+canvas := ui.Canvas()
 if m.running {
 	fraction = min(float32(canvas.Now()-m.began)/float32(3*time.Second), 1)
 	if fraction < 1 { canvas.RequestFrame() } else { m.running, m.done = false, true }
 }
-ui.Column(c).Fill().Pad(24).Gap(12).Children(func() {
-	if ui.Button(c, "Start").Clicked() { m.running, m.began = true, canvas.Now(); canvas.RequestFrame() }
-	ui.Row(c).Gap(12).Items(ui.Center).Children(func() {
-		ui.Progress(c, fraction).Grow(1).Height(8)   // ui.Progress(c, 0).Indeterminate() when the length is unknown
-		if m.running { ui.Spinner(c) }               // turns by itself; asks for frames only while on screen
+ui.Column().Fill().Pad(24).Gap(12).Children(func() {
+	if ui.Button("Start").Clicked() { m.running, m.began = true, canvas.Now(); canvas.RequestFrame() }
+	ui.Row().Gap(12).Items(ui.Center).Children(func() {
+		ui.Progress(fraction).Grow(1).Height(8)   // ui.Progress(0).Indeterminate() when the length is unknown
+		if m.running { ui.Spinner() }               // turns by itself; asks for frames only while on screen
 	})
 })
 ```
@@ -676,11 +681,11 @@ ui.Column(c).Fill().Pad(24).Gap(12).Children(func() {
 
 `app.RunCanvas` runs one window. For more, `app.RunApplication(func(a *app.Application) error {...})` calls its
 function once on the event-loop thread; open windows there or from a click, each with its own page, config and canvas.
-Make every window a `ui.Page` and open it with `w, err := ui.OpenWindow(a, config, ui.PageConfig{View: m.inspector})`:
-it makes the page and the canvas, and a page reaches its application with `ui.Application(c)`, so a click opens another
+Make every window a `ui.Page` and open it with `w, err := desktop.OpenWindow(a, config, ui.PageConfig{View: m.inspector})`:
+it makes the page and the canvas, and a page reaches its application with `desktop.Application()`, so a click opens another
 window without the model keeping `a`. `w.Close()` closes one (and `w.Closed()` says whether it is gone; it is true for a
 nil window); `a.Quit()` ends everything. Keep `newConfig(m)` for the main window so tests still drive it
-(`a.OpenWindow(config, new(gfx.Canvas))`); every other window is a `ui.OpenWindow`. To repaint another window after the shared model changed, give it an `app.Invalidator` (`config.Invalidator =
+(`a.OpenWindow(config, new(gfx.Canvas))`); every other window is a `desktop.OpenWindow`. To repaint another window after the shared model changed, give it an `app.Invalidator` (`config.Invalidator =
 inv`, declared as `&app.Invalidator{}`, the zero value works) and call `inv.Invalidate()`; `Configure` makes one when
 neither the page nor the base config has it.
 
@@ -690,12 +695,12 @@ err := app.RunApplication(func(a *app.Application) error {
 	var inspector *app.Window
 	m.openInspector = func() { // set before the window opens; called from a click on the event-loop thread
 		if inspector.Closed() {
-			// func (m *model) inspector(c ui.C)
-			inspector, _ = ui.OpenWindow(a, app.Config{Title: "Inspector", Width: 420, Height: 320}, ui.PageConfig{View: m.inspector})
+			// func (m *model) inspector()
+			inspector, _ = desktop.OpenWindow(a, app.Config{Title: "Inspector", Width: 420, Height: 320}, ui.PageConfig{View: m.inspector})
 		}
 	}
 	m.closeInspector = func() { inspector.Close() }
-	config := newConfig(m) // ui.NewPage(ui.PageConfig{View: m.page}).Config(...)
+	config := newConfig(m) // desktop.Configure(ui.NewPage(ui.PageConfig{View: m.page}), ...)
 	config.OnClosed = a.Quit // closing the main window ends the program
 	_, err := a.OpenWindow(config, new(gfx.Canvas))
 	return err
@@ -712,7 +717,7 @@ A `gfx.Color` is `{Red, Green, Blue, Alpha float32}` with each in 0..1 (so `gfx.
 it has `Mix(other, t)`, `Over(backdrop)` and `WithAlpha(a)`, and no `R` or `A`. To write a color of your own, `gfx.RGB24(0x0a84ff)`
 (an integer constant, no string to parse), `gfx.RGB(10, 132, 255)` or `gfx.RGBA(10, 132, 255, 0.5)`; take theme colors where you can. A dark window is `gfx.DarkTheme()` in place
 of `gfx.LightTheme()`: keep the theme in the model (`m.theme`) and give it to the page with
-`ui.NewPage(ui.PageConfig{View: m.page, Theme: &m.theme})`; the page reads it through `c.Theme()`, and a change to the
+`ui.NewPage(ui.PageConfig{View: m.page, Theme: &m.theme})`; the page reads it through `ui.PageTheme()`, and a change to the
 value is the next paint's theme. `PageConfig.Background` fills the window with a color other than the theme's
 `Background`.
 `theme.Metrics` has `ControlHeight`, `RadiusControl`, `RadiusSurface`, `FontSizeS`, `FontSizeM`, `FontSizeL`,
@@ -727,10 +732,10 @@ package costs nothing until you call one. To change a component beyond its optio
 into your project with `viva add <name>` (`viva list` shows every name; what it calls into is
 copied with it). They take a
 `gfx.Theme` (`gfx.LightTheme()`, `gfx.DarkTheme()`) and a rectangle. In a page, put one in a
-`ui.Slot(c)` and paint it from the slot's `Draw` callback, where `d.Rect` is the slot's rectangle.
+`ui.Slot()` and paint it from the slot's `Draw` callback, where `d.Rect` is the slot's rectangle.
 
-Painting your own thing in a slot: `ui.Slot(c).Grow(1).Draw(func(d *ui.DrawContext) { ... })`, with `d.Canvas.Fill(rect, color)`, `Rounded(rect, radius, color)`, `Border`, `RoundedBorder`, `Elevate(rect, radius, gfx.ShadowMD)` (a drop shadow: call it before the surface),
-`DrawPath` and `d.Canvas.Label(text, rect, gfx.TextStyle{Size: 14, Color: c})` (`LabelCenter` is the same, centered) are all of
+Painting your own thing in a slot: `ui.Slot().Grow(1).Draw(func(d *ui.DrawContext) { ... })`, with `d.Canvas.Fill(rect, color)`, `Rounded(rect, radius, color)`, `Border`, `RoundedBorder`, `Elevate(rect, radius, gfx.ShadowMD)` (a drop shadow: call it before the surface),
+`DrawPath` and `d.Canvas.Label(text, rect, gfx.TextStyle{Size: 14, Color: color})` (`LabelCenter` is the same, centered) are all of
 it; there is no arc, circle or line call (a circle is a `Rounded` square, or a `Box` with `Radius`). `d.Fade(color)` applies the
 element's opacity to a color you supply, and `d.DashedBorder(rect, radius, 1, d.Fade(color))` paints a dashed frame the
 element fades with.
@@ -744,23 +749,25 @@ request for the selected host — is a `ui.Effect`, not a goroutine of your own:
 ```go
 var load = ui.NewEffect[dirListing, string](func(ctx context.Context) (dirListing, error) { ... })
 
-func (m *model) page(c ui.C) {
-	ui.Effect(c, m.load, m.dir) // the key: a new directory cancels the old run
+func (m *model) page() {
+	ui.Effect(m.load, m.dir) // the key: a new directory cancels the old run
 	if listing, err, ok := m.load.Take(); ok {
 		m.apply(listing, err)
 	}
 }
 ```
 
-The run gets a context, must return when it is done, and must not touch a `C`, `Box` or `Page`.
+The run gets a context, must return when it is done, and must not touch a `Box` or `Page`.
 The same key does not start again; a new key cancels the old run and starts the new one at once, so a
 run that is slow to return can overlap it. `.Sequential()` on the state waits for the old run to
 return before starting the next, and only the latest key declared while it waits runs.
 `ui.NewEffectKeyed` passes the key a run started for to the run function. A paint that stops declaring
 it cancels it; closing the window cancels all of them. `Take` reads the result once, on the window's
 thread, after the effect is declared, and the page wakes itself when the result lands. One state per
-page, and not inside a Memo. A page you draw into a window of your own takes that window's
-`PageConfig.Invalidator` and calls `page.Close()` when it goes away.
+page. A `Memo` keeps an Effect declared in it while it copies the part, so a key that changes with a
+value that stays equal starts no new run; `ui.MemoCheck(true)` in a test panics on that. A page you draw
+into a window of your own takes that window's `PageConfig.Invalidator` and calls `page.Close()` when it
+goes away.
 
 A goroutine of your own, for something with no page key (a long-lived watcher), stores its result
 under a lock and calls `invalidator.Invalidate()` (`Config.Invalidator`); `Config.OnWake` copies
@@ -768,7 +775,7 @@ the result into the model on the window's thread before the repaint.
 
 ## Testing
 
-`app.NewDriver(ui.Configure(page, config()), nil)` runs the real application with no window
+`app.NewDriver(desktop.Configure(page, config()), nil)` runs the real application with no window
 (`ui.NewPage(ui.PageConfig{View: m.page})` makes the page):
 `driver.Click(x, y)`, `Type`, `Key`, `Move`, `Scroll`, `Resize`, then `driver.Snapshot()` for the
 labels, hits and rectangles painted. main_test.go clicks a control by its name and reads

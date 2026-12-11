@@ -8,7 +8,7 @@
 //	editor := &codeeditor.Editor{}
 //	editor.Snapshot.Value = source
 //	...
-//	codeeditor.View(c, "Source", editor).Fill()
+//	codeeditor.View("Source", editor).Fill()
 //
 // The text, undo history and selection stay in the application's text.Editor;
 // Snapshot is the presentation of them. Update Snapshot outside the paint. The
@@ -18,7 +18,7 @@
 // The input callbacks are the application's: Key handles editing commands and
 // movements, Pointer handles what the component's scrollbars did not take, and
 // Text supplies the platform's text service with the application's editor.
-// Each may be nil. Declare a View on its own, not inside a ui.Memo.
+// Each may be nil.
 package codeeditor
 
 import (
@@ -78,17 +78,17 @@ type Editor struct {
 	wired    bool
 }
 
-// View declares the editor at c. Give it a size; it is a ui.Control with a
-// text-field role, painted through the component. The component paints in a box
-// at least 64 pixels tall, so give it a height a code editor can use. The
+// View declares the editor. Give it a size; it is a ui.Control with a
+// text-field role, painted through the component. The component paints in a
+// box at least 64 pixels tall, so give it a height a code editor can use. The
 // control's identity and labels are the wrapper's, so the snapshot's ID and
 // Label are ignored.
-func View(c ui.C, label string, editor *Editor) ui.Box {
+func View(label string, editor *Editor) ui.Box {
 	if editor == nil {
 		panic("codeeditor: View needs its Editor")
 	}
 	editor.prepare()
-	return ui.Control(c, label, &editor.handlers).Draw(editor.drawFn)
+	return ui.Control(label, &editor.handlers).Draw(editor.drawFn)
 }
 
 // Parts is the scope of this control's own hit regions. Caller-owned hits

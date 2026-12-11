@@ -1184,8 +1184,12 @@ func (painter *painter) repaint(reason frametrace.Reason) (platform.Frame, error
 		painter.trace.Note(reason)
 	}
 	if touchRuntime.advance != nil {
-		if frame, done, err := touchRuntime.advance(painter); done {
+		if frame, done, ran, err := touchRuntime.advance(painter); done {
 			return frame, err
+		} else if ran {
+			// A touch step ran before this paint, and the application's handlers
+			// with it: what it did is not known here, so the paint declares.
+			reason |= frametrace.Invalidate
 		}
 	}
 	if painter.noteFrameStart != nil {
@@ -1357,6 +1361,9 @@ func (painter *painter) paintCanvas() {
 		painter.controls.paint(painter.canvas, painter.size)
 	}
 	painter.canvas.EndFrame()
+	for range painter.canvas.Retries() {
+		frametrace.Retry()
+	}
 	if painter.trace != nil {
 		painter.trace.Painted(time.Since(started))
 	}

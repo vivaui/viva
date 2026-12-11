@@ -55,9 +55,9 @@ func (m *partDragModel) draw(d *ui.DrawContext) {
 
 var partLabels = [3]string{"Part 0", "Part 1", "Part 2"}
 
-func (m *partDragModel) page(c ui.C) {
-	ui.Column(c).Children(func() {
-		ui.Control(c, "Board", &m.handlers).Size(300, 64).Draw(m.drawFn)
+func (m *partDragModel) page() {
+	ui.Column().Children(func() {
+		ui.Control("Board", &m.handlers).Size(300, 64).Draw(m.drawFn)
 	})
 }
 
@@ -216,8 +216,8 @@ func TestPartDragOutsideAPageDrawPanics(t *testing.T) {
 	t.Run("view surface", func(t *testing.T) {
 		m := newPartDragModel()
 		var view ui.View
-		page := func(c ui.C) {
-			ui.Slot(c).Fill().Draw(func(d *ui.DrawContext) {
+		page := func() {
+			ui.Slot().Fill().Draw(func(d *ui.DrawContext) {
 				view.Draw(d.Canvas, *d.Theme, d.Rect, func(f *ui.Frame) {
 					f.Row().Size(10, 10).Draw(func(inner *ui.DrawContext) {
 						inner.DragSource(&m.state, id, gfx.Rect{Width: 10, Height: 10})

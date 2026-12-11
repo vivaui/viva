@@ -16,7 +16,7 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := alert.New()
-			view := func(c ui.C) { a.View(c, spec).FillWidth() }
+			view := func() { a.View(spec).FillWidth() }
 			theme := gfx.LightTheme()
 			page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 			canvas := &gfx.Canvas{}
@@ -38,7 +38,7 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 func BenchmarkViewPaint(b *testing.B) {
 	a := alert.New()
 	spec := alert.Spec{Title: "Update", Description: "A new version is ready.", Action: "Review", Closable: true, Status: ui.StatusWarning}
-	view := func(c ui.C) { a.View(c, spec).FillWidth() }
+	view := func() { a.View(spec).FillWidth() }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 	canvas := &gfx.Canvas{}

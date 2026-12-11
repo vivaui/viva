@@ -20,33 +20,33 @@ sheet.End()
 if canvas.Clicked(saveID) || canvas.Clicked(closeID) || canvas.Clicked(dismissID) { open = false }`, PageSnippet: `m.backend = "Native GPU"
 open := false
 if !open {
-    if ui.Button(c, "Open settings").Clicked() {
+    if ui.Button("Open settings").Clicked() {
         open = true
     }
 }
-ui.Drawer(c, &open, "Project settings", ui.DrawerSpec{
+ui.Drawer(&open, "Project settings", ui.DrawerSpec{
     Side: ui.DrawerRight, Size: 360,
     Description: "Changes remain caller-owned until Save.",
 }, func() {
-    ui.TextField(c, &m.backend, "Rendering backend", "")
+    ui.TextField(&m.backend, "Rendering backend", "")
 }, func() {
-    if ui.Button(c, "Save changes").Clicked() {
+    if ui.Button("Save changes").Clicked() {
         open = false
     }
 })`, PageSnippetZh: `m.backend = "原生 GPU"
 open := false
 if !open {
-    if ui.Button(c, "打开设置").Clicked() {
+    if ui.Button("打开设置").Clicked() {
         open = true
     }
 }
-ui.Drawer(c, &open, "项目设置", ui.DrawerSpec{
+ui.Drawer(&open, "项目设置", ui.DrawerSpec{
     Side: ui.DrawerRight, Size: 360,
     Description: "保存前更改由调用方持有。",
 }, func() {
-    ui.TextField(c, &m.backend, "渲染后端", "")
+    ui.TextField(&m.backend, "渲染后端", "")
 }, func() {
-    if ui.Button(c, "保存更改").Clicked() {
+    if ui.Button("保存更改").Clicked() {
         open = false
     }
 })`},
@@ -61,33 +61,33 @@ sheet.End()
 if canvas.Clicked(saveID) || canvas.Clicked(closeID) || canvas.Clicked(dismissID) { open = false }`, PageSnippet: `m.backend = "Native GPU"
 open := false
 if !open {
-    if ui.Button(c, "Open settings").Clicked() {
+    if ui.Button("Open settings").Clicked() {
         open = true
     }
 }
-ui.Drawer(c, &open, "Project settings", ui.DrawerSpec{
+ui.Drawer(&open, "Project settings", ui.DrawerSpec{
     Side: ui.DrawerBottom, Size: 230,
     Description: "Same API, bottom edge.",
 }, func() {
-    ui.TextField(c, &m.backend, "Rendering backend", "")
+    ui.TextField(&m.backend, "Rendering backend", "")
 }, func() {
-    if ui.Button(c, "Save changes").Clicked() {
+    if ui.Button("Save changes").Clicked() {
         open = false
     }
 })`, PageSnippetZh: `m.backend = "原生 GPU"
 open := false
 if !open {
-    if ui.Button(c, "打开设置").Clicked() {
+    if ui.Button("打开设置").Clicked() {
         open = true
     }
 }
-ui.Drawer(c, &open, "项目设置", ui.DrawerSpec{
+ui.Drawer(&open, "项目设置", ui.DrawerSpec{
     Side: ui.DrawerBottom, Size: 230,
     Description: "同一 API，底部边缘。",
 }, func() {
-    ui.TextField(c, &m.backend, "渲染后端", "")
+    ui.TextField(&m.backend, "渲染后端", "")
 }, func() {
-    if ui.Button(c, "保存更改").Clicked() {
+    if ui.Button("保存更改").Clicked() {
         open = false
     }
 })`},
@@ -101,11 +101,11 @@ var (
 )
 
 func (state *State) paintSheet(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
-	state.drawPage(canvas, theme, size, 560, "Project settings", func(c ui.C) {
-		ui.Text(c, state.Text("留在当前视图编辑。", "Edit without leaving this view.")).FontSize(theme.Metrics.FontSizeS).Muted()
-		open := ui.State[bool](c, "open")
-		seeded := ui.State[bool](c, "seeded")
-		backend := ui.State[string](c, "backend")
+	state.drawPage(canvas, theme, size, 560, "Project settings", func() {
+		ui.Text(state.Text("留在当前视图编辑。", "Edit without leaving this view.")).FontSize(theme.Metrics.FontSizeS).Muted()
+		open := ui.State[bool]("open")
+		seeded := ui.State[bool]("seeded")
+		backend := ui.State[string]("backend")
 		if !*seeded {
 			*open = state.flags&1 != 0
 			*backend = state.Text("原生 GPU", "Native GPU")
@@ -113,7 +113,7 @@ func (state *State) paintSheet(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Siz
 		}
 		if !*open {
 			label := state.Text("打开设置", "Open settings")
-			if ui.Button(c, label).Self(ui.Start).Hit(sheetTrigger, label).Clicked() {
+			if ui.Button(label).Self(ui.Start).Hit(sheetTrigger, label).Clicked() {
 				*open = true
 			}
 		}
@@ -126,14 +126,19 @@ func (state *State) paintSheet(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Siz
 			spec.Side, spec.Size = ui.DrawerBottom, 230
 			spec.Description = state.Text("同一 API，底部边缘。", "Same API, bottom edge.")
 		}
-		ui.Drawer(c, open, title, spec, func() {
-			ui.TextField(c, backend, state.Text("渲染后端", "Rendering backend"), "")
-		}, func() {
-			save := state.Text("保存更改", "Save changes")
-			if ui.Button(c, save).Hit(sheetSave, save).Clicked() {
-				*open = false
+		keep := state.kept()
+		if keep.sheetBody == nil {
+			keep.sheetBody = func() {
+				ui.TextField(backend, state.Text("渲染后端", "Rendering backend"), "")
 			}
-		})
+			keep.sheetFooter = func() {
+				save := state.Text("保存更改", "Save changes")
+				if ui.Button(save).Hit(sheetSave, save).Clicked() {
+					*open = false
+				}
+			}
+		}
+		ui.Drawer(open, title, spec, keep.sheetBody, keep.sheetFooter)
 		if *open {
 			state.flags |= 1
 		} else {

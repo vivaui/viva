@@ -36,12 +36,12 @@ func TestStylesReplaceThePageRecipes(t *testing.T) {
 	canvas := testCanvas()
 	var on bool
 	var field Field
-	page.Draw(canvas, gfx.Rect{Width: 320, Height: 200}, func(c C) {
-		Column(c).Pad(8).Gap(8).Children(func() {
-			Button(c, "Save")
-			Checkbox(c, &on, "Remember")
-			Switch(c, &on, "Sync")
-			TextField(c, &field, "Name", "", WithID(tree.ID(tree.Feature("styles"), "field")))
+	page.Draw(canvas, gfx.Rect{Width: 320, Height: 200}, func() {
+		Column().Pad(8).Gap(8).Children(func() {
+			Button("Save")
+			Checkbox(&on, "Remember")
+			Switch(&on, "Sync")
+			TextField(&field, "Name", "", WithID(tree.ID(tree.Feature("styles"), "field")))
 		})
 	})
 	painted := make(map[gfx.Color]bool)
@@ -62,9 +62,9 @@ func TestAPageWithoutStylesPaintsTheThemeRecipe(t *testing.T) {
 	theme := gfx.LightTheme()
 	page := NewPage(PageConfig{Theme: &theme})
 	canvas := testCanvas()
-	page.Draw(canvas, gfx.Rect{Width: 200, Height: 100}, func(c C) {
-		Column(c).Pad(8).Children(func() {
-			Button(c, "Save")
+	page.Draw(canvas, gfx.Rect{Width: 200, Height: 100}, func() {
+		Column().Pad(8).Children(func() {
+			Button("Save")
 		})
 	})
 	found := false

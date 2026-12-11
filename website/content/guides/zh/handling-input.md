@@ -5,7 +5,7 @@ order: 4
 group: guides
 ---
 
-页面的输入在它起作用的地方声明。点击在声明控件的地方读取：`ui.Button(c, "Save").Clicked()` 在投递该点击的那一遍绘制中为真。`ui.List` 自己选择被点击的行，并让方向键移动选择；`ui.Splitter` 自己捕获拖动，并让两个窗格保持在限制内；次按钮按下是行上的 `ui.ContextMenu`。页面把窗口的指针、按键、滚轮和文本输入路由给它声明的控件，而 `app.Config` 仍为页面未建模的输入保留有类型的回调，例如自绘控件，或负责转发另一个页面事件的主机。本指南覆盖这两层。下面的示例是一个带可拖动分隔条的面板、一个可以点击并用方向键移动的列表、一个上下文菜单、一个键盘快捷键和滚轮滚动。
+页面的输入在它起作用的地方声明。点击在声明控件的地方读取：`ui.Button("Save").Clicked()` 在投递该点击的那一遍绘制中为真。`ui.List` 自己选择被点击的行，并让方向键移动选择；`ui.Splitter` 自己捕获拖动，并让两个窗格保持在限制内；次按钮按下是行上的 `ui.ContextMenu`。页面把窗口的指针、按键、滚轮和文本输入路由给它声明的控件，而 `app.Config` 仍为页面未建模的输入保留有类型的回调，例如自绘控件，或负责转发另一个页面事件的主机。本指南覆盖这两层。下面的示例是一个带可拖动分隔条的面板、一个可以点击并用方向键移动的列表、一个上下文菜单、一个键盘快捷键和滚轮滚动。
 
 <!-- example: input/main.go -->
 ```go
@@ -17,6 +17,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 var mailboxes = []string{"Inbox", "Drafts", "Sent", "Archive", "Trash"}
@@ -48,29 +49,29 @@ func (m *model) selected() int {
 
 // page declares the window. Each control writes what it changed into the model,
 // and the page reads that state as it declares the next paint.
-func (m *model) page(c ui.C) {
+func (m *model) page() {
 	// A shortcut is declared where it acts, as a click is read where it acts.
-	if ui.Shortcut(c, ui.Primary, "k") {
+	if ui.Shortcut(ui.Primary, "k") {
 		m.palette = !m.palette
 	}
 
-	theme := c.Theme()
+	theme := ui.PageTheme()
 	detail := mailboxes[m.selected()] + " selected"
 	if m.palette {
 		detail = "Command palette"
 	}
-	ui.Row(c).Fill().Children(func() {
+	ui.Row().Fill().Children(func() {
 		// The first pane is as wide as the splitter's state says; the list itself
 		// keeps its selection and scrolling.
-		ui.Column(c).Width(m.split.Pos).Background(theme.Card).Children(func() {
-			ui.List(c, &m.list, len(mailboxes), m.row).Label("Mailboxes").Grow(1)
+		ui.Column().Width(m.split.Pos).Background(theme.Card).Children(func() {
+			ui.List(&m.list, len(mailboxes), m.row).Label("Mailboxes").Grow(1)
 		})
 		// The splitter is the draggable divider: it captures the pointer, shows
 		// the resize cursor and keeps both panes within their minimum sizes.
-		ui.Splitter(c, &m.split).Mins(120, 200).Label("Resize panes")
-		ui.Column(c).Grow(1).Pad(16).Gap(8).Children(func() {
-			ui.Text(c, detail)
-			ui.Text(c, m.context).Muted()
+		ui.Splitter(&m.split).Mins(120, 200).Label("Resize panes")
+		ui.Column().Grow(1).Pad(16).Gap(8).Children(func() {
+			ui.Text(detail)
+			ui.Text(m.context).Muted()
 		})
 	})
 }
@@ -94,7 +95,7 @@ func (m *model) row(r ui.ListRow) {
 func newConfig(m *model) app.Config {
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: m.page, Theme: &theme})
-	return ui.Configure(page, app.Config{
+	return desktop.Configure(page, app.Config{
 		Title: "Input", Width: 640, Height: 360,
 		// The page routes pointer, wheel, keys and text input to the controls it
 		// declares; the focused splitter gets its arrow keys from the page.
@@ -111,13 +112,13 @@ func main() {
 
 ## 标识
 
-页面不会手工给元素命名。它按元素在父容器中同类元素里的位置命名，行则用 `c.Key`、`c.KeyInt`，或在 `ui.List` 里用 `ListState.Key` 命名，所以即使在上面插入行，焦点、悬停和按下仍会跟着那一行走。这些名字同时也是无障碍名称：`ListState.Label` 为辅助技术命名一行，也是输入前几个字母时跳转到的行，还是测试查找控件时使用的名字；一行的朗读名比它的文字更多时，把 `ListState.Name` 设为那一行的名字，辅助技术读它、测试也用它查找，`ListState.Label` 仍只用于输入跳转；`Box.Label` 为容器（例如列表）命名。测试用用户听到的同一个名字找到控件，不需要自己写坐标或树标识。
+页面不会手工给元素命名。它按元素在父容器中同类元素里的位置命名，行则用 `ui.Key`、`ui.KeyInt`，或在 `ui.List` 里用 `ListState.Key` 命名，所以即使在上面插入行，焦点、悬停和按下仍会跟着那一行走。这些名字同时也是无障碍名称：`ListState.Label` 为辅助技术命名一行，也是输入前几个字母时跳转到的行，还是测试查找控件时使用的名字；一行的朗读名比它的文字更多时，把 `ListState.Name` 设为那一行的名字，辅助技术读它、测试也用它查找，`ListState.Label` 仍只用于输入跳转；`Box.Label` 为容器（例如列表）命名。测试用用户听到的同一个名字找到控件，不需要自己写坐标或树标识。
 
-自己的控件用 `ui.ID(c)` 命名。应用页面既不手写 `gfx.Tree`，也不手工命名控件。
+自己的控件用 `ui.ID()` 命名。应用页面既不手写 `gfx.Tree`，也不手工命名控件。
 
 ## 指针
 
-点击在声明控件的地方处理：`ui.Button(c, "Save").Clicked()`，或 `ListRow.Selected()`，列表已经把点击造成的选择显示出来。两个窗格之间的拖动也不需要处理函数：`ui.Splitter(c, &m.split)` 会捕获指针、显示调整大小的光标，并让两个窗格都不小于各自的最小尺寸，示例只需要把第一个窗格的宽度设为 `m.split.Pos`。上下文菜单同样声明在它的目标上：`ui.ContextMenu(c, row.Element, ...)` 在次按钮按下时于指针处打开，Shift+F10 也可以从键盘打开。
+点击在声明控件的地方处理：`ui.Button("Save").Clicked()`，或 `ListRow.Selected()`，列表已经把点击造成的选择显示出来。两个窗格之间的拖动也不需要处理函数：`ui.Splitter(&m.split)` 会捕获指针、显示调整大小的光标，并让两个窗格都不小于各自的最小尺寸，示例只需要把第一个窗格的宽度设为 `m.split.Pos`。上下文菜单同样声明在它的目标上：`ui.ContextMenu(row.Element, ...)` 在次按钮按下时于指针处打开，Shift+F10 也可以从键盘打开。
 
 `OnPointer` 负责页面没有建模的部分：自绘控件，或转发另一个页面指针事件的主机。它收到按下、移动、抬起和离开事件，坐标是逻辑窗口像素，`Target` 是指针下方的标识。一次按下会在之后的移动和抬起事件中保持原来的目标，此时 `Captured` 为真，这正是你自己实现的拖动在指针离开控件后仍然有效的原因。拖动过程中的移动事件可能被合并为队列里最新的位置（平台原生也会这样处理），因此处理逻辑应当依赖坐标而不是调用次数：按按下点到当前点的位移来拖动的实现，最终仍会停在指针所在的位置。
 
@@ -130,7 +131,7 @@ func main() {
 `ui.Splitter` 把键盘行为保存在自己的状态里：把 `SplitterState.Key` 交给窗口的按键回调，获得焦点的分隔条就能用方向键移动：
 
 ```go
-ui.Configure(page, app.Config{OnKey: m.split.Key /* ... */})
+desktop.Configure(page, app.Config{OnKey: m.split.Key /* ... */})
 ```
 
 `OnKey` 收到页面没有拿走的按键事件，目标是当前持有焦点的控件。`Target` 说明是哪一个，所以处理函数在动手前要先检查它。`Key` 是导航键、编辑键和功能键的名字（`KeyDown`、`KeyEscape`、`KeyEnter`、`KeyTab`……）。对于 Ctrl+C 这样的组合，`Key` 是 `KeyUnknown`，`Text` 是不带修饰键的字符。自己的控件用 `ui.Handlers` 接收按键；`OnKey` 是页面之下的兜底。
@@ -140,7 +141,7 @@ ui.Configure(page, app.Config{OnKey: m.split.Key /* ... */})
 页面想把焦点放在模型里时，在控件上用 `ui.FocusBind`。设置字段会把焦点移到那里；用户移动焦点会写回字段；`ui.FocusedValue` 读取已经提交的焦点，而不是等待隐藏控件的请求。请求是边沿触发的，控件未声明时会等待：
 
 ```go
-ui.FocusBind(ui.TextField(c, &m.query, "Search", ""), &m.focus, focusSearch)
+ui.FocusBind(ui.TextField(&m.query, "Search", ""), &m.focus, focusSearch)
 // m.focus = focusSearch 把焦点移过去；FocusedValue 报告当前焦点。
 ```
 
@@ -148,7 +149,7 @@ ui.FocusBind(ui.TextField(c, &m.query, "Search", ""), &m.focus, focusSearch)
 
 ## 快捷键
 
-页面在快捷键起作用的地方声明它：示例里的 `if ui.Shortcut(c, ui.Primary, "k") { m.palette = !m.palette }`。`ui.Primary` 在 macOS 上是 Command，在 Windows 和 Linux 上是 Control，所以不需要辅助函数。容器或控件上的 `Box.Shortcut` 只在焦点位于其中时生效，嵌套时最内层的胜出。不带 Primary、Ctrl 或 Alt 的组合会留给正在输入文本的文本框或终端；Popover、Modal、Menu，或 Select、Combobox 的列表打开时，页面自己的快捷键会等待。
+页面在快捷键起作用的地方声明它：示例里的 `if ui.Shortcut(ui.Primary, "k") { m.palette = !m.palette }`。`ui.Primary` 在 macOS 上是 Command，在 Windows 和 Linux 上是 Control，所以不需要辅助函数。容器或控件上的 `Box.Shortcut` 只在焦点位于其中时生效，嵌套时最内层的胜出。不带 Primary、Ctrl 或 Alt 的组合会留给正在输入文本的文本框或终端；Popover、Modal、Menu，或 Select、Combobox 的列表打开时，页面自己的快捷键会等待。
 
 自己写的处理器匹配到组合键、想让它像点击某个控件那样生效时，在结果里返回带那个控件标识的 `EventResult.Activate`：这一遍绘制会作为该点击的事件遍运行，与在获得焦点的按钮上按回车相同。
 

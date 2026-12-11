@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // reuseModel is a page of most kinds of control: a field that takes the focus
@@ -30,15 +31,15 @@ type reuseModel struct {
 	pad              ui.Handlers
 }
 
-func (m *reuseModel) view(c ui.C) {
-	ui.Column(c).Fill().Pad(12).Gap(8).Children(func() {
-		ui.TextField(c, &m.query, "Search", "Search").AutoFocus()
-		ui.Row(c).Gap(8).Children(func() {
-			if ui.Button(c, "Add").Tooltip("Add a row").Clicked() {
+func (m *reuseModel) view() {
+	ui.Column().Fill().Pad(12).Gap(8).Children(func() {
+		ui.TextField(&m.query, "Search", "Search").AutoFocus()
+		ui.Row().Gap(8).Children(func() {
+			if ui.Button("Add").Tooltip("Add a row").Clicked() {
 				m.rows = append(m.rows, fmt.Sprintf("Added %d", len(m.rows)))
 			}
-			ui.Checkbox(c, &m.check, "Check")
-			ui.Switch(c, &m.on, "Switch")
+			ui.Checkbox(&m.check, "Check")
+			ui.Switch(&m.on, "Switch")
 			// A control of the application's own that counts the moves over it and
 			// asks for no repaint: the count shows at the next paint that declares.
 			if !m.noPad && m.pad.Pointer == nil {
@@ -50,76 +51,77 @@ func (m *reuseModel) view(c ui.C) {
 				}
 			}
 			if !m.noPad {
-				ui.Control(c, "Pad", &m.pad).Size(60, 24).Children(func() {
-					ui.Text(c, fmt.Sprint(m.moves))
+				ui.Control("Pad", &m.pad).Size(60, 24).Children(func() {
+					ui.Text(fmt.Sprint(m.moves))
 				})
 			}
-			help := ui.Button(c, "Help")
+			help := ui.Button("Help")
 			if m.readsHover && help.State().Hovered {
-				ui.Text(c, "Opens the guide")
+				ui.Text("Opens the guide")
 			}
 		})
-		ui.Row(c).Gap(8).Children(func() {
+		ui.Row().Gap(8).Children(func() {
 			// A card whose inside follows the card's hover, and a box that fades
 			// with its own: what is inside them changes with a hover of its parent.
-			card := ui.Row(c).Pad(4).Hit(gfx.Item(7001), "Card")
+			card := ui.Row().Pad(4).Hit(gfx.Item(7001), "Card")
 			card.Children(func() {
-				ui.Row(c).Size(24, 16).Background(gfx.RGB(220, 220, 220)).StateFrom(card).
+				ui.Row().Size(24, 16).Background(gfx.RGB(220, 220, 220)).StateFrom(card).
 					Hover(ui.Look{}.Background(gfx.RGB(40, 90, 200)))
 			})
-			ui.Row(c).Pad(4).Hit(gfx.Item(7002), "Fade").Hover(ui.Look{}.Opacity(0.4)).Children(func() {
-				ui.Text(c, "faded")
+			ui.Row().Pad(4).Hit(gfx.Item(7002), "Fade").Hover(ui.Look{}.Opacity(0.4)).Children(func() {
+				ui.Text("faded")
 			})
 		})
-		ui.RadioGroup(c).Children(func() {
-			ui.Radio(c, &m.radio, 0, "First")
-			ui.Radio(c, &m.radio, 1, "Second")
+		ui.RadioGroup().Children(func() {
+			ui.Radio(&m.radio, 0, "First")
+			ui.Radio(&m.radio, 1, "Second")
 		})
-		ui.Tabs(c, &m.tab, []int{0, 1}, func(i int) string { return []string{"General", "Advanced"}[i] })
-		ui.Select(c, &m.pick, []int{0, 1, 2}, func(i int) string { return []string{"System", "Light", "Dark"}[i] })
-		ui.Row(c).Gap(8).Children(func() {
-			more := ui.Button(c, "More")
+		ui.Tabs(&m.tab, []int{0, 1}, func(i int) string { return []string{"General", "Advanced"}[i] })
+		ui.Select(&m.pick, []int{0, 1, 2}, func(i int) string { return []string{"System", "Light", "Dark"}[i] })
+		ui.Row().Gap(8).Children(func() {
+			more := ui.Button("More")
 			if more.Clicked() {
 				m.menu = true
 			}
-			ui.Menu(c, more, &m.menu, func(items *ui.MenuItems) {
+			ui.Menu(more, &m.menu, func(items *ui.MenuItems) {
 				if items.Item("Rename").Clicked() {
 					m.clicks++
 				}
 				items.Item("Delete")
 			})
-			info := ui.Button(c, "Info")
+			info := ui.Button("Info")
 			if info.Clicked() {
 				m.pop = !m.pop
 			}
-			ui.Popover(c, info, &m.pop, ui.PopoverSpec{}, func() {
-				ui.Text(c, "Details")
-				ui.Button(c, "Close")
+			ui.Popover(info, &m.pop, ui.PopoverSpec{}, func() {
+				ui.Text("Details")
+				ui.Button("Close")
 			})
-			if ui.Button(c, "Open dialog").Clicked() {
+			if ui.Button("Open dialog").Clicked() {
 				m.modal = true
 			}
-			ui.Modal(c, &m.modal, "Dialog", ui.ModalSpec{}, func() {
-				ui.Text(c, "Body")
+			ui.Modal(&m.modal, "Dialog", ui.ModalSpec{}, func() {
+				ui.Text("Body")
 			}, func() {
-				if ui.Button(c, "Done").Clicked() {
+				if ui.Button("Done").Clicked() {
 					m.modal = false
 				}
 			})
 		})
-		ui.Scroll(c).FillWidth().Height(120).Children(func() {
+		ui.Scroll().FillWidth().Height(120).Children(func() {
 			for i, row := range m.rows {
-				ui.Memo(c.KeyInt(i), row, func() {
-					ui.Row(c).Gap(8).Children(func() {
-						ui.Text(c, row).Grow(1)
-						ui.Button(c, "Open")
+				ui.KeyInt(i)
+				ui.MemoOn(row, func() {
+					ui.Row().Gap(8).Children(func() {
+						ui.Text(row).Grow(1)
+						ui.Button("Open")
 					})
 				})
 			}
 		})
-		ui.List(c, &m.list, 30, func(row ui.ListRow) {
+		ui.List(&m.list, 30, func(row ui.ListRow) {
 			row.Element.PadX(8).Children(func() {
-				ui.Text(row.C, fmt.Sprintf("Item %d", row.Index))
+				ui.Text(fmt.Sprintf("Item %d", row.Index))
 			})
 		}).Label("Items").Height(120)
 	})
@@ -149,7 +151,7 @@ func runReuseScript(t *testing.T, readsHover, noPad bool) ([]shown, []string, in
 	t.Helper()
 	m := &reuseModel{rows: []string{"alpha", "beta", "gamma", "delta", "epsilon", "zeta"}, readsHover: readsHover, noPad: noPad}
 	page := ui.NewPage(ui.PageConfig{View: m.view})
-	d, err := app.NewDriver(ui.Configure(page, app.Config{Width: 640, Height: 720}), nil)
+	d, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 640, Height: 720}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +308,7 @@ func TestADeclarationThatReadsTheHoverIsNotReused(t *testing.T) {
 func TestReusedPaintsKeepTheRoutesOnePaintMakes(t *testing.T) {
 	m := &reuseModel{rows: []string{"alpha", "beta"}}
 	page := ui.NewPage(ui.PageConfig{View: m.view})
-	d, err := app.NewDriver(ui.Configure(page, app.Config{Width: 640, Height: 720}), nil)
+	d, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 640, Height: 720}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,17 +348,17 @@ func TestEventPassDeclarationIsNotKept(t *testing.T) {
 	var syncedPos float32
 	var viewCalls int
 	page := ui.NewPage(ui.PageConfig{
-		View: func(c ui.C) {
+		View: func() {
 			viewCalls++
 			syncedPos = split.Pos
-			ui.Row(c).Fill().Children(func() {
-				ui.Column(c).Width(syncedPos).Children(func() { ui.Text(c, "left") })
-				ui.Splitter(c, &split).Mins(80, 80).Label("Split")
-				ui.Column(c).Grow(1).Children(func() { ui.Text(c, "right") })
+			ui.Row().Fill().Children(func() {
+				ui.Column().Width(syncedPos).Children(func() { ui.Text("left") })
+				ui.Splitter(&split).Mins(80, 80).Label("Split")
+				ui.Column().Grow(1).Children(func() { ui.Text("right") })
 			})
 		},
 	})
-	d, err := app.NewDriver(ui.Configure(page, app.Config{Width: 480, Height: 320}), nil)
+	d, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 480, Height: 320}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

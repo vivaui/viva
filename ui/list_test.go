@@ -25,12 +25,12 @@ func newListModel(n int) *listModel {
 	return m
 }
 
-func (m *listModel) View(c ui.C) {
-	ui.Column(c).Fill().Children(func() {
-		ui.List(c, &m.state, len(m.names), func(row ui.ListRow) {
-			ui.Row(c).Pad(4).Children(func() {
-				ui.Text(c, m.names[row.Index])
-				ui.Button(c, "Open")
+func (m *listModel) View() {
+	ui.Column().Fill().Children(func() {
+		ui.List(&m.state, len(m.names), func(row ui.ListRow) {
+			ui.Row().Pad(4).Children(func() {
+				ui.Text(m.names[row.Index])
+				ui.Button("Open")
 			})
 		}).Grow(1)
 	})
@@ -70,10 +70,10 @@ func TestListDeclaresOnlyVisibleRows(t *testing.T) {
 func TestListScrollsToTheRowsAtTheOffset(t *testing.T) {
 	m := newListModel(5_000)
 	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			ui.List(c, &m.state, len(m.names), func(row ui.ListRow) {
-				cell := ui.Column(c).Pad(4).Children(func() { ui.Text(c, m.names[row.Index]) })
+	view := func() {
+		ui.Column().Fill().Children(func() {
+			ui.List(&m.state, len(m.names), func(row ui.ListRow) {
+				cell := ui.Column().Pad(4).Children(func() { ui.Text(m.names[row.Index]) })
 				if row.Index%3 == 0 {
 					cell.Height(80)
 				}
@@ -121,9 +121,9 @@ func TestListRowHeightAtReportsLaidOutRows(t *testing.T) {
 	heights := []float32{20, 34, 28}
 	var state ui.ListState
 	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-	drawPage(page, canvas, func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			ui.List(c, &state, len(heights), func(row ui.ListRow) {
+	drawPage(page, canvas, func() {
+		ui.Column().Fill().Children(func() {
+			ui.List(&state, len(heights), func(row ui.ListRow) {
 				row.Element.Height(heights[row.Index])
 			}).Grow(1)
 		})
@@ -140,11 +140,11 @@ func TestListRowHeightAtReportsLaidOutRows(t *testing.T) {
 func TestListWheelClampsToTheMeasuredExtent(t *testing.T) {
 	var state ui.ListState
 	state.Label = func(i int) string { return "row " + strconv.Itoa(i) }
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			ui.List(c, &state, 400, func(row ui.ListRow) {
+	d := openPage(t, func() {
+		ui.Column().Fill().Children(func() {
+			ui.List(&state, 400, func(row ui.ListRow) {
 				row.Element.Height(24).Children(func() {
-					ui.Text(row.C, "row "+strconv.Itoa(row.Index))
+					ui.Text("row " + strconv.Itoa(row.Index))
 				})
 			}).Label("Rows").Grow(1)
 		})
@@ -188,11 +188,11 @@ func newLogRows(n int) *logRows {
 
 func (m *logRows) height(i int) float32 { return float32(24 + (i*37)%53) }
 
-func (m *logRows) page(c ui.C) {
-	ui.Column(c).Fill().Children(func() {
-		ui.List(c, &m.list, m.n, func(row ui.ListRow) {
+func (m *logRows) page() {
+	ui.Column().Fill().Children(func() {
+		ui.List(&m.list, m.n, func(row ui.ListRow) {
 			row.Element.Height(m.height(row.Index)).Children(func() {
-				ui.Text(row.C, "row "+strconv.Itoa(row.Index))
+				ui.Text("row " + strconv.Itoa(row.Index))
 			})
 		}).Label("Rows").Grow(1)
 	})
@@ -303,13 +303,13 @@ func newFocusRows(names ...string) *focusRows {
 	return m
 }
 
-func (m *focusRows) page(c ui.C) {
-	ui.Column(c).Fill().Children(func() {
-		ui.Button(c, "before")
-		ui.List(c, &m.list, len(m.names), func(row ui.ListRow) {
-			row.Element.Height(24).Children(func() { ui.Text(row.C, m.names[row.Index]) })
+func (m *focusRows) page() {
+	ui.Column().Fill().Children(func() {
+		ui.Button("before")
+		ui.List(&m.list, len(m.names), func(row ui.ListRow) {
+			row.Element.Height(24).Children(func() { ui.Text(m.names[row.Index]) })
 		}).Label("Rows").Grow(1)
-		ui.Button(c, "after")
+		ui.Button("after")
 		m.Focused = m.list.HasFocus()
 	})
 }
@@ -353,10 +353,10 @@ func newNamedRows() *namedRows {
 	return m
 }
 
-func (m *namedRows) page(c ui.C) {
-	ui.Column(c).Fill().Children(func() {
-		ui.List(c, &m.list, len(m.labels), func(row ui.ListRow) {
-			row.Element.Height(24).Children(func() { ui.Text(row.C, m.labels[row.Index]) })
+func (m *namedRows) page() {
+	ui.Column().Fill().Children(func() {
+		ui.List(&m.list, len(m.labels), func(row ui.ListRow) {
+			row.Element.Height(24).Children(func() { ui.Text(m.labels[row.Index]) })
 		}).Label("Rows").Grow(1)
 	})
 }
@@ -397,11 +397,11 @@ func TestListNameAndNoTypeahead(t *testing.T) {
 // click on one of those rows would reach them all: the list panics instead.
 func TestListKeysAreItemNumbers(t *testing.T) {
 	names := []string{"alpha", "beta", "gamma"}
-	view := func(state *ui.ListState) func(ui.C) {
+	view := func(state *ui.ListState) func() {
 		state.Label = func(i int) string { return names[i] }
-		return func(c ui.C) {
-			ui.Column(c).Fill().Children(func() {
-				ui.List(c, state, len(names), func(row ui.ListRow) { ui.Text(row.C, names[row.Index]) }).Grow(1)
+		return func() {
+			ui.Column().Fill().Children(func() {
+				ui.List(state, len(names), func(row ui.ListRow) { ui.Text(names[row.Index]) }).Grow(1)
 			})
 		}
 	}
@@ -479,9 +479,9 @@ func TestListReorderByKeyboard(t *testing.T) {
 		}
 		names = append(append(append([]string(nil), rest[:to]...), moved), rest[to:]...)
 	}
-	d := openPage(t, func(c ui.C) {
-		ui.List(c, &state, len(names), func(row ui.ListRow) {
-			ui.Text(row.C, names[row.Index])
+	d := openPage(t, func() {
+		ui.List(&state, len(names), func(row ui.ListRow) {
+			ui.Text(names[row.Index])
 		}).Height(150)
 	})
 	d.click("b")
@@ -505,9 +505,9 @@ func TestListReorderDragCancelledByThePlatformDropsNothing(t *testing.T) {
 	var state ui.ListState
 	state.Label = func(i int) string { return names[i] }
 	state.Reorder = func(rows []int, to int) { dropped = true }
-	d := openPage(t, func(c ui.C) {
-		ui.List(c, &state, len(names), func(row ui.ListRow) {
-			ui.Text(row.C, names[row.Index]).Height(30)
+	d := openPage(t, func() {
+		ui.List(&state, len(names), func(row ui.ListRow) {
+			ui.Text(names[row.Index]).Height(30)
 		}).Height(150)
 	})
 	a, c3 := d.hit("a").Bounds, d.hit("c").Bounds
@@ -531,8 +531,8 @@ func TestListReorderDragCancelledByThePlatformDropsNothing(t *testing.T) {
 // it changes.
 func TestListRowOffset(t *testing.T) {
 	var state ui.ListState
-	openPage(t, func(c ui.C) {
-		ui.List(c, &state, 4, func(row ui.ListRow) { row.Element.Height(30) })
+	openPage(t, func() {
+		ui.List(&state, 4, func(row ui.ListRow) { row.Element.Height(30) })
 	})
 	if first, second := state.RowOffset(1), state.RowOffset(2); second-first != 30 {
 		t.Fatalf("rows 1 and 2 start %v apart, want 30", second-first)

@@ -18,10 +18,10 @@ func TestPageTextFieldReadOnly(t *testing.T) {
 	chained.SetText("fixed")
 	state.SetText("locked")
 	state.ReadOnly = true
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.TextField(c, &chained, "Chained", "").ReadOnly(true)
-			ui.TextField(c, &state, "State", "")
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.TextField(&chained, "Chained", "").ReadOnly(true)
+			ui.TextField(&state, "State", "")
 		})
 	})
 	for _, label := range []string{"Chained", "State"} {
@@ -47,9 +47,9 @@ func TestPageTextFieldReadOnly(t *testing.T) {
 func TestPageTextAreaReadOnly(t *testing.T) {
 	var notes ui.Field
 	notes.SetText("one\ntwo")
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			ui.TextArea(c, &notes, "Notes", "").Height(120).ReadOnly(true)
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			ui.TextArea(&notes, "Notes", "").Height(120).ReadOnly(true)
 		})
 	})
 	hit := d.hit("Notes")
@@ -75,10 +75,10 @@ func TestPageTextAreaStateAndReadOnly(t *testing.T) {
 	invalid.ReadOnly = true
 	disabled.SetText("unavailable")
 	disabled.Disabled = true
-	view := func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.TextArea(c, &invalid, "Invalid", "", ui.WithID(gfx.Item(1))).Height(104)
-			ui.TextArea(c, &disabled, "Disabled", "", ui.WithID(gfx.Item(2))).Height(104)
+	view := func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.TextArea(&invalid, "Invalid", "", ui.WithID(gfx.Item(1))).Height(104)
+			ui.TextArea(&disabled, "Disabled", "", ui.WithID(gfx.Item(2))).Height(104)
 		})
 	}
 	page := ui.NewPage(ui.PageConfig{View: view})
@@ -119,10 +119,10 @@ func TestPageReadOnlyAllocatesNothing(t *testing.T) {
 	name.ReadOnly = true
 	notes.SetText("rows")
 	notes.ReadOnly = true
-	view := func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.TextField(c, &name, "Name", "").ReadOnly(true)
-			ui.TextArea(c, &notes, "Notes", "").Height(80)
+	view := func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.TextField(&name, "Name", "").ReadOnly(true)
+			ui.TextArea(&notes, "Notes", "").Height(80)
 		})
 	}
 	page := ui.NewPage(ui.PageConfig{View: view})
@@ -141,13 +141,13 @@ type fieldStateModel struct {
 	error   string
 }
 
-func (m *fieldStateModel) View(c ui.C) {
+func (m *fieldStateModel) View() {
 	m.state.Description = "Used for release notices."
 	m.state.Required = m.message != "" || m.error != ""
 	m.state.Message = m.message
 	m.state.Error = m.error
-	m.field = ui.FormField(c, &m.state, "Username").Width(300).Children(func() {
-		ui.TextField(c, &m.name, "Username", "")
+	m.field = ui.FormField(&m.state, "Username").Width(300).Children(func() {
+		ui.TextField(&m.name, "Username", "")
 	})
 }
 
@@ -192,9 +192,9 @@ type orientationModel struct {
 	name    ui.Field
 }
 
-func (m *orientationModel) View(c ui.C) {
-	m.field = ui.FormField(c, &m.state, "Email").Width(400).Children(func() {
-		m.control = ui.TextField(c, &m.name, "Email", "")
+func (m *orientationModel) View() {
+	m.field = ui.FormField(&m.state, "Email").Width(400).Children(func() {
+		m.control = ui.TextField(&m.name, "Email", "")
 	})
 }
 

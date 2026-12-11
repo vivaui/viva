@@ -60,7 +60,7 @@ func TestNotificationDispatchesOnLoopAndConsumesOnlyOneEvent(t *testing.T) {
 	host := &notificationTestHost{}
 	application := &Application{host: host}
 	calls := 0
-	handle, err := application.ShowNotification(Notification{Title: "测试通知"}, NotificationEvents{OnActivate: func() { calls++; application.Post(func() { calls++ }) }})
+	handle, err := application.ShowNotification(Notification{Title: "测试通知"}, NotificationEvents{OnActivate: func() { calls++; application.Delivery().Post(func() { calls++ }) }})
 	if err != nil {
 		t.Fatal(err)
 	}

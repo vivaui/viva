@@ -10,6 +10,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 type host struct {
@@ -60,28 +61,28 @@ func (m *model) handled() int {
 	return n
 }
 
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(22).Gap(14).Children(func() {
-		ui.Text(c, "Fleet check").FontSize(26).Bold()
-		ui.Text(c, "SSH posture across the hosts this workstation reaches.").FontSize(13).Muted()
-		ui.Choice(c, &m.filter, filters, nil)
+func (m *model) page() {
+	ui.Column().Fill().Pad(22).Gap(14).Children(func() {
+		ui.Text("Fleet check").FontSize(26).Bold()
+		ui.Text("SSH posture across the hosts this workstation reaches.").FontSize(13).Muted()
+		ui.Choice(&m.filter, filters, nil)
 
 		// The list takes the room left over, so the footer stays on screen.
-		ui.Scroll(c).Grow(1).Gap(8).Children(func() {
+		ui.Scroll().Grow(1).Gap(8).Children(func() {
 			for i := range m.hosts {
 				if h := &m.hosts[i]; m.matches(h) {
-					m.row(c, h)
+					m.row(h)
 				}
 			}
 		})
 
 		handled, total := m.handled(), len(m.hosts)
-		ui.Progress(c, float32(handled)/float32(max(total, 1))).FillWidth()
-		ui.Row(c).FillWidth().Gap(10).Items(ui.Center).Children(func() {
-			ui.Textf(c, "%d of %d handled", handled, total).FontSize(12).Muted().Mono()
-			ui.Spacer(c)
-			ui.Textf(c, "scanned %dx", m.scans).FontSize(12).Muted().Mono()
-			if ui.Button(c, "Scan again").Clicked() {
+		ui.Progress(float32(handled) / float32(max(total, 1))).FillWidth()
+		ui.Row().FillWidth().Gap(10).Items(ui.Center).Children(func() {
+			ui.Textf("%d of %d handled", handled, total).FontSize(12).Muted().Mono()
+			ui.Spacer()
+			ui.Textf("scanned %dx", m.scans).FontSize(12).Muted().Mono()
+			if ui.Button("Scan again").Clicked() {
 				m.scans++
 			}
 		})
@@ -89,32 +90,32 @@ func (m *model) page(c ui.C) {
 }
 
 // row is one host: a component of the page's own, written as Viva's elements are.
-func (m *model) row(c ui.C, h *host) {
-	theme := c.Theme()
-	ui.Row(c).FillWidth().Pad(12).Gap(12).Radius(10).Items(ui.Center).Background(theme.Card).Children(func() {
+func (m *model) row(h *host) {
+	theme := ui.PageTheme()
+	ui.Row().FillWidth().Pad(12).Gap(12).Radius(10).Items(ui.Center).Background(theme.Card).Children(func() {
 		if h.handled {
-			ui.Text(c, "ok").FontSize(11).Color(theme.Success)
+			ui.Text("ok").FontSize(11).Color(theme.Success)
 		} else {
-			ui.Text(c, "open").FontSize(11).Color(theme.Danger)
+			ui.Text("open").FontSize(11).Color(theme.Danger)
 		}
-		ui.Column(c).Grow(1).Gap(2).Children(func() {
-			ui.Row(c).Gap(8).Items(ui.Center).Children(func() {
-				ui.Text(c, h.name).FontSize(14).Bold()
-				ui.Text(c, h.addr).FontSize(12).Muted().Mono()
+		ui.Column().Grow(1).Gap(2).Children(func() {
+			ui.Row().Gap(8).Items(ui.Center).Children(func() {
+				ui.Text(h.name).FontSize(14).Bold()
+				ui.Text(h.addr).FontSize(12).Muted().Mono()
 			})
-			item := ui.Text(c, h.item).FontSize(12)
+			item := ui.Text(h.item).FontSize(12)
 			if h.handled {
 				item.Muted()
 			}
 		})
 		// The checkbox writes into the host; the bar above derives itself from the
 		// hosts on the next paint.
-		ui.Checkbox(c, &h.handled, "").Label(h.name)
+		ui.Checkbox(&h.handled, "").Label(h.name)
 	})
 }
 
 func main() {
-	if err := ui.Run(app.Config{Title: "Viva fleet", Width: 460, Height: 560}, ui.PageConfig{View: newModel().page}); err != nil {
+	if err := desktop.Run(app.Config{Title: "Viva fleet", Width: 460, Height: 560}, ui.PageConfig{View: newModel().page}); err != nil {
 		log.Fatal(err)
 	}
 }

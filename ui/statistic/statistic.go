@@ -5,8 +5,8 @@
 //
 //	m.sessions = statistic.New()
 //	// in the page:
-//	m.sessions.View(c, statistic.Spec{Title: "Active sessions", Value: m.count, Group: true})
-//	m.latency.View(c, statistic.Spec{Title: "Latency", Value: m.ms, Precision: 1, Suffix: "ms"})
+//	m.sessions.View(statistic.Spec{Title: "Active sessions", Value: m.count, Group: true})
+//	m.latency.View(statistic.Spec{Title: "Latency", Value: m.ms, Precision: 1, Suffix: "ms"})
 //
 // Precision is the number of decimals; Group puts a comma between thousands
 // (GroupSeparator changes it). Status colors the value as an alert or a tag
@@ -120,14 +120,14 @@ func (s *Statistic) Text(spec Spec) string {
 	return s.text
 }
 
-// View declares the reading at c. The reading is as wide as its text and as tall
-// as its title and value. Declare it on its own, not inside a Memo.
-func (s *Statistic) View(c ui.C, spec Spec) ui.Box {
+// View declares the reading. The reading is as wide as its text and as tall as
+// its title and value.
+func (s *Statistic) View(spec Spec) ui.Box {
 	if s == nil {
 		panic("statistic: View needs its Statistic")
 	}
 	text := s.Text(spec)
-	theme := c.Theme()
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
 	size := spec.ValueSize
 	if size <= 0 {
@@ -142,12 +142,12 @@ func (s *Statistic) View(c ui.C, spec Spec) ui.Box {
 	case ui.StatusDanger:
 		ink = theme.Danger
 	}
-	root := ui.Column(c).Gap(4).HitWith(ui.ID(c), s.label, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true})
+	root := ui.Column().Gap(4).HitWith(ui.ID(), s.label, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true})
 	root.Children(func() {
 		if spec.Title != "" {
-			ui.Text(c, spec.Title).FontSize(metrics.FontSizeS).Muted()
+			ui.Text(spec.Title).FontSize(metrics.FontSizeS).Muted()
 		}
-		ui.Text(c, text).FontSize(size).Weight(gfx.WeightMedium).Color(ink)
+		ui.Text(text).FontSize(size).Weight(gfx.WeightMedium).Color(ink)
 	})
 	return root
 }

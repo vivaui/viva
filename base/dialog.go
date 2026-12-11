@@ -37,6 +37,7 @@ type DialogDecl struct {
 	spec                 DialogSpec
 	header, body, footer int32
 	layer                uint16
+	route                *dialogRoute
 }
 
 // resolveDialogFocus gives each dialog that names no InitialFocusID the first
@@ -57,14 +58,21 @@ func (f *Frame) resolveDialogFocus() {
 // identities the application dispatches, as they do for frame.Dialog. Most
 // dialogs use Modal; use Dialog when the application owns those
 // targets and the dialog's layer. Header declares controls in the title row,
-// Body the content and Footer the buttons.
-func Dialog(c C, spec DialogSpec) Box {
+// Body the content and Footer the buttons; each runs before its call returns
+// and is not kept, so they may be written inline. A Memo or an Each row that
+// declares a Dialog is declared in every paint while the Dialog shows.
+func Dialog(spec DialogSpec) Box {
+	c := current()
+
 	if c == nil || c.page == nil || c.f == nil {
 		panic("ui: Dialog is for a page")
 	}
 	p := c.page
-	p.ForbidInMemo("Dialog")
 	p.overlay = true
+	p.rootKeepsState()
+	if len(p.recording) != 0 {
+		return p.declareDialog(spec)
+	}
 	return c.f.Dialog(spec)
 }
 
@@ -95,6 +103,7 @@ func (b Box) dialogPart(fn func(), partKind int) Box {
 	d := &WidgetsOf(b.f).dialogs[b.N().Aux]
 	saved := WidgetsOf(b.f).layer
 	WidgetsOf(b.f).layer = d.layer
+	defer func() { WidgetsOf(b.f).layer = saved }()
 	part := d.body
 	switch partKind {
 	case dialogHeaderPart:
@@ -103,11 +112,15 @@ func (b Box) dialogPart(fn func(), partKind int) Box {
 		part = d.footer
 		b.f.Extra(part).focusGroup = dialogFooterButtons
 	}
-	Box{f: b.f, i: part, gen: b.f.gen}.Children(fn)
+	target := Box{f: b.f, i: part, gen: b.f.gen}
+	if d.route != nil {
+		d.route.appendPart(partKind, fn, target)
+	} else {
+		target.Children(fn)
+	}
 	if partKind == dialogFooterPart {
 		b.f.minFooterButtons(part)
 	}
-	WidgetsOf(b.f).layer = saved
 	return b
 }
 

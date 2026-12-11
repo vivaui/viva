@@ -8,6 +8,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // The pointer moves from one row's button to the next on a page of 200 rows: the
@@ -16,11 +17,12 @@ import (
 func BenchmarkRows200HoverMove(b *testing.B) {
 	m := newMemoModel(200)
 	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Gap(4).Children(func() {
+	view := func() {
+		ui.Column().Fill().Gap(4).Children(func() {
 			for i := range m.rows {
 				r := &m.rows[i]
-				ui.Row(c.KeyInt(r.ID)).Children(func() { m.row(c, r) })
+				ui.KeyInt(r.ID)
+				ui.Row().Children(func() { m.row(r) })
 			}
 		})
 	}
@@ -57,14 +59,15 @@ type scrolledRows struct {
 	query  string
 }
 
-func (m *scrolledRows) view(c ui.C) {
-	ui.Column(c).Fill().Children(func() {
-		ui.TextField(c, &m.query, "Search", "Search")
-		ui.Scroll(c).Fill().Children(func() {
+func (m *scrolledRows) view() {
+	ui.Column().Fill().Children(func() {
+		ui.TextField(&m.query, "Search", "Search")
+		ui.Scroll().Fill().Children(func() {
 			for i := range m.labels {
-				ui.Row(c.KeyInt(i)).Gap(8).PadSides(4, 8, 4, 8).Children(func() {
-					ui.Text(c, m.labels[i]).Grow(1)
-					ui.Button(c, "Open")
+				ui.KeyInt(i)
+				ui.Row().Gap(8).PadSides(4, 8, 4, 8).Children(func() {
+					ui.Text(m.labels[i]).Grow(1)
+					ui.Button("Open")
 				})
 			}
 		})
@@ -77,7 +80,7 @@ func openScrolledRows(b *testing.B, n int) (*scrolledRows, *app.Driver, *app.Inv
 		m.labels = append(m.labels, fmt.Sprintf("Row %d", i))
 	}
 	invalidator := new(app.Invalidator)
-	driver, err := app.NewDriver(ui.Configure(ui.NewPage(ui.PageConfig{View: m.view}), app.Config{Width: 800, Height: 600, Invalidator: invalidator}), nil)
+	driver, err := app.NewDriver(desktop.Configure(ui.NewPage(ui.PageConfig{View: m.view}), app.Config{Width: 800, Height: 600, Invalidator: invalidator}), nil)
 	if err != nil {
 		b.Fatal(err)
 	}

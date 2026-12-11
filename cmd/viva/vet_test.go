@@ -21,31 +21,33 @@ type item struct {
 type model struct {
 	items []item
 	open  bool
-	kept  ui.C
 }
 
-func (m *model) page(c ui.C) {
+func (m *model) page() {
 	for _, it := range m.items {
-		ui.Checkbox(c, &it.Done, it.Name) // a copy: works, not reported
-		ui.Button(c, "Delete")            // the same label in every row, no Key
+		ui.Checkbox(&it.Done, it.Name) // a copy: works, not reported
+		ui.Button("Delete")            // the same label in every row, no Key
 	}
 	for i := range m.items {
 		it := &m.items[i]
-		ui.Row(c.KeyInt(it.ID)).Children(func() {
-			ui.Button(c, "Delete") // keyed
+		ui.KeyInt(it.ID)
+		ui.Row().Children(func() {
+			ui.Button("Delete") // keyed
 		})
 	}
 	for _, label := range []string{"A", "B"} {
-		ui.Button(c, label) // the labels differ
+		ui.Button(label) // the labels differ
 	}
 	for range 2 {
 		// viva:ignore unkeyed-button
-		ui.Button(c, "Same")
+		ui.Button("Same")
 	}
-	ui.Modal(c, &m.open, "Title", ui.ModalSpec{}, nil, nil)
-	ui.Text(c.Part("note"), "Note")      // a Text takes no name
-	ui.Row(c.Part("aside")).Children(func() {
-		ui.Text(c, "Aside") // the Row is named
+	ui.Modal(&m.open, "Title", ui.ModalSpec{}, nil, nil)
+	ui.Part("note")
+	ui.Text("Note") // a Text takes no name
+	ui.Part("aside")
+	ui.Row().Children(func() {
+		ui.Text("Aside") // the Row is named
 	})
 }
 
@@ -84,7 +86,7 @@ func TestVetFindsPageMistakes(t *testing.T) {
 	for _, finding := range findings {
 		got = append(got, finding.check+"@"+strconv.Itoa(finding.pos.Line))
 	}
-	want := []string{"kept-context@14", "unkeyed-button@20", "named-leaf@36"}
+	want := []string{"unkeyed-button@19", "named-leaf@37"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("findings = %v, want %v", got, want)
 	}
@@ -105,28 +107,28 @@ type model struct {
 	open  bool
 }
 
-func (m *model) page(c ui.C) {
-	ui.Memo(c, m.open, func() { // want memo-value: m.items.Name
-		ui.Text(c, m.items.Name)
+func (m *model) page() {
+	ui.MemoOn(m.open, func() { // want memo-value: m.items.Name
+		ui.Text(m.items.Name)
 	})
-	ui.Memo(c, m.items, func() {
-		ui.Text(c, m.items.Name) // the whole row
+	ui.MemoOn(m.items, func() {
+		ui.Text(m.items.Name) // the whole row
 	})
-	ui.Memo(c, *m.items, func() {
-		ui.Text(c, m.items.Name) // the row itself
+	ui.MemoOn(*m.items, func() {
+		ui.Text(m.items.Name) // the row itself
 	})
-	ui.Memo(c, m.items.Name, func() {
-		ui.Text(c, m.items.Name) // the exact field
+	ui.MemoOn(m.items.Name, func() {
+		ui.Text(m.items.Name) // the exact field
 	})
-	ui.Memo(c, m.items.Name, func() { // want memo-value: m.items.Done
-		ui.Textf(c, "%v", m.items.Done)
+	ui.MemoOn(m.items.Name, func() { // want memo-value: m.items.Done
+		ui.Textf("%v", m.items.Done)
 	})
-	ui.Memo(c, m.items.Name, func() { // want memo-value: m.open
-		ui.Textf(c, "%v", m.open)
+	ui.MemoOn(m.items.Name, func() { // want memo-value: m.open
+		ui.Textf("%v", m.open)
 	})
 	// viva:ignore memo-value
-	ui.Memo(c, m.open, func() {
-		ui.Text(c, m.items.Name) // ignored
+	ui.MemoOn(m.open, func() {
+		ui.Text(m.items.Name) // ignored
 	})
 }
 
@@ -187,7 +189,7 @@ type holder struct {
 
 var global ui.Box // want kept-context
 
-func (h *holder) page(c ui.C) {
+func (h *holder) page() {
 	box := h.box
 	go func() { _ = box }() // want kept-context
 	go use(box)             // want kept-context
@@ -234,6 +236,68 @@ func TestVetFindsKeptPaintValues(t *testing.T) {
 			want = append(want, "kept-context@"+strconv.Itoa(i+1))
 		}
 	}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("findings = %v, want %v", got, want)
+	}
+}
+
+const vetDeliveryPage = `package main
+
+import (
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/ui"
+)
+
+func page() { ui.Text("x") }
+
+func main() {
+	var delivery app.Delivery
+	delivery.Post(func() {}) // want post-result
+	go delivery.Post(func() {}) // want post-result
+	if !delivery.Post(func() {}) {
+		return
+	}
+	_ = delivery.Post(func() {})
+	defer delivery.Post(func() {}) // want post-result
+	var application app.Application
+	application.Delivery().Post(func() {}) // want post-result
+	_ = page
+}
+`
+
+func TestVetFindsUncheckedPostResults(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a module")
+	}
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := t.TempDir()
+	write := func(name, content string) {
+		if err := os.WriteFile(filepath.Join(directory, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sum, err := os.ReadFile(filepath.Join(root, "go.sum"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("go.mod", "module page\n\ngo 1.26\n\nrequire github.com/vivaui/viva v0.0.0\n\nreplace github.com/vivaui/viva => "+root+"\n")
+	write("go.sum", string(sum))
+	write("main.go", vetDeliveryPage)
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOWORK", "off")
+
+	findings, err := vetPackages(directory, []string{"./..."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, finding := range findings {
+		got = append(got, finding.check+"@"+strconv.Itoa(finding.pos.Line))
+	}
+	want := []string{"post-result@12", "post-result@13", "post-result@18", "post-result@20"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("findings = %v, want %v", got, want)
 	}

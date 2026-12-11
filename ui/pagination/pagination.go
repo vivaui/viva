@@ -5,7 +5,7 @@
 //
 //	m.pager = pagination.State{PageSize: 20}
 //	// in the page:
-//	pagination.View(c, "Pages", &m.pager, pagination.Spec{Total: len(m.rows), SizeOptions: []int{10, 20, 50}, ShowTotal: true})
+//	pagination.View("Pages", &m.pager, pagination.Spec{Total: len(m.rows), SizeOptions: []int{10, 20, 50}, ShowTotal: true})
 //	if m.pager.Changed() {
 //		// m.pager.Page or m.pager.PageSize moved: load the rows
 //	}
@@ -117,11 +117,11 @@ func (s *State) sizeLabel(size int) string {
 
 // window appends the items of the page row: the first page, the last page and
 // the pages around the current one, with an ellipsis where pages are left out.
-func (s *State) window(c ui.C, pages int, labels Labels) {
+func (s *State) window(pages int, labels Labels) {
 	add := func(page int) {
-		s.items = append(s.items, ui.PaginationItem{ID: ui.ID(c), Label: s.number(page), Kind: ui.PaginationPage, Current: page == s.Page})
+		s.items = append(s.items, ui.PaginationItem{ID: ui.ID(), Label: s.number(page), Kind: ui.PaginationPage, Current: page == s.Page})
 	}
-	s.items = append(s.items, ui.PaginationItem{ID: ui.ID(c), Label: labels.Previous, Kind: ui.PaginationPrevious, Disabled: s.Page <= 1})
+	s.items = append(s.items, ui.PaginationItem{ID: ui.ID(), Label: labels.Previous, Kind: ui.PaginationPrevious, Disabled: s.Page <= 1})
 	if pages <= 7 {
 		for page := 1; page <= pages; page++ {
 			add(page)
@@ -147,12 +147,11 @@ func (s *State) window(c ui.C, pages int, labels Labels) {
 		}
 		add(pages)
 	}
-	s.items = append(s.items, ui.PaginationItem{ID: ui.ID(c), Label: labels.Next, Kind: ui.PaginationNext, Disabled: s.Page >= pages})
+	s.items = append(s.items, ui.PaginationItem{ID: ui.ID(), Label: labels.Next, Kind: ui.PaginationNext, Disabled: s.Page >= pages})
 }
 
-// View declares the row at c. label names the group for assistive technology.
-// Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, state *State, spec Spec) ui.Box {
+// View declares the row. label names the group for assistive technology.
+func View(label string, state *State, spec Spec) ui.Box {
 	if state == nil {
 		panic("pagination: View needs its State")
 	}
@@ -167,21 +166,21 @@ func View(c ui.C, label string, state *State, spec Spec) ui.Box {
 	total := max(spec.Total, 0)
 	pages := state.pages(total)
 	state.Page = min(max(state.Page, 1), pages)
-	theme := c.Theme()
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
-	row := ui.Flow(c).Items(ui.Center).Gap(metrics.GapItem * 1.5).LineGap(metrics.GapItem)
-	row = row.HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+	row := ui.Flow().Items(ui.Center).Gap(metrics.GapItem * 1.5).LineGap(metrics.GapItem)
+	row = row.HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	row.Children(func() {
 		if spec.ShowTotal {
 			if state.total.text == "" || state.total.rows != total {
 				state.total.rows = total
 				state.total.text = labels.Total + " " + strconv.Itoa(total)
 			}
-			ui.Text(c, state.total.text).Muted().Shrink(0)
+			ui.Text(state.total.text).Muted().Shrink(0)
 		}
 		state.items = state.items[:0]
-		state.window(c, pages, labels)
-		items := ui.Pagination(c, state.items)
+		state.window(pages, labels)
+		items := ui.Pagination(state.items)
 		if id, ok := items.Chosen(); ok {
 			for _, item := range state.items {
 				if item.ID != id || item.Disabled {
@@ -204,7 +203,7 @@ func View(c ui.C, label string, state *State, spec Spec) ui.Box {
 				state.sizeName = state.sizeLabel
 			}
 			state.sizePick = state.PageSize
-			choice := ui.Select(c, &state.sizePick, spec.SizeOptions, state.sizeName).Width(88)
+			choice := ui.Select(&state.sizePick, spec.SizeOptions, state.sizeName).Width(88)
 			choice.Label(labels.PerPage)
 			if size := state.sizePick; size != state.PageSize {
 				first := (state.Page - 1) * state.PageSize
@@ -218,7 +217,7 @@ func View(c ui.C, label string, state *State, spec Spec) ui.Box {
 				state.jumpOpt[0] = ui.WithID(spec.JumperID)
 				options = state.jumpOpt[:]
 			}
-			field := ui.TextField(c, &state.jump, labels.GoTo, labels.GoTo, options...).Width(112)
+			field := ui.TextField(&state.jump, labels.GoTo, labels.GoTo, options...).Width(112)
 			if field.Submitted() {
 				if page, err := strconv.Atoi(state.jump.Text()); err == nil {
 					state.goTo(min(max(page, 1), pages))

@@ -10,7 +10,7 @@
 //		DividerIDs: []gfx.ID{first, second},
 //		Cell: func(d *ui.DrawContext, index int, bounds gfx.Rect) { ... },
 //	}
-//	columnresize.View(c, "Files", cols).FillWidth().Height(220)
+//	columnresize.View("Files", cols).FillWidth().Height(220)
 package columnresize
 
 import (
@@ -54,13 +54,13 @@ type Columns struct {
 	hits     []gfx.Rect
 }
 
-// View declares the column row at c. Give it a size.
-func View(c ui.C, label string, columns *Columns) ui.Box {
+// View declares the column row. Give it a size.
+func View(label string, columns *Columns) ui.Box {
 	if columns == nil {
 		panic("columnresize: View needs its Columns")
 	}
 	columns.prepare()
-	return ui.Control(c, label, &columns.handlers).Draw(columns.drawFn)
+	return ui.Control(label, &columns.handlers).Draw(columns.drawFn)
 }
 
 func (c *Columns) prepare() {

@@ -31,6 +31,10 @@ const uiPath = "github.com/vivaui/viva/ui"
 // type checked through the facade unaliases to base.
 const basePath = "github.com/vivaui/viva/base"
 
+// appPath is where the application runtime lives: the Delivery whose Post
+// reports whether an update was accepted.
+const appPath = "github.com/vivaui/viva/app"
+
 // isUIPackage reports whether path is the ui facade or the engine below it.
 func isUIPackage(path string) bool { return path == uiPath || path == basePath }
 
@@ -157,7 +161,7 @@ func vetPackages(directory string, patterns []string) ([]vetFinding, error) {
 
 func importsFlex(pkg listedPackage) bool {
 	for _, path := range pkg.Imports {
-		if path == uiPath {
+		if path == uiPath || path == appPath {
 			return true
 		}
 	}
@@ -215,6 +219,12 @@ func vetPackage(pkg listedPackage, exports map[string]string) ([]vetFinding, err
 	for _, file := range files {
 		checker.file = file
 		checker.walk(file, nil)
+		ast.Inspect(file, func(n ast.Node) bool {
+			if block, ok := n.(*ast.BlockStmt); ok {
+				checker.namedLeaves(block)
+			}
+			return true
+		})
 		checker.retained(file)
 		checker.goroutines(file)
 	}
@@ -228,20 +238,9 @@ type vetChecker struct {
 	findings []vetFinding
 }
 
-// isContext reports whether t is ui.C (a *ui.Ctx): what a page and its
-// components are declared with.
-func isContext(t types.Type) bool {
-	pointer, ok := types.Unalias(t).(*types.Pointer)
-	if !ok {
-		return false
-	}
-	named, ok := types.Unalias(pointer.Elem()).(*types.Named)
-	return ok && named.Obj().Pkg() != nil && isUIPackage(named.Obj().Pkg().Path()) && named.Obj().Name() == "Ctx"
-}
-
-// isRetainedType reports whether t is a value that belongs to one paint: ui.C,
-// ui.Box, or a container or function type that can carry one. Holding one
-// across paints reads a reused node.
+// isRetainedType reports whether t is a value that belongs to one paint: ui.Box,
+// or a container or function type that can carry one. Holding one across paints
+// reads a reused node.
 func isRetainedType(t types.Type) bool {
 	if t == nil {
 		return false
@@ -280,7 +279,7 @@ func isRetainedType(t types.Type) bool {
 			return false
 		}
 		switch object.Name() {
-		case "Ctx", "Box":
+		case "Box":
 			return true
 		}
 		return false
@@ -290,10 +289,6 @@ func isRetainedType(t types.Type) bool {
 
 // retainedCheck names what is kept and how to keep the persistent identity instead.
 func retainedCheck(t types.Type) string {
-	if isContext(t) {
-		return "a ui.C is kept in a struct, but it is valid only inside the page function it was given to: " +
-			"keep the *ui.Page that NewPage returns, or pass c down as a parameter"
-	}
 	return "a per-paint ui value (a Box or parts value) is kept across paints, but it names a node of one paint: " +
 		"keep the *ui.Page and a gfx.ID, or pass the value down as a parameter"
 }
@@ -308,16 +303,52 @@ func (checker *vetChecker) walk(node ast.Node, stack []ast.Node) {
 		if call, ok := n.(*ast.CallExpr); ok {
 			checker.call(call, stack)
 		}
+		switch statement := n.(type) {
+		case *ast.ExprStmt:
+			checker.uncheckedPost(statement.X)
+		case *ast.GoStmt:
+			checker.uncheckedPost(statement.Call)
+		case *ast.DeferStmt:
+			checker.uncheckedPost(statement.Call)
+		}
 		stack = append(stack, n)
 		return true
 	})
+}
+
+// uncheckedPost reports a Delivery.Post whose result is thrown away. The result
+// says whether the update was accepted: false means the queue is full or the
+// application is not running, and the update will never run.
+func (checker *vetChecker) uncheckedPost(expression ast.Expr) {
+	call, ok := expression.(*ast.CallExpr)
+	if !ok {
+		return
+	}
+	selector, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "Post" {
+		return
+	}
+	selection := checker.info.Selections[selector]
+	if selection == nil {
+		return
+	}
+	receiver := types.Unalias(selection.Recv())
+	if pointer, ok := receiver.(*types.Pointer); ok {
+		receiver = types.Unalias(pointer.Elem())
+	}
+	named, ok := receiver.(*types.Named)
+	if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != appPath || named.Obj().Name() != "Delivery" {
+		return
+	}
+	checker.report(call, "post-result", "the result of Delivery.Post says whether the update was accepted, and is thrown away: "+
+		"handle it, or keep only the newest snapshot of this work with PostLatest, which never fails for a full queue")
 }
 
 // call checks one call of package ui: a Button whose label is the same in every
 // row of a loop whose rows have no Key, or a Memo whose value does not cover
 // what its function reads.
 func (checker *vetChecker) call(call *ast.CallExpr, stack []ast.Node) {
-	selector, ok := call.Fun.(*ast.SelectorExpr)
+	selector, ok := calledSelector(call.Fun)
 	if !ok {
 		return
 	}
@@ -328,12 +359,82 @@ func (checker *vetChecker) call(call *ast.CallExpr, stack []ast.Node) {
 	switch selector.Sel.Name {
 	case "Button":
 		checker.unkeyedButton(call, stack)
-	case "Memo":
+	case "MemoOn":
 		checker.memo(call)
 	}
-	if namelessLeaves[selector.Sel.Name] {
-		checker.namedLeaf(call, selector.Sel.Name)
+}
+
+// namedLeaves reports a Key or Part given to an element that takes no name: the
+// name is set for the next element a block declares, and the dev build stops on
+// one given to a leaf. It looks at each pair of statements in a block.
+func (checker *vetChecker) namedLeaves(block *ast.BlockStmt) {
+	for i := 0; i+1 < len(block.List); i++ {
+		name := checker.namingStatement(block.List[i])
+		if name == "" {
+			continue
+		}
+		if element := checker.firstElement(block.List[i+1]); element != "" {
+			checker.report(block.List[i+1], "named-leaf", fmt.Sprintf(
+				"ui.%s takes no name, so this %s names nothing (a dev build stops here): give the %s to the row or control around it",
+				element, name, name))
+		}
 	}
+}
+
+// namingStatement is the Key, KeyInt or Part a statement of package ui gives,
+// or "" for any other statement.
+func (checker *vetChecker) namingStatement(statement ast.Stmt) string {
+	expression, ok := statement.(*ast.ExprStmt)
+	if !ok {
+		return ""
+	}
+	call, ok := expression.X.(*ast.CallExpr)
+	if !ok {
+		return ""
+	}
+	selector, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || !checker.isUIFunction(selector) {
+		return ""
+	}
+	switch selector.Sel.Name {
+	case "Key", "KeyInt", "Part":
+		return selector.Sel.Name
+	}
+	return ""
+}
+
+// firstElement is the first element of package ui a statement declares, when it
+// is one that takes no name.
+func (checker *vetChecker) firstElement(statement ast.Stmt) string {
+	// The first element the statement declares is the first package ui function
+	// it calls, read outermost first: ui.Row().Children(fn) declares a Row,
+	// which takes the name, whatever its children use it for.
+	found, named := "", false
+	ast.Inspect(statement, func(n ast.Node) bool {
+		if found != "" || named {
+			return false
+		}
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		selector, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || !checker.isUIFunction(selector) {
+			return true
+		}
+		if namelessLeaves[selector.Sel.Name] {
+			found = selector.Sel.Name
+		} else {
+			named = true
+		}
+		return false
+	})
+	return found
+}
+
+func (checker *vetChecker) isUIFunction(selector *ast.SelectorExpr) bool {
+	pkg, ok := checker.info.Uses[identOf(selector.X)].(*types.PkgName)
+	return ok && pkg.Imported().Path() == uiPath
 }
 
 // namelessLeaves are the elements of package ui that take no name: they have no
@@ -343,50 +444,20 @@ var namelessLeaves = map[string]bool{
 	"Icon": true, "Image": true, "Spacer": true, "Divider": true, "Spinner": true,
 }
 
-// namedLeaf reports a Key or a Part given straight to an element that takes no
-// name: the dev build stops on it, and a release build drops the name.
-func (checker *vetChecker) namedLeaf(call *ast.CallExpr, element string) {
-	if len(call.Args) == 0 {
-		return
-	}
-	naming, ok := call.Args[0].(*ast.CallExpr)
-	if !ok {
-		return
-	}
-	selector, ok := naming.Fun.(*ast.SelectorExpr)
-	if !ok {
-		return
-	}
-	switch selector.Sel.Name {
-	case "Key", "KeyInt", "Part":
-	default:
-		return
-	}
-	if t := checker.info.Types[selector.X].Type; t == nil || !isContext(t) {
-		return
-	}
-	checker.report(call, "named-leaf", fmt.Sprintf(
-		"ui.%s takes no name, so this %s names nothing (a dev build stops here): give the %s to the row or control around it, or pass c",
-		element, selector.Sel.Name, selector.Sel.Name))
-}
-
 // unkeyedButton reports a Button with the same label in every row of a loop
 // whose rows have no Key: a click can move to the wrong row.
 func (checker *vetChecker) unkeyedButton(call *ast.CallExpr, stack []ast.Node) {
-	if len(call.Args) != 2 {
+	if len(call.Args) != 1 {
 		return
 	}
-	if t := checker.info.Types[call.Args[0]].Type; t == nil || !isContext(t) {
-		return
-	}
-	value := checker.info.Types[call.Args[1]].Value
+	value := checker.info.Types[call.Args[0]].Value
 	loop := innermostLoop(stack)
 	if value == nil || loop == nil || checker.keyedIn(loop, call) {
 		return
 	}
 	checker.report(call, "unkeyed-button", fmt.Sprintf(
 		"every row of this loop has a Button labeled %s and the rows have no Key, so a row added or removed above moves a click to the wrong row: "+
-			"declare each row with ui.Row(c.KeyInt(item.ID)) (or c.Key(name)) and the Button inside it", value.ExactString()))
+			"give each row its key with ui.KeyInt(item.ID) (or ui.Key(name)) before it, and the Button inside it", value.ExactString()))
 }
 
 // memo reports a Memo whose value does not cover a root or field its function
@@ -395,17 +466,14 @@ func (checker *vetChecker) unkeyedButton(call *ast.CallExpr, stack []ast.Node) {
 // read reported as missing is a real dependency the value expression never
 // mentions.
 func (checker *vetChecker) memo(call *ast.CallExpr) {
-	if len(call.Args) != 3 {
+	if len(call.Args) != 2 {
 		return
 	}
-	if t := checker.info.Types[call.Args[0]].Type; t == nil || !isContext(t) {
-		return
-	}
-	fn, ok := ast.Unparen(call.Args[2]).(*ast.FuncLit)
+	fn, ok := ast.Unparen(call.Args[1]).(*ast.FuncLit)
 	if !ok {
 		return
 	}
-	cover, known := memoCoverage(checker.info, call.Args[1])
+	cover, known := memoCoverage(checker.info, call.Args[0])
 	if !known {
 		return
 	}
@@ -426,7 +494,7 @@ func (checker *vetChecker) memo(call *ast.CallExpr) {
 		missing = append(missing[:3], "...")
 	}
 	checker.report(call, "memo-value", "the Memo's value does not cover "+strings.Join(missing, ", ")+
-		", which its function reads: pass the row itself (ui.Memo(c, *row, ...)) or a key that includes these fields, "+
+		", which its function reads: pass the row itself (ui.MemoOn(*row, ...)) or a key that includes these fields, "+
 		"or silence this line with viva:ignore memo-value")
 }
 
@@ -551,7 +619,7 @@ func memoReads(info *types.Info, fn *ast.FuncLit) []string {
 			if root == nil {
 				return true
 			}
-			if object, ok := info.Uses[root].(*types.Var); ok && !object.IsField() && !isContext(object.Type()) && object.Pos() < fn.Pos() {
+			if object, ok := info.Uses[root].(*types.Var); ok && !object.IsField() && object.Pos() < fn.Pos() {
 				reads = append(reads, path)
 			}
 		case *ast.Ident:
@@ -559,7 +627,7 @@ func memoReads(info *types.Info, fn *ast.FuncLit) []string {
 				return true
 			}
 			object, ok := info.Uses[node].(*types.Var)
-			if !ok || object.IsField() || isContext(object.Type()) || object.Pos() >= fn.Pos() {
+			if !ok || object.IsField() || object.Pos() >= fn.Pos() {
 				return true
 			}
 			reads = append(reads, node.Name)
@@ -616,8 +684,9 @@ func innermostLoop(stack []ast.Node) ast.Node {
 	return nil
 }
 
-// keyedIn reports whether the loop's body names a row with Key, KeyInt or a
-// Memo's key before the call: c.Key(...) or c.KeyInt(...) anywhere in it.
+// keyedIn reports whether the loop's body names what it declares before the
+// call: a ui.Key or ui.KeyInt statement, or a Memo or Each scope, anywhere
+// earlier in it.
 func (checker *vetChecker) keyedIn(loop ast.Node, call *ast.CallExpr) bool {
 	keyed := false
 	ast.Inspect(loop, func(n ast.Node) bool {
@@ -625,8 +694,9 @@ func (checker *vetChecker) keyedIn(loop ast.Node, call *ast.CallExpr) bool {
 			return false
 		}
 		if inner, ok := n.(*ast.CallExpr); ok && inner.Pos() < call.Pos() {
-			if selector, ok := inner.Fun.(*ast.SelectorExpr); ok && (selector.Sel.Name == "Key" || selector.Sel.Name == "KeyInt") {
-				if t := checker.info.Types[selector.X].Type; t != nil && isContext(t) {
+			if selector, ok := calledSelector(inner.Fun); ok && checker.isUIFunction(selector) {
+				switch selector.Sel.Name {
+				case "Key", "KeyInt", "Memo", "MemoOn", "Each":
 					keyed = true
 				}
 			}
@@ -634,6 +704,21 @@ func (checker *vetChecker) keyedIn(loop ast.Node, call *ast.CallExpr) bool {
 		return true
 	})
 	return keyed
+}
+
+// calledSelector is the function a call names. A call that names its type
+// arguments, as ui.Memo[int, int](…) does, is a call of the function the index
+// wraps.
+func calledSelector(fun ast.Expr) (*ast.SelectorExpr, bool) {
+	fun = ast.Unparen(fun)
+	switch indexed := fun.(type) {
+	case *ast.IndexExpr:
+		fun = indexed.X
+	case *ast.IndexListExpr:
+		fun = indexed.X
+	}
+	selector, ok := fun.(*ast.SelectorExpr)
+	return selector, ok
 }
 
 func identOf(expression ast.Expr) *ast.Ident {

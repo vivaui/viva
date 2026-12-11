@@ -2,7 +2,6 @@ package base
 
 import (
 	"time"
-	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
 )
@@ -53,19 +52,22 @@ type DrawerSpec struct {
 // title the panel is the body's alone, edge to edge, as an assistant or an inspector
 // that draws its own header is. footer may be nil.
 //
-//	ui.Drawer(c, &m.details, "Host", ui.DrawerSpec{Description: h.Name}, func() { ... }, nil)
+//	ui.Drawer(&m.details, "Host", ui.DrawerSpec{Description: h.Name}, func() { ... }, nil)
 //
-// Not inside a Memo.
-func Drawer(c C, open *bool, title string, spec DrawerSpec, body, footer func()) bool {
-	p := c.page
-	p.ForbidInMemo("Drawer")
-	if !*open {
-		return false
-	}
+// A Memo retains the contents on a separate root; the panel continues its own
+// dismissal, swipe and focus bookkeeping while the caller is skipped.
+func Drawer(open *bool, title string, spec DrawerSpec, body, footer func()) bool {
+	c := current()
+
+	return c.page.declareDrawer(open, title, spec, body, footer)
+}
+
+func (p *Page) drawerBox(scope gfx.Scope, title string, spec DrawerSpec, body, footer func()) (Box, bool) {
+	c := current()
+
 	if !spec.NonModal {
 		p.overlay = true
 	}
-	scope := p.BoundScope(pkDrawer, unsafe.Pointer(open))
 	d := DrawerDeclaration{DrawerSpec: spec, title: title, scope: scope.At(0), dismiss: scope.At(1), close: scope.At(2)}
 	if title == "" || spec.NoClose {
 		d.close = gfx.ID{}
@@ -81,8 +83,7 @@ func Drawer(c C, open *bool, title string, spec DrawerSpec, body, footer func())
 		}
 		s.seen = p.epoch
 		if d.swipe(c.f, s) {
-			*open = false
-			return true
+			return Box{}, true
 		}
 	}
 	drawer := c.f.Drawer(d, footer != nil)
@@ -100,22 +101,25 @@ func Drawer(c C, open *bool, title string, spec DrawerSpec, body, footer func())
 	if footer != nil {
 		Box{f: c.f, i: decl.footer, gen: c.f.gen}.drawerPart(footer, decl.layer)
 	}
-	if decl.spec.InitialFocus.IsZero() && !spec.NonModal {
-		for _, part := range [2]int32{decl.body, decl.footer} {
-			if part < 0 {
-				continue
-			}
-			if id := c.f.FirstControl(part); !id.IsZero() {
-				decl.spec.InitialFocus = id
-				break
-			}
+	return drawer, false
+}
+
+func (p *Page) focusDrawerFirst(drawer Box) {
+	c := current()
+
+	decl := &WidgetsOf(c.f).drawers[drawer.N().Aux]
+	if !decl.spec.InitialFocus.IsZero() || decl.spec.NonModal {
+		return
+	}
+	for _, part := range [2]int32{decl.body, decl.footer} {
+		if part < 0 {
+			continue
+		}
+		if id := c.f.FirstControl(part); !id.IsZero() {
+			decl.spec.InitialFocus = id
+			return
 		}
 	}
-	if drawer.Dismissed() {
-		*open = false
-		return true
-	}
-	return false
 }
 
 // DrawerDeclaration is a Drawer as the frame paints it: its title, its identities,

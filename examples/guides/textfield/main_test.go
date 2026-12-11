@@ -6,12 +6,13 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 func TestTextField(t *testing.T) {
 	m := &model{}
 	page := ui.NewPage(ui.PageConfig{View: m.page})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 480, Height: 240}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 480, Height: 240}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 type model struct {
@@ -30,10 +31,10 @@ func newModel() *model {
 // page declares the table. A header click sorts the rows by that column, up, then
 // down, then back in their own order; a row click and the arrow keys select a row, and the table keeps the selection and the scroll
 // position itself.
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(24).Gap(12).Children(func() {
-		ui.Text(c, "Servers").FontSize(20).Bold()
-		table := ui.Table(c, &m.table, ui.TableSpec{
+func (m *model) page() {
+	ui.Column().Fill().Pad(24).Gap(12).Children(func() {
+		ui.Text("Servers").FontSize(20).Bold()
+		table := ui.Table(&m.table, ui.TableSpec{
 			Source:  &m.rows,
 			Striped: true,
 			Columns: []ui.TableColumn{
@@ -47,7 +48,7 @@ func (m *model) page(c ui.C) {
 			m.sortRows()
 		}
 		if row := m.table.Selected(); row >= 0 {
-			ui.Text(c, "Selected: "+m.rows[row][0]).Muted()
+			ui.Text("Selected: " + m.rows[row][0]).Muted()
 		}
 	})
 }
@@ -71,7 +72,7 @@ func (m *model) sortRows() {
 }
 
 func main() {
-	if err := ui.Run(app.Config{Title: "Servers", Width: 720, Height: 480}, ui.PageConfig{View: newModel().page}); err != nil {
+	if err := desktop.Run(app.Config{Title: "Servers", Width: 720, Height: 480}, ui.PageConfig{View: newModel().page}); err != nil {
 		log.Fatal(err)
 	}
 }

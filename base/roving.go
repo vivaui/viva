@@ -8,14 +8,20 @@ import (
 // rover is a Choice or a Tabs strip declared in the last paint, whose arrow keys
 // move between its options.
 type rover struct {
-	f    *Frame
-	Node int32
-	tabs bool
+	f           *Frame
+	Node        int32
+	tabs        bool
+	scope       gfx.Scope
+	owner       *identityOwner
+	epoch       uint32
+	options     []style.SegmentOption
+	orientation TabsOrientation
+	disabled    bool
 }
 
 // rove records that node, a Choice or a Tabs, takes arrow keys.
-func (p *Page) rove(f *Frame, Node Box, tabs bool) {
-	p.rovers = append(p.rovers, rover{f: f, Node: Node.i, tabs: tabs})
+func (p *Page) rove(f *Frame, Node Box, scope gfx.Scope, tabs bool) {
+	p.keepRover(f, Node, scope, tabs)
 	if p.roveRoute == nil {
 		p.keyRoute, p.roveRoute = (*Page).RouteKey, (*Page).RoveKey
 	}
@@ -24,7 +30,7 @@ func (p *Page) rove(f *Frame, Node Box, tabs bool) {
 // slides records that state, a Slider declared in this paint, takes the keys that
 // move its thumb while it has the focus.
 func (p *Page) slides(state *SliderState) {
-	p.sliders = append(p.sliders, state)
+	p.keepSlider(state)
 	if p.sliderRoute == nil {
 		p.keyRoute, p.sliderRoute = (*Page).RouteKey, (*Page).SliderKey
 	}
@@ -63,30 +69,10 @@ func (p *Page) RoveKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		return gfx.EventResult{}, false
 	}
 	for _, r := range p.rovers {
-		n := &r.f.Nodes[r.Node]
-		var next gfx.ID
-		var ok bool
-		if r.tabs {
-			d := &WidgetsOf(r.f).tabs[n.Aux]
-			if _, inside := event.Target.In(d.scope); !inside {
-				continue
-			}
-			options := make([]TabOption, len(d.labels))
-			for i, label := range d.labels {
-				options[i] = TabOption{ID: d.scope.At(i), Label: label}
-			}
-			orientation := TabsHorizontal
-			if d.vertical {
-				orientation = TabsVertical
-			}
-			next, ok = TabsKeyDown(event.Target, options, orientation, WritingLTR, event.Key)
-		} else {
-			options := WidgetsOf(r.f).segmented[n.Aux].options
-			if !hasOption(options, event.Target) {
-				continue
-			}
-			next, ok = SegmentedControlKeyDown(event.Target, options, WritingLTR, event.Key)
+		if r.disabled || !r.owner.current(p.epoch) || !hasOption(r.options, event.Target) {
+			continue
 		}
+		next, ok := rovingKeyDown(event.Target, r.options, r.orientation, WritingLTR, event.Key)
 		if !ok {
 			return gfx.EventResult{}, false
 		}

@@ -22,9 +22,11 @@ var comparedWithTheirStyledForm = []string{
 // so there is nothing to compare them with. ToggleBase has no Toggle on the page.
 var withoutStyledForm = []string{"ToggleBase"}
 
-// A Base of a page is declared in a file that also declares the control it undresses. This
-// test makes a new one say which of the two lists it belongs to, so a Base cannot be added
-// without deciding whether it must stay the same control as the one with a look.
+// A Base of a page is an exported function of this package whose name ends in Base (the
+// frame's own constructors are methods), declared in a file that also declares the control
+// it undresses. This test makes a new one say which of the two lists it belongs to, so a
+// Base cannot be added without deciding whether it must stay the same control as the one
+// with a look.
 func TestEveryPageBaseIsComparedOrExplained(t *testing.T) {
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -46,12 +48,7 @@ func TestEveryPageBaseIsComparedOrExplained(t *testing.T) {
 			if !ok || fn.Recv != nil || !fn.Name.IsExported() || !strings.HasSuffix(fn.Name.Name, "Base") {
 				continue
 			}
-			// A page element takes the page's C first; the frame's own constructors are methods.
-			if params := fn.Type.Params.List; len(params) > 0 {
-				if ident, ok := params[0].Type.(*ast.Ident); ok && ident.Name == "C" {
-					found = append(found, fn.Name.Name)
-				}
-			}
+			found = append(found, fn.Name.Name)
 		}
 	}
 	known := append(slices.Clone(comparedWithTheirStyledForm), withoutStyledForm...)

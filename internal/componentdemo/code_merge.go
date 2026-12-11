@@ -95,7 +95,7 @@ m.merge.Snapshot.Editor.Value = result
 m.merge.Snapshot.Editor.VerticalScrollbarID = codeeditor.Shown
 // m.acceptID is the caller's stable hit ID for the Accept action.
 m.merge.Snapshot.Actions = []mergeAction{{Row: 1, Incoming: true, ID: m.acceptID, Label: "Accept"}}
-codeeditor.MergeView(c, "Merge result", &m.merge).Fill()
+codeeditor.MergeView("Merge result", &m.merge).Fill()
 // Next and previous: from the caret's row to an unresolved conflict.
 row, _ := m.merge.Code.RowOfOffset(m.caret)
 if index, ok := m.merge.Snapshot.NextConflict(row, true); ok {
@@ -131,7 +131,7 @@ m.merge.Snapshot.Editor.Value = result
 m.merge.Snapshot.Editor.VerticalScrollbarID = codeeditor.Shown
 // m.acceptID 是调用方为“接受”操作分配的稳定命中 ID。
 m.merge.Snapshot.Actions = []mergeAction{{Row: 1, Incoming: true, ID: m.acceptID, Label: "接受"}}
-codeeditor.MergeView(c, "合并结果", &m.merge).Fill()
+codeeditor.MergeView("合并结果", &m.merge).Fill()
 // 上一个/下一个：从光标所在行找未解决的冲突。
 row, _ := m.merge.Code.RowOfOffset(m.caret)
 if index, ok := m.merge.Snapshot.NextConflict(row, true); ok {
@@ -201,9 +201,9 @@ func (state *State) paintCodeMerge(canvas *gfx.Canvas, theme gfx.Theme, size gfx
 		remaining = state.Text("剩余 1 个冲突", "1 conflict remaining")
 	}
 	var stage ui.Box
-	state.drawPage(canvas, theme, size, 750, state.Text("Code Merge · 三方对比", "Code Merge · Three-way comparison"), func(c ui.C) {
-		ui.Text(c, remaining).FontSize(theme.Metrics.FontSizeS).Muted()
-		stage = ui.Slot(c).FillWidth().Height(min(float32(230), max(size.Height-105, 120)))
+	state.drawPage(canvas, theme, size, 750, state.Text("Code Merge · 三方对比", "Code Merge · Three-way comparison"), func() {
+		ui.Text(remaining).FontSize(theme.Metrics.FontSizeS).Muted()
+		stage = ui.Slot().FillWidth().Height(min(float32(230), max(size.Height-105, 120)))
 	})
 	demo.component.Paint(canvas, theme, stage.Rect(), merge)
 	if canvas.Clicked(codeMergeAccept) {

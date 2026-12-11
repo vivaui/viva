@@ -29,10 +29,10 @@ type model struct {
 	targets []float32
 }
 
-func (m *model) content(c ui.C) {
+func (m *model) content() {
 	for _, label := range testLabels {
-		ui.Row(c).Height(62).Children(func() {
-			ui.Text(c, label)
+		ui.Row().Height(62).Children(func() {
+			ui.Text(label)
 		})
 	}
 }
@@ -59,8 +59,8 @@ func (m *model) wire() {
 	}
 }
 
-func (m *model) viewPage(c ui.C) {
-	messagescroller.View(c, "Message stream", &m.view).FillWidth().Height(200)
+func (m *model) viewPage() {
+	messagescroller.View("Message stream", &m.view).FillWidth().Height(200)
 }
 
 func (m *model) draw() {

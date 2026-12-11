@@ -99,6 +99,15 @@ func (x *ComboState) GetEmpty() string { return x.empty }
 // GetF reads the f of ComboState for the styled painting layer.
 func (x *ComboState) GetF() *Frame { return x.f }
 
+// GetDisabled reads the disabled of ComboState for the styled painting layer.
+func (x *ComboState) GetDisabled() bool { return x.disabled }
+
+// GetPlaceNode reads the placeNode of ComboState for the styled painting layer.
+func (x *ComboState) GetPlaceNode() int32 { return x.placeNode }
+
+// GetPlaceOffset reads the placeOffset of ComboState for the styled painting layer.
+func (x *ComboState) GetPlaceOffset() Rect { return x.placeOffset }
+
 // GetGen reads the gen of ComboState for the styled painting layer.
 func (x *ComboState) GetGen() uint32 { return x.gen }
 
@@ -134,18 +143,6 @@ func (x *ComboState) GetScratch() []ComboboxOption { return x.scratch }
 
 // GetSynced reads the synced of ComboState for the styled painting layer.
 func (x *ComboState) GetSynced() string { return x.synced }
-
-// GetF reads the f of Ctx for the styled painting layer.
-func (x *Ctx) GetF() *Frame { return x.f }
-
-// GetNextSet reads the nextSet of Ctx for the styled painting layer.
-func (x *Ctx) GetNextSet() bool { return x.nextSet }
-
-// GetPage reads the page of Ctx for the styled painting layer.
-func (x *Ctx) GetPage() *Page { return x.page }
-
-// GetStateSeq reads the stateSeq of Ctx for the styled painting layer.
-func (x *Ctx) GetStateSeq() map[stateName]uint32 { return x.stateSeq }
 
 // GetBody reads the body of DialogDecl for the styled painting layer.
 func (x *DialogDecl) GetBody() int32 { return x.body }
@@ -287,9 +284,6 @@ func (x *Extra) GetLayout() Layout { return x.layout }
 
 // GetMaxPct reads the maxPct of Extra for the styled painting layer.
 func (x *Extra) GetMaxPct() [2]float32 { return x.maxPct }
-
-// GetMemo reads the memo of Extra for the styled painting layer.
-func (x *Extra) GetMemo() int32 { return x.memo }
 
 // GetMoves reads the moves of Extra for the styled painting layer.
 func (x *Extra) GetMoves() bool { return x.moves }
@@ -676,7 +670,7 @@ func (x *MenuRow) GetKey() gfx.Key { return x.key }
 func (x *MenuRow) GetModifiers() gfx.Modifiers { return x.modifiers }
 
 // GetPageContent reads the pageContent of MenuRow for the styled painting layer.
-func (x *MenuRow) GetPageContent() func(c C, bounds Rect) { return x.pageContent }
+func (x *MenuRow) GetPageContent() func(bounds Rect) { return x.pageContent }
 
 // GetSubmenu reads the submenu of MenuRow for the styled painting layer.
 func (x *MenuRow) GetSubmenu() bool { return x.submenu }
@@ -688,9 +682,6 @@ func (x *MenuRow) GetTrailing() func(Surface *gfx.Canvas, bounds gfx.Rect, Palet
 
 // GetTrailingWidth reads the trailingWidth of MenuRow for the styled painting layer.
 func (x *MenuRow) GetTrailingWidth() float32 { return x.trailingWidth }
-
-// GetApplication reads the application of Page for the styled painting layer.
-func (x *Page) GetApplication() any { return x.application }
 
 // GetAreaKey reads the areaKey of Page for the styled painting layer.
 func (x *Page) GetAreaKey() func(*Field, gfx.KeyEvent) gfx.EventResult { return x.areaKey }
@@ -726,10 +717,17 @@ func (x *Page) GetConfig() PageConfig { return x.config }
 func (x *Page) GetContexts() []contextTarget { return x.contexts }
 
 // GetControls reads the controls of Page for the styled painting layer.
-func (x *Page) GetControls() []controlEntry { return x.controls }
+func (x *Page) GetControls() []controlEntry {
+	result := make([]controlEntry, 0, len(x.controls))
+	for _, entry := range x.controls {
+		if entry.owner.current(x.epoch) {
+			result = append(result, entry)
+		}
+	}
+	return result
+}
 
 // GetCtx reads the ctx of Page for the styled painting layer.
-func (x *Page) GetCtx() Ctx { return x.ctx }
 
 // GetDrag reads the drag of Page for the styled painting layer.
 func (x *Page) GetDrag() *DragState { return x.drag }
@@ -755,7 +753,7 @@ func (x *Page) GetFieldKeyRoute() func(*Page, gfx.KeyEvent) (gfx.EventResult, bo
 }
 
 // GetFields reads the fields of Page for the styled painting layer.
-func (x *Page) GetFields() []fieldEntry { return x.fields }
+func (x *Page) GetFields() []*fieldEntry { return x.fields }
 
 // GetFocusFields reads the focusFields of Page for the styled painting layer.
 func (x *Page) GetFocusFields() map[any]any { return x.focusFields }
@@ -776,7 +774,7 @@ func (x *Page) GetGroupIDs() []gfx.ID { return x.groupIDs }
 func (x *Page) GetGroupRoute() func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) { return x.groupRoute }
 
 // GetGroupStops reads the groupStops of Page for the styled painting layer.
-func (x *Page) GetGroupStops() map[gfx.ID]groupStop { return x.groupStops }
+func (x *Page) GetGroupStops() map[gfx.ID]*groupStop { return x.groupStops }
 
 // GetGroups reads the groups of Page for the styled painting layer.
 func (x *Page) GetGroups() []focusGroup { return x.groups }
@@ -868,7 +866,7 @@ func (x *Page) GetRoot() gfx.Scope { return x.root }
 func (x *Page) GetRoveRoute() func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) { return x.roveRoute }
 
 // GetRovers reads the rovers of Page for the styled painting layer.
-func (x *Page) GetRovers() []rover { return x.rovers }
+func (x *Page) GetRovers() []*rover { return x.rovers }
 
 // GetScopes reads the scopes of Page for the styled painting layer.
 func (x *Page) GetScopes() []*protoScope { return x.scopes }
@@ -891,8 +889,13 @@ func (x *Page) GetPointerShortcutRoute() func(*Page, gfx.PointerEvent) (gfx.Even
 	return x.pointerShortcutRoute
 }
 
-// GetShortcuts reads the shortcuts of Page for the styled painting layer.
-func (x *Page) GetShortcuts() []shortcutEntry { return x.shortcuts }
+// GetShortcuts returns a declaration-order snapshot of the active shortcuts.
+func (x *Page) GetShortcuts() []shortcutEntry {
+	if x.shortcuts == nil || x.shortcuts.root.count == 0 {
+		return nil
+	}
+	return x.shortcuts.appendEntries(&x.shortcuts.root, make([]shortcutEntry, 0, x.shortcuts.root.count))
+}
 
 // GetSliderRoute reads the sliderRoute of Page for the styled painting layer.
 func (x *Page) GetSliderRoute() func(*Page, gfx.KeyEvent) (gfx.EventResult, bool) {
@@ -1296,9 +1299,6 @@ func (x *TreeRow) GetItem() style.TreeItem { return x.item }
 
 // GetKey reads the key of TreeRow for the styled painting layer.
 func (x *TreeRow) GetKey() int { return x.key }
-
-// GetC reads the c of TreeState for the styled painting layer.
-func (x *TreeState) GetC() C { return x.c }
 
 // GetChevrons reads the chevrons of TreeState for the styled painting layer.
 func (x *TreeState) GetChevrons() gfx.Scope { return x.chevrons }
@@ -1741,7 +1741,13 @@ func (x *memoEntry) GetKeys() []keyKey { return x.keys }
 func (x *memoEntry) GetListens() bool { return x.listens }
 
 // GetMemos reads the memos of memoEntry for the styled painting layer.
-func (x *memoEntry) GetMemos() []*memoEntry { return x.memos }
+func (x *memoEntry) GetMemos() []*memoEntry {
+	var entries []*memoEntry
+	for entry := x.children.first; entry != nil; entry = entry.next {
+		entries = append(entries, entry)
+	}
+	return entries
+}
 
 // GetNames reads the names of memoEntry for the styled painting layer.
 func (x *memoEntry) GetNames() []gfx.ID { return x.names }
@@ -2168,8 +2174,8 @@ func (x *Frame) SetPaintPopoverFn(v func(f *Frame, i int32, n *Node)) { x.paintP
 func (x *PopoverDecl) SpecPtr() *PopoverSpec { return &x.spec }
 
 // NewPopoverDecl makes a popover declaration.
-func NewPopoverDecl(spec PopoverSpec, anchor int32, layer uint16) PopoverDecl {
-	return PopoverDecl{spec: spec, Anchor: anchor, layer: layer}
+func NewPopoverDecl(spec PopoverSpec, anchor PopupAnchor, layer uint16) PopoverDecl {
+	return PopoverDecl{spec: spec, Anchor: anchor.node, anchor: anchor.retained, layer: layer}
 }
 
 // SetRects is set by the styled painting layer.

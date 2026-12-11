@@ -16,29 +16,29 @@ var denseLabels = [...]string{"Save", "Cancel", "Deploy", "Connect", "Open", "Re
 // denseButtons is a page made of buttons, as a toolbar-heavy workbench is: every
 // variant and size, with and without an icon, in a few rows of a table. It has no
 // other control, so a change in what a button costs is the change in the page.
-func denseButtons(c ui.C) {
-	ui.Column(c).Fill().Pad(12).Gap(8).Children(func() {
-		ui.Row(c).Gap(6).Children(func() {
+func denseButtons() {
+	ui.Column().Fill().Pad(12).Gap(8).Children(func() {
+		ui.Row().Gap(6).Children(func() {
 			for i := 0; i < 8; i++ {
-				ui.Button(c, denseLabels[i]).Small().Ghost().Icon(denseIcon)
+				ui.Button(denseLabels[i]).Small().Ghost().Icon(denseIcon)
 			}
 		})
-		ui.Row(c).Gap(6).Children(func() {
-			ui.Button(c, "Default")
-			ui.Button(c, "Secondary").Secondary()
-			ui.Button(c, "Outline").Outline()
-			ui.Button(c, "Ghost").Ghost()
-			ui.Button(c, "Link").Link()
-			ui.Button(c, "Destructive").Destructive()
-			ui.Button(c, "XSmall").XSmall()
-			ui.Button(c, "Large").Large()
-			ui.Button(c, "").IconOnly().Icon(denseIcon)
+		ui.Row().Gap(6).Children(func() {
+			ui.Button("Default")
+			ui.Button("Secondary").Secondary()
+			ui.Button("Outline").Outline()
+			ui.Button("Ghost").Ghost()
+			ui.Button("Link").Link()
+			ui.Button("Destructive").Destructive()
+			ui.Button("XSmall").XSmall()
+			ui.Button("Large").Large()
+			ui.Button("").IconOnly().Icon(denseIcon)
 		})
 		for r := 0; r < 40; r++ {
-			ui.Row(c).FillWidth().Gap(6).Children(func() {
-				ui.Text(c, "row").Grow(1)
-				ui.Button(c, denseLabels[r%len(denseLabels)]).Small().Outline()
-				ui.Button(c, "More").Small().Ghost().Icon(denseIcon)
+			ui.Row().FillWidth().Gap(6).Children(func() {
+				ui.Text("row").Grow(1)
+				ui.Button(denseLabels[r%len(denseLabels)]).Small().Outline()
+				ui.Button("More").Small().Ghost().Icon(denseIcon)
 			})
 		}
 	})

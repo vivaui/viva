@@ -18,28 +18,30 @@ type basesModel struct {
 	paintFn        func(*ui.DrawContext)
 }
 
-func (m *basesModel) page(c ui.C) {
-	ui.Column(c).Pad(16).Gap(8).Children(func() {
-		if ui.ButtonBase(c, "Base button").Pad(8).Children(func() { ui.Text(c, "Press") }).Clicked() {
+func (m *basesModel) page() {
+	ui.Column().Pad(16).Gap(8).Children(func() {
+		if ui.ButtonBase("Base button").Pad(8).Children(func() { ui.Text("Press") }).Clicked() {
 			m.clicks++
 		}
-		if ui.CheckboxBase(c, &m.on, "Base check").Changed() {
+		if ui.CheckboxBase(&m.on, "Base check").Changed() {
 			m.changed++
 		}
-		ui.SwitchBase(c, &m.s, "Base switch")
-		ui.ToggleBase(c, &m.toggled, "Base toggle").Pad(4).Children(func() { ui.Text(c, "Bold") })
-		ui.Row(c).Gap(4).FocusGroup(ui.FocusHorizontal).Children(func() {
+		ui.SwitchBase(&m.s, "Base switch")
+		ui.ToggleBase(&m.toggled, "Base toggle").Pad(4).Children(func() { ui.Text("Bold") })
+		ui.Row().Gap(4).FocusGroup(ui.FocusHorizontal).Children(func() {
 			for _, name := range []string{"one", "two", "three"} {
-				ui.RadioBase(c.Key(name), &m.radio, name, radioLabels[name]).Pad(6).Children(func() { ui.Text(c, name) })
+				ui.Key(name)
+				ui.RadioBase(&m.radio, name, radioLabels[name]).Pad(6).Children(func() { ui.Text(name) })
 			}
 		})
-		ui.Row(c).Gap(4).Children(func() {
+		ui.Row().Gap(4).Children(func() {
 			for _, name := range []string{"general", "about"} {
-				ui.TabBase(c.Key(name), &m.tab, name, tabLabels[name]).Pad(6).Children(func() { ui.Text(c, name) })
+				ui.Key(name)
+				ui.TabBase(&m.tab, name, tabLabels[name]).Pad(6).Children(func() { ui.Text(name) })
 			}
 		})
-		ui.SliderBase(c, &m.slider).Height(16).Width(120).Label("Base slider")
-		ui.TextFieldBase(c, &m.Text, "Base field", "").Width(120)
+		ui.SliderBase(&m.slider).Height(16).Width(120).Label("Base slider")
+		ui.TextFieldBase(&m.Text, "Base field", "").Width(120)
 	})
 }
 
@@ -147,8 +149,8 @@ func TestPageBasesRepaintAllocates(t *testing.T) {
 func TestPageSliderTakesItsKeys(t *testing.T) {
 	var s ui.SliderState
 	s.Value = 50
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(8).Children(func() { ui.Slider(c, &s).Width(160).Label("Volume") })
+	d := openPage(t, func() {
+		ui.Column().Pad(8).Children(func() { ui.Slider(&s).Width(160).Label("Volume") })
 	})
 	d.click("Volume")
 	before := s.Value
@@ -174,9 +176,9 @@ func TestPageSelectBaseOpensAndPicks(t *testing.T) {
 	var trigger, panel func(*ui.DrawContext)
 	trigger = func(d *ui.DrawContext) { d.Canvas.Fill(d.Rect, d.Theme.Muted) }
 	panel = func(d *ui.DrawContext) { d.Canvas.Fill(d.Rect, d.Theme.Popover) }
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(8).Children(func() {
-			sel := ui.SelectBase(c, &size, sizes, nil).Label("Size").Size(100, 32).Draw(trigger)
+	d := openPage(t, func() {
+		ui.Column().Pad(8).Children(func() {
+			sel := ui.SelectBase(&size, sizes, nil).Label("Size").Size(100, 32).Draw(trigger)
 			if list, ok := sel.Popup(); ok {
 				list.Draw(panel)
 			}

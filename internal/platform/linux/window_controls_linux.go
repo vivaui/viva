@@ -189,15 +189,18 @@ func (win *window) toggleMaximize() {
 	win.sendToRoot(win.frame.stateAtom, [5]uint32{action, win.frame.maximizedVertical, win.frame.maximizedHorizontal, sourceApp})
 }
 
-func (win *window) setMaximized(maximized bool) bool {
+// setMaximized takes the maximized state the window manager reports, and
+// reports whether it changed and whether the application's callback ran.
+func (win *window) setMaximized(maximized bool) (changed, notified bool) {
 	if maximized == win.frame.maximized {
-		return false
+		return false, false
 	}
 	win.frame.maximized = maximized
 	if win.maximizeHandler != nil {
 		win.maximizeHandler(maximized)
+		notified = true
 	}
-	return true
+	return true, notified
 }
 
 // readMaximized reports whether the window manager lists the window as
@@ -237,35 +240,37 @@ func (win *window) observeWindowState(atoms []uint32) bool {
 }
 
 // propertyChanged follows the window state, and reports whether the maximized
-// state changed, which the buttons show.
-func (win *window) propertyChanged(event *xcbPropertyEvent) (bool, error) {
+// or fullscreen state changed, which the buttons show, and whether an
+// application callback ran for the change.
+func (win *window) propertyChanged(event *xcbPropertyEvent) (changed, notified bool, err error) {
 	if event.Window != win.id {
-		return false, nil
+		return false, false, nil
 	}
 	if win.wmStateAtom != 0 && event.Atom == win.wmStateAtom {
 		// WM_STATE is how the window manager says the window is iconic
 		// (minimized) or normal again.
 		minimized, err := win.readMinimized()
 		if err != nil || minimized == win.minimized {
-			return false, err
+			return false, false, err
 		}
 		win.minimized = minimized
 		if win.minimizeHandler != nil {
 			win.minimizeHandler(minimized)
 		}
-		return false, nil
+		return false, false, nil
 	}
 	if event.Atom != win.frame.stateAtom {
-		return false, nil
+		return false, false, nil
 	}
 	beforeFullscreen := win.fullscreen.Load()
+	win.fullscreenNotified = false
 	maximized, err := win.readMaximized()
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	win.frame.maximizePending = false
-	changed := win.setMaximized(maximized)
-	return changed || beforeFullscreen != win.fullscreen.Load(), nil
+	changed, notified = win.setMaximized(maximized)
+	return changed || beforeFullscreen != win.fullscreen.Load(), notified || win.fullscreenNotified, nil
 }
 
 // readMinimized reports whether WM_STATE says the window is iconic. A manager

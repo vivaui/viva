@@ -11,9 +11,9 @@ import (
 
 func TestBackgroundResultReachesTheWindow(t *testing.T) {
 	slowWork = func() string { time.Sleep(10 * time.Millisecond); return "done" }
-	var invalidator app.Invalidator
+	var delivery app.Delivery
 	var canvas gfx.Canvas
-	driver, err := app.NewDriver(newConfig(&model{status: "idle"}, &invalidator), &canvas)
+	driver, err := app.NewDriver(newConfig(&model{status: "idle"}, &delivery), &canvas)
 	if err != nil {
 		t.Fatal(err)
 	}

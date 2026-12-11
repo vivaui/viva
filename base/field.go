@@ -96,6 +96,7 @@ type Field struct {
 	// such a field bound to a string is wiped when the page forgets it and when
 	// the program replaces its text, so neither the editor nor its undo keeps it.
 	secret bool
+	mount  *fieldEntry
 }
 
 // Restrict limits what edits may put into the field: accept reports whether a rune
@@ -144,7 +145,7 @@ func (field *Field) ensure() *text.Editor {
 // made, as the field is kept there.
 //
 //	m.searchField.Bind(&m.search)
-//	ui.TextField(c, &m.searchField, "Search", "", ui.WithID(m.searchID))
+//	ui.TextField(&m.searchField, "Search", "", ui.WithID(m.searchID))
 func (field *Field) Bind(editor *text.Editor) {
 	if editor == nil {
 		panic("ui: Field.Bind needs an editor")
@@ -173,7 +174,7 @@ func (field *Field) SetText(Value string) {
 // The page shows the selection in the next paint.
 //
 //	m.preview.Select(0, 6)
-//	ui.TextField(c, &m.preview, "Preview", "", ui.WithID(id)).ReadOnly(true)
+//	ui.TextField(&m.preview, "Preview", "", ui.WithID(id)).ReadOnly(true)
 func (field *Field) Select(start, end int) {
 	field.ensure().SetSelection(text.Range{Start: start, End: end})
 }
@@ -200,7 +201,7 @@ func (f *Frame) FieldBase(field *Field, ID gfx.ID, Label, placeholder string) Bo
 // Warning(false) takes it away. A field marked Invalid keeps its destructive border
 // over it. A *Field sets Field.Warning where the model is made.
 //
-//	ui.TextField(c, &m.port, "Port", "").Warning(m.port == "22")
+//	ui.TextField(&m.port, "Port", "").Warning(m.port == "22")
 func (b Box) Warning(warning bool) Box {
 	n := b.N()
 	switch n.Kind {
@@ -220,8 +221,8 @@ func (b Box) Warning(warning bool) Box {
 // does from the field's own state. It still takes the focus, so the value stays
 // readable and selectable. ReadOnly(false) offers editing again.
 //
-//	ui.TextField(c, &m.token, "Token", "").ReadOnly(true)
-//	ui.TextArea(c, &m.notes, "Notes", "").Height(120).ReadOnly(m.archived)
+//	ui.TextField(&m.token, "Token", "").ReadOnly(true)
+//	ui.TextArea(&m.notes, "Notes", "").Height(120).ReadOnly(m.archived)
 //
 // It is the chained form for a field bound to a string; a *Field sets
 // Field.ReadOnly where the model is made.
@@ -268,7 +269,7 @@ func (b Box) Submitted() bool {
 // and Down move a list below it, and whose Escape closes it. The handler is a
 // chain on the TextField box:
 //
-//	search := ui.TextField(c, &m.query, "Search", "")
+//	search := ui.TextField(&m.query, "Search", "")
 //	search.OnKey(func(event gfx.KeyEvent) gfx.EventResult {
 //		switch event.Key {
 //		case gfx.KeyDown:
@@ -287,8 +288,6 @@ func (b Box) Submitted() bool {
 // reaches the field. The handler also switches the field to NavigationKeys:
 // Up, Down, PageUp and PageDown reach the application instead of moving the
 // caret, which is what a command palette needs.
-//
-// Not inside a Memo, whose copied fields are not declared.
 func (b Box) OnKey(handler func(gfx.KeyEvent) gfx.EventResult) Box {
 	n := b.N()
 	if n.Kind != kindInput {
@@ -297,22 +296,17 @@ func (b Box) OnKey(handler func(gfx.KeyEvent) gfx.EventResult) Box {
 	if handler == nil {
 		panic("ui: OnKey needs a handler")
 	}
-	if b.f.memoDepth > 0 {
-		panic("ui: OnKey in a Memo: a copied field is not declared, so its handler would disappear; declare it outside the Memo")
-	}
 	p := b.f.page
 	if p == nil {
 		panic("ui: OnKey is for a TextField of a page")
 	}
-	for i := len(p.fields) - 1; i >= 0; i-- {
-		if p.fields[i].ID == n.ID {
-			p.fields[i].key = handler
-			if p.fieldKeyRoute == nil {
-				p.keyRoute, p.fieldKeyRoute = (*Page).RouteKey, (*Page).FieldKey
-			}
-			WidgetsOf(b.f).inputs[n.Aux].NavigationKeys = true
-			return b
+	if entry := p.fieldRoutes[n.ID]; entry != nil && entry.epoch == p.epoch && entry.box == b.i {
+		entry.key = handler
+		if p.fieldKeyRoute == nil {
+			p.keyRoute, p.fieldKeyRoute = (*Page).RouteKey, (*Page).FieldKey
 		}
+		WidgetsOf(b.f).inputs[n.Aux].NavigationKeys = true
+		return b
 	}
 	panic("ui: OnKey must be chained on a TextField")
 }
@@ -326,7 +320,7 @@ func (b Box) OnKey(handler func(gfx.KeyEvent) gfx.EventResult) Box {
 // false lets the text paste as usual. A chat box uses it to attach what was
 // copied:
 //
-//	prompt := ui.TextArea(c, &m.prompt, "Message", "").Height(80)
+//	prompt := ui.TextArea(&m.prompt, "Message", "").Height(80)
 //	prompt.OnPaste(func(text string) bool {
 //		if files, err := app.ClipboardFiles(); err == nil {
 //			m.attach(files...)
@@ -344,8 +338,6 @@ func (b Box) OnKey(handler func(gfx.KeyEvent) gfx.EventResult) Box {
 //
 // Ask for the files first: most file managers put the file names on the
 // clipboard as text too. A cut is not a paste and is not offered.
-//
-// Not inside a Memo, whose copied fields are not declared.
 func (b Box) OnPaste(handler func(text string) bool) Box {
 	n := b.N()
 	if n.Kind != kindInput && n.Kind != kindTextarea {
@@ -354,28 +346,21 @@ func (b Box) OnPaste(handler func(text string) bool) Box {
 	if handler == nil {
 		panic("ui: OnPaste needs a handler")
 	}
-	if b.f.memoDepth > 0 {
-		panic("ui: OnPaste in a Memo: a copied field is not declared, so its handler would disappear; declare it outside the Memo")
-	}
 	p := b.f.page
 	if p == nil {
 		panic("ui: OnPaste is for a field of a page")
 	}
-	for i := len(p.fields) - 1; i >= 0; i-- {
-		if p.fields[i].ID == n.ID {
-			p.fields[i].paste = handler
-			return b
-		}
+	if entry := p.fieldRoutes[n.ID]; entry != nil && entry.epoch == p.epoch && entry.box == b.i {
+		entry.paste = handler
+		return b
 	}
 	panic("ui: OnPaste must be chained on a TextField or a TextArea")
 }
 
 // fieldPaste is the Box.OnPaste handler of the field id, or nil.
 func (p *Page) fieldPaste(id gfx.ID) func(string) bool {
-	for i := len(p.fields) - 1; i >= 0; i-- {
-		if p.fields[i].ID == id {
-			return p.fields[i].paste
-		}
+	if entry := p.liveField(id); entry != nil {
+		return entry.paste
 	}
 	return nil
 }

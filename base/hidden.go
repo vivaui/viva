@@ -8,7 +8,7 @@ import "slices"
 // so the controls in it keep their identities and state, and a responsive change
 // shows it again:
 //
-//	ui.Text(c, host.Address).Hide().From(ui.Expanded, func(b ui.Box) { b.Show() })
+//	ui.Text(host.Address).Hide().From(ui.Expanded, func(b ui.Box) { b.Show() })
 func (b Box) Hide() Box {
 	if b.i == 0 {
 		panic("ui: the page's root cannot be hidden")

@@ -148,11 +148,32 @@ type State struct {
 	// theme is the appearance and density the demo was last drawn with. The
 	// Page reads it through a pointer, so it is updated in place each paint.
 	theme gfx.Theme
+	// keep holds the functions the overlay examples declare once: a Dialog, a
+	// Drawer, a Popover and a Menu keep their parts for a later paint, so a
+	// function made in each paint would allocate once per paint.
+	keep  *keptDecls
 	flags uint64
 	// markdown keeps the Markdown example's arrays, so painting it again allocates nothing.
 	markdown *markdownScratch
 	values   [8]int32
 	points   [4]float32
+}
+
+// keptDecls are the parts of the overlay examples, made once.
+type keptDecls struct {
+	dialogBody, dialogFooter func()
+	drawerBody, drawerFooter func()
+	sheetBody, sheetFooter   func()
+	popoverBody              func()
+	dropdown, contextMenu    func(*ui.MenuItems)
+	alertBody, alertFooter   func()
+}
+
+func (state *State) kept() *keptDecls {
+	if state.keep == nil {
+		state.keep = new(keptDecls)
+	}
+	return state.keep
 }
 
 func New(componentID, exampleID string) (*State, error) {
@@ -307,12 +328,12 @@ func (state *State) pageFor(theme gfx.Theme) *ui.Page {
 // The Page is kept on the State: its Tree is the demos' own, its Root names the
 // demo's scope, and its Theme points at the State's field so a density or
 // appearance change reaches the next paint.
-func (state *State) drawPage(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size, maxWidth float32, _ string, content func(c ui.C)) {
+func (state *State) drawPage(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size, maxWidth float32, _ string, content func()) {
 	page := state.pageFor(theme)
-	page.Draw(canvas, gfx.Rect{Width: size.Width, Height: size.Height}, func(c ui.C) {
-		ui.Column(c).Fill().Pad(theme.Metrics.PadSurface).Items(ui.Center).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(maxWidth).Gap(theme.Metrics.GapItem).Children(func() {
-				content(c)
+	page.Draw(canvas, gfx.Rect{Width: size.Width, Height: size.Height}, func() {
+		ui.Column().Fill().Pad(theme.Metrics.PadSurface).Items(ui.Center).Children(func() {
+			ui.Column().FillWidth().MaxWidth(maxWidth).Gap(theme.Metrics.GapItem).Children(func() {
+				content()
 			})
 		})
 	})

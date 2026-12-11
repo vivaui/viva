@@ -1,9 +1,8 @@
 package ui
 
 import (
-	"sync"
+	"errors"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/base"
 )
 
@@ -15,20 +14,24 @@ type EditMenuLabels = base.EditMenuLabels
 // application gives a ContextMenu of its own.
 func WithoutEditMenu() Option { return base.WithoutEditMenu() }
 
-var installEditMenu, installPrimarySelection sync.Once
+// useEditMenu installs the menu painter the edit menu of a TextField or TextArea
+// needs. The clipboard is the page's host's (Host.Clipboard).
+func useEditMenu() { useMenu() }
 
-// useEditMenu installs the menu painter and the system clipboard the edit menu of
-// a TextField or TextArea needs.
-func useEditMenu() {
-	useMenu()
-	installEditMenu.Do(func() {
-		base.ClipboardText, base.SetClipboardText = app.ClipboardText, app.SetClipboardText
-	})
-}
+// ErrNoClipboard is what SetClipboardText reports for a page whose host offers no
+// clipboard.
+var ErrNoClipboard = errors.New("ui: the page's host offers no clipboard")
 
 // SetClipboardText puts text on the system clipboard, for a button that copies a
 // value (a fingerprint, a command): call it where the press is read. It returns the
-// platform's error when the clipboard cannot be written.
+// platform's error when the clipboard cannot be written, and ErrNoClipboard for a
+// page whose host offers none.
 //
-//	if ui.Button(c, "Copy").Clicked() { _ = ui.SetClipboardText(m.fingerprint) }
-func SetClipboardText(text string) error { return app.SetClipboardText(text) }
+//	if ui.Button("Copy").Clicked() { _ = ui.SetClipboardText(m.fingerprint) }
+func SetClipboardText(text string) error {
+	clipboard := CurrentPage().Clipboard()
+	if clipboard == nil {
+		return ErrNoClipboard
+	}
+	return clipboard.SetClipboardText(text)
+}

@@ -22,8 +22,8 @@ func ringTriangles(d *pageDriver, color gfx.Color) int {
 func TestProgressCircleKeepsItsSizeAndFillsWithItsFraction(t *testing.T) {
 	var box ui.Box
 	fraction := float32(0.25)
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(8).Children(func() { box = ui.Progress(c, fraction).Circle().Status(ui.StatusSuccess) })
+	d := openPage(t, func() {
+		ui.Column().Pad(8).Children(func() { box = ui.Progress(fraction).Circle().Status(ui.StatusSuccess) })
 	})
 	r := box.Rect()
 	if r.Width != 64 || r.Height != 64 {
@@ -47,7 +47,7 @@ func TestProgressCircleKeepsItsSizeAndFillsWithItsFraction(t *testing.T) {
 
 // The ring is a progress bar to assistive technology, with the fraction as its value.
 func TestProgressCircleIsAProgressBar(t *testing.T) {
-	d := openPage(t, func(c ui.C) { ui.Progress(c, 0.5).Circle().Label("Upload") })
+	d := openPage(t, func() { ui.Progress(0.5).Circle().Label("Upload") })
 	hit := d.hit("Upload")
 	if hit.Role != gfx.RoleProgressBar || hit.Range.Now != 50 || hit.Range.Max != 100 {
 		t.Fatalf("hit = role %v, range %+v; want a progress bar at 50 of 100", hit.Role, hit.Range)
@@ -55,7 +55,7 @@ func TestProgressCircleIsAProgressBar(t *testing.T) {
 }
 
 func TestProgressCircleRepaintsWithoutAllocating(t *testing.T) {
-	d := openPage(t, func(c ui.C) { ui.Progress(c, 0.6).Circle().Size(80, 80) })
+	d := openPage(t, func() { ui.Progress(0.6).Circle().Size(80, 80) })
 	d.repaint()
 	d.repaint()
 	if allocs := testing.AllocsPerRun(100, d.repaint); allocs != 0 {
@@ -67,7 +67,7 @@ func TestProgressCircleRepaintsWithoutAllocating(t *testing.T) {
 // fraction, in the status color, and still one progress bar to assistive technology.
 func TestProgressSegmentsFillTheFirstOnes(t *testing.T) {
 	filled := func(fraction float32) int {
-		d := openPage(t, func(c ui.C) { ui.Progress(c, fraction).Segments(5).Status(ui.StatusSuccess).Width(200).Label("Stages") })
+		d := openPage(t, func() { ui.Progress(fraction).Segments(5).Status(ui.StatusSuccess).Width(200).Label("Stages") })
 		n := 0
 		for _, primitive := range d.driver.Snapshot().Primitives {
 			if primitive.Color == pageTheme.Success {
@@ -81,14 +81,14 @@ func TestProgressSegmentsFillTheFirstOnes(t *testing.T) {
 			t.Fatalf("a fraction of %v fills %d segments, want %d", fraction, got, want)
 		}
 	}
-	d := openPage(t, func(c ui.C) { ui.Progress(c, 0.6).Segments(5).Width(200).Label("Stages") })
+	d := openPage(t, func() { ui.Progress(0.6).Segments(5).Width(200).Label("Stages") })
 	if hit := d.hit("Stages"); hit.Role != gfx.RoleProgressBar {
 		t.Fatalf("a segmented bar is a %v, want a progress bar", hit.Role)
 	}
 }
 
 func TestProgressSegmentsRepaintWithoutAllocating(t *testing.T) {
-	d := openPage(t, func(c ui.C) { ui.Progress(c, 0.6).Segments(5).Width(200) })
+	d := openPage(t, func() { ui.Progress(0.6).Segments(5).Width(200) })
 	d.repaint()
 	d.repaint()
 	if allocs := testing.AllocsPerRun(100, d.repaint); allocs != 0 {

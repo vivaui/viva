@@ -18,9 +18,10 @@ func TestAKeyGivenToATextIsReported(t *testing.T) {
 			t.Fatalf("recovered %q, want the Key and the Text named", message)
 		}
 	}()
-	openPage(t, func(c ui.C) {
-		ui.Text(c.Key("row"), "row")
-		ui.Row(c)
+	openPage(t, func() {
+		ui.Key("row")
+		ui.Text("row")
+		ui.Row()
 	})
 	t.Fatal("a Key on a Text was not reported")
 }

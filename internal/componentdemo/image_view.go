@@ -2,7 +2,6 @@ package componentdemo
 
 import (
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/image"
 )
 
@@ -13,25 +12,25 @@ var imageViewComponent = Component{
 	Examples: []Example{
 		{ID: "fit", Title: "适配视口", Description: "应用提供已解码且有界的像素；页面控件把整张图居中放进调用方给出的视口。", Height: 300, Snippet: `components.PaintImageView(canvas, theme, bounds, components.ImageViewOptions{Bitmap: bitmap})`, PageSnippet: `// m.bitmap is the caller-decoded 160 × 100 image.
 m.picture.Reset().Bitmap(m.bitmap).Fit()
-image.View(c, "Fit preview", m.picture).FillWidth().Height(240)`, PageSnippetZh: `// m.bitmap 是调用方已解码的 160 × 100 图像。
+image.View("Fit preview", m.picture).FillWidth().Height(240)`, PageSnippetZh: `// m.bitmap 是调用方已解码的 160 × 100 图像。
 m.picture.Reset().Bitmap(m.bitmap).Fit()
-image.View(c, "适配预览", m.picture).FillWidth().Height(240)`},
+image.View("适配预览", m.picture).FillWidth().Height(240)`},
 		{ID: "actual", Title: "一个图像像素对应一个设备像素", Description: "Actual 在分数 DPI 缩放下保持实际像素尺寸；视口由页面用 Size 给出。", Height: 300, Snippet: `components.PaintImageView(canvas, theme, bounds, components.ImageViewOptions{Bitmap: bitmap, Zoom: 1})`, PageSnippet: `// m.bitmap is 160 × 100 bitmap pixels; Actual is one per device pixel.
 m.picture.Reset().Bitmap(m.bitmap).Actual()
-image.View(c, "Actual pixels", m.picture).Size(160, 100)`, PageSnippetZh: `// m.bitmap 是 160 × 100 位图像素；Actual 让一个位图像素对应一个设备像素。
+image.View("Actual pixels", m.picture).Size(160, 100)`, PageSnippetZh: `// m.bitmap 是 160 × 100 位图像素；Actual 让一个位图像素对应一个设备像素。
 m.picture.Reset().Bitmap(m.bitmap).Actual()
-image.View(c, "实际像素", m.picture).Size(160, 100)`},
+image.View("实际像素", m.picture).Size(160, 100)`},
 		{ID: "zoom-pan", Title: "缩放与平移", Description: "显式 Zoom 与 Pan 让大图超出视口并由组件裁剪；Pointer 与 Scroll 交给应用处理拖动和滚轮缩放。", Height: 300, Snippet: `components.PaintImageView(canvas, theme, bounds, components.ImageViewOptions{
     Bitmap: bitmap, Zoom: 2, Pan: gfx.Point{X: 18, Y: -12},
 })`, PageSnippet: `// m.zoom and m.pan are the application's zoom and pan state.
 m.picture.Reset().Bitmap(m.bitmap).Zoom(m.zoom).Pan(m.pan)
 m.picture.Pointer = m.dragImage
 m.picture.Scroll = m.zoomImage
-image.View(c, "Zoom and pan", m.picture).FillWidth().Height(240)`, PageSnippetZh: `// m.zoom 和 m.pan 是应用的缩放与平移状态。
+image.View("Zoom and pan", m.picture).FillWidth().Height(240)`, PageSnippetZh: `// m.zoom 和 m.pan 是应用的缩放与平移状态。
 m.picture.Reset().Bitmap(m.bitmap).Zoom(m.zoom).Pan(m.pan)
 m.picture.Pointer = m.dragImage
 m.picture.Scroll = m.zoomImage
-image.View(c, "缩放与平移", m.picture).FillWidth().Height(240)`},
+image.View("缩放与平移", m.picture).FillWidth().Height(240)`},
 	},
 }
 
@@ -79,17 +78,17 @@ func imageViewDemoFor(state *State) *imageViewDemo {
 
 func (state *State) paintImageView(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	demo := imageViewDemoFor(state)
-	state.drawPage(canvas, theme, size, 520, state.Text("图像视图", "Image View"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 520, state.Text("图像视图", "Image View"), func() {
 		switch state.exampleID {
 		case "actual":
 			demo.view.Reset().Bitmap(*state.imageBitmap).Actual()
-			image.View(c, state.Text("实际像素", "Actual pixels"), &demo.view).Size(160, 100)
+			image.View(state.Text("实际像素", "Actual pixels"), &demo.view).Size(160, 100)
 		case "zoom-pan":
 			demo.view.Reset().Bitmap(*state.imageBitmap).Zoom(demo.zoom).Pan(demo.pan)
-			image.View(c, state.Text("缩放与平移", "Zoom and pan"), &demo.view).FillWidth().Height(240)
+			image.View(state.Text("缩放与平移", "Zoom and pan"), &demo.view).FillWidth().Height(240)
 		default:
 			demo.view.Reset().Bitmap(*state.imageBitmap).Fit()
-			image.View(c, state.Text("适配预览", "Fit preview"), &demo.view).FillWidth().Height(240)
+			image.View(state.Text("适配预览", "Fit preview"), &demo.view).FillWidth().Height(240)
 		}
 	})
 }

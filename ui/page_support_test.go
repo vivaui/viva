@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // pageDriver is a headless window that paints a Page.
@@ -18,7 +19,7 @@ type pageDriver struct {
 
 var pageTheme = gfx.LightTheme()
 
-func openPage(t *testing.T, View func(ui.C)) *pageDriver {
+func openPage(t *testing.T, View func()) *pageDriver {
 	t.Helper()
 	return openPageWith(t, ui.PageConfig{View: View}, app.Config{})
 }
@@ -31,7 +32,7 @@ func openPageWith(t *testing.T, config ui.PageConfig, Base app.Config) *pageDriv
 	if Base.Width == 0 {
 		Base.Width, Base.Height = 480, 480
 	}
-	driver, err := app.NewDriver(ui.Configure(page, Base), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, Base), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +111,7 @@ func benchCanvas() *gfx.Canvas {
 	return canvas
 }
 
-func drawPage(page *ui.Page, Surface *gfx.Canvas, View func(ui.C)) {
+func drawPage(page *ui.Page, Surface *gfx.Canvas, View func()) {
 	Surface.Reset()
 	Surface.BeginFrame()
 	page.Draw(Surface, gfx.Rect{Width: 600, Height: 400}, View)
@@ -191,3 +192,10 @@ func BenchmarkFrameFleet(b *testing.B) {
 		canvas.EndFrame()
 	}
 }
+
+// testClipboard is a host's clipboard for a page drawn without a window.
+type testClipboard struct{ text, primary string }
+
+func (c *testClipboard) ClipboardText() (string, error)        { return c.text, nil }
+func (c *testClipboard) SetClipboardText(text string) error    { c.text = text; return nil }
+func (c *testClipboard) SetPrimarySelection(text string) error { c.primary = text; return nil }

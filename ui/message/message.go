@@ -3,7 +3,7 @@
 // including ui.Bubble for the body, so a page declares a message without
 // rebuilding its avatar, metadata and alignment:
 //
-//	message.View(c, "Ari", message.New().
+//	message.View("Ari", message.New().
 //		Name("Ari · Design").Time("09:42").Avatar("AR").
 //		Body("Native preview ready."))
 //
@@ -42,8 +42,8 @@ type Row struct {
 	end     bool
 	avatar  bool
 	reserve bool
-	content func(ui.C)
-	actions func(ui.C)
+	content func()
+	actions func()
 }
 
 // New returns an empty start-aligned message whose body is a secondary bubble.
@@ -118,7 +118,7 @@ func (m Row) Surface(variant ui.BubbleVariant) Row {
 // one text: an image, a stack of attachment cards or a rich preview. The
 // callback is declared in the content column, so its own alignment is the
 // caller's. Body is ignored when Content is set.
-func (m Row) Content(content func(ui.C)) Row {
+func (m Row) Content(content func()) Row {
 	m.content = content
 	return m
 }
@@ -126,38 +126,36 @@ func (m Row) Content(content func(ui.C)) Row {
 // Actions paints the row's actions below the body, aligned with the message.
 // The callback declares the controls, so their identities and handlers are the
 // caller's own.
-func (m Row) Actions(actions func(ui.C)) Row {
+func (m Row) Actions(actions func()) Row {
 	m.actions = actions
 	return m
 }
 
-// View declares the message row at c. label names the row for assistive
-// technology. Give it a width; the row is as tall as its avatar, metadata, body
-// and actions.
-//
-// Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, message Row) ui.Box {
-	metrics := c.Theme().Metrics
+// View declares the message row. label names the row for assistive technology.
+// Give it a width; the row is as tall as its avatar, metadata, body and
+// actions.
+func View(label string, message Row) ui.Box {
+	metrics := ui.PageTheme().Metrics
 	hasAvatar := message.avatar || message.reserve
-	row := ui.Row(c).Gap(metrics.GapItem).Items(ui.Start)
+	row := ui.Row().Gap(metrics.GapItem).Items(ui.Start)
 	if label != "" {
-		row = row.HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+		row = row.HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	}
 	row.Children(func() {
 		if hasAvatar && !message.end {
-			avatar(c, message, metrics.ControlHeight)
+			avatar(message, metrics.ControlHeight)
 		}
-		ui.Column(c).Gap(components.MessageSlotGap(metrics)).Grow(1).Children(func() {
+		ui.Column().Gap(components.MessageSlotGap(metrics)).Grow(1).Children(func() {
 			if message.name != "" || message.time != "" {
-				metadata(c, message)
+				metadata(message)
 			}
-			body(c, message)
+			body(message)
 			if message.actions != nil {
-				actions(c, message)
+				actions(message)
 			}
 		})
 		if hasAvatar && message.end {
-			avatar(c, message, metrics.ControlHeight)
+			avatar(message, metrics.ControlHeight)
 		}
 	})
 	return row
@@ -168,15 +166,15 @@ func View(c ui.C, label string, message Row) ui.Box {
 // group for assistive technology; give each Row its own Name, Time and
 // avatar or ReserveAvatar.
 //
-//	message.Group(c, "Ari", first.ReserveAvatar(), last.Avatar("AR"))
-func Group(c ui.C, label string, messages ...Row) ui.Box {
-	column := ui.Column(c).Gap(components.MessageGroupGap(c.Theme().Metrics))
+//	message.Group("Ari", first.ReserveAvatar(), last.Avatar("AR"))
+func Group(label string, messages ...Row) ui.Box {
+	column := ui.Column().Gap(components.MessageGroupGap(ui.PageTheme().Metrics))
 	if label != "" {
-		column = column.HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+		column = column.HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	}
 	column.Children(func() {
 		for _, row := range messages {
-			View(c, "", row)
+			View("", row)
 		}
 	})
 	return column
@@ -184,35 +182,35 @@ func Group(c ui.C, label string, messages ...Row) ui.Box {
 
 // metadata paints the sender name and timestamp above the body. The name takes
 // the free room so the time sits at the far edge, as a chat header does.
-func metadata(c ui.C, message Row) {
-	look := c.Theme()
-	row := ui.Row(c).Gap(look.Metrics.GapItem).Items(ui.Center)
+func metadata(message Row) {
+	look := ui.PageTheme()
+	row := ui.Row().Gap(look.Metrics.GapItem).Items(ui.Center)
 	if message.end {
 		row = row.Justify(ui.End)
 	}
 	row.Children(func() {
 		if message.name != "" {
-			name := ui.Text(c, message.name).FontSize(look.Metrics.FontSizeS).Bold()
+			name := ui.Text(message.name).FontSize(look.Metrics.FontSizeS).Bold()
 			if message.time != "" {
 				name.Grow(1)
 			}
 		}
 		if message.time != "" {
-			ui.Text(c, message.time).FontSize(look.Metrics.FontSizeS).Muted()
+			ui.Text(message.time).FontSize(look.Metrics.FontSizeS).Muted()
 		}
 	})
 }
 
 // body paints the caller's content or one bubble.
-func body(c ui.C, message Row) {
+func body(message Row) {
 	if message.content != nil {
-		message.content(c)
+		message.content()
 		return
 	}
 	if message.body == "" {
 		return
 	}
-	bubble := ui.Bubble(c, message.body, message.surface)
+	bubble := ui.Bubble(message.body, message.surface)
 	if message.end {
 		bubble.Self(ui.End)
 	} else {
@@ -221,33 +219,33 @@ func body(c ui.C, message Row) {
 }
 
 // actions paints the caller's action row on the message's side.
-func actions(c ui.C, message Row) {
-	row := ui.Row(c).Gap(c.Theme().Metrics.GapItem).Items(ui.Center)
+func actions(message Row) {
+	row := ui.Row().Gap(ui.PageTheme().Metrics.GapItem).Items(ui.Center)
 	if message.end {
 		row = row.Justify(ui.End)
 	}
 	row.Children(func() {
-		message.actions(c)
+		message.actions()
 	})
 }
 
 // avatar paints the initials or image circle, or reserves the column.
-func avatar(c ui.C, message Row, side float32) {
+func avatar(message Row, side float32) {
 	if message.reserve && !message.avatar {
-		ui.Spacer(c).Size(side, side).Shrink(0)
+		ui.Spacer().Size(side, side).Shrink(0)
 		return
 	}
-	look := c.Theme()
-	stack := ui.Stack(c).Size(side, side).Shrink(0)
+	look := ui.PageTheme()
+	stack := ui.Stack().Size(side, side).Shrink(0)
 	stack.Children(func() {
 		if message.image.Width > 0 && message.image.Height > 0 {
-			ui.Image(c, message.image).Fill()
+			ui.Image(message.image).Fill()
 			return
 		}
-		face := ui.Column(c).Fill().Radius(side / 2).Background(look.Muted).Center()
+		face := ui.Column().Fill().Radius(side / 2).Background(look.Muted).Center()
 		face.Children(func() {
 			if message.initials != "" {
-				ui.Text(c, message.initials).FontSize(look.Metrics.FontSizeS).
+				ui.Text(message.initials).FontSize(look.Metrics.FontSizeS).
 					Weight(gfx.WeightSemibold).Muted()
 			}
 		})

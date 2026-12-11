@@ -16,15 +16,15 @@ type fileDropModel struct {
 	hidden       bool
 }
 
-func (m *fileDropModel) page(c ui.C) {
-	ui.Column(c).Fill().Pad(16).Gap(8).Children(func() {
+func (m *fileDropModel) page() {
+	ui.Column().Fill().Pad(16).Gap(8).Children(func() {
 		if m.hidden {
 			return
 		}
-		ui.Column(c).Height(120).FillWidth().Hit(ui.ID(c), "Outer").DropFiles(&m.outer).Children(func() {
-			ui.Row(c).Height(40).FillWidth().Hit(ui.ID(c), "Inner").DropFiles(&m.inner)
+		ui.Column().Height(120).FillWidth().Hit(ui.ID(), "Outer").DropFiles(&m.outer).Children(func() {
+			ui.Row().Height(40).FillWidth().Hit(ui.ID(), "Inner").DropFiles(&m.inner)
 		})
-		ui.Row(c).Height(30).FillWidth().Hit(ui.ID(c), "Elsewhere")
+		ui.Row().Height(30).FillWidth().Hit(ui.ID(), "Elsewhere")
 	})
 }
 

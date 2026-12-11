@@ -18,10 +18,10 @@ func TestBoxPresenceFadesAnElementOutAfterItIsRemoved(t *testing.T) {
 	canvas.SetClock(func() time.Duration { return now })
 	presence := gfx.Presence{Motion: gfx.Motion{Duration: 100 * time.Millisecond, Easing: gfx.EaseLinear}, Fade: true}
 	shown := true
-	draw := func(c C) {
-		Column(c).Fill().Children(func() {
+	draw := func() {
+		Column().Fill().Children(func() {
 			if shown {
-				Column(c).Size(100, 40).Background(gfx.Color{Red: 1, Alpha: 1}).Hit(gfx.Item(7), "item").Presence(presence)
+				Column().Size(100, 40).Background(gfx.Color{Red: 1, Alpha: 1}).Hit(gfx.Item(7), "item").Presence(presence)
 			}
 		})
 	}
@@ -73,10 +73,10 @@ func TestListRowPresenceKeepsADeletedRowFadingOut(t *testing.T) {
 	list.Key = func(i int) int { return i + 1 }
 	first := 1
 	rows := 3
-	draw := func(c C) {
+	draw := func() {
 		list.Key = func(i int) int { return first + i }
-		Column(c).Fill().Children(func() {
-			List(c, &list, rows, func(row ListRow) {
+		Column().Fill().Children(func() {
+			List(&list, rows, func(row ListRow) {
 				colour := gfx.Color{Red: 0.1 * float32(row.Key), Alpha: 1}
 				row.Element.Height(40).Background(colour).Presence(presence)
 			}).Grow(1).MinHeight(0)

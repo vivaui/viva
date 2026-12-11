@@ -78,7 +78,10 @@ type keyKey struct {
 	isText bool
 }
 
-type keyEntry struct{ slot, epoch uint32 }
+type keyEntry struct {
+	slot, epoch uint32
+	owner       *identityOwner
+}
 
 // boundKey is one value a control is bound to; n counts the controls of the same
 // kind bound to it in one paint, which share the value but not the identity.
@@ -144,9 +147,14 @@ func movedFrom(prev []string, Label string, number int) bool {
 }
 
 type fieldEntry struct {
-	ID    gfx.ID
-	field *Field
-	box   int32                              // the field's element, for routing inside a wheel panel
-	key   func(gfx.KeyEvent) gfx.EventResult // Box.OnKey, while this field has the keyboard
-	paste func(string) bool                  // Box.OnPaste, offered every paste into this field
+	ID                                         gfx.ID
+	field                                      *Field
+	box                                        int32                              // the field's element, for routing inside a wheel panel
+	key                                        func(gfx.KeyEvent) gfx.EventResult // Box.OnKey, while this field has the keyboard
+	paste                                      func(string) bool                  // Box.OnPaste, offered every paste into this field
+	owner                                      *identityOwner
+	epoch                                      uint32
+	cache                                      *fieldCache
+	layer                                      uint16
+	area, editMenu, readOnly, disabled, secure bool
 }

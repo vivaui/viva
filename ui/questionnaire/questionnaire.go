@@ -14,7 +14,7 @@
 //		Back(m.previousID, "Back", m.back).
 //		Skip(m.skipID, "Skip", m.skip).
 //		Continue(m.nextID, "Continue", m.next)
-//	question.View(c, "State").FillWidth()
+//	question.View("State").FillWidth()
 //
 // Choices and actions are chained; the view paints exactly the Checked values
 // the caller supplies and calls the caller's callback after a click, so the
@@ -177,17 +177,15 @@ func (q *State) DisableContinue() *State {
 	return q
 }
 
-// View declares the question at c. label names the group for assistive
-// technology. Give it a width and the height the item may use; choices and
-// actions that do not fit are not painted, as in the component.
-//
-// Declare the view on its own, not inside a Memo.
-func (q *State) View(c ui.C, label string) ui.Box {
+// View declares the question. label names the group for assistive technology.
+// Give it a width and the height the item may use; choices and actions that do
+// not fit are not painted, as in the component.
+func (q *State) View(label string) ui.Box {
 	if q == nil {
 		panic("questionnaire: View needs its State")
 	}
 	q.prepare()
-	return ui.Control(c, label, &q.handlers).Draw(q.drawFn)
+	return ui.Control(label, &q.handlers).Draw(q.drawFn)
 }
 
 func (q *State) prepare() {

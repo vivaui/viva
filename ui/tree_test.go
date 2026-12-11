@@ -39,9 +39,9 @@ func TestTreeRowsCanHaveTheirOwnHeights(t *testing.T) {
 	var state ui.TreeState
 	state.Node = func(i int) ui.TreeNode { return ui.TreeNode{Height: heights[i]} }
 	state.Label = func(i int) string { return labels[i] }
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			ui.Tree(c, &state, len(labels), state.Label, nil).Grow(1)
+	d := openPage(t, func() {
+		ui.Column().Fill().Children(func() {
+			ui.Tree(&state, len(labels), state.Label, nil).Grow(1)
 		})
 	})
 	for i, label := range labels {
@@ -90,13 +90,13 @@ func (m *treeModel) Name(i int) string {
 	return m.folders[e.folder].files[e.file]
 }
 
-func (m *treeModel) page(c ui.C) {
-	ui.Column(c).Fill().Pad(8).Children(func() {
-		ui.Tree(c, &m.state, len(m.Visible), m.Label, nil).Grow(1)
+func (m *treeModel) page() {
+	ui.Column().Fill().Pad(8).Children(func() {
+		ui.Tree(&m.state, len(m.Visible), m.Label, nil).Grow(1)
 		if i, ok := m.state.Toggled(); ok {
 			f := &m.folders[m.Visible[i].folder]
 			f.open = !f.open
-			c.After(m.flatten)
+			ui.After(m.flatten)
 		}
 		if i, ok := m.state.Chosen(); ok {
 			m.opened = m.Name(i)
@@ -227,12 +227,12 @@ func newDndModel() *dndModel {
 	return m
 }
 
-func (m *dndModel) page(c ui.C) {
-	m.treeModel.page(c)
+func (m *dndModel) page() {
+	m.treeModel.page()
 	if move, ok := m.state.Dropped(); ok {
 		m.moves = append(m.moves, move)
 		f, t := m.Visible[move.From], m.Visible[move.To]
-		c.After(func() { // the rows change after the paint that declared them
+		ui.After(func() { // the rows change after the paint that declared them
 			if f.file >= 0 {
 				from := &m.folders[f.folder]
 				to := &m.folders[t.folder]
@@ -464,7 +464,6 @@ func TestTreeRowAndDisclosureIDs(t *testing.T) {
 // (LabelFor), and give the name the row's context menu.
 type labelTreeModel struct {
 	*treeModel
-	c       ui.C
 	Content func(int) // m.row, made once
 	renamed string
 }
@@ -477,18 +476,17 @@ func newLabelTreeModel(folders []folder) *labelTreeModel {
 
 func (m *labelTreeModel) row(i int) {
 	name := m.Name(i)
-	label := ui.Text(m.c, name).LabelFor(m.state.RowID(i))
-	ui.ContextMenu(m.c, label, func(menu *ui.MenuItems) {
+	label := ui.Text(name).LabelFor(m.state.RowID(i))
+	ui.ContextMenu(label, func(menu *ui.MenuItems) {
 		if menu.Item("Rename").Clicked() {
 			m.renamed = name
 		}
 	})
 }
 
-func (m *labelTreeModel) page(c ui.C) {
-	m.c = c
-	ui.Column(c).Fill().Pad(8).Children(func() {
-		ui.Tree(c, &m.state, len(m.Visible), m.Label, m.Content).Grow(1)
+func (m *labelTreeModel) page() {
+	ui.Column().Fill().Pad(8).Children(func() {
+		ui.Tree(&m.state, len(m.Visible), m.Label, m.Content).Grow(1)
 		if i, ok := m.state.Chosen(); ok {
 			m.opened = m.Name(i)
 		}
@@ -548,9 +546,9 @@ func TestTreeRowNameLabelsTheRow(t *testing.T) {
 func TestTreeKeysLeavesNavigationToTheApplication(t *testing.T) {
 	m := newTreeModel([]folder{{Name: "etc", files: []string{"hosts", "passwd"}}, {Name: "var"}})
 	var keys []gfx.Key
-	d := openPageWith(t, ui.PageConfig{Theme: &pageTheme, View: func(c ui.C) {
-		ui.Column(c).Fill().Pad(8).Children(func() {
-			ui.Tree(c, &m.state, len(m.Visible), m.Label, nil).Grow(1).TreeKeys(false)
+	d := openPageWith(t, ui.PageConfig{Theme: &pageTheme, View: func() {
+		ui.Column().Fill().Pad(8).Children(func() {
+			ui.Tree(&m.state, len(m.Visible), m.Label, nil).Grow(1).TreeKeys(false)
 		})
 	}}, app.Config{OnKey: func(event gfx.KeyEvent) gfx.EventResult {
 		keys = append(keys, event.Key)
@@ -592,9 +590,9 @@ func TestTreeKeysDefaultMovesTheFocus(t *testing.T) {
 // TreeKeys(false) costs nothing to repaint.
 func TestTreeKeysRepaintAllocates(t *testing.T) {
 	m := newTreeModel([]folder{{Name: "etc", files: []string{"hosts", "passwd"}}})
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Fill().Pad(8).Children(func() {
-			ui.Tree(c, &m.state, len(m.Visible), m.Label, nil).Grow(1).TreeKeys(false)
+	d := openPage(t, func() {
+		ui.Column().Fill().Pad(8).Children(func() {
+			ui.Tree(&m.state, len(m.Visible), m.Label, nil).Grow(1).TreeKeys(false)
 		})
 	})
 	if allocs := testing.AllocsPerRun(100, d.repaint); allocs != 0 {
@@ -604,10 +602,10 @@ func TestTreeKeysRepaintAllocates(t *testing.T) {
 
 func TestListRowID(t *testing.T) {
 	var state ui.ListState
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			ui.List(c, &state, 3, func(row ui.ListRow) {
-				ui.Text(row.C, fmt.Sprint("row ", row.Index))
+	d := openPage(t, func() {
+		ui.Column().Fill().Children(func() {
+			ui.List(&state, 3, func(row ui.ListRow) {
+				ui.Text(fmt.Sprint("row ", row.Index))
 			}).Grow(1)
 		})
 	})
@@ -631,9 +629,9 @@ func TestTreeCompressedIndentKeepsTheHierarchyForKeys(t *testing.T) {
 	}
 	state.Label = func(i int) string { return labels[i] }
 	state.DisplayDepth = func(int) int { return 0 }
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			ui.Tree(c, &state, len(labels), state.Label, nil).Grow(1)
+	d := openPage(t, func() {
+		ui.Column().Fill().Children(func() {
+			ui.Tree(&state, len(labels), state.Label, nil).Grow(1)
 		})
 	})
 	if x, y := d.hit("one").Bounds.X, d.hit("two").Bounds.X; x != y {

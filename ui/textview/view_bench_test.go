@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/textview"
 )
 
@@ -29,8 +30,8 @@ func BenchmarkPaint(b *testing.B) {
 				Scroll:     true,
 				Follow:     true,
 			}
-			page := ui.NewPage(ui.PageConfig{View: func(c ui.C) { view.Declare(c, spec).Fill() }})
-			driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 800, Height: 600}), nil)
+			page := ui.NewPage(ui.PageConfig{View: func() { view.Declare(spec).Fill() }})
+			driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 800, Height: 600}), nil)
 			if err != nil {
 				b.Fatal(err)
 			}

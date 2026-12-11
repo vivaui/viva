@@ -7,6 +7,11 @@ import (
 
 // PaintChild paints element i and what it holds.
 func (f *Frame) PaintChild(i int32) {
+	n := &f.Nodes[i]
+	if n.Parent >= 0 && n.Flags&flagDisabled == 0 && f.Disabled(n) {
+		n.Flags |= flagDisabled
+		defer func() { f.Nodes[i].Flags &^= flagDisabled }()
+	}
 	if f.Exts[f.Nodes[i].Ext].ellipsisTip != 0 {
 		f.paintWithEllipsisTip(i)
 		return
@@ -25,10 +30,27 @@ func (f *Frame) paintWithEllipsisTip(i int32) {
 }
 
 func (f *Frame) paintElement(i int32) {
+	n := &f.Nodes[i]
+	if extra := &f.Exts[n.Ext]; extra.menu != 0 && f.menuFn != nil && f.Surface != nil {
+		// A Menu's popup is painted whole under MemoCheck, whatever the cull says:
+		// what the check compares is all of it, the rows the menu draws and the
+		// page rows over them.
+		f.menuFn(f, i, true)
+		f.noCull++
+		defer func() { f.noCull--; f.menuFn(f, i, false) }()
+	}
 	if f.culled(i) {
+		if n.memo != 0 && f.page != nil {
+			f.page.memoCulled(f, i)
+		}
 		return
 	}
-	n := &f.Nodes[i]
+	// Keep declared flags local. During a subtree paint, inherit the parent's
+	// effective disabled state so every component emits the same input state.
+	if n.Parent >= 0 && n.Flags&flagDisabled == 0 && f.Nodes[n.Parent].Flags&flagDisabled != 0 {
+		n.Flags |= flagDisabled
+		defer func() { f.Nodes[i].Flags &^= flagDisabled }()
+	}
 	if !n.FocusScope.IsZero() {
 		// A menu's page controls paint in the menu's focus scope, so a press on
 		// them reaches them while the menu traps the pointer.
@@ -92,7 +114,7 @@ func (f *Frame) paintElement(i int32) {
 			defer f.Surface.Unclip()
 		}
 	}
-	if memo := f.Exts[n.Ext].memo; memo != 0 && f.memoFn != nil && f.area == nil {
+	if memo := n.memo; memo != 0 && f.memoFn != nil {
 		if f.memoFn(f, i, true) {
 			return
 		}
@@ -121,6 +143,7 @@ func (f *Frame) paintElement(i int32) {
 	extra := &f.Exts[n.Ext]
 	if s := extra.scrollState; s != nil && canvas != nil {
 		s.scope = canvas.FocusScope()
+		f.registerScroll(i, s)
 	}
 	style := f.resolve(n, extra)
 	if (n.Kind == kindButton || n.Kind == kindBadge || n.Kind == kindToggle || n.Kind == kindSelect) && n.Flags&flagChildren != 0 {
@@ -134,6 +157,7 @@ func (f *Frame) paintElement(i int32) {
 	if style.Opacity < 1 {
 		parentTheme = f.Palette // a theme is large: copied only for what is faded
 		f.Palette = f.Palette.WithOpacity(style.Opacity)
+		f.paletteEpoch++
 	}
 	if n.Flags&flagThemed != 0 && (n.Kind == kindCheckbox || n.Kind == kindSwitch) && n.Text != "" && f.captionFn != nil {
 		f.captionFn(f, n, surface)
@@ -141,8 +165,13 @@ func (f *Frame) paintElement(i int32) {
 	f.paintRing(surface, n.Radius, &style) // outside the rectangle: before a Clip of the element's own
 	if n.Flags&flagClip != 0 {
 		// An element that clips and has a radius clips to its rounded shape, as overflow
-		// hidden does in CSS.
-		canvas.ClipRounded(r, n.Radius)
+		// hidden does in CSS. A scroll area's clip is its view, which scrolls
+		// controls away rather than cutting them off.
+		if n.Flags&flagScroll != 0 {
+			canvas.ClipScroll(r, n.Radius)
+		} else {
+			canvas.ClipRounded(r, n.Radius)
+		}
 		defer canvas.Unclip()
 	}
 
@@ -236,6 +265,7 @@ func (f *Frame) paintElement(i int32) {
 	if n.HasOwnTheme() {
 		saved := f.Palette
 		f.Palette = f.OwnTheme(n)
+		f.paletteEpoch++
 		f.paintControl(n, r)
 		f.Palette = saved
 	} else {
@@ -260,23 +290,10 @@ func (f *Frame) paintElement(i int32) {
 		f.runDraw(n, hooks.under)
 	}
 	clipsBelow := 0
-	for c := n.First; c >= 0; c = f.Nodes[c].Next {
-		// PaintChild written out: it does not inline, and this loop paints
-		// nearly every element.
-		if f.Exts[f.Nodes[c].Ext].ellipsisTip != 0 {
-			f.paintWithEllipsisTip(c)
-		} else {
-			f.paintElement(c)
-		}
-		if n.OutOfFlow&stickyChildren != 0 && canvas != nil {
-			// What follows a held sticky child is cut off below it, in paint and in
-			// hits, so the child covers its group without changing the paint order
-			// Tab and reading follow.
-			if below, held := f.stuckBelow(n, c); held {
-				canvas.Clip(below)
-				clipsBelow++
-			}
-		}
+	if run := f.runOf(i); run != nil && f.paintRun(run) {
+		// The children were found by place; none of them is sticky.
+	} else {
+		f.paintChildren(n, canvas, &clipsBelow)
 	}
 	for ; clipsBelow > 0; clipsBelow-- {
 		canvas.Unclip()
@@ -524,4 +541,25 @@ func (x *Extra) glideIdentity(n *Node) gfx.ID {
 		return n.ID
 	}
 	return x.glideID
+}
+
+// paintChildren paints every child of n in order: PaintChild written out, as it
+// does not inline and this loop paints nearly every element.
+func (f *Frame) paintChildren(n *Node, canvas *gfx.Canvas, clipsBelow *int) {
+	for c := n.First; c >= 0; c = f.Nodes[c].Next {
+		if f.Exts[f.Nodes[c].Ext].ellipsisTip != 0 {
+			f.paintWithEllipsisTip(c)
+		} else {
+			f.paintElement(c)
+		}
+		if n.OutOfFlow&stickyChildren != 0 && canvas != nil {
+			// What follows a held sticky child is cut off below it, in paint and in
+			// hits, so the child covers its group without changing the paint order
+			// Tab and reading follow.
+			if below, held := f.stuckBelow(n, c); held {
+				canvas.Clip(below)
+				*clipsBelow++
+			}
+		}
+	}
 }

@@ -11,6 +11,7 @@ import (
 // measured, placed and painted in, and it is reused every paint without
 // allocating.
 type FormFieldState struct {
+	route *formRoute
 	// Error is the line under the control, in the destructive color, and Invalid gives
 	// the title the invalid look: set them before declaring the field, as BeginField's
 	// Invalid and the error it is painted with. For, when set, makes the title the label
@@ -51,8 +52,8 @@ type FormFieldState struct {
 // an application builds with page elements instead of painting a
 // components.BeginField into a slot:
 //
-//	ui.FormField(c, &m.proxy, m.ProxyRow).FillWidth().Children(func() {
-//		ui.Row(c).Fill().Children(func() { ... })
+//	ui.FormField(&m.proxy, m.ProxyRow).FillWidth().Children(func() {
+//		ui.Row().Fill().Children(func() { ... })
 //	})
 //
 // The field's children are its control: declare one (a Row, a Select, a
@@ -70,19 +71,21 @@ type FormFieldState struct {
 // fills that height and places the same control slot. That is what a form row
 // of a fixed height needs: the field does not grow past its row.
 //
-// Not inside a Memo. state is the field's; declaring two fields with one state
+// state is the field's; declaring two fields with one state
 // in a paint is a mistake, as it is for a ListState.
-func FormField(c C, state *FormFieldState, Label string) Box {
+func FormField(state *FormFieldState, Label string) Box {
+	c := current()
+
 	p := c.page
-	p.ForbidInMemo("FormField")
 	if state == nil {
 		panic("ui: FormField needs its FormFieldState")
 	}
 	state.Label = Label
-	state.Palette = c.Theme()
+	state.Palette = c.theme()
 	if state.paint == nil {
 		state.paint = state.draw
 	}
+	p.keepForm(state)
 	return p.container(c.f.customLayout(state)).Draw(state.paint)
 }
 
@@ -203,20 +206,22 @@ func (state *FormFieldState) paintMessage(d *DrawContext) {
 // control or the rows a form field reserves, and it labels a control when given
 // LabelFor, as a Text does:
 //
-//	email := ui.ID(c)
-//	ui.Label(c, "Work email").Required().LabelFor(email)
-//	ui.TextField(c, &m.email, "Work email", "", ui.WithID(email))
+//	email := ui.ID()
+//	ui.Label("Work email").Required().LabelFor(email)
+//	ui.TextField(&m.email, "Work email", "", ui.WithID(email))
 //
 // Its width is the words' (plus the marker when Required is called); a later
 // Width, FillWidth or Grow may size it as any element. A disabled Label is
 // muted and does not forward presses to the control it labels.
-func Label(c C, Text string) Box {
-	metrics := c.Theme().Metrics
+func Label(Text string) Box {
+	c := current()
+
+	metrics := c.theme().Metrics
 	b := c.f.Slot()
 	n := b.N()
 	n.Label = Text
 	n.Size = [2]Dimension{
-		{dimPx, c.Canvas().TextWidthWeight(Text, metrics.FontSizeM, gfx.WeightMedium)},
+		{dimPx, c.canvas().TextWidthWeight(Text, metrics.FontSizeM, gfx.WeightMedium)},
 		{dimPx, field.TitleHeight(metrics)},
 	}
 	b.DrawOver(paintLabel)

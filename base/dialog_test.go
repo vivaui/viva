@@ -177,17 +177,24 @@ func TestDialogRaisesTheLayerOfWhatIsInsideIt(t *testing.T) {
 
 func TestDialogAllocatesNothingOnceWarm(t *testing.T) {
 	var view View
+	var frame *Frame
+	// The parts are kept for a later paint, as a Memo's function is: they are
+	// made once, as an application that wants a steady paint free of
+	// allocations makes them.
+	body := func() { frame.Text("Body") }
+	footer := func() {
+		frame.Button(dlgNo, "Cancel").Outline()
+		frame.Button(dlgYes, "Delete").Destructive()
+	}
 	canvas := testCanvas()
 	theme := gfx.LightTheme()
 	run := func() {
 		canvas.Reset()
 		view.Draw(canvas, theme, gfx.Rect{Width: 640, Height: 400}, func(f *Frame) {
+			frame = f
 			d := f.Dialog(DialogSpec{Title: "Delete host?", Description: "Sure?", Width: 400, Scope: dlgScope.ID(tree.Name("scope")), DismissID: dlgNo, CloseID: dlgClose})
-			d.Body(func() { f.Text("Body") })
-			d.Footer(func() {
-				f.Button(dlgNo, "Cancel").Outline()
-				f.Button(dlgYes, "Delete").Destructive()
-			})
+			d.Body(body)
+			d.Footer(footer)
 		})
 	}
 	run()

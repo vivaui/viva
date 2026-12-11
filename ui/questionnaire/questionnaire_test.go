@@ -19,20 +19,20 @@ var (
 
 func testTheme() gfx.Theme { return gfx.LightTheme() }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 560, Height: 520}, view)
 	canvas.EndFrame()
 }
 
-func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(ui.C), id gfx.ID) {
+func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(), id gfx.ID) {
 	canvas.BeginEventPass(id, gfx.ClickInfo{})
 	draw(page, canvas, view)
 	canvas.EndEventPass()
 }
 
-func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
+func open(t testing.TB, view func()) (*ui.Page, *gfx.Canvas) {
 	t.Helper()
 	theme := testTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
@@ -94,9 +94,9 @@ func (m *model) rebuild() {
 		Continue(nextID, "Continue", m.continueNext)
 }
 
-func (m *model) view(c ui.C) {
+func (m *model) view() {
 	m.rebuild()
-	m.question.View(c, "State").Height(480)
+	m.question.View("State").Height(480)
 }
 
 // The question paints the caller's progress, title, description, labels and
@@ -134,7 +134,7 @@ func TestQuestionPaintsAndCallsBack(t *testing.T) {
 func TestMultipleChoicesAndActions(t *testing.T) {
 	m := new(model)
 	m.init()
-	view := func(c ui.C) {
+	view := func() {
 		m.question.Reset().
 			Title("Which performance goals matter?").
 			Multiple().
@@ -143,7 +143,7 @@ func TestMultipleChoicesAndActions(t *testing.T) {
 			Back(previousID, "Back", func() { m.backs++ }).
 			Skip(skipID, "Skip", func() { m.skips++ }).
 			Continue(nextID, "Continue", func() { m.nexts++ })
-		m.question.View(c, "State").Height(400)
+		m.question.View("State").Height(400)
 	}
 	page, canvas := open(t, view)
 	choice := hit(t, canvas, "Low memory")

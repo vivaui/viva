@@ -7,11 +7,11 @@
 //
 //	m.remove = popconfirm.New()
 //	// in the page:
-//	trigger := ui.Button(c, "Remove").Outline()
+//	trigger := ui.Button("Remove").Outline()
 //	if trigger.Clicked() {
 //		m.remove.Open()
 //	}
-//	m.remove.View(c, trigger, popconfirm.Spec{Title: "Remove build-01?", Danger: true, OkLabel: "Remove"})
+//	m.remove.View(trigger, popconfirm.Spec{Title: "Remove build-01?", Danger: true, OkLabel: "Remove"})
 //	if m.remove.Confirmed() {
 //		m.removeHost()
 //	}
@@ -54,7 +54,6 @@ type Popconfirm struct {
 	// spec and the closures are kept so the body is made once: a closure made in
 	// each paint allocates in each paint.
 	spec Spec
-	c    ui.C
 	body func()
 }
 
@@ -80,9 +79,9 @@ func (p *Popconfirm) Confirmed() bool { return p.confirmed }
 // Cancelled reports whether the cancelling button was pressed in the paint just made.
 func (p *Popconfirm) Cancelled() bool { return p.cancelled }
 
-// View declares the question over anchor, the button it belongs to, while it is open.
-// Declare the view on its own, not inside a Memo.
-func (p *Popconfirm) View(c ui.C, anchor ui.Box, spec Spec) {
+// View declares the question over anchor, the button it belongs to, while it
+// is open.
+func (p *Popconfirm) View(anchor ui.Box, spec Spec) {
 	if p == nil {
 		panic("popconfirm: View needs its Popconfirm")
 	}
@@ -97,24 +96,24 @@ func (p *Popconfirm) View(c ui.C, anchor ui.Box, spec Spec) {
 	if width <= 0 {
 		width = 280
 	}
-	p.spec, p.c = spec, c
-	ui.Popover(c, anchor, &p.open, ui.PopoverSpec{Align: ui.Start, Width: width}, p.body)
+	p.spec = spec
+	ui.Popover(anchor, &p.open, ui.PopoverSpec{Align: ui.Start, Width: width}, p.body)
 }
 
 // declare is the body of the popover: the words and the two answers.
 func (p *Popconfirm) declare() {
-	c, spec := p.c, p.spec
-	metrics := c.Theme().Metrics
-	ui.Column(c).Gap(metrics.GapItem).Children(func() {
-		ui.Text(c, spec.Title).Weight(gfx.WeightSemibold)
+	spec := p.spec
+	metrics := ui.PageTheme().Metrics
+	ui.Column().Gap(metrics.GapItem).Children(func() {
+		ui.Text(spec.Title).Weight(gfx.WeightSemibold)
 		if spec.Description != "" {
-			ui.Wrap(c, spec.Description).FontSize(metrics.FontSizeS).Muted()
+			ui.Wrap(spec.Description).FontSize(metrics.FontSizeS).Muted()
 		}
-		ui.Row(c).Justify(ui.End).Gap(metrics.GapItem).MarginSides(metrics.GapItem, 0, 0, 0).Children(func() {
-			if ui.Button(c, spec.CancelLabel).Outline().Small().Clicked() {
+		ui.Row().Justify(ui.End).Gap(metrics.GapItem).MarginSides(metrics.GapItem, 0, 0, 0).Children(func() {
+			if ui.Button(spec.CancelLabel).Outline().Small().Clicked() {
 				p.cancelled, p.open = true, false
 			}
-			ok := ui.Button(c, spec.OkLabel).Small()
+			ok := ui.Button(spec.OkLabel).Small()
 			if spec.Danger {
 				ok = ok.Destructive()
 			}

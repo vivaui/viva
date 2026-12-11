@@ -1,8 +1,8 @@
 package ui
 
 import (
+	"github.com/vivaui/viva/base"
 	"time"
-	"unsafe"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -11,11 +11,14 @@ import (
 // Toasts paints the toasts of t where t.Position says, over everything
 // else, and takes them down as their time is up. It asks for one frame when the
 // next is due and none while there is nothing up. Declare it once, last in the page.
-func Toasts(c C, t *Toaster) {
-	p := c.GetPage()
-	p.ForbidInMemo("Toasts")
-	t.SetScope(p.BoundScope(PKToaster, unsafe.Pointer(t)))
-	canvas := c.GetF().Surface
+// Inside a Memo it is still painted on every paint: it reads the clock, so it is
+// never copied from the last one.
+func Toasts(t *Toaster) {
+	base.CurrentPage().Toasts(t, paintToasts)
+}
+
+func paintToasts(t *Toaster, scope gfx.Scope) {
+	canvas := base.CurrentFrame().Surface
 	t.SetActed(0)
 	if canvas == nil || len(t.GetToasts()) == 0 {
 		return
@@ -26,7 +29,7 @@ func Toasts(c C, t *Toaster) {
 	now := ClockEpoch.Add(canvas.Now())
 	// A press on a close or an action button, delivered here.
 	if id, ok := canvas.ClickTarget(); ok {
-		if at, inside := id.In(t.GetScope()); inside && at%3 != 0 {
+		if at, inside := id.In(scope); inside && at%3 != 0 {
 			if at%3 == ToastAction {
 				t.SetActed(ToastID(at / 3))
 			}
@@ -38,7 +41,7 @@ func Toasts(c C, t *Toaster) {
 		if !ok {
 			break
 		}
-		at, _ := id.In(t.GetScope())
+		at, _ := id.In(scope)
 		t.Close(ToastID(at / 3))
 	}
 	for i := 0; i < len(t.GetToasts()); i++ {
@@ -48,7 +51,7 @@ func Toasts(c C, t *Toaster) {
 		}
 		evicted, ok := queue.AddFor(t.ID(item.GetN()), now, item.Kind == ToastLoading, item.GetTimeout())
 		item.SetShown(ok)
-		if at, inside := evicted.In(t.GetScope()); inside {
+		if at, inside := evicted.In(scope); inside {
 			// The queue was full: the oldest goes, which is ahead of this one.
 			t.Close(ToastID(at / 3))
 			i--
@@ -56,10 +59,10 @@ func Toasts(c C, t *Toaster) {
 	}
 	// The pointer on the stack, or the focus in it, holds every toast's time.
 	held := false
-	if at, ok := canvas.Hovered().In(t.GetScope()); ok && at > 0 {
+	if at, ok := canvas.Hovered().In(scope); ok && at > 0 {
 		held = true
 	}
-	if at, ok := canvas.Focused().In(t.GetScope()); ok && at > 0 {
+	if at, ok := canvas.Focused().In(scope); ok && at > 0 {
 		held = true
 	}
 	t.SetStack(t.GetStack()[:0])
@@ -72,7 +75,7 @@ func Toasts(c C, t *Toaster) {
 		}
 		var dismiss gfx.ID
 		if !item.GetHideClose() {
-			dismiss = t.GetScope().At(int(item.GetN())*3 + ToastClose)
+			dismiss = scope.At(int(item.GetN())*3 + ToastClose)
 		}
 		toast := components.SonnerToast{
 			Snapshot: components.ToastSnapshot{
@@ -82,11 +85,11 @@ func Toasts(c C, t *Toaster) {
 			Scope: t.ID(item.GetN()), DismissID: dismiss,
 		}
 		if item.GetAction() != "" {
-			toast.ActionID, toast.ActionLabel = t.GetScope().At(int(item.GetN())*3+ToastAction), item.GetAction()
+			toast.ActionID, toast.ActionLabel = scope.At(int(item.GetN())*3+ToastAction), item.GetAction()
 		}
 		t.SetStack(append(t.GetStack(), toast))
 	}
-	components.PaintSonner(canvas, c.GetF().Palette, c.GetF().GetBounds(), t.GetStack(), components.SonnerOptions{
+	components.PaintSonner(canvas, base.CurrentFrame().Palette, base.CurrentFrame().GetBounds(), t.GetStack(), components.SonnerOptions{
 		Layer: ToastLayer, Expanded: held || t.Expanded, Position: components.ToastPosition(t.Position), Limit: t.Limit,
 	})
 	if deadline, ok := queue.NextDeadline(); ok {

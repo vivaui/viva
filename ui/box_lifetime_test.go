@@ -12,15 +12,15 @@ import (
 func TestBoxIsValidAfterEndAndStaleAfterTheNextBegin(t *testing.T) {
 	page, canvas := ui.NewPage(ui.PageConfig{}), benchCanvas()
 	var box ui.Box
-	drawPage(page, canvas, func(c ui.C) {
-		box = ui.Row(c).Size(20, 20)
+	drawPage(page, canvas, func() {
+		box = ui.Row().Size(20, 20)
 	})
 	if !box.Valid() {
 		t.Fatal("a Box is not valid after End")
 	}
 	_ = box.Rect()
-	drawPage(page, canvas, func(c ui.C) {
-		ui.Row(c).Size(20, 20) // the same node index is reused
+	drawPage(page, canvas, func() {
+		ui.Row().Size(20, 20) // the same node index is reused
 	})
 	if box.Valid() {
 		t.Fatal("a Box from the last paint is valid after the next Begin")

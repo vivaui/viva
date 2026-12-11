@@ -9,14 +9,15 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/editabletabs"
 )
 
 func (m *model) open(t *testing.T, width int, addable bool) *headless.Session {
 	t.Helper()
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Children(func() {
-			m.strip.View(c, "Sessions", &m.active, editabletabs.Spec{Tabs: m.tabs, Addable: addable}).FillWidth()
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Children(func() {
+			m.strip.View("Sessions", &m.active, editabletabs.Spec{Tabs: m.tabs, Addable: addable}).FillWidth()
 			// The page owns the tabs: it removes what the strip reports closed.
 			if i, ok := m.strip.Closed(); ok {
 				m.closed = append(m.closed, i)
@@ -32,7 +33,7 @@ func (m *model) open(t *testing.T, width int, addable bool) *headless.Session {
 			}
 		})
 	}})
-	session, err := headless.Open(ui.Configure(page, app.Config{Title: "Tabs", Width: width, Height: 160}), nil, headless.Options{Scale: 1})
+	session, err := headless.Open(desktop.Configure(page, app.Config{Title: "Tabs", Width: width, Height: 160}), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

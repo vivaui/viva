@@ -9,23 +9,6 @@ import (
 // secondary press. A label left empty is English.
 type EditMenuLabels = gfx.TextMenuLabels
 
-// The system text clipboard, which the styled layer installs for the page's edit
-// menus. A page drawn by a host that installs neither has no Cut, Copy or Paste.
-var (
-	ClipboardText    func() (string, error)
-	SetClipboardText func(string) error
-)
-
-// editMenuEntry is a TextField or TextArea declared in the paint that has the
-// standard edit menu: the menu is declared once the whole page is, when a
-// ReadOnly or Disabled chained on the box is known.
-type editMenuEntry struct {
-	box   Box
-	field *Field
-	area  bool
-	layer uint16 // the widget layer the field was declared on, so a dialog's field has its menu over the dialog
-}
-
 // WithoutEditMenu keeps a TextField or TextArea from the standard edit menu, for
 // a field whose application declares a ContextMenu of its own on it.
 func WithoutEditMenu() Option { return Option{plain: true} }
@@ -39,18 +22,23 @@ func hasEditMenu(opts []Option) bool {
 	return true
 }
 
-// addEditMenu records a field declared in this paint for its edit menu. A field
-// in a Memo is left out: the menu keeps its state by being declared, as any
-// ContextMenu does, and a copied part would lose it.
-func (p *Page) addEditMenu(c C, b Box, field *Field, area bool) {
-	if len(p.recording) > 0 || ClipboardText == nil || PaintMenu == nil {
+// The field owns its edit-menu capability. The page declares overlays outside
+// cached content, using the field's retained identity and input geometry.
+func (p *Page) addEditMenu(b Box, field *Field, area bool) {
+	c := current()
+
+	if p.clipboard == nil || PaintMenu == nil {
 		return
 	}
-	p.editMenus = append(p.editMenus, editMenuEntry{box: b, field: field, area: area, layer: WidgetsOf(c.f).layer})
+	if entry := p.fieldRoutes[b.N().ID]; entry != nil {
+		entry.editMenu, entry.layer = true, WidgetsOf(c.f).layer
+	}
 }
 
 // declareEditMenus declares the edit menus of the fields of the paint.
-func (p *Page) declareEditMenus(c C) {
+func (p *Page) declareEditMenus() {
+	c := current()
+
 	if !p.editFocus.IsZero() {
 		if canvas := c.f.Surface; canvas != nil {
 			canvas.RequestFocusOnce(p.editFocus)
@@ -62,28 +50,18 @@ func (p *Page) declareEditMenus(c C) {
 		labels = *p.config.EditMenu
 	}
 	labels = labels.WithDefaults()
-	for _, entry := range p.editMenus {
-		p.declareEditMenu(c, entry, labels)
+	for _, entry := range p.fields {
+		if entry.editMenu {
+			p.declareEditMenu(entry, labels)
+		}
 	}
 }
 
-func (p *Page) declareEditMenu(c C, entry editMenuEntry, labels EditMenuLabels) {
-	if !entry.box.Valid() {
-		return
-	}
-	n := entry.box.N()
-	var readOnly, disabled, secure bool
-	switch n.Kind {
-	case kindInput:
-		snapshot := &WidgetsOf(entry.box.f).inputs[n.Aux]
-		readOnly, disabled, secure = snapshot.ReadOnly, snapshot.Disabled, snapshot.Secure
-	case kindTextarea:
-		snapshot := &WidgetsOf(entry.box.f).textareas[n.Aux]
-		readOnly, disabled, secure = snapshot.ReadOnly, snapshot.Disabled, snapshot.Secure
-	default:
-		return
-	}
-	if disabled || n.Flags&flagDisabled != 0 {
+func (p *Page) declareEditMenu(entry *fieldEntry, labels EditMenuLabels) {
+	c := current()
+
+	readOnly, secure := entry.readOnly, entry.secure
+	if entry.disabled {
 		return
 	}
 	if canvas := c.f.Surface; canvas != nil && canvas.NativeTextMenu() && !readOnly {
@@ -96,8 +74,8 @@ func (p *Page) declareEditMenu(c C, entry editMenuEntry, labels EditMenuLabels) 
 	widgets.layer = entry.layer
 	defer func() { widgets.layer = layer }()
 
-	field, id := entry.field, n.ID
-	contextMenu(c, entry.box, 0, nil, func(menu *MenuItems) {
+	field, id := entry.field, entry.ID
+	contextMenuTarget(Box{}, entry, 0, nil, func(menu *MenuItems) {
 		editor := field.ensure()
 		// The item chosen acts on this field and leaves the keyboard on it, in the
 		// paint after the menu has closed: a menu in a Dialog gives the keyboard back
@@ -112,16 +90,16 @@ func (p *Page) declareEditMenu(c C, entry editMenuEntry, labels EditMenuLabels) 
 		editable := !readOnly && !composing
 		if !secure {
 			if menu.Item(labels.Cut).Keys(Primary, "x").Disabled(!selected || !editable).Clicked() && chosen() {
-				if SetClipboardText != nil && SetClipboardText(selectedText(editor, selection)) == nil {
+				if p.clipboard.SetClipboardText(selectedText(editor, selection)) == nil {
 					editor.Paste("")
 				}
 			}
-			if menu.Item(labels.Copy).Keys(Primary, "c").Disabled(!selected).Clicked() && chosen() && SetClipboardText != nil {
-				_ = SetClipboardText(selectedText(editor, selection))
+			if menu.Item(labels.Copy).Keys(Primary, "c").Disabled(!selected).Clicked() && chosen() {
+				_ = p.clipboard.SetClipboardText(selectedText(editor, selection))
 			}
 		}
 		if menu.Item(labels.Paste).Keys(Primary, "v").Disabled(!editable).Clicked() && chosen() {
-			value, err := ClipboardText()
+			value, err := p.clipboard.ClipboardText()
 			if err != nil {
 				value = ""
 			}

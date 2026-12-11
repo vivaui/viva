@@ -8,10 +8,10 @@ import (
 
 func TestPageRepeatedAutoFocusDoesNotStealPointerFocus(t *testing.T) {
 	var search ui.Field
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.TextField(c, &search, "Search", "").AutoFocus()
-			ui.Button(c, "Other")
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.TextField(&search, "Search", "").AutoFocus()
+			ui.Button("Other")
 		})
 	})
 	d.click("Other")
@@ -22,13 +22,13 @@ func TestPageRepeatedAutoFocusDoesNotStealPointerFocus(t *testing.T) {
 
 func TestPageClickCanRenewTheSameAutoFocus(t *testing.T) {
 	var search ui.Field
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			field := ui.TextField(c, &search, "Search", "").AutoFocus()
-			if ui.Button(c, "Focus search").Clicked() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			field := ui.TextField(&search, "Search", "").AutoFocus()
+			if ui.Button("Focus search").Clicked() {
 				field.RequestFocus()
 			}
-			ui.Button(c, "Other")
+			ui.Button("Other")
 		})
 	})
 	d.click("Focus search")
@@ -44,17 +44,17 @@ func TestPageClickCanRenewTheSameAutoFocus(t *testing.T) {
 func TestPageDeferredFocusRequestOverridesAnExistingAutoFocus(t *testing.T) {
 	var search ui.Field
 	pending := false
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			field := ui.TextField(c, &search, "Search", "").AutoFocus()
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			field := ui.TextField(&search, "Search", "").AutoFocus()
 			if pending {
 				field.RequestFocus()
 				pending = false
 			}
-			if ui.Button(c, "Focus search").Clicked() {
-				c.After(func() { pending = true })
+			if ui.Button("Focus search").Clicked() {
+				ui.After(func() { pending = true })
 			}
-			ui.Button(c, "Other")
+			ui.Button("Other")
 		})
 	})
 	d.click("Focus search")
@@ -70,14 +70,14 @@ func TestPageDeferredFocusRequestOverridesAnExistingAutoFocus(t *testing.T) {
 func TestPageNewAutoFocusOutranksAnExplicitEventRequest(t *testing.T) {
 	var first, second ui.Field
 	wantSecond := false
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			secondField := ui.TextField(c, &second, "Second", "")
-			firstField := ui.TextField(c, &first, "First", "")
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			secondField := ui.TextField(&second, "Second", "")
+			firstField := ui.TextField(&first, "First", "")
 			if wantSecond {
 				secondField.AutoFocus()
 			}
-			if ui.Button(c, "Focus first").Clicked() {
+			if ui.Button("Focus first").Clicked() {
 				wantSecond = true
 				firstField.RequestFocus()
 			}
@@ -91,11 +91,11 @@ func TestPageNewAutoFocusOutranksAnExplicitEventRequest(t *testing.T) {
 
 func TestPageShortcutCanRenewTheSameAutoFocus(t *testing.T) {
 	var search ui.Field
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			field := ui.TextField(c, &search, "Search", "").AutoFocus()
-			ui.Button(c, "Other")
-			if ui.Shortcut(c, ui.Primary, "f") {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			field := ui.TextField(&search, "Search", "").AutoFocus()
+			ui.Button("Other")
+			if ui.Shortcut(ui.Primary, "f") {
 				field.RequestFocus()
 			}
 		})
@@ -113,10 +113,10 @@ func TestPageShortcutCanRenewTheSameAutoFocus(t *testing.T) {
 // follows, the one that shows the result of the click.
 func TestPageFocusRequestInAClickHandlerTakesEffect(t *testing.T) {
 	var search ui.Field
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			field := ui.TextField(c, &search, "Search", "")
-			if ui.Button(c, "Focus search").Clicked() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			field := ui.TextField(&search, "Search", "")
+			if ui.Button("Focus search").Clicked() {
 				field.AutoFocus()
 			}
 		})
@@ -136,16 +136,16 @@ func TestPageFocusRequestInAClickHandlerTakesEffect(t *testing.T) {
 func TestPageFocusRequestInTheRepaintWinsOverTheClick(t *testing.T) {
 	var first, second ui.Field
 	wantSecond := false
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
 			// Declared before the click handler sets wantSecond, so the event
 			// pass does not make this request: only the repaint does.
-			b := ui.TextField(c, &second, "Second", "")
-			a := ui.TextField(c, &first, "First", "")
+			b := ui.TextField(&second, "Second", "")
+			a := ui.TextField(&first, "First", "")
 			if wantSecond {
 				b.AutoFocus()
 			}
-			if ui.Button(c, "Focus first").Clicked() {
+			if ui.Button("Focus first").Clicked() {
 				wantSecond = true
 				a.AutoFocus()
 			}
@@ -161,13 +161,13 @@ func TestPageFocusRequestInTheRepaintWinsOverTheClick(t *testing.T) {
 // user put it, and the request made by the first click does not come back.
 func TestPageCarriedFocusRequestIsAppliedOnce(t *testing.T) {
 	var search ui.Field
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			field := ui.TextField(c, &search, "Search", "")
-			if ui.Button(c, "Focus search").Clicked() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			field := ui.TextField(&search, "Search", "")
+			if ui.Button("Focus search").Clicked() {
 				field.AutoFocus()
 			}
-			ui.Button(c, "After")
+			ui.Button("After")
 		})
 	})
 	d.click("Focus search")
@@ -180,10 +180,10 @@ func TestPageCarriedFocusRequestIsAppliedOnce(t *testing.T) {
 // A focus request made while handling a shortcut is carried the same way.
 func TestPageFocusRequestInAShortcutHandlerTakesEffect(t *testing.T) {
 	var search ui.Field
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			field := ui.TextField(c, &search, "Search", "")
-			if ui.Shortcut(c, ui.Primary, "f") {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			field := ui.TextField(&search, "Search", "")
+			if ui.Shortcut(ui.Primary, "f") {
 				field.AutoFocus()
 			}
 		})

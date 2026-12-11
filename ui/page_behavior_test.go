@@ -8,13 +8,14 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/window"
 )
 
 func TestCaptionClicksTheSwitch(t *testing.T) {
 	var sync bool
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() { ui.Switch(c, &sync, "Sync over SSH") })
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() { ui.Switch(&sync, "Sync over SSH") })
 	})
 	for _, hit := range d.driver.Snapshot().Hits {
 		if hit.IsLabel && hit.Label == "Sync over SSH" {
@@ -38,11 +39,11 @@ type host struct {
 func TestFilterKeepsFocusOnTheSameRow(t *testing.T) {
 	hosts := []host{{Name: "a"}, {Name: "b"}, {Name: "c"}}
 	hide := ""
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(4).Children(func() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(4).Children(func() {
 			for i := range hosts {
 				if h := &hosts[i]; h.Name != hide {
-					ui.Checkbox(c, &h.handled, h.Name)
+					ui.Checkbox(&h.handled, h.Name)
 				}
 			}
 		})
@@ -64,10 +65,10 @@ func TestFilterKeepsFocusOnTheSameRow(t *testing.T) {
 func TestHeldButtonThatMovedIsNotClicked(t *testing.T) {
 	labels := []string{"Alpha", "Beta"}
 	clicked := map[string]int{}
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(4).Children(func() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(4).Children(func() {
 			for _, label := range labels {
-				if ui.Button(c, label).Clicked() {
+				if ui.Button(label).Clicked() {
 					clicked[label]++
 				}
 			}
@@ -90,9 +91,9 @@ func TestHeldButtonThatMovedIsNotClicked(t *testing.T) {
 // A button whose label changes with each click (a counter) keeps taking the keyboard.
 func TestFocusedButtonWithChangingLabelKeepsClicking(t *testing.T) {
 	count := 0
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			if ui.Button(c, strings.Repeat("|", count+1)).Clicked() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			if ui.Button(strings.Repeat("|", count+1)).Clicked() {
 				count++
 			}
 		})
@@ -111,9 +112,11 @@ func TestDuplicateKeyPanics(t *testing.T) {
 			t.Fatal("two rows with one key did not panic")
 		}
 	}()
-	drawPage(ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas(), func(c ui.C) {
-		ui.Row(c.Key("x"))
-		ui.Row(c.Key("x"))
+	drawPage(ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas(), func() {
+		ui.Key("x")
+		ui.Row()
+		ui.Key("x")
+		ui.Row()
 	})
 }
 
@@ -123,15 +126,16 @@ func TestReservedNamesPanic(t *testing.T) {
 			t.Fatal("a part named with '~' did not panic")
 		}
 	}()
-	drawPage(ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas(), func(c ui.C) {
-		ui.Row(c.Part("~k0"))
+	drawPage(ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas(), func() {
+		ui.Part("~k0")
+		ui.Row()
 	})
 }
 
 func TestDisabledAfterDeclarationIsNotWritten(t *testing.T) {
 	var on bool
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() { ui.Checkbox(c, &on, "On").Disabled(true) })
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() { ui.Checkbox(&on, "On").Disabled(true) })
 	})
 	if err := d.driver.Click(center(d.hit("On").Bounds)); err != nil {
 		t.Fatal(err)
@@ -144,12 +148,12 @@ func TestDisabledAfterDeclarationIsNotWritten(t *testing.T) {
 func TestChangedReportsTheClickOnce(t *testing.T) {
 	var on bool
 	theme, changes := "light", 0
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			if ui.Checkbox(c, &on, "On").Changed() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			if ui.Checkbox(&on, "On").Changed() {
 				changes++
 			}
-			if ui.Choice(c, &theme, []string{"light", "dark"}, nil).Changed() {
+			if ui.Choice(&theme, []string{"light", "dark"}, nil).Changed() {
 				changes += 10
 			}
 		})
@@ -166,9 +170,9 @@ func TestChangedReportsTheClickOnce(t *testing.T) {
 func TestFieldChangedReportsAnEditNotSetText(t *testing.T) {
 	var query ui.Field
 	edits := 0
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			if ui.TextField(c, &query, "Search", "").Changed() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			if ui.TextField(&query, "Search", "").Changed() {
 				edits++
 			}
 		})
@@ -195,10 +199,10 @@ func TestConfigChainsAndKeepsTheRest(t *testing.T) {
 		},
 	}
 	var field ui.Field
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() { ui.TextField(c, &field, "Name", "") })
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Pad(16).Children(func() { ui.TextField(&field, "Name", "") })
 	}})
-	config := ui.Configure(page, base)
+	config := desktop.Configure(page, base)
 	if config.Tree != &tree || config.Title != "kept" {
 		t.Fatal("Config did not adopt the base's tree and keep the title")
 	}
@@ -222,22 +226,22 @@ func TestConfigChainsAndKeepsTheRest(t *testing.T) {
 	if config.OnScroll(gfx.ScrollEvent{DeltaY: 10}); baseScrolls != 1 {
 		t.Fatalf("a scroll the page does not take reached the base %d times, want 1", baseScrolls)
 	}
-	other := ui.NewPage(ui.PageConfig{Tree: new(gfx.Tree), View: func(ui.C) {}})
+	other := ui.NewPage(ui.PageConfig{Tree: new(gfx.Tree), View: func() {}})
 	defer func() {
 		if recover() == nil {
 			t.Fatal("a Config with another Tree did not panic")
 		}
 	}()
-	ui.Configure(other, base)
+	desktop.Configure(other, base)
 }
 
 func TestHiddenFieldGivesNoEditor(t *testing.T) {
 	var field ui.Field
 	shown := true
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
 			if shown {
-				ui.TextField(c, &field, "Name", "")
+				ui.TextField(&field, "Name", "")
 			}
 		})
 	})
@@ -251,8 +255,8 @@ func TestHiddenFieldGivesNoEditor(t *testing.T) {
 
 func TestSameFieldInTwoWindows(t *testing.T) {
 	var shared ui.Field
-	view := func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() { ui.TextField(c, &shared, "Shared", "") })
+	view := func() {
+		ui.Column().Pad(16).Children(func() { ui.TextField(&shared, "Shared", "") })
 	}
 	first, second := openPage(t, view), openPage(t, view)
 	first.click("Shared")
@@ -267,16 +271,16 @@ func TestSameFieldInTwoWindows(t *testing.T) {
 func TestPopoverClosesByEscapeAnchorAndOutside(t *testing.T) {
 	var open bool
 	other := 0
-	d := openPage(t, func(c ui.C) {
-		ui.Row(c).Pad(16).Gap(8).Children(func() {
-			more := ui.Button(c, "More")
+	d := openPage(t, func() {
+		ui.Row().Pad(16).Gap(8).Children(func() {
+			more := ui.Button("More")
 			if more.Clicked() {
 				open = !open
 			}
-			if ui.Button(c, "Other").Clicked() {
+			if ui.Button("Other").Clicked() {
 				other++
 			}
-			ui.Popover(c, more, &open, ui.PopoverSpec{Align: ui.Start}, func() { ui.Button(c, "Rename") })
+			ui.Popover(more, &open, ui.PopoverSpec{Align: ui.Start}, func() { ui.Button("Rename") })
 		})
 	})
 	d.click("More")
@@ -304,17 +308,17 @@ func TestModalNeedsATitle(t *testing.T) {
 			t.Fatal("a Modal without a title did not panic")
 		}
 	}()
-	drawPage(ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas(), func(c ui.C) {
-		ui.Modal(c, &open, "", ui.ModalSpec{}, func() {}, nil)
+	drawPage(ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas(), func() {
+		ui.Modal(&open, "", ui.ModalSpec{}, func() {}, nil)
 	})
 }
 
 func TestTabsAndSelectWriteTheirValue(t *testing.T) {
 	tab, size := "General", ""
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.Tabs(c, &tab, []string{"General", "Keys"}, nil)
-			ui.Select(c, &size, []string{"S", "M", "L"}, nil).Placeholder("Size")
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.Tabs(&tab, []string{"General", "Keys"}, nil)
+			ui.Select(&size, []string{"S", "M", "L"}, nil).Placeholder("Size")
 		})
 	})
 	d.click("Keys")
@@ -344,9 +348,10 @@ func TestKeysKeepTheTreeBounded(t *testing.T) {
 	canvas.SetTree(&tree)
 	page := ui.NewPage(ui.PageConfig{Tree: &tree, Theme: &pageTheme})
 	n := 0
-	view := func(c ui.C) {
+	view := func() {
 		for i := range 10 {
-			ui.Row(c.KeyInt(n*10 + i)).Children(func() { ui.Button(c, "Open") })
+			ui.KeyInt(n*10 + i)
+			ui.Row().Children(func() { ui.Button("Open") })
 		}
 	}
 	for n = range 50 {
@@ -367,14 +372,14 @@ func TestKeysKeepTheTreeBounded(t *testing.T) {
 func TestNativeViewTakesItsPlaceInThePage(t *testing.T) {
 	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
 	open, menu := true, true
-	drawPage(page, canvas, func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			anchor := ui.Button(c, "Menu")
-			ui.Scroll(c).Height(100).Children(func() {
-				ui.Slot(c).Height(300).FillWidth().NativeView(1)
+	drawPage(page, canvas, func() {
+		ui.Column().Fill().Children(func() {
+			anchor := ui.Button("Menu")
+			ui.Scroll().Height(100).Children(func() {
+				ui.Slot().Height(300).FillWidth().NativeView(1)
 			})
-			ui.Popover(c, anchor, &menu, ui.PopoverSpec{Align: ui.Start}, func() { ui.Text(c, "over the page") })
-			ui.Modal(c, &open, "Preview", ui.ModalSpec{}, func() { ui.Slot(c).Size(100, 80).NativeView(2) }, nil)
+			ui.Popover(anchor, &menu, ui.PopoverSpec{Align: ui.Start}, func() { ui.Text("over the page") })
+			ui.Modal(&open, "Preview", ui.ModalSpec{}, func() { ui.Slot().Size(100, 80).NativeView(2) }, nil)
 		})
 	})
 	var inPage, inDialog gfx.NativeView
@@ -401,12 +406,12 @@ func TestNativeViewTakesItsPlaceInThePage(t *testing.T) {
 
 func TestDeclaringAfterEndPanics(t *testing.T) {
 	defer func() {
-		if r := recover(); r == nil || !strings.Contains(r.(string), "after the page was laid out") {
+		if r := recover(); r == nil || !strings.Contains(r.(string), "elements exist only while the page's view declares them") {
 			t.Fatalf("declaring in a Draw callback: recover() = %v", r)
 		}
 	}()
-	drawPage(ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas(), func(c ui.C) {
-		ui.Slot(c).Size(10, 10).Draw(func(*ui.DrawContext) { ui.Text(c, "late") })
+	drawPage(ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas(), func() {
+		ui.Slot().Size(10, 10).Draw(func(*ui.DrawContext) { ui.Text("late") })
 	})
 }
 
@@ -431,8 +436,8 @@ func TestSwitchUsesItsOwnRecipe(t *testing.T) {
 				look.Track = gfx.RGB(9, 9, 9)
 				return look
 			}},
-			View: func(c ui.C) {
-				sw := ui.Switch(c, &on, "Go")
+			View: func() {
+				sw := ui.Switch(&on, "Go")
 				if withOwn {
 					sw.SwitchRecipe(ownLook)
 				}

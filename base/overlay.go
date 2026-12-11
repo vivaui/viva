@@ -13,7 +13,7 @@ type OverlaySpec struct {
 // It is for chrome the framework does not own, such as a sidebar that expands
 // over the workspace, or a drag ghost:
 //
-//	ui.Overlay(c, ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: r}).Children(func() {
+//	ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: r}).Children(func() {
 //		// a fill container, rows, and controls of the page's own
 //	})
 //
@@ -34,10 +34,13 @@ type OverlaySpec struct {
 // can interleave their shapes and text (a layer paints all its shapes, then its
 // text); give them different bands, or keep them from overlapping. Declare it
 // where its name should live, usually at the page root: it is a Popup, so the
-// container it is declared in does not lay it out or clip it. Not inside a Memo.
-func Overlay(c C, spec OverlaySpec) Box {
+// container it is declared in does not lay it out or clip it. Inside a Memo it
+// is retained like the rest of the Memo, and the Memo is declared again when it
+// moves, because the overlay's rectangle is the page's and does not move with it.
+func Overlay(spec OverlaySpec) Box {
+	c := current()
+
 	p := c.page
-	p.ForbidInMemo("Overlay")
 	b := c.f.Popup().
 		At(spec.Bounds.X, spec.Bounds.Y).
 		Size(max(spec.Bounds.Width, 0), max(spec.Bounds.Height, 0))

@@ -11,7 +11,7 @@ import (
 func TestWarmPaintAllocatesNothing(t *testing.T) {
 	value := 12.5
 	n := inputnumber.New().Step(0.5).Min(0).Max(100)
-	view := func(c ui.C) { n.View(c, "Port", &value).Width(200) }
+	view := func() { n.View("Port", &value).Width(200) }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 	canvas := &gfx.Canvas{}
@@ -31,7 +31,7 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 func BenchmarkViewPaint(b *testing.B) {
 	value := 12.5
 	n := inputnumber.New().Step(0.5).Min(0).Max(100)
-	view := func(c ui.C) { n.View(c, "Port", &value).Width(200) }
+	view := func() { n.View("Port", &value).Width(200) }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 	canvas := &gfx.Canvas{}

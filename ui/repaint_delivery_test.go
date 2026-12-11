@@ -19,36 +19,36 @@ type foldModel struct {
 	shortcuts, backs, clicks, afters, presses int
 }
 
-func (m *foldModel) page(c ui.C) {
-	if ui.Shortcut(c, ui.Primary, "b") {
+func (m *foldModel) page() {
+	if ui.Shortcut(ui.Primary, "b") {
 		m.shortcuts++
 		m.hidden = !m.hidden
 	}
-	if ui.Shortcut(c, 0, "mouse_back") {
+	if ui.Shortcut(0, "mouse_back") {
 		m.backs++
 		m.hidden = !m.hidden
 	}
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Pad(8).Gap(8).Children(func() {
-			if ui.Button(c, "Fold").Clicked() {
+	ui.Column().Fill().Children(func() {
+		ui.Row().Pad(8).Gap(8).Children(func() {
+			if ui.Button("Fold").Clicked() {
 				m.clicks++
 				m.hidden = !m.hidden
-				c.After(func() { m.afters++ })
+				ui.After(func() { m.afters++ })
 			}
-			pad := ui.ID(c)
-			ui.Column(c).Size(60, 30).Hit(pad, "Pad")
-			if event, ok := c.Canvas().PointerOn(pad); ok && event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary {
+			pad := ui.ID()
+			ui.Column().Size(60, 30).Hit(pad, "Pad")
+			if event, ok := ui.Canvas().PointerOn(pad); ok && event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary {
 				m.presses++
 				m.hidden = !m.hidden
 			}
 		})
-		ui.Row(c).FillWidth().Grow(1).Children(func() {
+		ui.Row().FillWidth().Grow(1).Children(func() {
 			if !m.hidden {
-				ui.Column(c).Width(200).FillHeight()
+				ui.Column().Width(200).FillHeight()
 			}
-			ui.Container(c).Grow(1).FillHeight().Children(func() {
-				m.wide = c.AtLeast(ui.Width(400))
-				ui.Text(c, "Page")
+			ui.Container().Grow(1).FillHeight().Children(func() {
+				m.wide = ui.AtLeast(ui.Width(400))
+				ui.Text("Page")
 			})
 		})
 	})

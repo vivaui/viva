@@ -293,5 +293,5 @@ func TestViewNeedsAPlayer(t *testing.T) {
 			t.Fatal("View(nil player) did not panic")
 		}
 	}()
-	View(nil, "Video", nil)
+	View("Video", nil)
 }

@@ -7,7 +7,7 @@
 //		AspectRatio: 1, Circular: true, MaxStageSize: 320,
 //	}
 //	...
-//	avatareditor.View(c, "Avatar crop", editor).FillWidth().MaxWidth(360)
+//	avatareditor.View("Avatar crop", editor).FillWidth().MaxWidth(360)
 //	m.crop = editor.State
 //	if layout := editor.Layout(); layout.Ready {
 //		m.avatar = export(layout.Crop)
@@ -88,22 +88,20 @@ type Editor struct {
 	hadClick bool
 }
 
-// View declares the editor at c. label names the control for assistive
-// technology. Give it a size; it is a ui.Control painted through the component.
-//
-// Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, editor *Editor) ui.Box {
+// View declares the editor. label names the control for assistive technology.
+// Give it a size; it is a ui.Control painted through the component.
+func View(label string, editor *Editor) ui.Box {
 	if editor == nil {
 		panic("avatareditor: View needs its Editor")
 	}
 	editor.prepare()
-	return ui.Control(c, label, &editor.handlers).Draw(editor.drawFn)
+	return ui.Control(label, &editor.handlers).Draw(editor.drawFn)
 }
 
-// View declares the editor at c without naming it separately, for a page that
-// keeps the Editor in its model.
-func (e *Editor) View(c ui.C, label string) ui.Box {
-	return View(c, label, e)
+// View declares the editor without naming it separately, for a page that keeps
+// the Editor in its model.
+func (e *Editor) View(label string) ui.Box {
+	return View(label, e)
 }
 
 // Layout is the frame painted last: the stage and the selected crop in bitmap

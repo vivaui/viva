@@ -34,7 +34,8 @@ func paint(canvas *gfx.Canvas, size gfx.Size) {
 	canvas.RequestFrameIn(time.Second)
 }
 
-func declare(c ui.C) {
+func declare() {
+	ui.Text("x")            // declares the page: this function runs every frame
 	_, _ = os.ReadFile("x") // want paint-io
 	go func() {
 		_, _ = os.ReadFile("x")

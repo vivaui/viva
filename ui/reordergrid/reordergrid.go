@@ -7,7 +7,7 @@
 //		Move: m.applyHostMove,
 //	}
 //	...
-//	reordergrid.View(c, "Host order", grid).FillWidth().Height(220)
+//	reordergrid.View("Host order", grid).FillWidth().Height(220)
 //
 // The caller owns the items, their logical order and their rectangles, and
 // paints each cell inside Draw; the wrapper begins the component, gives every
@@ -143,22 +143,20 @@ type Grid struct {
 	itemCallers []gfx.ID
 }
 
-// View declares the grid at c. label names the control for assistive
-// technology. Give it a size; it is a ui.Control painted through Draw.
-//
-// Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, grid *Grid) ui.Box {
+// View declares the grid. label names the control for assistive technology.
+// Give it a size; it is a ui.Control painted through Draw.
+func View(label string, grid *Grid) ui.Box {
 	if grid == nil {
 		panic("reordergrid: View needs its Grid")
 	}
 	grid.prepare()
-	return ui.Control(c, label, &grid.handlers).Draw(grid.drawFn)
+	return ui.Control(label, &grid.handlers).Draw(grid.drawFn)
 }
 
-// View declares the grid at c without naming it separately, for a page that
-// keeps the Grid in its model.
-func (g *Grid) View(c ui.C, label string) ui.Box {
-	return View(c, label, g)
+// View declares the grid without naming it separately, for a page that keeps
+// the Grid in its model.
+func (g *Grid) View(label string) ui.Box {
+	return View(label, g)
 }
 
 // Viewport is the rectangle painted last, zero until View has painted once.

@@ -16,7 +16,7 @@ type Option struct {
 // page's input routing, an initial focus or a test can address it. A control given
 // no WithID takes the name its bound value or its place gives it.
 //
-//	ui.TextField(c, &m.query, "Search", "", ui.WithID(m.searchID))
+//	ui.TextField(&m.query, "Search", "", ui.WithID(m.searchID))
 func WithID(id gfx.ID) Option { return Option{id: id} }
 
 // SelectGroups puts a heading row in a Select's list before the first option of each
@@ -26,7 +26,7 @@ func WithID(id gfx.ID) Option { return Option{id: id} }
 // Icons and Part use stay the choices' own. The slice is the caller's, read until the
 // paint ends; keep it in the model.
 //
-//	ui.Select(c, &m.host, hosts, hostName, ui.SelectGroups(m.groups))
+//	ui.Select(&m.host, hosts, hostName, ui.SelectGroups(m.groups))
 func SelectGroups(groups []SelectGroup) Option { return Option{groups: groups} }
 
 // groupsOf is the groups opts give a Select.
@@ -43,14 +43,14 @@ func groupsOf(opts []Option) []SelectGroup {
 // composed beyond it is cut off the end, and text already longer is left alone,
 // as text.Editor.Restrict does. Zero or less is no cap.
 //
-//	ui.TextField(c, &m.name, "Name", "", ui.MaxLength(32))
+//	ui.TextField(&m.name, "Name", "", ui.MaxLength(32))
 func MaxLength(n int) Option { return Option{maxRunes: n} }
 
 // ShowCount shows how many runes a TextField or TextArea holds, and of how many
 // when MaxLength caps it ("12/32"): at the end of a TextField, in the place of an
 // Action, and at the end of a row of its own under a TextArea's text.
 //
-//	ui.TextField(c, &m.title, "Title", "", ui.MaxLength(80), ui.ShowCount())
+//	ui.TextField(&m.title, "Title", "", ui.MaxLength(80), ui.ShowCount())
 func ShowCount() Option { return Option{count: true} }
 
 // limitsOf is the cap and the count opts ask a text control for.

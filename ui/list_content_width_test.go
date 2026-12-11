@@ -17,9 +17,9 @@ type contentWidthList struct {
 	omitMin  bool
 }
 
-func (m *contentWidthList) view(c ui.C) {
-	ui.Column(c).Fill().Children(func() {
-		m.area = ui.List(c, &m.list, m.rows, func(row ui.ListRow) {
+func (m *contentWidthList) view() {
+	ui.Column().Fill().Children(func() {
+		m.area = ui.List(&m.list, m.rows, func(row ui.ListRow) {
 			row.Element.Width(m.rowWidth).Height(24)
 		}).Grow(1).AlwaysScrollbars()
 		if !m.omitMin {

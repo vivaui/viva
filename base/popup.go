@@ -42,7 +42,8 @@ func (b Box) BesideLeftBox(Anchor Box, Gap float32, align Align) Box {
 }
 
 // placePopup sets a Popup's size and position on an axis by the rule above.
-func (f *Frame) placePopup(n *Node, axis int) {
+func (f *Frame) placePopup(index int32, axis int) {
+	n := &f.Nodes[index]
 	bounds := f.bounds
 	if n.Ext != 0 {
 		if w := f.Exts[n.Ext].within; w.Width > 0 && w.Height > 0 {
@@ -63,6 +64,10 @@ func (f *Frame) placePopup(n *Node, axis int) {
 	anchor := n.Anchor
 	if n.AnchorRef > 0 {
 		anchor = f.Nodes[n.AnchorRef-1].Rect // laid out on this axis already
+	} else if f.page != nil && f.page.popupAnchors != nil {
+		if retained := f.page.popupAnchors[index]; retained != nil {
+			anchor = retained.layoutBounds(f)
+		}
 	}
 	start := *origin(&anchor, axis)
 	length := *extent(&anchor, axis)

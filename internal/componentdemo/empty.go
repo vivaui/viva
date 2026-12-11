@@ -16,18 +16,18 @@ var emptyComponent = Component{
 }
 content := components.Empty(canvas, theme, bounds, data)
 components.BeginButton(canvas, theme, tree.ID(page, "create"), gfx.Rect{Height: content.Height}).
-    SizeToFit("Create project").CenterIn(content).Default("Create project")`, PageSnippet: `empty.View(c, empty.Spec{
+    SizeToFit("Create project").CenterIn(content).Default("Create project")`, PageSnippet: `empty.View(empty.Spec{
     Icon:        m.folderIcon,
     Title:       "No projects yet",
     Description: "Create a project to get started.",
 }, func() {
-    ui.Button(c, "Create project")
-}).Fill()`, PageSnippetZh: `empty.View(c, empty.Spec{
+    ui.Button("Create project")
+}).Fill()`, PageSnippetZh: `empty.View(empty.Spec{
     Icon:        m.folderIcon,
     Title:       "No projects yet",
     Description: "Create a project to get started.",
 }, func() {
-    ui.Button(c, "Create project")
+    ui.Button("Create project")
 }).Fill()`},
 		{ID: "icon", Title: "图标容器", Description: "Boxed 把图标放进弱化的圆角方块。", Snippet: `data := components.EmptyData{
     Media: components.EmptyMediaIcon, Icon: icon,
@@ -36,27 +36,26 @@ components.BeginButton(canvas, theme, tree.ID(page, "create"), gfx.Rect{Height: 
 }
 content := components.Empty(canvas, theme, bounds, data)
 components.BeginButton(canvas, theme, tree.ID(page, "create"), gfx.Rect{Height: content.Height}).
-    SizeToFit("Create project").CenterIn(content).Default("Create project")`, PageSnippet: `empty.View(c, empty.Spec{
+    SizeToFit("Create project").CenterIn(content).Default("Create project")`, PageSnippet: `empty.View(empty.Spec{
     Icon:        m.folderIcon,
     Boxed:       true,
     Title:       "No projects yet",
     Description: "Create a project to get started.",
 }, func() {
-    ui.Button(c, "Create project")
-}).Fill()`, PageSnippetZh: `empty.View(c, empty.Spec{
+    ui.Button("Create project")
+}).Fill()`, PageSnippetZh: `empty.View(empty.Spec{
     Icon:        m.folderIcon,
     Boxed:       true,
     Title:       "No projects yet",
     Description: "Create a project to get started.",
 }, func() {
-    ui.Button(c, "Create project")
+    ui.Button("Create project")
 }).Fill()`},
 	},
 }
 
 // emptyDemo keeps the closure the state calls for its actions, made once.
 type emptyDemo struct {
-	c       ui.C
 	actions func()
 }
 
@@ -67,7 +66,7 @@ func emptyDemoFor(state *State) *emptyDemo {
 		return demo
 	}
 	demo := &emptyDemo{}
-	demo.actions = func() { ui.Button(demo.c, state.Text("创建项目", "Create project")) }
+	demo.actions = func() { ui.Button(state.Text("创建项目", "Create project")) }
 	emptyDemos[state] = demo
 	return demo
 }
@@ -79,8 +78,7 @@ func (state *State) paintEmpty(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Siz
 		Title:       state.Text("还没有项目", "No projects yet"),
 		Description: state.Text("创建一个项目即可开始。", "Create a project to get started."),
 	}
-	state.drawStage(canvas, theme, size, func(c ui.C) {
-		demo.c = c
-		empty.View(c, spec, demo.actions).Fill()
+	state.drawStage(canvas, theme, size, func() {
+		empty.View(spec, demo.actions).Fill()
 	})
 }

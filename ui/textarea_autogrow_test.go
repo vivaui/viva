@@ -19,9 +19,9 @@ func TestTextAreaAutoGrowMeasuresItsRows(t *testing.T) {
 		}
 		notes.SetText(value)
 		var box ui.Box
-		view := func(c ui.C) {
-			ui.Column(c).Pad(16).Children(func() {
-				box = ui.TextArea(c, &notes, "Notes", "").Width(300).AutoGrow(5)
+		view := func() {
+			ui.Column().Pad(16).Children(func() {
+				box = ui.TextArea(&notes, "Notes", "").Width(300).AutoGrow(5)
 			})
 		}
 		page := ui.NewPage(ui.PageConfig{View: view})
@@ -48,9 +48,9 @@ func TestTextAreaAutoGrowMeasuresItsRows(t *testing.T) {
 func TestTextAreaAutoGrowAllocatesNothingOnceWarm(t *testing.T) {
 	var notes ui.Field
 	notes.SetText("one\ntwo\nthree")
-	view := func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			ui.TextArea(c, &notes, "Notes", "").Width(300).AutoGrow(5)
+	view := func() {
+		ui.Column().Pad(16).Children(func() {
+			ui.TextArea(&notes, "Notes", "").Width(300).AutoGrow(5)
 		})
 	}
 	page := ui.NewPage(ui.PageConfig{View: view})

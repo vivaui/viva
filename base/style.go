@@ -154,10 +154,10 @@ func (b Box) Focus(look Look) Box { b.States().focus = look; return b }
 // shown. It is asked once: when the user moves the focus away it stays away, and the
 // element takes it again only after it was gone for a paint and came back. One
 // element of a page asks for it at a time (the last declared wins). The element
-// needs an identity: a control, or a container after Hit. Not inside a Memo, whose
-// copies are not declared.
+// needs an identity: a control, or a container after Hit. A Memo retains the
+// declaration's persistent request without taking focus again on each copy.
 //
-//	ui.TextField(c, &m.query, "Search", "").AutoFocus()
+//	ui.TextField(&m.query, "Search", "").AutoFocus()
 //
 // A request made while handling a click or a shortcut takes effect in the
 // repaint that follows it, as Canvas.RequestFocus says.
@@ -166,15 +166,15 @@ func (b Box) Focus(look Look) Box { b.States().focus = look; return b }
 // host adopts it with gfx.Canvas.AdoptEmbedded when the view should take the
 // keyboard for the host.
 func (b Box) AutoFocus() Box {
-	if b.f.memoDepth > 0 {
-		panic("ui: AutoFocus in a Memo: a copied part is not declared, so it would take the focus again when it is; declare it outside the Memo")
-	}
 	id := b.N().ID
 	if id.IsZero() {
 		panic("ui: AutoFocus needs an element with an identity: a control, or a container given Hit before AutoFocus")
 	}
 	if b.f.Surface != nil {
 		b.f.Surface.RequestFocus(id)
+	}
+	if p := b.f.page; p != nil {
+		p.recordDeclarations([]declarationRoute{{focus: id}})
 	}
 	return b
 }
@@ -183,15 +183,15 @@ func (b Box) AutoFocus() Box {
 // AutoFocus declaration was already honored. Call it only in an event handler
 // or when consuming state set by one, not on every paint.
 func (b Box) RequestFocus() Box {
-	if b.f.memoDepth > 0 {
-		panic("ui: RequestFocus in a Memo: a copied part cannot request focus")
-	}
 	id := b.N().ID
 	if id.IsZero() {
 		panic("ui: RequestFocus needs an element with an identity")
 	}
 	if b.f.Surface != nil {
 		b.f.Surface.RequestFocusOnce(id)
+	}
+	if p := b.f.page; p != nil {
+		p.noteOnceFocus(id)
 	}
 	return b
 }

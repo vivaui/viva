@@ -47,30 +47,30 @@ func (m *model) declare(collapsed bool) {
 		Account(accountID, "Skyler").Icon("S")
 }
 
-func (m *model) view(c ui.C) {
+func (m *model) view() {
 	m.declare(false)
-	sidebar.View(c, "Application navigation", &m.sidebar).Size(230, 420)
+	sidebar.View("Application navigation", &m.sidebar).Size(230, 420)
 }
 
-func (m *model) collapsedView(c ui.C) {
+func (m *model) collapsedView() {
 	m.declare(true)
-	sidebar.View(c, "Application navigation", &m.sidebar).Size(56, 420)
+	sidebar.View("Application navigation", &m.sidebar).Size(56, 420)
 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 320, Height: 460}, view)
 	canvas.EndFrame()
 }
 
-func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(ui.C), id gfx.ID) {
+func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(), id gfx.ID) {
 	canvas.BeginEventPass(id, gfx.ClickInfo{})
 	draw(page, canvas, view)
 	canvas.EndEventPass()
 }
 
-func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
+func open(t testing.TB, view func()) (*ui.Page, *gfx.Canvas) {
 	t.Helper()
 	canvas := new(gfx.Canvas)
 	canvas.SetReduceMotion(true)

@@ -12,9 +12,9 @@ import (
 // closes it without confirming.
 func TestAPageAlertDialogConfirmsOnItsBool(t *testing.T) {
 	open, confirmed := true, 0
-	d := openPage(t, func(c ui.C) {
-		ui.Button(c, "Delete host")
-		if ui.AlertDialog(c, &open, ui.AlertDialogSpec{
+	d := openPage(t, func() {
+		ui.Button("Delete host")
+		if ui.AlertDialog(&open, ui.AlertDialogSpec{
 			Title: "Delete host?", Description: "This cannot be undone.",
 			ActionLabel: "Delete", CancelLabel: "Cancel", ActionVariant: ui.ButtonDestructive,
 		}) {

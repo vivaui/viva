@@ -5,7 +5,7 @@
 //
 //	m.notice = alert.New()
 //	// in the page:
-//	m.notice.View(c, alert.Spec{
+//	m.notice.View(alert.Spec{
 //		Status:      ui.StatusWarning,
 //		Title:       "Host key changed",
 //		Description: "The key of build-01 differs from the one you trusted.",
@@ -124,17 +124,17 @@ func tint(color gfx.Color, alpha float32) gfx.Color {
 	return color
 }
 
-// View declares the notice at c. The notice is as tall as its text; give it
-// FillWidth. Declare the view on its own, not inside a Memo.
-func (a *Alert) View(c ui.C, spec Spec) ui.Box {
+// View declares the notice. The notice is as tall as its text; give it
+// FillWidth.
+func (a *Alert) View(spec Spec) ui.Box {
 	if a == nil {
 		panic("alert: View needs its Alert")
 	}
 	a.acted = false
 	if a.closed {
-		return ui.Spacer(c).Size(0, 0)
+		return ui.Spacer().Size(0, 0)
 	}
-	theme := c.Theme()
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
 	ink := theme.Foreground
 	fill, rim := theme.Card, theme.Border
@@ -149,7 +149,7 @@ func (a *Alert) View(c ui.C, spec Spec) ui.Box {
 	if spec.Status != ui.StatusDefault {
 		fill, rim = tint(ink, 0.08), tint(ink, 0.4)
 	}
-	root := ui.Row(c).Items(ui.Start).Gap(metrics.GapItem).Background(fill)
+	root := ui.Row().Items(ui.Start).Gap(metrics.GapItem).Background(fill)
 	root = root.Pad(metrics.PadSurface * 0.75)
 	if spec.Banner {
 		root = root.Radius(0).Border(0, rim)
@@ -160,25 +160,25 @@ func (a *Alert) View(c ui.C, spec Spec) ui.Box {
 	if label == "" {
 		label = spec.Description
 	}
-	root = root.HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true})
+	root = root.HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true})
 	root.Children(func() {
 		if !spec.NoIcon {
 			glyph := spec.Icon
 			if glyph.ViewBox == 0 {
 				glyph = statusIcon(spec.Status)
 			}
-			ui.Icon(c, glyph).Size(16, 16).Color(ink).MarginSides(2, 0, 0, 0).Shrink(0)
+			ui.Icon(glyph).Size(16, 16).Color(ink).MarginSides(2, 0, 0, 0).Shrink(0)
 		}
-		ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
+		ui.Column().Grow(1).Basis(0).Gap(2).Children(func() {
 			if spec.Title != "" {
-				ui.Text(c, spec.Title).Weight(gfx.WeightMedium)
+				ui.Text(spec.Title).Weight(gfx.WeightMedium)
 			}
 			if spec.Description != "" {
-				ui.Wrap(c, spec.Description).FontSize(metrics.FontSizeS).Muted()
+				ui.Wrap(spec.Description).FontSize(metrics.FontSizeS).Muted()
 			}
 		})
 		if spec.Action != "" {
-			if ui.Button(c, spec.Action).Outline().Small().Shrink(0).Clicked() {
+			if ui.Button(spec.Action).Outline().Small().Shrink(0).Clicked() {
 				a.acted = true
 			}
 		}
@@ -187,7 +187,7 @@ func (a *Alert) View(c ui.C, spec Spec) ui.Box {
 			if name == "" {
 				name = "Close"
 			}
-			if ui.Button(c, name).Icon(closeIcon).IconOnly().Ghost().Shrink(0).Clicked() {
+			if ui.Button(name).Icon(closeIcon).IconOnly().Ghost().Shrink(0).Clicked() {
 				a.closed = true
 			}
 		}

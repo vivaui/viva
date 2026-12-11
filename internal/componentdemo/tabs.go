@@ -35,7 +35,7 @@ folder := stroke(
     gfx.CubicTo(2.9, 3.1, 2, 4, 2, 5.1), gfx.LineTo(2, 18), gfx.CubicTo(2, 19.1, 2.9, 20, 4, 20), gfx.ClosePath(),
 )
 icons := []gfx.Icon{info, activity, folder}
-ui.Tabs(c, &m.tab, labels, nil).TabIcons(func(i int) gfx.Icon { return icons[i] })`, PageSnippetZh: `// 标签条在三个标签之间均分宽度。
+ui.Tabs(&m.tab, labels, nil).TabIcons(func(i int) gfx.Icon { return icons[i] })`, PageSnippetZh: `// 标签条在三个标签之间均分宽度。
 labels := []string{"概览", "活动", "设置"}
 stroke := func(commands ...gfx.PathCommand) gfx.Icon {
     return gfx.Icon{ViewBox: 24, Stroke: 2, Cap: gfx.CapRound, Join: gfx.JoinRound, Commands: commands}
@@ -54,78 +54,78 @@ folder := stroke(
     gfx.CubicTo(2.9, 3.1, 2, 4, 2, 5.1), gfx.LineTo(2, 18), gfx.CubicTo(2, 19.1, 2.9, 20, 4, 20), gfx.ClosePath(),
 )
 icons := []gfx.Icon{info, activity, folder}
-ui.Tabs(c, &m.tab, labels, nil).TabIcons(func(i int) gfx.Icon { return icons[i] })`},
+ui.Tabs(&m.tab, labels, nil).TabIcons(func(i int) gfx.Icon { return icons[i] })`},
 		{ID: "default", Title: "分段标签", Description: "三个稳定 tab ID 驱动关联内容。", Snippet: `labels := []string{"Overview", "Activity", "Settings"}
-ui.Tabs(c, &m.tab, labels, nil)
-ui.Text(c, m.tab).FontSize(c.Theme().Metrics.FontSizeM)`, PageSnippet: `labels := []string{"Overview", "Activity", "Settings"}
-ui.Tabs(c, &m.tab, labels, nil)
+ui.Tabs(&m.tab, labels, nil)
+ui.Text(m.tab).FontSize(ui.PageTheme().Metrics.FontSizeM)`, PageSnippet: `labels := []string{"Overview", "Activity", "Settings"}
+ui.Tabs(&m.tab, labels, nil)
 switch m.tab {
 case "Overview":
-    ui.Column(c).Gap(8).Children(func() {
-        ui.Text(c, "Project overview")
-        ui.Wrap(c, "See recent status and key highlights.")
+    ui.Column().Gap(8).Children(func() {
+        ui.Text("Project overview")
+        ui.Wrap("See recent status and key highlights.")
     })
 case "Activity":
-    ui.Column(c).Gap(8).Children(func() {
-        ui.Text(c, "Recent activity")
-        ui.Wrap(c, "Track saves, builds, and releases.")
+    ui.Column().Gap(8).Children(func() {
+        ui.Text("Recent activity")
+        ui.Wrap("Track saves, builds, and releases.")
     })
 case "Settings":
-    ui.Column(c).Gap(8).Children(func() {
-        ui.Text(c, "Workspace settings")
-        ui.Wrap(c, "Configure display and local runtime options.")
+    ui.Column().Gap(8).Children(func() {
+        ui.Text("Workspace settings")
+        ui.Wrap("Configure display and local runtime options.")
     })
 }`, PageSnippetZh: `labels := []string{"概览", "活动", "设置"}
-ui.Tabs(c, &m.tab, labels, nil)
+ui.Tabs(&m.tab, labels, nil)
 switch m.tab {
 case "概览":
-    ui.Column(c).Gap(8).Children(func() {
-        ui.Text(c, "项目概览")
-        ui.Wrap(c, "查看近期状态与关键摘要。")
+    ui.Column().Gap(8).Children(func() {
+        ui.Text("项目概览")
+        ui.Wrap("查看近期状态与关键摘要。")
     })
 case "活动":
-    ui.Column(c).Gap(8).Children(func() {
-        ui.Text(c, "最近活动")
-        ui.Wrap(c, "跟踪保存、构建和发布记录。")
+    ui.Column().Gap(8).Children(func() {
+        ui.Text("最近活动")
+        ui.Wrap("跟踪保存、构建和发布记录。")
     })
 case "设置":
-    ui.Column(c).Gap(8).Children(func() {
-        ui.Text(c, "工作区设置")
-        ui.Wrap(c, "配置显示与本地运行选项。")
+    ui.Column().Gap(8).Children(func() {
+        ui.Text("工作区设置")
+        ui.Wrap("配置显示与本地运行选项。")
     })
 }`},
 		{ID: "line", Title: "线形标签", Description: "透明列表与两像素活动指示条。", Snippet: `labels := []string{"Overview", "Activity", "Settings"}
-ui.Tabs(c, &m.tab, labels, nil).Line()`, PageSnippet: `labels := []string{"Overview", "Activity", "Settings"}
-ui.Tabs(c, &m.tab, labels, nil).Line()
-ui.Column(c).Gap(8).Children(func() {
-    ui.Text(c, "Project overview")
-    ui.Wrap(c, "See recent status and key highlights.")
+ui.Tabs(&m.tab, labels, nil).Line()`, PageSnippet: `labels := []string{"Overview", "Activity", "Settings"}
+ui.Tabs(&m.tab, labels, nil).Line()
+ui.Column().Gap(8).Children(func() {
+    ui.Text("Project overview")
+    ui.Wrap("See recent status and key highlights.")
 })`, PageSnippetZh: `labels := []string{"概览", "活动", "设置"}
-ui.Tabs(c, &m.tab, labels, nil).Line()
-ui.Column(c).Gap(8).Children(func() {
-    ui.Text(c, "项目概览")
-    ui.Wrap(c, "查看近期状态与关键摘要。")
+ui.Tabs(&m.tab, labels, nil).Line()
+ui.Column().Gap(8).Children(func() {
+    ui.Text("项目概览")
+    ui.Wrap("查看近期状态与关键摘要。")
 })`},
 		{ID: "vertical", Title: "纵向标签", Description: "标签纵向排列，内容位于右侧。", Snippet: `labels := []string{"Overview", "Activity", "Settings"}
 tab := labels[0]
-ui.Row(c).Gap(20).Children(func() {
-    ui.Tabs(c, &tab, labels, nil).Line().Vertical().Self(ui.Start)
-    ui.Text(c, m.tab).Grow(1).Basis(0)
+ui.Row().Gap(20).Children(func() {
+    ui.Tabs(&tab, labels, nil).Line().Vertical().Self(ui.Start)
+    ui.Text(m.tab).Grow(1).Basis(0)
 })`, PageSnippet: `labels := []string{"Overview", "Activity", "Settings"}
 tab := labels[0]
-ui.Row(c).Gap(20).Children(func() {
-    ui.Tabs(c, &tab, labels, nil).Line().Vertical().Self(ui.Start)
-    ui.Column(c).Grow(1).Basis(0).Gap(8).Children(func() {
-        ui.Text(c, "Project overview")
-        ui.Wrap(c, "See recent status and key highlights.")
+ui.Row().Gap(20).Children(func() {
+    ui.Tabs(&tab, labels, nil).Line().Vertical().Self(ui.Start)
+    ui.Column().Grow(1).Basis(0).Gap(8).Children(func() {
+        ui.Text("Project overview")
+        ui.Wrap("See recent status and key highlights.")
     })
 })`, PageSnippetZh: `labels := []string{"概览", "活动", "设置"}
 tab := labels[0]
-ui.Row(c).Gap(20).Children(func() {
-    ui.Tabs(c, &tab, labels, nil).Line().Vertical().Self(ui.Start)
-    ui.Column(c).Grow(1).Basis(0).Gap(8).Children(func() {
-        ui.Text(c, "项目概览")
-        ui.Wrap(c, "查看近期状态与关键摘要。")
+ui.Row().Gap(20).Children(func() {
+    ui.Tabs(&tab, labels, nil).Line().Vertical().Self(ui.Start)
+    ui.Column().Grow(1).Basis(0).Gap(8).Children(func() {
+        ui.Text("项目概览")
+        ui.Wrap("查看近期状态与关键摘要。")
     })
 })`},
 	},
@@ -179,25 +179,25 @@ func (state *State) keyTabs(event gfx.KeyEvent) gfx.EventResult {
 
 func (state *State) paintTabs(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	if state.exampleID == "icons" {
-		state.drawPage(canvas, theme, size, 540, state.Text("Tabs · 图标标签", "Tabs · Icon labels"), func(c ui.C) {
-			ui.Tabs(c, &state.values[0], tabsChoices[:], state.tabLabel).TabIcons(tabIcon)
-			state.tabsPanel(c, theme, int(state.values[0]))
+		state.drawPage(canvas, theme, size, 540, state.Text("Tabs · 图标标签", "Tabs · Icon labels"), func() {
+			ui.Tabs(&state.values[0], tabsChoices[:], state.tabLabel).TabIcons(tabIcon)
+			state.tabsPanel(theme, int(state.values[0]))
 		})
 		return
 	}
-	state.drawPage(canvas, theme, size, 540, state.Text("Tabs · 内容切换", "Tabs · Content switching"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 540, state.Text("Tabs · 内容切换", "Tabs · Content switching"), func() {
 		if state.exampleID == "vertical" {
-			ui.Row(c).Gap(20).Children(func() {
-				ui.Tabs(c, &state.values[0], tabsChoices[:], state.tabLabel).Line().Vertical().Self(ui.Start)
-				state.tabsPanel(c, theme, int(state.values[0])).Grow(1).Basis(0)
+			ui.Row().Gap(20).Children(func() {
+				ui.Tabs(&state.values[0], tabsChoices[:], state.tabLabel).Line().Vertical().Self(ui.Start)
+				state.tabsPanel(theme, int(state.values[0])).Grow(1).Basis(0)
 			})
 			return
 		}
-		strip := ui.Tabs(c, &state.values[0], tabsChoices[:], state.tabLabel)
+		strip := ui.Tabs(&state.values[0], tabsChoices[:], state.tabLabel)
 		if state.exampleID == "line" {
 			strip.Line()
 		}
-		state.tabsPanel(c, theme, int(state.values[0]))
+		state.tabsPanel(theme, int(state.values[0]))
 	})
 }
 
@@ -219,7 +219,7 @@ var tabsChoices = [...]int32{0, 1, 2}
 func (state *State) tabLabel(index int32) string { return state.tabsLabels()[index] }
 
 // tabsPanel declares the content of the selected tab.
-func (state *State) tabsPanel(c ui.C, theme gfx.Theme, selected int) ui.Box {
+func (state *State) tabsPanel(theme gfx.Theme, selected int) ui.Box {
 	title, description := state.Text("项目概览", "Project overview"), state.Text("查看近期状态与关键摘要。", "See recent status and key highlights.")
 	switch selected {
 	case 1:
@@ -227,9 +227,9 @@ func (state *State) tabsPanel(c ui.C, theme gfx.Theme, selected int) ui.Box {
 	case 2:
 		title, description = state.Text("工作区设置", "Workspace settings"), state.Text("配置显示与本地运行选项。", "Configure display and local runtime options.")
 	}
-	panel := ui.Column(c).Gap(8).Pad(16).Background(theme.Background).Border(1, theme.Border).Radius(theme.Metrics.RadiusSurface)
+	panel := ui.Column().Gap(8).Pad(16).Background(theme.Background).Border(1, theme.Border).Radius(theme.Metrics.RadiusSurface)
 	return panel.Children(func() {
-		ui.Text(c, title).FontSize(theme.Metrics.FontSizeM).Weight(gfx.WeightSemibold)
-		ui.Wrap(c, description).FontSize(theme.Metrics.FontSizeS).Muted()
+		ui.Text(title).FontSize(theme.Metrics.FontSizeM).Weight(gfx.WeightSemibold)
+		ui.Wrap(description).FontSize(theme.Metrics.FontSizeS).Muted()
 	})
 }

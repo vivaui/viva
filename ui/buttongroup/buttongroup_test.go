@@ -37,7 +37,7 @@ func newModel() *model {
 	return m
 }
 
-func (m *model) view(c ui.C) {
+func (m *model) view() {
 	group := &m.group
 	group.Reset()
 	if m.vertical {
@@ -52,12 +52,12 @@ func (m *model) view(c ui.C) {
 	if m.selected >= 0 {
 		group.Selected(m.selected)
 	}
-	group.View(c, "Text alignment").Width(m.width)
+	group.View("Text alignment").Width(m.width)
 }
 
 func theme() gfx.Theme { return gfx.LightTheme() }
 
-func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
+func open(t testing.TB, view func()) (*ui.Page, *gfx.Canvas) {
 	t.Helper()
 	palette := theme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &palette})
@@ -66,14 +66,14 @@ func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
 	return page, canvas
 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 420, Height: 220}, view)
 	canvas.EndFrame()
 }
 
-func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(ui.C), id gfx.ID) {
+func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(), id gfx.ID) {
 	canvas.BeginEventPass(id, gfx.ClickInfo{})
 	draw(page, canvas, view)
 	canvas.EndEventPass()

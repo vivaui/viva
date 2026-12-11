@@ -174,7 +174,10 @@ func usePopover() { installPopover.Do(func() { base.BuildPopover = framePopover 
 func useColor() {
 	installColor.Do(func() { base.PaintSwatch = paintSwatch; base.PaintPickerPanel = paintColorPickerPanel })
 }
-func useCombo()  { useField(); installCombo.Do(func() { base.PaintCombo = comboStateDraw }) }
+func useCombo() {
+	useField()
+	installCombo.Do(func() { base.PaintCombo = comboStateDraw; base.PaintComboList = comboListDraw })
+}
 func useScroll() { installScroll.Do(func() { base.PaintScrollbars = paintScrollbars }) }
 
 // InstallPainters installs every painter the styled layer owns. Applications

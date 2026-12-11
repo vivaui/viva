@@ -21,24 +21,24 @@ if id, ok := group.Paint().Clicked(); ok {
 }`, Height: 170, PageSnippet: `// m.buttonGroup is a buttongroup.Group; m.align is the chosen index.
 group := m.buttonGroup
 group.Reset().
-    Item(ui.ID(c), "Left").Outline().
-    Item(ui.ID(c), "Center").Outline().
-    Item(ui.ID(c), "Right").Outline().
+    Item(ui.ID(), "Left").Outline().
+    Item(ui.ID(), "Center").Outline().
+    Item(ui.ID(), "Right").Outline().
     Selected(m.align).
     OnClick(m.selectAlignment)
-group.View(c, "Text alignment").FillWidth()
-ui.Textf(c, "Current: %s", m.alignName).
-    FontSize(c.Theme().Metrics.FontSizeS).Muted()`, PageSnippetZh: `// m.buttonGroup 是 buttongroup.Group；m.align 是选中项下标。
+group.View("Text alignment").FillWidth()
+ui.Textf("Current: %s", m.alignName).
+    FontSize(ui.PageTheme().Metrics.FontSizeS).Muted()`, PageSnippetZh: `// m.buttonGroup 是 buttongroup.Group；m.align 是选中项下标。
 group := m.buttonGroup
 group.Reset().
-    Item(ui.ID(c), "左对齐").Outline().
-    Item(ui.ID(c), "居中").Outline().
-    Item(ui.ID(c), "右对齐").Outline().
+    Item(ui.ID(), "左对齐").Outline().
+    Item(ui.ID(), "居中").Outline().
+    Item(ui.ID(), "右对齐").Outline().
     Selected(m.align).
     OnClick(m.selectAlignment)
-group.View(c, "文本对齐").FillWidth()
-ui.Textf(c, "当前：%s", m.alignName).
-    FontSize(c.Theme().Metrics.FontSizeS).Muted()`},
+group.View("文本对齐").FillWidth()
+ui.Textf("当前：%s", m.alignName).
+    FontSize(ui.PageTheme().Metrics.FontSizeS).Muted()`},
 		{ID: "vertical", Title: "垂直操作", Description: "窄区域中使用相同选项垂直排列。", Snippet: `options := []components.ButtonGroupOption{
     {ID: tree.ID(page, "left"), Label: "Left", Variant: components.ButtonOutline},
     {ID: tree.ID(page, "center"), Label: "Center", Variant: components.ButtonOutline},
@@ -51,25 +51,25 @@ if id, ok := group.Paint().Clicked(); ok {
 group := m.buttonGroup
 group.Reset().
     Vertical().
-    Item(ui.ID(c), "Left").Outline().
-    Item(ui.ID(c), "Center").Outline().
-    Item(ui.ID(c), "Right").Outline().
+    Item(ui.ID(), "Left").Outline().
+    Item(ui.ID(), "Center").Outline().
+    Item(ui.ID(), "Right").Outline().
     Selected(m.align).
     OnClick(m.selectAlignment)
-group.View(c, "Text alignment").Width(160)
-ui.Textf(c, "Current: %s", m.alignName).
-    FontSize(c.Theme().Metrics.FontSizeS).Muted()`, PageSnippetZh: `// m.buttonGroup 是 buttongroup.Group；m.align 是选中项下标。
+group.View("Text alignment").Width(160)
+ui.Textf("Current: %s", m.alignName).
+    FontSize(ui.PageTheme().Metrics.FontSizeS).Muted()`, PageSnippetZh: `// m.buttonGroup 是 buttongroup.Group；m.align 是选中项下标。
 group := m.buttonGroup
 group.Reset().
     Vertical().
-    Item(ui.ID(c), "左对齐").Outline().
-    Item(ui.ID(c), "居中").Outline().
-    Item(ui.ID(c), "右对齐").Outline().
+    Item(ui.ID(), "左对齐").Outline().
+    Item(ui.ID(), "居中").Outline().
+    Item(ui.ID(), "右对齐").Outline().
     Selected(m.align).
     OnClick(m.selectAlignment)
-group.View(c, "文本对齐").Width(160)
-ui.Textf(c, "当前：%s", m.alignName).
-    FontSize(c.Theme().Metrics.FontSizeS).Muted()`},
+group.View("文本对齐").Width(160)
+ui.Textf("当前：%s", m.alignName).
+    FontSize(ui.PageTheme().Metrics.FontSizeS).Muted()`},
 		{ID: "disabled", Title: "禁用组合", Description: "整体禁用仍保留每个动作的语义。", Snippet: `options := []components.ButtonGroupOption{
     {ID: tree.ID(page, "left"), Label: "Left", Variant: components.ButtonOutline},
     {ID: tree.ID(page, "center"), Label: "Center", Variant: components.ButtonOutline},
@@ -79,21 +79,21 @@ components.BeginButtonGroup(canvas, theme, bounds, options).Disabled().Paint()`,
 group := m.buttonGroup
 group.Reset().
     Disabled().
-    Item(ui.ID(c), "Left").Outline().
-    Item(ui.ID(c), "Center").Outline().
-    Item(ui.ID(c), "Right").Outline()
-group.View(c, "Text alignment").FillWidth()
-ui.Text(c, "The whole group is disabled.").
-    FontSize(c.Theme().Metrics.FontSizeS).Muted()`, PageSnippetZh: `// m.buttonGroup 是 buttongroup.Group。
+    Item(ui.ID(), "Left").Outline().
+    Item(ui.ID(), "Center").Outline().
+    Item(ui.ID(), "Right").Outline()
+group.View("Text alignment").FillWidth()
+ui.Text("The whole group is disabled.").
+    FontSize(ui.PageTheme().Metrics.FontSizeS).Muted()`, PageSnippetZh: `// m.buttonGroup 是 buttongroup.Group。
 group := m.buttonGroup
 group.Reset().
     Disabled().
-    Item(ui.ID(c), "左对齐").Outline().
-    Item(ui.ID(c), "居中").Outline().
-    Item(ui.ID(c), "右对齐").Outline()
-group.View(c, "文本对齐").FillWidth()
-ui.Text(c, "整个操作组已禁用。").
-    FontSize(c.Theme().Metrics.FontSizeS).Muted()`},
+    Item(ui.ID(), "左对齐").Outline().
+    Item(ui.ID(), "居中").Outline().
+    Item(ui.ID(), "右对齐").Outline()
+group.View("文本对齐").FillWidth()
+ui.Text("整个操作组已禁用。").
+    FontSize(ui.PageTheme().Metrics.FontSizeS).Muted()`},
 		{ID: "variants", Title: "混合变体", Description: "描边、危险与链接动作沿用各自 Button 变体的配色。", Snippet: `options := []components.ButtonGroupOption{
     {ID: tree.ID(page, "save"), Label: "Save", Variant: components.ButtonOutline},
     {ID: tree.ID(page, "delete"), Label: "Delete", Variant: components.ButtonDestructiveOutline},
@@ -105,22 +105,22 @@ if id, ok := group.Paint().Clicked(); ok {
 }`, Height: 170, PageSnippet: `// m.buttonGroup is a buttongroup.Group; m.selectAction reports the click.
 group := m.buttonGroup
 group.Reset().
-    Item(ui.ID(c), "Save").Outline().
-    Item(ui.ID(c), "Delete").DestructiveOutline().
-    Item(ui.ID(c), "Help").Link().
+    Item(ui.ID(), "Save").Outline().
+    Item(ui.ID(), "Delete").DestructiveOutline().
+    Item(ui.ID(), "Help").Link().
     OnClick(m.selectAction)
-group.View(c, "Actions").FillWidth()
-ui.Textf(c, "Current: %s", m.actionName).
-    FontSize(c.Theme().Metrics.FontSizeS).Muted()`, PageSnippetZh: `// m.buttonGroup 是 buttongroup.Group；m.selectAction 处理点击。
+group.View("Actions").FillWidth()
+ui.Textf("Current: %s", m.actionName).
+    FontSize(ui.PageTheme().Metrics.FontSizeS).Muted()`, PageSnippetZh: `// m.buttonGroup 是 buttongroup.Group；m.selectAction 处理点击。
 group := m.buttonGroup
 group.Reset().
-    Item(ui.ID(c), "保存").Outline().
-    Item(ui.ID(c), "删除").DestructiveOutline().
-    Item(ui.ID(c), "帮助").Link().
+    Item(ui.ID(), "保存").Outline().
+    Item(ui.ID(), "删除").DestructiveOutline().
+    Item(ui.ID(), "帮助").Link().
     OnClick(m.selectAction)
-group.View(c, "操作").FillWidth()
-ui.Textf(c, "当前：%s", m.actionName).
-    FontSize(c.Theme().Metrics.FontSizeS).Muted()`},
+group.View("操作").FillWidth()
+ui.Textf("当前：%s", m.actionName).
+    FontSize(ui.PageTheme().Metrics.FontSizeS).Muted()`},
 	},
 }
 
@@ -165,7 +165,7 @@ func (state *State) paintButtonGroup(canvas *gfx.Canvas, theme gfx.Theme, size g
 	if disabled {
 		caption = state.Text("整个操作组已禁用。", "The whole group is disabled.")
 	}
-	state.drawPage(canvas, theme, size, 360, state.Text("Button Group · 对齐方式", "Button Group · Alignment"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 360, state.Text("Button Group · 对齐方式", "Button Group · Alignment"), func() {
 		group := state.buttonGroup
 		if group == nil {
 			state.initializeButtonGroup()
@@ -192,10 +192,10 @@ func (state *State) paintButtonGroup(canvas *gfx.Canvas, theme gfx.Theme, size g
 		if !variants && !disabled {
 			group.Selected(int(state.values[0]))
 		}
-		view := group.View(c, state.Text("文本对齐", "Text alignment")).FillWidth()
+		view := group.View(state.Text("文本对齐", "Text alignment")).FillWidth()
 		if vertical {
 			view.Width(180)
 		}
-		ui.Text(c, caption).FontSize(theme.Metrics.FontSizeS).Muted()
+		ui.Text(caption).FontSize(theme.Metrics.FontSizeS).Muted()
 	})
 }

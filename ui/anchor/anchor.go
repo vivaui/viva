@@ -4,7 +4,7 @@
 //
 //	m.toc = anchor.New()
 //	// in the page:
-//	m.toc.View(c, "On this page", anchor.Spec{Items: m.sections, Active: m.section})
+//	m.toc.View("On this page", anchor.Spec{Items: m.sections, Active: m.section})
 //	if i, ok := m.toc.Clicked(); ok {
 //		m.scrollTo(m.sections[i]) // and m.section = i
 //	}
@@ -53,28 +53,28 @@ func New() *Anchor { return &Anchor{} }
 // Clicked reports which link the user pressed in the paint just made.
 func (a *Anchor) Clicked() (int, bool) { return a.clicked - 1, a.clicked > 0 }
 
-// View declares the list at c. label names it for assistive technology. The list
-// is as wide as its longest link and as tall as its links; give it a width to
-// wrap or clip longer ones. Declare the view on its own, not inside a Memo.
-func (a *Anchor) View(c ui.C, label string, spec Spec) ui.Box {
+// View declares the list. label names it for assistive technology. The list is
+// as wide as its longest link and as tall as its links; give it a width to
+// wrap or clip longer ones.
+func (a *Anchor) View(label string, spec Spec) ui.Box {
 	if a == nil {
 		panic("anchor: View needs its Anchor")
 	}
 	a.clicked = 0
-	theme := c.Theme()
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
-	root := ui.Column(c).HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+	root := ui.Column().HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	root.Children(func() {
 		for i := range spec.Items {
 			item := spec.Items[i]
-			row := c.KeyInt(i)
+			ui.KeyInt(i)
 			rail := theme.Border
 			if i == spec.Active {
 				rail = theme.Primary
 			}
-			ui.Row(row).FillWidth().Children(func() {
-				ui.Spacer(row).Width(2).Grow(0).Shrink(0).Background(rail)
-				text := ui.Text(row, item.Title).FontSize(metrics.FontSizeS).Ellipsis().Grow(1).Basis(0)
+			ui.Row().FillWidth().Children(func() {
+				ui.Spacer().Width(2).Grow(0).Shrink(0).Background(rail)
+				text := ui.Text(item.Title).FontSize(metrics.FontSizeS).Ellipsis().Grow(1).Basis(0)
 				text = text.MarginSides(4, 0, 4, metrics.GapItem+float32(item.Level)*metrics.GapItem*1.5)
 				if i == spec.Active {
 					text.Color(theme.Primary).Weight(gfx.WeightMedium)
@@ -82,7 +82,7 @@ func (a *Anchor) View(c ui.C, label string, spec Spec) ui.Box {
 					text.Muted()
 					text.Hover(ui.Look{}.Color(theme.Foreground))
 				}
-				text.HitWith(ui.ID(row), item.Title, gfx.HitOptions{Role: gfx.RoleLink})
+				text.HitWith(ui.ID(), item.Title, gfx.HitOptions{Role: gfx.RoleLink})
 				if text.Clicked() {
 					a.clicked = i + 1
 				}

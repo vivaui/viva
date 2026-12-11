@@ -2,7 +2,6 @@ package window
 
 import (
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/text"
 )
 
@@ -258,25 +257,130 @@ type TextInput struct {
 	Paste func(text string) bool
 }
 
-// Apply routes one native text event into editor. The event kinds and commands are
-// the platform's, value for value, so the one switch that maps them lives in
-// internal/platform rather than in a second copy here.
+// Apply routes one native text event into editor: the way a runtime connects a
+// platform text service straight to a Go-owned editor. A replacement range, if the
+// event names one, is selected first, so the event acts on it. A marked-text
+// update that names the active composition itself is the input method continuing
+// that composition: selecting the range first would end it, so the cancel
+// snapshot would hold the preedit instead of the text the composition replaced.
+// False reports refused explicit input; legacy events return true, including
+// their ordinary no-ops.
 func (event TextEvent) Apply(editor *text.Editor) bool {
-	return platform.TextEvent{
-		Kind:                platform.TextEventKind(event.Kind),
-		Text:                event.Text,
-		Rectangular:         event.Rectangular,
-		Selection:           platformTextRange(event.Selection),
-		MarkedSelection:     platformTextRange(event.MarkedSelection),
-		Replacement:         platformTextRange(event.Replacement),
-		HasReplacement:      event.HasReplacement,
-		Command:             platform.TextCommand(event.Command),
-		CompositionPhase:    event.CompositionPhase,
-		ReplacementUTF16:    event.ReplacementUTF16,
-		HasReplacementUTF16: event.HasReplacementUTF16,
-	}.Apply(editor)
+	replacement := textRange(event.Replacement)
+	if event.CompositionPhase != text.CompositionNone && editor.TentativeCompositionEnabled() {
+		// Rejected explicit input must not be retried as a legacy mutation.
+		return editor.ApplyComposition(text.CompositionEvent{
+			Phase:               event.CompositionPhase,
+			Text:                event.Text,
+			Selected:            textRange(event.MarkedSelection),
+			Replacement:         replacement,
+			HasReplacement:      event.HasReplacement,
+			ReplacementUTF16:    event.ReplacementUTF16,
+			HasReplacementUTF16: event.HasReplacementUTF16,
+		})
+	}
+	if event.HasReplacement && !event.actsOnActiveComposition(editor) {
+		if selection := editor.Selection(); selection == replacement && selection.Start != selection.End && editor.Caret() == selection.Start {
+			// The selection is backwards: selecting the ordered range would flip
+			// it before the composition records the selection it must restore.
+			replacement = text.Range{Start: replacement.End, End: replacement.Start}
+		}
+		editor.SetSelection(replacement)
+	}
+	switch event.Kind {
+	case TextInsert:
+		editor.Type(event.Text)
+	case TextPaste:
+		editor.Paste(event.Text)
+	case TextSetMarked:
+		editor.SetMarkedText(event.Text, textRange(event.MarkedSelection))
+	case TextUnmark:
+		editor.Unmark()
+	case TextCancelComposition:
+		editor.CancelComposition()
+	case TextSetSelection:
+		editor.SetSelection(textRange(event.Selection))
+	case TextCommandEvent:
+		event.Command.apply(editor)
+	}
+	return true
 }
 
-func platformTextRange(value TextRange) text.Range {
+// apply runs one editing command on editor.
+func (command TextCommand) apply(editor *text.Editor) {
+	switch command {
+	case TextDeleteBackward:
+		editor.Backspace()
+	case TextDeleteForward:
+		editor.DeleteForward()
+	case TextMoveLeft:
+		editor.MoveLeft(false)
+	case TextMoveRight:
+		editor.MoveRight(false)
+	case TextMoveLeftAndModifySelection:
+		editor.MoveLeft(true)
+	case TextMoveRightAndModifySelection:
+		editor.MoveRight(true)
+	case TextInsertNewline, TextInsertLineBreak:
+		editor.NewLine()
+	case TextInsertTab:
+		editor.Tab()
+	case TextUndo:
+		editor.Undo()
+	case TextRedo:
+		editor.Redo()
+	case TextSelectAll:
+		editor.SetSelection(text.Range{End: editor.RuneCount()})
+	case TextMoveLineStart:
+		editor.MoveLineBoundary(false, false)
+	case TextMoveLineEnd:
+		editor.MoveLineBoundary(true, false)
+	case TextMoveLineStartAndModifySelection:
+		editor.MoveLineBoundary(false, true)
+	case TextMoveLineEndAndModifySelection:
+		editor.MoveLineBoundary(true, true)
+	case TextMoveDocumentStart:
+		editor.MoveTo(0, false)
+	case TextMoveDocumentEnd:
+		editor.MoveTo(editor.RuneCount(), false)
+	case TextMoveDocumentStartAndModifySelection:
+		editor.MoveTo(0, true)
+	case TextMoveDocumentEndAndModifySelection:
+		editor.MoveTo(editor.RuneCount(), true)
+	case TextMoveWordLeft:
+		editor.MoveWord(false, false)
+	case TextMoveWordRight:
+		editor.MoveWord(true, false)
+	case TextMoveWordLeftAndModifySelection:
+		editor.MoveWord(false, true)
+	case TextMoveWordRightAndModifySelection:
+		editor.MoveWord(true, true)
+	case TextDeleteWordBackward:
+		editor.DeleteWord(false)
+	case TextDeleteWordForward:
+		editor.DeleteWord(true)
+	case TextDeleteToLineStart:
+		editor.DeleteToLineBoundary(false)
+	case TextDeleteToLineEnd:
+		editor.DeleteToLineBoundary(true)
+	}
+}
+
+// actsOnActiveComposition reports whether the event updates or commits the
+// composition that is already active, instead of acting on some other range that
+// must be selected first. Selecting the composition's own range would end it
+// before the event runs, so a cancel would restore the previous preedit and a
+// commit would land in a separate undo unit from the composition it commits.
+func (event TextEvent) actsOnActiveComposition(editor *text.Editor) bool {
+	switch event.Kind {
+	case TextSetMarked, TextInsert:
+	default:
+		return false
+	}
+	composition, composing := editor.Composition()
+	return composing && composition == textRange(event.Replacement)
+}
+
+func textRange(value TextRange) text.Range {
 	return text.Range{Start: value.Start, End: value.End}
 }

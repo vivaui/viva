@@ -15,10 +15,10 @@ var qualityMarks = []ui.SliderMark{{Value: 0, Label: "Low"}, {Value: 50, Label: 
 func TestSliderMarksPaintTheirWordsAndMakeRoom(t *testing.T) {
 	var s ui.SliderState
 	var plain, marked ui.Box
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(8).Gap(8).Children(func() {
-			plain = ui.Slider(c, &s).Width(300)
-			marked = ui.Slider(c, &s).Width(300).Marks(qualityMarks)
+	d := openPage(t, func() {
+		ui.Column().Pad(8).Gap(8).Children(func() {
+			plain = ui.Slider(&s).Width(300)
+			marked = ui.Slider(&s).Width(300).Marks(qualityMarks)
 		})
 	})
 	if marked.Rect().Height <= plain.Rect().Height {
@@ -61,9 +61,9 @@ func TestSliderMarksPaintTheirWordsAndMakeRoom(t *testing.T) {
 func TestSliderWithMarksStillTakesThePointer(t *testing.T) {
 	var s ui.SliderState
 	var box ui.Box
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(8).Children(func() {
-			box = ui.Slider(c, &s).Width(300).Marks(qualityMarks).Label("Quality")
+	d := openPage(t, func() {
+		ui.Column().Pad(8).Children(func() {
+			box = ui.Slider(&s).Width(300).Marks(qualityMarks).Label("Quality")
 		})
 	})
 	r := box.Rect()
@@ -77,7 +77,7 @@ func TestSliderWithMarksStillTakesThePointer(t *testing.T) {
 
 func TestMarkedSliderRepaintsWithoutAllocating(t *testing.T) {
 	var s ui.SliderState
-	d := openPage(t, func(c ui.C) { ui.Slider(c, &s).Width(300).Marks(qualityMarks) })
+	d := openPage(t, func() { ui.Slider(&s).Width(300).Marks(qualityMarks) })
 	d.repaint()
 	d.repaint()
 	if allocs := testing.AllocsPerRun(100, d.repaint); allocs != 0 {

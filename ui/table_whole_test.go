@@ -20,8 +20,8 @@ func (wholeRows) Cell(row, column int) string {
 func TestATableIsWholeAsDeclared(t *testing.T) {
 	var state ui.TableState
 	chosen := -1
-	d := openPage(t, func(c ui.C) {
-		ui.Table(c, &state, ui.TableSpec{Source: wholeRows{}, Columns: titledColumns(nil, []string{"Host", "Port"}, nil)}).Width(400).Height(200)
+	d := openPage(t, func() {
+		ui.Table(&state, ui.TableSpec{Source: wholeRows{}, Columns: titledColumns(nil, []string{"Host", "Port"}, nil)}).Width(400).Height(200)
 		if state.Changed() {
 			chosen = state.Selected()
 		}

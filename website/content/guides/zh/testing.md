@@ -21,6 +21,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // open runs the page in a headless window: the real painter, router and focus
@@ -28,7 +29,7 @@ import (
 func open(t *testing.T, m *model) *app.Driver {
 	t.Helper()
 	page := ui.NewPage(ui.PageConfig{View: m.page})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 480, Height: 240}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 480, Height: 240}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +73,7 @@ func TestClickCounts(t *testing.T) {
 }
 ```
 
-测试按用户和读屏器认识控件的名字（`Hit.Label`）找控件，而不是按坐标。页面自己为元素命名，在它的树里是 `page/~k1/#0` 这样的路径；`c.Part("word")` 给元素起一个你自己的名字，测试和无头驱动可以按路径定位。
+测试按用户和读屏器认识控件的名字（`Hit.Label`）找控件，而不是按坐标。页面自己为元素命名，在它的树里是 `page/~k1/#0` 这样的路径；`ui.Part("word")` 给元素起一个你自己的名字，测试和无头驱动可以按路径定位。
 
 ## headless.Session
 
@@ -109,7 +110,7 @@ if got := session.Notifications(); len(got) != 1 || got[0].Title != "Installed" 
 viva vet            # 或 go tool viva vet；包默认为 ./...
 ```
 
-每个问题报告为 `文件:行:列: 哪里错了以及应该怎么写 (检查名)`，发现问题时以非零状态退出，并使用项目自己的 Go 运行。在该行或上一行写 `// viva:ignore <检查名>` 可以忽略一条。它还会报告跨帧保留的 `ui.C` 或 `ui.Box`（在结构体、包变量或 goroutine 里），value 漏掉函数读取字段的 `ui.Memo`，以及直接交给不接受名字的元素的 Key 或 Part（`ui.Text(c.Part("note"), ...)`、`Icon`、`Spacer`），开发构建会在这里停下（named-leaf）。`ui.Memo` 的值漏掉了函数读取的某个状态时会显示旧内容：在测试里打开 `ui.MemoCheck(true)`（或 `PageConfig.MemoCheck`），它会声明每个部件，并在复制结果与声明结果不同时 panic。
+每个问题报告为 `文件:行:列: 哪里错了以及应该怎么写 (检查名)`，发现问题时以非零状态退出，并使用项目自己的 Go 运行。在该行或上一行写 `// viva:ignore <检查名>` 可以忽略一条。它还会报告跨帧保留的 `ui.Box` 或 Frame（在结构体、包变量或 goroutine 里），value 漏掉函数读取字段的 `ui.Memo`，以及直接交给不接受名字的元素的 Key 或 Part（`ui.Text(ui.Part("note"), ...)`、`Icon`、`Spacer`），开发构建会在这里停下（named-leaf）。`ui.Memo` 的值漏掉了函数读取的某个状态时会显示旧内容：在测试里打开 `ui.MemoCheck(true)`（或 `PageConfig.MemoCheck`），它会声明每个部件，并在复制结果与声明结果不同时 panic。
 
 ## 行协议
 

@@ -2,7 +2,6 @@ package componentdemo
 
 import (
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/typography"
 )
 
@@ -12,17 +11,17 @@ var expandableTextComponent = Component{
 	Examples: []Example{
 		{ID: "default", Title: "展开与复制", Description: "超过 Rows 行时以省略号结尾，Expandable 加“展开”按钮（Copyable 还会加一个把完整文本放进剪贴板的按钮，这里不演示）；是否被裁剪由上一次绘制的宽度判断。", Snippet: `m.about = typography.New()
 // in the page:
-m.about.View(c, m.description, typography.Spec{Rows: 3, Expandable: true, Copyable: true}).FillWidth()
+m.about.View(m.description, typography.Spec{Rows: 3, Expandable: true, Copyable: true}).FillWidth()
 if m.about.Copied() {
     // the text went to the clipboard
 }`, PageSnippet: `m.about = typography.New()
 // in the page:
-m.about.View(c, m.description, typography.Spec{Rows: 3, Expandable: true, Copyable: true}).FillWidth()
+m.about.View(m.description, typography.Spec{Rows: 3, Expandable: true, Copyable: true}).FillWidth()
 if m.about.Copied() {
     // the text went to the clipboard
 }`, PageSnippetZh: `m.about = typography.New()
 // 在页面中：
-m.about.View(c, m.description, typography.Spec{Rows: 3, Expandable: true, Copyable: true}).FillWidth()
+m.about.View(m.description, typography.Spec{Rows: 3, Expandable: true, Copyable: true}).FillWidth()
 if m.about.Copied() {
     // 文本已放进剪贴板
 }`},
@@ -54,7 +53,7 @@ func (state *State) paintExpandableText(canvas *gfx.Canvas, theme gfx.Theme, siz
 	spec := typography.Spec{Rows: 3, Expandable: true, Labels: typography.Labels{
 		More: state.Text("展开", "More"), Less: state.Text("收起", "Less"), Copy: state.Text("复制", "Copy"),
 	}}
-	state.drawPage(canvas, theme, size, 480, state.Text("Text · 展开与复制", "Expandable Text"), func(c ui.C) {
-		demo.text.View(c, demo.content, spec).FillWidth()
+	state.drawPage(canvas, theme, size, 480, state.Text("Text · 展开与复制", "Expandable Text"), func() {
+		demo.text.View(demo.content, spec).FillWidth()
 	})
 }

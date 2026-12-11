@@ -20,14 +20,14 @@ var testIcon = gfx.Icon{ViewBox: 24, Stroke: 2, Commands: []gfx.PathCommand{
 	gfx.MoveTo(4, 4), gfx.LineTo(20, 20),
 }}
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 640, Height: 320}, view)
 	canvas.EndFrame()
 }
 
-func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(ui.C), id gfx.ID) {
+func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(), id gfx.ID) {
 	canvas.BeginEventPass(id, gfx.ClickInfo{})
 	draw(page, canvas, view)
 	canvas.EndEventPass()
@@ -45,7 +45,7 @@ func hit(t *testing.T, canvas *gfx.Canvas, label string) gfx.Hit {
 	return gfx.Hit{}
 }
 
-func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
+func open(t testing.TB, view func()) (*ui.Page, *gfx.Canvas) {
 	t.Helper()
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
@@ -74,9 +74,9 @@ func (m *model) configureCard() {
 		OnClick(m.onCard)
 }
 
-func (m *model) viewCard(c ui.C) {
+func (m *model) viewCard() {
 	m.configureCard()
-	m.card.View(c, "product-demo.mov")
+	m.card.View("product-demo.mov")
 }
 
 // The page declares a card, and the component paints its title, meta and
@@ -112,10 +112,10 @@ func TestViewPaintsCardAndReportsClick(t *testing.T) {
 func TestActionPaintsAndCallsBack(t *testing.T) {
 	m := new(model)
 	m.init()
-	view := func(c ui.C) {
+	view := func() {
 		m.configureCard()
 		m.card.Action(actionID, "Remove report.pdf", testIcon, m.onAction)
-		m.card.View(c, "product-demo.mov")
+		m.card.View("product-demo.mov")
 	}
 	page, canvas := open(t, view)
 
@@ -137,13 +137,13 @@ func TestActionPaintsAndCallsBack(t *testing.T) {
 func TestGroupPaintsCardsAndCallsBack(t *testing.T) {
 	m := new(model)
 	m.init()
-	view := func(c ui.C) {
+	view := func() {
 		m.group.Reset().Gap(12)
 		m.group.Add().ID(cardID).ExtraSmall().Title("notes.md").Meta("18 KB").File().
 			Action(actionID, "Remove notes.md", testIcon, m.onAction)
 		m.group.Add().ID(secondID).ExtraSmall().Title("cover.png").Meta("18 KB").Image().
 			Action(linkID, "Remove cover.png", testIcon, m.onAction)
-		m.group.View(c, "Attachments")
+		m.group.View("Attachments")
 	}
 	page, canvas := open(t, view)
 
@@ -178,15 +178,15 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 	m := new(model)
 	m.init()
 	var group attachment.Group
-	view := func(c ui.C) {
+	view := func() {
 		m.configureCard()
 		m.card.Action(actionID, "Remove product-demo.mov", testIcon, m.onAction)
-		m.card.View(c, "product-demo.mov")
+		m.card.View("product-demo.mov")
 		group.Reset().Gap(12)
 		group.Add().ID(secondID).ExtraSmall().Title("notes.md").Meta("18 KB").File().
 			Action(linkID, "Remove notes.md", testIcon, m.onAction)
 		group.Add().ID(thirdID).ExtraSmall().Title("cover.png").Meta("18 KB").Image()
-		group.View(c, "Attachments")
+		group.View("Attachments")
 	}
 	page, canvas := open(t, view)
 	if allocations := testing.AllocsPerRun(100, func() { draw(page, canvas, view) }); allocations != 0 {
@@ -198,15 +198,15 @@ func BenchmarkViewPaint(b *testing.B) {
 	m := new(model)
 	m.init()
 	var group attachment.Group
-	view := func(c ui.C) {
+	view := func() {
 		m.configureCard()
 		m.card.Action(actionID, "Remove product-demo.mov", testIcon, m.onAction)
-		m.card.View(c, "product-demo.mov")
+		m.card.View("product-demo.mov")
 		group.Reset().Gap(12)
 		group.Add().ID(secondID).ExtraSmall().Title("notes.md").Meta("18 KB").File().
 			Action(linkID, "Remove notes.md", testIcon, m.onAction)
 		group.Add().ID(thirdID).ExtraSmall().Title("cover.png").Meta("18 KB").Image()
-		group.View(c, "Attachments")
+		group.View("Attachments")
 	}
 	page, canvas := open(b, view)
 	b.ReportAllocs()

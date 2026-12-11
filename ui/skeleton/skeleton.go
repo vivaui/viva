@@ -5,11 +5,11 @@
 //	line := skeleton.New()
 //	...
 //	line.Reset().Text().Size(236, 14).Radius(4).Opacity(1)
-//	skeleton.View(c, "Body line", line)
+//	skeleton.View("Body line", line)
 //
 //	avatar := skeleton.New()
 //	avatar.Reset().Circle().Size(56, 56).Opacity(0.75)
-//	skeleton.View(c, "Avatar placeholder", avatar)
+//	skeleton.View("Avatar placeholder", avatar)
 //
 // Text is a thin rounded line, Circle is a circle inside the shorter side, and
 // Block is the default rounded surface. Size is the placeholder's page box;
@@ -119,16 +119,14 @@ func (s *State) Opacity(fraction float32) *State {
 	return s
 }
 
-// View declares the placeholder at c. label names it for assistive technology.
-// The box uses the State's Size; the page may override its dimensions.
-//
-// Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, skeleton *State) ui.Box {
+// View declares the placeholder. label names it for assistive technology. The
+// box uses the State's Size; the page may override its dimensions.
+func View(label string, skeleton *State) ui.Box {
 	if skeleton == nil {
 		panic("skeleton: View needs its State")
 	}
 	skeleton.prepare()
-	return ui.Slot(c).Size(skeleton.width, skeleton.height).Label(label).Draw(skeleton.drawFn)
+	return ui.Slot().Size(skeleton.width, skeleton.height).Label(label).Draw(skeleton.drawFn)
 }
 
 func (s *State) prepare() {

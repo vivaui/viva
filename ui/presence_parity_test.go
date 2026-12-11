@@ -94,12 +94,12 @@ func TestPagePopoverAnimatesLikeTheComponentsPopover(t *testing.T) {
 
 	open := true
 	newClock := newParityClock()
-	view := func(c ui.C) {
-		slot := ui.Slot(c).Absolute().Left(anchor.X).Top(anchor.Y).Size(anchor.Width, anchor.Height)
-		ui.Popover(c, slot, &open, ui.PopoverSpec{
+	view := func() {
+		slot := ui.Slot().Absolute().Left(anchor.X).Top(anchor.Y).Size(anchor.Width, anchor.Height)
+		ui.Popover(slot, &open, ui.PopoverSpec{
 			Scope: gfx.Item(7), Side: components.PopoverBottom, Align: ui.Start, Offset: 2, Width: width,
 		}, func() {
-			ui.Slot(c).FillWidth().Height(bodyHeight)
+			ui.Slot().FillWidth().Height(bodyHeight)
 		})
 	}
 	page := ui.NewPage(ui.PageConfig{Theme: &theme, View: view})
@@ -154,12 +154,12 @@ func TestPagePopoverInstantAppearsAtOnce(t *testing.T) {
 	theme := gfx.LightTheme()
 	open := true
 	clock := newParityClock()
-	view := func(c ui.C) {
-		slot := ui.Slot(c).Absolute().Left(100).Top(100).Size(40, 20)
-		ui.Popover(c, slot, &open, ui.PopoverSpec{
+	view := func() {
+		slot := ui.Slot().Absolute().Left(100).Top(100).Size(40, 20)
+		ui.Popover(slot, &open, ui.PopoverSpec{
 			Scope: gfx.Item(7), Side: components.PopoverBottom, Align: ui.Start, Offset: 2, Width: 200, Instant: true,
 		}, func() {
-			ui.Slot(c).FillWidth().Height(120)
+			ui.Slot().FillWidth().Height(120)
 		})
 	}
 	page := ui.NewPage(ui.PageConfig{Theme: &theme, View: view})
@@ -200,9 +200,9 @@ func TestPageDrawerAnimatesLikeTheComponentsDrawer(t *testing.T) {
 
 	open := true
 	newClock := newParityClock()
-	view := func(c ui.C) {
-		ui.Drawer(c, &open, "", ui.DrawerSpec{Side: ui.DrawerRight, Size: size, Inset: inset, NonModal: true}, func() {
-			ui.Slot(c).FillWidth().Height(40)
+	view := func() {
+		ui.Drawer(&open, "", ui.DrawerSpec{Side: ui.DrawerRight, Size: size, Inset: inset, NonModal: true}, func() {
+			ui.Slot().FillWidth().Height(40)
 		}, nil)
 	}
 	page := ui.NewPage(ui.PageConfig{Theme: &theme, View: view})

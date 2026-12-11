@@ -11,7 +11,7 @@
 //	m.video.Fit(video.Cover)
 //	m.video.SetLoop(true)
 //	m.video.Play()
-//	video.View(c, "Trailer", m.video).Fill().Height(240)
+//	video.View("Trailer", m.video).Fill().Height(240)
 //
 // A player opens paused, and loads in the background: its Size is 0×0 and its
 // State Loading until its first picture, and Play starts it. The system's
@@ -22,8 +22,7 @@
 // its place. A player made with NewDecoder plays on every system.
 //
 // A player's methods are called on the UI thread. Keep one in the model, call
-// Close when done, and declare its View in the page's own paint, not inside a
-// Memo.
+// Close when done, and declare its View in the page's own paint.
 package video
 
 import (

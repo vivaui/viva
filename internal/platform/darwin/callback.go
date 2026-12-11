@@ -295,8 +295,17 @@ func vivaWindowFullscreen(handle C.uintptr_t, view unsafe.Pointer, fullscreen C.
 	if state.fullscreenHandler != nil {
 		state.fullscreenHandler(state.fullscreen)
 	}
-	if state.redrawHandler != nil {
-		vivaRedrawRequested(handle, view)
+	// The application ran: the redraw is its own, not one a wake on its way
+	// asked for.
+	if state.appRedrawHandler != nil {
+		frame, err := state.appRedrawHandler()
+		if err == nil {
+			err = presentFrame(state, view, frame, false)
+		}
+		if err != nil {
+			state.err = err
+			C.viva_view_close(view)
+		}
 	}
 }
 

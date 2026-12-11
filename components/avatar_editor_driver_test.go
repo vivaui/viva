@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 type avatarEditorDriverModel struct {
@@ -14,8 +15,8 @@ type avatarEditorDriverModel struct {
 	layout  components.AvatarEditorLayout
 }
 
-func (model *avatarEditorDriverModel) page(c ui.C) {
-	ui.Slot(c).Fill().Draw(func(d *ui.DrawContext) {
+func (model *avatarEditorDriverModel) page() {
+	ui.Slot().Fill().Draw(func(d *ui.DrawContext) {
 		model.layout = components.BeginAvatarEditor(d.Canvas, *d.Theme, d.Rect, model.options).Paint()
 		model.options.State = model.layout.State
 	})
@@ -37,7 +38,7 @@ func TestAvatarEditorDriverInteraction(t *testing.T) {
 		},
 	}}
 	page := ui.NewPage(ui.PageConfig{View: model.page, Theme: themePointer(gfx.LightTheme())})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{
 		Width: 900, Height: 680,
 		OnPointer: func(event gfx.PointerEvent) gfx.EventResult {
 			state, result := model.layout.Pointer(event, model.options.State)

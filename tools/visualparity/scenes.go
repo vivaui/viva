@@ -34,7 +34,7 @@ var weights = []struct {
 type scene struct {
 	name          string
 	width, height int
-	build         func(c ui.C, theme gfx.Theme)
+	build         func(theme gfx.Theme)
 	open          []string
 }
 
@@ -70,56 +70,56 @@ func formScene() *scene {
 	choice := "Key"
 	switchOn, switchOff := true, false
 	checkOn, checkOff := true, false
-	return &scene{name: "form", width: 560, height: 640, build: func(c ui.C, theme gfx.Theme) {
-		ui.Column(c).Pad(24).Gap(14).Children(func() {
-			ui.Text(c, "New connection").FontSize(theme.Metrics.FontSizeL).Bold()
-			ui.Text(c, "Connect to a server over SSH with a key or a password.").Muted()
-			ui.Row(c).Gap(8).Children(func() {
-				ui.Button(c, "Connect")
-				ui.Button(c, "Save").Secondary()
-				ui.Button(c, "Cancel").Outline()
-				ui.Button(c, "Help").Ghost()
-				ui.Button(c, "Delete").Destructive()
+	return &scene{name: "form", width: 560, height: 640, build: func(theme gfx.Theme) {
+		ui.Column().Pad(24).Gap(14).Children(func() {
+			ui.Text("New connection").FontSize(theme.Metrics.FontSizeL).Bold()
+			ui.Text("Connect to a server over SSH with a key or a password.").Muted()
+			ui.Row().Gap(8).Children(func() {
+				ui.Button("Connect")
+				ui.Button("Save").Secondary()
+				ui.Button("Cancel").Outline()
+				ui.Button("Help").Ghost()
+				ui.Button("Delete").Destructive()
 			})
-			ui.Row(c).Gap(8).Items(ui.Center).Children(func() {
-				ui.Button(c, "Small").Small()
-				ui.Button(c, "Default")
-				ui.Button(c, "Large").Large()
+			ui.Row().Gap(8).Items(ui.Center).Children(func() {
+				ui.Button("Small").Small()
+				ui.Button("Default")
+				ui.Button("Large").Large()
 			})
-			ui.Row(c).Gap(24).Items(ui.Center).Children(func() {
-				ui.Row(c).Gap(8).Items(ui.Center).Children(func() {
-					ui.Switch(c, &switchOn, "")
-					ui.Text(c, "Keep alive")
+			ui.Row().Gap(24).Items(ui.Center).Children(func() {
+				ui.Row().Gap(8).Items(ui.Center).Children(func() {
+					ui.Switch(&switchOn, "")
+					ui.Text("Keep alive")
 				})
-				ui.Row(c).Gap(8).Items(ui.Center).Children(func() {
-					ui.Switch(c, &switchOff, "")
-					ui.Text(c, "Compression")
+				ui.Row().Gap(8).Items(ui.Center).Children(func() {
+					ui.Switch(&switchOff, "")
+					ui.Text("Compression")
 				})
-				ui.Row(c).Gap(8).Items(ui.Center).Children(func() {
-					ui.Checkbox(c, &checkOn, "")
-					ui.Text(c, "Agent forwarding")
+				ui.Row().Gap(8).Items(ui.Center).Children(func() {
+					ui.Checkbox(&checkOn, "")
+					ui.Text("Agent forwarding")
 				})
-				ui.Row(c).Gap(8).Items(ui.Center).Children(func() {
-					ui.Checkbox(c, &checkOff, "")
-					ui.Text(c, "X11")
+				ui.Row().Gap(8).Items(ui.Center).Children(func() {
+					ui.Checkbox(&checkOff, "")
+					ui.Text("X11")
 				})
 			})
-			ui.TextField(c, &name, "Name", "Name")
-			ui.TextField(c, &host, "Host", "hostname or address")
-			ui.Choice(c, &choice, []string{"Password", "Key", "Agent"}, nil)
-			ui.Select(c, &client, []string{"OpenSSH", "PuTTY", "Mosh"}, nil).Placeholder("Client").Width(220)
-			ui.Slider(c, &slider).Range(0, 100).FillWidth()
-			ui.Progress(c, 0.6).FillWidth()
+			ui.TextField(&name, "Name", "Name")
+			ui.TextField(&host, "Host", "hostname or address")
+			ui.Choice(&choice, []string{"Password", "Key", "Agent"}, nil)
+			ui.Select(&client, []string{"OpenSSH", "PuTTY", "Mosh"}, nil).Placeholder("Client").Width(220)
+			ui.Slider(&slider).Range(0, 100).FillWidth()
+			ui.Progress(0.6).FillWidth()
 		})
 	}}
 }
 
 func selectOpenScene() *scene {
 	shell := "bash"
-	return &scene{name: "select-open", width: 420, height: 320, open: []string{"Shell"}, build: func(c ui.C, theme gfx.Theme) {
-		ui.Column(c).Pad(24).Gap(12).Children(func() {
-			ui.Text(c, "Shell").Bold()
-			ui.Select(c, &shell, []string{"zsh", "bash", "fish", "PowerShell", "cmd"}, nil).Placeholder("Shell").Width(240)
+	return &scene{name: "select-open", width: 420, height: 320, open: []string{"Shell"}, build: func(theme gfx.Theme) {
+		ui.Column().Pad(24).Gap(12).Children(func() {
+			ui.Text("Shell").Bold()
+			ui.Select(&shell, []string{"zsh", "bash", "fish", "PowerShell", "cmd"}, nil).Placeholder("Shell").Width(240)
 		})
 	}}
 }
@@ -138,10 +138,10 @@ func tableScene() *scene {
 		{Title: "State", Width: 120, Sortable: true},
 		{Title: "Latency", Alignment: components.TableAlignRight, Sortable: true},
 	}
-	return &scene{name: "table", width: 560, height: 360, build: func(c ui.C, theme gfx.Theme) {
-		ui.Column(c).Pad(24).Gap(12).Children(func() {
-			ui.Text(c, "Servers").FontSize(theme.Metrics.FontSizeL).Bold()
-			ui.Table(c, &state, ui.TableSpec{
+	return &scene{name: "table", width: 560, height: 360, build: func(theme gfx.Theme) {
+		ui.Column().Pad(24).Gap(12).Children(func() {
+			ui.Text("Servers").FontSize(theme.Metrics.FontSizeL).Bold()
+			ui.Table(&state, ui.TableSpec{
 				Rows: scopeRows, Header: scopeHeads, Columns: columns, Source: &data,
 			}).FillWidth()
 		})
@@ -150,44 +150,44 @@ func tableScene() *scene {
 
 func tabsScene() *scene {
 	tab, tab2 := "Keys", "Terminal"
-	return &scene{name: "tabs", width: 520, height: 300, build: func(c ui.C, theme gfx.Theme) {
-		ui.Column(c).Pad(24).Gap(16).Children(func() {
-			ui.Tabs(c, &tab, []string{"General", "Keys", "Advanced"}, nil)
-			ui.Text(c, "Keys are read from ~/.ssh and the agent.").Muted()
-			ui.Tabs(c, &tab2, []string{"Overview", "Files", "Terminal", "Monitor"}, nil).Line()
-			ui.Text(c, "A line variant with an underline.").Muted()
+	return &scene{name: "tabs", width: 520, height: 300, build: func(theme gfx.Theme) {
+		ui.Column().Pad(24).Gap(16).Children(func() {
+			ui.Tabs(&tab, []string{"General", "Keys", "Advanced"}, nil)
+			ui.Text("Keys are read from ~/.ssh and the agent.").Muted()
+			ui.Tabs(&tab2, []string{"Overview", "Files", "Terminal", "Monitor"}, nil).Line()
+			ui.Text("A line variant with an underline.").Muted()
 		})
 	}}
 }
 
 func dialogScene() *scene {
-	return &scene{name: "dialog", width: 640, height: 420, build: func(c ui.C, theme gfx.Theme) {
-		ui.Column(c).Pad(24).Gap(12).Children(func() {
-			ui.Text(c, "Hosts").FontSize(theme.Metrics.FontSizeL).Bold()
-			ui.Text(c, "A page behind a dialog, dimmed by the scrim.").Muted()
-			ui.Row(c).Gap(8).Children(func() {
-				ui.Button(c, "New host")
-				ui.Button(c, "Import").Outline()
+	return &scene{name: "dialog", width: 640, height: 420, build: func(theme gfx.Theme) {
+		ui.Column().Pad(24).Gap(12).Children(func() {
+			ui.Text("Hosts").FontSize(theme.Metrics.FontSizeL).Bold()
+			ui.Text("A page behind a dialog, dimmed by the scrim.").Muted()
+			ui.Row().Gap(8).Children(func() {
+				ui.Button("New host")
+				ui.Button("Import").Outline()
 			})
 		})
-		d := ui.Dialog(c, ui.DialogSpec{Title: "Delete host?", Description: "This removes the saved connection. It cannot be undone.", Width: 400, Scope: idDialog, DismissID: idDismiss, CloseID: idClose})
-		d.Body(func() { ui.Text(c, "web-01 (10.0.0.12)") })
+		d := ui.Dialog(ui.DialogSpec{Title: "Delete host?", Description: "This removes the saved connection. It cannot be undone.", Width: 400, Scope: idDialog, DismissID: idDismiss, CloseID: idClose})
+		d.Body(func() { ui.Text("web-01 (10.0.0.12)") })
 		d.Footer(func() {
-			ui.Button(c, "Cancel").Outline()
-			ui.Button(c, "Delete").Destructive()
+			ui.Button("Cancel").Outline()
+			ui.Button("Delete").Destructive()
 		})
 	}}
 }
 
 func listClipScene() *scene {
-	return &scene{name: "list-clip", width: 360, height: 300, build: func(c ui.C, theme gfx.Theme) {
-		ui.Column(c).Pad(24).Gap(12).Children(func() {
-			ui.Text(c, "Recent").Bold()
-			ui.ScrollAt(c, 37).Height(180).FillWidth().Background(theme.Card).Radius(theme.Metrics.RadiusControl).Border(1, theme.Border).Children(func() {
+	return &scene{name: "list-clip", width: 360, height: 300, build: func(theme gfx.Theme) {
+		ui.Column().Pad(24).Gap(12).Children(func() {
+			ui.Text("Recent").Bold()
+			ui.ScrollAt(37).Height(180).FillWidth().Background(theme.Card).Radius(theme.Metrics.RadiusControl).Border(1, theme.Border).Children(func() {
 				for i := 0; i < 9; i++ {
-					ui.Row(c).Pad(8).Gap(8).Items(ui.Center).Children(func() {
-						ui.Column(c).Size(16, 16).Background(theme.Muted).Radius(4).Children(func() {})
-						ui.Text(c, fmt.Sprintf("session-%02d.log", i))
+					ui.Row().Pad(8).Gap(8).Items(ui.Center).Children(func() {
+						ui.Column().Size(16, 16).Background(theme.Muted).Radius(4).Children(func() {})
+						ui.Text(fmt.Sprintf("session-%02d.log", i))
 					})
 				}
 			})
@@ -196,28 +196,28 @@ func listClipScene() *scene {
 }
 
 func cardsScene() *scene {
-	return &scene{name: "cards", width: 560, height: 460, build: func(c ui.C, theme gfx.Theme) {
-		ui.Column(c).Pad(24).Gap(16).Children(func() {
-			ui.Column(c).Pad(16).Gap(8).Background(theme.Card).Radius(theme.Metrics.RadiusSurface).Border(1, theme.Border).Children(func() {
-				ui.Text(c, "Card title").Bold()
-				ui.Text(c, "Card body in muted text.").Muted()
+	return &scene{name: "cards", width: 560, height: 460, build: func(theme gfx.Theme) {
+		ui.Column().Pad(24).Gap(16).Children(func() {
+			ui.Column().Pad(16).Gap(8).Background(theme.Card).Radius(theme.Metrics.RadiusSurface).Border(1, theme.Border).Children(func() {
+				ui.Text("Card title").Bold()
+				ui.Text("Card body in muted text.").Muted()
 			})
-			ui.Row(c).Gap(12).Children(func() {
+			ui.Row().Gap(12).Children(func() {
 				for _, radius := range []float32{0, 2, 4, 7.5, 11, 16} {
-					ui.Column(c).Size(64, 64).Background(theme.Muted).Radius(radius).Border(1, theme.Border).Children(func() {})
+					ui.Column().Size(64, 64).Background(theme.Muted).Radius(radius).Border(1, theme.Border).Children(func() {})
 				}
 			})
-			ui.Row(c).Gap(12).Children(func() {
+			ui.Row().Gap(12).Children(func() {
 				for _, width := range []float32{0.5, 1, 1.5, 2, 3} {
-					ui.Column(c).Size(64, 48).Background(theme.Card).Radius(10).Border(width, theme.Primary).Children(func() {})
+					ui.Column().Size(64, 48).Background(theme.Card).Radius(10).Border(width, theme.Primary).Children(func() {})
 				}
 			})
-			ui.Row(c).Gap(12).Children(func() {
+			ui.Row().Gap(12).Children(func() {
 				for _, size := range []float32{17, 33, 41, 63} {
-					ui.Column(c).Size(size, size).Background(theme.Primary).Radius(size / 2).Children(func() {})
+					ui.Column().Size(size, size).Background(theme.Primary).Radius(size / 2).Children(func() {})
 				}
-				ui.Column(c).Size(120, 1).Background(theme.Border).Children(func() {})
-				ui.Column(c).Size(121, 33).Background(theme.Accent).Radius(5).Children(func() {})
+				ui.Column().Size(120, 1).Background(theme.Border).Children(func() {})
+				ui.Column().Size(121, 33).Background(theme.Accent).Radius(5).Children(func() {})
 			})
 		})
 	}}
@@ -226,17 +226,17 @@ func cardsScene() *scene {
 func progressSliderScene() *scene {
 	sliders := []*ui.SliderState{{Value: 0}, {Value: 25}, {Value: 50}, {Value: 100}}
 	vertical := &ui.SliderState{Value: 40}
-	return &scene{name: "progress-slider", width: 480, height: 420, build: func(c ui.C, theme gfx.Theme) {
-		ui.Column(c).Pad(24).Gap(14).Children(func() {
+	return &scene{name: "progress-slider", width: 480, height: 420, build: func(theme gfx.Theme) {
+		ui.Column().Pad(24).Gap(14).Children(func() {
 			for _, fraction := range []float32{0, 0.33, 0.66, 1} {
-				ui.Progress(c, fraction).FillWidth()
+				ui.Progress(fraction).FillWidth()
 			}
 			for _, state := range sliders {
-				ui.Slider(c, state).Range(0, 100).FillWidth()
+				ui.Slider(state).Range(0, 100).FillWidth()
 			}
-			ui.Progress(c, 0.5).Height(12).FillWidth()
-			ui.Row(c).Gap(12).Children(func() {
-				ui.Slider(c, vertical).Vertical().Height(120)
+			ui.Progress(0.5).Height(12).FillWidth()
+			ui.Row().Gap(12).Children(func() {
+				ui.Slider(vertical).Vertical().Height(120)
 			})
 		})
 	}}
@@ -245,11 +245,11 @@ func progressSliderScene() *scene {
 var sizes = []float32{11, 12, 13, 14, 16, 18, 20, 24}
 
 func specimen(name string, height int, sample string, sizes []float32, mono bool) *scene {
-	return &scene{name: name, width: 880, height: height, build: func(c ui.C, theme gfx.Theme) {
-		ui.Column(c).Pad(16).Gap(2).Children(func() {
+	return &scene{name: name, width: 880, height: height, build: func(theme gfx.Theme) {
+		ui.Column().Pad(16).Gap(2).Children(func() {
 			for _, size := range sizes {
 				for _, w := range weights {
-					text := ui.Text(c, fmt.Sprintf("%g %s  %s", size, w.name, sample)).FontSize(size).Weight(w.weight)
+					text := ui.Text(fmt.Sprintf("%g %s  %s", size, w.name, sample)).FontSize(size).Weight(w.weight)
 					if mono {
 						text.Mono()
 					}
@@ -276,19 +276,19 @@ func specimenMixed() *scene {
 }
 
 func specimenMono() *scene {
-	mono := func(face gfx.MonoFace, title string) func(c ui.C, theme gfx.Theme) {
-		return func(c ui.C, theme gfx.Theme) {
-			ui.Text(c, title).Bold()
+	mono := func(face gfx.MonoFace, title string) func(theme gfx.Theme) {
+		return func(theme gfx.Theme) {
+			ui.Text(title).Bold()
 			for _, size := range []float32{11, 12, 13, 14, 16} {
-				ui.Text(c, "ls -la ~/.ssh | grep id_  0Oo1lI |{}[]  界面 ✅").FontSize(size).MonoFace(face)
+				ui.Text("ls -la ~/.ssh | grep id_  0Oo1lI |{}[]  界面 ✅").FontSize(size).MonoFace(face)
 			}
 		}
 	}
 	system, classic := mono(gfx.MonoSystem, "mono system"), mono(gfx.MonoClassic, "mono classic")
-	return &scene{name: "text-mono", width: 640, height: 360, build: func(c ui.C, theme gfx.Theme) {
-		ui.Column(c).Pad(16).Gap(4).Children(func() {
-			system(c, theme)
-			classic(c, theme)
+	return &scene{name: "text-mono", width: 640, height: 360, build: func(theme gfx.Theme) {
+		ui.Column().Pad(16).Gap(4).Children(func() {
+			system(theme)
+			classic(theme)
 		})
 	}}
 }
@@ -296,13 +296,13 @@ func specimenMono() *scene {
 func specimenWrap() *scene {
 	latin := "Viva lays text out in lines: a paragraph breaks at spaces, between East Asian characters, after the separators of a long path such as /usr/local/share/applications/example.desktop, and as a last resort inside a word like pneumonoultramicroscopicsilicovolcanoconiosis."
 	cjk := "文本按宽度折行：东亚文字可以在任意两个字符之间断开，但是句号、逗号等标点不会出现在行首。日本語の文章も同じように折り返されます。"
-	return &scene{name: "text-wrap", width: 960, height: 560, build: func(c ui.C, theme gfx.Theme) {
-		ui.Row(c).Pad(16).Gap(16).Children(func() {
+	return &scene{name: "text-wrap", width: 960, height: 560, build: func(theme gfx.Theme) {
+		ui.Row().Pad(16).Gap(16).Children(func() {
 			for _, width := range []float32{160, 240, 360} {
-				ui.Column(c).Width(width).Gap(12).Pad(8).Border(1, theme.Border).Children(func() {
-					ui.Paragraph(c, latin, 12).FontSize(13)
-					ui.Paragraph(c, cjk, 12).FontSize(13)
-					ui.Paragraph(c, latin, 3).FontSize(16).Weight(gfx.WeightSemibold)
+				ui.Column().Width(width).Gap(12).Pad(8).Border(1, theme.Border).Children(func() {
+					ui.Paragraph(latin, 12).FontSize(13)
+					ui.Paragraph(cjk, 12).FontSize(13)
+					ui.Paragraph(latin, 3).FontSize(16).Weight(gfx.WeightSemibold)
 				})
 			}
 		})
@@ -327,12 +327,12 @@ var scriptSamples = []struct{ name, text string }{
 
 // specimenScripts is every complex script at several sizes and weights.
 func specimenScripts() *scene {
-	return &scene{name: "text-scripts", width: 880, height: 900, build: func(c ui.C, theme gfx.Theme) {
-		ui.Column(c).Pad(16).Gap(3).Children(func() {
+	return &scene{name: "text-scripts", width: 880, height: 900, build: func(theme gfx.Theme) {
+		ui.Column().Pad(16).Gap(3).Children(func() {
 			for _, sample := range scriptSamples {
-				ui.Text(c, sample.name).FontSize(11).Muted()
-				ui.Text(c, sample.text).FontSize(16)
-				ui.Text(c, sample.text).FontSize(13).Weight(gfx.WeightBold)
+				ui.Text(sample.name).FontSize(11).Muted()
+				ui.Text(sample.text).FontSize(16)
+				ui.Text(sample.text).FontSize(13).Weight(gfx.WeightBold)
 			}
 		})
 	}}
@@ -353,16 +353,16 @@ var bidiSamples = []string{
 // specimenBidi shows mixed direction lines, in the order UAX #9 displays them, aligned to
 // their start, and the same lines aligned to their end.
 func specimenBidi() *scene {
-	return &scene{name: "text-bidi", width: 880, height: 640, build: func(c ui.C, theme gfx.Theme) {
-		ui.Column(c).Pad(16).Gap(4).Children(func() {
+	return &scene{name: "text-bidi", width: 880, height: 640, build: func(theme gfx.Theme) {
+		ui.Column().Pad(16).Gap(4).Children(func() {
 			for _, size := range []float32{13, 16} {
 				for _, line := range bidiSamples {
-					ui.Text(c, line).FontSize(size).Width(560)
+					ui.Text(line).FontSize(size).Width(560)
 				}
 			}
-			ui.Text(c, "end-aligned").FontSize(11).Muted()
+			ui.Text("end-aligned").FontSize(11).Muted()
 			for _, line := range bidiSamples[:3] {
-				ui.Text(c, line).FontSize(14).Width(560).TextEnd()
+				ui.Text(line).FontSize(14).Width(560).TextEnd()
 			}
 		})
 	}}
@@ -378,12 +378,12 @@ func specimenWrapScripts() *scene {
 		"यह हिन्दी भाषा में एक लंबा अनुच्छेद है जो संकरे स्तंभ में पंक्ति विभाजन और संयुक्ताक्षरों की जाँच के लिए दिखाया गया है।",
 		"한국어 문단은 단어 사이의 공백에서 줄바꿈이 됩니다. 아주 긴 단어는 폭에 맞지 않으면 음절 사이에서 나뉩니다 대한민국만세대한민국만세.",
 	}
-	return &scene{name: "text-wrap-scripts", width: 960, height: 720, build: func(c ui.C, theme gfx.Theme) {
-		ui.Row(c).Pad(16).Gap(16).Children(func() {
+	return &scene{name: "text-wrap-scripts", width: 960, height: 720, build: func(theme gfx.Theme) {
+		ui.Row().Pad(16).Gap(16).Children(func() {
 			for _, width := range []float32{160, 240, 360} {
-				ui.Column(c).Width(width).Gap(10).Pad(8).Border(1, theme.Border).Children(func() {
+				ui.Column().Width(width).Gap(10).Pad(8).Border(1, theme.Border).Children(func() {
 					for _, paragraph := range paragraphs {
-						ui.Paragraph(c, paragraph, 12).FontSize(13)
+						ui.Paragraph(paragraph, 12).FontSize(13)
 					}
 				})
 			}
@@ -396,15 +396,15 @@ func specimenWrapScripts() *scene {
 // the x-height, and the descender shows the line's bottom. Every box has a
 // fixed width, so the page does not depend on text metrics.
 func baselineScene() *scene {
-	return &scene{name: "baseline", width: 760, height: 700, build: func(c ui.C, theme gfx.Theme) {
-		ui.Column(c).Pad(12).Gap(4).Children(func() {
+	return &scene{name: "baseline", width: 760, height: 700, build: func(theme gfx.Theme) {
+		ui.Column().Pad(12).Gap(4).Children(func() {
 			for _, size := range sizes {
 				for _, w := range weights[:3:3] {
-					ui.Row(c).Gap(8).Children(func() {
-						ui.Text(c, "HHHH").FontSize(size).Weight(w.weight).Width(110)
-						ui.Text(c, "xxxx").FontSize(size).Weight(w.weight).Width(110)
-						ui.Text(c, "Hpgy").FontSize(size).Weight(w.weight).Width(110)
-						ui.Text(c, "HHHH").FontSize(size).Weight(w.weight).Mono().Width(110)
+					ui.Row().Gap(8).Children(func() {
+						ui.Text("HHHH").FontSize(size).Weight(w.weight).Width(110)
+						ui.Text("xxxx").FontSize(size).Weight(w.weight).Width(110)
+						ui.Text("Hpgy").FontSize(size).Weight(w.weight).Width(110)
+						ui.Text("HHHH").FontSize(size).Weight(w.weight).Mono().Width(110)
 					})
 				}
 			}

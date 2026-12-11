@@ -27,7 +27,7 @@ so every platform offers the same set. A node with no `ID` is a region
 bounds hold the node.
 
 A progress bar declares only a read-only range: it is not focusable and offers no
-press, increment or set-number request. `ui.Progress(c, fraction).Label("Uploading")`
+press, increment or set-number request. `ui.Progress(fraction).Label("Uploading")`
 exposes one; a `Progress` with no `Label` declares no node at all, so it keeps
 taking no pointer or focus from the row that holds it.
 

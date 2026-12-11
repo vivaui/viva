@@ -8,7 +8,7 @@
 //		PreviousLabel: "Previous month", NextLabel: "Next month",
 //	}}
 //	...
-//	calendar.View(c, "State", month).FillWidth().MaxWidth(360)
+//	calendar.View("State", month).FillWidth().MaxWidth(360)
 //	if month.Clicked(previous) {
 //		m.month = -1
 //	} else if month.Clicked(next) {
@@ -65,16 +65,15 @@ type State struct {
 	hadClick bool
 }
 
-// View declares the calendar at c. label names the control for assistive
-// technology. Give it a size; it is a ui.Control painted through the component.
-//
-// Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, calendar *State) ui.Box {
+// View declares the calendar. label names the control for assistive
+// technology. Give it a size; it is a ui.Control painted through the
+// component.
+func View(label string, calendar *State) ui.Box {
 	if calendar == nil {
 		panic("calendar: View needs its State")
 	}
 	calendar.prepare()
-	return ui.Control(c, label, &calendar.handlers).Draw(calendar.drawFn)
+	return ui.Control(label, &calendar.handlers).Draw(calendar.drawFn)
 }
 
 // Clicked reports whether the paint just made was an event pass delivering a

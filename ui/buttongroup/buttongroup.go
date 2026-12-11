@@ -4,12 +4,12 @@
 //
 //	group := m.group
 //	group.Reset().
-//		Item(ui.ID(c), "Left").Outline().
-//		Item(ui.ID(c), "Center").Outline().
-//		Item(ui.ID(c), "Right").Outline().
+//		Item(ui.ID(), "Left").Outline().
+//		Item(ui.ID(), "Center").Outline().
+//		Item(ui.ID(), "Right").Outline().
 //		Selected(m.align)
 //	group.OnClick(m.selectAlignment)
-//	group.View(c, "Text alignment").FillWidth()
+//	group.View("Text alignment").FillWidth()
 //
 // The actions are painted by components.BeginButtonGroup, so they share their
 // adjoining borders and only the group's outer corners are rounded. Each
@@ -213,17 +213,15 @@ func (g *Group) Clicked() (index int, id gfx.ID, ok bool) {
 	return g.clicked, g.clickedID, true
 }
 
-// View declares the group at c. label names the group for assistive technology.
+// View declares the group. label names the group for assistive technology.
 // Give the box a width; it is one control row high, or one row per action when
 // the group is Vertical.
-//
-// Declare the view on its own, not inside a Memo.
-func (g *Group) View(c ui.C, label string) ui.Box {
+func (g *Group) View(label string) ui.Box {
 	if g == nil {
 		panic("buttongroup: View needs its Group")
 	}
 	g.prepare()
-	return ui.Slot(c).Label(label).Height(g.height(*c.Theme())).Draw(g.drawFn)
+	return ui.Slot().Label(label).Height(g.height(*ui.PageTheme())).Draw(g.drawFn)
 }
 
 func (g *Group) prepare() {

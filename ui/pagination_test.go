@@ -17,9 +17,9 @@ func TestPaginationReportsTheItemChosen(t *testing.T) {
 		{ID: gfx.Item(2), Label: "Next", Kind: ui.PaginationNext},
 	}
 	var row ui.Box
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Pad(10).Children(func() {
-			row = ui.Pagination(c, items)
+	view := func() {
+		ui.Column().Fill().Pad(10).Children(func() {
+			row = ui.Pagination(items)
 			if id, ok := row.Chosen(); ok {
 				chosen = id
 			}

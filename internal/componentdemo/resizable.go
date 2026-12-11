@@ -16,22 +16,22 @@ resizable := components.BeginResizable(canvas, theme, handle, bounds, fraction).
 layout := resizable.Paint("Resize editor panels")
 canvas.Rounded(layout.First.Inset(gfx.All(8)), 6, theme.Muted)
 canvas.Rounded(layout.Second.Inset(gfx.All(8)), 6, theme.CardElevated)`, PageSnippet: `split := ui.SplitterState{Pos: 260}
-ui.Row(c).Height(200).Children(func() {
-    ui.Column(c).Width(split.Pos).Background(c.Theme().Muted).Children(func() {
-        ui.Text(c, "Navigator")
+ui.Row().Height(200).Children(func() {
+    ui.Column().Width(split.Pos).Background(ui.PageTheme().Muted).Children(func() {
+        ui.Text("Navigator")
     })
-    ui.Splitter(c, &split).Mins(120, 200).Label("Resize editor panels")
-    ui.Column(c).Grow(1).Basis(0).Background(c.Theme().CardElevated).Children(func() {
-        ui.Text(c, "Preview")
+    ui.Splitter(&split).Mins(120, 200).Label("Resize editor panels")
+    ui.Column().Grow(1).Basis(0).Background(ui.PageTheme().CardElevated).Children(func() {
+        ui.Text("Preview")
     })
 })`, PageSnippetZh: `split := ui.SplitterState{Pos: 260}
-ui.Row(c).Height(200).Children(func() {
-    ui.Column(c).Width(split.Pos).Background(c.Theme().Muted).Children(func() {
-        ui.Text(c, "Navigator")
+ui.Row().Height(200).Children(func() {
+    ui.Column().Width(split.Pos).Background(ui.PageTheme().Muted).Children(func() {
+        ui.Text("Navigator")
     })
-    ui.Splitter(c, &split).Mins(120, 200).Label("Resize editor panels")
-    ui.Column(c).Grow(1).Basis(0).Background(c.Theme().CardElevated).Children(func() {
-        ui.Text(c, "Preview")
+    ui.Splitter(&split).Mins(120, 200).Label("Resize editor panels")
+    ui.Column().Grow(1).Basis(0).Background(ui.PageTheme().CardElevated).Children(func() {
+        ui.Text("Preview")
     })
 })`},
 		{ID: "vertical", Title: "纵向分栏", Description: "同一生产组件切换为上下堆叠布局。", Snippet: `bounds := stage.Rect()
@@ -41,22 +41,22 @@ layout := components.BeginResizable(canvas, theme, handle, bounds, fraction).
     Paint("Resize editor rows")
 canvas.Rounded(layout.First.Inset(gfx.All(8)), 6, theme.Muted)
 canvas.Rounded(layout.Second.Inset(gfx.All(8)), 6, theme.CardElevated)`, PageSnippet: `split := ui.SplitterState{Pos: 100}
-ui.Column(c).Height(200).Children(func() {
-    ui.Row(c).Height(split.Pos).Background(c.Theme().Muted).Children(func() {
-        ui.Text(c, "Navigator")
+ui.Column().Height(200).Children(func() {
+    ui.Row().Height(split.Pos).Background(ui.PageTheme().Muted).Children(func() {
+        ui.Text("Navigator")
     })
-    ui.Splitter(c, &split).Mins(40, 40).Label("Resize editor rows")
-    ui.Row(c).Grow(1).Basis(0).Background(c.Theme().CardElevated).Children(func() {
-        ui.Text(c, "Preview")
+    ui.Splitter(&split).Mins(40, 40).Label("Resize editor rows")
+    ui.Row().Grow(1).Basis(0).Background(ui.PageTheme().CardElevated).Children(func() {
+        ui.Text("Preview")
     })
 })`, PageSnippetZh: `split := ui.SplitterState{Pos: 100}
-ui.Column(c).Height(200).Children(func() {
-    ui.Row(c).Height(split.Pos).Background(c.Theme().Muted).Children(func() {
-        ui.Text(c, "Navigator")
+ui.Column().Height(200).Children(func() {
+    ui.Row().Height(split.Pos).Background(ui.PageTheme().Muted).Children(func() {
+        ui.Text("Navigator")
     })
-    ui.Splitter(c, &split).Mins(40, 40).Label("Resize editor rows")
-    ui.Row(c).Grow(1).Basis(0).Background(c.Theme().CardElevated).Children(func() {
-        ui.Text(c, "Preview")
+    ui.Splitter(&split).Mins(40, 40).Label("Resize editor rows")
+    ui.Row().Grow(1).Basis(0).Background(ui.PageTheme().CardElevated).Children(func() {
+        ui.Text("Preview")
     })
 })`},
 		{ID: "disabled", Title: "禁用分隔器", Description: "保留布局与抓手，但不允许交互。", Snippet: `bounds := stage.Rect()
@@ -66,22 +66,22 @@ layout := components.BeginResizable(canvas, theme, handle, bounds, fraction).
     Paint("Resize editor panels")
 canvas.Rounded(layout.First.Inset(gfx.All(8)), 6, theme.Muted)
 canvas.Rounded(layout.Second.Inset(gfx.All(8)), 6, theme.CardElevated)`, PageSnippet: `split := ui.SplitterState{Pos: 260}
-ui.Row(c).Height(200).Children(func() {
-    ui.Column(c).Width(split.Pos).Background(c.Theme().Muted).Children(func() {
-        ui.Text(c, "Navigator")
+ui.Row().Height(200).Children(func() {
+    ui.Column().Width(split.Pos).Background(ui.PageTheme().Muted).Children(func() {
+        ui.Text("Navigator")
     })
-    ui.Splitter(c, &split).Mins(120, 200).Label("Resize editor panels").Disabled(true)
-    ui.Column(c).Grow(1).Basis(0).Background(c.Theme().CardElevated).Children(func() {
-        ui.Text(c, "Preview")
+    ui.Splitter(&split).Mins(120, 200).Label("Resize editor panels").Disabled(true)
+    ui.Column().Grow(1).Basis(0).Background(ui.PageTheme().CardElevated).Children(func() {
+        ui.Text("Preview")
     })
 })`, PageSnippetZh: `split := ui.SplitterState{Pos: 260}
-ui.Row(c).Height(200).Children(func() {
-    ui.Column(c).Width(split.Pos).Background(c.Theme().Muted).Children(func() {
-        ui.Text(c, "Navigator")
+ui.Row().Height(200).Children(func() {
+    ui.Column().Width(split.Pos).Background(ui.PageTheme().Muted).Children(func() {
+        ui.Text("Navigator")
     })
-    ui.Splitter(c, &split).Mins(120, 200).Label("Resize editor panels").Disabled(true)
-    ui.Column(c).Grow(1).Basis(0).Background(c.Theme().CardElevated).Children(func() {
-        ui.Text(c, "Preview")
+    ui.Splitter(&split).Mins(120, 200).Label("Resize editor panels").Disabled(true)
+    ui.Column().Grow(1).Basis(0).Background(ui.PageTheme().CardElevated).Children(func() {
+        ui.Text("Preview")
     })
 })`},
 	},
@@ -117,33 +117,33 @@ func (state *State) paintResizable(canvas *gfx.Canvas, theme gfx.Theme, size gfx
 	vertical := state.exampleID == "vertical"
 	disabled := state.exampleID == "disabled"
 	label := state.Text("调整编辑器面板", "Resize editor panels")
-	state.drawPage(canvas, theme, size, 600, "Editor layout", func(c ui.C) {
+	state.drawPage(canvas, theme, size, 600, "Editor layout", func() {
 		splitter := func(minsFirst, minsSecond float32) ui.Box {
-			box := ui.Splitter(c, &demo.state).Mins(minsFirst, minsSecond).Hit(resizableHandle, label)
+			box := ui.Splitter(&demo.state).Mins(minsFirst, minsSecond).Hit(resizableHandle, label)
 			if disabled {
 				box = box.Disabled(true)
 			}
 			return box
 		}
 		if vertical {
-			ui.Column(c).Height(200).Children(func() {
-				ui.Row(c).Height(demo.state.Pos).Background(theme.Muted).Children(func() {
-					ui.Text(c, "Navigator")
+			ui.Column().Height(200).Children(func() {
+				ui.Row().Height(demo.state.Pos).Background(theme.Muted).Children(func() {
+					ui.Text("Navigator")
 				})
 				splitter(40, 40)
-				ui.Row(c).Grow(1).Basis(0).Background(theme.CardElevated).Children(func() {
-					ui.Text(c, "Preview")
+				ui.Row().Grow(1).Basis(0).Background(theme.CardElevated).Children(func() {
+					ui.Text("Preview")
 				})
 			})
 			return
 		}
-		ui.Row(c).Height(200).Children(func() {
-			ui.Column(c).Width(demo.state.Pos).Background(theme.Muted).Children(func() {
-				ui.Text(c, "Navigator")
+		ui.Row().Height(200).Children(func() {
+			ui.Column().Width(demo.state.Pos).Background(theme.Muted).Children(func() {
+				ui.Text("Navigator")
 			})
 			splitter(120, 200)
-			ui.Column(c).Grow(1).Basis(0).Background(theme.CardElevated).Children(func() {
-				ui.Text(c, "Preview")
+			ui.Column().Grow(1).Basis(0).Background(theme.CardElevated).Children(func() {
+				ui.Text("Preview")
 			})
 		})
 	})

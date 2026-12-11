@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 type notes struct {
@@ -14,29 +15,29 @@ type notes struct {
 	allowClose     func()
 }
 
-func (state *notes) page(c ui.C) {
+func (state *notes) page() {
 	// The bar is as tall as the title bar and leaves room for the window buttons
 	// on whichever side the platform puts them.
-	leading, trailing := c.TitlebarInsets()
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Height(28).PadRight(trailing).PadLeft(leading).Items(ui.Center).MovesWindow().Children(func() {
-			ui.Text(c, "Notes").Muted()
+	leading, trailing := ui.TitlebarInsets()
+	ui.Column().Fill().Children(func() {
+		ui.Row().Height(28).PadRight(trailing).PadLeft(leading).Items(ui.Center).MovesWindow().Children(func() {
+			ui.Text("Notes").Muted()
 		})
-		ui.Column(c).Grow(1).Pad(24).Items(ui.Start).Children(func() {
-			if ui.Button(c, "Settings").Outline().Clicked() {
+		ui.Column().Grow(1).Pad(24).Items(ui.Start).Children(func() {
+			if ui.Button("Settings").Outline().Clicked() {
 				// Windows are opened from the start callback or from another
 				// window's callbacks, which run on the native event-loop thread.
-				_, _ = ui.OpenWindow(ui.Application(c), app.Config{Title: "Settings", Width: 420, Height: 320},
-					ui.PageConfig{View: func(c ui.C) { ui.Text(c, "Settings").FontSize(20).Bold() }})
+				_, _ = desktop.OpenWindow(desktop.Application(), app.Config{Title: "Settings", Width: 420, Height: 320},
+					ui.PageConfig{View: func() { ui.Text("Settings").FontSize(20).Bold() }})
 			}
 		})
-		ui.Modal(c, &state.confirmClosing, "Discard changes?", ui.ModalSpec{
+		ui.Modal(&state.confirmClosing, "Discard changes?", ui.ModalSpec{
 			Description: "The note has not been saved.", Width: 400, NoClose: true,
 		}, nil, func() {
-			if ui.Button(c, "Keep editing").Outline().Clicked() {
+			if ui.Button("Keep editing").Outline().Clicked() {
 				state.confirmClosing = false
 			}
-			if ui.Button(c, "Discard").Destructive().Clicked() {
+			if ui.Button("Discard").Destructive().Clicked() {
 				state.confirmClosing = false
 				state.unsaved = false
 				state.allowClose()
@@ -50,7 +51,7 @@ func main() {
 	state := &notes{unsaved: true}
 
 	err := app.RunApplication(func(application *app.Application) error {
-		_, err := ui.OpenWindow(application, app.Config{
+		_, err := desktop.OpenWindow(application, app.Config{
 			Title: "Notes", Width: 720, Height: 480,
 			// Content runs full height under a transparent title bar; the window
 			// moves from the row marked MovesWindow. Keep your own content clear of

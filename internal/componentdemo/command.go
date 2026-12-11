@@ -3,7 +3,6 @@ package componentdemo
 import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
-	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/command"
 )
 
@@ -60,7 +59,7 @@ m.command.Item("Open workspace", "⌘O")
 m.command.Item("Create window", "⌘N")
 m.command.Separator()
 m.command.Item("Pin current view", "")
-command.View(c, "Command", &m.command).FillWidth().Height(180)`,
+command.View("Command", &m.command).FillWidth().Height(180)`,
 			PageSnippetZh: `m.command.Filter = func(query string) {
     // 在这里按 query 重新过滤 m.results，并重建 m.command.Results。
 }
@@ -76,7 +75,7 @@ m.command.Item("打开工作区", "⌘O")
 m.command.Item("新建窗口", "⌘N")
 m.command.Separator()
 m.command.Item("固定当前视图", "")
-command.View(c, "命令", &m.command).FillWidth().Height(180)`},
+command.View("命令", &m.command).FillWidth().Height(180)`},
 		{ID: "dialog", Title: "对话框尺寸", Description: "更宽松的命令面板行高和已选状态。", Height: 320, Snippet: `results := tree.Sub(page, tree.Name("item"))
 command := components.BeginCommand(canvas, theme, bounds, components.CommandOptions{
     InputID: inputID, Query: "open", Placeholder: "Type a command…",
@@ -99,7 +98,7 @@ m.command.Item("Create window", "⌘N")
 m.command.Separator()
 m.command.Item("Pin current view", "")
 // A Result appended with Disabled: true is painted inert.
-command.View(c, "Command", &m.command).FillWidth().Height(220)`,
+command.View("Command", &m.command).FillWidth().Height(220)`,
 			PageSnippetZh: `m.command.Options = m.command.Options.Dialog()
 m.command.Query = "open"
 m.command.Selected = 0
@@ -110,7 +109,7 @@ m.command.Item("新建窗口", "⌘N")
 m.command.Separator()
 m.command.Item("固定当前视图", "")
 // 追加 Disabled: true 的 Result 会绘制为不可用行。
-command.View(c, "命令", &m.command).FillWidth().Height(220)`},
+command.View("命令", &m.command).FillWidth().Height(220)`},
 		{ID: "empty", Title: "空结果", Description: "使用生产空结果行而不伪造列表。", Height: 210, Snippet: `command := components.BeginCommand(canvas, theme, bounds, components.CommandOptions{
     InputID: inputID, Query: query, Placeholder: "Type a command…", Layer: 1,
 })
@@ -120,12 +119,12 @@ command.End()`,
 m.command.Selected = 0
 m.command.Clear()
 m.command.Empty("No commands found")
-command.View(c, "Command", &m.command).FillWidth().Height(112)`,
+command.View("Command", &m.command).FillWidth().Height(112)`,
 			PageSnippetZh: `m.command.Query = ""
 m.command.Selected = 0
 m.command.Clear()
 m.command.Empty("没有找到命令")
-command.View(c, "命令", &m.command).FillWidth().Height(112)`},
+command.View("命令", &m.command).FillWidth().Height(112)`},
 	},
 }
 
@@ -180,7 +179,7 @@ func (state *State) paintCommand(canvas *gfx.Canvas, theme gfx.Theme, size gfx.S
 	case "empty":
 		height = 36 + 68 + 4
 	}
-	state.drawPage(canvas, theme, size, 520, state.Text("Command · 快速操作", "Command · Quick actions"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 520, state.Text("Command · 快速操作", "Command · Quick actions"), func() {
 		panel := &demo.command
 		panel.Clear()
 		if state.exampleID == "empty" {
@@ -201,7 +200,7 @@ func (state *State) paintCommand(canvas *gfx.Canvas, theme gfx.Theme, size gfx.S
 				Disabled: state.exampleID == "dialog",
 			})
 		}
-		command.View(c, state.Text("命令", "Command"), panel).
+		command.View(state.Text("命令", "Command"), panel).
 			FillWidth().Height(min(height, max(size.Height-84, 120)))
 		if state.editing {
 			// The query row is a part of the control; the demo's fixed-field text

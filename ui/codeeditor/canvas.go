@@ -36,14 +36,14 @@ type Canvas struct {
 	wired    bool
 }
 
-// CanvasView declares the canvas at c. Give it a size; it is a ui.Control whose
+// CanvasView declares the canvas. Give it a size; it is a ui.Control whose
 // Draw is the caller's, with the caller's callbacks routing its input.
-func CanvasView(c ui.C, label string, canvas *Canvas) ui.Box {
+func CanvasView(label string, canvas *Canvas) ui.Box {
 	if canvas == nil {
 		panic("codeeditor: CanvasView needs its Canvas")
 	}
 	canvas.prepare()
-	return ui.Control(c, label, &canvas.handlers).Draw(canvas.drawFn)
+	return ui.Control(label, &canvas.handlers).Draw(canvas.drawFn)
 }
 
 // Parts is the scope of this control's own hit regions. A hit the caller's Draw

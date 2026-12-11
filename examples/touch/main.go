@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 const rows = 200
@@ -42,38 +43,38 @@ func (m *model) pinched(event gfx.PinchEvent) gfx.EventResult {
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(16).Gap(12).Items(ui.Stretch).Children(func() {
-		ui.Row(c).Gap(12).Items(ui.Center).Children(func() {
-			if ui.Button(c, "Tap me").Tooltip("Counts your taps").Clicked() {
+func (m *model) page() {
+	ui.Column().Fill().Pad(16).Gap(12).Items(ui.Stretch).Children(func() {
+		ui.Row().Gap(12).Items(ui.Center).Children(func() {
+			if ui.Button("Tap me").Tooltip("Counts your taps").Clicked() {
 				m.taps++
 			}
-			ui.Text(c, fmt.Sprintf("Tapped %d times", m.taps))
-			ui.Text(c, fmt.Sprintf("Zoom %.2f", m.zoom)).Muted()
+			ui.Text(fmt.Sprintf("Tapped %d times", m.taps))
+			ui.Text(fmt.Sprintf("Zoom %.2f", m.zoom)).Muted()
 		})
-		ui.Row(c).Gap(12).Items(ui.Center).Children(func() {
-			ui.Text(c, fmt.Sprintf("Volume %.0f", m.volume.Value))
-			ui.Slider(c, &m.volume).Width(220).Step(1)
+		ui.Row().Gap(12).Items(ui.Center).Children(func() {
+			ui.Text(fmt.Sprintf("Volume %.0f", m.volume.Value))
+			ui.Slider(&m.volume).Width(220).Step(1)
 		})
-		ui.Switch(c, &m.notify, "Notifications")
-		ui.TextField(c, &m.name, "Name", "Your name").Width(320)
+		ui.Switch(&m.notify, "Notifications")
+		ui.TextField(&m.name, "Name", "Your name").Width(320)
 		if m.menu != "" {
-			ui.Text(c, m.menu).Muted()
+			ui.Text(m.menu).Muted()
 		}
-		ui.List(c, &m.list, rows, m.row).Label("Rows").Grow(1)
+		ui.List(&m.list, rows, m.row).Label("Rows").Grow(1)
 	})
 }
 
 // row is one row of the list: a finger lifted on it chooses it, a finger held on it
 // opens a menu.
 func (m *model) row(r ui.ListRow) {
-	theme := r.C.Theme()
+	theme := ui.PageTheme()
 	r.Element.Pad(12).PadX(12)
 	if r.Index == m.list.Selected() {
 		r.Element.Background(theme.Hover)
 	}
-	ui.Text(r.C, fmt.Sprintf("Row %d", r.Index+1))
-	ui.ContextMenu(r.C, r.Element, func(menu *ui.MenuItems) {
+	ui.Text(fmt.Sprintf("Row %d", r.Index+1))
+	ui.ContextMenu(r.Element, func(menu *ui.MenuItems) {
 		if menu.Item("Open").Clicked() {
 			m.menu = fmt.Sprintf("Opened row %d", r.Index+1)
 		}
@@ -86,7 +87,7 @@ func (m *model) row(r ui.ListRow) {
 func main() {
 	m := newModel()
 	config := app.Config{Title: "Touch", Width: 420, Height: 760, OnPinch: m.pinched}
-	if err := ui.Run(config, ui.PageConfig{View: m.page}); err != nil {
+	if err := desktop.Run(config, ui.PageConfig{View: m.page}); err != nil {
 		log.Fatal(err)
 	}
 }

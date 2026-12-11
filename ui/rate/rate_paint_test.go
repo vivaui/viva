@@ -11,7 +11,7 @@ import (
 func TestWarmPaintAllocatesNothing(t *testing.T) {
 	score := float32(3.5)
 	r := rate.New().AllowHalf()
-	view := func(c ui.C) { r.View(c, "Rating", &score) }
+	view := func() { r.View("Rating", &score) }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 	canvas := &gfx.Canvas{}
@@ -31,7 +31,7 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 func BenchmarkViewPaint(b *testing.B) {
 	score := float32(3.5)
 	r := rate.New().AllowHalf()
-	view := func(c ui.C) { r.View(c, "Rating", &score) }
+	view := func() { r.View("Rating", &score) }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 	canvas := &gfx.Canvas{}

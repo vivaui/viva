@@ -28,17 +28,17 @@ components.PaintSonner(canvas, theme, viewport, toasts[:], components.SonnerOpti
     m.toaster.ShowAction("Project saved", "All local changes are written.", ui.ToastSuccess, "View")
     m.notified = true
 }
-if ui.Button(c, "Save project").Clicked() {
+if ui.Button("Save project").Clicked() {
     m.toaster.ShowAction("Project saved", "All local changes are written.", ui.ToastSuccess, "View")
 }
-ui.Toasts(c, &m.toaster)`, PageSnippetZh: `if !m.notified {
+ui.Toasts(&m.toaster)`, PageSnippetZh: `if !m.notified {
     m.toaster.ShowAction("项目已保存", "所有本地更改均已写入。", ui.ToastSuccess, "查看")
     m.notified = true
 }
-if ui.Button(c, "保存项目").Clicked() {
+if ui.Button("保存项目").Clicked() {
     m.toaster.ShowAction("项目已保存", "所有本地更改均已写入。", ui.ToastSuccess, "查看")
 }
-ui.Toasts(c, &m.toaster)`},
+ui.Toasts(&m.toaster)`},
 		{ID: "stack", Title: "折叠堆栈", Description: "最新通知在前，使用小间距叠放。", Snippet: `toast := tree.Sub(page, tree.Name("toast"))
 toasts := [...]components.SonnerToast{
     {Snapshot: components.ToastSnapshot{Title: "Project saved", Type: components.ToastSuccess},
@@ -54,13 +54,13 @@ components.PaintSonner(canvas, theme, viewport, toasts[:], components.SonnerOpti
     m.toaster.Show("Connection lost", "Waiting for the network to recover.", ui.ToastError)
     m.notified = true
 }
-ui.Toasts(c, &m.toaster)`, PageSnippetZh: `if !m.notified {
+ui.Toasts(&m.toaster)`, PageSnippetZh: `if !m.notified {
     m.toaster.Show("项目已保存", "所有本地更改均已写入。", ui.ToastSuccess)
     m.toaster.Show("有可用更新", "重启应用后生效。", ui.ToastInfo)
     m.toaster.Show("连接已中断", "正在等待网络恢复。", ui.ToastError)
     m.notified = true
 }
-ui.Toasts(c, &m.toaster)`},
+ui.Toasts(&m.toaster)`},
 		{ID: "expanded", Title: "展开堆栈", Description: "显式展开多条不同语义通知。", Snippet: `toast := tree.Sub(page, tree.Name("toast"))
 action := tree.Sub(page, tree.Name("action"))
 toasts := [...]components.SonnerToast{
@@ -80,14 +80,14 @@ if !m.notified {
     m.toaster.Show("Connection lost", "Waiting for the network to recover.", ui.ToastError)
     m.notified = true
 }
-ui.Toasts(c, &m.toaster)`, PageSnippetZh: `m.toaster.Expanded = true
+ui.Toasts(&m.toaster)`, PageSnippetZh: `m.toaster.Expanded = true
 if !m.notified {
     m.toaster.ShowAction("项目已保存", "所有本地更改均已写入。", ui.ToastSuccess, "查看")
     m.toaster.ShowAction("有可用更新", "重启应用后生效。", ui.ToastInfo, "稍后")
     m.toaster.Show("连接已中断", "正在等待网络恢复。", ui.ToastError)
     m.notified = true
 }
-ui.Toasts(c, &m.toaster)`},
+ui.Toasts(&m.toaster)`},
 	},
 }
 
@@ -100,9 +100,9 @@ var (
 func (state *State) initializeSonner() { state.flags = 0b111 }
 
 func (state *State) paintSonner(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
-	state.drawPage(canvas, theme, size, 520, state.Text("Sonner · 通知堆栈", "Sonner · Notification stack"), func(c ui.C) {
-		demo := ui.State[sonnerDemo](c, "sonner-demo")
-		ui.Text(c, state.Text("生命周期、过期与动画由调用方持有。", "Lifecycle, expiry, and animation belong to the caller.")).FontSize(theme.Metrics.FontSizeS).Muted()
+	state.drawPage(canvas, theme, size, 520, state.Text("Sonner · 通知堆栈", "Sonner · Notification stack"), func() {
+		demo := ui.State[sonnerDemo]("sonner-demo")
+		ui.Text(state.Text("生命周期、过期与动画由调用方持有。", "Lifecycle, expiry, and animation belong to the caller.")).FontSize(theme.Metrics.FontSizeS).Muted()
 		if !demo.seeded {
 			demo.seeded = true
 			switch state.exampleID {
@@ -123,14 +123,14 @@ func (state *State) paintSonner(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Si
 		demo.toaster.Expanded = state.exampleID == "expanded"
 		if state.exampleID == "default" {
 			label := state.Text("保存项目", "Save project")
-			if ui.Button(c, label).Self(ui.Start).Hit(sonnerAction.At(0), label).Clicked() {
+			if ui.Button(label).Self(ui.Start).Hit(sonnerAction.At(0), label).Clicked() {
 				demo.toaster.ShowAction(state.Text("项目已保存", "Project saved"), state.Text("所有本地更改均已写入。", "All local changes are written."), ui.ToastSuccess, state.Text("查看", "View"))
 			}
 		}
 		if demo.toaster.Len() == 0 {
-			ui.Text(c, state.Text("通知已全部关闭。", "All notifications are dismissed.")).FontSize(theme.Metrics.FontSizeM).Weight(gfx.WeightMedium).Muted()
+			ui.Text(state.Text("通知已全部关闭。", "All notifications are dismissed.")).FontSize(theme.Metrics.FontSizeM).Weight(gfx.WeightMedium).Muted()
 		}
-		ui.Toasts(c, &demo.toaster)
+		ui.Toasts(&demo.toaster)
 		if demo.toaster.Len() == 0 {
 			state.flags = 0
 		} else {

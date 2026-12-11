@@ -4,7 +4,7 @@
 //
 //	m.port = inputnumber.New().Min(1).Max(65535)
 //	// in the page:
-//	m.port.View(c, "Port", &m.portValue).Width(160)
+//	m.port.View("Port", &m.portValue).Width(160)
 //	if m.port.Changed() {
 //		// the user entered or stepped to a new number; m.portValue holds it
 //	}
@@ -250,10 +250,9 @@ func (n *InputNumber) key(event gfx.KeyEvent) gfx.EventResult {
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
-// View declares the field at c, showing and editing *value. label names it for
-// assistive technology. The row is one control high; give it a Width. Declare the
-// view on its own, not inside a Memo.
-func (n *InputNumber) View(c ui.C, label string, value *float64) ui.Box {
+// View declares the field, showing and editing *value. label names it for
+// assistive technology. The row is one control high; give it a Width.
+func (n *InputNumber) View(label string, value *float64) ui.Box {
 	if n == nil {
 		panic("inputnumber: View needs its InputNumber")
 	}
@@ -272,9 +271,9 @@ func (n *InputNumber) View(c ui.C, label string, value *float64) ui.Box {
 		n.show(*value)
 	}
 	n.field.ReadOnly = n.readOnly
-	row := ui.Row(c).Gap(4).Items(ui.Center)
+	row := ui.Row().Gap(4).Items(ui.Center)
 	row.Children(func() {
-		step := ui.Button(c, n.decrease).Icon(minusIcon).IconOnly().Outline().Disabled(n.readOnly || *value <= n.min)
+		step := ui.Button(n.decrease).Icon(minusIcon).IconOnly().Outline().Disabled(n.readOnly || *value <= n.min)
 		if step.Clicked() {
 			n.stepBy(-1)
 		}
@@ -282,16 +281,16 @@ func (n *InputNumber) View(c ui.C, label string, value *float64) ui.Box {
 		if !n.fieldID.IsZero() {
 			options = n.fieldOpt[:]
 		}
-		field := ui.TextField(c, &n.field, label, n.hint, options...).Grow(1).TextCenter()
+		field := ui.TextField(&n.field, label, n.hint, options...).Grow(1).TextCenter()
 		field.OnKey(n.keyFn)
 		if field.Submitted() {
 			n.commit()
 		}
-		step = ui.Button(c, n.increase).Icon(plusIcon).IconOnly().Outline().Disabled(n.readOnly || *value >= n.max)
+		step = ui.Button(n.increase).Icon(plusIcon).IconOnly().Outline().Disabled(n.readOnly || *value >= n.max)
 		if step.Clicked() {
 			n.stepBy(1)
 		}
-		now := c.Canvas().Focused() == n.field.ID && !n.field.ID.IsZero()
+		now := ui.Canvas().Focused() == n.field.ID && !n.field.ID.IsZero()
 		if n.focused && !now {
 			n.commit()
 		} else if now {

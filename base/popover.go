@@ -68,6 +68,11 @@ type PopoverDecl struct {
 	spec   PopoverSpec
 	Anchor int32
 	layer  uint16 // the layer the Popover paints and declares its header and body on
+	anchor *layoutAnchor
+}
+
+func (d *PopoverDecl) AnchorBounds(f *Frame) Rect {
+	return (PopupAnchor{node: d.Anchor, retained: d.anchor}).bounds(f)
 }
 
 // popoverPart declares fn on the Popover's layer, as dialogPart does for a Dialog:
@@ -77,6 +82,6 @@ func (b Box) popoverPart(fn func()) {
 	d := &WidgetsOf(b.f).popovers[b.N().Aux]
 	saved := WidgetsOf(b.f).layer
 	WidgetsOf(b.f).layer = d.layer
+	defer func() { WidgetsOf(b.f).layer = saved }()
 	b.Children(fn)
-	WidgetsOf(b.f).layer = saved
 }

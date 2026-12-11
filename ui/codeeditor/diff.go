@@ -36,16 +36,16 @@ type Diff struct {
 	wired    bool
 }
 
-// DiffView declares the diff at c. Give it a size; it is a ui.Control with a
+// DiffView declares the diff. Give it a size; it is a ui.Control with a
 // text-field role, painted through the component. The wrapper sets the
 // snapshot's ID and Label, and the scrollbar IDs of a snapshot that enables
 // them.
-func DiffView(c ui.C, label string, diff *Diff) ui.Box {
+func DiffView(label string, diff *Diff) ui.Box {
 	if diff == nil {
 		panic("codeeditor: DiffView needs its Diff")
 	}
 	diff.prepare()
-	return ui.Control(c, label, &diff.handlers).Draw(diff.drawFn)
+	return ui.Control(label, &diff.handlers).Draw(diff.drawFn)
 }
 
 // Parts is the scope of this control's own hit regions, for caller-owned gutter

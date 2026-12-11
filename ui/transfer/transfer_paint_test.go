@@ -11,7 +11,7 @@ import (
 func TestWarmPaintAllocatesNothing(t *testing.T) {
 	items := []transfer.Item{{Title: "alpha"}, {Title: "beta", Checked: true}, {Title: "gamma", Target: true}}
 	tr := transfer.New()
-	view := func(c ui.C) { tr.View(c, "Groups", transfer.Spec{Items: items}).FillWidth() }
+	view := func() { tr.View("Groups", transfer.Spec{Items: items}).FillWidth() }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 	canvas := &gfx.Canvas{}
@@ -34,7 +34,7 @@ func BenchmarkViewPaint(b *testing.B) {
 		items[i] = transfer.Item{Title: "host", Target: i%3 == 0, Checked: i%5 == 0}
 	}
 	tr := transfer.New()
-	view := func(c ui.C) { tr.View(c, "Groups", transfer.Spec{Items: items}).FillWidth() }
+	view := func() { tr.View("Groups", transfer.Spec{Items: items}).FillWidth() }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 	canvas := &gfx.Canvas{}

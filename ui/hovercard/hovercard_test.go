@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/hovercard"
 )
 
@@ -21,10 +22,10 @@ type pageDriver struct {
 	driver *app.Driver
 }
 
-func openPage(t *testing.T, view func(ui.C)) *pageDriver {
+func openPage(t *testing.T, view func()) *pageDriver {
 	t.Helper()
 	page := ui.NewPage(ui.PageConfig{View: view})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 480, Height: 480}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 480, Height: 480}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,17 +71,17 @@ func (d *pageDriver) advance(duration time.Duration) {
 func center(r gfx.Rect) (float32, float32) { return r.X + r.Width/2, r.Y + r.Height/2 }
 
 // viewWithCard declares one anchored card and returns its hit's label.
-func viewWithCard(delays bool, extra func(*hovercard.Card)) (func(ui.C), string) {
+func viewWithCard(delays bool, extra func(*hovercard.Card)) (func(), string) {
 	const bodyLabel = "Engine"
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Center().Children(func() {
-			anchor := ui.Button(c, "Profile").Outline().Width(160)
+	view := func() {
+		ui.Column().Fill().Center().Children(func() {
+			anchor := ui.Button("Profile").Outline().Width(160)
 			card := &hovercard.Card{
 				Anchor:      anchor,
 				Title:       "Ada Lovelace",
 				Description: "First programmer.",
 				Body: func() {
-					ui.Button(c, bodyLabel)
+					ui.Button(bodyLabel)
 				},
 			}
 			if delays {
@@ -89,7 +90,7 @@ func viewWithCard(delays bool, extra func(*hovercard.Card)) (func(ui.C), string)
 			if extra != nil {
 				extra(card)
 			}
-			hovercard.View(c, "Profile", card)
+			hovercard.View("Profile", card)
 		})
 	}
 	return view, bodyLabel
@@ -156,16 +157,16 @@ func TestCardStaysOpenWhileThePointerIsOnItsContent(t *testing.T) {
 }
 
 func TestCardUsesTheCallersAnchorGeometry(t *testing.T) {
-	view := func(c ui.C) {
-		ui.Row(c).Fill().Pad(20).Items(ui.Center).Children(func() {
-			anchor := ui.Button(c, "Profile").Outline().Width(80)
+	view := func() {
+		ui.Row().Fill().Pad(20).Items(ui.Center).Children(func() {
+			anchor := ui.Button("Profile").Outline().Width(80)
 			card := &hovercard.Card{
 				Anchor:      anchor,
 				Title:       "Ada Lovelace",
 				Description: "First programmer.",
 			}
 			card.Side(hovercard.Right).Align(hovercard.Center).Delays(testOpenDelay, testCloseDelay)
-			hovercard.View(c, "Profile", card)
+			hovercard.View("Profile", card)
 		})
 	}
 	d := openPage(t, view)
@@ -251,9 +252,9 @@ func BenchmarkViewWarmPaint(b *testing.B) {
 		Body:        func() {},
 	}
 	card.Delays(testOpenDelay, testCloseDelay)
-	view := func(c ui.C) {
-		card.Anchor = ui.Button(c, "Ada Lovelace").Outline().Width(160)
-		hovercard.View(c, "Ada Lovelace", card)
+	view := func() {
+		card.Anchor = ui.Button("Ada Lovelace").Outline().Width(160)
+		hovercard.View("Ada Lovelace", card)
 	}
 	page := ui.NewPage(ui.PageConfig{View: view})
 	canvas := new(gfx.Canvas)
@@ -266,7 +267,7 @@ func BenchmarkViewWarmPaint(b *testing.B) {
 	}
 }
 
-func paint(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func paint(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 480, Height: 480}, view)

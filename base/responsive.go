@@ -34,7 +34,9 @@ func (bp Breakpoint) minimum() float32 { return float32(bp &^ containerQuery) }
 
 // SizeClass is the window size class the page's width is in: Compact, Medium,
 // Expanded, Large or ExtraLarge.
-func (c *Ctx) SizeClass() Breakpoint {
+func SizeClass() Breakpoint { return pageCtx().sizeClass() }
+
+func (c *declCtx) sizeClass() Breakpoint {
 	width := c.f.Bounds().Width
 	for _, class := range [...]Breakpoint{ExtraLarge, Large, Expanded, Medium} {
 		if width >= class.minimum() {
@@ -46,7 +48,9 @@ func (c *Ctx) SizeClass() Breakpoint {
 
 // AtLeast reports whether the page, or for Width the nearest Container around
 // what is declared next, is at least as wide as bp.
-func (c *Ctx) AtLeast(bp Breakpoint) bool { return c.page.reaches(bp, c.f.Parent) }
+func AtLeast(bp Breakpoint) bool { return pageCtx().atLeast(bp) }
+
+func (c *declCtx) atLeast(bp Breakpoint) bool { return c.page.reaches(bp, c.f.Parent) }
 
 // From applies change to the element when it is at least as wide as bp: the
 // page, for a window size class, or the nearest Container around the element,
@@ -54,7 +58,7 @@ func (c *Ctx) AtLeast(bp Breakpoint) bool { return c.page.reaches(bp, c.f.Parent
 // breakpoint first, as mobile-first styles do; change uses the Box's own
 // methods.
 //
-//	ui.Column(c).Gap(8).From(ui.Medium, func(b ui.Box) { b.Row().Gap(16) })
+//	ui.Column().Gap(8).From(ui.Medium, func(b ui.Box) { b.Row().Gap(16) })
 func (b Box) From(bp Breakpoint, change func(Box)) Box {
 	if b.f.page.reaches(bp, b.N().Parent) {
 		change(b)
@@ -65,8 +69,10 @@ func (b Box) From(bp Breakpoint, change func(Box)) Box {
 // Container is a Column that Width breakpoints inside it measure. Its width
 // comes from where it is placed, never from what it holds (CSS's inline-size
 // containment), so what its queries change cannot change the width they read.
-func Container(c C) Box {
-	b := Column(c)
+func Container() Box {
+	c := current()
+
+	b := Column()
 	c.f.Extra(b.i).contained = true
 	named := c.page.Nodes[b.i]
 	id := c.page.ID(Place{Node: named.parentNode, scope: named.parentScope, Name: named.Name})
@@ -112,6 +118,13 @@ func (p *Page) reaches(bp Breakpoint, parent int32) bool {
 // containerID is the identity of the Container that is element node.
 func (p *Page) containerID(node int32) gfx.ID {
 	for _, container := range p.containers {
+		if container.node == node {
+			return container.id
+		}
+	}
+	// A Container that was not declared in this paint: one a scope that is kept
+	// holds, whose width the last paint settled.
+	for _, container := range p.containerWidths {
 		if container.node == node {
 			return container.id
 		}

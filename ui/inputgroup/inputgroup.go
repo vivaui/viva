@@ -6,7 +6,7 @@
 //		Placeholder("project-name").
 //		Prefix("https://").
 //		Action(m.clearID, m.crossIcon, "Clear domain", m.clearDomain)
-//	group.View(c, "Project domain").FillWidth()
+//	group.View("Project domain").FillWidth()
 //	if group.ActionClicked() {
 //		// the action ran too, if it had a callback
 //	}
@@ -21,7 +21,7 @@
 //
 // View declares a ui.Control around the component's text-field hit. By
 // default the field's hit is the control's own identity, so a page configured
-// with ui.Configure gives its platform the field's editor. FieldID names the
+// with desktop.Configure gives its platform the field's editor. FieldID names the
 // hit explicitly for an embedding runner that resolves text by an application
 // identity.
 //
@@ -208,18 +208,15 @@ func (g *Group) BlockKbd(text string) *Group {
 	return g
 }
 
-// View declares the group at c. label names the field for assistive
-// technology. The box is one control row high, plus any block addons; give it a
-// width.
-//
-// Declare the view on its own, not inside a Memo.
-func (g *Group) View(c ui.C, label string) ui.Box {
+// View declares the group. label names the field for assistive technology. The
+// box is one control row high, plus any block addons; give it a width.
+func (g *Group) View(label string) ui.Box {
 	if g == nil {
 		panic("inputgroup: View needs its Group")
 	}
 	g.prepare()
 	g.label = label
-	return ui.Control(c, label, &g.handlers).Height(g.height(*c.Theme())).Draw(g.drawFn)
+	return ui.Control(label, &g.handlers).Height(g.height(*ui.PageTheme())).Draw(g.drawFn)
 }
 
 // ActionClicked reports whether the paint just made delivered a click on the

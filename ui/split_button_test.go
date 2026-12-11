@@ -13,8 +13,8 @@ import (
 // is open.
 func TestSplitButtonJoinsTwoNamedActions(t *testing.T) {
 	model := struct{ primary, menu int }{}
-	view := func(c ui.C) {
-		b := ui.SplitButton(c, ui.SplitButtonSpec{
+	view := func() {
+		b := ui.SplitButton(ui.SplitButtonSpec{
 			PrimaryID: gfx.Item(1), MenuID: gfx.Item(2),
 			Label: "Save", MenuLabel: "Save as",
 			Hint: "Save the file", MenuHint: "More ways to save",
@@ -63,8 +63,8 @@ func TestSplitButtonJoinsTwoNamedActions(t *testing.T) {
 // and still reports the half a click chose.
 func TestSplitButtonNamesItsHalvesWhenGivenNoIdentity(t *testing.T) {
 	var chosen gfx.ID
-	view := func(c ui.C) {
-		if id, ok := ui.SplitButton(c, ui.SplitButtonSpec{Label: "Save", MenuLabel: "Save as"}).Chosen(); ok {
+	view := func() {
+		if id, ok := ui.SplitButton(ui.SplitButtonSpec{Label: "Save", MenuLabel: "Save as"}).Chosen(); ok {
 			chosen = id
 		}
 	}

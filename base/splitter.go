@@ -41,6 +41,8 @@ type SplitterState struct {
 	lo, hi       float32 // the limits as of the last layout
 	Span         float32 // the container's extent along the split
 	thickness    float32 // the room the divider took in that layout
+	off          bool
+	route        *splitterRoute
 }
 
 // Dragging reports whether the splitter is being dragged.
@@ -52,7 +54,7 @@ func (s *SplitterState) Dragging() bool { return s.dragging }
 // Frame is given it through Config.OnKey. It ignores every other key and every other
 // focus.
 func (s *SplitterState) Key(event gfx.KeyEvent) gfx.EventResult {
-	if s.ID.IsZero() || event.Target != s.ID {
+	if s.ID.IsZero() || event.Target != s.ID || s.off {
 		return gfx.EventResult{}
 	}
 	step := float32(splitterStep)
@@ -85,7 +87,7 @@ func (s *SplitterState) Key(event gfx.KeyEvent) gfx.EventResult {
 // splits records that state, a Splitter declared in this paint, takes the keys that
 // move its divider while it has the focus.
 func (p *Page) splits(state *SplitterState) {
-	p.splitters = append(p.splitters, state)
+	p.keepSplitter(state)
 	if p.splitRoute == nil {
 		p.keyRoute, p.splitRoute = (*Page).RouteKey, (*Page).splitKey
 	}
@@ -156,6 +158,7 @@ func (f *Frame) Splitter(ID gfx.ID, state *SplitterState) Box {
 	first := int32(-1)
 	if f.Parent >= 0 {
 		first = f.Nodes[f.Parent].Last
+		f.Nodes[f.Parent].splits = true
 	}
 	b := f.Box(kindSplitter)
 	n := &f.Nodes[b.i]
@@ -207,7 +210,7 @@ func (b Box) Mins(First, second float32) Box {
 // and the pane's minimum wins over it when the two are said to be smaller than each
 // other.
 //
-//	ui.Splitter(c, &m.split).Mins(120, 200).Maxs(400, 0)
+//	ui.Splitter(&m.split).Mins(120, 200).Maxs(400, 0)
 func (b Box) Maxs(first, second float32) Box {
 	if n := b.N(); n.Kind == kindSplitter {
 		d := &WidgetsOf(b.f).splits[n.Aux]
@@ -357,6 +360,7 @@ func (f *Frame) PaintSplitter(n *Node) {
 	r := n.Rect
 
 	disabled := f.Disabled(n)
+	s.off = disabled
 	if event, ok := canvas.PointerOn(n.ID); ok && !disabled {
 		pointer := event.X
 		if !row {

@@ -2,7 +2,6 @@ package componentdemo
 
 import (
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/togglegroup"
 )
 
@@ -22,10 +21,10 @@ if id, ok := group.Paint().Clicked(); ok {
 }`, PageSnippet: `group := m.toggleGroup
 group.Items("Left", "Center", "Right").
     Single(&m.alignment).Outline().SizeToFit()
-group.View(c, "Text alignment")`, PageSnippetZh: `group := m.toggleGroup
+group.View("Text alignment")`, PageSnippetZh: `group := m.toggleGroup
 group.Items("左对齐", "居中", "右对齐").
     Single(&m.alignment).Outline().SizeToFit()
-group.View(c, "文本对齐")`},
+group.View("文本对齐")`},
 		{ID: "multiple", Title: "文本样式", Description: "每个选项独立切换的多选按钮组。", Snippet: `items := tree.Sub(page, tree.Name("item"))
 options := []components.ToggleGroupOption{
     {ID: items.At(0), Label: "Bold", Active: flags&1 != 0},
@@ -40,10 +39,10 @@ if id, ok := group.Paint().Clicked(); ok {
 }`, PageSnippet: `group := m.toggleGroup
 group.Items("Bold", "Italic", "Underline").
     Multiple(m.styles[:]).Outline().SizeToFit()
-group.View(c, "Text styles")`, PageSnippetZh: `group := m.toggleGroup
+group.View("Text styles")`, PageSnippetZh: `group := m.toggleGroup
 group.Items("粗体", "斜体", "下划线").
     Multiple(m.styles[:]).Outline().SizeToFit()
-group.View(c, "文本样式")`},
+group.View("文本样式")`},
 		{ID: "vertical", Title: "纵向与禁用", Description: "纵向描边组，包含一个禁用选项。", Snippet: `items := tree.Sub(page, tree.Name("item"))
 options := []components.ToggleGroupOption{
     {ID: items.At(0), Label: "Left", Active: selected == 0},
@@ -57,10 +56,10 @@ if id, ok := group.Paint().Clicked(); ok {
 }`, PageSnippet: `group := m.toggleGroup
 group.Items("Left", "Center", "Right").
     Single(&m.alignment).Disable(2).Vertical().Outline()
-group.View(c, "Text alignment").Width(168)`, PageSnippetZh: `group := m.toggleGroup
+group.View("Text alignment").Width(168)`, PageSnippetZh: `group := m.toggleGroup
 group.Items("左对齐", "居中", "右对齐").
     Single(&m.alignment).Disable(2).Vertical().Outline()
-group.View(c, "文本对齐").Width(168)`},
+group.View("文本对齐").Width(168)`},
 	},
 }
 
@@ -161,11 +160,11 @@ func (state *State) paintToggleGroup(canvas *gfx.Canvas, theme gfx.Theme, size g
 	} else if state.exampleID == "vertical" {
 		captionText = state.Text("第三项禁用；上下方向键会自动跳过。", "The third item is disabled; arrow keys skip it.")
 	}
-	state.drawPage(canvas, theme, size, 500, state.Text("Toggle Group · 显式选择", "Toggle Group · Explicit selection"), func(c ui.C) {
-		box := demo.group.View(c, controlLabel)
+	state.drawPage(canvas, theme, size, 500, state.Text("Toggle Group · 显式选择", "Toggle Group · Explicit selection"), func() {
+		box := demo.group.View(controlLabel)
 		if state.exampleID == "vertical" {
 			box.Width(168)
 		}
-		caption(c, captionText)
+		caption(captionText)
 	})
 }

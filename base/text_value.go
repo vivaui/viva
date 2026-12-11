@@ -13,8 +13,8 @@ import (
 // for a field whose caret and selection the program reads or moves too (a command
 // line, a find bar).
 //
-//	ui.TextField(c, &m.name, "Name", "")    // m.name is a string
-//	ui.TextField(c, &m.query, "Search", "") // m.query is a ui.Field
+//	ui.TextField(&m.name, "Name", "")    // m.name is a string
+//	ui.TextField(&m.query, "Search", "") // m.query is a ui.Field
 type TextValue interface{ *string | *Field }
 
 // boundText is the Field a page keeps for a text field bound to a string: the
@@ -23,6 +23,7 @@ type TextValue interface{ *string | *Field }
 type boundText struct {
 	field  Field
 	synced string
+	value  *string
 }
 
 // fieldOf names the text field bound to value and returns the Field that edits it.
@@ -42,8 +43,13 @@ func fieldOf[T TextValue](p *Page, Kind uint8, Value T) (*Field, gfx.ID) {
 			bound = &boundText{}
 			bound.field.SetText(*v)
 			bound.synced = *v
+			if p.texts == nil {
+				p.texts = make(map[gfx.ID]*boundText)
+			}
 			p.texts[id] = bound
+			p.textPeak = max(p.textPeak, len(p.texts))
 		}
+		bound.value = v
 		switch typed := bound.field.Text(); {
 		case typed != bound.synced:
 			*v, bound.synced = typed, typed
@@ -116,20 +122,33 @@ func (field *Field) follow(value string) {
 	field.seen = editor.String() // the program's own change is not an edit
 }
 
-// sweepTexts forgets the fields of strings whose names the page no longer keeps:
+// dropBoundText forgets the editor when its retained identity expires:
 // a field a Memo copies keeps its name, and so its editor. A Secure field is
 // wiped as it is forgotten, so its editor does not wait for the garbage
 // collector with the secret in it.
-func (p *Page) sweepTexts() {
-	for id, bound := range p.texts {
-		if _, ok := p.names[id]; !ok {
-			if bound.field.secret {
-				bound.field.Wipe()
-				bound.synced = ""
-			}
-			delete(p.texts, id)
+func (p *Page) dropBoundText(id gfx.ID) {
+	if bound := p.texts[id]; bound != nil {
+		if bound.field.secret {
+			bound.field.Wipe()
+			bound.synced = ""
 		}
+		delete(p.texts, id)
 	}
+}
+
+func (p *Page) trimBoundTexts() {
+	if len(p.texts) == 0 {
+		p.texts, p.textPeak = nil, 0
+		return
+	}
+	if p.textPeak <= 128 || len(p.texts) > p.textPeak/4 {
+		return
+	}
+	next := make(map[gfx.ID]*boundText, len(p.texts))
+	for id, bound := range p.texts {
+		next[id] = bound
+	}
+	p.texts, p.textPeak = next, len(next)
 }
 
 // NavigationKeys sends Up, Down, PageUp and PageDown to the application while the
@@ -137,7 +156,7 @@ func (p *Page) sweepTexts() {
 // arrows move a list's selection. Box.OnKey is the handler form, and turns this on
 // for the field.
 //
-//	ui.TextField(c, &m.query, "Search", "").NavigationKeys()
+//	ui.TextField(&m.query, "Search", "").NavigationKeys()
 func (b Box) NavigationKeys() Box {
 	n := b.N()
 	if n.Kind != kindInput {
@@ -158,8 +177,8 @@ func (b Box) NavigationKeys() Box {
 // Go string, cannot be cleared. A field whose last declaration was not Secure
 // (a password shown in clear) is not wiped.
 //
-//	ui.TextField(c, &m.password, "Password", "").Secure()
-//	ui.TextArea(c, &m.privateKey, "Private key", "").Secure()
+//	ui.TextField(&m.password, "Password", "").Secure()
+//	ui.TextArea(&m.privateKey, "Private key", "").Secure()
 func (b Box) Secure() Box {
 	n := b.N()
 	switch n.Kind {
@@ -171,11 +190,8 @@ func (b Box) Secure() Box {
 		panic("ui: Secure is for a TextField or TextArea")
 	}
 	if p := b.f.page; p != nil {
-		for i := len(p.fields) - 1; i >= 0; i-- {
-			if p.fields[i].ID == n.ID {
-				p.fields[i].field.secret = true
-				break
-			}
+		if entry := p.fieldRoutes[n.ID]; entry != nil {
+			entry.field.secret = true
 		}
 	}
 	return b

@@ -20,7 +20,7 @@ func TestOpenSelectInsideAPresenceLeavesTheRestOfThePageAlone(t *testing.T) {
 	choice := 0
 	choices := []int{0, 1, 2}
 	label := func(index int) string { return [...]string{"A", "B", "C"}[index] }
-	view := func(c ui.C) { ui.Select(c, &choice, choices, label).Size(120, 32) }
+	view := func() { ui.Select(&choice, choices, label).Size(120, 32) }
 	page := ui.NewPage(ui.PageConfig{Theme: &theme, View: view})
 	bounds := gfx.Rect{Width: 320, Height: 240}
 	outer, presence := gfx.Item(1), gfx.Presence{Motion: gfx.Motion{Duration: 100 * time.Millisecond}, Fade: true}

@@ -27,13 +27,13 @@ components.PaintInput(canvas, theme, field.Control, components.InputSnapshot{
 })`, PageSnippet: `m.field.Description = "This name is visible to collaborators."
 m.field.Required = true
 // m.username starts as "gopher".
-ui.FormField(c, &m.field, "Username").Children(func() {
-    ui.TextField(c, &m.username, "Username", "")
+ui.FormField(&m.field, "Username").Children(func() {
+    ui.TextField(&m.username, "Username", "")
 })`, PageSnippetZh: `m.field.Description = "This name is visible to collaborators."
 m.field.Required = true
 // m.username starts as "gopher".
-ui.FormField(c, &m.field, "Username").Children(func() {
-    ui.TextField(c, &m.username, "Username", "")
+ui.FormField(&m.field, "Username").Children(func() {
+    ui.TextField(&m.username, "Username", "")
 })`},
 		{ID: "message", Title: "帮助消息", Description: "字段说明和服务端消息由调用方显式传入。", Snippet: `username := tree.ID(page, "username")
 field := components.PaintFormField(canvas, theme, bounds, components.FormFieldSnapshot{
@@ -50,14 +50,14 @@ components.PaintInput(canvas, theme, field.Control, components.InputSnapshot{
 m.field.Message = "Username is available."
 m.field.Required = true
 // m.username starts as "gopher".
-ui.FormField(c, &m.field, "Username").Children(func() {
-    ui.TextField(c, &m.username, "Username", "")
+ui.FormField(&m.field, "Username").Children(func() {
+    ui.TextField(&m.username, "Username", "")
 })`, PageSnippetZh: `m.field.Description = "This name is visible to collaborators."
 m.field.Message = "Username is available."
 m.field.Required = true
 // m.username starts as "gopher".
-ui.FormField(c, &m.field, "Username").Children(func() {
-    ui.TextField(c, &m.username, "Username", "")
+ui.FormField(&m.field, "Username").Children(func() {
+    ui.TextField(&m.username, "Username", "")
 })`},
 		{ID: "invalid", Title: "验证错误", Description: "错误覆盖普通消息并同步到控件语义。", Snippet: `username := tree.ID(page, "username")
 snapshot := components.FormFieldSnapshot{
@@ -78,8 +78,8 @@ m.field.Invalid = utf8.RuneCountInString(m.username) < 3
 if m.field.Invalid {
     m.field.Error = "Use at least three characters."
 }
-ui.FormField(c, &m.field, "Username").Children(func() {
-    ui.TextField(c, &m.username, "Username", "")
+ui.FormField(&m.field, "Username").Children(func() {
+    ui.TextField(&m.username, "Username", "")
 })`, PageSnippetZh: `// m.username starts as "go".
 m.field.Description = "This name is visible to collaborators."
 m.field.Required = true
@@ -87,8 +87,8 @@ m.field.Invalid = utf8.RuneCountInString(m.username) < 3
 if m.field.Invalid {
     m.field.Error = "Use at least three characters."
 }
-ui.FormField(c, &m.field, "Username").Children(func() {
-    ui.TextField(c, &m.username, "Username", "")
+ui.FormField(&m.field, "Username").Children(func() {
+    ui.TextField(&m.username, "Username", "")
 })`},
 	},
 }
@@ -109,9 +109,9 @@ func formInitial(exampleID string) string {
 
 func (state *State) paintForm(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	initial := formInitial(state.exampleID)
-	state.drawPage(canvas, theme, size, 560, state.Text("Form · 显式字段状态", "Form · Explicit field state"), func(c ui.C) {
-		field := ui.State[ui.Field](c, "username")
-		form := ui.State[ui.FormFieldState](c, "field")
+	state.drawPage(canvas, theme, size, 560, state.Text("Form · 显式字段状态", "Form · Explicit field state"), func() {
+		field := ui.State[ui.Field]("username")
+		form := ui.State[ui.FormFieldState]("field")
 		state.bindPageField(field, initial)
 		form.Description = "This name is visible to collaborators."
 		form.Required = true
@@ -127,8 +127,8 @@ func (state *State) paintForm(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size
 				form.Error = "Use at least three characters."
 			}
 		}
-		ui.FormField(c, form, "Username").Children(func() {
-			ui.TextField(c, field, "Username", "", ui.WithID(formInput)).ReadOnly(!state.editing)
+		ui.FormField(form, "Username").Children(func() {
+			ui.TextField(field, "Username", "", ui.WithID(formInput)).ReadOnly(!state.editing)
 		})
 	})
 }

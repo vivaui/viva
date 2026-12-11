@@ -10,7 +10,7 @@ var sidebarComponent = Component{
 	ID: "sidebar", Title: "Sidebar", Category: "Navigation", Summary: "桌面应用导航栏、表面变体与图标折叠状态。",
 	paint: (*State).paintSidebar,
 	Examples: []Example{
-		{ID: "default", Title: "应用导航", Description: "点击菜单项切换调用方持有的当前页面。", Snippet: `rail := ui.Slot(c).WidthPercent(42).MaxWidth(260).FillHeight()
+		{ID: "default", Title: "应用导航", Description: "点击菜单项切换调用方持有的当前页面。", Snippet: `rail := ui.Slot().WidthPercent(42).MaxWidth(260).FillHeight()
 items := tree.Sub(page, tree.Name("item"))
 sidebar := components.BeginSidebar(canvas, theme, rail.Rect(), "Viva Studio")
 sidebar.AddGroup("Workspace")
@@ -30,7 +30,7 @@ if index, ok := canvas.ClickedIn(items); ok { selected = int(index) }`,
     Item(m.benchmarksID, "Benchmarks").Icon("B").Active(m.section == "benchmarks").
     Account(m.accountID, "Skyler").Icon("S")
 m.nav.OnSelect = m.selectSection
-sidebar.View(c, "Application navigation", &m.nav).Width(240).FillHeight()`,
+sidebar.View("Application navigation", &m.nav).Width(240).FillHeight()`,
 			PageSnippetZh: `m.nav.Reset().Title("Viva Studio").Fixed().
     Group("Workspace").
     Item(m.overviewID, "Overview").Icon("O").Badge("12").Active(m.section == "overview").
@@ -40,8 +40,8 @@ sidebar.View(c, "Application navigation", &m.nav).Width(240).FillHeight()`,
     Item(m.benchmarksID, "Benchmarks").Icon("B").Active(m.section == "benchmarks").
     Account(m.accountID, "Skyler").Icon("S")
 m.nav.OnSelect = m.selectSection
-sidebar.View(c, "Application navigation", &m.nav).Width(240).FillHeight()`},
-		{ID: "floating", Title: "浮动变体", Description: "使用官方 Floating 表面与描边菜单项。", Snippet: `rail := ui.Slot(c).WidthPercent(42).MaxWidth(260).FillHeight()
+sidebar.View("Application navigation", &m.nav).Width(240).FillHeight()`},
+		{ID: "floating", Title: "浮动变体", Description: "使用官方 Floating 表面与描边菜单项。", Snippet: `rail := ui.Slot().WidthPercent(42).MaxWidth(260).FillHeight()
 items := tree.Sub(page, tree.Name("item"))
 sidebar := components.BeginSidebarWithOptions(canvas, theme, rail.Rect(), "Viva Studio",
     components.SidebarOptions{Collapsible: components.SidebarFixed, Variant: components.SidebarFloating})
@@ -57,15 +57,15 @@ sidebar.AddMenuItem(components.SidebarMenuItem{
     Item(m.componentsID, "Components").Icon("C").Outline().
     Item(m.benchmarksID, "Benchmarks").Icon("B").
     Account(m.accountID, "Skyler").Icon("S")
-sidebar.View(c, "Application navigation", &m.nav).Width(240).FillHeight()`,
+sidebar.View("Application navigation", &m.nav).Width(240).FillHeight()`,
 			PageSnippetZh: `m.nav.Reset().Title("Viva Studio").Floating().Fixed().
     Group("Workspace").
     Item(m.overviewID, "Overview").Icon("O").
     Item(m.componentsID, "Components").Icon("C").Outline().
     Item(m.benchmarksID, "Benchmarks").Icon("B").
     Account(m.accountID, "Skyler").Icon("S")
-sidebar.View(c, "Application navigation", &m.nav).Width(240).FillHeight()`},
-		{ID: "collapsed", Title: "图标折叠", Description: "切换完整导航和桌面图标栏；折叠状态由调用方持有。", Snippet: `rail := ui.Slot(c).FillHeight()
+sidebar.View("Application navigation", &m.nav).Width(240).FillHeight()`},
+		{ID: "collapsed", Title: "图标折叠", Description: "切换完整导航和桌面图标栏；折叠状态由调用方持有。", Snippet: `rail := ui.Slot().FillHeight()
 if collapsed {
     rail.Width(theme.Metrics.ControlHeight + theme.Metrics.GapItem*2)
 } else {
@@ -73,7 +73,7 @@ if collapsed {
 }
 sidebar := components.BeginSidebarWithOptions(canvas, theme, rail.Rect(), "Viva Studio",
     components.SidebarOptions{Collapsible: components.SidebarIcon, Collapsed: collapsed})
-if ui.Button(c, "Toggle sidebar").Outline().Hit(collapseID, "Toggle sidebar").Clicked() {
+if ui.Button("Toggle sidebar").Outline().Hit(collapseID, "Toggle sidebar").Clicked() {
     collapsed = !collapsed
 }
 sidebar.AddMenuItem(components.SidebarMenuItem{ID: tree.ID(page, "overview"), Label: "Overview", Icon: "O"})`,
@@ -84,8 +84,8 @@ sidebar.AddMenuItem(components.SidebarMenuItem{ID: tree.ID(page, "overview"), La
     Item(m.benchmarksID, "Benchmarks").Icon("B").
     Account(m.accountID, "Skyler").Icon("S")
 m.nav.OnSelect = m.selectSection
-sidebar.View(c, "Application navigation", &m.nav).
-    Width(c.Theme().Metrics.ControlHeight + c.Theme().Metrics.GapItem*2).FillHeight()`,
+sidebar.View("Application navigation", &m.nav).
+    Width(ui.PageTheme().Metrics.ControlHeight + ui.PageTheme().Metrics.GapItem*2).FillHeight()`,
 			PageSnippetZh: `m.nav.Reset().Title("Viva Studio").IconCollapse().Collapsed(m.collapsed).
     Group("Workspace").
     Item(m.overviewID, "Overview").Icon("O").Active(m.section == "overview").
@@ -93,8 +93,8 @@ sidebar.View(c, "Application navigation", &m.nav).
     Item(m.benchmarksID, "Benchmarks").Icon("B").
     Account(m.accountID, "Skyler").Icon("S")
 m.nav.OnSelect = m.selectSection
-sidebar.View(c, "Application navigation", &m.nav).
-    Width(c.Theme().Metrics.ControlHeight + c.Theme().Metrics.GapItem*2).FillHeight()`},
+sidebar.View("Application navigation", &m.nav).
+    Width(ui.PageTheme().Metrics.ControlHeight + ui.PageTheme().Metrics.GapItem*2).FillHeight()`},
 	},
 }
 
@@ -117,8 +117,8 @@ func (state *State) paintSidebar(canvas *gfx.Canvas, theme gfx.Theme, size gfx.S
 	// A collapsed icon bar is one control wide plus its gaps; otherwise the
 	// sidebar takes 42% of the stage, at most 260.
 	var rail ui.Box
-	state.drawStage(canvas, theme, size, func(c ui.C) {
-		ui.Row(c).Fill().Pad(theme.Metrics.PadSurface).Gap(20).Children(func() {
+	state.drawStage(canvas, theme, size, func() {
+		ui.Row().Fill().Pad(theme.Metrics.PadSurface).Gap(20).Children(func() {
 			bar := sidebarDemo.Reset().Title("Viva Studio").Standard().Fixed().Collapsed(collapsed)
 			switch state.exampleID {
 			case "floating":
@@ -139,20 +139,20 @@ func (state *State) paintSidebar(canvas *gfx.Canvas, theme gfx.Theme, size gfx.S
 			}
 			bar.Item(sidebarItem.At(2), "Benchmarks").Icon("B").Active(state.values[0] == 2).
 				Account(sidebarAccount, "Skyler").Icon("S")
-			rail = bar.View(c, "Application navigation")
+			rail = bar.View("Application navigation")
 			if collapsed {
 				rail.Width(theme.Metrics.ControlHeight + theme.Metrics.GapItem*2).FillHeight()
 			} else {
 				rail.WidthPercent(42).MaxWidth(260).FillHeight()
 			}
-			ui.Column(c).Grow(1).Basis(0).Gap(16).PadTop(14).Children(func() {
-				ui.Text(c, sidebarSelectionLabel(state.values[0])).FontSize(theme.Metrics.FontSizeM + 4).Weight(gfx.WeightSemibold)
+			ui.Column().Grow(1).Basis(0).Gap(16).PadTop(14).Children(func() {
+				ui.Text(sidebarSelectionLabel(state.values[0])).FontSize(theme.Metrics.FontSizeM + 4).Weight(gfx.WeightSemibold)
 				if state.exampleID == "collapsed" {
 					label := "Collapse sidebar"
 					if collapsed {
 						label = "Expand sidebar"
 					}
-					if ui.Button(c, label).Outline().Self(ui.Start).Hit(sidebarCollapse, label).Clicked() {
+					if ui.Button(label).Outline().Self(ui.Start).Hit(sidebarCollapse, label).Clicked() {
 						state.flags ^= 1
 					}
 				}

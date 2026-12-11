@@ -11,11 +11,11 @@ var selectGroupsComponent = Component{
 	Examples: []Example{
 		{ID: "default", Title: "分组选项", Description: "SelectGroups 在每组第一个选项前加一行标题；标题不是选项，不能聚焦、点击或类型检索，Picked、DisabledOptions 和 Icons 仍用选项自己的下标。选项须按组排序。", Snippet: `// m.groups is a []ui.SelectGroup kept in the model:
 // {Label: "Recent", From: 0}, {Label: "All hosts", From: 2}
-ui.Select(c, &m.host, m.hosts, nil, ui.SelectGroups(m.groups))`, PageSnippet: `// m.groups is a []ui.SelectGroup kept in the model:
+ui.Select(&m.host, m.hosts, nil, ui.SelectGroups(m.groups))`, PageSnippet: `// m.groups is a []ui.SelectGroup kept in the model:
 // {Label: "Recent", From: 0}, {Label: "All hosts", From: 2}
-ui.Select(c, &m.host, m.hosts, nil, ui.SelectGroups(m.groups))`, PageSnippetZh: `// m.groups 是保存在模型里的 []ui.SelectGroup：
+ui.Select(&m.host, m.hosts, nil, ui.SelectGroups(m.groups))`, PageSnippetZh: `// m.groups 是保存在模型里的 []ui.SelectGroup：
 // {Label: "Recent", From: 0}, {Label: "All hosts", From: 2}
-ui.Select(c, &m.host, m.hosts, nil, ui.SelectGroups(m.groups))`},
+ui.Select(&m.host, m.hosts, nil, ui.SelectGroups(m.groups))`},
 	},
 }
 
@@ -42,7 +42,7 @@ func selectGroupsDemoFor(state *State) *selectGroupsDemo {
 
 func (state *State) paintSelectGroups(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	demo := selectGroupsDemoFor(state)
-	state.drawPage(canvas, theme, size, 360, state.Text("Select · 分组", "Select · Groups"), func(c ui.C) {
-		ui.Select(c, &demo.host, demo.hosts, nil, ui.SelectGroups(demo.groups)).Placeholder(state.Text("主机", "Host")).Width(240)
+	state.drawPage(canvas, theme, size, 360, state.Text("Select · 分组", "Select · Groups"), func() {
+		ui.Select(&demo.host, demo.hosts, nil, ui.SelectGroups(demo.groups)).Placeholder(state.Text("主机", "Host")).Width(240)
 	})
 }

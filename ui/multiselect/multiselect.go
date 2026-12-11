@@ -8,7 +8,7 @@
 //
 //	picker := multiselect.New(&m.tags)
 //	...
-//	picker.View(c, multiselect.Spec{
+//	picker.View(multiselect.Spec{
 //		Label: "Tags", Placeholder: "Add a tag",
 //		Options: tagOptions, Removes: tagRemoves,
 //	}).FillWidth()
@@ -70,15 +70,15 @@ func New(state *base.MultiSelectState) *Picker {
 	return p
 }
 
-// View declares the picker at c. Give it a width: it is as tall as the theme's
-// control, unless a Height follows. Declare it on its own, not inside a Memo.
-func (p *Picker) View(c ui.C, spec Spec) ui.Box {
+// View declares the picker. Give it a width: it is as tall as the theme's
+// control, unless a Height follows.
+func (p *Picker) View(spec Spec) ui.Box {
 	if p.State == nil || p.drawFn == nil {
 		panic("multiselect: use New to make a Picker")
 	}
 	p.spec = spec
-	return ui.Control(c, spec.Label, &p.handlers).
-		Height(c.Theme().Metrics.ControlHeight).
+	return ui.Control(spec.Label, &p.handlers).
+		Height(ui.PageTheme().Metrics.ControlHeight).
 		Draw(p.drawFn)
 }
 

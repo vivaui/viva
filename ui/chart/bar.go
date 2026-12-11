@@ -35,18 +35,16 @@ type BarChartView struct {
 	prepared bool
 }
 
-// Bar declares a bar chart at c. The returned box is full width and 200 high
-// unless a Width or Height follows it. label names the control for assistive
+// Bar declares a bar chart. The returned box is full width and 200 high unless
+// a Width or Height follows it. label names the control for assistive
 // technology; when Chart.Label is empty it also names the plot.
-//
-// Declare the view on its own, not inside a Memo.
-func Bar(c ui.C, label string, chart *BarChartView) ui.Box {
+func Bar(label string, chart *BarChartView) ui.Box {
 	if chart == nil {
 		panic("chart: Bar needs its BarChartView")
 	}
 	chart.prepare()
 	chart.label = label
-	return ui.Control(c, label, &chart.handlers).
+	return ui.Control(label, &chart.handlers).
 		FillWidth().Height(chartDefaultHeight).
 		Draw(chart.drawFn)
 }

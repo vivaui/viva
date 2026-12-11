@@ -10,9 +10,9 @@ import (
 
 func texts(t *testing.T, spec indicator.Spec) (values map[string]bool, button gfx.Rect) {
 	t.Helper()
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Pad(16).Children(func() {
-			indicator.View(c, "Inbox", spec, func() { ui.Button(c, "Inbox") })
+	view := func() {
+		ui.Column().Fill().Pad(16).Children(func() {
+			indicator.View("Inbox", spec, func() { ui.Button("Inbox") })
 		})
 	}
 	theme := gfx.LightTheme()
@@ -72,9 +72,9 @@ func TestTheMarkTakesNoRoom(t *testing.T) {
 }
 
 func TestWarmPaintDoesNotAllocate(t *testing.T) {
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Pad(16).Children(func() {
-			indicator.View(c, "Inbox", indicator.Spec{Count: 12}, func() { ui.Button(c, "Inbox") })
+	view := func() {
+		ui.Column().Fill().Pad(16).Children(func() {
+			indicator.View("Inbox", indicator.Spec{Count: 12}, func() { ui.Button("Inbox") })
 		})
 	}
 	theme := gfx.LightTheme()

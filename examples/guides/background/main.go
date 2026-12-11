@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // slowWork stands in for anything that takes a while: a request, a disk scan.
@@ -16,36 +17,39 @@ var slowWork = func() string {
 }
 
 type model struct {
-	status      string // read by the page, written only on the window thread
-	invalidator *app.Invalidator
+	status   string // read by the page, written only on the window thread
+	delivery *app.Delivery
 }
 
-func (m *model) page(c ui.C) {
-	ui.Row(c).Fill().Pad(24).Gap(12).Items(ui.Start).Children(func() {
-		if ui.Button(c, "Refresh").Clicked() {
+func (m *model) page() {
+	ui.Row().Fill().Pad(24).Gap(12).Items(ui.Start).Children(func() {
+		if ui.Button("Refresh").Clicked() {
 			m.status = "working"
 			go func() {
 				result := slowWork()
-				// Post runs the update on the window thread, then repaints: the
-				// goroutine never touches what the page reads.
-				m.invalidator.Post(func() { m.status = result })
+				// Post runs the update on the window thread; the goroutine
+				// never touches what the page reads. It reports whether the
+				// update was accepted: false means the window is closing.
+				if !m.delivery.Post(func() { m.status = result }) {
+					log.Print("the window is closing; the result is dropped")
+				}
 			}()
 		}
-		ui.Text(c, m.status)
+		ui.Text(m.status)
 	})
 }
 
-func newConfig(m *model, invalidator *app.Invalidator) app.Config {
+func newConfig(m *model, delivery *app.Delivery) app.Config {
 	theme := gfx.LightTheme()
-	m.invalidator = invalidator
+	m.delivery = delivery
 	page := ui.NewPage(ui.PageConfig{View: m.page, Theme: &theme})
-	return ui.Configure(page, app.Config{Title: "Background", Width: 480, Height: 240, Invalidator: invalidator})
+	return desktop.Configure(page, app.Config{Title: "Background", Width: 480, Height: 240, Delivery: delivery})
 }
 
 func main() {
-	var invalidator app.Invalidator
+	var delivery app.Delivery
 	var canvas gfx.Canvas
-	if err := app.RunCanvas(newConfig(&model{status: "idle"}, &invalidator), &canvas); err != nil {
+	if err := app.RunCanvas(newConfig(&model{status: "idle"}, &delivery), &canvas); err != nil {
 		log.Fatal(err)
 	}
 }

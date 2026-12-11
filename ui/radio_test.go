@@ -9,10 +9,11 @@ import (
 
 func TestRadioGroupChoosesByClickAndArrows(t *testing.T) {
 	choice := "a"
-	d := openPage(t, func(c ui.C) {
-		ui.RadioGroup(c).Children(func() {
+	d := openPage(t, func() {
+		ui.RadioGroup().Children(func() {
 			for _, name := range []string{"a", "b", "c"} {
-				ui.Radio(c.Key(name), &choice, name, name)
+				ui.Key(name)
+				ui.Radio(&choice, name, name)
 			}
 		})
 	})
@@ -33,10 +34,10 @@ func TestRadioGroupChoosesByClickAndArrows(t *testing.T) {
 func TestRadioWithIDKeepsTheApplicationsIdentity(t *testing.T) {
 	id := gfx.Item(41)
 	ungroup := false
-	d := openPage(t, func(c ui.C) {
-		ui.RadioGroup(c).Children(func() {
-			ui.Radio(c, &ungroup, false, "Keep", ui.WithID(gfx.Item(40)))
-			ui.Radio(c, &ungroup, true, "Ungroup", ui.WithID(id))
+	d := openPage(t, func() {
+		ui.RadioGroup().Children(func() {
+			ui.Radio(&ungroup, false, "Keep", ui.WithID(gfx.Item(40)))
+			ui.Radio(&ungroup, true, "Ungroup", ui.WithID(id))
 		})
 	})
 	d.click("Ungroup")

@@ -76,10 +76,10 @@ func (s *stars) draw(d *ui.DrawContext) {
 	}
 }
 
-func (s *stars) page(c ui.C) {
-	ui.Column(c).Pad(16).Gap(8).Children(func() {
-		ui.Control(c, "Rating", &s.handlers).Size(170, 32).Draw(s.drawFn)
-		ui.Button(c, "after")
+func (s *stars) page() {
+	ui.Column().Pad(16).Gap(8).Children(func() {
+		ui.Control("Rating", &s.handlers).Size(170, 32).Draw(s.drawFn)
+		ui.Button("after")
 	})
 }
 
@@ -161,16 +161,19 @@ func TestControlPartsRepaintAllocates(t *testing.T) {
 func TestControlContextMenuIsNotItsParts(t *testing.T) {
 	s := newStars()
 	var chosen []string
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			rating := ui.Control(c, "Rating", &s.handlers).Size(240, 32).Draw(s.drawFn)
-			ui.ContextMenu(c, rating, func(menu *ui.MenuItems) {
-				for _, label := range [...]string{"Clear", "Half", "Full"} {
-					if menu.Item(label).Clicked() {
-						chosen = append(chosen, label)
-					}
-				}
-			})
+	// A ContextMenu keeps the function it is given for a later paint, so a
+	// closure made in the declaration would be allocated on every one.
+	menu := func(menu *ui.MenuItems) {
+		for _, label := range [...]string{"Clear", "Half", "Full"} {
+			if menu.Item(label).Clicked() {
+				chosen = append(chosen, label)
+			}
+		}
+	}
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			rating := ui.Control("Rating", &s.handlers).Size(240, 32).Draw(s.drawFn)
+			ui.ContextMenu(rating, menu)
 		})
 	})
 	// The control's own area, right of the stars, opens the menu.

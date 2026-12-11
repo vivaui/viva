@@ -9,7 +9,7 @@
 //	if thumbnail.Clicked() {
 //		m.preview.Open()
 //	}
-//	m.preview.View(c, imagepreview.Spec{Bitmap: m.bitmap, Title: "Screenshot"})
+//	m.preview.View(imagepreview.Spec{Bitmap: m.bitmap, Title: "Screenshot"})
 //
 // The dialog opens with the whole image in view. The wheel, the buttons and the
 // keys + and - zoom, 0 fits the image again, and a drag moves an image larger
@@ -90,7 +90,6 @@ type Preview struct {
 	percent  [2]string
 	pct      int
 	body     func()
-	c        ui.C
 	spec     Spec
 }
 
@@ -201,9 +200,8 @@ func (p *Preview) key(event gfx.KeyEvent) gfx.EventResult {
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
-// View declares the dialog at c while it is open, and nothing while it is
-// closed. Declare it on its own, not inside a Memo.
-func (p *Preview) View(c ui.C, spec Spec) {
+// View declares the dialog while it is open, and nothing while it is closed.
+func (p *Preview) View(spec Spec) {
 	if p == nil {
 		panic("imagepreview: View needs its Preview")
 	}
@@ -216,13 +214,13 @@ func (p *Preview) View(c ui.C, spec Spec) {
 	if spec.Width <= 0 || spec.Height <= 0 {
 		spec.Width, spec.Height = defaultWidth, defaultHeight
 	}
-	p.bitmap, p.size, p.scale = spec.Bitmap, gfx.Size{Width: spec.Width, Height: spec.Height}, c.Canvas().PixelScale()
-	p.c, p.spec = c, spec
+	p.bitmap, p.size, p.scale = spec.Bitmap, gfx.Size{Width: spec.Width, Height: spec.Height}, ui.Canvas().PixelScale()
+	p.spec = spec
 	if p.body == nil {
 		p.body = p.draw
 	}
-	pad := c.Theme().Metrics.PadSurface
-	ui.Modal(c, &p.open, spec.Title, ui.ModalSpec{Width: spec.Width + 2*pad, Height: spec.Height + chromeHeight}, p.body, nil)
+	pad := ui.PageTheme().Metrics.PadSurface
+	ui.Modal(&p.open, spec.Title, ui.ModalSpec{Width: spec.Width + 2*pad, Height: spec.Height + chromeHeight}, p.body, nil)
 }
 
 // label is the accessible name of a button, the caller's or the default.
@@ -244,23 +242,23 @@ func (p *Preview) percentText() string {
 }
 
 func (p *Preview) draw() {
-	c, spec := p.c, &p.spec
+	spec := &p.spec
 	p.clampPan()
-	ui.Column(c).Gap(c.Theme().Metrics.GapItem).Children(func() {
+	ui.Column().Gap(ui.PageTheme().Metrics.GapItem).Children(func() {
 		p.view.Reset().Bitmap(spec.Bitmap).Zoom(p.zoom).Pan(p.pan)
-		image.View(c, spec.Title, &p.view).Size(spec.Width, spec.Height)
-		ui.Row(c).Items(ui.Center).Justify(ui.Center).Gap(c.Theme().Metrics.GapItem).Children(func() {
-			if ui.Button(c, spec.label(0)).Icon(minusIcon).IconOnly().Outline().Clicked() {
+		image.View(spec.Title, &p.view).Size(spec.Width, spec.Height)
+		ui.Row().Items(ui.Center).Justify(ui.Center).Gap(ui.PageTheme().Metrics.GapItem).Children(func() {
+			if ui.Button(spec.label(0)).Icon(minusIcon).IconOnly().Outline().Clicked() {
 				p.zoomBy(1 / zoomStep)
 			}
-			ui.Text(c, p.percentText()).Muted().Width(48).Shrink(0)
-			if ui.Button(c, spec.label(1)).Icon(plusIcon).IconOnly().Outline().Clicked() {
+			ui.Text(p.percentText()).Muted().Width(48).Shrink(0)
+			if ui.Button(spec.label(1)).Icon(plusIcon).IconOnly().Outline().Clicked() {
 				p.zoomBy(zoomStep)
 			}
-			if ui.Button(c, spec.label(2)).Icon(fitIcon).IconOnly().Outline().Clicked() {
+			if ui.Button(spec.label(2)).Icon(fitIcon).IconOnly().Outline().Clicked() {
 				p.zoom, p.pan = 0, gfx.Point{}
 			}
-			if ui.Button(c, spec.label(3)).Outline().Clicked() {
+			if ui.Button(spec.label(3)).Outline().Clicked() {
 				p.zoom = 1
 				p.clampPan()
 			}

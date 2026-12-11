@@ -14,7 +14,7 @@ func testTheme() *gfx.Theme {
 	return &theme
 }
 
-func drawPage(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func drawPage(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 640, Height: 240}, view)
@@ -60,8 +60,8 @@ func (m *model) wire() {
 	}
 }
 
-func (m *model) viewPage(c ui.C) {
-	command.View(c, "State", &m.command).Size(480, 210)
+func (m *model) viewPage() {
+	command.View("State", &m.command).Size(480, 210)
 }
 
 func (m *model) open(t testing.TB) {

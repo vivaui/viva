@@ -5,11 +5,11 @@
 //
 //	m.tour = tour.New()
 //	// in the page:
-//	save := ui.Button(c, "Save")
+//	save := ui.Button("Save")
 //	m.tour.Target(0, save)
-//	sync := ui.Button(c, "Sync")
+//	sync := ui.Button("Sync")
 //	m.tour.Target(1, sync)
-//	m.tour.View(c, tour.Spec{Steps: m.steps})
+//	m.tour.View(tour.Spec{Steps: m.steps})
 //	if m.tour.Finished() {
 //		m.settings.TourSeen = true
 //	}
@@ -69,7 +69,6 @@ type Tour struct {
 	mask   func(*ui.DrawContext)
 	note   func()
 	spec   Spec
-	c      ui.C
 	target ui.Box
 	has    bool
 }
@@ -126,10 +125,9 @@ func (t *Tour) counterText(step, total int) string {
 	return t.counter.text
 }
 
-// View declares the tour at c, after the controls its steps point at. It
-// declares nothing while the tour is closed. Declare it on its own, not inside a
-// Memo.
-func (t *Tour) View(c ui.C, spec Spec) {
+// View declares the tour, after the controls its steps point at. It declares
+// nothing while the tour is closed.
+func (t *Tour) View(spec Spec) {
 	if t == nil {
 		panic("tour: View needs its Tour")
 	}
@@ -144,10 +142,10 @@ func (t *Tour) View(c ui.C, spec Spec) {
 	if t.has {
 		t.target = t.targets[t.step]
 	}
-	t.spec, t.c = spec, c
+	t.spec = spec
 	if t.has && !spec.NoMask {
-		ui.Overlay(c, ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: c.Bounds()}).Children(func() {
-			ui.Column(c).Fill().Draw(t.mask)
+		ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: ui.PageBounds()}).Children(func() {
+			ui.Column().Fill().Draw(t.mask)
 		})
 	}
 	width := spec.Width
@@ -158,10 +156,10 @@ func (t *Tour) View(c ui.C, spec Spec) {
 	pop := ui.PopoverSpec{Align: ui.Center, Width: width, Title: step.Title, Description: step.Description}
 	if !t.has {
 		// No control to hang the note on: it is a note in the middle of the window.
-		ui.Modal(c, &t.open, orDefault(step.Title, "Tour"), ui.ModalSpec{Description: step.Description, Width: width}, nil, t.note)
+		ui.Modal(&t.open, orDefault(step.Title, "Tour"), ui.ModalSpec{Description: step.Description, Width: width}, nil, t.note)
 		return
 	}
-	ui.Popover(c, t.target, &t.open, pop, t.note)
+	ui.Popover(t.target, &t.open, pop, t.note)
 }
 
 func orDefault(s, fallback string) string {
@@ -197,26 +195,26 @@ func (t *Tour) drawMask(d *ui.DrawContext) {
 
 // draw declares the buttons of the note.
 func (t *Tour) draw() {
-	c, spec := t.c, &t.spec
-	metrics := c.Theme().Metrics
+	spec := &t.spec
+	metrics := ui.PageTheme().Metrics
 	last := t.step == len(spec.Steps)-1
-	ui.Row(c).FillWidth().Items(ui.Center).Gap(metrics.GapItem).Children(func() {
-		ui.Text(c, t.counterText(t.step, len(spec.Steps))).FontSize(metrics.FontSizeS).Muted().Grow(1)
+	ui.Row().FillWidth().Items(ui.Center).Gap(metrics.GapItem).Children(func() {
+		ui.Text(t.counterText(t.step, len(spec.Steps))).FontSize(metrics.FontSizeS).Muted().Grow(1)
 		if !last {
-			if ui.Button(c, spec.label(3)).Ghost().Small().Clicked() {
+			if ui.Button(spec.label(3)).Ghost().Small().Clicked() {
 				t.open = false
 			}
 		}
 		if t.step > 0 {
-			if ui.Button(c, spec.label(0)).Outline().Small().Clicked() {
+			if ui.Button(spec.label(0)).Outline().Small().Clicked() {
 				t.step--
 			}
 		}
 		if last {
-			if ui.Button(c, spec.label(2)).Small().Clicked() {
+			if ui.Button(spec.label(2)).Small().Clicked() {
 				t.open, t.pending = false, true
 			}
-		} else if ui.Button(c, spec.label(1)).Small().Clicked() {
+		} else if ui.Button(spec.label(1)).Small().Clicked() {
 			t.step++
 		}
 	})

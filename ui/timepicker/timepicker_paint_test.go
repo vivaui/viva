@@ -15,7 +15,7 @@ func at(hour, minute, second int) timepicker.Value {
 func TestWarmPaintAllocatesNothing(t *testing.T) {
 	value := at(9, 30, 0)
 	p := timepicker.New().Seconds()
-	view := func(c ui.C) { p.View(c, "Start", &value).Width(220) }
+	view := func() { p.View("Start", &value).Width(220) }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 	canvas := &gfx.Canvas{}
@@ -35,7 +35,7 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 func BenchmarkViewPaint(b *testing.B) {
 	value := at(9, 30, 0)
 	p := timepicker.New().Seconds()
-	view := func(c ui.C) { p.View(c, "Start", &value).Width(220) }
+	view := func() { p.View("Start", &value).Width(220) }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 	canvas := &gfx.Canvas{}

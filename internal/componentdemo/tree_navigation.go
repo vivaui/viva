@@ -25,7 +25,7 @@ rows := 1
 if m.expanded {
     rows = 4
 }
-ui.Tree(c, &m.tree, rows, m.label, nil).TreeKeys(false)
+ui.Tree(&m.tree, rows, m.label, nil).TreeKeys(false)
 
 // m.key is the key event's key.
 items := []ui.TreeNavigationItem{
@@ -51,7 +51,7 @@ rows := 1
 if m.expanded {
     rows = 4
 }
-ui.Tree(c, &m.tree, rows, m.label, nil).TreeKeys(false)
+ui.Tree(&m.tree, rows, m.label, nil).TreeKeys(false)
 
 // m.key 是按键事件的键。
 items := []ui.TreeNavigationItem{
@@ -138,11 +138,11 @@ func (state *State) paintTreeNavigation(canvas *gfx.Canvas, theme gfx.Theme, siz
 	if demo.expanded {
 		rows = 4
 	}
-	state.drawPage(canvas, theme, size, 440, state.Text("Tree Navigation · 键盘导航", "Tree Navigation · Keyboard"), func(c ui.C) {
-		ui.Tree(c, &demo.state, rows, demo.label, nil).
+	state.drawPage(canvas, theme, size, 440, state.Text("Tree Navigation · 键盘导航", "Tree Navigation · Keyboard"), func() {
+		ui.Tree(&demo.state, rows, demo.label, nil).
 			FillWidth().Height(float32(rows) * demo.height).
 			TreeKeys(false)
-		caption(c, state.Text("聚焦行后，使用方向键浏览、展开或收起。", "Focus a row and use the arrow keys to move, expand, or collapse."))
+		caption(state.Text("聚焦行后，使用方向键浏览、展开或收起。", "Focus a row and use the arrow keys to move, expand, or collapse."))
 	})
 	if i, ok := demo.state.Toggled(); ok && i == 0 {
 		state.flags ^= 1

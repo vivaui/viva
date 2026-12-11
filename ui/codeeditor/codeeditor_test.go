@@ -82,22 +82,22 @@ func (m *model) paint(d *ui.DrawContext) {
 	d.Canvas.Fill(d.Rect, d.Theme.Card)
 }
 
-func (m *model) editorPage(c ui.C) { codeeditor.View(c, "Source", &m.editor).Fill() }
+func (m *model) editorPage() { codeeditor.View("Source", &m.editor).Fill() }
 
-func (m *model) diffPage(c ui.C) { codeeditor.DiffView(c, "Changes", &m.diff).Fill() }
+func (m *model) diffPage() { codeeditor.DiffView("Changes", &m.diff).Fill() }
 
-func (m *model) mergePage(c ui.C) { codeeditor.MergeView(c, "Merge", &m.merge).Fill() }
+func (m *model) mergePage() { codeeditor.MergeView("Merge", &m.merge).Fill() }
 
-func (m *model) findPage(c ui.C) { codeeditor.FindBarView(c, "Find", &m.find).FillWidth() }
+func (m *model) findPage() { codeeditor.FindBarView("Find", &m.find).FillWidth() }
 
-func (m *model) canvasPage(c ui.C) { codeeditor.CanvasView(c, "Canvas", &m.canvas).Fill() }
+func (m *model) canvasPage() { codeeditor.CanvasView("Canvas", &m.canvas).Fill() }
 
 func testTheme() *gfx.Theme {
 	theme := gfx.LightTheme()
 	return &theme
 }
 
-func drawPage(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func drawPage(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 640, Height: 420}, view)

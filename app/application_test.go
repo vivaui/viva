@@ -662,19 +662,24 @@ func TestCaptureSystemShortcutsReachesThePlatformThatCanTakeThem(t *testing.T) {
 	}
 }
 
-// Post hands the work to the host's event loop: the Application does not run it
-// on the caller's goroutine itself.
-func TestPostDelegatesToTheHost(t *testing.T) {
+// The application's Delivery hands the work to the host's event loop.
+func TestApplicationDeliveryRunsOnTheHost(t *testing.T) {
 	host := &fakeHost{}
 	application := &Application{host: host}
 	ran := false
-	application.Post(func() { ran = true })
+	if !application.Delivery().Post(func() { ran = true }) {
+		t.Fatal("a running application refused an update")
+	}
 	if !ran {
 		t.Fatal("the host did not run the posted work")
 	}
-	application.Post(nil) // harmless
+	if application.Delivery().Post(nil) {
+		t.Fatal("a nil update was accepted")
+	}
 	var nilApplication *Application
-	nilApplication.Post(func() { t.Fatal("a nil application ran work") })
+	if nilApplication.Delivery().Post(func() { t.Fatal("a nil application ran work") }) {
+		t.Fatal("a nil application accepted an update")
+	}
 }
 
 // PostAfter hands the work to the host's loop once the delay has passed, not on

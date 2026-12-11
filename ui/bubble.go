@@ -23,9 +23,9 @@ const (
 // the box is as tall as its lines. Use Self(Start) or Self(End) for alignment;
 // the page layer owns the conversation order.
 //
-//	ui.Bubble(c, "Ready when you are", ui.BubbleMuted).Self(ui.Start)
-func Bubble(c C, text string, variant BubbleVariant) Box {
-	theme := *c.Theme()
+//	ui.Bubble("Ready when you are", ui.BubbleMuted).Self(ui.Start)
+func Bubble(text string, variant BubbleVariant) Box {
+	theme := *base.PageTheme()
 	fill := theme.Primary
 	foreground := theme.PrimaryForeground
 	border := gfx.Color{}
@@ -51,7 +51,7 @@ func Bubble(c C, text string, variant BubbleVariant) Box {
 			fill.Alpha *= 2
 		}
 	}
-	bubble := base.Column(c).MaxWidthPercent(80).Radius(gfx.RadiusOutset(theme.Metrics.RadiusSurface, 4))
+	bubble := base.Column().MaxWidthPercent(80).Radius(gfx.RadiusOutset(theme.Metrics.RadiusSurface, 4))
 	if variant != BubbleGhost {
 		bubble = bubble.PadSides(padY, padX, padY, padX).Background(fill)
 	}
@@ -59,7 +59,7 @@ func Bubble(c C, text string, variant BubbleVariant) Box {
 		bubble = bubble.Border(1, border)
 	}
 	bubble.Children(func() {
-		base.Wrap(c, text).
+		base.Wrap(text).
 			FontSize(theme.Metrics.FontSizeM).
 			LineHeight(theme.Metrics.FontSizeM * 1.625).
 			Color(foreground)

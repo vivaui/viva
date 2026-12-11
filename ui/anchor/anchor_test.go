@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/anchor"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 var items = []anchor.Item{{Title: "Overview"}, {Title: "Install", Level: 0}, {Title: "From source", Level: 1}, {Title: "Usage"}}
@@ -17,9 +18,9 @@ type model struct {
 	clicked []int
 }
 
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(16).Children(func() {
-		m.a.View(c, "On this page", anchor.Spec{Items: items, Active: m.active})
+func (m *model) page() {
+	ui.Column().Fill().Pad(16).Children(func() {
+		m.a.View("On this page", anchor.Spec{Items: items, Active: m.active})
 		if i, ok := m.a.Clicked(); ok {
 			m.clicked = append(m.clicked, i)
 			m.active = i
@@ -30,7 +31,7 @@ func (m *model) page(c ui.C) {
 func TestClickReportsTheLink(t *testing.T) {
 	m := &model{a: anchor.New()}
 	page := ui.NewPage(ui.PageConfig{View: m.page})
-	d, err := app.NewDriver(ui.Configure(page, app.Config{Width: 320, Height: 240, Invalidator: new(app.Invalidator)}), nil)
+	d, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 320, Height: 240, Invalidator: new(app.Invalidator)}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

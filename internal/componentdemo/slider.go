@@ -15,8 +15,8 @@ var sliderComponent = Component{
 if canvas.Clicked(tree.ID(page, "volume")) {
     volume = (volume + 10) % 110
 }`, PageSnippet: `volume := ui.SliderState{Value: 40}
-ui.Slider(c, &volume).Range(0, 100).Step(10).Label("Volume")`, PageSnippetZh: `volume := ui.SliderState{Value: 40}
-ui.Slider(c, &volume).Range(0, 100).Step(10).Label("音量")`},
+ui.Slider(&volume).Range(0, 100).Step(10).Label("Volume")`, PageSnippetZh: `volume := ui.SliderState{Value: 40}
+ui.Slider(&volume).Range(0, 100).Step(10).Label("音量")`},
 		{ID: "range", Title: "价格区间", Description: "两个稳定 thumb ID 分别接收坐标并约束下限与上限。", Snippet: `thumbs := []components.SliderThumbValue{
     {ID: tree.ID(page, "lower"), Label: "Minimum price", ValueText: "25", Value: 25},
     {ID: tree.ID(page, "upper"), Label: "Maximum price", ValueText: "75", Value: 75},
@@ -26,36 +26,36 @@ price := ui.NewRangeSliderState(25, 75)
 price.Step = 5
 price.LowLabel = "Minimum price"
 price.HighLabel = "Maximum price"
-ui.RangeSlider(c, &price)`, PageSnippetZh: `// m.price 初始为 25–75。
+ui.RangeSlider(&price)`, PageSnippetZh: `// m.price 初始为 25–75。
 price := ui.NewRangeSliderState(25, 75)
 price.Step = 5
 price.LowLabel = "最低价格"
 price.HighLabel = "最高价格"
-ui.RangeSlider(c, &price)`},
+ui.RangeSlider(&price)`},
 		{ID: "states", Title: "方向与禁用", Description: "同时展示竖向滑块与禁用状态。", Snippet: `components.BeginSlider(canvas, theme, tree.ID(page, "volume"), volumeBounds,
     float32(volume)).Vertical().Step(10).Paint("Volume")
 components.BeginSlider(canvas, theme, tree.ID(page, "disabled"), disabledBounds, 64).
     Disabled().Paint("Disabled slider")`, PageSnippet: `volume := ui.SliderState{Value: 40}
 fixed := ui.SliderState{Value: 64}
-ui.Row(c).Gap(40).Children(func() {
-    ui.Column(c).Gap(10).Items(ui.Center).Children(func() {
-        ui.Slider(c, &volume).Range(0, 100).Step(10).Vertical().Height(160).Label("Volume")
-        ui.Text(c, "Vertical")
+ui.Row().Gap(40).Children(func() {
+    ui.Column().Gap(10).Items(ui.Center).Children(func() {
+        ui.Slider(&volume).Range(0, 100).Step(10).Vertical().Height(160).Label("Volume")
+        ui.Text("Vertical")
     })
-    ui.Column(c).Grow(1).Basis(0).Gap(10).Children(func() {
-        ui.Slider(c, &fixed).Range(0, 100).Disabled(true).Label("Disabled slider")
-        ui.Text(c, "Disabled").Muted()
+    ui.Column().Grow(1).Basis(0).Gap(10).Children(func() {
+        ui.Slider(&fixed).Range(0, 100).Disabled(true).Label("Disabled slider")
+        ui.Text("Disabled").Muted()
     })
 })`, PageSnippetZh: `volume := ui.SliderState{Value: 40}
 fixed := ui.SliderState{Value: 64}
-ui.Row(c).Gap(40).Children(func() {
-    ui.Column(c).Gap(10).Items(ui.Center).Children(func() {
-        ui.Slider(c, &volume).Range(0, 100).Step(10).Vertical().Height(160).Label("音量")
-        ui.Text(c, "竖向")
+ui.Row().Gap(40).Children(func() {
+    ui.Column().Gap(10).Items(ui.Center).Children(func() {
+        ui.Slider(&volume).Range(0, 100).Step(10).Vertical().Height(160).Label("音量")
+        ui.Text("竖向")
     })
-    ui.Column(c).Grow(1).Basis(0).Gap(10).Children(func() {
-        ui.Slider(c, &fixed).Range(0, 100).Disabled(true).Label("禁用滑块")
-        ui.Text(c, "禁用").Muted()
+    ui.Column().Grow(1).Basis(0).Gap(10).Children(func() {
+        ui.Slider(&fixed).Range(0, 100).Disabled(true).Label("禁用滑块")
+        ui.Text("禁用").Muted()
     })
 })`},
 	},
@@ -202,26 +202,26 @@ func (state *State) paintSlider(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Si
 	}
 	var track, live ui.Box
 	var volume *ui.SliderState
-	state.drawPage(canvas, theme, size, 520, state.Text("Slider · 显式数值", "Slider · Explicit values"), func(c ui.C) {
-		volume = ui.State[ui.SliderState](c, "volume")
+	state.drawPage(canvas, theme, size, 520, state.Text("Slider · 显式数值", "Slider · Explicit values"), func() {
+		volume = ui.State[ui.SliderState]("volume")
 		volume.Value = float32(state.values[0])
 		if state.exampleID == "states" {
-			ui.Row(c).Gap(40).Children(func() {
-				ui.Column(c).Gap(10).Items(ui.Center).Children(func() {
-					live = ui.Slider(c, volume).Range(0, 100).Step(10).Vertical().Height(160).Label(state.Text("音量", "Volume")).Hit(sliderPrimary, state.Text("音量", "Volume"))
-					ui.Text(c, state.Text("竖向", "Vertical")).FontSize(theme.Metrics.FontSizeM)
+			ui.Row().Gap(40).Children(func() {
+				ui.Column().Gap(10).Items(ui.Center).Children(func() {
+					live = ui.Slider(volume).Range(0, 100).Step(10).Vertical().Height(160).Label(state.Text("音量", "Volume")).Hit(sliderPrimary, state.Text("音量", "Volume"))
+					ui.Text(state.Text("竖向", "Vertical")).FontSize(theme.Metrics.FontSizeM)
 				})
-				ui.Column(c).Grow(1).Basis(0).Gap(10).Children(func() {
-					fixed := ui.State[ui.SliderState](c, "fixed")
+				ui.Column().Grow(1).Basis(0).Gap(10).Children(func() {
+					fixed := ui.State[ui.SliderState]("fixed")
 					fixed.Value = 64
-					ui.Slider(c, fixed).Range(0, 100).Disabled(true).Label(state.Text("禁用滑块", "Disabled slider"))
-					ui.Text(c, state.Text("禁用", "Disabled")).FontSize(theme.Metrics.FontSizeM).Muted()
+					ui.Slider(fixed).Range(0, 100).Disabled(true).Label(state.Text("禁用滑块", "Disabled slider"))
+					ui.Text(state.Text("禁用", "Disabled")).FontSize(theme.Metrics.FontSizeM).Muted()
 				})
 			})
 			return
 		}
-		track = ui.Slider(c, volume).Range(0, 100).Step(10).Label(state.Text("音量", "Volume")).Hit(sliderPrimary, state.Text("音量", "Volume"))
-		caption(c, state.Text("拖动滑块按十为步长更新；激活仍可循环。", "Dragging steps by ten; activating cycles the caller's value."))
+		track = ui.Slider(volume).Range(0, 100).Step(10).Label(state.Text("音量", "Volume")).Hit(sliderPrimary, state.Text("音量", "Volume"))
+		caption(state.Text("拖动滑块按十为步长更新；激活仍可循环。", "Dragging steps by ten; activating cycles the caller's value."))
 	})
 	if state.exampleID == "states" {
 		state.values[0] = int32(volume.Value + 0.5)
@@ -241,8 +241,8 @@ func (state *State) paintSlider(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Si
 // control the page paints.
 func (state *State) paintSliderRange(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	var price *ui.RangeSliderState
-	state.drawPage(canvas, theme, size, 520, state.Text("Slider · 显式数值", "Slider · Explicit values"), func(c ui.C) {
-		price = ui.State[ui.RangeSliderState](c, "price")
+	state.drawPage(canvas, theme, size, 520, state.Text("Slider · 显式数值", "Slider · Explicit values"), func() {
+		price = ui.State[ui.RangeSliderState]("price")
 		// State gives a zero RangeSliderState; the example's range is 0..100.
 		price.Min, price.Max, price.Step = 0, 100, 5
 		price.Low, price.High = float32(state.values[0]), float32(state.values[1])
@@ -259,9 +259,9 @@ func (state *State) paintSliderRange(canvas *gfx.Canvas, theme gfx.Theme, size g
 			price.Handlers.Pointer = state.pointerSlider
 			price.Handlers.Key = state.keySlider
 		}
-		ui.Text(c, state.Text("价格区间", "Price range")).FontSize(theme.Metrics.FontSizeM)
-		ui.RangeSlider(c, price)
-		caption(c, state.Text("分别激活两个圆形滑块，演示调用方更新范围。", "Activate each round thumb to see the caller update the range."))
+		ui.Text(state.Text("价格区间", "Price range")).FontSize(theme.Metrics.FontSizeM)
+		ui.RangeSlider(price)
+		caption(state.Text("分别激活两个圆形滑块，演示调用方更新范围。", "Activate each round thumb to see the caller update the range."))
 	})
 	if price != nil {
 		state.bag().placed = price.Track()

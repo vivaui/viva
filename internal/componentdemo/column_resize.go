@@ -22,10 +22,10 @@ layout := components.BeginColumnResize(canvas, theme, stage.Rect(), widths).
     Paint(columns, dividers, hits, []string{"Resize name", "Resize size"})
 edit, ok := components.BeginColumnResize(nil, theme, stage.Rect(), widths).
     Gap(8).Edit(0, pointer.X)`, PageSnippet: `m.columns.Widths = m.columnWidths
-columnresize.View(c, "File list", &m.columns).FillWidth().Height(180)
-ui.Text(c, "Drag a divider to resize two columns; double-click it to fit the left one.").Muted()`, PageSnippetZh: `m.columns.Widths = m.columnWidths
-columnresize.View(c, "文件列表", &m.columns).FillWidth().Height(180)
-ui.Text(c, "拖动分隔线调整两列宽度；双击按内容自适应。").Muted()`},
+columnresize.View("File list", &m.columns).FillWidth().Height(180)
+ui.Text("Drag a divider to resize two columns; double-click it to fit the left one.").Muted()`, PageSnippetZh: `m.columns.Widths = m.columnWidths
+columnresize.View("文件列表", &m.columns).FillWidth().Height(180)
+ui.Text("拖动分隔线调整两列宽度；双击按内容自适应。").Muted()`},
 	}}
 
 var (
@@ -128,9 +128,9 @@ func (state *State) pointerColumnResize(event gfx.PointerEvent) gfx.EventResult 
 
 func (state *State) paintColumnResize(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	var stage ui.Box
-	state.drawPage(canvas, theme, size, 620, "File list", func(c ui.C) {
-		stage = ui.Slot(c).Height(180)
-		caption(c, state.Text("拖动分隔线调整两列宽度；双击按内容自适应。", "Drag a divider to resize two columns; double-click it to fit the left one."))
+	state.drawPage(canvas, theme, size, 620, "File list", func() {
+		stage = ui.Slot().Height(180)
+		caption(state.Text("拖动分隔线调整两列宽度；双击按内容自适应。", "Drag a divider to resize two columns; double-click it to fit the left one."))
 	})
 	bounds := stage.Rect()
 	if bag := state.slider; bag != nil {

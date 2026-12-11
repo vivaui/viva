@@ -20,8 +20,9 @@ package base
 // scratch slices on the layout itself; the paint path allocates nothing once warm.
 // The layout owns its children's sizes and positions: Width, Height, Fill, Grow,
 // Shrink and Margin on a child are not applied by the page there. Absolute children
-// belong to the page, not the layout, and are placed after it. A CustomLayout is not
-// declared in a Memo. For scrolling or virtualization wrap it in Scroll, List or
+// belong to the page, not the layout, and are placed after it. A Memo may retain
+// the layout when its explicit value covers the layout's data. For scrolling or
+// virtualization wrap it in Scroll, List or
 // Tree rather than implementing them in the layout.
 //
 //	type masonry struct {
@@ -36,7 +37,7 @@ package base
 //	func (m *masonry) MeasureHeight(ctx *ui.LayoutContext) float32 { ... }
 //	func (m *masonry) PlaceHeight(ctx *ui.LayoutContext, bounds ui.Rect) { ... }
 //
-//	ui.CustomLayout(c, &m.masonry).FillWidth().Children(func() { ... })
+//	ui.CustomLayout(&m.masonry).FillWidth().Children(func() { ... })
 type Layout interface {
 	MeasureWidth(ctx *LayoutContext) float32
 	PlaceWidth(ctx *LayoutContext, bounds Rect)

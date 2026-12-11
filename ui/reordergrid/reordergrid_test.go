@@ -57,8 +57,8 @@ func (m *model) wire() {
 	}
 }
 
-func (m *model) viewPage(c ui.C) {
-	reordergrid.View(c, "Hosts", &m.view).Size(600, 220)
+func (m *model) viewPage() {
+	reordergrid.View("Hosts", &m.view).Size(600, 220)
 }
 
 func (m *model) open(t testing.TB) {
@@ -69,7 +69,7 @@ func (m *model) open(t testing.TB) {
 	draw(m.page, m.canvas, m.viewPage)
 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 640, Height: 260}, view)
@@ -184,7 +184,7 @@ func TestZeroItemIdentityIsOmitted(t *testing.T) {
 		layout.Item(gfx.ID{}, "Missing", 0, 0, card, card, false)
 		layout.Item(gfx.Item(9), "Present", 0, 1, layout.ItemBounds(1, 1, 0, 40), card, false)
 	}
-	viewPage := func(c ui.C) { reordergrid.View(c, "Hosts", &view).Size(300, 120) }
+	viewPage := func() { reordergrid.View("Hosts", &view).Size(300, 120) }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: viewPage, Theme: &theme})
 	canvas := new(gfx.Canvas)

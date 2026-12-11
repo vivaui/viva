@@ -68,7 +68,7 @@ func (f *Frame) AlertDialog(spec AlertDialogSpec) Box {
 // keys, pointer and shortcuts while it is open, gives the keyboard to the cancel
 // action as it opens and back to where it was as it closes.
 //
-//	if ui.AlertDialog(c, &m.confirmDelete, ui.AlertDialogSpec{
+//	if ui.AlertDialog(&m.confirmDelete, ui.AlertDialogSpec{
 //		Title: "Delete host?", Description: "This cannot be undone.",
 //		ActionLabel: "Delete", CancelLabel: "Cancel", ActionVariant: ui.ButtonDestructive,
 //	}) {
@@ -77,18 +77,27 @@ func (f *Frame) AlertDialog(spec AlertDialogSpec) Box {
 //
 // Scope, ActionID and CancelID are named from open when the spec leaves them
 // zero; a page that addresses the actions itself (a test, a shortcut) names them.
-func AlertDialog(c C, open *bool, spec AlertDialogSpec) bool {
+func AlertDialog(open *bool, spec AlertDialogSpec) bool {
+	c := current()
+
 	if c == nil || c.page == nil || c.f == nil {
 		panic("ui: AlertDialog is for a page")
 	}
 	p := c.page
-	p.ForbidInMemo("AlertDialog")
+	return p.declareAlert(open, spec)
+}
+
+func (p *Page) alertBox(open *bool, spec AlertDialogSpec, scope gfx.Scope) bool {
+	c := current()
+
 	if !*open {
 		return false
 	}
 	p.overlay = true
 	if spec.Scope.IsZero() || spec.ActionID.IsZero() || spec.CancelID.IsZero() {
-		scope := p.BoundScope(pkAlertDialog, unsafe.Pointer(open))
+		if scope == 0 {
+			scope = p.BoundScope(pkAlertDialog, unsafe.Pointer(open))
+		}
 		if spec.Scope.IsZero() {
 			spec.Scope = scope.At(0)
 		}

@@ -19,7 +19,7 @@ import (
 )
 
 // viva form writes, for each struct of a package whose fields are tagged form, a
-// method Form(c ui.C) ui.Box declaring a control for each tagged field. It reads
+// method Form() ui.Box declaring a control for each tagged field. It reads
 // the package's source as syntax only: what control a field gets follows from how its
 // type is written, so it needs no build and works on a package that does not compile
 // yet. The generated code is ordinary page code, with no reflection at run time.
@@ -314,28 +314,28 @@ func isIdent(expression ast.Expr, name string) bool {
 }
 
 func writeForm(out *bytes.Buffer, s formStruct) {
-	fmt.Fprintf(out, "\n// Form declares a control for each field of v tagged form, in a column.\nfunc (v *%s) Form(c ui.C) ui.Box {\n\treturn ui.Column(c).Gap(12).Children(func() {\n", s.name)
+	fmt.Fprintf(out, "\n// Form declares a control for each field of v tagged form, in a column.\nfunc (v *%s) Form() ui.Box {\n\treturn ui.Column().Gap(12).Children(func() {\n", s.name)
 	for _, control := range s.controls {
 		label := strconv.Quote(control.label)
 		value := "&v." + control.field
 		switch control.kind {
 		case "switch":
-			fmt.Fprintf(out, "\t\tui.Switch(c, %s, %s)\n", value, label)
+			fmt.Fprintf(out, "\t\tui.Switch(%s, %s)\n", value, label)
 		case "checkbox":
-			fmt.Fprintf(out, "\t\tui.Checkbox(c, %s, %s)\n", value, label)
+			fmt.Fprintf(out, "\t\tui.Checkbox(%s, %s)\n", value, label)
 		case "textfield":
-			fmt.Fprintf(out, "\t\tui.TextField(c, %s, %s, %s)\n", value, label, strconv.Quote(control.placeholder))
+			fmt.Fprintf(out, "\t\tui.TextField(%s, %s, %s)\n", value, label, strconv.Quote(control.placeholder))
 		default:
 			call := ""
 			switch control.kind {
 			case "slider":
-				call = fmt.Sprintf("ui.Slider(c, %s)", value)
+				call = fmt.Sprintf("ui.Slider(%s)", value)
 			case "choice":
-				call = fmt.Sprintf("ui.Choice(c, %s, %s, %s)", value, control.choices, control.names)
+				call = fmt.Sprintf("ui.Choice(%s, %s, %s)", value, control.choices, control.names)
 			case "select":
-				call = fmt.Sprintf("ui.Select(c, %s, %s, %s)", value, control.choices, control.names)
+				call = fmt.Sprintf("ui.Select(%s, %s, %s)", value, control.choices, control.names)
 			}
-			fmt.Fprintf(out, "\t\tui.Column(c).Gap(6).Children(func() {\n\t\t\tui.Text(c, %s).Muted()\n\t\t\t%s\n\t\t})\n", label, call)
+			fmt.Fprintf(out, "\t\tui.Column().Gap(6).Children(func() {\n\t\t\tui.Text(%s).Muted()\n\t\t\t%s\n\t\t})\n", label, call)
 		}
 	}
 	out.WriteString("\t})\n}\n")

@@ -7,17 +7,17 @@ group: concepts
 
 ## 状态归你
 
-Viva 应用把自己的状态放在普通的 Go 值里。页面函数 `func (m *model) page(c ui.C)` 读取状态并声明界面；Viva 把每次声明与一个保留式场景对齐。什么都没变时，重绘不做布局、不重建场景、不向 GPU 提交任何东西；只有一个节点变化时，只上传一小段实例数据。
+Viva 应用把自己的状态放在普通的 Go 值里。页面函数 `func (m *model) page()` 读取状态并声明界面；Viva 把每次声明与一个保留式场景对齐。什么都没变时，重绘不做布局、不重建场景、不向 GPU 提交任何东西；只有一个节点变化时，只上传一小段实例数据。
 
 组件遵循同样的规则。`ui.Button`、`ui.Modal` 等都不拥有数值、勾选状态或打开状态。你把当前值传进去，再处理那次应该改变它的点击。
 
 ## 命中区域与标识
 
-页面按元素在兄弟中的位置命名，行用 `c.Key` 或 `c.KeyInt` 命名，所以项目增删和移动时焦点、悬停和按下状态跟着行走。自己的控件用 `ui.ID(c)`。在声明处读取状态：`Box.State().Focused`、`Hovered`、`Pressed` 和 `Clicked()`。页面不把控件命名在 `gfx.Tree` 里。
+页面按元素在兄弟中的位置命名，行用 `ui.Key` 或 `ui.KeyInt` 命名，所以项目增删和移动时焦点、悬停和按下状态跟着行走。自己的控件用 `ui.ID()`。在声明处读取状态：`Box.State().Focused`、`Hovered`、`Pressed` 和 `Clicked()`。页面不把控件命名在 `gfx.Tree` 里。
 
 ## 事件
 
-按钮在声明处处理：`ui.Button(c, "Save").Clicked()` 只在递送这次点击的那一遍里为真，也只有在这一遍里绘制才可以修改状态。会改变正在声明的列表的处理函数放进 `c.After(func() { ... })`：它在绘制之后运行，可以阻塞或打开原生对话框，随后重绘。页面通过 `Configure` 自己接好窗口的指针、按键、滚轮和文本输入；自己的控件由 `ui.Control` 的 `ui.Handlers` 接收事件。页面没有建模的输入仍可用 `app.Config` 的有类型回调，每个都返回 `gfx.EventResult`：
+按钮在声明处处理：`ui.Button("Save").Clicked()` 只在递送这次点击的那一遍里为真，也只有在这一遍里绘制才可以修改状态。会改变正在声明的列表的处理函数放进 `ui.After(func() { ... })`：它在绘制之后运行，可以阻塞或打开原生对话框，随后重绘。页面通过 `Configure` 自己接好窗口的指针、按键、滚轮和文本输入；自己的控件由 `ui.Control` 的 `ui.Handlers` 接收事件。页面没有建模的输入仍可用 `app.Config` 的有类型回调，每个都返回 `gfx.EventResult`：
 
 | 回调 | 收到什么 |
 | --- | --- |
@@ -42,15 +42,14 @@ config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
 
 ## 后台任务
 
-有三种方式把工作交回窗口线程，按工作归属来选：
+有两种方式把工作交回窗口线程，按工作归属来选：
 
 | 工作 | 使用 |
 | --- | --- |
 | 属于某个页面，键变化或页面不再声明时应当停止 | `ui.Effect` |
-| 是后台 goroutine 完成后必须在窗口线程上执行的函数（应用的事件循环，任意窗口） | `Application.Post` |
-| 只归你自己所有，没有页面键：goroutine 把结果交给一个窗口 | `Invalidator.Post` |
+| 是后台 goroutine 完成后必须在窗口线程上执行的函数 | `Delivery.Post`；可被更新快照覆盖的结果用 `Delivery.PostLatest` |
 
-其他 goroutine 从不直接操作窗口。goroutine 把结果包成函数交给 `Invalidator.Post`；窗口线程先运行它，再运行 `OnWake`，然后重绘，所以页面读到的始终是窗口线程写下的状态。窗口关闭后，或已有 256 个更新在排队时，`Post` 会拒绝新的更新。
+其他 goroutine 从不直接操作窗口。goroutine 把结果包成函数交给 `Delivery`：多窗口应用用 `Application.Delivery`，单窗口应用用 `Config.Delivery`。窗口线程先运行它，再运行 `OnWake`，然后重绘，所以页面读到的始终是窗口线程写下的状态。`Post` 按投递顺序运行更新，并返回是否被接受：应用结束后，或已有 10000 个更新在排队时，它会拒绝新的更新。`PostLatest` 只保留应用用 `NewLatest` 注册的位置上最新的快照，队列满时也不会失败。
 
 这个所有权也覆盖模型和文本编辑器，不只是原生窗口方法。必须在启动 worker **之前**，在窗口线程上调用 `ui.Field.Text()` 或 `text.Editor.String()`，再把返回的不可变字符串传给 worker。getter 不一定是纯读：这些方法会填充缓存，字段还可能在首次使用时初始化编辑器。只有 worker 使用的锁无法与原生编辑、绘制同步。结果在窗口线程上应用；页面作用域的任务可以把快照作为 keyed effect 的 key，见[文本输入与表单](text-input)。
 
@@ -65,6 +64,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // slowWork stands in for anything that takes a while: a request, a disk scan.
@@ -74,42 +74,44 @@ var slowWork = func() string {
 }
 
 type model struct {
-	status      string // read by the page, written only on the window thread
-	invalidator *app.Invalidator
+	status   string // read by the page, written only on the window thread
+	delivery *app.Delivery
 }
 
-func (m *model) page(c ui.C) {
-	ui.Row(c).Fill().Pad(24).Gap(12).Items(ui.Start).Children(func() {
-		if ui.Button(c, "Refresh").Clicked() {
+func (m *model) page() {
+	ui.Row().Fill().Pad(24).Gap(12).Items(ui.Start).Children(func() {
+		if ui.Button("Refresh").Clicked() {
 			m.status = "working"
 			go func() {
 				result := slowWork()
-				// Post runs the update on the window thread, then repaints: the
-				// goroutine never touches what the page reads.
-				m.invalidator.Post(func() { m.status = result })
+				// Post runs the update on the window thread: the goroutine
+				// never touches what the page reads.
+				if !m.delivery.Post(func() { m.status = result }) {
+					log.Print("the window is closing")
+				}
 			}()
 		}
-		ui.Text(c, m.status)
+		ui.Text(m.status)
 	})
 }
 
-func newConfig(m *model, invalidator *app.Invalidator) app.Config {
+func newConfig(m *model, delivery *app.Delivery) app.Config {
 	theme := gfx.LightTheme()
-	m.invalidator = invalidator
+	m.delivery = delivery
 	page := ui.NewPage(ui.PageConfig{View: m.page, Theme: &theme})
-	return ui.Configure(page, app.Config{Title: "Background", Width: 480, Height: 240, Invalidator: invalidator})
+	return desktop.Configure(page, app.Config{Title: "Background", Width: 480, Height: 240, Delivery: delivery})
 }
 
 func main() {
-	var invalidator app.Invalidator
+	var delivery app.Delivery
 	var canvas gfx.Canvas
-	if err := app.RunCanvas(newConfig(&model{status: "idle"}, &invalidator), &canvas); err != nil {
+	if err := app.RunCanvas(newConfig(&model{status: "idle"}, &delivery), &canvas); err != nil {
 		log.Fatal(err)
 	}
 }
 ```
 
-`Invalidator` 不拥有 goroutine、定时器或 channel。从不调用它的应用不为它付出任何代价。`OnWake` 在每次唤醒时都会运行，包括过渡动画的每一帧，所以它适合窗口线程自己推进的状态（例如状态栏图标）；用 `Post` 交来的结果只会应用一次。
+`Delivery` 和 `Invalidator` 不拥有 goroutine、定时器或 channel。从不使用它们的应用不为它们付出任何代价。`OnWake` 在每次唤醒时都会运行，包括过渡动画的每一帧，所以它适合窗口线程自己推进的状态（例如状态栏图标）；用 `Post` 交来的结果只会应用一次。
 
 ### 页面作用域的 effect
 
@@ -120,8 +122,8 @@ var load = ui.NewEffect[dirListing, string](func(ctx context.Context) (dirListin
 	return readDir(ctx) // 不碰 C、Box、Frame：它在绘制之外运行
 })
 
-func (m *model) page(c ui.C) {
-	ui.Effect(c, m.load, m.dir) // key：目录变了就取消旧 run
+func (m *model) page() {
+	ui.Effect(m.load, m.dir) // key：目录变了就取消旧 run
 	if listing, err, ok := m.load.Take(); ok {
 		m.apply(listing, err)
 	}
@@ -133,7 +135,7 @@ key 命名一次 run。同一个 key 不会再次启动；key 改变会取消旧
 
 run 函数收到的 context 是取消信号，它必须在该 context 结束时返回；框架不杀 goroutine、不轮询。key 改变时新 run 默认立刻启动，所以返回得慢的旧 run 可能与它重叠；在 state 上调用 `.Sequential()` 会等上一个 run 返回后再启动下一个，等待期间声明的 key 只有最新的那个会运行。只把页面绘制到自己 canvas 里的应用，把该窗口的 invalidator 交给 `PageConfig.Invalidator`，并在页面消失时调用 `Page.Close`；没有给 invalidator 的页面保留结果到下一次绘制，但无法主动唤醒窗口。
 
-没有页面 key 可取消的长时间 watcher 把结果交给 `Invalidator.Post`。
+没有页面 key 可取消的长时间 watcher 把结果交给 `Delivery.Post`。
 
 ## 文本输入
 

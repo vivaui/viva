@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/textview"
 )
 
@@ -31,7 +32,7 @@ func openOutput(t *testing.T, lines ...string) *output {
 	t.Helper()
 	o := &output{t: t, lines: textview.Strings(lines), trail: -1}
 	page := ui.NewPage(ui.PageConfig{View: o.declare})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 640, Height: 320}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 640, Height: 320}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +42,7 @@ func openOutput(t *testing.T, lines ...string) *output {
 	return o
 }
 
-func (o *output) declare(c ui.C) {
+func (o *output) declare() {
 	spec := textview.Spec{
 		Label:        "Output",
 		Source:       o.lines,
@@ -71,7 +72,7 @@ func (o *output) declare(c ui.C) {
 	if o.hook {
 		spec.Copy = func(text string) { o.copied = append(o.copied, text) }
 	}
-	o.view.Declare(c, spec).Fill()
+	o.view.Declare(spec).Fill()
 }
 
 // at is the window point of byte b of line n.
@@ -315,17 +316,17 @@ func TestCopyGoesThroughTheSpecHook(t *testing.T) {
 func TestSiblingViewsKeepTheirInputSeparate(t *testing.T) {
 	var views [2]textview.View
 	lines := [2]string{"first output", "second output"}
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Fill().Children(func() {
 			for i := range views {
-				views[i].Declare(c, textview.Spec{
+				views[i].Declare(textview.Spec{
 					Label: lines[i], Source: textview.Strings{lines[i]},
 					Font: gfx.TextStyle{Size: 13}, LineHeight: 18,
 				})
 			}
 		})
 	}})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 640, Height: 320}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 640, Height: 320}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,10 +375,10 @@ func TestSiblingViewsKeepTheirInputSeparate(t *testing.T) {
 func TestClosedMenusLeaveTheNextSiblingsIdentityAlone(t *testing.T) {
 	var views [2]textview.View
 	pressed := -1
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Fill().Children(func() {
 			for i := range views {
-				views[i].Declare(c, textview.Spec{
+				views[i].Declare(textview.Spec{
 					Label: "Output", Source: textview.Strings{"first", "second"}, Scroll: true,
 					Font: gfx.TextStyle{Size: 13}, LineHeight: 18,
 					Menu: func(menu *ui.MenuItems) {
@@ -387,10 +388,10 @@ func TestClosedMenusLeaveTheNextSiblingsIdentityAlone(t *testing.T) {
 					},
 				}).Height(80)
 			}
-			ui.Button(c, "After the views")
+			ui.Button("After the views")
 		})
 	}})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 640, Height: 320}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 640, Height: 320}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

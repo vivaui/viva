@@ -1,24 +1,25 @@
 package base
 
 // One way to declare a window: an application's page and a component are both
-// functions of a C, and every element is a function that takes it first, so a
-// component of an application's own reads like the ones Viva ships.
+// plain functions, so a component of an application's own reads like the ones
+// Viva ships.
 //
-//	func (m *model) page(c ui.C) {
-//		ui.Column(c).Fill().Pad(24).Gap(12).Children(func() {
-//			ui.TextField(c, &m.name, "Name", "")
-//			ui.Switch(c, &m.sync, "Sync")
+//	func (m *model) page() {
+//		ui.Column().Fill().Pad(24).Gap(12).Children(func() {
+//			ui.TextField(&m.name, "Name", "")
+//			ui.Switch(&m.sync, "Sync")
 //			for i := range m.hosts {
 //				h := &m.hosts[i]
-//				ui.Row(c.KeyInt(h.ID)).Children(func() {
-//					ui.Checkbox(c, &h.Done, h.Name)
-//					if ui.Button(c, "Delete").Clicked() { c.After(func() { m.remove(h.ID) }) }
+//				ui.KeyInt(h.ID)
+//				ui.Row().Children(func() {
+//					ui.Checkbox(&h.Done, h.Name)
+//					if ui.Button("Delete").Clicked() { ui.After(func() { m.remove(h.ID) }) }
 //				})
 //			}
 //		})
 //	}
 //
-//	ui.Run(app.Config{Title: "Hosts", Width: 480, Height: 360}, ui.PageConfig{View: m.page})
+//	desktop.Run(app.Config{Title: "Hosts", Width: 480, Height: 360}, ui.PageConfig{View: m.page})
 //
 // Identity has one rule a user needs: an element is named by its place among the
 // elements of its kind in its parent, and a Key names a row, so that the row and
@@ -30,7 +31,7 @@ package base
 //
 // The engine underneath is not part of the application model: a page does not
 // expose it, and the frame and view types are unexported. A component is a
-// function of C; a preview draws a Page.
+// function; a preview draws a Page.
 
 import (
 	"context"
@@ -42,20 +43,144 @@ import (
 	"github.com/vivaui/viva/window"
 )
 
-// C is what a view declares with: the page being declared and where in it. Every
-// element function takes it first, so a component of an application's own is a
-// function of the same shape as the ones Viva ships.
-type C = *Ctx
+// The contexts in effect on this thread: of the page that is declaring, and of
+// the page that is declaring or painting. They are set for those phases only
+// (see paintOnce), and are the one state outside a page the engine keeps: what
+// a declaration names its elements in once no context is passed to it.
+var declaringCtx, paintingCtx *declCtx
 
-// Ctx is the declaration context of a Page. Use it through C. It is valid only
-// while the page declares; a *Page lives across paints, a C and the Boxes of one
-// paint do not.
-type Ctx struct {
+// current returns the declaration context of the page being declared on this
+// thread. An element declared outside a page's declaration has no context to
+// belong to, and panics here, where it is made.
+func current() *declCtx {
+	if c := declaringCtx; c != nil {
+		return c
+	}
+	panic("ui: an element was declared outside a page's declaration: " +
+		"elements exist only while the page's view declares them, not in a Draw callback or after End")
+}
+
+// pageCtx returns the context of the page being declared or painted on this
+// thread: what a read of the page's theme, bounds or canvas needs. It panics
+// outside both.
+func pageCtx() *declCtx {
+	c := declaringCtx
+	if c == nil {
+		c = paintingCtx
+	}
+	if c == nil {
+		panic("ui: the page's theme, bounds and canvas were read outside its declaration or paint")
+	}
+	return c
+}
+
+// Key names the next element by key: a row of a list, so it and what is in it
+// keep their names, focus and state as rows come, go and move. Keys are unique
+// among their siblings in a paint.
+//
+//	ui.Key(host.ID)
+//	ui.Row().Children(...)
+//
+// routeScopes is what a route declared now belongs to: the scopes being
+// declared, or the page's root scope when none is. The root is a scope too: it
+// keeps its routes and the checks that tell they changed, as a Memo does.
+func (p *Page) routeScopes() []*memoEntry {
+	if len(p.recording) != 0 {
+		return p.recording
+	}
+	if p.rootRecording == nil {
+		p.rootRecording = []*memoEntry{&p.rootScope}
+	}
+	return p.rootRecording
+}
+
+// beginRootPaint clears what a scope's paint hook clears before it paints, for
+// the root scope: the lists its painters fill.
+func (p *Page) beginRootPaint() {
+	root := &p.rootScope
+	if scope := root.scrollScope(); scope != nil {
+		clear(scope.routes)
+		scope.routes = scope.routes[:0]
+	}
+	if scope := root.dragScope(); scope != nil {
+		clear(scope.painted)
+		scope.painted = scope.painted[:0]
+	}
+	if scope := root.tableScope(); scope != nil {
+		clear(scope.routes)
+		scope.routes = scope.routes[:0]
+		scope.next = 0
+	}
+}
+
+// rootKeepsState records that the page's root itself declares something that
+// keeps state. A paint that replays the page runs none of the checks that tell
+// such state changed, so a page whose root keeps state is declared every paint.
+func (p *Page) rootKeepsState() {
+	if len(p.recording) == 0 {
+		p.rootStateful = true
+	}
+}
+
+func Key(key string) { current().key(key) }
+
+// KeyInt is Key for a number, a record's ID.
+func KeyInt(key int) { current().keyInt(key) }
+
+// Part names the next element by a word of the program: the parts of a component
+// (its trigger, its list), which a test can address by that word.
+//
+// Key, KeyInt and Part name a container or a control. Text, Textf, Paragraph,
+// Wrap, Icon, Image, Spacer, Divider and Spinner have no identity and take no
+// name: a dev build stops on one given a name, a release build drops it, and
+// viva vet reports it (named-leaf). Name the row around them instead.
+func Part(Name string) { current().part(Name) }
+
+// After runs fn after the paint that delivers a click or a pointer event (a drop),
+// outside any paint, then repaints: for a handler that changes the list being
+// declared.
+func After(fn func()) {
+	c := pageCtx()
+	page := c.page
+	c.after(func() {
+		page.rootScope.dirty = true
+		fn()
+	})
+}
+
+// PageTheme is the page's theme. Read it; do not keep it.
+func PageTheme() *Theme { return &pageCtx().f.Palette }
+
+// PageBounds is the rectangle the page is laid out in, as the window gave it.
+func PageBounds() Rect { return pageCtx().f.Bounds() }
+
+// TitlebarInsets is how much of the titlebar strip the window buttons cover, at
+// its leading and trailing ends: zero for a system titlebar and in full screen.
+// A page that draws a WindowCustomTitlebar keeps its strip's content clear of it.
+func TitlebarInsets() (leading, trailing float32) { return pageCtx().f.Surface.TitlebarInsets() }
+
+// Canvas is the page's canvas, for measuring text or components before declaring
+// them and for reading pointer/focus state. Declare elements and paint through
+// Draw; do not paint from here.
+func Canvas() *gfx.Canvas { return pageCtx().f.Canvas() }
+
+// CurrentPage is the page being declared or painted on this thread.
+func CurrentPage() *Page { return pageCtx().page }
+
+// CurrentFrame is the frame of the page being declared or painted on this
+// thread, for the layer above the engine.
+func CurrentFrame() *Frame { return pageCtx().f }
+
+// declCtx is the declaration context of a Page: what current() returns while the
+// page declares. It is valid only then; a *Page lives across paints, and the Boxes
+// of one paint do not.
+type declCtx struct {
 	page *Page
 	f    *Frame
 	// next names the next element instead of its place: a Key, an index or a part.
-	Next    protoName
-	nextSet bool
+	Next       protoName
+	nextSet    bool
+	freshMemos bool // a failed ancestor cache must declare its whole subtree on retry
 	// nextAt is how many elements the frame held when Next was set: the element
 	// added at that index is the one Next names, and one added after it while
 	// Next is still unused means the named element had no identity to take it.
@@ -73,14 +198,14 @@ type protoName struct {
 // Key names the next element by key: a row of a list, so it and what is in it keep
 // their names, focus and state as rows come, go and move. Keys are unique among
 // their siblings in a paint.
-func (c *Ctx) Key(key string) C {
+func (c *declCtx) key(key string) *declCtx {
 	c.Next, c.nextSet = protoName{key: keyKey{Text: key, isText: true}, kindOf: 1}, true
 	c.nextAt = int32(len(c.f.Nodes))
 	return c
 }
 
 // KeyInt is Key for a number, a record's ID.
-func (c *Ctx) KeyInt(key int) C {
+func (c *declCtx) keyInt(key int) *declCtx {
 	c.Next, c.nextSet = protoName{key: keyKey{number: key}, kindOf: 1}, true
 	c.nextAt = int32(len(c.f.Nodes))
 	return c
@@ -93,7 +218,7 @@ func (c *Ctx) KeyInt(key int) C {
 // Wrap, Icon, Image, Spacer, Divider and Spinner have no identity and take no
 // name: a dev build stops on one given a name, a release build drops it, and
 // viva vet reports it (named-leaf). Name the row around them instead.
-func (c *Ctx) Part(Name string) C {
+func (c *declCtx) part(Name string) *declCtx {
 	checkName("Part", Name)
 	c.Next, c.nextSet = protoName{part: Name, kindOf: 2}, true
 	c.nextAt = int32(len(c.f.Nodes))
@@ -103,7 +228,7 @@ func (c *Ctx) Part(Name string) C {
 // After runs fn after the paint that delivers a click or a pointer event (a drop),
 // outside any paint, then repaints: for a handler that changes the list being
 // declared.
-func (c *Ctx) After(fn func()) {
+func (c *declCtx) after(fn func()) {
 	if c.f.Surface != nil {
 		c.f.Surface.AfterPaint(fn)
 	}
@@ -112,34 +237,34 @@ func (c *Ctx) After(fn func()) {
 // ID is the identity of a control of the application's own declared next (one
 // made with the frame, or a recipe taking an ID): named by its number among such
 // controls in the container being filled, or by the Key or Part set before it.
-func ID(c C) gfx.ID { return c.page.ControlID(pkCustom) }
-
-// Application is the application whose window the page was opened in by
-// OpenWindow, so a handler can open more windows: a *app.Application. It is nil
-// for a page run by Run or RunCanvas, or drawn into a window of someone else's,
-// which have no Application.
-func (c *Ctx) Application() any { return c.page.application }
+func ID() gfx.ID {
+	c := current()
+	return c.page.ControlID(pkCustom)
+}
 
 // Theme is the page's theme. Read it; do not keep it.
-func (c *Ctx) Theme() *Theme { return &c.f.Palette }
+func (c *declCtx) theme() *Theme { return &c.f.Palette }
 
 // Bounds is the rectangle the page is laid out in, as the window gave it.
-func (c *Ctx) Bounds() Rect { return c.f.Bounds() }
+func (c *declCtx) bounds() Rect { return c.f.Bounds() }
 
 // TitlebarInsets is how much of the titlebar strip the window buttons cover, at
 // its leading and trailing ends: zero for a system titlebar and in full screen.
 // A page that draws a WindowCustomTitlebar keeps its strip's content clear of it.
-func (c *Ctx) TitlebarInsets() (leading, trailing float32) { return c.f.Surface.TitlebarInsets() }
+func (c *declCtx) titlebarInsets() (leading, trailing float32) { return c.f.Surface.TitlebarInsets() }
 
 // Canvas is the page's canvas, for measuring text or components before declaring
-// them and for reading pointer/focus state. Declare elements through C and paint
+// them and for reading pointer/focus state. Declare elements and paint
 // through Draw; do not paint from here.
-func (c *Ctx) Canvas() *gfx.Canvas { return c.f.Canvas() }
+func (c *declCtx) canvas() *gfx.Canvas { return c.f.Canvas() }
 
 // PopupLayer raises the popups the page declares (menus, combobox lists,
 // dialogs) to layer, as frame.PopupLayer does for a frame's popups: a widget's
 // popup uses the higher of its own layer plus two and this one.
-func PopupLayer(c C, layer uint16) { c.f.PopupLayer(layer) }
+func PopupLayer(layer uint16) {
+	c := current()
+	c.f.PopupLayer(layer)
+}
 
 // element kinds, numbered apart in each parent.
 const (
@@ -174,6 +299,7 @@ const (
 	pkProgress
 	pkAlertDialog
 	pkTextSelection
+	pkEach
 	pkKinds
 )
 
@@ -191,18 +317,22 @@ type protoScope struct {
 
 // nameUse is what a page knows of a name it gave a bound value: the paint it was
 // last handed out in, and, for a place's name, when the value holding it was born.
-type nameUse struct{ seen, born uint32 }
+type nameUse struct {
+	seen, born uint32
+	owner      *identityOwner
+}
 
 type protoBound struct {
 	ID          gfx.ID
 	born, epoch uint32
 	positional  bool
+	owner       *identityOwner
 }
 
 // PageConfig says how a Page paints.
 type PageConfig struct {
 	// View declares the page. It is what Paint draws.
-	View func(C)
+	View func()
 	// OnRetry runs when a paint is taken back and drawn again because a Memo
 	// could not reuse its previous paint or a container query changed.
 	OnRetry func()
@@ -271,14 +401,14 @@ type PageConfig struct {
 }
 
 // Page is a window's declaration: one tree for the whole window. A Page lives
-// across paints, as its C, Box and frame values do not.
+// across paints, as its Box and frame values do not.
 type Page struct {
 	config     PageConfig
 	checkMemos bool
 	tree       *gfx.Tree
 	root       gfx.Scope
 	View       View
-	ctx        Ctx
+	ctx        declCtx
 	Palette    Theme
 	themeSet   bool
 	themeEpoch uint32
@@ -291,60 +421,132 @@ type Page struct {
 	effectContext context.Context    // what their runs derive from; cancelled when the page closes
 	effectCancel  context.CancelFunc // cancels effectContext
 	invalidator   window.Invalidator // wakes the window when work finishes, when the page has one
-	application   any                // what OpenWindow opened the page's window in, else nil
+	clipboard     window.Clipboard   // the system's text clipboard, when the host offers it
+	threadOf      func() int64       // the host's ThreadID, which the window thread is checked by
+	drawing       int                // Draw is running: what reads a tracked value runs on the window thread
 
-	scopes      []*protoScope // by scope: Scopes are dense indexes into the Tree
-	Nodes       []protoNode   // each container of the frame, by node index
-	keys        map[keyKey]keyEntry
-	intKeys     map[intKey]keyEntry
-	Bound       map[boundKey]protoBound
-	names       map[gfx.ID]nameUse // the names bound values were given
-	fresh       slotPool
-	freshAt     gfx.Scope
-	kindName    [pkKinds]gfx.Name
-	keyName     gfx.Name
-	menuName    gfx.Name // the place of a ContextMenu inside its target (contextMenu)
-	held        [2]armedButton
-	States      map[protoStateKey]protoState
-	fields      []fieldEntry
-	focusFields map[any]any
-	focusPaint  []focusState
-	texts       map[gfx.ID]*boundText // the Fields of the TextFields bound to strings
-	controls    []controlEntry        // the Controls of the last paint, which take their input
-	shortcuts   []shortcutEntry       // the Shortcuts of the last paint
-	menus       []*MenuItems          // the open Menus of the last paint
-	rovers      []rover               // the Choices and Tabs of the last paint
-	sliders     []*SliderState        // the Sliders of the last paint
-	groups      []focusGroup          // the FocusGroups of the last paint
-	groupIDs    []gfx.ID              // their members, in order
-	groupStops  map[gfx.ID]groupStop  // the member each group has the Tab stop on
-	contexts    []contextTarget       // the ContextMenus of the last paint, which Shift+F10 opens
-	editMenus   []editMenuEntry       // the fields of the last paint that have the standard edit menu
-	editFocus   gfx.ID                // the field whose edit menu item was chosen, which takes the keyboard in the next paint
-	combos      []*ComboState         // the Comboboxes of the last paint
-	trees       []*TreeState          // the Trees of the last paint
-	drags       []*DragState          // the DragStates of the last paint
-	drag        *DragState            // the one following a press, if any
-	fileDrops   []*FileDropState      // the areas of the last paint that take files from the system
-	listStates  []*ListState          // the Lists of the last paint
-	splitters   []*SplitterState      // the Splitters of the last paint
-	tables      []tableRoute          // the Tables of the last paint, for the wheel and keys under the pointer
-	pointer     gfx.Point             // where the pointer was at the last pointer event
-	pointerIn   bool                  // a pointer event put it there, and no exit has taken it away
-	hoverArea   gfx.ID                // the scroll area or self-scrolling table the pointer is on
-	hoverText   gfx.HoverHint         // the hint under the pointer at the last paint or pointer event; changes wake a page even when text has no pointer target
-	pointerDown bool
-	selects     []*SelectState // the Selects of the last paint, which Wheel scrolls
-	labels      []string       // scratch for Choice's labels
-	memos       map[gfx.ID]*memoEntry
-	memoBoxes   []memoBox
-	memoChecks  []memoCheckOf
+	scopes              []*protoScope // by scope: Scopes are dense indexes into the Tree
+	Nodes               []protoNode   // each container of the frame, by node index
+	keys                map[keyKey]keyEntry
+	intKeys             map[intKey]keyEntry
+	Bound               map[boundKey]protoBound
+	names               map[gfx.ID]nameUse // the names bound values were given
+	fresh               slotPool
+	freshAt             gfx.Scope
+	kindName            [pkKinds]gfx.Name
+	keyName             gfx.Name
+	menuName            gfx.Name // the place of a ContextMenu inside its target (contextMenu)
+	held                [2]armedButton
+	States              map[protoStateKey]protoState
+	identities          identityOwner
+	identityDirty       []*identityOwner
+	identityExpiry      [3][]identityExpiry
+	identityWork        identityWork
+	memoRoots           memoList
+	detachedRoots       int
+	modalRoutes         map[gfx.Scope]*modalRoute
+	modalPeak           int
+	drawerRoutes        map[gfx.Scope]*drawerRoute
+	drawerPeak          int
+	alertRoutes         map[gfx.Scope]*alertRoute
+	alertPeak           int
+	dialogRoutes        map[gfx.ID]*dialogRoute
+	dialogPeak          int
+	dialogPending       []*dialogRoute
+	menuDeclarations    map[gfx.Scope]*menuDeclaration
+	menuDeclarationPeak int
+	layoutAnchors       []*layoutAnchor
+	anchorNames         map[gfx.ID]*layoutAnchor
+	anchorNamePeak      int
+	popupAnchors        map[int32]*layoutAnchor
+	popupAnchorPeak     int
+	popoverRoutes       map[gfx.Scope]*popoverRoute
+	popoverPeak         int
+	toastRoutes         map[gfx.Scope]*toastRoute
+	toastPeak           int
+	pickers             []*pickerRoute // the ColorPickers of the last paint
+	replayRetention     *gfx.PreviousRetention
+	fields              []*fieldEntry
+	fieldRoutes         map[gfx.ID]*fieldEntry
+	fieldPeak           int
+	focusFields         map[any]any
+	focusPeak           int
+	focusPaint          []focusState
+	texts               map[gfx.ID]*boundText // the Fields of the TextFields bound to strings
+	textPeak            int
+	controls            map[gfx.ID]controlEntry // the Controls owned by declaration scopes
+	controlPeak         int
+	shortcuts           *shortcutRegistry // the Shortcuts owned by declaration scopes
+	menus               []*MenuItems      // the open Menus of the last paint
+	rovers              []*rover          // the Choices and Tabs of the last paint
+	rovingRoutes        map[gfx.Scope]*rover
+	rovingPeak          int
+	sliders             []*SliderState        // the Sliders of the last paint
+	groups              []focusGroup          // the FocusGroups of the last paint
+	groupIDs            []gfx.ID              // their members, in order
+	groupStops          map[gfx.ID]*groupStop // scope-owned group routes and their last Tab stop
+	groupPeak           int
+	dragRoutes          map[dragRouteKey]*dragRoute
+	dragPeak            int
+	contexts            []contextTarget  // the ContextMenus of the last paint, which Shift+F10 opens
+	editFocus           gfx.ID           // the field whose edit menu item was chosen, which takes the keyboard in the next paint
+	combos              []*ComboState    // the Comboboxes of the last paint
+	trees               []*TreeState     // the Trees of the last paint
+	drags               []*DragState     // the DragStates of the last paint
+	drag                *DragState       // the one following a press, if any
+	fileDrops           []*FileDropState // the areas of the last paint that take files from the system
+	listStates          []*ListState     // the Lists of the last paint
+	splitters           []*SplitterState // the Splitters of the last paint
+	tables              []tableRoute     // the Tables of the last paint, for the wheel and keys under the pointer
+	pointer             gfx.Point        // where the pointer was at the last pointer event
+	pointerIn           bool             // a pointer event put it there, and no exit has taken it away
+	hoverArea           gfx.ID           // the scroll area or self-scrolling table the pointer is on
+	hoverText           gfx.HoverHint    // the hint under the pointer at the last paint or pointer event; changes wake a page even when text has no pointer target
+	pointerDown         bool
+	selects             []*SelectState // the Selects of the last paint, which Wheel scrolls
+	labels              []string       // scratch for Choice's labels
+	memos               map[gfx.ID]*memoEntry
+	memoBoxes           []memoBox
+	copied              []*memoEntry // the parts the last paint copied, in paint order
+	// declareShown says the pointer came over a part the last declaration
+	// copied: this one declares the parts near the view that take the pointer.
+	declareShown  bool
+	memoChecks    []memoCheckOf
+	menuPaints    []*MenuItems               // the Menu popups this paint compares, in declaration order
+	menuRetained  bool                       // a Menu declared now is one a scope holds, with its own declaration root
+	openCombos    []*comboRoute              // the Comboboxes whose list was open when the page was last declared
+	menuCompare   bool                       // a Menu declared now is one MemoCheck compares with its last paint
+	checkFocus    map[*memoEntry]*checkFocus // MemoCheck only: the one-shot focus requests of each scope
+	rootSpan      gfx.Span                   // what the last declaration painted, all of it
+	quiet         bool                       // the last declaration may be replayed as it is
+	tracked       bool                       // a scope of the page read a tracked value
+	rootStateful  bool                       // the root itself declares something that keeps state
+	rootRecording []*memoEntry               // the root scope alone, as the scopes a route belongs to
+	rootReplays   int                        // the paints that replayed the page, for tests
+	// rootScope is the page's view as a scope: what it reads outside any Memo.
+	// reader is the derived value being computed, suspended stops reads from
+	// being recorded, and declaring says a declaration is open. thread is the
+	// thread that paints the page, which is the only one tracked values are
+	// read and written on.
+	rootScope     memoEntry
+	reader        varReader
+	suspended     int
+	declaring     bool
+	closed        bool
+	closers       []func() // what OnClose asked to run when the page closes
+	thread        int64
+	staleDeriveds []*derivedCore
 	// kept is what the last declaration leaves for the paints that do not
 	// declare, and inputs counts the events the page's handlers took (reuse.go).
-	kept      keptDeclaration
-	inputs    uint64
-	recording []*memoEntry // the Memos being declared, outermost first
-	retry     bool         // a Memo's copy failed, or a container query was answered wrong: the paint is done again
+	kept         keptDeclaration
+	revealed     gfx.ID // the focus the last paint had: a new one is scrolled into view
+	peaks        shrinkPeaks
+	recent       shrinkPeaks // the peaks of the window of quiet paints under way
+	quietPaints  int         // the quiet paints of that window
+	inputs       uint64
+	recording    []*memoEntry // the Memos being declared, outermost first
+	paintingMemo *memoEntry   // the Memo whose Draw callbacks are running
+	retry        bool         // a Memo's copy failed, or a container query was answered wrong: the paint is done again
 	// containers are this paint's Containers, answers the container queries
 	// asked of them, and containerWidths the Containers' widths at the last
 	// layout, which the queries read (responsive.go).
@@ -429,6 +631,7 @@ type protoStateKey struct {
 type protoState struct {
 	Value any
 	epoch uint32
+	owner *identityOwner
 }
 
 // NewPage makes the Page a window keeps. Give its Config to the window, or call
@@ -470,7 +673,6 @@ func (p *Page) init(tree *gfx.Tree) {
 	p.names = map[gfx.ID]nameUse{}
 	p.memos = map[gfx.ID]*memoEntry{}
 	p.States = map[protoStateKey]protoState{}
-	p.texts = map[gfx.ID]*boundText{}
 	p.ctx.stateSeq = map[stateName]uint32{}
 	p.epoch = 1
 }
@@ -544,12 +746,9 @@ func (p *Page) RouteKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		return h.Key(event), true
 	}
 	if p.areaKey != nil {
-		for _, entry := range p.fields {
-			if entry.ID == event.Target {
-				if result := p.areaKey(entry.field, event); result.Handled {
-					return result, true
-				}
-				break
+		if entry := p.liveField(event.Target); entry != nil {
+			if result := p.areaKey(entry.field, event); result.Handled {
+				return result, true
 			}
 		}
 	}
@@ -569,11 +768,7 @@ func (p *Page) FieldKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		event.Key == gfx.KeySpace || event.Key.IsModifier() {
 		return gfx.EventResult{}, false
 	}
-	for i := range p.fields {
-		entry := &p.fields[i]
-		if entry.key == nil || entry.ID != event.Target {
-			continue
-		}
+	if entry := p.liveField(event.Target); entry != nil && entry.key != nil {
 		if result := entry.key(event); result.Handled {
 			return result, true
 		}
@@ -682,16 +877,12 @@ func (p *Page) routePointerShortcut(event gfx.PointerEvent) (gfx.EventResult, bo
 func (p *Page) hoverPlaceAt(x, y float32) gfx.ID {
 	best, bestArea := gfx.ID{}, float32(0)
 	if f := p.View.Frame; f != nil {
-		for i := range f.Nodes {
-			node := &f.Nodes[i]
-			if node.Ext == 0 {
+		for _, route := range f.scrollRoutes {
+			state := route.state
+			if state.ID.IsZero() || !pointInRect(x, y, route.visible) {
 				continue
 			}
-			state := f.Exts[node.Ext].scrollState
-			if state == nil || state.ID.IsZero() || !pointInRect(x, y, node.Rect) {
-				continue
-			}
-			if area := node.Rect.Width * node.Rect.Height; best.IsZero() || area < bestArea {
+			if area := route.bounds.Width * route.bounds.Height; best.IsZero() || area < bestArea {
 				best, bestArea = state.ID, area
 			}
 		}
@@ -776,12 +967,20 @@ type Host struct {
 	OnShortcut func(gfx.KeyEvent) gfx.EventResult
 	OnPointer  func(gfx.PointerEvent) gfx.EventResult
 	OnFileDrop func(gfx.FileDropEvent) gfx.EventResult
+	// Clipboard is the system's text clipboard, for the page's edit menus and
+	// selectable text; nil leaves the page without Cut, Copy and Paste.
+	Clipboard window.Clipboard
+	// ThreadID tells the calling thread: the page takes the one it is first
+	// drawn on for the window's, and a tracked value read or written on another
+	// panics there. Nil leaves tracked values unchecked.
+	ThreadID func() int64
 }
 
 // Attach wires the page into a host: the page adopts or keeps the tree, paints
 // the view, answers text input, and routes scroll, keys, shortcuts and pointers
 // before handing what is left to the host's own callbacks.
 func (p *Page) Attach(h *Host) {
+	p.clipboard, p.threadOf = h.Clipboard, h.ThreadID
 	h.Tree, h.Paint = p.tree, p.Paint
 	p.baseText, h.TextInput = h.TextInput, p.TextInput
 	p.baseKey, h.OnKey = h.OnKey, p.onKey
@@ -803,8 +1002,19 @@ func (p *Page) SetInvalidator(invalidator window.Invalidator) { p.invalidator = 
 // MarkThemeStale makes the next paint read the system's appearance again.
 func (p *Page) MarkThemeStale() { p.stale.Store(true) }
 
-// SetApplication records the application whose window the page was opened in.
-func (p *Page) SetApplication(application any) { p.application = application }
+// Clipboard is the system's text clipboard the page's host offers, or nil.
+func (p *Page) Clipboard() window.Clipboard { return p.clipboard }
+
+// OnClose runs fn once when the page closes: for what a host started for the
+// page (a watch of the system's appearance) and must stop with it, whether the
+// window closed or never opened.
+func (p *Page) OnClose(fn func()) {
+	if p.closed {
+		fn()
+		return
+	}
+	p.closers = append(p.closers, fn)
+}
 
 // Paint fills the window with the background and declares the view over it. It
 // is the Config's Paint.
@@ -821,15 +1031,15 @@ func (p *Page) Paint(Surface *gfx.Canvas, Size Size) {
 		background = *p.config.Background
 	}
 	Surface.Fill(bounds, background)
-	if p.paintKept(Surface, bounds) {
+	p.refreshDeriveds() // a derived value is current before the paint is judged
+	if !p.checkingMemos() && Surface.HoverOnly() && p.rootSkippable(Surface, bounds) &&
+		(p.rootSpan.Empty() || p.replayRoot(Surface)) { // a page that painted nothing has nothing to paint
+		return
+	}
+	if !p.checkingMemos() && p.paintKept(Surface, bounds) {
 		return
 	}
 	p.Draw(Surface, bounds, p.config.View)
-	if Surface != nil && Surface.Delivering() {
-		p.kept.ok = false
-		return
-	}
-	p.keep(Surface, bounds)
 }
 
 // Draw declares view in bounds of canvas. When a Memo's copy does not fit where
@@ -856,7 +1066,22 @@ func (p *Page) Paint(Surface *gfx.Canvas, Size Size) {
 // output is discarded, as the painter discards it, so the frame the user sees is
 // the one after the change. Canvas.DeliverPointer runs that same sequence for a
 // pointer pass.
-func (p *Page) Draw(Surface *gfx.Canvas, bounds Rect, View func(C)) {
+func (p *Page) Draw(Surface *gfx.Canvas, bounds Rect, View func()) {
+	if currentPage != nil && currentPage != p {
+		// A page drawn inside another page's paint (Slot.Draw) is hosted by it.
+		if p.clipboard == nil {
+			p.clipboard = currentPage.clipboard
+		}
+		if p.threadOf == nil {
+			p.threadOf = currentPage.threadOf
+		}
+	}
+	if p.thread == 0 && p.threadOf != nil {
+		p.thread = p.threadOf() // the window thread: the one tracked values are read and written on
+	}
+	// What Draw runs runs on the thread drawing: a paint's reads are not checked.
+	p.drawing++
+	defer func() { p.drawing--; p.declareShown = false }()
 	if tree := Surface.Tree(); tree != nil && tree.Len() != 0 {
 		p.init(tree) // a page inside a window names its controls in the window's Tree
 	} else {
@@ -868,9 +1093,54 @@ func (p *Page) Draw(Surface *gfx.Canvas, bounds Rect, View func(C)) {
 		}
 		Surface.SetTree(p.tree)
 	}
+	if p.replayRetention != nil && p.View.Frame != nil && p.View.Frame.Surface != Surface {
+		p.replayRetention.Release()
+		p.replayRetention = nil
+		for entry := p.memoRoots.first; entry != nil; entry = entry.next {
+			entry.invalid, entry.stale = true, true
+		}
+		for _, route := range p.modalRoutes {
+			for entry := route.root.children.first; entry != nil; entry = entry.next {
+				entry.invalid, entry.stale = true, true
+			}
+		}
+		for _, route := range p.drawerRoutes {
+			for entry := route.root.children.first; entry != nil; entry = entry.next {
+				entry.invalid, entry.stale = true, true
+			}
+		}
+		for _, route := range p.dialogRoutes {
+			for entry := route.root.children.first; entry != nil; entry = entry.next {
+				entry.invalid, entry.stale = true, true
+			}
+		}
+		for _, route := range p.menuDeclarations {
+			for entry := route.root.children.first; entry != nil; entry = entry.next {
+				entry.invalid, entry.stale = true, true
+			}
+		}
+		for _, route := range p.popoverRoutes {
+			for entry := route.root.children.first; entry != nil; entry = entry.next {
+				entry.invalid, entry.stale = true, true
+			}
+		}
+	}
+	p.resetShortcutWork()
+	p.identityWork = identityWork{}
+	p.refreshDeriveds() // a derived value is current before the paint is judged
+	p.revealFocus(Surface)
+	// Whether the page could be replayed: asked for a paint that may replay it
+	// and for the check that compares a declaration with its replay, not for
+	// every paint, as it visits every scope.
+	skippable := (Surface.HoverOnly() || p.checkingMemos()) && p.rootSkippable(Surface, bounds)
+	if skippable && !p.checkingMemos() && Surface.HoverOnly() && (p.rootSpan.Empty() || p.replayRoot(Surface)) {
+		return
+	}
 	start := Surface.Mark()
 	p.paintOnce(Surface, bounds, View)
-	if p.retry && Surface.Rewind(start) {
+	retried := p.retry
+	if retried && Surface.Rewind(start) {
+		Surface.NoteRetry()
 		if p.config.OnRetry != nil {
 			p.config.OnRetry()
 		}
@@ -885,26 +1155,58 @@ func (p *Page) Draw(Surface *gfx.Canvas, bounds Rect, View func(C)) {
 	p.retry = false
 	p.settleHeld()
 	p.settleFocus()
-	p.settleEffects()
-	if len(p.memos) > 0 {
-		Surface.KeepPrevious(true) // the next paint copies from this one
+	// The paint that stands is the one whose shortcuts are in force.
+	p.checkShortcutConflicts()
+	p.keepReplayRetention(Surface)
+	declared := Surface.SpanSince(start)
+	_, pending := Surface.NextFrame()
+	// An overlay that is open holds the pointer and the keys, and is painted by
+	// painters a replay does not run: the page is not replayed while one is.
+	p.quiet = !pending && !Surface.Animating() && !p.rootStateful && !p.overlay && p.detachedRoots == 0 &&
+		len(p.toastRoutes) == 0 && len(p.openCombos) == 0 && !p.kept.volatile && !p.kept.glides && p.editFocus.IsZero()
+	// The paint an event pass makes is discarded: what it painted is not what
+	// the window shows, and the paint that follows it declares. It is not the
+	// declaration a later paint is compared with or copied from.
+	// The paint an event pass makes is discarded: what it painted is not what
+	// the window shows, and the paint that follows it declares. It is not the
+	// declaration a later paint is compared with.
+	if !Surface.Delivering() {
+		// A paint the engine took back and made again is different by its own
+		// doing: a scope's copy did not fit, which is not a read the page's tracked
+		// values missed.
+		if skippable && !retried && p.checkingMemos() && !Surface.SameAsPrevious(declared, p.rootSpan, 0, 0) {
+			panic("ui: MemoCheck: the page painted something else although no tracked value it read changed: " +
+				"a scope reads a plain field of the model that its tracked values do not cover")
+		}
+		p.rootSpan = declared
+	}
+	p.keep(Surface, bounds)
+	if Surface.Delivering() {
+		// An event pass ran the page's handlers, which may have written what a
+		// part holds (a State): the paint after it is not the same input.
+		p.inputs++
+	} else if p.quiet && !p.checkingMemos() {
+		p.shrinkIfWasteful(Surface)
 	}
 }
 
-func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func(C)) {
-	p.epoch++
-	p.retry = false
+// clearPaintLists empties what a declaration fills, for the paint that starts.
+func (p *Page) clearPaintLists(Surface *gfx.Canvas) {
 	// A Memo's element names its box here until the page declares again: a paint
 	// that does not declare paints the same elements.
 	clear(p.memoBoxes)
 	p.memoBoxes = p.memoBoxes[:0]
+	clear(p.copied)
+	p.copied = p.copied[:0]
 	p.memoChecks = p.memoChecks[:0]
+	clear(p.menuPaints)
+	p.menuPaints = p.menuPaints[:0]
 	p.overlay = false
+	clear(p.layoutAnchors)
+	p.layoutAnchors = p.layoutAnchors[:0]
+	clear(p.popupAnchors)
 	clear(p.fields)
 	p.fields = p.fields[:0]
-	clear(p.controls)
-	p.controls = p.controls[:0]
-	p.shortcuts = p.shortcuts[:0]
 	clear(p.menus)
 	p.menus = p.menus[:0]
 	clear(p.rovers)
@@ -916,10 +1218,10 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func(C)) {
 	p.groups, p.groupIDs = p.groups[:0], p.groupIDs[:0]
 	clear(p.contexts)
 	p.contexts = p.contexts[:0]
-	clear(p.editMenus)
-	p.editMenus = p.editMenus[:0]
 	clear(p.combos)
 	p.combos = p.combos[:0]
+	clear(p.pickers)
+	p.pickers = p.pickers[:0]
 	clear(p.trees)
 	p.trees = p.trees[:0]
 	clear(p.drags)
@@ -941,22 +1243,56 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func(C)) {
 			p.held[i] = armedButton{}
 		}
 	}
+}
+
+func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func()) {
+	p.epoch++
+	p.beginIdentityOwner(&p.identities)
+	p.memoRoots.begin()
+	p.retry = false
+	p.refreshDeriveds()
+	p.rootScope.reset()
+	p.beginRootPaint()
+	p.rootStateful, p.quiet = false, false
+	p.clearPaintLists(Surface)
+	p.beginShortcuts()
 	f := p.View.Begin(Surface, p.currentTheme(), bounds)
 	f.styles = p.config.Styles
 	f.page = p
-	p.ctx.page, p.ctx.f, p.ctx.nextSet = p, f, false
+	p.ctx.page, p.ctx.f, p.ctx.nextSet, p.ctx.freshMemos = p, f, false, false
 	p.Nodes = append(p.Nodes[:0], protoNode{scope: p.root, named: true, parentNode: -1}) // node 0, the root column
 	if Surface != nil {
 		Surface.BeginDeclaration()
 	}
-	View(&p.ctx)
-	p.declareEditMenus(&p.ctx)
+	p.declaring = true
+	outer, outerDeclaring, outerPainting := currentPage, declaringCtx, paintingCtx
+	currentPage, declaringCtx, paintingCtx = p, &p.ctx, &p.ctx
+	defer func() { currentPage, declaringCtx, paintingCtx = outer, outerDeclaring, outerPainting }()
+	View()
+	p.finishDialogDeclarations()
+	p.finishFieldOptions()
+	p.finishComboOptions()
+	p.finishTextSelectionOptions()
+	p.finishRoverOptions()
+	p.finishTreeOptions()
+	p.finishPickerOptions()
+	p.finishSelectOptions()
+	p.declareEditMenus()
+	p.memoRoots.finish(p)
+	p.finishShortcuts()
+	p.declaring = false
+	declaringCtx = outerDeclaring // the declaration is over: only painters run from here
 	if Surface != nil {
 		p.kept.volatile = Surface.EndDeclaration()
 		p.kept.focusRequest = Surface.FocusRequest() // AutoFocus's, before the paint's own
 	}
 	p.kept.glides = p.glidingLists()
 	f.End()
+	p.finishFieldPaint()
+	p.finishPickerPaint()
+	p.finishNumericPaint()
+	p.finishFileDropPaint()
+	p.finishDragPaint()
 	if p.settleContainers() {
 		p.retry = true
 	}
@@ -965,9 +1301,7 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func(C)) {
 	}
 	p.measureLists()
 	p.sweep()
-	p.sweepTexts()
-	p.sweepMemos()
-	p.sweepGroups()
+	p.notePeaks()
 }
 
 // current is the container being filled that the page named: a container the
@@ -1060,20 +1394,28 @@ func (p *Page) Name(Kind uint8) (at Place, named bool) {
 			} else {
 				entry, ok = p.intKeys[intKey{Parent: scope, number: key.number}]
 			}
-			if ok && entry.epoch == p.epoch {
+			if ok && p.identityEpoch(entry.epoch, entry.owner) == p.epoch {
 				panic("ui: two siblings have the key " + key.describe() + " in one paint; key rows by something unique")
 			}
 			if !ok {
 				entry.slot = s.keys.take(p.epoch)
 			}
+			owner := p.identityOwner()
+			owner.touched++
+			if entry.owner != owner {
+				invalidateIdentityOwner(entry.owner)
+				if key.isText {
+					owner.keys = append(owner.keys, key)
+				} else {
+					owner.intKeys = append(owner.intKeys, intKey{Parent: scope, number: key.number})
+				}
+			}
+			entry.owner = owner
 			entry.epoch = p.epoch
 			if key.isText {
 				p.keys[key] = entry
 			} else {
 				p.intKeys[intKey{Parent: scope, number: key.number}] = entry
-			}
-			if len(p.recording) > 0 {
-				p.noteKey(key)
 			}
 			if s.keySub == 0 {
 				s.keySub = p.tree.Sub(scope, p.keyName)
@@ -1123,32 +1465,49 @@ func (p *Page) boundID(Kind uint8, Value unsafe.Pointer) gfx.ID {
 	key := boundKey{Value: Value, Kind: Kind}
 	for {
 		entry, ok := p.Bound[key]
-		if ok && entry.epoch == p.epoch {
+		if ok && p.identityEpoch(entry.epoch, entry.owner) == p.epoch {
 			key.n++
 			continue
 		}
-		if ok && p.names[entry.ID].seen != p.epoch && (!named || !p.keepsPlace(entry.ID, at)) {
+		use := p.names[entry.ID]
+		if ok && p.identityEpoch(use.seen, use.owner) != p.epoch && (!named || !p.keepsPlace(entry.ID, at)) {
+			owner := p.identityOwner()
+			owner.touched++
+			if entry.owner != owner {
+				invalidateIdentityOwner(entry.owner)
+				owner.Bound = append(owner.Bound, key)
+			}
+			entry.owner = owner
 			entry.epoch = p.epoch
 			p.Bound[key] = entry
 			p.claim(entry.ID, entry.born)
-			p.noteBound(key, entry.ID)
 			return entry.ID
 		}
 		place := p.ID(at)
 		id := place
 		owner, held := p.names[place]
+		seen := p.identityEpoch(owner.seen, owner.owner)
 		if !named {
-			copyChain := held && owner.born+1 == p.epoch && owner.seen+1 == p.epoch
-			free := !held || owner.seen+1 < p.epoch
-			if !copyChain && !free || held && owner.seen == p.epoch {
+			copyChain := held && owner.born+1 == p.epoch && seen+1 == p.epoch
+			free := !held || seen+1 < p.epoch
+			if !copyChain && !free || held && seen == p.epoch {
 				id = p.freshAt.At(int(p.fresh.take(p.epoch)))
 			}
-		} else if held && owner.seen == p.epoch {
+		} else if held && seen == p.epoch {
 			id = p.freshAt.At(int(p.fresh.take(p.epoch)))
 		}
-		p.Bound[key] = protoBound{ID: id, born: p.epoch, epoch: p.epoch, positional: id == place}
+		lifetime := p.identityOwner()
+		lifetime.touched++
+		if !ok || entry.owner != lifetime {
+			invalidateIdentityOwner(entry.owner)
+			lifetime.Bound = append(lifetime.Bound, key)
+		}
+		if ok && entry.ID != id && entry.ID.Scope() == p.freshAt {
+			slot, _ := entry.ID.Name().Index()
+			p.fresh.give(uint32(slot), p.epoch)
+		}
+		p.Bound[key] = protoBound{ID: id, born: p.epoch, epoch: p.epoch, positional: id == place, owner: lifetime}
 		p.claim(id, p.epoch)
-		p.noteBound(key, id)
 		return id
 	}
 }
@@ -1163,46 +1522,25 @@ func (p *Page) keepsPlace(id gfx.ID, at Place) bool {
 		return false
 	}
 	owner, held := p.names[place]
-	return held && owner.seen+1 == p.epoch
+	return held && p.identityEpoch(owner.seen, owner.owner)+1 == p.epoch
 }
 
 func (p *Page) claim(ID gfx.ID, born uint32) {
-	p.names[ID] = nameUse{seen: p.epoch, born: born}
+	owner := p.identityOwner()
+	previous, ok := p.names[ID]
+	if !ok || previous.owner != owner || previous.seen != p.epoch {
+		owner.touched++
+	}
+	if !ok || previous.owner != owner {
+		invalidateIdentityOwner(previous.owner)
+		owner.names = append(owner.names, ID)
+	}
+	p.names[ID] = nameUse{seen: p.epoch, born: born, owner: owner}
 }
 
-// sweep forgets what the paint did not declare.
+// sweep reconciles changed identity owners and processes due retirements.
 func (p *Page) sweep() {
-	for key, entry := range p.keys {
-		if entry.epoch != p.epoch {
-			delete(p.keys, key)
-			p.record(key.Parent).keys.give(entry.slot, p.epoch)
-		}
-	}
-	for key, entry := range p.intKeys {
-		if entry.epoch != p.epoch {
-			delete(p.intKeys, key)
-			p.record(key.Parent).keys.give(entry.slot, p.epoch)
-		}
-	}
-	for key, entry := range p.Bound {
-		if entry.epoch != p.epoch {
-			delete(p.Bound, key)
-			if entry.ID.Scope() == p.freshAt {
-				slot, _ := entry.ID.Name().Index()
-				p.fresh.give(uint32(slot), p.epoch)
-			}
-		}
-	}
-	for id, use := range p.names {
-		if use.seen+2 < p.epoch {
-			delete(p.names, id)
-		}
-	}
-	for key, state := range p.States {
-		if state.epoch+2 < p.epoch {
-			delete(p.States, key)
-		}
-	}
+	p.sweepIdentities()
 }
 
 // guard is Screen's protection of a held button whose place now names another.
@@ -1287,13 +1625,11 @@ func (p *Page) settleHeld() {
 
 // TextInput gives the platform the editor of the focused TextField.
 func (p *Page) TextInput(context window.TextInputContext) *window.TextInput {
-	for _, entry := range p.fields {
-		if entry.ID == context.ID && !context.ID.IsZero() {
-			entry.field.input.Alignment = context.Alignment
-			entry.field.input.Editor = entry.field.ensure()
-			entry.field.input.Paste = entry.paste
-			return &entry.field.input
-		}
+	if entry := p.liveField(context.ID); entry != nil {
+		entry.field.input.Alignment = context.Alignment
+		entry.field.input.Editor = entry.field.ensure()
+		entry.field.input.Paste = entry.paste
+		return &entry.field.input
 	}
 	if h := p.controlOf(context.ID); h != nil && h.Text != nil {
 		return h.Text(context)
@@ -1374,7 +1710,16 @@ func (p *Page) RouteWheel(event gfx.ScrollEvent) gfx.EventResult {
 	// A TextArea under the pointer scrolls its own rows first; at its end the wheel goes on
 	// to the page, as in a browser.
 	for _, entry := range p.fields {
-		if entry.field.rows && entry.field.area != nil && f.within(entry.box, panel) && entry.field.area.Wheel(event) {
+		if !entry.area || entry.field.area == nil {
+			continue
+		}
+		inside := false
+		if cache := entry.cache; cache != nil {
+			inside = pointInRect(event.X, event.Y, cache.visible) && (panel < 0 || cache.root == panel)
+		} else if f != nil && entry.box >= 0 {
+			inside = f.within(entry.box, panel) && f.ContainsPoint(int(entry.box), event.X, event.Y)
+		}
+		if inside && entry.field.area.Wheel(event) {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 	}
@@ -1427,7 +1772,13 @@ func (p *Page) RouteWheel(event gfx.ScrollEvent) gfx.EventResult {
 // application's state stays in its model. The first call for a place allocates the
 // value; later ones do not.
 //
-//	open := ui.State[bool](c, "open")
+//	open := ui.State[bool]("open")
+//	ui.Switch(open, "Details")
+//
+// The page's own handlers write it, and a part that holds it is declared again
+// after every event the page takes, so what it shows follows the state without it
+// being a tracked value. A value written from elsewhere (a goroutine's result, a
+// timer) belongs in the model, as a Var.
 //
 // The name and the type are the state's in its container, so a State asked for only
 // in some paints (behind an if) does not take another's value, and two States of one
@@ -1435,8 +1786,19 @@ func (p *Page) RouteWheel(event gfx.ScrollEvent) gfx.EventResult {
 // container asks for the same name twice: those are told apart by their order, as
 // two Buttons are, so give each its own container or a Key when one of them comes
 // and goes.
-func State[T any](c C, Name string) *T {
-	return stateIn[T](c.page, c.page.scopeOf(), Name)
+func State[T any](Name string) *T {
+	c := current()
+	p := c.page
+	p.holdsState()
+	return stateIn[T](p, p.scopeOf(), Name)
+}
+
+// holdsState records that the scopes being declared hold a State: a part whose
+// state a handler may have written is declared again after an event.
+func (p *Page) holdsState() {
+	for _, entry := range p.recording {
+		entry.ownsState = true
+	}
 }
 
 // stateIn is State in scope: a control's own scope, for state that follows the
@@ -1453,11 +1815,17 @@ func stateIn[T any](p *Page, scope gfx.Scope, Name string) *T {
 		value = new(T)
 		entry.Value = value
 	}
+	owner := p.identityOwner()
+	if entry.owner != owner || entry.epoch != p.epoch {
+		owner.touched++
+	}
+	if entry.owner != owner {
+		invalidateIdentityOwner(entry.owner)
+		owner.States = append(owner.States, key)
+	}
+	entry.owner = owner
 	entry.epoch = p.epoch
 	p.States[key] = entry
-	if len(p.recording) > 0 {
-		p.noteState(key)
-	}
 	return value
 }
 

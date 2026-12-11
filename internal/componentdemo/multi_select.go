@@ -44,7 +44,7 @@ tags.SetOptions([]multiselect.Option{
 })
 tags.SetValues([]string{"development"})
 picker := multiselect.New(tags)
-picker.View(c, multiselect.Spec{
+picker.View(multiselect.Spec{
     Label: "Tags", Placeholder: "Select or create tags",
     EmptyLabel: "No matching options", CreatePrefix: "Create: ",
 }).FillWidth()`, PageSnippetZh: `tags := &multiselect.State{AllowCreate: true, MatchCaseInsensitive: true, Open: true}
@@ -55,7 +55,7 @@ tags.SetOptions([]multiselect.Option{
 })
 tags.SetValues([]string{"开发"})
 picker := multiselect.New(tags)
-picker.View(c, multiselect.Spec{
+picker.View(multiselect.Spec{
     Label: "标签", Placeholder: "选择或输入标签",
     EmptyLabel: "没有匹配项", CreatePrefix: "创建：",
 }).FillWidth()`},
@@ -68,7 +68,7 @@ tags.SetOptions([]multiselect.Option{
 })
 tags.SetValues([]string{"development"})
 picker := multiselect.New(tags)
-picker.View(c, multiselect.Spec{
+picker.View(multiselect.Spec{
     Label: "Tags", Placeholder: "Select or create tags",
     EmptyLabel: "No matching options", CreatePrefix: "Create: ",
 }).FillWidth().Disabled(true)`, PageSnippetZh: `tags := &multiselect.State{AllowCreate: true, MatchCaseInsensitive: true, Open: true}
@@ -79,7 +79,7 @@ tags.SetOptions([]multiselect.Option{
 })
 tags.SetValues([]string{"开发"})
 picker := multiselect.New(tags)
-picker.View(c, multiselect.Spec{
+picker.View(multiselect.Spec{
     Label: "标签", Placeholder: "选择或输入标签",
     EmptyLabel: "没有匹配项", CreatePrefix: "创建：",
 }).FillWidth().Disabled(true)`},
@@ -87,13 +87,13 @@ picker.View(c, multiselect.Spec{
 }
 
 func (state *State) paintMultiSelect(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
-	state.drawPage(canvas, theme, size, 420, state.Text("Multi Select · 多选标签", "Multi Select · Tags"), func(c ui.C) {
-		ui.Text(c, state.Text("输入筛选，回车创建，支持中文输入法。", "Type to filter, press Enter to create. Native IME supported.")).Muted().FontSize(theme.Metrics.FontSizeS)
-		demo := ui.State[multiSelectDemo](c, "multi-select-picker")
+	state.drawPage(canvas, theme, size, 420, state.Text("Multi Select · 多选标签", "Multi Select · Tags"), func() {
+		ui.Text(state.Text("输入筛选，回车创建，支持中文输入法。", "Type to filter, press Enter to create. Native IME supported.")).Muted().FontSize(theme.Metrics.FontSizeS)
+		demo := ui.State[multiSelectDemo]("multi-select-picker")
 		if demo.picker == nil {
 			demo.picker = multiselect.New(state.multiSelect)
 		}
-		demo.picker.View(c, multiselect.Spec{
+		demo.picker.View(multiselect.Spec{
 			Label: state.Text("标签", "Tags"), Placeholder: state.Text("选择或输入标签", "Select or create tags"),
 			EmptyLabel: state.Text("没有匹配项", "No matching options"), CreatePrefix: state.Text("创建：", "Create: "),
 			Options: multiSelectOptions, Removes: multiSelectRemove,

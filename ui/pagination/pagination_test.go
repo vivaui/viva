@@ -11,7 +11,7 @@ import (
 func TestWarmPaintAllocatesNothing(t *testing.T) {
 	state := &pagination.State{PageSize: 10, Page: 5}
 	spec := pagination.Spec{Total: 500, ShowTotal: true, SizeOptions: []int{10, 20, 50}, Jumper: true}
-	view := func(c ui.C) { pagination.View(c, "Pages", state, spec) }
+	view := func() { pagination.View("Pages", state, spec) }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 	canvas := &gfx.Canvas{}
@@ -32,7 +32,7 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 func BenchmarkViewPaint(b *testing.B) {
 	state := &pagination.State{PageSize: 10, Page: 5}
 	spec := pagination.Spec{Total: 500, ShowTotal: true}
-	view := func(c ui.C) { pagination.View(c, "Pages", state, spec) }
+	view := func() { pagination.View("Pages", state, spec) }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 	canvas := &gfx.Canvas{}

@@ -29,11 +29,11 @@ func TestSecureFieldIsWipedWhenItGoes(t *testing.T) {
 			key  string
 		}
 		m.open = true
-		d := openPage(t, func(c ui.C) {
+		d := openPage(t, func() {
 			if !m.open {
 				return
 			}
-			field := ui.TextField(c, &m.key, "Key", "")
+			field := ui.TextField(&m.key, "Key", "")
 			if secure {
 				field.Secure()
 			}
@@ -62,8 +62,8 @@ func TestSecureFieldIsWipedWhenItGoes(t *testing.T) {
 func TestSecureFieldClearedByTheProgramHasNoUndo(t *testing.T) {
 	const secret = "test-key-not-real"
 	var key string
-	d := openPage(t, func(c ui.C) {
-		ui.TextField(c, &key, "Key", "").Secure()
+	d := openPage(t, func() {
+		ui.TextField(&key, "Key", "").Secure()
 	})
 	d.click("Key")
 	d.typeText(secret)

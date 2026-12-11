@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 type dragModel struct {
@@ -27,13 +28,13 @@ func newDragModel(acceptTarget bool) *dragModel {
 	return m
 }
 
-func (m *dragModel) page(c ui.C) {
-	ui.Column(c).Fill().Pad(16).Gap(8).Children(func() {
+func (m *dragModel) page() {
+	ui.Column().Fill().Pad(16).Gap(8).Children(func() {
 		if m.hidden {
 			return
 		}
-		source := ui.Row(c).Height(30).FillWidth().Hit(ui.ID(c), "Source").DragSource(&m.state)
-		ui.Row(c).Height(30).FillWidth().Hit(ui.ID(c), "Target").DropTarget(&m.state, m.accept, m.drop)
+		source := ui.Row().Height(30).FillWidth().Hit(ui.ID(), "Source").DragSource(&m.state)
+		ui.Row().Height(30).FillWidth().Hit(ui.ID(), "Target").DropTarget(&m.state, m.accept, m.drop)
 		if source.Clicked() {
 			m.clicked++
 		}
@@ -146,10 +147,10 @@ func TestDragStateEscapeLetsGoWithoutDropping(t *testing.T) {
 
 func TestDragStateTargetHonorsHitOutset(t *testing.T) {
 	m := newDragModel(true)
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Fill().Pad(16).Gap(8).Children(func() {
-			ui.Row(c).Height(30).FillWidth().Hit(ui.ID(c), "Source").DragSource(&m.state)
-			ui.Row(c).Height(30).FillWidth().Hit(ui.ID(c), "Target").HitOutset(4, 0, 4, 0).
+	d := openPage(t, func() {
+		ui.Column().Fill().Pad(16).Gap(8).Children(func() {
+			ui.Row().Height(30).FillWidth().Hit(ui.ID(), "Source").DragSource(&m.state)
+			ui.Row().Height(30).FillWidth().Hit(ui.ID(), "Target").HitOutset(4, 0, 4, 0).
 				DropTarget(&m.state, m.accept, m.drop)
 		})
 	})
@@ -241,10 +242,10 @@ func TestDragStateInAPagePaintedView(t *testing.T) {
 			})
 		})
 	}
-	d := openPage(t, func(c ui.C) {
-		ui.Drag(c, &m.state)
-		ui.Column(c).Fill().Children(func() {
-			ui.Slot(c).Fill().Draw(draw)
+	d := openPage(t, func() {
+		ui.Drag(&m.state)
+		ui.Column().Fill().Children(func() {
+			ui.Slot().Fill().Draw(draw)
 		})
 	})
 	source, target := d.hit("Source"), d.hit("Target")
@@ -338,7 +339,7 @@ func BenchmarkDragRepaint(b *testing.B) {
 	m := newDragModel(true)
 	page := ui.NewPage(ui.PageConfig{View: m.page})
 	invalidator := new(app.Invalidator)
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 480, Height: 480, Invalidator: invalidator}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 480, Height: 480, Invalidator: invalidator}), nil)
 	if err != nil {
 		b.Fatal(err)
 	}

@@ -24,11 +24,11 @@ func TestSizeClassFollowsThePageWidth(t *testing.T) {
 			}
 			var got Breakpoint
 			var reached []bool
-			page.Draw(canvas, gfx.Rect{Width: width, Height: 100}, func(c C) {
-				got = c.SizeClass()
+			page.Draw(canvas, gfx.Rect{Width: width, Height: 100}, func() {
+				got = SizeClass()
 				reached = reached[:0]
 				for _, other := range classes {
-					reached = append(reached, c.AtLeast(other))
+					reached = append(reached, AtLeast(other))
 				}
 			})
 			if got != want {
@@ -50,10 +50,10 @@ func TestFromTurnsAColumnIntoARowAtItsBreakpoint(t *testing.T) {
 	page := NewPage(PageConfig{Theme: &theme})
 	canvas := testCanvas()
 	var first, second Box
-	view := func(c C) {
-		Column(c).Gap(8).From(Medium, func(b Box) { b.Row().Gap(16) }).Children(func() {
-			first = Column(c).Size(100, 40)
-			second = Column(c).Size(100, 40)
+	view := func() {
+		Column().Gap(8).From(Medium, func(b Box) { b.Row().Gap(16) }).Children(func() {
+			first = Column().Size(100, 40)
+			second = Column().Size(100, 40)
 		})
 	}
 	page.Draw(canvas, gfx.Rect{Width: Medium.minimum() - 1, Height: 300}, view)
@@ -78,17 +78,17 @@ func TestContainerQueryIsAnsweredInTheFirstPaint(t *testing.T) {
 	type card struct{ first, second Box }
 	var narrow, wide card
 	declarations := 0
-	cardIn := func(c C, into *card) {
-		Column(c).From(Width(480), func(b Box) { b.Row() }).Children(func() {
-			into.first = Column(c).Size(100, 40)
-			into.second = Column(c).Size(100, 40)
+	cardIn := func(into *card) {
+		Column().From(Width(480), func(b Box) { b.Row() }).Children(func() {
+			into.first = Column().Size(100, 40)
+			into.second = Column().Size(100, 40)
 		})
 	}
-	view := func(c C) {
+	view := func() {
 		declarations++
-		Row(c).Fill().Children(func() {
-			Container(c).Width(240).Children(func() { cardIn(c, &narrow) })
-			Container(c).Grow(1).Children(func() { cardIn(c, &wide) })
+		Row().Fill().Children(func() {
+			Container().Width(240).Children(func() { cardIn(&narrow) })
+			Container().Grow(1).Children(func() { cardIn(&wide) })
 		})
 	}
 	bounds := gfx.Rect{Width: 1000, Height: 400}
@@ -115,9 +115,9 @@ func TestContainerWidthDoesNotFollowItsContent(t *testing.T) {
 	canvas := testCanvas()
 	var container Box
 	inner := float32(100)
-	view := func(c C) {
-		Row(c).Fill().Children(func() {
-			container = Container(c).Pad(4).Children(func() { Column(c).Size(inner, 20) })
+	view := func() {
+		Row().Fill().Children(func() {
+			container = Container().Pad(4).Children(func() { Column().Size(inner, 20) })
 		})
 	}
 	bounds := gfx.Rect{Width: 800, Height: 100}
@@ -135,12 +135,12 @@ func TestResponsivePaintDoesNotAllocate(t *testing.T) {
 	theme := gfx.LightTheme()
 	page := NewPage(PageConfig{Theme: &theme})
 	canvas := testCanvas()
-	view := func(c C) {
-		Row(c).Fill().Children(func() {
-			Container(c).Grow(1).Children(func() {
-				Column(c).Gap(8).From(Medium, func(b Box) { b.Row().Gap(16) }).
+	view := func() {
+		Row().Fill().Children(func() {
+			Container().Grow(1).Children(func() {
+				Column().Gap(8).From(Medium, func(b Box) { b.Row().Gap(16) }).
 					From(Width(480), func(b Box) { b.Pad(12) }).Children(func() {
-					Column(c).Size(100, 40)
+					Column().Size(100, 40)
 				})
 			})
 		})
@@ -162,14 +162,14 @@ func TestHideTakesAnElementOutOfThePage(t *testing.T) {
 	canvas := testCanvas()
 	var before, after Box
 	var buttonID gfx.ID
-	view := func(c C) {
-		Column(c).Children(func() {
-			before = Column(c).Size(100, 40)
-			Row(c).Height(40).Hide().From(Expanded, func(b Box) { b.Show() }).Children(func() {
-				button := Button(c, "Details")
+	view := func() {
+		Column().Children(func() {
+			before = Column().Size(100, 40)
+			Row().Height(40).Hide().From(Expanded, func(b Box) { b.Show() }).Children(func() {
+				button := Button("Details")
 				buttonID = button.N().ID
 			})
-			after = Column(c).Size(100, 40)
+			after = Column().Size(100, 40)
 		})
 	}
 	hasHit := func() bool {

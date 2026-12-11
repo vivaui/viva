@@ -31,12 +31,12 @@ group := inputgroup.New(&m.domain).
     Placeholder("project-name").
     Prefix("https://").
     Action(m.clearID, m.crossIcon, "Clear domain", m.clearDomain)
-group.View(c, "Project domain").FillWidth()`, PageSnippetZh: `// m.domain 初始为 "viva.dev"。
+group.View("Project domain").FillWidth()`, PageSnippetZh: `// m.domain 初始为 "viva.dev"。
 group := inputgroup.New(&m.domain).
     Placeholder("project-name").
     Prefix("https://").
     Action(m.clearID, m.crossIcon, "清除域名", m.clearDomain)
-group.View(c, "Project domain").FillWidth()`},
+group.View("Project domain").FillWidth()`},
 		{ID: "addons", Title: "块级附加项", Description: "块级说明、键帽和多行控制槽。", Snippet: `components.PaintInputGroup(canvas, theme, bounds, components.InputGroupSnapshot{
     ID: tree.ID(page, "description"), Label: "Release description",
     Value: value, Multiline: true,
@@ -52,12 +52,12 @@ group := inputgroup.New(&m.description).
     Multiline().
     BlockStart("Release description").
     BlockKbd("⌘↵")
-group.View(c, "Release description").FillWidth()`, PageSnippetZh: `// m.description 初始为 "发布组件画廊。\n补充键盘快捷键。"。
+group.View("Release description").FillWidth()`, PageSnippetZh: `// m.description 初始为 "发布组件画廊。\n补充键盘快捷键。"。
 group := inputgroup.New(&m.description).
     Multiline().
     BlockStart("发布说明").
     BlockKbd("⌘↵")
-group.View(c, "Release description").FillWidth()`},
+group.View("Release description").FillWidth()`},
 		{ID: "buttons", Title: "图标按钮与加载", Description: "icon-xs / icon-sm 按钮切换密码可见，以及 Spinner 附加槽。", Snippet: `reveal := tree.ID(page, "reveal")
 components.PaintInputGroup(canvas, theme, bounds, components.InputGroupSnapshot{
     ID: tree.ID(page, "password"), Label: "Password", Value: value,
@@ -74,22 +74,22 @@ m.password.Secure = m.passwordHidden
 password := inputgroup.New(&m.password).
     Action(m.revealID, m.eyeIcon, "Show password", m.reveal).
     Small()
-password.View(c, "Password").FillWidth()
+password.View("Password").FillWidth()
 // m.search starts as "viva".
 search := inputgroup.New(&m.search).
     Prefix("Search").
     Spinner(m.spinnerPhase)
-search.View(c, "Search").FillWidth()`, PageSnippetZh: `// m.password 初始为 "viva.dev"；m.reveal 运行前保持密文。
+search.View("Search").FillWidth()`, PageSnippetZh: `// m.password 初始为 "viva.dev"；m.reveal 运行前保持密文。
 m.password.Secure = m.passwordHidden
 password := inputgroup.New(&m.password).
     Action(m.revealID, m.eyeIcon, "显示密码", m.reveal).
     Small()
-password.View(c, "Password").FillWidth()
+password.View("Password").FillWidth()
 // m.search 初始为 "viva"。
 search := inputgroup.New(&m.search).
     Prefix("搜索").
     Spinner(m.spinnerPhase)
-search.View(c, "Search").FillWidth()`},
+search.View("Search").FillWidth()`},
 		{ID: "states", Title: "输入状态", Description: "无效与禁用快照保留完整语义。", Snippet: `invalid := components.InputGroupSnapshot{
     ID: tree.ID(page, "email"), Label: "Project domain", Value: value,
     Invalid: true,
@@ -112,19 +112,19 @@ email := inputgroup.New(&m.email).
     Prefix("@").
     Button(m.inviteID, "Invite", m.invite).
     DisableAction()
-email.View(c, "Project domain").FillWidth()
+email.View("Project domain").FillWidth()
 m.locked.Disabled = true
 locked := inputgroup.New(&m.locked)
-locked.View(c, "Project domain").FillWidth()`, PageSnippetZh: `// m.email 初始为 "viva.dev"；m.locked 初始为 "locked"。
+locked.View("Project domain").FillWidth()`, PageSnippetZh: `// m.email 初始为 "viva.dev"；m.locked 初始为 "locked"。
 m.email.Invalid = true
 email := inputgroup.New(&m.email).
     Prefix("@").
     Button(m.inviteID, "Invite", m.invite).
     DisableAction()
-email.View(c, "Project domain").FillWidth()
+email.View("Project domain").FillWidth()
 m.locked.Disabled = true
 locked := inputgroup.New(&m.locked)
-locked.View(c, "Project domain").FillWidth()`},
+locked.View("Project domain").FillWidth()`},
 	},
 }
 
@@ -274,20 +274,20 @@ func (state *State) paintInputGroup(canvas *gfx.Canvas, theme gfx.Theme, size gf
 	if state.exampleID == "states" {
 		demo.field.Invalid = true
 	}
-	state.drawPage(canvas, theme, size, 560, state.Text("Input Group · 附加槽", "Input Group · Add-on slots"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 560, state.Text("Input Group · 附加槽", "Input Group · Add-on slots"), func() {
 		switch state.exampleID {
 		case "addons":
-			demo.group.View(c, "Release description").FillWidth()
+			demo.group.View("Release description").FillWidth()
 		case "buttons":
-			demo.group.View(c, "Password").FillWidth()
-			demo.search.View(c, "Search").FillWidth()
+			demo.group.View("Password").FillWidth()
+			demo.search.View("Search").FillWidth()
 		case "states":
-			ui.Column(c).Gap(theme.Metrics.GapItem).Children(func() {
-				demo.group.View(c, "Project domain").FillWidth()
-				demo.locked.View(c, "Project domain").FillWidth()
+			ui.Column().Gap(theme.Metrics.GapItem).Children(func() {
+				demo.group.View("Project domain").FillWidth()
+				demo.locked.View("Project domain").FillWidth()
 			})
 		default:
-			demo.group.View(c, "Project domain").FillWidth()
+			demo.group.View("Project domain").FillWidth()
 		}
 	})
 }

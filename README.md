@@ -132,9 +132,12 @@ WebView and no bundled rendering runtime.
   focus, clipboard and repaint out on the active window, so a command chosen
   from the menu behaves as its shortcut does; the other desktop targets build
   their menus in the window with `components.Menubar`.
-- `Application.Post` hands work a background goroutine finished to the window
-  thread: accepted functions run there in order, with no goroutine, timer or
-  blocking wait added, and no "call the loop and wait" form that could deadlock.
+- `Application.Delivery` hands work a background goroutine finished to the
+  thread that owns the windows: `Post` queues an update in order and says
+  whether it was accepted, `PostLatest` keeps the newest snapshot of a
+  registered place and never fails for a full queue. No goroutine, timer or
+  blocking wait is added, and there is no "call the loop and wait" form that
+  could deadlock.
 - `audio.Open` plays interleaved 16-bit PCM on the system's default output
   (AudioUnit on macOS, WASAPI shared mode on Windows, ALSA on Linux), with no
   background work and no backend linked into an application that does not

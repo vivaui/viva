@@ -14,9 +14,9 @@ func TestRangeSliderPaintsCallerThumbLabelsAndValueText(t *testing.T) {
 	state.HighLabel = "Maximum price"
 	state.LowValueText = "¥25"
 	state.HighValueText = "¥80"
-	d := openPage(t, func(c ui.C) {
-		ui.Row(c).Children(func() {
-			ui.RangeSlider(c, state).Width(240)
+	d := openPage(t, func() {
+		ui.Row().Children(func() {
+			ui.RangeSlider(state).Width(240)
 		})
 	})
 	if low := d.hit("Minimum price"); low.Value != "¥25" {
@@ -35,9 +35,9 @@ func TestRangeSliderPaintsWithoutAllocatingOnceWarm(t *testing.T) {
 	state.HighLabel = "Maximum price"
 	page := ui.NewPage(ui.PageConfig{Theme: &pageTheme})
 	canvas := benchCanvas()
-	view := func(c ui.C) {
-		ui.Row(c).Children(func() {
-			ui.RangeSlider(c, state).Width(240)
+	view := func() {
+		ui.Row().Children(func() {
+			ui.RangeSlider(state).Width(240)
 		})
 	}
 	draw := func() { drawPage(page, canvas, view) }

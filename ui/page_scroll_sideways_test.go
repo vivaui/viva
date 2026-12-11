@@ -12,10 +12,10 @@ import (
 func TestPageSidewaysScrollTakesTheWheelAndAllocatesNothing(t *testing.T) {
 	var row ui.Box
 	var across float32
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			area := ui.Scroll(c).Grow(1).Sideways().Scrollbars().Children(func() {
-				row = ui.Slot(c).Width(1500).Height(30)
+	view := func() {
+		ui.Column().Fill().Children(func() {
+			area := ui.Scroll().Grow(1).Sideways().Scrollbars().Children(func() {
+				row = ui.Slot().Width(1500).Height(30)
 			})
 			across = area.ScrollState().OffsetX
 		})

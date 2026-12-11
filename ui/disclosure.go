@@ -66,8 +66,8 @@ func (s *AccordionState) IsOpen(i int) bool {
 // Accordion declares a vertical set of disclosure rows with the theme's look.
 // The caller owns which rows are open; a click on a header flips its entry.
 //
-//	ui.Accordion(c, m.help, []ui.AccordionItem{{Title: "Shipping", Content: body}})
-func Accordion(c C, state *AccordionState, items []AccordionItem) Box {
+//	ui.Accordion(m.help, []ui.AccordionItem{{Title: "Shipping", Content: body}})
+func Accordion(state *AccordionState, items []AccordionItem) Box {
 	if state == nil {
 		panic("ui: Accordion needs a state")
 	}
@@ -75,17 +75,17 @@ func Accordion(c C, state *AccordionState, items []AccordionItem) Box {
 		panic("ui: AccordionState.Open needs one entry per item and must keep its length")
 	}
 	if state.Style == AccordionPanel {
-		return accordionPanel(c, state, items)
+		return accordionPanel(state, items)
 	}
-	root := base.Column(c).FillWidth()
+	root := base.Column().FillWidth()
 	root.Children(func() {
 		for i := range items {
 			if i > 0 {
-				base.Divider(c)
+				base.Divider()
 			}
 			index := i
-			base.Column(c).FillWidth().Children(func() {
-				header := disclosureHeader(c, &state.Open[index], items[index].Title, state.Disabled || items[index].Disabled)
+			base.Column().FillWidth().Children(func() {
+				header := disclosureHeader(&state.Open[index], items[index].Title, state.Disabled || items[index].Disabled)
 				if header.Clicked() && !state.Multiple {
 					for j := range state.Open {
 						if j != index {
@@ -93,7 +93,7 @@ func Accordion(c C, state *AccordionState, items []AccordionItem) Box {
 						}
 					}
 				}
-				content := base.Column(c)
+				content := base.Column()
 				if state.Open[index] && items[index].Content != nil {
 					content.PadBottom(16).Children(items[index].Content)
 				}
@@ -112,14 +112,14 @@ type CollapsibleState struct {
 
 // Collapsible declares one disclosure row with the theme's look: a click on the
 // header flips state.Open, and content is declared only while state.Open is true.
-func Collapsible(c C, state *CollapsibleState, title string, content func()) Box {
+func Collapsible(state *CollapsibleState, title string, content func()) Box {
 	if state == nil {
 		panic("ui: Collapsible needs a state")
 	}
-	root := base.Column(c).FillWidth()
+	root := base.Column().FillWidth()
 	root.Children(func() {
-		disclosureHeader(c, &state.Open, title, state.Disabled)
-		body := base.Column(c)
+		disclosureHeader(&state.Open, title, state.Disabled)
+		body := base.Column()
 		if state.Open && content != nil {
 			body.PadBottom(16).Children(content)
 		}
@@ -128,13 +128,13 @@ func Collapsible(c C, state *CollapsibleState, title string, content func()) Box
 }
 
 // disclosureHeader is the styled trigger shared by Accordion and Collapsible.
-func disclosureHeader(c C, open *bool, title string, disabled bool) Box {
-	theme := *c.Theme()
+func disclosureHeader(open *bool, title string, disabled bool) Box {
+	theme := *base.PageTheme()
 	foreground := theme.Foreground
 	if disabled {
 		foreground.Alpha *= 0.50
 	}
-	header := base.DisclosureBase(c, open, title).
+	header := base.DisclosureBase(open, title).
 		FillWidth().
 		Height(components.AccordionHeaderExtent(theme)).
 		PadX(8).
@@ -146,12 +146,12 @@ func disclosureHeader(c C, open *bool, title string, disabled bool) Box {
 			Focus(Look{}.Ring(theme.Metrics.FocusRing(), fadedRing(theme)))
 	}
 	header.Children(func() {
-		base.Text(c, title).
+		base.Text(title).
 			FontSize(theme.Metrics.FontSizeM).
 			Weight(gfx.WeightMedium).
 			Color(foreground)
-		base.Spacer(c)
-		base.Slot(c).Size(16, 16)
+		base.Spacer()
+		base.Slot().Size(16, 16)
 	})
 	header.Draw(paintDisclosureChevron)
 	return header

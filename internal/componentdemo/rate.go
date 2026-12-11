@@ -2,7 +2,6 @@ package componentdemo
 
 import (
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/rate"
 )
 
@@ -12,17 +11,17 @@ var rateComponent = Component{
 	Examples: []Example{
 		{ID: "default", Title: "星级评分", Description: "点击选择，再点已选的星清除；悬停预览，方向键调整。", Snippet: `m.rate = rate.New()
 // in the page:
-m.rate.View(c, "Rating", &m.score)
+m.rate.View("Rating", &m.score)
 if m.rate.Changed() {
     // m.score already holds the new score
 }`, PageSnippet: `m.rate = rate.New()
 // in the page:
-m.rate.View(c, "Rating", &m.score)
+m.rate.View("Rating", &m.score)
 if m.rate.Changed() {
     // m.score already holds the new score
 }`, PageSnippetZh: `m.rate = rate.New()
 // 在页面中：
-m.rate.View(c, "Rating", &m.score)
+m.rate.View("Rating", &m.score)
 if m.rate.Changed() {
     // m.score 已经是新的分数
 }`},
@@ -54,12 +53,12 @@ func rateDemoFor(state *State) *rateDemo {
 
 func (state *State) paintRate(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	demo := rateDemoFor(state)
-	state.drawPage(canvas, theme, size, 420, state.Text("Rate · 评分", "Rate · Rating"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 420, state.Text("Rate · 评分", "Rate · Rating"), func() {
 		if state.exampleID == "half" {
-			demo.half.View(c, state.Text("半星评分", "Half star rating"), &demo.b)
-			demo.readOnly.View(c, state.Text("平均分", "Average"), &demo.c)
+			demo.half.View(state.Text("半星评分", "Half star rating"), &demo.b)
+			demo.readOnly.View(state.Text("平均分", "Average"), &demo.c)
 			return
 		}
-		demo.basic.View(c, state.Text("评分", "Rating"), &demo.a)
+		demo.basic.View(state.Text("评分", "Rating"), &demo.a)
 	})
 }

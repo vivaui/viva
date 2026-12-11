@@ -17,7 +17,7 @@ func TestPageSwitchAnimatesLikeItsComponent(t *testing.T) {
 	theme := gfx.LightTheme()
 	on := false
 	pageClock := newParityClock()
-	view := func(c ui.C) { ui.Switch(c, &on, "") }
+	view := func() { ui.Switch(&on, "") }
 	page := ui.NewPage(ui.PageConfig{Theme: &theme, View: view})
 	pagePaint := func() { page.Draw(pageClock.canvas, gfx.Rect{Width: 200, Height: 100}, view) }
 	pageClock.step(false, pagePaint)
@@ -58,8 +58,8 @@ func TestPageSwitchAnimatesLikeItsComponent(t *testing.T) {
 // the control schedules no frame and a later paint is the same picture, so a
 // hand-painted hover and a page one cannot drift apart over time.
 func TestHoverPaintsAtOnceAndSchedulesNoFrames(t *testing.T) {
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Fill().Pad(60).Children(func() { ui.Button(c, "Save") })
+	d := openPage(t, func() {
+		ui.Column().Fill().Pad(60).Children(func() { ui.Button("Save") })
 	})
 	before := d.driver.Snapshot().Primitives
 	hit := d.hit("Save")
@@ -90,9 +90,9 @@ func TestHoverPaintsAtOnceAndSchedulesNoFrames(t *testing.T) {
 // offset, and later frames are the same picture, so scrolling is not an
 // animation with intermediate positions.
 func TestScrollMovesAtOnceAndSchedulesNoFrames(t *testing.T) {
-	d := openPage(t, func(c ui.C) {
-		ui.Scroll(c).Fill().AlwaysScrollbars().Children(func() {
-			ui.Column(c).Children(func() { ui.Slot(c).Height(1000) })
+	d := openPage(t, func() {
+		ui.Scroll().Fill().AlwaysScrollbars().Children(func() {
+			ui.Column().Children(func() { ui.Slot().Height(1000) })
 		})
 	})
 	before := d.driver.Snapshot().Primitives

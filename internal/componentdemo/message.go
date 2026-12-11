@@ -10,67 +10,67 @@ var messageComponent = Component{
 	ID: "message", Title: "Message", Category: "Communication", Summary: "带头像、元数据与可组合正文槽的消息行。",
 	paint: (*State).paintMessage, initialize: (*State).initializeMessage,
 	Examples: []Example{
-		{ID: "default", Title: "收到的消息", Description: "页面视图组合头像、名称、时间、正文与操作，正文使用 ui.Bubble。", Snippet: `message.View(c, "Ari", message.New().
+		{ID: "default", Title: "收到的消息", Description: "页面视图组合头像、名称、时间、正文与操作，正文使用 ui.Bubble。", Snippet: `message.View("Ari", message.New().
     Name("Ari · Design").Time("09:42").Avatar("AR").
     Body("Native preview ready.").
-    Actions(func(c ui.C) {
-        if ui.Button(c, "Copy").Ghost().Small().Clicked() {
+    Actions(func() {
+        if ui.Button("Copy").Ghost().Small().Clicked() {
             state.copied = true
         }
-    }))`, PageSnippet: `message.View(c, "Ari", message.New().
+    }))`, PageSnippet: `message.View("Ari", message.New().
     Name("Ari · Design").Time("09:42").Avatar("AR").
     Body("Native preview ready.").
-    Actions(func(c ui.C) {
+    Actions(func() {
         label := "Copy"
         if m.copied {
             label = "Copied"
         }
-        if ui.Button(c, label).Ghost().Small().Clicked() {
+        if ui.Button(label).Ghost().Small().Clicked() {
             m.copied = true
         }
-    }))`, PageSnippetZh: `message.View(c, "Ari", message.New().
+    }))`, PageSnippetZh: `message.View("Ari", message.New().
     Name("Ari · 设计").Time("09:42").Avatar("AR").
     Body("原生预览已就绪。").
-    Actions(func(c ui.C) {
+    Actions(func() {
         label := "复制"
         if m.copied {
             label = "已复制"
         }
-        if ui.Button(c, label).Ghost().Small().Clicked() {
+        if ui.Button(label).Ghost().Small().Clicked() {
             m.copied = true
         }
     }))`},
-		{ID: "alignment", Title: "双向消息", Description: "Start 与 End 互为镜像：结束方向的头像在末尾，气泡与元数据靠右。", Snippet: `message.View(c, "Ari", message.New().
+		{ID: "alignment", Title: "双向消息", Description: "Start 与 End 互为镜像：结束方向的头像在末尾，气泡与元数据靠右。", Snippet: `message.View("Ari", message.New().
     Name("Ari · Design").Time("09:42").Avatar("AR").
     Body("Native preview ready."))
-message.View(c, "You", message.New().End().
+message.View("You", message.New().End().
     Name("You").Time("Delivered").Avatar("YO").
-    Surface(ui.BubblePrimary).Body("Ship the compact variant."))`, PageSnippet: `message.View(c, "Ari", message.New().
+    Surface(ui.BubblePrimary).Body("Ship the compact variant."))`, PageSnippet: `message.View("Ari", message.New().
     Name("Ari · Design").Time("09:42").Avatar("AR").
     Body("Native preview ready."))
-message.View(c, "You", message.New().End().
+message.View("You", message.New().End().
     Name("You").Time("Delivered").Avatar("YO").
-    Surface(ui.BubblePrimary).Body("Ship the compact variant."))`, PageSnippetZh: `message.View(c, "Ari", message.New().
+    Surface(ui.BubblePrimary).Body("Ship the compact variant."))`, PageSnippetZh: `message.View("Ari", message.New().
     Name("Ari · 设计").Time("09:42").Avatar("AR").
     Body("原生预览已就绪。"))
-message.View(c, "我", message.New().End().
+message.View("我", message.New().End().
     Name("我").Time("已送达").Avatar("YO").
     Surface(ui.BubblePrimary).Body("发布紧凑变体。"))`},
-		{ID: "group", Title: "连续消息", Description: "同一发送者的连续行只预留头像位，最后一行显示头像与时间。", Snippet: `message.Group(c, "Ari",
+		{ID: "group", Title: "连续消息", Description: "同一发送者的连续行只预留头像位，最后一行显示头像与时间。", Snippet: `message.Group("Ari",
     message.New().ReserveAvatar().
         Body("Native preview is ready."),
     message.New().ReserveAvatar().
         Body("I checked the narrow window too."),
     message.New().Avatar("AR").Time("09:42").
         Body("Ship it when the gate is green."),
-)`, PageSnippet: `message.Group(c, "Ari",
+)`, PageSnippet: `message.Group("Ari",
     message.New().ReserveAvatar().
         Body("Native preview is ready."),
     message.New().ReserveAvatar().
         Body("I checked the narrow window too."),
     message.New().Avatar("AR").Time("09:42").
         Body("Ship it when the gate is green."),
-)`, PageSnippetZh: `message.Group(c, "Ari",
+)`, PageSnippetZh: `message.Group("Ari",
     message.New().ReserveAvatar().
         Body("原生预览已就绪。"),
     message.New().ReserveAvatar().
@@ -83,20 +83,20 @@ message.View(c, "我", message.New().End().
 
 func (state *State) paintMessage(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	demo := messageDemoFor(state)
-	state.drawPage(canvas, theme, size, 600, state.Text("Message · 对话组合", "Message · Conversation"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 600, state.Text("Message · 对话组合", "Message · Conversation"), func() {
 		switch state.exampleID {
 		case "alignment":
-			message.View(c, state.Text("收到的消息", "Incoming message"), message.New().
+			message.View(state.Text("收到的消息", "Incoming message"), message.New().
 				Name(state.Text("Ari · 设计", "Ari · Design")).
 				Time("09:42").Avatar("AR").
 				Body(state.Text("原生预览已就绪。", "Native preview ready."))).FillWidth()
-			message.View(c, state.Text("发送的消息", "Outgoing message"), message.New().End().
+			message.View(state.Text("发送的消息", "Outgoing message"), message.New().End().
 				Name(state.Text("我", "You")).
 				Time(state.Text("已送达", "Delivered")).Avatar("YO").
 				Surface(ui.BubblePrimary).
 				Body(state.Text("发布紧凑变体。", "Ship the compact variant."))).FillWidth()
 		case "group":
-			message.Group(c, state.Text("连续消息", "Consecutive messages"),
+			message.Group(state.Text("连续消息", "Consecutive messages"),
 				message.New().ReserveAvatar().
 					Body(state.Text("原生预览已就绪。", "Native preview is ready.")),
 				message.New().ReserveAvatar().
@@ -105,7 +105,7 @@ func (state *State) paintMessage(canvas *gfx.Canvas, theme gfx.Theme, size gfx.S
 					Body(state.Text("门禁通过后就发布。", "Ship it when the gate is green.")),
 			).FillWidth()
 		default:
-			message.View(c, state.Text("消息", "Message"), message.New().
+			message.View(state.Text("消息", "Message"), message.New().
 				Name(state.Text("Ari · 设计", "Ari · Design")).
 				Time("09:42").Avatar("AR").
 				Body(state.Text("原生预览已就绪。", "Native preview ready.")).
@@ -118,7 +118,7 @@ func (state *State) paintMessage(canvas *gfx.Canvas, theme gfx.Theme, size gfx.S
 // It is kept beside the State rather than rebuilt in each paint.
 type messageDemo struct {
 	state  *State
-	action func(ui.C)
+	action func()
 }
 
 // messageDemos is keyed by State because the constrained demo model has no
@@ -140,12 +140,12 @@ func messageDemoFor(state *State) *messageDemo {
 }
 
 // actions declares the copy control; the click changes the caller-owned state.
-func (d *messageDemo) actions(c ui.C) {
+func (d *messageDemo) actions() {
 	label := d.state.Text("复制", "Copy")
 	if d.state.values[0] != 0 {
 		label = d.state.Text("已复制", "Copied")
 	}
-	if ui.Button(c, label).Ghost().Small().Clicked() {
+	if ui.Button(label).Ghost().Small().Clicked() {
 		d.state.values[0] = 1
 	}
 }

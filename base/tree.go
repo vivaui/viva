@@ -40,6 +40,7 @@ type TreeNode struct {
 // one let go on. Typing the start of a row's name moves to it.
 type TreeState struct {
 	ListState
+	route     *treeRoute
 	Node      func(i int) TreeNode
 	RowHeight float32
 	Indent    float32
@@ -76,7 +77,6 @@ type TreeState struct {
 	declared        []TreeRow // the rows of the last paint
 	declare         func(i int, Box Box)
 	paint           func(*DrawContext)
-	c               C
 	rowLabel        func(int) string
 	Content         func(int)
 	// Disclosure replaces the arrows the tree draws for branches and the width of the
@@ -168,14 +168,15 @@ func (s *TreeState) Chosen() (int, bool) { return s.chosen, s.chosen >= 0 }
 // what is in the row after its chevron (an icon, the name, a count). Keep label and
 // content in the model, as Node is: a method value made in each paint allocates.
 //
-//	ui.Tree(c, &m.files, len(m.visible), m.name, nil).Grow(1)
+//	ui.Tree(&m.files, len(m.visible), m.name, nil).Grow(1)
 //	if i, ok := m.files.Toggled(); ok { m.toggle(i) }
 //	if i, ok := m.files.Chosen(); ok { m.open(i) }
 //
-// Not inside a Memo.
-func Tree(c C, state *TreeState, n int, Label func(i int) string, Content func(i int)) Box {
+// A Memo retains the tree's rows, scroll state and keyboard routes when skipped.
+func Tree(state *TreeState, n int, Label func(i int) string, Content func(i int)) Box {
+	c := current()
+
 	p := c.page
-	p.ForbidInMemo("Tree")
 	if state.Node == nil {
 		panic("ui: Tree needs TreeState.Node, which describes each visible row")
 	}
@@ -189,7 +190,7 @@ func Tree(c C, state *TreeState, n int, Label func(i int) string, Content func(i
 	state.toggled, state.chosen = -1, -1
 	state.dropped = TreeMove{From: -1}
 	state.customKeys = false // TreeKeys(false) sets it again after this declaration
-	state.c, state.rowLabel, state.Content, state.n = c, Label, Content, n
+	state.rowLabel, state.Content, state.n = Label, Content, n
 	state.nameOf, state.f = Label, c.f
 	if state.CanDrop != nil {
 		state.dragPointer(c.f.Surface)
@@ -201,10 +202,10 @@ func Tree(c C, state *TreeState, n int, Label func(i int) string, Content func(i
 	// List does: its rows sit in the tree's own row scope.
 	state.ListState.list.f = c.f
 	state.ListState.list.rows = state.rows
-	area := p.ListArea(c, &state.ListState, n, false, state.declare)
+	area := p.ListArea(&state.ListState, n, false, state.declare)
 	state.Scroll = c.f.Exts[c.f.Nodes[area.i].Ext].scrollState
-	state.c, state.rowLabel, state.Content = nil, nil, nil // the model's functions: not kept past the paint
-	p.trees = append(p.trees, state)
+	state.rowLabel, state.Content = nil, nil // the model's functions: not kept past the paint
+	p.keepTree(state)
 	if p.treeRoute == nil {
 		p.keyRoute, p.treeRoute, p.typeRoute = (*Page).RouteKey, (*Page).TreeKey, (*Page).TypeKey
 	}
@@ -218,13 +219,15 @@ func Tree(c C, state *TreeState, n int, Label func(i int) string, Content func(i
 // application then moves the focus itself, typically to TreeState.RowID. The
 // default is true. Chain it on the Box Tree returns.
 //
-//	ui.Tree(c, &m.tree, rows, m.label, nil).TreeKeys(false)
+//	ui.Tree(&m.tree, rows, m.label, nil).TreeKeys(false)
 func (b Box) TreeKeys(on bool) Box {
 	b.N()
 	found := false
 	if p := b.f.page; p != nil {
 		for _, s := range p.trees {
-			if s.f != b.f || s.list.area != b.i {
+			// The area of a retained Tree is the node index of the paint it was
+			// last declared in, which this box may have taken since.
+			if s.f != b.f || s.list.area != b.i || s.route == nil || s.route.declared != p.epoch {
 				continue
 			}
 			found = true
@@ -420,7 +423,7 @@ func (s *TreeState) edgeScroll(Surface *gfx.Canvas) {
 	if drag.View.Height <= 0 {
 		return
 	}
-	band := min(s.rowHeight(&s.c.f.Palette), drag.View.Height/4)
+	band := min(s.rowHeight(&current().f.Palette), drag.View.Height/4)
 	dragEdgeScroll(Surface, s.Scroll, drag.View, drag.at, band, &drag.scrolled)
 }
 

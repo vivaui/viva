@@ -14,8 +14,8 @@ func TestTextAreaMonoPlacesAPressByCells(t *testing.T) {
 	const cell = 12
 	var notes ui.Field
 	notes.SetText(value)
-	view := func(c ui.C) {
-		ui.TextArea(c, &notes, "Notes", "").Width(160).Height(90).MonoFace(gfx.MonoClassic)
+	view := func() {
+		ui.TextArea(&notes, "Notes", "").Width(160).Height(90).MonoFace(gfx.MonoClassic)
 	}
 	canvas := benchCanvas()
 	canvas.SetCellMeasurer(func(_ float32, face gfx.MonoFace) (float32, float32) {
@@ -53,8 +53,8 @@ func TestTextAreaMonoAutoGrowCountsCellRows(t *testing.T) {
 	var notes ui.Field
 	notes.SetText(strings.Repeat("i", 32))
 	var box ui.Box
-	view := func(c ui.C) {
-		box = ui.TextArea(c, &notes, "Notes", "").Width(120).PadX(19).FontSize(fontSize).Mono().AutoGrow(6)
+	view := func() {
+		box = ui.TextArea(&notes, "Notes", "").Width(120).PadX(19).FontSize(fontSize).Mono().AutoGrow(6)
 	}
 	canvas := benchCanvas()
 	canvas.SetCellMeasurer(func(float32, gfx.MonoFace) (float32, float32) { return cell, 19 })

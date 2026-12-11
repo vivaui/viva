@@ -9,7 +9,7 @@ var popoverComponent = Component{
 	ID: "popover", Title: "Popover", Category: "Overlay", Summary: "锚定、可关闭且不启动后台工作的非模态浮层。",
 	paint: (*State).paintPopover,
 	Examples: []Example{
-		{ID: "default", Title: "锚定浮层", Description: "点击触发器切换底部居中的生产 Popover。", Snippet: `trigger := ui.Button(c, "Open details").Outline().Self(ui.Start).Hit(tree.ID(page, "trigger"), "Open details")
+		{ID: "default", Title: "锚定浮层", Description: "点击触发器切换底部居中的生产 Popover。", Snippet: `trigger := ui.Button("Open details").Outline().Self(ui.Start).Hit(tree.ID(page, "trigger"), "Open details")
 if trigger.Clicked() {
     open = !open
 }
@@ -20,20 +20,20 @@ if open {
     }).Paint("Native surface", "Clamped to the viewport without timers.")
 }
 if canvas.Clicked(m.dismissID) { open = false }`, PageSnippet: `open := false
-trigger := ui.Button(c, "Open details").Outline().Self(ui.Start)
+trigger := ui.Button("Open details").Outline().Self(ui.Start)
 if trigger.Clicked() {
     open = !open
 }
-ui.Popover(c, trigger, &open, ui.PopoverSpec{
+ui.Popover(trigger, &open, ui.PopoverSpec{
     Title: "Native surface",
     Description: "Clamped to the current viewport without timers.",
     Scope: m.scope, DismissID: m.dismissID,
 }, func() {})`, PageSnippetZh: `open := false
-trigger := ui.Button(c, "Open details").Outline().Self(ui.Start)
+trigger := ui.Button("Open details").Outline().Self(ui.Start)
 if trigger.Clicked() {
     open = !open
 }
-ui.Popover(c, trigger, &open, ui.PopoverSpec{
+ui.Popover(trigger, &open, ui.PopoverSpec{
     Title: "Native surface",
     Description: "Clamped to the current viewport without timers.",
     Scope: m.scope, DismissID: m.dismissID,
@@ -50,12 +50,12 @@ if components.BeginButton(canvas, theme, actionID, layout.Body).Secondary(label)
     enabled = !enabled
 }
 popover.End()`, PageSnippet: `open := false
-trigger := ui.Button(c, "Open details").Outline().Self(ui.Start)
+trigger := ui.Button("Open details").Outline().Self(ui.Start)
 if trigger.Clicked() {
     open = !open
 }
 enabled := false
-ui.Popover(c, trigger, &open, ui.PopoverSpec{
+ui.Popover(trigger, &open, ui.PopoverSpec{
     Title: "Build status",
     Description: "The stable host owns this overlay state.",
     Scope: m.scope, DismissID: m.dismissID,
@@ -64,16 +64,16 @@ ui.Popover(c, trigger, &open, ui.PopoverSpec{
     if enabled {
         label = "Diagnostics enabled"
     }
-    if ui.Button(c, label).Secondary().Clicked() {
+    if ui.Button(label).Secondary().Clicked() {
         enabled = !enabled
     }
 })`, PageSnippetZh: `open := false
-trigger := ui.Button(c, "Open details").Outline().Self(ui.Start)
+trigger := ui.Button("Open details").Outline().Self(ui.Start)
 if trigger.Clicked() {
     open = !open
 }
 enabled := false
-ui.Popover(c, trigger, &open, ui.PopoverSpec{
+ui.Popover(trigger, &open, ui.PopoverSpec{
     Title: "Build status",
     Description: "The stable host owns this overlay state.",
     Scope: m.scope, DismissID: m.dismissID,
@@ -82,7 +82,7 @@ ui.Popover(c, trigger, &open, ui.PopoverSpec{
     if enabled {
         label = "Diagnostics enabled"
     }
-    if ui.Button(c, label).Secondary().Clicked() {
+    if ui.Button(label).Secondary().Clicked() {
         enabled = !enabled
     }
 })`},
@@ -98,13 +98,13 @@ var (
 )
 
 func (state *State) paintPopover(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
-	state.drawPage(canvas, theme, size, 560, "Popover", func(c ui.C) {
-		demo := ui.State[popoverDemo](c, "popover-demo")
+	state.drawPage(canvas, theme, size, 560, "Popover", func() {
+		demo := ui.State[popoverDemo]("popover-demo")
 		label := state.Text("打开详情", "Open details")
 		if demo.open {
 			label = state.Text("关闭详情", "Close details")
 		}
-		trigger := ui.Button(c, label).Outline().Self(ui.Start).Hit(popoverTrigger, label)
+		trigger := ui.Button(label).Outline().Self(ui.Start).Hit(popoverTrigger, label)
 		if trigger.Clicked() {
 			demo.open = !demo.open
 		}
@@ -112,23 +112,27 @@ func (state *State) paintPopover(canvas *gfx.Canvas, theme gfx.Theme, size gfx.S
 		if state.exampleID == "custom-body" {
 			title, description = "Build status", "The stable host owns this overlay state."
 		}
-		ui.Popover(c, trigger, &demo.open, ui.PopoverSpec{
+		keep := state.kept()
+		if keep.popoverBody == nil {
+			keep.popoverBody = func() {
+				if state.exampleID != "custom-body" {
+					return
+				}
+				status := "Diagnostics disabled"
+				if demo.enabled {
+					status = "Diagnostics enabled"
+				}
+				if ui.Button(status).Secondary().Hit(popoverAction, status).Clicked() {
+					demo.enabled = !demo.enabled
+				}
+			}
+		}
+		ui.Popover(trigger, &demo.open, ui.PopoverSpec{
 			Title: title, Description: description,
 			Scope: popoverScope, DismissID: popoverDismiss,
-		}, func() {
-			if state.exampleID != "custom-body" {
-				return
-			}
-			status := "Diagnostics disabled"
-			if demo.enabled {
-				status = "Diagnostics enabled"
-			}
-			if ui.Button(c, status).Secondary().Hit(popoverAction, status).Clicked() {
-				demo.enabled = !demo.enabled
-			}
-		})
+		}, keep.popoverBody)
 		if !demo.open {
-			caption(c, state.Text("点击触发器打开锚定浮层。", "Click the trigger to open the anchored popover."))
+			caption(state.Text("点击触发器打开锚定浮层。", "Click the trigger to open the anchored popover."))
 		}
 		state.flags &^= 1
 		if demo.open {

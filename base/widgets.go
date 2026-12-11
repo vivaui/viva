@@ -59,6 +59,12 @@ type segmented struct {
 }
 
 func (w *Widgets) reset() {
+	for i := range w.dialogs {
+		w.dialogs[i].route = nil
+	}
+	for i := range w.popovers {
+		w.popovers[i].anchor = nil
+	}
 	w.tables, w.tabs, w.selects, w.dialogs = w.tables[:0], w.tabs[:0], w.selects[:0], w.dialogs[:0]
 	w.alertDialogs = w.alertDialogs[:0]
 	w.inputs, w.groups, w.textareas, w.segmented, w.choices = w.inputs[:0], w.groups[:0], w.textareas[:0], w.segmented[:0], w.choices[:0]

@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/inputtag"
 )
 
@@ -17,9 +18,9 @@ type model struct {
 	rej  int
 }
 
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(16).Children(func() {
-		m.t.View(c, "Hosts", m.tags, m.spec).FillWidth()
+func (m *model) page() {
+	ui.Column().Fill().Pad(16).Children(func() {
+		m.t.View("Hosts", m.tags, m.spec).FillWidth()
 		if v, ok := m.t.Added(); ok {
 			m.tags = append(m.tags, v)
 		}
@@ -41,7 +42,7 @@ func open(t *testing.T, m *model) driver {
 	t.Helper()
 	m.t = inputtag.New()
 	page := ui.NewPage(ui.PageConfig{View: m.page})
-	d, err := app.NewDriver(ui.Configure(page, app.Config{Width: 420, Height: 240, Invalidator: new(app.Invalidator)}), nil)
+	d, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 420, Height: 240, Invalidator: new(app.Invalidator)}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

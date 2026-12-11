@@ -15,8 +15,8 @@ import (
 //		return fetch(ctx)
 //	})
 //
-//	func (m *model) page(c ui.C) {
-//		ui.Effect(c, m.load, m.dir)
+//	func (m *model) page() {
+//		ui.Effect(m.load, m.dir)
 //		if result, err, ok := m.load.Take(); ok {
 //			m.apply(result, err)
 //		}
@@ -33,7 +33,7 @@ import (
 // Sequential makes the next run wait for the previous one to return, for work
 // that must not overlap.
 //
-// The run function must not touch a C, Box or frame: it runs off the paint.
+// The run function must not touch a Box or frame: it runs off the paint.
 // Its result is read in the page with Take, on the UI thread, after the effect
 // was declared; a page drawn into a canvas of the application's own without
 // PageConfig.Invalidator keeps the result for the next paint but cannot wake the
@@ -50,6 +50,7 @@ type EffectState[T any, K comparable] struct {
 	inflight   bool // Sequential: a run's goroutine has not returned
 	pending    bool // Sequential: a run waits for the one in flight
 	listed     bool // in the page's effects
+	slot       int
 	runID      uint64
 	cancelFn   context.CancelFunc
 	result     T
@@ -57,6 +58,8 @@ type EffectState[T any, K comparable] struct {
 	has        bool
 	epoch      uint32 // the paint that last declared it
 	invalidate window.Invalidator
+	version    uint64
+	owners     map[*identityOwner]*effectOwner[K]
 }
 
 // NewEffect makes the state of one effect whose run function does not need its
@@ -98,41 +101,48 @@ func (s *EffectState[T, K]) Sequential() *EffectState[T, K] {
 	return s
 }
 
-// Effect declares state's work for key in the page c. The same key does not
+// Effect declares state's work for key in the page. The same key does not
 // start it again; a different key cancels the run and starts a new one. By
 // default the new run starts before the cancelled one returned, so the two can
 // overlap; a state that called Sequential starts it after the previous one
 // returned. A state whose work finished and whose key did not change keeps its
-// result for Take. Not inside a Memo, whose copies are not declared.
-func Effect[T any, K comparable](c C, state *EffectState[T, K], key K) {
+// result for Take. A Memo retains its ownership without restarting the work.
+func Effect[T any, K comparable](state *EffectState[T, K], key K) {
+	c := current()
+
 	if c == nil || c.page == nil || c.f == nil {
 		panic("ui: Effect is for a page")
-	}
-	if c.f.memoDepth > 0 {
-		panic("ui: Effect in a Memo: a copied part is not declared, so its work would be cancelled; declare it outside the Memo")
 	}
 	if state == nil {
 		panic("ui: Effect needs its state")
 	}
-	state.use(c, key)
+	state.use(key)
 }
 
 // Take returns the result a run finished with, once, and clears it. It is read
 // on the UI thread, after the effect was declared in the page.
 func (s *EffectState[T, K]) Take() (T, error, bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if !s.has {
+		s.mu.Unlock()
 		var zero T
 		return zero, nil, false
 	}
 	result, err := s.result, s.err
 	var zero T
 	s.result, s.err, s.has = zero, nil, false
+	s.version++
+	invalidate := s.invalidate
+	s.mu.Unlock()
+	if invalidate != nil {
+		invalidate.Invalidate()
+	}
 	return result, err, true
 }
 
-func (s *EffectState[T, K]) use(c C, key K) {
+func (s *EffectState[T, K]) use(key K) {
+	c := current()
+
 	p := c.page
 	if p.effectContext == nil {
 		p.effectContext, p.effectCancel = context.WithCancel(context.Background())
@@ -157,9 +167,11 @@ func (s *EffectState[T, K]) use(c C, key K) {
 		s.epoch = p.epoch
 		if !s.listed {
 			s.listed = true
+			s.slot = len(p.effects)
 			p.effects = append(p.effects, s)
 		}
 	}
+	s.declareOwnerLocked(p, key)
 	if s.sequential && s.inflight {
 		if s.keySet && s.key == key {
 			s.mu.Unlock()
@@ -179,6 +191,11 @@ func (s *EffectState[T, K]) use(c C, key K) {
 	} else if s.keySet && s.key == key {
 		s.mu.Unlock()
 		return
+	} else if s.cancelFn != nil {
+		// The run before this one returned, and its context still belongs to the
+		// key it ran for: replacing the key releases it, as cancelLocked does
+		// for a run in flight.
+		s.cancelLocked()
 	}
 	id, ctx, run, started := s.beginLocked(p, key)
 	s.mu.Unlock()
@@ -236,8 +253,10 @@ func (s *EffectState[T, K]) finish(ID uint64, result T, err error) {
 		return
 	}
 	s.running = false
-	s.cancelFn = nil
+	// The key still owns its context after the run returns. Replacement,
+	// unmount or page close releases that context, not loss of the handle.
 	s.result, s.err, s.has = result, err, true
+	s.version++
 	invalidate := s.invalidate
 	s.mu.Unlock()
 	if invalidate != nil {
@@ -250,9 +269,20 @@ func (s *EffectState[T, K]) finish(ID uint64, result T, err error) {
 func (s *EffectState[T, K]) cancel() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, group := range s.owners {
+		group.life.owner, group.life.state = nil, nil
+	}
+	s.owners = nil
+	s.removeLocked()
+}
+
+func (s *EffectState[T, K]) removeLocked() {
 	s.cancelLocked()
 	s.keySet = false
-	s.listed = false
+	if s.listed {
+		s.owner.removeEffect(s, s.slot)
+		s.listed = false
+	}
 	s.has = false
 	s.pending = false
 	s.invalidate = nil
@@ -272,38 +302,34 @@ func (s *EffectState[T, K]) cancelLocked() {
 	s.runID++
 }
 
-func (s *EffectState[T, K]) seen() uint32 {
-	s.mu.Lock()
-	epoch := s.epoch
-	s.mu.Unlock()
-	return epoch
-}
-
 // effectState is an EffectState without its value and key types, so the page can
 // cancel the ones it no longer declares.
 type effectState interface {
-	seen() uint32
 	cancel()
+	setSlot(int)
+	keep(*Page, *effectOwnerLife)
+	unchanged(*Page, *effectOwnerLife) bool
+	drop(*Page, *effectOwnerLife)
 }
 
-// settleEffects cancels the effects the paint did not declare and keeps the
-// page's list small.
-func (p *Page) settleEffects() {
-	if len(p.effects) == 0 {
-		return
+func (s *EffectState[T, K]) setSlot(slot int) {
+	s.mu.Lock()
+	s.slot = slot
+	s.mu.Unlock()
+}
+
+func (p *Page) removeEffect(state effectState, slot int) {
+	last := len(p.effects) - 1
+	if slot < 0 || slot > last || p.effects[slot] != state {
+		panic("ui: Effect lost its page registration")
 	}
-	keep := p.effects[:0]
-	for _, state := range p.effects {
-		if state.seen() == p.epoch {
-			keep = append(keep, state)
-		} else {
-			state.cancel()
-		}
+	if slot != last {
+		moved := p.effects[last]
+		p.effects[slot] = moved
+		moved.setSlot(slot)
 	}
-	for i := len(keep); i < len(p.effects); i++ {
-		p.effects[i] = nil // do not keep a cancelled effect's result alive
-	}
-	p.effects = keep
+	p.effects[last] = nil
+	p.effects = trimFlexCapacity(p.effects[:last])
 }
 
 // Close ends the page's effects. Config's OnClosed calls it for a page that
@@ -311,18 +337,91 @@ func (p *Page) settleEffects() {
 // goes away. It is safe to call more than once, and a closed page declares no
 // new work.
 func (p *Page) Close() {
+	if p.closed {
+		return
+	}
+	p.closed = true
+	p.closeShortcuts()
+	p.closeIdentities()
 	p.cancelEffects()
+	closers := p.closers
+	p.closers = nil
+	for _, fn := range closers {
+		fn()
+	}
 }
 
 // cancelEffects stops every effect of the page and cancels the context their
 // runs derive from, when the window closes.
 func (p *Page) cancelEffects() {
-	for _, state := range p.effects {
-		state.cancel()
+	for len(p.effects) != 0 {
+		p.effects[len(p.effects)-1].cancel()
 	}
 	p.effects = p.effects[:0]
 	if p.effectCancel != nil {
 		p.effectCancel()
 		p.effectCancel = nil
+	}
+}
+
+type effectOwner[K comparable] struct {
+	life    effectOwnerLife
+	key     K
+	version uint64
+}
+
+func (s *EffectState[T, K]) declareOwnerLocked(p *Page, key K) {
+	owner := p.identityOwner()
+	if s.owners == nil {
+		s.owners = make(map[*identityOwner]*effectOwner[K])
+	}
+	group := s.owners[owner]
+	if group == nil {
+		group = &effectOwner[K]{life: effectOwnerLife{owner: owner, state: s}}
+		s.owners[owner] = group
+		scope := owner.makeEffectScope()
+		scope.owned = append(scope.owned, &group.life)
+	} else if n := len(p.recording); n != 0 && p.checkingMemos() && p.recording[n-1].checkedCopy && group.key != key {
+		s.mu.Unlock()
+		panic("ui: MemoCheck: Effect key changed with the same value (" + p.tree.Text(p.recording[n-1].id) + ")")
+	}
+	group.key, group.version = key, s.version
+	if group.life.declared != p.epoch {
+		group.life.declared = p.epoch
+		owner.touched++
+		p.recordEffects([]*effectOwnerLife{&group.life})
+	}
+}
+
+func (s *EffectState[T, K]) keep(p *Page, life *effectOwnerLife) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	group := s.owners[life.owner]
+	if s.owner != p || group == nil || &group.life != life || !s.keySet || group.key != s.key {
+		panic("ui: retained Effect lost its key or declaration owner")
+	}
+	s.epoch = p.epoch
+}
+
+func (s *EffectState[T, K]) unchanged(p *Page, life *effectOwnerLife) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	group := s.owners[life.owner]
+	return group != nil && &group.life == life && s.owner == p && s.keySet &&
+		group.key == s.key && group.version == s.version && !s.has
+}
+
+func (s *EffectState[T, K]) drop(p *Page, life *effectOwnerLife) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	group := s.owners[life.owner]
+	if s.owner != p || group == nil || &group.life != life {
+		return
+	}
+	delete(s.owners, life.owner)
+	life.owner, life.state = nil, nil
+	if len(s.owners) == 0 {
+		s.owners = nil
+		s.removeLocked()
 	}
 }

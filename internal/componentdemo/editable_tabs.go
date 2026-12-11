@@ -14,7 +14,7 @@ var editableTabsComponent = Component{
 	Examples: []Example{
 		{ID: "default", Title: "关闭与新增", Description: "标签宽度随标题；点 × 或中键、Delete 关闭，+ 新增。控件只报告，标签由页面持有；固定的标签没有关闭按钮。", Snippet: `m.strip = editabletabs.New()
 // m.tabs is a []editabletabs.Tab kept in the model.
-m.strip.View(c, "Sessions", &m.active, editabletabs.Spec{Tabs: m.tabs, Addable: true}).FillWidth()
+m.strip.View("Sessions", &m.active, editabletabs.Spec{Tabs: m.tabs, Addable: true}).FillWidth()
 if i, ok := m.strip.Closed(); ok {
     m.closeTab(i)
 }
@@ -22,7 +22,7 @@ if m.strip.Added() {
     m.openTab()
 }`, PageSnippet: `m.strip = editabletabs.New()
 // m.tabs is a []editabletabs.Tab kept in the model.
-m.strip.View(c, "Sessions", &m.active, editabletabs.Spec{Tabs: m.tabs, Addable: true}).FillWidth()
+m.strip.View("Sessions", &m.active, editabletabs.Spec{Tabs: m.tabs, Addable: true}).FillWidth()
 if i, ok := m.strip.Closed(); ok {
     m.closeTab(i)
 }
@@ -30,7 +30,7 @@ if m.strip.Added() {
     m.openTab()
 }`, PageSnippetZh: `m.strip = editabletabs.New()
 // m.tabs 是保存在模型里的 []editabletabs.Tab。
-m.strip.View(c, "Sessions", &m.active, editabletabs.Spec{Tabs: m.tabs, Addable: true}).FillWidth()
+m.strip.View("Sessions", &m.active, editabletabs.Spec{Tabs: m.tabs, Addable: true}).FillWidth()
 if i, ok := m.strip.Closed(); ok {
     m.closeTab(i)
 }
@@ -68,8 +68,8 @@ func editableTabsDemoFor(state *State) *editableTabsDemo {
 func (state *State) paintEditableTabs(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	demo := editableTabsDemoFor(state)
 	spec := editabletabs.Spec{Tabs: demo.tabs, Addable: state.exampleID != "overflow", CloseLabel: state.Text("关闭", "Close"), AddLabel: state.Text("新增标签", "Add tab")}
-	state.drawPage(canvas, theme, size, 560, state.Text("Editable Tabs · 标签条", "Editable Tabs"), func(c ui.C) {
-		strip := demo.strip.View(c, state.Text("会话", "Sessions"), &demo.active, spec)
+	state.drawPage(canvas, theme, size, 560, state.Text("Editable Tabs · 标签条", "Editable Tabs"), func() {
+		strip := demo.strip.View(state.Text("会话", "Sessions"), &demo.active, spec)
 		if state.exampleID == "overflow" {
 			strip.Width(320)
 		} else {
@@ -87,7 +87,7 @@ func (state *State) paintEditableTabs(canvas *gfx.Canvas, theme gfx.Theme, size 
 			demo.active = len(demo.tabs) - 1
 		}
 		if len(demo.tabs) > 0 {
-			ui.Text(c, demo.tabs[min(demo.active, len(demo.tabs)-1)].Title).Muted()
+			ui.Text(demo.tabs[min(demo.active, len(demo.tabs)-1)].Title).Muted()
 		}
 	})
 }

@@ -7,7 +7,7 @@
 //
 //	m.host = autocomplete.New()
 //	// in the page:
-//	m.host.View(c, &m.hostField, "Host", "Hostname", autocomplete.Spec{Options: m.known})
+//	m.host.View(&m.hostField, "Host", "Hostname", autocomplete.Spec{Options: m.known})
 //	if option, ok := m.host.Chosen(); ok {
 //		// the field already holds option
 //	}
@@ -99,10 +99,10 @@ func containsFold(s, query string) bool {
 	return false
 }
 
-func (a *Autocomplete) refresh(c ui.C) bool {
+func (a *Autocomplete) refresh() bool {
 	a.matches = a.matches[:0]
 	editor := a.field.GetEditor()
-	if editor == nil || c.Canvas().Focused() != a.id {
+	if editor == nil || ui.Canvas().Focused() != a.id {
 		return false
 	}
 	value := editor.String()
@@ -170,38 +170,38 @@ func (a *Autocomplete) choose(index int) {
 // View declares the field and, while a completion is on offer, the list under it.
 // label and placeholder are the field's. Declare the view on its own, not inside
 // a Memo.
-func (a *Autocomplete) View(c ui.C, field *ui.Field, label, placeholder string, spec Spec) ui.Box {
+func (a *Autocomplete) View(field *ui.Field, label, placeholder string, spec Spec) ui.Box {
 	if a == nil {
 		panic("autocomplete: View needs its Autocomplete")
 	}
 	a.chosen, a.pending = a.pending, 0
 	a.spec, a.field = spec, field
 	if a.id = a.fieldID; a.id.IsZero() {
-		a.id = ui.ID(c)
+		a.id = ui.ID()
 	}
-	a.open = a.refresh(c)
-	box := ui.TextField(c, field, label, placeholder, ui.WithID(a.id)).OnKey(a.key)
+	a.open = a.refresh()
+	box := ui.TextField(field, label, placeholder, ui.WithID(a.id)).OnKey(a.key)
 	if a.open {
-		ui.Popover(c, box, &a.open, ui.PopoverSpec{
+		ui.Popover(box, &a.open, ui.PopoverSpec{
 			Align: ui.Start, Padding: 4, Instant: true, NoDismiss: true, KeepOpenOnAnchor: true,
-		}, func() { a.list(c) })
+		}, func() { a.list() })
 	}
 	return box
 }
 
-func (a *Autocomplete) list(c ui.C) {
-	theme := c.Theme()
+func (a *Autocomplete) list() {
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
-	ui.Column(c).FillWidth().Children(func() {
+	ui.Column().FillWidth().Children(func() {
 		for row, index := range a.matches {
-			item := c.KeyInt(index)
-			box := ui.Row(item).FillWidth().Items(ui.Center).Pad(metrics.GapItem).Radius(metrics.RadiusControl)
+			ui.KeyInt(index)
+			box := ui.Row().FillWidth().Items(ui.Center).Pad(metrics.GapItem).Radius(metrics.RadiusControl)
 			if row == a.highlight {
 				box = box.Background(theme.Accent)
 			}
-			box = box.HitWith(ui.ID(item), a.spec.Options[index], gfx.HitOptions{Role: gfx.RoleOption, SkipFocus: true})
+			box = box.HitWith(ui.ID(), a.spec.Options[index], gfx.HitOptions{Role: gfx.RoleOption, SkipFocus: true})
 			box.Hover(ui.Look{}.Background(theme.Hover))
-			box.Children(func() { ui.Text(item, a.spec.Options[index]) })
+			box.Children(func() { ui.Text(a.spec.Options[index]) })
 			if box.Clicked() {
 				a.choose(index)
 			}

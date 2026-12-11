@@ -3,7 +3,6 @@
 package app
 
 import (
-	"sync"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -26,22 +25,9 @@ func TestContentWindowDeliversUpdatesAndHonorsClosePolicy(t *testing.T) {
 		if host.windows[0].config.Width != 960 || host.windows[0].config.Height != 720 {
 			t.Fatal("missing default size")
 		}
-		var wg sync.WaitGroup
-		count := 0
-		for range 32 {
-			wg.Go(func() {
-				if !content.Post(func() { count++ }) {
-					t.Error("rejected live update")
-				}
-			})
-		}
-		wg.Wait()
-		if count != 0 {
-			t.Fatal("background worker changed UI state")
-		}
 		host.windows[0].config.OnWake()
-		if count != 32 || wakes != 1 {
-			t.Fatal("updates were not delivered before wake", count, wakes)
+		if wakes != 1 {
+			t.Fatal("the window did not wake", wakes)
 		}
 		content.RequestClose()
 		if content.Closed() || allow == nil {
@@ -52,9 +38,6 @@ func TestContentWindowDeliversUpdatesAndHonorsClosePolicy(t *testing.T) {
 		host.windows[0].config.OnClosed()
 		if !content.Closed() || closed != 1 || second.Closed() {
 			t.Fatal("independent lifetime lost")
-		}
-		if content.Post(func() { t.Error("closed update ran") }) {
-			t.Fatal("accepted closed update")
 		}
 		host.windows[0].config.OnWake()
 		if wakes != 1 {
@@ -124,46 +107,9 @@ func TestContentWindowRejectedOpenAndPendingUpdateTeardown(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		content.Post(func() { t.Error("update outlived native content") })
 		host.windows[0].config.OnClosed()
 		content.Close()
 		host.windows[0].config.OnWake()
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestContentWindowPostQueueIsBoundedAndReusable(t *testing.T) {
-	host := &fakeHost{}
-	useHost(t, host)
-	if err := RunApplication(func(application *Application) error {
-		content, err := application.OpenContentWindow(Config{}, nil)
-		if err != nil {
-			return err
-		}
-		delivered := 0
-		for range postLimit {
-			if !content.Post(func() { delivered++ }) {
-				t.Fatal("rejected update before queue reached its limit")
-			}
-		}
-		if content.Post(func() { t.Error("overflow update ran") }) {
-			t.Fatal("accepted update beyond queue limit")
-		}
-		host.windows[0].config.OnWake()
-		if delivered != postLimit {
-			t.Fatalf("delivered %d queued updates", delivered)
-		}
-		if !content.Post(func() { delivered++ }) {
-			t.Fatal("drained queue did not accept another update")
-		}
-		host.windows[0].config.OnWake()
-		if delivered != postLimit+1 {
-			t.Fatal("reused queue did not deliver its update")
-		}
-		content.Close()
-		host.windows[0].config.OnClosed()
 		return nil
 	}); err != nil {
 		t.Fatal(err)

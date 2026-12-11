@@ -1,48 +1,118 @@
 package base
 
-import "github.com/vivaui/viva/gfx"
+import (
+	"slices"
+
+	"github.com/vivaui/viva/gfx"
+)
+
+func (p *Page) keepReplayRetention(canvas *gfx.Canvas) {
+	// A page that reads tracked values, or whose root owns routes, replays
+	// itself when nothing changed, so it keeps the paint before the last one
+	// whatever it holds. A root that declares an overlay is not replayed, and
+	// keeps nothing for it.
+	if p.memoRoots.first != nil || p.detachedRoots != 0 || p.tracked || p.rootScope.routes != nil && !p.rootStateful {
+		if p.replayRetention == nil {
+			p.replayRetention = canvas.RetainPrevious()
+		}
+	} else if p.replayRetention != nil {
+		p.replayRetention.Release()
+		p.replayRetention = nil
+	}
+}
 
 // Memo declares the part of a page fn declares, and in a later paint, when
-// value compares equal to what it was and nothing the part shows can have
-// changed, does not declare it at all: the page keeps its room and the canvas
-// copies what it painted last time (gfx.Canvas.Replay). A part of a page that is
-// unchanged costs a lookup.
+// nothing the part shows can have changed, does not declare it at all: the page
+// keeps its room and the canvas copies what it painted last time
+// (gfx.Canvas.Replay). A part of a page that is unchanged costs a lookup.
 //
-//	for i := range m.hosts {
-//		h := &m.hosts[i]
-//		ui.Memo(c.KeyInt(h.ID), *h, func() { m.row(c, h) })
-//	}
+// The part's inputs are the tracked values (Var, Derived) fn reads, recorded
+// while it declares: it is declared again when one of them changes. A part that
+// also reads plain values passes them to MemoOn instead.
 //
-// value is the data fn reads, compared with ==: pass the row or a small
-// comparable key, not a counter you must remember to bump. A pointer value is
-// compared by identity, so changes behind it are not seen; an interface value
-// whose dynamic type is not comparable panics on comparison. A value that is
-// expensive to compare may be a precomputed uint64 revision or hash. The cell
-// keeps a copy of value: a large row costs its size in memory for each Memo, so
-// pass a small key or revision for a large one.
+//	ui.Memo(func() { ui.Text(m.title.Get()) })
+//
+// A Memo must read what it shows through tracked values: a plain field, a
+// global or a value behind a pointer changes without it noticing. MemoCheck(true)
+// declares every reused Memo again and panics where the fresh declaration
+// differs, which is where an untracked read is.
+//
+// Name the part with Key or KeyInt before it, as any element is named; a Memo
+// with no name is named by its place, as any element is. A list's rows are
+// Each's, which gives every row such a part by itself.
+//
+// fn runs while the part is declared, and is not kept: a closure made in the
+// declaration stays on the stack, so a steady paint of a Memo with an inline
+// closure allocates nothing.
 //
 // The rest is the Memo's business; the part is declared again, as if it had
-// no Memo, in a paint that delivers a click or a pointer event, while one of its
-// controls is hovered, pressed or focused (or was in the last paint), while a
-// transition runs anywhere on the canvas, when the window's size changed, and
-// when the theme, display scale or font generation changed. A
+// no Memo, in a paint that delivers a click or a pointer event to it, while one
+// of its controls is hovered, pressed or focused (or was in the last paint),
+// while a transition runs anywhere on the canvas, when the window's size
+// changed, and when the theme, display scale or font generation changed. A
 // part that moved (a row of a list that scrolled, or under a row that was added)
 // is copied moved; one that changed size, or moved where its clip would cut it, is
 // declared again in the same paint (the page's paint is taken back and done again,
 // once).
 //
-// A Memo holds no Scroll, List, Popover, Modal or Control: their state is kept
-// by being declared. MemoCheck(true) declares every part and panics where a copy
-// would have differed from it: run tests with it.
-func Memo[T comparable](c C, Value T, fn func()) Box {
+// A Memo keeps its Shortcuts, Scroll state and Control input routes when skipped.
+// A changed scroll position declares the part again. Moving a part that holds a
+// Scroll also declares it again, so its internal clip is laid out at its new place.
+// List, Tree, Table and form input are retained as well. A Modal keeps a separate
+// declaration root for its contents and continues its focus and dismissal
+// bookkeeping while its parent is skipped. Menu and Popover keep independent
+// roots and element anchors. Anonymous anchors must belong to a Memo; an anchor
+// rebuilt independently needs an identity.
+func Memo(fn func()) Box {
+	// Not memo[struct{}]: a generic call through its dictionary from the
+	// caller's package makes the caller's closure escape, and a steady paint
+	// would allocate it on every Memo.
+	c := current()
 	p := c.page
 	at, _ := p.Name(pkMemo)
 	id := p.ID(at)
 	entry := p.memos[id]
 	if entry == nil {
-		entry = &memoEntry{}
+		entry = &memoEntry{id: id, page: p}
 		p.memos[id] = entry
+	} else if entry.kind != scopeMemo || entry.cell != nil {
+		panic("ui: the same place was declared as a Memo and as a MemoOn or another kind of scope; give one of them a Key of its own")
 	}
+	p.retainMemo(entry)
+	return p.runScope(entry, at, c.f, true, false, fn)
+}
+
+// MemoOn is Memo for a part that also reads plain values: value is what fn
+// reads that no tracked value covers, compared with == to the last paint's.
+//
+//	for i := range m.hosts {
+//		h := &m.hosts[i]
+//		ui.KeyInt(h.ID)
+//		ui.MemoOn(*h, func() { m.row(h) })
+//	}
+//
+// Pass the row or a small comparable key, not a counter you must remember to
+// bump. A pointer value is compared by identity, so changes behind it are not
+// seen; an interface value whose dynamic type is not comparable panics on
+// comparison. A value that is expensive to compare may be a precomputed uint64
+// revision or hash. The part keeps a copy of value: pass a small key or
+// revision for a large row.
+func MemoOn[V comparable](value V, fn func()) Box { return memo(value, fn, false) }
+
+func memo[T comparable](Value T, fn func(), horizontal bool) Box {
+	c := current()
+
+	p := c.page
+	at, _ := p.Name(pkMemo)
+	id := p.ID(at)
+	entry := p.memos[id]
+	if entry == nil {
+		entry = &memoEntry{id: id, page: p}
+		p.memos[id] = entry
+	} else if entry.kind != scopeMemo {
+		panic("ui: the same place was declared as a Memo and as another kind of scope; give one of them a Key of its own")
+	}
+	p.retainMemo(entry)
 	cell, ok := entry.cell.(*memoCell[T])
 	if !ok {
 		if entry.cell != nil {
@@ -52,53 +122,159 @@ func Memo[T comparable](c C, Value T, fn func()) Box {
 		entry.cell = cell
 	}
 	same := cell.set && cell.v == Value
-	f := c.f
-	if p.memoHit(entry, same) && !p.checkingMemos() {
-		b := f.Slot().Size(entry.Rect.Width, entry.Rect.Height).Shrink(0)
-		f.Extra(b.i).memo = p.memoBox(entry, true)
-		p.touchMemo(entry)
-		entry.epoch = p.epoch
-		cell.v, cell.set = Value, true
-		if entry.listens && f.Surface != nil {
-			// The part's controls were not asked about a click this paint, as
-			// they were not declared: say they listen, so that the runtime
-			// delivers the next click and the part is declared to take it.
-			f.Surface.Clicked(gfx.ID{})
-			f.Surface.PointerOn(gfx.ID{})
+	b := p.runScope(entry, at, c.f, same, horizontal, fn)
+	cell.v, cell.set = Value, true
+	return b
+}
+
+// runScope keeps a scope's part, or declares it again. same says the inputs the
+// caller compares are what they were: a Memo's value, an Each row's item.
+func (p *Page) runScope(entry *memoEntry, at Place, f *Frame, same, horizontal bool, fn func()) Box {
+	previous, previousRect, valid := &entry.Span, entry.Rect, true
+	if entry.parent != nil {
+		span, rect, ok := p.memoSpan(entry)
+		previous, previousRect, valid = &span, rect, ok
+	}
+	canKeep := entry.active && !entry.invalid && !entry.dirty && valid && !p.ctx.freshMemos &&
+		(!entry.ownsState || entry.stateInputs == p.inputs) && !entry.holdsCallerOverlay() &&
+		(!f.inTextSelectionArea() || p.keepsAreaTexts(entry)) && !p.containsOpenCombo(entry) &&
+		(!p.declareShown || !entry.listens || entry.offscreen) && p.memoHit(entry, same, previous)
+	if canKeep && !p.checkingMemos() {
+		// The element a kept scope has is the kind its declaration made, so the
+		// attributes its caller sets on the Box keep their meaning. It holds the
+		// part's place; what it holds is what was painted, copied.
+		var b Box
+		if horizontal {
+			b = f.Row().Gap(f.Palette.Metrics.GapItem).Items(Center)
+		} else {
+			b = f.Column()
 		}
+		b = b.Size(entry.Rect.Width, entry.Rect.Height).Shrink(0)
+		// What it holds is the copy: the element is the container its part was
+		// declared in, with the children it keeps.
+		b.N().Flags |= flagChildren
+		entry.keptNode = b.i
+		entry.readChanged = false
+		if entry.ownsState {
+			p.holdsState() // the scopes around a kept part hold its State too
+		}
+		b.N().memo = p.memoBox(entry, b.i, true)
+		p.keepMemoRegistrations(entry)
+		p.keepMemoDeclarations(entry)
+		p.passAbsolute(entry)
+		entry.epoch = p.epoch
 		return b
 	}
 	var prev gfx.Span
 	var prevAt Rect
-	if p.checkingMemos() && entry.painted && entry.epoch+1 == p.epoch && same {
-		prev, prevAt = entry.Span, entry.Rect
+	var prevDeclarations []declarationRoute
+	if p.checkingMemos() && canKeep {
+		prev, prevAt = *previous, previousRect
+		if entry.routes != nil {
+			prevDeclarations = append(prevDeclarations, entry.routes.declarations...)
+		}
 	}
+	p.beginIdentityOwner(&entry.identityOwner)
 	entry.reset()
-	p.recording = append(p.recording, entry)
-	c.f.memoDepth++
-	// The part is named by the Memo's own place, so what is in it keeps its names
-	// whether the parts around it were declared or copied.
-	b := f.Column()
-	p.SetNode(b.i, at)
-	b.Children(fn)
-	p.recording = p.recording[:len(p.recording)-1]
-	c.f.memoDepth--
-	if parent := len(p.recording); parent > 0 {
-		p.recording[parent-1].memos = append(p.recording[parent-1].memos, entry)
+	entry.ownsState, entry.offscreen = false, false
+	entry.checkedCopy = p.checkingMemos() && canKeep
+	focus := p.beginCheckFocus(entry)
+	if entry.shortcuts != nil {
+		entry.shortcuts.begin()
 	}
-	f.Extra(b.i).memo = p.memoBox(entry, false)
+	p.recording = append(p.recording, entry)
+	f.memoDepth++
+	// The part is named by the scope's own place, so what is in it keeps its names
+	// whether the parts around it were declared or copied.
+	var b Box
+	if horizontal {
+		b = f.Row().Gap(f.Palette.Metrics.GapItem).Items(Center)
+	} else {
+		b = f.Column()
+	}
+	p.SetNode(b.i, at)
+	fresh := p.ctx.freshMemos
+	p.ctx.freshMemos = fresh || entry.stale
+	if f.Surface != nil {
+		observation := f.Surface.BeginTimeObservation()
+		b.Children(fn)
+		observed, transitions := f.Surface.EndTimeObservation(observation)
+		entry.temporal = observed
+		// The canvas reuses what it hands back: the list is the scope's own.
+		entry.transitions = append(entry.transitions[:0], transitions...)
+	} else {
+		b.Children(fn)
+	}
+	p.ctx.freshMemos = fresh
+	p.recording = p.recording[:len(p.recording)-1]
+	f.memoDepth--
+	if entry.checkedCopy && (entry.routes == nil || p.memoRoutesUnchanged(entry)) {
+		var declared []declarationRoute
+		if entry.routes != nil {
+			declared = entry.routes.declarations
+		}
+		if !sameDeclarations(prevDeclarations, declared) {
+			panic("ui: MemoCheck: focus requests or overlay declarations changed with the same value (" + p.tree.Text(entry.id) + ")")
+		}
+		// A one-shot request is not replayed. One made in an event pass is the
+		// event's own; one made or not made by two ordinary paints with the same
+		// value is a read the value does not cover.
+		if focus != nil && !focus.event && !focus.priorEvent && !slices.Equal(focus.prior, focus.current) {
+			panic("ui: MemoCheck: a one-shot focus request changed with the same value (" + p.tree.Text(entry.id) + ")")
+		}
+	}
+	entry.children.finish(p)
+	entry.finishDeriveds()
+	p.finishMemoShortcuts(entry)
+	p.finishScopePopups(entry)
+	b.N().memo = p.memoBox(entry, b.i, false)
 	if !prev.Empty() {
-		p.memoChecks = append(p.memoChecks, memoCheckOf{Span: prev, at: prevAt})
+		scope := entry.scrollScope()
+		fixed := scope != nil && len(scope.routes) != 0 || entry.fixedOnMove()
+		p.memoChecks = append(p.memoChecks, memoCheckOf{Span: prev, at: prevAt, fixed: fixed})
 		p.memoBoxes[len(p.memoBoxes)-1].check = int32(len(p.memoChecks))
 	}
-	cell.v, cell.set = Value, true
 	entry.scale, entry.fonts = 0, 0
 	if f.Surface != nil {
 		entry.scale = f.Surface.PixelScale()
 		entry.fonts = f.Surface.FontGeneration()
 	}
+	entry.stateInputs = p.inputs
 	entry.epoch = p.epoch
 	return b
+}
+
+func (p *Page) keepMemoRegistrations(entry *memoEntry) {
+	p.keepMemoShortcuts(entry)
+	if entry.listScope() != nil {
+		p.keepMemoLists(entry)
+	}
+	if entry.fieldScope() != nil {
+		p.keepMemoFields(entry)
+	}
+	if entry.numericScope() != nil {
+		p.keepMemoNumeric(entry)
+	}
+	if entry.rovingScope() != nil {
+		p.keepMemoRovers(entry)
+	}
+	if entry.fileDropScope() != nil {
+		p.keepMemoFileDrops(entry)
+	}
+	p.keepMemoDrags(entry, false)
+	p.keepMemoHostedDrags(entry)
+	p.keepMemoTrees(entry)
+	p.keepMemoForms(entry)
+	p.keepMemoFocusBindings(entry)
+	p.keepMemoEffects(entry)
+	p.keepMemoCombos(entry)
+	p.keepMemoTextSelections(entry)
+	p.keepMemoPickers(entry)
+	p.keepMemoSelects(entry)
+	if entry.listens && p.ctx.f.Surface != nil {
+		p.ctx.f.Surface.Clicked(gfx.ID{})
+		p.ctx.f.Surface.PointerOn(gfx.ID{})
+	}
 }
 
 // memoCheck declares every Memo's part and compares it with what a copy would
@@ -115,6 +291,46 @@ func MemoCheck(on bool) { memoCheck = on }
 // it with the last paint.
 func (p *Page) checkingMemos() bool { return p.checkMemos || memoCheck }
 
+// checkFocus is what MemoCheck remembers of a scope's last two declarations:
+// the one-shot focus requests each made, and whether an event pass made them.
+type checkFocus struct {
+	prior, current    []gfx.ID
+	priorEvent, event bool
+}
+
+// beginCheckFocus starts recording the one-shot focus requests of a scope's
+// declaration. It is called for every declaration, so that the record of the
+// declaration before it is there to compare with.
+func (p *Page) beginCheckFocus(entry *memoEntry) *checkFocus {
+	if !p.checkingMemos() {
+		return nil
+	}
+	state := p.checkFocus[entry]
+	if state == nil {
+		if p.checkFocus == nil {
+			p.checkFocus = make(map[*memoEntry]*checkFocus)
+		}
+		state = &checkFocus{}
+		p.checkFocus[entry] = state
+	}
+	state.prior, state.current = state.current, state.prior[:0]
+	state.priorEvent = state.event
+	state.event = p.ctx.f.Surface != nil && p.ctx.f.Surface.Delivering()
+	return state
+}
+
+// noteOnceFocus records a one-shot focus request for MemoCheck.
+func (p *Page) noteOnceFocus(id gfx.ID) {
+	if !p.checkingMemos() {
+		return
+	}
+	if n := len(p.recording); n != 0 {
+		if state := p.checkFocus[p.recording[n-1]]; state != nil {
+			state.current = append(state.current, id)
+		}
+	}
+}
+
 // memoCell is one Memo's last value. It is allocated once, on the Memo's first
 // paint, and updated in place, so a copied Memo compares without allocating.
 type memoCell[T comparable] struct {
@@ -124,38 +340,184 @@ type memoCell[T comparable] struct {
 
 // memoEntry is what a page keeps for one Memo between paints.
 type memoEntry struct {
-	cell       any           // *memoCell[T] of the value the part was last declared with
+	identityOwner
+	id         gfx.ID
+	retired    uint32
+	list       *memoList
+	prev, next *memoEntry
+	children   memoList
+	kind       uint8         // scopeMemo or scopeEach
+	cell       any           // *memoCell[T] of the value the part was last declared with, or an Each row's *eachCell[T, K]
+	each       any           // *eachState[T, K] of an Each
 	themeEpoch uint32        // the page's theme when the part was last painted
 	Opacity    float32       // the inherited opacity then
 	tips       ellipsisState // what the tooltips of shortened text did then
 	scale      float32       // the canvas's pixel scale then
 	fonts      uint32        // the canvas's font generation then
-	epoch      uint32        // the paint the part was last declared or copied in
-	Rect       Rect          // where it was
-	bounds     Rect          // the page's bounds then
-	Span       gfx.Span      // what it painted
-	painted    bool
-	held       bool // one of its controls was hovered, pressed or focused
-	stale      bool // its copy failed: declare it in the next try
-	listens    bool // it declared hit regions: a click or pointer event may be for it
+	epoch      uint32        // the declaration paint that last visited this Memo
+	keptNode   int32         // the element that kept its place in the last paint that did not declare it
+	// area is what the part keeps of the texts of a TextSelectionArea it paints;
+	// nil until it paints one. hasBox says the part has an element of its own.
+	area   *memoArea
+	hasBox bool
+	// readChanged says a tracked value the scope itself read has changed since
+	// its last declaration. dirty also says that a scope it holds read one.
+	readChanged bool
+	// ownsState says the scope or one it holds declared a State, and
+	// stateInputs is the page's count of events when it was last declared: an
+	// event since may have written the state, so the scope is declared again.
+	ownsState   bool
+	stateInputs uint64
+	// offscreen says the part was far from view in its last paint and was not
+	// painted: it has nothing to copy, and is declared when it comes into view.
+	offscreen bool
+	Rect      Rect     // where it was
+	bounds    Rect     // the page's bounds then
+	Span      gfx.Span // what it painted
+	painted   bool
+	held      bool // one of its controls was hovered, pressed or focused
+	stale     bool // its copy failed: declare it in the next try
+	listens   bool // it declared hit regions: a click or pointer event may be for it
+	disabled  bool // the effective inherited disabled state of the last paint
+	temporal  bool // declaration or painting read time, requested another frame or advanced a transition
+	// transitions are the animated scalars, one-shot gestures, poses and
+	// presences the part's widgets own: a copy keeps them alive (RetainTransitions).
+	transitions []gfx.TransitionRef
+	detached    bool // an independently declared overlay root, not a recorded paint span
+	// absolute says the part holds a popup placed at page coordinates, which
+	// does not move with it; childAbsolute, that a scope it holds does.
+	absolute, childAbsolute bool
+	// page is the page the scope belongs to. dirty says a tracked value the part
+	// read has changed, or a scope it holds has to declare again. deps are the
+	// tracked values it read, and derivedCount how many derived values its
+	// declaration has declared so far.
+	page         *Page
+	dirty        bool
+	deps         []varDep
+	derivedCount int32
+	checkedCopy  bool // this declaration is only checking a reusable scope
 
-	// What declaring the part told the page, so that a copy keeps it: the
-	// names of its bound values, its rows' keys, its State values and the Memos
-	// inside it.
-	Bound   []boundKey
-	names   []gfx.ID
-	keys    []keyKey
-	intKeys []intKey
-	States  []protoStateKey
-	memos   []*memoEntry
+	// Registrations and graphics nesting remain owned while the scope is skipped.
+	shortcuts *shortcutScope
+	parent    *memoEntry
+	origin    *memoOrigin // the last full paint, needed only by a nested cache
+}
+
+const (
+	scopeMemo uint8 = iota
+	scopeEach
+)
+
+type memoOrigin struct {
+	span gfx.Span
+	rect Rect
 }
 
 func (entry *memoEntry) reset() {
-	entry.Bound, entry.names, entry.keys = entry.Bound[:0], entry.names[:0], entry.keys[:0]
-	entry.intKeys, entry.States = entry.intKeys[:0], entry.States[:0]
-	clear(entry.memos)
-	entry.memos = entry.memos[:0]
+	entry.children.begin()
+	entry.transitions = entry.transitions[:0]
 	entry.painted, entry.held = false, false
+	entry.temporal = false
+	entry.absolute, entry.childAbsolute = false, false
+	entry.dirty = false
+	entry.derivedCount = 0
+	entry.dropDeps()
+	entry.checkedCopy = false
+	entry.readChanged = false
+	if a := entry.area; a != nil {
+		a.clear()
+	}
+	if scope := entry.listScope(); scope != nil {
+		clear(scope.routes)
+		scope.routes = scope.routes[:0]
+	}
+	if scope := entry.fieldScope(); scope != nil {
+		clear(scope.routes)
+		scope.routes = scope.routes[:0]
+	}
+	if scope := entry.numericScope(); scope != nil {
+		clear(scope.sliderRoutes)
+		clear(scope.splitRoutes)
+		scope.sliderRoutes, scope.splitRoutes = scope.sliderRoutes[:0], scope.splitRoutes[:0]
+	}
+	if scope := entry.rovingScope(); scope != nil {
+		clear(scope.routes)
+		scope.routes = scope.routes[:0]
+	}
+	if scope := entry.fileDropScope(); scope != nil {
+		clear(scope.routes)
+		scope.routes = scope.routes[:0]
+	}
+	if scope := entry.dragScope(); scope != nil {
+		clear(scope.routes)
+		scope.routes = scope.routes[:0]
+		clear(scope.hosts)
+		scope.hosts = scope.hosts[:0]
+	}
+	if scope := entry.treeScope(); scope != nil {
+		clear(scope.routes)
+		scope.routes = scope.routes[:0]
+	}
+	if scope := entry.formScope(); scope != nil {
+		clear(scope.routes)
+		scope.routes = scope.routes[:0]
+	}
+	if scope := entry.focusBindingScope(); scope != nil {
+		clear(scope.routes)
+		scope.routes = scope.routes[:0]
+	}
+	if scope := entry.effectScope(); scope != nil {
+		clear(scope.routes)
+		scope.routes = scope.routes[:0]
+	}
+	if scope := entry.comboScope(); scope != nil {
+		clear(scope.routes)
+		scope.routes = scope.routes[:0]
+	}
+	if scope := entry.textSelectionScope(); scope != nil {
+		clear(scope.routes)
+		scope.routes = scope.routes[:0]
+	}
+	if scope := entry.pickerScope(); scope != nil {
+		clear(scope.routes)
+		scope.routes = scope.routes[:0]
+	}
+	if scope := entry.selectScope(); scope != nil {
+		clear(scope.routes)
+		scope.routes = scope.routes[:0]
+	}
+	if entry.routes != nil {
+		clear(entry.routes.declarations)
+		entry.routes.declarations = entry.routes.declarations[:0]
+	}
+}
+
+// memoArea is what a scope keeps of the texts of a TextSelectionArea it paints:
+// where its last paint began and ended, the texts in reading order and their
+// lines. It is kept out of the scope, which every scope has, so that only a
+// scope in an area pays for it.
+type memoArea struct {
+	markBefore, markAfter gfx.Mark
+	fragments             []textFragment
+	fragmentLines         []selectableLine
+	// state says a text was painted in another state than the part's box, or in
+	// another area: the part is declared. unkept says the last paint could not
+	// replay the texts; failures counts the paints that could not, and a part
+	// that failed three times is declared from then on.
+	state    bool
+	unkept   bool
+	failures uint8
+}
+
+// clear forgets what the last paint recorded, for the paint that begins.
+func (a *memoArea) clear() {
+	if len(a.fragments) != 0 {
+		clear(a.fragments)
+		a.fragments = a.fragments[:0]
+		clear(a.fragmentLines)
+		a.fragmentLines = a.fragmentLines[:0]
+	}
+	a.state, a.unkept = false, false
 }
 
 // memoBox is a Memo's element of this paint.
@@ -163,16 +525,28 @@ type memoBox struct {
 	entry  *memoEntry
 	before gfx.Mark
 	copy   bool
-	check  int32 // 1 + the index of what MemoCheck compares with in Page.memoChecks, or 0
+	// painted says the part's elements are in the frame, its declaration
+	// having declared it: a paint of that declaration again chooses, each
+	// time, to copy or paint it (keepsPainted), and the pointer may come over
+	// it without a declaration.
+	painted bool
+	check   int32 // 1 + the index of what MemoCheck compares with in Page.memoChecks, or 0
+	time    gfx.TimeObservation
+	parent  *memoEntry
 }
 
 // memoCheckOf is the last paint's span of a part MemoCheck declared again.
 type memoCheckOf struct {
-	Span gfx.Span
-	at   Rect
+	Span  gfx.Span
+	at    Rect
+	fixed bool
 }
 
-func (p *Page) memoBox(entry *memoEntry, copy bool) int32 {
+func (p *Page) memoBox(entry *memoEntry, node int32, copy bool) int32 {
+	if location := entry.anchorLocation(); location != nil {
+		location.node, location.gen, location.frame = node, p.ctx.f.gen, p.ctx.f
+	}
+	entry.hasBox = true
 	box := memoBox{entry: entry, copy: copy}
 	p.memoBoxes = append(p.memoBoxes, box)
 	if p.ctx.f.memoFn == nil {
@@ -182,43 +556,184 @@ func (p *Page) memoBox(entry *memoEntry, copy bool) int32 {
 }
 
 // memoHit reports whether the part may be copied rather than declared.
-func (p *Page) memoHit(entry *memoEntry, same bool) bool {
+func (p *Page) memoHit(entry *memoEntry, same bool, span *gfx.Span) bool {
 	canvas := p.ctx.f.Surface
-	if canvas == nil || !entry.painted || entry.stale || !same || entry.epoch+1 != p.epoch ||
+
+	if canvas == nil || !entry.painted || entry.stale || entry.temporal || !same ||
 		entry.held || entry.bounds != p.ctx.f.bounds || entry.themeEpoch != p.themeEpoch ||
 		entry.Opacity != p.ctx.f.Opacity || canvas.PixelScale() != entry.scale ||
-		canvas.FontGeneration() != entry.fonts || canvas.Delivering() || canvas.Animating() {
+		canvas.FontGeneration() != entry.fonts || canvas.Animating() {
+		return false
+	}
+	// A paint that delivers an event declares the parts the event is for, and
+	// copies the others: what a part's handlers read is the event's target.
+	if canvas.Delivering() && p.deliversTo(entry, span) {
+		return false
+	}
+	if entry.routes != nil && !p.memoRoutesUnchanged(entry) {
 		return false
 	}
 	hovered, pressed, focused, _ := canvas.Interaction() // the engine's own question, not the page's: not a read of the hover
-	for _, hit := range canvas.PreviousHits(entry.Span) {
-		if !hit.ID.IsZero() && (hit.ID == hovered || hit.ID == pressed || hit.ID == focused) {
-			return false
+	if !hovered.IsZero() || !pressed.IsZero() || !focused.IsZero() {
+		for _, hit := range canvas.PreviousHits(*span) {
+			if !hit.ID.IsZero() && (hit.ID == hovered || hit.ID == pressed || hit.ID == focused) {
+				return false
+			}
 		}
 	}
 	// The clips the part paints under are opened as the page paints, after this:
 	// whether the copy fits under them is checked as it is made (memoPaint), and
 	// one that does not is declared in the paint taken again.
-	return canvas.Kept(entry.Span) || entry.Span.Empty()
+	return canvas.Kept(*span) || span.Empty()
+}
+
+// settledAway reports whether a part that was far from view in the last paint,
+// and not painted then (memoCulled), may keep its room in this one without an
+// element: what it read and holds is unchanged, so it would be kept and culled
+// again; it registers nothing the page routes input to; and its size cannot
+// have changed, the window, theme, display scale and fonts being as they were.
+func (p *Page) settledAway(f *Frame, r *memoEntry) bool {
+	canvas := f.Surface
+	return canvas != nil && r.painted && r.offscreen && r.active && !r.invalid && !r.dirty && !r.stale && !r.temporal &&
+		(!r.ownsState || r.stateInputs == p.inputs) && r.routes == nil && r.area == nil && r.shortcuts == nil &&
+		!r.absolute && !r.childAbsolute && !p.ctx.freshMemos && !p.checkingMemos() && !f.inTextSelectionArea() &&
+		r.bounds == f.bounds && r.themeEpoch == p.themeEpoch && canvas.PixelScale() == r.scale && canvas.FontGeneration() == r.fonts
+}
+
+// memoCullable reports whether the part at element i may go unpainted while
+// it is far from view: it registers nothing the page routes input to between
+// paints, which a paint that skips it would not renew, and no check compares it.
+func (p *Page) memoCullable(f *Frame, i int32) bool {
+	if p.checkingMemos() {
+		return false
+	}
+	entry := p.memoBoxes[f.Nodes[i].memo-1].entry
+	return entry.routes == nil && entry.area == nil && entry.shortcuts == nil && !p.holdsInteraction(f, i, entry.id)
+}
+
+// holdsInteraction reports whether the element at i, named id, is or holds the
+// control the pointer is over, the one pressed or the one with the focus: what
+// the runtime follows from the hits a paint leaves, so it is painted wherever it
+// is.
+func (p *Page) holdsInteraction(f *Frame, i int32, id gfx.ID) bool {
+	if f.Surface == nil {
+		return false
+	}
+	hovered, pressed, focused, _ := f.Surface.Interaction()
+	if hovered.IsZero() && pressed.IsZero() && focused.IsZero() {
+		return false
+	}
+	var scope gfx.Scope
+	if int(i) < len(p.Nodes) {
+		scope = p.Nodes[i].scope
+	}
+	for _, held := range [3]gfx.ID{hovered, pressed, focused} {
+		if held.IsZero() {
+			continue
+		}
+		if held == id || scope != 0 && p.tree.Within(held.Scope(), scope) {
+			return true
+		}
+	}
+	return false
+}
+
+// memoCulled records that the part at element i was far from view and not
+// painted: it keeps its place and the checks a copy is judged by, and holds
+// nothing to copy.
+func (p *Page) memoCulled(f *Frame, i int32) {
+	entry := p.memoBoxes[f.Nodes[i].memo-1].entry
+	entry.offscreen = true
+	entry.Span, entry.origin = gfx.Span{}, nil // what it holds has no span to rebase either
+	entry.Rect, entry.bounds, entry.painted, entry.stale = f.Nodes[i].Rect, f.bounds, true, false
+	entry.disabled = f.Disabled(&f.Nodes[i])
+	entry.themeEpoch, entry.Opacity, entry.tips = p.themeEpoch, f.Opacity, f.ellipsis
+	entry.listens, entry.held = false, false
+}
+
+// keepsPainted reports whether a part the last declaration declared may, in a
+// paint of that declaration again (paintKept), be copied from its last paint
+// instead of painted: it was painted then where it is now, it played no motion,
+// and nothing it shows depends on what changed, which in such a paint is only
+// the pointer's control. A pointer moving over a list paints the rows it leaves
+// and enters; the others, and the rows a scroll keeps ready beyond the view,
+// are copied.
+func (p *Page) keepsPainted(f *Frame, i int32, entry *memoEntry) bool {
+	canvas := f.Surface
+	if !entry.painted || entry.offscreen || entry.stale || entry.held || entry.temporal || entry.invalid ||
+		f.area != nil || canvas.Animating() || p.holdsInteraction(f, i, entry.id) {
+		return false
+	}
+	span, rect, ok := p.memoSpan(entry)
+	if !ok || rect != f.Nodes[i].Rect || !canvas.CanReplay(span) {
+		return false
+	}
+	if hovered, _, _, _ := canvas.Interaction(); !hovered.IsZero() {
+		for _, hit := range canvas.PreviousHits(span) {
+			if hit.ID == hovered {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // memoPaint is the frame's paint hook for a Memo's element.
 func (p *Page) memoPaint(f *Frame, i int32, before bool) bool {
-	box := &p.memoBoxes[f.Exts[f.Nodes[i].Ext].memo-1]
+	box := &p.memoBoxes[f.Nodes[i].memo-1]
 	entry := box.entry
 	canvas := f.Surface
 	rect := f.Nodes[i].Rect
+	if before && f.reusing && (box.painted || !box.copy) {
+		// Declared, its elements are in the frame: each paint of the
+		// declaration again chooses whether to copy or paint it.
+		box.painted, box.copy = true, p.keepsPainted(f, i, entry)
+	}
+	if box.copy && entry.offscreen {
+		// Kept while it was far from view, it has come into view: there is
+		// nothing to copy, so the part is declared in the paint taken again.
+		entry.stale = true
+		p.retry = true
+		return true
+	}
 	if box.copy {
-		if entry.themeEpoch != p.themeEpoch || entry.Opacity != f.Opacity || entry.tips != f.ellipsis {
+		if entry.invalid || entry.themeEpoch != p.themeEpoch || entry.Opacity != f.Opacity || entry.tips != f.ellipsis ||
+			entry.disabled != f.Disabled(&f.Nodes[i]) ||
+			entry.routes != nil && !p.memoRoutesUnchanged(entry) {
 			entry.stale = true
 			p.retry = true
 			return true
 		}
-		dx, dy := rect.X-entry.Rect.X, rect.Y-entry.Rect.Y
-		sameSize := rect.Width == entry.Rect.Width && rect.Height == entry.Rect.Height
-		span, ok := gfx.Span{}, entry.Span.Empty() && sameSize
-		if sameSize && !entry.Span.Empty() {
-			span, ok = canvas.ReplayAt(entry.Span, dx, dy)
+		previous, previousRect, valid := &entry.Span, entry.Rect, true
+		if entry.parent != nil {
+			span, rect, ok := p.memoSpan(entry)
+			previous, previousRect, valid = &span, rect, ok
+		}
+		dx, dy := rect.X-previousRect.X, rect.Y-previousRect.Y
+		if (dx != 0 || dy != 0) && entry.fixedOnMove() {
+			entry.stale = true
+			p.retry = true
+			return true
+		}
+		if scope := entry.scrollScope(); scope != nil && len(scope.routes) != 0 && (dx != 0 || dy != 0) {
+			entry.stale = true
+			p.retry = true
+			return true
+		}
+		sameSize := valid && rect.Width == previousRect.Width && rect.Height == previousRect.Height
+		span, ok := gfx.Span{}, previous.Empty() && sameSize
+		if sameSize && !previous.Empty() {
+			if f.area != nil && entry.area != nil && len(entry.area.fragments) != 0 {
+				if span, ok = p.replayAreaTexts(entry, canvas, dx, dy); !ok {
+					a := entry.area
+					a.unkept = true
+					if a.failures < 3 {
+						a.failures++
+					}
+				}
+			} else {
+				span, ok = canvas.ReplayAt(*previous, dx, dy)
+			}
 		}
 		if !ok {
 			entry.stale = true
@@ -226,111 +741,268 @@ func (p *Page) memoPaint(f *Frame, i int32, before bool) bool {
 			return true
 		}
 		entry.Span, entry.Rect = span, rect
+		if !box.painted {
+			p.copied = append(p.copied, entry)
+		}
+		// The widgets of a copied part are not painted, so their transitions
+		// neither advance nor end: they stay where they are for the next change.
+		canvas.RetainTransitions(entry.transitions)
+		if entry.fieldScope() != nil {
+			p.replayFieldGeometry(entry, i, dx, dy)
+		}
+		if entry.numericScope() != nil {
+			p.replayNumericGeometry(entry, dx, dy)
+		}
+		if entry.scrollScope() != nil {
+			f.replayScrollRoutes(entry, i, rect)
+		}
+		p.replayFocusGroups(entry)
+		p.replayFileDropGeometry(entry, dx, dy)
+		p.keepMemoDrags(entry, true)
+		p.replayDragGeometry(entry, dx, dy)
+		p.replayTables(entry, i, dx, dy)
+		p.replayTextSelectionGeometry(entry, dx, dy)
 		return true
 	}
 	if before {
+		// What the part painted of an area's texts is recorded as it paints it,
+		// from the box's own start: a paint of the same declaration records it
+		// again, and must not add to what the last one left.
+		if a := entry.area; a != nil {
+			a.clear()
+		}
+		f.boxStates = append(f.boxStates, f.textBoxState())
+		if scope := entry.focusScope(); scope != nil {
+			clear(scope.routes)
+			scope.routes = scope.routes[:0]
+		}
+		if scope := entry.dragScope(); scope != nil {
+			clear(scope.painted)
+			scope.painted = scope.painted[:0]
+		}
+		if scope := entry.tableScope(); scope != nil {
+			clear(scope.routes)
+			scope.routes = scope.routes[:0]
+			scope.next = 0
+		}
+		if box.check != 0 {
+			check := p.memoChecks[box.check-1]
+			dx, dy := rect.X-check.at.X, rect.Y-check.at.Y
+			if !canvas.CanReplayAt(check.Span, dx, dy) || check.fixed && (dx != 0 || dy != 0) ||
+				entry.disabled != f.Disabled(&f.Nodes[i]) {
+				box.check = 0
+			}
+		}
 		box.before = canvas.Mark()
+		box.time = canvas.BeginTimeObservation()
+		box.parent = p.paintingMemo
+		if scope := entry.scrollScope(); scope != nil {
+			scope.from = uint32(len(f.scrollRoutes))
+		}
+		p.paintingMemo = entry
 		return false
 	}
+	f.boxStates = f.boxStates[:len(f.boxStates)-1]
+	observed, transitions := canvas.EndTimeObservation(box.time)
+	entry.temporal = observed || entry.temporal
+	entry.transitions = append(entry.transitions, transitions...)
+	p.paintingMemo = box.parent
+	if a := entry.area; a != nil {
+		a.markBefore, a.markAfter = box.before, canvas.Mark()
+	}
 	entry.Span = canvas.SpanSince(box.before)
-	entry.listens = len(canvas.HitsSince(box.before)) > 0
-	entry.Rect, entry.bounds, entry.painted, entry.stale = rect, f.bounds, true, false
+	entry.listens = len(canvas.HitsSince(box.before)) > 0 || entry.shortcuts != nil && entry.shortcuts.count != 0
+	entry.Rect, entry.bounds, entry.painted, entry.stale, entry.offscreen = rect, f.bounds, true, false, false
+	entry.disabled = f.Disabled(&f.Nodes[i])
+	p.keepScrollRoutes(entry, rect)
+	if scope := entry.scrollScope(); scope != nil {
+		for _, route := range scope.routes {
+			if state := route.state; state.bars && (state.Max() > 0 || state.MaxX() > 0) {
+				entry.listens = true
+				break
+			}
+		}
+	}
+	if entry.children.first != nil {
+		if entry.origin == nil {
+			entry.origin = &memoOrigin{}
+		}
+		entry.origin.span, entry.origin.rect = entry.Span, rect
+	} else {
+		entry.origin = nil
+	}
 	entry.themeEpoch, entry.Opacity, entry.tips = p.themeEpoch, f.Opacity, f.ellipsis
-	hovered, pressed, focused := canvas.Hovered(), canvas.Pressed(), canvas.Focused()
+	hovered, pressed, focused, _ := canvas.Interaction()
+	entry.held = false // what this paint holds: one held before and no longer is copied again
 	for _, hit := range canvas.HitsSince(box.before) {
 		if !hit.ID.IsZero() && (hit.ID == hovered || hit.ID == pressed || hit.ID == focused) {
 			entry.held = true
 		}
 	}
-	if box.check != 0 && !entry.held && !canvas.Delivering() && !canvas.Animating() && p.memoDiffers(entry.Span, p.memoChecks[box.check-1], rect) {
-		panic("ui: MemoCheck: the part a Memo declared (" + p.tree.Text(f.Nodes[i].ID) + ") differs from what it painted last time " +
+	// A part of a TextSelectionArea is not compared: what the area paints for its
+	// texts, the hit regions and the selection over them, is not the part's.
+	if box.check != 0 && f.area == nil && !entry.held && !canvas.Delivering() && !canvas.Animating() &&
+		(entry.routes == nil || p.memoRoutesUnchanged(entry)) && p.memoDiffers(entry.Span, p.memoChecks[box.check-1], rect) {
+		panic("ui: MemoCheck: the part a Memo declared (" + p.tree.Text(entry.id) + ") differs from what it painted last time " +
 			"with the same value: the value does not cover something its function reads")
 	}
 	return false
+}
+
+// keepsAreaTexts reports whether a part declared inside a TextSelectionArea may
+// be kept: the texts it painted are added to the area again from what it
+// recorded (replayAreaTexts). A text painted in another state than the part's
+// box is not: the area's primitives for it would be painted in the box's state.
+// Nor is a part whose span lies in another's: its marks are that other's to
+// rebase.
+func (p *Page) keepsAreaTexts(entry *memoEntry) bool {
+	parent, a := entry.parent, entry.area
+	return (a == nil || !a.state && !a.unkept && a.failures < 3) && (parent == nil || parent.detached || parent.kind == scopeEach)
+}
+
+// replayAreaTexts paints a kept part's texts of the TextSelectionArea it is in.
+// Each text is added to the area again as the part painted it, moved by (dx, dy);
+// the area's own primitives for it, the hit region and the selection over it, are
+// painted as they are now; and what the part painted between them is replayed.
+// It reports false when a stretch of the last paint cannot be replayed where the
+// part is now.
+func (p *Page) replayAreaTexts(entry *memoEntry, canvas *gfx.Canvas, dx, dy float32) (gfx.Span, bool) {
+	parent := entry.parent
+	if parent != nil && !parent.detached && parent.kind != scopeEach {
+		return gfx.Span{}, false
+	}
+	f, area, a := p.ctx.f, p.ctx.f.area, entry.area
+	start := canvas.Mark()
+	from := a.markBefore
+	for i := range a.fragments {
+		frag := &a.fragments[i]
+		// The stretch up to the area's primitives for this text, as the last
+		// paint left them: its marks, not the ones this paint is about to take.
+		if !replayStretch(canvas, from, frag.areaFrom, dx, dy) {
+			return gfx.Span{}, false
+		}
+		if frag.area != area {
+			return gfx.Span{}, false
+		}
+		t := frag.text
+		t.first = int32(len(area.lines))
+		t.bounds = t.bounds.Offset(dx, dy)
+		frag.text.bounds = t.bounds
+		area.texts = append(area.texts, t)
+		area.parent = -1 // no element of this frame holds the text before the next one
+		lines := a.fragmentLines[frag.text.first : frag.text.first+frag.text.count]
+		for at := range lines {
+			lines[at].bounds = lines[at].bounds.Offset(dx, dy)
+			area.lines = append(area.lines, lines[at])
+		}
+		f.paintSelection()
+		from = frag.areaTo
+		frag.areaFrom, frag.areaTo = f.textMark, f.textEnd
+	}
+	if !replayStretch(canvas, from, a.markAfter, dx, dy) {
+		return gfx.Span{}, false
+	}
+	a.markBefore, a.markAfter, a.failures = start, canvas.Mark(), 0
+	return canvas.SpanSince(start), true
+}
+
+// replayStretch replays what a paint painted from one mark to another of it.
+func replayStretch(canvas *gfx.Canvas, from, to gfx.Mark, dx, dy float32) bool {
+	span, same := gfx.SpanOf(from, to)
+	if !same {
+		return false
+	}
+	if span.Empty() {
+		return true
+	}
+	_, ok := canvas.ReplayAt(span, dx, dy)
+	return ok
+}
+
+// Resolve a nested span only when that child is visited. A parent replay changes
+// neither its last full paint nor its children's spans relative to that paint.
+func (p *Page) memoSpan(entry *memoEntry) (gfx.Span, Rect, bool) {
+	parent := entry.parent
+	// An Each holds no span of its own: its rows keep theirs where they are.
+	if parent == nil || parent.detached || parent.kind == scopeEach {
+		return entry.Span, entry.Rect, true
+	}
+	if parent.origin == nil {
+		return gfx.Span{}, Rect{}, false
+	}
+	span, rect, ok := p.memoSpan(parent)
+	if !ok {
+		return gfx.Span{}, Rect{}, false
+	}
+	// The part's place is where it was in the parent's last full paint, moved by
+	// what the parent did since. A part that painted nothing has no span to
+	// rebase, but its place is still the one its nested anchors follow.
+	moved := entry.Rect.Offset(rect.X-parent.origin.rect.X, rect.Y-parent.origin.rect.Y)
+	if entry.Span.Empty() {
+		return gfx.Span{}, moved, true
+	}
+	resolved, ok := p.ctx.f.Surface.RebaseSpan(entry.Span, parent.origin.span, span)
+	return resolved, moved, ok
+}
+
+// deliversTo reports whether the event this paint delivers is for a control of
+// the part: the click's target or the pointer's target is one of its hit
+// regions, or a shortcut of the part is the one that fired. A part the event is
+// not for reads nothing of it: its handlers see a paint with no event.
+func (p *Page) deliversTo(entry *memoEntry, span *gfx.Span) bool {
+	canvas := p.ctx.f.Surface
+	holds := func(id gfx.ID) bool {
+		if id.IsZero() {
+			return false
+		}
+		for _, hit := range canvas.PreviousHits(*span) {
+			if hit.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	if id, ok := canvas.ClickTarget(); ok && (holds(id) || p.shortcutOf(entry, id) || p.holdsOpenCombo(entry, id) || p.holdsOverlayResult(entry, id)) {
+		return true
+	}
+	return holds(canvas.PointerTarget())
+}
+
+// shortcutOf reports whether the shortcut id belongs to the part or to a scope
+// inside it.
+func (p *Page) shortcutOf(entry *memoEntry, id gfx.ID) bool {
+	registry := p.shortcuts
+	if registry == nil || entry.shortcuts == nil {
+		return false
+	}
+	at, ok := registry.byID[id]
+	if !ok {
+		return false
+	}
+	for scope := registry.nodes[at-1].parent; scope != nil; {
+		if scope == entry.shortcuts {
+			return true
+		}
+		if scope.node == 0 {
+			return false
+		}
+		scope = registry.nodes[scope.node-1].parent
+	}
+	return false
+}
+
+// fixedOnMove reports whether a part that moved has to be declared again
+// instead of copied to where it is now: what it holds does not move with it.
+func (entry *memoEntry) fixedOnMove() bool {
+	return entry.absolute || entry.fixedFields() || entry.fixedTables()
 }
 
 func (p *Page) memoDiffers(Span gfx.Span, prev memoCheckOf, Rect Rect) bool {
 	if prev.at.Width != Rect.Width || prev.at.Height != Rect.Height {
 		return false // laid out at another size: not a copy's place to compare
 	}
+	if prev.fixed && (prev.at.X != Rect.X || prev.at.Y != Rect.Y) {
+		return false
+	}
 	return !p.ctx.f.Surface.SameAsPrevious(Span, prev.Span, Rect.X-prev.at.X, Rect.Y-prev.at.Y)
-}
-
-// touchMemo tells the page that what a copied part declared last time is still on
-// the page: its names, keys and states are kept, as if it had been declared.
-func (p *Page) touchMemo(entry *memoEntry) {
-	for _, key := range entry.Bound {
-		if bound, ok := p.Bound[key]; ok {
-			bound.epoch = p.epoch
-			p.Bound[key] = bound
-		}
-	}
-	for _, id := range entry.names {
-		if use, ok := p.names[id]; ok {
-			use.seen = p.epoch
-			p.names[id] = use
-		}
-	}
-	for _, key := range entry.keys {
-		if e, ok := p.keys[key]; ok {
-			e.epoch = p.epoch
-			p.keys[key] = e
-		}
-	}
-	for _, key := range entry.intKeys {
-		if e, ok := p.intKeys[key]; ok {
-			e.epoch = p.epoch
-			p.intKeys[key] = e
-		}
-	}
-	for _, key := range entry.States {
-		if s, ok := p.States[key]; ok {
-			s.epoch = p.epoch
-			p.States[key] = s
-		}
-	}
-	for _, inner := range entry.memos {
-		inner.epoch = p.epoch
-		p.touchMemo(inner)
-	}
-}
-
-// noteMemo records, in every Memo being declared, what one declaration told the page.
-func (p *Page) noteBound(key boundKey, ID gfx.ID) {
-	for _, entry := range p.recording {
-		entry.Bound = append(entry.Bound, key)
-		entry.names = append(entry.names, ID)
-	}
-}
-
-func (p *Page) noteKey(key keyKey) {
-	for _, entry := range p.recording {
-		if key.isText {
-			entry.keys = append(entry.keys, key)
-		} else {
-			entry.intKeys = append(entry.intKeys, intKey{Parent: key.Parent, number: key.number})
-		}
-	}
-}
-
-func (p *Page) noteState(key protoStateKey) {
-	for _, entry := range p.recording {
-		entry.States = append(entry.States, key)
-	}
-}
-
-// forbidInMemo stops an element a copy cannot keep from being declared in a Memo.
-func (p *Page) ForbidInMemo(what string) {
-	if len(p.recording) > 0 {
-		panic("ui: a " + what + " in a Memo: its state is kept by being declared, so a copied part would lose it; declare it outside the Memo")
-	}
-}
-
-// sweepMemos forgets the Memos the paint did not declare or copy.
-func (p *Page) sweepMemos() {
-	for id, entry := range p.memos {
-		if entry.epoch+1 < p.epoch {
-			delete(p.memos, id)
-		}
-	}
 }

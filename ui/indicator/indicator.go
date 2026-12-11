@@ -3,8 +3,8 @@
 // avatar. A page declares the control it marks inside Child, and says what the
 // mark shows:
 //
-//	indicator.View(c, "Inbox", indicator.Spec{Count: m.unread, Max: 99}, func() {
-//		ui.Button(c, "Inbox").Icon(inboxIcon).IconOnly().Ghost()
+//	indicator.View("Inbox", indicator.Spec{Count: m.unread, Max: 99}, func() {
+//		ui.Button("Inbox").Icon(inboxIcon).IconOnly().Ghost()
 //	})
 //
 // A Count above zero shows the number, and above Max shows Max and a plus sign
@@ -77,10 +77,10 @@ func text(count, max int) string {
 
 // View declares the control and its mark. child declares the control, one
 // element. The result is the box that holds them.
-func View(c ui.C, label string, spec Spec, child func()) ui.Box {
-	theme := c.Theme()
+func View(label string, spec Spec, child func()) ui.Box {
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
-	root := ui.Stack(c).Shrink(0).Label(label)
+	root := ui.Stack().Shrink(0).Label(label)
 	root.Children(func() {
 		child()
 		shown := spec.Count > 0 || spec.ShowZero
@@ -95,15 +95,15 @@ func View(c ui.C, label string, spec Spec, child func()) ui.Box {
 			fill = theme.WarningColor()
 		}
 		if spec.Dot {
-			ui.Row(c).Absolute().Top(-4).Right(-4).Size(10, 10).Radius(5).Background(fill).Border(2, theme.Background)
+			ui.Row().Absolute().Top(-4).Right(-4).Size(10, 10).Radius(5).Background(fill).Border(2, theme.Background)
 			return
 		}
 		words := text(spec.Count, spec.Max)
 		size := metrics.FontSizeS
-		mark := ui.Row(c).Absolute().Top(-size*0.6).Right(-size*0.6).Height(size+6).Center().PadSides(0, 5, 0, 5)
+		mark := ui.Row().Absolute().Top(-size*0.6).Right(-size*0.6).Height(size+6).Center().PadSides(0, 5, 0, 5)
 		mark = mark.Radius((size + 6) / 2).Background(fill)
 		mark.Children(func() {
-			ui.Text(c, words).FontSize(size).Color(theme.PrimaryForeground).Shrink(0)
+			ui.Text(words).FontSize(size).Color(theme.PrimaryForeground).Shrink(0)
 		})
 	})
 	return root

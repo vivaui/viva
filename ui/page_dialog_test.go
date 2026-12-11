@@ -20,16 +20,16 @@ func TestPageDialogKeepsItsExplicitTargets(t *testing.T) {
 
 	config := ui.PageConfig{
 		Tree: &tree, Root: "dialog-page", Theme: &pageTheme,
-		View: func(c ui.C) {
+		View: func() {
 			if !open {
 				return
 			}
-			dialog := ui.Dialog(c, ui.DialogSpec{
+			dialog := ui.Dialog(ui.DialogSpec{
 				Title: "Delete host?", Scope: scope.ID(tree.Name("scope")),
 				DismissID: dismissID, CloseID: closeID, Width: 320,
 			})
-			dialog.Header(func() { ui.Text(c, "Header slot") })
-			dialog.Body(func() { ui.Text(c, "Body text") })
+			dialog.Header(func() { ui.Text("Header slot") })
+			dialog.Body(func() { ui.Text("Body text") })
 			if dialog.Dismissed() {
 				open = false
 			}

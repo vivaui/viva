@@ -5,10 +5,10 @@
 //
 //	answer := &markdown.State{
 //		Source: message,
-//		Style:  markdown.Style{Size: c.Theme().Metrics.FontSizeM, LineHeight: 20},
+//		Style:  markdown.Style{Size: ui.PageTheme().Metrics.FontSizeM, LineHeight: 20},
 //	}
 //	...
-//	markdown.View(c, "Assistant answer", answer).FillWidth().Height(420)
+//	markdown.View("Assistant answer", answer).FillWidth().Height(420)
 //
 // Source is parsed when it changes; the document is laid out to the control's
 // width when the source, the style's sizing fields or the width change. A warm
@@ -138,18 +138,16 @@ type layoutKey struct {
 	highlight, imageSet bool
 }
 
-// View declares the Markdown document at c. Give it a height: the control lays
-// the document out to the width it is given, clips what does not fit, and leaves
+// View declares the Markdown document. Give it a height: the control lays the
+// document out to the width it is given, clips what does not fit, and leaves
 // the height to the caller (Height, Fill or the page's flow). label names the
 // control for assistive technology.
-//
-// Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, state *State) ui.Box {
+func View(label string, state *State) ui.Box {
 	if state == nil {
 		panic("markdown: View needs its State")
 	}
 	state.prepare()
-	return ui.Control(c, label, &state.handlers).Draw(state.drawFn)
+	return ui.Control(label, &state.handlers).Draw(state.drawFn)
 }
 
 // Relayout lays the document out again on the next paint even when the source,

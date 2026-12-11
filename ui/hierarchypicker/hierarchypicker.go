@@ -6,8 +6,8 @@
 //	state := hierarchypicker.NewState([]string{"School", "School/Class A", "Office"})
 //	picker := hierarchypicker.New(state)
 //	...
-//	ui.FormField(c, &m.groupField, "Group").Children(func() {
-//		picker.View(c, hierarchypicker.Spec{Label: "Group", OptionIDs: groupOptions}).FillWidth()
+//	ui.FormField(&m.groupField, "Group").Children(func() {
+//		picker.View(hierarchypicker.Spec{Label: "Group", OptionIDs: groupOptions}).FillWidth()
 //	})
 package hierarchypicker
 
@@ -91,15 +91,15 @@ func New(state *State) *Picker {
 	return p
 }
 
-// View declares the picker at c. Give it a width; it is as tall as the theme's
-// control unless a Height follows. Declare it on its own, not inside a Memo.
-func (p *Picker) View(c ui.C, spec Spec) ui.Box {
+// View declares the picker. Give it a width; it is as tall as the theme's
+// control unless a Height follows.
+func (p *Picker) View(spec Spec) ui.Box {
 	if p.State == nil || p.drawFn == nil {
 		panic("hierarchypicker: use New to make a Picker")
 	}
 	p.spec = spec
-	return ui.Control(c, spec.Label, &p.handlers).
-		Height(c.Theme().Metrics.ControlHeight).
+	return ui.Control(spec.Label, &p.handlers).
+		Height(ui.PageTheme().Metrics.ControlHeight).
 		Draw(p.drawFn)
 }
 

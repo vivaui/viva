@@ -12,9 +12,9 @@ import (
 func TestStatesOfOneNameAndTwoTypesAreTwoStates(t *testing.T) {
 	var count *int
 	var open *bool
-	d := openPage(t, func(c ui.C) {
-		count = ui.State[int](c, "x")
-		open = ui.State[bool](c, "x")
+	d := openPage(t, func() {
+		count = ui.State[int]("x")
+		open = ui.State[bool]("x")
 		*count++
 		*open = true
 	})

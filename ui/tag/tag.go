@@ -4,7 +4,8 @@
 // button, and reads what the user did from the result:
 //
 //	for i, host := range m.tags {
-//		result := tag.View(c.Key(host.Name), host.Name, tag.Spec{Closable: true})
+//		ui.Key(host.Name)
+//		result := tag.View(host.Name, tag.Spec{Closable: true})
 //		if result.Closed {
 //			m.removeTag(i)
 //		}
@@ -13,13 +14,13 @@
 // A checkable tag is a toggle: the page gives it Checked and flips it when the
 // result says Toggled.
 //
-//	result := tag.View(c, "production", tag.Spec{Checkable: true, Checked: m.production})
+//	result := tag.View("production", tag.Spec{Checkable: true, Checked: m.production})
 //	if result.Toggled {
 //		m.production = !m.production
 //	}
 //
 // Status colors the tag in the shared ui.Status vocabulary, Outlined draws only a
-// rim, and Size is Small, Default or Large. Name each tag of a loop with c.Key before
+// rim, and Size is Small, Default or Large. Name each tag of a loop with ui.Key before
 // View, by something that stays with the tag when others are removed, not by its
 // index.
 //
@@ -82,9 +83,9 @@ func tint(color gfx.Color, alpha float32) gfx.Color {
 	return color
 }
 
-// View declares the tag at c. Declare it on its own, not inside a Memo.
-func View(c ui.C, label string, spec Spec) Result {
-	theme := c.Theme()
+// View declares the tag.
+func View(label string, spec Spec) Result {
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
 	size, padX, padY := metrics.FontSizeS, float32(8), float32(2)
 	switch spec.Size {
@@ -114,8 +115,8 @@ func View(c ui.C, label string, spec Spec) Result {
 			ink = theme.Foreground
 		}
 	}
-	id := ui.ID(c)
-	box := ui.Row(c).Items(ui.Center).Gap(4).Shrink(0).PadSides(padY, padX, padY, padX).
+	id := ui.ID()
+	box := ui.Row().Items(ui.Center).Gap(4).Shrink(0).PadSides(padY, padX, padY, padX).
 		Radius(metrics.RadiusControl).Background(fill).Border(1, rim)
 	var result Result
 	if spec.Checkable {
@@ -123,17 +124,17 @@ func View(c ui.C, label string, spec Spec) Result {
 	}
 	box.Children(func() {
 		if spec.Icon.ViewBox > 0 {
-			ui.Icon(c, spec.Icon).Size(size, size).Color(ink)
+			ui.Icon(spec.Icon).Size(size, size).Color(ink)
 		}
-		ui.Text(c, label).FontSize(size).Weight(gfx.WeightMedium).Color(ink)
+		ui.Text(label).FontSize(size).Weight(gfx.WeightMedium).Color(ink)
 		if spec.Closable {
 			name := spec.CloseLabel
 			if name == "" {
 				name = "Remove"
 			}
-			closeID := ui.ID(c)
-			button := ui.Row(c).Size(size+2, size+2).Shrink(0).Center().HitWith(closeID, name, gfx.HitOptions{Role: gfx.RoleButton})
-			button.Children(func() { ui.Icon(c, closeIcon).Size(size-1, size-1).Color(ink) })
+			closeID := ui.ID()
+			button := ui.Row().Size(size+2, size+2).Shrink(0).Center().HitWith(closeID, name, gfx.HitOptions{Role: gfx.RoleButton})
+			button.Children(func() { ui.Icon(closeIcon).Size(size-1, size-1).Color(ink) })
 			result.Closed = button.Clicked()
 		}
 	})

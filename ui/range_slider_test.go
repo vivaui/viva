@@ -11,9 +11,9 @@ import (
 // thumb moves its value and keeps it below the high one.
 func TestRangeSliderDragsItsThumbs(t *testing.T) {
 	state := ui.NewRangeSliderState(20, 80)
-	d := openPage(t, func(c ui.C) {
-		ui.Row(c).Children(func() {
-			ui.RangeSlider(c, state).Width(240)
+	d := openPage(t, func() {
+		ui.Row().Children(func() {
+			ui.RangeSlider(state).Width(240)
 		})
 	})
 	low := d.hit("Minimum").Bounds

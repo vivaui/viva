@@ -28,9 +28,9 @@ func TestRangeSliderCallerNamedPartsRoutePresses(t *testing.T) {
 	state.LowID, state.HighID = gfx.Item(101), gfx.Item(102)
 	state.TrackID, state.ValueID = gfx.Item(103), gfx.Item(104)
 	state.LowLabel, state.HighLabel = "Low price", "High price"
-	d := openPage(t, func(c ui.C) {
-		ui.Row(c).Children(func() {
-			ui.RangeSlider(c, state).Width(240)
+	d := openPage(t, func() {
+		ui.Row().Children(func() {
+			ui.RangeSlider(state).Width(240)
 		})
 	})
 	low := namedRangeHit(t, d, state.LowID)[0]
@@ -58,9 +58,9 @@ func TestRangeSliderTrackPressMovesTheNearerThumb(t *testing.T) {
 	state := ui.NewRangeSliderState(20, 80)
 	state.LowID, state.HighID = gfx.Item(201), gfx.Item(202)
 	state.TrackID, state.ValueID = gfx.Item(203), gfx.Item(204)
-	d := openPage(t, func(c ui.C) {
-		ui.Row(c).Children(func() {
-			ui.RangeSlider(c, state).Width(240)
+	d := openPage(t, func() {
+		ui.Row().Children(func() {
+			ui.RangeSlider(state).Width(240)
 		})
 	})
 	segments := namedRangeHit(t, d, state.TrackID)
@@ -89,9 +89,9 @@ func TestRangeSliderTrackPressMovesTheNearerThumb(t *testing.T) {
 // not contain.
 func TestRangeSliderThumbsStayInsideTheControlAtTheEnds(t *testing.T) {
 	state := ui.NewRangeSliderState(0, 100)
-	d := openPage(t, func(c ui.C) {
-		ui.Row(c).Children(func() {
-			ui.RangeSlider(c, state).Width(240)
+	d := openPage(t, func() {
+		ui.Row().Children(func() {
+			ui.RangeSlider(state).Width(240)
 		})
 	})
 	control := d.hit("Range").Bounds
@@ -113,9 +113,9 @@ func TestRangeSliderNamedPartsAllocateNothingOnceWarm(t *testing.T) {
 	state.TrackID, state.ValueID = gfx.Item(303), gfx.Item(304)
 	page := ui.NewPage(ui.PageConfig{Theme: &pageTheme})
 	canvas := benchCanvas()
-	view := func(c ui.C) {
-		ui.Row(c).Children(func() {
-			ui.RangeSlider(c, state).Width(240)
+	view := func() {
+		ui.Row().Children(func() {
+			ui.RangeSlider(state).Width(240)
 		})
 	}
 	draw := func() { drawPage(page, canvas, view) }

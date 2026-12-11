@@ -12,14 +12,14 @@ import (
 
 func testTheme() gfx.Theme { return gfx.LightTheme() }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 560, Height: 240}, view)
 	canvas.EndFrame()
 }
 
-func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
+func open(t testing.TB, view func()) (*ui.Page, *gfx.Canvas) {
 	t.Helper()
 	theme := testTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
@@ -73,7 +73,7 @@ func (m *model) init() {
 		Slots(6).GroupSize(3).Filter(inputotp.Digits)
 }
 
-func (m *model) view(c ui.C) { m.code.View(c, "Verification code") }
+func (m *model) view() { m.code.View("Verification code") }
 
 // The slots paint the editor's value, and the platform text service gets the
 // same editor a ui.TextField would.
@@ -150,11 +150,11 @@ func TestStaticSnapshot(t *testing.T) {
 	page := ui.NewPage(ui.PageConfig{Theme: &theme})
 	canvas := new(gfx.Canvas)
 	var code inputotp.State
-	view := func(c ui.C) {
+	view := func() {
 		code = *inputotp.New().
 			Value("482").Slots(6).GroupSize(3).
 			Focused().ShowCaret().ActiveSlot(3)
-		code.View(c, "Verification code")
+		code.View("Verification code")
 	}
 	draw(page, canvas, view)
 	if !hasText(canvas, "4") || !hasText(canvas, "8") || !hasText(canvas, "2") {
@@ -167,11 +167,11 @@ func TestStaticSnapshot(t *testing.T) {
 		t.Fatalf("%d carets painted, want one in the active empty slot", caret)
 	}
 
-	view = func(c ui.C) {
+	view = func() {
 		code = *inputotp.New().
 			Value("482901").Slots(6).GroupSize(3).
 			Invalid().Focused().ActiveSlot(0).Select(1, 3).Composition(3, 5)
-		code.View(c, "Verification code")
+		code.View("Verification code")
 	}
 	draw(page, canvas, view)
 	if caret := caretCount(canvas); caret != 0 {

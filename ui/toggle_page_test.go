@@ -14,9 +14,9 @@ import (
 func TestTogglePagePropertiesReachTheSurface(t *testing.T) {
 	ink := gfx.Color{Red: 1, Alpha: 1}
 	on := true
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(20).Children(func() {
-			ui.Toggle(c, &on, "Bold").FontSize(18).Weight(gfx.WeightBold).Color(ink).Height(40).Radius(5)
+	d := openPage(t, func() {
+		ui.Column().Pad(20).Children(func() {
+			ui.Toggle(&on, "Bold").FontSize(18).Weight(gfx.WeightBold).Color(ink).Height(40).Radius(5)
 		})
 	})
 	snapshot := d.driver.Snapshot()
@@ -64,11 +64,11 @@ func TestTogglePagePropertiesReachTheSurface(t *testing.T) {
 // Children replace the label; the toggle keeps its pressed state and hit.
 func TestTogglePageChildrenReplaceTheLabel(t *testing.T) {
 	on := false
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(20).Children(func() {
-			ui.Toggle(c, &on, "Bold").Children(func() {
-				ui.Text(c, "one")
-				ui.Text(c, "two")
+	d := openPage(t, func() {
+		ui.Column().Pad(20).Children(func() {
+			ui.Toggle(&on, "Bold").Children(func() {
+				ui.Text("one")
+				ui.Text("two")
 			})
 		})
 	})
@@ -114,8 +114,8 @@ func TestPageStylesDressToggles(t *testing.T) {
 	}}
 	on := true
 	d := openPageWith(t, ui.PageConfig{
-		View: func(c ui.C) {
-			ui.Column(c).Pad(20).Children(func() { ui.Toggle(c, &on, "Bold") })
+		View: func() {
+			ui.Column().Pad(20).Children(func() { ui.Toggle(&on, "Bold") })
 		},
 		Styles: styles,
 	}, app.Config{})
@@ -172,15 +172,15 @@ var toggleState [20 * len(toggleLabels)]bool
 
 // denseToggles is a page made of toggles, as a formatting toolbar is: every
 // label, the outline treatment and the sizes, in a few rows.
-func denseToggles(c ui.C) {
-	ui.Column(c).Fill().Pad(12).Gap(6).Children(func() {
+func denseToggles() {
+	ui.Column().Fill().Pad(12).Gap(6).Children(func() {
 		for row := 0; row < 20; row++ {
-			ui.Row(c).FillWidth().Gap(6).Children(func() {
+			ui.Row().FillWidth().Gap(6).Children(func() {
 				for i, label := range toggleLabels {
 					index := row*len(toggleLabels) + i
 					value := &toggleState[index]
 					*value = index%2 == 0
-					toggle := ui.Toggle(c, value, label)
+					toggle := ui.Toggle(value, label)
 					switch index % 4 {
 					case 1:
 						toggle.Outline()

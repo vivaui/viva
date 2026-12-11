@@ -50,9 +50,9 @@ func TestReleasedOverscrollKeepsLayingOutUntilItSettles(t *testing.T) {
 	}
 }
 
-func (m *scrollModel) page(c ui.C) {
-	ui.Column(c).Fill().Pad(8).Children(func() {
-		area := ui.Scroll(c).Grow(1).Gap(4)
+func (m *scrollModel) page() {
+	ui.Column().Fill().Pad(8).Children(func() {
+		area := ui.Scroll().Grow(1).Gap(4)
 		state := area.ScrollState()
 		if m.goTo > 0 {
 			state.ScrollTo(m.goTo)
@@ -65,7 +65,8 @@ func (m *scrollModel) page(c ui.C) {
 		m.offset, m.Content, m.viewport, m.atEnd = state.Offset, state.Content, state.Viewport, state.AtEnd()
 		area.Children(func() {
 			for i := range m.n {
-				ui.Button(c.KeyInt(i), m.labels[i]).Outline()
+				ui.KeyInt(i)
+				ui.Button(m.labels[i]).Outline()
 			}
 		})
 	})
@@ -116,7 +117,7 @@ func TestScrollStateRefusesAContainer(t *testing.T) {
 			t.Fatal("ScrollState on a Column did not panic")
 		}
 	}()
-	d := openPage(t, func(c ui.C) { ui.Column(c).ScrollState() })
+	d := openPage(t, func() { ui.Column().ScrollState() })
 	_ = d
 }
 

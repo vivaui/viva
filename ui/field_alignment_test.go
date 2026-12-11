@@ -17,8 +17,8 @@ func TestFieldAlignmentPlacesTheValue(t *testing.T) {
 		editor.Insert("30")
 		field := ui.Field{Alignment: align}
 		field.Bind(&editor)
-		d := openPage(t, func(c ui.C) {
-			ui.TextField(c, &field, "Steps", "", ui.WithID(ui.ID(c))).Size(64, 32)
+		d := openPage(t, func() {
+			ui.TextField(&field, "Steps", "", ui.WithID(ui.ID())).Size(64, 32)
 		})
 		for _, painted := range d.driver.Snapshot().Texts {
 			if painted.Value == "30" {

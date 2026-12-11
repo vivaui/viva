@@ -6,7 +6,7 @@ func TestPageDrawReportsAndRepeatsARetry(t *testing.T) {
 	retries := 0
 	page := NewPage(PageConfig{OnRetry: func() { retries++ }})
 	paints := 0
-	page.Draw(testCanvas(), Rect{Width: 100, Height: 40}, func(C) {
+	page.Draw(testCanvas(), Rect{Width: 100, Height: 40}, func() {
 		paints++
 		if paints == 1 {
 			page.retry = true

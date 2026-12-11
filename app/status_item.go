@@ -114,6 +114,7 @@ type StatusItem struct {
 	removed     atomic.Bool
 	application *Application
 	preview     atomic.Pointer[statusPreview]
+	latest      *Latest // the place of the request to close a preview
 }
 
 // SetIcon replaces the icon. Like SetTooltip it must be called on the event-loop
@@ -158,7 +159,12 @@ func (item *StatusItem) SetTitle(title string) {
 func (item *StatusItem) Remove() {
 	if item != nil && !item.removed.Swap(true) {
 		if preview := item.preview.Swap(nil); preview != nil {
-			item.application.Post(preview.close)
+			// Closing a preview is idempotent: its Latest keeps the request even
+			// when the queue is full.
+			if item.latest == nil {
+				item.latest = item.application.Delivery().NewLatest()
+			}
+			item.application.Delivery().PostLatest(item.latest, preview.close)
 		}
 		item.control.Remove()
 	}

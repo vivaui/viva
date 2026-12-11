@@ -13,14 +13,16 @@ import (
 // on.
 func TestStateWithinTakesInWhatTheElementHolds(t *testing.T) {
 	var own, within [2]gfx.State
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
 			for i := range 2 {
-				row := ui.Row(c.KeyInt(i)).Width(300).Height(40).PadX(8).Items(ui.Center).
-					HitWith(ui.ID(c), "", gfx.HitOptions{Presentational: true})
+				ui.KeyInt(i)
+				row := ui.Row().Width(300).Height(40).PadX(8).Items(ui.Center).
+					HitWith(ui.ID(), "", gfx.HitOptions{Presentational: true})
 				row.Children(func() {
-					ui.Spacer(c)
-					ui.Button(c.KeyInt(i), []string{"Edit first", "Edit second"}[i])
+					ui.Spacer()
+					ui.KeyInt(i)
+					ui.Button([]string{"Edit first", "Edit second"}[i])
 				})
 				own[i], within[i] = row.State(), row.StateWithin()
 			}
@@ -60,15 +62,15 @@ func TestStateWithinTakesInWhatTheElementHolds(t *testing.T) {
 func TestStateWithinTakesInWhatFollowsAPopupDeclaredInside(t *testing.T) {
 	var within gfx.State
 	open := true
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			row := ui.Row(c).Width(400).Height(40).Gap(8).Items(ui.Center)
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			row := ui.Row().Width(400).Height(40).Gap(8).Items(ui.Center)
 			row.Children(func() {
-				anchor := ui.Button(c, "Open")
-				ui.Popover(c, anchor, &open, ui.PopoverSpec{NoDismiss: true}, func() {
-					ui.Text(c, "Inside the popover")
+				anchor := ui.Button("Open")
+				ui.Popover(anchor, &open, ui.PopoverSpec{NoDismiss: true}, func() {
+					ui.Text("Inside the popover")
 				})
-				ui.Button(c, "After")
+				ui.Button("After")
 			})
 			within = row.StateWithin()
 		})

@@ -8,7 +8,7 @@ group: guides
 Text is the one place where Viva and the operating system have to share a document: the platform's text service handles selection, the caret, dead keys and input-method composition, while your application needs to know what the text is. Viva splits the work so that the application always owns the text.
 
 - **You own the text.** A `ui.TextField` edits a `string` of your model: what the user types is in it the next paint, and what you assign to it is what the field shows. The page keeps the field's `text.Editor` (selection, caret, input-method composition). When your code also reads or moves the caret or selection (a command line, a find bar), keep a `ui.Field` instead: it is that editor, read with `Text()` and changed with `SetText`, and `ui.TextField` takes it the same way.
-- **The platform drives it.** When a text field has focus, Viva asks the window's `Config.TextInput` provider which editor belongs to that field, connects the platform's text service to it, and applies every native event to it. A page (`ui.Run`, `ui.NewPage`) is that provider for the TextFields it declares.
+- **The platform drives it.** When a text field has focus, Viva asks the window's `Config.TextInput` provider which editor belongs to that field, connects the platform's text service to it, and applies every native event to it. A page (`desktop.Run`, `ui.NewPage`) is that provider for the TextFields it declares.
 - **Painting shows the result.** `ui.TextField` draws the field from the editor, with focus and caret already filled in.
 
 <!-- example: textfield/main.go -->
@@ -20,6 +20,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 type model struct {
@@ -27,24 +28,24 @@ type model struct {
 	saved string
 }
 
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(24).Gap(12).Items(ui.Start).Children(func() {
+func (m *model) page() {
+	ui.Column().Fill().Pad(24).Gap(12).Items(ui.Start).Children(func() {
 		// m.name is the text: the field writes what is typed into it, and shows
 		// what the program puts there. Typing, the caret, selection, the clipboard
 		// and input methods need nothing more; the page keeps the field's editor.
-		ui.TextField(c, &m.name, "Name", "Your name").Width(320)
-		if ui.Button(c, "Save").Clicked() {
+		ui.TextField(&m.name, "Name", "Your name").Width(320)
+		if ui.Button("Save").Clicked() {
 			m.saved = m.name
 		}
 		if m.saved != "" {
-			ui.Text(c, "Saved "+m.saved).Muted()
+			ui.Text("Saved "+m.saved).Muted()
 		}
 	})
 }
 
 func main() {
 	m := &model{}
-	if err := ui.Run(app.Config{Title: "Form", Width: 480, Height: 240}, ui.PageConfig{View: m.page}); err != nil {
+	if err := desktop.Run(app.Config{Title: "Form", Width: 480, Height: 240}, ui.PageConfig{View: m.page}); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -58,13 +59,13 @@ The text geometry the field declared, its bounds, font size and color, fills in 
 
 ## Painting a field
 
-A field the application already names, and whose editor it keeps, is `ui.TextField(c, &m.searchField, label, placeholder, ui.WithID(id))`, with `m.searchField.Bind(&m.search)` called once where the model is made (the `ui.Field` lives in the model, as for any field): the id is the field's identity in the page's Tree, so the window's own `TextInput` routing, an initial focus and a test address it, while the editor is the one the application reads and moves. `.NavigationKeys()` leaves Up, Down, PageUp and PageDown to the application instead of moving the caret, for a search box whose arrows move a list's selection. `.OnKey(fn)` gives the field a handler for the keys pressed while it has the keyboard, before the page routes them anywhere else: returning `Handled` claims one, and returning an empty `EventResult` leaves it to the page, so Enter can still submit. Keys that type text are never offered and always reach the field. `OnKey` implies `NavigationKeys`, since Up and Down have to reach the application for the field to claim them.
+A field the application already names, and whose editor it keeps, is `ui.TextField(&m.searchField, label, placeholder, ui.WithID(id))`, with `m.searchField.Bind(&m.search)` called once where the model is made (the `ui.Field` lives in the model, as for any field): the id is the field's identity in the page's Tree, so the window's own `TextInput` routing, an initial focus and a test address it, while the editor is the one the application reads and moves. `.NavigationKeys()` leaves Up, Down, PageUp and PageDown to the application instead of moving the caret, for a search box whose arrows move a list's selection. `.OnKey(fn)` gives the field a handler for the keys pressed while it has the keyboard, before the page routes them anywhere else: returning `Handled` claims one, and returning an empty `EventResult` leaves it to the page, so Enter can still submit. Keys that type text are never offered and always reach the field. `OnKey` implies `NavigationKeys`, since Up and Down have to reach the application for the field to claim them.
 
-`ui.MaxLength(n)` caps a `TextField` or `TextArea` at n runes: what is typed, pasted or composed beyond it is cut off the end, and text already longer is left alone. `ui.ShowCount()` shows how many runes the field holds, and of how many when it is capped ("12/32"), at the end of a `TextField`; it takes the place of an `Action`. Both are options after the fixed arguments, as `ui.WithID` is: `ui.TextField(c, &m.title, "Title", "", ui.MaxLength(80), ui.ShowCount())`. A `*Field` kept in the model takes `Field.Restrict(accept, maxRunes)` instead, which also limits which runes it accepts.
+`ui.MaxLength(n)` caps a `TextField` or `TextArea` at n runes: what is typed, pasted or composed beyond it is cut off the end, and text already longer is left alone. `ui.ShowCount()` shows how many runes the field holds, and of how many when it is capped ("12/32"), at the end of a `TextField`; it takes the place of an `Action`. Both are options after the fixed arguments, as `ui.WithID` is: `ui.TextField(&m.title, "Title", "", ui.MaxLength(80), ui.ShowCount())`. A `*Field` kept in the model takes `Field.Restrict(accept, maxRunes)` instead, which also limits which runes it accepts.
 
 A `TextField` or `TextArea` opens a menu of Cut, Copy, Paste and Select All on a secondary press, and the field takes the keyboard as it does. On macOS and Windows it is the system's own menu, shown by the window for any text field with an editor (also one the application paints itself); elsewhere the page draws one, and `PageConfig.CanvasMenus` asks for that everywhere. Cut and Copy act on the selection and are off for a `Secure` field, as with the keyboard; the commands run as the chords do, so a `TextField` folds a pasted text into one line and a `TextArea` keeps its lines. The words are English until the page names them, by pointer as it does its theme, so a change of language reaches the next menu: `ui.PageConfig{EditMenu: &ui.EditMenuLabels{Cut: "Couper", Copy: "Copier", Paste: "Coller", SelectAll: "Tout sélectionner"}}`. A field with a `ContextMenu` of its own takes `ui.WithoutEditMenu()`, and a field in a `Memo` has the system's menu only. A read-only field has no editor, so it has the page's menu only.
 
-`ui.TextField(c, &m.name, label, placeholder)` takes the snapshot from the field, so there is nothing to build; `Changed` reports the first paint after the user edited it, not an assignment or `SetText` of yours; `.Secure()` makes it a password field. Components that paint your own field take an `InputSnapshot` instead, and it is one frame's view of the field: `Value`, `Placeholder`, `Invalid`, `Disabled`, `ReadOnly` and `Secure`, plus `Focused` and `PlatformEditing`. The page's field sets the last one for you. While the platform's editor is on screen it draws the text, the caret and the selection itself, and the static label must not paint underneath it. So `PlatformEditing` is true only while the field is focused and has text, and when focus leaves, the next frame paints the current text again as an ordinary label. The example tests exactly that: after the click on Save, the native editor is gone.
+`ui.TextField(&m.name, label, placeholder)` takes the snapshot from the field, so there is nothing to build; `Changed` reports the first paint after the user edited it, not an assignment or `SetText` of yours; `.Secure()` makes it a password field. Components that paint your own field take an `InputSnapshot` instead, and it is one frame's view of the field: `Value`, `Placeholder`, `Invalid`, `Disabled`, `ReadOnly` and `Secure`, plus `Focused` and `PlatformEditing`. The page's field sets the last one for you. While the platform's editor is on screen it draws the text, the caret and the selection itself, and the static label must not paint underneath it. So `PlatformEditing` is true only while the field is focused and has text, and when focus leaves, the next frame paints the current text again as an ordinary label. The example tests exactly that: after the click on Save, the native editor is gone.
 
 The snapshot's selection and composition offsets are UTF-8 byte offsets into the painted text. The platform's text events use rune indices. They are different things; do not pass one where the other is expected.
 
@@ -95,13 +96,13 @@ func newModel() *model {
 	}
 }
 
-func (m *model) page(c ui.C) {
-	ui.TextField(c, &m.draft, "Text", "Type here")
-	ui.Effect(c, m.preview, m.draft.Text())
+func (m *model) page() {
+	ui.TextField(&m.draft, "Text", "Type here")
+	ui.Effect(m.preview, m.draft.Text())
 	if result, err, ok := m.preview.Take(); ok && err == nil {
 		m.result = result
 	}
-	ui.Text(c, m.result)
+	ui.Text(m.result)
 }
 ```
 
@@ -123,7 +124,7 @@ A secret should not outlive its use in the field either. A `.Secure()` field bou
 
 ## Multiline text areas
 
-A page writes one with the field it edits, as a single-line one: `ui.TextArea(c, &m.notes, "Notes", "").Height(120)`. Enter starts a new line, long lines wrap, and the rows scroll to follow the caret; the page moves the caret by rows (Up, Down, Home, End) and gives the platform the editor. What follows is what those do, for a field built from the component itself.
+A page writes one with the field it edits, as a single-line one: `ui.TextArea(&m.notes, "Notes", "").Height(120)`. Enter starts a new line, long lines wrap, and the rows scroll to follow the caret; the page moves the caret by rows (Up, Down, Home, End) and gives the platform the editor. What follows is what those do, for a field built from the component itself.
 
 `components.PaintTextarea` wraps long lines at the width of the box by default (`NoWrap` turns that off). The platform editor knows one line, so a multiline field sets `HideEditorText` and the component paints the text, selection, composition underline and caret itself. For the caret behavior that wrapping needs, keep a `components.TextareaLayout` in the application next to its editor and pass it to every frame through `TextareaSnapshot.Layout`:
 

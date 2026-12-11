@@ -39,8 +39,9 @@ type poseEntry struct {
 	seen     uint32
 	channels [poseChannels]motionSlot
 	// origin is where a glided element was painted last frame.
-	origin Point
-	placed bool
+	origin  Point
+	placed  bool
+	settled bool
 }
 
 // BeginPose starts the group of primitives that make up one posed element and
@@ -68,6 +69,7 @@ func (canvas *Canvas) BeginPose(id ID, slot uint8, pose Pose, motion Motion, piv
 	if state.active && !id.IsZero() {
 		open.pose.entry = state.poseFor(id, slot, pose.channels(), state.frameTime()) + 1
 		open.pose.motion = motion
+		canvas.noteTransition(transitionPose, id, slot)
 	}
 	state.open = append(state.open, open)
 }
@@ -87,6 +89,38 @@ type poseTarget struct {
 // was painted.
 func (canvas *Canvas) Posing() bool { return len(canvas.motion.open) > 0 }
 
+// Replay stores final coordinates. A fragment inside an outer transform is
+// reusable only when both paints' outer transforms are identities; otherwise
+// closing the group would transform the copied coordinates a second time.
+func (canvas *Canvas) replayContextPosed() bool {
+	state := &canvas.motion
+	identity := Pose{}.channels()
+	for _, open := range state.open {
+		if open.entry >= 0 && open.entry < len(state.presences) {
+			entry := &state.presences[open.entry]
+			transform := entry.presence.transform(entry.pivot, entry.value(state.frameTime()), false)
+			if transform.scale != 1 || transform.alpha != 1 || transform.offset != (Point{}) {
+				return true
+			}
+			continue
+		}
+		if open.pose.pose.channels() != identity {
+			return true
+		}
+		if open.pose.entry > 0 && open.pose.entry <= len(state.poses) && !state.reduce && open.pose.motion.Duration > 0 {
+			entry := &state.poses[open.pose.entry-1]
+			now := state.frameTime()
+			for channel, want := range identity {
+				slot := &entry.channels[channel]
+				if slot.to != want || slot.value(now) != want {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func (canvas *Canvas) EndPose() {
 	state := &canvas.motion
 	if len(state.open) == 0 {
@@ -98,7 +132,11 @@ func (canvas *Canvas) EndPose() {
 	var values [poseChannels]float32
 	switch {
 	case target.entry > 0 && target.entry <= len(state.poses):
-		values = state.poses[target.entry-1].step(state, target.pose.channels(), target.motion)
+		entry := &state.poses[target.entry-1]
+		values = entry.step(state, target.pose.channels(), target.motion)
+		if !entry.settled {
+			canvas.noteTime() // a pose on its way must be painted until it arrives
+		}
 	default:
 		values = target.pose.channels()
 	}
@@ -146,9 +184,58 @@ func (state *motionState) poseFor(id ID, slot uint8, initial [poseChannels]float
 	return index
 }
 
+// RetainPose keeps the existing pose or glide state of id and slot alive in this
+// frame without painting it, changing its target or scheduling another frame.
+// A paint cache calls it for elements whose unchanged primitives it replays.
+// The cache must paint active transitions normally; this does not advance them.
+// It reports false when no such state exists or no frame clock is active.
+func (canvas *Canvas) RetainPose(id ID, slot uint8) bool {
+	state := &canvas.motion
+	if !state.active || id.IsZero() {
+		return false
+	}
+	return state.retainPose(id, slot)
+}
+
+func (state *motionState) retainPose(id ID, slot uint8) bool {
+	index := state.poseAt
+	if index >= len(state.poses) || state.poses[index].id != id || state.poses[index].slot != slot {
+		index = -1
+		for candidate := range state.poses {
+			if state.poses[candidate].id == id && state.poses[candidate].slot == slot {
+				index = candidate
+				break
+			}
+		}
+		if index < 0 {
+			return false
+		}
+	}
+	state.poseAt = index + 1
+	state.poses[index].seen = state.frame
+	return true
+}
+
+// PoseAnimating reports whether the last paint left this pose or glide away
+// from its target. A cache must paint it again, including the frame in which it
+// arrives; BeginFrame resets the canvas-wide Animating flag before that paint.
+// Missing state is not animating.
+func (canvas *Canvas) PoseAnimating(id ID, slot uint8) bool {
+	if id.IsZero() {
+		return false
+	}
+	for _, entry := range canvas.motion.poses {
+		if entry.id == id && entry.slot == slot {
+			return !entry.settled
+		}
+	}
+	return false
+}
+
 // step moves every component toward its target and returns what is shown.
 func (entry *poseEntry) step(state *motionState, targets [poseChannels]float32, motion Motion) (values [poseChannels]float32) {
 	now := state.frameTime()
+	entry.settled = true
 	for channel := range entry.channels {
 		slot := &entry.channels[channel]
 		target := targets[channel]
@@ -161,6 +248,7 @@ func (entry *poseEntry) step(state *motionState, targets [poseChannels]float32, 
 			slot.retarget(now, target, motion)
 		}
 		if !slot.settled(now) {
+			entry.settled = false
 			state.animating = true
 		}
 		values[channel] = slot.value(now)

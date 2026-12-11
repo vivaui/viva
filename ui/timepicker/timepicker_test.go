@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/timepicker"
 )
 
@@ -18,15 +19,15 @@ var changes int
 func open(t *testing.T, p *timepicker.TimePicker, value *timepicker.Value) *headless.Session {
 	t.Helper()
 	changes = 0
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			p.View(c, "Start", value).Width(220)
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Pad(16).Children(func() {
+			p.View("Start", value).Width(220)
 			if p.Changed() {
 				changes++
 			}
 		})
 	}})
-	session, err := headless.Open(ui.Configure(page, app.Config{Title: "Time", Width: 420, Height: 420}), nil, headless.Options{Scale: 1})
+	session, err := headless.Open(desktop.Configure(page, app.Config{Title: "Time", Width: 420, Height: 420}), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

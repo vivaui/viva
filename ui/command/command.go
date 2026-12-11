@@ -15,7 +15,7 @@
 //	palette.Group("Suggestions")
 //	palette.Item("Open workspace", "⌘O")
 //	palette.Item("Create window", "⌘N")
-//	command.View(c, "Command", palette).FillWidth().Height(180)
+//	command.View("Command", palette).FillWidth().Height(180)
 //
 // The query is edited through the platform's text service: the paint that
 // follows a native edit reads it, writes State.Query and calls Filter, so the
@@ -161,23 +161,23 @@ type State struct {
 	itemBounds []gfx.Rect
 }
 
-// View declares the command palette at c. label names the control for
-// assistive technology. Give it a height; it is a ui.Control painted through
-// the component. Declare it on its own, not inside a Memo.
-func View(c ui.C, label string, command *State) ui.Box {
+// View declares the command palette. label names the control for assistive
+// technology. Give it a height; it is a ui.Control painted through the
+// component.
+func View(label string, command *State) ui.Box {
 	if command == nil {
 		panic("command: View needs its State")
 	}
 	command.prepare()
-	box := ui.Control(c, label, &command.handlers)
+	box := ui.Control(label, &command.handlers)
 	command.controlID = box.N().ID
 	return box.Draw(command.drawFn)
 }
 
 // View is View for a command the model keeps, so a page reads
-// m.command.View(c, "State").
-func (command *State) View(c ui.C, label string) ui.Box {
-	return View(c, label, command)
+// m.command.View("State").
+func (command *State) View(label string) ui.Box {
+	return View(label, command)
 }
 
 // Clear removes every result, keeping the slice for the next declaration. It

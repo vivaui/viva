@@ -15,9 +15,9 @@ var checkValue, switchValue bool
 func TestCheckboxPagePropertiesReachTheCaptionAndBox(t *testing.T) {
 	checkValue = true
 	ink, fill := gfx.Color{Red: 1, Alpha: 1}, gfx.Color{Blue: 1, Alpha: 1}
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(20).Children(func() {
-			ui.Checkbox(c, &checkValue, "Sync").FontSize(18).Weight(gfx.WeightBold).Color(ink).Background(fill)
+	d := openPage(t, func() {
+		ui.Column().Pad(20).Children(func() {
+			ui.Checkbox(&checkValue, "Sync").FontSize(18).Weight(gfx.WeightBold).Color(ink).Background(fill)
 		})
 	})
 	snapshot := d.driver.Snapshot()
@@ -67,9 +67,9 @@ func TestCheckboxPagePropertiesReachTheCaptionAndBox(t *testing.T) {
 
 // A Switch's track takes an explicit height and its caption the element's style.
 func TestSwitchPagePropertiesReachTheTrackAndCaption(t *testing.T) {
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(20).Children(func() {
-			ui.Switch(c, &switchValue, "Running").Height(40).FontSize(18).Weight(gfx.WeightBold)
+	d := openPage(t, func() {
+		ui.Column().Pad(20).Children(func() {
+			ui.Switch(&switchValue, "Running").Height(40).FontSize(18).Weight(gfx.WeightBold)
 		})
 	})
 	snapshot := d.driver.Snapshot()
@@ -122,10 +122,10 @@ func TestPageStylesDressCheckboxesAndSwitches(t *testing.T) {
 		},
 	}
 	d := openPageWith(t, ui.PageConfig{
-		View: func(c ui.C) {
-			ui.Column(c).Pad(20).Children(func() {
-				ui.Checkbox(c, &checkValue, "Sync")
-				ui.Switch(c, &switchValue, "Run")
+		View: func() {
+			ui.Column().Pad(20).Children(func() {
+				ui.Checkbox(&checkValue, "Sync")
+				ui.Switch(&switchValue, "Run")
 			})
 		},
 		Styles: styles,
@@ -175,12 +175,12 @@ func BenchmarkPageChoices(b *testing.B) {
 var choiceValues [16]bool
 
 // denseChoices is a settings page of checkboxes and switches with captions.
-func denseChoices(c ui.C) {
-	ui.Column(c).Fill().Pad(12).Gap(6).Children(func() {
+func denseChoices() {
+	ui.Column().Fill().Pad(12).Gap(6).Children(func() {
 		for row := 0; row < 8; row++ {
-			ui.Row(c).FillWidth().Gap(12).Children(func() {
-				ui.Checkbox(c, &choiceValues[row*2], "Sync over SSH")
-				ui.Switch(c, &choiceValues[row*2+1], "Running")
+			ui.Row().FillWidth().Gap(12).Children(func() {
+				ui.Checkbox(&choiceValues[row*2], "Sync over SSH")
+				ui.Switch(&choiceValues[row*2+1], "Running")
 			})
 		}
 	})

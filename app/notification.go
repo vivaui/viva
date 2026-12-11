@@ -36,10 +36,11 @@ type notificationHost interface {
 type NotificationHandle struct {
 	mu          sync.Mutex
 	closed      bool
-	queued      bool
 	control     NotificationControl
 	application *Application
+	latest      *Latest
 	callback    func()
+	queued      bool
 }
 
 func (handle *NotificationHandle) Close() { handle.finish(false) }
@@ -59,13 +60,15 @@ func (handle *NotificationHandle) finish(deliver bool) func() {
 	control := handle.control
 	owner := handle.application
 	callback := handle.callback
-	handle.callback = nil
+	latest := handle.latest
+	handle.callback, handle.latest = nil, nil
 	if !deliver {
 		callback = nil
 	}
 	handle.control = nil
 	handle.application = nil
 	handle.mu.Unlock()
+	latest.Release()
 	if owner != nil {
 		owner.mu.Lock()
 		delete(owner.notifications, handle)
@@ -90,7 +93,10 @@ func (handle *NotificationHandle) attach(control NotificationControl) {
 }
 
 // post bounds each handle to one queued terminal callback, even for a custom
-// host that races activation against failure. Close can still cancel that post.
+// host that races activation against failure: the first terminal event wins,
+// and a later one is dropped rather than replacing what the loop will run.
+// The handle's Latest never fails for a full queue. Close can still cancel
+// that post.
 func (handle *NotificationHandle) post(callback func()) {
 	handle.mu.Lock()
 	if handle.closed || handle.queued {
@@ -100,10 +106,15 @@ func (handle *NotificationHandle) post(callback func()) {
 	handle.queued = true
 	handle.callback = callback
 	owner := handle.application
+	if handle.latest == nil {
+		handle.latest = owner.Delivery().NewLatest()
+	}
+	latest := handle.latest
 	handle.mu.Unlock()
-	// The queue retains only this handle. Close clears callback and owner even
-	// if a custom host stops its loop before processing the queued method.
-	owner.Post(handle.deliver)
+	// The queue retains only this handle, and a place Close has released takes
+	// nothing. Close clears callback and owner even if a custom host stops its
+	// loop before processing the queued method.
+	owner.Delivery().PostLatest(latest, handle.deliver)
 }
 
 func (handle *NotificationHandle) deliver() {

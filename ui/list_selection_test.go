@@ -18,7 +18,6 @@ type selecting struct {
 	changed   int
 	submitted int
 	rowFn     func(ui.ListRow)
-	c         ui.C
 }
 
 func newSelecting(names ...string) *selecting {
@@ -31,14 +30,13 @@ func newSelecting(names ...string) *selecting {
 
 func (m *selecting) row(row ui.ListRow) {
 	row.Element.Height(24).PadX(8).Children(func() {
-		ui.Text(m.c, m.names[row.Index])
+		ui.Text(m.names[row.Index])
 	})
 }
 
-func (m *selecting) page(c ui.C) {
-	m.c = c
-	ui.Column(c).Fill().Pad(8).Children(func() {
-		ui.List(c, &m.list, len(m.names), m.rowFn).Label("Names").Grow(1)
+func (m *selecting) page() {
+	ui.Column().Fill().Pad(8).Children(func() {
+		ui.List(&m.list, len(m.names), m.rowFn).Label("Names").Grow(1)
 	})
 	if m.list.Changed() {
 		m.changed++
@@ -241,10 +239,10 @@ func TestListEnterRunsAfter(t *testing.T) {
 	m := newSelecting("alpha", "beta", "gamma")
 	m.list.Label = func(i int) string { return m.names[i] }
 	var opened []string
-	view := func(c ui.C) {
-		m.page(c)
+	view := func() {
+		m.page()
 		if i, ok := m.list.Submitted(); ok {
-			c.After(func() {
+			ui.After(func() {
 				opened = append(opened, m.names[i])
 				m.names = append(m.names[:i:i], m.names[i+1:]...)
 			})
@@ -416,10 +414,10 @@ func TestListSelectionRepaintAllocates(t *testing.T) {
 // the next Tab leaves the list.
 func TestListIsOneTabStop(t *testing.T) {
 	m := newSelecting("alpha", "beta", "gamma")
-	d := openPage(t, func(c ui.C) {
-		ui.Button(c, "before")
-		m.page(c)
-		ui.Button(c, "after")
+	d := openPage(t, func() {
+		ui.Button("before")
+		m.page()
+		ui.Button("after")
 	})
 	d.click("beta")
 	d.click("before")

@@ -2,7 +2,6 @@ package componentdemo
 
 import (
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/anchor"
 )
 
@@ -11,17 +10,17 @@ var anchorComponent = Component{
 	Source: "ui/anchor/anchor.go", paint: (*State).paintAnchor,
 	Examples: []Example{
 		{ID: "default", Title: "页内目录", Description: "点击链接由页面滚动到对应章节，并告诉控件哪一节是当前的；Level 缩进嵌套标题。", Snippet: `m.toc = anchor.New()
-m.toc.View(c, "On this page", anchor.Spec{Items: m.sections, Active: m.section})
+m.toc.View("On this page", anchor.Spec{Items: m.sections, Active: m.section})
 if i, ok := m.toc.Clicked(); ok {
     m.section = i
     // scroll the page to m.sections[i]
 }`, PageSnippet: `m.toc = anchor.New()
-m.toc.View(c, "On this page", anchor.Spec{Items: m.sections, Active: m.section})
+m.toc.View("On this page", anchor.Spec{Items: m.sections, Active: m.section})
 if i, ok := m.toc.Clicked(); ok {
     m.section = i
     // scroll the page to m.sections[i]
 }`, PageSnippetZh: `m.toc = anchor.New()
-m.toc.View(c, "On this page", anchor.Spec{Items: m.sections, Active: m.section})
+m.toc.View("On this page", anchor.Spec{Items: m.sections, Active: m.section})
 if i, ok := m.toc.Clicked(); ok {
     m.section = i
     // 把页面滚动到 m.sections[i]
@@ -50,8 +49,8 @@ func anchorDemoFor(state *State) *anchorDemo {
 
 func (state *State) paintAnchor(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	demo := anchorDemoFor(state)
-	state.drawPage(canvas, theme, size, 280, state.Text("Anchor · 锚点", "Anchor"), func(c ui.C) {
-		demo.toc.View(c, state.Text("本页内容", "On this page"), anchor.Spec{Items: demo.items, Active: demo.active}).FillWidth()
+	state.drawPage(canvas, theme, size, 280, state.Text("Anchor · 锚点", "Anchor"), func() {
+		demo.toc.View(state.Text("本页内容", "On this page"), anchor.Spec{Items: demo.items, Active: demo.active}).FillWidth()
 		if i, ok := demo.toc.Clicked(); ok {
 			demo.active = i
 		}

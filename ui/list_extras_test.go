@@ -16,7 +16,6 @@ type sectioned struct {
 	list    ui.ListState
 	sel     ui.Selection
 	Items   []sectionItem
-	c       ui.C
 	rowFn   func(ui.ListRow)
 	width   float32
 	changed int
@@ -45,16 +44,15 @@ func newSectioned(sections ...[]string) *sectioned {
 func (m *sectioned) row(row ui.ListRow) {
 	row.Element.Height(24).PadX(8)
 	if row.Header {
-		row.Element.Background(m.c.Theme().Muted)
+		row.Element.Background(ui.PageTheme().Muted)
 	}
-	row.Element.Children(func() { ui.Text(m.c, m.Items[row.Index].Text) })
+	row.Element.Children(func() { ui.Text(m.Items[row.Index].Text) })
 }
 
-func (m *sectioned) page(c ui.C) {
-	m.c = c
+func (m *sectioned) page() {
 	m.list.RowWidth = m.width
-	ui.Column(c).Fill().Pad(8).Children(func() {
-		ui.List(c, &m.list, len(m.Items), m.rowFn).Label("Items").Grow(1)
+	ui.Column().Fill().Pad(8).Children(func() {
+		ui.List(&m.list, len(m.Items), m.rowFn).Label("Items").Grow(1)
 	})
 }
 
@@ -249,7 +247,6 @@ type reordering struct {
 	sel    ui.Selection
 	names  []string
 	moves  []move
-	c      ui.C
 	rowFn  func(ui.ListRow)
 	clicks int
 }
@@ -269,13 +266,12 @@ func newReordering(names ...string) *reordering {
 }
 
 func (m *reordering) row(row ui.ListRow) {
-	row.Element.Height(24).PadX(8).Children(func() { ui.Text(m.c, m.names[row.Index]) })
+	row.Element.Height(24).PadX(8).Children(func() { ui.Text(m.names[row.Index]) })
 }
 
-func (m *reordering) page(c ui.C) {
-	m.c = c
-	ui.Column(c).Fill().Pad(8).Children(func() {
-		ui.List(c, &m.list, len(m.names), m.rowFn).Label("Items").Grow(1)
+func (m *reordering) page() {
+	ui.Column().Fill().Pad(8).Children(func() {
+		ui.List(&m.list, len(m.names), m.rowFn).Label("Items").Grow(1)
 	})
 }
 
@@ -444,9 +440,8 @@ func TestListReorderRepaintAllocates(t *testing.T) {
 type widthModel struct {
 	list  ui.ListState
 	names []string
-	c     ui.C
 	rowFn func(ui.ListRow)
-	head  func(ui.C)
+	head  func()
 	size  ui.Box
 }
 
@@ -460,21 +455,20 @@ func newWidthModel(rowWidth float32, names ...string) *widthModel {
 
 func (m *widthModel) row(row ui.ListRow) {
 	row.Element.Height(24).PadX(8).Children(func() {
-		ui.Text(m.c, m.names[row.Index]).Grow(1)
-		size := ui.Text(m.c, "size").Width(60).TextEnd()
+		ui.Text(m.names[row.Index]).Grow(1)
+		size := ui.Text("size").Width(60).TextEnd()
 		if row.Index == 0 {
 			m.size = size
 		}
 	})
 }
 
-func (m *widthModel) page(c ui.C) {
-	m.c = c
-	ui.Column(c).Fill().Pad(8).Children(func() {
+func (m *widthModel) page() {
+	ui.Column().Fill().Pad(8).Children(func() {
 		if m.head != nil {
-			m.head(c)
+			m.head()
 		}
-		ui.List(c, &m.list, len(m.names), m.rowFn).Label("Items").Grow(1)
+		ui.List(&m.list, len(m.names), m.rowFn).Label("Items").Grow(1)
 	})
 }
 
@@ -560,11 +554,11 @@ func TestListRowWidthOffsetFollowsTheWindow(t *testing.T) {
 func TestListRowWidthHeaderFollowsAndHitsStayInside(t *testing.T) {
 	m := newWidthModel(800, "alpha", "beta")
 	var name, end ui.Box // the header's columns as the last paint laid them out
-	m.head = func(c ui.C) {
-		ui.Row(c).Clip().Height(24).Children(func() {
-			ui.Row(c).Width(800).PadX(8).ScrollWith(&m.list).Children(func() {
-				name = ui.Text(c, "Name header").Grow(1)
-				end = ui.Text(c, "End header").Width(60).TextEnd()
+	m.head = func() {
+		ui.Row().Clip().Height(24).Children(func() {
+			ui.Row().Width(800).PadX(8).ScrollWith(&m.list).Children(func() {
+				name = ui.Text("Name header").Grow(1)
+				end = ui.Text("End header").Width(60).TextEnd()
 			})
 		})
 	}

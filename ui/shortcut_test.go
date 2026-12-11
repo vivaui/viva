@@ -16,19 +16,20 @@ type shortcutModel struct {
 	menu                                 bool
 }
 
-func (m *shortcutModel) page(c ui.C) {
-	if ui.Shortcut(c, ui.Primary, "s") {
+func (m *shortcutModel) page() {
+	if ui.Shortcut(ui.Primary, "s") {
 		m.saves++
 	}
-	if ui.Shortcut(c, 0, "delete") { // page-wide, without a modifier
+	if ui.Shortcut(0, "delete") { // page-wide, without a modifier
 		m.clears++
 	}
-	ui.Column(c).Pad(16).Gap(8).Children(func() {
-		ui.TextField(c, &m.query, "Search", "").Width(240)
-		outer := ui.Column(c).Gap(4).Children(func() {
-			list := ui.Column(c).Gap(4).Children(func() {
+	ui.Column().Pad(16).Gap(8).Children(func() {
+		ui.TextField(&m.query, "Search", "").Width(240)
+		outer := ui.Column().Gap(4).Children(func() {
+			list := ui.Column().Gap(4).Children(func() {
 				for _, row := range m.rows {
-					ui.Button(c.Key(row), row)
+					ui.Key(row)
+					ui.Button(row)
 				}
 			})
 			if list.Shortcut(0, "delete") {
@@ -38,11 +39,11 @@ func (m *shortcutModel) page(c ui.C) {
 		if outer.Shortcut(0, "delete") {
 			m.outerDeletes++
 		}
-		more := ui.Button(c, "More")
+		more := ui.Button("More")
 		if more.Clicked() {
 			m.menu = !m.menu
 		}
-		ui.Popover(c, more, &m.menu, ui.PopoverSpec{Align: ui.Start}, func() { ui.Button(c, "Rename") })
+		ui.Popover(more, &m.menu, ui.PopoverSpec{Align: ui.Start}, func() { ui.Button("Rename") })
 	})
 }
 
@@ -122,12 +123,12 @@ func BenchmarkShortcutPaint(b *testing.B) {
 // has a Shortcut for Up.
 func TestShortcutLeavesPlainKeysToAField(t *testing.T) {
 	notes, ups := "", 0
-	d := openPage(t, func(c ui.C) {
-		if ui.Shortcut(c, 0, "up") {
+	d := openPage(t, func() {
+		if ui.Shortcut(0, "up") {
 			ups++
 		}
-		ui.Column(c).Pad(16).Children(func() {
-			ui.TextArea(c, &notes, "Notes", "").Width(300).Height(120)
+		ui.Column().Pad(16).Children(func() {
+			ui.TextArea(&notes, "Notes", "").Width(300).Height(120)
 		})
 	})
 	d.click("Notes")
@@ -149,9 +150,9 @@ func TestTreeShortcutActsWhileARowHasFocus(t *testing.T) {
 	state.Node = func(int) ui.TreeNode { return ui.TreeNode{} }
 	state.Label = func(i int) string { return rows[i] }
 	var opens int
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Fill().Pad(16).Children(func() {
-			tree := ui.Tree(c, &state, len(rows), state.Label, nil).Grow(1)
+	d := openPage(t, func() {
+		ui.Column().Fill().Pad(16).Children(func() {
+			tree := ui.Tree(&state, len(rows), state.Label, nil).Grow(1)
 			if tree.Shortcut(0, "f4") {
 				opens++
 			}
@@ -174,10 +175,10 @@ func TestListShortcutActsWhileARowHasFocus(t *testing.T) {
 	var state ui.ListState
 	state.Label = func(i int) string { return rows[i] }
 	var deletes int
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Fill().Pad(16).Children(func() {
-			list := ui.List(c, &state, len(rows), func(row ui.ListRow) {
-				ui.Text(row.C, rows[row.Index])
+	d := openPage(t, func() {
+		ui.Column().Fill().Pad(16).Children(func() {
+			list := ui.List(&state, len(rows), func(row ui.ListRow) {
+				ui.Text(rows[row.Index])
 			}).Grow(1)
 			if list.Shortcut(0, "delete") {
 				deletes++
@@ -203,48 +204,48 @@ type mouseModel struct {
 	menu                                                             bool
 }
 
-func (m *mouseModel) page(c ui.C) {
-	if ui.Shortcut(c, 0, "mouse_back") {
+func (m *mouseModel) page() {
+	if ui.Shortcut(0, "mouse_back") {
 		m.backs++
 	}
-	if ui.Shortcut(c, ui.Ctrl, "mouse_forward") {
+	if ui.Shortcut(ui.Ctrl, "mouse_forward") {
 		m.ctrlForwards++
 	}
-	if ui.Shortcut(c, 0, "mouse_middle") {
+	if ui.Shortcut(0, "mouse_middle") {
 		m.pageMiddles++
 	}
-	ui.Column(c).Pad(16).Gap(8).Children(func() {
-		tab := ui.Button(c, "Tab")
+	ui.Column().Pad(16).Gap(8).Children(func() {
+		tab := ui.Button("Tab")
 		if tab.Clicked() {
 			m.clicks++
 		}
 		if tab.Shortcut(0, "mouse_middle") {
 			m.tabCloses++
 		}
-		strip := ui.Row(c).Gap(4).Children(func() {
-			ui.Button(c, "Inside")
+		strip := ui.Row().Gap(4).Children(func() {
+			ui.Button("Inside")
 		})
 		if strip.Shortcut(0, "mouse_middle") {
 			m.stripCloses++
 		}
 		// A tab drawn as a container: its own hit, a title without one, and a
 		// close button inside it.
-		k := c.Key("chip")
-		chip := ui.Row(k).Gap(4).Pad(4).Hit(ui.ID(k), "Chip").Children(func() {
-			ui.Text(c, "Chip title")
-			if ui.Button(k, "Close chip").Clicked() {
+		ui.Key("chip")
+		chip := ui.Row().Gap(4).Pad(4).Hit(ui.ID(), "Chip").Children(func() {
+			ui.Text("Chip title")
+			if ui.Button("Close chip").Clicked() {
 				m.chipButtons++
 			}
 		})
 		if chip.Shortcut(0, "mouse_middle") {
 			m.chipCloses++
 		}
-		ui.Button(c, "Elsewhere")
-		more := ui.Button(c, "More")
+		ui.Button("Elsewhere")
+		more := ui.Button("More")
 		if more.Clicked() {
 			m.menu = !m.menu
 		}
-		ui.Popover(c, more, &m.menu, ui.PopoverSpec{Align: ui.Start}, func() { ui.Button(c, "Rename") })
+		ui.Popover(more, &m.menu, ui.PopoverSpec{Align: ui.Start}, func() { ui.Button("Rename") })
 	})
 }
 

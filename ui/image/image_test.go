@@ -23,18 +23,18 @@ type model struct {
 	target  gfx.ID
 }
 
-func (m *model) viewPage(c ui.C) {
-	image.View(c, "Preview", &m.view).Size(200, 120)
+func (m *model) viewPage() {
+	image.View("Preview", &m.view).Size(200, 120)
 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 400, Height: 300}, view)
 	canvas.EndFrame()
 }
 
-func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(ui.C), id gfx.ID) {
+func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(), id gfx.ID) {
 	canvas.BeginEventPass(id, gfx.ClickInfo{})
 	draw(page, canvas, view)
 	canvas.EndEventPass()

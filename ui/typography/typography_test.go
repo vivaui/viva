@@ -14,7 +14,7 @@ var long = strings.Repeat("Keeps scene nodes and repaints only when the content 
 func TestWarmPaintAllocatesNothing(t *testing.T) {
 	tx := typography.New()
 	spec := typography.Spec{Rows: 2, Expandable: true, Copyable: true}
-	view := func(c ui.C) { tx.View(c, long, spec).FillWidth() }
+	view := func() { tx.View(long, spec).FillWidth() }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 	canvas := &gfx.Canvas{}

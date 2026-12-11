@@ -50,6 +50,9 @@ type SelectState struct {
 	// frame the list opens in.
 	listMaxWidth  float32
 	listMaxHeight float32
+	// route is the scope that declared the Select and keeps it routed while it
+	// is not declared; nil outside a Memo.
+	route *selectRoute
 
 	// Buffers OptionGroups builds its rows in, kept so a warm paint allocates nothing.
 	rowLabels   []string
@@ -447,7 +450,9 @@ func (f *Frame) SelectBase(scope gfx.Scope, state *SelectState, labels []string,
 	}
 	widest := state.WidestOption(f.Surface, labels, f.Palette.Metrics.FontSizeM)
 	state.disabled = nil
-	state.labels, state.scope, state.selected, state.Visible = labels, scope, selected, d.Visible
+	// The state keeps its own labels: the ones it is given belong to the paint.
+	state.labels = append(state.labels[:0], labels...)
+	state.scope, state.selected, state.Visible = scope, selected, d.Visible
 	if state.Open && len(labels) > 0 {
 		state.First = min(max(state.First, 0), len(labels)-d.Visible)
 		height := float32(selectPad + selectItem*d.Visible)

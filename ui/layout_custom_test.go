@@ -2,6 +2,7 @@ package ui_test
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/vivaui/viva/ui"
@@ -84,7 +85,7 @@ type masonryModel struct {
 	menu      bool
 	open      bool
 	container ui.Box
-	View      func(ui.C)
+	View      func()
 }
 
 func newMasonryModel(columns int, heights ...float32) *masonryModel {
@@ -97,23 +98,23 @@ func newMasonryModel(columns int, heights ...float32) *masonryModel {
 	return m
 }
 
-func (m *masonryModel) page(c ui.C) {
-	ui.Column(c).Fill().Pad(10).Children(func() {
-		m.container = ui.CustomLayout(c, m.layout).FillWidth()
+func (m *masonryModel) page() {
+	ui.Column().Fill().Pad(10).Children(func() {
+		m.container = ui.CustomLayout(m.layout).FillWidth()
 		m.container.Children(func() {
 			for i, height := range m.heights {
-				ui.Column(c).Height(height).Hit(ui.ID(c), m.labels[i]).Children(func() {
-					ui.Text(c, m.labels[i])
+				ui.Column().Height(height).Hit(ui.ID(), m.labels[i]).Children(func() {
+					ui.Text(m.labels[i])
 					if m.menu && i == 1 {
-						more := ui.Button(c, "More")
-						ui.Menu(c, more, &m.open, func(menu *ui.MenuItems) {
+						more := ui.Button("More")
+						ui.Menu(more, &m.open, func(menu *ui.MenuItems) {
 							menu.Item("Rename")
 						})
 					}
 				})
 			}
 			if m.overlay {
-				ui.Row(c).Absolute().Inset(0).Hit(ui.ID(c), "overlay").Children(func() {})
+				ui.Row().Absolute().Inset(0).Hit(ui.ID(), "overlay").Children(func() {})
 			}
 		})
 	})
@@ -223,13 +224,13 @@ func TestCustomLayoutLeavesAbsoluteChildrenToThePage(t *testing.T) {
 func TestCustomLayoutInScroll(t *testing.T) {
 	m := newMasonryModel(2, 40, 60, 30, 50)
 	var area ui.Box
-	page := func(c ui.C) {
-		ui.Column(c).Fill().Pad(10).Children(func() {
-			area = ui.ScrollAt(c, 5).Width(220).Height(50)
+	page := func() {
+		ui.Column().Fill().Pad(10).Children(func() {
+			area = ui.ScrollAt(5).Width(220).Height(50)
 			area.Children(func() {
-				ui.CustomLayout(c, m.layout).FillWidth().Children(func() {
+				ui.CustomLayout(m.layout).FillWidth().Children(func() {
 					for i, height := range m.heights {
-						ui.Column(c).Height(height).Hit(ui.ID(c), m.labels[i]).Children(func() {})
+						ui.Column().Height(height).Hit(ui.ID(), m.labels[i]).Children(func() {})
 					}
 				})
 			})
@@ -248,17 +249,36 @@ func TestCustomLayoutInScroll(t *testing.T) {
 	}
 }
 
-// A CustomLayout is not declared in a Memo: its children are not copied declarations.
-func TestCustomLayoutInAMemoPanics(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("a CustomLayout in a Memo did not panic")
+func TestCustomLayoutInAMemoMatchesFreshLayout(t *testing.T) {
+	m := newMasonryModel(2, 40, 60, 30, 50, 20)
+	version, runs := 0, 0
+	view := func() {
+		ui.MemoOn(version, func() {
+			runs++
+			m.page()
+		})
+	}
+	mp := newMemoPage()
+	mp.draw(view)
+	want := mp.output()
+	for range 4 {
+		mp.draw(view)
+		if !reflect.DeepEqual(mp.output(), want) {
+			t.Fatal("retaining a custom layout changed its geometry or output")
 		}
-	}()
-	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-	drawPage(page, canvas, func(c ui.C) {
-		ui.Memo(c, 1, func() { ui.CustomLayout(c, newMasonry(2, 8, 10)) })
-	})
+	}
+	if runs != 1 {
+		t.Fatal("a stable custom layout redeclared")
+	}
+	m.heights[1] = 90
+	version++
+	mp.draw(view)
+	cached := mp.output()
+	fresh := newMemoPage()
+	fresh.draw(view)
+	if !reflect.DeepEqual(cached, fresh.output()) {
+		t.Fatal("a changed custom layout differed from fresh measurement")
+	}
 }
 
 // The context refuses a placement on the wrong axis: X is fixed before heights are
@@ -270,8 +290,8 @@ func TestCustomLayoutRejectsTheWrongPhase(t *testing.T) {
 		}
 	}()
 	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-	drawPage(page, canvas, func(c ui.C) {
-		ui.CustomLayout(c, wrongPhase{}).Children(func() { ui.Row(c) })
+	drawPage(page, canvas, func() {
+		ui.CustomLayout(wrongPhase{}).Children(func() { ui.Row() })
 	})
 }
 

@@ -12,9 +12,9 @@ import (
 func TestCheckboxMixedPaintsTheDash(t *testing.T) {
 	fill := func(mixed bool) (primitives int) {
 		on := false
-		d := openPage(t, func(c ui.C) {
-			ui.Column(c).Pad(16).Children(func() {
-				ui.Checkbox(c, &on, "All").Mixed(mixed)
+		d := openPage(t, func() {
+			ui.Column().Pad(16).Children(func() {
+				ui.Checkbox(&on, "All").Mixed(mixed)
 			})
 		})
 		for _, p := range d.driver.Snapshot().Primitives {

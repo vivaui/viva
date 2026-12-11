@@ -58,6 +58,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // A page of the system's web engine sits among Viva's own controls. The application opens it when
@@ -102,38 +103,38 @@ func (m *model) open() {
 	m.view = view
 }
 
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(8).Gap(8).Children(func() {
-		ui.Row(c).Gap(8).Items(ui.Center).Children(func() {
+func (m *model) page() {
+	ui.Column().Fill().Pad(8).Gap(8).Children(func() {
+		ui.Row().Gap(8).Items(ui.Center).Children(func() {
 			// The page answers for its own history and title, and this paint asks it: Back and
 			// Forward are greyed out where the page has nowhere to go, and the label follows it.
 			title, canGoBack, canGoForward := "", false, false
 			if m.view != nil {
 				title, canGoBack, canGoForward = m.view.Title(), m.view.CanGoBack(), m.view.CanGoForward()
 			}
-			if ui.Button(c, "Back").Outline().Disabled(!canGoBack).Clicked() && m.view != nil {
+			if ui.Button("Back").Outline().Disabled(!canGoBack).Clicked() && m.view != nil {
 				m.view.Back()
 			}
-			if ui.Button(c, "Forward").Outline().Disabled(!canGoForward).Clicked() && m.view != nil {
+			if ui.Button("Forward").Outline().Disabled(!canGoForward).Clicked() && m.view != nil {
 				m.view.Forward()
 			}
-			if ui.Button(c, "Reload").Outline().Clicked() && m.view != nil {
+			if ui.Button("Reload").Outline().Clicked() && m.view != nil {
 				m.view.Reload()
 			}
-			ui.Text(c, title).Muted()
-			menu := ui.Button(c, "Menu").Outline()
+			ui.Text(title).Muted()
+			menu := ui.Button("Menu").Outline()
 			if menu.Clicked() {
 				m.menuOpen = !m.menuOpen
 			}
-			ui.Text(c, m.status).Muted()
-			ui.Popover(c, menu, &m.menuOpen, ui.PopoverSpec{Width: 220, Align: ui.Start}, func() {
-				if ui.Button(c, "Say hello to the page").Ghost().Clicked() && m.view != nil {
+			ui.Text(m.status).Muted()
+			ui.Popover(menu, &m.menuOpen, ui.PopoverSpec{Width: 220, Align: ui.Start}, func() {
+				if ui.Button("Say hello to the page").Ghost().Clicked() && m.view != nil {
 					m.view.PostMessage("hello from Viva")
 					m.menuOpen = false
 				}
 			})
 		})
-		content := ui.Slot(c).Grow(1)
+		content := ui.Slot().Grow(1)
 		if m.view != nil {
 			content.NativeView(m.view.ID())
 		}
@@ -144,7 +145,7 @@ func main() {
 	m := &model{}
 	m.web.OnReady = m.open
 	config := app.Config{Title: "Web view", Width: 760, Height: 520, Web: &m.web}
-	if err := ui.Run(config, ui.PageConfig{View: m.page}); err != nil {
+	if err := desktop.Run(config, ui.PageConfig{View: m.page}); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -169,6 +170,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // AppKit must start on the process's main thread.
@@ -192,15 +194,15 @@ func run(application *app.Application) error {
 		main.Show()
 	}
 	build := func() app.StatusPreview {
-		page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-			ui.Column(c).Fill().Pad(12).Gap(8).Children(func() {
-				ui.Text(c, fmt.Sprintf("%d unread messages", unread))
-				if ui.Button(c, "Open application").Clicked() {
-					c.Canvas().AfterPaint(show)
+		page := ui.NewPage(ui.PageConfig{View: func() {
+			ui.Column().Fill().Pad(12).Gap(8).Children(func() {
+				ui.Text(fmt.Sprintf("%d unread messages", unread))
+				if ui.Button("Open application").Clicked() {
+					ui.Canvas().AfterPaint(show)
 				}
 			})
 		}})
-		config := ui.Configure(page, app.Config{
+		config := desktop.Configure(page, app.Config{
 			Title: "Unread messages", Width: 240, Height: 96, Invalidator: &previewWake,
 			OnClosed: func() { preview = nil },
 		})
@@ -214,11 +216,11 @@ func run(application *app.Application) error {
 		}}
 	}
 	var err error
-	main, err = ui.OpenWindow(application, app.Config{Title: "Status preview", Width: 400, Height: 180, Invalidator: &wake}, ui.PageConfig{
-		View: func(c ui.C) {
-			ui.Column(c).Fill().Pad(24).Gap(12).Children(func() {
-				ui.Text(c, fmt.Sprintf("%d unread messages", unread))
-				if ui.Button(c, "Add a message").Clicked() {
+	main, err = desktop.OpenWindow(application, app.Config{Title: "Status preview", Width: 400, Height: 180, Invalidator: &wake}, ui.PageConfig{
+		View: func() {
+			ui.Column().Fill().Pad(24).Gap(12).Children(func() {
+				ui.Text(fmt.Sprintf("%d unread messages", unread))
+				if ui.Button("Add a message").Clicked() {
 					unread++
 					previewWake.Invalidate()
 					if tray != nil {
@@ -275,6 +277,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 func main() {
@@ -282,14 +285,14 @@ func main() {
 		var window *app.Window
 		var latest *app.NotificationHandle
 		var err error
-		window, err = ui.OpenWindow(application, app.Config{Title: "System notifications", Width: 600, Height: 300}, ui.PageConfig{View: func(c ui.C) {
-			ui.Column(c).Fill().Pad(24).Gap(12).Children(func() {
+		window, err = desktop.OpenWindow(application, app.Config{Title: "System notifications", Width: 600, Height: 300}, ui.PageConfig{View: func() {
+			ui.Column().Fill().Pad(24).Gap(12).Children(func() {
 				if !app.Supports(app.CapabilityNotificationActivation) {
-					ui.Text(c, "Interactive notifications are not supported on this target.")
+					ui.Text("Interactive notifications are not supported on this target.")
 					return
 				}
-				ui.Text(c, "On macOS, run the packaged application and allow system notifications.")
-				if ui.Button(c, "Show notification").Clicked() {
+				ui.Text("On macOS, run the packaged application and allow system notifications.")
+				if ui.Button("Show notification").Clicked() {
 					latest.Close()
 					latest, err = application.ShowNotification(app.Notification{Title: "Viva", Body: "Click to restore the application window."}, app.NotificationEvents{
 						OnActivate: func() { window.Show() },
@@ -299,7 +302,7 @@ func main() {
 						log.Printf("request notification: %v", err)
 					}
 				}
-				if ui.Button(c, "Withdraw notification").Clicked() {
+				if ui.Button("Withdraw notification").Clicked() {
 					latest.Close()
 					latest = nil
 				}

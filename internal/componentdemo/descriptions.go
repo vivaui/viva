@@ -2,7 +2,6 @@ package componentdemo
 
 import (
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/descriptions"
 )
 
@@ -11,32 +10,32 @@ var descriptionsComponent = Component{
 	Source: "ui/descriptions/descriptions.go", paint: (*State).paintDescriptions,
 	Examples: []Example{
 		{ID: "default", Title: "详情列表", Description: "标签在前、值在后，每行按列数排布，跨列的条目占多列。", Snippet: `// m.details is a []descriptions.Item kept in the model.
-descriptions.View(c, "Host details", descriptions.Spec{
+descriptions.View("Host details", descriptions.Spec{
     Title:      "Host details",
     Items:      m.details,
     LabelWidth: 72,
 }).FillWidth()`, PageSnippet: `// m.details is a []descriptions.Item kept in the model.
-descriptions.View(c, "Host details", descriptions.Spec{
+descriptions.View("Host details", descriptions.Spec{
     Title:      "Host details",
     Items:      m.details,
     LabelWidth: 72,
 }).FillWidth()`, PageSnippetZh: `// m.details 是保存在模型里的 []descriptions.Item。
-descriptions.View(c, "Host details", descriptions.Spec{
+descriptions.View("Host details", descriptions.Spec{
     Title:      "Host details",
     Items:      m.details,
     LabelWidth: 72,
 }).FillWidth()`},
-		{ID: "bordered", Title: "带边框", Description: "表格样式，标签单元着色；Vertical 把标签放在值上方。", Snippet: `descriptions.View(c, "Host details", descriptions.Spec{
+		{ID: "bordered", Title: "带边框", Description: "表格样式，标签单元着色；Vertical 把标签放在值上方。", Snippet: `descriptions.View("Host details", descriptions.Spec{
     Items:      m.details,
     Columns:    2,
     Bordered:   true,
     LabelWidth: 96,
-}).FillWidth()`, PageSnippet: `descriptions.View(c, "Host details", descriptions.Spec{
+}).FillWidth()`, PageSnippet: `descriptions.View("Host details", descriptions.Spec{
     Items:      m.details,
     Columns:    2,
     Bordered:   true,
     LabelWidth: 96,
-}).FillWidth()`, PageSnippetZh: `descriptions.View(c, "Host details", descriptions.Spec{
+}).FillWidth()`, PageSnippetZh: `descriptions.View("Host details", descriptions.Spec{
     Items:      m.details,
     Columns:    2,
     Bordered:   true,
@@ -69,13 +68,13 @@ func descriptionsDemoFor(state *State) *descriptionsDemo {
 
 func (state *State) paintDescriptions(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	demo := descriptionsDemoFor(state)
-	state.drawPage(canvas, theme, size, 680, state.Text("Descriptions · 详情", "Descriptions · Details"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 680, state.Text("Descriptions · 详情", "Descriptions · Details"), func() {
 		title := state.Text("主机详情", "Host details")
 		if state.exampleID == "bordered" {
-			descriptions.View(c, title, descriptions.Spec{Items: demo.items, Columns: 2, Bordered: true, LabelWidth: 96}).FillWidth()
-			descriptions.View(c, title, descriptions.Spec{Items: demo.items, Vertical: true, Size: descriptions.Small}).FillWidth()
+			descriptions.View(title, descriptions.Spec{Items: demo.items, Columns: 2, Bordered: true, LabelWidth: 96}).FillWidth()
+			descriptions.View(title, descriptions.Spec{Items: demo.items, Vertical: true, Size: descriptions.Small}).FillWidth()
 			return
 		}
-		descriptions.View(c, title, descriptions.Spec{Title: title, Items: demo.items, LabelWidth: 72}).FillWidth()
+		descriptions.View(title, descriptions.Spec{Title: title, Items: demo.items, LabelWidth: 72}).FillWidth()
 	})
 }

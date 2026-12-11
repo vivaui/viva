@@ -41,9 +41,9 @@ func TestTextAddsPrefixAndSuffixAndKeepsItWhileUnchanged(t *testing.T) {
 
 func TestWarmPaintDoesNotAllocate(t *testing.T) {
 	s := statistic.New()
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Pad(16).Children(func() {
-			s.View(c, statistic.Spec{Title: "Sessions", Value: 12840, Group: true, Status: ui.StatusSuccess})
+	view := func() {
+		ui.Column().Fill().Pad(16).Children(func() {
+			s.View(statistic.Spec{Title: "Sessions", Value: 12840, Group: true, Status: ui.StatusSuccess})
 		})
 	}
 	theme := gfx.LightTheme()

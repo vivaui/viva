@@ -24,12 +24,14 @@ type Mark struct {
 	rectangles, triangles, shadows, images, texts, runs, hits, hitTexts, nativeViews uint32
 	hoverHints                                                                       uint32
 	cursorImageAts                                                                   uint32
+	order                                                                            uint32
 	// epoch is the paint the mark was taken in.
 	epoch uint32
 	// The clip, layer and focus scope in effect at the mark: what everything the
 	// stretch holds was clipped to and placed on.
 	clip    Rect
 	clipped bool
+	posed   bool // an enclosing group applies a non-identity transform
 	layer   uint16
 	scope   ID
 }
@@ -38,17 +40,94 @@ type Mark struct {
 // marks of the same paint.
 type Span struct{ from, to Mark }
 
-// Empty reports whether the span holds nothing, or was never recorded.
-func (span Span) Empty() bool { return span.from.epoch == 0 || span.from == span.to }
+// FirstHit is how many hits the paint held before the span began.
+func (span Span) FirstHit() int { return int(span.from.hits) }
 
-// KeepPrevious makes the canvas keep the previous paint's primitives through
-// Reset, so a Span recorded then can be replayed. It holds one more frame of
-// primitives; turning it off drops them.
-func (canvas *Canvas) KeepPrevious(keep bool) {
-	canvas.previous.keep = keep
-	if !keep {
-		canvas.previous.lists = primitiveLists{}
+// SpanOf is the span from one mark to another of the same paint. A caller that
+// keeps the marks of a paint makes the stretches between them with it. It
+// reports false for marks of two paints: their positions do not belong to one
+// list of primitives.
+func SpanOf(from, to Mark) (Span, bool) {
+	if from.epoch == 0 || from.epoch != to.epoch {
+		return Span{}, false
 	}
+	return Span{from: from, to: to}, true
+}
+
+// Empty reports whether the span holds nothing, or was never recorded.
+func (span Span) Empty() bool {
+	f, t := &span.from, &span.to
+	return f.epoch == 0 || f.rectangles == t.rectangles && f.triangles == t.triangles &&
+		f.shadows == t.shadows && f.images == t.images && f.texts == t.texts &&
+		f.runs == t.runs && f.hits == t.hits && f.hitTexts == t.hitTexts &&
+		f.nativeViews == t.nativeViews && f.hoverHints == t.hoverHints && f.cursorImageAts == t.cursorImageAts
+}
+
+// KeepPrevious requests retention of the previous paint through Reset.
+// Turning it off drops that paint when no RetainPrevious user still needs it.
+func (canvas *Canvas) KeepPrevious(keep bool) {
+	canvas.previous.requested = keep
+	canvas.syncPreviousRetention()
+}
+
+// PreviousRetention is one user's hold on the previous paint. Keep the pointer
+// returned by RetainPrevious and release it when the user's caches are gone.
+// It belongs to the canvas thread.
+type PreviousRetention struct {
+	canvas *Canvas
+}
+
+// RetainPrevious keeps replay data independently of other users and the
+// explicit KeepPrevious request. Acquiring a hold allocates once, not per frame.
+func (canvas *Canvas) RetainPrevious() *PreviousRetention {
+	canvas.previous.holders++
+	canvas.syncPreviousRetention()
+	return &PreviousRetention{canvas: canvas}
+}
+
+// Release drops this hold. It is safe to call more than once.
+func (retention *PreviousRetention) Release() {
+	if retention == nil || retention.canvas == nil {
+		return
+	}
+	canvas := retention.canvas
+	retention.canvas = nil
+	canvas.previous.holders--
+	canvas.syncPreviousRetention()
+}
+
+// syncPreviousRetention follows the holds on the previous paint. One that is no
+// longer held is emptied, not dropped: a user that takes a hold again in a later
+// paint (a page that replays itself in some paints and not in others) finds
+// the arrays it filled, instead of growing new ones in every paint that holds
+// it. What they held is let go at once; their room is given back by Trim and
+// Shrink as any list's is.
+func (canvas *Canvas) syncPreviousRetention() {
+	canvas.previous.keep = canvas.previous.requested || canvas.previous.holders != 0
+	if !canvas.previous.keep {
+		canvas.previous.lists.empty()
+		canvas.previous.tails = canvasTails{}
+	}
+}
+
+// empty cuts every list to nothing, keeping its array, and clears what the
+// lists held, so nothing they reference is kept alive.
+func (lists *primitiveLists) empty() {
+	clear(lists.rectangles)
+	clear(lists.triangles) // a triangle may point at its stroke's coverage
+	clear(lists.shadows)
+	clear(lists.runs)
+	clear(lists.images)
+	clear(lists.texts)
+	clear(lists.hits)
+	clear(lists.hitTexts)
+	clear(lists.cursorImageAts)
+	clear(lists.nativeViews)
+	clear(lists.hoverHints)
+	lists.rectangles, lists.triangles, lists.shadows = lists.rectangles[:0], lists.triangles[:0], lists.shadows[:0]
+	lists.images, lists.texts, lists.runs = lists.images[:0], lists.texts[:0], lists.runs[:0]
+	lists.hits, lists.hitTexts, lists.cursorImageAts = lists.hits[:0], lists.hitTexts[:0], lists.cursorImageAts[:0]
+	lists.nativeViews, lists.hoverHints = lists.nativeViews[:0], lists.hoverHints[:0]
 }
 
 // Mark returns where the canvas's lists stand now.
@@ -60,9 +139,11 @@ func (canvas *Canvas) Mark() Mark {
 		hits: uint32(len(canvas.hits)), hitTexts: uint32(len(canvas.hitTexts)),
 		cursorImageAts: uint32(len(canvas.cursorImageAts)), hoverHints: uint32(len(canvas.hoverHints)),
 		nativeViews: uint32(len(canvas.nativeViews)),
+		order:       canvas.order,
 		epoch:       canvas.previous.epoch, layer: canvas.currentLayer(), scope: canvas.currentFocusScope(),
 	}
 	mark.clip, mark.clipped = canvas.clipSnapshot()
+	mark.posed = canvas.replayContextPosed()
 	return mark
 }
 
@@ -76,14 +157,17 @@ func (canvas *Canvas) SpanSince(from Mark) Span { return Span{from: from, to: ca
 
 // CanReplay reports whether span was recorded in the previous paint of a canvas
 // that keeps it, under the clip, layer and focus scope in effect now, so Replay
-// can copy it unchanged.
+// can copy it unchanged. An enclosing pose or presence must be at its
+// identity transform in both paints; transformed fragments contain final,
+// rather than local, coordinates.
 func (canvas *Canvas) CanReplay(span Span) bool {
 	if !canvas.Kept(span) {
 		return false
 	}
 	clip, clipped := canvas.clipSnapshot()
 	f := span.from
-	return f.layer == canvas.currentLayer() && f.scope == canvas.currentFocusScope() && f.clipped == clipped && (!clipped || f.clip == clip)
+	return !f.posed && !canvas.replayContextPosed() &&
+		f.layer == canvas.currentLayer() && f.scope == canvas.currentFocusScope() && f.clipped == clipped && (!clipped || f.clip == clip)
 }
 
 // Replay appends what span painted in the previous paint, and returns the span
@@ -91,30 +175,73 @@ func (canvas *Canvas) CanReplay(span Span) bool {
 // and appends nothing, when CanReplay does.
 func (canvas *Canvas) Replay(span Span) (Span, bool) { return canvas.ReplayAt(span, 0, 0) }
 
+// RebaseSpan locates span inside the copy of previous returned by ReplayAt.
+// It copies no primitives: nested caches use it to follow their parent's replay
+// without updating every child on each parent copy. The source spans may be
+// older than one paint; replayed must still be in this or the previous paint.
+// The child's clip, layer and focus scope remain its own.
+func (canvas *Canvas) RebaseSpan(span, previous, replayed Span) (Span, bool) {
+	if span.from.epoch == 0 || replayed.from.epoch == 0 || span.from.epoch != previous.from.epoch ||
+		span.to.epoch != span.from.epoch || previous.to.epoch != previous.from.epoch ||
+		replayed.to.epoch != replayed.from.epoch {
+		return Span{}, false
+	}
+	current := replayed.from.epoch == canvas.previous.epoch
+	if !current && !canvas.Kept(replayed) {
+		return Span{}, false
+	}
+	sf, st := span.from.positions(), span.to.positions()
+	pf, pt := previous.from.positions(), previous.to.positions()
+	rf, rt := replayed.from.positions(), replayed.to.positions()
+	limits := canvas.Mark().positions()
+	for i := range sf {
+		if sf[i] < pf[i] || st[i] < sf[i] || st[i] > pt[i] ||
+			pt[i] < pf[i] || rt[i] < rf[i] || current && rt[i] > limits[i] || pt[i]-pf[i] != rt[i]-rf[i] {
+			return Span{}, false
+		}
+		sf[i], st[i] = rf[i]+sf[i]-pf[i], rf[i]+st[i]-pf[i]
+	}
+	if span.from.order < previous.from.order || span.to.order < span.from.order ||
+		span.to.order > previous.to.order || previous.to.order < previous.from.order ||
+		replayed.to.order < replayed.from.order ||
+		previous.to.order-previous.from.order != replayed.to.order-replayed.from.order {
+		return Span{}, false
+	}
+	result := span
+	result.from.setPositions(sf)
+	result.to.setPositions(st)
+	result.from.epoch, result.to.epoch = replayed.from.epoch, replayed.to.epoch
+	result.from.order = replayed.from.order + span.from.order - previous.from.order
+	result.to.order = replayed.from.order + span.to.order - previous.from.order
+	return result, true
+}
+
+func (mark Mark) positions() [11]uint32 {
+	return [11]uint32{mark.rectangles, mark.triangles, mark.shadows, mark.images,
+		mark.texts, mark.runs, mark.hits, mark.hitTexts, mark.nativeViews,
+		mark.hoverHints, mark.cursorImageAts}
+}
+
+func (mark *Mark) setPositions(p [11]uint32) {
+	mark.rectangles, mark.triangles, mark.shadows, mark.images = p[0], p[1], p[2], p[3]
+	mark.texts, mark.runs, mark.hits, mark.hitTexts = p[4], p[5], p[6], p[7]
+	mark.nativeViews, mark.hoverHints, mark.cursorImageAts = p[8], p[9], p[10]
+}
+
 // ReplayAt is Replay moved by (dx, dy): a part that is unchanged but sits
 // elsewhere, a row of a list that scrolled. Under a clip it is replayed moved only
 // when everything it painted lay inside the clip then and lies inside it moved,
 // since the clip cut nothing of it then and must cut nothing now.
 func (canvas *Canvas) ReplayAt(span Span, dx, dy float32) (Span, bool) {
-	if !canvas.CanReplay(span) {
+	if !canvas.CanReplay(span) || (dx != 0 || dy != 0) && span.from.clipped && !canvas.canMoveReplay(&span, dx, dy) {
 		return Span{}, false
-	}
-	if (dx != 0 || dy != 0) && span.from.clipped {
-		extent, ok := canvas.previous.lists.extent(span)
-		if !ok || !contains(span.from.clip, extent) || !contains(span.from.clip, extent.Offset(dx, dy)) {
-			return Span{}, false
-		}
 	}
 	from := canvas.Mark()
 	old := &canvas.previous.lists
 	f, t := span.from, span.to
-	rectStart := len(canvas.rectangles)
 	canvas.rectangles = append(canvas.rectangles, old.rectangles[f.rectangles:t.rectangles]...)
-	triangleStart := len(canvas.triangles)
 	canvas.triangles = append(canvas.triangles, old.triangles[f.triangles:t.triangles]...)
-	shadowStart := len(canvas.shadows)
 	canvas.shadows = append(canvas.shadows, old.shadows[f.shadows:t.shadows]...)
-	imageStart := len(canvas.images)
 	canvas.images = append(canvas.images, old.images[f.images:t.images]...)
 	runShift := int32(int64(from.runs) - int64(f.runs))
 	textStart := len(canvas.texts)
@@ -126,7 +253,7 @@ func (canvas *Canvas) ReplayAt(span Span, dx, dy float32) (Span, bool) {
 	}
 	// The copy is painted here, so it takes the frame's next paint orders in
 	// the order the copy itself was painted in.
-	canvas.replayOrders(rectStart, triangleStart, shadowStart, imageStart, textStart)
+	canvas.replayOrders(&from, &span)
 	canvas.runs = append(canvas.runs, old.runs[f.runs:t.runs]...)
 	textBase := int32(len(canvas.hitTexts))
 	canvas.hitTexts = append(canvas.hitTexts, old.hitTexts[f.hitTexts:t.hitTexts]...)
@@ -159,52 +286,46 @@ func (canvas *Canvas) ReplayAt(span Span, dx, dy float32) (Span, bool) {
 	return canvas.SpanSince(from), true
 }
 
-// replayOrders numbers the primitives appended after the given starts in the
-// order they were originally painted, continuing the frame's paint order. Ties
-// keep the list order the copy was painted in.
-func (canvas *Canvas) replayOrders(rectangles, triangles, shadows, images, texts int) {
-	order := canvas.order
-	ri, ti, si, ii, xi := rectangles, triangles, shadows, images, texts
-	for {
-		kind, best := 0, ^uint32(0)
-		if ri < len(canvas.rectangles) && canvas.rectangles[ri].Order < best {
-			kind, best = 1, canvas.rectangles[ri].Order
-		}
-		if ti < len(canvas.triangles) && canvas.triangles[ti].Order < best {
-			kind, best = 2, canvas.triangles[ti].Order
-		}
-		if si < len(canvas.shadows) && canvas.shadows[si].Order < best {
-			kind, best = 3, canvas.shadows[si].Order
-		}
-		if ii < len(canvas.images) && canvas.images[ii].Order < best {
-			kind, best = 4, canvas.images[ii].Order
-		}
-		if xi < len(canvas.texts) && canvas.texts[xi].Order < best {
-			kind = 5
-		}
-		if kind == 0 {
-			break
-		}
-		order++
-		switch kind {
-		case 1:
-			canvas.rectangles[ri].Order = order
-			ri++
-		case 2:
-			canvas.triangles[ti].Order = order
-			ti++
-		case 3:
-			canvas.shadows[si].Order = order
-			si++
-		case 4:
-			canvas.images[ii].Order = order
-			ii++
-		case 5:
-			canvas.texts[xi].Order = order
-			xi++
-		}
+// CanReplayAt checks ReplayAt's full precondition without appending anything.
+// A cache check compares a fresh paint only when the old span could replace it.
+func (canvas *Canvas) CanReplayAt(span Span, dx, dy float32) bool {
+	if !canvas.CanReplay(span) {
+		return false
 	}
-	canvas.order = order
+	if (dx != 0 || dy != 0) && span.from.clipped {
+		return canvas.canMoveReplay(&span, dx, dy)
+	}
+	return true
+}
+
+func (canvas *Canvas) canMoveReplay(span *Span, dx, dy float32) bool {
+	extent, ok := canvas.previous.lists.extent(*span)
+	return ok && contains(span.from.clip, extent) && contains(span.from.clip, extent.Offset(dx, dy))
+}
+
+// Orders inside a recorded span already have the right relative order, including
+// ties and gaps. Moving their origin replaces the old five-way merge.
+func (canvas *Canvas) replayOrders(from *Mark, previous *Span) {
+	start := previous.from.order
+	canvas.order = from.order + previous.to.order - start
+	if from.order == start {
+		return
+	}
+	for i := int(from.rectangles); i < len(canvas.rectangles); i++ {
+		canvas.rectangles[i].Order = from.order + canvas.rectangles[i].Order - start
+	}
+	for i := int(from.triangles); i < len(canvas.triangles); i++ {
+		canvas.triangles[i].Order = from.order + canvas.triangles[i].Order - start
+	}
+	for i := int(from.shadows); i < len(canvas.shadows); i++ {
+		canvas.shadows[i].Order = from.order + canvas.shadows[i].Order - start
+	}
+	for i := int(from.images); i < len(canvas.images); i++ {
+		canvas.images[i].Order = from.order + canvas.images[i].Order - start
+	}
+	for i := int(from.texts); i < len(canvas.texts); i++ {
+		canvas.texts[i].Order = from.order + canvas.texts[i].Order - start
+	}
 }
 
 // moveSince moves everything painted since from by (dx, dy). Clips stay: the
@@ -264,6 +385,15 @@ func (canvas *Canvas) moveSince(from Mark, dx, dy float32) {
 // painted again a better way (a cache that found its guess wrong) starts over
 // from where it began. It reports false, and changes nothing, for a mark of
 // another paint or one past what was painted.
+// NoteRetry records that the frame being painted took a paint back and painted
+// it again (a page whose cached part did not fit): the runtime's frame trace
+// reports it. Retries reads the count of the frame, which BeginFrame clears.
+func (canvas *Canvas) NoteRetry() { canvas.retries++ }
+
+// Retries is how many times the frame being painted was taken back and painted
+// again (NoteRetry).
+func (canvas *Canvas) Retries() int { return canvas.retries }
+
 func (canvas *Canvas) Rewind(to Mark) bool {
 	if to.epoch != canvas.previous.epoch || int(to.rectangles) > len(canvas.rectangles) || int(to.triangles) > len(canvas.triangles) ||
 		int(to.shadows) > len(canvas.shadows) || int(to.images) > len(canvas.images) || int(to.texts) > len(canvas.texts) ||
@@ -290,6 +420,7 @@ func (canvas *Canvas) Rewind(to Mark) bool {
 	canvas.hasCursorImageAt = len(canvas.cursorImageAts) > 0
 	canvas.nativeViews = canvas.nativeViews[:to.nativeViews]
 	canvas.hoverHints = canvas.hoverHints[:to.hoverHints]
+	canvas.order = to.order
 	kept := canvas.motion.hitMotions[:0]
 	for _, entry := range canvas.motion.hitMotions {
 		if entry.index < int(to.hits) {
@@ -487,10 +618,11 @@ func (lists *primitiveLists) holds(span Span) bool {
 // previousPaint is the previous paint's lists, kept for Replay, and the number of
 // the paint now in progress.
 type previousPaint struct {
-	keep  bool
-	epoch uint32
-	lists primitiveLists
-	tails canvasTails // the lists' tails, kept with them as they swap
+	keep, requested bool
+	holders         uint32
+	epoch           uint32
+	lists           primitiveLists
+	tails           canvasTails // the lists' tails, kept with them as they swap
 }
 
 // canvasTails is how long each pointer-holding list of a paint was when the
@@ -531,17 +663,17 @@ func (canvas *Canvas) rotate() {
 
 // trimPrevious gives back the previous paint's arrays after a large page, as Trim
 // does for the current one.
-func (canvas *Canvas) trimPrevious() {
+func (canvas *Canvas) trimPrevious(floor int) {
 	old := &canvas.previous.lists
-	old.rectangles = trimCapacity(old.rectangles)
-	old.triangles = trimCapacity(old.triangles)
-	old.shadows = trimCapacity(old.shadows)
-	old.images = trimCapacity(old.images)
-	old.texts = trimCapacity(old.texts)
-	old.runs = trimCapacity(old.runs)
-	old.hits = trimCapacity(old.hits)
-	old.hitTexts = trimCapacity(old.hitTexts)
-	old.cursorImageAts = trimCapacity(old.cursorImageAts)
-	old.nativeViews = trimCapacity(old.nativeViews)
-	old.hoverHints = trimCapacity(old.hoverHints)
+	old.rectangles = trimCapacity(old.rectangles, floor)
+	old.triangles = trimCapacity(old.triangles, floor)
+	old.shadows = trimCapacity(old.shadows, floor)
+	old.images = trimCapacity(old.images, floor)
+	old.texts = trimCapacity(old.texts, floor)
+	old.runs = trimCapacity(old.runs, floor)
+	old.hits = trimCapacity(old.hits, floor)
+	old.hitTexts = trimCapacity(old.hitTexts, floor)
+	old.cursorImageAts = trimCapacity(old.cursorImageAts, floor)
+	old.nativeViews = trimCapacity(old.nativeViews, floor)
+	old.hoverHints = trimCapacity(old.hoverHints, floor)
 }

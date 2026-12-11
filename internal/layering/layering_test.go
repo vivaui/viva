@@ -45,7 +45,9 @@ var allowed = map[string][]string{
 	"style":      {"gfx", "text"},
 	"base":       {"gfx", "style", "text", "field", "keymap", "window"},
 	"components": {"base", "gfx", "style", "text", "field", "markdown", "keymap"},
-	"ui":         {"base", "components", "gfx", "style", "text", "field", "keymap", "window", "app"},
+	"ui":         {"base", "components", "gfx", "style", "text", "field", "keymap", "window"},
+	// The page layer's host: the one page package that runs a window.
+	"ui/desktop": {"ui", "app", "gfx", "window"},
 	"app":        {"gfx", "keymap", "text", "window", "leaks", "internal"},
 }
 

@@ -35,7 +35,7 @@ func semanticsOf(h gfx.Hit) semantics {
 
 // declared is the semantics of what a page declares, in paint order: the controls
 // themselves, not the labels painted beside them nor the backdrops under overlays.
-func declared(t *testing.T, View func(ui.C)) []semantics {
+func declared(t *testing.T, View func()) []semantics {
 	t.Helper()
 	d := openPage(t, View)
 	var out []semantics
@@ -48,8 +48,8 @@ func declared(t *testing.T, View func(ui.C)) []semantics {
 	return out
 }
 
-func page(body func(c ui.C)) func(ui.C) {
-	return func(c ui.C) { ui.Column(c).Pad(16).Gap(8).Children(func() { body(c) }) }
+func page(body func()) func() {
+	return func() { ui.Column().Pad(16).Gap(8).Children(func() { body() }) }
 }
 
 // Every styled control that has a Base declares what the Base declares, in each
@@ -68,17 +68,17 @@ func TestStyledControlsDeclareWhatTheirBasesDeclare(t *testing.T) {
 		// gets; CheckboxBase and SwitchBase are given the same name.
 		pairs := []struct {
 			Name         string
-			styled, Base func(ui.C)
+			styled, Base func()
 		}{
 			{"button",
-				func(c ui.C) { ui.Button(c, "Go").Disabled(disabled) },
-				func(c ui.C) { ui.ButtonBase(c, "Go").Size(40, 30).Disabled(disabled) }},
+				func() { ui.Button("Go").Disabled(disabled) },
+				func() { ui.ButtonBase("Go").Size(40, 30).Disabled(disabled) }},
 			{"checkbox",
-				func(c ui.C) { ui.Checkbox(c, &on, "Go").Disabled(disabled) },
-				func(c ui.C) { ui.CheckboxBase(c, &on, "Go").Disabled(disabled) }},
+				func() { ui.Checkbox(&on, "Go").Disabled(disabled) },
+				func() { ui.CheckboxBase(&on, "Go").Disabled(disabled) }},
 			{"switch",
-				func(c ui.C) { ui.Switch(c, &on, "Go").Disabled(disabled) },
-				func(c ui.C) { ui.SwitchBase(c, &on, "Go").Disabled(disabled) }},
+				func() { ui.Switch(&on, "Go").Disabled(disabled) },
+				func() { ui.SwitchBase(&on, "Go").Disabled(disabled) }},
 		}
 		for _, p := range pairs {
 			t.Run(p.Name+"/"+state.Name, func(t *testing.T) {
@@ -93,8 +93,8 @@ func TestStyledControlsDeclareWhatTheirBasesDeclare(t *testing.T) {
 	for _, selected := range []string{"", "Large"} {
 		value := selected
 		t.Run("select/"+fmt.Sprintf("%q", selected), func(t *testing.T) {
-			styled := declared(t, page(func(c ui.C) { ui.Select(c, &value, choices, nil).Placeholder("Size") }))
-			base := declared(t, page(func(c ui.C) { ui.SelectBase(c, &value, choices, nil).Label("Size") }))
+			styled := declared(t, page(func() { ui.Select(&value, choices, nil).Placeholder("Size") }))
+			base := declared(t, page(func() { ui.SelectBase(&value, choices, nil).Label("Size") }))
 			if fmt.Sprint(styled) != fmt.Sprint(base) {
 				t.Fatalf("the control and its Base declare different semantics\n  styled: %+v\n  base:   %+v", styled, base)
 			}
@@ -103,8 +103,8 @@ func TestStyledControlsDeclareWhatTheirBasesDeclare(t *testing.T) {
 
 	t.Run("slider", func(t *testing.T) {
 		var a, b ui.SliderState
-		styled := declared(t, page(func(c ui.C) { ui.Slider(c, &a).Range(0, 10).Step(1).Label("Volume") }))
-		base := declared(t, page(func(c ui.C) { ui.SliderBase(c, &b).Range(0, 10).Step(1).Label("Volume") }))
+		styled := declared(t, page(func() { ui.Slider(&a).Range(0, 10).Step(1).Label("Volume") }))
+		base := declared(t, page(func() { ui.SliderBase(&b).Range(0, 10).Step(1).Label("Volume") }))
 		if fmt.Sprint(styled) != fmt.Sprint(base) {
 			t.Fatalf("the control and its Base declare different semantics\n  styled: %+v\n  base:   %+v", styled, base)
 		}
@@ -118,11 +118,11 @@ func TestStyledControlsDeclareWhatTheirBasesDeclare(t *testing.T) {
 		styled := ui.CollapsibleState{Open: state.open, Disabled: state.disabled}
 		base := ui.CollapsibleState{Open: state.open, Disabled: state.disabled}
 		t.Run("collapsible/"+state.Name, func(t *testing.T) {
-			styledHits := declared(t, page(func(c ui.C) {
-				ui.Collapsible(c, &styled, "Details", func() {})
+			styledHits := declared(t, page(func() {
+				ui.Collapsible(&styled, "Details", func() {})
 			}))
-			baseHits := declared(t, page(func(c ui.C) {
-				ui.DisclosureBase(c, &base.Open, "Details").Disabled(base.Disabled).Size(120, 30)
+			baseHits := declared(t, page(func() {
+				ui.DisclosureBase(&base.Open, "Details").Disabled(base.Disabled).Size(120, 30)
 			}))
 			if fmt.Sprint(styledHits) != fmt.Sprint(baseHits) {
 				t.Fatalf("the collapsible and its Base declare different semantics\n  styled: %+v\n  base:   %+v", styledHits, baseHits)
@@ -132,8 +132,8 @@ func TestStyledControlsDeclareWhatTheirBasesDeclare(t *testing.T) {
 
 	t.Run("text field", func(t *testing.T) {
 		var a, b string
-		styled := declared(t, page(func(c ui.C) { ui.TextField(c, &a, "Name", "Ada") }))
-		base := declared(t, page(func(c ui.C) { ui.TextFieldBase(c, &b, "Name", "Ada") }))
+		styled := declared(t, page(func() { ui.TextField(&a, "Name", "Ada") }))
+		base := declared(t, page(func() { ui.TextFieldBase(&b, "Name", "Ada") }))
 		if fmt.Sprint(styled) != fmt.Sprint(base) {
 			t.Fatalf("the control and its Base declare different semantics\n  styled: %+v\n  base:   %+v", styled, base)
 		}
@@ -145,11 +145,12 @@ func TestStyledControlsDeclareWhatTheirBasesDeclare(t *testing.T) {
 		tab := chosen
 		t.Run("tabs/"+chosen, func(t *testing.T) {
 			names := []string{"General", "About"}
-			styled := declared(t, page(func(c ui.C) { ui.Tabs(c, &tab, names, nil) }))
-			base := declared(t, page(func(c ui.C) {
-				ui.Row(c).Children(func() {
+			styled := declared(t, page(func() { ui.Tabs(&tab, names, nil) }))
+			base := declared(t, page(func() {
+				ui.Row().Children(func() {
 					for _, name := range names {
-						ui.TabBase(c.Key(name), &tab, name, name).Size(60, 28)
+						ui.Key(name)
+						ui.TabBase(&tab, name, name).Size(60, 28)
 					}
 				})
 			}))
@@ -162,11 +163,12 @@ func TestStyledControlsDeclareWhatTheirBasesDeclare(t *testing.T) {
 		choice := chosen
 		t.Run("choice/"+chosen, func(t *testing.T) {
 			names := []string{"General", "About"}
-			styled := declared(t, page(func(c ui.C) { ui.Choice(c, &choice, names, nil) }))
-			base := declared(t, page(func(c ui.C) {
-				ui.Row(c).Children(func() {
+			styled := declared(t, page(func() { ui.Choice(&choice, names, nil) }))
+			base := declared(t, page(func() {
+				ui.Row().Children(func() {
 					for _, name := range names {
-						ui.RadioBase(c.Key(name), &choice, name, name).Size(60, 28)
+						ui.Key(name)
+						ui.RadioBase(&choice, name, name).Size(60, 28)
 					}
 				})
 			}))

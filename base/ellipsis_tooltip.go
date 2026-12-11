@@ -38,8 +38,8 @@ type popupFrom struct{ popup, from int32 }
 // Popup follows the element it hangs off (BelowBox and the like) or, placed by
 // a rectangle or a point, the element it was declared in.
 //
-//	ui.Text(c, path).Ellipsis().EllipsisTooltip(true)
-//	ui.Table(c, &table, spec).EllipsisTooltip(true)
+//	ui.Text(path).Ellipsis().EllipsisTooltip(true)
+//	ui.Table(&table, spec).EllipsisTooltip(true)
 func (b Box) EllipsisTooltip(on bool) Box {
 	b.N()
 	tip := ellipsisTipOff
@@ -61,7 +61,7 @@ func (b Box) EllipsisTooltip(on bool) Box {
 // a Popup follows it as it follows EllipsisTooltip. Without room on side, a
 // tooltip opens on the opposite one.
 //
-//	ui.Column(c).EllipsisTooltipOn(ui.TooltipRight).Children(func() { … })
+//	ui.Column().EllipsisTooltipOn(ui.TooltipRight).Children(func() { … })
 func (b Box) EllipsisTooltipOn(side TooltipSide) Box {
 	b.N()
 	x := b.f.Extra(b.i)

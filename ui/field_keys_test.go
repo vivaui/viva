@@ -13,8 +13,8 @@ func TestTextFieldOnKeyClaimsKeysAndCanRefuse(t *testing.T) {
 	var query ui.Field
 	var seen []gfx.Key
 	submitted := false
-	d := openPage(t, func(c ui.C) {
-		field := ui.TextField(c, &query, "Search", "")
+	d := openPage(t, func() {
+		field := ui.TextField(&query, "Search", "")
 		if field.Submitted() {
 			submitted = true
 		}
@@ -54,7 +54,7 @@ func TestTextFieldOnKeyNeedsATextField(t *testing.T) {
 			t.Fatal("OnKey on a container did not panic")
 		}
 	}()
-	openPage(t, func(c ui.C) {
-		ui.Column(c).OnKey(func(gfx.KeyEvent) gfx.EventResult { return gfx.EventResult{} })
+	openPage(t, func() {
+		ui.Column().OnKey(func(gfx.KeyEvent) gfx.EventResult { return gfx.EventResult{} })
 	})
 }

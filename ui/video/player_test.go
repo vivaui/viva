@@ -34,8 +34,8 @@ func newHarness(t testing.TB, p *Player) *harness {
 	return h
 }
 
-func (h *harness) viewPage(c ui.C) {
-	View(c, "Video", h.player).FillWidth().Height(240)
+func (h *harness) viewPage() {
+	View("Video", h.player).FillWidth().Height(240)
 }
 
 func (h *harness) draw() {

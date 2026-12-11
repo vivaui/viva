@@ -16,7 +16,7 @@ var today = func() time.Time { return time.Date(2026, 11, 25, 15, 30, 0, 0, time
 func TestWarmPaintAllocatesNothing(t *testing.T) {
 	value := date(2026, 11, 18)
 	d := datepicker.New().Clock(today)
-	view := func(c ui.C) { d.View(c, "Due", &value).Width(220) }
+	view := func() { d.View("Due", &value).Width(220) }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 	canvas := &gfx.Canvas{}
@@ -36,7 +36,7 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 func BenchmarkViewPaint(b *testing.B) {
 	value := date(2026, 11, 18)
 	d := datepicker.New().Clock(today)
-	view := func(c ui.C) { d.View(c, "Due", &value).Width(220) }
+	view := func() { d.View("Due", &value).Width(220) }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 	canvas := &gfx.Canvas{}

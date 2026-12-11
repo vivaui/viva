@@ -2,6 +2,7 @@ package ui
 
 import (
 	"github.com/vivaui/viva/base"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/style"
 )
 
@@ -22,14 +23,12 @@ type AlertDialogSpec = base.AlertDialogSpec
 type Align = base.Align
 type Angle = base.Angle
 type Box = base.Box
-type C = base.C
 type ColorPickerLook = base.ColorPickerLook
 type ColorPickerState = base.ColorPickerState
 type ComboState = base.ComboState
 type ComboboxOption = base.ComboboxOption
 type ComboboxPaint = base.ComboboxPaint
 type ControlView = base.ControlView
-type Ctx = base.Ctx
 type DialogDecl = base.DialogDecl
 type DialogSpec = base.DialogSpec
 type DimKind = base.DimKind
@@ -112,6 +111,60 @@ type ToastKind = base.ToastKind
 type ToastPosition = base.ToastPosition
 type ToastConfig = base.ToastConfig
 type Toaster = base.Toaster
+
+// Action is one thing an application can do, defined once and offered by a
+// button, a menu item and a shortcut. See base.Action.
+type Action = base.Action
+
+// ActionKey is an action's shortcut: modifiers and a key as Shortcut takes them.
+type ActionKey = base.ActionKey
+
+// Key names the next element by key: a row of a list, so it and what is in it
+// keep their names, focus and state as rows come, go and move.
+func Key(key string) { base.Key(key) }
+
+// KeyInt is Key for a number, a record's ID.
+func KeyInt(key int) { base.KeyInt(key) }
+
+// Part names the next element by a word of the program.
+func Part(Name string) { base.Part(Name) }
+
+// After runs fn after the paint that delivers a click or a pointer event, then
+// repaints.
+func After(fn func()) { base.After(fn) }
+
+// PageTheme is the page's theme. Read it; do not keep it.
+func PageTheme() *Theme { return base.PageTheme() }
+
+// PageBounds is the rectangle the page is laid out in, as the window gave it.
+func PageBounds() Rect { return base.PageBounds() }
+
+// TitlebarInsets is how much of the titlebar strip the window buttons cover.
+func TitlebarInsets() (leading, trailing float32) { return base.TitlebarInsets() }
+
+// Canvas is the page's canvas, for measuring text or reading pointer state.
+func Canvas() *gfx.Canvas { return base.Canvas() }
+
+// SizeClass is the window size class the page's width is in.
+func SizeClass() Breakpoint { return base.SizeClass() }
+
+// AtLeast reports whether the page is at least as wide as bp.
+func AtLeast(bp Breakpoint) bool { return base.AtLeast(bp) }
+
+// CurrentPage is the page being declared or painted on this thread.
+func CurrentPage() *Page { return base.CurrentPage() }
+
+// CurrentFrame is the frame of the page being declared or painted on this
+// thread, for the layer above the engine.
+func CurrentFrame() *Frame { return base.CurrentFrame() }
+
+// Var is a value the engine tracks: a scope that reads one is declared again
+// when it changes. See base.Var.
+type Var[T any] = base.Var[T]
+
+// Computed is a value derived from tracked values with an equality gate; see
+// base.Computed and Derived.
+type Computed[T comparable] = base.Computed[T]
 type TooltipSide = base.TooltipSide
 type TreeDrop = base.TreeDrop
 type TreeMove = base.TreeMove

@@ -24,29 +24,29 @@ for index, label := range []string{"Metal", "Direct3D", "Vulkan"} {
     })
 }
 control.End()`, PageSnippet: `var renderer string
-ui.Select(c, &renderer, []string{"Metal", "Direct3D", "Vulkan"}, nil).
+ui.Select(&renderer, []string{"Metal", "Direct3D", "Vulkan"}, nil).
     Label("Renderer").Placeholder("Select a backend")`, PageSnippetZh: `var renderer string
-ui.Select(c, &renderer, []string{"Metal", "Direct3D", "Vulkan"}, nil).
+ui.Select(&renderer, []string{"Metal", "Direct3D", "Vulkan"}, nil).
     Label("Renderer").Placeholder("Select a backend")`},
 		{ID: "states", Title: "校验与禁用", Description: "并排展示无效和禁用触发器。", Snippet: `backends := []string{"Metal", "Direct3D", "Vulkan"}
 var backend string
-ui.Select(c, &backend, backends, nil).
+ui.Select(&backend, backends, nil).
     Label("Renderer").Placeholder("Select a backend").
     Invalid(backend == "")
 var unavailable string
-ui.Select(c, &unavailable, backends, nil).
+ui.Select(&unavailable, backends, nil).
     Label("Unavailable").Placeholder("Backend unavailable").
     Disabled(true).Small()`, PageSnippet: `backends := []string{"Metal", "Direct3D", "Vulkan"}
-ui.Select(c, &m.backend, backends, nil).
+ui.Select(&m.backend, backends, nil).
     Label("Renderer").Placeholder("Select a backend").
     Invalid(m.backend == "")
-ui.Select(c, &m.unavailable, backends, nil).
+ui.Select(&m.unavailable, backends, nil).
     Label("Unavailable").Placeholder("Backend unavailable").
     Disabled(true).Small()`, PageSnippetZh: `backends := []string{"Metal", "Direct3D", "Vulkan"}
-ui.Select(c, &m.backend, backends, nil).
+ui.Select(&m.backend, backends, nil).
     Label("Renderer").Placeholder("Select a backend").
     Invalid(m.backend == "")
-ui.Select(c, &m.unavailable, backends, nil).
+ui.Select(&m.unavailable, backends, nil).
     Label("Unavailable").Placeholder("Backend unavailable").
     Disabled(true).Small()`},
 	},
@@ -65,27 +65,27 @@ type selectStatesDemo struct {
 func (state *State) paintSelect(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	backends := []string{"Metal", "Direct3D", "Vulkan"}
 	if state.exampleID != "states" {
-		state.drawPage(canvas, theme, size, 520, "Renderer", func(c ui.C) {
-			demo := ui.State[selectDemo](c, "select-demo")
-			ui.Select(c, &demo.value, backends, nil).
+		state.drawPage(canvas, theme, size, 520, "Renderer", func() {
+			demo := ui.State[selectDemo]("select-demo")
+			ui.Select(&demo.value, backends, nil).
 				Label("Renderer").Placeholder("Select a backend").
 				FillWidth().MaxWidth(280)
 			state.values[0] = selectValueIndex(demo.value)
-			caption(c, state.Text("选中值与开合由应用持有。", "The application owns the selection and open state."))
+			caption(state.Text("选中值与开合由应用持有。", "The application owns the selection and open state."))
 		})
 		return
 	}
 
-	state.drawPage(canvas, theme, size, 520, "Renderer", func(c ui.C) {
-		demo := ui.State[selectStatesDemo](c, "select-states")
-		ui.Select(c, &demo.backend, backends, nil).
+	state.drawPage(canvas, theme, size, 520, "Renderer", func() {
+		demo := ui.State[selectStatesDemo]("select-states")
+		ui.Select(&demo.backend, backends, nil).
 			Label("Renderer").Placeholder("Select a backend").
 			Invalid(demo.backend == "").FillWidth().MaxWidth(280)
-		ui.Select(c, &demo.unavailable, backends, nil).
+		ui.Select(&demo.unavailable, backends, nil).
 			Label("Unavailable").Placeholder("Backend unavailable").
 			Disabled(true).Small().FillWidth().MaxWidth(280)
 		state.values[0] = selectValueIndex(demo.backend)
-		caption(c, state.Text("选中值与开合由应用持有。", "The application owns the selection and open state."))
+		caption(state.Text("选中值与开合由应用持有。", "The application owns the selection and open state."))
 	})
 }
 

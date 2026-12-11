@@ -9,9 +9,9 @@ import (
 func TestColorPickerLiveEditsBoundDraft(t *testing.T) {
 	var state ui.ColorPickerState
 	color := gfx.RGB(255, 0, 0)
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			ui.ColorPicker(c, &state, &color, "Accent").Live(true)
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			ui.ColorPicker(&state, &color, "Accent").Live(true)
 		})
 	})
 	d.click("Accent")
@@ -48,13 +48,13 @@ func TestColorPickerLiveInsideDialogKeepsDraftAndOutsideAction(t *testing.T) {
 	var state ui.ColorPickerState
 	color := gfx.RGB(255, 0, 0)
 	saved := false
-	d := openPage(t, func(c ui.C) {
-		dialog := ui.Dialog(c, ui.DialogSpec{Title: "Theme editor", Width: 480, Height: 500, Layer: 600})
+	d := openPage(t, func() {
+		dialog := ui.Dialog(ui.DialogSpec{Title: "Theme editor", Width: 480, Height: 500, Layer: 600})
 		dialog.Body(func() {
-			ui.ColorPicker(c, &state, &color, "Accent").Live(true)
+			ui.ColorPicker(&state, &color, "Accent").Live(true)
 		})
 		dialog.Footer(func() {
-			if ui.Button(c, "Save theme").Clicked() {
+			if ui.Button("Save theme").Clicked() {
 				saved = true
 			}
 		})

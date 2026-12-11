@@ -2,7 +2,7 @@
 // values: the details of a record, laid out in columns. A page keeps the items
 // in its model and declares the list with a Spec:
 //
-//	descriptions.View(c, "Host details", descriptions.Spec{
+//	descriptions.View("Host details", descriptions.Spec{
 //		Title:    "Host details",
 //		Items:    m.details, // a []descriptions.Item kept in the model
 //		Columns:  2,
@@ -48,7 +48,7 @@ type Item struct {
 	// Content declares the value with the page's own elements instead of Value.
 	// Its elements are the caller's: they take their own identities and
 	// handlers. It is not called when nil.
-	Content func(ui.C)
+	Content func()
 	// Span is how many columns the item takes; one when zero or less. A span
 	// wider than the list is the whole line.
 	Span int
@@ -106,39 +106,35 @@ func (s Spec) lineEnd(start int) int {
 	return max(end, start+1)
 }
 
-// View declares the list at c. label names it for assistive technology. The list
-// is as tall as its lines; give it FillWidth. Declare the view on its own, not
-// inside a Memo.
-func View(c ui.C, label string, spec Spec) ui.Box {
-	if c == nil {
-		panic("descriptions: View needs a page")
-	}
-	theme := c.Theme()
+// View declares the list. label names it for assistive technology. The list is
+// as tall as its lines; give it FillWidth.
+func View(label string, spec Spec) ui.Box {
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
 	look := look{theme: theme, pad: metrics.GapItem, size: metrics.FontSizeM}
 	if spec.Size == Small {
 		look.pad, look.size = metrics.GapItem*0.5, metrics.FontSizeS
 	}
-	root := ui.Column(c).Gap(look.pad)
-	root = root.HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+	root := ui.Column().Gap(look.pad)
+	root = root.HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	root.Children(func() {
 		if spec.Title != "" {
-			ui.Text(c, spec.Title).FontSize(look.size + 2).Weight(gfx.WeightSemibold)
+			ui.Text(spec.Title).FontSize(look.size + 2).Weight(gfx.WeightSemibold)
 		}
-		body := ui.Column(c).FillWidth().Gap(look.pad)
+		body := ui.Column().FillWidth().Gap(look.pad)
 		if spec.Bordered {
-			body = ui.Column(c).FillWidth().Border(1, theme.Border).Radius(metrics.RadiusControl).Clip()
+			body = ui.Column().FillWidth().Border(1, theme.Border).Radius(metrics.RadiusControl).Clip()
 		}
 		body.Children(func() {
 			for start := 0; start < len(spec.Items); {
 				end := spec.lineEnd(start)
 				if spec.Bordered && start > 0 {
-					ui.Spacer(c).FillWidth().Height(1).Background(theme.Border)
+					ui.Spacer().FillWidth().Height(1).Background(theme.Border)
 				}
 				// Cells are not spaced with the line's gap: a line of two cells would
 				// share its width differently from a line of three, and the columns
 				// would not line up. A cell keeps its own room inside itself.
-				line := ui.Row(c).FillWidth().Items(ui.Stretch)
+				line := ui.Row().FillWidth().Items(ui.Stretch)
 				line.Children(func() {
 					used := 0
 					for i := start; i < end; i++ {
@@ -148,9 +144,9 @@ func View(c ui.C, label string, spec Spec) ui.Box {
 						}
 						used += span
 						if spec.Bordered {
-							look.tableCell(c, spec, spec.Items[i], span, i > start)
+							look.tableCell(spec, spec.Items[i], span, i > start)
 						} else {
-							look.plainCell(c, spec, spec.Items[i], span)
+							look.plainCell(spec, spec.Items[i], span)
 						}
 					}
 				})
@@ -169,28 +165,28 @@ type look struct {
 }
 
 // plainCell declares one item of a borderless line: a muted label and its value.
-func (l look) plainCell(c ui.C, spec Spec, item Item, span int) {
+func (l look) plainCell(spec Spec, item Item, span int) {
 	var cell ui.Box
 	if spec.Vertical {
-		cell = ui.Column(c).Gap(l.pad * 0.25)
+		cell = ui.Column().Gap(l.pad * 0.25)
 	} else {
-		cell = ui.Row(c).Gap(l.pad).Items(ui.Start)
+		cell = ui.Row().Gap(l.pad).Items(ui.Start)
 	}
 	cell.Basis(0).Grow(float32(span))
 	cell.Children(func() {
-		label := ui.Text(c, item.Label).FontSize(l.size).Muted().Shrink(0)
+		label := ui.Text(item.Label).FontSize(l.size).Muted().Shrink(0)
 		if spec.LabelWidth > 0 && !spec.Vertical {
 			label.Width(spec.LabelWidth)
 		}
 		// The room to the next cell is the value's, so the cell itself is exactly
 		// its share of the line.
-		value := ui.Row(c).Items(ui.Center).PadSides(0, l.pad*2, 0, 0)
+		value := ui.Row().Items(ui.Center).PadSides(0, l.pad*2, 0, 0)
 		if spec.Vertical {
 			value.FillWidth()
 		} else {
 			value.Grow(1).Basis(0)
 		}
-		value.Children(func() { l.value(c, item) })
+		value.Children(func() { l.value(item) })
 	})
 }
 
@@ -198,21 +194,21 @@ func (l look) plainCell(c ui.C, spec Spec, item Item, span int) {
 // value cell, side by side or, for a vertical list, one above the other. The line
 // that parts it from the cell before it is inside it, so the cell is exactly its
 // share of the line and the columns of two lines line up.
-func (l look) tableCell(c ui.C, spec Spec, item Item, span int, parted bool) {
-	cell := ui.Row(c).Basis(0).Grow(float32(span)).Items(ui.Stretch)
+func (l look) tableCell(spec Spec, item Item, span int, parted bool) {
+	cell := ui.Row().Basis(0).Grow(float32(span)).Items(ui.Stretch)
 	cell.Children(func() {
 		if parted {
-			ui.Spacer(c).Width(1).Grow(0).Shrink(0).Background(l.theme.Border)
+			ui.Spacer().Width(1).Grow(0).Shrink(0).Background(l.theme.Border)
 		}
 		var inner ui.Box
 		if spec.Vertical {
-			inner = ui.Column(c)
+			inner = ui.Column()
 		} else {
-			inner = ui.Row(c).Items(ui.Stretch)
+			inner = ui.Row().Items(ui.Stretch)
 		}
 		inner.Grow(1).Basis(0)
 		inner.Children(func() {
-			label := ui.Row(c).Pad(l.pad).Background(l.theme.Muted).Items(ui.Center)
+			label := ui.Row().Pad(l.pad).Background(l.theme.Muted).Items(ui.Center)
 			if spec.Vertical {
 				label.FillWidth()
 			} else {
@@ -222,19 +218,19 @@ func (l look) tableCell(c ui.C, spec Spec, item Item, span int, parted bool) {
 				}
 			}
 			label.Children(func() {
-				ui.Text(c, item.Label).FontSize(l.size).Weight(gfx.WeightMedium)
+				ui.Text(item.Label).FontSize(l.size).Weight(gfx.WeightMedium)
 			})
-			value := ui.Row(c).Grow(1).Basis(0).Pad(l.pad).Items(ui.Center)
-			value.Children(func() { l.value(c, item) })
+			value := ui.Row().Grow(1).Basis(0).Pad(l.pad).Items(ui.Center)
+			value.Children(func() { l.value(item) })
 		})
 	})
 }
 
 // value declares the value of an item.
-func (l look) value(c ui.C, item Item) {
+func (l look) value(item Item) {
 	if item.Content != nil {
-		item.Content(c)
+		item.Content()
 		return
 	}
-	ui.Text(c, item.Value).FontSize(l.size)
+	ui.Text(item.Value).FontSize(l.size)
 }

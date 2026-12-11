@@ -5,7 +5,7 @@
 //
 //	m.hosts = inputtag.New()
 //	// in the page:
-//	m.hosts.View(c, "Allowed hosts", m.allowed, inputtag.Spec{Placeholder: "Add a host"}).FillWidth()
+//	m.hosts.View("Allowed hosts", m.allowed, inputtag.Spec{Placeholder: "Add a host"}).FillWidth()
 //	if value, ok := m.hosts.Added(); ok {
 //		m.allowed = append(m.allowed, value)
 //	}
@@ -212,10 +212,10 @@ func (t *InputTag) onDeleteAtEdge(forward bool) {
 	}
 }
 
-// View declares the tags and the field at c. tags are the values in the list, in
+// View declares the tags and the field. tags are the values in the list, in
 // order; keep the slice in the model. label names the field for assistive
-// technology. Declare the view on its own, not inside a Memo.
-func (t *InputTag) View(c ui.C, label string, tags []string, spec Spec) ui.Box {
+// technology.
+func (t *InputTag) View(label string, tags []string, spec Spec) ui.Box {
 	if t == nil {
 		panic("inputtag: View needs its InputTag")
 	}
@@ -229,7 +229,7 @@ func (t *InputTag) View(c ui.C, label string, tags []string, spec Spec) ui.Box {
 		editor.OnDeleteAtEdge = t.deleteAtEdge
 	}
 	t.takeSeparated()
-	theme := c.Theme()
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
 	remove := spec.RemoveLabel
 	if remove == "" {
@@ -238,29 +238,29 @@ func (t *InputTag) View(c ui.C, label string, tags []string, spec Spec) ui.Box {
 	for len(t.labels) < len(tags) {
 		t.labels = append(t.labels, name{})
 	}
-	t.id = ui.ID(c)
+	t.id = ui.ID()
 	if t.fieldID.IsZero() {
-		t.fieldID = ui.ID(c)
+		t.fieldID = ui.ID()
 	}
 	rim := theme.Input
-	if c.Canvas().Focused() == t.fieldID {
+	if ui.Canvas().Focused() == t.fieldID {
 		rim = theme.Primary
 	}
 	if t.invalid {
 		rim = theme.Danger
 	}
-	root := ui.Flow(c).Items(ui.Center).Gap(metrics.GapItem * 0.5).LineGap(metrics.GapItem * 0.5).Pad(metrics.GapItem)
+	root := ui.Flow().Items(ui.Center).Gap(metrics.GapItem * 0.5).LineGap(metrics.GapItem * 0.5).Pad(metrics.GapItem)
 	root = root.Radius(metrics.RadiusControl).Border(1, rim)
 	root.Children(func() {
 		for i, value := range tags {
 			if n := &t.labels[i]; n.of != value || n.verb != remove {
 				n.of, n.verb, n.text = value, remove, remove+" "+value
 			}
-			key := c.Key(value)
+			ui.Key(value)
 			if i < len(tags) && spec.AllowDuplicates {
-				key = c.KeyInt(i)
+				ui.KeyInt(i)
 			}
-			result := tag.View(key, value, tag.Spec{Closable: !spec.Disabled, CloseLabel: t.labels[i].text})
+			result := tag.View(value, tag.Spec{Closable: !spec.Disabled, CloseLabel: t.labels[i].text})
 			if result.Closed {
 				t.removed = i + 1
 			}
@@ -269,7 +269,7 @@ func (t *InputTag) View(c ui.C, label string, tags []string, spec Spec) ui.Box {
 		if len(tags) == 0 {
 			placeholder = spec.Placeholder
 		}
-		field := ui.TextFieldBase(c, &t.field, label, placeholder, ui.WithID(t.fieldID)).OnKey(t.key).Width(120).Grow(1)
+		field := ui.TextFieldBase(&t.field, label, placeholder, ui.WithID(t.fieldID)).OnKey(t.key).Width(120).Grow(1)
 		if spec.Disabled {
 			field.Disabled(true)
 		}

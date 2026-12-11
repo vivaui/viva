@@ -458,6 +458,17 @@ func (w *gtkWindow) redraw() {
 	w.present(frame, err)
 }
 
+// appRedraw is a redraw that follows an application callback the adapter ran
+// without a wake of its own.
+func (w *gtkWindow) appRedraw() {
+	handler := w.config.AppRedraw()
+	if w.closed || handler == nil {
+		return
+	}
+	frame, err := handler()
+	w.present(frame, err)
+}
+
 func (w *gtkWindow) blinkCaret(generation uint32) {
 	if w.closed {
 		return

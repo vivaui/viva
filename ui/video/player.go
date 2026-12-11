@@ -300,10 +300,10 @@ func (p *Player) Close() error {
 	return nil
 }
 
-// prepare makes the player ready to be shown in c: it learns how to wake the
+// prepare makes the player ready to be shown: it learns how to wake the
 // page's window, and gives an engine the same way.
-func (p *Player) prepare(c ui.C) {
-	page := c.GetPage()
+func (p *Player) prepare() {
+	page := ui.CurrentPage()
 	if inv := p.inv.Load(); inv == nil || inv.page != page {
 		p.inv.Store(&invalidator{page: page, wake: page.GetInvalidator()})
 	}

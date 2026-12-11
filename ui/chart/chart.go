@@ -16,7 +16,7 @@
 //		OnHover: func(index int, active bool) { m.inspect(index, active) },
 //	}
 //	...
-//	chart.View(c, "Visitors", visitors).FillWidth().Height(240)
+//	chart.View("Visitors", visitors).FillWidth().Height(240)
 //
 // A chart that is only a container and caller-drawn geometry uses Container:
 //
@@ -26,7 +26,7 @@
 //		Draw:    m.drawCommits, // fills layout.PlotBounds
 //	}
 //	...
-//	chart.ContainerView(c, "Commits", commits).Height(240)
+//	chart.ContainerView("Commits", commits).Height(240)
 //
 // The package also names the components package's chart types and constants, so
 // a page declares chart data with chart.Series, chart.Axis and
@@ -83,19 +83,18 @@ type AreaChartView struct {
 	prepared bool
 }
 
-// View declares an area chart at c. The returned box is full width and 200
-// high unless a Width or Height follows it. label names the control for
-// assistive technology; when Chart.Label is empty it also names the plot.
+// View declares an area chart. The returned box is full width and 200 high
+// unless a Width or Height follows it. label names the control for assistive
+// technology; when Chart.Label is empty it also names the plot.
 //
-// Give the chart a size that suits its data. Declare the view on its own, not
-// inside a Memo.
-func View(c ui.C, label string, chart *AreaChartView) ui.Box {
+// Give the chart a size that suits its data.
+func View(label string, chart *AreaChartView) ui.Box {
 	if chart == nil {
 		panic("chart: View needs its AreaChartView")
 	}
 	chart.prepare()
 	chart.label = label
-	return ui.Control(c, label, &chart.handlers).
+	return ui.Control(label, &chart.handlers).
 		FillWidth().Height(chartDefaultHeight).
 		Draw(chart.drawFn)
 }

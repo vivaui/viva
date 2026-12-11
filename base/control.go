@@ -9,7 +9,7 @@ import (
 // terminal, an editor, a canvas the user draws on. The page gives each event whose
 // target is the control to it while it is declared; a nil function leaves that
 // kind of event to the page as for any element. Keep one in the model, next to the
-// control's state: the page holds the pointer for a paint, and functions made in
+// control's state: the page holds the pointer while its scope is mounted, and functions made in
 // each paint would allocate.
 //
 // A press on the control focuses it, as on any element, so its keys follow. Return Handled for
@@ -60,10 +60,105 @@ type Handlers struct {
 //	if i, ok := event.Target.In(m.stars.Parts()); ok { m.rating = i + 1 }
 func (h *Handlers) Parts() gfx.Scope { return h.parts }
 
-// controlEntry is a Control declared in the last paint.
+// controlEntry is a Control retained by its declaration scope.
 type controlEntry struct {
 	ID       gfx.ID
 	handlers *Handlers
+	owner    *identityOwner
+	parts    gfx.Scope
+	epoch    uint32
+}
+
+// Route capabilities share one optional entry point on an identity owner.
+// Ordinary scopes allocate no route records.
+type routeScope struct {
+	controls         []gfx.ID
+	scrolls          *scrollScope
+	lists            *listScope
+	fields           *fieldScope
+	numeric          *numericScope
+	roving           *rovingScope
+	groups           *focusScope
+	drops            *fileDropScope
+	drags            *dragScope
+	trees            *treeScope
+	tables           *tableRouteScope
+	forms            *formScope
+	modals           *modalScope
+	drawers          *drawerScope
+	alerts           *alertScope
+	focusBindings    *focusBindingScope
+	effects          *effectScope
+	dialogs          *dialogScope
+	menuDeclarations *menuDeclarationScope
+	anchor           *memoAnchorLocation
+	popovers         *popoverScope
+	combos           *comboScope
+	textSelections   *textSelectionScope
+	declarations     []declarationRoute
+	pickers          *pickerScope
+	toasts           *toastScope
+	selects          *selectScope
+	deriveds         []*derivedCore // the derived values the scope declared, in declaration order
+	// popups are the elements this scope opened as Popups, by node index, for
+	// the paint that declared them: what tells whether one is placed at page
+	// coordinates, and so does not move with the scope (see finishScopePopups).
+	popups []int32
+}
+
+func (owner *identityOwner) popupCount() int {
+	if owner.routes == nil {
+		return 0
+	}
+	return len(owner.routes.popups)
+}
+
+// notePopup records that the current scope opened a Popup.
+func (p *Page) notePopup(node int32) {
+	owner := p.identityOwner()
+	if owner.routes == nil {
+		owner.routes = &routeScope{}
+	}
+	owner.routes.popups = append(owner.routes.popups, node)
+	owner.touched++
+}
+
+// finishScopePopups ends the declaration of a scope: a popup placed at page
+// coordinates does not move with the scope that holds it, so a scope that holds
+// one is declared again when it moves, as one that holds a Scroll is. The
+// parent of a scope that holds one is declared again with it.
+func (p *Page) finishScopePopups(entry *memoEntry) {
+	if entry.childAbsolute {
+		entry.absolute = true
+	}
+	if !entry.absolute && entry.routes != nil {
+		f := p.View.Frame
+		for _, node := range entry.routes.popups {
+			if n := &f.Nodes[node]; n.AnchorRef == 0 {
+				entry.absolute = true
+				break
+			}
+		}
+	}
+	p.passAbsolute(entry)
+}
+
+// passAbsolute tells the scope being declared that a scope it holds does not
+// move with it.
+func (p *Page) passAbsolute(entry *memoEntry) {
+	if !entry.absolute {
+		return
+	}
+	if n := len(p.recording); n != 0 && p.recording[n-1] != entry {
+		p.recording[n-1].childAbsolute = true
+	}
+}
+
+func (owner *identityOwner) controlCount() int {
+	if owner.routes == nil {
+		return 0
+	}
+	return len(owner.routes.controls)
 }
 
 // Control declares an element that takes its input through h: a control of the
@@ -71,12 +166,13 @@ type controlEntry struct {
 // element, and focusable. It is an empty box: give it a size or let it grow, and
 // paint it with Draw, where DrawContext.State says whether it has the focus.
 //
-//	ui.Control(c, "Terminal", &m.term.input).Grow(1).FillWidth().Draw(m.term.draw)
+//	ui.Control("Terminal", &m.term.input).Grow(1).FillWidth().Draw(m.term.draw)
 //
-// Not inside a Memo: a copied part is not declared, and its control would take no input.
-func Control(c C, Label string, h *Handlers) Box {
+// A Memo retains the control's input routes when its declaration is skipped.
+func Control(Label string, h *Handlers) Box {
+	c := current()
+
 	p := c.page
-	p.ForbidInMemo("Control")
 	if h == nil {
 		panic("ui: Control needs its Handlers")
 	}
@@ -86,7 +182,7 @@ func Control(c C, Label string, h *Handlers) Box {
 		role = gfx.RoleGroup
 	}
 	h.parts = p.tree.Sub(id.Scope(), id.Name())
-	p.controls = append(p.controls, controlEntry{ID: id, handlers: h})
+	p.keepControl(id, h)
 	if p.pointerRoute == nil {
 		p.keyRoute, p.pointerRoute = (*Page).RouteKey, (*Page).routePointer
 	}
@@ -96,15 +192,59 @@ func Control(c C, Label string, h *Handlers) Box {
 		TextSize: theme.Metrics.FontSizeM, TextColor: theme.Foreground})
 }
 
+func (p *Page) keepControl(id gfx.ID, h *Handlers) {
+	p.keepControlInOwner(id, h, p.identityOwner())
+}
+
+func (p *Page) keepControlInOwner(id gfx.ID, h *Handlers, owner *identityOwner) {
+	entry, exists := p.controls[id]
+	// A repeated identity has always routed to its first declaration.
+	if exists && entry.epoch == p.epoch {
+		return
+	}
+	if !exists || entry.owner != owner {
+		if entry.owner != nil {
+			invalidateIdentityOwner(entry.owner)
+			p.queueIdentityOwner(entry.owner)
+		}
+		if owner.routes == nil {
+			owner.routes = &routeScope{}
+		}
+		owner.routes.controls = append(owner.routes.controls, id)
+	}
+	owner.touched++
+	if p.controls == nil {
+		p.controls = make(map[gfx.ID]controlEntry)
+	}
+	p.controls[id] = controlEntry{ID: id, handlers: h, parts: h.parts, owner: owner, epoch: p.epoch}
+	p.controlPeak = max(p.controlPeak, len(p.controls))
+}
+
+func (p *Page) trimControlRoutes() {
+	if p.controls == nil {
+		return
+	}
+	if len(p.controls) == 0 {
+		p.controls, p.controlPeak = nil, 0
+		return
+	}
+	if p.controlPeak <= 128 || len(p.controls) > p.controlPeak/4 {
+		return
+	}
+	next := make(map[gfx.ID]controlEntry, len(p.controls))
+	for id, entry := range p.controls {
+		next[id] = entry
+	}
+	p.controls, p.controlPeak = next, len(next)
+}
+
 // control returns the Handlers of the control named id in the last paint, or nil.
 func (p *Page) control(ID gfx.ID) *Handlers {
 	if ID.IsZero() {
 		return nil
 	}
-	for i := range p.controls {
-		if p.controls[i].ID == ID {
-			return p.controls[i].handlers
-		}
+	if entry, ok := p.controls[ID]; ok && entry.owner.current(p.epoch) {
+		return entry.handlers
 	}
 	return nil
 }
@@ -118,10 +258,14 @@ func (p *Page) controlOf(ID gfx.ID) *Handlers {
 	if ID.IsZero() || ID.Scope() == 0 {
 		return nil
 	}
-	for i := range p.controls {
-		if h := p.controls[i].handlers; h.parts == ID.Scope() {
-			return h
-		}
+	if p.tree == nil {
+		return nil
+	}
+	// Parts is the direct child scope named by the control's own identity.
+	scope := ID.Scope()
+	id := p.tree.Parent(scope).ID(p.tree.ScopeName(scope))
+	if entry, ok := p.controls[id]; ok && entry.parts == scope && entry.owner.current(p.epoch) {
+		return entry.handlers
 	}
 	return nil
 }

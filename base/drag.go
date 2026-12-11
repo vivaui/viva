@@ -9,8 +9,8 @@ import "github.com/vivaui/viva/gfx"
 //
 // Declare a source and its targets every paint, after their Hit:
 //
-//	ui.Row(c).Hit(ui.ID(c), "Group").DragSource(&m.drag)
-//	ui.Row(c).Hit(ui.ID(c), "Folder").DropTarget(&m.drag, m.canDrop, m.dropOn)
+//	ui.Row().Hit(ui.ID(), "Group").DragSource(&m.drag)
+//	ui.Row().Hit(ui.ID(), "Folder").DropTarget(&m.drag, m.canDrop, m.dropOn)
 //
 // A control that draws its own parts (a Control's Draw, a host card in a grid)
 // declares them on its DrawContext with the part's identity and rectangle:
@@ -28,15 +28,17 @@ import "github.com/vivaui/viva/gfx"
 // A drag starts when the press's target is a declared source: the source itself
 // for a box, the part's identity for a part. A press on a control inside the
 // box is not the box's; declare the control as a source too if pressing it should
-// drag. The Page routes the sources and targets declared in its view. Do not
-// declare them in a Memo: a copied part would not declare them again. A tree's
-// rows have their own before/inside/after drop in TreeState.
+// drag. The Page routes the sources and targets declared in its view. A tree's
+// rows have their own before/inside/after drop in TreeState. Memo retains each
+// source and target independently and moves its geometry with the cached part.
 //
 // A state belongs to one frame: declare all of its sources and targets there.
 // A page's own view is one frame; a surface the engine paints for a page is
 // another, and is internal to the engine.
 type DragState struct {
-	Frame *Frame
+	lifetime *dragLifetime
+	host     *dragHost
+	Frame    *Frame
 	// OnMove receives every pointer move the state consumes once the press has
 	// become a drag, after the state's own position and target change. It is how
 	// a gesture continues past the page: a drag of files out of a window starts
@@ -75,9 +77,10 @@ type dragTarget struct {
 // dragRegion is where a source or target was declared: a page element's node,
 // whose rectangle the frame lays out, or a rectangle drawn for a part.
 type dragRegion struct {
-	Node int32 // a page element of the frame
-	Rect Rect  // or where the part was drawn
-	part bool  // rect, not node
+	Node  int32 // a page element of the frame
+	Rect  Rect  // or where the part was drawn
+	part  bool  // rect, not node
+	route *dragRoute
 }
 
 // DragSource makes the element a draggable source for state. It needs a Hit
@@ -90,12 +93,16 @@ func (b Box) DragSource(state *DragState) Box {
 	if state == nil {
 		panic("ui: DragSource needs its DragState")
 	}
-	p := b.f.page
-	if p != nil {
-		p.ForbidInMemo("DragSource")
+	if route := b.retainedDialogRoot(); route != nil {
+		previous := route.enterInput()
+		defer route.leaveInput(previous)
 	}
 	state.begin(b.f)
-	state.sources = append(state.sources, dragSource{ID: n.ID, region: dragRegion{Node: b.i}})
+	source := dragSource{ID: n.ID, region: dragRegion{Node: b.i}}
+	if p := b.f.page; p != nil {
+		source.region.route = p.keepDragRoute(state, n.ID, source.region, false, nil, nil)
+	}
+	state.sources = append(state.sources, source)
 	return b
 }
 
@@ -116,12 +123,16 @@ func (b Box) DropTarget(state *DragState, accept func(source, target gfx.ID) boo
 	if drop == nil {
 		panic("ui: DropTarget needs its drop callback")
 	}
-	p := b.f.page
-	if p != nil {
-		p.ForbidInMemo("DropTarget")
+	if route := b.retainedDialogRoot(); route != nil {
+		previous := route.enterInput()
+		defer route.leaveInput(previous)
 	}
 	state.begin(b.f)
-	state.targets = append(state.targets, dragTarget{ID: n.ID, region: dragRegion{Node: b.i}, accept: accept, drop: drop})
+	target := dragTarget{ID: n.ID, region: dragRegion{Node: b.i}, accept: accept, drop: drop}
+	if p := b.f.page; p != nil {
+		target.region.route = p.keepDragRoute(state, n.ID, target.region, true, accept, drop)
+	}
+	state.targets = append(state.targets, target)
 	return b
 }
 
@@ -146,7 +157,9 @@ func (d *DrawContext) DragSource(state *DragState, ID gfx.ID, Rect Rect) {
 		panic("ui: DrawContext.DragSource needs the part's identity")
 	}
 	state.begin(d.Frame)
-	state.sources = append(state.sources, dragSource{ID: ID, region: dragRegion{Rect: Rect, part: true}})
+	region := dragRegion{Rect: Rect, part: true}
+	region.route = d.Frame.page.keepDragRoute(state, ID, region, false, nil, nil)
+	state.sources = append(state.sources, dragSource{ID: ID, region: region})
 }
 
 // DropTarget makes a part drawn for the page a target for state. accept and drop
@@ -168,7 +181,9 @@ func (d *DrawContext) DropTarget(state *DragState, ID gfx.ID, Rect Rect, accept 
 		panic("ui: DrawContext.DropTarget needs its drop callback")
 	}
 	state.begin(d.Frame)
-	state.targets = append(state.targets, dragTarget{ID: ID, region: dragRegion{Rect: Rect, part: true}, accept: accept, drop: drop})
+	region := dragRegion{Rect: Rect, part: true}
+	region.route = d.Frame.page.keepDragRoute(state, ID, region, true, accept, drop)
+	state.targets = append(state.targets, dragTarget{ID: ID, region: region, accept: accept, drop: drop})
 }
 
 // partDrag checks that a Draw callback is a page's, whose drag records the page
@@ -184,22 +199,22 @@ func (d *DrawContext) partDrag(what string) {
 // It is called in the page's view, every paint, before the surface that declares
 // the state's sources and targets; the page then gives the state the pointer
 // before its controls, as it does for a state its own boxes declared. A state
-// declared with DragSource in the page's own view needs no drag.
-func drag(c C, state *DragState) {
+// declared with DragSource in the page's own view needs no drag. Inside a Memo
+// the page keeps routing the state while the Memo is not declared.
+func drag(state *DragState) {
+	c := current()
+
 	if state == nil {
 		panic("ui: Drag needs its DragState")
 	}
 	p := c.page
-	p.ForbidInMemo("Drag")
 	if state.Frame != nil && state.Frame.page == p {
 		return // the page's own boxes registered it
 	}
 	if state.epoch == p.epoch {
 		return
 	}
-	state.epoch = p.epoch
-	state.sources, state.targets = state.sources[:0], state.targets[:0]
-	p.drags = append(p.drags, state)
+	p.keepHostedDrag(state)
 }
 
 // Dragging reports whether a press on a source has moved far enough to be a
@@ -279,6 +294,11 @@ const dragStartThreshold = 4
 // the page that routes its pointer. The first declaration of a paint clears the
 // ones of the last.
 func (s *DragState) begin(f *Frame) {
+	if f.page == nil {
+		s.lifetime = nil
+	} else if s.lifetime == nil || s.lifetime.page != f.page {
+		s.lifetime = &dragLifetime{page: f.page}
+	}
 	if s.Frame == f && s.gen == f.gen {
 		return
 	}
@@ -409,6 +429,9 @@ func (s *DragState) targetOf(ID gfx.ID) *dragTarget {
 // regionRect is where a source or target can be pointed at: the rectangle of
 // its page element, including HitOutset, or the part's drawn rectangle.
 func (s *DragState) regionRect(region dragRegion) Rect {
+	if region.route != nil {
+		return region.route.rect
+	}
 	if region.part {
 		return region.Rect
 	}
@@ -430,9 +453,9 @@ func pointInRect(x, y float32, r Rect) bool {
 	return x >= r.X && x < r.X+r.Width && y >= r.Y && y < r.Y+r.Height
 }
 
-// Drag makes the state take the pointer's drag from c's page: declare it where
+// Drag makes the state take the pointer's drag from the page: declare it where
 // the drag begins, and the page routes the pointer events of that gesture to it.
-func Drag(c C, state *DragState) { drag(c, state) }
+func Drag(state *DragState) { drag(state) }
 
 // Pointer gives a pointer event to the drag while it is held, reporting whether
 // the drag owned it and whether it wants a repaint.

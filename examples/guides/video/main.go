@@ -25,6 +25,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/video"
 )
 
@@ -77,57 +78,57 @@ func (m *model) closeClip() {
 
 // page builds the interface from the state, on the main thread, whenever the
 // window needs a frame.
-func (m *model) page(c ui.C) {
+func (m *model) page() {
 	white := ui.RGB(255, 255, 255)
-	ui.Stack(c).Fill().Children(func() {
-		video.View(c, "Waves", m.waves).Fill()
+	ui.Stack().Fill().Children(func() {
+		video.View("Waves", m.waves).Fill()
 		// Over the clip, which takes the window.
-		ui.Column(c).Absolute().Inset(0).Center().Gap(16).Children(func() {
+		ui.Column().Absolute().Inset(0).Center().Gap(16).Children(func() {
 			if m.clip != nil {
-				m.clipView(c)
+				m.clipView()
 				return
 			}
-			ui.Text(c, "Wavelength").FontSize(44).Bold().Color(white)
-			ui.Row(c).Gap(8).Children(func() {
+			ui.Text("Wavelength").FontSize(44).Bold().Color(white)
+			ui.Row().Gap(8).Children(func() {
 				label := "Pause"
 				if !m.waves.Playing() {
 					label = "Play"
 				}
-				if ui.Button(c, label).Width(96).Clicked() {
+				if ui.Button(label).Width(96).Clicked() {
 					if m.waves.Playing() {
 						m.waves.Pause()
 					} else {
 						m.waves.Play()
 					}
 				}
-				if ui.Button(c, "Watch the clip").Clicked() {
+				if ui.Button("Watch the clip").Clicked() {
 					m.openClip()
 				}
 			})
 			if m.clipErr != nil {
-				ui.Text(c, m.clipErr.Error()).Color(white)
+				ui.Text(m.clipErr.Error()).Color(white)
 			}
 		})
 	})
 }
 
 // clipView shows the color clip and its controls.
-func (m *model) clipView(c ui.C) {
+func (m *model) clipView() {
 	p := m.clip
 	white := ui.RGB(255, 255, 255)
-	ui.Column(c).Width(480).Gap(8).Pad(12).Background(ui.RGBA(0, 0, 0, 0.78)).Radius(12).Children(func() {
-		ui.Stack(c).Width(456).Height(256).Children(func() {
-			video.View(c, "Clip", p).Fill()
+	ui.Column().Width(480).Gap(8).Pad(12).Background(ui.RGBA(0, 0, 0, 0.78)).Radius(12).Children(func() {
+		ui.Stack().Width(456).Height(256).Children(func() {
+			video.View("Clip", p).Fill()
 			if p.Err() != nil {
-				ui.Text(c, p.Err().Error()).Color(white)
+				ui.Text(p.Err().Error()).Color(white)
 			}
 		})
-		ui.Row(c).Gap(8).Items(ui.Center).Children(func() {
+		ui.Row().Gap(8).Items(ui.Center).Children(func() {
 			label := "Pause"
 			if !p.Playing() {
 				label = "Play"
 			}
-			if ui.Button(c, label).Width(72).Clicked() {
+			if ui.Button(label).Width(72).Clicked() {
 				if p.Playing() {
 					p.Pause()
 				} else {
@@ -141,11 +142,11 @@ func (m *model) clipView(c ui.C) {
 			if !m.seek.Dragging() {
 				m.seek.Value = float32(p.Position().Seconds())
 			}
-			if ui.Slider(c, &m.seek).Range(0, duration).Grow(1).Label("Position").Changed() {
+			if ui.Slider(&m.seek).Range(0, duration).Grow(1).Label("Position").Changed() {
 				p.Seek(time.Duration(float64(m.seek.Value) * float64(time.Second)))
 			}
-			ui.Text(c, clock(p.Position())+" / "+clock(p.Duration())).Color(white)
-			if ui.Button(c, "Close").Clicked() {
+			ui.Text(clock(p.Position()) + " / " + clock(p.Duration())).Color(white)
+			if ui.Button("Close").Clicked() {
 				m.closeClip()
 			}
 		})
@@ -163,7 +164,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	err = ui.Run(app.Config{Title: "Video", Width: 640, Height: 400}, ui.PageConfig{View: m.page})
+	err = desktop.Run(app.Config{Title: "Video", Width: 640, Height: 400}, ui.PageConfig{View: m.page})
 	m.waves.Close()
 	if m.clip != nil {
 		m.clip.Close()

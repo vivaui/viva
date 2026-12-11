@@ -17,10 +17,10 @@ func TestAPictureThePageNoLongerShowsIsReleased(t *testing.T) {
 	runtime.AddCleanup(&pixels[0], func(chan struct{}) { released <- struct{}{} }, released)
 	bitmap := ui.Bitmap{Pix: pixels, Width: 512, Height: 512, Stride: 2048, ID: 1}
 	pixels = nil
-	d := openPage(t, func(c ui.C) {
-		ui.Text(c, "gallery")
+	d := openPage(t, func() {
+		ui.Text("gallery")
 		if show {
-			ui.Image(c, bitmap).Size(64, 64)
+			ui.Image(bitmap).Size(64, 64)
 		}
 	})
 	show, bitmap = false, ui.Bitmap{}
@@ -45,9 +45,10 @@ func TestAPictureThePageNoLongerShowsIsReleased(t *testing.T) {
 func TestAPageThatShrankPaintsWithoutAllocating(t *testing.T) {
 	m := newMemoModel(200)
 	mp := newMemoPage()
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			ui.Memo(c, 1, func() { m.View(c) })
+	part := func() { m.View() }
+	view := func() {
+		ui.Column().Fill().Children(func() {
+			ui.MemoOn(1, part)
 		})
 	}
 	for range 3 {

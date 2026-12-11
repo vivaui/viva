@@ -3,6 +3,7 @@ package app
 
 import (
 	"fmt"
+	"sync/atomic"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/platform"
@@ -323,19 +324,35 @@ type Config struct {
 	// OnClosed runs exactly once on the window thread after native resources
 	// stop receiving events. Release window-owned application resources here.
 	OnClosed func()
-	// Invalidator, when set, lets other goroutines hand results to the window
-	// with Post, or request a repaint with Invalidate. Unset, no wake-up
-	// machinery exists. A development reload worker ignores it.
+	// Invalidator, when set, lets other goroutines request a repaint with
+	// Invalidate. Unset, no wake-up machinery exists. It belongs to one window:
+	// two windows given the same one wake the loop of the last that opened,
+	// and none once that one has closed. A development reload worker ignores
+	// it.
 	Invalidator *Invalidator
+	// Delivery, when set, lets other goroutines hand work to the window thread
+	// with Post and PostLatest; its updates run before OnWake. It belongs to
+	// one window, once: a second window given the same Delivery while the
+	// first is open is a mistake and panics, and a window given one that has
+	// ended gets none. A multi-window application uses Application.Delivery
+	// instead, the one its loop owns. A development reload worker ignores it.
+	Delivery *Delivery
 	// OnWake runs on the window thread right before each repaint that
-	// Invalidate, Post or a running transition requested, after the updates
-	// Post queued. It runs on every such wake, a transition's frames included,
-	// so it is for state the window thread advances itself; a result of
-	// background work is handed over with Invalidator.Post, which applies it once.
+	// Invalidate, a Delivery update, a running transition, a text event or an
+	// application callback requested, after the updates the Delivery queued.
+	// It runs on every such wake, a transition's frames and every keystroke
+	// included, so it is for state the window thread advances itself; a result
+	// of background work is handed over with Delivery.Post, which applies it
+	// once.
 	// It runs for a window nobody can see too (hidden, minimized, or covered, where
 	// the platform says so), which is not painted: the frame it missed is painted
 	// once the window shows again, so a status icon can be refreshed from here.
 	OnWake func()
+	// wake is what a redraw handler runs before it paints: the Delivery's
+	// drain and OnWake as they are then, and whether application code ran.
+	// attached says attachDelivery has wrapped the callbacks.
+	wake     *wakeState
+	attached bool
 	// Web, when set, lets the window host pages of the system's web engine (see WebHost). It is
 	// filled when the window opens; a platform that cannot host pages makes WebHost.Open fail
 	// with ErrUnsupported.
@@ -422,4 +439,54 @@ func (config Config) originPoint() gfx.Point {
 		return gfx.Point{}
 	}
 	return *config.Origin
+}
+
+// wakeState is what a window's redraw handlers share: its Delivery, whether it
+// has ended, and whether the OnWake it ran called the application's callback.
+type wakeState struct {
+	delivery *Delivery
+	ended    atomic.Bool
+	woke     bool // the window thread's, for the length of one redraw's OnWake
+}
+
+// wakeFunc is what a redraw handler runs before it paints: the Delivery's
+// drain and OnWake, and whether application code ran. OnWake is read when it
+// runs, so a callback wrapped after the window was set up is called; a window
+// with no OnWake of its own runs none, and its paints stay what they were
+// asked for.
+func (config *Config) wakeFunc() func() bool {
+	state := config.wake
+	if state == nil && config.OnWake == nil {
+		return nil
+	}
+	return func() bool {
+		if state != nil && state.ended.Load() {
+			return false
+		}
+		ran := false
+		if state != nil && state.delivery != nil {
+			ran = state.delivery.drainUpdates()
+		}
+		if config.OnWake != nil {
+			if state != nil {
+				state.woke = false
+			}
+			config.OnWake()
+			if state != nil && state.woke {
+				ran = true
+			} else if state == nil {
+				ran = true
+			}
+		}
+		return ran
+	}
+}
+
+// closeDelivery ends the window's Delivery when the window did not: an entry
+// point that returns without the window having closed.
+func (config *Config) closeDelivery() {
+	if state := config.wake; state != nil && state.delivery != nil && !state.ended.Load() {
+		state.ended.Store(true)
+		state.delivery.close()
+	}
 }

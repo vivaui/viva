@@ -18,7 +18,7 @@ import (
 // is laid out; Wheel moves Offset by a scroll event and keeps it in range. view.ScrollState
 // returns the state of an area for the calls that move it by program (ScrollTo,
 // ScrollToEnd) or read it (Offset, AtEnd): ask for it when you need it and do not keep
-// the pointer, because the state of an area that a frame does not declare is dropped
+// the pointer, because the state of an area whose declaration scope is removed is dropped
 // (its offset starts again at the top when the area comes back, as for a closed
 // dialog or another tab) and its memory is reused for another area.
 //
@@ -62,6 +62,8 @@ type ScrollState struct {
 	trackAt         time.Duration
 	trackPages      int
 	trackSeen       float32
+	lazy            bool           // Box.Lazy: an Each directly inside declares only the rows near the view
+	contentTop      float32        // where the top of the content was at the last layout, in canvas coordinates
 	follow          bool           // Box.Follow: keep the area at its end while the user has not left it
 	detached        bool           // follow is set and the user scrolled up
 	toEnd           bool           // ScrollToEnd was called and no layout has honored it yet
@@ -86,22 +88,27 @@ type ScrollState struct {
 	verticalValue, horizontalValue string
 }
 
-// scrollStore keeps the ScrollStates of a view, by the identity of their areas. A slot
-// not asked for in a frame is dropped when the frame ends and reused by the next new
-// area, so the store holds the areas of the page and no more, and a warm page asks for
-// no memory.
+// A Page's declaration scopes own their scroll slots. A bare View keeps the
+// original frame lifetime; only those unowned slots need a frame sweep.
 type scrollStore struct {
-	slots map[gfx.ID]*scrollSlot
-	free  []*scrollSlot
-	epoch uint32 // the frame being declared; a slot is live if it was asked for in it
+	slots   map[gfx.ID]*scrollSlot
+	free    []*scrollSlot
+	first   *scrollSlot
+	epoch   uint32 // the frame being declared; a slot is live if it was asked for in it
+	scanned int
+	peak    int
 }
 
 type scrollSlot struct {
-	state ScrollState
-	seen  uint32
+	state, painted ScrollState
+	owner          *identityOwner
+	page           *Page
+	prev, next     *scrollSlot
+	id             gfx.ID
+	seen, declared uint32
 }
 
-func (s *scrollStore) get(ID gfx.ID) *ScrollState {
+func (s *scrollStore) slot(ID gfx.ID) *scrollSlot {
 	slot := s.slots[ID]
 	if slot == nil {
 		if last := len(s.free) - 1; last >= 0 {
@@ -113,26 +120,130 @@ func (s *scrollStore) get(ID gfx.ID) *ScrollState {
 			s.slots = make(map[gfx.ID]*scrollSlot)
 		}
 		s.slots[ID] = slot
+		s.peak = max(s.peak, len(s.slots))
+		slot.id = ID
+		s.link(slot)
 	}
+	return slot
+}
+
+func (s *scrollStore) link(slot *scrollSlot) {
+	slot.next = s.first
+	if s.first != nil {
+		s.first.prev = slot
+	}
+	s.first = slot
+}
+
+func (s *scrollStore) get(ID gfx.ID) *ScrollState {
+	slot := s.slot(ID)
 	slot.seen = s.epoch
+	return &slot.state
+}
+
+func (s *scrollStore) unlink(slot *scrollSlot) {
+	if slot.prev != nil {
+		slot.prev.next = slot.next
+	} else {
+		s.first = slot.next
+	}
+	if slot.next != nil {
+		slot.next.prev = slot.prev
+	}
+	slot.prev, slot.next = nil, nil
+}
+
+func (s *scrollStore) release(slot *scrollSlot) {
+	delete(s.slots, slot.id)
+	if slot.owner == nil {
+		s.unlink(slot)
+	}
+	*slot = scrollSlot{}
+	s.free = append(s.free, slot)
+}
+
+func (s *scrollStore) declare(p *Page, ID gfx.ID) *ScrollState {
+	slot := s.slot(ID)
+	if p == nil {
+		if slot.owner != nil {
+			invalidateIdentityOwner(slot.owner)
+			slot.page.kept.ok = false
+			slot.page.queueIdentityOwner(slot.owner)
+			slot.owner, slot.page, slot.declared = nil, nil, 0
+			s.link(slot)
+		}
+		slot.seen = s.epoch
+		return &slot.state
+	}
+	p.retainScrollAncestors()
+	owner := p.identityOwner()
+	moved := slot.owner != owner
+	if moved {
+		if slot.owner == nil {
+			s.unlink(slot)
+		} else {
+			invalidateIdentityOwner(slot.owner)
+			slot.page.queueIdentityOwner(slot.owner)
+		}
+		if owner.routes == nil {
+			owner.routes = &routeScope{}
+		}
+		if owner.routes.scrolls == nil {
+			owner.routes.scrolls = &scrollScope{}
+		}
+		owner.routes.scrolls.ids = append(owner.routes.scrolls.ids, ID)
+		slot.owner, slot.page = owner, p
+	}
+	if moved || slot.declared != p.epoch {
+		owner.touched++
+	}
+	slot.declared = p.epoch
 	return &slot.state
 }
 
 // sweep drops the areas the frame that just ended did not declare.
 func (s *scrollStore) sweep() {
-	for id, slot := range s.slots {
+	s.scanned = 0
+	for slot := s.first; slot != nil; {
+		next := slot.next
+		s.scanned++
 		if slot.seen != s.epoch {
-			delete(s.slots, id)
-			slot.state = ScrollState{}
-			s.free = append(s.free, slot)
+			s.release(slot)
 		}
+		slot = next
 	}
+	s.trim()
+}
+
+func (s *scrollStore) trim() {
+	keep := max(64, len(s.slots))
+	if len(s.free) > keep {
+		clear(s.free[keep:])
+		s.free = s.free[:keep]
+	}
+	s.free = trimFlexCapacity(s.free)
+	if len(s.slots) == 0 {
+		s.slots, s.peak = nil, 0
+	} else if s.peak > 128 && len(s.slots) <= s.peak/4 {
+		next := make(map[gfx.ID]*scrollSlot, len(s.slots))
+		for id, slot := range s.slots {
+			next[id] = slot
+		}
+		s.slots, s.peak = next, len(next)
+	}
+}
+
+func (s *scrollStore) close() {
+	for _, slot := range s.slots {
+		*slot = scrollSlot{}
+	}
+	s.slots, s.free, s.first, s.peak = nil, nil, nil, 0
 }
 
 // ScrollState returns the state of the ScrollArea with this identity, for ScrollTo,
 // ScrollToEnd, Offset and AtEnd. The state is the view's: ask again each time instead
 // of keeping the pointer, and ask only for areas the page declares. An area that was
-// not declared in a frame loses its state at the end of it.
+// removed from its scope loses its state at the end of that declaration paint.
 func (View *View) ScrollState(ID gfx.ID) *ScrollState {
 	if View.Frame == nil {
 		View.Frame = new(Frame) // a state may be set before the first paint
@@ -482,12 +593,8 @@ func (f *Frame) wheelArea(panel int32, event gfx.ScrollEvent) (result gfx.EventR
 	if event.Phase == gfx.ScrollPhaseEnd {
 		// The finger lifted wherever it is now: whatever it held lets go.
 		result := gfx.EventResult{}
-		for i := range f.Nodes {
-			n := &f.Nodes[i]
-			if n.Ext == 0 || f.Exts[n.Ext].scrollState == nil {
-				continue
-			}
-			if s := f.Exts[n.Ext].scrollState; s.touching || s.pull != 0 {
+		for _, route := range f.scrollRoutes {
+			if s := route.state; s.touching || s.pull != 0 {
 				if r := s.Wheel(event); r.Repaint {
 					result = r
 				}
@@ -496,24 +603,18 @@ func (f *Frame) wheelArea(panel int32, event gfx.ScrollEvent) (result gfx.EventR
 		return result, false
 	}
 	finger := event.Phase != gfx.ScrollPhaseWheel
-	for i := len(f.Nodes) - 1; i >= 0; i-- {
-		if int32(i) < panel { // what a panel holds is declared after its root
-			break
-		}
-		n := &f.Nodes[i]
-		if n.Ext == 0 || f.Exts[n.Ext].scrollState == nil {
+	for i := len(f.scrollRoutes) - 1; i >= 0; i-- {
+		route := &f.scrollRoutes[i]
+		if !trap.IsZero() && route.state.scope != trap {
 			continue
 		}
-		if !trap.IsZero() && f.Exts[n.Ext].scrollState.scope != trap {
+		if !pointInRect(event.X, event.Y, route.visible) || panel >= 0 && route.root != panel {
 			continue
 		}
-		if !f.ContainsPoint(i, event.X, event.Y) || !f.within(int32(i), panel) {
-			continue
-		}
-		if f.Exts[n.Ext].scrollManual {
+		if route.manual {
 			return gfx.EventResult{}, true
 		}
-		s := f.Exts[n.Ext].scrollState
+		s := route.state
 		if !s.canScroll(s.wheelSteps(event)) && !(finger && s.pull != 0) {
 			continue
 		}
@@ -524,18 +625,12 @@ func (f *Frame) wheelArea(panel int32, event gfx.ScrollEvent) (result gfx.EventR
 		// anywhere to scroll gives at its end. A panel keeps the search inside it, as
 		// it does above: a finger over a Popover or a modal Dialog never carries the
 		// page beneath it.
-		for i := len(f.Nodes) - 1; i >= 0; i-- {
-			if int32(i) < panel {
-				break
-			}
-			n := &f.Nodes[i]
-			if n.Ext == 0 || f.Exts[n.Ext].scrollState == nil || f.Exts[n.Ext].scrollManual || !f.within(int32(i), panel) {
+		for i := len(f.scrollRoutes) - 1; i >= 0; i-- {
+			route := &f.scrollRoutes[i]
+			if route.manual || panel >= 0 && route.root != panel {
 				continue
 			}
-			if !f.within(int32(i), panel) {
-				continue
-			}
-			if s := f.Exts[n.Ext].scrollState; s.Max() > 0 && f.ContainsPoint(i, event.X, event.Y) &&
+			if s := route.state; s.Max() > 0 && pointInRect(event.X, event.Y, route.visible) &&
 				(trap.IsZero() || s.scope == trap) {
 				return s.Wheel(event), false
 			}
@@ -616,9 +711,10 @@ func (f *Frame) ScrollArea(ID gfx.ID) Box {
 	if ID.IsZero() {
 		panic("ui: ScrollArea needs an identity, for example f.ScrollArea(listID) with listID = tree.ID(page, \"list\")")
 	}
-	state := f.Scrolls.get(ID)
+	state := f.Scrolls.declare(f.page, ID)
 	state.ID, state.follow, state.sideways, state.bars, state.barSize = ID, false, false, false, 0
 	state.barStyle = ScrollBarStyle{}
+	state.lazy = false
 	state.minContentWidth = 0
 	state.verticalID, state.horizontalID, state.verticalLabel, state.horizontalLabel = gfx.ID{}, gfx.ID{}, "", ""
 	state.verticalValue, state.horizontalValue = "", ""
@@ -650,6 +746,30 @@ func (b Box) Follow(on bool) Box {
 // unless it has a MaxWidth. view.Wheel moves it by the horizontal wheel or by the
 // wheel with Shift held; ScrollState().OffsetX says how far it is scrolled. It has no
 // effect on a box that is not a ScrollArea.
+// Lazy declares only the rows near the view of an Each declared directly in the
+// area: a list of ten thousand rows costs, in each paint, what the rows on screen
+// and a screen above and below them cost, plus going over the items' keys. The
+// rows it does not declare keep their identities and state, and their room, by
+// the heights they had when they were last laid out (the others' average for a
+// row never laid out), so the content's height and the scrollbar follow the
+// whole list. A row that holds the focus, the pointer or a press is declared
+// wherever it is. What a row not declared would show is not in the window's
+// accessibility tree, as in any lazy list; a List is the control for a list the
+// keyboard and assistive technology move through as a whole.
+//
+//	ui.Scroll().Lazy().Fill().Children(func() {
+//		ui.Each(m.hosts, Host.ID, func(h Host) { m.row(h) })
+//	})
+func (b Box) Lazy() Box {
+	b.N().markAttr(attrScroll)
+	s := b.areaState()
+	if s == nil {
+		panic("ui: Lazy is for a scroll area: ui.Scroll().Lazy()")
+	}
+	s.lazy = true
+	return b
+}
+
 func (b Box) Sideways() Box {
 	b.N().markAttr(attrScroll)
 	if s := b.areaState(); s != nil {
@@ -769,7 +889,7 @@ func (b Box) areaState() *ScrollState {
 // the last layout), or move it by program with ScrollTo and ScrollToEnd, for
 // instance to bring the selected row into view:
 //
-//	area := ui.Scroll(c).Grow(1)
+//	area := ui.Scroll().Grow(1)
 //	if m.revealSelection {
 //		area.ScrollState().ScrollTo(float32(m.selected) * rowHeight)
 //	}
@@ -786,9 +906,7 @@ func (b Box) ScrollState() *ScrollState {
 }
 
 // reportScrolls tells each ScrollArea's state how tall its content and itself are, and
-// clamps the offset to them; the content was laid out at the offset it had, so a
-// state that was out of range is corrected for the next frame (the first one still
-// paints at the old offset, which Wheel never produces). An area at its end, or
+// clamps the state to the same range the layout placed its children in. An area at its end, or
 // following it, was laid out there: its offset is the new end. The width of a
 // Sideways area's content was reported when it was measured, and the layout already
 // kept OffsetX in range of it.
@@ -801,19 +919,24 @@ func (f *Frame) reportScrolls() {
 		s := f.Exts[n.Ext].scrollState
 		is, ie := n.Inset(AxisY)
 		s.Content, s.Viewport = n.Content, max(n.Rect.Height-is-ie, 0)
+		s.contentTop = n.Rect.Y + is - n.Scroll
 		if s.pinned() {
 			s.Offset = s.Max()
 			s.toEnd = false
 		} else {
 			s.Offset = min(max(s.Offset, 0), s.Max())
 		}
-		s.relax(f.Surface)
 		xs, xe := n.Inset(AxisX)
 		s.ViewportWidth = max(n.Rect.Width-xs-xe, 0)
 		if !s.sideways {
 			s.ContentWidth, s.OffsetX = s.ViewportWidth, 0
 		}
 		s.OffsetX = min(max(s.OffsetX, 0), s.MaxX())
+		if slot := f.Scrolls.slots[s.ID]; slot != nil && &slot.state == s {
+			slot.painted = *s
+			slot.painted.Offset = n.Scroll
+		}
+		s.relax(f.Surface)
 	}
 }
 
@@ -823,4 +946,68 @@ func (f *Frame) sidewaysState(n *Node) *ScrollState {
 		return s
 	}
 	return nil
+}
+
+// revealFocus scrolls the control the focus moved to into view, in the scroll
+// areas it sits in, from where the last layout put it: the paint that follows
+// declares the areas at their new offsets. A focus that has not moved is left
+// where the user scrolled it, so a wheel can take the view away from it.
+func (p *Page) revealFocus(Surface *gfx.Canvas) {
+	f := p.View.Frame
+	if f == nil || Surface == nil || !f.done {
+		return
+	}
+	_, _, focused, focusVisible := Surface.Interaction()
+	if focused == p.revealed {
+		return
+	}
+	p.revealed = focused
+	// The keyboard's focus is brought into view, as on every desktop; a control
+	// the pointer focused is where the pointer is, and the view the user then
+	// scrolls to stays (a wheel during a drag that pressed a handle).
+	if focused.IsZero() || !focusVisible {
+		return
+	}
+	item := int32(-1)
+	for i := range f.Nodes {
+		if f.Nodes[i].ID == focused {
+			item = int32(i)
+			break
+		}
+	}
+	if item < 0 {
+		// The control is inside a part the last paint copied, which declared
+		// none of its elements: the innermost such part stands for it.
+		for i := range f.Nodes {
+			memo := f.Nodes[i].memo
+			if memo == 0 || int(memo) > len(p.memoBoxes) {
+				continue
+			}
+			id := p.memoBoxes[memo-1].entry.id // what the part's elements are named under
+			if p.tree.Within(focused.Scope(), p.tree.Sub(id.Scope(), id.Name())) {
+				item = int32(i)
+			}
+		}
+	}
+	if item < 0 {
+		return
+	}
+	target := f.Nodes[item].Rect
+	for at := f.Nodes[item].Parent; at >= 0; at = f.Nodes[at].Parent {
+		n := &f.Nodes[at]
+		s := f.Exts[n.Ext].scrollState
+		if n.Ext == 0 || s == nil || s.Viewport <= 0 {
+			continue
+		}
+		top := target.Y - s.contentTop // where the control is in the area's content
+		switch {
+		case top < s.Offset:
+			s.ScrollTo(top)
+		case top+target.Height > s.Offset+s.Viewport:
+			s.ScrollTo(min(top, top+target.Height-s.Viewport))
+		default:
+			continue
+		}
+		return // the innermost area that holds it; it is then in view in the others' content
+	}
 }

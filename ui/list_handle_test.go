@@ -48,11 +48,11 @@ func TestListReorderHandleOnly(t *testing.T) {
 	grips := tree.Sub(tree.Feature("page"), tree.Name("grip"))
 	m := newReorderModel("a", "b", "c", "d")
 	m.state.Handle = grips
-	d := openPageWith(t, ui.PageConfig{Tree: &tree, Root: "page", View: func(c ui.C) {
-		ui.List(c, &m.state, len(m.names), func(row ui.ListRow) {
+	d := openPageWith(t, ui.PageConfig{Tree: &tree, Root: "page", View: func() {
+		ui.List(&m.state, len(m.names), func(row ui.ListRow) {
 			row.Element.Children(func() {
-				ui.Slot(c).Size(24, 24).Shrink(0).HitWith(grips.At(row.Index), "grip "+m.names[row.Index], gfx.HitOptions{Role: gfx.RoleButton})
-				ui.Text(c, m.names[row.Index]).Grow(1)
+				ui.Slot().Size(24, 24).Shrink(0).HitWith(grips.At(row.Index), "grip "+m.names[row.Index], gfx.HitOptions{Role: gfx.RoleButton})
+				ui.Text(m.names[row.Index]).Grow(1)
 			})
 		}).Height(200)
 	}}, app.Config{Tree: &tree})

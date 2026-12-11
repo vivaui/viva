@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/multiselect"
 	"github.com/vivaui/viva/window"
 )
@@ -82,8 +83,8 @@ func open(t *testing.T) *harness {
 	feature := tree.Feature("tags")
 	h.opts = tree.Sub(feature, tree.Name("options"))
 	h.rem = tree.Sub(feature, tree.Name("removes"))
-	h.page = ui.NewPage(ui.PageConfig{Tree: &tree, View: func(c ui.C) {
-		h.box = h.pick.View(c, multiselect.Spec{
+	h.page = ui.NewPage(ui.PageConfig{Tree: &tree, View: func() {
+		h.box = h.pick.View(multiselect.Spec{
 			Label: "Tags", Placeholder: "Add a tag", Options: h.opts, Removes: h.rem,
 		}).Width(260)
 		if h.tips {
@@ -92,7 +93,7 @@ func open(t *testing.T) *harness {
 	}})
 	h.inv = new(app.Invalidator)
 	var err error
-	h.drv, err = app.NewDriver(ui.Configure(h.page, app.Config{Width: 480, Height: 480, Invalidator: h.inv}), nil)
+	h.drv, err = app.NewDriver(desktop.Configure(h.page, app.Config{Width: 480, Height: 480, Invalidator: h.inv}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +180,7 @@ func TestPickerKeyClosesThePopup(t *testing.T) {
 	}
 }
 
-func drawPickerPage(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func drawPickerPage(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 480, Height: 480}, view)
@@ -195,8 +196,8 @@ func BenchmarkPickerPaint(b *testing.B) {
 	feature := tree.Feature("tags")
 	opts := tree.Sub(feature, tree.Name("options"))
 	rem := tree.Sub(feature, tree.Name("removes"))
-	view := func(c ui.C) {
-		picker.View(c, multiselect.Spec{Label: "Tags", Placeholder: "Add a tag", Options: opts, Removes: rem}).Width(260)
+	view := func() {
+		picker.View(multiselect.Spec{Label: "Tags", Placeholder: "Add a tag", Options: opts, Removes: rem}).Width(260)
 	}
 	page := ui.NewPage(ui.PageConfig{Tree: &tree, View: view})
 	canvas := &gfx.Canvas{}
@@ -250,18 +251,18 @@ func TestPickerInHighLayerDialogOpensAboveTheDialog(t *testing.T) {
 	rem := tree.Sub(feature, tree.Name("removes"))
 	var box ui.Box
 
-	page := ui.NewPage(ui.PageConfig{Tree: &tree, View: func(c ui.C) {
-		dialog := ui.Dialog(c, ui.DialogSpec{
+	page := ui.NewPage(ui.PageConfig{Tree: &tree, View: func() {
+		dialog := ui.Dialog(ui.DialogSpec{
 			Title: "Batch Edit", Width: 420, Height: 260, Layer: dialogLayer, Scope: dlgScope,
 		})
 		dialog.Body(func() {
-			box = pick.View(c, multiselect.Spec{
+			box = pick.View(multiselect.Spec{
 				Label: "Tags", Placeholder: "Add a tag", Options: opts, Removes: rem,
 			}).FillWidth()
 		})
 	}})
 	inv := new(app.Invalidator)
-	drv, err := app.NewDriver(ui.Configure(page, app.Config{Width: 640, Height: 480, Invalidator: inv}), nil)
+	drv, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 640, Height: 480, Invalidator: inv}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

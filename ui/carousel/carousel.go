@@ -13,7 +13,7 @@
 //		}
 //	}
 //	...
-//	carousel.View(c, "Product tour", tour).FillWidth().Height(200)
+//	carousel.View("Product tour", tour).FillWidth().Height(200)
 //	if tour.Clicked(m.previous) && m.slide > 0 {
 //		m.slide--
 //	} else if tour.Clicked(m.next) && m.slide < 2 {
@@ -101,17 +101,15 @@ type State struct {
 	hadClick bool
 }
 
-// View declares the carousel at c. label names the region for assistive
-// technology. Give it a size; it is a ui.Control painted through the component.
-//
-// Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, carousel *State) ui.Box {
+// View declares the carousel. label names the region for assistive technology.
+// Give it a size; it is a ui.Control painted through the component.
+func View(label string, carousel *State) ui.Box {
 	if carousel == nil {
 		panic("carousel: View needs its State")
 	}
 	carousel.prepare()
 	carousel.label = label
-	return ui.Control(c, label, &carousel.handlers).Draw(carousel.drawFn)
+	return ui.Control(label, &carousel.handlers).Draw(carousel.drawFn)
 }
 
 // Clicked reports whether the paint just made was an event pass delivering a

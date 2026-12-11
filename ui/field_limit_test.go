@@ -13,8 +13,8 @@ import (
 // field is at its end.
 func TestMaxLengthCapsTheFieldAndShowCountReportsIt(t *testing.T) {
 	var name string
-	d := openPage(t, func(c ui.C) {
-		ui.TextField(c, &name, "Name", "", ui.MaxLength(5), ui.ShowCount())
+	d := openPage(t, func() {
+		ui.TextField(&name, "Name", "", ui.MaxLength(5), ui.ShowCount())
 	})
 	d.click("Name")
 	d.typeText("abcdefgh")
@@ -36,9 +36,9 @@ func TestMaxLengthCapsTheFieldAndShowCountReportsIt(t *testing.T) {
 // A field with no cap counts without a total, and one with no ShowCount shows no count.
 func TestCountWithoutACapAndCapWithoutACount(t *testing.T) {
 	var a, b string
-	d := openPage(t, func(c ui.C) {
-		ui.TextField(c, &a, "Title", "", ui.ShowCount())
-		ui.TextField(c, &b, "Body", "", ui.MaxLength(3))
+	d := openPage(t, func() {
+		ui.TextField(&a, "Title", "", ui.ShowCount())
+		ui.TextField(&b, "Body", "", ui.MaxLength(3))
 	})
 	d.click("Title")
 	d.typeText("hey")
@@ -63,8 +63,8 @@ func TestCountWithoutACapAndCapWithoutACount(t *testing.T) {
 // when the numbers change.
 func TestCountedFieldRepaintsWithoutAllocating(t *testing.T) {
 	name := "abc"
-	d := openPage(t, func(c ui.C) {
-		ui.TextField(c, &name, "Name", "", ui.MaxLength(10), ui.ShowCount())
+	d := openPage(t, func() {
+		ui.TextField(&name, "Name", "", ui.MaxLength(10), ui.ShowCount())
 	})
 	d.repaint()
 	d.repaint()
@@ -84,8 +84,8 @@ func TestTextAreaShowCountSitsUnderItsRows(t *testing.T) {
 		}
 		notes += "line " + strconv.Itoa(line)
 	}
-	d := openPage(t, func(c ui.C) {
-		ui.TextArea(c, &notes, "Notes", "", ui.MaxLength(200), ui.ShowCount()).Height(120)
+	d := openPage(t, func() {
+		ui.TextArea(&notes, "Notes", "", ui.MaxLength(200), ui.ShowCount()).Height(120)
 	})
 	// count is the row the count is painted on, and rows the box the text rows are
 	// laid out and clipped in, which the platform's editor is also given.
@@ -135,8 +135,8 @@ func TestTextAreaShowCountSitsUnderItsRows(t *testing.T) {
 // A counting TextArea repaints without allocating, as a counting TextField does.
 func TestCountedTextAreaRepaintsWithoutAllocating(t *testing.T) {
 	notes := "abc"
-	d := openPage(t, func(c ui.C) {
-		ui.TextArea(c, &notes, "Notes", "", ui.MaxLength(10), ui.ShowCount())
+	d := openPage(t, func() {
+		ui.TextArea(&notes, "Notes", "", ui.MaxLength(10), ui.ShowCount())
 	})
 	d.repaint()
 	d.repaint()

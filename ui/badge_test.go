@@ -11,10 +11,10 @@ import (
 // presentational by default, and reports a click only when given an identity.
 func TestBadgeIsPresentationalUntilItIsGivenAnIdentity(t *testing.T) {
 	var hit ui.Box
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Pad(10).Children(func() {
-			ui.Badge(c, "beta").Secondary()
-			hit = ui.Badge(c, "remove ×").Destructive().Hit(gfx.Item(1), "remove ×")
+	view := func() {
+		ui.Column().Fill().Pad(10).Children(func() {
+			ui.Badge("beta").Secondary()
+			hit = ui.Badge("remove ×").Destructive().Hit(gfx.Item(1), "remove ×")
 		})
 	}
 	d := openPage(t, view)

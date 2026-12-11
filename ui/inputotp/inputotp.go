@@ -5,7 +5,7 @@
 //	code := inputotp.New().
 //		Bind(&m.codeField, m.codeEditor).
 //		Slots(6).GroupSize(3).Filter(inputotp.Digits)
-//	code.View(c, "Verification code")
+//	code.View("Verification code")
 //	if code.Clicked() {
 //		// a press on the control, already moved to the slot under the pointer
 //	}
@@ -19,7 +19,7 @@
 // code should.
 //
 // View declares a ui.Control with a text-field role. By default the field's
-// hit is the control's own identity, so a page configured with ui.Configure
+// hit is the control's own identity, so a page configured with desktop.Configure
 // gives its platform the editor through the control's Text handler. FieldID
 // names the hit explicitly for an embedding runner that resolves text by an
 // application identity; SelectAt lets such a runner route a press to a slot.
@@ -199,20 +199,18 @@ func (o *State) FieldID(id gfx.ID) *State {
 	return o
 }
 
-// View declares the code at c. label names the field for assistive technology.
-// The box is the slots' intrinsic size; give it a width to place it.
-//
-// Declare the view on its own, not inside a Memo.
-func (o *State) View(c ui.C, label string) ui.Box {
+// View declares the code. label names the field for assistive technology. The
+// box is the slots' intrinsic size; give it a width to place it.
+func (o *State) View(label string) ui.Box {
 	if o == nil {
 		panic("inputotp: View needs its State")
 	}
 	o.prepare()
 	o.label = label
-	layout := components.PaintInputOTP(nil, *c.Theme(), gfx.Rect{}, components.InputOTPSnapshot{
+	layout := components.PaintInputOTP(nil, *ui.PageTheme(), gfx.Rect{}, components.InputOTPSnapshot{
 		Slots: o.slots, GroupSize: o.group,
 	})
-	return ui.Control(c, label, &o.handlers).Size(layout.Bounds.Width, layout.Bounds.Height).Draw(o.drawFn)
+	return ui.Control(label, &o.handlers).Size(layout.Bounds.Width, layout.Bounds.Height).Draw(o.drawFn)
 }
 
 // Layout is the slot geometry painted last. It is zero until View has painted.

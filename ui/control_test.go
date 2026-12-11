@@ -72,10 +72,10 @@ func (t *console) onText(event app.TextEvent) (app.TextState, error) {
 	return app.TextState{}, nil
 }
 
-func (t *console) View(c ui.C) {
-	ui.Column(c).Fill().Pad(16).Gap(8).Children(func() {
-		ui.Control(c, "Console", &t.input).Size(300, 200).Draw(t.draw)
-		ui.Button(c, "After")
+func (t *console) View() {
+	ui.Column().Fill().Pad(16).Gap(8).Children(func() {
+		ui.Control("Console", &t.input).Size(300, 200).Draw(t.draw)
+		ui.Button("After")
 	})
 }
 
@@ -160,17 +160,44 @@ func TestControlDeclaresItsCursor(t *testing.T) {
 	}
 }
 
-func TestControlInAMemoPanics(t *testing.T) {
+func TestControlInAMemoRetainsInputAndFocus(t *testing.T) {
 	term := newConsole()
-	defer func() {
-		if recover() == nil {
-			t.Fatal("a Control in a Memo did not panic")
-		}
-	}()
-	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-	drawPage(page, canvas, func(c ui.C) {
-		ui.Memo(c, 1, func() { ui.Control(c, "Console", &term.input).Size(10, 10) })
+	runs := 0
+	d := openPage(t, func() {
+		ui.Column().Fill().Children(func() {
+			ui.Memo(func() {
+				runs++
+				ui.Control("Console", &term.input).Size(300, 200).Draw(term.draw)
+			})
+			ui.Button("After")
+		})
 	})
+	before := runs
+	d.repaint()
+	d.repaint()
+	if runs != before {
+		t.Fatalf("an unchanged Control scope reran: %d -> %d", before, runs)
+	}
+	d.click("Console")
+	if term.presses != 1 || d.Focused() != "Console" || !term.Focused {
+		t.Fatalf("retained control: presses=%d focus=%q drawn focused=%v", term.presses, d.Focused(), term.Focused)
+	}
+	d.key(gfx.KeyUp)
+	d.typeText("ls")
+	if len(term.keys) != 1 || term.keys[0] != gfx.KeyUp || term.typed != "ls" {
+		t.Fatalf("retained control: keys=%v typed=%q", term.keys, term.typed)
+	}
+	x, y := center(d.hit("Console").Bounds)
+	if err := d.driver.Scroll(gfx.ScrollEvent{X: x, Y: y, DeltaY: -3}); err != nil {
+		t.Fatal(err)
+	}
+	if term.Scroll != -3 {
+		t.Fatalf("retained control scroll=%v", term.Scroll)
+	}
+	d.key(gfx.KeyTab)
+	if d.Focused() != "After" {
+		t.Fatalf("Tab did not leave the retained control: %q", d.Focused())
+	}
 }
 
 func BenchmarkPageControl(b *testing.B) {
@@ -184,9 +211,9 @@ func BenchmarkPageControl(b *testing.B) {
 
 // autofocusView is the pane's page with the control asking for the keyboard as it
 // appears, as a terminal does when its pane opens.
-func (t *console) autofocusView(c ui.C) {
-	ui.Column(c).Fill().Pad(16).Children(func() {
-		ui.Control(c, "Console", &t.input).Size(300, 200).Draw(t.draw).AutoFocus()
+func (t *console) autofocusView() {
+	ui.Column().Fill().Pad(16).Children(func() {
+		ui.Control("Console", &t.input).Size(300, 200).Draw(t.draw).AutoFocus()
 	})
 }
 

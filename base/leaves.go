@@ -58,7 +58,7 @@ func (b Box) Indeterminate() Box {
 // Indeterminate one as an arc that keeps turning. It keeps the status color and the
 // accessible progress bar of the bar.
 //
-//	ui.Progress(c, m.done/m.total).Circle().Size(80, 80)
+//	ui.Progress(m.done/m.total).Circle().Size(80, 80)
 func (b Box) Circle() Box {
 	n := b.N()
 	if n.Kind != kindProgress {
@@ -73,7 +73,7 @@ func (b Box) Circle() Box {
 // for a ring. It takes the status color, a success replaces it with a check, and a
 // Value is not shown.
 //
-//	ui.Progress(c, m.done/m.total).Pie().Size(16, 16)
+//	ui.Progress(m.done/m.total).Pie().Size(16, 16)
 func (b Box) Pie() Box {
 	n := b.N()
 	if n.Kind != kindProgress {
@@ -89,8 +89,8 @@ func (b Box) Pie() Box {
 // shows a check in place of the text in a ring. A bar given a Value takes the height of
 // a line of text and keeps its track centered on it.
 //
-//	ui.Progress(c, 0.3).Value("30%")
-//	ui.Progress(c, 1).Circle().Status(ui.StatusSuccess).Value("100%")
+//	ui.Progress(0.3).Value("30%")
+//	ui.Progress(1).Circle().Status(ui.StatusSuccess).Value("100%")
 func (b Box) Value(text string) Box {
 	n := b.N()
 	if n.Kind != kindProgress {
@@ -105,7 +105,7 @@ func (b Box) Value(text string) Box {
 // that comes in steps: "3 of 5 stages". n of one or less is the ordinary bar, and a ring
 // keeps being a ring.
 //
-//	ui.Progress(c, float32(m.stage)/float32(m.stages)).Segments(m.stages)
+//	ui.Progress(float32(m.stage)/float32(m.stages)).Segments(m.stages)
 func (b Box) Segments(n int) Box {
 	node := b.N()
 	if node.Kind != kindProgress {
@@ -119,7 +119,7 @@ func (b Box) Segments(n int) Box {
 // danger take the theme's color for it in place of the primary one, and the default
 // keeps the primary. It is the same vocabulary as an alert or a tag.
 //
-//	ui.Progress(c, m.done/m.total).Status(ui.StatusSuccess)
+//	ui.Progress(m.done/m.total).Status(ui.StatusSuccess)
 func (b Box) Status(status style.Status) Box {
 	n := b.N()
 	if n.Kind != kindProgress {

@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // RouteWheel is the page's own routing: it scrolls what it owns and leaves the
@@ -13,17 +14,17 @@ import (
 // page calls it, so the page cannot hand the same event back to that handler.
 func TestRouteWheelLeavesTheOnScrollFallbackToWheel(t *testing.T) {
 	var area ui.Box
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			area = ui.Scroll(c).Height(100).Shrink(0).Children(func() {
-				ui.Slot(c).Height(1000).Shrink(0)
+	view := func() {
+		ui.Column().Fill().Children(func() {
+			area = ui.Scroll().Height(100).Shrink(0).Children(func() {
+				ui.Slot().Height(1000).Shrink(0)
 			})
-			ui.Slot(c).Grow(1)
+			ui.Slot().Grow(1)
 		})
 	}
 	page := ui.NewPage(ui.PageConfig{Root: "route-wheel", View: view})
 	calls := 0
-	ui.Configure(page, app.Config{OnScroll: func(gfx.ScrollEvent) gfx.EventResult {
+	desktop.Configure(page, app.Config{OnScroll: func(gfx.ScrollEvent) gfx.EventResult {
 		calls++
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}})

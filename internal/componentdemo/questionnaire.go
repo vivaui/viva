@@ -2,7 +2,6 @@ package componentdemo
 
 import (
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/questionnaire"
 )
 
@@ -38,7 +37,7 @@ if index, ok := canvas.ClickedIn(choice); ok {
     Back(m.previousID, "Back", m.back).
     Skip(m.skipID, "Skip", m.skip).
     Continue(m.nextID, "Continue", m.next)
-question.View(c, "Questionnaire").FillWidth()`, PageSnippetZh: `question := questionnaire.New().
+question.View("Questionnaire").FillWidth()`, PageSnippetZh: `question := questionnaire.New().
     Progress("第 2 题，共 5 题").
     Title("Viva 应优先优化什么？").
     Description("答案保留在应用状态中。").
@@ -49,7 +48,7 @@ question.View(c, "Questionnaire").FillWidth()`, PageSnippetZh: `question := ques
     Back(m.previousID, "返回", m.back).
     Skip(m.skipID, "跳过", m.skip).
     Continue(m.nextID, "继续", m.next)
-question.View(c, "问卷").FillWidth()`},
+question.View("问卷").FillWidth()`},
 		{ID: "multiple-choice", Title: "多选题", Description: "切换多个性能目标，组件不隐藏答案状态。", Snippet: `choice := tree.Sub(page, tree.Name("choice"))
 q := components.BeginQuestionnaire(canvas, theme, bounds, components.QuestionnaireData{
     Progress: "Question 2 of 5", Title: "Which performance goals matter?",
@@ -74,7 +73,7 @@ if index, ok := canvas.ClickedIn(choice); ok {
     Back(m.previousID, "Back", m.back).
     Skip(m.skipID, "Skip", m.skip).
     Continue(m.nextID, "Continue", m.next)
-question.View(c, "Questionnaire").FillWidth()`, PageSnippetZh: `question := questionnaire.New().
+question.View("Questionnaire").FillWidth()`, PageSnippetZh: `question := questionnaire.New().
     Progress("第 2 题，共 5 题").
     Title("哪些性能目标重要？").
     Description("答案保留在应用状态中。").
@@ -85,7 +84,7 @@ question.View(c, "Questionnaire").FillWidth()`, PageSnippetZh: `question := ques
     Back(m.previousID, "返回", m.back).
     Skip(m.skipID, "跳过", m.skip).
     Continue(m.nextID, "继续", m.next)
-question.View(c, "问卷").FillWidth()`},
+question.View("问卷").FillWidth()`},
 	},
 }
 
@@ -166,7 +165,7 @@ func (state *State) paintQuestionnaire(canvas *gfx.Canvas, theme gfx.Theme, size
 	if min(size.Width-2*theme.Metrics.PadSurface, 560) < 360 {
 		count = 2
 	}
-	state.drawPage(canvas, theme, size, 560, "Questionnaire", func(c ui.C) {
+	state.drawPage(canvas, theme, size, 560, "Questionnaire", func() {
 		question := &demo.view
 		question.Reset().
 			Progress("Question 2 of 5").
@@ -193,7 +192,7 @@ func (state *State) paintQuestionnaire(canvas *gfx.Canvas, theme gfx.Theme, size
 		question.Back(questionnairePrevious, "Back", demo.back).
 			Skip(questionnaireSkip, "Skip", demo.skip).
 			Continue(questionnaireNext, "Continue", demo.next)
-		question.View(c, "Questionnaire").FillWidth().Height(height)
+		question.View("Questionnaire").FillWidth().Height(height)
 	})
 }
 

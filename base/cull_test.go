@@ -40,7 +40,14 @@ type visible struct {
 
 func visibleOf(canvas *gfx.Canvas) visible {
 	var v visible
-	v.Hits = append(v.Hits, canvas.Hits()...)
+	for _, hit := range canvas.Hits() {
+		// A control scrolled out of view is a stop of the keyboard, not
+		// something shown; culling skips the rows far from the view, and Tab
+		// reaches them through the rows next to it, which it keeps.
+		if !hit.Offscreen {
+			v.Hits = append(v.Hits, hit)
+		}
+	}
 	for _, r := range canvas.Rectangles() {
 		if shows(r.Bounds, r.ClipOf, r.HasClip, 0) {
 			r.Order = 0
@@ -131,15 +138,16 @@ func TestAMemoRowScrolledIntoViewShowsWhatItWouldWithoutCulling(t *testing.T) {
 		canvas := testCanvas()
 		canvas.KeepPrevious(true)
 		offset := float32(0)
-		view := func(c C) {
-			area := Scroll(c).FillWidth().Height(300)
+		view := func() {
+			area := Scroll().FillWidth().Height(300)
 			area.ScrollState().ScrollTo(offset)
 			area.Children(func() {
 				for i := range 100 {
-					Memo(c.KeyInt(i), i, func() {
-						Row(c).FillWidth().Height(30).Background(gfx.RGB(240, 240, 240)).Children(func() {
-							Text(c, "row")
-							Slot(c).Size(40, 20).Background(gfx.RGB(0, 0, 255)).Hit(gfx.Item(1000+i), "Open")
+					KeyInt(i)
+					MemoOn(i, func() {
+						Row().FillWidth().Height(30).Background(gfx.RGB(240, 240, 240)).Children(func() {
+							Text("row")
+							Slot().Size(40, 20).Background(gfx.RGB(0, 0, 255)).Hit(gfx.Item(1000+i), "Open")
 						})
 					})
 				}

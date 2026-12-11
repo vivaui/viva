@@ -10,9 +10,9 @@ import (
 // and assistive technology hears a pressed button.
 func TestPageToggleFlipsItsValue(t *testing.T) {
 	var on bool
-	d := openPage(t, func(c ui.C) {
-		ui.Row(c).Children(func() {
-			ui.Toggle(c, &on, "Bold").Outline()
+	d := openPage(t, func() {
+		ui.Row().Children(func() {
+			ui.Toggle(&on, "Bold").Outline()
 		})
 	})
 	d.click("Bold")

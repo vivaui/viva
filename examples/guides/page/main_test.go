@@ -6,13 +6,14 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 func open(t *testing.T, m *model) (*app.Driver, *app.Invalidator) {
 	t.Helper()
 	invalidator := new(app.Invalidator)
 	page := ui.NewPage(ui.PageConfig{View: m.page})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 460, Height: 900, Invalidator: invalidator}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 460, Height: 900, Invalidator: invalidator}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

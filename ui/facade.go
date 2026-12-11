@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/window"
@@ -102,153 +101,161 @@ const (
 
 // Leaves and layout.
 
-func Row(c C) Box { return base.Row(c) }
+func Row() Box { return base.Row() }
 
-func Column(c C) Box { return base.Column(c) }
+func Column() Box { return base.Column() }
 
-func Stack(c C) Box { return base.Stack(c) }
+func Stack() Box { return base.Stack() }
 
-func Divider(c C) Box { return base.Divider(c) }
+func Divider() Box { return base.Divider() }
 
-func Spacer(c C) Box { return base.Spacer(c) }
+func Spacer() Box { return base.Spacer() }
 
-func Slot(c C) Box { return base.Slot(c) }
+func Slot() Box { return base.Slot() }
 
-func Flow(c C) Box { return base.Flow(c) }
+func Flow() Box { return base.Flow() }
 
-func Grid(c C, minCell float32) Box { return base.Grid(c, minCell) }
+func Grid(minCell float32) Box { return base.Grid(minCell) }
 
 // Container is a Column that Width breakpoints inside it measure; its width
 // comes from where it is placed, never from what it holds.
-func Container(c C) Box { return base.Container(c) }
+func Container() Box { return base.Container() }
 
 // Width is the breakpoint at which the nearest Container is n logical pixels wide.
 func Width(n float32) Breakpoint { return base.Width(n) }
 
-func CustomLayout(c C, layout Layout) Box { return base.CustomLayout(c, layout) }
+func CustomLayout(layout Layout) Box { return base.CustomLayout(layout) }
 
-func Scroll(c C) Box { useScroll(); return base.Scroll(c) }
+func Scroll() Box { useScroll(); return base.Scroll() }
 
-func ScrollAt(c C, offset float32) Box { useScroll(); return base.ScrollAt(c, offset) }
+func ScrollAt(offset float32) Box { useScroll(); return base.ScrollAt(offset) }
 
-func Textf(c C, format string, args ...any) Box { return base.Textf(c, format, args...) }
+func Textf(format string, args ...any) Box { return base.Textf(format, args...) }
 
-func Text(c C, Value string) Box { return base.Text(c, Value) }
+func Text(Value string) Box { return base.Text(Value) }
 
-func Paragraph(c C, Value string, MaxLines int) Box { return base.Paragraph(c, Value, MaxLines) }
+func Paragraph(Value string, MaxLines int) Box { return base.Paragraph(Value, MaxLines) }
 
-func Wrap(c C, Value string) Box { return base.Wrap(c, Value) }
+func Wrap(Value string) Box { return base.Wrap(Value) }
 
-func Icon(c C, icon gfx.Icon) Box { return base.Icon(c, icon) }
+func Icon(icon gfx.Icon) Box { return base.Icon(icon) }
 
-func Image(c C, bitmap gfx.Bitmap) Box { return base.Image(c, bitmap) }
+func Image(bitmap gfx.Bitmap) Box { return base.Image(bitmap) }
 
-func Progress(c C, fraction float32) Box { useIndicators(); return base.Progress(c, fraction) }
+func Progress(fraction float32) Box { useIndicators(); return base.Progress(fraction) }
 
-func Spinner(c C) Box { useIndicators(); return base.Spinner(c) }
+func Spinner() Box { useIndicators(); return base.Spinner() }
 
-func Kbd(c C, keys ...string) Box { return base.Kbd(c, keys...) }
+func Kbd(keys ...string) Box { return base.Kbd(keys...) }
 
 // Controls and their bases.
 
-func Badge(c C, Label string) Box { useBadge(); return base.Badge(c, Label) }
+func Badge(Label string) Box { useBadge(); return base.Badge(Label) }
 
-func Button(c C, Label string) Box { useButton(); return base.Button(c, Label) }
+func Button(Label string) Box { useButton(); return base.Button(Label) }
 
-func ButtonBase(c C, Label string) Box { useButton(); return base.ButtonBase(c, Label) }
+func ButtonBase(Label string) Box { useButton(); return base.ButtonBase(Label) }
 
-func Checkbox(c C, Value *bool, Label string) Box {
+// ActionButton adds a button that runs a: it shows the action's label and icon,
+// and is disabled while the action is.
+func ActionButton(a Action) Box { useButton(); return base.ActionButton(a) }
+
+// Actions declares the shortcuts of several actions for the page and reports
+// whether one of them ran.
+func Actions(actions ...Action) bool { return base.Actions(actions...) }
+
+func Checkbox(Value *bool, Label string) Box {
 	useCheckbox()
-	return base.Checkbox(c, Value, Label)
+	return base.Checkbox(Value, Label)
 }
 
-func CheckboxBase(c C, Value *bool, Label string) Box {
+func CheckboxBase(Value *bool, Label string) Box {
 	useCheckbox()
-	return base.CheckboxBase(c, Value, Label)
+	return base.CheckboxBase(Value, Label)
 }
 
-func Switch(c C, Value *bool, Label string) Box { useSwitch(); return base.Switch(c, Value, Label) }
+func Switch(Value *bool, Label string) Box { useSwitch(); return base.Switch(Value, Label) }
 
-func SwitchBase(c C, Value *bool, Label string) Box {
+func SwitchBase(Value *bool, Label string) Box {
 	useSwitch()
-	return base.SwitchBase(c, Value, Label)
+	return base.SwitchBase(Value, Label)
 }
 
-func ToggleBase(c C, Value *bool, Label string) Box {
+func ToggleBase(Value *bool, Label string) Box {
 	useToggle()
-	return base.ToggleBase(c, Value, Label)
+	return base.ToggleBase(Value, Label)
 }
 
-func Toggle(c C, Value *bool, Label string) Box { useToggle(); return base.Toggle(c, Value, Label) }
+func Toggle(Value *bool, Label string) Box { useToggle(); return base.Toggle(Value, Label) }
 
-func DisclosureBase(c C, Value *bool, Label string) Box {
+func DisclosureBase(Value *bool, Label string) Box {
 	useToggle()
-	return base.DisclosureBase(c, Value, Label)
+	return base.DisclosureBase(Value, Label)
 }
 
-func Control(c C, Label string, h *Handlers) Box { return base.Control(c, Label, h) }
+func Control(Label string, h *Handlers) Box { return base.Control(Label, h) }
 
-func FormField(c C, state *FormFieldState, Label string) Box {
-	return base.FormField(c, state, Label)
+func FormField(state *FormFieldState, Label string) Box {
+	return base.FormField(state, Label)
 }
 
-func Choice[T comparable](c C, Value *T, choices []T, Label func(T) string) Box {
+func Choice[T comparable](Value *T, choices []T, Label func(T) string) Box {
 	useSegmented()
-	return base.Choice(c, Value, choices, Label)
+	return base.Choice(Value, choices, Label)
 }
 
-func Radio[T comparable](c C, Value *T, option T, Label string, opts ...Option) Box {
+func Radio[T comparable](Value *T, option T, Label string, opts ...Option) Box {
 	useCheckbox()
-	return base.Radio(c, Value, option, Label, opts...)
+	return base.Radio(Value, option, Label, opts...)
 }
 
-func RadioBase[T comparable](c C, Value *T, option T, Label string) Box {
+func RadioBase[T comparable](Value *T, option T, Label string) Box {
 	useCheckbox()
-	return base.RadioBase(c, Value, option, Label)
+	return base.RadioBase(Value, option, Label)
 }
 
-func RadioGroup(c C) Box { return base.RadioGroup(c) }
+func RadioGroup() Box { return base.RadioGroup() }
 
-func TabBase[T comparable](c C, Value *T, tab T, Label string) Box {
+func TabBase[T comparable](Value *T, tab T, Label string) Box {
 	useTabs()
-	return base.TabBase(c, Value, tab, Label)
+	return base.TabBase(Value, tab, Label)
 }
 
-func Tabs[T comparable](c C, Value *T, tabs []T, Label func(T) string) Box {
+func Tabs[T comparable](Value *T, tabs []T, Label func(T) string) Box {
 	useTabs()
-	return base.Tabs(c, Value, tabs, Label)
+	return base.Tabs(Value, tabs, Label)
 }
 
-func Select[T comparable](c C, Value *T, choices []T, Label func(T) string, opts ...Option) Box {
+func Select[T comparable](Value *T, choices []T, Label func(T) string, opts ...Option) Box {
 	useSelect()
-	return base.Select(c, Value, choices, Label, opts...)
+	return base.Select(Value, choices, Label, opts...)
 }
 
-func SelectBase[T comparable](c C, Value *T, choices []T, Label func(T) string) Box {
+func SelectBase[T comparable](Value *T, choices []T, Label func(T) string) Box {
 	useSelect()
-	return base.SelectBase(c, Value, choices, Label)
+	return base.SelectBase(Value, choices, Label)
 }
 
-func Combobox[T comparable](c C, Value *T, choices []T, nameOf func(T) string, Label string) Box {
+func Combobox[T comparable](Value *T, choices []T, nameOf func(T) string, Label string) Box {
 	useCombo()
-	return base.Combobox(c, Value, choices, nameOf, Label)
+	return base.Combobox(Value, choices, nameOf, Label)
 }
 
 func ComboKey(Value string) (index int, isKey bool) { return base.ComboKey(Value) }
 
-func ColorSwatch(c C, Color Color, selected bool, Label string) Box {
+func ColorSwatch(Color Color, selected bool, Label string) Box {
 	useColor()
-	return base.ColorSwatch(c, Color, selected, Label)
+	return base.ColorSwatch(Color, selected, Label)
 }
 
-func ColorPicker(c C, state *ColorPickerState, Color *Color, Label string, opts ...Option) Box {
+func ColorPicker(state *ColorPickerState, Color *Color, Label string, opts ...Option) Box {
 	useColor()
-	return base.ColorPicker(c, state, Color, Label, opts...)
+	return base.ColorPicker(state, Color, Label, opts...)
 }
 
-func Slider(c C, state *SliderState) Box { useSlider(); return base.Slider(c, state) }
+func Slider(state *SliderState) Box { useSlider(); return base.Slider(state) }
 
-func SliderBase(c C, state *SliderState) Box { useSlider(); return base.SliderBase(c, state) }
+func SliderBase(state *SliderState) Box { useSlider(); return base.SliderBase(state) }
 
 // NewRangeSliderState returns a range slider holding low and high.
 func NewRangeSliderState(low, high float32) *RangeSliderState {
@@ -258,7 +265,7 @@ func NewRangeSliderState(low, high float32) *RangeSliderState {
 // RangeSlider is a two-thumb slider over one track: Low and High are the
 // values, Min, Max and Step the range. It is a Control, so its thumbs take the
 // focus and the keyboard.
-func RangeSlider(c C, state *RangeSliderState) Box {
+func RangeSlider(state *RangeSliderState) Box {
 	if state == nil {
 		panic("ui: RangeSlider needs its RangeSliderState")
 	}
@@ -269,34 +276,34 @@ func RangeSlider(c C, state *RangeSliderState) Box {
 	if state.Paint == nil {
 		state.Paint = func(d *base.DrawContext) { paintRangeSlider(d, state) }
 	}
-	return Control(c, "Range", &state.Handlers).
-		Height(c.Theme().Metrics.ControlHeight).
+	return Control("Range", &state.Handlers).
+		Height(base.PageTheme().Metrics.ControlHeight).
 		Draw(state.DrawFunc())
 }
 
-func Splitter(c C, state *SplitterState) Box { useSplitter(); return base.Splitter(c, state) }
+func Splitter(state *SplitterState) Box { useSplitter(); return base.Splitter(state) }
 
-func SplitButton(c C, spec SplitButtonSpec) Box { useSplitButton(); return base.SplitButton(c, spec) }
+func SplitButton(spec SplitButtonSpec) Box { useSplitButton(); return base.SplitButton(spec) }
 
-func Pagination(c C, Items []PaginationItem) Box { usePagination(); return base.Pagination(c, Items) }
+func Pagination(Items []PaginationItem) Box { usePagination(); return base.Pagination(Items) }
 
 // Fields and text entry.
 
-func TextField[T TextValue](c C, Value T, Label, placeholder string, opts ...Option) Box {
+func TextField[T TextValue](Value T, Label, placeholder string, opts ...Option) Box {
 	useField()
 	useEditMenu()
-	return base.TextField(c, Value, Label, placeholder, opts...)
+	return base.TextField(Value, Label, placeholder, opts...)
 }
 
-func TextFieldBase[T TextValue](c C, Value T, Label, placeholder string, opts ...Option) Box {
+func TextFieldBase[T TextValue](Value T, Label, placeholder string, opts ...Option) Box {
 	useField()
-	return base.TextFieldBase(c, Value, Label, placeholder, opts...)
+	return base.TextFieldBase(Value, Label, placeholder, opts...)
 }
 
-func TextArea[T TextValue](c C, Value T, Label, placeholder string, opts ...Option) Box {
+func TextArea[T TextValue](Value T, Label, placeholder string, opts ...Option) Box {
 	useField()
 	useEditMenu()
-	return base.TextArea(c, Value, Label, placeholder, opts...)
+	return base.TextArea(Value, Label, placeholder, opts...)
 }
 
 func Fields(fields ...*Field) func(window.TextInputContext) *window.TextInput {
@@ -308,7 +315,7 @@ func FocusBind[T comparable](Box Box, field *T, Value T) Box {
 	return base.FocusBind(Box, field, Value)
 }
 
-func FocusedValue[T comparable](c C, field *T) T { return base.FocusedValue(c, field) }
+func FocusedValue[T comparable](field *T) T { return base.FocusedValue(field) }
 
 func BindIconHover(state *base.IconHoverState, ID gfx.ID) IconHover {
 	return base.BindIconHover(state, ID)
@@ -316,74 +323,92 @@ func BindIconHover(state *base.IconHoverState, ID gfx.ID) IconHover {
 
 // Dialogs, menus and other overlays.
 
-func Dialog(c C, spec DialogSpec) Box { useDialog(); return base.Dialog(c, spec) }
+func Dialog(spec DialogSpec) Box { useDialog(); return base.Dialog(spec) }
 
-func AlertDialog(c C, open *bool, spec AlertDialogSpec) bool {
+func AlertDialog(open *bool, spec AlertDialogSpec) bool {
 	useAlert()
-	return base.AlertDialog(c, open, spec)
+	return base.AlertDialog(open, spec)
 }
 
-func Drawer(c C, open *bool, title string, spec DrawerSpec, body, footer func()) bool {
+func Drawer(open *bool, title string, spec DrawerSpec, body, footer func()) bool {
 	useDrawer()
-	return base.Drawer(c, open, title, spec, body, footer)
+	return base.Drawer(open, title, spec, body, footer)
 }
 
-func Modal(c C, open *bool, title string, spec ModalSpec, body, footer func()) bool {
+func Modal(open *bool, title string, spec ModalSpec, body, footer func()) bool {
 	useDialog()
-	return base.Modal(c, open, title, spec, body, footer)
+	return base.Modal(open, title, spec, body, footer)
 }
 
-func Popover(c C, Anchor Box, open *bool, spec PopoverSpec, body func()) bool {
+func Popover(Anchor Box, open *bool, spec PopoverSpec, body func()) bool {
 	usePopover()
-	return base.Popover(c, Anchor, open, spec, body)
+	return base.Popover(Anchor, open, spec, body)
 }
 
-func Menu(c C, Anchor Box, open *bool, body func(*MenuItems)) {
+func Menu(Anchor Box, open *bool, body func(*MenuItems)) {
 	useMenu()
-	base.Menu(c, Anchor, open, body)
+	base.Menu(Anchor, open, body)
 }
 
-func MenuAt(c C, open *bool, anchor Rect, body func(*MenuItems)) {
+func MenuAt(open *bool, anchor Rect, body func(*MenuItems)) {
 	useMenu()
-	base.MenuAt(c, open, anchor, body)
+	base.MenuAt(open, anchor, body)
 }
 
-func ContextMenu(c C, target Box, body func(*MenuItems)) {
+func ContextMenu(target Box, body func(*MenuItems)) {
 	useMenu()
-	base.ContextMenu(c, target, body)
+	base.ContextMenu(target, body)
 }
 
-func ContextMenuAt(c C, target Box, open *bool, at gfx.Point, body func(*MenuItems)) {
+func ContextMenuAt(target Box, open *bool, at gfx.Point, body func(*MenuItems)) {
 	useMenu()
-	base.ContextMenuAt(c, target, open, at, body)
+	base.ContextMenuAt(target, open, at, body)
 }
 
-func Overlay(c C, spec OverlaySpec) Box { return base.Overlay(c, spec) }
+func Overlay(spec OverlaySpec) Box { return base.Overlay(spec) }
 
-func PopupLayer(c C, layer uint16) { base.PopupLayer(c, layer) }
+func PopupLayer(layer uint16) { base.PopupLayer(layer) }
 
 // Lists, tables, trees and effects.
 
-func List(c C, state *ListState, n int, row func(ListRow)) Box {
+func List(state *ListState, n int, row func(ListRow)) Box {
 	useScroll()
-	return base.List(c, state, n, row)
+	return base.List(state, n, row)
 }
 
-func Table(c C, state *TableState, spec TableSpec) Box {
+func Table(state *TableState, spec TableSpec) Box {
 	useTable()
-	return base.Table(c, state, spec)
+	return base.Table(state, spec)
 }
 
-func Tree(c C, state *TreeState, n int, Label func(i int) string, Content func(i int)) Box {
+func Tree(state *TreeState, n int, Label func(i int) string, Content func(i int)) Box {
 	useTree()
-	return base.Tree(c, state, n, Label, Content)
+	return base.Tree(state, n, Label, Content)
 }
 
-func Memo[T comparable](c C, Value T, fn func()) Box { return base.Memo(c, Value, fn) }
+// Memo declares a part that is declared again only when a tracked value (Var,
+// Derived) it read changes. Name it with Key or KeyInt before it, or let it be
+// named by its place. A list's rows are Each's: a loop of Memos still runs the
+// loop and keeps an element for every row, where Each in a scroll area lays out
+// only the rows that changed and those near the view.
+func Memo(fn func()) Box { return base.Memo(fn) }
+
+// MemoOn is Memo for a part that also reads plain values: value is compared
+// with == to the last paint's.
+func MemoOn[V comparable](value V, fn func()) Box { return base.MemoOn(value, fn) }
 
 func MemoCheck(on bool) { base.MemoCheck(on) }
 
-func State[T any](c C, Name string) *T { return base.State[T](c, Name) }
+// Derived declares a value computed from tracked values, with an equality gate:
+// the scopes that read it are declared again only when its result changes.
+func Derived[T comparable](fn func() T) *Computed[T] { return base.Derived(fn) }
+
+// Each gives every item of a list a scope of its own, named by its key.
+func Each[T comparable, K comparable](items []T, key func(T) K, row func(T)) {
+	base.Each(items, key, row)
+}
+
+func State[T any](Name string) *T { return base.State[T](Name) }
 
 func NewEffect[T any, K comparable](run func(context.Context) (T, error)) *EffectState[T, K] {
 	return base.NewEffect[T, K](run)
@@ -393,8 +418,8 @@ func NewEffectKeyed[T any, K comparable](run func(context.Context, K) (T, error)
 	return base.NewEffectKeyed[T, K](run)
 }
 
-func Effect[T any, K comparable](c C, state *EffectState[T, K], key K) {
-	base.Effect(c, state, key)
+func Effect[T any, K comparable](state *EffectState[T, K], key K) {
+	base.Effect(state, key)
 }
 
 // LayoutScrollArea computes a scroll area's bars without painting them: the
@@ -422,7 +447,7 @@ func NavigateTree(items []TreeNavigationItem, current int, key gfx.Key, pageRows
 
 // Identity and input.
 
-func ID(c C) gfx.ID { return base.ID(c) }
+func ID() gfx.ID { return base.ID() }
 
 // WithID names a control with an identity the application holds; see base.WithID.
 func WithID(id gfx.ID) Option { return base.WithID(id) }
@@ -438,16 +463,9 @@ func ShowCount() Option { return base.ShowCount() }
 
 func NewPage(config PageConfig) *Page {
 	useTooltip()
-	onRetry := config.OnRetry
-	config.OnRetry = func() {
-		app.TraceFrameRetry()
-		if onRetry != nil {
-			onRetry()
-		}
-	}
 	return base.NewPage(config)
 }
 
-func Shortcut(c C, modifiers gfx.Modifiers, key string) bool {
-	return base.Shortcut(c, modifiers, key)
+func Shortcut(modifiers gfx.Modifiers, key string) bool {
+	return base.Shortcut(modifiers, key)
 }

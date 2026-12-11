@@ -9,11 +9,21 @@ import (
 // the tab list's layout axis wrap through enabled non-zero options; Home and
 // End choose the first and last. Horizontal Left and Right reverse in RTL.
 func TabsKeyDown(current gfx.ID, options []TabOption, orientation TabsOrientation, direction WritingDirection, key gfx.Key) (gfx.ID, bool) {
-	step := 0
+	step, edge, handled := rovingKeyStep(orientation, direction, key)
+	if !handled {
+		return current, false
+	}
+	if edge {
+		return firstEnabledTab(current, options, step), true
+	}
+	return nextEnabledTab(current, options, step), true
+}
+
+func rovingKeyStep(orientation TabsOrientation, direction WritingDirection, key gfx.Key) (step int, edge, handled bool) {
 	switch key {
 	case gfx.KeyLeft:
 		if orientation != TabsHorizontal {
-			return current, false
+			return 0, false, false
 		}
 		step = -1
 		if direction.IsRTL() {
@@ -21,7 +31,7 @@ func TabsKeyDown(current gfx.ID, options []TabOption, orientation TabsOrientatio
 		}
 	case gfx.KeyRight:
 		if orientation != TabsHorizontal {
-			return current, false
+			return 0, false, false
 		}
 		step = 1
 		if direction.IsRTL() {
@@ -29,22 +39,22 @@ func TabsKeyDown(current gfx.ID, options []TabOption, orientation TabsOrientatio
 		}
 	case gfx.KeyUp:
 		if orientation != TabsVertical {
-			return current, false
+			return 0, false, false
 		}
 		step = -1
 	case gfx.KeyDown:
 		if orientation != TabsVertical {
-			return current, false
+			return 0, false, false
 		}
 		step = 1
 	case gfx.KeyHome:
-		return firstEnabledTab(current, options, 1), true
+		return 1, true, true
 	case gfx.KeyEnd:
-		return firstEnabledTab(current, options, -1), true
+		return -1, true, true
 	default:
-		return current, false
+		return 0, false, false
 	}
-	return nextEnabledTab(current, options, step), true
+	return step, false, true
 }
 
 func firstEnabledTab(current gfx.ID, options []TabOption, step int) gfx.ID {
@@ -126,24 +136,16 @@ func ClampOverlay(point gfx.Point, size gfx.Size, viewport gfx.Rect, margin floa
 // choose the first and last enabled options. Vertical arrows are not owned by
 // a horizontal segmented control.
 func SegmentedControlKeyDown(current gfx.ID, options []style.SegmentOption, direction WritingDirection, key gfx.Key) (gfx.ID, bool) {
-	step := 0
-	switch key {
-	case gfx.KeyLeft:
-		step = -1
-		if direction.IsRTL() {
-			step = 1
-		}
-	case gfx.KeyRight:
-		step = 1
-		if direction.IsRTL() {
-			step = -1
-		}
-	case gfx.KeyHome:
-		return firstEnabledSegment(current, options, 1), true
-	case gfx.KeyEnd:
-		return firstEnabledSegment(current, options, -1), true
-	default:
+	return rovingKeyDown(current, options, TabsHorizontal, direction, key)
+}
+
+func rovingKeyDown(current gfx.ID, options []style.SegmentOption, orientation TabsOrientation, direction WritingDirection, key gfx.Key) (gfx.ID, bool) {
+	step, edge, handled := rovingKeyStep(orientation, direction, key)
+	if !handled {
 		return current, false
+	}
+	if edge {
+		return firstEnabledSegment(current, options, step), true
 	}
 	return nextEnabledSegment(current, options, step), true
 }

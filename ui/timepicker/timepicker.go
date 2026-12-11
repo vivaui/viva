@@ -5,7 +5,7 @@
 //
 //	m.start = timepicker.New().Placeholder("Pick a time").MinuteStep(5)
 //	// in the page:
-//	m.start.View(c, "Start", &m.startAt).Width(160)
+//	m.start.View("Start", &m.startAt).Width(160)
 //	if m.start.Changed() {
 //		// the user chose a time; m.startAt holds it
 //	}
@@ -84,6 +84,11 @@ type TimePicker struct {
 
 	shown     Value
 	shownText string
+
+	// The panel's function, which the Popover keeps for a later paint: made
+	// when the label changes, not on every paint.
+	panelLabel string
+	panelFn    func()
 }
 
 // New returns a time field of hours and minutes in steps of one.
@@ -291,10 +296,9 @@ func (t *TimePicker) key(event gfx.KeyEvent) gfx.EventResult {
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: t.handlers.Parts().At(t.focusIndex()), FocusVisible: true}
 }
 
-// View declares the field at c, showing and editing *value. label names it for
-// assistive technology. The button is one control high; give it a Width. Declare
-// the view on its own, not inside a Memo.
-func (t *TimePicker) View(c ui.C, label string, value *Value) ui.Box {
+// View declares the field, showing and editing *value. label names it for
+// assistive technology. The button is one control high; give it a Width.
+func (t *TimePicker) View(label string, value *Value) ui.Box {
 	if t == nil {
 		panic("timepicker: View needs its TimePicker")
 	}
@@ -308,7 +312,7 @@ func (t *TimePicker) View(c ui.C, label string, value *Value) ui.Box {
 		t.shown = *value
 		t.shownText = t.text(*value)
 	}
-	trigger := ui.Button(c, t.shownText).Outline().Icon(clockIcon)
+	trigger := ui.Button(t.shownText).Outline().Icon(clockIcon)
 	if !value.Valid {
 		trigger.Muted()
 	}
@@ -322,9 +326,13 @@ func (t *TimePicker) View(c ui.C, label string, value *Value) ui.Box {
 		}
 	}
 	width := float32(t.columns()*columnWidth + 2*padding)
-	ui.Popover(c, trigger, &t.open, ui.PopoverSpec{Align: ui.Start, Padding: padding, Width: width}, func() {
-		ui.Control(c, label, &t.handlers).Size(float32(t.columns()*columnWidth), visibleRows*rowHeight).Shrink(0).Draw(t.drawFn)
-	})
+	if t.panelFn == nil || t.panelLabel != label {
+		t.panelLabel = label
+		t.panelFn = func() {
+			ui.Control(label, &t.handlers).Size(float32(t.columns()*columnWidth), visibleRows*rowHeight).Shrink(0).Draw(t.drawFn)
+		}
+	}
+	ui.Popover(trigger, &t.open, ui.PopoverSpec{Align: ui.Start, Padding: padding, Width: width}, t.panelFn)
 	return trigger
 }
 

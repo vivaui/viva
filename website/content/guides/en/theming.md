@@ -19,6 +19,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 type model struct {
@@ -39,20 +40,20 @@ func (m *model) applyTheme() {
 	m.theme = theme
 }
 
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(24).Gap(12).Items(ui.Start).Children(func() {
-		if ui.Button(c, "Toggle theme").Clicked() {
+func (m *model) page() {
+	ui.Column().Fill().Pad(24).Gap(12).Items(ui.Start).Children(func() {
+		if ui.Button("Toggle theme").Clicked() {
 			m.dark = !m.dark
 			m.applyTheme()
 		}
-		ui.Text(c, "Hello")
+		ui.Text("Hello")
 	})
 }
 
 func newConfig(m *model) app.Config {
 	m.applyTheme()
 	page := ui.NewPage(ui.PageConfig{View: m.page, Theme: &m.theme})
-	return ui.Configure(page, app.Config{Title: "Theme", Width: 480, Height: 240})
+	return desktop.Configure(page, app.Config{Title: "Theme", Width: 480, Height: 240})
 }
 
 func main() {
@@ -96,8 +97,8 @@ components.PaintInput(canvas, theme.WithRadius(gfx.RadiusFull).WithFontSize(16),
 In a page the same two overrides are `Radius` and `FontSize` on the control's element. The control is measured and painted with them and its neighbours are not affected:
 
 ```go
-ui.TextField(c, &m.search, "Search", "").Radius(gfx.RadiusFull).FontSize(16).Height(40)
-ui.Select(c, &m.size, sizes, nil).FontSize(15)
+ui.TextField(&m.search, "Search", "").Radius(gfx.RadiusFull).FontSize(16).Height(40)
+ui.Select(&m.size, sizes, nil).FontSize(15)
 ```
 
 `Height` still decides how tall a field is; the font size does not resize it.

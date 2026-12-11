@@ -12,7 +12,7 @@
 //     that application, so it imports base directly for the state and the
 //     measurements it reads.
 //
-// base is not the application authoring model: a page is declared with ui.C.
+// base is not the application authoring model: a page is declared with package ui.
 // The exported accessors whose documentation calls them "bridges" exist only for
 // the painters above; they are not part of the developer-facing API.
 package base

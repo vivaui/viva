@@ -12,14 +12,14 @@ var testIcon = gfx.Icon{ViewBox: 24, Stroke: 2, Cap: gfx.CapRound, Join: gfx.Joi
 	gfx.MoveTo(4, 12), gfx.LineTo(20, 12),
 }}
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 360, Height: 240}, view)
 	canvas.EndFrame()
 }
 
-func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
+func open(t testing.TB, view func()) (*ui.Page, *gfx.Canvas) {
 	t.Helper()
 	canvas := new(gfx.Canvas)
 	canvas.SetReduceMotion(true)
@@ -51,9 +51,9 @@ func textBounds(canvas *gfx.Canvas, value string) (gfx.Rect, bool) {
 func TestViewPaintsIconAndLabel(t *testing.T) {
 	theme := gfx.LightTheme()
 	badge := marker.New()
-	view := func(c ui.C) {
+	view := func() {
 		badge.Reset().Icon(testIcon).Label("Updated 2 minutes ago")
-		badge.View(c, "Updated 2 minutes ago")
+		badge.View("Updated 2 minutes ago")
 	}
 	_, canvas := open(t, view)
 	if !hasText(canvas, "Updated 2 minutes ago") {
@@ -72,9 +72,9 @@ func TestViewPaintsIconAndLabel(t *testing.T) {
 // The separator variant centers the label between two rules.
 func TestSeparatorPaintsRulesOnBothSides(t *testing.T) {
 	badge := marker.New()
-	view := func(c ui.C) {
+	view := func() {
 		badge.Reset().Separator().Label("October 2026")
-		badge.View(c, "October 2026")
+		badge.View("October 2026")
 	}
 	_, canvas := open(t, view)
 	bounds, ok := textBounds(canvas, "October 2026")
@@ -103,9 +103,9 @@ func TestSeparatorPaintsRulesOnBothSides(t *testing.T) {
 // The border variant paints a rule below the row.
 func TestBorderPaintsARuleBelowTheLabel(t *testing.T) {
 	badge := marker.New()
-	view := func(c ui.C) {
+	view := func() {
 		badge.Reset().Border().Icon(testIcon).Label("Release channel")
-		badge.View(c, "Release channel")
+		badge.View("Release channel")
 	}
 	_, canvas := open(t, view)
 	bounds, ok := textBounds(canvas, "Release channel")
@@ -123,9 +123,9 @@ func TestBorderPaintsARuleBelowTheLabel(t *testing.T) {
 // Progress paints the caller's spinner frame in the icon slot.
 func TestProgressPaintsSpinnerAndLabel(t *testing.T) {
 	badge := marker.New()
-	view := func(c ui.C) {
+	view := func() {
 		badge.Reset().Progress(2).Label("Thinking")
-		badge.View(c, "Thinking")
+		badge.View("Thinking")
 	}
 	_, canvas := open(t, view)
 	if !hasText(canvas, "Thinking") {
@@ -141,15 +141,15 @@ func TestProgressPaintsSpinnerAndLabel(t *testing.T) {
 
 func TestWarmPaintAllocatesNothing(t *testing.T) {
 	var plain, separator, border, progress marker.State
-	view := func(c ui.C) {
+	view := func() {
 		plain.Reset().Icon(testIcon).Label("Default")
-		plain.View(c, "Default")
+		plain.View("Default")
 		separator.Reset().Separator().Label("October 2026")
-		separator.View(c, "October 2026")
+		separator.View("October 2026")
 		border.Reset().Border().Icon(testIcon).Label("Release channel")
-		border.View(c, "Release channel")
+		border.View("Release channel")
 		progress.Reset().Progress(2).Label("Thinking")
-		progress.View(c, "Thinking")
+		progress.View("Thinking")
 	}
 	page, canvas := open(t, view)
 	if allocations := testing.AllocsPerRun(100, func() { draw(page, canvas, view) }); allocations != 0 {
@@ -159,15 +159,15 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 
 func BenchmarkViewPaint(b *testing.B) {
 	var plain, separator, border, progress marker.State
-	view := func(c ui.C) {
+	view := func() {
 		plain.Reset().Icon(testIcon).Label("Default")
-		plain.View(c, "Default")
+		plain.View("Default")
 		separator.Reset().Separator().Label("October 2026")
-		separator.View(c, "October 2026")
+		separator.View("October 2026")
 		border.Reset().Border().Icon(testIcon).Label("Release channel")
-		border.View(c, "Release channel")
+		border.View("Release channel")
 		progress.Reset().Progress(2).Label("Thinking")
-		progress.View(c, "Thinking")
+		progress.View("Thinking")
 	}
 	page, canvas := open(b, view)
 	b.ReportAllocs()

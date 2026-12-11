@@ -14,15 +14,15 @@ var mentionsComponent = Component{
 	},
 	Examples: []Example{
 		{ID: "default", Title: "输入 @ 提及", Description: "在词首输入 @ 与几个字母，列表按包含关系过滤；上下键移动，回车或 Tab 选中，Esc 关闭，点选项不会夺走输入框的键盘。", Snippet: `m.mentions = mentions.New()
-m.mentions.View(c, &m.message, "Message", "Write a message", mentions.Spec{Options: m.people})
+m.mentions.View(&m.message, "Message", "Write a message", mentions.Spec{Options: m.people})
 if option, ok := m.mentions.Chosen(); ok {
     // the field already holds "@Ada "
 }`, PageSnippet: `m.mentions = mentions.New()
-m.mentions.View(c, &m.message, "Message", "Write a message", mentions.Spec{Options: m.people})
+m.mentions.View(&m.message, "Message", "Write a message", mentions.Spec{Options: m.people})
 if option, ok := m.mentions.Chosen(); ok {
     // the field already holds "@Ada "
 }`, PageSnippetZh: `m.mentions = mentions.New()
-m.mentions.View(c, &m.message, "Message", "Write a message", mentions.Spec{Options: m.people})
+m.mentions.View(&m.message, "Message", "Write a message", mentions.Spec{Options: m.people})
 if option, ok := m.mentions.Chosen(); ok {
     // 输入框里已经是 "@Ada "
 }`},
@@ -65,8 +65,8 @@ func (state *State) paintMentions(canvas *gfx.Canvas, theme gfx.Theme, size gfx.
 		demo.bound = true
 		demo.field.Bind(state.editor)
 	}
-	state.drawPage(canvas, theme, size, 420, state.Text("Mentions · 提及", "Mentions"), func(c ui.C) {
-		demo.m.View(c, &demo.field, state.Text("消息", "Message"), state.Text("输入 @ 提及某人", "Type @ to mention someone"), mentions.Spec{
+	state.drawPage(canvas, theme, size, 420, state.Text("Mentions · 提及", "Mentions"), func() {
+		demo.m.View(&demo.field, state.Text("消息", "Message"), state.Text("输入 @ 提及某人", "Type @ to mention someone"), mentions.Spec{
 			Options: demo.options, Empty: state.Text("没有匹配的人", "No one matches"),
 		}).FillWidth()
 	})

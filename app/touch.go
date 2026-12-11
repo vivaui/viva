@@ -12,8 +12,11 @@ import (
 // install it (touch_install.go); where none does, macOS, it stays nil and none of
 // the code is linked: a finger's event there is read as a mouse's.
 var touchRuntime struct {
-	event   func(*painter, platform.PointerEvent) (platform.Frame, error)
-	advance func(*painter) (platform.Frame, bool, error)
+	event func(*painter, platform.PointerEvent) (platform.Frame, error)
+	// advance carries out what a finger's time brings; it reports the frame it
+	// painted, whether it painted it itself (done), and whether it carried a
+	// step out at all (ran).
+	advance func(*painter) (platform.Frame, bool, bool, error)
 }
 
 // installTouch makes the painter read fingers.
@@ -149,18 +152,21 @@ func (painter *painter) carryTouch(step interaction.TouchStep) (platform.Frame, 
 // repaint: a still finger's press, its secondary press, the next step of a
 // fling. It reports a frame when the step repainted itself; a fling's step is
 // painted by the repaint it runs in.
-func (painter *painter) advanceTouch() (platform.Frame, bool, error) {
+func (painter *painter) advanceTouch() (platform.Frame, bool, bool, error) {
 	t := &painter.touch
 	if t.advancing || !t.Active() {
-		return platform.Frame{}, false, nil
+		return platform.Frame{}, false, false, nil
 	}
 	t.advancing = true
 	defer func() { t.advancing = false }()
 	step := t.Advance(painter.canvas.Now())
+	if step == (interaction.TouchStep{}) {
+		return platform.Frame{}, false, false, nil // a finger is down and nothing is due
+	}
 	if step.Cancel || step.Press || step.Secondary {
 		frame, err := painter.carryTouch(step)
-		return frame, true, err
+		return frame, true, true, err
 	}
 	_, err := painter.carryTouch(step)
-	return platform.Frame{}, err != nil, err
+	return platform.Frame{}, err != nil, true, err
 }

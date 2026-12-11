@@ -9,12 +9,12 @@ import (
 )
 
 // followingRows is a log of rows of varying height in a List that follows its end.
-func followingRows(m *logRows) func(ui.C) {
-	return func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			ui.List(c, &m.list, m.n, func(row ui.ListRow) {
+func followingRows(m *logRows) func() {
+	return func() {
+		ui.Column().Fill().Children(func() {
+			ui.List(&m.list, m.n, func(row ui.ListRow) {
 				row.Element.Height(m.height(row.Index)).Children(func() {
-					ui.Text(row.C, "row "+strconv.Itoa(row.Index))
+					ui.Text("row " + strconv.Itoa(row.Index))
 				})
 			}).Label("Rows").Follow(true).Grow(1)
 		})
@@ -46,11 +46,11 @@ type followRowsModel struct {
 	Scroll *ui.ScrollState
 }
 
-func (m *followRowsModel) page(c ui.C) {
-	ui.Column(c).Fill().Children(func() {
-		list := ui.List(c, &m.rows.list, m.rows.n, func(row ui.ListRow) {
+func (m *followRowsModel) page() {
+	ui.Column().Fill().Children(func() {
+		list := ui.List(&m.rows.list, m.rows.n, func(row ui.ListRow) {
 			row.Element.Height(m.rows.height(row.Index)).Children(func() {
-				ui.Text(row.C, "row "+strconv.Itoa(row.Index))
+				ui.Text("row " + strconv.Itoa(row.Index))
 			})
 		}).Label("Rows")
 		m.Scroll = list.ScrollState()

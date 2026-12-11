@@ -12,9 +12,9 @@ import (
 
 func openSelect(t *testing.T, Size *string, disabled []bool, options ...func(ui.Box) ui.Box) *pageDriver {
 	t.Helper()
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			b := ui.Select(c, Size, []string{"S", "M", "L"}, nil).Placeholder("Size").DisabledOptions(disabled)
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			b := ui.Select(Size, []string{"S", "M", "L"}, nil).Placeholder("Size").DisabledOptions(disabled)
 			for _, option := range options {
 				b = option(b)
 			}
@@ -67,7 +67,7 @@ func TestSelectDisabledOptionIsReportedDisabled(t *testing.T) {
 // A Select's Hint reaches assistive technology as the trigger's description.
 func TestSelectHintIsTheTriggersHint(t *testing.T) {
 	size := "M"
-	d := openPage(t, page(func(c ui.C) { ui.Select(c, &size, []string{"S", "M"}, nil).Hint("Medium is the default") }))
+	d := openPage(t, page(func() { ui.Select(&size, []string{"S", "M"}, nil).Hint("Medium is the default") }))
 	for _, h := range d.driver.Snapshot().Hits {
 		if h.Role == gfx.RoleCombobox {
 			if h.Hint != "Medium is the default" {
@@ -83,8 +83,8 @@ func TestSelectHintIsTheTriggersHint(t *testing.T) {
 func TestSelectXSmallIsShorterThanDefault(t *testing.T) {
 	height := func(xsmall bool) float32 {
 		size := ""
-		d := openPage(t, func(c ui.C) {
-			b := ui.Select(c, &size, []string{"S", "M"}, nil).Placeholder("Size")
+		d := openPage(t, func() {
+			b := ui.Select(&size, []string{"S", "M"}, nil).Placeholder("Size")
 			if xsmall {
 				b.XSmall()
 			}
@@ -108,9 +108,9 @@ func TestSelectDisabledOptionsDeclareWithoutAllocating(t *testing.T) {
 	disabled := []bool{false, true, false}
 	choices := []string{"S", "M", "L"}
 	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-	view := func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			ui.Select(c, &size, choices, nil).DisabledOptions(disabled).XSmall()
+	view := func() {
+		ui.Column().Pad(16).Children(func() {
+			ui.Select(&size, choices, nil).DisabledOptions(disabled).XSmall()
 		})
 	}
 	drawPage(page, canvas, view)
@@ -124,7 +124,7 @@ func TestFieldInvalidChangesTheLook(t *testing.T) {
 	look := func(invalid bool) string {
 		var f ui.Field
 		f.Invalid = invalid
-		d := openPage(t, page(func(c ui.C) { ui.TextField(c, &f, "Name", "", ui.WithID(gfx.Item(5))) }))
+		d := openPage(t, page(func() { ui.TextField(&f, "Name", "", ui.WithID(gfx.Item(5))) }))
 		return fmt.Sprint(d.driver.Snapshot().Primitives)
 	}
 	if look(false) == look(true) {
@@ -137,9 +137,9 @@ func TestFieldInvalidChangesTheLook(t *testing.T) {
 func TestFormFieldErrorInvalidAndFor(t *testing.T) {
 	var state ui.FormFieldState
 	state.Error, state.Invalid, state.For = "Not valid.", true, gfx.Item(9)
-	d := openPage(t, page(func(c ui.C) {
-		ui.FormField(c, &state, "Name").FillWidth().Height(90).Children(func() {
-			ui.TextField(c, new(ui.Field), "Name", "", ui.WithID(gfx.Item(9)))
+	d := openPage(t, page(func() {
+		ui.FormField(&state, "Name").FillWidth().Height(90).Children(func() {
+			ui.TextField(new(ui.Field), "Name", "", ui.WithID(gfx.Item(9)))
 		})
 	}))
 	snap := d.driver.Snapshot()
@@ -163,7 +163,7 @@ func TestFieldDisabledIsDimmedAndInert(t *testing.T) {
 	look := func(disabled bool) (string, gfx.Hit) {
 		var f ui.Field
 		f.Disabled = disabled
-		d := openPage(t, page(func(c ui.C) { ui.TextField(c, &f, "Name", "", ui.WithID(gfx.Item(5))) }))
+		d := openPage(t, page(func() { ui.TextField(&f, "Name", "", ui.WithID(gfx.Item(5))) }))
 		snap := d.driver.Snapshot()
 		for _, h := range snap.Hits {
 			if h.Role == gfx.RoleTextField {
@@ -190,9 +190,9 @@ var darkSaveRecipe = func(Palette gfx.Theme, Variant components.ButtonVariant, s
 
 // A Button given its own recipe is painted with it; the others on the page keep the theme's.
 func TestButtonRecipeDressesOnlyThatButton(t *testing.T) {
-	d := openPage(t, page(func(c ui.C) {
-		ui.Button(c, "Plain")
-		ui.Button(c, "Dark").ButtonRecipe(darkSaveRecipe)
+	d := openPage(t, page(func() {
+		ui.Button("Plain")
+		ui.Button("Dark").ButtonRecipe(darkSaveRecipe)
 	}))
 	fill := func(Label string) gfx.Color {
 		var bounds gfx.Rect
@@ -220,8 +220,8 @@ func TestButtonRecipeDressesOnlyThatButton(t *testing.T) {
 // Declaring a button with its own recipe allocates nothing once the page is warm.
 func TestButtonRecipeDeclaresWithoutAllocating(t *testing.T) {
 	page2, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-	view := func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() { ui.Button(c, "Save").ButtonRecipe(darkSaveRecipe) })
+	view := func() {
+		ui.Column().Pad(16).Children(func() { ui.Button("Save").ButtonRecipe(darkSaveRecipe) })
 	}
 	drawPage(page2, canvas, view)
 	if got := testing.AllocsPerRun(50, func() { drawPage(page2, canvas, view) }); got != 0 {
@@ -235,9 +235,9 @@ func TestFormFieldDescriptionAndFieldHint(t *testing.T) {
 	state.Description = "Locked while connected."
 	var f ui.Field
 	f.Hint = "Locked while connected."
-	d := openPage(t, page(func(c ui.C) {
-		ui.FormField(c, &state, "Port").FillWidth().Height(90).Children(func() {
-			ui.TextField(c, &f, "Port", "", ui.WithID(gfx.Item(9)))
+	d := openPage(t, page(func() {
+		ui.FormField(&state, "Port").FillWidth().Height(90).Children(func() {
+			ui.TextField(&f, "Port", "", ui.WithID(gfx.Item(9)))
 		})
 	}))
 	snap := d.driver.Snapshot()

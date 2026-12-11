@@ -52,8 +52,8 @@ func (m *model) wire(orientation carousel.Orientation) {
 	}
 }
 
-func (m *model) viewPage(c ui.C) {
-	carousel.View(c, "Tour", &m.view).Size(320, 200)
+func (m *model) viewPage() {
+	carousel.View("Tour", &m.view).Size(320, 200)
 }
 
 func (m *model) open(t testing.TB, orientation carousel.Orientation) {
@@ -65,14 +65,14 @@ func (m *model) open(t testing.TB, orientation carousel.Orientation) {
 	draw(m.page, m.canvas, m.viewPage)
 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 400, Height: 300}, view)
 	canvas.EndFrame()
 }
 
-func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(ui.C), id gfx.ID) {
+func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(), id gfx.ID) {
 	canvas.BeginEventPass(id, gfx.ClickInfo{})
 	draw(page, canvas, view)
 	canvas.EndEventPass()

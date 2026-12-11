@@ -19,16 +19,16 @@ type model struct {
 	draws    int
 }
 
-func (m *model) viewPage(c ui.C) {
-	aspectratio.View(c, m.title, &m.box, func() {
+func (m *model) viewPage() {
+	aspectratio.View(m.title, &m.box, func() {
 		m.draws++
-		ui.Column(c).Center().Children(func() {
-			ui.Text(c, m.title)
+		ui.Column().Center().Children(func() {
+			ui.Text(m.title)
 		})
 	}).FillWidth().MaxWidth(m.maxWidth)
 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 400, Height: 300}, view)

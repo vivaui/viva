@@ -25,9 +25,9 @@ func TestPageTextAreaSecure(t *testing.T) {
 		var key ui.Field
 		key.Bind(editor)
 		key.Secure = secure
-		d := openPage(t, func(c ui.C) {
-			ui.Column(c).Pad(16).Children(func() {
-				ui.TextArea(c, &key, "Key", "").Width(240).Height(104)
+		d := openPage(t, func() {
+			ui.Column().Pad(16).Children(func() {
+				ui.TextArea(&key, "Key", "").Width(240).Height(104)
 			})
 		})
 		hit := d.hit("Key")
@@ -81,11 +81,11 @@ func TestEditMenuOfASecretTextArea(t *testing.T) {
 	key.Secure = true
 	password := "hunter2"
 	pasted := "-----BEGIN-----\npasted secret\n"
-	d := openCanvasMenus(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.TextField(c, &password, "Password", "").Secure()
-			ui.TextArea(c, &key, "Key", "").Height(104)
-			ui.TextArea(c, &pasted, "Pasted", "").Height(104).Secure()
+	d := openCanvasMenus(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.TextField(&password, "Password", "").Secure()
+			ui.TextArea(&key, "Key", "").Height(104)
+			ui.TextArea(&pasted, "Pasted", "").Height(104).Secure()
 		})
 	})
 	for _, label := range []string{"Password", "Key", "Pasted"} {
@@ -125,8 +125,8 @@ func TestPageTextAreaSecureSteadyPaintAllocatesNothing(t *testing.T) {
 	editor := text.NewEditor(strings.Repeat("bG9uZyBsaW5lIG9mIGEgc2VjcmV0IHRoYXQgd3JhcHMgaW4gdGhlIGJveA\n", 70))
 	editor.MoveTo(editor.RuneCount(), false)
 	key.Bind(editor)
-	view := func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() { ui.TextArea(c, &key, "Key", "").Width(440).Height(150) })
+	view := func() {
+		ui.Column().Pad(16).Children(func() { ui.TextArea(&key, "Key", "").Width(440).Height(150) })
 	}
 	page := ui.NewPage(ui.PageConfig{View: view})
 	canvas := benchCanvas()
@@ -152,8 +152,8 @@ func BenchmarkTextAreaSecure(b *testing.B) {
 			editor.MoveTo(editor.RuneCount(), false)
 			key.Bind(editor)
 			page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-			view := func(c ui.C) {
-				ui.Column(c).Pad(16).Children(func() { ui.TextArea(c, &key, "Key", "").Width(440).Height(150) })
+			view := func() {
+				ui.Column().Pad(16).Children(func() { ui.TextArea(&key, "Key", "").Width(440).Height(150) })
 			}
 			b.ReportAllocs()
 			for b.Loop() {

@@ -11,21 +11,21 @@ var tourComponent = Component{
 	Source: "ui/tour/tour.go", paint: (*State).paintTour,
 	Examples: []Example{
 		{ID: "default", Title: "逐步引导", Description: "页面在声明控件时用 Target 说明每一步指向哪个控件，最后声明 View；Finish 才算完成，Skip、Esc 与点击外部只是离开。", Snippet: `m.tour = tour.New()
-save := ui.Button(c, "Save")
+save := ui.Button("Save")
 m.tour.Target(0, save)
-m.tour.View(c, tour.Spec{Steps: m.steps})
+m.tour.View(tour.Spec{Steps: m.steps})
 if m.tour.Finished() {
     // remember that the tour was seen
 }`, PageSnippet: `m.tour = tour.New()
-save := ui.Button(c, "Save")
+save := ui.Button("Save")
 m.tour.Target(0, save)
-m.tour.View(c, tour.Spec{Steps: m.steps})
+m.tour.View(tour.Spec{Steps: m.steps})
 if m.tour.Finished() {
     // remember that the tour was seen
 }`, PageSnippetZh: `m.tour = tour.New()
-save := ui.Button(c, "Save")
+save := ui.Button("Save")
 m.tour.Target(0, save)
-m.tour.View(c, tour.Spec{Steps: m.steps})
+m.tour.View(tour.Spec{Steps: m.steps})
 if m.tour.Finished() {
     // 记住用户已经看过引导
 }`},
@@ -54,18 +54,18 @@ func tourDemoFor(state *State) *tourDemo {
 
 func (state *State) paintTour(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	demo := tourDemoFor(state)
-	state.drawPage(canvas, theme, size, 520, state.Text("Tour · 引导", "Tour"), func(c ui.C) {
-		ui.Row(c).Gap(12).Children(func() {
-			start := ui.Button(c, state.Text("开始引导", "Start tour")).Outline()
+	state.drawPage(canvas, theme, size, 520, state.Text("Tour · 引导", "Tour"), func() {
+		ui.Row().Gap(12).Children(func() {
+			start := ui.Button(state.Text("开始引导", "Start tour")).Outline()
 			if start.Clicked() {
 				demo.t.Start()
 			}
-			save := ui.Button(c, state.Text("保存", "Save"))
+			save := ui.Button(state.Text("保存", "Save"))
 			demo.t.Target(0, save)
-			sync := ui.Button(c, state.Text("同步", "Sync")).Secondary()
+			sync := ui.Button(state.Text("同步", "Sync")).Secondary()
 			demo.t.Target(1, sync)
 		})
-		demo.t.View(c, tour.Spec{Steps: demo.steps, Labels: [4]string{
+		demo.t.View(tour.Spec{Steps: demo.steps, Labels: [4]string{
 			state.Text("上一步", "Previous"), state.Text("下一步", "Next"), state.Text("完成", "Finish"), state.Text("跳过", "Skip"),
 		}})
 	})

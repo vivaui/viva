@@ -4,7 +4,6 @@ import (
 	"slices"
 
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/upload"
 )
 
@@ -13,7 +12,7 @@ var uploadComponent = Component{
 	Source: "ui/upload/upload.go", paint: (*State).paintUpload,
 	Examples: []Example{
 		{ID: "default", Title: "拖入或选择文件", Description: "控件只管选择与展示；传输由页面负责，页面通过 Status、Progress 告诉控件每个文件传到哪了。", Snippet: `m.upload = upload.New()
-m.upload.View(c, "Attachments", upload.Spec{
+m.upload.View("Attachments", upload.Spec{
     Items: m.files, Multiple: true, Accept: []string{".png", ".jpg"},
 }).FillWidth()
 for _, file := range m.upload.Added() {
@@ -22,7 +21,7 @@ for _, file := range m.upload.Added() {
 if i, ok := m.upload.Removed(); ok {
     m.files = slices.Delete(m.files, i, i+1)
 }`, PageSnippet: `m.upload = upload.New()
-m.upload.View(c, "Attachments", upload.Spec{
+m.upload.View("Attachments", upload.Spec{
     Items: m.files, Multiple: true, Accept: []string{".png", ".jpg"},
 }).FillWidth()
 for _, file := range m.upload.Added() {
@@ -31,7 +30,7 @@ for _, file := range m.upload.Added() {
 if i, ok := m.upload.Removed(); ok {
     m.files = slices.Delete(m.files, i, i+1)
 }`, PageSnippetZh: `m.upload = upload.New()
-m.upload.View(c, "Attachments", upload.Spec{
+m.upload.View("Attachments", upload.Spec{
     Items: m.files, Multiple: true, Accept: []string{".png", ".jpg"},
 }).FillWidth()
 for _, file := range m.upload.Added() {
@@ -67,8 +66,8 @@ func uploadDemoFor(state *State) *uploadDemo {
 
 func (state *State) paintUpload(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	demo := uploadDemoFor(state)
-	state.drawPage(canvas, theme, size, 520, state.Text("Upload · 文件上传", "Upload"), func(c ui.C) {
-		demo.up.View(c, state.Text("附件", "Attachments"), upload.Spec{
+	state.drawPage(canvas, theme, size, 520, state.Text("Upload · 文件上传", "Upload"), func() {
+		demo.up.View(state.Text("附件", "Attachments"), upload.Spec{
 			Items: demo.items, Multiple: true, Accept: uploadAccept,
 			Title: state.Text("把文件拖到这里", "Drag files here"), Choose: state.Text("选择文件", "Choose files"),
 			Hint:        state.Text("PNG、JPG、MD、MOV 或 GZ", "PNG, JPG, MD, MOV or GZ"),

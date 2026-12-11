@@ -11,9 +11,9 @@ import (
 // as Tab does.
 func selectPage(t *testing.T, Size *string) *pageDriver {
 	t.Helper()
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			ui.Select(c, Size, []string{"S", "M", "L"}, nil).Placeholder("Size")
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			ui.Select(Size, []string{"S", "M", "L"}, nil).Placeholder("Size")
 		})
 	})
 	d.key(gfx.KeyTab)
@@ -84,11 +84,11 @@ func TestSelectEscapeClosesTheListFromTheKeyboard(t *testing.T) {
 func TestSelectWithIDNamesTheTrigger(t *testing.T) {
 	size := ""
 	var trigger gfx.ID
-	d := openPage(t, func(c ui.C) {
+	d := openPage(t, func() {
 		if trigger.IsZero() {
-			trigger = ui.ID(c)
+			trigger = ui.ID()
 		}
-		ui.Select(c, &size, []string{"S", "M"}, nil, ui.WithID(trigger)).Label("Size")
+		ui.Select(&size, []string{"S", "M"}, nil, ui.WithID(trigger)).Label("Size")
 	})
 	if hit := d.hit("Size"); hit.ID != trigger {
 		t.Fatalf("the trigger's hit is %v, want %v", hit.ID, trigger)

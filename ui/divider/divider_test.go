@@ -10,14 +10,14 @@ import (
 
 func measure(value string, size, weight float32) float32 { return float32(len(value)) * size * 0.55 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.BeginFrame()
 	canvas.Reset()
 	page.Draw(canvas, gfx.Rect{Width: 400, Height: 100}, view)
 	canvas.EndFrame()
 }
 
-func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
+func open(t testing.TB, view func()) (*ui.Page, *gfx.Canvas) {
 	t.Helper()
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
@@ -32,8 +32,8 @@ func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
 // sides of it in the middle and a short run of line before it at an end.
 func TestLabelAlignment(t *testing.T) {
 	at := func(align divider.Align) float32 {
-		view := func(c ui.C) {
-			ui.Column(c).Pad(0).Children(func() { divider.View(c, "or", divider.Spec{Align: align}) })
+		view := func() {
+			ui.Column().Pad(0).Children(func() { divider.View("or", divider.Spec{Align: align}) })
 		}
 		_, canvas := open(t, view)
 		for _, text := range canvas.Texts() {
@@ -54,7 +54,7 @@ func TestLabelAlignment(t *testing.T) {
 }
 
 func TestWarmPaintAllocatesNothing(t *testing.T) {
-	view := func(c ui.C) { divider.View(c, "or", divider.Spec{Align: divider.Start}) }
+	view := func() { divider.View("or", divider.Spec{Align: divider.Start}) }
 	page, canvas := open(t, view)
 	if allocations := testing.AllocsPerRun(100, func() { draw(page, canvas, view) }); allocations != 0 {
 		t.Fatalf("warm paint allocated %v times, want 0", allocations)

@@ -16,22 +16,22 @@ area := components.BeginScrollArea(canvas, theme, viewport, contentSize).
 geometry := area.BeginContent()
 canvas.Label("Window created", geometry.Content,
     gfx.TextStyle{Size: theme.Metrics.FontSizeM, Color: theme.Foreground})
-area.EndContent()`, PageSnippet: `ui.Scroll(c).Height(220).Scrollbars().Label("Scrollable activity").Children(func() {
+area.EndContent()`, PageSnippet: `ui.Scroll().Height(220).Scrollbars().Label("Scrollable activity").Children(func() {
     for _, label := range [...]string{
         "Window created", "Scene retained", "Layout cache hit", "Text shaped",
         "Input routed", "Frame submitted", "GPU idle", "Resources released",
     } {
-        ui.Row(c).Height(50).PadX(12).Items(ui.Center).Children(func() {
-            ui.Text(c, label)
+        ui.Row().Height(50).PadX(12).Items(ui.Center).Children(func() {
+            ui.Text(label)
         })
     }
-})`, PageSnippetZh: `ui.Scroll(c).Height(220).Scrollbars().Label("Scrollable activity").Children(func() {
+})`, PageSnippetZh: `ui.Scroll().Height(220).Scrollbars().Label("Scrollable activity").Children(func() {
     for _, label := range [...]string{
         "Window created", "Scene retained", "Layout cache hit", "Text shaped",
         "Input routed", "Frame submitted", "GPU idle", "Resources released",
     } {
-        ui.Row(c).Height(50).PadX(12).Items(ui.Center).Children(func() {
-            ui.Text(c, label)
+        ui.Row().Height(50).PadX(12).Items(ui.Center).Children(func() {
+            ui.Text(label)
         })
     }
 })`},
@@ -43,22 +43,22 @@ area := components.BeginScrollArea(canvas, theme, viewport, contentSize).
 geometry := area.BeginContent()
 canvas.Label("Window created", geometry.Content,
     gfx.TextStyle{Size: theme.Metrics.FontSizeM, Color: theme.Foreground})
-area.EndContent()`, PageSnippet: `ui.Scroll(c).Height(220).Sideways().Scrollbars().Label("Scrollable activity").Children(func() {
+area.EndContent()`, PageSnippet: `ui.Scroll().Height(220).Sideways().Scrollbars().Label("Scrollable activity").Children(func() {
     for _, label := range [...]string{
         "Window created", "Scene retained", "Layout cache hit", "Text shaped",
         "Input routed", "Frame submitted", "GPU idle", "Resources released",
     } {
-        ui.Row(c).Width(c.Bounds().Width + 180).Height(50).PadX(12).Items(ui.Center).Children(func() {
-            ui.Text(c, label)
+        ui.Row().Width(ui.PageBounds().Width + 180).Height(50).PadX(12).Items(ui.Center).Children(func() {
+            ui.Text(label)
         })
     }
-})`, PageSnippetZh: `ui.Scroll(c).Height(220).Sideways().Scrollbars().Label("Scrollable activity").Children(func() {
+})`, PageSnippetZh: `ui.Scroll().Height(220).Sideways().Scrollbars().Label("Scrollable activity").Children(func() {
     for _, label := range [...]string{
         "Window created", "Scene retained", "Layout cache hit", "Text shaped",
         "Input routed", "Frame submitted", "GPU idle", "Resources released",
     } {
-        ui.Row(c).Width(c.Bounds().Width + 180).Height(50).PadX(12).Items(ui.Center).Children(func() {
-            ui.Text(c, label)
+        ui.Row().Width(ui.PageBounds().Width + 180).Height(50).PadX(12).Items(ui.Center).Children(func() {
+            ui.Text(label)
         })
     }
 })`},
@@ -98,8 +98,8 @@ func (state *State) paintScrollArea(canvas *gfx.Canvas, theme gfx.Theme, size gf
 	}
 	demo := scrollAreaDemoFor(state)
 	var area ui.Box
-	state.drawPage(canvas, theme, size, 560, "Recent activity", func(c ui.C) {
-		scroll := ui.Scroll(c).Height(220).Scrollbars().Hit(scrollAreaViewport, "Scrollable activity").ScrollbarIDs(scrollAreaVertical, scrollAreaHorizontal)
+	state.drawPage(canvas, theme, size, 560, "Recent activity", func() {
+		scroll := ui.Scroll().Height(220).Scrollbars().Hit(scrollAreaViewport, "Scrollable activity").ScrollbarIDs(scrollAreaVertical, scrollAreaHorizontal)
 		if both {
 			scroll = scroll.Sideways()
 		}
@@ -107,12 +107,12 @@ func (state *State) paintScrollArea(canvas *gfx.Canvas, theme gfx.Theme, size gf
 		demo.scroller = scroll.ScrollState()
 		scroll.Children(func() {
 			for _, label := range labels {
-				row := ui.Row(c).Height(50).PadX(12).Items(ui.Center)
+				row := ui.Row().Height(50).PadX(12).Items(ui.Center)
 				if both {
-					row = row.Width(c.Bounds().Width + 180)
+					row = row.Width(ui.PageBounds().Width + 180)
 				}
 				row.Children(func() {
-					ui.Text(c, label)
+					ui.Text(label)
 				})
 			}
 		})

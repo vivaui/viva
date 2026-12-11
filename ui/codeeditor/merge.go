@@ -35,15 +35,16 @@ type Merge struct {
 	wired    bool
 }
 
-// MergeView declares the merge at c. Give it a size; it is a ui.Control with a
+// MergeView declares the merge. Give it a size; it is a ui.Control with a
 // text-field role, painted through the component. The wrapper sets the editor
-// snapshot's ID and Label, and its scrollbar IDs when the snapshot enables them.
-func MergeView(c ui.C, label string, merge *Merge) ui.Box {
+// snapshot's ID and Label, and its scrollbar IDs when the snapshot enables
+// them.
+func MergeView(label string, merge *Merge) ui.Box {
 	if merge == nil {
 		panic("codeeditor: MergeView needs its Merge")
 	}
 	merge.prepare()
-	return ui.Control(c, label, &merge.handlers).Draw(merge.drawFn)
+	return ui.Control(label, &merge.handlers).Draw(merge.drawFn)
 }
 
 // Parts is the scope of this control's own hit regions, for caller-owned actions.

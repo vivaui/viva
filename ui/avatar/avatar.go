@@ -5,13 +5,13 @@
 //	person := avatar.New()
 //	...
 //	person.Initials("SK").Name("Skyler").Tint(theme.Primary).Diameter(64).Online()
-//	person.View(c, "Skyler").Size(64, 64)
+//	person.View("Skyler").Size(64, 64)
 //
 //	group := avatar.NewGroup()
 //	group.Diameter(40).Overlap(8)
 //	group.Add().Initials("AD").Name("Ada").Tint(theme.Primary).Online()
 //	group.AddCount("+8")
-//	group.View(c, "Collaborators")
+//	group.View("Collaborators")
 //
 // The caller owns the image, initials, size, status and group overlap; the
 // wrapper owns the control's handlers and draw function. It paints through the
@@ -124,17 +124,15 @@ func (a *State) Busy() *State { a.status = StatusBusy; return a }
 // Offline shows the muted status dot.
 func (a *State) Offline() *State { a.status = StatusOffline; return a }
 
-// View declares the avatar at c. label names it for assistive technology. The
-// box is exactly the avatar's diameter square.
-//
-// Declare the view on its own, not inside a Memo.
-func (a *State) View(c ui.C, label string) ui.Box {
+// View declares the avatar. label names it for assistive technology. The box
+// is exactly the avatar's diameter square.
+func (a *State) View(label string) ui.Box {
 	if a == nil {
 		panic("avatar: View needs its State")
 	}
 	a.prepare()
 	side := a.dimension()
-	return ui.Control(c, label, &a.handlers).Size(side, side).Draw(a.drawFn)
+	return ui.Control(label, &a.handlers).Size(side, side).Draw(a.drawFn)
 }
 
 func (a *State) prepare() {
@@ -273,11 +271,9 @@ func (g *Group) AddCount(label string) *Group {
 	return g
 }
 
-// View declares the group at c. label names the row for assistive technology.
-// The box is as wide as the overlapping members and as tall as one member.
-//
-// Declare the view on its own, not inside a Memo.
-func (g *Group) View(c ui.C, label string) ui.Box {
+// View declares the group. label names the row for assistive technology. The
+// box is as wide as the overlapping members and as tall as one member.
+func (g *Group) View(label string) ui.Box {
 	if g == nil {
 		panic("avatar: View needs its Group")
 	}
@@ -287,7 +283,7 @@ func (g *Group) View(c ui.C, label string) ui.Box {
 	if len(g.members) > 0 {
 		width = side + float32(len(g.members)-1)*g.step()
 	}
-	return ui.Control(c, label, &g.handlers).Size(width, side).Draw(g.drawFn)
+	return ui.Control(label, &g.handlers).Size(width, side).Draw(g.drawFn)
 }
 
 func (g *Group) prepare() {

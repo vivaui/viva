@@ -12,13 +12,13 @@ type rovingModel struct {
 	changed   int
 }
 
-func (m *rovingModel) page(c ui.C) {
-	ui.Column(c).Pad(16).Gap(8).Children(func() {
-		if ui.Choice(c, &m.mode, []string{"light", "dark", "auto"}, nil).Changed() {
+func (m *rovingModel) page() {
+	ui.Column().Pad(16).Gap(8).Children(func() {
+		if ui.Choice(&m.mode, []string{"light", "dark", "auto"}, nil).Changed() {
 			m.changed++
 		}
-		ui.Tabs(c, &m.tab, []string{"general", "network", "about"}, nil)
-		ui.Button(c, "after")
+		ui.Tabs(&m.tab, []string{"general", "network", "about"}, nil)
+		ui.Button("after")
 	})
 }
 

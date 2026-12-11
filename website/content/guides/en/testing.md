@@ -21,6 +21,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // open runs the page in a headless window: the real painter, router and focus
@@ -28,7 +29,7 @@ import (
 func open(t *testing.T, m *model) *app.Driver {
 	t.Helper()
 	page := ui.NewPage(ui.PageConfig{View: m.page})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 480, Height: 240}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 480, Height: 240}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +73,7 @@ func TestClickCounts(t *testing.T) {
 }
 ```
 
-The test finds controls by the name a user and a screen reader know them by (`Hit.Label`), not by coordinates. A page names its elements itself, as paths such as `page/~k1/#0` in its tree; `c.Part("word")` gives an element a name of yours, which a test or the headless driver can address by path.
+The test finds controls by the name a user and a screen reader know them by (`Hit.Label`), not by coordinates. A page names its elements itself, as paths such as `page/~k1/#0` in its tree; `ui.Part("word")` gives an element a name of yours, which a test or the headless driver can address by path.
 
 ## headless.Session
 
@@ -116,7 +117,7 @@ A page can compile and still do the wrong thing: a `Button` with the same label 
 viva vet            # or go tool viva vet; packages default to ./...
 ```
 
-It reports each one as `file:line:col: what is wrong and what to write (check)`, exits non-zero when it finds something, and runs with the project's own Go. A line, or the line above it, with `// viva:ignore <check>` silences one finding. It also reports a `ui.C` or `ui.Box` kept past its paint (in a struct, a package variable or a goroutine), a `ui.Memo` whose value misses a field its function reads, and a Key or Part given straight to an element that takes no name (`ui.Text(c.Part("note"), ...)`, an `Icon`, a `Spacer`), which the dev build stops on (named-leaf). A `ui.Memo` whose value misses something its function reads shows stale content: `ui.MemoCheck(true)` (or `PageConfig.MemoCheck`) in a test declares every part and panics where a copy would have differed.
+It reports each one as `file:line:col: what is wrong and what to write (check)`, exits non-zero when it finds something, and runs with the project's own Go. A line, or the line above it, with `// viva:ignore <check>` silences one finding. It also reports a `ui.Box` or Frame kept past its paint (in a struct, a package variable or a goroutine), a `ui.Memo` whose value misses a field its function reads, and a Key or Part given straight to an element that takes no name (`ui.Text(ui.Part("note"), ...)`, an `Icon`, a `Spacer`), which the dev build stops on (named-leaf). A `ui.Memo` whose value misses something its function reads shows stale content: `ui.MemoCheck(true)` (or `PageConfig.MemoCheck`) in a test declares every part and panics where a copy would have differed.
 
 ## The line protocol
 

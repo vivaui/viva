@@ -21,11 +21,11 @@ func (m *talkRows) height(i int) float32 {
 	return 30
 }
 
-func (m *talkRows) page(c ui.C) {
-	ui.Column(c).Fill().Children(func() {
-		ui.List(c, &m.list, m.n, func(row ui.ListRow) {
+func (m *talkRows) page() {
+	ui.Column().Fill().Children(func() {
+		ui.List(&m.list, m.n, func(row ui.ListRow) {
 			row.Element.Height(m.height(row.Index)).Children(func() {
-				ui.Text(row.C, "row "+strconv.Itoa(row.Index))
+				ui.Text("row " + strconv.Itoa(row.Index))
 			})
 		}).Label("Talk").Grow(1)
 	})

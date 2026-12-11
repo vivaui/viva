@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/autocomplete"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 var hosts = []string{"build-01", "build-02", "db-primary", "staging"}
@@ -18,9 +19,9 @@ type model struct {
 	enters int
 }
 
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(16).Children(func() {
-		m.a.View(c, &m.field, "Host", "", autocomplete.Spec{Options: hosts}).FillWidth()
+func (m *model) page() {
+	ui.Column().Fill().Pad(16).Children(func() {
+		m.a.View(&m.field, "Host", "", autocomplete.Spec{Options: hosts}).FillWidth()
 		if v, ok := m.a.Chosen(); ok {
 			m.chosen = append(m.chosen, v)
 		}
@@ -36,7 +37,7 @@ func open(t *testing.T) (*model, driver) {
 	t.Helper()
 	m := &model{a: autocomplete.New()}
 	page := ui.NewPage(ui.PageConfig{View: m.page})
-	d, err := app.NewDriver(ui.Configure(page, app.Config{Width: 400, Height: 320, Invalidator: new(app.Invalidator)}), nil)
+	d, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 400, Height: 320, Invalidator: new(app.Invalidator)}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

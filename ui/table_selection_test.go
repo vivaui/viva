@@ -31,8 +31,8 @@ func newChoosingTable(multi bool) *choosingTable {
 	return m
 }
 
-func (m *choosingTable) page(c ui.C) {
-	table := ui.Table(c, &m.state, ui.TableSpec{Source: &m.rows, Columns: m.columns}).Label("Hosts").Width(400).Height(240)
+func (m *choosingTable) page() {
+	table := ui.Table(&m.state, ui.TableSpec{Source: &m.rows, Columns: m.columns}).Label("Hosts").Width(400).Height(240)
 	if column, ok := table.HeaderClicked(); ok {
 		m.state.SortBy(column)
 		m.sorted++

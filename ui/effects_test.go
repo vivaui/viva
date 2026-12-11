@@ -10,6 +10,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // waitEffect draws until done holds, or fails the test: the work itself runs in
@@ -35,8 +36,8 @@ func TestEffectRunsOncePerKeyAndTakesTheResult(t *testing.T) {
 	key := "a"
 	var result int
 	var took bool
-	view := func(c ui.C) {
-		ui.Effect(c, state, key)
+	view := func() {
+		ui.Effect(state, key)
 		if value, err, ok := state.Take(); ok {
 			result, took = value, true
 			if err != nil {
@@ -72,7 +73,7 @@ func TestEffectRestartsWhenTheKeyChanges(t *testing.T) {
 		return 0, ctx.Err()
 	})
 	key := 1
-	view := func(c ui.C) { ui.Effect(c, state, key) }
+	view := func() { ui.Effect(state, key) }
 	page, canvas := ui.NewPage(ui.PageConfig{View: view}), benchCanvas()
 	draw := func() { drawPage(page, canvas, view) }
 	waitEffect(t, draw, func() bool { return starts.Load() == 1 })
@@ -87,8 +88,8 @@ func TestEffectKeyedRunGetsTheKeyItStartedFor(t *testing.T) {
 		return key, nil
 	})
 	key, result, took := "first", "", false
-	view := func(c ui.C) {
-		ui.Effect(c, state, key)
+	view := func() {
+		ui.Effect(state, key)
 		if value, err, ok := state.Take(); ok {
 			result, took = value, true
 			if err != nil {
@@ -129,8 +130,8 @@ func TestSequentialEffectWaitsForTheCancelledRun(t *testing.T) {
 
 	key := "first"
 	var results []int
-	view := func(c ui.C) {
-		ui.Effect(c, state, key)
+	view := func() {
+		ui.Effect(state, key)
 		if value, _, ok := state.Take(); ok {
 			results = append(results, value)
 		}
@@ -175,9 +176,9 @@ func TestEffectCancelsWhenItDisappearsAndStartsAgainWhenBack(t *testing.T) {
 		return 0, ctx.Err()
 	})
 	shown := true
-	view := func(c ui.C) {
+	view := func() {
 		if shown {
-			ui.Effect(c, state, 1)
+			ui.Effect(state, 1)
 		}
 	}
 	page, canvas := ui.NewPage(ui.PageConfig{View: view}), benchCanvas()
@@ -204,12 +205,12 @@ func TestEffectCancelsWhenThePageCloses(t *testing.T) {
 		stopped.Add(1)
 		return 0, ctx.Err()
 	})
-	view := func(c ui.C) { ui.Effect(c, state, 1) }
+	view := func() { ui.Effect(state, 1) }
 	page, canvas := ui.NewPage(ui.PageConfig{View: view}), benchCanvas()
 	draw := func() { drawPage(page, canvas, view) }
 
 	var baseClosed bool
-	config := ui.Configure(page, app.Config{OnClosed: func() { baseClosed = true }})
+	config := desktop.Configure(page, app.Config{OnClosed: func() { baseClosed = true }})
 	if config.Invalidator == nil {
 		t.Fatal("Page.Config did not give the effects an Invalidator")
 	}
@@ -232,12 +233,12 @@ func TestEffectSteadyPaintAllocatesNothing(t *testing.T) {
 		<-ctx.Done()
 		return 0, ctx.Err()
 	})
-	view := func(c ui.C) {
-		ui.Effect(c, state, 1)
-		ui.Text(c, "steady")
+	view := func() {
+		ui.Effect(state, 1)
+		ui.Text("steady")
 	}
 	page, canvas := ui.NewPage(ui.PageConfig{View: view}), benchCanvas()
-	defer ui.Configure(page, app.Config{}).OnClosed()
+	defer desktop.Configure(page, app.Config{}).OnClosed()
 	draw := func() { drawPage(page, canvas, view) }
 	for range 3 {
 		draw()
@@ -255,7 +256,7 @@ func TestPageCloseEndsItsEffects(t *testing.T) {
 		stopped.Add(1)
 		return 0, ctx.Err()
 	})
-	view := func(c ui.C) { ui.Effect(c, state, 1) }
+	view := func() { ui.Effect(state, 1) }
 	page, canvas := ui.NewPage(ui.PageConfig{View: view, Invalidator: new(app.Invalidator)}), benchCanvas()
 	draw := func() { drawPage(page, canvas, view) }
 	draw()
@@ -275,9 +276,9 @@ func BenchmarkEffectSteadyPaint(b *testing.B) {
 		<-ctx.Done()
 		return 0, ctx.Err()
 	})
-	view := func(c ui.C) {
-		ui.Effect(c, state, 1)
-		ui.Text(c, "steady")
+	view := func() {
+		ui.Effect(state, 1)
+		ui.Text("steady")
 	}
 	page, canvas := ui.NewPage(ui.PageConfig{View: view}), benchCanvas()
 	draw := func() { drawPage(page, canvas, view) }
@@ -297,7 +298,7 @@ func BenchmarkEffectRestart(b *testing.B) {
 		return 0, ctx.Err()
 	})
 	key := 0
-	view := func(c ui.C) { ui.Effect(c, state, key) }
+	view := func() { ui.Effect(state, key) }
 	page, canvas := ui.NewPage(ui.PageConfig{View: view}), benchCanvas()
 	draw := func() { drawPage(page, canvas, view) }
 	draw()
@@ -311,21 +312,38 @@ func BenchmarkEffectRestart(b *testing.B) {
 	page.Close()
 }
 
-func TestEffectInAMemoPanics(t *testing.T) {
-	state := ui.NewEffect[int, int](func(context.Context) (int, error) { return 0, nil })
-	page, canvas := ui.NewPage(ui.PageConfig{}), benchCanvas()
-	defer func() {
-		recovered := recover()
-		if recovered == nil {
-			t.Fatal("Effect in a Memo did not panic")
-		}
-		if !strings.Contains(recovered.(string), "Memo") {
-			t.Fatalf("the panic does not explain the Memo: %v", recovered)
-		}
-	}()
-	drawPage(page, canvas, func(c ui.C) {
-		ui.Memo(c, 1, func() { ui.Effect(c, state, 1) })
+func TestEffectInAMemoSurvivesSkippedDeclarations(t *testing.T) {
+	var starts, stopped atomic.Int32
+	state := ui.NewEffect[int, int](func(ctx context.Context) (int, error) {
+		starts.Add(1)
+		<-ctx.Done()
+		stopped.Add(1)
+		return 0, ctx.Err()
 	})
+	runs, show := 0, true
+	view := func() {
+		if show {
+			ui.MemoOn(1, func() {
+				runs++
+				ui.Effect(state, 1)
+			})
+		}
+	}
+	page, canvas := ui.NewPage(ui.PageConfig{}), benchCanvas()
+	defer page.Close()
+	draw := func() { drawPage(page, canvas, view) }
+	waitEffect(t, draw, func() bool { return starts.Load() == 1 })
+	for range 8 {
+		draw()
+	}
+	if runs != 1 || starts.Load() != 1 || stopped.Load() != 0 {
+		t.Fatal("a skipped declaration restarted or cancelled its effect")
+	}
+	show = false
+	waitEffect(t, draw, func() bool { return stopped.Load() == 1 })
+	if len(page.GetEffects()) != 0 {
+		t.Fatal("an unmounted effect kept its page registration")
+	}
 }
 
 func TestEffectCannotBeDeclaredTwiceWithDifferentKeys(t *testing.T) {
@@ -333,13 +351,13 @@ func TestEffectCannotBeDeclaredTwiceWithDifferentKeys(t *testing.T) {
 		<-ctx.Done()
 		return 0, ctx.Err()
 	})
-	view := func(c ui.C) {
-		ui.Effect(c, state, 1)
-		ui.Effect(c, state, 2)
+	view := func() {
+		ui.Effect(state, 1)
+		ui.Effect(state, 2)
 	}
 	page, canvas := ui.NewPage(ui.PageConfig{View: view}), benchCanvas()
 	defer func() {
-		ui.Configure(page, app.Config{}).OnClosed()
+		desktop.Configure(page, app.Config{}).OnClosed()
 		recovered := recover()
 		if recovered == nil || !strings.Contains(recovered.(string), "twice") {
 			t.Fatalf("the second declaration did not panic: %v", recovered)
@@ -353,13 +371,13 @@ func TestEffectStateBelongsToOnePage(t *testing.T) {
 		<-ctx.Done()
 		return 0, ctx.Err()
 	})
-	firstView := func(c ui.C) { ui.Effect(c, state, 1) }
+	firstView := func() { ui.Effect(state, 1) }
 	first, canvas := ui.NewPage(ui.PageConfig{View: firstView}), benchCanvas()
 	drawPage(first, canvas, firstView)
 	second := ui.NewPage(ui.PageConfig{View: firstView})
 	defer func() {
-		ui.Configure(first, app.Config{}).OnClosed()
-		ui.Configure(second, app.Config{}).OnClosed()
+		desktop.Configure(first, app.Config{}).OnClosed()
+		desktop.Configure(second, app.Config{}).OnClosed()
 		recovered := recover()
 		if recovered == nil || !strings.Contains(recovered.(string), "one page") {
 			t.Fatalf("the second page did not panic: %v", recovered)
@@ -369,10 +387,10 @@ func TestEffectStateBelongsToOnePage(t *testing.T) {
 }
 
 func TestPageConfigInvalidatorCanBeGivenToAnEmbeddedPage(t *testing.T) {
-	view := func(ui.C) {}
+	view := func() {}
 	ours, base := new(app.Invalidator), new(app.Invalidator)
 	page := ui.NewPage(ui.PageConfig{View: view, Invalidator: ours})
-	if config := ui.Configure(page, app.Config{Invalidator: base}); config.Invalidator != ours {
+	if config := desktop.Configure(page, app.Config{Invalidator: base}); config.Invalidator != ours {
 		t.Fatal("Page.Config did not use the page's Invalidator")
 	}
 }
@@ -382,8 +400,8 @@ func TestEffectNeedsAPageAndItsState(t *testing.T) {
 	var noState *ui.EffectState[int, int]
 	page, canvas := ui.NewPage(ui.PageConfig{}), benchCanvas()
 	for name, fn := range map[string]func(){
-		"no page":       func() { ui.Effect(nil, state, 1) },
-		"no state":      func() { drawPage(page, canvas, func(c ui.C) { ui.Effect(c, noState, 1) }) },
+		"no page":       func() { ui.Effect(state, 1) },
+		"no state":      func() { drawPage(page, canvas, func() { ui.Effect(noState, 1) }) },
 		"nil run":       func() { ui.NewEffect[int, int](nil) },
 		"nil keyed run": func() { ui.NewEffectKeyed[int, int](nil) },
 	} {

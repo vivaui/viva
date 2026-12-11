@@ -6,12 +6,13 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 func TestOverlays(t *testing.T) {
 	m := &model{}
 	page := ui.NewPage(ui.PageConfig{View: m.page})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 640, Height: 360}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 640, Height: 360}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

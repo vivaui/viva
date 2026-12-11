@@ -22,9 +22,9 @@ func TestListGlideSlidesRowsAfterOneIsRemoved(t *testing.T) {
 	rows := 3
 	var second float32
 	var secondID gfx.ID
-	draw := func(c C) {
-		Column(c).Fill().Children(func() {
-			List(c, &list, rows, func(row ListRow) {
+	draw := func() {
+		Column().Fill().Children(func() {
+			List(&list, rows, func(row ListRow) {
 				row.Element.Height(40).Background(gfx.Color{Red: 1, Alpha: 1})
 				if row.Key == 2 {
 					secondID = row.ID
@@ -93,9 +93,9 @@ func (rig *glideRig) frame(at time.Duration) map[int][2]float32 {
 	rig.now = at
 	rig.canvas.Reset()
 	rig.canvas.BeginFrame()
-	rig.page.Draw(rig.canvas, gfx.Rect{Width: 200, Height: 400}, func(c C) {
-		Column(c).Fill().Children(func() {
-			List(c, &rig.list, len(rig.keys), func(row ListRow) {
+	rig.page.Draw(rig.canvas, gfx.Rect{Width: 200, Height: 400}, func() {
+		Column().Fill().Children(func() {
+			List(&rig.list, len(rig.keys), func(row ListRow) {
 				row.Element.Height(40).Background(gfx.Color{Red: float32(row.Key) / 10, Alpha: 1})
 				rig.ids[row.Key] = row.ID
 			}).Grow(1).MinHeight(0)

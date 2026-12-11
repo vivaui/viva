@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/hierarchypicker"
 )
 
@@ -29,15 +30,15 @@ func open(t *testing.T) *harness {
 	var tree gfx.Tree
 	feature := tree.Feature("group")
 	h.opts = tree.Sub(feature, tree.Name("options"))
-	h.page = ui.NewPage(ui.PageConfig{Tree: &tree, View: func(c ui.C) {
-		h.box = h.pick.View(c, hierarchypicker.Spec{
+	h.page = ui.NewPage(ui.PageConfig{Tree: &tree, View: func() {
+		h.box = h.pick.View(hierarchypicker.Spec{
 			Label: "Group", Placeholder: "Select a group", OptionIDs: h.opts,
 			DismissID: feature.ID(tree.Name("dismiss")), Scope: feature.ID(tree.Name("scope")),
 		}).Width(260)
 	}})
 	h.inv = new(app.Invalidator)
 	var err error
-	h.drv, err = app.NewDriver(ui.Configure(h.page, app.Config{Width: 480, Height: 480, Invalidator: h.inv}), nil)
+	h.drv, err = app.NewDriver(desktop.Configure(h.page, app.Config{Width: 480, Height: 480, Invalidator: h.inv}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +106,7 @@ func TestPickerKeyCloses(t *testing.T) {
 	}
 }
 
-func drawPickerPage(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func drawPickerPage(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 480, Height: 480}, view)
@@ -119,8 +120,8 @@ func BenchmarkHierarchyPickerPaint(b *testing.B) {
 	var tree gfx.Tree
 	feature := tree.Feature("group")
 	opts := tree.Sub(feature, tree.Name("options"))
-	view := func(c ui.C) {
-		picker.View(c, hierarchypicker.Spec{
+	view := func() {
+		picker.View(hierarchypicker.Spec{
 			Label: "Group", Placeholder: "Select a group", OptionIDs: opts,
 			DismissID: feature.ID(tree.Name("dismiss")), Scope: feature.ID(tree.Name("scope")),
 		}).Width(260)

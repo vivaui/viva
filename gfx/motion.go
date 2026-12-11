@@ -436,6 +436,12 @@ type motionState struct {
 	// hitMotions keeps the placement of hits painted inside a moving presence
 	// for this frame, so native overlays anchored to them move with the paint.
 	hitMotions []hitMotionEntry
+	// prevHitMotions are the last frame's, for a paint that replays it without
+	// running its painters (Canvas.KeepHitMotions).
+	prevHitMotions []hitMotionEntry
+	// touched lists, in order, the transitions the open time observations
+	// cover; it starts empty each frame (see Canvas.RetainTransitions).
+	touched []TransitionRef
 }
 
 // frameTime returns the time of the current frame, reading the clock on first
@@ -479,6 +485,45 @@ func (state *motionState) slotFor(id ID, slot uint8, initial float32, now time.D
 	return &state.slots[index]
 }
 
+// retainSlot keeps the state of an animated scalar a replayed widget owns,
+// without advancing it or creating one.
+func (state *motionState) retainSlot(id ID, slot uint8) {
+	index := state.cursor
+	if index >= len(state.slots) || state.slots[index].id != id || state.slots[index].slot != slot {
+		index = -1
+		for candidate := range state.slots {
+			if state.slots[candidate].id == id && state.slots[candidate].slot == slot {
+				index = candidate
+				break
+			}
+		}
+		if index < 0 {
+			return
+		}
+	}
+	state.cursor = index + 1
+	state.slots[index].seen = state.frame
+}
+
+// retainOnce keeps the timeline of a one-shot gesture a replayed widget owns.
+func (state *motionState) retainOnce(id ID, slot uint8) {
+	index := state.onceAt
+	if index >= len(state.onces) || state.onces[index].id != id || state.onces[index].slot != slot {
+		index = -1
+		for candidate := range state.onces {
+			if state.onces[candidate].id == id && state.onces[candidate].slot == slot {
+				index = candidate
+				break
+			}
+		}
+		if index < 0 {
+			return
+		}
+	}
+	state.onceAt = index + 1
+	state.onces[index].seen = state.frame
+}
+
 // sweep drops slots no widget touched during the finished paint pass, so
 // memory follows live widgets rather than history.
 func (state *motionState) sweep() {
@@ -519,6 +564,7 @@ func (canvas *Canvas) SetClock(clock func() time.Duration) {
 // paint callback. The clock is read at most once per frame, and only when a
 // widget actually animates, so every transition in the frame shares one time.
 func (canvas *Canvas) BeginFrame() {
+	canvas.retries = 0
 	state := &canvas.motion
 	state.frame++
 	state.cursor = 0
@@ -529,6 +575,7 @@ func (canvas *Canvas) BeginFrame() {
 	state.animating = false
 	state.wake = 0
 	state.open = state.open[:0]
+	state.touched = state.touched[:0]
 }
 
 // EndFrame closes the paint pass opened by BeginFrame and forgets transitions
@@ -560,6 +607,7 @@ func (canvas *Canvas) HasClock() bool {
 // stops asking.
 func (canvas *Canvas) RequestFrame() {
 	canvas.noteVolatile()
+	canvas.noteTime()
 	canvas.motion.animating = true
 }
 
@@ -572,6 +620,7 @@ func (canvas *Canvas) RequestFrame() {
 // frame the soonest wins.
 func (canvas *Canvas) RequestFrameIn(delay time.Duration) {
 	canvas.noteVolatile()
+	canvas.noteTime()
 	if delay <= 0 {
 		canvas.motion.animating = true
 		return
@@ -602,6 +651,7 @@ func (canvas *Canvas) NextFrame() (delay time.Duration, ok bool) {
 // reload host, forward it to the process that does.
 func (canvas *Canvas) Now() time.Duration {
 	canvas.noteVolatile()
+	canvas.noteTime()
 	state := &canvas.motion
 	if state.clock == nil {
 		return state.now
@@ -658,6 +708,7 @@ func (canvas *Canvas) Animate(id ID, slot uint8, target float32, motion Motion) 
 	now := state.frameTime()
 	entry := state.slotFor(id, slot, target, now)
 	entry.seen, entry.declared = state.frame, canvas.declaring
+	canvas.noteTransition(transitionSlot, id, slot)
 	if state.reduce || motion.Duration <= 0 {
 		entry.from, entry.to, entry.duration = target, target, 0
 		return target
@@ -670,6 +721,7 @@ func (canvas *Canvas) Animate(id ID, slot uint8, target float32, motion Motion) 
 	if !entry.settled(now) {
 		state.animating = true
 		canvas.noteVolatile() // a value in flight changes with the time
+		canvas.noteTime()     // and a scope that holds it must paint it again
 	}
 	return entry.value(now)
 }
@@ -690,6 +742,7 @@ func (canvas *Canvas) PlayOnce(id ID, slot uint8, trigger bool, duration time.Du
 	now := state.frameTime()
 	entry := state.onceSlotFor(id, slot, now)
 	entry.seen, entry.declared = state.frame, canvas.declaring
+	canvas.noteTransition(transitionOnce, id, slot)
 	if state.reduce || duration <= 0 {
 		entry.active = false
 		entry.triggered = trigger
@@ -712,6 +765,7 @@ func (canvas *Canvas) PlayOnce(id ID, slot uint8, trigger bool, duration time.Du
 	}
 	state.animating = true
 	canvas.noteVolatile() // a pass in flight changes with the time
+	canvas.noteTime()     // and a scope that holds it must paint it again
 	return float32(float64(elapsed) / float64(entry.duration)), true
 }
 

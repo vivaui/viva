@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/pagination"
 )
 
@@ -17,15 +18,15 @@ var changes int
 func open(t *testing.T, state *pagination.State, spec pagination.Spec) *headless.Session {
 	t.Helper()
 	changes = 0
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			pagination.View(c, "Pages", state, spec)
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Pad(16).Children(func() {
+			pagination.View("Pages", state, spec)
 			if state.Changed() {
 				changes++
 			}
 		})
 	}})
-	session, err := headless.Open(ui.Configure(page, app.Config{Title: "Pages", Width: 900, Height: 160}), nil, headless.Options{Scale: 1})
+	session, err := headless.Open(desktop.Configure(page, app.Config{Title: "Pages", Width: 900, Height: 160}), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

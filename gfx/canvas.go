@@ -750,6 +750,10 @@ type Hit struct {
 	MultiSelectable bool
 	Sort            SortDirection
 	Expanded        bool
+	// Offscreen says the hit is a control a scroll area scrolled out of view
+	// (Canvas.ClipScroll): the keyboard reaches it, and its zero-area bounds,
+	// on the edge of the view, are not something the pointer reaches.
+	Offscreen bool
 	// Expandable is HitOptions.Expandable.
 	Expandable bool
 	Multiline  bool
@@ -818,11 +822,14 @@ type Clip struct {
 	// Radius rounds the corners of Bounds (see Canvas.ClipRounded). The scissor a
 	// primitive carries is still the rectangle; the corners are cut at record time.
 	Radius float32
+	// Scrolls says the clip is a scroll area's view (Canvas.ClipScroll).
+	Scrolls bool
 }
 
 // Canvas retains paint primitives and hit regions in deterministic
 // back-to-front order.
 type Canvas struct {
+	retries     int // paints taken back and painted again this frame (NoteRetry)
 	rectangles  []Rectangle
 	triangles   []Triangle
 	shadows     []Shadow
@@ -906,6 +913,7 @@ type Canvas struct {
 	cellCache cellGlyphCache
 	// fits remembers the lines FitLine cut; a different measurement empties it.
 	fits    []fitEntry
+	widths  textWidths // what the text engine measured (text_widths.go)
 	hovered ID
 	// hoveredRole is the role of the hovered hit, when the runtime recorded one.
 	// Components that draw content inside a menu use it to tell their own rows
@@ -948,6 +956,8 @@ type Canvas struct {
 	// that declaration read the hover or the time (declaration.go). hoverOnly
 	// is what the runtime said of the coming paint (SetHoverOnly).
 	declaring, volatile, hoverOnly bool
+	timeObservationDepth           uint32
+	timeObserved                   bool
 	afterPaint                     []func()
 	// pointer is the pointer event the event pass is delivering; consumed records
 	// that a control took it; listensForPointer that the last paint asked.
@@ -968,6 +978,17 @@ type Canvas struct {
 	// focusReturns are the non-modal scopes that give the focus back on closing.
 	focusRelease ID
 	focusReturns []ID
+	// The last paint's focus routing, for a paint that replays it without
+	// running its painters (KeepFocusRouting). The stack of focus scopes is
+	// not kept: a declaration leaves it empty.
+	prevFocusReturns        []ID
+	prevTrappedScope        ID
+	prevEscapeTarget        ID
+	prevInitialFocus        ID
+	prevInitialFocusVisible bool
+	prevTrapDepth           int
+	prevEscapeDepth         int
+	prevInitialDepth        int
 	// previous is the previous paint's primitives, kept for Replay (see replay.go).
 	previous       previousPaint
 	tree           *Tree
@@ -1146,7 +1167,7 @@ func (canvas *Canvas) TextWidthWeight(value string, size, weight float32) float3
 		}
 	}
 	if canvas.engine != nil {
-		if width := canvas.engine.Width(value, size, weight); width > 0 {
+		if width := canvas.cachedWidth(value, size, weight); width > 0 {
 			return width
 		}
 	}
@@ -1186,6 +1207,7 @@ func (canvas *Canvas) TextWidthStyle(value string, style TextStyle) float32 {
 // Reset discards all retained primitives while keeping the backing arrays
 // for the next paint pass.
 func (canvas *Canvas) Reset() {
+	canvas.timeObservationDepth, canvas.timeObserved = 0, false
 	canvas.afterPaint = nil
 	canvas.rotate()
 	canvas.rectangles = canvas.rectangles[:0]
@@ -1203,6 +1225,11 @@ func (canvas *Canvas) Reset() {
 	canvas.hasCursorImageAt = false
 	canvas.clips = canvas.clips[:0]
 	canvas.overlayClips = canvas.overlayClips[:0]
+	canvas.prevFocusReturns = append(canvas.prevFocusReturns[:0], canvas.focusReturns...)
+	canvas.prevTrappedScope, canvas.prevEscapeTarget, canvas.prevInitialFocus = canvas.trappedScope, canvas.escapeTarget, canvas.initialFocus
+	canvas.prevInitialFocusVisible = canvas.initialFocusVisible
+	canvas.prevTrapDepth, canvas.prevEscapeDepth, canvas.prevInitialDepth = canvas.trapDepth, canvas.escapeDepth, canvas.initialDepth
+	canvas.motion.prevHitMotions = append(canvas.motion.prevHitMotions[:0], canvas.motion.hitMotions...)
 	canvas.focusScopes = canvas.focusScopes[:0]
 	canvas.layers = canvas.layers[:0]
 	canvas.order = 0
@@ -1240,10 +1267,29 @@ func (canvas *Canvas) Reset() {
 // platform; do not call it right after Reset, when the slices are empty, or a
 // large steady page would reallocate every frame. It keeps the current
 // contents, so it is safe between frames.
-func (canvas *Canvas) Trim() {
-	if canvas.previous.keep {
-		canvas.trimPrevious()
-	}
+func (canvas *Canvas) Trim() { canvas.trim(trimFloor) }
+
+// Shrink is Trim for a page that has settled well below what it once held (a
+// list of thousands of rows replaced by a few, the page quiet since): it gives
+// back the arrays of every list far larger than what the paint holds, however
+// small. Trim runs after every frame and keeps a list of up to trimFloor
+// entries whatever it holds now, so a page whose lists change size from one
+// frame to the next (a resize, a page switch) does not give back an array to
+// grow it again in the next frame; Shrink is for when the page has said it
+// will not.
+func (canvas *Canvas) Shrink() { canvas.trim(shrinkFloor) }
+
+const (
+	// trimFloor is the capacity below which Trim keeps a list's array.
+	trimFloor = 4096
+	// shrinkFloor is the capacity below which Shrink keeps it.
+	shrinkFloor = 512
+)
+
+func (canvas *Canvas) trim(floor int) {
+	// The previous paint's arrays are trimmed whether or not a hold keeps
+	// them: one no longer held keeps its arrays, empty, for the next hold.
+	canvas.trimPrevious(floor)
 	// A list cut short by Reset keeps what it held in its array: a picture no
 	// longer drawn, the labels of hits that are gone. Clear what this paint did
 	// not reach of what an earlier one did.
@@ -1254,65 +1300,66 @@ func (canvas *Canvas) Trim() {
 	releaseTail(canvas.hitTexts, &canvas.tails.hitTexts)
 	releaseTail(canvas.cursorImageAts, &canvas.tails.cursorImageAts)
 	releaseTail(canvas.nativeViews, &canvas.tails.nativeViews)
-	canvas.rectangles = trimCapacity(canvas.rectangles)
-	canvas.triangles = trimCapacity(canvas.triangles)
-	canvas.shadows = trimCapacity(canvas.shadows)
-	canvas.images = trimCapacity(canvas.images)
-	canvas.nativeViews = trimCapacity(canvas.nativeViews)
-	canvas.texts = trimCapacity(canvas.texts)
-	canvas.runs = trimCapacity(canvas.runs)
-	canvas.hits = trimCapacity(canvas.hits)
-	canvas.hoverHints = trimCapacity(canvas.hoverHints)
-	canvas.hitTexts = trimCapacity(canvas.hitTexts)
-	canvas.cursorImageAts = trimCapacity(canvas.cursorImageAts)
-	canvas.clips = trimCapacity(canvas.clips)
-	canvas.overlayClips = trimCapacity(canvas.overlayClips)
-	canvas.focusScopes = trimCapacity(canvas.focusScopes)
-	canvas.focusReturns = trimCapacity(canvas.focusReturns)
-	canvas.layers = trimCapacity(canvas.layers)
-	canvas.pathPoints = trimCapacity(canvas.pathPoints)
-	canvas.contourEnds = trimCapacity(canvas.contourEnds)
-	canvas.contourClosed = trimCapacity(canvas.contourClosed)
-	canvas.iconPartCenters = trimCapacity(canvas.iconPartCenters)
-	canvas.iconContours = trimCapacity(canvas.iconContours)
-	canvas.trimPoints = trimCapacity(canvas.trimPoints)
-	canvas.trimCommands = trimCapacity(canvas.trimCommands)
-	canvas.iconTrimTriangles = trimCapacity(canvas.iconTrimTriangles)
-	canvas.pathBuilder.commands = trimCapacity(canvas.pathBuilder.commands)
-	canvas.gradientSource = trimCapacity(canvas.gradientSource)
-	canvas.fillPoints = trimCapacity(canvas.fillPoints)
-	canvas.strokeSideA = trimCapacity(canvas.strokeSideA)
-	canvas.strokeSideB = trimCapacity(canvas.strokeSideB)
-	canvas.strokeRing = trimCapacity(canvas.strokeRing)
-	canvas.ringPoints = trimCapacity(canvas.ringPoints)
-	canvas.poseShapes = trimCapacity(canvas.poseShapes)
-	canvas.posePoints = trimCapacity(canvas.posePoints)
-	canvas.poseMerge = trimCapacity(canvas.poseMerge)
-	canvas.ringEnds = trimCapacity(canvas.ringEnds)
-	canvas.parentScratch = trimCapacity(canvas.parentScratch)
-	canvas.consumedScratch = trimCapacity(canvas.consumedScratch)
-	canvas.areasScratch = trimCapacity(canvas.areasScratch)
-	canvas.edgeDir = trimCapacity(canvas.edgeDir)
-	canvas.edgeNormal = trimCapacity(canvas.edgeNormal)
-	canvas.spans = trimCapacity(canvas.spans)
-	canvas.earcut.points = trimCapacity(canvas.earcut.points)
-	canvas.earcut.ends = trimCapacity(canvas.earcut.ends)
-	canvas.earcut.nodes = trimCapacity(canvas.earcut.nodes)
-	canvas.earcut.triangles = trimCapacity(canvas.earcut.triangles)
-	canvas.earcut.holes = trimCapacity(canvas.earcut.holes)
-	canvas.motion.hitMotions = trimCapacity(canvas.motion.hitMotions)
+	canvas.rectangles = trimCapacity(canvas.rectangles, floor)
+	canvas.triangles = trimCapacity(canvas.triangles, floor)
+	canvas.shadows = trimCapacity(canvas.shadows, floor)
+	canvas.images = trimCapacity(canvas.images, floor)
+	canvas.nativeViews = trimCapacity(canvas.nativeViews, floor)
+	canvas.texts = trimCapacity(canvas.texts, floor)
+	canvas.runs = trimCapacity(canvas.runs, floor)
+	canvas.hits = trimCapacity(canvas.hits, floor)
+	canvas.hoverHints = trimCapacity(canvas.hoverHints, floor)
+	canvas.hitTexts = trimCapacity(canvas.hitTexts, floor)
+	canvas.cursorImageAts = trimCapacity(canvas.cursorImageAts, floor)
+	canvas.clips = trimCapacity(canvas.clips, floor)
+	canvas.overlayClips = trimCapacity(canvas.overlayClips, floor)
+	canvas.focusScopes = trimCapacity(canvas.focusScopes, floor)
+	canvas.focusReturns = trimCapacity(canvas.focusReturns, floor)
+	canvas.prevFocusReturns = trimCapacity(canvas.prevFocusReturns, floor)
+	canvas.layers = trimCapacity(canvas.layers, floor)
+	canvas.pathPoints = trimCapacity(canvas.pathPoints, floor)
+	canvas.contourEnds = trimCapacity(canvas.contourEnds, floor)
+	canvas.contourClosed = trimCapacity(canvas.contourClosed, floor)
+	canvas.iconPartCenters = trimCapacity(canvas.iconPartCenters, floor)
+	canvas.iconContours = trimCapacity(canvas.iconContours, floor)
+	canvas.trimPoints = trimCapacity(canvas.trimPoints, floor)
+	canvas.trimCommands = trimCapacity(canvas.trimCommands, floor)
+	canvas.iconTrimTriangles = trimCapacity(canvas.iconTrimTriangles, floor)
+	canvas.pathBuilder.commands = trimCapacity(canvas.pathBuilder.commands, floor)
+	canvas.gradientSource = trimCapacity(canvas.gradientSource, floor)
+	canvas.fillPoints = trimCapacity(canvas.fillPoints, floor)
+	canvas.strokeSideA = trimCapacity(canvas.strokeSideA, floor)
+	canvas.strokeSideB = trimCapacity(canvas.strokeSideB, floor)
+	canvas.strokeRing = trimCapacity(canvas.strokeRing, floor)
+	canvas.ringPoints = trimCapacity(canvas.ringPoints, floor)
+	canvas.poseShapes = trimCapacity(canvas.poseShapes, floor)
+	canvas.posePoints = trimCapacity(canvas.posePoints, floor)
+	canvas.poseMerge = trimCapacity(canvas.poseMerge, floor)
+	canvas.ringEnds = trimCapacity(canvas.ringEnds, floor)
+	canvas.parentScratch = trimCapacity(canvas.parentScratch, floor)
+	canvas.consumedScratch = trimCapacity(canvas.consumedScratch, floor)
+	canvas.areasScratch = trimCapacity(canvas.areasScratch, floor)
+	canvas.edgeDir = trimCapacity(canvas.edgeDir, floor)
+	canvas.edgeNormal = trimCapacity(canvas.edgeNormal, floor)
+	canvas.spans = trimCapacity(canvas.spans, floor)
+	canvas.earcut.points = trimCapacity(canvas.earcut.points, floor)
+	canvas.earcut.ends = trimCapacity(canvas.earcut.ends, floor)
+	canvas.earcut.nodes = trimCapacity(canvas.earcut.nodes, floor)
+	canvas.earcut.triangles = trimCapacity(canvas.earcut.triangles, floor)
+	canvas.earcut.holes = trimCapacity(canvas.earcut.holes, floor)
+	canvas.motion.hitMotions = trimCapacity(canvas.motion.hitMotions, floor)
+	canvas.motion.prevHitMotions = trimCapacity(canvas.motion.prevHitMotions, floor)
 }
 
 // trimCapacity keeps a slice's content but gives back its backing array when
 // it is far larger than the content. The thresholds keep a steady page from
 // reallocating every frame; only a peak that has already passed is released.
-func trimCapacity[T any](items []T) []T {
-	const minCapacity = 4096
+func trimCapacity[T any](items []T, floor int) []T {
 	const ratio = 4
-	if cap(items) <= minCapacity || len(items)*ratio >= cap(items) {
+	if cap(items) <= floor || len(items)*ratio >= cap(items) {
 		return items
 	}
-	next := make([]T, len(items), max(len(items)*2, minCapacity/64))
+	next := make([]T, len(items), max(len(items)*2, floor/64))
 	copy(next, items)
 	return next
 }
@@ -2000,17 +2047,28 @@ func (canvas *Canvas) HitWithLabel(id ID, bounds Rect, label string) {
 // HitWithOptions declares an interaction region with typed semantic state.
 // The current focus scope and compositing layer are captured at declaration time.
 func (canvas *Canvas) HitWithOptions(id ID, bounds Rect, label string, options HitOptions) {
+	focusable := (!options.Disabled || options.FocusableWhenDisabled) && !options.SkipFocus && !options.Presentational
+	offscreen := false
 	if clip, clipped := canvas.clipSnapshot(); clipped {
-		bounds = intersectCanvasRect(bounds, clip)
-		if bounds.Width <= 0 || bounds.Height <= 0 {
-			return
+		inside := intersectCanvasRect(bounds, clip)
+		if inside.Width <= 0 || inside.Height <= 0 {
+			// A control a scroll area scrolled out of view stays a stop of the
+			// keyboard, as on every desktop: Tab moves to it and the area brings
+			// it into view. One cut off by any other clip has no hit. Neither
+			// has an area the pointer can reach.
+			// A control the arrow keys reach instead (SkipTab) has no stop.
+			if id.IsZero() || options.label || id != canvas.focused && (!focusable || options.SkipTab) || !canvas.scrolledAway(bounds) {
+				return
+			}
+			offscreen = true
+			inside = Rect{X: min(max(bounds.X, clip.X), clip.X+clip.Width), Y: min(max(bounds.Y, clip.Y), clip.Y+clip.Height)}
 		}
+		bounds = inside
 	}
 	role := options.Role
 	if role == 0 {
 		role = RoleButton
 	}
-	focusable := (!options.Disabled || options.FocusableWhenDisabled) && !options.SkipFocus && !options.Presentational
 	if options.Secure {
 		options.Value = ""
 		options.TextSelection = nil
@@ -2019,8 +2077,8 @@ func (canvas *Canvas) HitWithOptions(id ID, bounds Rect, label string, options H
 	// hit list does not carry it. One declaration appends at most one entry, so a
 	// stretch of hits owns a contiguous stretch of hitTexts (see replay.go).
 	var text int32
-	if options.TextBounds != (Rect{}) || options.TextSize != 0 || options.TextWeight != 0 || options.TextFace != 0 ||
-		options.TextColor != (Color{}) || options.TextAlignment != 0 || options.TextScroll != 0 || options.Placement != nil {
+	if !offscreen && (options.TextBounds != (Rect{}) || options.TextSize != 0 || options.TextWeight != 0 || options.TextFace != 0 ||
+		options.TextColor != (Color{}) || options.TextAlignment != 0 || options.TextScroll != 0 || options.Placement != nil) {
 		canvas.hitTexts = append(canvas.hitTexts, HitText{
 			Bounds: options.TextBounds, Size: options.TextSize, Weight: options.TextWeight, Face: options.TextFace,
 			Color: options.TextColor, Alignment: options.TextAlignment, Placement: options.Placement,
@@ -2031,13 +2089,13 @@ func (canvas *Canvas) HitWithOptions(id ID, bounds Rect, label string, options H
 	// The position-dependent pointer picture lives beside the hit as well, so the
 	// hit stays comparable and a copied hit does not carry a closure.
 	var cursorAt int32
-	if options.CursorImageAt != nil {
+	if !offscreen && options.CursorImageAt != nil {
 		canvas.cursorImageAts = append(canvas.cursorImageAts, options.CursorImageAt)
 		cursorAt = int32(len(canvas.cursorImageAts))
 		canvas.hasCursorImageAt = true
 	}
-	canvas.hits = append(canvas.hits, Hit{
-		ID: id, Bounds: bounds, Label: label,
+	hit := Hit{
+		ID: id, Bounds: bounds, Label: label, Offscreen: offscreen,
 		Value: options.Value, Hint: options.Hint, TextSelection: options.TextSelection,
 		Scope: canvas.currentFocusScope(), Layer: canvas.currentLayer(), Role: role, Cursor: options.Cursor,
 		CursorImage: options.CursorImage, CursorImageAt: cursorAt,
@@ -2055,7 +2113,28 @@ func (canvas *Canvas) HitWithOptions(id ID, bounds Rect, label string, options H
 		NavigationKeys:     options.NavigationKeys,
 		TypeAhead:          options.TypeAhead,
 		Text:               text,
-	})
+	}
+	canvas.hits = append(canvas.hits, hit)
+}
+
+// scrolledAway reports whether bounds is out of the open clips only because a
+// scroll area scrolled it away: every other open clip still overlaps it.
+func (canvas *Canvas) scrolledAway(bounds Rect) bool {
+	base := 0
+	if n := len(canvas.overlayClips); n > 0 {
+		base = canvas.overlayClips[n-1]
+	}
+	scrolled := false
+	for _, clip := range canvas.clips[base:] {
+		if inside := intersectCanvasRect(bounds, clip.Bounds); inside.Width > 0 && inside.Height > 0 {
+			continue
+		}
+		if !clip.Scrolls {
+			return false
+		}
+		scrolled = true
+	}
+	return scrolled
 }
 
 // HitLabel declares bounds as a label of the control with that identity, as an
@@ -2222,6 +2301,19 @@ func (canvas *Canvas) HitBounds(id ID) (bounds Rect, ok bool) {
 	return Rect{}, false
 }
 
+// KeepFocusRouting restores what the last paint declared of the keyboard's
+// routing, for a paint that replays it without running its painters: the
+// trapped scope, the Escape target, the initial focus and the scopes that
+// give the focus back. Without it a replayed popup lets Tab out and Escape
+// pass for a frame.
+func (canvas *Canvas) KeepFocusRouting() {
+	canvas.focusReturns = append(canvas.focusReturns, canvas.prevFocusReturns...)
+	canvas.trappedScope, canvas.trapDepth = canvas.prevTrappedScope, canvas.prevTrapDepth
+	canvas.escapeTarget, canvas.escapeDepth = canvas.prevEscapeTarget, canvas.prevEscapeDepth
+	canvas.initialFocus, canvas.initialDepth = canvas.prevInitialFocus, canvas.prevInitialDepth
+	canvas.initialFocusVisible = canvas.prevInitialFocusVisible
+}
+
 // PushFocusScope assigns subsequent hits to a stable component scope.
 func (canvas *Canvas) PushFocusScope(scope ID) {
 	if !scope.IsZero() {
@@ -2250,6 +2342,9 @@ func (canvas *Canvas) TrapFocus(scope ID) {
 // FocusScope returns the focus scope the next paint primitive is declared in, or
 // zero outside any scope.
 func (canvas *Canvas) FocusScope() ID { return canvas.currentFocusScope() }
+
+// CurrentLayer returns the layer the next paint primitive is declared on.
+func (canvas *Canvas) CurrentLayer() uint16 { return canvas.currentLayer() }
 
 // TrappedFocusScope returns the top-most active focus trap.
 func (canvas *Canvas) TrappedFocusScope() ID {
@@ -2657,6 +2752,16 @@ func (canvas *Canvas) ClickedIn(list Scope) (int, bool) {
 		return 0, false
 	}
 	return canvas.clicked.In(list)
+}
+
+// PointerTarget is the control a delivered pointer event is aimed at, or the
+// zero ID outside a pointer pass. It notes nothing: it is for an engine that
+// decides which of its scopes a delivered event is for.
+func (canvas *Canvas) PointerTarget() ID {
+	if !canvas.hasPointer {
+		return ID{}
+	}
+	return canvas.pointer.Target
 }
 
 // ClickTarget returns the control whose click this paint is delivering, and false

@@ -29,25 +29,25 @@ components.BeginButton(canvas, theme, hitSave, bounds).Outline("Save")
 - 导航与浮层：`ui/command`、`ui/menubar`、`ui/navigationmenu`、`ui/sidebar`、`ui/hovercard`
 - 数据与输入：`ui/avatar`、`ui/avatareditor`、`ui/attachment`、`ui/metriccard`、`ui/marker`、`ui/skeleton`、`ui/aspectratio`、`ui/questionnaire`、`ui/messagescroller`、`ui/message`、`ui/inputgroup`、`ui/inputotp`、`ui/multiselect`、`ui/hierarchypicker`、`ui/buttongroup`、`ui/togglegroup`、`ui/steps`、`ui/descriptions`、`ui/timeline`、`ui/rate`、`ui/inputnumber`、`ui/datepicker`、`ui/timepicker`、`ui/transfer`、`ui/alert`、`ui/tag`、`ui/breadcrumb`、`ui/card`、`ui/empty`、`ui/result`、`ui/pagination`、`ui/editabletabs`、`ui/popconfirm`、`ui/divider`、`ui/typography`, `ui/validate`, `ui/upload`, `ui/anchor`, `ui/comment`, `ui/imagepreview`, `ui/mentions`, `ui/tour`, `ui/overflowlist`, `ui/statistic`, `ui/inputtag`, `ui/autocomplete`, `ui/indicator`
 
-`ui/textview` 用来显示可选择、可复制的只读文本，例如日志和进程输出。在 model 中保留 `textview.View`，调用 `m.output.Declare(c, textview.Spec{Source: lines, Scroll: true})`；`textview.Strings` 可以把字符串切片适配成数据源。调用方拥有文本、样式和动作，视图负责选择与绘制，不带编辑或撤销模型。
+`ui/textview` 用来显示可选择、可复制的只读文本，例如日志和进程输出。在 model 中保留 `textview.View`，调用 `m.output.Declare(textview.Spec{Source: lines, Scroll: true})`；`textview.Strings` 可以把字符串切片适配成数据源。调用方拥有文本、样式和动作，视图负责选择与绘制，不带编辑或撤销模型。
 
 包名是能力名，没有 `view` 后缀；状态类型按角色命名，不重复包名：`calendar.State`、`message.Row`、`attachment.Card`。局部变量避让包名（`cal`、`msg`、`pic`）；model 字段可以保留领域名词（`m.calendar`），因为选择器不会遮蔽包。
 
-有些包暴露 `pkg.View(c, label, &state)`（`calendar.View`、`markdown.View`），有些则是状态上的方法（`avatar.New().View(c, label)`、`questionnaire.New().View(c, label)`）。用 `go doc github.com/vivaui/viva/ui/<package>` 查看具体形式。
+有些包暴露 `pkg.View(label, &state)`（`calendar.View`、`markdown.View`），有些则是状态上的方法（`avatar.New().View(label)`、`questionnaire.New().View(label)`）。用 `go doc github.com/vivaui/viva/ui/<package>` 查看具体形式。
 
 ```go
 cal := &m.calendar
-calendar.View(c, "Calendar", cal).FillWidth()
+calendar.View("Calendar", cal).FillWidth()
 msg := message.New().Name("Ari").Body("Ready")
-message.View(c, "Ari", msg)
+message.View("Ari", msg)
 ```
 
 保留自己布局的自定义表面可以在 `ui.Slot` 里、按组件原来的矩形放一个页面控件：
 
 ```go
-slot := ui.Slot(c).Size(22, 24).Shrink(0)
+slot := ui.Slot().Size(22, 24).Shrink(0)
 slot.Children(func() {
-    ui.Checkbox(c, &copy, "").Absolute().Left(0).Top(0).Size(16, 16).Hit(id, "Select")
+    ui.Checkbox(&copy, "").Absolute().Left(0).Top(0).Size(16, 16).Hit(id, "Select")
 })
 ```
 
@@ -78,7 +78,7 @@ plot := components.PaintAreaChart(canvas, theme, bounds, chartID, chart, &state)
 
 ## 视频
 
-`ui/video` 把视频当作画面来播放，不内置播放条：应用在 model 中保存 `*video.Player`，用 `video.Open`、`video.OpenURL` 或 `video.OpenData` 打开文件、URL 或内嵌字节，在需要显示画面的位置声明 `video.View(c, label, player)`，并自行提供播放控制。在 Windows（Media Foundation）和 macOS（AVFoundation）上，解码后的帧直接作为 GPU 共享纹理送达渲染器；其他平台上的打开函数返回 `video.ErrUnsupported`，而 `video.NewGIFDecoder` 与 `video.NewAPNGDecoder` 在所有平台上用纯 Go 解码动图。
+`ui/video` 把视频当作画面来播放，不内置播放条：应用在 model 中保存 `*video.Player`，用 `video.Open`、`video.OpenURL` 或 `video.OpenData` 打开文件、URL 或内嵌字节，在需要显示画面的位置声明 `video.View(label, player)`，并自行提供播放控制。在 Windows（Media Foundation）和 macOS（AVFoundation）上，解码后的帧直接作为 GPU 共享纹理送达渲染器；其他平台上的打开函数返回 `video.ErrUnsupported`，而 `video.NewGIFDecoder` 与 `video.NewAPNGDecoder` 在所有平台上用纯 Go 解码动图。
 
 <!-- example: video/main.go -->
 ```go
@@ -109,6 +109,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/video"
 )
 
@@ -161,57 +162,57 @@ func (m *model) closeClip() {
 
 // page builds the interface from the state, on the main thread, whenever the
 // window needs a frame.
-func (m *model) page(c ui.C) {
+func (m *model) page() {
 	white := ui.RGB(255, 255, 255)
-	ui.Stack(c).Fill().Children(func() {
-		video.View(c, "Waves", m.waves).Fill()
+	ui.Stack().Fill().Children(func() {
+		video.View("Waves", m.waves).Fill()
 		// Over the clip, which takes the window.
-		ui.Column(c).Absolute().Inset(0).Center().Gap(16).Children(func() {
+		ui.Column().Absolute().Inset(0).Center().Gap(16).Children(func() {
 			if m.clip != nil {
-				m.clipView(c)
+				m.clipView()
 				return
 			}
-			ui.Text(c, "Wavelength").FontSize(44).Bold().Color(white)
-			ui.Row(c).Gap(8).Children(func() {
+			ui.Text("Wavelength").FontSize(44).Bold().Color(white)
+			ui.Row().Gap(8).Children(func() {
 				label := "Pause"
 				if !m.waves.Playing() {
 					label = "Play"
 				}
-				if ui.Button(c, label).Width(96).Clicked() {
+				if ui.Button(label).Width(96).Clicked() {
 					if m.waves.Playing() {
 						m.waves.Pause()
 					} else {
 						m.waves.Play()
 					}
 				}
-				if ui.Button(c, "Watch the clip").Clicked() {
+				if ui.Button("Watch the clip").Clicked() {
 					m.openClip()
 				}
 			})
 			if m.clipErr != nil {
-				ui.Text(c, m.clipErr.Error()).Color(white)
+				ui.Text(m.clipErr.Error()).Color(white)
 			}
 		})
 	})
 }
 
 // clipView shows the color clip and its controls.
-func (m *model) clipView(c ui.C) {
+func (m *model) clipView() {
 	p := m.clip
 	white := ui.RGB(255, 255, 255)
-	ui.Column(c).Width(480).Gap(8).Pad(12).Background(ui.RGBA(0, 0, 0, 0.78)).Radius(12).Children(func() {
-		ui.Stack(c).Width(456).Height(256).Children(func() {
-			video.View(c, "Clip", p).Fill()
+	ui.Column().Width(480).Gap(8).Pad(12).Background(ui.RGBA(0, 0, 0, 0.78)).Radius(12).Children(func() {
+		ui.Stack().Width(456).Height(256).Children(func() {
+			video.View("Clip", p).Fill()
 			if p.Err() != nil {
-				ui.Text(c, p.Err().Error()).Color(white)
+				ui.Text(p.Err().Error()).Color(white)
 			}
 		})
-		ui.Row(c).Gap(8).Items(ui.Center).Children(func() {
+		ui.Row().Gap(8).Items(ui.Center).Children(func() {
 			label := "Pause"
 			if !p.Playing() {
 				label = "Play"
 			}
-			if ui.Button(c, label).Width(72).Clicked() {
+			if ui.Button(label).Width(72).Clicked() {
 				if p.Playing() {
 					p.Pause()
 				} else {
@@ -225,11 +226,11 @@ func (m *model) clipView(c ui.C) {
 			if !m.seek.Dragging() {
 				m.seek.Value = float32(p.Position().Seconds())
 			}
-			if ui.Slider(c, &m.seek).Range(0, duration).Grow(1).Label("Position").Changed() {
+			if ui.Slider(&m.seek).Range(0, duration).Grow(1).Label("Position").Changed() {
 				p.Seek(time.Duration(float64(m.seek.Value) * float64(time.Second)))
 			}
-			ui.Text(c, clock(p.Position())+" / "+clock(p.Duration())).Color(white)
-			if ui.Button(c, "Close").Clicked() {
+			ui.Text(clock(p.Position())+" / "+clock(p.Duration())).Color(white)
+			if ui.Button("Close").Clicked() {
 				m.closeClip()
 			}
 		})
@@ -247,7 +248,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	err = ui.Run(app.Config{Title: "Video", Width: 640, Height: 400}, ui.PageConfig{View: m.page})
+	err = desktop.Run(app.Config{Title: "Video", Width: 640, Height: 400}, ui.PageConfig{View: m.page})
 	m.waves.Close()
 	if m.clip != nil {
 		m.clip.Close()

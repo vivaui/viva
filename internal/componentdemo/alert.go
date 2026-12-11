@@ -17,12 +17,12 @@ var alertComponent = Component{
 }
 components.Alert(canvas, theme, bounds, data)`, PageSnippet: `m.notice = alert.New()
 // in the page:
-m.notice.View(c, alert.Spec{
+m.notice.View(alert.Spec{
     Title:       "Sync complete",
     Description: "All local changes are safely on disk.",
 }).FillWidth()`, PageSnippetZh: `m.notice = alert.New()
 // 在页面中：
-m.notice.View(c, alert.Spec{
+m.notice.View(alert.Spec{
     Title:       "Sync complete",
     Description: "All local changes are safely on disk.",
 }).FillWidth()`},
@@ -30,17 +30,17 @@ m.notice.View(c, alert.Spec{
     Variant: components.AlertDestructive, Icon: icon,
     Title: "Unable to delete project", Description: "Remove any release configurations that still use this project first.",
 }
-components.Alert(canvas, theme, bounds, dangerData)`, PageSnippet: `m.notice.View(c, alert.Spec{
+components.Alert(canvas, theme, bounds, dangerData)`, PageSnippet: `m.notice.View(alert.Spec{
     Status:      ui.StatusDanger,
     Title:       "Unable to delete project",
     Description: "Remove any release configurations that still use this project first.",
-}).FillWidth()`, PageSnippetZh: `m.notice.View(c, alert.Spec{
+}).FillWidth()`, PageSnippetZh: `m.notice.View(alert.Spec{
     Status:      ui.StatusDanger,
     Title:       "Unable to delete project",
     Description: "Remove any release configurations that still use this project first.",
 }).FillWidth()`},
 		{ID: "actions", Title: "操作、关闭与横幅", Description: "Action 与 Closable 给提示条加按钮，关闭后保持关闭；Banner 去掉圆角与侧边框，用于页面顶部。", Snippet: `// A page control only: the canvas recipe has no buttons.
-// See PageSnippet.`, PageSnippet: `m.notice.View(c, alert.Spec{
+// See PageSnippet.`, PageSnippet: `m.notice.View(alert.Spec{
     Status:   ui.StatusWarning,
     Title:    "Host key changed",
     Action:   "Review",
@@ -49,7 +49,7 @@ components.Alert(canvas, theme, bounds, dangerData)`, PageSnippet: `m.notice.Vie
 if m.notice.ActionClicked() {
     // the user pressed Review
 }
-m.offline.View(c, alert.Spec{Status: ui.StatusDanger, Title: "Offline", Banner: true}).FillWidth()`, PageSnippetZh: `m.notice.View(c, alert.Spec{
+m.offline.View(alert.Spec{Status: ui.StatusDanger, Title: "Offline", Banner: true}).FillWidth()`, PageSnippetZh: `m.notice.View(alert.Spec{
     Status:   ui.StatusWarning,
     Title:    "Host key changed",
     Action:   "Review",
@@ -58,7 +58,7 @@ m.offline.View(c, alert.Spec{Status: ui.StatusDanger, Title: "Offline", Banner: 
 if m.notice.ActionClicked() {
     // 用户点了 Review
 }
-m.offline.View(c, alert.Spec{Status: ui.StatusDanger, Title: "Offline", Banner: true}).FillWidth()`},
+m.offline.View(alert.Spec{Status: ui.StatusDanger, Title: "Offline", Banner: true}).FillWidth()`},
 	},
 }
 
@@ -84,18 +84,18 @@ func alertDemoFor(state *State) *alertDemo {
 func (state *State) paintAlert(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	demo := alertDemoFor(state)
 	close := state.Text("关闭", "Close")
-	state.drawPage(canvas, theme, size, 560, state.Text("Alert · 明确反馈", "Alert · Clear feedback"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 560, state.Text("Alert · 明确反馈", "Alert · Clear feedback"), func() {
 		switch state.exampleID {
 		case "variants":
-			demo.notices[0].View(c, alert.Spec{Title: state.Text("同步已完成", "Sync complete"), Description: state.Text("所有本地更改都已安全写入磁盘。", "All local changes are safely on disk.")}).FillWidth()
-			demo.notices[1].View(c, alert.Spec{Status: ui.StatusSuccess, Title: state.Text("已保存", "Saved"), Description: state.Text("所有更改已写入主机。", "All changes were written to the host.")}).FillWidth()
-			demo.notices[2].View(c, alert.Spec{Status: ui.StatusWarning, Title: state.Text("主机密钥已变更", "Host key changed"), Description: state.Text("连接前请先核对。", "Review it before you connect.")}).FillWidth()
-			demo.notices[3].View(c, alert.Spec{Status: ui.StatusDanger, Title: state.Text("无法删除项目", "Unable to delete project"), Description: state.Text("请先移除仍在使用该项目的发布配置。", "Remove any release configurations that still use this project first.")}).FillWidth()
+			demo.notices[0].View(alert.Spec{Title: state.Text("同步已完成", "Sync complete"), Description: state.Text("所有本地更改都已安全写入磁盘。", "All local changes are safely on disk.")}).FillWidth()
+			demo.notices[1].View(alert.Spec{Status: ui.StatusSuccess, Title: state.Text("已保存", "Saved"), Description: state.Text("所有更改已写入主机。", "All changes were written to the host.")}).FillWidth()
+			demo.notices[2].View(alert.Spec{Status: ui.StatusWarning, Title: state.Text("主机密钥已变更", "Host key changed"), Description: state.Text("连接前请先核对。", "Review it before you connect.")}).FillWidth()
+			demo.notices[3].View(alert.Spec{Status: ui.StatusDanger, Title: state.Text("无法删除项目", "Unable to delete project"), Description: state.Text("请先移除仍在使用该项目的发布配置。", "Remove any release configurations that still use this project first.")}).FillWidth()
 		case "actions":
-			demo.notices[0].View(c, alert.Spec{Status: ui.StatusWarning, Title: state.Text("主机密钥已变更", "Host key changed"), Description: state.Text("build-01 的密钥与你信任的不一致。", "The key of build-01 differs from the one you trusted."), Action: state.Text("核对", "Review"), Closable: true, CloseLabel: close}).FillWidth()
-			demo.banner.View(c, alert.Spec{Status: ui.StatusDanger, Title: state.Text("已离线：更改将稍后同步", "Offline: changes will sync later"), Banner: true}).FillWidth()
+			demo.notices[0].View(alert.Spec{Status: ui.StatusWarning, Title: state.Text("主机密钥已变更", "Host key changed"), Description: state.Text("build-01 的密钥与你信任的不一致。", "The key of build-01 differs from the one you trusted."), Action: state.Text("核对", "Review"), Closable: true, CloseLabel: close}).FillWidth()
+			demo.banner.View(alert.Spec{Status: ui.StatusDanger, Title: state.Text("已离线：更改将稍后同步", "Offline: changes will sync later"), Banner: true}).FillWidth()
 		default:
-			demo.notices[0].View(c, alert.Spec{Title: state.Text("同步已完成", "Sync complete"), Description: state.Text("所有本地更改都已安全写入磁盘。远端主机确认了最后一次写入，可以放心关闭会话。", "All local changes are safely on disk. The remote host confirmed the final write, so you can close the session safely.")}).FillWidth()
+			demo.notices[0].View(alert.Spec{Title: state.Text("同步已完成", "Sync complete"), Description: state.Text("所有本地更改都已安全写入磁盘。远端主机确认了最后一次写入，可以放心关闭会话。", "All local changes are safely on disk. The remote host confirmed the final write, so you can close the session safely.")}).FillWidth()
 		}
 	})
 }

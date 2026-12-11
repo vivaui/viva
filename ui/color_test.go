@@ -11,13 +11,14 @@ import (
 func TestColorSwatchChoosesByClick(t *testing.T) {
 	red, blue := gfx.RGB(220, 38, 38), gfx.RGB(37, 99, 235)
 	chosen := red
-	d := openPage(t, func(c ui.C) {
-		ui.Row(c).Gap(4).Children(func() {
+	d := openPage(t, func() {
+		ui.Row().Gap(4).Children(func() {
 			for _, s := range []struct {
 				Name string
 				col  gfx.Color
 			}{{"Red", red}, {"Blue", blue}} {
-				if ui.ColorSwatch(c.Key(s.Name), s.col, chosen == s.col, s.Name).Clicked() {
+				ui.Key(s.Name)
+				if ui.ColorSwatch(s.col, chosen == s.col, s.Name).Clicked() {
 					chosen = s.col
 				}
 			}
@@ -39,8 +40,8 @@ func TestColorSwatchChoosesByClick(t *testing.T) {
 }
 
 func pickerPage(t *testing.T, state *ui.ColorPickerState, Color *gfx.Color) *pageDriver {
-	return openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() { ui.ColorPicker(c, state, Color, "Accent") })
+	return openPage(t, func() {
+		ui.Column().Pad(16).Children(func() { ui.ColorPicker(state, Color, "Accent") })
 	})
 }
 
@@ -72,9 +73,9 @@ func TestColorPickerInvalidHexUsesPanelLabel(t *testing.T) {
 			var state ui.ColorPickerState
 			original := gfx.RGB(10, 20, 30)
 			color := original
-			d := openPage(t, func(c ui.C) {
-				ui.Column(c).Pad(16).Children(func() {
-					ui.ColorPicker(c, &state, &color, "Accent").PanelLabels(base.ColorPickerLabels{InvalidColor: tc.label})
+			d := openPage(t, func() {
+				ui.Column().Pad(16).Children(func() {
+					ui.ColorPicker(&state, &color, "Accent").PanelLabels(base.ColorPickerLabels{InvalidColor: tc.label})
 				})
 			})
 			d.click("Accent")
@@ -161,14 +162,14 @@ func TestColorPickerKeepsTheApplicationID(t *testing.T) {
 	var state ui.ColorPickerState
 	color := gfx.RGB(10, 20, 30)
 	var id gfx.ID
-	d := openPage(t, func(c ui.C) {
+	d := openPage(t, func() {
 		if id.IsZero() {
-			id = ui.ID(c)
+			id = ui.ID()
 		}
-		ui.Row(c).Children(func() {
-			words := ui.Text(c, "Accent").LabelFor(id)
+		ui.Row().Children(func() {
+			words := ui.Text("Accent").LabelFor(id)
 			_ = words
-			ui.ColorPicker(c, &state, &color, "Accent", ui.WithID(id))
+			ui.ColorPicker(&state, &color, "Accent", ui.WithID(id))
 		})
 	})
 	var trigger gfx.Rect
@@ -193,13 +194,14 @@ func TestColorPickerKeepsTheApplicationID(t *testing.T) {
 func TestColorSwatchPaintsWithoutAllocating(t *testing.T) {
 	red, blue := gfx.RGB(220, 38, 38), gfx.RGB(37, 99, 235)
 	chosen := red
-	d := openPage(t, func(c ui.C) {
-		ui.Row(c).Gap(4).Children(func() {
+	d := openPage(t, func() {
+		ui.Row().Gap(4).Children(func() {
 			for _, s := range []struct {
 				Name string
 				col  gfx.Color
 			}{{"Red", red}, {"Blue", blue}, {"Blue2", blue}, {"Red2", red}, {"Red3", red}, {"Blue3", blue}, {"Red4", red}} {
-				ui.ColorSwatch(c.Key(s.Name), s.col, chosen == s.col, s.Name)
+				ui.Key(s.Name)
+				ui.ColorSwatch(s.col, chosen == s.col, s.Name)
 			}
 		})
 	})
@@ -230,10 +232,10 @@ func TestColorPickerLookMethodsApplyToThePickerAndNotToOtherElements(t *testing.
 	var state ui.ColorPickerState
 	color := gfx.RGB(10, 20, 30)
 	pipette := gfx.Icon{ViewBox: 24, Stroke: 1.5}
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(8).Gap(4).Children(func() {
-			ui.ColorPicker(c, &state, &color, "Accent").RoundTrigger().TriggerIcon(&pipette).NoColor(false)
-			ui.Text(c, "plain").RoundTrigger().NoColor(true) // ignored, as documented
+	d := openPage(t, func() {
+		ui.Column().Pad(8).Gap(4).Children(func() {
+			ui.ColorPicker(&state, &color, "Accent").RoundTrigger().TriggerIcon(&pipette).NoColor(false)
+			ui.Text("plain").RoundTrigger().NoColor(true) // ignored, as documented
 		})
 	})
 	d.click("Accent")
@@ -245,8 +247,8 @@ func TestColorPickerLookMethodsApplyToThePickerAndNotToOtherElements(t *testing.
 // A swatch is named by the application with Hit, and declares one hit, not two.
 func TestColorSwatchTakesTheApplicationsIDWithHit(t *testing.T) {
 	id := gfx.Item(77)
-	d := openPage(t, func(c ui.C) {
-		ui.ColorSwatch(c, gfx.RGB(1, 2, 3), true, "Teal").Hit(id, "Teal")
+	d := openPage(t, func() {
+		ui.ColorSwatch(gfx.RGB(1, 2, 3), true, "Teal").Hit(id, "Teal")
 	})
 	n := 0
 	for _, h := range d.driver.Snapshot().Hits {
@@ -269,11 +271,11 @@ func TestColorPickerPanelStandsAboveItsDialog(t *testing.T) {
 	var state ui.ColorPickerState
 	color := gfx.RGB(10, 20, 30)
 	const dialogLayer = 600
-	d := openPage(t, func(c ui.C) {
-		dialog := ui.Dialog(c, ui.DialogSpec{Title: "Pick a color", Width: 480, Layer: dialogLayer})
+	d := openPage(t, func() {
+		dialog := ui.Dialog(ui.DialogSpec{Title: "Pick a color", Width: 480, Layer: dialogLayer})
 		dialog.Body(func() {
-			ui.Column(c).Pad(16).Children(func() {
-				ui.ColorPicker(c, &state, &color, "Accent")
+			ui.Column().Pad(16).Children(func() {
+				ui.ColorPicker(&state, &color, "Accent")
 			})
 		})
 	})
@@ -295,10 +297,10 @@ func TestColorPickerPanelStandsAboveItsDialog(t *testing.T) {
 func TestColorPickerPanelEscapesScrollClip(t *testing.T) {
 	var state ui.ColorPickerState
 	color := gfx.RGB(10, 20, 30)
-	d := openPage(t, func(c ui.C) {
-		ui.Scroll(c).Width(360).Height(400).MarginLeft(100).Children(func() {
-			ui.Column(c).Pad(16).Children(func() {
-				ui.ColorPicker(c, &state, &color, "Accent")
+	d := openPage(t, func() {
+		ui.Scroll().Width(360).Height(400).MarginLeft(100).Children(func() {
+			ui.Column().Pad(16).Children(func() {
+				ui.ColorPicker(&state, &color, "Accent")
 			})
 		})
 	})

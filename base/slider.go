@@ -33,6 +33,7 @@ type SliderState struct {
 	moved    bool    // Key changed the value and no declaration has reported it yet
 	Text     string  // Value as accessibility text, formatted when it changes
 	textOf   float32
+	route    *sliderRoute
 }
 
 // Fraction is how far along its range the value is, 0 to 1: where a slider the caller draws
@@ -131,7 +132,7 @@ const markLabelRoom = 22
 // take; a vertical one is marked with dots only. Keep the slice in the model: a slice
 // made in each paint allocates in each paint.
 //
-//	ui.Slider(c, &m.quality).Range(0, 100).Step(25).Marks(m.marks)
+//	ui.Slider(&m.quality).Range(0, 100).Step(25).Marks(m.marks)
 func (b Box) Marks(marks []SliderMark) Box {
 	if n := b.N(); n.Kind == kindSlider {
 		WidgetsOf(b.f).sliders[n.Aux].marks = marks
@@ -199,20 +200,23 @@ func (f *Frame) MeasureSlider(n *Node) {
 // value at once, or else when the slider is painted.
 func (f *Frame) SettleSlider(n *Node) {
 	d := &WidgetsOf(f).sliders[n.Aux]
+	s := d.state
+	s.off = f.Disabled(n)
+	if s.off {
+		s.dragging = false
+	}
 	if d.settled {
 		return
 	}
 	d.settled = true
-	s := d.state
 	before := s.Value
 	s.Value = s.fit(s.Value)
 	d.changed = s.moved
-	s.off = n.Flags&flagDisabled != 0
 	s.moved = false
 	if f.Surface == nil {
 		return
 	}
-	if n.Flags&flagDisabled != 0 {
+	if s.off {
 		s.dragging = false
 		return
 	}

@@ -21,14 +21,14 @@ func measure(value string, size, weight float32) float32 {
 	return float32(len(value)) * size * 0.55
 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.BeginFrame()
 	canvas.Reset()
 	page.Draw(canvas, gfx.Rect{Width: 600, Height: 400}, view)
 	canvas.EndFrame()
 }
 
-func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
+func open(t testing.TB, view func()) (*ui.Page, *gfx.Canvas) {
 	t.Helper()
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
@@ -51,8 +51,8 @@ func textAt(canvas *gfx.Canvas, value string) (gfx.Text, bool) {
 // Every label and value is painted, the items fill the lines in order and a
 // line starts where the columns run out.
 func TestItemsFillLinesInOrder(t *testing.T) {
-	view := func(c ui.C) {
-		descriptions.View(c, "Details", descriptions.Spec{Title: "Details", Items: items}).FillWidth()
+	view := func() {
+		descriptions.View("Details", descriptions.Spec{Title: "Details", Items: items}).FillWidth()
 	}
 	_, canvas := open(t, view)
 	for _, value := range []string{"Details", "Host", "build-01", "Port", "User", "Key", "ed25519", "Jump", "Notes", "Nightly agent"} {
@@ -81,7 +81,7 @@ func TestColumnsLineUpAcrossLines(t *testing.T) {
 		"vertical": {Items: items, Vertical: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			view := func(c ui.C) { descriptions.View(c, "Details", spec).FillWidth() }
+			view := func() { descriptions.View("Details", spec).FillWidth() }
 			_, canvas := open(t, view)
 			user, _ := textAt(canvas, "User")
 			jump, _ := textAt(canvas, "Jump")
@@ -97,11 +97,11 @@ func TestColumnsLineUpAcrossLines(t *testing.T) {
 // A value the page declares itself takes the place of the text.
 func TestContentReplacesTheValue(t *testing.T) {
 	called := 0
-	custom := []descriptions.Item{{Label: "State", Value: "ignored", Content: func(c ui.C) {
+	custom := []descriptions.Item{{Label: "State", Value: "ignored", Content: func() {
 		called++
-		ui.Text(c, "Online")
+		ui.Text("Online")
 	}}}
-	view := func(c ui.C) { descriptions.View(c, "Details", descriptions.Spec{Items: custom}).FillWidth() }
+	view := func() { descriptions.View("Details", descriptions.Spec{Items: custom}).FillWidth() }
 	_, canvas := open(t, view)
 	if called == 0 {
 		t.Fatal("Content was not called")
@@ -121,7 +121,7 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 		"vertical": {Items: items, Vertical: true, Size: descriptions.Small},
 	} {
 		t.Run(name, func(t *testing.T) {
-			view := func(c ui.C) { descriptions.View(c, "Details", spec).FillWidth() }
+			view := func() { descriptions.View("Details", spec).FillWidth() }
 			page, canvas := open(t, view)
 			if allocations := testing.AllocsPerRun(100, func() { draw(page, canvas, view) }); allocations != 0 {
 				t.Fatalf("warm paint allocated %v times, want 0", allocations)
@@ -131,8 +131,8 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 }
 
 func BenchmarkViewPaint(b *testing.B) {
-	view := func(c ui.C) {
-		descriptions.View(c, "Details", descriptions.Spec{Items: items, Bordered: true}).FillWidth()
+	view := func() {
+		descriptions.View("Details", descriptions.Spec{Items: items, Bordered: true}).FillWidth()
 	}
 	page, canvas := open(b, view)
 	b.ReportAllocs()

@@ -248,6 +248,7 @@ func (canvas *Canvas) SetTextEngine(engine TextEngine) {
 	canvas.monoCells, _ = engine.(MonoCellEngine)
 	canvas.cellSizes = cellSizeMemos{}
 	clear(canvas.fits)
+	canvas.forgetWidths()
 }
 
 // FontGeneration is the generation of the installed engine's fonts

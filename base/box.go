@@ -126,8 +126,8 @@ func (b Box) HitWith(ID gfx.ID, Label string, options gfx.HitOptions) Box {
 // before HitWith when the element needs the options too: after it, Hit restores
 // the element's own control semantics, and LabelFor would leave them unclaimed.
 //
-//	name := ui.Text(c, file.Name).LabelFor(m.files.RowID(i))
-//	ui.ContextMenu(c, name, func(menu *ui.MenuItems) { ... })
+//	name := ui.Text(file.Name).LabelFor(m.files.RowID(i))
+//	ui.ContextMenu(name, func(menu *ui.MenuItems) { ... })
 func (b Box) LabelFor(ID gfx.ID) Box {
 	n := b.N()
 	n.ID = ID
@@ -510,8 +510,8 @@ func (b Box) IconOnly() Box { b.N().ButtonSize = style.SizeIcon; return b }
 // flipped, while it is on, so a second press cannot start the work twice. The control
 // keeps its look, unlike Disabled, which dims it. Loading(false) is the ordinary control.
 //
-//	ui.Button(c, "Connect").Loading(m.connecting).Clicked()
-//	ui.Switch(c, &m.forwarding, "Forwarding").Loading(m.applying)
+//	ui.Button("Connect").Loading(m.connecting).Clicked()
+//	ui.Switch(&m.forwarding, "Forwarding").Loading(m.applying)
 func (b Box) Loading(loading bool) Box {
 	n := b.N()
 	if n.Kind != KindButton && n.Kind != kindSwitch {
@@ -525,7 +525,7 @@ func (b Box) Loading(loading bool) Box {
 // winning over the page's Styles.Switch. Start from components.SwitchRecipe.
 // Other elements ignore it.
 //
-//	ui.Switch(c, &m.on, "Running").SwitchRecipe(components.SwitchRecipe)
+//	ui.Switch(&m.on, "Running").SwitchRecipe(components.SwitchRecipe)
 func (b Box) SwitchRecipe(recipe func(gfx.Theme, gfx.State, float32) style.SwitchLook) Box {
 	if n := b.N(); n.Kind == kindSwitch {
 		b.f.Extra(b.i).switchRecipe = recipe
@@ -537,7 +537,7 @@ func (b Box) SwitchRecipe(recipe func(gfx.Theme, gfx.State, float32) style.Switc
 // rounded rectangle with a square thumb, or SwitchTypeLine, a thin line with a thumb that
 // stands out of it. Other elements ignore it.
 //
-//	ui.Switch(c, &m.on, "Running").SwitchType(ui.SwitchTypeLine)
+//	ui.Switch(&m.on, "Running").SwitchType(ui.SwitchTypeLine)
 func (b Box) SwitchType(kind style.SwitchType) Box {
 	if n := b.N(); n.Kind == kindSwitch {
 		b.f.Extra(b.i).switchKind = kind
@@ -548,7 +548,7 @@ func (b Box) SwitchType(kind style.SwitchType) Box {
 // SwitchText shows checked in a Switch's track while it is on and unchecked while it is off, on
 // the side away from the thumb. The track grows to hold it. Other elements ignore it.
 //
-//	ui.Switch(c, &m.on, "Running").SwitchText("ON", "OFF")
+//	ui.Switch(&m.on, "Running").SwitchText("ON", "OFF")
 func (b Box) SwitchText(checked, unchecked string) Box {
 	if n := b.N(); n.Kind == kindSwitch {
 		extra := b.f.Extra(b.i)
@@ -570,7 +570,7 @@ func (b Box) SwitchIcons(checked, unchecked gfx.Icon) Box {
 // and ring of the button in each state, as PageConfig.Styles.Button is for every button of a
 // page, and wins over it. Start from components.ButtonRecipe and change what differs:
 //
-//	ui.Button(c, "Save").ButtonRecipe(func(t gfx.Theme, v style.Variant, s gfx.State) style.ButtonLook {
+//	ui.Button("Save").ButtonRecipe(func(t gfx.Theme, v style.Variant, s gfx.State) style.ButtonLook {
 //		t.Primary, t.PrimaryForeground = dark, light
 //		return components.ButtonRecipe(t, v, s)
 //	})
@@ -785,8 +785,8 @@ func (b Box) clickInfo() (gfx.ClickInfo, bool) {
 // a container with the header's height that clips. It follows the rows exactly: a
 // negative margin would widen the header instead of moving it.
 //
-//	ui.Row(c).Clip().Height(28).Children(func() {
-//		ui.Row(c).Width(m.files.RowWidth).ScrollWith(&m.files).Children(m.columnTitles)
+//	ui.Row().Clip().Height(28).Children(func() {
+//		ui.Row().Width(m.files.RowWidth).ScrollWith(&m.files).Children(m.columnTitles)
 //	})
 func (b Box) ScrollWith(list *ListState) Box {
 	return b.Absolute().Top(0).Left(-list.ScrollX())

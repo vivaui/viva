@@ -23,10 +23,10 @@ import (
 // a context menu, one menu kind over, which is why it is a fair thing to ask for.
 func TestDropdownMenuTakesTheRowHeight(t *testing.T) {
 	open := true
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			more := ui.Button(c, "More")
-			ui.Menu(c, more, &open, func(Items *ui.MenuItems) {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			more := ui.Button("More")
+			ui.Menu(more, &open, func(Items *ui.MenuItems) {
 				Items.RowHeight(24)
 				Items.Item("One")
 				Items.Item("Two")

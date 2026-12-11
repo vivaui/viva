@@ -13,12 +13,12 @@ func TestAFormFieldTitleLabelsItsControl(t *testing.T) {
 	var row ui.FormFieldState
 	email := ""
 	id := ui.Identity{}
-	d := openPage(t, func(c ui.C) {
+	d := openPage(t, func() {
 		if id.IsZero() {
-			id = ui.ID(c)
+			id = ui.ID()
 		}
-		ui.FormField(c, &row, "Work email").FillWidth().Children(func() {
-			ui.TextField(c, &email, "Email", "you@example.com", ui.WithID(id)).FillWidth()
+		ui.FormField(&row, "Work email").FillWidth().Children(func() {
+			ui.TextField(&email, "Email", "you@example.com", ui.WithID(id)).FillWidth()
 		})
 	})
 	var title ui.Rect

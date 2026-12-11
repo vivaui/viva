@@ -6,7 +6,7 @@ Read after `SKILL.md`. The code is in [`examples/recipes`](https://github.com/vi
 
 | You are building | Start from |
 | --- | --- |
-| A page of preferences | `SettingsRow` inside `Section`; `Section` is the card, insert `ui.Divider(c)` between rows yourself |
+| A page of preferences | `SettingsRow` inside `Section`; `Section` is the card, insert `ui.Divider()` between rows yourself |
 | A list of hosts, files, mailboxes | `ListRow`: hover and keyboard focus reveal the trailing action |
 | A person or a host | `Avatar`, with the presence dot when it has one |
 | A tag, a count, a status | `Badge` with `ToneNeutral`, `ToneAccent` or `ToneDanger` |
@@ -16,7 +16,7 @@ Read after `SKILL.md`. The code is in [`examples/recipes`](https://github.com/vi
 | A list with nothing in it | `EmptyState` |
 | Anything that reacts but is none of these | `Interactive(box, theme)` around your own `Row` (give it `Hit` first) |
 
-The recipes take a `ui.C` and the theme — `func SettingsRow(c ui.C, theme gfx.Theme, ...) ui.Box` — as every page component does, and return the Box the caller reacts from. They are page components: use them where you declare the row, give an interactive row `Hit(ui.ID(c), name)` before `Interactive`, and read `Clicked` from the result. They are not a separate Frame API.
+The recipes take the theme — `func SettingsRow(theme gfx.Theme, ...) ui.Box` — as every page component does, and return the Box the caller reacts from. They are page components: use them where you declare the row, give an interactive row `Hit(ui.ID(), name)` before `Interactive`, and read `Clicked` from the result. They are not a separate Frame API.
 
 ## What makes it look right
 

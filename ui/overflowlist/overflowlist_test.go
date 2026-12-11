@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/overflowlist"
 )
 
@@ -27,9 +28,9 @@ func newModel(n int) *model {
 	return m
 }
 
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(8).Children(func() {
-		m.o.View(c, "Actions", overflowlist.Spec{Items: m.items, Min: m.min}).FillWidth()
+func (m *model) page() {
+	ui.Column().Fill().Pad(8).Children(func() {
+		m.o.View("Actions", overflowlist.Spec{Items: m.items, Min: m.min}).FillWidth()
 		if i, ok := m.o.Clicked(); ok {
 			m.clicked = append(m.clicked, i)
 		}
@@ -44,7 +45,7 @@ type driver struct {
 func open(t *testing.T, m *model, width int) driver {
 	t.Helper()
 	page := ui.NewPage(ui.PageConfig{View: m.page})
-	d, err := app.NewDriver(ui.Configure(page, app.Config{Width: width, Height: 200, Invalidator: new(app.Invalidator)}), nil)
+	d, err := app.NewDriver(desktop.Configure(page, app.Config{Width: width, Height: 200, Invalidator: new(app.Invalidator)}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

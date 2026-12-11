@@ -2,7 +2,6 @@ package componentdemo
 
 import (
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/avatareditor"
 )
 
@@ -46,7 +45,7 @@ editor.AspectRatio, editor.Circular = 1, true
 editor.MaxStageSize = 320
 editor.Labels.Canvas = "Image crop"
 editor.Labels.Hint = "Drag to reposition. Scroll, use the slider, or use the buttons to zoom."
-editor.View(c, "Avatar crop").FillWidth().MaxWidth(360)
+editor.View("Avatar crop").FillWidth().MaxWidth(360)
 m.avatarCrop = editor.State`,
 			PageSnippetZh: `// m.avatarEditor 是 avatareditor.Editor。
 editor := m.avatarEditor
@@ -57,7 +56,7 @@ editor.AspectRatio, editor.Circular = 1, true
 editor.MaxStageSize = 320
 editor.Labels.Canvas = "头像裁切区域"
 editor.Labels.Hint = "拖动图片调整位置，滚轮、滑杆或按钮缩放。"
-editor.View(c, "头像裁切区域").FillWidth().MaxWidth(360)
+editor.View("头像裁切区域").FillWidth().MaxWidth(360)
 m.avatarCrop = editor.State`,
 		},
 		{
@@ -74,7 +73,7 @@ editor.IDs = m.coverIDs
 editor.State = m.coverCrop
 editor.AspectRatio, editor.Circular = 16.0/9.0, false
 editor.MaxStageSize = 320
-editor.View(c, "Cover crop").FillWidth().MaxWidth(440)
+editor.View("Cover crop").FillWidth().MaxWidth(440)
 sourceRegion := editor.Layout().Crop
 m.coverCrop = editor.State
 // sourceRegion is the selected rectangle in the source image.`,
@@ -85,7 +84,7 @@ editor.IDs = m.coverIDs
 editor.State = m.coverCrop
 editor.AspectRatio, editor.Circular = 16.0/9.0, false
 editor.MaxStageSize = 320
-editor.View(c, "封面裁切区域").FillWidth().MaxWidth(440)
+editor.View("封面裁切区域").FillWidth().MaxWidth(440)
 sourceRegion := editor.Layout().Crop
 m.coverCrop = editor.State
 // sourceRegion 是源图片中被选中的区域。`,
@@ -130,8 +129,8 @@ func (state *State) paintAvatarEditor(canvas *gfx.Canvas, theme gfx.Theme, size 
 		Reset: state.Text("重置", "Reset"), Loading: state.Text("正在读取图片…", "Loading image…"),
 		Unavailable: state.Text("无法读取这张图片", "This image could not be displayed."),
 	}
-	state.drawPage(canvas, theme, size, 440, state.Text("头像裁切 · 圆形预览", "Avatar editor · Circular crop"), func(c ui.C) {
-		avatareditor.View(c, state.Text("头像裁切区域", "Image crop"), &demo.view).
+	state.drawPage(canvas, theme, size, 440, state.Text("头像裁切 · 圆形预览", "Avatar editor · Circular crop"), func() {
+		avatareditor.View(state.Text("头像裁切区域", "Image crop"), &demo.view).
 			FillWidth().MaxWidth(440).Height(height)
 	})
 	demo.state = demo.view.State

@@ -14,15 +14,15 @@ var autocompleteComponent = Component{
 	},
 	Examples: []Example{
 		{ID: "default", Title: "候选与自由输入", Description: "上下键移动，回车或 Tab 选中，Esc 关闭；没有高亮候选时回车留给页面，输入候选之外的文字也会保留。与 Combobox 不同，值不限于候选。", Snippet: `m.host = autocomplete.New()
-m.host.View(c, &m.hostField, "Host", "Hostname", autocomplete.Spec{Options: m.known})
+m.host.View(&m.hostField, "Host", "Hostname", autocomplete.Spec{Options: m.known})
 if option, ok := m.host.Chosen(); ok {
     // the field already holds option
 }`, PageSnippet: `m.host = autocomplete.New()
-m.host.View(c, &m.hostField, "Host", "Hostname", autocomplete.Spec{Options: m.known})
+m.host.View(&m.hostField, "Host", "Hostname", autocomplete.Spec{Options: m.known})
 if option, ok := m.host.Chosen(); ok {
     // the field already holds option
 }`, PageSnippetZh: `m.host = autocomplete.New()
-m.host.View(c, &m.hostField, "Host", "Hostname", autocomplete.Spec{Options: m.known})
+m.host.View(&m.hostField, "Host", "Hostname", autocomplete.Spec{Options: m.known})
 if option, ok := m.host.Chosen(); ok {
     // 输入框里已经是 option
 }`},
@@ -61,7 +61,7 @@ func (state *State) paintAutocomplete(canvas *gfx.Canvas, theme gfx.Theme, size 
 		demo.bound = true
 		demo.field.Bind(state.editor)
 	}
-	state.drawPage(canvas, theme, size, 360, state.Text("Autocomplete · 自动补全", "Autocomplete"), func(c ui.C) {
-		demo.a.View(c, &demo.field, state.Text("主机", "Host"), state.Text("主机名", "Hostname"), autocomplete.Spec{Options: autocompleteOptions}).FillWidth()
+	state.drawPage(canvas, theme, size, 360, state.Text("Autocomplete · 自动补全", "Autocomplete"), func() {
+		demo.a.View(&demo.field, state.Text("主机", "Host"), state.Text("主机名", "Hostname"), autocomplete.Spec{Options: autocompleteOptions}).FillWidth()
 	})
 }

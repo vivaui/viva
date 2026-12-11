@@ -5,7 +5,7 @@
 //
 //	m.tools = overflowlist.New()
 //	// in the page:
-//	m.tools.View(c, "Actions", overflowlist.Spec{Items: m.actions}).FillWidth()
+//	m.tools.View("Actions", overflowlist.Spec{Items: m.actions}).FillWidth()
 //	if i, ok := m.tools.Clicked(); ok {
 //		m.run(m.actions[i])
 //	}
@@ -63,6 +63,12 @@ type Spec struct {
 type OverflowList struct {
 	open    bool
 	clicked int // 1 + the item pressed in the paint being declared, or 0
+	// hidden are the actions the row left out, and hiddenFrom the place of the
+	// first of them: what the menu lists. menuFn is the menu's function, which
+	// the Menu keeps for a later paint; it reads them when it runs.
+	hidden     []Item
+	hiddenFrom int
+	menuFn     func(*ui.MenuItems)
 }
 
 // New returns a row.
@@ -72,15 +78,14 @@ func New() *OverflowList { return &OverflowList{} }
 // or from the menu.
 func (o *OverflowList) Clicked() (int, bool) { return o.clicked - 1, o.clicked > 0 }
 
-// View declares the row at c. label names it for assistive technology. The row is
-// one button high and as wide as the room it is given; give it FillWidth. Declare
-// the view on its own, not inside a Memo.
-func (o *OverflowList) View(c ui.C, label string, spec Spec) ui.Box {
+// View declares the row. label names it for assistive technology. The row is
+// one button high and as wide as the room it is given; give it FillWidth.
+func (o *OverflowList) View(label string, spec Spec) ui.Box {
 	if o == nil {
 		panic("overflowlist: View needs its OverflowList")
 	}
 	o.clicked = 0
-	theme := c.Theme()
+	theme := ui.PageTheme()
 	gap := spec.Gap
 	if gap <= 0 {
 		gap = theme.Metrics.GapItem
@@ -91,47 +96,52 @@ func (o *OverflowList) View(c ui.C, label string, spec Spec) ui.Box {
 		more = "More"
 	}
 	n := len(spec.Items)
-	root := ui.Container(c).FillWidth().Label(label)
+	root := ui.Container().FillWidth().Label(label)
 	root.Children(func() {
 		shown := n
 		// The widest row that fits: all of the items, or as many as leave room for the
 		// menu button. Each question is answered from the width the container had in the
 		// last layout.
-		if n > 0 && !c.AtLeast(ui.Width(span(n, button, gap))) {
+		if n > 0 && !ui.AtLeast(ui.Width(span(n, button, gap))) {
 			floor := max(min(max(spec.Min, 1), n), 1)
 			shown = floor
 			for k := n - 1; k > floor; k-- {
-				if c.AtLeast(ui.Width(span(k+1, button, gap))) {
+				if ui.AtLeast(ui.Width(span(k+1, button, gap))) {
 					shown = k
 					break
 				}
 			}
 		}
-		ui.Row(c).FillWidth().Items(ui.Center).Gap(gap).Children(func() {
+		ui.Row().FillWidth().Items(ui.Center).Gap(gap).Children(func() {
 			for i := 0; i < shown; i++ {
 				item := &spec.Items[i]
-				b := ui.Button(c.KeyInt(i), item.Label).Icon(item.Icon).IconOnly().Ghost().Disabled(item.Disabled).Shrink(0)
+				ui.KeyInt(i)
+				b := ui.Button(item.Label).Icon(item.Icon).IconOnly().Ghost().Disabled(item.Disabled).Shrink(0)
 				if b.Clicked() {
 					o.clicked = i + 1
 				}
 			}
 			if shown < n {
-				ui.Spacer(c).Grow(1)
-				trigger := ui.Button(c, more).Icon(moreIcon).IconOnly().Ghost().Shrink(0)
+				ui.Spacer().Grow(1)
+				trigger := ui.Button(more).Icon(moreIcon).IconOnly().Ghost().Shrink(0)
 				if trigger.Clicked() {
 					o.open = !o.open
 				}
-				ui.Menu(c, trigger, &o.open, func(menu *ui.MenuItems) {
-					for i := shown; i < n; i++ {
-						entry := menu.Item(spec.Items[i].Label)
-						if spec.Items[i].Disabled {
-							entry.Disabled(true)
-						}
-						if entry.Clicked() {
-							o.clicked = i + 1
+				o.hidden, o.hiddenFrom = spec.Items[shown:n], shown
+				if o.menuFn == nil {
+					o.menuFn = func(menu *ui.MenuItems) {
+						for i, hidden := range o.hidden {
+							entry := menu.Item(hidden.Label)
+							if hidden.Disabled {
+								entry.Disabled(true)
+							}
+							if entry.Clicked() {
+								o.clicked = o.hiddenFrom + i + 1
+							}
 						}
 					}
-				})
+				}
+				ui.Menu(trigger, &o.open, o.menuFn)
 			}
 		})
 	})

@@ -36,12 +36,14 @@ var declareEveryPaint bool
 type keptDeclaration struct {
 	ok             bool // the paints after it may reuse it
 	volatile       bool // the declaration read the hover or the time
+	overlay        bool // the declaration opened an overlay
 	glides         bool // a List of it glides its rows
 	bounds         Rect
 	theme          uint32
 	scale          float32
 	fonts          uint32
 	inputs         uint64
+	hovered        gfx.ID
 	pressed        gfx.ID
 	focused        gfx.ID
 	focusVisible   bool
@@ -52,6 +54,9 @@ type keptDeclaration struct {
 	// without it for the element having gone, so a paint that does not declare
 	// makes it again. A once request (RequestFocusOnce) is not kept.
 	focusRequest gfx.ID
+	// delivering says the remembered paint was an event pass's: its output is
+	// discarded, so it is neither replayed nor compared with.
+	delivering bool
 	// reused counts the paints that painted a kept declaration, for tests.
 	reused int
 }
@@ -66,7 +71,9 @@ func (p *Page) keep(Surface *gfx.Canvas, bounds Rect) {
 	k.ok = !declareEveryPaint && !k.volatile && !k.glides && p.View.Frame != nil && p.View.Frame.done
 	k.bounds, k.theme, k.inputs = bounds, p.themeEpoch, p.inputs
 	k.scale, k.fonts = Surface.PixelScale(), Surface.FontGeneration()
-	_, k.pressed, k.focused, k.focusVisible = Surface.Interaction()
+	k.hovered, k.pressed, k.focused, k.focusVisible = Surface.Interaction()
+	k.overlay = p.overlay
+	k.delivering = Surface.Delivering()
 	k.listensClicks, k.listensPointer = Surface.ListensForClicks(), Surface.ListensForPointer()
 }
 
@@ -77,12 +84,21 @@ func (p *Page) paintKept(Surface *gfx.Canvas, bounds Rect) bool {
 	if !p.reusable(Surface, bounds) {
 		return false
 	}
+	p.resetShortcutWork()
+	p.identityWork = identityWork{}
 	f := p.View.Frame
 	// What the paint itself adds to the page's routes, it adds again.
 	p.tables = p.tables[:0]
+	if scope := p.identities.tableScope(); scope != nil {
+		scope.next = 0
+	}
 	p.groups, p.groupIDs = p.groups[:0], p.groupIDs[:0]
-	for i := range p.memoBoxes {
-		p.memoBoxes[i].check = 0 // a MemoCheck compares a declared part, and none is declared
+	p.prepareKeptDrags()
+	p.beginRootPaint() // the root's scroll areas and tables register as they paint
+	if len(p.memoChecks) != 0 {
+		for i := range p.memoBoxes {
+			p.memoBoxes[i].check = 0 // a MemoCheck compares a declared part, and none is declared
+		}
 	}
 	// What the declaration asked of the canvas, which the canvas forgot at Reset.
 	if p.kept.listensClicks {
@@ -99,17 +115,23 @@ func (p *Page) paintKept(Surface *gfx.Canvas, bounds Rect) bool {
 	p.retry = false
 	f.Surface = Surface
 	f.reusing = true
+	clear(p.copied)
+	p.copied = p.copied[:0]
+	// A painter reads the page's bounds, theme and canvas as it paints, so the
+	// page is the one being painted on this thread: nothing is declared here.
+	outerPage, outerPainting := currentPage, paintingCtx
+	currentPage, paintingCtx = p, &p.ctx
+	defer func() { currentPage, paintingCtx = outerPage, outerPainting }()
 	f.paint()
 	f.reusing = false
+	p.finishDragPaint()
 	if p.retry {
 		p.retry = false
 		if Surface.Rewind(start) {
 			return false
 		}
 	}
-	if len(p.memos) > 0 {
-		Surface.KeepPrevious(true)
-	}
+	p.keepReplayRetention(Surface)
 	p.kept.reused++
 	return true
 }
@@ -118,7 +140,10 @@ func (p *Page) paintKept(Surface *gfx.Canvas, bounds Rect) bool {
 func (p *Page) reusable(Surface *gfx.Canvas, bounds Rect) bool {
 	k := &p.kept
 	f := p.View.Frame
-	if !k.ok || declareEveryPaint || f == nil || !f.done || !Surface.HoverOnly() {
+	// A tracked value changed, or the root read one that did: what the last
+	// declaration shows of it is over, whatever the paint was asked for.
+	if !k.ok || k.delivering || declareEveryPaint || f == nil || !f.done || f.Surface != Surface || !Surface.HoverOnly() ||
+		p.rootScope.dirty || p.rootScope.readChanged || len(p.staleDeriveds) != 0 {
 		return false
 	}
 	p.currentTheme()
@@ -136,13 +161,16 @@ func (p *Page) reusable(Surface *gfx.Canvas, bounds Rect) bool {
 		return false
 	}
 	if !hovered.IsZero() {
-		for i := range p.memoBoxes {
-			box := &p.memoBoxes[i]
-			if !box.copy {
-				continue
-			}
-			for _, hit := range Surface.PreviousHits(box.entry.Span) {
+		// The parts the last paint copied: the ones it painted, which are near
+		// the clip, not every part the page keeps.
+		for _, entry := range p.copied {
+			for _, hit := range Surface.PreviousHits(entry.Span) {
 				if hit.ID == hovered {
+					// A copied part has no elements to paint its hover with:
+					// the page is declared, and the parts near the view that
+					// take the pointer with it, so the hovers after it find
+					// their elements and paint again from the declaration.
+					p.declareShown = true
 					return false
 				}
 			}
@@ -153,10 +181,109 @@ func (p *Page) reusable(Surface *gfx.Canvas, bounds Rect) bool {
 
 // glidingLists reports whether a List the page declared glides its rows.
 func (p *Page) glidingLists() bool {
+	for _, state := range p.listStates {
+		if state.Glide.Duration > 0 {
+			return true
+		}
+	}
 	for _, list := range p.lists {
 		if list.state.Glide.Duration > 0 {
 			return true
 		}
 	}
 	return false
+}
+
+// A page whose root declares nothing that keeps state is itself a scope: when
+// nothing it shows can have changed, the paint copies what its last declaration
+// painted instead of declaring, laying out and painting it again. Nothing can
+// have changed when
+//
+//   - no scope read a tracked value that changed, and every scope still holds
+//     what it declared (its routes, its inputs, its transitions);
+//   - no event reached the page since it declared (Page.inputs), and the
+//     pointer, the pressed control and the focus are what they were;
+//   - the window is the size, theme, display scale and fonts it was, and no
+//     overlay root or toast is live, which declare on every paint;
+//   - the last paint asked for no other frame.
+//
+// The root's own routes are checked as a scope's are. An overlay declared at
+// the root itself keeps the page out: it declares on every paint.
+func (p *Page) rootSkippable(Surface *gfx.Canvas, bounds Rect) bool {
+	k := &p.kept
+	f := p.View.Frame
+	if !p.quiet || p.rootStateful || p.rootScope.dirty || len(p.staleDeriveds) != 0 || declareEveryPaint || !k.ok || k.delivering ||
+		f == nil || !f.done || f.Surface != Surface || Surface.Delivering() || p.replayRetention == nil {
+		return false
+	}
+	// The tooltip of shortened text under the pointer is painted by the frame's
+	// painters, which a replay does not run: the paint goes to them.
+	if p.hoverText.Text != "" {
+		return false
+	}
+	p.currentTheme()
+	if bounds != k.bounds || p.themeEpoch != k.theme || p.inputs != k.inputs ||
+		Surface.PixelScale() != k.scale || Surface.FontGeneration() != k.fonts {
+		return false
+	}
+	hovered, pressed, focused, focusVisible := Surface.Interaction()
+	if hovered != k.hovered || pressed != k.pressed || focused != k.focused || focusVisible != k.focusVisible {
+		return false
+	}
+	return p.scopesUnchanged()
+}
+
+// scopesUnchanged reports whether every scope of the page still holds what it
+// declared: no tracked value it read has changed, and its routes, inputs and
+// transitions are what they were.
+func (p *Page) scopesUnchanged() bool {
+	if !p.memoRoutesUnchanged(&p.rootScope) {
+		return false
+	}
+	for entry := p.memoRoots.first; entry != nil; entry = entry.next {
+		if !p.scopeUnchanged(entry) {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *Page) scopeUnchanged(entry *memoEntry) bool {
+	if entry.dirty || entry.invalid || entry.stale || entry.temporal || !p.memoRoutesUnchanged(entry) {
+		return false
+	}
+	for child := entry.children.first; child != nil; child = child.next {
+		if !p.scopeUnchanged(child) {
+			return false
+		}
+	}
+	return true
+}
+
+// replayRoot copies what the page's last declaration painted, and reports
+// whether it did. The canvas forgets at Reset what the declaration asked of it,
+// so it is asked again.
+func (p *Page) replayRoot(Surface *gfx.Canvas) bool {
+	k := &p.kept
+	if k.listensClicks {
+		Surface.Clicked(gfx.ID{})
+	}
+	if k.listensPointer {
+		Surface.PointerOn(gfx.ID{})
+	}
+	if !k.focusRequest.IsZero() {
+		Surface.RequestFocus(k.focusRequest)
+	}
+	span, ok := Surface.ReplayAt(p.rootSpan, 0, 0)
+	if !ok {
+		return false
+	}
+	// No painter runs: what the last paint's painters read and declared is
+	// kept, once the replay is known to stand.
+	Surface.KeepMotion()
+	Surface.KeepHitMotions(span.FirstHit() - p.rootSpan.FirstHit())
+	Surface.KeepFocusRouting()
+	p.rootSpan = span
+	p.rootReplays++
+	return true
 }

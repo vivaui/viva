@@ -29,11 +29,11 @@ func newPage(theme gfx.Theme) *ui.Page {
 }
 
 // draw declares build into a 360 wide page and returns what it painted.
-func draw(page *ui.Page, theme gfx.Theme, canvas *gfx.Canvas, build func(c ui.C)) {
+func draw(page *ui.Page, theme gfx.Theme, canvas *gfx.Canvas, build func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
-	page.Draw(canvas, gfx.Rect{Width: 360, Height: 480}, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(12).Children(func() { build(c) })
+	page.Draw(canvas, gfx.Rect{Width: 360, Height: 480}, func() {
+		ui.Column().Pad(16).Gap(12).Children(func() { build() })
 	})
 	canvas.EndFrame()
 }
@@ -55,27 +55,27 @@ func hitOf(t *testing.T, canvas *gfx.Canvas, label string) gfx.ID {
 // themes: a recipe that overflows its column or paints nothing is broken
 // whatever it looks like.
 func TestEveryRecipePaintsInsideItsRoom(t *testing.T) {
-	recipes := map[string]func(c ui.C, theme gfx.Theme) ui.Box{
-		"settings row": func(c ui.C, theme gfx.Theme) ui.Box {
-			return SettingsRow(c, theme, "Notifications", "Tell me when a long transfer finishes, even while the window is closed.", new(bool))
+	recipes := map[string]func(theme gfx.Theme) ui.Box{
+		"settings row": func(theme gfx.Theme) ui.Box {
+			return SettingsRow(theme, "Notifications", "Tell me when a long transfer finishes, even while the window is closed.", new(bool))
 		},
-		"list row": func(c ui.C, theme gfx.Theme) ui.Box {
-			return ListRow(c, theme, glyph, glyph, "production-database-primary-replica-eu-west-1", "ssh", false)
+		"list row": func(theme gfx.Theme) ui.Box {
+			return ListRow(theme, glyph, glyph, "production-database-primary-replica-eu-west-1", "ssh", false)
 		},
-		"avatar": func(c ui.C, theme gfx.Theme) ui.Box { return Avatar(c, theme, 40, "AB", true) },
-		"badge":  func(c ui.C, theme gfx.Theme) ui.Box { return Badge(c, theme, ToneDanger, "Failed") },
-		"stat": func(c ui.C, theme gfx.Theme) ui.Box {
-			return StatCard(c, theme, "1,284", "Active sessions", gfx.RGB(99, 102, 241), gfx.RGB(236, 72, 153))
+		"avatar": func(theme gfx.Theme) ui.Box { return Avatar(theme, 40, "AB", true) },
+		"badge":  func(theme gfx.Theme) ui.Box { return Badge(theme, ToneDanger, "Failed") },
+		"stat": func(theme gfx.Theme) ui.Box {
+			return StatCard(theme, "1,284", "Active sessions", gfx.RGB(99, 102, 241), gfx.RGB(236, 72, 153))
 		},
-		"hero": func(c ui.C, theme gfx.Theme) ui.Box {
-			return Hero(c, theme, "Welcome back", "Pick up where you left off on any of your hosts.", "Open")
+		"hero": func(theme gfx.Theme) ui.Box {
+			return Hero(theme, "Welcome back", "Pick up where you left off on any of your hosts.", "Open")
 		},
-		"icon button": func(c ui.C, theme gfx.Theme) ui.Box { return IconButton(c, theme, glyph, "Search", false) },
-		"empty state": func(c ui.C, theme gfx.Theme) ui.Box {
-			return EmptyState(c, theme, glyph, "No hosts yet", "Add a host to connect to it from here.", "Add host")
+		"icon button": func(theme gfx.Theme) ui.Box { return IconButton(theme, glyph, "Search", false) },
+		"empty state": func(theme gfx.Theme) ui.Box {
+			return EmptyState(theme, glyph, "No hosts yet", "Add a host to connect to it from here.", "Add host")
 		},
-		"section": func(c ui.C, theme gfx.Theme) ui.Box {
-			return Section(c, theme, "General", true, func() { ui.Text(c, "content") })
+		"section": func(theme gfx.Theme) ui.Box {
+			return Section(theme, "General", true, func() { ui.Text("content") })
 		},
 	}
 	for name, recipe := range recipes {
@@ -84,7 +84,7 @@ func TestEveryRecipePaintsInsideItsRoom(t *testing.T) {
 				canvas := canvasWith(gfx.ID{}, gfx.ID{}, false)
 				page := newPage(theme)
 				var box ui.Box
-				draw(page, theme, canvas, func(c ui.C) { box = recipe(c, theme) })
+				draw(page, theme, canvas, func() { box = recipe(theme) })
 				if len(canvas.Rectangles())+len(canvas.Triangles())+len(canvas.Texts()) == 0 {
 					t.Fatal("painted nothing")
 				}
@@ -100,14 +100,14 @@ func TestPencilOfAListRowAppearsWithTheRowAndOnlyThen(t *testing.T) {
 	theme := gfx.LightTheme()
 	page := newPage(theme)
 	canvas := canvasWith(gfx.ID{}, gfx.ID{}, false)
-	draw(page, theme, canvas, func(c ui.C) {
-		ListRow(c, theme, glyph, glyph, "host", "ssh", false)
+	draw(page, theme, canvas, func() {
+		ListRow(theme, glyph, glyph, "host", "ssh", false)
 	})
 	row := hitOf(t, canvas, "host")
 	triangles := func(hovered, focused gfx.ID, visible bool) int {
 		canvas := canvasWith(hovered, focused, visible)
-		draw(page, theme, canvas, func(c ui.C) {
-			ListRow(c, theme, glyph, glyph, "host", "ssh", false)
+		draw(page, theme, canvas, func() {
+			ListRow(theme, glyph, glyph, "host", "ssh", false)
 		})
 		return len(canvas.Triangles())
 	}
@@ -127,16 +127,16 @@ func TestInteractiveDrawsItsRingOnlyForVisibleKeyboardFocus(t *testing.T) {
 	theme := gfx.LightTheme()
 	page := newPage(theme)
 	canvas := canvasWith(gfx.ID{}, gfx.ID{}, false)
-	draw(page, theme, canvas, func(c ui.C) {
-		row := ui.Row(c).Size(80, 32).Radius(8).Hit(ui.ID(c), "x")
-		Interactive(row, theme).Children(func() { ui.Text(c, "x") })
+	draw(page, theme, canvas, func() {
+		row := ui.Row().Size(80, 32).Radius(8).Hit(ui.ID(), "x")
+		Interactive(row, theme).Children(func() { ui.Text("x") })
 	})
 	target := hitOf(t, canvas, "x")
 	ringed := func(focusVisible bool) bool {
 		canvas := canvasWith(gfx.ID{}, target, focusVisible)
-		draw(page, theme, canvas, func(c ui.C) {
-			row := ui.Row(c).Size(80, 32).Radius(8).Hit(ui.ID(c), "x")
-			Interactive(row, theme).Children(func() { ui.Text(c, "x") })
+		draw(page, theme, canvas, func() {
+			row := ui.Row().Size(80, 32).Radius(8).Hit(ui.ID(), "x")
+			Interactive(row, theme).Children(func() { ui.Text("x") })
 		})
 		for _, triangle := range canvas.Triangles() {
 			if triangle.Color == ring(theme) {
@@ -157,9 +157,9 @@ func TestAvatarDotTakesNoRoom(t *testing.T) {
 	theme := gfx.LightTheme()
 	page := newPage(theme)
 	var with, without ui.Box
-	draw(page, theme, canvasWith(gfx.ID{}, gfx.ID{}, false), func(c ui.C) {
-		with = Avatar(c, theme, 40, "AB", true)
-		without = Avatar(c, theme, 40, "AB", false)
+	draw(page, theme, canvasWith(gfx.ID{}, gfx.ID{}, false), func() {
+		with = Avatar(theme, 40, "AB", true)
+		without = Avatar(theme, 40, "AB", false)
 	})
 	if with.Rect().Width != 40 || with.Rect().Height != 40 || without.Rect().Height != 40 {
 		t.Errorf("avatars are %+v and %+v, want 40 square", with.Rect(), without.Rect())
@@ -173,7 +173,7 @@ func TestDisabledIconButtonIsInert(t *testing.T) {
 	theme := gfx.LightTheme()
 	page := newPage(theme)
 	canvas := canvasWith(gfx.ID{}, gfx.ID{}, false)
-	draw(page, theme, canvas, func(c ui.C) { IconButton(c, theme, glyph, "Search", true) })
+	draw(page, theme, canvas, func() { IconButton(theme, glyph, "Search", true) })
 	target := hitOf(t, canvas, "Search")
 	for _, hit := range canvas.Hits() {
 		if hit.ID == target {
@@ -192,8 +192,8 @@ func TestASwitchedOffSectionFadesTheControlsInIt(t *testing.T) {
 	fill := func(enabled bool) float32 {
 		canvas := canvasWith(gfx.ID{}, gfx.ID{}, false)
 		var save ui.Box
-		draw(page, theme, canvas, func(c ui.C) {
-			Section(c, theme, "General", enabled, func() { save = ui.Button(c, "Save") })
+		draw(page, theme, canvas, func() {
+			Section(theme, "General", enabled, func() { save = ui.Button("Save") })
 		})
 		for _, rectangle := range canvas.Rectangles() {
 			if rectangle.Bounds.X == save.Rect().X && rectangle.Bounds.Y == save.Rect().Y {
@@ -212,8 +212,8 @@ func TestRecipesReportClicks(t *testing.T) {
 	theme := gfx.LightTheme()
 	page := newPage(theme)
 	canvas := canvasWith(gfx.ID{}, gfx.ID{}, false)
-	draw(page, theme, canvas, func(c ui.C) {
-		if Hero(c, theme, "t", "x", "Open").Clicked() {
+	draw(page, theme, canvas, func() {
+		if Hero(theme, "t", "x", "Open").Clicked() {
 			t.Error("a click was reported with none delivered")
 		}
 	})
@@ -227,16 +227,16 @@ func TestAWarmRecipePageAllocatesNothing(t *testing.T) {
 	run := func() {
 		canvas.Reset()
 		canvas.BeginFrame()
-		page.Draw(canvas, gfx.Rect{Width: 360, Height: 800}, func(c ui.C) {
-			ui.Column(c).Pad(16).Gap(12).Children(func() {
-				SettingsRow(c, theme, "Notifications", "Tell me when a transfer finishes.", &on)
-				ListRow(c, theme, glyph, glyph, "host", "ssh", true)
-				Avatar(c, theme, 40, "AB", true)
-				Badge(c, theme, ToneAccent, "New")
-				StatCard(c, theme, "12", "Sessions", gfx.RGB(1, 2, 3), gfx.RGB(4, 5, 6))
-				Hero(c, theme, "Hello", "A line of text.", "Open")
-				IconButton(c, theme, glyph, "Search", false)
-				Section(c, theme, "General", false, func() { ui.Text(c, "content") })
+		page.Draw(canvas, gfx.Rect{Width: 360, Height: 800}, func() {
+			ui.Column().Pad(16).Gap(12).Children(func() {
+				SettingsRow(theme, "Notifications", "Tell me when a transfer finishes.", &on)
+				ListRow(theme, glyph, glyph, "host", "ssh", true)
+				Avatar(theme, 40, "AB", true)
+				Badge(theme, ToneAccent, "New")
+				StatCard(theme, "12", "Sessions", gfx.RGB(1, 2, 3), gfx.RGB(4, 5, 6))
+				Hero(theme, "Hello", "A line of text.", "Open")
+				IconButton(theme, glyph, "Search", false)
+				Section(theme, "General", false, func() { ui.Text("content") })
 			})
 		})
 		canvas.EndFrame()

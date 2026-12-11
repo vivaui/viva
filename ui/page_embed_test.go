@@ -15,7 +15,7 @@ type paneModel struct {
 	sidebar  gfx.Scope
 	View     ui.View
 	page     *ui.Page
-	pageView func(ui.C)
+	pageView func()
 
 	sideClicks int
 	clicks     int
@@ -35,25 +35,26 @@ func newPaneModel() *paneModel {
 	return m
 }
 
-func (m *paneModel) pane(c ui.C) {
-	ui.Column(c).Pad(8).Gap(8).Children(func() {
-		if ui.Button(c, "Inner").Clicked() {
+func (m *paneModel) pane() {
+	ui.Column().Pad(8).Gap(8).Children(func() {
+		if ui.Button("Inner").Clicked() {
 			m.clicks++
 		}
-		ui.Switch(c, &m.on, "Toggle")
-		ui.TextField(c, &m.Name, "Name", "")
-		more := ui.Button(c, "More")
+		ui.Switch(&m.on, "Toggle")
+		ui.TextField(&m.Name, "Name", "")
+		more := ui.Button("More")
 		if more.Clicked() {
 			m.menu = !m.menu
 		}
-		ui.Popover(c, more, &m.menu, ui.PopoverSpec{Align: ui.Start}, func() { ui.Text(c, "Menu item") })
-		ui.Select(c, &m.Size, []string{"S", "M", "L"}, nil).Placeholder("Size").Width(120)
-		ui.Tabs(c, &m.tab, []string{"General", "Keys"}, nil)
+		ui.Popover(more, &m.menu, ui.PopoverSpec{Align: ui.Start}, func() { ui.Text("Menu item") })
+		ui.Select(&m.Size, []string{"S", "M", "L"}, nil).Placeholder("Size").Width(120)
+		ui.Tabs(&m.tab, []string{"General", "Keys"}, nil)
 		for _, row := range m.rows {
-			ui.Row(c.Key(row)).Gap(8).Children(func() {
-				ui.Text(c, row)
-				if ui.Button(c, "Delete").Clicked() {
-					c.After(func() { m.remove(row) })
+			ui.Key(row)
+			ui.Row().Gap(8).Children(func() {
+				ui.Text(row)
+				if ui.Button("Delete").Clicked() {
+					ui.After(func() { m.remove(row) })
 				}
 			})
 		}
@@ -72,7 +73,7 @@ func (m *paneModel) remove(row string) {
 // pageSlot paints page into the slot the Frame laid out for it, as a pane of a
 // Frame-laid-out window is written as a page. The page is drawn on the host
 // canvas so its controls keep the host's identities.
-func pageSlot(f *ui.Frame, page *ui.Page, View func(ui.C)) ui.Box {
+func pageSlot(f *ui.Frame, page *ui.Page, View func()) ui.Box {
 	return f.Slot().Draw(func(d *ui.DrawContext) {
 		page.Draw(d.Canvas, d.Rect, View)
 	})
@@ -207,11 +208,11 @@ type embeddedControlModel struct {
 	keys, pointers, Scrolls int
 }
 
-func (m *embeddedControlModel) page(c ui.C) {
+func (m *embeddedControlModel) page() {
 	m.handlers.Key = func(gfx.KeyEvent) gfx.EventResult { m.keys++; return gfx.EventResult{Handled: true} }
 	m.handlers.Pointer = func(gfx.PointerEvent) gfx.EventResult { m.pointers++; return gfx.EventResult{Handled: true} }
 	m.handlers.Scroll = func(gfx.ScrollEvent) gfx.EventResult { m.Scrolls++; return gfx.EventResult{Handled: true} }
-	ui.Control(c, "Canvas", &m.handlers).Fill()
+	ui.Control("Canvas", &m.handlers).Fill()
 }
 
 func TestEmbeddedPageRoutesControls(t *testing.T) {

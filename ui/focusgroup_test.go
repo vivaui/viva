@@ -14,19 +14,20 @@ type focusGroupModel struct {
 	picks []string
 }
 
-func (m *focusGroupModel) page(c ui.C) {
-	ui.Column(c).Pad(16).Gap(8).Children(func() {
-		ui.Button(c, "before")
-		ui.Row(c).Gap(4).FocusGroup(m.axis).Children(func() {
+func (m *focusGroupModel) page() {
+	ui.Column().Pad(16).Gap(8).Children(func() {
+		ui.Button("before")
+		ui.Row().Gap(4).FocusGroup(m.axis).Children(func() {
 			for _, name := range []string{"cut", "copy", "paste"} {
-				if ui.Button(c.Key(name), name).Clicked() {
+				ui.Key(name)
+				if ui.Button(name).Clicked() {
 					m.picks = append(m.picks, name)
 				}
 			}
-			ui.TextField(c, &m.query, "Find", "").Width(120)
-			ui.Button(c, "undo")
+			ui.TextField(&m.query, "Find", "").Width(120)
+			ui.Button("undo")
 		})
-		ui.Button(c, "after")
+		ui.Button("after")
 	})
 }
 
@@ -138,13 +139,13 @@ func TestFocusGroupRepaintAllocates(t *testing.T) {
 // FocusGroup moves the focus, and Box.State says which member has it.
 type rovingStripModel struct {
 	selected int
-	View     func(ui.C)
+	View     func()
 }
 
-func (m *rovingStripModel) page(c ui.C) {
-	ui.Row(c).Gap(4).FocusGroup(ui.FocusHorizontal).Children(func() {
+func (m *rovingStripModel) page() {
+	ui.Row().Gap(4).FocusGroup(ui.FocusHorizontal).Children(func() {
 		for i := range 3 {
-			member := ui.ButtonBase(c, fmt.Sprintf("tab %d", i)).Size(60, 24)
+			member := ui.ButtonBase(fmt.Sprintf("tab %d", i)).Size(60, 24)
 			if member.State().Focused {
 				m.selected = i
 			}
@@ -175,7 +176,7 @@ func TestRovingStripIsBuildableFromThePublicAPI(t *testing.T) {
 type gridFocusModel struct {
 	columns int
 	orderFn ui.FocusOrder
-	View    func(ui.C)
+	View    func()
 }
 
 func (m *gridFocusModel) order(current int, key gfx.Key, count int) (int, bool) {
@@ -198,10 +199,10 @@ func (m *gridFocusModel) order(current int, key gfx.Key, count int) (int, bool) 
 	return 0, false
 }
 
-func (m *gridFocusModel) page(c ui.C) {
-	ui.Grid(c, 140).FocusGroup(ui.FocusBoth).FocusOrder(m.orderFn).Children(func() {
+func (m *gridFocusModel) page() {
+	ui.Grid(140).FocusGroup(ui.FocusBoth).FocusOrder(m.orderFn).Children(func() {
 		for i := range 6 {
-			ui.Button(c, fmt.Sprintf("cell %d", i))
+			ui.Button(fmt.Sprintf("cell %d", i))
 		}
 	})
 }

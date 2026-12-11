@@ -22,7 +22,7 @@ func captureWeb(t *testing.T) *web.Config {
 
 func TestRunCanvasHandsTheApplicationToThePage(t *testing.T) {
 	var tree gfx.Tree
-	var invalidator Invalidator
+	var delivery Delivery
 	canvas := &gfx.Canvas{}
 	wakeCount, requests := 0, 0
 	updated := false
@@ -48,19 +48,19 @@ func TestRunCanvasHandsTheApplicationToThePage(t *testing.T) {
 		}
 		got.Waker.Bind(func() { requests++ })
 		defer got.Waker.Unbind()
-		if !invalidator.Post(func() { updated = true }) || requests != 1 || updated {
+		if !delivery.Post(func() { updated = true }) || requests != 1 || updated {
 			t.Fatal("Post must schedule a page wake without running the update inline")
 		}
 		got.OnWake()
 		got.OnClosed()
-		if invalidator.Post(func() { t.Error("late update ran") }) {
+		if delivery.Post(func() { t.Error("late update ran") }) {
 			t.Error("a closed page must refuse posts")
 		}
 		got.OnWake()
 		return nil
 	}
 	err := RunCanvas(Config{
-		Title: "Notes", Tree: &tree, Invalidator: &invalidator,
+		Title: "Notes", Tree: &tree, Delivery: &delivery,
 		OnWake: func() {
 			wakeCount++
 			if !updated {

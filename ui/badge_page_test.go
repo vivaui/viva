@@ -14,9 +14,9 @@ import (
 func TestBadgePagePropertiesReachTheChip(t *testing.T) {
 	ink := gfx.Color{Red: 1, Alpha: 1}
 	var target gfx.Hit
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(20).Children(func() {
-			ui.Badge(c, "beta").FontSize(18).Weight(gfx.WeightBold).Color(ink).
+	d := openPage(t, func() {
+		ui.Column().Pad(20).Children(func() {
+			ui.Badge("beta").FontSize(18).Weight(gfx.WeightBold).Color(ink).
 				Width(120).Height(40).Radius(7).Hit(gfx.Item(3), "beta")
 		})
 	})
@@ -60,11 +60,11 @@ func TestBadgePagePropertiesReachTheChip(t *testing.T) {
 
 // Children replace the label; the badge stays one button for the pointer.
 func TestBadgePageChildrenReplaceTheLabel(t *testing.T) {
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(20).Children(func() {
-			ui.Badge(c, "beta").Hit(gfx.Item(4), "beta").Children(func() {
-				ui.Text(c, "one")
-				ui.Text(c, "two")
+	d := openPage(t, func() {
+		ui.Column().Pad(20).Children(func() {
+			ui.Badge("beta").Hit(gfx.Item(4), "beta").Children(func() {
+				ui.Text("one")
+				ui.Text("two")
 			})
 		})
 	})
@@ -102,8 +102,8 @@ func TestPageStylesDressBadges(t *testing.T) {
 		return style.ButtonLook{Background: fill, Foreground: ink, Filled: true, Radius: 4}
 	}}
 	d := openPageWith(t, ui.PageConfig{
-		View: func(c ui.C) {
-			ui.Column(c).Pad(20).Children(func() { ui.Badge(c, "beta").Hit(gfx.Item(5), "beta") })
+		View: func() {
+			ui.Column().Pad(20).Children(func() { ui.Badge("beta").Hit(gfx.Item(5), "beta") })
 		},
 		Styles: styles,
 	}, app.Config{})
@@ -174,12 +174,12 @@ var badgeVariants = [...]func(ui.Box) ui.Box{
 
 // denseBadges is a page made of badges, as a status-heavy workbench row is:
 // every variant, with and without Hit, in several rows.
-func denseBadges(c ui.C) {
-	ui.Column(c).Fill().Pad(12).Gap(6).Children(func() {
+func denseBadges() {
+	ui.Column().Fill().Pad(12).Gap(6).Children(func() {
 		for row := 0; row < 20; row++ {
-			ui.Row(c).FillWidth().Gap(6).Children(func() {
+			ui.Row().FillWidth().Gap(6).Children(func() {
 				for i, label := range badgeLabels {
-					badge := badgeVariants[(row+i)%len(badgeVariants)](ui.Badge(c, label))
+					badge := badgeVariants[(row+i)%len(badgeVariants)](ui.Badge(label))
 					if (row+i)%2 == 0 {
 						badge.Hit(gfx.Item(row*len(badgeLabels)+i), label)
 					}

@@ -16,14 +16,14 @@ func TestInvalidPageControlsPaintTheDestructiveBorder(t *testing.T) {
 			look := func(invalid bool) (string, bool) {
 				var on, active bool
 				size := "M"
-				d := openPage(t, page(func(c ui.C) {
+				d := openPage(t, page(func() {
 					switch kind {
 					case "checkbox":
-						ui.Checkbox(c, &on, "Accept").Invalid(invalid)
+						ui.Checkbox(&on, "Accept").Invalid(invalid)
 					case "toggle":
-						ui.Toggle(c, &active, "Bold").Outline().Invalid(invalid)
+						ui.Toggle(&active, "Bold").Outline().Invalid(invalid)
 					case "select":
-						ui.Select(c, &size, []string{"S", "M"}, nil).Placeholder("Size").Invalid(invalid)
+						ui.Select(&size, []string{"S", "M"}, nil).Placeholder("Size").Invalid(invalid)
 					}
 				}))
 				primitives := d.driver.Snapshot().Primitives
@@ -57,22 +57,22 @@ func TestInvalidPageControlsCarryTheSemanticState(t *testing.T) {
 			size, framework := "M", "Go"
 			var field ui.Field
 			field.Invalid = true
-			d := openPage(t, page(func(c ui.C) {
+			d := openPage(t, page(func() {
 				switch kind {
 				case "checkbox":
-					ui.Checkbox(c, &on, "Accept").Invalid(true)
+					ui.Checkbox(&on, "Accept").Invalid(true)
 				case "switch":
-					ui.Switch(c, &on, "Notifications").Invalid(true)
+					ui.Switch(&on, "Notifications").Invalid(true)
 				case "toggle":
-					ui.Toggle(c, &active, "Bold").Outline().Invalid(true)
+					ui.Toggle(&active, "Bold").Outline().Invalid(true)
 				case "select":
-					ui.Select(c, &size, []string{"S", "M"}, nil).Placeholder("Size").Invalid(true)
+					ui.Select(&size, []string{"S", "M"}, nil).Placeholder("Size").Invalid(true)
 				case "text field":
-					ui.TextField(c, &field, "Email", "", ui.WithID(gfx.Item(1)))
+					ui.TextField(&field, "Email", "", ui.WithID(gfx.Item(1)))
 				case "text area":
-					ui.TextArea(c, &field, "Notes", "", ui.WithID(gfx.Item(1)))
+					ui.TextArea(&field, "Notes", "", ui.WithID(gfx.Item(1)))
 				case "combobox":
-					ui.Combobox(c, &framework, []string{"Go", "Rust"}, func(value string) string { return value }, "Framework").Invalid(true)
+					ui.Combobox(&framework, []string{"Go", "Rust"}, func(value string) string { return value }, "Framework").Invalid(true)
 				}
 			}))
 			hits := d.driver.Snapshot().Hits
@@ -95,8 +95,8 @@ func TestInvalidPageControlsCarryTheSemanticState(t *testing.T) {
 // whole-control Disabled makes every option inert.
 func TestChoiceDisablesOptionsFromThePage(t *testing.T) {
 	view := "List"
-	d := openPage(t, page(func(c ui.C) {
-		ui.Choice(c, &view, []string{"List", "Board", "Timeline"}, nil).DisabledOptions([]bool{false, false, true})
+	d := openPage(t, page(func() {
+		ui.Choice(&view, []string{"List", "Board", "Timeline"}, nil).DisabledOptions([]bool{false, false, true})
 	}))
 	if hit := d.hit("Timeline"); !hit.Disabled || hit.Focusable {
 		t.Fatalf("Timeline hit = %+v, want disabled and not focusable", hit)
@@ -114,8 +114,8 @@ func TestChoiceDisablesOptionsFromThePage(t *testing.T) {
 	}
 
 	locked := "List"
-	d = openPage(t, page(func(c ui.C) {
-		ui.Choice(c, &locked, []string{"List", "Board"}, nil).Disabled(true)
+	d = openPage(t, page(func() {
+		ui.Choice(&locked, []string{"List", "Board"}, nil).Disabled(true)
 	}))
 	for _, hit := range d.driver.Snapshot().Hits {
 		if hit.Role == gfx.RoleRadio && (!hit.Disabled || hit.Focusable) {
@@ -132,12 +132,12 @@ func TestValidationOptionsPaintWithoutAllocating(t *testing.T) {
 	views := []string{"List", "Board", "Timeline"}
 	disabled := []bool{false, false, true}
 	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-	draw := func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.Checkbox(c, &on, "Accept").Invalid(!on)
-			ui.Toggle(c, &active, "Bold").Outline().Invalid(true)
-			ui.Select(c, &size, labels, nil).Placeholder("Size").Invalid(true)
-			ui.Choice(c, &view, views, nil).DisabledOptions(disabled)
+	draw := func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.Checkbox(&on, "Accept").Invalid(!on)
+			ui.Toggle(&active, "Bold").Outline().Invalid(true)
+			ui.Select(&size, labels, nil).Placeholder("Size").Invalid(true)
+			ui.Choice(&view, views, nil).DisabledOptions(disabled)
 		})
 	}
 	drawPage(page, canvas, draw)
@@ -149,8 +149,8 @@ func TestValidationOptionsPaintWithoutAllocating(t *testing.T) {
 // A Disabled page Select is reported and painted inert.
 func TestDisabledPageSelectIsInert(t *testing.T) {
 	size := "M"
-	d := openPage(t, page(func(c ui.C) {
-		ui.Select(c, &size, []string{"S", "M"}, nil).Placeholder("Size").Disabled(true)
+	d := openPage(t, page(func() {
+		ui.Select(&size, []string{"S", "M"}, nil).Placeholder("Size").Disabled(true)
 	}))
 	for _, hit := range d.driver.Snapshot().Hits {
 		if hit.Role == gfx.RoleCombobox {

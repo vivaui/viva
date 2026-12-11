@@ -27,7 +27,7 @@ type listDemo struct {
 	theme     gfx.Theme
 	dark      bool
 	density   gfx.Density
-	viewFn    func(ui.C)
+	viewFn    func()
 	rowFn     func(ui.ListRow)
 	pageDraw  func(*ui.DrawContext)
 }
@@ -87,19 +87,19 @@ func (d *listDemo) pageFor(state *State, theme gfx.Theme) *ui.Page {
 
 // view is the page: a column heading that follows the rows sideways, the list, and
 // what the list does under it.
-func (d *listDemo) view(c ui.C) {
-	theme := c.Theme()
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Clip().Height(24).Children(func() {
-			ui.Row(c).Width(640).PadX(8).Gap(8).Items(ui.Center).ScrollWith(&d.list).Children(func() {
-				ui.Row(c).Width(16)
-				ui.Text(c, d.text("名称", "Name")).Grow(1).Weight(gfx.WeightSemibold)
-				ui.Text(c, d.text("大小", "Size")).Width(90).TextEnd().Weight(gfx.WeightSemibold)
-				ui.Text(c, d.text("修改时间", "Modified")).Width(150).TextEnd().Weight(gfx.WeightSemibold)
+func (d *listDemo) view() {
+	theme := ui.PageTheme()
+	ui.Column().Fill().Children(func() {
+		ui.Row().Clip().Height(24).Children(func() {
+			ui.Row().Width(640).PadX(8).Gap(8).Items(ui.Center).ScrollWith(&d.list).Children(func() {
+				ui.Row().Width(16)
+				ui.Text(d.text("名称", "Name")).Grow(1).Weight(gfx.WeightSemibold)
+				ui.Text(d.text("大小", "Size")).Width(90).TextEnd().Weight(gfx.WeightSemibold)
+				ui.Text(d.text("修改时间", "Modified")).Width(150).TextEnd().Weight(gfx.WeightSemibold)
 			})
 		})
-		ui.List(c, &d.list, len(d.rows), d.rowFn).Label(d.text("文件", "Files")).Grow(1)
-		ui.Text(c, d.text(
+		ui.List(&d.list, len(d.rows), d.rowFn).Label(d.text("文件", "Files")).Grow(1)
+		ui.Text(d.text(
 			"拖动行排序；Shift 或 Cmd/Ctrl 点击多选；Shift+滚轮横向滚动。",
 			"Drag rows to reorder; Shift- or Cmd/Ctrl-click to choose several; Shift-wheel scrolls sideways.")).
 			FontSize(12).Color(theme.MutedForeground).PadY(6)
@@ -108,21 +108,21 @@ func (d *listDemo) view(c ui.C) {
 
 // row is one file, or a section heading.
 func (d *listDemo) row(row ui.ListRow) {
-	theme := row.C.Theme()
+	theme := ui.PageTheme()
 	item := &d.rows[row.Index]
 	if row.Header {
 		row.Element.Height(32).PadX(8).Items(ui.Center).Background(theme.Muted)
-		ui.Text(row.C, item.name).FontSize(12).Weight(gfx.WeightSemibold).Color(theme.MutedForeground)
+		ui.Text(item.name).FontSize(12).Weight(gfx.WeightSemibold).Color(theme.MutedForeground)
 		return
 	}
 	row.Element.Height(32).PadX(8).Gap(8).Items(ui.Center)
 	if row.Selected() {
 		row.Element.Background(theme.Accent)
 	}
-	ui.Row(row.C).Size(16, 16).Radius(4).Background(theme.Primary)
-	ui.Text(row.C, item.name).Grow(1).Ellipsis()
-	ui.Text(row.C, item.size).Width(90).TextEnd().FontSize(12).Color(theme.MutedForeground)
-	ui.Text(row.C, item.date).Width(150).TextEnd().FontSize(12).Color(theme.MutedForeground)
+	ui.Row().Size(16, 16).Radius(4).Background(theme.Primary)
+	ui.Text(item.name).Grow(1).Ellipsis()
+	ui.Text(item.size).Width(90).TextEnd().FontSize(12).Color(theme.MutedForeground)
+	ui.Text(item.date).Width(150).TextEnd().FontSize(12).Color(theme.MutedForeground)
 }
 
 // reorder moves the dragged rows, which the list passes ascending, before row to.
@@ -168,8 +168,8 @@ var listComponent = Component{
 		d.pageFor(state, theme)
 		state.drawPage(canvas, theme, size, 560, d.text(
 			"List · 虚拟化、选择与排序", "List · virtualization, selection and reorder"),
-			func(c ui.C) {
-				ui.Slot(c).FillWidth().Height(310).Draw(d.pageDraw)
+			func() {
+				ui.Slot().FillWidth().Height(310).Draw(d.pageDraw)
 			})
 	},
 	scroll: func(state *State, event gfx.ScrollEvent) gfx.EventResult {
@@ -178,9 +178,9 @@ var listComponent = Component{
 		}
 		return state.list.page.Wheel(event)
 	},
-	Examples: []Example{{ID: "selection", Title: "文件列表", Description: "文件、大小与修改时间并排；顶部那一组的标题随滚动留在顶部，多选和拖动排序都由列表本身处理。", Height: 400, Snippet: `files := ui.List(c, &m.files, len(m.files), func(row ui.ListRow) {
+	Examples: []Example{{ID: "selection", Title: "文件列表", Description: "文件、大小与修改时间并排；顶部那一组的标题随滚动留在顶部，多选和拖动排序都由列表本身处理。", Height: 400, Snippet: `files := ui.List(&m.files, len(m.files), func(row ui.ListRow) {
     row.Element.Height(28).PadX(8).Gap(8).Children(func() {
-        ui.Text(row.C, m.files[row.Index].Name)
+        ui.Text(m.files[row.Index].Name)
     })
 }).Label("Files").Grow(1)
 m.files.Header = func(i int) bool { return m.files[i].Header }
@@ -208,33 +208,33 @@ files := []file{
     {ID: 14, Name: "Icon set.zip", Size: "2.9 MB", Date: "2026-10-25 07:41"},
     {ID: 15, Name: "Palette.png", Size: "310 KB", Date: "2026-10-24 12:55"},
 }
-theme := c.Theme()
+theme := ui.PageTheme()
 m.files.Key = func(i int) int { return files[i].ID }
 m.files.Header = func(i int) bool { return files[i].Header }
 m.files.Selection = &m.selection
 m.files.Reorder = m.reorder
 m.files.RowWidth = 640
-ui.Row(c).Clip().Height(24).Children(func() {
-    ui.Row(c).Width(640).PadX(8).Gap(8).Items(ui.Center).ScrollWith(&m.files).Children(func() {
-        ui.Text(c, "Name").Grow(1).Bold()
-        ui.Text(c, "Size").Width(90).TextEnd().Bold()
-        ui.Text(c, "Modified").Width(150).TextEnd().Bold()
+ui.Row().Clip().Height(24).Children(func() {
+    ui.Row().Width(640).PadX(8).Gap(8).Items(ui.Center).ScrollWith(&m.files).Children(func() {
+        ui.Text("Name").Grow(1).Bold()
+        ui.Text("Size").Width(90).TextEnd().Bold()
+        ui.Text("Modified").Width(150).TextEnd().Bold()
     })
 })
-ui.List(c, &m.files, len(files), func(row ui.ListRow) {
+ui.List(&m.files, len(files), func(row ui.ListRow) {
     item := files[row.Index]
     if item.Header {
         row.Element.Height(32).PadX(8).Background(theme.Muted)
-        ui.Text(row.C, item.Name).Bold()
+        ui.Text(item.Name).Bold()
         return
     }
     row.Element.Height(32).PadX(8).Gap(8).Items(ui.Center)
     if row.Selected() {
         row.Element.Background(theme.Accent)
     }
-    ui.Text(row.C, item.Name).Grow(1).Ellipsis()
-    ui.Text(row.C, item.Size).Width(90).TextEnd().Muted()
-    ui.Text(row.C, item.Date).Width(150).TextEnd().Muted()
+    ui.Text(item.Name).Grow(1).Ellipsis()
+    ui.Text(item.Size).Width(90).TextEnd().Muted()
+    ui.Text(item.Date).Width(150).TextEnd().Muted()
 }).Label("Files").Grow(1)`, PageSnippetZh: `type file struct {
     ID               int
     Name, Size, Date string
@@ -257,32 +257,32 @@ files := []file{
     {ID: 14, Name: "Icon set.zip", Size: "2.9 MB", Date: "2026-10-25 07:41"},
     {ID: 15, Name: "Palette.png", Size: "310 KB", Date: "2026-10-24 12:55"},
 }
-theme := c.Theme()
+theme := ui.PageTheme()
 m.files.Key = func(i int) int { return files[i].ID }
 m.files.Header = func(i int) bool { return files[i].Header }
 m.files.Selection = &m.selection
 m.files.Reorder = m.reorder
 m.files.RowWidth = 640
-ui.Row(c).Clip().Height(24).Children(func() {
-    ui.Row(c).Width(640).PadX(8).Gap(8).Items(ui.Center).ScrollWith(&m.files).Children(func() {
-        ui.Text(c, "名称").Grow(1).Bold()
-        ui.Text(c, "大小").Width(90).TextEnd().Bold()
-        ui.Text(c, "修改时间").Width(150).TextEnd().Bold()
+ui.Row().Clip().Height(24).Children(func() {
+    ui.Row().Width(640).PadX(8).Gap(8).Items(ui.Center).ScrollWith(&m.files).Children(func() {
+        ui.Text("名称").Grow(1).Bold()
+        ui.Text("大小").Width(90).TextEnd().Bold()
+        ui.Text("修改时间").Width(150).TextEnd().Bold()
     })
 })
-ui.List(c, &m.files, len(files), func(row ui.ListRow) {
+ui.List(&m.files, len(files), func(row ui.ListRow) {
     item := files[row.Index]
     if item.Header {
         row.Element.Height(32).PadX(8).Background(theme.Muted)
-        ui.Text(row.C, item.Name).Bold()
+        ui.Text(item.Name).Bold()
         return
     }
     row.Element.Height(32).PadX(8).Gap(8).Items(ui.Center)
     if row.Selected() {
         row.Element.Background(theme.Accent)
     }
-    ui.Text(row.C, item.Name).Grow(1).Ellipsis()
-    ui.Text(row.C, item.Size).Width(90).TextEnd().Muted()
-    ui.Text(row.C, item.Date).Width(150).TextEnd().Muted()
+    ui.Text(item.Name).Grow(1).Ellipsis()
+    ui.Text(item.Size).Width(90).TextEnd().Muted()
+    ui.Text(item.Date).Width(150).TextEnd().Muted()
 }).Label("文件").Grow(1)`}},
 }

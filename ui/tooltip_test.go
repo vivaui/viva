@@ -21,7 +21,7 @@ func textTooltip(d *pageDriver) string {
 }
 
 // openTipsPage opens a page with EllipsisTooltips on.
-func openTipsPage(t *testing.T, View func(ui.C)) *pageDriver {
+func openTipsPage(t *testing.T, View func()) *pageDriver {
 	t.Helper()
 	return openPageWith(t, ui.PageConfig{View: View, EllipsisTooltips: true}, app.Config{})
 }
@@ -35,21 +35,21 @@ func TestEllipsisTooltip(t *testing.T) {
 			width := float32(100)
 			clicks := 0
 			var label ui.Box
-			d := openTipsPage(t, func(c ui.C) {
-				ui.Column(c).Pad(40).Gap(20).Children(func() {
+			d := openTipsPage(t, func() {
+				ui.Column().Pad(40).Gap(20).Children(func() {
 					row := func() {
-						if ui.Row(c).Width(width).HitWith(ui.ID(c), "Open file", gfx.HitOptions{Role: gfx.RoleButton}).Children(func() {
-							label = ui.Text(c, full).Ellipsis()
+						if ui.Row().Width(width).HitWith(ui.ID(), "Open file", gfx.HitOptions{Role: gfx.RoleButton}).Children(func() {
+							label = ui.Text(full).Ellipsis()
 						}).Clicked() {
 							clicks++
 						}
 					}
 					if memo {
-						ui.Memo(c, width, row)
+						ui.MemoOn(width, row)
 					} else {
 						row()
 					}
-					ui.Text(c, "Already complete…").Ellipsis()
+					ui.Text("Already complete…").Ellipsis()
 				})
 			})
 			d.repaint() // allow the memo to replay while the pointer is elsewhere
@@ -88,10 +88,10 @@ func TestEllipsisTooltipWithoutAHit(t *testing.T) {
 	theme := ui.LightTheme()
 	theme.TooltipDelay = 500 * time.Millisecond
 	var first, second ui.Box
-	d := openPageWith(t, ui.PageConfig{Theme: &theme, EllipsisTooltips: true, View: func(c ui.C) {
-		ui.Column(c).Pad(40).Gap(20).Children(func() {
-			first = ui.Text(c, "First complete filename.txt").Width(80).Ellipsis()
-			second = ui.Text(c, "Second complete filename.txt").Width(80).Ellipsis()
+	d := openPageWith(t, ui.PageConfig{Theme: &theme, EllipsisTooltips: true, View: func() {
+		ui.Column().Pad(40).Gap(20).Children(func() {
+			first = ui.Text("First complete filename.txt").Width(80).Ellipsis()
+			second = ui.Text("Second complete filename.txt").Width(80).Ellipsis()
 		})
 	}}, app.Config{})
 	if err := d.driver.Move(center(first.Rect())); err != nil {
@@ -124,14 +124,14 @@ func TestEllipsisTooltipClippingAndExistingHint(t *testing.T) {
 	const full = "Complete filename before the suffix.txt"
 	var text ui.Box
 	covered := false
-	d := openTipsPage(t, func(c ui.C) {
-		ui.Column(c).Pad(40).Children(func() {
-			ui.Row(c).Width(60).Height(30).Clip().HitWith(ui.ID(c), "Row", gfx.HitOptions{Role: gfx.RoleButton}).Tooltip("Open file").Children(func() {
-				text = ui.Text(c, full).Width(100).Shrink(0).Ellipsis()
+	d := openTipsPage(t, func() {
+		ui.Column().Pad(40).Children(func() {
+			ui.Row().Width(60).Height(30).Clip().HitWith(ui.ID(), "Row", gfx.HitOptions{Role: gfx.RoleButton}).Tooltip("Open file").Children(func() {
+				text = ui.Text(full).Width(100).Shrink(0).Ellipsis()
 			})
-			ui.Text(c, "Already complete…").Ellipsis()
+			ui.Text("Already complete…").Ellipsis()
 			if covered {
-				ui.Row(c).Absolute().Left(0).Top(0).Size(200, 200).HitWith(ui.ID(c), "Cover", gfx.HitOptions{Role: gfx.RoleButton})
+				ui.Row().Absolute().Left(0).Top(0).Size(200, 200).HitWith(ui.ID(), "Cover", gfx.HitOptions{Role: gfx.RoleButton})
 			}
 		})
 	})
@@ -169,10 +169,10 @@ func TestEllipsisTooltipClippingAndExistingHint(t *testing.T) {
 func TestMaxLinesTooltipAndLiteralEllipsis(t *testing.T) {
 	const full = "First line\nSecond line\nThird line"
 	var paragraph, complete ui.Box
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(40).Gap(30).EllipsisTooltip(true).Children(func() {
-			paragraph = ui.Text(c, full).Width(220).MaxLines(2)
-			complete = ui.Text(c, "Already complete…").Ellipsis()
+	d := openPage(t, func() {
+		ui.Column().Pad(40).Gap(30).EllipsisTooltip(true).Children(func() {
+			paragraph = ui.Text(full).Width(220).MaxLines(2)
+			complete = ui.Text("Already complete…").Ellipsis()
 		})
 	})
 	if err := d.driver.Move(center(paragraph.Rect())); err != nil {
@@ -196,10 +196,10 @@ func TestEllipsisTooltipIsOffByDefault(t *testing.T) {
 	const full = "Complete configuration name (3)"
 	value := full
 	var text ui.Box
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(40).Gap(20).Children(func() {
-			text = ui.Text(c, "Complete filename before the suffix.txt").Width(80).Ellipsis()
-			ui.Select(c, &value, []string{full}, nil).Width(112)
+	d := openPage(t, func() {
+		ui.Column().Pad(40).Gap(20).Children(func() {
+			text = ui.Text("Complete filename before the suffix.txt").Width(80).Ellipsis()
+			ui.Select(&value, []string{full}, nil).Width(112)
 		})
 	})
 	if err := d.driver.Move(center(text.Rect())); err != nil {
@@ -244,9 +244,9 @@ func selectTrigger(d *pageDriver) gfx.Hit {
 func TestEllipsisTooltipOnASelectAndItsList(t *testing.T) {
 	const full = "A complete configuration name far too long for the trigger, and for the list that opens below it"
 	value := full
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(40).Children(func() {
-			ui.Select(c, &value, []string{full, "Short"}, nil).Width(112).EllipsisTooltip(true)
+	d := openPage(t, func() {
+		ui.Column().Pad(40).Children(func() {
+			ui.Select(&value, []string{full, "Short"}, nil).Width(112).EllipsisTooltip(true)
 		})
 	})
 	trigger := selectTrigger(d)
@@ -292,11 +292,11 @@ func sameWrapped(lines, text string) bool {
 // the page's and over one further out.
 func TestEllipsisTooltipFollowsTheSubtree(t *testing.T) {
 	var off, on ui.Box
-	d := openTipsPage(t, func(c ui.C) {
-		ui.Column(c).Pad(40).Gap(20).EllipsisTooltip(false).Children(func() {
-			off = ui.Text(c, "Off: complete filename before the suffix.txt").Width(80).Ellipsis()
-			ui.Row(c).EllipsisTooltip(true).Children(func() {
-				on = ui.Text(c, "On: complete filename before the suffix.txt").Width(80).Ellipsis()
+	d := openTipsPage(t, func() {
+		ui.Column().Pad(40).Gap(20).EllipsisTooltip(false).Children(func() {
+			off = ui.Text("Off: complete filename before the suffix.txt").Width(80).Ellipsis()
+			ui.Row().EllipsisTooltip(true).Children(func() {
+				on = ui.Text("On: complete filename before the suffix.txt").Width(80).Ellipsis()
 			})
 		})
 	})
@@ -318,14 +318,14 @@ func TestEllipsisTooltipFollowsTheSubtree(t *testing.T) {
 // the one its rectangle happens to be over.
 func TestEllipsisTooltipInAPopupFollowsWhereItWasDeclared(t *testing.T) {
 	var inside, outside ui.Box
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).EllipsisTooltip(true).Children(func() {
-			ui.Overlay(c, ui.OverlaySpec{Bounds: gfx.Rect{X: 20, Y: 20, Width: 200, Height: 40}}).Children(func() {
-				inside = ui.Text(c, "Inside: complete filename before the suffix.txt").Width(80).Ellipsis()
+	d := openPage(t, func() {
+		ui.Column().EllipsisTooltip(true).Children(func() {
+			ui.Overlay(ui.OverlaySpec{Bounds: gfx.Rect{X: 20, Y: 20, Width: 200, Height: 40}}).Children(func() {
+				inside = ui.Text("Inside: complete filename before the suffix.txt").Width(80).Ellipsis()
 			})
 		})
-		ui.Overlay(c, ui.OverlaySpec{Bounds: gfx.Rect{X: 20, Y: 120, Width: 200, Height: 40}}).Children(func() {
-			outside = ui.Text(c, "Outside: complete filename before the suffix.txt").Width(80).Ellipsis()
+		ui.Overlay(ui.OverlaySpec{Bounds: gfx.Rect{X: 20, Y: 120, Width: 200, Height: 40}}).Children(func() {
+			outside = ui.Text("Outside: complete filename before the suffix.txt").Width(80).Ellipsis()
 		})
 	})
 	if err := d.driver.Move(center(inside.Rect())); err != nil {
@@ -348,9 +348,9 @@ func TestEllipsisTooltipSettingRedeclaresAMemo(t *testing.T) {
 	const full = "Complete filename before the suffix.txt"
 	on := true
 	var text ui.Box
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(40).EllipsisTooltip(on).Children(func() {
-			ui.Memo(c, 1, func() { text = ui.Text(c, full).Width(80).Ellipsis() })
+	d := openPage(t, func() {
+		ui.Column().Pad(40).EllipsisTooltip(on).Children(func() {
+			ui.MemoOn(1, func() { text = ui.Text(full).Width(80).Ellipsis() })
 		})
 	})
 	at := text.Rect() // a copied Memo declares no Box
@@ -412,7 +412,7 @@ func hoveredHint(t *testing.T, d *pageDriver) gfx.Rect {
 
 // openSidesPage opens a page large enough for a tooltip on every side of text
 // in its middle.
-func openSidesPage(t *testing.T, tips bool, View func(ui.C)) *pageDriver {
+func openSidesPage(t *testing.T, tips bool, View func()) *pageDriver {
 	t.Helper()
 	return openPageWith(t, ui.PageConfig{View: View, EllipsisTooltips: tips}, app.Config{Width: 1200, Height: 900})
 }
@@ -423,9 +423,9 @@ func TestEllipsisTooltipOn(t *testing.T) {
 	const full = "Complete filename before the suffix.txt"
 	for _, side := range []ui.TooltipSide{ui.TooltipTop, ui.TooltipRight, ui.TooltipBottom, ui.TooltipLeft} {
 		var text ui.Box
-		d := openSidesPage(t, true, func(c ui.C) {
-			ui.Column(c).Pad(400).EllipsisTooltipOn(side).Children(func() {
-				text = ui.Text(c, full).Width(80).Ellipsis()
+		d := openSidesPage(t, true, func() {
+			ui.Column().Pad(400).EllipsisTooltipOn(side).Children(func() {
+				text = ui.Text(full).Width(80).Ellipsis()
 			})
 		})
 		if err := d.driver.Move(center(text.Rect())); err != nil {
@@ -436,11 +436,11 @@ func TestEllipsisTooltipOn(t *testing.T) {
 		}
 	}
 	var plain, top ui.Box
-	d := openSidesPage(t, true, func(c ui.C) {
-		ui.Column(c).Pad(4).EllipsisTooltipOn(ui.TooltipTop).Children(func() {
-			top = ui.Text(c, full).Width(80).Ellipsis()
+	d := openSidesPage(t, true, func() {
+		ui.Column().Pad(4).EllipsisTooltipOn(ui.TooltipTop).Children(func() {
+			top = ui.Text(full).Width(80).Ellipsis()
 		})
-		ui.Column(c).Pad(400).Children(func() { plain = ui.Text(c, full).Width(80).Ellipsis() })
+		ui.Column().Pad(400).Children(func() { plain = ui.Text(full).Width(80).Ellipsis() })
 	})
 	if err := d.driver.Move(center(top.Rect())); err != nil {
 		t.Fatal(err)
@@ -461,17 +461,17 @@ func TestEllipsisTooltipOn(t *testing.T) {
 // element sets both, and the side alone turns nothing on.
 func TestEllipsisTooltipOnFollowsTheSubtree(t *testing.T) {
 	var alone, kept, nearer, reversed ui.Box
-	d := openSidesPage(t, false, func(c ui.C) {
-		ui.Column(c).Pad(400).Gap(40).EllipsisTooltipOn(ui.TooltipRight).Children(func() {
-			alone = ui.Text(c, "Alone: complete filename before the suffix.txt").Width(80).Ellipsis()
-			ui.Row(c).EllipsisTooltip(true).Children(func() {
-				kept = ui.Text(c, "Kept: complete filename before the suffix.txt").Width(80).Ellipsis()
+	d := openSidesPage(t, false, func() {
+		ui.Column().Pad(400).Gap(40).EllipsisTooltipOn(ui.TooltipRight).Children(func() {
+			alone = ui.Text("Alone: complete filename before the suffix.txt").Width(80).Ellipsis()
+			ui.Row().EllipsisTooltip(true).Children(func() {
+				kept = ui.Text("Kept: complete filename before the suffix.txt").Width(80).Ellipsis()
 			})
-			ui.Row(c).EllipsisTooltip(true).EllipsisTooltipOn(ui.TooltipTop).Children(func() {
-				nearer = ui.Text(c, "Nearer: complete filename before the suffix.txt").Width(80).Ellipsis()
+			ui.Row().EllipsisTooltip(true).EllipsisTooltipOn(ui.TooltipTop).Children(func() {
+				nearer = ui.Text("Nearer: complete filename before the suffix.txt").Width(80).Ellipsis()
 			})
-			ui.Row(c).EllipsisTooltipOn(ui.TooltipLeft).EllipsisTooltip(true).Children(func() {
-				reversed = ui.Text(c, "Reversed: complete filename before the suffix.txt").Width(80).Ellipsis()
+			ui.Row().EllipsisTooltipOn(ui.TooltipLeft).EllipsisTooltip(true).Children(func() {
+				reversed = ui.Text("Reversed: complete filename before the suffix.txt").Width(80).Ellipsis()
 			})
 		})
 	})
@@ -501,13 +501,13 @@ func TestEllipsisTooltipOnInAPopup(t *testing.T) {
 	const full = "A complete configuration name far too long for the trigger, and for the list that opens below it, which the window cannot hold either, so the list shortens it with an ellipsis and the tooltip shows the rest"
 	value := full
 	var overlay ui.Box
-	d := openSidesPage(t, true, func(c ui.C) {
-		ui.Column(c).Pad(400).Children(func() {
-			ui.Select(c, &value, []string{full, "Short"}, nil).Width(112).EllipsisTooltipOn(ui.TooltipTop)
+	d := openSidesPage(t, true, func() {
+		ui.Column().Pad(400).Children(func() {
+			ui.Select(&value, []string{full, "Short"}, nil).Width(112).EllipsisTooltipOn(ui.TooltipTop)
 		})
-		ui.Column(c).EllipsisTooltipOn(ui.TooltipRight).Children(func() {
-			ui.Overlay(c, ui.OverlaySpec{Bounds: gfx.Rect{X: 300, Y: 540, Width: 200, Height: 40}}).Children(func() {
-				overlay = ui.Text(c, "Overlay: complete filename before the suffix.txt").Width(80).Ellipsis()
+		ui.Column().EllipsisTooltipOn(ui.TooltipRight).Children(func() {
+			ui.Overlay(ui.OverlaySpec{Bounds: gfx.Rect{X: 300, Y: 540, Width: 200, Height: 40}}).Children(func() {
+				overlay = ui.Text("Overlay: complete filename before the suffix.txt").Width(80).Ellipsis()
 			})
 		})
 	})
@@ -544,9 +544,9 @@ func TestEllipsisTooltipOnInAPopup(t *testing.T) {
 func TestOverflowTooltipOpensOnTheEllipsisSide(t *testing.T) {
 	const full = "Trust all projects in /workspace/long-directory/projects"
 	checked := false
-	d := openSidesPage(t, false, func(c ui.C) {
-		ui.Column(c).Pad(400).EllipsisTooltipOn(ui.TooltipLeft).Children(func() {
-			ui.Checkbox(c, &checked, "Trust /workspace/…/projects").OverflowTooltip(full)
+	d := openSidesPage(t, false, func() {
+		ui.Column().Pad(400).EllipsisTooltipOn(ui.TooltipLeft).Children(func() {
+			ui.Checkbox(&checked, "Trust /workspace/…/projects").OverflowTooltip(full)
 		})
 	})
 	if err := d.driver.Move(center(d.hit("Trust /workspace/…/projects").Bounds)); err != nil {
@@ -562,9 +562,9 @@ func TestEllipsisTooltipOnRedeclaresAMemo(t *testing.T) {
 	const full = "Complete filename before the suffix.txt"
 	side := ui.TooltipRight
 	var text ui.Box
-	d := openSidesPage(t, true, func(c ui.C) {
-		ui.Column(c).Pad(400).EllipsisTooltipOn(side).Children(func() {
-			ui.Memo(c, 1, func() { text = ui.Text(c, full).Width(80).Ellipsis() })
+	d := openSidesPage(t, true, func() {
+		ui.Column().Pad(400).EllipsisTooltipOn(side).Children(func() {
+			ui.MemoOn(1, func() { text = ui.Text(full).Width(80).Ellipsis() })
 		})
 	})
 	at := text.Rect() // a copied Memo declares no Box
@@ -592,9 +592,9 @@ func TestEllipsisTooltipOnRedeclaresAMemo(t *testing.T) {
 func TestOverflowTooltipKeepsCheckboxCaptionClickable(t *testing.T) {
 	const full = "Trust all projects in /workspace/long-directory/projects"
 	checked := false
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(40).Children(func() {
-			ui.Checkbox(c, &checked, "Trust /workspace/…/projects").OverflowTooltip(full)
+	d := openPage(t, func() {
+		ui.Column().Pad(40).Children(func() {
+			ui.Checkbox(&checked, "Trust /workspace/…/projects").OverflowTooltip(full)
 		})
 	})
 	if err := d.driver.Move(center(d.hit("Trust /workspace/…/projects").Bounds)); err != nil {
@@ -621,10 +621,10 @@ func tooltipShown(d *pageDriver, Text string) bool {
 }
 
 func TestIdleTooltipPaintAllocatesNothing(t *testing.T) {
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Children(func() {
-			ui.Button(c, "Info").Tooltip("More information")
-			ui.Button(c, "Plain")
+	d := openPage(t, func() {
+		ui.Column().Children(func() {
+			ui.Button("Info").Tooltip("More information")
+			ui.Button("Plain")
 		})
 	})
 	if err := d.driver.Move(center(d.hit("Plain").Bounds)); err != nil {
@@ -639,15 +639,15 @@ func TestIdleTooltipPaintAllocatesNothing(t *testing.T) {
 // description, hides on a press until the pointer leaves, and a Memo's copy keeps it.
 func TestTooltip(t *testing.T) {
 	for _, memo := range []bool{false, true} {
-		d := openPage(t, func(c ui.C) {
-			ui.Column(c).Pad(40).Gap(40).Children(func() {
-				row := func() { ui.Button(c, "Delete").Tooltip("Delete the host") }
+		d := openPage(t, func() {
+			ui.Column().Pad(40).Gap(40).Children(func() {
+				row := func() { ui.Button("Delete").Tooltip("Delete the host") }
 				if memo {
-					ui.Memo(c, 1, row)
+					ui.MemoOn(1, row)
 				} else {
 					row()
 				}
-				ui.Button(c, "Other")
+				ui.Button("Other")
 			})
 		})
 		if hit := d.hit("Delete"); hit.Hint != "Delete the host" {
@@ -691,14 +691,14 @@ func tooltipLabel(t *testing.T, d *pageDriver, Text string) gfx.Rect {
 // default, and a Memo's copy keeps the side.
 func TestTooltipOn(t *testing.T) {
 	for _, memo := range []bool{false, true} {
-		d := openPage(t, func(c ui.C) {
-			ui.Column(c).Pad(40).Gap(40).Children(func() {
+		d := openPage(t, func() {
+			ui.Column().Pad(40).Gap(40).Children(func() {
 				row := func() {
-					ui.Button(c, "Info").Tooltip("Opens to the right").TooltipOn(ui.TooltipRight)
-					ui.Button(c, "Plain").Tooltip("Opens below")
+					ui.Button("Info").Tooltip("Opens to the right").TooltipOn(ui.TooltipRight)
+					ui.Button("Plain").Tooltip("Opens below")
 				}
 				if memo {
-					ui.Memo(c, 1, row)
+					ui.MemoOn(1, row)
 				} else {
 					row()
 				}
@@ -726,9 +726,9 @@ func TestTooltipOn(t *testing.T) {
 func TestTooltipDelayComesFromTheTheme(t *testing.T) {
 	theme := ui.LightTheme()
 	theme.TooltipDelay = 500 * time.Millisecond
-	d := openPageWith(t, ui.PageConfig{Theme: &theme, View: func(c ui.C) {
-		ui.Column(c).Pad(40).Children(func() {
-			ui.Button(c, "Delete").Tooltip("Delete the host")
+	d := openPageWith(t, ui.PageConfig{Theme: &theme, View: func() {
+		ui.Column().Pad(40).Children(func() {
+			ui.Button("Delete").Tooltip("Delete the host")
 		})
 	}}, app.Config{})
 	if err := d.driver.Move(center(d.hit("Delete").Bounds)); err != nil {

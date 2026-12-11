@@ -15,7 +15,7 @@ const (
 	Ctrl    = gfx.ModifierControl
 )
 
-// shortcutEntry is a Shortcut declared in the last paint: its chord, the identity its
+// shortcutEntry is a Shortcut owned by a declaration scope: its chord, the identity its
 // click is delivered to, and where the focus must be for it (an element's identity,
 // or a container's scope; neither for a page-wide one).
 type shortcutEntry struct {
@@ -34,6 +34,10 @@ type shortcutEntry struct {
 	// on the container itself is on the element, though its identity is not in
 	// the place it names.
 	own gfx.ID
+	// action says an Action declared the shortcut; name is the Action's label.
+	// Either is empty for a plain Shortcut.
+	action bool
+	name   string
 }
 
 // Shortcut reports whether this paint delivers the chord modifiers+key pressed
@@ -42,7 +46,7 @@ type shortcutEntry struct {
 // "f2", "up") or a mouse button's ("mouse_middle", "mouse_back",
 // "mouse_forward"; see keymap.Parse).
 //
-//	if ui.Shortcut(c, ui.Primary, "s") {
+//	if ui.Shortcut(ui.Primary, "s") {
 //		m.save()
 //	}
 //
@@ -50,16 +54,17 @@ type shortcutEntry struct {
 // requests (Canvas.RequestFocus, AutoFocus or a FocusBind field) takes effect in
 // the repaint that follows. It is matched before the keys reach the control with
 // the focus, except that a chord without Primary, Control or Alt is left to a text
-// field, Combobox or terminal being typed in. While an overlay is open , a page-wide Shortcut does not act
-// (the overlay has the keyboard); Box.Shortcut on an element in it does. Not inside
-// a Memo.
+// field, Combobox or terminal being typed in. While an overlay is open, a page-wide Shortcut does not act
+// (the overlay has the keyboard); Box.Shortcut on an element in it does.
 //
 // A mouse button's Shortcut acts on the press of the button, anywhere in the page,
 // before the press reaches the element under the pointer: a page-wide
 // "mouse_back" goes back wherever the pointer is. While an overlay is open it
 // does not act.
-func Shortcut(c C, modifiers gfx.Modifiers, key string) bool {
-	return c.page.shortcut(c, modifiers, key, gfx.ID{}, 0, 0)
+func Shortcut(modifiers gfx.Modifiers, key string) bool {
+	c := current()
+
+	return c.page.shortcut(modifiers, key, gfx.ID{}, 0, 0, gfx.ID{})
 }
 
 // Shortcut is ui.Shortcut for while the keyboard focus is on the element or in it: a
@@ -69,7 +74,7 @@ func Shortcut(c C, modifiers gfx.Modifiers, key string) bool {
 // count as inside the box List or Tree returns, so its Shortcut acts while a row
 // has the focus.
 //
-//	list := ui.Column(c).Children(rows)
+//	list := ui.Column().Children(rows)
 //	if list.Shortcut(0, "delete") {
 //		m.removeSelected()
 //	}
@@ -81,27 +86,28 @@ func Shortcut(c C, modifiers gfx.Modifiers, key string) bool {
 func (b Box) Shortcut(modifiers gfx.Modifiers, key string) bool {
 	p := b.f.page
 	if p == nil {
-		panic("ui: Box.Shortcut needs a page: declare it with a ui.C")
+		panic("ui: Box.Shortcut needs a page: it is for an element a page declares")
 	}
 	if int(b.i) < len(p.Nodes) && p.Nodes[b.i].named {
-		ok := p.shortcut(&p.ctx, modifiers, key, gfx.ID{}, p.resolve(b.i), p.listRowScope(b.i))
-		p.shortcuts[len(p.shortcuts)-1].own = b.N().ID
-		return ok
+		return p.shortcut(modifiers, key, gfx.ID{}, p.resolve(b.i), p.listRowScope(b.i), b.N().ID)
 	}
 	if id := b.N().ID; !id.IsZero() {
-		return p.shortcut(&p.ctx, modifiers, key, id, 0, 0)
+		return p.shortcut(modifiers, key, id, 0, 0, gfx.ID{})
 	}
 	panic("ui: Box.Shortcut is for a control or a container: the element must be able to hold the focus or have it inside")
 }
 
-func (p *Page) shortcut(c C, modifiers gfx.Modifiers, key string, focus gfx.ID, scope, rows gfx.Scope) bool {
-	p.ForbidInMemo("Shortcut")
+func (p *Page) shortcut(modifiers gfx.Modifiers, key string, focus gfx.ID, scope, rows gfx.Scope, own gfx.ID) bool {
+	c := current()
+
 	chord, ok := keymap.Parse(modifiers, key)
 	if !ok {
 		panic("ui: Shortcut " + key + ": not a key keymap.Parse names, nor one character")
 	}
 	id := p.ControlID(pkShortcut)
-	p.shortcuts = append(p.shortcuts, shortcutEntry{modifiers: chord.Modifiers, char: chord.Char, key: chord.Key, button: chord.Button, ID: id, focus: focus, scope: scope, rows: rows})
+	owner := p.shortcutOwner()
+	registration := shortcutEntry{modifiers: chord.Modifiers, char: chord.Char, key: chord.Key, button: chord.Button, ID: id, focus: focus, scope: scope, rows: rows, own: own}
+	owner.register(registration)
 	if chord.Button != gfx.PointerButtonNone {
 		if p.pointerShortcutRoute == nil {
 			p.pointerShortcutRoute = (*Page).matchPointerShortcut
@@ -115,7 +121,7 @@ func (p *Page) shortcut(c C, modifiers gfx.Modifiers, key string, focus gfx.ID, 
 // matchShortcut finds the Shortcut the key event presses where the focus is, and
 // returns the result that delivers it.
 func (p *Page) matchShortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	if event.Release || len(p.shortcuts) == 0 {
+	if event.Release || p.shortcuts == nil || p.shortcuts.root.count == 0 {
 		return gfx.EventResult{}, false
 	}
 	chord, ok := keymap.FromEvent(event)
@@ -131,7 +137,7 @@ func (p *Page) matchShortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
 // matchPointerShortcut finds the mouse button's Shortcut a press makes where it
 // lands, and returns the result that delivers it.
 func (p *Page) matchPointerShortcut(event gfx.PointerEvent) (gfx.EventResult, bool) {
-	if event.Kind != gfx.PointerDown || len(p.shortcuts) == 0 {
+	if event.Kind != gfx.PointerDown || p.shortcuts == nil || p.shortcuts.root.count == 0 {
 		return gfx.EventResult{}, false
 	}
 	chord, ok := keymap.FromPointer(event)
@@ -148,9 +154,21 @@ func (p *Page) deliverShortcut(chord keymap.Chord, target gfx.ID) (gfx.EventResu
 	// A page-wide Shortcut acts with the target in the page, or with none in a
 	// window the page fills; not while an overlay has the keyboard.
 	pageWide := !p.overlay && (p.owns(target) || target.IsZero() && p.window)
-	best := -1
-	for i := range p.shortcuts {
-		entry := &p.shortcuts[i]
+	best := p.findShortcut(&p.shortcuts.root, chord, target, pageWide, nil)
+	if best == nil {
+		return gfx.EventResult{}, false
+	}
+	return gfx.EventResult{Handled: true, Activate: best.ID}, true
+}
+
+func (p *Page) findShortcut(scope *shortcutScope, chord keymap.Chord, target gfx.ID, pageWide bool, best *shortcutEntry) *shortcutEntry {
+	for at := scope.first; at != 0; at = p.shortcuts.nodes[at-1].next {
+		node := &p.shortcuts.nodes[at-1]
+		if node.child != nil {
+			best = p.findShortcut(node.child, chord, target, pageWide, best)
+			continue
+		}
+		entry := &node.entry
 		if entry.modifiers != chord.Modifiers || entry.char != chord.Char || entry.key != chord.Key || entry.button != chord.Button {
 			continue
 		}
@@ -166,14 +184,11 @@ func (p *Page) deliverShortcut(chord keymap.Chord, target gfx.ID) (gfx.EventResu
 		case !pageWide:
 			continue
 		}
-		if best < 0 || p.narrower(entry, &p.shortcuts[best]) {
-			best = i
+		if best == nil || p.narrower(entry, best) {
+			best = entry
 		}
 	}
-	if best < 0 {
-		return gfx.EventResult{}, false
-	}
-	return gfx.EventResult{Handled: true, Activate: p.shortcuts[best].ID}, true
+	return best
 }
 
 // narrower reports whether a is nearer the focus than b, both matching it: an

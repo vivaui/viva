@@ -22,15 +22,15 @@ type comboModel struct {
 	saves   int
 }
 
-func (m *comboModel) page(c ui.C) {
-	if ui.Shortcut(c, 0, "f2") { // a plain key the field must keep
+func (m *comboModel) page() {
+	if ui.Shortcut(0, "f2") { // a plain key the field must keep
 		m.saves++
 	}
-	ui.Column(c).Pad(16).Gap(8).Items(ui.Start).Children(func() {
-		if ui.Combobox(c, &m.zone, zones, zone.String, "Time zone").Width(240).Changed() {
+	ui.Column().Pad(16).Gap(8).Items(ui.Start).Children(func() {
+		if ui.Combobox(&m.zone, zones, zone.String, "Time zone").Width(240).Changed() {
 			m.changes++
 		}
-		ui.Button(c, "After")
+		ui.Button("After")
 	})
 }
 
@@ -65,6 +65,32 @@ func TestComboboxFiltersAndChooses(t *testing.T) {
 	}
 	if hit := d.hit("Time zone"); hit.Value != "Europe/London" {
 		t.Fatalf("the field shows %q", hit.Value)
+	}
+}
+
+// While the list is open the field is painted in the list's layer and focus
+// scope, in front of the backdrop that dismisses it: a press on the field is
+// the field's, and the field keeps the focus the list's trap asks for.
+func TestComboboxPressOnTheFieldOfAnOpenListIsTheFields(t *testing.T) {
+	m := &comboModel{}
+	d := openPage(t, m.page)
+	d.click("Time zone")
+	if got := options(d); len(got) != len(zones) {
+		t.Fatalf("the first press listed %v", got)
+	}
+	field := d.hit("Time zone")
+	if field.Role != gfx.RoleCombobox {
+		t.Fatalf("the front-most part of the open field is a %v", field.Role)
+	}
+	if err := d.driver.Click(center(field.Bounds)); err != nil {
+		t.Fatal(err)
+	}
+	if got := options(d); len(got) != len(zones) {
+		t.Fatalf("a press on the field of an open list closed it: %v", got)
+	}
+	d.typeText("europe")
+	if got := options(d); len(got) != 2 || got[0] != "Europe/Berlin" || got[1] != "Europe/London" {
+		t.Fatalf("typing after the press lists %v", got)
 	}
 }
 
@@ -121,9 +147,9 @@ type groupModel struct {
 	created []string
 }
 
-func (m *groupModel) page(c ui.C) {
-	ui.Column(c).Pad(16).Items(ui.Start).Children(func() {
-		field := ui.Combobox(c, &m.group, m.groups, nil, "Group").Width(240).Clearable().Empty("No groups").Creatable("New group ")
+func (m *groupModel) page() {
+	ui.Column().Pad(16).Items(ui.Start).Children(func() {
+		field := ui.Combobox(&m.group, m.groups, nil, "Group").Width(240).Clearable().Empty("No groups").Creatable("New group ")
 		if field.Changed() {
 			m.changes++
 		}
@@ -175,8 +201,8 @@ func TestComboboxClear(t *testing.T) {
 // A list with nothing to show says what Empty says.
 func TestComboboxEmpty(t *testing.T) {
 	chosen := zones[0]
-	d := openPage(t, func(c ui.C) {
-		ui.Combobox(c, &chosen, zones, zone.String, "Time zone").Width(240).Empty("No zone matches")
+	d := openPage(t, func() {
+		ui.Combobox(&chosen, zones, zone.String, "Time zone").Width(240).Empty("No zone matches")
 	})
 	d.click("Time zone")
 	d.typeText("mars")
@@ -189,8 +215,8 @@ func TestComboboxEmpty(t *testing.T) {
 // action's name is kept rather than joined in each paint.
 func TestComboboxPaintsWithoutAllocating(t *testing.T) {
 	choice := "beta"
-	d := openPage(t, func(c ui.C) {
-		ui.Combobox(c, &choice, []string{"alpha", "beta", "gamma"}, nil, "Choice").Clearable()
+	d := openPage(t, func() {
+		ui.Combobox(&choice, []string{"alpha", "beta", "gamma"}, nil, "Choice").Clearable()
 	})
 	d.repaint()
 	if allocs := testing.AllocsPerRun(100, d.repaint); allocs != 0 {
@@ -210,10 +236,10 @@ var hostChoices = []hostChoice{
 	{3, "Legacy", "10.0.2.1", "Old", true},
 }
 
-func hostModelPage(chosen *hostChoice) func(ui.C) {
-	return func(c ui.C) {
-		ui.Column(c).Pad(16).Items(ui.Start).Children(func() {
-			ui.Combobox(c, chosen, hostChoices, func(h hostChoice) string { return h.Name }, "Host").Width(320).
+func hostModelPage(chosen *hostChoice) func() {
+	return func() {
+		ui.Column().Pad(16).Items(ui.Start).Children(func() {
+			ui.Combobox(chosen, hostChoices, func(h hostChoice) string { return h.Name }, "Host").Width(320).
 				Describe(func(i int) ui.ComboboxOption {
 					h := hostChoices[i]
 					return ui.ComboboxOption{Detail: h.addr, Search: h.group, Disabled: h.blocked}
@@ -277,9 +303,9 @@ func TestComboboxOptionPaintsLeadingTrailingAndContent(t *testing.T) {
 	dot := ui.ComboboxPaint{Width: 10, Paint: func(*gfx.Canvas, gfx.Rect, ui.Theme) { leading++ }}
 	tag := ui.ComboboxPaint{Width: 30, Paint: func(*gfx.Canvas, gfx.Rect, ui.Theme) { trailing++ }}
 	own := ui.ComboboxPaint{Width: 80, Paint: func(*gfx.Canvas, gfx.Rect, ui.Theme) { content++ }}
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Items(ui.Start).Children(func() {
-			ui.Combobox(c, &chosen, hostChoices, func(h hostChoice) string { return h.Name }, "Host").Width(320).
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Items(ui.Start).Children(func() {
+			ui.Combobox(&chosen, hostChoices, func(h hostChoice) string { return h.Name }, "Host").Width(320).
 				Describe(func(i int) ui.ComboboxOption {
 					o := ui.ComboboxOption{Detail: hostChoices[i].addr, Leading: dot, Trailing: tag}
 					if i == 1 {

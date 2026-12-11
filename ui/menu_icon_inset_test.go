@@ -19,8 +19,8 @@ func TestMenuRowsWithoutAnIconKeepTheIconsRoom(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			icons := true
 			open := false
-			d := openPage(t, func(c ui.C) {
-				anchor := ui.Button(c, "More")
+			d := openPage(t, func() {
+				anchor := ui.Button("More")
 				if anchor.Clicked() {
 					open = true
 				}
@@ -38,9 +38,9 @@ func TestMenuRowsWithoutAnIconKeepTheIconsRoom(t *testing.T) {
 					})
 				}
 				if context {
-					ui.ContextMenuAt(c, anchor, &open, gfx.Point{X: 40, Y: 80}, body)
+					ui.ContextMenuAt(anchor, &open, gfx.Point{X: 40, Y: 80}, body)
 				} else {
-					ui.Menu(c, anchor, &open, body)
+					ui.Menu(anchor, &open, body)
 				}
 			})
 			d.click("More")
@@ -82,12 +82,12 @@ func TestMenuKeepsTheRoomOfABitmapOnlyIcon(t *testing.T) {
 	raster := gfx.Icon{ViewBox: 2, Bitmap: &bitmap}
 	icon := testIcon
 	open := false
-	d := openPage(t, func(c ui.C) {
-		anchor := ui.Button(c, "More")
+	d := openPage(t, func() {
+		anchor := ui.Button("More")
 		if anchor.Clicked() {
 			open = true
 		}
-		ui.Menu(c, anchor, &open, func(menu *ui.MenuItems) {
+		ui.Menu(anchor, &open, func(menu *ui.MenuItems) {
 			menu.Item("Cut").Icon(icon).Clicked()
 			menu.Item("Paste").Clicked()
 		})

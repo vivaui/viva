@@ -184,7 +184,9 @@
 //     trigger's look. `PopupRecipe` is the panel every floating list is
 //     painted on and `MenuItemRecipe` the highlight of its rows.
 //   - Single select: `PaintSingleSelect` combines one selected value, a native
-//     search editor and a filtered popup. `SingleSelectState` supports optional
+//     search editor and a filtered popup; `PaintSingleSelectField` paints the
+//     field without its list and `PaintSingleSelectList` the open list under
+//     it. `SingleSelectState` supports optional
 //     item creation, clearing, keyboard navigation and IME-safe confirmation.
 //     Setting the Separator field makes path values browsable level by level through
 //     fly-outs (hover or Right opens, Left closes); typing searches the flat

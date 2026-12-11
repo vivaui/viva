@@ -29,25 +29,25 @@ A page control for a heavy or stateful component lives in its own package under 
 - Navigation and overlays: `ui/command`, `ui/menubar`, `ui/navigationmenu`, `ui/sidebar`, `ui/hovercard`
 - Data and inputs: `ui/avatar`, `ui/avatareditor`, `ui/attachment`, `ui/metriccard`, `ui/marker`, `ui/skeleton`, `ui/aspectratio`, `ui/questionnaire`, `ui/messagescroller`, `ui/message`, `ui/inputgroup`, `ui/inputotp`, `ui/multiselect`, `ui/hierarchypicker`, `ui/buttongroup`, `ui/togglegroup`, `ui/steps`, `ui/descriptions`, `ui/timeline`, `ui/rate`, `ui/inputnumber`, `ui/datepicker`, `ui/timepicker`, `ui/transfer`, `ui/alert`, `ui/tag`, `ui/breadcrumb`, `ui/card`, `ui/empty`, `ui/result`, `ui/pagination`, `ui/editabletabs`, `ui/popconfirm`, `ui/divider`, `ui/typography`, `ui/validate`, `ui/upload`, `ui/anchor`, `ui/comment`, `ui/imagepreview`, `ui/mentions`, `ui/tour`, `ui/overflowlist`, `ui/statistic`, `ui/inputtag`, `ui/autocomplete`, `ui/indicator`, `ui/steps`, `ui/descriptions`, `ui/timeline`, `ui/rate`, `ui/inputnumber`, `ui/datepicker`, `ui/timepicker`, `ui/transfer`
 
-`ui/textview` displays read-only text that the user can select and copy, such as logs and process output. Keep a `textview.View` in the model and call `m.output.Declare(c, textview.Spec{Source: lines, Scroll: true})`; `textview.Strings` adapts a string slice. The caller owns the lines, styles and actions. The view owns selection and drawing without an editing or undo model.
+`ui/textview` displays read-only text that the user can select and copy, such as logs and process output. Keep a `textview.View` in the model and call `m.output.Declare(textview.Spec{Source: lines, Scroll: true})`; `textview.Strings` adapts a string slice. The caller owns the lines, styles and actions. The view owns selection and drawing without an editing or undo model.
 
 The package name is the capability, never a `view` suffix, and its state type is named by role: `calendar.State`, `message.Row`, `attachment.Card`. Keep locals out of the package name (`cal`, `msg`, `pic`); a model field may keep the noun (`m.calendar`) because a selector never shadows a package.
 
-Some packages expose `pkg.View(c, label, &state)` (`calendar.View`, `markdown.View`); others expose a method on the state (`avatar.New().View(c, label)`, `questionnaire.New().View(c, label)`). `go doc github.com/vivaui/viva/ui/<package>` shows which.
+Some packages expose `pkg.View(label, &state)` (`calendar.View`, `markdown.View`); others expose a method on the state (`avatar.New().View(label)`, `questionnaire.New().View(label)`). `go doc github.com/vivaui/viva/ui/<package>` shows which.
 
 ```go
 cal := &m.calendar
-calendar.View(c, "Calendar", cal).FillWidth()
+calendar.View("Calendar", cal).FillWidth()
 msg := message.New().Name("Ari").Body("Ready")
-message.View(c, "Ari", msg)
+message.View("Ari", msg)
 ```
 
 A custom surface that keeps its own layout can host a page control in a `ui.Slot` at the rectangle a component painted:
 
 ```go
-slot := ui.Slot(c).Size(22, 24).Shrink(0)
+slot := ui.Slot().Size(22, 24).Shrink(0)
 slot.Children(func() {
-    ui.Checkbox(c, &copy, "").Absolute().Left(0).Top(0).Size(16, 16).Hit(id, "Select")
+    ui.Checkbox(&copy, "").Absolute().Left(0).Top(0).Size(16, 16).Hit(id, "Select")
 })
 ```
 
@@ -78,7 +78,7 @@ Two limits are deliberate. A chart draws every point it is given, so a very long
 
 ## Video
 
-`ui/video` plays video as pictures, without a built-in control bar: the application keeps a `*video.Player` in its model, opens a file, URL or embedded bytes with `video.Open`, `video.OpenURL` or `video.OpenData`, declares `video.View(c, label, player)` where the picture goes, and provides its own transport controls. On Windows (Media Foundation) and macOS (AVFoundation), decoded frames reach the renderer directly on the GPU as shared textures; elsewhere the open functions report `video.ErrUnsupported`, while `video.NewGIFDecoder` and `video.NewAPNGDecoder` decode animated images in Go on every platform.
+`ui/video` plays video as pictures, without a built-in control bar: the application keeps a `*video.Player` in its model, opens a file, URL or embedded bytes with `video.Open`, `video.OpenURL` or `video.OpenData`, declares `video.View(label, player)` where the picture goes, and provides its own transport controls. On Windows (Media Foundation) and macOS (AVFoundation), decoded frames reach the renderer directly on the GPU as shared textures; elsewhere the open functions report `video.ErrUnsupported`, while `video.NewGIFDecoder` and `video.NewAPNGDecoder` decode animated images in Go on every platform.
 
 <!-- example: video/main.go -->
 ```go
@@ -109,6 +109,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/video"
 )
 
@@ -161,57 +162,57 @@ func (m *model) closeClip() {
 
 // page builds the interface from the state, on the main thread, whenever the
 // window needs a frame.
-func (m *model) page(c ui.C) {
+func (m *model) page() {
 	white := ui.RGB(255, 255, 255)
-	ui.Stack(c).Fill().Children(func() {
-		video.View(c, "Waves", m.waves).Fill()
+	ui.Stack().Fill().Children(func() {
+		video.View("Waves", m.waves).Fill()
 		// Over the clip, which takes the window.
-		ui.Column(c).Absolute().Inset(0).Center().Gap(16).Children(func() {
+		ui.Column().Absolute().Inset(0).Center().Gap(16).Children(func() {
 			if m.clip != nil {
-				m.clipView(c)
+				m.clipView()
 				return
 			}
-			ui.Text(c, "Wavelength").FontSize(44).Bold().Color(white)
-			ui.Row(c).Gap(8).Children(func() {
+			ui.Text("Wavelength").FontSize(44).Bold().Color(white)
+			ui.Row().Gap(8).Children(func() {
 				label := "Pause"
 				if !m.waves.Playing() {
 					label = "Play"
 				}
-				if ui.Button(c, label).Width(96).Clicked() {
+				if ui.Button(label).Width(96).Clicked() {
 					if m.waves.Playing() {
 						m.waves.Pause()
 					} else {
 						m.waves.Play()
 					}
 				}
-				if ui.Button(c, "Watch the clip").Clicked() {
+				if ui.Button("Watch the clip").Clicked() {
 					m.openClip()
 				}
 			})
 			if m.clipErr != nil {
-				ui.Text(c, m.clipErr.Error()).Color(white)
+				ui.Text(m.clipErr.Error()).Color(white)
 			}
 		})
 	})
 }
 
 // clipView shows the color clip and its controls.
-func (m *model) clipView(c ui.C) {
+func (m *model) clipView() {
 	p := m.clip
 	white := ui.RGB(255, 255, 255)
-	ui.Column(c).Width(480).Gap(8).Pad(12).Background(ui.RGBA(0, 0, 0, 0.78)).Radius(12).Children(func() {
-		ui.Stack(c).Width(456).Height(256).Children(func() {
-			video.View(c, "Clip", p).Fill()
+	ui.Column().Width(480).Gap(8).Pad(12).Background(ui.RGBA(0, 0, 0, 0.78)).Radius(12).Children(func() {
+		ui.Stack().Width(456).Height(256).Children(func() {
+			video.View("Clip", p).Fill()
 			if p.Err() != nil {
-				ui.Text(c, p.Err().Error()).Color(white)
+				ui.Text(p.Err().Error()).Color(white)
 			}
 		})
-		ui.Row(c).Gap(8).Items(ui.Center).Children(func() {
+		ui.Row().Gap(8).Items(ui.Center).Children(func() {
 			label := "Pause"
 			if !p.Playing() {
 				label = "Play"
 			}
-			if ui.Button(c, label).Width(72).Clicked() {
+			if ui.Button(label).Width(72).Clicked() {
 				if p.Playing() {
 					p.Pause()
 				} else {
@@ -225,11 +226,11 @@ func (m *model) clipView(c ui.C) {
 			if !m.seek.Dragging() {
 				m.seek.Value = float32(p.Position().Seconds())
 			}
-			if ui.Slider(c, &m.seek).Range(0, duration).Grow(1).Label("Position").Changed() {
+			if ui.Slider(&m.seek).Range(0, duration).Grow(1).Label("Position").Changed() {
 				p.Seek(time.Duration(float64(m.seek.Value) * float64(time.Second)))
 			}
-			ui.Text(c, clock(p.Position())+" / "+clock(p.Duration())).Color(white)
-			if ui.Button(c, "Close").Clicked() {
+			ui.Text(clock(p.Position())+" / "+clock(p.Duration())).Color(white)
+			if ui.Button("Close").Clicked() {
 				m.closeClip()
 			}
 		})
@@ -247,7 +248,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	err = ui.Run(app.Config{Title: "Video", Width: 640, Height: 400}, ui.PageConfig{View: m.page})
+	err = desktop.Run(app.Config{Title: "Video", Width: 640, Height: 400}, ui.PageConfig{View: m.page})
 	m.waves.Close()
 	if m.clip != nil {
 		m.clip.Close()

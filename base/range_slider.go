@@ -75,11 +75,13 @@ func AddControlAliases(f *Frame, h *Handlers, ids ...gfx.ID) {
 	if f == nil || f.page == nil || h == nil {
 		return
 	}
+	p := f.page
+	owner := p.identityOwner()
 	for _, id := range ids {
 		if id.IsZero() {
 			continue
 		}
-		f.page.controls = append(f.page.controls, controlEntry{ID: id, handlers: h})
+		p.keepControlInOwner(id, h, owner)
 	}
 }
 

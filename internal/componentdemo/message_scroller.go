@@ -15,15 +15,15 @@ var messageScrollerComponent = Component{
 		{ID: "default", Title: "消息流", Description: "点击较早/较晚按钮或滚动滚轮，视图把新偏移交给调用方。", Snippet: `stream := &messagescroller.State{
     Offset: m.offset,
     EarlierLabel: "Earlier messages", LaterLabel: "Later messages",
-    Content: func(c ui.C) {
+    Content: func() {
         for _, label := range [...]string{
             "Project started", "Build complete", "Review requested",
             "Changes approved", "Release ready",
         } {
-            ui.Row(c).Height(62).PadX(12).Items(ui.Center).
-                Radius(c.Theme().Metrics.RadiusSurface).
-                Background(c.Theme().Muted).Children(func() {
-                ui.Text(c, label).FontSize(c.Theme().Metrics.FontSizeM)
+            ui.Row().Height(62).PadX(12).Items(ui.Center).
+                Radius(ui.PageTheme().Metrics.RadiusSurface).
+                Background(ui.PageTheme().Muted).Children(func() {
+                ui.Text(label).FontSize(ui.PageTheme().Metrics.FontSizeM)
             })
         }
     },
@@ -36,20 +36,20 @@ stream.OnJump = func(direction messagescroller.Direction, end float32) {
         m.offset = min(end, m.offset+72)
     }
 }
-messagescroller.View(c, "Message stream", stream).FillWidth().Height(278)`, PageSnippet: `stream := &m.scroller
+messagescroller.View("Message stream", stream).FillWidth().Height(278)`, PageSnippet: `stream := &m.scroller
 stream.Offset = m.offset
 stream.EarlierLabel = "Earlier messages"
 stream.LaterLabel = "Later messages"
-stream.Content = func(c ui.C) {
-    ui.Column(c).Gap(12).Children(func() {
+stream.Content = func() {
+    ui.Column().Gap(12).Children(func() {
         for _, label := range [...]string{
             "Project started", "Build complete", "Review requested",
             "Changes approved", "Release ready",
         } {
-            ui.Row(c).Height(62).PadX(12).Items(ui.Center).
-                Radius(c.Theme().Metrics.RadiusSurface).
-                Background(c.Theme().Muted).Children(func() {
-                ui.Text(c, label).FontSize(c.Theme().Metrics.FontSizeM)
+            ui.Row().Height(62).PadX(12).Items(ui.Center).
+                Radius(ui.PageTheme().Metrics.RadiusSurface).
+                Background(ui.PageTheme().Muted).Children(func() {
+                ui.Text(label).FontSize(ui.PageTheme().Metrics.FontSizeM)
             })
         }
     })
@@ -62,19 +62,19 @@ stream.OnJump = func(direction messagescroller.Direction, end float32) {
         m.offset = min(end, m.offset+72)
     }
 }
-messagescroller.View(c, "Message stream", stream).FillWidth().Height(278)`, PageSnippetZh: `stream := &m.scroller
+messagescroller.View("Message stream", stream).FillWidth().Height(278)`, PageSnippetZh: `stream := &m.scroller
 stream.Offset = m.offset
 stream.EarlierLabel = "更早的消息"
 stream.LaterLabel = "更晚的消息"
-stream.Content = func(c ui.C) {
-    ui.Column(c).Gap(12).Children(func() {
+stream.Content = func() {
+    ui.Column().Gap(12).Children(func() {
         for _, label := range [...]string{
             "项目已启动", "构建完成", "请求审查", "更改已批准", "准备发布",
         } {
-            ui.Row(c).Height(62).PadX(12).Items(ui.Center).
-                Radius(c.Theme().Metrics.RadiusSurface).
-                Background(c.Theme().Muted).Children(func() {
-                ui.Text(c, label).FontSize(c.Theme().Metrics.FontSizeM)
+            ui.Row().Height(62).PadX(12).Items(ui.Center).
+                Radius(ui.PageTheme().Metrics.RadiusSurface).
+                Background(ui.PageTheme().Muted).Children(func() {
+                ui.Text(label).FontSize(ui.PageTheme().Metrics.FontSizeM)
             })
         }
     })
@@ -87,11 +87,11 @@ stream.OnJump = func(direction messagescroller.Direction, end float32) {
         m.offset = min(end, m.offset+72)
     }
 }
-messagescroller.View(c, "消息流", stream).FillWidth().Height(278)`},
+messagescroller.View("消息流", stream).FillWidth().Height(278)`},
 		{ID: "end", Title: "接近末尾", Description: "初始偏移为 72；较早/较晚按钮都可用，每次把调用方持有的偏移移动 72 像素。", Snippet: `stream := &messagescroller.State{
     Offset: 72, // near the end of the content
     EarlierLabel: "Earlier messages", LaterLabel: "Later messages",
-    Content: func(c ui.C) { /* the same five rows */ },
+    Content: func() { /* the same five rows */ },
 }
 stream.OnScroll = func(offset float32) { m.offset = offset }
 stream.OnJump = func(direction messagescroller.Direction, end float32) {
@@ -101,7 +101,7 @@ stream.OnJump = func(direction messagescroller.Direction, end float32) {
         m.offset = min(end, m.offset+72)
     }
 }
-messagescroller.View(c, "Message stream", stream).FillWidth().Height(278)`, PageSnippet: `stream := &m.scroller
+messagescroller.View("Message stream", stream).FillWidth().Height(278)`, PageSnippet: `stream := &m.scroller
 stream.Offset = 72 // near the end of the content
 stream.EarlierLabel = "Earlier messages"
 stream.LaterLabel = "Later messages"
@@ -113,7 +113,7 @@ stream.OnJump = func(direction messagescroller.Direction, end float32) {
         m.offset = min(end, m.offset+72)
     }
 }
-messagescroller.View(c, "Message stream", stream).FillWidth().Height(278)`, PageSnippetZh: `stream := &m.scroller
+messagescroller.View("Message stream", stream).FillWidth().Height(278)`, PageSnippetZh: `stream := &m.scroller
 stream.Offset = 72 // 接近内容末尾
 stream.EarlierLabel = "更早的消息"
 stream.LaterLabel = "更晚的消息"
@@ -125,7 +125,7 @@ stream.OnJump = func(direction messagescroller.Direction, end float32) {
         m.offset = min(end, m.offset+72)
     }
 }
-messagescroller.View(c, "消息流", stream).FillWidth().Height(278)`},
+messagescroller.View("消息流", stream).FillWidth().Height(278)`},
 	},
 }
 
@@ -179,15 +179,15 @@ func (state *State) paintMessageScroller(canvas *gfx.Canvas, theme gfx.Theme, si
 	demo.view.ScrollbarID = messageScrollerBar
 	demo.view.ScrollbarLabel = state.Text("消息位置", "Message position")
 	demo.view.ScrollbarValue = state.Text("会话", "Conversation")
-	state.drawPage(canvas, theme, size, 560, state.Text("Message Scroller · 受控偏移", "Message Scroller · Controlled offset"), func(c ui.C) {
-		messagescroller.View(c, state.Text("消息流", "Message stream"), &demo.view).
+	state.drawPage(canvas, theme, size, 560, state.Text("Message Scroller · 受控偏移", "Message Scroller · Controlled offset"), func() {
+		messagescroller.View(state.Text("消息流", "Message stream"), &demo.view).
 			FillWidth().Height(min(278, max(size.Height-84, 180)))
 	})
 }
 
 // content paints the caller-owned rows inside the scroll area.
-func (d *messageScrollerDemo) content(c ui.C) {
-	look := c.Theme()
+func (d *messageScrollerDemo) content() {
+	look := ui.PageTheme()
 	labels := [...]string{
 		d.state.Text("项目已启动", "Project started"),
 		d.state.Text("构建完成", "Build complete"),
@@ -195,11 +195,11 @@ func (d *messageScrollerDemo) content(c ui.C) {
 		d.state.Text("更改已批准", "Changes approved"),
 		d.state.Text("准备发布", "Release ready"),
 	}
-	ui.Column(c).Gap(look.Metrics.GapItem).Children(func() {
+	ui.Column().Gap(look.Metrics.GapItem).Children(func() {
 		for _, label := range labels {
-			ui.Row(c).Height(62).PadX(12).Items(ui.Center).
+			ui.Row().Height(62).PadX(12).Items(ui.Center).
 				Radius(look.Metrics.RadiusSurface).Background(look.Muted).Children(func() {
-				ui.Text(c, label).FontSize(look.Metrics.FontSizeM)
+				ui.Text(label).FontSize(look.Metrics.FontSizeM)
 			})
 		}
 	})

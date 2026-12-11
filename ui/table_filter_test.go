@@ -20,8 +20,8 @@ func TestFilterButtonReportsItsColumn(t *testing.T) {
 		if checkedTable {
 			state.Selection, spec.Checkboxes = &checked, true
 		}
-		d := openPage(t, func(c ui.C) {
-			table := ui.Table(c, &state, spec).Width(400).Height(200)
+		d := openPage(t, func() {
+			table := ui.Table(&state, spec).Width(400).Height(200)
 			if column, ok := table.FilterClicked(); ok {
 				filtered = column
 			}
@@ -45,8 +45,8 @@ func TestFilteredColumnAndHeaderRect(t *testing.T) {
 	var state ui.TableState
 	columns := titledColumns(nil, []string{"Host", "Port"}, nil)
 	columns[0].Filterable, columns[0].Filtered = true, true
-	d := openPage(t, func(c ui.C) {
-		ui.Table(c, &state, ui.TableSpec{Source: wholeRows{}, Columns: columns}).Width(400).Height(200)
+	d := openPage(t, func() {
+		ui.Table(&state, ui.TableSpec{Source: wholeRows{}, Columns: columns}).Width(400).Height(200)
 	})
 	if !d.hit("Filter").Selected {
 		t.Fatal("a filtered column's button is not painted as on")

@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/steps"
 )
 
@@ -15,10 +16,10 @@ import (
 // chooses it.
 func TestStepsChooseWithTheKeyboard(t *testing.T) {
 	current := 0
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		steps.View(c, "Checkout", &current, steps.Spec{Steps: items, Clickable: true}).FillWidth()
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		steps.View("Checkout", &current, steps.Spec{Steps: items, Clickable: true}).FillWidth()
 	}})
-	session, err := headless.Open(ui.Configure(page, app.Config{Title: "Steps", Width: 480, Height: 200}), nil, headless.Options{Scale: 1})
+	session, err := headless.Open(desktop.Configure(page, app.Config{Title: "Steps", Width: 480, Height: 200}), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

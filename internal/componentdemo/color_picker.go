@@ -20,11 +20,11 @@ var colorPickerComponent = Component{
 // Route pointer/key events to layout.Pointer / layout.Key.
 // Resolve ids.Hex to your text.Editor and commit draft on ids.Apply.`,
 		PageSnippet: `// m.color starts as #3B82F6.
-ui.ColorPicker(c, &m.picker, &m.color, "Custom color")
+ui.ColorPicker(&m.picker, &m.color, "Custom color")
 if m.picker.Applied() {
     m.saved = m.color
 }`, PageSnippetZh: `// m.color starts as #3B82F6.
-ui.ColorPicker(c, &m.picker, &m.color, "自定义颜色")
+ui.ColorPicker(&m.picker, &m.color, "自定义颜色")
 if m.picker.Applied() {
     m.saved = m.color
 }`},
@@ -33,11 +33,11 @@ if m.picker.Applied() {
 color, valid := components.ParseColorHex(hex, true)
 if valid { draft = draft.WithColor(color) }
 layout := components.BeginColorPicker(canvas, theme, bounds, options).Paint()`, PageSnippet: `// m.color starts as #3B82F6; ShowAlpha stages and applies #RRGGBBAA.
-ui.ColorPicker(c, &m.picker, &m.color, "Custom color").ShowAlpha(true)
+ui.ColorPicker(&m.picker, &m.color, "Custom color").ShowAlpha(true)
 if m.picker.Applied() {
     m.saved = m.color
 }`, PageSnippetZh: `// m.color 初始为 #3B82F6；ShowAlpha 用 #RRGGBBAA 暂存并应用颜色。
-ui.ColorPicker(c, &m.picker, &m.color, "自定义颜色").ShowAlpha(true)
+ui.ColorPicker(&m.picker, &m.color, "自定义颜色").ShowAlpha(true)
 if m.picker.Applied() {
     m.saved = m.color
 }`}},
@@ -58,10 +58,10 @@ func (s *State) paintColorPicker(c *gfx.Canvas, theme gfx.Theme, size gfx.Size) 
 		caption = s.Text("拖动透明度条，或输入 #RRGGBBAA；棋盘格显示透明部分。", "Drag the opacity bar, or type #RRGGBBAA. The checkerboard shows the transparent part.")
 	}
 	p := s.picker
-	s.drawPage(c, theme, size, 460, title, func(page ui.C) {
-		ui.Column(page).Gap(8).Children(func() {
-			ui.ColorPicker(page, &p.picker, &p.color, s.Text("自定义颜色", "Custom color")).ShowAlpha(alpha)
-			ui.Text(page, caption).FontSize(theme.Metrics.FontSizeS).Muted()
+	s.drawPage(c, theme, size, 460, title, func() {
+		ui.Column().Gap(8).Children(func() {
+			ui.ColorPicker(&p.picker, &p.color, s.Text("自定义颜色", "Custom color")).ShowAlpha(alpha)
+			ui.Text(caption).FontSize(theme.Metrics.FontSizeS).Muted()
 		})
 		if p.picker.Applied() {
 			p.saved = p.color

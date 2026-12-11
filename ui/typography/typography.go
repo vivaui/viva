@@ -5,7 +5,7 @@
 //
 //	m.about = typography.New()
 //	// in the page:
-//	m.about.View(c, m.description, typography.Spec{Rows: 3, Expandable: true, Copyable: true}).FillWidth()
+//	m.about.View(m.description, typography.Spec{Rows: 3, Expandable: true, Copyable: true}).FillWidth()
 //	if m.about.Copied() {
 //		// the text went to the clipboard; say so, for instance with a toast
 //	}
@@ -89,9 +89,8 @@ func (t *Text) Copied() bool { return t.copied }
 // Expanded reports whether the text shows all of itself.
 func (t *Text) Expanded() bool { return t.expanded }
 
-// View declares the text at c. The text is as tall as its lines; give it FillWidth.
-// Declare the view on its own, not inside a Memo.
-func (t *Text) View(c ui.C, value string, spec Spec) ui.Box {
+// View declares the text. The text is as tall as its lines; give it FillWidth.
+func (t *Text) View(value string, spec Spec) ui.Box {
 	if t == nil {
 		panic("typography: View needs its Text")
 	}
@@ -101,35 +100,35 @@ func (t *Text) View(c ui.C, value string, spec Spec) ui.Box {
 		labels = English
 	}
 	rows := min(max(spec.Rows, 0), 7)
-	theme := c.Theme()
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
 	// Whether the text is cut, from the width the paragraph had last paint.
 	t.cut = false
 	if rows > 0 && t.width > 0 {
 		var scratch [8]string
-		lines := c.Canvas().WrapLines(scratch[:0], value, metrics.FontSizeM, gfx.WeightRegular, t.width, rows+1)
+		lines := ui.Canvas().WrapLines(scratch[:0], value, metrics.FontSizeM, gfx.WeightRegular, t.width, rows+1)
 		t.cut = len(lines) > rows
 	}
 	maxLines := rows
 	if t.expanded {
 		maxLines = 0
 	}
-	root := ui.Column(c).Gap(metrics.GapItem * 0.5)
+	root := ui.Column().Gap(metrics.GapItem * 0.5)
 	root.Children(func() {
 		var paragraph ui.Box
 		if spec.Copyable {
-			ui.Row(c).FillWidth().Items(ui.Start).Gap(metrics.GapItem).Children(func() {
-				paragraph = ui.Paragraph(c, value, maxLines).Grow(1).Basis(0).Draw(t.measure)
+			ui.Row().FillWidth().Items(ui.Start).Gap(metrics.GapItem).Children(func() {
+				paragraph = ui.Paragraph(value, maxLines).Grow(1).Basis(0).Draw(t.measure)
 				if spec.Muted {
 					paragraph.Muted()
 				}
-				if ui.Button(c, labels.Copy).Icon(copyIcon).IconOnly().Ghost().Shrink(0).Clicked() {
+				if ui.Button(labels.Copy).Icon(copyIcon).IconOnly().Ghost().Shrink(0).Clicked() {
 					_ = ui.SetClipboardText(value)
 					t.copied = true
 				}
 			})
 		} else {
-			paragraph = ui.Paragraph(c, value, maxLines).Draw(t.measure)
+			paragraph = ui.Paragraph(value, maxLines).Draw(t.measure)
 			if spec.Muted {
 				paragraph.Muted()
 			}
@@ -139,7 +138,7 @@ func (t *Text) View(c ui.C, value string, spec Spec) ui.Box {
 			if t.expanded {
 				label = labels.Less
 			}
-			if ui.Button(c, label).Link().Small().Clicked() {
+			if ui.Button(label).Link().Small().Clicked() {
 				t.expanded = !t.expanded
 			}
 		}

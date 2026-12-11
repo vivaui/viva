@@ -10,50 +10,49 @@ var resultComponent = Component{
 	ID: "result", Title: "Result", Category: "Feedback", Summary: "任务结果页：大状态图标、标题、说明与后续操作。",
 	Source: "ui/result/result.go", paint: (*State).paintResult,
 	Examples: []Example{
-		{ID: "default", Title: "成功", Description: "状态决定图标与颜色；操作区放下一步按钮。", Snippet: `result.View(c, result.Spec{
+		{ID: "default", Title: "成功", Description: "状态决定图标与颜色；操作区放下一步按钮。", Snippet: `result.View(result.Spec{
     Status:      ui.StatusSuccess,
     Title:       "Key imported",
     Description: "The key is now in your vault.",
 }, func() {
-    ui.Button(c, "Done")
-}).Fill()`, PageSnippet: `result.View(c, result.Spec{
+    ui.Button("Done")
+}).Fill()`, PageSnippet: `result.View(result.Spec{
     Status:      ui.StatusSuccess,
     Title:       "Key imported",
     Description: "The key is now in your vault.",
 }, func() {
-    ui.Button(c, "Done")
-}).Fill()`, PageSnippetZh: `result.View(c, result.Spec{
+    ui.Button("Done")
+}).Fill()`, PageSnippetZh: `result.View(result.Spec{
     Status:      ui.StatusSuccess,
     Title:       "Key imported",
     Description: "The key is now in your vault.",
 }, func() {
-    ui.Button(c, "Done")
+    ui.Button("Done")
 }).Fill()`},
-		{ID: "failure", Title: "失败与警告", Description: "危险与警告沿用同一套 ui.Status。", Snippet: `result.View(c, result.Spec{
+		{ID: "failure", Title: "失败与警告", Description: "危险与警告沿用同一套 ui.Status。", Snippet: `result.View(result.Spec{
     Status:      ui.StatusDanger,
     Title:       "Import failed",
     Description: "The file is not a private key.",
 }, func() {
-    ui.Button(c, "Try again")
-}).Fill()`, PageSnippet: `result.View(c, result.Spec{
+    ui.Button("Try again")
+}).Fill()`, PageSnippet: `result.View(result.Spec{
     Status:      ui.StatusDanger,
     Title:       "Import failed",
     Description: "The file is not a private key.",
 }, func() {
-    ui.Button(c, "Try again")
-}).Fill()`, PageSnippetZh: `result.View(c, result.Spec{
+    ui.Button("Try again")
+}).Fill()`, PageSnippetZh: `result.View(result.Spec{
     Status:      ui.StatusDanger,
     Title:       "Import failed",
     Description: "The file is not a private key.",
 }, func() {
-    ui.Button(c, "Try again")
+    ui.Button("Try again")
 }).Fill()`},
 	},
 }
 
 // resultDemo keeps the closure the result calls for its actions, made once.
 type resultDemo struct {
-	c       ui.C
 	label   string
 	actions func()
 }
@@ -65,7 +64,7 @@ func resultDemoFor(state *State) *resultDemo {
 		return demo
 	}
 	demo := &resultDemo{}
-	demo.actions = func() { ui.Button(demo.c, demo.label) }
+	demo.actions = func() { ui.Button(demo.label) }
 	resultDemos[state] = demo
 	return demo
 }
@@ -82,8 +81,7 @@ func (state *State) paintResult(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Si
 		spec.Title, spec.Description = state.Text("导入失败", "Import failed"), state.Text("该文件不是私钥。", "The file is not a private key.")
 		demo.label = state.Text("重试", "Try again")
 	}
-	state.drawStage(canvas, theme, size, func(c ui.C) {
-		demo.c = c
-		result.View(c, spec, demo.actions).Fill()
+	state.drawStage(canvas, theme, size, func() {
+		result.View(spec, demo.actions).Fill()
 	})
 }

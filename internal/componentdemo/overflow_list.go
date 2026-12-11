@@ -11,15 +11,15 @@ var overflowListComponent = Component{
 	Source: "ui/overflowlist/overflowlist.go", paint: (*State).paintOverflowList,
 	Examples: []Example{
 		{ID: "default", Title: "随宽度折叠", Description: "同一组操作放在三种宽度里：放得下的留在行内，放不下的从末尾起进「更多」菜单，禁用状态保持；Min 保证至少留几个。", Snippet: `m.tools = overflowlist.New()
-m.tools.View(c, "Actions", overflowlist.Spec{Items: m.actions}).FillWidth()
+m.tools.View("Actions", overflowlist.Spec{Items: m.actions}).FillWidth()
 if i, ok := m.tools.Clicked(); ok {
     m.run(m.actions[i])
 }`, PageSnippet: `m.tools = overflowlist.New()
-m.tools.View(c, "Actions", overflowlist.Spec{Items: m.actions}).FillWidth()
+m.tools.View("Actions", overflowlist.Spec{Items: m.actions}).FillWidth()
 if i, ok := m.tools.Clicked(); ok {
     m.run(m.actions[i])
 }`, PageSnippetZh: `m.tools = overflowlist.New()
-m.tools.View(c, "Actions", overflowlist.Spec{Items: m.actions}).FillWidth()
+m.tools.View("Actions", overflowlist.Spec{Items: m.actions}).FillWidth()
 if i, ok := m.tools.Clicked(); ok {
     m.run(m.actions[i])
 }`},
@@ -50,10 +50,11 @@ func overflowListDemoFor(state *State) *overflowListDemo {
 
 func (state *State) paintOverflowList(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	demo := overflowListDemoFor(state)
-	state.drawPage(canvas, theme, size, 440, state.Text("Overflow List · 折叠列表", "Overflow List"), func(c ui.C) {
-		ui.Column(c).Gap(14).Children(func() {
+	state.drawPage(canvas, theme, size, 440, state.Text("Overflow List · 折叠列表", "Overflow List"), func() {
+		ui.Column().Gap(14).Children(func() {
 			for i, width := range [3]float32{340, 220, 130} {
-				demo.rows[i].View(c.KeyInt(i), state.Text("操作", "Actions"), overflowlist.Spec{Items: demo.items, MoreLabel: state.Text("更多", "More")}).Width(width)
+				ui.KeyInt(i)
+				demo.rows[i].View(state.Text("操作", "Actions"), overflowlist.Spec{Items: demo.items, MoreLabel: state.Text("更多", "More")}).Width(width)
 			}
 		})
 	})

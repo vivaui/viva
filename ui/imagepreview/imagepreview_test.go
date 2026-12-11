@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/imagepreview"
 )
 
@@ -20,10 +21,10 @@ type model struct {
 	bmp gfx.Bitmap
 }
 
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(16).Children(func() {
-		ui.Text(c, "page")
-		m.p.View(c, imagepreview.Spec{Bitmap: m.bmp, Title: "Shot", Width: 400, Height: 240})
+func (m *model) page() {
+	ui.Column().Fill().Pad(16).Children(func() {
+		ui.Text("page")
+		m.p.View(imagepreview.Spec{Bitmap: m.bmp, Title: "Shot", Width: 400, Height: 240})
 	})
 }
 
@@ -47,7 +48,7 @@ func open(t *testing.T, m *model) driver {
 	m.p, m.bmp = imagepreview.New(), bitmap()
 	page := ui.NewPage(ui.PageConfig{View: m.page})
 	wake := new(app.Invalidator)
-	d, err := app.NewDriver(ui.Configure(page, app.Config{Width: 640, Height: 560, Invalidator: wake}), nil)
+	d, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 640, Height: 560, Invalidator: wake}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

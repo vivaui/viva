@@ -28,27 +28,27 @@ if index, ok := canvas.ClickedIn(pages); ok {
         current = 8
     }
 }`, PageSnippet: `page := 3
-ui.Pagination(c, []ui.PaginationItem{
-    {ID: ui.ID(c), Label: "Previous", Kind: ui.PaginationPrevious, Disabled: page == 1},
-    {ID: ui.ID(c), Label: "1", Kind: ui.PaginationPage},
-    {ID: ui.ID(c), Label: "2", Kind: ui.PaginationPage},
-    {ID: ui.ID(c), Label: "3", Kind: ui.PaginationPage, Current: true},
+ui.Pagination([]ui.PaginationItem{
+    {ID: ui.ID(), Label: "Previous", Kind: ui.PaginationPrevious, Disabled: page == 1},
+    {ID: ui.ID(), Label: "1", Kind: ui.PaginationPage},
+    {ID: ui.ID(), Label: "2", Kind: ui.PaginationPage},
+    {ID: ui.ID(), Label: "3", Kind: ui.PaginationPage, Current: true},
     {Kind: ui.PaginationEllipsis},
-    {ID: ui.ID(c), Label: "8", Kind: ui.PaginationPage},
-    {ID: ui.ID(c), Label: "Next", Kind: ui.PaginationNext, Disabled: page == 8},
+    {ID: ui.ID(), Label: "8", Kind: ui.PaginationPage},
+    {ID: ui.ID(), Label: "Next", Kind: ui.PaginationNext, Disabled: page == 8},
 })`, PageSnippetZh: `page := 3
-ui.Pagination(c, []ui.PaginationItem{
-    {ID: ui.ID(c), Label: "Previous", Kind: ui.PaginationPrevious, Disabled: page == 1},
-    {ID: ui.ID(c), Label: "1", Kind: ui.PaginationPage},
-    {ID: ui.ID(c), Label: "2", Kind: ui.PaginationPage},
-    {ID: ui.ID(c), Label: "3", Kind: ui.PaginationPage, Current: true},
+ui.Pagination([]ui.PaginationItem{
+    {ID: ui.ID(), Label: "Previous", Kind: ui.PaginationPrevious, Disabled: page == 1},
+    {ID: ui.ID(), Label: "1", Kind: ui.PaginationPage},
+    {ID: ui.ID(), Label: "2", Kind: ui.PaginationPage},
+    {ID: ui.ID(), Label: "3", Kind: ui.PaginationPage, Current: true},
     {Kind: ui.PaginationEllipsis},
-    {ID: ui.ID(c), Label: "8", Kind: ui.PaginationPage},
-    {ID: ui.ID(c), Label: "Next", Kind: ui.PaginationNext, Disabled: page == 8},
+    {ID: ui.ID(), Label: "8", Kind: ui.PaginationPage},
+    {ID: ui.ID(), Label: "Next", Kind: ui.PaginationNext, Disabled: page == 8},
 })`},
 		{ID: "pager", Title: "总数与跳页", Description: "由 Total 自动排出页码窗口，并保持页码在范围内；输入页码后回车跳转。", Snippet: `m.pager = pagination.State{PageSize: 20}
 // in the page:
-pagination.View(c, "Pages", &m.pager, pagination.Spec{
+pagination.View("Pages", &m.pager, pagination.Spec{
     Total:     len(m.rows),
     ShowTotal: true,
     Jumper:    true,
@@ -57,7 +57,7 @@ if m.pager.Changed() {
     // m.pager.Page or m.pager.PageSize moved: load the rows
 }`, PageSnippet: `m.pager = pagination.State{PageSize: 20}
 // in the page:
-pagination.View(c, "Pages", &m.pager, pagination.Spec{
+pagination.View("Pages", &m.pager, pagination.Spec{
     Total:     len(m.rows),
     ShowTotal: true,
     Jumper:    true,
@@ -66,7 +66,7 @@ if m.pager.Changed() {
     // m.pager.Page or m.pager.PageSize moved: load the rows
 }`, PageSnippetZh: `m.pager = pagination.State{PageSize: 20}
 // in the page:
-pagination.View(c, "Pages", &m.pager, pagination.Spec{
+pagination.View("Pages", &m.pager, pagination.Spec{
     Total:     len(m.rows),
     ShowTotal: true,
     Jumper:    true,
@@ -74,13 +74,13 @@ pagination.View(c, "Pages", &m.pager, pagination.Spec{
 if m.pager.Changed() {
     // m.pager.Page or m.pager.PageSize moved: load the rows
 }`},
-		{ID: "sizes", Title: "每页条数", Description: "改变每页条数时保持当前首行可见。", Snippet: `pagination.View(c, "Pages", &m.pager, pagination.Spec{
+		{ID: "sizes", Title: "每页条数", Description: "改变每页条数时保持当前首行可见。", Snippet: `pagination.View("Pages", &m.pager, pagination.Spec{
     Total:       len(m.rows),
     SizeOptions: []int{10, 20, 50},
-})`, PageSnippet: `pagination.View(c, "Pages", &m.pager, pagination.Spec{
+})`, PageSnippet: `pagination.View("Pages", &m.pager, pagination.Spec{
     Total:       len(m.rows),
     SizeOptions: []int{10, 20, 50},
-})`, PageSnippetZh: `pagination.View(c, "Pages", &m.pager, pagination.Spec{
+})`, PageSnippetZh: `pagination.View("Pages", &m.pager, pagination.Spec{
     Total:       len(m.rows),
     SizeOptions: []int{10, 20, 50},
 })`},
@@ -94,23 +94,23 @@ pagination.AddPage(pages.At(2), "3", current == 3)
 pagination.AddEllipsis()
 pagination.AddPage(pages.At(4), "8", current == 8)
 pagination.AddNext(tree.ID(page, "next"), "Next", current == 8)`, PageSnippet: `page := 1
-ui.Pagination(c, []ui.PaginationItem{
-    {ID: ui.ID(c), Label: "Previous", Kind: ui.PaginationPrevious, Disabled: page == 1},
-    {ID: ui.ID(c), Label: "1", Kind: ui.PaginationPage, Current: true},
-    {ID: ui.ID(c), Label: "2", Kind: ui.PaginationPage},
-    {ID: ui.ID(c), Label: "3", Kind: ui.PaginationPage},
+ui.Pagination([]ui.PaginationItem{
+    {ID: ui.ID(), Label: "Previous", Kind: ui.PaginationPrevious, Disabled: page == 1},
+    {ID: ui.ID(), Label: "1", Kind: ui.PaginationPage, Current: true},
+    {ID: ui.ID(), Label: "2", Kind: ui.PaginationPage},
+    {ID: ui.ID(), Label: "3", Kind: ui.PaginationPage},
     {Kind: ui.PaginationEllipsis},
-    {ID: ui.ID(c), Label: "8", Kind: ui.PaginationPage},
-    {ID: ui.ID(c), Label: "Next", Kind: ui.PaginationNext, Disabled: page == 8},
+    {ID: ui.ID(), Label: "8", Kind: ui.PaginationPage},
+    {ID: ui.ID(), Label: "Next", Kind: ui.PaginationNext, Disabled: page == 8},
 })`, PageSnippetZh: `page := 1
-ui.Pagination(c, []ui.PaginationItem{
-    {ID: ui.ID(c), Label: "Previous", Kind: ui.PaginationPrevious, Disabled: page == 1},
-    {ID: ui.ID(c), Label: "1", Kind: ui.PaginationPage, Current: true},
-    {ID: ui.ID(c), Label: "2", Kind: ui.PaginationPage},
-    {ID: ui.ID(c), Label: "3", Kind: ui.PaginationPage},
+ui.Pagination([]ui.PaginationItem{
+    {ID: ui.ID(), Label: "Previous", Kind: ui.PaginationPrevious, Disabled: page == 1},
+    {ID: ui.ID(), Label: "1", Kind: ui.PaginationPage, Current: true},
+    {ID: ui.ID(), Label: "2", Kind: ui.PaginationPage},
+    {ID: ui.ID(), Label: "3", Kind: ui.PaginationPage},
     {Kind: ui.PaginationEllipsis},
-    {ID: ui.ID(c), Label: "8", Kind: ui.PaginationPage},
-    {ID: ui.ID(c), Label: "Next", Kind: ui.PaginationNext, Disabled: page == 8},
+    {ID: ui.ID(), Label: "8", Kind: ui.PaginationPage},
+    {ID: ui.ID(), Label: "Next", Kind: ui.PaginationNext, Disabled: page == 8},
 })`},
 	},
 }
@@ -161,14 +161,14 @@ func (state *State) paintPager(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Siz
 		Previous: state.Text("上一页", "Previous"), Next: state.Text("下一页", "Next"), Total: state.Text("共", "Total"),
 		GoTo: state.Text("跳至页", "Go to page"), PerPage: state.Text("每页条数", "Rows per page"),
 	}
-	state.drawPage(canvas, theme, size, 760, state.Text("Pagination · 分页", "Pagination"), func(c ui.C) {
+	state.drawPage(canvas, theme, size, 760, state.Text("Pagination · 分页", "Pagination"), func() {
 		spec := pagination.Spec{Total: 235, ShowTotal: true, Labels: labels}
 		if state.exampleID == "sizes" {
 			spec.SizeOptions = pagerSizes
 		} else {
 			spec.Jumper, spec.JumperID = true, pagerField
 		}
-		pagination.View(c, state.Text("页码", "Pages"), pager, spec)
+		pagination.View(state.Text("页码", "Pages"), pager, spec)
 	})
 }
 
@@ -179,8 +179,8 @@ func (state *State) paintPagination(canvas *gfx.Canvas, theme gfx.Theme, size gf
 	}
 	page := state.values[0]
 	compact := size.Width-48 < 430
-	state.drawPage(canvas, theme, size, 620, "Results", func(c ui.C) {
-		ui.Text(c, paginationPageStatus(page)).FontSize(theme.Metrics.FontSizeS).Muted()
+	state.drawPage(canvas, theme, size, 620, "Results", func() {
+		ui.Text(paginationPageStatus(page)).FontSize(theme.Metrics.FontSizeS).Muted()
 		var items [7]ui.PaginationItem
 		count := 0
 		items[count] = ui.PaginationItem{ID: paginationPrevious, Label: "Previous", Kind: ui.PaginationPrevious, Disabled: page == 1}
@@ -203,8 +203,8 @@ func (state *State) paintPagination(canvas *gfx.Canvas, theme gfx.Theme, size gf
 		}
 		items[count] = ui.PaginationItem{ID: paginationNext, Label: "Next", Kind: ui.PaginationNext, Disabled: page == 8}
 		count++
-		bar := ui.Pagination(c, items[:count])
-		caption(c, state.Text("窄视口自动减少页码；当前页保持非交互。", "Narrow viewports show fewer pages; the current page stays non-interactive."))
+		bar := ui.Pagination(items[:count])
+		caption(state.Text("窄视口自动减少页码；当前页保持非交互。", "Narrow viewports show fewer pages; the current page stays non-interactive."))
 		if id, ok := bar.Chosen(); ok {
 			switch id {
 			case paginationPrevious:

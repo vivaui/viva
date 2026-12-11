@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/upload"
 )
 
@@ -21,9 +22,9 @@ type model struct {
 	retried  []int
 }
 
-func (m *model) page(c ui.C) {
-	ui.Column(c).Fill().Pad(16).Children(func() {
-		m.up.View(c, "Attachments", m.spec).FillWidth()
+func (m *model) page() {
+	ui.Column().Fill().Pad(16).Children(func() {
+		m.up.View("Attachments", m.spec).FillWidth()
 		for _, f := range m.up.Added() {
 			m.added = append(m.added, f.Name())
 		}
@@ -48,7 +49,7 @@ func open(t *testing.T, m *model) driver {
 	t.Helper()
 	m.up = upload.New()
 	page := ui.NewPage(ui.PageConfig{View: m.page})
-	d, err := app.NewDriver(ui.Configure(page, app.Config{Width: 480, Height: 480, Invalidator: new(app.Invalidator)}), nil)
+	d, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 480, Height: 480, Invalidator: new(app.Invalidator)}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

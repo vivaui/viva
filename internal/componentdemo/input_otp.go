@@ -26,13 +26,13 @@ code := inputotp.New().
     Slots(6).
     GroupSize(3).
     Filter(inputotp.Digits)
-code.View(c, "Verification code")`, PageSnippetZh: `// m.codeEditor 初始为 "482"；m.codeField 已绑定到它。
+code.View("Verification code")`, PageSnippetZh: `// m.codeEditor 初始为 "482"；m.codeField 已绑定到它。
 code := inputotp.New().
     Bind(&m.codeField, m.codeEditor).
     Slots(6).
     GroupSize(3).
     Filter(inputotp.Digits)
-code.View(c, "Verification code")`},
+code.View("Verification code")`},
 		{ID: "states", Title: "验证码状态", Description: "选择、输入法组合与错误状态。", Snippet: `components.PaintInputOTP(canvas, theme, bounds, components.InputOTPSnapshot{
     ID: tree.ID(page, "code"), Label: "Verification code", Value: "482901",
     Slots: 6, GroupSize: 3, Invalid: true, Focused: true, ShowCaret: true,
@@ -46,14 +46,14 @@ code := inputotp.New().
     Slots(6).
     GroupSize(3).
     Invalid()
-code.View(c, "Verification code")`, PageSnippetZh: `// m.codeEditor 初始为 "482901"，槽位 1–3 选中。
+code.View("Verification code")`, PageSnippetZh: `// m.codeEditor 初始为 "482901"，槽位 1–3 选中。
 m.codeEditor.SetSelection(text.Range{Start: 1, End: 3})
 code := inputotp.New().
     Bind(&m.codeField, m.codeEditor).
     Slots(6).
     GroupSize(3).
     Invalid()
-code.View(c, "Verification code")`},
+code.View("Verification code")`},
 	},
 }
 
@@ -156,13 +156,13 @@ func (state *State) paintInputOTP(canvas *gfx.Canvas, theme gfx.Theme, size gfx.
 				ActiveSlot(0).Select(1, 3).Composition(3, 5)
 		}
 	}
-	state.drawPage(canvas, theme, size, 600, state.Text("Input OTP · 验证码", "Input OTP · Verification code"), func(c ui.C) {
-		demo.view.View(c, "Verification code")
+	state.drawPage(canvas, theme, size, 600, state.Text("Input OTP · 验证码", "Input OTP · Verification code"), func() {
+		demo.view.View("Verification code")
 		caption := "Slots: 6 · Groups: 3 + 3"
 		if state.editing {
 			caption = state.Text("只接受数字，最多 6 位 · 输入后自动前进 · 退格删除 · ← → 移动", "Digits only, up to 6 · advance as you type · backspace deletes · ← → moves")
 		}
-		ui.Paragraph(c, caption, 3).FontSize(theme.Metrics.FontSizeS).Muted()
+		ui.Paragraph(caption, 3).FontSize(theme.Metrics.FontSizeS).Muted()
 	})
 	// Without editing the code is a static snapshot: a click moves its active
 	// slot along. With editing the editor owns the position (typing, arrows, a

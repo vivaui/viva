@@ -10,13 +10,13 @@ import (
 
 func TestDialogFooterArrowsKeepIndividualTabStops(t *testing.T) {
 	var presses int
-	d := openPage(t, func(c ui.C) {
-		dialog := ui.Dialog(c, ui.DialogSpec{Title: "Review", Scope: gfx.Item(900), NoClose: true})
-		dialog.Body(func() { ui.Button(c, "Details") })
+	d := openPage(t, func() {
+		dialog := ui.Dialog(ui.DialogSpec{Title: "Review", Scope: gfx.Item(900), NoClose: true})
+		dialog.Body(func() { ui.Button("Details") })
 		dialog.Footer(func() {
-			ui.Button(c, "Cancel")
-			ui.Button(c, "Unavailable").Disabled(true)
-			if ui.Button(c, "Accept").Clicked() {
+			ui.Button("Cancel")
+			ui.Button("Unavailable").Disabled(true)
+			if ui.Button("Accept").Clicked() {
 				presses++
 			}
 		})
@@ -58,13 +58,13 @@ func TestDialogFooterArrowsKeepIndividualTabStops(t *testing.T) {
 // page gave a width keeps it.
 func TestDialogFooterButtonsKeepAMinimumWidth(t *testing.T) {
 	var direct, nested, wide ui.Box
-	d := openPage(t, func(c ui.C) {
-		dialog := ui.Dialog(c, ui.DialogSpec{Title: "Review", Scope: gfx.Item(900), NoClose: true})
+	d := openPage(t, func() {
+		dialog := ui.Dialog(ui.DialogSpec{Title: "Review", Scope: gfx.Item(900), NoClose: true})
 		dialog.Footer(func() {
-			direct = ui.Button(c, "OK")
-			ui.Row(c).Children(func() {
-				nested = ui.Button(c, "No")
-				wide = ui.Button(c, "Go").Width(40)
+			direct = ui.Button("OK")
+			ui.Row().Children(func() {
+				nested = ui.Button("No")
+				wide = ui.Button("Go").Width(40)
 			})
 		})
 	})

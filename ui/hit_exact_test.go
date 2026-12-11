@@ -12,10 +12,10 @@ import (
 func TestHitExactUsesTheSlot(t *testing.T) {
 	var checked bool
 	var checkbox, switchBox ui.Box
-	d := openPage(t, func(c ui.C) {
-		ui.Row(c).Gap(8).Children(func() {
-			checkbox = ui.Checkbox(c, &checked, "Select").HitExact().Size(22, 24)
-			switchBox = ui.Switch(c, &checked, "Enabled").HitExact().Size(52, 32)
+	d := openPage(t, func() {
+		ui.Row().Gap(8).Children(func() {
+			checkbox = ui.Checkbox(&checked, "Select").HitExact().Size(22, 24)
+			switchBox = ui.Switch(&checked, "Enabled").HitExact().Size(52, 32)
 		})
 	})
 	if got, want := d.hit("Select").Bounds, checkbox.Rect(); got != want {

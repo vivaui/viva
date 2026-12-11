@@ -5,7 +5,7 @@
 //
 //	m.upload = upload.New()
 //	// in the page:
-//	m.upload.View(c, "Attachments", upload.Spec{
+//	m.upload.View("Attachments", upload.Spec{
 //		Items: m.files, Multiple: true, Accept: []string{".png", ".jpg"},
 //	}).FillWidth()
 //	for _, file := range m.upload.Added() {
@@ -41,6 +41,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 var (
@@ -170,10 +171,10 @@ func (u *Upload) onPicked(files []gfx.FileDropFile, err error) {
 	}
 }
 
-// View declares the area and the list at c. label names the area for assistive
-// technology. The control is as wide as the room it is given and as tall as its
-// content; give it FillWidth. Declare the view on its own, not inside a Memo.
-func (u *Upload) View(c ui.C, label string, spec Spec) ui.Box {
+// View declares the area and the list. label names the area for assistive
+// technology. The control is as wide as the room it is given and as tall as
+// its content; give it FillWidth.
+func (u *Upload) View(label string, spec Spec) ui.Box {
 	if u == nil {
 		panic("upload: View needs its Upload")
 	}
@@ -186,12 +187,12 @@ func (u *Upload) View(c ui.C, label string, spec Spec) ui.Box {
 		u.take(u.picked, spec)
 		u.picked = nil
 	}
-	theme := c.Theme()
-	root := ui.Column(c).Gap(theme.Metrics.GapItem).Label(label)
+	theme := ui.PageTheme()
+	root := ui.Column().Gap(theme.Metrics.GapItem).Label(label)
 	root.Children(func() {
-		u.area(c, spec)
+		u.area(spec)
 		if len(spec.Items) > 0 {
-			u.list(c, spec)
+			u.list(spec)
 		}
 	})
 	return root
@@ -234,8 +235,8 @@ func accepts(endings []string, name string) bool {
 }
 
 // area declares the place files are dropped on, with the picker's button.
-func (u *Upload) area(c ui.C, spec Spec) {
-	theme := c.Theme()
+func (u *Upload) area(spec Spec) {
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
 	title, choose := spec.Title, spec.Choose
 	if title == "" {
@@ -244,7 +245,7 @@ func (u *Upload) area(c ui.C, spec Spec) {
 	if choose == "" {
 		choose = "Choose files"
 	}
-	box := ui.Column(c).FillWidth().Center().Gap(metrics.GapItem).Pad(metrics.PadSurface * 1.5)
+	box := ui.Column().FillWidth().Center().Gap(metrics.GapItem).Pad(metrics.PadSurface * 1.5)
 	box = box.Radius(metrics.RadiusSurface).Border(1, theme.Border).Dashed()
 	if !spec.Disabled {
 		box = box.DropFiles(&u.drop)
@@ -256,21 +257,21 @@ func (u *Upload) area(c ui.C, spec Spec) {
 	}
 	box.Children(func() {
 		ink := theme.MutedForeground
-		ui.Icon(c, uploadIcon).Size(24, 24).Color(ink)
-		ui.Text(c, title)
+		ui.Icon(uploadIcon).Size(24, 24).Color(ink)
+		ui.Text(title)
 		if spec.Hint != "" {
-			ui.Text(c, spec.Hint).FontSize(metrics.FontSizeS).Muted()
+			ui.Text(spec.Hint).FontSize(metrics.FontSizeS).Muted()
 		}
-		if ui.Button(c, choose).Outline().Small().Disabled(spec.Disabled).Clicked() {
-			u.choose(c, spec)
+		if ui.Button(choose).Outline().Small().Disabled(spec.Disabled).Clicked() {
+			u.choose(spec)
 		}
 	})
 }
 
 // choose opens the picker. A native picker answers at once, so its files are
 // checked in this paint; a browser's arrive in a later one.
-func (u *Upload) choose(c ui.C, spec Spec) {
-	options := ui.OpenFileOptions{AllowMultiple: spec.Multiple}
+func (u *Upload) choose(spec Spec) {
+	options := desktop.OpenFileOptions{AllowMultiple: spec.Multiple}
 	if len(spec.Accept) > 0 {
 		name := spec.AcceptName
 		if name == "" {
@@ -284,9 +285,9 @@ func (u *Upload) choose(c ui.C, spec Spec) {
 			pattern.WriteByte('*')
 			pattern.WriteString(ending)
 		}
-		options.Filters = []ui.FileFilter{{Name: name, Pattern: pattern.String()}}
+		options.Filters = []desktop.FileFilter{{Name: name, Pattern: pattern.String()}}
 	}
-	if err := ui.OpenFiles(c, options, u.pickedFn); err != nil {
+	if err := desktop.OpenFiles(options, u.pickedFn); err != nil {
 		return
 	}
 	if len(u.picked) > 0 {
@@ -296,8 +297,8 @@ func (u *Upload) choose(c ui.C, spec Spec) {
 }
 
 // list declares one row for each item.
-func (u *Upload) list(c ui.C, spec Spec) {
-	theme := c.Theme()
+func (u *Upload) list(spec Spec) {
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
 	for len(u.rows) < len(spec.Items) {
 		u.rows = append(u.rows, rowText{})
@@ -309,11 +310,11 @@ func (u *Upload) list(c ui.C, spec Spec) {
 	if retryLabel == "" {
 		retryLabel = "Retry"
 	}
-	ui.Column(c).FillWidth().Gap(metrics.GapItem).Children(func() {
+	ui.Column().FillWidth().Gap(metrics.GapItem).Children(func() {
 		for i := range spec.Items {
 			item := &spec.Items[i]
 			text := u.rows[i].refresh(item, removeLabel, retryLabel)
-			row := c.KeyInt(i)
+			ui.KeyInt(i)
 			ink := theme.MutedForeground
 			switch item.Status {
 			case Done:
@@ -321,16 +322,16 @@ func (u *Upload) list(c ui.C, spec Spec) {
 			case Failed:
 				ink = theme.Danger
 			}
-			ui.Column(row).FillWidth().Gap(4).Pad(metrics.GapItem).Radius(metrics.RadiusControl).Border(1, theme.Border).Children(func() {
-				ui.Row(row).FillWidth().Items(ui.Center).Gap(metrics.GapItem).Children(func() {
-					ui.Icon(row, fileIcon).Size(16, 16).Color(ink).Shrink(0)
-					ui.Text(row, item.Name).Grow(1).Basis(0).Ellipsis()
+			ui.Column().FillWidth().Gap(4).Pad(metrics.GapItem).Radius(metrics.RadiusControl).Border(1, theme.Border).Children(func() {
+				ui.Row().FillWidth().Items(ui.Center).Gap(metrics.GapItem).Children(func() {
+					ui.Icon(fileIcon).Size(16, 16).Color(ink).Shrink(0)
+					ui.Text(item.Name).Grow(1).Basis(0).Ellipsis()
 					meta := text.sizeAt
 					if item.Status == Failed && item.Error != "" {
 						meta = item.Error
 					}
 					if meta != "" {
-						note := ui.Text(row, meta).FontSize(metrics.FontSizeS).Shrink(0)
+						note := ui.Text(meta).FontSize(metrics.FontSizeS).Shrink(0)
 						if item.Status == Failed {
 							note.Color(theme.Danger)
 						} else {
@@ -338,16 +339,16 @@ func (u *Upload) list(c ui.C, spec Spec) {
 						}
 					}
 					if item.Status == Failed {
-						if ui.Button(row, text.retry).Icon(retryIcon).IconOnly().Ghost().Disabled(spec.Disabled).Shrink(0).Clicked() {
+						if ui.Button(text.retry).Icon(retryIcon).IconOnly().Ghost().Disabled(spec.Disabled).Shrink(0).Clicked() {
 							u.retried = i
 						}
 					}
-					if ui.Button(row, text.remove).Icon(removeIcon).IconOnly().Ghost().Disabled(spec.Disabled).Shrink(0).Clicked() {
+					if ui.Button(text.remove).Icon(removeIcon).IconOnly().Ghost().Disabled(spec.Disabled).Shrink(0).Clicked() {
 						u.removed = i
 					}
 				})
 				if item.Status == Uploading {
-					ui.Progress(row, item.Progress).FillWidth().Height(4)
+					ui.Progress(item.Progress).FillWidth().Height(4)
 				}
 			})
 		}

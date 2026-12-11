@@ -10,7 +10,7 @@
 //		Separator().
 //		Item(deleteID, "Delete workspace").Destructive()
 //	m.menubar.Trigger(viewID, "View").Item(reloadID, "Reload")
-//	m.menubar.View(c, "State").FillWidth().Height(36)
+//	m.menubar.View("State").FillWidth().Height(36)
 //	// After the paint, Selected names the row chosen last.
 //	if m.menubar.Selected == gridID {
 //		m.grid = !m.grid
@@ -251,21 +251,18 @@ func (m *State) Inset() *State {
 	return m
 }
 
-// View declares the menubar at c. label names the control for assistive
-// technology. Give it the bar's size; the popup is painted above it.
-//
-// Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, bar *State) ui.Box {
+// View declares the menubar. label names the control for assistive technology.
+// Give it the bar's size; the popup is painted above it.
+func View(label string, bar *State) ui.Box {
 	if bar == nil {
 		panic("menubar: View needs its State")
 	}
 	bar.prepare()
-	return ui.Control(c, label, &bar.handlers).Draw(bar.drawFn)
+	return ui.Control(label, &bar.handlers).Draw(bar.drawFn)
 }
 
-// View declares the menubar at c, for a page that keeps the State in its
-// model.
-func (m *State) View(c ui.C, label string) ui.Box { return View(c, label, m) }
+// View declares the menubar, for a page that keeps the State in its model.
+func (m *State) View(label string) ui.Box { return View(label, m) }
 
 // Clicked reports whether the paint just made was an event pass delivering a
 // click on id, a trigger or row identity the caller declared. It is false in

@@ -16,9 +16,9 @@ func selectName(index int) string { return [...]string{"Small", "Medium", "Large
 // The calls a page makes on a Select reach its trigger and value.
 func TestSelectPagePropertiesReachTheTrigger(t *testing.T) {
 	choice, ink, fill := 1, gfx.Color{Red: 1, Alpha: 1}, gfx.Color{Blue: 1, Alpha: 1}
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(20).Children(func() {
-			ui.Select(c, &choice, selectChoices, selectName).Placeholder("Size").
+	d := openPage(t, func() {
+		ui.Column().Pad(20).Children(func() {
+			ui.Select(&choice, selectChoices, selectName).Placeholder("Size").
 				FontSize(18).Weight(gfx.WeightBold).Color(ink).Height(48).Radius(5).Background(fill)
 		})
 	})
@@ -71,10 +71,10 @@ func TestSelectPagePropertiesReachTheTrigger(t *testing.T) {
 // Children replace the chosen value while the combobox hit and the chevron stay.
 func TestSelectPageChildrenReplaceTheValue(t *testing.T) {
 	choice := 0
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(20).Children(func() {
-			ui.Select(c, &choice, selectChoices, selectName).Placeholder("Size").Children(func() {
-				ui.Text(c, "own")
+	d := openPage(t, func() {
+		ui.Column().Pad(20).Children(func() {
+			ui.Select(&choice, selectChoices, selectName).Placeholder("Size").Children(func() {
+				ui.Text("own")
 			})
 		})
 	})
@@ -113,8 +113,8 @@ func TestPageStylesDressSelects(t *testing.T) {
 		return surface, gfx.Color{Alpha: 1}, gfx.Color{Alpha: 1}
 	}}
 	d := openPageWith(t, ui.PageConfig{
-		View: func(c ui.C) {
-			ui.Column(c).Pad(20).Children(func() { ui.Select(c, &choice, selectChoices, selectName).Placeholder("Size") })
+		View: func() {
+			ui.Column().Pad(20).Children(func() { ui.Select(&choice, selectChoices, selectName).Placeholder("Size") })
 		},
 		Styles: styles,
 	}, app.Config{})
@@ -154,12 +154,12 @@ func BenchmarkPageSelects(b *testing.B) {
 }
 
 // denseSelects is a page of closed select triggers, as a settings form is.
-func denseSelects(c ui.C) {
-	ui.Column(c).Fill().Pad(12).Gap(6).Children(func() {
+func denseSelects() {
+	ui.Column().Fill().Pad(12).Gap(6).Children(func() {
 		for row := 0; row < 20; row++ {
-			ui.Row(c).FillWidth().Gap(6).Children(func() {
-				ui.Select(c, &selectState, selectChoices, selectName).Placeholder("Size").Width(120)
-				ui.Select(c, &selectState, selectChoices, selectName).Placeholder("Size").Width(160).Small()
+			ui.Row().FillWidth().Gap(6).Children(func() {
+				ui.Select(&selectState, selectChoices, selectName).Placeholder("Size").Width(120)
+				ui.Select(&selectState, selectChoices, selectName).Placeholder("Size").Width(160).Small()
 			})
 		}
 	})

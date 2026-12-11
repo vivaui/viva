@@ -15,11 +15,11 @@ func TestPageBindsAndCounts(t *testing.T) {
 	var done bool
 	mode, clicks := "one", 0
 	modes := []string{"one", "two", "three"}
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Fill().Pad(16).Gap(8).Children(func() {
-			ui.Checkbox(c, &done, "Done")
-			ui.Choice(c, &mode, modes, func(s string) string { return s })
-			if ui.Button(c, "Count").Clicked() {
+	d := openPage(t, func() {
+		ui.Column().Fill().Pad(16).Gap(8).Children(func() {
+			ui.Checkbox(&done, "Done")
+			ui.Choice(&mode, modes, func(s string) string { return s })
+			if ui.Button("Count").Clicked() {
 				clicks++
 			}
 		})
@@ -36,12 +36,12 @@ func TestPageFieldAppearingAboveKeepsTheTyping(t *testing.T) {
 	var otp, password ui.Field
 	password.Secure = true
 	needOTP := false
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
 			if needOTP {
-				ui.TextField(c, &otp, "Code", "")
+				ui.TextField(&otp, "Code", "")
 			}
-			ui.TextField(c, &password, "Password", "")
+			ui.TextField(&password, "Password", "")
 		})
 	})
 	d.click("Password")
@@ -58,11 +58,11 @@ func TestPageFieldAppearingAboveKeepsTheTyping(t *testing.T) {
 // Changed writes it back.
 func TestPageCopyBoundWorksByPlace(t *testing.T) {
 	viewed := map[string]bool{}
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
 			for _, name := range []string{"a", "b"} {
 				v := viewed[name]
-				if ui.Checkbox(c, &v, name).Changed() {
+				if ui.Checkbox(&v, name).Changed() {
 					viewed[name] = v
 				}
 			}
@@ -82,15 +82,15 @@ func TestPageCopyBoundWorksByPlace(t *testing.T) {
 func TestPagePlacesAreCountedPerParent(t *testing.T) {
 	extra := false
 	clicked := ""
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.Row(c).Gap(8).Children(func() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.Row().Gap(8).Children(func() {
 				if extra {
-					ui.Button(c, "Extra")
+					ui.Button("Extra")
 				}
 			})
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, "Save").Clicked() {
+			ui.Row().Gap(8).Children(func() {
+				if ui.Button("Save").Clicked() {
 					clicked = "Save"
 				}
 			})
@@ -111,11 +111,12 @@ func TestPagePlacesAreCountedPerParent(t *testing.T) {
 func TestPageKeyedRowsFollowTheirItems(t *testing.T) {
 	names := []string{"a", "b", "c"}
 	opened := ""
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(4).Children(func() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(4).Children(func() {
 			for _, name := range names {
-				ui.Row(c.Key(name)).Gap(8).Children(func() {
-					if ui.Button(c, "Open "+name).Clicked() {
+				ui.Key(name)
+				ui.Row().Gap(8).Children(func() {
+					if ui.Button("Open " + name).Clicked() {
 						opened = name
 					}
 				})
@@ -136,11 +137,12 @@ func TestPageKeyedRowsFollowTheirItems(t *testing.T) {
 func TestPageCustomControlFollowsItsRow(t *testing.T) {
 	names := []string{"a", "b"}
 	opened := ""
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(4).Children(func() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(4).Children(func() {
 			for _, name := range names {
-				ui.Row(c.Key(name)).Children(func() {
-					if ui.Text(c, "Row "+name).Pad(4).Hit(ui.ID(c), "Row "+name).Clicked() {
+				ui.Key(name)
+				ui.Row().Children(func() {
+					if ui.Text("Row "+name).Pad(4).Hit(ui.ID(), "Row "+name).Clicked() {
 						opened = name
 					}
 				})
@@ -166,9 +168,9 @@ func TestPageCustomControlFollowsItsRow(t *testing.T) {
 func TestPageComponentWithItsOwnState(t *testing.T) {
 	size := "M"
 	sizes := []string{"S", "M", "L"}
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			combobox(c, &size, sizes, func(s string) string { return s })
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			combobox(&size, sizes, func(s string) string { return s })
 		})
 	})
 	d.click("M")
@@ -184,21 +186,21 @@ func TestPageComponentWithItsOwnState(t *testing.T) {
 func TestPagePopoverAndModal(t *testing.T) {
 	var menu, confirm bool
 	deleted := 0
-	d := openPage(t, func(c ui.C) {
-		ui.Row(c).Pad(16).Gap(8).Children(func() {
-			more := ui.Button(c, "More")
+	d := openPage(t, func() {
+		ui.Row().Pad(16).Gap(8).Children(func() {
+			more := ui.Button("More")
 			if more.Clicked() {
 				menu = !menu
 			}
-			ui.Popover(c, more, &menu, ui.PopoverSpec{Align: ui.Start}, func() {
-				if ui.Button(c, "Delete…").Clicked() {
+			ui.Popover(more, &menu, ui.PopoverSpec{Align: ui.Start}, func() {
+				if ui.Button("Delete…").Clicked() {
 					menu, confirm = false, true
 				}
 			})
-			ui.Modal(c, &confirm, "Delete host?", ui.ModalSpec{}, func() {
-				ui.Text(c, "This cannot be undone.")
+			ui.Modal(&confirm, "Delete host?", ui.ModalSpec{}, func() {
+				ui.Text("This cannot be undone.")
 			}, func() {
-				if ui.Button(c, "Delete").Destructive().Clicked() {
+				if ui.Button("Delete").Destructive().Clicked() {
 					deleted++
 					confirm = false
 				}
@@ -230,23 +232,23 @@ func TestPageSteadyPaintAllocatesNothing(t *testing.T) {
 	}
 }
 
-func (m *fleetModel) View(c ui.C) {
-	ui.Column(c).Fill().Pad(22).Gap(14).Children(func() {
-		ui.Text(c, "Fleet check").FontSize(26).Bold()
-		ui.Choice(c, &m.filter, fleetFilters, fleetFilterLabel)
-		ui.Scroll(c).Grow(1).Gap(8).Children(func() {
+func (m *fleetModel) View() {
+	ui.Column().Fill().Pad(22).Gap(14).Children(func() {
+		ui.Text("Fleet check").FontSize(26).Bold()
+		ui.Choice(&m.filter, fleetFilters, fleetFilterLabel)
+		ui.Scroll().Grow(1).Gap(8).Children(func() {
 			for i := range m.hosts {
 				h := &m.hosts[i]
-				ui.Row(c).FillWidth().Pad(12).Gap(12).Children(func() {
-					ui.Text(c, h.Name).Bold()
-					ui.Text(c, h.addr).Muted()
-					ui.Checkbox(c, &h.handled, "")
+				ui.Row().FillWidth().Pad(12).Gap(12).Children(func() {
+					ui.Text(h.Name).Bold()
+					ui.Text(h.addr).Muted()
+					ui.Checkbox(&h.handled, "")
 				})
 			}
 		})
-		ui.Row(c).Gap(10).Children(func() {
-			ui.Text(c, m.Summary).Muted()
-			if ui.Button(c, "Scan again").Clicked() {
+		ui.Row().Gap(10).Children(func() {
+			ui.Text(m.Summary).Muted()
+			if ui.Button("Scan again").Clicked() {
 				m.scans++
 			}
 		})
@@ -268,10 +270,11 @@ func BenchmarkPageFleet(b *testing.B) {
 
 func BenchmarkPageKeyed1000(b *testing.B) {
 	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-	view := func(c ui.C) {
-		ui.Column(c).Children(func() {
+	view := func() {
+		ui.Column().Children(func() {
 			for i := range 1000 {
-				ui.Row(c.KeyInt(i)).Children(func() { ui.Button(c, "Open") })
+				ui.KeyInt(i)
+				ui.Row().Children(func() { ui.Button("Open") })
 			}
 		})
 	}
@@ -305,10 +308,11 @@ func BenchmarkRows1000Frame(b *testing.B) {
 
 func BenchmarkRows1000Page(b *testing.B) {
 	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-	view := func(c ui.C) {
-		ui.Column(c).Children(func() {
+	view := func() {
+		ui.Column().Children(func() {
 			for i := range 1000 {
-				ui.Row(c.KeyInt(i)).Children(func() { ui.Button(c, "Open") })
+				ui.KeyInt(i)
+				ui.Row().Children(func() { ui.Button("Open") })
 			}
 		})
 	}
@@ -322,17 +326,20 @@ func BenchmarkRows1000Page(b *testing.B) {
 // elements are: a button
 // showing the chosen option and a popover listing them, with whether it is open
 // kept as the component's own state rather than the caller's.
-func combobox[T comparable](c ui.C, Value *T, options []T, Label func(T) string) ui.Box {
+func combobox[T comparable](Value *T, options []T, Label func(T) string) ui.Box {
 	var root ui.Box
-	root = ui.Column(c.Part("combobox")).Children(func() {
-		open := ui.State[bool](c, "open")
-		trigger := ui.Button(c.Part("trigger"), Label(*Value)).Outline()
+	ui.Part("combobox")
+	root = ui.Column().Children(func() {
+		open := ui.State[bool]("open")
+		ui.Part("trigger")
+		trigger := ui.Button(Label(*Value)).Outline()
 		if trigger.Clicked() {
 			*open = !*open
 		}
-		ui.Popover(c, trigger, open, ui.PopoverSpec{Align: ui.Start}, func() {
+		ui.Popover(trigger, open, ui.PopoverSpec{Align: ui.Start}, func() {
 			for i, option := range options {
-				if ui.Button(c.KeyInt(i), Label(option)).Ghost().Clicked() {
+				ui.KeyInt(i)
+				if ui.Button(Label(option)).Ghost().Clicked() {
 					*Value, *open = option, false
 				}
 			}
@@ -346,10 +353,10 @@ func combobox[T comparable](c ui.C, Value *T, options []T, Label func(T) string)
 func TestPageAutoFocusAndSubmit(t *testing.T) {
 	var query ui.Field
 	shown, submitted := true, ""
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.Button(c, "Other")
-			if shown && ui.TextField(c, &query, "Search", "").AutoFocus().Submitted() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.Button("Other")
+			if shown && ui.TextField(&query, "Search", "").AutoFocus().Submitted() {
 				submitted = query.Text()
 			}
 		})
@@ -376,17 +383,34 @@ func TestPageAutoFocusAndSubmit(t *testing.T) {
 	}
 }
 
-func TestPageAutoFocusInAMemoPanics(t *testing.T) {
+func TestPageAutoFocusInAMemoKeepsItsAppearanceSemantics(t *testing.T) {
 	var query ui.Field
-	defer func() {
-		if recover() == nil {
-			t.Fatal("AutoFocus in a Memo did not panic")
-		}
-	}()
-	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-	drawPage(page, canvas, func(c ui.C) {
-		ui.Memo(c, 1, func() { ui.TextField(c, &query, "Search", "").AutoFocus() })
+	shown := true
+	d := openPage(t, func() {
+		ui.Column().Children(func() {
+			ui.Button("Other")
+			if shown {
+				ui.MemoOn(1, func() { ui.TextField(&query, "Search", "").AutoFocus() })
+			}
+		})
 	})
+	if d.Focused() != "Search" {
+		t.Fatal("a retained autofocus field did not focus on appearance")
+	}
+	d.click("Other")
+	for range 4 {
+		d.repaint()
+	}
+	if d.Focused() != "Other" {
+		t.Fatal("a cached autofocus declaration took focus back")
+	}
+	shown = false
+	d.repaint()
+	shown = true
+	d.repaint()
+	if d.Focused() != "Search" {
+		t.Fatal("a remounted autofocus declaration did not focus again")
+	}
 }
 
 // A Popover enters and leaves with the theme's motion, and the leaving picture takes
@@ -401,13 +425,13 @@ func TestPagePopoverMoves(t *testing.T) {
 	}{{"moving", &pageTheme, true}, {"still", &still, false}} {
 		t.Run(test.Name, func(t *testing.T) {
 			open := false
-			d := openPageWith(t, ui.PageConfig{Theme: test.Palette, View: func(c ui.C) {
-				ui.Column(c).Pad(16).Children(func() {
-					more := ui.Button(c, "More")
+			d := openPageWith(t, ui.PageConfig{Theme: test.Palette, View: func() {
+				ui.Column().Pad(16).Children(func() {
+					more := ui.Button("More")
 					if more.Clicked() {
 						open = !open
 					}
-					ui.Popover(c, more, &open, ui.PopoverSpec{Align: ui.Start}, func() { ui.Button(c, "Rename") })
+					ui.Popover(more, &open, ui.PopoverSpec{Align: ui.Start}, func() { ui.Button("Rename") })
 				})
 			}}, app.Config{})
 			d.click("More")
@@ -439,12 +463,12 @@ func BenchmarkPagePopoverOpen(b *testing.B) {
 	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
 	var now time.Duration // the presence runs on a clock, as in a window
 	canvas.SetClock(func() time.Duration { return now })
-	view := func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			more := ui.Button(c, "More")
-			ui.Popover(c, more, &open, ui.PopoverSpec{Align: ui.Start}, func() {
-				ui.Button(c, "Rename")
-				ui.Button(c, "Delete")
+	view := func() {
+		ui.Column().Pad(16).Children(func() {
+			more := ui.Button("More")
+			ui.Popover(more, &open, ui.PopoverSpec{Align: ui.Start}, func() {
+				ui.Button("Rename")
+				ui.Button("Delete")
 			})
 		})
 	}
@@ -459,12 +483,12 @@ func BenchmarkPagePopoverOpen(b *testing.B) {
 func TestPageTextArea(t *testing.T) {
 	var notes ui.Field
 	changes := 0
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			if ui.TextArea(c, &notes, "Notes", "Anything to add").Width(300).Height(120).Changed() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			if ui.TextArea(&notes, "Notes", "Anything to add").Width(300).Height(120).Changed() {
 				changes++
 			}
-			ui.Button(c, "After")
+			ui.Button("After")
 		})
 	})
 	d.click("Notes")
@@ -489,12 +513,12 @@ func TestPageTextArea(t *testing.T) {
 func TestPageFieldLeavesItsRows(t *testing.T) {
 	var notes ui.Field
 	area := true
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
 			if area {
-				ui.TextArea(c, &notes, "Notes", "").Width(300).Height(120)
+				ui.TextArea(&notes, "Notes", "").Width(300).Height(120)
 			} else {
-				ui.TextField(c, &notes, "Notes", "").Width(300)
+				ui.TextField(&notes, "Notes", "").Width(300)
 			}
 		})
 	})
@@ -515,12 +539,12 @@ func TestStateIsFoundByName(t *testing.T) {
 	var expanded, open *bool
 	extra := false
 	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
-	view := func(c ui.C) {
-		ui.Column(c).Children(func() {
+	view := func() {
+		ui.Column().Children(func() {
 			if extra {
-				expanded = ui.State[bool](c, "expanded")
+				expanded = ui.State[bool]("expanded")
 			}
-			open = ui.State[bool](c, "open")
+			open = ui.State[bool]("open")
 		})
 	}
 	drawPage(page, canvas, view)
@@ -536,12 +560,12 @@ func TestStateIsFoundByName(t *testing.T) {
 // open in its place.
 func TestSelectStaysOpenWhenOneAppearsAbove(t *testing.T) {
 	size, color, first := "", "", false
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
 			if first {
-				ui.Select(c, &color, []string{"Red", "Blue"}, nil).Placeholder("Color")
+				ui.Select(&color, []string{"Red", "Blue"}, nil).Placeholder("Color")
 			}
-			ui.Select(c, &size, []string{"S", "M", "L"}, nil).Placeholder("Size")
+			ui.Select(&size, []string{"S", "M", "L"}, nil).Placeholder("Size")
 		})
 	})
 	var trigger gfx.Hit
@@ -577,9 +601,9 @@ func TestSelectIconsChooseAnOption(t *testing.T) {
 	for i, locale := range locales {
 		icons[i] = flagOf(locale.flag)
 	}
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			ui.Select(c, &chosen, locales, func(l locale) string { return l.Name }).
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			ui.Select(&chosen, locales, func(l locale) string { return l.Name }).
 				Icons(icons).Placeholder("Language")
 		})
 	})
@@ -601,9 +625,9 @@ func TestSelectWithIconsMeasuresTheIconSpan(t *testing.T) {
 	icon := gfx.Icon{ViewBox: 24, Stroke: 2, Cap: gfx.CapRound, Join: gfx.JoinRound,
 		Commands: []gfx.PathCommand{gfx.MoveTo(4, 4), gfx.LineTo(20, 20)}}
 	measure := func(icons []gfx.Icon) float32 {
-		d := openPage(t, func(c ui.C) {
-			ui.Row(c).Pad(16).Children(func() {
-				ui.Select(c, &chosen, labels, func(label string) string { return label }).
+		d := openPage(t, func() {
+			ui.Row().Pad(16).Children(func() {
+				ui.Select(&chosen, labels, func(label string) string { return label }).
 					Placeholder("Language").Icons(icons)
 			})
 		})
@@ -620,9 +644,9 @@ func TestSelectWithIconsMeasuresTheIconSpan(t *testing.T) {
 func TestPageTextAreaWithID(t *testing.T) {
 	var notes ui.Field
 	id := gfx.Item(41)
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			ui.TextArea(c, &notes, "Notes", "", ui.WithID(id)).Width(300).Height(120)
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			ui.TextArea(&notes, "Notes", "", ui.WithID(id)).Width(300).Height(120)
 		})
 	})
 	d.click("Notes")
@@ -643,11 +667,11 @@ func TestPageTextAreaWithID(t *testing.T) {
 func TestScrollAreaOverHandPaintedContent(t *testing.T) {
 	var rect gfx.Rect
 	var area ui.Box
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(8).Children(func() {
-			area = ui.Scroll(c).Height(100).Width(200).Scrollbars()
+	d := openPage(t, func() {
+		ui.Column().Pad(8).Children(func() {
+			area = ui.Scroll().Height(100).Width(200).Scrollbars()
 			area.Children(func() {
-				ui.Slot(c).Width(180).Height(400).Draw(func(dc *ui.DrawContext) {
+				ui.Slot().Width(180).Height(400).Draw(func(dc *ui.DrawContext) {
 					rect = dc.Rect
 					dc.Canvas.Hit(gfx.Item(5), gfx.Rect{X: dc.Rect.X, Y: dc.Rect.Y + 300, Width: 50, Height: 20})
 				})

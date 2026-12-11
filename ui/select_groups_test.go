@@ -12,9 +12,9 @@ var hostGroupHeads = []ui.SelectGroup{{Label: "Recent", From: 0}, {Label: "All h
 
 func groupedSelect(t *testing.T, host *string, disabled []bool) *pageDriver {
 	t.Helper()
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			ui.Select(c, host, groupedHosts, nil, ui.SelectGroups(hostGroupHeads)).Placeholder("Host").DisabledOptions(disabled)
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			ui.Select(host, groupedHosts, nil, ui.SelectGroups(hostGroupHeads)).Placeholder("Host").DisabledOptions(disabled)
 		})
 	})
 	d.click("Host")
@@ -59,9 +59,9 @@ func TestSelectGroupsPickByTheChoicesIndex(t *testing.T) {
 // The arrow keys skip the headings and go option to option across groups.
 func TestSelectGroupsKeysSkipHeadings(t *testing.T) {
 	host := ""
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			ui.Select(c, &host, groupedHosts, nil, ui.SelectGroups(hostGroupHeads)).Placeholder("Host")
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			ui.Select(&host, groupedHosts, nil, ui.SelectGroups(hostGroupHeads)).Placeholder("Host")
 		})
 	})
 	d.key(gfx.KeyTab)

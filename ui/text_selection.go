@@ -1,9 +1,6 @@
 package ui
 
-import (
-	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/base"
-)
+import "github.com/vivaui/viva/base"
 
 // TextSelectionState is the selection of one TextSelectionArea; keep it in the model.
 type TextSelectionState = base.TextSelectionState
@@ -22,11 +19,10 @@ type (
 // TextSelectionArea declares a column whose texts the user can select and copy;
 // see base.TextSelectionArea.
 //
-//	ui.TextSelectionArea(c, &m.details).Gap(6).Children(func() {
-//		ui.Text(c, m.fingerprint)
+//	ui.TextSelectionArea(&m.details).Gap(6).Children(func() {
+//		ui.Text(m.fingerprint)
 //	})
-func TextSelectionArea(c C, state *TextSelectionState) Box {
+func TextSelectionArea(state *TextSelectionState) Box {
 	useEditMenu()
-	installPrimarySelection.Do(func() { base.SetPrimarySelection = app.SetPrimarySelection })
-	return base.TextSelectionArea(c, state)
+	return base.TextSelectionArea(state)
 }

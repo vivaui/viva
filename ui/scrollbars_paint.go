@@ -55,7 +55,6 @@ func paintScrollbars(f *Frame, n *Node, s *ScrollState) {
 	// fading out as they go.
 	theme, revealed := f.Palette, float32(1)
 	if f.GetPage() != nil {
-		now := f.Surface.Now()
 		if !s.GetBarSeen() {
 			// An area first painted with an offset already set is not moving:
 			// only a change seen across two paints lights the bars.
@@ -63,7 +62,10 @@ func paintScrollbars(f *Frame, n *Node, s *ScrollState) {
 			s.SetBarOffset(s.Offset)
 			s.SetBarOffsetXValue(s.OffsetX)
 		}
+		// The clock is read only while a view moves or a bar lingers: an area at
+		// rest paints the same at any time, and a scope that holds it is cached.
 		if s.Offset != s.GetBarOffset() || s.OffsetX != s.GetBarOffsetX() {
+			now := f.Surface.Now()
 			s.SetBarOffset(s.Offset)
 			s.SetBarOffsetXValue(s.OffsetX)
 			s.SetBarSinceTime(now)
@@ -74,7 +76,7 @@ func paintScrollbars(f *Frame, n *Node, s *ScrollState) {
 		case s.GetBarsAlways() || s.GetDragging() || f.GetPage().PointerOver(n.Rect):
 			target = 1
 		case s.GetBarLit():
-			if remaining := ScrollbarLinger - (now - s.GetBarSince()); remaining > 0 {
+			if remaining := ScrollbarLinger - (f.Surface.Now() - s.GetBarSince()); remaining > 0 {
 				target = 1
 				f.Surface.RequestFrameIn(remaining)
 			} else {

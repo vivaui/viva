@@ -5,13 +5,13 @@
 //	picture := image.New()
 //	...
 //	picture.Reset().Bitmap(m.bitmap).Fit()
-//	image.View(c, "Fit preview", picture).FillWidth().Height(220)
+//	image.View("Fit preview", picture).FillWidth().Height(220)
 //
 //	picture.Reset().Bitmap(m.bitmap).Actual()
-//	image.View(c, "Actual pixels", picture).Size(160, 100)
+//	image.View("Actual pixels", picture).Size(160, 100)
 //
 //	picture.Reset().Bitmap(m.bitmap).Zoom(m.zoom).Pan(m.pan)
-//	image.View(c, "Zoom and pan", picture).FillWidth().Height(220)
+//	image.View("Zoom and pan", picture).FillWidth().Height(220)
 //
 // The caller owns the decoded pixels, their lifetime and the viewport size; the
 // wrapper owns the control's handlers and draw function. File decoding, byte
@@ -114,17 +114,15 @@ func (i *State) Zoom(zoom float32) *State {
 // the viewport is never left with empty space beside an oversized image.
 func (i *State) Pan(pan gfx.Point) *State { i.pan = pan; return i }
 
-// View declares the image at c. label names it for assistive technology. The
-// caller must give the box its viewport dimensions: Size, FillWidth with
-// Height, or the layout of the page around it.
-//
-// Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, image *State) ui.Box {
+// View declares the image. label names it for assistive technology. The caller
+// must give the box its viewport dimensions: Size, FillWidth with Height, or
+// the layout of the page around it.
+func View(label string, image *State) ui.Box {
 	if image == nil {
 		panic("image: View needs its State")
 	}
 	image.prepare()
-	return ui.Control(c, label, &image.handlers).Draw(image.drawFn)
+	return ui.Control(label, &image.handlers).Draw(image.drawFn)
 }
 
 // Clicked reports whether the paint just made delivered a click on the view. It

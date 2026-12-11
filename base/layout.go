@@ -79,6 +79,13 @@ func (n *Node) leading() float32 {
 func (f *Frame) measure(axis int) {
 	f.wrapCursor = 0
 	for i := len(f.Nodes) - 1; i >= 0; i-- {
+		f.measureNode(int32(i), axis)
+	}
+}
+
+// measureNode gives element i the size its content wants along axis.
+func (f *Frame) measureNode(i int32, axis int) {
+	{
 		n := &f.Nodes[i]
 		if axis == AxisX && !n.isContainer() {
 			f.measureLeaf(n)
@@ -284,7 +291,9 @@ func (f *Frame) solve(i int32, axis int) {
 	case n.Dir == flow:
 		f.solveFlowLines(n, axis, start, avail)
 	case n.flows(axis):
-		f.placeSplitRatios(n, axis, avail)
+		if n.splits {
+			f.placeSplitRatios(n, axis, avail)
+		}
 		f.solveFlow(n, n.First, -1, axis, start, avail)
 	default:
 		f.solveAcross(n, n.First, -1, axis, start, avail)
@@ -413,7 +422,7 @@ func offset(align Align, free float32) float32 {
 // a Flow is a run of them).
 func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail float32) {
 	count := 0
-	var fixed float32
+	var fixed, flex float32
 	for c := First; c != stop; c = f.Nodes[c].Next {
 		child := &f.Nodes[c]
 		basis, grow := flexBasis(child, axis, avail), float32(0)
@@ -436,6 +445,7 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 			child.ShrinkNow = 0
 		}
 		*extent(&child.Rect, axis) = basis
+		flex += grow + child.ShrinkNow*basis
 		ms, me := child.marginOn(axis)
 		fixed += ms + me
 		count++
@@ -444,6 +454,12 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 		fixed += n.Gap * float32(count-1)
 	}
 	scrolls := axis == AxisY && n.Flags&flagScroll != 0
+	if flex == 0 {
+		// No child grows or shrinks: whatever room there is, each is its base
+		// size within its bounds, which is what sharing the room comes to.
+		f.placeFlow(n, First, stop, axis, start, avail, count, fixed, scrolls)
+		return
+	}
 
 	// Resolve flexible lengths as CSS does: share the room by each unfrozen child's
 	// base size, clamp, and freeze the children whose clamp went the way the total
@@ -515,6 +531,12 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 		}
 	}
 
+	f.placeFlow(n, First, stop, axis, start, avail, count, fixed, scrolls)
+}
+
+// placeFlow sets each child of a flow to its size within its bounds, and places
+// them along axis: the last step of solveFlow, once the room is shared.
+func (f *Frame) placeFlow(n *Node, First, stop int32, axis int, start, avail float32, count int, fixed float32, scrolls bool) {
 	var used float32
 	for c := First; c != stop; c = f.Nodes[c].Next {
 		child := &f.Nodes[c]
@@ -542,11 +564,13 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 		}
 	}
 	if scrolls {
-		if state := f.Exts[n.Ext].scrollState; state != nil && state.pinned() {
-			n.Scroll = max(used-avail, 0) // at the end of what is there now, not of last frame's
-		}
 		over := float32(0)
 		if state := f.Exts[n.Ext].scrollState; state != nil {
+			end := max(used-avail, 0)
+			n.Scroll = min(max(state.Offset, 0), end)
+			if state.pinned() {
+				n.Scroll = end
+			}
 			over = state.overscroll()
 		}
 		pos -= snapScroll(n.Scroll + over)

@@ -54,41 +54,56 @@ type Host interface {
 	// Quit closes every window, close requests notwithstanding, and ends the
 	// loop. It is safe to call from any goroutine.
 	Quit()
-	// Post runs fn on the application's event-loop thread. It is safe from any
-	// goroutine and never blocks.
+	// Post runs fn on the application's event-loop thread. The platform's own
+	// work goes through it as well; work for the application goes through
+	// Application.Delivery. It is safe from any goroutine and never blocks.
 	Post(fn func())
 }
 
-// Post runs fn on the application's event-loop thread. Use it to hand work a
-// background goroutine finished to the thread that owns the windows, the pages
-// and the retained scene. It is safe from any goroutine, never blocks, and the
-// functions it accepts run in the order Post accepted them; a function posted
-// after the loop has ended may not run.
-//
-// A posted function runs on the loop thread and must not wait for the loop: it
-// is the same thread that would have to run the work it waits on. Viva provides
-// no "call the loop and wait" form for that reason; a result is published where
-// the next Window wake or Paint reads it, as Config.OnWake and
-// Invalidator.Invalidate already arrange.
-//
-// It starts no goroutine: the adapter wakes the loop it already has.
-func (application *Application) Post(fn func()) {
-	if application == nil || application.host == nil || fn == nil {
-		return
+// Delivery returns the application's delivery: the one way work reaches the
+// thread that owns its windows, pages and retained scene. It is made on first
+// use; an application that is not running, or has ended, has none, and Post on
+// the nil Delivery it returns is refused. One made before the application
+// ended is closed, and refuses what is posted to it.
+func (application *Application) Delivery() *Delivery {
+	if application == nil || application.host == nil {
+		return nil
 	}
-	application.host.Post(fn)
+	application.mu.Lock()
+	defer application.mu.Unlock()
+	if application.deliveryClosed {
+		return nil
+	}
+	if application.delivery == nil {
+		application.delivery = &Delivery{}
+		application.delivery.bind(application.host.Post, &wakeState{})
+	}
+	return application.delivery
 }
 
-// PostAfter is Post after a delay: fn runs on the event-loop thread once d has
-// passed, through the same host post as Post. It does not wait for a window to
-// paint, so a hidden, minimized, or covered window still runs the work on time;
-// anything it changes is read by the next wake or paint that comes.
+// closeDelivery ends the application's delivery: nothing more is accepted and
+// what waits is dropped. An application that has ended makes no other.
+func (application *Application) closeDelivery() {
+	if application == nil {
+		return
+	}
+	application.mu.Lock()
+	delivery := application.delivery
+	application.deliveryClosed = true
+	application.mu.Unlock()
+	delivery.close()
+}
+
+// PostAfter is Delivery.Post after a delay: fn runs on the event-loop thread
+// once d has passed. It does not wait for a window to paint, so a hidden,
+// minimized, or covered window still runs the work on time; anything it changes
+// is read by the next wake or paint that comes.
 //
 // A non-positive d posts on the next loop turn. The returned stop cancels the
 // call: after stop returns fn will not start, and stop is idempotent and safe
-// from any goroutine. Each call owns one timer until fn runs or stop is called;
-// PostAfter starts no goroutine, and an application that never calls it owns no
-// timer.
+// from any goroutine. Each call owns one timer, whose function runs on a timer
+// goroutine, until fn runs or stop is called; an application that never calls
+// it owns no timer.
 func (application *Application) PostAfter(d time.Duration, fn func()) (stop func()) {
 	if application == nil || application.host == nil || fn == nil {
 		return func() {}
@@ -98,11 +113,18 @@ func (application *Application) PostAfter(d time.Duration, fn func()) (stop func
 	}
 	var stopped atomic.Bool
 	timer := time.AfterFunc(d, func() {
-		application.Post(func() {
+		if stopped.Load() {
+			return
+		}
+		// A queue that is full, or an application that has ended, takes the
+		// delayed work as done: nothing would run it.
+		if !application.Delivery().Post(func() {
 			if !stopped.Load() {
 				fn()
 			}
-		})
+		}) {
+			stopped.Store(true)
+		}
 	})
 	return func() {
 		stopped.Store(true)
@@ -299,6 +321,8 @@ type Application struct {
 	openedAny           bool
 	notifications       map[*NotificationHandle]struct{}
 	notificationsClosed bool
+	delivery            *Delivery
+	deliveryClosed      bool
 }
 
 // OpenWindow creates and presents one independent retained window.
@@ -307,7 +331,7 @@ func (application *Application) OpenWindow(config Config, canvas *gfx.Canvas) (*
 		return nil, errors.New("app: application is not running")
 	}
 	window := &Window{onShow: config.OnShow}
-	config.attachPosts()
+	config.attachDelivery()
 	application.mu.Lock()
 	if application.windows == nil {
 		application.windows = make(map[*Window]struct{})
@@ -372,7 +396,7 @@ func (application *Application) OpenWindow(config Config, canvas *gfx.Canvas) (*
 	}
 	control, err := application.host.OpenWindow(config, canvas, closed)
 	if err != nil {
-		config.Invalidator.closePosts()
+		config.closeDelivery()
 		forget()
 		return nil, err
 	}
@@ -496,6 +520,7 @@ func (application *Application) SetProgress(fraction float32) {
 func (application *Application) Quit() {
 	if application != nil && application.host != nil {
 		application.closeNotifications()
+		application.closeDelivery()
 		application.host.Quit()
 	}
 }

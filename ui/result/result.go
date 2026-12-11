@@ -3,12 +3,12 @@
 // description and the next steps. A page declares it with a Spec and, optionally,
 // the actions under the words:
 //
-//	result.View(c, result.Spec{
+//	result.View(result.Spec{
 //		Status:      ui.StatusSuccess,
 //		Title:       "Key imported",
 //		Description: "The key is now in your vault.",
 //	}, func() {
-//		ui.Button(c, "Done")
+//		ui.Button("Done")
 //	}).Fill()
 //
 // Status picks the icon and its color in the shared ui.Status vocabulary:
@@ -58,11 +58,11 @@ type Spec struct {
 	Title, Description string
 }
 
-// View declares the result at c, with actions, when not nil, declaring the next
-// steps under the words. It is centered in the room it is given: give it Fill, or
-// a size. Declare the view on its own, not inside a Memo.
-func View(c ui.C, spec Spec, actions func()) ui.Box {
-	theme := c.Theme()
+// View declares the result, with actions, when not nil, declaring the next
+// steps under the words. It is centered in the room it is given: give it Fill,
+// or a size.
+func View(spec Spec, actions func()) ui.Box {
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
 	ink := theme.MutedForeground
 	glyph := infoIcon
@@ -77,18 +77,18 @@ func View(c ui.C, spec Spec, actions func()) ui.Box {
 	if spec.Icon.ViewBox > 0 {
 		glyph = spec.Icon
 	}
-	root := ui.Column(c).Center().Gap(metrics.GapItem).Pad(metrics.PadSurface * 2)
-	root = root.HitWith(ui.ID(c), spec.Title, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true})
+	root := ui.Column().Center().Gap(metrics.GapItem).Pad(metrics.PadSurface * 2)
+	root = root.HitWith(ui.ID(), spec.Title, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true})
 	root.Children(func() {
-		ui.Icon(c, glyph).Size(64, 64).Color(ink)
+		ui.Icon(glyph).Size(64, 64).Color(ink)
 		if spec.Title != "" {
-			ui.Text(c, spec.Title).FontSize(metrics.FontSizeL).Weight(gfx.WeightSemibold).TextCenter().MaxWidth(maxWidth)
+			ui.Text(spec.Title).FontSize(metrics.FontSizeL).Weight(gfx.WeightSemibold).TextCenter().MaxWidth(maxWidth)
 		}
 		if spec.Description != "" {
-			ui.Wrap(c, spec.Description).Muted().TextCenter().MaxWidth(maxWidth)
+			ui.Wrap(spec.Description).Muted().TextCenter().MaxWidth(maxWidth)
 		}
 		if actions != nil {
-			ui.Row(c).Gap(metrics.GapItem).MarginSides(metrics.GapItem, 0, 0, 0).Items(ui.Center).Children(actions)
+			ui.Row().Gap(metrics.GapItem).MarginSides(metrics.GapItem, 0, 0, 0).Items(ui.Center).Children(actions)
 		}
 	})
 	return root

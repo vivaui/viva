@@ -222,6 +222,9 @@ type runState struct {
 	// textRedrawHandler repaints after a native text event, without running the
 	// application's OnWake; see platform.Config.OnTextRedraw.
 	textRedrawHandler platform.RedrawHandler
+	// appRedrawHandler repaints after an application callback the adapter ran
+	// without a wake of its own; see platform.Config.OnAppRedraw.
+	appRedrawHandler platform.RedrawHandler
 	// framePresented tells the runtime a frame it handed over is on the screen,
 	// so a present-paced frame clock asks for the next one only then.
 	framePresented    func()
@@ -467,6 +470,7 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 	state.dropHandler = config.OnFileDrop
 	state.redrawHandler = config.OnRedraw
 	state.textRedrawHandler = config.TextRedraw()
+	state.appRedrawHandler = config.AppRedraw()
 	state.framePresented = config.FramePresented
 	if config.TextInput != nil {
 		state.setTextInput(config.TextInput)

@@ -9,10 +9,10 @@ import (
 // Required adding the danger-colored marker and Disabled muting it. LabelFor
 // makes it the label of a control, as it does for a Text.
 //
-//	email := ui.ID(c)
-//	ui.Label(c, "Work email").Required().LabelFor(email)
-//	ui.TextField(c, &m.email, "Work email", "", ui.WithID(email))
-func Label(c C, Text string) Box { useField(); return base.Label(c, Text) }
+//	email := ui.ID()
+//	ui.Label("Work email").Required().LabelFor(email)
+//	ui.TextField(&m.email, "Work email", "", ui.WithID(email))
+func Label(Text string) Box { useField(); return base.Label(Text) }
 
 // FieldOrientation is a FormField's arrangement: the title above the control,
 // beside it, or above it while the field is narrow and beside it when it is

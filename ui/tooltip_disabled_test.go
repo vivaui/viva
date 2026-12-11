@@ -12,12 +12,12 @@ import (
 // cannot tell what the greyed control would do.
 func TestTooltipShowsOnADisabledControl(t *testing.T) {
 	clicks := 0
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(40).Gap(20).Children(func() {
-			if ui.Button(c, "Export").Tooltip("Export recording").Disabled(true).Clicked() {
+	d := openPage(t, func() {
+		ui.Column().Pad(40).Gap(20).Children(func() {
+			if ui.Button("Export").Tooltip("Export recording").Disabled(true).Clicked() {
 				clicks++
 			}
-			ui.Button(c, "Save").Tooltip("Save output")
+			ui.Button("Save").Tooltip("Save output")
 		})
 	})
 	d.rest("Export", 2*time.Second)

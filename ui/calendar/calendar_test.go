@@ -57,8 +57,8 @@ func (m *model) wire() {
 	}
 }
 
-func (m *model) viewPage(c ui.C) {
-	calendar.View(c, "State", &m.view).Size(300, 260)
+func (m *model) viewPage() {
+	calendar.View("State", &m.view).Size(300, 260)
 }
 
 func (m *model) open(t testing.TB) {
@@ -69,14 +69,14 @@ func (m *model) open(t testing.TB) {
 	draw(m.page, m.canvas, m.viewPage)
 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.Reset()
 	canvas.BeginFrame()
 	page.Draw(canvas, gfx.Rect{Width: 360, Height: 320}, view)
 	canvas.EndFrame()
 }
 
-func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(ui.C), id gfx.ID) {
+func drawClick(page *ui.Page, canvas *gfx.Canvas, view func(), id gfx.ID) {
 	canvas.BeginEventPass(id, gfx.ClickInfo{})
 	draw(page, canvas, view)
 	canvas.EndEventPass()
@@ -165,7 +165,7 @@ func TestViewLeavesZeroIdentitiesUnpainted(t *testing.T) {
 	options.Days[0].ID = gfx.ID{}
 	var view calendar.State
 	view.Options = options
-	viewPage := func(c ui.C) { calendar.View(c, "State", &view).Size(300, 260) }
+	viewPage := func() { calendar.View("State", &view).Size(300, 260) }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: viewPage, Theme: &theme})
 	canvas := new(gfx.Canvas)

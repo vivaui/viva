@@ -7,22 +7,23 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 func TestScrollAtRoutesWheelToItsOwnerBeforeAnOuterArea(t *testing.T) {
 	var area, outer, first ui.Box
 	offset := float32(80)
-	view := func(c ui.C) {
-		outer = ui.Scroll(c).Fill().Children(func() {
-			area = ui.ScrollAt(c, offset).Height(150).Shrink(0).Children(func() {
-				first = ui.Slot(c).Height(1600)
+	view := func() {
+		outer = ui.Scroll().Fill().Children(func() {
+			area = ui.ScrollAt(offset).Height(150).Shrink(0).Children(func() {
+				first = ui.Slot().Height(1600)
 			})
-			ui.Slot(c).Height(2000).Shrink(0)
+			ui.Slot().Height(2000).Shrink(0)
 		})
 	}
 	page := ui.NewPage(ui.PageConfig{Root: "scroll-at-wheel", View: view})
 	calls := 0
-	config := ui.Configure(page, app.Config{OnScroll: func(event gfx.ScrollEvent) gfx.EventResult {
+	config := desktop.Configure(page, app.Config{OnScroll: func(event gfx.ScrollEvent) gfx.EventResult {
 		calls++
 		offset += event.DeltaY
 		return gfx.EventResult{Handled: true, Repaint: true}
@@ -49,10 +50,10 @@ func TestScrollAtRoutesWheelToItsOwnerBeforeAnOuterArea(t *testing.T) {
 func TestScrollAtStartsAtItsOffset(t *testing.T) {
 	var area, first ui.Box
 	var page *ui.Page
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			area = ui.ScrollAt(c, 80).Grow(1).Children(func() {
-				first = ui.Slot(c).Height(1600)
+	view := func() {
+		ui.Column().Fill().Children(func() {
+			area = ui.ScrollAt(80).Grow(1).Children(func() {
+				first = ui.Slot().Height(1600)
 			})
 		})
 	}
@@ -77,10 +78,10 @@ func TestScrollAtStartsAtItsOffset(t *testing.T) {
 
 func TestScrollAtClampsToTheContent(t *testing.T) {
 	var area ui.Box
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Children(func() {
-			area = ui.ScrollAt(c, 5000).Grow(1).Children(func() {
-				ui.Slot(c).Height(1600)
+	view := func() {
+		ui.Column().Fill().Children(func() {
+			area = ui.ScrollAt(5000).Grow(1).Children(func() {
+				ui.Slot().Height(1600)
 			})
 		})
 	}
@@ -97,7 +98,7 @@ func TestScrollAtClampsToTheContent(t *testing.T) {
 func TestCtxBoundsAndCanvas(t *testing.T) {
 	var bounds gfx.Rect
 	var canvas *gfx.Canvas
-	view := func(c ui.C) { bounds, canvas = c.Bounds(), c.Canvas() }
+	view := func() { bounds, canvas = ui.PageBounds(), ui.Canvas() }
 	page := ui.NewPage(ui.PageConfig{Root: "ctx-bounds", View: view})
 	want := benchCanvas()
 	drawPage(page, want, view)
@@ -114,11 +115,11 @@ func TestCtxBoundsAndCanvas(t *testing.T) {
 func TestParagraphZeroAndWrapTakeAllLines(t *testing.T) {
 	text := strings.Repeat("word ", 40)
 	var one, zero, wrap ui.Box
-	view := func(c ui.C) {
-		ui.Column(c).Width(80).Children(func() {
-			one = ui.Paragraph(c, text, 1)
-			zero = ui.Paragraph(c, text, 0)
-			wrap = ui.Wrap(c, text)
+	view := func() {
+		ui.Column().Width(80).Children(func() {
+			one = ui.Paragraph(text, 1)
+			zero = ui.Paragraph(text, 0)
+			wrap = ui.Wrap(text)
 		})
 	}
 	page := ui.NewPage(ui.PageConfig{Root: "wrap-lines", View: view})

@@ -7,6 +7,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // The first paint can start work that lands before NewDriver returns: its wake
@@ -20,8 +21,8 @@ func TestDriverAppliesAnEffectThatFinishesDuringTheFirstPaint(t *testing.T) {
 		close(started)
 		return 7, nil
 	})
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Effect(c, effect, 1)
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Effect(effect, 1)
 		if first {
 			first = false
 			// The first paint runs inside NewDriver. The run returns as soon as it
@@ -36,7 +37,7 @@ func TestDriverAppliesAnEffectThatFinishesDuringTheFirstPaint(t *testing.T) {
 			got = value
 		}
 	}})
-	driver, err := app.NewDriver(ui.Configure(page, app.Config{Width: 480, Height: 480, Invalidator: &invalidator}), nil)
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 480, Height: 480, Invalidator: &invalidator}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

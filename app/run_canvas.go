@@ -34,15 +34,16 @@ func RunCanvas(config Config, canvas *gfx.Canvas) error {
 	if normalized.TextInput != nil && !nativeTextInputSupported {
 		return fmt.Errorf("%w: native text input", ErrUnsupported)
 	}
-	normalized.attachPosts()
-	// RunCanvas returns when the window has closed or could not open: either way
-	// it takes no more posts.
-	defer normalized.Invalidator.closePosts()
+	if runner == nil {
+		// A reload worker opens no window: it binds no Delivery and ends none.
+		if handled, err := runReloadWorkerIfEnabled(normalized, canvas); handled {
+			return err
+		}
+	}
+	normalized.attachDelivery()
+	defer normalized.closeDelivery()
 	if runner != nil {
 		return runner(normalized, canvas)
-	}
-	if handled, err := runReloadWorkerIfEnabled(normalized, canvas); handled {
-		return err
 	}
 	if canvas == nil {
 		canvas = &gfx.Canvas{}
@@ -178,9 +179,7 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 			waker = &platform.Waker{}
 		}
 		frames = newFrameTimer(waker.Wake)
-		if painter.trace != nil {
-			frames.note = waker.Note
-		}
+		frames.note = waker.Note
 		painter.scheduleFrame = frames.request
 		painter.noteFrameStart = frames.redrawing
 		painter.coalesceInput = true
@@ -215,6 +214,7 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 	// paints without running OnWake (see textRedrawHandler). Falls back to the
 	// plain repaint until the waker, and so the visibility gate, is built.
 	textRedraw := redrawHandler
+	appRedrawHandler := func() (platform.Frame, error) { return painter.repaint(frametrace.Invalidate) }
 	var gate *visibilityGate
 	if normalized.Paint != nil || painter.controls != nil || normalized.OnResize != nil || normalized.OnFullscreen != nil {
 		resizeHandler = painter.resize
@@ -239,8 +239,14 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		if painter.trace != nil {
 			trace = &wakeTrace{window: painter.trace, frames: frames}
 		}
-		redrawHandler = wakeHandler(waker, gate, normalized.OnWake, painter.repaint, trace)
+		redrawHandler = wakeHandler(waker, gate, normalized.wakeFunc(), painter.repaint, frames, trace, 0)
 		textRedraw = textRedrawHandler(gate, painter.repaint, trace)
+		// A redraw an application callback asks for reaches the handler without
+		// a wake of its own: it is told apart from one the pointer's hover or a
+		// timer asked for, whose reasons it would otherwise take. It drains the
+		// Delivery and runs OnWake all the same: a wake it consumes is a wake
+		// something was waiting for.
+		appRedrawHandler = wakeHandler(waker, gate, normalized.wakeFunc(), painter.repaint, frames, trace, frametrace.Invalidate)
 	}
 	var closeHandler platform.CloseRequestHandler
 	if normalized.OnCloseRequest != nil {
@@ -294,6 +300,7 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		OnFileDrop:       dropHandler,
 		OnRedraw:         redrawHandler,
 		OnTextRedraw:     textRedraw,
+		OnAppRedraw:      appRedrawHandler,
 		SetFrameInterval: setFrameInterval,
 		FramePresented:   framePresented,
 		Waker:            waker,

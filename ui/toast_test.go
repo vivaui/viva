@@ -14,15 +14,15 @@ type toastModel struct {
 	undo    ui.ToastID
 }
 
-func (m *toastModel) page(c ui.C) {
-	ui.Column(c).Pad(16).Children(func() {
-		if ui.Button(c, "Save").Clicked() {
+func (m *toastModel) page() {
+	ui.Column().Pad(16).Children(func() {
+		if ui.Button("Save").Clicked() {
 			m.saves++
 			m.toaster.Show("Saved", "", ui.ToastSuccess)
 		}
-		ui.Button(c, "Other")
+		ui.Button("Other")
 	})
-	ui.Toasts(c, &m.toaster)
+	ui.Toasts(&m.toaster)
 	if id, ok := m.toaster.Acted(); ok && id == m.undo {
 		m.undone++
 	}

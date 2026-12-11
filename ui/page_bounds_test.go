@@ -11,7 +11,7 @@ import (
 // page over its whole 480x480 window.
 func TestPageBounds(t *testing.T) {
 	var bounds gfx.Rect
-	openPage(t, func(c ui.C) { bounds = c.Bounds() })
+	openPage(t, func() { bounds = ui.PageBounds() })
 	want := gfx.Rect{Width: 480, Height: 480}
 	if bounds != want {
 		t.Fatalf("Bounds = %+v, want the driver's page rectangle %+v", bounds, want)
@@ -23,8 +23,8 @@ func TestPageBounds(t *testing.T) {
 func TestPageCanvas(t *testing.T) {
 	var canvas *gfx.Canvas
 	var textWidth float32
-	openPage(t, func(c ui.C) {
-		canvas = c.Canvas()
+	openPage(t, func() {
+		canvas = ui.Canvas()
 		textWidth = canvas.TextWidth("x", 12)
 	})
 	if canvas == nil {

@@ -38,7 +38,7 @@ func TestLinuxNativeVideoView(t *testing.T) {
 		_, err := a.OpenWindow(app.Config{Title: "Viva Linux video regression", Width: 640, Height: 360, Invalidator: &inv,
 			Paint: func(c *gfx.Canvas, size gfx.Size) {
 				paints++
-				page.Draw(c, gfx.Rect{Width: size.Width, Height: size.Height}, func(f ui.C) { View(f, "Video", p).Fill() })
+				page.Draw(c, gfx.Rect{Width: size.Width, Height: size.Height}, func() { View("Video", p).Fill() })
 			},
 		}, &canvas)
 		if err != nil {

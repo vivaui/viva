@@ -32,38 +32,38 @@ var textareaComponent = Component{
 		return editableField{ID: textareaField, Initial: textareaDefaultValue}, exampleID == "default"
 	},
 	Examples: []Example{
-		{ID: "default", Title: "项目说明", Description: "真实多行值、标签与辅助提示；长行按宽度软换行，上下键按视觉行移动并保持列，Home/End 到行首行尾，点击与拖选按视觉行定位。", Snippet: `field := ui.Slot(c).Height(142)
+		{ID: "default", Title: "项目说明", Description: "真实多行值、标签与辅助提示；长行按宽度软换行，上下键按视觉行移动并保持列，Home/End 到行首行尾，点击与拖选按视觉行定位。", Snippet: `field := ui.Slot().Height(142)
 components.PaintTextarea(canvas, theme, field.Rect(), components.TextareaSnapshot{
     ID: tree.ID(page, "description"), Label: "Project description", Hint: "Supports multiple lines",
     Value: value, DisplayValue: value,
 })`, PageSnippet: `notes := "Viva renders with the native GPU. An idle window keeps submitting no frames: with no input, animation, or network events it is not repainted, and no background timer polls.\nThe second paragraph is short."
-ui.TextArea(c, &notes, "Project description", "").Height(142)`, PageSnippetZh: `notes := "Viva 使用原生 GPU 渲染。空闲时不会持续提交帧：没有输入、动画或网络事件时，窗口不会被重绘，也不会有后台定时器在轮询。\n第二段很短。"
-ui.TextArea(c, &notes, "项目说明", "").Height(142)`},
+ui.TextArea(&notes, "Project description", "").Height(142)`, PageSnippetZh: `notes := "Viva 使用原生 GPU 渲染。空闲时不会持续提交帧：没有输入、动画或网络事件时，窗口不会被重绘，也不会有后台定时器在轮询。\n第二段很短。"
+ui.TextArea(&notes, "项目说明", "").Height(142)`},
 		{ID: "grow", Title: "随内容增高", Description: "相当于 shadcn 的 field-sizing-content：高度随文本行数增长，超过上限后在框内滚动并跟随插入点。", Snippet: `width := min(size.Width-48, float32(540))
 height := min(layout.ContentHeight(canvas, theme, value, width, false), float32(5)*20+16)
-field := ui.Slot(c).Height(height)
+field := ui.Slot().Height(height)
 components.PaintTextarea(canvas, theme, field.Rect(), components.TextareaSnapshot{
     ID: tree.ID(page, "notes"), Label: "Project description", Value: value,
     DisplayValue: value, Layout: layout,
 })`, PageSnippet: `// m.notes starts as "Type more text and the box grows with it, then scrolls after five rows."
-ui.TextArea(c, &m.notes, "Project description", "").AutoGrow(5)`, PageSnippetZh: `// m.notes 初始为 "输入更多文字，框会随内容长高，到五行时开始滚动。"。
-ui.TextArea(c, &m.notes, "项目说明", "").AutoGrow(5)`},
+ui.TextArea(&m.notes, "Project description", "").AutoGrow(5)`, PageSnippetZh: `// m.notes 初始为 "输入更多文字，框会随内容长高，到五行时开始滚动。"。
+ui.TextArea(&m.notes, "项目说明", "").AutoGrow(5)`},
 		{ID: "selection", Title: "选择与输入法", Description: "确定性展示选择区、插入点与组合文本下划线。", Snippet: `value := "Select this text\nComposition text"
-field := ui.Slot(c).Height(142)
+field := ui.Slot().Height(142)
 components.PaintTextarea(canvas, theme, field.Rect(), components.TextareaSnapshot{
     ID: tree.ID(page, "selection"), Value: value, DisplayValue: value,
     ReadOnly: true, Focused: true, ShowCaret: true, Caret: 16,
     SelectionStart: 0, SelectionEnd: 6,
     CompositionStart: 17, CompositionEnd: len(value),
 })`, PageSnippet: `text := "Select this text\nComposition text"
-ui.TextArea(c, &text, "", "").Height(142)`, PageSnippetZh: `text := "选择这段文字\n输入法组合文本"
-ui.TextArea(c, &text, "", "").Height(142)`},
+ui.TextArea(&text, "", "").Height(142)`, PageSnippetZh: `text := "选择这段文字\n输入法组合文本"
+ui.TextArea(&text, "", "").Height(142)`},
 		{ID: "states", Title: "校验与禁用", Description: "错误、只读与禁用状态并列展示。", Snippet: `var invalid, readOnly ui.Box
-ui.Row(c).Gap(12).Children(func() {
-    invalid = ui.Slot(c).Grow(1).Basis(0).Height(104)
-    readOnly = ui.Slot(c).Grow(1).Basis(0).Height(104)
+ui.Row().Gap(12).Children(func() {
+    invalid = ui.Slot().Grow(1).Basis(0).Height(104)
+    readOnly = ui.Slot().Grow(1).Basis(0).Height(104)
 })
-disabled := ui.Slot(c).Height(72)
+disabled := ui.Slot().Height(72)
 // After the page is laid out, paint each snapshot into the slot it was given.
 components.PaintTextarea(canvas, theme, invalid.Rect(), components.TextareaSnapshot{
     ID: tree.ID(page, "invalid"), Label: "Invalid field", Invalid: true, ReadOnly: true,
@@ -80,19 +80,19 @@ components.PaintTextarea(canvas, theme, disabled.Rect(), components.TextareaSnap
 m.tooShort.Invalid = true
 m.generated.ReadOnly = true
 m.unavailable.Disabled = true
-ui.Row(c).Gap(12).Children(func() {
-    ui.TextArea(c, &m.tooShort, "Invalid field", "").Height(104).ReadOnly(true)
-    ui.TextArea(c, &m.generated, "Read-only field", "").Height(104).ReadOnly(true)
+ui.Row().Gap(12).Children(func() {
+    ui.TextArea(&m.tooShort, "Invalid field", "").Height(104).ReadOnly(true)
+    ui.TextArea(&m.generated, "Read-only field", "").Height(104).ReadOnly(true)
 })
-ui.TextArea(c, &m.unavailable, "Disabled field", "Currently unavailable").Height(72)`, PageSnippetZh: `// m.tooShort、m.generated、m.unavailable 是持有可见文本的 ui.Field。
+ui.TextArea(&m.unavailable, "Disabled field", "Currently unavailable").Height(72)`, PageSnippetZh: `// m.tooShort、m.generated、m.unavailable 是持有可见文本的 ui.Field。
 m.tooShort.Invalid = true
 m.generated.ReadOnly = true
 m.unavailable.Disabled = true
-ui.Row(c).Gap(12).Children(func() {
-    ui.TextArea(c, &m.tooShort, "错误说明", "").Height(104).ReadOnly(true)
-    ui.TextArea(c, &m.generated, "只读说明", "").Height(104).ReadOnly(true)
+ui.Row().Gap(12).Children(func() {
+    ui.TextArea(&m.tooShort, "错误说明", "").Height(104).ReadOnly(true)
+    ui.TextArea(&m.generated, "只读说明", "").Height(104).ReadOnly(true)
 })
-ui.TextArea(c, &m.unavailable, "禁用说明", "当前不可填写").Height(72)`},
+ui.TextArea(&m.unavailable, "禁用说明", "当前不可填写").Height(72)`},
 	},
 }
 
@@ -140,11 +140,11 @@ func (state *State) paintTextarea(canvas *gfx.Canvas, theme gfx.Theme, size gfx.
 func (state *State) paintTextareaGrowPage(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	initial := state.textareaInitialValue()
 	label := state.Text("项目说明", "Project description")
-	state.drawPage(canvas, theme, size, 540, state.Text("Textarea · 多行编辑", "Textarea · Multi-line editing"), func(c ui.C) {
-		field := ui.State[ui.Field](c, "notes")
+	state.drawPage(canvas, theme, size, 540, state.Text("Textarea · 多行编辑", "Textarea · Multi-line editing"), func() {
+		field := ui.State[ui.Field]("notes")
 		state.bindPageField(field, initial)
-		ui.TextArea(c, field, label, "", ui.WithID(textareaField)).ReadOnly(!state.editing).AutoGrow(textareaGrowMaxRows)
-		caption(c, state.Text("高度由控件内容决定，最多五行；超过五行后在框内滚动。", "The control is as tall as its text, up to five rows; after that the box scrolls."))
+		ui.TextArea(field, label, "", ui.WithID(textareaField)).ReadOnly(!state.editing).AutoGrow(textareaGrowMaxRows)
+		caption(state.Text("高度由控件内容决定，最多五行；超过五行后在框内滚动。", "The control is as tall as its text, up to five rows; after that the box scrolls."))
 	})
 }
 
@@ -152,20 +152,20 @@ func (state *State) paintTextareaGrowPage(canvas *gfx.Canvas, theme gfx.Theme, s
 // page TextAreas: the field state carries the look, the missing editor and the
 // disabled semantics.
 func (state *State) paintTextareaStatesPage(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
-	state.drawPage(canvas, theme, size, 540, state.Text("Textarea · 多行编辑", "Textarea · Multi-line editing"), func(c ui.C) {
-		tooShort := state.pageFieldText(c, "invalid", state.Text("内容过短", "Too short"))
+	state.drawPage(canvas, theme, size, 540, state.Text("Textarea · 多行编辑", "Textarea · Multi-line editing"), func() {
+		tooShort := state.pageFieldText("invalid", state.Text("内容过短", "Too short"))
 		tooShort.Invalid = true
-		generated := state.pageFieldText(c, "read-only", state.Text("由系统生成\n不可编辑", "Generated by the system\nNot editable"))
+		generated := state.pageFieldText("read-only", state.Text("由系统生成\n不可编辑", "Generated by the system\nNot editable"))
 		generated.ReadOnly = true
-		unavailable := state.pageFieldText(c, "disabled", "")
+		unavailable := state.pageFieldText("disabled", "")
 		unavailable.Disabled = true
-		ui.Row(c).Gap(12).Children(func() {
-			ui.TextArea(c, tooShort, state.Text("错误说明", "Invalid field"), "", ui.WithID(textareaInvalid)).
+		ui.Row().Gap(12).Children(func() {
+			ui.TextArea(tooShort, state.Text("错误说明", "Invalid field"), "", ui.WithID(textareaInvalid)).
 				Grow(1).Basis(0).Height(104).ReadOnly(true)
-			ui.TextArea(c, generated, state.Text("只读说明", "Read-only field"), "", ui.WithID(textareaReadOnly)).
+			ui.TextArea(generated, state.Text("只读说明", "Read-only field"), "", ui.WithID(textareaReadOnly)).
 				Grow(1).Basis(0).Height(104).ReadOnly(true)
 		})
-		ui.TextArea(c, unavailable, state.Text("禁用说明", "Disabled field"), state.Text("当前不可填写", "Currently unavailable"), ui.WithID(textareaDisabled)).Height(72)
+		ui.TextArea(unavailable, state.Text("禁用说明", "Disabled field"), state.Text("当前不可填写", "Currently unavailable"), ui.WithID(textareaDisabled)).Height(72)
 	})
 }
 
@@ -185,9 +185,9 @@ func (state *State) paintTextareaSelection(canvas *gfx.Canvas, theme gfx.Theme, 
 		SelectionStart: 0, SelectionEnd: 6,
 		CompositionStart: caret + 1, CompositionEnd: len(selected),
 	}
-	state.drawPage(canvas, theme, size, 540, state.Text("Textarea · 多行编辑", "Textarea · Multi-line editing"), func(c ui.C) {
-		slot = ui.Slot(c).Height(142)
-		caption(c, state.Text("蓝色选择区、插入点与组合文本均来自调用方快照。", "The selection, caret, and composition text come from the caller's snapshot."))
+	state.drawPage(canvas, theme, size, 540, state.Text("Textarea · 多行编辑", "Textarea · Multi-line editing"), func() {
+		slot = ui.Slot().Height(142)
+		caption(state.Text("蓝色选择区、插入点与组合文本均来自调用方快照。", "The selection, caret, and composition text come from the caller's snapshot."))
 	})
 	components.PaintTextarea(canvas, theme, slot.Rect(), snapshot)
 }
@@ -198,12 +198,12 @@ func (state *State) paintTextareaPage(canvas *gfx.Canvas, theme gfx.Theme, size 
 	initial := state.textareaInitialValue()
 	label := state.Text("项目说明", "Project description")
 	hint := state.Text("支持多行文本", "Supports multiple lines")
-	state.drawPage(canvas, theme, size, 540, state.Text("Textarea · 多行编辑", "Textarea · Multi-line editing"), func(c ui.C) {
-		field := ui.State[ui.Field](c, "notes")
+	state.drawPage(canvas, theme, size, 540, state.Text("Textarea · 多行编辑", "Textarea · Multi-line editing"), func() {
+		field := ui.State[ui.Field]("notes")
 		state.bindPageField(field, initial)
 		field.Hint = hint
-		ui.TextArea(c, field, label, "", ui.WithID(textareaField)).Height(142)
-		caption(c, state.Text("编辑与 IME 事件由应用持有；换行、行内定位与滚动由 Viva 的 TextareaLayout 负责。", "Editing and IME events stay with the app; TextareaLayout handles wrapping, caret placement, and scrolling."))
+		ui.TextArea(field, label, "", ui.WithID(textareaField)).Height(142)
+		caption(state.Text("编辑与 IME 事件由应用持有；换行、行内定位与滚动由 Viva 的 TextareaLayout 负责。", "Editing and IME events stay with the app; TextareaLayout handles wrapping, caret placement, and scrolling."))
 	})
 }
 

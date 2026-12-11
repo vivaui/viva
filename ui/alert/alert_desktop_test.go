@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/alert"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 var shown int // the paints in which ActionClicked was true
@@ -17,16 +18,16 @@ var shown int // the paints in which ActionClicked was true
 func open(t *testing.T, a *alert.Alert, spec alert.Spec) *headless.Session {
 	t.Helper()
 	shown = 0
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			a.View(c, spec).FillWidth()
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Pad(16).Children(func() {
+			a.View(spec).FillWidth()
 			if a.ActionClicked() {
 				shown++
 			}
-			ui.Button(c, "After")
+			ui.Button("After")
 		})
 	}})
-	session, err := headless.Open(ui.Configure(page, app.Config{Title: "Alert", Width: 480, Height: 240}), nil, headless.Options{Scale: 1})
+	session, err := headless.Open(desktop.Configure(page, app.Config{Title: "Alert", Width: 480, Height: 240}), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

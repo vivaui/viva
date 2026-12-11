@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/textview"
 )
 
@@ -36,11 +37,11 @@ func TestVisualCapture(t *testing.T) {
 			}
 			t.Run(name+"/"+scene, func(t *testing.T) {
 				var views [4]textview.View
-				page := ui.NewPage(ui.PageConfig{Theme: &theme, View: func(c ui.C) {
-					ui.Column(c).Fill().Pad(24).Gap(12).Children(func() {
+				page := ui.NewPage(ui.PageConfig{Theme: &theme, View: func() {
+					ui.Column().Fill().Pad(24).Gap(12).Children(func() {
 						if !siblings {
-							ui.Text(c, "Selectable text / 可选择文本").Bold()
-							views[0].Declare(c, textview.Spec{
+							ui.Text("Selectable text / 可选择文本").Bold()
+							views[0].Declare(textview.Spec{
 								Label: "Unicode output", Source: textview.Strings{
 									"Combining accent: cafe\u0301",
 									"Emoji sequence: a👩‍💻b",
@@ -53,16 +54,16 @@ func TestVisualCapture(t *testing.T) {
 							})
 							return
 						}
-						ui.Text(c, "Sibling views / 同级视图").Bold()
+						ui.Text("Sibling views / 同级视图").Bold()
 						for i, line := range []string{"First plain output / 第一段", "Second plain output / 第二段"} {
-							views[i].Declare(c, textview.Spec{
+							views[i].Declare(textview.Spec{
 								Label: line, Source: textview.Strings{line},
 								Font:       gfx.TextStyle{Size: 17, Color: theme.Foreground},
 								LineHeight: 32, Selection: theme.Selection,
 							})
 						}
 						for i := 2; i < len(views); i++ {
-							views[i].Declare(c, textview.Spec{
+							views[i].Declare(textview.Spec{
 								Label:      []string{"First scroll output", "Second scroll output"}[i-2],
 								Source:     textview.Strings{"Process output / 程序输出", "Context menu target / 菜单目标"},
 								Font:       gfx.TextStyle{Size: 17, Color: theme.Foreground},
@@ -70,10 +71,10 @@ func TestVisualCapture(t *testing.T) {
 								Menu: func(menu *ui.MenuItems) { menu.Item("Copy line / 复制行") },
 							}).Height(68)
 						}
-						ui.Button(c, "After the views / 后续按钮")
+						ui.Button("After the views / 后续按钮")
 					})
 				}})
-				session, err := headless.Open(ui.Configure(page, app.Config{
+				session, err := headless.Open(desktop.Configure(page, app.Config{
 					Title: "Textview", Width: 800, Height: 420, WindowMode: app.WindowFrameless,
 				}), nil, headless.Options{Scale: 2, Strict: true})
 				if err != nil {

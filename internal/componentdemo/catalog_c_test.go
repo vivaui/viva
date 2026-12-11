@@ -75,8 +75,9 @@ func TestGroupCPaintLightDarkVisibleAndDeterministic(t *testing.T) {
 						paintGroupCFrame(&canvas, &component, state, size, dark)
 						before := *state
 						paintGroupCFrame(&canvas, &component, state, size, dark)
+						// A spinner is arcs: triangle commands, no rectangle or text.
 						if len(canvas.Rectangles()) == 0 && len(canvas.Texts()) == 0 && len(canvas.Triangles()) == 0 {
-							t.Fatal("paint produced no visible commands")
+							t.Fatalf("paint produced no visible commands: rects %d texts %d hits %d", len(canvas.Rectangles()), len(canvas.Texts()), len(canvas.Hits()))
 						}
 						if canvas.Animating() {
 							t.Fatal("static reduced-motion paint remained animated")

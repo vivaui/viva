@@ -42,9 +42,9 @@
 2. **点击**：在 `paintXxx` 里，控件声明处直接 `if control.Clicked() { ... }`
    （页面的 `Box.Clicked()`、组件绘制器的 `Paint().Clicked()`，或 `canvas.Clicked(id)` /
    `canvas.ClickedIn(list)`）。事件遍历是唯一允许改状态的绘制；运行时从不向禁用控件投递点击。
-3. **布局**：用 `state.drawPage(canvas, theme, size, maxWidth, title, func(c ui.C) {...})`
+3. **布局**：用 `state.drawPage(canvas, theme, size, maxWidth, title, func() {...})`
    声明标题与内容（居中、最大宽度、16px 间距），控件用页面的 `ui.Button`/`Checkbox`/`Switch`/`TextField`/
-   `Choice`/`Row`/`Column`/`Text`。没有 `ui` 元素的组件（例如 Invalid 复选框、Badge）用 `ui.Slot(c).Size(w, h)`
+   `Choice`/`Row`/`Column`/`Text`。没有 `ui` 元素的组件（例如 Invalid 复选框、Badge）用 `ui.Slot().Size(w, h)`
    预留位置，`drawPage` 返回后按 `Box.Rect()` 调用组件的绘制函数。只有真正的绘制几何才手算矩形。
 4. **可编辑字段**：`editableField.ID` 使用树里的 ID（`inputEditable` 那样的包级变量）；
    `Editor(id)` 与 `fieldID` 比较的是示例自己的身份，展示页已经用 `Tree.Local` 还原过。
@@ -61,7 +61,7 @@ var (
 )
 
 func (state *State) paintSwitch(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
-	state.drawPage(canvas, theme, size, 480, "Switch · 调用方持有状态", func(c ui.C) {
+	state.drawPage(canvas, theme, size, 480, "Switch · 调用方持有状态", func() {
 		for index, label := range labels {
 			checked := state.switches.checked&(1<<index) != 0
 			disabled := state.exampleID == "states" && index > 0
@@ -69,15 +69,15 @@ func (state *State) paintSwitch(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Si
 				checked = index == 2
 			}
 			state.switches.toggles[index] = checked
-			ui.Row(c).Gap(12).Items(ui.Center).PadX(12).MarginY(4).Children(func() {
-				control := ui.Switch(c, &state.switches.toggles[index], "").Hit(switchToggle.At(index), label).Disabled(disabled)
+			ui.Row().Gap(12).Items(ui.Center).PadX(12).MarginY(4).Children(func() {
+				control := ui.Switch(&state.switches.toggles[index], "").Hit(switchToggle.At(index), label).Disabled(disabled)
 				if state.exampleID == "sizes" && index == 1 {
 					control.Small()
 				}
 				if control.Clicked() {
 					state.switches.checked ^= 1 << index
 				}
-				ui.Text(c, label).FontSize(theme.Metrics.FontSizeM)
+				ui.Text(label).FontSize(theme.Metrics.FontSizeM)
 			})
 		}
 	})

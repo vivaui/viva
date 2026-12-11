@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 	"github.com/vivaui/viva/ui/popconfirm"
 )
 
@@ -19,13 +20,13 @@ type model struct {
 
 func (m *model) open(t *testing.T) *headless.Session {
 	t.Helper()
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			trigger := ui.Button(c, "Remove").Outline()
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Pad(16).Children(func() {
+			trigger := ui.Button("Remove").Outline()
 			if trigger.Clicked() {
 				m.pc.Open()
 			}
-			m.pc.View(c, trigger, popconfirm.Spec{Title: "Remove build-01?", Description: "It cannot be undone.", OkLabel: "Yes", Danger: m.danger})
+			m.pc.View(trigger, popconfirm.Spec{Title: "Remove build-01?", Description: "It cannot be undone.", OkLabel: "Yes", Danger: m.danger})
 			if m.pc.Confirmed() {
 				m.confirmed++
 			}
@@ -34,7 +35,7 @@ func (m *model) open(t *testing.T) *headless.Session {
 			}
 		})
 	}})
-	session, err := headless.Open(ui.Configure(page, app.Config{Title: "Pop", Width: 480, Height: 320}), nil, headless.Options{Scale: 1})
+	session, err := headless.Open(desktop.Configure(page, app.Config{Title: "Pop", Width: 480, Height: 320}), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

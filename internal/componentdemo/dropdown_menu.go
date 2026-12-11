@@ -21,22 +21,22 @@ menu.AddItem(components.DropdownMenuItem{
 })
 menu.End()
 if canvas.Clicked(toggleID) { compact = !compact }`, PageSnippet: `open := false
-trigger := ui.Button(c, "Account").Outline()
+trigger := ui.Button("Account").Outline()
 if trigger.Clicked() {
     open = !open
 }
-ui.Menu(c, trigger, &open, func(menu *ui.MenuItems) {
+ui.Menu(trigger, &open, func(menu *ui.MenuItems) {
     menu.Label("skyler@example.com")
     menu.Item("Profile").Keys(ui.Primary|ui.Shift, "P")
     menu.Item("Compact mode").Checked(false)
     menu.Separator()
     menu.Item("Sign out").Destructive()
 })`, PageSnippetZh: `open := false
-trigger := ui.Button(c, "Account").Outline()
+trigger := ui.Button("Account").Outline()
 if trigger.Clicked() {
     open = !open
 }
-ui.Menu(c, trigger, &open, func(menu *ui.MenuItems) {
+ui.Menu(trigger, &open, func(menu *ui.MenuItems) {
     menu.Label("skyler@example.com")
     menu.Item("Profile").Keys(ui.Primary|ui.Shift, "P")
     menu.Item("Compact mode").Checked(false)
@@ -56,22 +56,22 @@ for index, label := range []string{"Personal", "Organization"} {
 menu.AddItem(components.DropdownMenuItem{ID: items.At(3), Label: "Unavailable", Disabled: true})
 menu.End()
 if index, ok := canvas.ClickedIn(items); ok && index > 0 && index < 3 { scope = int(index) }`, PageSnippet: `open := false
-trigger := ui.Button(c, "Team").Outline()
+trigger := ui.Button("Team").Outline()
 if trigger.Clicked() {
     open = !open
 }
-ui.Menu(c, trigger, &open, func(menu *ui.MenuItems) {
+ui.Menu(trigger, &open, func(menu *ui.MenuItems) {
     menu.Sub("Team", func(sub *ui.MenuItems) {
         sub.Item("Personal").Chosen(true)
         sub.Item("Organization").Chosen(false)
     })
     menu.Item("Unavailable").Disabled(true)
 })`, PageSnippetZh: `open := false
-trigger := ui.Button(c, "Team").Outline()
+trigger := ui.Button("Team").Outline()
 if trigger.Clicked() {
     open = !open
 }
-ui.Menu(c, trigger, &open, func(menu *ui.MenuItems) {
+ui.Menu(trigger, &open, func(menu *ui.MenuItems) {
     menu.Sub("Team", func(sub *ui.MenuItems) {
         sub.Item("Personal").Chosen(true)
         sub.Item("Organization").Chosen(false)
@@ -91,32 +91,36 @@ func (state *State) paintDropdownMenu(canvas *gfx.Canvas, theme gfx.Theme, size 
 	if state.exampleID != "default" {
 		label = "Team"
 	}
-	state.drawPage(canvas, theme, size, 260, "Dropdown Menu · Account", func(c ui.C) {
-		demo := ui.State[dropdownMenuDemo](c, "dropdown-menu-demo")
+	state.drawPage(canvas, theme, size, 260, "Dropdown Menu · Account", func() {
+		demo := ui.State[dropdownMenuDemo]("dropdown-menu-demo")
 		if !demo.ready {
 			demo.ready, demo.open = true, true
 		}
-		trigger := ui.Button(c, label).Outline()
+		trigger := ui.Button(label).Outline()
 		if trigger.Clicked() {
 			demo.open = !demo.open
 		}
-		ui.Menu(c, trigger, &demo.open, func(menu *ui.MenuItems) {
-			if state.exampleID == "default" {
-				menu.Label("skyler@example.com")
-				menu.Item("Profile").Keys(ui.Primary|ui.Shift, "P")
-				if menu.Item("Compact mode").Checked(demo.compact).Clicked() {
-					demo.compact = !demo.compact
+		keep := state.kept()
+		if keep.dropdown == nil {
+			keep.dropdown = func(menu *ui.MenuItems) {
+				if state.exampleID == "default" {
+					menu.Label("skyler@example.com")
+					menu.Item("Profile").Keys(ui.Primary|ui.Shift, "P")
+					if menu.Item("Compact mode").Checked(demo.compact).Clicked() {
+						demo.compact = !demo.compact
+					}
+					menu.Separator()
+					menu.Item("Sign out").Destructive()
+					return
 				}
-				menu.Separator()
-				menu.Item("Sign out").Destructive()
-				return
+				menu.Sub("Team", func(sub *ui.MenuItems) {
+					sub.Item("Personal").Chosen(true)
+					sub.Item("Organization").Chosen(false)
+				})
+				menu.Item("Unavailable").Disabled(true)
 			}
-			menu.Sub("Team", func(sub *ui.MenuItems) {
-				sub.Item("Personal").Chosen(true)
-				sub.Item("Organization").Chosen(false)
-			})
-			menu.Item("Unavailable").Disabled(true)
-		})
+		}
+		ui.Menu(trigger, &demo.open, keep.dropdown)
 		state.flags &^= 1
 		if demo.compact {
 			state.flags |= 1

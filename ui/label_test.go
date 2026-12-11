@@ -10,11 +10,11 @@ import (
 // A page Label paints the field title's rules: the body size at medium weight,
 // a danger-colored marker when Required, and the muted treatment when Disabled.
 func TestPageLabelRequiredAndDisabled(t *testing.T) {
-	view := func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.Label(c, "Display name")
-			ui.Label(c, "Organization name").Required()
-			ui.Label(c, "Disabled field").Required().Disabled(true)
+	view := func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.Label("Display name")
+			ui.Label("Organization name").Required()
+			ui.Label("Disabled field").Required().Disabled(true)
 		})
 	}
 	page := ui.NewPage(ui.PageConfig{View: view})
@@ -59,10 +59,10 @@ func TestPageLabelLabelsForItsControl(t *testing.T) {
 	control := gfx.Item(7)
 	var field ui.Field
 	field.SetText("team@viva.dev")
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.Label(c, "Work email").Required().LabelFor(control)
-			ui.TextField(c, &field, "Work email", "", ui.WithID(control))
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.Label("Work email").Required().LabelFor(control)
+			ui.TextField(&field, "Work email", "", ui.WithID(control))
 		})
 	})
 	for _, hit := range d.driver.Snapshot().Hits {
@@ -79,10 +79,10 @@ func TestPageLabelLabelsForItsControl(t *testing.T) {
 // A warm page Label paints without allocating: the field title's paint is the
 // same code the canvas component uses.
 func TestPageLabelAllocatesNothingOnceWarm(t *testing.T) {
-	view := func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.Label(c, "Display name").Required()
-			ui.Label(c, "Disabled field").Required().Disabled(true)
+	view := func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.Label("Display name").Required()
+			ui.Label("Disabled field").Required().Disabled(true)
 		})
 	}
 	page := ui.NewPage(ui.PageConfig{View: view})

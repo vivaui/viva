@@ -10,10 +10,10 @@ import (
 
 func TestPageAccordionOpensOneRowAtATime(t *testing.T) {
 	state := ui.NewAccordionState(2)
-	d := openPage(t, func(c ui.C) {
-		ui.Accordion(c, state, []ui.AccordionItem{
-			{Title: "Shipping", Content: func() { ui.Button(c, "Shipping details") }},
-			{Title: "Returns", Content: func() { ui.Button(c, "Return details") }},
+	d := openPage(t, func() {
+		ui.Accordion(state, []ui.AccordionItem{
+			{Title: "Shipping", Content: func() { ui.Button("Shipping details") }},
+			{Title: "Returns", Content: func() { ui.Button("Return details") }},
 		})
 	})
 	if hit := d.hit("Shipping"); hit.Expanded || !hit.Expandable {
@@ -41,10 +41,10 @@ func TestPageAccordionOpensOneRowAtATime(t *testing.T) {
 func TestPageAccordionMultipleKeepsBothOpen(t *testing.T) {
 	state := ui.NewAccordionState(2)
 	state.Multiple = true
-	d := openPage(t, func(c ui.C) {
-		ui.Accordion(c, state, []ui.AccordionItem{
-			{Title: "Shipping", Content: func() { ui.Button(c, "Shipping details") }},
-			{Title: "Returns", Content: func() { ui.Button(c, "Return details") }},
+	d := openPage(t, func() {
+		ui.Accordion(state, []ui.AccordionItem{
+			{Title: "Shipping", Content: func() { ui.Button("Shipping details") }},
+			{Title: "Returns", Content: func() { ui.Button("Return details") }},
 		})
 	})
 	d.click("Shipping")
@@ -60,9 +60,9 @@ func TestPageAccordionMultipleKeepsBothOpen(t *testing.T) {
 
 func TestPageCollapsibleFlipsItsValue(t *testing.T) {
 	state := ui.CollapsibleState{}
-	d := openPage(t, func(c ui.C) {
-		ui.Collapsible(c, &state, "Advanced", func() {
-			ui.Button(c, "Advanced settings")
+	d := openPage(t, func() {
+		ui.Collapsible(&state, "Advanced", func() {
+			ui.Button("Advanced settings")
 		})
 	})
 	hit := d.hit("Advanced")
@@ -82,9 +82,9 @@ func TestPageCollapsibleFlipsItsValue(t *testing.T) {
 func TestPageAccordionDisabledStaysInert(t *testing.T) {
 	state := ui.NewAccordionState(1)
 	state.Disabled = true
-	d := openPage(t, func(c ui.C) {
-		ui.Accordion(c, state, []ui.AccordionItem{
-			{Title: "Shipping", Content: func() { ui.Button(c, "Shipping details") }},
+	d := openPage(t, func() {
+		ui.Accordion(state, []ui.AccordionItem{
+			{Title: "Shipping", Content: func() { ui.Button("Shipping details") }},
 		})
 	})
 	if hit := d.hit("Shipping"); !hit.Disabled {
@@ -107,8 +107,8 @@ func BenchmarkPageAccordion(b *testing.B) {
 	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
 	b.ReportAllocs()
 	for b.Loop() {
-		drawPage(page, canvas, func(c ui.C) {
-			ui.Accordion(c, state, items)
+		drawPage(page, canvas, func() {
+			ui.Accordion(state, items)
 		})
 	}
 }
@@ -116,11 +116,11 @@ func BenchmarkPageAccordion(b *testing.B) {
 func TestPageAccordionPanelOpensOneRowAndSkipsDisabledRows(t *testing.T) {
 	state := ui.NewAccordionState(3)
 	state.Style = ui.AccordionPanel
-	d := openPage(t, func(c ui.C) {
-		ui.Accordion(c, state, []ui.AccordionItem{
-			{Title: "Company", Content: func() { ui.Button(c, "Company details") }},
-			{Title: "Introduce", Disabled: true, Content: func() { ui.Button(c, "Introduce details") }},
-			{Title: "Technology", Extra: "more", Content: func() { ui.Button(c, "Technology details") }},
+	d := openPage(t, func() {
+		ui.Accordion(state, []ui.AccordionItem{
+			{Title: "Company", Content: func() { ui.Button("Company details") }},
+			{Title: "Introduce", Disabled: true, Content: func() { ui.Button("Introduce details") }},
+			{Title: "Technology", Extra: "more", Content: func() { ui.Button("Technology details") }},
 		})
 	})
 	settle := func() {
@@ -152,8 +152,8 @@ func TestPageAccordionPanelOpensWithMotion(t *testing.T) {
 	state := ui.NewAccordionState(1)
 	state.Style = ui.AccordionPanel
 	var root ui.Box
-	d := openPage(t, func(c ui.C) {
-		root = ui.Accordion(c, state, []ui.AccordionItem{{Title: "Company", Content: func() { ui.Text(c, "Company details").Height(60) }}})
+	d := openPage(t, func() {
+		root = ui.Accordion(state, []ui.AccordionItem{{Title: "Company", Content: func() { ui.Text("Company details").Height(60) }}})
 	})
 	closed := root.Rect().Height
 	d.click("Company")

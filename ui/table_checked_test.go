@@ -35,8 +35,8 @@ func TestTableCheckboxesShowTheSelection(t *testing.T) {
 	var chosen ui.Selection
 	state.Selection = &chosen
 	changes := 0
-	d := openPage(t, func(c ui.C) {
-		ui.Table(c, &state, ui.TableSpec{
+	d := openPage(t, func() {
+		ui.Table(&state, ui.TableSpec{
 			Source: wholeRows{}, Checkboxes: true,
 			Columns: titledColumns(nil, []string{"Host", "Port"}, nil),
 		}).Width(400).Height(200)
@@ -88,8 +88,8 @@ func TestTableCheckboxesSpaceTicksTheRow(t *testing.T) {
 	var state ui.TableState
 	var chosen ui.Selection
 	state.Selection = &chosen
-	d := openPage(t, func(c ui.C) {
-		ui.Table(c, &state, ui.TableSpec{
+	d := openPage(t, func() {
+		ui.Table(&state, ui.TableSpec{
 			Source: wholeRows{}, Checkboxes: true,
 			Columns: titledColumns(nil, []string{"Host", "Port"}, nil),
 		}).Width(400).Height(200)
@@ -116,8 +116,8 @@ func TestTableCheckedKeepsTheApplicationsColumnIndexes(t *testing.T) {
 	var state ui.TableState
 	var checked ui.Selection
 	state.Selection = &checked
-	d := openPage(t, func(c ui.C) {
-		ui.Table(c, &state, ui.TableSpec{
+	d := openPage(t, func() {
+		ui.Table(&state, ui.TableSpec{
 			Source: wholeRows{}, Checkboxes: true,
 			Columns: titledColumns(nil, []string{"Host", "Port"}, nil),
 		}).Width(400).Height(200)
@@ -145,8 +145,8 @@ func TestTableCheckedSortsByTheApplicationsColumn(t *testing.T) {
 	var checked ui.Selection
 	state.Selection = &checked
 	clicked := -1
-	d := openPage(t, func(c ui.C) {
-		table := ui.Table(c, &state, ui.TableSpec{
+	d := openPage(t, func() {
+		table := ui.Table(&state, ui.TableSpec{
 			Source: wholeRows{}, Checkboxes: true,
 			Columns: titledColumns(nil, []string{"Host", "Port"}, []bool{true, true}),
 		}).Width(400).Height(200)
@@ -168,8 +168,8 @@ func TestTableCheckedRepaintsWithoutAllocating(t *testing.T) {
 	state.Selection = &checked
 	rows := ui.TableRows{{"alpha", ""}, {"beta", ":22"}, {"gamma", ""}} // cells made once: wholeRows builds them in each call
 	columns := titledColumns(nil, []string{"Host", "Port"}, nil)
-	d := openPage(t, func(c ui.C) {
-		ui.Table(c, &state, ui.TableSpec{Source: &rows, Checkboxes: true, Columns: columns}).Width(400).Height(200)
+	d := openPage(t, func() {
+		ui.Table(&state, ui.TableSpec{Source: &rows, Checkboxes: true, Columns: columns}).Width(400).Height(200)
 	})
 	d.repaint()
 	d.repaint()
@@ -186,8 +186,8 @@ func TestTableCheckedWithFrozenColumnsTicksOnce(t *testing.T) {
 	state.Selection = &checked
 	rows := ui.TableRows{{"alpha", "a", "b"}, {"beta", "c", "d"}, {"gamma", "e", "f"}}
 	columns := titledColumns([]ui.TableColumn{{Width: 120}, {Width: 160}, {Width: 160}}, []string{"Host", "Port", "User"}, nil)
-	d := openPage(t, func(c ui.C) {
-		ui.Table(c, &state, ui.TableSpec{Source: &rows, Checkboxes: true, Columns: columns, FrozenColumns: 1}).Width(300).Height(200)
+	d := openPage(t, func() {
+		ui.Table(&state, ui.TableSpec{Source: &rows, Checkboxes: true, Columns: columns, FrozenColumns: 1}).Width(300).Height(200)
 	})
 	boxes := d.rowChecks()
 	if len(boxes) == 0 {

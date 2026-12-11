@@ -15,13 +15,13 @@ type menuModel struct {
 	locked                   bool
 }
 
-func (m *menuModel) page(c ui.C) {
-	ui.Column(c).Pad(16).Gap(8).Children(func() {
-		more := ui.Button(c, "More").Outline()
+func (m *menuModel) page() {
+	ui.Column().Pad(16).Gap(8).Children(func() {
+		more := ui.Button("More").Outline()
 		if more.Clicked() {
 			m.open = !m.open
 		}
-		ui.Menu(c, more, &m.open, func(menu *ui.MenuItems) {
+		ui.Menu(more, &m.open, func(menu *ui.MenuItems) {
 			menu.Label("Host")
 			if menu.Item("Rename").Clicked() {
 				m.renamed++
@@ -34,7 +34,7 @@ func (m *menuModel) page(c ui.C) {
 				m.deleted++
 			}
 		})
-		ui.Button(c, "After")
+		ui.Button("After")
 	})
 }
 
@@ -172,11 +172,12 @@ type contextModel struct {
 	renames, opens  int
 }
 
-func (m *contextModel) page(c ui.C) {
-	ui.Column(c).Pad(16).Gap(8).Children(func() {
+func (m *contextModel) page() {
+	ui.Column().Pad(16).Gap(8).Children(func() {
 		for _, h := range m.hosts {
-			row := ui.Button(c.Key(h), h)
-			ui.ContextMenu(c, row, func(menu *ui.MenuItems) {
+			ui.Key(h)
+			row := ui.Button(h)
+			ui.ContextMenu(row, func(menu *ui.MenuItems) {
 				if menu.Item("Connect").Mnemonic("r").Disabled(m.connectDisabled).Clicked() {
 					m.connected = h
 				}
@@ -306,25 +307,32 @@ func TestContextMenuKeyboard(t *testing.T) {
 type submenuModel struct {
 	open  bool
 	moved string
+	// menuFn is the menu's function, made once: a Menu keeps the function it
+	// is given for a later paint, so a closure made in the declaration is
+	// allocated on every one.
+	menuFn func(*ui.MenuItems)
 }
 
-func (m *submenuModel) page(c ui.C) {
-	ui.Column(c).Pad(16).Children(func() {
-		more := ui.Button(c, "More").Outline()
+func (m *submenuModel) page() {
+	ui.Column().Pad(16).Children(func() {
+		more := ui.Button("More").Outline()
 		if more.Clicked() {
 			m.open = !m.open
 		}
-		ui.Menu(c, more, &m.open, func(menu *ui.MenuItems) {
-			menu.Item("Rename")
-			menu.Sub("Move to", func(to *ui.MenuItems) {
-				for _, group := range [...]string{"Production", "Staging"} {
-					if to.Item(group).Clicked() {
-						m.moved = group
+		if m.menuFn == nil {
+			m.menuFn = func(menu *ui.MenuItems) {
+				menu.Item("Rename")
+				menu.Sub("Move to", func(to *ui.MenuItems) {
+					for _, group := range [...]string{"Production", "Staging"} {
+						if to.Item(group).Clicked() {
+							m.moved = group
+						}
 					}
-				}
-			})
-			menu.Item("Delete")
-		})
+				})
+				menu.Item("Delete")
+			}
+		}
+		ui.Menu(more, &m.open, m.menuFn)
 	})
 }
 
@@ -411,10 +419,10 @@ func TestSubmenuKeyboard(t *testing.T) {
 // A ContextMenu's submenu behaves as a Menu's.
 func TestContextSubmenu(t *testing.T) {
 	var chosen string
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			row := ui.Button(c, "web-1")
-			ui.ContextMenu(c, row, func(menu *ui.MenuItems) {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			row := ui.Button("web-1")
+			ui.ContextMenu(row, func(menu *ui.MenuItems) {
 				menu.Item("Connect")
 				menu.Sub("Copy", func(copy *ui.MenuItems) {
 					if copy.Item("Address").Clicked() {
@@ -461,16 +469,16 @@ type menuOptionsModel struct {
 	picked          int
 }
 
-func (m *menuOptionsModel) page(c ui.C) {
-	ui.Column(c).Fill().Children(func() {
+func (m *menuOptionsModel) page() {
+	ui.Column().Fill().Children(func() {
 		if m.above {
-			ui.Slot(c).Height(200).Shrink(0)
+			ui.Slot().Height(200).Shrink(0)
 		}
-		more := ui.Button(c, "More")
+		more := ui.Button("More")
 		if more.Clicked() {
 			m.open = !m.open
 		}
-		ui.Menu(c, more, &m.open, func(menu *ui.MenuItems) {
+		ui.Menu(more, &m.open, func(menu *ui.MenuItems) {
 			menu.WidthRange(m.least, m.greatest)
 			if m.above {
 				menu.Above()
@@ -594,10 +602,10 @@ type tallMenuModel struct {
 func TestMenuTallerThanTheWindowScrollsToItsLastItem(t *testing.T) {
 	m := &tallMenuModel{open: true}
 	names := []string{"One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"}
-	d := openPageWith(t, ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			anchor := ui.Button(c, "More")
-			ui.Menu(c, anchor, &m.open, func(menu *ui.MenuItems) {
+	d := openPageWith(t, ui.PageConfig{View: func() {
+		ui.Column().Pad(16).Children(func() {
+			anchor := ui.Button("More")
+			ui.Menu(anchor, &m.open, func(menu *ui.MenuItems) {
 				for _, name := range names {
 					if menu.Item(name).Clicked() {
 						m.chosen = name
@@ -633,10 +641,10 @@ func TestMenuTallerThanTheWindowScrollsToItsLastItem(t *testing.T) {
 // focus is still on the control that was focused when it opened.
 func TestContextMenuAtTakesTheArrowsFromTheFocusedControl(t *testing.T) {
 	m := &contextModel{hosts: []string{"alpha"}}
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			ui.Button(c, "Anchor")
-			ui.ContextMenuAt(c, ui.Button(c, "Header"), &m.open, gfx.Point{X: 100, Y: 100}, func(Items *ui.MenuItems) {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			ui.Button("Anchor")
+			ui.ContextMenuAt(ui.Button("Header"), &m.open, gfx.Point{X: 100, Y: 100}, func(Items *ui.MenuItems) {
 				Items.Item("One")
 				if Items.Item("Two").Clicked() {
 					m.connected = "two"
@@ -657,10 +665,10 @@ func TestContextMenuAtTakesTheArrowsFromTheFocusedControl(t *testing.T) {
 
 func TestContextMenuAtNamedByAZeroSizeSlotTakesTheArrows(t *testing.T) {
 	m := &contextModel{hosts: []string{"alpha"}}
-	d := openPage(t, func(c ui.C) {
-		ui.PopupLayer(c, 600)
-		anchor := ui.Slot(c).Absolute().Left(100).Top(100).Size(0, 0).HitWith(ui.ID(c), "", gfx.HitOptions{SkipFocus: true, SkipTab: true})
-		ui.ContextMenuAt(c, anchor, &m.open, gfx.Point{X: 100, Y: 100}, func(Items *ui.MenuItems) {
+	d := openPage(t, func() {
+		ui.PopupLayer(600)
+		anchor := ui.Slot().Absolute().Left(100).Top(100).Size(0, 0).HitWith(ui.ID(), "", gfx.HitOptions{SkipFocus: true, SkipTab: true})
+		ui.ContextMenuAt(anchor, &m.open, gfx.Point{X: 100, Y: 100}, func(Items *ui.MenuItems) {
 			Items.RowHeight(24)
 			Items.Item("One")
 			if Items.Item("Two").Clicked() {
@@ -683,10 +691,10 @@ func TestMenuContentRow(t *testing.T) {
 	const maxWidth = 112
 	m := &menuModel{open: true}
 	painted := gfx.Rect{}
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			more := ui.Button(c, "More")
-			ui.Menu(c, more, &m.open, func(menu *ui.MenuItems) {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			more := ui.Button("More")
+			ui.Menu(more, &m.open, func(menu *ui.MenuItems) {
 				menu.WidthRange(0, maxWidth)
 				menu.Item("One")
 				menu.Content(40, func(Surface *gfx.Canvas, bounds gfx.Rect, Palette gfx.Theme) {
@@ -718,10 +726,10 @@ func TestMenuContentRow(t *testing.T) {
 func TestMenuItemTrailingControl(t *testing.T) {
 	m := &menuModel{open: true}
 	var eye gfx.Rect
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			more := ui.Button(c, "More")
-			ui.Menu(c, more, &m.open, func(menu *ui.MenuItems) {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			more := ui.Button("More")
+			ui.Menu(more, &m.open, func(menu *ui.MenuItems) {
 				if menu.Item("One").Trailing(24, func(Surface *gfx.Canvas, bounds gfx.Rect, Palette gfx.Theme) {
 					eye = bounds
 					Surface.HitWithOptions(gfx.Item(88), bounds, "Hide", gfx.HitOptions{Role: gfx.RoleButton})
@@ -746,13 +754,13 @@ func TestMenuItemTrailingControl(t *testing.T) {
 func TestMenuPageContentRow(t *testing.T) {
 	chosen := false
 	open := true
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			more := ui.Button(c, "More")
-			ui.Menu(c, more, &open, func(menu *ui.MenuItems) {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			more := ui.Button("More")
+			ui.Menu(more, &open, func(menu *ui.MenuItems) {
 				menu.Item("One")
-				menu.ContentPage(40, func(c ui.C, _ ui.Rect) {
-					if ui.ColorSwatch(c, gfx.RGB(220, 38, 38), chosen, "Red").Clicked() {
+				menu.ContentPage(40, func(_ ui.Rect) {
+					if ui.ColorSwatch(gfx.RGB(220, 38, 38), chosen, "Red").Clicked() {
 						chosen = true
 					}
 				})
@@ -775,9 +783,9 @@ func TestMenuPageContentRow(t *testing.T) {
 func TestMenuItemIDNamesItsRow(t *testing.T) {
 	open := true
 	var row gfx.ID
-	d := openPage(t, func(c ui.C) {
-		anchor := ui.Button(c, "More")
-		ui.Menu(c, anchor, &open, func(menu *ui.MenuItems) {
+	d := openPage(t, func() {
+		anchor := ui.Button("More")
+		ui.Menu(anchor, &open, func(menu *ui.MenuItems) {
 			row = menu.Item("Rename").ID()
 		})
 	})
@@ -794,12 +802,12 @@ type toggleModel struct {
 	a, b bool
 }
 
-func (m *toggleModel) page(c ui.C) {
-	more := ui.Button(c, "More").Outline()
+func (m *toggleModel) page() {
+	more := ui.Button("More").Outline()
 	if more.Clicked() {
 		m.open = true
 	}
-	ui.Menu(c, more, &m.open, func(menu *ui.MenuItems) {
+	ui.Menu(more, &m.open, func(menu *ui.MenuItems) {
 		if menu.Item("Alpha").Checked(m.a).Toggled() {
 			m.a = !m.a
 		}

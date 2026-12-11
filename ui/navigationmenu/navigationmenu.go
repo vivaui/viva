@@ -10,7 +10,7 @@
 //	m.navigation.ContentLink(guideID, "Getting started").
 //		Description("Build a native window and retained scene.").
 //		Value("/guide").Active(m.page == "guide")
-//	m.navigation.View(c, "Navigation menu").FillWidth().Height(36)
+//	m.navigation.View("Navigation menu").FillWidth().Height(36)
 //	// After the paint, Selected names the link chosen last.
 //	if m.navigation.Selected == docsID {
 //		m.page = "docs"
@@ -278,21 +278,19 @@ func (m *State) Active(active bool) *State {
 	return m
 }
 
-// View declares the navigation menu at c. label names the control for
-// assistive technology. Give it the bar's size; the panel is painted above it.
-//
-// Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, menu *State) ui.Box {
+// View declares the navigation menu. label names the control for assistive
+// technology. Give it the bar's size; the panel is painted above it.
+func View(label string, menu *State) ui.Box {
 	if menu == nil {
 		panic("navigationmenu: View needs its State")
 	}
 	menu.prepare()
-	return ui.Control(c, label, &menu.handlers).Draw(menu.drawFn)
+	return ui.Control(label, &menu.handlers).Draw(menu.drawFn)
 }
 
-// View declares the navigation menu at c, for a page that keeps the
-// State in its model.
-func (m *State) View(c ui.C, label string) ui.Box { return View(c, label, m) }
+// View declares the navigation menu, for a page that keeps the State in its
+// model.
+func (m *State) View(label string) ui.Box { return View(label, m) }
 
 // Clicked reports whether the paint just made was an event pass delivering a
 // click on id, one of the caller's trigger or link identities. It is false in

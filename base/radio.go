@@ -9,25 +9,29 @@ import (
 // 16 pixel circle that is filled with the primary color and holds a dot while *value is
 // option, and the label after it. A click sets *value to option (RadioBase's rules), and
 // the focus moving onto it with the arrow keys of a RadioGroup chooses it, as a native
-// radio group does. Name it with c.Key when the options are reordered; WithID gives it
+// radio group does. Name it with a Key when the options are reordered; WithID gives it
 // an identity the application already names, so an initial focus, the application's own
 // routing or a test can address it.
 //
-//	ui.Radio(c, &m.plan, Monthly, "Monthly")
-//	ui.Radio(c, &m.ungroup, false, "Keep hosts in the parent", ui.WithID(hitKeepParent))
-func Radio[T comparable](c C, Value *T, option T, Label string, opts ...Option) Box {
+//	ui.Radio(&m.plan, Monthly, "Monthly")
+//	ui.Radio(&m.ungroup, false, "Keep hosts in the parent", ui.WithID(hitKeepParent))
+func Radio[T comparable](Value *T, option T, Label string, opts ...Option) Box {
+	c := current()
+
 	id := namedBy("Radio", opts)
 	if id.IsZero() {
 		id = c.page.ControlID(pkRadio)
 	}
-	return radio(c, id, Value, option, Label)
+	return radio(id, Value, option, Label)
 }
 
-func radio[T comparable](c C, ID gfx.ID, Value *T, option T, Label string) Box {
+func radio[T comparable](ID gfx.ID, Value *T, option T, Label string) Box {
+	c := current()
+
 	th := c.f.Palette
 	m := th.Metrics
 	b := c.f.RadioBase(ID, Label, *Value == option)
-	choose(c, b, Value, option)
+	choose(b, Value, option)
 	// The arrow keys of a RadioGroup move the focus, and with it the choice: the
 	// focus is read, not the hover, which the halo below follows as it is painted.
 	if canvas := c.f.Surface; canvas != nil && canvas.FocusVisible() == ID && *Value != option {
@@ -42,7 +46,7 @@ func radio[T comparable](c C, ID gfx.ID, Value *T, option T, Label string) Box {
 	halo := style.RadioRecipe(&th, chosen, gfx.State{FocusVisible: true})
 	diameter := style.RadioDiameter * m.ControlHeight / 32
 	b.Height(m.ControlHeight).Gap(m.GapItem).Children(func() {
-		circle := Row(c).Width(diameter).Height(diameter).Shrink(0).Radius(diameter/2).
+		circle := Row().Width(diameter).Height(diameter).Shrink(0).Radius(diameter/2).
 			Border(look.BorderWidth, look.Border).Background(look.Fill).
 			Items(Center).Justify(Center)
 		if look.RingWidth > 0 {
@@ -63,9 +67,9 @@ func radio[T comparable](c C, ID gfx.ID, Value *T, option T, Label string) Box {
 			dot = canvas.Animate(ID, radioDotSlot, dot, style.MotionFor(&th, style.RadioMotion))
 		}
 		circle.Children(func() {
-			Row(c).Width(inner * dot).Height(inner * dot).Radius(inner * dot / 2).Background(look.Mark).Shrink(0)
+			Row().Width(inner * dot).Height(inner * dot).Radius(inner * dot / 2).Background(look.Mark).Shrink(0)
 		})
-		Text(c, Label).FontSize(m.FontSizeM).Weight(gfx.WeightMedium).Ellipsis()
+		Text(Label).FontSize(m.FontSizeM).Weight(gfx.WeightMedium).Ellipsis()
 	})
 	return b
 }
@@ -77,10 +81,12 @@ const radioDotSlot = 13
 // (else the first) and goes on out of the group, and the arrow keys move the focus,
 // and with it the choice, among them.
 //
-//	ui.RadioGroup(c).Children(func() {
-//		ui.Radio(c.Key("m"), &m.plan, Monthly, "Monthly")
-//		ui.Radio(c.Key("y"), &m.plan, Yearly, "Yearly")
+//	ui.RadioGroup().Children(func() {
+//		ui.Key("m")
+//		ui.Radio(&m.plan, Monthly, "Monthly")
+//		ui.Key("y")
+//		ui.Radio(&m.plan, Yearly, "Yearly")
 //	})
-func RadioGroup(c C) Box {
-	return Column(c).Gap(12).FocusGroup(FocusBoth)
+func RadioGroup() Box {
+	return Column().Gap(12).FocusGroup(FocusBoth)
 }

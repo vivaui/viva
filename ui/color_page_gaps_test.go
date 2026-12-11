@@ -13,10 +13,10 @@ import (
 func TestColorSwatchDisabledIsDimmedAndInert(t *testing.T) {
 	red, blue := gfx.RGB(220, 38, 38), gfx.RGB(37, 99, 235)
 	chosen := 0
-	d := openPage(t, func(c ui.C) {
-		ui.Row(c).Gap(4).Children(func() {
-			ui.ColorSwatch(c, red, chosen == 0, "Red")
-			ui.ColorSwatch(c, blue, chosen == 1, "Blue").Disabled(true)
+	d := openPage(t, func() {
+		ui.Row().Gap(4).Children(func() {
+			ui.ColorSwatch(red, chosen == 0, "Red")
+			ui.ColorSwatch(blue, chosen == 1, "Blue").Disabled(true)
 		})
 	})
 	hit := d.hit("Blue")
@@ -52,9 +52,9 @@ func abs32(v float32) float32 {
 func TestColorPickerShowAlphaStagesAndAppliesAlpha(t *testing.T) {
 	var state ui.ColorPickerState
 	color := gfx.RGB(10, 20, 30)
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			ui.ColorPicker(c, &state, &color, "Accent").ShowAlpha(true)
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			ui.ColorPicker(&state, &color, "Accent").ShowAlpha(true)
 		})
 	})
 	d.click("Accent")
@@ -76,9 +76,9 @@ func TestColorPickerShowAlphaStagesAndAppliesAlpha(t *testing.T) {
 func TestColorPickerWithoutShowAlphaRejectsAlphaHex(t *testing.T) {
 	var state ui.ColorPickerState
 	color := gfx.RGB(10, 20, 30)
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			ui.ColorPicker(c, &state, &color, "Accent")
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			ui.ColorPicker(&state, &color, "Accent")
 		})
 	})
 	d.click("Accent")
@@ -100,9 +100,9 @@ func TestColorPickerWithoutShowAlphaRejectsAlphaHex(t *testing.T) {
 func TestOpenAlphaColorPickerPaintsWithoutAllocating(t *testing.T) {
 	var state ui.ColorPickerState
 	color := gfx.RGB(10, 20, 30)
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			ui.ColorPicker(c, &state, &color, "Accent").ShowAlpha(true)
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			ui.ColorPicker(&state, &color, "Accent").ShowAlpha(true)
 		})
 	})
 	d.click("Accent")

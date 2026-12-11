@@ -30,9 +30,9 @@ func panelHeaderHeight(theme base.Theme) float32 {
 }
 
 // accordionPanel declares an Accordion in the AccordionPanel look.
-func accordionPanel(c C, state *AccordionState, items []AccordionItem) Box {
-	theme := *c.Theme()
-	root := base.Column(c).FillWidth().Clip()
+func accordionPanel(state *AccordionState, items []AccordionItem) Box {
+	theme := *base.PageTheme()
+	root := base.Column().FillWidth().Clip()
 	if !state.Borderless {
 		// The border goes over the rows: a clip is a rectangle, so the square corners of the
 		// first and last row would otherwise cover the rounded border at the corners.
@@ -41,13 +41,13 @@ func accordionPanel(c C, state *AccordionState, items []AccordionItem) Box {
 	root.Children(func() {
 		for i := range items {
 			if i > 0 {
-				base.Divider(c)
+				base.Divider()
 			}
 			index := i
 			item := items[index]
-			base.Column(c).FillWidth().Children(func() {
+			base.Column().FillWidth().Children(func() {
 				disabled := state.Disabled || item.Disabled
-				header := panelHeader(c, theme, &state.Open[index], item, disabled, state.IconRight)
+				header := panelHeader(theme, &state.Open[index], item, disabled, state.IconRight)
 				if header.Clicked() && !state.Multiple {
 					for j := range state.Open {
 						if j != index {
@@ -56,10 +56,10 @@ func accordionPanel(c C, state *AccordionState, items []AccordionItem) Box {
 					}
 				}
 				// Read after the click, so a row opened by it starts moving in this paint.
-				progress := panelProgress(c, header, state.Open[index])
+				progress := panelProgress(header, state.Open[index])
 				if (state.Open[index] || progress > 0) && item.Content != nil {
-					base.Column(c).FillWidth().Reveal(progress).Background(theme.Muted).Children(func() {
-						base.Column(c).FillWidth().PadY(panelPadY).PadLeft(panelContentPad).PadRight(panelPadX).Children(item.Content)
+					base.Column().FillWidth().Reveal(progress).Background(theme.Muted).Children(func() {
+						base.Column().FillWidth().PadY(panelPadY).PadLeft(panelContentPad).PadRight(panelPadX).Children(item.Content)
 					})
 				}
 			})
@@ -75,21 +75,21 @@ func paintPanelBorder(d *DrawContext) {
 
 // panelProgress is how far a panel's header has opened, 0 closed to 1 open, which the
 // content and the caret share: the animated value kept for the header.
-func panelProgress(c C, header Box, open bool) float32 {
+func panelProgress(header Box, open bool) float32 {
 	target := float32(0)
 	if open {
 		target = 1
 	}
-	return c.Canvas().Animate(header.N().ID, 0, target, panelMotion)
+	return base.Canvas().Animate(header.N().ID, 0, target, panelMotion)
 }
 
 // panelHeader declares one header of an AccordionPanel.
-func panelHeader(c C, theme base.Theme, open *bool, item AccordionItem, disabled, iconRight bool) Box {
+func panelHeader(theme base.Theme, open *bool, item AccordionItem, disabled, iconRight bool) Box {
 	foreground := theme.Foreground
 	if disabled {
 		foreground.Alpha *= 0.35
 	}
-	header := base.DisclosureBase(c, open, item.Title).
+	header := base.DisclosureBase(open, item.Title).
 		FillWidth().
 		Height(panelHeaderHeight(theme)).
 		Background(theme.Card).
@@ -107,10 +107,10 @@ func panelHeader(c C, theme base.Theme, open *bool, item AccordionItem, disabled
 		}
 	}
 	header.PadLeft(left).PadRight(right).Items(Center).Children(func() {
-		base.Text(c, item.Title).FontSize(theme.Metrics.FontSizeM).Weight(weight).Color(foreground)
-		base.Spacer(c)
+		base.Text(item.Title).FontSize(theme.Metrics.FontSizeM).Weight(weight).Color(foreground)
+		base.Spacer()
 		if item.Extra != "" {
-			base.Text(c, item.Extra).FontSize(theme.Metrics.FontSizeM).Color(foreground)
+			base.Text(item.Extra).FontSize(theme.Metrics.FontSizeM).Color(foreground)
 		}
 	})
 	// A Draw callback that closes over nothing allocates nothing: one per placement of the caret.

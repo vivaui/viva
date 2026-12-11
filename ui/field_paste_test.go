@@ -38,9 +38,9 @@ func TestTextAreaOnPasteTakesOrLeavesThePaste(t *testing.T) {
 	var offered []string
 	attached := ""
 	take := true
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(16).Gap(8).Children(func() {
-			ui.TextArea(c, &notes, "Notes", "").Height(120).OnPaste(func(value string) bool {
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			ui.TextArea(&notes, "Notes", "").Height(120).OnPaste(func(value string) bool {
 				offered = append(offered, value)
 				if take {
 					attached = value
@@ -48,7 +48,7 @@ func TestTextAreaOnPasteTakesOrLeavesThePaste(t *testing.T) {
 				return take
 			})
 			if attached != "" {
-				ui.Button(c, "Attached "+attached)
+				ui.Button("Attached " + attached)
 			}
 		})
 	})
@@ -96,8 +96,8 @@ func TestTextAreaOnPasteTakesOrLeavesThePaste(t *testing.T) {
 func TestTextFieldOnPasteSeesTheTextTheFieldWouldTake(t *testing.T) {
 	var name ui.Field
 	offered := ""
-	d := openPage(t, func(c ui.C) {
-		ui.TextField(c, &name, "Name", "").OnPaste(func(value string) bool {
+	d := openPage(t, func() {
+		ui.TextField(&name, "Name", "").OnPaste(func(value string) bool {
 			offered = value
 			return false
 		})
@@ -114,8 +114,8 @@ func TestTextFieldOnPasteSeesTheTextTheFieldWouldTake(t *testing.T) {
 func TestEditMenuPasteIsOfferedToOnPaste(t *testing.T) {
 	var notes ui.Field
 	var offered []string
-	d := openCanvasMenus(t, func(c ui.C) {
-		ui.TextArea(c, &notes, "Notes", "").Height(120).OnPaste(func(value string) bool {
+	d := openCanvasMenus(t, func() {
+		ui.TextArea(&notes, "Notes", "").Height(120).OnPaste(func(value string) bool {
 			offered = append(offered, value)
 			return true
 		})
@@ -130,11 +130,11 @@ func TestEditMenuPasteIsOfferedToOnPaste(t *testing.T) {
 
 // OnPaste is for a TextField or a TextArea, with a handler.
 func TestOnPasteNeedsATextFieldAndAHandler(t *testing.T) {
-	for name, view := range map[string]func(ui.C){
-		"container": func(c ui.C) { ui.Column(c).OnPaste(func(string) bool { return false }) },
-		"no handler": func(c ui.C) {
+	for name, view := range map[string]func(){
+		"container": func() { ui.Column().OnPaste(func(string) bool { return false }) },
+		"no handler": func() {
 			var field ui.Field
-			ui.TextField(c, &field, "Name", "").OnPaste(nil)
+			ui.TextField(&field, "Name", "").OnPaste(nil)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

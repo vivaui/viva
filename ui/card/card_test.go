@@ -10,14 +10,14 @@ import (
 
 func measure(value string, size, weight float32) float32 { return float32(len(value)) * size * 0.55 }
 
-func draw(page *ui.Page, canvas *gfx.Canvas, view func(ui.C)) {
+func draw(page *ui.Page, canvas *gfx.Canvas, view func()) {
 	canvas.BeginFrame()
 	canvas.Reset()
 	page.Draw(canvas, gfx.Rect{Width: 480, Height: 320}, view)
 	canvas.EndFrame()
 }
 
-func open(t testing.TB, view func(ui.C)) (*ui.Page, *gfx.Canvas) {
+func open(t testing.TB, view func()) (*ui.Page, *gfx.Canvas) {
 	t.Helper()
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
@@ -40,12 +40,12 @@ func textAt(canvas *gfx.Canvas, value string) (gfx.Text, bool) {
 // The sections are declared in order, each with the page's own content: header,
 // body, then footer, and what Extra declares sits at the end of the header.
 func TestSectionsRunDownAndExtraSitsAtTheHeaderEnd(t *testing.T) {
-	view := func(c ui.C) {
-		card.View(c, card.Spec{
+	view := func() {
+		card.View(card.Spec{
 			Title: "Preview", Description: "Keeps nodes.",
-			Extra:  func() { ui.Text(c, "extra") },
-			Footer: func() { ui.Text(c, "footer") },
-		}, func() { ui.Text(c, "body") }).FillWidth()
+			Extra:  func() { ui.Text("extra") },
+			Footer: func() { ui.Text("footer") },
+		}, func() { ui.Text("body") }).FillWidth()
 	}
 	_, canvas := open(t, view)
 	title, _ := textAt(canvas, "Preview")
@@ -68,7 +68,7 @@ func TestSectionsRunDownAndExtraSitsAtTheHeaderEnd(t *testing.T) {
 func TestHeaderIsOmittedAndSmallIsTighter(t *testing.T) {
 	height := func(spec card.Spec) float32 {
 		var box ui.Box
-		view := func(c ui.C) { box = card.View(c, spec, func() { ui.Text(c, "body") }).FillWidth() }
+		view := func() { box = card.View(spec, func() { ui.Text("body") }).FillWidth() }
 		open(t, view)
 		return box.Rect().Height
 	}
@@ -84,7 +84,7 @@ func TestHeaderIsOmittedAndSmallIsTighter(t *testing.T) {
 // Flat leaves the shadow out.
 func TestFlatHasNoShadow(t *testing.T) {
 	shadows := func(flat bool) int {
-		view := func(c ui.C) { card.View(c, card.Spec{Flat: flat}, func() { ui.Text(c, "body") }).FillWidth() }
+		view := func() { card.View(card.Spec{Flat: flat}, func() { ui.Text("body") }).FillWidth() }
 		_, canvas := open(t, view)
 		return len(canvas.Shadows())
 	}
@@ -96,9 +96,8 @@ func TestFlatHasNoShadow(t *testing.T) {
 func TestWarmPaintAllocatesNothing(t *testing.T) {
 	extra := func() {}
 	spec := card.Spec{Title: "Preview", Description: "Keeps nodes.", Extra: extra, Footer: extra, HeaderBorder: true, FooterBorder: true}
-	var c0 ui.C
-	body := func() { ui.Text(c0, "body") }
-	view := func(c ui.C) { c0 = c; card.View(c, spec, body).FillWidth() }
+	body := func() { ui.Text("body") }
+	view := func() { card.View(spec, body).FillWidth() }
 	page, canvas := open(t, view)
 	if allocations := testing.AllocsPerRun(100, func() { draw(page, canvas, view) }); allocations != 0 {
 		t.Fatalf("warm paint allocated %v times, want 0", allocations)
@@ -107,9 +106,8 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 
 func BenchmarkViewPaint(b *testing.B) {
 	spec := card.Spec{Title: "Preview", Description: "Keeps nodes."}
-	var c0 ui.C
-	body := func() { ui.Text(c0, "body") }
-	view := func(c ui.C) { c0 = c; card.View(c, spec, body).FillWidth() }
+	body := func() { ui.Text("body") }
+	view := func() { card.View(spec, body).FillWidth() }
 	page, canvas := open(b, view)
 	b.ReportAllocs()
 	b.ResetTimer()

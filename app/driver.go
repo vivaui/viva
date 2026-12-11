@@ -5,6 +5,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -45,6 +46,9 @@ type Driver struct {
 	config   Config
 	canvas   *gfx.Canvas
 	painter  *painter
+	// wakeFn is what a redraw runs before it paints: the Delivery's drain and
+	// OnWake, and whether application code ran.
+	wakeFn func() bool
 
 	// origin is where Config.Origin put the content area; MoveWindow changes it
 	// as a window manager would.
@@ -122,21 +126,29 @@ type Driver struct {
 // NewDriver creates a driver for config, painting into canvas (a fresh canvas
 // when nil). Config.Invalidator is bound before the first paint, so a wake the
 // application makes while that paint runs is kept for the next Pump. The first
-// frame has been painted when it returns.
+// frame has been painted when it returns. The calling goroutine is the
+// window's thread until Close, which must be called on it: it is locked to its
+// thread meanwhile, as Run locks the thread of a window.
 func NewDriver(config Config, canvas *gfx.Canvas) (*Driver, error) {
 	normalized, err := config.normalize()
 	if err != nil {
 		return nil, err
 	}
-	normalized.attachPosts()
+	normalized.attachDelivery()
+	// A driver that is not made leaves no Delivery bound behind it.
 	if canvas == nil {
 		canvas = &gfx.Canvas{}
 	}
 	driver := &Driver{config: normalized, canvas: canvas, wakeSent: make(chan struct{}, 1),
-		origin: normalized.originPoint(), maximized: normalized.Maximized}
+		origin: normalized.originPoint(), maximized: normalized.Maximized, wakeFn: normalized.wakeFunc()}
 	driver.frame = gfx.Rect{X: driver.origin.X, Y: driver.origin.Y, Width: float32(normalized.Width), Height: float32(normalized.Height)}
 
 	liveDrivers.Acquire()
+	// The driver is the window, and the goroutine that opens it its thread, as
+	// Run's is: a tracked value is read and written there, and the check of
+	// that (ui.Host.ThreadID) compares kernel threads, which an unlocked
+	// goroutine moves between. Close unlocks it.
+	runtime.LockOSThread()
 	// The first paint runs the application's code: if it panics, give back what
 	// the driver holds before the panic goes on, so a failed test leaves no
 	// driver behind.
@@ -202,6 +214,7 @@ func (driver *Driver) Close() {
 		return
 	}
 	driver.closed = true
+	runtime.UnlockOSThread()
 	if driver.painter != nil && driver.painter.trace != nil {
 		driver.painter.trace.Closed()
 	}
@@ -252,8 +265,8 @@ func (driver *Driver) Pump() error {
 
 // redraw is the window's redraw handler: OnWake, then a repaint for reasons.
 func (driver *Driver) redraw(reasons frametrace.Reason) error {
-	if driver.config.OnWake != nil {
-		driver.config.OnWake()
+	if driver.wakeFn != nil && driver.wakeFn() {
+		reasons |= frametrace.Invalidate // application code ran before this paint
 	}
 	_, err := driver.painter.repaint(reasons)
 	return err

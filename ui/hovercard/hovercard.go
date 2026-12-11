@@ -8,13 +8,13 @@
 // hover timing in page-owned state, so the declaration can be a fresh value on
 // every paint:
 //
-//	anchor := ui.Button(c, "@viva-framework").Outline().Width(180)
-//	hovercard.View(c, "@viva-framework", &hovercard.Card{
+//	anchor := ui.Button("@viva-framework").Outline().Width(180)
+//	hovercard.View("@viva-framework", &hovercard.Card{
 //		Anchor:      anchor,
 //		Title:       "Viva Framework",
 //		Description: "Go-first, GPU-native desktop UI.",
 //		Body: func() {
-//			ui.Text(c, "Native, retained and allocation-aware").Muted()
+//			ui.Text("Native, retained and allocation-aware").Muted()
 //		},
 //	})
 //
@@ -139,7 +139,6 @@ type hoverState struct {
 	since        time.Duration
 	contentRect  gfx.Rect
 
-	c           ui.C
 	title       string
 	description string
 	body        func()
@@ -147,12 +146,11 @@ type hoverState struct {
 	paintCard   func(*ui.DrawContext)
 }
 
-// View declares the hover card at c and returns the anchor element. label names
-// the anchor for assistive technology; the card announces Title when it has
-// one. The anchor must be declared in the same paint and is left as declared
-// unless it has no identity, in which case View gives it one for hover
-// detection.
-func View(c ui.C, label string, card *Card) ui.Box {
+// View declares the hover card and returns the anchor element. label names the
+// anchor for assistive technology; the card announces Title when it has one.
+// The anchor must be declared in the same paint and is left as declared unless
+// it has no identity, in which case View gives it one for hover detection.
+func View(label string, card *Card) ui.Box {
 	if card == nil {
 		panic("hovercard: View needs a Card")
 	}
@@ -160,8 +158,8 @@ func View(c ui.C, label string, card *Card) ui.Box {
 	if !anchor.Valid() {
 		panic("hovercard: Card.Anchor must be declared before View")
 	}
-	canvas := c.Canvas()
-	state := ui.State[hoverState](c, "hovercard")
+	canvas := ui.Canvas()
+	state := ui.State[hoverState]("hovercard")
 	if state.children == nil {
 		// One declaimer for the life of this declaration: a warm paint reuses
 		// the same functions, as the other page views do.
@@ -170,9 +168,9 @@ func View(c ui.C, label string, card *Card) ui.Box {
 	}
 
 	anchorID := anchor.N().ID
-	contentID := ui.ID(c)
+	contentID := ui.ID()
 	if anchorID.IsZero() {
-		anchorID = ui.ID(c)
+		anchorID = ui.ID()
 		anchor = anchor.Hit(anchorID, label)
 	}
 
@@ -181,7 +179,7 @@ func View(c ui.C, label string, card *Card) ui.Box {
 		return anchor
 	}
 
-	page := c.GetPage()
+	page := ui.CurrentPage()
 	pointerIn, pointer := page.GetPointerIn(), page.GetPointer()
 	onAnchor := canvas.Hovered() == anchorID || pointerIn && hoveredWithin(canvas, anchorID, pointer)
 	open := state.isOpen(card)
@@ -191,7 +189,7 @@ func View(c ui.C, label string, card *Card) ui.Box {
 	if !state.isOpen(card) {
 		return anchor
 	}
-	state.declare(c, card, label, contentID, anchor)
+	state.declare(card, label, contentID, anchor)
 	return anchor
 }
 
@@ -273,9 +271,9 @@ func (card *Card) closeDelay() time.Duration {
 // declare opens the page popup the card lives in. The popup places its children
 // from the caller's anchor; the card's surface is painted in the popup's place
 // by the component.
-func (state *hoverState) declare(c ui.C, card *Card, label string, contentID gfx.ID, anchor ui.Box) {
-	frame := c.GetF()
-	metrics := c.Theme().Metrics
+func (state *hoverState) declare(card *Card, label string, contentID gfx.ID, anchor ui.Box) {
+	frame := ui.CurrentFrame()
+	metrics := ui.PageTheme().Metrics
 	popup := frame.Popup()
 	align := ui.Center
 	switch card.align {
@@ -299,13 +297,13 @@ func (state *hoverState) declare(c ui.C, card *Card, label string, contentID gfx
 		width = DefaultWidth
 	}
 	popup.Width(width).Pad(metrics.PadSurface).Gap(metrics.GapItem)
-	popup.Within(c.Bounds().Inset(gfx.All(surfaceMargin)))
+	popup.Within(ui.PageBounds().Inset(gfx.All(surfaceMargin)))
 	name := label
 	if card.Title != "" {
 		name = card.Title
 	}
 	popup.HitWith(contentID, name, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
-	state.c, state.title, state.description, state.body = c, card.Title, card.Description, card.Body
+	state.title, state.description, state.body = card.Title, card.Description, card.Body
 	popup.Draw(state.paintCard)
 	popup.Children(state.children)
 }
@@ -332,12 +330,11 @@ func (state *hoverState) paintSurface(d *ui.DrawContext) {
 // declareChildren declares the card's content as page children, in the popup
 // the view opened.
 func (state *hoverState) declareChildren() {
-	c := state.c
 	if state.title != "" {
-		ui.Text(c, state.title).Weight(gfx.WeightMedium).Color(c.Theme().PopoverForeground)
+		ui.Text(state.title).Weight(gfx.WeightMedium).Color(ui.PageTheme().PopoverForeground)
 	}
 	if state.description != "" {
-		ui.Wrap(c, state.description).Muted()
+		ui.Wrap(state.description).Muted()
 	}
 	if state.body != nil {
 		state.body()

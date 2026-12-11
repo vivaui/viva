@@ -1,22 +1,23 @@
 // Package ui is how a Viva page is written. A page is a function of the model that
 // declares, every paint, what is on screen; each element is a function of this
-// package taking the page's C first, and nothing is named by hand:
+// package, and nothing is named by hand:
 //
-//	func (m *model) page(c ui.C) {
-//		ui.Column(c).Fill().Pad(24).Gap(12).Children(func() {
-//			ui.Text(c, "Hello").FontSize(20).Bold()
-//			ui.Switch(c, &m.sync, "Sync over SSH")
-//			if ui.Button(c, "Save").Clicked() {
+//	func (m *model) page() {
+//		ui.Column().Fill().Pad(24).Gap(12).Children(func() {
+//			ui.Text("Hello").FontSize(20).Bold()
+//			ui.Switch(&m.sync, "Sync over SSH")
+//			if ui.Button("Save").Clicked() {
 //				m.save()
 //			}
 //		})
 //	}
 //
-//	ui.Run(app.Config{Title: "Settings", Width: 480, Height: 320}, ui.PageConfig{View: m.GetPage()})
+//	desktop.Run(app.Config{Title: "Settings", Width: 480, Height: 320}, ui.PageConfig{View: m.GetPage()})
 //
 // Controls write into the values they are given, a list's rows are keyed with
-// c.Key, a long list is a List, a part that rarely changes a Memo, and Popover and
-// Modal open while a *bool is true: see page.go, elements.go, list.go and memo.go.
+// Key, a list's rows are an Each, a long list is a List, a part that rarely
+// changes a Memo, and Popover and Modal open while a *bool is true: see
+// page.go, elements.go, each.go, list.go and memo.go.
 // Geometry, colors, the theme and identities come from package gfx, re-exported here
 // (Rect, Color, RGB, Theme, ID and the rest of vocab.go) so a page imports ui alone.
 //
@@ -28,7 +29,7 @@
 // repaints.
 //
 // The engine underneath is not part of the public model. A component is a
-// function of the page (func(c ui.C) ui.Box); a custom control uses Control
+// function of the page (func() ui.Box); a custom control uses Control
 // with Handlers, a custom layout uses CustomLayout, and a preview draws a Page
 // into a canvas region.
 //
@@ -105,7 +106,7 @@
 // paint no surface: what they declare is the role, the focus, the keyboard, the
 // pointer and the state assistive technology reads, and tests hold them to that.
 //
-// A control of the application's own is Control(c, label, handlers): a focusable
+// A control of the application's own is Control(label, handlers): a focusable
 // empty element painted with Draw, whose Handlers take its keys, pointer and
 // wheel, and whose regions declared with Canvas.Hit inside Draw reach the same
 // Handlers with the region as the event target (Handlers.Parts). A region can also
@@ -114,10 +115,10 @@
 // as parts of one Control with stable identities and one group gesture, instead of
 // a page element per card. See control.go, drag.go and draw.go.
 //
-// A form row is FormField(c, state, label): the title, and the one control its
+// A form row is FormField(state, label): the title, and the one control its
 // Children declare, in the control slot components.BeginField uses. The state is
 // kept in the model next to the value and reused every paint. An application
-// overlay is Overlay(c, OverlaySpec{Band, Bounds}): a floating page region
+// overlay is Overlay(OverlaySpec{Band, Bounds}): a floating page region
 // painted after the page on a band below Viva's menus and dialogs, with no
 // dismissal or focus trap. LayerPaneChrome is for chrome over the workspace and
 // LayerDrag for a drag ghost or drop indicator.
@@ -128,7 +129,7 @@
 // fails at once, because Hit paints nothing.
 //
 // A ScrollArea keeps its offset in the page under the identity it is given, so
-// the application holds no scroll state: ui.Scroll(c), ScrollAt for an offset,
+// the application holds no scroll state: ui.Scroll(), ScrollAt for an offset,
 // Page.Wheel for the wheel, and Box.ScrollState() to move it by program.
 //
 // Tables, tab strips, selects and dialogs are declared in the same way (Table,

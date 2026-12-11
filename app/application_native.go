@@ -23,6 +23,7 @@ func RunApplication(start func(*Application) error) error {
 	defer func() {
 		if owned != nil {
 			owned.closeNotifications()
+			owned.closeDelivery()
 		}
 	}()
 	if applicationRunner != nil {

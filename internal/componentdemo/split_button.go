@@ -23,7 +23,7 @@ var splitButtonComponent = Component{
     Variant: components.ButtonOutline, Open: open,
 }).Paint()
 primary, menu := result.Clicked()`,
-		PageSnippet: `d := ui.SplitButton(c, ui.SplitButtonSpec{
+		PageSnippet: `d := ui.SplitButton(ui.SplitButtonSpec{
     PrimaryID: m.saveID, MenuID: m.moreID,
     Label: "Save", MenuLabel: "More save actions",
     Open: m.menuOpen,
@@ -43,8 +43,8 @@ if m.saved > 0 {
 if m.menuOpen {
     status += " · Menu: open"
 }
-ui.Text(c, status).Muted()
-ui.Wrap(c, "The primary and menu targets have separate keyboard focus and accessible names.").Muted()`, PageSnippetZh: `d := ui.SplitButton(c, ui.SplitButtonSpec{
+ui.Text(status).Muted()
+ui.Wrap("The primary and menu targets have separate keyboard focus and accessible names.").Muted()`, PageSnippetZh: `d := ui.SplitButton(ui.SplitButtonSpec{
     PrimaryID: m.saveID, MenuID: m.moreID,
     Label: "保存", MenuLabel: "更多保存操作",
     Open: m.menuOpen,
@@ -64,15 +64,15 @@ if m.saved > 0 {
 if m.menuOpen {
     status += " · 菜单：展开"
 }
-ui.Text(c, status).Muted()
-ui.Wrap(c, "主操作与菜单热区各自支持键盘焦点和独立可访问名称。").Muted()`,
+ui.Text(status).Muted()
+ui.Wrap("主操作与菜单热区各自支持键盘焦点和独立可访问名称。").Muted()`,
 	}},
 }
 
 func (state *State) paintSplitButton(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	open := state.flags&1 != 0
-	state.drawPage(canvas, theme, size, 480, state.Text("Split Button · 主操作与菜单", "Split Button · Primary and menu"), func(c ui.C) {
-		d := ui.SplitButton(c, ui.SplitButtonSpec{
+	state.drawPage(canvas, theme, size, 480, state.Text("Split Button · 主操作与菜单", "Split Button · Primary and menu"), func() {
+		d := ui.SplitButton(ui.SplitButtonSpec{
 			PrimaryID: splitButtonPrimary, MenuID: splitButtonMenu,
 			Label:     state.Text("保存", "Save"),
 			MenuLabel: state.Text("更多保存操作", "More save actions"),
@@ -93,8 +93,8 @@ func (state *State) paintSplitButton(canvas *gfx.Canvas, theme gfx.Theme, size g
 		if open {
 			status += state.Text(" · 菜单：展开", " · Menu: open")
 		}
-		ui.Text(c, status).FontSize(theme.Metrics.FontSizeS).Muted()
-		ui.Wrap(c, state.Text(
+		ui.Text(status).FontSize(theme.Metrics.FontSizeS).Muted()
+		ui.Wrap(state.Text(
 			"主操作与菜单热区各自支持键盘焦点和独立可访问名称。",
 			"The primary and menu targets have separate keyboard focus and accessible names.",
 		)).FontSize(theme.Metrics.FontSizeS).Muted()

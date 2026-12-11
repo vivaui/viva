@@ -11,9 +11,9 @@ import (
 // A named Progress is a progress bar to assistive technology: a read-only range
 // from 0 to 100 at the fraction, never a keyboard stop.
 func TestNamedProgressIsAProgressBar(t *testing.T) {
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(10).Children(func() {
-			ui.Progress(c, 0.64).Label("Uploading")
+	d := openPage(t, func() {
+		ui.Column().Pad(10).Children(func() {
+			ui.Progress(0.64).Label("Uploading")
 		})
 	})
 	snapshot := d.driver.Snapshot()
@@ -61,10 +61,10 @@ func TestNamedProgressIsAProgressBar(t *testing.T) {
 // An indeterminate bar reports no number, and an unnamed bar declares no node:
 // a bare progress bar would otherwise take the pointer from the row holding it.
 func TestUnnamedAndIndeterminateProgress(t *testing.T) {
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(10).Children(func() {
-			ui.Progress(c, 0.3)
-			ui.Progress(c, 0).Label("Working").Indeterminate()
+	d := openPage(t, func() {
+		ui.Column().Pad(10).Children(func() {
+			ui.Progress(0.3)
+			ui.Progress(0).Label("Working").Indeterminate()
 		})
 	})
 	snapshot := d.driver.Snapshot()

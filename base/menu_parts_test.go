@@ -16,9 +16,9 @@ func TestAnUnpaintedMenuDrawsItsOwnPartsAndKeepsItsHits(t *testing.T) {
 	canvas := testCanvas()
 	open := true
 	var rows []MenuItemParts
-	page.Draw(canvas, gfx.Rect{Width: 400, Height: 300}, func(c C) {
-		anchor := Button(c, "Open")
-		Menu(c, anchor, &open, func(menu *MenuItems) {
+	page.Draw(canvas, gfx.Rect{Width: 400, Height: 300}, func() {
+		anchor := Button("Open")
+		Menu(anchor, &open, func(menu *MenuItems) {
 			menu.Unpainted().
 				DrawPanel(func(Surface *gfx.Canvas, bounds gfx.Rect, Palette gfx.Theme) {
 					Surface.Fill(bounds, panelColor)

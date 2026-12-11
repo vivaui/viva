@@ -19,13 +19,16 @@ func (s *ColorPickerState) SetHexText(value string) {
 // owns the choice. It is as wide and tall as its Size, 28 when it has none. Disabled
 // makes it dimmed and inert, as it does for the other controls.
 //
-//	if ui.ColorSwatch(c.Key(name), color, m.color == color, name).Clicked() { m.color = color }
-func ColorSwatch(c C, Color Color, selected bool, Label string) Box {
-	return colorSwatch(c, c.page.ControlID(pkRadio), Color, selected, Label)
+//	ui.Key(name)
+//	if ui.ColorSwatch(color, m.color == color, name).Clicked() { m.color = color }
+func ColorSwatch(Color Color, selected bool, Label string) Box {
+	c := current()
+
+	return colorSwatch(c.page.ControlID(pkRadio), Color, selected, Label)
 }
 
-func colorSwatch(c C, ID gfx.ID, Color Color, selected bool, Label string) Box {
-	b := Slot(c).Size(28, 28).Shrink(0)
+func colorSwatch(ID gfx.ID, Color Color, selected bool, Label string) Box {
+	b := Slot().Size(28, 28).Shrink(0)
 	n := b.N()
 	n.ID, n.Label = ID, Label
 	// The swatch paints from what the element carries rather than from a Draw
@@ -74,6 +77,7 @@ type ColorPickerState struct {
 	layer  uint16
 	target *Color
 	Bound  bool
+	route  *pickerRoute
 }
 
 // Open reports whether the picker's panel is open.
@@ -144,16 +148,17 @@ type ColorPickerLook struct {
 // any control the application names. A ColorSwatch, which keeps none, is named with
 // Hit instead.
 //
-//	ui.ColorPicker(c, &m.picker, &m.accent, "Accent")
-//	ui.ColorPicker(c, &m.picker, &m.accent, "Accent", ui.WithID(m.accentID))
+//	ui.ColorPicker(&m.picker, &m.accent, "Accent")
+//	ui.ColorPicker(&m.picker, &m.accent, "Accent", ui.WithID(m.accentID))
 //	if m.picker.Applied() { m.save() }
-func ColorPicker(c C, state *ColorPickerState, Color *Color, Label string, opts ...Option) Box {
-	return colorPicker(c, namedBy("ColorPicker", opts), state, Color, Label)
+func ColorPicker(state *ColorPickerState, Color *Color, Label string, opts ...Option) Box {
+	return colorPicker(namedBy("ColorPicker", opts), state, Color, Label)
 }
 
-func colorPicker(c C, ID gfx.ID, s *ColorPickerState, Color *Color, Label string) Box {
+func colorPicker(ID gfx.ID, s *ColorPickerState, Color *Color, Label string) Box {
+	c := current()
+
 	p := c.page
-	p.ForbidInMemo("ColorPicker")
 	if ID.IsZero() {
 		ID = p.ControlID(pkControl)
 	}
@@ -164,15 +169,21 @@ func colorPicker(c C, ID gfx.ID, s *ColorPickerState, Color *Color, Label string
 		s.handlers.Key, s.handlers.Pointer = s.key, s.pointer
 		s.Bound = true
 	}
+	p.keepPicker(s)
 	if s.open {
 		p.overlay = true
-		control := Control(c, Label, &s.handlers).Absolute().Left(0).Top(0).Size(0, 0)
+		// The panel is placed from the trigger's rectangle and kept in the
+		// page: a scope that moved is declared again, as one that holds a Scroll is.
+		if n := len(p.recording); n != 0 {
+			p.recording[n-1].childAbsolute = true
+		}
+		control := Control(Label, &s.handlers).Absolute().Left(0).Top(0).Size(0, 0)
 		control.HitWith(s.handlers.parts.At(8), Label, gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true, SkipFocus: true})
-		p.fields = append(p.fields, fieldEntry{ID: s.handlers.parts.At(3), field: &s.hex})
+		p.keepField(s.handlers.parts.At(3), &s.hex, -1, false)
 		s.hex.ID = s.handlers.parts.At(3)
 		s.syncHex()
 	}
-	b := Slot(c).Size(32, 32).Shrink(0)
+	b := Slot().Size(32, 32).Shrink(0)
 	n := b.N()
 	n.ID, n.Label = ID, Label
 	// Like the swatch, the picker paints from what the element carries: a Draw
@@ -246,7 +257,7 @@ func (f *Frame) PaintColorPicker(n *Node) {
 	f.pickerCtx.page, f.pickerCtx.f = f.page, f
 	d := &f.drawContext
 	*d = DrawContext{Canvas: f.Surface, Theme: &f.Palette, Rect: n.Rect, Label: n.Label}
-	extra.picker.paint(d, &f.pickerCtx, n.ID, extra.pickerLook)
+	extra.picker.paint(d, n.ID, extra.pickerLook)
 }
 
 func (s *ColorPickerState) ClosePanel() { s.open, s.restoreFocus = false, true }

@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/datepicker"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 // changes counts the paints that reported a change, as a page reads Changed.
@@ -19,15 +20,15 @@ var changes int
 func open(t *testing.T, d *datepicker.DatePicker, value *time.Time) *headless.Session {
 	t.Helper()
 	changes = 0
-	page := ui.NewPage(ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			d.View(c, "Due", value).Width(220)
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Pad(16).Children(func() {
+			d.View("Due", value).Width(220)
 			if d.Changed() {
 				changes++
 			}
 		})
 	}})
-	session, err := headless.Open(ui.Configure(page, app.Config{Title: "Date", Width: 420, Height: 460}), nil, headless.Options{Scale: 1})
+	session, err := headless.Open(desktop.Configure(page, app.Config{Title: "Date", Width: 420, Height: 460}), nil, headless.Options{Scale: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

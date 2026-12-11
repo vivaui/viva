@@ -6,7 +6,7 @@
 //
 //	m.mentions = mentions.New()
 //	// in the page:
-//	m.mentions.View(c, &m.message, "Message", "Write a message", mentions.Spec{Options: m.people})
+//	m.mentions.View(&m.message, "Message", "Write a message", mentions.Spec{Options: m.people})
 //	if option, ok := m.mentions.Chosen(); ok {
 //		m.notify(option) // the field already holds "@Ada "
 //	}
@@ -76,6 +76,9 @@ type Mentions struct {
 	key       func(gfx.KeyEvent) gfx.EventResult
 	id        gfx.ID
 	fieldID   gfx.ID
+	// listFn is the list's function, which the Popover keeps for a later
+	// paint: made once.
+	listFn func()
 }
 
 // New returns a closed list.
@@ -159,10 +162,10 @@ func containsFold(s, query string) bool {
 
 // refresh finds the word at the caret and the options that match it, and
 // reports whether the list is to be shown.
-func (m *Mentions) refresh(c ui.C, spec Spec) bool {
+func (m *Mentions) refresh(spec Spec) bool {
 	m.matches = m.matches[:0]
 	editor := m.field.GetEditor()
-	if editor == nil || c.Canvas().Focused() != m.id {
+	if editor == nil || ui.Canvas().Focused() != m.id {
 		m.wordStart = -1
 		return false
 	}
@@ -249,8 +252,7 @@ func (m *Mentions) insert(index int) {
 
 // View declares the field and, while a mention is being typed, the list under
 // it. The field is a ui.TextField on field; label and placeholder are its.
-// Declare the view on its own, not inside a Memo.
-func (m *Mentions) View(c ui.C, field *ui.Field, label, placeholder string, spec Spec) ui.Box {
+func (m *Mentions) View(field *ui.Field, label, placeholder string, spec Spec) ui.Box {
 	if m == nil {
 		panic("mentions: View needs its Mentions")
 	}
@@ -258,41 +260,44 @@ func (m *Mentions) View(c ui.C, field *ui.Field, label, placeholder string, spec
 	m.spec, m.field = spec, field
 	m.id = m.fieldID
 	if m.id.IsZero() {
-		m.id = ui.ID(c)
+		m.id = ui.ID()
 	}
-	m.open = m.refresh(c, spec)
-	box := ui.TextField(c, field, label, placeholder, ui.WithID(m.id)).OnKey(m.key)
+	m.open = m.refresh(spec)
+	box := ui.TextField(field, label, placeholder, ui.WithID(m.id)).OnKey(m.key)
 	if m.open {
-		ui.Popover(c, box, &m.open, ui.PopoverSpec{
+		if m.listFn == nil {
+			m.listFn = func() { m.list() }
+		}
+		ui.Popover(box, &m.open, ui.PopoverSpec{
 			Align: ui.Start, Padding: 4, Instant: true,
 			NoDismiss: true, KeepOpenOnAnchor: true,
-		}, func() { m.list(c) })
+		}, m.listFn)
 	}
 	return box
 }
 
 // list declares the rows of the options that match.
-func (m *Mentions) list(c ui.C) {
-	theme := c.Theme()
+func (m *Mentions) list() {
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
-	ui.Column(c).FillWidth().Children(func() {
+	ui.Column().FillWidth().Children(func() {
 		if len(m.matches) == 0 {
-			ui.Text(c, m.spec.Empty).Muted().FontSize(metrics.FontSizeS).Pad(metrics.GapItem)
+			ui.Text(m.spec.Empty).Muted().FontSize(metrics.FontSizeS).Pad(metrics.GapItem)
 			return
 		}
 		for row, index := range m.matches {
 			option := &m.spec.Options[index]
-			item := c.KeyInt(index)
-			box := ui.Row(item).FillWidth().Items(ui.Center).Gap(metrics.GapItem).Pad(metrics.GapItem).Radius(metrics.RadiusControl)
+			ui.KeyInt(index)
+			box := ui.Row().FillWidth().Items(ui.Center).Gap(metrics.GapItem).Pad(metrics.GapItem).Radius(metrics.RadiusControl)
 			if row == m.highlight {
 				box = box.Background(theme.Accent)
 			}
-			box = box.HitWith(ui.ID(item), option.Label, gfx.HitOptions{Role: gfx.RoleOption, SkipFocus: true})
+			box = box.HitWith(ui.ID(), option.Label, gfx.HitOptions{Role: gfx.RoleOption, SkipFocus: true})
 			box.Hover(ui.Look{}.Background(theme.Hover))
 			box.Children(func() {
-				ui.Text(item, option.Label).Shrink(0)
+				ui.Text(option.Label).Shrink(0)
 				if option.Detail != "" {
-					ui.Text(item, option.Detail).FontSize(metrics.FontSizeS).Muted().Ellipsis()
+					ui.Text(option.Detail).FontSize(metrics.FontSizeS).Muted().Ellipsis()
 				}
 			})
 			if box.Clicked() {

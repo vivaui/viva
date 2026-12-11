@@ -15,10 +15,10 @@ import (
 // reaches the area, sized by ScrollbarSize, and dragged like the component's.
 func TestScrollAreaBarsFollowThePointerAtTheirSize(t *testing.T) {
 	var area ui.Box
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Pad(20).Children(func() {
-			area = ui.Scroll(c).Size(300, 200).Scrollbars().Children(func() {
-				ui.Slot(c).Height(2000)
+	view := func() {
+		ui.Column().Fill().Pad(20).Children(func() {
+			area = ui.Scroll().Size(300, 200).Scrollbars().Children(func() {
+				ui.Slot().Height(2000)
 			})
 		})
 	}
@@ -68,10 +68,10 @@ func TestScrollAreaBarsFollowThePointerAtTheirSize(t *testing.T) {
 // scrolling it — lights its bars, which linger and then fade as a pointer's do.
 func TestScrollAreaBarsLingerAfterTheViewMoves(t *testing.T) {
 	var area ui.Box
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Pad(20).Children(func() {
-			area = ui.Scroll(c).Size(300, 200).Scrollbars().Children(func() {
-				ui.Slot(c).Height(2000)
+	view := func() {
+		ui.Column().Fill().Pad(20).Children(func() {
+			area = ui.Scroll().Size(300, 200).Scrollbars().Children(func() {
+				ui.Slot().Height(2000)
 			})
 		})
 	}
@@ -112,9 +112,9 @@ func TestTableHideHoverScrollbarsOmitsOnlyTheAnonymousVerticalThumb(t *testing.T
 			}
 			var state ui.TableState
 			var table ui.Box
-			view := func(c ui.C) {
-				ui.Column(c).Children(func() {
-					table = ui.Table(c, &state, ui.TableSpec{
+			view := func() {
+				ui.Column().Children(func() {
+					table = ui.Table(&state, ui.TableSpec{
 						Columns:             titledColumns([]components.TableColumn{{Width: 120}, {Width: 120}, {Width: 120}, {Width: 120}}, []string{"A", "B", "C", "D"}, nil),
 						Rows:                gfx.Item(1).Scope(),
 						Source:              &rows,
@@ -174,8 +174,8 @@ func TestTableHideHoverScrollbarsKeepsAnExplicitVerticalBarInteractive(t *testin
 		rows[i] = []string{"row", "state"}
 	}
 	var state ui.TableState
-	view := func(c ui.C) {
-		ui.Table(c, &state, ui.TableSpec{
+	view := func() {
+		ui.Table(&state, ui.TableSpec{
 			Columns: []components.TableColumn{{Width: 200}, {Width: 0}},
 			Rows:    gfx.Item(1).Scope(), Source: &rows,
 			Scrollbar: gfx.Item(900), ScrollbarLabel: "Table rows",
@@ -211,9 +211,9 @@ func TestTableScrollsItselfWithAHoverBarInItsGutter(t *testing.T) {
 	rowScope := gfx.Item(1).Scope()
 	var tableState ui.TableState
 	var table ui.Box
-	view := func(c ui.C) {
-		ui.Column(c).Fill().Pad(20).Children(func() {
-			table = ui.Table(c, &tableState, ui.TableSpec{
+	view := func() {
+		ui.Column().Fill().Pad(20).Children(func() {
+			table = ui.Table(&tableState, ui.TableSpec{
 				Rows:            rowScope,
 				Header:          gfx.Item(2).Scope(),
 				Columns:         titledColumns([]components.TableColumn{{Width: 200}, {Width: 0}}, []string{"Name", "State"}, nil),
@@ -296,10 +296,10 @@ func TestTableScrollsItselfWithAHoverBarInItsGutter(t *testing.T) {
 // the pointer over it.
 func TestAlwaysScrollbarsStayAtRest(t *testing.T) {
 	var area ui.Box
-	d := openPageWith(t, ui.PageConfig{View: func(c ui.C) {
-		ui.Column(c).Fill().Pad(20).Children(func() {
-			area = ui.Scroll(c).Size(300, 200).AlwaysScrollbars().ScrollbarSize(10).Children(func() {
-				ui.Slot(c).Height(2000)
+	d := openPageWith(t, ui.PageConfig{View: func() {
+		ui.Column().Fill().Pad(20).Children(func() {
+			area = ui.Scroll().Size(300, 200).AlwaysScrollbars().ScrollbarSize(10).Children(func() {
+				ui.Slot().Height(2000)
 			})
 		})
 	}, ScrollbarSize: 6}, app.Config{})
@@ -312,7 +312,15 @@ func TestAlwaysScrollbarsStayAtRest(t *testing.T) {
 	if bar.Bounds.X+bar.Bounds.Width < r.X+r.Width-10 || bar.Bounds.X > r.X+r.Width {
 		t.Fatalf("the bar at %v is not against the area's right edge %v", bar.Bounds, r)
 	}
+	// The pointer is over the area and leaves it, and the time a hover bar
+	// lingers for passes: the paint that follows is the one that shows whether
+	// the bar stays without the pointer.
+	d.driver.Move(r.X+r.Width/2, r.Y+r.Height/2)
 	d.driver.Move(2, 2)
+	if err := d.driver.Advance(2 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	d.repaint()
 	if !d.has("Vertical scrollbar") {
 		t.Fatal("the bar left when the pointer did")
 	}
@@ -333,10 +341,10 @@ func TestScrollAreaBarsInheritPageStylePerField(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var area ui.Box
-			d := openPageWith(t, ui.PageConfig{BarStyle: pageStyle, View: func(c ui.C) {
-				ui.Column(c).Fill().Pad(20).Children(func() {
-					area = ui.Scroll(c).Size(300, 200).AlwaysScrollbars().Bars(test.override).Children(func() {
-						ui.Slot(c).Height(2000)
+			d := openPageWith(t, ui.PageConfig{BarStyle: pageStyle, View: func() {
+				ui.Column().Fill().Pad(20).Children(func() {
+					area = ui.Scroll().Size(300, 200).AlwaysScrollbars().Bars(test.override).Children(func() {
+						ui.Slot().Height(2000)
 					})
 				})
 			}}, app.Config{})

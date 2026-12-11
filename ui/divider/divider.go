@@ -3,8 +3,8 @@
 // ui.Divider; this is for a rule that carries a label, as "or" between two ways to
 // sign in does:
 //
-//	divider.View(c, "or", divider.Spec{})
-//	divider.View(c, "Advanced", divider.Spec{Align: divider.Start})
+//	divider.View("or", divider.Spec{})
+//	divider.View("Advanced", divider.Spec{Align: divider.Start})
 //
 // The label is centered by default; Start and End put it near an end, with a short
 // run of line before it. The rule is horizontal and as wide as the container it is
@@ -39,23 +39,23 @@ type Spec struct {
 // run is the short length of line before a label at an end.
 const run = 24
 
-// View declares the rule with label at c. It is as wide as the container it is in and
-// as tall as the label. Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, spec Spec) ui.Box {
-	theme := c.Theme()
+// View declares the rule with label. It is as wide as the container it is in
+// and as tall as the label.
+func View(label string, spec Spec) ui.Box {
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
-	row := ui.Row(c).FillWidth().Items(ui.Center).Gap(metrics.GapItem)
+	row := ui.Row().FillWidth().Items(ui.Center).Gap(metrics.GapItem)
 	row.Children(func() {
 		if spec.Align == Start {
-			ui.Spacer(c).Width(run).Height(1).Grow(0).Shrink(0).Background(theme.Border)
+			ui.Spacer().Width(run).Height(1).Grow(0).Shrink(0).Background(theme.Border)
 		} else {
-			ui.Spacer(c).Height(1).Grow(1).Background(theme.Border)
+			ui.Spacer().Height(1).Grow(1).Background(theme.Border)
 		}
-		ui.Text(c, label).FontSize(metrics.FontSizeS).Muted().Shrink(0)
+		ui.Text(label).FontSize(metrics.FontSizeS).Muted().Shrink(0)
 		if spec.Align == End {
-			ui.Spacer(c).Width(run).Height(1).Grow(0).Shrink(0).Background(theme.Border)
+			ui.Spacer().Width(run).Height(1).Grow(0).Shrink(0).Background(theme.Border)
 		} else {
-			ui.Spacer(c).Height(1).Grow(1).Background(theme.Border)
+			ui.Spacer().Height(1).Grow(1).Background(theme.Border)
 		}
 	})
 	return row

@@ -17,8 +17,8 @@ func TestFieldPaintsMultipleSelections(t *testing.T) {
 	var field ui.Field
 	field.Bind(editor)
 	search := gfx.Item(9)
-	view := func(c ui.C) {
-		ui.TextField(c, &field, "Search", "", ui.WithID(search)).Width(200)
+	view := func() {
+		ui.TextField(&field, "Search", "", ui.WithID(search)).Width(200)
 	}
 	d := openPage(t, view)
 	bands := func() int {
@@ -53,8 +53,8 @@ func TestFieldMultiSelectionPaintAllocatesNothing(t *testing.T) {
 	var field ui.Field
 	field.Bind(editor)
 	search := gfx.Item(9)
-	d := openPage(t, func(c ui.C) {
-		ui.TextField(c, &field, "Search", "", ui.WithID(search)).Width(200)
+	d := openPage(t, func() {
+		ui.TextField(&field, "Search", "", ui.WithID(search)).Width(200)
 	})
 	d.repaint()
 	if allocations := testing.AllocsPerRun(100, d.repaint); allocations != 0 {

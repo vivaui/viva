@@ -20,26 +20,26 @@ func TestPageViewPaintsTheSameAsTheComponent(t *testing.T) {
 		SelectionStart: 2, SelectionEnd: 8, Caret: 8,
 	}
 	var direct, wrapped *gfx.Canvas
-	directPage := ui.NewPage(ui.PageConfig{Theme: testTheme(), View: func(c ui.C) {
-		ui.Slot(c).Fill().Draw(func(d *ui.DrawContext) {
+	directPage := ui.NewPage(ui.PageConfig{Theme: testTheme(), View: func() {
+		ui.Slot().Fill().Draw(func(d *ui.DrawContext) {
 			var view components.CodeEditor
 			view.Paint(d.Canvas, *d.Theme, d.Rect, snapshot)
 		})
 	}})
 	var page codeeditor.Editor
 	page.Snapshot = snapshot
-	wrappedPage := ui.NewPage(ui.PageConfig{Theme: testTheme(), View: func(c ui.C) {
-		codeeditor.View(c, "Source", &page).Fill()
+	wrappedPage := ui.NewPage(ui.PageConfig{Theme: testTheme(), View: func() {
+		codeeditor.View("Source", &page).Fill()
 	}})
 	direct, wrapped = new(gfx.Canvas), new(gfx.Canvas)
-	drawPage(directPage, direct, func(c ui.C) {
-		ui.Slot(c).Fill().Draw(func(d *ui.DrawContext) {
+	drawPage(directPage, direct, func() {
+		ui.Slot().Fill().Draw(func(d *ui.DrawContext) {
 			var view components.CodeEditor
 			view.Paint(d.Canvas, *d.Theme, d.Rect, snapshot)
 		})
 	})
-	drawPage(wrappedPage, wrapped, func(c ui.C) {
-		codeeditor.View(c, "Source", &page).Fill()
+	drawPage(wrappedPage, wrapped, func() {
+		codeeditor.View("Source", &page).Fill()
 	})
 	if got, want := describeCanvas(wrapped), describeCanvas(direct); got != want {
 		t.Fatalf("page view and component paint differently\n%s\nwant\n%s", got, want)

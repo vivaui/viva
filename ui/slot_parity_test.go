@@ -10,7 +10,7 @@ import (
 
 // paintHits is the hits one page view declares, for comparing a page control
 // with the component it replaces.
-func paintHits(theme gfx.Theme, viewport gfx.Rect, view func(ui.C)) []gfx.Hit {
+func paintHits(theme gfx.Theme, viewport gfx.Rect, view func()) []gfx.Hit {
 	canvas := benchCanvas()
 	page := ui.NewPage(ui.PageConfig{Theme: &theme, View: view})
 	canvas.Reset()
@@ -50,11 +50,11 @@ func TestSlotHostedCheckboxPaintsLikeTheComponent(t *testing.T) {
 	for _, checked := range []bool{false, true} {
 		state := checked
 		var slot ui.Box
-		pageView := func(c ui.C) {
-			ui.Column(c).Pad(16).Children(func() {
-				slot = ui.Slot(c).Size(22, 24).Shrink(0)
+		pageView := func() {
+			ui.Column().Pad(16).Children(func() {
+				slot = ui.Slot().Size(22, 24).Shrink(0)
 				slot.Children(func() {
-					ui.Checkbox(c, &state, "").Absolute().Left(0).Top(0).Size(side, side).Hit(gfx.Item(1), "label")
+					ui.Checkbox(&state, "").Absolute().Left(0).Top(0).Size(side, side).Hit(gfx.Item(1), "label")
 				})
 			})
 		}
@@ -74,11 +74,11 @@ func TestSlotHostedSwitchPaintsLikeTheComponent(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		state := on
 		var slot ui.Box
-		pageView := func(c ui.C) {
-			ui.Column(c).Pad(16).Children(func() {
-				slot = ui.Slot(c).Size(52, 32).Shrink(0)
+		pageView := func() {
+			ui.Column().Pad(16).Children(func() {
+				slot = ui.Slot().Size(52, 32).Shrink(0)
 				slot.Children(func() {
-					ui.Switch(c, &state, "").Absolute().Left(10).Top(7).Size(width, height).Hit(gfx.Item(1), "label")
+					ui.Switch(&state, "").Absolute().Left(10).Top(7).Size(width, height).Hit(gfx.Item(1), "label")
 				})
 			})
 		}
@@ -100,10 +100,10 @@ func TestSlotHostedFormFieldPaintsLikeTheComponent(t *testing.T) {
 	state.For, state.Error = gfx.Item(1), "Required"
 	state.Invalid = true
 	var field ui.Box
-	pageView := func(c ui.C) {
-		ui.Column(c).Pad(16).Children(func() {
-			field = ui.FormField(c, &state, "Email").Width(240).Height(90).Children(func() {
-				ui.Slot(c).Fill()
+	pageView := func() {
+		ui.Column().Pad(16).Children(func() {
+			field = ui.FormField(&state, "Email").Width(240).Height(90).Children(func() {
+				ui.Slot().Fill()
 			})
 		})
 	}

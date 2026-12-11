@@ -19,7 +19,7 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := breadcrumb.New()
-			view := func(c ui.C) { b.View(c, "Location", spec) }
+			view := func() { b.View("Location", spec) }
 			theme := gfx.LightTheme()
 			page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 			canvas := &gfx.Canvas{}
@@ -40,7 +40,7 @@ func TestWarmPaintAllocatesNothing(t *testing.T) {
 
 func BenchmarkViewPaint(b *testing.B) {
 	path := breadcrumb.New()
-	view := func(c ui.C) { path.View(c, "Location", breadcrumb.Spec{Items: places, Max: 4}) }
+	view := func() { path.View("Location", breadcrumb.Spec{Items: places, Max: 4}) }
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})
 	canvas := &gfx.Canvas{}

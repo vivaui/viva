@@ -46,11 +46,11 @@ const ToastLayer = TooltipLayer - 8
 //
 //	type model struct{ toaster ui.Toaster }
 //
-//	if ui.Button(c, "Save").Clicked() {
+//	if ui.Button("Save").Clicked() {
 //		m.save()
 //		m.toaster.Show("Saved", "", ui.ToastSuccess)
 //	}
-//	ui.Toasts(c, &m.toaster)
+//	ui.Toasts(&m.toaster)
 type Toaster struct {
 	// Position is where the stack sits; the bottom right when zero.
 	Position ToastPosition

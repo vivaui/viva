@@ -16,10 +16,10 @@ func TestPopoverHeaderAndFixedBody(t *testing.T) {
 	open := true
 	long := "A description long enough that it has to wrap onto a second line inside a narrow panel."
 	var body ui.Box
-	d := openPage(t, func(c ui.C) {
-		more := ui.Button(c, "More")
-		ui.Popover(c, more, &open, ui.PopoverSpec{Width: 200, Title: "Transfers", Description: long}, func() {
-			body = ui.Column(c).FillWidth().Height(120).Children(func() { ui.Text(c, "Body") })
+	d := openPage(t, func() {
+		more := ui.Button("More")
+		ui.Popover(more, &open, ui.PopoverSpec{Width: 200, Title: "Transfers", Description: long}, func() {
+			body = ui.Column().FillWidth().Height(120).Children(func() { ui.Text("Body") })
 		})
 	})
 	var title, first, last gfx.Text
@@ -58,10 +58,10 @@ func TestPopoverHeaderToBodyFollowsSurfacePadding(t *testing.T) {
 		theme.Metrics.PadSurface = Pad
 		open := true
 		var body ui.Box
-		d := openPageWith(t, ui.PageConfig{Theme: &theme, View: func(c ui.C) {
-			more := ui.Button(c, "More")
-			ui.Popover(c, more, &open, ui.PopoverSpec{Width: 300, Title: "Transfers", Description: "Active transfers"}, func() {
-				body = ui.Column(c).FillWidth().Height(40).Children(func() { ui.Text(c, "Body") })
+		d := openPageWith(t, ui.PageConfig{Theme: &theme, View: func() {
+			more := ui.Button("More")
+			ui.Popover(more, &open, ui.PopoverSpec{Width: 300, Title: "Transfers", Description: "Active transfers"}, func() {
+				body = ui.Column().FillWidth().Height(40).Children(func() { ui.Text("Body") })
 			})
 		}}, app.Config{})
 		var description gfx.Text
@@ -86,11 +86,11 @@ func TestPopoverAlignOffset(t *testing.T) {
 	x := func(shift float32) float32 {
 		open := true
 		var body ui.Box
-		d := openPage(t, func(c ui.C) {
-			ui.Column(c).Pad(20).Children(func() {
-				more := ui.Button(c, "More").Width(200)
-				ui.Popover(c, more, &open, ui.PopoverSpec{Side: components.PopoverBottom, Align: ui.Start, AlignOffset: shift, Width: 100}, func() {
-					body = ui.Column(c).FillWidth().Height(40)
+		d := openPage(t, func() {
+			ui.Column().Pad(20).Children(func() {
+				more := ui.Button("More").Width(200)
+				ui.Popover(more, &open, ui.PopoverSpec{Side: components.PopoverBottom, Align: ui.Start, AlignOffset: shift, Width: 100}, func() {
+					body = ui.Column().FillWidth().Height(40)
 				})
 			})
 		})
@@ -108,10 +108,10 @@ func TestPopoverAlignOffset(t *testing.T) {
 // popup recipe's corners rather than a popover's.
 func TestPopoverCanBeAHoverPreview(t *testing.T) {
 	open := true
-	d := openPage(t, func(c ui.C) {
-		anchor := ui.Button(c, "Anchor")
-		ui.Popover(c, anchor, &open, ui.PopoverSpec{Title: "Details", Width: 200, Radius: 10, NoDismiss: true}, func() {
-			ui.Text(c, "Body")
+	d := openPage(t, func() {
+		anchor := ui.Button("Anchor")
+		ui.Popover(anchor, &open, ui.PopoverSpec{Title: "Details", Width: 200, Radius: 10, NoDismiss: true}, func() {
+			ui.Text("Body")
 		})
 	})
 	for _, hit := range d.driver.Snapshot().Hits {
@@ -133,11 +133,11 @@ func TestPopoverMarginKeepsClearOfTheWindowEdge(t *testing.T) {
 	x := func(margin float32) float32 {
 		open := true
 		var body ui.Box
-		openPage(t, func(c ui.C) {
-			ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-				anchor := ui.Button(c, "Anchor").Width(100)
-				ui.Popover(c, anchor, &open, ui.PopoverSpec{Side: components.PopoverBottom, Align: ui.Start, Width: 200, Margin: margin}, func() {
-					body = ui.Column(c).FillWidth().Height(40)
+		openPage(t, func() {
+			ui.Row().FillWidth().Justify(ui.End).Children(func() {
+				anchor := ui.Button("Anchor").Width(100)
+				ui.Popover(anchor, &open, ui.PopoverSpec{Side: components.PopoverBottom, Align: ui.Start, Width: 200, Margin: margin}, func() {
+					body = ui.Column().FillWidth().Height(40)
 				})
 			})
 		})
@@ -154,10 +154,10 @@ func TestPopoverPaddingInsetsTheBody(t *testing.T) {
 	x := func(padding float32) float32 {
 		open := true
 		var body ui.Box
-		openPage(t, func(c ui.C) {
-			anchor := ui.Button(c, "Anchor")
-			ui.Popover(c, anchor, &open, ui.PopoverSpec{Width: 200, Padding: padding}, func() {
-				body = ui.Column(c).FillWidth().Height(40)
+		openPage(t, func() {
+			anchor := ui.Button("Anchor")
+			ui.Popover(anchor, &open, ui.PopoverSpec{Width: 200, Padding: padding}, func() {
+				body = ui.Column().FillWidth().Height(40)
 			})
 		})
 		return body.Rect().X
@@ -173,10 +173,10 @@ func TestPopoverInstantKeepsTheLayout(t *testing.T) {
 	rect := func(instant bool) gfx.Rect {
 		open := true
 		var body ui.Box
-		openPage(t, func(c ui.C) {
-			anchor := ui.Button(c, "Anchor")
-			ui.Popover(c, anchor, &open, ui.PopoverSpec{Width: 200, Instant: instant}, func() {
-				body = ui.Column(c).FillWidth().Height(40)
+		openPage(t, func() {
+			anchor := ui.Button("Anchor")
+			ui.Popover(anchor, &open, ui.PopoverSpec{Width: 200, Instant: instant}, func() {
+				body = ui.Column().FillWidth().Height(40)
 			})
 		})
 		return body.Rect()
@@ -193,10 +193,10 @@ func TestPopoverInstantKeepsTheLayout(t *testing.T) {
 func TestPopoverBodySelectOpensAbovePanel(t *testing.T) {
 	open := true
 	size := "S"
-	d := openPage(t, func(c ui.C) {
-		more := ui.Button(c, "More")
-		ui.Popover(c, more, &open, ui.PopoverSpec{Width: 240, Title: "Panel"}, func() {
-			ui.Select(c, &size, []string{"S", "M", "L"}, nil).Placeholder("Size")
+	d := openPage(t, func() {
+		more := ui.Button("More")
+		ui.Popover(more, &open, ui.PopoverSpec{Width: 240, Title: "Panel"}, func() {
+			ui.Select(&size, []string{"S", "M", "L"}, nil).Placeholder("Size")
 		})
 	})
 	d.click("Size")

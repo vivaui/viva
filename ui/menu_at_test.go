@@ -11,9 +11,9 @@ import (
 func TestMenuAtOpensAgainstARectangle(t *testing.T) {
 	open, renamed := true, false
 	anchor := ui.Rect{X: 40, Y: 40, Width: 80, Height: 24}
-	d := openPage(t, func(c ui.C) {
-		ui.Text(c, "surface")
-		ui.MenuAt(c, &open, anchor, func(menu *ui.MenuItems) {
+	d := openPage(t, func() {
+		ui.Text("surface")
+		ui.MenuAt(&open, anchor, func(menu *ui.MenuItems) {
 			if menu.Item("Rename").Clicked() {
 				renamed = true
 			}
@@ -40,11 +40,11 @@ func TestMenuAtOpensAgainstARectangle(t *testing.T) {
 // where the default (Start) would run it off the anchor's right edge.
 func TestMenuAlignEndHangsOffTheAnchorRight(t *testing.T) {
 	anchor := ui.Rect{X: 200, Y: 40, Width: 40, Height: 24}
-	view := func(align func(*ui.MenuItems)) func(ui.C) {
+	view := func(align func(*ui.MenuItems)) func() {
 		open := true
-		return func(c ui.C) {
-			ui.Text(c, "surface")
-			ui.MenuAt(c, &open, anchor, func(menu *ui.MenuItems) {
+		return func() {
+			ui.Text("surface")
+			ui.MenuAt(&open, anchor, func(menu *ui.MenuItems) {
 				align(menu)
 				menu.Item("Rename")
 				menu.Item("Delete")

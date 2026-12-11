@@ -3,7 +3,7 @@
 // ones to come after it. A page keeps the current step in its model and
 // declares the stages with a Spec:
 //
-//	steps.View(c, "Checkout", &m.step, steps.Spec{Steps: m.stages, Clickable: true})
+//	steps.View("Checkout", &m.step, steps.Spec{Steps: m.stages, Clickable: true})
 //	// m.stages is a []steps.Step kept in the model, so a warm paint allocates
 //	// nothing: {Title: "Account", Description: "Create a login"}, ...
 //
@@ -130,57 +130,54 @@ func number(i int) string {
 	return strconv.Itoa(i + 1)
 }
 
-// View declares the step bar at c. label names it for assistive technology;
-// current is the index of the current step, and a click on a Clickable bar sets
-// it. The bar is as tall as its steps and, horizontally, as wide as the room it
-// is given: give it FillWidth. Declare the view on its own, not inside a Memo.
-func View(c ui.C, label string, current *int, spec Spec) ui.Box {
-	if c == nil {
-		panic("steps: View needs a page")
-	}
+// View declares the step bar. label names it for assistive technology; current
+// is the index of the current step, and a click on a Clickable bar sets it.
+// The bar is as tall as its steps and, horizontally, as wide as the room it is
+// given: give it FillWidth.
+func View(label string, current *int, spec Spec) ui.Box {
 	if current == nil {
 		panic("steps: View needs the current step")
 	}
 	var root ui.Box
 	if spec.Direction == Vertical {
-		root = ui.Column(c)
+		root = ui.Column()
 	} else {
-		root = ui.Row(c).Items(ui.Start)
+		root = ui.Row().Items(ui.Start)
 	}
 	if spec.Clickable {
 		// The steps are the control's hits, and a hit over them would overlap theirs.
 		root = root.Label(label)
 	} else {
-		root = root.HitWith(ui.ID(c), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
+		root = root.HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	}
-	look := newLook(c, spec)
+	look := newLook(spec)
 	last := len(spec.Steps) - 1
 	root.Children(func() {
 		for i := range spec.Steps {
 			status := statusOf(i, *current, spec.Status)
 			var step ui.Box
 			if spec.Direction == Vertical {
-				step = ui.Row(c).Items(ui.Stretch).Gap(look.gap)
+				step = ui.Row().Items(ui.Stretch).Gap(look.gap)
 			} else {
-				step = ui.Row(c).Items(ui.Start).Gap(look.gap).Shrink(0)
+				step = ui.Row().Items(ui.Start).Gap(look.gap).Shrink(0)
 			}
 			if spec.Clickable {
-				step.HitWith(ui.ID(c), spec.Steps[i].Title, gfx.HitOptions{Role: gfx.RoleButton})
+				step.HitWith(ui.ID(), spec.Steps[i].Title, gfx.HitOptions{Role: gfx.RoleButton})
 			}
 			step.Children(func() {
 				if spec.Direction == Vertical {
-					look.rail(c, spec.Steps[i], i, status, i < last, i < *current)
-					look.text(c, spec.Steps[i], status, i < last)
+					look.rail(spec.Steps[i], i, status, i < last, i < *current)
+					look.text(spec.Steps[i], status, i < last)
 				} else {
-					look.marker(c, spec.Steps[i], i, status)
-					look.text(c, spec.Steps[i], status, false)
+					look.marker(spec.Steps[i], i, status)
+					look.text(spec.Steps[i], status, false)
 				}
 			})
 			if spec.Clickable && step.Clicked() {
 				*current = i
 			}
 			if spec.Direction != Vertical && i < last {
-				look.line(c, i < *current)
+				look.line(i < *current)
 			}
 		}
 	})
@@ -210,8 +207,8 @@ type look struct {
 	vertical   bool
 }
 
-func newLook(c ui.C, spec Spec) look {
-	theme := c.Theme()
+func newLook(spec Spec) look {
+	theme := ui.PageTheme()
 	metrics := theme.Metrics
 	l := look{
 		theme: theme, markerSize: 24, dot: 8, gap: metrics.GapItem,
@@ -238,28 +235,28 @@ func (l look) tone(status Status) (fill, ink gfx.Color) {
 }
 
 // marker declares the circle or the dot of a step.
-func (l look) marker(c ui.C, step Step, i int, status Status) ui.Box {
+func (l look) marker(step Step, i int, status Status) ui.Box {
 	fill, ink := l.tone(status)
 	if !l.numbered {
 		// A dot is centered on the first line of the title, where a number sits.
-		slot := ui.Row(c).Size(l.dot, l.markerSize).Shrink(0).Justify(ui.Center).Items(ui.Center)
+		slot := ui.Row().Size(l.dot, l.markerSize).Shrink(0).Justify(ui.Center).Items(ui.Center)
 		slot.Children(func() {
-			ui.Spacer(c).Size(l.dot, l.dot).Shrink(0).Radius(l.dot / 2).Background(dotFill(l.theme, status))
+			ui.Spacer().Size(l.dot, l.dot).Shrink(0).Radius(l.dot / 2).Background(dotFill(l.theme, status))
 		})
 		return slot
 	}
-	circle := ui.Row(c).Size(l.markerSize, l.markerSize).Shrink(0).Radius(l.markerSize / 2).Background(fill).Center()
+	circle := ui.Row().Size(l.markerSize, l.markerSize).Shrink(0).Radius(l.markerSize / 2).Background(fill).Center()
 	circle.Children(func() {
 		glyph := l.markerSize * 0.55
 		switch {
 		case status == Finish:
-			ui.Icon(c, checkIcon).Size(glyph, glyph).Color(ink)
+			ui.Icon(checkIcon).Size(glyph, glyph).Color(ink)
 		case status == Error:
-			ui.Icon(c, crossIcon).Size(glyph, glyph).Color(ink)
+			ui.Icon(crossIcon).Size(glyph, glyph).Color(ink)
 		case step.Icon.ViewBox > 0:
-			ui.Icon(c, step.Icon).Size(glyph, glyph).Color(ink)
+			ui.Icon(step.Icon).Size(glyph, glyph).Color(ink)
 		default:
-			ui.Text(c, number(i)).FontSize(l.detail).Weight(gfx.WeightMedium).Color(ink)
+			ui.Text(number(i)).FontSize(l.detail).Weight(gfx.WeightMedium).Color(ink)
 		}
 	})
 	return circle
@@ -277,13 +274,13 @@ func dotFill(theme *gfx.Theme, status Status) gfx.Color {
 }
 
 // text declares the title and the description of a step.
-func (l look) text(c ui.C, step Step, status Status, padded bool) {
-	column := ui.Column(c).Gap(2)
+func (l look) text(step Step, status Status, padded bool) {
+	column := ui.Column().Gap(2)
 	if padded {
 		column = column.PadBottom(l.gap * 2)
 	}
 	column.Children(func() {
-		title := ui.Text(c, step.Title).FontSize(l.title).LineHeight(l.markerSize)
+		title := ui.Text(step.Title).FontSize(l.title).LineHeight(l.markerSize)
 		switch status {
 		case Wait:
 			title.Muted()
@@ -293,37 +290,37 @@ func (l look) text(c ui.C, step Step, status Status, padded bool) {
 			title.Weight(gfx.WeightMedium)
 		}
 		if step.Description != "" {
-			ui.Text(c, step.Description).FontSize(l.detail).Muted()
+			ui.Text(step.Description).FontSize(l.detail).Muted()
 		}
 	})
 }
 
 // line declares the line that joins two steps of a horizontal bar; done is
 // whether the step it leaves is behind the current one.
-func (l look) line(c ui.C, done bool) {
+func (l look) line(done bool) {
 	color := l.theme.Border
 	if done {
 		color = l.theme.Primary
 	}
-	holder := ui.Row(c).Grow(1).Height(l.markerSize).MinWidth(16).Items(ui.Center)
+	holder := ui.Row().Grow(1).Height(l.markerSize).MinWidth(16).Items(ui.Center)
 	holder.MarginSides(0, l.gap, 0, l.gap)
 	holder.Children(func() {
-		ui.Spacer(c).FillWidth().Height(1).Background(color)
+		ui.Spacer().FillWidth().Height(1).Background(color)
 	})
 }
 
 // rail declares the marker of a step of a vertical bar and the line that runs
 // down from it to the next step.
-func (l look) rail(c ui.C, step Step, i int, status Status, joined, done bool) {
-	rail := ui.Column(c).Items(ui.Center).Shrink(0).Width(l.markerSize)
+func (l look) rail(step Step, i int, status Status, joined, done bool) {
+	rail := ui.Column().Items(ui.Center).Shrink(0).Width(l.markerSize)
 	rail.Children(func() {
-		l.marker(c, step, i, status)
+		l.marker(step, i, status)
 		if joined {
 			color := l.theme.Border
 			if done {
 				color = l.theme.Primary
 			}
-			ui.Spacer(c).Width(1).Grow(1).MinHeight(8).Margin(4).Background(color)
+			ui.Spacer().Width(1).Grow(1).MinHeight(8).Margin(4).Background(color)
 		}
 	})
 }

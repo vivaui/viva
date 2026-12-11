@@ -8,8 +8,7 @@ import (
 // row declares row i: the row element, painted by components.Tree, holding what
 // the caller declares after the chevron.
 func treeStateRow(s *TreeState, i int, rowBox Box) {
-	c := s.GetC()
-	f := c.GetF()
+	f := base.CurrentFrame()
 	node := s.Node(i)
 	key := s.GetKey()(i)
 	depth := node.Depth
@@ -45,13 +44,13 @@ func treeStateRow(s *TreeState, i int, rowBox Box) {
 		left += slot
 	}
 	rowBox.Children(func() {
-		b := Row(c).Height(s.HeightOf(node, theme)).Shrink(0).PadRight(8).PadLeft(left).Gap(theme.Metrics.GapItem).Items(Center).Draw(s.GetPaint())
+		b := Row().Height(s.HeightOf(node, theme)).Shrink(0).PadRight(8).PadLeft(left).Gap(theme.Metrics.GapItem).Items(Center).Draw(s.GetPaint())
 		s.SetDeclaredRows(append(s.GetDeclared(), base.NewTreeRow(i, key, b.GetI(), b.GetGen(), item)))
 		b.Children(func() {
 			if s.Content != nil {
 				s.Content(i)
 			} else {
-				Text(c, item.Label)
+				Text(item.Label)
 			}
 		})
 	})

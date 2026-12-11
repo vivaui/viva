@@ -104,6 +104,29 @@ func TestHitRegionsRespectNestedClipping(t *testing.T) {
 	}
 }
 
+// A control a scroll area scrolled out of view stays a stop of the keyboard,
+// with no area the pointer reaches; one cut off by any other clip, and one the
+// arrow keys reach instead of Tab, has no hit.
+func TestAControlScrolledAwayStaysAKeyboardStop(t *testing.T) {
+	var canvas Canvas
+	view := Rect{X: 0, Y: 0, Width: 100, Height: 100}
+	below := Rect{X: 10, Y: 300, Width: 50, Height: 20}
+	canvas.ClipScroll(view, 0)
+	canvas.HitWithLabel(Item(1), below, "Scrolled away")
+	canvas.HitWithOptions(Item(2), below, "Option", HitOptions{Role: RoleOption, SkipTab: true})
+	canvas.Clip(Rect{X: 0, Y: 0, Width: 5, Height: 100})
+	canvas.HitWithLabel(Item(3), Rect{X: 20, Y: 10, Width: 20, Height: 20}, "Cut off")
+	canvas.Unclip()
+	canvas.Unclip()
+	canvas.Clip(view)
+	canvas.HitWithLabel(Item(4), below, "Cut off below")
+	canvas.Unclip()
+	hits := canvas.Hits()
+	if len(hits) != 1 || hits[0].ID != Item(1) || !hits[0].Offscreen || hits[0].Bounds.Width != 0 || hits[0].Bounds.Height != 0 {
+		t.Fatalf("hits = %+v, want only the scrolled-away control as an offscreen stop", hits)
+	}
+}
+
 func TestOverlayClipEscapesScrollButRestoresItsOwner(t *testing.T) {
 	var canvas Canvas
 	page := Rect{Width: 400, Height: 300}

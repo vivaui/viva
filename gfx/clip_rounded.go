@@ -16,6 +16,23 @@ func (canvas *Canvas) ClipRounded(bounds Rect, radius float32) {
 	canvas.clips = append(canvas.clips, Clip{Bounds: bounds, Radius: max(radius, 0)})
 }
 
+// ClipScroll is ClipRounded for the view of a scroll area. A focusable control
+// declared outside it is scrolled away rather than cut off: its hit stays as a
+// stop of the keyboard with no area the pointer reaches (Hit.Offscreen), so Tab
+// moves to it and the area brings it into view.
+func (canvas *Canvas) ClipScroll(bounds Rect, radius float32) {
+	canvas.clips = append(canvas.clips, Clip{Bounds: bounds, Radius: max(radius, 0), Scrolls: true})
+}
+
+// ClipRadius is the corner radius of the innermost open clip that has rounded
+// corners, or 0 when none is open.
+func (canvas *Canvas) ClipRadius() float32 {
+	if clip, ok := canvas.roundedClip(); ok {
+		return clip.Radius
+	}
+	return 0
+}
+
 // roundedClip is the innermost open clip that has rounded corners, if any.
 func (canvas *Canvas) roundedClip() (Clip, bool) {
 	base := 0

@@ -5,6 +5,48 @@ import (
 	"testing"
 )
 
+func TestSpanWithOnlyAmbientStateChangesIsEmpty(t *testing.T) {
+	var canvas Canvas
+	canvas.Reset()
+	start := canvas.Mark()
+	canvas.Clip(Rect{Width: 100, Height: 100})
+	canvas.PushLayer(2)
+	canvas.PushFocusScope(Item(1))
+	if !canvas.SpanSince(start).Empty() {
+		t.Fatal("changing clip, layer or focus without recording anything made a nonempty span")
+	}
+	canvas.PopFocusScope()
+	canvas.PopLayer()
+	canvas.Unclip()
+}
+
+func TestCanReplayAtChecksClippingWithoutPainting(t *testing.T) {
+	var canvas Canvas
+	canvas.KeepPrevious(true)
+	var span Span
+	paintPage(&canvas, 0, func(c *Canvas) {
+		c.Clip(Rect{Width: 100, Height: 100})
+		from := c.Mark()
+		c.Fill(Rect{X: 20, Y: 20, Width: 10, Height: 10}, RGB(10, 20, 30))
+		span = c.SpanSince(from)
+		c.Unclip()
+	})
+	paintPage(&canvas, 0, func(c *Canvas) {
+		c.Clip(Rect{Width: 100, Height: 100})
+		before := c.Mark()
+		if !c.CanReplayAt(span, 10, 0) || c.CanReplayAt(span, 100, 0) {
+			t.Fatal("the replay precondition ignored the moved extent under its clip")
+		}
+		if c.Mark() != before {
+			t.Fatal("checking replay eligibility changed the paint")
+		}
+		if _, ok := c.ReplayAt(span, 100, 0); ok || c.Mark() != before {
+			t.Fatal("the rejected replay disagreed with its precondition")
+		}
+		c.Unclip()
+	})
+}
+
 // paintPart paints a part with every kind of primitive whose indexes refer across
 // lists: a fill, a shadow, a triangle path, text with runs, an image, a hit and a
 // native view.
@@ -174,6 +216,138 @@ func TestReplayOnlyFromThePreviousPaint(t *testing.T) {
 			t.Fatal("a canvas that keeps nothing replayed")
 		}
 	})
+}
+
+func TestRebaseSpanKeepsANestedReplayAcrossParentCopies(t *testing.T) {
+	var canvas Canvas
+	canvas.KeepPrevious(true)
+	var parent, child Span
+	paintPage(&canvas, 1, func(c *Canvas) {
+		start := c.Mark()
+		paintPart(c, 10)
+		nested := c.Mark()
+		paintPartNamed(c, 50, 42)
+		child = c.SpanSince(nested)
+		paintPart(c, 90)
+		parent = c.SpanSince(start)
+	})
+	origin := parent
+	for before := 2; before < 5; before++ {
+		paintPage(&canvas, before, func(c *Canvas) {
+			previous := parent
+			var ok bool
+			parent, ok = c.ReplayAt(previous, 0, 5)
+			if !ok {
+				t.Fatal("the parent could not be replayed")
+			}
+		})
+	}
+	paintPage(&canvas, 0, func(c *Canvas) {
+		var ok bool
+		if child, ok = c.RebaseSpan(child, origin, parent); !ok {
+			t.Fatal("the child could not resolve its span after several parent copies")
+		}
+		if _, ok := c.Replay(child); !ok {
+			t.Fatal("the nested cache could not replay without its parent")
+		}
+	})
+	var direct Canvas
+	paintPage(&direct, 0, func(c *Canvas) { paintPartNamed(c, 65, 42) })
+	if got, want := listsOf(&canvas), listsOf(&direct); !reflect.DeepEqual(got, want) {
+		t.Fatalf("a rebased child differs from a direct paint:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+func TestRebaseSpanRejectsAChildOutsideTheCopiedParent(t *testing.T) {
+	var canvas Canvas
+	canvas.KeepPrevious(true)
+	var parent, outside Span
+	paintPage(&canvas, 0, func(c *Canvas) {
+		start := c.Mark()
+		paintPart(c, 10)
+		parent = c.SpanSince(start)
+		start = c.Mark()
+		paintPart(c, 50)
+		outside = c.SpanSince(start)
+	})
+	paintPage(&canvas, 0, func(c *Canvas) {
+		replayed, ok := c.Replay(parent)
+		if !ok {
+			t.Fatal("the parent could not be replayed")
+		}
+		if _, ok := c.RebaseSpan(outside, parent, replayed); ok {
+			t.Fatal("a span outside the copied parent was rebased")
+		}
+		if _, ok := c.RebaseSpan(parent, parent, Span{}); ok {
+			t.Fatal("a span was rebased into an unrecorded copy")
+		}
+	})
+}
+
+func TestReplayPreservesOrderGapsAndTies(t *testing.T) {
+	for _, prefix := range []bool{false, true} {
+		var canvas Canvas
+		canvas.KeepPrevious(true)
+		canvas.Reset()
+		canvas.BeginFrame()
+		start := canvas.Mark()
+		canvas.Fill(Rect{Width: 10, Height: 10}, RGB(10, 20, 30))
+		canvas.order += 7
+		canvas.Fill(Rect{X: 20, Width: 10, Height: 10}, RGB(30, 20, 10))
+		canvas.FillLinearGradient(Rect{Y: 20, Width: 20, Height: 20}, LinearGradient{
+			Start: Point{Y: 20}, End: Point{X: 20, Y: 20}, From: RGB(0, 0, 0), To: RGB(255, 255, 255),
+		})
+		span := canvas.SpanSince(start)
+		a, b := canvas.Rectangles()[0].Order, canvas.Rectangles()[1].Order
+		triangleOrders := make([]uint32, len(canvas.Triangles()))
+		for i, triangle := range canvas.Triangles() {
+			triangleOrders[i] = triangle.Order
+		}
+		canvas.EndFrame()
+
+		canvas.Reset()
+		canvas.BeginFrame()
+		rectStart := 0
+		if prefix {
+			canvas.Fill(Rect{X: 100, Width: 10, Height: 10}, RGB(1, 2, 3))
+			rectStart = 1
+		}
+		before := canvas.Mark()
+		replayed, ok := canvas.Replay(span)
+		if !ok {
+			t.Fatal("the recorded span did not replay")
+		}
+		rectangles := canvas.Rectangles()
+		offset := before.order - start.order
+		if rectangles[rectStart].Order != a+offset || rectangles[rectStart+1].Order != b+offset {
+			t.Fatal("replay changed the span's relative order or removed an order gap")
+		}
+		for i, triangle := range canvas.Triangles() {
+			if triangle.Order != triangleOrders[i]+offset {
+				t.Fatal("replay changed the original ordering of tied primitives")
+			}
+		}
+		if replayed.to.order-replayed.from.order != span.to.order-span.from.order {
+			t.Fatal("a copied span lost its order range")
+		}
+		canvas.Fill(Rect{X: 200, Width: 10, Height: 10}, RGB(3, 2, 1))
+		if canvas.Rectangles()[len(canvas.Rectangles())-1].Order <= replayed.to.order {
+			t.Fatal("painting after a replay did not advance past its order range")
+		}
+		canvas.EndFrame()
+	}
+}
+
+func TestSpanEmptyIgnoresAnUnusedOrderRange(t *testing.T) {
+	var canvas Canvas
+	canvas.Reset()
+	canvas.BeginFrame()
+	start := canvas.Mark()
+	canvas.order += 7
+	if !canvas.SpanSince(start).Empty() {
+		t.Fatal("an order range with no painted contents made an empty span nonempty")
+	}
+	canvas.EndFrame()
 }
 
 func TestReplayIsFreeOfAllocationsOnceWarm(t *testing.T) {

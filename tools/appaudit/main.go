@@ -7,7 +7,7 @@
 //     something did (a file or network notification, a channel, Post), or ask
 //     for one timer when work becomes due.
 //   - paint-io: a file-system call in a function that is handed a canvas, a
-//     page (ui.C) or a draw context. Paint and declaration run on the window
+//     page function or a draw context. Paint and declaration run on the window
 //     thread every frame; a slow or locked disk stalls the window.
 //   - frame-loop: canvas.RequestFrameIn with a duration of a frame or less,
 //     outside any condition. It asks for frames forever.
@@ -142,7 +142,7 @@ func auditFile(fset *token.FileSet, path string) ([]finding, error) {
 		}
 		findings = append(findings, finding{position: position, check: check, message: message})
 	}
-	timePkg, osPkg := importName(file, "time"), importName(file, "os")
+	timePkg, osPkg, uiPkg := importName(file, "time"), importName(file, "os"), importName(file, "github.com/vivaui/viva/ui")
 
 	// stack is the path from the file to the node being visited, which says
 	// what function a call is in and whether a condition guards it.
@@ -161,7 +161,7 @@ func auditFile(fset *token.FileSet, path string) ([]finding, error) {
 			switch {
 			case pkg == timePkg && (name == "NewTicker" || name == "Tick"):
 				report(call, "ticker", "time."+name+" wakes the process on a schedule; wait for an event, or ask for one timer when work is due")
-			case pkg == osPkg && fileCalls[name] && paintsFrame(stack):
+			case pkg == osPkg && fileCalls[name] && paintsFrame(stack, uiPkg):
 				report(call, "paint-io", "os."+name+" in a function that paints or declares the page runs on the window thread every frame")
 			}
 		}
@@ -226,26 +226,54 @@ func qualified(expr ast.Expr) (pkg, name string, ok bool) {
 }
 
 // paintsFrame reports whether the innermost function on the stack is handed a
-// canvas, a page or a draw context.
-func paintsFrame(stack []ast.Node) bool {
+// canvas or a draw context, or declares the page's elements: a page function
+// takes no argument of its own, so it is known by the elements it declares.
+func paintsFrame(stack []ast.Node, uiPkg string) bool {
 	for index := len(stack) - 1; index >= 0; index-- {
-		var params *ast.FieldList
 		switch fn := stack[index].(type) {
 		case *ast.FuncDecl:
-			params = fn.Type.Params
-		case *ast.FuncLit:
-			params = fn.Type.Params
-		default:
-			continue
-		}
-		for _, field := range params.List {
-			if frameType(field.Type) {
+			if declaresPage(fn.Body, uiPkg) {
 				return true
 			}
+			return handedFrame(fn.Type.Params)
+		case *ast.FuncLit:
+			return handedFrame(fn.Type.Params)
 		}
-		return false
 	}
 	return false
+}
+
+func handedFrame(params *ast.FieldList) bool {
+	if params == nil {
+		return false
+	}
+	for _, field := range params.List {
+		if frameType(field.Type) {
+			return true
+		}
+	}
+	return false
+}
+
+// declaresPage reports whether a function declares the page's elements, which a
+// page function does and a piece of background work does not.
+func declaresPage(body *ast.BlockStmt, uiPkg string) bool {
+	if body == nil || uiPkg == "" {
+		return false
+	}
+	declares := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if declares {
+			return false
+		}
+		if call, ok := n.(*ast.CallExpr); ok {
+			if pkg, _, ok := qualified(call.Fun); ok && pkg == uiPkg {
+				declares = true
+			}
+		}
+		return !declares
+	})
+	return declares
 }
 
 func frameType(expr ast.Expr) bool {

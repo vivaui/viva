@@ -11,11 +11,9 @@ import (
 func TestWarmPaintAllocatesNothing(t *testing.T) {
 	pc := popconfirm.New()
 	pc.Open()
-	var c0 ui.C
-	_ = c0
-	view := func(c ui.C) {
-		trigger := ui.Button(c, "Remove")
-		pc.View(c, trigger, popconfirm.Spec{Title: "Remove?", Description: "No undo.", Danger: true})
+	view := func() {
+		trigger := ui.Button("Remove")
+		pc.View(trigger, popconfirm.Spec{Title: "Remove?", Description: "No undo.", Danger: true})
 	}
 	theme := gfx.LightTheme()
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &theme})

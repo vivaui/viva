@@ -14,9 +14,9 @@ var textAreaValue = "line one"
 // The calls a page makes on a text field reach its value and surface.
 func TestTextFieldPagePropertiesReachTheField(t *testing.T) {
 	ink, fill := gfx.Color{Red: 1, Alpha: 1}, gfx.Color{Blue: 1, Alpha: 1}
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(20).Children(func() {
-			ui.TextField(c, &textValue, "Name", "Type here").Width(220).Height(48).
+	d := openPage(t, func() {
+		ui.Column().Pad(20).Children(func() {
+			ui.TextField(&textValue, "Name", "Type here").Width(220).Height(48).
 				FontSize(20).Weight(gfx.WeightBold).Color(ink).Background(fill).Radius(6)
 		})
 	})
@@ -58,9 +58,9 @@ func TestTextFieldPagePropertiesReachTheField(t *testing.T) {
 
 // A text area takes the element's FontSize for its rows and its Height.
 func TestTextAreaPagePropertiesReachTheRows(t *testing.T) {
-	d := openPage(t, func(c ui.C) {
-		ui.Column(c).Pad(20).Children(func() {
-			ui.TextArea(c, &textAreaValue, "Notes", "Type here").Width(240).Height(120).FontSize(22).Weight(gfx.WeightBold)
+	d := openPage(t, func() {
+		ui.Column().Pad(20).Children(func() {
+			ui.TextArea(&textAreaValue, "Notes", "Type here").Width(240).Height(120).FontSize(22).Weight(gfx.WeightBold)
 		})
 	})
 	snapshot := d.driver.Snapshot()
@@ -112,11 +112,11 @@ var fieldValue = "value"
 var areaValue = "two\nrows"
 
 // denseTextFields is a settings form of text fields and text areas.
-func denseTextFields(c ui.C) {
-	ui.Column(c).Fill().Pad(12).Gap(6).Children(func() {
+func denseTextFields() {
+	ui.Column().Fill().Pad(12).Gap(6).Children(func() {
 		for row := 0; row < 8; row++ {
-			ui.TextField(c, &fieldValue, "Name", "Type here").FillWidth()
-			ui.TextArea(c, &areaValue, "Notes", "Type here").FillWidth().Height(96)
+			ui.TextField(&fieldValue, "Name", "Type here").FillWidth()
+			ui.TextArea(&areaValue, "Notes", "Type here").FillWidth().Height(96)
 		}
 	})
 }

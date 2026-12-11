@@ -30,11 +30,11 @@ if clicked, ok := graph.layout.Clicked(); ok {
 			PageSnippet: `// m.graph is the page's graph: the simulation, its nodes and
 // a GraphState the page keeps. m.graph.draw paints it on the page canvas.
 m.graph.sim.Step(1.0 / 120.0)
-ui.Box(c).Draw(m.graph.draw)`,
+ui.Box().Draw(m.graph.draw)`,
 			PageSnippetZh: `// m.graph 是本页的图谱：模拟、节点与页面持有的 GraphState。
 // m.graph.draw 在页面画布上绘制它。
 m.graph.sim.Step(1.0 / 120.0)
-ui.Box(c).Draw(m.graph.draw)`,
+ui.Box().Draw(m.graph.draw)`,
 		},
 		{
 			ID: "local", Title: "局部图谱",
@@ -47,10 +47,10 @@ components.PaintGraph(canvas, theme, bounds, local.sim, local.nodes,
     local.view, components.GraphOptions{Nodes: graphNodeList})`,
 			PageSnippet: `// m.graph.local is the page's smaller simulation for the note it shows.
 m.graph.local.Step(1.0 / 120.0)
-ui.Box(c).Draw(m.graph.draw)`,
+ui.Box().Draw(m.graph.draw)`,
 			PageSnippetZh: `// m.graph.local 是页面为当前笔记保存的较小子图模拟。
 m.graph.local.Step(1.0 / 120.0)
-ui.Box(c).Draw(m.graph.draw)`,
+ui.Box().Draw(m.graph.draw)`,
 		},
 	},
 }
@@ -201,11 +201,11 @@ func (state *State) paintGraph(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Siz
 	graph := state.graph
 	var card ui.Box
 	var opened ui.Box
-	state.drawPage(canvas, theme, size, 680, state.Text("Graph · 双向链接图谱", "Graph · Backlink graph"), func(c ui.C) {
-		card = ui.Slot(c).FillWidth().Height(320)
-		caption(c, state.Text("悬停高亮邻居；拖动节点或背景；滚轮缩放；方向键在邻居间移动。",
+	state.drawPage(canvas, theme, size, 680, state.Text("Graph · 双向链接图谱", "Graph · Backlink graph"), func() {
+		card = ui.Slot().FillWidth().Height(320)
+		caption(state.Text("悬停高亮邻居；拖动节点或背景；滚轮缩放；方向键在邻居间移动。",
 			"Hover highlights neighbors; drag a node or the background; scroll zooms; arrows step neighbors."))
-		opened = ui.Slot(c).FillWidth().Height(18)
+		opened = ui.Slot().FillWidth().Height(18)
 	})
 	bounds := card.Rect()
 	components.PaintCard(canvas, theme, bounds, components.CardOptions{})
