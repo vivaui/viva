@@ -351,9 +351,6 @@ func (editor *Editor) enforceHistoryBudget() {
 	for len(history.frames) > 1 && editor.historyCost() > maxHistoryRunes {
 		history.dropOldestFrame()
 	}
-	if len(history.frames) == 1 && editor.historyCost() > maxSingleEditRunes {
-		editor.invalidateHistoryFrom(0)
-	}
 }
 
 type historyReplayPrimitive struct {
@@ -448,6 +445,13 @@ func (editor *Editor) resetHistoryAfterClear() {
 
 func invalidateHistoryFromOwned(history *historyJournal, first int) {
 	editor := history.owner
+	if first > 0 {
+		// Dropping unreachable Undo units does not remove any committed frame.
+		for index := 0; index < first; index++ {
+			history.retainedFrom += len(editor.historyReplayPrimitives(&editor.history[index]))
+		}
+		return
+	}
 	for index := first; index < len(editor.history); index++ {
 		edit := &editor.history[index]
 		if edit.kind != editSeparate && len(edit.primitives) > 0 {

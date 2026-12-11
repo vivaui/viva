@@ -115,31 +115,22 @@ func TestUndoValueFollowsTwoNativeBatchesWithoutObservingIntermediateUndo(t *tes
 	}
 }
 
-func TestUndoValueSurvivesProducerExpiryAndAllowsAnotherRetainedBatch(t *testing.T) {
+func TestUndoValueSurvivesDeliveryExpiryAndAllowsAnotherRetainedBatch(t *testing.T) {
 	editor := NewEditor("a\r\nb")
 	editor.TrackUndoValue(2)
-	mustTrackHistory(t, editor)
+	cursor := mustTrackHistory(t, editor)
 	editor.MoveTo(0, false)
 	editor.Insert("p")
 	editor.BreakUndoGroup()
 	replaceWithUndoValue(t, editor, "pa\nb", 1)
-	insertions := 0
-	for ; insertions < maxHistoryEntries; insertions++ {
-		editor.MoveTo(editor.RuneCount(), false)
-		editor.Insert("x")
-		editor.BreakUndoGroup()
-		if editor.historyState() == nil {
-			insertions++
-			break
-		}
+	for range 300 {
+		editor.SetSavePoint()
 	}
-	if editor.historyState() != nil {
-		t.Fatal("producer fixture did not invalidate after native prefix trimming")
+	if frames, _, ok := editor.HistorySince(cursor); ok || frames != nil {
+		t.Fatal("expired delivery prefix returned a suffix")
 	}
-	for range insertions + 1 {
-		if !editor.Undo() {
-			t.Fatal("producer expiry lost native Undo")
-		}
+	if !editor.Undo() {
+		t.Fatal("delivery expiry lost native Undo")
 	}
 	if editor.String() != "pa\r\nb" {
 		t.Fatal("native conversion Undo lost source")

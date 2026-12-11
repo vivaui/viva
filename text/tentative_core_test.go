@@ -306,8 +306,8 @@ func TestTentativeCoreLargeOverwriteFrameAndPassiveRetention(t *testing.T) {
 	if len(editor.history) != maxHistoryEntries || cap(editor.history) != maxHistoryEntries || editor.compositionState() != nil {
 		t.Fatal("ordinary mutation did not settle and release retired composition storage")
 	}
-	if frames, _, ok := editor.HistorySince(from); ok || frames != nil {
-		t.Fatal("unprovable ordinary trim served a complete-looking suffix")
+	if frames, _, ok := editor.HistorySince(from); !ok || len(frames) == 0 {
+		t.Fatal("ordinary Undo trimming discarded complete committed delivery")
 	}
 }
 
