@@ -476,40 +476,6 @@ func (canvas *Canvas) DrawIconTransformed(icon Icon, bounds Rect, tint Color, tr
 	canvas.drawIconPlacedClipped(icon, target.Width, tint, place, clip)
 }
 
-func (canvas *Canvas) drawIconBitmapTransformed(icon Icon, target Rect, tint Color, transform IconTransform, scale, scaleY float32) {
-	units := iconUnitsAt(icon, target)
-	center := Point{X: target.Width * 0.5, Y: target.Height * 0.5}
-	if transform.Anchor != nil {
-		center = units.point(*transform.Anchor)
-	}
-	offset := Point{
-		X: transform.Translate.X*units.x + transform.Offset.X,
-		Y: transform.Translate.Y*units.y + transform.Offset.Y,
-	}
-	place := iconPlacementAtSize(center, offset, transform.Rotate, scale, scaleY)
-	place.origin = Point{X: target.X, Y: target.Y}
-	quad := Quad{Points: [4]Point{
-		place.apply(Point{}),
-		place.apply(Point{X: target.Width}),
-		place.apply(Point{Y: target.Height}),
-		place.apply(Point{X: target.Width, Y: target.Height}),
-	}}
-	for index := range quad.Tint {
-		quad.Tint[index] = Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}
-	}
-	var mask *bitmapQuadMask
-	if transform.Clip != nil {
-		mask = &bitmapQuadMask{
-			bounds:        transform.Clip.Bounds,
-			radius:        transform.Clip.Radius,
-			viewBoxWidth:  icon.ViewBox,
-			viewBoxHeight: icon.height(),
-		}
-	}
-	canvas.drawBitmapQuad(*icon.Bitmap, Rect{Width: float32(icon.Bitmap.Width), Height: float32(icon.Bitmap.Height)},
-		quad, 1-tint.Alpha, mask)
-}
-
 // drawIconClipped paints an unmoved icon through its local clip. The still glyph
 // can replay the paint cache for the unchanged triangles.
 func (canvas *Canvas) drawIconClipped(icon Icon, target Rect, tint Color, transform IconTransform) {

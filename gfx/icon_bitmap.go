@@ -211,11 +211,24 @@ func (cache *iconBitmapCache) resample(bitmap Bitmap, key iconBitmapKey) (iconBi
 		left, top = max(left, clipLeft), max(top, clipTop)
 		right, bottom = min(right, clipRight), min(bottom, clipBottom)
 	}
-	x0, y0 := int(math.Floor(left)), int(math.Floor(top))
-	x1, y1 := int(math.Ceil(right)), int(math.Ceil(bottom))
-	if x1 <= x0 || y1 <= y0 || (x1-x0)*(y1-y0) > iconBitmapMaxPixels {
+	x0f, y0f := math.Floor(left), math.Floor(top)
+	x1f, y1f := math.Ceil(right), math.Ceil(bottom)
+	if math.IsNaN(x0f) || math.IsInf(x0f, 0) || math.IsNaN(y0f) || math.IsInf(y0f, 0) ||
+		math.IsNaN(x1f) || math.IsInf(x1f, 0) || math.IsNaN(y1f) || math.IsInf(y1f, 0) {
 		return iconBitmapPlaced{}, false
 	}
+	maxInt := float64(int(^uint(0) >> 1))
+	minInt := -maxInt - 1
+	if x0f < minInt || y0f < minInt || x1f >= maxInt || y1f >= maxInt {
+		return iconBitmapPlaced{}, false
+	}
+	pixelWidth, pixelHeight := x1f-x0f, y1f-y0f
+	if pixelWidth <= 0 || pixelHeight <= 0 || pixelWidth > iconBitmapMaxPixels || pixelHeight > iconBitmapMaxPixels ||
+		pixelHeight > float64(iconBitmapMaxPixels)/pixelWidth {
+		return iconBitmapPlaced{}, false
+	}
+	x0, y0 := int(x0f), int(y0f)
+	x1, y1 := int(x1f), int(y1f)
 
 	// The inverse map, from a device position to a bitmap pixel position.
 	ua, uc := gd/det, -gc/det
@@ -229,8 +242,8 @@ func (cache *iconBitmapCache) resample(bitmap Bitmap, key iconBitmapKey) (iconBi
 		level++
 	}
 	source := cache.mip(bitmap, level)
-	toSourceX := float64(source.Width) / width
-	toSourceY := float64(source.Height) / height
+	toSourceX := float64(source.Width) / float64(bitmap.Width)
+	toSourceY := float64(source.Height) / float64(bitmap.Height)
 
 	out := Bitmap{Width: x1 - x0, Height: y1 - y0, Stride: (x1 - x0) * 4}
 	out.Pix = make([]byte, out.Stride*out.Height)
@@ -403,6 +416,9 @@ func (cache *iconGenerations[K, V]) get(key K) (V, bool) {
 }
 
 func (cache *iconGenerations[K, V]) put(key K, value V, bytes int) {
+	if bytes < 0 || bytes > iconBitmapCacheBytes {
+		return
+	}
 	if old, ok := cache.entries[key]; ok {
 		cache.bytes -= old.bytes
 		delete(cache.entries, key)

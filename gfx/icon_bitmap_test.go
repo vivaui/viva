@@ -357,6 +357,27 @@ func TestBitmapIconShrinksWithoutAliasing(t *testing.T) {
 	}
 }
 
+func TestBitmapIconRejectsOversizeTransform(t *testing.T) {
+	bitmap := testQuadrantBitmap(1)
+	var canvas Canvas
+	canvas.SetPixelScale(2)
+	canvas.DrawIconTransformed(Icon{ViewBox: 4, Bitmap: &bitmap}, Rect{Width: 8, Height: 8},
+		Color{Alpha: 1}, IconTransform{Scale: 250_000_000, Rotate: 0.1})
+	if len(canvas.Images()) != 0 {
+		t.Fatalf("oversized transform painted %d images", len(canvas.Images()))
+	}
+}
+
+func TestIconGenerationsDoNotCacheOversizeEntries(t *testing.T) {
+	var cache iconGenerations[int, []byte]
+	value := make([]byte, iconBitmapCacheBytes+1)
+	cache.put(1, value, len(value))
+	if cache.bytes != 0 || len(cache.entries) != 0 || len(cache.previous) != 0 {
+		t.Fatalf("oversized entry was retained: bytes=%d current=%d previous=%d",
+			cache.bytes, len(cache.entries), len(cache.previous))
+	}
+}
+
 // HasContent is the one check controls use to decide whether an icon shows: a
 // raster icon with no vector commands counts, an empty bitmap does not.
 func TestIconHasContent(t *testing.T) {
