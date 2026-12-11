@@ -14,8 +14,8 @@ import (
 func TestNativeDockBadgeSetsAndClearsTheTileLabel(t *testing.T) {
 	executable := filepath.Join(t.TempDir(), "dock-badge")
 	command := exec.Command("xcrun", "clang", "-fno-objc-arc", "-Werror",
-		"-Wno-deprecated-declarations", "testdata/dock_badge.m", "dock_badge_darwin.m",
-		"-o", executable, "-framework", "Cocoa")
+		"-Wno-deprecated-declarations", "testdata/dock_badge.m",
+		"-o", executable, "-framework", "Cocoa", "-framework", "UserNotifications")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("compile native Dock badge test: %v\n%s", err, output)
 	}
