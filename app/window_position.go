@@ -17,7 +17,10 @@ const (
 // is asynchronous: OnFrameChange reports the frame actually granted. The window
 // manager may adjust a request, and x and y must be -32768 through 32767. A
 // maximized, minimized or fullscreen window ignores it. It is safe to call from
-// any goroutine.
+// any goroutine. When displays use different scales, the destination display is
+// selected from the requested point projected at the current display's scale;
+// as with Frame, coordinates across such displays are only approximately
+// comparable.
 //
 // Unsupported hosts (such as Wayland compositors without global window
 // positioning) return an error wrapping ErrUnsupported.

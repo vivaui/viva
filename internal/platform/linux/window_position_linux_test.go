@@ -58,6 +58,29 @@ func TestSetPositionCommandUsesLogicalContentOrigin(t *testing.T) {
 	}
 }
 
+func TestPositionCoordinatesAccountForWMFrameExtents(t *testing.T) {
+	gotX, gotY := positionCoordinates(200, -40, 1.5, int(windowframe.Margin(1.5)), [4]uint32{5, 7, 30, 9})
+	if gotX != 292 || gotY != -93 {
+		t.Fatalf("position = %d,%d, want content origin after frame offsets at 292,-93", gotX, gotY)
+	}
+}
+
+func TestPositionScaleUsesDestinationMonitor(t *testing.T) {
+	tracker := &scaleTracker{
+		monitors: []monitorGeometry{
+			{Name: "left", X: 0, Y: 0, Width: 1920, Height: 1080, WidthMM: 508, HeightMM: 286, Primary: true, valid: true},
+			{Name: "right", X: 1920, Y: 0, Width: 1920, Height: 1080, WidthMM: 339, HeightMM: 191, valid: true},
+		},
+	}
+	tracker.published.Store(&scaleInputs{})
+	win := &window{width: 800, height: 600, tracker: tracker}
+	win.storeScale(1)
+
+	if got := win.positionScale(1600, 100); got != 1.5 {
+		t.Fatalf("target position scale = %v, want 1.5", got)
+	}
+}
+
 func TestSetPositionCommandIgnoresMinimizedAndMaximizedWindows(t *testing.T) {
 	configured := false
 	win := &window{

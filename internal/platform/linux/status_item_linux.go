@@ -238,10 +238,12 @@ func (state *linuxWindowState) command(command uint32, data []byte) error {
 		}
 		x := int(int32(binary.LittleEndian.Uint32(data[4:8])))
 		y := int(int32(binary.LittleEndian.Uint32(data[8:12])))
-		scale := win.displayScale()
-		margin := int(win.margin)
-		px := clampInt16(int(math.Round(float64(x)*float64(scale))) - margin)
-		py := clampInt16(int(math.Round(float64(y)*float64(scale))) - margin)
+		scale := win.positionScale(x, y)
+		margin := 0
+		if win.margin > 0 {
+			margin = int(windowframe.Margin(scale))
+		}
+		px, py := positionCoordinates(x, y, scale, margin, state.positionFrameExtents())
 		position := [2]uint32{uint32(int32(px)), uint32(int32(py))}
 		win.api.configureWindow(win.connection, win.id,
 			xcbConfigWindowX|xcbConfigWindowY, &position[0])
