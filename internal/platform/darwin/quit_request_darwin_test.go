@@ -50,7 +50,7 @@ func TestNativeQuitFromStatusMenuTrackingEndsLoop(t *testing.T) {
 func TestNativeSystemQuitWakesEventLoop(t *testing.T) {
 	executable := filepath.Join(t.TempDir(), "system-quit")
 	command := exec.Command("xcrun", "clang", "-fno-objc-arc", "-Werror",
-		"-Wno-deprecated-declarations", "testdata/system_quit.m", "window_blur_darwin.m", "-o", executable,
+		"-Wno-deprecated-declarations", "testdata/system_quit.m", "-o", executable,
 		"-framework", "Cocoa", "-framework", "CoreText", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "IOSurface")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("compile native system quit test: %v\n%s", err, output)

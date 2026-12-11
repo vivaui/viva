@@ -21,7 +21,7 @@ func TestLiveResizePresentsInTheWindowTransaction(t *testing.T) {
 	defer cancel()
 	executable := filepath.Join(t.TempDir(), "live-resize")
 	command := exec.CommandContext(ctx, "xcrun", "clang", "-fno-objc-arc", "-Werror",
-		"-Wno-deprecated-declarations", "testdata/live_resize.m", "window_blur_darwin.m", "-o", executable,
+		"-Wno-deprecated-declarations", "testdata/live_resize.m", "-o", executable,
 		"-framework", "Cocoa", "-framework", "CoreText", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "IOSurface")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("compile native live resize test: %v\n%s", err, output)
