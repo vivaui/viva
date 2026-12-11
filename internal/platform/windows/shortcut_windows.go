@@ -124,5 +124,10 @@ func offerQueuedShortcut(event *message) (handled bool) {
 	if release {
 		return false
 	}
-	return state.offerShortcut(event.First, event.Second, modifiers())
+	if state.offerShortcut(event.First, event.Second, modifiers()) {
+		state.shortcutOffered = false
+		return true
+	}
+	state.shortcutOffered = true
+	return false
 }
