@@ -372,11 +372,15 @@ func (state *runState) textInputKeepsComposition(next *TextInput) bool {
 func sameTextInputPresentation(left, right TextInput) bool {
 	return left.Target == right.Target && left.X == right.X && left.Y == right.Y &&
 		left.Width == right.Width && left.Height == right.Height &&
-		left.FontSize == right.FontSize && left.Face == right.Face && left.FontGeneration == right.FontGeneration &&
+		left.FontSize == right.FontSize && left.Weight == right.Weight && left.Face == right.Face && left.FontGeneration == right.FontGeneration &&
 		left.Alignment == right.Alignment && left.Layer == right.Layer && left.Multiline == right.Multiline && left.Secure == right.Secure &&
-		left.Terminal == right.Terminal && left.PointerPlacement == right.PointerPlacement &&
-		left.MonoFace == right.MonoFace && left.AltSendsEscape == right.AltSendsEscape && left.KeyReleases == right.KeyReleases && left.DisableIME == right.DisableIME && left.Color == right.Color &&
-		left.CopyOverride == right.CopyOverride &&
+		left.Terminal == right.Terminal && left.Placed == right.Placed && left.PointerPlacement == right.PointerPlacement &&
+		left.HideNativeOverlays == right.HideNativeOverlays &&
+		left.CaretX == right.CaretX && left.CaretY == right.CaretY && left.CaretWidth == right.CaretWidth && left.CaretHeight == right.CaretHeight &&
+		left.MonoFace == right.MonoFace && left.CellWidth == right.CellWidth && left.Baseline == right.Baseline &&
+		left.AltSendsEscape == right.AltSendsEscape && left.KeyReleases == right.KeyReleases && left.DisableIME == right.DisableIME &&
+		left.NavigationKeys == right.NavigationKeys && left.Color == right.Color &&
+		left.CopyOverride == right.CopyOverride && left.CopyRectangular == right.CopyRectangular &&
 		left.State == right.State
 }
 
