@@ -14,13 +14,105 @@ with its own predecessor, not with whatever the application is on.
 ## Incompatible changes
 
 Newest first. This guide covers the incompatible changes documented here from
-v0.2.2 through v0.6.0 and in v0.6.8, v0.6.9 and v0.6.12, including package moves as well
+v0.2.2 through v0.6.0 and in v0.6.8, v0.6.9, v0.6.12 and v0.7.0, including package moves as well
 as removed members and changed signatures. Read every entry newer than the
 application's current version, together with the corresponding [release
 notes](releases/). For a target between or newer than those, also check its
 intervening release notes; this page is not a promise that other releases only
 add API. Releases before v0.2.2 are not covered: the release-note archive begins
 there.
+
+### v0.7.0 - a page declares without `ui.C`
+
+Element functions no longer take the page's `C` first: a page is declared
+through a context the window thread holds while it declares, so `ui.Text(c,
+"x")` becomes `ui.Text("x")`, and a component of an application's own drops
+the parameter the same way. What was a method on `c` is a function of `ui`,
+and calling one outside a declaration or paint panics with the call site:
+
+| Before | After |
+| --- | --- |
+| `c.Theme()` | `ui.PageTheme()` |
+| `c.Canvas()` | `ui.Canvas()` |
+| `c.Key(k)`, `c.KeyInt(n)`, `c.Part(name)` | `ui.Key(k)`, `ui.KeyInt(n)`, `ui.Part(name)` |
+| `c.After(fn)` | `ui.After(fn)` |
+| `c.Bounds()` | `ui.PageBounds()` |
+| `c.TitlebarInsets()`, `c.SizeClass()`, `c.AtLeast(bp)` | `ui.TitlebarInsets()`, `ui.SizeClass()`, `ui.AtLeast(bp)` |
+| `ListRow.C` | nothing: declare the row with `ui.*` directly |
+| `MenuItems.ContentPage(h, func(c ui.C, r ui.Rect))` | `MenuItems.ContentPage(h, func(r ui.Rect))` |
+
+`ui.Key` and `ui.Canvas` are now those functions, so the types they used to
+alias are written `gfx.Key` and `*gfx.Canvas`. Work that runs later, in a
+goroutine or a posted function, reads the canvas or theme into a variable
+first: the context is gone by the time it runs.
+
+```go
+// Before
+func (m *model) page(c ui.C) {
+	ui.Column(c).Gap(8).Children(func() {
+		ui.Text(c, "Hosts").Color(c.Theme().Muted)
+	})
+}
+
+// After
+func (m *model) page() {
+	ui.Column().Gap(8).Children(func() {
+		ui.Text("Hosts").Color(ui.PageTheme().Muted)
+	})
+}
+```
+
+### v0.7.0 - windows are hosted by `ui/desktop`
+
+Package `ui` no longer imports `app`, so a page, a component and a test of
+either link none of the platform runtime. Hosting a page in a window moved to
+`ui/desktop`: `ui.Run`, `ui.Configure`, `ui.OpenWindow`, `ui.OpenFiles`,
+`ui.OpenFileOptions`, `ui.FileFilter` and `ui.ErrOpenCanceled` become the
+same names in `desktop`, and `ui.Application(c)` becomes
+`desktop.Application()`. The clipboard a control writes (formerly
+`base.ClipboardText`, `base.SetClipboardText` and `base.SetPrimarySelection`)
+and the window-thread check now come from the page's host, `ui.Host`, which
+`desktop` sets.
+
+### v0.7.0 - work reaches the window thread through `Application.Delivery`
+
+`Application.Post`, `ContentWindow.Post` and `Invalidator.Post` are gone.
+`Application.Delivery()` returns the one path work takes to the thread that
+owns the windows: `Delivery.Post(fn)` queues fn to run there and reports
+whether it was accepted, and `Delivery.PostLatest` keeps only the newest of a
+stream of updates. A
+`Delivery` refuses work once its application has ended, so a goroutine that
+outlives the window posts nothing.
+
+```go
+// Before
+application.Post(func() { m.status = status })
+
+// After
+application.Delivery().Post(func() { m.status = status })
+```
+
+### v0.7.0 - `ui.Memo` follows what it read
+
+`ui.Memo(c, value, fn)` declared its part again when `value` changed. `ui.Memo(fn)`
+now declares again when a tracked `Var` or `Derived` that fn read changes, and
+`ui.MemoOn(value, fn)` is the old form for a part that also reads plain
+values, compared with `==`. A list's rows are `ui.Each(items, key, row)`, which
+in a scroll area lays out only the rows that changed and those near the view;
+`Scroll().Lazy()` declares only those rows.
+
+```go
+// Before
+ui.Memo(c, m.revision, func() { m.table(c) })
+
+// After
+ui.MemoOn(m.revision, func() { m.table() })
+```
+
+### v0.7.0 - smaller default progress bar
+
+`ui.ProgressHeight` is 4 instead of 6: a progress bar is thinner by default,
+in step with the value text it can now show beside it.
 
 ### v0.6.12 - a `ui.Table`'s checkboxes are its multiple selection
 
