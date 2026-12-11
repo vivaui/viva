@@ -346,7 +346,7 @@ func (state *runState) textInputKeepsComposition(next *TextInput) bool {
 func sameTextInputPresentation(left, right TextInput) bool {
 	return left.Target == right.Target && left.X == right.X && left.Y == right.Y &&
 		left.Width == right.Width && left.Height == right.Height &&
-		left.FontSize == right.FontSize && left.FontGeneration == right.FontGeneration &&
+		left.FontSize == right.FontSize && left.Face == right.Face && left.FontGeneration == right.FontGeneration &&
 		left.Alignment == right.Alignment && left.Layer == right.Layer && left.Multiline == right.Multiline && left.Secure == right.Secure &&
 		left.Terminal == right.Terminal && left.PointerPlacement == right.PointerPlacement &&
 		left.MonoFace == right.MonoFace && left.AltSendsEscape == right.AltSendsEscape && left.KeyReleases == right.KeyReleases && left.DisableIME == right.DisableIME && left.Color == right.Color &&
@@ -895,6 +895,7 @@ func makeNativeTextLabels(labels []TextLabel) (labelStaging, error) {
 			alpha:           C.float(label.Color.Alpha),
 			layer:           C.uint16_t(label.Layer),
 			mono_face:       C.uint16_t(label.MonoFace),
+			face:            C.uint16_t(label.Face),
 			runs:            runs,
 			run_count:       C.size_t(len(label.Runs)),
 			cell_width:      C.float(label.CellWidth),
@@ -1011,6 +1012,7 @@ func makeNativeTextInput(input TextInput, value unsafe.Pointer) C.viva_text_inpu
 		hide_native_overlays:  C.int(boolInt(input.HideNativeOverlays)),
 		pointer_placement:     C.int(boolInt(input.PointerPlacement)),
 		mono_face:             C.int(input.MonoFace),
+		face:                  C.int(input.Face),
 		cell_width:            C.float(input.CellWidth),
 		baseline:              C.float(input.Baseline),
 		alt_sends_escape:      C.int(boolInt(input.AltSendsEscape)),

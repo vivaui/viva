@@ -1,21 +1,29 @@
 package {{PACKAGE}}
 
 import (
+	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/style"
 )
+
+// TreeDisclosure replaces the chevrons a tree draws for its branches: the icon of a
+// closed and of an open branch, their size, and the width of the column they occupy
+// before the row's content. Zero fields keep Viva's own chevrons (16 points in a 24
+// point column), so custom icons can be used without moving the rows.
+type TreeDisclosure = base.TreeDisclosure
 
 // Tree paints a compact vertical hierarchy. Applications own the hierarchy,
 // expansion, selection, and scrolling; the component owns indentation,
 // disclosure geometry, focus/hover feedback, and typed hit semantics.
 type Tree struct {
-	canvas    *gfx.Canvas
-	theme     gfx.Theme
-	bounds    gfx.Rect
-	cursorY   float32
-	rowHeight float32
-	indent    float32
-	selected  gfx.Color // zero is the theme's Accent
+	canvas     *gfx.Canvas
+	theme      gfx.Theme
+	bounds     gfx.Rect
+	cursorY    float32
+	rowHeight  float32
+	indent     float32
+	disclosure TreeDisclosure
+	selected   gfx.Color // zero is the theme's Accent
 }
 
 // TreeRow is the geometry reserved for caller-owned row content.
@@ -28,9 +36,8 @@ type TreeRow struct {
 // BeginTree starts a tree declaration. Keep item IDs and flattened order stable
 // between paints so retained commands, hover, and focus remain stable.
 //
-// shadcn has no tree; the reference is the file tree of AI Elements, whose rows are
-// small ghost buttons (one control tall) and whose children are indented 16px
-// (ml-4). RowHeight and Indent override both.
+// Rows default to one control tall and children are indented by half a control
+// height. RowHeight and Indent override those defaults.
 func BeginTree(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect) Tree {
 	return Tree{
 		canvas: canvas, theme: theme, bounds: bounds, cursorY: bounds.Y,
@@ -53,6 +60,22 @@ func (tree Tree) Indent(width float32) Tree {
 		tree.indent = width
 	}
 	return tree
+}
+
+// Disclosure replaces the arrows the tree draws for branches and the width of the
+// column they occupy. Zero fields keep the tree's own chevrons.
+func (tree Tree) Disclosure(style TreeDisclosure) Tree {
+	tree.disclosure = style
+	return tree
+}
+
+// disclosureSlot is the width of the column before a branch's content: the requested
+// slot, or the 24 points Viva's own chevrons take.
+func (tree *Tree) disclosureSlot() float32 {
+	if tree.disclosure.Slot > 0 {
+		return tree.disclosure.Slot
+	}
+	return 24
 }
 
 // SelectedColor paints the selected row's background in color instead of the theme's
@@ -100,7 +123,7 @@ func (tree *Tree) Item(item TreeItem) TreeRow {
 	disclosure := gfx.Rect{X: leading, Y: row.Y + (row.Height-20)/2, Width: 20, Height: 20}
 	contentX := leading
 	if item.Branch {
-		contentX += 24
+		contentX += tree.disclosureSlot()
 		color := tree.theme.MutedForeground
 		if item.Disabled {
 			color.Alpha *= 0.50
@@ -110,7 +133,7 @@ func (tree *Tree) Item(item TreeItem) TreeRow {
 			spinner.Foreground = color
 			PaintSpinner(tree.canvas, spinner, disclosure, SpinnerPhase(item.Phase))
 		} else {
-			paintTreeChevron(tree.canvas, disclosure, item.Expanded, color)
+			tree.paintDisclosure(disclosure, item.Expanded, color)
 		}
 		if !item.DisclosureID.IsZero() && !item.Loading {
 			tree.canvas.HitWithOptions(item.DisclosureID, disclosure, item.Label, gfx.HitOptions{
@@ -130,6 +153,30 @@ func (tree *Tree) Item(item TreeItem) TreeRow {
 		})
 	}
 	return TreeRow{Bounds: row, Content: content, Disclosure: disclosure}
+}
+
+// paintDisclosure draws the branch arrow: the requested icon and size, or the tree's
+// own chevron when the application supplied none.
+func (tree *Tree) paintDisclosure(bounds gfx.Rect, expanded bool, color gfx.Color) {
+	icon, size := &chevronRightIcon, float32(16)
+	if expanded {
+		icon = &chevronDownIcon
+	}
+	if tree.disclosure.Size > 0 {
+		size = tree.disclosure.Size
+	}
+	if expanded && hasDisclosureIcon(tree.disclosure.Expanded) {
+		icon = &tree.disclosure.Expanded
+	}
+	if !expanded && hasDisclosureIcon(tree.disclosure.Collapsed) {
+		icon = &tree.disclosure.Collapsed
+	}
+	paintChevronSized(tree.canvas, icon, bounds, size, color)
+}
+
+func hasDisclosureIcon(icon gfx.Icon) bool {
+	return len(icon.Commands) > 0 || len(icon.Layers) > 0 ||
+		icon.Bitmap != nil && icon.Bitmap.Width > 0 && icon.Bitmap.Height > 0
 }
 
 func paintTreeChevron(canvas *gfx.Canvas, bounds gfx.Rect, expanded bool, color gfx.Color) {

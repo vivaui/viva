@@ -127,7 +127,7 @@ func (drawer Drawer) Begin(title, description string) DrawerLayout {
 	layout, lines := drawer.layout(&scratch, description)
 	content := layout.Content
 	// The scrim fades as a swipe takes the panel toward its edge.
-	drawer.canvas.BeginPresence(key, overlayBackdropPart, scrimPresence(drawer.theme, drawerDuration, gfx.EaseCSS), centerOf(drawer.viewport))
+	drawer.canvas.BeginPresence(key, overlayBackdropPart, scrimPresence(drawer.theme, drawerDuration, gfx.EaseSettle), centerOf(drawer.viewport))
 	scrim := overlayBackdrop(drawer.theme)
 	if extent := drawer.extent(content); drawer.options.Offset > 0 && extent > 0 {
 		scrim.Alpha *= max(1-drawer.options.Offset/extent, 0)
@@ -244,10 +244,9 @@ func drawerHeaderHeight(metrics gfx.Metrics, descriptionLines int) float32 {
 }
 
 // presence is how the panel comes and goes: it slides in from beyond its edge
-// without fading, over Base UI's 450ms (its closed transform is the panel's own
-// size plus 2px). EaseCSS starts and lands softly; the emphasized curve moved a
-// sixth of the panel in the first 60 Hz frame, which reads as a jolt rather than
-// a slide.
+// without fading, over Arco's 300ms on its standard curve (the closed transform
+// is the panel's own size plus 2px). EaseSettle starts quickly and lands softly
+// without the first-frame jolt of the emphasized curve.
 func (drawer Drawer) presence(content gfx.Rect) gfx.Presence {
 	if !moving(drawer.theme) {
 		return gfx.Presence{}
@@ -261,7 +260,7 @@ func (drawer Drawer) presence(content gfx.Rect) gfx.Presence {
 	case DrawerLeft:
 		slide = gfx.Point{X: -(content.Width + 2)}
 	}
-	return gfx.Presence{Motion: gfx.Motion{Duration: drawerDuration, Easing: gfx.EaseCSS}, SlideIn: slide, SlideOut: slide}
+	return gfx.Presence{Motion: gfx.Motion{Duration: drawerDuration, Easing: gfx.EaseSettle}, SlideIn: slide, SlideOut: slide}
 }
 
 // End closes the layer and installs modal focus and Escape routing. It also ends
@@ -406,8 +405,8 @@ func (drawer Drawer) paintClose(bounds gfx.Rect) {
 	drawer.canvas.HitWithOptions(drawer.options.CloseID, bounds, "Close drawer", gfx.HitOptions{Role: gfx.RoleButton, Disabled: drawer.disabled})
 }
 
-// drawerDuration is the 450ms of Base UI's drawer transition.
-const drawerDuration = 450 * time.Millisecond
+// drawerDuration is Arco's drawer and mask transition, @transition-duration-3.
+const drawerDuration = 300 * time.Millisecond
 
 // Aliases into the style vocabulary, kept for callers of this component.
 type DrawerSwipe = base.SwipeGesture

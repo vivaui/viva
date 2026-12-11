@@ -1266,6 +1266,7 @@ static NSString *viva_single_line_paste(NSString *value) {
     BOOL _textTerminal;
     BOOL _textHideNativeOverlays;
     int _textMonoFace;
+    int _textFace;
     CGFloat _textCellWidth; // a terminal's cell, which its preedit is laid on
     CGFloat _textBaseline;  // the row of that cell its preedit stands on
     BOOL _textAltSendsEscape;
@@ -1511,6 +1512,7 @@ static int viva_navigation_command(SEL selector) {
         _textTerminal = textInput.terminal != 0;
         _textHideNativeOverlays = textInput.hide_native_overlays != 0;
         _textMonoFace = textInput.mono_face;
+        _textFace = textInput.face;
         _textCellWidth = textInput.cell_width;
         _textBaseline = textInput.baseline;
         _textAltSendsEscape = textInput.alt_sends_escape != 0;
@@ -2626,7 +2628,7 @@ static void viva_set_secure_event_input(BOOL on) {
 }
 
 - (viva_editor_line)newTextLine {
-    return viva_new_editor_line([self displayedText], _textFontSize, _textFontWeight, _textTerminal, _textCellWidth);
+    return viva_new_editor_line([self displayedText], _textFontSize, _textFontWeight, _textTerminal, _textCellWidth, _textFace);
 }
 
 - (BOOL)rebuildTextTexture {
@@ -2644,7 +2646,7 @@ static void viva_set_secure_event_input(BOOL on) {
     id<MTLTexture> texture = viva_text_input_texture(
         _metalLayer.device, MAX(_metalLayer.contentsScale, 1.0), [self displayedText],
         _textFontSize, _textFontWeight, _textColor, _textFrame.size, _selectedRange, _hasMarkedText,
-        _markedRange, _caretVisible, _textTerminal, _textHideNativeOverlays, _textMonoFace, _textCellWidth, _textBaseline, _textAlignment);
+        _markedRange, _caretVisible, _textTerminal, _textHideNativeOverlays, _textMonoFace, _textFace, _textCellWidth, _textBaseline, _textAlignment);
     if (texture == nil) {
         return NO;
     }
@@ -3052,7 +3054,7 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
     return viva_text_input_bitmap(
         scale, [self displayedText], _textFontSize, _textFontWeight, _textColor,
         _textFrame.size, _selectedRange, _hasMarkedText, _markedRange, _caretVisible,
-        _textTerminal, _textHideNativeOverlays, _textMonoFace, _textCellWidth, _textBaseline,
+        _textTerminal, _textHideNativeOverlays, _textMonoFace, _textFace, _textCellWidth, _textBaseline,
         _textAlignment, pixels, width, height);
 }
 
@@ -3483,6 +3485,7 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
         _textTerminal = NO;
         _textHideNativeOverlays = NO;
         _textMonoFace = 0;
+        _textFace = 0;
         _textCellWidth = 0;
         _textBaseline = 0;
         _textAltSendsEscape = NO;
@@ -3544,6 +3547,7 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
     _textTerminal = textInput.terminal != 0;
     _textHideNativeOverlays = textInput.hide_native_overlays != 0;
     _textMonoFace = textInput.mono_face;
+    _textFace = textInput.face;
     _textCellWidth = textInput.cell_width;
     _textBaseline = textInput.baseline;
     _textInputEnabled = YES;
@@ -6581,6 +6585,7 @@ int viva_text_input_bitmap_c(
     int terminal,
     int hide_native_overlays,
     int mono_face,
+    int face,
     double cell_width,
     double cell_baseline,
     int alignment,
@@ -6603,7 +6608,7 @@ int viva_text_input_bitmap_c(
             scale, shown, font_size, font_weight, color, CGSizeMake(width, height),
             NSMakeRange(selected_start, selected_length), has_marked_text != 0,
             NSMakeRange(marked_start, marked_length), caret_visible != 0,
-            terminal != 0, hide_native_overlays != 0, mono_face, cell_width, cell_baseline,
+            terminal != 0, hide_native_overlays != 0, mono_face, face, cell_width, cell_baseline,
             alignment, pixels, pixel_width, pixel_height);
         [shown release];
         return status;
@@ -7053,7 +7058,7 @@ int viva_unregister_font_file(const char *path) {
         NSMakeRange(config.selected_start, config.selected_length),
         config.has_marked_text != 0,
         NSMakeRange(config.marked_start, config.marked_length), YES, config.terminal != 0,
-        config.hide_native_overlays != 0, config.mono_face, config.cell_width, config.baseline,
+        config.hide_native_overlays != 0, config.mono_face, config.face, config.cell_width, config.baseline,
         config.placed || config.terminal ? 0 : config.alignment);
     return _inputTexture != nil;
 }

@@ -3,6 +3,7 @@ package ui_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -25,6 +26,28 @@ func newScrollModel(n int) *scrollModel {
 		m.labels = append(m.labels, fmt.Sprintf("Row %d", i))
 	}
 	return m
+}
+
+func TestReleasedOverscrollKeepsLayingOutUntilItSettles(t *testing.T) {
+	m := newScrollModel(60)
+	d := openPage(t, m.page)
+	rest := d.hit("Row 0").Bounds
+	d.page.Wheel(gfx.ScrollEvent{Phase: gfx.ScrollPhaseFinger, X: rest.X + 4, Y: rest.Y + 4, DeltaY: -150, Precise: true})
+	d.repaint()
+	if held := d.hit("Row 0").Bounds.Y; held <= rest.Y {
+		t.Fatalf("finger did not pull the row below %v: %v", rest.Y, held)
+	}
+	d.page.Wheel(gfx.ScrollEvent{Phase: gfx.ScrollPhaseEnd, X: rest.X + 4, Y: rest.Y + 4})
+	d.repaint()
+	if err := d.driver.Advance(2 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.hit("Row 0").Bounds.Y; got != rest.Y {
+		t.Fatalf("released row is still at %v, want %v", got, rest.Y)
+	}
+	if d.driver.Transitioning() {
+		t.Fatal("settled scroll still asks for frames")
+	}
 }
 
 func (m *scrollModel) page(c ui.C) {

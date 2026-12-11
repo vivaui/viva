@@ -93,6 +93,7 @@ typedef struct {
     // The application places the caret from the painted text geometry.
     int pointer_placement;
 	int mono_face;
+    int face;
     // The width of one terminal cell, which a terminal's preedit text is laid on.
     float cell_width;
     // The row of a terminal's field, counted from its top, on which the preedit's glyphs
@@ -228,6 +229,7 @@ typedef struct {
     uint32_t texture_version;
     uint32_t texture_width;
     uint32_t texture_height;
+    uint16_t face;
 } viva_text_label;
 
 // viva_label_texture_rebuild_count counts label textures drawn since launch.
@@ -586,6 +588,7 @@ int viva_text_input_bitmap_c(
     int terminal,
     int hide_native_overlays,
     int mono_face,
+    int face,
     double cell_width,
     double cell_baseline,
     int alignment,
@@ -697,6 +700,7 @@ int viva_text_system_thickening(void);
 
 viva_text_line *viva_text_line_create(const unsigned char *utf8, size_t length, double font_size, double font_weight);
 viva_text_line *viva_text_line_create_style(const unsigned char *utf8, size_t length, double font_size, double font_weight, int italic);
+viva_text_line *viva_text_line_create_face(const unsigned char *utf8, size_t length, double font_size, double font_weight, int italic, int face);
 void viva_text_line_retain(viva_text_line *line);
 void viva_text_line_release(viva_text_line *line);
 // Offsets are UTF-16 units of the string, as CoreText counts them; an offset inside a

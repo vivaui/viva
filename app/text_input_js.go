@@ -73,7 +73,7 @@ func webTextInput(provider TextInputProvider) web.TextInputProvider {
 			ID: context.ID, Bounds: context.Bounds, Multiline: context.Multiline,
 			Layer: context.Layer, ReadOnly: context.ReadOnly, Secure: context.Secure,
 			NavigationKeys: context.NavigationKeys, Terminal: context.Terminal, TypeAhead: context.TypeAhead,
-			TextBounds: context.TextBounds, FontSize: context.FontSize, FontWeight: context.FontWeight,
+			TextBounds: context.TextBounds, FontSize: context.FontSize, FontWeight: context.FontWeight, Face: context.Face,
 			TextColor: context.TextColor, Alignment: context.Alignment, HideNativeOverlays: context.HideNativeOverlays,
 		})
 		if active == nil {
@@ -84,6 +84,10 @@ func webTextInput(provider TextInputProvider) web.TextInputProvider {
 		native.Secure = context.Secure
 		native.Terminal = context.Terminal || context.TypeAhead
 		native.FontSize, native.Weight = active.FontSize, active.Weight
+		native.Face = active.Face
+		if native.Face == 0 {
+			native.Face = context.Face
+		}
 		native.MonoFace = active.MonoFace
 		native.AltSendsEscape = active.AltSendsEscape
 		native.KeyReleases = active.KeyReleases && context.Terminal

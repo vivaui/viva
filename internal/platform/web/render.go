@@ -238,7 +238,7 @@ func (runtime *runtime) drawLabel(label platform.TextLabel) {
 			Width: label.Width, Height: label.Height,
 		},
 		Style: gfx.TextStyle{
-			Size: label.FontSize, Weight: label.Weight, Italic: label.Italic,
+			Size: label.FontSize, Weight: label.Weight, Italic: label.Italic, Face: label.Face,
 			Color: platformColor(label.Color), Mono: label.Mono, MonoFace: label.MonoFace,
 		},
 		Baseline: label.Baseline,
@@ -445,7 +445,7 @@ func (runtime *runtime) drawTextContext(context js.Value, text gfx.Text) {
 		return
 	}
 	var style textStyleState
-	metrics := runtime.metrics.baseline(text.Style.Size)
+	metrics := runtime.metrics.baseline(text.Style.Size, text.Style.Face)
 	baseline := runtime.canvas.LabelBaseline(gfx.Rect{Height: text.Bounds.Height}, gfx.TextStyle{Size: text.Style.Size})
 	if text.Style.Mono {
 		baseline = text.Baseline
@@ -462,7 +462,7 @@ func (runtime *runtime) drawTextContext(context js.Value, text gfx.Text) {
 	// Italic text takes the clipped path below: its width is not the regular face's that
 	// the fit test here measures, and the path draws it in the font the engine measured.
 	if !text.HasClip && !rtl && !text.Style.Italic && metrics.Ascent+metrics.Descent <= text.Bounds.Height &&
-		runtime.metrics.width(text.Value, text.Style.Size, text.Style.Weight)+fitMargin <= text.Bounds.Width {
+		runtime.metrics.width(text.Value, text.Style.Size, text.Style.Weight, text.Style.Face)+fitMargin <= text.Bounds.Width {
 		style.apply(context, text.Style)
 		context.Call("fillText", text.Value, text.Bounds.X, y)
 		return
@@ -476,7 +476,7 @@ func (runtime *runtime) drawTextContext(context js.Value, text gfx.Text) {
 	if text.Style.Mono {
 		context.Set("font", cssMonoFont(text.Style.Size, text.Style.Weight, text.Style.Italic, text.Style.MonoFace))
 	} else {
-		context.Set("font", cssFontStyle(text.Style.Size, text.Style.Weight, text.Style.Italic))
+		context.Set("font", cssFaceFont(text.Style.Size, text.Style.Weight, text.Style.Italic, text.Style.Face))
 	}
 	if rtl {
 		context.Set("direction", "rtl")
@@ -492,26 +492,29 @@ const fitMargin = 2
 // textStyleState is the fill and font a context currently holds, so a run of lines
 // in one style sets them once. The zero value matches nothing.
 type textStyleState struct {
-	set    bool
-	color  gfx.Color
-	size   float32
-	weight float32
-	italic bool
+	set      bool
+	color    gfx.Color
+	size     float32
+	weight   float32
+	italic   bool
+	face     gfx.FontFace
+	mono     bool
+	monoFace gfx.MonoFace
 }
 
 func (state *textStyleState) apply(context js.Value, style gfx.TextStyle) {
-	if state.set && state.color == style.Color && state.size == style.Size && state.weight == style.Weight && state.italic == style.Italic {
+	if state.set && state.color == style.Color && state.size == style.Size && state.weight == style.Weight && state.italic == style.Italic && state.face == style.Face && state.mono == style.Mono && state.monoFace == style.MonoFace {
 		return
 	}
 	if !state.set || state.color != style.Color {
 		context.Set("fillStyle", cssColor(style.Color))
 	}
-	if !state.set || state.size != style.Size || state.weight != style.Weight || state.italic != style.Italic {
+	if !state.set || state.size != style.Size || state.weight != style.Weight || state.italic != style.Italic || state.face != style.Face || state.mono != style.Mono || state.monoFace != style.MonoFace {
 		if style.Mono {
 			context.Set("font", cssMonoFont(style.Size, style.Weight, style.Italic, style.MonoFace))
 		} else {
-			context.Set("font", cssFontStyle(style.Size, style.Weight, style.Italic))
+			context.Set("font", cssFaceFont(style.Size, style.Weight, style.Italic, style.Face))
 		}
 	}
-	*state = textStyleState{set: true, color: style.Color, size: style.Size, weight: style.Weight, italic: style.Italic}
+	*state = textStyleState{set: true, color: style.Color, size: style.Size, weight: style.Weight, italic: style.Italic, face: style.Face, mono: style.Mono, monoFace: style.MonoFace}
 }

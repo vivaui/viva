@@ -350,6 +350,7 @@ uint64_t viva_label_content_hash(viva_text_label config) {
     uint32_t contentFlags = config.flags & ~VIVA_LABEL_CLIPPED;
     hash = viva_hash_bytes(hash, &contentFlags, sizeof(contentFlags));
     hash = viva_hash_bytes(hash, &config.mono_face, sizeof(config.mono_face));
+    hash = viva_hash_bytes(hash, &config.face, sizeof(config.face));
     hash = viva_hash_bytes(hash, &config.font_generation, sizeof(config.font_generation));
     if (config.runs != NULL) {
         hash = viva_hash_bytes(hash, config.runs, config.run_count * sizeof(viva_text_run));
@@ -525,6 +526,7 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
         _originY = viva_quantized_origin(config.origin_y);
         _hash = viva_label_content_hash(config);
         _fontGeneration = config.font_generation;
+        _face = config.face;
         _mono = (config.flags & VIVA_LABEL_MONO) != 0;
         _monoFace = config.mono_face;
         _cellWidth = config.cell_width;
@@ -612,7 +614,7 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
     // Content identity: font, color, and text. Position never matters (the
     // quad supplies it each draw); size matters only for texel alignment,
     // which live resize may temporarily relax.
-    if (_fontSize != config.font_size || _fontWeight != config.font_weight || _fontGeneration != config.font_generation) {
+    if (_fontSize != config.font_size || _fontWeight != config.font_weight || _fontGeneration != config.font_generation || _face != config.face) {
         return NO;
     }
     if (_italic != ((config.flags & VIVA_LABEL_ITALIC) != 0)) {
@@ -1043,7 +1045,7 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
             CFRelease(line);
         }
     } else {
-        viva_text_line *shaped = viva_shared_text_line_style(value, _fontSize, _fontWeight, _italic);
+        viva_text_line *shaped = viva_shared_text_line_face(value, _fontSize, _fontWeight, _italic, _face);
         if (shaped != NULL) {
             viva_draw_text_line(context, shaped, foreground, _originX, baseline);
             viva_text_line_release(shaped);

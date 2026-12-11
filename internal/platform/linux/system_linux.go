@@ -716,6 +716,12 @@ func SetCursorShape(shape uint8) error {
 		}
 		win.api.freeCursor(win.connection, themed)
 	}
+	// Without libxcb-cursor, libXcursor still has the desktop's picture of the
+	// shape at the desktop's size; only a machine with neither library gets the
+	// cursor font's fixed glyph.
+	if win.applyThemePicture(shape) {
+		return nil
+	}
 	font := win.api.generateID(win.connection)
 	fontName := []byte("cursor")
 	if err := win.checkRequest("open cursor font", win.api.openFont(win.connection, font, uint16(len(fontName)), &fontName[0])); err != nil {

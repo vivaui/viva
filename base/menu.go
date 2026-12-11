@@ -281,6 +281,7 @@ type MenuItems struct {
 	at                 Rect // where a ContextMenu opened
 	rowSize            float32
 	side               menuSide // the edge of the anchor a Menu opens on
+	placeAlign         Align    // how the menu's edges line up with the anchor's across that side
 	widthMin, widthMax float32  // the least and greatest surface width; zero keeps the default
 
 	// A submenu's menu, and the menu of the one open in it: root is the Menu or
@@ -466,6 +467,14 @@ func (m *MenuItems) Above() { m.side = menuAbove }
 // list or a popup, which should leave the rows under it in sight, as a submenu
 // leaves its menu. A submenu and a ContextMenu are not affected.
 func (m *MenuItems) Beside() { m.side = MenuBeside }
+
+// Align sets which edges of the menu and its anchor line up across the menu's
+// side: Auto or Start, the default, joins their start edges, End joins their end
+// edges, and Center centers the menu on the anchor. The anchor of a menu that
+// hangs off a trigger at a panel's right edge takes End, so the menu opens under
+// the trigger instead of far to its left, where the pointer would have to travel
+// to the rows. A submenu and a ContextMenu are not affected.
+func (m *MenuItems) Align(a Align) { m.placeAlign = a }
 
 // WidthRange sets the least and greatest width of the menu's surface. Zero keeps
 // the menu's own minimum (128 for a Menu, 144 for a ContextMenu) or leaves that end
@@ -756,6 +765,7 @@ func (p *Page) DeclareMenu(c C, menu *MenuItems, scope gfx.Scope, open *bool, An
 	}
 	menu.layer = f.WidgetLayer() + 2 // over the page, and over a dialog it is declared in
 	menu.side = menuBelow            // unless body says otherwise again in this paint
+	menu.placeAlign = Auto           // unless body says otherwise again in this paint
 	menu.fresh()
 	menu.declare(body)
 	if f.Surface != nil && f.Surface.Clicked(scope.At(MenuDismiss)) {
@@ -768,20 +778,20 @@ func (p *Page) DeclareMenu(c C, menu *MenuItems, scope gfx.Scope, open *bool, An
 		anchorBox := Box{f: f, i: Anchor, gen: f.gen}
 		switch menu.side {
 		case menuAbove:
-			popup.AboveBox(anchorBox, 4, Start)
+			popup.AboveBox(anchorBox, 4, menu.placeAlign)
 		case MenuBeside:
-			popup.BesideBox(anchorBox, 4, Start)
+			popup.BesideBox(anchorBox, 4, menu.placeAlign)
 		default:
-			popup.BelowBox(anchorBox, 4, Start)
+			popup.BelowBox(anchorBox, 4, menu.placeAlign)
 		}
 	} else if opened != nil && opened.anchored {
 		switch menu.side {
 		case menuAbove:
-			popup.Above(menu.at, 4, Start)
+			popup.Above(menu.at, 4, menu.placeAlign)
 		case MenuBeside:
-			popup.Beside(menu.at, 4, Start)
+			popup.Beside(menu.at, 4, menu.placeAlign)
 		default:
-			popup.Below(menu.at, 4, Start)
+			popup.Below(menu.at, 4, menu.placeAlign)
 		}
 	} else {
 		height = min(height, max(f.bounds.Height-2*DropdownMenuPadding, 0))

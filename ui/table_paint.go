@@ -81,10 +81,15 @@ func paintTableScrollbars(f *Frame, t *TableDecl, r, body Rect, Content gfx.Size
 	if t.GetSpec().HideHoverScrollbars && verticalID.IsZero() {
 		verticalLabel = ""
 	}
+	var barStyle components.ScrollBarStyle
+	if f.GetPage() != nil {
+		barStyle = f.GetPage().GetConfig().BarStyle
+	}
 	areaBounds := Rect{X: r.X, Y: body.Y, Width: r.Width, Height: r.Y + r.Height - body.Y}
 	area := components.BeginScrollArea(f.Surface, f.Palette, areaBounds, Content).
 		Offset(offsetX, offsetY).
 		Frozen(frozenWidth).
+		Bars(barStyle).
 		ScrollbarSize(size).
 		HoverScrollbars(revealed)
 	if t.GetSpec().ScrollbarGutter > 0 {

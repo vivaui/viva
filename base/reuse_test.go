@@ -337,3 +337,52 @@ func TestReusedPaintsKeepTheRoutesOnePaintMakes(t *testing.T) {
 		t.Fatal("the hovers did not reuse the declaration")
 	}
 }
+
+// A declaration painted while delivering an event is not kept for the repaint
+// that follows, even when the event is a held PointerMove that did not reach a
+// Page.onPointer route before Canvas.DeliverPointer ran.
+func TestEventPassDeclarationIsNotKept(t *testing.T) {
+	split := ui.SplitterState{Pos: 200}
+	var syncedPos float32
+	var viewCalls int
+	page := ui.NewPage(ui.PageConfig{
+		View: func(c ui.C) {
+			viewCalls++
+			syncedPos = split.Pos
+			ui.Row(c).Fill().Children(func() {
+				ui.Column(c).Width(syncedPos).Children(func() { ui.Text(c, "left") })
+				ui.Splitter(c, &split).Mins(80, 80).Label("Split")
+				ui.Column(c).Grow(1).Children(func() { ui.Text(c, "right") })
+			})
+		},
+	})
+	d, err := app.NewDriver(ui.Configure(page, app.Config{Width: 480, Height: 320}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	var x, y float32
+	for _, hit := range d.Snapshot().Hits {
+		if hit.Label == "Split" && !hit.IsLabel && !hit.ID.IsZero() {
+			x, y = hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2
+			break
+		}
+	}
+	if err := d.Press(x, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	viewsBeforeMove := viewCalls
+	if err := d.Move(x+50, y); err != nil {
+		t.Fatal(err)
+	}
+	if split.Pos != 250 || syncedPos != 250 {
+		t.Fatalf("after drag move split.Pos=%v syncedPos=%v, want 250", split.Pos, syncedPos)
+	}
+	if got := viewCalls - viewsBeforeMove; got < 2 {
+		t.Fatalf("drag move ran View %d times (deliver + repaint), want >= 2", got)
+	}
+	if err := d.Release(x+50, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+}

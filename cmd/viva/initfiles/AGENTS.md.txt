@@ -156,7 +156,8 @@ func (m *model) page(c ui.C) {
   moves, stay a moment after the pointer leaves, and fade out; `.AlwaysScrollbars()` keeps them drawn at rest
   instead of revealing them on hover. `.ScrollbarSize(px)` sets their thickness (a right `Pad` leaves the gutter
   they sit in instead of covering the content). `PageConfig.ScrollbarSize` sets the page's default thickness for
-  every bar that does not set its own. `.ScrollbarIDs(vertical, horizontal)` names the two bars with your own
+  every bar that does not set its own, and `.Bars(components.ScrollBarStyle{Size, HoverSize, Inset, MinThumb})` /
+  `PageConfig.BarStyle` override bar geometry. `.ScrollbarIDs(vertical, horizontal)` names the two bars with your own
   identities (by default they are named under the area's), and `.ScrollbarLabels(vertical, horizontal)` names
   them to assistive technology.
   An area a paint does not declare forgets its offset (a closed dialog, another tab).
@@ -704,7 +705,7 @@ err := app.RunApplication(func(a *app.Application) error {
 ## The theme (gfx.Theme; `gfx.LightTheme()`, `gfx.DarkTheme()`)
 
 Colors, all `gfx.Color`: `Background`, `Foreground`, `Card`, `CardForeground`, `CardElevated`, `Popover`,
-`PopoverForeground`, `Muted`, `MutedForeground`, `Border`, `Hover`, `Input`, `Primary`, `PrimaryForeground`,
+`PopoverForeground`, `Tooltip`, `Muted`, `MutedForeground`, `Border`, `Hover`, `Input`, `Primary`, `PrimaryForeground`,
 `Selection`, `SelectionForeground`, `Secondary`, `SecondaryForeground`, `Accent`, `AccentForeground`, `Ring`, `Success`, `Danger`, `DangerForeground`, `Warning` (the warning status color; `Theme.WarningColor` falls back to `Danger` when a hand-built theme leaves it zero), and
 `Chart` (an array of five). There is no `Surface`, `Text` or `Error`: use `Card`, `Foreground`, `Danger`.
 A `gfx.Color` is `{Red, Green, Blue, Alpha float32}` with each in 0..1 (so `gfx.Color{Alpha: 0.5}` is a black scrim);

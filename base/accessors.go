@@ -979,6 +979,9 @@ func (x *ScrollState) GetBarSince() time.Duration { return x.barSince }
 // GetBarSize reads the barSize of ScrollState for the styled painting layer.
 func (x *ScrollState) GetBarSize() float32 { return x.barSize }
 
+// GetBarStyle reads the barStyle of ScrollState for the styled painting layer.
+func (x *ScrollState) GetBarStyle() ScrollBarStyle { return x.barStyle }
+
 // GetBars reads the bars of ScrollState for the styled painting layer.
 func (x *ScrollState) GetBars() bool { return x.bars }
 

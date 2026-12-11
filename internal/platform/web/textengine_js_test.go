@@ -26,6 +26,10 @@ func TestBrowserEnginePassesTheTextEngineContract(t *testing.T) {
 	textenginetest.Run(t, browserEngine(t))
 }
 
+func TestProportionalFacesPassBrowserShapingContract(t *testing.T) {
+	textenginetest.RunFaces(t, browserEngine(t), "Arial", "Georgia")
+}
+
 // The advance Canvas 2D draws and the extent the DOM lays out are two measurements of one
 // line; a caret at the end of the line has to land where the last glyph ends.
 func TestBrowserWidthAndCaretAgreeOnMixedScripts(t *testing.T) {

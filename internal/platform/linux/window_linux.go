@@ -57,9 +57,13 @@ type window struct {
 	pendingIcon    platform.WindowIcon
 	moveResizeAtom uint32
 	cursor         uint32
-	// themed is the cursor theme's loader, tried once.
+	// themed is the cursor theme's loader through libxcb-cursor, tried once.
 	themed       *themedCursors
 	cursorsTried bool
+	// xcursor is the pointer theme's picture loader through libXcursor, used
+	// when libxcb-cursor is absent; tried once, like themed.
+	xcursor      *xcursorLibrary
+	xcursorTried bool
 	// render is what application cursor pictures need, tried once; renderErr says why it is nil.
 	render              *xcbRender
 	renderTried         bool
@@ -1915,6 +1919,8 @@ func (win *window) close() {
 	}
 	win.themed.close()
 	win.themed = nil
+	win.xcursor.close()
+	win.xcursor = nil
 	if win.connection != 0 {
 		win.closeSync()
 		win.closeFrame()

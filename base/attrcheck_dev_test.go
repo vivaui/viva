@@ -207,3 +207,12 @@ func TestATableWithoutColumnsIsReported(t *testing.T) {
 		f.Table(&TableState{}, TableSpec{Rows: tree.Sub(page, tree.Name("attr-table")), Source: &devTableRows{n: 1}})
 	}, "Table", "rows without Columns")
 }
+
+func TestTextareaAcceptsMono(t *testing.T) {
+	drawBase(func(f *Frame) {
+		f.Column().Children(func() {
+			f.Textarea(TextareaSnapshot{Value: "a"}).Mono()
+			f.Textarea(TextareaSnapshot{Value: "b"}).MonoFace(gfx.MonoClassic)
+		})
+	})
+}
