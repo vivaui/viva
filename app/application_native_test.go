@@ -4,10 +4,79 @@ package app
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/platform"
 )
+
+type nativeDesktopTestControl struct {
+	fakeWindow
+	minimizes int
+	path      string
+	edited    bool
+}
+
+func (control *nativeDesktopTestControl) Minimize() error { control.minimizes++; return nil }
+func (control *nativeDesktopTestControl) SetDocumentIdentity(path string, edited bool) error {
+	control.path, control.edited = path, edited
+	return nil
+}
+
+func TestResultWindowForwardsDesktopWindowCommands(t *testing.T) {
+	native := &nativeDesktopTestControl{}
+	window := &Window{control: resultWindow{WindowControl: native}}
+	if err := window.Minimize(); err != nil || native.minimizes != 1 {
+		t.Fatalf("minimize=%d err=%v", native.minimizes, err)
+	}
+	identity := DocumentIdentity{Edited: true}
+	if err := window.SetDocumentIdentity(identity); err != nil || !native.edited {
+		t.Fatalf("identity=%q/%t err=%v", native.path, native.edited, err)
+	}
+}
+
+type nativeDesktopTestApplication struct {
+	platform.Application
+	dock []platform.MenuBarItem
+	jump platform.JumpList
+}
+
+func (application *nativeDesktopTestApplication) SetDockMenu(items []platform.MenuBarItem) error {
+	application.dock = items
+	return nil
+}
+
+func (application *nativeDesktopTestApplication) SetJumpList(value platform.JumpList) error {
+	application.jump = value
+	return nil
+}
+
+func TestNativeHostForwardsDesktopMenusAndUnsupportedPlatforms(t *testing.T) {
+	native := &nativeDesktopTestApplication{}
+	host := nativeHost{native: native}
+	selected := false
+	if err := host.SetDockMenu([]MenuBarItem{{Title: "New Window", OnSelect: func() gfx.EventResult {
+		selected = true
+		return gfx.EventResult{}
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	native.dock[0].OnSelect()
+	if !selected || native.dock[0].Title != "New Window" {
+		t.Fatal("native Dock menu lost its callback or title")
+	}
+	list := JumpList{Recent: true, Tasks: []JumpListTask{{Title: "New Window", Arguments: []string{"--new-window", "中文 spaced.md"}}}}
+	if err := host.SetJumpList(list); err != nil || !native.jump.Recent || !reflect.DeepEqual(native.jump.Tasks[0].Arguments, list.Tasks[0].Arguments) {
+		t.Fatalf("native Jump List=%+v err=%v", native.jump, err)
+	}
+	unsupported := nativeHost{native: struct{ platform.Application }{}}
+	for _, err := range []error{unsupported.SetDockMenu(nil), unsupported.SetJumpList(JumpList{})} {
+		if !errors.Is(err, ErrUnsupported) {
+			t.Fatalf("unsupported native menu result=%v", err)
+		}
+	}
+}
 
 func TestResultWindowForwardsSetSize(t *testing.T) {
 	native := &sizingWindow{}

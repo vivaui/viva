@@ -44,6 +44,8 @@ double viva_panel_dismissed_at = -1000.0;
 
 void viva_application_close_window(void *window);
 void viva_application_close_all(void);
+__attribute__((weak)) void vivaApplicationPausePosts(void) {}
+__attribute__((weak)) int vivaApplicationStopPosts(void) { return 1; }
 
 /* The status item module (status_item_darwin.m) installs these when it creates
  * its first item, so the event loop can take an item away and clear them at the
@@ -4532,6 +4534,8 @@ static NSRect viva_screens_union(void) {
 - (int)setFullscreenAllMonitors;
 - (int)changeDecoration:(BOOL)decorated;
 - (void)setWindowTitle:(NSString *)title;
+- (BOOL)minimizeWindow;
+- (void)setDocumentPath:(NSString *)path edited:(BOOL)edited;
 - (void)setAlwaysOnTop:(BOOL)enabled;
 - (BOOL)isFullscreen;
 - (void)reopenWindow;
@@ -5233,6 +5237,19 @@ static NSRect viva_screens_union(void) {
     }
 }
 
+- (BOOL)minimizeWindow {
+    if (_window == nil || !_running || !(_window.styleMask & NSWindowStyleMaskMiniaturizable)) {
+        return NO;
+    }
+    [_window miniaturize:nil];
+    return YES;
+}
+
+- (void)setDocumentPath:(NSString *)path edited:(BOOL)edited {
+    _window.representedURL = path.length > 0 ? [NSURL fileURLWithPath:path] : nil;
+    _window.documentEdited = edited;
+}
+
 /* One screen's native full screen is a Space of its own that AppKit animates,
  * so the window goes there and back by toggleFullScreen: and the request is
  * reconciled with where the window is when each transition ends. */
@@ -5762,6 +5779,11 @@ static void viva_reset_profile_counters(void) {
 @end
 
 @implementation VivaApplicationDelegate
+- (NSMenu *)applicationDockMenu:(NSApplication *)sender {
+    (void)sender;
+    return (NSMenu *)viva_menu_dock_get();
+}
+
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     if (vivaApplicationQuitRequested()) {
         return NSTerminateCancel;
@@ -6093,43 +6115,54 @@ static void viva_collect_closed_windows(void) {
 int viva_application_run(void) {
     @autoreleasepool {
         NSApplication *application = [NSApplication sharedApplication];
-        while (viva_application_windows.count > 0) {
-            @autoreleasepool {
-                NSEvent *event = [application
-                    nextEventMatchingMask:NSEventMaskAny
-                                  untilDate:[NSDate distantFuture]
-                                     inMode:NSDefaultRunLoopMode
-                                    dequeue:YES];
-                if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_RESIZE_EVENT) {
-                    NSUInteger count = viva_application_windows.count;
-                    for (NSUInteger index = 0; index < count; index++) {
-                        [[viva_application_windows objectAtIndex:index] reportPendingResize:(uintptr_t)event.data1];
+        for (;;) {
+            while (viva_application_windows.count > 0) {
+                @autoreleasepool {
+                    NSEvent *event = [application
+                        nextEventMatchingMask:NSEventMaskAny
+                                      untilDate:[NSDate distantFuture]
+                                         inMode:NSDefaultRunLoopMode
+                                        dequeue:YES];
+                    if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_RESIZE_EVENT) {
+                        NSUInteger count = viva_application_windows.count;
+                        for (NSUInteger index = 0; index < count; index++) {
+                            [[viva_application_windows objectAtIndex:index] reportPendingResize:(uintptr_t)event.data1];
+                        }
+                    } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_REDRAW_EVENT) {
+                        NSUInteger count = viva_application_windows.count;
+                        for (NSUInteger index = 0; index < count; index++) {
+                            [[viva_application_windows objectAtIndex:index] requestRedraw:(uintptr_t)event.data1];
+                        }
+                    } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_CLOSE_EVENT) {
+                        VivaAppDelegate *delegate = viva_find_window((void *)(uintptr_t)event.data1);
+                        if (delegate != nil) {
+                            [delegate confirmClose];
+                        }
+                    } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_HIDE_EVENT) {
+                        [viva_find_window((void *)(uintptr_t)event.data1) hideWindow];
+                    } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_SHOW_EVENT) {
+                        [viva_find_window((void *)(uintptr_t)event.data1) showWindow];
+                    } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_QUIT_EVENT) {
+                        viva_application_close_all();
+                    } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_STATUS_REMOVE_EVENT) {
+                        if (viva_status_remove_hook != NULL) {
+                            viva_status_remove_hook((void *)(uintptr_t)event.data1);
+                        }
+                    } else if (event != nil) {
+                        [application sendEvent:event];
                     }
-                } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_REDRAW_EVENT) {
-                    NSUInteger count = viva_application_windows.count;
-                    for (NSUInteger index = 0; index < count; index++) {
-                        [[viva_application_windows objectAtIndex:index] requestRedraw:(uintptr_t)event.data1];
-                    }
-                } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_CLOSE_EVENT) {
-                    VivaAppDelegate *delegate = viva_find_window((void *)(uintptr_t)event.data1);
-                    if (delegate != nil) {
-                        [delegate confirmClose];
-                    }
-                } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_HIDE_EVENT) {
-                    [viva_find_window((void *)(uintptr_t)event.data1) hideWindow];
-                } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_SHOW_EVENT) {
-                    [viva_find_window((void *)(uintptr_t)event.data1) showWindow];
-                } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_QUIT_EVENT) {
-                    viva_application_close_all();
-                } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_STATUS_REMOVE_EVENT) {
-                    if (viva_status_remove_hook != NULL) {
-                        viva_status_remove_hook((void *)(uintptr_t)event.data1);
-                    }
-                } else if (event != nil) {
-                    [application sendEvent:event];
+                    [application updateWindows];
+                    viva_collect_closed_windows();
                 }
-                [application updateWindows];
-                viva_collect_closed_windows();
+            }
+            /* A queued callback may open another window; close post admission
+             * only once the queue stays empty. */
+            vivaApplicationPausePosts();
+            if (viva_application_windows.count > 0) {
+                continue;
+            }
+            if (vivaApplicationStopPosts()) {
+                break;
             }
         }
 
@@ -6352,6 +6385,36 @@ int viva_application_set_title(void *window, const char *title) {
     } else {
         dispatch_sync(dispatch_get_main_queue(), work);
     }
+    [value release];
+    return found;
+}
+
+int viva_application_minimize_window(void *window) {
+    __block int status = 0;
+    void (^work)(void) = ^{
+        VivaAppDelegate *delegate = viva_find_window(window);
+        if (delegate != nil) {
+            status = [delegate minimizeWindow] ? 1 : -1;
+        }
+    };
+    if ([NSThread isMainThread]) { work(); }
+    else { dispatch_sync(dispatch_get_main_queue(), work); }
+    return status;
+}
+
+int viva_application_set_document_identity(void *window, const char *path, int edited) {
+    NSString *value = [[NSString alloc] initWithUTF8String:path != NULL ? path : ""];
+    if (value == nil) { return 0; }
+    __block int found = 0;
+    void (^work)(void) = ^{
+        VivaAppDelegate *delegate = viva_find_window(window);
+        if (delegate != nil) {
+            [delegate setDocumentPath:value edited:edited != 0];
+            found = 1;
+        }
+    };
+    if ([NSThread isMainThread]) { work(); }
+    else { dispatch_sync(dispatch_get_main_queue(), work); }
     [value release];
     return found;
 }

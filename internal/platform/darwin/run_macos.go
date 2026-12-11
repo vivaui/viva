@@ -28,16 +28,19 @@ func RunApplication(start platform.ApplicationStart) error {
 	if status := C.viva_application_begin(); status != 0 {
 		return nativeStatusError(status)
 	}
+	startApplicationPosts()
+	defer stopApplicationPosts()
 	application := &nativeApplication{}
 	defer application.SetQuitRequestHandler(nil)
 	defer application.SetReopenHandler(nil)
+	defer application.installDockMenu(nil)
 	if err := start(application); err != nil {
 		C.viva_application_close_all()
-		if application.windows > 0 {
-			_ = C.viva_application_run()
-		}
+		startApplicationEventLoopPosts()
+		_ = C.viva_application_run()
 		return err
 	}
+	startApplicationEventLoopPosts()
 	status := C.viva_application_run()
 	if application.firstErr != nil {
 		return application.firstErr

@@ -278,6 +278,7 @@ const (
 	// commandWake does nothing but make the loop look at its connection again.
 	commandWake
 	commandSetPosition
+	commandMinimize
 )
 
 type nativeWindow struct {

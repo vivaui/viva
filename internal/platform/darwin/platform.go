@@ -127,6 +127,32 @@ func (window *nativeWindow) SetTitle(title string) error {
 	return nil
 }
 
+func (window *nativeWindow) Minimize() error {
+	if window == nil || window.closed.Load() {
+		return fmt.Errorf("darwin: window is closed")
+	}
+	status := C.viva_application_minimize_window(window.token)
+	if status < 0 {
+		return fmt.Errorf("darwin: window cannot be minimized")
+	}
+	if status == 0 {
+		return fmt.Errorf("darwin: window is unavailable")
+	}
+	return nil
+}
+
+func (window *nativeWindow) SetDocumentIdentity(path string, edited bool) error {
+	if window == nil || window.closed.Load() {
+		return fmt.Errorf("darwin: window is closed")
+	}
+	value := C.CString(path)
+	defer C.free(unsafe.Pointer(value))
+	if C.viva_application_set_document_identity(window.token, value, C.int(boolInt(edited))) == 0 {
+		return fmt.Errorf("darwin: window is unavailable")
+	}
+	return nil
+}
+
 func (window *nativeWindow) Fullscreen() bool {
 	return window != nil && !window.closed.Load() && C.viva_application_fullscreen(window.token) != 0
 }

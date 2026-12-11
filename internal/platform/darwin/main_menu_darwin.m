@@ -5,6 +5,14 @@
 
 static NSString *viva_application_name;
 static NSMutableArray<NSMenu *> *viva_pending_menus;
+static NSMenu *viva_dock_menu;
+
+void viva_menu_dock_install(void *menu) {
+    [viva_dock_menu release];
+    viva_dock_menu = (NSMenu *)menu;
+}
+
+void *viva_menu_dock_get(void) { return (void *)viva_dock_menu; }
 
 static NSMenuItem *viva_menu_item(NSMenu *menu, NSString *title, SEL action, NSString *key,
                                   NSEventModifierFlags modifiers) {

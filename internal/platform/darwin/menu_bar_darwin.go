@@ -9,6 +9,7 @@ package darwin
 import "C"
 
 import (
+	"fmt"
 	"sync"
 	"unsafe"
 
@@ -21,12 +22,16 @@ import (
 var menuBarActions struct {
 	sync.Mutex
 	actions map[int32]func()
+	dock    map[int32]func()
 }
 
 //export vivaMenuAction
 func vivaMenuAction(action C.int32_t) {
 	menuBarActions.Lock()
 	fn := menuBarActions.actions[int32(action)]
+	if action < 0 {
+		fn = menuBarActions.dock[int32(action)]
+	}
 	menuBarActions.Unlock()
 	if fn != nil {
 		fn()
@@ -36,23 +41,71 @@ func vivaMenuAction(action C.int32_t) {
 // SetMenuBar installs the application's own menus between the application menu
 // and the Window menu.
 func (application *nativeApplication) SetMenuBar(menus []platform.MenuBarMenu) error {
-	menuBarActions.Lock()
-	menuBarActions.actions = make(map[int32]func())
-	menuBarActions.Unlock()
+	actions := make(map[int32]func())
 	var next int32
 	C.viva_menu_bar_begin()
 	for _, menu := range menus {
 		title := C.CString(menu.Title)
 		handle := C.viva_menu_create(title)
 		C.free(unsafe.Pointer(title))
-		addMenuBarItems(handle, menu.Items, &next)
+		addMenuBarItems(handle, menu.Items, &next, actions)
 		C.viva_menu_bar_add(handle)
 	}
+	menuBarActions.Lock()
+	menuBarActions.actions = actions
+	menuBarActions.Unlock()
 	C.viva_menu_bar_install()
 	return nil
 }
 
-func addMenuBarItems(menu unsafe.Pointer, items []platform.MenuBarItem, next *int32) {
+func (application *nativeApplication) SetDockMenu(items []platform.MenuBarItem) error {
+	items = cloneMenuBarItems(items)
+	mainThread := CheckApplicationThread() == nil
+	if mainThread && !applicationPostsRunning() {
+		return fmt.Errorf("darwin: cannot set Dock menu after the application event loop stopped")
+	}
+	if !runOnMainThread(mainThread, PostIfRunning, func() {
+		application.installDockMenu(items)
+	}) {
+		return fmt.Errorf("darwin: cannot set Dock menu after the application event loop stopped")
+	}
+	return nil
+}
+
+func (application *nativeApplication) installDockMenu(items []platform.MenuBarItem) {
+	actions := make(map[int32]func())
+	var menu unsafe.Pointer
+	if len(items) > 0 {
+		title := C.CString("")
+		menu = C.viva_menu_create(title)
+		C.free(unsafe.Pointer(title))
+		next := int32(-1 << 31)
+		addMenuBarItems(menu, items, &next, actions)
+	}
+	menuBarActions.Lock()
+	menuBarActions.dock = actions
+	menuBarActions.Unlock()
+	C.viva_menu_dock_install(menu)
+}
+
+func cloneMenuBarItems(items []platform.MenuBarItem) []platform.MenuBarItem {
+	cloned := make([]platform.MenuBarItem, len(items))
+	for index, item := range items {
+		item.Items = cloneMenuBarItems(item.Items)
+		cloned[index] = item
+	}
+	return cloned
+}
+
+func runOnMainThread(isMainThread bool, post func(func()) bool, work func()) bool {
+	if isMainThread {
+		work()
+		return true
+	}
+	return post(work)
+}
+
+func addMenuBarItems(menu unsafe.Pointer, items []platform.MenuBarItem, next *int32, actions map[int32]func()) {
 	for _, item := range items {
 		if item.Separator {
 			C.viva_menu_add_separator(menu)
@@ -61,7 +114,7 @@ func addMenuBarItems(menu unsafe.Pointer, items []platform.MenuBarItem, next *in
 		title := C.CString(item.Title)
 		if len(item.Items) > 0 {
 			submenu := C.viva_menu_create(title)
-			addMenuBarItems(submenu, item.Items, next)
+			addMenuBarItems(submenu, item.Items, next, actions)
 			C.viva_menu_add_submenu(menu, title, submenu)
 			C.free(unsafe.Pointer(title))
 			continue
@@ -70,9 +123,7 @@ func addMenuBarItems(menu unsafe.Pointer, items []platform.MenuBarItem, next *in
 		action := *next
 		*next++
 		if item.OnSelect != nil {
-			menuBarActions.Lock()
-			menuBarActions.actions[action] = item.OnSelect
-			menuBarActions.Unlock()
+			actions[action] = item.OnSelect
 		}
 		enabled := C.int(0)
 		if !item.Disabled {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -437,6 +438,34 @@ func TestDriverRecordsOpenPathAndOpensNothing(t *testing.T) {
 		if opened, _ := driver.LastOpenedPath(); opened != file {
 			t.Fatalf("a refused file reached the driver: %q", opened)
 		}
+	}
+}
+
+func TestOpenPathRejectsMalformedUTF8BeforeDriverDispatch(t *testing.T) {
+	driver, err := NewDriver(Config{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+
+	directory := t.TempDir()
+	malformed := filepath.Join(directory, "invalid-\xff.pdf")
+	if err := OpenPath(malformed); err == nil || !strings.Contains(err.Error(), "UTF-8") {
+		t.Fatalf("malformed file path error = %v; want an explicit UTF-8 rejection", err)
+	}
+	if opened, ok := driver.LastOpenedPath(); ok {
+		t.Fatalf("malformed path reached the opener: %q", opened)
+	}
+
+	valid := filepath.Join(directory, "中文 notes 'quoted' #1.pdf")
+	if err := os.WriteFile(valid, []byte("document"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := OpenPath(valid); err != nil {
+		t.Fatal(err)
+	}
+	if opened, ok := driver.LastOpenedPath(); !ok || opened != valid {
+		t.Fatalf("valid path changed during dispatch: %q, %t", opened, ok)
 	}
 }
 

@@ -461,6 +461,8 @@ typedef struct {
  * are. Safe from any thread; off the main thread it waits for it. */
 int viva_monitors(viva_monitor *out, int capacity);
 int viva_application_set_title(void *window, const char *title);
+int viva_application_minimize_window(void *window);
+int viva_application_set_document_identity(void *window, const char *path, int edited);
 int viva_application_fullscreen(void *window);
 int viva_application_set_always_on_top(void *window, int enabled);
 int viva_application_change_decoration(void *window, int decorated);

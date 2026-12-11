@@ -19,6 +19,8 @@ import (
 )
 
 type applicationWindow struct {
+	minimizeRequest   atomic.Bool
+	document          app.DocumentIdentity
 	fullscreen        atomic.Bool
 	fullscreenRequest atomic.Int32
 	// sizeRequest is the content size SetSize queued for the loop, or nil.
@@ -48,6 +50,8 @@ type applicationStatusItem struct {
 }
 
 type applicationSession struct {
+	dockMenu []app.MenuBarItem
+	jumpList app.JumpList
 	mu       sync.Mutex
 	options  Options
 	nextID   uint64
@@ -106,6 +110,11 @@ func (application *applicationSession) OpenWindow(config app.Config, canvas *gfx
 		}
 	}
 	config.OnWake = func() {
+		if entry.minimizeRequest.Swap(false) {
+			if err := entry.session.driver.SetMinimized(true); err != nil {
+				panic(err)
+			}
+		}
 		if request := entry.fullscreenRequest.Swap(0); request != 0 {
 			var err error
 			if request == 3 {
@@ -234,6 +243,43 @@ func (window *headlessWindow) SetTitle(title string) error {
 		return fmt.Errorf("headless: window is closed")
 	}
 	entry.title = title
+	return nil
+}
+
+func (window *headlessWindow) Minimize() error {
+	window.application.mu.Lock()
+	entry := window.application.windows[window.id]
+	window.application.mu.Unlock()
+	if entry == nil {
+		return fmt.Errorf("headless: window is closed")
+	}
+	entry.minimizeRequest.Store(true)
+	entry.invalidator.Invalidate()
+	return nil
+}
+
+func (window *headlessWindow) SetDocumentIdentity(value app.DocumentIdentity) error {
+	window.application.mu.Lock()
+	defer window.application.mu.Unlock()
+	entry := window.application.windows[window.id]
+	if entry == nil {
+		return fmt.Errorf("headless: window is closed")
+	}
+	entry.document = value
+	return nil
+}
+
+func (application *applicationSession) SetDockMenu(items []app.MenuBarItem) error {
+	application.mu.Lock()
+	application.dockMenu = items
+	application.mu.Unlock()
+	return nil
+}
+
+func (application *applicationSession) SetJumpList(value app.JumpList) error {
+	application.mu.Lock()
+	application.jumpList = value
+	application.mu.Unlock()
 	return nil
 }
 

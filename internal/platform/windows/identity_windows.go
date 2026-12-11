@@ -1,6 +1,7 @@
 package windows
 
 import (
+	"fmt"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -9,7 +10,23 @@ import (
 )
 
 var setAppUserModelID = shell.NewProc("SetCurrentProcessExplicitAppUserModelID")
+var getAppUserModelID = shell.NewProc("GetCurrentProcessExplicitAppUserModelID")
 var appUserModelOnce sync.Once
+
+func currentApplicationID() (string, error) {
+	if err := getAppUserModelID.Find(); err != nil {
+		return "", err
+	}
+	var identity *uint16
+	status, _, _ := getAppUserModelID.Call(uintptr(unsafe.Pointer(&identity)))
+	if uint32(status) == 0x80004005 { // E_FAIL: no explicitly assigned process ID.
+		return "", nil
+	}
+	if err := hresult(status); err != nil {
+		return "", fmt.Errorf("windows: read application identity: %w", err)
+	}
+	return wideString(uintptr(unsafe.Pointer(identity))), nil
+}
 
 // setApplicationIdentity names the process to the taskbar by the window class the
 // application gave (platform.Config.Class), so its windows stay under one button

@@ -298,7 +298,7 @@ func (state *windowState) installFrame() {
 	// The actions are posted rather than performed, since they run inside the
 	// pointer handler and a size change would re-enter it.
 	*state.config.Actions = platform.WindowActions{
-		Minimize: func() { postMessage.Call(state.window, wmSysCommand, scMinimize, 0) },
+		Minimize: func() { _ = requestMinimize(state.window) },
 		ToggleMaximize: func() {
 			command := uintptr(scMaximize)
 			if state.zoomed() {
