@@ -27,34 +27,36 @@ const (
 	uiaNavigateFirstChild      = 3
 	uiaNavigateLastChild       = 4
 
-	uiaControlTypeProperty         = 30003
-	uiaAutomationIDProperty        = 30011
-	uiaNameProperty                = 30005
-	uiaHasKeyboardFocusProperty    = 30008
-	uiaIsKeyboardFocusableProperty = 30009
-	uiaIsEnabledProperty           = 30010
-	uiaClassNameProperty           = 30012
-	uiaHelpTextProperty            = 30013
-	uiaIsControlElementProperty    = 30016
-	uiaIsContentElementProperty    = 30017
-	uiaIsPasswordProperty          = 30019
-	uiaIsOffscreenProperty         = 30022
-	uiaFrameworkIDProperty         = 30024
-	uiaValueValueProperty          = 30045
-	uiaValueIsReadOnlyProperty     = 30046
-	uiaRangeValueValueProperty     = 30047
-	uiaExpandStateProperty         = 30070
-	uiaSelectionStateProperty      = 30079
-	uiaToggleStateProperty         = 30086
-	uiaPositionInSetProperty       = 30152
-	uiaSizeOfSetProperty           = 30153
-	uiaLiveSettingProperty         = 30135
-	uiaFullDescriptionProperty     = 30159
-	uiaIsDataValidForFormProperty  = 30186
-	uiaHeadingLevelProperty        = 30173
-	uiaItemStatusProperty          = 30026
-	uiaCanSelectMultipleProperty   = 30060
-	uiaAriaPropertiesProperty      = 30102
+	uiaControlTypeProperty             = 30003
+	uiaAutomationIDProperty            = 30011
+	uiaNameProperty                    = 30005
+	uiaHasKeyboardFocusProperty        = 30008
+	uiaIsKeyboardFocusableProperty     = 30009
+	uiaIsEnabledProperty               = 30010
+	uiaClassNameProperty               = 30012
+	uiaHelpTextProperty                = 30013
+	uiaIsControlElementProperty        = 30016
+	uiaIsContentElementProperty        = 30017
+	uiaIsPasswordProperty              = 30019
+	uiaIsTextPatternAvailableProperty  = 30040
+	uiaIsValuePatternAvailableProperty = 30043
+	uiaIsOffscreenProperty             = 30022
+	uiaFrameworkIDProperty             = 30024
+	uiaValueValueProperty              = 30045
+	uiaValueIsReadOnlyProperty         = 30046
+	uiaRangeValueValueProperty         = 30047
+	uiaExpandStateProperty             = 30070
+	uiaSelectionStateProperty          = 30079
+	uiaToggleStateProperty             = 30086
+	uiaPositionInSetProperty           = 30152
+	uiaSizeOfSetProperty               = 30153
+	uiaLiveSettingProperty             = 30135
+	uiaFullDescriptionProperty         = 30159
+	uiaIsDataValidForFormProperty      = 30186
+	uiaHeadingLevelProperty            = 30173
+	uiaItemStatusProperty              = 30026
+	uiaCanSelectMultipleProperty       = 30060
+	uiaAriaPropertiesProperty          = 30102
 
 	// UIA_HeadingLevel1Id is 80051; "none" is one below it.
 	uiaHeadingLevelNone = 80050
@@ -491,7 +493,8 @@ func appendNodeEvents(events []uiaEvent, provider *uiaProvider, oldNode, newNode
 	if !oldNode.Focused && newNode.Focused {
 		events = append(events, uiaEvent{provider, uiaFocusChangedEvent})
 	}
-	if newNode.Patterns().Has(platform.PatternText) {
+	textPattern := oldNode.Patterns().Has(platform.PatternText) || newNode.Patterns().Has(platform.PatternText)
+	if textPattern {
 		if changed&platform.ChangedValue != 0 {
 			events = append(events, uiaEvent{provider, uiaTextChangedEvent})
 		}
@@ -513,6 +516,8 @@ var propertyOrder = [...]struct {
 }{
 	{uiaNameProperty, platform.ChangedName},
 	{uiaControlTypeProperty, platform.ChangedRole},
+	{uiaIsValuePatternAvailableProperty, 0},
+	{uiaIsTextPatternAvailableProperty, 0},
 	{uiaHasKeyboardFocusProperty, platform.ChangedFocus},
 	{uiaIsEnabledProperty, platform.ChangedEnabled},
 	{uiaValueValueProperty, platform.ChangedValue},
@@ -537,6 +542,23 @@ var propertyOrder = [...]struct {
 func appendPropertyChanges(changes []uiaPropertyChange, provider *uiaProvider, oldNode, newNode platform.AccessibilityNode) []uiaPropertyChange {
 	changed := platform.DiffAccessibility(oldNode, newNode)
 	for _, entry := range propertyOrder {
+		switch entry.property {
+		case uiaControlTypeProperty:
+			if controlTypeForNode(oldNode) != controlTypeForNode(newNode) {
+				changes = append(changes, uiaPropertyChange{provider: provider, property: entry.property, oldNode: oldNode, newNode: newNode})
+			}
+			continue
+		case uiaIsTextPatternAvailableProperty:
+			if oldNode.Patterns().Has(platform.PatternText) != newNode.Patterns().Has(platform.PatternText) {
+				changes = append(changes, uiaPropertyChange{provider: provider, property: entry.property, oldNode: oldNode, newNode: newNode})
+			}
+			continue
+		case uiaIsValuePatternAvailableProperty:
+			if oldNode.Patterns().Has(platform.PatternValue) != newNode.Patterns().Has(platform.PatternValue) {
+				changes = append(changes, uiaPropertyChange{provider: provider, property: entry.property, oldNode: oldNode, newNode: newNode})
+			}
+			continue
+		}
 		if changed&entry.changed != 0 {
 			changes = append(changes, uiaPropertyChange{provider: provider, property: entry.property, oldNode: oldNode, newNode: newNode})
 		}
@@ -820,7 +842,7 @@ func uiaGetPropertyValue(this, property, result uintptr) uintptr {
 		if provider.Root {
 			value = integerVariant(uiaWindowControlType)
 		} else {
-			value = integerVariant(controlType(node.Role))
+			value = integerVariant(controlTypeForNode(node))
 		}
 	case uiaNameProperty:
 		if provider.Root {
@@ -1154,6 +1176,17 @@ func clipSelectionRow(row gfx.Rect, node platform.AccessibilityNode) (gfx.Rect, 
 	return gfx.Rect{X: left, Y: top, Width: right - left, Height: bottom - top}, right > left && bottom > top
 }
 
+// controlTypeForNode reports the UI Automation control type for node.
+// A non-secure group carrying an active custom text selection presents itself
+// as a Text element so UIA clients that skip generic Group containers still
+// inspect its TextPattern and ValuePattern.
+func controlTypeForNode(node platform.AccessibilityNode) int32 {
+	if node.Role == platform.A11yRoleGroup && node.TextSelection != nil && !node.Secure {
+		return uiaTextControlType
+	}
+	return controlType(node.Role)
+}
+
 // controlType is the UI Automation control type for a node role (see
 // platform.A11yRole*). Roles with no control type of their own are the closest
 // one: UI Automation has no heading, status or switch.
@@ -1245,9 +1278,13 @@ func propertyVariant(property int32, node platform.AccessibilityNode) (variant, 
 	case uiaNameProperty:
 		return stringVariant(node.Label)
 	case uiaControlTypeProperty:
-		return integerVariant(controlType(node.Role)), true
+		return integerVariant(controlTypeForNode(node)), true
 	case uiaHasKeyboardFocusProperty:
 		return booleanVariant(node.Focused), true
+	case uiaIsTextPatternAvailableProperty:
+		return booleanVariant(node.Patterns().Has(platform.PatternText)), true
+	case uiaIsValuePatternAvailableProperty:
+		return booleanVariant(node.Patterns().Has(platform.PatternValue)), true
 	case uiaIsKeyboardFocusableProperty:
 		return booleanVariant(node.Focusable && !node.Disabled), true
 	case uiaIsEnabledProperty:

@@ -231,6 +231,46 @@ func TestAtspiComponentExtentsAreInScreenPixels(t *testing.T) {
 	}
 }
 
+func TestAtspiExposesFullValueAndSelectedRangeBounds(t *testing.T) {
+	node := platform.AccessibilityNode{
+		ID: gfx.Item(1), Role: platform.A11yRoleGroup, Value: "prefix 世界 suffix", ReadOnly: true,
+		Selection: platform.AccessibilitySelection{Start: 7, End: 9, Valid: true},
+		TextSelection: &gfx.TextSelection{
+			Text: "世界", Start: 7, End: 9,
+			Bounds: []gfx.Rect{{X: 12, Y: 18, Width: 12, Height: 10}, {X: 12, Y: 30, Width: 20, Height: 10}},
+		},
+	}
+	test := newTestBridge([]platform.AccessibilityNode{node})
+	path := test.path(0)
+
+	text := test.call(path, atspiIfaceText, "GetText", func(e *dbus.Encoder) { e.Int32(0); e.Int32(-1) })
+	if got := dbus.NewDecoder(text.body).String(); got != node.Value {
+		t.Fatalf("GetText = %q, want complete value %q", got, node.Value)
+	}
+	selection := test.call(path, atspiIfaceText, "GetSelection", func(e *dbus.Encoder) { e.Int32(0) })
+	d := dbus.NewDecoder(selection.body)
+	if start, end := d.Int32(), d.Int32(); start != 7 || end != 9 {
+		t.Fatalf("GetSelection = %d..%d, want 7..9", start, end)
+	}
+
+	extents := func(coordinates uint32) [4]int32 {
+		answer := test.call(path, atspiIfaceText, "GetRangeExtents", func(e *dbus.Encoder) {
+			e.Int32(7)
+			e.Int32(9)
+			e.Uint32(coordinates)
+		})
+		d := dbus.NewDecoder(answer.body)
+		d.Align(8)
+		return [4]int32{d.Int32(), d.Int32(), d.Int32(), d.Int32()}
+	}
+	if got, want := extents(0), [4]int32{124, 86, 40, 44}; got != want {
+		t.Errorf("screen selection extents = %v, want %v", got, want)
+	}
+	if got, want := extents(1), [4]int32{24, 36, 40, 44}; got != want {
+		t.Errorf("window selection extents = %v, want %v", got, want)
+	}
+}
+
 func TestAtspiActionsReachTheApplication(t *testing.T) {
 	test := newTestBridge(demoNodes())
 	answer := test.call(test.path(3), atspiIfaceAction, "DoAction", func(e *dbus.Encoder) { e.Int32(0) })

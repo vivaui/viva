@@ -24,12 +24,12 @@ func TestAccessibilityHintCarriesInvalid(t *testing.T) {
 
 func TestNativeSelectionCountsInUTF16(t *testing.T) {
 	node := platform.AccessibilityNode{
-		Value:     "a\U0001F468b",
-		Selection: platform.AccessibilitySelection{Start: 1, End: 3, Valid: true},
+		Value:     "before a\U0001F468b after",
+		Selection: platform.AccessibilitySelection{Start: 8, End: 10, Valid: true},
 	}
 	start, end, length := nativeSelection(node)
-	if start != 1 || end != 4 || length != 4 {
-		t.Fatalf("selection = %d..%d of %d, want 1..4 of 4", start, end, length)
+	if start != 8 || end != 11 || length != 17 {
+		t.Fatalf("selection = %d..%d of %d, want 8..11 of 17", start, end, length)
 	}
 	if _, _, length := nativeSelection(platform.AccessibilityNode{Value: "x"}); length != 0 {
 		t.Fatal("a node with no caret reported a text length")

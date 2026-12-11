@@ -125,6 +125,47 @@ func TestUIAQueuesOnlyObservablePropertyChanges(t *testing.T) {
 	}
 }
 
+func TestUIANotifiesCustomTextPatternTransitions(t *testing.T) {
+	provider := &uiaProvider{}
+	group := platform.AccessibilityNode{ID: gfx.Item(1), Role: platform.A11yRoleGroup, Value: "complete selected value", ReadOnly: true}
+	text := group
+	text.Selection = platform.AccessibilitySelection{Start: 9, End: 17, Valid: true}
+	text.TextSelection = &gfx.TextSelection{Text: "selected", Start: 9, End: 17}
+	for _, transition := range []struct {
+		name string
+		old  platform.AccessibilityNode
+		next platform.AccessibilityNode
+	}{
+		{name: "selection added", old: group, next: text},
+		{name: "selection removed", old: text, next: group},
+	} {
+		t.Run(transition.name, func(t *testing.T) {
+			oldNode, newNode := transition.old, transition.next
+			properties := appendPropertyChanges(nil, provider, oldNode, newNode)
+			want := []int32{uiaControlTypeProperty, uiaIsValuePatternAvailableProperty, uiaIsTextPatternAvailableProperty}
+			if len(properties) != len(want) {
+				t.Fatalf("property notifications = %+v, want %v", properties, want)
+			}
+			for index, property := range want {
+				if properties[index].property != property {
+					t.Fatalf("property notification %d = %d, want %d", index, properties[index].property, property)
+				}
+			}
+			for _, change := range properties {
+				oldValue, oldOK := propertyVariant(change.property, change.oldNode)
+				newValue, newOK := propertyVariant(change.property, change.newNode)
+				if !oldOK || !newOK || oldValue.Value == newValue.Value {
+					t.Errorf("property transition = %+v to %+v", oldValue, newValue)
+				}
+			}
+			events := appendNodeEvents(nil, provider, oldNode, newNode)
+			if !slices.ContainsFunc(events, func(event uiaEvent) bool { return event.event == uiaTextSelectionChangedEvent }) {
+				t.Fatalf("selection transition did not notify UIA: %+v", events)
+			}
+		})
+	}
+}
+
 func TestUIADoesNotAdvertiseUnsupportedPatterns(t *testing.T) {
 	var result uintptr = 1
 	if status := uiaGetPatternProvider(0, 10000, uintptr(unsafe.Pointer(&result))); status != 0 {
@@ -215,6 +256,7 @@ func TestUIAOffersPatternsFromTheNode(t *testing.T) {
 		{ID: gfx.Item(4), Role: platform.A11yRoleTextField, Value: "hello"},
 		{ID: gfx.Item(5), Role: platform.A11yRoleProgress, Range: gfx.ValueRange{Now: 4, Min: 0, Max: 10, Set: true}},
 		{Role: platform.A11yRoleHeading},
+		{ID: gfx.Item(6), Role: platform.A11yRoleGroup, ReadOnly: true, Value: "before selected after", Selection: platform.AccessibilitySelection{Start: 7, End: 15, Valid: true}, TextSelection: &gfx.TextSelection{Text: "selected", Start: 7, End: 15}},
 	}
 	tree := engagedTree(t, true, nodes)
 	want := [][]uiaPatternKind{
@@ -224,6 +266,7 @@ func TestUIAOffersPatternsFromTheNode(t *testing.T) {
 		{patternValue, patternText},
 		{patternRangeValue},
 		{},
+		{patternValue, patternText},
 	}
 	for index, kinds := range want {
 		for kind := uiaPatternKind(0); kind < patternKinds; kind++ {
@@ -246,7 +289,7 @@ func TestUIAOffersPatternsFromTheNode(t *testing.T) {
 	if !passive.children[4].supports(patternRangeValue) {
 		t.Error("a progress bar's read-only range was not offered without a handler")
 	}
-	if !passive.children[3].supports(patternText) {
+	if !passive.children[3].supports(patternText) || !passive.children[6].supports(patternText) {
 		t.Error("reading text needs no handler")
 	}
 }
@@ -324,15 +367,15 @@ func TestUIATextRangesMoveByUnitAndSelect(t *testing.T) {
 }
 
 func TestUIASelectedTextRectanglesFollowTheVisibleRows(t *testing.T) {
-	selection := &gfx.TextSelection{Text: "甲\n𐐷", Bounds: []gfx.Rect{
+	selection := &gfx.TextSelection{Text: "甲\n𐐷", Start: 7, End: 10, Bounds: []gfx.Rect{
 		{X: 4, Y: 40, Width: 32, Height: 12},
 		{X: 12, Y: 52, Width: 24, Height: 12},
 		{X: 12, Y: 430, Width: 24, Height: 12}, // clipped by the parent control
 	}}
 	node := platform.AccessibilityNode{
 		ID: gfx.Item(1), Role: platform.A11yRoleTextField, Focused: true, ReadOnly: true,
-		X: 10, Y: 20, Width: 600, Height: 400, Value: selection.Text,
-		Selection: platform.AccessibilitySelection{Start: 3, End: 0, Valid: true}, TextSelection: selection,
+		X: 10, Y: 20, Width: 600, Height: 400, Value: "before " + selection.Text + " after",
+		Selection: platform.AccessibilitySelection{Start: 10, End: 7, Valid: true}, TextSelection: selection,
 	}
 	tree := engagedTree(t, true, []platform.AccessibilityNode{node})
 	tree.setScale(1.5)
@@ -387,8 +430,8 @@ func TestUIASelectedTextRectanglesFollowTheVisibleRows(t *testing.T) {
 		t.Fatalf("partial range advertised whole rows: %v", bounds)
 	}
 	first = selectedRange()
-	node.TextSelection = &gfx.TextSelection{Text: "丙\n丁", Bounds: []gfx.Rect{{X: 20, Y: 100, Width: 8, Height: 12}}}
-	node.Value = node.TextSelection.Text
+	node.TextSelection = &gfx.TextSelection{Text: "丙\n丁", Start: 7, End: 10, Bounds: []gfx.Rect{{X: 20, Y: 100, Width: 8, Height: 12}}}
+	node.Value = "before " + node.TextSelection.Text + " after"
 	if err := tree.update([]platform.AccessibilityNode{node}); err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +442,7 @@ func TestUIASelectedTextRectanglesFollowTheVisibleRows(t *testing.T) {
 	if status := uiaRangeGetBoundingRectangles(first, uintptr(unsafe.Pointer(&array))); uint32(status) != resultElementNotAvailable {
 		t.Fatalf("superseded selection returned %#x, want UIA_E_ELEMENTNOTAVAILABLE", status)
 	}
-	node.TextSelection = &gfx.TextSelection{Text: node.Value} // selected text scrolled offscreen
+	node.TextSelection = &gfx.TextSelection{Text: "丙\n丁", Start: 7, End: 10} // selected text scrolled offscreen
 	if err := tree.update([]platform.AccessibilityNode{node}); err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +450,7 @@ func TestUIASelectedTextRectanglesFollowTheVisibleRows(t *testing.T) {
 		t.Fatalf("offscreen selection bounds = %v", bounds)
 	}
 	checkVisibleRanges(0)
-	node.TextSelection = &gfx.TextSelection{Text: node.Value, Bounds: []gfx.Rect{{X: 20, Y: 430, Width: 8, Height: 12}}}
+	node.TextSelection = &gfx.TextSelection{Text: "丙\n丁", Start: 7, End: 10, Bounds: []gfx.Rect{{X: 20, Y: 430, Width: 8, Height: 12}}}
 	if err := tree.update([]platform.AccessibilityNode{node}); err != nil {
 		t.Fatal(err)
 	}

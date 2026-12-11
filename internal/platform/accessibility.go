@@ -140,6 +140,9 @@ func (node AccessibilityNode) Patterns() AccessibilityPatterns {
 	if node.Expandable {
 		patterns |= PatternExpandCollapse
 	}
+	if node.TextSelection != nil && !node.Secure {
+		patterns |= PatternText | PatternValue
+	}
 	return patterns
 }
 

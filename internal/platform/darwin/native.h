@@ -269,6 +269,13 @@ enum {
 };
 
 typedef struct {
+    float x;
+    float y;
+    float width;
+    float height;
+} viva_accessibility_rect;
+
+typedef struct {
     uint8_t role;
     float x;
     float y;
@@ -310,6 +317,8 @@ typedef struct {
     int selection_start;
     int selection_end;
     int text_length;
+    const viva_accessibility_rect *selection_bounds;
+    size_t selection_bounds_count;
     // A column header's sort: 0 none, 1 ascending, 2 descending (gfx.SortDirection).
     int sort_direction;
 } viva_accessibility_node;

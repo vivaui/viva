@@ -2270,11 +2270,17 @@ func (painter *painter) accessibilityNode(hit *gfx.Hit, focused gfx.ID) platform
 		Live:            hit.Live,
 		Range:           hit.Range,
 	}
-	if selected := hit.TextSelection; node.Focused && hit.Role == gfx.RoleTerminal && !hit.Secure && selected != nil {
+	if selected := hit.TextSelection; !hit.Secure && selected != nil &&
+		(hit.Role == gfx.RoleTerminal && node.Focused ||
+			hit.Role != gfx.RoleTerminal && hit.Role != gfx.RoleTextField && hit.Role != gfx.RoleCombobox) {
 		node.TextSelection = selected
-		node.Value = selected.Text
+		if node.Value == "" {
+			node.Value = selected.Text
+			node.Selection = platform.AccessibilitySelection{End: int32(utf8.RuneCountInString(selected.Text)), Valid: true}
+		} else {
+			node.Selection = platform.AccessibilitySelection{Start: int32(selected.Start), End: int32(selected.End), Valid: true}
+		}
 		node.ReadOnly = true
-		node.Selection = platform.AccessibilitySelection{End: int32(utf8.RuneCountInString(selected.Text)), Valid: true}
 	}
 	if node.Focused && !hit.ID.IsZero() && painter.activeText != nil && !hit.Secure &&
 		(hit.Role == gfx.RoleTextField || hit.Role == gfx.RoleCombobox) && painter.activeText.State.Value == hit.Value {

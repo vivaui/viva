@@ -500,13 +500,16 @@ const (
 	PointerCursorImage
 )
 
-// TextSelection describes text selected in a custom terminal. Bounds contains
-// one rectangle per visible selected row, in window logical pixels. A selection
-// entirely outside the viewport has no rectangles. Keep the snapshot immutable
-// and reuse it until the selection or its screen position changes.
+// TextSelection describes text selected in a custom terminal or read-only control.
+// Start and End are the selection's anchor and caret, in code-point offsets into
+// HitOptions.Value; their order is significant. Text is the selected substring.
+// Bounds contains one rectangle per visible selected row, in window logical
+// pixels. An entirely offscreen selection has no rectangles. Keep the snapshot
+// immutable and reuse it until the selection or its screen position changes.
 type TextSelection struct {
-	Text   string
-	Bounds []Rect
+	Text       string
+	Start, End int
+	Bounds     []Rect
 }
 
 // HitOptions describes interaction and accessibility state without a dynamic
@@ -526,8 +529,9 @@ type HitOptions struct {
 	// cursor, as with CursorImage.
 	CursorImageAt CursorImageFunc
 	Value         string
-	// TextSelection exposes a terminal's selected output independently of its
-	// native text input, which remains at the typing cursor for input methods.
+	// TextSelection exposes a custom terminal or read-only control's selection
+	// independently of native text input. When Value is empty, Text is treated
+	// as the complete accessible value and the selection is 0..runeCount(Text).
 	TextSelection *TextSelection
 	Hint          string
 	Disabled      bool
@@ -732,7 +736,7 @@ type Hit struct {
 	CursorImageAt int32
 	// CursorImage is HitOptions.CursorImage.
 	CursorImage *CursorImage
-	// TextSelection is the terminal selection supplied in HitOptions.
+	// TextSelection is the custom text selection supplied in HitOptions.
 	TextSelection *TextSelection
 	Disabled      bool
 	// FocusableDisabled is HitOptions.FocusableWhenDisabled.

@@ -19,20 +19,20 @@ func (p *presented) present(frame platform.Frame) error {
 
 func TestTerminalPublishesSelectedTextAndItsChangingBounds(t *testing.T) {
 	var canvas gfx.Canvas
-	selection := &gfx.TextSelection{Text: "界a", Bounds: []gfx.Rect{{X: 8, Y: 12, Width: 24, Height: 16}}}
+	selection := &gfx.TextSelection{Text: "界a", Start: 7, End: 9, Bounds: []gfx.Rect{{X: 8, Y: 12, Width: 24, Height: 16}}}
 	secure := false
 	config := Config{Width: 200, Height: 100}
 	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
 		canvas.HitWithOptions(gfx.Item(1), gfx.Rect{Width: size.Width, Height: size.Height}, "Terminal",
-			gfx.HitOptions{Role: gfx.RoleTerminal, Autofocus: true, Secure: secure, TextSelection: selection})
+			gfx.HitOptions{Role: gfx.RoleTerminal, Autofocus: true, Secure: secure, Value: "before 界a after", TextSelection: selection})
 	}
 	p := newTestPainter(t, &canvas, config)
 	first := p.accessibility[0]
-	if first.Value != "界a" || !first.ReadOnly || first.TextSelection != selection ||
-		first.Selection != (platform.AccessibilitySelection{End: 2, Valid: true}) {
+	if first.Value != "before 界a after" || !first.ReadOnly || first.TextSelection != selection ||
+		first.Selection != (platform.AccessibilitySelection{Start: 7, End: 9, Valid: true}) {
 		t.Fatalf("selected terminal text = %+v", first)
 	}
-	selection = &gfx.TextSelection{Text: "界a", Bounds: []gfx.Rect{{X: 8, Y: 44, Width: 24, Height: 16}}}
+	selection = &gfx.TextSelection{Text: "界a", Start: 7, End: 9, Bounds: []gfx.Rect{{X: 8, Y: 44, Width: 24, Height: 16}}}
 	frame, err := p.repaint(frametrace.Invalidate)
 	if err != nil || len(frame.Accessibility) == 0 || frame.Accessibility[0].TextSelection != selection ||
 		platform.DiffAccessibility(first, frame.Accessibility[0])&platform.ChangedSelection == 0 {
@@ -43,6 +43,59 @@ func TestTerminalPublishesSelectedTextAndItsChangingBounds(t *testing.T) {
 	if err != nil || len(frame.Accessibility) == 0 || frame.Accessibility[0].TextSelection != nil ||
 		frame.Accessibility[0].Value != "" || frame.Accessibility[0].Selection.Valid {
 		t.Fatalf("secure terminal exposed a selection: %v, %v", frame.Accessibility, err)
+	}
+}
+
+func TestReadOnlyControlPublishesCustomTextSelection(t *testing.T) {
+	var canvas gfx.Canvas
+	selection := &gfx.TextSelection{Text: "hello 世界", Start: 7, End: 15, Bounds: []gfx.Rect{{X: 12, Y: 18, Width: 64, Height: 18}}}
+	secure := false
+	config := Config{Width: 200, Height: 100}
+	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
+		canvas.HitWithOptions(gfx.Item(1), gfx.Rect{Width: size.Width, Height: size.Height}, "Message",
+			gfx.HitOptions{Role: gfx.RoleGroup, SkipTab: true, Secure: secure, Value: "prefix hello 世界 suffix", TextSelection: selection})
+	}
+	p := newTestPainter(t, &canvas, config)
+	first := p.accessibility[0]
+	if first.Value != "prefix hello 世界 suffix" || !first.ReadOnly || first.TextSelection != selection ||
+		first.Selection != (platform.AccessibilitySelection{Start: 7, End: 15, Valid: true}) ||
+		!first.Patterns().Has(platform.PatternText) {
+		t.Fatalf("read-only custom text selection = %+v", first)
+	}
+	selection = &gfx.TextSelection{Text: "世界", Start: 15, End: 13, Bounds: []gfx.Rect{{X: 48, Y: 18, Width: 28, Height: 18}}}
+	frame, err := p.repaint(frametrace.Invalidate)
+	if err != nil || len(frame.Accessibility) == 0 || frame.Accessibility[0].TextSelection != selection ||
+		platform.DiffAccessibility(first, frame.Accessibility[0])&platform.ChangedSelection == 0 {
+		t.Fatalf("updating read-only text selection did not publish change: %v, %v", frame.Accessibility, err)
+	}
+	secure = true
+	frame, err = p.repaint(frametrace.Invalidate)
+	if err != nil || len(frame.Accessibility) == 0 || frame.Accessibility[0].TextSelection != nil ||
+		frame.Accessibility[0].Value != "" || frame.Accessibility[0].Selection.Valid ||
+		frame.Accessibility[0].Patterns().Has(platform.PatternText) {
+		t.Fatalf("secure control exposed a selection: %v, %v", frame.Accessibility, err)
+	}
+	secure = false
+	selection = nil
+	frame, err = p.repaint(frametrace.Invalidate)
+	if err != nil || len(frame.Accessibility) == 0 || frame.Accessibility[0].TextSelection != nil ||
+		frame.Accessibility[0].Selection.Valid || frame.Accessibility[0].Patterns().Has(platform.PatternText) {
+		t.Fatalf("clearing custom text selection left stale state: %v, %v", frame.Accessibility, err)
+	}
+}
+
+func TestReadOnlySelectionUsesSelectedTextWhenValueIsEmpty(t *testing.T) {
+	var canvas gfx.Canvas
+	config := Config{Width: 100, Height: 40}
+	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
+		canvas.HitWithOptions(gfx.Item(1), gfx.Rect{Width: size.Width, Height: size.Height}, "Message", gfx.HitOptions{
+			Role: gfx.RoleGroup, Value: "", TextSelection: &gfx.TextSelection{Text: "世界", Start: 5, End: 7},
+		})
+	}
+	painter := newTestPainter(t, &canvas, config)
+	node := painter.accessibility[0]
+	if node.Value != "世界" || node.Selection != (platform.AccessibilitySelection{Start: 0, End: 2, Valid: true}) {
+		t.Fatalf("empty value fallback = value %q selection %+v", node.Value, node.Selection)
 	}
 }
 
