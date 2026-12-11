@@ -190,19 +190,25 @@ func parseRelease(raw string) (release, error) {
 	return rel, nil
 }
 
-// expectedAssets is what release.yml publishes for a tag: six archives of the
-// viva command and SHA256SUMS, plus the Homebrew formula and the Scoop manifest
-// unless the tag is a prerelease.
+// releasePlatforms are the os/arch pairs release.yml builds the viva command
+// for, in the order its build jobs list them.
+var releasePlatforms = [][2]string{
+	{"darwin", "arm64"}, {"darwin", "amd64"},
+	{"linux", "amd64"}, {"linux", "arm64"}, {"linux", "loong64"},
+	{"windows", "amd64"}, {"windows", "arm64"},
+}
+
+// expectedAssets is what release.yml publishes for a tag: an archive of the viva
+// command for every release platform and SHA256SUMS, plus the Homebrew formula
+// and the Scoop manifest unless the tag is a prerelease.
 func expectedAssets(tag string) []string {
 	var names []string
-	for _, os := range []string{"darwin", "linux", "windows"} {
-		for _, arch := range []string{"amd64", "arm64"} {
-			extension := "tar.gz"
-			if os == "windows" {
-				extension = "zip"
-			}
-			names = append(names, fmt.Sprintf("viva_%s_%s_%s.%s", tag, os, arch, extension))
+	for _, platform := range releasePlatforms {
+		extension := "tar.gz"
+		if platform[0] == "windows" {
+			extension = "zip"
 		}
+		names = append(names, fmt.Sprintf("viva_%s_%s_%s.%s", tag, platform[0], platform[1], extension))
 	}
 	names = append(names, "SHA256SUMS")
 	if !strings.Contains(tag, "-") {

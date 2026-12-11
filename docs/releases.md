@@ -48,7 +48,7 @@ flips it from draft to published. Nothing is published by a local command.
    ```
 
    It checks the title, that the release is published and is a prerelease only for a tag
-   with a `-`, the exact asset list (six archives, `SHA256SUMS`, and `viva.rb` and
+   with a `-`, the exact asset list (seven archives, `SHA256SUMS`, and `viva.rb` and
    `viva.json` unless it is a prerelease), that each archive's GitHub digest equals its
    line in `SHA256SUMS`, that the tag is annotated and on the release commit, and that the
    Release body is `docs/releases/<version>.md` at that commit. It also lists the "current
@@ -63,8 +63,8 @@ tag never waits on a background notes task.
 
 ## The viva archives
 
-Six archives, `viva_<tag>_<os>_<arch>.tar.gz` (`.zip` on Windows) for darwin,
-linux and windows on amd64 and arm64, each holding `viva` (or `viva.exe`) and
+Seven archives, `viva_<tag>_<os>_<arch>.tar.gz` (`.zip` on Windows) for darwin,
+linux and windows on amd64 and arm64, and for linux on loong64, each holding `viva` (or `viva.exe`) and
 `LICENSE`. They are stripped, `-trimpath` builds with the tag linked in
 (`-X main.version`), and byte-for-byte reproducible from the same source and Go
 toolchain. They are not code-signed or notarized: a browser download on macOS

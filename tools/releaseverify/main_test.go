@@ -138,10 +138,10 @@ func TestEachDefectOfARelease(t *testing.T) {
 // through the references to the current release.
 func TestAPrereleaseHasNoPackageManifests(t *testing.T) {
 	names := expectedAssets("v0.3.0-rc.1")
-	if slices.Contains(names, "viva.rb") || slices.Contains(names, "viva.json") || len(names) != 7 {
+	if slices.Contains(names, "viva.rb") || slices.Contains(names, "viva.json") || len(names) != len(releasePlatforms)+1 {
 		t.Fatalf("prerelease assets = %v", names)
 	}
-	if got := expectedAssets("v0.2.2"); len(got) != 9 || !slices.Contains(got, "viva_v0.2.2_windows_arm64.zip") {
+	if got := expectedAssets("v0.2.2"); len(got) != len(releasePlatforms)+3 || !slices.Contains(got, "viva_v0.2.2_linux_loong64.tar.gz") {
 		t.Fatalf("release assets = %v", got)
 	}
 }
