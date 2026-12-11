@@ -402,7 +402,7 @@ func (attachment Attachment) paintMedia(media gfx.Rect, color gfx.Color, vertica
 	glyph := gfx.Rect{X: media.X + (media.Width-size)/2, Y: media.Y + (media.Height-size)/2, Width: size, Height: size}
 	icon := &attachmentFileIcon
 	switch {
-	case len(attachment.data.Icon.Commands) > 0 || len(attachment.data.Icon.Layers) > 0:
+	case attachment.data.Icon.HasContent():
 		icon = &attachment.data.Icon
 	case attachment.data.Kind == AttachmentImage:
 		icon = &attachmentImageIcon

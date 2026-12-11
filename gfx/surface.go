@@ -39,9 +39,10 @@ const (
 	surfaceBaseEdge = 256
 )
 
-// surfaceIDs hands out bitmap identities. They are in a range of their own,
-// below the 1<<62 an application might pick for a backdrop and above the small
-// counters a library numbers its images with.
+// surfaceIDs hands out the identities of the bitmaps gfx makes itself, surface
+// tiles and resampled bitmap icons. They are in a range of their own, below the
+// 1<<62 an application might pick for a backdrop and above the small counters a
+// library numbers its images with.
 var surfaceIDs atomic.Uint64
 
 const surfaceIDSpace = 1 << 61

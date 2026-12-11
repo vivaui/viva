@@ -182,7 +182,7 @@ func (command *Command) paintItem(bounds gfx.Rect, item CommandItem) {
 		})
 		right = width + 22
 	}
-	if len(item.Icon.Commands) > 0 || len(item.Icon.Layers) > 0 {
+	if item.Icon.HasContent() {
 		side := min(menuIconSize, bounds.Height)
 		command.canvas.DrawIcon(item.Icon, gfx.Rect{X: bounds.X + left, Y: bounds.Y + (bounds.Height-side)/2, Width: side, Height: side}, foreground)
 		left += menuIconSize + menuIconGap

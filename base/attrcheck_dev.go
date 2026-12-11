@@ -161,7 +161,7 @@ func hasIcon(f *Frame, n *Node) bool {
 		return false
 	}
 	icon := f.Exts[n.Ext].icon
-	return len(icon.Commands) > 0 || len(icon.Layers) > 0
+	return icon.HasContent()
 }
 
 func gapDirection(dir direction) bool {

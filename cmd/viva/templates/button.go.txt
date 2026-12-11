@@ -111,7 +111,7 @@ func (button Button) IconTransform(transform gfx.IconTransform) Button {
 }
 
 func (button Button) hasIcon() bool {
-	return len(button.icon.Commands) > 0 || len(button.icon.Layers) > 0
+	return button.icon.HasContent()
 }
 
 // Size selects an official size variant.
@@ -682,7 +682,7 @@ func PaintButtonContent(canvas *gfx.Canvas, area gfx.Rect, content ButtonContent
 	look := buttonStyle{foreground: content.Color, underlined: content.Underlined}
 	label := content.Label
 	loading := content.PaintLoading != nil
-	if len(content.Icon.Commands) == 0 && len(content.Icon.Layers) == 0 && !loading {
+	if !content.Icon.HasContent() && !loading {
 		paintButtonLabel(canvas, label, area, content.FontSize, content.Weight, look)
 		return ""
 	}

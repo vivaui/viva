@@ -100,7 +100,7 @@ func (button SplitButton) Paint() SplitButtonResult {
 	}
 	paintButtonLabel(button.canvas, button.options.Label, geometry.Primary, theme.Metrics.FontSizeM, gfx.WeightMedium, style)
 	icon := button.options.Icon
-	if len(icon.Commands) == 0 && len(icon.Layers) == 0 {
+	if !icon.HasContent() {
 		icon = chevronDownIcon
 	}
 	iconSize := min(float32(buttonIconSize), max(min(geometry.Menu.Width, geometry.Menu.Height)-buttonIconInset, 1))

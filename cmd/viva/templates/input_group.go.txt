@@ -255,7 +255,7 @@ func inputGroupButtonSize(canvas *gfx.Canvas, theme gfx.Theme, slot InputGroupSl
 	return width, height
 }
 
-func inputGroupHasIcon(icon gfx.Icon) bool { return len(icon.Commands) != 0 || len(icon.Layers) != 0 }
+func inputGroupHasIcon(icon gfx.Icon) bool { return icon.HasContent() }
 
 // inputGroupButtonIcon is the icon size inside a button slot: 14 in the xs
 // text button (svg size-3.5), 16 elsewhere.
