@@ -150,6 +150,12 @@ func TestDerivedDeclaresOnlyTheScopesWhoseResultChanged(t *testing.T) {
 
 // A tracked value is read and written on the thread that paints the page.
 func TestVarRejectsAnotherThread(t *testing.T) {
+	// The check compares kernel thread ids (app.ThreadID). A platform with no
+	// portable one (js/wasm, which runs one thread) reports 0 for every thread
+	// and does not check, as its ThreadID documents.
+	if app.ThreadID() == 0 {
+		t.Skip("this platform has no thread id: tracked values are not checked for the window thread")
+	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	var query ui.Var[string]

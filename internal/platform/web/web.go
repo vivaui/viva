@@ -536,13 +536,16 @@ func (runtime *runtime) bindEvents() {
 			}
 			return nil
 		}
+		// pagehide is the end of a page that is not kept in the back/forward
+		// cache. The unload event is not listened to: browsers deprecate it,
+		// a permissions policy can forbid it (Chromium reports a listener as
+		// a policy violation), and it keeps a page out of that cache.
 		runtime.window.Call("addEventListener", "pagehide", js.FuncOf(func(_ js.Value, args []js.Value) any {
 			if len(args) > 0 && args[0].Get("persisted").Bool() {
 				return nil
 			}
 			return closed(js.Value{}, args)
 		}))
-		runtime.window.Call("addEventListener", "unload", js.FuncOf(closed))
 	}
 	if runtime.config.OnFileDrop != nil {
 		runtime.bindFileDrop()
