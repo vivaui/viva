@@ -77,12 +77,12 @@ void vivaFileDragFinished(intptr_t drag) {}
 // markStaleInFlight leaves a frame on its way that was never presented, as a
 // submit the window server dropped leaves it.
 - (void)markStaleInFlight {
-    _frameInFlight = YES;
+    _framesInFlight = 1;
     _frameInFlightSince = 0;
 }
 
 - (void)clearInFlight {
-    _frameInFlight = NO;
+    _framesInFlight = 0;
 }
 
 @end

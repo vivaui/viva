@@ -180,6 +180,15 @@ enum {
  * one that does not was lost rather than merely late. */
 enum {
     VIVA_FRAME_IN_FLIGHT_LIMIT_MS = 2000,
+    /* How many frames may wait for their refresh before a new one is paced by
+     * the layer's drawables. The layer allows three drawables at most: one on the
+     * screen and these two. */
+    VIVA_FRAMES_IN_FLIGHT_MAX = 2,
+    /* How long the display may go without presenting a frame before a window with
+     * frames waiting stops asking for drawables. Longer than any refresh period,
+     * so a display that is running (down to a few frames a second in power
+     * saving) is paced by the drawables and never trips it. */
+    VIVA_PRESENT_STALL_MS = 250,
 };
 
 
@@ -1348,10 +1357,12 @@ static NSString *viva_single_line_paste(NSString *value) {
     // reaches the application: one animation of the window keeps one layout pass
     // (see -scheduleResizeReport).
     BOOL _resizePosted;
-    // Whether a frame handed to the layer is still on its way to the screen. The
-    // next frame would take the last drawable and block this thread in
-    // -[CAMetalLayer nextDrawable] until the window server presents one.
-    BOOL _frameInFlight;
+    // How many frames handed to the layer are still on their way to the screen.
+    // At VIVA_FRAMES_IN_FLIGHT_MAX the next frame takes the last drawable, and
+    // -[CAMetalLayer nextDrawable] blocks this thread until the window server
+    // presents one. _frameInFlightSince is when the oldest of them was handed
+    // over, or when one was last presented.
+    NSInteger _framesInFlight;
     uint64_t _frameInFlightSince;
     BOOL _redrawAfterPresent;
     // A frame's scene reached the renderer but not a drawable yet: the window
@@ -1631,7 +1642,11 @@ static int viva_navigation_command(SEL selector) {
             /* A transparent clear color must reach the desktop through a frameless
              * surface. Opaque titled windows keep the normal fast path. */
             _metalLayer.opaque = clearColor.alpha >= 1.0 && windowMode != VIVA_WINDOW_PANEL && windowMode != VIVA_WINDOW_PREVIEW;
-            _metalLayer.maximumDrawableCount = 2;
+            /* Three, the most a layer allows: the frame on the screen and two
+             * waiting for their refresh. A frame built after both are taken
+             * waits in -nextDrawable for the next refresh, which paces the
+             * window at the display's rate (see -renderWaitingForSchedule:). */
+            _metalLayer.maximumDrawableCount = VIVA_FRAMES_IN_FLIGHT_MAX + 1;
             _metalLayer.allowsNextDrawableTimeout = YES;
 
             self.wantsLayer = YES;
@@ -2807,7 +2822,7 @@ static void viva_set_secure_event_input(BOOL on) {
     // The view can outlive its Go window and receive a final mouseExited:.
     _callbackHandle = 0;
     _resizePosted = NO;
-    _frameInFlight = NO;
+    _framesInFlight = 0;
     _redrawAfterPresent = NO;
     _drawDeferred = NO;
     [self cancelDrawRetry];
@@ -3139,25 +3154,33 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
         if (_metalLayer.drawableSize.width < 1 || _metalLayer.drawableSize.height < 1) {
             return;
         }
-        if (!wait && _frameInFlight) {
-            // The frame handed over before this one is still on its way to the
-            // screen, so both of the layer's drawables are in flight. Asking for
-            // another would block this thread inside -nextDrawable until the
-            // window server presents one, which takes up to a second: longer
-            // than the animation that asks for the frame in the first place.
-            // Draw after that frame is presented instead
+        if (!wait && _framesInFlight >= VIVA_FRAMES_IN_FLIGHT_MAX) {
+            // Both of the layer's spare drawables are on their way to the screen.
+            // While the display keeps taking them, asking for another is how a
+            // frame is paced: -nextDrawable returns when the next refresh frees
+            // one, so each frame is built just after a refresh and shown at the
+            // next. Waiting for the presented callback instead costs a trip
+            // through the main queue and the compositor per frame, and caps the
+            // window at a fraction of the display's rate.
+            //
+            // The display may have stopped taking them (a covered or sleeping
+            // window): -nextDrawable then blocks this thread for up to a second.
+            // Draw after the frame is presented instead
             // (-trackPresentedDrawable:). The scene is deferred: if the frame
             // never reaches the screen, the window becoming visible draws it.
-            if (viva_elapsed_milliseconds(_frameInFlightSince, mach_continuous_time()) < VIVA_FRAME_IN_FLIGHT_LIMIT_MS) {
-                _redrawAfterPresent = YES;
-                _drawDeferred = YES;
-                return;
+            uint64_t stalled = viva_elapsed_milliseconds(_frameInFlightSince, mach_continuous_time());
+            if (stalled >= VIVA_PRESENT_STALL_MS) {
+                if (stalled < VIVA_FRAME_IN_FLIGHT_LIMIT_MS) {
+                    _redrawAfterPresent = YES;
+                    _drawDeferred = YES;
+                    return;
+                }
+                // A frame that has not been presented for seconds was dropped: the
+                // graphics device failed, or the window server threw it away. Draw
+                // again rather than hold every later frame back; the wait the guard
+                // exists to avoid then costs one frame, once.
+                _framesInFlight = 0;
             }
-            // A frame that has not been presented for seconds was dropped: the
-            // graphics device failed, or the window server threw it away. Draw
-            // again rather than hold every later frame back; the wait the guard
-            // exists to avoid then costs one frame, once.
-            _frameInFlight = NO;
         }
 
         BOOL probe = viva_input_probe_enabled();
@@ -3195,8 +3218,10 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
             // buffer is committed; a frame presented before its handler was
             // registered would never clear the mark and the window would stop
             // drawing.
-            _frameInFlight = YES;
-            _frameInFlightSince = mach_continuous_time();
+            if (_framesInFlight == 0) {
+                _frameInFlightSince = mach_continuous_time();
+            }
+            _framesInFlight++;
             [self trackPresentedDrawable:drawable];
         }
 
@@ -3213,7 +3238,7 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
             // drawable taken above was not presented. Wait for another attempt
             // rather than counting this frame as on its way.
             if (!wait) {
-                _frameInFlight = NO;
+                _framesInFlight = MAX(_framesInFlight - 1, 0);
                 _redrawAfterPresent = YES;
             }
             [self deferDrawAfter:VIVA_FRAME_IN_FLIGHT_LIMIT_MS / 1000.0];
@@ -3290,14 +3315,14 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
     if (window == nil || (window.occlusionState & NSWindowOcclusionStateVisible) == 0) {
         return;
     }
-    if (_frameInFlight) {
+    if (_framesInFlight > 0) {
         uint64_t age = viva_elapsed_milliseconds(_frameInFlightSince, mach_continuous_time());
         if (age < VIVA_FRAME_IN_FLIGHT_LIMIT_MS) {
             // A newer frame is still on its way; wait out the rest of its limit.
             [self deferDrawAfter:(VIVA_FRAME_IN_FLIGHT_LIMIT_MS - age) / 1000.0];
             return;
         }
-        _frameInFlight = NO;
+        _framesInFlight = 0;
     }
     [self render];
 }
@@ -3307,7 +3332,7 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
  * visible again: the missing frame is otherwise lost, because the runtime is
  * not told that its last paint never reached the screen and asks for no other. */
 - (void)renderDeferredIfNeeded {
-    if (_cpuMode || _callbackHandle == 0 || (!_drawDeferred && !_frameInFlight)) {
+    if (_cpuMode || _callbackHandle == 0 || (!_drawDeferred && _framesInFlight == 0)) {
         return;
     }
     NSWindow *window = self.window;
@@ -3333,7 +3358,8 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
             if (_callbackHandle == 0) {
                 return;
             }
-            _frameInFlight = NO;
+            _framesInFlight = MAX(_framesInFlight - 1, 0);
+            _frameInFlightSince = mach_continuous_time();
             if (_redrawAfterPresent) {
                 _redrawAfterPresent = NO;
                 // setNeedsDisplay is not honored without drawRect, so drawing
