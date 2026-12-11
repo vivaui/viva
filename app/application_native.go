@@ -101,6 +101,7 @@ type resultWindow struct {
 // window for event-result handling does not hide resize, fullscreen,
 // always-on-top, or shortcut capture support.
 var _ platform.WindowSizer = resultWindow{}
+var _ platform.WindowPositioner = resultWindow{}
 var _ fullscreenControl = resultWindow{}
 var _ monitorControl = resultWindow{}
 var _ alwaysOnTopControl = resultWindow{}
@@ -124,6 +125,14 @@ func (window resultWindow) SetSize(width, height int) error {
 		return platform.ErrWindowSizeUnsupported
 	}
 	return sizer.SetSize(width, height)
+}
+
+func (window resultWindow) SetPosition(x, y int) error {
+	positioner, ok := window.WindowControl.(platform.WindowPositioner)
+	if !ok {
+		return platform.ErrWindowPositionUnsupported
+	}
+	return positioner.SetPosition(x, y)
 }
 
 func (window resultWindow) SetFullscreen(fullscreen bool) error {

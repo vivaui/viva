@@ -277,6 +277,7 @@ const (
 	commandFullscreenAllMonitors
 	// commandWake does nothing but make the loop look at its connection again.
 	commandWake
+	commandSetPosition
 )
 
 type nativeWindow struct {
@@ -1900,6 +1901,28 @@ func (win *window) postClientSize(width, height uint32) {
 	binary.LittleEndian.PutUint32(event.Data[0:4], commandSetSize)
 	binary.LittleEndian.PutUint32(event.Data[4:8], width)
 	binary.LittleEndian.PutUint32(event.Data[8:12], height)
+	win.api.sendEvent(win.connection, 0, win.id, 0, (*byte)(unsafe.Pointer(&event)))
+	win.api.flush(win.connection)
+	if win.application != nil {
+		win.application.notifyLoop()
+	}
+}
+
+func (win *window) postClientPosition(x, y int32) {
+	win.mu.Lock()
+	defer win.mu.Unlock()
+	if win.connection == 0 || win.commandAtom == 0 {
+		return
+	}
+	event := xcbClientEvent{
+		ResponseType: xcbClientMessage,
+		Format:       32,
+		Window:       win.id,
+		Type:         win.commandAtom,
+	}
+	binary.LittleEndian.PutUint32(event.Data[0:4], commandSetPosition)
+	binary.LittleEndian.PutUint32(event.Data[4:8], uint32(x))
+	binary.LittleEndian.PutUint32(event.Data[8:12], uint32(y))
 	win.api.sendEvent(win.connection, 0, win.id, 0, (*byte)(unsafe.Pointer(&event)))
 	win.api.flush(win.connection)
 	if win.application != nil {

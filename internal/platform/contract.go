@@ -270,6 +270,15 @@ type WindowSizer interface {
 	SetSize(width, height int) error
 }
 
+// WindowPositioner is implemented by windows that can move their content area
+// without the user dragging a titlebar. Coordinates are logical pixels in the
+// screen coordinates of Window.Frame (except WindowNotification on Windows,
+// which stays in physical desktop pixels). It may be called from any goroutine
+// and posts the request to the native event loop.
+type WindowPositioner interface {
+	SetPosition(x, y int) error
+}
+
 // Application creates windows that share one native application event loop.
 // OpenWindow, AddStatusItem, SetDockBadge and SetProgress are called on that
 // event-loop thread.
@@ -346,6 +355,10 @@ var ErrWindowDecorationUnsupported = errors.New("platform: live window decoratio
 // ErrWindowSizeUnsupported means this window kind cannot be resized by the
 // application.
 var ErrWindowSizeUnsupported = errors.New("platform: programmatic window size is unsupported")
+
+// ErrWindowPositionUnsupported means this host or window kind cannot be
+// positioned by the application.
+var ErrWindowPositionUnsupported = errors.New("platform: programmatic window position is unsupported")
 
 // ErrDragPreviewUnsupported means this adapter cannot show the click-through
 // preview window a drag uses; the application keeps its in-window ghost.
