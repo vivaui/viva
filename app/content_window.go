@@ -85,6 +85,15 @@ func (content *ContentWindow) SetSize(width, height int) error {
 	}
 	return content.window.SetSize(width, height)
 }
+
+// SetPosition asks the window manager to move the window's content area, as
+// Window.SetPosition does. Config.OnFrameChange reports the frame granted.
+func (content *ContentWindow) SetPosition(x, y int) error {
+	if content == nil || content.window == nil {
+		return fmt.Errorf("app: content window is closed")
+	}
+	return content.window.SetPosition(x, y)
+}
 func (content *ContentWindow) Closed() bool {
 	return content == nil || content.window == nil || content.window.Closed()
 }

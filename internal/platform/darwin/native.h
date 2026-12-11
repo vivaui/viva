@@ -440,6 +440,8 @@ int viva_application_window_frame(void *window, double *out);
 void viva_application_move_window(void *window, double x, double y);
 /* Posts a content resize to the AppKit event loop. */
 void viva_application_set_window_size(void *window, double width, double height);
+/* Posts a content origin move to the AppKit event loop. */
+void viva_application_set_window_position(void *window, double x, double y);
 int viva_application_set_fullscreen(void *window, int fullscreen);
 /* Makes the window fullscreen over every screen. Returns 1 when accepted, 0 when
  * there is no such window, -1 for a panel and -2 when the screens are separate

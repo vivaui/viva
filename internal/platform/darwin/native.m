@@ -5584,6 +5584,15 @@ static NSRect viva_screens_union(void) {
     [_window setFrame:[_window frameRectForContentRect:content] display:NO];
 }
 
+/* Programmatic content move: ignores minimized, zoomed, or fullscreen windows. */
+- (void)setVivaContentOrigin:(NSPoint)origin {
+    if (_window == nil || !_running || _window.miniaturized || _window.zoomed || _spanning ||
+        (_window.styleMask & NSWindowStyleMaskFullScreen) != 0) {
+        return;
+    }
+    [self moveContentTo:origin];
+}
+
 /* Changes the content area while keeping its current top-left origin. */
 - (void)setVivaContentSize:(NSSize)size {
     if (_window == nil || !_running || _window.miniaturized || _window.zoomed || _spanning ||
@@ -6235,6 +6244,13 @@ void viva_application_set_window_size(void *window, double width, double height)
     dispatch_async(dispatch_get_main_queue(), ^{
         VivaAppDelegate *delegate = viva_find_window(window);
         [delegate setVivaContentSize:NSMakeSize(width, height)];
+    });
+}
+
+void viva_application_set_window_position(void *window, double x, double y) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        VivaAppDelegate *delegate = viva_find_window(window);
+        [delegate setVivaContentOrigin:NSMakePoint(x, y)];
     });
 }
 

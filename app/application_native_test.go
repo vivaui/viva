@@ -25,6 +25,22 @@ func TestResultWindowForwardsSetSize(t *testing.T) {
 	}
 }
 
+func TestResultWindowForwardsSetPosition(t *testing.T) {
+	native := &positioningWindow{}
+	window := &Window{control: resultWindow{WindowControl: native}}
+	if err := window.SetPosition(240, 180); err != nil {
+		t.Fatal(err)
+	}
+	if native.x != 240 || native.y != 180 {
+		t.Fatalf("SetPosition = %d,%d", native.x, native.y)
+	}
+
+	unsupported := &Window{control: resultWindow{WindowControl: struct{ WindowControl }{}}}
+	if err := unsupported.SetPosition(240, 180); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("wrapped unsupported window error = %v", err)
+	}
+}
+
 func TestResultWindowForwardsAlwaysOnTop(t *testing.T) {
 	native := &topmostTestControl{}
 	window := &Window{control: resultWindow{WindowControl: native}}
