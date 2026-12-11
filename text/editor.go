@@ -981,6 +981,12 @@ func (editor *Editor) trimHistory() {
 		}
 		remove++
 	}
+	if remove > 0 {
+		// Recheck delivery costs after removing the old Undo prefix.
+		if history := editor.historyState(); history != nil {
+			history.ops.enforce(history)
+		}
+	}
 	if len(editor.history)-remove == 1 && editor.historyCost() > maxSingleEditRunes {
 		editor.clearHistory(false)
 		if point := editor.savePointIndex(); point != nil {

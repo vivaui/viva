@@ -355,6 +355,9 @@ func (editor *Editor) enforceHistoryBudget() {
 	withoutDelivery := editor.historyCost() - history.cost + historyHeaderRunes
 	if len(history.frames) == 1 && (history.cost > maxSingleEditRunes || withoutDelivery <= maxSingleEditRunes && editor.historyCost() > maxSingleEditRunes) {
 		history.dropOldestFrame()
+		// The hard-budget estimate excludes the empty delivery array too.
+		history.cost -= history.frameCapacity * historyFrameRunes
+		history.frames, history.oldest, history.frameCapacity = nil, 0, 0
 	}
 }
 

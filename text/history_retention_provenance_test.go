@@ -136,3 +136,28 @@ func TestRequireUndoAllowsProvenNativePrefixRetirement(t *testing.T) {
 		t.Fatal("new action is not retained")
 	}
 }
+
+func TestLargePasteKeepsUndoAfterRetiringPrefix(t *testing.T) {
+	for _, tentative := range []bool{false, true} {
+		for _, prefix := range []string{"", strings.Repeat("p", 1024)} {
+			editor := NewEditor("")
+			if tentative {
+				editor.EnableTentativeComposition()
+			}
+			cursor, _, _ := editor.TrackHistory()
+			if prefix != "" {
+				editor.Paste(prefix)
+				if _, _, ok := editor.HistorySince(cursor); !ok {
+					t.Fatal("prefix delivery unavailable")
+				}
+			}
+			editor.Paste(strings.Repeat("x", 4*1024*1024-125))
+			if !editor.CanUndo() || !editor.Undo() || editor.String() != prefix {
+				t.Fatalf("tentative %v prefix length %d: latest paste lost Undo", tentative, len(prefix))
+			}
+			if !editor.Redo() || editor.RuneCount() != len(prefix)+4*1024*1024-125 {
+				t.Fatalf("tentative %v prefix length %d: latest paste lost Redo", tentative, len(prefix))
+			}
+		}
+	}
+}
