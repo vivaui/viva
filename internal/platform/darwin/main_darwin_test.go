@@ -13,5 +13,6 @@ import (
 // Viva's labels against AppKit's, so they thicken the text as AppKit draws it.
 func TestMain(m *testing.M) {
 	SharedTextEngine().SetFontThickening(true)
+	startApplicationPosts()
 	os.Exit(mainpump.Run(m))
 }

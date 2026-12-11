@@ -44,6 +44,8 @@ double viva_panel_dismissed_at = -1000.0;
 
 void viva_application_close_window(void *window);
 void viva_application_close_all(void);
+__attribute__((weak)) void vivaApplicationPausePosts(void) {}
+__attribute__((weak)) int vivaApplicationStopPosts(void) { return 1; }
 
 /* The status item module (status_item_darwin.m) installs these when it creates
  * its first item, so the event loop can take an item away and clear them at the
@@ -6113,43 +6115,54 @@ static void viva_collect_closed_windows(void) {
 int viva_application_run(void) {
     @autoreleasepool {
         NSApplication *application = [NSApplication sharedApplication];
-        while (viva_application_windows.count > 0) {
-            @autoreleasepool {
-                NSEvent *event = [application
-                    nextEventMatchingMask:NSEventMaskAny
-                                  untilDate:[NSDate distantFuture]
-                                     inMode:NSDefaultRunLoopMode
-                                    dequeue:YES];
-                if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_RESIZE_EVENT) {
-                    NSUInteger count = viva_application_windows.count;
-                    for (NSUInteger index = 0; index < count; index++) {
-                        [[viva_application_windows objectAtIndex:index] reportPendingResize:(uintptr_t)event.data1];
+        for (;;) {
+            while (viva_application_windows.count > 0) {
+                @autoreleasepool {
+                    NSEvent *event = [application
+                        nextEventMatchingMask:NSEventMaskAny
+                                      untilDate:[NSDate distantFuture]
+                                         inMode:NSDefaultRunLoopMode
+                                        dequeue:YES];
+                    if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_RESIZE_EVENT) {
+                        NSUInteger count = viva_application_windows.count;
+                        for (NSUInteger index = 0; index < count; index++) {
+                            [[viva_application_windows objectAtIndex:index] reportPendingResize:(uintptr_t)event.data1];
+                        }
+                    } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_REDRAW_EVENT) {
+                        NSUInteger count = viva_application_windows.count;
+                        for (NSUInteger index = 0; index < count; index++) {
+                            [[viva_application_windows objectAtIndex:index] requestRedraw:(uintptr_t)event.data1];
+                        }
+                    } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_CLOSE_EVENT) {
+                        VivaAppDelegate *delegate = viva_find_window((void *)(uintptr_t)event.data1);
+                        if (delegate != nil) {
+                            [delegate confirmClose];
+                        }
+                    } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_HIDE_EVENT) {
+                        [viva_find_window((void *)(uintptr_t)event.data1) hideWindow];
+                    } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_SHOW_EVENT) {
+                        [viva_find_window((void *)(uintptr_t)event.data1) showWindow];
+                    } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_QUIT_EVENT) {
+                        viva_application_close_all();
+                    } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_STATUS_REMOVE_EVENT) {
+                        if (viva_status_remove_hook != NULL) {
+                            viva_status_remove_hook((void *)(uintptr_t)event.data1);
+                        }
+                    } else if (event != nil) {
+                        [application sendEvent:event];
                     }
-                } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_REDRAW_EVENT) {
-                    NSUInteger count = viva_application_windows.count;
-                    for (NSUInteger index = 0; index < count; index++) {
-                        [[viva_application_windows objectAtIndex:index] requestRedraw:(uintptr_t)event.data1];
-                    }
-                } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_CLOSE_EVENT) {
-                    VivaAppDelegate *delegate = viva_find_window((void *)(uintptr_t)event.data1);
-                    if (delegate != nil) {
-                        [delegate confirmClose];
-                    }
-                } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_HIDE_EVENT) {
-                    [viva_find_window((void *)(uintptr_t)event.data1) hideWindow];
-                } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_SHOW_EVENT) {
-                    [viva_find_window((void *)(uintptr_t)event.data1) showWindow];
-                } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_QUIT_EVENT) {
-                    viva_application_close_all();
-                } else if (event.type == NSEventTypeApplicationDefined && event.subtype == VIVA_STATUS_REMOVE_EVENT) {
-                    if (viva_status_remove_hook != NULL) {
-                        viva_status_remove_hook((void *)(uintptr_t)event.data1);
-                    }
-                } else if (event != nil) {
-                    [application sendEvent:event];
+                    [application updateWindows];
+                    viva_collect_closed_windows();
                 }
-                [application updateWindows];
-                viva_collect_closed_windows();
+            }
+            /* A queued callback may open another window; close post admission
+             * only once the queue stays empty. */
+            vivaApplicationPausePosts();
+            if (viva_application_windows.count > 0) {
+                continue;
+            }
+            if (vivaApplicationStopPosts()) {
+                break;
             }
         }
 

@@ -9,6 +9,7 @@ package darwin
 import "C"
 
 import (
+	"fmt"
 	"sync"
 	"unsafe"
 
@@ -58,6 +59,20 @@ func (application *nativeApplication) SetMenuBar(menus []platform.MenuBarMenu) e
 }
 
 func (application *nativeApplication) SetDockMenu(items []platform.MenuBarItem) error {
+	items = cloneMenuBarItems(items)
+	mainThread := CheckApplicationThread() == nil
+	if mainThread && !applicationPostsRunning() {
+		return fmt.Errorf("darwin: cannot set Dock menu after the application event loop stopped")
+	}
+	if !runOnMainThread(mainThread, PostIfRunning, func() {
+		application.installDockMenu(items)
+	}) {
+		return fmt.Errorf("darwin: cannot set Dock menu after the application event loop stopped")
+	}
+	return nil
+}
+
+func (application *nativeApplication) installDockMenu(items []platform.MenuBarItem) {
 	actions := make(map[int32]func())
 	var menu unsafe.Pointer
 	if len(items) > 0 {
@@ -71,7 +86,23 @@ func (application *nativeApplication) SetDockMenu(items []platform.MenuBarItem) 
 	menuBarActions.dock = actions
 	menuBarActions.Unlock()
 	C.viva_menu_dock_install(menu)
-	return nil
+}
+
+func cloneMenuBarItems(items []platform.MenuBarItem) []platform.MenuBarItem {
+	cloned := make([]platform.MenuBarItem, len(items))
+	for index, item := range items {
+		item.Items = cloneMenuBarItems(item.Items)
+		cloned[index] = item
+	}
+	return cloned
+}
+
+func runOnMainThread(isMainThread bool, post func(func()) bool, work func()) bool {
+	if isMainThread {
+		work()
+		return true
+	}
+	return post(work)
 }
 
 func addMenuBarItems(menu unsafe.Pointer, items []platform.MenuBarItem, next *int32, actions map[int32]func()) {

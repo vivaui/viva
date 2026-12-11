@@ -56,6 +56,10 @@ func (window *Window) SetDocumentIdentity(value DocumentIdentity) error {
 }
 
 // SetDockMenu replaces the macOS Dock icon's context menu. Nil clears it.
+// It may be called from any goroutine; macOS builds and installs the menu on
+// the application thread. Off-thread calls are queued only while the
+// application is running; accepted calls are drained before its event loop
+// stops, and calls after it stops return an error.
 func (application *Application) SetDockMenu(items []MenuBarItem) error {
 	if application == nil || application.host == nil {
 		return fmt.Errorf("app: application is not running")
@@ -111,9 +115,15 @@ func (application *Application) SetJumpList(value JumpList) error {
 }
 
 // AddRecentDocument asks the desktop to remember an existing local document.
-// Driver-backed runs record it without system writes. Linux currently returns
-// ErrUnsupported: shared XBEL snapshots cannot preserve another application's
-// interleaved update. OS privacy settings may omit a requested history entry.
+// Driver-backed runs record it without system writes. Windows requires
+// Config.Class on the first window to establish an explicit application
+// identity. Linux currently returns ErrUnsupported: shared XBEL snapshots
+// cannot preserve another application's interleaved update. macOS queues
+// off-main-thread requests only while the application accepts event-loop work,
+// drains accepted requests before stopping, and returns an error after stop.
+// An off-thread call waits for the main-thread result; do not synchronously
+// join that call from the event-loop thread.
+// OS privacy settings may omit a requested history entry.
 func AddRecentDocument(path string) error {
 	if !utf8.ValidString(path) || strings.IndexByte(path, 0) >= 0 || !filepath.IsAbs(path) {
 		return fmt.Errorf("app: recent document path must be absolute UTF-8 without NUL bytes")
