@@ -79,6 +79,6 @@ func (editor *Editor) Transact(apply func(*Editor) error) error {
 			labelPlan = nil
 		}
 	}
-	editor.commitBatch(target, value, primitives, contexts, &after, labelPlan)
+	editor.commitBatch(target, value, primitives, contexts, &after, nil, labelPlan)
 	return nil
 }

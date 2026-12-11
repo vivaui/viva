@@ -57,7 +57,9 @@ func clearHistoryOwned(history *historyJournal, manual bool) {
 	if manual {
 		history.owner.resetHistoryAfterClear()
 	} else {
-		invalidateHistoryFromOwned(history, 0)
+		// Automatic eviction keeps the already published primitive frame valid.
+		history.retainedFrom, history.retainedTo = history.current, history.current
+		history.save, history.detach = -1, history.current
 	}
 }
 

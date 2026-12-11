@@ -285,6 +285,10 @@ func (editor *Editor) trimCompositionHistory() {
 			state = nil
 		}
 	}
+	// Retiring the prefix can leave delivery metadata as the only excess.
+	if history := editor.historyState(); history != nil {
+		history.ops.enforce(history)
+	}
 	if editor.historyCost() <= maxSingleEditRunes {
 		return
 	}

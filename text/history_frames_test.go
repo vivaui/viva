@@ -254,8 +254,8 @@ func TestHistoryFramesDeliveryExpiryDiffersFromHistoryLoss(t *testing.T) {
 		t.Fatal("unprovable trim either invented history or broke physical Undo")
 	}
 	trimmed.ClearHistory()
-	if _, _, ok := trimmed.TrackHistory(); ok {
-		t.Fatal("unavailable history silently rebootstrapped")
+	if _, size, ok := trimmed.TrackHistory(); !ok || size != 256 {
+		t.Fatal("explicit ClearHistory did not establish a fresh provable epoch")
 	}
 }
 

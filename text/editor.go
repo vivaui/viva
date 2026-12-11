@@ -50,11 +50,18 @@ type historyEdit struct {
 	removed, inserted []rune
 	before, after     editorSelection
 	kind              editKind
-	primitives        []Edit
+	// undoValue uses the existing alignment padding, so disabled editors keep
+	// their native unit size and tentative-composition capacity unchanged.
+	undoValue  uint16
+	primitives []Edit
 }
 
 func (edit *historyEdit) retainedRunes() int {
-	return len(edit.removed) + len(edit.inserted) + historyPrimitiveRunes*len(edit.primitives)
+	return historyTextRunes(len(edit.removed), len(edit.inserted), len(edit.primitives))
+}
+
+func historyTextRunes(removed, inserted, primitives int) int {
+	return removed + inserted + historyPrimitiveRunes*primitives
 }
 
 type textChange struct {
@@ -658,6 +665,9 @@ func (editor *Editor) Undo() bool {
 	editor.historyIndex--
 	edit := &editor.history[editor.historyIndex]
 	editor.replaceHistory(edit, true)
+	if state := editor.undoValueState(); state != nil && edit.undoValue != 0 {
+		state.current = state.values[edit.undoValue-1].before
+	}
 	editor.restoreSelection(edit.before)
 	editor.BreakUndoGroup()
 	if history := editor.historyState(); history != nil {
@@ -680,6 +690,9 @@ func (editor *Editor) Redo() bool {
 	editor.retireCompletedRetention()
 	edit := &editor.history[editor.historyIndex]
 	editor.replaceHistory(edit, false)
+	if state := editor.undoValueState(); state != nil && edit.undoValue != 0 {
+		state.current = state.values[edit.undoValue-1].after
+	}
 	editor.restoreSelection(edit.after)
 	editor.historyIndex++
 	editor.BreakUndoGroup()
@@ -815,7 +828,7 @@ func (editor *Editor) record(change textChange, before, after editorSelection, k
 	editor.appendHistory(edit)
 }
 
-func (editor *Editor) recordWithPrimitives(change textChange, before, after editorSelection, kind editKind, primitives []Edit) {
+func (editor *Editor) recordWithPrimitives(change textChange, before, after editorSelection, kind editKind, primitives []Edit, afterUndoValue *uint64) {
 	if len(primitives) == 0 {
 		editor.record(change, before, after, kind)
 		return
@@ -828,10 +841,15 @@ func (editor *Editor) recordWithPrimitives(change textChange, before, after edit
 	if history := editor.historyState(); history != nil {
 		history.ops.capturePrimitives(history, primitives)
 	}
+	var value uint16
+	if state := editor.undoValueState(); state != nil && afterUndoValue != nil && state.current != *afterUndoValue {
+		value = state.record(*afterUndoValue)
+	}
 	editor.appendHistory(historyEdit{
 		start: change.start, removed: change.removed, inserted: change.inserted,
 		before: before, after: after, kind: kind,
 		primitives: primitives,
+		undoValue:  value,
 	})
 }
 
@@ -962,6 +980,12 @@ func (editor *Editor) trimHistory() {
 			labels.ops.forget(labels, lfLabelHistoryKey(&edit))
 		}
 		remove++
+	}
+	if remove > 0 {
+		// Recheck delivery costs after removing the old Undo prefix.
+		if history := editor.historyState(); history != nil {
+			history.ops.enforce(history)
+		}
 	}
 	if len(editor.history)-remove == 1 && editor.historyCost() > maxSingleEditRunes {
 		editor.clearHistory(false)

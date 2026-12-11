@@ -2,11 +2,12 @@ package text
 
 import "unsafe"
 
-// The two opt-in capabilities share one journal slot; ordinary byte/line/save
-// clients allocate neither this header nor either capability state.
+// The opt-in capabilities share one journal slot; ordinary byte/line/save
+// clients allocate neither this header nor any capability state.
 type editorSidecar struct {
 	history     *historyJournal
 	composition *compositionState
+	undoValue   *undoValueState
 }
 
 const editorSidecarRunes = int((unsafe.Sizeof(editorSidecar{}) + unsafe.Sizeof(rune(0)) - 1) / unsafe.Sizeof(rune(0)))
@@ -36,7 +37,7 @@ func (journal *editJournal) setCompositionState(state *compositionState) {
 	if state == nil {
 		if journal.optional != nil {
 			journal.optional.composition = nil
-			if journal.optional.history == nil {
+			if journal.optional.history == nil && journal.optional.undoValue == nil {
 				journal.optional = nil
 			}
 		}
@@ -51,7 +52,7 @@ func (journal *editJournal) setCompositionState(state *compositionState) {
 func (editor *Editor) compositionBaseCost() int {
 	cost := compositionHeaderRunes
 	// A retained history header owns the shared slot even after invalidation.
-	if editor.journal.historyJournal() == nil {
+	if editor.journal.historyJournal() == nil && editor.undoValueState() == nil {
 		cost += editorSidecarRunes
 	}
 	return cost

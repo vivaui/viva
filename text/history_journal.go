@@ -339,6 +339,7 @@ func (editor *Editor) historyCost() int {
 		cost += editor.journal.historyJournal().cost
 	}
 	cost += editor.compositionCost()
+	cost += editor.undoValueCost()
 	return cost
 }
 
@@ -350,8 +351,13 @@ func (editor *Editor) enforceHistoryBudget() {
 	for len(history.frames) > 1 && editor.historyCost() > maxHistoryRunes {
 		history.dropOldestFrame()
 	}
-	if len(history.frames) == 1 && editor.historyCost() > maxSingleEditRunes {
-		editor.invalidateHistoryFrom(0)
+	// Expire oversized delivery metadata before it can discard a retainable Undo unit.
+	withoutDelivery := editor.historyCost() - history.cost + historyHeaderRunes
+	if len(history.frames) == 1 && (history.cost > maxSingleEditRunes || withoutDelivery <= maxSingleEditRunes && editor.historyCost() > maxSingleEditRunes) {
+		history.dropOldestFrame()
+		// The hard-budget estimate excludes the empty delivery array too.
+		history.cost -= history.frameCapacity * historyFrameRunes
+		history.frames, history.oldest, history.frameCapacity = nil, 0, 0
 	}
 }
 
@@ -447,6 +453,19 @@ func (editor *Editor) resetHistoryAfterClear() {
 
 func invalidateHistoryFromOwned(history *historyJournal, first int) {
 	editor := history.owner
+	if first > 0 {
+		// Dropping unreachable Undo units does not remove any committed frame.
+		for index := 0; index < first; index++ {
+			history.retainedFrom += len(editor.historyReplayPrimitives(&editor.history[index]))
+		}
+		if history.save >= 0 && history.save < history.retainedFrom {
+			history.save = -1
+		}
+		if history.detach >= 0 && history.detach < history.retainedFrom {
+			history.detach = -1
+		}
+		return
+	}
 	for index := first; index < len(editor.history); index++ {
 		edit := &editor.history[index]
 		if edit.kind != editSeparate && len(edit.primitives) > 0 {
