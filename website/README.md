@@ -130,9 +130,9 @@ Repository setup, once:
    preview metadata; if automatic deployments are re-enabled, the Cloudflare
    build image also needs `GO_VERSION=1.26.5` because `go.mod` asks for Go 1.26.
 
-The workflow runs `npm ci`, `npm run build`, `npm run test:site`, `npm test` and
-`npm run check` on every pull request, so a broken page or payload fails before
-it merges. A deploy is skipped on pull requests and when the token is unset.
+The workflow runs `npm ci`, then `npm run build` for a pull request or
+`npm run build:versions` for a push, followed by `npm run test:site`, `npm test`
+and `npm run check` on both, so a broken page or payload fails before it merges. A deploy is skipped on pull requests and when the token is unset.
 
 `src/pages/404.astro` is required, not cosmetic: without a top-level `404.html`,
 Cloudflare Pages assumes a single-page application and answers every unknown
@@ -175,6 +175,12 @@ One setting lives in the Cloudflare dashboard rather than in this repository:
    is enabled, its content-signal block replaces the generated directives.
 
 ## Versioned documentation
+
+The push build mirrors the reference site: the latest release is served at `/`,
+`main` at `/versions/main/`, and recent releases below `/versions/<tag>/`. It
+needs full history and tags (`fetch-depth: 0`) and caches each release's
+generated docs in `website/.version-cache/`, keyed by the cache format rather
+than by commit, because a release's docs never change.
 
 `npm run build:versions` (from the repository root:
 `tools/build-website-versions`) builds the latest release at `/`, `main` at

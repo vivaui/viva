@@ -89,7 +89,6 @@ build_version() {
     SITE_OUT_DIR="$target" \
     npx astro build
   )
-  npx pagefind --site "$target" >/dev/null 2>&1 || true
   echo "built $label at $base"
 }
 
@@ -110,7 +109,6 @@ if [[ -z "${VIVA_SKIP_ROOT:-}" ]]; then
     SITE_OUT_DIR="$out_root" \
     npx astro build
   )
-  npx pagefind --site "$out_root" >/dev/null 2>&1 || true
   echo "built ${latest_tag:-main} at /"
 fi
 
