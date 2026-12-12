@@ -77,4 +77,22 @@ func TestDriverRoutesClaimsAndReleasesAScheme(t *testing.T) {
 	if route, _ = DefaultSchemeRoute("jms"); route.ThisApp || route.Handler != "" {
 		t.Fatalf("after clearing = %+v", route)
 	}
+
+	driver.SetSchemeRoute("jms", SchemeRoute{Handler: `D:\Netcatty\Netcatty.exe`, Association: "opaque-assoc"})
+	if err := ClaimSchemeHandler("jms"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReleaseSchemeHandler("jms", "opaque-assoc"); err != nil {
+		t.Fatal(err)
+	}
+	if route, _ = DefaultSchemeRoute("jms"); route.ThisApp || route.Handler != `D:\Netcatty\Netcatty.exe` || route.Association != "opaque-assoc" {
+		t.Fatalf("after releasing association = %+v", route)
+	}
+
+	if err := OpenSchemeSettings("jms"); err != nil {
+		t.Fatal(err)
+	}
+	if opened, ok := driver.LastOpenedSchemeSettings(); !ok || opened != "jms" {
+		t.Fatalf("LastOpenedSchemeSettings = %q, %t; want jms, true", opened, ok)
+	}
 }

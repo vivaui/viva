@@ -4,6 +4,8 @@ package app
 
 import linuxplatform "github.com/vivaui/viva/internal/platform/linux"
 
+const capabilitySchemeSettings Capability = 0
+
 func nativeSchemeHandlerAvailable(scheme string) (bool, error) {
 	available, err := linuxplatform.SchemeHandlerAvailable(scheme)
 	return available, linuxSystemError(err)
@@ -14,7 +16,7 @@ func nativeSchemeRoute(scheme string) (SchemeRoute, error) {
 	if err != nil {
 		return SchemeRoute{}, linuxSystemError(err)
 	}
-	return SchemeRoute{Handler: handler, ThisApp: thisApp}, nil
+	return SchemeRoute{Handler: handler, ThisApp: thisApp, Association: handler}, nil
 }
 
 func nativeClaimScheme(scheme string) error {
@@ -24,3 +26,5 @@ func nativeClaimScheme(scheme string) error {
 func nativeReleaseScheme(scheme, previous string) error {
 	return linuxSystemError(linuxplatform.ReleaseSchemeHandler(scheme, previous))
 }
+
+func nativeOpenSchemeSettings(string) error { return ErrUnsupported }
