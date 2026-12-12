@@ -103,6 +103,7 @@ if [[ -z "${VIVA_SKIP_ROOT:-}" ]]; then
   # The site tests read the generated catalog from build/docs-data; keep the
   # release's data there so a push runs them against what it just built.
   if [[ "$root_data" != "$repo_root/build/docs-data" ]]; then
+    mkdir -p "$repo_root/build"
     rm -rf "$repo_root/build/docs-data"
     cp -a "$root_data" "$repo_root/build/docs-data"
   fi
