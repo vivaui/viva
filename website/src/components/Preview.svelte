@@ -68,10 +68,23 @@
     };
     window.addEventListener('viva-theme-change', receiveTheme);
     window.addEventListener('message', receiveMessage);
+    const closeMenus = (event: MouseEvent) => {
+      for (const menu of document.querySelectorAll<HTMLDetailsElement>('details.preview-menu, details.preview-size-menu')) {
+        if (menu.open && !menu.contains(event.target as Node)) menu.open = false;
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      for (const menu of document.querySelectorAll<HTMLDetailsElement>('details.preview-menu, details.preview-size-menu')) menu.open = false;
+    };
+    document.addEventListener('click', closeMenus);
+    document.addEventListener('keydown', closeOnEscape);
     return () => {
       observer.disconnect();
       window.removeEventListener('viva-theme-change', receiveTheme);
       window.removeEventListener('message', receiveMessage);
+      document.removeEventListener('click', closeMenus);
+      document.removeEventListener('keydown', closeOnEscape);
       clearTimeout(timeout);
     };
   });
@@ -127,7 +140,7 @@
             <div class="preview-menu-body">
               {#each [['xsmall', 'XSmall'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] as [value, label]}
                 <button type="button" aria-current={previewSize === value ? 'true' : undefined} onclick={() => { previewSize = value; sizeMenu.open = false; }}>
-                  <span class="preview-check">{previewSize === value ? '✓' : ''}</span>{label}
+                  <span class="preview-check">{#if previewSize === value}<Icon name="check" size={12} />{/if}</span>{label}
                 </button>
               {/each}
             </div>
