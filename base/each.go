@@ -414,20 +414,17 @@ type eachState[T comparable, K comparable] struct {
 // suspended, as key is documented to be.
 func (state *eachState[T, K]) orderKeys(p *Page, items []T, key func(T) K) bool {
 	state.keys = state.keys[:0]
+	inOrder := len(items) == len(state.rows)
 	p.suspended++
-	for _, item := range items {
-		state.keys = append(state.keys, key(item))
-	}
-	p.suspended--
-	if len(state.keys) != len(state.rows) {
-		return false
-	}
-	for k, r := range state.rows {
-		if r.cell.(*eachCell[T, K]).key != state.keys[k] {
-			return false
+	for k, item := range items {
+		itemKey := key(item)
+		state.keys = append(state.keys, itemKey)
+		if inOrder && state.rows[k].cell.(*eachCell[T, K]).key != itemKey {
+			inOrder = false
 		}
 	}
-	return true
+	p.suspended--
+	return inOrder
 }
 
 type eachSlot struct {
