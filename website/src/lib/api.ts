@@ -16,7 +16,7 @@ export interface APIData { packages: APIPackage[] }
 // so a long static build does not parse megabytes of JSON once per page.
 let cache: { modified: number; data: APIData } | undefined;
 export function readAPI(): APIData {
-  const filename = resolve(process.cwd(), '../build/docs-data/api.json');
+  const filename = resolve(process.cwd(), process.env.VIVA_DOCS_DATA || '../build/docs-data', 'api.json');
   let modified: number;
   try {
     modified = statSync(filename).mtimeMs;

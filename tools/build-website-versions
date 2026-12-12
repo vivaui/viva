@@ -100,6 +100,12 @@ if [[ -z "${VIVA_SKIP_ROOT:-}" ]]; then
   else
     root_data=$(docs_data_for "$root_ref")
   fi
+  # The site tests read the generated catalog from build/docs-data; keep the
+  # release's data there so a push runs them against what it just built.
+  if [[ "$root_data" != "$repo_root/build/docs-data" ]]; then
+    rm -rf "$repo_root/build/docs-data"
+    cp -a "$root_data" "$repo_root/build/docs-data"
+  fi
   (
     cd "$website"
     VIVA_DOCS_DATA="$root_data" \
