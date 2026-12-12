@@ -12,7 +12,7 @@ var buttonComponent = Component{
 	ID: "button", Title: "Button", Category: "Actions", Summary: "按钮变体、修饰器、尺寸、图标与状态。",
 	paint: (*State).paintButton, initialize: (*State).initializeButton,
 	Examples: []Example{
-		{ID: "overview", Title: "总览", Description: "一个窗口里看全部变体、修饰器、图标、尺寸、加载与禁用状态。", Height: 820},
+		{ID: "overview", Title: "总览", Description: "一个窗口里看全部变体、修饰器、图标、尺寸、加载与禁用状态。", Height: 720},
 		{ID: "default", Title: "点击计数", Description: "点击或键盘激活按钮，更新调用方持有的计数。", Snippet: `if ui.Button("Click me").Self(ui.Start).Clicked() {
     state.clicks++
 }`, PageSnippet: `ui.Textf("Clicks: %d", m.clicks)
@@ -125,7 +125,7 @@ func (state *State) buttonLabel() string {
 
 func (state *State) paintButton(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
 	state.drawPage(canvas, theme, size, 620, "", func() {
-		if state.exampleID == "overview" || state.exampleID == "default" {
+		if state.exampleID == "default" {
 			ui.Text(state.button.label).FontSize(theme.Metrics.FontSizeM).Weight(gfx.WeightSemibold)
 			state.paintButtonCounter(theme)
 		}

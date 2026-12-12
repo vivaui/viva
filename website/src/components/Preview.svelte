@@ -28,6 +28,7 @@
   let message = $state('');
   let container = $state<HTMLDivElement>();
   let frameMount = $state<HTMLDivElement>();
+  let sizeMenu: HTMLDetailsElement;
   let activeFrame: HTMLIFrameElement | null = null;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const path = $derived(previewPath(componentID, example.ID, theme, revision, locale, example.ID === 'overview'
@@ -102,6 +103,8 @@
     };
   });
 
+  const sizeName = (value: string) => ({ xsmall: 'XSmall', small: 'Small', medium: 'Medium', large: 'Large' } as Record<string, string>)[value] ?? value;
+
   function reset() {
     activated = true;
     resetVersion += 1;
@@ -115,15 +118,20 @@
 <div class="example-demo" bind:this={container}>
   <div class="example-toolbar">
     <div class="window-dots" aria-hidden="true"><span class="window-dot window-dot-close"></span><span class="window-dot window-dot-min"></span><span class="window-dot window-dot-max"></span></div>
-    <span class="window-title">{example.Title}</span>
+    <span class="window-title">{example.ID === 'overview' ? title : example.Title}</span>
     <div class="window-actions">
       {#if example.ID === 'overview'}
         <div class="preview-options">
-          <div class="preview-sizes" role="group" aria-label={text.previewSize}>
-            {#each [['xsmall', 'XSmall'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] as [value, label]}
-              <button type="button" aria-pressed={previewSize === value} onclick={() => (previewSize = value)}>{label}</button>
-            {/each}
-          </div>
+          <details class="preview-size-menu" bind:this={sizeMenu}>
+            <summary aria-label={text.previewSize}>{text.previewSize}: {sizeName(previewSize)}</summary>
+            <div class="preview-menu-body">
+              {#each [['xsmall', 'XSmall'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] as [value, label]}
+                <button type="button" aria-current={previewSize === value ? 'true' : undefined} onclick={() => { previewSize = value; sizeMenu.open = false; }}>
+                  <span class="preview-check">{previewSize === value ? '✓' : ''}</span>{label}
+                </button>
+              {/each}
+            </div>
+          </details>
           <details class="preview-menu">
             <summary>{text.previewOptions}</summary>
             <div class="preview-menu-body">
