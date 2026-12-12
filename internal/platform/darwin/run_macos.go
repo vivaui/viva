@@ -23,6 +23,10 @@ func Run(config Config) error {
 	})
 }
 
+// The layer gives back its burst drawable after the same idle delay as every
+// other renderer's trim.
+func init() { C.viva_set_idle_trim(C.double(platform.IdleTrimDelay.Seconds())) }
+
 // RunApplication enters one Cocoa event loop for every window opened by start.
 func RunApplication(start platform.ApplicationStart) error {
 	if status := C.viva_application_begin(); status != 0 {

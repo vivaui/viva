@@ -178,12 +178,22 @@ enum {
 /* How long a frame may stay un-presented before the view assumes it was dropped
  * and draws again. A frame normally reaches the screen within a display refresh;
  * one that does not was lost rather than merely late. */
+/* How long a window goes without drawing before its renderer gives back what
+ * only drawing needs: platform.IdleTrimDelay, set by viva_set_idle_trim before
+ * any window opens. */
+static double viva_idle_trim_seconds = 0;
+
+void viva_set_idle_trim(double seconds) { viva_idle_trim_seconds = seconds; }
+
 enum {
     VIVA_FRAME_IN_FLIGHT_LIMIT_MS = 2000,
     /* How many frames may wait for their refresh before a new one is paced by
      * the layer's drawables. The layer allows three drawables at most: one on the
      * screen and these two. */
     VIVA_FRAMES_IN_FLIGHT_MAX = 2,
+    /* The drawables a layer keeps while its window is idle: the one on the
+     * screen and the one the next frame takes. */
+    VIVA_DRAWABLES_IDLE = 2,
     /* How long the display may go without presenting a frame before a window with
      * frames waiting stops asking for drawables. Longer than any refresh period,
      * so a display that is running (down to a few frames a second in power
@@ -1364,6 +1374,12 @@ static NSString *viva_single_line_paste(NSString *value) {
     // over, or when one was last presented.
     NSInteger _framesInFlight;
     uint64_t _frameInFlightSince;
+    // The layer holds its third drawable only while frames come faster than the
+    // display presents them; _drawableTrimArmed is the one-shot timer that gives
+    // it back once the window has drawn nothing for the idle delay, and
+    // _lastDrawableTime is when the window last took a drawable.
+    BOOL _drawableTrimArmed;
+    CFTimeInterval _lastDrawableTime;
     BOOL _redrawAfterPresent;
     // A frame's scene reached the renderer but not a drawable yet: the window
     // server had none to give (a covered window gets none), the previous frame
@@ -1642,11 +1658,12 @@ static int viva_navigation_command(SEL selector) {
             /* A transparent clear color must reach the desktop through a frameless
              * surface. Opaque titled windows keep the normal fast path. */
             _metalLayer.opaque = clearColor.alpha >= 1.0 && windowMode != VIVA_WINDOW_PANEL && windowMode != VIVA_WINDOW_PREVIEW;
-            /* Three, the most a layer allows: the frame on the screen and two
-             * waiting for their refresh. A frame built after both are taken
-             * waits in -nextDrawable for the next refresh, which paces the
-             * window at the display's rate (see -renderWaitingForSchedule:). */
-            _metalLayer.maximumDrawableCount = VIVA_FRAMES_IN_FLIGHT_MAX + 1;
+            /* Two while the window is idle: the frame on the screen and the one
+             * the next paint takes. A burst of frames raises it to three, the
+             * most a layer allows (see -takeDrawable), and the idle trim lowers
+             * it again, so a window that is not animating does not keep a third
+             * window-sized surface. */
+            _metalLayer.maximumDrawableCount = VIVA_DRAWABLES_IDLE;
             _metalLayer.allowsNextDrawableTimeout = YES;
 
             self.wantsLayer = YES;
@@ -2826,6 +2843,8 @@ static void viva_set_secure_event_input(BOOL on) {
     _redrawAfterPresent = NO;
     _drawDeferred = NO;
     [self cancelDrawRetry];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(drawableTrimTimerFired) object:nil];
+    _drawableTrimArmed = NO;
     // The window is closing: the layer keeps the surface it shows for as long
     // as it is on screen, and the others go now.
     [self releaseCPUSurfaces];
@@ -3185,7 +3204,7 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
 
         BOOL probe = viva_input_probe_enabled();
         uint64_t waitStart = probe ? mach_continuous_time() : 0;
-        id<CAMetalDrawable> drawable = [_metalLayer nextDrawable];
+        id<CAMetalDrawable> drawable = [self takeDrawable];
         if (probe) {
             double waited = viva_elapsed_milliseconds(waitStart, mach_continuous_time()) / 1000.0;
             [viva_input_probe_lock lock];
@@ -3346,6 +3365,46 @@ static IOSurfaceRef viva_new_cpu_surface(size_t width, size_t height) {
         // this path runs once per visibility change, not per frame.
         [self deferDrawAfter:VIVA_FRAME_IN_FLIGHT_LIMIT_MS / 1000.0];
     }
+}
+
+/* takeDrawable asks the layer for the next drawable. A frame drawn while an
+ * earlier one is still on its way to the screen is part of a burst (scrolling,
+ * an animation), which the layer paces with a third drawable; an idle window
+ * keeps two, and the trim gives the third back once the burst is over. */
+- (id<CAMetalDrawable>)takeDrawable {
+    if (_framesInFlight > 0) {
+        if (_metalLayer.maximumDrawableCount < VIVA_FRAMES_IN_FLIGHT_MAX + 1) {
+            _metalLayer.maximumDrawableCount = VIVA_FRAMES_IN_FLIGHT_MAX + 1;
+        }
+        _lastDrawableTime = CACurrentMediaTime();
+    }
+    if (!_drawableTrimArmed && _metalLayer.maximumDrawableCount > VIVA_DRAWABLES_IDLE && viva_idle_trim_seconds > 0) {
+        _drawableTrimArmed = YES;
+        [self performSelector:@selector(drawableTrimTimerFired) withObject:nil afterDelay:viva_idle_trim_seconds inModes:@[NSRunLoopCommonModes]];
+    }
+    return [_metalLayer nextDrawable];
+}
+
+/* drawableTrimTimerFired runs once after a burst. It waits out the rest of the
+ * idle delay when the window drew since it was armed, and otherwise lowers the
+ * layer to its idle drawables, which releases the third surface. */
+- (void)drawableTrimTimerFired {
+    _drawableTrimArmed = NO;
+    CFTimeInterval remaining = viva_idle_trim_seconds - (CACurrentMediaTime() - _lastDrawableTime);
+    if (remaining > 0 || _framesInFlight > 0) {
+        _drawableTrimArmed = YES;
+        [self performSelector:@selector(drawableTrimTimerFired) withObject:nil afterDelay:MAX(remaining, 0.1) inModes:@[NSRunLoopCommonModes]];
+        return;
+    }
+    _metalLayer.maximumDrawableCount = VIVA_DRAWABLES_IDLE;
+    /* Lowering the count only stops the layer making a third drawable: the one
+     * it made stays in its pool, resident, until the drawable size changes.
+     * Changing the size and setting it back empties the pool. The frame on the
+     * screen is the layer's contents, not the pool's, so it stays, and the next
+     * paint makes the drawable it takes at the same size. */
+    CGSize size = _metalLayer.drawableSize;
+    _metalLayer.drawableSize = CGSizeMake(size.width + 1, size.height);
+    _metalLayer.drawableSize = size;
 }
 
 /* trackPresentedDrawable clears the in-flight mark once the frame that took the

@@ -476,6 +476,9 @@ int viva_application_fullscreen(void *window);
 int viva_application_set_always_on_top(void *window, int enabled);
 int viva_application_change_decoration(void *window, int decorated);
 int viva_application_run(void);
+/* viva_set_idle_trim sets how long a window goes without drawing before its
+ * layer gives back the drawable only a burst of frames needs. */
+void viva_set_idle_trim(double seconds);
 void viva_application_close_all(void);
 void viva_application_close_window(void *window);
 void viva_application_hide_window(void *window);
