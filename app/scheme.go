@@ -100,10 +100,17 @@ func checkSchemeURL(scheme, target string) error {
 type SchemeRoute struct {
 	// Handler names that application: a bundle identifier on macOS, an
 	// executable path on Windows, a desktop entry file on Linux. Empty when no
-	// application has claimed the scheme.
+	// single application handles the scheme (including when Windows would open
+	// its app chooser rather than a registered default).
 	Handler string
 	// ThisApp reports whether Handler is this application.
 	ThisApp bool
+	// Association preserves the platform's prior association state for
+	// ReleaseSchemeHandler, including Windows registry values, value types,
+	// command arguments, or the absence of a per-user override. Callers should
+	// store and pass Association rather than synthesizing a handler command
+	// from Handler; passing Handler remains supported where appropriate.
+	Association string
 }
 
 // DefaultSchemeRoute reports which application the system routes a custom URL
@@ -127,7 +134,11 @@ func DefaultSchemeRoute(scheme string) (SchemeRoute, error) {
 // ClaimSchemeHandler makes this application the system's handler for the custom
 // URL scheme, so scheme:// links open here. It changes the user's association,
 // which a setting asks for first rather than the application doing on its own.
-// The scheme follows OpenSchemeURL's rules.
+// On Windows, when an existing Default Apps association or UserChoice keeps
+// routing links to another program, it rolls back only the keys and values
+// this call changed and registers this application's URL association capability
+// so the user can choose it in System Settings (see OpenSchemeSettings). The
+// scheme follows OpenSchemeURL's rules.
 func ClaimSchemeHandler(scheme string) error {
 	if err := checkScheme(scheme); err != nil {
 		return err
@@ -139,13 +150,14 @@ func ClaimSchemeHandler(scheme string) error {
 }
 
 // ReleaseSchemeHandler stops this application from being the custom URL scheme's
-// handler. previous is the handler DefaultSchemeRoute reported before this
-// application claimed the scheme; the platform puts it back when it names another
-// application. Without one, Windows removes this application's own association,
-// macOS hands the scheme to another application that opens it, and Linux returns
-// ErrUnsupported; the caller can then send the user to the system's own settings.
-// macOS fails when nothing else opens the scheme, since it cannot clear a handler
-// this application declares. The scheme follows OpenSchemeURL's rules.
+// handler. previous should be the Association (or Handler) DefaultSchemeRoute
+// reported before this application held the scheme; the platform restores the
+// prior association when it holds one. Without one, Windows removes only this
+// application's own association keys, macOS hands the scheme to another
+// application that opens it, and Linux returns ErrUnsupported; the caller can
+// then send the user to the system's own settings. macOS fails when nothing else
+// opens the scheme, since it cannot clear a handler this application declares.
+// The scheme follows OpenSchemeURL's rules.
 func ReleaseSchemeHandler(scheme, previous string) error {
 	if err := checkScheme(scheme); err != nil {
 		return err
@@ -154,4 +166,20 @@ func ReleaseSchemeHandler(scheme, previous string) error {
 		return err
 	}
 	return nativeReleaseScheme(scheme, previous)
+}
+
+// OpenSchemeSettings opens the operating system's settings page for choosing
+// the default application for scheme, on platforms that offer one (see
+// CapabilitySchemeSettings). On Windows it ensures the application's URL
+// association capability is registered for scheme and opens Default Apps for
+// the running application. Platforms without per-scheme default-app settings
+// return ErrUnsupported. The scheme follows OpenSchemeURL's rules.
+func OpenSchemeSettings(scheme string) error {
+	if err := checkScheme(scheme); err != nil {
+		return err
+	}
+	if err, handled := driverOpenSchemeSettings(scheme); handled {
+		return err
+	}
+	return nativeOpenSchemeSettings(scheme)
 }

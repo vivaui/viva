@@ -96,6 +96,10 @@ const (
 	// CapabilityDynamicWindowTransparency means Config.WindowTransparency
 	// can change the native window's composition without reopening it.
 	CapabilityDynamicWindowTransparency
+	// CapabilitySchemeSettings means OpenSchemeSettings can open the system's
+	// settings page for choosing a custom URL scheme's default application. Only
+	// Windows offers one.
+	CapabilitySchemeSettings
 )
 
 // Capabilities is a set of platform integrations.

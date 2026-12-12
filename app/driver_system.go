@@ -40,6 +40,7 @@ type driverSystem struct {
 	primary           string                 // the primary selection (Linux only), private like the clipboard
 	schemes           []string               // the URL schemes SetSchemeHandlers declared as registered
 	schemeRoutes      map[string]SchemeRoute // the handler each scheme routes to in this run
+	priorSchemeRoutes map[string]SchemeRoute // exact routes before claim, keyed by scheme
 	sleepMu           sync.Mutex
 	sleep             map[string]int // sleep-prevention reasons this run holds, with their counts
 	// elevatedStarts are the command lines the application asked StartElevated
@@ -465,7 +466,15 @@ func driverClaimScheme(scheme string) (err error, handled bool) {
 	if system.schemeRoutes == nil {
 		system.schemeRoutes = make(map[string]SchemeRoute)
 	}
-	system.schemeRoutes[scheme] = SchemeRoute{Handler: "driver", ThisApp: true}
+	if system.priorSchemeRoutes == nil {
+		system.priorSchemeRoutes = make(map[string]SchemeRoute)
+	}
+	if existing, ok := system.schemeRoutes[scheme]; ok && !existing.ThisApp {
+		system.priorSchemeRoutes[scheme] = existing
+	} else {
+		delete(system.priorSchemeRoutes, scheme)
+	}
+	system.schemeRoutes[scheme] = SchemeRoute{Handler: "driver", ThisApp: true, Association: "driver"}
 	return nil, true
 }
 
@@ -481,9 +490,26 @@ func driverReleaseScheme(scheme, previous string) (err error, handled bool) {
 	}
 	if previous == "" || previous == "driver" {
 		delete(system.schemeRoutes, scheme)
+		delete(system.priorSchemeRoutes, scheme)
 		return nil, true
 	}
-	system.schemeRoutes[scheme] = SchemeRoute{Handler: previous}
+	if prior, ok := system.priorSchemeRoutes[scheme]; ok && (prior.Association == previous || prior.Handler == previous) {
+		system.schemeRoutes[scheme] = prior
+		delete(system.priorSchemeRoutes, scheme)
+		return nil, true
+	}
+	system.schemeRoutes[scheme] = SchemeRoute{Handler: previous, Association: previous}
+	return nil, true
+}
+
+// driverOpenSchemeSettings records OpenSchemeSettings in a driver-backed run.
+func driverOpenSchemeSettings(scheme string) (err error, handled bool) {
+	system := activeDriverSystem.Load()
+	if system == nil {
+		return nil, false
+	}
+	system.driver.openedSchemeSettings = scheme
+	system.driver.hasOpenedSchemeSettings = true
 	return nil, true
 }
 
