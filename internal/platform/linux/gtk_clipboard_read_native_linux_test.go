@@ -18,15 +18,21 @@ import (
 // external owner, ClipboardText returned "" with no error, and Paste did nothing, while the
 // X11 selection held the text.
 //
-// The copy is made by a separate process through GTK (copyHelper), the way a browser's is, so the
-// owner is never this process's own offer.
+// The copy is made by a separate process, so the owner is never this process's own offer. The
+// owner is a GTK client that either copies plain text ("gtk": every text target GTK offers) or
+// offers nothing but text/plain;charset=utf-8 ("mime": what a browser's copy can look like).
+// VIVA_TEST_GTK_CLIPBOARD_OWNER selects it.
 func TestGTKClipboardReadsExternalCopyNative(t *testing.T) {
 	backend := os.Getenv("VIVA_TEST_GTK_CLIPBOARD_READ")
 	if backend != "x11" && backend != "wayland" {
 		t.Skip("requires a private GTK display")
 	}
+	mode := os.Getenv("VIVA_TEST_GTK_CLIPBOARD_OWNER")
+	if mode != "gtk" && mode != "mime" {
+		t.Fatalf("VIVA_TEST_GTK_CLIPBOARD_OWNER = %q, want gtk or mime", mode)
+	}
 	const copied = "copied by another client: 你好, clipboard"
-	owner := exec.Command("python3", "-c", clipboardOwnerScript, copied)
+	owner := exec.Command("python3", "-c", clipboardOwnerScript, copied, mode)
 	owner.Env = os.Environ()
 	stdout, err := owner.StdoutPipe()
 	if err != nil {
@@ -97,22 +103,61 @@ func TestGTKClipboardReadsExternalCopyNative(t *testing.T) {
 }
 
 // clipboardOwnerScript is a GTK client that copies argv[1] and keeps the clipboard until killed.
+// PyGObject hides gtk_clipboard_set_with_data, the call a client uses to offer chosen targets, so
+// the "mime" owner makes it through ctypes.
 const clipboardOwnerScript = `
+import ctypes
 import sys
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
-text = sys.argv[1]
+text, mode = sys.argv[1], sys.argv[2]
 window = Gtk.Window(title="clipboard owner")
 window.set_default_size(100, 60)
 window.show_all()
 board = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
 
+gtk = ctypes.CDLL("libgtk-3.so.0")
+gdk = ctypes.CDLL("libgdk-3.so.0")
+
+class Target(ctypes.Structure):
+    _fields_ = [("target", ctypes.c_char_p), ("flags", ctypes.c_uint), ("info", ctypes.c_uint)]
+
+GET = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p)
+CLEAR = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p)
+gtk.gtk_selection_data_set.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+gtk.gtk_selection_data_get_target.restype = ctypes.c_void_p
+gtk.gtk_selection_data_get_target.argtypes = [ctypes.c_void_p]
+gtk.gtk_clipboard_get.restype = ctypes.c_void_p
+gdk.gdk_atom_intern.restype = ctypes.c_void_p
+gdk.gdk_atom_intern.argtypes = [ctypes.c_char_p, ctypes.c_int]
+gtk.gtk_clipboard_set_with_data.argtypes = [ctypes.c_void_p, ctypes.POINTER(Target), ctypes.c_uint, GET, CLEAR, ctypes.c_void_p]
+gtk.gtk_clipboard_set_with_data.restype = ctypes.c_int
+
+MIME = b"text/plain;charset=utf-8"
+data = text.encode()
+
+@GET
+def get(clipboard, selection, info, owner):
+    gtk.gtk_selection_data_set(selection, gtk.gtk_selection_data_get_target(selection), 8, data, len(data))
+
+@CLEAR
+def clear(clipboard, owner):
+    pass
+
+targets = (Target * 1)(Target(MIME, 0, 0))
+
 def copy():
-    board.set_text(text, -1)
-    board.store()
+    if mode == "mime":
+        clipboard = gtk.gtk_clipboard_get(gdk.gdk_atom_intern(b"CLIPBOARD", 0))
+        if not gtk.gtk_clipboard_set_with_data(clipboard, targets, 1, get, clear, None):
+            print("set_with_data failed", flush=True)
+            return False
+    else:
+        board.set_text(text, -1)
+        board.store()
     print("ready", flush=True)
     return False
 

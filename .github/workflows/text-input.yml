@@ -179,10 +179,12 @@ jobs:
         run: |
           go test -c -tags vivagtk -o "$RUNNER_TEMP/viva-gtk-clipboard.test" ./internal/platform/linux
           for backend in x11 wayland; do
-            xvfb-run -a -s '-screen 0 800x600x24' dbus-run-session -- \
-              env VIVA_TEST_GTK_CLIPBOARD_READ="$backend" G_DEBUG=fatal-criticals \
-              sh -c 'if [ "$VIVA_TEST_GTK_CLIPBOARD_READ" = wayland ]; then exec sh internal/ibus/testdata/wayland-clipboard.sh "$@"; else GDK_BACKEND=x11 exec "$@"; fi' sh \
-              "$RUNNER_TEMP/viva-gtk-clipboard.test" -test.run '^TestGTKClipboardReadsExternalCopyNative$' -test.count=1 -test.v -test.timeout=60s
+            for owner in gtk mime; do
+              xvfb-run -a -s '-screen 0 800x600x24' dbus-run-session -- \
+                env VIVA_TEST_GTK_CLIPBOARD_READ="$backend" VIVA_TEST_GTK_CLIPBOARD_OWNER="$owner" G_DEBUG=fatal-criticals \
+                sh -c 'if [ "$VIVA_TEST_GTK_CLIPBOARD_READ" = wayland ]; then exec sh internal/ibus/testdata/wayland-clipboard.sh "$@"; else GDK_BACKEND=x11 exec "$@"; fi' sh \
+                "$RUNNER_TEMP/viva-gtk-clipboard.test" -test.run '^TestGTKClipboardReadsExternalCopyNative$' -test.count=1 -test.v -test.timeout=60s
+            done
           done
       - name: Linux text callback ordering
         if: runner.os == 'Linux'
