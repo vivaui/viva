@@ -30,20 +30,26 @@ const (
 type Variant uint8
 
 const (
-	// VariantDefault is the ordinary look.
+	// VariantDefault is the standard button: a neutral surface with a rim. It is
+	// the zero value, matching the desktop convention that the plain push button
+	// is what you get when you ask for nothing.
 	VariantDefault Variant = iota
-	// VariantDestructive is for an action that cannot be undone.
-	VariantDestructive
-	// VariantOutline is only a rim.
-	VariantOutline
+	// VariantPrimary is the emphasized action: the primary fill.
+	VariantPrimary
 	// VariantSecondary is a quiet fill.
 	VariantSecondary
+	// VariantDanger is for an action that cannot be undone.
+	VariantDanger
+	// VariantWarning is for an action that needs attention but has not failed.
+	VariantWarning
+	// VariantSuccess is for an action that confirms a good outcome.
+	VariantSuccess
+	// VariantInfo is for an informational action.
+	VariantInfo
 	// VariantGhost has no rim or fill at rest.
 	VariantGhost
 	// VariantLink looks like a link.
 	VariantLink
-	// VariantDestructiveOutline is a danger colored label on an outline button.
-	VariantDestructiveOutline
 )
 
 // Size selects a control's height and padding.

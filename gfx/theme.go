@@ -166,6 +166,8 @@ type Theme struct {
 	// the warning status of an alert, a tag or a field. A hand-built theme that
 	// leaves it zero paints a warning in Danger instead (see WarningColor).
 	Warning Color
+	// Info is a neutral-informational color (not a warning).
+	Info    Color
 	Chart   [5]Color
 	Metrics Metrics
 	// Transition is the default state-change motion for controls. A zero
@@ -186,6 +188,14 @@ func (theme Theme) WarningColor() Color {
 		return theme.Danger
 	}
 	return theme.Warning
+}
+
+// InfoColor is Info, or Primary for a theme that does not set one.
+func (theme Theme) InfoColor() Color {
+	if theme.Info == (Color{}) {
+		return theme.Primary
+	}
+	return theme.Info
 }
 
 // WithRadius is the theme with another corner radius for its controls
@@ -279,7 +289,7 @@ func (theme Theme) WithOpacity(opacity float32) Theme {
 		&theme.Popover, &theme.PopoverForeground, &theme.Muted, &theme.MutedForeground, &theme.Border,
 		&theme.Hover, &theme.Input, &theme.Primary, &theme.PrimaryForeground, &theme.Selection,
 		&theme.SelectionForeground, &theme.Secondary, &theme.SecondaryForeground, &theme.Accent,
-		&theme.AccentForeground, &theme.Ring, &theme.Success, &theme.Danger, &theme.DangerForeground, &theme.Warning,
+		&theme.AccentForeground, &theme.Ring, &theme.Success, &theme.Danger, &theme.DangerForeground, &theme.Warning, &theme.Info,
 	} {
 		color.Alpha *= opacity
 	}
@@ -319,6 +329,7 @@ func DarkTheme() Theme {
 		Danger:              RGB(255, 100, 103),
 		DangerForeground:    RGB(255, 255, 255),
 		Warning:             RGB(245, 158, 11),
+		Info:                RGB(56, 189, 248),
 		Chart: [5]Color{
 			RGB(142, 197, 255), RGB(43, 127, 255), RGB(21, 93, 252),
 			RGB(20, 71, 230), RGB(25, 60, 184),
@@ -356,6 +367,7 @@ func LightTheme() Theme {
 		Danger:              RGB(231, 0, 11),
 		DangerForeground:    RGB(255, 255, 255),
 		Warning:             RGB(217, 119, 6),
+		Info:                RGB(2, 132, 199),
 		Chart: [5]Color{
 			RGB(142, 197, 255), RGB(43, 127, 255), RGB(21, 93, 252),
 			RGB(20, 71, 230), RGB(25, 60, 184),

@@ -216,10 +216,10 @@ func TestBadgeNodePaintsWhatTheComponentDid(t *testing.T) {
 	}{
 		{"default", components.BadgeDefault, func(f *Frame) Box { return f.Badge("beta") }},
 		{"secondary", components.BadgeSecondary, func(f *Frame) Box { return f.Badge("beta").Secondary() }},
-		{"outline", components.BadgeOutline, func(f *Frame) Box { return f.Badge("beta").Outline() }},
+		{"outline", components.BadgeOutline, func(f *Frame) Box { return f.Badge("beta").Variant(components.ButtonDefault) }},
 		{"ghost", components.BadgeGhost, func(f *Frame) Box { return f.Badge("beta").Ghost() }},
 		{"link", components.BadgeLink, func(f *Frame) Box { return f.Badge("beta").Link() }},
-		{"destructive", components.BadgeDestructive, func(f *Frame) Box { return f.Badge("beta").Destructive() }},
+		{"destructive", components.BadgeDestructive, func(f *Frame) Box { return f.Badge("beta").Danger() }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

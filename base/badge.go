@@ -1,5 +1,7 @@
 package base
 
+import "github.com/vivaui/viva/style"
+
 // Badge adds a presentational badge label, as components.PaintBadge paints it: a
 // small chip dressed by its variant, chosen with the Button variants' methods.
 // It takes no room beyond its text and responds to nothing unless given an
@@ -13,6 +15,7 @@ func (f *Frame) Badge(Label string) Box {
 	n := &f.Nodes[b.i]
 	n.Text, n.Label = Label, Label
 	n.Flags |= flagThemed
+	n.Variant = style.VariantPrimary
 	// The chip's content is centered: the default label, or what Children
 	// declares; the recipe gives its padding, pill radius and label size.
 	n.Dir, n.Items, n.Justify = row, Center, Center

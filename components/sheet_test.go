@@ -60,7 +60,7 @@ func TestSheetAndDrawerFootersTakeActionsAtTheDefaultButtonHeight(t *testing.T) 
 	viewport := gfx.Rect{Width: 900, Height: 600}
 	sheet := BeginSheet(&canvas, theme, viewport, SheetOptions{Layer: 3, Scope: gfx.Item(1), CloseID: gfx.Item(2)})
 	layout := sheet.Begin("Edit", "Change things.")
-	sheet.Actions(layout, ButtonAction{ID: gfx.Item(3), Label: "Cancel", Variant: ButtonOutline}, ButtonAction{ID: gfx.Item(4), Label: "Save"})
+	sheet.Actions(layout, ButtonAction{ID: gfx.Item(3), Label: "Cancel", Variant: ButtonDefault}, ButtonAction{ID: gfx.Item(4), Label: "Save"})
 	sheet.End()
 	canvas.Reset()
 	drawer := BeginDrawer(&canvas, theme, viewport, DrawerOptions{Layer: 3, Scope: gfx.Item(1), CloseID: gfx.Item(2)})

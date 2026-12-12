@@ -187,7 +187,7 @@ func TestButtonChildrenTakeTheLabelColor(t *testing.T) {
 	}{
 		{"default", func(b Box) Box { return b }, nil, false},
 		{"outline", func(b Box) Box { return b.Outline() }, nil, false},
-		{"destructive", func(b Box) Box { return b.Destructive() }, nil, false},
+		{"destructive", func(b Box) Box { return b.Danger() }, nil, false},
 		{"disabled", func(b Box) Box { return b }, nil, true},
 	}
 	for _, tc := range cases {
@@ -213,10 +213,8 @@ func TestButtonChildrenTakeTheLabelColor(t *testing.T) {
 
 func variantOf(name string) components.ButtonVariant {
 	switch name {
-	case "outline":
-		return components.ButtonOutline
 	case "destructive":
-		return components.ButtonDestructive
+		return components.ButtonDanger
 	}
 	return components.ButtonDefault
 }
@@ -257,7 +255,7 @@ func TestButtonIsOneRectangleWhateverItIsGiven(t *testing.T) {
 		"icon only":  func(f *Frame) Box { return f.Button(save, "").IconOnly().Icon(icon) },
 		"link+pad":   func(f *Frame) Box { return f.Button(save, "Save").Link().Pad(9) },
 		"empty pad":  func(f *Frame) Box { return f.Button(save, "").PadX(0) },
-		"destructiv": func(f *Frame) Box { return f.Button(save, "Delete").Destructive().PadX(16) },
+		"destructiv": func(f *Frame) Box { return f.Button(save, "Delete").Danger().PadX(16) },
 	}
 	for name, declare := range declares {
 		p := probeButton(t, nil, declare)

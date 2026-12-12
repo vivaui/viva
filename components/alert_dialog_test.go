@@ -150,7 +150,7 @@ func TestAlertDialogActionVariantStylesOnlyTheConfirmingButton(t *testing.T) {
 		}).Paint("Delete?", "This cannot be undone.", "Delete", "Cancel")
 		for _, rectangle := range canvas.Rectangles() {
 			switch rectangle.Color {
-			case buttonStyleFor(&theme, ButtonDestructive, false, false).background:
+			case buttonStyleFor(&theme, ButtonDanger, false, false, false).background:
 				danger++
 			case theme.Primary:
 				primary++
@@ -158,10 +158,10 @@ func TestAlertDialogActionVariantStylesOnlyTheConfirmingButton(t *testing.T) {
 		}
 		return danger, primary
 	}
-	if danger, primary := paint(ButtonDefault); danger != 0 || primary != 1 {
+	if danger, primary := paint(ButtonPrimary); danger != 0 || primary != 1 {
 		t.Fatalf("default action: %d danger / %d primary rectangles", danger, primary)
 	}
-	if danger, primary := paint(ButtonDestructive); danger != 1 || primary != 0 {
+	if danger, primary := paint(ButtonDanger); danger != 1 || primary != 0 {
 		t.Fatalf("destructive action: %d danger / %d primary rectangles", danger, primary)
 	}
 }

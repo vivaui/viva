@@ -33,10 +33,10 @@ func TestButtonRecipeDoesNotDependOnChildrenOrder(t *testing.T) {
 		return look
 	}
 	a := probeButton(t, nil, func(f *Frame) Box {
-		return f.Button(save, "Label").ButtonRecipe(recipe).Children(func() { f.Text("Label") })
+		return f.Button(save, "Label").Primary().ButtonRecipe(recipe).Children(func() { f.Text("Label") })
 	})
 	b := probeButton(t, nil, func(f *Frame) Box {
-		return f.Button(save, "Label").Children(func() { f.Text("Label") }).ButtonRecipe(recipe)
+		return f.Button(save, "Label").Primary().Children(func() { f.Text("Label") }).ButtonRecipe(recipe)
 	})
 	if a.canvas.Rectangles()[0].Color != green || b.canvas.Rectangles()[0].Color != green {
 		t.Fatal("Children changed the button's recipe eligibility")

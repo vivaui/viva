@@ -19,7 +19,7 @@ func TestAlertDialogIsPaintedLikeTheComponent(t *testing.T) {
 		Title: "Discard changes?", Description: "The file keeps its older contents.",
 		Width: 512, Scope: dlgScope.ID(tree.Name("scope")),
 		ActionID: dlgYes, CancelID: dlgNo, ActionLabel: "Discard", CancelLabel: "Cancel",
-		ActionVariant: components.ButtonDestructive, InitialFocusID: dlgNo,
+		ActionVariant: components.ButtonDanger, InitialFocusID: dlgNo,
 	}
 	flexed, direct := testCanvas(), testCanvas()
 	var view View

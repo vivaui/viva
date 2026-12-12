@@ -11,15 +11,17 @@ import (
 // separate chip.
 func badgeVariant(Variant components.ButtonVariant) components.BadgeVariant {
 	switch Variant {
+	case components.ButtonPrimary:
+		return components.BadgeDefault
 	case components.ButtonSecondary:
 		return components.BadgeSecondary
-	case components.ButtonOutline:
+	case components.ButtonDefault:
 		return components.BadgeOutline
 	case components.ButtonGhost:
 		return components.BadgeGhost
 	case components.ButtonLink:
 		return components.BadgeLink
-	case components.ButtonDestructive, components.ButtonDestructiveOutline:
+	case components.ButtonDanger:
 		return components.BadgeDestructive
 	}
 	return components.BadgeDefault

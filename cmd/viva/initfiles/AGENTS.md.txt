@@ -484,7 +484,7 @@ func (m *model) page() {
 
 ### Buttons and controls
 
-- Buttons (the plain one is the primary; there is no `Primary()`): `Secondary`, `Outline`, `Ghost`, `Link`, `Destructive`, `DestructiveOutline`, or `Variant(v)` for one chosen at run time (the last variant set wins; they do not combine),
+- Buttons: the plain one is the neutral `Default`; `Primary` is the emphasized action. Variants: `Primary`, `Secondary`, `Ghost`, `Link`, `Danger`, `Warning`, `Success`, `Info`, or `Variant(v)` for one chosen at run time (the last variant set wins). `.Outline()` and `.Text()` are modifiers that combine with any variant; `.DangerOutline()` is the danger variant on a rim,
   `XSmall`, `Small`, `Large`, `IconOnly`, `Disabled(cond bool)` (so `ui.Button("-").Disabled(m.n <= 0)`, no `if`).
 - A control call returns a `ui.Box` (there is no `ui.Box` constructor); keep it when you need it later: `filter := ui.Button("Filter")`.
   A bound Checkbox, Switch, Choice or Tabs writes its value where it is declared, so a click you do not read still changes it;
@@ -711,7 +711,7 @@ err := app.RunApplication(func(a *app.Application) error {
 
 Colors, all `gfx.Color`: `Background`, `Foreground`, `Card`, `CardForeground`, `CardElevated`, `Popover`,
 `PopoverForeground`, `Tooltip`, `Muted`, `MutedForeground`, `Border`, `Hover`, `Input`, `Primary`, `PrimaryForeground`,
-`Selection`, `SelectionForeground`, `Secondary`, `SecondaryForeground`, `Accent`, `AccentForeground`, `Ring`, `Success`, `Danger`, `DangerForeground`, `Warning` (the warning status color; `Theme.WarningColor` falls back to `Danger` when a hand-built theme leaves it zero), and
+`Selection`, `SelectionForeground`, `Secondary`, `SecondaryForeground`, `Accent`, `AccentForeground`, `Ring`, `Success`, `Danger`, `DangerForeground`, `Warning` (the warning status color; `Theme.WarningColor` falls back to `Danger` when a hand-built theme leaves it zero), `Info` (the informational color; `Theme.InfoColor` falls back to `Primary`), and
 `Chart` (an array of five). There is no `Surface`, `Text` or `Error`: use `Card`, `Foreground`, `Danger`.
 A `gfx.Color` is `{Red, Green, Blue, Alpha float32}` with each in 0..1 (so `gfx.Color{Alpha: 0.5}` is a black scrim);
 it has `Mix(other, t)`, `Over(backdrop)` and `WithAlpha(a)`, and no `R` or `A`. To write a color of your own, `gfx.RGB24(0x0a84ff)`

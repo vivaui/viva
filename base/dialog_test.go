@@ -30,7 +30,7 @@ func TestDialogIsPaintedLikeTheComponent(t *testing.T) {
 			d.Body(func() { f.Text("Body text") })
 			d.Footer(func() {
 				f.Button(dlgNo, "Cancel").Outline()
-				f.Button(dlgYes, "Delete").Destructive()
+				f.Button(dlgYes, "Delete").Danger()
 			})
 		})
 
@@ -42,8 +42,8 @@ func TestDialogIsPaintedLikeTheComponent(t *testing.T) {
 		layout := dialog.Begin("Delete host?", description)
 		direct.Label("Body text", gfx.Rect{X: layout.Body.X, Y: layout.Body.Y, Width: layout.Body.Width, Height: theme.Metrics.FontSizeM + 7}, gfx.TextStyle{Size: theme.Metrics.FontSizeM, Color: theme.Foreground})
 		dialog.Actions(layout,
-			components.ButtonAction{ID: dlgNo, Label: "Cancel", Variant: components.ButtonOutline},
-			components.ButtonAction{ID: dlgYes, Label: "Delete", Variant: components.ButtonDestructive})
+			components.ButtonAction{ID: dlgNo, Label: "Cancel", Variant: components.ButtonDefault},
+			components.ButtonAction{ID: dlgYes, Label: "Delete", Variant: components.ButtonDanger})
 		dialog.End()
 
 		sameCanvas(t, "description "+description, flexed, direct)
@@ -116,7 +116,7 @@ func TestDialogReportsDismissalAndTheButtonsAreClicked(t *testing.T) {
 			d := f.Dialog(DialogSpec{Title: "Delete host?", Width: 400, Scope: dlgScope.ID(tree.Name("scope")), DismissID: dlgNo, CloseID: dlgClose})
 			d.Footer(func() {
 				f.Button(dlgNo, "Cancel").Outline()
-				deleted = f.Button(dlgYes, "Delete").Destructive().Clicked()
+				deleted = f.Button(dlgYes, "Delete").Danger().Clicked()
 			})
 			dismissed = d.Dismissed()
 		})
@@ -184,7 +184,7 @@ func TestDialogAllocatesNothingOnceWarm(t *testing.T) {
 	body := func() { frame.Text("Body") }
 	footer := func() {
 		frame.Button(dlgNo, "Cancel").Outline()
-		frame.Button(dlgYes, "Delete").Destructive()
+		frame.Button(dlgYes, "Delete").Danger()
 	}
 	canvas := testCanvas()
 	theme := gfx.LightTheme()
@@ -215,7 +215,7 @@ func BenchmarkDialogPage(b *testing.B) {
 			d.Body(func() { f.Text("Body") })
 			d.Footer(func() {
 				f.Button(dlgNo, "Cancel").Outline()
-				f.Button(dlgYes, "Delete").Destructive()
+				f.Button(dlgYes, "Delete").Danger()
 			})
 		})
 	}

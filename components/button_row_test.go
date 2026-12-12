@@ -16,7 +16,7 @@ func TestButtonRowSitsAtTheRightEdgeOfAnyAreaAndCentersVertically(t *testing.T) 
 	area := gfx.Rect{X: 40, Y: 300, Width: 420, Height: 60}
 	BeginButtonRow(&canvas, theme, area).Paint(
 		ButtonAction{ID: gfx.Item(1), Label: "Show log", Variant: ButtonGhost},
-		ButtonAction{ID: gfx.Item(2), Label: "Close", Variant: ButtonOutline},
+		ButtonAction{ID: gfx.Item(2), Label: "Close", Variant: ButtonDefault},
 		ButtonAction{ID: gfx.Item(3), Label: "Try again"},
 	)
 	hits := rowHits(&canvas, 1, 2, 3)
@@ -82,7 +82,7 @@ func TestButtonRowAllocatesNothingOncePainted(t *testing.T) {
 	paint := func() {
 		canvas.Reset()
 		BeginButtonRow(&canvas, theme, area).Paint(
-			ButtonAction{ID: gfx.Item(1), Label: "Show log", Variant: ButtonGhost}, ButtonAction{ID: gfx.Item(2), Label: "Close", Variant: ButtonOutline})
+			ButtonAction{ID: gfx.Item(1), Label: "Show log", Variant: ButtonGhost}, ButtonAction{ID: gfx.Item(2), Label: "Close", Variant: ButtonDefault})
 	}
 	paint()
 	if allocations := testing.AllocsPerRun(100, paint); allocations != 0 {

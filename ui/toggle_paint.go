@@ -9,8 +9,8 @@ import (
 // toggleVariant is the component's treatment for the variant the Button
 // methods chose: an outline toggle is the bordered one, anything else the
 // borderless default.
-func toggleVariant(Variant style.Variant) components.ToggleVariant {
-	if Variant == style.VariantOutline {
+func toggleVariant(_ style.Variant, outline bool) components.ToggleVariant {
+	if outline {
 		return components.ToggleOutline
 	}
 	return components.ToggleDefault
@@ -22,7 +22,7 @@ func frameToggleLook(f *Frame, n *Node, Palette *Theme, state gfx.State) compone
 	if f.GetStyles() != nil && f.GetStyles().Toggle != nil {
 		return f.GetStyles().Toggle(*Palette, n.Variant, state)
 	}
-	return components.ToggleRecipe(*Palette, toggleVariant(n.Variant), state)
+	return components.ToggleRecipe(*Palette, toggleVariant(n.Variant, n.Outline), state)
 }
 
 // paintToggle paints the default label of a toggle; the engine paints the

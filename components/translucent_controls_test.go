@@ -31,7 +31,7 @@ func TestTranslucentControlsDoNotFillTheInteriorOnFocus(t *testing.T) {
 		case "input":
 			PaintInput(&canvas, theme, bounds, InputSnapshot{ID: gfx.Item(7), Value: "readable text"})
 		case "button":
-			BeginButton(&canvas, theme, gfx.Item(7), bounds).Outline("Readable button")
+			BeginButton(&canvas, theme, gfx.Item(7), bounds).Default("Readable button")
 		case "segments":
 			BeginSegmentedControl(&canvas, theme, bounds, []SegmentOption{{ID: gfx.Item(7), Label: "Selected"}}, gfx.Item(7)).Paint()
 		}

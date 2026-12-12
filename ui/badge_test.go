@@ -14,7 +14,7 @@ func TestBadgeIsPresentationalUntilItIsGivenAnIdentity(t *testing.T) {
 	view := func() {
 		ui.Column().Fill().Pad(10).Children(func() {
 			ui.Badge("beta").Secondary()
-			hit = ui.Badge("remove ×").Destructive().Hit(gfx.Item(1), "remove ×")
+			hit = ui.Badge("remove ×").Danger().Hit(gfx.Item(1), "remove ×")
 		})
 	}
 	d := openPage(t, view)

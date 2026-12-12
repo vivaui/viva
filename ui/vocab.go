@@ -135,13 +135,15 @@ const (
 type ButtonVariant = style.Variant
 
 const (
-	ButtonDefault            = style.VariantDefault
-	ButtonDestructive        = style.VariantDestructive
-	ButtonOutline            = style.VariantOutline
-	ButtonSecondary          = style.VariantSecondary
-	ButtonGhost              = style.VariantGhost
-	ButtonLink               = style.VariantLink
-	ButtonDestructiveOutline = style.VariantDestructiveOutline
+	ButtonDefault   = style.VariantDefault
+	ButtonPrimary   = style.VariantPrimary
+	ButtonSecondary = style.VariantSecondary
+	ButtonDanger    = style.VariantDanger
+	ButtonWarning   = style.VariantWarning
+	ButtonSuccess   = style.VariantSuccess
+	ButtonInfo      = style.VariantInfo
+	ButtonGhost     = style.VariantGhost
+	ButtonLink      = style.VariantLink
 )
 
 // The looks a control's recipe returns, for Box.ButtonRecipe and its siblings.

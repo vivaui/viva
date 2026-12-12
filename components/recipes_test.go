@@ -165,8 +165,8 @@ func BenchmarkRecipes(b *testing.B) {
 // is the same shapes in the same colors. This is what ButtonBase plus ButtonRecipe relies on.
 func TestButtonRecipePaintsTheSurfaceAsTheComponentDoes(t *testing.T) {
 	variants := map[string]ButtonVariant{
-		"default": ButtonDefault, "destructive": ButtonDestructive, "outline": ButtonOutline, "secondary": ButtonSecondary,
-		"ghost": ButtonGhost, "link": ButtonLink, "destructive outline": ButtonDestructiveOutline,
+		"default": ButtonPrimary, "destructive": ButtonDanger, "outline": ButtonDefault, "secondary": ButtonSecondary,
+		"ghost": ButtonGhost, "link": ButtonLink,
 	}
 	states := map[string]gfx.State{
 		"rest": {}, "hover": {Hovered: true}, "pressed": {Hovered: true, Pressed: true},
@@ -212,11 +212,11 @@ func TestButtonRecipePaintsTheSurfaceAsTheComponentDoes(t *testing.T) {
 
 func TestButtonRecipeDisabledIgnoresThePointerAndDims(t *testing.T) {
 	theme := gfx.LightTheme()
-	rest, hovered := ButtonRecipe(theme, ButtonDefault, gfx.State{Disabled: true}), ButtonRecipe(theme, ButtonDefault, gfx.State{Disabled: true, Hovered: true, Pressed: true})
+	rest, hovered := ButtonRecipe(theme, ButtonPrimary, gfx.State{Disabled: true}), ButtonRecipe(theme, ButtonPrimary, gfx.State{Disabled: true, Hovered: true, Pressed: true})
 	if rest != hovered {
 		t.Errorf("a disabled button reacts to the pointer: %+v vs %+v", rest, hovered)
 	}
-	if on := ButtonRecipe(theme, ButtonDefault, gfx.State{}); rest.Background.Alpha >= on.Background.Alpha || rest.Foreground.Alpha >= on.Foreground.Alpha {
+	if on := ButtonRecipe(theme, ButtonPrimary, gfx.State{}); rest.Background.Alpha >= on.Background.Alpha || rest.Foreground.Alpha >= on.Foreground.Alpha {
 		t.Errorf("a disabled button is not dimmed: %+v vs %+v", rest, on)
 	}
 }

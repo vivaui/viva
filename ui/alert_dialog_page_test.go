@@ -16,7 +16,7 @@ func TestAPageAlertDialogConfirmsOnItsBool(t *testing.T) {
 		ui.Button("Delete host")
 		if ui.AlertDialog(&open, ui.AlertDialogSpec{
 			Title: "Delete host?", Description: "This cannot be undone.",
-			ActionLabel: "Delete", CancelLabel: "Cancel", ActionVariant: ui.ButtonDestructive,
+			ActionLabel: "Delete", CancelLabel: "Cancel", ActionVariant: ui.ButtonDanger,
 		}) {
 			confirmed++
 		}

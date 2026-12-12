@@ -477,22 +477,30 @@ func (b Box) TextDirection(direction gfx.TextDirection) Box {
 }
 
 // Variant gives a button its look among the theme's variants, for one chosen at
-// run time; Secondary, Outline, Ghost, Link, Destructive and DestructiveOutline
-// name each one. A button has one variant: the last one set replaces the ones
-// before it, so a default can be given first and replaced by a condition.
-// Variants do not combine: Ghost then Destructive is the solid destructive
-// button, and the quiet one is a Ghost with the theme's Danger as its Color.
+// run time; Primary, Secondary, Ghost, Link, Danger, Warning, Success, Info and
+// Text name each one. A button has one variant: the last one set replaces the
+// ones before it, so a default can be given first and replaced by a condition.
+// Outline is a modifier that combines with any variant.
 func (b Box) Variant(v style.Variant) Box { return b.setVariant(v) }
 
 // Button variants and sizes.
-func (b Box) Secondary() Box   { return b.setVariant(style.VariantSecondary) }
-func (b Box) Outline() Box     { return b.setVariant(style.VariantOutline) }
-func (b Box) Ghost() Box       { return b.setVariant(style.VariantGhost) }
-func (b Box) Link() Box        { return b.setVariant(style.VariantLink) }
-func (b Box) Destructive() Box { return b.setVariant(style.VariantDestructive) }
-func (b Box) DestructiveOutline() Box {
-	return b.setVariant(style.VariantDestructiveOutline)
+func (b Box) Primary() Box   { return b.setVariant(style.VariantPrimary) }
+func (b Box) Secondary() Box { return b.setVariant(style.VariantSecondary) }
+func (b Box) Ghost() Box     { return b.setVariant(style.VariantGhost) }
+func (b Box) Link() Box      { return b.setVariant(style.VariantLink) }
+func (b Box) Text() Box {
+	b.N().AsText = true
+	return b
 }
+func (b Box) Danger() Box  { return b.setVariant(style.VariantDanger) }
+func (b Box) Success() Box { return b.setVariant(style.VariantSuccess) }
+func (b Box) Info() Box    { return b.setVariant(style.VariantInfo) }
+func (b Box) DangerOutline() Box {
+	b.setVariant(style.VariantDanger)
+	b.N().Outline = true
+	return b
+}
+func (b Box) Outline() Box                   { b.N().Outline = true; return b }
 func (b Box) setVariant(v style.Variant) Box { b.N().Variant = v; return b }
 func (b Box) XSmall() Box                    { b.N().ButtonSize = style.SizeXSmall; return b }
 func (b Box) Small() Box {

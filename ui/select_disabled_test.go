@@ -191,8 +191,8 @@ var darkSaveRecipe = func(Palette gfx.Theme, Variant components.ButtonVariant, s
 // A Button given its own recipe is painted with it; the others on the page keep the theme's.
 func TestButtonRecipeDressesOnlyThatButton(t *testing.T) {
 	d := openPage(t, page(func() {
-		ui.Button("Plain")
-		ui.Button("Dark").ButtonRecipe(darkSaveRecipe)
+		ui.Button("Plain").Primary()
+		ui.Button("Dark").Primary().ButtonRecipe(darkSaveRecipe)
 	}))
 	fill := func(Label string) gfx.Color {
 		var bounds gfx.Rect

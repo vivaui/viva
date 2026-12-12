@@ -65,13 +65,12 @@ func TestButtonOfficialVariants(t *testing.T) {
 		foreground gfx.Color
 		rectangles int
 	}{
-		{ButtonDefault, theme.Primary, theme.PrimaryForeground, 1},
-		{ButtonDestructive, withAlpha(theme.Danger, 0.10), theme.Danger, 1},
+		{ButtonPrimary, theme.Primary, theme.PrimaryForeground, 1},
+		{ButtonDanger, withAlpha(theme.Danger, 0.10), theme.Danger, 1},
 		{ButtonSecondary, theme.Secondary, theme.SecondaryForeground, 1},
-		{ButtonOutline, theme.Background, theme.Foreground, 2},
+		{ButtonDefault, theme.Background, theme.Foreground, 2},
 		{ButtonGhost, gfx.Color{}, theme.Foreground, 0},
 		{ButtonLink, gfx.Color{}, theme.Primary, 0},
-		{ButtonDestructiveOutline, theme.Background, theme.Danger, 2},
 	}
 	for _, test := range tests {
 		var canvas gfx.Canvas
@@ -89,6 +88,28 @@ func TestButtonOfficialVariants(t *testing.T) {
 		if got := canvas.Texts()[0].Style.Color; got != test.foreground {
 			t.Fatalf("variant %d foreground = %+v, want %+v", test.variant, got, test.foreground)
 		}
+	}
+}
+
+func TestButtonTextModifierPaintsNoSurface(t *testing.T) {
+	theme := gfx.LightTheme()
+	var plain gfx.Canvas
+	BeginButton(&plain, theme, gfx.Item(1), gfx.Rect{Width: 100}).Text().Default("Plain")
+	if got := len(plain.Rectangles()); got != 0 {
+		t.Fatalf("text button painted %d fills or borders, want none", got)
+	}
+	if got := plain.Texts()[0].Style.Color; got != theme.Foreground {
+		t.Fatalf("text button ink = %+v, want the neutral foreground %+v", got, theme.Foreground)
+	}
+
+	// Text combines with a variant: the ink follows it, the surface does not.
+	var primary gfx.Canvas
+	BeginButton(&primary, theme, gfx.Item(2), gfx.Rect{Width: 100}).Text().Primary("Go")
+	if got := len(primary.Rectangles()); got != 0 {
+		t.Fatalf("text primary painted %d fills or borders, want none", got)
+	}
+	if got := primary.Texts()[0].Style.Color; got != theme.Primary {
+		t.Fatalf("text primary ink = %+v, want the primary color %+v", got, theme.Primary)
 	}
 }
 
@@ -138,7 +159,7 @@ func TestButtonTypedHitAndZeroIDPreview(t *testing.T) {
 func TestButtonDisabledKeepsTypedSemanticsAtHalfOpacity(t *testing.T) {
 	theme := gfx.DarkTheme()
 	var canvas gfx.Canvas
-	BeginButton(&canvas, theme, gfx.Item(9), gfx.Rect{Width: 100}).Disabled().Default("Unavailable")
+	BeginButton(&canvas, theme, gfx.Item(9), gfx.Rect{Width: 100}).Disabled().Primary("Unavailable")
 	if len(canvas.Hits()) != 1 || !canvas.Hits()[0].Disabled || canvas.Hits()[0].Focusable {
 		t.Fatalf("disabled hit = %+v", canvas.Hits())
 	}
@@ -153,8 +174,8 @@ func TestButtonFocusAndInvalidRingsUseOfficialTokensInDark(t *testing.T) {
 	theme := gfx.DarkTheme()
 	var focused, invalid gfx.Canvas
 	focused.SetInteraction(gfx.ID{}, gfx.ID{}, gfx.Item(1), true)
-	BeginButton(&focused, theme, gfx.Item(1), gfx.Rect{X: 4, Y: 4, Width: 100}).Default("Save")
-	BeginButton(&invalid, theme, gfx.Item(2), gfx.Rect{X: 4, Y: 4, Width: 100}).Invalid().Outline("Save")
+	BeginButton(&focused, theme, gfx.Item(1), gfx.Rect{X: 4, Y: 4, Width: 100}).Primary("Save")
+	BeginButton(&invalid, theme, gfx.Item(2), gfx.Rect{X: 4, Y: 4, Width: 100}).Invalid().Default("Save")
 
 	focusRing := focused.Rectangles()[0]
 	wantFocus := theme.Ring

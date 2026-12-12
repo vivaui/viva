@@ -200,7 +200,7 @@ func TestPagePopoverAndModal(t *testing.T) {
 			ui.Modal(&confirm, "Delete host?", ui.ModalSpec{}, func() {
 				ui.Text("This cannot be undone.")
 			}, func() {
-				if ui.Button("Delete").Destructive().Clicked() {
+				if ui.Button("Delete").Danger().Clicked() {
 					deleted++
 					confirm = false
 				}

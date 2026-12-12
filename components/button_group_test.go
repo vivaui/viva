@@ -8,8 +8,8 @@ import (
 )
 
 var buttonGroupTestOptions = [...]ButtonGroupOption{
-	{ID: gfx.Item(61), Label: "Save", Variant: ButtonDefault},
-	{ID: gfx.Item(62), Label: "Preview", Variant: ButtonOutline},
+	{ID: gfx.Item(61), Label: "Save", Variant: ButtonPrimary},
+	{ID: gfx.Item(62), Label: "Preview", Variant: ButtonDefault},
 	{ID: gfx.Item(63), Label: "More", Variant: ButtonGhost, Disabled: true},
 }
 
@@ -61,19 +61,19 @@ func TestButtonGroupVerticalStacksActions(t *testing.T) {
 func TestButtonGroupKeepsEveryVariantsOwnColors(t *testing.T) {
 	theme := gfx.LightTheme()
 	options := [...]ButtonGroupOption{
-		{ID: gfx.Item(81), Label: "Delete", Variant: ButtonDestructive},
+		{ID: gfx.Item(81), Label: "Delete", Variant: ButtonDanger},
 		{ID: gfx.Item(82), Label: "Docs", Variant: ButtonLink},
-		{ID: gfx.Item(83), Label: "Undo", Variant: ButtonDestructiveOutline},
+		{ID: gfx.Item(83), Label: "Undo", Variant: ButtonDanger, Outline: true},
 	}
 	var canvas gfx.Canvas
 	BeginButtonGroup(&canvas, theme, gfx.Rect{Width: 270}, options[:]).Paint()
 	for index, option := range options {
-		want := buttonStyleFor(&theme, option.Variant, false, false).foreground
+		want := buttonStyleFor(&theme, option.Variant, option.Outline, false, false).foreground
 		if got := canvas.Texts()[index].Style.Color; got != want {
 			t.Fatalf("%s label color = %+v, want %+v", option.Label, got, want)
 		}
 	}
-	if want := buttonStyleFor(&theme, ButtonDestructive, false, false).background; !hasRectangleColor(&canvas, want) {
+	if want := buttonStyleFor(&theme, ButtonDanger, false, false, false).background; !hasRectangleColor(&canvas, want) {
 		t.Fatalf("no destructive action fill %+v in %+v", want, canvas.Rectangles())
 	}
 }
@@ -83,7 +83,7 @@ func TestButtonGroupKeepsEveryVariantsOwnColors(t *testing.T) {
 // group's rounded outline.
 func TestButtonGroupEndItemsAreRoundedOnlyOutside(t *testing.T) {
 	options := [...]ButtonGroupOption{
-		{ID: gfx.Item(61), Label: "Save", Variant: ButtonDefault},
+		{ID: gfx.Item(61), Label: "Save", Variant: ButtonPrimary},
 		{ID: gfx.Item(62), Label: "Preview", Variant: ButtonSecondary},
 		{ID: gfx.Item(63), Label: "More", Variant: ButtonSecondary},
 	}
@@ -105,8 +105,8 @@ func TestButtonGroupEndItemsAreRoundedOnlyOutside(t *testing.T) {
 
 func TestButtonGroupSquareOutlineKeepsRadiiNonNegative(t *testing.T) {
 	options := [...]ButtonGroupOption{
-		{ID: gfx.Item(61), Label: "Save", Variant: ButtonOutline},
-		{ID: gfx.Item(62), Label: "Preview", Variant: ButtonOutline},
+		{ID: gfx.Item(61), Label: "Save", Variant: ButtonDefault},
+		{ID: gfx.Item(62), Label: "Preview", Variant: ButtonDefault},
 	}
 	theme := gfx.LightTheme()
 	theme.Metrics.RadiusControl, theme.Metrics.RadiusSurface = 0, 0
@@ -143,7 +143,7 @@ func hasRectangleColor(canvas *gfx.Canvas, color gfx.Color) bool {
 // whole surface.
 func TestFocusedGhostGroupActionKeepsItsMiddleClear(t *testing.T) {
 	options := [...]ButtonGroupOption{
-		{ID: gfx.Item(61), Label: "Save", Variant: ButtonDefault},
+		{ID: gfx.Item(61), Label: "Save", Variant: ButtonPrimary},
 		{ID: gfx.Item(62), Label: "More", Variant: ButtonGhost},
 	}
 	var canvas gfx.Canvas

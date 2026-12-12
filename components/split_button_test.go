@@ -10,7 +10,7 @@ import (
 var splitButtonTestOptions = SplitButtonOptions{
 	PrimaryID: gfx.Item(71), MenuID: gfx.Item(72),
 	Label: "Save", MenuLabel: "More save options",
-	Hint: "Save the file", MenuHint: "Choose another save action",
+	Hint: "Save the file", MenuHint: "Choose another save action", Variant: ButtonPrimary,
 	Size: ButtonSizeSmall, TriggerWidth: 32, Open: true,
 }
 
@@ -76,9 +76,9 @@ func TestSplitButtonReportsEachActionAndDisabledState(t *testing.T) {
 	}
 }
 
-func TestSplitButtonOutlineHasOneOuterBorderAndStablePaint(t *testing.T) {
+func TestSplitButtonDefaultHasOneOuterBorderAndStablePaint(t *testing.T) {
 	options := splitButtonTestOptions
-	options.Variant = ButtonOutline
+	options.Variant = ButtonDefault
 	theme := gfx.DarkTheme()
 	var canvas gfx.Canvas
 	paint := func() {
@@ -106,7 +106,7 @@ func TestSplitButtonOutlineHasOneOuterBorderAndStablePaint(t *testing.T) {
 
 func TestSplitButtonSquareOutlineKeepsRadiiNonNegative(t *testing.T) {
 	options := splitButtonTestOptions
-	options.Variant = ButtonOutline
+	options.Variant = ButtonDefault
 	theme := gfx.LightTheme()
 	theme.Metrics.RadiusControl, theme.Metrics.RadiusSurface = 0, 0
 	var canvas gfx.Canvas

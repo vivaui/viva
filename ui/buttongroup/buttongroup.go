@@ -70,6 +70,7 @@ type action struct {
 	id       gfx.ID
 	label    string
 	variant  components.ButtonVariant
+	outline  bool
 	icon     gfx.Icon
 	iconOnly bool
 }
@@ -93,7 +94,7 @@ func (g *Group) Reset() *Group {
 // Item declares the next action. id is the caller-owned hit identity; a zero
 // id declares an inert surface with no pointer or keyboard target.
 func (g *Group) Item(id gfx.ID, label string) *Group {
-	g.items = append(g.items, action{id: id, label: label, variant: components.ButtonDefault})
+	g.items = append(g.items, action{id: id, label: label, variant: components.ButtonPrimary})
 	return g
 }
 
@@ -123,13 +124,18 @@ func (g *Group) Variant(variant Variant) *Group {
 }
 
 // Default sets the action declared last to the default look.
-func (g *Group) Default() *Group { return g.Variant(components.ButtonDefault) }
+func (g *Group) Default() *Group { return g.Variant(components.ButtonPrimary) }
 
 // Destructive sets the action declared last to the quiet destructive look.
-func (g *Group) Destructive() *Group { return g.Variant(components.ButtonDestructive) }
+func (g *Group) Danger() *Group { return g.Variant(components.ButtonDanger) }
 
-// Outline sets the action declared last to the outline look.
-func (g *Group) Outline() *Group { return g.Variant(components.ButtonOutline) }
+// Outline draws the action declared last on a rim, whatever its variant.
+func (g *Group) Outline() *Group {
+	if n := len(g.items); n > 0 {
+		g.items[n-1].outline = true
+	}
+	return g
+}
 
 // Secondary sets the action declared last to the secondary look.
 func (g *Group) Secondary() *Group { return g.Variant(components.ButtonSecondary) }
@@ -142,8 +148,12 @@ func (g *Group) Link() *Group { return g.Variant(components.ButtonLink) }
 
 // DestructiveOutline sets the action declared last to the destructive outline
 // look.
-func (g *Group) DestructiveOutline() *Group {
-	return g.Variant(components.ButtonDestructiveOutline)
+func (g *Group) DangerOutline() *Group {
+	if n := len(g.items); n > 0 {
+		g.items[n-1].variant = components.ButtonDanger
+		g.items[n-1].outline = true
+	}
+	return g
 }
 
 // Vertical stacks the actions, collapsing their adjoining horizontal borders.
@@ -247,11 +257,13 @@ func (g *Group) draw(d *ui.DrawContext) {
 	for index := range g.items {
 		item := &g.items[index]
 		variant := item.variant
+		outline := item.outline
 		if index == selected {
 			variant = components.ButtonSecondary
+			outline = false
 		}
 		options = append(options, components.ButtonGroupOption{
-			ID: item.id, Label: item.label, Variant: variant,
+			ID: item.id, Label: item.label, Variant: variant, Outline: outline,
 			Icon: item.icon, IconOnly: item.iconOnly, Selected: index == selected,
 		})
 	}

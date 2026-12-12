@@ -260,7 +260,7 @@
 //     dismiss handling; `Dialog.Actions` lays its footer buttons out.
 //   - Alert dialog: `BeginAlertDialog` paints the confirmation modal;
 //     `AlertDialogOptions.ActionVariant` styles the confirming button, e.g.
-//     `ButtonDestructive`.
+//     `ButtonDanger`.
 //   - Drawer: `BeginDrawer` paints a side-anchored overlay panel.
 //   - Sheet: `BeginSheet` paints the slide-over panel variant.
 //   - Popover: `BeginPopover` paints a panel anchored to a trigger rect;

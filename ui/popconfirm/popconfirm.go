@@ -115,7 +115,7 @@ func (p *Popconfirm) declare() {
 			}
 			ok := ui.Button(spec.OkLabel).Small()
 			if spec.Danger {
-				ok = ok.Destructive()
+				ok = ok.Danger()
 			}
 			if ok.Clicked() {
 				p.confirmed, p.open = true, false

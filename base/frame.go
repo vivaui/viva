@@ -122,6 +122,8 @@ type Node struct {
 	ID                   gfx.ID
 	Label                string
 	Variant              style.Variant
+	Outline              bool // a Button drawn on a rim, the outline() modifier
+	AsText               bool // a Button drawn as plain text, the text() modifier
 	ButtonSize           style.Size
 	Status               style.Status // the outcome a Progress reports through its fill
 	Circle               bool         // a Progress drawn as a ring

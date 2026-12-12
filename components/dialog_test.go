@@ -192,7 +192,7 @@ func TestDialogActionsFollowTheLabelAcrossLanguagesAndDensities(t *testing.T) {
 		theme.Metrics = theme.Metrics.WithDensity(density)
 		for _, labels := range [][2]string{{"Cancel", "Add Host"}, {"取消", "添加主机"}, {"拒绝", "信任并保存"}} {
 			canvas, layout := footerActions(t, theme, false, 460,
-				ButtonAction{ID: gfx.Item(31), Label: labels[0], Variant: ButtonOutline}, ButtonAction{ID: gfx.Item(32), Label: labels[1]})
+				ButtonAction{ID: gfx.Item(31), Label: labels[0], Variant: ButtonDefault}, ButtonAction{ID: gfx.Item(32), Label: labels[1]})
 			hits := actionHits(canvas, 31, 32)
 			if len(hits) != 2 {
 				t.Fatalf("%v: hits = %+v", labels, hits)
@@ -213,7 +213,7 @@ func TestDialogActionsFollowTheLabelAcrossLanguagesAndDensities(t *testing.T) {
 
 func TestDialogActionsShrinkTogetherInANarrowFooterAndNeverOverflow(t *testing.T) {
 	canvas, layout := footerActions(t, gfx.LightTheme(), false, 150,
-		ButtonAction{ID: gfx.Item(31), Label: "A rather long cancel label", Variant: ButtonOutline},
+		ButtonAction{ID: gfx.Item(31), Label: "A rather long cancel label", Variant: ButtonDefault},
 		ButtonAction{ID: gfx.Item(32), Label: "An equally long confirm label"},
 	)
 	hits := actionHits(canvas, 31, 32)
@@ -231,8 +231,8 @@ func TestDialogActionsShrinkTogetherInANarrowFooterAndNeverOverflow(t *testing.T
 
 func TestDialogActionsVariantsDisabledAndDisabledDialogs(t *testing.T) {
 	canvas, _ := footerActions(t, gfx.DarkTheme(), false, 460,
-		ButtonAction{ID: gfx.Item(31), Label: "Cancel", Variant: ButtonOutline},
-		ButtonAction{ID: gfx.Item(32), Label: "Delete", Variant: ButtonDestructive, Disabled: true},
+		ButtonAction{ID: gfx.Item(31), Label: "Cancel", Variant: ButtonDefault},
+		ButtonAction{ID: gfx.Item(32), Label: "Delete", Variant: ButtonDanger, Disabled: true},
 	)
 	hits := actionHits(canvas, 31, 32)
 	if hits[0].Disabled || !hits[1].Disabled {
@@ -270,7 +270,7 @@ func TestDialogActionsAllocateNothingOncePainted(t *testing.T) {
 		dialog := BeginDialog(&canvas, theme, gfx.Rect{Width: 1200, Height: 800}, DialogOptions{Layer: 3, Scope: gfx.Item(20), CloseID: gfx.Item(21)})
 		layout := dialog.Begin("Title", "Description")
 		dialog.Actions(layout,
-			ButtonAction{ID: gfx.Item(31), Label: "Cancel", Variant: ButtonOutline},
+			ButtonAction{ID: gfx.Item(31), Label: "Cancel", Variant: ButtonDefault},
 			ButtonAction{ID: gfx.Item(32), Label: "Confirm"},
 		)
 		dialog.End()

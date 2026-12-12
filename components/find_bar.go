@@ -224,7 +224,7 @@ func PaintFindBar(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, snapshot
 				if snapshot.Disabled {
 					button = button.Disabled()
 				}
-				button.Outline(caption)
+				button.Default(caption)
 				right -= button.bounds.Width + findBarGap
 			}
 			layout.Replacement = gfx.Rect{X: left, Y: y, Width: max(right-left+findBarGap, 0), Height: row}
@@ -288,7 +288,7 @@ func paintCompactFindBarReplacement(canvas *gfx.Canvas, theme gfx.Theme, bounds 
 		if snapshot.Disabled {
 			button = button.Disabled()
 		}
-		button.Outline(captions[i])
+		button.Default(captions[i])
 		x += button.bounds.Width
 	}
 	return field

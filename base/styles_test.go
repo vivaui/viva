@@ -38,7 +38,7 @@ func TestStylesReplaceThePageRecipes(t *testing.T) {
 	var field Field
 	page.Draw(canvas, gfx.Rect{Width: 320, Height: 200}, func() {
 		Column().Pad(8).Gap(8).Children(func() {
-			Button("Save")
+			Button("Save").Primary()
 			Checkbox(&on, "Remember")
 			Switch(&on, "Sync")
 			TextField(&field, "Name", "", WithID(tree.ID(tree.Feature("styles"), "field")))
@@ -64,7 +64,7 @@ func TestAPageWithoutStylesPaintsTheThemeRecipe(t *testing.T) {
 	canvas := testCanvas()
 	page.Draw(canvas, gfx.Rect{Width: 200, Height: 100}, func() {
 		Column().Pad(8).Children(func() {
-			Button("Save")
+			Button("Save").Primary()
 		})
 	})
 	found := false

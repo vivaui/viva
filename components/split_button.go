@@ -21,6 +21,8 @@ type SplitButtonOptions struct {
 	TriggerWidth float32
 	Open         bool
 	Disabled     bool
+	// Outline draws the split button on a rim, as components.Button.Outline does.
+	Outline bool
 }
 
 // SplitButton is one allocation-free split-button declaration.
@@ -80,7 +82,7 @@ func (button SplitButton) Paint() SplitButtonResult {
 	theme := button.theme
 	radius := theme.Metrics.RadiusControl
 	variant := button.options.Variant
-	framed := variant == ButtonOutline || variant == ButtonDestructiveOutline
+	framed := variant == ButtonDefault || button.options.Outline
 	if framed {
 		button.canvas.Elevate(bounds, radius, gfx.ShadowXS)
 		paintBordered(button.canvas, theme, bounds, radius, outlineBorder(&theme), gfx.Color{})
@@ -94,7 +96,7 @@ func (button SplitButton) Paint() SplitButtonResult {
 	paintJoinedSeparator(button.canvas, joinedSurface(geometry.Menu, 1, 2, false, framed), theme.Input, false)
 
 	enabled := !button.options.Disabled
-	style := buttonStyleFor(&theme, variant, false, false)
+	style := buttonStyleFor(&theme, variant, button.options.Outline, false, false)
 	if button.options.Disabled {
 		style.foreground.Alpha *= 0.50
 	}
@@ -161,7 +163,7 @@ func (button SplitButton) paintHalf(bounds gfx.Rect, index int, variant ButtonVa
 	if enabled && index == 1 && button.options.Open {
 		hovered = true
 	}
-	style := buttonStyleFor(&button.theme, variant,
+	style := buttonStyleFor(&button.theme, variant, button.options.Outline,
 		hovered,
 		enabled && button.canvas.Pressed() == id)
 	fill := style.background

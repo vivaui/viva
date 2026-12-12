@@ -23,5 +23,11 @@ func frameButtonLook(f *Frame, n *Node, Palette *Theme, state gfx.State) compone
 	if f.GetStyles() != nil && f.GetStyles().Button != nil {
 		return f.GetStyles().Button(*Palette, n.Variant, state)
 	}
+	if n.Outline {
+		return components.ButtonRecipeOutlined(*Palette, n.Variant, state)
+	}
+	if n.AsText {
+		return components.TextButtonLook(*Palette, n.Variant, components.ButtonRecipe(*Palette, n.Variant, state))
+	}
 	return components.ButtonRecipe(*Palette, n.Variant, state)
 }
