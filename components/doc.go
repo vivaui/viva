@@ -295,7 +295,9 @@
 //     `ProgressTrackColor` is the unfilled color, and `PaintProgressCheck`,
 //     `PaintProgressExclamation` and `PaintProgressAlert` the marks of a finished
 //     or failed one.
-//   - Spinner: `PaintSpinner` paints the loading indicator for a phase.
+//   - Spinner: `PaintSpinner` paints the loading indicator for a phase;
+//     `PaintSpinnerAt` paints it at a continuous turn for a caller that repaints
+//     every frame.
 //   - Skeleton: `BeginSkeleton` paints a loading placeholder block.
 //   - Empty: `Empty` paints a centered empty state with line icon, title,
 //     and description.

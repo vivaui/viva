@@ -33,7 +33,7 @@ func TestButtonIconAndTextFitTogether(t *testing.T) {
 	if len(canvas.Triangles()) == 0 || len(canvas.Texts()) != 1 || canvas.Texts()[0].Value != "Save" {
 		t.Fatal("leading icon button must retain its visible text")
 	}
-	_, padding, _, _ := style.ButtonGeometry(gfx.LightTheme().Metrics, style.SizeDefault)
+	_, padding, _, _ := style.ButtonGeometry(gfx.LightTheme().Metrics, style.SizeMedium)
 	want := canvas.TextWidthWeight("Save", gfx.LightTheme().Metrics.FontSizeM, gfx.WeightMedium) + 2*padding + 16 + 8
 	if button.BoundsWidth() != want {
 		t.Fatalf("icon and label fitted width = %v, want %v", button.BoundsWidth(), want)
@@ -120,7 +120,7 @@ func TestButtonOfficialSizes(t *testing.T) {
 		height float32
 		icon   bool
 	}{
-		{ButtonSizeDefault, 32, false},
+		{ButtonSizeMedium, 32, false},
 		{ButtonSizeXSmall, 24, false},
 		{ButtonSizeSmall, 28, false},
 		{ButtonSizeLarge, 36, false},
@@ -202,7 +202,7 @@ func TestButtonSizeToFitUsesSelectedPadding(t *testing.T) {
 	var canvas gfx.Canvas
 	defaultButton := BeginButton(&canvas, theme, gfx.ID{}, gfx.Rect{}).SizeToFit("Download")
 	xsmallButton := BeginButton(&canvas, theme, gfx.ID{}, gfx.Rect{}).XSmall().SizeToFit("Download")
-	_, defaultPadding, _, _ := style.ButtonGeometry(theme.Metrics, style.SizeDefault)
+	_, defaultPadding, _, _ := style.ButtonGeometry(theme.Metrics, style.SizeMedium)
 	_, xsmallPadding, _, _ := style.ButtonGeometry(theme.Metrics, style.SizeXSmall)
 	wantDefault := canvas.TextWidthWeight("Download", theme.Metrics.FontSizeM, gfx.WeightMedium) + 2*defaultPadding
 	wantXSmall := canvas.TextWidthWeight("Download", theme.Metrics.FontSizeS, gfx.WeightMedium) + 2*xsmallPadding

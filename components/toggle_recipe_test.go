@@ -100,7 +100,7 @@ func TestToggleRecipePaintsTheToggleAsTheComponentDoes(t *testing.T) {
 // 10px either side and the medium font, never shorter than 20.
 func TestToggleGeometryMatchesTheComponent(t *testing.T) {
 	for name, theme := range recipeThemes() {
-		for sizeName, size := range map[string]ToggleSize{"default": ToggleSizeDefault, "small": ToggleSizeSmall, "large": ToggleSizeLarge} {
+		for sizeName, size := range map[string]ToggleSize{"default": ToggleSizeMedium, "small": ToggleSizeSmall, "large": ToggleSizeLarge} {
 			height, padding, fontSize := style.ToggleGeometry(theme.Metrics, toggleStyleSize(size))
 			if got := toggleControlHeight(theme, size); got != height {
 				t.Errorf("%s/%s: component height %v, geometry %v", name, sizeName, got, height)

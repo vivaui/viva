@@ -28,7 +28,7 @@ const (
 type ButtonSize = style.Size
 
 const (
-	ButtonSizeDefault    = style.SizeDefault
+	ButtonSizeMedium     = style.SizeMedium
 	ButtonSizeXSmall     = style.SizeXSmall
 	ButtonSizeSmall      = style.SizeSmall
 	ButtonSizeLarge      = style.SizeLarge
@@ -691,13 +691,13 @@ type ButtonContent struct {
 	// button does not know what the indicator looks like: a page gives the one of
 	// package components' Spinner, so the recipe does not depend on its file.
 	PaintLoading ButtonLoadingPainter
-	Phase        uint8
+	Phase        float32
 	Theme        *gfx.Theme
 }
 
 // ButtonLoadingPainter paints a button's loading indicator in bounds. Give it a
 // function, not a closure made in each paint, which would allocate.
-type ButtonLoadingPainter func(canvas *gfx.Canvas, theme *gfx.Theme, bounds gfx.Rect, color gfx.Color, phase uint8)
+type ButtonLoadingPainter func(canvas *gfx.Canvas, theme *gfx.Theme, bounds gfx.Rect, color gfx.Color, turns float32)
 
 // PaintButtonSurface paints a button's surface in bounds: its shadow, its focus
 // ring, its fill and its border, for a look the caller resolved itself with

@@ -9,7 +9,7 @@ import (
 func TestPaintCardLaysOutSectionsInsideSpacingAndRules(t *testing.T) {
 	theme := gfx.LightTheme()
 	bounds := gfx.Rect{X: 10, Y: 20, Width: 300, Height: 260}
-	for _, size := range []CardSize{CardSizeDefault, CardSizeSmall} {
+	for _, size := range []CardSize{CardSizeMedium, CardSizeSmall} {
 		var canvas gfx.Canvas
 		layout := PaintCard(&canvas, theme, bounds, CardOptions{Size: size, HeaderHeight: 40, FooterHeight: 32, HeaderBorder: true, FooterBorder: true})
 		spacing := CardSpacing(theme, size)

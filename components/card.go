@@ -6,7 +6,7 @@ import "github.com/vivaui/viva/gfx"
 type CardSize uint8
 
 const (
-	CardSizeDefault CardSize = iota
+	CardSizeMedium CardSize = iota
 	CardSizeSmall
 )
 

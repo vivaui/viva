@@ -14,6 +14,11 @@ import (
 
 func TestButtonCountsAndDisabledVariants(t *testing.T) {
 	for _, example := range buttonComponent.Examples {
+		// The overview draws every section in one page; button_overview_test
+		// checks its own hit counts and semantics.
+		if example.ID == "overview" {
+			continue
+		}
 		state := newTestState(t, "button", example.ID)
 		var canvas gfx.Canvas
 		paintFrame(&canvas, state, testSize, time.Second, true)

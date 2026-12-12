@@ -26,7 +26,7 @@ func TestAvatarGroupAndImagePlaceholderAreStable(t *testing.T) {
 	var canvas gfx.Canvas
 	paint := func() {
 		canvas.Reset()
-		group := BeginAvatarGroup(&canvas, gfx.DarkTheme(), gfx.Rect{X: 4, Y: 4}, AvatarSizeDefault)
+		group := BeginAvatarGroup(&canvas, gfx.DarkTheme(), gfx.Rect{X: 4, Y: 4}, AvatarSizeMedium)
 		group.Add(AvatarData{Name: "No Image", Initials: "N"})
 		group.Add(AvatarData{Name: "Bea", Initials: "B"})
 		group.AddCount("+3")

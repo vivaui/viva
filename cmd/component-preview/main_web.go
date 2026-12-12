@@ -44,6 +44,7 @@ func main() {
 		return
 	}
 	state.SetDark(theme == "dark")
+	state.SetKnobs(parameters.Get("size"), parameters.Get("disabled") == "1", parameters.Get("loading") == "1")
 	state.EnableTextEditing()
 	appearance := gfx.LightTheme()
 	if theme == "dark" {

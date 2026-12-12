@@ -17,6 +17,10 @@
   const canvasHeight = $derived(Math.max(measuredHeight ?? 0, height && height > 0 ? height : 0) || 260);
   const text = $derived(messages[locale]);
   let theme = $state<Theme>('light');
+  // The story controls of an overview example, in the window's title bar.
+  let previewSize = $state('medium');
+  let previewDisabled = $state(false);
+  let previewLoading = $state(false);
   let mounted = $state(false);
   let activated = $state(false);
   let resetVersion = $state(0);
@@ -26,7 +30,9 @@
   let frameMount = $state<HTMLDivElement>();
   let activeFrame: HTMLIFrameElement | null = null;
   let timeout: ReturnType<typeof setTimeout> | undefined;
-  const path = $derived(previewPath(componentID, example.ID, theme, revision, locale));
+  const path = $derived(previewPath(componentID, example.ID, theme, revision, locale, example.ID === 'overview'
+    ? { size: previewSize, disabled: previewDisabled, loading: previewLoading }
+    : null));
 
   onMount(() => {
     theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
@@ -99,6 +105,9 @@
   function reset() {
     activated = true;
     resetVersion += 1;
+    previewSize = 'medium';
+    previewDisabled = false;
+    previewLoading = false;
   }
 
 </script>
@@ -108,6 +117,22 @@
     <div class="window-dots" aria-hidden="true"><span class="window-dot window-dot-close"></span><span class="window-dot window-dot-min"></span><span class="window-dot window-dot-max"></span></div>
     <span class="window-title">{example.Title}</span>
     <div class="window-actions">
+      {#if example.ID === 'overview'}
+        <div class="preview-options">
+          <div class="preview-sizes" role="group" aria-label={text.previewSize}>
+            {#each [['xsmall', 'XSmall'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] as [value, label]}
+              <button type="button" aria-pressed={previewSize === value} onclick={() => (previewSize = value)}>{label}</button>
+            {/each}
+          </div>
+          <details class="preview-menu">
+            <summary>{text.previewOptions}</summary>
+            <div class="preview-menu-body">
+              <label><input type="checkbox" bind:checked={previewDisabled} /> {text.previewDisabled}</label>
+              <label><input type="checkbox" bind:checked={previewLoading} /> {text.previewLoading}</label>
+            </div>
+          </details>
+        </div>
+      {/if}
       <button type="button" class="window-action" onclick={reset} disabled={!mounted} aria-label={`${text.resetExample}: ${example.Title}`} title={text.reset}><Icon name="reset" size={14} /></button>
       <a class="window-action" href={path} target="_blank" rel="noopener noreferrer" aria-label={`${text.openPreview}: ${example.Title}`} title={text.openPreview}><Icon name="arrow" size={14} /></a>
     </div>

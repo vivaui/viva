@@ -45,6 +45,7 @@ const english = {
   componentNotes: 'Design notes',
   viewSource: 'View source',
   versions: 'Documentation version',
+  previewSize: 'Size', previewOptions: 'Options', previewDisabled: 'Disabled', previewLoading: 'Loading',
   toc: 'On this page', keyboard: 'Keyboard', keyboardIntro: 'Use Tab to move between controls and Ctrl/⌘ K to search the catalog. Inside a preview, the Go runtime handles keyboard input.',
 };
 
@@ -71,6 +72,7 @@ const chinese: typeof english = {
   componentNotes: '使用说明',
   viewSource: '查看源码',
   versions: '文档版本',
+  previewSize: '尺寸', previewOptions: '选项', previewDisabled: '禁用', previewLoading: '加载中',
   toc: '本页内容', keyboard: '键盘操作', keyboardIntro: 'Tab 在控件间移动；Ctrl/⌘ K 搜索组件。进入预览后，键盘事件由 Go 运行时处理。',
 };
 

@@ -44,7 +44,7 @@ func toggleLabel(t *testing.T, p toggleProbe) gfx.Text {
 // button hit that reports its pressed state.
 func TestToggleDefaultsAreTheRecipe(t *testing.T) {
 	theme := gfx.LightTheme()
-	_, _, fontSize := style.ToggleGeometry(theme.Metrics, style.SizeDefault)
+	_, _, fontSize := style.ToggleGeometry(theme.Metrics, style.SizeMedium)
 	for _, tc := range []struct {
 		name    string
 		pressed bool
@@ -89,7 +89,7 @@ func TestTogglePropertiesReachTheSurface(t *testing.T) {
 		t.Errorf("surface radius was not the explicit 3: %+v", p.rects)
 	}
 	// The size's min-w: a short label still fills a square.
-	_, padding, _ := style.ToggleGeometry(gfx.LightTheme().Metrics, style.SizeDefault)
+	_, padding, _ := style.ToggleGeometry(gfx.LightTheme().Metrics, style.SizeMedium)
 	short := probeToggle(t, nil, func(f *Frame) Box { return f.Toggle(gfx.Item(1), "x", false) })
 	if short.box.Width < short.box.Height {
 		t.Errorf("toggle %v is narrower than it is tall", short.box)

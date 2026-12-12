@@ -10,6 +10,10 @@ test('preview paths encode generated IDs and use only the local runner', () => {
   assert.equal(previewPath('button', 'default', 'light', '573501b437e2', 'zh'), '/preview/index.html?component=button&example=default&theme=light&source=573501b437e2&locale=zh');
   assert.equal(previewPath('input', 'mixed text&case=1', 'dark', 'next revision', 'en'), '/preview/index.html?component=input&example=mixed+text%26case%3D1&theme=dark&source=next+revision&locale=en');
   assert.notEqual(previewPath('button', 'default', 'light', 'old', 'zh'), previewPath('button', 'default', 'light', 'new', 'zh'));
+  assert.equal(
+    previewPath('button', 'overview', 'light', 'rev', 'en', { size: 'large', disabled: true, loading: true }),
+    '/preview/index.html?component=button&example=overview&theme=light&source=rev&locale=en&knobs=1&size=large&disabled=1&loading=1',
+  );
   assert.equal(previewTimeout, 60_000);
 });
 

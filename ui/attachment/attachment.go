@@ -56,7 +56,7 @@ const (
 	Processing State = components.AttachmentProcessing
 	Error      State = components.AttachmentError
 
-	SizeDefault    Size = components.AttachmentSizeDefault
+	SizeMedium     Size = components.AttachmentSizeMedium
 	SizeSmall      Size = components.AttachmentSizeSmall
 	SizeExtraSmall Size = components.AttachmentSizeExtraSmall
 
@@ -121,7 +121,7 @@ func (a *Card) resetValues() {
 	a.icon = gfx.Icon{}
 	a.state = Done
 	a.progress = 0
-	a.size = SizeDefault
+	a.size = SizeMedium
 	a.orientation = Horizontal
 	a.disabled = false
 	a.actions = a.actions[:0]

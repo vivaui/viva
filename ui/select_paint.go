@@ -16,7 +16,7 @@ func selectSize(n *Node) style.Size {
 	case n.Flags&FlagSmall != 0:
 		return style.SizeSmall
 	}
-	return style.SizeDefault
+	return style.SizeMedium
 }
 
 // frameSelectLook is the look a Select trigger is dressed with: the page's

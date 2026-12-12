@@ -2,6 +2,7 @@ package ui
 
 import (
 	"github.com/vivaui/viva/base"
+	"time"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -490,15 +491,23 @@ func paintButton(f *Frame, n *Node) {
 
 // buttonSpinnerPhase is the frame of the indicator of a busy button: it turns while the
 // button is on screen and holds still when the system asks for reduced motion.
-func buttonSpinnerPhase(f *Frame, n *Node) uint8 {
+func buttonSpinnerPhase(f *Frame, n *Node) float32 {
 	if !n.Loading || f.Surface.ReduceMotion() {
 		return 0
 	}
 	if f.Visible(n) {
-		f.Surface.RequestFrameIn(SpinnerStep)
+		f.Surface.RequestFrameIn(buttonSpinnerStep)
 	}
-	return uint8(f.Surface.Now() / SpinnerStep % 8)
+	// The fraction of one turn, not one of eight frames: the indicator rotates
+	// continuously, as the reference framework's does.
+	turns := f.Surface.Now() % buttonSpinnerCycle
+	return float32(turns) / float32(buttonSpinnerCycle)
 }
+
+const (
+	buttonSpinnerStep  = 16 * time.Millisecond
+	buttonSpinnerCycle = 800 * time.Millisecond
+)
 
 // buttonLoading is the painter of a busy button's indicator, nil for an idle one.
 func buttonLoading(n *Node) components.ButtonLoadingPainter {
@@ -510,10 +519,10 @@ func buttonLoading(n *Node) components.ButtonLoadingPainter {
 
 // paintButtonSpinner is the Spinner of package components, in the color of the button's
 // label.
-func paintButtonSpinner(canvas *gfx.Canvas, theme *gfx.Theme, bounds gfx.Rect, color gfx.Color, phase uint8) {
+func paintButtonSpinner(canvas *gfx.Canvas, theme *gfx.Theme, bounds gfx.Rect, color gfx.Color, turns float32) {
 	spinner := *theme
 	spinner.Foreground = color
-	components.PaintSpinner(canvas, spinner, bounds, components.SpinnerPhase(phase))
+	components.PaintSpinnerAt(canvas, spinner, bounds, turns)
 }
 
 func paintInput(f *Frame, n *Node) {

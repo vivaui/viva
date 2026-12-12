@@ -361,7 +361,7 @@ func TestOverlayButtonSizeSetsTheFooterAndTheButtonsInIt(t *testing.T) {
 		t.Fatal("the action was not declared")
 		return gfx.Rect{}, gfx.Rect{}
 	}
-	defaultContent, defaultButton := fit(ButtonSizeDefault)
+	defaultContent, defaultButton := fit(ButtonSizeMedium)
 	smallContent, smallButton := fit(ButtonSizeSmall)
 	if defaultButton.Height != def || smallButton.Height != small {
 		t.Fatalf("buttons are %v and %v high, want %v and %v", defaultButton.Height, smallButton.Height, def, small)

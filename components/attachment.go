@@ -27,7 +27,7 @@ const (
 type AttachmentSize uint8
 
 const (
-	AttachmentSizeDefault AttachmentSize = iota
+	AttachmentSizeMedium AttachmentSize = iota
 	AttachmentSizeSmall
 	AttachmentSizeExtraSmall
 )

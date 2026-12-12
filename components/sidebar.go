@@ -49,7 +49,7 @@ const (
 type SidebarMenuSize uint8
 
 const (
-	SidebarMenuSizeDefault SidebarMenuSize = iota
+	SidebarMenuSizeMedium SidebarMenuSize = iota
 	SidebarMenuSizeSmall
 	SidebarMenuSizeLarge
 )

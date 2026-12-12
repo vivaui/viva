@@ -289,6 +289,6 @@ func TestFocusedGhostButtonKeepsItsMiddleClear(t *testing.T) {
 
 // buttonPadding is the padding either side of the label the default size gives.
 func buttonPadding() float32 {
-	_, padding, _, _ := style.ButtonGeometry(gfx.LightTheme().Metrics, style.SizeDefault)
+	_, padding, _, _ := style.ButtonGeometry(gfx.LightTheme().Metrics, style.SizeMedium)
 	return padding
 }

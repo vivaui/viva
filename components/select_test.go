@@ -278,7 +278,7 @@ func TestSelectInvalidImageKeepsItsTextFallback(t *testing.T) {
 // The arrow of a select must sit on the vertical middle of its trigger. It was a
 // text glyph, which sits low in its line box, so it hung below the middle.
 func TestSelectChevronIsVerticallyCenteredInItsTrigger(t *testing.T) {
-	for _, size := range []SelectSize{SelectSizeDefault, SelectSizeSmall} {
+	for _, size := range []SelectSize{SelectSizeMedium, SelectSizeSmall} {
 		var canvas gfx.Canvas
 		selectControl := BeginSelect(&canvas, gfx.DarkTheme(), gfx.Rect{X: 10, Y: 20, Width: 200}, SelectOptions{TriggerID: gfx.Item(1), Label: "Provider", Value: "Claude", Size: size})
 		trigger := selectControl.TriggerBounds()

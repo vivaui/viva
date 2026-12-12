@@ -10,7 +10,7 @@ var cardComponent = Component{
 	ID: "card", Title: "Card", Category: "Layout", Summary: "调用方布局内容、生产组件提供统一表面与间距。",
 	PageSource: "ui/card/card.go", paint: (*State).paintCard,
 	Examples: []Example{
-		{ID: "default", Title: "项目摘要", Description: "默认卡片承载标题、指标和页脚。", Snippet: `size := components.CardSizeDefault
+		{ID: "default", Title: "项目摘要", Description: "默认卡片承载标题、指标和页脚。", Snippet: `size := components.CardSizeMedium
 ring := theme.Foreground
 ring.Alpha *= 0.10
 ui.Column().FillWidth().Pad(components.CardSpacing(theme, size)).Gap(8).

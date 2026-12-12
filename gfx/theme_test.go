@@ -4,18 +4,22 @@ import "testing"
 
 func TestVegaBluePresetTokens(t *testing.T) {
 	light := LightTheme()
-	if light.Background != RGB(255, 255, 255) || light.Foreground != RGB(10, 10, 10) || light.Primary != RGB(20, 71, 230) {
+	if light.Background != RGB(255, 255, 255) || light.Foreground != RGB(10, 10, 10) || light.Primary != RGB(23, 23, 23) {
 		t.Fatalf("light Vega tokens = %+v", light)
 	}
 	if light.Accent != RGB(245, 245, 245) || light.Secondary != RGB(244, 244, 245) || light.Chart[4] != RGB(25, 60, 184) {
 		t.Fatalf("light semantic tokens = %+v", light)
+	}
+	blue := LightThemeBlue()
+	if blue.Primary != RGB(20, 71, 230) || LightTheme().Primary == blue.Primary {
+		t.Fatalf("the blue preset does not keep its own primary: %+v", blue)
 	}
 	if light.Selection.Alpha == 0 || light.SelectionForeground.Alpha == 0 || light.Selection == light.Primary {
 		t.Fatalf("light selection tokens are missing or still follow the action accent: %+v", light)
 	}
 
 	dark := DarkTheme()
-	if dark.Background != RGB(10, 10, 10) || dark.Foreground != RGB(250, 250, 250) || dark.Primary != RGB(25, 60, 184) {
+	if dark.Background != RGB(10, 10, 10) || dark.Foreground != RGB(250, 250, 250) || dark.Primary != RGB(250, 250, 250) {
 		t.Fatalf("dark Vega tokens = %+v", dark)
 	}
 	if dark.Border.Alpha != 0.10 || dark.Input.Alpha != 0.15 || dark.Popover != dark.Card {

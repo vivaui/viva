@@ -27,7 +27,7 @@ type AlertDialogOptions struct {
 	// set it to leave room for custom body UI, or to size a dialog with media.
 	ContentSize gfx.Size
 	// ButtonSize sizes the two buttons and the footer with them; the zero value
-	// is ButtonSizeDefault.
+	// is ButtonSizeMedium.
 	ButtonSize ButtonSize
 	// InitialFocusID names the control that takes focus when the confirmation
 	// opens. Zero leaves focus where the runtime puts it.

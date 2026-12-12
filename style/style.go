@@ -56,7 +56,7 @@ const (
 type Size uint8
 
 const (
-	SizeDefault Size = iota
+	SizeMedium Size = iota
 	SizeXSmall
 	SizeSmall
 	SizeLarge

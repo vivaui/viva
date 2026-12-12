@@ -39,9 +39,9 @@ type (
 )
 
 const (
-	SizeDefault Size = components.AvatarSizeDefault
-	SizeSmall   Size = components.AvatarSizeSmall
-	SizeLarge   Size = components.AvatarSizeLarge
+	SizeMedium Size = components.AvatarSizeMedium
+	SizeSmall  Size = components.AvatarSizeSmall
+	SizeLarge  Size = components.AvatarSizeLarge
 
 	StatusNone    Status = components.AvatarStatusNone
 	StatusOnline  Status = components.AvatarStatusOnline
@@ -78,7 +78,7 @@ func (a *State) Reset() *State {
 	a.initials = ""
 	a.name = ""
 	a.tint = gfx.Color{}
-	a.size = SizeDefault
+	a.size = SizeMedium
 	a.diameter = 0
 	a.status = StatusNone
 	return a
@@ -366,7 +366,7 @@ func variantForPixels(pixels float32) Size {
 	case pixels >= 40:
 		return SizeLarge
 	default:
-		return SizeDefault
+		return SizeMedium
 	}
 }
 

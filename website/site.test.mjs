@@ -201,10 +201,16 @@ for (const locale of ['zh', 'en']) {
       assert.ok(html.includes(`<html lang="${locale === 'zh' ? 'zh-CN' : 'en'}"`));
       for (const language of ['zh', 'en']) assert.ok(html.includes(`href="/${language}/ui/${page.ID}/"`));
       assert.doesNotMatch(html, /<select\b/);
-      assert.equal([...html.matchAll(/class="example-section"/g)].length, page.Examples.length);
-      assert.equal([...html.matchAll(/class="example-demo"/g)].length, page.Examples.length);
-      assert.equal([...html.matchAll(/class="code-block usage-block"/g)].length, page.Examples.length);
+      // A component with an overview story renders that one window and keeps
+      // the other examples as code-only sections.
+      const overview = page.Examples.some(example => example.ID === 'overview');
+      const sections = overview ? page.Examples.length - 1 : page.Examples.length;
+      assert.equal([...html.matchAll(/class="example-section"/g)].length, sections);
+      assert.equal([...html.matchAll(/class="example-demo"/g)].length, overview ? 1 : sections);
+      assert.equal([...html.matchAll(/class="code-block usage-block"/g)].length, sections);
+      if (overview) assert.ok(html.includes('id="component-overview"'));
       for (const example of page.Examples) {
+        if (example.ID === 'overview') continue;
         assert.ok(html.includes(`id="example-${example.ID}"`));
       }
       const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(match => match[1]);

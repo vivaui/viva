@@ -12,7 +12,7 @@ type SelectLook = style.SelectLook
 type SelectSize uint8
 
 const (
-	SelectSizeDefault SelectSize = iota
+	SelectSizeMedium SelectSize = iota
 	SelectSizeSmall
 	// SelectSizeXSmall is the chip step: eight pixels shorter than a control and
 	// one type step below the body, like ButtonSizeXSmall. The options in its
@@ -131,7 +131,7 @@ func selectStyleSize(size SelectSize) style.Size {
 	case SelectSizeXSmall:
 		return style.SizeXSmall
 	}
-	return style.SizeDefault
+	return style.SizeMedium
 }
 
 // Select paints a typed native select trigger and, when open, its source-owned
