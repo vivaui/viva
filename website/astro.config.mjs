@@ -3,12 +3,18 @@ import svelte from '@astrojs/svelte';
 import vivaPreview from './viva-preview.mjs';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import { locales, defaultLocale } from './src/lib/i18n.ts';
 
 // Every absolute URL the site publishes is built from this: canonical links,
 // hreflang, Open Graph and the sitemap all need one origin.
 const site = 'https://vivaui.dev';
+
+// A versioned build sets PUBLIC_SITE_BASE=/versions/<id>/; the live site uses /.
+// Every internal link goes through src/lib/base.ts, so the prefix holds.
+const configuredBase = process.env.PUBLIC_SITE_BASE || '/';
+const BASE = configuredBase === '/' ? '/' : `/${configuredBase.replace(/^\/+|\/+$/g, '')}/`;
 
 // Cloudflare Pages answers this before it looks at the assets, so the root is a
 // redirect at the edge instead of the meta-refresh document that
@@ -41,6 +47,9 @@ const siteFiles = () => ({
   name: 'site-files',
   hooks: {
     'astro:build:done': async ({ dir, pages }) => {
+      // A historical copy is served under /versions/; the sitemap, robots,
+      // llms.txt and edge headers belong to the live site only.
+      if (BASE !== '/') return;
       const loc = path => new URL(path, site).href;
       const attribute = (html, name) => text(html.match(new RegExp(`<meta name="${name}" content="([^"]*)"`))?.[1] ?? '');
       // llms.txt is written in English, so its summary is the English page's own.
@@ -155,6 +164,7 @@ const siteFiles = () => ({
 
 export default defineConfig({
   site,
+  base: BASE,
   output: 'static',
   trailingSlash: 'always',
   // Readers move between documentation pages constantly; a full document load
@@ -162,8 +172,8 @@ export default defineConfig({
   // Hover prefetching and the client router in BaseLayout turn a click into a
   // DOM swap instead of a new page load.
   prefetch: { prefetchAll: true, defaultStrategy: 'hover' },
-  publicDir: '../build/docs-data/public',
-  outDir: '../build/docs-site',
+  publicDir: resolve(process.cwd(), process.env.VIVA_DOCS_DATA || '../build/docs-data', 'public'),
+  outDir: process.env.SITE_OUT_DIR || '../build/docs-site',
   markdown: { shikiConfig: { themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false } },
   integrations: [svelte(), siteFiles()],
   devToolbar: { enabled: false },

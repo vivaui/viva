@@ -1,4 +1,5 @@
 import type { Page, Section } from './types';
+import { withBase } from './base.ts';
 
 export const locales = ['zh', 'en'] as const;
 export type Locale = typeof locales[number];
@@ -10,11 +11,11 @@ export function isLocale(value: unknown): value is Locale {
 }
 
 export function componentsPath(locale: Locale): string {
-  return `/${locale}/components/`;
+  return withBase(`/${locale}/components/`);
 }
 
 export function componentPath(locale: Locale, component?: string): string {
-  return component ? `/${locale}/ui/${component}/` : componentsPath(locale);
+  return component ? withBase(`/${locale}/ui/${component}/`) : componentsPath(locale);
 }
 
 export function languagePath(locale: Locale, currentID: string): string {
@@ -43,6 +44,7 @@ const english = {
   installCommand: 'Install command', repositoryCommand: 'Repository command',
   componentNotes: 'Design notes',
   viewSource: 'View source',
+  versions: 'Documentation version',
   toc: 'On this page', keyboard: 'Keyboard', keyboardIntro: 'Use Tab to move between controls and Ctrl/⌘ K to search the catalog. Inside a preview, the Go runtime handles keyboard input.',
 };
 
@@ -68,6 +70,7 @@ const chinese: typeof english = {
   installCommand: '安装命令', repositoryCommand: '仓库命令',
   componentNotes: '使用说明',
   viewSource: '查看源码',
+  versions: '文档版本',
   toc: '本页内容', keyboard: '键盘操作', keyboardIntro: 'Tab 在控件间移动；Ctrl/⌘ K 搜索组件。进入预览后，键盘事件由 Go 运行时处理。',
 };
 

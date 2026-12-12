@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Build the versioned documentation the way gpui-kit serves it: the latest
+# release at /, main at /versions/main, and recent release tags below
+# /versions/<tag>. Each build uses the current website shell (so every version
+# has the version selector and base-aware links) with that revision's generated
+# docs data. Previews are built from the current checkout, as the story gallery
+# is in the reference site: versioned pages show that release's documentation
+# with the current component demos.
+#
+#   tools/build-website-versions
+#   VIVA_SKIP_ROOT=1 VIVA_ONLY=main tools/build-website-versions
+#
+# A first run generates each revision's docs; they are cached under
+# website/.version-cache/docs/<ref> (delete it to regenerate).
+
+repo_root=$(git rev-parse --show-toplevel)
+website="$repo_root/website"
+out_root=${SITE_OUT_DIR:-$repo_root/build/docs-site}
+cache_dir=${VIVA_VERSION_CACHE_DIR:-$website/.version-cache}
+work_dir=$(mktemp -d "${TMPDIR:-/tmp}/viva-website-versions.XXXXXX")
+trap 'rm -rf "$work_dir"' EXIT
+
+release_tags=()
+while IFS= read -r tag; do
+  release_tags+=("$tag")
+done < <(
+  git -C "$repo_root" tag --list 'v*' --sort=-version:refname \
+    | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+    | while IFS= read -r tag; do
+        git -C "$repo_root" cat-file -e "$tag:tools/docs/main.go" 2>/dev/null \
+          && git -C "$repo_root" cat-file -e "$tag:cmd/component-preview" 2>/dev/null \
+          && printf '%s\n' "$tag"
+      done \
+    | head -n "${VIVA_VERSION_LIMIT:-10}"
+)
+
+latest_tag=${release_tags[0]:-}
+
+versions_json=$(python3 - "$latest_tag" "${release_tags[@]}" <<'PY'
+import json, sys
+latest, tags = sys.argv[1], sys.argv[2:]
+entries = []
+if latest:
+    entries.append({"id": latest, "label": latest, "href": "/"})
+entries.append({"id": "main", "label": "main", "href": "/versions/main/"})
+for tag in tags:
+    if tag == latest:
+        continue
+    entries.append({"id": tag, "label": tag, "href": f"/versions/{tag}/"})
+print(json.dumps(entries))
+PY
+)
+
+docs_data_for() {
+  local ref=$1
+  local cache="$cache_dir/docs/$ref"
+  if [[ -d "$cache" ]]; then
+    printf '%s\n' "$cache"
+    return
+  fi
+  local source="$work_dir/src-$ref"
+  mkdir -p "$source"
+  git -C "$repo_root" archive "$ref" | tar -x -C "$source"
+  # tools/docs writes below the checkout's own build/ directory, so generate
+  # inside the archived source and copy the result into the cache.
+  (
+    cd "$source"
+    go run ./tools/docs -out "$source/build/version-docs" >/dev/null
+  )
+  mkdir -p "$cache_dir/docs"
+  rm -rf "$cache"
+  cp -a "$source/build/version-docs" "$cache"
+  printf '%s\n' "$cache"
+}
+
+build_version() {
+  local ref=$1 base=$2 target=$3 label=$4
+  local data
+  data=$(docs_data_for "$ref")
+  mkdir -p "$target"
+  (
+    cd "$website"
+    VIVA_DOCS_DATA="$data" \
+    PUBLIC_SITE_BASE="$base" \
+    PUBLIC_SITE_VERSION="$label" \
+    PUBLIC_SITE_VERSIONS="$versions_json" \
+    SITE_OUT_DIR="$target" \
+    npx astro build
+  )
+  npx pagefind --site "$target" >/dev/null 2>&1 || true
+  echo "built $label at $base"
+}
+
+if [[ -z "${VIVA_SKIP_ROOT:-}" ]]; then
+  root_ref=${latest_tag:-HEAD}
+  if [[ "$root_ref" == "HEAD" ]]; then
+    (cd "$repo_root" && go run ./tools/docs >/dev/null)
+    root_data=$repo_root/build/docs-data
+  else
+    root_data=$(docs_data_for "$root_ref")
+  fi
+  (
+    cd "$website"
+    VIVA_DOCS_DATA="$root_data" \
+    PUBLIC_SITE_BASE=/ \
+    PUBLIC_SITE_VERSION="${latest_tag:-main}" \
+    PUBLIC_SITE_VERSIONS="$versions_json" \
+    SITE_OUT_DIR="$out_root" \
+    npx astro build
+  )
+  npx pagefind --site "$out_root" >/dev/null 2>&1 || true
+  echo "built ${latest_tag:-main} at /"
+fi
+
+if [[ -n "${VIVA_ONLY:-}" ]]; then
+  read -r -a version_refs <<< "$VIVA_ONLY"
+else
+  version_refs=(main "${release_tags[@]:1}")
+fi
+
+for ref in "${version_refs[@]}"; do
+  [[ -z "$ref" ]] && continue
+  build_version "$ref" "/versions/$ref/" "$out_root/versions/$ref" "$ref"
+done

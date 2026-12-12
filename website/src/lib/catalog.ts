@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import type { Catalog, Nav, Page } from './types';
 
 export function readCatalog(): Catalog {
-  const filename = resolve(process.cwd(), '../build/docs-data/catalog.json');
+  const filename = resolve(process.cwd(), process.env.VIVA_DOCS_DATA || '../build/docs-data', 'catalog.json');
   let catalog: Catalog;
   try {
     catalog = JSON.parse(readFileSync(filename, 'utf8')) as Catalog;

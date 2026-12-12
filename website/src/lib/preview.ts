@@ -1,10 +1,11 @@
 import type { Nav, PreviewState, PreviewUpdate, Theme } from './types.ts';
+import { withBase } from './base.ts';
 
 export const previewTimeout = 60_000;
 
 export function previewPath(component: string, example: string, theme: Theme, revision: string, locale: 'zh' | 'en'): string {
   const parameters = new URLSearchParams({ component, example, theme, source: revision, locale });
-  return `/preview/index.html?${parameters.toString()}`;
+  return withBase(`/preview/index.html?${parameters.toString()}`);
 }
 
 export function filterNavigation(items: Nav[], query: string): Nav[] {

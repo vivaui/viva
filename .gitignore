@@ -30,3 +30,4 @@
 
 # Test binaries written by `go test -c` or `-cpuprofile`.
 *.test
+website/.version-cache/

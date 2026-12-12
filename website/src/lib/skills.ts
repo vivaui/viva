@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { withBase } from './base.ts';
 
 // The agent skills live in docs/skills of the repository, where a checkout uses
 // them directly. The website serves each file as it is and keeps no copy that
@@ -7,7 +8,7 @@ import { resolve } from 'node:path';
 const root = () => resolve(process.cwd(), '../docs/skills');
 
 // skillPath is where a skill file is served; file defaults to the briefing.
-export const skillPath = (name: string, file = 'SKILL.md'): string => `/skills/${name}/${file}`;
+export const skillPath = (name: string, file = 'SKILL.md'): string => withBase(`/skills/${name}/${file}`);
 
 export function skillNames(): string[] {
   return readdirSync(root(), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name).sort();

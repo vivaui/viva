@@ -174,3 +174,12 @@ One setting lives in the Cloudflare dashboard rather than in this repository:
 1. **Keep the managed `robots.txt` policy in sync** with the built file. If it
    is enabled, its content-signal block replaces the generated directives.
 
+## Versioned documentation
+
+`npm run build:versions` (from the repository root:
+`tools/build-website-versions`) builds the latest release at `/`, `main` at
+`/versions/main/`, and recent release tags below `/versions/<tag>/`. Each build
+reuses the current website shell with that revision's generated docs data, so
+every version has the version selector and base-aware links. Generated docs for
+a revision are cached in `website/.version-cache/`.
+

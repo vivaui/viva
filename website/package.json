@@ -13,7 +13,8 @@
     "check": "astro check && svelte-check --tsconfig ./tsconfig.json",
     "test": "node --experimental-strip-types --test viva-preview.test.mjs src/lib/preview.test.ts src/lib/i18n.test.ts src/lib/figures.test.ts src/lib/site.test.ts",
     "test:site": "node --test site.test.mjs",
-    "sync:examples": "node sync-examples.mjs"
+    "sync:examples": "node sync-examples.mjs",
+    "build:versions": "bash ../tools/build-website-versions"
   },
   "dependencies": {
     "@astrojs/svelte": "9.0.1",
