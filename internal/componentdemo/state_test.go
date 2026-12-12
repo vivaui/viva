@@ -137,7 +137,7 @@ func measureTestText(value string, size, weight float32) float32 {
 
 func TestCatalogAndSelection(t *testing.T) {
 	coreExamples := map[string][]string{
-		"button":   {"overview", "default", "variants", "modifiers", "sizes", "icons", "loading", "disabled"},
+		"button":   {"default", "variants", "modifiers", "sizes", "icons", "loading", "disabled", "overview"},
 		"badge":    {"default", "variants", "long-text"},
 		"checkbox": {"default", "selection", "states"},
 		"switch":   {"default", "sizes", "states", "types"},

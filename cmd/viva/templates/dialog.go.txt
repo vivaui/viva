@@ -27,7 +27,7 @@ type DialogOptions struct {
 	FitBody    bool
 	BodyHeight float32
 	// ButtonSize sizes the footer's buttons, and the footer with them. The zero
-	// value is ButtonSizeDefault; ButtonSizeSmall makes them as tall as a field.
+	// value is ButtonSizeMedium; ButtonSizeSmall makes them as tall as a field.
 	ButtonSize ButtonSize
 	// Header is the title's metrics: zero keeps the overlay title, AlertDialogHeader
 	// gives a confirmation the alert dialog's larger one.
@@ -89,8 +89,8 @@ func (dialog Dialog) WithoutCloseButton() Dialog {
 //
 //	layout := dialog.Begin("Delete host?", "This cannot be undone.")
 //	dialog.Actions(layout,
-//		components.ButtonAction{ID: cancelID, Label: "Cancel", Variant: components.ButtonOutline},
-//		components.ButtonAction{ID: deleteID, Label: "Delete", Variant: components.ButtonDestructive},
+//		components.ButtonAction{ID: cancelID, Label: "Cancel", Variant: components.ButtonDefault},
+//		components.ButtonAction{ID: deleteID, Label: "Delete", Variant: components.ButtonDanger},
 //	)
 //	dialog.End()
 func (dialog Dialog) Actions(layout DialogLayout, actions ...ButtonAction) {

@@ -11,7 +11,7 @@ import (
 type AvatarSize uint8
 
 const (
-	AvatarSizeDefault AvatarSize = iota
+	AvatarSizeMedium AvatarSize = iota
 	AvatarSizeSmall
 	AvatarSizeLarge
 )

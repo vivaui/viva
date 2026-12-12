@@ -19,7 +19,7 @@ type AlertDialogOptions struct {
 	Size     AlertDialogSize
 	// ActionVariant styles the confirming button; the zero value is the default
 	// (primary) one. A confirmation of something that cannot be undone passes
-	// ButtonDestructive. The cancel button is always the outline variant.
+	// ButtonDestructive. The cancel button is always the neutral default variant.
 	ActionVariant ButtonVariant
 	// ContentSize.Width defaults to 512 (320 for AlertDialogSmall). A zero
 	// ContentSize.Height sizes a dialog without media to its title, description
@@ -27,7 +27,7 @@ type AlertDialogOptions struct {
 	// set it to leave room for custom body UI, or to size a dialog with media.
 	ContentSize gfx.Size
 	// ButtonSize sizes the two buttons and the footer with them; the zero value
-	// is ButtonSizeDefault.
+	// is ButtonSizeMedium.
 	ButtonSize ButtonSize
 	// InitialFocusID names the control that takes focus when the confirmation
 	// opens. Zero leaves focus where the runtime puts it.
@@ -155,7 +155,7 @@ func (dialog AlertDialog) Begin(title, description, actionLabel, cancelLabel str
 
 	layout.Cancel, layout.Action = dialog.actionBounds(footer, actionLabel, cancelLabel)
 	from := dialog.canvas.Mark()
-	dialog.paintButton(layout.Cancel, cancelLabel, ButtonOutline, dialog.options.CancelID, dialog.cancelDisabled)
+	dialog.paintButton(layout.Cancel, cancelLabel, ButtonDefault, dialog.options.CancelID, dialog.cancelDisabled)
 	dialog.paintButton(layout.Action, actionLabel, dialog.options.ActionVariant, dialog.options.ActionID, dialog.actionDisabled)
 	dialog.canvas.DialogFooter(from)
 	return layout

@@ -31,7 +31,7 @@ type DrawerOptions struct {
 	// 80% of the window). A side drawer fills the window's height and ignores it.
 	BodyHeight float32
 	// ButtonSize sizes the footer's buttons and the footer with them; the zero
-	// value is ButtonSizeDefault.
+	// value is ButtonSizeMedium.
 	ButtonSize ButtonSize
 	// InitialFocusID names the control that takes focus when the drawer opens.
 	// Zero leaves focus where the runtime puts it, which is nowhere when the

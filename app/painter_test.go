@@ -2617,7 +2617,7 @@ func TestPopoverInitialFocusIsHonoredOnce(t *testing.T) {
 			Layer: 5, Scope: gfx.Item(9), DismissID: gfx.Item(90), InitialFocusID: gfx.Item(5), ContentSize: gfx.Size{Width: 180, Height: 120},
 		})
 		layout := popover.Begin("Filters", "Narrow the results.")
-		components.BeginButton(canvas, gfx.LightTheme(), gfx.Item(5), gfx.Rect{X: layout.Body.X, Y: layout.Body.Y, Width: 70, Height: 28}).Outline("Apply")
+		components.BeginButton(canvas, gfx.LightTheme(), gfx.Item(5), gfx.Rect{X: layout.Body.X, Y: layout.Body.Y, Width: 70, Height: 28}).Default("Apply")
 		popover.End()
 	}
 	painter := newTestPainter(t, &canvas, config)

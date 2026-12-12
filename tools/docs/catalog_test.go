@@ -138,13 +138,16 @@ func TestButtonExamplesCarryUsageSnippets(t *testing.T) {
 		t.Fatal("button page missing")
 	}
 	for _, example := range button.Examples {
+		if example.ID == "overview" {
+			continue // the single preview story has no code section
+		}
 		if !strings.Contains(example.Snippet, "ui.Button(") {
 			t.Errorf("button/%s has no call-site snippet: %q", example.ID, example.Snippet)
 		}
 		if example.ID != "variants" && example.ID != "disabled" {
 			continue
 		}
-		for _, label := range []string{"Default", "Destructive", "Outline", "Secondary", "Ghost", "Link"} {
+		for _, label := range []string{"Default", "Primary", "Secondary", "Danger", "Warning", "Success", "Info", "Ghost", "Link", "Text"} {
 			if !strings.Contains(example.Snippet, `"`+label+`"`) {
 				t.Errorf("button/%s snippet omits the %s variant", example.ID, label)
 			}
@@ -166,6 +169,9 @@ func TestEveryExampleCarriesUsageSnippet(t *testing.T) {
 	}
 	for _, page := range pages {
 		for _, example := range page.Examples {
+			if example.ID == "overview" {
+				continue // the single preview story has no code section
+			}
 			if strings.TrimSpace(example.Snippet) == "" {
 				t.Errorf("%s/%s has no usage snippet", page.ID, example.ID)
 			}
@@ -418,6 +424,9 @@ func TestPageSnippetsArePageLevel(t *testing.T) {
 func TestEveryExampleCarriesLocalizedPageSnippet(t *testing.T) {
 	for _, component := range componentdemo.Catalog() {
 		for _, example := range component.Examples {
+			if example.ID == "overview" {
+				continue // the single preview story has no code section
+			}
 			if strings.TrimSpace(example.PageSnippet) == "" {
 				t.Errorf("%s/%s has no page snippet", component.ID, example.ID)
 			}

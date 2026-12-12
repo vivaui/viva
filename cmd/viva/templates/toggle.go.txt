@@ -17,7 +17,7 @@ const (
 type ToggleSize uint8
 
 const (
-	ToggleSizeDefault ToggleSize = iota
+	ToggleSizeMedium ToggleSize = iota
 	ToggleSizeSmall
 	ToggleSizeLarge
 )
@@ -212,5 +212,5 @@ func toggleStyleSize(size ToggleSize) style.Size {
 	case ToggleSizeLarge:
 		return style.SizeLarge
 	}
-	return style.SizeDefault
+	return style.SizeMedium
 }

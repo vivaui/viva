@@ -174,7 +174,7 @@ func (editor AvatarEditor) Paint() AvatarEditorLayout {
 		if !ready {
 			reset = reset.Disabled()
 		}
-		reset.Outline(labels.Reset)
+		reset.Default(labels.Reset)
 	}
 	return out
 }

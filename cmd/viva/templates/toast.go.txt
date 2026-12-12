@@ -261,7 +261,7 @@ func PaintToast(canvas *gfx.Canvas, theme gfx.Theme, viewport gfx.Rect, snapshot
 		if options.Disabled {
 			button = button.Disabled()
 		}
-		button.paint(options.ActionLabel, ButtonOutline)
+		button.paint(options.ActionLabel, ButtonDefault)
 		right = layout.Action.X - toastItemGap
 	}
 	// The close button is always there, small and quiet, and takes the accent

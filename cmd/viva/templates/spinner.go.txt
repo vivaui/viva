@@ -65,6 +65,18 @@ type SpinnerLayout struct {
 // it, so advancing the phase turns the indicator clockwise. It never starts a
 // timer, schedules a frame, or retains phase.
 func PaintSpinner(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, phase SpinnerPhase) SpinnerLayout {
+	return paintSpinnerTurns(canvas, theme, bounds, float32(phase)/float32(spinnerPhaseCount), true)
+}
+
+// PaintSpinnerAt paints the indicator at a continuous angle: turns is the
+// fraction of one clockwise turn, so a caller that repaints every frame gets a
+// smooth rotation instead of eight steps. It keeps the same spokes, with the
+// brightest one at turns and the fade trailing behind.
+func PaintSpinnerAt(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, turns float32) SpinnerLayout {
+	return paintSpinnerTurns(canvas, theme, bounds, turns, false)
+}
+
+func paintSpinnerTurns(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, turns float32, quantized bool) SpinnerLayout {
 	if canvas == nil || bounds.Width <= 0 || bounds.Height <= 0 {
 		return SpinnerLayout{}
 	}
@@ -75,15 +87,34 @@ func PaintSpinner(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, phase Sp
 		Width:  size,
 		Height: size,
 	}
-	phase %= spinnerPhaseCount
 	spokes := spinnerSpokePaths()
 	for index, spoke := range spokes {
-		distance := (int(phase) - index + len(spokes)) % len(spokes)
+		var alpha float32
+		if quantized {
+			phase := int(turns * float32(spinnerPhaseCount))
+			distance := (phase - index + len(spokes)) % len(spokes)
+			alpha = 1 - float32(distance)*0.10
+		} else {
+			// The head is at turns; each spoke fades by how far behind it sits.
+			angle := float32(index) / float32(spinnerPhaseCount)
+			distance := turns - angle
+			for distance < 0 {
+				distance += 1
+			}
+			for distance >= 1 {
+				distance -= 1
+			}
+			alpha = 1 - distance*0.70
+		}
 		color := theme.Foreground
-		color.Alpha *= 1 - float32(distance)*0.10
+		color.Alpha *= alpha
 		canvas.DrawPath(spoke, icon, gfx.PathStyle{
 			Stroke: color, StrokeWidth: spinnerSpokeWidth * size / spinnerSize, Cap: gfx.CapRound,
 		})
 	}
-	return SpinnerLayout{Bounds: icon, Phase: phase, Label: SpinnerLabel}
+	layoutPhase := SpinnerPhase(0)
+	if quantized {
+		layoutPhase = SpinnerPhase(int(turns*float32(spinnerPhaseCount)) % int(spinnerPhaseCount))
+	}
+	return SpinnerLayout{Bounds: icon, Phase: layoutPhase, Label: SpinnerLabel}
 }

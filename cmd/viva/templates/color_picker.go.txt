@@ -237,7 +237,7 @@ func (picker ColorPicker) Paint() ColorPickerLayout {
 	}
 	width := max(0, (body.Width-2*gap)/3)
 	BeginButton(c, theme, o.IDs.Clear, gfx.Rect{X: body.X, Y: y, Width: width, Height: control}).Ghost(labels.Clear)
-	BeginButton(c, theme, o.IDs.Cancel, gfx.Rect{X: body.X + width + gap, Y: y, Width: width, Height: control}).Outline(labels.Cancel)
+	BeginButton(c, theme, o.IDs.Cancel, gfx.Rect{X: body.X + width + gap, Y: y, Width: width, Height: control}).Default(labels.Cancel)
 	apply := BeginButton(c, theme, o.IDs.Apply, gfx.Rect{X: body.X + 2*(width+gap), Y: y, Width: width, Height: control})
 	if input.Invalid {
 		apply = apply.Disabled()

@@ -7,26 +7,28 @@ import (
 
 type ButtonLook = style.ButtonLook
 
-// ButtonVariant selects one of the shadcn Vega button treatments. Destructive is
-// Vega's quiet one: a danger-tinted surface with a danger label, not a solid red
-// block.
+// ButtonVariant is the button's look: the neutral default, the emphasized
+// primary action, and the quiet or semantic treatments. Outline and Text are
+// modifiers that combine with any of them, not variants of their own.
 type ButtonVariant = style.Variant
 
 const (
-	ButtonDefault            = style.VariantDefault
-	ButtonDestructive        = style.VariantDestructive
-	ButtonOutline            = style.VariantOutline
-	ButtonSecondary          = style.VariantSecondary
-	ButtonGhost              = style.VariantGhost
-	ButtonLink               = style.VariantLink
-	ButtonDestructiveOutline = style.VariantDestructiveOutline
+	ButtonDefault   = style.VariantDefault
+	ButtonPrimary   = style.VariantPrimary
+	ButtonSecondary = style.VariantSecondary
+	ButtonDanger    = style.VariantDanger
+	ButtonWarning   = style.VariantWarning
+	ButtonSuccess   = style.VariantSuccess
+	ButtonInfo      = style.VariantInfo
+	ButtonGhost     = style.VariantGhost
+	ButtonLink      = style.VariantLink
 )
 
 // ButtonSize selects one of the official shadcn button sizes.
 type ButtonSize = style.Size
 
 const (
-	ButtonSizeDefault    = style.SizeDefault
+	ButtonSizeMedium     = style.SizeMedium
 	ButtonSizeXSmall     = style.SizeXSmall
 	ButtonSizeSmall      = style.SizeSmall
 	ButtonSizeLarge      = style.SizeLarge
@@ -61,6 +63,13 @@ type Button struct {
 	height        float32
 	fontSize      float32
 	disabled      bool
+	// outline draws the variant's color on a rim with the background through
+	// it, the modifier gpui calls outline(); it combines with any variant.
+	outline bool
+	// text draws the button as ordinary text: no fill, no rim, no shadow, and
+	// the variant's color as the ink. It is a Button-level modifier, not a
+	// Variant, because no other control in this vocabulary has that look.
+	text bool
 	// recipe, when set, replaces ButtonRecipe for this button: a page whose
 	// application has a look of its own hands one down instead of painting
 	// every button from a Base.
@@ -172,6 +181,13 @@ func (button Button) Disabled() Button {
 	return button
 }
 
+// Outline draws the variant on a rim with the theme background through it,
+// combining with whatever variant the label method then paints.
+func (button Button) Outline() Button {
+	button.outline = true
+	return button
+}
+
 // The leading icon keeps one square, one gap and one vertical inset in every
 // size (package style), so SizeToFit and paint agree and a narrow control shrinks
 // the icon instead of drawing it past its own edge.
@@ -242,41 +258,55 @@ func (button Button) LabelFontSize() float32 {
 	return fontSize
 }
 
-// Default paints the primary official default variant.
+// Default paints the standard neutral button: the plain push button.
 func (button Button) Default(label string) ButtonResult { return button.paint(label, ButtonDefault) }
 
-// Destructive paints the official destructive variant.
-func (button Button) Destructive(label string) ButtonResult {
-	return button.paint(label, ButtonDestructive)
-}
+// Primary paints the emphasized action.
+func (button Button) Primary(label string) ButtonResult { return button.paint(label, ButtonPrimary) }
 
-// Secondary paints the official secondary variant.
+// Secondary paints the quiet filled variant.
 func (button Button) Secondary(label string) ButtonResult {
 	return button.paint(label, ButtonSecondary)
 }
 
-// Outline paints the official bordered variant.
-func (button Button) Outline(label string) ButtonResult { return button.paint(label, ButtonOutline) }
+// Danger paints the danger-tinted variant.
+func (button Button) Danger(label string) ButtonResult { return button.paint(label, ButtonDanger) }
 
-// DestructiveOutline paints the bordered, danger-labelled variant.
-func (button Button) DestructiveOutline(label string) ButtonResult {
-	return button.paint(label, ButtonDestructiveOutline)
-}
+// Warning paints the warning-tinted variant.
+func (button Button) Warning(label string) ButtonResult { return button.paint(label, ButtonWarning) }
 
-// Ghost paints the official borderless variant.
+// Success paints the success-tinted variant.
+func (button Button) Success(label string) ButtonResult { return button.paint(label, ButtonSuccess) }
+
+// Info paints the informational variant.
+func (button Button) Info(label string) ButtonResult { return button.paint(label, ButtonInfo) }
+
+// Ghost paints the borderless variant.
 func (button Button) Ghost(label string) ButtonResult { return button.paint(label, ButtonGhost) }
 
-// Link paints the official link-colored button variant.
+// Link paints the link-colored button variant.
 func (button Button) Link(label string) ButtonResult { return button.paint(label, ButtonLink) }
 
+// Text draws the button as ordinary text: no fill, no rim, no shadow, and the
+// variant's color as the ink. It is a modifier like Outline, not a variant, and
+// it combines with the label method that paints.
+func (button Button) Text() Button {
+	button.text = true
+	return button
+}
+
 // ButtonAction is one button of a ButtonRow. ID is the application's stable hit
-// identity. The zero Variant is the primary Default button, so the confirming
-// action needs no variant at all.
+// identity. The zero Variant is the neutral Default button; ask for Primary to
+// emphasize the confirming action.
 type ButtonAction struct {
 	ID       gfx.ID
 	Label    string
 	Variant  ButtonVariant
 	Disabled bool
+	// Outline draws the variant on a rim, as components.Button.Outline does.
+	Outline bool
+	// Text draws the button as ordinary text, as components.Button.Text does.
+	Text bool
 }
 
 // ButtonRow is a row of buttons against the right edge of an area: the footer
@@ -352,6 +382,8 @@ func (row ButtonRow) Paint(actions ...ButtonAction) {
 		if action.Disabled || row.disabled {
 			button = button.Disabled()
 		}
+		button.outline = action.Outline
+		button.text = action.Text
 		button.paint(action.Label, action.Variant)
 		x += width + row.theme.Metrics.GapItem
 	}
@@ -367,7 +399,7 @@ func (button Button) paint(label string, variant ButtonVariant) ButtonResult {
 	if iconOnly {
 		button.bounds.Width = height
 	}
-	look := buttonRecipe(&button.theme, variant, gfx.State{
+	look := buttonRecipe(&button.theme, variant, button.outline, gfx.State{
 		Hovered: button.state.Hovered, Pressed: button.state.Pressed, FocusVisible: button.state.Focused,
 		Invalid: button.state.Invalid, Disabled: button.disabled,
 	})
@@ -376,6 +408,9 @@ func (button Button) paint(label string, variant ButtonVariant) ButtonResult {
 			Hovered: button.state.Hovered, Pressed: button.state.Pressed, FocusVisible: button.state.Focused,
 			Invalid: button.state.Invalid, Disabled: button.disabled,
 		})
+	}
+	if button.text {
+		look = TextButtonLook(button.theme, variant, look)
 	}
 	PaintButtonSurface(button.canvas, button.theme, button.bounds, look)
 	area := button.bounds
@@ -501,7 +536,7 @@ func buttonRing(theme *gfx.Theme, variant ButtonVariant, invalid bool) (ring, bo
 	switch {
 	case invalid:
 		return invalidRing(theme), invalidBorder(theme)
-	case variant == ButtonDestructive:
+	case variant == ButtonDanger:
 		return invalidRing(theme), withAlpha(theme.Danger, 0.40)
 	}
 	return scaledAlpha(theme.Ring, 0.50), theme.Ring
@@ -510,13 +545,20 @@ func buttonRing(theme *gfx.Theme, variant ButtonVariant, invalid bool) (ring, bo
 // buttonStyleFor is the Vega recipe of a variant: its colors at rest, under the
 // pointer, and held down. Vega has no pressed state; a press goes one step past
 // hover, because a desktop control needs the answer.
-func buttonStyleFor(theme *gfx.Theme, variant ButtonVariant, hovered, pressed bool) buttonStyle {
+func buttonStyleFor(theme *gfx.Theme, variant ButtonVariant, outline, hovered, pressed bool) buttonStyle {
 	dark := isDark(theme)
 	style := buttonStyle{
 		background: theme.Primary, foreground: theme.PrimaryForeground,
 		border: outlineBorder(theme), filled: true,
 	}
 	switch variant {
+	case ButtonPrimary:
+		switch {
+		case pressed:
+			style.background.Alpha *= 0.70
+		case hovered:
+			style.background.Alpha *= 0.80
+		}
 	case ButtonSecondary:
 		style.background = theme.Secondary
 		style.foreground = theme.SecondaryForeground
@@ -526,7 +568,7 @@ func buttonStyleFor(theme *gfx.Theme, variant ButtonVariant, hovered, pressed bo
 		case hovered:
 			style.background = blend(theme.Secondary, theme.Foreground, 0.05)
 		}
-	case ButtonOutline:
+	case ButtonDefault:
 		style.foreground = theme.Foreground
 		style.bordered = true
 		if dark {
@@ -546,17 +588,14 @@ func buttonStyleFor(theme *gfx.Theme, variant ButtonVariant, hovered, pressed bo
 				style.background = theme.Muted
 			}
 		}
-	case ButtonDestructiveOutline:
-		style.background = theme.Background
-		style.foreground = theme.Danger
-		style.border = style.border.Over(theme.Background)
-		style.bordered = true
-		switch {
-		case pressed:
-			style.background = tinted(theme.Danger, 0.18, theme.Background)
-		case hovered:
-			style.background = tinted(theme.Danger, 0.10, theme.Background)
-		}
+	case ButtonDanger:
+		tintSemanticButton(&style, theme.Danger, dark, hovered, pressed)
+	case ButtonWarning:
+		tintSemanticButton(&style, theme.WarningColor(), dark, hovered, pressed)
+	case ButtonSuccess:
+		tintSemanticButton(&style, theme.Success, dark, hovered, pressed)
+	case ButtonInfo:
+		tintSemanticButton(&style, theme.InfoColor(), dark, hovered, pressed)
 	case ButtonGhost:
 		style.foreground = theme.Foreground
 		style.filled = pressed || hovered
@@ -570,32 +609,60 @@ func buttonStyleFor(theme *gfx.Theme, variant ButtonVariant, hovered, pressed bo
 		default:
 			style.background = theme.Muted
 		}
-	case ButtonDestructive:
-		style.foreground = theme.Danger
-		rest, over, held := float32(0.10), float32(0.20), float32(0.30)
-		if dark {
-			rest, over, held = 0.20, 0.30, 0.40
-		}
-		style.background = withAlpha(theme.Danger, rest)
-		switch {
-		case pressed:
-			style.background = withAlpha(theme.Danger, held)
-		case hovered:
-			style.background = withAlpha(theme.Danger, over)
-		}
 	case ButtonLink:
 		style.foreground = theme.Primary
 		style.filled = false
+		style.bordered = false
 		style.underlined = hovered || pressed
-	default:
-		switch {
-		case pressed:
-			style.background.Alpha *= 0.70
-		case hovered:
-			style.background.Alpha *= 0.80
-		}
+	}
+	if outline && variant != ButtonDefault {
+		applyOutlineButton(theme, &style, variant, hovered, pressed)
 	}
 	return style
+}
+
+// applyOutlineButton turns a filled variant into its outlined form.
+func applyOutlineButton(theme *gfx.Theme, style *buttonStyle, variant ButtonVariant, hovered, pressed bool) {
+	accent := theme.Foreground
+	switch variant {
+	case ButtonPrimary:
+		accent = theme.Primary
+	case ButtonDanger:
+		accent = theme.Danger
+	case ButtonWarning:
+		accent = theme.WarningColor()
+	case ButtonSuccess:
+		accent = theme.Success
+	case ButtonInfo:
+		accent = theme.InfoColor()
+	}
+	style.foreground = accent
+	style.background = theme.Background
+	style.border = accent
+	style.filled = true
+	style.bordered = true
+	switch {
+	case pressed:
+		style.background = tinted(accent, 0.18, theme.Background)
+	case hovered:
+		style.background = tinted(accent, 0.10, theme.Background)
+	}
+}
+
+// tintSemanticButton paints a semantic variant as a quiet tint of its color.
+func tintSemanticButton(style *buttonStyle, color gfx.Color, dark, hovered, pressed bool) {
+	rest, over, held := float32(0.10), float32(0.20), float32(0.30)
+	if dark {
+		rest, over, held = 0.20, 0.30, 0.40
+	}
+	style.foreground = color
+	style.background = withAlpha(color, rest)
+	switch {
+	case pressed:
+		style.background = withAlpha(color, held)
+	case hovered:
+		style.background = withAlpha(color, over)
+	}
 }
 
 // ButtonContent is what a button holds when it paints its own content: a leading icon, a
@@ -624,13 +691,13 @@ type ButtonContent struct {
 	// button does not know what the indicator looks like: a page gives the one of
 	// package components' Spinner, so the recipe does not depend on its file.
 	PaintLoading ButtonLoadingPainter
-	Phase        uint8
+	Phase        float32
 	Theme        *gfx.Theme
 }
 
 // ButtonLoadingPainter paints a button's loading indicator in bounds. Give it a
 // function, not a closure made in each paint, which would allocate.
-type ButtonLoadingPainter func(canvas *gfx.Canvas, theme *gfx.Theme, bounds gfx.Rect, color gfx.Color, phase uint8)
+type ButtonLoadingPainter func(canvas *gfx.Canvas, theme *gfx.Theme, bounds gfx.Rect, color gfx.Color, turns float32)
 
 // PaintButtonSurface paints a button's surface in bounds: its shadow, its focus
 // ring, its fill and its border, for a look the caller resolved itself with
@@ -761,21 +828,56 @@ func tinted(color gfx.Color, alpha float32, base gfx.Color) gfx.Color {
 // when the button is not Disabled; FocusVisible and Invalid add the halo and take the
 // border over, and Disabled dims the surface, the label and the line.
 func ButtonRecipe(theme gfx.Theme, variant ButtonVariant, state gfx.State) ButtonLook {
-	return buttonRecipe(&theme, variant, state)
+	return buttonRecipe(&theme, variant, false, state)
+}
+
+// ButtonRecipeOutlined is ButtonRecipe for a button whose outline modifier is
+// set: the variant's color on a rim, with the background through it.
+func ButtonRecipeOutlined(theme gfx.Theme, variant ButtonVariant, state gfx.State) ButtonLook {
+	return buttonRecipe(&theme, variant, true, state)
+}
+
+// TextButtonLook turns a resolved look into the button's text form: no fill, no
+// rim, no shadow, and the variant's accent as the ink (the primary color for
+// Primary, the danger color for Danger, the body ink for the neutral ones). It
+// is what the Text modifier paints.
+func TextButtonLook(theme gfx.Theme, variant ButtonVariant, look ButtonLook) ButtonLook {
+	look.Filled = false
+	look.Bordered = false
+	look.Shadow = 0
+	look.Background = gfx.Color{}
+	look.Underlined = false
+	look.Foreground = textButtonInk(&theme, variant)
+	return look
+}
+
+// textButtonInk is the color a text button writes in: the variant's accent, or
+// the body ink when the variant has none of its own.
+func textButtonInk(theme *gfx.Theme, variant ButtonVariant) gfx.Color {
+	switch variant {
+	case ButtonPrimary:
+		return theme.Primary
+	case ButtonDanger:
+		return theme.Danger
+	case ButtonWarning:
+		return theme.WarningColor()
+	case ButtonSuccess:
+		return theme.Success
+	case ButtonInfo:
+		return theme.InfoColor()
+	}
+	return theme.Foreground
 }
 
 // buttonRecipe is the recipe for a theme that is not to be copied: the controls paint every frame,
 // and a Theme is large.
-func buttonRecipe(theme *gfx.Theme, variant ButtonVariant, state gfx.State) ButtonLook {
+func buttonRecipe(theme *gfx.Theme, variant ButtonVariant, outline bool, state gfx.State) ButtonLook {
 	enabled := !state.Disabled
-	style := buttonStyleFor(theme, variant, enabled && state.Hovered, enabled && state.Pressed)
+	style := buttonStyleFor(theme, variant, outline, enabled && state.Hovered, enabled && state.Pressed)
 	look := ButtonLook{
 		Background: style.background, Foreground: style.foreground, Border: style.border,
 		Filled: style.filled, Bordered: style.bordered, Underlined: style.underlined,
 		Radius: theme.Metrics.RadiusControl,
-	}
-	if variant == ButtonOutline {
-		look.Shadow = gfx.ShadowXS
 	}
 	if state.FocusVisible || state.Invalid {
 		ring, border := buttonRing(theme, variant, state.Invalid)

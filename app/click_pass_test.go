@@ -33,7 +33,7 @@ func (a *clickPassApp) config() Config {
 				a.saves++
 				a.eventPaints++
 			}
-			if components.BeginButton(canvas, theme, passOpen, gfx.Rect{X: 10, Y: 60, Width: 100, Height: 32}).Outline("Open").Clicked() {
+			if components.BeginButton(canvas, theme, passOpen, gfx.Rect{X: 10, Y: 60, Width: 100, Height: 32}).Default("Open").Clicked() {
 				a.opens++
 			}
 		},

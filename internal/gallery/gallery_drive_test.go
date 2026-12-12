@@ -127,9 +127,9 @@ func TestClickingACardOpensTheComponentWithAllItsExamples(t *testing.T) {
 			t.Errorf("example %q is not on screen", example.Title)
 		}
 	}
-	// Every example is live from the start.
-	if countText(driver, "点击：0") != 3 {
-		t.Fatalf("expected three live counters, found %d", countText(driver, "点击：0"))
+	// Every example is live from the start; only the counter example counts.
+	if countText(driver, "点击：0") != 1 {
+		t.Fatalf("expected the counter example to be live, found %d counters", countText(driver, "点击：0"))
 	}
 }
 
@@ -139,21 +139,18 @@ func TestClickReachesOnlyTheExampleThatOwnsTheControl(t *testing.T) {
 	open(t, driver, "Button")
 
 	clickHit(t, driver, findLabel(t, driver, "Click me"))
-	if countText(driver, "点击：1") != 1 || countText(driver, "点击：0") != 2 {
-		t.Fatalf("one click changed %d counters (want exactly the first example's)", countText(driver, "点击：1"))
+	if countText(driver, "点击：1") != 1 || countText(driver, "点击：0") != 0 {
+		t.Fatalf("one click changed the counter to %d (want exactly 1)", countText(driver, "点击：1"))
 	}
 
-	// The variants example reuses the very same local control IDs.
+	// Another example's control must not reach the counter.
 	variants := labelsNamed(driver, "Default")
 	if len(variants) == 0 {
 		t.Fatal("the variants example has no Default button")
 	}
 	clickHit(t, driver, variants[0])
-	if countText(driver, "点击：1") != 2 || countText(driver, "点击：0") != 1 {
-		t.Fatalf("clicking the second example's button: %d at 1, %d at 0", countText(driver, "点击：1"), countText(driver, "点击：0"))
-	}
-	if countText(driver, "点击：2") != 0 {
-		t.Fatal("a click was delivered to more than one example")
+	if countText(driver, "点击：1") != 1 || countText(driver, "点击：2") != 0 {
+		t.Fatal("a click on another example changed the counter")
 	}
 }
 

@@ -13,6 +13,8 @@ type ButtonGroupOption struct {
 	Icon     gfx.Icon
 	IconOnly bool
 	Selected bool
+	// Outline draws the option on a rim, as components.Button.Outline does.
+	Outline bool
 }
 
 // ButtonGroupOrientation selects a row or column of connected actions.
@@ -92,7 +94,7 @@ func (group ButtonGroup) Paint() ButtonGroupResult {
 	vertical := group.orientation == ButtonGroupVertical
 	framed := false
 	for index, option := range group.options {
-		framed = framed || option.Variant == ButtonOutline || option.Variant == ButtonDestructiveOutline
+		framed = framed || option.Variant == ButtonDefault || option.Outline
 		if !group.disabled && !option.Disabled && !option.ID.IsZero() && group.canvas.FocusVisible() == option.ID {
 			ring, _ := buttonRing(&group.theme, option.Variant, false)
 			focus := group.theme.Metrics.FocusRing()
@@ -100,7 +102,7 @@ func (group ButtonGroup) Paint() ButtonGroupResult {
 			// The halo is a disc under an action that paints an opaque fill; an action
 			// with no fill of its own gets it as a line, or the disc would fill the
 			// action's whole surface.
-			style := buttonStyleFor(&group.theme, option.Variant, group.canvas.Hovered() == option.ID, group.canvas.Pressed() == option.ID)
+			style := buttonStyleFor(&group.theme, option.Variant, option.Outline, group.canvas.Hovered() == option.ID, group.canvas.Pressed() == option.ID)
 			if style.filled && style.background.Alpha >= 1 {
 				group.canvas.Rounded(halo, radius+focus, ring)
 			} else {
@@ -118,7 +120,7 @@ func (group ButtonGroup) Paint() ButtonGroupResult {
 		bounds := group.optionBounds(index, float32(count))
 		surface := joinedSurface(bounds, index, count, vertical, framed)
 		inert := group.disabled || option.Disabled || option.ID.IsZero()
-		style := buttonStyleFor(&group.theme, option.Variant,
+		style := buttonStyleFor(&group.theme, option.Variant, option.Outline,
 			!inert && group.canvas.Hovered() == option.ID, !inert && group.canvas.Pressed() == option.ID)
 		fill := style.background
 		if !style.filled {

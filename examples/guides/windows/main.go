@@ -37,7 +37,7 @@ func (state *notes) page() {
 			if ui.Button("Keep editing").Outline().Clicked() {
 				state.confirmClosing = false
 			}
-			if ui.Button("Discard").Destructive().Clicked() {
+			if ui.Button("Discard").Danger().Clicked() {
 				state.confirmClosing = false
 				state.unsaved = false
 				state.allowClose()

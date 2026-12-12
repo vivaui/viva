@@ -15,7 +15,7 @@ const (
 type ItemSize uint8
 
 const (
-	ItemSizeDefault ItemSize = iota
+	ItemSizeMedium ItemSize = iota
 	ItemSizeSmall
 	ItemSizeExtraSmall
 )

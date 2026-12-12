@@ -40,7 +40,7 @@ func (m *model) page() {
 			if ui.Button("Cancel").Outline().Clicked() {
 				m.dialogOpen = false
 			}
-			if ui.Button("Delete").Destructive().Clicked() {
+			if ui.Button("Delete").Danger().Clicked() {
 				m.dialogOpen, m.status = false, "Deleted"
 			}
 		})

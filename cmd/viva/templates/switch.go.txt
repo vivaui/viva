@@ -26,7 +26,7 @@ const (
 type SwitchSize uint8
 
 const (
-	SwitchSizeDefault SwitchSize = iota
+	SwitchSizeMedium SwitchSize = iota
 	SwitchSizeSmall
 )
 

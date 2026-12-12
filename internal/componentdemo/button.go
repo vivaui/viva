@@ -3,8 +3,8 @@ package componentdemo
 import (
 	"strconv"
 
-	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/style"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -12,7 +12,6 @@ var buttonComponent = Component{
 	ID: "button", Title: "Button", Category: "Actions", Summary: "按钮变体、修饰器、尺寸、图标与状态。",
 	paint: (*State).paintButton, initialize: (*State).initializeButton,
 	Examples: []Example{
-		{ID: "overview", Title: "总览", Description: "一个窗口里看全部变体、修饰器、图标、尺寸、加载与禁用状态。", Height: 720},
 		{ID: "default", Title: "点击计数", Description: "点击或键盘激活按钮，更新调用方持有的计数。", Snippet: `if ui.Button("Click me").Self(ui.Start).Clicked() {
     state.clicks++
 }`, PageSnippet: `ui.Textf("Clicks: %d", m.clicks)
@@ -24,14 +23,23 @@ if ui.Button("Click me").Self(ui.Start).Clicked() {
     m.clicks++
 }
 ui.Text("点击按钮，或用 Tab / Enter 操作。").Muted()`, Height: 180},
-		{ID: "variants", Title: "变体", Description: "按动作的优先级选一个变体；语义色只在结果本身是重点时使用。", PageSnippet: `ui.Flow().Gap(12).Children(func() {
+		{ID: "variants", Title: "变体", Snippet: `ui.Button("Default").Clicked()
+ui.Button("Primary").Primary().Clicked()
+ui.Button("Secondary").Secondary().Clicked()
+ui.Button("Danger").Danger().Clicked()
+ui.Button("Warning").Variant(style.VariantWarning).Clicked()
+ui.Button("Success").Success().Clicked()
+ui.Button("Info").Info().Clicked()
+ui.Button("Ghost").Ghost().Clicked()
+ui.Button("Link").Link().Clicked()
+ui.Button("Text").Text().Clicked()`, Description: "按动作的优先级选一个变体；语义色只在结果本身是重点时使用。", PageSnippet: `ui.Flow().Gap(12).Children(func() {
     ui.Button("Default").Clicked()
     ui.Button("Primary").Primary().Clicked()
     ui.Button("Secondary").Secondary().Clicked()
     ui.Button("Danger").Danger().Clicked()
-    ui.Button("Warning").Variant(components.ButtonWarning).Clicked()
-    ui.Button("Success").Variant(components.ButtonSuccess).Clicked()
-    ui.Button("Info").Variant(components.ButtonInfo).Clicked()
+    ui.Button("Warning").Variant(style.VariantWarning).Clicked()
+    ui.Button("Success").Success().Clicked()
+    ui.Button("Info").Info().Clicked()
     ui.Button("Ghost").Ghost().Clicked()
     ui.Button("Link").Link().Clicked()
     ui.Button("Text").Text().Clicked()
@@ -40,14 +48,14 @@ ui.Text("点击按钮，或用 Tab / Enter 操作。").Muted()`, Height: 180},
     ui.Button("Primary").Primary().Clicked()
     ui.Button("Secondary").Secondary().Clicked()
     ui.Button("Danger").Danger().Clicked()
-    ui.Button("Warning").Variant(components.ButtonWarning).Clicked()
-    ui.Button("Success").Variant(components.ButtonSuccess).Clicked()
-    ui.Button("Info").Variant(components.ButtonInfo).Clicked()
+    ui.Button("Warning").Variant(style.VariantWarning).Clicked()
+    ui.Button("Success").Success().Clicked()
+    ui.Button("Info").Info().Clicked()
     ui.Button("Ghost").Ghost().Clicked()
     ui.Button("Link").Link().Clicked()
     ui.Button("Text").Text().Clicked()
 })`, Height: 200},
-		{ID: "modifiers", Title: "修饰器", Description: "Outline 把填充换成描边，Text 去掉表面；两者都保留变体的颜色。", PageSnippet: `ui.Flow().Gap(12).Children(func() {
+		{ID: "modifiers", Title: "修饰器", Snippet: `ui.Button("Primary outline").Primary().Outline().Clicked()`, Description: "Outline 把填充换成描边，Text 去掉表面；两者都保留变体的颜色。", PageSnippet: `ui.Flow().Gap(12).Children(func() {
     ui.Button("Primary outline").Primary().Outline().Clicked()
     ui.Button("Danger outline").Danger().Outline().Clicked()
     ui.Button("Primary text").Primary().Text().Clicked()
@@ -56,7 +64,7 @@ ui.Text("点击按钮，或用 Tab / Enter 操作。").Muted()`, Height: 180},
     ui.Button("Danger outline").Danger().Outline().Clicked()
     ui.Button("Primary text").Primary().Text().Clicked()
 })`, Height: 180},
-		{ID: "sizes", Title: "尺寸", Description: "四档尺寸：XSmall、Small、Medium、Large；不指定就是 Medium。", PageSnippet: `ui.Row().Gap(12).Items(ui.Center).Children(func() {
+		{ID: "sizes", Title: "尺寸", Snippet: `ui.Button("Medium").Clicked()`, Description: "四档尺寸：XSmall、Small、Medium、Large；不指定就是 Medium。", PageSnippet: `ui.Row().Gap(12).Items(ui.Center).Children(func() {
     ui.Button("XSmall").XSmall().Clicked()
     ui.Button("Small").Small().Clicked()
     ui.Button("Medium").Clicked()
@@ -67,25 +75,34 @@ ui.Text("点击按钮，或用 Tab / Enter 操作。").Muted()`, Height: 180},
     ui.Button("Medium").Clicked()
     ui.Button("Large").Large().Clicked()
 })`, Height: 180},
-		{ID: "icons", Title: "图标", Description: "图标可以带文字，也可以用 IconOnly 单独成按钮。", PageSnippet: `ui.Flow().Gap(12).Items(ui.Center).Children(func() {
-    ui.Button("More").Icon(moreIcon).Clicked()
-    ui.Button("Save").Icon(saveIcon).Primary().Clicked()
-    ui.Button("More").Icon(moreIcon).IconOnly().Clicked()
-    ui.Button("Save").Icon(saveIcon).IconOnly().Primary().Clicked()
+		{ID: "icons", Title: "图标", Snippet: `ui.Button("More").Icon(m.moreIcon).IconOnly().Clicked()`, Description: "图标可以带文字，也可以用 IconOnly 单独成按钮。", PageSnippet: `ui.Flow().Gap(12).Items(ui.Center).Children(func() {
+    ui.Button("More").Icon(m.moreIcon).Clicked()
+    ui.Button("Folder").Icon(m.folderIcon).Primary().Clicked()
+    ui.Button("More").Icon(m.moreIcon).IconOnly().Clicked()
+    ui.Button("Folder").Icon(m.folderIcon).IconOnly().Primary().Clicked()
 })`, PageSnippetZh: `ui.Flow().Gap(12).Items(ui.Center).Children(func() {
-    ui.Button("更多").Icon(moreIcon).Clicked()
-    ui.Button("保存").Icon(saveIcon).Primary().Clicked()
-    ui.Button("更多").Icon(moreIcon).IconOnly().Clicked()
-    ui.Button("保存").Icon(saveIcon).IconOnly().Primary().Clicked()
+    ui.Button("更多").Icon(m.moreIcon).Clicked()
+    ui.Button("文件夹").Icon(m.folderIcon).Primary().Clicked()
+    ui.Button("更多").Icon(m.moreIcon).IconOnly().Clicked()
+    ui.Button("文件夹").Icon(m.folderIcon).IconOnly().Primary().Clicked()
 })`, Height: 200},
-		{ID: "loading", Title: "加载", Description: "加载态用旋转指示器替换图标，按钮宽度与命中区域不变。", PageSnippet: `ui.Row().Gap(12).Items(ui.Center).Children(func() {
+		{ID: "loading", Title: "加载", Snippet: `ui.Button("Installing…").Primary().Loading(true).Clicked()`, Description: "加载态用旋转指示器替换图标，按钮宽度与命中区域不变。", PageSnippet: `ui.Row().Gap(12).Items(ui.Center).Children(func() {
     ui.Button("Installing…").Primary().Loading(true).Clicked()
     ui.Button("Installing…").Loading(true).Clicked()
 })`, PageSnippetZh: `ui.Row().Gap(12).Items(ui.Center).Children(func() {
     ui.Button("安装中…").Primary().Loading(true).Clicked()
     ui.Button("安装中…").Loading(true).Clicked()
 })`, Height: 180},
-		{ID: "disabled", Title: "禁用", Description: "禁用后保留标签与无障碍语义，被 Tab 跳过，也不响应点击。", PageSnippet: `ui.Flow().Gap(12).Children(func() {
+		{ID: "disabled", Title: "禁用", Snippet: `ui.Button("Default").Disabled(true).Clicked()
+ui.Button("Primary").Primary().Disabled(true).Clicked()
+ui.Button("Secondary").Secondary().Disabled(true).Clicked()
+ui.Button("Danger").Danger().Disabled(true).Clicked()
+ui.Button("Warning").Variant(style.VariantWarning).Disabled(true).Clicked()
+ui.Button("Success").Success().Disabled(true).Clicked()
+ui.Button("Info").Info().Disabled(true).Clicked()
+ui.Button("Ghost").Ghost().Disabled(true).Clicked()
+ui.Button("Link").Link().Disabled(true).Clicked()
+ui.Button("Text").Text().Disabled(true).Clicked()`, Description: "禁用后保留标签与无障碍语义，被 Tab 跳过，也不响应点击。", PageSnippet: `ui.Flow().Gap(12).Children(func() {
     ui.Button("Default").Disabled(true).Clicked()
     ui.Button("Primary").Primary().Disabled(true).Clicked()
     ui.Button("Danger").Danger().Disabled(true).Clicked()
@@ -96,6 +113,7 @@ ui.Text("点击按钮，或用 Tab / Enter 操作。").Muted()`, Height: 180},
     ui.Button("Danger").Danger().Disabled(true).Clicked()
     ui.Button("Ghost").Ghost().Disabled(true).Clicked()
 })`, Height: 180},
+		{ID: "overview", Title: "总览", Description: "一个窗口里看全部变体、修饰器、图标、尺寸、加载与禁用状态。", Height: 720},
 	},
 }
 
@@ -171,7 +189,7 @@ func (state *State) buttonKnob(button ui.Box) ui.Box {
 }
 
 func (state *State) paintButtonCounter(theme gfx.Theme) {
-	if ui.Button(state.Text("点击我", "Click me")).Hit(buttonPress.At(0), state.Text("点击我", "Click me")).Self(ui.Start).Clicked() {
+	if ui.Button("Click me").Hit(buttonPress.At(0), "Click me").Self(ui.Start).Clicked() {
 		state.countButtonClick()
 	}
 	ui.Text(state.Text("点击按钮，或用 Tab / Enter 操作。", "Click the button, or use Tab / Enter.")).FontSize(theme.Metrics.FontSizeS).Muted()
@@ -190,11 +208,11 @@ func (state *State) paintButtonVariants(theme gfx.Theme) {
 			case 3:
 				button.Danger()
 			case 4:
-				button.Variant(components.ButtonWarning)
+				button.Variant(style.VariantWarning)
 			case 5:
-				button.Variant(components.ButtonSuccess)
+				button.Success()
 			case 6:
-				button.Variant(components.ButtonInfo)
+				button.Info()
 			case 7:
 				button.Ghost()
 			case 8:

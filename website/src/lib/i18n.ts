@@ -221,6 +221,7 @@ const englishComponents: Record<string, { summary: string; examples: Record<stri
     default: ['Keyboard navigation', 'Focus Production. Press Right Arrow to expand it or move to its first child, and Left Arrow to return to its parent or collapse it.'],
   } },
   button: { summary: 'Button variants, modifiers, sizes, icons, loading and disabled states.', examples: {
+    overview: ['Overview', 'Every variant, modifier, icon, size, loading and disabled state in one window.'],
     default: ['Click counter', 'Click or use the keyboard to update an application-owned counter.'],
     variants: ['Variants', "Pick a variant by the action's priority; semantic colors carry the outcome, not emphasis."],
     modifiers: ['Modifiers', "Outline keeps the variant's color on a rim and Text drops the surface; both combine with any variant."],
