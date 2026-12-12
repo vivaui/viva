@@ -22,7 +22,9 @@ const apiText = siteText(locale);
 const themes = { light: 'github-light', dark: 'github-dark' } as const;
 const sourceFile = `${page.ID.replaceAll('-', '_')}.go`;
 const sourcePath = page.PageUsage && page.PageSource ? page.PageSource : (page.Source || `components/${sourceFile}`);
-const sections = page.Sections.filter(section => section.ID !== 'source-ownership');
+// One source, two previews is a build note, not reader documentation; the
+// generic usage sentence repeats the code every section already shows.
+const sections = page.Sections.filter(section => section.ID !== 'source-ownership' && section.ID !== 'usage');
 // A component with an `overview` example shows one window for the whole story,
 // like the reference site; the other examples keep their code, without a
 // second window each.
@@ -105,6 +107,5 @@ const optionalImports = {
     <h2 id={`section-${section.ID}`}>{section.Title}<a class="heading-anchor" href={`#section-${section.ID}`} aria-label={section.Title}>#</a></h2><p>{section.Text}</p>{section.Items && section.Items.length > 0 && <ul>{section.Items.map(item => <li>{item}</li>)}</ul>}
   </section>)}
   {apiSymbols.length > 0 && <ComponentAPI symbols={apiSymbols} {locale} />}
-  <section class="doc-section" aria-labelledby="page-keyboard"><h2 id="page-keyboard">{text.keyboard}</h2><p class="section-intro">{text.keyboardIntro}</p></section>
-  <nav slot="toc" aria-label={text.toc}><p class="toc-heading">{text.toc}</p>{overview && <a href="#component-overview">{overview.Title}</a>}{page.Examples.filter(example => example.ID !== 'overview').map(example => <a class="toc-example" href={`#example-${example.ID}`}>{example.Title}</a>)}<a href="#installation">{text.installation}</a>{sections.map(section => <a href={`#section-${section.ID}`}>{section.Title}</a>)}{apiSymbols.length > 0 && <a href="#api">{apiText.apiTable}</a>}<a href="#page-keyboard">{text.keyboard}</a></nav>
+  <nav slot="toc" aria-label={text.toc}><p class="toc-heading">{text.toc}</p>{overview && <a href="#component-overview">{overview.Title}</a>}{page.Examples.filter(example => example.ID !== 'overview').map(example => <a class="toc-example" href={`#example-${example.ID}`}>{example.Title}</a>)}<a href="#installation">{text.installation}</a>{sections.map(section => <a href={`#section-${section.ID}`}>{section.Title}</a>)}{apiSymbols.length > 0 && <a href="#api">{apiText.apiTable}</a>}</nav>
 </DocsLayout>
