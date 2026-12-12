@@ -6,6 +6,7 @@ import Preview from '../../../components/Preview.svelte';
 import CopyButton from '../../../components/CopyButton.svelte';
 import Icon from '../../../components/Icon.svelte';
 import ComponentAPI from '../../../components/ComponentAPI.astro';
+import { getEntry, render } from 'astro:content';
 import { navigationFor, readCatalog } from '../../../lib/catalog';
 import { locales, messages, isLocale, localizePage, componentPath, categoryLabel, componentName } from '../../../lib/i18n';
 import { siteText } from '../../../lib/site';
@@ -23,6 +24,15 @@ const themes = { light: 'github-light', dark: 'github-dark' } as const;
 const sourceFile = `${page.ID.replaceAll('-', '_')}.go`;
 const sourcePath = page.PageUsage && page.PageSource ? page.PageSource : (page.Source || `components/${sourceFile}`);
 const sections = page.Sections.filter(section => section.ID !== 'source-ownership');
+// A hand-written note, when one exists for this component and language: the
+// reasoning the generated sections cannot produce. No note, no section. The glob
+// answers existence first, because getEntry logs a warning for every miss and a
+// page without a note is the normal case.
+const noteFiles = import.meta.glob('../../../../notes/*/*.md');
+const noteID = `${locale}/${page.ID}`;
+const hasNote = Object.keys(noteFiles).some(key => key.endsWith(`/notes/${noteID}.md`));
+const noteEntry = hasNote ? await getEntry('notes', noteID) : undefined;
+const Note = noteEntry ? (await render(noteEntry)).Content : undefined;
 const apiSymbols = page.api ?? [];
 const optionalImports = {
   text: 'github.com/vivaui/viva/text',
@@ -69,6 +79,10 @@ const optionalImports = {
       </a>
     </div>
   </div>
+  {Note && <section class="doc-section prose" aria-labelledby="page-notes">
+    <h2 id="page-notes">{text.componentNotes}<a class="heading-anchor" href="#page-notes" aria-label={text.componentNotes}>#</a></h2>
+    <Note />
+  </section>}
   <div class="doc-section">
     {page.Examples.map(example => <section class="example-section" aria-labelledby={`example-${example.ID}`}>
       <h3 id={`example-${example.ID}`}>{example.Title}<a class="heading-anchor" href={`#example-${example.ID}`} aria-label={example.Title}>#</a></h3>
@@ -99,5 +113,5 @@ const optionalImports = {
   </section>)}
   {apiSymbols.length > 0 && <ComponentAPI symbols={apiSymbols} {locale} />}
   <section class="doc-section" aria-labelledby="page-keyboard"><h2 id="page-keyboard">{text.keyboard}</h2><p class="section-intro">{text.keyboardIntro}</p></section>
-  <nav slot="toc" aria-label={text.toc}><p class="toc-heading">{text.toc}</p>{page.Examples.map(example => <a class="toc-example" href={`#example-${example.ID}`}>{example.Title}</a>)}<a href="#installation">{text.installation}</a>{sections.map(section => <a href={`#section-${section.ID}`}>{section.Title}</a>)}{apiSymbols.length > 0 && <a href="#api">{apiText.apiTable}</a>}<a href="#page-keyboard">{text.keyboard}</a></nav>
+  <nav slot="toc" aria-label={text.toc}><p class="toc-heading">{text.toc}</p>{Note && <a href="#page-notes">{text.componentNotes}</a>}{page.Examples.map(example => <a class="toc-example" href={`#example-${example.ID}`}>{example.Title}</a>)}<a href="#installation">{text.installation}</a>{sections.map(section => <a href={`#section-${section.ID}`}>{section.Title}</a>)}{apiSymbols.length > 0 && <a href="#api">{apiText.apiTable}</a>}<a href="#page-keyboard">{text.keyboard}</a></nav>
 </DocsLayout>

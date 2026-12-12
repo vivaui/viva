@@ -41,6 +41,7 @@ const english = {
   runtimeError: 'The Go runtime reported an error:',
   installation: 'Installation', installHint: 'Copy the recipe into your own project.', installUnavailable: 'The installer does not package this recipe yet. Use the source link above and keep its package dependencies together.',
   installCommand: 'Install command', repositoryCommand: 'Repository command',
+  componentNotes: 'Design notes',
   viewSource: 'View source',
   toc: 'On this page', keyboard: 'Keyboard', keyboardIntro: 'Use Tab to move between controls and Ctrl/⌘ K to search the catalog. Inside a preview, the Go runtime handles keyboard input.',
 };
@@ -65,6 +66,7 @@ const chinese: typeof english = {
   runtimeError: 'Go 运行时报错：',
   installation: '安装', installHint: '将组件源码复制到自己的项目，直接修改。', installUnavailable: '安装器尚未打包此配方。请使用标题旁的源码链接，并一并保留它依赖的同包组件。',
   installCommand: '安装命令', repositoryCommand: '仓库命令',
+  componentNotes: '使用说明',
   viewSource: '查看源码',
   toc: '本页内容', keyboard: '键盘操作', keyboardIntro: 'Tab 在控件间移动；Ctrl/⌘ K 搜索组件。进入预览后，键盘事件由 Go 运行时处理。',
 };

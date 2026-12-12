@@ -24,4 +24,12 @@ const skills = defineCollection({
   schema: z.object({ name: z.string(), description: z.string() }),
 });
 
-export const collections = { guides, skills };
+// Component notes are hand-written prose that sits on top of the generated
+// component page: when to use a variant, what to avoid, the reasoning a
+// generator cannot produce. One file per language and component; a page without
+// a note renders none.
+const notes = defineCollection({
+  loader: glob({ pattern: '*/*.md', base: './notes' }),
+});
+
+export const collections = { guides, skills, notes };
