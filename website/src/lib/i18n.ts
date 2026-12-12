@@ -220,6 +220,15 @@ const englishComponents: Record<string, { summary: string; examples: Record<stri
   'tree-navigation': { summary: 'Keyboard navigation for a tree whose visible rows and expansion state are owned by the application.', examples: {
     default: ['Keyboard navigation', 'Focus Production. Press Right Arrow to expand it or move to its first child, and Left Arrow to return to its parent or collapse it.'],
   } },
+  'split-button': { summary: 'A primary action and a menu target with separate focus and names.', examples: {
+    overview: ['Overview', 'The primary action and the menu target in one window.'],
+  } },
+  toggle: { summary: 'Compact two-state actions whose active bits the caller keeps.', examples: {
+    overview: ['Overview', 'Format bits, sizes, validation and disabled states in one window.'],
+  } },
+  'icon-hover': { summary: 'A gesture played once after a dwell, without moving layout or hits.', examples: {
+    overview: ['Overview', 'The glyph lifts and settles after the pointer rests on it.'],
+  } },
   button: { summary: 'Button variants, modifiers, sizes, icons, loading and disabled states.', examples: {
     overview: ['Overview', 'Every variant, modifier, icon, size, loading and disabled state in one window.'],
     default: ['Click counter', 'Click or use the keyboard to update an application-owned counter.'],

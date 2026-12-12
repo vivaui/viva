@@ -54,6 +54,7 @@ ui.Row().Gap(16).Children(func() {
     ui.Toggle(&m.invalid, "Invalid").Outline().Invalid(true)
     ui.Toggle(&m.disabled, "Disabled").Outline().Disabled(true)
 })`},
+		{ID: "overview", Title: "总览", Description: "格式开关、外观尺寸与校验禁用状态在一个窗口里。", Height: 520},
 	},
 }
 
@@ -71,6 +72,10 @@ type togglePageState struct {
 }
 
 func (state *State) paintToggle(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
+	if state.exampleID == "overview" {
+		state.paintToggleOverview(canvas, theme, size)
+		return
+	}
 	if state.exampleID == "states" {
 		state.paintToggleStates(canvas, theme, size)
 		return
@@ -120,5 +125,52 @@ func (state *State) paintToggleStates(canvas *gfx.Canvas, theme gfx.Theme, size 
 			ui.Toggle(&page.values[1], "Disabled").Outline().Disabled(true)
 		})
 		caption(state.Text("错误与禁用状态由链式选项声明。", "The invalid and disabled states are chained options."))
+	})
+}
+
+// paintToggleOverview draws every Toggle section in one window: the caller-owned
+// format bits, the explicit sizes and the validation states.
+func (state *State) paintToggleOverview(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
+	state.drawPage(canvas, theme, size, 500, state.Text("Toggle · 双态操作", "Toggle · Two-state action"), func() {
+		page := ui.State[togglePageState]("toggles")
+		section := func(title string) {
+			ui.Text(title).FontSize(theme.Metrics.FontSizeS).Weight(gfx.WeightSemibold).Muted()
+		}
+
+		section(state.Text("格式开关", "Format"))
+		ui.Row().Gap(12).Children(func() {
+			for index, label := range [...]string{"B", "I", "U"} {
+				page.values[index] = state.flags&(1<<index) != 0
+				if ui.Toggle(&page.values[index], label).Outline().Hit(toggleItem.At(index), label).Changed() {
+					if page.values[index] {
+						state.flags |= 1 << index
+					} else {
+						state.flags &^= 1 << index
+					}
+				}
+			}
+		})
+
+		section(state.Text("外观与尺寸", "Variants and sizes"))
+		ui.Row().Gap(16).Items(ui.Center).Children(func() {
+			page.values[3] = state.flags&(1<<3) != 0
+			if ui.Toggle(&page.values[3], "Small").Small().Hit(toggleItem.At(3), "Small").Changed() {
+				if page.values[3] {
+					state.flags |= 1 << 3
+				} else {
+					state.flags &^= 1 << 3
+				}
+			}
+			page.values[1] = true
+			ui.Toggle(&page.values[1], "Large").Large().Outline().Hit(toggleLarge, "Large")
+		})
+
+		section(state.Text("校验与禁用", "Validation and disabled"))
+		page.values[0], page.values[1] = true, false
+		ui.Row().Gap(16).Children(func() {
+			ui.Toggle(&page.values[0], "Invalid").Outline().Invalid(true)
+			ui.Toggle(&page.values[1], "Disabled").Outline().Disabled(true)
+		})
+		caption(state.Text("每个按钮独立保存激活位。", "Each button keeps its own active bit."))
 	})
 }

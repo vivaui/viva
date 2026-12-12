@@ -28,6 +28,7 @@ ui.Row().Gap(12).Items(ui.Center).Children(func() {
             Dwell(130 * time.Millisecond).Span(180 * time.Millisecond))
     ui.Text("悬停 → 上浮 → 归位")
 })`},
+		{ID: "overview", Title: "总览", Description: "停留后播放一次上浮的手势。", Height: 200},
 	},
 }
 
