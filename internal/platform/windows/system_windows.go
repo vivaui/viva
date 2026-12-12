@@ -39,7 +39,8 @@ const (
 	notifyTip            = 4
 	notifyState          = 8
 	notifyInfo           = 0x10
-	notifyInfoIcon       = 1
+	notifyInfoUser       = 4
+	notifyInfoLargeIcon  = 0x20
 	notifyHidden         = 1
 
 	maxClipboardBytes = 64 << 20
@@ -789,7 +790,8 @@ func notificationIconData(host, icon uintptr, title, body string) notifyIconData
 		Size: uint32(unsafe.Sizeof(notifyIconData{})), Window: host, ID: 1,
 		Flags: notifyIcon | notifyTip | notifyInfo | notifyState,
 		Icon:  icon, State: notifyHidden, StateMask: notifyHidden,
-		InfoFlags: notifyInfoIcon,
+		InfoFlags:   notifyInfoUser | notifyInfoLargeIcon,
+		BalloonIcon: icon,
 	}
 	copyUTF16(data.Tip[:], title)
 	copyUTF16(data.InfoTitle[:], title)
@@ -1085,10 +1087,10 @@ func notificationHost() uintptr {
 }
 
 // notificationIcon is the picture of the application's window that carries the
-// notification, the small one its title bar shows; zero when it has none.
+// notification, the large one associated with its window; zero when it has none.
 func notificationIcon(host uintptr) uintptr {
 	if value, ok := windowStates.Load(host); ok {
-		return value.(*windowState).icons[iconSmall]
+		return value.(*windowState).icons[iconBig]
 	}
 	return 0
 }
