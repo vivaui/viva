@@ -18,6 +18,7 @@ on:
       - "internal/scene/**"
       - "internal/webbuild/**"
       - "tools/docs/**"
+      - "tools/build-website-versions"
       - "cmd/component-preview/**"
       - "cmd/viva/**"
       - "ui/**"
