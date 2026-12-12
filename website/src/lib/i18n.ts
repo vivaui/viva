@@ -42,7 +42,6 @@ const english = {
   runtimeError: 'The Go runtime reported an error:',
   installation: 'Installation', installHint: 'Copy the recipe into your own project.', installUnavailable: 'The installer does not package this recipe yet. Use the source link above and keep its package dependencies together.',
   installCommand: 'Install command', repositoryCommand: 'Repository command',
-  componentNotes: 'Design notes',
   viewSource: 'View source',
   versions: 'Documentation version',
   previewSize: 'Size', previewOptions: 'Options', previewDisabled: 'Disabled', previewLoading: 'Loading',
@@ -69,7 +68,6 @@ const chinese: typeof english = {
   runtimeError: 'Go 运行时报错：',
   installation: '安装', installHint: '将组件源码复制到自己的项目，直接修改。', installUnavailable: '安装器尚未打包此配方。请使用标题旁的源码链接，并一并保留它依赖的同包组件。',
   installCommand: '安装命令', repositoryCommand: '仓库命令',
-  componentNotes: '使用说明',
   viewSource: '查看源码',
   versions: '文档版本',
   previewSize: '尺寸', previewOptions: '选项', previewDisabled: '禁用', previewLoading: '加载中',
@@ -222,10 +220,14 @@ const englishComponents: Record<string, { summary: string; examples: Record<stri
   'tree-navigation': { summary: 'Keyboard navigation for a tree whose visible rows and expansion state are owned by the application.', examples: {
     default: ['Keyboard navigation', 'Focus Production. Press Right Arrow to expand it or move to its first child, and Left Arrow to return to its parent or collapse it.'],
   } },
-  button: { summary: 'Button variants, disabled states and caller-owned click counts.', examples: {
+  button: { summary: 'Button variants, modifiers, sizes, icons, loading and disabled states.', examples: {
     default: ['Click counter', 'Click or use the keyboard to update an application-owned counter.'],
-    variants: ['Six variants', 'Production button variants share the same click counter.'],
-    disabled: ['Disabled variants', 'Disabled controls keep their semantics and cannot activate.'],
+    variants: ['Variants', "Pick a variant by the action's priority; semantic colors carry the outcome, not emphasis."],
+    modifiers: ['Modifiers', "Outline keeps the variant's color on a rim and Text drops the surface; both combine with any variant."],
+    sizes: ['Sizes', 'XSmall, Small, Medium and Large; leaving the size unset uses Medium.'],
+    icons: ['Icons', 'An icon can lead a label or stand alone through IconOnly.'],
+    loading: ['Loading', "Loading replaces the icon with a spinner and keeps the button's width and hit area."],
+    disabled: ['Disabled', 'A disabled button keeps its label and accessibility semantics, is skipped by Tab and cannot activate.'],
   } },
   badge: { summary: 'Status labels that size naturally to their content.', examples: {
     default: ['Content-sized', 'Short labels measure their own width instead of filling a column.'],

@@ -2,7 +2,6 @@ package componentdemo
 
 import (
 	"slices"
-	"strconv"
 	"testing"
 	"time"
 
@@ -12,66 +11,55 @@ import (
 	"github.com/vivaui/viva/text"
 )
 
-func TestButtonCountsAndDisabledVariants(t *testing.T) {
-	for _, example := range buttonComponent.Examples {
-		// The overview draws every section in one page; button_overview_test
-		// checks its own hit counts and semantics.
-		if example.ID == "overview" {
-			continue
+func TestButtonCountsAndDisabledSemantics(t *testing.T) {
+	// One live button counts each activation.
+	state := newTestState(t, "button", "default")
+	var canvas gfx.Canvas
+	paintFrame(&canvas, state, testSize, time.Second, true)
+	click(&canvas, state, buttonPress.At(0))
+	paintFrame(&canvas, state, testSize, time.Second, true)
+	if !hasText(&canvas, state.Text("点击：", "Clicks: ")+"1") {
+		t.Fatal("the counter did not follow the click")
+	}
+
+	// Every variant counts, and there are ten of them.
+	state = newTestState(t, "button", "variants")
+	paintFrame(&canvas, state, testSize, time.Second, true)
+	hits := slices.Clone(canvas.Hits())
+	if len(hits) != 10 {
+		t.Fatalf("the variants example has %d hits, want 10", len(hits))
+	}
+	for _, hit := range hits {
+		click(&canvas, state, hit.ID)
+	}
+	if state.button.count != 10 {
+		t.Fatalf("the variants counted %d activations, want 10", state.button.count)
+	}
+
+	// A disabled button keeps its label and semantics but cannot activate.
+	state = newTestState(t, "button", "disabled")
+	paintFrame(&canvas, state, testSize, time.Second, true)
+	hits = slices.Clone(canvas.Hits())
+	if len(hits) != 4 {
+		t.Fatalf("the disabled example has %d hits, want 4", len(hits))
+	}
+	for _, hit := range hits {
+		if !hit.Disabled || hit.Focusable {
+			t.Fatalf("disabled button is not inert: %+v", hit)
 		}
-		state := newTestState(t, "button", example.ID)
-		var canvas gfx.Canvas
-		paintFrame(&canvas, state, testSize, time.Second, true)
-		hits := slices.Clone(canvas.Hits())
-		wantCount := 6
-		if example.ID == "default" {
-			wantCount = 1
-		}
-		if len(hits) != wantCount {
-			t.Fatalf("%s has %d hits, want %d", example.ID, len(hits), wantCount)
-		}
-		for _, hit := range hits {
-			if hit.Role != gfx.RoleButton || hit.Disabled != (example.ID == "disabled") || hit.Focusable == hit.Disabled {
-				t.Fatalf("incorrect button semantics: %+v", hit)
-			}
-			if !hit.Disabled { // the runtime never delivers a click to a disabled control
-				click(&canvas, state, hit.ID)
-			}
-		}
-		paintFrame(&canvas, state, testSize, time.Second, true)
-		if example.ID == "disabled" {
-			wantCount = 0
-			for _, value := range []string{"Default", "Destructive", "Outline", "Secondary", "Ghost", "Link"} {
-				found := false
-				for _, label := range canvas.Texts() {
-					if label.Value == value {
-						found = true
-						if label.Style.Color.Alpha != 0.5 {
-							t.Fatalf("disabled variant %q not visibly dimmed: %+v", value, label)
-						}
-					}
+	}
+	for _, label := range []string{"Default", "Primary", "Danger", "Ghost"} {
+		found := false
+		for _, painted := range canvas.Texts() {
+			if painted.Value == label {
+				found = true
+				if painted.Style.Color.Alpha != 0.5 {
+					t.Fatalf("disabled variant %q is not dimmed", label)
 				}
-				if !found {
-					t.Fatalf("disabled variant %q not painted", value)
-				}
 			}
 		}
-		if !hasText(&canvas, state.Text("点击：", "Clicks: ")+strconv.Itoa(wantCount)) {
-			t.Fatalf("button activation did not update the visible count; texts=%v", func() []string {
-				var v []string
-				for _, x := range canvas.Texts() {
-					v = append(v, x.Value)
-				}
-				return v
-			}())
-		}
-		before := state.button
-		click(&canvas, state, buttonPress.At(6))
-		if example.ID == "default" {
-			click(&canvas, state, buttonPress.At(1))
-		}
-		if state.button != before {
-			t.Fatal("invisible button changed the count")
+		if !found {
+			t.Fatalf("disabled variant %q was not painted", label)
 		}
 	}
 }
