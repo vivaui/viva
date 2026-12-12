@@ -369,7 +369,7 @@ func (state *State) paintToolbar(canvas *gfx.Canvas, theme gfx.Theme, width floa
 	}
 	if components.BeginButton(canvas, theme, hitThemeToggle, gfx.Rect{
 		X: width - 92, Y: top, Width: 76,
-	}).Small().Outline(appearance).Clicked() {
+	}).Small().Default(appearance).Clicked() {
 		state.lightMode = !state.lightMode
 	}
 	return page

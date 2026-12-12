@@ -11,9 +11,9 @@ var buttonGroupComponent = Component{
 	paint: (*State).paintButtonGroup, initialize: (*State).initializeButtonGroup,
 	Examples: []Example{
 		{ID: "horizontal", Title: "文本对齐", Description: "三个相关动作组成一个水平控件。", Snippet: `options := []components.ButtonGroupOption{
-    {ID: tree.ID(page, "left"), Label: "Left", Variant: components.ButtonOutline},
-    {ID: tree.ID(page, "center"), Label: "Center", Variant: components.ButtonOutline},
-    {ID: tree.ID(page, "right"), Label: "Right", Variant: components.ButtonOutline},
+    {ID: tree.ID(page, "left"), Label: "Left", Variant: components.ButtonDefault},
+    {ID: tree.ID(page, "center"), Label: "Center", Variant: components.ButtonDefault},
+    {ID: tree.ID(page, "right"), Label: "Right", Variant: components.ButtonDefault},
 }
 group := components.BeginButtonGroup(canvas, theme, bounds, options)
 if id, ok := group.Paint().Clicked(); ok {
@@ -40,9 +40,9 @@ group.View("文本对齐").FillWidth()
 ui.Textf("当前：%s", m.alignName).
     FontSize(ui.PageTheme().Metrics.FontSizeS).Muted()`},
 		{ID: "vertical", Title: "垂直操作", Description: "窄区域中使用相同选项垂直排列。", Snippet: `options := []components.ButtonGroupOption{
-    {ID: tree.ID(page, "left"), Label: "Left", Variant: components.ButtonOutline},
-    {ID: tree.ID(page, "center"), Label: "Center", Variant: components.ButtonOutline},
-    {ID: tree.ID(page, "right"), Label: "Right", Variant: components.ButtonOutline},
+    {ID: tree.ID(page, "left"), Label: "Left", Variant: components.ButtonDefault},
+    {ID: tree.ID(page, "center"), Label: "Center", Variant: components.ButtonDefault},
+    {ID: tree.ID(page, "right"), Label: "Right", Variant: components.ButtonDefault},
 }
 group := components.BeginButtonGroup(canvas, theme, bounds, options).Vertical()
 if id, ok := group.Paint().Clicked(); ok {
@@ -71,9 +71,9 @@ group.View("文本对齐").Width(160)
 ui.Textf("当前：%s", m.alignName).
     FontSize(ui.PageTheme().Metrics.FontSizeS).Muted()`},
 		{ID: "disabled", Title: "禁用组合", Description: "整体禁用仍保留每个动作的语义。", Snippet: `options := []components.ButtonGroupOption{
-    {ID: tree.ID(page, "left"), Label: "Left", Variant: components.ButtonOutline},
-    {ID: tree.ID(page, "center"), Label: "Center", Variant: components.ButtonOutline},
-    {ID: tree.ID(page, "right"), Label: "Right", Variant: components.ButtonOutline},
+    {ID: tree.ID(page, "left"), Label: "Left", Variant: components.ButtonDefault},
+    {ID: tree.ID(page, "center"), Label: "Center", Variant: components.ButtonDefault},
+    {ID: tree.ID(page, "right"), Label: "Right", Variant: components.ButtonDefault},
 }
 components.BeginButtonGroup(canvas, theme, bounds, options).Disabled().Paint()`, Height: 170, PageSnippet: `// m.buttonGroup is a buttongroup.Group.
 group := m.buttonGroup
@@ -95,8 +95,8 @@ group.View("文本对齐").FillWidth()
 ui.Text("整个操作组已禁用。").
     FontSize(ui.PageTheme().Metrics.FontSizeS).Muted()`},
 		{ID: "variants", Title: "混合变体", Description: "描边、危险与链接动作沿用各自 Button 变体的配色。", Snippet: `options := []components.ButtonGroupOption{
-    {ID: tree.ID(page, "save"), Label: "Save", Variant: components.ButtonOutline},
-    {ID: tree.ID(page, "delete"), Label: "Delete", Variant: components.ButtonDestructiveOutline},
+    {ID: tree.ID(page, "save"), Label: "Save", Variant: components.ButtonDefault},
+    {ID: tree.ID(page, "delete"), Label: "Delete", Variant: components.ButtonDanger, Outline: true},
     {ID: tree.ID(page, "help"), Label: "Help", Variant: components.ButtonLink},
 }
 group := components.BeginButtonGroup(canvas, theme, bounds, options)
@@ -106,7 +106,7 @@ if id, ok := group.Paint().Clicked(); ok {
 group := m.buttonGroup
 group.Reset().
     Item(ui.ID(), "Save").Outline().
-    Item(ui.ID(), "Delete").DestructiveOutline().
+    Item(ui.ID(), "Delete").DangerOutline().
     Item(ui.ID(), "Help").Link().
     OnClick(m.selectAction)
 group.View("Actions").FillWidth()
@@ -115,7 +115,7 @@ ui.Textf("Current: %s", m.actionName).
 group := m.buttonGroup
 group.Reset().
     Item(ui.ID(), "保存").Outline().
-    Item(ui.ID(), "删除").DestructiveOutline().
+    Item(ui.ID(), "删除").DangerOutline().
     Item(ui.ID(), "帮助").Link().
     OnClick(m.selectAction)
 group.View("操作").FillWidth()
@@ -182,7 +182,7 @@ func (state *State) paintButtonGroup(canvas *gfx.Canvas, theme gfx.Theme, size g
 			group.Item(buttonGroupItem.At(index), labels[index])
 			switch {
 			case variants && index == 1:
-				group.DestructiveOutline()
+				group.DangerOutline()
 			case variants && index == 2:
 				group.Link()
 			default:

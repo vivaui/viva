@@ -45,7 +45,7 @@ type AlertDialogDecl struct {
 //
 //	d := f.AlertDialog(AlertDialogSpec{Title: "Discard changes?", Description: "This cannot be undone.",
 //		Scope: dlgScope, ActionID: discardID, CancelID: cancelID,
-//		ActionLabel: "Discard", CancelLabel: "Cancel", ActionVariant: components.ButtonDestructive})
+//		ActionLabel: "Discard", CancelLabel: "Cancel", ActionVariant: components.ButtonDanger})
 //	if id, ok := d.Chosen(); ok && id == discardID { discard() }
 func (f *Frame) AlertDialog(spec AlertDialogSpec) Box {
 	layer := spec.Layer
@@ -70,7 +70,7 @@ func (f *Frame) AlertDialog(spec AlertDialogSpec) Box {
 //
 //	if ui.AlertDialog(&m.confirmDelete, ui.AlertDialogSpec{
 //		Title: "Delete host?", Description: "This cannot be undone.",
-//		ActionLabel: "Delete", CancelLabel: "Cancel", ActionVariant: ui.ButtonDestructive,
+//		ActionLabel: "Delete", CancelLabel: "Cancel", ActionVariant: ui.ButtonDanger,
 //	}) {
 //		m.deleteHost()
 //	}

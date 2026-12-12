@@ -24,7 +24,7 @@ if ui.Button("Click me").Self(ui.Start).Clicked() {
 ui.Text("点击按钮，或用 Tab / Enter 操作。").Muted()`, Height: 180},
 		{ID: "variants", Title: "六种变体", Description: "六种生产按钮外观共享同一个点击计数。", Snippet: `ui.Grid(128).Gap(12).Children(func() {
     ui.Button("Default").Clicked()
-    ui.Button("Destructive").Destructive().Clicked()
+    ui.Button("Destructive").Danger().Clicked()
     ui.Button("Outline").Outline().Clicked()
     ui.Button("Secondary").Secondary().Clicked()
     ui.Button("Ghost").Ghost().Clicked()
@@ -34,7 +34,7 @@ ui.Grid(128).Gap(12).Children(func() {
     if ui.Button("Default").Clicked() {
         m.clicks++
     }
-    if ui.Button("Destructive").Destructive().Clicked() {
+    if ui.Button("Destructive").Danger().Clicked() {
         m.clicks++
     }
     if ui.Button("Outline").Outline().Clicked() {
@@ -55,7 +55,7 @@ ui.Grid(128).Gap(12).Children(func() {
     if ui.Button("Default").Clicked() {
         m.clicks++
     }
-    if ui.Button("Destructive").Destructive().Clicked() {
+    if ui.Button("Destructive").Danger().Clicked() {
         m.clicks++
     }
     if ui.Button("Outline").Outline().Clicked() {
@@ -74,7 +74,7 @@ ui.Grid(128).Gap(12).Children(func() {
 ui.Text("六种外观；每次激活都会计数。").Muted()`, Height: 230},
 		{ID: "disabled", Title: "禁用变体", Description: "六种变体保留禁用语义，不响应点击。", Snippet: `ui.Grid(128).Gap(12).Children(func() {
     ui.Button("Default").Disabled(true).Clicked()
-    ui.Button("Destructive").Destructive().Disabled(true).Clicked()
+    ui.Button("Destructive").Danger().Disabled(true).Clicked()
     ui.Button("Outline").Outline().Disabled(true).Clicked()
     ui.Button("Secondary").Secondary().Disabled(true).Clicked()
     ui.Button("Ghost").Ghost().Disabled(true).Clicked()
@@ -82,7 +82,7 @@ ui.Text("六种外观；每次激活都会计数。").Muted()`, Height: 230},
 })`, PageSnippet: `ui.Textf("Clicks: %d", m.clicks)
 ui.Grid(128).Gap(12).Children(func() {
     ui.Button("Default").Disabled(true).Clicked()
-    ui.Button("Destructive").Destructive().Disabled(true).Clicked()
+    ui.Button("Destructive").Danger().Disabled(true).Clicked()
     ui.Button("Outline").Outline().Disabled(true).Clicked()
     ui.Button("Secondary").Secondary().Disabled(true).Clicked()
     ui.Button("Ghost").Ghost().Disabled(true).Clicked()
@@ -91,7 +91,7 @@ ui.Grid(128).Gap(12).Children(func() {
 ui.Text("All disabled; they neither count nor take focus.").Muted()`, PageSnippetZh: `ui.Textf("点击：%d", m.clicks)
 ui.Grid(128).Gap(12).Children(func() {
     ui.Button("Default").Disabled(true).Clicked()
-    ui.Button("Destructive").Destructive().Disabled(true).Clicked()
+    ui.Button("Destructive").Danger().Disabled(true).Clicked()
     ui.Button("Outline").Outline().Disabled(true).Clicked()
     ui.Button("Secondary").Secondary().Disabled(true).Clicked()
     ui.Button("Ghost").Ghost().Disabled(true).Clicked()
@@ -145,7 +145,7 @@ func (state *State) paintButton(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Si
 				button := ui.Button(label).Hit(buttonPress.At(index), label).Disabled(disabled)
 				switch index {
 				case 1:
-					button.Destructive()
+					button.Danger()
 				case 2:
 					button.Outline()
 				case 3:

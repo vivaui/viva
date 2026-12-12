@@ -89,8 +89,8 @@ func (dialog Dialog) WithoutCloseButton() Dialog {
 //
 //	layout := dialog.Begin("Delete host?", "This cannot be undone.")
 //	dialog.Actions(layout,
-//		components.ButtonAction{ID: cancelID, Label: "Cancel", Variant: components.ButtonOutline},
-//		components.ButtonAction{ID: deleteID, Label: "Delete", Variant: components.ButtonDestructive},
+//		components.ButtonAction{ID: cancelID, Label: "Cancel", Variant: components.ButtonDefault},
+//		components.ButtonAction{ID: deleteID, Label: "Delete", Variant: components.ButtonDanger},
 //	)
 //	dialog.End()
 func (dialog Dialog) Actions(layout DialogLayout, actions ...ButtonAction) {

@@ -120,7 +120,7 @@ if open {
     })
     d.Footer(func() {
         if ui.Button("Cancel").Hit(cancelID, "Cancel").Outline().Clicked() { open = false }
-        if ui.Button("Remove").Hit(confirmID, "Remove").Destructive().Clicked() { open, removed = false, true }
+        if ui.Button("Remove").Hit(confirmID, "Remove").Danger().Clicked() { open, removed = false, true }
     })
     if d.Dismissed() { open = false }
 }`, PageSnippet: `open := true
@@ -134,7 +134,7 @@ if open {
         if ui.Button("Cancel").Outline().Clicked() {
             open = false
         }
-        if ui.Button("Confirm").Destructive().Clicked() {
+        if ui.Button("Confirm").Danger().Clicked() {
             open = false
         }
     })
@@ -152,7 +152,7 @@ if open {
         if ui.Button("Cancel").Outline().Clicked() {
             open = false
         }
-        if ui.Button("Confirm").Destructive().Clicked() {
+        if ui.Button("Confirm").Danger().Clicked() {
             open = false
         }
     })
@@ -235,7 +235,7 @@ func (state *State) declareDialogFooter() {
 	}
 	confirm := ui.Button("Confirm").Hit(dialogConfirm, "Confirm")
 	if state.exampleID == "destructive" {
-		confirm.Destructive()
+		confirm.Danger()
 	}
 	if confirm.Clicked() {
 		state.closeDialog(state.Text("已确认 · 仅更新示例状态", "Confirmed · Example state updated"))

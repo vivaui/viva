@@ -20,7 +20,7 @@ var splitButtonComponent = Component{
 		Height: 210,
 		Snippet: `result := components.BeginSplitButton(canvas, theme, bounds, components.SplitButtonOptions{
     PrimaryID: save, MenuID: more, Label: "Save",
-    Variant: components.ButtonOutline, Open: open,
+    Variant: components.ButtonDefault, Open: open,
 }).Paint()
 primary, menu := result.Clicked()`,
 		PageSnippet: `d := ui.SplitButton(ui.SplitButtonSpec{

@@ -163,14 +163,25 @@ func TestHoverReachesTheExampleUnderThePointer(t *testing.T) {
 	open(t, driver, "Button")
 	button := findLabel(t, driver, "Click me")
 
-	fill := func() gfx.Color {
+	// A button paints more than one rectangle (its fill and, for a bordered
+	// variant, its border), so the surface is every rectangle inside its bounds;
+	// comparing all of them works whatever the variant's surface is made of.
+	fill := func() []gfx.Color {
+		var colors []gfx.Color
 		for _, primitive := range driver.Snapshot().Primitives {
-			if primitive.Bounds == button.Bounds && primitive.Kind == app.RectanglePrimitive {
-				return primitive.Color
+			if primitive.Kind != app.RectanglePrimitive {
+				continue
+			}
+			if primitive.Bounds.X >= button.Bounds.X && primitive.Bounds.Y >= button.Bounds.Y &&
+				primitive.Bounds.X+primitive.Bounds.Width <= button.Bounds.X+button.Bounds.Width &&
+				primitive.Bounds.Y+primitive.Bounds.Height <= button.Bounds.Y+button.Bounds.Height {
+				colors = append(colors, primitive.Color)
 			}
 		}
-		t.Fatal("the button surface was not painted")
-		return gfx.Color{}
+		if len(colors) == 0 {
+			t.Fatal("the button surface was not painted")
+		}
+		return colors
 	}
 	idle := fill()
 	if err := driver.Move(button.Bounds.X+4, button.Bounds.Y+4); err != nil {
@@ -179,7 +190,7 @@ func TestHoverReachesTheExampleUnderThePointer(t *testing.T) {
 	if hovered := driver.Snapshot().Hovered; hovered != button.ID {
 		t.Fatalf("hovered %v, want the button %v", hovered, button.ID)
 	}
-	if fill() == idle {
+	if slices.Equal(fill(), idle) {
 		t.Fatal("the example did not paint its hover state")
 	}
 }

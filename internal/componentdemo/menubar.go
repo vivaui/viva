@@ -36,7 +36,7 @@ bar.Trigger(file, "File").
     Item(newWindow, "New window").Shortcut("⌘N").
     Item(showGrid, "Show grid").Checkbox(m.grid).
     Separator().
-    Item(deleteItem, "Delete workspace").Destructive()
+    Item(deleteItem, "Delete workspace").Danger()
 bar.Trigger(view, "View").Item(reload, "Reload")
 bar.Trigger(help, "Help")
 menubar.View("Menubar", bar).FillWidth().Height(ui.PageTheme().Metrics.ControlHeight)`,
@@ -53,7 +53,7 @@ bar.Trigger(file, "File").
     Item(newWindow, "New window").Shortcut("⌘N").
     Item(showGrid, "Show grid").Checkbox(m.grid).
     Separator().
-    Item(deleteItem, "Delete workspace").Destructive()
+    Item(deleteItem, "Delete workspace").Danger()
 bar.Trigger(view, "View").Item(reload, "Reload")
 bar.Trigger(help, "Help")
 menubar.View("Menubar", bar).FillWidth().Height(ui.PageTheme().Metrics.ControlHeight)`},
@@ -84,7 +84,7 @@ bar.Trigger(file, "File").
     Item(newWindow, "New window").Shortcut("⌘N").
     Item(showGrid, "Show grid").Checkbox(m.grid).
     Separator().
-    Item(deleteItem, "Delete workspace").Destructive().Disabled()
+    Item(deleteItem, "Delete workspace").Danger().Disabled()
 bar.Trigger(view, "View").Item(reload, "Reload")
 bar.Trigger(help, "Help").Disabled()
 menubar.View("Menubar", bar).FillWidth().Height(ui.PageTheme().Metrics.ControlHeight)`,
@@ -101,7 +101,7 @@ bar.Trigger(file, "File").
     Item(newWindow, "New window").Shortcut("⌘N").
     Item(showGrid, "Show grid").Checkbox(m.grid).
     Separator().
-    Item(deleteItem, "Delete workspace").Destructive().Disabled()
+    Item(deleteItem, "Delete workspace").Danger().Disabled()
 bar.Trigger(view, "View").Item(reload, "Reload")
 bar.Trigger(help, "Help").Disabled()
 menubar.View("Menubar", bar).FillWidth().Height(ui.PageTheme().Metrics.ControlHeight)`},

@@ -63,14 +63,14 @@ for index, label := range labels {
 }`, PageSnippet: `ui.Flow().Gap(12).Children(func() {
     ui.Badge("Default")
     ui.Badge("Secondary").Secondary()
-    ui.Badge("Destructive").Destructive()
+    ui.Badge("Destructive").Danger()
     ui.Badge("Outline").Outline()
     ui.Badge("Ghost").Ghost()
     ui.Badge("Link").Link()
 })`, PageSnippetZh: `ui.Flow().Gap(12).Children(func() {
     ui.Badge("Default")
     ui.Badge("Secondary").Secondary()
-    ui.Badge("Destructive").Destructive()
+    ui.Badge("Destructive").Danger()
     ui.Badge("Outline").Outline()
     ui.Badge("Ghost").Ghost()
     ui.Badge("Link").Link()
@@ -132,7 +132,7 @@ func (state *State) paintBadge(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Siz
 				case components.BadgeSecondary:
 					badge.Secondary()
 				case components.BadgeDestructive:
-					badge.Destructive()
+					badge.Danger()
 				case components.BadgeOutline:
 					badge.Outline()
 				case components.BadgeGhost:

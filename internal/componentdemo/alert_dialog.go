@@ -11,7 +11,7 @@ var alertDialogComponent = Component{
 	Examples: []Example{
 		{ID: "default", Title: "删除确认", Description: "确认和取消动作均由调用方处理。", Snippet: `options := components.AlertDialogOptions{
     Layer: 8, Scope: m.scope, ActionID: m.confirmID, CancelID: m.cancelID,
-    ActionVariant: components.ButtonDestructive,
+    ActionVariant: components.ButtonDanger,
 }
 components.BeginAlertDialog(canvas, theme, viewport, options).
     Paint("Delete this project?", "This cannot be undone.", "Delete", "Cancel")
@@ -21,14 +21,14 @@ if canvas.Clicked(m.confirmID) || canvas.Clicked(m.cancelID) {
     Title: "Permanently delete this project?",
     Description: "This cannot be undone. Local data will be removed.",
     ActionLabel: "Delete", CancelLabel: "Cancel",
-    ActionVariant: ui.ButtonDestructive,
+    ActionVariant: ui.ButtonDanger,
 }) {
     m.deleteProject()
 }`, PageSnippetZh: `if ui.AlertDialog(&m.confirmDelete, ui.AlertDialogSpec{
     Title: "永久删除这个项目？",
     Description: "此操作无法撤销，本地数据将被移除。",
     ActionLabel: "删除", CancelLabel: "取消",
-    ActionVariant: ui.ButtonDestructive,
+    ActionVariant: ui.ButtonDanger,
 }) {
     m.deleteProject()
 }`},
@@ -116,7 +116,7 @@ func (state *State) paintAlertDialog(canvas *gfx.Canvas, theme gfx.Theme, size g
 			Description: state.Text("此操作无法撤销，本地数据将被移除。", "This cannot be undone. Local data will be removed."),
 			Scope:       alertDialogScope, ActionID: alertDialogAction, CancelID: alertDialogCancel,
 			ActionLabel: state.Text("删除", "Delete"), CancelLabel: state.Text("取消", "Cancel"),
-			ActionVariant: ui.ButtonDestructive,
+			ActionVariant: ui.ButtonDanger,
 		})
 	})
 }
