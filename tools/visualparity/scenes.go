@@ -79,7 +79,7 @@ func formScene() *scene {
 				ui.Button("Save").Secondary()
 				ui.Button("Cancel").Outline()
 				ui.Button("Help").Ghost()
-				ui.Button("Delete").Destructive()
+				ui.Button("Delete").Danger()
 			})
 			ui.Row().Gap(8).Items(ui.Center).Children(func() {
 				ui.Button("Small").Small()
@@ -174,7 +174,7 @@ func dialogScene() *scene {
 		d.Body(func() { ui.Text("web-01 (10.0.0.12)") })
 		d.Footer(func() {
 			ui.Button("Cancel").Outline()
-			ui.Button("Delete").Destructive()
+			ui.Button("Delete").Danger()
 		})
 	}}
 }
