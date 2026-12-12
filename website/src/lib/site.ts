@@ -6,7 +6,7 @@ import type { Locale } from './i18n';
 const english = {
   skip: 'Skip to content', home: 'Viva home',
   navDocs: 'Docs', navComponents: 'Components', navShowcase: 'Showcase', navApi: 'API',
-  primaryNavigation: 'Primary', language: 'Documentation language',
+  primaryNavigation: 'Primary', language: 'Documentation language', versions: 'Documentation version',
   repository: 'Viva on GitHub',
   search: 'Search',
   searchPlaceholder: 'Search components, guides and API…',
@@ -40,7 +40,7 @@ const english = {
 const chinese: typeof english = {
   skip: '跳转到正文', home: 'Viva 首页',
   navDocs: '文档', navComponents: '组件', navShowcase: '案例', navApi: 'API',
-  primaryNavigation: '主导航', language: '文档语言',
+  primaryNavigation: '主导航', language: '文档语言', versions: '文档版本',
   repository: 'Viva 的 GitHub 仓库',
   search: '搜索',
   searchPlaceholder: '搜索组件、指南与 API…',
