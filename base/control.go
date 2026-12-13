@@ -47,6 +47,14 @@ type Handlers struct {
 	// rectangle, and the page's body text size and color.
 	Text func(window.TextInputContext) *window.TextInput
 
+	// Claims, when set, reports whether an identity is a part of the control
+	// that the control painted under a name of the caller's own, outside Parts:
+	// the day of a calendar, which the caller names. The page gives such a
+	// part's keys, pointer events and wheel to the control, as it gives them to
+	// a part. Keep the function in the model: it runs for each event whose
+	// target no control or part names, and it must not allocate.
+	Claims func(ID gfx.ID) bool
+
 	parts gfx.Scope // the identities inside the control, made by Control
 }
 
@@ -67,6 +75,8 @@ type controlEntry struct {
 	owner    *identityOwner
 	parts    gfx.Scope
 	epoch    uint32
+	// claimed says the control is in Page.claims, the Controls that claim parts.
+	claimed bool
 }
 
 // Route capabilities share one optional entry point on an identity owner.
@@ -216,7 +226,10 @@ func (p *Page) keepControlInOwner(id gfx.ID, h *Handlers, owner *identityOwner) 
 	if p.controls == nil {
 		p.controls = make(map[gfx.ID]controlEntry)
 	}
-	p.controls[id] = controlEntry{ID: id, handlers: h, parts: h.parts, owner: owner, epoch: p.epoch}
+	p.controls[id] = controlEntry{ID: id, handlers: h, parts: h.parts, owner: owner, epoch: p.epoch, claimed: h.Claims != nil}
+	if h.Claims != nil && !entry.claimed {
+		p.claims = append(p.claims, id)
+	}
 	p.controlPeak = max(p.controlPeak, len(p.controls))
 }
 
@@ -249,8 +262,8 @@ func (p *Page) control(ID gfx.ID) *Handlers {
 	return nil
 }
 
-// controlOf is control for the control that owns id: the one named id, or the one
-// id is a part of (see Handlers.Parts).
+// controlOf is control for the control that owns id: the one named id, the one
+// id is a part of (see Handlers.Parts), or the one whose Handlers claim it.
 func (p *Page) controlOf(ID gfx.ID) *Handlers {
 	if h := p.control(ID); h != nil {
 		return h
@@ -266,6 +279,13 @@ func (p *Page) controlOf(ID gfx.ID) *Handlers {
 	id := p.tree.Parent(scope).ID(p.tree.ScopeName(scope))
 	if entry, ok := p.controls[id]; ok && entry.parts == scope && entry.owner.current(p.epoch) {
 		return entry.handlers
+	}
+	// A control that paints parts under the caller's own names claims them, in
+	// declaration order.
+	for _, claimed := range p.claims {
+		if entry, ok := p.controls[claimed]; ok && entry.owner.current(p.epoch) && entry.handlers.Claims(ID) {
+			return entry.handlers
+		}
 	}
 	return nil
 }

@@ -72,6 +72,52 @@ func TestControlRemovedFromALiveScopeLosesItsRoutes(t *testing.T) {
 	}
 }
 
+// A control that paints parts under names of the caller's own claims them: a
+// key aimed at such a part reaches the control's Handlers, the claim is kept
+// while the control is retained and is declared once per control, and it
+// leaves with the control.
+func TestControlClaimsThePartsItPaintsUnderTheCallersNames(t *testing.T) {
+	p, canvas := identityPage()
+	var handlers Handlers
+	day := gfx.Item(42)
+	handlers.Claims = func(id gfx.ID) bool { return id == day }
+	keys := 0
+	handlers.Key = func(gfx.KeyEvent) gfx.EventResult {
+		keys++
+		return gfx.EventResult{Handled: true}
+	}
+	show, version := true, 0
+	view := func() {
+		MemoOn(version, func() {
+			if show {
+				Control("Calendar", &handlers)
+			}
+		})
+	}
+	paintIdentities(p, canvas, view)
+	if p.controlOf(day) != &handlers {
+		t.Fatal("the control did not claim the part it paints")
+	}
+	event := gfx.KeyEvent{Key: gfx.KeyRight, Target: day}
+	for range 3 {
+		paintIdentities(p, canvas, view)
+		if len(p.claims) != 1 {
+			t.Fatalf("claims = %v, want the one control", p.claims)
+		}
+		if result := p.Key(event); !result.Handled {
+			t.Fatalf("a retained control lost the key of its part: %+v", result)
+		}
+	}
+	if keys != 3 {
+		t.Fatalf("the control's Key ran %d times, want once per key", keys)
+	}
+	show, version = false, 1
+	paintIdentities(p, canvas, view)
+	if p.controlOf(day) != nil || len(p.claims) != 0 {
+		t.Fatal("an omitted control kept its claim")
+	}
+}
+
 func TestControlOwnerTransferInvalidatesTheFormerScope(t *testing.T) {
 	p, canvas := identityPage()
 	var handlers Handlers

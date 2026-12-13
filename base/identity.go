@@ -1,6 +1,10 @@
 package base
 
-import "github.com/vivaui/viva/gfx"
+import (
+	"slices"
+
+	"github.com/vivaui/viva/gfx"
+)
 
 // Identity records belong to the declaration that created them, not to a paint.
 // An unchanged descendant stays live through its retained parent.
@@ -271,6 +275,9 @@ func (p *Page) finishIdentityOwner(owner *identityOwner) {
 				controls = append(controls, id)
 			} else {
 				delete(p.controls, id)
+				if entry.claimed {
+					p.claims = slices.DeleteFunc(p.claims, func(claimed gfx.ID) bool { return claimed == id })
+				}
 			}
 		}
 		routes.controls = trimFlexCapacity(controls)

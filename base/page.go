@@ -476,6 +476,7 @@ type Page struct {
 	textPeak            int
 	controls            map[gfx.ID]controlEntry // the Controls owned by declaration scopes
 	controlPeak         int
+	claims              []gfx.ID          // the Controls whose Handlers claim parts, oldest first
 	shortcuts           *shortcutRegistry // the Shortcuts owned by declaration scopes
 	menus               []*MenuItems      // the open Menus of the last paint
 	rovers              []*rover          // the Choices and Tabs of the last paint
