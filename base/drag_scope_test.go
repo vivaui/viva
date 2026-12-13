@@ -62,6 +62,71 @@ func TestMemoDragConnectsIndependentScopesAndMovesRegions(t *testing.T) {
 	}
 }
 
+func TestOneDropTargetAcceptsIndependentDrags(t *testing.T) {
+	p, canvas := identityPage()
+	defer p.Close()
+	var a, b DragState
+	var first, second, target gfx.ID
+	var fromA, fromB, declarations int
+	dropA := func(source, dest gfx.ID) {
+		if source != first || dest != target {
+			t.Errorf("A got drop %v -> %v, want %v -> %v", source, dest, first, target)
+		}
+		fromA++
+	}
+	dropB := func(source, dest gfx.ID) {
+		if source != second || dest != target {
+			t.Errorf("B got drop %v -> %v, want %v -> %v", source, dest, second, target)
+		}
+		fromB++
+	}
+	both := true
+	view := func() {
+		Column().Children(func() {
+			first = ID()
+			Row().Width(200).Height(40).Hit(first, "A").DragSource(&a)
+			second = ID()
+			Row().Width(200).Height(40).Hit(second, "B").DragSource(&b)
+			Part("shared")
+			MemoOn(both, func() {
+				declarations++
+				target = ID()
+				row := Row().Width(200).Height(40).Hit(target, "Target")
+				if both {
+					row.DropTarget(&a, nil, dropA)
+				}
+				row.DropTarget(&b, nil, dropB)
+			})
+		})
+	}
+	drag := func(source gfx.ID, y float32) {
+		p.Pointer(gfx.PointerEvent{Target: source, Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, X: 10, Y: y})
+		p.Pointer(gfx.PointerEvent{Kind: gfx.PointerMove, X: 10, Y: 100})
+		p.Pointer(gfx.PointerEvent{Kind: gfx.PointerUp, Button: gfx.PointerButtonPrimary, X: 10, Y: 100})
+	}
+	paintIdentities(p, canvas, view)
+	drag(first, 20)
+	if fromA != 1 || fromB != 0 {
+		t.Fatalf("first source dropped %d times on A and %d on B, want 1 and 0", fromA, fromB)
+	}
+	paintIdentities(p, canvas, view)
+	if declarations != 1 {
+		t.Fatal("target was not replayed")
+	}
+	drag(first, 20)
+	drag(second, 60)
+	if fromA != 2 || fromB != 1 {
+		t.Fatalf("replayed target got %d drops on A and %d on B, want 2 and 1", fromA, fromB)
+	}
+	both = false
+	paintIdentities(p, canvas, view)
+	drag(first, 20)
+	drag(second, 60)
+	if fromA != 2 || fromB != 2 {
+		t.Fatalf("removing A left %d drops on A and %d on B, want 2 and 2", fromA, fromB)
+	}
+}
+
 func TestRemovingMemoDragSourceConsumesItsRelease(t *testing.T) {
 	p, canvas := identityPage()
 	var state DragState
@@ -142,4 +207,37 @@ func TestMemoHostedDragKeepsItsPointerRouteWhileSkipped(t *testing.T) {
 		t.Fatal("unmounting the scope kept the drag it hosted")
 	}
 	p.Close()
+}
+
+// BenchmarkDropTargetPaint includes the route lookup on each declaration. The
+// second case has two independent gestures ending on the same container.
+func BenchmarkDropTargetPaint(b *testing.B) {
+	for _, shared := range []bool{false, true} {
+		name := "one"
+		if shared {
+			name = "shared"
+		}
+		b.Run(name, func(b *testing.B) {
+			p, canvas := identityPage()
+			defer p.Close()
+			var a, bState DragState
+			drop := func(gfx.ID, gfx.ID) {}
+			view := func() {
+				Column().Children(func() {
+					Row().Width(200).Height(40).Hit(ID(), "A").DragSource(&a)
+					Row().Width(200).Height(40).Hit(ID(), "B").DragSource(&bState)
+					row := Row().Width(200).Height(40).Hit(ID(), "Target")
+					row.DropTarget(&a, nil, drop)
+					if shared {
+						row.DropTarget(&bState, nil, drop)
+					}
+				})
+			}
+			paintIdentities(p, canvas, view)
+			b.ReportAllocs()
+			for b.Loop() {
+				paintIdentities(p, canvas, view)
+			}
+		})
+	}
 }
