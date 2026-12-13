@@ -34,6 +34,9 @@ type painter struct {
 	frame         platform.Frame
 	labels        []platform.TextLabel
 	frameErr      error
+	// framePending reports that a frame built by repaint has not reached the
+	// renderer yet.
+	framePending  bool
 	rectangles    []gfx.Rectangle
 	shadows       []gfx.Shadow
 	triangles     []gfx.Triangle
@@ -226,6 +229,11 @@ func (p *painter) takeAgain() bool {
 	again := p.again
 	p.again = false
 	return again
+}
+
+// presented marks the last built frame as uploaded by the renderer.
+func (p *painter) presented() {
+	p.framePending = false
 }
 
 // modifierDown notes a modifier key going down. Any other key ends the
@@ -512,7 +520,16 @@ func (p *painter) repaint() {
 		p.frameErr = err
 	} else {
 		p.frameErr = nil
+		if p.framePending {
+			// A frame built since the last presentation is about to be replaced
+			// before the renderer ever uploaded it. Its update moved the retained
+			// store, so the frame that does reach the renderer must carry the
+			// whole instance list; a delta from the dropped frame would leave the
+			// renderer's buffer a frame behind.
+			frame.Update.Rebuild = true
+		}
 		p.frame = frame
+		p.framePending = true
 		if frame.TextLabels != nil {
 			p.labels = append(p.labels[:0], frame.TextLabels...)
 		}

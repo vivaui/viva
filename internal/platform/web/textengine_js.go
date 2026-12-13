@@ -8,6 +8,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/bidi"
+	"github.com/vivaui/viva/internal/lineengine"
 )
 
 // domMeasurer is the browser as a lineMeasurer. Widths come from Canvas 2D
@@ -42,6 +43,10 @@ func newDOMMeasurer(document js.Value) *domMeasurer {
 	// asks for system-ui, but the page may name another family in its own CSS).
 	if fonts := document.Get("fonts"); fonts.Truthy() {
 		measurer.listener = js.FuncOf(func(js.Value, []js.Value) any {
+			// The generation is what makes renderers forget the pictures they
+			// rasterized in the old fonts. Without it a label painted before a
+			// font arrived keeps its blank or stale texture forever.
+			lineengine.FontsChanged()
 			measurer.forget()
 			return nil
 		})

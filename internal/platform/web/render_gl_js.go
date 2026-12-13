@@ -211,7 +211,13 @@ func (renderer *glRenderer) Draw(frame platform.Frame, labels []platform.TextLab
 		return errContextLost
 	}
 	renderer.frame++
+	renderer.evictCold()
 	ctx := renderer.ctx
+	// The scissor test stays enabled across draws (every shape and label sets
+	// its own box), but the clear must cover the whole surface: leaving the
+	// previous frame's last scissor in place would clear only that box and keep
+	// the rest of the old frame on screen.
+	ctx.Call("scissor", 0, 0, renderer.width, renderer.height)
 	ctx.Call("clearColor", float64(clear.Red*clear.Alpha), float64(clear.Green*clear.Alpha), float64(clear.Blue*clear.Alpha), float64(clear.Alpha))
 	ctx.Call("clear", ctx.Get("COLOR_BUFFER_BIT"))
 	if err := renderer.upload(frame); err != nil {
@@ -341,7 +347,8 @@ func (renderer *glRenderer) drawLabel(label platform.TextLabel) {
 	} else {
 		ctx.Call("scissor", 0, 0, renderer.width, renderer.height)
 	}
-	for _, tile := range renderer.labelTiles(label, deviceWidth, deviceHeight) {
+	tiles := renderer.labelTiles(label, deviceWidth, deviceHeight)
+	for _, tile := range tiles {
 		if tile.texture.IsUndefined() || tile.texture.IsNull() {
 			continue
 		}
@@ -388,8 +395,13 @@ func (renderer *glRenderer) labelTile(label platform.TextLabel, deviceWidth, dev
 	y0 := label.Y + label.OriginY
 	y1 := y0 + label.Height
 	tile.corners = [4][2]float32{{x0, y0}, {x1, y0}, {x0, y1}, {x1, y1}}
+	alpha := float32(1)
+	if len(label.Runs) == 0 {
+		// A plain label's opacity is drawn as a tint; run colors carry their own.
+		alpha = float32(label.Color.Alpha)
+	}
 	for index := range tile.tints {
-		tile.tints[index] = [4]float32{1, 1, 1, 1}
+		tile.tints[index] = [4]float32{1, 1, 1, alpha}
 	}
 	if label.HasQuad {
 		u0 := float32(left) / float32(deviceWidth)
@@ -402,6 +414,11 @@ func (renderer *glRenderer) labelTile(label platform.TextLabel, deviceWidth, dev
 		tile.tints[1] = lerpTint(label.Tint[0], label.Tint[1], u1)
 		tile.tints[2] = lerpTint(label.Tint[2], label.Tint[3], u0)
 		tile.tints[3] = lerpTint(label.Tint[2], label.Tint[3], u1)
+		for index := range tile.tints {
+			if len(label.Runs) == 0 {
+				tile.tints[index][3] *= float32(label.Color.Alpha)
+			}
+		}
 	}
 	tile.texture, tile.width, tile.height = renderer.tileTexture(label, deviceWidth, deviceHeight, left, right)
 	return tile
@@ -450,19 +467,30 @@ func (renderer *glRenderer) tileTexture(label platform.TextLabel, deviceWidth, d
 	entry := &glTexture{texture: texture, width: width, height: height, bytes: int64(width) * int64(height) * 4, used: renderer.frame}
 	renderer.textures[key] = entry
 	renderer.bytes += entry.bytes
-	if len(renderer.textures) > 512 || renderer.bytes > 64<<20 {
-		for oldKey, old := range renderer.textures {
-			if len(renderer.textures) <= 384 && renderer.bytes <= 48<<20 {
-				break
-			}
-			if old.used+120 < renderer.frame || renderer.bytes > 64<<20 {
-				ctx.Call("deleteTexture", old.texture)
-				renderer.bytes -= old.bytes
-				delete(renderer.textures, oldKey)
-			}
-		}
-	}
 	return texture, width, height
+}
+
+// evictCold frees textures of pages that are no longer drawn, once the cache is
+// over its budget. It runs before a frame paints and never removes a texture
+// the previous frame used: deleting and recreating the page's own labels during
+// a frame makes them blink under memory pressure. If the working set alone is
+// over budget, the cache stays over it rather than thrashing.
+func (renderer *glRenderer) evictCold() {
+	if len(renderer.textures) <= 512 && renderer.bytes <= 64<<20 {
+		return
+	}
+	ctx := renderer.ctx
+	for key, texture := range renderer.textures {
+		if texture.used+1 >= renderer.frame {
+			continue
+		}
+		if len(renderer.textures) <= 384 && renderer.bytes <= 48<<20 {
+			break
+		}
+		ctx.Call("deleteTexture", texture.texture)
+		renderer.bytes -= texture.bytes
+		delete(renderer.textures, key)
+	}
 }
 
 func (renderer *glRenderer) rasterizeTile(label platform.TextLabel, deviceWidth, deviceHeight, left, right int) (int, int, []byte, bool) {
@@ -507,7 +535,7 @@ func (renderer *glRenderer) rasterizeTile(label platform.TextLabel, deviceWidth,
 			Bounds: gfx.Rect{X: label.X + label.OriginX, Y: label.Y + label.OriginY, Width: label.Width, Height: label.Height},
 			Style: gfx.TextStyle{
 				Size: label.FontSize, Weight: label.Weight, Italic: label.Italic, Face: label.Face,
-				Color: platformColor(label.Color), Mono: label.Mono, MonoFace: label.MonoFace,
+				Color: opaqueColor(label.Color), Mono: label.Mono, MonoFace: label.MonoFace,
 			},
 			Baseline: label.Baseline,
 		})
@@ -548,6 +576,10 @@ func (renderer *glRenderer) key(label platform.TextLabel) textKey {
 		}
 		return key
 	}
+	// A text label's opacity is applied as a tint when it is drawn, so an
+	// overlay fading in or out reuses one texture instead of rasterizing a new
+	// one for every alpha step.
+	key.color.Alpha = 1
 	key.deviceW = int(math.Ceil(float64(label.Width) * float64(renderer.scale)))
 	key.deviceH = int(math.Ceil(float64(label.Height) * float64(renderer.scale)))
 	key.runs = hashRuns(label.Runs)

@@ -55,6 +55,7 @@ func (runtime *runtime) render() {
 		runtime.drawFrame()
 		context.Call("restore")
 	}
+	runtime.painter.presented()
 	runtime.paths.endFrame()
 	rectangles, triangles, texts := frameCounts(runtime.painter.frame, runtime.painter.labels)
 	clock.end(rectangles, triangles, texts, len(runtime.painter.accessibility), runtime.paths.built, runtime.paths.reused)
@@ -166,6 +167,12 @@ func gfxColor(color scene.Color) gfx.Color {
 
 func platformColor(color platform.Color) gfx.Color {
 	return gfx.Color{Red: float32(color.Red), Green: float32(color.Green), Blue: float32(color.Blue), Alpha: float32(color.Alpha)}
+}
+
+// opaqueColor is color drawn at full opacity, for a label whose own alpha is
+// applied as a draw-time tint so a fading overlay reuses one text texture.
+func opaqueColor(color platform.Color) gfx.Color {
+	return gfx.Color{Red: float32(color.Red), Green: float32(color.Green), Blue: float32(color.Blue), Alpha: 1}
 }
 
 func gfxTriangle(instance render.Rectangle) gfx.Triangle {
