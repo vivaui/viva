@@ -467,6 +467,13 @@ func (b Box) TextCenter() Box { b.N().Flags |= flagTextCenter; return b }
 // being asked to.
 func (b Box) TextEnd() Box { b.N().TextEnd = true; return b }
 
+// TextStart puts a Button's label at the start of the room inside its Pad instead of
+// centering it, so a link or a ghost button in a table cell lines up with the text
+// around it: the left edge for left-to-right text, the right edge for right-to-left
+// text. An icon goes with the label, the pair starting there. A Text is already
+// start-aligned, so only a Button needs it.
+func (b Box) TextStart() Box { b.N().TextStart = true; return b }
+
 // TextDirection sets the paragraph direction of a Text or Paragraph instead of taking it
 // from its first strong character (UAX #9). A paragraph has one direction: every line of
 // it, wrapped, is aligned and ordered by it, including a line that starts with a word of

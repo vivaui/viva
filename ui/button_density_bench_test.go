@@ -29,6 +29,8 @@ func denseButtons() {
 			ui.Button("Outline").Outline()
 			ui.Button("Ghost").Ghost()
 			ui.Button("Link").Link()
+			ui.Button("Start").Link().PadX(6).TextStart()
+			ui.Button("Start icon").Ghost().Icon(denseIcon).TextStart()
 			ui.Button("Destructive").Danger()
 			ui.Button("XSmall").XSmall()
 			ui.Button("Large").Large()

@@ -118,6 +118,7 @@ type Node struct {
 	Face                 gfx.MonoFace
 	TextDirection        gfx.TextDirection // the paragraph direction of a Text; zero takes it from the text
 	TextEnd              bool              // a Text aligned to the end of its direction
+	TextStart            bool              // a Button whose label starts at its content edge instead of being centered
 	Color                Color
 	ID                   gfx.ID
 	Label                string

@@ -212,6 +212,9 @@ func (f *Frame) checkTextAttributes(n *Node, name string, mono, face, line, alig
 		if n.TextEnd {
 			f.badAttribute(n, name, "TextEnd", "TextEnd aligns a Text or a text field's value to its direction's end")
 		}
+		if n.TextStart && n.Kind != kindButton {
+			f.badAttribute(n, name, "TextStart", "TextStart starts a Button's label at its start edge; this element does not center a label")
+		}
 		if n.TextDirection != 0 {
 			f.badAttribute(n, name, "TextDirection", "TextDirection sets the paragraph direction of a Text or a text field's value")
 		}

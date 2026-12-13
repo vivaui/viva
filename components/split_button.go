@@ -100,7 +100,7 @@ func (button SplitButton) Paint() SplitButtonResult {
 	if button.options.Disabled {
 		style.foreground.Alpha *= 0.50
 	}
-	paintButtonLabel(button.canvas, button.options.Label, geometry.Primary, theme.Metrics.FontSizeM, gfx.WeightMedium, style)
+	paintButtonLabel(button.canvas, button.options.Label, geometry.Primary, theme.Metrics.FontSizeM, gfx.WeightMedium, style, false)
 	icon := button.options.Icon
 	if !icon.HasContent() {
 		icon = chevronDownIcon

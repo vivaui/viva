@@ -222,6 +222,7 @@ func (m *model) page() {
   arguments plus a label); it filters as the user types. `.Clearable()` adds a clear button, `.Empty("No zone")`
   is what an empty list says, `.Creatable("")` offers what was typed as a new choice, read with `.Created()`.
 - A button with an icon: `ui.Button("New host").Icon(plus)`; `.Icon(trash).IconOnly()` for the icon alone.
+- A button's label is centered; `.TextStart()` starts it (and its icon) at the start of the room inside the button's `Pad`, so a `Link()` in a table cell lines up with the text beside it.
 - Toasts: keep a `ui.Toaster` in the model, `m.toaster.Show("Saved", "", ui.ToastSuccess)`, and declare
   `ui.Toasts(&m.toaster)` once, last in the page. `ShowAction(title, "", kind, "Undo")` adds a button,
   `m.toaster.Acted()` (after `Toasts`) reports its press; a `ui.ToastLoading` toast stays until

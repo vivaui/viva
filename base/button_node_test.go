@@ -292,3 +292,52 @@ func buttonPadding() float32 {
 	_, padding, _, _ := style.ButtonGeometry(gfx.LightTheme().Metrics, style.SizeMedium)
 	return padding
 }
+
+// TextStart starts a button's label at the start of the room inside its Pad, where a
+// button centers it by default, so a link in a table cell lines up with the text beside
+// it. The room is the button's own, wherever its Pad leaves it.
+func TestButtonTextStartPutsTheLabelAtTheStartOfItsPad(t *testing.T) {
+	const pad = 9
+	wide := func(f *Frame) Box { return f.Button(save, "Save").Link().Width(200).PadX(pad) }
+	centered := probeButton(t, nil, wide)
+	started := probeButton(t, nil, func(f *Frame) Box { return wide(f).TextStart() })
+	if got, want := started.label.Bounds.X, started.box.X+pad; got < want-0.01 || got > want+0.01 {
+		t.Errorf("TextStart label starts at %v, want the Pad edge %v", got, want)
+	}
+	if centered.label.Bounds.X <= started.label.Bounds.X+1 {
+		t.Errorf("the default label starts at %v, no further in than TextStart's %v", centered.label.Bounds.X, started.label.Bounds.X)
+	}
+	if started.hit != started.box {
+		t.Errorf("layout %v, hit %v: want one rectangle", started.box, started.hit)
+	}
+}
+
+// Padded unequally, the room is still the one inside the Pad: the label starts at its
+// left edge, not at the middle of what the two sides leave.
+func TestButtonTextStartFollowsAnUnequalPad(t *testing.T) {
+	p := probeButton(t, nil, func(f *Frame) Box {
+		return f.Button(save, "Save").Link().Width(200).PadLeft(5).PadRight(40).TextStart()
+	})
+	if got, want := p.label.Bounds.X, p.box.X+5; got < want-0.01 || got > want+0.01 {
+		t.Errorf("label starts at %v, want %v", got, want)
+	}
+}
+
+// A hovered link underlines the label where it stands, not where the centered one would.
+func TestButtonTextStartUnderlinesTheLabelWhereItStands(t *testing.T) {
+	const pad = 9
+	declare := func(f *Frame) Box { return f.Button(save, "Save").Link().Width(200).PadX(pad).TextStart() }
+	hovered := probeButton(t, func(c *gfx.Canvas) { c.SetInteraction(save, gfx.ID{}, gfx.ID{}, false) }, declare)
+	var underline gfx.Rectangle
+	for _, r := range hovered.canvas.Rectangles() {
+		if r.Bounds.Height == 1 {
+			underline = r
+		}
+	}
+	if underline.Bounds.Width == 0 {
+		t.Fatal("a hovered link drew no underline")
+	}
+	if got, want := underline.Bounds.X, hovered.box.X+pad; got < want-0.01 || got > want+0.01 {
+		t.Errorf("underline starts at %v, want the label's start %v", got, want)
+	}
+}

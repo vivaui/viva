@@ -686,6 +686,9 @@ type ButtonContent struct {
 	IconOnly bool
 	// Underlined underlines the label, as a hovered link is.
 	Underlined bool
+	// Start puts the content at the start of the area, the icon and label together,
+	// instead of centering it.
+	Start bool
 	// PaintLoading, when set, paints the loading indicator in the place of the icon (or
 	// before the label when there is none), at Phase and in Color, with Theme. The
 	// button does not know what the indicator looks like: a page gives the one of
@@ -750,7 +753,7 @@ func PaintButtonContent(canvas *gfx.Canvas, area gfx.Rect, content ButtonContent
 	label := content.Label
 	loading := content.PaintLoading != nil
 	if !content.Icon.HasContent() && !loading {
-		paintButtonLabel(canvas, label, area, content.FontSize, content.Weight, look)
+		paintButtonLabel(canvas, label, area, content.FontSize, content.Weight, look, content.Start)
 		return ""
 	}
 	size := min(buttonIconExtent(content.Height), area.Width)
@@ -759,6 +762,9 @@ func PaintButtonContent(canvas *gfx.Canvas, area gfx.Rect, content ButtonContent
 		width = min(area.Width, width+content.Gap+canvas.TextWidthWeight(label, content.FontSize, content.Weight))
 	}
 	x := area.X + (area.Width-width)/2
+	if content.Start {
+		x = area.X
+	}
 	if size > 0 && loading {
 		content.PaintLoading(canvas, content.Theme, gfx.Rect{X: x, Y: area.Y + (area.Height-size)/2, Width: size, Height: size}, content.Color, content.Phase)
 	} else if size > 0 {
@@ -774,24 +780,32 @@ func PaintButtonContent(canvas *gfx.Canvas, area gfx.Rect, content ButtonContent
 	}
 	if label != "" {
 		text := gfx.Rect{X: x + size + content.Gap, Y: area.Y, Width: max(0, width-size-content.Gap), Height: area.Height}
-		paintButtonLabel(canvas, label, text, content.FontSize, content.Weight, look)
+		paintButtonLabel(canvas, label, text, content.FontSize, content.Weight, look, content.Start)
 	}
 	return ""
 }
 
-// paintButtonLabel centers a button's label and, for a hovered link, underlines it.
-func paintButtonLabel(canvas *gfx.Canvas, label string, bounds gfx.Rect, fontSize, weight float32, style buttonStyle) {
-	canvas.LabelCenter(label, bounds, gfx.TextStyle{
-		Size: fontSize, Weight: weight, Color: style.foreground,
-	})
+// paintButtonLabel places a button's label, centered or, for start, at the start of
+// bounds, and underlines it for a hovered link.
+func paintButtonLabel(canvas *gfx.Canvas, label string, bounds gfx.Rect, fontSize, weight float32, style buttonStyle, start bool) {
+	text := gfx.TextStyle{Size: fontSize, Weight: weight, Color: style.foreground}
+	if start {
+		canvas.Label(label, bounds, text)
+	} else {
+		canvas.LabelCenter(label, bounds, text)
+	}
 	if !style.underlined {
 		return
 	}
 	width := min(canvas.TextWidthWeight(label, fontSize, weight), bounds.Width)
-	canvas.Fill(gfx.Rect{
-		X: bounds.X + (bounds.Width-width)/2, Y: bounds.Y + bounds.Height/2 + fontSize*0.6,
-		Width: width, Height: 1,
-	}, style.foreground)
+	x := bounds.X + (bounds.Width-width)/2
+	if start {
+		x = bounds.X
+		if gfx.TextDirectionOf(label) == gfx.DirectionRTL {
+			x = bounds.X + bounds.Width - width
+		}
+	}
+	canvas.Fill(gfx.Rect{X: x, Y: bounds.Y + bounds.Height/2 + fontSize*0.6, Width: width, Height: 1}, style.foreground)
 }
 
 func blend(color, overlay gfx.Color, amount float32) gfx.Color {

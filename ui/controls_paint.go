@@ -470,6 +470,11 @@ func paintButton(f *Frame, n *Node) {
 	}
 	area := buttonContentArea(f, n)
 	room := f.ContentRect(n)
+	if n.TextStart {
+		// Started at one edge, the content is placed in the room itself: an area centered
+		// on the middle of unequal padding would move it off the edge it starts at.
+		area = room
+	}
 	need := f.Surface.TextWidthWeight(n.Label, fontSize, buttonWeight(n))
 	if icon := extra.GetIcon(); icon.HasContent() || n.Loading {
 		need += style.ButtonIconExtent(n.Rect.Height)
@@ -484,7 +489,7 @@ func paintButton(f *Frame, n *Node) {
 	components.PaintButtonContent(f.Surface, area, components.ButtonContent{
 		Label: n.Label, Icon: extra.GetIcon(), IconTransform: extra.GetIconTransform(),
 		FontSize: fontSize, Weight: buttonWeight(n), Color: n.Color, Gap: n.Gap, Height: n.Rect.Height,
-		IconOnly: iconOnly, Underlined: f.GetButtonLook().Underlined,
+		IconOnly: iconOnly, Underlined: f.GetButtonLook().Underlined, Start: n.TextStart,
 		PaintLoading: buttonLoading(n), Phase: buttonSpinnerPhase(f, n), Theme: &f.Palette,
 	})
 }
