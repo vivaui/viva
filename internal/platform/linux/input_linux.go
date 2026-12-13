@@ -39,10 +39,16 @@ type eventRouter struct {
 // modifierTracker follows the keys that are down by scancode.
 type modifierTracker struct {
 	down map[uint32]input.Modifiers
+	// level3 holds the scancodes of Level3-shift keys that are down right now.
+	// Servers that keep the level-3 modifier out of the core event state still
+	// deliver these keys' press and release, so the held key is what selects the
+	// third level, the way an XKB client updates its key state from the same
+	// events.
+	level3 map[uint32]bool
 }
 
 func newModifierTracker() *modifierTracker {
-	return &modifierTracker{down: make(map[uint32]input.Modifiers)}
+	return &modifierTracker{down: make(map[uint32]input.Modifiers), level3: make(map[uint32]bool)}
 }
 
 // modifierBit is the modifier a key sets while held. AltGr and Mode_switch are
@@ -60,6 +66,9 @@ func (tracker *modifierTracker) press(scancode uint32, keysym uint32, key input.
 		return
 	}
 	tracker.down[scancode] = modifierBit(keysym, key)
+	if keysym == keysymLevel3 {
+		tracker.level3[scancode] = true
+	}
 }
 
 // release forgets a key coming up and reports the bit stored for it, and
@@ -71,6 +80,7 @@ func (tracker *modifierTracker) release(scancode uint32) (input.Modifiers, bool)
 	}
 	bit, known := tracker.down[scancode]
 	delete(tracker.down, scancode)
+	delete(tracker.level3, scancode)
 	return bit, known
 }
 
@@ -87,11 +97,22 @@ func (tracker *modifierTracker) holds(bit input.Modifiers) bool {
 	return false
 }
 
+// level3Active reports whether a Level3-shift key is held, so text resolves to
+// the third level even when the server leaves the level-3 bit out of the event
+// state.
+func (tracker *modifierTracker) level3Active() bool {
+	if tracker == nil {
+		return false
+	}
+	return len(tracker.level3) > 0
+}
+
 func (tracker *modifierTracker) reset() {
 	if tracker == nil {
 		return
 	}
 	tracker.down = make(map[uint32]input.Modifiers)
+	tracker.level3 = make(map[uint32]bool)
 }
 
 // seed rebuilds the set from the keys the server reports down: entries it no
@@ -142,10 +163,26 @@ func (tracker *modifierTracker) retain(keys [32]byte) []uint32 {
 		if scancode > 255 || keys[scancode/8]&(1<<(scancode%8)) == 0 {
 			dropped = append(dropped, scancode)
 			delete(tracker.down, scancode)
+			delete(tracker.level3, scancode)
 		}
 	}
 	slices.Sort(dropped)
 	return dropped
+}
+
+// seedLevel3 marks the Level3-shift keys the server reports down but this window
+// never saw pressed, so a held AltGr still selects the third level after the
+// focus returns.
+func (tracker *modifierTracker) seedLevel3(keys [32]byte, isLevel3 func(scancode uint32) bool) {
+	if tracker == nil {
+		return
+	}
+	for scancode := uint32(0); scancode < 256; scancode++ {
+		if keys[scancode/8]&(1<<(scancode%8)) == 0 || !isLevel3(scancode) {
+			continue
+		}
+		tracker.level3[scancode] = true
+	}
 }
 
 // displayScale is the window's current scale.
@@ -226,8 +263,20 @@ func (router eventRouter) pointerCancel() error {
 	return router.presentFrame(frame, err)
 }
 
+// effectiveState is the event state with the level-3 modifier set while a
+// Level3-shift key is held. A server that leaves the level-3 bit out of the core
+// event state still delivers the key's press and release, so the held key keeps
+// the third level typeable, instead of falling back to the unshifted symbol.
+func (router eventRouter) effectiveState(keymap *xcbKeymap, state uint16) uint16 {
+	if router.modifierKeys.level3Active() && state&keymap.level3Mask() == 0 {
+		return state | keymap.level3Mask()
+	}
+	return state
+}
+
 func (router eventRouter) key(keymap *xcbKeymap, event *xcbInputEvent, repeat bool) error {
 	key := keymap.key(event.Detail)
+	state := router.effectiveState(keymap, event.State)
 	modifiers := xcbModifiers(event.State)
 	keyEvent := platform.KeyEvent{Key: key, Modifiers: modifiers, Repeat: repeat}
 	if modifiers&(input.ModifierControl|input.ModifierMeta) != 0 {
@@ -236,14 +285,14 @@ func (router eventRouter) key(keymap *xcbKeymap, event *xcbInputEvent, repeat bo
 		// base character as Ctrl+C (gfx.KeyEvent.Text), not the capital.
 		keyEvent.Text = keymap.shortcutText(event.Detail, 0)
 	} else {
-		keyEvent.Text = keymap.text(event.Detail, event.State)
+		keyEvent.Text = keymap.text(event.Detail, state)
 	}
-	keysym := keymap.keysym(event.Detail, event.State)
+	keysym := keymap.keysym(event.Detail, state)
 	// 小键盘按当前 Num Lock 和 Shift 状态区分数字与导航键。
 	if isKeypadKeysym(keysym) {
 		key = normalizedKeysym(keysym)
 		keyEvent.Key = key
-		keyEvent.Text = keymap.text(event.Detail, event.State)
+		keyEvent.Text = keymap.text(event.Detail, state)
 	}
 	if key.IsModifier() && router.ime != nil {
 		// An input method reads a lone modifier by its press and its release (a bare
@@ -254,7 +303,7 @@ func (router eventRouter) key(keymap *xcbKeymap, event *xcbInputEvent, repeat bo
 	if wanted {
 		keyEvent.Code = uint32(event.Detail)
 		keyEvent.Text = keymap.shortcutText(event.Detail, 0)
-		keyEvent.Typed = keymap.text(event.Detail, event.State)
+		keyEvent.Typed = keymap.text(event.Detail, state)
 		// 清空修饰状态会丢失小键盘数字的身份，需保留实际选中的字符。
 		if isKeypadKeysym(keysym) {
 			keyEvent.Text = keyEvent.Typed
@@ -272,7 +321,7 @@ func (router eventRouter) key(keymap *xcbKeymap, event *xcbInputEvent, repeat bo
 	}
 	if shortcutEvent.Modifiers&(input.ModifierControl|input.ModifierMeta) != 0 &&
 		router.config.OnShortcut != nil && platform.ShortcutCandidate(shortcutEvent) &&
-		event.State&(keymap.level3Mask()|keymap.masks.modeSwitch) == 0 &&
+		state&(keymap.level3Mask()|keymap.masks.modeSwitch) == 0 &&
 		!(router.text != nil && router.text.state.Composing || router.ime != nil && router.ime.composing()) && !router.text.ownsChord(keyEvent) {
 		frame, handled, err := router.config.OnShortcut(shortcutEvent)
 		if err := router.presentFrame(frame, err); err != nil {
@@ -286,7 +335,7 @@ func (router eventRouter) key(keymap *xcbKeymap, event *xcbInputEvent, repeat bo
 	// take comes back through deliverKey, in the order it was typed.
 	// Preserve the layout's shortcut identity across an asynchronous IME reply,
 	// while keeping AltGr and Mode_switch entirely on the text path.
-	if event.State&(keymap.level3Mask()|keymap.masks.modeSwitch) != 0 {
+	if state&(keymap.level3Mask()|keymap.masks.modeSwitch) != 0 {
 		shortcutEvent = platform.KeyEvent{}
 	}
 	if router.ime != nil && router.ime.processKeyWithShortcut(keysym, event, keyEvent, shortcutEvent) {

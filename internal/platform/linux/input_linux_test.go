@@ -1019,3 +1019,107 @@ func TestTerminalRawKeypadRespectsNumLock(t *testing.T) {
 		})
 	}
 }
+
+// TestLevel3HeldKeyTypesThirdLevelWithoutStateBit covers motty#2999: an AltGr
+// press whose level-3 bit the server leaves out of the core event state must
+// still type the third level, selected by the held key as an XKB client does.
+func TestLevel3HeldKeyTypesThirdLevelWithoutStateBit(t *testing.T) {
+	// The es '2' key as core GetKeyboardMapping packs it: 2 " on the first
+	// layout, the level-3 pair @ oneeighth, then the second layout's symbols.
+	keymap := &xcbKeymap{first: 11, last: 11, perKeycode: 7, keysyms: []uint32{'2', '"', '2', '"', '@', 0xac3, '@'}}
+	tracker := newModifierTracker()
+	router := eventRouter{modifierKeys: tracker}
+
+	// AltGr held; '2' arrives with only Num Lock in state (0x10), the symptom.
+	tracker.press(92, keysymLevel3, input.KeyAltRight)
+	if got := keymap.text(11, router.effectiveState(keymap, 0x10)); got != "@" {
+		t.Fatalf("held AltGr without a level-3 state bit typed %q, want @", got)
+	}
+	// A server that does carry the bit is unchanged: the OR is idempotent.
+	if got := keymap.text(11, router.effectiveState(keymap, 0x80|0x10)); got != "@" {
+		t.Fatalf("level-3 state bit typed %q, want @", got)
+	}
+	// Releasing AltGr returns to the unshifted symbol.
+	tracker.release(92)
+	if tracker.level3Active() {
+		t.Fatal("level-3 still active after the AltGr release")
+	}
+	if got := keymap.text(11, router.effectiveState(keymap, 0x10)); got != "2" {
+		t.Fatalf("after release typed %q, want 2", got)
+	}
+}
+
+func TestLevel3TrackerClearedByRetainAndReset(t *testing.T) {
+	tracker := newModifierTracker()
+	tracker.press(92, keysymLevel3, input.KeyAltRight)
+	if !tracker.level3Active() {
+		t.Fatal("level-3 not active after the Level3 press")
+	}
+	var up [32]byte // the server reports every key up
+	tracker.retain(up)
+	if tracker.level3Active() {
+		t.Fatal("level-3 survived retain dropping the key")
+	}
+	tracker.press(92, keysymLevel3, input.KeyAltRight)
+	tracker.reset()
+	if tracker.level3Active() {
+		t.Fatal("level-3 survived reset")
+	}
+}
+
+func TestLevel3TrackerSeedsHeldKey(t *testing.T) {
+	tracker := newModifierTracker()
+	var keys [32]byte
+	keys[100/8] = 1 << (100 % 8)
+	tracker.seedLevel3(keys, func(scancode uint32) bool { return scancode == 100 })
+	if !tracker.level3Active() {
+		t.Fatal("a held Level3 key was not seeded")
+	}
+}
+
+// TestX11AltGrTypesThirdLevelWithoutStateBit drives the whole key path: the
+// AltGr press reaches the tracker, and the '2' that follows with no level-3 bit
+// in state is delivered as @ because the held key selects the third level.
+func TestX11AltGrTypesThirdLevelWithoutStateBit(t *testing.T) {
+	var typed []string
+	router := eventRouter{
+		config: platform.Config{OnKey: func(event platform.KeyEvent) (platform.Frame, error) {
+			if event.Typed != "" {
+				typed = append(typed, event.Typed)
+			}
+			return platform.Frame{}, nil
+		}},
+		text:         &linuxTextInput{enabled: true, input: platform.TextInput{Terminal: true, KeyReleases: true}},
+		present:      func(platform.Frame) error { return nil },
+		modifierKeys: newModifierTracker(),
+	}
+	keymap := xcbKeymap{first: 11, last: 92, perKeycode: 7, keysyms: make([]uint32, int(92-11+1)*7)}
+	setRow := func(keycode uint8, row []uint32) {
+		off := int(keycode-11) * 7
+		copy(keymap.keysyms[off:off+7], row)
+	}
+	setRow(11, []uint32{'2', '"', '2', '"', '@', 0xac3, '@'})
+	setRow(92, []uint32{keysymLevel3, 0, keysymLevel3, 0, 0, 0, 0})
+
+	// AltGr pressed and released as its own key; '2' arrives with only Num Lock
+	// in state, so the server delivered no level-3 modifier bit.
+	if err := router.key(&keymap, &xcbInputEvent{Detail: 92, State: 0x10}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := router.key(&keymap, &xcbInputEvent{Detail: 11, State: 0x10}, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(typed) != 1 || typed[0] != "@" {
+		t.Fatalf("typed %v while AltGr was held without a level-3 state bit, want [@]", typed)
+	}
+	// Releasing AltGr types the unshifted symbol again.
+	if err := router.release(&keymap, &xcbInputEvent{Detail: 92}); err != nil {
+		t.Fatal(err)
+	}
+	if err := router.key(&keymap, &xcbInputEvent{Detail: 11, State: 0x10}, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(typed) != 2 || typed[1] != "2" {
+		t.Fatalf("typed %v after the AltGr release, want [@ 2]", typed)
+	}
+}

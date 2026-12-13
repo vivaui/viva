@@ -1445,6 +1445,12 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 					key := win.keymap.key(uint8(scancode))
 					return modifierBit(win.keymap.keysym(uint8(scancode), 0), key)
 				})
+				router.modifierKeys.seedLevel3(keys, func(scancode uint32) bool {
+					if scancode > 255 {
+						return false
+					}
+					return win.keymap.keysym(uint8(scancode), 0) == keysymLevel3
+				})
 			} else {
 				router.modifierKeys.reset()
 			}
@@ -1998,7 +2004,13 @@ func (state *linuxWindowState) refreshModifierKeys() {
 			continue
 		}
 		key := state.win.keymap.key(uint8(scancode))
-		tracker.down[scancode] = modifierBit(state.win.keymap.keysym(uint8(scancode), 0), key)
+		keysym := state.win.keymap.keysym(uint8(scancode), 0)
+		tracker.down[scancode] = modifierBit(keysym, key)
+		if keysym == keysymLevel3 {
+			tracker.level3[scancode] = true
+		} else {
+			delete(tracker.level3, scancode)
+		}
 	}
 }
 
