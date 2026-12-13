@@ -323,8 +323,10 @@
 //     expose tab/newline-separated text selection through `Table.TextLen`,
 //     `Table.SelectedText` and `Table.OffsetAt`. Truncated cells still copy in
 //     full; the caller owns scrolling, gestures and the clipboard shortcut.
-//   - Calendar: `BeginCalendar` paints the month grid; selection state is
-//     caller-owned and `CalendarCommandForKey` maps the navigation keys.
+//   - Calendar: `BeginCalendar` paints the grids of a calendar, the days of
+//     the visible months, the months of a year or a page of years; the months,
+//     the caption and the selection state are caller-owned, and
+//     `CalendarCommandForKey` and `CalendarFocusForKey` map the navigation keys.
 //   - Carousel: `BeginCarousel` paints a pager viewport for caller content.
 //   - Chart: `PaintChartContainer` paints the legend and returns the plot
 //     area; `PaintChartLegend` and `PaintChartTooltip` paint the matching

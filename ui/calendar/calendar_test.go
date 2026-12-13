@@ -24,7 +24,8 @@ var (
 
 func testOptions() calendar.Options {
 	return calendar.Options{
-		MonthTitle: "October 2026", Weekdays: testWeekdays, Days: testDays[:],
+		Months:     []calendar.Month{{Title: "October 2026", Days: testDays[:]}},
+		Weekdays:   testWeekdays,
 		PreviousID: testPrevious, NextID: testNext,
 		PreviousLabel: "Previous month", NextLabel: "Next month",
 	}
@@ -128,7 +129,8 @@ func TestViewPaintsCallerIdentitiesAndRoutesInput(t *testing.T) {
 	}); !result.Handled || !result.Repaint || m.target != control.ID {
 		t.Fatalf("pointer Target = %v (result %+v), want %v", m.target, result, control.ID)
 	}
-	if result := m.page.Key(gfx.KeyEvent{Key: gfx.KeyRight, Target: control.ID}); !result.Handled || m.keys != 1 || m.target != control.ID {
+	// A key the grid leaves to the page, as Escape, reaches the callback.
+	if result := m.page.Key(gfx.KeyEvent{Key: gfx.KeyEscape, Target: control.ID}); !result.Handled || m.keys != 1 || m.target != control.ID {
 		t.Fatalf("key Target = %v (result %+v after %d calls)", m.target, result, m.keys)
 	}
 	if result := m.page.Wheel(gfx.ScrollEvent{Target: control.ID, DeltaY: 1}); !result.Handled || m.scrolls != 1 || m.target != control.ID {
@@ -161,8 +163,9 @@ func TestViewReportsClicksForCallerIdentities(t *testing.T) {
 // while the other days keep their caller identities.
 func TestViewLeavesZeroIdentitiesUnpainted(t *testing.T) {
 	options := testOptions()
-	options.Days = options.Days[:2]
-	options.Days[0].ID = gfx.ID{}
+	days := []calendar.Day{testDays[0], testDays[1]}
+	days[0].ID = gfx.ID{}
+	options.Months[0].Days = days
 	var view calendar.State
 	view.Options = options
 	viewPage := func() { calendar.View("State", &view).Size(300, 260) }
@@ -177,6 +180,216 @@ func TestViewLeavesZeroIdentitiesUnpainted(t *testing.T) {
 	disabled := hit(t, canvas, "September 30")
 	if disabled.ID != testDays[1].ID || !disabled.Disabled || disabled.Focusable {
 		t.Fatalf("disabled day hit = %+v, want inert with its caller identity", disabled)
+	}
+}
+
+// The size the State was given is the size of the grid: its cells grow from
+// Small through the standard size to Large.
+func TestViewScalesTheGridWithItsSize(t *testing.T) {
+	cell := func(size func(*calendar.State) *calendar.State) float32 {
+		var view calendar.State
+		view.Options = testOptions()
+		size(&view)
+		viewPage := func() { calendar.View("State", &view).Size(300, 260) }
+		theme := gfx.LightTheme()
+		page := ui.NewPage(ui.PageConfig{View: viewPage, Theme: &theme})
+		canvas := new(gfx.Canvas)
+		draw(page, canvas, viewPage)
+		return hit(t, canvas, "October 2").Bounds.Width
+	}
+	small, medium, large := cell((*calendar.State).Small), cell(func(view *calendar.State) *calendar.State { return view }), cell((*calendar.State).Large)
+	if !(small < medium && medium < large) {
+		t.Fatalf("cell widths small %v, medium %v, large %v, want them to grow", small, medium, large)
+	}
+}
+
+// View gives the control the height of its grid, so a page sets only the
+// width, and one more week of days makes it taller.
+func TestViewIsAsTallAsItsGrid(t *testing.T) {
+	height := func(weeks int) float32 {
+		var view calendar.State
+		view.Options = testOptions()
+		days := make([]calendar.Day, weeks*7)
+		for index := range days {
+			days[index] = calendar.Day{ID: gfx.Item(index + 1), Label: "day"}
+		}
+		view.Options.Months[0].Days = days
+		viewPage := func() { calendar.View("State", &view).Width(300) }
+		theme := gfx.LightTheme()
+		page := ui.NewPage(ui.PageConfig{View: viewPage, Theme: &theme})
+		canvas := new(gfx.Canvas)
+		draw(page, canvas, viewPage)
+		return hit(t, canvas, "State").Bounds.Height
+	}
+	if four, six := height(4), height(6); six <= four {
+		t.Fatalf("four weeks are %v tall and six weeks %v, want six to be taller", four, six)
+	}
+}
+
+// The month view paints the caller's choices and caption toggles under their
+// identities, and a click on one of them is read with Clicked.
+func TestViewPaintsTheMonthViewAndReportsItsClicks(t *testing.T) {
+	var view calendar.State
+	view.Options = calendar.Options{
+		View: calendar.ViewMonth, MonthTitle: "October", YearTitle: "2026",
+		MonthID: gfx.Item(81), YearID: gfx.Item(82),
+		Choices: []calendar.Choice{
+			{ID: gfx.Item(71), Label: "Jan"}, {ID: gfx.Item(72), Label: "Feb", Active: true}, {ID: gfx.Item(73), Label: "Mar"},
+		},
+		ChoicesLabel: "Months", PreviousID: testPrevious, NextID: testNext,
+		PreviousLabel: "Previous", NextLabel: "Next",
+	}
+	viewPage := func() { calendar.View("State", &view).Size(300, 260) }
+	theme := gfx.LightTheme()
+	page := ui.NewPage(ui.PageConfig{View: viewPage, Theme: &theme})
+	canvas := new(gfx.Canvas)
+	draw(page, canvas, viewPage)
+
+	if year := hit(t, canvas, "2026"); year.ID != gfx.Item(82) || year.Role != gfx.RoleButton {
+		t.Fatalf("year toggle = %+v, want the caller's button", year)
+	}
+	if february := hit(t, canvas, "Feb"); february.ID != gfx.Item(72) || !february.Selected {
+		t.Fatalf("active month = %+v, want the caller's selected choice", february)
+	}
+	drawClick(page, canvas, viewPage, gfx.Item(72))
+	if !view.Clicked(gfx.Item(72)) || view.Clicked(gfx.Item(71)) {
+		t.Fatal("Clicked did not report the clicked choice alone")
+	}
+}
+
+// The grid handles its own keys, as a WAI-ARIA date picker does: an arrow
+// moves the focused day and sets the focus on it, Enter chooses the focused
+// day, and Enter presses a navigation button. A disabled day is never the
+// cell a key acts on, and the keys of the grid never reach the page's Key.
+func TestViewMovesTheFocusedDayAndChoosesItWithTheKeyboard(t *testing.T) {
+	m := new(model)
+	m.wire()
+	m.open(t)
+	key := func(key gfx.Key, target gfx.ID) gfx.EventResult {
+		return m.page.Key(gfx.KeyEvent{Key: key, Target: target})
+	}
+
+	// With the control focused and no day, an arrow enters the grid at its
+	// first day.
+	control := hit(t, m.canvas, "State")
+	if result := key(gfx.KeyDown, control.ID); !result.Handled || result.Focus != testDays[0].ID || !result.FocusVisible {
+		t.Fatalf("arrow without a focused day = %+v, want the first day focused", result)
+	}
+	if result := key(gfx.KeyRight, testDays[0].ID); result.Focus != testDays[2].ID {
+		t.Fatalf("Right = %+v, want it to skip the disabled day to October 1", result)
+	}
+	if result := key(gfx.KeyLeft, testDays[0].ID); !result.Handled || result.Focus != testDays[0].ID {
+		t.Fatalf("Left at the first day = %+v, want to stay on it", result)
+	}
+	if result := key(gfx.KeyUp, testDays[3].ID); !result.Handled || result.Focus != testDays[3].ID {
+		t.Fatalf("Up off the first week = %+v, want to stay", result)
+	}
+	if result := key(gfx.KeyHome, testDays[3].ID); result.Focus != testDays[0].ID {
+		t.Fatalf("Home = %+v, want the start of the week", result)
+	}
+	if result := key(gfx.KeyEnd, testDays[3].ID); result.Focus != testDays[4].ID {
+		t.Fatalf("End = %+v, want the end of the week", result)
+	}
+	if result := key(gfx.KeyEnter, testDays[4].ID); !result.Handled || result.Activate != testDays[4].ID {
+		t.Fatalf("Enter on a focused day = %+v, want a click on that day", result)
+	}
+	if result := key(gfx.KeySpace, testNext); !result.Handled || result.Activate != testNext {
+		t.Fatalf("Space on the focused next button = %+v, want a click on it", result)
+	}
+	if result := key(gfx.KeyEnter, testPrevious); !result.Handled || result.Activate != testPrevious {
+		t.Fatalf("Enter on the focused previous button = %+v, want a click on it", result)
+	}
+	// A key the page's control does not own is not its: a control elsewhere.
+	if result := m.page.Key(gfx.KeyEvent{Key: gfx.KeyRight, Target: gfx.Item(999)}); result.Handled {
+		t.Fatalf("Right on an identity outside the calendar = %+v, want it left to the page", result)
+	}
+	// A key with a modifier is a shortcut, which the grid leaves to the page.
+	before := m.keys
+	if result := m.page.Key(gfx.KeyEvent{Key: gfx.KeyRight, Modifiers: gfx.ModifierControl, Target: testDays[3].ID}); !result.Focus.IsZero() {
+		t.Fatalf("Ctrl+Right = %+v, want it left to the page, which handles it", result)
+	}
+	if m.keys != before+1 {
+		t.Fatalf("the page's Key was called %d times, once for Ctrl+Right and never for a key of the grid", m.keys)
+	}
+	// A click on the day Enter activates is what the page reads.
+	drawClick(m.page, m.canvas, m.viewPage, testDays[4].ID)
+	if !m.view.Clicked(testDays[4].ID) {
+		t.Fatal("the click Enter asked for was not reported")
+	}
+}
+
+// PageUp and PageDown change the month or the year, which the page shows: they
+// reach Navigate with their intent, and without one they are left alone.
+func TestViewReportsMonthAndYearPagingToNavigate(t *testing.T) {
+	m := new(model)
+	m.view.Options = testOptions()
+	m.open(t)
+	var commands []calendar.Command
+	m.view.Navigate = func(command calendar.Command) gfx.EventResult {
+		commands = append(commands, command)
+		return gfx.EventResult{Handled: true}
+	}
+	key := func(key gfx.Key, modifiers gfx.Modifiers) gfx.EventResult {
+		return m.page.Key(gfx.KeyEvent{Key: key, Modifiers: modifiers, Target: testDays[3].ID})
+	}
+	if result := key(gfx.KeyPageDown, 0); !result.Handled || !result.Repaint {
+		t.Fatalf("PageDown = %+v, want it handled with a repaint", result)
+	}
+	key(gfx.KeyPageUp, gfx.ModifierShift)
+	if len(commands) != 2 || commands[0] != (calendar.Command{Kind: calendar.CommandMoveMonths, Amount: 1}) ||
+		commands[1] != (calendar.Command{Kind: calendar.CommandMoveYears, Amount: -1}) {
+		t.Fatalf("Navigate got %+v, want next month then the year before", commands)
+	}
+
+	// A Navigate that leaves the key alone, as one for a view it does not
+	// page, hands it on; so does no Navigate at all.
+	m.view.Navigate = func(calendar.Command) gfx.EventResult { return gfx.EventResult{} }
+	if result := key(gfx.KeyPageDown, 0); result.Handled {
+		t.Fatalf("PageDown Navigate did not take = %+v, want it left to the page", result)
+	}
+	m.view.Navigate = nil
+	if result := key(gfx.KeyPageDown, 0); result.Handled {
+		t.Fatalf("PageDown without Navigate = %+v, want it left to the page", result)
+	}
+}
+
+// The month and year views are grids too: an arrow moves the focused month.
+func TestViewMovesTheFocusedChoiceInTheMonthView(t *testing.T) {
+	var view calendar.State
+	view.Options = calendar.Options{
+		View: calendar.ViewMonth, MonthTitle: "October", YearTitle: "2026",
+		Choices: []calendar.Choice{
+			{ID: gfx.Item(71), Label: "Jan"}, {ID: gfx.Item(72), Label: "Feb"}, {ID: gfx.Item(73), Label: "Mar"},
+			{ID: gfx.Item(74), Label: "Apr"}, {ID: gfx.Item(75), Label: "May"}, {ID: gfx.Item(76), Label: "Jun"},
+		},
+	}
+	viewPage := func() { calendar.View("State", &view).Size(300, 260) }
+	theme := gfx.LightTheme()
+	page := ui.NewPage(ui.PageConfig{View: viewPage, Theme: &theme})
+	canvas := new(gfx.Canvas)
+	draw(page, canvas, viewPage)
+	key := func(key gfx.Key, target gfx.ID) gfx.EventResult {
+		return page.Key(gfx.KeyEvent{Key: key, Target: target})
+	}
+	if result := key(gfx.KeyRight, gfx.Item(72)); result.Focus != gfx.Item(73) {
+		t.Fatalf("Right in the month view = %+v, want March", result)
+	}
+	if result := key(gfx.KeyDown, gfx.Item(72)); result.Focus != gfx.Item(75) {
+		t.Fatalf("Down in the month view = %+v, want May", result)
+	}
+	if result := key(gfx.KeyEnter, gfx.Item(72)); result.Activate != gfx.Item(72) {
+		t.Fatalf("Enter on a focused month = %+v, want a click on it", result)
+	}
+	// The grid keeps one Tab stop: February once it is the focused choice.
+	draw(page, canvas, viewPage)
+	stops := 0
+	for _, hit := range canvas.Hits() {
+		if hit.Role == gfx.RoleGridCell && hit.Focusable && !hit.SkipTab {
+			stops++
+		}
+	}
+	if stops != 1 {
+		t.Fatalf("the month view has %d Tab stops, want one", stops)
 	}
 }
 

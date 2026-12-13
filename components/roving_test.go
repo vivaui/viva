@@ -64,7 +64,7 @@ func TestRovingGroupsKeepOneTabStop(t *testing.T) {
 		for index := range days {
 			days[index] = CalendarDay{ID: gfx.Item(index + 1), Label: "1", Selected: index == 4}
 		}
-		BeginCalendar(&canvas, gfx.LightTheme(), gfx.Rect{Width: 300, Height: 240}, CalendarOptions{MonthTitle: "May", Days: days}).Paint()
+		BeginCalendar(&canvas, gfx.LightTheme(), gfx.Rect{Width: 300, Height: 240}, CalendarOptions{Months: []CalendarMonth{{Title: "May", Days: days}}}).Paint()
 		check(t, &canvas, gfx.Item(5))
 	})
 

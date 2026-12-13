@@ -296,10 +296,14 @@ const englishComponents: Record<string, { summary: string; examples: Record<stri
     horizontal: ['Horizontal carousel', 'Previous and next change the caller index.'],
     vertical: ['Vertical carousel', 'The same geometry on a vertical axis.'],
   } },
-  'calendar': { summary: 'A seven-column month grid whose snapshot and selection the app owns.', examples: {
-    overview: ['Overview', 'The single-day and the range calendar in one window.'],
-    month: ['Single day', 'Month navigation, today, outside days and the selected day.'],
-    range: ['Date range', 'Start, middle and end of a three-day range.'],
+  'calendar': { summary: 'A calendar whose month snapshots and selection the app owns: one or more months, the months of a year, or a page of years.', examples: {
+    overview: ['Overview', 'The single-day, the range, the blocked dates and the two-month calendar in one window.'],
+    month: ['Single day', 'Month navigation, today and the chosen day; press the month or the year for its view and choose from it.'],
+    views: ['Month and year views', 'Twenty years to a page; press the month for the twelve of that year. A choice returns to its days.'],
+    range: ['Date range', 'Click two days in turn: solid ends joined by a band.'],
+    disabled: ['Disabled dates', 'Weekends and the 22nd to the 26th cannot be chosen: no hover, no click, and the arrows step over them.'],
+    multiple: ['Multiple months', 'Two months side by side under one navigation; a choice can cross them.'],
+    sizes: ['Sizes', 'Small, Default and Large: the cells and their labels scale together.'],
   } },
   attachment: { summary: 'File and image attachments with size, orientation and transfer states.', examples: {
     overview: ['Overview', 'Transfer states, sizes and the action group in one window.'],
