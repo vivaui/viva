@@ -78,12 +78,12 @@ october[i].Disabled = date.Weekday() == time.Saturday || date.Weekday() == time.
 
 ## 多月
 
-`Months` 里放几个月，日历就并排画出几个月，共用同一对箭头；每月用自己的 `Title` 作标题，Tab 在所有日期里只停一处。
+`Months` 里放几个月，日历就并排画出几个月，共用同一对箭头。每月的 `Title` 显示在自己网格的上方，给了 `Year` 就接在它后面同一行，两者作为一个整体居中；不给 `Year` 就只有名字。月份太窄放不下年月时只显示名字，不会把两段字叠在一起。Tab 在所有日期里只停一处。
 
 ```go
 cal.Options.Months = []calendar.Month{
-    {Title: "2026 年 10 月", Days: october},
-    {Title: "2026 年 11 月", Days: november},
+    {Title: "10 月", Year: "2026", Days: october},
+    {Title: "11 月", Year: "2026", Days: november},
 }
 calendar.View("日历", cal).FillWidth().MaxWidth(640)
 ```

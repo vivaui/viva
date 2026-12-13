@@ -302,7 +302,7 @@ const englishComponents: Record<string, { summary: string; examples: Record<stri
     views: ['Month and year views', 'Twenty years to a page; press the month for the twelve of that year. A choice returns to its days.'],
     range: ['Date range', 'Click two days in turn: solid ends joined by a band.'],
     disabled: ['Disabled dates', 'Weekends and the 22nd to the 26th cannot be chosen: no hover, no click, and the arrows step over them.'],
-    multiple: ['Multiple months', 'Two months side by side under one navigation; a choice can cross them.'],
+    multiple: ['Multiple months', 'Two months side by side under one navigation, each captioned with its month and year; a choice can cross them.'],
     sizes: ['Sizes', 'Small, Default and Large: the cells and their labels scale together.'],
   } },
   attachment: { summary: 'File and image attachments with size, orientation and transfer states.', examples: {

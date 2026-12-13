@@ -78,12 +78,12 @@ october[i].Disabled = date.Weekday() == time.Saturday || date.Weekday() == time.
 
 ## Multiple months
 
-However many months `Months` holds, that many grids the calendar paints side by side under one pair of arrows. Each captions its grid with its own `Title`, and Tab reaches one day of them all.
+However many months `Months` holds, that many grids the calendar paints side by side under one pair of arrows. Each captions its grid with its own `Title`, with `Year` after it on the same line, the pair centered as a whole; without a `Year` the name stands alone. A month too narrow for both keeps the name rather than drawing the two over each other. Tab reaches one day of them all.
 
 ```go
 cal.Options.Months = []calendar.Month{
-    {Title: "October 2026", Days: october},
-    {Title: "November 2026", Days: november},
+    {Title: "October", Year: "2026", Days: october},
+    {Title: "November", Year: "2026", Days: november},
 }
 calendar.View("Calendar", cal).FillWidth().MaxWidth(640)
 ```

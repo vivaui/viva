@@ -39,7 +39,11 @@ type CalendarDay struct {
 // days in display order, whole weeks of seven cells each.
 type CalendarMonth struct {
 	Title string
-	Days  []CalendarDay
+	// Year is the line under the name when several months are shown side by
+	// side, as "2026" under "October"; empty keeps the name alone. A single
+	// month captions itself with MonthTitle instead.
+	Year string
+	Days []CalendarDay
 }
 
 // CalendarChoice is one month of the month view or one year of a year-view
@@ -338,10 +342,10 @@ func (calendar Calendar) Paint() {
 // paintHeader lays the navigation at the two ends of what the calendar shows
 // and the caption between them.
 func (calendar Calendar) paintHeader() {
-	// The navigation sits at the two ends of what the calendar shows: the
-	// day grid, or the grid of months or years.
+	// The navigation sits at the two ends of what the calendar shows: a button
+	// at each end of the day grid, or of the grid of months or years.
 	left := calendar.choiceGridX()
-	right := left + float32(calendar.columns-1)*(calendar.choiceWidth+calendarChoiceGap)
+	right := left + float32(calendar.columns)*calendar.choiceWidth + float32(calendar.columns-1)*calendarChoiceGap - calendar.cell
 	parts := [2]calendarCaptionPart{
 		{Text: calendar.options.MonthTitle, ID: calendar.options.MonthID, Active: calendar.view == CalendarViewMonth},
 		{Text: calendar.options.YearTitle, ID: calendar.options.YearID, Active: calendar.view == CalendarViewYear},
@@ -352,12 +356,15 @@ func (calendar Calendar) paintHeader() {
 		left = calendar.dayGridX(0)
 		right = calendar.dayGridX(calendar.months-1) + float32(calendarColumnCount-1)*calendar.cell
 		if len(calendar.options.Months) > 1 {
-			// Several months are their own captions, each over its grid.
+			// Several months are their own captions, each over its grid: the
+			// month and, when the caller gives one, its year on the same line,
+			// as one centered pair.
 			for month := range calendar.months {
-				calendar.canvas.LabelCenter(calendar.options.Months[month].Title, calendar.mirror(gfx.Rect{
+				caption := calendar.mirror(gfx.Rect{
 					X: calendar.contentX + float32(month)*(calendar.monthWidth+calendarMonthGap),
 					Y: calendar.captionY, Width: calendar.monthWidth, Height: calendar.cell,
-				}), gfx.TextStyle{Size: calendar.fontSize, Weight: gfx.WeightMedium, Color: calendar.theme.Foreground})
+				})
+				calendar.paintMonthCaption(caption, calendar.options.Months[month])
 			}
 			count = 0
 		} else {
@@ -392,9 +399,11 @@ func (calendar Calendar) paintHeader() {
 	}
 
 	// Between the buttons, the caption parts take the width of their text
-	// and are centered; too wide for the space, they share it.
+	// and are centered in the space from the end of the previous button to the
+	// start of the next; too wide for it, they share it.
 	gap := calendarChoiceGap
-	available := right - left - 2*calendar.cell - 2*gap
+	captionLeft := left + calendar.cell + gap
+	available := right - captionLeft - gap
 	if available <= 0 {
 		return
 	}
@@ -408,7 +417,7 @@ func (calendar Calendar) paintHeader() {
 		total += widths[index]
 	}
 	overflow := total + float32(count-1)*gap - available
-	x := left + calendar.cell + gap + max(available-total-float32(count-1)*gap, 0)/2
+	x := captionLeft + max(available-total-float32(count-1)*gap, 0)/2
 	for index, part := range parts[:count] {
 		width := widths[index]
 		if overflow > 0 && total > 0 {
@@ -424,9 +433,34 @@ func (calendar Calendar) paintHeader() {
 			announced = calendar.options.Months[0].Title
 		}
 		calendar.canvas.ContainerWithOptions(gfx.Rect{
-			X: left + calendar.cell + gap, Y: calendar.captionY, Width: available + float32(count-1)*gap, Height: height,
+			X: captionLeft, Y: calendar.captionY, Width: available, Height: height,
 		}, gfx.RoleStatus, announced, gfx.HitOptions{Live: gfx.LivePolite})
 	}
+}
+
+// paintMonthCaption draws one month's caption over its grid: the name, and
+// the year after it on the same line when the caller gave one, the pair
+// centered as a whole and kept inside the month's own width.
+func (calendar Calendar) paintMonthCaption(bounds gfx.Rect, month CalendarMonth) {
+	titleStyle := gfx.TextStyle{Size: calendar.fontSize, Weight: gfx.WeightMedium, Color: calendar.theme.Foreground}
+	if month.Year == "" {
+		calendar.canvas.LabelCenter(month.Title, bounds, titleStyle)
+		return
+	}
+	yearStyle := gfx.TextStyle{Size: calendar.fontSize, Weight: gfx.WeightRegular, Color: calendar.theme.MutedForeground}
+	title := max(calendar.canvas.TextWidthWeight(month.Title, calendar.fontSize, titleStyle.Weight), 0)
+	year := max(calendar.canvas.TextWidthWeight(month.Year, calendar.fontSize, yearStyle.Weight), 0)
+	// A month too narrow for both keeps the name and leaves the year out,
+	// rather than drawing the two over each other.
+	if title+calendarChoiceGap+year > bounds.Width {
+		calendar.canvas.LabelCenter(month.Title, bounds, titleStyle)
+		return
+	}
+	x := bounds.X + (bounds.Width-(title+calendarChoiceGap+year))/2
+	calendar.canvas.LabelCenter(month.Title, gfx.Rect{X: x, Y: bounds.Y, Width: title, Height: bounds.Height}, titleStyle)
+	calendar.canvas.LabelCenter(month.Year, gfx.Rect{
+		X: x + title + calendarChoiceGap, Y: bounds.Y, Width: year, Height: bounds.Height,
+	}, yearStyle)
 }
 
 // calendarCaptionPart is one text of the caption: plain, or a button that

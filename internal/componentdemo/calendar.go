@@ -108,18 +108,18 @@ components.BeginCalendar(canvas, theme, bounds, components.CalendarOptions{
 }
 // 禁用的日期变暗且不响应：没有悬停和点击，方向键也会跨过它。`},
 		{ID: "multiple", Title: "多月", Description: "并排显示两个月，共用一组导航；选择可以跨月。", Snippet: `components.BeginCalendar(canvas, theme, bounds, components.CalendarOptions{
-    Months: []components.CalendarMonth{{Title: "October 2026", Days: october}, {Title: "November 2026", Days: november}},
+    Months: []components.CalendarMonth{{Title: "October", Year: "2026", Days: october}, {Title: "November", Year: "2026", Days: november}},
     Weekdays: weekdays,
     PreviousID: previous, NextID: next,
 }).Paint()`, PageSnippet: `cal := &m.cal
 cal.Options.Months = []calendar.Month{
-    {Title: "October 2026", Days: m.october},
-    {Title: "November 2026", Days: m.november},
+    {Title: "October", Year: "2026", Days: m.october},
+    {Title: "November", Year: "2026", Days: m.november},
 }
 calendar.View("Calendar", cal).FillWidth().MaxWidth(640)`, PageSnippetZh: `cal := &m.cal
 cal.Options.Months = []calendar.Month{
-    {Title: "2026 年 10 月", Days: m.october},
-    {Title: "2026 年 11 月", Days: m.november},
+    {Title: "10 月", Year: "2026", Days: m.october},
+    {Title: "11 月", Year: "2026", Days: m.november},
 }
 calendar.View("日历", cal).FillWidth().MaxWidth(640)`},
 		{ID: "sizes", Title: "尺寸", Description: "小、默认、大三档：单元格和数字一起缩放。", Snippet: `components.BeginCalendar(canvas, theme, bounds, components.CalendarOptions{
@@ -469,8 +469,14 @@ func (state *State) calendarDays(demo *calendarDemo, shown, count, language int,
 	}
 	months := demo.months[:0]
 	for offset := range count {
-		cells := &table.months[min(shown+offset, len(table.months)-1)]
-		months = append(months, calendar.Month{Title: cells.title[language], Days: days[lengths[offset]:lengths[offset+1]]})
+		at := min(shown+offset, len(table.months)-1)
+		cells := &table.months[at]
+		month := calendar.Month{Title: cells.title[language], Days: days[lengths[offset]:lengths[offset+1]]}
+		if count > 1 {
+			// Side by side, each month names its year on the line below.
+			month.Title, month.Year = calendarNames.months[language][at%12], table.years[at/12]
+		}
+		months = append(months, month)
 	}
 	demo.days, demo.numbers, demo.lengths, demo.months = days, numbers, lengths, months
 }

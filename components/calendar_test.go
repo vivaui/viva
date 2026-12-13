@@ -1,6 +1,7 @@
 package components
 
 import (
+	"math"
 	"slices"
 	"testing"
 
@@ -52,6 +53,24 @@ func calendarTestChoices(count, first int) []CalendarChoice {
 }
 
 // calendarHit returns the control painted with the identity, or by its label.
+// cellX is the left edge of column of the grid a calendar shows, and gridEnd
+// is where that grid ends.
+func (calendar Calendar) cellX(column int) float32 {
+	if calendar.view != CalendarViewDay {
+		return calendar.ChoiceBounds(column).X
+	}
+	return calendar.DayBounds(0, column).X
+}
+
+func (calendar Calendar) gridEnd() float32 {
+	if calendar.view != CalendarViewDay {
+		last := calendar.ChoiceBounds(calendar.columns - 1)
+		return last.X + last.Width
+	}
+	last := calendar.DayBounds(0, calendarColumnCount-1)
+	return last.X + last.Width
+}
+
 func calendarHit(hits []gfx.Hit, id gfx.ID, label string) (gfx.Hit, bool) {
 	for _, hit := range hits {
 		if hit.Container || hit.Block || hit.ID.IsZero() {
@@ -273,8 +292,8 @@ func TestCalendarShowsMonthsSideBySideUnderOneNavigation(t *testing.T) {
 	options := calendarTestOptions()
 	options.PreviousDisabled = false
 	options.Months = []CalendarMonth{
-		{Title: "October 2026", Days: calendarWeeks(14, 201)},
-		{Title: "November 2026", Days: calendarWeeks(14, 301)},
+		{Title: "October", Year: "2026", Days: calendarWeeks(14, 201)},
+		{Title: "November", Year: "2026", Days: calendarWeeks(14, 301)},
 	}
 	var canvas gfx.Canvas
 	calendar := BeginCalendar(&canvas, theme, gfx.Rect{Width: 520}, options)
@@ -289,6 +308,30 @@ func TestCalendarShowsMonthsSideBySideUnderOneNavigation(t *testing.T) {
 		}
 		if _, ok := calendarText(&canvas, snapshot.Title); !ok {
 			t.Fatalf("month %d caption %q was not painted", month, snapshot.Title)
+		}
+		// A month with a year draws the pair on one line, within its own
+		// grid's width.
+		if snapshot.Year == "" {
+			continue
+		}
+		title, okTitle := calendarText(&canvas, snapshot.Title)
+		// Both months may name the same year: the one right of this month's
+		// name is its own.
+		year, ok := gfx.Text{}, false
+		for _, text := range canvas.Texts() {
+			if text.Value == snapshot.Year && okTitle && text.Bounds.X >= title.Bounds.X+title.Bounds.Width && (!ok || text.Bounds.X < year.Bounds.X) {
+				year, ok = text, true
+			}
+		}
+		if !ok || !okTitle {
+			t.Fatalf("month %d caption %q and year %q were not both painted", month, snapshot.Title, snapshot.Year)
+		}
+		if year.Bounds.Y != title.Bounds.Y || year.Bounds.X < title.Bounds.X+title.Bounds.Width {
+			t.Fatalf("month %d: the year at %+v is not after the name at %+v on its line", month, year.Bounds, title.Bounds)
+		}
+		grid := calendar.DayBounds(month, 0)
+		if year.Bounds.X+year.Bounds.Width > grid.X+float32(calendarColumnCount)*grid.Width+0.01 {
+			t.Fatalf("month %d: the caption ends at %v, past its grid's %v", month, year.Bounds.X+year.Bounds.Width, grid.X+float32(calendarColumnCount)*grid.Width)
 		}
 	}
 	for _, id := range []gfx.ID{options.PreviousID, options.NextID} {
@@ -378,6 +421,74 @@ func TestCalendarCaptionTogglesOpenTheMonthAndYearViews(t *testing.T) {
 	BeginCalendar(&canvas, theme, gfx.Rect{Width: 280}, options).Paint()
 	if _, ok := calendarText(&canvas, "October 2026"); !ok {
 		t.Fatal("the month's own title was not used as the caption")
+	}
+}
+
+// The navigation hugs the two ends of what the calendar shows, and the caption
+// is centered in the space between the buttons: no hole on one side and none
+// on the other, in either view.
+func TestCalendarCentersTheCaptionBetweenTheNavigation(t *testing.T) {
+	theme := gfx.LightTheme()
+	day := calendarTestOptions()
+	day.MonthTitle, day.YearTitle = "October", "2026"
+	day.MonthID, day.YearID = gfx.Item(81), gfx.Item(82)
+	month := calendarTestOptions()
+	month.View, month.MonthTitle, month.YearTitle = CalendarViewMonth, "October", "2026"
+	month.MonthID, month.YearID = gfx.Item(81), gfx.Item(82)
+	month.Choices, month.ChoicesLabel = calendarTestChoices(12, 401), "Months"
+	year := calendarTestOptions()
+	year.View, year.MonthTitle, year.YearTitle = CalendarViewYear, "October", "2026"
+	year.MonthID, year.YearID = gfx.Item(81), gfx.Item(82)
+	year.Choices, year.ChoicesLabel = calendarTestChoices(20, 401), "Years"
+	for _, test := range []struct {
+		name    string
+		options CalendarOptions
+		width   float32
+	}{
+		{"day", day, 288},
+		{"day-wide", day, 520},
+		{"month", month, 288},
+		{"month-wide", month, 640},
+		{"year", year, 288},
+		{"year-wide", year, 640},
+	} {
+		var canvas gfx.Canvas
+		calendar := BeginCalendar(&canvas, theme, gfx.Rect{Width: test.width}, test.options)
+		calendar.Paint()
+		previous, ok := calendarHit(canvas.Hits(), test.options.PreviousID, "")
+		if !ok {
+			t.Fatalf("%s: no previous button", test.name)
+		}
+		next, ok := calendarHit(canvas.Hits(), test.options.NextID, "")
+		if !ok {
+			t.Fatalf("%s: no next button", test.name)
+		}
+		// The buttons sit at the ends of what the calendar shows: the first
+		// cell on the left, the last cell's right edge on the right.
+		if previous.Bounds.X != calendar.cellX(0) {
+			t.Fatalf("%s: previous at %v, want the first cell at %v", test.name, previous.Bounds, calendar.cellX(0))
+		}
+		if end := calendar.gridEnd(); math.Abs(float64(next.Bounds.X+next.Bounds.Width-end)) > 0.5 {
+			t.Fatalf("%s: next ends at %v, want the grid's end %v", test.name, next.Bounds.X+next.Bounds.Width, end)
+		}
+		// The caption is centered between them.
+		block := gfx.Rect{}
+		for _, title := range []string{"October", "2026"} {
+			hit, ok := calendarHit(canvas.Hits(), gfx.ID{}, title)
+			if !ok {
+				t.Fatalf("%s: no caption part %q", test.name, title)
+			}
+			if block.Width == 0 {
+				block = hit.Bounds
+			} else {
+				block.Width = hit.Bounds.X + hit.Bounds.Width - block.X
+			}
+		}
+		left := block.X - (previous.Bounds.X + previous.Bounds.Width)
+		right := next.Bounds.X - (block.X + block.Width)
+		if left-right > 1 || right-left > 1 {
+			t.Fatalf("%s: the caption from %v to %v leaves %v before it and %v after it, want it centered", test.name, block.X, block.X+block.Width, left, right)
+		}
 	}
 }
 
