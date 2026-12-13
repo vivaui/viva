@@ -396,8 +396,10 @@ func (renderer *glRenderer) labelTile(label platform.TextLabel, deviceWidth, dev
 	y1 := y0 + label.Height
 	tile.corners = [4][2]float32{{x0, y0}, {x1, y0}, {x0, y1}, {x1, y1}}
 	alpha := float32(1)
-	if len(label.Runs) == 0 {
-		// A plain label's opacity is drawn as a tint; run colors carry their own.
+	// A plain text label's opacity is drawn as a tint; run colors carry their
+	// own. A picture has no text colour: its pixels already carry their alpha,
+	// and ImageFade applies the overlay's fade at draw time.
+	if len(label.Runs) == 0 && len(label.Bitmap) == 0 && label.BitmapID == 0 {
 		alpha = float32(label.Color.Alpha)
 	}
 	for index := range tile.tints {
@@ -414,8 +416,8 @@ func (renderer *glRenderer) labelTile(label platform.TextLabel, deviceWidth, dev
 		tile.tints[1] = lerpTint(label.Tint[0], label.Tint[1], u1)
 		tile.tints[2] = lerpTint(label.Tint[2], label.Tint[3], u0)
 		tile.tints[3] = lerpTint(label.Tint[2], label.Tint[3], u1)
-		for index := range tile.tints {
-			if len(label.Runs) == 0 {
+		if len(label.Runs) == 0 && len(label.Bitmap) == 0 && label.BitmapID == 0 {
+			for index := range tile.tints {
 				tile.tints[index][3] *= float32(label.Color.Alpha)
 			}
 		}
