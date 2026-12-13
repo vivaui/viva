@@ -6,10 +6,12 @@ import (
 )
 
 // visibilityGate keeps a window nobody can see from painting. The platform says when the window
-// is hidden, minimized, covered or on a desktop that is not showing; while it is, a wake still
-// runs OnWake, which the application may use to refresh its status icon, but the paint and the
-// present are skipped and remembered, and the first wake after the window shows again paints the
-// frame that was missed. It is touched only on the window thread.
+// is hidden, minimized or on a desktop that is not showing; while it is, a wake still runs OnWake,
+// which the application may use to refresh its status icon, but the paint and the present are
+// skipped and remembered, and the first wake after the window shows again paints the frame that
+// was missed. A window that another window merely covers is not reported: a screen share, remote
+// desktop or recorder still captures it, so it keeps painting. It is touched only on the window
+// thread.
 type visibilityGate struct {
 	hidden bool
 	// missed is set when a wake's paint was skipped.

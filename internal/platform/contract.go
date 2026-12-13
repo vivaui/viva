@@ -102,9 +102,10 @@ type Config struct {
 	OnMinimize MinimizeHandler
 	// OnVisibility, when set, runs on the window thread when the window becomes
 	// something the user can see (true) or stops being (false): hidden,
-	// minimized, wholly covered, or on a desktop or space that is not showing,
-	// as far as the platform says so. An adapter that cannot tell never calls it,
-	// and the window counts as visible.
+	// minimized, or on a desktop or space that is not showing, as far as the
+	// platform says so. A window that another window merely covers stays
+	// visible: a screen share, remote desktop or recorder still captures it. An
+	// adapter that cannot tell never calls it, and the window counts as visible.
 	OnVisibility VisibilityHandler
 	// OnMaximize, when set, runs on the window thread when the window is
 	// maximized or restored.
