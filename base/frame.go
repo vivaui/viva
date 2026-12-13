@@ -228,6 +228,7 @@ type Extra struct {
 	hitExact      bool             // a styled control targets its laid-out rectangle, not its enlarged desktop target
 	edges         [4]float32       // an absolute element's distance from its container's top, right, bottom, left
 	within        Rect             // what a Popup is kept inside, when not the frame; empty for the frame
+	anchorWidth   bool             // MatchAnchorWidth: the Popup is as wide as the element it hangs off
 	moves         bool             // the element's rectangle moves a custom-titlebar window (MovesWindow)
 	contained     bool             // a Container: its width does not come from its children (responsive.go)
 	hidden        bool             // Hide: the element and what it holds are taken out of the page (hidden.go)

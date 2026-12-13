@@ -56,6 +56,9 @@ func framePopover(f *Frame, Anchor base.PopupAnchor, spec PopoverSpec) Box {
 	}
 	b.Width(width).Pad(padding).Gap(metrics.GapItem).
 		Background(look.Fill).Border(1, look.Border).Radius(look.Radius).Shadow(look.Shadow)
+	if spec.MatchAnchorWidth {
+		b.MatchAnchorWidth()
+	}
 	// Within the frame less the margin the components keep from its edges.
 	margin := spec.Margin
 	if margin <= 0 {
@@ -83,6 +86,13 @@ func paintPopover(f *Frame, i int32, n *Node) {
 	layer := d.GetLayer()
 	canvas.PushLayer(layer)
 	canvas.PushFocusScope(spec.Scope)
+	// A panel opened inside a trap, such as a dialog's, lies outside that trap's
+	// scope: it takes the trap itself while it is open, as a Select's list does,
+	// or the dialog's controls would take the presses aimed at the panel. On a
+	// page with no trap it stays the non-modal panel it is.
+	if !canvas.TrappedFocusScope().IsZero() {
+		canvas.TrapFocus(spec.Scope)
+	}
 	canvas.ReturnFocus(spec.Scope)
 	if !spec.InitialFocusID.IsZero() && !base.WidgetsOf(f).PopoverAsked(PopoverFocusAskFor(spec)) {
 		// As AutoFocus is: the keyboard is asked for as the panel opens, not on

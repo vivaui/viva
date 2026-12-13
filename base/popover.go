@@ -37,6 +37,11 @@ type PopoverSpec struct {
 	// Width is the panel's width, 288 when zero; its height fits what is in it
 	// (give the body a Height to fix it).
 	Width float32
+	// MatchAnchorWidth makes the panel as wide as the anchor instead of Width, as a
+	// select's list is as wide as its field: the two line up on both edges however the
+	// anchor is sized, and keep lined up when its window changes. Width is what the
+	// panel keeps until the anchor has a width of its own.
+	MatchAnchorWidth bool
 	// Padding insets the panel's content from its surface, the theme's PadSurface
 	// when zero. A menu-like panel gives components.DropdownMenuPadding so its rows
 	// line up with the menus around it.

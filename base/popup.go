@@ -2,10 +2,11 @@ package base
 
 // Where a Popup goes, in full. Placement is decided on each axis separately:
 //
-//   - Size: the popup's own size or its content's, limited to what the bounds (the
-//     frame, or Within) can hold, so a popup larger than the frame is as large as the
-//     frame and sits at its edge. A MaxHeight that makes a long list scroll is the
-//     caller's: placement never looks inside the popup.
+//   - Size: the popup's own size or its content's, or its anchor's width
+//     (MatchAnchorWidth), limited to what the bounds (the frame, or Within) can hold,
+//     so a popup larger than the frame is as large as the frame and sits at its edge.
+//     A MaxHeight that makes a long list scroll is the caller's: placement never looks
+//     inside the popup.
 //   - Along the side axis (vertical for Below and Above, horizontal for Beside and
 //     BesideLeft) the popup goes on the requested side of the anchor, gap pixels
 //     away. If it does not fit there it goes on the opposite side when that side has
@@ -22,6 +23,17 @@ package base
 func (b Box) Within(r Rect) Box {
 	b.N()
 	b.f.Extra(b.i).within = r
+	return b
+}
+
+// MatchAnchorWidth makes a Popup as wide as the element it hangs off, as a select's list
+// is as wide as its field. The layout takes the anchor's width as it places the popup,
+// so the two line up on both edges however the anchor is sized, and keep lined up when
+// a window or a pane changes it, in the same layout. MinWidth and MaxWidth still bound
+// it; until the anchor has a width of its own, the popup keeps the size it was given.
+func (b Box) MatchAnchorWidth() Box {
+	b.N()
+	b.f.Extra(b.i).anchorWidth = true
 	return b
 }
 
@@ -51,6 +63,14 @@ func (f *Frame) placePopup(index int32, axis int) {
 		}
 	}
 	lo, span := *origin(&bounds, axis), *extent(&bounds, axis)
+	anchor := n.Anchor
+	if n.AnchorRef > 0 {
+		anchor = f.Nodes[n.AnchorRef-1].Rect // laid out on this axis already
+	} else if f.page != nil && f.page.popupAnchors != nil {
+		if retained := f.page.popupAnchors[index]; retained != nil {
+			anchor = retained.layoutBounds(f)
+		}
+	}
 	size := n.Pref[axis]
 	switch d := n.Size[axis]; d.Kind {
 	case dimPx:
@@ -60,15 +80,10 @@ func (f *Frame) placePopup(index int32, axis int) {
 	case dimPercent:
 		size = span * d.Value / 100
 	}
-	size = min(clamp(size, n.MinS[axis], n.MaxS[axis]), max(span, 0))
-	anchor := n.Anchor
-	if n.AnchorRef > 0 {
-		anchor = f.Nodes[n.AnchorRef-1].Rect // laid out on this axis already
-	} else if f.page != nil && f.page.popupAnchors != nil {
-		if retained := f.page.popupAnchors[index]; retained != nil {
-			anchor = retained.layoutBounds(f)
-		}
+	if axis == AxisX && f.Exts[n.Ext].anchorWidth && anchor.Width > 0 {
+		size = anchor.Width
 	}
+	size = min(clamp(size, n.MinS[axis], n.MaxS[axis]), max(span, 0))
 	start := *origin(&anchor, axis)
 	length := *extent(&anchor, axis)
 	at := start
