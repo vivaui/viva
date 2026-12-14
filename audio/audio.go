@@ -5,7 +5,8 @@
 // device. The platform backend converts the stream to what the device plays
 // (an AudioUnit on macOS, WASAPI shared mode on Windows, ALSA's default plugin
 // on Linux), so a caller supplies the format it has — a remote desktop
-// server's PCM — not the device's.
+// server's PCM — not the device's. A browser plays and captures through Web
+// Audio, at the stream's own rate.
 //
 // An application that never imports this package links no backend and runs
 // nothing. While an [Output] is open it holds one goroutine, a fixed ring

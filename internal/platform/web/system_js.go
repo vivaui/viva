@@ -249,8 +249,46 @@ func OpenURL(target string) error {
 	})
 }
 
+// alertContext is the Web Audio context the alert tone plays through. A
+// browser exposes no system sounds, so the application's alert is a short
+// tone; one context serves every alert, and it is created on first use.
+var alertContext js.Value
+
+// PlaySystemSound plays a short alert tone. A browser has no system-sound API,
+// so every kind of alert sounds the same; a page with no audio support reports
+// the ordinary unsupported error.
 func PlaySystemSound(uint8) error {
-	return fmt.Errorf("%w: browsers expose no system-sound API", ErrUnsupported)
+	ctx := alertContext
+	if !ctx.Truthy() {
+		constructor := js.Global().Get("AudioContext")
+		if constructor.Type() != js.TypeFunction {
+			constructor = js.Global().Get("webkitAudioContext")
+		}
+		if constructor.Type() != js.TypeFunction {
+			return fmt.Errorf("%w: the browser has no Web Audio", ErrUnsupported)
+		}
+		var err error
+		if err = catchJS("create alert context", func() { ctx = constructor.New() }); err != nil {
+			return err
+		}
+		alertContext = ctx
+	}
+	// A context starts suspended until a gesture; the alert follows the
+	// application's own input, so resuming usually succeeds.
+	ctx.Call("resume")
+	start := ctx.Get("currentTime").Float()
+	oscillator := ctx.Call("createOscillator")
+	gain := ctx.Call("createGain")
+	return catchJS("play alert", func() {
+		oscillator.Set("type", "sine")
+		oscillator.Get("frequency").Set("value", 880.0)
+		gain.Get("gain").Call("setValueAtTime", 0.06, start)
+		gain.Get("gain").Call("exponentialRampToValueAtTime", 0.0001, start+0.12)
+		oscillator.Call("connect", gain)
+		gain.Call("connect", ctx.Get("destination"))
+		oscillator.Call("start", start)
+		oscillator.Call("stop", start+0.13)
+	})
 }
 
 func SendNotification(title, body string) error {
