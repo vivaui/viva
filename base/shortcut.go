@@ -9,11 +9,14 @@ import (
 // the modifier of a platform's own shortcuts (Primary+S saves); Ctrl is Control on
 // every platform (Ctrl+Tab).
 const (
-	Primary = keymap.Primary
-	Shift   = gfx.ModifierShift
-	Alt     = gfx.ModifierAlt
-	Ctrl    = gfx.ModifierControl
+	Shift = gfx.ModifierShift
+	Alt   = gfx.ModifierAlt
+	Ctrl  = gfx.ModifierControl
 )
+
+// Primary is a variable because the browser build reads the page's platform at
+// startup; native builds keep their target's value.
+var Primary = keymap.Primary
 
 // shortcutEntry is a Shortcut owned by a declaration scope: its chord, the identity its
 // click is delivered to, and where the focus must be for it (an element's identity,

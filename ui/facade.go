@@ -70,7 +70,6 @@ const (
 	PaginationNext        = base.PaginationNext
 	PaginationPage        = base.PaginationPage
 	PaginationPrevious    = base.PaginationPrevious
-	Primary               = base.Primary
 	Shift                 = base.Shift
 	Start                 = base.Start
 	Stretch               = base.Stretch
@@ -98,6 +97,11 @@ const (
 	TreeDropBefore        = base.TreeDropBefore
 	TreeDropInside        = base.TreeDropInside
 )
+
+// Primary is the modifier of a platform's own shortcuts: Command on macOS,
+// Control elsewhere. It is a variable because the browser build reads the page's
+// platform at startup.
+var Primary = base.Primary
 
 // Leaves and layout.
 
