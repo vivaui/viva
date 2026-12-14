@@ -111,7 +111,8 @@ func (b Box) DragSource(state *DragState) Box {
 // released over a target accept took. Both are asked with the source's and the
 // target's identities, so one pair of callbacks can serve every target of the
 // state. Keep them in the model: a method value made in each paint allocates.
-// The target needs a Hit identity.
+// The target needs a Hit identity. To accept drops from several independent
+// gestures on one element, call DropTarget once per DragState.
 func (b Box) DropTarget(state *DragState, accept func(source, target gfx.ID) bool, drop func(source, target gfx.ID)) Box {
 	n := b.N()
 	if n.ID.IsZero() {

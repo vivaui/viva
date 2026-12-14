@@ -5,8 +5,10 @@ import "github.com/vivaui/viva/gfx"
 type dragLifetime struct{ page *Page }
 
 type dragRouteKey struct {
-	id     gfx.ID
-	target bool
+	id gfx.ID
+	// A press picks one source by ID. A single hit can be a drop target for
+	// several independent gestures, each with its own accept and drop.
+	target *DragState // nil for a source
 }
 
 type dragRoute struct {
@@ -67,7 +69,10 @@ func (p *Page) keepDragRoute(state *DragState, id gfx.ID, region dragRegion, tar
 	if p.dragRoutes == nil {
 		p.dragRoutes = make(map[dragRouteKey]*dragRoute)
 	}
-	key := dragRouteKey{id: id, target: target}
+	key := dragRouteKey{id: id}
+	if target {
+		key.target = state
+	}
 	r := p.dragRoutes[key]
 	if r == nil || r.state != state || r.lifetime != state.lifetime {
 		if r != nil {
@@ -161,7 +166,7 @@ func (p *Page) keepMemoDrags(memo *memoEntry, painted bool) {
 		state := r.state
 		state.begin(p.View.Frame)
 		region := dragRegion{Rect: r.rect, part: true, route: r}
-		if r.key.target {
+		if r.key.target != nil {
 			state.targets = append(state.targets, dragTarget{ID: r.key.id, region: region, accept: r.accept, drop: r.drop})
 		} else {
 			state.sources = append(state.sources, dragSource{ID: r.key.id, region: region})
@@ -258,10 +263,10 @@ func (p *Page) retireDragRoute(r *dragRoute) {
 	}
 	s := r.state
 	if s.lifetime == r.lifetime {
-		if !r.key.target && (s.candidate == r.key.id || s.source == r.key.id) {
+		if r.key.target == nil && (s.candidate == r.key.id || s.source == r.key.id) {
 			s.Cancel()
 		}
-		if r.key.target && s.target == r.key.id {
+		if r.key.target != nil && s.target == r.key.id {
 			s.target = gfx.ID{}
 		}
 		sources := s.sources[:0]
