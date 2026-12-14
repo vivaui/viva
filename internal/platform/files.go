@@ -39,9 +39,13 @@ type FileRef interface {
 }
 
 // FileSink is a writable file the user chose. Writes append; Close commits the
-// file or, for a browser download, starts it. done runs exactly once.
+// file or, for a browser download, starts it. Abort discards what was written
+// and leaves no file behind: a transfer the user stopped or the server broke
+// has no complete result to keep. done runs exactly once, and Close or Abort
+// settles the sink for good.
 type FileSink interface {
 	Name() string
 	Write(data []byte, done func(error)) error
 	Close(done func(error)) error
+	Abort(done func(error)) error
 }

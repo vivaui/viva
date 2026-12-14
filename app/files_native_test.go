@@ -46,7 +46,7 @@ func TestFileSinkWritesThroughAndCloseIsFinal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sink := &FileSink{sink: &nativeFileSink{name: "export.txt", file: opened}}
+	sink := &FileSink{sink: &nativeFileSink{name: "export.txt", path: path, file: opened}}
 	var writeErr, closeErr error
 	if err := sink.Write([]byte("hello "), func(err error) { writeErr = err }); err != nil {
 		t.Fatal(err)
@@ -63,6 +63,32 @@ func TestFileSinkWritesThroughAndCloseIsFinal(t *testing.T) {
 	got, err := os.ReadFile(path)
 	if err != nil || string(got) != "hello world" {
 		t.Fatalf("written file = %q, %v", got, err)
+	}
+}
+
+func TestFileSinkAbortLeavesNoFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "partial.txt")
+	opened, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink := &FileSink{sink: &nativeFileSink{name: "partial.txt", path: path, file: opened}}
+	if err := sink.Write([]byte("half a file"), func(error) {}); err != nil {
+		t.Fatal(err)
+	}
+	var abortErr error
+	if err := sink.Abort(func(err error) { abortErr = err }); err != nil {
+		t.Fatal(err)
+	}
+	if abortErr != nil {
+		t.Fatalf("abort = %v", abortErr)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("aborted sink left %s: %v", path, err)
+	}
+	// Abort settles the sink; a second one is harmless.
+	if err := sink.Abort(func(error) {}); err != nil {
+		t.Fatal(err)
 	}
 }
 

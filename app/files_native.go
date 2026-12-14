@@ -3,6 +3,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -43,7 +44,7 @@ func asyncSaveFile(options SaveFileOptions, done func(platform.FileSink, error))
 		done(nil, err)
 		return nil
 	}
-	done(&nativeFileSink{name: filepath.Base(path), file: file}, nil)
+	done(&nativeFileSink{name: filepath.Base(path), path: path, file: file}, nil)
 	return nil
 }
 
@@ -91,6 +92,7 @@ func (file *nativeFileRef) Read(offset int64, length int, done func([]byte, erro
 type nativeFileSink struct {
 	mu     sync.Mutex
 	name   string
+	path   string
 	file   *os.File
 	closed bool
 }
@@ -119,6 +121,22 @@ func (sink *nativeFileSink) Close(done func(error)) error {
 	}
 	sink.closed = true
 	err := sink.file.Close()
+	sink.mu.Unlock()
+	done(err)
+	return nil
+}
+
+// Abort closes the file and removes it: a native save writes through, so the
+// only way to leave nothing behind is to delete what this sink created.
+func (sink *nativeFileSink) Abort(done func(error)) error {
+	sink.mu.Lock()
+	if sink.closed {
+		sink.mu.Unlock()
+		done(nil)
+		return nil
+	}
+	sink.closed = true
+	err := errors.Join(sink.file.Close(), os.Remove(sink.path))
 	sink.mu.Unlock()
 	done(err)
 	return nil

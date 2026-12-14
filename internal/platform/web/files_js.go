@@ -305,6 +305,31 @@ func (sink *streamSink) Close(done func(error)) error {
 	return awaitPromise(promise, func(js.Value) { done(nil) }, func(err error) { done(fileError(err)) })
 }
 
+// Abort discards the writable stream: the browser keeps the file it had and
+// the bytes written so far are not committed.
+func (sink *streamSink) Abort(done func(error)) error {
+	if done == nil {
+		return fmt.Errorf("%w: nil file callback", ErrUnavailable)
+	}
+	if sink.closed {
+		done(nil)
+		return nil
+	}
+	sink.closed = true
+	abort := sink.writable.Get("abort")
+	if abort.Type() != js.TypeFunction {
+		// Older streams expose only close; nothing was committed either way
+		// once the stream ends without writing.
+		done(nil)
+		return nil
+	}
+	var promise js.Value
+	if err := catchJS("discard file", func() { promise = abort.Call("call", sink.writable) }); err != nil {
+		return err
+	}
+	return awaitPromise(promise, func(js.Value) { done(nil) }, func(err error) { done(fileError(err)) })
+}
+
 type downloadSink struct {
 	name   string
 	chunks [][]byte
@@ -337,6 +362,22 @@ func (sink *downloadSink) Close(done func(error)) error {
 	if err := download(sink.name, sink.chunks); err != nil {
 		return err
 	}
+	sink.chunks = nil
+	done(nil)
+	return nil
+}
+
+// Abort drops the collected bytes, so a transfer that failed part way starts no
+// download at all.
+func (sink *downloadSink) Abort(done func(error)) error {
+	if done == nil {
+		return fmt.Errorf("%w: nil file callback", ErrUnavailable)
+	}
+	if sink.closed {
+		done(nil)
+		return nil
+	}
+	sink.closed = true
 	sink.chunks = nil
 	done(nil)
 	return nil

@@ -175,6 +175,19 @@ func (sink *FileSink) Close(done func(error)) error {
 	return sink.sink.Close(done)
 }
 
+// Abort discards what was written and leaves no file behind, for a transfer
+// that ended without a complete result. done runs exactly once. Aborting a
+// settled sink reports success.
+func (sink *FileSink) Abort(done func(error)) error {
+	if done == nil {
+		return fmt.Errorf("app: nil file callback")
+	}
+	if sink == nil || sink.sink == nil {
+		return fmt.Errorf("app: file sink is not open")
+	}
+	return sink.sink.Abort(done)
+}
+
 // OpenFilesAsync is OpenFiles with a completion callback, the way to open
 // files on the Web target, where the browser answers through a Promise. On
 // native targets done runs before OpenFilesAsync returns, with the same result
