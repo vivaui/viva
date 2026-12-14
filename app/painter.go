@@ -509,10 +509,12 @@ func (painter *painter) updateHover(inside, secondaryPress bool) bool {
 // placeCaret puts the caret of the focused text field where a press, or the drag
 // of one, lands, when the field lays its rows out itself (gfx.TextPlacement): the
 // platform editor knows one line only and leaves such a field to this. A press
-// puts the caret there and a drag extends the selection from it. A finger's press
-// places it in any field: the platform editor reads the mouse only, and a phone
-// has none. A finger held on a field selects the word under it, as a phone's text
-// field does. A press that has just moved the focus into a one-line field is placed here
+// puts the caret there and a drag extends the selection from it; a Shift press
+// stretches the selection's fixed end to the click, from the caret when nothing
+// is selected. A finger's press places it in any field: the platform editor reads
+// the mouse only, and a phone has none. A finger held on a field selects the word
+// under it, as a phone's text field does. A press that has just moved the focus
+// into a one-line field is placed here
 // too (focusing): the platform editor was installed for the previous owner when the press
 // arrived, so it never saw that press and the caret would stay where the field's value
 // left it. Later presses on the field, and their drags, are the platform editor's again.
@@ -569,9 +571,21 @@ func (painter *painter) placeCaret(event platform.PointerEvent, focusing bool) b
 	selection := TextEvent{Kind: TextSetSelection, Selection: TextRange{Start: painter.placeAnchor, End: index}}
 	switch event.Kind {
 	case platform.PointerDown:
+		painter.placeUnit, painter.placeUnitRange = 0, text.Range{}
+		if event.ClickCount <= 1 && event.Modifiers&gfx.ModifierShift != 0 {
+			// Shift-click keeps the fixed end of the selection where it is and
+			// moves the caret end to the click: from the caret when the field
+			// has no selection. A drag after it continues by that same anchor.
+			anchor := input.State.Selection.Start
+			if input.State.SelectionReversed {
+				anchor = input.State.Selection.End
+			}
+			painter.placing, painter.placeAnchor = true, anchor
+			selection.Selection = TextRange{Start: anchor, End: index}
+			return applySelection(input, selection)
+		}
 		painter.placing, painter.placeAnchor = true, index
 		selection.Selection.Start = index
-		painter.placeUnit, painter.placeUnitRange = 0, text.Range{}
 		switch {
 		case event.ClickCount >= 3:
 			painter.placeUnit, painter.placeUnitRange = 3, text.LineRange(value, index)
