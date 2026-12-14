@@ -85,9 +85,10 @@ SOFTWARE.
 
 ## Unicode Character Database
 
-`internal/uniprops/tables.go`, `internal/linebreak/testdata/` and the
-property tables used by `internal/bidi` are generated from or copied from the
-Unicode Character Database (<https://www.unicode.org>).
+`internal/uniprops/tables.go`, `internal/linebreak/testdata/`, the property
+tables used by `internal/bidi` and the Han readings of `text/pinyin/tables.go`
+are generated from or copied from the Unicode Character Database
+(<https://www.unicode.org>).
 
 UNICODE LICENSE V3
 
