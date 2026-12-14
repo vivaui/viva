@@ -107,6 +107,41 @@ type runtime struct {
 	missed     bool
 	fullscreen bool
 	closed     bool
+	// clicks counts successive presses the way UI Events does: a pointer
+	// event's own detail is 0 in browsers, so the runtime cannot read the
+	// count from it.
+	clicks clickTracker
+}
+
+// clickTracker counts presses that belong together: within the platform's
+// double-click interval and a few pixels of each other.
+type clickTracker struct {
+	at    time.Time
+	x, y  float32
+	count int
+}
+
+const (
+	clickInterval = 500 * time.Millisecond
+	clickSlack    = float32(4)
+)
+
+func (tracker *clickTracker) press(now time.Time, x, y float32) int {
+	if tracker.count > 0 && now.Sub(tracker.at) <= clickInterval &&
+		absFloat(x-tracker.x) <= clickSlack && absFloat(y-tracker.y) <= clickSlack {
+		tracker.count++
+	} else {
+		tracker.count = 1
+	}
+	tracker.at, tracker.x, tracker.y = now, x, y
+	return tracker.count
+}
+
+func absFloat(value float32) float32 {
+	if value < 0 {
+		return -value
+	}
+	return value
 }
 
 // Run mounts the application into the document and returns when the page
@@ -336,8 +371,12 @@ func (runtime *runtime) resize() {
 
 // requestFrame schedules one render on the browser's display pipeline. The
 // runtime is event-driven: frames happen only when something changed.
+//
+// A delayed frame already waiting for its deadline is kept: an immediate frame
+// does not move that deadline, and dropping its timer here would lose it
+// whenever the frame it lands in does not repaint (without a paint, nothing
+// asks for the delay again).
 func (runtime *runtime) requestFrame() {
-	runtime.cancelFrameTimer()
 	if runtime.hidden {
 		// A hidden page never gets a display frame. Remember that one was
 		// wanted so becoming visible paints it, without waking the browser's
@@ -381,6 +420,17 @@ func (runtime *runtime) scheduleFrame(delay time.Duration) {
 	runtime.timerFunc = js.FuncOf(func(js.Value, []js.Value) any {
 		runtime.frameTimer = 0
 		runtime.timerFunc.Release()
+		// A frame that comes due runs the application's wake hook first, as a
+		// native window's timer does: work scheduled for a deadline is not
+		// done by a paint alone.
+		if runtime.config.OnWake != nil {
+			runtime.config.OnWake()
+		}
+		if runtime.hidden {
+			runtime.missed = true
+			runtime.nextPaint = true
+			return nil
+		}
 		runtime.painter.repaint()
 		runtime.requestFrame()
 		return nil
@@ -570,7 +620,11 @@ func (runtime *runtime) bindEvents() {
 		event := args[0]
 		pointerID := event.Get("pointerId").Int()
 		event.Get("target").Call("setPointerCapture", pointerID)
-		if runtime.painter.pointerEvent(pointerEvent(gfx.PointerDown, event)) {
+		pointer := pointerEvent(gfx.PointerDown, event)
+		if pointer.Device == gfx.PointerMouse {
+			pointer.ClickCount = runtime.clicks.press(time.Now(), pointer.X, pointer.Y)
+		}
+		if runtime.painter.pointerEvent(pointer) {
 			runtime.requestFrame()
 		}
 		runtime.focusRoot.Call("focus", map[string]any{"preventScroll": true})
@@ -578,7 +632,11 @@ func (runtime *runtime) bindEvents() {
 	}))
 	events.Call("addEventListener", "pointerup", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		event := args[0]
-		if runtime.painter.pointerEvent(pointerEvent(gfx.PointerUp, event)) {
+		pointer := pointerEvent(gfx.PointerUp, event)
+		if pointer.Device == gfx.PointerMouse {
+			pointer.ClickCount = runtime.clicks.count
+		}
+		if runtime.painter.pointerEvent(pointer) {
 			runtime.requestFrame()
 		}
 		pointerID := event.Get("pointerId").Int()
