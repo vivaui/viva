@@ -337,7 +337,7 @@ func (m *model) page() {
   model: `m.drop.Over()` paints the highlight while files are over it, and `m.drop.Dropped()` returns the files
   (and their paths, empty in a browser) once. `desktop.OpenFiles(options, done)` is the system's picker, answering
   with files that read the same way; `ui.FilePath(file)` is a file's path where there is one. For a whole upload
-  area with a file list, use `ui/upload`, `ui/anchor`, `ui/comment`, `ui/imagepreview`, `ui/mentions`, `ui/tour`, `ui/overflowlist`, `ui/overflowtext`, `ui/statistic`, `ui/inputtag`, `ui/autocomplete`, `ui/indicator`.
+  area with a file list, use `ui/upload`, `ui/anchor`, `ui/comment`, `ui/imagepreview`, `ui/mentions`, `ui/tour`, `ui/overflowlist`, `ui/statistic`, `ui/inputtag`, `ui/autocomplete`, `ui/indicator`.
 - For a divider between two panes, use `ui.Splitter` (see "Keys, drag and the mouse"), not a `DragState`.
 
 ## Mistakes that compile (and how each is reported)
@@ -482,6 +482,9 @@ func (m *model) page() {
   italic face stays upright. `Strike()` draws a one-pixel line in the text's color through the middle of every line
   it breaks into, from its first glyph to its last, as Markdown does for ~~struck~~ text: it changes no width, so a
   struck Text keeps the layout it had upright.
+- A clipped row label can reveal in place on hover, without a popup or a new hit: keep an `overflowtext.Reveal` per label in the model and call
+  `m.reveals[i].Label(name, overflowtext.Spec{Owner: tree.RowID(i), Background: rowColor, Height: tree.HeightOf(tree.Node(i), ui.PageTheme()), Fade: 12, Limit: 40})`
+  inside a clipped pane. The row keeps its layout, hits and focus; `.Ellipsis().EllipsisTooltip(true)` stays for text that ellipsizes in its own box.
 
 ### Buttons and controls
 
