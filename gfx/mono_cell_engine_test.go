@@ -5,16 +5,16 @@ import "testing"
 // The cell is Ghostty's (src/font/Metrics.zig): the line box rounded to a whole pixel, and
 // the font's baseline, half the line gap above it, centered in that cell. The first row is
 // JetBrains Maple Mono at 15px, whose 19.8px line box rounds to 20 rows with its baseline
-// 16 down; the last two round down, where the row taken away is split above and below it.
+// 15 down; the last two round down, where the row taken away is split above and below it.
 func TestMonoCellMetricsFollowTheFontsLineBox(t *testing.T) {
 	for _, test := range []struct {
 		metrics  MonoCellMetrics
 		height   float32
 		baseline float32
 	}{
-		{MonoCellMetrics{Ascent: 15.3, Descent: 4.5}, 20, 16},
+		{MonoCellMetrics{Ascent: 15.3, Descent: 4.5}, 20, 15},
 		{MonoCellMetrics{Ascent: 13, Descent: 3}, 16, 13},
-		{MonoCellMetrics{Ascent: 11.6, Descent: 3.4, LineGap: 0.2}, 15, 11},
+		{MonoCellMetrics{Ascent: 11.6, Descent: 3.4, LineGap: 0.2}, 15, 12},
 		{MonoCellMetrics{Ascent: 13, Descent: 3, LineGap: 0.4}, 16, 13},
 	} {
 		if got := test.metrics.CellHeight(); got != test.height {

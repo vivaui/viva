@@ -167,9 +167,10 @@ func (metrics MonoCellMetrics) CellHeight() float32 {
 // difference split evenly above and below the line box.
 func (metrics MonoCellMetrics) CellBaseline() float32 {
 	line, cell := float64(metrics.Line()), float64(metrics.CellHeight())
-	// Ghostty counts the baseline from the bottom of the cell, half the line gap above
-	// the descent, less half the difference the rounding made.
-	fromBottom := math.Round(float64(metrics.LineGap)/2 + float64(metrics.Descent) - (cell-line)/2)
+	// Count the baseline from the bottom of the cell: half the line gap below the
+	// descent, then half the space the rounded cell has beyond the line box (or half
+	// what it lacks, when the cell rounded down).
+	fromBottom := math.Round(float64(metrics.LineGap)/2 + float64(metrics.Descent) + (cell-line)/2)
 	return float32(cell - fromBottom)
 }
 
