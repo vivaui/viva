@@ -1308,9 +1308,11 @@ int viva_system_scheme_route(const char *scheme, char **handler, int *this_app, 
             viva_set_error(error_message, @"URL scheme is empty");
             return -1;
         }
-        CFStringRef current = LSCopyDefaultHandlerForURLScheme((__bridge CFStringRef)value);
+        NSURL *probe = [NSURL URLWithString:[value stringByAppendingString:@":"]];
+        NSURL *application = probe == nil ? nil : [NSWorkspace.sharedWorkspace URLForApplicationToOpenURL:probe];
+        NSString *name = application == nil ? nil : [NSBundle bundleWithURL:application].bundleIdentifier;
         NSString *own = NSBundle.mainBundle.bundleIdentifier;
-        if (current == NULL) {
+        if (name.length == 0) {
             if (handler != NULL) {
                 *handler = viva_copy_utf8(@"");
             }
@@ -1319,14 +1321,12 @@ int viva_system_scheme_route(const char *scheme, char **handler, int *this_app, 
             }
             return 0;
         }
-        NSString *name = (__bridge NSString *)current;
         if (handler != NULL) {
             *handler = viva_copy_utf8(name);
         }
         if (this_app != NULL) {
-            *this_app = (own != nil && [own isEqualToString:name]) ? 1 : 0;
+            *this_app = (own != nil && [own caseInsensitiveCompare:name] == NSOrderedSame) ? 1 : 0;
         }
-        CFRelease(current);
         return 0;
     }
 }

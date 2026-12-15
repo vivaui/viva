@@ -132,3 +132,17 @@ func TestSchemeHandlerAvailable(t *testing.T) {
 		t.Fatalf("unregistered scheme: available = %t, err = %v", available, err)
 	}
 }
+
+func TestDefaultSchemeHandler(t *testing.T) {
+	handler, thisApp, err := DefaultSchemeHandler("https")
+	if err != nil || handler == "" || thisApp {
+		t.Fatalf("https: handler = %q, thisApp = %t, err = %v", handler, thisApp, err)
+	}
+	handler, thisApp, err = DefaultSchemeHandler("viva-test-unregistered")
+	if err != nil || handler != "" || thisApp {
+		t.Fatalf("unregistered scheme: handler = %q, thisApp = %t, err = %v", handler, thisApp, err)
+	}
+	if _, _, err := DefaultSchemeHandler(""); err == nil {
+		t.Fatal("empty scheme was accepted")
+	}
+}
