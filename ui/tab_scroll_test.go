@@ -103,3 +103,87 @@ func checkTabWalk(t *testing.T, lazy bool, declare func([]lazyItem)) {
 		t.Fatalf("the view went back to the focus after the user scrolled away: offset %v", area.ScrollState().Offset)
 	}
 }
+
+// A control whose focused part the area scrolled past what a paint may still
+// reach keeps the focus: a Choice's option, a tab, a page of a pagination and
+// the menu half of a split button are named apart from their element, so the
+// element must not be culled for being away, or the focus is dropped and Tab
+// starts over from the first control of the page. Tab then goes on from it to
+// the control after it, as it does from a button scrolled away.
+func TestAControlScrolledFarOutOfViewKeepsTheFocusOnItsPart(t *testing.T) {
+	var names gfx.Tree
+	parts := names.Feature("tab-scroll-parts")
+	ids := func() (gfx.ID, gfx.ID) { return parts.At(0), parts.At(1) }
+	cases := []struct {
+		name, part string
+		declare    func(value *int)
+	}{
+		{"choice", "Option 1", func(value *int) {
+			ui.Choice(value, []int{0, 1, 2}, func(v int) string { return "Option " + strconv.Itoa(v) }).Height(30)
+		}},
+		{"tabs", "Option 1", func(value *int) {
+			ui.Tabs(value, []int{0, 1, 2}, func(v int) string { return "Option " + strconv.Itoa(v) }).Height(30)
+		}},
+		{"pagination", "Option 1", func(*int) {
+			first, second := ids()
+			ui.Pagination([]ui.PaginationItem{
+				{ID: first, Label: "Option 0", Kind: ui.PaginationPage},
+				{ID: second, Label: "Option 1", Kind: ui.PaginationPage},
+			}).Height(30)
+		}},
+		{"split button", "Option 1", func(*int) {
+			first, second := ids()
+			ui.SplitButton(ui.SplitButtonSpec{PrimaryID: first, MenuID: second, Label: "Run", MenuLabel: "Option 1"}).Height(30)
+		}},
+		{"button", "Option 1", func(*int) { ui.Button("Option 1").Height(30) }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			value := 1
+			var area ui.Box
+			view := func() {
+				ui.Column().Fill().Children(func() {
+					ui.Button("Before").Height(30)
+					area = ui.Scroll().Size(300, 300).Children(func() {
+						c.declare(&value)
+						for i := range 40 {
+							ui.KeyInt(i)
+							ui.Button("Item " + strconv.Itoa(i)).Height(30)
+						}
+					})
+				})
+			}
+			d := openPage(t, view)
+			start := d.hit(c.part)
+			if err := d.driver.Click(start.Bounds.X+start.Bounds.Width-4, start.Bounds.Y+5); err != nil {
+				t.Fatal(err)
+			}
+			focused := func() (gfx.Hit, bool) {
+				snapshot := d.driver.Snapshot()
+				for _, hit := range snapshot.Hits {
+					if hit.ID == snapshot.Focused && !snapshot.Focused.IsZero() {
+						return hit, true
+					}
+				}
+				return gfx.Hit{}, false
+			}
+			if hit, _ := focused(); hit.ID != start.ID {
+				t.Fatalf("the click focused %q", hit.Label)
+			}
+			// Past the 32 pixels a paint may reach above the view, with the
+			// button right after the control still within them.
+			area.ScrollState().ScrollTo(80)
+			d.repaint()
+			hit, ok := focused()
+			if !ok || hit.ID != start.ID || !hit.Offscreen {
+				t.Fatalf("scrolling the control away left the focus on %q (offscreen %v, focused %v)", hit.Label, hit.Offscreen, ok)
+			}
+			if err := d.driver.Key(gfx.KeyTab, 0); err != nil {
+				t.Fatal(err)
+			}
+			if hit, _ := focused(); hit.Label != "Item 0" || hit.Offscreen || hit.Bounds.Height < 29 {
+				t.Fatalf("Tab from the scrolled-away control focused %q (offscreen %v), want Item 0 in view", hit.Label, hit.Offscreen)
+			}
+		})
+	}
+}
