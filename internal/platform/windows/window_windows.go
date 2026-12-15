@@ -485,8 +485,14 @@ func (application *windowsApplication) OpenWindow(config platform.Config) (platf
 		invalidateRect.Call(state.window, 0, 0)
 	} else if config.Maximized {
 		showWindow.Call(state.window, swShowMaximized)
+		setForegroundWindow.Call(state.window)
 	} else {
 		showWindow.Call(state.window, 1)
+		// ShowWindow activates a new window only while the calling process may
+		// take the foreground; saying so explicitly covers a launch that handed
+		// that permission to this process (AllowSetForegroundWindow). Windows
+		// still refuses it when another window did not share the right.
+		setForegroundWindow.Call(state.window)
 	}
 	updateWindow.Call(state.window)
 	if config.Web != nil {
