@@ -1344,9 +1344,9 @@ func (l *mdLayout) table(b *markdown.Block, x, width, y float32, t mdFont) float
 	if total <= width {
 		widths = natural
 		if l.style.FillTables && total < width {
-			share := (width - total) / float32(columns)
+			spare := width - total
 			for c := 0; c < columns; c++ {
-				widths[c] += share
+				widths[c] += spare * natural[c] / total
 			}
 		}
 	} else {

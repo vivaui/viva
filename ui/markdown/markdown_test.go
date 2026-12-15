@@ -122,6 +122,38 @@ func TestMarkdownViewPaintsTextAndControl(t *testing.T) {
 	}
 }
 
+func TestFillTablesStyleChangeRelayoutsMarkdownView(t *testing.T) {
+	m := new(model)
+	m.wire()
+	m.view.Source = "| ID | Description |\n|--:|--:|\n| 7 | A short service description |\n"
+	m.view.Style = markdown.Style{Size: 13, LineHeight: 20}
+	theme := gfx.LightTheme()
+	m.control = ui.NewPage(ui.PageConfig{View: m.viewPage, Theme: &theme})
+	m.canvas = new(gfx.Canvas)
+
+	tableHeaderWidth := func() float32 {
+		var width float32
+		for _, rectangle := range m.canvas.Rectangles() {
+			if rectangle.Radius == 4 && rectangle.Color == theme.Muted {
+				width = max(width, rectangle.Bounds.Width)
+			}
+		}
+		return width
+	}
+
+	drawPage(m.control, m.canvas, m.viewPage)
+	naturalWidth := tableHeaderWidth()
+	if naturalWidth <= 0 || naturalWidth >= 480 {
+		t.Fatalf("natural table width = %v, want a value between zero and the 480 pixel view", naturalWidth)
+	}
+
+	m.view.Style.FillTables = true
+	drawPage(m.control, m.canvas, m.viewPage)
+	if filledWidth := tableHeaderWidth(); filledWidth < 479.5 || filledWidth > 480.5 {
+		t.Fatalf("table width after changing FillTables = %v, want 480", filledWidth)
+	}
+}
+
 // Pointer, keys, the wheel and the text service reach the callbacks, and a link
 // target is still routed to the control that owns the link.
 func TestMarkdownViewRoutesInput(t *testing.T) {

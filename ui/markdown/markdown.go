@@ -87,9 +87,9 @@ type State struct {
 	// Source is the Markdown text painted next. It is parsed when it changes.
 	Source string
 	// Style sizes the text. It is applied on the next layout; a change to Size,
-	// LineHeight, MonoFace or CodeInset re-lays the document out. A change to
-	// Highlight or Image cannot be observed by comparison, so call Relayout
-	// after replacing either function when the source and width stay the same.
+	// LineHeight, FillTables, MonoFace or CodeInset re-lays the document out. A
+	// change to Highlight or Image cannot be observed by comparison, so call
+	// Relayout after replacing either function when the source and width stay the same.
 	Style Style
 	// Look colors the text. The zero value derives the look from the page's
 	// theme with components.MarkdownLookFor.
@@ -134,6 +134,7 @@ type State struct {
 type layoutKey struct {
 	width               float32
 	size, line, inset   float32
+	fillTables          bool
 	face                gfx.MonoFace
 	highlight, imageSet bool
 }
@@ -270,7 +271,7 @@ func (m *State) ensureLayout(canvas *gfx.Canvas, width float32) {
 	}
 	key := layoutKey{
 		width: width, size: m.Style.Size, line: m.Style.LineHeight,
-		inset: m.Style.CodeInset, face: m.Style.MonoFace,
+		inset: m.Style.CodeInset, fillTables: m.Style.FillTables, face: m.Style.MonoFace,
 		highlight: m.Style.Highlight != nil, imageSet: m.Style.Image != nil,
 	}
 	if m.dirty || !m.laidOut || key != m.layout {
