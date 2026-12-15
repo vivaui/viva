@@ -25,6 +25,9 @@ type Source struct {
 	Data []byte
 }
 
+// Rect is a rectangle of pixels.
+type Rect struct{ X, Y, Width, Height int }
+
 // Picture is a frame where the engine left it: a GPU texture shared by the
 // platform. The renderer opens it; the engine keeps it alive until the ring
 // slot it is in is used again or the engine closes.
@@ -37,6 +40,13 @@ type Picture struct {
 	// per row; Handle is zero for these pictures.
 	Pix    []byte
 	Stride int
+}
+
+// StreamPicture is a picture drawn into a persistent surface texture by a
+// streaming decoder, with the part of the surface the picture updated.
+type StreamPicture struct {
+	Picture
+	Updated Rect
 }
 
 // State is where an engine is in loading and playing its video.

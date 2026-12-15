@@ -63,18 +63,25 @@ func rendererAdapterLUID() (low uint32, high int32, ok bool) {
 // the next frame instead of waiting for its frame-count sweep.
 const retiredRingSize = 512
 
+// sharedTextureOwner is an engine or stream decoder whose shared texture the
+// renderer could not open. It is told so the failure surfaces through its
+// normal error path.
+type sharedTextureOwner interface {
+	sharedTextureFailed(err error)
+}
+
 var sharedRegistry = struct {
 	sync.RWMutex
-	live       map[uint64]*mediaEngine
+	live       map[uint64]sharedTextureOwner
 	retired    map[uint64]struct{}
 	retiredLog [retiredRingSize]uint64
 	retiredPos int
 }{
-	live:    make(map[uint64]*mediaEngine),
+	live:    make(map[uint64]sharedTextureOwner),
 	retired: make(map[uint64]struct{}),
 }
 
-func registerSharedTexture(id uint64, e *mediaEngine) {
+func registerSharedTexture(id uint64, e sharedTextureOwner) {
 	if id == 0 {
 		return
 	}
@@ -121,18 +128,9 @@ func ReportSharedTextureError(id uint64, err error) {
 	sharedRegistry.RLock()
 	e := sharedRegistry.live[id]
 	sharedRegistry.RUnlock()
-	if e == nil {
-		return
+	if e != nil {
+		e.sharedTextureFailed(err)
 	}
-	e.mu.Lock()
-	if e.closed || e.state == Failed {
-		e.mu.Unlock()
-		return
-	}
-	e.state = Failed
-	e.failure = fmt.Errorf("video: renderer could not open shared texture: %w", err)
-	e.mu.Unlock()
-	e.wakeWindow()
 }
 
 // systemDLL loads name from the Windows system directory by absolute path, so

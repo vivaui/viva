@@ -77,6 +77,26 @@ state changes, so a paused preview has no polling timer. `OpenData` uses a
 temporary file, removed by `Close`, as on macOS. A process crash can leave this
 temporary file behind.
 
+## Streaming H.264 into a shared surface
+
+`video.NewH264Decoder(width, height)` decodes an H.264 Annex B stream whose
+access units the application receives already framed, such as a remote-desktop
+graphics stream. It keeps one surface-sized shared texture and draws each
+decoded picture into the surface rectangle named by `Decode(accessUnit, dest)`,
+without a copy through memory. `Frame.Texture` is the `gfx.NativeTexture` for
+`Canvas.DrawTexture` and `Frame.Updated` is the rectangle of the surface the
+picture drew into. A picture that reaches `dest`'s far edge is surface-aligned
+and drawn at `(0, 0)`; a smaller picture sits at `dest`'s top-left corner,
+clipped to `dest` and the surface. The rest of the surface is kept between
+pictures.
+
+The texture rotates between two shared slots: its ID and handle change when it
+does, and its Version increases whenever a picture is drawn. `ReadPixels(dst,
+rect)` copies a rectangle of the current surface back as tightly packed BGRA
+rows for occasional compositing or capture; it synchronizes with the GPU and is
+not meant for every frame. Windows uses Media Foundation and Direct3D 11;
+elsewhere `NewH264Decoder` returns `ErrUnsupported`.
+
 ## GIF and APNG
 
 `NewGIFDecoder(data)` and `NewAPNGDecoder(data)` decode animated images in Go,

@@ -50,6 +50,10 @@ var (
 		allocString   *syscall.LazyProc
 		freeString    *syscall.LazyProc
 		memoryStream  *syscall.LazyProc
+		mediaType     *syscall.LazyProc
+		sample        *syscall.LazyProc
+		memoryBuffer  *syscall.LazyProc
+		mftEnumEx     *syscall.LazyProc
 	}
 
 	// notifyMethods is the vtable of the engine's IMFMediaEngineNotify
@@ -217,9 +221,14 @@ func loadMediaFoundation() error {
 		mfAPI.allocString = oleauto.NewProc("SysAllocString")
 		mfAPI.freeString = oleauto.NewProc("SysFreeString")
 		mfAPI.memoryStream = shlwapi.NewProc("SHCreateMemStream")
+		mfAPI.mediaType = mfplat.NewProc("MFCreateMediaType")
+		mfAPI.sample = mfplat.NewProc("MFCreateSample")
+		mfAPI.memoryBuffer = mfplat.NewProc("MFCreateMemoryBuffer")
+		mfAPI.mftEnumEx = mfplat.NewProc("MFTEnumEx")
 		for _, proc := range [...]*syscall.LazyProc{
 			mfAPI.startup, mfAPI.deviceManager, mfAPI.attributes, mfAPI.streamOver,
 			mfAPI.createCOM, mfAPI.allocString, mfAPI.memoryStream,
+			mfAPI.mediaType, mfAPI.sample, mfAPI.memoryBuffer, mfAPI.mftEnumEx,
 		} {
 			if err := proc.Find(); err != nil {
 				// Windows Server without its Media Foundation feature, or an
@@ -517,6 +526,20 @@ func (e *mediaEngine) wakeWindow() {
 	}
 }
 
+// sharedTextureFailed records that the renderer could not open one of the
+// engine's shared textures, so State reports Failed instead of painting black.
+func (e *mediaEngine) sharedTextureFailed(err error) {
+	e.mu.Lock()
+	if e.closed || e.state == Failed {
+		e.mu.Unlock()
+		return
+	}
+	e.state = Failed
+	e.failure = fmt.Errorf("video: renderer could not open shared texture: %w", err)
+	e.mu.Unlock()
+	e.wakeWindow()
+}
+
 func (e *mediaEngine) SetWake(wake func()) {
 	e.mu.Lock()
 	e.wake = wake
@@ -649,8 +672,16 @@ func (e *mediaEngine) transfer(i, w, h int) bool {
 // makeSlot gives slot a w×h BGRA texture that the engine converts into and
 // the renderer opens by an NT handle, ordered by a keyed mutex.
 func (e *mediaEngine) makeSlot(slot *frameSlot, w, h int) bool {
+	return makeSharedSlot(e.device, e, slot, w, h)
+}
+
+func (e *mediaEngine) freeSlot(slot *frameSlot) { freeSharedSlot(slot) }
+
+// makeSharedSlot creates a w×h BGRA texture shared by an NT handle and ordered
+// by a keyed mutex, registering it under a new texture ID with owner.
+func makeSharedSlot(device uintptr, owner sharedTextureOwner, slot *frameSlot, w, h int) bool {
 	const (
-		formatBGRA     = 87
+		formatBGRA     = 87 // DXGI_FORMAT_B8G8R8A8_UNORM
 		usageDefault   = 0
 		bindShader     = 0x8
 		bindRender     = 0x20
@@ -663,29 +694,31 @@ func (e *mediaEngine) makeSlot(slot *frameSlot, w, h int) bool {
 		Format: formatBGRA, SampleCount: 1, Usage: usageDefault,
 		BindFlags: bindShader | bindRender, MiscFlags: sharedKeyed | sharedNTHandle,
 	}
-	if hresultFailed(invoke(e.device, deviceCreateTexture, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&slot.tex)))) {
+	if hresultFailed(invoke(device, deviceCreateTexture, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&slot.tex)))) {
 		slot.tex = 0
 		return false
 	}
 	var resource uintptr
 	if hresultFailed(invoke(slot.tex, comQueryInterface, uintptr(unsafe.Pointer(&iidKeyedMutex)), uintptr(unsafe.Pointer(&slot.mutex)))) ||
 		hresultFailed(invoke(slot.tex, comQueryInterface, uintptr(unsafe.Pointer(&iidResource1)), uintptr(unsafe.Pointer(&resource)))) {
-		e.freeSlot(slot)
+		freeSharedSlot(slot)
 		return false
 	}
 	hr := invoke(resource, resourceSharedHandle, 0, readWrite, 0, uintptr(unsafe.Pointer(&slot.handle)))
 	releaseCom(&resource)
 	if hresultFailed(hr) {
-		e.freeSlot(slot)
+		freeSharedSlot(slot)
 		return false
 	}
 	slot.width, slot.height = w, h
 	slot.id = sharedIDs.Add(1)
-	registerSharedTexture(slot.id, e)
+	registerSharedTexture(slot.id, owner)
 	return true
 }
 
-func (e *mediaEngine) freeSlot(slot *frameSlot) {
+// freeSharedSlot unregisters slot's texture and releases its COM objects and
+// NT handle.
+func freeSharedSlot(slot *frameSlot) {
 	if slot.id != 0 {
 		retireSharedTexture(slot.id)
 		slot.id = 0
@@ -696,6 +729,7 @@ func (e *mediaEngine) freeSlot(slot *frameSlot) {
 		syscall.CloseHandle(syscall.Handle(slot.handle))
 		slot.handle = 0
 	}
+	slot.width, slot.height = 0, 0
 }
 
 func (e *mediaEngine) Interval() time.Duration { return time.Second / 60 }
