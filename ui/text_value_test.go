@@ -36,6 +36,51 @@ func TestTextFieldBindsAString(t *testing.T) {
 	}
 }
 
+// A field that ignores preedit until composition ends still hears about the
+// commit when the committed text matches the last preedit: Changed must report
+// the committed text on the first paint after the input method ends composition.
+func TestTextFieldChangedReportsCompositionCommitOfSameText(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		commit func(*pageDriver) error
+	}{
+		{"unmark", func(d *pageDriver) error { return d.driver.Compose("") }},
+		{"insert", func(d *pageDriver) error { return d.driver.Type("HOME") }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var field ui.Field
+			var changes []string
+			d := openPage(t, func() {
+				ui.Column().Pad(16).Children(func() {
+					if ui.TextField(&field, "Name", "").Width(240).Changed() {
+						changes = append(changes, field.Text())
+					}
+				})
+			})
+			field.SetText("唤醒电脑")
+			d.repaint()
+			d.click("Name")
+			field.Select(4, 4)
+			if err := d.driver.Compose("HOME"); err != nil {
+				t.Fatal(err)
+			}
+			if len(changes) != 1 || changes[0] != "唤醒电脑HOME" {
+				t.Fatalf("preedit changes = %q, want the visible preedit reported", changes)
+			}
+			if err := test.commit(d); err != nil {
+				t.Fatal(err)
+			}
+			if len(changes) != 2 || changes[1] != "唤醒电脑HOME" {
+				t.Fatalf("commit changes = %q, want the unchanged preedit reported as committed", changes)
+			}
+			d.repaint()
+			if len(changes) != 2 {
+				t.Fatalf("a repaint reported the commit again: %q", changes)
+			}
+		})
+	}
+}
+
 // A field bound to a string keeps its editor while a Memo copies it.
 func TestTextFieldStringInAMemoKeepsItsEditor(t *testing.T) {
 	name, version := "", uint64(1)

@@ -16,5 +16,6 @@ func (field *Field) Wipe() {
 		field.editor.Wipe()
 	}
 	field.seen = ""
+	field.seenCommitted = ""
 	field.scroll = InputScroll{}
 }

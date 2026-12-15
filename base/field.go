@@ -80,10 +80,13 @@ type Field struct {
 	// must do itself: it paints its own line (HideEditorText), so the platform editor
 	// that would have scrolled it draws nothing.
 	scroll InputScroll
-	// seen is the text as the field was last declared, and changed whether that
-	// declaration found it edited since the one before (Box.Changed).
-	seen    string
-	changed bool
+	// seen and seenCommitted are the visible and committed text as the field was
+	// last declared, and changed whether that declaration found it edited since
+	// the one before (Box.Changed). Both are kept because committing a
+	// composition can leave the visible text unchanged while committing preedit.
+	seen          string
+	seenCommitted string
+	changed       bool
 	// spans is the scratch the secondary selections' byte offsets are copied
 	// into each paint.
 	spans []text.Span
@@ -152,6 +155,7 @@ func (field *Field) Bind(editor *text.Editor) {
 	}
 	field.editor = editor
 	field.seen = editor.String()
+	field.seenCommitted = editor.CommittedString()
 }
 
 // Text returns an immutable snapshot of what is in the field. Call it on the
@@ -166,6 +170,7 @@ func (field *Field) SetText(Value string) {
 	editor.SetSelection(text.Range{Start: 0, End: editor.RuneCount()})
 	editor.Insert(Value)
 	field.seen = editor.String() // the program's own change is not an edit
+	field.seenCommitted = editor.CommittedString()
 }
 
 // Select selects the runes [start, end) of the field, placing the caret at end,
@@ -389,8 +394,10 @@ func (field *Field) Snapshot(f *Frame, ID gfx.ID, Label, placeholder string) Inp
 	editor := field.ensure()
 	field.ID = ID
 	value := editor.String()
-	field.changed = value != field.seen
+	committed := editor.CommittedString()
+	field.changed = value != field.seen || committed != field.seenCommitted
 	field.seen = value
+	field.seenCommitted = committed
 	focused := f.Surface != nil && f.Surface.Focused() == ID
 	if !focused || f.Surface.Clicked(ID) && f.Surface.Pressed() == ID {
 		// Discard the blink phase, not the field state. The next time this

@@ -120,6 +120,7 @@ func (field *Field) follow(value string) {
 		return
 	}
 	field.seen = editor.String() // the program's own change is not an edit
+	field.seenCommitted = editor.CommittedString()
 }
 
 // dropBoundText forgets the editor when its retained identity expires:
