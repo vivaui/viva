@@ -40,6 +40,15 @@ const (
 	ioDeadline = 3 * time.Second
 )
 
+// Launch is one request that a later process hands to the running copy.
+type Launch struct {
+	Args []string
+	// Elevated reports whether the requesting process runs with an elevated
+	// administrator token. It is false on platforms that do not report process
+	// elevation and when the requesting process cannot be identified.
+	Elevated bool
+}
+
 // Instance is the first process's claim on the application.
 type Instance struct {
 	listener net.Listener
@@ -51,11 +60,11 @@ type Instance struct {
 
 // Claim becomes the running instance of id, or hands args to the one that is
 // and reports primary false. When primary, handler is called on its own
-// goroutine with the arguments of every later launch. The id names the
-// application; two applications with different ids never meet.
+// goroutine with every later launch. The id names the application; two
+// applications with different ids never meet.
 // On Windows, allowForeground permits sharing foreground activation rights
 // with the receiving process for this launch.
-func Claim(id string, args []string, allowForeground bool, handler func(args []string)) (instance *Instance, primary bool, err error) {
+func Claim(id string, args []string, allowForeground bool, handler func(Launch)) (instance *Instance, primary bool, err error) {
 	if id == "" {
 		return nil, false, errors.New("instance: an application id is required")
 	}
@@ -124,7 +133,7 @@ func claimName(id string) string {
 	return "i-" + hex.EncodeToString(sum[:6])
 }
 
-func (instance *Instance) serve(handler func([]string)) {
+func (instance *Instance) serve(handler func(Launch)) {
 	defer close(instance.done)
 	for {
 		conn, err := instance.listener.Accept()
@@ -133,7 +142,7 @@ func (instance *Instance) serve(handler func([]string)) {
 		}
 		args, err := readArgs(conn)
 		if err == nil {
-			handler(args)
+			handler(Launch{Args: args, Elevated: peerElevated(conn)})
 			conn.Write([]byte{1})
 		}
 		conn.Close()

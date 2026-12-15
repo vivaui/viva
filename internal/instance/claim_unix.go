@@ -171,6 +171,10 @@ func listen(address string) (net.Listener, func(), staleClaim, error) {
 	return listener, release, staleClaim{}, nil
 }
 
+// peerElevated reports false: these platforms have no elevated-token concept
+// that distinguishes two processes of the same user.
+func peerElevated(net.Conn) bool { return false }
+
 // send hands args to the copy listening on the socket. A socket that nobody
 // listens on — or a listener that closes its unaccepted queue mid-handshake —
 // means the primary is gone, so the caller may reclaim the address after errNobody.

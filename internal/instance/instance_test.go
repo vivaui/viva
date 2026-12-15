@@ -5,6 +5,7 @@ package instance
 import (
 	"errors"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -12,21 +13,24 @@ import (
 
 func TestSecondLaunchHandsItsArgumentsToTheFirst(t *testing.T) {
 	isolate(t)
-	got := make(chan []string, 4)
-	first, primary, err := Claim("dev.test.one", []string{"first"}, false, func(args []string) { got <- args })
+	got := make(chan Launch, 4)
+	first, primary, err := Claim("dev.test.one", []string{"first"}, false, func(launch Launch) { got <- launch })
 	if err != nil || !primary {
 		t.Fatalf("first claim: primary %v, err %v", primary, err)
 	}
 	defer first.Close()
 	want := []string{"ssh://user@host:2222/", "", "ünï cödé", "with space"}
-	second, primary, err := Claim("dev.test.one", want, false, func([]string) { t.Error("the second process must not serve") })
+	second, primary, err := Claim("dev.test.one", want, false, func(Launch) { t.Error("the second process must not serve") })
 	if err != nil || primary || second != nil {
 		t.Fatalf("second claim: primary %v, err %v", primary, err)
 	}
 	select {
-	case args := <-got:
-		if !reflect.DeepEqual(args, want) {
-			t.Fatalf("handler got %q, want %q", args, want)
+	case launch := <-got:
+		if !reflect.DeepEqual(launch.Args, want) {
+			t.Fatalf("handler got %q, want %q", launch.Args, want)
+		}
+		if runtime.GOOS != "windows" && launch.Elevated {
+			t.Fatal("a platform without elevation reported an elevated requester")
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("the arguments never arrived")
@@ -35,15 +39,15 @@ func TestSecondLaunchHandsItsArgumentsToTheFirst(t *testing.T) {
 
 func TestDifferentIDsDoNotMeetAndEmptyArgumentsWork(t *testing.T) {
 	isolate(t)
-	a, primaryA, _ := Claim("dev.test.a", nil, false, func([]string) {})
-	b, primaryB, _ := Claim("dev.test.b", nil, false, func([]string) {})
+	a, primaryA, _ := Claim("dev.test.a", nil, false, func(Launch) {})
+	b, primaryB, _ := Claim("dev.test.b", nil, false, func(Launch) {})
 	if !primaryA || !primaryB {
 		t.Fatal("two applications should both be primary")
 	}
 	a.Close()
 	b.Close()
 	got := make(chan []string, 1)
-	c, primary, _ := Claim("dev.test.a", nil, false, func(args []string) { got <- args })
+	c, primary, _ := Claim("dev.test.a", nil, false, func(launch Launch) { got <- launch.Args })
 	if !primary {
 		t.Fatal("a closed instance left its claim behind")
 	}
@@ -56,7 +60,7 @@ func TestDifferentIDsDoNotMeetAndEmptyArgumentsWork(t *testing.T) {
 
 func TestAClosedClaimIsReclaimed(t *testing.T) {
 	isolate(t)
-	first, primary, _ := Claim("dev.test.stale", nil, false, func([]string) {})
+	first, primary, _ := Claim("dev.test.stale", nil, false, func(Launch) {})
 	if !primary {
 		t.Fatal("not primary")
 	}
@@ -65,7 +69,7 @@ func TestAClosedClaimIsReclaimed(t *testing.T) {
 	// until the next claim replaces it.
 	first.listener.Close()
 	<-first.done
-	second, primary, err := Claim("dev.test.stale", nil, false, func([]string) {})
+	second, primary, err := Claim("dev.test.stale", nil, false, func(Launch) {})
 	if err != nil || !primary {
 		t.Fatalf("after a crash: primary %v, err %v", primary, err)
 	}
@@ -104,7 +108,7 @@ func BenchmarkClaimAndClose(b *testing.B) {
 	isolate(b)
 	b.ReportAllocs()
 	for b.Loop() {
-		claim, primary, err := Claim("dev.test.bench", nil, false, func([]string) {})
+		claim, primary, err := Claim("dev.test.bench", nil, false, func(Launch) {})
 		if err != nil || !primary {
 			b.Fatalf("claim: primary %v, err %v", primary, err)
 		}

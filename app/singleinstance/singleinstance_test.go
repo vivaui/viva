@@ -19,12 +19,12 @@ func TestSingleInstanceHandsLaterLaunchesToTheFirst(t *testing.T) {
 	t.Setenv("TEMP", dir)
 	t.Setenv("TMP", dir)
 	got := make(chan []string, 1)
-	claim, primary, err := SingleInstance("dev.viva.test.launch", nil, func(args []string) { got <- args })
+	claim, primary, err := SingleInstance("dev.viva.test.launch", nil, func(launch Launch) { got <- launch.Args })
 	if err != nil || !primary {
 		t.Fatalf("primary %v err %v", primary, err)
 	}
 	defer claim.Close()
-	other, primary, err := SingleInstance("dev.viva.test.launch", []string{"ssh://h/"}, func([]string) {})
+	other, primary, err := SingleInstance("dev.viva.test.launch", []string{"ssh://h/"}, func(Launch) {})
 	if err != nil || primary || other != nil {
 		t.Fatalf("second: primary %v err %v", primary, err)
 	}

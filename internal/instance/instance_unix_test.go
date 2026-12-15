@@ -82,12 +82,12 @@ func TestALongClaimDirectoryKeepsTheSocketPathShort(t *testing.T) {
 	t.Cleanup(func() { claimDirectory = previous })
 
 	got := make(chan []string, 1)
-	first, primary, err := Claim("dev.test.deep", nil, false, func(args []string) { got <- args })
+	first, primary, err := Claim("dev.test.deep", nil, false, func(launch Launch) { got <- launch.Args })
 	if err != nil || !primary {
 		t.Fatalf("claim with a deep directory: primary %v, err %v", primary, err)
 	}
 	defer first.Close()
-	if second, primary, err := Claim("dev.test.deep", []string{"handoff"}, false, func([]string) {
+	if second, primary, err := Claim("dev.test.deep", []string{"handoff"}, false, func(Launch) {
 		t.Error("the second process must not serve")
 	}); err != nil || primary || second != nil {
 		t.Fatalf("second claim: primary %v, err %v", primary, err)
@@ -106,7 +106,7 @@ func TestCloseDoesNotRemoveNewerClaimSocket(t *testing.T) {
 	isolate(t)
 	const id = "dev.test.close-race"
 
-	first, primary, err := Claim(id, nil, false, func([]string) {})
+	first, primary, err := Claim(id, nil, false, func(Launch) {})
 	if err != nil || !primary {
 		t.Fatalf("first claim: primary=%v err=%v", primary, err)
 	}
@@ -116,7 +116,7 @@ func TestCloseDoesNotRemoveNewerClaimSocket(t *testing.T) {
 	<-first.done
 
 	got := make(chan []string, 1)
-	second, primary, err := Claim(id, nil, false, func(args []string) { got <- args })
+	second, primary, err := Claim(id, nil, false, func(launch Launch) { got <- launch.Args })
 	if err != nil || !primary {
 		t.Fatalf("second claim: primary=%v err=%v", primary, err)
 	}
@@ -124,7 +124,7 @@ func TestCloseDoesNotRemoveNewerClaimSocket(t *testing.T) {
 
 	first.Close()
 
-	third, primary, err := Claim(id, []string{"handoff"}, false, func([]string) {
+	third, primary, err := Claim(id, []string{"handoff"}, false, func(Launch) {
 		t.Error("third process became primary while second is still running")
 	})
 	if third != nil {
@@ -182,9 +182,9 @@ func TestConcurrentStaleClaimProducesSinglePrimary(t *testing.T) {
 				defer done.Done()
 				ready.Done()
 				<-start
-				inst, primary, err := Claim(id, []string{fmt.Sprintf("worker-%d", idx)}, false, func(args []string) {
-					if len(args) == 1 {
-						delivered <- args[0]
+				inst, primary, err := Claim(id, []string{fmt.Sprintf("worker-%d", idx)}, false, func(launch Launch) {
+					if len(launch.Args) == 1 {
+						delivered <- launch.Args[0]
 					}
 				})
 				results[idx] = result{inst: inst, primary: primary, err: err}
@@ -218,7 +218,7 @@ func TestConcurrentStaleClaimProducesSinglePrimary(t *testing.T) {
 		}
 
 		// Verify the winner's socket is still present by handing off one more launch.
-		probe, primary, err := Claim(id, []string{"probe"}, false, func([]string) {})
+		probe, primary, err := Claim(id, []string{"probe"}, false, func(Launch) {})
 		if probe != nil {
 			probe.Close()
 		}
@@ -236,7 +236,7 @@ func TestConcurrentClaimAndCloseKeepsLiveSocket(t *testing.T) {
 	const rounds = 25
 
 	for round := range rounds {
-		first, primary, err := Claim(id, nil, false, func([]string) {})
+		first, primary, err := Claim(id, nil, false, func(Launch) {})
 		if err != nil || !primary {
 			t.Fatalf("round %d: initial claim: primary=%v err=%v", round, primary, err)
 		}
@@ -261,7 +261,7 @@ func TestConcurrentClaimAndCloseKeepsLiveSocket(t *testing.T) {
 			defer wg.Done()
 			ready.Done()
 			<-start
-			second, secondPrimary, secondErr = Claim(id, []string{"from-second"}, false, func([]string) {})
+			second, secondPrimary, secondErr = Claim(id, []string{"from-second"}, false, func(Launch) {})
 		}()
 
 		ready.Wait()
@@ -276,7 +276,7 @@ func TestConcurrentClaimAndCloseKeepsLiveSocket(t *testing.T) {
 		}
 		if secondPrimary {
 			// If second became primary, first.Close() must not have unlinked second's socket.
-			probe, probePrimary, probeErr := Claim(id, []string{"probe"}, false, func([]string) {})
+			probe, probePrimary, probeErr := Claim(id, []string{"probe"}, false, func(Launch) {})
 			if probe != nil {
 				probe.Close()
 			}

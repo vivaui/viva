@@ -53,7 +53,7 @@ func TestForegroundHandoffGrantsOnlyTheConnectedPrimary(t *testing.T) {
 	}
 	pid := strconv.Itoa(os.Getpid())
 	delivered := make(chan struct{}, 2)
-	claim, primary, err := Claim(idPrefix+pid, nil, false, func([]string) { delivered <- struct{}{} })
+	claim, primary, err := Claim(idPrefix+pid, nil, false, func(Launch) { delivered <- struct{}{} })
 	if err != nil || !primary {
 		t.Fatalf("primary claim: primary=%v err=%v", primary, err)
 	}
@@ -71,7 +71,7 @@ func TestForegroundHandoffGrantsOnlyTheConnectedPrimary(t *testing.T) {
 func TestSendRejectsMismatchedPipeServerOwner(t *testing.T) {
 	id := "dev.test.owner.mismatch." + strconv.Itoa(os.Getpid())
 	delivered := make(chan []string, 2)
-	claim, primary, err := Claim(id, nil, false, func(args []string) { delivered <- args })
+	claim, primary, err := Claim(id, nil, false, func(launch Launch) { delivered <- launch.Args })
 	if err != nil || !primary {
 		t.Fatalf("primary claim: primary=%v err=%v", primary, err)
 	}
@@ -94,7 +94,7 @@ func TestSendRejectsMismatchedPipeServerOwner(t *testing.T) {
 	processUserSID = func(uint32) (*windows.SID, error) { return foreignSID, nil }
 
 	for _, allow := range []bool{false, true} {
-		second, secondPrimary, sendErr := Claim(id, []string{"secret"}, allow, func([]string) {
+		second, secondPrimary, sendErr := Claim(id, []string{"secret"}, allow, func(Launch) {
 			t.Error("secondary process must not become primary on owner mismatch")
 		})
 		if second != nil {
@@ -127,7 +127,7 @@ func TestSendRejectsMismatchedPipeServerOwner(t *testing.T) {
 func TestSendRejectsPipeServerLookupFailure(t *testing.T) {
 	id := "dev.test.owner.lookup." + strconv.Itoa(os.Getpid())
 	delivered := make(chan []string, 1)
-	claim, primary, err := Claim(id, nil, false, func(args []string) { delivered <- args })
+	claim, primary, err := Claim(id, nil, false, func(launch Launch) { delivered <- launch.Args })
 	if err != nil || !primary {
 		t.Fatalf("primary claim: primary=%v err=%v", primary, err)
 	}
@@ -182,7 +182,7 @@ func TestSendRejectsPipeServerLookupFailure(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.setup()
-			second, secondPrimary, sendErr := Claim(id, []string{"blocked"}, true, func([]string) {
+			second, secondPrimary, sendErr := Claim(id, []string{"blocked"}, true, func(Launch) {
 				t.Error("secondary process must not become primary on lookup failure")
 			})
 			if second != nil {
@@ -204,10 +204,42 @@ func TestSendRejectsPipeServerLookupFailure(t *testing.T) {
 	}
 }
 
+func TestLaunchReportsWhetherTheRequesterIsElevated(t *testing.T) {
+	id := "dev.test.peer.elevation." + strconv.Itoa(os.Getpid())
+	delivered := make(chan Launch, 2)
+	claim, primary, err := Claim(id, nil, false, func(launch Launch) { delivered <- launch })
+	if err != nil || !primary {
+		t.Fatalf("primary claim: primary=%v err=%v", primary, err)
+	}
+	defer claim.Close()
+
+	selfElevated, err := processElevated(uint32(os.Getpid()))
+	if err != nil {
+		t.Fatalf("current process elevation: %v", err)
+	}
+	if second, secondPrimary, err := Claim(id, []string{"hello"}, false, nil); err != nil || secondPrimary || second != nil {
+		t.Fatalf("secondary claim: primary=%v err=%v", secondPrimary, err)
+	}
+	launch := <-delivered
+	if len(launch.Args) != 1 || launch.Args[0] != "hello" || launch.Elevated != selfElevated {
+		t.Fatalf("launch = %+v, want args [hello] and elevated=%v", launch, selfElevated)
+	}
+
+	original := pipeClientPID
+	pipeClientPID = func(windows.Handle) (uint32, error) { return 0, errors.New("lookup failed") }
+	t.Cleanup(func() { pipeClientPID = original })
+	if second, secondPrimary, err := Claim(id, []string{"unidentified"}, false, nil); err != nil || secondPrimary || second != nil {
+		t.Fatalf("secondary claim with failed lookup: primary=%v err=%v", secondPrimary, err)
+	}
+	if launch := <-delivered; launch.Elevated || len(launch.Args) != 1 || launch.Args[0] != "unidentified" {
+		t.Fatalf("unidentified requester = %+v, want not elevated", launch)
+	}
+}
+
 func TestVerifyPipeServerRunsWhenAllowForegroundIsFalse(t *testing.T) {
 	id := "dev.test.owner.verify." + strconv.Itoa(os.Getpid())
 	delivered := make(chan []string, 1)
-	claim, primary, err := Claim(id, nil, false, func(args []string) { delivered <- args })
+	claim, primary, err := Claim(id, nil, false, func(launch Launch) { delivered <- launch.Args })
 	if err != nil || !primary {
 		t.Fatalf("primary claim: primary=%v err=%v", primary, err)
 	}

@@ -28,6 +28,26 @@ var (
 		}
 		return pid, nil
 	}
+	pipeClientPID = func(handle windows.Handle) (uint32, error) {
+		var pid uint32
+		if err := windows.GetNamedPipeClientProcessId(handle, &pid); err != nil {
+			return 0, err
+		}
+		return pid, nil
+	}
+	processElevated = func(pid uint32) (bool, error) {
+		proc, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+		if err != nil {
+			return false, fmt.Errorf("instance: cannot open requesting process %d: %w", pid, err)
+		}
+		defer windows.CloseHandle(proc)
+		var token windows.Token
+		if err := windows.OpenProcessToken(proc, windows.TOKEN_QUERY, &token); err != nil {
+			return false, fmt.Errorf("instance: cannot open requesting process token for %d: %w", pid, err)
+		}
+		defer token.Close()
+		return token.IsElevated(), nil
+	}
 	processUserSID = func(pid uint32) (*windows.SID, error) {
 		proc, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 		if err != nil {
@@ -110,6 +130,22 @@ func verifyPipeServer(conn net.Conn) (uint32, error) {
 		return 0, fmt.Errorf("instance: pipe server process %d belongs to another user", pid)
 	}
 	return pid, nil
+}
+
+// peerElevated reports whether the process at the other end of conn runs with
+// an elevated administrator token. An error identifying the peer counts as not
+// elevated, so a privileged copy treats an unverified request as ordinary.
+func peerElevated(conn net.Conn) bool {
+	pipe, ok := conn.(interface{ Fd() uintptr })
+	if !ok {
+		return false
+	}
+	pid, err := pipeClientPID(windows.Handle(pipe.Fd()))
+	if err != nil || pid == 0 || pid == ^uint32(0) {
+		return false
+	}
+	elevated, err := processElevated(pid)
+	return err == nil && elevated
 }
 
 // send hands args to the copy listening on the pipe. A pipe that is not there

@@ -12,6 +12,16 @@ import (
 	"github.com/vivaui/viva/internal/instance"
 )
 
+// Launch is one request that a later launch hands to the running copy.
+type Launch struct {
+	// Args are the command-line arguments the later launch was started with.
+	Args []string
+	// Elevated reports whether the requesting process runs with an elevated
+	// administrator token. It is false on platforms without elevation and when
+	// the requesting process cannot be identified.
+	Elevated bool
+}
+
 // Instance is this process's claim to be the one running copy of an
 // application. Close releases it.
 type Instance struct{ inner *instance.Instance }
@@ -28,8 +38,9 @@ func (claim *Instance) Close() {
 // first thing in main, before any window exists.
 //
 // If no other copy is running, it returns a claim and primary true; onLaunch is
-// then called, on a goroutine of its own, with the arguments of every later
-// launch (as the user typed them, without the program name). A function that
+// then called, on a goroutine of its own, with every later launch (its arguments
+// as the user typed them, without the program name, and the rights of the
+// process that sent them). A function that
 // wakes the window, such as an app.Invalidator, is the way to get the work back
 // to the event loop. If a copy is already running, args are handed to it,
 // primary is false, and the caller should exit without opening a window.
@@ -41,7 +52,7 @@ func (claim *Instance) Close() {
 // so copies started from a desktop and from a terminal meet whatever temporary
 // directories their shells set. An error means the claim could not be made
 // either way; the caller may carry on as an unclaimed copy.
-func SingleInstance(id string, args []string, onLaunch func(args []string)) (claim *Instance, primary bool, err error) {
+func SingleInstance(id string, args []string, onLaunch func(Launch)) (claim *Instance, primary bool, err error) {
 	return SingleInstanceWithOptions(id, args, onLaunch, Options{})
 }
 
@@ -54,11 +65,13 @@ type Options struct {
 }
 
 // SingleInstanceWithOptions is SingleInstance with a choice of handoff options.
-func SingleInstanceWithOptions(id string, args []string, onLaunch func(args []string), options Options) (claim *Instance, primary bool, err error) {
+func SingleInstanceWithOptions(id string, args []string, onLaunch func(Launch), options Options) (claim *Instance, primary bool, err error) {
 	if onLaunch == nil {
 		return nil, false, errors.New("singleinstance: a launch handler is required")
 	}
-	inner, primary, err := instance.Claim(id, args, options.AllowForeground, onLaunch)
+	inner, primary, err := instance.Claim(id, args, options.AllowForeground, func(launch instance.Launch) {
+		onLaunch(Launch{Args: launch.Args, Elevated: launch.Elevated})
+	})
 	if err != nil || !primary {
 		return nil, false, err
 	}
