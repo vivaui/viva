@@ -2057,11 +2057,18 @@ func (canvas *Canvas) HitWithOptions(id ID, bounds Rect, label string, options H
 			// it into view. One cut off by any other clip has no hit. Neither
 			// has an area the pointer can reach.
 			// A control the arrow keys reach instead (SkipTab) has no stop.
-			if id.IsZero() || options.label || id != canvas.focused && (!focusable || options.SkipTab) || !canvas.scrolledAway(bounds) {
+			if id.IsZero() || options.label || id != canvas.focused && (!focusable || options.SkipTab) {
+				return
+			}
+			at, placed, away := canvas.scrolledAway(bounds)
+			if !away {
 				return
 			}
 			offscreen = true
-			inside = Rect{X: min(max(bounds.X, clip.X), clip.X+clip.Width), Y: min(max(bounds.Y, clip.Y), clip.Y+clip.Height)}
+			inside = at
+			if !placed {
+				inside = Rect{X: min(max(bounds.X, clip.X), clip.X+clip.Width), Y: min(max(bounds.Y, clip.Y), clip.Y+clip.Height)}
+			}
 		}
 		bounds = inside
 	}
@@ -2118,23 +2125,98 @@ func (canvas *Canvas) HitWithOptions(id ID, bounds Rect, label string, options H
 }
 
 // scrolledAway reports whether bounds is out of the open clips only because a
-// scroll area scrolled it away: every other open clip still overlaps it.
-func (canvas *Canvas) scrolledAway(bounds Rect) bool {
+// scroll area scrolled it away: every other open clip still overlaps it, or,
+// for a clip around the innermost scroll area that misses it, misses it only
+// along the axis that scroll moved it out on while the scroll's own view is in
+// sight within it. That is a panel around a scrolling list: a row scrolled far
+// past the list is past the panel's edge too, and scrolling the list brings it
+// into the panel along with the list. A clip that misses the control across
+// that axis, or one that hides the list itself, would hide it anywhere.
+//
+// Only the innermost scroll that misses the control moves it here. A clip
+// around a scroll further out is not given that allowance: what scrolling
+// several areas together can show is not decided from the clips alone.
+//
+// For that allowance it places the stop (placed): the nearest point to the
+// control of what the clips around the list leave of its view. Otherwise the
+// stop stays where it was, at what all the clips show.
+func (canvas *Canvas) scrolledAway(bounds Rect) (at Rect, placed, away bool) {
 	base := 0
 	if n := len(canvas.overlayClips); n > 0 {
 		base = canvas.overlayClips[n-1]
 	}
-	scrolled := false
+	// As before: every clip that misses the control scrolls, and the stop
+	// stays at the nearest point of what the clips show.
+	scrolled, plain, scrolls := false, false, 0
 	for _, clip := range canvas.clips[base:] {
+		if clip.Scrolls {
+			scrolls++
+		}
 		if inside := intersectCanvasRect(bounds, clip.Bounds); inside.Width > 0 && inside.Height > 0 {
 			continue
 		}
-		if !clip.Scrolls {
-			return false
+		if clip.Scrolls {
+			scrolled = true
+		} else {
+			plain = true
 		}
-		scrolled = true
 	}
-	return scrolled
+	if !scrolled {
+		return Rect{}, false, false
+	}
+	if !plain {
+		return Rect{}, false, true
+	}
+	if scrolls != 1 {
+		return Rect{}, false, false // nested scrolls in a panel: left as before, cut off
+	}
+	scroll := base
+	for !canvas.clips[scroll].Scrolls {
+		scroll++
+	}
+	// Edges are compared as drawn, so no rounding of a width moves one.
+	edges := func(rect Rect) [4]float32 {
+		return [4]float32{rect.X, rect.Y, rect.X + rect.Width, rect.Y + rect.Height}
+	}
+	cut := func(a, b [4]float32) [4]float32 {
+		return [4]float32{max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])}
+	}
+	empty := func(a [4]float32) bool { return a[2] <= a[0] || a[3] <= a[1] }
+	control, list := edges(bounds), edges(canvas.clips[scroll].Bounds)
+	// A clip carries no scroll direction, so the allowance is made only for
+	// what lists in panels do: a control above or below the view, within its
+	// width.
+	// The control must fit the view, as Tab scrolls it in whole.
+	if empty(control) || empty(list) || !empty(cut(control, list)) || control[2] <= list[0] || control[0] >= list[2] ||
+		bounds.Height > canvas.clips[scroll].Bounds.Height {
+		return Rect{}, false, false
+	}
+	// The clips inside the scroll move with the control: together they must
+	// still show some of it.
+	shown := control
+	for _, clip := range canvas.clips[scroll+1:] {
+		if shown = cut(shown, edges(clip.Bounds)); empty(shown) {
+			return Rect{}, false, false
+		}
+	}
+	for _, clip := range canvas.clips[base:scroll] {
+		// The panel must show all of the list's view: Tab brings a control
+		// into that view, and one a panel cuts into would leave it hidden.
+		around := edges(clip.Bounds)
+		if cut(list, around) != list {
+			return Rect{}, false, false
+		}
+		// A clip that misses the control above or below may, since
+		// scrolling moves the control into the view, which the clip shows.
+		// Beside it the control would stay out of sight.
+		if control[2] <= around[0] || control[0] >= around[2] {
+			return Rect{}, false, false
+		}
+	}
+	if shown[2] <= list[0] || shown[0] >= list[2] {
+		return Rect{}, false, false // what the rows show of it is beside what the panels show
+	}
+	return Rect{X: min(max(bounds.X, list[0]), list[2]), Y: min(max(bounds.Y, list[1]), list[3])}, true, true
 }
 
 // HitLabel declares bounds as a label of the control with that identity, as an
