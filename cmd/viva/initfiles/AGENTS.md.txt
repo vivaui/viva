@@ -201,7 +201,8 @@ func (m *model) page() {
 - A popup of your own: `ui.Popover(anchor, &m.open, ui.PopoverSpec{Width: 220, Align: ui.Start}, body)`; it opens off its anchor,
   flips when there is no room, closes on Escape or an outside press, and gives the focus back. `MatchAnchorWidth` makes the
   panel as wide as its anchor: set `ui.PopoverSpec{MatchAnchorWidth: true}`, or call `.MatchAnchorWidth()` on a popup a
-  component declares. A floating region that
+  component declares. A panel with its own surface sets `Radius`, `Fill`, `Border` or `Shadow` on `PopoverSpec`; zero keeps
+  the popover recipe's. A floating region that
   is none of these is `ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: r})` (or `ui.LayerDrag` for a
   drag ghost): it takes no room, paints after the page and below Viva's menus and dialogs, and its children are page
   elements. Its empty surface lets presses through unless a `Canvas.Block` covers it. Do not build a popup from a
@@ -507,7 +508,7 @@ func (m *model) page() {
   when `list, ok := sel.Popup()` draw the open list too (`sel.Part(i)` is option i's rectangle); its state, `Picked`, popup, focus
   scope, Escape and type-ahead are the select's.
   Dress any element with the calls it takes (`Pad`, `Border`, `Radius`, `Background`, `Shadow`, `Hover`, `Focus`; on a text field also
-  `FontSize`, `Weight`, `Color`, `Mono`/`MonoFace` and `LineHeight`), and draw what those cannot say with
+  `FontSize`, `Weight`, `Color`, `PlaceholderColor`, `Mono`/`MonoFace` and `LineHeight`), and draw what those cannot say with
   `.Draw(func(d *ui.DrawContext) { ... })` (after the background, before the children) or `.DrawOver(...)` (after the children);
   `d.Canvas`, `d.Rect` (laid out, so no `Slot` and no `Rect()` after the paint), `d.State` (a `gfx.State`: `Hovered`, `Pressed`,
   `Focused`, `FocusVisible`, `Disabled`, `Checked`; `Box.State()` is the same while declaring), `d.Label` and `d.Fade(color)` are yours.
