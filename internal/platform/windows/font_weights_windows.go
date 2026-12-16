@@ -4,6 +4,8 @@ import (
 	"slices"
 	"syscall"
 	"unsafe"
+
+	"github.com/vivaui/viva/gfx"
 )
 
 // Method slots of IDWriteFontList and IDWriteFont (checked against dwrite.h).
@@ -57,4 +59,11 @@ func FontWeights(family string) []int {
 	}
 	slices.Sort(weights)
 	return weights
+}
+
+// MonoFaceWeights lists the weights of the primary font a fixed-pitch face draws
+// in: the installed family's weights, or the built-in face's own (Consolas, or
+// Courier New for the classic face).
+func MonoFaceWeights(face gfx.MonoFace) []int {
+	return FontWeights(monoFamily(face))
 }

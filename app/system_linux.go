@@ -187,9 +187,10 @@ func nativeShowFatalError(title, message string) { linuxplatform.ShowFatalError(
 func nativeMonospaceFamilies() []string { return linuxplatform.MonospaceFamilies() }
 func nativeFontFamilies() []string      { return linuxplatform.FontFamilies() }
 
-// nativeFontWeights is empty: the linux engine follows a family but not the weights it
-// is drawn at.
-func nativeFontWeights(string) []int { return nil }
+func nativeFontWeights(family string) []int { return linuxplatform.FontWeights(family) }
+func nativeMonoFaceWeights(face gfx.MonoFace) []int {
+	return linuxplatform.MonoFaceWeights(face)
+}
 
 func nativeAppearance() Appearance { return appearanceOf(linuxplatform.DarkAppearance()) }
 

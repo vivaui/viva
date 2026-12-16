@@ -705,6 +705,21 @@ int viva_measure_text(
 // viva_text_set_family names the family viva_text_line_create shapes in, or "" (or
 // NULL) for the system font. It copies the name; call it before any line is shaped.
 void viva_text_set_family(const char *family);
+// viva_text_set_interface_weights names the OS/2 weights the interface's main and bold
+// text are drawn at (0 for the platform's own); it returns whether either changed.
+int viva_text_set_interface_weights(int main, int bold);
+// viva_text_set_mono_weights is the same for the fixed-pitch text; the cell the terminal is
+// laid out on follows it.
+int viva_text_set_mono_weights(int main, int bold);
+// viva_font_weights lists the OS/2 weights family is installed with, ascending, one per
+// line in memory the caller frees, or NULL when the family is unknown or unreadable.
+char *viva_font_weights(const char *family);
+// viva_builtin_mono_weights lists the weights of a built-in fixed-pitch face (classic zero
+// for the system mono, nonzero for the classic one), in the same form as viva_font_weights.
+char *viva_builtin_mono_weights(int classic);
+// viva_forget_font_faces drops the faces resolved for families, after the installed fonts
+// or their registration changed.
+void viva_forget_font_faces(void);
 // viva_text_set_thickening draws Viva's text with a thicker stroke (nonzero, CoreText's
 // font smoothing) or with the font's own outlines (zero). It returns whether the weight
 // changed, so a caller can leave everything drawn with the old one alone.

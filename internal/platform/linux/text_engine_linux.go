@@ -105,6 +105,8 @@ var systemEngine struct {
 }
 
 var _ gfx.FontFamilyAware = (*textEngine)(nil)
+var _ gfx.FontWeightAware = (*textEngine)(nil)
+var _ gfx.MonoWeightAware = (*textEngine)(nil)
 var _ gfx.TextRasterizer = (*textEngine)(nil)
 var _ gfx.MonoCellEngine = (*textEngine)(nil)
 var _ gfx.FittedMonoCaretEngine = (*textEngine)(nil)
@@ -119,7 +121,7 @@ func (engine *textEngine) FittedMonoCarets(dst []gfx.FittedMonoCaret, value stri
 	defer engine.mu.Unlock()
 	services := engine.services
 	services.useFonts(systemFonts())
-	metrics, err := services.configureLayout(value, monoFamily(style.MonoFace), style.Size, style.Weight, false)
+	metrics, err := services.configureMonoText(value, monoFamily(style.MonoFace), style.Size, style.Weight, false)
 	if err != nil || metrics.Width <= 0 {
 		return dst, false
 	}
@@ -143,6 +145,7 @@ func (engine *textEngine) FittedMonoCarets(dst []gfx.FittedMonoCaret, value stri
 func (engine *textEngine) RasterizeText(value string, style gfx.TextStyle, scale float32, width, height int) (gfx.Bitmap, error) {
 	pixels, err := engine.services.draw(platform.TextLabel{
 		Value: value, FontSize: style.Size, Weight: style.Weight, Italic: style.Italic, Face: style.Face,
+		Mono: style.Mono, MonoFace: style.MonoFace,
 		Color: platform.Color{
 			Red: float64(style.Color.Red), Green: float64(style.Color.Green),
 			Blue: float64(style.Color.Blue), Alpha: float64(style.Color.Alpha),
@@ -170,6 +173,45 @@ func (engine *textEngine) SetFontFamily(family string) {
 		engine.italicCache.Clear()
 	}
 	engine.generation.Add(1)
+}
+
+// SetFontWeights implements gfx.FontWeightAware: the OpenType weights the
+// interface's main and bold text are drawn at, or 0 for Pango's own. Everything
+// shaped at another weight is forgotten and the generation moves on.
+func (engine *textEngine) SetFontWeights(main, bold int) {
+	if !setInterfaceWeights(main, bold) {
+		return
+	}
+	engine.mu.Lock()
+	engine.cache.Clear()
+	if engine.italicCache != nil {
+		engine.italicCache.Clear()
+	}
+	if engine.services.inkCache != nil {
+		clear(engine.services.inkCache)
+	}
+	engine.generation.Add(1)
+	engine.mu.Unlock()
+}
+
+// SetMonoWeights implements gfx.MonoWeightAware: the OpenType weights the
+// terminal's regular text and its bold runs are drawn at, or 0 for Pango's own.
+// What was shaped or measured at another weight is forgotten and the generation
+// moves on, so the cells the canvas measured are measured again.
+func (engine *textEngine) SetMonoWeights(main, bold int) {
+	if !setMonoWeights(main, bold) {
+		return
+	}
+	engine.mu.Lock()
+	engine.cache.Clear()
+	if engine.italicCache != nil {
+		engine.italicCache.Clear()
+	}
+	if engine.services.inkCache != nil {
+		clear(engine.services.inkCache)
+	}
+	engine.generation.Add(1)
+	engine.mu.Unlock()
 }
 
 // MonoCell implements gfx.MonoCellEngine: the cell of the face's own font, which is the

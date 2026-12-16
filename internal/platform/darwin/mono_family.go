@@ -9,6 +9,7 @@ package darwin
 import "C"
 
 import (
+	"strconv"
 	"strings"
 	"sync"
 	"unsafe"
@@ -41,6 +42,51 @@ func syncMonoFamilies() {
 		C.free(unsafe.Pointer(fallbacks))
 		monoFamilySent++
 	}
+}
+
+// FontWeights lists the weights family is installed with, ascending, as OS/2
+// usWeightClass values (the OpenType scale app.FontWeights uses), or nil when the
+// family is unknown or has none it can read.
+func FontWeights(family string) []int {
+	if family == "" {
+		return nil
+	}
+	name := C.CString(family)
+	defer C.free(unsafe.Pointer(name))
+	return parseFontWeights(C.viva_font_weights(name))
+}
+
+// MonoFaceWeights lists the weights of the primary font a fixed-pitch face draws
+// in: the installed family's weights, or the built-in face's own.
+func MonoFaceWeights(face gfx.MonoFace) []int {
+	if family := gfx.MonoFamilyName(face); family != "" {
+		return FontWeights(family)
+	}
+	classic := C.int(0)
+	if gfx.MonoIsClassic(face) {
+		classic = 1
+	}
+	return parseFontWeights(C.viva_builtin_mono_weights(classic))
+}
+
+// parseFontWeights reads the one-per-line list the native side returns.
+func parseFontWeights(list *C.char) []int {
+	if list == nil {
+		return nil
+	}
+	defer C.free(unsafe.Pointer(list))
+	value := C.GoString(list)
+	if value == "" {
+		return nil
+	}
+	lines := strings.Split(value, "\n")
+	weights := make([]int, 0, len(lines))
+	for _, line := range lines {
+		if weight, err := strconv.Atoi(line); err == nil && weight > 0 {
+			weights = append(weights, weight)
+		}
+	}
+	return weights
 }
 
 // FontFamilies lists every installed font family, sorted.

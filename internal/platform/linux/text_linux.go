@@ -329,6 +329,8 @@ func pangoWeight(weight float32) int32 {
 		return 600
 	case weight >= 0.10:
 		return 500
+	case weight <= -0.2:
+		return 300
 	default:
 		return 400
 	}
@@ -338,10 +340,17 @@ func pangoWeight(weight float32) int32 {
 // is the desktop's interface font when the desktop says what it is (fontSettings.Family).
 const proportionalFamily = "sans"
 
-// description is the Pango font description of family at an absolute size in device pixels.
-// The proportional family is the desktop's interface font as XSETTINGS names it, with the
-// size and weight of the text; another family is used as it is.
+// description is the Pango font description of family at an absolute size in device
+// pixels, at the weight the interface's text is drawn with under the application's
+// main and bold choices. The proportional family is the desktop's interface font as
+// XSETTINGS names it; another family is used as it is.
 func (services *textServices) description(family string, size, weight float32, italic bool) (uintptr, error) {
+	return services.descriptionAt(family, size, chosenInterfaceWeight(weight), italic)
+}
+
+// descriptionAt is the Pango font description of family at an absolute size in device
+// pixels and an explicit OpenType weight.
+func (services *textServices) descriptionAt(family string, size float32, weight int32, italic bool) (uintptr, error) {
 	var description uintptr
 	if family == proportionalFamily {
 		if name := systemFonts().Family; name != "" {
@@ -360,7 +369,7 @@ func (services *textServices) description(family string, size, weight float32, i
 		runtime.KeepAlive(familyBytes)
 	}
 	services.fontSetAbsoluteSize(description, float64(size)*pangoScale)
-	services.fontSetWeight(description, pangoWeight(weight))
+	services.fontSetWeight(description, weight)
 	if italic {
 		services.fontSetStyle(description, 2)
 	} else {
@@ -370,11 +379,21 @@ func (services *textServices) description(family string, size, weight float32, i
 }
 
 func (services *textServices) configureLayout(value, family string, size, weight float32, italic bool) (text.Metrics, error) {
+	return services.configureLayoutAt(value, family, size, chosenInterfaceWeight(weight), italic)
+}
+
+// configureMonoText is configureLayout for fixed-pitch text, drawn at the weights
+// the application chose for the terminal.
+func (services *textServices) configureMonoText(value, family string, size, weight float32, italic bool) (text.Metrics, error) {
+	return services.configureLayoutAt(value, family, size, chosenMonoWeight(weight), italic)
+}
+
+func (services *textServices) configureLayoutAt(value, family string, size float32, weight int32, italic bool) (text.Metrics, error) {
 	if !platform.ValidFontSize(size) {
 		return text.Metrics{}, fmt.Errorf("linux: invalid font size")
 	}
 	value, _ = platform.ValidLabelText(value, nil)
-	description, err := services.description(family, size, weight, italic)
+	description, err := services.descriptionAt(family, size, weight, italic)
 	if err != nil {
 		return text.Metrics{}, err
 	}
@@ -409,7 +428,7 @@ func (services *textServices) configureMonoLayout(family string, size float32) (
 	if !platform.ValidFontSize(size) {
 		return text.Metrics{}, fmt.Errorf("linux: invalid font size")
 	}
-	description, err := services.description(family, size, 0, false)
+	description, err := services.descriptionAt(family, size, chosenMonoWeight(0), false)
 	if err != nil {
 		return text.Metrics{}, err
 	}
@@ -464,7 +483,7 @@ func MeasureMono(size float32, face gfx.MonoFace) (width, height float32, err er
 		return 0, 0, err
 	}
 	defer services.close()
-	metrics, err := services.configureLayout("M", monoFamily(face), size, 0, false)
+	metrics, err := services.configureMonoText("M", monoFamily(face), size, 0, false)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -596,7 +615,7 @@ func (services *textServices) draw(label platform.TextLabel, scale float32, skip
 			target := float64(platform.TextBaseline(label, height, scale))
 			if label.Mono {
 				// A fixed-pitch label is placed on its grid, not fitted.
-				metrics, err := services.configureLayout(label.Value, family, label.FontSize*scale, label.Weight, false)
+				metrics, err := services.configureMonoText(label.Value, family, label.FontSize*scale, label.Weight, false)
 				if err != nil {
 					return nil, err
 				}
@@ -672,7 +691,7 @@ func (services *textServices) drawRuns(context uintptr, label platform.TextLabel
 		return fmt.Errorf("linux: invalid fixed-pitch cell width")
 	}
 	family := monoFamily(label.MonoFace)
-	baseMetrics, err := services.configureLayout("M", family, label.FontSize*scale, label.Weight, false)
+	baseMetrics, err := services.configureMonoText("M", family, label.FontSize*scale, label.Weight, false)
 	if err != nil {
 		return err
 	}
@@ -720,7 +739,7 @@ func (services *textServices) drawRuns(context uintptr, label platform.TextLabel
 			// A bidi row may be painted through several style clips. Its italic
 			// glyphs must keep the upright layout that defines those clips.
 			slant := run.Italic && !printableASCII(piece) && textmetrics.Bidirectional(piece)
-			metrics, err = services.configureLayout(piece, family, label.FontSize*scale, run.Weight, run.Italic && !slant)
+			metrics, err = services.configureMonoText(piece, family, label.FontSize*scale, run.Weight, run.Italic && !slant)
 			if err != nil {
 				services.cairoRestore(context)
 				return err
@@ -743,7 +762,7 @@ func (services *textServices) drawRuns(context uintptr, label platform.TextLabel
 			first := max(int(math.Floor((shownLeft-left)/pitch))-1, 0)
 			last := min(int(math.Ceil((shownRight-left)/pitch))+1, len(piece))
 			for index := first; index < last; index++ {
-				metrics, err = services.configureLayout(piece[index:index+1], family, label.FontSize*scale, run.Weight, run.Italic)
+				metrics, err = services.configureMonoText(piece[index:index+1], family, label.FontSize*scale, run.Weight, run.Italic)
 				if err != nil {
 					services.cairoRestore(context)
 					return err
@@ -753,7 +772,7 @@ func (services *textServices) drawRuns(context uintptr, label platform.TextLabel
 				services.showLayout(context, services.layout)
 			}
 		} else if piece != "" {
-			metrics, err = services.configureLayout(piece, family, label.FontSize*scale, run.Weight, run.Italic)
+			metrics, err = services.configureMonoText(piece, family, label.FontSize*scale, run.Weight, run.Italic)
 			if err != nil {
 				services.cairoRestore(context)
 				return err

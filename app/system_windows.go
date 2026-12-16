@@ -144,6 +144,9 @@ func nativeShowFatalError(title, message string) { windowsplatform.ShowFatalErro
 func nativeMonospaceFamilies() []string     { return windowsplatform.MonospaceFamilies() }
 func nativeFontFamilies() []string          { return windowsplatform.FontFamilies() }
 func nativeFontWeights(family string) []int { return windowsplatform.FontWeights(family) }
+func nativeMonoFaceWeights(face gfx.MonoFace) []int {
+	return windowsplatform.MonoFaceWeights(face)
+}
 
 func nativeAppearance() Appearance { return appearanceOf(windowsplatform.DarkAppearance()) }
 

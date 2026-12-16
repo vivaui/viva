@@ -150,7 +150,7 @@ func fontFamilies(mono bool) []string {
 // only when it does, with fallback disabled so another font never supplies the
 // glyphs for a family that lacks them.
 func familyMeasuresMono(services *textServices, family string) bool {
-	description, err := services.description(family, monoMeasureSize, 0, false)
+	description, err := services.descriptionAt(family, monoMeasureSize, pangoWeight(0), false)
 	if err != nil {
 		return false
 	}

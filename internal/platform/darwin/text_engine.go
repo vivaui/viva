@@ -70,6 +70,8 @@ func newTextEngine() *TextEngine {
 func SharedTextEngine() *TextEngine { return sharedTextEngine() }
 
 var _ gfx.FontFamilyAware = (*TextEngine)(nil)
+var _ gfx.FontWeightAware = (*TextEngine)(nil)
+var _ gfx.MonoWeightAware = (*TextEngine)(nil)
 var _ gfx.FontThickener = (*TextEngine)(nil)
 var _ gfx.TextRasterizer = (*TextEngine)(nil)
 var _ gfx.MonoCellEngine = (*TextEngine)(nil)
@@ -94,6 +96,39 @@ func (engine *TextEngine) SetFontFamily(family string) {
 		engine.italicCache.Clear()
 	}
 	engine.generation.Add(1)
+}
+
+// SetFontWeights implements gfx.FontWeightAware: the OS/2 weights the interface's
+// main and bold text are drawn at, or 0 for the engine's own. Everything shaped at
+// another weight is forgotten and the generation moves on.
+func (engine *TextEngine) SetFontWeights(main, bold int) {
+	if C.viva_text_set_interface_weights(C.int(main), C.int(bold)) == 0 {
+		return
+	}
+	engine.mutex.Lock()
+	engine.cache.Clear()
+	if engine.italicCache != nil {
+		engine.italicCache.Clear()
+	}
+	engine.generation.Add(1)
+	engine.mutex.Unlock()
+}
+
+// SetMonoWeights implements gfx.MonoWeightAware: the OS/2 weights the terminal's
+// regular text and its bold runs are drawn at, or 0 for the engine's own. What was
+// shaped or measured at another weight is forgotten and the generation moves on, so
+// the cells the canvas measured are measured again.
+func (engine *TextEngine) SetMonoWeights(main, bold int) {
+	if C.viva_text_set_mono_weights(C.int(main), C.int(bold)) == 0 {
+		return
+	}
+	engine.mutex.Lock()
+	engine.cache.Clear()
+	if engine.italicCache != nil {
+		engine.italicCache.Clear()
+	}
+	engine.generation.Add(1)
+	engine.mutex.Unlock()
 }
 
 // SetFontThickening implements gfx.FontThickener: CoreText's font smoothing draws the
@@ -124,6 +159,7 @@ func (engine *TextEngine) FontGeneration() uint32 { return engine.generation.Loa
 // that would shape them differently.
 func (engine *TextEngine) Reset() {
 	engine.mutex.Lock()
+	C.viva_forget_font_faces()
 	engine.cache.Clear()
 	if engine.italicCache != nil {
 		engine.italicCache.Clear()
