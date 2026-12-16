@@ -13,7 +13,8 @@
   <a href="https://vivaui.dev/en/">Website</a> ·
   <a href="https://vivaui.dev/en/docs/">Guides</a> ·
   <a href="https://github.com/vivaui/viva/releases">Releases</a> ·
-  <a href="https://docs.qq.com/doc/DVXZWdWFscGxjaWVP">Community</a>
+  <a href="https://docs.qq.com/doc/DVXZWdWFscGxjaWVP">Community</a> ·
+  <a href="https://atomgit.com/t8y2/viva">AtomGit</a>
 </p>
 
 Viva draws your interface straight through the operating system's own window and

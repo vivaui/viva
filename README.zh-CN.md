@@ -13,7 +13,8 @@
   <a href="https://vivaui.dev/zh/">官网</a> ·
   <a href="https://vivaui.dev/zh/docs/">指南</a> ·
   <a href="https://github.com/vivaui/viva/releases">发布</a> ·
-  <a href="https://docs.qq.com/doc/DVXZWdWFscGxjaWVP">交流群</a>
+  <a href="https://docs.qq.com/doc/DVXZWdWFscGxjaWVP">交流群</a> ·
+  <a href="https://atomgit.com/t8y2/viva">AtomGit</a>
 </p>
 
 Viva 直接调用操作系统自己的窗口和 GPU 接口绘制界面：macOS 用 Metal，Windows 用 Direct3D 11，Linux 用 Vulkan；机器没有图形设备时，退回自带的 CPU 光栅器。交付物就是一个 Go 程序，hello-world 在各桌面平台上约 **6 MiB**。
