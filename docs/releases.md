@@ -89,6 +89,15 @@ never sent to the tap. winget is not automated; submit a manifest to
 `microsoft/winget-pkgs` (for example with `komac`) from the published archives
 when someone asks for it.
 
+## The AtomGit mirror
+
+`https://atomgit.com/t8y2/viva` is a copy of this repository for readers in
+mainland China. GitHub stays the source of record; the copy only makes the code
+reachable from a faster link. `.github/workflows/sync-atomgit.yml` force-pushes
+every branch and tag on a tag, a deleted ref, and a six-hourly schedule that
+repairs a missed run. A branch or tag deleted on GitHub is deleted on the mirror
+too. It needs the `ATOMGIT_TOKEN` secret and does not carry release packages.
+
 ## What the workflow cannot check
 
 - Platform conformance. `cmd/viva-conformance` needs a real desktop on macOS, a
