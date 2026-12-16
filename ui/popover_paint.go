@@ -23,8 +23,17 @@ import (
 func framePopover(f *Frame, Anchor base.PopupAnchor, spec PopoverSpec) Box {
 	metrics := f.Palette.Metrics
 	look := components.PopoverRecipe(f.Palette)
+	if spec.Fill != (gfx.Color{}) {
+		look.Fill = spec.Fill
+	}
+	if spec.Border != (gfx.Color{}) {
+		look.Border = spec.Border
+	}
 	if spec.Radius > 0 {
 		look.Radius = spec.Radius
+	}
+	if spec.Shadow != gfx.ShadowNone {
+		look.Shadow = spec.Shadow
 	}
 	width := spec.Width
 	if width <= 0 {

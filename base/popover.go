@@ -57,6 +57,15 @@ type PopoverSpec struct {
 	// Radius overrides the panel's corner radius; zero keeps the popover recipe's.
 	// A hover card, painted with components.PopupRecipe, is rounder than a popover.
 	Radius float32
+	// Fill and Border override the panel's surface colors; a zero color keeps
+	// the popover recipe's. They are the explicit restyle of the panel, like
+	// Box.Background and Box.Border on an ordinary element: the recipe still
+	// supplies every field left zero.
+	Fill, Border gfx.Color
+	// Shadow overrides the panel's elevation; ShadowNone (zero) keeps the
+	// popover recipe's ShadowMD. Use ShadowXS through ShadowLG for another step
+	// of the elevation scale.
+	Shadow gfx.ShadowLevel
 	// NoDismiss leaves the panel without a press-outside target and without an
 	// Escape target: a hover preview the pointer keeps open. Dismissed then never
 	// reports it.

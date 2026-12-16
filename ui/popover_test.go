@@ -222,3 +222,69 @@ func TestPopoverBodySelectOpensAbovePanel(t *testing.T) {
 		t.Fatalf("the option is on layer %d, not above the panel on %d", option.Layer, panelLayer)
 	}
 }
+
+// PopoverSpec is the explicit restyle path for a page Popover's surface: Fill,
+// Border, Radius and Shadow override the popover recipe, and zero values keep
+// the recipe's values.
+func TestPopoverSurfaceOverrides(t *testing.T) {
+	fill := gfx.Color{Red: 0.11, Green: 0.22, Blue: 0.33, Alpha: 1}
+	border := gfx.Color{Red: 0.44, Green: 0.55, Blue: 0.66, Alpha: 1}
+	open := true
+	var body ui.Box
+	d := openPage(t, func() {
+		more := ui.Button("More")
+		ui.Popover(more, &open, ui.PopoverSpec{
+			Width: 200, Instant: true, Fill: fill, Border: border, Radius: 3, Shadow: gfx.ShadowXS,
+		}, func() {
+			body = ui.Column().FillWidth().Height(40).Children(func() { ui.Text("Body") })
+		})
+	})
+	panel := body.Rect()
+	_ = panel
+	snapshot := d.driver.Snapshot()
+	var fillRect, borderRect *app.Primitive
+	for i := range snapshot.Primitives {
+		p := &snapshot.Primitives[i]
+		if p.Kind != app.RectanglePrimitive {
+			continue
+		}
+		if p.Color == fill {
+			fillRect = p
+		}
+		if p.Color == border {
+			borderRect = p
+		}
+	}
+	if fillRect == nil || borderRect == nil {
+		t.Fatalf("override surface painted: fill=%v border=%v", fillRect != nil, borderRect != nil)
+	}
+	if borderRect.Radius != 3 {
+		t.Fatalf("override border radius = %v, want 3", borderRect.Radius)
+	}
+	borderWidth := fillRect.Bounds.X - borderRect.Bounds.X
+	if borderWidth <= 0 || fillRect.Radius != borderRect.Radius-borderWidth {
+		t.Fatalf("fill rect %+v does not follow border rect %+v", *fillRect, *borderRect)
+	}
+	shadowStyles := func(spec ui.PopoverSpec) []gfx.ShadowStyle {
+		open := true
+		d := openPage(t, func() {
+			anchor := ui.Button("Anchor")
+			ui.Popover(anchor, &open, spec, func() { ui.Text("Body") })
+		})
+		var styles []gfx.ShadowStyle
+		for _, p := range d.driver.Snapshot().Primitives {
+			if p.Kind == app.ShadowPrimitive {
+				styles = append(styles, p.Shadow)
+			}
+		}
+		return styles
+	}
+	md := shadowStyles(ui.PopoverSpec{Instant: true})
+	xs := shadowStyles(ui.PopoverSpec{Instant: true, Shadow: gfx.ShadowXS})
+	if len(md) == 0 || len(xs) == 0 {
+		t.Fatalf("default shadow layers = %d, XS shadow layers = %d", len(md), len(xs))
+	}
+	if len(xs) >= len(md) {
+		t.Fatalf("ShadowXS painted %d shadow layers, default MD painted %d", len(xs), len(md))
+	}
+}
