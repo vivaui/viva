@@ -84,6 +84,14 @@ func (content *ContentWindow) SetPosition(x, y int) error {
 	}
 	return content.window.SetPosition(x, y)
 }
+
+// SetTitle changes the native window's title, as Window.SetTitle does.
+func (content *ContentWindow) SetTitle(title string) error {
+	if content == nil || content.window == nil {
+		return fmt.Errorf("app: content window is closed")
+	}
+	return content.window.SetTitle(title)
+}
 func (content *ContentWindow) Closed() bool {
 	return content == nil || content.window == nil || content.window.Closed()
 }
