@@ -1,6 +1,10 @@
 package base
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/vivaui/viva/gfx"
+)
 
 // An element whose paint cannot show is not painted: a row of a Scroll that is
 // scrolled away costs its layout, not its looks, recipes and drawing. What it
@@ -81,7 +85,10 @@ func (f *Frame) prepareCull() {
 		_, pressed, focused, _ := f.Surface.Interaction()
 		if !pressed.IsZero() || !focused.IsZero() {
 			for i := range f.Nodes {
-				if id := f.Nodes[i].ID; !id.IsZero() && (id == focused || id == pressed) {
+				n := &f.Nodes[i]
+				if id := n.ID; !id.IsZero() && (id == focused || id == pressed) {
+					f.cull[i].keep = true
+				} else if namesParts(n.Kind) && (f.holdsPart(n, focused) || f.holdsPart(n, pressed)) {
 					f.cull[i].keep = true
 				}
 			}
@@ -323,6 +330,49 @@ func (f *Frame) culled(i int32) bool {
 		clip = Rect{X: clip.X - clip.Width, Y: clip.Y - clip.Height, Width: 3 * clip.Width, Height: 3 * clip.Height}
 	}
 	return !overlapping(box.ink, clip)
+}
+
+// namesParts reports whether an element of the kind names its parts apart from
+// itself: a segmented control's options, a tab strip's tabs, a pagination's
+// pages and a split button's menu half are hits of their own identities.
+func namesParts(kind Kind) bool {
+	switch kind {
+	case kindSegmented, kindTabs, kindPagination, kindSplitButton:
+		return true
+	}
+	return false
+}
+
+// holdsPart reports whether id names one of element n's parts (see namesParts).
+// The element's own identity does not say the keyboard or a press is on it, and
+// a control scrolled out of view must still declare the part that holds them:
+// without it the focus is dropped, and Tab starts over from the first control.
+func (f *Frame) holdsPart(n *Node, id gfx.ID) bool {
+	if id.IsZero() {
+		return false
+	}
+	switch n.Kind {
+	case kindSegmented:
+		for _, option := range WidgetsOf(f).segmented[n.Aux].options {
+			if option.ID == id {
+				return true
+			}
+		}
+	case kindTabs:
+		t := &WidgetsOf(f).tabs[n.Aux]
+		index, ok := id.In(t.scope)
+		return ok && index < len(t.labels)
+	case kindPagination:
+		for _, item := range f.PaginationItems(n) {
+			if item.ID == id {
+				return true
+			}
+		}
+	case kindSplitButton:
+		d := &WidgetsOf(f).splitButtons[n.Aux]
+		return d.primary == id || d.menu == id
+	}
+	return false
 }
 
 func inflated(r Rect, by float32) Rect {
