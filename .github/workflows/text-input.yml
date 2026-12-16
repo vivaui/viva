@@ -172,6 +172,20 @@ jobs:
             fi
             xvfb-run -a -s '-screen 0 800x600x24' env VIVA_GTK_SEAT_NATIVE=1 VIVA_GTK_SEAT_REMAP=1 VIVA_GTK_NATIVE_WIDGET_FOCUS=1 VIVA_GTK_ATTACH_NATIVE=1 VIVA_GTK_REGION_NATIVE=1 VIVA_GTK_CLOSE_NATIVE=1 VIVA_GTK_IME_NATIVE=1 VIVA_FCITX_ENGINE=pinyin G_DEBUG=fatal-criticals VIVA_FCITX_TEST_BINARY="$RUNNER_TEMP/viva-ibus-frontend.test" VIVA_IBUS_TEST_RUN="$tests" sh internal/ibus/testdata/native-fcitx-service.sh "$backend"
           done
+      # An external client's copy reaches ClipboardText on the GTK shell, on both
+      # displays GTK can open. GitHub issue 589 was an empty read on Wayland.
+      - name: GTK clipboard reads another client's copy
+        if: runner.os == 'Linux'
+        run: |
+          go test -c -tags vivagtk -o "$RUNNER_TEMP/viva-gtk-clipboard.test" ./internal/platform/linux
+          for backend in x11 wayland; do
+            for owner in gtk mime; do
+              xvfb-run -a -s '-screen 0 800x600x24' dbus-run-session -- \
+                env VIVA_TEST_GTK_CLIPBOARD_READ="$backend" VIVA_TEST_GTK_CLIPBOARD_OWNER="$owner" G_DEBUG=fatal-criticals \
+                sh -c 'if [ "$VIVA_TEST_GTK_CLIPBOARD_READ" = wayland ]; then exec sh internal/ibus/testdata/wayland-clipboard.sh "$@"; else GDK_BACKEND=x11 exec "$@"; fi' sh \
+                "$RUNNER_TEMP/viva-gtk-clipboard.test" -test.run '^TestGTKClipboardReadsExternalCopyNative$' -test.count=1 -test.v -test.timeout=60s
+            done
+          done
       - name: Linux text callback ordering
         if: runner.os == 'Linux'
         run: go test -race ./internal/platform/linux -run '^TestLinuxTextCallback' -count=1 -timeout=90s

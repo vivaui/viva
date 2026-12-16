@@ -125,7 +125,7 @@ func loadWayland() (*wlClient, error) {
 		purego.RegisterLibFunc(&c.version, library, "wl_proxy_get_version")
 		purego.RegisterLibFunc(&c.roundtrip, library, "wl_display_roundtrip")
 		purego.RegisterLibFunc(&c.flush, library, "wl_display_flush")
-		for _, name := range []string{"wl_registry", "wl_compositor", "wl_subcompositor", "wl_shm", "wl_shm_pool", "wl_buffer", "wl_surface", "wl_subsurface", "wl_region", "wl_pointer", "wl_callback", "wl_data_device_manager", "wl_data_device", "wl_data_offer"} {
+		for _, name := range []string{"wl_registry", "wl_compositor", "wl_subcompositor", "wl_shm", "wl_shm_pool", "wl_buffer", "wl_surface", "wl_subsurface", "wl_region", "wl_pointer", "wl_callback"} {
 			symbol, err := purego.Dlsym(library, name+"_interface")
 			if err != nil {
 				wlError = fmt.Errorf("linux: libwayland-client lacks %s_interface: %w", name, err)

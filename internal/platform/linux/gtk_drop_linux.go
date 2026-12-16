@@ -6,9 +6,10 @@ import (
 	"github.com/vivaui/viva/internal/platform"
 )
 
-// Files dragged from a file manager arrive through GTK's drag and drop (XDND on X11, the
-// compositor's data device on Wayland, where GDK handles only the parts of the window that are
-// GTK's own: see gtk_wayland_linux.go for the rest). The files are the text/uri-list of the drag.
+// Files dragged from a file manager arrive through GTK's drag and drop (XDND on X11, GDK's Wayland
+// data device). The shell must not make a data device of its own on GDK's seat: Mutter keeps one
+// per client and the newer one replaces GDK's, which then receives no clipboard offers either. The
+// files are the text/uri-list of the drag.
 
 const gdkActionCopy = 1 << 1
 

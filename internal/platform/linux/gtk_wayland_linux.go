@@ -33,8 +33,6 @@ type wlSession struct {
 
 	compositor, subcompositor, shm, viewporter, fractionalManager, cursorManager uintptr
 	seat, pointer, cursorDevice, registry                                        uintptr
-	dataManager, dataDevice                                                      uintptr
-	drag                                                                         wlDrag
 	cursorTheme                                                                  wlCursorTheme
 
 	surfaces    map[uintptr]*waylandSurface // by the subsurface's wl_surface
@@ -62,7 +60,7 @@ type wlAxis struct {
 var (
 	wlCurrent       *wlSession
 	wlSessionFailed error
-	wlLists         struct{ registry, fractional, buffer, pointer, dataDevice, dataOffer uintptr }
+	wlLists         struct{ registry, fractional, buffer, pointer uintptr }
 )
 
 // newWaylandSession connects to the compositor's globals through GDK's connection. It fails, with a
@@ -177,7 +175,6 @@ func openWaylandSession(g *gtkLibrary) (*wlSession, error) {
 	}
 	s.pointer = c.create(s.seat, 0, c.core["wl_pointer"], c.version(s.seat), 0)
 	c.addListener(s.pointer, wlLists.pointer, 0)
-	wlDataSetup(s)
 	if s.cursorManager != 0 {
 		s.cursorDevice = c.create(s.cursorManager, 1, c.cursorDevice, 1, 0, wlArg(s.pointer))
 	}
@@ -204,8 +201,6 @@ func (s *wlSession) global(name uintptr, iface string, version uint32) {
 		s.viewporter = bind(iface, c.viewporter, 1)
 	case "wp_fractional_scale_manager_v1":
 		s.fractionalManager = bind(iface, c.fractionalManager, 1)
-	case "wl_data_device_manager":
-		s.dataManager = bind(iface, c.core["wl_data_device_manager"], 3)
 	case "wp_cursor_shape_manager_v1":
 		s.cursorManager = bind(iface, c.cursorManager, 1)
 	}
