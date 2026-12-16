@@ -19,6 +19,13 @@ func asyncOpenFiles(options OpenFileOptions, done func([]platform.FileRef, error
 	}, done)
 }
 
+func asyncOpenDirectoryFiles(options OpenDirectoryOptions, done func([]platform.FileRef, error)) error {
+	return webplatform.OpenDirectoryFilesAsync(platform.OpenDirectoryOptions{
+		Title:           options.Title,
+		ShowHiddenFiles: options.ShowHiddenFiles,
+	}, done)
+}
+
 func asyncSaveFile(options SaveFileOptions, done func(platform.FileSink, error)) error {
 	return webplatform.SaveFileAsync(platform.SaveFileOptions{
 		Title:            options.Title,

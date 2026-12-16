@@ -205,3 +205,48 @@ func TestAsyncFileValidation(t *testing.T) {
 		t.Fatal("a negative offset started a read")
 	}
 }
+
+func TestOpenDirectoryFilesAsyncReturnsRelativePaths(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "project")
+	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{
+		"a.txt":     "first",
+		"sub/b.txt": "second",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	driver, err := NewDriver(Config{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+	if err := driver.QueueOpenDirectory(root, nil); err != nil {
+		t.Fatal(err)
+	}
+	var files []FileRef
+	var openErr error
+	if err := OpenDirectoryFilesAsync(OpenDirectoryOptions{Title: "Upload folder"}, func(got []FileRef, err error) {
+		files, openErr = got, err
+	}); err != nil || openErr != nil {
+		t.Fatalf("OpenDirectoryFilesAsync = %v, %v", err, openErr)
+	}
+	want := map[string]string{"project/a.txt": "first", "project/sub/b.txt": "second"}
+	if len(files) != len(want) {
+		t.Fatalf("files = %d, want %d", len(files), len(want))
+	}
+	for _, file := range files {
+		if data, ok := want[file.RelPath()]; !ok {
+			t.Fatalf("unexpected relative path %q", file.RelPath())
+		} else {
+			var all []byte
+			if err := file.ReadAll(func(chunk []byte, err error) { all, openErr = chunk, err }); err != nil || openErr != nil || string(all) != data {
+				t.Fatalf("%s = %q, %v, %v", file.RelPath(), all, err, openErr)
+			}
+		}
+		delete(want, file.RelPath())
+	}
+}

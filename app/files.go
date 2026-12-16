@@ -34,6 +34,16 @@ func (file FileRef) Path() string {
 	return ""
 }
 
+// RelPath is the file's path relative to the folder chosen through
+// OpenDirectoryFilesAsync, starting with that folder's name; it is empty for a
+// file chosen through OpenFilesAsync and for a drop.
+func (file FileRef) RelPath() string {
+	if located, ok := file.ref.(interface{ RelPath() string }); ok {
+		return located.RelPath()
+	}
+	return ""
+}
+
 // Size is the file's length in bytes.
 func (file FileRef) Size() int64 {
 	if file.ref == nil {
@@ -214,6 +224,32 @@ func OpenFilesAsync(options OpenFileOptions, done func([]FileRef, error)) error 
 	})
 	if err != nil {
 		return asyncFileError("open files", err)
+	}
+	return nil
+}
+
+// OpenDirectoryFilesAsync asks for one folder and hands back every regular
+// file inside it, each carrying its path relative to the chosen folder
+// (RelPath). On the Web target the browser's directory input answers through
+// a Promise; native targets walk the folder chosen by OpenDirectory before
+// returning. done runs exactly once. Cancellation is ErrCanceled.
+func OpenDirectoryFilesAsync(options OpenDirectoryOptions, done func([]FileRef, error)) error {
+	if done == nil {
+		return fmt.Errorf("app: nil file callback")
+	}
+	err := asyncOpenDirectoryFiles(options, func(files []platform.FileRef, err error) {
+		if err != nil {
+			done(nil, asyncFileError("open directory files", err))
+			return
+		}
+		refs := make([]FileRef, len(files))
+		for index, file := range files {
+			refs[index] = FileRef{ref: file}
+		}
+		done(refs, nil)
+	})
+	if err != nil {
+		return asyncFileError("open directory files", err)
 	}
 	return nil
 }

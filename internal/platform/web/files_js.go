@@ -76,28 +76,34 @@ func openFilesWithPicker(picker js.Value, options platform.OpenFilesOptions, don
 }
 
 func newDOMFile(file js.Value) platform.FileRef {
-	return &domFile{
+	dom := &domFile{
 		file: file,
 		name: file.Get("name").String(),
 		size: int64(file.Get("size").Float()),
 		mime: file.Get("type").String(),
 	}
+	if relative := file.Get("webkitRelativePath"); relative.Type() == js.TypeString {
+		dom.relPath = relative.String()
+	}
+	return dom
 }
 
 // FileRefFromDOM wraps one browser File delivered by a drop.
 func FileRefFromDOM(file js.Value) platform.FileRef { return newDOMFile(file) }
 
 type domFile struct {
-	file js.Value
-	name string
-	size int64
-	mime string
+	file    js.Value
+	name    string
+	size    int64
+	mime    string
+	relPath string
 }
 
-func (file *domFile) Name() string { return file.name }
-func (file *domFile) Size() int64  { return file.size }
-func (file *domFile) MIME() string { return file.mime }
-func (file *domFile) IsDir() bool  { return false }
+func (file *domFile) Name() string    { return file.name }
+func (file *domFile) RelPath() string { return file.relPath }
+func (file *domFile) Size() int64     { return file.size }
+func (file *domFile) MIME() string    { return file.mime }
+func (file *domFile) IsDir() bool     { return false }
 
 func (file *domFile) Read(offset int64, length int, done func([]byte, error)) error {
 	if done == nil {
@@ -131,22 +137,42 @@ func (file *domFile) Read(offset int64, length int, done func([]byte, error)) er
 	}, func(err error) { done(nil, fileError(err)) })
 }
 
+// OpenDirectoryFilesAsync shows the browser's folder picker and returns every
+// file inside the chosen folder, each with the folder's name leading its
+// webkitRelativePath as RelPath. It uses the directory file input, which every
+// browser engine supports. done runs on the event loop, exactly once.
+func OpenDirectoryFilesAsync(options platform.OpenDirectoryOptions, done func([]platform.FileRef, error)) error {
+	if done == nil {
+		return fmt.Errorf("%w: nil file callback", ErrUnavailable)
+	}
+	return openInputWithAttrs(platform.OpenFilesOptions{Title: options.Title, AllowMultiple: true}, true, done)
+}
+
 // openFilesWithInput is the fallback for browsers without the File System
 // Access API. The browser owns the dialog and exposes only the chosen File
 // objects; cancel is reported by the input's cancel event where it exists and,
 // on older browsers, when the window regains focus with no files chosen.
 func openFilesWithInput(options platform.OpenFilesOptions, done func([]platform.FileRef, error)) error {
+	return openInputWithAttrs(options, false, done)
+}
+
+func openInputWithAttrs(options platform.OpenFilesOptions, directory bool, done func([]platform.FileRef, error)) error {
 	document := js.Global().Get("document")
 	if document.Type() != js.TypeObject || document.IsNull() {
 		return fmt.Errorf("%w: document is not present", ErrUnavailable)
 	}
 	input := document.Call("createElement", "input")
 	input.Set("type", "file")
-	if options.AllowMultiple {
+	if directory {
+		input.Set("webkitdirectory", true)
 		input.Set("multiple", true)
-	}
-	if accept := acceptAttribute(options.Filters); accept != "" {
-		input.Set("accept", accept)
+	} else {
+		if options.AllowMultiple {
+			input.Set("multiple", true)
+		}
+		if accept := acceptAttribute(options.Filters); accept != "" {
+			input.Set("accept", accept)
+		}
 	}
 	style := input.Get("style")
 	style.Set("position", "fixed")

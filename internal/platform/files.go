@@ -19,6 +19,12 @@ type OpenFilesOptions struct {
 	AllowMultiple bool
 }
 
+// OpenDirectoryOptions describes a directory picker.
+type OpenDirectoryOptions struct {
+	Title           string
+	ShowHiddenFiles bool
+}
+
 // SaveFileOptions describes a save-file picker.
 type SaveFileOptions struct {
 	Title            string
