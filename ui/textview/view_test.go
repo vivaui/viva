@@ -26,6 +26,8 @@ type output struct {
 	copied       []string
 	hook         bool    // copy through Spec.Copy instead of the clipboard
 	contentWidth float32 // when positive, enables sideways scrolling
+	weight       float32 // Spec.Font.Weight, zero for the default
+	bold         string  // text a span marks bold
 }
 
 func openOutput(t *testing.T, lines ...string) *output {
@@ -46,7 +48,7 @@ func (o *output) declare() {
 	spec := textview.Spec{
 		Label:        "Output",
 		Source:       o.lines,
-		Font:         gfx.TextStyle{Size: 13, Mono: true, Color: gfx.RGB(0x20, 0x20, 0x20)},
+		Font:         gfx.TextStyle{Size: 13, Mono: true, Weight: o.weight, Color: gfx.RGB(0x20, 0x20, 0x20)},
 		LineHeight:   18,
 		PadX:         4,
 		Selection:    gfx.RGBA(0x40, 0x80, 0xff, 0.4),
@@ -55,6 +57,9 @@ func (o *output) declare() {
 		Spans: func(n int, text string, dst []textview.Span) []textview.Span {
 			if at := strings.Index(text, o.link); o.link != "" && at >= 0 {
 				dst = append(dst, textview.Span{From: at, To: at + len(o.link), Link: true, Color: gfx.RGB(0, 0, 0xc0)})
+			}
+			if at := strings.Index(text, o.bold); o.bold != "" && at >= 0 {
+				dst = append(dst, textview.Span{From: at, To: at + len(o.bold), Bold: true})
 			}
 			return dst
 		},
