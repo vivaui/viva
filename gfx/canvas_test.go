@@ -127,6 +127,78 @@ func TestAControlScrolledAwayStaysAKeyboardStop(t *testing.T) {
 	}
 }
 
+// A scroll area inside a clipped panel keeps a control it scrolled far away as
+// a keyboard stop, though the control lies past the panel's own edge too: the
+// scroll moved it there, and scrolling brings it into the panel with the list.
+// The stop sits at the edge of what of the list the panel shows.
+func TestAControlScrolledPastAClippedPanelStaysAKeyboardStop(t *testing.T) {
+	var canvas Canvas
+	panel := Rect{X: 180, Y: 140, Width: 140, Height: 100}
+	list := Rect{X: 200, Y: 150, Width: 100, Height: 80}
+	canvas.Clip(panel)
+	canvas.ClipScroll(list, 0)
+	canvas.HitWithLabel(Item(1), Rect{X: 220, Y: 900, Width: 40, Height: 20}, "Far below")
+	canvas.HitWithLabel(Item(2), Rect{X: 220, Y: -500, Width: 40, Height: 20}, "Far above")
+	// A row clipping its own content: the control it holds is moved with it.
+	canvas.Clip(Rect{X: 200, Y: 600, Width: 100, Height: 30})
+	canvas.HitWithLabel(Item(3), Rect{X: 220, Y: 605, Width: 40, Height: 20}, "In a clipped row")
+	canvas.Unclip()
+	canvas.Unclip()
+	canvas.Unclip()
+	hits := canvas.Hits()
+	want := []Rect{{X: 220, Y: 230}, {X: 220, Y: 150}, {X: 220, Y: 230}}
+	if len(hits) != len(want) {
+		t.Fatalf("hits = %+v, want %d offscreen stops", hits, len(want))
+	}
+	for index, hit := range hits {
+		if hit.ID != Item(index+1) || !hit.Offscreen || hit.Bounds != want[index] {
+			t.Fatalf("hit %d = %+v, want an offscreen stop at %v", index, hit, want[index])
+		}
+	}
+}
+
+// What the allowance does not cover keeps no stop: a panel that misses the
+// control across the way the list moves it, a panel that hides the list
+// itself, a row clip inside the list that cuts the control off, and a control
+// out of the list on both axes past the panel.
+func TestAControlNoScrollOfTheListCanShowKeepsNoStop(t *testing.T) {
+	var canvas Canvas
+	canvas.Clip(Rect{Width: 50, Height: 300})
+	canvas.ClipScroll(Rect{Width: 100, Height: 100}, 0)
+	canvas.HitWithLabel(Item(1), Rect{X: 60, Y: 400, Width: 30, Height: 20}, "Right of the panel")
+	canvas.Clip(Rect{X: 0, Y: 400, Width: 5, Height: 20})
+	canvas.HitWithLabel(Item(2), Rect{X: 20, Y: 400, Width: 20, Height: 20}, "Cut off in its row")
+	canvas.Unclip()
+	canvas.HitWithLabel(Item(3), Rect{X: 300, Y: 400, Width: 20, Height: 20}, "Out on both axes")
+	canvas.Unclip()
+	canvas.Unclip()
+	canvas.Clip(Rect{Width: 100, Height: 100})
+	canvas.ClipScroll(Rect{Y: 400, Width: 100, Height: 100}, 0)
+	canvas.HitWithLabel(Item(4), Rect{X: 10, Y: 900, Width: 50, Height: 20}, "In a hidden list")
+	canvas.Unclip()
+	canvas.Unclip()
+	if hits := canvas.Hits(); len(hits) != 0 {
+		t.Fatalf("hits = %+v, want none", hits)
+	}
+}
+
+// A control two nested scroll areas both miss is left as it was: whether
+// scrolling them together shows it is not decided from the clips, so it keeps
+// no stop past a panel, and keeps one as before with no panel around.
+func TestAControlPastTwoNestedScrollsIsLeftAsBefore(t *testing.T) {
+	var canvas Canvas
+	canvas.Clip(Rect{Width: 100, Height: 100})
+	canvas.ClipScroll(Rect{Width: 100, Height: 100}, 0)
+	canvas.ClipScroll(Rect{Y: 300, Width: 100, Height: 50}, 0)
+	canvas.HitWithLabel(Item(1), Rect{X: 10, Y: 400, Width: 50, Height: 20}, "Past both, in a panel")
+	canvas.Unclip()
+	canvas.Unclip()
+	canvas.Unclip()
+	if hits := canvas.Hits(); len(hits) != 0 {
+		t.Fatalf("hits = %+v, want none past a panel", hits)
+	}
+}
+
 func TestOverlayClipEscapesScrollButRestoresItsOwner(t *testing.T) {
 	var canvas Canvas
 	page := Rect{Width: 400, Height: 300}
@@ -518,5 +590,159 @@ func TestSnapBorderWidthAndEdgeMatchCanvasSnapping(t *testing.T) {
 		if got.X != SnapEdge(10.4, scale) || got.Width != canvas.BorderWidth(1) || got.Width != SnapBorderWidth(1, scale) {
 			t.Fatalf("scale %v: Fill hairline %+v != SnapEdge %v / BorderWidth %v", scale, got, SnapEdge(10.4, scale), canvas.BorderWidth(1))
 		}
+	}
+}
+
+func TestAControlPastTwoNestedScrollsAloneStaysAStop(t *testing.T) {
+	var canvas Canvas
+	canvas.ClipScroll(Rect{Width: 100, Height: 100}, 0)
+	canvas.ClipScroll(Rect{Y: 300, Width: 100, Height: 50}, 0)
+	canvas.HitWithLabel(Item(1), Rect{X: 10, Y: 400, Width: 50, Height: 20}, "Past both")
+	canvas.Unclip()
+	canvas.Unclip()
+	hits := canvas.Hits()
+	if len(hits) != 1 || !hits[0].Offscreen {
+		t.Fatalf("hits = %+v, want the offscreen stop kept as before", hits)
+	}
+}
+
+func TestAPanelAroundOneScrollIsTheOnlyAllowance(t *testing.T) {
+	cases := []struct {
+		name  string
+		panel float32
+		draw  func(*Canvas)
+		want  []Rect
+	}{
+		{"a scroll inside the one that missed", 100, func(canvas *Canvas) {
+			canvas.ClipScroll(Rect{Y: 105, Width: 100, Height: 40}, 0)
+			canvas.HitWithLabel(Item(1), Rect{X: 10, Y: 110, Width: 20, Height: 20}, "Nested")
+			canvas.Unclip()
+		}, nil},
+		{"rows that show none of it together", 100, func(canvas *Canvas) {
+			canvas.Clip(Rect{Y: 105, Width: 100, Height: 5})
+			canvas.Clip(Rect{Y: 115, Width: 100, Height: 5})
+			canvas.HitWithLabel(Item(1), Rect{X: 10, Y: 105, Width: 20, Height: 15}, "Hidden")
+			canvas.Unclip()
+			canvas.Unclip()
+		}, nil},
+		{"beside a list that only moves up and down", 100, func(canvas *Canvas) {
+			canvas.HitWithLabel(Item(1), Rect{X: 120, Y: 10, Width: 20, Height: 20}, "Beside")
+		}, nil},
+		{"with no height", 100, func(canvas *Canvas) {
+			canvas.HitWithLabel(Item(1), Rect{X: 10, Y: 20, Width: 20}, "Flat")
+		}, nil},
+		{"a row showing it beside a narrow panel", 40, func(canvas *Canvas) {
+			canvas.Clip(Rect{X: 50, Y: 99, Width: 50, Height: 50})
+			canvas.HitWithLabel(Item(1), Rect{X: 10, Y: 110, Width: 60, Height: 10}, "Row")
+			canvas.Unclip()
+		}, nil},
+		{"a row ending where a panel starts", -50.3, func(canvas *Canvas) {
+			canvas.Clip(Rect{Y: 110, Width: 50.3, Height: 20})
+			canvas.HitWithLabel(Item(1), Rect{X: 8.4, Y: 110, Width: 60, Height: 20}, "Edge")
+			canvas.Unclip()
+		}, nil},
+		{"rows that meet at an edge", 100, func(canvas *Canvas) {
+			canvas.Clip(Rect{Y: 110, Width: 50.3, Height: 20})
+			canvas.Clip(Rect{X: 50.3, Y: 110, Width: 40, Height: 20})
+			canvas.HitWithLabel(Item(1), Rect{X: 8.4, Y: 110, Width: 60, Height: 20}, "Between")
+			canvas.Unclip()
+			canvas.Unclip()
+		}, nil},
+		{"a row clip off to one side", 100, func(canvas *Canvas) {
+			canvas.Clip(Rect{X: 50, Y: 99, Width: 50, Height: 50})
+			canvas.HitWithLabel(Item(1), Rect{X: 10, Y: 110, Width: 60, Height: 10}, "Row")
+			canvas.Unclip()
+		}, []Rect{{X: 10, Y: 100}}},
+	}
+	for _, test := range cases {
+		var canvas Canvas
+		panel := Rect{Width: test.panel, Height: 100}
+		if test.panel < 0 { // a panel of 40 starting at -panel
+			panel = Rect{X: -test.panel, Width: 40, Height: 100}
+		}
+		canvas.Clip(panel)
+		canvas.ClipScroll(Rect{Width: 100, Height: 100}, 0)
+		test.draw(&canvas)
+		canvas.Unclip()
+		canvas.Unclip()
+		hits := canvas.Hits()
+		if len(hits) != len(test.want) {
+			t.Fatalf("%s: hits = %+v, want %v", test.name, hits, test.want)
+		}
+		for index, hit := range hits {
+			if !hit.Offscreen || hit.Bounds != test.want[index] {
+				t.Fatalf("%s: hit = %+v, want an offscreen stop at %v", test.name, hit, test.want[index])
+			}
+		}
+	}
+}
+
+func TestAListThePanelsHideKeepsNoStop(t *testing.T) {
+	var canvas Canvas
+	canvas.Clip(Rect{Y: 8.4, Width: 100, Height: 100})
+	canvas.Clip(Rect{Y: 50.3, Width: 100, Height: 50})
+	canvas.ClipScroll(Rect{Width: 100, Height: 50.3}, 0)
+	canvas.HitWithLabel(Item(1), Rect{X: 10, Y: 110, Width: 20, Height: 20}, "Hidden list")
+	canvas.Unclip()
+	canvas.Unclip()
+	canvas.Unclip()
+	if hits := canvas.Hits(); len(hits) != 0 {
+		t.Fatalf("hits = %+v, want none in a list out of sight", hits)
+	}
+}
+
+func TestAStopPastAPanelSitsOnTheListsEdge(t *testing.T) {
+	var canvas Canvas
+	canvas.Clip(Rect{Width: 100, Height: 80})
+	canvas.ClipScroll(Rect{Y: 8.1, Width: 100, Height: 42.7}, 0)
+	canvas.HitWithLabel(Item(1), Rect{X: 10, Y: 75, Width: 20, Height: 20}, "Below")
+	canvas.Unclip()
+	canvas.Unclip()
+	hits := canvas.Hits()
+	if len(hits) != 1 || hits[0].Bounds != (Rect{X: 10, Y: float32(8.1) + float32(42.7)}) {
+		t.Fatalf("hits = %+v, want a stop at the list's edge", hits)
+	}
+}
+
+func TestAPanelCuttingIntoTheListKeepsNoStop(t *testing.T) {
+	var canvas Canvas
+	canvas.Clip(Rect{Width: 100, Height: 80})
+	canvas.ClipScroll(Rect{Width: 100, Height: 100}, 0)
+	canvas.HitWithLabel(Item(1), Rect{X: 10, Y: 100, Width: 20, Height: 20}, "Below")
+	canvas.Unclip()
+	canvas.Unclip()
+	if hits := canvas.Hits(); len(hits) != 0 {
+		t.Fatalf("hits = %+v, want none: Tab would bring it only under the panel", hits)
+	}
+}
+
+func TestAListWithNoRoomOrATallControlKeepsNoStop(t *testing.T) {
+	var canvas Canvas
+	canvas.Clip(Rect{Width: 100, Height: 100})
+	canvas.ClipScroll(Rect{Y: 50, Width: 100}, 0)
+	canvas.HitWithLabel(Item(1), Rect{X: 10, Y: 120, Width: 20, Height: 20}, "No room")
+	canvas.Unclip()
+	canvas.Unclip()
+	canvas.Clip(Rect{Width: 100, Height: 20})
+	canvas.ClipScroll(Rect{Width: 100, Height: 20}, 0)
+	canvas.Clip(Rect{Y: 48, Width: 100, Height: 12})
+	canvas.HitWithLabel(Item(2), Rect{X: 10, Y: 24, Width: 20, Height: 36}, "Taller than the list")
+	canvas.Unclip()
+	canvas.Unclip()
+	canvas.Unclip()
+	if hits := canvas.Hits(); len(hits) != 0 {
+		t.Fatalf("hits = %+v, want none", hits)
+	}
+}
+
+func TestAControlAsTallAsTheListKeepsItsStop(t *testing.T) {
+	var canvas Canvas
+	canvas.Clip(Rect{Width: 120, Height: 40})
+	canvas.ClipScroll(Rect{X: 10, Y: 8.1, Width: 100, Height: 24}, 0)
+	canvas.HitWithLabel(Item(1), Rect{X: 20, Y: 48.1, Width: 40, Height: 24}, "Exact")
+	canvas.Unclip()
+	canvas.Unclip()
+	if hits := canvas.Hits(); len(hits) != 1 || !hits[0].Offscreen {
+		t.Fatalf("hits = %+v, want an offscreen stop", hits)
 	}
 }
