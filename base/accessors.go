@@ -297,6 +297,11 @@ func (x *Extra) GetPicker() *ColorPickerState { return x.picker }
 // GetPickerLook reads the pickerLook of Extra for the styled painting layer.
 func (x *Extra) GetPickerLook() ColorPickerLook { return x.pickerLook }
 
+// GetPlaceholderColor reads the placeholder color of Extra and whether it was set.
+func (x *Extra) GetPlaceholderColor() (Color, bool) {
+	return x.placeholder, x.placeholderOn
+}
+
 // GetRing reads the ring of Extra for the styled painting layer.
 func (x *Extra) GetRing() Color { return x.ring }
 

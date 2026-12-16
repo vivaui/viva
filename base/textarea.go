@@ -46,10 +46,12 @@ type TextareaSnapshot struct {
 	Value        string
 	DisplayValue string
 	Placeholder  string
-	Hint         string
-	Disabled     bool
-	ReadOnly     bool
-	Invalid      bool
+	// PlaceholderColor colors Placeholder; zero keeps the theme's muted foreground.
+	PlaceholderColor Color
+	Hint             string
+	Disabled         bool
+	ReadOnly         bool
+	Invalid          bool
 	// Secure makes it a password field, as InputSnapshot.Secure does for a
 	// single-line one: the value is never exposed, DisplayValue is ignored, and
 	// the box paints one bullet in place of each rune of Value, a line break
@@ -78,6 +80,10 @@ type TextareaSnapshot struct {
 	// size and the regular weight. A page's element passes its own FontSize and
 	// Weight here, so the rows, the caret and the native editor agree.
 	TextSize, TextWeight float32
+	// LineHeight is each row's vertical advance; zero keeps the body size plus
+	// seven. A page's element passes its own LineHeight here, so the rows, the
+	// caret and AutoGrow's measure agree.
+	LineHeight float32
 	// InsetTop reserves room above the editor for caller-owned controls. The
 	// native text bounds and caret placement use the same inset as the paint.
 	InsetTop float32
@@ -387,9 +393,19 @@ func (layout *TextareaLayout) ContentHeightUpTo(canvas *gfx.Canvas, theme gfx.Th
 // ContentHeightUpToStyle is ContentHeightUpTo for a styled textarea. Width is the
 // space available to the rows inside the control's horizontal padding.
 func (layout *TextareaLayout) ContentHeightUpToStyle(canvas *gfx.Canvas, text string, style gfx.TextStyle, width float32, noWrap bool, maxRows int) float32 {
-	layout.FitStyle(canvas, text, style, width, !noWrap)
-	rows := layout.realizeUpTo(maxRows)
+	rows := layout.RowCountUpToStyle(canvas, text, style, width, noWrap, maxRows)
 	return textareaMax(64, float32(rows)*(style.Size+7)+2*textareaPadY)
+}
+
+// RowCountUpToStyle fits text at width (the content width inside the control's
+// horizontal padding) with style and returns how many rows it takes: exactly while
+// that is no more than maxRows, and more than maxRows when it takes more. A
+// negative maxRows counts every row. The rows it wraps are the ones the next paint
+// at that width and style uses. The returned count is what AutoGrow multiplies by
+// the box's own line height; it carries no minimum height.
+func (layout *TextareaLayout) RowCountUpToStyle(canvas *gfx.Canvas, text string, style gfx.TextStyle, width float32, noWrap bool, maxRows int) int {
+	layout.FitStyle(canvas, text, style, width, !noWrap)
+	return layout.realizeUpTo(maxRows)
 }
 
 // BoxWidth is the outer width the box was last laid out in, which AutoGrow

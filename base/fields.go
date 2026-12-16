@@ -17,10 +17,12 @@ type InputSnapshot struct {
 	Value        string
 	DisplayValue string
 	Placeholder  string
-	Hint         string
-	Disabled     bool
-	ReadOnly     bool
-	Invalid      bool
+	// PlaceholderColor colors Placeholder; zero keeps the theme's muted foreground.
+	PlaceholderColor Color
+	Hint             string
+	Disabled         bool
+	ReadOnly         bool
+	Invalid          bool
 	// Warning paints the field with the warning border: something to look at, not a
 	// failure. Invalid wins over it.
 	Warning         bool

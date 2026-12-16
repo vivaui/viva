@@ -163,6 +163,9 @@ func inputPaintLine(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, value,
 	if value == "" {
 		value = placeholder
 		color = theme.MutedForeground
+		if snapshot.PlaceholderColor != (gfx.Color{}) {
+			color = snapshot.PlaceholderColor
+		}
 		// A placeholder that does not fit ends in an ellipsis, as it does in a native
 		// field, instead of being cut mid-word by the field's edge.
 		value = inputFitPlaceholder(canvas, value, textStyle, bounds.Width)

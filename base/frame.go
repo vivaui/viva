@@ -256,6 +256,8 @@ type Extra struct {
 	swatchChosen  bool
 	picker        *ColorPickerState // a ColorPicker's state, painted by paintColorPicker
 	pickerLook    ColorPickerLook   // how it looks
+	placeholder   Color             // PlaceholderColor: the placeholder ink of a text field
+	placeholderOn bool
 }
 
 // frame is one page being declared. It is handed to the function given to

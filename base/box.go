@@ -398,6 +398,14 @@ func (b Box) Color(c Color) Box {
 	n.Flags |= flagHasColor
 	return b
 }
+
+// PlaceholderColor colors the placeholder of an Input or TextArea, as Color
+// colors its value text. A zero color keeps the theme's muted foreground.
+func (b Box) PlaceholderColor(c Color) Box {
+	extra := b.f.Extra(b.i)
+	extra.placeholder, extra.placeholderOn = c, true
+	return b
+}
 func (b Box) Muted() Box {
 	b.N()
 	return b.Color(b.f.Palette.MutedForeground)

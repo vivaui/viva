@@ -61,3 +61,29 @@ func TestTextAreaAutoGrowAllocatesNothingOnceWarm(t *testing.T) {
 		t.Fatalf("a warm AutoGrow textarea allocates %v times a frame, want 0", allocations)
 	}
 }
+
+// A compact composer can lower AutoGrow's minimum height with MinHeight, and
+// LineHeight moves every row's advance in both the measure and the paint.
+func TestTextAreaAutoGrowMinHeightAndLineHeight(t *testing.T) {
+	measure := func(value string, configure func(ui.Box) ui.Box) (height float32, box ui.Box) {
+		var notes ui.Field
+		notes.SetText(value)
+		view := func() {
+			ui.Column().Pad(16).Children(func() {
+				box = configure(ui.TextArea(&notes, "Prompt", "").Width(300).AutoGrow(5))
+			})
+		}
+		page := ui.NewPage(ui.PageConfig{View: view})
+		drawPage(page, benchCanvas(), view)
+		return box.Rect().Height, box
+	}
+	const compact = float32(48)
+	if got, _ := measure("one line", func(b ui.Box) ui.Box { return b.MinHeight(compact).LineHeight(21) }); got != compact {
+		t.Errorf("one compact row is %v tall, want the %v MinHeight", got, compact)
+	}
+	const line = float32(24)
+	want := float32(3)*line + 2*base.TextareaPadY
+	if got, _ := measure("one\ntwo\nthree", func(b ui.Box) ui.Box { return b.LineHeight(line) }); got != want {
+		t.Errorf("three rows at LineHeight(%v) are %v tall, want %v", line, got, want)
+	}
+}

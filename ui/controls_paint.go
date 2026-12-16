@@ -335,6 +335,9 @@ func measureTextareaNode(f *Frame, n *Node) {
 	if textSize <= 0 {
 		textSize = f.Palette.Metrics.FontSizeM
 	}
+	if n.FontSize > 0 {
+		textSize = n.FontSize
+	}
 	line := textSize + 7
 	if n.LineH > 0 {
 		line = n.LineH
@@ -342,43 +345,46 @@ func measureTextareaNode(f *Frame, n *Node) {
 	n.Pref = [2]float32{n.PadX(), line + n.PadY()}
 	insets := snapshot.InsetTop + snapshot.BottomInset(f.Palette)
 	if n.Flags&FlagThemed != 0 {
-		n.Pref = [2]float32{0, max(64, line+n.PadY()+insets)}
+		n.Pref = [2]float32{0, line + n.PadY() + insets}
 		if n.MaxLines == 0 {
 			return
 		}
 	}
 	if n.MaxLines > 0 {
 		// AutoGrow: the rows measured by the same layout the paint will use,
-		// capped at n.MaxLines rows and never below the control's minimum.
+		// capped at n.MaxLines rows. The control's minimum height (the theme's
+		// 64 pixels unless the element asked for its own MinHeight) is applied by
+		// the layout clamp, not here, so a compact composer can be shorter.
 		// The width is the one the last layout gave the box, which the first
 		// paint records and then asks for before it is shown.
 		if layout := snapshot.Layout; layout != nil {
 			if width := layout.BoxWidth(); width > 0 {
 				maxRows := int(n.MaxLines)
-				var height float32
-				if n.Flags&FlagMono != 0 || snapshot.Mono {
-					if n.FontSize > 0 {
-						textSize = n.FontSize
-					}
-					face := snapshot.MonoFace
-					if n.Flags&FlagMono != 0 {
-						face = n.Face
-					}
-					inset := n.PadX()
-					if n.Flags&(FlagThemed|FlagSetPad) == FlagThemed {
-						var theme gfx.Theme
-						inset = 2 * f.RecipeTheme(n, &theme).Metrics.TextInsetX()
-					}
-					width = max(0, width-inset-snapshot.InsetRight)
-					style := gfx.TextStyle{Size: textSize, Mono: true, MonoFace: face}
-					layout.Conceal(snapshot.Secure)
-					height = layout.ContentHeightUpToStyle(f.Surface, snapshot.LayoutText(), style, width, snapshot.NoWrap, maxRows)
-					line = textSize + 7
-				} else {
-					height = layout.ContentHeightUpTo(f.Surface, f.Palette, snapshot.LayoutText(), width, snapshot.NoWrap, maxRows)
+				weight := snapshot.TextWeight
+				if n.WeightSet || n.Weight != 0 {
+					weight = n.Weight
 				}
+				style := gfx.TextStyle{Size: textSize, Weight: weight}
+				inset := n.PadX()
+				if n.Flags&(FlagThemed|FlagSetPad) == FlagThemed {
+					var theme gfx.Theme
+					inset = 2 * f.RecipeTheme(n, &theme).Metrics.TextInsetX()
+				}
+				if n.Flags&FlagMono != 0 || snapshot.Mono {
+					style.Mono = true
+					style.MonoFace = snapshot.MonoFace
+					if n.Flags&FlagMono != 0 {
+						style.MonoFace = n.Face
+					}
+				}
+				width = max(0, width-inset-snapshot.InsetRight)
+				if style.Mono {
+					layout.Conceal(snapshot.Secure)
+				}
+				rows := layout.RowCountUpToStyle(f.Surface, snapshot.LayoutText(), style, width, snapshot.NoWrap, maxRows)
+				height := float32(rows)*line + 2*base.TextareaPadY
 				maxHeight := float32(maxRows)*line + 2*base.TextareaPadY
-				n.Pref[AxisY] = max(64, min(height, maxHeight))
+				n.Pref[AxisY] = min(height, maxHeight)
 			}
 		}
 	}
@@ -559,6 +565,11 @@ func paintInput(f *Frame, n *Node) {
 	if n.Flags&FlagHasColor != 0 {
 		snapshot.Text.Color = n.Color
 	}
+	if n.Ext != 0 {
+		if color, set := f.Exts[n.Ext].GetPlaceholderColor(); set {
+			snapshot.PlaceholderColor = color
+		}
+	}
 	if n.Flags&FlagMono != 0 {
 		snapshot.Text.Mono, snapshot.Text.MonoFace = true, n.Face
 	}
@@ -584,6 +595,14 @@ func paintTextarea(f *Frame, n *Node) {
 	}
 	if n.WeightSet || n.Weight != 0 {
 		snapshot.TextWeight = n.Weight
+	}
+	if n.LineH > 0 {
+		snapshot.LineHeight = n.LineH
+	}
+	if n.Ext != 0 {
+		if color, set := f.Exts[n.Ext].GetPlaceholderColor(); set {
+			snapshot.PlaceholderColor = color
+		}
 	}
 	if n.Flags&FlagMono != 0 {
 		snapshot.Mono, snapshot.MonoFace = true, n.Face

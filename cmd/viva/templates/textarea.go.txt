@@ -161,6 +161,9 @@ func textareaTextStyle(theme gfx.Theme, snapshot TextareaSnapshot) (size, weight
 func textareaPaintRows(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, value, placeholder string, snapshot TextareaSnapshot, focused bool) {
 	fontSize, weight := textareaTextStyle(theme, snapshot)
 	lineHeight := fontSize + 7
+	if snapshot.LineHeight > 0 {
+		lineHeight = snapshot.LineHeight
+	}
 	placeholderShown := value == ""
 	if placeholderShown {
 		value = placeholder
@@ -168,6 +171,9 @@ func textareaPaintRows(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, val
 	color := theme.Foreground
 	if placeholderShown {
 		color = theme.MutedForeground
+		if snapshot.PlaceholderColor != (gfx.Color{}) {
+			color = snapshot.PlaceholderColor
+		}
 	}
 	if snapshot.Disabled {
 		color.Alpha *= 0.50
