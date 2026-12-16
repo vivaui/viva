@@ -185,32 +185,30 @@ func (state *linuxTextInput) prepare(frame platform.Frame) (platform.Frame, bool
 	if state.closed {
 		return platform.Frame{}, false, nil
 	}
-	// The native text overlay owns storage sized to the old base. A shrink
-	// would have to resize it while the editor's rows are merged; rebuild the
-	// merged frame instead, which is rare and correct.
-	if frame.Update.Shrink && !frame.Update.Rebuild {
-		frame.Update = render.Update{Count: len(frame.Rectangles), Rebuild: true}
-	}
 	rectanglesChanged := !frame.Update.Empty()
 	labelsChanged := frame.TextLabels != nil
+	oldBaseLength, oldMergedLength := len(state.baseRectangles), len(state.rectangles)
 	if rectanglesChanged {
 		if frame.Update.First < 0 || frame.Update.Count < 0 || frame.Update.First > len(frame.Rectangles) || frame.Update.Count > len(frame.Rectangles)-frame.Update.First {
 			return platform.Frame{}, false, fmt.Errorf("linux: invalid canvas rectangle update")
 		}
-		if frame.Update.Rebuild {
+		switch {
+		case frame.Update.Rebuild:
 			state.baseRectangles = append(state.baseRectangles[:0], frame.Rectangles...)
-		} else if len(frame.Rectangles) > len(state.baseRectangles) {
-			// The scene appended instances. Keep the old ones and grow the base;
-			// the text decoration forces a merged rebuild below either way.
+		case len(frame.Rectangles) < len(state.baseRectangles):
+			if !frame.Update.Shrink || frame.Update.First > len(frame.Rectangles) || frame.Update.First+frame.Update.Count != len(frame.Rectangles) {
+				return platform.Frame{}, false, fmt.Errorf("linux: canvas rectangle count shrank outside a suffix update")
+			}
+			state.baseRectangles = state.baseRectangles[:len(frame.Rectangles)]
+			copy(state.baseRectangles[frame.Update.First:], frame.Rectangles[frame.Update.First:])
+		case len(frame.Rectangles) > len(state.baseRectangles):
+			// The scene appended instances. Keep the old ones and grow the base.
 			if frame.Update.First > len(state.baseRectangles) || frame.Update.First+frame.Update.Count != len(frame.Rectangles) {
 				return platform.Frame{}, false, fmt.Errorf("linux: canvas rectangle count grew outside a suffix update")
 			}
 			state.baseRectangles = append(state.baseRectangles, frame.Rectangles[len(state.baseRectangles):]...)
 			copy(state.baseRectangles[frame.Update.First:frame.Update.First+frame.Update.Count], frame.Rectangles[frame.Update.First:frame.Update.First+frame.Update.Count])
-		} else {
-			if len(state.baseRectangles) != len(frame.Rectangles) {
-				return platform.Frame{}, false, fmt.Errorf("linux: canvas rectangle count changed without rebuild")
-			}
+		default:
 			copy(state.baseRectangles[frame.Update.First:frame.Update.First+frame.Update.Count], frame.Rectangles[frame.Update.First:frame.Update.First+frame.Update.Count])
 		}
 	}
@@ -224,20 +222,32 @@ func (state *linuxTextInput) prepare(frame platform.Frame) (platform.Frame, bool
 	if !rectanglesChanged && !labelsChanged && !inputChanged {
 		return platform.Frame{Accessibility: frame.Accessibility}, false, nil
 	}
-	if rectanglesChanged && !frame.Update.Rebuild && !labelsChanged && !inputChanged && len(state.rectangles) == len(frame.Rectangles) {
+	// The base kept its length and nothing about the text state or labels changed:
+	// the overlay stays at the same slots, so the base update passes through.
+	if rectanglesChanged && !frame.Update.Rebuild && !labelsChanged && !inputChanged && len(state.baseRectangles) == oldBaseLength {
 		copy(state.rectangles[frame.Update.First:frame.Update.First+frame.Update.Count], state.baseRectangles[frame.Update.First:frame.Update.First+frame.Update.Count])
 		return platform.Frame{Update: frame.Update, Rectangles: state.rectangles, Accessibility: frame.Accessibility}, true, nil
 	}
-	oldRectangleCount := len(state.rectangles)
 	if err := state.rebuild(); err != nil {
 		return platform.Frame{}, false, err
 	}
 	merged := platform.Frame{Accessibility: frame.Accessibility}
 	if rectanglesChanged || inputChanged {
-		if inputChanged || frame.Update.Rebuild || oldRectangleCount != len(state.rectangles) {
+		if frame.Update.Rebuild {
 			merged.Update = render.Update{Count: len(state.rectangles), Rebuild: true}
 		} else {
-			merged.Update = frame.Update
+			// The base update and any overlay change are both suffixes of the merged
+			// list. Report the shortest suffix that covers them instead of rebuilding
+			// the whole merged list: the soft scene diffs that suffix by shape ID, so
+			// a blinking caret or one changed instance damages only its own pixels.
+			first := len(state.rectangles)
+			if rectanglesChanged {
+				first = min(first, frame.Update.First)
+			}
+			if inputChanged {
+				first = min(first, len(state.baseRectangles))
+			}
+			merged.Update = render.Update{First: first, Count: len(state.rectangles) - first, Shrink: len(state.rectangles) < oldMergedLength}
 		}
 		merged.Rectangles = state.rectangles
 	}

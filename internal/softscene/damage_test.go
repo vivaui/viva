@@ -73,6 +73,89 @@ func TestLargeDamageRepaintsTheWholeCanvas(t *testing.T) {
 	}
 }
 
+// Inserting or removing a shape in the middle of the list shifts every later
+// slot. The shifted shapes keep their ID and appearance, so only the inserted
+// or removed shape repaints, and the canvas still matches a full paint. Empty
+// zero-ID overlay rectangles, like a native text input's hidden caret, take no
+// part.
+func TestSuffixUpdateDamagesOnlyChangedShapes(t *testing.T) {
+	rect := func(id scene.ID, x, y, width, height float32, color scene.Color) render.Rectangle {
+		return render.Rectangle{ID: id, Bounds: scene.Rect{X: x, Y: y, Width: width, Height: height}, Color: color}
+	}
+	overlay := []render.Rectangle{{}, {}}
+	white := scene.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}
+	ink := scene.Color{Alpha: 1}
+	background := rect(1, 0, 0, 400, 300, white)
+	left := rect(2, 10, 10, 60, 30, ink)
+	right := rect(3, 300, 200, 80, 40, ink)
+	clock := rect(4, 320, 8, 60, 20, ink)
+	base := append([]render.Rectangle{background, left, right, clock}, overlay...)
+	caret := rect(5, 80, 40, 2, 16, ink)
+	withCaret := append([]render.Rectangle{background, left, caret, right, clock}, overlay...)
+
+	s := damageTestScene(t, base)
+	if _, err := s.Apply(platform.Frame{Update: render.Update{First: 2, Count: len(withCaret) - 2}, Rectangles: withCaret}); err != nil {
+		t.Fatal(err)
+	}
+	painted := s.Paint()
+	want := paintedArea([]render.Scissor{raster.Box(&caret, 1)})
+	if got := paintedArea(painted); got != want {
+		t.Fatalf("inserting a caret repainted %+v (%d pixels), want only the caret's %d pixels", painted, got, want)
+	}
+	if whole := damageTestScene(t, withCaret); !bytes.Equal(s.Canvas.Pix, whole.Canvas.Pix) {
+		t.Fatal("the partial repaint differs from a full paint after an insertion")
+	}
+
+	if _, err := s.Apply(platform.Frame{Update: render.Update{First: 2, Count: len(base) - 2, Shrink: true}, Rectangles: base}); err != nil {
+		t.Fatal(err)
+	}
+	painted = s.Paint()
+	if got := paintedArea(painted); got != want {
+		t.Fatalf("removing a caret repainted %+v (%d pixels), want only the caret's %d pixels", painted, got, want)
+	}
+	if whole := damageTestScene(t, base); !bytes.Equal(s.Canvas.Pix, whole.Canvas.Pix) {
+		t.Fatal("the partial repaint differs from a full paint after a removal")
+	}
+}
+
+// Toggling a caret that is inserted and removed in the middle of the scene
+// every frame allocates nothing to track and paint its damage.
+func TestSteadySuffixToggleAllocatesNothing(t *testing.T) {
+	rect := func(id scene.ID, x, y, width, height float32) render.Rectangle {
+		return render.Rectangle{ID: id, Bounds: scene.Rect{X: x, Y: y, Width: width, Height: height}, Color: scene.Color{Alpha: 1}}
+	}
+	background := render.Rectangle{ID: 1, Bounds: scene.Rect{Width: 400, Height: 300}, Color: scene.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}}
+	base := []render.Rectangle{background}
+	for i := range 32 {
+		base = append(base, rect(scene.ID(2+i), 10, float32(10+i*8), 100, 6))
+	}
+	caret := rect(scene.ID(100), 40, 40, 2, 16)
+	withCaret := append([]render.Rectangle{background, base[1], caret}, base[2:]...)
+	s := damageTestScene(t, base)
+	grow := platform.Frame{Update: render.Update{First: 1, Count: len(withCaret) - 1}, Rectangles: withCaret}
+	shrink := platform.Frame{Update: render.Update{First: 1, Count: len(base) - 1, Shrink: true}, Rectangles: base}
+	for _, frame := range []platform.Frame{grow, shrink} {
+		if _, err := s.Apply(frame); err != nil {
+			t.Fatal(err)
+		}
+		s.Paint()
+	}
+	step := 0
+	if allocs := testing.AllocsPerRun(50, func() {
+		frame := shrink
+		if step%2 == 0 {
+			frame = grow
+		}
+		step++
+		if _, err := s.Apply(frame); err != nil {
+			t.Fatal(err)
+		}
+		s.Paint()
+	}); allocs != 0 {
+		t.Fatalf("%g allocations per suffix toggle frame, want 0", allocs)
+	}
+}
+
 // A window whose caret and clock change every frame allocates nothing to track
 // and paint the damage.
 func TestSteadyDistantChangesAllocateNothing(t *testing.T) {

@@ -443,6 +443,106 @@ func TestCPUWindowSendsDistantDamageSeparately(t *testing.T) {
 	}
 }
 
+// Only VIVA_LINUX_RENDERER=vulkan selects the software Vulkan device; other
+// values are ignored like an unset variable.
+func TestLinuxRendererEnvOnlySelectsVulkan(t *testing.T) {
+	previous := invalidRendererReported.Swap(true)
+	defer invalidRendererReported.Store(previous)
+	for value, want := range map[string]bool{"": false, "vulkan": true, "dev-opengl": false} {
+		t.Setenv("VIVA_LINUX_RENDERER", value)
+		if got := vulkanRenderingRequested(); got != want {
+			t.Fatalf("VIVA_LINUX_RENDERER=%q: vulkanRenderingRequested() = %v, want %v", value, got, want)
+		}
+	}
+}
+
+// A caret inserted and removed in the middle of the scene is a suffix update
+// that shifts every later slot; the CPU renderer sends only the caret's pixels
+// to the server, never the shifted shapes.
+func TestCPUWindowPresentsOnlyTheCaretOnASuffixUpdate(t *testing.T) {
+	canvas := raster.NewCanvas(64, 48)
+	var calls []putCall
+	renderer := testCPUWindow(canvas, &calls, true)
+	rect := func(id scene.ID, x, y, width, height float32, color scene.Color) render.Rectangle {
+		return render.Rectangle{ID: id, Kind: scene.KindRectangle, Bounds: scene.Rect{X: x, Y: y, Width: width, Height: height}, Color: color}
+	}
+	background := rect(1, 0, 0, 64, 48, scene.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1})
+	left := rect(2, 2, 2, 20, 10, scene.Color{Blue: 1, Alpha: 1})
+	right := rect(3, 40, 30, 20, 10, scene.Color{Green: 1, Alpha: 1})
+	base := []render.Rectangle{background, left, right}
+	renderer.scene.Rects = base
+	renderer.scene.DamageAll()
+	if err := renderer.present(); err != nil {
+		t.Fatal(err)
+	}
+	caret := rect(4, 4, 30, 2, 10, scene.Color{Alpha: 1})
+	withCaret := []render.Rectangle{background, left, caret, right}
+	before := len(calls)
+	if _, err := renderer.scene.Apply(platform.Frame{Update: render.Update{First: 1, Count: len(withCaret) - 1}, Rectangles: withCaret}); err != nil {
+		t.Fatal(err)
+	}
+	if err := renderer.present(); err != nil {
+		t.Fatal(err)
+	}
+	sent := calls[before:]
+	if len(sent) != 1 || sent[0].width != 2 || sent[0].height != 10 || sent[0].x != 4 || sent[0].y != 30 {
+		t.Fatalf("inserting a caret sent %+v, want only the 2x10 caret at 4,30", sent)
+	}
+	before = len(calls)
+	if _, err := renderer.scene.Apply(platform.Frame{Update: render.Update{First: 1, Count: len(base) - 1, Shrink: true}, Rectangles: base}); err != nil {
+		t.Fatal(err)
+	}
+	if err := renderer.present(); err != nil {
+		t.Fatal(err)
+	}
+	sent = calls[before:]
+	if len(sent) != 1 || sent[0].width != 2 || sent[0].height != 10 || sent[0].x != 4 || sent[0].y != 30 {
+		t.Fatalf("removing a caret sent %+v, want only the 2x10 caret at 4,30", sent)
+	}
+}
+
+// BenchmarkCPUWindowCaretBlink measures one caret inserted and removed in the
+// middle of a scene, the suffix update a blinking text caret produces: only
+// the caret's rectangle is painted and sent.
+func BenchmarkCPUWindowCaretBlink(b *testing.B) {
+	const width, height = 1280, 800
+	canvas := raster.NewCanvas(width, height)
+	var calls []putCall
+	renderer := testCPUWindow(canvas, &calls, false)
+	rect := func(id scene.ID, x, y, w, h float32, color scene.Color) render.Rectangle {
+		return render.Rectangle{ID: id, Kind: scene.KindRectangle, Bounds: scene.Rect{X: x, Y: y, Width: w, Height: h}, Color: color}
+	}
+	background := rect(1, 0, 0, width, height, scene.Color{Red: 0.97, Green: 0.97, Blue: 0.98, Alpha: 1})
+	base := []render.Rectangle{background}
+	for i := range 256 {
+		base = append(base, rect(scene.ID(2+i), 12, float32(10+i*3), float32(60+i%37), 2.5, scene.Color{Red: 0.2, Green: 0.3, Blue: 0.4, Alpha: 1}))
+	}
+	caret := rect(scene.ID(1000), 600, 400, 2, 16, scene.Color{Alpha: 1})
+	withCaret := make([]render.Rectangle, 0, len(base)+1)
+	withCaret = append(withCaret, base[:128]...)
+	withCaret = append(withCaret, caret)
+	withCaret = append(withCaret, base[128:]...)
+	grow := platform.Frame{Update: render.Update{First: 128, Count: len(withCaret) - 128}, Rectangles: withCaret}
+	shrink := platform.Frame{Update: render.Update{First: 128, Count: len(base) - 128, Shrink: true}, Rectangles: base}
+	renderer.scene.Rects = base
+	renderer.scene.DamageAll()
+	renderer.present()
+	b.ReportAllocs()
+	b.SetBytes(2 * 16 * 4)
+	for i := 0; i < b.N; i++ {
+		frame := shrink
+		if i%2 == 0 {
+			frame = grow
+		}
+		if _, err := renderer.scene.Apply(frame); err != nil {
+			b.Fatal(err)
+		}
+		if err := renderer.present(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 // The packing buffer a narrow rectangle needed is given back once the window
 // has been idle, and nothing more is due after that.
 func TestCPUWindowTrimsThePackingBufferWhenIdle(t *testing.T) {

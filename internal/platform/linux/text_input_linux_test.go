@@ -465,6 +465,51 @@ func TestLinuxTextInputPreservesPartialCanvasUpdate(t *testing.T) {
 	}
 }
 
+// A canvas shape the application inserts or removes, like a caret toggling
+// between lit and dark, changes the base rectangle count by one. The overlay
+// follows the base without forcing a whole-scene rebuild, so the soft scene
+// keeps tracking only the pixels that changed.
+func TestLinuxTextInputKeepsSuffixUpdateWhenBaseCountChanges(t *testing.T) {
+	config := platform.Config{DynamicTextInput: true}
+	state := &linuxTextInput{config: &config, engine: fixedAdvanceEngine{advance: 8}}
+	rectangles := []render.Rectangle{{ID: 1, Layer: 1}, {ID: 2, Layer: 2}, {ID: 3, Layer: 3}}
+	if _, _, err := state.prepare(platform.Frame{Update: render.Update{Count: len(rectangles), Rebuild: true}, Rectangles: rectangles}); err != nil {
+		t.Fatal(err)
+	}
+	inputState := platform.TextInput{
+		X: 10, Y: 20, Width: 120, Height: 24, FontSize: 14,
+		OnEvent: func(platform.TextEvent) (platform.TextState, error) { return platform.TextState{}, nil },
+	}
+	merged, dirty, err := state.prepare(platform.Frame{TextInput: platform.TextInputUpdate{Changed: true, Input: &inputState}})
+	if err != nil || !dirty || len(merged.Rectangles) != len(rectangles)+2 {
+		t.Fatalf("enabled input: rectangles=%d dirty=%v err=%v", len(merged.Rectangles), dirty, err)
+	}
+
+	shrunk := []render.Rectangle{rectangles[0], rectangles[2]}
+	merged, dirty, err = state.prepare(platform.Frame{Update: render.Update{First: 1, Count: 1, Shrink: true}, Rectangles: shrunk})
+	if err != nil || !dirty {
+		t.Fatalf("shrink update: dirty=%v err=%v", dirty, err)
+	}
+	if merged.Update.Rebuild || !merged.Update.Shrink || merged.Update.First != 1 || merged.Update.First+merged.Update.Count != len(merged.Rectangles) {
+		t.Fatalf("shrunk merged update = %+v for %d rectangles", merged.Update, len(merged.Rectangles))
+	}
+	if len(merged.Rectangles) != len(shrunk)+2 || merged.Rectangles[0].ID != 1 || merged.Rectangles[1].ID != 3 {
+		t.Fatalf("shrunk merged rectangles = %+v", merged.Rectangles)
+	}
+
+	grown := []render.Rectangle{rectangles[0], {ID: 4, Layer: 4}, rectangles[2]}
+	merged, dirty, err = state.prepare(platform.Frame{Update: render.Update{First: 1, Count: len(grown) - 1}, Rectangles: grown})
+	if err != nil || !dirty {
+		t.Fatalf("grow update: dirty=%v err=%v", dirty, err)
+	}
+	if merged.Update.Rebuild || merged.Update.Shrink || merged.Update.First != 1 || merged.Update.First+merged.Update.Count != len(merged.Rectangles) {
+		t.Fatalf("grown merged update = %+v for %d rectangles", merged.Update, len(merged.Rectangles))
+	}
+	if len(merged.Rectangles) != len(grown)+2 || merged.Rectangles[1].ID != 4 || merged.Rectangles[2].ID != 3 {
+		t.Fatalf("grown merged rectangles = %+v", merged.Rectangles)
+	}
+}
+
 // In a multi-line field Enter and Shift+Enter are different commands, so an
 // application can submit on one and add a line on the other.
 func TestLinuxTextInputTellsEnterFromShiftEnterInAMultilineField(t *testing.T) {

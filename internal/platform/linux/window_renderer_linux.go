@@ -64,7 +64,26 @@ func softwareRenderingRequested() bool { return os.Getenv("VIVA_SOFTWARE_RENDERI
 
 // vulkanRenderingRequested keeps the software Vulkan device that the CPU
 // renderer would otherwise replace, for comparing the two paths on one machine.
-func vulkanRenderingRequested() bool { return os.Getenv("VIVA_LINUX_RENDERER") == "vulkan" }
+// An unknown value is ignored with one warning, so a typo in the variable does
+// not look like it took effect.
+func vulkanRenderingRequested() bool {
+	switch value := os.Getenv("VIVA_LINUX_RENDERER"); value {
+	case "":
+		return false
+	case "vulkan":
+		return true
+	default:
+		if invalidRendererReported.CompareAndSwap(false, true) {
+			diag.Report(diag.Warn, "render", "renderer-env", "VIVA_LINUX_RENDERER has an unknown value; only vulkan is supported",
+				diag.String("value", value))
+		}
+		return false
+	}
+}
+
+// invalidRendererReported makes the unknown VIVA_LINUX_RENDERER warning appear
+// once per process, not once per window.
+var invalidRendererReported atomic.Bool
 
 // cpuRendererPreferred remembers that this process has no hardware Vulkan
 // device, so later windows do not create and discard a Vulkan device to find
