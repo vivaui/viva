@@ -14,13 +14,85 @@ with its own predecessor, not with whatever the application is on.
 ## Incompatible changes
 
 Newest first. This guide covers the incompatible changes documented here from
-v0.2.2 through v0.6.0 and in v0.6.8, v0.6.9, v0.6.12 and v0.7.0, including package moves as well
+v0.2.2 through v0.6.0 and in v0.6.8, v0.6.9, v0.6.12, v0.7.0 and v0.7.1, including package moves as well
 as removed members and changed signatures. Read every entry newer than the
 application's current version, together with the corresponding [release
 notes](releases/). For a target between or newer than those, also check its
 intervening release notes; this page is not a promise that other releases only
 add API. Releases before v0.2.2 are not covered: the release-note archive begins
 there.
+
+### v0.7.1 - button variants and sizes use the gpui vocabulary
+
+`Default` is now the neutral base button and `Primary` the emphasized action;
+`Danger`, `Warning`, `Success` and `Info` carry the semantic colors, and
+`Outline` and `Text` are modifiers that combine with any variant instead of
+variants of their own.
+
+| Before | After |
+| --- | --- |
+| `components.ButtonDestructive`, `Button.Destructive(label)` | `ButtonDanger`, `Button.Danger(label)` |
+| `components.ButtonDestructiveOutline`, `Button.DestructiveOutline(label)` | `Button.Outline().Danger(label)` or `Button.Danger(label).Outline()` |
+| `ButtonOutline`, `Button.Outline(label)` | `Button.Outline().Default(label)` |
+| `ui.ButtonDestructive`, `ui.Button("x").Destructive()` | `ui.ButtonDanger`, `ui.Button("x").Danger()` |
+| `ui.Button("x").DestructiveOutline()` | `ui.Button("x").DangerOutline()` |
+| `ui.Button("x").Variant(ui.ButtonOutline)` | `ui.Button("x").Outline()` |
+| `base.Box.Destructive()` | `base.Box.Danger()` |
+| `base.Box.DestructiveOutline()` | `base.Box.DangerOutline()` |
+| `buttongroup` `Destructive()` / `DestructiveOutline()` | `Danger()` / `DangerOutline()` |
+
+`components.Button.Outline()` is now a modifier on the button value
+(`components.Button{}.Outline().Danger("Delete")`) rather than a paint method,
+and `ui/buttongroup`'s `Outline()` applies the modifier to the last declared
+action whatever its variant.
+
+The middle size is a step on a scale rather than a default: `style.SizeDefault`
+is `style.SizeMedium`, and `components.ButtonSizeDefault` (and the other
+`…SizeDefault` constants in `components` and `ui`) become `…SizeMedium`. The
+phase argument of `components.ButtonContent.Phase` and
+`components.ButtonLoadingPainter` changes from `uint8` to `float32`.
+
+The default theme's primary is neutral (near-black in light, near-white in
+dark); `gfx.LightThemeBlue` and `gfx.DarkThemeBlue` keep the former Vega blue,
+and `gfx.Theme.Info` joins the theme colors with a `Primary` fallback.
+
+### v0.7.1 - a calendar takes months and choices
+
+`components.CalendarOptions.Days` is removed. A day view takes
+`Months []CalendarMonth`, each with its `Title`, optional `Year` and `Days`;
+the month and year views take `Choices []CalendarChoice`.
+
+```go
+// Before
+opts := calendar.Options{MonthTitle: title, Weekdays: weekdays, Days: days}
+// After
+opts := calendar.Options{
+	Months:   []calendar.Month{{Title: title, Days: days}},
+	Weekdays: weekdays,
+}
+```
+
+`Calendar.DayBounds` now takes a month and a day index, and
+`CalendarFocusForKey` walks `[]CalendarMonth` instead of `[]CalendarDay`.
+`ui/calendar` exposes the same types as `calendar.Month` and `calendar.Choice`.
+
+### v0.7.1 - `SingleInstance` hands over a `Launch`
+
+`singleinstance.SingleInstance` and `SingleInstanceWithOptions` pass a
+`Launch` to the handler instead of a bare `[]string`:
+
+```go
+// Before
+singleinstance.SingleInstance(id, os.Args, func(args []string) { open(args) })
+// After
+singleinstance.SingleInstance(id, os.Args, func(launch singleinstance.Launch) {
+	open(launch.Args)
+})
+```
+
+`Launch.Elevated` reports whether the requesting process runs with an elevated
+administrator token, so the handler can refuse a handoff from a lower-privileged
+process.
 
 ### v0.7.0 - a page declares without `ui.C`
 
