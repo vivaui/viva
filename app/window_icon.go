@@ -56,6 +56,35 @@ func (window *Window) SetIcon(icon WindowIcon) error {
 	return control.SetIcon(icon)
 }
 
+type applicationIconHost interface {
+	SetIcon(WindowIcon) error
+}
+
+// SetIcon replaces the icon the desktop shows for the application itself where
+// that is not owned by a window: the macOS Dock tile, including for an .app
+// bundle. Call it from the startup callback before opening the first window so
+// the Dock shows this icon from the start instead of the packaged one. Other
+// platforms return ErrUnsupported. Calls are safe from any goroutine on hosts
+// that implement them; the pixels are copied before returning. An empty or
+// invalid icon changes nothing.
+func (application *Application) SetIcon(icon WindowIcon) error {
+	if application == nil || application.host == nil {
+		return fmt.Errorf("app: application is not running")
+	}
+	if err := icon.validate(); err != nil {
+		return err
+	}
+	if icon.Size == 0 {
+		return fmt.Errorf("app: application icon must not be empty")
+	}
+	host, ok := application.host.(applicationIconHost)
+	if !ok {
+		return fmt.Errorf("%w: application icons", ErrUnsupported)
+	}
+	icon.RGBA = append([]byte(nil), icon.RGBA...)
+	return host.SetIcon(icon)
+}
+
 // StatusIcon is the picture as a status-area icon of size pixels, in the form
 // the platform's status area expects. macOS tints its icons to the menu bar, so
 // there it is the picture's mark alone, a template; Windows and Linux show an

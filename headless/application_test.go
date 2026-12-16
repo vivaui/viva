@@ -187,6 +187,20 @@ func TestProgressCommandReportsWhatTheIconWasAskedToShow(t *testing.T) {
 	}
 }
 
+func TestSetIconRecordsTheApplicationIcon(t *testing.T) {
+	application := newApplicationSession(Options{Scale: 1})
+	icon := app.WindowIcon{Size: 1, RGBA: []byte{20, 100, 220, 255}}
+	if err := application.SetIcon(icon); err != nil {
+		t.Fatal(err)
+	}
+	application.mu.Lock()
+	got := application.icon
+	application.mu.Unlock()
+	if got.Size != 1 || !bytes.Equal(got.RGBA, icon.RGBA) {
+		t.Fatalf("application icon = %d %v", got.Size, got.RGBA)
+	}
+}
+
 func TestHeadlessWatermarkRecordsStateAndRejectsClosedUpdates(t *testing.T) {
 	application := newApplicationSession(Options{Scale: 1})
 	defer application.closeAll()

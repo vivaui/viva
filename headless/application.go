@@ -67,6 +67,8 @@ type applicationSession struct {
 	// records and the "progress" command reports; a negative fraction is the
 	// absence of a bar.
 	progress float32
+	// icon is the application icon SetIcon recorded, if any.
+	icon app.WindowIcon
 	// openURL receives the links the "openurl" command delivers, as the system
 	// would deliver a registered scheme's link.
 	openURL func(string)
@@ -352,6 +354,15 @@ func (application *applicationSession) SetProgress(fraction float32) {
 	application.mu.Lock()
 	application.progress = fraction
 	application.mu.Unlock()
+}
+
+// SetIcon implements the optional application-icon host capability: it keeps
+// the pixels the application asked the desktop to show.
+func (application *applicationSession) SetIcon(icon app.WindowIcon) error {
+	application.mu.Lock()
+	application.icon = icon
+	application.mu.Unlock()
+	return nil
 }
 
 // Quit implements app.Host: every window closes and the protocol loop ends.

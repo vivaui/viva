@@ -3,6 +3,7 @@
 package app
 
 import (
+	"bytes"
 	"errors"
 	"runtime"
 	"testing"
@@ -26,6 +27,9 @@ type fakeHost struct {
 	badge string
 	// progress is the fraction the application last asked the icon to show.
 	progress float32
+	// icon is the application icon the application last set, separately from
+	// any window's icon.
+	icon WindowIcon
 }
 
 type fakeWindow struct {
@@ -116,6 +120,11 @@ func (host *fakeHost) AddStatusItem(config StatusItemConfig) (StatusItemControl,
 func (host *fakeHost) SetDockBadge(text string) { host.badge = text }
 
 func (host *fakeHost) SetProgress(fraction float32) { host.progress = fraction }
+
+func (host *fakeHost) SetIcon(icon WindowIcon) error {
+	host.icon = icon
+	return nil
+}
 
 func (host *fakeHost) SetMenuBar(menus []Menu) error {
 	host.menuBar = menus
@@ -600,6 +609,54 @@ func TestSetDockBadgeMarksTheApplicationIconAndAnEmptyTextClearsIt(t *testing.T)
 	// A program outside a running application has no Dock tile to ask.
 	var stopped *Application
 	stopped.SetDockBadge("DEV")
+}
+
+// The application icon belongs to the program, not a window: it reaches a host
+// that can change it before any window exists, owns its pixels, and is refused
+// where the desktop has no application-level icon.
+func TestSetIconReachesTheHostWithItsOwnCopy(t *testing.T) {
+	host := &fakeHost{}
+	application := &Application{host: host}
+	icon := WindowIcon{Size: 1, RGBA: []byte{20, 100, 220, 255}}
+	if err := application.SetIcon(icon); err != nil {
+		t.Fatal(err)
+	}
+	icon.RGBA[0] = 0
+	if got := host.icon; got.Size != 1 || !bytes.Equal(got.RGBA, []byte{20, 100, 220, 255}) {
+		t.Fatalf("application icon = %d %v", got.Size, got.RGBA)
+	}
+	if err := application.SetIcon(WindowIcon{}); err == nil {
+		t.Fatal("an empty application icon was accepted")
+	}
+	if err := application.SetIcon(WindowIcon{Size: 2, RGBA: []byte{1, 2, 3, 4}}); err == nil {
+		t.Fatal("a malformed application icon was accepted")
+	}
+	var stopped *Application
+	if err := stopped.SetIcon(icon); err == nil {
+		t.Fatal("a stopped application accepted an icon")
+	}
+	unsupported := &Application{host: hostWithoutApplicationIcon{Host: host}}
+	if err := unsupported.SetIcon(WindowIcon{Size: 1, RGBA: []byte{1, 2, 3, 255}}); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("a host without application icons: %v, want ErrUnsupported", err)
+	}
+}
+
+// hostWithoutApplicationIcon is a host that does not implement SetIcon.
+type hostWithoutApplicationIcon struct{ Host }
+
+// The Dock icon is made at 512 pixels and set once at startup; the call copies
+// its pixels once and allocates nothing else.
+func BenchmarkApplicationSetIcon(b *testing.B) {
+	host := &fakeHost{}
+	application := &Application{host: host}
+	icon := WindowIcon{Size: 512, RGBA: make([]byte, 512*512*4)}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := application.SetIcon(icon); err != nil {
+			b.Fatal(err)
+		}
+	}
 }
 
 func TestSetProgressReportsTheFractionAndClampsWhatIsTooMuch(t *testing.T) {

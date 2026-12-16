@@ -18,6 +18,17 @@ func (window *nativeWindow) SetIcon(icon platform.WindowIcon) error {
 	if window == nil || window.closed.Load() {
 		return fmt.Errorf("darwin: window is closed")
 	}
+	return updateDockIcon(icon)
+}
+
+// SetIcon replaces the application's Dock icon even in an .app bundle. The
+// startup callback can call it before the first window exists, so the Dock
+// never shows the packaged icon while a different one is chosen.
+func (application *nativeApplication) SetIcon(icon platform.WindowIcon) error {
+	return updateDockIcon(icon)
+}
+
+func updateDockIcon(icon platform.WindowIcon) error {
 	tile := icon.Tile(dockIconPixels, platform.MacInset)
 	pixels := C.CBytes(tile.RGBA)
 	defer C.free(pixels)

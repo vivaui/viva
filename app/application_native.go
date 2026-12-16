@@ -343,6 +343,14 @@ func (host nativeHost) SetDockBadge(text string) { host.native.SetDockBadge(text
 
 func (host nativeHost) SetProgress(fraction float32) { host.native.SetProgress(fraction) }
 
+func (host nativeHost) SetIcon(icon WindowIcon) error {
+	setter, ok := host.native.(platform.ApplicationIconSetter)
+	if !ok {
+		return fmt.Errorf("%w: application icons", ErrUnsupported)
+	}
+	return setter.SetIcon(icon.platform())
+}
+
 // SetMenuBar installs the application's own menus where the adapter has an
 // application menu bar; the adapters without one report ErrUnsupported.
 func (host nativeHost) SetMenuBar(menus []Menu) error {

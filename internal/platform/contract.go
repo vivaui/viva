@@ -252,6 +252,15 @@ type WindowIconSetter interface {
 	SetIcon(WindowIcon) error
 }
 
+// ApplicationIconSetter replaces the icon the desktop shows for the application
+// itself rather than for one window: the Dock tile on macOS, including for an
+// .app bundle. The caller owns validation and transfers an immutable copy of
+// the pixels to the adapter. It is called on the native event-loop thread and
+// may be called before any window exists.
+type ApplicationIconSetter interface {
+	SetIcon(WindowIcon) error
+}
+
 // WindowAttention is implemented by the windows of an adapter that can ask the
 // desktop to draw the user's attention to a window in the background: a Dock
 // tile bounce on macOS, a taskbar button flash on Windows, an urgency hint on

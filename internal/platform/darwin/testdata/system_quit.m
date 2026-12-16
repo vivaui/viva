@@ -78,6 +78,11 @@ static VivaAppDelegate *makeTestWindowDelegate(void) {
 int main(void) {
     @autoreleasepool {
         assert(viva_application_begin() == 0);
+        // The Dock tile waits for the first window so the startup callback can
+        // choose the application icon before the Dock shows the bundled one.
+        assert(NSApp.activationPolicy == NSApplicationActivationPolicyAccessory);
+        viva_application_become_regular();
+        assert(NSApp.activationPolicy == NSApplicationActivationPolicyRegular);
         VivaAppDelegate *window = makeTestWindowDelegate();
         [viva_application_windows addObject:window];
         [window release];

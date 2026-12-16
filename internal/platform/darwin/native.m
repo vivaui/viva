@@ -6022,7 +6022,9 @@ int viva_application_begin(void) {
         viva_application_status = 0;
         viva_application_windows = [[NSMutableArray alloc] init];
         NSApplication *application = [NSApplication sharedApplication];
-        application.activationPolicy = NSApplicationActivationPolicyRegular;
+        /* No Dock tile yet: the first window makes the program regular, after
+         * the startup callback had the chance to choose the application icon. */
+        application.activationPolicy = NSApplicationActivationPolicyAccessory;
         if (application.delegate == nil) {
             viva_application_delegate = [[VivaApplicationDelegate alloc] init];
             application.delegate = viva_application_delegate;
@@ -6039,12 +6041,23 @@ int viva_application_last_status(void) {
 }
 
 
+static void viva_application_become_regular(void) {
+    NSApplication *application = [NSApplication sharedApplication];
+    if (application.activationPolicy != NSApplicationActivationPolicyRegular) {
+        application.activationPolicy = NSApplicationActivationPolicyRegular;
+    }
+}
+
 void *viva_application_open_window(viva_window_config config) {
     @autoreleasepool {
         if (viva_application_windows == nil) {
             viva_application_status = 8;
             return NULL;
         }
+        /* The Dock tile appears once the program is regular. Doing it here
+         * lets the startup callback set the icon before the Dock shows the
+         * bundle's packaged one. */
+        viva_application_become_regular();
         id<MTLDevice> device = nil;
         id<MTLCommandQueue> commandQueue = nil;
         id<MTLRenderPipelineState> rectanglePipeline = nil;
