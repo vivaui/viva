@@ -28,26 +28,35 @@ func openWeightedOutput(t *testing.T, weight float32, bold string, lines ...stri
 // weight: output panels and the Git console draw with the style's weight like every
 // other text, without flattening bold spans into it.
 func TestRowTextInheritsTheStyleWeight(t *testing.T) {
-	for _, weight := range []float32{gfx.WeightMedium, gfx.WeightSemibold} {
-		const line = "plain bold plain"
-		o := openWeightedOutput(t, weight, "bold", line)
-		snapshot := o.driver.Snapshot()
-		for _, text := range snapshot.Texts {
-			if text.Value != line {
-				continue
-			}
-			runs := snapshot.TextRuns(text)
-			if len(runs) != 3 {
-				t.Fatalf("weight %v: runs = %+v, want plain, bold and plain", weight, runs)
-			}
-			want := []float32{weight, gfx.WeightBold, weight}
-			for index, run := range runs {
-				if run.Weight != want[index] {
-					t.Errorf("weight %v: run %d (%q) weight = %v, want %v", weight, index, line[run.Column:], run.Weight, want[index])
+	for _, tc := range []struct {
+		name   string
+		weight float32
+	}{
+		{"Medium", gfx.WeightMedium},
+		{"Semibold", gfx.WeightSemibold},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			weight := tc.weight
+			const line = "plain bold plain"
+			o := openWeightedOutput(t, weight, "bold", line)
+			snapshot := o.driver.Snapshot()
+			for _, text := range snapshot.Texts {
+				if text.Value != line {
+					continue
 				}
+				runs := snapshot.TextRuns(text)
+				if len(runs) != 3 {
+					t.Fatalf("weight %v: runs = %+v, want plain, bold and plain", weight, runs)
+				}
+				want := []float32{weight, gfx.WeightBold, weight}
+				for index, run := range runs {
+					if run.Weight != want[index] {
+						t.Errorf("weight %v: run %d (%q) weight = %v, want %v", weight, index, line[run.Column:], run.Weight, want[index])
+					}
+				}
+				return
 			}
-			return
-		}
-		t.Fatalf("weight %v: the painted text %q was not found", weight, line)
+			t.Fatalf("weight %v: the painted text %q was not found", weight, line)
+		})
 	}
 }
