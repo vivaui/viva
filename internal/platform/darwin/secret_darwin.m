@@ -52,6 +52,26 @@ int viva_secret_load(const char *service, const char *account, unsigned char **d
     }
 }
 
+int viva_secret_load_if_unlocked(const char *service, const char *account, unsigned char **data, size_t *length) {
+    @autoreleasepool {
+        SecKeychainRef keychain = NULL;
+        OSStatus status = SecKeychainCopyDefault(&keychain);
+        if (status != errSecSuccess) {
+            return (int)status;
+        }
+        SecKeychainStatus keychainStatus = 0;
+        status = SecKeychainGetStatus(keychain, &keychainStatus);
+        CFRelease(keychain);
+        if (status != errSecSuccess) {
+            return (int)status;
+        }
+        if ((keychainStatus & kSecUnlockStateStatus) == 0) {
+            return (int)errSecInteractionNotAllowed;
+        }
+        return viva_secret_load(service, account, data, length);
+    }
+}
+
 int viva_secret_delete(const char *service, const char *account) {
     @autoreleasepool {
         return (int)SecItemDelete((__bridge CFDictionaryRef)viva_secret_query(service, account));

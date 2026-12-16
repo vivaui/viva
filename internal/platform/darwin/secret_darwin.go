@@ -64,6 +64,27 @@ func LoadSecret(service, account string) ([]byte, error) {
 	return C.GoBytes(unsafe.Pointer(data), C.int(length)), nil
 }
 
+// LoadSecretIfUnlocked reads the generic password when the default keychain is
+// unlocked. A locked keychain returns platform.ErrSecretLocked without asking to
+// unlock it.
+func LoadSecretIfUnlocked(service, account string) ([]byte, error) {
+	cservice, caccount := C.CString(service), C.CString(account)
+	defer C.free(unsafe.Pointer(cservice))
+	defer C.free(unsafe.Pointer(caccount))
+	var data *C.uchar
+	var length C.size_t
+	status := C.viva_secret_load_if_unlocked(cservice, caccount, &data, &length)
+	err := secretStatus("load", status)
+	if int(status) == statusNoInteraction {
+		err = fmt.Errorf("%w: load (status %d)", platform.ErrSecretLocked, int(status))
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer C.free(unsafe.Pointer(data))
+	return C.GoBytes(unsafe.Pointer(data), C.int(length)), nil
+}
+
 // DeleteSecret removes the generic password; one that is not there is not an
 // error.
 func DeleteSecret(service, account string) error {

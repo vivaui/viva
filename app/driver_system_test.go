@@ -128,6 +128,9 @@ func TestDriverKeepsSecretsInMemoryAndNeverAsksTheSystem(t *testing.T) {
 	if err != nil || string(got) != "0123456789abcdef" {
 		t.Fatalf("LoadSecret = %q, %v", got, err)
 	}
+	if unlocked, err := LoadSecretIfUnlocked(service, account); err != nil || string(unlocked) != "0123456789abcdef" {
+		t.Fatalf("LoadSecretIfUnlocked = %q, %v", unlocked, err)
+	}
 	got[1] = 'Y' // and hands out copies
 	if again, _ := LoadSecret(service, account); string(again) != "0123456789abcdef" {
 		t.Fatalf("a caller changed the stored secret: %q", again)
@@ -146,6 +149,9 @@ func TestDriverKeepsSecretsInMemoryAndNeverAsksTheSystem(t *testing.T) {
 	}
 	if _, err := LoadSecret(service, account); !errors.Is(err, ErrSecretNotFound) {
 		t.Fatalf("after delete = %v", err)
+	}
+	if _, err := LoadSecretIfUnlocked(service, account); !errors.Is(err, ErrSecretNotFound) {
+		t.Fatalf("LoadSecretIfUnlocked after delete = %v", err)
 	}
 }
 

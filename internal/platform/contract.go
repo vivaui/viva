@@ -323,6 +323,9 @@ var (
 	ErrSecretDenied = errors.New("platform: access to the secret store was denied")
 	// ErrSecretStoreFull means the store exists but will not take another secret.
 	ErrSecretStoreFull = errors.New("platform: the secret store is full")
+	// ErrSecretLocked means the store is locked and reading needs the user to
+	// unlock it; a load that must not prompt reports this instead.
+	ErrSecretLocked = errors.New("platform: the secret store is locked")
 )
 
 // ErrNoGraphics is returned by OpenWindow (wrapped, with what to install) when the

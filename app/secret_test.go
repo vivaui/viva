@@ -29,6 +29,9 @@ func TestSecretKeysAndSizesAreValidatedBeforeAnyStoreIsAsked(t *testing.T) {
 	if _, err := LoadSecret("", "a"); err == nil {
 		t.Error("LoadSecret accepted an empty service")
 	}
+	if _, err := LoadSecretIfUnlocked("", "a"); err == nil || errors.Is(err, ErrSecretStoreUnavailable) {
+		t.Errorf("LoadSecretIfUnlocked accepted an empty service: %v", err)
+	}
 	if err := DeleteSecret("s", ""); err == nil {
 		t.Error("DeleteSecret accepted an empty account")
 	}

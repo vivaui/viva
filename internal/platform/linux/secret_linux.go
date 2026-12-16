@@ -239,21 +239,24 @@ func (store *secretStore) collectionLocked() (bool, error) {
 	return args.Bool(), args.Err()
 }
 
+// search returns the items saved for the service and account, split into the
+// ones the service reports unlocked and locked. It never asks to unlock.
+func (store *secretStore) search(service, account string) (unlocked, locked []string, err error) {
+	var request dbus.Encoder
+	secretAttributes(&request, service, account)
+	reply, err := store.conn.Call(secretsName, secretsPath, secretsService, "SearchItems", "a{ss}", request.Bytes())
+	if err != nil {
+		return nil, nil, secretCallError("search", err)
+	}
+	args := reply.Args()
+	unlocked, locked = readObjectPaths(args), readObjectPaths(args)
+	return unlocked, locked, args.Err()
+}
+
 // find returns the items saved for the service and account, unlocking them when
 // the service says they are locked.
 func (store *secretStore) find(service, account string) ([]string, error) {
-	search := func() (unlocked, locked []string, err error) {
-		var request dbus.Encoder
-		secretAttributes(&request, service, account)
-		reply, err := store.conn.Call(secretsName, secretsPath, secretsService, "SearchItems", "a{ss}", request.Bytes())
-		if err != nil {
-			return nil, nil, secretCallError("search", err)
-		}
-		args := reply.Args()
-		unlocked, locked = readObjectPaths(args), readObjectPaths(args)
-		return unlocked, locked, args.Err()
-	}
-	unlocked, locked, err := search()
+	unlocked, locked, err := store.search(service, account)
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +264,7 @@ func (store *secretStore) find(service, account string) ([]string, error) {
 		if err := store.unlock(locked); err != nil {
 			return nil, err
 		}
-		if unlocked, _, err = search(); err != nil {
+		if unlocked, _, err = store.search(service, account); err != nil {
 			return nil, err
 		}
 	}
@@ -328,9 +331,55 @@ func LoadSecret(service, account string) ([]byte, error) {
 	if len(items) == 0 {
 		return nil, platform.ErrSecretNotFound
 	}
+	return store.readSecret(items[0])
+}
+
+// LoadSecretIfUnlocked reads the secret saved for the service and account only
+// when the default collection is already unlocked. A locked collection returns
+// platform.ErrSecretLocked without asking the desktop to unlock it.
+func LoadSecretIfUnlocked(service, account string) ([]byte, error) {
+	store, err := openSecretStore()
+	if err != nil {
+		return nil, err
+	}
+	defer store.close()
+	locked, err := store.collectionLocked()
+	if errors.Is(err, errNoDefaultCollection) {
+		return nil, platform.ErrSecretNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if locked {
+		return nil, fmt.Errorf("%w: the default collection is locked", platform.ErrSecretLocked)
+	}
+	unlocked, lockedItems, err := store.search(service, account)
+	if err != nil {
+		return nil, err
+	}
+	item, err := selectUnlockedItem(unlocked, lockedItems)
+	if err != nil {
+		return nil, err
+	}
+	return store.readSecret(item)
+}
+
+// selectUnlockedItem chooses the item a load without an unlock prompt may read.
+func selectUnlockedItem(unlocked, locked []string) (string, error) {
+	if len(unlocked) > 0 {
+		return unlocked[0], nil
+	}
+	if len(locked) > 0 {
+		return "", fmt.Errorf("%w: the saved item is locked", platform.ErrSecretLocked)
+	}
+	return "", platform.ErrSecretNotFound
+}
+
+// readSecret reads the value of one item in the store's session.
+func (store *secretStore) readSecret(item string) ([]byte, error) {
 	var request dbus.Encoder
 	request.String(store.session)
-	reply, err := store.conn.Call(secretsName, items[0], secretsItem, "GetSecret", "o", request.Bytes())
+	reply, err := store.conn.Call(secretsName, item, secretsItem, "GetSecret", "o", request.Bytes())
 	if err != nil {
 		return nil, secretCallError("read", err)
 	}

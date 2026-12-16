@@ -20,6 +20,10 @@ var (
 	// application that must keep the secret anyway can seal it with
 	// ProtectUserData where CapabilityUserDataProtection is present.
 	ErrSecretStoreFull = errors.New("app: the system's secret store is full")
+	// ErrSecretStoreLocked reports that the system's secret store is locked and
+	// would ask the user to unlock it before it could answer. LoadSecretIfUnlocked
+	// returns it instead of showing that prompt.
+	ErrSecretStoreLocked = errors.New("app: the system's secret store is locked")
 )
 
 // MaxSecretSize is the longest secret StoreSecret accepts, in bytes. It is what
@@ -72,6 +76,23 @@ func LoadSecret(service, account string) ([]byte, error) {
 		return secret, err
 	}
 	return nativeLoadSecret(service, account)
+}
+
+// LoadSecretIfUnlocked returns the secret saved for the service and account
+// when the system's store can answer without asking the user to unlock it. A
+// locked store returns ErrSecretStoreLocked; LoadSecret asks the user to unlock
+// it and then returns the secret. Use this for work that must not show an
+// unlock prompt, such as reading saved state while an application starts. On a
+// target whose store has no locked state it has LoadSecret's result; the Web
+// target returns ErrSecretStoreUnavailable.
+func LoadSecretIfUnlocked(service, account string) ([]byte, error) {
+	if err := validateSecretKey(service, account); err != nil {
+		return nil, err
+	}
+	if secret, err, handled := driverLoadSecretIfUnlocked(service, account); handled {
+		return secret, err
+	}
+	return nativeLoadSecretIfUnlocked(service, account)
 }
 
 // DeleteSecret removes the secret saved for the service and account. Removing

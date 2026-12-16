@@ -20,6 +20,8 @@ func secretError(err error) error {
 		return ErrSecretStoreUnavailable
 	case errors.Is(err, platform.ErrSecretStoreFull):
 		return ErrSecretStoreFull
+	case errors.Is(err, platform.ErrSecretLocked):
+		return ErrSecretStoreLocked
 	case errors.Is(err, platform.ErrSecretDenied):
 		return ErrPermissionDenied
 	}

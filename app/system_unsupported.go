@@ -36,7 +36,10 @@ func nativePlaySystemSound(SystemSound) error         { return ErrUnsupported }
 func nativeSendNotification(Notification) error       { return ErrUnsupported }
 func nativeStoreSecret(string, string, []byte) error  { return ErrSecretStoreUnavailable }
 func nativeLoadSecret(string, string) ([]byte, error) { return nil, ErrSecretStoreUnavailable }
-func nativeDeleteSecret(string, string) error         { return ErrSecretStoreUnavailable }
+func nativeLoadSecretIfUnlocked(string, string) ([]byte, error) {
+	return nil, ErrSecretStoreUnavailable
+}
+func nativeDeleteSecret(string, string) error { return ErrSecretStoreUnavailable }
 
 func nativeEnableCrashDumps(string) (string, error) { return "", ErrUnsupported }
 

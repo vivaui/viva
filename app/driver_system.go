@@ -293,6 +293,12 @@ func driverLoadSecret(service, account string) ([]byte, error, bool) {
 	return append([]byte(nil), secret...), nil, true
 }
 
+// driverLoadSecretIfUnlocked is driverLoadSecret: the in-memory store is always
+// available and never locked.
+func driverLoadSecretIfUnlocked(service, account string) ([]byte, error, bool) {
+	return driverLoadSecret(service, account)
+}
+
 func driverDeleteSecret(service, account string) (error, bool) {
 	if activeDriverSystem.Load() == nil {
 		return nil, false

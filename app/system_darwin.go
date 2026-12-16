@@ -150,6 +150,11 @@ func nativeLoadSecret(service, account string) ([]byte, error) {
 	return secret, secretError(err)
 }
 
+func nativeLoadSecretIfUnlocked(service, account string) ([]byte, error) {
+	secret, err := darwinplatform.LoadSecretIfUnlocked(service, account)
+	return secret, secretError(err)
+}
+
 func nativeDeleteSecret(service, account string) error {
 	return secretError(darwinplatform.DeleteSecret(service, account))
 }

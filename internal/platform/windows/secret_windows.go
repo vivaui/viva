@@ -113,6 +113,12 @@ func LoadSecret(service, account string) ([]byte, error) {
 	return append([]byte(nil), unsafe.Slice(entry.CredentialBlob, int(entry.CredentialBlobSize))...), nil
 }
 
+// LoadSecretIfUnlocked reads the generic credential. The Credential Manager of
+// the signed-in user has no locked state to wait on, so this is LoadSecret.
+func LoadSecretIfUnlocked(service, account string) ([]byte, error) {
+	return LoadSecret(service, account)
+}
+
 // DeleteSecret removes the credential; one that is not there is not an error.
 func DeleteSecret(service, account string) error {
 	target, err := secretTarget(service, account)
