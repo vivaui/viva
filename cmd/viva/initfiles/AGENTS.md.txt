@@ -199,7 +199,9 @@ func (m *model) page() {
   `.Body(fn)` and `.Footer(fn)` declare it, and `.Dismissed()` reports the closing click. Do not write an Escape handler
   for any of these; they dismiss themselves.
 - A popup of your own: `ui.Popover(anchor, &m.open, ui.PopoverSpec{Width: 220, Align: ui.Start}, body)`; it opens off its anchor,
-  flips when there is no room, closes on Escape or an outside press, and gives the focus back. A floating region that
+  flips when there is no room, closes on Escape or an outside press, and gives the focus back. `MatchAnchorWidth` makes the
+  panel as wide as its anchor: set `ui.PopoverSpec{MatchAnchorWidth: true}`, or call `.MatchAnchorWidth()` on a popup a
+  component declares. A floating region that
   is none of these is `ui.Overlay(ui.OverlaySpec{Band: ui.LayerPaneChrome, Bounds: r})` (or `ui.LayerDrag` for a
   drag ghost): it takes no room, paints after the page and below Viva's menus and dialogs, and its children are page
   elements. Its empty surface lets presses through unless a `Canvas.Block` covers it. Do not build a popup from a
