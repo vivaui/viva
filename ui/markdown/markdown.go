@@ -44,6 +44,9 @@ import (
 // named here so a page that declares a State reads through this package alone.
 type Style = components.MarkdownStyle
 
+// SpanDecoration is the inline badge Style.DecorateSpan returns.
+type SpanDecoration = components.MarkdownSpanDecoration
+
 // Look colors a Markdown document. It is components.MarkdownLook.
 type Look = components.MarkdownLook
 
@@ -87,9 +90,10 @@ type State struct {
 	// Source is the Markdown text painted next. It is parsed when it changes.
 	Source string
 	// Style sizes the text. It is applied on the next layout; a change to Size,
-	// LineHeight, FillTables, MonoFace or CodeInset re-lays the document out. A
-	// change to Highlight or Image cannot be observed by comparison, so call
-	// Relayout after replacing either function when the source and width stay the same.
+	// LineHeight, FillTables, MonoFace, CodeInset, InlineCodePadX/Y or CodePadX/Y
+	// re-lays the document out. A change to Highlight, Image or DecorateSpan
+	// cannot be observed by comparison, so call Relayout after replacing any of
+	// them when the source and width stay the same.
 	Style Style
 	// Look colors the text. The zero value derives the look from the page's
 	// theme with components.MarkdownLookFor.
@@ -130,13 +134,16 @@ type State struct {
 }
 
 // layoutKey is the input that decides the document's layout, apart from the
-// parsed source and the two callbacks whose function values cannot be compared.
+// parsed source and the callbacks whose function values cannot be compared.
 type layoutKey struct {
-	width               float32
-	size, line, inset   float32
-	fillTables          bool
-	face                gfx.MonoFace
-	highlight, imageSet bool
+	width                  float32
+	size, line, inset      float32
+	inlinePadX, inlinePadY float32
+	codePadX, codePadY     float32
+	fillTables             bool
+	face                   gfx.MonoFace
+	highlight, imageSet    bool
+	decorate               bool
 }
 
 // View declares the Markdown document. Give it a height: the control lays the
@@ -153,8 +160,8 @@ func View(label string, state *State) ui.Box {
 
 // Relayout lays the document out again on the next paint even when the source,
 // the style's sizing fields and the width are unchanged. Call it after the
-// answer of Style.Image changes or after replacing Style.Highlight or
-// Style.Image with a different function.
+// answer of Style.Image changes or after replacing Style.Highlight,
+// Style.Image or Style.DecorateSpan with a different function.
 func (m *State) Relayout() { m.dirty = true }
 
 // Height is the height of the document as last laid out, which may be larger
@@ -271,8 +278,11 @@ func (m *State) ensureLayout(canvas *gfx.Canvas, width float32) {
 	}
 	key := layoutKey{
 		width: width, size: m.Style.Size, line: m.Style.LineHeight,
-		inset: m.Style.CodeInset, fillTables: m.Style.FillTables, face: m.Style.MonoFace,
+		inset: m.Style.CodeInset, inlinePadX: m.Style.InlineCodePadX, inlinePadY: m.Style.InlineCodePadY,
+		codePadX: m.Style.CodePadX, codePadY: m.Style.CodePadY,
+		fillTables: m.Style.FillTables, face: m.Style.MonoFace,
 		highlight: m.Style.Highlight != nil, imageSet: m.Style.Image != nil,
+		decorate: m.Style.DecorateSpan != nil,
 	}
 	if m.dirty || !m.laidOut || key != m.layout {
 		m.View.Layout(canvas, m.Style, &m.doc, width)
