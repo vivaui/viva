@@ -29,6 +29,9 @@ type MarkdownStyle struct {
 	// HeadingAlign aligns every visual line of a heading, wrapped ones included.
 	// The zero value is markdown.AlignLeft.
 	HeadingAlign markdown.Align
+	// FillTables expands pipe tables to the available column width when their
+	// cells' natural widths leave room to spare.
+	FillTables bool
 	// MonoFace is the fixed-pitch family of code.
 	MonoFace gfx.MonoFace
 	// CodeInset keeps this much of the right side of every code block free of
@@ -205,6 +208,7 @@ type mdResume struct {
 	size           float32
 	lineHeight     float32
 	headingAlign   markdown.Align
+	fillTables     bool
 	monoFace       gfx.MonoFace
 	bodyFace       gfx.FontFace
 	codeSize       float32
@@ -322,7 +326,7 @@ func (m *mdMark) holds(doc *markdown.Document) bool {
 func (v *MarkdownView) resumeFor(canvas *gfx.Canvas, style MarkdownStyle, doc *markdown.Document, width float32) *mdMark {
 	r := &v.resume
 	if !r.valid || r.width != width || r.size != style.Size || r.lineHeight != style.LineHeight ||
-		r.headingAlign != style.HeadingAlign || r.monoFace != style.MonoFace || r.codeInset != style.CodeInset ||
+		r.headingAlign != style.HeadingAlign || r.fillTables != style.FillTables || r.monoFace != style.MonoFace || r.codeInset != style.CodeInset ||
 		r.bodyFace != style.Face || r.codeSize != style.CodeSize || r.tabWidth != style.TabWidth || r.fontGeneration != canvas.FontGeneration() {
 		return nil
 	}
@@ -797,7 +801,7 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 	// document is laid out.
 	v.resume.valid = true
 	v.resume.width, v.resume.size, v.resume.lineHeight = width, style.Size, style.LineHeight
-	v.resume.headingAlign, v.resume.monoFace, v.resume.codeInset = style.HeadingAlign, style.MonoFace, style.CodeInset
+	v.resume.headingAlign, v.resume.fillTables, v.resume.monoFace, v.resume.codeInset = style.HeadingAlign, style.FillTables, style.MonoFace, style.CodeInset
 	v.resume.bodyFace, v.resume.codeSize, v.resume.fontGeneration = style.Face, style.CodeSize, canvas.FontGeneration()
 	v.resume.tabWidth = style.TabWidth
 	v.resume.src = doc.Source()
@@ -1339,6 +1343,12 @@ func (l *mdLayout) table(b *markdown.Block, x, width, y float32, t mdFont) float
 	}
 	if total <= width {
 		widths = natural
+		if l.style.FillTables && total < width {
+			spare := width - total
+			for c := 0; c < columns; c++ {
+				widths[c] += spare * natural[c] / total
+			}
+		}
 	} else {
 		remaining, free := width, columns
 		var fixed [24]bool

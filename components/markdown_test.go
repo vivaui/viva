@@ -595,6 +595,77 @@ func TestMarkdownTableFitsItsWidthAndWrapsItsCells(t *testing.T) {
 	}
 }
 
+func TestMarkdownTableCanFillAvailableWidthWhenStyleChanges(t *testing.T) {
+	var doc markdown.Document
+	doc.Parse("| ID | Description |\n|--:|--:|\n| 7 | A much longer description of the service and how it is used |\n")
+	canvas := markdownCanvas()
+	var view MarkdownView
+	width := float32(420)
+	style := MarkdownStyle{Size: 12}
+	view.LayoutAppend(canvas, style, &doc, width)
+	frame := func() mdBox {
+		for _, box := range view.boxes {
+			if box.kind == mdBoxHead {
+				return box
+			}
+		}
+		return mdBox{}
+	}
+	if got := frame().w; got <= 0 || got >= width {
+		t.Fatalf("default table width = %v, want its natural width below %v", got, width)
+	}
+	naturalTableWidth := frame().w
+	idX := func() float32 {
+		for _, piece := range view.pieces {
+			if piece.text == "ID" {
+				return piece.x
+			}
+		}
+		t.Fatal("table header has no ID text")
+		return 0
+	}
+	naturalIDX := idX()
+
+	style.FillTables = true
+	view.LayoutAppend(canvas, style, &doc, width)
+	if got := frame().w; got < width-0.5 || got > width+0.5 {
+		t.Fatalf("filled table width = %v, want %v", got, width)
+	}
+	firstColumnExtra := idX() - naturalIDX
+	if spare := width - naturalTableWidth; firstColumnExtra >= spare/2-0.5 {
+		t.Fatalf("short ID column received %v of %v spare pixels; want it to receive less than half", firstColumnExtra, spare)
+	}
+
+	// Filling applies only when the natural table fits. A table that already
+	// needs to wrap its cells to the available width keeps the same layout.
+	narrowWidth := float32(48)
+	var narrowDoc markdown.Document
+	narrowDoc.Parse("| ID | Description |\n|--:|--:|\n| 7 | A much longer description of the service and how it is used |\n")
+	var narrowView MarkdownView
+	narrowView.LayoutAppend(canvas, MarkdownStyle{Size: 12}, &narrowDoc, narrowWidth)
+	naturalNarrowWidth := float32(0)
+	for _, box := range narrowView.boxes {
+		if box.kind == mdBoxHead {
+			naturalNarrowWidth = box.w
+			break
+		}
+	}
+	if naturalNarrowWidth <= narrowWidth {
+		t.Fatalf("narrow table width = %v, want it to exceed available width %v", naturalNarrowWidth, narrowWidth)
+	}
+	narrowView.LayoutAppend(canvas, MarkdownStyle{Size: 12, FillTables: true}, &narrowDoc, narrowWidth)
+	filledNarrowWidth := float32(0)
+	for _, box := range narrowView.boxes {
+		if box.kind == mdBoxHead {
+			filledNarrowWidth = box.w
+			break
+		}
+	}
+	if filledNarrowWidth != naturalNarrowWidth {
+		t.Fatalf("FillTables changed an over-wide table from %v to %v", naturalNarrowWidth, filledNarrowWidth)
+	}
+}
+
 func TestMarkdownQuoteBarRunsThroughConsecutiveQuotedBlocks(t *testing.T) {
 	view, _ := layoutMarkdown(t, "> first\n> - second\n\nplain\n\n> again", 200, MarkdownStyle{Size: 12})
 	var bars []mdBox
