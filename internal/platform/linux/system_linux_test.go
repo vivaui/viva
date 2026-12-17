@@ -209,6 +209,56 @@ func TestDesktopCommandsPreserveArguments(t *testing.T) {
 	}
 }
 
+// An opener that stays running with the browser it started, as xdg-open does on a
+// desktop it does not recognize, or that leaves the browser holding its output, as
+// gio does, does not hold OpenURL until the browser exits. One that fails says why.
+func TestOpenURLDoesNotWaitForTheBrowser(t *testing.T) {
+	for _, test := range []struct {
+		name, script string
+		quick        bool
+		failure      string
+	}{
+		{name: "foreground", script: "read line < \"$VIVA_BROWSER\"\n"},
+		{name: "detached", script: "(read line < \"$VIVA_BROWSER\"; echo closing) &\n", quick: true},
+		{name: "failed", script: "echo \"xdg-open: no method available for opening '$1'\" >&2\nexit 3\n", quick: true, failure: "no method available"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			directory := t.TempDir()
+			browser := filepath.Join(directory, "browser")
+			if err := syscall.Mkfifo(browser, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// The browser is a FIFO its reader waits on: closing it ends the reader.
+			t.Cleanup(func() {
+				if fifo, err := os.OpenFile(browser, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+					fifo.Close()
+				}
+			})
+			t.Setenv("PATH", directory)
+			t.Setenv("VIVA_BROWSER", browser)
+			if err := os.WriteFile(filepath.Join(directory, "xdg-open"), []byte("#!/bin/sh\n"+test.script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			done := make(chan error, 1)
+			go func() { done <- OpenURL("https://example.com/") }()
+			var err error
+			select {
+			case err = <-done:
+			case <-time.After(openerWait + 5*time.Second):
+				t.Fatal("OpenURL waited for the browser to exit")
+			}
+			elapsed := time.Since(start)
+			if test.failure == "" && err != nil || test.failure != "" && (err == nil || !strings.Contains(err.Error(), test.failure)) {
+				t.Fatalf("OpenURL error = %v", err)
+			}
+			if test.quick && elapsed >= openerWait {
+				t.Fatalf("OpenURL took %v for an opener that ended at once", elapsed)
+			}
+		})
+	}
+}
+
 func TestFileDialogArguments(t *testing.T) {
 	filters := []FileFilter{{Name: "Text", Pattern: "*.txt; *.md"}}
 	zenity, separator, err := openDialogArguments("zenity", OpenFileOptions{

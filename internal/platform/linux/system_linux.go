@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -32,6 +34,15 @@ const (
 	// clipboardWait.
 	clipboardOwnerWait = 250 * time.Millisecond
 	clipboardOwnerPoll = 15 * time.Millisecond
+	// openerWait is how long OpenURL waits for xdg-open or gio to finish, so that one
+	// that cannot open the URL says why. On a desktop xdg-open does not recognize, such
+	// as UKUI, it runs the browser in the foreground when none is running yet and ends
+	// only when the browser does; past the wait it is left running and reaped then.
+	openerWait = time.Second
+	// openerOutputWait is how long a failed opener's output may take to arrive.
+	openerOutputWait = 100 * time.Millisecond
+	// openerOutputLimit bounds what is kept of an opener's output for its error.
+	openerOutputLimit = 4 << 10
 )
 
 var ErrUnsupported = errors.New("linux: system integration is unsupported")
@@ -881,10 +892,10 @@ func OpenURL(target string) error {
 	if strings.IndexByte(target, 0) >= 0 {
 		return fmt.Errorf("linux: external URL contains NUL")
 	}
-	return runFirstDesktopCommand("open external URL", []desktopCommand{
+	return firstDesktopCommand("open external URL", []desktopCommand{
 		{name: "xdg-open", arguments: []string{target}},
 		{name: "gio", arguments: []string{"open", target}},
-	})
+	}, launchCommand)
 }
 
 func PlaySystemSound(sound uint8) error {
@@ -944,12 +955,16 @@ type desktopCommand struct {
 }
 
 func runFirstDesktopCommand(action string, candidates []desktopCommand) error {
+	return firstDesktopCommand(action, candidates, runCommand)
+}
+
+func firstDesktopCommand(action string, candidates []desktopCommand, run func(action, path string, arguments ...string) error) error {
 	for _, candidate := range candidates {
 		path, err := exec.LookPath(candidate.name)
 		if err != nil {
 			continue
 		}
-		return runCommand(action, path, candidate.arguments...)
+		return run(action, path, candidate.arguments...)
 	}
 	names := make([]string, len(candidates))
 	for index, candidate := range candidates {
@@ -962,13 +977,82 @@ func runCommand(action, path string, arguments ...string) error {
 	command := exec.Command(path, arguments...)
 	output, err := command.CombinedOutput()
 	if err != nil {
-		detail := strings.TrimSpace(string(output))
-		if detail != "" {
-			return fmt.Errorf("linux: %s with %s: %w: %s", action, filepath.Base(path), err, detail)
-		}
-		return fmt.Errorf("linux: %s with %s: %w", action, filepath.Base(path), err)
+		return commandError(action, path, err, strings.TrimSpace(string(output)))
 	}
 	return nil
+}
+
+func commandError(action, path string, err error, detail string) error {
+	if detail != "" {
+		return fmt.Errorf("linux: %s with %s: %w: %s", action, filepath.Base(path), err, detail)
+	}
+	return fmt.Errorf("linux: %s with %s: %w", action, filepath.Base(path), err)
+}
+
+// launchCommand runs an opener that may stay running with the program it starts. It
+// returns the opener's failure when the opener ends within openerWait, and nil once
+// the wait is over with the opener still running. The output is a pipe of its own,
+// not one the call reads to the end: a program the opener started keeps it without
+// holding the call, and what it writes there is read and dropped until it closes
+// it, so it never writes to a closed pipe.
+func launchCommand(action, path string, arguments ...string) error {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		return fmt.Errorf("linux: %s: %w", action, err)
+	}
+	command := exec.Command(path, arguments...)
+	command.Stdout, command.Stderr = writer, writer
+	err = command.Start()
+	writer.Close()
+	if err != nil {
+		reader.Close()
+		return commandError(action, path, err, "")
+	}
+	output := &openerOutput{closed: make(chan struct{})}
+	go func() {
+		_, _ = io.Copy(output, reader)
+		reader.Close()
+		close(output.closed)
+	}()
+	exited := make(chan error, 1)
+	go func() { exited <- command.Wait() }()
+	timer := time.NewTimer(openerWait)
+	defer timer.Stop()
+	select {
+	case err := <-exited:
+		if err == nil {
+			return nil
+		}
+		return commandError(action, path, err, output.text())
+	case <-timer.C:
+		return nil
+	}
+}
+
+// openerOutput keeps the first openerOutputLimit bytes written to it and drops the rest.
+type openerOutput struct {
+	mu     sync.Mutex
+	kept   []byte
+	closed chan struct{}
+}
+
+func (output *openerOutput) Write(data []byte) (int, error) {
+	output.mu.Lock()
+	defer output.mu.Unlock()
+	output.kept = append(output.kept, data[:min(len(data), openerOutputLimit-len(output.kept))]...)
+	return len(data), nil
+}
+
+// text is what the opener wrote, once its writers have closed the pipe or
+// openerOutputWait has passed.
+func (output *openerOutput) text() string {
+	select {
+	case <-output.closed:
+	case <-time.After(openerOutputWait):
+	}
+	output.mu.Lock()
+	defer output.mu.Unlock()
+	return strings.TrimSpace(string(output.kept))
 }
 
 func fileDialogBackend() (backend, path string, err error) {
