@@ -221,7 +221,7 @@ func (p *painter) row(text string, start, end, cols, limit int) int {
 			p.flush(text[labelAt:labelTo], label, labelEnd)
 			label, labelAt, labelTo, run = cells, at, at, -1
 		}
-		color, weight := p.style.Color, float32(0)
+		color, weight := p.style.Color, p.style.Weight
 		if styled {
 			color = p.spanColor(style)
 			if style.Bold {
