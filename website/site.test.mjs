@@ -10,7 +10,7 @@ const api = JSON.parse(readFileSync(new URL('../build/docs-data/api.json', impor
 const guideDirectory = new URL('./content/guides/en/', import.meta.url);
 const guideSlugs = readdirSync(guideDirectory).filter(name => name.endsWith('.md')).map(name => name.slice(0, -3));
 const lang = locale => (locale === 'zh' ? 'zh-CN' : 'en');
-const showcaseApps = ['Motty', 'Tinglan', 'MarkStack', 'VivaPad'];
+const showcaseApps = ['Motty', 'Tinglan', 'GoIM', 'Reva', 'MarkStack', 'VivaPad'];
 
 test('the root redirects to the Chinese home page', () => {
   // Pages answers this at the edge; the page with the meta refresh is only a
@@ -67,7 +67,7 @@ for (const locale of ['zh', 'en']) {
       const slug = name.toLowerCase();
       const card = cards.find(article => article.includes(`id="${slug}"`));
       assert.ok(card?.includes(name), `missing ${name}`);
-      const hero = slug === 'markstack' && locale === 'en' ? 'markstack-hero-en' : `${slug}-hero`;
+      const hero = ['goim', 'reva', 'markstack'].includes(slug) ? `${slug}-hero-${locale}` : `${slug}-hero`;
       const images = [...card.matchAll(/<img [^>]*src="([^"]+)"/g)];
       assert.equal(images.length, 1, `${name} screenshot`);
       const src = images[0][1];
@@ -77,9 +77,17 @@ for (const locale of ['zh', 'en']) {
     for (const href of [
       'https://motty.page', 'https://github.com/t8y2/motty', 'https://github.com/t8y2/motty/releases',
       'https://github.com/talongao/tinglan', 'https://github.com/talongao/tinglan/issues',
+      'https://ytltt.cn/goim/', 'https://github.com/Ezreal-byte/GoIM', 'https://github.com/Ezreal-byte/GoIM/releases',
+      'https://github.com/runbrick/Reva', 'https://github.com/runbrick/Reva/releases',
       'https://github.com/caichangqing1120/markstack', 'https://github.com/caichangqing1120/markstack/releases',
       'https://github.com/caichangqing1120/vivapad', 'https://github.com/caichangqing1120/vivapad/releases',
     ]) assert.ok(html.includes(`href="${href}"`), `missing ${href}`);
+    const reva = html.match(/<article class="showcase-card" id="reva"[\s\S]*?<\/article>/)?.[0];
+    assert.ok(reva, 'missing Reva card');
+    assert.match(reva, /<h2 id="reva-title">Reva</);
+    assert.match(reva, new RegExp(`<img[^>]+reva-hero-${locale}\\.[^>]+alt="[^"]+"`));
+    assert.ok(reva.includes('href="https://github.com/runbrick/Reva"'));
+    assert.ok(reva.includes('href="https://github.com/runbrick/Reva/releases"'));
   });
 }
 
@@ -344,6 +352,9 @@ test('the showcase names every application it presents', () => {
     assert.deepEqual(applications.map(node => node.name), showcaseApps);
     assert.ok(applications[0].codeRepository.endsWith('/t8y2/motty'));
     assert.equal(applications[1].license, 'https://www.gnu.org/licenses/agpl-3.0.html');
+    assert.ok(applications[2].codeRepository.endsWith('/Ezreal-byte/GoIM'));
+    assert.equal(applications[3].codeRepository, 'https://github.com/runbrick/Reva');
+    assert.equal(applications[3].downloadUrl, 'https://github.com/runbrick/Reva/releases');
     for (const name of ['MarkStack', 'VivaPad']) {
       const app = applications.find(node => node.name === name);
       assert.equal(app.codeRepository, `https://github.com/caichangqing1120/${name.toLowerCase()}`);

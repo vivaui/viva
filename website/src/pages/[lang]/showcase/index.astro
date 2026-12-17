@@ -6,7 +6,11 @@ import { showcaseText } from '../../../lib/showcase';
 import { showcasePath } from '../../../lib/routes';
 import mottyHero from '../../../assets/showcase/motty-hero.webp';
 import tinglanHero from '../../../assets/showcase/tinglan-hero.webp';
-import markstackHero from '../../../assets/showcase/markstack-hero.webp';
+import goimHeroZh from '../../../assets/showcase/goim-hero-zh.webp';
+import goimHeroEn from '../../../assets/showcase/goim-hero-en.webp';
+import revaHeroEn from '../../../assets/showcase/reva-hero-en.webp';
+import revaHeroZh from '../../../assets/showcase/reva-hero-zh.webp';
+import markstackHeroZh from '../../../assets/showcase/markstack-hero-zh.webp';
 import markstackHeroEn from '../../../assets/showcase/markstack-hero-en.webp';
 import vivapadHero from '../../../assets/showcase/vivapad-hero.webp';
 
@@ -18,10 +22,12 @@ const alternates = Object.fromEntries(locales.map(language => [language, showcas
 
 // The screenshot belongs to the case, not to the copy: a new case has to bring
 // its own file, and a missing one fails the build instead of rendering a frame.
-const heroFor = (slug: string) => {
+const heroFor = (slug: string, lang: Locale) => {
   if (slug === 'motty') return mottyHero;
   if (slug === 'tinglan') return tinglanHero;
-  if (slug === 'markstack') return locale === 'en' ? markstackHeroEn : markstackHero;
+  if (slug === 'goim') return lang === 'en' ? goimHeroEn : goimHeroZh;
+  if (slug === 'reva') return lang === 'en' ? revaHeroEn : revaHeroZh;
+  if (slug === 'markstack') return lang === 'en' ? markstackHeroEn : markstackHeroZh;
   if (slug === 'vivapad') return vivapadHero;
   throw new Error(`No screenshot for showcase case: ${slug}`);
 };
@@ -44,7 +50,7 @@ const applications = text.cases.map(entry => ({
     <h1 class="sr-only">{text.title}</h1>
     <div class="showcase-grid">
       {text.cases.map((entry, index) => {
-        const hero = heroFor(entry.slug);
+        const hero = heroFor(entry.slug, locale);
         return <article class="showcase-card" id={entry.slug} aria-labelledby={`${entry.slug}-title`}>
           <figure class="showcase-card-shot">
             <div class="showcase-window">

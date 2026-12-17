@@ -59,7 +59,7 @@ const vivapad = {
 
 const english: ShowcaseText = {
   title: 'Showcase',
-  summary: 'Explore desktop apps built with Viva, from SSH in Motty and music in Tinglan to Markdown writing in MarkStack and log analysis in VivaPad.',
+  summary: 'Desktop apps built with Viva include Motty for SSH, Tinglan for music, GoIM for LAN messaging, Reva for API testing, MarkStack for Markdown and VivaPad for text and logs.',
   fullSize: 'Full size',
   cases: [
     {
@@ -115,6 +115,59 @@ const english: ShowcaseText = {
       },
     },
     {
+      slug: 'goim',
+      name: 'GoIM',
+      tagline: 'Local network messaging and file sharing.',
+      summary: 'Devices on the same LAN discover each other directly for chat, voice calls, file sharing and shared printing, with local history and browser access.',
+      facts: [
+        { label: 'Built with', value: 'Go · Viva' },
+        { label: 'Licence', value: 'Apache-2.0' },
+        { label: 'Platforms', value: 'macOS · Windows · Linux' },
+      ],
+      links: [
+        { label: 'Visit website', href: 'https://ytltt.cn/goim/', primary: true },
+        { label: 'Source on GitHub', href: 'https://github.com/Ezreal-byte/GoIM' },
+        { label: 'Download', href: 'https://github.com/Ezreal-byte/GoIM/releases' },
+      ],
+      heroAlt: 'GoIM\'s dark-mode chat window with an inline image, a file transfer card and the chat files panel.',
+      heroCaption: 'GoIM in dark mode with the English interface.',
+      schema: {
+        url: 'https://ytltt.cn/goim/',
+        applicationCategory: 'CommunicationApplication',
+        applicationSubCategory: 'LAN messenger',
+        operatingSystem: 'macOS, Windows, Linux',
+        license: 'https://www.apache.org/licenses/LICENSE-2.0',
+        codeRepository: 'https://github.com/Ezreal-byte/GoIM',
+        downloadUrl: 'https://github.com/Ezreal-byte/GoIM/releases',
+      },
+    },
+    {
+      slug: 'reva',
+      name: 'Reva',
+      tagline: 'A local, account-free desktop API client.',
+      summary: 'Debug HTTP, GraphQL, WebSocket and gRPC requests in one native window, with request collections and environments stored locally.',
+      facts: [
+        { label: 'Built with', value: 'Go · Viva' },
+        { label: 'Licence', value: 'Apache-2.0' },
+        { label: 'Platforms', value: 'macOS · Windows · Linux' },
+      ],
+      links: [
+        { label: 'Source on GitHub', href: 'https://github.com/runbrick/Reva', primary: true },
+        { label: 'Download', href: 'https://github.com/runbrick/Reva/releases' },
+      ],
+      heroAlt: 'Reva with a collection of requests on the left, a request editor in the middle and a JSON response on the right.',
+      heroCaption: 'Reva on Windows in English, showing an HTTP request and its JSON response.',
+      schema: {
+        url: 'https://github.com/runbrick/Reva',
+        applicationCategory: 'DeveloperApplication',
+        applicationSubCategory: 'API client',
+        operatingSystem: 'macOS, Windows, Linux',
+        license: 'https://www.apache.org/licenses/LICENSE-2.0',
+        codeRepository: 'https://github.com/runbrick/Reva',
+        downloadUrl: 'https://github.com/runbrick/Reva/releases',
+      },
+    },
+    {
       slug: 'markstack',
       name: 'MarkStack',
       tagline: 'A Markdown editor for long-form writing.',
@@ -155,7 +208,7 @@ const english: ShowcaseText = {
 
 const chinese: ShowcaseText = {
   title: '案例',
-  summary: '用 Viva 构建的桌面应用，涵盖 SSH 工作台 Motty、音乐播放器听澜、Markdown 编辑器墨栈（MarkStack）和文本编辑器 VivaPad。',
+  summary: '用 Viva 构建的桌面应用，涵盖 SSH 工作台 Motty、音乐播放器听澜、局域网通信工具 GoIM、API 客户端 Reva、Markdown 编辑器墨栈（MarkStack）和文本编辑器 VivaPad。',
   fullSize: '查看原图',
   cases: [
     {
@@ -208,6 +261,59 @@ const chinese: ShowcaseText = {
         operatingSystem: 'macOS',
         license: 'https://www.gnu.org/licenses/agpl-3.0.html',
         codeRepository: 'https://github.com/talongao/tinglan',
+      },
+    },
+    {
+      slug: 'goim',
+      name: 'GoIM',
+      tagline: '局域网里的即时通讯与文件共享。',
+      summary: '同一局域网内的设备可直接发现彼此，进行聊天、语音通话、文件与打印机共享，记录留在本地，浏览器也能直接访问分享链接。',
+      facts: [
+        { label: '基于', value: 'Go · Viva' },
+        { label: '许可证', value: 'Apache-2.0' },
+        { label: '平台', value: 'macOS · Windows · Linux' },
+      ],
+      links: [
+        { label: '访问官网', href: 'https://ytltt.cn/goim/', primary: true },
+        { label: 'GitHub 源码', href: 'https://github.com/Ezreal-byte/GoIM' },
+        { label: '下载', href: 'https://github.com/Ezreal-byte/GoIM/releases' },
+      ],
+      heroAlt: '暗色外观下的 GoIM 聊天窗口：群聊消息、图片预览、文件传输卡片与右侧聊天文件面板。',
+      heroCaption: '深色外观下的 GoIM，界面为中文。',
+      schema: {
+        url: 'https://ytltt.cn/goim/',
+        applicationCategory: 'CommunicationApplication',
+        applicationSubCategory: 'LAN messenger',
+        operatingSystem: 'macOS, Windows, Linux',
+        license: 'https://www.apache.org/licenses/LICENSE-2.0',
+        codeRepository: 'https://github.com/Ezreal-byte/GoIM',
+        downloadUrl: 'https://github.com/Ezreal-byte/GoIM/releases',
+      },
+    },
+    {
+      slug: 'reva',
+      name: 'Reva',
+      tagline: '免账号的本地桌面 API 客户端。',
+      summary: '在同一个原生窗口中调试 HTTP、GraphQL、WebSocket 和 gRPC 请求，集合与环境变量都保存在本地。',
+      facts: [
+        { label: '基于', value: 'Go · Viva' },
+        { label: '许可证', value: 'Apache-2.0' },
+        { label: '平台', value: 'macOS · Windows · Linux' },
+      ],
+      links: [
+        { label: 'GitHub 源码', href: 'https://github.com/runbrick/Reva', primary: true },
+        { label: '下载', href: 'https://github.com/runbrick/Reva/releases' },
+      ],
+      heroAlt: 'Reva 窗口左侧是请求集合，中间是请求编辑器，右侧是 JSON 响应。',
+      heroCaption: 'Windows 上的 Reva，使用中文界面展示 HTTP 请求和 JSON 响应。',
+      schema: {
+        url: 'https://github.com/runbrick/Reva',
+        applicationCategory: 'DeveloperApplication',
+        applicationSubCategory: 'API client',
+        operatingSystem: 'macOS, Windows, Linux',
+        license: 'https://www.apache.org/licenses/LICENSE-2.0',
+        codeRepository: 'https://github.com/runbrick/Reva',
+        downloadUrl: 'https://github.com/runbrick/Reva/releases',
       },
     },
     {
