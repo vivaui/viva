@@ -38,7 +38,7 @@ export interface ShowcaseText {
 
 const english: ShowcaseText = {
   title: 'Showcase',
-  summary: 'Two desktop applications built with Viva: Motty, an SSH workspace, and Tinglan, an unofficial Huawei Music client.',
+  summary: 'Three desktop applications built with Viva: Motty, an SSH workspace, Tinglan, an unofficial Huawei Music client, and GoIM, a LAN messenger and file-sharing app.',
   cases: [
     {
       slug: 'motty',
@@ -92,12 +92,39 @@ const english: ShowcaseText = {
         codeRepository: 'https://github.com/talongao/tinglan',
       },
     },
+    {
+      slug: 'goim',
+      name: 'GoIM',
+      tagline: 'Local network messaging and file sharing.',
+      summary: 'Devices on the same LAN discover each other directly for chat, voice calls, file sharing and shared printing, with local history and browser access.',
+      facts: [
+        { label: 'Built with', value: 'Go · Viva' },
+        { label: 'Licence', value: 'Apache-2.0' },
+        { label: 'Platforms', value: 'macOS · Windows · Linux' },
+      ],
+      links: [
+        { label: 'Visit website', href: 'https://ytltt.cn/goim/', primary: true },
+        { label: 'Source on GitHub', href: 'https://github.com/Ezreal-byte/GoIM' },
+        { label: 'Download', href: 'https://github.com/Ezreal-byte/GoIM/releases' },
+      ],
+      heroAlt: 'GoIM\'s dark-mode chat window with an inline image, a file transfer card and the chat files panel.',
+      heroCaption: 'GoIM in dark mode with the English interface.',
+      schema: {
+        url: 'https://ytltt.cn/goim/',
+        applicationCategory: 'CommunicationApplication',
+        applicationSubCategory: 'LAN messenger',
+        operatingSystem: 'macOS, Windows, Linux',
+        license: 'https://www.apache.org/licenses/LICENSE-2.0',
+        codeRepository: 'https://github.com/Ezreal-byte/GoIM',
+        downloadUrl: 'https://github.com/Ezreal-byte/GoIM/releases',
+      },
+    },
   ],
 };
 
 const chinese: ShowcaseText = {
   title: '案例',
-  summary: '两个用 Viva 做的桌面应用：SSH 工作台 Motty，以及非官方的华为音乐客户端听澜。',
+  summary: '三个用 Viva 做的桌面应用：SSH 工作台 Motty、非官方的华为音乐客户端听澜，以及局域网即时通讯与文件共享工具 GoIM。',
   cases: [
     {
       slug: 'motty',
@@ -149,6 +176,33 @@ const chinese: ShowcaseText = {
         operatingSystem: 'macOS',
         license: 'https://www.gnu.org/licenses/agpl-3.0.html',
         codeRepository: 'https://github.com/talongao/tinglan',
+      },
+    },
+    {
+      slug: 'goim',
+      name: 'GoIM',
+      tagline: '局域网里的即时通讯与文件共享。',
+      summary: '同一局域网内的设备可直接发现彼此，进行聊天、语音通话、文件与打印机共享，记录留在本地，浏览器也能直接访问分享链接。',
+      facts: [
+        { label: '基于', value: 'Go · Viva' },
+        { label: '许可证', value: 'Apache-2.0' },
+        { label: '平台', value: 'macOS · Windows · Linux' },
+      ],
+      links: [
+        { label: '访问官网', href: 'https://ytltt.cn/goim/', primary: true },
+        { label: 'GitHub 源码', href: 'https://github.com/Ezreal-byte/GoIM' },
+        { label: '下载', href: 'https://github.com/Ezreal-byte/GoIM/releases' },
+      ],
+      heroAlt: '暗色外观下的 GoIM 聊天窗口：群聊消息、图片预览、文件传输卡片与右侧聊天文件面板。',
+      heroCaption: '深色外观下的 GoIM，界面为中文。',
+      schema: {
+        url: 'https://ytltt.cn/goim/',
+        applicationCategory: 'CommunicationApplication',
+        applicationSubCategory: 'LAN messenger',
+        operatingSystem: 'macOS, Windows, Linux',
+        license: 'https://www.apache.org/licenses/LICENSE-2.0',
+        codeRepository: 'https://github.com/Ezreal-byte/GoIM',
+        downloadUrl: 'https://github.com/Ezreal-byte/GoIM/releases',
       },
     },
   ],
