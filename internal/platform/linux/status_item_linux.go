@@ -182,6 +182,11 @@ func (state *linuxWindowState) command(command uint32, data []byte) error {
 	switch command {
 	case commandMinimize:
 		win.minimize()
+	case commandBeginMoveResize:
+		if len(data) < 8 || win.minimized || win.fullscreen.Load() {
+			return nil
+		}
+		win.beginMoveResize(binary.LittleEndian.Uint32(data[4:8]))
 	case commandSetTitle:
 		win.applyPendingTitle()
 	case commandSetIcon:

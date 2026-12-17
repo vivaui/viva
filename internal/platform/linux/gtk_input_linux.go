@@ -192,6 +192,9 @@ func (w *gtkWindow) pointerCancel() {
 func (w *gtkWindow) pointerButton(e *gdkEventButton, dx, dy float64) uintptr {
 	w.noteLockKeys(e.State)
 	down := e.Type == gdkButtonPress
+	if down {
+		w.lastPressRootX, w.lastPressRootY, w.lastPressButton, w.lastPressTime = e.XRoot, e.YRoot, int32(e.Button), e.Time
+	}
 	x, y := w.logical(e.X+dx, e.Y+dy)
 	if down && e.Button == 1 && w.frameDrag(e, x, y) {
 		return 1

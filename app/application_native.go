@@ -134,6 +134,7 @@ var _ watermarkControl = resultWindow{}
 var _ windowIconControl = resultWindow{}
 var _ attentionControl = resultWindow{}
 var _ platform.WindowMover = resultWindow{}
+var _ moveControl = resultWindow{}
 
 // What OpenWindow looks for in a host's window control.
 var _ interface {
@@ -241,6 +242,24 @@ func (window resultWindow) SetDecorated(decorated bool, done func(error)) error 
 		return platform.ErrWindowDecorationUnsupported
 	}
 	return control.SetDecorated(decorated, done)
+}
+
+// BeginMove forwards the platform's own interactive move; a host whose window
+// cannot start one reports ErrWindowMoveUnsupported.
+func (window resultWindow) BeginMove() error {
+	control, ok := window.WindowControl.(moveControl)
+	if !ok {
+		return platform.ErrWindowMoveUnsupported
+	}
+	return control.BeginMove()
+}
+
+func (window resultWindow) BeginResize(edge platform.WindowEdge) error {
+	control, ok := window.WindowControl.(moveControl)
+	if !ok {
+		return platform.ErrWindowMoveUnsupported
+	}
+	return control.BeginResize(edge)
 }
 
 func (window resultWindow) MoveTo(origin gfx.Point) {

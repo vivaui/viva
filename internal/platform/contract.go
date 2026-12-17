@@ -376,6 +376,10 @@ var ErrAlwaysOnTopUnsupported = errors.New("platform: always-on-top is unsupport
 // ErrWindowDecorationUnsupported means the host cannot change native decorations.
 var ErrWindowDecorationUnsupported = errors.New("platform: live window decorations are unsupported")
 
+// ErrWindowMoveUnsupported means the host cannot start an interactive move or
+// resize of a window.
+var ErrWindowMoveUnsupported = errors.New("platform: interactive window move is unsupported")
+
 // ErrWindowSizeUnsupported means this window kind cannot be resized by the
 // application.
 var ErrWindowSizeUnsupported = errors.New("platform: programmatic window size is unsupported")

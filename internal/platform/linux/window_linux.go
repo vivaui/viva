@@ -283,6 +283,7 @@ const (
 	commandWake
 	commandSetPosition
 	commandMinimize
+	commandBeginMoveResize
 )
 
 type nativeWindow struct {
@@ -1952,6 +1953,27 @@ func (win *window) postClientPosition(x, y int32) {
 	binary.LittleEndian.PutUint32(event.Data[0:4], commandSetPosition)
 	binary.LittleEndian.PutUint32(event.Data[4:8], uint32(x))
 	binary.LittleEndian.PutUint32(event.Data[8:12], uint32(y))
+	win.api.sendEvent(win.connection, 0, win.id, 0, (*byte)(unsafe.Pointer(&event)))
+	win.api.flush(win.connection)
+	if win.application != nil {
+		win.application.notifyLoop()
+	}
+}
+
+func (win *window) postClientMoveResize(direction uint32) {
+	win.mu.Lock()
+	defer win.mu.Unlock()
+	if win.connection == 0 || win.commandAtom == 0 {
+		return
+	}
+	event := xcbClientEvent{
+		ResponseType: xcbClientMessage,
+		Format:       32,
+		Window:       win.id,
+		Type:         win.commandAtom,
+	}
+	binary.LittleEndian.PutUint32(event.Data[0:4], commandBeginMoveResize)
+	binary.LittleEndian.PutUint32(event.Data[4:8], direction)
 	win.api.sendEvent(win.connection, 0, win.id, 0, (*byte)(unsafe.Pointer(&event)))
 	win.api.flush(win.connection)
 	if win.application != nil {

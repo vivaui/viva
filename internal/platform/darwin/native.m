@@ -1364,6 +1364,10 @@ static NSString *viva_single_line_paste(NSString *value) {
     CGFloat _titlebarHeight;
     BOOL _titlebarDragPending;
     NSPoint _titlebarDragOrigin;
+    BOOL _systemDragActive;
+    int _systemDragEdge;
+    NSPoint _systemDragMouse;
+    NSRect _systemDragFrame;
     uintptr_t _callbackHandle;
         NSMutableArray<VivaAccessibleElement *> *_accessibilityElements;
     NSSize _lastReportedSize;
@@ -1862,7 +1866,65 @@ static int viva_navigation_command(SEL selector) {
     _titlebarDragPending = NO;
 }
 
+// beginSystemDrag starts a move (edge 0) or a resize from an edge the
+// application asked for, as a press on the title bar or frame would. The
+// following mouseDragged events move or resize the window; mouseUp ends it.
+- (void)beginSystemDrag:(int)edge {
+    if (self.window == nil || (NSEvent.pressedMouseButtons & 1) == 0) {
+        return;
+    }
+    _systemDragActive = YES;
+    _systemDragEdge = edge;
+    _systemDragMouse = NSEvent.mouseLocation;
+    _systemDragFrame = self.window.frame;
+    _titlebarDragPending = NO;
+    _textSelectionDragging = NO;
+}
+
+- (void)continueSystemDrag {
+    NSWindow *window = self.window;
+    if (window == nil) {
+        _systemDragActive = NO;
+        return;
+    }
+    NSPoint now = NSEvent.mouseLocation;
+    CGFloat dx = now.x - _systemDragMouse.x;
+    CGFloat dy = now.y - _systemDragMouse.y;
+    NSRect frame = _systemDragFrame;
+    if (_systemDragEdge == 0) {
+        frame.origin.x += dx;
+        frame.origin.y += dy;
+    } else {
+        NSSize minimum = window.contentMinSize;
+        NSSize minFrame = [window frameRectForContentRect:NSMakeRect(0, 0, minimum.width, minimum.height)].size;
+        BOOL left = _systemDragEdge == 1 || _systemDragEdge == 7 || _systemDragEdge == 8;
+        BOOL right = _systemDragEdge == 3 || _systemDragEdge == 4 || _systemDragEdge == 5;
+        BOOL top = _systemDragEdge == 1 || _systemDragEdge == 2 || _systemDragEdge == 3;
+        BOOL bottom = _systemDragEdge == 5 || _systemDragEdge == 6 || _systemDragEdge == 7;
+        if (left) {
+            CGFloat width = MAX(minFrame.width, frame.size.width - dx);
+            frame.origin.x = frame.origin.x + frame.size.width - width;
+            frame.size.width = width;
+        }
+        if (right) {
+            frame.size.width = MAX(minFrame.width, frame.size.width + dx);
+        }
+        if (top) {
+            frame.size.height = MAX(minFrame.height, frame.size.height + dy);
+        }
+        if (bottom) {
+            CGFloat height = MAX(minFrame.height, frame.size.height - dy);
+            frame.origin.y = frame.origin.y + frame.size.height - height;
+            frame.size.height = height;
+        }
+    }
+    if (!NSEqualRects(frame, window.frame)) {
+        [window setFrame:frame display:YES];
+    }
+}
+
 - (void)mouseDown:(NSEvent *)event {
+    _systemDragActive = NO;
     // A press in Viva's own content takes the keyboard back from a page that had it.
     if (self.window.firstResponder != self) {
         [self.window makeFirstResponder:self];
@@ -1917,6 +1979,13 @@ static int viva_navigation_command(SEL selector) {
 }
 
 - (void)mouseUp:(NSEvent *)event {
+    if (_systemDragActive) {
+        _systemDragActive = NO;
+        _titlebarDragPending = NO;
+        _textSelectionDragging = NO;
+        [self emitPointerEvent:VIVA_POINTER_UP fromEvent:event];
+        return;
+    }
     _titlebarDragPending = NO;
     if (_textSelectionDragging && _textInputEnabled) {
         [self selectTextToIndex:[self textIndexForEvent:event]];
@@ -1926,6 +1995,10 @@ static int viva_navigation_command(SEL selector) {
 }
 
 - (void)mouseDragged:(NSEvent *)event {
+    if (_systemDragActive) {
+        [self continueSystemDrag];
+        return;
+    }
     if (_titlebarDragPending) {
         NSPoint at = event.locationInWindow;
         if (hypot(at.x - _titlebarDragOrigin.x, at.y - _titlebarDragOrigin.y) >= VIVA_TITLEBAR_DRAG_SLOP) {
@@ -5860,6 +5933,17 @@ static NSRect viva_screens_union(void) {
     [_window setFrame:[_window frameRectForContentRect:content] display:NO];
 }
 
+- (void)beginWindowDrag:(int)edge {
+    if (_window == nil || !_running || _window.miniaturized || _spanning ||
+        (_window.styleMask & NSWindowStyleMaskFullScreen) != 0) {
+        return;
+    }
+    VivaMetalView *view = (VivaMetalView *)_window.contentView;
+    if ([view isKindOfClass:[VivaMetalView class]]) {
+        [view beginSystemDrag:edge];
+    }
+}
+
 /* Programmatic content move: ignores minimized, zoomed, or fullscreen windows. */
 - (void)setVivaContentOrigin:(NSPoint)origin {
     if (_window == nil || !_running || _window.miniaturized || _window.zoomed || _spanning ||
@@ -6574,6 +6658,18 @@ void viva_application_set_window_position(void *window, double x, double y) {
     dispatch_async(dispatch_get_main_queue(), ^{
         VivaAppDelegate *delegate = viva_find_window(window);
         [delegate setVivaContentOrigin:NSMakePoint(x, y)];
+    });
+}
+
+/* Starts moving (edge 0) or resizing a window with the pointer from the press
+ * that is down; the following drag events do the work until the button is up. */
+void viva_application_begin_move(void *window, int edge) {
+    if (window == NULL) {
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        VivaAppDelegate *delegate = viva_find_window(window);
+        [delegate beginWindowDrag:edge];
     });
 }
 

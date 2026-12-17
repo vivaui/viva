@@ -82,6 +82,11 @@ type gtkWindow struct {
 
 	pointer gtkPointer
 	keys    gtkKeys
+	// lastPress is the newest pointer press, which an interactive move or
+	// resize the application asks for starts from.
+	lastPressRootX, lastPressRootY float64
+	lastPressButton                int32
+	lastPressTime                  uint32
 
 	// The web pages (gtk_web_linux.go): their places as the application gave them, brought to
 	// whole widget units, and who has the keyboard.

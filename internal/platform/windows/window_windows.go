@@ -562,6 +562,9 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 	case wmSetPosition:
 		state.moveClient(int(int32(first)), int(int32(second)))
 		return 0
+	case wmBeginMove:
+		state.beginSystemDrag(int(first))
+		return 0
 	case wmFullscreen:
 		state.setFullscreen(first != fullscreenOff, first == fullscreenAllMonitors)
 		return 0

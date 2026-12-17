@@ -141,3 +141,21 @@ func (content *ContentWindow) SetWatermark(value Watermark) error {
 	}
 	return content.window.SetWatermark(value)
 }
+
+// BeginMove hands the window to the platform to move interactively, as
+// Window.BeginMove does.
+func (content *ContentWindow) BeginMove() error {
+	if content == nil || content.window == nil {
+		return fmt.Errorf("app: content window is closed")
+	}
+	return content.window.BeginMove()
+}
+
+// BeginResize hands the window to the platform to resize interactively from
+// edge, as Window.BeginResize does.
+func (content *ContentWindow) BeginResize(edge WindowEdge) error {
+	if content == nil || content.window == nil {
+		return fmt.Errorf("app: content window is closed")
+	}
+	return content.window.BeginResize(edge)
+}
