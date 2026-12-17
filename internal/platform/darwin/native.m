@@ -1389,6 +1389,11 @@ static NSString *viva_single_line_paste(NSString *value) {
     // asked for a paint.
     BOOL _drawDeferred;
     NSTimer *_drawRetryTimer;
+    // A covered window asks a worker thread for its drawable: the window server
+    // may give a covered window none, and -nextDrawable then blocks this (the
+    // window and input) thread for up to a second.
+    BOOL _drawableRequestPending;
+    BOOL _drawableSizeDirty;
     BOOL _reportedFirstFrame;
     BOOL _profileEnabled;
     NSCursor *_cursor;
@@ -1424,6 +1429,9 @@ static NSString *viva_single_line_paste(NSString *value) {
 - (void)setModifierTapsEnabled:(BOOL)enabled;
 - (void)render;
 - (void)renderWaitingForSchedule:(BOOL)wait;
+- (void)renderWithDrawable:(id<CAMetalDrawable>)drawable wait:(BOOL)wait probe:(BOOL)probe;
+- (void)requestCoveredDrawable;
+- (void)prepareDrawable;
 - (void)renderDeferredIfNeeded;
 - (void)deferDrawAfter:(NSTimeInterval)delay;
 - (void)cancelDrawRetry;
@@ -2631,8 +2639,15 @@ static int viva_navigation_command(SEL selector) {
         _cpuLayer.contentsScale = scale;
         return;
     }
+    if (_drawableRequestPending) {
+        // A worker thread is inside -nextDrawable on this layer; apply the new
+        // size when its drawable reaches the main thread.
+        _drawableSizeDirty = YES;
+        return;
+    }
     _metalLayer.contentsScale = scale;
     _metalLayer.drawableSize = CGSizeMake(size.width * scale, size.height * scale);
+    _drawableSizeDirty = NO;
 }
 
 // displayedText is what the platform draws and what services may read back:
@@ -2842,6 +2857,8 @@ static void viva_set_secure_event_input(BOOL on) {
     _framesInFlight = 0;
     _redrawAfterPresent = NO;
     _drawDeferred = NO;
+    _drawableRequestPending = NO;
+    _drawableSizeDirty = NO;
     [self cancelDrawRetry];
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(drawableTrimTimerFired) object:nil];
     _drawableTrimArmed = NO;
@@ -3188,6 +3205,26 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
         if (_metalLayer.drawableSize.width < 1 || _metalLayer.drawableSize.height < 1) {
             return;
         }
+        if (_drawableRequestPending) {
+            // The covered window's request is on its way; draw its latest scene
+            // when the drawable arrives.
+            _drawDeferred = YES;
+            return;
+        }
+        NSWindow *window = self.window;
+        if (!wait && window != nil) {
+            if (!viva_window_paint_visible(window)) {
+                return;
+            }
+            if ((window.occlusionState & NSWindowOcclusionStateVisible) == 0) {
+                // A covered window still paints because a screen share, remote
+                // desktop or recorder may capture it (t8y2/motty#2425), but the
+                // window server may give it no drawable while it is covered.
+                // Ask a worker thread so waiting for one never blocks input.
+                [self requestCoveredDrawable];
+                return;
+            }
+        }
         if (!wait && _framesInFlight >= VIVA_FRAMES_IN_FLIGHT_MAX) {
             // Both of the layer's spare drawables are on their way to the screen.
             // While the display keeps taking them, asking for another is how a
@@ -3197,11 +3234,11 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
             // through the main queue and the compositor per frame, and caps the
             // window at a fraction of the display's rate.
             //
-            // The display may have stopped taking them (a covered or sleeping
-            // window): -nextDrawable then blocks this thread for up to a second.
-            // Draw after the frame is presented instead
-            // (-trackPresentedDrawable:). The scene is deferred: if the frame
-            // never reaches the screen, the window becoming visible draws it.
+            // The display may have stopped taking them (a sleeping window):
+            // -nextDrawable then blocks this thread for up to a second. Draw
+            // after the frame is presented instead (-trackPresentedDrawable:).
+            // The scene is deferred: if the frame never reaches the screen, the
+            // window becoming visible draws it.
             uint64_t stalled = viva_elapsed_milliseconds(_frameInFlightSince, mach_continuous_time());
             if (stalled >= VIVA_PRESENT_STALL_MS) {
                 if (stalled < VIVA_FRAME_IN_FLIGHT_LIMIT_MS) {
@@ -3232,74 +3269,128 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
             [viva_input_probe_lock unlock];
         }
         if (drawable == nil) {
-            // Nothing can draw the scene now. A covered window gets no drawable
-            // and is drawn when it becomes visible (-renderDeferredIfNeeded);
-            // a visible one gets a retry, because no later frame may be asked
-            // for and the window would otherwise stay a frame behind.
+            // Nothing can draw the scene now. A window that is hidden or on a
+            // space that is not showing is drawn when it becomes visible
+            // (-renderDeferredIfNeeded); a visible one gets a retry, because no
+            // later frame may be asked for and the window would otherwise stay
+            // a frame behind.
             [self deferDrawAfter:VIVA_FRAME_IN_FLIGHT_LIMIT_MS / 1000.0];
             return;
         }
-        if (probe) {
-            [drawable addPresentedHandler:^(id<MTLDrawable> presented) {
-                viva_probe_presented(presented.presentedTime);
-            }];
-        }
+        [self renderWithDrawable:drawable wait:wait probe:probe];
+    }
+}
 
+/* requestCoveredDrawable takes a drawable for a covered window without
+ * blocking the window thread. It coalesces requests: a newer scene painted
+ * while one is in flight is drawn when its drawable arrives. */
+- (void)requestCoveredDrawable {
+    _drawDeferred = YES;
+    if (_drawableRequestPending) {
+        return;
+    }
+    _drawableRequestPending = YES;
+    [self prepareDrawable];
+    CAMetalLayer *layer = _metalLayer;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+        @autoreleasepool {
+            id<CAMetalDrawable> drawable = [layer nextDrawable];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                _drawableRequestPending = NO;
+                if (_drawableSizeDirty) {
+                    [self updateDrawableSize];
+                }
+                if (_callbackHandle == 0) {
+                    return;
+                }
+                NSWindow *window = self.window;
+                if (!viva_window_paint_visible(window)) {
+                    // Hidden, minimized or on another space while the request
+                    // waited: the visibility change draws the scene later.
+                    return;
+                }
+                if (drawable == nil) {
+                    [self deferDrawAfter:VIVA_FRAME_IN_FLIGHT_LIMIT_MS / 1000.0];
+                    return;
+                }
+                CGSize size = layer.drawableSize;
+                if (fabs((CGFloat)drawable.texture.width - size.width) > 1.0 ||
+                    fabs((CGFloat)drawable.texture.height - size.height) > 1.0) {
+                    // The window changed size while the request waited; this
+                    // drawable no longer fits it. Ask again at the new size.
+                    [self render];
+                    return;
+                }
+                [self renderWithDrawable:drawable wait:NO probe:viva_input_probe_enabled()];
+            });
+        }
+    });
+}
+
+/* renderWithDrawable draws the renderer's scene into drawable and presents it.
+ * Both the on-screen path (whose nextDrawable call paces frames) and a covered
+ * window's worker request finish here, so they present and recover alike. */
+- (void)renderWithDrawable:(id<CAMetalDrawable>)drawable wait:(BOOL)wait probe:(BOOL)probe {
+    if (probe) {
+        [drawable addPresentedHandler:^(id<MTLDrawable> presented) {
+            viva_probe_presented(presented.presentedTime);
+        }];
+    }
+
+    if (!wait) {
+        // The frame is about to be on its way to the screen: the next one
+        // waits for this one to be presented instead of taking the layer's
+        // last drawable. The handler is registered before the command
+        // buffer is committed; a frame presented before its handler was
+        // registered would never clear the mark and the window would stop
+        // drawing.
+        if (_framesInFlight == 0) {
+            _frameInFlightSince = mach_continuous_time();
+        }
+        _framesInFlight++;
+        [self trackPresentedDrawable:drawable];
+    }
+
+    id<MTLCommandBuffer> commandBuffer = [_renderer renderToDrawable:drawable
+                                                            viewport:self.bounds.size
+                                                        inputTexture:_textTexture
+                                                          inputFrame:_textFrame
+                                                          inputLayer:_textLayer];
+    if (probe) {
+        viva_probe_committed();
+    }
+    if (commandBuffer == nil) {
+        // The queue made no command buffer, so nothing was drawn and the
+        // drawable taken above was not presented. Wait for another attempt
+        // rather than counting this frame as on its way.
         if (!wait) {
-            // The frame is about to be on its way to the screen: the next one
-            // waits for this one to be presented instead of taking the layer's
-            // last drawable. The handler is registered before the command
-            // buffer is committed; a frame presented before its handler was
-            // registered would never clear the mark and the window would stop
-            // drawing.
-            if (_framesInFlight == 0) {
-                _frameInFlightSince = mach_continuous_time();
-            }
-            _framesInFlight++;
-            [self trackPresentedDrawable:drawable];
+            _framesInFlight = MAX(_framesInFlight - 1, 0);
+            _redrawAfterPresent = YES;
         }
+        [self deferDrawAfter:VIVA_FRAME_IN_FLIGHT_LIMIT_MS / 1000.0];
+        return;
+    }
+    _drawDeferred = NO;
+    _redrawAfterPresent = NO;
+    [self cancelDrawRetry];
 
-        id<MTLCommandBuffer> commandBuffer = [_renderer renderToDrawable:drawable
-                                                                viewport:self.bounds.size
-                                                            inputTexture:_textTexture
-                                                              inputFrame:_textFrame
-                                                              inputLayer:_textLayer];
-        if (probe) {
-            viva_probe_committed();
-        }
-        if (commandBuffer == nil) {
-            // The queue made no command buffer, so nothing was drawn and the
-            // drawable taken above was not presented. Wait for another attempt
-            // rather than counting this frame as on its way.
-            if (!wait) {
-                _framesInFlight = MAX(_framesInFlight - 1, 0);
-                _redrawAfterPresent = YES;
-            }
-            [self deferDrawAfter:VIVA_FRAME_IN_FLIGHT_LIMIT_MS / 1000.0];
-            return;
-        }
-        _drawDeferred = NO;
-        _redrawAfterPresent = NO;
-        [self cancelDrawRetry];
-
-        if (wait) {
-            // A live resize must not return to AppKit before the frame is
-            // scheduled: with presentsWithTransaction set, the drawable is
-            // presented in the same transaction as the layer's new bounds, so
-            // the window never shows the previous frame stretched. A scroll
-            // gesture that can outrun the display uses the same path.
-            [commandBuffer waitUntilScheduled];
-        } else if (_profileEnabled && !_reportedFirstFrame) {
-            [commandBuffer waitUntilScheduled];
-            uint64_t now = mach_continuous_time();
-            fprintf(
-                stderr,
-                "viva_first_frame_ms=%.3f\n",
-                viva_elapsed_milliseconds(viva_process_start_ticks, now)
-            );
-            fflush(stderr);
-            _reportedFirstFrame = YES;
-        }
+    if (wait) {
+        // A live resize must not return to AppKit before the frame is
+        // scheduled: with presentsWithTransaction set, the drawable is
+        // presented in the same transaction as the layer's new bounds, so the
+        // window never shows the previous frame stretched. A scroll gesture
+        // that can outrun the display uses the same path.
+        [commandBuffer waitUntilScheduled];
+    } else if (_profileEnabled && !_reportedFirstFrame) {
+        [commandBuffer waitUntilScheduled];
+        uint64_t now = mach_continuous_time();
+        fprintf(
+            stderr,
+            "viva_first_frame_ms=%.3f\n",
+            viva_elapsed_milliseconds(viva_process_start_ticks, now)
+        );
+        fflush(stderr);
+        _reportedFirstFrame = YES;
     }
 }
 
@@ -3346,7 +3437,14 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
         return;
     }
     NSWindow *window = self.window;
-    if (window == nil || (window.occlusionState & NSWindowOcclusionStateVisible) == 0) {
+    if (!viva_window_paint_visible(window)) {
+        return;
+    }
+    if ((window.occlusionState & NSWindowOcclusionStateVisible) == 0) {
+        // While the window is covered, a frame's presentation does not pace
+        // the next attempt: -renderWaitingForSchedule: asks the layer only for
+        // a drawable it has free, so the scene is drawn as soon as one is.
+        [self render];
         return;
     }
     if (_framesInFlight > 0) {
@@ -3370,7 +3468,7 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
         return;
     }
     NSWindow *window = self.window;
-    if (window == nil || (window.occlusionState & NSWindowOcclusionStateVisible) == 0) {
+    if (!viva_window_paint_visible(window)) {
         return;
     }
     [self render];
@@ -3382,11 +3480,9 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
     }
 }
 
-/* takeDrawable asks the layer for the next drawable. A frame drawn while an
- * earlier one is still on its way to the screen is part of a burst (scrolling,
- * an animation), which the layer paces with a third drawable; an idle window
- * keeps two, and the trim gives the third back once the burst is over. */
-- (id<CAMetalDrawable>)takeDrawable {
+/* prepareDrawable makes the layer hold its third drawable while frames are in
+ * flight and arms the trim that gives it back after a burst. */
+- (void)prepareDrawable {
     if (_framesInFlight > 0) {
         if (_metalLayer.maximumDrawableCount < VIVA_FRAMES_IN_FLIGHT_MAX + 1) {
             _metalLayer.maximumDrawableCount = VIVA_FRAMES_IN_FLIGHT_MAX + 1;
@@ -3397,6 +3493,14 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
         _drawableTrimArmed = YES;
         [self performSelector:@selector(drawableTrimTimerFired) withObject:nil afterDelay:viva_idle_trim_seconds inModes:@[NSRunLoopCommonModes]];
     }
+}
+
+/* takeDrawable asks the layer for the next drawable. A frame drawn while an
+ * earlier one is still on its way to the screen is part of a burst (scrolling,
+ * an animation), which the layer paces with a third drawable; an idle window
+ * keeps two, and the trim gives the third back once the burst is over. */
+- (id<CAMetalDrawable>)takeDrawable {
+    [self prepareDrawable];
     return [_metalLayer nextDrawable];
 }
 
@@ -3406,7 +3510,7 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
 - (void)drawableTrimTimerFired {
     _drawableTrimArmed = NO;
     CFTimeInterval remaining = viva_idle_trim_seconds - (CACurrentMediaTime() - _lastDrawableTime);
-    if (remaining > 0 || _framesInFlight > 0) {
+    if (remaining > 0 || _framesInFlight > 0 || _drawableRequestPending) {
         _drawableTrimArmed = YES;
         [self performSelector:@selector(drawableTrimTimerFired) withObject:nil afterDelay:MAX(remaining, 0.1) inModes:@[NSRunLoopCommonModes]];
         return;
