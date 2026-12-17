@@ -549,10 +549,11 @@ func (services *textServices) rasterizeWindow(label platform.TextLabel, scale fl
 	label = validLabel(label)
 	settings := systemFonts()
 	services.spans = services.spans[:0]
-	// A fixed-pitch label is LCD text too, unless it holds a color glyph, which has no
-	// coverage to blend per channel.
-	grid := label.Mono || len(label.Runs) > 0
-	lcd = allowLCD && settings.subpixel() && label.Value != "" && !(grid && platform.ColorGlyphs(label.Value))
+	// A label that holds a color glyph is not LCD text, proportional or fixed-pitch: the
+	// glyph has no coverage to blend per channel, and drawn as coverage its colors would
+	// become the weights of the label's color, an orange face turning blue. The rest of
+	// such a line is grayscale, as on Windows.
+	lcd = allowLCD && settings.subpixel() && label.Value != "" && !platform.ColorGlyphs(label.Value)
 	if !lcd {
 		settings = settings.grayscale()
 	}
