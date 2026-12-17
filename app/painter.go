@@ -284,6 +284,16 @@ func (painter *painter) pressAt(x, y float32) platform.PressKind {
 	return painter.focus.Router().PressAt(x, y)
 }
 
+// maxButtonAt reports whether a window point, in logical pixels, is on the
+// maximize button Viva draws: the window controls know where their layout put
+// it, and a window without them has none.
+func (painter *painter) maxButtonAt(x, y, width, strip float32) bool {
+	if painter.controls == nil {
+		return platform.MaximizeButtonAt(x, y, width, strip)
+	}
+	return painter.controls.maximizeButtonAt(x, y, width, strip)
+}
+
 // takesEdgeAt reports whether the control under a point keeps the window's
 // resize edge for itself (see gfx.HitOptions.TakesEdge), as a scrollbar drawn to
 // the frame does.
@@ -1267,7 +1277,13 @@ func (painter *painter) titlebarInsets() (leading, trailing float32) {
 	if !painter.customTitlebar || painter.fullscreen {
 		return 0, 0
 	}
-	return platformTitlebarInsets()
+	leading, trailing = platformTitlebarInsets()
+	if painter.controls != nil {
+		// The buttons Viva draws may be narrower than a slot each: the traffic
+		// lights are a group. The page keeps clear of what is really there.
+		trailing = painter.controls.trailingExtent()
+	}
+	return leading, trailing
 }
 
 // titlebarHeight is the height of the titlebar strip the window buttons sit on

@@ -45,5 +45,6 @@ func nativeCapabilities() Capabilities {
 	capabilities |= capabilityTransparentWindow | capabilityNotificationActivation | capabilityWindowWatermark | capabilityElevatedLaunch | capabilityUserDataProtection
 	capabilities |= capabilityWindowBlur | capabilityWindowBlurRadius
 	capabilities |= clipboardSensitiveCapability()
+	capabilities |= capabilityWindowControls
 	return Capabilities(capabilities)
 }

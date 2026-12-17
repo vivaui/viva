@@ -50,6 +50,19 @@ func detectDesktopTheme(desktop string) desktopTheme {
 	return desktopDefault
 }
 
+// WindowControlsAppearance is how the window buttons are drawn.
+type WindowControlsAppearance uint8
+
+const (
+	// WindowControlsAppearanceDesktop draws the buttons the way the desktop
+	// environment's theme draws them: the glyphs alone, or a circle under the
+	// pointer.
+	WindowControlsAppearanceDesktop WindowControlsAppearance = iota
+	// WindowControlsAppearanceTrafficLights draws them as macOS traffic lights:
+	// three colored circles, their glyphs under the pointer.
+	WindowControlsAppearanceTrafficLights
+)
+
 // WindowControlsStyle is how the window buttons look. A zero field takes a
 // default that suits Config.ClearColor.
 type WindowControlsStyle struct {
@@ -62,6 +75,9 @@ type WindowControlsStyle struct {
 	// Names are what assistive technology calls the buttons. They default to
 	// English; an application that is translated sets them.
 	Minimize, Maximize, Restore, CloseName string
+	// Appearance is how the buttons are drawn. The zero value draws them the
+	// way the desktop environment's theme draws them.
+	Appearance WindowControlsAppearance
 }
 
 // withDefaults fills what style leaves out for a window cleared to clear.
@@ -104,6 +120,44 @@ func (style WindowControlsStyle) withDefaults(clear Color) WindowControlsStyle {
 // The glyphs are ten units square and stroked one unit wide, which is one
 // device pixel at 1x and two at 2x.
 const glyph = 10
+
+// The traffic lights are macOS's: a circle of fourteen points, nine points of
+// space between two of them, and twelve points clear of the window's edge.
+const (
+	trafficLightDiameter = float32(14)
+	trafficLightGap      = float32(9)
+	trafficLightMargin   = float32(12)
+	// trafficLightRim is how far the ring around a light reaches past it, and
+	// trafficLightGlyph the glyph's size inside a light. trafficLightPadding is
+	// the room around the light that belongs to its hit.
+	trafficLightRim     = float32(1)
+	trafficLightGlyph   = float32(9)
+	trafficLightPadding = float32(4)
+)
+
+// trafficLightGroup is how much of the strip's trailing end the three lights
+// cover: their group and the margin that keeps it off the window's edge.
+const trafficLightGroup = 3*trafficLightDiameter + 2*trafficLightGap + trafficLightMargin
+
+// The macOS traffic lights, in the order the buttons are painted: minimize,
+// maximize, close.
+var trafficLightColors = [3]gfx.Color{
+	{Red: 0.996, Green: 0.737, Blue: 0.180, Alpha: 1}, // #FEBF2E
+	{Red: 0.157, Green: 0.784, Blue: 0.251, Alpha: 1}, // #28C840
+	{Red: 1.000, Green: 0.373, Blue: 0.341, Alpha: 1}, // #FF5F57
+}
+
+// The lights' rims, a shade darker than their fill so the colors read on a
+// light titlebar as well.
+var trafficLightRims = [3]gfx.Color{
+	{Red: 0.871, Green: 0.667, Blue: 0.063, Alpha: 1}, // #DEAA10
+	{Red: 0.118, Green: 0.635, Blue: 0.200, Alpha: 1}, // #1EA233
+	{Red: 0.878, Green: 0.267, Blue: 0.243, Alpha: 1}, // #E0443E
+}
+
+// trafficLightInk is the glyph's color inside a light: macOS draws it dark, so
+// it reads on the light itself.
+var trafficLightInk = gfx.Color{Red: 0.1, Green: 0.1, Blue: 0.1, Alpha: 0.72}
 
 var (
 	minimizeIcon = gfx.Icon{ViewBox: glyph, Stroke: 1, Cap: gfx.CapButt, Join: gfx.JoinMiter, Commands: []gfx.PathCommand{
@@ -194,7 +248,6 @@ func (controls *windowControls) paint(canvas *gfx.Canvas, size gfx.Size) {
 	}
 	hovered, pressed := canvas.Hovered(), canvas.Pressed()
 	for index, id := range controls.ids {
-		bounds := gfx.Rect{X: size.Width - float32(3-index)*WindowControlWidth, Width: WindowControlWidth, Height: controls.height}
 		icon, name, tint := minimizeIcon, style.Minimize, style.Foreground
 		switch index {
 		case windowControlMaximize:
@@ -204,6 +257,11 @@ func (controls *windowControls) paint(canvas *gfx.Canvas, size gfx.Size) {
 			}
 		case windowControlClose:
 			icon, name = closeIcon, style.CloseName
+		}
+		bounds := buttonRect(style, size, controls.height, index)
+		if style.Appearance == WindowControlsAppearanceTrafficLights {
+			controls.paintTrafficLight(canvas, style, bounds, index, id, icon, name, hovered, pressed)
+			continue
 		}
 		var (
 			bg    gfx.Color
@@ -245,6 +303,93 @@ func (controls *windowControls) paint(canvas *gfx.Canvas, size gfx.Size) {
 		canvas.PopFocusScope()
 	}
 	canvas.PopLayer()
+}
+
+// paintTrafficLight draws one of the three traffic lights: its colored circle,
+// and the glyph while the pointer is on it.
+func (controls *windowControls) paintTrafficLight(canvas *gfx.Canvas, style WindowControlsStyle, circle gfx.Rect, index int, id gfx.ID, icon gfx.Icon, name string, hovered, pressed gfx.ID) {
+	rim := gfx.Rect{
+		X:      circle.X - trafficLightRim,
+		Y:      circle.Y - trafficLightRim,
+		Width:  circle.Width + 2*trafficLightRim,
+		Height: circle.Height + 2*trafficLightRim,
+	}
+	canvas.Rounded(rim, rim.Width/2, trafficLightRims[index])
+	color := trafficLightColors[index]
+	if pressed == id {
+		color.Red *= 0.85
+		color.Green *= 0.85
+		color.Blue *= 0.85
+	}
+	canvas.Rounded(circle, trafficLightDiameter/2, color)
+	if hovered == id || pressed == id {
+		canvas.DrawIcon(icon, gfx.Rect{
+			X:      circle.X + (circle.Width-trafficLightGlyph)/2,
+			Y:      circle.Y + (circle.Height-trafficLightGlyph)/2,
+			Width:  trafficLightGlyph,
+			Height: trafficLightGlyph,
+		}, trafficLightInk)
+	}
+	canvas.HitWithOptions(id, buttonHit(style, circle), name, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
+}
+
+// buttonRect is where a button sits in a window of size with a strip of the
+// given height: the desktop look gives each one a slot of the strip, the
+// traffic lights a small circle at the strip's trailing end.
+func buttonRect(style WindowControlsStyle, size gfx.Size, strip float32, index int) gfx.Rect {
+	if style.Appearance == WindowControlsAppearanceTrafficLights {
+		return trafficLightRect(size, strip, index)
+	}
+	return gfx.Rect{X: size.Width - float32(3-index)*WindowControlWidth, Width: WindowControlWidth, Height: strip}
+}
+
+// buttonHit is the room a button answers the pointer in: its slot, or the
+// circle with a little padding of its own.
+func buttonHit(style WindowControlsStyle, button gfx.Rect) gfx.Rect {
+	if style.Appearance != WindowControlsAppearanceTrafficLights {
+		return button
+	}
+	return gfx.Rect{
+		X:      button.X - trafficLightPadding,
+		Y:      button.Y - trafficLightPadding,
+		Width:  button.Width + 2*trafficLightPadding,
+		Height: button.Height + 2*trafficLightPadding,
+	}
+}
+
+// trafficLightRect is where a traffic light sits: the three run from the
+// window's trailing edge inward, the close one nearest the edge.
+func trafficLightRect(size gfx.Size, strip float32, index int) gfx.Rect {
+	step := trafficLightDiameter + trafficLightGap
+	left := size.Width - trafficLightMargin - trafficLightDiameter - float32(2-index)*step
+	return gfx.Rect{
+		X:      left,
+		Y:      (strip - trafficLightDiameter) / 2,
+		Width:  trafficLightDiameter,
+		Height: trafficLightDiameter,
+	}
+}
+
+// trailingExtent is how much of the strip's trailing end the buttons cover:
+// the desktop look gives each of them a slot of its own, the traffic lights
+// the width of their group.
+func (controls *windowControls) trailingExtent() float32 {
+	if controls.style != nil && controls.style().Appearance == WindowControlsAppearanceTrafficLights {
+		return trafficLightGroup
+	}
+	return 3 * WindowControlWidth
+}
+
+// maximizeButtonAt reports whether a window point, in logical pixels, is on the
+// maximize button, where the layout puts it: Windows shows its snap layouts
+// there.
+func (controls *windowControls) maximizeButtonAt(x, y, width, strip float32) bool {
+	style := WindowControlsStyle{}
+	if controls.style != nil {
+		style = controls.style()
+	}
+	hit := buttonHit(style, buttonRect(style, gfx.Size{Width: width}, strip, windowControlMaximize))
+	return x >= hit.X && x < hit.X+hit.Width && y >= hit.Y && y < hit.Y+hit.Height
 }
 
 // activate carries out a click on one of the buttons.

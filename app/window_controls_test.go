@@ -1,6 +1,9 @@
 package app
 
 import (
+	"cmp"
+	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -348,26 +351,244 @@ func TestWindowActionsExistOnlyWhereVivaDrawsTheButtons(t *testing.T) {
 	}
 }
 
-func TestSteadyStatePaintOfTheWindowButtonsDoesNotAllocate(t *testing.T) {
-	fixture := newControlsFixture(t, nil)
-	if _, err := fixture.painter.repaint(frametrace.Invalidate); err != nil {
+// trafficLightsFixture is a window whose buttons ask for the macOS traffic
+// lights.
+func trafficLightsFixture(t testing.TB) *controlsFixture {
+	t.Helper()
+	return newControlsFixture(t, func(config *Config) {
+		config.WindowControls = func() WindowControlsStyle {
+			return WindowControlsStyle{Appearance: WindowControlsAppearanceTrafficLights}
+		}
+	})
+}
+
+// trafficLights returns the circles the traffic-light appearance paints, left to
+// right.
+func trafficLights(canvas *gfx.Canvas) []gfx.Rectangle {
+	var lights []gfx.Rectangle
+	for _, rectangle := range canvas.Rectangles() {
+		bounds := rectangle.Bounds
+		if rectangle.Radius > 0 && rectangle.Radius == bounds.Width/2 && bounds.Width == bounds.Height && bounds.Width == trafficLightDiameter && bounds.Y < 36 {
+			lights = append(lights, rectangle)
+		}
+	}
+	slices.SortFunc(lights, func(a, b gfx.Rectangle) int {
+		return cmp.Compare(a.Bounds.X, b.Bounds.X)
+	})
+	return lights
+}
+
+// trafficLightGlyphs returns the primitives a traffic light draws inside itself:
+// the glyph, which is smaller than the light and dark.
+func trafficLightGlyphs(canvas *gfx.Canvas) []gfx.Color {
+	var glyphs []gfx.Color
+	dark := func(color gfx.Color) bool {
+		return color.Red <= 0.25 && color.Green <= 0.25 && color.Blue <= 0.25
+	}
+	for _, rectangle := range canvas.Rectangles() {
+		if rectangle.Bounds.Width < trafficLightDiameter && dark(rectangle.Color) {
+			glyphs = append(glyphs, rectangle.Color)
+		}
+	}
+	for _, triangle := range canvas.Triangles() {
+		if dark(triangle.Color) {
+			glyphs = append(glyphs, triangle.Color)
+		}
+	}
+	return glyphs
+}
+
+func TestTrafficLightsDrawThreeColoredCirclesAtTheTrailingEnd(t *testing.T) {
+	fixture := trafficLightsFixture(t)
+	lights := trafficLights(fixture.canvas)
+	if len(lights) != 3 {
+		t.Fatalf("painted %d traffic lights, want 3: %+v", len(lights), lights)
+	}
+	minimize, maximize, close := lights[0], lights[1], lights[2]
+	// Yellow minimize, green maximize, red close, left to right: the order the
+	// window buttons keep, in the colors macOS gives each one.
+	if !(minimize.Color.Red > 0.9 && minimize.Color.Green > 0.6 && minimize.Color.Blue < 0.4) {
+		t.Fatalf("minimize light = %+v, want yellow", minimize.Color)
+	}
+	if !(maximize.Color.Green > 0.7 && maximize.Color.Green > maximize.Color.Red && maximize.Color.Green > maximize.Color.Blue) {
+		t.Fatalf("maximize light = %+v, want green", maximize.Color)
+	}
+	if !(close.Color.Red > 0.9 && close.Color.Red > close.Color.Green && close.Color.Red > close.Color.Blue) {
+		t.Fatalf("close light = %+v, want red", close.Color)
+	}
+	// The group is at the trailing end, inside the strip, clear of the window's
+	// edge, and none of the lights overlap.
+	for _, light := range lights {
+		if light.Bounds.Y < 0 || light.Bounds.Y+light.Bounds.Height > 36 {
+			t.Fatalf("light %+v leaves the strip", light.Bounds)
+		}
+		center := light.Bounds.Y + light.Bounds.Height/2
+		if center != 18 {
+			t.Fatalf("light %+v is not centered in the strip", light.Bounds)
+		}
+	}
+	if minimize.Bounds.X+minimize.Bounds.Width > maximize.Bounds.X || maximize.Bounds.X+maximize.Bounds.Width > close.Bounds.X {
+		t.Fatalf("lights overlap: %+v %+v %+v", minimize.Bounds, maximize.Bounds, close.Bounds)
+	}
+	if right := close.Bounds.X + close.Bounds.Width; right >= 600 || right < 600-trafficLightMargin-1 {
+		t.Fatalf("the group ends at %v, want it clear of the window's edge %d", right, 600)
+	}
+	// The page is told to keep clear of the whole group, and no more than it.
+	_, trailing := fixture.canvas.TitlebarInsets()
+	if trailing >= 3*WindowControlWidth {
+		t.Fatalf("trailing inset = %v, want the traffic lights' narrower group", trailing)
+	}
+	if minimize.Bounds.X < 600-trailing || 600-trailing-minimize.Bounds.X > 1 {
+		t.Fatalf("trailing inset %v does not match the group starting at %v", trailing, minimize.Bounds.X)
+	}
+}
+
+func TestTrafficLightsActOnClickAndTheirHitsCoverTheCircle(t *testing.T) {
+	fixture := trafficLightsFixture(t)
+	lights := trafficLights(fixture.canvas)
+	if len(lights) != 3 {
+		t.Fatalf("painted %d traffic lights, want 3", len(lights))
+	}
+	for index, light := range lights {
+		hit, ok := fixture.hit(index)
+		if !ok {
+			t.Fatalf("light %d has no hit", index)
+		}
+		if hit.Role != gfx.RoleButton || hit.Bounds.X > light.Bounds.X || hit.Bounds.Y > light.Bounds.Y ||
+			hit.Bounds.X+hit.Bounds.Width < light.Bounds.X+light.Bounds.Width || hit.Bounds.Y+hit.Bounds.Height < light.Bounds.Y+light.Bounds.Height {
+			t.Fatalf("light %d hit %+v does not cover its circle %+v", index, hit.Bounds, light.Bounds)
+		}
+	}
+	for _, light := range lights {
+		fixture.click(t, light.Bounds.X+light.Bounds.Width/2, light.Bounds.Y+light.Bounds.Height/2)
+	}
+	if fixture.minimizes != 1 || fixture.toggles != 1 || fixture.shut != 1 {
+		t.Fatalf("minimize %d, maximize %d, close %d; want one each", fixture.minimizes, fixture.toggles, fixture.shut)
+	}
+	if len(fixture.clicks) != 0 {
+		t.Fatalf("the application's OnClick saw %v", fixture.clicks)
+	}
+	// The strip the old slots covered but the lights do not is the page's.
+	fixture.click(t, 600-3*WindowControlWidth+20, 18)
+	fixture.click(t, 600-3*WindowControlWidth+60, 18)
+	if len(fixture.clicks) != 0 || fixture.minimizes != 1 || fixture.toggles != 1 || fixture.shut != 1 {
+		t.Fatalf("a click beside the lights reached a button: clicks %v, actions %d %d %d", fixture.clicks, fixture.minimizes, fixture.toggles, fixture.shut)
+	}
+}
+
+func TestTrafficLightGlyphsShowOnlyUnderThePointer(t *testing.T) {
+	fixture := trafficLightsFixture(t)
+	if glyphs := trafficLightGlyphs(fixture.canvas); len(glyphs) != 0 {
+		t.Fatalf("a resting traffic light shows a glyph: %+v", glyphs)
+	}
+	lights := trafficLights(fixture.canvas)
+	if len(lights) != 3 {
+		t.Fatalf("painted %d traffic lights, want 3", len(lights))
+	}
+	close := lights[2]
+	x, y := close.Bounds.X+close.Bounds.Width/2, close.Bounds.Y+close.Bounds.Height/2
+	if _, err := fixture.painter.pointerEvent(platform.PointerEvent{Kind: platform.PointerMove, X: x, Y: y}); err != nil {
 		t.Fatal(err)
 	}
-	allocations := testing.AllocsPerRun(200, func() {
-		fixture.canvas.Reset()
-		fixture.painter.controls.paint(fixture.canvas, gfx.Size{Width: 600, Height: 300})
-	})
-	if allocations != 0 {
-		t.Fatalf("painting the buttons allocated %.1f objects", allocations)
+	glyphs := trafficLightGlyphs(fixture.canvas)
+	if len(glyphs) == 0 {
+		t.Fatal("hovering a traffic light shows no glyph")
+	}
+	for _, glyph := range glyphs {
+		if glyph.Alpha >= 1 {
+			t.Fatalf("the glyph's ink %+v is not a shade of the light", glyph)
+		}
+	}
+	// Only the hovered light shows its glyph.
+	if rest := trafficLights(fixture.canvas); len(rest) != 3 {
+		t.Fatalf("hovering changed the lights: %+v", rest)
+	}
+	hovered := trafficLights(fixture.canvas)[2].Color
+	if _, err := fixture.painter.pointerEvent(platform.PointerEvent{Kind: platform.PointerDown, Button: gfx.PointerButtonPrimary, X: x, Y: y}); err != nil {
+		t.Fatal(err)
+	}
+	if pressed := trafficLights(fixture.canvas)[2].Color; pressed.Red >= hovered.Red || pressed.Green >= hovered.Green || pressed.Blue >= hovered.Blue {
+		t.Fatalf("pressed light %+v is not darker than the hovered light %+v", pressed, hovered)
+	}
+	// Letting go and leaving the light hides its glyph again.
+	for _, event := range []platform.PointerEvent{
+		{Kind: platform.PointerUp, Button: gfx.PointerButtonPrimary, X: x, Y: y},
+		{Kind: platform.PointerMove, X: 200, Y: 200},
+	} {
+		if _, err := fixture.painter.pointerEvent(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if glyphs := trafficLightGlyphs(fixture.canvas); len(glyphs) != 0 {
+		t.Fatalf("leaving the light left its glyph behind: %+v", glyphs)
+	}
+}
+
+// Windows shows its snap layouts over the maximize button the window names, so
+// that answer has to follow wherever the layout draws the button.
+func TestMaximizeButtonAtFollowsTheButtonLayout(t *testing.T) {
+	for _, appearance := range []WindowControlsAppearance{WindowControlsAppearanceDesktop, WindowControlsAppearanceTrafficLights} {
+		fixture := newControlsFixture(t, func(config *Config) {
+			config.WindowControls = func() WindowControlsStyle { return WindowControlsStyle{Appearance: appearance} }
+		})
+		center := func(button int) (float32, float32) {
+			hit, ok := fixture.hit(button)
+			if !ok {
+				t.Fatalf("appearance %d: button %d has no hit", appearance, button)
+			}
+			return hit.Bounds.X + hit.Bounds.Width/2, hit.Bounds.Y + hit.Bounds.Height/2
+		}
+		x, y := center(windowControlMaximize)
+		if !fixture.painter.maxButtonAt(x, y, 600, 36) {
+			t.Errorf("appearance %d: the maximize button's center %v, %v is not on the maximize button", appearance, x, y)
+		}
+		for _, button := range []int{windowControlMinimize, windowControlClose} {
+			if x, y := center(button); fixture.painter.maxButtonAt(x, y, 600, 36) {
+				t.Errorf("appearance %d: button %d counts as the maximize button", appearance, button)
+			}
+		}
+		if fixture.painter.maxButtonAt(200, 18, 600, 36) {
+			t.Errorf("appearance %d: the middle of the strip counts as the maximize button", appearance)
+		}
+	}
+	// The desktop appearance keeps the built-in layout the Windows adapter
+	// shipped with.
+	fixture := newControlsFixture(t, nil)
+	if !fixture.painter.maxButtonAt(600-2*WindowControlWidth+10, 18, 600, 36) ||
+		!platform.MaximizeButtonAt(600-2*WindowControlWidth+10, 18, 600, 36) ||
+		fixture.painter.maxButtonAt(600-2*WindowControlWidth-1, 18, 600, 36) {
+		t.Error("the desktop appearance does not follow the built-in maximize button layout")
+	}
+}
+
+func TestSteadyStatePaintOfTheWindowButtonsDoesNotAllocate(t *testing.T) {
+	fixture := newControlsFixture(t, nil)
+	for _, appearance := range []WindowControlsAppearance{WindowControlsAppearanceDesktop, WindowControlsAppearanceTrafficLights} {
+		fixture.painter.controls.style = func() WindowControlsStyle { return WindowControlsStyle{Appearance: appearance} }
+		if _, err := fixture.painter.repaint(frametrace.Invalidate); err != nil {
+			t.Fatal(err)
+		}
+		allocations := testing.AllocsPerRun(200, func() {
+			fixture.canvas.Reset()
+			fixture.painter.controls.paint(fixture.canvas, gfx.Size{Width: 600, Height: 300})
+		})
+		if allocations != 0 {
+			t.Fatalf("painting the buttons with appearance %d allocated %.1f objects", appearance, allocations)
+		}
 	}
 }
 
 func BenchmarkWindowControlsPaint(b *testing.B) {
-	fixture := newControlsFixture(b, nil)
-	b.ReportAllocs()
-	for b.Loop() {
-		fixture.canvas.Reset()
-		fixture.painter.controls.paint(fixture.canvas, gfx.Size{Width: 600, Height: 300})
+	for _, appearance := range []WindowControlsAppearance{WindowControlsAppearanceDesktop, WindowControlsAppearanceTrafficLights} {
+		b.Run(fmt.Sprintf("appearance%d", appearance), func(b *testing.B) {
+			fixture := newControlsFixture(b, nil)
+			fixture.painter.controls.style = func() WindowControlsStyle { return WindowControlsStyle{Appearance: appearance} }
+			b.ReportAllocs()
+			for b.Loop() {
+				fixture.canvas.Reset()
+				fixture.painter.controls.paint(fixture.canvas, gfx.Size{Width: 600, Height: 300})
+			}
+		})
 	}
 }
 

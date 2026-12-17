@@ -160,9 +160,14 @@ func (state *windowState) hitTest(screenX, screenY int32) uintptr {
 // shows its snap layouts when the pointer rests on what the window calls its
 // maximize button.
 func (state *windowState) overMaximizeButton(x, y, width float32) bool {
-	return !state.fullscreen.Load() && state.config.Actions != nil &&
-		platform.MaximizeButtonAt(x, y, width, state.config.TitlebarStrip()) &&
-		state.pressAt(x, y) == platform.PressControl
+	if state.fullscreen.Load() || state.config.Actions == nil || state.pressAt(x, y) != platform.PressControl {
+		return false
+	}
+	onButton := platform.MaximizeButtonAt
+	if state.config.MaxButtonAt != nil {
+		onButton = state.config.MaxButtonAt
+	}
+	return onButton(x, y, width, state.config.TitlebarStrip())
 }
 
 // maximizeButtonMessage handles a mouse message the system sent as non-client

@@ -92,6 +92,11 @@ type Config struct {
 	// scrollbar drawn to the frame answers the press to the scrollbar rather than
 	// resizing the window. Nil means no control takes an edge.
 	EdgeClaimAt func(x, y float32) bool
+	// MaxButtonAt says whether a window point in logical pixels is on the
+	// maximize button the application draws, for places that ask the window
+	// where its maximize button is (Windows' snap layouts). Nil uses the
+	// built-in layout (see MaximizeButtonAt).
+	MaxButtonAt func(x, y, width, strip float32) bool
 	OnResize    ResizeHandler
 	// OnFrameChange, when set, runs on the window thread after the window's
 	// content rectangle moved or changed size on screen. It receives the same

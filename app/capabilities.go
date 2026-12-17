@@ -88,6 +88,11 @@ const (
 	// points. Without it a positive radius selects the platform's own strength:
 	// a system material or a compositor effect.
 	CapabilityWindowBlurRadius
+	// CapabilityWindowControls means the application draws a custom titlebar
+	// window's minimize, maximize and close buttons itself, where the system
+	// draws none: Windows and Linux. macOS draws its own traffic lights, so
+	// WindowControlsStyle.Appearance has no effect there.
+	CapabilityWindowControls
 )
 
 // Capabilities is a set of platform integrations.
