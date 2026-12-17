@@ -38,7 +38,7 @@ export interface ShowcaseText {
 
 const english: ShowcaseText = {
   title: 'Showcase',
-  summary: 'Two desktop applications built with Viva: Motty, an SSH workspace, and Tinglan, an unofficial Huawei Music client.',
+  summary: 'Desktop applications built with Viva: the Motty SSH workspace, the Tinglan music client, and the Reva API client.',
   cases: [
     {
       slug: 'motty',
@@ -92,12 +92,38 @@ const english: ShowcaseText = {
         codeRepository: 'https://github.com/talongao/tinglan',
       },
     },
+    {
+      slug: 'reva',
+      name: 'Reva',
+      tagline: 'A local, account-free desktop API client.',
+      summary: 'Debug HTTP, GraphQL, WebSocket and gRPC requests in one native window, with request collections and environments stored locally.',
+      facts: [
+        { label: 'Built with', value: 'Go · Viva' },
+        { label: 'Licence', value: 'Apache-2.0' },
+        { label: 'Platforms', value: 'macOS · Windows · Linux' },
+      ],
+      links: [
+        { label: 'Source on GitHub', href: 'https://github.com/runbrick/Reva', primary: true },
+        { label: 'Download', href: 'https://github.com/runbrick/Reva/releases' },
+      ],
+      heroAlt: 'Reva with a collection of requests on the left, a request editor in the middle and a JSON response on the right.',
+      heroCaption: 'Reva on Windows, showing an HTTP request and its JSON response.',
+      schema: {
+        url: 'https://github.com/runbrick/Reva',
+        applicationCategory: 'DeveloperApplication',
+        applicationSubCategory: 'API client',
+        operatingSystem: 'macOS, Windows, Linux',
+        license: 'https://www.apache.org/licenses/LICENSE-2.0',
+        codeRepository: 'https://github.com/runbrick/Reva',
+        downloadUrl: 'https://github.com/runbrick/Reva/releases',
+      },
+    },
   ],
 };
 
 const chinese: ShowcaseText = {
   title: '案例',
-  summary: '两个用 Viva 做的桌面应用：SSH 工作台 Motty，以及非官方的华为音乐客户端听澜。',
+  summary: '用 Viva 构建的桌面应用：SSH 工作台 Motty、音乐客户端听澜和 API 客户端 Reva。',
   cases: [
     {
       slug: 'motty',
@@ -149,6 +175,32 @@ const chinese: ShowcaseText = {
         operatingSystem: 'macOS',
         license: 'https://www.gnu.org/licenses/agpl-3.0.html',
         codeRepository: 'https://github.com/talongao/tinglan',
+      },
+    },
+    {
+      slug: 'reva',
+      name: 'Reva',
+      tagline: '免账号的本地桌面 API 客户端。',
+      summary: '在同一个原生窗口中调试 HTTP、GraphQL、WebSocket 和 gRPC 请求，集合与环境变量都保存在本地。',
+      facts: [
+        { label: '基于', value: 'Go · Viva' },
+        { label: '许可证', value: 'Apache-2.0' },
+        { label: '平台', value: 'macOS · Windows · Linux' },
+      ],
+      links: [
+        { label: 'GitHub 源码', href: 'https://github.com/runbrick/Reva', primary: true },
+        { label: '下载', href: 'https://github.com/runbrick/Reva/releases' },
+      ],
+      heroAlt: 'Reva 窗口左侧是请求集合，中间是请求编辑器，右侧是 JSON 响应。',
+      heroCaption: 'Windows 上的 Reva，正在显示一条 HTTP 请求及其 JSON 响应。',
+      schema: {
+        url: 'https://github.com/runbrick/Reva',
+        applicationCategory: 'DeveloperApplication',
+        applicationSubCategory: 'API client',
+        operatingSystem: 'macOS, Windows, Linux',
+        license: 'https://www.apache.org/licenses/LICENSE-2.0',
+        codeRepository: 'https://github.com/runbrick/Reva',
+        downloadUrl: 'https://github.com/runbrick/Reva/releases',
       },
     },
   ],

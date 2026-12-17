@@ -55,18 +55,24 @@ for (const locale of ['zh', 'en']) {
     assert.match(page, new RegExp(`href="/${locale}/showcase/" aria-current="page"`), 'showcase is not current on its own page');
   });
 
-  test(`${locale} showcase shows both applications as cards with their screenshots and links`, () => {
+  test(`${locale} showcase shows each application as a card with its screenshot and links`, () => {
     const html = readPage(`${locale}/showcase/`);
     assert.ok(html.includes(`<html lang="${lang(locale)}"`));
     for (const language of ['zh', 'en']) assert.ok(html.includes(`href="/${language}/showcase/"`), `${language} switch`);
     assert.equal([...html.matchAll(/<h1[ >]/g)].length, 1);
-    for (const name of ['Motty', 'Tinglan']) assert.ok(html.includes(name), `missing ${name}`);
+    for (const name of ['Motty', 'Tinglan', 'Reva']) assert.ok(html.includes(name), `missing ${name}`);
     for (const href of ['https://motty.page', 'https://github.com/t8y2/motty', 'https://github.com/t8y2/motty/releases', 'https://github.com/talongao/tinglan', 'https://github.com/talongao/tinglan/issues']) {
       assert.ok(html.includes(href), `missing ${href}`);
     }
-    for (const image of ['motty-hero', 'tinglan-hero']) assert.ok(html.includes(image), `missing ${image}`);
-    assert.equal([...html.matchAll(/class="showcase-card-shot"/g)].length, 2, 'one screenshot per card');
-    assert.equal([...html.matchAll(/class="showcase-card"/g)].length, 2, 'one card per case');
+    for (const image of ['motty-hero', 'tinglan-hero', 'reva-hero']) assert.ok(html.includes(image), `missing ${image}`);
+    assert.equal([...html.matchAll(/class="showcase-card-shot"/g)].length, 3, 'one screenshot per card');
+    assert.equal([...html.matchAll(/class="showcase-card"/g)].length, 3, 'one card per case');
+    const reva = html.match(/<article class="showcase-card" id="reva"[\s\S]*?<\/article>/)?.[0];
+    assert.ok(reva, 'missing Reva card');
+    assert.match(reva, /<h2 id="reva-title">Reva</);
+    assert.match(reva, /<img[^>]+reva-hero[^>]+alt="[^"]+"/);
+    assert.ok(reva.includes('href="https://github.com/runbrick/Reva"'));
+    assert.ok(reva.includes('href="https://github.com/runbrick/Reva/releases"'));
   });
 }
 
@@ -328,9 +334,11 @@ test('the showcase names every application it presents', () => {
   for (const locale of ['zh', 'en']) {
     const graph = structuredData(readPage(`${locale}/showcase/`));
     const applications = graph.filter(node => node['@type'] === 'SoftwareApplication');
-    assert.deepEqual(applications.map(node => node.name), ['Motty', 'Tinglan']);
+    assert.deepEqual(applications.map(node => node.name), ['Motty', 'Tinglan', 'Reva']);
     assert.ok(applications[0].codeRepository.endsWith('/t8y2/motty'));
     assert.equal(applications[1].license, 'https://www.gnu.org/licenses/agpl-3.0.html');
+    assert.equal(applications[2].codeRepository, 'https://github.com/runbrick/Reva');
+    assert.equal(applications[2].downloadUrl, 'https://github.com/runbrick/Reva/releases');
     assert.equal(new Set(graph.map(node => node['@id'])).size, graph.length, 'duplicate @id in one graph');
   }
 });
