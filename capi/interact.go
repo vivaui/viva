@@ -376,7 +376,7 @@ func (i *Instance) registerFocusNode(id gfx.ID, node focusNode) {
 
 func (i *Instance) beginFocusDraw() {
 	i.focusMu.Lock()
-	i.nextFocus = make(map[gfx.ID]focusNode)
+	i.nextFocus = nil // registerFocusNode allocates on the first actual binding.
 	i.focusMu.Unlock()
 }
 
