@@ -19,16 +19,16 @@ import "C"
 
 // Dispatch is the shared host implementation, installed by package capi. It is
 // a variable so this package does not import the package that imports it.
-var Dispatch func(ctx uint64, op uint32, args, out unsafe.Pointer) int32
+var Dispatch func(ctx uint64, op uint32, args, out unsafe.Pointer, callerThread int64) int32
 
 // vivaDispatch receives calls from the const-correct C entry.
 //
 //export vivaDispatch
-func vivaDispatch(ctx uint64, op uint32, args unsafe.Pointer, out unsafe.Pointer) int32 {
+func vivaDispatch(ctx uint64, op uint32, args unsafe.Pointer, out unsafe.Pointer, callerThread int64) int32 {
 	if Dispatch == nil {
 		return 8 // VIVA_ERR_INTERNAL
 	}
-	return Dispatch(ctx, op, args, out)
+	return Dispatch(ctx, op, args, out, callerThread)
 }
 
 func CallOpen(fn uintptr, abi, owner, generation uint64, plugin, instanceOut *unsafe.Pointer) int32 {

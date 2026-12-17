@@ -10,5 +10,5 @@ import "unsafe"
 // int32 is returned in the low 32 bits of that uintptr, which is what a C
 // caller reading an int32 result sees.
 func pureDispatch(ctx uintptr, op uint32, args, out unsafe.Pointer) uintptr {
-	return uintptr(dispatch(uint64(ctx), op, args, out))
+	return uintptr(dispatchThread(uint64(ctx), op, args, out, 0))
 }

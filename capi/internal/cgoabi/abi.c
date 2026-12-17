@@ -5,10 +5,20 @@
 #include "abi.h"
 
 #include "_cgo_export.h"
+#ifdef __APPLE__
+#include <pthread.h>
+#endif
 
 // cgo exports args as void *. Keep the plugin-facing VivaCall const-correct.
 static VivaStatus VIVA_CALL hostDispatch(VivaCtx ctx, uint32_t op, const void *args, void *out) {
-    return vivaDispatch(ctx, op, (void *)args, out);
+    int64_t caller = 0;
+#ifdef __APPLE__
+    // Read the calling pthread's kernel id here, never from plugin data.
+    uint64_t tid;
+    if (pthread_threadid_np(pthread_self(), &tid) == 0 && tid <= INT64_MAX)
+        caller = (int64_t)tid;
+#endif
+    return vivaDispatch(ctx, op, (void *)args, out, caller);
 }
 
 // VivaPlugin.stop and .destroy have the same single-argument prototype.

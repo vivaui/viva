@@ -141,6 +141,7 @@ func unregisterScope(s *scope) {
 		return
 	}
 	s.displayText = nil // discard unpublished copies on errors and panics
+	s.releaseAnchors()
 	s.abortTable()
 	if s.active.Swap(false) {
 		stats.activeScopes.Add(-1)
@@ -426,10 +427,23 @@ func (s *scope) applyTooltip(box ui.Box, t tooltipValues, has bool) (ui.Box, int
 	return box, statusOK
 }
 
+// A Box is valid for one declaration only. Recycle only empty, small tables;
+// nested scopes never share a table and large pages do not set the high-water mark.
+var anchorTables = sync.Pool{New: func() any { return make(map[anchorKey]ui.Box, 8) }}
+
+func (s *scope) releaseAnchors() {
+	anchors := s.anchors
+	s.anchors = nil
+	if anchors != nil && len(anchors) <= 64 {
+		clear(anchors)
+		anchorTables.Put(anchors)
+	}
+}
+
 // recordAnchor remembers the Box of a keyed element at the current depth.
 func (s *scope) recordAnchor(key uint32, box ui.Box) {
 	if s.anchors == nil {
-		s.anchors = make(map[anchorKey]ui.Box, 8)
+		s.anchors = anchorTables.Get().(map[anchorKey]ui.Box)
 	}
 	s.anchors[anchorKey{depth: uint32(s.depth), key: key}] = box
 }

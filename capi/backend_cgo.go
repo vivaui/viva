@@ -20,7 +20,7 @@ func (cgoBackend) Name() string { return "cgo" }
 func (cgoBackend) CallbackCount() int64 { return 0 }
 
 func init() {
-	cgoabi.Dispatch = dispatch
+	cgoabi.Dispatch = dispatchThread
 	active = cgoBackend{}
 }
 

@@ -3,9 +3,51 @@
 package capi
 
 import (
+	"runtime"
 	"testing"
 	"unsafe"
+
+	"github.com/vivaui/viva/ui"
 )
+
+func TestDispatchRejectsForeignThread(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	s := &scope{thread: appThreadID()}
+	ctx := registerScope(s)
+	defer unregisterScope(s)
+	result := make(chan [2]int32, 1)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		result <- [2]int32{
+			dispatchThread(ctx, opText, nil, nil, appThreadID()),
+			dispatchThread(ctx, opText, nil, nil, 0),
+		}
+	}()
+	if got := <-result; got != [2]int32{statusWrongThread, statusWrongThread} {
+		t.Fatalf("explicit and fallback thread checks: %v", got)
+	}
+}
+
+func TestAnchorTableLifetime(t *testing.T) {
+	outer, inner := new(scope), new(scope)
+	outer.recordAnchor(7, ui.Box{})
+	inner.recordAnchor(9, ui.Box{})
+	if _, ok := outer.anchor(9); ok {
+		t.Fatal("nested declaration leaked into parent")
+	}
+	inner.releaseAnchors()
+	if _, ok := outer.anchor(7); !ok {
+		t.Fatal("nested release cleared parent")
+	}
+	outer.releaseAnchors()
+	outer.recordAnchor(11, ui.Box{})
+	defer outer.releaseAnchors()
+	if len(outer.anchors) != 1 {
+		t.Fatal("stale anchor survived release")
+	}
+}
 
 func TestDisplayTextOwnershipAndLimits(t *testing.T) {
 	i := new(Instance)
