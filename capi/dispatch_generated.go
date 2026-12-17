@@ -90,12 +90,14 @@ const (
 	opTableChosen        = uint32(279)
 )
 
-// dispatch is the one entry a plugin calls for everything it declares. Both
+// dispatchThread is the one entry a plugin calls for everything it declares. Both
 // backends end up here: purego through one process-level callback, cgo through
 // one exported trampoline. Nothing unwinds a Go panic across the C boundary.
-func dispatch(ctx uint64, op uint32, args, out unsafe.Pointer) (status int32) {
+func dispatchThread(ctx uint64, op uint32, args, out unsafe.Pointer, callerThread int64) (status int32) {
 	defer guard(&status, "dispatch")
-	callerThread := appThreadID()
+	if callerThread == 0 {
+		callerThread = appThreadID()
+	}
 	switch op {
 	case opColumn:
 		return apiBox(ctx, true, args, callerThread)
