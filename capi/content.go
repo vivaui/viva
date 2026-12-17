@@ -59,7 +59,7 @@ func apiParagraph(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int32 
 		stats.rejectedInvalid.Add(1)
 		return code
 	}
-	text, code := readStr(strPtr, s)
+	text, code := readDisplayStr(strPtr, s)
 	if code != statusOK {
 		return code
 	}
@@ -306,7 +306,7 @@ func apiButtonVariant(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int6
 		stats.rejectedInvalid.Add(1)
 		return code
 	}
-	label, code := readStr(strPtr, s)
+	label, code := readDisplayStr(strPtr, s)
 	if code != statusOK {
 		return code
 	}
