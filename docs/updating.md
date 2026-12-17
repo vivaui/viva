@@ -81,7 +81,10 @@ not act on is refused with `update.ErrManifest`.
 a feed with any other schema is refused rather than guessed at. `channel` is
 optional, and a client configured with a channel requires an exact match. Each
 asset names an OS and architecture (`darwin`, `windows`, `linux`; `amd64`,
-`arm64`), a format (`zip`, `nsis`, `tar.gz`), a size and a lowercase SHA-256.
+`arm64`), a format (`zip`, `nsis`, `tar.gz`, or `deb` for Linux), a size and a
+lowercase SHA-256. A `deb` asset can be downloaded like any other; `Install`
+does not replace a `.deb` installation, leaving that to the application or the
+package manager.
 
 `expires` is optional. The signature covers the document but not the moment it
 is served, so a feed without an expiry can be replayed by anyone who can answer
