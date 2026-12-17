@@ -8,6 +8,28 @@ import (
 	"github.com/vivaui/viva/base"
 )
 
+func TestLayoutAdapterIdentity(t *testing.T) {
+	inst := new(Instance)
+	node := layoutNode{callback: 1, user: 2, owner: 3, generation: 4}
+	first := inst.layoutAdapter(node)
+	if inst.layoutAdapter(node) != first || new(Instance).layoutAdapter(node) == first {
+		t.Fatal("layout adapter must be shared only within its instance")
+	}
+	for _, change := range []func(*layoutNode){
+		func(n *layoutNode) { n.user++ },
+		func(n *layoutNode) { n.callback++ },
+		func(n *layoutNode) { n.generation++ },
+		func(n *layoutNode) { n.owner++ },
+	} {
+		original := inst.layoutAdapter(node)
+		other := node
+		change(&other)
+		if got := inst.layoutAdapter(other); got == original || original.node != node || got.node != other {
+			t.Fatal("cache reused or mutated a retained layout with different identity")
+		}
+	}
+}
+
 // A retained plugin layout whose slot is inactive, or whose owner or
 // generation no longer matches, must never reach the plugin's callback
 // address: invoke refuses before calling it and measures as zero.
@@ -61,16 +83,52 @@ func TestPluginLayoutRefusesInactiveAndStaleCallbacks(t *testing.T) {
 	}
 }
 
+// Race a foreign observer against retirement and reuse of the very same
+// storage. Do not depend on sync.Pool choosing a particular object.
+func TestLayoutScopeConcurrentRetirement(t *testing.T) {
+	ls := &layoutScope{thread: 1}
+	requests := make(chan uint64)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for ctx := range requests {
+			_ = layoutContextLive(ctx)
+			got, code := lookupLayoutScope(ctx, 2)
+			if got != nil || (code != statusWrongThread && code != statusStaleCtx) {
+				t.Errorf("foreign lookup returned %v", Status(code))
+			}
+		}
+	}()
+	for n := 0; n < 1000; n++ {
+		requests <- registerLayoutScope(ls)
+		unregisterLayoutScope(ls)
+	}
+	close(requests)
+	<-done
+}
+
 // A layout context is live only while its callback runs: once unregistered it
 // is stale, while the same value used against another context kind is the
 // wrong phase rather than stale.
 func TestLayoutScopeLifecycleAndPhase(t *testing.T) {
+	probe := &layoutScope{thread: 1}
+	old := registerLayoutScope(probe)
+	if got, code := lookupLayoutScope(old, 2); got != nil || code != statusWrongThread {
+		t.Fatal("foreign caller obtained a recyclable scope")
+	}
+	unregisterLayoutScope(probe)
+	newID := registerLayoutScope(probe)
+	if newID == old || layoutContextLive(old) || !layoutContextLive(newID) {
+		t.Fatal("recycled scope revived a stale handle")
+	}
+	unregisterLayoutScope(probe)
+
 	scope := &layoutScope{thread: 1, lifecycle: 3}
 	ctx := registerLayoutScope(scope)
 	if ctx == 0 || !layoutContextLive(ctx) {
 		t.Fatalf("registered layout scope not live: ctx=%d", ctx)
 	}
-	if got, code := lookupLayoutScope(ctx); code != statusOK || got != scope {
+	if got, code := lookupLayoutScope(ctx, 1); code != statusOK || got != scope {
 		t.Fatalf("lookupLayoutScope = %v, %s", got, Status(code))
 	}
 	if _, code := lookupPaintScope(ctx); code != statusWrongPhase {
@@ -84,7 +142,7 @@ func TestLayoutScopeLifecycleAndPhase(t *testing.T) {
 	if layoutContextLive(ctx) {
 		t.Fatal("unregistered layout scope still live")
 	}
-	if _, code := lookupLayoutScope(ctx); code != statusStaleCtx {
+	if _, code := lookupLayoutScope(ctx, 1); code != statusStaleCtx {
 		t.Fatalf("lookup of returned layout ctx = %s, want STALE_CTX", Status(code))
 	}
 	if _, code := lookupLayoutCall(ctx, 1); code != statusStaleCtx {

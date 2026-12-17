@@ -123,9 +123,9 @@ func unregisterLayoutScope(l *layoutScope) {
 	if l == nil {
 		return
 	}
+	layoutContexts.mu.Lock()
 	l.active.Store(false)
 	l.lctx = nil
-	layoutContexts.mu.Lock()
 	delete(layoutContexts.byID, l.id)
 	layoutContexts.mu.Unlock()
 }
@@ -135,18 +135,27 @@ func layoutContextLive(ctx uint64) bool {
 	id, gen := uint32(ctx), uint32(ctx>>32)
 	layoutContexts.mu.RLock()
 	l := layoutContexts.byID[id]
+	live := l != nil && l.gen == gen && l.active.Load()
 	layoutContexts.mu.RUnlock()
-	return l != nil && l.gen == gen && l.active.Load()
+	return live
 }
 
-func lookupLayoutScope(ctx uint64) (*layoutScope, int32) {
+// Only the synchronous callback's owning thread may take a pointer past
+// RUnlock. Reject foreign readers before unregister can recycle the scope.
+func lookupLayoutScope(ctx uint64, callerThread int64) (*layoutScope, int32) {
 	id, gen := uint32(ctx), uint32(ctx>>32)
 	layoutContexts.mu.RLock()
 	l := layoutContexts.byID[id]
-	layoutContexts.mu.RUnlock()
 	if l != nil && l.gen == gen && l.active.Load() {
+		if l.thread != 0 && callerThread != l.thread {
+			layoutContexts.mu.RUnlock()
+			stats.rejectedWrongThread.Add(1)
+			return nil, statusWrongThread
+		}
+		layoutContexts.mu.RUnlock()
 		return l, statusOK
 	}
+	layoutContexts.mu.RUnlock()
 	if scopeContextLive(ctx) || paintContextLive(ctx) {
 		stats.rejectedWrongPhase.Add(1)
 		return nil, statusWrongPhase
@@ -154,14 +163,10 @@ func lookupLayoutScope(ctx uint64) (*layoutScope, int32) {
 	return nil, statusStaleCtx
 }
 
-func (l *layoutScope) check(callerThread int64) int32 {
+func (l *layoutScope) check() int32 {
 	if !l.active.Load() {
 		stats.rejectedStale.Add(1)
 		return statusStaleCtx
-	}
-	if l.thread != 0 && callerThread != l.thread {
-		stats.rejectedWrongThread.Add(1)
-		return statusWrongThread
 	}
 	if !l.inst.isActive() || l.inst.lifecycleGen.Load() != l.lifecycle {
 		stats.rejectedInactive.Add(1)
@@ -174,11 +179,11 @@ func (l *layoutScope) check(callerThread int64) int32 {
 // lookupLayoutCall resolves and checks a layout context and charges one
 // layout operation against the per-callback budget.
 func lookupLayoutCall(ctx uint64, callerThread int64) (*layoutScope, int32) {
-	l, code := lookupLayoutScope(ctx)
+	l, code := lookupLayoutScope(ctx, callerThread)
 	if code != statusOK {
 		return nil, code
 	}
-	if code = l.check(callerThread); code != statusOK {
+	if code = l.check(); code != statusOK {
 		return nil, code
 	}
 	if l.ops >= maxLayoutOpsPerCallback {
@@ -220,6 +225,18 @@ type pluginLayout struct {
 	node layoutNode
 }
 
+// The adapter holds no element state. Adjacent virtual rows often share
+// the same callback and user pointer. Never mutate an adapter: an older
+// element may retain it even after the single-entry cache is replaced.
+func (i *Instance) layoutAdapter(node layoutNode) *pluginLayout {
+	if last := i.lastLayout.Load(); last != nil && last.node == node {
+		return last
+	}
+	adapter := &pluginLayout{inst: i, node: node}
+	i.lastLayout.Store(adapter)
+	return adapter
+}
+
 func (l *pluginLayout) MeasureWidth(ctx *base.LayoutContext) float32 {
 	return l.invoke(layoutPhaseMeasureWidth, ctx, base.Rect{})
 }
@@ -234,6 +251,29 @@ func (l *pluginLayout) MeasureHeight(ctx *base.LayoutContext) float32 {
 
 func (l *pluginLayout) PlaceHeight(ctx *base.LayoutContext, bounds base.Rect) {
 	l.invoke(layoutPhasePlaceHeight, ctx, bounds)
+}
+
+// Keep the pointer-free ABI buffer in a separate allocation from Go state.
+// Nested callbacks each borrow their own scratch until return and unpin.
+type layoutScratch struct {
+	scope layoutScope
+	info  *layoutInfoC
+}
+
+var layoutScratchPool = sync.Pool{New: func() any {
+	return &layoutScratch{info: new(layoutInfoC)}
+}}
+
+func (scratch *layoutScratch) release() {
+	ls := &scratch.scope
+	unregisterLayoutScope(ls)
+	if ls.thread <= 0 { // Cannot establish exclusive thread ownership.
+		return
+	}
+	ls.inst = nil
+	ls.ops = 0
+	*scratch.info = layoutInfoC{}
+	layoutScratchPool.Put(scratch)
 }
 
 func (l *pluginLayout) invoke(phase uint32, ctx *base.LayoutContext, bounds base.Rect) float32 {
@@ -255,16 +295,13 @@ func (l *pluginLayout) invoke(phase uint32, ctx *base.LayoutContext, bounds base
 		stats.layoutRejected.Add(1)
 		return 0
 	}
-	ls := &layoutScope{
-		inst:      inst,
-		thread:    appThreadID(),
-		lifecycle: node.generation,
-		lctx:      ctx,
-		phase:     phase,
-	}
+	scratch := layoutScratchPool.Get().(*layoutScratch)
+	ls := &scratch.scope
+	ls.inst, ls.thread, ls.lifecycle = inst, appThreadID(), node.generation
+	ls.lctx, ls.phase = ctx, phase
 	cctx := registerLayoutScope(ls)
-	defer unregisterLayoutScope(ls)
-	info := new(layoutInfoC)
+	defer scratch.release()
+	info := scratch.info
 	info.Size = abiSizeVivaLayoutInfo
 	info.Phase = phase
 	info.ChildCount = uint32(ctx.Count())
@@ -363,15 +400,12 @@ func apiCustomLayout(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int
 	}
 	s.setKey(args.key)
 	stats.customLayout.Add(1)
-	impl := &pluginLayout{
-		inst: s.inst,
-		node: layoutNode{
-			callback:   args.onLayout,
-			user:       args.layoutUser,
-			owner:      args.owner,
-			generation: args.generation,
-		},
-	}
+	impl := s.inst.layoutAdapter(layoutNode{
+		callback:   args.onLayout,
+		user:       args.layoutUser,
+		owner:      args.owner,
+		generation: args.generation,
+	})
 	box := ui.CustomLayout(impl)
 	if hasLayout {
 		box = applyLayout(box, layout)
