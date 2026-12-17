@@ -294,6 +294,27 @@ func TestPartialClearColourMatchesTheClearValue(t *testing.T) {
 	}
 }
 
+// A whole-frame Present uploads the entire back buffer, and on the
+// flip-sequential chain the pixels outside a partial draw's damage hold older
+// frames. Only a draw that painted the whole target may present whole, and a
+// draw with no damage presents nothing.
+func TestPresentPlanOnlyPresentsWhatWasPainted(t *testing.T) {
+	renderer := renderer{width: 200, height: 100}
+	whole := render.Scissor{Right: 200, Bottom: 100}
+	if plan := renderer.presentPlan(); plan != presentNone {
+		t.Fatalf("no damage planned %v, want presentNone", plan)
+	}
+	renderer.presentDamage.Add(render.Scissor{Left: 10, Top: 10, Right: 50, Bottom: 30})
+	if plan := renderer.presentPlan(); plan != presentRects {
+		t.Fatalf("partial damage planned %v, want presentRects", plan)
+	}
+	renderer.presentDamage.Reset()
+	renderer.presentDamage.Add(whole)
+	if plan := renderer.presentPlan(); plan != presentFull {
+		t.Fatalf("whole-target damage planned %v, want presentFull", plan)
+	}
+}
+
 func TestPresentParametersLayout(t *testing.T) {
 	if unsafe.Sizeof(uintptr(0)) != 8 {
 		t.Skip("presentParameters is laid out for 64-bit Windows")

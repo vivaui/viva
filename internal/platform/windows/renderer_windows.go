@@ -719,36 +719,104 @@ func (renderer *renderer) presentWithSync(width, height int, scale float32, sync
 		renderer.markDamageAll()
 	}
 	renderer.width, renderer.height = width, height
-	if err := renderer.draw(width, height, scale); err != nil {
-		return err
+	for {
+		if renderer.dirtyRectsDisabled {
+			// Present1 refused dirty rectangles: every present from now on is
+			// whole-frame, so each draw must paint the whole target again.
+			renderer.markDamageAll()
+		}
+		if err := renderer.draw(width, height, scale); err != nil {
+			return err
+		}
+		err := renderer.presentBuffer(sync)
+		if !errors.Is(err, errPresentDirtyRects) {
+			return err
+		}
 	}
-	return renderer.presentBuffer(sync)
 }
 
-// presentBuffer hands the rendered buffer to DXGI. A partial draw passes its damage
-// rectangles to Present1 so the system composites only what changed; the swap
-// chain is flip-sequential, whose back buffer keeps its contents across
-// presents. A refusal falls back to a whole-frame Present for the rest of the
-// session and is not retried.
-func (renderer *renderer) presentBuffer(sync uintptr) error {
+// errPresentDirtyRects reports that Present1 refused dirty rectangles; the
+// caller paints the whole target and presents it whole instead.
+var errPresentDirtyRects = errors.New("windows: Present1 refused dirty rectangles")
+
+// statusOccluded is DXGI_STATUS_OCCLUDED, which Present and Present1 return as
+// a success code when the window cannot be seen.
+const statusOccluded = 0x087A0001
+
+// presentPlan is how presentBuffer hands the last draw to DXGI.
+type presentPlan uint8
+
+const (
+	// presentNone: nothing was painted, so the previous frame is still shown.
+	presentNone presentPlan = iota
+	// presentFull: the whole target was painted, so the whole back buffer may
+	// be presented.
+	presentFull
+	// presentRects: only presentDamage was painted, so Present1 names those
+	// rectangles and leaves the rest of the window's surface as it was.
+	presentRects
+)
+
+// presentPlan decides how to present the last draw. A whole-frame Present
+// uploads the entire back buffer, and on the flip-sequential chain the pixels
+// outside the rectangles a partial draw repainted still hold older frames, so
+// a whole-frame Present is only valid right after the whole target was painted.
+func (renderer *renderer) presentPlan() presentPlan {
 	rects := renderer.presentDamage.Rects()
-	whole := render.Scissor{Right: renderer.width, Bottom: renderer.height}
-	if len(rects) == 0 || len(rects) == 1 && rects[0] == whole || renderer.dirtyRectsDisabled {
-		return hresult(comCall2(renderer.swap, 8, sync, 0))
+	if len(rects) == 0 {
+		return presentNone
 	}
+	whole := render.Scissor{Right: renderer.width, Bottom: renderer.height}
+	if len(rects) == 1 && rects[0] == whole {
+		return presentFull
+	}
+	return presentRects
+}
+
+// presentBuffer hands the rendered buffer to DXGI. A partial draw passes its
+// damage rectangles to Present1, which updates only those rectangles of the
+// window's surface. When Present1 refuses them, errPresentDirtyRects asks the
+// caller to paint the whole target and present it whole for the rest of the
+// session. A frame DXGI reports as occluded was not shown, so the whole target
+// is painted again before the next present.
+func (renderer *renderer) presentBuffer(sync uintptr) error {
+	switch renderer.presentPlan() {
+	case presentNone:
+		return nil
+	case presentFull:
+		return renderer.presentWholeFrame(sync)
+	}
+	rects := renderer.presentDamage.Rects()
 	dirty := renderer.dirtyRects[:0]
 	for _, box := range rects {
 		dirty = append(dirty, scissorRect{Left: int32(box.Left), Top: int32(box.Top), Right: int32(box.Right), Bottom: int32(box.Bottom)})
 	}
 	renderer.dirtyRects = dirty
 	params := presentParameters{DirtyRectsCount: uint32(len(dirty)), DirtyRects: &dirty[0]}
-	if err := hresult(comCall3(renderer.swap, 22, sync, 0, uintptr(unsafe.Pointer(&params)))); err == nil {
+	status := comCall3(renderer.swap, 22, sync, 0, uintptr(unsafe.Pointer(&params)))
+	if uint32(status) == statusOccluded {
+		renderer.markDamageAll()
+		return nil
+	}
+	if err := hresult(status); err == nil {
 		return nil
 	} else if renderer.deviceLost() {
 		return err
 	}
 	renderer.dirtyRectsDisabled = true
-	return hresult(comCall2(renderer.swap, 8, sync, 0))
+	renderer.markDamageAll()
+	return errPresentDirtyRects
+}
+
+// presentWholeFrame presents the whole back buffer, which the caller has just
+// painted completely.
+func (renderer *renderer) presentWholeFrame(sync uintptr) error {
+	status := comCall2(renderer.swap, 8, sync, 0)
+	if uint32(status) == statusOccluded {
+		renderer.markDamageAll()
+		return nil
+	}
+	return hresult(status)
 }
 
 // swapChainResize reports whether a present at width by height must resize the
