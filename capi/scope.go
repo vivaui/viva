@@ -32,6 +32,8 @@ type scope struct {
 	// UI thread only, while active.
 	depth        int
 	textBytes    int
+	displayText  *displayTextCache
+	displayCount int
 	iconCommands int
 	elements     int
 
@@ -58,7 +60,9 @@ type scope struct {
 	// path names the containers enclosing the current declaration, so a form
 	// control's host-owned state follows its place in the tree rather than a
 	// raw numeric key that may repeat in sibling scopes.
-	path []string
+	path       []string
+	inlinePath [4]string
+	inlineKeys [8]uint32
 
 	// borrows owns the pinned read-only snapshots returned to C during this
 	// outer draw callback. They stay valid across later VivaCall calls and
@@ -86,11 +90,12 @@ type scope struct {
 	lastKey       uint32
 	lastStringKey string
 	scrolls       map[string]*scrollHandle
-	listSeen      map[string]bool
+	firstList     *listEntry
+	moreLists     map[*listEntry]struct{}
 }
 
 type anchorKey struct {
-	depth int
+	depth uint32 // bounded by maxDepth; keep the map key at eight bytes
 	key   uint32
 }
 
@@ -135,6 +140,7 @@ func unregisterScope(s *scope) {
 	if s == nil {
 		return
 	}
+	s.displayText = nil // discard unpublished copies on errors and panics
 	s.abortTable()
 	if s.active.Swap(false) {
 		stats.activeScopes.Add(-1)
@@ -425,14 +431,14 @@ func (s *scope) recordAnchor(key uint32, box ui.Box) {
 	if s.anchors == nil {
 		s.anchors = make(map[anchorKey]ui.Box, 8)
 	}
-	s.anchors[anchorKey{depth: s.depth, key: key}] = box
+	s.anchors[anchorKey{depth: uint32(s.depth), key: key}] = box
 }
 
 func (s *scope) anchor(key uint32) (ui.Box, bool) {
 	if s.anchors == nil {
 		return ui.Box{}, false
 	}
-	box, ok := s.anchors[anchorKey{depth: s.depth, key: key}]
+	box, ok := s.anchors[anchorKey{depth: uint32(s.depth), key: key}]
 	return box, ok
 }
 
@@ -474,6 +480,8 @@ func (s *scope) setKey(key uint32) {
 	ui.KeyInt(int(key))
 }
 
+var smallKeyLabels = [...]string{"n:0", "n:1", "n:2", "n:3", "n:4", "n:5", "n:6", "n:7", "n:8", "n:9"}
+
 // elementKeyLabel is the key of the next element as a path component: the
 // pending VIVA_OP_KEY string when one is set, otherwise the numeric key. It
 // must be read before setKey consumes the pending key.
@@ -481,7 +489,13 @@ func (s *scope) elementKeyLabel(key uint32) string {
 	if s.hasPendingKey {
 		return "k:" + s.pendingKey
 	}
-	return "n:" + strconv.FormatUint(uint64(key), 10)
+	// Small sibling indices recur in every list row.
+	if key < uint32(len(smallKeyLabels)) {
+		return smallKeyLabels[key]
+	}
+	var buf [12]byte
+	copy(buf[:], "n:")
+	return string(strconv.AppendUint(buf[:2], uint64(key), 10))
 }
 
 // formKey names one form control's host-owned state within the slot: the
@@ -578,24 +592,17 @@ func (s *scope) dropElementInputs() {
 // element keys on the path, so it is stable across paints, Memo copies and
 // disable/enable.
 func (s *scope) scrollElementID(key uint32) string {
-	return s.hostElementID("/scroll", key)
+	var buf [128]byte
+	return string(s.appendElementID(buf[:0], "/scroll", key))
 }
 
-func (s *scope) listElementID(key uint32) string {
-	return s.hostElementID("/list", key)
-}
-
-func (s *scope) hostElementID(kind string, key uint32) string {
-	var b strings.Builder
-	b.WriteString(s.inst.mountKey)
-	b.WriteString(kind)
+func (s *scope) appendElementID(dst []byte, kind string, key uint32) []byte {
+	dst = append(dst, s.inst.mountKey...)
+	dst = append(dst, kind...)
 	for _, k := range s.keyPath {
-		b.WriteByte('/')
-		b.WriteString(strconv.FormatUint(uint64(k), 10))
+		dst = strconv.AppendUint(append(dst, '/'), uint64(k), 10)
 	}
-	b.WriteByte('/')
-	b.WriteString(strconv.FormatUint(uint64(key), 10))
-	return b.String()
+	return strconv.AppendUint(append(dst, '/'), uint64(key), 10)
 }
 
 // relativeScrollKey names a Scroll area by the numeric element keys on the path

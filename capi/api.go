@@ -43,7 +43,7 @@ func apiText(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int32 {
 		stats.rejectedInvalid.Add(1)
 		return code
 	}
-	text, code := readStr(strPtr, s)
+	text, code := readDisplayStr(strPtr, s)
 	if code != statusOK {
 		return code
 	}
@@ -89,7 +89,7 @@ func apiButton(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int3
 		stats.rejectedInvalid.Add(1)
 		return code
 	}
-	label, code := readStr(strPtr, s)
+	label, code := readDisplayStr(strPtr, s)
 	if code != statusOK {
 		return code
 	}
@@ -191,6 +191,29 @@ func readStrArgs(ptr unsafe.Pointer, wantSize, keyOffset, strOffset uint32) (uin
 // readStr copies a borrowed UTF-8 span. The copy is what the host keeps: the
 // plugin may reuse its buffer the moment the call returns.
 func readStr(ptr unsafe.Pointer, s *scope) (string, int32) {
+	return readSpan(ptr, s, false)
+}
+
+// Only ordinary display text and button labels opt in. Never retain edit,
+// clipboard or other arbitrary readStr inputs. Positions are hints, not keys.
+const maxDisplayTextBytes = 128
+
+type displayTextCache [128]string
+
+func readDisplayStr(ptr unsafe.Pointer, s *scope) (string, int32) {
+	return readSpan(ptr, s, true)
+}
+
+func (s *scope) finishDisplayText() {
+	cache := s.displayText
+	s.displayText = nil
+	if s.displayCount != 0 {
+		clear(cache[s.displayCount:])
+		s.inst.displayText.Store(cache)
+	}
+}
+
+func readSpan(ptr unsafe.Pointer, s *scope, display bool) (string, int32) {
 	if ptr == nil {
 		stats.rejectedInvalid.Add(1)
 		return "", statusInvalidArg
@@ -213,10 +236,26 @@ func readStr(ptr unsafe.Pointer, s *scope) (string, int32) {
 	if n > 0 {
 		bytes = unsafe.Slice((*byte)(data), n)
 	}
+	cacheable := display && n > 1 && n <= maxDisplayTextBytes && s.displayCount < len(s.displayText)
+	if cacheable && s.displayText != nil {
+		// Compare while borrowed; return only the previously validated Go copy.
+		if old := s.displayText[s.displayCount]; old == string(bytes) {
+			s.displayCount++
+			s.textBytes += n
+			return old, statusOK
+		}
+	}
 	text := string(bytes)
 	if !utf8.ValidString(text) {
 		stats.rejectedInvalid.Add(1)
 		return "", statusInvalidArg
+	}
+	if cacheable {
+		if s.displayText == nil {
+			s.displayText = new(displayTextCache)
+		}
+		s.displayText[s.displayCount] = text
+		s.displayCount++
 	}
 	s.textBytes += n
 	return text, statusOK

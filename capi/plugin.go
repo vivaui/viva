@@ -29,6 +29,8 @@ import (
 // what lets a later Enable open a fresh instance without a race against a
 // thread that may still be inside the old one.
 type Instance struct {
+	lastLayout atomic.Pointer[pluginLayout] // immutable, cleared after drain
+
 	owner    uint64
 	mountKey string
 	openSym  uintptr
@@ -42,6 +44,9 @@ type Instance struct {
 	pending      atomic.Bool // a redraw was accepted and not yet declared
 
 	active atomic.Bool
+
+	animationDraw func(*ui.DrawContext)
+	displayText   atomic.Pointer[displayTextCache]
 
 	// leaseMu guards active and inFlight together, so Disable cannot miss a
 	// call that is just taking its lease, and acceptRedraw cannot move the
@@ -165,6 +170,8 @@ func Mount(openSym uintptr) (*Instance, error) {
 		state:       StateLoaded,
 		transitions: []State{StateLoaded},
 	}
+	// Retained paints need only the instance, never a particular draw scope.
+	inst.animationDraw = inst.paintAnimations
 	inst.mu.Lock()
 	err := inst.open(1)
 	inst.mu.Unlock()
@@ -330,9 +337,7 @@ func (i *Instance) View() {
 	ui.MemoOn(i.Version(), func() {
 		stats.memoRuns.Add(1)
 		i.declare()
-	}).Grow(1).Draw(func(d *ui.DrawContext) {
-		i.paintAnimations(d)
-	})
+	}).Grow(1).Draw(i.animationDraw)
 	if i.animationLive() {
 		// An animation callback changes the plugin's content on the next
 		// frame. Reading the frame clock while the page declares marks this
@@ -383,7 +388,7 @@ func (i *Instance) draw() error {
 	lifecycle := i.lifecycleGen.Load()
 	epoch := i.drawEpoch.Add(1)
 	i.drawSeq++
-	i.drawTargets = make(map[string][]drawTarget, 8)
+	i.drawTargets = nil // recordTarget allocates only for explicit string keys.
 	i.beginFocusDraw()
 	s := &scope{
 		inst:      i,
@@ -392,6 +397,10 @@ func (i *Instance) draw() error {
 		lifecycle: lifecycle,
 		draw:      epoch,
 	}
+	// A nested draw must not share writable slots. Failed draws discard them.
+	s.displayText = i.displayText.Swap(nil)
+	s.path = s.inlinePath[:0]
+	s.keyPath = s.inlineKeys[:0]
 	ctx := registerScope(s)
 	defer unregisterScope(s)
 	defer s.borrows.release()
@@ -432,6 +441,7 @@ func (i *Instance) draw() error {
 	i.pruneTables(s.tableKeys)
 	i.commitFocusDraw(lifecycle)
 	i.drainDeferred(lifecycle)
+	s.finishDisplayText()
 	return nil
 }
 
@@ -526,6 +536,8 @@ func (i *Instance) drainAndDestroy() error {
 	}
 	// A leased draw may publish state even after admission closes. Only
 	// now is cleanup final. Keep scroll and list offsets for Enable.
+	i.lastLayout.Store(nil)
+	i.displayText.Store(nil)
 	i.cancelAllDeferred()
 	i.cancelAllAnimations()
 	i.clearOverlays()
