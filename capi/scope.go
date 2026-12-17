@@ -23,7 +23,7 @@ type scope struct {
 	ctx       uint64
 	inst      *Instance
 	page      *ui.Page
-	thread    int64  // app.ThreadID of the thread that owns the draw
+	thread    int64  // backend identity of the thread that owns the draw
 	lifecycle uint64 // the slot's lifecycle generation when the draw started
 	draw      uint64 // this slot's draw epoch, used to prune stale records
 
@@ -739,6 +739,6 @@ func (s *scope) callMenuBody(items, user uintptr, menu *ui.MenuItems) (childStat
 	return childStatus
 }
 
-// appThreadID is the kernel thread id of the caller, or 0 where the platform
-// has no portable form of it.
-func appThreadID() int64 { return app.ThreadID() }
+// A backend chooses a single identity source at init, before any scopes exist.
+// Each call must query the current thread, never reuse a previous caller.
+var appThreadID = app.ThreadID

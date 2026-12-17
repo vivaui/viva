@@ -45,14 +45,30 @@ func callOpen(fn uintptr, abi, owner, generation uint64, plugin, instanceOut *un
 	return int32(r1)
 }
 
-func callDraw(fn uintptr, ctx uint64, instance uintptr) int32 {
-	r1, _, _ := purego.SyscallN(fn, uintptr(ctx), instance)
+// SyscallN's variadic argument storage escapes. Each synchronous call owns
+// its words until return, including while the plugin reenters the host.
+// Only use this for integer handles and buffers already pinned by the caller.
+type callWords [5]uintptr
+
+var wordPool = sync.Pool{New: func() any { return new(callWords) }}
+
+func (words *callWords) invoke(fn uintptr, count int) int32 {
+	defer func() {
+		clear(words[:])
+		wordPool.Put(words)
+	}()
+	r1, _, _ := purego.SyscallN(fn, words[:count]...)
 	return int32(r1)
 }
 
+func callDraw(fn uintptr, ctx uint64, instance uintptr) int32 {
+	words := wordPool.Get().(*callWords)
+	*words = callWords{uintptr(ctx), instance}
+	return words.invoke(fn, 2)
+}
+
 func callChildren(fn uintptr, ctx uint64, user uintptr) int32 {
-	r1, _, _ := purego.SyscallN(fn, uintptr(ctx), user)
-	return int32(r1)
+	return callDraw(fn, ctx, user)
 }
 
 func callLifecycle(fn, instance uintptr) int32 {
@@ -61,8 +77,9 @@ func callLifecycle(fn, instance uintptr) int32 {
 }
 
 func callListRow(fn uintptr, ctx uint64, user uintptr, row, key uint32) int32 {
-	r1, _, _ := purego.SyscallN(fn, uintptr(ctx), user, uintptr(row), uintptr(key))
-	return int32(r1)
+	words := wordPool.Get().(*callWords)
+	*words = callWords{uintptr(ctx), user, uintptr(row), uintptr(key)}
+	return words.invoke(fn, 4)
 }
 
 func callPaint(fn uintptr, ctx, owner, generation uint64, info *paintInfoC, user uintptr) int32 {
@@ -71,8 +88,10 @@ func callPaint(fn uintptr, ctx, owner, generation uint64, info *paintInfoC, user
 }
 
 func callLayout(fn uintptr, ctx, owner, generation uint64, info *layoutInfoC, user uintptr) int32 {
-	r1, _, _ := purego.SyscallN(fn, uintptr(ctx), uintptr(owner), uintptr(generation), uintptr(unsafe.Pointer(info)), user)
-	return int32(r1)
+	// pluginLayout.invoke pins info until this synchronous call completes.
+	words := wordPool.Get().(*callWords)
+	*words = callWords{uintptr(ctx), uintptr(owner), uintptr(generation), uintptr(unsafe.Pointer(info)), user}
+	return words.invoke(fn, 5)
 }
 
 func callKey(fn uintptr, owner, generation uint64, event *keyEventC, user uintptr) int32 {
