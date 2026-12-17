@@ -3,17 +3,22 @@
 package windows
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 	"unsafe"
 
 	"golang.org/x/sys/windows/registry"
@@ -27,9 +32,22 @@ var (
 	getFileVersionSizeW   = versionDLL.NewProc("GetFileVersionInfoSizeW")
 	getFileVersionInfoW   = versionDLL.NewProc("GetFileVersionInfoW")
 	verQueryValueW        = versionDLL.NewProc("VerQueryValueW")
-	schemeAssociationTag  = "viva-win-assoc:"
 	shcneAssocChangedFlag = uintptr(0x08000000)
 	shcnfIDListFlag       = uintptr(0x0000)
+)
+
+// An association string is schemeAssociationTag followed by the JSON of a
+// schemeAssociation whose "v" is schemeAssociationVersion. A string with the tag
+// that is too long, does not decode, carries another version or fails
+// validation is an error, never a legacy value. A string without the tag is a
+// legacy absolute executable path, as earlier releases stored.
+const (
+	schemeAssociationTag     = "viva-win-assoc:"
+	schemeAssociationVersion = 1
+	maxSchemeAssociation     = 64 << 10
+	maxSchemeRegValueBytes   = 8 << 10 // UTF-16 data of one snapshot value
+	maxSchemeHandlerPath     = 32767   // the longest Windows path, in UTF-16 units
+	maxSchemeProgID          = 512
 )
 
 const (
@@ -307,18 +325,166 @@ func encodeSchemeAssociation(assoc schemeAssociation) (string, error) {
 	return schemeAssociationTag + string(raw), nil
 }
 
-func decodeSchemeAssociation(previous string) (schemeAssociation, bool) {
+// decodeSchemeAssociation reports whether previous carries the association tag
+// and, when it does, the validated snapshot or why it cannot be used. The string
+// comes back from the application's storage, so it is untrusted.
+func decodeSchemeAssociation(previous string) (assoc schemeAssociation, tagged bool, err error) {
 	if !strings.HasPrefix(previous, schemeAssociationTag) {
-		return schemeAssociation{}, false
+		return schemeAssociation{}, false, nil
 	}
-	var assoc schemeAssociation
-	if err := json.Unmarshal([]byte(strings.TrimPrefix(previous, schemeAssociationTag)), &assoc); err != nil {
-		return schemeAssociation{}, false
+	if len(previous) > maxSchemeAssociation {
+		return schemeAssociation{}, true, fmt.Errorf("windows: saved URL scheme association is longer than %d bytes", maxSchemeAssociation)
 	}
-	if assoc.Version != 1 {
-		return schemeAssociation{}, false
+	body := []byte(strings.TrimPrefix(previous, schemeAssociationTag))
+	var header struct {
+		Version int `json:"v"`
 	}
-	return assoc, true
+	if err := json.Unmarshal(body, &header); err != nil {
+		return schemeAssociation{}, true, fmt.Errorf("windows: saved URL scheme association is malformed: %w", err)
+	}
+	if header.Version != schemeAssociationVersion {
+		return schemeAssociation{}, true, fmt.Errorf("windows: saved URL scheme association has version %d, want %d", header.Version, schemeAssociationVersion)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&assoc); err != nil {
+		return schemeAssociation{}, true, fmt.Errorf("windows: saved URL scheme association is malformed: %w", err)
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return schemeAssociation{}, true, errors.New("windows: saved URL scheme association has trailing data")
+	}
+	if err := assoc.validate(); err != nil {
+		return schemeAssociation{}, true, err
+	}
+	return assoc, true, nil
+}
+
+// validate checks every value release could write back to the registry.
+func (assoc schemeAssociation) validate() error {
+	if err := checkSchemeText("handler", assoc.Handler, maxSchemeHandlerPath); err != nil {
+		return err
+	}
+	if err := checkSchemeText("UserChoice", assoc.UserChoice, maxSchemeProgID); err != nil {
+		return err
+	}
+	hkcu, capability := assoc.HKCU, assoc.Capability
+	for _, value := range []struct {
+		name  string
+		value schemeRegValue
+	}{
+		{"scheme default", hkcu.BaseDefault}, {"URL Protocol", hkcu.URLProtocol},
+		{"ProgID default", capability.ProgDefault}, {"ProgID URL Protocol", capability.ProgURLProtocol},
+		{"ProgID icon", capability.ProgIconDefault}, {"ApplicationName", capability.AppName},
+		{"ApplicationDescription", capability.AppDesc}, {"ApplicationIcon", capability.AppIcon},
+		{"URLAssociations", capability.URLAssocValue}, {"RegisteredApplications", capability.RegAppValue},
+	} {
+		if _, err := schemeRegString(value.value); err != nil {
+			return fmt.Errorf("windows: saved URL scheme association: %s: %w", value.name, err)
+		}
+	}
+	if err := checkSchemeCommand(hkcu.CmdDefault); err != nil {
+		return fmt.Errorf("windows: saved URL scheme association: open command: %w", err)
+	}
+	if err := checkSchemeCommand(capability.ProgCmdDefault); err != nil {
+		return fmt.Errorf("windows: saved URL scheme association: ProgID open command: %w", err)
+	}
+	return nil
+}
+
+func checkSchemeText(name, value string, limit int) error {
+	if len(value) > limit {
+		return fmt.Errorf("windows: saved URL scheme association: %s is longer than %d bytes", name, limit)
+	}
+	if !utf8.ValidString(value) || strings.ContainsFunc(value, unicode.IsControl) {
+		return fmt.Errorf("windows: saved URL scheme association: %s holds invalid characters", name)
+	}
+	return nil
+}
+
+// schemeRegString returns a snapshot value as text, refusing anything but a
+// bounded, well-formed REG_SZ or REG_EXPAND_SZ.
+func schemeRegString(value schemeRegValue) (string, error) {
+	if !value.Present {
+		if value.Type != 0 || len(value.Data) != 0 {
+			return "", errors.New("an absent value carries data")
+		}
+		return "", nil
+	}
+	if value.Type != registry.SZ && value.Type != registry.EXPAND_SZ {
+		return "", fmt.Errorf("registry type %d is not REG_SZ or REG_EXPAND_SZ", value.Type)
+	}
+	if len(value.Data) > maxSchemeRegValueBytes {
+		return "", fmt.Errorf("value is longer than %d bytes", maxSchemeRegValueBytes)
+	}
+	if len(value.Data)%2 != 0 {
+		return "", errors.New("value is not UTF-16")
+	}
+	units := make([]uint16, len(value.Data)/2)
+	for i := range units {
+		units[i] = binary.LittleEndian.Uint16(value.Data[2*i:])
+	}
+	for len(units) > 0 && units[len(units)-1] == 0 {
+		units = units[:len(units)-1]
+	}
+	for i := 0; i < len(units); i++ {
+		switch unit := units[i]; {
+		case unit == 0:
+			return "", errors.New("value holds an embedded NUL")
+		case utf16.IsSurrogate(rune(unit)):
+			if unit >= 0xdc00 || i+1 == len(units) || units[i+1] < 0xdc00 || units[i+1] > 0xdfff {
+				return "", errors.New("value is not valid UTF-16")
+			}
+			i++
+		}
+	}
+	return string(utf16.Decode(units)), nil
+}
+
+// checkSchemeCommand accepts an absent command or one whose program, after
+// environment expansion, is an absolute path or a bare .exe name, and is not
+// Windows' app chooser.
+func checkSchemeCommand(value schemeRegValue) error {
+	command, err := schemeRegString(value)
+	if err != nil || !value.Present {
+		return err
+	}
+	if value.Type == registry.EXPAND_SZ {
+		if command, err = registry.ExpandString(command); err != nil {
+			return err
+		}
+	}
+	return checkSchemeExecutable(commandExecutable(command))
+}
+
+func checkSchemeExecutable(exe string) error {
+	switch {
+	case exe == "":
+		return errors.New("names no program")
+	case strings.ContainsAny(exe, "\"\x00") || strings.ContainsFunc(exe, unicode.IsControl):
+		return errors.New("program path holds invalid characters")
+	case isOpenWithExecutable(exe):
+		return errors.New("names Windows' app chooser")
+	case filepath.IsAbs(exe):
+		return nil
+	case !strings.ContainsAny(exe, `\/:`) && strings.EqualFold(filepath.Ext(exe), ".exe"):
+		return nil
+	}
+	return fmt.Errorf("program %q is neither an absolute path nor a bare .exe name", exe)
+}
+
+// checkLegacySchemeHandler validates a previous value without the association
+// tag: an absolute executable path that release writes as `"<path>" "%1"`.
+func checkLegacySchemeHandler(path string) error {
+	if len(path) > maxSchemeHandlerPath {
+		return fmt.Errorf("windows: saved URL scheme handler is longer than %d bytes", maxSchemeHandlerPath)
+	}
+	if !utf8.ValidString(path) || strings.ContainsAny(path, "\"\x00") || strings.ContainsFunc(path, unicode.IsControl) {
+		return errors.New("windows: saved URL scheme handler holds invalid characters")
+	}
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("windows: saved URL scheme handler %q is not an absolute path", path)
+	}
+	return nil
 }
 
 func (m schemeManager) defaultAssociation(scheme string) (handler, association string, thisApp bool, err error) {
@@ -334,7 +500,7 @@ func (m schemeManager) defaultAssociation(scheme string) (handler, association s
 		return handler, "", true, nil
 	}
 	hkcu := m.snapshotSchemeClass(scheme)
-	if hkcu.CmdExisted && commandReferencesExe(hkcu.CmdDefault.asString(), exe) {
+	if hkcuIsOurs(hkcu, exe) {
 		// Stale HKCU override from this executable while UserChoice/Capabilities
 		// routes elsewhere: release should remove our stale keys rather than
 		// restoring ourselves.
@@ -367,19 +533,23 @@ func (m schemeManager) claim(scheme string) error {
 		return err
 	}
 	snap := m.snapshotSchemeClass(scheme)
+	rollback := func(cause error) error {
+		_, err := m.restoreSchemeClass(scheme, exe, snap)
+		return errors.Join(cause, err)
+	}
 	if err := m.writeSchemeCommand(scheme, exe); err != nil {
-		m.restoreSchemeClass(scheme, snap)
-		return err
+		return rollback(err)
 	}
 	_, thisApp, routeErr := m.lookupRoute(scheme, exe)
 	if routeErr != nil {
-		m.restoreSchemeClass(scheme, snap)
-		return routeErr
+		return rollback(routeErr)
 	}
 	if thisApp {
 		return nil
 	}
-	m.restoreSchemeClass(scheme, snap)
+	if err := rollback(nil); err != nil {
+		return err
+	}
 	id := m.effectiveAppID(exe)
 	if id == "" {
 		return nil
@@ -392,97 +562,65 @@ func (m schemeManager) release(scheme, previous string) error {
 	if err != nil {
 		return err
 	}
-	id := m.effectiveAppID(exe)
-	assoc, hasAssoc := decodeSchemeAssociation(previous)
-	userChoiceIsOurs := id != "" && strings.EqualFold(m.userChoiceProgID(scheme), m.progID(id, scheme))
-	changed := false
-	if !userChoiceIsOurs && id != "" {
-		if m.removeCapability(scheme, id, exe, assoc.Capability) {
-			changed = true
-		}
+	// previous comes back from the application's storage: check it before
+	// anything is written, and never read a tagged value as a legacy path.
+	assoc, tagged, err := decodeSchemeAssociation(previous)
+	if err != nil {
+		return err
 	}
-
-	_, thisApp, routeErr := m.lookupRoute(scheme, exe)
-	if routeErr != nil {
-		return routeErr
-	}
-	hkcu := m.snapshotSchemeClass(scheme)
-	hkcuIsOurs := hkcu.CmdExisted && commandReferencesExe(hkcu.CmdDefault.asString(), exe)
-
-	if previous == "" {
-		if !thisApp && !hkcuIsOurs {
-			if changed && m.notify != nil {
-				m.notify()
-			}
-			return nil
-		}
-		if hkcuIsOurs || !userChoiceIsOurs {
-			m.restoreSchemeClass(scheme, schemeClassSnapshot{})
-			changed = true
-		}
-		if changed && m.notify != nil {
-			m.notify()
-		}
-		return nil
-	}
-
-	if hasAssoc {
-		if isOpenWithExecutable(assoc.Handler) || isOpenWithExecutable(commandExecutable(assoc.HKCU.CmdDefault.asString())) {
-			// Guard against poisoned chooser snapshots while keeping capability snapshot.
-			assoc.Handler = ""
-			assoc.UserChoice = ""
-			assoc.HKCU = schemeClassSnapshot{}
-		}
-		if userChoiceIsOurs {
-			// Windows routes through our ProgID via UserChoice; preserve the ProgID
-			// and clear only our own stale HKCU override if one was left behind.
-			if hkcuIsOurs {
-				m.restoreSchemeClass(scheme, assoc.HKCU)
-				changed = true
-			}
-			if changed && m.notify != nil {
-				m.notify()
-			}
-			return nil
-		}
-		if !thisApp && !hkcuIsOurs && hkcu.BaseExisted {
-			// Another application already owns HKCU; do not overwrite it with an older snapshot.
-			if changed && m.notify != nil {
-				m.notify()
-			}
-			return nil
-		}
-		if !hkcu.equals(assoc.HKCU) {
-			m.restoreSchemeClass(scheme, assoc.HKCU)
-			changed = true
-		}
-		if changed && m.notify != nil {
-			m.notify()
-		}
-		return nil
-	}
-
-	// Legacy plain-path previous handler.
-	if sameExecutablePath(exe, previous) || isOpenWithExecutable(previous) {
-		if (thisApp || hkcuIsOurs) && (!userChoiceIsOurs || hkcuIsOurs) {
-			m.restoreSchemeClass(scheme, schemeClassSnapshot{})
-			changed = true
-		}
-		if changed && m.notify != nil {
-			m.notify()
-		}
-		return nil
-	}
-	if !userChoiceIsOurs && (thisApp || hkcuIsOurs || !hkcu.BaseExisted) {
-		if err := m.writeSchemeCommand(scheme, previous); err != nil {
+	if !tagged && previous != "" {
+		if err := checkLegacySchemeHandler(previous); err != nil {
 			return err
 		}
-		changed = true
 	}
-	if changed && m.notify != nil {
-		m.notify()
+	var change registryChange
+	defer func() {
+		if change.changed && m.notify != nil {
+			m.notify()
+		}
+	}()
+	restoreHKCU := func(snap schemeClassSnapshot) {
+		change.note(m.restoreSchemeClass(scheme, exe, snap))
 	}
-	return nil
+
+	id := m.effectiveAppID(exe)
+	userChoiceIsOurs := id != "" && strings.EqualFold(m.userChoiceProgID(scheme), m.progID(id, scheme))
+	if !userChoiceIsOurs && id != "" {
+		change.note(m.removeCapability(scheme, id, exe, assoc.Capability))
+	}
+	_, thisApp, err := m.lookupRoute(scheme, exe)
+	if err != nil {
+		return errors.Join(change.err, err)
+	}
+	hkcu := m.snapshotSchemeClass(scheme)
+	ours := hkcuIsOurs(hkcu, exe)
+
+	switch {
+	case previous == "":
+		if ours || (thisApp && !userChoiceIsOurs) {
+			restoreHKCU(schemeClassSnapshot{})
+		}
+	case tagged:
+		if userChoiceIsOurs {
+			// Windows routes through our ProgID via UserChoice: keep it, and clear
+			// only an HKCU override of ours left behind.
+			if ours {
+				restoreHKCU(assoc.HKCU)
+			}
+		} else if (thisApp || ours || !hkcu.BaseExisted) && !hkcu.equals(assoc.HKCU) {
+			// When another program has written HKCU since, it is not overwritten
+			// with an older snapshot.
+			restoreHKCU(assoc.HKCU)
+		}
+	case sameExecutablePath(exe, previous) || isOpenWithExecutable(previous):
+		if (thisApp || ours) && (!userChoiceIsOurs || ours) {
+			restoreHKCU(schemeClassSnapshot{})
+		}
+	case !userChoiceIsOurs && (thisApp || ours || !hkcu.BaseExisted):
+		err := m.writeSchemeCommand(scheme, previous)
+		change.note(err == nil, err)
+	}
+	return change.err
 }
 
 func (m schemeManager) openSettings(scheme string) error {
@@ -557,49 +695,38 @@ func (m schemeManager) snapshotSchemeClass(scheme string) schemeClassSnapshot {
 	return snap
 }
 
-// restoreSchemeClass restores only the keys and values touched by writeSchemeCommand
-// in bottom-up order, preserving pre-existing sibling verbs, other values, and
-// exact registry value types.
-func (m schemeManager) restoreSchemeClass(scheme string, snap schemeClassSnapshot) {
+// restoreSchemeClass undoes writeSchemeCommand for exe, bottom-up. A value the
+// snapshot recorded goes back with its type; one it did not is removed only
+// while it still holds what writeSchemeCommand wrote, and a key it did not
+// record is removed only once empty, so sibling verbs, other values and edits
+// made since the snapshot survive.
+func (m schemeManager) restoreSchemeClass(scheme, exe string, snap schemeClassSnapshot) (bool, error) {
+	root := registry.CURRENT_USER
 	basePath := m.schemeClassPath(scheme)
 	shellPath := basePath + `\shell`
 	openPath := shellPath + `\open`
 	cmdPath := openPath + `\command`
+	var change registryChange
+	prune := func(path string, existed bool) {
+		if !existed {
+			change.note(deleteKeyIfEmpty(root, path))
+		}
+	}
+	change.note(restoreSchemeValue(root, cmdPath, "", snap.CmdDefault, schemeCommandValue(exe)))
+	prune(cmdPath, snap.CmdExisted)
+	prune(openPath, snap.OpenExisted)
+	prune(shellPath, snap.ShellExisted)
+	change.note(restoreSchemeValue(root, basePath, "", snap.BaseDefault, "URL:"+scheme))
+	change.note(restoreSchemeValue(root, basePath, "URL Protocol", snap.URLProtocol, ""))
+	prune(basePath, snap.BaseExisted)
+	return change.changed, change.err
+}
 
-	if snap.CmdExisted {
-		if key, _, err := registry.CreateKey(registry.CURRENT_USER, cmdPath, registry.SET_VALUE); err == nil {
-			_ = writeRegistryRawValue(key, "", snap.CmdDefault)
-			key.Close()
-		}
-	} else {
-		if key, err := registry.OpenKey(registry.CURRENT_USER, cmdPath, registry.SET_VALUE); err == nil {
-			_ = key.DeleteValue("")
-			key.Close()
-		}
-		_ = registry.DeleteKey(registry.CURRENT_USER, cmdPath)
-	}
-
-	if !snap.OpenExisted {
-		_ = registry.DeleteKey(registry.CURRENT_USER, openPath)
-	}
-	if !snap.ShellExisted {
-		_ = registry.DeleteKey(registry.CURRENT_USER, shellPath)
-	}
-
-	if snap.BaseExisted {
-		if key, _, err := registry.CreateKey(registry.CURRENT_USER, basePath, registry.SET_VALUE); err == nil {
-			_ = writeRegistryRawValue(key, "", snap.BaseDefault)
-			_ = writeRegistryRawValue(key, "URL Protocol", snap.URLProtocol)
-			key.Close()
-		}
-	} else {
-		if key, err := registry.OpenKey(registry.CURRENT_USER, basePath, registry.SET_VALUE); err == nil {
-			_ = key.DeleteValue("")
-			_ = key.DeleteValue("URL Protocol")
-			key.Close()
-		}
-		_ = registry.DeleteKey(registry.CURRENT_USER, basePath)
-	}
+// hkcuIsOurs reports whether the per-user open command is exactly the one
+// writeSchemeCommand writes for exe. Another command naming the same program,
+// or one that only expands to it, belongs to someone else.
+func hkcuIsOurs(snap schemeClassSnapshot, exe string) bool {
+	return snap.CmdExisted && isExactSZ(snap.CmdDefault, schemeCommandValue(exe))
 }
 
 func (m schemeManager) snapshotCapability(scheme, appID string) schemeCapabilitySnapshot {
@@ -789,83 +916,55 @@ func containsFold(items []string, target string) bool {
 }
 
 func (m schemeManager) ensureCapability(scheme, appID, exe string) error {
-	progID := m.progID(appID, scheme)
-	progPath := m.progIDClassPath(appID, scheme)
-	changed := false
-
-	// Only populate missing values so pre-existing installer or user-customized
-	// ProgID, Capabilities, and RegisteredApplications entries are preserved.
-	progKey, _, err := registry.CreateKey(registry.CURRENT_USER, progPath, registry.QUERY_VALUE|registry.SET_VALUE)
-	if err != nil {
-		return err
-	}
-	if setStringIfAbsent(progKey, "", "URL:"+scheme) {
-		changed = true
-	}
-	if setStringIfAbsent(progKey, "URL Protocol", "") {
-		changed = true
-	}
-	progKey.Close()
-
-	if iconKey, _, err := registry.CreateKey(registry.CURRENT_USER, progPath+`\DefaultIcon`, registry.QUERY_VALUE|registry.SET_VALUE); err == nil {
-		if setStringIfAbsent(iconKey, "", `"`+exe+`",0`) {
-			changed = true
-		}
-		iconKey.Close()
-	}
-
-	cmdKey, _, err := registry.CreateKey(registry.CURRENT_USER, progPath+`\shell\open\command`, registry.QUERY_VALUE|registry.SET_VALUE)
-	if err != nil {
-		return err
-	}
-	if setStringIfAbsent(cmdKey, "", `"`+exe+`" "%1"`) {
-		changed = true
-	}
-	cmdKey.Close()
-
 	capPath := m.capabilitiesPath(appID)
-	capKey, _, err := registry.CreateKey(registry.CURRENT_USER, capPath, registry.QUERY_VALUE|registry.SET_VALUE)
-	if err != nil {
-		return err
-	}
 	appName := m.effectiveAppName(exe)
-	if setStringIfAbsent(capKey, "ApplicationName", appName) {
-		changed = true
+	progPath := m.progIDClassPath(appID, scheme)
+	// Only missing values are written, so an installer's or the user's own
+	// ProgID, Capabilities and RegisteredApplications entries stay as they are.
+	writes := []struct {
+		path   string
+		values [][2]string
+	}{
+		{progPath, [][2]string{{"", "URL:" + scheme}, {"URL Protocol", ""}}},
+		{progPath + `\DefaultIcon`, [][2]string{{"", schemeIconValue(exe)}}},
+		{progPath + `\shell\open\command`, [][2]string{{"", schemeCommandValue(exe)}}},
+		{capPath, [][2]string{{"ApplicationName", appName}, {"ApplicationDescription", appName}, {"ApplicationIcon", schemeIconValue(exe)}}},
+		{capPath + `\URLAssociations`, [][2]string{{scheme, m.progID(appID, scheme)}}},
+		{m.registeredApplicationsPath(), [][2]string{{appID, capPath}}},
 	}
-	if setStringIfAbsent(capKey, "ApplicationDescription", appName) {
-		changed = true
+	var change registryChange
+	for _, write := range writes {
+		key, _, err := registry.CreateKey(registry.CURRENT_USER, write.path, registry.QUERY_VALUE|registry.SET_VALUE)
+		if err != nil {
+			change.note(false, fmt.Errorf("windows: register URL scheme %s: %s: %w", scheme, write.path, err))
+			break
+		}
+		for _, value := range write.values {
+			changed, err := setStringIfAbsent(key, value[0], value[1])
+			if err != nil {
+				err = fmt.Errorf("windows: register URL scheme %s: %s\\%s: %w", scheme, write.path, value[0], err)
+			}
+			change.note(changed, err)
+		}
+		key.Close()
+		if change.err != nil {
+			break
+		}
 	}
-	if setStringIfAbsent(capKey, "ApplicationIcon", `"`+exe+`",0`) {
-		changed = true
-	}
-	capKey.Close()
-
-	urlAssocKey, _, err := registry.CreateKey(registry.CURRENT_USER, capPath+`\URLAssociations`, registry.QUERY_VALUE|registry.SET_VALUE)
-	if err != nil {
-		return err
-	}
-	if setStringIfAbsent(urlAssocKey, scheme, progID) {
-		changed = true
-	}
-	urlAssocKey.Close()
-
-	regAppsKey, _, err := registry.CreateKey(registry.CURRENT_USER, m.registeredApplicationsPath(), registry.QUERY_VALUE|registry.SET_VALUE)
-	if err != nil {
-		return err
-	}
-	if setStringIfAbsent(regAppsKey, appID, capPath) {
-		changed = true
-	}
-	regAppsKey.Close()
-
-	if changed && m.notify != nil {
+	if change.changed && m.notify != nil {
 		m.notify()
 	}
-	return nil
+	return change.err
 }
 
-func (m schemeManager) removeCapability(scheme, appID, exe string, snap schemeCapabilitySnapshot) bool {
-	changed := false
+// schemeCommandValue is the open command Viva writes for exe; release treats a
+// command as its own only when it matches this exactly.
+func schemeCommandValue(exe string) string { return `"` + exe + `" "%1"` }
+
+func schemeIconValue(exe string) string { return `"` + exe + `",0` }
+
+func (m schemeManager) removeCapability(scheme, appID, exe string, snap schemeCapabilitySnapshot) (bool, error) {
+	root := registry.CURRENT_USER
 	progID := m.progID(appID, scheme)
 	progPath := m.progIDClassPath(appID, scheme)
 	iconPath := progPath + `\DefaultIcon`
@@ -875,170 +974,52 @@ func (m schemeManager) removeCapability(scheme, appID, exe string, snap schemeCa
 	appPath := m.softwarePrefix + `\` + appID
 	capPath := m.capabilitiesPath(appID)
 	urlAssocPath := capPath + `\URLAssociations`
+	regAppsPath := m.registeredApplicationsPath()
+	appName := m.effectiveAppName(exe)
+	var change registryChange
 
-	if snap.Recorded {
-		if snap.URLAssocExisted {
-			if restoreRawValueChanged(registry.CURRENT_USER, urlAssocPath, scheme, snap.URLAssocValue) {
-				changed = true
-			}
-		} else {
-			if deleteValueIfPresent(registry.CURRENT_USER, urlAssocPath, scheme) {
-				changed = true
-			}
-			if deleteKeyIfEmpty(registry.CURRENT_USER, urlAssocPath) {
-				changed = true
-			}
+	// A value that existed goes back to its snapshot; one that did not is
+	// removed only while it still holds what ensureCapability wrote, so an
+	// edit made since then survives.
+	putBack := func(path, name string, prior schemeRegValue, ours string) {
+		change.note(restoreSchemeValue(root, path, name, prior, ours))
+	}
+	prune := func(path string, existed bool) {
+		if !existed {
+			change.note(deleteKeyIfEmpty(root, path))
 		}
-
-		if snap.ProgCmdExist {
-			if restoreRawValueChanged(registry.CURRENT_USER, cmdPath, "", snap.ProgCmdDefault) {
-				changed = true
-			}
-		} else {
-			if deleteValueIfPresent(registry.CURRENT_USER, cmdPath, "") {
-				changed = true
-			}
-			if deleteKeyIfEmpty(registry.CURRENT_USER, cmdPath) {
-				changed = true
-			}
-		}
-		if !snap.ProgOpenExist && deleteKeyIfEmpty(registry.CURRENT_USER, openPath) {
-			changed = true
-		}
-		if !snap.ProgShellExist && deleteKeyIfEmpty(registry.CURRENT_USER, shellPath) {
-			changed = true
-		}
-		if snap.ProgIconExisted {
-			if restoreRawValueChanged(registry.CURRENT_USER, iconPath, "", snap.ProgIconDefault) {
-				changed = true
-			}
-		} else {
-			if deleteValueIfPresent(registry.CURRENT_USER, iconPath, "") {
-				changed = true
-			}
-			if deleteKeyIfEmpty(registry.CURRENT_USER, iconPath) {
-				changed = true
-			}
-		}
-		if snap.ProgBaseExisted {
-			if restoreRawValueChanged(registry.CURRENT_USER, progPath, "", snap.ProgDefault) {
-				changed = true
-			}
-			if restoreRawValueChanged(registry.CURRENT_USER, progPath, "URL Protocol", snap.ProgURLProtocol) {
-				changed = true
-			}
-		} else {
-			if deleteValueIfPresent(registry.CURRENT_USER, progPath, "") {
-				changed = true
-			}
-			if deleteValueIfPresent(registry.CURRENT_USER, progPath, "URL Protocol") {
-				changed = true
-			}
-			if deleteKeyIfEmpty(registry.CURRENT_USER, progPath) {
-				changed = true
-			}
-		}
-
-		if snap.CapKeyExisted {
-			if restoreRawValueChanged(registry.CURRENT_USER, capPath, "ApplicationName", snap.AppName) {
-				changed = true
-			}
-			if restoreRawValueChanged(registry.CURRENT_USER, capPath, "ApplicationDescription", snap.AppDesc) {
-				changed = true
-			}
-			if restoreRawValueChanged(registry.CURRENT_USER, capPath, "ApplicationIcon", snap.AppIcon) {
-				changed = true
-			}
-		} else if !registryKeyHasSubkeys(registry.CURRENT_USER, capPath) {
-			if deleteValueIfPresent(registry.CURRENT_USER, capPath, "ApplicationName") {
-				changed = true
-			}
-			if deleteValueIfPresent(registry.CURRENT_USER, capPath, "ApplicationDescription") {
-				changed = true
-			}
-			if deleteValueIfPresent(registry.CURRENT_USER, capPath, "ApplicationIcon") {
-				changed = true
-			}
-			if deleteKeyIfEmpty(registry.CURRENT_USER, capPath) {
-				changed = true
-			}
-			if !snap.AppKeyExisted && deleteKeyIfEmpty(registry.CURRENT_USER, appPath) {
-				changed = true
-			}
-		}
-
-		if snap.RegAppValue.Present {
-			if restoreRawValueChanged(registry.CURRENT_USER, m.registeredApplicationsPath(), appID, snap.RegAppValue) {
-				changed = true
-			}
-		} else if !registryKeyExists(registry.CURRENT_USER, capPath) {
-			if deleteValueIfPresent(registry.CURRENT_USER, m.registeredApplicationsPath(), appID) {
-				changed = true
-			}
-		}
-		return changed
 	}
 
-	// No prior snapshot (for example release with empty previous): remove only
-	// values matching Viva's generated registration and prune only empty keys.
-	if deleteValueIfExactSZ(registry.CURRENT_USER, urlAssocPath, scheme, progID) {
-		changed = true
+	if !snap.Recorded {
+		snap = schemeCapabilitySnapshot{}
 	}
-	if deleteKeyIfEmpty(registry.CURRENT_USER, urlAssocPath) {
-		changed = true
+	putBack(urlAssocPath, scheme, snap.URLAssocValue, progID)
+	prune(urlAssocPath, snap.URLAssocExisted)
+	putBack(cmdPath, "", snap.ProgCmdDefault, schemeCommandValue(exe))
+	prune(cmdPath, snap.ProgCmdExist)
+	prune(openPath, snap.ProgOpenExist)
+	prune(shellPath, snap.ProgShellExist)
+	putBack(iconPath, "", snap.ProgIconDefault, schemeIconValue(exe))
+	prune(iconPath, snap.ProgIconExisted)
+	// A key someone else has since put subkeys under is in use: its values stay.
+	if snap.ProgBaseExisted || !registryKeyHasSubkeys(root, progPath) {
+		putBack(progPath, "", snap.ProgDefault, "URL:"+scheme)
+		putBack(progPath, "URL Protocol", snap.ProgURLProtocol, "")
+		prune(progPath, snap.ProgBaseExisted)
 	}
-	if deleteValueIfExactSZ(registry.CURRENT_USER, cmdPath, "", `"`+exe+`" "%1"`) {
-		changed = true
+	if snap.CapKeyExisted || !registryKeyHasSubkeys(root, capPath) {
+		putBack(capPath, "ApplicationName", snap.AppName, appName)
+		putBack(capPath, "ApplicationDescription", snap.AppDesc, appName)
+		putBack(capPath, "ApplicationIcon", snap.AppIcon, schemeIconValue(exe))
+		prune(capPath, snap.CapKeyExisted)
+		prune(appPath, snap.AppKeyExisted)
 	}
-	if deleteKeyIfEmpty(registry.CURRENT_USER, cmdPath) {
-		changed = true
+	if snap.RegAppValue.Present {
+		change.note(restoreRawValueChanged(root, regAppsPath, appID, snap.RegAppValue))
+	} else if !registryKeyExists(root, capPath) {
+		change.note(deleteValueIfExactSZ(root, regAppsPath, appID, capPath))
 	}
-	if deleteKeyIfEmpty(registry.CURRENT_USER, openPath) {
-		changed = true
-	}
-	if deleteKeyIfEmpty(registry.CURRENT_USER, shellPath) {
-		changed = true
-	}
-	if deleteValueIfExactSZ(registry.CURRENT_USER, iconPath, "", `"`+exe+`",0`) {
-		changed = true
-	}
-	if deleteKeyIfEmpty(registry.CURRENT_USER, iconPath) {
-		changed = true
-	}
-	if !registryKeyHasSubkeys(registry.CURRENT_USER, progPath) {
-		if deleteValueIfExactSZ(registry.CURRENT_USER, progPath, "", "URL:"+scheme) {
-			changed = true
-		}
-		if deleteValueIfExactSZ(registry.CURRENT_USER, progPath, "URL Protocol", "") {
-			changed = true
-		}
-		if deleteKeyIfEmpty(registry.CURRENT_USER, progPath) {
-			changed = true
-		}
-	}
-	if !registryKeyHasSubkeys(registry.CURRENT_USER, capPath) {
-		appName := m.effectiveAppName(exe)
-		if deleteValueIfExactSZ(registry.CURRENT_USER, capPath, "ApplicationName", appName) {
-			changed = true
-		}
-		if deleteValueIfExactSZ(registry.CURRENT_USER, capPath, "ApplicationDescription", appName) {
-			changed = true
-		}
-		if deleteValueIfExactSZ(registry.CURRENT_USER, capPath, "ApplicationIcon", `"`+exe+`",0`) {
-			changed = true
-		}
-		if deleteKeyIfEmpty(registry.CURRENT_USER, capPath) {
-			changed = true
-		}
-		if deleteKeyIfEmpty(registry.CURRENT_USER, appPath) {
-			changed = true
-		}
-		if !registryKeyExists(registry.CURRENT_USER, capPath) &&
-			deleteValueIfExactSZ(registry.CURRENT_USER, m.registeredApplicationsPath(), appID, capPath) {
-			changed = true
-		}
-	}
-	return changed
+	return change.changed, change.err
 }
 
 func (m schemeManager) userChoiceProgID(scheme string) string {
@@ -1134,56 +1115,91 @@ func isRegistryKeyEmptyOfValuesAndSubkeys(root registry.Key, path string) bool {
 	return subErr == nil && len(subs) == 0 && valErr == nil && len(vals) == 0
 }
 
-func setStringIfAbsent(key registry.Key, name, want string) bool {
-	if _, _, err := key.GetValue(name, nil); err == nil {
-		return false
-	}
-	return key.SetStringValue(name, want) == nil
+// registryChange collects whether a run of registry edits changed anything and
+// every error they returned, so one failure neither hides nor stops the rest.
+type registryChange struct {
+	changed bool
+	err     error
 }
 
-func restoreRawValueChanged(root registry.Key, path, name string, want schemeRegValue) bool {
-	cur := readRegistryRawValue(root, path, name)
-	if cur.equals(want) {
-		return false
+func (c *registryChange) note(changed bool, err error) {
+	c.changed = c.changed || changed
+	c.err = errors.Join(c.err, err)
+}
+
+func setStringIfAbsent(key registry.Key, name, want string) (bool, error) {
+	_, _, err := key.GetValue(name, nil)
+	if err == nil {
+		return false, nil
+	}
+	if !errors.Is(err, registry.ErrNotExist) {
+		return false, err
+	}
+	if err := key.SetStringValue(name, want); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func restoreRawValueChanged(root registry.Key, path, name string, want schemeRegValue) (bool, error) {
+	if readRegistryRawValue(root, path, name).equals(want) {
+		return false, nil
 	}
 	if !want.Present {
 		return deleteValueIfPresent(root, path, name)
 	}
 	key, _, err := registry.CreateKey(root, path, registry.SET_VALUE)
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer key.Close()
-	return writeRegistryRawValue(key, name, want) == nil
+	if err := writeRegistryRawValue(key, name, want); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
-func deleteValueIfPresent(root registry.Key, path, name string) bool {
+func deleteValueIfPresent(root registry.Key, path, name string) (bool, error) {
 	key, err := registry.OpenKey(root, path, registry.SET_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer key.Close()
-	return key.DeleteValue(name) == nil
+	err = key.DeleteValue(name)
+	if errors.Is(err, registry.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
-func deleteValueIfExactSZ(root registry.Key, path, name, want string) bool {
-	key, err := registry.OpenKey(root, path, registry.QUERY_VALUE|registry.SET_VALUE)
-	if err != nil {
-		return false
+func deleteValueIfExactSZ(root registry.Key, path, name, want string) (bool, error) {
+	if !isExactSZ(readRegistryRawValue(root, path, name), want) {
+		return false, nil
 	}
-	defer key.Close()
-	existing, valType, err := key.GetStringValue(name)
-	if err != nil || valType != registry.SZ || !strings.EqualFold(existing, want) {
-		return false
-	}
-	return key.DeleteValue(name) == nil
+	return deleteValueIfPresent(root, path, name)
 }
 
-func deleteKeyIfEmpty(root registry.Key, path string) bool {
+// restoreSchemeValue puts back a value the snapshot recorded, or removes one it
+// did not only while it still holds ours, what Viva wrote.
+func restoreSchemeValue(root registry.Key, path, name string, prior schemeRegValue, ours string) (bool, error) {
+	if prior.Present {
+		return restoreRawValueChanged(root, path, name, prior)
+	}
+	return deleteValueIfExactSZ(root, path, name, ours)
+}
+
+func deleteKeyIfEmpty(root registry.Key, path string) (bool, error) {
 	if !isRegistryKeyEmptyOfValuesAndSubkeys(root, path) {
-		return false
+		return false, nil
 	}
-	return registry.DeleteKey(root, path) == nil
+	err := registry.DeleteKey(root, path)
+	if errors.Is(err, registry.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func readExecutableProductName(exe string) string {
@@ -1295,18 +1311,4 @@ func commandExecutable(command string) string {
 		return trimmed[:sp]
 	}
 	return trimmed
-}
-
-func commandReferencesExe(command, exe string) bool {
-	cmdExe := commandExecutable(command)
-	if cmdExe == "" || exe == "" {
-		return false
-	}
-	if sameExecutablePath(exe, cmdExe) {
-		return true
-	}
-	if expanded, err := registry.ExpandString(cmdExe); err == nil && sameExecutablePath(exe, expanded) {
-		return true
-	}
-	return false
 }

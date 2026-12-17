@@ -474,7 +474,7 @@ func driverClaimScheme(scheme string) (err error, handled bool) {
 	} else {
 		delete(system.priorSchemeRoutes, scheme)
 	}
-	system.schemeRoutes[scheme] = SchemeRoute{Handler: "driver", ThisApp: true, Association: "driver"}
+	system.schemeRoutes[scheme] = SchemeRoute{Handler: "driver", ThisApp: true}
 	return nil, true
 }
 
@@ -488,7 +488,7 @@ func driverReleaseScheme(scheme, previous string) (err error, handled bool) {
 	if system.schemeRoutes == nil {
 		system.schemeRoutes = make(map[string]SchemeRoute)
 	}
-	if previous == "" || previous == "driver" {
+	if previous == "" {
 		delete(system.schemeRoutes, scheme)
 		delete(system.priorSchemeRoutes, scheme)
 		return nil, true

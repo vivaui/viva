@@ -46,7 +46,7 @@ func newTestSchemeManager(t *testing.T, appID, appName string) (schemeManager, s
 		urlAssocPrefix: root + `\UrlAssociations`,
 		appID:          func() (string, error) { return appID, nil },
 		appName:        func(string) string { return appName },
-		executable:     func() (string, error) { return `C:\Motty\motty.exe`, nil },
+		executable:     func() (string, error) { return `C:\TestApp\testapp.exe`, nil },
 	}, root
 }
 
@@ -87,12 +87,12 @@ func writeTestDWord(t *testing.T, path, name string, value uint32) {
 }
 
 func TestSchemeManagerDirectClaimAndReleasePreservesArgsTypesAndSiblingVerbs(t *testing.T) {
-	mgr, _ := newTestSchemeManager(t, "dev.motty.app", "Motty")
+	mgr, _ := newTestSchemeManager(t, "com.example.testapp", "Test App")
 	var notified int
 	mgr.notify = func() { notified++ }
 
-	schemePath := mgr.schemeClassPath("jms")
-	const origBase = `%SystemRoot%\jms-desc`
+	schemePath := mgr.schemeClassPath("testscheme")
+	const origBase = `%SystemRoot%\testscheme-desc`
 	const origCmd = `"%LOCALAPPDATA%\OtherClient\client.exe" --jump --token "%1"`
 	writeTestExpandString(t, schemePath, "", origBase)
 	writeTestDWord(t, schemePath, "CustomFlag", 42)
@@ -107,7 +107,7 @@ func TestSchemeManagerDirectClaimAndReleasePreservesArgsTypesAndSiblingVerbs(t *
 		return `C:\OtherClient\client.exe`, false, nil
 	}
 
-	handler, assoc, thisApp, err := mgr.defaultAssociation("jms")
+	handler, assoc, thisApp, err := mgr.defaultAssociation("testscheme")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestSchemeManagerDirectClaimAndReleasePreservesArgsTypesAndSiblingVerbs(t *
 	}
 
 	claiming = true
-	if err := mgr.claim("jms"); err != nil {
+	if err := mgr.claim("testscheme"); err != nil {
 		t.Fatalf("claim failed: %v", err)
 	}
 	if notified != 0 {
@@ -124,10 +124,10 @@ func TestSchemeManagerDirectClaimAndReleasePreservesArgsTypesAndSiblingVerbs(t *
 	}
 
 	// Verify claim wrote our executable, then release back to saved association.
-	if got := readRegistryRawValue(registry.CURRENT_USER, schemePath+`\shell\open\command`, ""); got.asString() != `"C:\Motty\motty.exe" "%1"` {
+	if got := readRegistryRawValue(registry.CURRENT_USER, schemePath+`\shell\open\command`, ""); got.asString() != `"C:\TestApp\testapp.exe" "%1"` {
 		t.Fatalf("claimed command = %q", got.asString())
 	}
-	if err := mgr.release("jms", assoc); err != nil {
+	if err := mgr.release("testscheme", assoc); err != nil {
 		t.Fatalf("release failed: %v", err)
 	}
 
@@ -160,21 +160,21 @@ func TestSchemeManagerDirectClaimAndReleasePreservesArgsTypesAndSiblingVerbs(t *
 }
 
 func TestSchemeManagerBlockedClaimPreservesPreExistingShellVerbsAndValueTypes(t *testing.T) {
-	mgr, _ := newTestSchemeManager(t, "dev.motty.app", "Motty")
+	mgr, _ := newTestSchemeManager(t, "com.example.testapp", "Test App")
 	var notified int
 	mgr.notify = func() { notified++ }
 	mgr.lookupRoute = func(string, string) (string, bool, error) {
-		return `D:\Program Files\Netcatty\Netcatty.exe`, false, nil
+		return `D:\Program Files\OtherClient\OtherClient.exe`, false, nil
 	}
 
 	// Pre-existing FileAssociations and pre-existing custom shell verb without shell\open\command.
-	writeTestString(t, mgr.capabilitiesPath("dev.motty.app")+`\FileAssociations`, ".md", "dev.motty.app.md")
-	schemePath := mgr.schemeClassPath("jms")
-	const origDesc = `%SystemRoot%\NetcattyJMS`
+	writeTestString(t, mgr.capabilitiesPath("com.example.testapp")+`\FileAssociations`, ".md", "com.example.testapp.md")
+	schemePath := mgr.schemeClassPath("testscheme")
+	const origDesc = `%SystemRoot%\OtherClientScheme`
 	writeTestExpandString(t, schemePath, "", origDesc)
 	writeTestString(t, schemePath+`\shell\print\command`, "", `"C:\Printer\print.exe" "%1"`)
 
-	if err := mgr.claim("jms"); err != nil {
+	if err := mgr.claim("testscheme"); err != nil {
 		t.Fatalf("claim failed: %v", err)
 	}
 	if notified != 1 {
@@ -199,20 +199,20 @@ func TestSchemeManagerBlockedClaimPreservesPreExistingShellVerbsAndValueTypes(t 
 	}
 
 	// Verify Capabilities\URLAssociations + ProgID + preserved FileAssociations.
-	if got := readRegistryRawValue(registry.CURRENT_USER, mgr.capabilitiesPath("dev.motty.app")+`\URLAssociations`, "jms"); got.asString() != "dev.motty.app.jms" {
-		t.Fatalf("URLAssociations\\jms = %q", got.asString())
+	if got := readRegistryRawValue(registry.CURRENT_USER, mgr.capabilitiesPath("com.example.testapp")+`\URLAssociations`, "testscheme"); got.asString() != "com.example.testapp.testscheme" {
+		t.Fatalf("URLAssociations\\testscheme = %q", got.asString())
 	}
-	if got := readRegistryRawValue(registry.CURRENT_USER, mgr.capabilitiesPath("dev.motty.app")+`\FileAssociations`, ".md"); got.asString() != "dev.motty.app.md" {
+	if got := readRegistryRawValue(registry.CURRENT_USER, mgr.capabilitiesPath("com.example.testapp")+`\FileAssociations`, ".md"); got.asString() != "com.example.testapp.md" {
 		t.Fatalf("FileAssociations clobbered: %q", got.asString())
 	}
 }
 
 func TestSchemeManagerBlockedNoPriorHKCURemovesAddedKeysAndOpenWithIsIgnored(t *testing.T) {
-	mgr, _ := newTestSchemeManager(t, "dev.motty.app.dev", "Motty Dev")
+	mgr, _ := newTestSchemeManager(t, "com.example.testapp.dev", "Test App Dev")
 	var notified int
 	mgr.notify = func() { notified++ }
 
-	routeExe := `D:\Program Files\Netcatty\Netcatty.exe`
+	routeExe := `D:\Program Files\OtherClient\OtherClient.exe`
 	routeThisApp := false
 	mgr.lookupRoute = func(string, string) (string, bool, error) {
 		if !routeThisApp && isOpenWithExecutable(routeExe) {
@@ -222,77 +222,77 @@ func TestSchemeManagerBlockedNoPriorHKCURemovesAddedKeysAndOpenWithIsIgnored(t *
 	}
 
 	// Capture association before first blocked claim (no HKCU key existed).
-	handler, assoc, thisApp, err := mgr.defaultAssociation("jms")
+	handler, assoc, thisApp, err := mgr.defaultAssociation("testscheme")
 	if err != nil || thisApp || handler != routeExe || !strings.HasPrefix(assoc, schemeAssociationTag) {
 		t.Fatalf("initial defaultAssociation = (%q, %q, %t, %v)", handler, assoc, thisApp, err)
 	}
-	if err := mgr.claim("jms"); err != nil {
+	if err := mgr.claim("testscheme"); err != nil {
 		t.Fatalf("blocked claim failed: %v", err)
 	}
-	if registryKeyExists(registry.CURRENT_USER, mgr.schemeClassPath("jms")) {
-		t.Fatal("blocked claim left empty HKCU\\Classes\\jms behind")
+	if registryKeyExists(registry.CURRENT_USER, mgr.schemeClassPath("testscheme")) {
+		t.Fatal("blocked claim left empty HKCU\\Classes\\testscheme behind")
 	}
 
 	// Simulate Windows flipping AssocQueryStringW to OpenWith.exe after Capabilities added.
 	routeExe = `C:\WINDOWS\system32\OpenWith.exe`
-	h2, assoc2, _, err := mgr.defaultAssociation("jms")
+	h2, assoc2, _, err := mgr.defaultAssociation("testscheme")
 	if err != nil || h2 != "" || assoc2 != "" {
 		t.Fatalf("OpenWith.exe leaked into defaultAssociation: handler=%q assoc=%q err=%v", h2, assoc2, err)
 	}
 
-	// Simulate manual takeover in Windows Settings (UserChoice = dev.motty.app.dev.jms).
-	writeTestString(t, mgr.urlAssocPrefix+`\jms\UserChoice`, "ProgId", "dev.motty.app.dev.jms")
-	routeExe = `C:\Motty\motty.exe`
+	// Simulate manual takeover in Windows Settings (UserChoice = com.example.testapp.dev.testscheme).
+	writeTestString(t, mgr.urlAssocPrefix+`\testscheme\UserChoice`, "ProgId", "com.example.testapp.dev.testscheme")
+	routeExe = `C:\TestApp\testapp.exe`
 	routeThisApp = true
 
 	// Release after manual takeover must preserve ProgID and must NOT reconstruct
-	// an argumentless HKCU\Classes\jms command from an executable path.
-	if err := mgr.release("jms", assoc); err != nil {
+	// an argumentless HKCU\Classes\testscheme command from an executable path.
+	if err := mgr.release("testscheme", assoc); err != nil {
 		t.Fatalf("release failed: %v", err)
 	}
-	if !registryKeyExists(registry.CURRENT_USER, mgr.progIDClassPath("dev.motty.app.dev", "jms")) {
+	if !registryKeyExists(registry.CURRENT_USER, mgr.progIDClassPath("com.example.testapp.dev", "testscheme")) {
 		t.Fatal("release deleted ProgID while UserChoice still referenced it")
 	}
-	if registryKeyExists(registry.CURRENT_USER, mgr.schemeClassPath("jms")) {
-		t.Fatal("release fabricated HKCU\\Classes\\jms command even though prior state had none")
+	if registryKeyExists(registry.CURRENT_USER, mgr.schemeClassPath("testscheme")) {
+		t.Fatal("release fabricated HKCU\\Classes\\testscheme command even though prior state had none")
 	}
 
-	// Now simulate user switching back in System Settings (UserChoice -> Netcatty.JMS),
+	// Now simulate user switching back in System Settings (UserChoice -> OtherClient.TestScheme),
 	// then cleaning up our capability and empty dev app keys.
-	writeTestString(t, mgr.urlAssocPrefix+`\jms\UserChoice`, "ProgId", "Netcatty.JMS")
-	routeExe = `D:\Program Files\Netcatty\Netcatty.exe`
+	writeTestString(t, mgr.urlAssocPrefix+`\testscheme\UserChoice`, "ProgId", "OtherClient.TestScheme")
+	routeExe = `D:\Program Files\OtherClient\OtherClient.exe`
 	routeThisApp = false
-	if err := mgr.release("jms", assoc); err != nil {
+	if err := mgr.release("testscheme", assoc); err != nil {
 		t.Fatalf("second release failed: %v", err)
 	}
-	if registryKeyExists(registry.CURRENT_USER, mgr.progIDClassPath("dev.motty.app.dev", "jms")) {
+	if registryKeyExists(registry.CURRENT_USER, mgr.progIDClassPath("com.example.testapp.dev", "testscheme")) {
 		t.Fatal("unused dev ProgID not cleaned up")
 	}
-	if registryKeyExists(registry.CURRENT_USER, mgr.softwarePrefix+`\dev.motty.app.dev`) {
+	if registryKeyExists(registry.CURRENT_USER, mgr.softwarePrefix+`\com.example.testapp.dev`) {
 		t.Fatal("empty dev Capabilities key left behind")
 	}
 }
 
 func TestSchemeManagerOpenSettingsRegistersCapabilityAndOpensDefaultAppsURL(t *testing.T) {
-	mgr, _ := newTestSchemeManager(t, "dev.motty.app", "Motty")
+	mgr, _ := newTestSchemeManager(t, "com.example.testapp", "Test App")
 	var opened string
 	mgr.openURL = func(target string) error {
 		opened = target
 		return nil
 	}
-	if err := mgr.openSettings("jms"); err != nil {
+	if err := mgr.openSettings("testscheme"); err != nil {
 		t.Fatalf("openSettings failed: %v", err)
 	}
-	if opened != "ms-settings:defaultapps?registeredAppUser=dev.motty.app" {
+	if opened != "ms-settings:defaultapps?registeredAppUser=com.example.testapp" {
 		t.Fatalf("opened = %q", opened)
 	}
-	if got := readRegistryRawValue(registry.CURRENT_USER, mgr.capabilitiesPath("dev.motty.app")+`\URLAssociations`, "jms"); got.asString() != "dev.motty.app.jms" {
-		t.Fatalf("openSettings did not ensure URLAssociations\\jms: %+v", got)
+	if got := readRegistryRawValue(registry.CURRENT_USER, mgr.capabilitiesPath("com.example.testapp")+`\URLAssociations`, "testscheme"); got.asString() != "com.example.testapp.testscheme" {
+		t.Fatalf("openSettings did not ensure URLAssociations\\testscheme: %+v", got)
 	}
 }
 
 func TestReadWriteRawRegistryEmptyStringPreservesType(t *testing.T) {
-	_, root := newTestSchemeManager(t, "dev.motty.app", "Motty")
+	_, root := newTestSchemeManager(t, "com.example.testapp", "Test App")
 	path := root + `\Classes\rawtest`
 	writeTestExpandString(t, path, "", `%TEMP%\test.exe "%1"`)
 	writeTestString(t, path, "URL Protocol", "")
@@ -326,97 +326,97 @@ func TestReadWriteRawRegistryEmptyStringPreservesType(t *testing.T) {
 
 func TestSchemeManagerPreservesPreExistingProgIDAndCapabilityOnRelease(t *testing.T) {
 	t.Run("full pre-existing ProgID and capability with snapshot", func(t *testing.T) {
-		mgr, _ := newTestSchemeManager(t, "dev.motty.app", "Motty")
+		mgr, _ := newTestSchemeManager(t, "com.example.testapp", "Test App")
 		mgr.lookupRoute = func(string, string) (string, bool, error) {
-			return `D:\Program Files\Netcatty\Netcatty.exe`, false, nil
+			return `D:\Program Files\OtherClient\OtherClient.exe`, false, nil
 		}
 		mgr.openURL = func(string) error { return nil }
 
-		progPath := mgr.progIDClassPath("dev.motty.app", "jms")
-		writeTestExpandString(t, progPath, "", `%APPNAME% Custom JMS`)
+		progPath := mgr.progIDClassPath("com.example.testapp", "testscheme")
+		writeTestExpandString(t, progPath, "", `%APPNAME% Custom Scheme`)
 		writeTestString(t, progPath, "URL Protocol", "")
-		writeTestString(t, progPath, "FriendlyTypeName", "Installer Motty JMS")
-		writeTestExpandString(t, progPath+`\DefaultIcon`, "", `%ProgramFiles%\Custom\motty.ico,2`)
-		writeTestExpandString(t, progPath+`\shell\open\command`, "", `"%ProgramFiles%\Motty\motty.exe" --from-installer "%1"`)
-		writeTestString(t, progPath+`\shell\print\command`, "", `"C:\Motty\motty.exe" --print "%1"`)
+		writeTestString(t, progPath, "FriendlyTypeName", "Installer Test App Scheme")
+		writeTestExpandString(t, progPath+`\DefaultIcon`, "", `%ProgramFiles%\Custom\testapp.ico,2`)
+		writeTestExpandString(t, progPath+`\shell\open\command`, "", `"%ProgramFiles%\TestApp\testapp.exe" --from-installer "%1"`)
+		writeTestString(t, progPath+`\shell\print\command`, "", `"C:\TestApp\testapp.exe" --print "%1"`)
 
-		capPath := mgr.capabilitiesPath("dev.motty.app")
-		writeTestString(t, capPath, "ApplicationName", "Custom Motty")
-		writeTestString(t, capPath+`\FileAssociations`, ".md", "dev.motty.app.md")
-		writeTestString(t, capPath+`\URLAssociations`, "jms", "Custom.JMS.ProgID")
-		writeTestString(t, mgr.registeredApplicationsPath(), "dev.motty.app", `Software\Custom\Capabilities`)
+		capPath := mgr.capabilitiesPath("com.example.testapp")
+		writeTestString(t, capPath, "ApplicationName", "Custom Test App")
+		writeTestString(t, capPath+`\FileAssociations`, ".md", "com.example.testapp.md")
+		writeTestString(t, capPath+`\URLAssociations`, "testscheme", "Custom.Scheme.ProgID")
+		writeTestString(t, mgr.registeredApplicationsPath(), "com.example.testapp", `Software\Custom\Capabilities`)
 
-		_, assoc, thisApp, err := mgr.defaultAssociation("jms")
+		_, assoc, thisApp, err := mgr.defaultAssociation("testscheme")
 		if err != nil || thisApp || assoc == "" {
 			t.Fatalf("defaultAssociation = (%q, %v, %v)", assoc, thisApp, err)
 		}
-		if err := mgr.claim("jms"); err != nil {
+		if err := mgr.claim("testscheme"); err != nil {
 			t.Fatalf("claim failed: %v", err)
 		}
-		if err := mgr.openSettings("jms"); err != nil {
+		if err := mgr.openSettings("testscheme"); err != nil {
 			t.Fatalf("openSettings failed: %v", err)
 		}
-		if err := mgr.release("jms", assoc); err != nil {
+		if err := mgr.release("testscheme", assoc); err != nil {
 			t.Fatalf("release failed: %v", err)
 		}
 
-		if got := readRegistryRawValue(registry.CURRENT_USER, progPath, ""); got.Type != registry.EXPAND_SZ || got.asString() != `%APPNAME% Custom JMS` {
+		if got := readRegistryRawValue(registry.CURRENT_USER, progPath, ""); got.Type != registry.EXPAND_SZ || got.asString() != `%APPNAME% Custom Scheme` {
 			t.Fatalf("ProgID default corrupted: %+v", got)
 		}
-		if got := readRegistryRawValue(registry.CURRENT_USER, progPath, "FriendlyTypeName"); got.asString() != "Installer Motty JMS" {
+		if got := readRegistryRawValue(registry.CURRENT_USER, progPath, "FriendlyTypeName"); got.asString() != "Installer Test App Scheme" {
 			t.Fatalf("FriendlyTypeName lost: %+v", got)
 		}
-		if got := readRegistryRawValue(registry.CURRENT_USER, progPath+`\DefaultIcon`, ""); got.Type != registry.EXPAND_SZ || got.asString() != `%ProgramFiles%\Custom\motty.ico,2` {
+		if got := readRegistryRawValue(registry.CURRENT_USER, progPath+`\DefaultIcon`, ""); got.Type != registry.EXPAND_SZ || got.asString() != `%ProgramFiles%\Custom\testapp.ico,2` {
 			t.Fatalf("DefaultIcon corrupted: %+v", got)
 		}
-		if got := readRegistryRawValue(registry.CURRENT_USER, progPath+`\shell\open\command`, ""); got.Type != registry.EXPAND_SZ || got.asString() != `"%ProgramFiles%\Motty\motty.exe" --from-installer "%1"` {
+		if got := readRegistryRawValue(registry.CURRENT_USER, progPath+`\shell\open\command`, ""); got.Type != registry.EXPAND_SZ || got.asString() != `"%ProgramFiles%\TestApp\testapp.exe" --from-installer "%1"` {
 			t.Fatalf("ProgID open command corrupted: %+v", got)
 		}
-		if got := readRegistryRawValue(registry.CURRENT_USER, progPath+`\shell\print\command`, ""); got.asString() != `"C:\Motty\motty.exe" --print "%1"` {
+		if got := readRegistryRawValue(registry.CURRENT_USER, progPath+`\shell\print\command`, ""); got.asString() != `"C:\TestApp\testapp.exe" --print "%1"` {
 			t.Fatalf("ProgID sibling print verb lost: %+v", got)
 		}
-		if got := readRegistryRawValue(registry.CURRENT_USER, capPath, "ApplicationName"); got.asString() != "Custom Motty" {
+		if got := readRegistryRawValue(registry.CURRENT_USER, capPath, "ApplicationName"); got.asString() != "Custom Test App" {
 			t.Fatalf("ApplicationName lost: %+v", got)
 		}
-		if got := readRegistryRawValue(registry.CURRENT_USER, capPath+`\FileAssociations`, ".md"); got.asString() != "dev.motty.app.md" {
+		if got := readRegistryRawValue(registry.CURRENT_USER, capPath+`\FileAssociations`, ".md"); got.asString() != "com.example.testapp.md" {
 			t.Fatalf("FileAssociations lost: %+v", got)
 		}
-		if got := readRegistryRawValue(registry.CURRENT_USER, capPath+`\URLAssociations`, "jms"); got.asString() != "Custom.JMS.ProgID" {
-			t.Fatalf("URLAssociations\\jms corrupted: %+v", got)
+		if got := readRegistryRawValue(registry.CURRENT_USER, capPath+`\URLAssociations`, "testscheme"); got.asString() != "Custom.Scheme.ProgID" {
+			t.Fatalf("URLAssociations\\testscheme corrupted: %+v", got)
 		}
-		if got := readRegistryRawValue(registry.CURRENT_USER, mgr.registeredApplicationsPath(), "dev.motty.app"); got.asString() != `Software\Custom\Capabilities` {
+		if got := readRegistryRawValue(registry.CURRENT_USER, mgr.registeredApplicationsPath(), "com.example.testapp"); got.asString() != `Software\Custom\Capabilities` {
 			t.Fatalf("RegisteredApplications entry corrupted: %+v", got)
 		}
 	})
 
 	t.Run("partial pre-existing ProgID removes only added keys and values", func(t *testing.T) {
-		mgr, _ := newTestSchemeManager(t, "dev.motty.app", "Motty")
+		mgr, _ := newTestSchemeManager(t, "com.example.testapp", "Test App")
 		mgr.lookupRoute = func(string, string) (string, bool, error) {
-			return `D:\Program Files\Netcatty\Netcatty.exe`, false, nil
+			return `D:\Program Files\OtherClient\OtherClient.exe`, false, nil
 		}
 
-		progPath := mgr.progIDClassPath("dev.motty.app", "jms")
+		progPath := mgr.progIDClassPath("com.example.testapp", "testscheme")
 		writeTestString(t, progPath, "FriendlyTypeName", "Custom Partial")
-		writeTestString(t, progPath+`\shell\print\command`, "", `"C:\Motty\motty.exe" --print "%1"`)
+		writeTestString(t, progPath+`\shell\print\command`, "", `"C:\TestApp\testapp.exe" --print "%1"`)
 
-		_, assoc, _, err := mgr.defaultAssociation("jms")
+		_, assoc, _, err := mgr.defaultAssociation("testscheme")
 		if err != nil {
 			t.Fatalf("defaultAssociation failed: %v", err)
 		}
-		if err := mgr.claim("jms"); err != nil {
+		if err := mgr.claim("testscheme"); err != nil {
 			t.Fatalf("claim failed: %v", err)
 		}
 		if !registryKeyExists(registry.CURRENT_USER, progPath+`\shell\open\command`) {
 			t.Fatal("claim did not add missing shell\\open\\command under ProgID")
 		}
-		if err := mgr.release("jms", assoc); err != nil {
+		if err := mgr.release("testscheme", assoc); err != nil {
 			t.Fatalf("release failed: %v", err)
 		}
 
 		if got := readRegistryRawValue(registry.CURRENT_USER, progPath, "FriendlyTypeName"); got.asString() != "Custom Partial" {
 			t.Fatalf("FriendlyTypeName lost after release: %+v", got)
 		}
-		if got := readRegistryRawValue(registry.CURRENT_USER, progPath+`\shell\print\command`, ""); got.asString() != `"C:\Motty\motty.exe" --print "%1"` {
+		if got := readRegistryRawValue(registry.CURRENT_USER, progPath+`\shell\print\command`, ""); got.asString() != `"C:\TestApp\testapp.exe" --print "%1"` {
 			t.Fatalf("sibling shell\\print verb lost after release: %+v", got)
 		}
 		if registryKeyExists(registry.CURRENT_USER, progPath+`\DefaultIcon`) {
@@ -428,35 +428,35 @@ func TestSchemeManagerPreservesPreExistingProgIDAndCapabilityOnRelease(t *testin
 		if got := readRegistryRawValue(registry.CURRENT_USER, progPath, ""); got.Present {
 			t.Fatalf("added ProgID default value remained after release: %+v", got)
 		}
-		if registryKeyExists(registry.CURRENT_USER, mgr.capabilitiesPath("dev.motty.app")) {
+		if registryKeyExists(registry.CURRENT_USER, mgr.capabilitiesPath("com.example.testapp")) {
 			t.Fatal("added Capabilities key remained after release")
 		}
-		if got := readRegistryRawValue(registry.CURRENT_USER, mgr.registeredApplicationsPath(), "dev.motty.app"); got.Present {
+		if got := readRegistryRawValue(registry.CURRENT_USER, mgr.registeredApplicationsPath(), "com.example.testapp"); got.Present {
 			t.Fatalf("added RegisteredApplications entry remained after release: %+v", got)
 		}
 	})
 
 	t.Run("release with empty previous preserves pre-existing custom ProgID", func(t *testing.T) {
-		mgr, _ := newTestSchemeManager(t, "dev.motty.app", "Motty")
+		mgr, _ := newTestSchemeManager(t, "com.example.testapp", "Test App")
 		mgr.lookupRoute = func(string, string) (string, bool, error) {
-			return `D:\Program Files\Netcatty\Netcatty.exe`, false, nil
+			return `D:\Program Files\OtherClient\OtherClient.exe`, false, nil
 		}
 
-		progPath := mgr.progIDClassPath("dev.motty.app", "jms")
-		writeTestString(t, progPath, "", "URL:CustomMotty")
+		progPath := mgr.progIDClassPath("com.example.testapp", "testscheme")
+		writeTestString(t, progPath, "", "URL:CustomTestApp")
 		writeTestString(t, progPath, "FriendlyTypeName", "User Customized")
 		writeTestString(t, progPath+`\DefaultIcon`, "", `"C:\Custom\icon.ico",1`)
-		writeTestString(t, progPath+`\shell\open\command`, "", `"C:\Motty\motty.exe" --custom "%1"`)
-		writeTestString(t, progPath+`\shell\print\command`, "", `"C:\Motty\motty.exe" --print "%1"`)
-		capPath := mgr.capabilitiesPath("dev.motty.app")
-		writeTestString(t, capPath, "ApplicationName", "Custom Motty")
-		writeTestString(t, capPath+`\URLAssociations`, "jms", "Custom.JMS.ProgID")
-		writeTestString(t, mgr.registeredApplicationsPath(), "dev.motty.app", `Software\Custom\Capabilities`)
+		writeTestString(t, progPath+`\shell\open\command`, "", `"C:\TestApp\testapp.exe" --custom "%1"`)
+		writeTestString(t, progPath+`\shell\print\command`, "", `"C:\TestApp\testapp.exe" --print "%1"`)
+		capPath := mgr.capabilitiesPath("com.example.testapp")
+		writeTestString(t, capPath, "ApplicationName", "Custom Test App")
+		writeTestString(t, capPath+`\URLAssociations`, "testscheme", "Custom.Scheme.ProgID")
+		writeTestString(t, mgr.registeredApplicationsPath(), "com.example.testapp", `Software\Custom\Capabilities`)
 
-		if err := mgr.claim("jms"); err != nil {
+		if err := mgr.claim("testscheme"); err != nil {
 			t.Fatalf("claim failed: %v", err)
 		}
-		if err := mgr.release("jms", ""); err != nil {
+		if err := mgr.release("testscheme", ""); err != nil {
 			t.Fatalf("release failed: %v", err)
 		}
 
@@ -466,16 +466,16 @@ func TestSchemeManagerPreservesPreExistingProgIDAndCapabilityOnRelease(t *testin
 		if got := readRegistryRawValue(registry.CURRENT_USER, progPath+`\DefaultIcon`, ""); got.asString() != `"C:\Custom\icon.ico",1` {
 			t.Fatalf("DefaultIcon lost: %+v", got)
 		}
-		if got := readRegistryRawValue(registry.CURRENT_USER, progPath+`\shell\open\command`, ""); got.asString() != `"C:\Motty\motty.exe" --custom "%1"` {
+		if got := readRegistryRawValue(registry.CURRENT_USER, progPath+`\shell\open\command`, ""); got.asString() != `"C:\TestApp\testapp.exe" --custom "%1"` {
 			t.Fatalf("custom open command lost: %+v", got)
 		}
-		if got := readRegistryRawValue(registry.CURRENT_USER, progPath+`\shell\print\command`, ""); got.asString() != `"C:\Motty\motty.exe" --print "%1"` {
+		if got := readRegistryRawValue(registry.CURRENT_USER, progPath+`\shell\print\command`, ""); got.asString() != `"C:\TestApp\testapp.exe" --print "%1"` {
 			t.Fatalf("sibling print verb lost: %+v", got)
 		}
-		if got := readRegistryRawValue(registry.CURRENT_USER, capPath+`\URLAssociations`, "jms"); got.asString() != "Custom.JMS.ProgID" {
-			t.Fatalf("URLAssociations\\jms lost: %+v", got)
+		if got := readRegistryRawValue(registry.CURRENT_USER, capPath+`\URLAssociations`, "testscheme"); got.asString() != "Custom.Scheme.ProgID" {
+			t.Fatalf("URLAssociations\\testscheme lost: %+v", got)
 		}
-		if got := readRegistryRawValue(registry.CURRENT_USER, mgr.registeredApplicationsPath(), "dev.motty.app"); got.asString() != `Software\Custom\Capabilities` {
+		if got := readRegistryRawValue(registry.CURRENT_USER, mgr.registeredApplicationsPath(), "com.example.testapp"); got.asString() != `Software\Custom\Capabilities` {
 			t.Fatalf("RegisteredApplications entry lost: %+v", got)
 		}
 	})
