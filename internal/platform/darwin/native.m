@@ -6125,6 +6125,13 @@ int viva_application_begin(void) {
         viva_reset_profile_counters();
         viva_application_status = 0;
         viva_application_windows = [[NSMutableArray alloc] init];
+        /* A terminal's printable keys go through the native text system for
+         * input methods and dead keys. Left at the system default, holding one
+         * of those keys opens the Press and Hold accent menu instead of
+         * repeating it, as Terminal.app also avoids for itself. Registered as
+         * a default, not written, so a user who wants the menu can still turn
+         * it on in the application's preferences. */
+        [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"ApplePressAndHoldEnabled": @NO}];
         NSApplication *application = [NSApplication sharedApplication];
         /* No Dock tile yet: the first window makes the program regular, after
          * the startup callback had the chance to choose the application icon. */
