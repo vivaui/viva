@@ -44,7 +44,7 @@ func TestDriverRoutesClaimsAndReleasesAScheme(t *testing.T) {
 	}
 	defer driver.Close()
 
-	route, err := DefaultSchemeRoute("jms")
+	route, err := DefaultSchemeRoute("testscheme")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,47 +52,47 @@ func TestDriverRoutesClaimsAndReleasesAScheme(t *testing.T) {
 		t.Fatalf("unset route = %+v", route)
 	}
 
-	driver.SetSchemeRoute("jms", SchemeRoute{Handler: "com.jumpserver.client"})
-	if route, _ = DefaultSchemeRoute("jms"); route.ThisApp || route.Handler != "com.jumpserver.client" {
+	driver.SetSchemeRoute("testscheme", SchemeRoute{Handler: "com.example.otherclient"})
+	if route, _ = DefaultSchemeRoute("testscheme"); route.ThisApp || route.Handler != "com.example.otherclient" {
 		t.Fatalf("route to another app = %+v", route)
 	}
 
-	if err := ClaimSchemeHandler("jms"); err != nil {
+	if err := ClaimSchemeHandler("testscheme"); err != nil {
 		t.Fatal(err)
 	}
-	if route, _ = DefaultSchemeRoute("jms"); !route.ThisApp {
+	if route, _ = DefaultSchemeRoute("testscheme"); !route.ThisApp {
 		t.Fatalf("after claim route = %+v", route)
 	}
 
-	if err := ReleaseSchemeHandler("jms", "com.jumpserver.client"); err != nil {
+	if err := ReleaseSchemeHandler("testscheme", "com.example.otherclient"); err != nil {
 		t.Fatal(err)
 	}
-	if route, _ = DefaultSchemeRoute("jms"); route.ThisApp || route.Handler != "com.jumpserver.client" {
+	if route, _ = DefaultSchemeRoute("testscheme"); route.ThisApp || route.Handler != "com.example.otherclient" {
 		t.Fatalf("after releasing back = %+v", route)
 	}
 
-	if err := ReleaseSchemeHandler("jms", ""); err != nil {
+	if err := ReleaseSchemeHandler("testscheme", ""); err != nil {
 		t.Fatal(err)
 	}
-	if route, _ = DefaultSchemeRoute("jms"); route.ThisApp || route.Handler != "" {
+	if route, _ = DefaultSchemeRoute("testscheme"); route.ThisApp || route.Handler != "" {
 		t.Fatalf("after clearing = %+v", route)
 	}
 
-	driver.SetSchemeRoute("jms", SchemeRoute{Handler: `D:\Netcatty\Netcatty.exe`, Association: "opaque-assoc"})
-	if err := ClaimSchemeHandler("jms"); err != nil {
+	driver.SetSchemeRoute("testscheme", SchemeRoute{Handler: `D:\OtherClient\OtherClient.exe`, Association: "opaque-assoc"})
+	if err := ClaimSchemeHandler("testscheme"); err != nil {
 		t.Fatal(err)
 	}
-	if err := ReleaseSchemeHandler("jms", "opaque-assoc"); err != nil {
+	if err := ReleaseSchemeHandler("testscheme", "opaque-assoc"); err != nil {
 		t.Fatal(err)
 	}
-	if route, _ = DefaultSchemeRoute("jms"); route.ThisApp || route.Handler != `D:\Netcatty\Netcatty.exe` || route.Association != "opaque-assoc" {
+	if route, _ = DefaultSchemeRoute("testscheme"); route.ThisApp || route.Handler != `D:\OtherClient\OtherClient.exe` || route.Association != "opaque-assoc" {
 		t.Fatalf("after releasing association = %+v", route)
 	}
 
-	if err := OpenSchemeSettings("jms"); err != nil {
+	if err := OpenSchemeSettings("testscheme"); err != nil {
 		t.Fatal(err)
 	}
-	if opened, ok := driver.LastOpenedSchemeSettings(); !ok || opened != "jms" {
-		t.Fatalf("LastOpenedSchemeSettings = %q, %t; want jms, true", opened, ok)
+	if opened, ok := driver.LastOpenedSchemeSettings(); !ok || opened != "testscheme" {
+		t.Fatalf("LastOpenedSchemeSettings = %q, %t; want testscheme, true", opened, ok)
 	}
 }

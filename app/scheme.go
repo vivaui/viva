@@ -157,6 +157,10 @@ func ClaimSchemeHandler(scheme string) error {
 // application that opens it, and Linux returns ErrUnsupported; the caller can
 // then send the user to the system's own settings. macOS fails when nothing else
 // opens the scheme, since it cannot clear a handler this application declares.
+// On Windows, previous is validated before anything is written: a saved
+// association that is malformed, from another version, or names an unsafe
+// command, and a plain handler that is not an absolute path, return an error
+// and leave the registry unchanged.
 // The scheme follows OpenSchemeURL's rules.
 func ReleaseSchemeHandler(scheme, previous string) error {
 	if err := checkScheme(scheme); err != nil {
