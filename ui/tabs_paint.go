@@ -60,6 +60,9 @@ func paintTabs(f *Frame, n *Node) {
 	if t.GetLine() {
 		tabs = tabs.Line()
 	}
+	if t.GetFit() {
+		tabs = tabs.Fit()
+	}
 	if t.GetVertical() {
 		tabs = tabs.Vertical()
 	}

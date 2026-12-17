@@ -1266,6 +1266,9 @@ func (x *TabsDecl) GetIconOnly() bool { return x.iconOnly }
 // GetLine reads the line of TabsDecl for the styled painting layer.
 func (x *TabsDecl) GetLine() bool { return x.line }
 
+// GetFit reads the fit of TabsDecl for the styled painting layer.
+func (x *TabsDecl) GetFit() bool { return x.fit }
+
 // GetScope reads the scope of TabsDecl for the styled painting layer.
 func (x *TabsDecl) GetScope() gfx.Scope { return x.scope }
 

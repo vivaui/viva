@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/vivaui/viva/app"
@@ -72,6 +73,44 @@ func TestTabsPagePropertiesReachTheStrip(t *testing.T) {
 	}
 }
 
+// Fit makes each tab of a page Tabs strip as wide as its own label needs,
+// instead of splitting the strip's width evenly among them.
+func TestTabsFitSizesEachTabToItsLabel(t *testing.T) {
+	current := 0
+	d := openPage(t, func() {
+		ui.Column().Pad(20).Children(func() {
+			ui.Tabs(&current, tabsChoices, tabsLabel).Line().Fit()
+		})
+	})
+	var tabs []gfx.Hit
+	for _, hit := range d.driver.Snapshot().Hits {
+		if hit.Role == gfx.RoleTab {
+			tabs = append(tabs, hit)
+		}
+	}
+	if len(tabs) != 3 {
+		t.Fatalf("%d tab hits, want 3", len(tabs))
+	}
+	slices.SortFunc(tabs, func(a, b gfx.Hit) int {
+		switch {
+		case a.Bounds.X < b.Bounds.X:
+			return -1
+		case a.Bounds.X > b.Bounds.X:
+			return 1
+		}
+		return 0
+	})
+	if tabs[1].Bounds.Width >= tabs[0].Bounds.Width || tabs[2].Bounds.Width <= tabs[1].Bounds.Width {
+		t.Fatalf("fit tabs do not follow their labels: %v", []float32{tabs[0].Bounds.Width, tabs[1].Bounds.Width, tabs[2].Bounds.Width})
+	}
+	// The strip hugs its tabs at the column's leading edge rather than filling
+	// the column's width.
+	right := tabs[2].Bounds.X + tabs[2].Bounds.Width
+	if right >= 480-20 {
+		t.Fatalf("fit strip ends at %v, filling the column instead of hugging its labels", right)
+	}
+}
+
 // A page's Styles.Tabs dresses the strip: its fill and radius.
 func TestPageStylesDressTabs(t *testing.T) {
 	current := 0
@@ -138,4 +177,21 @@ func denseTabs() {
 			})
 		}
 	})
+}
+
+func denseTabsFit() {
+	ui.Column().Fill().Pad(12).Gap(8).Children(func() {
+		for row := 0; row < 12; row++ {
+			ui.Tabs(&tabsState, tabsChoices, tabsLabel).Line().Fit()
+		}
+	})
+}
+
+// BenchmarkPageTabsFit is the page-level cost of fitted line tab strips.
+func BenchmarkPageTabsFit(b *testing.B) {
+	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
+	b.ReportAllocs()
+	for b.Loop() {
+		drawPage(page, canvas, denseTabsFit)
+	}
 }

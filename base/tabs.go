@@ -13,6 +13,7 @@ type TabsDecl struct {
 	line     bool
 	vertical bool
 	iconOnly bool
+	fit      bool
 }
 
 // tabHeight is the height of one trigger of a components.Tabs; the line variant
@@ -26,8 +27,9 @@ const (
 // one per label in order, and selected is the index of the active one (negative for
 // none). What the tab shows is the application's: declare the content after the
 // strip, in the column or stack the strip is in, for the active index. The strip
-// shares its width among its tabs; Line() draws the transparent variant with an
-// underline under the active tab, Vertical() stacks the tabs; Disabled makes them inert.
+// shares its width among its tabs unless Fit() sizes each tab to its label; Line()
+// draws the transparent variant with an underline under the active tab, Vertical()
+// stacks the tabs; Disabled makes them inert.
 //
 //	if i, ok := f.Tabs(tabs, []string{"General", "Keys", "Advanced"}, m.tab).Line().TabClicked(); ok { m.tab = i }
 //	switch m.tab { case 0: ... }
@@ -77,6 +79,17 @@ func (b Box) Line() Box {
 	return b
 }
 
+// Fit makes a Tabs strip only as wide as its labels need: every tab is as wide
+// as its own label plus the theme's trigger padding, so tabs may differ in width
+// and sit next to the strip's leading edge, like components.Tabs.Fit. On a
+// vertical strip it has no effect.
+func (b Box) Fit() Box {
+	if n := b.N(); n.Kind == kindTabs {
+		WidgetsOf(b.f).tabs[n.Aux].fit = true
+	}
+	return b
+}
+
 // Vertical stacks the tabs of a Tabs strip in a column, and makes a Slider a tall one
 // (minimum at the bottom) instead of a wide one.
 func (b Box) Vertical() Box {
@@ -122,7 +135,7 @@ func (f *Frame) measureTabs(n *Node) {
 	if n.PadSet&padLeft == 0 {
 		left = listPadding
 	}
-	var widest float32
+	var widest, content float32
 	for index, label := range t.labels {
 		width := f.Surface.TextWidthWeight(label, fontSize, weight)
 		if t.icon != nil {
@@ -136,6 +149,7 @@ func (f *Frame) measureTabs(n *Node) {
 			}
 		}
 		widest = max(widest, width)
+		content += width
 	}
 	count := float32(len(t.labels))
 	gap := float32(0)
@@ -146,14 +160,18 @@ func (f *Frame) measureTabs(n *Node) {
 	}
 	between := gap * max(count-1, 0)
 	triggerWidth := widest + 2*triggerPad
+	stripWidth := triggerWidth * count
+	if t.fit && !t.vertical {
+		stripWidth = content + count*2*triggerPad
+	}
 	switch {
 	case t.vertical && t.line:
 		n.Pref = [2]float32{triggerWidth + left + right + TabIndicator + 1, triggerHeight*count + between + top + bottom}
 	case t.vertical:
 		n.Pref = [2]float32{triggerWidth + left + right, triggerHeight*count + between + top + bottom}
 	case t.line:
-		n.Pref = [2]float32{triggerWidth*count + between + left + right, top + triggerHeight + bottom + TabIndicator}
+		n.Pref = [2]float32{stripWidth + between + left + right, top + triggerHeight + bottom + TabIndicator}
 	default:
-		n.Pref = [2]float32{triggerWidth*count + between + left + right, top + triggerHeight + bottom}
+		n.Pref = [2]float32{stripWidth + between + left + right, top + triggerHeight + bottom}
 	}
 }
