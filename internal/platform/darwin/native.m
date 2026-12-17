@@ -47,6 +47,12 @@ void viva_application_close_all(void);
 __attribute__((weak)) void vivaApplicationPausePosts(void) {}
 __attribute__((weak)) int vivaApplicationStopPosts(void) { return 1; }
 
+/* status_item_darwin.m keeps the icon the startup callback chose and can apply
+ * it again once the Dock tile exists; a test harness that compiles only this
+ * file has no icon to apply. */
+void viva_application_reapply_icon(void);
+__attribute__((weak)) void viva_application_reapply_icon(void) {}
+
 /* The status item module (status_item_darwin.m) installs these when it creates
  * its first item, so the event loop can take an item away and clear them at the
  * end without depending on that module: an application with no status item
@@ -6156,6 +6162,10 @@ static void viva_application_become_regular(void) {
     NSApplication *application = [NSApplication sharedApplication];
     if (application.activationPolicy != NSApplicationActivationPolicyRegular) {
         application.activationPolicy = NSApplicationActivationPolicyRegular;
+        /* The Dock tile is created by the policy change, not by the icon set
+         * while the application was accessory: make the chosen icon the tile's
+         * own as soon as the program is regular. */
+        viva_application_reapply_icon();
     }
 }
 
@@ -6243,6 +6253,13 @@ void *viva_application_open_window(viva_window_config config) {
             return NULL;
         }
         [viva_application_windows addObject:delegate];
+        /* The first window activates the program and brings the Dock tile up;
+         * apply the startup icon once more now that the tile is shown, so a
+         * system that built the tile from the bundle icon still ends on the
+         * chosen one. */
+        if (viva_application_windows.count == 1) {
+            viva_application_reapply_icon();
+        }
         void *token = delegate;
         [delegate release];
         [rectangleBuffer release];

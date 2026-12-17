@@ -318,6 +318,13 @@ static NSMutableArray<VivaStatusItem *> *viva_status_items;
 static void viva_status_item_remove_now(void *item);
 static void viva_status_items_remove_all(void);
 
+/* The icon chosen through viva_application_update_icon. The Dock creates its
+ * tile when the application becomes regular, after the startup callback may
+ * have set the icon while it was accessory; that transition can leave the
+ * tile showing the bundle's packaged icon, so the chosen image is kept and
+ * applied again once the tile exists. */
+static NSImage *viva_application_icon_image;
+
 double viva_dock_icon_points(viva_status_icon icon) {
     return (double)icon.size / 2.0;
 }
@@ -332,6 +339,9 @@ int viva_application_update_icon(viva_status_icon icon) {
             if (image == nil) {
                 return;
             }
+            [image retain];
+            [viva_application_icon_image release];
+            viva_application_icon_image = image;
             [NSApp setApplicationIconImage:image];
             result = 1;
         }
@@ -342,6 +352,13 @@ int viva_application_update_icon(viva_status_icon icon) {
         dispatch_sync(dispatch_get_main_queue(), work);
     }
     return result;
+}
+
+void viva_application_reapply_icon(void) {
+    if (![NSThread isMainThread] || viva_application_icon_image == nil) {
+        return;
+    }
+    [NSApp setApplicationIconImage:viva_application_icon_image];
 }
 
 int viva_application_set_icon(viva_status_icon icon) {

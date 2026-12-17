@@ -99,6 +99,20 @@ int main(void) {
             check(matches,
                   "Dock stores the new pixels, including a second change");
         }
+        // The first window turns the program regular and creates the Dock tile;
+        // reapplying must put the startup callback's last choice on it even if
+        // the system had restored its own icon in the meantime.
+        [NSApp setApplicationIconImage:originalIcon];
+        viva_application_reapply_icon();
+        NSImage *reapplied = [NSApp applicationIconImage];
+        NSSize reappliedPoints = NSMakeSize(viva_dock_icon_points(icon), viva_dock_icon_points(icon));
+        check(NSEqualSizes(reapplied.size, reappliedPoints), "reapply restores the chosen Dock icon");
+        NSBitmapImageRep *reappliedRep = [NSBitmapImageRep imageRepWithData:[reapplied TIFFRepresentation]];
+        NSColor *reappliedPixel = [[reappliedRep colorAtX:reappliedRep.pixelsWide / 2 y:reappliedRep.pixelsHigh / 2]
+                                  colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]];
+        check(reappliedPixel != nil && reappliedPixel.blueComponent > 0.5 &&
+              reappliedPixel.blueComponent - reappliedPixel.redComponent > 0.2,
+              "reapply keeps the last chosen colors");
         [NSApp setApplicationIconImage:originalIcon];
         [originalIcon release];
 
