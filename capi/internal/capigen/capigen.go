@@ -543,12 +543,12 @@ func renderDispatch(spec abi.Spec) []byte {
 		fmt.Fprintf(&b, "\top%s = uint32(%d)\n", op.Name, op.Code)
 	}
 	b.WriteString(")\n\n")
-	b.WriteString("// dispatch is the one entry a plugin calls for everything it declares. Both\n")
+	b.WriteString("// dispatchThread is the one entry a plugin calls for everything it declares. Both\n")
 	b.WriteString("// backends end up here: purego through one process-level callback, cgo through\n")
 	b.WriteString("// one exported trampoline. Nothing unwinds a Go panic across the C boundary.\n")
-	b.WriteString("func dispatch(ctx uint64, op uint32, args, out unsafe.Pointer) (status int32) {\n")
+	b.WriteString("func dispatchThread(ctx uint64, op uint32, args, out unsafe.Pointer, callerThread int64) (status int32) {\n")
 	b.WriteString("\tdefer guard(&status, \"dispatch\")\n")
-	b.WriteString("\tcallerThread := appThreadID()\n")
+	b.WriteString("\tif callerThread == 0 {\n\t\tcallerThread = appThreadID()\n\t}\n")
 	b.WriteString("\tswitch op {\n")
 	for _, op := range spec.Ops {
 		fmt.Fprintf(&b, "\tcase op%s:\n\t\treturn %s\n", op.Name, op.Dispatch)
