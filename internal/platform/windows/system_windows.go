@@ -3,6 +3,7 @@ package windows
 import (
 	"encoding/binary"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -590,26 +591,60 @@ func configureDirectoryDialog(dialog uintptr, options OpenDirectoryOptions, mult
 }
 
 func setFileDialogDirectory(dialog uintptr, directory string) error {
-	if directory == "" {
+	item := shellItemForDirectory(directory)
+	if item == 0 {
+		// The starting folder is a hint, not a condition for picking one: a
+		// path that resolves to no folder (it was deleted or typed before it
+		// exists) leaves the dialog at its default location, the way the
+		// shell's own folder pickers behave, instead of failing the pick.
 		return nil
-	}
-	name, err := syscall.UTF16PtrFromString(directory)
-	if err != nil {
-		return err
-	}
-	itemInterface := guid{Data1: 0x43826d1e, Data2: 0xe718, Data3: 0x42ee, Data4: [8]byte{0xbc, 0x55, 0xa1, 0xe2, 0x61, 0xc3, 0x7b, 0xfe}}
-	var item uintptr
-	status, _, _ := shell.NewProc("SHCreateItemFromParsingName").Call(
-		uintptr(unsafe.Pointer(name)), 0, uintptr(unsafe.Pointer(&itemInterface)), uintptr(unsafe.Pointer(&item)),
-	)
-	if err := hresult(status); err != nil {
-		return fmt.Errorf("windows: create initial directory shell item: %w", err)
 	}
 	defer release(&item)
 	if err := hresult(comCall1(dialog, 12, item)); err != nil {
 		return fmt.Errorf("windows: set initial directory: %w", err)
 	}
 	return nil
+}
+
+// shellItemForDirectory resolves directory to a folder shell item. A path that
+// does not exist, or names a file, steps up to its nearest resolvable parent;
+// 0 means no ancestor resolves either.
+func shellItemForDirectory(directory string) uintptr {
+	if strings.TrimSpace(directory) == "" {
+		return 0
+	}
+	candidate := filepath.Clean(directory)
+	for {
+		// A file is not a folder to start in, so skip it and try its parent.
+		if info, err := os.Stat(candidate); err != nil || info.IsDir() {
+			if item, ok := createShellItem(candidate); ok {
+				return item
+			}
+		}
+		parent := filepath.Dir(candidate)
+		if parent == candidate || len(parent) >= len(candidate) {
+			return 0
+		}
+		candidate = parent
+	}
+}
+
+// createShellItem parses a file system path into a shell item through the
+// shell's own parser, which also accepts shell namespace names.
+func createShellItem(path string) (uintptr, bool) {
+	name, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, false
+	}
+	itemInterface := guid{Data1: 0x43826d1e, Data2: 0xe718, Data3: 0x42ee, Data4: [8]byte{0xbc, 0x55, 0xa1, 0xe2, 0x61, 0xc3, 0x7b, 0xfe}}
+	var item uintptr
+	status, _, _ := shell.NewProc("SHCreateItemFromParsingName").Call(
+		uintptr(unsafe.Pointer(name)), 0, uintptr(unsafe.Pointer(&itemInterface)), uintptr(unsafe.Pointer(&item)),
+	)
+	if hresult(status) != nil || item == 0 {
+		return 0, false
+	}
+	return item, true
 }
 
 func SaveFile(options SaveFileOptions) (string, bool, error) {
