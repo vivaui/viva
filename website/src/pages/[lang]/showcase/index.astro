@@ -6,6 +6,9 @@ import { showcaseText } from '../../../lib/showcase';
 import { showcasePath } from '../../../lib/routes';
 import mottyHero from '../../../assets/showcase/motty-hero.webp';
 import tinglanHero from '../../../assets/showcase/tinglan-hero.webp';
+import markstackHero from '../../../assets/showcase/markstack-hero.webp';
+import markstackHeroEn from '../../../assets/showcase/markstack-hero-en.webp';
+import vivapadHero from '../../../assets/showcase/vivapad-hero.webp';
 
 export const getStaticPaths = (() => locales.map(lang => ({ params: { lang } }))) satisfies GetStaticPaths;
 const locale = Astro.params.lang;
@@ -18,6 +21,8 @@ const alternates = Object.fromEntries(locales.map(language => [language, showcas
 const heroFor = (slug: string) => {
   if (slug === 'motty') return mottyHero;
   if (slug === 'tinglan') return tinglanHero;
+  if (slug === 'markstack') return locale === 'en' ? markstackHeroEn : markstackHero;
+  if (slug === 'vivapad') return vivapadHero;
   throw new Error(`No screenshot for showcase case: ${slug}`);
 };
 
@@ -42,8 +47,13 @@ const applications = text.cases.map(entry => ({
         const hero = heroFor(entry.slug);
         return <article class="showcase-card" id={entry.slug} aria-labelledby={`${entry.slug}-title`}>
           <figure class="showcase-card-shot">
-            <img src={hero.src} alt={entry.heroAlt} width={hero.width} height={hero.height} loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />
-            <figcaption>{entry.heroCaption}</figcaption>
+            <div class="showcase-window">
+              <img src={hero.src} alt={entry.heroAlt} width={hero.width} height={hero.height} loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />
+            </div>
+            <figcaption>
+              {entry.heroCaption}
+              <a href={hero.src} target="_blank" rel="noopener noreferrer" aria-label={`${entry.name} · ${text.fullSize}`}>{text.fullSize}<span aria-hidden="true"> ↗</span></a>
+            </figcaption>
           </figure>
           <div class="showcase-card-body">
             <h2 id={`${entry.slug}-title`}>{entry.name}<span>{entry.tagline}</span></h2>

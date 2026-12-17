@@ -10,6 +10,7 @@ const api = JSON.parse(readFileSync(new URL('../build/docs-data/api.json', impor
 const guideDirectory = new URL('./content/guides/en/', import.meta.url);
 const guideSlugs = readdirSync(guideDirectory).filter(name => name.endsWith('.md')).map(name => name.slice(0, -3));
 const lang = locale => (locale === 'zh' ? 'zh-CN' : 'en');
+const showcaseApps = ['Motty', 'Tinglan', 'MarkStack', 'VivaPad'];
 
 test('the root redirects to the Chinese home page', () => {
   // Pages answers this at the edge; the page with the meta refresh is only a
@@ -55,18 +56,30 @@ for (const locale of ['zh', 'en']) {
     assert.match(page, new RegExp(`href="/${locale}/showcase/" aria-current="page"`), 'showcase is not current on its own page');
   });
 
-  test(`${locale} showcase shows both applications as cards with their screenshots and links`, () => {
+  test(`${locale} showcase gives each application a screenshot and links`, () => {
     const html = readPage(`${locale}/showcase/`);
     assert.ok(html.includes(`<html lang="${lang(locale)}"`));
     for (const language of ['zh', 'en']) assert.ok(html.includes(`href="/${language}/showcase/"`), `${language} switch`);
     assert.equal([...html.matchAll(/<h1[ >]/g)].length, 1);
-    for (const name of ['Motty', 'Tinglan']) assert.ok(html.includes(name), `missing ${name}`);
-    for (const href of ['https://motty.page', 'https://github.com/t8y2/motty', 'https://github.com/t8y2/motty/releases', 'https://github.com/talongao/tinglan', 'https://github.com/talongao/tinglan/issues']) {
-      assert.ok(html.includes(href), `missing ${href}`);
+    const cards = [...html.matchAll(/<article class="showcase-card"[^>]*>[\s\S]*?<\/article>/g)].map(match => match[0]);
+    assert.equal(cards.length, showcaseApps.length, 'one card per case');
+    for (const name of showcaseApps) {
+      const slug = name.toLowerCase();
+      const card = cards.find(article => article.includes(`id="${slug}"`));
+      assert.ok(card?.includes(name), `missing ${name}`);
+      const hero = slug === 'markstack' && locale === 'en' ? 'markstack-hero-en' : `${slug}-hero`;
+      const images = [...card.matchAll(/<img [^>]*src="([^"]+)"/g)];
+      assert.equal(images.length, 1, `${name} screenshot`);
+      const src = images[0][1];
+      assert.ok(src.includes(`/${hero}.`), `missing ${hero}`);
+      assert.ok(card.includes(`href="${src}"`), `missing full-size link for ${name}`);
     }
-    for (const image of ['motty-hero', 'tinglan-hero']) assert.ok(html.includes(image), `missing ${image}`);
-    assert.equal([...html.matchAll(/class="showcase-card-shot"/g)].length, 2, 'one screenshot per card');
-    assert.equal([...html.matchAll(/class="showcase-card"/g)].length, 2, 'one card per case');
+    for (const href of [
+      'https://motty.page', 'https://github.com/t8y2/motty', 'https://github.com/t8y2/motty/releases',
+      'https://github.com/talongao/tinglan', 'https://github.com/talongao/tinglan/issues',
+      'https://github.com/caichangqing1120/markstack', 'https://github.com/caichangqing1120/markstack/releases',
+      'https://github.com/caichangqing1120/vivapad', 'https://github.com/caichangqing1120/vivapad/releases',
+    ]) assert.ok(html.includes(`href="${href}"`), `missing ${href}`);
   });
 }
 
@@ -328,9 +341,14 @@ test('the showcase names every application it presents', () => {
   for (const locale of ['zh', 'en']) {
     const graph = structuredData(readPage(`${locale}/showcase/`));
     const applications = graph.filter(node => node['@type'] === 'SoftwareApplication');
-    assert.deepEqual(applications.map(node => node.name), ['Motty', 'Tinglan']);
+    assert.deepEqual(applications.map(node => node.name), showcaseApps);
     assert.ok(applications[0].codeRepository.endsWith('/t8y2/motty'));
     assert.equal(applications[1].license, 'https://www.gnu.org/licenses/agpl-3.0.html');
+    for (const name of ['MarkStack', 'VivaPad']) {
+      const app = applications.find(node => node.name === name);
+      assert.equal(app.codeRepository, `https://github.com/caichangqing1120/${name.toLowerCase()}`);
+      assert.equal(app.downloadUrl, `${app.codeRepository}/releases`);
+    }
     assert.equal(new Set(graph.map(node => node['@id'])).size, graph.length, 'duplicate @id in one graph');
   }
 });

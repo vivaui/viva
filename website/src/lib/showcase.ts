@@ -33,12 +33,34 @@ export interface ShowcaseCase {
 export interface ShowcaseText {
   title: string;
   summary: string;
+  fullSize: string;
   cases: ShowcaseCase[];
 }
 
+const markstack = {
+  url: 'https://github.com/caichangqing1120/markstack',
+  applicationCategory: 'ProductivityApplication',
+  applicationSubCategory: 'Markdown editor',
+  operatingSystem: 'macOS, Windows, Linux',
+  license: 'https://www.apache.org/licenses/LICENSE-2.0',
+  codeRepository: 'https://github.com/caichangqing1120/markstack',
+  downloadUrl: 'https://github.com/caichangqing1120/markstack/releases',
+} satisfies ShowcaseSchema;
+
+const vivapad = {
+  url: 'https://github.com/caichangqing1120/vivapad',
+  applicationCategory: 'DeveloperApplication',
+  applicationSubCategory: 'Text editor',
+  operatingSystem: 'macOS, Windows, Linux',
+  license: 'https://www.apache.org/licenses/LICENSE-2.0',
+  codeRepository: 'https://github.com/caichangqing1120/vivapad',
+  downloadUrl: 'https://github.com/caichangqing1120/vivapad/releases',
+} satisfies ShowcaseSchema;
+
 const english: ShowcaseText = {
   title: 'Showcase',
-  summary: 'Two desktop applications built with Viva: Motty, an SSH workspace, and Tinglan, an unofficial Huawei Music client.',
+  summary: 'Explore desktop apps built with Viva, from SSH in Motty and music in Tinglan to Markdown writing in MarkStack and log analysis in VivaPad.',
+  fullSize: 'Full size',
   cases: [
     {
       slug: 'motty',
@@ -92,12 +114,49 @@ const english: ShowcaseText = {
         codeRepository: 'https://github.com/talongao/tinglan',
       },
     },
+    {
+      slug: 'markstack',
+      name: 'MarkStack',
+      tagline: 'A Markdown editor for long-form writing.',
+      summary: 'MarkStack adjusts spacing between Chinese and English as you write, preserving the original Markdown. Export to PDF, DOCX or HTML.',
+      facts: [
+        { label: 'Built with', value: 'Go · Viva' },
+        { label: 'Licence', value: 'Apache-2.0' },
+        { label: 'Platforms', value: 'macOS · Windows · Linux' },
+      ],
+      links: [
+        { label: 'Source on GitHub', href: markstack.codeRepository, primary: true },
+        { label: 'Download', href: markstack.downloadUrl },
+      ],
+      heroAlt: 'MarkStack showing a file list, an outline and a Markdown draft with tags, headings and a highlighted tip.',
+      heroCaption: 'An English draft in MarkStack.',
+      schema: markstack,
+    },
+    {
+      slug: 'vivapad',
+      name: 'VivaPad',
+      tagline: 'A text editor for code and large log files.',
+      summary: 'Format pasted JSON, compare two drafts side by side or merge logs from several servers into a single timeline.',
+      facts: [
+        { label: 'Built with', value: 'Go · Viva' },
+        { label: 'Licence', value: 'Apache-2.0' },
+        { label: 'Platforms', value: 'macOS · Windows · Linux' },
+      ],
+      links: [
+        { label: 'Source on GitHub', href: vivapad.codeRepository, primary: true },
+        { label: 'Download', href: vivapad.downloadUrl },
+      ],
+      heroAlt: 'VivaPad’s command palette over a Go file, with shortcuts for formatting, searching and filtering logs.',
+      heroCaption: 'VivaPad’s Chinese command palette.',
+      schema: vivapad,
+    },
   ],
 };
 
 const chinese: ShowcaseText = {
   title: '案例',
-  summary: '两个用 Viva 做的桌面应用：SSH 工作台 Motty，以及非官方的华为音乐客户端听澜。',
+  summary: '用 Viva 构建的桌面应用，涵盖 SSH 工作台 Motty、音乐播放器听澜、Markdown 编辑器墨栈（MarkStack）和文本编辑器 VivaPad。',
+  fullSize: '查看原图',
   cases: [
     {
       slug: 'motty',
@@ -150,6 +209,42 @@ const chinese: ShowcaseText = {
         license: 'https://www.gnu.org/licenses/agpl-3.0.html',
         codeRepository: 'https://github.com/talongao/tinglan',
       },
+    },
+    {
+      slug: 'markstack',
+      name: 'MarkStack',
+      tagline: '中文优先的 Markdown 长文编辑器。',
+      summary: '墨栈在画布上自动调整中英文间距，保留 Markdown 原文。写完可直接导出 PDF、DOCX 或 HTML。',
+      facts: [
+        { label: '基于', value: 'Go · Viva' },
+        { label: '许可证', value: 'Apache-2.0' },
+        { label: '平台', value: 'macOS · Windows · Linux' },
+      ],
+      links: [
+        { label: 'GitHub 源码', href: markstack.codeRepository, primary: true },
+        { label: '下载', href: markstack.downloadUrl },
+      ],
+      heroAlt: '墨栈左侧的文件列表和章节目录，右侧是带有标签、标题和提示框的中文长文。',
+      heroCaption: '墨栈的浅色画布与中文长文目录。',
+      schema: markstack,
+    },
+    {
+      slug: 'vivapad',
+      name: 'VivaPad',
+      tagline: '支持大文件的轻量文本编辑器。',
+      summary: '一键格式化粘贴的 JSON，并排比较两份草稿，或将多台服务器的日志合并到同一条时间线上。',
+      facts: [
+        { label: '基于', value: 'Go · Viva' },
+        { label: '许可证', value: 'Apache-2.0' },
+        { label: '平台', value: 'macOS · Windows · Linux' },
+      ],
+      links: [
+        { label: 'GitHub 源码', href: vivapad.codeRepository, primary: true },
+        { label: '下载', href: vivapad.downloadUrl },
+      ],
+      heroAlt: 'VivaPad 在 Go 代码上方打开命令面板，列出格式化、查找和过滤日志行的快捷键。',
+      heroCaption: 'VivaPad 的中文命令面板。',
+      schema: vivapad,
     },
   ],
 };
