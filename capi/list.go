@@ -97,30 +97,35 @@ func apiList(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int32 {
 		s.dropElementInputs()
 		return code
 	}
-	rel := s.relativeScrollKey(a.key)
-	if s.listSeen == nil {
-		s.listSeen = make(map[string]bool, 2)
+	// The persistent key includes the entire numeric path. Use the entry
+	// itself for draw-local duplicate checks; a nested draw has its own set.
+	i := s.inst
+	var buf [128]byte
+	id := s.appendElementID(buf[:0], "/list", a.key)
+	entry := i.lists[string(id)]
+	if entry == nil {
+		if i.lists == nil {
+			i.lists = make(map[string]*listEntry, 4)
+		}
+		entry = &listEntry{}
+		i.lists[string(id)] = entry
 	}
-	if s.listSeen[rel] {
-		stats.rejectedInvalid.Add(1)
-		s.dropElementInputs()
-		return statusInvalidArg
+	if s.firstList == nil {
+		s.firstList = entry
+	} else {
+		if _, seen := s.moreLists[entry]; seen || entry == s.firstList {
+			stats.rejectedInvalid.Add(1)
+			s.dropElementInputs()
+			return statusInvalidArg
+		}
+		if s.moreLists == nil {
+			s.moreLists = make(map[*listEntry]struct{})
+		}
+		s.moreLists[entry] = struct{}{}
 	}
-	s.listSeen[rel] = true
-
 	s.setKey(a.key)
 	targetKey := s.takeStringKey()
 	stats.list.Add(1)
-	i := s.inst
-	if i.lists == nil {
-		i.lists = make(map[string]*listEntry, 4)
-	}
-	id := s.listElementID(a.key)
-	entry := i.lists[id]
-	if entry == nil {
-		entry = &listEntry{}
-		i.lists[id] = entry
-	}
 
 	var rowStatus int32 = statusOK
 	var box ui.Box
