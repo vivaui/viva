@@ -64,13 +64,13 @@ for (const locale of ['zh', 'en']) {
     for (const href of ['https://motty.page', 'https://github.com/t8y2/motty', 'https://github.com/t8y2/motty/releases', 'https://github.com/talongao/tinglan', 'https://github.com/talongao/tinglan/issues']) {
       assert.ok(html.includes(href), `missing ${href}`);
     }
-    for (const image of ['motty-hero', 'tinglan-hero', 'reva-hero']) assert.ok(html.includes(image), `missing ${image}`);
+    for (const image of ['motty-hero', 'tinglan-hero']) assert.ok(html.includes(image), `missing ${image}`);
     assert.equal([...html.matchAll(/class="showcase-card-shot"/g)].length, 3, 'one screenshot per card');
     assert.equal([...html.matchAll(/class="showcase-card"/g)].length, 3, 'one card per case');
     const reva = html.match(/<article class="showcase-card" id="reva"[\s\S]*?<\/article>/)?.[0];
     assert.ok(reva, 'missing Reva card');
     assert.match(reva, /<h2 id="reva-title">Reva</);
-    assert.match(reva, /<img[^>]+reva-hero[^>]+alt="[^"]+"/);
+    assert.match(reva, new RegExp(`<img[^>]+reva-hero-${locale}\\.[^>]+alt="[^"]+"`));
     assert.ok(reva.includes('href="https://github.com/runbrick/Reva"'));
     assert.ok(reva.includes('href="https://github.com/runbrick/Reva/releases"'));
   });

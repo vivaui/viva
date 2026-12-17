@@ -6,7 +6,8 @@ import { showcaseText } from '../../../lib/showcase';
 import { showcasePath } from '../../../lib/routes';
 import mottyHero from '../../../assets/showcase/motty-hero.webp';
 import tinglanHero from '../../../assets/showcase/tinglan-hero.webp';
-import revaHero from '../../../assets/showcase/reva-hero.webp';
+import revaHeroEn from '../../../assets/showcase/reva-hero-en.webp';
+import revaHeroZh from '../../../assets/showcase/reva-hero-zh.webp';
 
 export const getStaticPaths = (() => locales.map(lang => ({ params: { lang } }))) satisfies GetStaticPaths;
 const locale = Astro.params.lang;
@@ -19,7 +20,7 @@ const alternates = Object.fromEntries(locales.map(language => [language, showcas
 const heroFor = (slug: string) => {
   if (slug === 'motty') return mottyHero;
   if (slug === 'tinglan') return tinglanHero;
-  if (slug === 'reva') return revaHero;
+  if (slug === 'reva') return locale === 'zh' ? revaHeroZh : revaHeroEn;
   throw new Error(`No screenshot for showcase case: ${slug}`);
 };
 

@@ -107,7 +107,7 @@ const english: ShowcaseText = {
         { label: 'Download', href: 'https://github.com/runbrick/Reva/releases' },
       ],
       heroAlt: 'Reva with a collection of requests on the left, a request editor in the middle and a JSON response on the right.',
-      heroCaption: 'Reva on Windows, showing an HTTP request and its JSON response.',
+      heroCaption: 'Reva on Windows in English, showing an HTTP request and its JSON response.',
       schema: {
         url: 'https://github.com/runbrick/Reva',
         applicationCategory: 'DeveloperApplication',
@@ -192,7 +192,7 @@ const chinese: ShowcaseText = {
         { label: '下载', href: 'https://github.com/runbrick/Reva/releases' },
       ],
       heroAlt: 'Reva 窗口左侧是请求集合，中间是请求编辑器，右侧是 JSON 响应。',
-      heroCaption: 'Windows 上的 Reva，正在显示一条 HTTP 请求及其 JSON 响应。',
+      heroCaption: 'Windows 上的 Reva，使用中文界面展示 HTTP 请求和 JSON 响应。',
       schema: {
         url: 'https://github.com/runbrick/Reva',
         applicationCategory: 'DeveloperApplication',
