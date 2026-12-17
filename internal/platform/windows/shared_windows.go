@@ -178,7 +178,7 @@ func (renderer *renderer) openShared(label platform.TextLabel) (*sharedTexture, 
 // quad shader, narrowed to its scissor. If the latest slot's keyed mutex times
 // out, it falls back to the last valid slot drawn by this label to avoid a
 // blank-frame flicker.
-func (renderer *renderer) drawSharedTexture(label *labelTexture, scale float32, width, height int, frame *frameConstants, current *scissorRect) error {
+func (renderer *renderer) drawSharedTexture(label *labelTexture, scale float32, width, height int, frame *frameConstants, current *scissorRect, clip scissorRect) error {
 	l := label.label
 	if label.picture != nil || label.view != 0 || label.texture != 0 {
 		// A slot that showed text or a bitmap before keeps nothing of it.
@@ -193,6 +193,9 @@ func (renderer *renderer) drawSharedTexture(label *labelTexture, scale float32, 
 	}
 	label.lastSharedID = entry.id
 	scissor, visible := labelScissor(l, scale, width, height)
+	if visible {
+		scissor, visible = intersectScissor(scissor, clip)
+	}
 	if !visible {
 		return nil
 	}

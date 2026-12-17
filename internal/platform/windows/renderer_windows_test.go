@@ -316,13 +316,13 @@ func TestRendererRedrawsChangedContentUnderOneIdentity(t *testing.T) {
 
 func TestRendererTruncatesRectangleState(t *testing.T) {
 	renderer := renderer{
-		instances:      []rectangleInstance{{Bounds: [4]float32{1}}, {Bounds: [4]float32{2}}},
-		rectangleClips: layered(3, 4),
+		instances:  []rectangleInstance{{Bounds: [4]float32{1}}, {Bounds: [4]float32{2}}},
+		rectangles: layered(3, 4),
 	}
 	if err := renderer.apply(platform.Frame{Update: render.Update{Rebuild: true}, Rectangles: []render.Rectangle{}}); err != nil {
 		t.Fatal(err)
 	}
-	if len(renderer.instances) != 0 || len(renderer.rectangleClips) != 0 {
+	if len(renderer.instances) != 0 || len(renderer.rectangles) != 0 {
 		t.Fatal("empty rebuild did not truncate rectangle state")
 	}
 	for _, instance := range renderer.instances[:cap(renderer.instances)] {
@@ -330,7 +330,7 @@ func TestRendererTruncatesRectangleState(t *testing.T) {
 			t.Fatal("removed rectangle instance remained in backing storage")
 		}
 	}
-	for _, clip := range renderer.rectangleClips[:cap(renderer.rectangleClips)] {
+	for _, clip := range renderer.rectangles[:cap(renderer.rectangles)] {
 		if clip.Layer != 0 {
 			t.Fatal("removed rectangle layer remained in backing storage")
 		}
@@ -438,8 +438,8 @@ func TestShrinkUpdateTruncatesRetainedInstances(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(renderer.instances) != 2 || len(renderer.rectangleClips) != 2 {
-		t.Fatalf("shrunk store = %d instances, %d clips", len(renderer.instances), len(renderer.rectangleClips))
+	if len(renderer.instances) != 2 || len(renderer.rectangles) != 2 {
+		t.Fatalf("shrunk store = %d instances, %d clips", len(renderer.instances), len(renderer.rectangles))
 	}
 	if _, _, err := renderer.storeRectangles(platform.Frame{
 		Update: render.Update{First: 1, Count: 1}, Rectangles: rectangles[:1],

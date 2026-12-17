@@ -10,6 +10,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/platform"
+	"github.com/vivaui/viva/internal/raster"
 	"github.com/vivaui/viva/internal/render"
 	"github.com/vivaui/viva/internal/scene"
 )
@@ -142,23 +143,47 @@ type renderer struct {
 	uploadCapacity                                               int
 	lowMemoryUploads                                             bool
 	instances                                                    []rectangleInstance
-	rectangleClips                                               []render.Rectangle // only Layer, Clipped and Clip are kept
-	rectangleBatches                                             []render.Batch
-	labels                                                       []labelTexture
-	labelOrder                                                   []int
-	labelFrame                                                   []int // slot of each label in the last frame's order
-	labelNextFrame                                               []int
-	labelIdentities                                              map[gfx.TextIdentity]int
-	labelNextIdentities                                          map[gfx.TextIdentity]int
-	labelUsed                                                    []bool
-	labelFree                                                    []int
-	labelPictures                                                labelPictureCache
-	textGeneration                                               uint32
-	noLabelPictures                                              bool
-	compositingBatches                                           []compositingBatch
-	color                                                        platform.Color
-	capacity, width, height                                      int
-	bufferWidth, bufferHeight                                    int
+	// rectangles is the retained shape list in the same slots as instances,
+	// keeping every field so an update can tell which pixels changed.
+	rectangles                []render.Rectangle
+	rectangleBatches          []render.Batch
+	labels                    []labelTexture
+	labelOrder                []int
+	labelFrame                []int // slot of each label in the last frame's order
+	labelNextFrame            []int
+	labelIdentities           map[gfx.TextIdentity]int
+	labelNextIdentities       map[gfx.TextIdentity]int
+	labelUsed                 []bool
+	labelFree                 []int
+	labelPictures             labelPictureCache
+	textGeneration            uint32
+	noLabelPictures           bool
+	compositingBatches        []compositingBatch
+	color                     platform.Color
+	capacity, width, height   int
+	bufferWidth, bufferHeight int
+	// damage is the part of the target that changed since the last draw, in
+	// device pixels at drawnScale; fullDamage says the next draw repaints it all.
+	// presentDamage is what the last draw repainted, for the present's dirty rects.
+	damage          raster.Region
+	rectangleDamage raster.RectangleDamage
+	presentDamage   raster.Region
+	fullDamage      bool
+	drawnWidth      int
+	drawnHeight     int
+	drawnScale      float32
+	drawnClear      [4]float32
+	// labelPrevious is the previous frame's label slot order, kept to notice
+	// labels whose painting order changed.
+	labelPrevious []int
+	// clearBuffer is a one-instance structured buffer the rectangle pipeline
+	// draws with the clear color to clear a damaged rectangle without clearing
+	// the whole target.
+	clearBuffer, clearView uintptr
+	// dirtyRects is scratch for the dirty rectangles Present1 hands the system;
+	// dirtyRectsDisabled remembers that Present1 refused them.
+	dirtyRects         []scissorRect
+	dirtyRectsDisabled bool
 	// resizeHeadroom lets a modal drag keep a larger back buffer than the
 	// client area, so growing it does not reallocate on every pixel. It is off
 	// outside a drag: every other size change gets a chain of the exact size.
@@ -396,68 +421,90 @@ func (renderer *renderer) releasePipelineResources() {
 	}
 }
 
-// storeRectangles copies the changed instances and their layer and clip, then
-// regroups the batches. It returns the range of instances to upload.
+// storeRectangles copies the changed instances and their geometry, records the
+// pixels their old and new shapes cover as damage, then regroups the batches.
+// It returns the range of instances to upload.
 func (renderer *renderer) storeRectangles(frame platform.Frame) (first, count int, err error) {
 	update := frame.Update
+	oldLength, newLength := len(renderer.rectangles), len(frame.Rectangles)
 	if update.First < 0 || update.Count < 0 || update.First > len(frame.Rectangles) || update.Count > len(frame.Rectangles)-update.First {
 		return 0, 0, fmt.Errorf("windows: invalid rectangle update")
 	}
 	if update.Rebuild {
-		if len(frame.Rectangles) < len(renderer.instances) {
-			clear(renderer.instances[len(frame.Rectangles):])
-			clear(renderer.rectangleClips[len(frame.Rectangles):])
+		renderer.markDamageAll()
+	} else {
+		if newLength > oldLength {
+			if update.First > oldLength || update.First+update.Count != newLength {
+				return 0, 0, fmt.Errorf("windows: rectangle count grew outside a suffix update")
+			}
+		} else if newLength < oldLength {
+			if !update.Shrink || update.First > newLength || update.First+update.Count != newLength {
+				return 0, 0, fmt.Errorf("windows: rectangle count shrank outside a suffix update")
+			}
 		}
-		if cap(renderer.instances) < len(frame.Rectangles) {
-			renderer.instances = make([]rectangleInstance, len(frame.Rectangles))
+		if renderer.damageReady() {
+			scale := renderer.drawnScale
+			if newLength != oldLength || update.First+update.Count == newLength {
+				// A suffix update may insert or remove a shape in the middle of the
+				// list, shifting every slot after it. Match the suffixes by scene ID
+				// so only shapes that were added, removed or changed damage pixels.
+				renderer.rectangleDamage.AddSuffix(&renderer.damage, renderer.rectangles[update.First:], frame.Rectangles[update.First:], scale)
+			} else {
+				for index := update.First; index < update.First+update.Count; index++ {
+					if renderer.rectangles[index] != frame.Rectangles[index] {
+						renderer.rectangleDamage.AddChanged(&renderer.damage, &renderer.rectangles[index], &frame.Rectangles[index], scale)
+					}
+				}
+			}
+		}
+	}
+	if update.Rebuild {
+		if newLength < len(renderer.instances) {
+			clear(renderer.instances[newLength:])
+			clear(renderer.rectangles[newLength:])
+		}
+		if cap(renderer.instances) < newLength {
+			renderer.instances = make([]rectangleInstance, newLength)
 		} else {
-			renderer.instances = renderer.instances[:len(frame.Rectangles)]
+			renderer.instances = renderer.instances[:newLength]
 		}
-		if cap(renderer.rectangleClips) < len(frame.Rectangles) {
-			renderer.rectangleClips = make([]render.Rectangle, len(frame.Rectangles))
+		if cap(renderer.rectangles) < newLength {
+			renderer.rectangles = make([]render.Rectangle, newLength)
 		} else {
-			renderer.rectangleClips = renderer.rectangleClips[:len(frame.Rectangles)]
+			renderer.rectangles = renderer.rectangles[:newLength]
 		}
-	} else if len(renderer.instances) < len(frame.Rectangles) {
-		// A pure append grows the retained instance store. The update range is
-		// the new tail, so existing instances keep their slots.
-		if update.First > len(renderer.instances) || update.First+update.Count != len(frame.Rectangles) {
-			return 0, 0, fmt.Errorf("windows: rectangle count grew outside a suffix update")
-		}
-		old := len(renderer.instances)
-		if cap(renderer.instances) < len(frame.Rectangles) {
-			next := make([]rectangleInstance, len(frame.Rectangles))
+	} else if oldLength < newLength {
+		// A pure append grows the retained store. The update range is the new
+		// tail, so existing instances keep their slots.
+		if cap(renderer.instances) < newLength {
+			next := make([]rectangleInstance, newLength)
 			copy(next, renderer.instances)
 			renderer.instances = next
-			nextClips := make([]render.Rectangle, len(frame.Rectangles))
-			copy(nextClips, renderer.rectangleClips)
-			renderer.rectangleClips = nextClips
+			nextRectangles := make([]render.Rectangle, newLength)
+			copy(nextRectangles, renderer.rectangles)
+			renderer.rectangles = nextRectangles
 		} else {
-			renderer.instances = renderer.instances[:len(frame.Rectangles)]
-			renderer.rectangleClips = renderer.rectangleClips[:len(frame.Rectangles)]
-			clear(renderer.instances[old:])
-			clear(renderer.rectangleClips[old:])
+			renderer.instances = renderer.instances[:newLength]
+			clear(renderer.instances[oldLength:])
+			renderer.rectangles = renderer.rectangles[:newLength]
+			clear(renderer.rectangles[oldLength:])
 		}
-	} else if len(renderer.instances) > len(frame.Rectangles) {
-		if !update.Shrink || update.First > len(frame.Rectangles) || update.First+update.Count != len(frame.Rectangles) {
-			return 0, 0, fmt.Errorf("windows: rectangle count shrank outside a suffix update")
-		}
-		renderer.instances = renderer.instances[:len(frame.Rectangles)]
-		renderer.rectangleClips = renderer.rectangleClips[:len(frame.Rectangles)]
+	} else if oldLength > newLength {
+		renderer.instances = renderer.instances[:newLength]
+		renderer.rectangles = renderer.rectangles[:newLength]
 	}
 	first, count = update.First, update.Count
 	if update.Rebuild {
-		first, count = 0, len(frame.Rectangles)
+		first, count = 0, newLength
 		renderer.rebuilds++
 	} else {
 		renderer.partials++
 	}
 	for index := first; index < first+count; index++ {
 		renderer.instances[index] = makeRectangleInstance(frame.Rectangles[index])
-		rectangle := &frame.Rectangles[index]
-		renderer.rectangleClips[index] = render.Rectangle{Layer: rectangle.Layer, Clipped: rectangle.Clipped, Clip: rectangle.Clip}
+		renderer.rectangles[index] = frame.Rectangles[index]
 	}
-	renderer.rectangleBatches = render.GroupBatches(renderer.rectangleBatches, renderer.rectangleClips)
+	renderer.rectangleBatches = render.GroupBatches(renderer.rectangleBatches, renderer.rectangles)
 	return first, count, nil
 }
 
@@ -504,11 +551,15 @@ func (renderer *renderer) applyOnce(frame platform.Frame) error {
 }
 
 // storeLabels updates the retained text pictures for one frame. A label with a
-// stable identity keeps its slot when it moves in the paint list, so scrolling
-// a terminal reuses every row that stays visible instead of rasterizing the
+// stable identity keeps its slot when it moves in the paint list, so scrolling a
+// terminal reuses every row that stays visible instead of rasterizing the
 // whole screen again. Labels without an identity keep the old positional match.
 // Slots no label uses this frame are closed and made available to later labels.
+// The pixels of every label whose place, appearance or painting order changed
+// are added to the damage.
 func (renderer *renderer) storeLabels(labels []platform.TextLabel) {
+	oldSlotCount := len(renderer.labels)
+	renderer.labelPrevious = append(renderer.labelPrevious[:0], renderer.labelFrame...)
 	if len(renderer.labelUsed) < len(renderer.labels) {
 		renderer.labelUsed = append(renderer.labelUsed, make([]bool, len(renderer.labels)-len(renderer.labelUsed))...)
 	} else {
@@ -538,7 +589,14 @@ func (renderer *renderer) storeLabels(labels []platform.TextLabel) {
 		if slot < 0 {
 			slot = renderer.newLabelSlot()
 		}
-		renderer.labels[slot].update(label)
+		slotLabel := &renderer.labels[slot]
+		previous := slotLabel.label
+		// Compare before update: update appends the new runs into the slot's
+		// own slice, which previous.Runs shares.
+		if renderer.damageReady() && labelPaintsChanged(previous, label) {
+			renderer.addLabelDamage(&previous, &label)
+		}
+		slotLabel.update(label)
 		renderer.labelUsed[slot] = true
 		renderer.labelNextFrame = append(renderer.labelNextFrame, slot)
 		if !label.Identity.IsZero() {
@@ -550,6 +608,9 @@ func (renderer *renderer) storeLabels(labels []platform.TextLabel) {
 	renderer.labelFree = renderer.labelFree[:0]
 	for slot := range renderer.labels {
 		if !renderer.labelUsed[slot] {
+			if renderer.damageReady() && slot < oldSlotCount {
+				renderer.addLabelDamage(&renderer.labels[slot].label)
+			}
 			renderer.labels[slot].close()
 			renderer.labelFree = append(renderer.labelFree, slot)
 		}
@@ -558,6 +619,13 @@ func (renderer *renderer) storeLabels(labels []platform.TextLabel) {
 	renderer.labelIdentities, renderer.labelNextIdentities = renderer.labelNextIdentities, renderer.labelIdentities
 	clear(renderer.labelNextIdentities)
 	renderer.labelOrder = groupTextLayers(renderer.labels, renderer.labelFrame, renderer.labelOrder)
+	if renderer.damageReady() && renderer.labelOrderChanged(oldSlotCount) {
+		// Existing labels changed their relative painting order: repaint them
+		// all, since any overlap composites differently now.
+		for _, slot := range renderer.labelFrame {
+			renderer.addLabelDamage(&renderer.labels[slot].label)
+		}
+	}
 }
 
 // newLabelSlot returns a label slot no label in this frame uses: a closed one
@@ -647,11 +715,39 @@ func (renderer *renderer) presentWithSync(width, height int, scale float32, sync
 			return err
 		}
 		renderer.bufferWidth, renderer.bufferHeight = targetWidth, targetHeight
+		// ResizeBuffers leaves the back buffer undefined: paint all of it again.
+		renderer.markDamageAll()
 	}
 	renderer.width, renderer.height = width, height
 	if err := renderer.draw(width, height, scale); err != nil {
 		return err
 	}
+	return renderer.presentBuffer(sync)
+}
+
+// presentBuffer hands the rendered buffer to DXGI. A partial draw passes its damage
+// rectangles to Present1 so the system composites only what changed; the swap
+// chain is flip-sequential, whose back buffer keeps its contents across
+// presents. A refusal falls back to a whole-frame Present for the rest of the
+// session and is not retried.
+func (renderer *renderer) presentBuffer(sync uintptr) error {
+	rects := renderer.presentDamage.Rects()
+	whole := render.Scissor{Right: renderer.width, Bottom: renderer.height}
+	if len(rects) == 0 || len(rects) == 1 && rects[0] == whole || renderer.dirtyRectsDisabled {
+		return hresult(comCall2(renderer.swap, 8, sync, 0))
+	}
+	dirty := renderer.dirtyRects[:0]
+	for _, box := range rects {
+		dirty = append(dirty, scissorRect{Left: int32(box.Left), Top: int32(box.Top), Right: int32(box.Right), Bottom: int32(box.Bottom)})
+	}
+	renderer.dirtyRects = dirty
+	params := presentParameters{DirtyRectsCount: uint32(len(dirty)), DirtyRects: &dirty[0]}
+	if err := hresult(comCall3(renderer.swap, 22, sync, 0, uintptr(unsafe.Pointer(&params)))); err == nil {
+		return nil
+	} else if renderer.deviceLost() {
+		return err
+	}
+	renderer.dirtyRectsDisabled = true
 	return hresult(comCall2(renderer.swap, 8, sync, 0))
 }
 
@@ -672,21 +768,45 @@ func swapChainResize(bufferWidth, bufferHeight, width, height int, hasTarget, he
 	return false, bufferWidth, bufferHeight
 }
 
-// draw clears the bound-size render target to the clear color and paints every
-// compositing batch onto it. The window's present and the offscreen render
-// share it, so a screenshot is made of the pixels the window would show.
+// draw repaints the damaged part of the bound-size render target and paints
+// the compositing batches that overlap it. A change covering most of the target
+// is painted whole, clearing and painting exactly as before. The window's
+// present and the offscreen render share it, so a screenshot is made of the
+// pixels the window would show.
 func (renderer *renderer) draw(width, height int, scale float32) error {
-	err := renderer.drawOnce(width, height, scale)
+	if _, ok := renderer.clearInstanceColor(); !ok {
+		// The scene shader cannot write this clear color: paint the whole target.
+		renderer.markDamageAll()
+	}
+	damage, changed := renderer.takeDamage(width, height, scale)
+	if !changed {
+		renderer.presentDamage.Reset()
+		return nil
+	}
+	renderer.presentDamage = damage
+	err := renderer.drawOnce(width, height, scale, damage)
 	if err == nil || !errors.Is(err, errLowMemoryUpload) || renderer.deviceLost() {
+		if err != nil {
+			renderer.markDamageAll()
+		}
 		return err
 	}
 	if err := renderer.disableLowMemoryUploads(); err != nil {
+		renderer.markDamageAll()
 		return err
 	}
-	return renderer.drawOnce(width, height, scale)
+	// Falling back recreated resources and dropped label textures: paint all.
+	renderer.markDamageAll()
+	damage, _ = renderer.takeDamage(width, height, scale)
+	renderer.presentDamage = damage
+	if err := renderer.drawOnce(width, height, scale, damage); err != nil {
+		renderer.markDamageAll()
+		return err
+	}
+	return nil
 }
 
-func (renderer *renderer) drawOnce(width, height int, scale float32) error {
+func (renderer *renderer) drawOnce(width, height int, scale float32, damage raster.Region) error {
 	renderer.frameNumber++
 	defer func() {
 		renderer.releaseShared()
@@ -697,26 +817,46 @@ func (renderer *renderer) drawOnce(width, height int, scale float32) error {
 	if err := renderer.prepareLabels(scale, width); err != nil {
 		return err
 	}
+	rects := damage.Rects()
+	if len(rects) == 0 {
+		return nil
+	}
 	// What a draw call is handed by address lives in the renderer, not on the
 	// stack: an address converted for a COM call escapes, and would be a heap
 	// allocation per draw.
 	scratch := &renderer.drawScratch
-	scratch.clear = [4]float32{float32(renderer.color.Red), float32(renderer.color.Green), float32(renderer.color.Blue), float32(renderer.color.Alpha)}
-	if renderer.usesComposition() {
-		scratch.clear[0] *= scratch.clear[3]
-		scratch.clear[1] *= scratch.clear[3]
-		scratch.clear[2] *= scratch.clear[3]
+	whole := len(rects) == 1 && rects[0] == render.Scissor{Right: width, Bottom: height}
+	if whole {
+		scratch.clear = renderer.clearTargetColor()
+		comCall2(renderer.context, 50, renderer.target, uintptr(unsafe.Pointer(&scratch.clear)))
+	} else if err := renderer.clearDamage(width, height, scale, rects); err != nil {
+		return err
 	}
-	comCall2(renderer.context, 50, renderer.target, uintptr(unsafe.Pointer(&scratch.clear)))
+	for _, box := range rects {
+		clip := scissorRect{Left: int32(box.Left), Top: int32(box.Top), Right: int32(box.Right), Bottom: int32(box.Bottom)}
+		if clip.Right <= clip.Left || clip.Bottom <= clip.Top {
+			continue
+		}
+		if err := renderer.drawScene(width, height, scale, clip); err != nil {
+			return err
+		}
+	}
+	renderer.submissions++
+	return nil
+}
+
+// drawScene paints every compositing batch clipped to clip, which is one
+// damaged rectangle or the whole target. Scissoring is on for every draw: the
+// target's bound state is set first and each batch narrows it to its own clip
+// and the damage.
+func (renderer *renderer) drawScene(width, height int, scale float32, clip scissorRect) error {
+	scratch := &renderer.drawScratch
 	comCall3(renderer.context, 33, 1, uintptr(unsafe.Pointer(&renderer.target)), 0)
 	comCall3(renderer.context, 35, renderer.blend, 0, uintptr(^uint32(0)))
 	comCall1(renderer.context, 43, renderer.raster)
 	scratch.viewport = viewport{Width: float32(width), Height: float32(height), MaxDepth: 1}
 	comCall2(renderer.context, 44, 1, uintptr(unsafe.Pointer(&scratch.viewport)))
-	// Scissoring is on for every draw, so the whole target is set first and a
-	// rectangle batch or label cut by a canvas clip narrows it for its own draw.
-	whole := scissorRect{Right: int32(width), Bottom: int32(height)}
-	renderer.setScissor(whole)
+	renderer.setScissor(clip)
 	comCall1(renderer.context, 24, 4)
 	frame := &scratch.frame
 	*frame = frameConstants{Width: float32(width) / scale, Height: float32(height) / scale, PixelSize: 1 / scale}
@@ -726,7 +866,7 @@ func (renderer *renderer) drawOnce(width, height int, scale float32) error {
 	comCall3(renderer.context, 7, 0, 1, uintptr(unsafe.Pointer(&renderer.constants)))  // the vertex shaders
 	comCall3(renderer.context, 16, 0, 1, uintptr(unsafe.Pointer(&renderer.constants))) // the text pixel shader
 	boundKind := compositingBatchKind(0)
-	current := whole
+	current := clip
 	var cut scissorRect // the columns of one span of a grid line
 	for _, batch := range renderer.compositingBatches {
 		switch batch.Kind {
@@ -739,6 +879,9 @@ func (renderer *renderer) drawOnce(width, height int, scale float32) error {
 				boundKind = compositeRectangles
 			}
 			scissor, visible := rectangleScissor(batch, scale, width, height)
+			if visible {
+				scissor, visible = intersectScissor(scissor, clip)
+			}
 			if !visible {
 				continue
 			}
@@ -763,7 +906,7 @@ func (renderer *renderer) drawOnce(width, height int, scale float32) error {
 				index := renderer.labelOrder[labelOffset]
 				label := &renderer.labels[index]
 				if label.label.TextureID != 0 {
-					if err := renderer.drawSharedTexture(label, scale, width, height, frame, &current); err != nil {
+					if err := renderer.drawSharedTexture(label, scale, width, height, frame, &current, clip); err != nil {
 						return err
 					}
 					continue
@@ -784,6 +927,9 @@ func (renderer *renderer) drawOnce(width, height int, scale float32) error {
 					}
 				}
 				scissor, visible := labelScissor(label.label, scale, width, height)
+				if visible {
+					scissor, visible = intersectScissor(scissor, clip)
+				}
 				if !visible {
 					continue
 				}
@@ -842,7 +988,6 @@ func (renderer *renderer) drawOnce(width, height int, scale float32) error {
 	scratch.empty = 0
 	comCall3(renderer.context, 8, 1, 1, uintptr(unsafe.Pointer(&scratch.empty)))
 	comCall3(renderer.context, 25, 0, 1, uintptr(unsafe.Pointer(&scratch.empty)))
-	renderer.submissions++
 	return nil
 }
 
@@ -877,7 +1022,7 @@ func (renderer *renderer) close() {
 	renderer.labelUsed = nil
 	renderer.labelFree = nil
 	renderer.instances = nil
-	renderer.rectangleClips = nil
+	renderer.rectangles = nil
 	renderer.rectangleBatches = nil
 	renderer.compositingBatches = nil
 	renderer.releaseDevice()
@@ -905,6 +1050,13 @@ func (renderer *renderer) releaseDevice() {
 	renderer.releaseComposition()
 	release(&renderer.upload)
 	renderer.uploadCapacity = 0
+	release(&renderer.clearView)
+	release(&renderer.clearBuffer)
+	// The new device's target holds nothing yet: the next draw paints it all.
+	renderer.markDamageAll()
+	renderer.presentDamage.Reset()
+	renderer.drawnWidth, renderer.drawnHeight, renderer.drawnScale = 0, 0, 0
+	renderer.drawnClear = [4]float32{}
 	for _, object := range [...]*uintptr{&renderer.target, &renderer.swap, &renderer.view, &renderer.buffer, &renderer.constants, &renderer.blend, &renderer.textBlend, &renderer.raster, &renderer.sampler, &renderer.rectangleVertex, &renderer.rectangleFragment, &renderer.textVertex, &renderer.textFragment} {
 		release(object)
 	}

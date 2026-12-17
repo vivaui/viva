@@ -37,6 +37,8 @@ func (renderer *renderer) disableLowMemoryUploads() error {
 	}
 	release(&renderer.upload)
 	renderer.uploadCapacity = 0
+	release(&renderer.clearView)
+	release(&renderer.clearBuffer)
 	for index := range renderer.labels {
 		if renderer.labels[index].picture == nil {
 			renderer.labels[index].dropTexture()

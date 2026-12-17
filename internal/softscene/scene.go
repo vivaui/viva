@@ -71,9 +71,9 @@ type Scene struct {
 	Damage raster.Region
 	// painted is what the last Paint drew, which it returns.
 	painted raster.Region
-	// oldByID is scratch for matching the rectangles of a suffix update by ID so
-	// a shape that only moved to another slot does not damage its pixels.
-	oldByID map[scene.ID]int
+	// rectangleDamage matches the rectangles of a suffix update by ID so a shape
+	// that only moved to another slot does not damage its pixels.
+	rectangleDamage raster.RectangleDamage
 }
 
 // softLabel is one slot of the label list.
@@ -191,7 +191,7 @@ func (s *Scene) applyRectangles(frame platform.Frame) error {
 		// which shifts every slot after it. Match the two suffixes by scene ID so
 		// only shapes that were replaced, added, removed or changed damage their
 		// pixels, not every shape shifted along with them.
-		s.damageSuffix(s.Rects[update.First:], frame.Rectangles[update.First:])
+		s.rectangleDamage.AddSuffix(&s.Damage, s.Rects[update.First:], frame.Rectangles[update.First:], s.Scale)
 	} else {
 		for i := update.First; i < update.First+update.Count; i++ {
 			if s.Rects[i] == frame.Rectangles[i] {
@@ -212,70 +212,6 @@ func (s *Scene) applyRectangles(frame platform.Frame) error {
 		copy(s.Rects[update.First:update.First+update.Count], frame.Rectangles[update.First:update.First+update.Count])
 	}
 	return nil
-}
-
-// damageSuffix adds the pixels that differ between an old and a new rectangle
-// suffix, matched by scene ID. Rectangles that draw nothing take no part, and
-// when a rectangle without an ID or a repeated ID cannot be matched across
-// slots the whole suffixes damage.
-func (s *Scene) damageSuffix(old, next []render.Rectangle) {
-	damageAll := func() {
-		for i := range old {
-			s.addDamage(raster.Box(&old[i], s.Scale))
-		}
-		for i := range next {
-			s.addDamage(raster.Box(&next[i], s.Scale))
-		}
-	}
-	empty := func(r *render.Rectangle) bool {
-		box := raster.Box(r, s.Scale)
-		return box.Right <= box.Left || box.Bottom <= box.Top
-	}
-	for i := range old {
-		if !empty(&old[i]) && old[i].ID == 0 {
-			damageAll()
-			return
-		}
-	}
-	for i := range next {
-		if !empty(&next[i]) && next[i].ID == 0 {
-			damageAll()
-			return
-		}
-	}
-	if s.oldByID == nil {
-		s.oldByID = make(map[scene.ID]int, len(old))
-	}
-	clear(s.oldByID)
-	for i := range old {
-		if empty(&old[i]) {
-			continue
-		}
-		if _, duplicate := s.oldByID[old[i].ID]; duplicate {
-			damageAll()
-			return
-		}
-		s.oldByID[old[i].ID] = i
-	}
-	for i := range next {
-		if empty(&next[i]) {
-			continue
-		}
-		r := next[i]
-		at, found := s.oldByID[r.ID]
-		if !found {
-			s.addDamage(raster.Box(&r, s.Scale))
-			continue
-		}
-		if previous := old[at]; previous != r {
-			s.addDamage(raster.Box(&previous, s.Scale))
-			s.addDamage(raster.Box(&r, s.Scale))
-		}
-		delete(s.oldByID, r.ID)
-	}
-	for _, at := range s.oldByID {
-		s.addDamage(raster.Box(&old[at], s.Scale))
-	}
 }
 
 // setLabels replaces the label list. A slot whose label is the same as before
