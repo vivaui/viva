@@ -415,3 +415,45 @@ func TestEffectNeedsAPageAndItsState(t *testing.T) {
 		})
 	}
 }
+
+// Cancel stops a run in flight from the application's own control, while the
+// effect stays declared: the page cancels on its own when the effect disappears
+// or the window closes, but a user-facing Cancel button has to reach the same
+// path. The work sees its context done; a later declaration starts it again.
+func TestEffectCancelStopsTheRunFromTheApplication(t *testing.T) {
+	var starts, stopped atomic.Int32
+	state := ui.NewEffect[int, int](func(ctx context.Context) (int, error) {
+		starts.Add(1)
+		<-ctx.Done()
+		stopped.Add(1)
+		return 0, ctx.Err()
+	})
+	view := func() { ui.Effect(state, 1) }
+	page, canvas := ui.NewPage(ui.PageConfig{View: view}), benchCanvas()
+	draw := func() { drawPage(page, canvas, view) }
+	waitEffect(t, draw, func() bool { return starts.Load() == 1 })
+
+	// Cancel stops the run in flight. It does not invalidate the window, so the
+	// effect is not re-declared until the next draw; the work sees its context
+	// done on its own.
+	state.Cancel()
+	deadline := time.Now().Add(2 * time.Second)
+	for stopped.Load() == 0 && time.Now().Before(deadline) {
+		runtime.Gosched()
+	}
+	if stopped.Load() != 1 {
+		t.Fatalf("Cancel stopped %d runs, want 1", stopped.Load())
+	}
+	if got := starts.Load(); got != 1 {
+		t.Fatalf("Cancel started %d runs, want 1", got)
+	}
+	// Cancel forgets the key and the result, so nothing is left to take.
+	if _, _, ok := state.Take(); ok {
+		t.Fatal("Cancel left a result to take")
+	}
+
+	// The effect is still declared, so the next paint starts the work again:
+	// Cancel stops the run the user asked to stop, it does not retire the effect.
+	draw()
+	waitEffect(t, draw, func() bool { return starts.Load() == 2 })
+}
