@@ -104,6 +104,37 @@ func TestRasterizeTextCentersInTallerBounds(t *testing.T) {
 	}
 }
 
+// On a desktop that asks for LCD text, a label is LCD text unless it holds a color
+// glyph, proportional or fixed-pitch alike.
+func TestColorGlyphLabelsAreNotLCDText(t *testing.T) {
+	useSystemFonts(t, fontSettings{Antialias: cairoAntialiasSubpixel, HintStyle: cairoHintSlight, SubpixelOrder: cairoSubpixelRGB})
+	services, err := newTextServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer services.close()
+	ink := gfx.Color{Red: 0.1, Green: 0.1, Blue: 0.1, Alpha: 1}
+	for _, test := range []struct {
+		label platform.TextLabel
+		lcd   bool
+	}{
+		{platform.TextLabel{Value: "Hamburgefonstiv"}, true},
+		{platform.TextLabel{Value: "Hamburgefonstiv 😷"}, false},
+		{platform.TextLabel{Value: "好的❤️"}, false},
+		{platform.TextLabel{Value: "AB", Mono: true, CellWidth: 10, Runs: []gfx.TextRun{{Bytes: 2, Cells: 2, Color: ink}}}, true},
+		{platform.TextLabel{Value: "A😷", Mono: true, CellWidth: 10, Runs: []gfx.TextRun{{Bytes: 5, Cells: 3, Color: ink}}}, false},
+	} {
+		label := test.label
+		label.Width, label.Height, label.FontSize = 200, 28, 14
+		label.Color = platform.Color{Red: 0.1, Green: 0.1, Blue: 0.1, Alpha: 1}
+		if _, lcd, err := services.rasterize(label, 1, int(label.Width), int(label.Height), true); err != nil {
+			t.Fatal(err)
+		} else if lcd != test.lcd {
+			t.Errorf("%q (mono %v): LCD text %v, want %v", label.Value, label.Mono, lcd, test.lcd)
+		}
+	}
+}
+
 func TestRasterizeFixedPitchASCIIStartsAtItsColumn(t *testing.T) {
 	services, err := newTextServices()
 	if err != nil {

@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"bytes"
 	"errors"
 	"math"
 	"testing"
@@ -43,6 +44,36 @@ func TestCPUOffscreenLCDTextIsBlendedPerChannel(t *testing.T) {
 	}
 	if colored := draw(fontSettings{Antialias: cairoAntialiasGray, HintStyle: cairoHintSlight}); colored != 0 {
 		t.Errorf("grayscale text on white has %d colored pixels, want gray edges", colored)
+	}
+}
+
+// A line that holds a color glyph is drawn the same on a desktop that asks for LCD text
+// as on one that asks for grayscale: the glyph keeps its own colors instead of becoming
+// the per-channel coverage of the text color, which turned an orange face blue. It
+// holds whether or not the machine has a color emoji font, since the whole line is
+// grayscale either way.
+func TestCPUColorGlyphLineIsNotBlendedPerChannel(t *testing.T) {
+	draw := func(settings fontSettings) []byte {
+		useSystemFonts(t, settings)
+		offscreen, err := NewCPUOffscreen(160, 28, 1, platform.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(offscreen.Close)
+		label := platform.TextLabel{Value: "Hamburg 😷 好", Width: 150, Height: 28, FontSize: 14, Color: platform.Color{Red: 0.1, Green: 0.1, Blue: 0.1, Alpha: 1}}
+		if err := offscreen.Set(nil, []platform.TextLabel{label}); err != nil {
+			t.Fatal(err)
+		}
+		pixels, err := offscreen.Image()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pixels.Pix
+	}
+	lcd := draw(fontSettings{Antialias: cairoAntialiasSubpixel, HintStyle: cairoHintSlight, SubpixelOrder: cairoSubpixelRGB})
+	gray := draw(fontSettings{Antialias: cairoAntialiasGray, HintStyle: cairoHintSlight})
+	if !bytes.Equal(lcd, gray) {
+		t.Fatal("a line with a color glyph was drawn as LCD text")
 	}
 }
 
