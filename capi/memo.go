@@ -60,15 +60,26 @@ func apiMemo(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int32 {
 	}
 	layout, hasLayout := s.takeLayout()
 	style, hasStyle := s.takeStyle()
+	_, hasTip := s.takeTooltip()
+	draw, hasDraw := s.takeDraw()
+	focus, hasFocus := s.takeFocus()
 	if code = s.beginElement(); code != statusOK {
+		s.dropElementInputs()
 		return code
 	}
 	args, code := readMemoArgs(argsPtr)
 	if code != statusOK {
 		stats.rejectedInvalid.Add(1)
+		s.dropElementInputs()
 		return code
 	}
+	if hasTip {
+		stats.rejectedInvalid.Add(1)
+		s.dropElementInputs()
+		return statusInvalidArg
+	}
 	stats.memo.Add(1)
+	pendingKey, hasPendingKey := s.pendingKey, s.hasPendingKey
 	s.setKey(args.key)
 	var childStatus int32 = statusOK
 	declared := false
@@ -77,6 +88,8 @@ func apiMemo(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int32 {
 		if args.children == 0 {
 			return
 		}
+		s.pushPath(elementKeyLabelValue(args.key, pendingKey, hasPendingKey))
+		defer s.popPath()
 		childStatus = s.callChildren(args.children, args.user)
 	})
 	if declared {
@@ -91,8 +104,13 @@ func apiMemo(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int32 {
 	if hasStyle {
 		box = applyStyle(box, style)
 	}
+	if hasFocus {
+		s.pendingFocus = focus
+		s.hasFocus = true
+	}
 	if box, code = s.applyFocus(box, args.key); code != statusOK {
 		return code
 	}
+	box = s.applyDraw(box, draw, hasDraw)
 	return childStatus
 }

@@ -112,6 +112,19 @@ func TestElementKeyLabel(t *testing.T) {
 	if got := s.formKey(2); got != "n:1/k:2" {
 		t.Fatalf("explicit key path: %q", got)
 	}
+	s.dropKey()
+	s.pushPath(rowPathLabel(0))
+	row0 := s.formKey(1)
+	s.popPath()
+	s.pushPath(rowPathLabel(1))
+	row1 := s.formKey(1)
+	s.popPath()
+	if row0 != "n:1/r:0/n:1" || row1 != "n:1/r:1/n:1" {
+		t.Fatalf("list row form keys = %q, %q", row0, row1)
+	}
+	if got := rowPathLabel(42); got != "r:42" {
+		t.Fatalf("rowPathLabel(42) = %q, want r:42", got)
+	}
 }
 
 // A Scroll's reveal target must be inside that area's own subtree: targets

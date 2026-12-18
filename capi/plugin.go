@@ -47,6 +47,7 @@ type Instance struct {
 
 	animationDraw func(*ui.DrawContext)
 	displayText   atomic.Pointer[displayTextCache]
+	iconCache     atomic.Pointer[iconCommandCache]
 
 	// leaseMu guards active and inFlight together, so Disable cannot miss a
 	// call that is just taking its lease, and acceptRedraw cannot move the
@@ -284,25 +285,25 @@ func (i *Instance) open(gen uint64) error {
 
 // readPluginTable reads VivaPlugin out of the plugin's own memory. The host
 // never copies the table: the plugin owns it until destroy.
-func readPluginTable(raw unsafe.Pointer) (size, major, minor, reserved uint32, features uint64, draw, stop, destroy uintptr, ok bool) {
+func readPluginTable(raw unsafe.Pointer) (size, major, minor, buildID uint32, features uint64, draw, stop, destroy uintptr, ok bool) {
 	if raw == nil {
 		return 0, 0, 0, 0, 0, 0, 0, 0, false
 	}
 	major = *(*uint32)(raw)
 	minor = *(*uint32)(unsafe.Add(raw, 4))
 	size = *(*uint32)(unsafe.Add(raw, 8))
-	reserved = *(*uint32)(unsafe.Add(raw, 12))
+	buildID = *(*uint32)(unsafe.Add(raw, 12))
 	if size < 24 {
-		return size, major, minor, reserved, 0, 0, 0, 0, true
+		return size, major, minor, buildID, 0, 0, 0, 0, true
 	}
 	features = *(*uint64)(unsafe.Add(raw, 16))
 	if size < minPlugin {
-		return size, major, minor, reserved, features, 0, 0, 0, true
+		return size, major, minor, buildID, features, 0, 0, 0, true
 	}
 	draw = *(*uintptr)(unsafe.Add(raw, 24))
 	stop = *(*uintptr)(unsafe.Add(raw, 32))
 	destroy = *(*uintptr)(unsafe.Add(raw, 40))
-	return size, major, minor, reserved, features, draw, stop, destroy, true
+	return size, major, minor, buildID, features, draw, stop, destroy, true
 }
 
 // enter takes a call lease. The plugin's callbacks run inside it, so Disable
@@ -399,6 +400,7 @@ func (i *Instance) draw() error {
 	}
 	// A nested draw must not share writable slots. Failed draws discard them.
 	s.displayText = i.displayText.Swap(nil)
+	s.iconCache = i.iconCache.Swap(nil)
 	s.path = s.inlinePath[:0]
 	s.keyPath = s.inlineKeys[:0]
 	ctx := registerScope(s)
@@ -442,6 +444,7 @@ func (i *Instance) draw() error {
 	i.commitFocusDraw(lifecycle)
 	i.drainDeferred(lifecycle)
 	s.finishDisplayText()
+	s.finishIconCache()
 	return nil
 }
 
@@ -538,6 +541,7 @@ func (i *Instance) drainAndDestroy() error {
 	// now is cleanup final. Keep scroll and list offsets for Enable.
 	i.lastLayout.Store(nil)
 	i.displayText.Store(nil)
+	i.iconCache.Store(nil)
 	i.cancelAllDeferred()
 	i.cancelAllAnimations()
 	i.clearOverlays()

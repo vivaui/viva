@@ -345,3 +345,105 @@ func TestMemoViewCounterShowsReuse(t *testing.T) {
 		t.Fatalf("host invalidation with unchanged versions: memo=%d miss=%d hit=%d child=%d", memo, miss, hit, child)
 	}
 }
+
+// TestMemoConsumesTooltipAndAppliesDraw verifies that VIVA_OP_MEMO consumes
+// pending TOOLTIP (rejecting it per container rules without leaking to a
+// sibling or child) and attaches pending DRAW onto the memo box (including
+// when children is empty).
+func TestMemoConsumesTooltipAndAppliesDraw(t *testing.T) {
+	lib := openInvalidationLibrary(t)
+	slot := invalidationMount(t, lib, 3)
+	driver := openPageView(t, func() {
+		ui.Column().Fill().Children(func() { slot.Draw() })
+	})
+	if err := driver.Paint(); err != nil {
+		t.Fatal(err)
+	}
+	if got := capi.Status(invalidationStat(t, lib, slot, 14)); got != capi.StatusInvalidArg {
+		t.Fatalf("tooltip before memo without children = %s, want INVALID_ARG", got)
+	}
+	if got := capi.Status(invalidationStat(t, lib, slot, 15)); got != capi.StatusInvalidArg {
+		t.Fatalf("tooltip before memo with children = %s, want INVALID_ARG", got)
+	}
+	if got := invalidationStat(t, lib, slot, 18); got != 0 {
+		t.Fatalf("memo child ran after rejected tooltip: %d times", got)
+	}
+	if got := capi.Status(invalidationStat(t, lib, slot, 16)); got != capi.StatusOK {
+		t.Fatalf("draw before memo with empty children = %s, want OK", got)
+	}
+	if got := capi.Status(invalidationStat(t, lib, slot, 17)); got != capi.StatusOK {
+		t.Fatalf("draw before memo with children = %s, want OK", got)
+	}
+	if got := invalidationStat(t, lib, slot, 19); got < 1 {
+		t.Fatalf("empty memo draw callback ran %d times, want >= 1", got)
+	}
+	if got := invalidationStat(t, lib, slot, 20); got < 1 {
+		t.Fatalf("non-empty memo draw callback ran %d times, want >= 1", got)
+	}
+	snap := driver.Snapshot()
+	if !hasLabel(snap, "After tip nochild") {
+		t.Fatalf("button after rejected tooltip memo missing: %v", labels(snap))
+	}
+	btn := hitOf(t, snap, "After tip nochild")
+	if err := driver.Move(btn.Bounds.X+btn.Bounds.Width/2, btn.Bounds.Y+btn.Bounds.Height/2); err != nil {
+		t.Fatalf("Move: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint after hover: %v", err)
+	}
+	for _, l := range driver.Snapshot().Labels {
+		if l.Layer == ui.TooltipLayer && l.Value != "" {
+			t.Fatalf("rejected memo tooltip leaked onto following button: %q", l.Value)
+		}
+	}
+}
+
+// TestMemoPathIsolatesFormState verifies that a form control inside a
+// VIVA_OP_MEMO subtree and a sibling form control with the same local key
+// outside the memo keep independent host form cells (both same-kind and
+// mixed TextField/TextArea).
+func TestMemoPathIsolatesFormState(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		versionB uint64
+	}{
+		{name: "same_kind", versionB: 0},
+		{name: "mixed_kind", versionB: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lib := openInvalidationLibrary(t)
+			slot := invalidationMount(t, lib, 4)
+			if st := invalidationCall(t, lib, "viva_inv_set_versions", slot.InstancePointer(), 1, tc.versionB); st != 0 {
+				t.Fatalf("set versions: %s", capi.Status(st))
+			}
+			driver := openPageView(t, func() {
+				ui.Column().Fill().Children(func() { slot.Draw() })
+			})
+			snap := driver.Snapshot()
+			if !hasLabel(snap, "memo-in:INNER") || !hasLabel(snap, "memo-out:OUTER") {
+				t.Fatalf("initial form values missing: %v", labels(snap))
+			}
+			inner := hitOf(t, snap, "Memo inner")
+			if err := driver.Click(inner.Bounds.X+inner.Bounds.Width/2, inner.Bounds.Y+inner.Bounds.Height/2); err != nil {
+				t.Fatalf("Click: %v", err)
+			}
+			if err := driver.Type("X"); err != nil {
+				t.Fatalf("Type: %v", err)
+			}
+			// Bump memo version so the memo subtree redeclares and reads its updated state.
+			if st := invalidationCall(t, lib, "viva_inv_set_versions", slot.InstancePointer(), 2, tc.versionB); st != 0 {
+				t.Fatalf("bump version: %s", capi.Status(st))
+			}
+			if err := driver.Paint(); err != nil {
+				t.Fatal(err)
+			}
+			snap = driver.Snapshot()
+			if !hasLabel(snap, "memo-in:INNERX") {
+				t.Fatalf("inner memo input did not receive edit: %v", labels(snap))
+			}
+			if !hasLabel(snap, "memo-out:OUTER") {
+				t.Fatalf("outer input was corrupted by inner memo edit: %v", labels(snap))
+			}
+		})
+	}
+}

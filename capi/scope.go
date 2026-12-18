@@ -34,6 +34,7 @@ type scope struct {
 	textBytes    int
 	displayText  *displayTextCache
 	displayCount int
+	iconCache    *iconCommandCache
 	iconCommands int
 	elements     int
 
@@ -141,6 +142,7 @@ func unregisterScope(s *scope) {
 		return
 	}
 	s.displayText = nil // discard unpublished copies on errors and panics
+	s.iconCache = nil
 	s.releaseAnchors()
 	s.abortTable()
 	if s.active.Swap(false) {
@@ -347,7 +349,11 @@ func (s *scope) callListRow(fn, user uintptr, index, key uint32) (status int32) 
 	}
 	s.depth++
 	s.keyPath = append(s.keyPath, key)
-	defer func() { s.keyPath = s.keyPath[:len(s.keyPath)-1] }()
+	s.pushPath(rowPathLabel(key))
+	defer func() {
+		s.popPath()
+		s.keyPath = s.keyPath[:len(s.keyPath)-1]
+	}()
 	if d := int64(s.depth); d > stats.maxDepth.Load() {
 		stats.maxDepth.Store(d)
 	}
@@ -495,13 +501,27 @@ func (s *scope) setKey(key uint32) {
 }
 
 var smallKeyLabels = [...]string{"n:0", "n:1", "n:2", "n:3", "n:4", "n:5", "n:6", "n:7", "n:8", "n:9"}
+var smallRowLabels = [...]string{"r:0", "r:1", "r:2", "r:3", "r:4", "r:5", "r:6", "r:7", "r:8", "r:9"}
+
+func rowPathLabel(key uint32) string {
+	if key < uint32(len(smallRowLabels)) {
+		return smallRowLabels[key]
+	}
+	var buf [12]byte
+	copy(buf[:], "r:")
+	return string(strconv.AppendUint(buf[:2], uint64(key), 10))
+}
 
 // elementKeyLabel is the key of the next element as a path component: the
 // pending VIVA_OP_KEY string when one is set, otherwise the numeric key. It
 // must be read before setKey consumes the pending key.
 func (s *scope) elementKeyLabel(key uint32) string {
-	if s.hasPendingKey {
-		return "k:" + s.pendingKey
+	return elementKeyLabelValue(key, s.pendingKey, s.hasPendingKey)
+}
+
+func elementKeyLabelValue(key uint32, pendingKey string, hasPendingKey bool) string {
+	if hasPendingKey {
+		return "k:" + pendingKey
 	}
 	// Small sibling indices recur in every list row.
 	if key < uint32(len(smallKeyLabels)) {

@@ -44,6 +44,15 @@ typedef struct Client {
     VivaStatus probe_grow_status;
     VivaStatus probe_gap_status;
     VivaStatus stale_memo_status;
+    VivaStatus probe_tip_nochild_status;
+    VivaStatus probe_tip_child_status;
+    VivaStatus probe_draw_empty_status;
+    VivaStatus probe_draw_child_status;
+    int32_t tip_child_calls;
+    int32_t draw_empty_paints;
+    int32_t draw_child_paints;
+    uint32_t form_seeded_inner;
+    uint32_t form_seeded_outer;
 
     VivaStatus status_count;
     VivaStatus status[INV_MAX_STATUS];
@@ -191,6 +200,196 @@ static void run_probes(Client *c, VivaCtx ctx) {
     rec(c, st);
 }
 
+static VivaStatus VIVA_CALL tip_should_not_run(VivaCtx ctx, void *user) {
+    Client *c = (Client *)user;
+    uint32_t clicked = 0u;
+    if (c == NULL) {
+        return VIVA_ERR_INVALID_ARG;
+    }
+    c->tip_child_calls++;
+    return viva_button(c->call, ctx, 71u, "Inner tip btn", 13u, &clicked);
+}
+
+static VivaStatus VIVA_CALL empty_memo_children(VivaCtx ctx, void *user) {
+    (void)ctx;
+    (void)user;
+    return VIVA_OK;
+}
+
+static VivaStatus VIVA_CALL draw_memo_children(VivaCtx ctx, void *user) {
+    Client *c = (Client *)user;
+    if (c == NULL) {
+        return VIVA_ERR_INVALID_ARG;
+    }
+    return viva_text(c->call, ctx, 0u, "Memo with draw", 14u);
+}
+
+static VivaStatus VIVA_CALL memo_paint_empty(VivaCtx ctx, uint64_t owner, uint64_t generation,
+                                             const VivaPaintInfo *info, void *user) {
+    Client *c = (Client *)user;
+    (void)ctx;
+    (void)owner;
+    (void)generation;
+    (void)info;
+    if (c != NULL) {
+        c->draw_empty_paints++;
+    }
+    return VIVA_OK;
+}
+
+static VivaStatus VIVA_CALL memo_paint_child(VivaCtx ctx, uint64_t owner, uint64_t generation,
+                                             const VivaPaintInfo *info, void *user) {
+    Client *c = (Client *)user;
+    (void)ctx;
+    (void)owner;
+    (void)generation;
+    (void)info;
+    if (c != NULL) {
+        c->draw_child_paints++;
+    }
+    return VIVA_OK;
+}
+
+static VivaStatus VIVA_CALL scene_pending_ops_children(VivaCtx ctx, void *user) {
+    Client *c = (Client *)user;
+    VivaDrawArgs d;
+    VivaLayoutArgs lay;
+    uint32_t clicked = 0u;
+    VivaStatus st;
+
+    if (c == NULL) {
+        return VIVA_ERR_INVALID_ARG;
+    }
+    /* Pending tooltip must be consumed and rejected by memo (no children), not leaked to next button. */
+    st = viva_tooltip(c->call, ctx, VIVA_TOOLTIP_SIDE_TOP, "leaked-tip", 10u);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    c->probe_tip_nochild_status = viva_memo(c->call, ctx, 80u, 0.0f, 0.0f, 1u, NULL, NULL);
+    st = viva_button(c->call, ctx, 81u, "After tip nochild", 17u, &clicked);
+    if (st != VIVA_OK) {
+        return st;
+    }
+
+    /* Pending tooltip before memo with children must also be rejected without leaking into children. */
+    st = viva_tooltip(c->call, ctx, VIVA_TOOLTIP_SIDE_TOP, "leaked-tip-2", 12u);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    c->probe_tip_child_status = viva_memo(c->call, ctx, 82u, 0.0f, 0.0f, 1u, tip_should_not_run, c);
+
+    /* Pending draw before memo with empty children must attach to memo box, not fail dangling check. */
+    memset(&lay, 0, sizeof lay);
+    lay.size = (uint32_t)sizeof lay;
+    lay.mask = VIVA_LAYOUT_WIDTH | VIVA_LAYOUT_HEIGHT;
+    lay.width = 40.0f;
+    lay.height = 20.0f;
+    st = viva_layout(c->call, ctx, &lay);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    memset(&d, 0, sizeof d);
+    d.size = (uint32_t)sizeof d;
+    d.owner = c->owner;
+    d.generation = c->generation;
+    d.on_paint = memo_paint_empty;
+    d.user = c;
+    st = viva_draw(c->call, ctx, &d);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    c->probe_draw_empty_status = viva_memo(c->call, ctx, 83u, 0.0f, 0.0f, c->version_a, empty_memo_children, c);
+
+    /* Pending draw before memo with non-empty children must attach to memo box. */
+    st = viva_layout(c->call, ctx, &lay);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    d.on_paint = memo_paint_child;
+    st = viva_draw(c->call, ctx, &d);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    c->probe_draw_child_status = viva_memo(c->call, ctx, 84u, 0.0f, 0.0f, c->version_b, draw_memo_children, c);
+    return VIVA_OK;
+}
+
+static VivaStatus declare_memo_input(Client *c, VivaCtx ctx, uint32_t key, uint32_t is_area,
+                                     const char *aria_label, const char *seed, uint32_t *seeded, const char *prefix) {
+    VivaStr val;
+    VivaStr lbl;
+    VivaTextInputArgs a;
+    VivaInputState st_out;
+    VivaLayoutArgs lay;
+    VivaStatus st;
+    char label[128];
+    int n;
+
+    memset(&lay, 0, sizeof lay);
+    lay.size = (uint32_t)sizeof lay;
+    lay.mask = VIVA_LAYOUT_WIDTH | VIVA_LAYOUT_HEIGHT;
+    lay.width = 180.0f;
+    lay.height = is_area ? 60.0f : 32.0f;
+    st = viva_layout(c->call, ctx, &lay);
+    if (st != VIVA_OK) {
+        return st;
+    }
+
+    memset(&a, 0, sizeof a);
+    a.size = (uint32_t)sizeof a;
+    a.key = key;
+    a.owner = c->owner;
+    a.generation = c->generation;
+    lbl.data = aria_label;
+    lbl.len = (uint32_t)strlen(aria_label);
+    lbl.reserved = 0u;
+    a.label = &lbl;
+    if (!*seeded) {
+        val.data = seed;
+        val.len = (uint32_t)strlen(seed);
+        val.reserved = 0u;
+        a.value = &val;
+        *seeded = 1u;
+    }
+    memset(&st_out, 0, sizeof st_out);
+    st_out.size = (uint32_t)sizeof st_out;
+    if (is_area) {
+        st = viva_text_area(c->call, ctx, &a, &st_out);
+    } else {
+        st = viva_text_field(c->call, ctx, &a, &st_out);
+    }
+    if (st != VIVA_OK) {
+        return st;
+    }
+    n = snprintf(label, sizeof label, "%s%.*s", prefix, (int)st_out.value.len,
+                 st_out.value.data ? st_out.value.data : "");
+    if (n <= 0 || (size_t)n >= sizeof label) {
+        return VIVA_ERR_INTERNAL;
+    }
+    return viva_text(c->call, ctx, 0u, label, (uint32_t)n);
+}
+
+static VivaStatus VIVA_CALL memo_form_children(VivaCtx ctx, void *user) {
+    Client *c = (Client *)user;
+    if (c == NULL) {
+        return VIVA_ERR_INVALID_ARG;
+    }
+    return declare_memo_input(c, ctx, 1u, 0u, "Memo inner", "INNER", &c->form_seeded_inner, "memo-in:");
+}
+
+static VivaStatus VIVA_CALL scene_memo_form_children(VivaCtx ctx, void *user) {
+    Client *c = (Client *)user;
+    VivaStatus st;
+    if (c == NULL) {
+        return VIVA_ERR_INVALID_ARG;
+    }
+    st = viva_memo(c->call, ctx, 10u, 0.0f, 4.0f, c->version_a, memo_form_children, c);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    return declare_memo_input(c, ctx, 1u, c->version_b == 1u ? 1u : 0u, "Memo outer", "OUTER", &c->form_seeded_outer, "memo-out:");
+}
+
 static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
     Client *c = (Client *)instance;
     VivaStatus st;
@@ -204,6 +403,14 @@ static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
     if (c->scene == 2u) {
         run_probes(c, ctx);
         st = viva_column(c->call, ctx, 60u, 1.0f, 4.0f, scene_error_children, c);
+        return rec(c, st);
+    }
+    if (c->scene == 3u) {
+        st = viva_column(c->call, ctx, 60u, 1.0f, 4.0f, scene_pending_ops_children, c);
+        return rec(c, st);
+    }
+    if (c->scene == 4u) {
+        st = viva_column(c->call, ctx, 60u, 1.0f, 8.0f, scene_memo_form_children, c);
         return rec(c, st);
     }
     st = viva_column(c->call, ctx, 1u, 1.0f, 8.0f, root_children, c);
@@ -360,6 +567,13 @@ VIVA_PLUGIN_EXPORT int32_t VIVA_CALL viva_inv_stat(void *instance, uint32_t whic
     case 11u: return (int32_t)c->memo_error_status;
     case 12u: return (int32_t)c->after_error_status;
     case 13u: return (int32_t)c->stale_memo_status;
+    case 14u: return (int32_t)c->probe_tip_nochild_status;
+    case 15u: return (int32_t)c->probe_tip_child_status;
+    case 16u: return (int32_t)c->probe_draw_empty_status;
+    case 17u: return (int32_t)c->probe_draw_child_status;
+    case 18u: return c->tip_child_calls;
+    case 19u: return c->draw_empty_paints;
+    case 20u: return c->draw_child_paints;
     default: return -1;
     }
 }
