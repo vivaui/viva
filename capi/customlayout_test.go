@@ -539,3 +539,56 @@ func TestCustomLayoutCallbackErrorAndDisable(t *testing.T) {
 		t.Fatalf("new generation layout callback saw a bad phase: %d", got)
 	}
 }
+
+// TestCustomLayoutPathIsolatesFormState verifies that a root form control and
+// form controls inside two sibling CustomLayout containers sharing local key 1
+// map to distinct host form cells and edit independently.
+func TestCustomLayoutPathIsolatesFormState(t *testing.T) {
+	lib := openLayoutLibrary(t)
+	slot := mountLayout(t, lib, 4, 0)
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Fill().Pad(16).Gap(8).Children(func() { slot.Draw() })
+	}})
+	cfg := app.Config{Width: 360, Height: 420, Invalidator: new(app.Invalidator)}
+	driver, err := app.NewDriver(desktop.Configure(page, cfg), nil)
+	if err != nil {
+		t.Fatalf("NewDriver: %v", err)
+	}
+	t.Cleanup(driver.Close)
+
+	snap := driver.Snapshot()
+	for _, want := range []string{"root:ROOT", "l1:L1", "l2:L2"} {
+		if !hasLabel(snap, want) {
+			t.Fatalf("initial custom layout form labels missing %q: %v", want, labels(snap))
+		}
+	}
+	l1 := hitOf(t, snap, "Layout 1 input")
+	if err := driver.Click(l1.Bounds.X+l1.Bounds.Width/2, l1.Bounds.Y+l1.Bounds.Height/2); err != nil {
+		t.Fatalf("click Layout 1 input: %v", err)
+	}
+	if err := driver.Type("A"); err != nil {
+		t.Fatalf("type Layout 1: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("paint after Layout 1 edit: %v", err)
+	}
+	snap = driver.Snapshot()
+	if !hasLabel(snap, "l1:L1A") || !hasLabel(snap, "root:ROOT") || !hasLabel(snap, "l2:L2") {
+		t.Fatalf("Layout 1 edit leaked across custom layout scopes: %v", labels(snap))
+	}
+
+	l2 := hitOf(t, snap, "Layout 2 input")
+	if err := driver.Click(l2.Bounds.X+l2.Bounds.Width/2, l2.Bounds.Y+l2.Bounds.Height/2); err != nil {
+		t.Fatalf("click Layout 2 input: %v", err)
+	}
+	if err := driver.Type("B"); err != nil {
+		t.Fatalf("type Layout 2: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("paint after Layout 2 edit: %v", err)
+	}
+	snap = driver.Snapshot()
+	if !hasLabel(snap, "l1:L1A") || !hasLabel(snap, "l2:L2B") || !hasLabel(snap, "root:ROOT") {
+		t.Fatalf("Layout 2 edit leaked across custom layout scopes: %v", labels(snap))
+	}
+}

@@ -398,6 +398,7 @@ func apiCustomLayout(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int
 		stats.rejectedStale.Add(1)
 		return statusStaleCtx
 	}
+	pathPart := s.elementKeyLabel(args.key)
 	s.setKey(args.key)
 	stats.customLayout.Add(1)
 	impl := s.inst.layoutAdapter(layoutNode{
@@ -421,9 +422,11 @@ func apiCustomLayout(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int
 		return statusOK
 	}
 	var childStatus int32 = statusOK
+	s.pushPath(pathPart)
 	box.Children(func() {
 		childStatus = s.callChildren(args.children, args.childrenUser)
 	})
+	s.popPath()
 	return childStatus
 }
 

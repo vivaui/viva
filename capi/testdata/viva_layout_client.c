@@ -18,6 +18,7 @@
 #include "viva.h"
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -68,6 +69,7 @@ typedef struct Client {
     VivaStatus layout_probe[20];
     VivaStatus decl_probe[6];
     VivaStatus custom_probe[4];
+    uint32_t form_seeded[3];
 } Client;
 
 static float float_bits(uint32_t bits) {
@@ -567,6 +569,142 @@ static VivaStatus declare_layout(Client *c, VivaCtx ctx) {
     return viva_custom_layout(c->call, ctx, &custom);
 }
 
+static VivaStatus layout_form_input(Client *c, VivaCtx ctx, uint32_t slot_idx,
+                                    const char *aria_label, const char *seed, const char *prefix) {
+    VivaStr val;
+    VivaStr lbl;
+    VivaTextInputArgs a;
+    VivaInputState st_out;
+    VivaLayoutArgs lay;
+    VivaStatus st;
+    char label[128];
+    int n;
+
+    memset(&lay, 0, sizeof lay);
+    lay.size = (uint32_t)sizeof lay;
+    lay.mask = VIVA_LAYOUT_WIDTH | VIVA_LAYOUT_HEIGHT;
+    lay.width = 180.0f;
+    lay.height = 32.0f;
+    st = viva_layout(c->call, ctx, &lay);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    memset(&a, 0, sizeof a);
+    a.size = (uint32_t)sizeof a;
+    a.key = 1u; /* same local key across root and both CustomLayout containers */
+    a.owner = c->owner;
+    a.generation = c->generation;
+    lbl.data = aria_label;
+    lbl.len = (uint32_t)strlen(aria_label);
+    lbl.reserved = 0u;
+    a.label = &lbl;
+    if (!c->form_seeded[slot_idx]) {
+        val.data = seed;
+        val.len = (uint32_t)strlen(seed);
+        val.reserved = 0u;
+        a.value = &val;
+        c->form_seeded[slot_idx] = 1u;
+    }
+    memset(&st_out, 0, sizeof st_out);
+    st_out.size = (uint32_t)sizeof st_out;
+    st = viva_text_field(c->call, ctx, &a, &st_out);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    n = snprintf(label, sizeof label, "%s%.*s", prefix, (int)st_out.value.len,
+                 st_out.value.data ? st_out.value.data : "");
+    if (n <= 0 || (size_t)n >= sizeof label) {
+        return VIVA_ERR_INTERNAL;
+    }
+    return viva_text(c->call, ctx, 0u, label, (uint32_t)n);
+}
+
+static VivaStatus VIVA_CALL form_custom_layout_cb(VivaCtx ctx, uint64_t owner, uint64_t generation,
+                                                  VivaLayoutInfo *info, void *user) {
+    Client *c = (Client *)user;
+    uint32_t count = 0u;
+    uint32_t i;
+    float y = 0.0f;
+    VivaStatus st;
+
+    (void)owner;
+    (void)generation;
+    if (c == NULL || info == NULL) {
+        return VIVA_ERR_INVALID_ARG;
+    }
+    st = viva_layout_count(c->call, ctx, &count);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    switch (info->phase) {
+    case VIVA_LAYOUT_PHASE_MEASURE_WIDTH:
+        info->result = 200.0f;
+        return VIVA_OK;
+    case VIVA_LAYOUT_PHASE_PLACE_WIDTH:
+        for (i = 0u; i < count; i++) {
+            (void)viva_layout_set_width(c->call, ctx, i, 200.0f);
+            (void)viva_layout_set_x(c->call, ctx, i, info->x);
+        }
+        return VIVA_OK;
+    case VIVA_LAYOUT_PHASE_MEASURE_HEIGHT:
+        for (i = 0u; i < count; i++) {
+            float h = 0.0f;
+            if (viva_layout_height(c->call, ctx, i, &h) == VIVA_OK) {
+                y += h + 4.0f;
+            }
+        }
+        info->result = y;
+        return VIVA_OK;
+    case VIVA_LAYOUT_PHASE_PLACE_HEIGHT:
+        y = info->y;
+        for (i = 0u; i < count; i++) {
+            float h = 0.0f;
+            if (viva_layout_height(c->call, ctx, i, &h) == VIVA_OK) {
+                (void)viva_layout_set_height(c->call, ctx, i, h);
+                (void)viva_layout_set_y(c->call, ctx, i, y);
+                y += h + 4.0f;
+            }
+        }
+        return VIVA_OK;
+    default:
+        return VIVA_ERR_INVALID_ARG;
+    }
+}
+
+static VivaStatus VIVA_CALL custom_form_1_children(VivaCtx ctx, void *user) {
+    return layout_form_input((Client *)user, ctx, 1u, "Layout 1 input", "L1", "l1:");
+}
+
+static VivaStatus VIVA_CALL custom_form_2_children(VivaCtx ctx, void *user) {
+    return layout_form_input((Client *)user, ctx, 2u, "Layout 2 input", "L2", "l2:");
+}
+
+static VivaStatus declare_form_custom_layouts(Client *c, VivaCtx ctx) {
+    VivaCustomLayoutArgs custom;
+    VivaStatus st;
+
+    st = layout_form_input(c, ctx, 0u, "Root layout input", "ROOT", "root:");
+    if (st != VIVA_OK) {
+        return st;
+    }
+    memset(&custom, 0, sizeof custom);
+    custom.size = (uint32_t)sizeof custom;
+    custom.key = 10u;
+    custom.children = custom_form_1_children;
+    custom.children_user = c;
+    custom.on_layout = form_custom_layout_cb;
+    custom.layout_user = c;
+    custom.owner = c->owner;
+    custom.generation = c->generation;
+    st = viva_custom_layout(c->call, ctx, &custom);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    custom.key = 20u;
+    custom.children = custom_form_2_children;
+    return viva_custom_layout(c->call, ctx, &custom);
+}
+
 static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
     Client *c = (Client *)instance;
 
@@ -574,6 +712,9 @@ static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
         return VIVA_ERR_INVALID_ARG;
     }
     c->saved_decl_ctx = ctx;
+    if (c->scene == 4u) {
+        return declare_form_custom_layouts(c, ctx);
+    }
     return declare_layout(c, ctx);
 }
 
