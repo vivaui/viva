@@ -22,6 +22,7 @@ import (
 	"github.com/vivaui/viva/capi"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 var (
@@ -71,7 +72,7 @@ func buildContentClient() (library, error) {
 	return lib, nil
 }
 
-func loadContentLib(t *testing.T) library {
+func loadContentLib(t testing.TB) library {
 	t.Helper()
 	contentOnce.Do(func() {
 		contentLib, contentErr = buildContentClient()
@@ -82,7 +83,7 @@ func loadContentLib(t *testing.T) library {
 	return contentLib
 }
 
-func contentSym(t *testing.T, name string) uintptr {
+func contentSym(t testing.TB, name string) uintptr {
 	t.Helper()
 	if sym, ok := contentSyms[name]; ok {
 		return sym
@@ -586,4 +587,39 @@ func TestContainersMatchGoReference(t *testing.T) {
 	})
 	goDriver := openPageView(t, goContainerScene)
 	compareStyleSnapshots(t, cDriver.Snapshot(), goDriver.Snapshot())
+}
+
+// BenchmarkIconDraw measures repeated frame paints of the C icon scene to
+// confirm steady-state icon cache reuse across frames.
+func BenchmarkIconDraw(b *testing.B) {
+	lib := loadContentLib(b)
+	slot, err := capi.Mount(lib.entry)
+	if err != nil {
+		b.Fatalf("Mount: %v", err)
+	}
+	b.Cleanup(func() { _ = slot.Close() })
+	if st := int32(callContent(contentSym(b, "viva_content_set_scene"), slot.InstancePointer(), 1)); st != 0 {
+		b.Fatalf("set scene: %s", capi.Status(st))
+	}
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Fill().Children(func() { slot.Draw() })
+	}})
+	cfg := app.Config{Width: 400, Height: 300, Invalidator: new(app.Invalidator)}
+	driver, err := app.NewDriver(desktop.Configure(page, cfg), nil)
+	if err != nil {
+		b.Fatalf("NewDriver: %v", err)
+	}
+	b.Cleanup(driver.Close)
+	for i := 0; i < 3; i++ {
+		if err := driver.Paint(); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := driver.Paint(); err != nil {
+			b.Fatal(err)
+		}
+	}
 }

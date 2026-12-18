@@ -3,6 +3,7 @@
 package capi
 
 import (
+	"bytes"
 	"math"
 	"unsafe"
 
@@ -18,6 +19,7 @@ const (
 	maxIconStroke        = 4096
 	maxIconCommands      = 512
 	maxFrameIconCommands = 4096
+	maxCachedIcons       = 128
 	iconCommandMove      = uint32(gfx.PathCommandMove)
 	iconCommandLine      = uint32(gfx.PathCommandLine)
 	iconCommandQuad      = uint32(gfx.PathCommandQuad)
@@ -138,6 +140,51 @@ func readParagraphArgs(ptr unsafe.Pointer) (unsafe.Pointer, paragraphValues, int
 	return text, p, statusOK
 }
 
+// iconCacheKey identifies one validated icon payload by its metadata and raw
+// command bytes hash. Collisions are resolved by exact byte comparison against
+// the host-owned copy, so repeated declarations of the same icon reuse the same
+// stable []gfx.PathCommand backing array and hit gfx's pointer-keyed icon cache.
+type iconCacheKey struct {
+	viewBox uint32
+	viewH   uint32
+	stroke  uint32
+	cap     uint32
+	join    uint32
+	count   uint32
+	hash    uint64
+}
+
+type iconCacheEntry struct {
+	raw      []byte
+	commands []gfx.PathCommand
+}
+
+type iconCommandCache struct {
+	byKey map[iconCacheKey][]iconCacheEntry
+	total int
+}
+
+func (s *scope) finishIconCache() {
+	cache := s.iconCache
+	s.iconCache = nil
+	if cache != nil && cache.total > 0 {
+		s.inst.iconCache.Store(cache)
+	}
+}
+
+func hashBytesFNV64a(b []byte) uint64 {
+	const (
+		offset64 = 14695981039346656037
+		prime64  = 1099511628211
+	)
+	h := uint64(offset64)
+	for _, c := range b {
+		h ^= uint64(c)
+		h *= prime64
+	}
+	return h
+}
+
 // iconValues is one validated VivaIconArgs copied into host memory.
 type iconValues struct {
 	viewBox  float32
@@ -165,16 +212,16 @@ func apiIcon(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int32 {
 	if code = s.beginElement(); code != statusOK {
 		return code
 	}
-	icon, code := readIconArgs(argsPtr)
+	icon, code := readIconArgs(argsPtr, s)
 	if code != statusOK {
-		stats.rejectedInvalid.Add(1)
+		if code == statusLimit {
+			stats.rejectedLimit.Add(1)
+		} else {
+			stats.rejectedInvalid.Add(1)
+		}
 		return code
 	}
 	if len(icon.commands) > 0 {
-		if s.iconCommands+len(icon.commands) > maxFrameIconCommands {
-			stats.rejectedLimit.Add(1)
-			return statusLimit
-		}
 		s.iconCommands += len(icon.commands)
 	}
 	if code = s.declareKeyless(); code != statusOK {
@@ -199,8 +246,10 @@ func apiIcon(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int32 {
 	return statusOK
 }
 
-// readIconArgs validates a full VivaIconArgs and copies its path commands.
-func readIconArgs(ptr unsafe.Pointer) (iconValues, int32) {
+// readIconArgs validates a full VivaIconArgs and returns a stable host-owned
+// slice of path commands, reusing a cached validated slice when the icon
+// metadata and command bytes match a previous declaration on this instance.
+func readIconArgs(ptr unsafe.Pointer, s *scope) (iconValues, int32) {
 	var icon iconValues
 	if ptr == nil {
 		return icon, statusInvalidArg
@@ -237,38 +286,75 @@ func readIconArgs(ptr unsafe.Pointer) (iconValues, int32) {
 	if count > 0 && commands == nil {
 		return icon, statusInvalidArg
 	}
-	if count > 0 {
-		icon.commands = make([]gfx.PathCommand, 0, count)
-		for i := uint32(0); i < count; i++ {
-			cmd := (*pathCommandC)(unsafe.Add(commands, uintptr(i)*abiSizeVivaPathCommand))
-			switch cmd.Kind {
-			case iconCommandMove:
-				if !finitePair(cmd.X, cmd.Y) {
-					return iconValues{}, statusInvalidArg
-				}
-				icon.commands = append(icon.commands, gfx.MoveTo(cmd.X, cmd.Y))
-			case iconCommandLine:
-				if !finitePair(cmd.X, cmd.Y) {
-					return iconValues{}, statusInvalidArg
-				}
-				icon.commands = append(icon.commands, gfx.LineTo(cmd.X, cmd.Y))
-			case iconCommandQuad:
-				if !finitePair(cmd.X, cmd.Y) || !finitePair(cmd.C1X, cmd.C1Y) {
-					return iconValues{}, statusInvalidArg
-				}
-				icon.commands = append(icon.commands, gfx.QuadTo(cmd.C1X, cmd.C1Y, cmd.X, cmd.Y))
-			case iconCommandCubic:
-				if !finitePair(cmd.X, cmd.Y) || !finitePair(cmd.C1X, cmd.C1Y) || !finitePair(cmd.C2X, cmd.C2Y) {
-					return iconValues{}, statusInvalidArg
-				}
-				icon.commands = append(icon.commands, gfx.CubicTo(cmd.C1X, cmd.C1Y, cmd.C2X, cmd.C2Y, cmd.X, cmd.Y))
-			case iconCommandClose:
-				icon.commands = append(icon.commands, gfx.ClosePath())
-			default:
-				return iconValues{}, statusInvalidArg
+	if count == 0 {
+		return icon, statusOK
+	}
+	if s != nil && s.iconCommands+int(count) > maxFrameIconCommands {
+		return iconValues{}, statusLimit
+	}
+	raw := unsafe.Slice((*byte)(commands), uintptr(count)*abiSizeVivaPathCommand)
+	key := iconCacheKey{
+		viewBox: math.Float32bits(icon.viewBox),
+		viewH:   math.Float32bits(icon.viewH),
+		stroke:  math.Float32bits(icon.stroke),
+		cap:     icon.cap,
+		join:    icon.join,
+		count:   count,
+		hash:    hashBytesFNV64a(raw),
+	}
+	if s != nil && s.iconCache != nil {
+		for _, entry := range s.iconCache.byKey[key] {
+			if bytes.Equal(entry.raw, raw) {
+				icon.commands = entry.commands
+				return icon, statusOK
 			}
 		}
 	}
+	cmds := make([]gfx.PathCommand, 0, count)
+	for i := uint32(0); i < count; i++ {
+		cmd := (*pathCommandC)(unsafe.Add(commands, uintptr(i)*abiSizeVivaPathCommand))
+		switch cmd.Kind {
+		case iconCommandMove:
+			if !finitePair(cmd.X, cmd.Y) {
+				return iconValues{}, statusInvalidArg
+			}
+			cmds = append(cmds, gfx.MoveTo(cmd.X, cmd.Y))
+		case iconCommandLine:
+			if !finitePair(cmd.X, cmd.Y) {
+				return iconValues{}, statusInvalidArg
+			}
+			cmds = append(cmds, gfx.LineTo(cmd.X, cmd.Y))
+		case iconCommandQuad:
+			if !finitePair(cmd.X, cmd.Y) || !finitePair(cmd.C1X, cmd.C1Y) {
+				return iconValues{}, statusInvalidArg
+			}
+			cmds = append(cmds, gfx.QuadTo(cmd.C1X, cmd.C1Y, cmd.X, cmd.Y))
+		case iconCommandCubic:
+			if !finitePair(cmd.X, cmd.Y) || !finitePair(cmd.C1X, cmd.C1Y) || !finitePair(cmd.C2X, cmd.C2Y) {
+				return iconValues{}, statusInvalidArg
+			}
+			cmds = append(cmds, gfx.CubicTo(cmd.C1X, cmd.C1Y, cmd.C2X, cmd.C2Y, cmd.X, cmd.Y))
+		case iconCommandClose:
+			cmds = append(cmds, gfx.ClosePath())
+		default:
+			return iconValues{}, statusInvalidArg
+		}
+	}
+	if s != nil {
+		if s.iconCache == nil {
+			s.iconCache = &iconCommandCache{byKey: make(map[iconCacheKey][]iconCacheEntry, 8)}
+		} else if s.iconCache.total >= maxCachedIcons {
+			clear(s.iconCache.byKey)
+			s.iconCache.total = 0
+		}
+		rawCopy := append([]byte(nil), raw...)
+		s.iconCache.byKey[key] = append(s.iconCache.byKey[key], iconCacheEntry{
+			raw:      rawCopy,
+			commands: cmds,
+		})
+		s.iconCache.total++
+	}
+	icon.commands = cmds
 	return icon, statusOK
 }
 
