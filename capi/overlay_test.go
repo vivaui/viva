@@ -468,3 +468,144 @@ func TestOverlayRejectsInvalidArgsStaleCtxAndDisabledCallbacks(t *testing.T) {
 		}
 	}
 }
+
+// TestOverlayPathIsolatesFormState verifies that form controls inside Popover
+// body, Dialog body and Dialog footer use distinct scope paths from the outer
+// container and from each other, even when every control uses the same local
+// key (0), for both matching and differing input kinds.
+func TestOverlayPathIsolatesFormState(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		probe uint64
+	}{
+		{name: "same_kind", probe: 0},
+		{name: "mixed_textarea_outer", probe: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lib := openOverlayLibrary(t)
+			slot := overlayMount(t, lib)
+			instance := slot.InstancePointer()
+			if st := overlayCall(t, lib, "viva_overlay_set_scene", instance, 2, tc.probe); st != 0 {
+				t.Fatalf("set scene 2: %s", capi.Status(st))
+			}
+			// Open dialog first and test outer vs dialog body vs dialog footer.
+			if st := overlayCall(t, lib, "viva_overlay_set_open", instance, 2, 1); st != 0 {
+				t.Fatalf("open dialog: %s", capi.Status(st))
+			}
+			driver, _ := openOverlayDriver(t, func() {
+				ui.Column().Fill().Pad(16).Gap(8).Children(func() { slot.Draw() })
+			})
+			if err := driver.Paint(); err != nil {
+				t.Fatalf("initial paint: %v", err)
+			}
+			snap := driver.Snapshot()
+			for _, want := range []string{"outer:OUTER", "body:BODY", "footer:FOOTER"} {
+				if !hasLabel(snap, want) {
+					t.Fatalf("initial dialog overlay labels missing %q: %v (active=%v lastErr=%v)", want, labels(snap), slot.Active(), capi.LastError())
+				}
+			}
+			bodyHit := hitOf(t, snap, "Dialog body field")
+			if err := driver.Click(centered(bodyHit).X, centered(bodyHit).Y); err != nil {
+				t.Fatalf("click dialog body field: %v", err)
+			}
+			if err := driver.Type("X"); err != nil {
+				t.Fatalf("type in dialog body: %v", err)
+			}
+			if err := driver.Paint(); err != nil {
+				t.Fatalf("paint after dialog body type: %v", err)
+			}
+			snap = driver.Snapshot()
+			if !hasLabel(snap, "body:BODYX") || !hasLabel(snap, "outer:OUTER") || !hasLabel(snap, "footer:FOOTER") {
+				t.Fatalf("dialog body edit leaked across scopes: %v", labels(snap))
+			}
+
+			footerHit := hitOf(t, snap, "Dialog footer field")
+			if err := driver.Click(centered(footerHit).X, centered(footerHit).Y); err != nil {
+				t.Fatalf("click dialog footer field: %v", err)
+			}
+			if err := driver.Type("Y"); err != nil {
+				t.Fatalf("type in dialog footer: %v", err)
+			}
+			if err := driver.Paint(); err != nil {
+				t.Fatalf("paint after dialog footer type: %v", err)
+			}
+			snap = driver.Snapshot()
+			if !hasLabel(snap, "footer:FOOTERY") || !hasLabel(snap, "body:BODYX") || !hasLabel(snap, "outer:OUTER") || !hasLabel(snap, "outer1:OUTER1") {
+				t.Fatalf("dialog footer edit leaked across scopes: %v", labels(snap))
+			}
+
+			// Close dialog, open popover, verify popover body is isolated from outer too.
+			if st := overlayCall(t, lib, "viva_overlay_set_open", instance, 2, 0); st != 0 {
+				t.Fatalf("close dialog: %s", capi.Status(st))
+			}
+			if st := overlayCall(t, lib, "viva_overlay_set_open", instance, 1, 1); st != 0 {
+				t.Fatalf("open popover: %s", capi.Status(st))
+			}
+			if err := driver.Paint(); err != nil {
+				t.Fatalf("paint popover: %v", err)
+			}
+			snap = driver.Snapshot()
+			if !hasLabel(snap, "pop:POP") || !hasLabel(snap, "outer:OUTER") {
+				t.Fatalf("popover initial labels missing: %v", labels(snap))
+			}
+			popHit := hitOf(t, snap, "Popover field")
+			if err := driver.Click(centered(popHit).X, centered(popHit).Y); err != nil {
+				t.Fatalf("click popover field: %v", err)
+			}
+			if err := driver.Type("Z"); err != nil {
+				t.Fatalf("type in popover: %v", err)
+			}
+			if err := driver.Paint(); err != nil {
+				t.Fatalf("paint after popover type: %v", err)
+			}
+			snap = driver.Snapshot()
+			if !hasLabel(snap, "pop:POPZ") || !hasLabel(snap, "outer:OUTER") {
+				t.Fatalf("popover body edit leaked to outer field: %v", labels(snap))
+			}
+		})
+	}
+
+	// Verify dialog body and dialog footer do not share a form cell even when
+	// both use the exact same local key (0) under the same dialog key (3).
+	t.Run("dialog_body_vs_footer_same_key", func(t *testing.T) {
+		lib := openOverlayLibrary(t)
+		slot := overlayMount(t, lib)
+		instance := slot.InstancePointer()
+		if st := overlayCall(t, lib, "viva_overlay_set_scene", instance, 2, 2); st != 0 {
+			t.Fatalf("set scene 2 probe 2: %s", capi.Status(st))
+		}
+		if st := overlayCall(t, lib, "viva_overlay_set_open", instance, 2, 1); st != 0 {
+			t.Fatalf("open dialog: %s", capi.Status(st))
+		}
+		driver, _ := openOverlayDriver(t, func() {
+			ui.Column().Fill().Pad(16).Gap(8).Children(func() { slot.Draw() })
+		})
+		if err := driver.Paint(); err != nil {
+			t.Fatalf("initial paint: %v", err)
+		}
+		bodyHit := hitOf(t, driver.Snapshot(), "Dialog body field")
+		if err := driver.Click(centered(bodyHit).X, centered(bodyHit).Y); err != nil {
+			t.Fatalf("click dialog body field: %v", err)
+		}
+		if err := driver.Type("!"); err != nil {
+			t.Fatalf("type in dialog body: %v", err)
+		}
+		if err := driver.Paint(); err != nil {
+			t.Fatalf("paint after body type: %v", err)
+		}
+		if !hasLabel(driver.Snapshot(), "body:BODY!") {
+			t.Fatalf("dialog body did not update: %v", labels(driver.Snapshot()))
+		}
+		// Switch the same dialog key (3) to declare footer with key 0 instead of body.
+		if st := overlayCall(t, lib, "viva_overlay_set_scene", instance, 2, 3); st != 0 {
+			t.Fatalf("set scene 2 probe 3: %s", capi.Status(st))
+		}
+		if err := driver.Paint(); err != nil {
+			t.Fatalf("paint footer-only dialog: %v", err)
+		}
+		snap := driver.Snapshot()
+		if !hasLabel(snap, "footer:FOOTER") || hasLabel(snap, "footer:BODY!") {
+			t.Fatalf("dialog footer reused dialog body's form cell: %v", labels(snap))
+		}
+	})
+}

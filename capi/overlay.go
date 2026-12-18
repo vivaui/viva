@@ -4,6 +4,7 @@ package capi
 
 import (
 	"math"
+	"strconv"
 	"unsafe"
 
 	"github.com/vivaui/viva/style"
@@ -525,8 +526,11 @@ func apiPopover(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int
 		KeepOpenOnAnchor:    a.flags&popoverFlagKeepOpenOnAnchor != 0,
 	}
 	bodyStatus := int32(statusOK)
+	popPath := "pop:" + strconv.FormatUint(uint64(a.key), 10)
 	body := func() {
 		if a.body != 0 {
+			s.pushPath(popPath)
+			defer s.popPath()
 			bodyStatus = s.callChildren(a.body, a.user)
 		}
 	}
@@ -636,10 +640,20 @@ func apiDialog(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int3
 	var bodyFn, footerFn func()
 	bodyStatus, footerStatus := int32(statusOK), int32(statusOK)
 	if a.body != 0 {
-		bodyFn = func() { bodyStatus = s.callChildren(a.body, a.bodyUser) }
+		bodyPath := "dlg-body:" + strconv.FormatUint(uint64(a.key), 10)
+		bodyFn = func() {
+			s.pushPath(bodyPath)
+			defer s.popPath()
+			bodyStatus = s.callChildren(a.body, a.bodyUser)
+		}
 	}
 	if a.footer != 0 {
-		footerFn = func() { footerStatus = s.callChildren(a.footer, a.footerUser) }
+		footerPath := "dlg-footer:" + strconv.FormatUint(uint64(a.key), 10)
+		footerFn = func() {
+			s.pushPath(footerPath)
+			defer s.popPath()
+			footerStatus = s.callChildren(a.footer, a.footerUser)
+		}
 	}
 	spec := ui.ModalSpec{
 		Description: description,

@@ -11,6 +11,7 @@
 #include "viva.h"
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -55,6 +56,7 @@ typedef struct Client {
 
     VivaCtx last_ctx;
     uint32_t probe_status[24];
+    uint32_t form_seeded[5];
 } Client;
 
 static VivaStatus row_item(Client *c, VivaCtx ctx, const char *label, uint32_t len, uint32_t flags,
@@ -544,12 +546,144 @@ static VivaStatus VIVA_CALL root_children(VivaCtx ctx, void *user) {
     return VIVA_OK;
 }
 
+static VivaStatus overlay_form_input(Client *c, VivaCtx ctx, uint32_t key, uint32_t slot_idx, uint32_t is_area,
+                                     const char *aria_label, const char *seed, const char *prefix) {
+    VivaStr val;
+    VivaStr lbl;
+    VivaTextInputArgs a;
+    VivaInputState st_out;
+    VivaLayoutArgs lay;
+    VivaStatus st;
+    char label[128];
+    int n;
+
+    memset(&lay, 0, sizeof lay);
+    lay.size = (uint32_t)sizeof lay;
+    lay.mask = VIVA_LAYOUT_WIDTH | VIVA_LAYOUT_HEIGHT;
+    lay.width = 160.0f;
+    lay.height = is_area ? 48.0f : 32.0f;
+    st = viva_layout(c->call, ctx, &lay);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    memset(&a, 0, sizeof a);
+    a.size = (uint32_t)sizeof a;
+    a.key = key;
+    a.owner = c->owner;
+    a.generation = c->generation;
+    lbl.data = aria_label;
+    lbl.len = (uint32_t)strlen(aria_label);
+    lbl.reserved = 0u;
+    a.label = &lbl;
+    if (!c->form_seeded[slot_idx]) {
+        val.data = seed;
+        val.len = (uint32_t)strlen(seed);
+        val.reserved = 0u;
+        a.value = &val;
+        c->form_seeded[slot_idx] = 1u;
+    }
+    memset(&st_out, 0, sizeof st_out);
+    st_out.size = (uint32_t)sizeof st_out;
+    st = is_area ? viva_text_area(c->call, ctx, &a, &st_out) : viva_text_field(c->call, ctx, &a, &st_out);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    n = snprintf(label, sizeof label, "%s%.*s", prefix, (int)st_out.value.len,
+                 st_out.value.data ? st_out.value.data : "");
+    if (n <= 0 || (size_t)n >= sizeof label) {
+        return VIVA_ERR_INTERNAL;
+    }
+    return viva_text(c->call, ctx, 0u, label, (uint32_t)n);
+}
+
+static VivaStatus VIVA_CALL form_popover_body(VivaCtx ctx, void *user) {
+    return overlay_form_input((Client *)user, ctx, 0u, 1u, 0u, "Popover field", "POP", "pop:");
+}
+
+static VivaStatus VIVA_CALL form_dialog_body(VivaCtx ctx, void *user) {
+    return overlay_form_input((Client *)user, ctx, 0u, 2u, 0u, "Dialog body field", "BODY", "body:");
+}
+
+static VivaStatus VIVA_CALL form_dialog_footer(VivaCtx ctx, void *user) {
+    Client *c = (Client *)user;
+    uint32_t key = c->probe == 3u ? 0u : 1u;
+    return overlay_form_input(c, ctx, key, 3u, 0u, "Dialog footer field", "FOOTER", "footer:");
+}
+
+static VivaStatus VIVA_CALL form_overlay_root(VivaCtx ctx, void *user) {
+    Client *c = (Client *)user;
+    uint32_t clicked = 0u;
+    uint32_t state = 0u;
+    VivaStatus st;
+
+    st = overlay_form_input(c, ctx, 0u, 0u, c->probe == 1u ? 1u : 0u, "Outer field", "OUTER", "outer:");
+    if (st != VIVA_OK) {
+        return st;
+    }
+    st = overlay_form_input(c, ctx, 1u, 4u, 0u, "Outer field 1", "OUTER1", "outer1:");
+    if (st != VIVA_OK) {
+        return st;
+    }
+    st = viva_button(c->call, ctx, 11u, "Anchor", 6u, &clicked);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    {
+        VivaStr title = SPAN("Pop");
+        VivaPopoverArgs a;
+        memset(&a, 0, sizeof a);
+        a.size = (uint32_t)sizeof a;
+        a.key = 2u;
+        a.anchor_key = 11u;
+        a.side = VIVA_POPOVER_BOTTOM;
+        a.align = VIVA_ALIGN_START;
+        a.open = c->panel_open;
+        a.width = 200.0f;
+        a.title = &title;
+        a.body = form_popover_body;
+        a.user = c;
+        st = viva_popover(c->call, ctx, &a, &state);
+        if (st != VIVA_OK) {
+            return st;
+        }
+        c->panel_open = (state & VIVA_OVERLAY_OPEN) != 0u ? 1u : 0u;
+    }
+    {
+        VivaStr title = SPAN("Dlg");
+        VivaDialogArgs a;
+        memset(&a, 0, sizeof a);
+        a.size = (uint32_t)sizeof a;
+        a.key = 3u;
+        a.width = 280.0f;
+        a.height = 240.0f;
+        a.open = c->dialog_open;
+        a.title = &title;
+        if (c->probe != 3u) {
+            a.body = form_dialog_body;
+            a.body_user = c;
+        }
+        if (c->probe != 2u) {
+            a.footer = form_dialog_footer;
+            a.footer_user = c;
+        }
+        st = viva_dialog(c->call, ctx, &a, &state);
+        if (st != VIVA_OK) {
+            return st;
+        }
+        c->dialog_open = (state & VIVA_OVERLAY_OPEN) != 0u ? 1u : 0u;
+    }
+    return VIVA_OK;
+}
+
 static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
     Client *c = (Client *)instance;
     if (c == NULL || c->call == NULL) {
         return VIVA_ERR_INVALID_ARG;
     }
     c->last_ctx = ctx;
+    if (c->scene == 2u) {
+        return viva_column(c->call, ctx, 1u, 1.0f, 8.0f, form_overlay_root, c);
+    }
     return viva_column(c->call, ctx, 1u, 1.0f, 8.0f, root_children, c);
 }
 
