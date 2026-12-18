@@ -23,6 +23,7 @@
     AVPlayerItem *_item;
     AVPlayerItemVideoOutput *_output;
     NSString *_tempPath; // the file memory-held data was written to, or nil
+    BOOL _closed;
     atomic_bool _ended;
     atomic_uint_least64_t _seekSeq;
     atomic_uint_least64_t _seekDone;
@@ -66,7 +67,8 @@
         return nil;
     }
     [item addOutput:output];
-    AVPlayer *player = [[AVPlayer alloc] initWithPlayerItem:item];
+    // Delay attachment so the first frame never flashes in encoded orientation.
+    AVPlayer *player = [[AVPlayer alloc] init];
     if (player == nil) {
         [output release];
         if (error != NULL) {
@@ -87,7 +89,51 @@
                                              selector:@selector(itemDidPlayToEnd:)
                                                  name:AVPlayerItemDidPlayToEndTimeNotification
                                                object:item];
+    [self prepareVideo];
     return self;
+}
+
+// Unlike AVPlayerLayer, AVPlayerItemVideoOutput can return unrotated pixels.
+// Keep direct output for tracks that need no display transform.
+- (void)prepareVideo {
+    AVAsset *asset = _item.asset;
+    // Set videoComposition on the main thread for macOS 12. Fall back to direct playback on failure.
+    void (^attach)(AVVideoComposition *, NSError *) = ^(AVVideoComposition *composition, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            @synchronized (self) {
+                if (_closed) {
+                    return;
+                }
+                if (composition != nil) {
+                    _item.videoComposition = composition;
+                }
+                [_player replaceCurrentItemWithPlayerItem:_item];
+            }
+        });
+    };
+    [asset loadTracksWithMediaType:AVMediaTypeVideo completionHandler:^(NSArray<AVAssetTrack *> *tracks, NSError *error) {
+        @autoreleasepool {
+            // Avoid mixing multiple tracks. Translation alone does not affect orientation.
+            if (tracks.count != 1) {
+                attach(nil, error);
+                return;
+            }
+            CGAffineTransform t = tracks.firstObject.preferredTransform;
+            if ((t.a == 1 && t.b == 0 && t.c == 0 && t.d == 1) || !asset.composable) {
+                attach(nil, nil);
+                return;
+            }
+            if (@available(macOS 13.0, *)) {
+                [AVVideoComposition videoCompositionWithPropertiesOfAsset:asset completionHandler:attach];
+            } else {
+                // Keep the synchronous macOS 12 fallback off the main thread.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+                attach([AVVideoComposition videoCompositionWithPropertiesOfAsset:asset], nil);
+#pragma clang diagnostic pop
+            }
+        }
+    }];
 }
 
 - (void)itemDidPlayToEnd:(NSNotification *)notification {
@@ -95,6 +141,13 @@
 }
 
 - (void)close {
+    @synchronized (self) {
+        if (_closed) {
+            return;
+        }
+        _closed = YES;
+    }
+    [_item.asset cancelLoading];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [_player pause];
     [_player replaceCurrentItemWithPlayerItem:nil];
@@ -330,7 +383,8 @@ void viva_media_seek(viva_media_engine *engine, double seconds) {
         VivaMediaEngine *me = (VivaMediaEngine *)engine->object;
         uint64_t seq = atomic_fetch_add(&me->_seekSeq, 1) + 1;
         CMTime time = CMTimeMakeWithSeconds(seconds, 600);
-        [me->_player seekToTime:time
+        // Seek the item directly while the player may still have no current item.
+        [me->_item seekToTime:time
                 toleranceBefore:kCMTimeZero
                  toleranceAfter:kCMTimeZero
               completionHandler:^(BOOL finished) {
