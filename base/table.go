@@ -18,6 +18,16 @@ type TableSource interface {
 	Cell(row, column int) string
 }
 
+// TableRowTinter is an optional extra a TableSource can implement to give an
+// individual row a background colour, as a data grid marks a changed or an error
+// row. A source that does not implement it paints exactly as before -- the
+// interface is additive, so every existing TableSource keeps working. The bool is
+// false when the row has no tint of its own. A row's own tint is painted under the
+// row's state, so a selected or hovered row still shows its state on top.
+type TableRowTinter interface {
+	RowTint(row int) (gfx.Color, bool)
+}
+
 // TableRows is a TableSource for text that is already in memory.
 type TableRows [][]string
 

@@ -23,6 +23,10 @@ func paintTableRows(f *Frame, t *TableDecl, rows Rect, First, Last int, top, con
 	}
 	cells := w.GetCells()[:len(t.GetSpec().Columns)]
 	lead := t.GetLead()
+	// A source may tint an individual row (a grid marks a changed or an error row).
+	// The interface is optional, so an ordinary source pays one failed type
+	// assertion per paint and nothing else.
+	tinter, _ := t.GetSpec().Source.(base.TableRowTinter)
 	for row := First; row < Last; row++ {
 		for column := range cells {
 			if column < lead {
@@ -31,7 +35,18 @@ func paintTableRows(f *Frame, t *TableDecl, rows Rect, First, Last int, top, con
 			}
 			cells[column] = t.GetSpec().Source.Cell(row, column-lead)
 		}
-		if t.GetSpec().Striped && row%2 == 1 {
+		// A row's own tint wins over the stripe: a grid marks a changed or an
+		// error row even on a row where a stripe would normally appear. The row's
+		// state (selected, hovered) is painted by RowState over the tint, so it
+		// still shows on top.
+		tinted := false
+		if tinter != nil {
+			if tint, ok := tinter.RowTint(row); ok {
+				canvas.Fill(Rect{X: rows.X, Y: top + float32(row)*rowHeight, Width: contentWidth, Height: rowHeight}, tint)
+				tinted = true
+			}
+		}
+		if !tinted && t.GetSpec().Striped && row%2 == 1 {
 			stripe := f.Palette.Muted
 			stripe.Alpha *= 0.6
 			canvas.Fill(Rect{X: rows.X, Y: top + float32(row)*rowHeight, Width: contentWidth, Height: rowHeight}, stripe)
