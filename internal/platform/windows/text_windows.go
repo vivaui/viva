@@ -59,9 +59,6 @@ type labelTexture struct {
 	// spans are the columns of an lcd grid label's texture that are text of one color;
 	// empty for a label that is all in label.Color.
 	spans []colorSpan
-	// lastSharedID remembers the last shared media texture this label drew so
-	// a transient keyed-mutex timeout keeps showing it instead of flickering.
-	lastSharedID uint64
 }
 type bitmapInfoHeader struct {
 	Size               uint32
@@ -323,9 +320,6 @@ func gridInkWidth(runs []gfx.TextRun, cellWidth, scale float32) int {
 func (label *labelTexture) update(next platform.TextLabel) {
 	if labelContentChanged(label.label, next) {
 		label.stale = true
-	}
-	if next.TextureID == 0 {
-		label.lastSharedID = 0
 	}
 	// The runs belong to the caller's frame; keep a copy for the next comparison.
 	label.runs = append(label.runs[:0], next.Runs...)

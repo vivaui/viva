@@ -72,6 +72,34 @@ func TestClippedAwayTextureIsDropped(t *testing.T) {
 	}
 }
 
+// The renderer scissors a shared texture to its label's clip instead of the
+// builder cutting the image, so the same texture drawn through a different
+// clip is a different picture the platform must be told about.
+func TestTextureClipChangeSendsTheLabelsAgain(t *testing.T) {
+	var canvas gfx.Canvas
+	texture := gfx.NativeTexture{ID: 5, Handle: 0x99, Width: 64, Height: 32, Version: 4}
+	paint := func(clip gfx.Rect) {
+		canvas.Clip(clip)
+		canvas.DrawTexture(&texture, gfx.Rect{X: 10, Y: 20, Width: 80, Height: 40}, 0)
+		canvas.Unclip()
+	}
+	paint(gfx.Rect{X: 20, Y: 20, Width: 40, Height: 20})
+	builder := New(&canvas)
+	if _, err := builder.Build(); err != nil {
+		t.Fatal(err)
+	}
+	newClip := gfx.Rect{X: 20, Y: 20, Width: 20, Height: 20}
+	canvas.Reset()
+	paint(newClip)
+	frame, err := builder.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(frame.TextLabels) != 1 || !frame.TextLabels[0].Clipped || frame.TextLabels[0].Clip != newClip {
+		t.Fatalf("labels = %+v, want the texture under the new clip %+v", frame.TextLabels, newClip)
+	}
+}
+
 func TestSameImageBitmapComparesTextures(t *testing.T) {
 	a := gfx.Image{Texture: &gfx.NativeTexture{ID: 1, Handle: 2, Width: 4, Height: 4, Version: 1}}
 	b := gfx.Image{Texture: &gfx.NativeTexture{ID: 1, Handle: 2, Width: 4, Height: 4, Version: 1}}

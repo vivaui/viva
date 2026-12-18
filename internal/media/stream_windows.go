@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 )
@@ -54,6 +55,7 @@ type streamDecoder struct {
 	staging uintptr // ID3D11Texture2D for ReadPixels, made on first use
 
 	mu           sync.Mutex
+	closing      atomic.Bool // set by Close before it waits for mu
 	closed       bool
 	failure      error
 	streaming    bool
@@ -144,6 +146,18 @@ const (
 	videoCtxBlt                 = 53
 
 	keyedMutexBusy = 0x102 // WAIT_TIMEOUT from IDXGIKeyedMutex::AcquireSync
+)
+
+const (
+	// slotWaitSliceMillis is one AcquireSync wait for a shared surface slot.
+	slotWaitSliceMillis = 20
+	// slotWaitBudgetMillis is how long a picture or readback waits for the
+	// renderer to let go of a slot before it is reported as busy. The renderer
+	// holds a slot only while it submits one frame's draws, so a wait lasts at
+	// most one present; giving up after a short slice instead would drop a
+	// picture the decoder already consumed, leaving its rectangle showing an
+	// older frame until something happened to repaint it whole.
+	slotWaitBudgetMillis = 1000
 )
 
 const (
@@ -633,7 +647,9 @@ func (d *streamDecoder) ReadPixels(dst []byte, rect Rect) error {
 		}
 	}
 	slot := &d.slots[d.curSlot]
-	if hr := invoke(slot.mutex, keyedMutexAcquire, 0, 100); hresultFailed(hr) || hr == keyedMutexBusy {
+	if hr := d.acquireSlot(slot); hresultFailed(hr) {
+		return streamError("IDXGIKeyedMutex.AcquireSync", hr)
+	} else if hr == keyedMutexBusy {
 		return errors.New("video: the shared surface is busy")
 	}
 	invoke(d.context, contextCopyResource, d.staging, slot.tex)
@@ -838,6 +854,26 @@ func (d *streamDecoder) drainOutputs(currentDest streamRect, drew *bool, updated
 	return nil
 }
 
+// acquireSlot waits until the renderer releases slot's keyed mutex and acquires
+// it for the decoder. A renderer holds a shared texture only while it submits
+// one frame's draws, so the wait is bounded by one present; the whole wait is
+// spent before giving up rather than dropping a picture on the first busy
+// slice. It returns the granted key's status, or keyedMutexBusy when the
+// renderer kept the slot for the whole budget, or a real failure status.
+func (d *streamDecoder) acquireSlot(slot *frameSlot) uintptr {
+	for waited := 0; waited < slotWaitBudgetMillis; waited += slotWaitSliceMillis {
+		if d.closing.Load() {
+			return eNotImplemented
+		}
+		hr := invoke(slot.mutex, keyedMutexAcquire, 0, slotWaitSliceMillis)
+		if hr == keyedMutexBusy {
+			continue
+		}
+		return hr
+	}
+	return keyedMutexBusy
+}
+
 // presentSample converts the NV12 texture of sample into the persistent BGRA
 // surface texture and returns whether a new picture was drawn.
 func (d *streamDecoder) presentSample(sample uintptr, dest streamRect) (streamRect, bool, error) {
@@ -906,8 +942,13 @@ func (d *streamDecoder) presentSample(sample uintptr, dest streamRect) (streamRe
 		target = 1 - d.curSlot
 	}
 	slot := &d.slots[target]
-	if hr := invoke(slot.mutex, keyedMutexAcquire, 0, 100); hresultFailed(hr) || hr == keyedMutexBusy {
-		return streamRect{}, false, nil
+	if hr := d.acquireSlot(slot); hresultFailed(hr) {
+		return streamRect{}, false, streamError("IDXGIKeyedMutex.AcquireSync", hr)
+	} else if hr == keyedMutexBusy {
+		// The picture is already decoded and consumed; reporting the busy slot
+		// as an error lets the caller restart the stream instead of dropping
+		// this frame's update without a trace.
+		return streamRect{}, false, errors.New("video: the shared surface stayed busy")
 	}
 	// A partial picture keeps the rest of the surface: copy the other slot
 	// into this one before drawing into it.
@@ -1023,7 +1064,7 @@ func (d *streamDecoder) ensureSlots() error {
 			}
 			return streamError("ID3D11Device.CreateRenderTargetView(surface)", hr)
 		}
-		if hr := invoke(d.slots[i].mutex, keyedMutexAcquire, 0, 100); hresultFailed(hr) || hr == keyedMutexBusy {
+		if hr := d.acquireSlot(&d.slots[i]); hresultFailed(hr) || hr == keyedMutexBusy {
 			releaseCom(&rtv)
 			for j := range d.slots {
 				freeSharedSlot(&d.slots[j])
@@ -1068,6 +1109,9 @@ func (d *streamDecoder) Close() {
 	if d == nil {
 		return
 	}
+	// Let a Decode waiting for a renderer frame leave its wait, so closing
+	// does not have to wait out the whole slot budget.
+	d.closing.Store(true)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {

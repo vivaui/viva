@@ -23,9 +23,15 @@ const (
 	sharedWaitTimeout         = 0x102      // WaitForSingleObject's timeout HRESULT
 	dxgiErrorDeviceRemoved    = 0x887a0005 // DXGI_ERROR_DEVICE_REMOVED
 	dxgiErrorDeviceReset      = 0x887a0007 // DXGI_ERROR_DEVICE_RESET
-	sharedAcquireTimeout      = 100        // ms a frame waits for the engine to finish writing
-	sharedSweepFrames         = 240        // frames an unused texture stays open
-	sharedSweepAge            = 5 * time.Second
+	// sharedAcquireSlice and sharedAcquireBudget bound how long a frame waits
+	// for a media engine to finish writing a slot. The engine holds the mutex
+	// for one picture's copy and blit, so the wait is milliseconds; a single
+	// short try-lock would skip the picture whenever the engine was writing
+	// and leave a hole in an otherwise complete frame.
+	sharedAcquireSlice  = 10
+	sharedAcquireBudget = 1000
+	sharedSweepFrames   = 240 // frames an unused texture stays open
+	sharedSweepAge      = 5 * time.Second
 )
 
 var (
@@ -91,10 +97,13 @@ func (texture *sharedTexture) close() {
 
 // sharedView returns the view of a label's shared texture, opening it the
 // first time and acquiring its keyed mutex for this frame, or nil when the
-// texture cannot be opened or the engine is still writing it. The frame's
-// mutexes are released by releaseShared once its draws are issued.
+// texture cannot be opened or the engine held it for the whole wait. The
+// frame's mutexes are released by releaseShared once its draws are issued.
 func (renderer *renderer) sharedView(label platform.TextLabel) *sharedTexture {
 	if label.TextureHandle == 0 || label.TextureID == 0 {
+		return nil
+	}
+	if _, busy := renderer.sharedBusy[label.TextureID]; busy {
 		return nil
 	}
 	if renderer.device1 == 0 {
@@ -117,6 +126,7 @@ func (renderer *renderer) sharedView(label platform.TextLabel) *sharedTexture {
 			if code != dxgiErrorDeviceRemoved && code != dxgiErrorDeviceReset {
 				media.ReportSharedTextureError(label.TextureID, err)
 			}
+			renderer.markSharedBusy(label.TextureID)
 			return nil
 		}
 		if renderer.shared == nil {
@@ -125,10 +135,31 @@ func (renderer *renderer) sharedView(label platform.TextLabel) *sharedTexture {
 		renderer.shared[label.TextureID] = opened
 		entry = opened
 	}
-	return renderer.acquireShared(entry)
+	if acquired := renderer.acquireShared(entry); acquired != nil {
+		return acquired
+	}
+	renderer.markSharedBusy(label.TextureID)
+	if !renderer.deviceLost() {
+		// The engine kept the texture for the whole budget or its mutex
+		// failed: tell it, so it can restart its decoder instead of holding a
+		// slot no frame can read.
+		media.ReportSharedTextureError(label.TextureID, errors.New("the shared surface stayed busy"))
+	}
+	return nil
 }
 
-// acquireShared acquires entry's keyed mutex for the current frame.
+// markSharedBusy remembers that this frame could not acquire texture id, so
+// its other draws skip the same wait.
+func (renderer *renderer) markSharedBusy(id uint64) {
+	if renderer.sharedBusy == nil {
+		renderer.sharedBusy = make(map[uint64]struct{})
+	}
+	renderer.sharedBusy[id] = struct{}{}
+}
+
+// acquireShared acquires entry's keyed mutex for the current frame, waiting
+// across slices until the engine finishes writing the slot. It returns nil
+// when the mutex stays busy for the whole budget, was abandoned, or failed.
 func (renderer *renderer) acquireShared(entry *sharedTexture) *sharedTexture {
 	if entry == nil {
 		return nil
@@ -136,20 +167,26 @@ func (renderer *renderer) acquireShared(entry *sharedTexture) *sharedTexture {
 	if entry.frame == renderer.frameNumber {
 		return entry
 	}
-	status := comCall2(entry.mutex, keyedAcquireSync, 0, sharedAcquireTimeout)
-	if status == sharedWaitAbandoned {
-		// Ownership was granted, so release immediately, but skip drawing
-		// potentially inconsistent pixels.
-		comCall1(entry.mutex, keyedReleaseSync, 0)
-		return nil
+	for waited := 0; waited < sharedAcquireBudget; waited += sharedAcquireSlice {
+		status := comCall2(entry.mutex, keyedAcquireSync, 0, sharedAcquireSlice)
+		if status == sharedWaitAbandoned {
+			// Ownership was granted, so release immediately, but skip drawing
+			// potentially inconsistent pixels.
+			comCall1(entry.mutex, keyedReleaseSync, 0)
+			return nil
+		}
+		if status == sharedWaitTimeout {
+			continue
+		}
+		if err := hresult(status); err != nil {
+			return nil
+		}
+		entry.frame = renderer.frameNumber
+		entry.lastUsed = time.Now()
+		renderer.acquired = append(renderer.acquired, entry)
+		return entry
 	}
-	if err := hresult(status); err != nil || status == sharedWaitTimeout {
-		return nil
-	}
-	entry.frame = renderer.frameNumber
-	entry.lastUsed = time.Now()
-	renderer.acquired = append(renderer.acquired, entry)
-	return entry
+	return nil
 }
 
 // openShared opens a label's texture on the renderer's device and makes the
@@ -175,9 +212,9 @@ func (renderer *renderer) openShared(label platform.TextLabel) (*sharedTexture, 
 }
 
 // drawSharedTexture draws a shared-texture label with the text pipeline's
-// quad shader, narrowed to its scissor. If the latest slot's keyed mutex times
-// out, it falls back to the last valid slot drawn by this label to avoid a
-// blank-frame flicker.
+// quad shader, narrowed to its scissor. A label whose texture cannot be
+// acquired is not drawn: drawing an older slot in its place would put a
+// different picture under this frame's regions.
 func (renderer *renderer) drawSharedTexture(label *labelTexture, scale float32, width, height int, frame *frameConstants, current *scissorRect, clip scissorRect) error {
 	l := label.label
 	if label.picture != nil || label.view != 0 || label.texture != 0 {
@@ -185,13 +222,9 @@ func (renderer *renderer) drawSharedTexture(label *labelTexture, scale float32, 
 		label.dropTexture()
 	}
 	entry := renderer.sharedView(l)
-	if entry == nil && label.lastSharedID != 0 && label.lastSharedID != l.TextureID && !media.IsSharedTextureRetired(label.lastSharedID) {
-		entry = renderer.acquireShared(renderer.shared[label.lastSharedID])
-	}
 	if entry == nil {
 		return nil
 	}
-	label.lastSharedID = entry.id
 	scissor, visible := labelScissor(l, scale, width, height)
 	if visible {
 		scissor, visible = intersectScissor(scissor, clip)

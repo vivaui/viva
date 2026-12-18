@@ -195,7 +195,11 @@ type renderer struct {
 	noLabelBatch bool
 	// shared are the media engine textures opened on this device, by texture
 	// ID, and acquired are the ones this frame holds, released at its end.
+	// sharedBusy names the textures a frame already failed to acquire, so the
+	// frame's other rectangles and labels do not each wait the whole budget
+	// again for the same engine.
 	shared      map[uint64]*sharedTexture
+	sharedBusy  map[uint64]struct{}
 	acquired    []*sharedTexture
 	frameNumber uint64
 	// windowDevice is the shared device the renderer draws with, or zero when it
@@ -876,6 +880,7 @@ func (renderer *renderer) draw(width, height int, scale float32) error {
 
 func (renderer *renderer) drawOnce(width, height int, scale float32, damage raster.Region) error {
 	renderer.frameNumber++
+	clear(renderer.sharedBusy)
 	defer func() {
 		renderer.releaseShared()
 		renderer.sweepShared(false)

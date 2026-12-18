@@ -1330,6 +1330,11 @@ func sameImages(left, right []gfx.Image) bool {
 		if !sameTexture(a.Texture, b.Texture) {
 			return false
 		}
+		// A shared texture is not cut to its clip in Go: the renderer scissors
+		// the whole texture, so a clip change alters what it paints.
+		if a.Texture != nil && (a.HasClip != b.HasClip || a.HasClip && a.ClipOf != b.ClipOf) {
+			return false
+		}
 		if a.Bounds != b.Bounds || a.Source != b.Source || a.Layer != b.Layer || a.Order != b.Order || a.Backdrop != b.Backdrop || a.Radius != b.Radius || a.Fade != b.Fade || a.Bitmap.Width != b.Bitmap.Width ||
 			a.Bitmap.Height != b.Bitmap.Height || a.Bitmap.Stride != b.Bitmap.Stride || a.Bitmap.ID != b.Bitmap.ID ||
 			a.Bitmap.Version != b.Bitmap.Version || len(a.Bitmap.Pix) != len(b.Bitmap.Pix) {
