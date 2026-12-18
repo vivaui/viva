@@ -381,10 +381,22 @@ jobs:
             sudo apt-get install -y nsis ||
               { sudo apt-get update && sudo apt-get install -y nsis; }
           fi
+      # capi's headless pixel-parity tests need Vulkan and Pango on Linux.
+      - name: C ABI graphics dependencies
+        run: |
+          if grep -qE '/capi$' "$RUNNER_TEMP/packages"; then
+            sudo apt-get install -y --no-install-recommends libpangocairo-1.0-0 libvulkan1 mesa-vulkan-drivers fonts-dejavu-core ||
+              { sudo apt-get update && sudo apt-get install -y --no-install-recommends libpangocairo-1.0-0 libvulkan1 mesa-vulkan-drivers fonts-dejavu-core; }
+          fi
       - name: test
         run: |
           # shellcheck disable=SC2046 # one package per word, by design
           go test $(cat "$RUNNER_TEMP/packages") -count=1
+      - name: C ABI dual-backend acceptance
+        run: |
+          if grep -qE '/capi$' "$RUNNER_TEMP/packages"; then
+            sh capi/test.sh
+          fi
 
   # The one job that has to be on macOS: cgo reaches Cocoa there, and the
   # packages that carry a darwin-only file can be tested nowhere else. Everything
@@ -429,6 +441,11 @@ jobs:
         env:
           VIVA_NATIVE_GLOBAL_SHORTCUT_TEST: '1'
         run: go test ./internal/platform/darwin -run '^TestNativeCarbonGlobalShortcut$' -count=1 -v
+
+      - name: C ABI dual-backend and headless pixel parity
+        run: |
+          sh capi/test.sh
+          go test -tags vivahead ./capi/ -count=1
 
 
 

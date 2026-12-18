@@ -114,13 +114,28 @@ type benchMemoRunner struct {
 
 	frameNo int
 
-	goRuns    int
-	goRowRuns []int32
+	goRuns       int
+	goRowRuns    []int32
+	rowLabels    []string
+	actionLabels []string
 }
 
 func newBenchMemoRunner(tb testing.TB, kind, mode string, rows int) *benchMemoRunner {
 	tb.Helper()
-	r := &benchMemoRunner{kind: kind, mode: mode, rows: rows, versions: make([]uint64, rows), goRowRuns: make([]int32, rows), frameNo: 1}
+	r := &benchMemoRunner{
+		kind:         kind,
+		mode:         mode,
+		rows:         rows,
+		versions:     make([]uint64, rows),
+		goRowRuns:    make([]int32, rows),
+		rowLabels:    make([]string, rows),
+		actionLabels: make([]string, rows),
+		frameNo:      1,
+	}
+	for i := 0; i < rows; i++ {
+		r.rowLabels[i] = fmt.Sprintf("Row %d: item", i+1)
+		r.actionLabels[i] = fmt.Sprintf("Mark done %d", i+1)
+	}
 	var lib *benchMemoLibrary
 	if kind != "go" {
 		var err error
@@ -149,10 +164,10 @@ func newBenchMemoRunner(tb testing.TB, kind, mode string, rows int) *benchMemoRu
 						r.goRuns++
 						r.goRowRuns[i]++
 						ui.Row().Grow(0).Gap(6).Children(func() {
-							ui.Text(fmt.Sprintf("Row %d: item", i+1))
+							ui.Text(r.rowLabels[i])
 							ui.Text(fmt.Sprintf("Detail %d: tick %d", i+1, r.versions[i]))
 							ui.KeyInt(3)
-							ui.Button(fmt.Sprintf("Mark done %d", i+1)).Clicked()
+							ui.Button(r.actionLabels[i]).Clicked()
 						})
 					}).Grow(0).Gap(6)
 				}

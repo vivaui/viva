@@ -114,27 +114,50 @@ type benchRunner struct {
 
 	frameNo int
 
+	// Prebuilt static labels avoid counting per-frame Go fmt.Sprintf heap
+	// allocations against Go when comparing with C's stack snprintf buffers.
+	rowLabels    []string
+	detailStatic []string
+	actionLabels []string
+
 	// goDeclared counts declarations of the Go list body, so a memo hit can
 	// be told from a redeclaration.
 	goDeclared int
 }
 
-func declareGoRows(rows int, tick int) {
-	for i := 0; i < rows; i++ {
+func (r *benchRunner) declareGoRows(tick int) {
+	for i := 0; i < r.rows; i++ {
 		i := i
 		ui.KeyInt(100 + i)
 		ui.Row().Grow(0).Gap(6).Children(func() {
-			ui.Text(fmt.Sprintf("Row %d: item", i+1))
-			ui.Text(fmt.Sprintf("Detail %d: tick %d", i+1, tick))
+			ui.Text(r.rowLabels[i])
+			if r.update {
+				ui.Text(fmt.Sprintf("Detail %d: tick %d", i+1, tick))
+			} else {
+				ui.Text(r.detailStatic[i])
+			}
 			ui.KeyInt(3)
-			ui.Button(fmt.Sprintf("Mark done %d", i+1)).Clicked()
+			ui.Button(r.actionLabels[i]).Clicked()
 		})
 	}
 }
 
 func newBenchRunner(tb testing.TB, kind string, memo, update bool, rows int) *benchRunner {
 	tb.Helper()
-	r := &benchRunner{kind: kind, memo: memo, update: update, rows: rows}
+	r := &benchRunner{
+		kind:         kind,
+		memo:         memo,
+		update:       update,
+		rows:         rows,
+		rowLabels:    make([]string, rows),
+		detailStatic: make([]string, rows),
+		actionLabels: make([]string, rows),
+	}
+	for i := 0; i < rows; i++ {
+		r.rowLabels[i] = fmt.Sprintf("Row %d: item", i+1)
+		r.detailStatic[i] = fmt.Sprintf("Detail %d: tick 0", i+1)
+		r.actionLabels[i] = fmt.Sprintf("Mark done %d", i+1)
+	}
 	var lib *benchLibrary
 	if kind != "go" {
 		var err error
@@ -168,11 +191,11 @@ func newBenchRunner(tb testing.TB, kind string, memo, update bool, rows int) *be
 					}
 					ui.MemoOn(version, func() {
 						r.goDeclared++
-						declareGoRows(rows, tick)
+						r.declareGoRows(tick)
 					})
 				} else {
 					r.goDeclared++
-					declareGoRows(rows, tick)
+					r.declareGoRows(tick)
 				}
 				return
 			}
@@ -326,19 +349,23 @@ func BenchmarkFrame(b *testing.B) {
 const benchListHeight = 32
 
 type benchListRunner struct {
-	kind     string
-	rows     int
-	slot     *capi.Instance
-	instance uintptr
-	driver   *app.Driver
-	state    ui.ListState
-	lib      library
-	frame    int
+	kind      string
+	rows      int
+	slot      *capi.Instance
+	instance  uintptr
+	driver    *app.Driver
+	state     ui.ListState
+	lib       library
+	frame     int
+	rowLabels []string
 }
 
 func newBenchListRunner(tb testing.TB, kind string, rows int) *benchListRunner {
 	tb.Helper()
-	r := &benchListRunner{kind: kind, rows: rows}
+	r := &benchListRunner{kind: kind, rows: rows, rowLabels: make([]string, min(rows, 64))}
+	for i := range r.rowLabels {
+		r.rowLabels[i] = fmt.Sprintf("Row %d", i)
+	}
 	if kind != "go" {
 		r.lib = openListLibrary(tb)
 		r.slot = listMount(tb, r.lib)
@@ -351,7 +378,13 @@ func newBenchListRunner(tb testing.TB, kind string, rows int) *benchListRunner {
 			if r.kind == "go" {
 				ui.List(&r.state, rows, func(row ui.ListRow) {
 					row.Element.MinHeight(benchListHeight)
-					ui.Button(fmt.Sprintf("Row %d", row.Index)).Width(320).Height(benchListHeight)
+					label := ""
+					if row.Index < len(r.rowLabels) {
+						label = r.rowLabels[row.Index]
+					} else {
+						label = fmt.Sprintf("Row %d", row.Index)
+					}
+					ui.Button(label).Width(320).Height(benchListHeight)
 				}).Grow(1)
 				return
 			}

@@ -27,9 +27,11 @@ go test -count=1 ./capi/...
 ```
 
 On Windows these were run from Git Bash (`MINGW64_NT`); `CC` was unset and
-`capi/test.sh` and `buildClient` default to `gcc` there. The test harness and
-`capi/test.sh` convert MSYS temporary paths with `cygpath -m` so Windows-native
-`go` and `gcc` receive `C:/...` paths.
+`capi/test.sh` and `buildClient` default to `gcc` there. `capi/test.sh`'s
+`native_path` helper converts MSYS temporary paths with `cygpath -m` so
+Windows-native `go` and `gcc` receive `C:/...` paths, while `buildClient` runs
+inside Windows-native Go where `os.MkdirTemp` already produces native Windows
+paths.
 
 | Platform | `sh capi/test.sh` | `go test ./capi/...` | Backend metadata |
 | --- | --- | --- | --- |
@@ -70,8 +72,25 @@ already skips only when the renderer reports `ErrNoRenderer`.
   loads the DLL with `LoadLibrary`/`GetProcAddress`/`FreeLibrary`
   (`golang.org/x/sys/windows`) and calls plugin exports through
   `purego.SyscallN`. `capi/test.sh` and `buildClient` produce Windows DLLs with
-  `-shared`, default to `gcc` on MINGW/MSYS/CYGWIN, convert temporary paths
-  with `cygpath -m` for native Go, and include `windows` in the test build tags.
+  `-shared`, default to `gcc` on MINGW/MSYS/CYGWIN and include `windows` in the
+  test build tags; `capi/test.sh`'s `native_path` converts MSYS temporary paths
+  with `cygpath -m` for Windows-native Go and gcc (while `buildClient` runs in
+  native Go and receives native paths from `os.MkdirTemp`).
+
+## CI vs manual coverage
+
+- **CI (`.github/workflows/ci.yml`)**:
+  - Linux (`test` job, `ubuntu-latest`): includes `github.com/vivaui/viva/capi`
+    via `.github/scripts/test-packages.sh`, installs the Vulkan/Pango runtime
+    dependencies for pixel-parity tests, and runs `sh capi/test.sh`
+    (`capigen -check`, `purego` and `-tags capi_cgo` against the same compiled
+    shared libraries).
+  - macOS (`darwin` job, `macos-latest`): runs `sh capi/test.sh` (both backends
+    and `capigen -check`) plus `go test -tags vivahead ./capi/ -count=1` for
+    offscreen pixel parity.
+- **Manual only (not gated by CI)**:
+  - Windows amd64 (`sh capi/test.sh` and `go test ./capi/...`), Linux arm64
+    container runs, and the frame/list/memo benchmarks in `capi/BENCHMARKS.md`.
 
 ## Notes and limits
 

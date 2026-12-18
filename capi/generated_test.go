@@ -45,7 +45,7 @@ func TestGeneratedFilesAreDeterministicAndCurrent(t *testing.T) {
 			t.Fatalf("read %s: %v", rel, err)
 		}
 		if !bytes.Equal(have, first[rel]) {
-			t.Fatalf("%s is stale; run `go generate ./capi`", rel)
+			t.Fatalf("%s is stale; run `go run ./capi/cmd/capigen -root .`", rel)
 		}
 	}
 	if err := capigen.CheckTargets(abi.Whitelist); err != nil {
@@ -76,6 +76,13 @@ func TestTypeCheckRejectsUnknownBindingTarget(t *testing.T) {
 	bad.Ops[0].Target.Symbol = "NoSuchBindingTarget"
 	if err := capigen.CheckTargets(bad); err == nil || !strings.Contains(err.Error(), "NoSuchBindingTarget") {
 		t.Fatalf("CheckTargets accepted an unknown target: %v", err)
+	}
+
+	badDispatch := abi.Whitelist
+	badDispatch.Ops = append([]abi.Op(nil), abi.Whitelist.Ops...)
+	badDispatch.Ops[0].Dispatch = "apiNoSuchHandler(ctx, args)"
+	if err := capigen.CheckTargets(badDispatch); err == nil || !strings.Contains(err.Error(), "apiNoSuchHandler") {
+		t.Fatalf("CheckTargets accepted an unknown dispatch handler: %v", err)
 	}
 }
 
