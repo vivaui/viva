@@ -57,6 +57,7 @@ typedef struct Client {
     int32_t restored_seen;
     int32_t draw_calls;
     int32_t row_builds;
+    uint32_t form_seeded[3];
 } Client;
 
 typedef struct RowUser {
@@ -168,6 +169,101 @@ static VivaStatus VIVA_CALL scroll_children(VivaCtx ctx, void *user) {
     return VIVA_OK;
 }
 
+static VivaStatus scroll_form_input(Client *c, VivaCtx ctx, uint32_t slot_idx,
+                                    const char *aria_label, const char *seed, const char *prefix) {
+    VivaStr val;
+    VivaStr lbl;
+    VivaTextInputArgs a;
+    VivaInputState st_out;
+    VivaLayoutArgs lay;
+    VivaStatus st;
+    char label[128];
+    int n;
+
+    memset(&lay, 0, sizeof lay);
+    lay.size = (uint32_t)sizeof lay;
+    lay.mask = VIVA_LAYOUT_WIDTH | VIVA_LAYOUT_HEIGHT;
+    lay.width = 180.0f;
+    lay.height = 32.0f;
+    st = viva_layout(c->call, ctx, &lay);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    memset(&a, 0, sizeof a);
+    a.size = (uint32_t)sizeof a;
+    a.key = 1u; /* same local key across root, scroll 1 and scroll 2 */
+    a.owner = c->owner;
+    a.generation = c->generation;
+    lbl.data = aria_label;
+    lbl.len = (uint32_t)strlen(aria_label);
+    lbl.reserved = 0u;
+    a.label = &lbl;
+    if (!c->form_seeded[slot_idx]) {
+        val.data = seed;
+        val.len = (uint32_t)strlen(seed);
+        val.reserved = 0u;
+        a.value = &val;
+        c->form_seeded[slot_idx] = 1u;
+    }
+    memset(&st_out, 0, sizeof st_out);
+    st_out.size = (uint32_t)sizeof st_out;
+    st = viva_text_field(c->call, ctx, &a, &st_out);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    n = snprintf(label, sizeof label, "%s%.*s", prefix, (int)st_out.value.len,
+                 st_out.value.data ? st_out.value.data : "");
+    if (n <= 0 || (size_t)n >= sizeof label) {
+        return VIVA_ERR_INTERNAL;
+    }
+    return viva_text(c->call, ctx, 0u, label, (uint32_t)n);
+}
+
+static VivaStatus VIVA_CALL scroll_form_1_children(VivaCtx ctx, void *user) {
+    return scroll_form_input((Client *)user, ctx, 1u, "Scroll 1 input", "S1", "s1:");
+}
+
+static VivaStatus VIVA_CALL scroll_form_2_children(VivaCtx ctx, void *user) {
+    return scroll_form_input((Client *)user, ctx, 2u, "Scroll 2 input", "S2", "s2:");
+}
+
+static VivaStatus draw_scroll_form_scene(Client *c, VivaCtx ctx) {
+    VivaScrollArgs a;
+    VivaLayoutArgs lay;
+    VivaStatus st;
+
+    st = scroll_form_input(c, ctx, 0u, "Root input", "ROOT", "root:");
+    if (st != VIVA_OK) {
+        return st;
+    }
+    memset(&lay, 0, sizeof lay);
+    lay.size = (uint32_t)sizeof lay;
+    lay.mask = VIVA_LAYOUT_WIDTH | VIVA_LAYOUT_HEIGHT;
+    lay.width = 240.0f;
+    lay.height = 80.0f;
+    st = viva_layout(c->call, ctx, &lay);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    memset(&a, 0, sizeof a);
+    a.size = (uint32_t)sizeof a;
+    a.key = 10u;
+    a.direction = VIVA_SCROLL_DIRECTION_VERTICAL;
+    a.children = scroll_form_1_children;
+    a.user = c;
+    st = viva_scroll(c->call, ctx, &a, NULL);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    st = viva_layout(c->call, ctx, &lay);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    a.key = 20u;
+    a.children = scroll_form_2_children;
+    return viva_scroll(c->call, ctx, &a, NULL);
+}
+
 static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
     Client *c = (Client *)instance;
     VivaStatus st = VIVA_OK;
@@ -216,6 +312,9 @@ static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
         c->probe_statuses[4] = viva_scroll(c->call, ctx, &good, &small);
     }
 
+    if (c->scene == 3u) {
+        return draw_scroll_form_scene(c, ctx);
+    }
     if (c->scene != SCROLL_SCENE_HIDDEN) {
         VivaScrollArgs a;
         memset(&a, 0, sizeof a);

@@ -557,3 +557,36 @@ func TestListDisableDrainsInFlightRowCallback(t *testing.T) {
 
 // Ensure sorting helpers remain used if row lists grow.
 func init() { _ = sort.Ints }
+
+// TestListPathIsolatesFormState verifies that form controls declared with the
+// same local key (1) across two sibling Lists and across rows within each List
+// map to distinct host form cells and edit independently.
+func TestListPathIsolatesFormState(t *testing.T) {
+	lib := openListLibrary(t)
+	slot := listMount(t, lib)
+	instance := slot.InstancePointer()
+	listConfigure(t, lib, instance, 2, 64, listNoFail, 64)
+	driver := openPageView(t, func() {
+		ui.Column().Fill().Pad(8).Gap(8).Children(func() { slot.Draw() })
+	})
+	snap := driver.Snapshot()
+	for _, want := range []string{"l0r0:L0R0", "l0r1:L0R1", "l1r0:L1R0", "l1r1:L1R1"} {
+		if !hasLabel(snap, want) {
+			t.Fatalf("initial two-list form labels missing %q: %v", want, labels(snap))
+		}
+	}
+	h := hitOf(t, snap, "L0R0 input")
+	if err := driver.Click(h.Bounds.X+h.Bounds.Width/2, h.Bounds.Y+h.Bounds.Height/2); err != nil {
+		t.Fatalf("click L0R0 input: %v", err)
+	}
+	if err := driver.Type("X"); err != nil {
+		t.Fatalf("type L0R0: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("paint after L0R0 edit: %v", err)
+	}
+	snap = driver.Snapshot()
+	if !hasLabel(snap, "l0r0:L0R0X") || !hasLabel(snap, "l0r1:L0R1") || !hasLabel(snap, "l1r0:L1R0") || !hasLabel(snap, "l1r1:L1R1") {
+		t.Fatalf("L0R0 edit leaked across list/row scopes: %v", labels(snap))
+	}
+}

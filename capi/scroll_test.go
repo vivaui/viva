@@ -610,3 +610,53 @@ func TestScrollMatchesNativeGoLayoutHitFocusAndAccessibility(t *testing.T) {
 		t.Fatal("native Row 30 is not focused in accessibility nodes")
 	}
 }
+
+// TestScrollPathIsolatesFormState verifies that a root form control and form
+// controls inside two sibling Scroll areas using the same local key (1) map to
+// distinct host form cells and edit independently.
+func TestScrollPathIsolatesFormState(t *testing.T) {
+	lib := openScrollLibrary(t)
+	slot := scrollMount(t, lib)
+	instance := slot.InstancePointer()
+	if got := scrollCall2(t, lib, "viva_scroll_set_scene", instance, 3, 0); got != 0 {
+		t.Fatalf("set scene 3: %s", capi.Status(got))
+	}
+	driver := openPageView(t, func() {
+		ui.Column().Fill().Pad(16).Gap(8).Children(func() { slot.Draw() })
+	})
+	snap := driver.Snapshot()
+	for _, want := range []string{"root:ROOT", "s1:S1", "s2:S2"} {
+		if !hasLabel(snap, want) {
+			t.Fatalf("initial scroll form labels missing %q: %v", want, labels(snap))
+		}
+	}
+	s1 := hitOf(t, snap, "Scroll 1 input")
+	if err := driver.Click(s1.Bounds.X+s1.Bounds.Width/2, s1.Bounds.Y+s1.Bounds.Height/2); err != nil {
+		t.Fatalf("click scroll 1 input: %v", err)
+	}
+	if err := driver.Type("A"); err != nil {
+		t.Fatalf("type scroll 1: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("paint after scroll 1 edit: %v", err)
+	}
+	snap = driver.Snapshot()
+	if !hasLabel(snap, "s1:S1A") || !hasLabel(snap, "root:ROOT") || !hasLabel(snap, "s2:S2") {
+		t.Fatalf("scroll 1 edit corrupted sibling scopes: %v", labels(snap))
+	}
+
+	root := hitOf(t, snap, "Root input")
+	if err := driver.Click(root.Bounds.X+root.Bounds.Width/2, root.Bounds.Y+root.Bounds.Height/2); err != nil {
+		t.Fatalf("click root input: %v", err)
+	}
+	if err := driver.Type("R"); err != nil {
+		t.Fatalf("type root: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("paint after root edit: %v", err)
+	}
+	snap = driver.Snapshot()
+	if !hasLabel(snap, "root:ROOTR") || !hasLabel(snap, "s1:S1A") || !hasLabel(snap, "s2:S2") {
+		t.Fatalf("root edit corrupted scroll scopes: %v", labels(snap))
+	}
+}

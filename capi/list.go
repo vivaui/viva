@@ -87,6 +87,7 @@ func apiList(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int32 {
 	}
 	layout, hasLayout := s.takeLayout()
 	style, hasStyle := s.takeStyle()
+	focus, hasFocus := s.takeFocus()
 	if code = s.beginElement(); code != statusOK {
 		s.dropElementInputs()
 		return code
@@ -123,6 +124,7 @@ func apiList(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int32 {
 		}
 		s.moreLists[entry] = struct{}{}
 	}
+	pathPart := s.elementKeyLabel(a.key)
 	s.setKey(a.key)
 	targetKey := s.takeStringKey()
 	stats.list.Add(1)
@@ -131,7 +133,11 @@ func apiList(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int32 {
 	var box ui.Box
 	func() {
 		s.keyPath = append(s.keyPath, a.key)
-		defer func() { s.keyPath = s.keyPath[:len(s.keyPath)-1] }()
+		s.pushPath(pathPart)
+		defer func() {
+			s.popPath()
+			s.keyPath = s.keyPath[:len(s.keyPath)-1]
+		}()
 		box = ui.List(&entry.state, int(a.rowCount), func(row ui.ListRow) {
 			row.Element.MinHeight(a.rowHeight)
 			if rowStatus != statusOK {
@@ -166,6 +172,10 @@ func apiList(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int32 {
 	}
 	if hasStyle {
 		box = applyStyle(box, style)
+	}
+	if hasFocus {
+		s.pendingFocus = focus
+		s.hasFocus = true
 	}
 	if box, code = s.applyFocus(box, a.key); code != statusOK {
 		return code

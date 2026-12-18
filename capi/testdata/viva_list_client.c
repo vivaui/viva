@@ -49,6 +49,7 @@ typedef struct Client {
     uint32_t user_bad;
     uint32_t outstanding_allocs;
     uint32_t alloc_failures;
+    uint32_t form_seeded[4];
 } Client;
 
 typedef struct RowUser {
@@ -356,6 +357,113 @@ static void run_probes(Client *c, VivaCtx ctx) {
     }
 }
 
+typedef struct ListFormUser {
+    Client *client;
+    uint32_t list_idx;
+} ListFormUser;
+
+static VivaStatus VIVA_CALL form_list_row_declare(VivaCtx ctx, void *user, uint32_t row, uint32_t key) {
+    ListFormUser *lu = (ListFormUser *)user;
+    Client *c;
+    VivaStr lbl;
+    VivaStr val;
+    VivaTextInputArgs a;
+    VivaInputState st_out;
+    VivaLayoutArgs lay;
+    VivaStatus st;
+    char aria_buf[32];
+    char seed_buf[16];
+    char echo_buf[128];
+    uint32_t slot_idx;
+    int n;
+
+    (void)key;
+    if (lu == NULL || lu->client == NULL || row >= 2u || lu->list_idx >= 2u) {
+        return VIVA_OK;
+    }
+    c = lu->client;
+    slot_idx = lu->list_idx * 2u + row;
+    memset(&lay, 0, sizeof lay);
+    lay.size = (uint32_t)sizeof lay;
+    lay.mask = VIVA_LAYOUT_WIDTH | VIVA_LAYOUT_HEIGHT;
+    lay.width = 180.0f;
+    lay.height = 28.0f;
+    st = viva_layout(c->call, ctx, &lay);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    n = snprintf(aria_buf, sizeof aria_buf, "L%uR%u input", lu->list_idx, row);
+    lbl.data = aria_buf;
+    lbl.len = (uint32_t)n;
+    lbl.reserved = 0u;
+    memset(&a, 0, sizeof a);
+    a.size = (uint32_t)sizeof a;
+    a.key = 1u; /* same local key across every list and every row */
+    a.owner = c->owner;
+    a.generation = c->generation;
+    a.label = &lbl;
+    if (!c->form_seeded[slot_idx]) {
+        n = snprintf(seed_buf, sizeof seed_buf, "L%uR%u", lu->list_idx, row);
+        val.data = seed_buf;
+        val.len = (uint32_t)n;
+        val.reserved = 0u;
+        a.value = &val;
+        c->form_seeded[slot_idx] = 1u;
+    }
+    memset(&st_out, 0, sizeof st_out);
+    st_out.size = (uint32_t)sizeof st_out;
+    st = viva_text_field(c->call, ctx, &a, &st_out);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    n = snprintf(echo_buf, sizeof echo_buf, "l%ur%u:%.*s", lu->list_idx, row,
+                 (int)st_out.value.len, st_out.value.data ? st_out.value.data : "");
+    if (n <= 0 || (size_t)n >= sizeof echo_buf) {
+        return VIVA_ERR_INTERNAL;
+    }
+    return viva_text(c->call, ctx, 0u, echo_buf, (uint32_t)n);
+}
+
+static VivaStatus draw_two_form_lists(Client *c, VivaCtx ctx) {
+    VivaLayoutArgs lay;
+    VivaListArgs a;
+    ListFormUser u0;
+    ListFormUser u1;
+    VivaStatus st;
+
+    memset(&lay, 0, sizeof lay);
+    lay.size = (uint32_t)sizeof lay;
+    lay.mask = VIVA_LAYOUT_WIDTH | VIVA_LAYOUT_HEIGHT;
+    lay.width = 240.0f;
+    lay.height = 140.0f;
+    st = viva_layout(c->call, ctx, &lay);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    u0.client = c;
+    u0.list_idx = 0u;
+    memset(&a, 0, sizeof a);
+    a.size = (uint32_t)sizeof a;
+    a.key = 10u;
+    a.row_count = 2u;
+    a.row_height = 64.0f;
+    a.row_callback = form_list_row_declare;
+    a.user = &u0;
+    st = viva_list(c->call, ctx, &a);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    st = viva_layout(c->call, ctx, &lay);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    u1.client = c;
+    u1.list_idx = 1u;
+    a.key = 20u;
+    a.user = &u1;
+    return viva_list(c->call, ctx, &a);
+}
+
 static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
     Client *c = (Client *)instance;
     RowUser *ru;
@@ -368,6 +476,9 @@ static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
     c->draws++;
     g_draws++;
     c->saved_ctx = ctx;
+    if ((c->flags & 64u) != 0u) {
+        return draw_two_form_lists(c, ctx);
+    }
     if ((c->flags & LIST_FLAG_PROBES) != 0u) {
         run_probes(c, ctx);
     }

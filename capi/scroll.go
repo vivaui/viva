@@ -165,6 +165,7 @@ func apiScroll(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int3
 		return statusInvalidArg
 	}
 
+	pathPart := s.elementKeyLabel(a.key)
 	s.setKey(a.key)
 	scrollPath := s.targetPath(a.key)
 	stats.scroll.Add(1)
@@ -240,9 +241,11 @@ func apiScroll(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int3
 
 	var childStatus int32 = statusOK
 	if a.children != 0 {
+		s.pushPath(pathPart)
 		box.Children(func() {
 			childStatus = s.callChildren(a.children, a.user)
 		})
+		s.popPath()
 	}
 	if childStatus != statusOK {
 		return childStatus
