@@ -58,6 +58,16 @@ type Field struct {
 	// Alignment: gfx.AlignCenter for a value centred in it, gfx.AlignRight (or
 	// AlignEnd) for one against its end. The zero value starts the text.
 	Alignment gfx.Alignment
+	// PaintLine paints one row of a FieldArea instead of the ordinary label, so a
+	// textarea can be syntax-highlighted in place: the callback receives the
+	// row's text, the rectangle it occupies and the style it would be drawn in,
+	// and draws the row itself (runs of different colors). A nil callback paints
+	// the row as plain text.
+	//
+	// The row is drawn before the selection and the caret, which the field paints
+	// itself, so a highlighted row keeps the caret and the selection on top of it.
+	// It is the application's to set and clear, as Secure is.
+	PaintLine func(*gfx.Canvas, string, gfx.Rect, gfx.TextStyle)
 
 	editor *text.Editor
 	// accept and maxRunes are what Restrict last set on the editor, kept so a cap
@@ -458,7 +468,8 @@ func (f *Frame) FieldArea(field *Field, ID gfx.ID, Label, placeholder string) Bo
 		Caret:  input.Caret, SelectionStart: input.SelectionStart, SelectionEnd: input.SelectionEnd,
 		SelectionRanges:  input.SelectionRanges,
 		CompositionStart: input.CompositionStart, CompositionEnd: input.CompositionEnd,
-		Blink: input.Blink,
+		Blink:     input.Blink,
+		PaintLine: field.PaintLine,
 	})
 }
 
