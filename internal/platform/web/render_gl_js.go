@@ -332,8 +332,7 @@ func (renderer *glRenderer) scissor(clipped bool, clip scene.Rect) {
 }
 
 func (renderer *glRenderer) drawLabel(label platform.TextLabel) {
-	deviceWidth := int(math.Ceil(float64(label.Width) * float64(renderer.scale)))
-	deviceHeight := int(math.Ceil(float64(label.Height) * float64(renderer.scale)))
+	originX, originY, deviceWidth, deviceHeight := labelDeviceGeometry(label, renderer.scale)
 	if deviceWidth <= 0 || deviceHeight <= 0 {
 		return
 	}
@@ -347,7 +346,7 @@ func (renderer *glRenderer) drawLabel(label platform.TextLabel) {
 	} else {
 		ctx.Call("scissor", 0, 0, renderer.width, renderer.height)
 	}
-	tiles := renderer.labelTiles(label, deviceWidth, deviceHeight)
+	tiles := renderer.labelTiles(label, originX, originY, deviceWidth, deviceHeight)
 	for _, tile := range tiles {
 		if tile.texture.IsUndefined() || tile.texture.IsNull() {
 			continue
@@ -361,9 +360,13 @@ func (renderer *glRenderer) drawLabel(label platform.TextLabel) {
 			// A warped label's quad is not its box: the rounded mask has no
 			// meaning on it, so the page sees a square picture there.
 			radius = 0
+			ctx.Call("uniform4f", renderer.uLabel,
+				label.X+label.OriginX, label.Y+label.OriginY, label.Width, label.Height)
+		} else {
+			ctx.Call("uniform4f", renderer.uLabel,
+				float32(originX)/renderer.scale, float32(originY)/renderer.scale,
+				float32(deviceWidth)/renderer.scale, float32(deviceHeight)/renderer.scale)
 		}
-		ctx.Call("uniform4f", renderer.uLabel,
-			label.X+label.OriginX, label.Y+label.OriginY, label.Width, label.Height)
 		ctx.Call("uniform2f", renderer.uMask, radius, label.ImageFade)
 		for index := 0; index < 4; index++ {
 			ctx.Call("uniform4f", renderer.uCorners[index], tile.corners[index][0], tile.corners[index][1], 0, 0)
@@ -376,10 +379,10 @@ func (renderer *glRenderer) drawLabel(label platform.TextLabel) {
 // labelTiles splits a label wider than the GPU's largest texture into
 // horizontal tiles. Each tile carries its own texture, destination quad and
 // corner tints. A label one texture wide gets one tile.
-func (renderer *glRenderer) labelTiles(label platform.TextLabel, deviceWidth, deviceHeight int) []labelTile {
+func (renderer *glRenderer) labelTiles(label platform.TextLabel, originX, originY, deviceWidth, deviceHeight int) []labelTile {
 	renderer.tiles = renderer.tiles[:0]
 	for _, bounds := range tileRanges(deviceWidth, renderer.maxTex) {
-		tile := renderer.labelTile(label, deviceWidth, deviceHeight, bounds[0], bounds[1])
+		tile := renderer.labelTile(label, originX, originY, deviceWidth, deviceHeight, bounds[0], bounds[1])
 		if tile.width <= 0 || tile.height <= 0 {
 			continue
 		}
@@ -388,12 +391,14 @@ func (renderer *glRenderer) labelTiles(label platform.TextLabel, deviceWidth, de
 	return renderer.tiles
 }
 
-func (renderer *glRenderer) labelTile(label platform.TextLabel, deviceWidth, deviceHeight, left, right int) labelTile {
+func (renderer *glRenderer) labelTile(label platform.TextLabel, originX, originY, deviceWidth, deviceHeight, left, right int) labelTile {
 	tile := labelTile{left: left, right: right}
-	x0 := label.X + label.OriginX + float32(left)/renderer.scale
-	x1 := label.X + label.OriginX + float32(right)/renderer.scale
-	y0 := label.Y + label.OriginY
-	y1 := y0 + label.Height
+	// A label's quad covers whole device pixels so each texel lands on one of
+	// them; the quad is expressed in logical pixels for the shader.
+	x0 := float32(originX+left) / renderer.scale
+	x1 := float32(originX+right) / renderer.scale
+	y0 := float32(originY) / renderer.scale
+	y1 := float32(originY+deviceHeight) / renderer.scale
 	tile.corners = [4][2]float32{{x0, y0}, {x1, y0}, {x0, y1}, {x1, y1}}
 	alpha := float32(1)
 	// A plain text label's opacity is drawn as a tint; run colors carry their
@@ -524,8 +529,13 @@ func (renderer *glRenderer) rasterizeTile(label platform.TextLabel, deviceWidth,
 	canvas.Set("height", height)
 	context := canvas.Call("getContext", "2d")
 	context.Call("scale", renderer.scale, renderer.scale)
-	// Move the tile's device-pixel left edge to the texture's left edge.
-	context.Call("translate", -label.X-(label.OriginX+float32(left)/renderer.scale), -label.Y)
+	// Move the tile's device-pixel left edge to the texture's left edge. A
+	// warped label keeps its rasterization box relative to Y as before.
+	translateY := -label.Y
+	if !label.HasQuad {
+		translateY = -(label.Y + label.OriginY)
+	}
+	context.Call("translate", -label.X-(label.OriginX+float32(left)/renderer.scale), translateY)
 	local := label
 	local.Clipped = false
 	local.Clip = gfx.Rect{}

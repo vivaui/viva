@@ -1,10 +1,31 @@
 package web
 
 import (
+	"math"
+
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/internal/render"
 	"github.com/vivaui/viva/internal/scene"
 )
+
+// labelDeviceGeometry is where a label's texture lands on the device pixel grid
+// and how large it is, both in device pixels. A GPU sampler reads one texel per
+// device pixel: a label drawn between device pixels makes the sampler blend
+// neighbouring texels, which softens text at scales like 125% and 150%. The
+// native backends place labels the same way (platform.DevicePosition). A
+// warped label maps its texture onto arbitrary corners rather than the grid, and
+// an image takes the whole device pixels its logical bounds cover.
+func labelDeviceGeometry(label platform.TextLabel, scale float32) (x, y, width, height int) {
+	if label.HasQuad {
+		return 0, 0, int(math.Ceil(float64(label.Width) * float64(scale))), int(math.Ceil(float64(label.Height) * float64(scale)))
+	}
+	if len(label.Bitmap) > 0 {
+		return platform.DevicePosition(label.X, 0, scale), platform.DevicePosition(label.Y, 0, scale),
+			platform.DeviceExtent(label.X, label.Width, scale), platform.DeviceExtent(label.Y, label.Height, scale)
+	}
+	return platform.DevicePosition(label.X, label.OriginX, scale), platform.DevicePosition(label.Y, label.OriginY, scale),
+		int(math.Ceil(float64(label.Width) * float64(scale))), int(math.Ceil(float64(label.Height) * float64(scale)))
+}
 
 // tileRanges splits a label's device-pixel width into horizontal texture
 // ranges no wider than maxTex, with a two-pixel overlap so linear sampling at

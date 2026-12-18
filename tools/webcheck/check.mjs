@@ -129,6 +129,19 @@ async function run(name, url) {
     await page.keyboard.press('Enter');
     await waitLabel('[role=button][aria-label^="Count:"]', 'Count: 2', 'Enter activates the focused control');
 
+    // Browser extensions and page scripts dispatch plain Events under native
+    // event names. They carry none of the native event's fields; the page must
+    // ignore them instead of ending the program or treating them as input.
+    await page.evaluate(() => {
+      const target = document.querySelector('canvas');
+      for (const name of ['keydown', 'keyup', 'wheel', 'pointerdown', 'pointerup', 'pointermove', 'pointerleave', 'pointercancel', 'contextmenu']) {
+        target.dispatchEvent(new Event(name, { bubbles: true, cancelable: true }));
+      }
+    });
+    await waitLabel('[role=button][aria-label^="Count:"]', 'Count: 2', 'plain DOM events under native names are ignored');
+    await page.mouse.click(110, 40);
+    await waitLabel('[role=button][aria-label^="Count:"]', 'Count: 3', 'the page keeps responding after plain DOM events');
+
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await page.keyboard.press('ArrowRight');
@@ -156,6 +169,10 @@ async function run(name, url) {
       'clicking the text field focuses its browser editor');
     await page.keyboard.type('typed');
     await waitText('[role=status]', 'Text: typed', 'typed text reaches the Go-owned editor');
+    await page.evaluate(() => {
+      document.querySelector('input[aria-label="Name"]').dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await waitText('[role=status]', 'Text: typed', 'a plain input event leaves the editor value alone');
 
     const composition = await page.evaluate(() => {
       const element = document.querySelector('input[aria-label="Name"]');
@@ -226,7 +243,7 @@ async function run(name, url) {
     await page.waitForSelector('[role=group][aria-label="Dismiss"]');
     check(true, 'the backdrop is published');
     await page.mouse.click(110, 40);
-    await waitLabel('[role=button][aria-label^="Count:"]', 'Count: 3', 'a pass-through backdrop dismisses and reaches the control beneath');
+    await waitLabel('[role=button][aria-label^="Count:"]', 'Count: 4', 'a pass-through backdrop dismisses and reaches the control beneath');
     await page.waitForSelector('[role=group][aria-label="Dismiss"]', { state: 'detached' });
     check(true, 'the pass-through backdrop closed');
 
@@ -242,7 +259,7 @@ async function run(name, url) {
       if (lost) {
         await wait(() => document.documentElement.dataset.vivaRenderer === 'canvas2d', 'a lost WebGL2 context falls back to Canvas2D');
         await page.mouse.click(110, 40);
-        await waitLabel('[role=button][aria-label^="Count:"]', 'Count: 4', 'input survives the renderer fallback');
+        await waitLabel('[role=button][aria-label^="Count:"]', 'Count: 5', 'input survives the renderer fallback');
       }
     }
 

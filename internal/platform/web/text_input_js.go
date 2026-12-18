@@ -295,7 +295,7 @@ func (host *textInputHost) copyCutEvent(node *accessibilityDOMNode, event js.Val
 }
 
 func (host *textInputHost) inputEvent(node *accessibilityDOMNode, event js.Value) {
-	if host.syncing || host.active != node || host.composing || event.Get("isComposing").Bool() {
+	if host.syncing || host.active != node || host.composing || eventBool(event, "isComposing") {
 		return
 	}
 	value := node.element.Get("value").String()
@@ -303,7 +303,7 @@ func (host *textInputHost) inputEvent(node *accessibilityDOMNode, event js.Value
 		host.suppressInput, host.suppressInputSet = "", false
 		return
 	}
-	changed := host.apply(inputTextEvent(host.input.State, value, event.Get("inputType").String()))
+	changed := host.apply(inputTextEvent(host.input.State, value, eventString(event, "inputType")))
 	if node.element.Get("value").String() == host.input.State.Value {
 		changed = host.applySelection(node.element) || changed
 	} else {
@@ -362,7 +362,7 @@ func (host *textInputHost) compositionUpdate(node *accessibilityDOMNode, event j
 	if host.syncing || host.active != node || !host.composing {
 		return
 	}
-	value := event.Get("data").String()
+	value := eventString(event, "data")
 	selection := host.domSelection(node.element)
 	start := host.input.State.Selection.Start
 	if host.input.State.Composing {
@@ -376,7 +376,7 @@ func (host *textInputHost) compositionEnd(node *accessibilityDOMNode, event js.V
 	if host.syncing || host.active != node || !host.composing {
 		return
 	}
-	changed := host.apply(platform.TextEvent{Kind: platform.TextInsert, Text: event.Get("data").String()})
+	changed := host.apply(platform.TextEvent{Kind: platform.TextInsert, Text: eventString(event, "data")})
 	host.composing = false
 	value := node.element.Get("value").String()
 	if host.input.State.Value != value {

@@ -1,9 +1,11 @@
 package web
 
 import (
+	"math"
 	"reflect"
 	"testing"
 
+	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/internal/render"
 	"github.com/vivaui/viva/internal/scene"
 )
@@ -19,6 +21,46 @@ func TestTileRangesCoverTheWidthWithOverlap(t *testing.T) {
 	}
 	if empty := tileRanges(0, 40); len(empty) != 0 {
 		t.Fatalf("empty label = %v", empty)
+	}
+}
+
+func TestLabelDeviceGeometryLandsOnWholeDevicePixels(t *testing.T) {
+	for _, scale := range []float32{1, 1.25, 1.5, 1.75, 2, 3} {
+		label := platform.TextLabel{X: 10, Y: -7, Width: 50.4, Height: 20.2, OriginX: 0.4, OriginY: -0.3}
+		x, y, width, height := labelDeviceGeometry(label, scale)
+		// The drawn origin is the layout origin rounded to the nearest device
+		// pixel, so the text moves by at most half a device pixel and its texture
+		// starts on a whole pixel.
+		drawnX, drawnY := float32(x)/scale, float32(y)/scale
+		if limit := float64(0.5)/float64(scale) + 1e-4; math.Abs(float64(drawnX-(label.X+label.OriginX))) > limit || math.Abs(float64(drawnY-(label.Y+label.OriginY))) > limit {
+			t.Fatalf("scale %v: origin (%v, %v) is not the layout origin (%v, %v) rounded to a device pixel",
+				scale, drawnX, drawnY, label.X+label.OriginX, label.Y+label.OriginY)
+		}
+		// The texture covers every device pixel the logical extent touches,
+		// rounded up to a whole texel.
+		for _, check := range [][2]float64{{float64(width), float64(label.Width) * float64(scale)}, {float64(height), float64(label.Height) * float64(scale)}} {
+			if check[0] < check[1] || check[0]-check[1] >= 1 {
+				t.Fatalf("scale %v: texture extent %v does not round up %v to whole pixels", scale, check[0], check[1])
+			}
+		}
+	}
+
+	// An image is placed by its whole logical bounds: the sub-pixel origin is
+	// not the image's, and neighbouring images meet at a whole device pixel.
+	for _, scale := range []float32{1.25, 1.5} {
+		first := platform.TextLabel{X: 10, Y: 4, Width: 20, Height: 12, OriginX: 0.4, Bitmap: []byte{1}}
+		shifted := first
+		shifted.OriginX = -0.4
+		second := platform.TextLabel{X: 30, Y: 4, Width: 20, Height: 12, Bitmap: []byte{1}}
+		ax, ay, aw, ah := labelDeviceGeometry(first, scale)
+		bx, by, bw, bh := labelDeviceGeometry(shifted, scale)
+		if ax != bx || ay != by || aw != bw || ah != bh {
+			t.Fatalf("scale %v: a bitmap label's origin moved with OriginX", scale)
+		}
+		cx, _, cw, _ := labelDeviceGeometry(second, scale)
+		if ax+aw != cx || aw <= 0 || cw <= 0 {
+			t.Fatalf("scale %v: adjacent images span [%d,%d) and [%d,%d), leaving a gap or overlap", scale, ax, ax+aw, cx, cx+cw)
+		}
 	}
 }
 
