@@ -536,3 +536,64 @@ func TestFormsBridgesSurviveControlledSymbolStackGrowth(t *testing.T) {
 		t.Fatalf("clipboard get after set and symbol stack growth = status %s text %q", capi.Status(status), got)
 	}
 }
+
+// TestListRowFormControlsHaveIndependentState verifies that form controls
+// declared with the same local key in distinct List rows keep independent host
+// form cells (text, selection and checkbox state).
+func TestListRowFormControlsHaveIndependentState(t *testing.T) {
+	lib := openFormsLibrary(t)
+	slot := formsMount(t, lib)
+	instance := slot.InstancePointer()
+	if st := formsCall(t, lib, "viva_forms_set_scene", instance, 3, 0); st != 0 {
+		t.Fatalf("set scene 3: %s", capi.Status(st))
+	}
+	driver := openFormsDriver(t, func() {
+		ui.Column().Fill().Pad(16).Gap(8).Children(func() { slot.Draw() })
+	})
+	snap := driver.Snapshot()
+	if !hasLabel(snap, "r0:row0|s:4-4|c:0") || !hasLabel(snap, "r1:row1|s:4-4|c:0") {
+		t.Fatalf("initial list row form labels unexpected: %v", labels(snap))
+	}
+
+	// Edit row 0's text field and toggle row 0's checkbox.
+	r0Input := hitOf(t, snap, "Row 0 input")
+	if err := driver.Click(r0Input.Bounds.X+r0Input.Bounds.Width/2, r0Input.Bounds.Y+r0Input.Bounds.Height/2); err != nil {
+		t.Fatalf("click row 0 input: %v", err)
+	}
+	if err := driver.Type("A"); err != nil {
+		t.Fatalf("type row 0: %v", err)
+	}
+	r0Check := hitOf(t, driver.Snapshot(), "Row 0 check")
+	if err := driver.Click(r0Check.Bounds.X+r0Check.Bounds.Width/2, r0Check.Bounds.Y+r0Check.Bounds.Height/2); err != nil {
+		t.Fatalf("click row 0 check: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("paint after row 0 edit: %v", err)
+	}
+	snap = driver.Snapshot()
+	if !hasLabel(snap, "r0:row0A|s:5-5|c:1") {
+		t.Fatalf("row 0 did not update independently: %v", labels(snap))
+	}
+	if !hasLabel(snap, "r1:row1|s:4-4|c:0") {
+		t.Fatalf("row 1 was corrupted by row 0 edit: %v", labels(snap))
+	}
+
+	// Edit row 1's text field and select all (or move caret) to verify independent selection too.
+	r1Input := hitOf(t, snap, "Row 1 input")
+	if err := driver.Click(r1Input.Bounds.X+r1Input.Bounds.Width/2, r1Input.Bounds.Y+r1Input.Bounds.Height/2); err != nil {
+		t.Fatalf("click row 1 input: %v", err)
+	}
+	if err := driver.Type("BC"); err != nil {
+		t.Fatalf("type row 1: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("paint after row 1 edit: %v", err)
+	}
+	snap = driver.Snapshot()
+	if !hasLabel(snap, "r0:row0A|s:5-5|c:1") {
+		t.Fatalf("row 0 was corrupted by row 1 edit: %v", labels(snap))
+	}
+	if !hasLabel(snap, "r1:row1BC|s:6-6|c:0") {
+		t.Fatalf("row 1 did not update independently: %v", labels(snap))
+	}
+}

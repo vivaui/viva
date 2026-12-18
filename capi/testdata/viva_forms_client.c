@@ -11,6 +11,7 @@
 #include "viva.h"
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -80,6 +81,12 @@ typedef struct Client {
     uint32_t borrow_first_ok;
     uint32_t borrow_second_ok;
     uint32_t borrow_count;
+
+    uint32_t list_row_seeded[2];
+    uint32_t list_row_checked[2];
+    uint32_t list_row_sel_start[2];
+    uint32_t list_row_sel_end[2];
+    char list_row_text[2][64];
 } Client;
 
 static int submit_events;
@@ -518,6 +525,94 @@ static void run_clipboard(Client *c, VivaCtx ctx) {
     c->clip_action = 0u;
 }
 
+static VivaStatus VIVA_CALL forms_list_row(VivaCtx ctx, void *user, uint32_t row, uint32_t key) {
+    Client *c = (Client *)user;
+    VivaStr lbl;
+    VivaStr val;
+    VivaStr chk_lbl;
+    VivaTextInputArgs ta;
+    VivaInputState ts;
+    VivaChoiceArgs ca;
+    VivaChoiceState cs;
+    VivaLayoutArgs lay;
+    VivaStatus st;
+    char name_buf[32];
+    char chk_buf[32];
+    char seed_buf[16];
+    char echo_buf[128];
+    int n;
+
+    (void)key;
+    if (c == NULL || row >= 2u) {
+        return VIVA_OK;
+    }
+    memset(&lay, 0, sizeof lay);
+    lay.size = (uint32_t)sizeof lay;
+    lay.mask = VIVA_LAYOUT_WIDTH | VIVA_LAYOUT_HEIGHT;
+    lay.width = 180.0f;
+    lay.height = 32.0f;
+    st = viva_layout(c->call, ctx, &lay);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    n = snprintf(name_buf, sizeof name_buf, "Row %u input", row);
+    lbl.data = name_buf;
+    lbl.len = (uint32_t)n;
+    lbl.reserved = 0u;
+    memset(&ta, 0, sizeof ta);
+    ta.size = (uint32_t)sizeof ta;
+    ta.key = 1u; /* same local key across every row */
+    ta.owner = c->owner;
+    ta.generation = c->generation;
+    ta.label = &lbl;
+    if (!c->list_row_seeded[row]) {
+        n = snprintf(seed_buf, sizeof seed_buf, "row%u", row);
+        val.data = seed_buf;
+        val.len = (uint32_t)n;
+        val.reserved = 0u;
+        ta.value = &val;
+        c->list_row_seeded[row] = 1u;
+    }
+    memset(&ts, 0, sizeof ts);
+    ts.size = (uint32_t)sizeof ts;
+    st = viva_text_field(c->call, ctx, &ta, &ts);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    {
+        uint32_t copy_len = ts.value.len < sizeof(c->list_row_text[row]) - 1u ? ts.value.len : (uint32_t)(sizeof(c->list_row_text[row]) - 1u);
+        if (copy_len > 0u && ts.value.data != NULL) {
+            memcpy(c->list_row_text[row], ts.value.data, copy_len);
+        }
+        c->list_row_text[row][copy_len] = '\0';
+        c->list_row_sel_start[row] = ts.selection_start;
+        c->list_row_sel_end[row] = ts.selection_end;
+    }
+    n = snprintf(chk_buf, sizeof chk_buf, "Row %u check", row);
+    chk_lbl.data = chk_buf;
+    chk_lbl.len = (uint32_t)n;
+    chk_lbl.reserved = 0u;
+    memset(&ca, 0, sizeof ca);
+    ca.size = (uint32_t)sizeof ca;
+    ca.key = 2u; /* same local key across every row */
+    ca.owner = c->owner;
+    ca.generation = c->generation;
+    ca.label = &chk_lbl;
+    memset(&cs, 0, sizeof cs);
+    cs.size = (uint32_t)sizeof cs;
+    st = viva_checkbox(c->call, ctx, &ca, &cs);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    c->list_row_checked[row] = (cs.flags & VIVA_CHOICE_CHECKED) != 0u ? 1u : 0u;
+    n = snprintf(echo_buf, sizeof echo_buf, "r%u:%s|s:%u-%u|c:%u", row, c->list_row_text[row],
+                 c->list_row_sel_start[row], c->list_row_sel_end[row], c->list_row_checked[row]);
+    if (n <= 0 || (size_t)n >= sizeof echo_buf) {
+        return VIVA_ERR_INTERNAL;
+    }
+    return viva_text(c->call, ctx, 0u, echo_buf, (uint32_t)n);
+}
+
 static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
     Client *c = (Client *)instance;
     VivaStr display = SPAN("Display name");
@@ -594,6 +689,18 @@ static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
         st = declare_choice(c, ctx, 3u, 6u, 3, &interval, &pick, select_opts, 3u, 0u);
         if (st != VIVA_OK) return st;
         st = declare_choice(c, ctx, 4u, 7u, 4, &theme, &pick_theme, combo_opts, 3u, 0u);
+        if (st != VIVA_OK) return st;
+    } else if (c->scene == 3u) {
+        VivaListArgs la;
+        memset(&la, 0, sizeof la);
+        la.size = (uint32_t)sizeof la;
+        la.key = 10u;
+        la.row_count = 2u;
+        la.grow = 1.0f;
+        la.row_height = 96.0f;
+        la.row_callback = forms_list_row;
+        la.user = c;
+        st = viva_list(c->call, ctx, &la);
         if (st != VIVA_OK) return st;
     }
     return VIVA_OK;
