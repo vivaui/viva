@@ -7,7 +7,6 @@ package proxy
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -61,15 +60,8 @@ func SystemProxyContext(ctx context.Context, target *url.URL) (*url.URL, error) 
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if errors.Is(err, errSystemProxyUnavailable) {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
 	return proxy, err
 }
-
-// errSystemProxyUnavailable is what a platform reports for a policy it cannot
-// evaluate; SystemProxy turns it into ErrUnavailable.
-var errSystemProxyUnavailable = errors.New("app: the system proxy settings cannot be read")
 
 // environmentProxyConfigured reports whether any proxy variable is set at all.
 // Without one, a nil answer from net/http means "direct", and the system is

@@ -21,7 +21,7 @@ import (
 
 // ErrProxyUnavailable reports that the system's proxy policy could not be
 // evaluated: CFNetwork failed, or a PAC script failed or timed out.
-var ErrProxyUnavailable = errors.New("darwin: the system proxy settings cannot be read")
+var ErrProxyUnavailable = errors.New("darwin: system proxy lookup failed")
 
 // SystemProxy asks CFNetwork which proxy the system selects for target.
 func SystemProxy(target string) (*url.URL, error) {
