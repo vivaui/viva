@@ -88,7 +88,7 @@ func paintTextareaContent(canvas *gfx.Canvas, theme gfx.Theme, bounds, area gfx.
 	if !snapshot.ID.IsZero() {
 		options := gfx.HitOptions{
 			Role: gfx.RoleTextField, Cursor: gfx.PointerCursorText, Value: snapshot.Value, Hint: snapshot.Hint,
-			Disabled: snapshot.Disabled, ReadOnly: snapshot.ReadOnly, Multiline: true, Invalid: snapshot.Invalid,
+			Disabled: snapshot.Disabled, ReadOnly: snapshot.ReadOnly, Multiline: !snapshot.SingleLine, Invalid: snapshot.Invalid,
 			Secure:     snapshot.Secure,
 			TextBounds: content, TextSize: textareaHitSize(theme, snapshot), TextColor: theme.Foreground,
 		}

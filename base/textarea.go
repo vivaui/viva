@@ -76,6 +76,11 @@ type TextareaSnapshot struct {
 	// NoWrap keeps every line on one row, clipped at the edge of the box, as
 	// `white-space: pre` does. The default wraps.
 	NoWrap bool
+	// SingleLine tells the platform editor behind the textarea to send Enter as a
+	// key event rather than inserting a newline. The multi-line layout and painting
+	// are unchanged. An application toggles it while a completion popup is open so
+	// Enter can choose a candidate; when the popup closes, newline editing resumes.
+	SingleLine bool
 	// TextSize and TextWeight style the rows' text; zero keeps the theme's body
 	// size and the regular weight. A page's element passes its own FontSize and
 	// Weight here, so the rows, the caret and the native editor agree.
