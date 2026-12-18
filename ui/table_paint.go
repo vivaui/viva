@@ -163,8 +163,15 @@ func paintTableHeaderRow(f *Frame, t *TableDecl, r Rect, headerHeight, rowHeight
 			}
 			canvas.LabelCenter(arrow, Rect{X: x, Y: cell.Y, Width: 12, Height: cell.Height}, gfx.TextStyle{Size: fontSize, Weight: gfx.WeightMedium, Color: f.Palette.MutedForeground})
 		}
+		// The hint rides the hit, so the tooltip machinery shows it: a table grid
+		// says what a column HOLDS, which the title alone cannot.
+		hint := ""
+		if column-lead < len(t.GetSpec().HeaderTooltips) {
+			hint = t.GetSpec().HeaderTooltips[column-lead]
+		}
 		canvas.HitWithOptions(t.GetSpec().Header.At(column-lead), cell, title, gfx.HitOptions{
 			Role: gfx.RoleColumnHeader, Sort: t.GetState().GetSortDirection(column - lead),
+			Hint: hint,
 		})
 	}
 	for column, cell := range cells {
