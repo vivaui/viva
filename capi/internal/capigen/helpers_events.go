@@ -2,18 +2,18 @@ package capigen
 
 const eventsHelpers = `static inline VivaStatus viva_after(VivaCall call, uint64_t owner, uint64_t generation,
                                     VivaDeferredCallback callback, void *user, uint64_t *token) {
-    VivaAfterArgs args = {(uint32_t)sizeof(VivaAfterArgs), 0u, owner, generation, callback, user};
+    VivaAfterArgs args = {{init VivaAfterArgs size=(uint32_t)sizeof(VivaAfterArgs), reserved=0u, owner=owner, generation=generation, callback=callback, user=user}};
     return call((VivaCtx)0, VIVA_OP_AFTER, &args, token);
 }
 
 static inline VivaStatus viva_cancel_after(VivaCall call, uint64_t owner, uint64_t generation, uint64_t token) {
-    VivaCancelAfterArgs args = {(uint32_t)sizeof(VivaCancelAfterArgs), 0u, owner, generation, token};
+    VivaCancelAfterArgs args = {{init VivaCancelAfterArgs size=(uint32_t)sizeof(VivaCancelAfterArgs), reserved=0u, owner=owner, generation=generation, token=token}};
     return call((VivaCtx)0, VIVA_OP_CANCEL_AFTER, &args, NULL);
 }
 
 static inline VivaStatus viva_tooltip(VivaCall call, VivaCtx ctx, uint32_t side, const char *text, uint32_t len) {
-    VivaStr str = {text, len, 0u};
-    VivaTooltipArgs args = {(uint32_t)sizeof(VivaTooltipArgs), side, &str};
+    VivaStr str = {{init VivaStr data=text, len=len, reserved=0u}};
+    VivaTooltipArgs args = {{init VivaTooltipArgs size=(uint32_t)sizeof(VivaTooltipArgs), side=side, text=&str}};
     return call(ctx, VIVA_OP_TOOLTIP, &args, NULL);
 }
 
@@ -51,14 +51,14 @@ static inline VivaStatus viva_drag_target(VivaCall call, VivaCtx ctx, const Viva
 
 static inline VivaStatus viva_memo(VivaCall call, VivaCtx ctx, uint32_t key, float grow, float gap,
                                    uint64_t version, VivaChildren children, void *user) {
-    VivaMemoArgs args = {(uint32_t)sizeof(VivaMemoArgs), key, grow, gap, version, children, user};
+    VivaMemoArgs args = {{init VivaMemoArgs size=(uint32_t)sizeof(VivaMemoArgs), key=key, grow=grow, gap=gap, version=version, children=children, user=user}};
     return call(ctx, VIVA_OP_MEMO, &args, NULL);
 }
 
 static inline VivaStatus viva_animate(VivaCall call, VivaCtx ctx, uint32_t key, uint32_t mode,
                                       uint64_t version, uint64_t duration_ns,
                                       VivaAnimateCallback callback, void *user) {
-    VivaAnimateArgs args = {(uint32_t)sizeof(VivaAnimateArgs), key, mode, 0u, version, duration_ns, callback, user};
+    VivaAnimateArgs args = {{init VivaAnimateArgs size=(uint32_t)sizeof(VivaAnimateArgs), key=key, mode=mode, reserved=0u, version=version, duration_ns=duration_ns, callback=callback, user=user}};
     return call(ctx, VIVA_OP_ANIMATE, &args, NULL);
 }
 

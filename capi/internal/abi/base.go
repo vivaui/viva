@@ -399,9 +399,9 @@ var plugin = Spec{
 					Doc:       "sizeof(VivaPlugin)",
 				},
 				{
-					Name:      "reserved",
-					CDecl:     "uint32_t reserved",
-					GoName:    "Reserved",
+					Name:      "build_id",
+					CDecl:     "uint32_t build_id",
+					GoName:    "BuildID",
 					GoType:    "uint32",
 					Size:      4,
 					Align:     4,

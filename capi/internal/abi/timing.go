@@ -15,7 +15,9 @@ var deferred = Spec{
 			Target: Target{
 				Package: "github.com/vivaui/viva/capi",
 				Symbol:  "Instance",
-				Method:  "Invalidate",
+				Method:  "scheduleDeferred",
+				Params:  []string{"uint64", "uint64", "uintptr", "uintptr"},
+				Results: []string{"uint64", "int32"},
 			},
 		},
 		{
@@ -30,7 +32,9 @@ var deferred = Spec{
 			Target: Target{
 				Package: "github.com/vivaui/viva/capi",
 				Symbol:  "Instance",
-				Method:  "Invalidate",
+				Method:  "cancelDeferred",
+				Params:  []string{"uint64", "uint64", "uint64"},
+				Results: []string{"int32"},
 			},
 		},
 	},
@@ -89,7 +93,9 @@ var animation = Spec{
 			Target: Target{
 				Package: "github.com/vivaui/viva/capi",
 				Symbol:  "Instance",
-				Method:  "View",
+				Method:  "registerAnimation",
+				Params:  []string{"uint64", "github.com/vivaui/viva/capi.animateArgs"},
+				Results: []string{"int32"},
 			},
 		},
 	},

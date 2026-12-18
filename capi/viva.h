@@ -671,165 +671,325 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
 #define VIVA_TABLE_MAX_CELLS 65536u
 
 /* Operations of the single host call entry. */
-/* Declares a Column and runs its children callback synchronously when present. */
+/* Declares a Column and runs its children callback synchronously when present.
+ * Ownership: args, children and user are borrowed for the call only; the host never retains them
+ * Callback: VivaChildren runs synchronously before the call returns; a failure still closes the container and restores the parent scope */
 #define VIVA_OP_COLUMN 1u
-/* Declares a Row and runs its children callback synchronously when present. */
+/* Declares a Row and runs its children callback synchronously when present.
+ * Ownership: args, children and user are borrowed for the call only; the host never retains them
+ * Callback: VivaChildren runs synchronously before the call returns; a failure still closes the container and restores the parent scope */
 #define VIVA_OP_ROW 2u
-/* Declares a leaf Text from a borrowed UTF-8 span. */
+/* Declares a leaf Text from a borrowed UTF-8 span.
+ * Ownership: the VivaStr span and its bytes are copied during the call; key is reserved and ignored
+ * Callback: none */
 #define VIVA_OP_TEXT 3u
-/* Declares a Button and writes whether it was clicked in this frame. */
+/* Declares a Button and writes whether it was clicked in this frame.
+ * Ownership: the label span is copied during the call; out is written only on success
+ * Callback: none */
 #define VIVA_OP_BUTTON 4u
-/* Requests a redraw for an owner and lifecycle generation. */
+/* Requests a redraw for an owner and lifecycle generation.
+ * Ownership: owner and generation are values; no borrowed pointer is kept, safe from any thread
+ * Callback: none */
 #define VIVA_OP_REDRAW 5u
-/* Sets a grouped layout for the next element declared in the current scope. */
+/* Sets a grouped layout for the next element declared in the current scope.
+ * Ownership: args and every masked value are borrowed for the call only; the host copies them into the scope's pending layout
+ * Callback: none; applies as one group to the next element declared in the same scope, and a pending layout left by a callback is rejected */
 #define VIVA_OP_LAYOUT 6u
-/* Sets a grouped style for the next element declared in the current scope. */
+/* Sets a grouped style for the next element declared in the current scope.
+ * Ownership: args and every masked color are borrowed for the call only; resolved colors are copied into the scope's pending style
+ * Callback: none; applies as one group to the next element declared in the same scope, and a pending style left by a callback is rejected */
 #define VIVA_OP_STYLE 7u
-/* Declares a Text or Paragraph with optional font size, weight, semantic color, wrapping and truncation. */
+/* Declares a Text or Paragraph with optional font size, weight, semantic color, wrapping and truncation.
+ * Ownership: text is a borrowed VivaStr pointer; the host copies the bytes during the call
+ * Callback: none */
 #define VIVA_OP_PARAGRAPH 32u
-/* Declares an Icon from a borrowed array of compiled vector path commands. */
+/* Declares an Icon from a borrowed array of compiled vector path commands.
+ * Ownership: the VivaPathCommand array is borrowed for the call only; the host copies the commands during the call
+ * Callback: none */
 #define VIVA_OP_ICON 33u
-/* Declares a Button with a theme variant and writes whether it was clicked in this frame. */
+/* Declares a Button with a theme variant and writes whether it was clicked in this frame.
+ * Ownership: the label span is copied during the call; out is written only on success
+ * Callback: none */
 #define VIVA_OP_BUTTON_VARIANT 34u
-/* Registers a decoded image resource from bytes or a file path and writes an opaque handle that belongs to the slot's lifecycle generation. */
+/* Registers a decoded image resource from bytes or a file path and writes an opaque handle that belongs to the slot's lifecycle generation.
+ * Ownership: data is borrowed for the call only and copied while decoding; out receives an opaque handle owned by the plugin until it is released or the slot is disabled
+ * Callback: none */
 #define VIVA_OP_IMAGE_REGISTER 35u
-/* Declares an Image from a live image resource handle. */
+/* Declares an Image from a live image resource handle.
+ * Ownership: the handle must name a live image resource registered in this slot generation; a stale or released handle is rejected
+ * Callback: none */
 #define VIVA_OP_IMAGE 36u
-/* Explicitly releases an image resource handle registered in this slot generation. */
+/* Explicitly releases an image resource handle registered in this slot generation.
+ * Ownership: the handle is retired on success and cannot be used or released again
+ * Callback: none */
 #define VIVA_OP_IMAGE_RELEASE 37u
-/* Declares empty space that grows to take what its siblings leave. */
+/* Declares empty space that grows to take what its siblings leave.
+ * Ownership: args is borrowed for the call only
+ * Callback: none */
 #define VIVA_OP_SPACER 38u
-/* Declares a one-pixel divider line in the theme's border color. */
+/* Declares a one-pixel divider line in the theme's border color.
+ * Ownership: args is borrowed for the call only
+ * Callback: none */
 #define VIVA_OP_DIVIDER 39u
-/* Declares a wrapping row container whose children share each line as in a Row. */
+/* Declares a wrapping row container whose children share each line as in a Row.
+ * Ownership: args and children are borrowed for the call only; children runs synchronously with the same rules as Row and Column
+ * Callback: children(ctx, user) declares the flow's children; a failing or dangling children callback is rejected as for Row and Column */
 #define VIVA_OP_FLOW 40u
-/* Declares a container that paints its children over one another in the same content area. */
+/* Declares a container that paints its children over one another in the same content area.
+ * Ownership: args and children are borrowed for the call only; children runs synchronously with the same rules as Row and Column
+ * Callback: children(ctx, user) declares the stack's children; a failing or dangling children callback is rejected as for Row and Column */
 #define VIVA_OP_STACK 41u
-/* Declares a slot that reserves room for the application to paint itself. */
+/* Declares a slot that reserves room for the application to paint itself.
+ * Ownership: args is borrowed for the call only
+ * Callback: none */
 #define VIVA_OP_SLOT 42u
-/* Sets a stable string key for the next element declared in the current scope (ui.Key semantics). */
+/* Sets a stable string key for the next element declared in the current scope (ui.Key semantics).
+ * Ownership: the key span is copied into the scope's pending key during the call
+ * Callback: none; applies to the next element declared in the same scope, and a pending key left by a callback is rejected */
 #define VIVA_OP_KEY 64u
-/* Requests focus, autofocus or a focus-change callback for the next element declared in the current scope. */
+/* Requests focus, autofocus or a focus-change callback for the next element declared in the current scope.
+ * Ownership: args, callback and user are copied into the scope's pending focus for the next element; the callback is retained only for that element's lifetime
+ * Callback: on_focus is called on the UI thread with the owner and generation it was registered with when the element gains or loses focus; a stale generation or an unloaded plugin is never called */
 #define VIVA_OP_FOCUS 65u
-/* Declares a focusable interactive control with role, label, keyboard callback and hover/press/focus state out. */
+/* Declares a focusable interactive control with role, label, keyboard callback and hover/press/focus state out.
+ * Ownership: args, label and user are borrowed for the call only; label is copied and the callback is retained for the control's lifetime
+ * Callback: on_key is called on the UI thread while the control is focused; its nonzero return marks the key handled; stale generations and unloaded plugins are never called */
 #define VIVA_OP_CONTROL 66u
-/* Schedules a cancellable deferred callback and returns its token; VIVA_ERR_LIMIT when too many are pending. */
+/* Schedules a cancellable deferred callback and returns its token; VIVA_ERR_LIMIT when too many are pending.
+ * Ownership: owner, generation, callback and user are values; safe from any thread with ctx == 0; out receives the cancellation token on success; a slot keeps at most 4096 pending callbacks and rejects overflow with VIVA_ERR_LIMIT
+ * Callback: callback runs on the UI thread after a draw in token order, carrying the owner and generation it was registered with; callbacks scheduled during a drain run in the next draw; once claimed, cancellation no longer prevents the callback and user must stay valid until it returns; pending callbacks are cancelled when the slot drains or stops and never call an unloaded plugin */
 #define VIVA_OP_AFTER 67u
-/* Cancels a deferred callback by token; idempotent. */
+/* Cancels a deferred callback by token; idempotent.
+ * Ownership: owner, generation and token are values; safe from any thread with ctx == 0
+ * Callback: none; cancelling a pending token prevents it from running; cancelling a token already claimed, running, cancelled or unknown is a successful no-op; once claimed or running, cancel does not wait for the callback and user must stay valid until it returns; a stale generation is rejected */
 #define VIVA_OP_CANCEL_AFTER 68u
-/* Sets a tooltip and optional side for the next element declared in the current scope (ui.Box.Tooltip / TooltipOn). */
+/* Sets a tooltip and optional side for the next element declared in the current scope (ui.Box.Tooltip / TooltipOn).
+ * Ownership: the text span is copied into the scope's pending tooltip during the call
+ * Callback: none; applies to the next element declared in the same scope, which must have a Hit identity; a pending tooltip left by a callback is rejected */
 #define VIVA_OP_TOOLTIP 160u
-/* Declares a Menu hanging off an earlier element in the same scope (ui.Menu): selecting an item or dismissing it reports the closed state through out and returns focus to the anchor. */
+/* Declares a Menu hanging off an earlier element in the same scope (ui.Menu): selecting an item or dismissing it reports the closed state through out and returns focus to the anchor.
+ * Ownership: args, items callback and user are borrowed for the call only; the host owns the bool behind the menu's open state across paints
+ * Callback: items runs synchronously whenever the menu is declared while open; it may only declare rows with VIVA_OP_MENU_ROW; out receives VIVA_OVERLAY_OPEN after the call and VIVA_OVERLAY_DISMISSED when this paint closed it */
 #define VIVA_OP_MENU 161u
-/* Attaches a ContextMenu to an earlier element in the same scope (ui.ContextMenu): it opens on a secondary press or Shift+F10 on that element. */
+/* Attaches a ContextMenu to an earlier element in the same scope (ui.ContextMenu): it opens on a secondary press or Shift+F10 on that element.
+ * Ownership: args, items callback and user are borrowed for the call only; the menu's open state belongs to Viva
+ * Callback: items runs synchronously whenever the menu is open; it may only declare rows with VIVA_OP_MENU_ROW */
 #define VIVA_OP_CONTEXT_MENU 162u
-/* Declares one row of the Menu or ContextMenu being declared: an action item, a heading or a separator (ui.MenuItems.Item / Label / Separator / Sub). */
+/* Declares one row of the Menu or ContextMenu being declared: an action item, a heading or a separator (ui.MenuItems.Item / Label / Separator / Sub).
+ * Ownership: args, label span, submenu callback and user are borrowed for the call only; label is copied while the menu is declared
+ * Callback: submenu runs synchronously while the submenu is open, with the same rules as the items callback; out receives 1 when this paint chooses an item row (NULL is allowed for label and separator rows) */
 #define VIVA_OP_MENU_ROW 163u
-/* Declares a Popover hanging off an earlier element in the same scope (ui.Popover): Escape, an outside press or a press on the anchor closes it and returns focus to where it was. */
+/* Declares a Popover hanging off an earlier element in the same scope (ui.Popover): Escape, an outside press or a press on the anchor closes it and returns focus to where it was.
+ * Ownership: args, spans, body callback and user are borrowed for the call only; the host owns the bool behind the popover's open state across paints
+ * Callback: body runs synchronously inside the panel while open and may declare controls like any scope; out receives VIVA_OVERLAY_OPEN after the call and VIVA_OVERLAY_DISMISSED when this paint closed it */
 #define VIVA_OP_POPOVER 164u
-/* Declares a modal Dialog over the page while open (ui.Modal): Escape, a press on the scrim and the close button close it, and it moves focus to the first control and back to where it was when it closes. */
+/* Declares a modal Dialog over the page while open (ui.Modal): Escape, a press on the scrim and the close button close it, and it moves focus to the first control and back to where it was when it closes.
+ * Ownership: args, spans, body/footer callbacks and users are borrowed for the call only; the host owns the bool behind the dialog's open state across paints
+ * Callback: body and footer run synchronously while open and may declare controls like any scope; out receives VIVA_OVERLAY_OPEN after the call and VIVA_OVERLAY_DISMISSED when this paint closed it */
 #define VIVA_OP_DIALOG 165u
-/* Declares a page-wide shortcut (ui.Shortcut). Registered while declared and revoked when no longer declared, disabled, unloaded or closed. If two plugins declare the same chord, the first active declaration keeps it and the later one returns VIVA_ERR_LIMIT without registering; against a host page shortcut Viva's own rule applies (first declared in the page order acts). While an overlay is open the shortcut does not act. */
+/* Declares a page-wide shortcut (ui.Shortcut). Registered while declared and revoked when no longer declared, disabled, unloaded or closed. If two plugins declare the same chord, the first active declaration keeps it and the later one returns VIVA_ERR_LIMIT without registering; against a host page shortcut Viva's own rule applies (first declared in the page order acts). While an overlay is open the shortcut does not act.
+ * Ownership: args and chord span are borrowed for the call only; the registration belongs to the slot's lifecycle and is removed when the slot stops declaring it, drains, disables or closes
+ * Callback: out receives VIVA_SHORTCUT_TRIGGERED when this paint delivers the chord; the first active registration of a chord keeps it and a later conflicting registration returns VIVA_ERR_LIMIT */
 #define VIVA_OP_SHORTCUT 166u
-/* Marks an element declared earlier in the same scope as a drag source (ui.Box.DragSource). The payload is copied by the host into its own storage for the drag gesture and handed to drop target callbacks as a borrowed VivaBytes copy valid only during the callback; copy bytes to retain them. A NULL or zero-length payload is allowed and reported with data.len == 0 (data.data may be NULL); payloads may be text or arbitrary bytes. */
+/* Marks an element declared earlier in the same scope as a drag source (ui.Box.DragSource). The payload is copied by the host into its own storage for the drag gesture and handed to drop target callbacks as a borrowed VivaBytes copy valid only during the callback; copy bytes to retain them. A NULL or zero-length payload is allowed and reported with data.len == 0 (data.data may be NULL); payloads may be text or arbitrary bytes.
+ * Ownership: args and data span are borrowed for the call only; the host copies the data bytes and keeps them for the drag gesture and its drop callback
+ * Callback: the element named by anchor_key becomes a drag source for this slot's DragState; drop and accept callbacks receive a host-owned copy of the bytes, borrowed by the callback only */
 #define VIVA_OP_DRAG_SOURCE 167u
-/* Marks an element declared earlier in the same scope as a drop target (ui.Box.DropTarget). Its on_accept and on_drop callbacks receive the source id, target id and a borrowed host-owned copy of the source payload valid only during the callback; copy bytes to retain them. A zero-length payload has data.len == 0 and data.data may be NULL. Callbacks are never called after the slot stops, drains, disables or closes. */
+/* Marks an element declared earlier in the same scope as a drop target (ui.Box.DropTarget). Its on_accept and on_drop callbacks receive the source id, target id and a borrowed host-owned copy of the source payload valid only during the callback; copy bytes to retain them. A zero-length payload has data.len == 0 and data.data may be NULL. Callbacks are never called after the slot stops, drains, disables or closes.
+ * Ownership: args, callbacks and user are borrowed for the call only; callbacks carry owner and generation and are never called after the slot is disabled or unloaded
+ * Callback: on_accept is asked with the source and target ids and host-copied bytes (nonzero accepts); on_drop runs on release over an accepted target; both run synchronously on the UI thread with borrowed event and data bytes valid only until the callback returns */
 #define VIVA_OP_DROP_TARGET 168u
-/* Declares a Column subtree with a content version (ui.MemoOn); the host reuses its last declaration while version is unchanged. */
+/* Declares a Column subtree with a content version (ui.MemoOn); the host reuses its last declaration while version is unchanged.
+ * Ownership: args, children and user are borrowed for the call only; the host never retains them
+ * Callback: VivaChildren runs synchronously on a cache miss and is skipped while the content version is unchanged; a failure still restores the parent scope */
 #define VIVA_OP_MEMO 224u
-/* Attaches a paint callback to the next element declared in the current scope; the callback paints in element-local coordinates. */
+/* Attaches a paint callback to the next element declared in the current scope; the callback paints in element-local coordinates.
+ * Ownership: args, callback and user are copied into the scope's pending draw for the next element; the callback is retained only for that element's lifetime
+ * Callback: on_paint is called on the UI thread while the page paints the element, with a borrowed paint context valid only for that call; a wrong phase, a stale generation or an unloaded plugin is never called */
 #define VIVA_OP_DRAW 192u
-/* Creates a host-held tree resource with an empty node model and writes its opaque handle through out. */
+/* Creates a host-held tree resource with an empty node model and writes its opaque handle through out.
+ * Ownership: args are borrowed for the call only; row height, indent and the two colors are copied into the new tree resource
+ * Callback: none */
 #define VIVA_OP_TREE_CREATE 256u
-/* Explicitly releases a tree resource handle registered in this slot generation. */
+/* Explicitly releases a tree resource handle registered in this slot generation.
+ * Ownership: the handle is retired on success and cannot be used or released again; nodes, expansion and selection state are dropped
+ * Callback: none */
 #define VIVA_OP_TREE_RELEASE 257u
-/* Replaces a tree's generic node model atomically, rejecting duplicate keys, cycles, missing parents and depths past VIVA_TREE_MAX_DEPTH. */
+/* Replaces a tree's generic node model atomically, rejecting duplicate keys, cycles, missing parents and depths past VIVA_TREE_MAX_DEPTH.
+ * Ownership: nodes and every VivaStr label are borrowed for the call only and copied; validation completes before the model is replaced, so a rejected call keeps the previous model
+ * Callback: none */
 #define VIVA_OP_TREE_SET_NODES 258u
-/* Updates one existing node's label, flags or row height by stable key; selecting a node keeps a single selection. */
+/* Updates one existing node's label, flags or row height by stable key; selecting a node keeps a single selection.
+ * Ownership: args and the optional label are borrowed for the call only; a copied label replaces the old one only after every field validates
+ * Callback: none */
 #define VIVA_OP_TREE_UPDATE_NODE 259u
-/* Sets whether one existing node is expanded, updating the visible rows by stable key. */
+/* Sets whether one existing node is expanded, updating the visible rows by stable key.
+ * Ownership: args are borrowed for the call only; the host copies the key and expanded state
+ * Callback: none */
 #define VIVA_OP_TREE_SET_EXPANDED 260u
-/* Selects one existing node, or clears the selection when key is zero. */
+/* Selects one existing node, or clears the selection when key is zero.
+ * Ownership: args are borrowed for the call only; the host copies the key
+ * Callback: none */
 #define VIVA_OP_TREE_SELECT 261u
-/* Requests native keyboard focus on a visible node by stable key, optionally scrolling it into view; key zero clears the pending request and list choice. */
+/* Requests native keyboard focus on a visible node by stable key, optionally scrolling it into view; key zero clears the pending request and list choice.
+ * Ownership: args are borrowed for the call only; the pending focus request is applied at the next declaration
+ * Callback: none */
 #define VIVA_OP_TREE_FOCUS 262u
-/* Scrolls the tree so a visible node is aligned at the start, center, end or nearest edge; key zero with VIVA_TREE_SCROLL_END scrolls to the end. */
+/* Scrolls the tree so a visible node is aligned at the start, center, end or nearest edge; key zero with VIVA_TREE_SCROLL_END scrolls to the end.
+ * Ownership: args are borrowed for the call only; the scroll request is applied at the next declaration
+ * Callback: none */
 #define VIVA_OP_TREE_SCROLL_TO 263u
-/* Declares the native ui.Tree at the tree's next grouped layout/style and writes its event and state snapshot. */
+/* Declares the native ui.Tree at the tree's next grouped layout/style and writes its event and state snapshot.
+ * Ownership: args are borrowed for the call only; out is written only on success; the tree handle must belong to the current slot generation
+ * Callback: native ui.Tree rows handle pointer and keyboard input; Toggled and Chosen are applied to the host-held expansion and selection state and reported in out */
 #define VIVA_OP_TREE_DECLARE 264u
-/* Paints a solid rectangle in the current element's local coordinates during its paint callback. */
+/* Paints a solid rectangle in the current element's local coordinates during its paint callback.
+ * Ownership: args are borrowed for the call only; coordinates are element-local logical pixels
+ * Callback: only valid during a paint callback; declaration phase rejects it with WRONG_PHASE */
 #define VIVA_OP_PAINT_RECT 193u
-/* Paints a rounded rectangle in the current element's local coordinates during its paint callback. */
+/* Paints a rounded rectangle in the current element's local coordinates during its paint callback.
+ * Ownership: args are borrowed for the call only; coordinates are element-local logical pixels
+ * Callback: only valid during a paint callback; declaration phase rejects it with WRONG_PHASE */
 #define VIVA_OP_PAINT_ROUNDED 194u
-/* Paints a filled and/or stroked vector path in the current element's local coordinates during its paint callback. */
+/* Paints a filled and/or stroked vector path in the current element's local coordinates during its paint callback.
+ * Ownership: the commands array is borrowed for the call only and copied into immutable geometry; coordinates are element-local logical pixels
+ * Callback: only valid during a paint callback; declaration phase rejects it with WRONG_PHASE */
 #define VIVA_OP_PAINT_PATH 195u
-/* Paints one line of text in the current element's local coordinates during its paint callback. */
+/* Paints one line of text in the current element's local coordinates during its paint callback.
+ * Ownership: the text span is copied during the call; coordinates are element-local logical pixels
+ * Callback: only valid during a paint callback; declaration phase rejects it with WRONG_PHASE */
 #define VIVA_OP_PAINT_TEXT 196u
-/* Paints a registered image handle in the current element's local coordinates during its paint callback. */
+/* Paints a registered image handle in the current element's local coordinates during its paint callback.
+ * Ownership: the handle names an image resource of the current slot generation; bounds are element-local logical pixels
+ * Callback: only valid during a paint callback; declaration phase rejects it with WRONG_PHASE */
 #define VIVA_OP_PAINT_IMAGE 197u
-/* Declares a single-line TextField with available input state out (host-owned snapshot valid until the enclosing draw callback returns) and optional submit/cancel edit callbacks; VIVA_ERR_LIMIT above 64 KiB text, 1 MiB borrowed-output bytes or 256 non-empty snapshots per draw callback. */
+/* Declares a single-line TextField with available input state out (host-owned snapshot valid until the enclosing draw callback returns) and optional submit/cancel edit callbacks; VIVA_ERR_LIMIT above 64 KiB text, 1 MiB borrowed-output bytes or 256 non-empty snapshots per draw callback.
+ * Ownership: args, label, placeholder and value are borrowed for the call only; strings are copied. out.value is a host-owned read-only snapshot pinned until the enclosing draw callback returns (not merely until this call returns); VIVA_ERR_LIMIT when a span exceeds 64 KiB, the draw callback's 1 MiB borrowed-output budget is exhausted, or more than 256 non-empty output snapshots are requested in one draw callback
+ * Callback: on_submit is called on the UI thread when Enter is pressed in the focused field and on_cancel when Escape is pressed; both carry the owner and generation they were registered with and a pinned event/value valid only during the callback; submit_user/cancel_user must stay valid while the field can call them (up to slot disable); stale generations and unloaded plugins are never called and in-flight callbacks drain before stop/destroy */
 #define VIVA_OP_TEXT_FIELD 128u
-/* Declares a multi-line TextArea with available input state out (host-owned snapshot valid until the enclosing draw callback returns); VIVA_ERR_LIMIT above 64 KiB text, 1 MiB borrowed-output bytes or 256 non-empty snapshots per draw callback. */
+/* Declares a multi-line TextArea with available input state out (host-owned snapshot valid until the enclosing draw callback returns); VIVA_ERR_LIMIT above 64 KiB text, 1 MiB borrowed-output bytes or 256 non-empty snapshots per draw callback.
+ * Ownership: args, label, placeholder and value are borrowed for the call only; strings are copied. out.value is a host-owned read-only snapshot pinned until the enclosing draw callback returns (not merely until this call returns); VIVA_ERR_LIMIT when a span exceeds 64 KiB, the draw callback's 1 MiB borrowed-output budget is exhausted, or more than 256 non-empty output snapshots are requested in one draw callback
+ * Callback: none; TextArea has no Submitted or OnKey in Viva, so submit and cancel callbacks are not offered for it */
 #define VIVA_OP_TEXT_AREA 129u
-/* Declares a checkbox bound to host-owned state and writes its checked/focus/changed state. */
+/* Declares a checkbox bound to host-owned state and writes its checked/focus/changed state.
+ * Ownership: args, label and user are borrowed for the call only; strings are copied into host-owned cells
+ * Callback: none */
 #define VIVA_OP_CHECKBOX 130u
-/* Declares a switch bound to host-owned state and writes its checked/focus/changed state. */
+/* Declares a switch bound to host-owned state and writes its checked/focus/changed state.
+ * Ownership: args, label and user are borrowed for the call only; strings are copied into host-owned cells
+ * Callback: none */
 #define VIVA_OP_SWITCH 131u
-/* Declares a radio group from option labels and writes the chosen option index, focus and changed state. */
+/* Declares a radio group from option labels and writes the chosen option index, focus and changed state.
+ * Ownership: args, label, options and their bytes are borrowed for the call only; options are copied into host-owned cells
+ * Callback: none */
 #define VIVA_OP_RADIO_GROUP 132u
-/* Declares a Select over option labels and writes the chosen option index, focus and changed state. */
+/* Declares a Select over option labels and writes the chosen option index, focus and changed state.
+ * Ownership: args, label, placeholder, options and their bytes are borrowed for the call only; strings are copied into host-owned cells
+ * Callback: none */
 #define VIVA_OP_SELECT 133u
-/* Declares a Combobox over option labels and writes the chosen option index, focus and changed state. */
+/* Declares a Combobox over option labels and writes the chosen option index, focus and changed state.
+ * Ownership: args, label, placeholder, options and their bytes are borrowed for the call only; strings are copied into host-owned cells
+ * Callback: none */
 #define VIVA_OP_COMBOBOX 134u
-/* Writes UTF-8 text to the page host's clipboard; VIVA_ERR_NOT_ACTIVE when the host offers no clipboard. */
+/* Writes UTF-8 text to the page host's clipboard; VIVA_ERR_NOT_ACTIVE when the host offers no clipboard.
+ * Ownership: args and text are borrowed for the call only; the host copies the text
+ * Callback: none */
 #define VIVA_OP_CLIPBOARD_SET 135u
-/* Reads the page host's clipboard text into a pinned snapshot valid until the enclosing draw callback returns; VIVA_ERR_LIMIT above 64 KiB text, 1 MiB borrowed-output bytes or 256 non-empty snapshots per draw callback; VIVA_ERR_NOT_ACTIVE when the host offers no clipboard. */
+/* Reads the page host's clipboard text into a pinned snapshot valid until the enclosing draw callback returns; VIVA_ERR_LIMIT above 64 KiB text, 1 MiB borrowed-output bytes or 256 non-empty snapshots per draw callback; VIVA_ERR_NOT_ACTIVE when the host offers no clipboard.
+ * Ownership: args are borrowed for the call. out.value is a host-owned read-only snapshot pinned until the enclosing draw callback returns (not merely until this call returns); every read gets an independent snapshot; VIVA_ERR_LIMIT when the text exceeds 64 KiB, the draw callback's 1 MiB borrowed-output budget is exhausted, or more than 256 non-empty output snapshots are requested in one draw callback
+ * Callback: none */
 #define VIVA_OP_CLIPBOARD_GET 136u
-/* Queries a tree's host-held state without declaring it; event keys are zero and the last declaration's visible range is reported. */
+/* Queries a tree's host-held state without declaring it; event keys are zero and the last declaration's visible range is reported.
+ * Ownership: args are borrowed for the call only; out is written only on success
+ * Callback: none */
 #define VIVA_OP_TREE_STATE 265u
-/* Declares a vertical or sideways Scroll area whose host-owned offset is read through out and restored across gaps, disable and enable. */
+/* Declares a vertical or sideways Scroll area whose host-owned offset is read through out and restored across gaps, disable and enable.
+ * Ownership: args, children and user are borrowed for the call only and never retained; out, when non-NULL, must point to a writable VivaScrollState whose size field is sizeof(VivaScrollState), and is written only on success; the host keeps the scroll offset for the element's stable key
+ * Callback: VivaChildren runs synchronously before the call returns; a failure still closes the scroll area and restores the parent scope; the host never stores the callback or user */
 #define VIVA_OP_SCROLL 96u
-/* Programmatically scrolls the Scroll area with key in the current parent scope, setting its vertical and/or horizontal offset. */
+/* Programmatically scrolls the Scroll area with key in the current parent scope, setting its vertical and/or horizontal offset.
+ * Ownership: args is borrowed for the call only; values only; applies to the scroll area declared with key in the current parent scope during this draw
+ * Callback: none; applies immediately to the host-owned ScrollState of that area for its next layout */
 #define VIVA_OP_SCROLL_TO 97u
-/* Asks the Scroll area with key in the current parent scope to reveal the element with the stable string key target_key; writes 1 when the request was accepted. */
+/* Asks the Scroll area with key in the current parent scope to reveal the element with the stable string key target_key; writes 1 when the request was accepted.
+ * Ownership: args and target_key are borrowed for the call only; target_key bytes (at most the host's per-string limit, 65536 bytes) are copied into a host-owned pending request; no plugin pointer is retained; flags and reserved must be zero
+ * Callback: none; the pending reveal runs on the UI thread during the paint of the declaration that requested it and resolves target_key only among the stable string keys declared inside the scroll area in that draw; an unknown target is accepted but reveals nothing */
 #define VIVA_OP_SCROLL_TO_KEY 98u
-/* Declares a virtualized List: the plugin gives total row_count and row_height estimate, the host keeps visible identity/selection/scroll state (including the scroll offset across redraws and disable/enable) and calls row_callback only for the visible range plus prefetch rows; a row callback error stops further rows for that declaration. */
+/* Declares a virtualized List: the plugin gives total row_count and row_height estimate, the host keeps visible identity/selection/scroll state (including the scroll offset across redraws and disable/enable) and calls row_callback only for the visible range plus prefetch rows; a row callback error stops further rows for that declaration.
+ * Ownership: args, row_callback and user are borrowed for the call only and never retained; the host keeps one ListState per stable list key and row key, never a plugin pointer
+ * Callback: row_callback runs synchronously on the UI thread inside this declaration only, once for each visible row plus at most VIVA_LIST_OVERSCAN prefetch rows on each side, with the row's stable key (row.Key equals the row index for the current row_count); the host never stores or calls it after VIVA_OP_LIST returns, and it must not be retained or called after the declaration (row content handlers follow the existing control/key/focus callback lifetime rules) */
 #define VIVA_OP_LIST 99u
-/* Registers a frame callback for the next painted frame or a duration-based animation driven by the host frame loop; omitting it from a later draw cancels it, and hidden, inactive and disabled slots are never woken. */
+/* Registers a frame callback for the next painted frame or a duration-based animation driven by the host frame loop; omitting it from a later draw cancels it, and hidden, inactive and disabled slots are never woken.
+ * Ownership: args is borrowed for the call only; callback and user are borrowed values that must stay valid until the animation finishes, its version changes, the slot stops declaring it, or the slot is disabled; the host never frees them
+ * Callback: VivaAnimateCallback is called on the UI thread from the slot's paint hook, with the owner and generation it was declared with; for VIVA_ANIMATE_NEXT_FRAME it runs once on the next painted frame, and for VIVA_ANIMATE_DURATION it runs on each painted frame until elapsed_ns reaches duration_ns; it never runs while the slot is hidden, culled, disabled or the window is inactive, and a stale generation or unloaded plugin is never called */
 #define VIVA_OP_ANIMATE 225u
-/* Declares a container whose in-flow children are measured and placed by a plugin layout callback. */
+/* Declares a container whose in-flow children are measured and placed by a plugin layout callback.
+ * Ownership: args, children and layout callbacks are copied into the element declaration; user pointers must stay valid until the element is dropped or the slot is disabled
+ * Callback: on_layout runs on the UI thread in each of the four layout phases with a borrowed layout context valid only for that call; stale generations and unloaded plugins are never called */
 #define VIVA_OP_CUSTOM_LAYOUT 198u
-/* Writes the number of in-flow children of the custom layout container. */
+/* Writes the number of in-flow children of the custom layout container.
+ * Ownership: args are borrowed for the call only; out is written only on success
+ * Callback: only valid during a layout callback; any other phase rejects it with WRONG_PHASE */
 #define VIVA_OP_LAYOUT_COUNT 199u
-/* Writes the preferred width of child index before the container places it. */
+/* Writes the preferred width of child index before the container places it.
+ * Ownership: args are borrowed for the call only; out is written only on success
+ * Callback: only valid during a layout callback; any other phase rejects it with WRONG_PHASE */
 #define VIVA_OP_LAYOUT_WIDTH 200u
-/* Writes the preferred height of child index at the width given to it. */
+/* Writes the preferred height of child index at the width given to it.
+ * Ownership: args are borrowed for the call only; out is written only on success
+ * Callback: only valid during a layout callback; any other phase rejects it with WRONG_PHASE */
 #define VIVA_OP_LAYOUT_HEIGHT 201u
-/* Writes the content width the container was given. */
+/* Writes the content width the container was given.
+ * Ownership: args are borrowed for the call only; out is written only on success
+ * Callback: only valid during a layout callback; any other phase rejects it with WRONG_PHASE */
 #define VIVA_OP_LAYOUT_CONTENT_WIDTH 202u
-/* Gives child index its width during PlaceWidth. */
+/* Gives child index its width during PlaceWidth.
+ * Ownership: args are borrowed for the call only; the write applies to the child for this frame
+ * Callback: only valid in the PlaceWidth phase; any other phase rejects it with WRONG_PHASE */
 #define VIVA_OP_LAYOUT_SET_WIDTH 203u
-/* Places the left edge of child index during PlaceWidth or PlaceHeight. */
+/* Places the left edge of child index during PlaceWidth or PlaceHeight.
+ * Ownership: args are borrowed for the call only; the write applies to the child for this frame
+ * Callback: only valid in PlaceWidth or PlaceHeight; any other phase rejects it with WRONG_PHASE */
 #define VIVA_OP_LAYOUT_SET_X 204u
-/* Gives child index its height during PlaceHeight. */
+/* Gives child index its height during PlaceHeight.
+ * Ownership: args are borrowed for the call only; the write applies to the child for this frame
+ * Callback: only valid in the PlaceHeight phase; any other phase rejects it with WRONG_PHASE */
 #define VIVA_OP_LAYOUT_SET_HEIGHT 205u
-/* Places the top edge of child index during PlaceHeight. */
+/* Places the top edge of child index during PlaceHeight.
+ * Ownership: args are borrowed for the call only; the write applies to the child for this frame
+ * Callback: only valid in the PlaceHeight phase; any other phase rejects it with WRONG_PHASE */
 #define VIVA_OP_LAYOUT_SET_Y 206u
-/* Starts a table declaration with copied config and declared column and row counts. */
+/* Starts a table declaration with copied config and declared column and row counts.
+ * Ownership: args is borrowed for the call only; counts, key, flags and sizes are copied into the host's pending table; the pending table holds no plugin pointer
+ * Callback: none */
 #define VIVA_OP_TABLE_BEGIN 272u
-/* Adds a column with a stable key and copied header title to the pending table. */
+/* Adds a column with a stable key and copied header title to the pending table.
+ * Ownership: args and title bytes are borrowed for the call only; the title is copied and the column key, width, alignment and flags are copied into the pending table
+ * Callback: none */
 #define VIVA_OP_TABLE_COLUMN 273u
-/* Adds a row with a stable key and copied cell strings to the pending table. */
+/* Adds a row with a stable key and copied cell strings to the pending table.
+ * Ownership: args, the cells array and every cell string are borrowed for the call only; the row key and all cell bytes are copied during the call and no pointer is retained
+ * Callback: none */
 #define VIVA_OP_TABLE_ROW 274u
-/* Finishes a table declaration, applies the pending layout and style to the native ui.Table, and reports state and events in out. */
+/* Finishes a table declaration, applies the pending layout and style to the native ui.Table, and reports state and events in out.
+ * Ownership: the pending table is committed into host-owned state; out is written only on success; a failed call discards the pending table and every copy it holds
+ * Callback: none */
 #define VIVA_OP_TABLE_END 275u
-/* Selects, toggles, adds or clears a row in a host-owned surviving table state. */
+/* Selects, toggles, adds or clears a row in a host-owned surviving table state.
+ * Ownership: args are values; the host-owned table state is updated under the borrowed context and no plugin pointer is retained
+ * Callback: none */
 #define VIVA_OP_TABLE_SELECT 276u
-/* Sets or clears the sort column and direction of a host-owned surviving table state. */
+/* Sets or clears the sort column and direction of a host-owned surviving table state.
+ * Ownership: args are values; the host-owned table sort state is updated under the borrowed context and no plugin pointer is retained
+ * Callback: none */
 #define VIVA_OP_TABLE_SORT 277u
-/* Requests keyboard focus for a row of a host-owned table state, or releases focus from it. */
+/* Requests keyboard focus for a row of a host-owned table state, or releases focus from it.
+ * Ownership: args are values; the focus request targets a row identity owned by the host table state and no plugin pointer is retained
+ * Callback: none */
 #define VIVA_OP_TABLE_FOCUS 278u
-/* Reports whether a row is chosen in a multi-select host-owned table state. */
+/* Reports whether a row is chosen in a multi-select host-owned table state.
+ * Ownership: args are values and out receives 0 or 1 only on success; the host-owned table state is read under the borrowed context
+ * Callback: none */
 #define VIVA_OP_TABLE_CHOSEN 279u
 
 /* The one host entry: every declaration goes through it.
@@ -887,886 +1047,967 @@ typedef VivaStatus (VIVA_CALL *VivaPaintCallback)(VivaCtx ctx, uint64_t owner, u
 typedef VivaStatus (VIVA_CALL *VivaLayoutCallback)(VivaCtx ctx, uint64_t owner, uint64_t generation,
                                                     VivaLayoutInfo *info, void *user);
 
-/* A borrowed UTF-8 span; len excludes any terminator. */
+/* A borrowed UTF-8 span; len excludes any terminator.
+ * Ownership: data is borrowed for the call only; the host copies the bytes it keeps */
 typedef struct VivaStr {
-    const char *data; /* UTF-8 bytes owned by the plugin */
-    uint32_t len; /* byte length, excluding any terminator */
-    uint32_t reserved; /* reserved for future use */
+    const char *data; /* UTF-8 bytes owned by the plugin; borrowed for the call only */
+    uint32_t len; /* byte length, excluding any terminator; value */
+    uint32_t reserved; /* reserved for future use; must be zero */
 } VivaStr;
 
-/* A borrowed byte span: text or arbitrary bytes; len excludes any terminator; len == 0 is valid and data may be NULL. */
+/* A borrowed byte span: text or arbitrary bytes; len excludes any terminator; len == 0 is valid and data may be NULL.
+ * Ownership: lifetime depends on the containing struct; when passed in arguments the data is borrowed for the call only and the host copies the bytes it keeps; in VivaDragEvent it is borrowed for the callback only */
 typedef struct VivaBytes {
-    const char *data; /* bytes; lifetime follows the containing struct */
-    uint32_t len; /* byte length, excluding any terminator */
-    uint32_t reserved; /* reserved for future use */
+    const char *data; /* bytes; lifetime follows the containing struct; borrowed for the lifetime stated by the containing struct; may be NULL when len is 0 */
+    uint32_t len; /* byte length, excluding any terminator; value */
+    uint32_t reserved; /* reserved for future use; must be zero */
 } VivaBytes;
 
-/* Arguments of VIVA_OP_COLUMN and VIVA_OP_ROW. */
+/* Arguments of VIVA_OP_COLUMN and VIVA_OP_ROW.
+ * Ownership: all fields are borrowed for the call only; children and user are never retained */
 typedef struct VivaBoxArgs {
-    uint32_t size; /* sizeof(VivaBoxArgs) */
-    uint32_t key; /* stable key among the parent scope's children */
-    float grow; /* growth weight */
-    float gap; /* gap between children */
-    VivaChildren children; /* synchronous children callback, or NULL */
-    void *user; /* opaque pointer passed to children */
+    uint32_t size; /* sizeof(VivaBoxArgs); caller sets sizeof(VivaBoxArgs) */
+    uint32_t key; /* stable key among the parent scope's children; value; unique among the parent scope's children */
+    float grow; /* growth weight; value; finite and non-negative */
+    float gap; /* gap between children; value; finite and non-negative */
+    VivaChildren children; /* synchronous children callback, or NULL; borrowed synchronously for this call only; may be NULL */
+    void *user; /* opaque pointer passed to children; borrowed synchronously for this call only; never retained */
 } VivaBoxArgs;
 
-/* Arguments of VIVA_OP_TEXT. */
+/* Arguments of VIVA_OP_TEXT.
+ * Ownership: text is a borrowed VivaStr pointer; the host copies the bytes during the call */
 typedef struct VivaTextArgs {
-    uint32_t size; /* sizeof(VivaTextArgs) */
+    uint32_t size; /* sizeof(VivaTextArgs); caller sets sizeof(VivaTextArgs) */
     uint32_t key; /* reserved and ignored; Text has no identity in Viva */
-    const VivaStr *text; /* borrowed UTF-8 span */
+    const VivaStr *text; /* borrowed UTF-8 span; borrowed for the call only; host copies the bytes */
 } VivaTextArgs;
 
-/* Arguments of VIVA_OP_BUTTON. */
+/* Arguments of VIVA_OP_BUTTON.
+ * Ownership: label is a borrowed VivaStr pointer; the host copies the bytes during the call */
 typedef struct VivaButtonArgs {
-    uint32_t size; /* sizeof(VivaButtonArgs) */
-    uint32_t key; /* stable key among the parent scope's children */
-    const VivaStr *label; /* borrowed UTF-8 span */
+    uint32_t size; /* sizeof(VivaButtonArgs); caller sets sizeof(VivaButtonArgs) */
+    uint32_t key; /* stable key among the parent scope's children; value; unique among the parent scope's children */
+    const VivaStr *label; /* borrowed UTF-8 span; borrowed for the call only; host copies the bytes */
 } VivaButtonArgs;
 
-/* Arguments of VIVA_OP_REDRAW. */
+/* Arguments of VIVA_OP_REDRAW.
+ * Ownership: owner and generation are values; safe to call from any thread with ctx == 0 */
 typedef struct VivaRedrawArgs {
-    uint32_t size; /* sizeof(VivaRedrawArgs) */
-    uint32_t reserved; /* reserved */
-    uint64_t owner; /* stable owner token */
-    uint64_t generation; /* lifecycle generation */
+    uint32_t size; /* sizeof(VivaRedrawArgs); caller sets sizeof(VivaRedrawArgs) */
+    uint32_t reserved; /* reserved; must be zero */
+    uint64_t owner; /* stable owner token; value; the stable token given to viva_plugin_open */
+    uint64_t generation; /* lifecycle generation; value; the generation given to viva_plugin_open */
 } VivaRedrawArgs;
 
-/* Arguments of VIVA_OP_LAYOUT. mask selects which fields are set; an unset field keeps the element's default, while a set field with 0 is an explicit zero. */
+/* Arguments of VIVA_OP_LAYOUT. mask selects which fields are set; an unset field keeps the element's default, while a set field with 0 is an explicit zero.
+ * Ownership: args and every masked value are borrowed for the call only; the host copies them into the scope's pending layout */
 typedef struct VivaLayoutArgs {
-    uint32_t size; /* sizeof(VivaLayoutArgs) */
-    uint32_t mask; /* which layout fields are set; distinguishes absent from explicit zero */
-    float width; /* width in logical pixels */
-    float height; /* height in logical pixels */
-    float min_width; /* minimum width in logical pixels */
-    float max_width; /* maximum width in logical pixels */
-    float min_height; /* minimum height in logical pixels */
-    float max_height; /* maximum height in logical pixels */
-    float basis; /* flex basis in logical pixels */
-    float grow; /* flex grow weight */
-    float shrink; /* flex shrink weight */
-    float gap; /* gap between children */
-    float pad_top; /* top padding */
-    float pad_right; /* right padding */
-    float pad_bottom; /* bottom padding */
-    float pad_left; /* left padding */
-    uint32_t items; /* cross-axis alignment of children */
-    uint32_t justify; /* main-axis alignment of children */
-    uint32_t self; /* alignment of this element in its parent */
-    uint32_t clip; /* nonzero clips painted content to the element rectangle */
+    uint32_t size; /* sizeof(VivaLayoutArgs); caller sets sizeof(VivaLayoutArgs) */
+    uint32_t mask; /* which layout fields are set; distinguishes absent from explicit zero; value; bits outside VIVA_LAYOUT_MASK_ALL are rejected */
+    float width; /* width in logical pixels; value; finite and non-negative when VIVA_LAYOUT_WIDTH is set */
+    float height; /* height in logical pixels; value; finite and non-negative when VIVA_LAYOUT_HEIGHT is set */
+    float min_width; /* minimum width in logical pixels; value; finite and non-negative when VIVA_LAYOUT_MIN_WIDTH is set */
+    float max_width; /* maximum width in logical pixels; value; finite and non-negative when VIVA_LAYOUT_MAX_WIDTH is set */
+    float min_height; /* minimum height in logical pixels; value; finite and non-negative when VIVA_LAYOUT_MIN_HEIGHT is set */
+    float max_height; /* maximum height in logical pixels; value; finite and non-negative when VIVA_LAYOUT_MAX_HEIGHT is set */
+    float basis; /* flex basis in logical pixels; value; finite and non-negative when VIVA_LAYOUT_BASIS is set */
+    float grow; /* flex grow weight; value; finite and between 0 and 1000 when VIVA_LAYOUT_GROW is set */
+    float shrink; /* flex shrink weight; value; finite and between 0 and 1000 when VIVA_LAYOUT_SHRINK is set */
+    float gap; /* gap between children; value; finite and between 0 and 10000 when VIVA_LAYOUT_GAP is set */
+    float pad_top; /* top padding; value; finite and between 0 and 10000 when VIVA_LAYOUT_PAD_TOP is set */
+    float pad_right; /* right padding; value; finite and between 0 and 10000 when VIVA_LAYOUT_PAD_RIGHT is set */
+    float pad_bottom; /* bottom padding; value; finite and between 0 and 10000 when VIVA_LAYOUT_PAD_BOTTOM is set */
+    float pad_left; /* left padding; value; finite and between 0 and 10000 when VIVA_LAYOUT_PAD_LEFT is set */
+    uint32_t items; /* cross-axis alignment of children; value; one of VIVA_ALIGN_* when VIVA_LAYOUT_ITEMS is set */
+    uint32_t justify; /* main-axis alignment of children; value; VIVA_ALIGN_AUTO/START/CENTER/END/BETWEEN when VIVA_LAYOUT_JUSTIFY is set */
+    uint32_t self; /* alignment of this element in its parent; value; one of VIVA_ALIGN_* when VIVA_LAYOUT_SELF is set */
+    uint32_t clip; /* nonzero clips painted content to the element rectangle; value; 0 or 1 when VIVA_LAYOUT_CLIP is set */
 } VivaLayoutArgs;
 
-/* A color in VivaStyleArgs: literal RGBA8 when token is VIVA_COLOR_LITERAL, or a semantic theme token when token is nonzero. */
+/* A color in VivaStyleArgs: literal RGBA8 when token is VIVA_COLOR_LITERAL, or a semantic theme token when token is nonzero.
+ * Ownership: value; r/g/b/a are 8-bit channels used when token is VIVA_COLOR_LITERAL, otherwise token names a semantic theme color */
 typedef struct VivaColor {
-    uint8_t r; /* red channel */
-    uint8_t g; /* green channel */
-    uint8_t b; /* blue channel */
-    uint8_t a; /* alpha channel */
-    uint32_t token; /* semantic theme token, or VIVA_COLOR_LITERAL */
+    uint8_t r; /* red channel; value; red channel when token is zero */
+    uint8_t g; /* green channel; value; green channel when token is zero */
+    uint8_t b; /* blue channel; value; blue channel when token is zero */
+    uint8_t a; /* alpha channel; value; alpha channel 0..255 when token is zero */
+    uint32_t token; /* semantic theme token, or VIVA_COLOR_LITERAL; value; VIVA_COLOR_LITERAL or a VIVA_COLOR_* semantic token */
 } VivaColor;
 
-/* Arguments of VIVA_OP_STYLE. mask selects which fields are set; an unset field keeps the element's default, while a set field with 0 is an explicit zero. */
+/* Arguments of VIVA_OP_STYLE. mask selects which fields are set; an unset field keeps the element's default, while a set field with 0 is an explicit zero.
+ * Ownership: args and every masked color are borrowed for the call only; resolved colors are copied into the scope's pending style */
 typedef struct VivaStyleArgs {
-    uint32_t size; /* sizeof(VivaStyleArgs) */
-    uint32_t mask; /* which style fields are set */
-    VivaColor background; /* background color */
-    VivaColor foreground; /* foreground text color */
-    VivaColor border_color; /* border color */
-    float border_width; /* border width in logical pixels */
-    float radius; /* corner radius in logical pixels */
+    uint32_t size; /* sizeof(VivaStyleArgs); caller sets sizeof(VivaStyleArgs) */
+    uint32_t mask; /* which style fields are set; value; bits outside VIVA_STYLE_MASK_ALL are rejected */
+    VivaColor background; /* background color; value; used when VIVA_STYLE_BACKGROUND is set */
+    VivaColor foreground; /* foreground text color; value; used when VIVA_STYLE_FOREGROUND is set */
+    VivaColor border_color; /* border color; value; used when VIVA_STYLE_BORDER_COLOR is set */
+    float border_width; /* border width in logical pixels; value; finite and between 0 and 1000 when VIVA_STYLE_BORDER_WIDTH is set */
+    float radius; /* corner radius in logical pixels; value; finite and between 0 and 10000 when VIVA_STYLE_RADIUS is set */
 } VivaStyleArgs;
 
-/* Arguments of VIVA_OP_PARAGRAPH. mask selects which fields are set; an unset field keeps the element's default, while a set field with 0 is an explicit zero. Without VIVA_TEXT_MAX_LINES the text is a single clipped line; with it the text wraps and is capped at max_lines lines, where 0 takes as many lines as the width needs and 1 is an ellipsis. */
+/* Arguments of VIVA_OP_PARAGRAPH. mask selects which fields are set; an unset field keeps the element's default, while a set field with 0 is an explicit zero. Without VIVA_TEXT_MAX_LINES the text is a single clipped line; with it the text wraps and is capped at max_lines lines, where 0 takes as many lines as the width needs and 1 is an ellipsis.
+ * Ownership: text is a borrowed VivaStr pointer; the host copies the bytes during the call */
 typedef struct VivaParagraphArgs {
-    uint32_t size; /* sizeof(VivaParagraphArgs) */
-    uint32_t mask; /* which paragraph fields are set */
+    uint32_t size; /* sizeof(VivaParagraphArgs); caller sets sizeof(VivaParagraphArgs) */
+    uint32_t mask; /* which paragraph fields are set; value; bits outside VIVA_TEXT_MASK_ALL are rejected */
     uint32_t key; /* reserved and ignored; Paragraph has no identity in Viva */
-    int32_t max_lines; /* maximum wrapped lines; 0 takes as many as the width needs */
-    const VivaStr *text; /* borrowed UTF-8 span */
-    float font_size; /* font size in logical pixels; 0 keeps the theme's body size */
-    float weight; /* font weight (0 regular, 0.15 medium, 0.23 semibold, 0.40 bold) */
-    VivaColor color; /* text color */
+    int32_t max_lines; /* maximum wrapped lines; 0 takes as many as the width needs; value; finite and between 0 and 1000 when VIVA_TEXT_MAX_LINES is set */
+    const VivaStr *text; /* borrowed UTF-8 span; borrowed for the call only; host copies the bytes */
+    float font_size; /* font size in logical pixels; 0 keeps the theme's body size; value; finite and between 0 and 512 when VIVA_TEXT_FONT_SIZE is set */
+    float weight; /* font weight (0 regular, 0.15 medium, 0.23 semibold, 0.40 bold); value; finite and between 0 and 1 when VIVA_TEXT_WEIGHT is set */
+    VivaColor color; /* text color; value; used when VIVA_TEXT_COLOR is set */
 } VivaParagraphArgs;
 
-/* One vector path instruction in view-box coordinates, matching gfx.PathCommand. */
+/* One vector path instruction in view-box coordinates, matching gfx.PathCommand.
+ * Ownership: value; borrowed as an array by VIVA_OP_ICON for the call only and copied into a gfx.Icon */
 typedef struct VivaPathCommand {
-    uint32_t kind; /* path command kind */
-    float x; /* endpoint x */
-    float y; /* endpoint y */
-    float c1x; /* first control point x */
-    float c1y; /* first control point y */
-    float c2x; /* second control point x */
-    float c2y; /* second control point y */
+    uint32_t kind; /* path command kind; value; one of VIVA_PATH_MOVE/LINE/QUAD/CUBIC/CLOSE */
+    float x; /* endpoint x; value; finite when the command uses an endpoint */
+    float y; /* endpoint y; value; finite when the command uses an endpoint */
+    float c1x; /* first control point x; value; finite when the command uses a first control point */
+    float c1y; /* first control point y; value; finite when the command uses a first control point */
+    float c2x; /* second control point x; value; finite when the command uses a second control point */
+    float c2y; /* second control point y; value; finite when the command uses a second control point */
 } VivaPathCommand;
 
-/* Arguments of VIVA_OP_ICON. The path vocabulary and stroke metadata match gfx.Icon. */
+/* Arguments of VIVA_OP_ICON. The path vocabulary and stroke metadata match gfx.Icon.
+ * Ownership: the commands array is borrowed for the call only; the host copies the commands during the call */
 typedef struct VivaIconArgs {
-    uint32_t size; /* sizeof(VivaIconArgs) */
+    uint32_t size; /* sizeof(VivaIconArgs); caller sets sizeof(VivaIconArgs) */
     uint32_t key; /* reserved and ignored; Icon has no identity in Viva */
-    float view_box; /* source coordinate width */
-    float view_height; /* source coordinate height; 0 means square */
-    float stroke; /* source stroke width; 0 fills the path */
-    uint32_t cap; /* stroke cap */
-    uint32_t join; /* stroke join */
-    uint32_t command_count; /* number of path commands */
-    const VivaPathCommand *commands; /* borrowed path command array */
+    float view_box; /* source coordinate width; value; finite and greater than 0 up to 4096 */
+    float view_height; /* source coordinate height; 0 means square; value; finite and between 0 and 4096 */
+    float stroke; /* source stroke width; 0 fills the path; value; finite and between 0 and 4096 */
+    uint32_t cap; /* stroke cap; value; one of VIVA_CAP_BUTT/ROUND/SQUARE */
+    uint32_t join; /* stroke join; value; one of VIVA_JOIN_MITER/ROUND/BEVEL */
+    uint32_t command_count; /* number of path commands; value; at most 512 */
+    const VivaPathCommand *commands; /* borrowed path command array; borrowed for the call only; may be NULL when command_count is 0 */
 } VivaIconArgs;
 
-/* Arguments of VIVA_OP_BUTTON_VARIANT. */
+/* Arguments of VIVA_OP_BUTTON_VARIANT.
+ * Ownership: label is a borrowed VivaStr pointer; the host copies the bytes during the call */
 typedef struct VivaButtonVariantArgs {
-    uint32_t size; /* sizeof(VivaButtonVariantArgs) */
-    uint32_t key; /* stable key among the parent scope's children */
-    uint32_t variant; /* button theme variant */
-    const VivaStr *label; /* borrowed UTF-8 span */
+    uint32_t size; /* sizeof(VivaButtonVariantArgs); caller sets sizeof(VivaButtonVariantArgs) */
+    uint32_t key; /* stable key among the parent scope's children; value; unique among the parent scope's children */
+    uint32_t variant; /* button theme variant; value; one of VIVA_BUTTON_DEFAULT/PRIMARY/SECONDARY/DANGER/WARNING/SUCCESS/INFO/GHOST/LINK */
+    const VivaStr *label; /* borrowed UTF-8 span; borrowed for the call only; host copies the bytes */
 } VivaButtonVariantArgs;
 
-/* Arguments of VIVA_OP_IMAGE_REGISTER. kind selects whether data holds encoded image bytes or a UTF-8 file path. */
+/* Arguments of VIVA_OP_IMAGE_REGISTER. kind selects whether data holds encoded image bytes or a UTF-8 file path.
+ * Ownership: data is borrowed for the call only; the host copies and decodes it during the call */
 typedef struct VivaImageRegisterArgs {
-    uint32_t size; /* sizeof(VivaImageRegisterArgs) */
-    uint32_t kind; /* data format */
-    const VivaStr *data; /* borrowed image bytes or UTF-8 path */
+    uint32_t size; /* sizeof(VivaImageRegisterArgs); caller sets sizeof(VivaImageRegisterArgs) */
+    uint32_t kind; /* data format; value; one of VIVA_IMAGE_BYTES or VIVA_IMAGE_PATH */
+    const VivaStr *data; /* borrowed image bytes or UTF-8 path; borrowed for the call only; host copies the bytes */
 } VivaImageRegisterArgs;
 
-/* Arguments of VIVA_OP_IMAGE. */
+/* Arguments of VIVA_OP_IMAGE.
+ * Ownership: the handle names an image resource of the current slot generation */
 typedef struct VivaImageArgs {
-    uint32_t size; /* sizeof(VivaImageArgs) */
+    uint32_t size; /* sizeof(VivaImageArgs); caller sets sizeof(VivaImageArgs) */
     uint32_t reserved; /* reserved and ignored */
-    uint64_t handle; /* image resource handle */
+    uint64_t handle; /* image resource handle; value; opaque handle returned by VIVA_OP_IMAGE_REGISTER */
 } VivaImageArgs;
 
-/* Arguments of VIVA_OP_IMAGE_RELEASE. */
+/* Arguments of VIVA_OP_IMAGE_RELEASE.
+ * Ownership: the handle is retired on success */
 typedef struct VivaImageReleaseArgs {
-    uint32_t size; /* sizeof(VivaImageReleaseArgs) */
+    uint32_t size; /* sizeof(VivaImageReleaseArgs); caller sets sizeof(VivaImageReleaseArgs) */
     uint32_t reserved; /* reserved and ignored */
-    uint64_t handle; /* image resource handle */
+    uint64_t handle; /* image resource handle; value; opaque handle returned by VIVA_OP_IMAGE_REGISTER */
 } VivaImageReleaseArgs;
 
-/* Arguments of leaf operations that take no element-specific fields (Spacer, Divider and Slot). */
+/* Arguments of leaf operations that take no element-specific fields (Spacer, Divider and Slot).
+ * Ownership: args is borrowed for the call only */
 typedef struct VivaLeafArgs {
-    uint32_t size; /* sizeof(VivaLeafArgs) */
+    uint32_t size; /* sizeof(VivaLeafArgs); caller sets sizeof(VivaLeafArgs) */
     uint32_t reserved; /* reserved and ignored */
 } VivaLeafArgs;
 
-/* Arguments of VIVA_OP_KEY. */
+/* Arguments of VIVA_OP_KEY.
+ * Ownership: the key VivaStr and its bytes are borrowed for the call only; the host copies them into the scope's pending key */
 typedef struct VivaKeyArgs {
-    uint32_t size; /* sizeof(VivaKeyArgs) */
-    uint32_t reserved; /* reserved */
-    const VivaStr *key; /* borrowed UTF-8 key span */
+    uint32_t size; /* sizeof(VivaKeyArgs); caller sets sizeof(VivaKeyArgs) */
+    uint32_t reserved; /* reserved; must be zero */
+    const VivaStr *key; /* borrowed UTF-8 key span; borrowed for the call only; host copies the bytes */
 } VivaKeyArgs;
 
-/* Arguments of VIVA_OP_MEMO. */
+/* Arguments of VIVA_OP_MEMO.
+ * Ownership: args, children and user are borrowed for the call only; the host never retains them */
 typedef struct VivaMemoArgs {
-    uint32_t size; /* sizeof(VivaMemoArgs) */
-    uint32_t key; /* stable key among the parent scope's children */
-    float grow; /* growth weight */
-    float gap; /* gap between children */
-    uint64_t version; /* content version; unchanged reuses the last declaration */
-    VivaChildren children; /* synchronous children callback, or NULL */
-    void *user; /* opaque pointer passed to children */
+    uint32_t size; /* sizeof(VivaMemoArgs); caller sets sizeof(VivaMemoArgs) */
+    uint32_t key; /* stable key among the parent scope's children; value; stable key among the parent scope's children */
+    float grow; /* growth weight; value; finite and non-negative */
+    float gap; /* gap between children; value; finite and non-negative */
+    uint64_t version; /* content version; unchanged reuses the last declaration; value; the plugin's content version for this subtree */
+    VivaChildren children; /* synchronous children callback, or NULL; borrowed synchronously for this call only; may be NULL */
+    void *user; /* opaque pointer passed to children; borrowed synchronously for this call only; never retained */
 } VivaMemoArgs;
 
 /* Arguments of VIVA_OP_DRAW.
    The callback is called on the UI thread while the page paints the next element declared
-   in the scope, and is dropped when the slot is disabled or the generation moves. */
+   in the scope, and is dropped when the slot is disabled or the generation moves.
+ * Ownership: args, callback and user are copied into the scope's pending draw for the next element; the callback is retained only for that element's lifetime */
 typedef struct VivaDrawArgs {
-    uint32_t size; /* sizeof(VivaDrawArgs) */
-    uint32_t reserved; /* reserved */
-    VivaPaintCallback on_paint; /* paint callback */
-    void *user; /* opaque pointer passed to the paint callback */
-    uint64_t owner; /* owner token the callback was registered with */
-    uint64_t generation; /* lifecycle generation the callback was registered with */
+    uint32_t size; /* sizeof(VivaDrawArgs); caller sets sizeof(VivaDrawArgs) */
+    uint32_t reserved; /* reserved; must be zero */
+    VivaPaintCallback on_paint; /* paint callback; required callback; borrowed for the element's lifetime */
+    void *user; /* opaque pointer passed to the paint callback; borrowed for the element's lifetime; passed back to on_paint */
+    uint64_t owner; /* owner token the callback was registered with; value; must match the slot's owner */
+    uint64_t generation; /* lifecycle generation the callback was registered with; value; must match the slot's lifecycle generation */
 } VivaDrawArgs;
 
 /* Information about the element being painted, passed to a VivaPaintCallback.
    Width, height and opacity are the element's local logical size and accumulated
-   opacity; state uses the VIVA_STATE_* bits. */
-typedef struct VivaPaintInfo {
-    uint32_t size; /* sizeof(VivaPaintInfo) */
-    uint32_t state; /* element hover/press/focus/disabled state */
-    float width; /* element local width */
-    float height; /* element local height */
-    float opacity; /* accumulated element opacity */
-    uint32_t reserved; /* reserved */
-} VivaPaintInfo;
+   opacity; state uses the VIVA_STATE_* bits.
+ * Ownership: borrowed for the paint callback only; the host fills it before each call */
+struct VivaPaintInfo {
+    uint32_t size; /* sizeof(VivaPaintInfo); host sets sizeof(VivaPaintInfo) */
+    uint32_t state; /* element hover/press/focus/disabled state; value; VIVA_STATE_* bits */
+    float width; /* element local width; value; local logical width */
+    float height; /* element local height; value; local logical height */
+    float opacity; /* accumulated element opacity; value; between 0 and 1 */
+    uint32_t reserved; /* reserved; must be zero */
+};
 
-/* Arguments of VIVA_OP_PAINT_RECT. */
+/* Arguments of VIVA_OP_PAINT_RECT.
+ * Ownership: args are borrowed for the call only; coordinates are element-local logical pixels */
 typedef struct VivaPaintRectArgs {
-    uint32_t size; /* sizeof(VivaPaintRectArgs) */
-    uint32_t reserved; /* reserved */
-    float x; /* left edge in element-local coordinates */
-    float y; /* top edge in element-local coordinates */
-    float width; /* rectangle width */
-    float height; /* rectangle height */
-    VivaColor color; /* fill color */
+    uint32_t size; /* sizeof(VivaPaintRectArgs); caller sets sizeof(VivaPaintRectArgs) */
+    uint32_t reserved; /* reserved; must be zero */
+    float x; /* left edge in element-local coordinates; value; finite local coordinate */
+    float y; /* top edge in element-local coordinates; value; finite local coordinate */
+    float width; /* rectangle width; value; finite and non-negative */
+    float height; /* rectangle height; value; finite and non-negative */
+    VivaColor color; /* fill color; value; literal or semantic theme color */
 } VivaPaintRectArgs;
 
-/* Arguments of VIVA_OP_PAINT_ROUNDED. */
+/* Arguments of VIVA_OP_PAINT_ROUNDED.
+ * Ownership: args are borrowed for the call only; coordinates are element-local logical pixels */
 typedef struct VivaPaintRoundedArgs {
-    uint32_t size; /* sizeof(VivaPaintRoundedArgs) */
-    uint32_t reserved; /* reserved */
-    float x; /* left edge in element-local coordinates */
-    float y; /* top edge in element-local coordinates */
-    float width; /* rectangle width */
-    float height; /* rectangle height */
-    float radius; /* corner radius in logical pixels */
-    VivaColor color; /* fill color */
+    uint32_t size; /* sizeof(VivaPaintRoundedArgs); caller sets sizeof(VivaPaintRoundedArgs) */
+    uint32_t reserved; /* reserved; must be zero */
+    float x; /* left edge in element-local coordinates; value; finite local coordinate */
+    float y; /* top edge in element-local coordinates; value; finite local coordinate */
+    float width; /* rectangle width; value; finite and non-negative */
+    float height; /* rectangle height; value; finite and non-negative */
+    float radius; /* corner radius in logical pixels; value; finite and between 0 and 10000 */
+    VivaColor color; /* fill color; value; literal or semantic theme color */
 } VivaPaintRoundedArgs;
 
 /* Arguments of VIVA_OP_PAINT_PATH. The view box is laid out into the local bounds,
-   and the fill/stroke colors follow gfx.PathStyle. */
+   and the fill/stroke colors follow gfx.PathStyle.
+ * Ownership: the commands array is borrowed for the call only and copied into immutable geometry; coordinates are element-local logical pixels */
 typedef struct VivaPaintPathArgs {
-    uint32_t size; /* sizeof(VivaPaintPathArgs) */
-    uint32_t command_count; /* number of path commands */
-    uint32_t flags; /* stroke flags */
-    uint32_t fill_rule; /* fill rule */
-    uint32_t cap; /* stroke cap */
-    uint32_t join; /* stroke join */
-    float x; /* left edge in element-local coordinates */
-    float y; /* top edge in element-local coordinates */
-    float width; /* bounds width */
-    float height; /* bounds height */
-    float view_box; /* view-box width */
-    float view_height; /* view-box height */
-    float stroke_width; /* stroke width in logical pixels; 0 skips the stroke */
-    VivaColor fill; /* fill color */
-    VivaColor stroke; /* stroke color */
-    const VivaPathCommand *commands; /* borrowed path command array */
+    uint32_t size; /* sizeof(VivaPaintPathArgs); caller sets sizeof(VivaPaintPathArgs) */
+    uint32_t command_count; /* number of path commands; value; at most 512 */
+    uint32_t flags; /* stroke flags; value; VIVA_PAINT_PATH_DASHED or 0 */
+    uint32_t fill_rule; /* fill rule; value; VIVA_PATH_FILL_NONZERO or VIVA_PATH_FILL_EVENODD */
+    uint32_t cap; /* stroke cap; value; one of VIVA_CAP_BUTT/ROUND/SQUARE */
+    uint32_t join; /* stroke join; value; one of VIVA_JOIN_MITER/ROUND/BEVEL */
+    float x; /* left edge in element-local coordinates; value; finite local coordinate */
+    float y; /* top edge in element-local coordinates; value; finite local coordinate */
+    float width; /* bounds width; value; finite and non-negative */
+    float height; /* bounds height; value; finite and non-negative */
+    float view_box; /* view-box width; value; finite and greater than 0 up to 4096 */
+    float view_height; /* view-box height; value; finite and between 0 and 4096; 0 means the view-box width */
+    float stroke_width; /* stroke width in logical pixels; 0 skips the stroke; value; finite and between 0 and 4096 */
+    VivaColor fill; /* fill color; value; transparent skips the fill */
+    VivaColor stroke; /* stroke color; value; transparent or zero width skips the stroke */
+    const VivaPathCommand *commands; /* borrowed path command array; borrowed for the call only; may be NULL when command_count is 0 */
 } VivaPaintPathArgs;
 
-/* Arguments of VIVA_OP_PAINT_TEXT. align uses VIVA_ALIGN_START/CENTER/END (0 is START). */
+/* Arguments of VIVA_OP_PAINT_TEXT. align uses VIVA_ALIGN_START/CENTER/END (0 is START).
+ * Ownership: the text span is copied during the call; coordinates are element-local logical pixels */
 typedef struct VivaPaintTextArgs {
-    uint32_t size; /* sizeof(VivaPaintTextArgs) */
-    uint32_t align; /* horizontal alignment */
-    float x; /* left edge in element-local coordinates */
-    float y; /* top edge in element-local coordinates */
-    float width; /* text box width */
-    float height; /* text box height */
-    float font_size; /* font size in logical pixels */
-    float weight; /* font weight (0 regular, 0.15 medium, 0.23 semibold, 0.40 bold) */
-    const VivaStr *text; /* borrowed UTF-8 span */
-    VivaColor color; /* text color */
+    uint32_t size; /* sizeof(VivaPaintTextArgs); caller sets sizeof(VivaPaintTextArgs) */
+    uint32_t align; /* horizontal alignment; value; 0 or one of VIVA_ALIGN_START/CENTER/END */
+    float x; /* left edge in element-local coordinates; value; finite local coordinate */
+    float y; /* top edge in element-local coordinates; value; finite local coordinate */
+    float width; /* text box width; value; finite and non-negative */
+    float height; /* text box height; value; finite and non-negative */
+    float font_size; /* font size in logical pixels; value; finite and between 0 and 512; 0 uses the theme body size */
+    float weight; /* font weight (0 regular, 0.15 medium, 0.23 semibold, 0.40 bold); value; finite and between 0 and 1 */
+    const VivaStr *text; /* borrowed UTF-8 span; borrowed for the call only; host copies the bytes */
+    VivaColor color; /* text color; value; literal or semantic theme color */
 } VivaPaintTextArgs;
 
-/* Arguments of VIVA_OP_PAINT_IMAGE. */
+/* Arguments of VIVA_OP_PAINT_IMAGE.
+ * Ownership: the handle names an image resource of the current slot generation; bounds are element-local logical pixels */
 typedef struct VivaPaintImageArgs {
-    uint32_t size; /* sizeof(VivaPaintImageArgs) */
-    uint32_t reserved; /* reserved */
-    uint64_t handle; /* image resource handle */
-    float x; /* left edge in element-local coordinates */
-    float y; /* top edge in element-local coordinates */
-    float width; /* image width */
-    float height; /* image height */
+    uint32_t size; /* sizeof(VivaPaintImageArgs); caller sets sizeof(VivaPaintImageArgs) */
+    uint32_t reserved; /* reserved; must be zero */
+    uint64_t handle; /* image resource handle; value; opaque handle returned by VIVA_OP_IMAGE_REGISTER */
+    float x; /* left edge in element-local coordinates; value; finite local coordinate */
+    float y; /* top edge in element-local coordinates; value; finite local coordinate */
+    float width; /* image width; value; finite and non-negative */
+    float height; /* image height; value; finite and non-negative */
 } VivaPaintImageArgs;
 
-/* Arguments of VIVA_OP_FOCUS. mask selects which focus actions are requested for the next element. */
+/* Arguments of VIVA_OP_FOCUS. mask selects which focus actions are requested for the next element.
+ * Ownership: args, callback and user are borrowed for the call only; the host copies them into the scope's pending focus for the next element */
 typedef struct VivaFocusArgs {
-    uint32_t size; /* sizeof(VivaFocusArgs) */
-    uint32_t mask; /* which focus actions are requested */
-    uint32_t reserved; /* reserved */
-    uint32_t reserved2; /* reserved */
-    VivaFocusCallback on_focus; /* focus-change callback, or NULL */
-    void *user; /* opaque pointer passed to on_focus */
-    uint64_t owner; /* stable owner token */
-    uint64_t generation; /* lifecycle generation */
+    uint32_t size; /* sizeof(VivaFocusArgs); caller sets sizeof(VivaFocusArgs) */
+    uint32_t mask; /* which focus actions are requested; value; bits outside VIVA_FOCUS_MASK_ALL are rejected */
+    uint32_t reserved; /* reserved; must be zero */
+    uint32_t reserved2; /* reserved; must be zero */
+    VivaFocusCallback on_focus; /* focus-change callback, or NULL; borrowed for the call only; retained while the element is declared, never after the slot is unloaded */
+    void *user; /* opaque pointer passed to on_focus; borrowed; passed to on_focus */
+    uint64_t owner; /* stable owner token; value; the stable token given to viva_plugin_open */
+    uint64_t generation; /* lifecycle generation; value; the generation given to viva_plugin_open */
 } VivaFocusArgs;
 
-/* Arguments of VIVA_OP_CONTROL. */
+/* Arguments of VIVA_OP_CONTROL.
+ * Ownership: args, label and user are borrowed for the call only; label is copied and on_key is retained for the control's lifetime */
 typedef struct VivaControlArgs {
-    uint32_t size; /* sizeof(VivaControlArgs) */
-    uint32_t key; /* stable key among the parent scope's children */
-    uint32_t role; /* accessibility role */
-    uint32_t flags; /* focus and state flags */
-    const VivaStr *label; /* accessibility label, or NULL */
-    VivaKeyCallback on_key; /* keyboard callback, or NULL */
-    void *key_user; /* opaque pointer passed to on_key */
-    uint64_t owner; /* stable owner token */
-    uint64_t generation; /* lifecycle generation */
+    uint32_t size; /* sizeof(VivaControlArgs); caller sets sizeof(VivaControlArgs) */
+    uint32_t key; /* stable key among the parent scope's children; value; stable key among the parent scope's children */
+    uint32_t role; /* accessibility role; value; VIVA_ROLE_DEFAULT or a VIVA_ROLE_* constant */
+    uint32_t flags; /* focus and state flags; value; bits outside VIVA_CONTROL_MASK_ALL are rejected */
+    const VivaStr *label; /* accessibility label, or NULL; borrowed for the call only; host copies the bytes */
+    VivaKeyCallback on_key; /* keyboard callback, or NULL; borrowed for the call only; retained while the control is declared, never after the slot is unloaded */
+    void *key_user; /* opaque pointer passed to on_key; borrowed; passed to on_key */
+    uint64_t owner; /* stable owner token; value; the stable token given to viva_plugin_open */
+    uint64_t generation; /* lifecycle generation; value; the generation given to viva_plugin_open */
 } VivaControlArgs;
 
-/* A key event passed to a VivaKeyCallback. */
-typedef struct VivaKeyEvent {
-    uint32_t size; /* sizeof(VivaKeyEvent) */
-    uint32_t key; /* key code, zero for a printable key */
-    uint32_t modifiers; /* active modifier bits */
-    uint32_t reserved; /* reserved */
-    VivaStr text; /* typed text span */
-} VivaKeyEvent;
+/* A key event passed to a VivaKeyCallback.
+ * Ownership: value; text is borrowed from the host for the callback only and is never valid after it returns */
+struct VivaKeyEvent {
+    uint32_t size; /* sizeof(VivaKeyEvent); host sets sizeof(VivaKeyEvent) */
+    uint32_t key; /* key code, zero for a printable key; value; gfx.Key code */
+    uint32_t modifiers; /* active modifier bits; value; VIVA_MODIFIER_* bits */
+    uint32_t reserved; /* reserved; must be zero */
+    VivaStr text; /* typed text span; borrowed for the callback only */
+};
 
-/* A focus-change event passed to a VivaFocusCallback. */
-typedef struct VivaFocusEvent {
-    uint32_t size; /* sizeof(VivaFocusEvent) */
-    uint32_t key; /* element key */
-    uint32_t focused; /* whether the element is focused now */
-    uint32_t reserved; /* reserved */
-} VivaFocusEvent;
+/* A focus-change event passed to a VivaFocusCallback.
+ * Ownership: value; passed to the focus callback for that call only */
+struct VivaFocusEvent {
+    uint32_t size; /* sizeof(VivaFocusEvent); host sets sizeof(VivaFocusEvent) */
+    uint32_t key; /* element key; value; the element's numeric key */
+    uint32_t focused; /* whether the element is focused now; value; 1 when focus was gained, 0 when lost */
+    uint32_t reserved; /* reserved; must be zero */
+};
 
-/* Arguments of VIVA_OP_AFTER. */
+/* Arguments of VIVA_OP_AFTER.
+ * Ownership: owner, generation, callback and user are values; safe to call from any thread with ctx == 0 */
 typedef struct VivaAfterArgs {
-    uint32_t size; /* sizeof(VivaAfterArgs) */
-    uint32_t reserved; /* reserved */
-    uint64_t owner; /* stable owner token */
-    uint64_t generation; /* lifecycle generation */
-    VivaDeferredCallback callback; /* deferred callback */
-    void *user; /* opaque pointer passed to callback; keep valid until run/cancel/disable */
+    uint32_t size; /* sizeof(VivaAfterArgs); caller sets sizeof(VivaAfterArgs) */
+    uint32_t reserved; /* reserved; must be zero */
+    uint64_t owner; /* stable owner token; value; the stable token given to viva_plugin_open */
+    uint64_t generation; /* lifecycle generation; value; the generation given to viva_plugin_open */
+    VivaDeferredCallback callback; /* deferred callback; value; retained until the callback runs or is cancelled */
+    void *user; /* opaque pointer passed to callback; keep valid until run/cancel/disable; passed back unchanged; must stay valid until the callback runs, is cancelled or the slot is disabled */
 } VivaAfterArgs;
 
-/* Arguments of VIVA_OP_CANCEL_AFTER. */
+/* Arguments of VIVA_OP_CANCEL_AFTER.
+ * Ownership: owner, generation and token are values; safe to call from any thread with ctx == 0 */
 typedef struct VivaCancelAfterArgs {
-    uint32_t size; /* sizeof(VivaCancelAfterArgs) */
-    uint32_t reserved; /* reserved */
-    uint64_t owner; /* stable owner token */
-    uint64_t generation; /* lifecycle generation */
-    uint64_t token; /* deferred callback token */
+    uint32_t size; /* sizeof(VivaCancelAfterArgs); caller sets sizeof(VivaCancelAfterArgs) */
+    uint32_t reserved; /* reserved; must be zero */
+    uint64_t owner; /* stable owner token; value; the stable token given to viva_plugin_open */
+    uint64_t generation; /* lifecycle generation; value; the generation given to viva_plugin_open */
+    uint64_t token; /* deferred callback token; value; token returned by VIVA_OP_AFTER */
 } VivaCancelAfterArgs;
 
-/* What a plugin returns from viva_plugin_open. */
+/* What a plugin returns from viva_plugin_open.
+ * Ownership: the table stays in the plugin's memory until destroy; the host never copies it */
 typedef struct VivaPlugin {
-    uint32_t major; /* ABI major */
-    uint32_t minor; /* ABI minor */
-    uint32_t size; /* sizeof(VivaPlugin) */
-    uint32_t reserved; /* build id */
-    uint64_t features; /* required host features */
-    VivaStatus (VIVA_CALL *draw)(VivaCtx ctx, void *instance); /* draw callback */
-    VivaStatus (VIVA_CALL *stop)(void *instance); /* stop callback */
-    VivaStatus (VIVA_CALL *destroy)(void *instance); /* destroy callback */
+    uint32_t major; /* ABI major; value; must match the host ABI major */
+    uint32_t minor; /* ABI minor; value; must match the host ABI minor */
+    uint32_t size; /* sizeof(VivaPlugin); caller sets sizeof(VivaPlugin); must cover the required prefix */
+    uint32_t build_id; /* build id; value; must equal VIVA_BUILD_ID */
+    uint64_t features; /* required host features; value; host features this plugin requires */
+    VivaStatus (VIVA_CALL *draw)(VivaCtx ctx, void *instance); /* draw callback; required callback; called on the UI thread during a draw lease */
+    VivaStatus (VIVA_CALL *stop)(void *instance); /* stop callback; required callback; called after in-flight calls drain, before destroy */
+    VivaStatus (VIVA_CALL *destroy)(void *instance); /* destroy callback; required callback; called after stop, releases the instance */
 } VivaPlugin;
 
-/* Arguments of VIVA_OP_TOOLTIP. */
+/* Arguments of VIVA_OP_TOOLTIP.
+ * Ownership: args and text are borrowed for the call only; the text is copied into the scope's pending tooltip */
 typedef struct VivaTooltipArgs {
-    uint32_t size; /* sizeof(VivaTooltipArgs) */
-    uint32_t side; /* tooltip side */
-    const VivaStr *text; /* borrowed UTF-8 tooltip text */
+    uint32_t size; /* sizeof(VivaTooltipArgs); caller sets sizeof(VivaTooltipArgs) */
+    uint32_t side; /* tooltip side; value; VIVA_TOOLTIP_SIDE_DEFAULT or a VIVA_TOOLTIP_SIDE_* constant */
+    const VivaStr *text; /* borrowed UTF-8 tooltip text; borrowed for the call only; host copies the UTF-8 bytes */
 } VivaTooltipArgs;
 
-/* Arguments of VIVA_OP_MENU. */
+/* Arguments of VIVA_OP_MENU.
+ * Ownership: args, items callback and user are borrowed for the call only; the open bool lives in host memory per key while the slot is active */
 typedef struct VivaMenuArgs {
-    uint32_t size; /* sizeof(VivaMenuArgs) */
-    uint32_t key; /* stable overlay key */
-    uint32_t anchor_key; /* anchor element key */
-    uint32_t flags; /* menu placement flags */
-    uint32_t align; /* alignment along the anchor */
-    uint32_t open; /* desired open state */
-    VivaChildren items; /* menu rows callback */
-    void *user; /* opaque pointer passed to items */
+    uint32_t size; /* sizeof(VivaMenuArgs); caller sets sizeof(VivaMenuArgs) */
+    uint32_t key; /* stable overlay key; value; stable menu id among this slot's overlays */
+    uint32_t anchor_key; /* anchor element key; value; key of an element declared earlier in this scope and paint */
+    uint32_t flags; /* menu placement flags; value; bits outside VIVA_MENU_MASK_ALL are rejected */
+    uint32_t align; /* alignment along the anchor; value; VIVA_ALIGN_AUTO, START, CENTER or END */
+    uint32_t open; /* desired open state; value; 0 closed, 1 open */
+    VivaChildren items; /* menu rows callback; borrowed synchronously for this call only */
+    void *user; /* opaque pointer passed to items; borrowed synchronously for this call only; never retained */
 } VivaMenuArgs;
 
-/* Arguments of VIVA_OP_CONTEXT_MENU. */
+/* Arguments of VIVA_OP_CONTEXT_MENU.
+ * Ownership: args, items callback and user are borrowed for the call only */
 typedef struct VivaContextMenuArgs {
-    uint32_t size; /* sizeof(VivaContextMenuArgs) */
-    uint32_t target_key; /* target element key */
-    uint32_t flags; /* reserved flags */
-    uint32_t reserved; /* reserved */
-    VivaChildren items; /* menu rows callback */
-    void *user; /* opaque pointer passed to items */
+    uint32_t size; /* sizeof(VivaContextMenuArgs); caller sets sizeof(VivaContextMenuArgs) */
+    uint32_t target_key; /* target element key; value; key of an element declared earlier in this scope and paint */
+    uint32_t flags; /* reserved flags; must be zero */
+    uint32_t reserved; /* reserved; must be zero */
+    VivaChildren items; /* menu rows callback; borrowed synchronously for this call only */
+    void *user; /* opaque pointer passed to items; borrowed synchronously for this call only; never retained */
 } VivaContextMenuArgs;
 
-/* Arguments of VIVA_OP_MENU_ROW. */
+/* Arguments of VIVA_OP_MENU_ROW.
+ * Ownership: args, label span, submenu callback and user are borrowed for the call only; label is copied while the menu is declared */
 typedef struct VivaMenuRowArgs {
-    uint32_t size; /* sizeof(VivaMenuRowArgs) */
-    uint32_t kind; /* row kind */
-    uint32_t flags; /* item state flags */
-    uint32_t reserved; /* reserved */
-    const VivaStr *label; /* borrowed UTF-8 row label */
-    VivaChildren submenu; /* submenu rows callback, or NULL */
-    void *user; /* opaque pointer passed to submenu */
+    uint32_t size; /* sizeof(VivaMenuRowArgs); caller sets sizeof(VivaMenuRowArgs) */
+    uint32_t kind; /* row kind; value; VIVA_MENU_ROW_ITEM, LABEL or SEPARATOR */
+    uint32_t flags; /* item state flags; value; item bits outside VIVA_MENU_ITEM_MASK_ALL are rejected; zero for other kinds */
+    uint32_t reserved; /* reserved; must be zero */
+    const VivaStr *label; /* borrowed UTF-8 row label; borrowed for the call only; host copies the UTF-8 bytes */
+    VivaChildren submenu; /* submenu rows callback, or NULL; borrowed synchronously for this call only; may be NULL */
+    void *user; /* opaque pointer passed to submenu; borrowed synchronously for this call only; never retained */
 } VivaMenuRowArgs;
 
-/* Arguments of VIVA_OP_POPOVER. */
+/* Arguments of VIVA_OP_POPOVER.
+ * Ownership: args, spans, body callback and user are borrowed for the call only; the open bool lives in host memory per key while the slot is active */
 typedef struct VivaPopoverArgs {
-    uint32_t size; /* sizeof(VivaPopoverArgs) */
-    uint32_t key; /* stable overlay key */
-    uint32_t anchor_key; /* anchor element key */
-    uint32_t flags; /* popover flags */
-    uint32_t side; /* preferred side of the anchor */
-    uint32_t align; /* alignment along the anchor */
-    uint32_t open; /* desired open state */
-    float offset; /* gap to the anchor */
-    float align_offset; /* offset along the anchor from Align */
-    float width; /* panel width, 0 for the default */
-    float padding; /* panel padding, 0 for the default */
-    float margin; /* window margin, 0 for the default */
-    float title_weight; /* title weight */
-    uint32_t reserved; /* reserved */
-    const VivaStr *title; /* optional title span */
-    const VivaStr *description; /* optional description span */
-    VivaChildren body; /* panel body callback */
-    void *user; /* opaque pointer passed to body */
+    uint32_t size; /* sizeof(VivaPopoverArgs); caller sets sizeof(VivaPopoverArgs) */
+    uint32_t key; /* stable overlay key; value; stable popover id among this slot's overlays */
+    uint32_t anchor_key; /* anchor element key; value; key of an element declared earlier in this scope and paint */
+    uint32_t flags; /* popover flags; value; bits outside VIVA_POPOVER_MASK_ALL are rejected */
+    uint32_t side; /* preferred side of the anchor; value; VIVA_POPOVER_BOTTOM, TOP, RIGHT or LEFT */
+    uint32_t align; /* alignment along the anchor; value; VIVA_ALIGN_AUTO, START, CENTER or END */
+    uint32_t open; /* desired open state; value; 0 closed, 1 open */
+    float offset; /* gap to the anchor; value; finite and non-negative */
+    float align_offset; /* offset along the anchor from Align; value; finite */
+    float width; /* panel width, 0 for the default; value; finite and non-negative */
+    float padding; /* panel padding, 0 for the default; value; finite and non-negative */
+    float margin; /* window margin, 0 for the default; value; finite and non-negative */
+    float title_weight; /* title weight; value; finite in [0, 1], 0 for the default */
+    uint32_t reserved; /* reserved; must be zero */
+    const VivaStr *title; /* optional title span; borrowed for the call only; NULL or copied UTF-8 bytes */
+    const VivaStr *description; /* optional description span; borrowed for the call only; NULL or copied UTF-8 bytes */
+    VivaChildren body; /* panel body callback; borrowed synchronously for this call only; may be NULL */
+    void *user; /* opaque pointer passed to body; borrowed synchronously for this call only; never retained */
 } VivaPopoverArgs;
 
-/* Arguments of VIVA_OP_DIALOG. */
+/* Arguments of VIVA_OP_DIALOG.
+ * Ownership: args, spans, body/footer callbacks and users are borrowed for the call only; the open bool lives in host memory per key while the slot is active */
 typedef struct VivaDialogArgs {
-    uint32_t size; /* sizeof(VivaDialogArgs) */
-    uint32_t key; /* stable overlay key */
-    uint32_t flags; /* dialog flags */
-    uint32_t reserved; /* reserved */
-    float width; /* dialog width, 0 for the default */
-    float height; /* dialog height, 0 fits the body */
-    uint32_t open; /* desired open state */
-    uint32_t reserved2; /* reserved */
-    const VivaStr *title; /* dialog title span */
-    const VivaStr *description; /* optional description span */
-    VivaChildren body; /* dialog body callback */
-    void *body_user; /* opaque pointer passed to body */
-    VivaChildren footer; /* dialog footer callback */
-    void *footer_user; /* opaque pointer passed to footer */
+    uint32_t size; /* sizeof(VivaDialogArgs); caller sets sizeof(VivaDialogArgs) */
+    uint32_t key; /* stable overlay key; value; stable dialog id among this slot's overlays */
+    uint32_t flags; /* dialog flags; value; bits outside VIVA_DIALOG_MASK_ALL are rejected */
+    uint32_t reserved; /* reserved; must be zero */
+    float width; /* dialog width, 0 for the default; value; finite and non-negative */
+    float height; /* dialog height, 0 fits the body; value; finite and non-negative */
+    uint32_t open; /* desired open state; value; 0 closed, 1 open */
+    uint32_t reserved2; /* reserved; must be zero */
+    const VivaStr *title; /* dialog title span; borrowed for the call only; required non-empty UTF-8 span */
+    const VivaStr *description; /* optional description span; borrowed for the call only; NULL or copied UTF-8 bytes */
+    VivaChildren body; /* dialog body callback; borrowed synchronously for this call only; may be NULL */
+    void *body_user; /* opaque pointer passed to body; borrowed synchronously for this call only; never retained */
+    VivaChildren footer; /* dialog footer callback; borrowed synchronously for this call only; may be NULL */
+    void *footer_user; /* opaque pointer passed to footer; borrowed synchronously for this call only; never retained */
 } VivaDialogArgs;
 
-/* Arguments of VIVA_OP_SHORTCUT. */
+/* Arguments of VIVA_OP_SHORTCUT.
+ * Ownership: args and chord span are borrowed for the call only; the registration lives in the slot's lifecycle */
 typedef struct VivaShortcutArgs {
-    uint32_t size; /* sizeof(VivaShortcutArgs) */
-    uint32_t key; /* stable shortcut key */
-    uint32_t modifiers; /* chord modifier bits */
-    uint32_t flags; /* shortcut flags */
-    uint64_t owner; /* stable owner token */
-    uint64_t generation; /* lifecycle generation */
-    const VivaStr *chord; /* borrowed UTF-8 chord key name */
+    uint32_t size; /* sizeof(VivaShortcutArgs); caller sets sizeof(VivaShortcutArgs) */
+    uint32_t key; /* stable shortcut key; value; stable shortcut id among this slot's shortcuts */
+    uint32_t modifiers; /* chord modifier bits; value; VIVA_MODIFIER_* bits */
+    uint32_t flags; /* shortcut flags; value; bits outside VIVA_SHORTCUT_MASK_ALL are rejected */
+    uint64_t owner; /* stable owner token; value; the stable token given to viva_plugin_open */
+    uint64_t generation; /* lifecycle generation; value; the generation given to viva_plugin_open */
+    const VivaStr *chord; /* borrowed UTF-8 chord key name; borrowed for the call only; keymap.Parse name such as "s", "delete" or "f2" */
 } VivaShortcutArgs;
 
-/* Arguments of VIVA_OP_DRAG_SOURCE. */
+/* Arguments of VIVA_OP_DRAG_SOURCE.
+ * Ownership: args and data span are borrowed for the call only; the host copies the data bytes */
 typedef struct VivaDragSourceArgs {
-    uint32_t size; /* sizeof(VivaDragSourceArgs) */
-    uint32_t id; /* source id */
-    uint32_t anchor_key; /* source element key */
-    uint32_t flags; /* reserved flags */
-    uint64_t owner; /* stable owner token */
-    uint64_t generation; /* lifecycle generation */
-    const VivaBytes *data; /* borrowed payload bytes or UTF-8 text */
+    uint32_t size; /* sizeof(VivaDragSourceArgs); caller sets sizeof(VivaDragSourceArgs) */
+    uint32_t id; /* source id; value; nonzero plugin-defined source id reported to drag callbacks */
+    uint32_t anchor_key; /* source element key; value; key of an element declared earlier in this scope and paint */
+    uint32_t flags; /* reserved flags; must be zero */
+    uint64_t owner; /* stable owner token; value; the stable token given to viva_plugin_open */
+    uint64_t generation; /* lifecycle generation; value; the generation given to viva_plugin_open */
+    const VivaBytes *data; /* borrowed payload bytes or UTF-8 text; borrowed for the call only; host copies the bytes it keeps; NULL is empty; invalid UTF-8 is allowed */
 } VivaDragSourceArgs;
 
-/* Arguments of VIVA_OP_DROP_TARGET. */
+/* Arguments of VIVA_OP_DROP_TARGET.
+ * Ownership: args, callbacks and user are borrowed for the call only; callbacks carry owner and generation */
 typedef struct VivaDragTargetArgs {
-    uint32_t size; /* sizeof(VivaDragTargetArgs) */
-    uint32_t id; /* target id */
-    uint32_t anchor_key; /* target element key */
-    uint32_t flags; /* reserved flags */
-    uint64_t owner; /* stable owner token */
-    uint64_t generation; /* lifecycle generation */
-    VivaDragAcceptCallback on_accept; /* accept callback, or NULL */
-    VivaDragDropCallback on_drop; /* drop callback */
-    void *user; /* opaque pointer passed to callbacks */
+    uint32_t size; /* sizeof(VivaDragTargetArgs); caller sets sizeof(VivaDragTargetArgs) */
+    uint32_t id; /* target id; value; nonzero plugin-defined target id reported to drag callbacks */
+    uint32_t anchor_key; /* target element key; value; key of an element declared earlier in this scope and paint */
+    uint32_t flags; /* reserved flags; must be zero */
+    uint64_t owner; /* stable owner token; value; the stable token given to viva_plugin_open */
+    uint64_t generation; /* lifecycle generation; value; the generation given to viva_plugin_open */
+    VivaDragAcceptCallback on_accept; /* accept callback, or NULL; value; NULL accepts every source */
+    VivaDragDropCallback on_drop; /* drop callback; value; required */
+    void *user; /* opaque pointer passed to callbacks; value; passed to callbacks */
 } VivaDragTargetArgs;
 
-/* A drag accept or drop event passed to a drag callback. The event and its data bytes are borrowed from the host only for the duration of the callback; copy anything you retain. A zero-length payload has data.len == 0 and data.data may be NULL. */
-typedef struct VivaDragEvent {
-    uint32_t size; /* sizeof(VivaDragEvent) */
-    uint32_t source_id; /* dragged source id */
-    uint32_t target_id; /* drop target id */
-    uint32_t reserved; /* reserved */
-    VivaBytes data; /* source payload bytes */
-} VivaDragEvent;
+/* A drag accept or drop event passed to a drag callback. The event and its data bytes are borrowed from the host only for the duration of the callback; copy anything you retain. A zero-length payload has data.len == 0 and data.data may be NULL.
+ * Ownership: borrowed for the callback only: the event itself and its data bytes are valid until the callback returns and must be copied to be retained */
+struct VivaDragEvent {
+    uint32_t size; /* sizeof(VivaDragEvent); host sets sizeof(VivaDragEvent) */
+    uint32_t source_id; /* dragged source id; value; the source's plugin id, 0 for a foreign source */
+    uint32_t target_id; /* drop target id; value; the target's plugin id */
+    uint32_t reserved; /* reserved; must be zero */
+    VivaBytes data; /* source payload bytes; borrowed for the callback only; valid until the callback returns; copy to retain; may be NULL when len is 0 */
+};
 
-/* Arguments of VIVA_OP_TEXT_FIELD and VIVA_OP_TEXT_AREA. submit_user/cancel_user must stay valid while the field can call them; VivaInputState.value is a host-owned snapshot pinned until the enclosing draw callback returns. */
+/* Arguments of VIVA_OP_TEXT_FIELD and VIVA_OP_TEXT_AREA. submit_user/cancel_user must stay valid while the field can call them; VivaInputState.value is a host-owned snapshot pinned until the enclosing draw callback returns.
+ * Ownership: args, label, placeholder and value are borrowed for the call only; strings are copied. Callback pointers and their user pointers are retained while the field can invoke them, up to slot disable */
 typedef struct VivaTextInputArgs {
-    uint32_t size; /* sizeof(VivaTextInputArgs) */
-    uint32_t key; /* stable key among the parent scope's children */
-    uint32_t flags; /* input flags */
-    uint32_t reserved; /* reserved */
-    const VivaStr *label; /* accessible label, or NULL */
-    const VivaStr *placeholder; /* placeholder text, or NULL */
-    const VivaStr *value; /* program value, or NULL */
-    uint32_t selection_start; /* selection start byte offset */
-    uint32_t selection_end; /* selection end byte offset */
-    VivaEditCallback on_submit; /* submit callback, or NULL; user must stay valid while callable */
-    void *submit_user; /* opaque pointer passed to on_submit; keep valid while callable */
-    VivaEditCallback on_cancel; /* cancel callback, or NULL; user must stay valid while callable */
-    void *cancel_user; /* opaque pointer passed to on_cancel; keep valid while callable */
-    uint64_t owner; /* stable owner token */
-    uint64_t generation; /* lifecycle generation */
+    uint32_t size; /* sizeof(VivaTextInputArgs); caller sets sizeof(VivaTextInputArgs) */
+    uint32_t key; /* stable key among the parent scope's children; value; stable key among the parent scope's children */
+    uint32_t flags; /* input flags; value; bits outside VIVA_INPUT_ARGS_MASK_ALL are rejected */
+    uint32_t reserved; /* reserved; must be zero */
+    const VivaStr *label; /* accessible label, or NULL; borrowed for the call only; host copies the bytes */
+    const VivaStr *placeholder; /* placeholder text, or NULL; borrowed for the call only; host copies the bytes */
+    const VivaStr *value; /* program value, or NULL; borrowed for the call only; host copies the bytes; NULL keeps the host's current text */
+    uint32_t selection_start; /* selection start byte offset; value; UTF-8 byte offset used when VIVA_INPUT_SET_SELECTION is set */
+    uint32_t selection_end; /* selection end byte offset; value; UTF-8 byte offset used when VIVA_INPUT_SET_SELECTION is set */
+    VivaEditCallback on_submit; /* submit callback, or NULL; user must stay valid while callable; borrowed for the call only; retained while the control can invoke it, up to slot disable; never called after unload */
+    void *submit_user; /* opaque pointer passed to on_submit; keep valid while callable; passed back unchanged; must stay valid while the field can call on_submit (up to slot disable) */
+    VivaEditCallback on_cancel; /* cancel callback, or NULL; user must stay valid while callable; borrowed for the call only; retained while the control can invoke it, up to slot disable; never called after unload */
+    void *cancel_user; /* opaque pointer passed to on_cancel; keep valid while callable; passed back unchanged; must stay valid while the field can call on_cancel (up to slot disable) */
+    uint64_t owner; /* stable owner token; value; the stable token given to viva_plugin_open */
+    uint64_t generation; /* lifecycle generation; value; the generation given to viva_plugin_open */
 } VivaTextInputArgs;
 
-/* Arguments of VIVA_OP_CHECKBOX, VIVA_OP_SWITCH, VIVA_OP_RADIO_GROUP, VIVA_OP_SELECT and VIVA_OP_COMBOBOX. */
+/* Arguments of VIVA_OP_CHECKBOX, VIVA_OP_SWITCH, VIVA_OP_RADIO_GROUP, VIVA_OP_SELECT and VIVA_OP_COMBOBOX.
+ * Ownership: args, label, placeholder, options and their bytes are borrowed for the call only; strings are copied into host-owned cells */
 typedef struct VivaChoiceArgs {
-    uint32_t size; /* sizeof(VivaChoiceArgs) */
-    uint32_t key; /* stable key among the parent scope's children */
-    uint32_t flags; /* choice flags */
-    int32_t value; /* program value */
-    const VivaStr *label; /* accessible label, or NULL */
-    const VivaStr *placeholder; /* placeholder text for Select/Combobox, or NULL */
-    const VivaStr *options; /* option labels, or NULL when count is 0 */
-    uint32_t count; /* option count */
-    uint32_t reserved; /* reserved */
-    uint64_t owner; /* stable owner token */
-    uint64_t generation; /* lifecycle generation */
+    uint32_t size; /* sizeof(VivaChoiceArgs); caller sets sizeof(VivaChoiceArgs) */
+    uint32_t key; /* stable key among the parent scope's children; value; stable key among the parent scope's children */
+    uint32_t flags; /* choice flags; value; bits outside VIVA_CHOICE_ARGS_MASK_ALL are rejected */
+    int32_t value; /* program value; value; used when VIVA_CHOICE_SET_VALUE is set: 0/1 for checkbox and switch, chosen index or -1 for radio group, select and combobox */
+    const VivaStr *label; /* accessible label, or NULL; borrowed for the call only; host copies the bytes */
+    const VivaStr *placeholder; /* placeholder text for Select/Combobox, or NULL; borrowed for the call only; host copies the bytes */
+    const VivaStr *options; /* option labels, or NULL when count is 0; borrowed for the call only; host copies count spans and their bytes */
+    uint32_t count; /* option count; value; number of option labels */
+    uint32_t reserved; /* reserved; must be zero */
+    uint64_t owner; /* stable owner token; value; the stable token given to viva_plugin_open */
+    uint64_t generation; /* lifecycle generation; value; the generation given to viva_plugin_open */
 } VivaChoiceArgs;
 
-/* Arguments of VIVA_OP_CLIPBOARD_SET and VIVA_OP_CLIPBOARD_GET. */
+/* Arguments of VIVA_OP_CLIPBOARD_SET and VIVA_OP_CLIPBOARD_GET.
+ * Ownership: args and text are borrowed for the call only; the host copies the text */
 typedef struct VivaClipboardArgs {
-    uint32_t size; /* sizeof(VivaClipboardArgs) */
-    uint32_t reserved; /* reserved */
-    const VivaStr *text; /* text to write, or NULL */
+    uint32_t size; /* sizeof(VivaClipboardArgs); caller sets sizeof(VivaClipboardArgs) */
+    uint32_t reserved; /* reserved; must be zero */
+    const VivaStr *text; /* text to write, or NULL; borrowed for the call only; host copies the bytes; NULL writes the empty string */
 } VivaClipboardArgs;
 
-/* Clipboard text written by VIVA_OP_CLIPBOARD_GET. The value snapshot is valid until the enclosing draw callback returns and is invalidated when that callback returns; VIVA_ERR_LIMIT above 64 KiB text, 1 MiB borrowed-output bytes or 256 non-empty snapshots per draw callback. */
+/* Clipboard text written by VIVA_OP_CLIPBOARD_GET. The value snapshot is valid until the enclosing draw callback returns and is invalidated when that callback returns; VIVA_ERR_LIMIT above 64 KiB text, 1 MiB borrowed-output bytes or 256 non-empty snapshots per draw callback.
+ * Ownership: out.value is a host-owned read-only snapshot pinned until the enclosing draw callback returns (not merely until the declaring call returns); each read gets an independent snapshot. Read or copy before the draw callback returns; the pointer is invalid after that return. VIVA_ERR_LIMIT when the text exceeds 64 KiB, the draw callback's 1 MiB borrowed-output budget is exhausted, or more than 256 non-empty output snapshots are requested in one draw callback */
 typedef struct VivaClipboardText {
-    uint32_t size; /* sizeof(VivaClipboardText) */
-    uint32_t reserved; /* reserved */
-    VivaStr value; /* clipboard text (snapshot valid until the enclosing draw callback returns) */
+    uint32_t size; /* sizeof(VivaClipboardText); caller sets sizeof(VivaClipboardText) */
+    uint32_t reserved; /* reserved; must be zero */
+    VivaStr value; /* clipboard text (snapshot valid until the enclosing draw callback returns); host-owned; pinned read-only snapshot valid until the enclosing draw callback returns */
 } VivaClipboardText;
 
-/* Choice state written by VIVA_OP_CHECKBOX, VIVA_OP_SWITCH, VIVA_OP_RADIO_GROUP, VIVA_OP_SELECT and VIVA_OP_COMBOBOX. */
+/* Choice state written by VIVA_OP_CHECKBOX, VIVA_OP_SWITCH, VIVA_OP_RADIO_GROUP, VIVA_OP_SELECT and VIVA_OP_COMBOBOX.
+ * Ownership: value; written by the host on success */
 typedef struct VivaChoiceState {
-    uint32_t size; /* sizeof(VivaChoiceState) */
-    uint32_t flags; /* state bits */
-    int32_t value; /* current value */
-    uint32_t reserved; /* reserved */
+    uint32_t size; /* sizeof(VivaChoiceState); caller sets sizeof(VivaChoiceState) */
+    uint32_t flags; /* state bits; value; VIVA_CHOICE_* state bits */
+    int32_t value; /* current value; value; 0/1 for checkbox and switch, chosen index or -1 for radio group, select and combobox */
+    uint32_t reserved; /* reserved; must be zero */
 } VivaChoiceState;
 
-/* Editable input state written by VIVA_OP_TEXT_FIELD and VIVA_OP_TEXT_AREA. value is a host-owned snapshot valid until the enclosing draw callback returns, not only until the op call returns; VIVA_ERR_LIMIT above 64 KiB text, 1 MiB borrowed-output bytes or 256 non-empty snapshots per draw callback. */
+/* Editable input state written by VIVA_OP_TEXT_FIELD and VIVA_OP_TEXT_AREA. value is a host-owned snapshot valid until the enclosing draw callback returns, not only until the op call returns; VIVA_ERR_LIMIT above 64 KiB text, 1 MiB borrowed-output bytes or 256 non-empty snapshots per draw callback.
+ * Ownership: the plugin initializes size. out.value is a host-owned read-only snapshot pinned until the enclosing draw callback returns (not merely until the declaring call returns). Read or copy before the draw callback returns; the pointer is invalid after that return. VIVA_ERR_LIMIT when the text exceeds 64 KiB, the draw callback's 1 MiB borrowed-output budget is exhausted, or more than 256 non-empty output snapshots are requested in one draw callback */
 typedef struct VivaInputState {
-    uint32_t size; /* sizeof(VivaInputState) */
-    uint32_t flags; /* state bits */
-    VivaStr value; /* current text (snapshot valid until the enclosing draw callback returns) */
-    uint32_t selection_start; /* selection start byte offset */
-    uint32_t selection_end; /* selection end byte offset */
-    uint32_t caret; /* caret byte offset */
-    uint32_t composition_start; /* composition start byte offset */
-    uint32_t composition_end; /* composition end byte offset */
-    uint32_t reserved; /* reserved */
+    uint32_t size; /* sizeof(VivaInputState); caller sets sizeof(VivaInputState) */
+    uint32_t flags; /* state bits; value; VIVA_INPUT_* state bits */
+    VivaStr value; /* current text (snapshot valid until the enclosing draw callback returns); host-owned; pinned read-only snapshot valid until the enclosing draw callback returns */
+    uint32_t selection_start; /* selection start byte offset; value; UTF-8 byte offset */
+    uint32_t selection_end; /* selection end byte offset; value; UTF-8 byte offset */
+    uint32_t caret; /* caret byte offset; value; UTF-8 byte offset */
+    uint32_t composition_start; /* composition start byte offset; value; UTF-8 byte offset, valid when VIVA_INPUT_COMPOSING is set */
+    uint32_t composition_end; /* composition end byte offset; value; UTF-8 byte offset, valid when VIVA_INPUT_COMPOSING is set */
+    uint32_t reserved; /* reserved; must be zero */
 } VivaInputState;
 
-/* A submit or cancel edit event passed to a VivaEditCallback. The event and its text snapshot are pinned and valid only during the callback. */
-typedef struct VivaEditEvent {
-    uint32_t size; /* sizeof(VivaEditEvent) */
-    uint32_t key; /* element key */
-    uint32_t action; /* edit action */
-    uint32_t reserved; /* reserved */
-    VivaStr value; /* current text (snapshot valid only during the callback) */
-} VivaEditEvent;
+/* A submit or cancel edit event passed to a VivaEditCallback. The event and its text snapshot are pinned and valid only during the callback.
+ * Ownership: the event struct and value bytes are pinned for one callback; value is host-owned read-only memory valid only during the callback. The callback must read or copy it before returning; the event pointer and value span are both invalid after the callback returns */
+struct VivaEditEvent {
+    uint32_t size; /* sizeof(VivaEditEvent); host sets sizeof(VivaEditEvent) */
+    uint32_t key; /* element key; value; the element's numeric key */
+    uint32_t action; /* edit action; value; one of VIVA_EDIT_SUBMIT or VIVA_EDIT_CANCEL */
+    uint32_t reserved; /* reserved; must be zero */
+    VivaStr value; /* current text (snapshot valid only during the callback); pinned read-only snapshot valid only during the callback */
+};
 
-/* One node of a generic flat tree model. key is a stable nonzero item number in 1..2^31-1; parent is 0 for a root or the key of another node in the same array; flags are VIVA_TREE_NODE_* bits; height is a row height in logical pixels, or 0 for the tree row height. */
+/* One node of a generic flat tree model. key is a stable nonzero item number in 1..2^31-1; parent is 0 for a root or the key of another node in the same array; flags are VIVA_TREE_NODE_* bits; height is a row height in logical pixels, or 0 for the tree row height.
+ * Ownership: label is a borrowed VivaStr pointer copied during the call; the node array is borrowed for the call only and never retained */
 typedef struct VivaTreeNode {
-    const VivaStr *label; /* borrowed row label span */
-    uint32_t key; /* stable node key */
-    uint32_t parent; /* parent node key, or 0 for a root */
-    uint32_t flags; /* VIVA_TREE_NODE_* state flags */
-    uint32_t reserved; /* reserved */
-    float height; /* row height in logical pixels */
+    const VivaStr *label; /* borrowed row label span; borrowed for the call only; host copies the UTF-8 bytes */
+    uint32_t key; /* stable node key; value; stable nonzero key in 1..2^31-1, unique in the tree */
+    uint32_t parent; /* parent node key, or 0 for a root; value; 0 for a root, otherwise a key in the same array */
+    uint32_t flags; /* VIVA_TREE_NODE_* state flags; value; bits outside VIVA_TREE_NODE_MASK_ALL are rejected */
+    uint32_t reserved; /* reserved; must be zero */
+    float height; /* row height in logical pixels; value; finite and between 0 and VIVA_TREE_MAX_HEIGHT, or 0 for the default */
 } VivaTreeNode;
 
-/* Arguments of VIVA_OP_TREE_CREATE. mask selects which options are set; an unset field keeps the native ui.Tree default. */
+/* Arguments of VIVA_OP_TREE_CREATE. mask selects which options are set; an unset field keeps the native ui.Tree default.
+ * Ownership: args and every masked value are borrowed for the call only; row height, indent and colors are copied into the tree resource */
 typedef struct VivaTreeCreateArgs {
-    uint32_t size; /* sizeof(VivaTreeCreateArgs) */
-    uint32_t mask; /* which tree options are set */
-    float row_height; /* default row height in logical pixels */
-    float indent; /* indent per tree depth in logical pixels */
-    VivaColor selected_color; /* selected row background color */
-    VivaColor selected_foreground; /* selected row disclosure ink color */
+    uint32_t size; /* sizeof(VivaTreeCreateArgs); caller sets sizeof(VivaTreeCreateArgs) */
+    uint32_t mask; /* which tree options are set; value; bits outside VIVA_TREE_CREATE_MASK_ALL are rejected */
+    float row_height; /* default row height in logical pixels; value; finite and between 0 and VIVA_TREE_MAX_HEIGHT when VIVA_TREE_CREATE_ROW_HEIGHT is set */
+    float indent; /* indent per tree depth in logical pixels; value; finite and between 0 and VIVA_TREE_MAX_INDENT when VIVA_TREE_CREATE_INDENT is set */
+    VivaColor selected_color; /* selected row background color; value; used when VIVA_TREE_CREATE_SELECTED_COLOR is set */
+    VivaColor selected_foreground; /* selected row disclosure ink color; value; used when VIVA_TREE_CREATE_SELECTED_FOREGROUND is set */
 } VivaTreeCreateArgs;
 
-/* Arguments of VIVA_OP_TREE_RELEASE and VIVA_OP_TREE_STATE. */
+/* Arguments of VIVA_OP_TREE_RELEASE and VIVA_OP_TREE_STATE.
+ * Ownership: args is borrowed for the call only; the handle names a tree resource of the current slot generation */
 typedef struct VivaTreeHandleArgs {
-    uint32_t size; /* sizeof(VivaTreeHandleArgs) */
-    uint32_t reserved; /* reserved */
-    uint64_t handle; /* tree resource handle */
+    uint32_t size; /* sizeof(VivaTreeHandleArgs); caller sets sizeof(VivaTreeHandleArgs) */
+    uint32_t reserved; /* reserved; must be zero */
+    uint64_t handle; /* tree resource handle; value; opaque handle returned by VIVA_OP_TREE_CREATE */
 } VivaTreeHandleArgs;
 
-/* Arguments of VIVA_OP_TREE_SET_NODES. An array of node_count nodes replaces the model atomically when every node validates; zero nodes clears the model. */
+/* Arguments of VIVA_OP_TREE_SET_NODES. An array of node_count nodes replaces the model atomically when every node validates; zero nodes clears the model.
+ * Ownership: nodes and every label are borrowed for the call only and copied during the call; the array is never retained */
 typedef struct VivaTreeSetNodesArgs {
-    uint32_t size; /* sizeof(VivaTreeSetNodesArgs) */
-    uint32_t reserved; /* reserved */
-    uint64_t handle; /* tree resource handle */
-    uint32_t node_count; /* number of nodes in nodes */
-    uint32_t reserved2; /* reserved */
-    const VivaTreeNode *nodes; /* array of node_count nodes, or NULL when node_count is zero */
+    uint32_t size; /* sizeof(VivaTreeSetNodesArgs); caller sets sizeof(VivaTreeSetNodesArgs) */
+    uint32_t reserved; /* reserved; must be zero */
+    uint64_t handle; /* tree resource handle; value; opaque handle returned by VIVA_OP_TREE_CREATE */
+    uint32_t node_count; /* number of nodes in nodes; value; at most VIVA_TREE_MAX_NODES */
+    uint32_t reserved2; /* reserved; must be zero */
+    const VivaTreeNode *nodes; /* array of node_count nodes, or NULL when node_count is zero; borrowed for the call only; host copies every node and label */
 } VivaTreeSetNodesArgs;
 
-/* Arguments of VIVA_OP_TREE_UPDATE_NODE. mask selects which node fields are updated; flags replaces the node's full flag set. */
+/* Arguments of VIVA_OP_TREE_UPDATE_NODE. mask selects which node fields are updated; flags replaces the node's full flag set.
+ * Ownership: args and the optional label are borrowed for the call only; a copied label replaces the old one only after every field validates */
 typedef struct VivaTreeUpdateNodeArgs {
-    uint32_t size; /* sizeof(VivaTreeUpdateNodeArgs) */
-    uint32_t mask; /* which node fields are updated */
-    uint64_t handle; /* tree resource handle */
-    uint32_t key; /* node key to update */
-    uint32_t flags; /* new node flags */
-    float height; /* new row height in logical pixels */
-    uint32_t reserved; /* reserved */
-    const VivaStr *label; /* new row label */
+    uint32_t size; /* sizeof(VivaTreeUpdateNodeArgs); caller sets sizeof(VivaTreeUpdateNodeArgs) */
+    uint32_t mask; /* which node fields are updated; value; bits outside VIVA_TREE_UPDATE_MASK_ALL are rejected */
+    uint64_t handle; /* tree resource handle; value; opaque handle returned by VIVA_OP_TREE_CREATE */
+    uint32_t key; /* node key to update; value; stable key of an existing node */
+    uint32_t flags; /* new node flags; value; VIVA_TREE_NODE_* bits, used when VIVA_TREE_UPDATE_FLAGS is set */
+    float height; /* new row height in logical pixels; value; finite and between 0 and VIVA_TREE_MAX_HEIGHT, used when VIVA_TREE_UPDATE_HEIGHT is set */
+    uint32_t reserved; /* reserved; must be zero */
+    const VivaStr *label; /* new row label; borrowed for the call only; host copies the UTF-8 bytes when VIVA_TREE_UPDATE_LABEL is set */
 } VivaTreeUpdateNodeArgs;
 
-/* Arguments of VIVA_OP_TREE_SET_EXPANDED. */
+/* Arguments of VIVA_OP_TREE_SET_EXPANDED.
+ * Ownership: args are borrowed for the call only; the host copies the key and expanded value */
 typedef struct VivaTreeSetExpandedArgs {
-    uint32_t size; /* sizeof(VivaTreeSetExpandedArgs) */
-    uint32_t reserved; /* reserved */
-    uint64_t handle; /* tree resource handle */
-    uint32_t key; /* node key */
-    uint32_t expanded; /* 0 collapses, 1 expands */
+    uint32_t size; /* sizeof(VivaTreeSetExpandedArgs); caller sets sizeof(VivaTreeSetExpandedArgs) */
+    uint32_t reserved; /* reserved; must be zero */
+    uint64_t handle; /* tree resource handle; value; opaque handle returned by VIVA_OP_TREE_CREATE */
+    uint32_t key; /* node key; value; stable key of an existing node */
+    uint32_t expanded; /* 0 collapses, 1 expands; value; 0 or 1 */
 } VivaTreeSetExpandedArgs;
 
-/* Arguments of VIVA_OP_TREE_SELECT. key zero clears the selection. */
+/* Arguments of VIVA_OP_TREE_SELECT. key zero clears the selection.
+ * Ownership: args are borrowed for the call only; the host copies the key */
 typedef struct VivaTreeSelectArgs {
-    uint32_t size; /* sizeof(VivaTreeSelectArgs) */
-    uint32_t reserved; /* reserved */
-    uint64_t handle; /* tree resource handle */
-    uint32_t key; /* node key to select */
+    uint32_t size; /* sizeof(VivaTreeSelectArgs); caller sets sizeof(VivaTreeSelectArgs) */
+    uint32_t reserved; /* reserved; must be zero */
+    uint64_t handle; /* tree resource handle; value; opaque handle returned by VIVA_OP_TREE_CREATE */
+    uint32_t key; /* node key to select; value; stable key of an existing node, or 0 to clear */
 } VivaTreeSelectArgs;
 
-/* Arguments of VIVA_OP_TREE_FOCUS. flags selects optional scrolling of the focused row into view. */
+/* Arguments of VIVA_OP_TREE_FOCUS. flags selects optional scrolling of the focused row into view.
+ * Ownership: args are borrowed for the call only; the pending focus request is applied at the next declaration */
 typedef struct VivaTreeFocusArgs {
-    uint32_t size; /* sizeof(VivaTreeFocusArgs) */
-    uint32_t flags; /* focus flags */
-    uint64_t handle; /* tree resource handle */
-    uint32_t key; /* node key to focus */
-    uint32_t reserved; /* reserved */
+    uint32_t size; /* sizeof(VivaTreeFocusArgs); caller sets sizeof(VivaTreeFocusArgs) */
+    uint32_t flags; /* focus flags; value; bits outside VIVA_TREE_FOCUS_MASK_ALL are rejected */
+    uint64_t handle; /* tree resource handle; value; opaque handle returned by VIVA_OP_TREE_CREATE */
+    uint32_t key; /* node key to focus; value; stable key of a currently visible node, or 0 to clear the pending focus */
+    uint32_t reserved; /* reserved; must be zero */
 } VivaTreeFocusArgs;
 
-/* Arguments of VIVA_OP_TREE_SCROLL_TO. align is one of VIVA_TREE_SCROLL_START/CENTER/END/NEAREST; key zero is allowed only with VIVA_TREE_SCROLL_END and scrolls to the end. */
+/* Arguments of VIVA_OP_TREE_SCROLL_TO. align is one of VIVA_TREE_SCROLL_START/CENTER/END/NEAREST; key zero is allowed only with VIVA_TREE_SCROLL_END and scrolls to the end.
+ * Ownership: args are borrowed for the call only; the scroll request is applied at the next declaration */
 typedef struct VivaTreeScrollToArgs {
-    uint32_t size; /* sizeof(VivaTreeScrollToArgs) */
-    uint32_t align; /* where the row is placed in the viewport */
-    uint64_t handle; /* tree resource handle */
-    uint32_t key; /* node key to reveal */
-    uint32_t reserved; /* reserved */
+    uint32_t size; /* sizeof(VivaTreeScrollToArgs); caller sets sizeof(VivaTreeScrollToArgs) */
+    uint32_t align; /* where the row is placed in the viewport; value; one of VIVA_TREE_SCROLL_START/CENTER/END/NEAREST */
+    uint64_t handle; /* tree resource handle; value; opaque handle returned by VIVA_OP_TREE_CREATE */
+    uint32_t key; /* node key to reveal; value; stable key of a currently visible node, or 0 to scroll to the end */
+    uint32_t reserved; /* reserved; must be zero */
 } VivaTreeScrollToArgs;
 
-/* Arguments of VIVA_OP_TREE_DECLARE. key is the stable element key among the parent scope's children. */
+/* Arguments of VIVA_OP_TREE_DECLARE. key is the stable element key among the parent scope's children.
+ * Ownership: args is borrowed for the call only; the handle names a tree resource of the current slot generation */
 typedef struct VivaTreeDeclareArgs {
-    uint32_t size; /* sizeof(VivaTreeDeclareArgs) */
-    uint32_t key; /* stable key among the parent scope's children */
-    uint64_t handle; /* tree resource handle */
+    uint32_t size; /* sizeof(VivaTreeDeclareArgs); caller sets sizeof(VivaTreeDeclareArgs) */
+    uint32_t key; /* stable key among the parent scope's children; value; unique among the parent scope's children */
+    uint64_t handle; /* tree resource handle; value; opaque handle returned by VIVA_OP_TREE_CREATE */
 } VivaTreeDeclareArgs;
 
-/* Snapshot written by VIVA_OP_TREE_DECLARE and VIVA_OP_TREE_STATE. flags holds VIVA_TREE_STATE_* bits; first_row and last_row are the rows the last declaration showed, -1 when none; visible_rows and total_nodes describe the host model at the end of the call. */
+/* Snapshot written by VIVA_OP_TREE_DECLARE and VIVA_OP_TREE_STATE. flags holds VIVA_TREE_STATE_* bits; first_row and last_row are the rows the last declaration showed, -1 when none; visible_rows and total_nodes describe the host model at the end of the call.
+ * Ownership: value written by the host on success; caller provides storage and reads the fields after a successful call */
 typedef struct VivaTreeState {
-    uint32_t size; /* sizeof(VivaTreeState) */
-    uint32_t flags; /* focus and event flags */
-    uint32_t toggled_key; /* key of the row toggled by the user */
-    uint32_t chosen_key; /* key of the row chosen by the user */
-    uint32_t focused_key; /* key of the focused row */
-    uint32_t selected_key; /* key of the selected node */
-    int32_t first_row; /* first row shown by the last declaration */
-    int32_t last_row; /* last row shown by the last declaration */
-    uint32_t visible_rows; /* visible flattened row count */
-    uint32_t total_nodes; /* total node count */
+    uint32_t size; /* sizeof(VivaTreeState); host writes sizeof(VivaTreeState) */
+    uint32_t flags; /* focus and event flags; value; VIVA_TREE_STATE_* bits */
+    uint32_t toggled_key; /* key of the row toggled by the user; value; node key toggled in this declaration, or 0 */
+    uint32_t chosen_key; /* key of the row chosen by the user; value; node key chosen in this declaration, or 0 */
+    uint32_t focused_key; /* key of the focused row; value; node key whose row holds keyboard focus, or 0 */
+    uint32_t selected_key; /* key of the selected node; value; host model's selected node key, or 0 */
+    int32_t first_row; /* first row shown by the last declaration; value; first visible row index of the last declaration, or -1 */
+    int32_t last_row; /* last row shown by the last declaration; value; last visible row index of the last declaration, or -1 */
+    uint32_t visible_rows; /* visible flattened row count; value; count of visible flattened rows in the host model */
+    uint32_t total_nodes; /* total node count; value; count of nodes in the host model */
 } VivaTreeState;
 
-/* Arguments of VIVA_OP_SCROLL. */
+/* Arguments of VIVA_OP_SCROLL.
+ * Ownership: args, children and user are borrowed for the call only and never retained; offset and offset_x are applied only when their set flags are present */
 typedef struct VivaScrollArgs {
-    uint32_t size; /* sizeof(VivaScrollArgs) */
-    uint32_t key; /* stable key among the parent scope's children */
-    uint32_t flags; /* scroll options and offset-set flags */
-    uint32_t direction; /* scroll direction */
-    float grow; /* growth weight */
-    float gap; /* gap between children */
-    float offset; /* vertical offset to apply at this declaration */
-    float offset_x; /* horizontal offset to apply at this declaration */
-    VivaChildren children; /* synchronous children callback, or NULL */
-    void *user; /* opaque pointer passed to children */
+    uint32_t size; /* sizeof(VivaScrollArgs); caller sets sizeof(VivaScrollArgs) */
+    uint32_t key; /* stable key among the parent scope's children; value; stable key among the parent scope's children */
+    uint32_t flags; /* scroll options and offset-set flags; value; bits outside VIVA_SCROLL_FLAGS_ALL are rejected */
+    uint32_t direction; /* scroll direction; value; VIVA_SCROLL_DIRECTION_VERTICAL or VIVA_SCROLL_DIRECTION_SIDEWAYS */
+    float grow; /* growth weight; value; finite and non-negative */
+    float gap; /* gap between children; value; finite and non-negative */
+    float offset; /* vertical offset to apply at this declaration; value; used only with VIVA_SCROLL_FLAG_SET_OFFSET; finite and non-negative */
+    float offset_x; /* horizontal offset to apply at this declaration; value; used only with VIVA_SCROLL_FLAG_SET_OFFSET_X; finite and non-negative; requires sideways direction */
+    VivaChildren children; /* synchronous children callback, or NULL; borrowed synchronously for this call only; may be NULL; never retained */
+    void *user; /* opaque pointer passed to children; borrowed synchronously for this call only; never retained */
 } VivaScrollArgs;
 
-/* Scroll state written by VIVA_OP_SCROLL when out is non-NULL: offsets and content/viewport extents as of the last paint, plus state flags for this declaration. */
+/* Scroll state written by VIVA_OP_SCROLL when out is non-NULL: offsets and content/viewport extents as of the last paint, plus state flags for this declaration.
+ * Ownership: out parameter; the caller provides writable storage and sets size to sizeof(VivaScrollState); the host requires at least sizeof(VivaScrollState) and at most its maximum argument size, writes the fields observed at the end of the last paint only on success, and never keeps the pointer */
 typedef struct VivaScrollState {
-    uint32_t size; /* sizeof(VivaScrollState) */
-    uint32_t flags; /* state bits observed for this declaration */
-    float offset; /* vertical offset as of the last paint */
-    float offset_x; /* horizontal offset as of the last paint */
-    float content; /* content height as of the last paint */
-    float viewport; /* viewport height as of the last paint */
-    float content_width; /* content width as of the last paint */
-    float viewport_width; /* viewport width as of the last paint */
+    uint32_t size; /* sizeof(VivaScrollState); caller sets sizeof(VivaScrollState); the host requires at least this value and at most its maximum argument size, and does not overwrite it */
+    uint32_t flags; /* state bits observed for this declaration; value written by host; VIVA_SCROLL_STATE_* bits */
+    float offset; /* vertical offset as of the last paint; value written by host */
+    float offset_x; /* horizontal offset as of the last paint; value written by host */
+    float content; /* content height as of the last paint; value written by host */
+    float viewport; /* viewport height as of the last paint; value written by host */
+    float content_width; /* content width as of the last paint; value written by host */
+    float viewport_width; /* viewport width as of the last paint; value written by host */
 } VivaScrollState;
 
-/* Arguments of VIVA_OP_SCROLL_TO. */
+/* Arguments of VIVA_OP_SCROLL_TO.
+ * Ownership: args is borrowed for the call only; values only; no pointer is retained */
 typedef struct VivaScrollToArgs {
-    uint32_t size; /* sizeof(VivaScrollToArgs) */
-    uint32_t key; /* key of the target Scroll area */
-    uint32_t flags; /* which axes to set */
-    uint32_t reserved; /* reserved */
-    float offset; /* vertical offset */
-    float offset_x; /* horizontal offset */
+    uint32_t size; /* sizeof(VivaScrollToArgs); caller sets sizeof(VivaScrollToArgs) */
+    uint32_t key; /* key of the target Scroll area; value; key of a Scroll area declared in the current parent scope during this draw */
+    uint32_t flags; /* which axes to set; value; VIVA_SCROLL_TO_Y and/or VIVA_SCROLL_TO_X; bits outside VIVA_SCROLL_TO_ALL are rejected */
+    uint32_t reserved; /* reserved; must be zero */
+    float offset; /* vertical offset; value; finite and non-negative when VIVA_SCROLL_TO_Y is set */
+    float offset_x; /* horizontal offset; value; finite and non-negative when VIVA_SCROLL_TO_X is set; requires a sideways area */
 } VivaScrollToArgs;
 
-/* Arguments of VIVA_OP_SCROLL_TO_KEY. */
+/* Arguments of VIVA_OP_SCROLL_TO_KEY.
+ * Ownership: args and target_key are borrowed for the call only; target_key bytes are copied into the host's pending reveal request, and no plugin pointer is retained */
 typedef struct VivaScrollToKeyArgs {
-    uint32_t size; /* sizeof(VivaScrollToKeyArgs) */
-    uint32_t key; /* key of the target Scroll area */
-    uint32_t flags; /* reserved flags */
-    uint32_t reserved; /* reserved */
-    const VivaStr *target_key; /* stable string key (set by VIVA_OP_KEY) of the element to reveal */
+    uint32_t size; /* sizeof(VivaScrollToKeyArgs); caller sets sizeof(VivaScrollToKeyArgs) */
+    uint32_t key; /* key of the target Scroll area; value; key of a Scroll area declared in the current parent scope during this draw */
+    uint32_t flags; /* reserved flags; must be zero */
+    uint32_t reserved; /* reserved; must be zero */
+    const VivaStr *target_key; /* stable string key (set by VIVA_OP_KEY) of the element to reveal; borrowed UTF-8 string key for the call only; copied when the request is accepted */
 } VivaScrollToKeyArgs;
 
-/* Arguments of VIVA_OP_LIST. */
+/* Arguments of VIVA_OP_LIST.
+ * Ownership: args, row_callback and user are borrowed for the call only and never retained; no plugin pointer survives the call */
 typedef struct VivaListArgs {
-    uint32_t size; /* sizeof(VivaListArgs) */
-    uint32_t key; /* stable key among the parent scope's children and of the host's persistent ListState */
-    uint32_t flags; /* reserved flags, must be zero */
-    uint32_t row_count; /* total number of rows in the virtual list */
-    float grow; /* growth weight */
-    float row_height; /* row height estimate in logical pixels, also the minimum height of each declared row */
-    uint32_t reserved; /* reserved for future use */
-    VivaListRowCallback row_callback; /* synchronous row declaration callback */
-    void *user; /* opaque pointer passed to row_callback */
+    uint32_t size; /* sizeof(VivaListArgs); caller sets sizeof(VivaListArgs) */
+    uint32_t key; /* stable key among the parent scope's children and of the host's persistent ListState; value; stable key among the parent scope's children */
+    uint32_t flags; /* reserved flags, must be zero; value; must be zero */
+    uint32_t row_count; /* total number of rows in the virtual list; value; at most VIVA_LIST_MAX_ROWS */
+    float grow; /* growth weight; value; finite and non-negative */
+    float row_height; /* row height estimate in logical pixels, also the minimum height of each declared row; value; finite, positive and at most VIVA_LIST_MAX_ROW_HEIGHT */
+    uint32_t reserved; /* reserved for future use; must be zero */
+    VivaListRowCallback row_callback; /* synchronous row declaration callback; borrowed synchronously for this call only; must be non-NULL; never retained */
+    void *user; /* opaque pointer passed to row_callback; borrowed synchronously for this call only; never retained */
 } VivaListArgs;
 
-/* Arguments of VIVA_OP_ANIMATE. mode selects a next-frame callback or a duration animation; version identifies the animation instance. The host keeps callback and user while the animation is active, never after it finishes, its version changes, the slot stops declaring it, or the slot is disabled. */
+/* Arguments of VIVA_OP_ANIMATE. mode selects a next-frame callback or a duration animation; version identifies the animation instance. The host keeps callback and user while the animation is active, never after it finishes, its version changes, the slot stops declaring it, or the slot is disabled.
+ * Ownership: args is borrowed for the call only; callback and user are borrowed values that must stay valid until the animation finishes, its version changes, the slot stops declaring it, or the slot is disabled; the host never frees them and drops them on completion, version change, pruning or disable; a new key past the per-slot limit of 256 returns VIVA_ERR_LIMIT while existing keys remain updatable and pruned or disabled entries free capacity */
 typedef struct VivaAnimateArgs {
-    uint32_t size; /* sizeof(VivaAnimateArgs) */
-    uint32_t key; /* animation slot key; the same key resumes one animation */
-    uint32_t mode; /* VIVA_ANIMATE_NEXT_FRAME fires once on the next painted frame; VIVA_ANIMATE_DURATION fires on each painted frame until duration_ns */
-    uint32_t reserved; /* reserved; must be zero */
-    uint64_t version; /* animation version; the same version keeps its progress, a different version restarts it */
-    uint64_t duration_ns; /* duration in nanoseconds for VIVA_ANIMATE_DURATION */
-    VivaAnimateCallback callback; /* frame/animation callback; NULL is rejected */
-    void *user; /* opaque pointer passed to callback */
+    uint32_t size; /* sizeof(VivaAnimateArgs); caller sets sizeof(VivaAnimateArgs) */
+    uint32_t key; /* animation slot key; the same key resumes one animation; value; animation slot key within the slot */
+    uint32_t mode; /* VIVA_ANIMATE_NEXT_FRAME fires once on the next painted frame; VIVA_ANIMATE_DURATION fires on each painted frame until duration_ns; value; VIVA_ANIMATE_NEXT_FRAME or VIVA_ANIMATE_DURATION */
+    uint32_t reserved; /* reserved; must be zero; must be zero; non-zero is rejected */
+    uint64_t version; /* animation version; the same version keeps its progress, a different version restarts it; value; changing it starts a fresh animation for this key */
+    uint64_t duration_ns; /* duration in nanoseconds for VIVA_ANIMATE_DURATION; value; required in 1..INT64_MAX for VIVA_ANIMATE_DURATION, ignored for VIVA_ANIMATE_NEXT_FRAME */
+    VivaAnimateCallback callback; /* frame/animation callback; NULL is rejected; borrowed; must remain mapped until the animation finishes, its version changes, the slot stops declaring it, or the slot is disabled; the host never calls it after that */
+    void *user; /* opaque pointer passed to callback; borrowed; passed to callback; must stay valid for the animation's lifetime and is never freed by the host */
 } VivaAnimateArgs;
 
 /* Arguments of VIVA_OP_CUSTOM_LAYOUT.
    The layout callback receives a borrowed layout context and is invoked on the UI thread
-   in the four layout phases. It is dropped when the slot is disabled or the generation moves. */
+   in the four layout phases. It is dropped when the slot is disabled or the generation moves.
+ * Ownership: args, callbacks and user pointers are copied into the element declaration; the callbacks are retained only for that element's lifetime and user pointers must remain valid until then or until the slot is disabled */
 typedef struct VivaCustomLayoutArgs {
-    uint32_t size; /* sizeof(VivaCustomLayoutArgs) */
-    uint32_t key; /* numeric sibling key */
-    VivaChildren children; /* children callback declaring the in-flow children */
-    void *children_user; /* opaque pointer passed to the children callback */
-    VivaLayoutCallback on_layout; /* layout callback called in each layout phase */
-    void *layout_user; /* opaque pointer passed to the layout callback */
-    uint64_t owner; /* owner token the callback was registered with */
-    uint64_t generation; /* lifecycle generation the callback was registered with */
+    uint32_t size; /* sizeof(VivaCustomLayoutArgs); caller sets sizeof(VivaCustomLayoutArgs) */
+    uint32_t key; /* numeric sibling key; value; numeric identity among siblings */
+    VivaChildren children; /* children callback declaring the in-flow children; optional callback; borrowed for the element's lifetime */
+    void *children_user; /* opaque pointer passed to the children callback; borrowed for the element's lifetime; passed back to children */
+    VivaLayoutCallback on_layout; /* layout callback called in each layout phase; required callback; borrowed for the element's lifetime */
+    void *layout_user; /* opaque pointer passed to the layout callback; borrowed for the element's lifetime; passed back to on_layout */
+    uint64_t owner; /* owner token the callback was registered with; value; must match the slot's owner */
+    uint64_t generation; /* lifecycle generation the callback was registered with; value; must match the slot's lifecycle generation */
 } VivaCustomLayoutArgs;
 
 /* Information about one layout phase, passed to a VivaLayoutCallback.
    Bounds are the parent-space rectangle for PlaceWidth and PlaceHeight and zero for
-   the measure phases. Write result in a measure phase to return the measured size. */
-typedef struct VivaLayoutInfo {
-    uint32_t size; /* sizeof(VivaLayoutInfo) */
-    uint32_t phase; /* layout phase of this call */
-    uint32_t child_count; /* number of in-flow children */
-    uint32_t reserved; /* reserved */
-    float x; /* bounds left edge */
-    float y; /* bounds top edge */
-    float width; /* bounds width */
-    float height; /* bounds height */
-    float content_width; /* container content width */
-    float result; /* measured width or height returned in a measure phase */
-} VivaLayoutInfo;
+   the measure phases. Write result in a measure phase to return the measured size.
+ * Ownership: borrowed for the layout callback only; the host fills it before each call and reads result after a measure phase */
+struct VivaLayoutInfo {
+    uint32_t size; /* sizeof(VivaLayoutInfo); host sets sizeof(VivaLayoutInfo) */
+    uint32_t phase; /* layout phase of this call; value; one of VIVA_LAYOUT_PHASE_* */
+    uint32_t child_count; /* number of in-flow children; value; in-flow children count */
+    uint32_t reserved; /* reserved; host sets zero */
+    float x; /* bounds left edge; value; parent-space coordinate or zero */
+    float y; /* bounds top edge; value; parent-space coordinate or zero */
+    float width; /* bounds width; value; bounds width or zero */
+    float height; /* bounds height; value; bounds height or zero */
+    float content_width; /* container content width; value; content width known from PlaceWidth on */
+    float result; /* measured width or height returned in a measure phase; out; callback writes the measured size in measure phases; ignored otherwise */
+};
 
-/* Arguments of VIVA_OP_LAYOUT_COUNT and VIVA_OP_LAYOUT_CONTENT_WIDTH. */
+/* Arguments of VIVA_OP_LAYOUT_COUNT and VIVA_OP_LAYOUT_CONTENT_WIDTH.
+ * Ownership: args are borrowed for the call only */
 typedef struct VivaLayoutQueryArgs {
-    uint32_t size; /* sizeof(VivaLayoutQueryArgs) */
-    uint32_t reserved; /* reserved */
+    uint32_t size; /* sizeof(VivaLayoutQueryArgs); caller sets sizeof(VivaLayoutQueryArgs) */
+    uint32_t reserved; /* reserved; must be zero */
 } VivaLayoutQueryArgs;
 
-/* Arguments of VIVA_OP_TABLE_BEGIN. */
+/* Arguments of VIVA_OP_TABLE_BEGIN.
+ * Ownership: args is borrowed for the call only; every field is copied into the host's pending table */
 typedef struct VivaTableArgs {
-    uint32_t size; /* sizeof(VivaTableArgs) */
-    uint32_t key; /* stable table state key */
-    uint32_t flags; /* table flags */
-    uint32_t row_count; /* exact number of rows to add */
-    uint32_t column_count; /* exact number of columns to add */
-    uint32_t frozen_columns; /* leading columns kept fixed during horizontal scroll */
-    float row_height; /* row height in logical pixels */
-    float font_size; /* cell font size in logical pixels */
-    float cell_padding; /* cell padding in logical pixels */
-    uint32_t reserved; /* reserved */
+    uint32_t size; /* sizeof(VivaTableArgs); caller sets sizeof(VivaTableArgs) */
+    uint32_t key; /* stable table state key; value; unique among the tables declared in one plugin draw */
+    uint32_t flags; /* table flags; value; bits from VIVA_TABLE_STRIPED..VIVA_TABLE_CHECKBOXES */
+    uint32_t row_count; /* exact number of rows to add; value; 0..VIVA_TABLE_MAX_ROWS; must match the rows added before END */
+    uint32_t column_count; /* exact number of columns to add; value; 1..VIVA_TABLE_MAX_COLUMNS; must match the columns added before END */
+    uint32_t frozen_columns; /* leading columns kept fixed during horizontal scroll; value; at most column_count */
+    float row_height; /* row height in logical pixels; value; finite and 0..10000, zero takes the theme default */
+    float font_size; /* cell font size in logical pixels; value; finite and 0..512, zero takes the theme default */
+    float cell_padding; /* cell padding in logical pixels; value; finite and 0..10000, zero takes the theme default */
+    uint32_t reserved; /* reserved; must be zero */
 } VivaTableArgs;
 
-/* Arguments of VIVA_OP_LAYOUT_WIDTH and VIVA_OP_LAYOUT_HEIGHT. */
+/* Arguments of VIVA_OP_LAYOUT_WIDTH and VIVA_OP_LAYOUT_HEIGHT.
+ * Ownership: args are borrowed for the call only */
 typedef struct VivaLayoutChildArgs {
-    uint32_t size; /* sizeof(VivaLayoutChildArgs) */
-    uint32_t index; /* child index */
+    uint32_t size; /* sizeof(VivaLayoutChildArgs); caller sets sizeof(VivaLayoutChildArgs) */
+    uint32_t index; /* child index; value; in-flow child index */
 } VivaLayoutChildArgs;
 
-/* Arguments of VIVA_OP_LAYOUT_SET_WIDTH, SET_X, SET_HEIGHT and SET_Y. */
+/* Arguments of VIVA_OP_LAYOUT_SET_WIDTH, SET_X, SET_HEIGHT and SET_Y.
+ * Ownership: args are borrowed for the call only */
 typedef struct VivaLayoutSetArgs {
-    uint32_t size; /* sizeof(VivaLayoutSetArgs) */
-    uint32_t index; /* child index */
-    float value; /* new width, height, x or y */
+    uint32_t size; /* sizeof(VivaLayoutSetArgs); caller sets sizeof(VivaLayoutSetArgs) */
+    uint32_t index; /* child index; value; in-flow child index */
+    float value; /* new width, height, x or y; value; finite logical coordinate or size */
 } VivaLayoutSetArgs;
 
-/* Arguments of VIVA_OP_TABLE_COLUMN. */
+/* Arguments of VIVA_OP_TABLE_COLUMN.
+ * Ownership: args and title bytes are borrowed for the call only; title and every column field are copied into the pending table */
 typedef struct VivaTableColumnArgs {
-    uint32_t size; /* sizeof(VivaTableColumnArgs) */
-    uint32_t alignment; /* cell alignment */
-    uint32_t flags; /* column flags */
-    uint32_t reserved; /* reserved */
-    uint64_t key; /* stable column key */
-    float width; /* column width in logical pixels */
-    float inset; /* leading cell inset in logical pixels */
-    float end_inset; /* trailing cell inset in logical pixels */
-    uint32_t reserved2; /* reserved */
-    const VivaStr *title; /* optional header title */
+    uint32_t size; /* sizeof(VivaTableColumnArgs); caller sets sizeof(VivaTableColumnArgs) */
+    uint32_t alignment; /* cell alignment; value; VIVA_TABLE_ALIGN_LEFT..VIVA_TABLE_ALIGN_RIGHT */
+    uint32_t flags; /* column flags; value; bits from VIVA_TABLE_COLUMN_SORTABLE..VIVA_TABLE_COLUMN_FILTERED */
+    uint32_t reserved; /* reserved; must be zero */
+    uint64_t key; /* stable column key; value; nonzero and unique among the table's columns; stable across reorders */
+    float width; /* column width in logical pixels; value; finite and 0..100000, zero lets the native table size the column */
+    float inset; /* leading cell inset in logical pixels; value; finite and 0..10000 */
+    float end_inset; /* trailing cell inset in logical pixels; value; finite and 0..10000 */
+    uint32_t reserved2; /* reserved; must be zero */
+    const VivaStr *title; /* optional header title; borrowed for the call only; NULL or a span whose bytes are copied into the pending table */
 } VivaTableColumnArgs;
 
-/* Arguments of VIVA_OP_TABLE_ROW. */
+/* Arguments of VIVA_OP_TABLE_ROW.
+ * Ownership: args, the cells array and every cell string are borrowed for the call only; the row key and every cell string are copied during the call */
 typedef struct VivaTableRowArgs {
-    uint32_t size; /* sizeof(VivaTableRowArgs) */
-    uint32_t cell_count; /* number of cells in cells */
-    uint32_t reserved; /* reserved */
-    uint32_t reserved2; /* reserved */
-    uint64_t key; /* stable row key */
-    const VivaStr *cells; /* array of cell_count borrowed spans */
+    uint32_t size; /* sizeof(VivaTableRowArgs); caller sets sizeof(VivaTableRowArgs) */
+    uint32_t cell_count; /* number of cells in cells; value; must equal the table's column_count; cells must not be NULL */
+    uint32_t reserved; /* reserved; must be zero */
+    uint32_t reserved2; /* reserved; must be zero */
+    uint64_t key; /* stable row key; value; nonzero and unique among the table's rows; stable across reorders */
+    const VivaStr *cells; /* array of cell_count borrowed spans; borrowed for the call only; each cell's bytes are copied during the call */
 } VivaTableRowArgs;
 
-/* Arguments of VIVA_OP_TABLE_END. */
+/* Arguments of VIVA_OP_TABLE_END.
+ * Ownership: args is borrowed for the call only; all fields are reserved values */
 typedef struct VivaTableEndArgs {
-    uint32_t size; /* sizeof(VivaTableEndArgs) */
-    uint32_t reserved; /* reserved */
+    uint32_t size; /* sizeof(VivaTableEndArgs); caller sets sizeof(VivaTableEndArgs) */
+    uint32_t reserved; /* reserved; must be zero */
 } VivaTableEndArgs;
 
-/* Table state and events reported by VIVA_OP_TABLE_END. */
+/* Table state and events reported by VIVA_OP_TABLE_END.
+ * Ownership: out is written only on success; all fields are host-owned values copied into the caller's struct */
 typedef struct VivaTableOut {
-    uint32_t size; /* sizeof(VivaTableOut) */
-    uint32_t flags; /* event flags of this paint */
-    uint32_t row_count; /* rows declared */
-    uint32_t column_count; /* columns declared */
-    uint32_t selected_count; /* number of chosen rows (1 for single selection) */
-    uint32_t sort_direction; /* current sort direction */
-    int32_t selected_row; /* selected or anchor row index in this declaration */
-    int32_t focused_row; /* row index with keyboard focus */
-    int32_t sort_column; /* sorted column index in this declaration */
-    int32_t clicked_row; /* row clicked in this paint */
-    int32_t clicked_column; /* sortable header clicked in this paint */
-    int32_t clicked_filter; /* filter button clicked in this paint */
-    uint32_t reserved; /* reserved */
-    uint64_t selected_key; /* stable key of the selected or anchor row */
-    uint64_t focused_key; /* stable key of the focused row */
-    uint64_t sort_column_key; /* stable key of the sorted column */
-    uint64_t clicked_row_key; /* stable key of the clicked row */
-    uint64_t clicked_column_key; /* stable key of the clicked header column */
-    uint64_t clicked_filter_key; /* stable key of the clicked filter column */
+    uint32_t size; /* sizeof(VivaTableOut); host writes sizeof(VivaTableOut) */
+    uint32_t flags; /* event flags of this paint; value; bits from VIVA_TABLE_OUT_CHANGED..VIVA_TABLE_OUT_SORT_CHANGED */
+    uint32_t row_count; /* rows declared; value */
+    uint32_t column_count; /* columns declared; value */
+    uint32_t selected_count; /* number of chosen rows (1 for single selection); value */
+    uint32_t sort_direction; /* current sort direction; value; VIVA_TABLE_SORT_NONE..VIVA_TABLE_SORT_DESCENDING */
+    int32_t selected_row; /* selected or anchor row index in this declaration; value; -1 when none */
+    int32_t focused_row; /* row index with keyboard focus; value; -1 when no row has keyboard focus */
+    int32_t sort_column; /* sorted column index in this declaration; value; -1 when not sorted */
+    int32_t clicked_row; /* row clicked in this paint; value; -1 when none */
+    int32_t clicked_column; /* sortable header clicked in this paint; value; -1 when none */
+    int32_t clicked_filter; /* filter button clicked in this paint; value; -1 when none */
+    uint32_t reserved; /* reserved; must be zero */
+    uint64_t selected_key; /* stable key of the selected or anchor row; value; stable row key or 0 */
+    uint64_t focused_key; /* stable key of the focused row; value; stable row key or 0 */
+    uint64_t sort_column_key; /* stable key of the sorted column; value; stable column key or 0 */
+    uint64_t clicked_row_key; /* stable key of the clicked row; value; stable row key or 0 */
+    uint64_t clicked_column_key; /* stable key of the clicked header column; value; stable column key or 0 */
+    uint64_t clicked_filter_key; /* stable key of the clicked filter column; value; stable column key or 0 */
 } VivaTableOut;
 
-/* Arguments of VIVA_OP_TABLE_SELECT. */
+/* Arguments of VIVA_OP_TABLE_SELECT.
+ * Ownership: args is borrowed for the call only; all fields are values copied into the host-owned table state */
 typedef struct VivaTableSelectArgs {
-    uint32_t size; /* sizeof(VivaTableSelectArgs) */
-    uint32_t key; /* table state key */
-    uint32_t mode; /* selection change mode */
-    uint32_t reserved; /* reserved */
-    uint64_t row_key; /* stable row key */
-    int32_t row_index; /* row index in the current declaration */
-    uint32_t reserved2; /* reserved */
+    uint32_t size; /* sizeof(VivaTableSelectArgs); caller sets sizeof(VivaTableSelectArgs) */
+    uint32_t key; /* table state key; value; the table's key from VIVA_OP_TABLE_BEGIN */
+    uint32_t mode; /* selection change mode; value; VIVA_TABLE_SELECT_REPLACE..VIVA_TABLE_SELECT_CLEAR */
+    uint32_t reserved; /* reserved; must be zero */
+    uint64_t row_key; /* stable row key; value; nonzero stable row key, or zero to use row_index */
+    int32_t row_index; /* row index in the current declaration; value; used when row_key is zero */
+    uint32_t reserved2; /* reserved; must be zero */
 } VivaTableSelectArgs;
 
-/* Arguments of VIVA_OP_TABLE_SORT. */
+/* Arguments of VIVA_OP_TABLE_SORT.
+ * Ownership: args is borrowed for the call only; all fields are values copied into the host-owned table state */
 typedef struct VivaTableSortArgs {
-    uint32_t size; /* sizeof(VivaTableSortArgs) */
-    uint32_t key; /* table state key */
-    uint32_t direction; /* sort direction, NONE clears the sort */
-    uint32_t reserved; /* reserved */
-    uint64_t column_key; /* stable column key */
-    int32_t column_index; /* column index in the current declaration */
-    uint32_t reserved2; /* reserved */
+    uint32_t size; /* sizeof(VivaTableSortArgs); caller sets sizeof(VivaTableSortArgs) */
+    uint32_t key; /* table state key; value; the table's key from VIVA_OP_TABLE_BEGIN */
+    uint32_t direction; /* sort direction, NONE clears the sort; value; VIVA_TABLE_SORT_NONE..VIVA_TABLE_SORT_DESCENDING */
+    uint32_t reserved; /* reserved; must be zero */
+    uint64_t column_key; /* stable column key; value; nonzero stable column key, or zero to use column_index */
+    int32_t column_index; /* column index in the current declaration; value; used when column_key is zero */
+    uint32_t reserved2; /* reserved; must be zero */
 } VivaTableSortArgs;
 
-/* Arguments of VIVA_OP_TABLE_FOCUS. */
+/* Arguments of VIVA_OP_TABLE_FOCUS.
+ * Ownership: args is borrowed for the call only; all fields are values used for one host-owned focus request */
 typedef struct VivaTableFocusArgs {
-    uint32_t size; /* sizeof(VivaTableFocusArgs) */
-    uint32_t key; /* table state key */
-    uint32_t mode; /* focus action */
-    uint32_t reserved; /* reserved */
-    uint64_t row_key; /* stable row key */
-    int32_t row_index; /* row index in the current declaration */
-    uint32_t reserved2; /* reserved */
+    uint32_t size; /* sizeof(VivaTableFocusArgs); caller sets sizeof(VivaTableFocusArgs) */
+    uint32_t key; /* table state key; value; the table's key from VIVA_OP_TABLE_BEGIN */
+    uint32_t mode; /* focus action; value; VIVA_TABLE_FOCUS_ROW or VIVA_TABLE_FOCUS_CLEAR */
+    uint32_t reserved; /* reserved; must be zero */
+    uint64_t row_key; /* stable row key; value; nonzero stable row key, or zero to use row_index */
+    int32_t row_index; /* row index in the current declaration; value; used when row_key is zero */
+    uint32_t reserved2; /* reserved; must be zero */
 } VivaTableFocusArgs;
 
-/* Arguments of VIVA_OP_TABLE_CHOSEN. */
+/* Arguments of VIVA_OP_TABLE_CHOSEN.
+ * Ownership: args is borrowed for the call only; all fields are values used to query host-owned table state */
 typedef struct VivaTableChosenArgs {
-    uint32_t size; /* sizeof(VivaTableChosenArgs) */
-    uint32_t key; /* table state key */
-    uint32_t reserved; /* reserved */
-    uint32_t reserved2; /* reserved */
-    uint64_t row_key; /* stable row key */
-    int32_t row_index; /* row index in the current declaration */
-    uint32_t reserved3; /* reserved */
+    uint32_t size; /* sizeof(VivaTableChosenArgs); caller sets sizeof(VivaTableChosenArgs) */
+    uint32_t key; /* table state key; value; the table's key from VIVA_OP_TABLE_BEGIN */
+    uint32_t reserved; /* reserved; must be zero */
+    uint32_t reserved2; /* reserved; must be zero */
+    uint64_t row_key; /* stable row key; value; nonzero stable row key, or zero to use row_index */
+    int32_t row_index; /* row index in the current declaration; value; used when row_key is zero */
+    uint32_t reserved3; /* reserved; must be zero */
 } VivaTableChosenArgs;
 
 /* The plugin's single entry point. */
@@ -2157,14 +2398,21 @@ static inline VivaStatus viva_table_chosen(VivaCall call, VivaCtx ctx, const Viv
 }
 
 /* The ABI is checked at compile time: a plugin built against a different
-   layout of these structs does not compile. */
-#if defined(__cplusplus)
+   layout of these structs or a non-64-bit target does not compile. */
+#if defined(__cplusplus) && (__cplusplus >= 201103L || (defined(_MSC_VER) && _MSC_VER >= 1600))
 #  define VIVA_STATIC_ASSERT(condition, message) static_assert(condition, message)
 #elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 #  define VIVA_STATIC_ASSERT(condition, message) _Static_assert(condition, message)
 #else
-#  define VIVA_STATIC_ASSERT(condition, message)
+#  define VIVA_STATIC_ASSERT_JOIN_(a, b) a##b
+#  define VIVA_STATIC_ASSERT_JOIN(a, b) VIVA_STATIC_ASSERT_JOIN_(a, b)
+#  define VIVA_STATIC_ASSERT(condition, message) \
+       typedef char VIVA_STATIC_ASSERT_JOIN(viva_static_assert_line_, __LINE__)[(condition) ? 1 : -1]
 #endif
+
+VIVA_STATIC_ASSERT(sizeof(void *) == 8, "Viva experimental C ABI requires 64-bit pointers");
+VIVA_STATIC_ASSERT(sizeof(uintptr_t) == 8, "Viva experimental C ABI requires 64-bit uintptr_t");
+VIVA_STATIC_ASSERT(sizeof(size_t) == 8, "Viva experimental C ABI requires 64-bit size_t");
 
 VIVA_STATIC_ASSERT(sizeof(VivaStr) == 16, "VivaStr size");
 VIVA_STATIC_ASSERT(offsetof(VivaStr, data) == 0, "VivaStr.data");
@@ -2402,7 +2650,7 @@ VIVA_STATIC_ASSERT(sizeof(VivaPlugin) == 48, "VivaPlugin size");
 VIVA_STATIC_ASSERT(offsetof(VivaPlugin, major) == 0, "VivaPlugin.major");
 VIVA_STATIC_ASSERT(offsetof(VivaPlugin, minor) == 4, "VivaPlugin.minor");
 VIVA_STATIC_ASSERT(offsetof(VivaPlugin, size) == 8, "VivaPlugin.size");
-VIVA_STATIC_ASSERT(offsetof(VivaPlugin, reserved) == 12, "VivaPlugin.reserved");
+VIVA_STATIC_ASSERT(offsetof(VivaPlugin, build_id) == 12, "VivaPlugin.build_id");
 VIVA_STATIC_ASSERT(offsetof(VivaPlugin, features) == 16, "VivaPlugin.features");
 VIVA_STATIC_ASSERT(offsetof(VivaPlugin, draw) == 24, "VivaPlugin.draw");
 VIVA_STATIC_ASSERT(offsetof(VivaPlugin, stop) == 32, "VivaPlugin.stop");

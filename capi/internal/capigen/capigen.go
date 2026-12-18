@@ -60,6 +60,9 @@ func layout(spec abi.Spec) ([]layoutStruct, error) {
 		if s.Ownership == "" {
 			return nil, fmt.Errorf("struct %s has no ownership rule", s.Name)
 		}
+		if err := checkCommentText("struct "+s.Name, s.Doc, s.Ownership); err != nil {
+			return nil, err
+		}
 		fieldNames := map[string]bool{}
 		goNames := map[string]bool{}
 		var offset, maxAlign uint32
@@ -77,6 +80,9 @@ func layout(spec abi.Spec) ([]layoutStruct, error) {
 			}
 			if f.Ownership == "" {
 				return nil, fmt.Errorf("struct %s field %s has no ownership rule", s.Name, f.Name)
+			}
+			if err := checkCommentText("struct "+s.Name+"."+f.Name, f.Doc, f.Ownership); err != nil {
+				return nil, err
 			}
 			offset = alignUp(offset, f.Align)
 			ls.Fields = append(ls.Fields, layoutField{Field: f, Offset: offset})
@@ -134,6 +140,9 @@ func Validate(spec abi.Spec) error {
 		if op.Ownership == "" || op.Callback == "" || op.Dispatch == "" {
 			return fmt.Errorf("operation %s has an incomplete ownership/callback/dispatch rule", op.Name)
 		}
+		if err := checkCommentText("operation "+op.Name, op.Doc, op.Ownership, op.Callback); err != nil {
+			return err
+		}
 		targets := op.Targets
 		if len(targets) == 0 {
 			targets = []abi.Target{op.Target}
@@ -158,6 +167,21 @@ func Validate(spec abi.Spec) error {
 		constNames[c.Name] = true
 		if c.GoName != "" {
 			goConstNames[c.GoName] = true
+		}
+		if err := checkCommentText("constant "+c.Name, c.Doc); err != nil {
+			return err
+		}
+	}
+	if _, err := renderDeclarationHelpers(structs); err != nil {
+		return err
+	}
+	return nil
+}
+
+func checkCommentText(where string, texts ...string) error {
+	for _, t := range texts {
+		if strings.Contains(t, "*/") {
+			return fmt.Errorf("%s contains C comment terminator */", where)
 		}
 	}
 	return nil
@@ -191,6 +215,45 @@ func CheckTargets(spec abi.Spec) error {
 				return err
 			}
 		}
+		if err := checkDispatch(importPkg, op); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkDispatch(importPkg func(string) (*types.Package, error), op abi.Op) error {
+	fnName, argList, ok := strings.Cut(op.Dispatch, "(")
+	fnName = strings.TrimSpace(fnName)
+	if !ok || fnName == "" || !strings.HasSuffix(argList, ")") {
+		return fmt.Errorf("operation %s: dispatch %q is not a function call", op.Name, op.Dispatch)
+	}
+	argsBody := strings.TrimSpace(strings.TrimSuffix(argList, ")"))
+	wantArgs := 0
+	if argsBody != "" {
+		wantArgs = strings.Count(argsBody, ",") + 1
+	}
+	pkg, err := importPkg("github.com/vivaui/viva/capi")
+	if err != nil {
+		return fmt.Errorf("operation %s dispatch: %w", op.Name, err)
+	}
+	obj := pkg.Scope().Lookup(fnName)
+	if obj == nil {
+		return fmt.Errorf("operation %s: dispatch handler capi.%s not found", op.Name, fnName)
+	}
+	fn, ok := obj.(*types.Func)
+	if !ok {
+		return fmt.Errorf("operation %s: dispatch handler capi.%s is %s, not a function", op.Name, fnName, obj.Type())
+	}
+	sig, ok := fn.Type().(*types.Signature)
+	if !ok {
+		return fmt.Errorf("operation %s: dispatch handler capi.%s is not callable", op.Name, fnName)
+	}
+	if sig.Params().Len() != wantArgs {
+		return fmt.Errorf("operation %s: dispatch handler capi.%s takes %d args, dispatch passes %d", op.Name, fnName, sig.Params().Len(), wantArgs)
+	}
+	if sig.Results().Len() != 1 || types.TypeString(sig.Results().At(0).Type(), nil) != "int32" {
+		return fmt.Errorf("operation %s: dispatch handler capi.%s must return int32", op.Name, fnName)
 	}
 	return nil
 }
@@ -295,7 +358,11 @@ func Render(spec abi.Spec) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	header := renderHeader(spec, structs)
+	helpers, err := renderDeclarationHelpers(structs)
+	if err != nil {
+		return nil, err
+	}
+	header := renderHeader(spec, structs, helpers)
 	dispatch, err := format.Source(renderDispatch(spec))
 	if err != nil {
 		return nil, fmt.Errorf("format dispatch: %w", err)
@@ -311,7 +378,7 @@ func Render(spec abi.Spec) (map[string][]byte, error) {
 	}, nil
 }
 
-func renderHeader(spec abi.Spec, structs []layoutStruct) []byte {
+func renderHeader(spec abi.Spec, structs []layoutStruct, helpers string) []byte {
 	var b strings.Builder
 	b.WriteString(`/*
  * Viva experimental C ABI.
@@ -432,7 +499,7 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
 	}
 	b.WriteString("\n/* Operations of the single host call entry. */\n")
 	for _, op := range spec.Ops {
-		fmt.Fprintf(&b, "/* %s */\n#define %s %du\n", op.Doc, op.Const, op.Code)
+		fmt.Fprintf(&b, "/* %s\n * Ownership: %s\n * Callback: %s */\n#define %s %du\n", op.Doc, op.Ownership, op.Callback, op.Const, op.Code)
 	}
 	b.WriteString(`
 /* The one host entry: every declaration goes through it.
@@ -491,13 +558,33 @@ typedef VivaStatus (VIVA_CALL *VivaLayoutCallback)(VivaCtx ctx, uint64_t owner, 
                                                     VivaLayoutInfo *info, void *user);
 
 `)
+	forwardDeclared := map[string]bool{
+		"VivaKeyEvent":   true,
+		"VivaFocusEvent": true,
+		"VivaEditEvent":  true,
+		"VivaDragEvent":  true,
+		"VivaPaintInfo":  true,
+		"VivaLayoutInfo": true,
+	}
 	for _, s := range structs {
-		fmt.Fprintf(&b, "/* %s */\n", s.Doc)
-		fmt.Fprintf(&b, "typedef struct %s {\n", s.Name)
-		for _, f := range s.Fields {
-			fmt.Fprintf(&b, "    %s; /* %s */\n", f.CDecl, f.Doc)
+		fmt.Fprintf(&b, "/* %s\n * Ownership: %s */\n", s.Doc, s.Ownership)
+		if forwardDeclared[s.Name] {
+			fmt.Fprintf(&b, "struct %s {\n", s.Name)
+		} else {
+			fmt.Fprintf(&b, "typedef struct %s {\n", s.Name)
 		}
-		fmt.Fprintf(&b, "} %s;\n\n", s.Name)
+		for _, f := range s.Fields {
+			comment := f.Doc
+			if !strings.EqualFold(strings.TrimSpace(f.Ownership), strings.TrimSpace(f.Doc)) {
+				comment = f.Doc + "; " + f.Ownership
+			}
+			fmt.Fprintf(&b, "    %s; /* %s */\n", f.CDecl, comment)
+		}
+		if forwardDeclared[s.Name] {
+			b.WriteString("};\n\n")
+		} else {
+			fmt.Fprintf(&b, "} %s;\n\n", s.Name)
+		}
 	}
 	b.WriteString(`/* The plugin's single entry point. */
 typedef VivaStatus (VIVA_CALL *VivaPluginOpen)(VivaCall call, uint64_t host_abi, uint64_t owner,
@@ -508,16 +595,23 @@ typedef VivaStatus (VIVA_CALL *VivaPluginOpen)(VivaCall call, uint64_t host_abi,
    entry, so a plugin never writes an opcode by hand. */
 
 `)
-	b.WriteString(declarationHelpers)
+	b.WriteString(helpers)
 	b.WriteString(`/* The ABI is checked at compile time: a plugin built against a different
-   layout of these structs does not compile. */
-#if defined(__cplusplus)
+   layout of these structs or a non-64-bit target does not compile. */
+#if defined(__cplusplus) && (__cplusplus >= 201103L || (defined(_MSC_VER) && _MSC_VER >= 1600))
 #  define VIVA_STATIC_ASSERT(condition, message) static_assert(condition, message)
 #elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 #  define VIVA_STATIC_ASSERT(condition, message) _Static_assert(condition, message)
 #else
-#  define VIVA_STATIC_ASSERT(condition, message)
+#  define VIVA_STATIC_ASSERT_JOIN_(a, b) a##b
+#  define VIVA_STATIC_ASSERT_JOIN(a, b) VIVA_STATIC_ASSERT_JOIN_(a, b)
+#  define VIVA_STATIC_ASSERT(condition, message) \
+       typedef char VIVA_STATIC_ASSERT_JOIN(viva_static_assert_line_, __LINE__)[(condition) ? 1 : -1]
 #endif
+
+VIVA_STATIC_ASSERT(sizeof(void *) == 8, "Viva experimental C ABI requires 64-bit pointers");
+VIVA_STATIC_ASSERT(sizeof(uintptr_t) == 8, "Viva experimental C ABI requires 64-bit uintptr_t");
+VIVA_STATIC_ASSERT(sizeof(size_t) == 8, "Viva experimental C ABI requires 64-bit size_t");
 
 `)
 	for _, s := range structs {
@@ -535,7 +629,7 @@ typedef VivaStatus (VIVA_CALL *VivaPluginOpen)(VivaCall call, uint64_t host_abi,
 func renderDispatch(spec abi.Spec) []byte {
 	var b strings.Builder
 	b.WriteString("// Code generated by capi/cmd/capigen; DO NOT EDIT.\n\n")
-	b.WriteString("//go:build darwin || linux || windows\n\n")
+	b.WriteString("//go:build (darwin || linux || windows) && (amd64 || arm64 || loong64)\n\n")
 	b.WriteString("package capi\n\n")
 	b.WriteString("import \"unsafe\"\n\n")
 	b.WriteString("// Operation numbers of the single host call entry.\nconst (\n")
@@ -561,7 +655,7 @@ func renderDispatch(spec abi.Spec) []byte {
 func renderABI(spec abi.Spec, structs []layoutStruct) []byte {
 	var b strings.Builder
 	b.WriteString("// Code generated by capi/cmd/capigen; DO NOT EDIT.\n\n")
-	b.WriteString("//go:build darwin || linux || windows\n\n")
+	b.WriteString("//go:build (darwin || linux || windows) && (amd64 || arm64 || loong64)\n\n")
 	b.WriteString("package capi\n\n")
 	b.WriteString("import \"unsafe\"\n\n")
 	b.WriteString("// Named constants from the whitelist.\nconst (\n")
@@ -591,6 +685,8 @@ func renderABI(spec abi.Spec, structs []layoutStruct) []byte {
 	b.WriteString("// Compile-time size and offset assertions. A negative array length fails to\n")
 	b.WriteString("// compile, so each pair holds only when the Go mirror matches the whitelist.\n")
 	b.WriteString("var (\n")
+	b.WriteString("\t_ [8 - int(unsafe.Sizeof(uintptr(0)))]struct{}\n")
+	b.WriteString("\t_ [int(unsafe.Sizeof(uintptr(0))) - 8]struct{}\n")
 	for _, s := range structs {
 		fmt.Fprintf(&b, "\t_ [abiSize%s - int(unsafe.Sizeof(%s{}))]struct{}\n", s.Name, s.GoName)
 		fmt.Fprintf(&b, "\t_ [int(unsafe.Sizeof(%s{})) - abiSize%s]struct{}\n", s.GoName, s.Name)

@@ -43,8 +43,24 @@ var scroll = Spec{
 			Dispatch:  "apiScrollToKey(ctx, args, out, callerThread)",
 			Doc:       "Asks the Scroll area with key in the current parent scope to reveal the element with the stable string key target_key; writes 1 when the request was accepted.",
 			Targets: []Target{
+				{
+					Package: "github.com/vivaui/viva/capi",
+					Symbol:  "Instance",
+					Method:  "finishScrollPaint",
+					Params: []string{
+						"*github.com/vivaui/viva/ui.DrawContext",
+						"*github.com/vivaui/viva/capi.scrollEntry",
+						"*github.com/vivaui/viva/ui.ScrollState",
+						"bool",
+						"*github.com/vivaui/viva/capi.scrollReveal",
+						"uint64",
+						"[]uint32",
+					},
+				},
+				{Package: "github.com/vivaui/viva/base", Symbol: "Box", Method: "Rect", Results: []string{"github.com/vivaui/viva/base.Rect"}},
 				{Package: "github.com/vivaui/viva/base", Symbol: "ScrollState", Method: "ScrollTo", Params: []string{"float32"}},
 				{Package: "github.com/vivaui/viva/base", Symbol: "ScrollState", Method: "ScrollToX", Params: []string{"float32"}},
+				{Package: "github.com/vivaui/viva/base", Symbol: "Frame", Method: "RequestRelayout"},
 			},
 		},
 		{

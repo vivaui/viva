@@ -13,7 +13,7 @@ static inline VivaStatus viva_table_row(VivaCall call, VivaCtx ctx, const VivaTa
 }
 
 static inline VivaStatus viva_table_end(VivaCall call, VivaCtx ctx, VivaTableOut *state) {
-    VivaTableEndArgs args = {(uint32_t)sizeof(VivaTableEndArgs), 0u};
+    VivaTableEndArgs args = {{init VivaTableEndArgs size=(uint32_t)sizeof(VivaTableEndArgs), reserved=0u}};
     return call(ctx, VIVA_OP_TABLE_END, &args, state);
 }
 

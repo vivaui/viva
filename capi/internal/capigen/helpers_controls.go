@@ -1,8 +1,8 @@
 package capigen
 
 const controlsHelpers = `static inline VivaStatus viva_key(VivaCall call, VivaCtx ctx, const char *key, uint32_t len) {
-    VivaStr str = {key, len, 0u};
-    VivaKeyArgs args = {(uint32_t)sizeof(VivaKeyArgs), 0u, &str};
+    VivaStr str = {{init VivaStr data=key, len=len, reserved=0u}};
+    VivaKeyArgs args = {{init VivaKeyArgs size=(uint32_t)sizeof(VivaKeyArgs), reserved=0u, key=&str}};
     return call(ctx, VIVA_OP_KEY, &args, NULL);
 }
 
