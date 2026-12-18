@@ -7,7 +7,7 @@ import (
 )
 
 var markdownComponent = Component{
-	ID: "markdown", Title: "Markdown", Category: "Display", Summary: "解析并排版聊天与说明文字中的 Markdown：标题、列表、引用、代码块、表格与链接。",
+	ID: "markdown", Title: "Markdown", Category: "Data Display", Summary: "解析并排版聊天与说明文字中的 Markdown：标题、列表、引用、代码块、表格与链接。",
 	paint: (*State).paintMarkdown, initialize: func(state *State) { state.markdown = &markdownScratch{} },
 	Examples: []Example{
 		{ID: "answer", Title: "助手回答", Description: "标题、段落内的粗体与行内代码、嵌套列表、引用与链接。", Snippet: `// doc and view are caller-owned and reused across paints.

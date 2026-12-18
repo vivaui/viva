@@ -6,7 +6,7 @@ import (
 )
 
 var toggleComponent = Component{
-	ID: "toggle", Title: "Toggle", Category: "Actions", Summary: "调用方保存激活状态的紧凑双态操作。",
+	ID: "toggle", Title: "Toggle", Category: "Basic", Summary: "调用方保存激活状态的紧凑双态操作。",
 	paint: (*State).paintToggle,
 	Examples: []Example{
 		{ID: "default", Title: "格式开关", Description: "点击切换粗体、斜体与下划线。", Snippet: `format := tree.Sub(page, tree.Name("format"))

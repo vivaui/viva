@@ -7,7 +7,7 @@ import (
 )
 
 var kbdComponent = Component{
-	ID: "kbd", Title: "Kbd", Category: "Display", Summary: "按内容测量的键帽与快捷键组合。",
+	ID: "kbd", Title: "Kbd", Category: "Basic", Summary: "按内容测量的键帽与快捷键组合。",
 	paint: (*State).paintKbd,
 	Examples: []Example{
 		{ID: "default", Title: "快捷键", Description: "使用生产 KbdGroup 组合平台快捷键。", Snippet: `group := components.BeginKbdGroup(canvas, theme, bounds)

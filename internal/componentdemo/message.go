@@ -7,7 +7,7 @@ import (
 )
 
 var messageComponent = Component{
-	ID: "message", Title: "Message", Category: "Communication", Summary: "带头像、元数据与可组合正文槽的消息行。",
+	ID: "message", Title: "Message", Category: "Data Display", Summary: "带头像、元数据与可组合正文槽的消息行。",
 	paint: (*State).paintMessage, initialize: (*State).initializeMessage,
 	Examples: []Example{
 		{ID: "default", Title: "收到的消息", Description: "页面视图组合头像、名称、时间、正文与操作，正文使用 ui.Bubble。", Snippet: `message.View("Ari", message.New().

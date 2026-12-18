@@ -6,7 +6,7 @@ import (
 )
 
 var popoverComponent = Component{
-	ID: "popover", Title: "Popover", Category: "Overlay", Summary: "锚定、可关闭且不启动后台工作的非模态浮层。",
+	ID: "popover", Title: "Popover", Category: "Overlays", Summary: "锚定、可关闭且不启动后台工作的非模态浮层。",
 	paint: (*State).paintPopover,
 	Examples: []Example{
 		{ID: "default", Title: "锚定浮层", Description: "点击触发器切换底部居中的生产 Popover。", Snippet: `trigger := ui.Button("Open details").Outline().Self(ui.Start).Hit(tree.ID(page, "trigger"), "Open details")

@@ -69,7 +69,7 @@ test('malformed and unknown messages have no effect', () => {
 
 test('navigation search matches name, ID and category without inventing links', () => {
   const items = [
-    { ID: 'button', Title: 'Button', Category: 'Actions' },
+    { ID: 'button', Title: 'Button', Category: 'Basic' },
     { ID: 'checkbox', Title: 'Checkbox', Category: 'Forms' },
     { ID: 'input', Title: 'Text input', Category: 'Forms' },
   ];

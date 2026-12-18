@@ -119,6 +119,30 @@ const structuredData = JSON.stringify({ '@context': 'https://schema.org', '@grap
         document.addEventListener('astro:after-swap', applyStoredTheme);
       })();
     </script>
+    <script is:inline>
+      // The page scrolls inside <body>, not the document, so the router's own
+      // window.scrollTo() calls cannot restore a position on history traversal.
+      // Remember each history entry's body scroll and put it back after a swap.
+      (() => {
+        if (window.__vivaBodyScroll) return;
+        window.__vivaBodyScroll = true;
+        const positions = new Map();
+        let restore = false;
+        const entry = () => `${location.pathname}${location.search}#${history.state?.index ?? 0}`;
+        const save = () => {
+          if (document.body) positions.set(entry(), document.body.scrollTop);
+        };
+        document.addEventListener('scroll', (event) => { if (event.target === document.body) save(); }, true);
+        window.addEventListener('popstate', () => { restore = true; });
+        document.addEventListener('astro:page-load', () => {
+          if (!restore) return;
+          restore = false;
+          if (location.hash) return;
+          const top = positions.get(entry()) ?? 0;
+          requestAnimationFrame(() => { document.body.scrollTop = top; });
+        });
+      })();
+    </script>
   </head>
   <body>
     <Fragment set:html="<!--email_off-->" />
