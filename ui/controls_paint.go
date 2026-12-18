@@ -162,6 +162,9 @@ func paintSwitch(f *Frame, v ControlView, n *Node) {
 	if v.Exact {
 		control = control.HitBounds(v.Rect)
 	}
+	if v.HasHit {
+		control = control.Cursor(v.Hit.Cursor)
+	}
 	if themed {
 		control = control.UnpaintedSurface().ThumbColor(f.GetSwitchLook().Thumb)
 	}

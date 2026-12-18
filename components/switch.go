@@ -48,6 +48,7 @@ type Switch struct {
 	bounds    gfx.Rect
 	label     string
 	hitBounds gfx.Rect
+	cursor    gfx.PointerCursor
 	// unpaintedSurface is set when the caller's engine paints the track's fill,
 	// border, shadow and ring; Paint then draws only the thumb and the hit.
 	unpaintedSurface bool
@@ -125,6 +126,12 @@ func (switchControl Switch) Loading() Switch {
 // Label sets the accessible name without painting text.
 func (switchControl Switch) Label(label string) Switch {
 	switchControl.label = label
+	return switchControl
+}
+
+// Cursor sets the pointer shape over the switch.
+func (switchControl Switch) Cursor(cursor gfx.PointerCursor) Switch {
+	switchControl.cursor = cursor
 	return switchControl
 }
 
@@ -348,7 +355,7 @@ func (switchControl Switch) Paint() SwitchResult {
 			hitBounds = switchControl.hitBounds
 		}
 		canvas.HitWithOptions(switchControl.id, hitBounds, switchControl.label, gfx.HitOptions{
-			Role: gfx.RoleSwitch, Disabled: switchControl.disabled, SkipTab: switchControl.loading,
+			Role: gfx.RoleSwitch, Cursor: switchControl.cursor, Disabled: switchControl.disabled, SkipTab: switchControl.loading,
 			Checked: switchControl.checked, Invalid: switchControl.invalid,
 		})
 	}

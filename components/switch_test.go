@@ -151,6 +151,14 @@ func TestSwitchHitBoundsReplacesTheTarget(t *testing.T) {
 	}
 }
 
+func TestSwitchCursorAppliesToItsHit(t *testing.T) {
+	var canvas gfx.Canvas
+	BeginSwitch(&canvas, gfx.LightTheme(), gfx.Item(1), gfx.Rect{}, false).Cursor(gfx.PointerCursorHand).Paint()
+	if got := canvas.Hits()[0].Cursor; got != gfx.PointerCursorHand {
+		t.Fatalf("switch cursor = %v, want the hand pointer", got)
+	}
+}
+
 // A round switch has the corners of a small control and a square thumb; a line switch is a thin
 // line with a thumb that stands out of it.
 func TestSwitchTypesChangeTheShape(t *testing.T) {
