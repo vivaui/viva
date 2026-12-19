@@ -449,6 +449,8 @@ jobs:
       # on Windows.
       - name: directory picker initial location
         run: go test ./internal/platform/windows ./app -run '^Test(FileDialogInitialDirectory|DriverInterceptsOpenDirectory)$' -count=1 -v
+      - name: URL scheme registry association
+        run: go test ./internal/platform/windows -run '^Test(SchemeManager|ReadWriteRawRegistry|SetStringIfAbsent)' -count=1 -v
       - name: Native directory watches
         run: go test ./internal/filewatch -count=1 -timeout=1m
       - name: WebView2 host messages

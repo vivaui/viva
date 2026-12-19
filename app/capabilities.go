@@ -93,6 +93,10 @@ const (
 	// draws none: Windows and Linux. macOS draws its own traffic lights, so
 	// WindowControlsStyle.Appearance has no effect there.
 	CapabilityWindowControls
+	// CapabilitySchemeSettings means OpenSchemeSettings can open the system's
+	// settings page for choosing a custom URL scheme's default application. Only
+	// Windows offers one.
+	CapabilitySchemeSettings
 )
 
 // Capabilities is a set of platform integrations.
