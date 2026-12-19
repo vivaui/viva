@@ -151,7 +151,11 @@ type PointerEvent struct {
 	Viewport         Size
 	Target           ID
 	Captured         bool
-	ClickCount       int
+	// OnSurface reports a BlockSurface under the pointer, such as the
+	// padding of a menu. A zero Target there is not empty window space.
+	// During capture Target still names the control that owns the press.
+	OnSurface  bool
+	ClickCount int
 	// Device is what the event comes from, and PointerID tells apart the
 	// fingers or pens touching at once; a mouse is pointer 0.
 	Device    PointerDevice

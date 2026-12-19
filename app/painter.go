@@ -463,19 +463,16 @@ func (painter *painter) pointerStep(event platform.PointerEvent) (result gfx.Eve
 	}
 
 	target, captured := painter.pointer.Delivery(gfx.PointerEventKind(event.Kind))
+	delivery := gfx.PointerEvent{
+		Kind: gfx.PointerEventKind(event.Kind), Button: event.Button, Modifiers: gfx.Modifiers(event.Modifiers),
+		X: event.X, Y: event.Y, ScreenX: event.ScreenX, ScreenY: event.ScreenY, Viewport: painter.size, Target: target, Captured: captured,
+		OnSurface: painter.onSurface, ClickCount: event.ClickCount, Device: event.Device, PointerID: event.PointerID,
+	}
 	if painter.onPointer != nil {
-		result = painter.onPointer(gfx.PointerEvent{
-			Kind: gfx.PointerEventKind(event.Kind), Button: event.Button, Modifiers: gfx.Modifiers(event.Modifiers),
-			X: event.X, Y: event.Y, ScreenX: event.ScreenX, ScreenY: event.ScreenY, Viewport: painter.size, Target: target, Captured: captured,
-			ClickCount: event.ClickCount, Device: event.Device, PointerID: event.PointerID,
-		})
+		result = painter.onPointer(delivery)
 	}
 	if !result.Handled && pointerIsDelivered(event.Kind, target, captured) {
-		if painter.deliverPointer(gfx.PointerEvent{
-			Kind: gfx.PointerEventKind(event.Kind), Button: event.Button, Modifiers: gfx.Modifiers(event.Modifiers),
-			X: event.X, Y: event.Y, ScreenX: event.ScreenX, ScreenY: event.ScreenY, Viewport: painter.size, Target: target, Captured: captured,
-			ClickCount: event.ClickCount, Device: event.Device, PointerID: event.PointerID,
-		}) {
+		if painter.deliverPointer(delivery) {
 			result.Handled, result.Repaint = true, true
 		}
 	}
