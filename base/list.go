@@ -180,9 +180,15 @@ func (s *ListState) Selected() int { return s.list.choice.Selected() }
 // starts; a negative row clears it. It leaves the Selection of a list that
 // chooses several to the application, selecting the row it is on already
 // changes nothing, it does not report Changed, and it scrolls nothing: see
-// ScrollIntoView.
+// ScrollIntoView. The next List declaration checks the row against its current
+// count, clearing it when it is out of bounds. This also allows selecting a row
+// before the first declaration or immediately after adding rows to the model.
 func (s *ListState) Select(row int) {
-	s.list.choice.set(min(max(row, -1), max(s.list.n-1, -1)))
+	// rowChoice stores one-based positions in int32, like the row identities.
+	if row >= math.MaxInt32 {
+		row = -1
+	}
+	s.list.choice.set(row)
 }
 
 // choiceRows is what the list's choice is made over.
