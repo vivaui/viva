@@ -87,7 +87,8 @@ type painter struct {
 	frame       *framebuild.Builder
 	// accessibility is the payload the platform last received: each sync
 	// rewrites only the entries that changed, and publishes it when one did.
-	accessibility []platform.AccessibilityNode
+	accessibility        []platform.AccessibilityNode
+	accessibilityVersion uint64
 	// tails are the lengths of the hit lists at the last trim; see ReleaseTail.
 	tails      struct{ publishedHits, accessibility int }
 	reusedHits int                   // publishes that kept the previous regions and semantics
@@ -160,10 +161,9 @@ type painter struct {
 	// noteFrameStart records that a frame is beginning, so the timer measures
 	// its interval from the start of the paint rather than from its end.
 	noteFrameStart func()
-	// coalesceInput asks the pointer and wheel paths to leave their repaint to
-	// the frame clock, so a burst of events becomes one frame. A window that
-	// presents immediately sets it; the headless driver does not.
-	coalesceInput    bool
+	// Native input joins the same paced wake as background work. A
+	// headless driver has no event loop and paints synchronously.
+	inputWaker       *platform.Waker
 	setClipboardText func(string)
 	// clipboardReader reads the system clipboard's text, for a menu's Paste.
 	clipboardReader func() (string, error)
@@ -1263,8 +1263,8 @@ func (painter *painter) traceFrame(frame platform.Frame, publish time.Duration) 
 // coalesces input asks its frame clock for the next frame instead, so a burst
 // of events costs one paint and lands on the display's own cadence.
 func (painter *painter) repaintAfterInput(reason frametrace.Reason) (platform.Frame, error) {
-	if painter.coalesceInput && painter.scheduleFrame != nil {
-		painter.scheduleFrame(0, reason)
+	if painter.inputWaker != nil {
+		painter.inputWaker.WakeFor(reason)
 		if reason == frametrace.Pointer {
 			// The hit is already resolved. Update the cursor before a fast
 			// pass over a narrow control can come and go between frames.
@@ -1459,7 +1459,7 @@ func (painter *painter) publish() (platform.Frame, error) {
 	structuresUnchanged := painter.structuresUnchanged()
 	accessibilityChanged := false
 	if !hitStructuresUnchanged || !structuresUnchanged {
-		accessibilityChanged = painter.syncSemantics(!hitStructuresUnchanged && structuresUnchanged)
+		accessibilityChanged = painter.syncSemantics(!hitStructuresUnchanged && structuresUnchanged, &frame.AccessibilityPatch)
 		painter.recordHitStructures()
 	}
 	// The frame is built; the platform will consume it before the next paint.
@@ -1749,13 +1749,14 @@ func (painter *painter) syncTextInput() platform.TextInputUpdate {
 		cellWidth, _ = painter.canvas.MonoCellSize(fontSize, input.MonoFace)
 		baseline = painter.canvas.MonoBaseline(fontSize, input.MonoFace, bounds.Height)
 	}
+	snapshot := platformTextState(input.State).WithEditorIndex(nextEditor).WithoutRedraw()
 	pointerPlacement := placement != nil || context.HideNativeOverlays && !context.Terminal && !context.TypeAhead
 	if context.Terminal || context.TypeAhead || placement != nil {
 		// Terminal and self-placed inputs keep the fixed origin they had before
 		// alignment existed.
 		alignment = gfx.AlignLeft
 	} else {
-		alignment = resolveTextInputAlignment(alignment, input.State.Value, input.State.Selection.End)
+		alignment = snapshot.ResolveAlignment(alignment, input.State.Selection.End)
 	}
 	native := platform.TextInput{
 		Target: context.ID,
@@ -1775,7 +1776,7 @@ func (painter *painter) syncTextInput() platform.TextInputUpdate {
 			Red: float64(tint.Red), Green: float64(tint.Green),
 			Blue: float64(tint.Blue), Alpha: float64(tint.Alpha),
 		},
-		State:   platformTextState(input.State).WithoutRedraw(),
+		State:   snapshot,
 		OnEvent: painter.onTextEvent,
 	}
 	if placement != nil {
@@ -1924,7 +1925,7 @@ func (painter *painter) applyTextEvent(event platform.TextEvent) (platform.TextS
 	}
 	painter.textEpoch++
 	painter.activeText.State = next
-	native := platformTextState(next)
+	native := platformTextState(next).WithEditorIndex(editor)
 	// What the platform mirrors back never carries the one-shot request.
 	painter.nativeText.State = native.WithoutRedraw()
 	painter.activeText.State.Redraw = false
@@ -2155,7 +2156,7 @@ type semanticSource struct {
 
 // syncSemantics reuses the projection while hit identities and membership
 // stay fixed. Focus, modal and text changes still refresh the full snapshot.
-func (painter *painter) syncSemantics(incremental bool) (changed bool) {
+func (painter *painter) syncSemantics(incremental bool, patch *platform.AccessibilityPatch) (changed bool) {
 	hits := painter.canvas.Hits()
 	first, end := 0, len(hits)
 	if incremental && painter.diffHits().patchable {
@@ -2166,6 +2167,10 @@ func (painter *painter) syncSemantics(incremental bool) (changed bool) {
 	previous := painter.accessibility
 	count := len(painter.sources)
 	changed = count != len(previous)
+	lo, hi := count, 0
+	if changed {
+		lo, hi = 0, count
+	}
 	if count < len(previous) {
 		clear(previous[count:])
 	}
@@ -2188,7 +2193,12 @@ func (painter *painter) syncSemantics(incremental bool) (changed bool) {
 			continue
 		}
 		painter.accessibility[i] = node
+		lo, hi = min(lo, i), max(hi, i+1)
 		changed = true
+	}
+	if changed {
+		painter.accessibilityVersion++
+		*patch = platform.AccessibilityPatch{Version: painter.accessibilityVersion, First: lo, End: hi}
 	}
 	return changed
 }

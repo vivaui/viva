@@ -18,7 +18,6 @@ import (
 	"runtime/cgo"
 	"sync"
 	"sync/atomic"
-	"unicode/utf8"
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
@@ -1051,7 +1050,7 @@ func needsSceneShader(config Config) bool {
 }
 
 func validateTextState(state TextState) error {
-	runeCount := utf8.RuneCountInString(state.Value)
+	runeCount := state.RuneCount()
 	if !validTextRange(state.Selection, runeCount) {
 		return fmt.Errorf("darwin: invalid text selection %+v for %d runes", state.Selection, runeCount)
 	}
@@ -1067,7 +1066,7 @@ func validTextRange(value text.Range, length int) bool {
 
 func makeNativeTextInput(input TextInput, value unsafe.Pointer) C.viva_text_input_config {
 	syncMonoFamilies()
-	selectedStart, selectedEnd, markedStart, markedEnd := nativeOffsets(input.State.Value, input.State.Selection, input.State.Composition)
+	selectedStart, selectedEnd, markedStart, markedEnd := inputOffsets(input.State)
 	return C.viva_text_input_config{
 		utf8:                  (*C.uchar)(value),
 		utf8_length:           C.size_t(len(input.State.Value)),

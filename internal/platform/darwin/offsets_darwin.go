@@ -45,3 +45,18 @@ func nativeOffsets(value string, selection, marked text.Range) (int, int, int, i
 	}
 	return points[0], points[1], points[2], points[3]
 }
+
+// Start at the editor checkpoint when all nonzero endpoints follow it.
+// An unmarked range stays at zero, regardless of the caret's position.
+func inputOffsets(s TextState) (int, int, int, int) {
+	at, offset, units := s.Position()
+	sel, marked := s.Selection, s.Composition
+	if at == 0 || sel.Start < at || sel.End < at || marked != (text.Range{}) && (marked.Start < at || marked.End < at) {
+		return nativeOffsets(s.Value, sel, marked)
+	}
+	a, b, c, d := nativeOffsets(s.Value[offset:], text.Range{Start: sel.Start - at, End: sel.End - at}, text.Range{Start: marked.Start - at, End: marked.End - at})
+	if marked == (text.Range{}) {
+		return a + units, b + units, 0, 0
+	}
+	return a + units, b + units, c + units, d + units
+}

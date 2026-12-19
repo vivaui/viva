@@ -185,6 +185,9 @@ type Window struct {
 	awaitPresent bool
 	waiting      bool
 	handed       time.Time
+	// Only nonempty frames contribute to input latency and frame intervals.
+	changed                       bool
+	waitingInput, previousPresent time.Time
 }
 
 // NewWindow starts the trace of a window, writing its lines to out.
@@ -349,6 +352,11 @@ func (window *Window) Frame(publish time.Duration, frame Frame) {
 	window.reasons, window.passes, window.paint, window.retries = 0, 0, 0, retried
 	if window.awaitPresent {
 		window.line, window.waiting, window.handed = line, true, time.Now()
+		window.changed = !frame.empty()
+		window.waitingInput = time.Time{}
+		if input && window.changed {
+			window.waitingInput = window.lastInput
+		}
 		return
 	}
 	window.write(line)
@@ -361,7 +369,18 @@ func (window *Window) Presented() {
 		return
 	}
 	window.waiting = false
-	window.write(appendMilliseconds(append(window.line, " present="...), time.Since(window.handed)))
+	now := time.Now()
+	line := appendMilliseconds(append(window.line, " present="...), now.Sub(window.handed))
+	if !window.waitingInput.IsZero() {
+		line = appendMilliseconds(append(line, " input-to-present="...), now.Sub(window.waitingInput))
+	}
+	if window.changed {
+		if !window.previousPresent.IsZero() {
+			line = appendMilliseconds(append(line, " present-interval="...), now.Sub(window.previousPresent))
+		}
+		window.previousPresent = now
+	}
+	window.write(line)
 }
 
 // flush writes a frame line still waiting for a presentation the platform did

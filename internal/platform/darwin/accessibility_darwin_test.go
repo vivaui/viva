@@ -51,7 +51,7 @@ func TestNativeAccessibilitySnapshot(t *testing.T) {
 
 func TestEmptyAccessibilityUpdateReachesView(t *testing.T) {
 	// The native function rejects a null view even for a zero-length update.
-	if presentAccessibility(nil, []AccessibilityNode{}) == nil {
+	if presentAccessibility(nil, []AccessibilityNode{}, platform.AccessibilityPatch{}) == nil {
 		t.Fatal("empty snapshot was silently dropped")
 	}
 }

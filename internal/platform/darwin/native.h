@@ -544,7 +544,7 @@ int viva_plan_label_reuse(
 int viva_view_update_accessibility(
     void *view,
     const viva_accessibility_node *nodes,
-    size_t count
+    size_t count, size_t first, size_t total, uint64_t version
 );
 void viva_view_render(void *view);
 void viva_view_render_sync(void *view);

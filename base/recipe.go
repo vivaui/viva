@@ -205,7 +205,13 @@ func (f *Frame) applyRecipes() {
 func (f *Frame) applyButtonRecipe(n *Node) {
 	theme := f.RecipeTheme(n, &f.scratch.theme)
 	if n.Flags&flagHasRadius == 0 {
-		n.Radius = f.buttonLook(n, theme, gfx.State{}).Radius
+		// Every built-in variant uses the same geometry. Only a recipe
+		// override needs to resolve a full look before the button is visible.
+		if f.Exts[n.Ext].buttonRecipe != nil || f.styles != nil && f.styles.Button != nil {
+			n.Radius = f.buttonLook(n, theme, gfx.State{}).Radius
+		} else if ButtonLookFn != nil {
+			n.Radius = theme.Metrics.RadiusControl
+		}
 	}
 	height, padding, fontSize, iconOnly := style.ButtonGeometry(theme.Metrics, n.ButtonSize)
 	if n.FontSize > 0 {

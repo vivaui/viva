@@ -253,3 +253,42 @@ func TestProjectionFollowsModalMembershipAtStableCount(t *testing.T) {
 		}
 	}
 }
+
+func TestAccessibilityPatchTracksPublishedChanges(t *testing.T) {
+	labels := []string{"one", "two", "three", "four"}
+	p := labelledPainter(t, func(c *gfx.Canvas) {
+		for i, s := range labels {
+			c.HitWithLabel(gfx.Item(i+1), gfx.Rect{Width: 10, Height: 10}, s)
+		}
+	})
+	var last uint64
+	check := func(first, end int) {
+		t.Helper()
+		frame, err := p.repaint(frametrace.Invalidate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		patch := frame.AccessibilityPatch
+		if first < 0 {
+			if frame.Accessibility != nil || patch.Version != 0 {
+				t.Fatal("published unchanged nodes")
+			}
+			return
+		}
+		if frame.Accessibility == nil || len(frame.Accessibility) != len(labels) || patch.First != first || patch.End != end || patch.Version == 0 || last != 0 && patch.Version != last+1 {
+			t.Fatalf("nodes %d patch %+v after %d", len(frame.Accessibility), patch, last)
+		}
+		last = patch.Version
+	}
+	labels[2] = "changed"
+	check(2, 3)
+	check(-1, -1)
+	labels[0], labels[2] = "first", "third"
+	check(0, 3)
+	labels = labels[:2]
+	check(0, 2)
+	labels = nil
+	check(0, 0)
+	labels = []string{"new"}
+	check(0, 1)
+}

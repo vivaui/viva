@@ -114,10 +114,8 @@ func TestFrameTraceCountsAReportedRetry(t *testing.T) {
 // it posts.
 func TestFrameTimerCarriesTheReasonsOfItsRequests(t *testing.T) {
 	woken := make(chan frametrace.Reason, 1)
-	var noted frametrace.Reason
-	frames := newFrameTimer(func() { woken <- noted })
+	frames := newFrameTimer(func(reason frametrace.Reason) { woken <- reason })
 	defer frames.stop()
-	frames.note = func(reason frametrace.Reason) { noted |= reason }
 	frames.request(0, frametrace.Animation)
 	frames.request(time.Second, frametrace.Timer)
 	select {

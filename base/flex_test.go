@@ -898,3 +898,19 @@ func TestFlowRedistributesAfterSuccessiveLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestJustifyCountsFrozenChildrenOnce(t *testing.T) {
+	var view View
+	var a, b, c Box
+	canvas := testCanvas()
+	f := view.Begin(canvas, gfx.LightTheme(), gfx.Rect{Width: 400, Height: 30})
+	f.Row().Fill().Gap(10).Justify(End).Children(func() {
+		a = f.Slot().Width(20).Grow(1).MaxWidth(40)
+		b = f.Slot().Width(20).Grow(1).MaxWidth(140)
+		c = f.Slot().Width(20).Grow(1).MaxWidth(150)
+	})
+	f.End()
+	if a.Rect().X != 50 || b.Rect().X != 100 || c.Rect().X != 250 {
+		t.Fatalf("wrong free space after successive limits: %v %v %v", a.Rect(), b.Rect(), c.Rect())
+	}
+}

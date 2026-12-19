@@ -69,3 +69,34 @@ func TestOverlayDrawsAfterItsLayerAndUnderHigherLayers(t *testing.T) {
 		t.Fatalf("pixel after the editor left = %v, want the page's blue", got)
 	}
 }
+
+func TestShrinkingSceneDropsRetiredPixels(t *testing.T) {
+	bitmap := []byte{0, 0, 255, 255}
+	label := platform.TextLabel{Width: 1, Height: 1, Bitmap: bitmap, BitmapWidth: 1, BitmapHeight: 1, BitmapStride: 4}
+	s, err := New(noText{}, 8, 8, 1, scene.Color{Alpha: 1}, nil, []platform.TextLabel{label, label})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.Paint()
+	if len(s.drawn) != 2 {
+		t.Fatal("fixture failed to draw")
+	}
+	if err := s.setLabels(nil); err != nil {
+		t.Fatal(err)
+	}
+	s.Paint()
+	for _, old := range s.labels[:cap(s.labels)] {
+		if old.label.Bitmap != nil || old.placed.Pix != nil || old.hasImage {
+			t.Fatal("retained an image after removing its slot")
+		}
+	}
+	for _, old := range s.drawn[:cap(s.drawn)] {
+		if old.Pix != nil {
+			t.Fatal("draw scratch kept retired pixels")
+		}
+	}
+	if overlayPixel(t, s, 0, 0)[2] != 0 {
+		t.Fatal("old image still visible")
+	}
+}

@@ -709,3 +709,26 @@ func BenchmarkInputOffsets(b *testing.B) {
 		})
 	}
 }
+
+func TestIndexedInputOffsetsMatchNativeScan(t *testing.T) {
+	e := text.NewEditor(strings.Repeat("中😀a\n", 5000))
+	check := func(s TextState) {
+		t.Helper()
+		a, b, c, d := inputOffsets(s)
+		w, x, y, z := nativeOffsets(s.Value, s.Selection, s.Composition)
+		if a != w || b != x || c != y || d != z {
+			t.Fatalf("got %d,%d,%d,%d want %d,%d,%d,%d", a, b, c, d, w, x, y, z)
+		}
+	}
+	for _, sel := range []text.Range{{Start: 13000, End: 13000}, {Start: 9880, End: 9770}, {Start: 0, End: 5}} {
+		e.SetSelection(sel)
+		saved := EditorState(e)
+		check(saved)
+		e.SetMarkedText("候选😀", text.Range{Start: 1, End: 2})
+		check(EditorState(e))
+		e.Unmark()
+		check(saved)
+		saved.Value = "new"
+		check(saved)
+	}
+}

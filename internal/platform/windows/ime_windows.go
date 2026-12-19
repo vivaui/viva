@@ -71,7 +71,7 @@ func validateTextInput(input *platform.TextInput) error {
 }
 
 func validateTextState(state platform.TextState) error {
-	runeCount := utf8.RuneCountInString(state.Value)
+	runeCount := state.RuneCount()
 	if !validTextRange(state.Selection, runeCount) {
 		return fmt.Errorf("windows: invalid text selection %+v for %d runes", state.Selection, runeCount)
 	}
@@ -263,7 +263,7 @@ type textLine struct {
 // layoutLine is the line of the display value that the caret is on.
 func (state *windowState) layoutLine() textLine {
 	value := state.textDisplayValue()
-	start, end, first := platform.TextLine(value, state.textCaretIndex())
+	start, end, first := state.textState.TextLine(value, state.textCaretIndex())
 	return textLine{value: value[start:end], first: first, runes: utf8.RuneCountInString(value[start:end])}
 }
 

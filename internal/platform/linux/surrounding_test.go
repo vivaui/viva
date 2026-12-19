@@ -1,9 +1,11 @@
 package linux
 
 import (
+	"math"
 	"strings"
 	"testing"
 
+	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/text"
 )
 
@@ -38,6 +40,44 @@ func BenchmarkSurroundingComposition(b *testing.B) {
 	for b.Loop() {
 		if window := surroundingOf(state); len(window.Text) != 2*surroundingLimit {
 			b.Fatal(len(window.Text))
+		}
+	}
+}
+
+func TestIndexedSurroundingMatchesScan(t *testing.T) {
+	e := text.NewEditor(strings.Repeat("中😀ab\n", 5000))
+	for _, at := range []int{0, 512, 13000, 24999} {
+		e.MoveTo(at, false)
+		e.SetMarkedText("输入😀", text.Range{Start: 1, End: 2})
+		indexed := platform.EditorState(e)
+		plain := surroundingState{Value: indexed.Value, Selection: indexed.Selection, Composition: indexed.Composition, Composing: indexed.Composing}
+		if surroundingOf(indexed) != surroundingOf(plain) {
+			t.Fatalf("different composition context at %d", at)
+		}
+		e.CancelComposition()
+	}
+}
+
+func TestSurroundingMalformedAndOversizedDeletion(t *testing.T) {
+	w := surroundingOf(surroundingState{Value: "a\xff\xffb", Selection: text.Range{Start: 3, End: 3}})
+	if w.Text != "a��b" || w.Cursor != 3 {
+		t.Fatal("malformed bytes shifted the caret", w)
+	}
+	if _, ok := w.fieldRange(0, math.MaxInt); ok {
+		t.Fatal("accepted overflowing deletion")
+	}
+}
+
+func BenchmarkIndexedSurrounding(b *testing.B) {
+	e := text.NewEditor(strings.Repeat("a", 1<<20))
+	e.MoveTo(1<<19, false)
+	e.SetMarkedText("拼音", text.Range{Start: 1, End: 1})
+	_ = e.String()
+	b.ReportAllocs()
+	for b.Loop() {
+		s := platform.EditorState(e)
+		if len(surroundingOf(s).Text) != 2*surroundingLimit {
+			b.Fatal("bad window")
 		}
 	}
 }

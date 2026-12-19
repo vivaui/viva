@@ -158,6 +158,36 @@ int main(void) {
             abort();
         }
         [orphan release];
+        // Exercise the real native replacement and notification paths. This
+        // view needs no renderer, and is never placed on screen.
+        VivaMetalView *tree = [[VivaMetalView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+        viva_accessibility_node nodes[3] = {config, config, config};
+        for (unsigned i = 0; i < 3; i++) nodes[i].id = i + 1;
+        assert(viva_view_update_accessibility(tree, nodes, 3, 0, 3, 1) == 0);
+        NSArray *original = [[tree accessibilityChildren] retain];
+        nodes[1].label = "Changed";
+        nodes[1].label_length = 7;
+        nodes[1].focused = 1;
+        assert(viva_view_update_accessibility(tree, nodes+1, 1, 1, 3, 2) == 0);
+        NSArray *updated = [[tree accessibilityChildren] retain];
+        assert(original[0] == updated[0] && original[2] == updated[2]);
+        assert(original[1] != updated[1] && [updated[1] nodeFocused]);
+        assert([[updated[1] accessibilityLabel] isEqualToString:@"Changed"]);
+        assert([[original[1] accessibilityLabel] isEqualToString:@"Settings"]);
+        assert(viva_view_update_accessibility(tree, nodes, 1, 0, 3, 4) == 3);
+        assert(viva_view_update_accessibility(tree, nodes, 1, 0, 2, 3) == 3);
+        assert(viva_view_update_accessibility(tree, nodes, 1, 3, 3, 3) == 1);
+        [tree setBoundsSize:NSMakeSize(400, 500)];
+        assert(viva_view_update_accessibility(tree, nodes, 1, 0, 3, 3) == 3);
+        assert([tree accessibilityChildren] == updated);
+        assert(viva_view_update_accessibility(tree, nodes, 3, 0, 3, 3) == 0);
+        assert([tree accessibilityChildren][0] != updated[0]);
+        assert(viva_view_update_accessibility(tree, NULL, 0, 0, 0, 4) == 0);
+        assert([tree accessibilityChildren].count == 0);
+        [original release];
+        [updated release];
+        [tree release];
+
         printf("accessibility frames and selection bounds follow the window's place on screen\n");
     }
     return 0;

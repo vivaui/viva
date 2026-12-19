@@ -121,3 +121,25 @@ func TestDisabledButtonDoesNotExposeActiveDescendants(t *testing.T) {
 		t.Fatal("a queued child click escaped the disabled ancestor")
 	}
 }
+
+func TestButtonLayoutUsesRecipeRadius(t *testing.T) {
+	var box Box
+	for _, test := range []struct {
+		custom, explicit bool
+		want             float32
+	}{{false, false, gfx.LightTheme().Metrics.RadiusControl}, {true, false, 13}, {true, true, 7}} {
+		probeButton(t, nil, func(f *Frame) Box {
+			box = f.Button(save, "Save").Primary().Outline()
+			if test.custom {
+				box.ButtonRecipe(func(gfx.Theme, style.Variant, gfx.State) style.ButtonLook { return style.ButtonLook{Radius: 13} })
+			}
+			if test.explicit {
+				box.Radius(7)
+			}
+			return box
+		})
+		if box.N().Radius != test.want {
+			t.Fatalf("radius=%g, want %g", box.N().Radius, test.want)
+		}
+	}
+}

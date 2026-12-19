@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -74,5 +75,39 @@ func BenchmarkGridRasterize(benchmark *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// BenchmarkScrollRetainedGrid scrolls a 100-column viewport by three lines,
+// including validation, native text rasterization and CPU compositing.
+func BenchmarkScrollRetainedGrid(b *testing.B) {
+	useSystemFonts(b, fontSettings{Antialias: cairoAntialiasGray, HintStyle: cairoHintSlight})
+	services, err := newTextServices()
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer services.close()
+	var frames [2]platform.Frame
+	for k := range frames {
+		labels := make([]platform.TextLabel, 56)
+		for i := range labels {
+			id := i + 3*k + 1
+			labels[i] = platform.TextLabel{Value: fmt.Sprintf("%0100d", id), Identity: gfx.TextIdentity{Owner: 1, Item: uint64(id)}, FontSize: 14, Width: 800, Height: 20, Y: float32(i * 20), Mono: true, CellWidth: 8,
+				Color: platform.Color{Alpha: 1}, Runs: []gfx.TextRun{{Bytes: 100, Cells: 100, Color: gfx.Color{Alpha: 1}}}}
+		}
+		frames[k].TextLabels = labels
+	}
+	s, err := newSoftScene(services, 800, 1120, 1, platform.Color{Alpha: 1}, nil, frames[0].TextLabels)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer s.Close()
+	s.Paint()
+	b.ReportAllocs()
+	for i := 1; b.Loop(); i++ {
+		if _, err := s.Apply(frames[i%2]); err != nil {
+			b.Fatal(err)
+		}
+		s.Paint()
 	}
 }

@@ -24,6 +24,13 @@ func (damage *RectangleDamage) AddChanged(region *Region, old, next *render.Rect
 // an ID, a repeated ID, or a reordering of existing shapes cannot be matched
 // across slots, the whole suffixes damage.
 func (damage *RectangleDamage) AddSuffix(region *Region, old, next []render.Rectangle, scale float32) {
+	damage.AddSuffixWithOrder(region, old, next, scale, nil)
+}
+
+// AddSuffixWithOrder also reports the old and new slots of unchanged shapes.
+// The caller can compare their positions relative to interleaved text. If the
+// suffix is repainted in full, any matches already reported are redundant.
+func (damage *RectangleDamage) AddSuffixWithOrder(region *Region, old, next []render.Rectangle, scale float32, match func(int, int)) {
 	addAll := func() {
 		for index := range old {
 			region.Add(Box(&old[index], scale))
@@ -80,6 +87,8 @@ func (damage *RectangleDamage) AddSuffix(region *Region, old, next []render.Rect
 		if previous := old[at]; previous != rectangle {
 			region.Add(Box(&previous, scale))
 			region.Add(Box(&rectangle, scale))
+		} else if match != nil && !reordered {
+			match(at, index)
 		}
 		delete(damage.byID, rectangle.ID)
 	}

@@ -54,3 +54,12 @@ fi
 if [ -z "${VIVA_ROOT:-}" ] || grep -qs '^func BenchmarkSurroundingComposition(' "$root/internal/platform/linux/surrounding_test.go"; then
     run ./internal/platform/linux SurroundingComposition
 fi
+if [ -z "${VIVA_ROOT:-}" ] || grep -qs '^func BenchmarkIndexedSurrounding(' "$root/internal/platform/linux/surrounding_test.go"; then
+    run ./internal/platform/linux IndexedSurrounding
+fi
+if [ -z "${VIVA_ROOT:-}" ] || grep -qs '^func BenchmarkEditorCaretLine(' "$root/internal/platform/text_index_test.go"; then
+    run ./internal/platform EditorCaretLine ReconvertLongLine
+fi
+if [ -z "${VIVA_ROOT:-}" ] || grep -qs '^func BenchmarkScrollIdentifiedRows(' "$root/internal/softscene/scroll_test.go"; then
+    run ./internal/softscene ScrollIdentifiedRows
+fi
