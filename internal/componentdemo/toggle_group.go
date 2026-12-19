@@ -6,7 +6,7 @@ import (
 )
 
 var toggleGroupComponent = Component{
-	ID: "toggle-group", Title: "Toggle Group", Category: "Actions", Summary: "支持单选或多选的稳定按钮组。",
+	ID: "toggle-group", Title: "Toggle Group", Category: "Basic", Summary: "支持单选或多选的稳定按钮组。",
 	paint: (*State).paintToggleGroup, key: (*State).keyToggleGroup, initialize: (*State).initializeToggleGroup,
 	Examples: []Example{
 		{ID: "single", Title: "文本对齐", Description: "一个调用方持有的单选按钮组。", Snippet: `items := tree.Sub(page, tree.Name("item"))
