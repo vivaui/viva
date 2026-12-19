@@ -348,3 +348,28 @@ func TestFieldAreaPaintLineReachesTheTextareaSnapshot(t *testing.T) {
 		t.Error("the snapshot's PaintLine is not the field's callback")
 	}
 }
+
+// Box.SingleLine reaches the textarea the field is declared as: the snapshot the
+// styled layer paints from carries the flag, so an application can toggle
+// single-line editor semantics per frame (a completion popup) without a Field
+// field.
+func TestFieldAreaSingleLineSetterReachesTheTextareaSnapshot(t *testing.T) {
+	var field Field
+	var view View
+	canvas := testCanvas()
+	id := tree.ID(page, "notes")
+	var declared *Frame
+	view.Draw(canvas, gfx.LightTheme(), gfx.Rect{Width: 300, Height: 120}, func(f *Frame) {
+		declared = f
+		f.Column().Pad(8).Children(func() {
+			f.FieldArea(&field, id, "Notes", "Anything to add").SingleLine(true)
+		})
+	})
+	textareas := WidgetsOf(declared).GetTextareas()
+	if len(textareas) != 1 {
+		t.Fatalf("declared one FieldArea, the styled layer holds %d textareas", len(textareas))
+	}
+	if !textareas[0].SingleLine {
+		t.Fatal("Box.SingleLine did not reach the textarea snapshot")
+	}
+}

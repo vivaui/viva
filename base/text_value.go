@@ -197,3 +197,17 @@ func (b Box) Secure() Box {
 	}
 	return b
 }
+
+// SingleLine tells the platform editor behind a TextArea to send Enter as a key
+// event rather than inserting a newline; the multi-line layout and painting are
+// unchanged. An application toggles it per frame while a completion popup is open
+// so Enter can choose a candidate, and off again when the popup closes, so newline
+// editing resumes. It is a no-op on a TextField, which is already single-line.
+//
+//	ui.TextArea(&m.query, "SQL", "").SingleLine(m.completeOpen)
+func (b Box) SingleLine(on bool) Box {
+	if n := b.N(); n.Kind == kindTextarea {
+		WidgetsOf(b.f).textareas[n.Aux].SingleLine = on
+	}
+	return b
+}
