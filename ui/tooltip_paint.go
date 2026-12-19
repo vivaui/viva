@@ -60,8 +60,8 @@ func paintTooltip(f *Frame) {
 		target = state.Holding()
 	}
 	if !f.HasTooltip(target) {
-		// The pointer is on another frame's element (a page in a pane of this one),
-		// whose frame paints its tip, or on none.
+		// Only the frame that declared the target paints its tooltip. Embedded
+		// pages share the canvas, but retain their own tooltip state and bounds.
 		f.SetTooltipValue(nil)
 		return
 	}

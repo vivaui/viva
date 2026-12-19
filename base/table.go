@@ -50,6 +50,13 @@ type TableSpec struct {
 	// whose columns has a width shares its width equally between them. A table none
 	// of whose columns has a Title has no header row.
 	Columns []style.TableColumn
+	// HeaderTooltips are the hints of the header cells, one per column: the text a
+	// tooltip shows while the pointer rests on that column's heading. A data grid
+	// uses them to say what a column HOLDS -- its type and comment -- which the
+	// title alone cannot. An empty string means no hint for that column, and a
+	// table without this field behaves exactly as before. The hint rides the
+	// heading's own hit, so it shows wherever a heading hit is declared.
+	HeaderTooltips []string
 	// FitHeadings widens each fixed-width column that is narrower than its
 	// heading to the width the heading needs, so no heading is cut or ends in an
 	// ellipsis, the page equivalent of fitting the component's headings. A
@@ -414,6 +421,10 @@ type TableDecl struct {
 //	if row, ok := tbl.RowClicked(); ok { state.Select(row) }
 //	if col, ok := tbl.HeaderClicked(); ok { state.SortBy(col); data.Sort(state.Sort()) }
 func (f *Frame) Table(state *TableState, spec TableSpec) Box {
+	if len(spec.HeaderTooltips) != 0 {
+		f.tooltips = true
+		f.paintTooltipFn = (*Frame).paintTooltip
+	}
 	b := f.Box(kindTable)
 	n := &f.Nodes[b.i]
 	decls := &WidgetsOf(f).tables
