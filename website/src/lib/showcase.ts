@@ -38,7 +38,7 @@ export interface ShowcaseText {
 
 const english: ShowcaseText = {
   title: 'Showcase',
-  summary: 'Desktop applications built with Viva: the Motty SSH workspace, the Tinglan music client, the GoIM LAN messenger and the Reva API client.',
+  summary: 'Desktop applications built with Viva: the Motty SSH workspace, the Tinglan music client, the GoIM LAN messenger, the Reva API client and the Lithe IDE.',
   cases: [
     {
       slug: 'motty',
@@ -145,12 +145,39 @@ const english: ShowcaseText = {
         downloadUrl: 'https://github.com/runbrick/Reva/releases',
       },
     },
+    {
+      slug: 'lithe',
+      name: 'Lithe',
+      tagline: 'A lightweight, pluggable native IDE.',
+      summary: 'A native editor, project tree, Git history and plugin marketplace in one window, with a Rust core and language support installed on demand.',
+      facts: [
+        { label: 'Built with', value: 'Go · Viva · Rust' },
+        { label: 'Licence', value: 'Apache-2.0' },
+        { label: 'Platforms', value: 'macOS · Windows · Linux' },
+      ],
+      links: [
+        { label: 'Visit lithe.top', href: 'https://lithe.top', primary: true },
+        { label: 'Source on GitHub', href: 'https://github.com/1lck/Lithe-IDEA' },
+        { label: 'Download', href: 'https://github.com/1lck/Lithe-IDEA/releases' },
+      ],
+      heroAlt: 'Lithe’s dark workbench with the project tree, a Python editor, the build panel and Search Everywhere results.',
+      heroCaption: 'Lithe on macOS; the interface is shown in Chinese.',
+      schema: {
+        url: 'https://lithe.top/',
+        applicationCategory: 'DeveloperApplication',
+        applicationSubCategory: 'IDE',
+        operatingSystem: 'macOS, Windows, Linux',
+        license: 'https://www.apache.org/licenses/LICENSE-2.0',
+        codeRepository: 'https://github.com/1lck/Lithe-IDEA',
+        downloadUrl: 'https://github.com/1lck/Lithe-IDEA/releases',
+      },
+    },
   ],
 };
 
 const chinese: ShowcaseText = {
   title: '案例',
-  summary: '用 Viva 构建的桌面应用：SSH 工作台 Motty、音乐客户端听澜、局域网通讯工具 GoIM 和 API 客户端 Reva。',
+  summary: '用 Viva 构建的桌面应用：SSH 工作台 Motty、音乐客户端听澜、局域网通讯工具 GoIM、API 客户端 Reva 和原生 IDE Lithe。',
   cases: [
     {
       slug: 'motty',
@@ -255,6 +282,33 @@ const chinese: ShowcaseText = {
         license: 'https://www.apache.org/licenses/LICENSE-2.0',
         codeRepository: 'https://github.com/runbrick/Reva',
         downloadUrl: 'https://github.com/runbrick/Reva/releases',
+      },
+    },
+    {
+      slug: 'lithe',
+      name: 'Lithe',
+      tagline: '轻量、可插拔的原生 IDE。',
+      summary: '把原生编辑器、项目树、Git 历史和插件市场放进同一个窗口，内核用 Rust 编写，语言支持按需安装。',
+      facts: [
+        { label: '基于', value: 'Go · Viva · Rust' },
+        { label: '许可证', value: 'Apache-2.0' },
+        { label: '平台', value: 'macOS · Windows · Linux' },
+      ],
+      links: [
+        { label: '访问 lithe.top', href: 'https://lithe.top', primary: true },
+        { label: 'GitHub 源码', href: 'https://github.com/1lck/Lithe-IDEA' },
+        { label: '下载', href: 'https://github.com/1lck/Lithe-IDEA/releases' },
+      ],
+      heroAlt: 'Lithe 的工作台：左侧项目树，中间代码编辑器，底部 Git 历史和右侧的 Agent 面板。',
+      heroCaption: 'macOS 上的 Lithe，界面为中文。',
+      schema: {
+        url: 'https://lithe.top/',
+        applicationCategory: 'DeveloperApplication',
+        applicationSubCategory: 'IDE',
+        operatingSystem: 'macOS, Windows, Linux',
+        license: 'https://www.apache.org/licenses/LICENSE-2.0',
+        codeRepository: 'https://github.com/1lck/Lithe-IDEA',
+        downloadUrl: 'https://github.com/1lck/Lithe-IDEA/releases',
       },
     },
   ],
