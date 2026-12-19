@@ -961,12 +961,13 @@ func vivaCanCut(handle C.uintptr_t, _ unsafe.Pointer) (allowed C.int) {
 }
 
 func presentAccessibility(view unsafe.Pointer, nodes []AccessibilityNode) error {
-	memory, strings := makeNativeAccessibility(nodes)
-	if memory == nil {
-		return nil
+	// Callers skip nil (unchanged). An explicit empty snapshot must remove
+	// the last accessible elements from the native view.
+	memory := makeNativeAccessibility(nodes)
+	if memory != nil {
+		defer freeAccessibility(memory)
 	}
-	defer freeAccessibility(memory, strings)
-	status := C.viva_view_update_accessibility(view, (*C.viva_accessibility_node)(memory), C.size_t(len(nodes)))
+	status := C.viva_view_update_accessibility(view, memory, C.size_t(len(nodes)))
 	if status != 0 {
 		return fmt.Errorf("darwin: accessibility update failed with status %d", status)
 	}
@@ -1216,10 +1217,7 @@ func utf16Range(value string, start, length int) text.Range {
 }
 
 func updateText(view unsafe.Pointer, state TextState, endsComposition, render bool) error {
-	selectedStart := text.UTF16Offset(state.Value, state.Selection.Start)
-	selectedEnd := text.UTF16Offset(state.Value, state.Selection.End)
-	markedStart := text.UTF16Offset(state.Value, state.Composition.Start)
-	markedEnd := text.UTF16Offset(state.Value, state.Composition.End)
+	selectedStart, selectedEnd, markedStart, markedEnd := nativeOffsets(state.Value, state.Selection, state.Composition)
 
 	var data *C.uchar
 	if state.Value != "" {

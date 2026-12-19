@@ -422,7 +422,7 @@ func offset(align Align, free float32) float32 {
 // a Flow is a run of them).
 func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail float32) {
 	count := 0
-	var fixed, flex float32
+	var fixed, baseSum, growSum, shrinkSum float32
 	for c := First; c != stop; c = f.Nodes[c].Next {
 		child := &f.Nodes[c]
 		basis, grow := flexBasis(child, axis, avail), float32(0)
@@ -445,7 +445,10 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 			child.ShrinkNow = 0
 		}
 		*extent(&child.Rect, axis) = basis
-		flex += grow + child.ShrinkNow*basis
+		child.Base, child.Frozen = basis, false
+		baseSum += basis
+		growSum += grow
+		shrinkSum += child.ShrinkNow * basis
 		ms, me := child.marginOn(axis)
 		fixed += ms + me
 		count++
@@ -454,7 +457,7 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 		fixed += n.Gap * float32(count-1)
 	}
 	scrolls := axis == AxisY && n.Flags&flagScroll != 0
-	if flex == 0 {
+	if growSum == 0 && shrinkSum == 0 {
 		// No child grows or shrinks: whatever room there is, each is its base
 		// size within its bounds, which is what sharing the room comes to.
 		f.placeFlow(n, First, stop, axis, start, avail, count, fixed, scrolls)
@@ -465,22 +468,22 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 	// base size, clamp, and freeze the children whose clamp went the way the total
 	// violation went (all minimums if the sum grew, all maximums if it shrank),
 	// then share again among the rest. Every pass starts from the base sizes.
-	for c := First; c != stop; c = f.Nodes[c].Next {
-		child := &f.Nodes[c]
-		child.Base = *extent(&child.Rect, axis)
-		child.Frozen = false
-	}
+	// The basis walk already computed the first pass's sums. Recount
+	// only after a constraint actually freezes a subset of the children.
+	var frozenSize float32
 	for pass := 0; pass <= count; pass++ {
-		var frozenSize, baseSum, growSum, shrinkSum float32
-		for c := First; c != stop; c = f.Nodes[c].Next {
-			child := &f.Nodes[c]
-			if child.Frozen {
-				frozenSize += *extent(&child.Rect, axis)
-				continue
+		if pass != 0 {
+			frozenSize, baseSum, growSum, shrinkSum = 0, 0, 0, 0
+			for c := First; c != stop; c = f.Nodes[c].Next {
+				child := &f.Nodes[c]
+				if child.Frozen {
+					frozenSize += *extent(&child.Rect, axis)
+					continue
+				}
+				baseSum += child.Base
+				growSum += child.GrowNow
+				shrinkSum += child.ShrinkNow * child.Base
 			}
-			baseSum += child.Base
-			growSum += child.GrowNow
-			shrinkSum += child.ShrinkNow * child.Base
 		}
 		room := avail
 		if scrolls {
@@ -513,6 +516,9 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 			child.Bounded = bounded
 			child.Want = want
 		}
+		if violation == 0 {
+			break
+		}
 		done := true
 		for c := First; c != stop; c = f.Nodes[c].Next {
 			child := &f.Nodes[c]
@@ -520,7 +526,7 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 				continue
 			}
 			clampedUp, clampedDown := child.Bounded > child.Want, child.Bounded < child.Want
-			if violation == 0 || violation > 0 && clampedUp || violation < 0 && clampedDown {
+			if violation > 0 && clampedUp || violation < 0 && clampedDown {
 				child.Frozen = true
 			} else {
 				done = false

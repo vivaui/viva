@@ -875,3 +875,26 @@ func TestAContainerAtItsMeasuredWidthKeepsAnEllipsizedLabelWhole(t *testing.T) {
 		}
 	}
 }
+
+func TestFlowRedistributesAfterSuccessiveLimits(t *testing.T) {
+	var view View
+	var a, b, c Box
+	canvas := testCanvas()
+	for _, width := range []float32{300, 60, 300} {
+		canvas.Reset()
+		f := view.Begin(canvas, gfx.LightTheme(), gfx.Rect{Width: width, Height: 30})
+		f.Row().Fill().Children(func() {
+			a = f.Slot().Width(10).Grow(1).MaxWidth(30)
+			b = f.Slot().Width(10).Grow(1).MaxWidth(110)
+			c = f.Slot().Width(10).Grow(1)
+		})
+		f.End()
+		want := [3]float32{30, 110, 160}
+		if width == 60 {
+			want = [3]float32{20, 20, 20}
+		}
+		if got := [3]float32{a.Rect().Width, b.Rect().Width, c.Rect().Width}; got != want {
+			t.Fatalf("width %v: got %v want %v", width, got, want)
+		}
+	}
+}

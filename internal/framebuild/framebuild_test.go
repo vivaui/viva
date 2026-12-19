@@ -472,3 +472,117 @@ func BenchmarkLabelPatch(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkMixedLabelPatch(b *testing.B) {
+	for _, n := range []int{40, 400, 4000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			var c gfx.Canvas
+			tile := opaqueBitmap(4, 1, 4, 4)
+			for i := range n {
+				r := gfx.Rect{Y: float32(i) * 16, Width: 80, Height: 16}
+				if i%20 == 0 {
+					c.DrawBitmap(tile, r)
+				}
+				if i%2 == 0 {
+					c.LabelRuns("row", r, gfx.TextStyle{Size: 12, Color: gfx.Color{Alpha: 1}}, 7, []gfx.TextRun{{Bytes: 3, Cells: 3, Color: gfx.Color{Alpha: 1}}})
+				} else {
+					c.Label("item", r, gfx.TextStyle{Size: 12, Color: gfx.Color{Alpha: 1}})
+				}
+			}
+			builder := New(&c)
+			if _, err := builder.Build(); err != nil {
+				b.Fatal(err)
+			}
+			runs := c.AllTextRuns()
+			b.ReportAllocs()
+			for i := 0; b.Loop(); i++ {
+				runs[n/4].Italic = i%2 == 0
+				if frame, err := builder.Build(); err != nil || len(frame.TextLabels) != n+n/20 {
+					b.Fatal("missing labels", err)
+				}
+			}
+		})
+	}
+}
+
+func TestMixedLabelPatchesMatchFullBuild(t *testing.T) {
+	var c gfx.Canvas
+	builder := New(&c)
+	tile := opaqueBitmap(42, 1, 4, 4)
+	r := gfx.Rect{X: 4.25, Width: 70, Height: 16}
+	style := gfx.TextStyle{Size: 12, Color: gfx.Color{Alpha: 1}}
+	for step := range 80 {
+		c.Reset()
+		// A clipped-out row moves the canvas run offsets independently of
+		// the retained labels. Neither reset nor a later patch may expose it.
+		if step%2 == 0 {
+			c.Clip(gfx.Rect{X: 1000, Width: 1, Height: 1})
+			c.LabelRuns("x", r, style, 7, []gfx.TextRun{{Bytes: 1, Cells: 1, Column: 99}})
+			c.Unclip()
+		}
+		text := "ab"
+		if step%5 == 0 {
+			text = "│b"
+		}
+		runs := []gfx.TextRun{{Bytes: int32(len(text)), Cells: 2, Italic: step%3 == 0, Color: style.Color}}
+		if step%7 == 0 {
+			runs = []gfx.TextRun{{Bytes: int32(len(text) - 1), Cells: 1, Color: style.Color}, {Bytes: 1, Cells: 1, Column: 1, Color: style.Color}}
+		}
+		c.LabelRuns(text, r, style, 7, runs)
+		if step%11 == 0 {
+			tile.Version++
+		}
+		if step%13 == 0 {
+			c.DrawBitmap(tile, r)
+		}
+		c.Label(fmt.Sprint(step), r, style)
+		if step%13 != 0 {
+			c.DrawBitmap(tile, r)
+		}
+		c.LabelRuns("z", r, style, 7, []gfx.TextRun{{Bytes: 1, Cells: 1, Weight: 500, Color: style.Color}})
+		frame, err := builder.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cold, err := New(&c).Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(frame.TextLabels) != len(cold.TextLabels) {
+			t.Fatalf("step %d: partial update", step)
+		}
+		for i, want := range cold.TextLabels {
+			if want.BitmapID == tile.ID {
+				want.BitmapUpload = step%11 == 0 || step%13 == 0 || step%13 == 1
+			}
+			if !reflect.DeepEqual(frame.TextLabels[i], want) {
+				t.Fatalf("step %d label %d: got %+v want %+v", step, i, frame.TextLabels[i], want)
+			}
+		}
+		if next, err := builder.Build(); err != nil || next.TextLabels != nil {
+			t.Fatalf("step %d: spurious label update: %v", step, err)
+		}
+		builder.Trim()
+	}
+}
+
+func TestPatchSeesRunOnlyChanges(t *testing.T) {
+	var c gfx.Canvas
+	terminalFrame(&c, 40, overhangRuns())
+	builder := New(&c)
+	if _, err := builder.Build(); err != nil {
+		t.Fatal(err)
+	}
+	runs := c.TextRuns(c.Texts()[19])
+	for i := range 200 {
+		runs[0].Underline = !runs[0].Underline
+		frame, err := builder.Build()
+		if err != nil || len(frame.TextLabels) != 40 {
+			t.Fatal("missing run-only update", err)
+		}
+		got := frame.TextLabels[19].Runs[0]
+		if got.Underline != runs[0].Underline || got.Column != runs[0].Column+overhangCells || len(builder.labelRuns) != len(c.AllTextRuns()) {
+			t.Fatalf("iteration %d: corrupted or accumulated grid runs", i)
+		}
+	}
+}

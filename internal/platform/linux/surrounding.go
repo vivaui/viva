@@ -38,17 +38,23 @@ func surroundingOf(state surroundingState) surrounding {
 	count := utf8.RuneCountInString(value)
 	selection, composition := state.Selection, state.Composition
 	cutStart, cutLength := 0, 0
-	if state.Composing && composition.End > composition.Start && composition.End <= count {
-		start, end := text.ByteRange(value, composition)
-		value = value[:start] + value[end:]
+	if state.Composing && composition.Start >= 0 && composition.End > composition.Start && composition.End <= count {
 		cutStart, cutLength = composition.Start, composition.End-composition.Start
 		count -= cutLength
 		selection = text.Range{Start: cutStart, End: cutStart}
 	}
-	selection.Start, selection.End = min(max(selection.Start, 0), count), min(max(selection.End, 0), count)
+	selection.Start = min(max(selection.Start, 0), count)
+	selection.End = min(max(selection.End, selection.Start), count)
 	from, to := max(selection.Start-surroundingLimit, 0), min(selection.End+surroundingLimit, count)
-	start, end := text.ByteRange(value, text.Range{Start: from, End: to})
+	// Slice the window before removing preedit. Joining the entire document
+	// first would allocate the document's size on every composition update.
+	start, end := text.ByteRange(value, text.Range{Start: from, End: to + cutLength})
 	window := value[start:end]
+	if cutLength > 0 {
+		cut := cutStart - from
+		left, right := text.ByteRange(window, text.Range{Start: cut, End: cut + cutLength})
+		window = window[:left] + window[right:]
+	}
 	if !utf8.ValidString(window) {
 		// The bus carries only well-formed UTF-8; a malformed byte reads as the
 		// replacement character, as it counts as one rune of the field.

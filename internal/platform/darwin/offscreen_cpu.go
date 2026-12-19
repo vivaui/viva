@@ -19,7 +19,6 @@ import (
 	"github.com/vivaui/viva/internal/render"
 	"github.com/vivaui/viva/internal/scene"
 	"github.com/vivaui/viva/internal/softscene"
-	"github.com/vivaui/viva/text"
 )
 
 // CPUOffscreen is Offscreen without a Metal device: the scene is drawn by the
@@ -90,8 +89,7 @@ func (offscreen *CPUOffscreen) inputOverlay(input *TextInput) (raster.Label, boo
 	if len(data) > 0 {
 		bytes = (*C.uchar)(unsafe.Pointer(&data[0]))
 	}
-	start, end := text.UTF16Offset(value, input.State.Selection.Start), text.UTF16Offset(value, input.State.Selection.End)
-	markedStart, markedEnd := text.UTF16Offset(value, input.State.Composition.Start), text.UTF16Offset(value, input.State.Composition.End)
+	start, end, markedStart, markedEnd := nativeOffsets(value, input.State.Selection, input.State.Composition)
 	alignment := int(input.Alignment)
 	if input.Placed || input.Terminal {
 		// A placed field draws its own caret and the terminal its own grid.

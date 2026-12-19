@@ -132,6 +132,12 @@ func TestAttributesThatDoNothingReport(t *testing.T) {
 		{"Switch Children", []string{"Switch", "Children"}, func(f *Frame) {
 			f.Switch(gfx.Item(1), false).Children(func() { f.Text("x") })
 		}},
+		{"Switch HitWith role override", []string{"Switch", "HitWith"}, func(f *Frame) {
+			f.Switch(gfx.Item(1), false).HitWith(gfx.Item(1), "Run", gfx.HitOptions{Role: gfx.RoleButton})
+		}},
+		{"Switch HitWith unsupported option", []string{"Switch", "HitWith"}, func(f *Frame) {
+			f.Switch(gfx.Item(1), false).HitWith(gfx.Item(1), "Run", gfx.HitOptions{Role: gfx.RoleSwitch, Cursor: gfx.PointerCursorHand, SkipTab: true})
+		}},
 		{"Slider Pad", []string{"Slider", "Pad"}, func(f *Frame) {
 			f.SliderBase(gfx.Item(1), &SliderState{}).Pad(4)
 		}},

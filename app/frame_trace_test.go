@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/frametrace"
+	"github.com/vivaui/viva/internal/platform"
 )
 
 // tracedDriver opens a driver on a page with one button and traces it into out.
@@ -153,5 +154,31 @@ func BenchmarkMidFlightFrame(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func TestTraceCountsOnlyStagedPixelsAndCurrentInput(t *testing.T) {
+	driver, out := tracedDriver(t, Config{})
+	p := driver.painter
+	p.trace.Event(frametrace.Key, "down")
+	p.trace.Note(frametrace.Key)
+	p.traceFrame(platform.Frame{TextLabels: []platform.TextLabel{
+		{Bitmap: make([]byte, 20), BitmapUpload: true}, {Bitmap: make([]byte, 40)},
+		{Runs: make([]gfx.TextRun, 2), Value: "private"},
+	}, Accessibility: []platform.AccessibilityNode{}}, time.Microsecond)
+	p.trace.Note(frametrace.Key)
+	p.traceFrame(platform.Frame{}, 0)
+	p.trace.Event(frametrace.Key, "down")
+	p.trace.Skipped(frametrace.Key)
+	p.trace.Note(frametrace.Key)
+	p.traceFrame(platform.Frame{}, 0)
+	lines := frameLines(out)
+	if len(lines) != 3 || !strings.Contains(lines[0], " input-age=") || !strings.Contains(lines[0], " labels=3 runs=2 bitmap-uploads=1 bitmap-bytes=20 accessibility nodes=0") || strings.Contains(out.String(), "private") {
+		t.Fatalf("incorrect trace %s", out)
+	}
+	for _, line := range lines[1:] {
+		if strings.Contains(line, "input-age=") || strings.Contains(line, "bitmap-") || !strings.Contains(line, " empty") {
+			t.Fatalf("stale counters: %s", line)
+		}
 	}
 }

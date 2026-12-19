@@ -4,6 +4,7 @@ package darwin
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -674,5 +675,37 @@ func TestTheEngineReportsTheFontsBoxDrawingStrokes(t *testing.T) {
 		if cell.HeavyRule > 0 && at26.HeavyRule <= cell.HeavyRule {
 			t.Errorf("face %v: heavy line %v at 26, %v at 13, want it to follow the size", face, at26.HeavyRule, cell.HeavyRule)
 		}
+	}
+}
+
+func TestNativeOffsetsMatchIndependentConversions(t *testing.T) {
+	for _, s := range []string{"", "1234567😀abcdefgh中", "👩‍💻a\xff\xffb", "abcdefghijklmnopQ"} {
+		for a := -1; a <= len(s)+1; a++ {
+			for b := -1; b <= len(s)+1; b++ {
+				selection, marked := text.Range{Start: a, End: b}, text.Range{Start: b / 2, End: a + 2}
+				w, x, y, z := nativeOffsets(s, selection, marked)
+				for i, offset := range []int{a, b, b / 2, a + 2} {
+					if got, want := [4]int{w, x, y, z}[i], text.UTF16Offset(s, offset); got != want {
+						t.Fatalf("%q selection %v marked %v endpoint %d = %d want %d", s, selection, marked, i, got, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+func BenchmarkInputOffsets(b *testing.B) {
+	for _, piece := range []string{"abcdefgh", "a中😀"} {
+		b.Run(piece, func(b *testing.B) {
+			value := strings.Repeat(piece, 1<<16)
+			selection, marked := text.Range{Start: 160000, End: 160004}, text.Range{Start: 159998, End: 160005}
+			b.ReportAllocs()
+			for b.Loop() {
+				a, c, d, e := nativeOffsets(value, selection, marked)
+				if d >= a || a >= c || c >= e {
+					b.Fatal("invalid endpoints")
+				}
+			}
+		})
 	}
 }

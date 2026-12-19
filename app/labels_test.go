@@ -192,3 +192,64 @@ func TestAllLabelsChangedOnALargePageUpdatesEveryControl(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectedLabelsTrackFirstNonEmptyName(t *testing.T) {
+	bounds := gfx.Rect{Width: 20, Height: 20}
+	first, second := "first", "second"
+	paint := func(c *gfx.Canvas) {
+		c.HitLabel(gfx.Item(1), bounds, first, false)
+		c.HitWithLabel(gfx.Item(1), bounds, "own")
+		c.HitLabel(gfx.Item(1), bounds, second, false)
+		c.HitLabel(gfx.Item(2), bounds, second, false)
+		c.HitWithLabel(gfx.Item(3), bounds, "unrelated")
+		c.HitWithLabel(gfx.Item(2), bounds, "other")
+	}
+	p := labelledPainter(t, paint)
+	for _, step := range [][4]string{
+		{"first", "second", "first", "second"}, {"renamed", "second", "renamed", "second"},
+		{"", "second", "second", "second"}, {"", "changed", "changed", "changed"},
+		{"", "", "own", "other"}, {"restored", "", "restored", "other"},
+	} {
+		first, second = step[0], step[1]
+		if _, err := p.repaint(frametrace.Invalidate); err != nil {
+			t.Fatal(err)
+		}
+		for i, want := range step[2:] {
+			if got := accessibilityLabel(t, p, gfx.Item(i+1)); got != want {
+				t.Fatalf("step %v control %d = %q, want %q", step, i+1, got, want)
+			}
+		}
+	}
+}
+
+// The trap itself and the number of controls remain the same, but shifting
+// membership changes the position of every surviving control in the tree.
+func TestProjectionFollowsModalMembershipAtStableCount(t *testing.T) {
+	first := 1
+	scope := gfx.Item(99)
+	p := labelledPainter(t, func(c *gfx.Canvas) {
+		for i := 1; i <= 4; i++ {
+			inside := i >= first && i < first+3
+			if inside {
+				c.PushFocusScope(scope)
+			}
+			c.HitWithOptions(gfx.Item(i), gfx.Rect{Width: 8, Height: 8}, "field", gfx.HitOptions{SkipFocus: true})
+			if inside {
+				c.PopFocusScope()
+			}
+		}
+		c.TrapFocus(scope)
+	})
+	for _, start := range []int{2, 1, 2} {
+		first = start
+		frame, err := p.repaint(frametrace.Invalidate)
+		if err != nil || len(frame.Accessibility) != 3 {
+			t.Fatalf("missing modal snapshot: %v", err)
+		}
+		for i, node := range frame.Accessibility {
+			if node.ID != gfx.Item(first+i) {
+				t.Fatalf("start %d: node %d has id %v", start, i, node.ID)
+			}
+		}
+	}
+}

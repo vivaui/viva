@@ -49,6 +49,25 @@ unsigned char *vivaCopyText(uintptr_t handle, void *view, size_t *length) { *len
 int vivaFilePromiseContent(intptr_t drag, int item, const char *path) { return 1; }
 void vivaFileDragFinished(intptr_t drag) {}
 
+// Exercise the covered branch independently of WindowServer's occlusion
+// heuristics (a captured desktop can report even a covered window as visible).
+// occlusion_covered.m tests the separate real two-window visibility policy.
+// Keep the window offscreen. Only the visibility inputs are controlled here,
+// the production worker still acquires a real drawable from the Metal layer.
+@interface CoveredPaintWindow : NSWindow
+@property(nonatomic, assign) BOOL reportedVisible;
+@property(nonatomic, assign) BOOL covered;
+@end
+
+@implementation CoveredPaintWindow
+- (BOOL)isVisible { return self.reportedVisible; }
+- (BOOL)isOnActiveSpace { return YES; }
+- (NSScreen *)screen { return [NSScreen mainScreen]; }
+- (NSWindowOcclusionState)occlusionState {
+    return self.covered ? 0 : NSWindowOcclusionStateVisible;
+}
+@end
+
 // CoveredPaintView counts the drawable requests and never gets one, so the
 // test can see whether a covered window asks the layer for a drawable without
 // ever blocking in -nextDrawable.
@@ -130,7 +149,7 @@ static void pump(double seconds) {
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
         assert(device != nil);
 
@@ -158,26 +177,15 @@ int main(void) {
                clearColor:(MTLClearColor){0, 0, 0, 1}];
         assert(view != nil);
 
-        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(320, 300, 320, 200)
-                                                       styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
-                                                         backing:NSBackingStoreBuffered
-                                                           defer:NO];
+        CoveredPaintWindow *window = [[CoveredPaintWindow alloc]
+            initWithContentRect:NSMakeRect(320, 300, 320, 200)
+                      styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+                        backing:NSBackingStoreBuffered
+                          defer:NO];
         window.releasedWhenClosed = NO;
         window.contentView = view;
-        [window makeKeyAndOrderFront:nil];
-        [NSApp activateIgnoringOtherApps:YES];
-
-        NSWindow *cover = [[NSWindow alloc] initWithContentRect:NSMakeRect(300, 280, 360, 240)
-                                                      styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
-                                                        backing:NSBackingStoreBuffered
-                                                          defer:NO];
-        cover.releasedWhenClosed = NO;
-        cover.backgroundColor = [NSColor blackColor];
-        cover.opaque = YES;
-        [cover makeKeyAndOrderFront:nil];
-        [NSApp activateIgnoringOtherApps:YES];
-        pump(1.0);
-
+        window.reportedVisible = YES;
+        window.covered = YES;
         assert(viva_window_paint_visible(window));
         assert((window.occlusionState & NSWindowOcclusionStateVisible) == 0);
 
@@ -218,8 +226,7 @@ int main(void) {
         assert(view->_takeDrawableCalls == 0);
 
         // A window nobody can see still paints nothing.
-        [window orderOut:nil];
-        pump(0.5);
+        window.reportedVisible = NO;
         assert(!viva_window_paint_visible(window));
         [view resetCalls];
         [view markDeferred];
@@ -229,8 +236,16 @@ int main(void) {
         assert(view->_takeDrawableCalls == 0);
         assert(view->_renderDrawableCalls == 0);
 
+        // Positive control: the same view requests a drawable directly
+        // when the window is visible and uncovered.
+        window.reportedVisible = YES;
+        window.covered = NO;
+        [view resetCalls];
+        [view render];
+        assert(view->_takeDrawableCalls == 1);
+        [view cancelDrawRetry];
+        window.reportedVisible = NO;
         [window close];
-        [cover close];
         printf("covered paint: paints off the window thread, retries deferred scenes, hidden stays stopped\n");
     }
     return 0;

@@ -184,12 +184,19 @@ func send(address string, args []string, _ bool) error {
 		return fmt.Errorf("%w: %v", errNobody, err)
 	}
 	if err := sendArgs(conn, args); err != nil {
-		if errors.Is(err, io.EOF) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) {
+		if peerDisconnected(err) {
 			return fmt.Errorf("%w: %v", errNobody, err)
 		}
 		return err
 	}
 	return nil
+}
+
+// Closing a listener with an unaccepted connection can surface as ENOTCONN
+// on Darwin. A timeout or a rejected argument does not imply a dead peer.
+func peerDisconnected(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ENOTCONN)
 }
 
 // discard removes a stale socket only if the path still points to the same file
