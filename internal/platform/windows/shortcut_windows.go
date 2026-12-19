@@ -124,9 +124,27 @@ func offerQueuedShortcut(event *message) (handled bool) {
 	if release {
 		return false
 	}
-	if state.offerShortcut(event.First, event.Second, modifiers()) {
+	mods := modifiers()
+	if state.offerShortcut(event.First, event.Second, mods) {
 		state.shortcutOffered = false
 		return true
+	}
+	// A terminal owns its Alt chords just as an accelerator owns a shortcut.
+	// Consume them before TranslateMessage can enqueue WM_SYSCHAR: consuming
+	// WM_SYSKEYDOWN later in windowProc cannot retract that menu message.
+	// Keep AltGr and IME input on their normal character translation path.
+	if state.textEnabled && state.textInput.Terminal && !state.imeComposing &&
+		mods&input.ModifierAlt != 0 && mods&(input.ModifierControl|input.ModifierMeta) == 0 {
+		handled := false
+		if state.wantsKeyReleases() {
+			handled = state.keyDown(event.First, event.Second, mods)
+		} else {
+			handled = state.textKey(event.First, event.Second, mods)
+		}
+		if handled {
+			state.shortcutOffered = false
+			return true
+		}
 	}
 	state.shortcutOffered = true
 	return false
