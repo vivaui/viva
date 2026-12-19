@@ -98,6 +98,9 @@ func TestNotificationIconCarriesABalloonWithoutShowingATrayEntry(t *testing.T) {
 	if data.State != notifyHidden || data.StateMask != notifyHidden {
 		t.Fatalf("notification state = %#x mask=%#x", data.State, data.StateMask)
 	}
+	if data.InfoFlags != notifyInfoUser|notifyInfoLargeIcon || data.BalloonIcon != 7 {
+		t.Fatalf("notification icon flags = %#x balloon icon = %#x", data.InfoFlags, data.BalloonIcon)
+	}
 	if syscall.UTF16ToString(data.Tip[:]) != "Motty" ||
 		syscall.UTF16ToString(data.InfoTitle[:]) != "Motty" ||
 		syscall.UTF16ToString(data.Info[:]) != "Motty is still running" {

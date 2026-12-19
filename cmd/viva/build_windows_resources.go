@@ -38,7 +38,7 @@ func (plan buildPlan) addWindowsResources(output string, warnings io.Writer) err
 		return err
 	}
 	patched, err := winres.Patch(program, ico, winres.Info{
-		Name: plan.manifest.App.Name, Description: plan.manifest.App.Name, Version: plan.manifest.App.Version,
+		Name: plan.manifest.App.Name, Description: plan.manifest.Windows.Publisher, Version: plan.manifest.App.Version,
 		Publisher: plan.manifest.Windows.Publisher, File: plan.executable + ".exe",
 	})
 	if errors.Is(err, winres.ErrHasResources) {
