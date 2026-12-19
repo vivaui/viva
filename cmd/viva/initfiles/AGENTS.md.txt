@@ -528,7 +528,8 @@ func (m *model) page() {
   `ChosenIndex()` reports the option index a click chose on a `ui.Choice` strip (the call the bound form uses itself), for
   a caller that needs the index. `ui.Tabs(&m.tab, tabs, nil)` is a tab strip with the same write; declare the active
   tab's content after it, for the value it wrote, and `TabClicked()` reports the tab index a click chose when you need the
-  index rather than the value. `ui.Divider()` has no vertical mode: put it in a `Row` to divide horizontally
+  index rather than the value. Chain `.Fit()` to size each tab to its label instead of sharing the strip's width.
+  `ui.Divider()` has no vertical mode: put it in a `Row` to divide horizontally
   (`Box.Vertical()` is for tabs, not a Divider).
 
 ### Tables
