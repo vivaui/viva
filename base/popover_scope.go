@@ -10,6 +10,14 @@ type popoverScope struct {
 	owned []*popoverRoute
 }
 
+// directPopover is a Popover declared at the page root, with no retained route:
+// the anchor element it hangs off and the caller's open state, so the paint
+// after layout can close it when the anchor is scrolled out of sight.
+type directPopover struct {
+	node int32
+	open *bool
+}
+
 type popoverRoute struct {
 	routeLife
 	overlayRoot
@@ -177,4 +185,32 @@ func (p *Page) trimPopoverRoutes() {
 		next[scope] = route
 	}
 	p.popoverRoutes, p.popoverPeak = next, len(next)
+}
+
+// popoversOutOfSight closes every Popover of this paint whose anchor is scrolled
+// out of sight, and reports whether any was: a panel hangs off its anchor while
+// any of it can be seen, and with none of it in view it closes as a press outside
+// closes it, so the paint is made again without it.
+func (p *Page) popoversOutOfSight() bool {
+	f := p.ctx.f
+	closed := false
+	for _, r := range p.popoverRoutes {
+		if r.page != p || r.open == nil || !*r.open || f.anchorInSight(&r.anchor) {
+			continue
+		}
+		*r.open = false
+		closed = true
+	}
+	for _, d := range p.directPopovers {
+		if d.open == nil || !*d.open || d.node < 0 || int(d.node) >= len(f.Nodes) {
+			continue
+		}
+		n := &f.Nodes[d.node]
+		if f.inSightOrPoint(n.Rect, n.Parent) {
+			continue
+		}
+		*d.open = false
+		closed = true
+	}
+	return closed
 }

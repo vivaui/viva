@@ -223,3 +223,44 @@ func (p *Page) trimAnchorNames() {
 	}
 	p.anchorNames, p.anchorNamePeak = next, len(next)
 }
+
+// anchorWatch is a post-layout check a popup like a HoverCard registers for the
+// element it hangs off: close runs once the anchor is wholly out of sight.
+type anchorWatch struct {
+	node  int32
+	close func()
+}
+
+// WatchAnchor asks the page to close a popup that hangs off anchor when no part
+// of anchor can be seen once the frame is laid out: close runs then, and the
+// paint is made again without the popup. Declare it while the popup is open. It
+// is the post-layout check for popups whose open state is not a Popover or
+// Menu declaration; those close their caller's *open themselves.
+func WatchAnchor(anchor Box, close func()) {
+	c := current()
+	anchor.N()
+	if anchor.f != c.f {
+		panic("ui: WatchAnchor anchor must be declared in the page being declared")
+	}
+	if close == nil {
+		panic("ui: WatchAnchor needs a close function")
+	}
+	c.page.anchorWatches = append(c.page.anchorWatches, anchorWatch{node: anchor.i, close: close})
+}
+
+func (p *Page) anchorWatchesOutOfSight() bool {
+	f := p.ctx.f
+	closed := false
+	for _, w := range p.anchorWatches {
+		if w.node < 0 || int(w.node) >= len(f.Nodes) {
+			continue
+		}
+		n := &f.Nodes[w.node]
+		if f.inSightOrPoint(n.Rect, n.Parent) {
+			continue
+		}
+		w.close()
+		closed = true
+	}
+	return closed
+}

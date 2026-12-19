@@ -344,6 +344,10 @@ func Modal(open *bool, title string, spec ModalSpec, body, footer func()) bool {
 	return base.Modal(open, title, spec, body, footer)
 }
 
+// WatchAnchor closes a popup like a HoverCard when no part of its anchor can be
+// seen after the frame is laid out: close runs then and the paint is made again.
+func WatchAnchor(anchor Box, close func()) { base.WatchAnchor(anchor, close) }
+
 func Popover(Anchor Box, open *bool, spec PopoverSpec, body func()) bool {
 	usePopover()
 	return base.Popover(Anchor, open, spec, body)

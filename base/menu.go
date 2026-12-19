@@ -923,6 +923,62 @@ func (p *Page) DeclareMenu(menu *MenuItems, scope gfx.Scope, open *bool, Anchor 
 	p.ensureMenuRoutes()
 }
 
+// menusOutOfSight closes every Menu declared in this paint whose anchor is
+// scrolled out of sight, and reports whether any was: a menu hangs off its
+// anchor while any of it can be seen, and with none of it in view it closes as a
+// press outside closes it. The paint is then made again with the menu closed.
+// A ContextMenu that the target opened has only its own shown state and stays
+// with the point it opened at.
+func (p *Page) menusOutOfSight() bool {
+	f := p.ctx.f
+	closed := false
+	for _, m := range p.menus {
+		if m.Parent != nil || m.open == nil || !*m.open {
+			continue
+		}
+		visible := false
+		if m.open == &m.shown && m.context {
+			// A ContextMenu the target opened has no caller open state: it closes
+			// with the target it was opened on.
+			visible = true
+			for i := range p.contexts {
+				t := &p.contexts[i]
+				if t.menu != m {
+					continue
+				}
+				switch {
+				case t.anchor != nil:
+					visible = f.anchorInSight(t.anchor)
+				case t.target >= 0 && t.f == f && int(t.target) < len(f.Nodes):
+					n := &f.Nodes[t.target]
+					visible = f.inSightOrPoint(n.Rect, n.Parent)
+				case t.field != nil && t.field.cache != nil:
+					visible = f.inSightOrPoint(t.field.cache.bounds, -1)
+				}
+				break
+			}
+		} else {
+			switch {
+			case m.anchor != nil:
+				visible = f.anchorInSight(m.anchor)
+			case m.Anchor >= 0:
+				if int(m.Anchor) < len(f.Nodes) {
+					n := &f.Nodes[m.Anchor]
+					visible = f.inSightOrPoint(n.Rect, n.Parent)
+				}
+			default:
+				visible = f.inSightOrPoint(m.at, -1)
+			}
+		}
+		if visible {
+			continue
+		}
+		*m.open = false
+		closed = true
+	}
+	return closed
+}
+
 func (p *Page) ensureMenuRoutes() {
 	if p.menuRoute == nil {
 		p.keyRoute, p.menuRoute = (*Page).RouteKey, (*Page).MenuKey

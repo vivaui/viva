@@ -462,6 +462,8 @@ type Page struct {
 	popupAnchorPeak     int
 	popoverRoutes       map[gfx.Scope]*popoverRoute
 	popoverPeak         int
+	directPopovers      []directPopover
+	anchorWatches       []anchorWatch
 	toastRoutes         map[gfx.Scope]*toastRoute
 	toastPeak           int
 	pickers             []*pickerRoute // the ColorPickers of the last paint
@@ -1206,6 +1208,10 @@ func (p *Page) clearPaintLists(Surface *gfx.Canvas) {
 	clear(p.layoutAnchors)
 	p.layoutAnchors = p.layoutAnchors[:0]
 	clear(p.popupAnchors)
+	clear(p.directPopovers)
+	p.directPopovers = p.directPopovers[:0]
+	clear(p.anchorWatches)
+	p.anchorWatches = p.anchorWatches[:0]
 	clear(p.fields)
 	p.fields = p.fields[:0]
 	clear(p.menus)
@@ -1297,8 +1303,8 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func()) {
 	if p.settleContainers() {
 		p.retry = true
 	}
-	if p.combosOutOfSight() || p.selectsOutOfSight() {
-		p.retry = true // a list closed with its field out of sight: the paint is made again without it
+	if p.combosOutOfSight() || p.selectsOutOfSight() || p.pickersOutOfSight() || p.popoversOutOfSight() || p.menusOutOfSight() || p.anchorWatchesOutOfSight() {
+		p.retry = true // a popup closed with its anchor out of sight: the paint is made again without it
 	}
 	if s := p.drag; s != nil && s.epoch != p.epoch {
 		s.Cancel()

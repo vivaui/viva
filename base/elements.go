@@ -460,6 +460,7 @@ func Popover(Anchor Box, open *bool, spec PopoverSpec, body func()) bool {
 		return false
 	}
 	p.overlay = true
+	p.directPopovers = append(p.directPopovers, directPopover{node: Anchor.i, open: open})
 	scope := p.BoundScope(pkPopover, unsafe.Pointer(open))
 	if spec.Scope.IsZero() {
 		spec.Scope = scope.At(0)

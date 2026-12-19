@@ -128,6 +128,17 @@ func (f *Frame) paintSwatch(n *Node, r Rect) {
 }
 
 func (s *ColorPickerState) paint(d *DrawContext, ID gfx.ID, look ColorPickerLook) {
+	if s.open {
+		s.closedBySight = false
+	}
+	if s.open && d.Canvas != nil && !d.Canvas.InSight(d.Rect, PageBounds()) {
+		// The panel is painted from the trigger: with the trigger scrolled out of
+		// sight it closes as a press outside closes it, rather than staying open
+		// over the page with its focus and keys belonging to no visible panel.
+		s.ClosePanel()
+		s.closedBySight = true
+		return
+	}
 	if PaintPickerPanel != nil {
 		PaintPickerPanel(s, d, ID, look)
 	}

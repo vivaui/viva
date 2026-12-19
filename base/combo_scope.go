@@ -228,10 +228,19 @@ func (p *Page) combosOutOfSight() bool {
 	f := p.ctx.f
 	closed := false
 	for _, s := range p.combos {
-		if s.list.Open && !s.disabled && !f.inSight(s.fieldRect(f), s.placeNode) {
-			s.list.Dismiss()
-			closed = true
+		if s.disabled || f.inSight(s.fieldRect(f), s.placeNode) {
+			continue
 		}
+		// The list's painter closes a list whose field it painted out of sight;
+		// Dismiss still drops what was typed, as for a press outside. A list the
+		// painter closed this paint was declared open by its route (route.open),
+		// and the paint is made again with it closed.
+		wasOpen := s.list.Open || s.route != nil && s.route.open
+		if !wasOpen && s.list.Query.String() == "" {
+			continue
+		}
+		s.list.Dismiss()
+		closed = true
 	}
 	return closed
 }

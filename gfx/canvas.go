@@ -2602,6 +2602,23 @@ func (canvas *Canvas) Unclip() {
 // declared outside it is not declared. An overlay starts at its own viewport.
 func (canvas *Canvas) ClipBounds() (Rect, bool) { return canvas.clipSnapshot() }
 
+// InSight reports whether any part of bounds can be seen: inside the open clips
+// and, when viewport has an area, inside viewport. A popup that hangs off an
+// anchor follows it while any of it is in sight, and closes when none of it is,
+// rather than floating over content that is not its anchor.
+func (canvas *Canvas) InSight(bounds, viewport Rect) bool {
+	if bounds.Width <= 0 || bounds.Height <= 0 {
+		return false
+	}
+	if viewport.Width > 0 && viewport.Height > 0 {
+		bounds = intersectCanvasRect(bounds, viewport)
+	}
+	if clip, ok := canvas.clipSnapshot(); ok {
+		bounds = intersectCanvasRect(bounds, clip)
+	}
+	return bounds.Width > 0 && bounds.Height > 0
+}
+
 // Clips returns the retained clip stack. The result is invalidated by the
 // next Reset.
 func (canvas *Canvas) Clips() []Clip {

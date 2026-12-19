@@ -300,6 +300,7 @@ func sortSearch(n int, f func(int) bool) int {
 func paintKeeps(n *Node, extra *Extra) bool {
 	return extra.nativeView != 0 || extra.presenced || extra.posed || extra.glided ||
 		extra.textArea != 0 || extra.focusGroup != 0 || extra.scrollState != nil ||
+		extra.picker != nil && extra.picker.open ||
 		n.Kind == KindTable || n.Flags&(flagDialog|flagAlertDialog|flagDrawer|flagPopover) != 0 ||
 		!n.FocusScope.IsZero() || n.Band != 0
 }
