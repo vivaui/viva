@@ -59,32 +59,14 @@ func paintTooltip(f *Frame) {
 	} else if state, _ := f.GetTooltip().(*tooltipState); state != nil && !state.Holding().IsZero() {
 		target = state.Holding()
 	}
-	if !f.HasTooltip(target) && !hitHasHint(f.Surface, target) {
-		// The pointer is on another frame's element (a page in a pane of this one),
-		// whose frame paints its tip, or on none. A canvas hit that carries a Hint of
-		// its own (a table heading painted through the canvas, for instance) is not a
-		// frame element, but HoverTooltip.Paint reads its Hint, so let it through too.
+	if !f.HasTooltip(target) {
+		// Only the frame that declared the target paints its tooltip. Embedded
+		// pages share the canvas, but retain their own tooltip state and bounds.
 		f.SetTooltipValue(nil)
 		return
 	}
 	frameTooltipState(f).Paint(f.Surface, f.Palette, f.GetBounds(), components.TooltipOptions{Layer: TooltipLayer, SideOf: f.TooltipSideOf},
 		f.Palette.TooltipDelay)
-}
-
-// hitHasHint reports whether id names a canvas hit that carries a Hint of its
-// own. A table heading is painted through the canvas rather than declared as a
-// frame element, so its tooltip travels on the hit itself; the guard above only
-// lets frame elements through, so a hit like this needs its own check.
-func hitHasHint(surface *gfx.Canvas, id gfx.ID) bool {
-	if id.IsZero() {
-		return false
-	}
-	for _, hit := range surface.Hits() {
-		if hit.ID == id && hit.Hint != "" {
-			return true
-		}
-	}
-	return false
 }
 
 // tooltipState is the tooltip state the layer above owns; the engine only keeps

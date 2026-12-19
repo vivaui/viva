@@ -411,6 +411,10 @@ type TableDecl struct {
 //	if row, ok := tbl.RowClicked(); ok { state.Select(row) }
 //	if col, ok := tbl.HeaderClicked(); ok { state.SortBy(col); data.Sort(state.Sort()) }
 func (f *Frame) Table(state *TableState, spec TableSpec) Box {
+	if len(spec.HeaderTooltips) != 0 {
+		f.tooltips = true
+		f.paintTooltipFn = (*Frame).paintTooltip
+	}
 	b := f.Box(kindTable)
 	n := &f.Nodes[b.i]
 	decls := &WidgetsOf(f).tables

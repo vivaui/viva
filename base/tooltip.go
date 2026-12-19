@@ -108,7 +108,8 @@ func (f *Frame) TooltipSideOf(ID gfx.ID) TooltipSide {
 	return TooltipBottom
 }
 
-// hasTooltip reports whether id names an element of this frame given a Tooltip.
+// HasTooltip reports whether id names a tooltip declared by this frame, either
+// on an element or on a table heading.
 // A Memo declares what it holds again while the pointer is on it, so the element
 // under the pointer is always one the frame declared.
 func (f *Frame) HasTooltip(ID gfx.ID) bool {
@@ -118,6 +119,22 @@ func (f *Frame) HasTooltip(ID gfx.ID) bool {
 	for _, i := range f.tipNodes {
 		if n := &f.Nodes[i]; n.ID == ID && f.Exts[n.Ext].tooltip != "" {
 			return true
+		}
+	}
+	if w, _ := f.controls.(*Widgets); w != nil {
+		for i := range w.tables {
+			t := &w.tables[i]
+			if t.spec.Header.IsZero() {
+				continue
+			}
+			for column, hint := range t.spec.HeaderTooltips {
+				if column >= len(t.userColumns) {
+					break
+				}
+				if hint != "" && t.userColumns[column].Sortable && t.spec.Header.At(column) == ID {
+					return true
+				}
+			}
 		}
 	}
 	return false
