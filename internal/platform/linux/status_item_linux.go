@@ -440,6 +440,7 @@ type linuxStatusItem struct {
 	name     string
 	tooltip  string
 	icon     platform.StatusIcon
+	iconFile string
 	onClick  func(platform.StatusClick)
 	menu     *dbusmenu.Object // nil for an icon without a menu
 	removed  atomic.Bool
@@ -495,9 +496,15 @@ func (services *desktopServices) AddStatusItem(config platform.StatusItemConfig)
 		services.dropStatusIfEmpty()
 		return nil, fmt.Errorf("linux: the bus name %s is taken", item.name)
 	}
+	if err := item.storeIcon(config.Icon); err != nil {
+		notifier.release(item)
+		services.dropStatusIfEmpty()
+		return nil, err
+	}
 	notifier.items[item.name] = item
 	if err := notifier.register(item); err != nil {
 		notifier.release(item)
+		item.clearIconFile()
 		delete(notifier.items, item.name)
 		services.dropStatusIfEmpty()
 		return nil, fmt.Errorf("%w: %v", platform.ErrStatusAreaUnavailable, err)
@@ -616,6 +623,10 @@ func (notifier *statusNotifier) release(item *linuxStatusItem) {
 // closeStatus drops the bus connection, and with it every icon.
 func (services *desktopServices) closeStatus() {
 	if services.status != nil {
+		for _, item := range services.status.items {
+			item.removed.Store(true)
+			item.clearIconFile()
+		}
 		services.status.conn.Close()
 		services.status = nil
 		services.host.rebuildPoll()
@@ -674,6 +685,7 @@ func (services *desktopServices) drainStatusRemovals() {
 	for _, name := range names {
 		if item := notifier.items[name]; item != nil {
 			notifier.release(item)
+			item.clearIconFile()
 			notifier.forgetItem(item)
 			delete(notifier.items, name)
 		}
@@ -867,7 +879,10 @@ func (item *linuxStatusItem) writeProperty(e *dbus.Encoder, name string) bool {
 	case "WindowId":
 		e.Variant("u")
 		e.Uint32(0)
-	case "IconName", "OverlayIconName", "AttentionIconName", "AttentionMovieName":
+	case "IconName":
+		e.Variant("s")
+		e.String(item.iconFile)
+	case "OverlayIconName", "AttentionIconName", "AttentionMovieName":
 		e.Variant("s")
 		e.String("")
 	case "IconPixmap":
@@ -974,6 +989,9 @@ func (item *linuxStatusItem) SetIcon(icon platform.StatusIcon) error {
 	}
 	if item.removed.Load() {
 		return errors.New("linux: status item is removed")
+	}
+	if err := item.storeIcon(icon); err != nil {
+		return err
 	}
 	item.icon = icon
 	return item.notifier.conn.Emit(itemPath, itemInterface, "NewIcon", "", nil)

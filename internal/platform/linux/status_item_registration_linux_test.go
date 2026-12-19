@@ -88,7 +88,9 @@ func statusTestServices(t *testing.T, owned ...string) (*desktopServices, *fakeS
 	previous := dialStatus
 	dialStatus = func() (statusConnection, error) { return conn, nil }
 	t.Cleanup(func() { dialStatus = previous })
-	return &desktopServices{host: &fakeBusHost{posts: make(chan uint32, 4)}}, conn
+	services := &desktopServices{host: &fakeBusHost{posts: make(chan uint32, 4)}}
+	t.Cleanup(services.closeStatus)
+	return services, conn
 }
 
 // A host that has not acknowledged the registration yet still asks the icon
