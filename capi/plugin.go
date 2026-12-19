@@ -124,6 +124,7 @@ type Instance struct {
 	drawSeq     uint64
 	scrolls     map[string]*scrollEntry
 	lists       map[string]*listEntry
+	markdowns   map[string]*markdownEntry
 	drawTargets map[string][]drawTarget
 }
 

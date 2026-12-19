@@ -111,6 +111,7 @@ var Whitelist = assemble(
 	tableBegin,
 	layoutChildren,
 	table,
+	markdownSpec,
 )
 
 func assemble(modules ...Spec) Spec {
