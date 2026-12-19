@@ -11,11 +11,11 @@ import (
 
 // Combobox is a field over choices that filters them as the user types, *value the
 // chosen one: the arrows move through what matches, Enter or a click chooses, and
-// Escape, Tab or a press outside closes the list and drops what was typed. It is
-// Select for a list too long to scroll through, typed into with the platform's
-// text service and input methods. label names it, for assistive technology and as
-// its placeholder until Placeholder says otherwise; nameOf names the choices, or is
-// nil for strings.
+// Escape, Tab, a press outside or the field being scrolled out of sight closes the list
+// and drops what was typed. It is Select for a list too long to scroll through, typed
+// into with the platform's text service and input methods. label names it, for assistive
+// technology and as its placeholder until Placeholder says otherwise; nameOf names the
+// choices, or is nil for strings.
 //
 //	ui.Combobox(&m.timezone, zones, Zone.String, "Time zone").Width(240)
 //
@@ -24,6 +24,10 @@ import (
 // Created reports for the application to add. Describe gives choices a detail, text to
 // search by and a disabled state. InitiallyOpen and InitialQuery start the list open
 // with a search, once; Invalid marks the field as one whose value is wrong.
+//
+// The list hangs off the field, over the clips around it, and follows it while any
+// part of the field can be seen: a page that scrolls under it moves the list with
+// its field, and takes the list away with it.
 //
 // A Memo retains the field's input routes and its list: the open list is
 // declared on its own each paint, with the focus, dismissal and viewport
@@ -188,6 +192,19 @@ type ComboState struct {
 	layer                    uint16
 	initialOpenSet           bool // Box.InitiallyOpen has had its one say
 	initialQuerySet          bool // Box.InitialQuery has had its one say
+}
+
+// fieldRect is where the field lies once the frame is laid out: its own element, or
+// the element that kept its caller's place, at the offset the field had in it when the
+// caller last painted. The list hangs off it, as long as any of it can be seen.
+func (s *ComboState) fieldRect(f *Frame) Rect {
+	bounds := f.Nodes[s.placeNode].Rect.Offset(s.placeOffset.X, s.placeOffset.Y)
+	if s.placeOffset.Width > 0 && s.placeOffset.Height > 0 {
+		// The caller was kept: the element is the part that kept its place, and
+		// the offset is where the field lies in it, with the field's own size.
+		bounds.Width, bounds.Height = s.placeOffset.Width, s.placeOffset.Height
+	}
+	return bounds
 }
 
 // comboKeyPrefix starts the Value of each option: a byte no one types, so an option

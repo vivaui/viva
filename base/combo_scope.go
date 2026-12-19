@@ -218,6 +218,24 @@ func (p *Page) finishComboOptions() {
 	}
 }
 
+// combosOutOfSight dismisses the list of every Combobox of this paint whose field is
+// scrolled out of sight, and reports whether any was. A list hangs off its field and
+// follows it while any of it can be seen; with none of it in view the list would
+// float over what is not its field and take keys for choices no one sees, so it
+// closes as a press outside closes it. It runs once the frame is laid out, and the
+// paint that showed the list is made again with it closed.
+func (p *Page) combosOutOfSight() bool {
+	f := p.ctx.f
+	closed := false
+	for _, s := range p.combos {
+		if s.list.Open && !s.disabled && !f.inSight(s.fieldRect(f), s.placeNode) {
+			s.list.Dismiss()
+			closed = true
+		}
+	}
+	return closed
+}
+
 func (p *Page) memoCombosUnchanged(memo *memoEntry) bool {
 	if scope := memo.comboScope(); scope != nil {
 		for _, r := range scope.routes {

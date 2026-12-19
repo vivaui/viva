@@ -370,6 +370,7 @@ type SelectDecl struct {
 	hint     string // the trigger's Hint
 	selected int
 	Surface  *gfx.Canvas
+	node     int32 // the trigger's element: where the list hangs off, once laid out
 	popup    int32 // the Popup that places the list, or -1 when it is closed
 	Visible  int   // how many options the list shows at once
 	layer    uint16
@@ -414,6 +415,10 @@ const (
 // Picked does the bookkeeping: a click on the trigger opens or closes the list, a click
 // outside it or on an option closes it, and it reports the option chosen. The labels
 // slice is kept until End.
+//
+// The list follows its trigger while any part of the trigger can be seen, and closes
+// when none of it is: a page that scrolls under it moves the list with its trigger, and
+// takes the list away with it.
 func (f *Frame) Select(scope gfx.Scope, state *SelectState, labels []string, selected int) Box {
 	b := f.SelectBase(scope, state, labels, selected)
 	n := &f.Nodes[b.i]
@@ -443,7 +448,7 @@ func (f *Frame) SelectBase(scope gfx.Scope, state *SelectState, labels []string,
 	b := f.Box(kindSelect)
 	n := &f.Nodes[b.i]
 	n.Aux = int32(len(WidgetsOf(f).selects))
-	d := SelectDecl{scope: scope, state: state, labels: labels, selected: selected, Surface: f.Surface, popup: -1, layer: f.WidgetLayer() + 1, rects: -1}
+	d := SelectDecl{scope: scope, state: state, labels: labels, selected: selected, Surface: f.Surface, node: b.i, popup: -1, layer: f.WidgetLayer() + 1, rects: -1}
 	d.Visible = selectRows(len(labels), f.bounds.Height)
 	if state.listMaxHeight > 0 {
 		d.Visible = min(d.Visible, listRowsForHeight(len(labels), state.listMaxHeight))

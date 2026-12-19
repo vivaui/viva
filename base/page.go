@@ -1297,6 +1297,9 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func()) {
 	if p.settleContainers() {
 		p.retry = true
 	}
+	if p.combosOutOfSight() || p.selectsOutOfSight() {
+		p.retry = true // a list closed with its field out of sight: the paint is made again without it
+	}
 	if s := p.drag; s != nil && s.epoch != p.epoch {
 		s.Cancel()
 	}

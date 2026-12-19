@@ -102,11 +102,9 @@ func (x *ComboState) GetF() *Frame { return x.f }
 // GetDisabled reads the disabled of ComboState for the styled painting layer.
 func (x *ComboState) GetDisabled() bool { return x.disabled }
 
-// GetPlaceNode reads the placeNode of ComboState for the styled painting layer.
-func (x *ComboState) GetPlaceNode() int32 { return x.placeNode }
-
-// GetPlaceOffset reads the placeOffset of ComboState for the styled painting layer.
-func (x *ComboState) GetPlaceOffset() Rect { return x.placeOffset }
+// FieldRect reads where the Combobox's field lies once the frame is laid out, for the
+// styled painting layer: the list is painted from it.
+func (x *ComboState) FieldRect(f *Frame) Rect { return x.fieldRect(f) }
 
 // GetGen reads the gen of ComboState for the styled painting layer.
 func (x *ComboState) GetGen() uint32 { return x.gen }

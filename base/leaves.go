@@ -138,13 +138,20 @@ func (b Box) Status(status style.Status) Box {
 //	if m.loading { f.Spinner() }
 func (f *Frame) Spinner() Box { return f.Box(kindSpinner) }
 
-// visible reports whether any of element n is inside the frame and every clip it sits
+// Visible reports whether any of element n is inside the frame and every clip it sits
 // in: the elements that animate ask for frames only then.
 func (f *Frame) Visible(n *Node) bool {
-	r := intersect(n.Rect, f.bounds)
-	for p := n.Parent; p >= 0 && r.Width > 0 && r.Height > 0; p = f.Nodes[p].Parent {
-		if f.Nodes[p].Flags&flagClip != 0 {
-			r = intersect(r, f.Nodes[p].Rect)
+	return f.inSight(n.Rect, n.Parent)
+}
+
+// inSight reports whether any part of r can be seen: inside the frame and every clip
+// from element from up to the root, as Visible asks of an element's own rectangle from
+// its parent. from is -1 when no element is around r.
+func (f *Frame) inSight(r Rect, from int32) bool {
+	r = intersect(r, f.bounds)
+	for ; from >= 0 && r.Width > 0 && r.Height > 0; from = f.Nodes[from].Parent {
+		if f.Nodes[from].Flags&flagClip != 0 {
+			r = intersect(r, f.Nodes[from].Rect)
 		}
 	}
 	return r.Width > 0 && r.Height > 0
