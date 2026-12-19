@@ -415,3 +415,60 @@ func BenchmarkReplaceCellGlyphsSteady(b *testing.B) {
 		}
 	}
 }
+
+func TestPlainLabelUpdatesMatchFreshFrame(t *testing.T) {
+	var c gfx.Canvas
+	builder := New(&c)
+	for _, n := range []int{5, 5, 5, 4, 6, 6} {
+		c.Reset()
+		for i := range n {
+			label := fmt.Sprint(i)
+			if i == 2 {
+				label = fmt.Sprint(n, len(builder.Labels()))
+			}
+			c.Label(label, gfx.Rect{X: float32(i) * 30, Y: 1, Width: 30, Height: 20}, gfx.TextStyle{Size: 12, Color: gfx.Color{Alpha: 1}})
+		}
+		got, err := builder.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := New(&c).Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(builder.Labels(), want.TextLabels) {
+			t.Fatal("retained labels differ from cold build")
+		}
+		if got.TextLabels != nil && !reflect.DeepEqual(got.TextLabels, want.TextLabels) {
+			t.Fatal("incomplete label payload")
+		}
+		if frame, err := builder.Build(); err != nil || frame.TextLabels != nil {
+			t.Fatal("redundant update", err)
+		}
+	}
+}
+
+func BenchmarkLabelPatch(b *testing.B) {
+	for _, n := range []int{400, 4000, 10000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			var c gfx.Canvas
+			for i := range n {
+				c.Label("label", gfx.Rect{Y: float32(i) * 16, Width: 80, Height: 16}, gfx.TextStyle{Size: 12, Color: gfx.Color{Alpha: 1}})
+			}
+			builder := New(&c)
+			if _, err := builder.Build(); err != nil {
+				b.Fatal(err)
+			}
+			labels := c.Texts()
+			values := [2]string{"odd", "even"}
+			b.ReportAllocs()
+			for i := 0; b.Loop(); i++ {
+				labels[n/2].Value = values[i%2]
+				frame, err := builder.Build()
+				if err != nil || len(frame.TextLabels) != n {
+					b.Fatal("incomplete update", err)
+				}
+			}
+		})
+	}
+}

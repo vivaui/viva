@@ -1318,6 +1318,7 @@ func benchmarkCodeEditorPaintSteady(b *testing.B, wrapSymbol bool) {
 // text: the rows of the edited line are laid out again for the new text.
 func BenchmarkCodeEditorRelayoutOnEdit(b *testing.B) {
 	base := strings.Repeat("key: value # comment with some 中文 and a long tail to wrap around the edge of the box\n", 12000)
+	edited := base + "x"
 	b.SetBytes(int64(len(base)))
 	for _, mode := range []string{"no wrap", "wrap", "indent guides"} {
 		b.Run(mode, func(b *testing.B) {
@@ -1331,7 +1332,7 @@ func BenchmarkCodeEditorRelayoutOnEdit(b *testing.B) {
 			for b.Loop() {
 				toggle = !toggle
 				if toggle {
-					f.snapshot.Value = base + "x"
+					f.snapshot.Value = edited
 				} else {
 					f.snapshot.Value = base
 				}

@@ -43,7 +43,7 @@ var forbidden = map[string][]string{
 
 var allowed = map[string][]string{
 	"style":      {"gfx", "text"},
-	"base":       {"gfx", "style", "text", "field", "keymap", "window"},
+	"base":       {"gfx", "style", "text", "field", "keymap", "window", "internal/textdiff"},
 	"components": {"base", "gfx", "style", "text", "field", "markdown", "keymap"},
 	"ui":         {"base", "components", "gfx", "style", "text", "field", "keymap", "window"},
 	// The page layer's host: the one page package that runs a window.

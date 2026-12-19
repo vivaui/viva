@@ -458,7 +458,6 @@ func (f *Frame) End() {
 	f.checkAttributes()
 	f.detachHidden()
 	f.applyRecipes()
-	f.resolveTables()
 	f.resolveDialogFocus()
 	root := &f.Nodes[0]
 	if f.Surface != nil {

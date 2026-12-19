@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/textdiff"
 	"github.com/vivaui/viva/text"
 )
 
@@ -571,6 +572,13 @@ func (layout *TextareaLayout) FitStyle(canvas *gfx.Canvas, value string, style g
 		layout.rewrap(text)
 	} else {
 		layout.Rows, layout.exact, layout.estimated = layout.Rows[:0], layout.exact[:0], 0
+		// Every paragraph contributes at least one row. Reserve those
+		// together, including the empty paragraph after a final newline.
+		if len(text) > cap(layout.Rows) {
+			n := strings.Count(text, "\n") + 1
+			layout.Rows = slices.Grow(layout.Rows, n)
+			layout.exact = slices.Grow(layout.exact, n)
+		}
 		layout.estimate(text, 0, len(text)+1)
 	}
 	layout.fitted, layout.fonts, layout.text = true, fonts, text
@@ -633,8 +641,8 @@ func (layout *TextareaLayout) estimate(text string, from, resume int) {
 // keeping the rows of the others.
 func (layout *TextareaLayout) rewrap(text string) {
 	old := layout.text
-	prefix := commonPrefix(old, text)
-	suffix := commonSuffix(old[prefix:], text[prefix:])
+	prefix := textdiff.Prefix(old, text)
+	suffix := textdiff.Suffix(old[prefix:], text[prefix:])
 	// The edit spans the paragraphs from the one the first changed byte is in to the
 	// one the last is in; the newline that ends that one is the first in the suffix.
 	from := strings.LastIndexByte(text[:prefix], '\n') + 1
@@ -785,31 +793,6 @@ func (layout *TextareaLayout) realizeUpTo(most int) int {
 	for layout.realize(0, most) {
 	}
 	return len(layout.Rows)
-}
-
-// commonPrefix is the length of the longest prefix a and b share, compared a block
-// at a time so a long text costs a memory comparison, not a loop over its bytes.
-func commonPrefix(a, b string) int {
-	n := min(len(a), len(b))
-	at := 0
-	for block := 4096; at+block <= n && a[at:at+block] == b[at:at+block]; at += block {
-	}
-	for at < n && a[at] == b[at] {
-		at++
-	}
-	return at
-}
-
-// commonSuffix is the length of the longest suffix a and b share.
-func commonSuffix(a, b string) int {
-	n := min(len(a), len(b))
-	at := 0
-	for block := 4096; at+block <= n && a[len(a)-at-block:len(a)-at] == b[len(b)-at-block:len(b)-at]; at += block {
-	}
-	for at < n && a[len(a)-at-1] == b[len(b)-at-1] {
-		at++
-	}
-	return at
 }
 
 // rowOf is the row the caret at offset is drawn on.

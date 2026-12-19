@@ -247,3 +247,36 @@ func NextRun(value string, from int) (start, end int, ok bool) {
 	}
 	return 0, 0, false
 }
+
+// FitWords finds a row break in a run of ASCII letters, digits and spaces.
+// Advances are additive, so a single pass finds the same last fitting word
+// as probing prefixes and then scanning for break opportunities. Anything
+// needing grapheme or punctuation rules goes through the full line breaker.
+func FitWords(line string, size, weight, width float32) (end int, ok bool) {
+	table := &advances[weightIndex(weight)]
+	total, last := 0, 0
+	seenWord := false
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if c == ' ' {
+			if seenWord {
+				last = i + 1
+			}
+			total += int(table[0])
+			continue
+		}
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			return 0, false
+		}
+		total += int(table[c-0x20])
+		if float32(total)*size/unitsPerEm > width {
+			if last != 0 {
+				return last, true
+			}
+			// A first cluster that overflows may extend beyond its ASCII base.
+			return i, i > 0
+		}
+		seenWord = true
+	}
+	return len(line), true
+}

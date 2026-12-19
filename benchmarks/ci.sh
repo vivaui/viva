@@ -12,18 +12,38 @@
 set -eu
 
 out=${1:?usage: ci.sh OUTFILE}
-root=${VIVA_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+. "$here/run.sh"
+root=${VIVA_ROOT:-"$here/.."}
 : >"$out"
 
 run() {
-    go test -C "$root" "$1" -run '^$' -bench "$2" -benchmem -count=5 -benchtime=200ms >>"$out"
+    pkg=$1
+    shift
+    run_benchmarks "$root" "$pkg" 200ms 5 "$@" >>"$out"
 }
 
-run ./internal/scene 'Benchmark(SceneNoChanges|SceneLocalizedUpdate)$'
-run ./internal/render 'BenchmarkStore'
-run ./internal/input 'Benchmark(HitTest10KMiss|FocusNext10K)$'
-run ./text 'Benchmark(CursorMoveMixedText|ReplaceComposition|TypingWithUndoHistory)$'
-run ./text/pinyin 'BenchmarkMatch'
-run ./ui 'Benchmark(WrapRows|WrapLines|DrawIcon)$'
-run ./components 'Benchmark(CheckboxPaint|MarkdownLayout)$'
-run ./app 'Benchmark(Painter(LabelledPage|SteadyStateRepaint|IconPageHoverToggle|ModalToggle|FirstFrame|EmptyWindow)|PointerCaretOwnership)$'
+run ./internal/scene SceneNoChanges SceneLocalizedUpdate
+run ./internal/render StoreAppendTail StoreDeleteAndAppend StoreDeleteShrink StoreLocalizedUpdate
+run ./internal/input HitTest10KMiss FocusNext10K
+run ./internal/textcache WorkingSet
+run ./text CursorMoveMixedText ReplaceComposition TypingWithUndoHistory TypeInLargeDocument
+run ./text/pinyin MatchInitials MatchFull MatchMiss
+run ./gfx WrapRows WrapLines DrawIcon
+run ./base TextareaLayoutOpen TextareaLayoutAppendLine FieldFollowAppendedLine
+run ./ui ScrolledRows3000Change ScrolledRows3000Hover List100k
+run ./components CheckboxPaint MarkdownLayout MarkdownSteadyPaint MarkdownViewClippedPaintSteady MarkdownCaretAtHit CodeEditorRelayoutOnEdit
+run ./app PainterLabelledPage PainterLabelledPageOneChanged PainterSteadyStateRepaint PainterIconPageHoverToggle PainterModalToggle PainterFirstFrame PainterEmptyWindow PointerCaretOwnership
+
+# The PR introducing a benchmark has no sample for it on the base revision.
+# Only the base checkout can omit these new fixtures.
+if [ -z "${VIVA_ROOT:-}" ] || grep -q '^func BenchmarkStyledWidthLayout(' "$root/gfx/text_widths_test.go"; then
+    run ./gfx StyledWidthLayout
+fi
+if [ -z "${VIVA_ROOT:-}" ] || grep -q '^func BenchmarkStoreMiddleEdits(' "$root/internal/render/store_bench_test.go"; then
+    run ./internal/render StoreMiddleEdits
+fi
+
+if [ -z "${VIVA_ROOT:-}" ] || grep -q '^func BenchmarkLabelPatch(' "$root/internal/framebuild/framebuild_test.go"; then
+    run ./internal/framebuild LabelPatch
+fi

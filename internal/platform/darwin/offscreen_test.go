@@ -664,3 +664,49 @@ func BenchmarkRasterizeTerminalScreenLigatures(b *testing.B) {
 		}
 	}
 }
+
+// The same run can appear at different origins and with different cell
+// spans. Compare the batch against independently rasterized single runs.
+func TestGridBatchMatchesIsolatedRuns(t *testing.T) {
+	const height = 28
+	words := []string{"界", "e\u0301", "👩‍💻", "==>", "界", "界", "界", "e\u0301", "👩‍💻", "==>"}
+	r, err := NewOffscreen(108, len(words)*height, 2, Color{Alpha: 1})
+	if err != nil {
+		t.Skip(err)
+	}
+	defer r.Close()
+	labels := make([]TextLabel, len(words))
+	for i, word := range words {
+		run := gfx.TextRun{Column: int32(1 + i%3), Bytes: int32(len(word)), Cells: int32(2 + i%2), Color: gfx.Color{Green: 1, Alpha: 1}, Ligatures: word == "==>"}
+		if i == 5 {
+			run.Italic = true
+			run.Weight = gfx.WeightBold
+		}
+		if i == 6 {
+			run.Color.Red = 1
+		}
+		labels[i] = TextLabel{Value: word, Y: float32(i * height), Width: 108, Height: height, FontSize: 14, Color: platform.Color{Alpha: 1}, Mono: true, CellWidth: 10, Runs: []gfx.TextRun{run}}
+	}
+	render := func(batch []TextLabel) []byte {
+		if err := r.Set(nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Set(nil, batch, nil); err != nil {
+			t.Fatal(err)
+		}
+		pix, _, _, err := r.Render()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pix
+	}
+	all := render(labels)
+	stride := len(all) / len(words)
+	for i := range labels {
+		single := render(labels[i : i+1])
+		start, end := i*stride, (i+1)*stride
+		if !bytes.Equal(all[start:end], single[start:end]) {
+			t.Fatalf("run %d %q differs in batch", i, words[i])
+		}
+	}
+}

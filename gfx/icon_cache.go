@@ -49,13 +49,8 @@ type iconCache struct {
 	entries map[iconKey][]iconTriangle
 }
 
-// iconPaintKey identifies a fully materialized icon: the tessellation, how it is
-// tinted, and the canvas state its triangles carry. Where the icon is and how
-// many rectangles came before it are applied when the entry is replayed: the
-// triangles are stored relative to the icon's origin, so moving an icon reuses
-// its entry instead of materializing a copy at every position. A repeated paint
-// can then be one translation per vertex instead of one Triangle fill per
-// triangle.
+// iconPaintKey identifies the material and canvas state of one icon.
+// Position and paint order can change without changing the material.
 type iconPaintKey struct {
 	icon    iconKey
 	tint    Color
@@ -64,9 +59,19 @@ type iconPaintKey struct {
 	hasClip bool
 }
 
+// Keep the first placement ready for a bulk copy. Moving icons use the
+// tessellator's original points: applying successive translation deltas
+// to rounded screen coordinates would accumulate error.
+type iconPaint struct {
+	triangles []Triangle
+	geometry  []iconTriangle
+	origin    Point
+	order     uint32
+}
+
 type iconPaintCache struct {
-	entries  map[iconPaintKey][]Triangle
-	previous map[iconPaintKey][]Triangle
+	entries  map[iconPaintKey]iconPaint
+	previous map[iconPaintKey]iconPaint
 }
 
 const iconPaintCacheLimit = 512
@@ -78,26 +83,26 @@ func (canvas *Canvas) iconPaints() *iconPaintCache {
 	return canvas.iconPaintCache
 }
 
-func (cache *iconPaintCache) get(key iconPaintKey) ([]Triangle, bool) {
+func (cache *iconPaintCache) get(key iconPaintKey) (iconPaint, bool) {
 	if triangles, ok := cache.entries[key]; ok {
 		return triangles, true
 	}
 	triangles, ok := cache.previous[key]
 	if !ok {
-		return nil, false
+		return iconPaint{}, false
 	}
 	delete(cache.previous, key)
 	cache.put(key, triangles)
 	return triangles, true
 }
 
-func (cache *iconPaintCache) put(key iconPaintKey, triangles []Triangle) {
+func (cache *iconPaintCache) put(key iconPaintKey, triangles iconPaint) {
 	if cache.entries == nil {
-		cache.entries = make(map[iconPaintKey][]Triangle, 64)
+		cache.entries = make(map[iconPaintKey]iconPaint, 64)
 	}
 	if len(cache.entries) >= iconPaintCacheLimit {
 		cache.previous = cache.entries
-		cache.entries = make(map[iconPaintKey][]Triangle, 64)
+		cache.entries = make(map[iconPaintKey]iconPaint, 64)
 	}
 	cache.entries[key] = triangles
 }
@@ -135,13 +140,27 @@ func (canvas *Canvas) drawIconCached(icon Icon, fit float32, origin Point, tint 
 	paintKey := iconPaintKey{icon: key, tint: tint, layer: layer, clip: clip, hasClip: hasClip}
 	paints := canvas.iconPaints()
 	if cached, ok := paints.get(paintKey); ok {
-		canvas.triangles = slices.Grow(canvas.triangles, len(cached))
-		for index := range cached {
-			triangle := cached[index]
-			triangle.Points = translatePoints(triangle.Points, origin)
-			triangle.Order = canvas.nextOrder()
-			canvas.triangles = append(canvas.triangles, triangle)
+		start := len(canvas.triangles)
+		canvas.triangles = append(canvas.triangles, cached.triangles...)
+		placed := canvas.triangles[start:]
+		if cached.origin != origin {
+			for i := range placed {
+				points := &placed[i].Points
+				source := points
+				if cached.geometry != nil {
+					source = &cached.geometry[i].points
+				}
+				points[0] = Point{source[0].X + origin.X, source[0].Y + origin.Y}
+				points[1] = Point{source[1].X + origin.X, source[1].Y + origin.Y}
+				points[2] = Point{source[2].X + origin.X, source[2].Y + origin.Y}
+				placed[i].Order = canvas.order + uint32(i) + 1
+			}
+		} else if cached.order != canvas.order {
+			for i := range placed {
+				placed[i].Order = canvas.order + uint32(i) + 1
+			}
 		}
+		canvas.order += uint32(len(placed))
 		return
 	}
 	cache := canvas.icons()
@@ -153,7 +172,12 @@ func (canvas *Canvas) drawIconCached(icon Icon, fit float32, origin Point, tint 
 		}
 		cache.entries[key] = triangles
 	}
-	relative := make([]Triangle, 0, len(triangles))
+	// Layered icons can drop invisible triangles. Keep those entries
+	// relative because indices need no longer match the original geometry.
+	paint := iconPaint{triangles: make([]Triangle, 0, len(triangles)), order: canvas.order}
+	if len(icon.Layers) == 0 {
+		paint.origin, paint.geometry = origin, triangles
+	}
 	canvas.triangles = slices.Grow(canvas.triangles, len(triangles))
 	for index := range triangles {
 		cached := &triangles[index]
@@ -173,12 +197,17 @@ func (canvas *Canvas) drawIconCached(icon Icon, fit float32, origin Point, tint 
 				continue
 			}
 		}
-		relative = append(relative, triangle)
-		triangle.Points = translatePoints(triangle.Points, origin)
 		triangle.Order = canvas.nextOrder()
+		if paint.geometry == nil {
+			paint.triangles = append(paint.triangles, triangle)
+		}
+		triangle.Points = translatePoints(triangle.Points, origin)
+		if paint.geometry != nil {
+			paint.triangles = append(paint.triangles, triangle)
+		}
 		canvas.triangles = append(canvas.triangles, triangle)
 	}
-	paints.put(paintKey, relative)
+	paints.put(paintKey, paint)
 }
 
 // translatePoints moves a triangle stored relative to an icon's origin onto the

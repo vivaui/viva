@@ -245,6 +245,7 @@ type FontThickener interface {
 // install ReferenceTextEngine.
 func (canvas *Canvas) SetTextEngine(engine TextEngine) {
 	canvas.engine = engine
+	canvas.engineID = nil
 	canvas.aware, _ = engine.(FontFamilyAware)
 	canvas.monoCells, _ = engine.(MonoCellEngine)
 	canvas.cellSizes = cellSizeMemos{}

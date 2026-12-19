@@ -492,6 +492,7 @@ type Page struct {
 	dragRoutes          map[dragRouteKey]*dragRoute
 	dragPeak            int
 	contexts            []contextTarget  // the ContextMenus of the last paint, which Shift+F10 opens
+	editMenusFn         func(*Page)      // installed by the first field with an edit menu, including memoized fields
 	editFocus           gfx.ID           // the field whose edit menu item was chosen, which takes the keyboard in the next paint
 	combos              []*ComboState    // the Comboboxes of the last paint
 	trees               []*TreeState     // the Trees of the last paint
@@ -1284,7 +1285,16 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func()) {
 	p.finishTreeOptions()
 	p.finishPickerOptions()
 	p.finishSelectOptions()
-	p.declareEditMenus()
+	// Selection areas also return focus, even on pages without editors.
+	if !p.editFocus.IsZero() {
+		if Surface != nil {
+			Surface.RequestFocusOnce(p.editFocus)
+		}
+		p.editFocus = gfx.ID{}
+	}
+	if p.editMenusFn != nil && len(p.fields) != 0 {
+		p.editMenusFn(p)
+	}
 	p.memoRoots.finish(p)
 	p.finishShortcuts()
 	p.declaring = false

@@ -656,7 +656,9 @@ func (f *Frame) measureBaseline(n *Node) {
 			value := f.childBaseline(n, child)
 			if n.Dir == row || n.Dir == flow {
 				for k := n.First; k >= 0 && (n.Dir == row || f.Nodes[k].GridRow == 0); k = f.Nodes[k].Next {
-					value = max(value, f.childBaseline(n, &f.Nodes[k]))
+					if k != c {
+						value = max(value, f.childBaseline(n, &f.Nodes[k]))
+					}
 				}
 			}
 			n.Baseline = value

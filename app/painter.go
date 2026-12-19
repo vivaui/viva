@@ -2146,6 +2146,16 @@ func (painter *painter) syncSemantics(incremental bool) (changed bool) {
 	pendingCount := 0
 	trap := painter.canvas.TrappedFocusScope()
 	canvasHits := painter.canvas.Hits()
+	if cap(hits) == 0 && len(canvasHits) != 0 {
+		controls := 0
+		for i := range canvasHits {
+			h := &canvasHits[i]
+			if !h.Block && !h.MovesWindow && !h.Presentational && !h.IsLabel && !h.Backdrop && (trap.IsZero() || h.Scope == trap) {
+				controls++
+			}
+		}
+		hits = slices.Grow(hits, controls)
+	}
 	// incremental is set when only the hit list changed: the focus, text state
 	// and view are the same, so a control whose hit and label are unchanged
 	// keeps its accessibility node. The paint's hit diff names the few ids
