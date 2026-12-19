@@ -282,7 +282,8 @@ func (state *linuxTextInput) applyUpdate(update platform.TextInputUpdate) (bool,
 		state.caret = render.Rectangle{}
 		return true, nil
 	}
-	if !state.enabled || update.Input.Target != state.input.Target {
+	if !state.enabled || update.Input.Target != state.input.Target || update.Input.DisableIME != state.input.DisableIME {
+		state.compose.reset()
 		state.scroll, state.dragging = 0, false
 	}
 	state.input = *update.Input

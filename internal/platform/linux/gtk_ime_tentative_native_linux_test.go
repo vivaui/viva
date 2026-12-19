@@ -156,7 +156,7 @@ func (p *gtkTentativeProbe) keyEvent(ctx uintptr, symbol, state uint32, kind gdk
 	}
 	window := g.widgetGetWindow(p.w.toplevel)
 	device := p.keys.keyboard(g.gdkDisplaySeat(g.gdkDisplayDefault()))
-	if window == 0 || device == 0 || ctx == 0 {
+	if window == 0 || device == 0 || ctx == 0 && !p.keyIngress {
 		return fmt.Errorf("native window/keyboard/context unavailable")
 	}
 	event := p.keys.newEvent(int32(kind))

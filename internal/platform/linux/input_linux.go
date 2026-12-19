@@ -414,7 +414,7 @@ func (router eventRouter) deliverTyped(keyEvent platform.KeyEvent, keysym uint32
 func (router eventRouter) deliverTypedWithShortcut(keyEvent platform.KeyEvent, keysym uint32, shortcut platform.KeyEvent) error {
 	composing := router.text != nil && router.text.state.Composing || router.ime != nil && router.ime.composing()
 	composedText := router.text != nil && router.text.compose.pending()
-	if router.text != nil {
+	if router.text != nil && !router.text.input.DisableIME {
 		compose := &router.text.compose
 		if keyEvent.Modifiers&(input.ModifierControl|input.ModifierAlt|input.ModifierMeta) != 0 {
 			compose.reset()

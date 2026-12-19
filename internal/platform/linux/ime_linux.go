@@ -150,6 +150,15 @@ func (ime *linuxIME) sync() {
 	if ime.dead || ime.text.closed || ime.app.firstErr != nil || ime.app.quit {
 		return
 	}
+	if ime.text.input.DisableIME {
+		// A raw-key surface must not wait for pending IME answers. Destroying
+		// the old context dismisses candidates and invalidates its callbacks;
+		// restoring text focus creates a fresh context in the selected daemon.
+		if ime.context != nil {
+			ime.retire()
+		}
+		return
+	}
 	if ime.context != nil && !ime.sameOwner() {
 		// The shared app layer settles the outgoing editor's tentative
 		// composition before publishing a different target; this only drops
