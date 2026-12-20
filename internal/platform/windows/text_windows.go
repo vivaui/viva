@@ -35,6 +35,11 @@ type textServices struct {
 	// terminal's face — whose weights the application names apart from the interface's
 	// (SetMonoWeights). They also choose the cell the terminal is laid out on.
 	monoMainWeight, monoBoldWeight uint32
+	// language is the BCP 47 tag the text formats are made with, "" for the user's
+	// own locale. DirectWrite uses the format's locale for its font fallback and
+	// language-specific shaping, so a Traditional Chinese label takes a Traditional
+	// Chinese fallback font whatever the system locale is. Set by SetTextLanguage.
+	language string
 }
 type labelTexture struct {
 	label         platform.TextLabel
@@ -134,7 +139,6 @@ func (services *textServices) formatMono(name string, size, weight float32, ital
 // formatWeight is a DirectWrite text format of a family at a DirectWrite weight.
 func (services *textServices) formatWeight(name string, size float32, weight uint32, italic bool) (uintptr, error) {
 	family, _ := syscall.UTF16PtrFromString(name)
-	locale, _ := syscall.UTF16PtrFromString("")
 	var format uintptr
 	style := uint32(0) // DWRITE_FONT_STYLE_NORMAL
 	if italic {
@@ -143,6 +147,7 @@ func (services *textServices) formatWeight(name string, size float32, weight uin
 	// The collection the application's fonts joined, or the system's when it registered none.
 	customFonts.RLock()
 	defer customFonts.RUnlock()
+	locale, _ := syscall.UTF16PtrFromString(services.language)
 	status := services.createFormat(services.write, family, customFonts.collection, weight, style, 5, size, locale, &format)
 	return format, hresult(status)
 }

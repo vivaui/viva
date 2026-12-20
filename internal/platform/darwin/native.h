@@ -710,6 +710,11 @@ int viva_measure_text(
 // viva_text_set_family names the family viva_text_line_create shapes in, or "" (or
 // NULL) for the system font. It copies the name; call it before any line is shaped.
 void viva_text_set_family(const char *family);
+// viva_text_set_language names the language the text is written in as a BCP 47 tag,
+// or "" for the system's own. CoreText draws the characters the face lacks with the
+// default cascade list for that language, so a Traditional Chinese label gets the
+// Traditional Chinese fallback faces. It returns whether the language changed.
+int viva_text_set_language(const char *language);
 // viva_text_set_interface_weights names the OS/2 weights the interface's main and bold
 // text are drawn at (0 for the platform's own); it returns whether either changed.
 int viva_text_set_interface_weights(int main, int bold);

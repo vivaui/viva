@@ -7,6 +7,7 @@ import (
 	"math"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
@@ -65,13 +66,19 @@ type textServices struct {
 	// contextSetRoundGlyphs is pango_context_set_round_glyph_positions (Pango 1.44); nil
 	// before it.
 	contextSetRoundGlyphs func(uintptr, int32)
-	fontNew               func() uintptr
-	fontFree              func(uintptr)
-	fontSetFamily         func(uintptr, *byte)
-	fontSetAbsoluteSize   func(uintptr, float64)
-	fontSetWeight         func(uintptr, int32)
-	fontSetStyle          func(uintptr, int32)
-	objectUnref           func(uintptr)
+	// contextSetLanguage, languageFromString and languageGetDefault are Pango's
+	// language selection: a layout's language picks the font fallback and shaping
+	// for the text, as pango_language_from_string names a BCP 47 tag.
+	contextSetLanguage  func(uintptr, uintptr)
+	languageFromString  func(*byte) uintptr
+	languageGetDefault  func() uintptr
+	fontNew             func() uintptr
+	fontFree            func(uintptr)
+	fontSetFamily       func(uintptr, *byte)
+	fontSetAbsoluteSize func(uintptr, float64)
+	fontSetWeight       func(uintptr, int32)
+	fontSetStyle        func(uintptr, int32)
+	objectUnref         func(uintptr)
 
 	imageSurfaceCreateForData func(*byte, int32, int32, int32, int32) uintptr
 	surfaceStatus             func(uintptr) int32
@@ -105,6 +112,8 @@ type textServices struct {
 	cairoPaint             func(uintptr)
 	appliedFonts           fontSettings
 	hasAppliedFonts        bool
+	appliedLanguage        string
+	hasAppliedLanguage     bool
 	// hintMetrics is the cairo_hint_metrics_t of this context's font options.
 	hintMetrics int32
 }
@@ -193,6 +202,9 @@ func loadTextAPI() (*textServices, error) {
 	purego.RegisterLibFunc(&services.fontOptionsHintMetrics, services.cairo, "cairo_font_options_set_hint_metrics")
 	purego.RegisterLibFunc(&services.fontOptionsSubpixel, services.cairo, "cairo_font_options_set_subpixel_order")
 	purego.RegisterLibFunc(&services.contextSetFontOptions, services.pangoCairo, "pango_cairo_context_set_font_options")
+	purego.RegisterLibFunc(&services.contextSetLanguage, services.pango, "pango_context_set_language")
+	purego.RegisterLibFunc(&services.languageFromString, services.pango, "pango_language_from_string")
+	purego.RegisterLibFunc(&services.languageGetDefault, services.pango, "pango_language_get_default")
 	purego.RegisterLibFunc(&services.updateLayout, services.pangoCairo, "pango_cairo_update_layout")
 	purego.RegisterLibFunc(&services.showLayout, services.pangoCairo, "pango_cairo_show_layout")
 	return services, nil
@@ -256,10 +268,46 @@ func newTextServicesWithFontMap(isolated bool) (*textServices, error) {
 	return &services, nil
 }
 
+// activeTextLanguage is the BCP 47 tag the application named for the text it draws,
+// nil until it names one; the contexts of every Pango textServices follow it.
+var activeTextLanguage atomic.Pointer[string]
+
+// currentTextLanguage is the language the application named, or "" for the desktop's own.
+func currentTextLanguage() string {
+	if tag := activeTextLanguage.Load(); tag != nil {
+		return *tag
+	}
+	return ""
+}
+
+// useLanguage gives the context language, when it differs from the one the context
+// already has: Pango chooses the fonts that draw what a face lacks, and shapes its
+// text, for the language of the layout.
+func (services *textServices) useLanguage(language string) {
+	if services.contextSetLanguage == nil || (services.hasAppliedLanguage && services.appliedLanguage == language) {
+		return
+	}
+	var pointer uintptr
+	if language == "" {
+		if services.languageGetDefault != nil {
+			pointer = services.languageGetDefault()
+		}
+	} else if services.languageFromString != nil {
+		tag := cString(language)
+		pointer = services.languageFromString(&tag[0])
+		runtime.KeepAlive(tag)
+	} else {
+		return
+	}
+	services.contextSetLanguage(services.context, pointer)
+	services.appliedLanguage, services.hasAppliedLanguage = language, true
+}
+
 // useFonts gives the Pango context the font options of the desktop, as a GTK application does:
 // the antialiasing, hint style and subpixel order that are set, with hinted metrics, and the
 // fontconfig default for what is not.
 func (services *textServices) useFonts(settings fontSettings) {
+	services.useLanguage(currentTextLanguage())
 	if services.hasAppliedFonts && services.appliedFonts == settings {
 		return
 	}

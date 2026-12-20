@@ -13,13 +13,14 @@ import (
 // inkKey names a glyph run as drawRuns draws it in a cell span: what decides how far its ink goes
 // past the cells.
 type inkKey struct {
-	family string
-	size   float32
-	weight float32
-	chosen int32   // the weight weight is drawn at under the terminal's choice
-	span   float32 // the width of the cells it is drawn in, in device pixels
-	italic bool
-	text   string
+	family   string
+	size     float32
+	weight   float32
+	chosen   int32   // the weight weight is drawn at under the terminal's choice
+	span     float32 // the width of the cells it is drawn in, in device pixels
+	italic   bool
+	language string // the BCP 47 tag the run is drawn with (currentTextLanguage)
+	text     string
 }
 
 // inkCacheLimit bounds the glyph runs whose reach is kept; the cache starts over when it is full.
@@ -45,7 +46,7 @@ func (services *textServices) ownedColumns(label platform.TextLabel, family stri
 		if run.Cells <= 0 || run.Ligatures || piece == "" || printableASCII(piece) || !utf8.ValidString(piece) {
 			continue
 		}
-		reach, ok := services.inkReach(inkKey{family: family, size: label.FontSize * scale, weight: run.Weight, chosen: chosenMonoWeight(run.Weight), span: float32(float64(run.Cells) * pitch), italic: run.Italic, text: piece})
+		reach, ok := services.inkReach(inkKey{family: family, size: label.FontSize * scale, weight: run.Weight, chosen: chosenMonoWeight(run.Weight), span: float32(float64(run.Cells) * pitch), italic: run.Italic, language: currentTextLanguage(), text: piece})
 		if !ok || (reach.Left <= 0 && reach.Right <= 0) {
 			continue
 		}
