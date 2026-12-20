@@ -238,6 +238,114 @@ func TestStoreInsertsInTheMiddleAlongsideAChangeToItsSuccessor(t *testing.T) {
 	}
 }
 
+func checkStoreInstances(t *testing.T, store *Store, want ...scene.ID) {
+	t.Helper()
+	if got := order(store); !slices.Equal(got, want) {
+		t.Fatalf("paint order = %v, want %v", got, want)
+	}
+	for index, id := range want {
+		slot, _ := id.Slot()
+		if got := store.instanceIndex(slot, id); got != index {
+			t.Fatalf("instance of %d = %d, want %d", id, got, index)
+		}
+	}
+}
+
+func TestStoreInsertsRunInLinkedOrderAfterDeletes(t *testing.T) {
+	graph := scene.New()
+	root := graph.Root()
+	first, _ := graph.AddRectangle(root, scene.Rect{}, scene.Color{})
+	var removed [3]scene.ID
+	for index := range removed {
+		removed[index], _ = graph.AddRectangle(root, scene.Rect{}, scene.Color{})
+	}
+	anchor, _ := graph.AddRectangle(root, scene.Rect{}, scene.Color{})
+	tail, _ := graph.AddRectangle(root, scene.Rect{}, scene.Color{})
+	var store Store
+	if _, err := store.Apply(graph.DrainChanges(nil)); err != nil {
+		t.Fatal(err)
+	}
+
+	// The successor is dirty first and the two inserts arrive in reverse
+	// paint order. The anchor's index changes when the deletes compact.
+	graph.SetRectangle(tail, scene.Rect{X: 42}, scene.Color{})
+	for _, id := range removed {
+		graph.Remove(id)
+	}
+	triangle, _ := graph.InsertTriangle(root, anchor, [3]scene.Point{{X: 7}}, scene.Color{}, 5, scene.Shade{}, nil)
+	rounded, _ := graph.InsertRoundedRectangle(root, anchor, scene.Rect{X: 4}, scene.Color{}, 2)
+	update, err := store.Apply(graph.DrainChanges(nil))
+	if err != nil || update != (Update{First: 1, Count: 4, Shrink: true}) {
+		t.Fatalf("mixed insert = %+v, err %v", update, err)
+	}
+	checkStoreInstances(t, &store, first, anchor, rounded, triangle, tail)
+	got := store.Rectangles()
+	if got[2].Radius != 2 || got[3].Points[0].X != 7 || got[3].EdgeMask != 5 || got[4].Bounds.X != 42 {
+		t.Fatalf("inserted run and successor = %+v", got[2:])
+	}
+}
+
+func TestStoreInsertsSeparateRunsAndResumesAnEarlierRun(t *testing.T) {
+	graph := scene.New()
+	root := graph.Root()
+	first, _ := graph.AddRectangle(root, scene.Rect{}, scene.Color{})
+	middle, _ := graph.AddRectangle(root, scene.Rect{}, scene.Color{})
+	last, _ := graph.AddRectangle(root, scene.Rect{}, scene.Color{})
+	var store Store
+	if _, err := store.Apply(graph.DrainChanges(nil)); err != nil {
+		t.Fatal(err)
+	}
+	insert := func(previous scene.ID) scene.ID {
+		id, ok := graph.InsertRoundedRectangle(root, previous, scene.Rect{}, scene.Color{}, 0)
+		if !ok {
+			t.Fatal("insert failed")
+		}
+		return id
+	}
+	a := insert(middle)
+	b := insert(a)
+	c := insert(0)
+	d := insert(c)
+	e := insert(b) // b moved again when c and d went in at the front
+	f := insert(first)
+	update, err := store.Apply(graph.DrainChanges(nil))
+	if err != nil || update != (Update{First: 0, Count: 9}) {
+		t.Fatalf("separate runs = %+v, err %v", update, err)
+	}
+	checkStoreInstances(t, &store, c, d, first, f, middle, a, b, e, last)
+
+	graph.SetRectangle(last, scene.Rect{X: 9}, scene.Color{})
+	if update, err := store.Apply(graph.DrainChanges(nil)); err != nil || update != (Update{First: 8, Count: 1}) {
+		t.Fatalf("shifted tail update = %+v, err %v", update, err)
+	}
+}
+
+func TestStoreRebuildsWhenALaterRunFollowsAGroup(t *testing.T) {
+	graph := scene.New()
+	root := graph.Root()
+	first, _ := graph.AddRectangle(root, scene.Rect{}, scene.Color{})
+	group, _ := graph.AddGroup(root)
+	inside, _ := graph.AddRectangle(group, scene.Rect{X: 3}, scene.Color{})
+	last, _ := graph.AddRectangle(root, scene.Rect{}, scene.Color{})
+	var store Store
+	if _, err := store.Apply(graph.DrainChanges(nil)); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := graph.InsertRoundedRectangle(root, first, scene.Rect{X: 1}, scene.Color{}, 0)
+	b, _ := graph.InsertRoundedRectangle(root, a, scene.Rect{X: 2}, scene.Color{}, 0)
+	c, _ := graph.InsertRoundedRectangle(root, group, scene.Rect{X: 4}, scene.Color{}, 0)
+	update, err := store.Apply(graph.DrainChanges(nil))
+	if err != nil || update != (Update{Count: 6, Rebuild: true}) {
+		t.Fatalf("group fallback = %+v, err %v", update, err)
+	}
+	checkStoreInstances(t, &store, first, a, b, inside, c, last)
+	for index := 1; index <= 4; index++ {
+		if got := store.Rectangles()[index].Bounds.X; got != float32(index) {
+			t.Fatalf("instance %d X = %v", index, got)
+		}
+	}
+}
+
 // A node that draws a rectangle in one frame and a triangle in the next keeps
 // its place and is an ordinary localized update, not a rebuild.
 func TestStoreKeepsPlaceWhenAShapeChangesKind(t *testing.T) {

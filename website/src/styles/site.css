@@ -496,20 +496,47 @@
   .link-title { color: var(--viva-text); font-size: 15px; }
   .list-heading { margin-top: 40px; font-size: 18px; }
 
-  /* Showcase: a wall of cards, three to a row. One screenshot, the name, a
-     sentence or two, three facts and the links; detail pages are added only when
-     a case outgrows a card. */
+  /* Keep the whole window in view, including toolbars and status bars. */
   .showcase { max-width: 1200px; margin: auto; padding: 40px 32px 72px; }
   .showcase-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-  .showcase-card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--viva-border); border-radius: 12px; background: var(--viva-surface); }
-  .showcase-card-shot { margin: 0; border-bottom: 1px solid var(--viva-border); background: var(--viva-background); }
-  .showcase-card-shot img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; }
-  .showcase-card-shot figcaption { padding: 6px 16px; font-size: 11px; line-height: 1.45; color: var(--viva-muted); }
-  .showcase-card-body { display: flex; flex-direction: column; flex: 1; padding: 14px 16px 16px; }
-  .showcase-card h2 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 8px; font-size: 20px; letter-spacing: -.015em; }
+  .showcase-card {
+    /* Align titles even when only one caption wraps. */
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--viva-border);
+    border-radius: 12px;
+    scroll-margin-top: calc(var(--viva-header-height) + 16px);
+  }
+  .showcase-card-shot { position: relative; display: flex; flex-direction: column; margin: 0; border-bottom: 1px solid var(--viva-border); }
+  .showcase-window {
+    --viva-window-tint: #4c8796;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    aspect-ratio: 16 / 10;
+    background: linear-gradient(135deg,
+      color-mix(in srgb, var(--viva-window-tint) 14%, var(--viva-surface)),
+      color-mix(in srgb, var(--viva-window-tint) 45%, var(--viva-surface)));
+  }
+  #tinglan .showcase-window { --viva-window-tint: #b77583; }
+  #goim .showcase-window { --viva-window-tint: #6788c0; }
+  #reva .showcase-window { --viva-window-tint: #5f9a86; }
+  #markstack .showcase-window { --viva-window-tint: #d09862; }
+  #vivapad .showcase-window { --viva-window-tint: #6277cb; }
+  .showcase-window img { display: block; width: 89%; height: auto; border-radius: 7px; box-shadow: 0 1px 3px rgb(0 0 0 / .12), 0 8px 20px -5px rgb(0 0 0 / .28); }
+  .showcase-card-shot figcaption { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; font-size: 12px; line-height: 1.45; color: var(--viva-muted); }
+  .showcase-card-shot a { white-space: nowrap; color: var(--viva-doc-secondary); }
+  .showcase-card-shot a::after { content: ''; position: absolute; inset: 0; cursor: zoom-in; }
+  .showcase-card-shot a:hover { color: var(--viva-text); text-decoration: underline; }
+  .showcase-card-body { display: flex; flex-direction: column; padding: 14px 16px 16px; }
+  .showcase-card h2 { display: flex; flex-direction: column; gap: 3px; font-size: 21px; letter-spacing: -.015em; }
   .showcase-card h2 span { font-size: 13px; font-weight: 400; color: var(--viva-doc-secondary); }
-  .showcase-summary { margin-top: 8px; font-size: 13.5px; line-height: 1.65; }
-  .showcase-facts { display: flex; flex-wrap: wrap; gap: 3px 14px; margin-top: 12px; }
+  .showcase-summary { flex: 1; margin-top: 8px; font-size: 14px; line-height: 1.65; }
+  .showcase-facts { display: flex; flex-wrap: wrap; gap: 3px 14px; margin: 14px 0 0; }
   .showcase-facts div { display: flex; align-items: baseline; gap: 4px; }
   .showcase-facts dt { font-size: 10.5px; color: var(--viva-muted); }
   .showcase-facts dd { margin: 0; font-size: 11.5px; color: var(--viva-text); }

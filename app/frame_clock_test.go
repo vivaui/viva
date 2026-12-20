@@ -13,7 +13,7 @@ import (
 // does not push every later frame further behind.
 func TestFrameTimerMeasuresFromTheFrameStart(t *testing.T) {
 	var wakes int
-	frames := newFrameTimer(func() { wakes++ })
+	frames := newFrameTimer(func(frametrace.Reason) { wakes++ })
 	start := time.Unix(100, 0)
 	now := start
 	frames.now = func() time.Time { return now }
@@ -33,7 +33,7 @@ func TestFrameTimerMeasuresFromTheFrameStart(t *testing.T) {
 // loop is left idle (and reads input) between frames.
 func TestFrameTimerWithPresentPacedInterval(t *testing.T) {
 	var wakes int
-	frames := newFrameTimer(func() { wakes++ })
+	frames := newFrameTimer(func(frametrace.Reason) { wakes++ })
 	start := time.Unix(200, 0)
 	now := start
 	frames.now = func() time.Time { return now }
@@ -59,7 +59,7 @@ func TestFrameTimerWithPresentPacedInterval(t *testing.T) {
 // event that coalesced its repaint must not wait for a present that will only
 // follow the frame it asked for.
 func TestFrameTimerArmsOutsideAFrame(t *testing.T) {
-	frames := newFrameTimer(func() {})
+	frames := newFrameTimer(func(frametrace.Reason) {})
 	start := time.Unix(300, 0)
 	frames.now = func() time.Time { return start }
 	frames.setInterval(0)
@@ -73,7 +73,7 @@ func TestFrameTimerArmsOutsideAFrame(t *testing.T) {
 // A frame that presented but asked for nothing wakes nothing: a settled canvas
 // owns no timer.
 func TestFrameTimerPresentedWithoutRequest(t *testing.T) {
-	frames := newFrameTimer(func() {})
+	frames := newFrameTimer(func(frametrace.Reason) {})
 	frames.now = func() time.Time { return time.Unix(400, 0) }
 	frames.setInterval(0)
 	frames.redrawing()
@@ -90,7 +90,7 @@ func TestFrameTimerPresentedWithoutRequest(t *testing.T) {
 // already took is part of the delay, so a one-frame animation is not asked to
 // wait another frame after the display has taken this one.
 func TestFrameTimerDelayedRequestWaitsFromThePresent(t *testing.T) {
-	frames := newFrameTimer(func() {})
+	frames := newFrameTimer(func(frametrace.Reason) {})
 	start := time.Unix(500, 0)
 	frames.now = func() time.Time { return start }
 	frames.setInterval(0)
@@ -103,7 +103,7 @@ func TestFrameTimerDelayedRequestWaitsFromThePresent(t *testing.T) {
 	}
 	frames.stop()
 
-	frames = newFrameTimer(func() {})
+	frames = newFrameTimer(func(frametrace.Reason) {})
 	frames.now = func() time.Time { return start }
 	frames.setInterval(0)
 	frames.redrawing()
@@ -120,7 +120,7 @@ func TestFrameTimerDelayedRequestWaitsFromThePresent(t *testing.T) {
 // blocks in present, waiting another 16ms skips a refresh and the rail only
 // catches up while the pointer is moving.
 func TestFrameTimerPresentTimeCountsTowardAShortDelay(t *testing.T) {
-	frames := newFrameTimer(func() {})
+	frames := newFrameTimer(func(frametrace.Reason) {})
 	start := time.Unix(800, 0)
 	now := start
 	frames.now = func() time.Time { return now }
@@ -138,7 +138,7 @@ func TestFrameTimerPresentTimeCountsTowardAShortDelay(t *testing.T) {
 // A longer delay keeps the part the present did not already use, so the
 // deadline stays where the paint asked for it.
 func TestFrameTimerKeepsTheRemainderOfADelayAfterPresent(t *testing.T) {
-	frames := newFrameTimer(func() {})
+	frames := newFrameTimer(func(frametrace.Reason) {})
 	start := time.Unix(900, 0)
 	now := start
 	frames.now = func() time.Time { return now }
@@ -156,7 +156,7 @@ func TestFrameTimerKeepsTheRemainderOfADelayAfterPresent(t *testing.T) {
 // A window paced by a display interval keeps measuring from the frame start and
 // arms while painting: its frames are not paced by the present.
 func TestFrameTimerWithDisplayIntervalArmsWhilePainting(t *testing.T) {
-	frames := newFrameTimer(func() {})
+	frames := newFrameTimer(func(frametrace.Reason) {})
 	start := time.Unix(600, 0)
 	now := start
 	frames.now = func() time.Time { return now }
@@ -173,7 +173,7 @@ func TestFrameTimerWithDisplayIntervalArmsWhilePainting(t *testing.T) {
 // BenchmarkFramePresentedFrame measures one present-paced frame's bookkeeping:
 // the request a paint makes and the arm its presentation causes.
 func BenchmarkFramePresentedFrame(b *testing.B) {
-	frames := newFrameTimer(func() {})
+	frames := newFrameTimer(func(frametrace.Reason) {})
 	now := time.Unix(700, 0)
 	frames.now = func() time.Time { return now }
 	frames.setInterval(0)
@@ -197,9 +197,9 @@ func TestCoalescedPointerEventLeavesThePaintToTheFrameClock(t *testing.T) {
 	}
 	var canvas gfx.Canvas
 	painter := newTestPainter(t, &canvas, config)
-	painter.coalesceInput = true
 	requests := 0
-	painter.scheduleFrame = func(time.Duration, frametrace.Reason) { requests++ }
+	painter.inputWaker = new(platform.Waker)
+	painter.inputWaker.Bind(func() { requests++ })
 
 	frame, err := painter.pointerEvent(platform.PointerEvent{Kind: platform.PointerMove, X: 10, Y: 10})
 	if err != nil {
@@ -235,8 +235,7 @@ func TestCoalescedPointerUpdatesCursorBeforePaint(t *testing.T) {
 	}
 	var canvas gfx.Canvas
 	painter := newTestPainter(t, &canvas, config)
-	painter.coalesceInput = true
-	painter.scheduleFrame = func(time.Duration, frametrace.Reason) {}
+	painter.inputWaker = new(platform.Waker)
 	cursor := CursorArrow
 	cursorUpdates := 0
 	painter.setCursor = func(next Cursor) error {
@@ -268,5 +267,20 @@ func TestCoalescedPointerUpdatesCursorBeforePaint(t *testing.T) {
 	}
 	if cursorUpdates != 2 {
 		t.Errorf("platform cursor updates = %d, want one on entry and one on exit", cursorUpdates)
+	}
+}
+
+func TestFrameTimerHonorsReportedHighRefresh(t *testing.T) {
+	f := newFrameTimer(func(frametrace.Reason) {})
+	defer f.stop()
+	for _, interval := range []time.Duration{time.Second / 360, time.Second / 144, time.Second / 60, 0} {
+		f.setInterval(interval)
+		want := interval
+		if want == 0 {
+			want = minFrameInterval
+		}
+		if got := f.spacing(); got != want {
+			t.Fatalf("interval %v: spacing %v, want %v", interval, got, want)
+		}
 	}
 }

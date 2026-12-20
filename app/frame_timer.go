@@ -16,8 +16,8 @@ const frameInterval = time.Second / 120
 
 // minFrameInterval is the shortest interval the timer asks for when the
 // presentation paces frames. It is a safety net for a frame that presents
-// nothing (so nothing throttles the loop) and stays below every display's
-// refresh period.
+// nothing (so nothing throttles the loop) and only applies when
+// the adapter has not supplied a positive refresh period.
 const minFrameInterval = time.Second / 240
 
 // frameTimer coalesces next-frame requests into at most one pending timer.
@@ -34,14 +34,13 @@ const minFrameInterval = time.Second / 240
 // it ends. The pause after a presentation also leaves the loop idle, so the
 // next frame starts from an event loop that has read its input.
 type frameTimer struct {
-	wake func()
-	// note hands the reasons of a wake-up to the redraw it causes
-	// (platform.Waker.Note). reasons gathers the reasons of the requests the
+	wake func(frametrace.Reason)
+	// The post and its reasons are one operation: a concurrent redraw
+	// cannot take the reasons before the wake. reasons gathers the requests the
 	// armed timer answers, and pendingReasons those of the request held until
 	// the present. What a redraw is for decides what it may skip (a paint that
 	// reached no application code), so the reasons are kept whether or not the
 	// window is traced.
-	note           func(frametrace.Reason)
 	reasons        atomic.Uint32
 	pendingReasons frametrace.Reason
 	// interval is the display period, zero when presentation blocks. It is
@@ -68,7 +67,7 @@ type frameTimer struct {
 	stopped atomic.Bool
 }
 
-func newFrameTimer(wake func()) *frameTimer {
+func newFrameTimer(wake func(frametrace.Reason)) *frameTimer {
 	return &frameTimer{wake: wake, interval: frameInterval, now: time.Now}
 }
 
@@ -150,14 +149,20 @@ func (frames *frameTimer) request(delay time.Duration, reason frametrace.Reason)
 	frames.arm(delay, base)
 }
 
+// spacing is shared by animation timers and input wakes, including on
+// displays faster than the fallback safety interval.
+func (frames *frameTimer) spacing() time.Duration {
+	if frames.interval > 0 {
+		return frames.interval
+	}
+	return minFrameInterval
+}
+
 // arm schedules one wake-up delay from base, paced by the display when the
 // adapter reported an interval. It must run on the window thread.
 func (frames *frameTimer) arm(delay time.Duration, base time.Time) {
 	now := frames.now()
-	step := max(delay, frames.interval)
-	if frames.interval <= 0 {
-		step = max(step, minFrameInterval)
-	}
+	step := max(delay, frames.spacing())
 	due := base.Add(step)
 	wait := due.Sub(now)
 	if wait < 0 {
@@ -189,10 +194,7 @@ func (frames *frameTimer) fire() {
 	reasons := frametrace.Reason(frames.reasons.Swap(0))
 	frames.armed.Store(false)
 	if !frames.stopped.Load() {
-		if frames.note != nil {
-			frames.note(reasons)
-		}
-		frames.wake()
+		frames.wake(reasons)
 	}
 }
 

@@ -18,7 +18,6 @@ import (
 	"runtime/cgo"
 	"sync"
 	"sync/atomic"
-	"unicode/utf8"
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
@@ -496,9 +495,9 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 		nativeText = makeNativeTextInput(*config.TextInput, textMemory)
 	}
 
-	accessibilityMemory, accessibilityStrings := makeNativeAccessibility(config.Accessibility)
+	accessibilityMemory := makeNativeAccessibility(config.Accessibility)
 	if accessibilityMemory != nil {
-		defer freeAccessibility(accessibilityMemory, accessibilityStrings)
+		defer freeAccessibility(accessibilityMemory)
 	}
 
 	if config.Waker != nil && config.OnRedraw != nil {
@@ -522,7 +521,7 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 		rectangle_count:           C.size_t(len(config.Rectangles)),
 		text_labels:               labelStaging.labels(),
 		text_label_count:          C.size_t(labelStaging.count),
-		accessibility:             (*C.viva_accessibility_node)(accessibilityMemory),
+		accessibility:             accessibilityMemory,
 		accessibility_count:       C.size_t(len(config.Accessibility)),
 		text_input:                nativeText,
 		pointer_events_enabled:    C.int(boolInt(config.OnPointer != nil)),
@@ -640,42 +639,64 @@ func nativeStatusError(status C.int) error {
 	}
 }
 
-func makeNativeAccessibility(nodes []AccessibilityNode) (unsafe.Pointer, []unsafe.Pointer) {
+// AppKit copies the snapshot synchronously. Keep the records, aligned
+// selection rectangles and NUL-terminated UTF-8 in one native allocation.
+// Even empty strings have a non-nil address, as they did with C.CString.
+func makeNativeAccessibility(nodes []AccessibilityNode) *C.viva_accessibility_node {
 	if len(nodes) == 0 {
-		return nil, nil
+		return nil
 	}
-	size := C.size_t(unsafe.Sizeof(C.viva_accessibility_node{}))
-	memory := C.malloc(C.size_t(len(nodes)) * size)
-	if memory == nil {
-		panic("darwin: failed to allocate accessibility staging memory")
+	const nodeSize = int(unsafe.Sizeof(C.viva_accessibility_node{}))
+	const rectSize = int(unsafe.Sizeof(C.viva_accessibility_rect{}))
+	bytes := accessibilitySize(0, len(nodes), nodeSize)
+	rectStart := bytes
+	for i := range nodes {
+		if selection := nodes[i].TextSelection; selection != nil {
+			bytes = accessibilitySize(bytes, len(selection.Bounds), rectSize)
+		}
 	}
+	textStart := bytes
+	bytes = accessibilitySize(bytes, len(nodes), 4) // string terminators
+	for i := range nodes {
+		n := &nodes[i]
+		bytes = accessibilitySize(bytes, len(n.Label), 1)
+		bytes = accessibilitySize(bytes, len(n.Value), 1)
+		bytes = accessibilitySize(bytes, len(n.Hint), 1)
+		bytes = accessibilitySize(bytes, len(invalidHintSuffix(n)), 1)
+		bytes = accessibilitySize(bytes, len(n.Description), 1)
+	}
+	memory := C.malloc(C.size_t(bytes))
 	native := unsafe.Slice((*C.viva_accessibility_node)(memory), len(nodes))
-	allocations := make([]unsafe.Pointer, 0, len(nodes)*2)
-	for index, node := range nodes {
-		label := C.CString(node.Label)
-		value := C.CString(node.Value)
-		hintText := darwinAccessibilityHint(node)
-		hint := C.CString(hintText)
-		description := C.CString(node.Description)
-		allocations = append(allocations, unsafe.Pointer(label), unsafe.Pointer(value), unsafe.Pointer(hint), unsafe.Pointer(description))
-		selectionStart, selectionEnd, textLength := nativeSelection(node)
+	rects := unsafe.Slice((*C.viva_accessibility_rect)(unsafe.Add(memory, rectStart)), (textStart-rectStart)/rectSize)
+	text := unsafe.Slice((*byte)(unsafe.Add(memory, textStart)), bytes-textStart)
+	put := func(value, suffix string) *C.char {
+		start := (*C.char)(unsafe.Pointer(&text[0]))
+		n := copy(text, value)
+		n += copy(text[n:], suffix)
+		text[n] = 0
+		text = text[n+1:]
+		return start
+	}
+	for index := range nodes {
+		node := &nodes[index]
+		label := put(node.Label, "")
+		value := put(node.Value, "")
+		suffix := invalidHintSuffix(node)
+		hint := put(node.Hint, suffix)
+		description := put(node.Description, "")
+		selectionStart, selectionEnd, textLength := nativeSelection(*node)
 		var selectionBounds *C.viva_accessibility_rect
 		selectionBoundsCount := 0
 		if node.TextSelection != nil && len(node.TextSelection.Bounds) > 0 {
-			boundsMemory := C.malloc(C.size_t(len(node.TextSelection.Bounds)) * C.size_t(unsafe.Sizeof(C.viva_accessibility_rect{})))
-			if boundsMemory == nil {
-				freeAccessibility(memory, allocations)
-				panic("darwin: failed to allocate accessibility selection bounds")
-			}
-			bounds := unsafe.Slice((*C.viva_accessibility_rect)(boundsMemory), len(node.TextSelection.Bounds))
+			selectionBoundsCount = len(node.TextSelection.Bounds)
+			bounds := rects[:selectionBoundsCount]
+			rects = rects[selectionBoundsCount:]
 			for row, rect := range node.TextSelection.Bounds {
 				bounds[row] = C.viva_accessibility_rect{
 					x: C.float(rect.X), y: C.float(rect.Y), width: C.float(rect.Width), height: C.float(rect.Height),
 				}
 			}
-			selectionBounds = (*C.viva_accessibility_rect)(boundsMemory)
-			selectionBoundsCount = len(node.TextSelection.Bounds)
-			allocations = append(allocations, boundsMemory)
+			selectionBounds = &bounds[0]
 		}
 		native[index] = C.viva_accessibility_node{
 			role:         C.uint8_t(node.Role),
@@ -688,7 +709,7 @@ func makeNativeAccessibility(nodes []AccessibilityNode) (unsafe.Pointer, []unsaf
 			value:        value,
 			value_length: C.size_t(len(node.Value)),
 			hint:         hint,
-			hint_length:  C.size_t(len(hintText)),
+			hint_length:  C.size_t(len(node.Hint) + len(suffix)),
 			focused:      C.int(boolInt(node.Focused)),
 			disabled:     C.int(boolInt(node.Disabled)),
 			checked:      C.int(boolInt(node.Checked)),
@@ -722,22 +743,25 @@ func makeNativeAccessibility(nodes []AccessibilityNode) (unsafe.Pointer, []unsaf
 			sort_direction:         C.int(node.Sort),
 		}
 	}
-	// The native side copies strings and selection rectangles during the update
-	// call, so callers free the staging allocations once it returns.
-	return memory, allocations
+	return &native[0]
 }
 
-// darwinAccessibilityHint is the help text AppKit announces for a node. AppKit
-// has no invalid-form accessibility property, so an invalid control says so in
-// its hint rather than dropping the state.
-func darwinAccessibilityHint(node AccessibilityNode) string {
+func accessibilitySize(bytes, count, size int) int {
+	if count > (math.MaxInt-bytes)/size {
+		panic("darwin: accessibility snapshot too large")
+	}
+	return bytes + count*size
+}
+
+// AppKit has no invalid-form property. Append the state to the help text.
+func invalidHintSuffix(node *AccessibilityNode) string {
 	if !node.Invalid {
-		return node.Hint
+		return ""
 	}
 	if node.Hint == "" {
 		return "Invalid entry"
 	}
-	return node.Hint + ". Invalid entry"
+	return ". Invalid entry"
 }
 
 // nativeSelection is a node's selection in the UTF-16 units AppKit counts text
@@ -746,14 +770,21 @@ func nativeSelection(node AccessibilityNode) (start, end, length int) {
 	if !node.Selection.Valid {
 		return 0, 0, 0
 	}
-	return platform.UTF16Offset(node.Value, int(node.Selection.Start)), platform.UTF16Offset(node.Value, int(node.Selection.End)), platform.UTF16Offset(node.Value, -1)
+	// Accessibility uses a negative offset for the end, while the input
+	// service clamps it to zero. A byte count is an upper bound on runes.
+	start, end = int(node.Selection.Start), int(node.Selection.End)
+	if start < 0 {
+		start = len(node.Value)
+	}
+	if end < 0 {
+		end = len(node.Value)
+	}
+	start, end, length, _ = nativeOffsets(node.Value, text.Range{Start: start, End: end}, text.Range{Start: len(node.Value)})
+	return start, end, length
 }
 
-func freeAccessibility(memory unsafe.Pointer, allocations []unsafe.Pointer) {
-	for _, value := range allocations {
-		C.free(value)
-	}
-	C.free(memory)
+func freeAccessibility(memory *C.viva_accessibility_node) {
+	C.free(unsafe.Pointer(memory))
 }
 
 // native.h's VIVA_RUN_* bits. Keep these values in step with that enum.
@@ -1019,7 +1050,7 @@ func needsSceneShader(config Config) bool {
 }
 
 func validateTextState(state TextState) error {
-	runeCount := utf8.RuneCountInString(state.Value)
+	runeCount := state.RuneCount()
 	if !validTextRange(state.Selection, runeCount) {
 		return fmt.Errorf("darwin: invalid text selection %+v for %d runes", state.Selection, runeCount)
 	}
@@ -1035,10 +1066,7 @@ func validTextRange(value text.Range, length int) bool {
 
 func makeNativeTextInput(input TextInput, value unsafe.Pointer) C.viva_text_input_config {
 	syncMonoFamilies()
-	selectedStart := text.UTF16Offset(input.State.Value, input.State.Selection.Start)
-	selectedEnd := text.UTF16Offset(input.State.Value, input.State.Selection.End)
-	markedStart := text.UTF16Offset(input.State.Value, input.State.Composition.Start)
-	markedEnd := text.UTF16Offset(input.State.Value, input.State.Composition.End)
+	selectedStart, selectedEnd, markedStart, markedEnd := inputOffsets(input.State)
 	return C.viva_text_input_config{
 		utf8:                  (*C.uchar)(value),
 		utf8_length:           C.size_t(len(input.State.Value)),

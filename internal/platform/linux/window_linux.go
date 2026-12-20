@@ -195,6 +195,7 @@ func Run(config platform.Config) error {
 }
 
 type linuxWindowState struct {
+	refresh                 *refreshTracker
 	application             *linuxApplication
 	config                  platform.Config
 	win                     *window
@@ -452,8 +453,7 @@ func (application *linuxApplication) OpenWindow(config platform.Config) (platfor
 			// soon as the last one is shown.
 			config.SetFrameInterval(0)
 		} else {
-			// PutImage has no display clock to block on; keep the frames at 60 Hz.
-			config.SetFrameInterval(time.Second / 60)
+			state.trackRefresh()
 		}
 	}
 	if win.margin > 0 && !renderer.alpha() {
@@ -1117,6 +1117,10 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 		activeWindow.Store(win)
 	}
 	kind := (*xcbGenericEvent)(event).ResponseType & 0x7f
+	if state.refresh != nil && kind == state.refresh.notify && (*xcbGenericEvent)(event).Padding == 0 { // RRNotify_CrtcChange
+		state.reloadRefresh()
+		return false, nil
+	}
 	if state.touch != nil && kind == xcbGenericEventType {
 		if touch, ok := state.touch.read(event); ok {
 			if touch.kind == platform.PointerDown {
@@ -1302,6 +1306,9 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 					_ = router.present(frame)
 				}
 			}
+		}
+		if (moved || resized) && state.refresh != nil && len(state.refresh.active) > 1 {
+			state.selectRefresh()
 		}
 		if (moved || resized) && win.tracker != nil && win.tracker.followsPosition() {
 			// A window dragged to another monitor may be on another scale.

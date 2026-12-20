@@ -698,7 +698,7 @@ func presentCPUFrame(state *runState, view unsafe.Pointer, frame Frame) error {
 	}
 	if frame.Accessibility != nil {
 		state.nodes = frame.Accessibility
-		if err := presentAccessibility(view, frame.Accessibility); err != nil {
+		if err := presentAccessibility(view, frame.Accessibility, frame.AccessibilityPatch); err != nil {
 			return err
 		}
 	}
@@ -774,7 +774,7 @@ func presentFrameOnce(state *runState, view unsafe.Pointer, frame Frame, syncRen
 		if state != nil {
 			state.nodes = frame.Accessibility
 		}
-		if err := presentAccessibility(view, frame.Accessibility); err != nil {
+		if err := presentAccessibility(view, frame.Accessibility, frame.AccessibilityPatch); err != nil {
 			return err
 		}
 	}
@@ -960,13 +960,23 @@ func vivaCanCut(handle C.uintptr_t, _ unsafe.Pointer) (allowed C.int) {
 	return 1
 }
 
-func presentAccessibility(view unsafe.Pointer, nodes []AccessibilityNode) error {
-	memory, strings := makeNativeAccessibility(nodes)
-	if memory == nil {
-		return nil
+func presentAccessibility(view unsafe.Pointer, nodes []AccessibilityNode, patch platform.AccessibilityPatch) error {
+	// A nil frame slice is skipped by the caller. Empty clears the tree.
+	send := func(first, end int) C.int {
+		memory := makeNativeAccessibility(nodes[first:end])
+		if memory != nil {
+			defer freeAccessibility(memory)
+		}
+		return C.viva_view_update_accessibility(view, memory, C.size_t(end-first), C.size_t(first), C.size_t(len(nodes)), C.uint64_t(patch.Version))
 	}
-	defer freeAccessibility(memory, strings)
-	status := C.viva_view_update_accessibility(view, (*C.viva_accessibility_node)(memory), C.size_t(len(nodes)))
+	first, end := 0, len(nodes)
+	if patch.Version > 1 && patch.First >= 0 && patch.End <= end && patch.End > patch.First {
+		first, end = patch.First, patch.End
+	}
+	status := send(first, end)
+	if status == 3 && end-first != len(nodes) {
+		status = send(0, len(nodes))
+	}
 	if status != 0 {
 		return fmt.Errorf("darwin: accessibility update failed with status %d", status)
 	}
@@ -1216,10 +1226,7 @@ func utf16Range(value string, start, length int) text.Range {
 }
 
 func updateText(view unsafe.Pointer, state TextState, endsComposition, render bool) error {
-	selectedStart := text.UTF16Offset(state.Value, state.Selection.Start)
-	selectedEnd := text.UTF16Offset(state.Value, state.Selection.End)
-	markedStart := text.UTF16Offset(state.Value, state.Composition.Start)
-	markedEnd := text.UTF16Offset(state.Value, state.Composition.End)
+	selectedStart, selectedEnd, markedStart, markedEnd := inputOffsets(state)
 
 	var data *C.uchar
 	if state.Value != "" {

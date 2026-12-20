@@ -55,10 +55,9 @@ type Builder struct {
 	// a frame that changed one row of a grid-shaped page sends every row again,
 	// and the rows that did not change rebuild no string and runs.
 	cellReplace cellReplaceMemo
-	// overhangRuns holds, for the frame being built, the runs of every grid
-	// line whose label was widened by overhangCells (see textLabel). Each
-	// label's runs are a slice of it; a frame reuses it from the start.
-	overhangRuns  []gfx.TextRun
+	// labelRuns holds the platform-ready runs, including glyph substitution
+	// and overhang. lastRuns separately holds the input for exact comparison.
+	labelRuns     []gfx.TextRun
 	clipRects     [4]gfx.Rect
 	clipped       []gfx.Rectangle
 	clippedPaths  []gfx.Triangle
@@ -191,7 +190,7 @@ func (builder *Builder) Trim() {
 	builder.lastRuns = TrimCapacity(builder.lastRuns)
 	builder.lastImages = TrimCapacity(builder.lastImages)
 	builder.labelImage = TrimCapacity(builder.labelImage)
-	builder.overhangRuns = TrimCapacity(builder.overhangRuns)
+	builder.labelRuns = TrimCapacity(builder.labelRuns)
 	builder.lastLabelImage = TrimCapacity(builder.lastLabelImage)
 	builder.clipped = TrimCapacity(builder.clipped)
 	builder.clippedPaths = TrimCapacity(builder.clippedPaths)
@@ -734,7 +733,7 @@ func (builder *Builder) setRectangle(id scene.ID, rectangle gfx.Rectangle) {
 func (builder *Builder) syncLabels() {
 	builder.labels = builder.labels[:0]
 	builder.labelImage = builder.labelImage[:0]
-	builder.overhangRuns = builder.overhangRuns[:0]
+	builder.labelRuns = builder.labelRuns[:0]
 	images := builder.clippedImages
 	texts := builder.clippedTexts
 	fontGeneration := builder.canvas.FontGeneration()
@@ -760,7 +759,7 @@ func (builder *Builder) syncLabels() {
 			ii++
 			continue
 		}
-		builder.labels = append(builder.labels, builder.textLabel(texts[ti], fontGeneration, builder.clippedTextBefores[ti]))
+		builder.labels = append(builder.labels, builder.textLabel(texts[ti], fontGeneration, builder.clippedTextBefores[ti], nil))
 		builder.labelImage = append(builder.labelImage, -1)
 		ti++
 	}
@@ -867,7 +866,7 @@ func (builder *Builder) bitmapUpload(image gfx.Image, index int) bool {
 const overhangCells = 1
 
 // textLabel converts a visible text accepted by appendText to a platform label.
-func (builder *Builder) textLabel(label gfx.Text, fontGeneration uint32, shapesBefore uint32) platform.TextLabel {
+func (builder *Builder) textLabel(label gfx.Text, fontGeneration uint32, shapesBefore uint32, reuse []gfx.TextRun) platform.TextLabel {
 	width := RoundPixel(label.Bounds.Width)
 	height := RoundPixel(label.Bounds.Height)
 	// Integer logical-pixel bounds keep the texture exactly one texel per
@@ -909,9 +908,22 @@ func (builder *Builder) textLabel(label gfx.Text, fontGeneration uint32, shapesB
 	if label.RunCount > 0 {
 		// The font does not draw the cell glyphs; appendCellGlyphs did.
 		entry.Value, entry.Runs = builder.replaceCellGlyphs(entry.Value, entry.Runs)
-	}
-	if widened {
-		entry.Runs = builder.shiftRuns(entry.Runs, overhangCells)
+		// The canvas overwrites its runs on reset. Retain the final rows
+		// independently so patching another label cannot expose stale runs.
+		if len(reuse) != len(entry.Runs) {
+			start := len(builder.labelRuns)
+			builder.labelRuns = append(builder.labelRuns, entry.Runs...)
+			end := len(builder.labelRuns)
+			reuse = builder.labelRuns[start:end:end]
+		} else {
+			copy(reuse, entry.Runs)
+		}
+		if widened {
+			for i := range reuse {
+				reuse[i].Column += overhangCells
+			}
+		}
+		entry.Runs = reuse
 	}
 	if label.HasClip {
 		cut := label
@@ -933,19 +945,6 @@ func (builder *Builder) textLabel(label gfx.Text, fontGeneration uint32, shapesB
 		}
 	}
 	return entry
-}
-
-// shiftRuns appends runs moved columns to the right to the frame's overhang
-// runs and returns them. The caller's runs are not changed: they are the
-// canvas's own, or the memo's.
-func (builder *Builder) shiftRuns(runs []gfx.TextRun, columns int32) []gfx.TextRun {
-	first := len(builder.overhangRuns)
-	for _, run := range runs {
-		run.Column += columns
-		builder.overhangRuns = append(builder.overhangRuns, run)
-	}
-	end := len(builder.overhangRuns)
-	return builder.overhangRuns[first:end:end]
 }
 
 // cellReplaceLimit bounds each generation of memoized cell glyph
@@ -1282,9 +1281,8 @@ func (builder *Builder) shapeState(ref shapeRef) instanceState {
 	return state
 }
 
-// reconcileLabels skips identical content and updates plain, one-to-one
-// labels in place. Images interleave in paint order and runs borrow canvas
-// storage, so a change involving either needs the full merge and snapshot.
+// reconcileLabels updates a stable text/image merge in place. Reordering,
+// changing the number of runs, or changing a picture rebuilds the snapshot.
 func (builder *Builder) reconcileLabels() (changed, synced bool) {
 	if builder.canvas.FontGeneration() != builder.lastFontGeneration || !sameImages(builder.clippedImages, builder.lastImages) {
 		return false, false
@@ -1300,27 +1298,67 @@ func (builder *Builder) reconcileLabels() (changed, synced bool) {
 	if len(left) != len(right) {
 		return false, false
 	}
-	patch := len(builder.clippedImages) == 0 && len(builder.lastRuns) == 0 && len(builder.labels) == len(left)
-	for index := range left {
-		a, b := &left[index], &right[index]
-		if !sameText(a, b) {
-			if !patch || a.RunCount != 0 || b.RunCount != 0 {
+	// The common text-only page needs neither a merge cursor nor run
+	// comparisons. Keep its tight loop independent of rich content.
+	if len(builder.clippedImages) == 0 && len(builder.lastRuns) == 0 && len(builder.labels) == len(left) {
+		for i := range left {
+			a, b := &left[i], &right[i]
+			if sameText(a, b) {
+				continue
+			}
+			if a.RunCount != 0 || b.RunCount != 0 {
 				return false, false
 			}
-			builder.labels[index] = builder.textLabel(*a, builder.lastFontGeneration, builder.clippedTextBefores[index])
+			builder.labels[i] = builder.textLabel(*a, builder.lastFontGeneration, builder.clippedTextBefores[i], nil)
 			*b = *a
 			changed = true
-			continue
 		}
-		if a.RunCount == 0 {
-			continue
-		}
-		current := builder.canvas.TextRuns(*a)
-		if len(current) != int(a.RunCount) || b.RunFirst < 0 || b.RunCount < 0 || int(b.RunFirst+b.RunCount) > len(builder.lastRuns) {
+		return changed, true
+	}
+	return builder.reconcileMixedLabels(left, right)
+}
+
+func (builder *Builder) reconcileMixedLabels(left, right []gfx.Text) (changed, synced bool) {
+	slot := 0
+	for index := range left {
+		a, b := &left[index], &right[index]
+		if a.RunCount != b.RunCount || a.Order != b.Order && len(builder.clippedImages) != 0 {
 			return false, false
 		}
-		if !slices.Equal(current, builder.lastRuns[b.RunFirst:b.RunFirst+b.RunCount]) {
+		same := sameText(a, b)
+		var current, previous []gfx.TextRun
+		if a.RunCount != 0 {
+			current = builder.canvas.TextRuns(*a)
+			if len(current) != int(a.RunCount) || b.RunFirst < 0 || int(b.RunFirst) > len(builder.lastRuns)-len(current) {
+				return false, false
+			}
+			previous = builder.lastRuns[b.RunFirst : b.RunFirst+b.RunCount]
+			same = same && slices.Equal(current, previous)
+		}
+		for slot < len(builder.labelImage) && builder.labelImage[slot] >= 0 {
+			slot++
+		}
+		if slot >= len(builder.labels) {
 			return false, false
+		}
+		if !same {
+			builder.labels[slot] = builder.textLabel(*a, builder.lastFontGeneration, builder.clippedTextBefores[index], builder.labels[slot].Runs)
+			copy(previous, current)
+			first := b.RunFirst
+			*b = *a
+			b.RunFirst = first
+			changed = true
+		}
+		slot++
+	}
+	if changed && len(builder.clippedImages) != 0 {
+		// Stable positions allow texture reuse. Anonymous bitmaps still
+		// need their bytes, even when backed by the same pixel slice.
+		for i, image := range builder.labelImage {
+			if image >= 0 {
+				label := &builder.labels[i]
+				label.BitmapUpload = len(label.Bitmap) > 0 && label.BitmapID == 0
+			}
 		}
 	}
 	return changed, true
@@ -1361,7 +1399,7 @@ func sameImages(left, right []gfx.Image) bool {
 		if a.Texture != nil && (a.HasClip != b.HasClip || a.HasClip && a.ClipOf != b.ClipOf) {
 			return false
 		}
-		if a.Bounds != b.Bounds || a.Source != b.Source || a.Layer != b.Layer || a.Order != b.Order || a.Backdrop != b.Backdrop || a.Radius != b.Radius || a.Fade != b.Fade || a.Bitmap.Width != b.Bitmap.Width ||
+		if a.Bounds != b.Bounds || a.Source != b.Source || a.Layer != b.Layer || a.Order != b.Order || a.Backdrop != b.Backdrop || a.DevicePixels != b.DevicePixels || a.Radius != b.Radius || a.Fade != b.Fade || a.Bitmap.Width != b.Bitmap.Width ||
 			a.Bitmap.Height != b.Bitmap.Height || a.Bitmap.Stride != b.Bitmap.Stride || a.Bitmap.ID != b.Bitmap.ID ||
 			a.Bitmap.Version != b.Bitmap.Version || len(a.Bitmap.Pix) != len(b.Bitmap.Pix) {
 			return false

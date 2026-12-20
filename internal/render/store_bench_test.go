@@ -96,6 +96,53 @@ func BenchmarkStoreDeleteShrink(b *testing.B) {
 	}
 }
 
+// Time just the insertion batch. Restore the same page outside the timer so
+// every run moves the same suffix, even when the benchmark runs for longer.
+func BenchmarkStoreMiddleInsertRun(b *testing.B) {
+	const count, run = 9_000, 200
+	const at = count / 2
+	graph := scene.NewWithCapacity(count + run + 1)
+	root := graph.Root()
+	for index := range count {
+		graph.AddRectangle(root, scene.Rect{X: float32(index)}, scene.Color{Alpha: 1})
+	}
+	var store Store
+	changes := graph.DrainChanges(nil)
+	if _, err := store.Apply(changes); err != nil {
+		b.Fatal(err)
+	}
+	anchor := store.Rectangles()[at-1].ID
+	b.ReportAllocs()
+	for b.Loop() {
+		b.StopTimer()
+		previous := anchor
+		for index := range run {
+			id, ok := graph.InsertRoundedRectangle(root, previous, scene.Rect{X: float32(index)}, scene.Color{Alpha: 1}, 0)
+			if !ok {
+				b.Fatal("insert failed")
+			}
+			previous = id
+		}
+		changes = graph.DrainChanges(changes[:0])
+		b.StartTimer()
+		update, err := store.Apply(changes)
+		b.StopTimer()
+		if err != nil || update != (Update{First: at, Count: count + run - at}) || len(store.Rectangles()) != count+run {
+			b.Fatalf("insert run: %+v, %v", update, err)
+		}
+		for _, change := range changes {
+			if !graph.Remove(change.ID) {
+				b.Fatal("remove failed")
+			}
+		}
+		changes = graph.DrainChanges(changes[:0])
+		if _, err := store.Apply(changes); err != nil || len(store.Rectangles()) != count {
+			b.Fatalf("restore page: %d instances, %v", len(store.Rectangles()), err)
+		}
+		b.StartTimer()
+	}
+}
+
 // Keep removing the actual middle instance, including after the first
 // iteration. Reuse the change buffer the way the frame builder does.
 func BenchmarkStoreMiddleEdits(b *testing.B) {

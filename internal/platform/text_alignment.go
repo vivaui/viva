@@ -16,10 +16,15 @@ import (
 // TextAlignmentInset only knows the physical edges, so an unresolved AlignStart
 // would silently render left-aligned.
 func ResolveTextAlignment(alignment gfx.Alignment, value string, caret int) gfx.Alignment {
+	s := TextState{Value: value}
+	return s.ResolveAlignment(alignment, caret)
+}
+
+func (s *TextState) ResolveAlignment(alignment gfx.Alignment, caret int) gfx.Alignment {
 	switch alignment {
 	case gfx.AlignStart, gfx.AlignEnd:
-		start, end, _ := TextLine(value, caret)
-		rightToLeft := textmetrics.RightToLeft(value[start:end])
+		start, end, _ := s.TextLine(s.Value, caret)
+		rightToLeft := textmetrics.RightToLeft(s.Value[start:end])
 		if alignment == gfx.AlignStart && rightToLeft || alignment == gfx.AlignEnd && !rightToLeft {
 			return gfx.AlignRight
 		}

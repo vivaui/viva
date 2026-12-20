@@ -1369,7 +1369,9 @@ static NSString *viva_single_line_paste(NSString *value) {
     NSPoint _systemDragMouse;
     NSRect _systemDragFrame;
     uintptr_t _callbackHandle;
-        NSMutableArray<VivaAccessibleElement *> *_accessibilityElements;
+    NSMutableArray<VivaAccessibleElement *> *_accessibilityElements;
+    uint64_t _accessibilityVersion;
+    CGFloat _accessibilityHeight;
     NSSize _lastReportedSize;
     BOOL _liveResizeRelaxed;
     BOOL _reportedSize;
@@ -1470,7 +1472,10 @@ static NSString *viva_single_line_paste(NSString *value) {
 - (int)updateLabels:(const viva_text_label *)labels
               count:(NSUInteger)count;
 - (int)updateAccessibility:(const viva_accessibility_node *)nodes
-                     count:(NSUInteger)count;
+                     count:(NSUInteger)count
+                     first:(NSUInteger)first
+                     total:(NSUInteger)total
+                   version:(uint64_t)version;
 - (int)updateText:(const unsigned char *)utf8
             length:(NSUInteger)length
      selectedRange:(NSRange)selectedRange
@@ -3673,10 +3678,25 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
 }
 
 - (int)updateAccessibility:(const viva_accessibility_node *)nodes
-                     count:(NSUInteger)count {
-    NSMutableArray<VivaAccessibleElement *> *replacement =
-        [[NSMutableArray alloc] initWithCapacity:count];
+                     count:(NSUInteger)count
+                     first:(NSUInteger)first
+                     total:(NSUInteger)total
+                   version:(uint64_t)version {
     NSRect windowFrame = self.bounds;
+    BOOL patch = count != total;
+    // A dropped frame or a resized view invalidates even unchanged local
+    // rectangles: AppKit measures them from the bottom of the window.
+    if (patch && (_accessibilityVersion == 0 || version == 0 ||
+                  version != _accessibilityVersion + 1 ||
+                  total != _accessibilityElements.count ||
+                  _accessibilityHeight != windowFrame.size.height)) {
+        return 3; // request a full snapshot
+    }
+    // Retain the previous snapshot until notifications have compared focus
+    // and live regions. No partially built update is visible to clients.
+    NSMutableArray<VivaAccessibleElement *> *replacement = patch
+        ? [_accessibilityElements mutableCopy]
+        : [[NSMutableArray alloc] initWithCapacity:count];
     for (NSUInteger index = 0; index < count; index++) {
         VivaAccessibleElement *element =
             [[VivaAccessibleElement alloc] initWithConfig:nodes[index]
@@ -3688,11 +3708,17 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
             [replacement release];
             return 2;
         }
-        [replacement addObject:element];
+        if (patch) {
+            [replacement replaceObjectAtIndex:first + index withObject:element];
+        } else {
+            [replacement addObject:element];
+        }
         [element release];
     }
     NSArray<VivaAccessibleElement *> *previous = _accessibilityElements;
     _accessibilityElements = replacement;
+    _accessibilityVersion = version;
+    _accessibilityHeight = windowFrame.size.height;
     [self announceAccessibilityChangesFrom:previous];
     [previous release];
     viva_accessibility_update_count++;
@@ -6966,13 +6992,13 @@ int viva_view_update_labels(
 int viva_view_update_accessibility(
     void *view,
     const viva_accessibility_node *nodes,
-    size_t count
+    size_t count, size_t first, size_t total, uint64_t version
 ) {
-    if (view == NULL || (nodes == NULL && count > 0)) {
+    if (view == NULL || (nodes == NULL && count > 0) || first > total || count > total - first) {
         return 1;
     }
     @autoreleasepool {
-        return [(VivaMetalView *)view updateAccessibility:nodes count:count];
+        return [(VivaMetalView *)view updateAccessibility:nodes count:count first:first total:total version:version];
     }
 }
 

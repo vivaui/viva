@@ -158,3 +158,18 @@ func TestCompareRunsRefusesDifferentMachinesAndSkipsNewBenchmarks(t *testing.T) 
 		t.Fatalf("a benchmark with no base result was flagged: %+v", findings)
 	}
 }
+
+func TestRequiredCoverageIncludesSubBenchmarks(t *testing.T) {
+	base := []Result{{Name: "BenchmarkPage/1k", Samples: 5}, {Name: "BenchmarkPage/4k", Samples: 5}}
+	if requireBaseResults(base, base[:1]) == nil {
+		t.Fatal("missing size was ignored")
+	}
+	candidate := append([]Result{{Name: "BenchmarkNew", Samples: 5}}, base...)
+	if err := requireBaseResults(base, candidate); err != nil {
+		t.Fatal(err)
+	}
+	candidate[2].Samples--
+	if requireBaseResults(base, candidate) == nil {
+		t.Fatal("incomplete series was ignored")
+	}
+}

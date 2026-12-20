@@ -2,6 +2,7 @@ package platform
 
 import (
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
 )
@@ -12,42 +13,57 @@ import (
 // in it, in units. ok is false when there is no selection to reconvert or it
 // does not fit in limit.
 func ReconvertContext(value string, selection text.Range, limit int) (units []uint16, start, length int, ok bool) {
-	runes := []rune(value)
-	selection.Start = max(0, min(selection.Start, len(runes)))
-	selection.End = max(selection.Start, min(selection.End, len(runes)))
-	if selection.Start == selection.End {
+	if limit <= 0 || selection.End <= max(0, selection.Start) {
 		return nil, 0, 0, false
 	}
-	first, last := selection.Start, selection.End
-	for first > 0 && runes[first-1] != '\n' {
-		first--
+	a, b := text.ByteRange(value, selection)
+	if a == b {
+		return nil, 0, 0, false
 	}
-	for last < len(runes) && runes[last] != '\n' {
-		last++
-	}
-	width := func(from, to int) int {
-		count := 0
-		for _, r := range runes[from:to] {
-			count += utf16.RuneLen(r)
+	selected := 0
+	for _, r := range value[a:b] {
+		selected += utf16.RuneLen(r)
+		if selected > limit {
+			return nil, 0, 0, false
 		}
-		return count
 	}
-	selected := width(selection.Start, selection.End)
-	if selected > limit {
-		return nil, 0, 0, false
+	// No side of the selection can keep more than the remaining budget.
+	// Stop at the first rune that crosses it. Any more distant runes
+	// would be trimmed before the other side could fall below budget.
+	budget := limit - selected
+	first, last, before, after := a, b, 0, 0
+	for first > 0 && before < budget {
+		r, size := utf8.DecodeLastRuneInString(value[:first])
+		if r == '\n' {
+			break
+		}
+		first -= size
+		before += utf16.RuneLen(r)
 	}
-	for width(first, last) > limit {
-		before, after := width(first, selection.Start), width(selection.End, last)
-		if before >= after && first < selection.Start {
-			first++
-		} else if last > selection.End {
-			last--
+	for last < len(value) && after < budget {
+		r, size := utf8.DecodeRuneInString(value[last:])
+		if r == '\n' {
+			break
+		}
+		last += size
+		after += utf16.RuneLen(r)
+	}
+	for before+after > budget {
+		if before >= after {
+			r, size := utf8.DecodeRuneInString(value[first:])
+			first += size
+			before -= utf16.RuneLen(r)
 		} else {
-			first++
+			r, size := utf8.DecodeLastRuneInString(value[:last])
+			last -= size
+			after -= utf16.RuneLen(r)
 		}
 	}
-	units = utf16.Encode(runes[first:last])
-	return units, width(first, selection.Start), selected, true
+	units = make([]uint16, 0, before+selected+after)
+	for _, r := range value[first:last] {
+		units = utf16.AppendRune(units, r)
+	}
+	return units, before, selected, true
 }
 
 // IME attributes of one unit of a composition string (ATTR_*).

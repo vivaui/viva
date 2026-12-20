@@ -221,6 +221,7 @@ func (tracker *scaleTracker) cursorSize() int { return resourceCursorSize(tracke
 // randrAPI is the part of libxcb-randr used for monitors. The library is
 // optional: a machine without it uses the core protocol's screen size.
 type randrAPI struct {
+	firstEvent  uint8
 	library     uintptr
 	queryVer    func(uintptr, uint32, uint32) xcbVoidCookie
 	versionRep  func(uintptr, xcbVoidCookie, *unsafe.Pointer) *randrVersionReply
@@ -299,6 +300,7 @@ func loadRandR(api *xcbAPI, connection uintptr) *randrAPI {
 		purego.Dlclose(library)
 		return nil
 	}
+	randr.firstEvent = present.FirstEvent
 	purego.RegisterLibFunc(&randr.queryVer, library, "xcb_randr_query_version")
 	purego.RegisterLibFunc(&randr.versionRep, library, "xcb_randr_query_version_reply")
 	purego.RegisterLibFunc(&randr.getMonitors, library, "xcb_randr_get_monitors")

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs the pure-Go benchmarks a pull request must not regress and writes one
+# Runs the pure-Go benchmarks a change must not regress and writes one
 # `go test -bench` stream that tools/perfhistory compare can read. The set
 # covers scene diffing, renderer updates, input routing, text, wrapping and
 # painter pages; GPU, window and platform benchmarks stay out so the job can run
@@ -8,7 +8,7 @@
 #   benchmarks/ci.sh /tmp/base.txt          # in a base checkout or worktree
 #   VIVA_ROOT=../base benchmarks/ci.sh /tmp/base.txt   # from the candidate tree
 #   benchmarks/ci.sh /tmp/head.txt          # in the candidate tree
-#   go run ./tools/perfhistory compare -threshold 0.15 /tmp/base.txt < /tmp/head.txt
+#   go run ./tools/perfhistory compare -require-base -threshold 0.20 -min-ns 100 /tmp/base.txt < /tmp/head.txt
 set -eu
 
 out=${1:?usage: ci.sh OUTFILE}
@@ -46,4 +46,20 @@ fi
 
 if [ -z "${VIVA_ROOT:-}" ] || grep -q '^func BenchmarkLabelPatch(' "$root/internal/framebuild/framebuild_test.go"; then
     run ./internal/framebuild LabelPatch
+fi
+
+if [ -z "${VIVA_ROOT:-}" ] || grep -q '^func BenchmarkMixedLabelPatch(' "$root/internal/framebuild/framebuild_test.go"; then
+    run ./internal/framebuild MixedLabelPatch
+fi
+if [ -z "${VIVA_ROOT:-}" ] || grep -qs '^func BenchmarkSurroundingComposition(' "$root/internal/platform/linux/surrounding_test.go"; then
+    run ./internal/platform/linux SurroundingComposition
+fi
+if [ -z "${VIVA_ROOT:-}" ] || grep -qs '^func BenchmarkIndexedSurrounding(' "$root/internal/platform/linux/surrounding_test.go"; then
+    run ./internal/platform/linux IndexedSurrounding
+fi
+if [ -z "${VIVA_ROOT:-}" ] || grep -qs '^func BenchmarkEditorCaretLine(' "$root/internal/platform/text_index_test.go"; then
+    run ./internal/platform EditorCaretLine ReconvertLongLine
+fi
+if [ -z "${VIVA_ROOT:-}" ] || grep -qs '^func BenchmarkScrollIdentifiedRows(' "$root/internal/softscene/scroll_test.go"; then
+    run ./internal/softscene ScrollIdentifiedRows
 fi

@@ -558,14 +558,16 @@ jobs:
       - name: Native ARM64 Jump List ABI and arguments
         run: go test ./internal/platform/windows -run '^TestDesktopJump(Task|ListCommits)' -count=1 -v
 
-  # A noise-tolerant benchmark regression gate for the pure-Go paths: the base
-  # revision and the pull request run the same benchmarks on the same runner,
-  # and a slowdown above benchmarks/history.sh's threshold (15% and at least
-  # 20 ns) or any new allocation fails. Platform, GPU and window benchmarks are
-  # deliberately out: they are not reproducible on a shared runner.
+  # Compare a PR or direct main push with its exact base on one runner.
+  # A slowdown above 20% and at least 100 ns, or a new allocation, fails.
+  # Platform, GPU and window benchmarks need dedicated machines.
   benchmarks:
     needs: changes
-    if: needs.changes.outputs.code == 'true' && github.event_name == 'pull_request'
+    if: >-
+      needs.changes.outputs.code == 'true' &&
+      (github.event_name == 'pull_request' ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        github.event.before != '0000000000000000000000000000000000000000'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -576,15 +578,15 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: checkout the base revision
-        run: |
-          git fetch --no-tags origin "${{ github.base_ref }}"
-          git worktree add --detach ../base FETCH_HEAD
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: git worktree add --detach ../base "$BASE_SHA"
       - name: benchmark base
         run: VIVA_ROOT=../base ./benchmarks/ci.sh /tmp/base.txt
       - name: benchmark candidate
         run: ./benchmarks/ci.sh /tmp/head.txt
       - name: compare
-        run: go run ./tools/perfhistory compare -threshold 0.20 -min-ns 100 /tmp/base.txt < /tmp/head.txt
+        run: go run ./tools/perfhistory compare -require-base -threshold 0.20 -min-ns 100 /tmp/base.txt < /tmp/head.txt
 
   # The tests that make real disk images with hdiutil. The disk image service of a
   # shared macOS runner fails now and then whatever the code does (busy, not

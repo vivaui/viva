@@ -103,6 +103,8 @@ func (state *linuxTextInput) close() {
 	state.input = platform.TextInput{}
 	state.state = platform.TextState{}
 	state.engine = nil
+	state.labels, state.baseLabels = nil, nil
+	state.rectangles, state.baseRectangles = nil, nil
 }
 
 func (state *linuxTextInput) bindCaretWaker(post func(uint32)) {
@@ -137,14 +139,21 @@ func (state *linuxTextInput) blinkSetting() (bool, time.Duration) {
 }
 
 func copyTextLabels(destination []platform.TextLabel, source []platform.TextLabel) []platform.TextLabel {
-	if cap(destination) < len(source) {
+	if cap(destination) < len(source) || destination == nil && source != nil {
 		destination = make([]platform.TextLabel, len(source))
 	} else {
+		if len(destination) > len(source) {
+			clear(destination[len(source):])
+		}
 		destination = destination[:len(source)]
 	}
 	for index, label := range source {
+		runs := destination[index].Runs
+		if len(label.Runs) == 0 {
+			runs = nil
+		}
+		label.Runs = append(runs[:0], label.Runs...)
 		destination[index] = label
-		destination[index].Runs = append([]gfx.TextRun(nil), label.Runs...)
 	}
 	return destination
 }
@@ -163,7 +172,7 @@ func validateLinuxTextInput(inputState *platform.TextInput) error {
 }
 
 func validateLinuxTextState(state platform.TextState) error {
-	runeCount := len([]rune(state.Value))
+	runeCount := state.RuneCount()
 	if !validLinuxTextRange(state.Selection, runeCount) {
 		return fmt.Errorf("linux: invalid text selection %+v for %d runes", state.Selection, runeCount)
 	}
@@ -311,7 +320,15 @@ func (state *linuxTextInput) rebuild() error {
 		}
 	}
 	state.rectangles = append(state.rectangles[:0], state.baseRectangles...)
-	state.labels = copyTextLabels(state.labels[:0], state.baseLabels)
+	// Both lists belong to this input. The overlay only appends labels, so
+	// the base's owned runs can be shared until the next prepare.
+	if len(state.labels) > len(state.baseLabels) {
+		clear(state.labels[len(state.baseLabels):])
+	}
+	state.labels = append(state.labels[:0], state.baseLabels...)
+	if state.labels == nil && state.baseLabels != nil {
+		state.labels = []platform.TextLabel{}
+	}
 	if !state.enabled {
 		return nil
 	}
@@ -337,12 +354,11 @@ func (state *linuxTextInput) rebuild() error {
 	// caret, the selection and the label are the line the caret is on, whatever the
 	// length of the rest.
 	caretIndex := state.caretIndex()
-	start, end, first := platform.TextLine(shown, caretIndex)
+	start, end, first := state.state.TextLine(shown, caretIndex)
 	shown = shown[start:end]
 	state.labels[len(state.baseLabels)].Value = shown
-	values := []rune(shown)
 	prefixWidth := func(index int) (float32, error) {
-		return state.prefixWidth(shown, values, min(max(index-first, 0), len(values)), inputState.FontSize)
+		return state.prefixWidth(shown, index-first, inputState.FontSize)
 	}
 	// The caret decides what part of a long text shows. A component that places its own
 	// text (Placed or PointerPlacement) scrolls it itself.
@@ -455,17 +471,17 @@ func (state *linuxTextInput) rebuildTerminalPreedit(shown string) {
 	}
 }
 
-// prefixWidth is the x of the caret before the end-th character of shown (values are its
-// runes): the edge of the boundary in the shaped line, which a ligature or a combining mark
+// prefixWidth is the x of the caret before the end-th character of shown:
+// the edge of the boundary in the shaped line, which a ligature or a combining mark
 // may place differently from the width of the characters before it.
-func (state *linuxTextInput) prefixWidth(shown string, values []rune, end int, size float32) (float32, error) {
+func (state *linuxTextInput) prefixWidth(shown string, end int, size float32) (float32, error) {
 	if end <= 0 {
 		return 0, nil
 	}
 	if engine, ok := state.engine.(gfx.FaceTextEngine); ok {
-		return engine.CaretFace(shown, gfx.TextStyle{Size: size, Weight: state.input.Weight, Face: state.input.Face}, len(string(values[:end]))), nil
+		return engine.CaretFace(shown, gfx.TextStyle{Size: size, Weight: state.input.Weight, Face: state.input.Face}, text.ByteOffsetOf(shown, end)), nil
 	}
-	return state.engine.Caret(shown, size, state.input.Weight, len(string(values[:end]))), nil
+	return state.engine.Caret(shown, size, state.input.Weight, text.ByteOffsetOf(shown, end)), nil
 }
 
 // ownsChord reports whether the focused field takes this key itself, ahead of the
@@ -699,7 +715,7 @@ func (state *linuxTextInput) nearestTextIndex(x float32) (int, error) {
 		return 0, nil
 	}
 	// One line is laid out: the caret's (see rebuild), and the click is on it.
-	start, end, first := platform.TextLine(shown, state.caretIndex())
+	start, end, first := state.state.TextLine(shown, state.caretIndex())
 	shown = shown[start:end]
 	var offset int
 	if engine, ok := state.engine.(gfx.FaceTextEngine); ok {

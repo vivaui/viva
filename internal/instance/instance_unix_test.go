@@ -4,11 +4,13 @@ package instance
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -284,6 +286,20 @@ func TestConcurrentClaimAndCloseKeepsLiveSocket(t *testing.T) {
 			if probeErr != nil || probePrimary {
 				t.Fatalf("round %d: probe while second primary: primary=%v err=%v", round, probePrimary, probeErr)
 			}
+		}
+	}
+}
+
+func TestPeerDisconnectedDuringHandoff(t *testing.T) {
+	for _, cause := range []error{io.EOF, syscall.EPIPE, syscall.ECONNRESET, syscall.ENOTCONN} {
+		err := &net.OpError{Op: "write", Net: "unix", Err: os.NewSyscallError("write", cause)}
+		if !peerDisconnected(err) {
+			t.Errorf("missed disconnected listener: %v", err)
+		}
+	}
+	for _, cause := range []error{os.ErrDeadlineExceeded, syscall.EACCES, syscall.EAGAIN, io.ErrUnexpectedEOF} {
+		if peerDisconnected(cause) {
+			t.Errorf("would discard a possibly live socket on %v", cause)
 		}
 	}
 }

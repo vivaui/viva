@@ -25,7 +25,16 @@ func ByteOffsetOf(value string, index int) int {
 
 // ByteRange is r in byte offsets of value, each end clamped to it.
 func ByteRange(value string, r Range) (start, end int) {
-	return ByteOffsetOf(value, r.Start), ByteOffsetOf(value, r.End)
+	lo, hi := max(0, r.Start), max(0, r.End)
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+	start = ByteOffsetOf(value, lo)
+	end = start + ByteOffsetOf(value[start:], hi-lo)
+	if r.Start > r.End {
+		return end, start
+	}
+	return start, end
 }
 
 // UTF16Offset is the number of UTF-16 code units before the rune at index in

@@ -87,14 +87,15 @@ type painter struct {
 	frame       *framebuild.Builder
 	// accessibility is the payload the platform last received: each sync
 	// rewrites only the entries that changed, and publishes it when one did.
-	accessibility []platform.AccessibilityNode
+	accessibility        []platform.AccessibilityNode
+	accessibilityVersion uint64
 	// tails are the lengths of the hit lists at the last trim; see ReleaseTail.
-	tails      struct{ hitScratch, publishedHits, accessibility int }
+	tails      struct{ publishedHits, accessibility int }
 	reusedHits int                   // publishes that kept the previous regions and semantics
 	views      []platform.NativeView // the native views of this publish
 	lastViews  []platform.NativeView // the ones last sent
 	covers     []gfx.Rect            // backing of the views' Covers
-	hitScratch []gfx.Hit
+	sources    []semanticSource
 	// publishedHits is the hit list the regions and the semantic tree were last
 	// built from. Comparing it byte for byte (the strings keep the previous
 	// allocations alive, so equal pointers mean equal bytes) lets a repaint that
@@ -119,7 +120,7 @@ type painter struct {
 	// focusSettled is what was decided about the focus for the canvas as
 	// painted, so the publish of a repaint does not decide it again.
 	focusSettled  focusSettlement
-	labelNames    map[gfx.ID]string
+	labelNames    map[gfx.ID]int
 	labelNamePeak int
 	// controls draws the window buttons of a custom titlebar, on platforms where
 	// Viva does; it is nil otherwise.
@@ -160,10 +161,9 @@ type painter struct {
 	// noteFrameStart records that a frame is beginning, so the timer measures
 	// its interval from the start of the paint rather than from its end.
 	noteFrameStart func()
-	// coalesceInput asks the pointer and wheel paths to leave their repaint to
-	// the frame clock, so a burst of events becomes one frame. A window that
-	// presents immediately sets it; the headless driver does not.
-	coalesceInput    bool
+	// Native input joins the same paced wake as background work. A
+	// headless driver has no event loop and paints synchronously.
+	inputWaker       *platform.Waker
 	setClipboardText func(string)
 	// clipboardReader reads the system clipboard's text, for a menu's Paste.
 	clipboardReader func() (string, error)
@@ -1240,23 +1240,31 @@ func (painter *painter) repaint(reason frametrace.Reason) (platform.Frame, error
 
 // traceFrame writes the frame line of a frame just published.
 func (painter *painter) traceFrame(frame platform.Frame, publish time.Duration) {
-	labels := -1
-	if frame.TextLabels != nil {
-		labels = len(frame.TextLabels)
-	}
-	painter.trace.Frame(publish, frametrace.Frame{
+	stats := frametrace.Frame{
 		Instances: len(frame.Rectangles), Changed: frame.Update.Count, Rebuild: frame.Update.Rebuild, Shrink: frame.Update.Shrink,
-		Labels: labels, Accessibility: frame.Accessibility != nil, TextInput: frame.TextInput.Changed,
-		NativeViews: frame.NativeViews != nil,
-	})
+		Labels: -1, Accessibility: frame.Accessibility != nil, Nodes: len(frame.Accessibility),
+		TextInput: frame.TextInput.Changed, NativeViews: frame.NativeViews != nil,
+	}
+	if frame.TextLabels != nil {
+		stats.Labels = len(frame.TextLabels)
+		for i := range frame.TextLabels {
+			label := &frame.TextLabels[i]
+			stats.Runs += len(label.Runs)
+			if label.BitmapUpload && len(label.Bitmap) > 0 {
+				stats.Uploads++
+				stats.BitmapBytes += int64(len(label.Bitmap))
+			}
+		}
+	}
+	painter.trace.Frame(publish, stats)
 }
 
 // repaintAfterInput is repaint for a pointer or wheel event: a window that
 // coalesces input asks its frame clock for the next frame instead, so a burst
 // of events costs one paint and lands on the display's own cadence.
 func (painter *painter) repaintAfterInput(reason frametrace.Reason) (platform.Frame, error) {
-	if painter.coalesceInput && painter.scheduleFrame != nil {
-		painter.scheduleFrame(0, reason)
+	if painter.inputWaker != nil {
+		painter.inputWaker.WakeFor(reason)
 		if reason == frametrace.Pointer {
 			// The hit is already resolved. Update the cursor before a fast
 			// pass over a narrow control can come and go between frames.
@@ -1449,17 +1457,20 @@ func (painter *painter) publish() (platform.Frame, error) {
 	// A repaint that changed neither the hits, the focus, nor the text state
 	// keeps the payload from the previous publish.
 	structuresUnchanged := painter.structuresUnchanged()
+	accessibilityChanged := false
 	if !hitStructuresUnchanged || !structuresUnchanged {
-		changed := painter.syncSemantics(!hitStructuresUnchanged && structuresUnchanged)
+		accessibilityChanged = painter.syncSemantics(!hitStructuresUnchanged && structuresUnchanged, &frame.AccessibilityPatch)
 		painter.recordHitStructures()
-		if changed {
-			frame.Accessibility = painter.accessibility
-		}
 	}
 	// The frame is built; the platform will consume it before the next paint.
 	// Release capacities left behind by a previous, larger page so a one-off
 	// peak does not become the application's permanent footprint.
 	painter.trim()
+	// The platform can retain this slice until the next semantic change,
+	// so hand it the compacted snapshot, including an explicit empty one.
+	if accessibilityChanged {
+		frame.Accessibility = painter.accessibility
+	}
 	return frame, nil
 }
 
@@ -1531,14 +1542,21 @@ func (painter *painter) trim() {
 	painter.frame.Trim()
 	painter.canvas.Trim()
 	painter.focus.Trim()
-	framebuild.ReleaseTail(painter.hitScratch, &painter.tails.hitScratch)
 	framebuild.ReleaseTail(painter.publishedHits, &painter.tails.publishedHits)
 	framebuild.ReleaseTail(painter.accessibility, &painter.tails.accessibility)
-	painter.hitScratch = framebuild.TrimCapacity(painter.hitScratch)
+	painter.sources = framebuild.TrimCapacity(painter.sources)
+	hitCapacity := cap(painter.publishedHits)
 	painter.publishedHits = framebuild.TrimCapacity(painter.publishedHits)
-	painter.hitChanges.dirty = framebuild.TrimCapacity(painter.hitChanges.dirty)
 	painter.publishedReturns = framebuild.TrimCapacity(painter.publishedReturns)
-	painter.accessibility = framebuild.TrimCapacity(painter.accessibility)
+	if slots := cap(painter.publishedHits); slots < hitCapacity && cap(painter.accessibility) > slots {
+		// Labels and occluders consume hits but no nodes. Once the hit
+		// list shrinks, its capacity also bounds every possible projection.
+		nodes := make([]platform.AccessibilityNode, len(painter.accessibility), slots)
+		copy(nodes, painter.accessibility)
+		painter.accessibility = nodes
+	} else {
+		painter.accessibility = framebuild.TrimCapacity(painter.accessibility)
+	}
 	if painter.labelNamePeak > 4096 && len(painter.labelNames)*4 < painter.labelNamePeak {
 		painter.labelNames = nil
 		painter.labelNamePeak = 0
@@ -1731,13 +1749,14 @@ func (painter *painter) syncTextInput() platform.TextInputUpdate {
 		cellWidth, _ = painter.canvas.MonoCellSize(fontSize, input.MonoFace)
 		baseline = painter.canvas.MonoBaseline(fontSize, input.MonoFace, bounds.Height)
 	}
+	snapshot := platformTextState(input.State).WithEditorIndex(nextEditor).WithoutRedraw()
 	pointerPlacement := placement != nil || context.HideNativeOverlays && !context.Terminal && !context.TypeAhead
 	if context.Terminal || context.TypeAhead || placement != nil {
 		// Terminal and self-placed inputs keep the fixed origin they had before
 		// alignment existed.
 		alignment = gfx.AlignLeft
 	} else {
-		alignment = resolveTextInputAlignment(alignment, input.State.Value, input.State.Selection.End)
+		alignment = snapshot.ResolveAlignment(alignment, input.State.Selection.End)
 	}
 	native := platform.TextInput{
 		Target: context.ID,
@@ -1757,7 +1776,7 @@ func (painter *painter) syncTextInput() platform.TextInputUpdate {
 			Red: float64(tint.Red), Green: float64(tint.Green),
 			Blue: float64(tint.Blue), Alpha: float64(tint.Alpha),
 		},
-		State:   platformTextState(input.State).WithoutRedraw(),
+		State:   snapshot,
 		OnEvent: painter.onTextEvent,
 	}
 	if placement != nil {
@@ -1906,7 +1925,7 @@ func (painter *painter) applyTextEvent(event platform.TextEvent) (platform.TextS
 	}
 	painter.textEpoch++
 	painter.activeText.State = next
-	native := platformTextState(next)
+	native := platformTextState(next).WithEditorIndex(editor)
 	// What the platform mirrors back never carries the one-shot request.
 	painter.nativeText.State = native.WithoutRedraw()
 	painter.activeText.State.Redraw = false
@@ -2018,10 +2037,6 @@ func (painter *painter) structuresUnchanged() bool {
 	return true
 }
 
-// maxPatchedHits is the most changed controls the semantic mirror patches in
-// place; past it, rebuilding every entry is no dearer than finding them.
-const maxPatchedHits = 64
-
 // hitDiff is how one paint's hits differ from the published ones. Hits compare
 // whole: the semantic tree and the accessibility payload read every field. The
 // text-editor geometry lives beside the hits (Canvas.HitText) and feeds
@@ -2038,10 +2053,10 @@ type hitDiff struct {
 	// input region is built from (sameRegionHit): a label, value or description
 	// change keeps every region.
 	sameRegions bool
-	// patchable is set when the hits kept their identities and kinds and at
-	// most maxPatchedHits of them changed; dirty then names those controls.
-	patchable bool
-	dirty     []gfx.ID
+	// A stable projection keeps each accessible node's control and label
+	// indices valid. [first,end) covers every changed hit in that case.
+	patchable  bool
+	first, end int
 }
 
 // sameHit reports whether two hits are equal. Most hits of a repaint are the
@@ -2065,7 +2080,7 @@ func (painter *painter) diffHits() *hitDiff {
 		return diff
 	}
 	diff.known = true
-	diff.dirty = diff.dirty[:0]
+	diff.first, diff.end = 0, 0
 	current, published := painter.canvas.Hits(), painter.publishedHits
 	if len(current) != len(published) {
 		diff.same, diff.sameRegions, diff.patchable = false, false, false
@@ -2077,22 +2092,21 @@ func (painter *painter) diffHits() *hitDiff {
 		if sameHit(was, now) {
 			continue
 		}
+		if diff.same {
+			diff.first = index
+		}
+		diff.end = index + 1
 		diff.same = false
 		if diff.sameRegions && !sameRegionHit(was, now) {
 			diff.sameRegions = false
 		}
-		if diff.patchable {
-			diff.patchable = now.ID == was.ID && now.IsLabel == was.IsLabel &&
-				now.Presentational == was.Presentational && now.Block == was.Block && now.MovesWindow == was.MovesWindow &&
-				now.Backdrop == was.Backdrop
-			// A zero ID is tracked like any other: it marks every zero-ID node
-			// (headings, groups, live regions) for a rebuild, and matches nothing
-			// for an occluder or drag region, which has none.
-			if diff.patchable && !slices.Contains(diff.dirty, now.ID) {
-				diff.dirty = append(diff.dirty, now.ID)
-				diff.patchable = len(diff.dirty) <= maxPatchedHits
-			}
-		}
+		// A control entering the modal scope can displace a different one
+		// without changing the node count. A label gaining or losing words
+		// can change which of several labels supplies the accessible name.
+		diff.patchable = now.ID == was.ID && now.IsLabel == was.IsLabel &&
+			now.Scope == was.Scope && now.Presentational == was.Presentational &&
+			now.Block == was.Block && now.MovesWindow == was.MovesWindow &&
+			now.Backdrop == was.Backdrop && (!now.IsLabel || (now.Label == "") == (was.Label == ""))
 		if !diff.patchable {
 			// Only the regions are still in question, and they read a subset of
 			// each hit: compare just that for the rest of the list.
@@ -2108,10 +2122,15 @@ func (painter *painter) diffHits() *hitDiff {
 // recordHitStructures keeps the state that lets the next repaint skip the
 // region and semantic mirror when nothing that feeds them changed.
 func (painter *painter) recordHitStructures() {
-	painter.publishedHits = append(painter.publishedHits[:0], painter.canvas.Hits()...)
+	hits := painter.canvas.Hits()
+	if diff := &painter.hitChanges; diff.known && diff.patchable && len(hits) == len(painter.publishedHits) {
+		copy(painter.publishedHits[diff.first:diff.end], hits[diff.first:diff.end])
+	} else {
+		painter.publishedHits = append(painter.publishedHits[:0], hits...)
+	}
 	painter.hitChanges.known = true
 	painter.hitChanges.same, painter.hitChanges.sameRegions, painter.hitChanges.patchable = true, true, true
-	painter.hitChanges.dirty = painter.hitChanges.dirty[:0]
+	painter.hitChanges.first, painter.hitChanges.end = 0, 0
 	painter.publishedFocus = painter.focus.Focused()
 	painter.publishedTrap = painter.canvas.TrappedFocusScope()
 	painter.publishedInitial = painter.canvas.InitialFocus()
@@ -2128,156 +2147,105 @@ func (painter *painter) recordHitStructures() {
 	painter.hitsPublished = true
 }
 
-// syncSemantics mirrors the canvas hit list into the accessibility payload, entry
-// by entry, and reports whether any entry changed: the payload to publish.
-func (painter *painter) syncSemantics(incremental bool) (changed bool) {
-	// Blocks are occluders, not targets: they have no accessible meaning. Labels
-	// are no nodes either; their words name the control they label.
-	hits := painter.hitScratch[:0]
-	labelled := false
-	needsLabelMap := false
-	patchedLabel := false
-	lastAppended := -1
-	// A label declared before its control is held here until that control is
-	// appended. Forms paint a title label, then the field, so this is the common
-	// order; the map fallback is only for labels that never meet their control,
-	// a second label for the same control, or more pending labels than fit.
-	var pending [8]labelPair
-	pendingCount := 0
-	trap := painter.canvas.TrappedFocusScope()
-	canvasHits := painter.canvas.Hits()
-	if cap(hits) == 0 && len(canvasHits) != 0 {
-		controls := 0
-		for i := range canvasHits {
-			h := &canvasHits[i]
-			if !h.Block && !h.MovesWindow && !h.Presentational && !h.IsLabel && !h.Backdrop && (trap.IsZero() || h.Scope == trap) {
-				controls++
-			}
-		}
-		hits = slices.Grow(hits, controls)
-	}
-	// incremental is set when only the hit list changed: the focus, text state
-	// and view are the same, so a control whose hit and label are unchanged
-	// keeps its accessibility node. The paint's hit diff names the few ids
-	// whose entry may have moved; a structural change, a label-map fallback or
-	// too many dirty ids falls back to the full mirror below.
-	fast := false
-	var dirty []gfx.ID
-	if incremental {
-		diff := painter.diffHits()
-		fast, dirty = diff.patchable, diff.dirty
-	}
-	for index := range canvasHits {
-		hit := &canvasHits[index]
-		switch {
-		case hit.Block, hit.MovesWindow, hit.Presentational:
-		case hit.IsLabel:
-			labelled = true
-			switch {
-			case hit.ID.IsZero() || hit.Label == "":
-				// nameFromLabels ignores an anonymous label, and one without
-				// words, too: the control keeps its own name.
-			case len(hits) > 0 && lastAppended == index-1 && !patchedLabel && hits[len(hits)-1].ID == hit.ID:
-				// The label follows its control: patch the words in place.
-				hits[len(hits)-1].Label = hit.Label
-				patchedLabel = true
-			case len(hits) > 0 && lastAppended == index-1 && patchedLabel && hits[len(hits)-1].ID == hit.ID:
-				// A second label for one control: the first wins, as before.
-				needsLabelMap = true
-			case pendingCount == len(pending):
-				needsLabelMap = true
-			default:
-				known := false
-				for pendingIndex := 0; pendingIndex < pendingCount; pendingIndex++ {
-					if pending[pendingIndex].id == hit.ID {
-						known = true // keep the first label, as nameFromLabels does
-						break
-					}
-				}
-				if !known {
-					pending[pendingCount] = labelPair{id: hit.ID, words: hit.Label}
-					pendingCount++
-				}
-			}
-		case hit.Backdrop:
-			// A dismiss backdrop is not a control, and it must not be announced
-			// as a window-sized button.
-		case !trap.IsZero() && hit.Scope != trap:
-			// A modal makes the page behind it inert to assistive technology,
-			// as Base UI's aria-hidden does, rather than only to the pointer.
-		default:
-			current := *hit
-			for pendingIndex := 0; pendingIndex < pendingCount; pendingIndex++ {
-				if pending[pendingIndex].id == current.ID {
-					current.Label = pending[pendingIndex].words
-					pending[pendingIndex] = pending[pendingCount-1]
-					pendingCount--
-					break
-				}
-			}
-			hits = append(hits, current)
-			lastAppended = index
-			patchedLabel = false
-		}
-	}
-	if labelled && (needsLabelMap || pendingCount > 0) {
-		painter.nameFromLabels(hits)
-	}
-	painter.hitScratch = hits
+// semanticSource identifies the canvas hits that supply one accessible node.
+// A label of -1 means that the control supplies its own name. Indices keep no
+// strings, selection rectangles or callbacks from a previous page alive.
+type semanticSource struct {
+	control, label int
+}
 
-	if fast && labelled && (needsLabelMap || pendingCount > 0) {
-		fast = false
-	}
-	if fast && len(hits) != len(painter.accessibility) {
-		fast = false
-	}
-	if fast {
-		focused := painter.focus.Focused()
-		previous := painter.accessibility
-		for index := range hits {
-			dirtyHit := false
-			for _, id := range dirty {
-				if id == hits[index].ID {
-					dirtyHit = true
-					break
-				}
-			}
-			if !dirtyHit {
-				continue
-			}
-			node := painter.accessibilityNode(&hits[index], focused)
-			if index < len(previous) && previous[index] == node {
-				continue
-			}
-			painter.accessibility[index] = node
-			changed = true
-		}
-		return changed
-	}
-	// The accessible payload is compared entry by entry: a repaint that changes
-	// one label rewrites one node, not a thousand identical ones, and one that
-	// changes none publishes nothing.
-	focused := painter.focus.Focused()
-	previous := painter.accessibility
-	changed = len(hits) != len(previous)
-	if len(hits) < len(previous) {
-		clear(previous[len(hits):])
-	}
-	if cap(previous) >= len(hits) {
-		painter.accessibility = previous[:len(hits)]
+// syncSemantics reuses the projection while hit identities and membership
+// stay fixed. Focus, modal and text changes still refresh the full snapshot.
+func (painter *painter) syncSemantics(incremental bool, patch *platform.AccessibilityPatch) (changed bool) {
+	hits := painter.canvas.Hits()
+	first, end := 0, len(hits)
+	if incremental && painter.diffHits().patchable {
+		first, end = painter.hitChanges.first, painter.hitChanges.end
 	} else {
-		painter.accessibility = make([]platform.AccessibilityNode, len(hits))
-		copy(painter.accessibility, previous)
+		painter.indexSemantics(hits)
 	}
-	for index := range hits {
-		node := painter.accessibilityNode(&hits[index], focused)
-		if index < len(previous) && previous[index] == node {
+	previous := painter.accessibility
+	count := len(painter.sources)
+	changed = count != len(previous)
+	lo, hi := count, 0
+	if changed {
+		lo, hi = 0, count
+	}
+	if count < len(previous) {
+		clear(previous[count:])
+	}
+	if count > cap(previous) {
+		painter.accessibility = make([]platform.AccessibilityNode, count)
+		copy(painter.accessibility, previous)
+	} else {
+		painter.accessibility = previous[:count]
+	}
+	focused := painter.focus.Focused()
+	for i, source := range painter.sources {
+		if (source.control < first || source.control >= end) && (source.label < first || source.label >= end) {
 			continue
 		}
-		painter.accessibility[index] = node
+		node := painter.accessibilityNode(&hits[source.control], focused)
+		if source.label >= 0 {
+			node.Label = hits[source.label].Label
+		}
+		if i < len(previous) && previous[i] == node {
+			continue
+		}
+		painter.accessibility[i] = node
+		lo, hi = min(lo, i), max(hi, i+1)
 		changed = true
 	}
+	if changed {
+		painter.accessibilityVersion++
+		*patch = platform.AccessibilityPatch{Version: painter.accessibilityVersion, First: lo, End: hi}
+	}
 	return changed
+}
+
+// indexSemantics pairs adjacent labels and controls without a map. A
+// non-adjacent label or multiple labels use the first non-empty name in
+// declaration order, including a label on either side of the same control.
+func (painter *painter) indexSemantics(hits []gfx.Hit) {
+	sources := painter.sources[:0]
+	if cap(sources) == 0 {
+		sources = slices.Grow(sources, len(hits))
+	}
+	trap := painter.canvas.TrappedFocusScope()
+	needsMap := false
+	for i := range hits {
+		h := &hits[i]
+		switch {
+		case h.Block, h.MovesWindow, h.Presentational:
+		case h.IsLabel:
+			if h.ID.IsZero() || h.Label == "" {
+				continue
+			}
+			if len(sources) > 0 && sources[len(sources)-1].control == i-1 && hits[i-1].ID == h.ID {
+				last := &sources[len(sources)-1]
+				if last.label < 0 {
+					last.label = i
+				}
+			} else if i+1 == len(hits) || hits[i+1].ID != h.ID || hits[i+1].IsLabel {
+				needsMap = true
+			}
+		case h.Backdrop, !trap.IsZero() && h.Scope != trap:
+		default:
+			source := semanticSource{control: i, label: -1}
+			if i > 0 {
+				if before := &hits[i-1]; before.IsLabel && before.ID == h.ID && !before.ID.IsZero() && before.Label != "" {
+					source.label = i - 1
+				}
+			}
+			sources = append(sources, source)
+		}
+	}
+	painter.sources = sources
+	if needsMap {
+		painter.nameFromLabels(hits)
+	} else if len(painter.labelNames) != 0 {
+		clear(painter.labelNames)
+	}
 }
 
 // accessibilityNode is the payload entry for one hit.
@@ -2334,42 +2302,27 @@ func (painter *painter) accessibilityNode(hit *gfx.Hit, focused gfx.ID) platform
 	return node
 }
 
-// labelPair is a label hit waiting for the control it names.
-type labelPair struct {
-	id    gfx.ID
-	words string
-}
-
-// nameFromLabels gives each control that has a label hit the words of the first
-// one as its accessible name, as `<label for>` names an input. A label without
-// words names nothing: the control keeps its own name, as an empty label falls
-// through in HTML. It builds the label map once per paint instead of scanning
-// every hit for every control: a page with many labelled fields used to cost
-// O(controls*hits), which made a 4,000-field page take tens of milliseconds
-// per repaint.
-func (painter *painter) nameFromLabels(controls []gfx.Hit) {
-	all := painter.canvas.Hits()
+// nameFromLabels resolves non-adjacent labels in linear time.
+func (painter *painter) nameFromLabels(hits []gfx.Hit) {
 	if painter.labelNames == nil {
-		painter.labelNames = make(map[gfx.ID]string, 8)
+		painter.labelNames = make(map[gfx.ID]int, 8)
 	}
 	clear(painter.labelNames)
-	for index := range all {
-		label := &all[index]
+	for i := range hits {
+		label := &hits[i]
 		if !label.IsLabel || label.ID.IsZero() || label.Label == "" {
 			continue
 		}
 		if _, exists := painter.labelNames[label.ID]; !exists {
-			painter.labelNames[label.ID] = label.Label
+			painter.labelNames[label.ID] = i
 		}
 	}
-	for index := range controls {
-		if label, ok := painter.labelNames[controls[index].ID]; ok {
-			controls[index].Label = label
+	for i, source := range painter.sources {
+		if label, ok := painter.labelNames[hits[source.control].ID]; ok {
+			painter.sources[i].label = label
 		}
 	}
-	if len(painter.labelNames) > painter.labelNamePeak {
-		painter.labelNamePeak = len(painter.labelNames)
-	}
+	painter.labelNamePeak = max(painter.labelNamePeak, len(painter.labelNames))
 }
 
 func semanticRole(role gfx.Role) semantic.Role {

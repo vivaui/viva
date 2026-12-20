@@ -14,7 +14,7 @@ package textcache
 import (
 	"hash/maphash"
 	"math"
-	"strings"
+	"math/bits"
 )
 
 // Key names one shaped line.
@@ -43,7 +43,9 @@ func (key Key) identity() cacheKey {
 
 // Cache maps keys to a platform's shaped lines.
 type Cache[V any] struct {
-	index     map[cacheKey]int
+	// Buckets and collision links name slots, never caller-owned strings.
+	// The resident bound is known at construction, so the index never grows.
+	buckets   []int
 	entries   []entry[V]
 	window    queue
 	main      queue
@@ -59,13 +61,16 @@ type Cache[V any] struct {
 }
 
 type entry[V any] struct {
-	key        cacheKey
-	value      V
-	hash       uint64
-	prev, next int
-	window     bool
-	protected  bool
-	epoch      uint32
+	text         []byte
+	size, weight uint32
+	face         uint16
+	collision    int
+	value        V
+	hash         uint64
+	prev, next   int
+	window       bool
+	protected    bool
+	epoch        uint32
 }
 
 type queue struct {
@@ -78,8 +83,10 @@ type queue struct {
 func New[V any](limit int, release func(V)) *Cache[V] {
 	limit = max(limit, 1)
 	cache := &Cache[V]{
-		index: make(map[cacheKey]int, 2*limit), entries: make([]entry[V], 2*limit+1),
-		limit: limit, release: release, seed: maphash.MakeSeed(),
+		// Four buckets per slot keep hot lookups short even at full occupancy.
+		buckets: make([]int, 1<<bits.Len(uint(8*limit-1))),
+		entries: make([]entry[V], 2*limit+1),
+		limit:   limit, release: release, seed: maphash.MakeSeed(),
 	}
 	cache.resetFree()
 	return cache
@@ -88,7 +95,8 @@ func New[V any](limit int, release func(V)) *Cache[V] {
 // Get is the value stored for key.
 func (cache *Cache[V]) Get(key Key) (V, bool) {
 	identity := key.identity()
-	if index, ok := cache.index[identity]; ok {
+	hash := cache.hash(identity)
+	if index := cache.find(identity, hash); index != 0 {
 		stored := &cache.entries[index]
 		if cache.admission {
 			cache.frequency.record(stored.hash)
@@ -98,7 +106,7 @@ func (cache *Cache[V]) Get(key Key) (V, bool) {
 		return stored.value, true
 	}
 	if cache.admission {
-		cache.frequency.record(cache.hash(identity))
+		cache.frequency.record(hash)
 	}
 	var zero V
 	return zero, false
@@ -110,7 +118,8 @@ func (cache *Cache[V]) Get(key Key) (V, bool) {
 // rejects an older line; a backend can use the newly shaped line immediately.
 func (cache *Cache[V]) Put(key Key, value V) {
 	identity := key.identity()
-	if index, ok := cache.index[identity]; ok {
+	hash := cache.hash(identity)
+	if index := cache.find(identity, hash); index != 0 {
 		stored := &cache.entries[index]
 		cache.drop(stored.value)
 		stored.value = value
@@ -128,7 +137,7 @@ func (cache *Cache[V]) Put(key Key, value V) {
 					cache.frequency = newFrequencySketch(2 * cache.limit)
 				}
 				cache.admission = true
-				cache.frequency.record(cache.hash(identity))
+				cache.frequency.record(hash)
 			}
 			victim := cache.main.tail
 			if cache.score(candidate) > cache.score(victim) {
@@ -139,16 +148,36 @@ func (cache *Cache[V]) Put(key Key, value V) {
 			}
 		}
 	}
-	identity.value = strings.Clone(identity.value)
 	index := cache.free
 	cache.free = cache.entries[index].next
-	hash := cache.hash(identity)
+	// Reuse the evicted slot's storage, without pinning an exceptional
+	// document-sized line after a return to ordinary short labels.
+	buf := cache.entries[index].text
+	if cap(buf) > 4*len(identity.value) && cap(buf) > 256 {
+		buf = nil
+	}
+	bucket := hash & uint64(len(cache.buckets)-1)
 	cache.entries[index] = entry[V]{
-		key: identity, value: value, hash: hash, window: true,
+		text: append(buf[:0], identity.value...), size: identity.size, weight: identity.weight,
+		face: identity.face, collision: cache.buckets[bucket],
+		value: value, hash: hash, window: true,
 		epoch: cache.frequency.epoch,
 	}
-	cache.index[identity] = index
+	cache.buckets[bucket] = index
 	cache.pushFront(&cache.window, index)
+}
+
+// A hash narrows the search only. The full identity decides every hit,
+// including face, signed-zero normalization and non-finite weights.
+func (cache *Cache[V]) find(key cacheKey, hash uint64) int {
+	for i := cache.buckets[hash&uint64(len(cache.buckets)-1)]; i != 0; {
+		e := &cache.entries[i]
+		if e.hash == hash && e.size == key.size && e.weight == key.weight && e.face == key.face && string(e.text) == key.value {
+			return i
+		}
+		i = e.collision
+	}
+	return 0
 }
 
 func (cache *Cache[V]) hash(key cacheKey) uint64 {
@@ -206,9 +235,13 @@ func (cache *Cache[V]) evict(index int) {
 		queue = &cache.protected
 	}
 	cache.remove(queue, index)
-	delete(cache.index, stored.key)
+	link := &cache.buckets[stored.hash&uint64(len(cache.buckets)-1)]
+	for *link != index {
+		link = &cache.entries[*link].collision
+	}
+	*link = stored.collision
 	cache.drop(stored.value)
-	*stored = entry[V]{next: cache.free}
+	*stored = entry[V]{next: cache.free, text: stored.text[:0]}
 	cache.free = index
 }
 
@@ -249,10 +282,12 @@ func (cache *Cache[V]) drop(value V) {
 // Clear releases every entry: the font set or the display scale changed and no
 // shaped line is valid.
 func (cache *Cache[V]) Clear() {
-	for _, index := range cache.index {
-		cache.drop(cache.entries[index].value)
+	for _, head := range cache.buckets {
+		for i := head; i != 0; i = cache.entries[i].collision {
+			cache.drop(cache.entries[i].value)
+		}
 	}
-	clear(cache.index)
+	clear(cache.buckets)
 	clear(cache.entries)
 	cache.window = queue{}
 	cache.main = queue{}
@@ -270,4 +305,6 @@ func (cache *Cache[V]) resetFree() {
 }
 
 // Len is the number of entries held.
-func (cache *Cache[V]) Len() int { return len(cache.index) }
+func (cache *Cache[V]) Len() int {
+	return cache.window.length + cache.main.length + cache.protected.length
+}

@@ -316,10 +316,9 @@ func (ime *gtkIME) updateSurrounding() {
 	text := ime.w.text
 	var sources surroundingState
 	if !text.input.Secure && !text.input.Terminal {
-		state := text.state
-		sources = surroundingState{Value: state.Value, Selection: state.Selection, Composition: state.Composition, Composing: state.Composing}
+		sources = text.state
 	}
-	if ime.hasSources && sources == ime.sources {
+	if ime.hasSources && sameSurrounding(&sources, &ime.sources) {
 		return
 	}
 	ime.sources, ime.hasSources = sources, true
@@ -333,9 +332,7 @@ func (ime *gtkIME) retrieveSurrounding() uintptr {
 		return 0
 	}
 	window := ime.window
-	runes := []rune(window.Text)
-	cursor := min(max(window.Cursor, 0), len(runes))
-	bytesBefore := len(string(runes[:cursor]))
+	bytesBefore := text.ByteOffsetOf(window.Text, window.Cursor)
 	data := cString(window.Text)
 	ime.sent = true
 	ime.callContext(ime.ctx, func(context uintptr) {

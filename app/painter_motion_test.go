@@ -156,7 +156,7 @@ func TestReducedMotionPaintsDestinationWithoutFrames(t *testing.T) {
 func TestFrameTimerCoalescesRequestsIntoOneWake(t *testing.T) {
 	var wakes atomic.Int32
 	woken := make(chan struct{}, 8)
-	frames := newFrameTimer(func() {
+	frames := newFrameTimer(func(frametrace.Reason) {
 		wakes.Add(1)
 		woken <- struct{}{}
 	})
@@ -185,7 +185,7 @@ func TestFrameTimerCoalescesRequestsIntoOneWake(t *testing.T) {
 
 func TestFrameTimerStopCancelsPendingWake(t *testing.T) {
 	var wakes atomic.Int32
-	frames := newFrameTimer(func() { wakes.Add(1) })
+	frames := newFrameTimer(func(frametrace.Reason) { wakes.Add(1) })
 	frames.request(0, frametrace.Animation)
 	frames.stop()
 	frames.request(0, frametrace.Animation)
@@ -198,7 +198,7 @@ func TestFrameTimerStopCancelsPendingWake(t *testing.T) {
 func TestFrameLoopRunsThroughRealTimerAndSettles(t *testing.T) {
 	harness := newMotionHarness(t)
 	woken := make(chan struct{}, 1)
-	frames := newFrameTimer(func() { woken <- struct{}{} })
+	frames := newFrameTimer(func(frametrace.Reason) { woken <- struct{}{} })
 	defer frames.stop()
 	harness.painter.scheduleFrame = frames.request
 	started := time.Now()
@@ -296,7 +296,7 @@ func TestPainterSchedulesADelayedFrameWithItsDelay(t *testing.T) {
 
 func TestFrameTimerWaitsForTheRequestedDelay(t *testing.T) {
 	woken := make(chan struct{}, 8)
-	frames := newFrameTimer(func() { woken <- struct{}{} })
+	frames := newFrameTimer(func(frametrace.Reason) { woken <- struct{}{} })
 	defer frames.stop()
 
 	const delay = 60 * time.Millisecond
@@ -311,7 +311,7 @@ func TestFrameTimerWaitsForTheRequestedDelay(t *testing.T) {
 // An animation that begins while a slow tick is pending is not held back by it.
 func TestFrameTimerBringsAPendingWakeForward(t *testing.T) {
 	woken := make(chan struct{}, 8)
-	frames := newFrameTimer(func() { woken <- struct{}{} })
+	frames := newFrameTimer(func(frametrace.Reason) { woken <- struct{}{} })
 	defer frames.stop()
 
 	start := time.Now()

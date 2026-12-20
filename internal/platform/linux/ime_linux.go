@@ -256,10 +256,9 @@ func (ime *linuxIME) updateSurrounding() {
 	}
 	var sources surroundingState
 	if !ime.text.input.Secure && !ime.text.input.Terminal {
-		state := ime.text.state
-		sources = surroundingState{Value: state.Value, Selection: state.Selection, Composition: state.Composition, Composing: state.Composing}
+		sources = ime.text.state
 	}
-	if ime.hasSources && sources == ime.sources {
+	if ime.hasSources && sameSurrounding(&sources, &ime.sources) {
 		return
 	}
 	previous := ime.window

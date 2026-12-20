@@ -150,6 +150,7 @@ type Node struct {
 	PlaceGap             float32
 	AnchorRef            int32 // 1 + the index of the element a Popup hangs off, or 0 when it hangs off anchor
 	PlaceAlign           Align
+	baselineMeasured     bool
 	PlaceShift           float32 // moves a popup along its anchor from where Align put it
 	Baseline             float32 // distance from the top to the first line of text
 
@@ -575,6 +576,14 @@ func (f *Frame) trim() {
 	releaseTail(f.Ellipses, &f.tails.ellipses)
 	f.layoutCtx.children = trimFlexCapacity(f.layoutCtx.children)
 	f.Nodes = trimFlexCapacity(f.Nodes)
+	f.cull = trimFlexCapacity(f.cull)
+	// A run can be rejected after collecting its children. Their temporary
+	// storage is still useful while the same large tree is being declared.
+	if len(f.Nodes)*4 < cap(f.runChildren) {
+		f.runChildren = trimFlexCapacity(f.runChildren)
+	}
+	f.childRuns = trimFlexCapacity(f.childRuns)
+	f.runAlways = trimFlexCapacity(f.runAlways)
 	f.Images = trimFlexCapacity(f.Images)
 	f.Exts = trimFlexCapacity(f.Exts)
 	f.Draws = trimFlexCapacity(f.Draws)

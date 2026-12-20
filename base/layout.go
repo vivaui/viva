@@ -118,11 +118,6 @@ func (f *Frame) measureNode(i int32, axis int) {
 		}
 		n.Raw[axis] = n.Pref[axis]
 		n.Pref[axis] = clamp(n.Pref[axis], n.MinS[axis], n.MaxS[axis])
-		// A baseline is measured on the clamped size, the one paint lays the
-		// line out in.
-		if axis == AxisY {
-			f.measureBaseline(n)
-		}
 	}
 }
 
@@ -299,7 +294,9 @@ func (f *Frame) solve(i int32, axis int) {
 		f.solveAcross(n, n.First, -1, axis, start, avail)
 	}
 	for c := n.First; c >= 0; c = f.Nodes[c].Next {
-		f.solve(c, axis)
+		if child := &f.Nodes[c]; child.First >= 0 || child.OutOfFlow&absChildren != 0 {
+			f.solve(c, axis)
+		}
 	}
 	if n.OutOfFlow&absChildren != 0 {
 		f.solveAbsolute(i, axis)
@@ -324,6 +321,7 @@ func (f *Frame) solveAcross(n *Node, First, stop int32, axis int, start, avail f
 		for c := First; c != stop; c = f.Nodes[c].Next {
 			child := &f.Nodes[c]
 			if child.alignOn(n) == Baseline {
+				f.measureBaseline(child)
 				line = max(line, child.Margin[0]+child.Baseline)
 			}
 		}
@@ -364,6 +362,9 @@ func crossSize(child *Node, axis int, avail float32, align Align, hi float32) fl
 // room itself, whichever is smaller. Zero is no limit.
 func (f *Frame) maxOn(n *Node, axis int, avail float32) float32 {
 	hi := n.MaxS[axis]
+	if n.Ext == 0 {
+		return hi // no percentage cap or overflow-wrap override
+	}
 	extra := &f.Exts[n.Ext]
 	if pct := extra.maxPct[axis]; pct > 0 {
 		share := max(avail, 0) * pct / 100
@@ -422,7 +423,7 @@ func offset(align Align, free float32) float32 {
 // a Flow is a run of them).
 func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail float32) {
 	count := 0
-	var fixed, flex float32
+	var fixed, baseSum, growSum, shrinkSum float32
 	for c := First; c != stop; c = f.Nodes[c].Next {
 		child := &f.Nodes[c]
 		basis, grow := flexBasis(child, axis, avail), float32(0)
@@ -445,7 +446,10 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 			child.ShrinkNow = 0
 		}
 		*extent(&child.Rect, axis) = basis
-		flex += grow + child.ShrinkNow*basis
+		child.Base, child.Frozen = basis, false
+		baseSum += basis
+		growSum += grow
+		shrinkSum += child.ShrinkNow * basis
 		ms, me := child.marginOn(axis)
 		fixed += ms + me
 		count++
@@ -454,10 +458,17 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 		fixed += n.Gap * float32(count-1)
 	}
 	scrolls := axis == AxisY && n.Flags&flagScroll != 0
-	if flex == 0 {
+	if growSum == 0 && shrinkSum == 0 {
 		// No child grows or shrinks: whatever room there is, each is its base
 		// size within its bounds, which is what sharing the room comes to.
-		f.placeFlow(n, First, stop, axis, start, avail, count, fixed, scrolls)
+		var used float32
+		for c := First; c != stop; c = f.Nodes[c].Next {
+			child := &f.Nodes[c]
+			size := clamp(*extent(&child.Rect, axis), child.MinS[axis], f.maxOn(child, axis, avail))
+			*extent(&child.Rect, axis) = size
+			used += size
+		}
+		f.placeFlow(n, First, stop, axis, start, avail, count, fixed, used, scrolls)
 		return
 	}
 
@@ -465,22 +476,22 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 	// base size, clamp, and freeze the children whose clamp went the way the total
 	// violation went (all minimums if the sum grew, all maximums if it shrank),
 	// then share again among the rest. Every pass starts from the base sizes.
-	for c := First; c != stop; c = f.Nodes[c].Next {
-		child := &f.Nodes[c]
-		child.Base = *extent(&child.Rect, axis)
-		child.Frozen = false
-	}
+	// The basis walk already computed the first pass's sums. Recount
+	// only after a constraint actually freezes a subset of the children.
+	var frozenSize, used float32
 	for pass := 0; pass <= count; pass++ {
-		var frozenSize, baseSum, growSum, shrinkSum float32
-		for c := First; c != stop; c = f.Nodes[c].Next {
-			child := &f.Nodes[c]
-			if child.Frozen {
-				frozenSize += *extent(&child.Rect, axis)
-				continue
+		if pass != 0 {
+			frozenSize, baseSum, growSum, shrinkSum = 0, 0, 0, 0
+			for c := First; c != stop; c = f.Nodes[c].Next {
+				child := &f.Nodes[c]
+				if child.Frozen {
+					frozenSize += *extent(&child.Rect, axis)
+					continue
+				}
+				baseSum += child.Base
+				growSum += child.GrowNow
+				shrinkSum += child.ShrinkNow * child.Base
 			}
-			baseSum += child.Base
-			growSum += child.GrowNow
-			shrinkSum += child.ShrinkNow * child.Base
 		}
 		room := avail
 		if scrolls {
@@ -494,10 +505,14 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 			// fits exactly down to an ellipsis.
 			free = 0
 		}
+		// Sum the final clamped sizes in declaration order, including
+		// frozen children. A later redistribution replaces the whole sum.
+		used = 0
 		var violation float32
 		for c := First; c != stop; c = f.Nodes[c].Next {
 			child := &f.Nodes[c]
 			if child.Frozen {
+				used += *extent(&child.Rect, axis)
 				continue
 			}
 			want := child.Base
@@ -508,10 +523,14 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 				want += free * child.ShrinkNow * child.Base / shrinkSum
 			}
 			bounded := clamp(want, child.MinS[axis], f.maxOn(child, axis, avail))
+			used += bounded
 			violation += bounded - want
 			*extent(&child.Rect, axis) = bounded
 			child.Bounded = bounded
 			child.Want = want
+		}
+		if violation == 0 {
+			break
 		}
 		done := true
 		for c := First; c != stop; c = f.Nodes[c].Next {
@@ -520,7 +539,7 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 				continue
 			}
 			clampedUp, clampedDown := child.Bounded > child.Want, child.Bounded < child.Want
-			if violation == 0 || violation > 0 && clampedUp || violation < 0 && clampedDown {
+			if violation > 0 && clampedUp || violation < 0 && clampedDown {
 				child.Frozen = true
 			} else {
 				done = false
@@ -531,19 +550,12 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 		}
 	}
 
-	f.placeFlow(n, First, stop, axis, start, avail, count, fixed, scrolls)
+	f.placeFlow(n, First, stop, axis, start, avail, count, fixed, used, scrolls)
 }
 
-// placeFlow sets each child of a flow to its size within its bounds, and places
-// them along axis: the last step of solveFlow, once the room is shared.
-func (f *Frame) placeFlow(n *Node, First, stop int32, axis int, start, avail float32, count int, fixed float32, scrolls bool) {
-	var used float32
-	for c := First; c != stop; c = f.Nodes[c].Next {
-		child := &f.Nodes[c]
-		size := clamp(*extent(&child.Rect, axis), child.MinS[axis], f.maxOn(child, axis, avail))
-		*extent(&child.Rect, axis) = size
-		used += size
-	}
+// placeFlow positions the bounded children along the flow. used is their
+// combined size before margins and gaps.
+func (f *Frame) placeFlow(n *Node, First, stop int32, axis int, start, avail float32, count int, fixed, used float32, scrolls bool) {
 	used += fixed
 	room := avail
 	if scrolls {
@@ -619,6 +631,13 @@ func (n *Node) alignOn(Parent *Node) Align {
 // line would sit, so it aligns with the text beside it instead of pinning to the
 // row's bottom edge.
 func (f *Frame) measureBaseline(n *Node) {
+	// Only a baseline-aligned child and the descendants contributing to its
+	// first line need this metric. A nested row can request the same line
+	// again when solving its own children. Nodes are new each declaration.
+	if n.baselineMeasured {
+		return
+	}
+	n.baselineMeasured = true
 	switch n.Kind {
 	case kindText:
 		top, bottom := n.Inset(AxisY)
@@ -650,7 +669,7 @@ func (f *Frame) measureBaseline(n *Node) {
 			if n.Dir == flow && child.GridRow != 0 {
 				break // a Flow's baseline is its first line's
 			}
-			if child.Kind == kindContainer && child.Baseline == child.Pref[AxisY] && child.First < 0 {
+			if child.Kind == kindContainer && child.First < 0 {
 				continue
 			}
 			value := f.childBaseline(n, child)
@@ -672,6 +691,7 @@ func (f *Frame) measureBaseline(n *Node) {
 // childBaseline uses the same cross-axis alignment and available height as
 // solveAcross, so a centered child reports the row it will actually draw on.
 func (f *Frame) childBaseline(parent, child *Node) float32 {
+	f.measureBaseline(child)
 	inset, end := parent.Inset(AxisY)
 	baseline := inset + child.Margin[0] + child.Baseline
 	if parent.Dir != row && parent.Dir != flow {

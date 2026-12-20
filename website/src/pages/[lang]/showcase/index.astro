@@ -10,6 +10,11 @@ import goimHeroZh from '../../../assets/showcase/goim-hero-zh.webp';
 import goimHeroEn from '../../../assets/showcase/goim-hero-en.webp';
 import revaHeroEn from '../../../assets/showcase/reva-hero-en.webp';
 import revaHeroZh from '../../../assets/showcase/reva-hero-zh.webp';
+import markstackHeroZh from '../../../assets/showcase/markstack-hero-zh.webp';
+import markstackHeroEn from '../../../assets/showcase/markstack-hero-en.webp';
+import vivapadHero from '../../../assets/showcase/vivapad-hero.webp';
+import litheHeroZh from '../../../assets/showcase/lithe-hero-zh.webp';
+import litheHeroEn from '../../../assets/showcase/lithe-hero-en.webp';
 
 export const getStaticPaths = (() => locales.map(lang => ({ params: { lang } }))) satisfies GetStaticPaths;
 const locale = Astro.params.lang;
@@ -24,6 +29,9 @@ const heroFor = (slug: string, lang: Locale) => {
   if (slug === 'tinglan') return tinglanHero;
   if (slug === 'goim') return lang === 'en' ? goimHeroEn : goimHeroZh;
   if (slug === 'reva') return lang === 'en' ? revaHeroEn : revaHeroZh;
+  if (slug === 'markstack') return lang === 'en' ? markstackHeroEn : markstackHeroZh;
+  if (slug === 'vivapad') return vivapadHero;
+  if (slug === 'lithe') return lang === 'en' ? litheHeroEn : litheHeroZh;
   throw new Error(`No screenshot for showcase case: ${slug}`);
 };
 
@@ -48,8 +56,13 @@ const applications = text.cases.map(entry => ({
         const hero = heroFor(entry.slug, locale);
         return <article class="showcase-card" id={entry.slug} aria-labelledby={`${entry.slug}-title`}>
           <figure class="showcase-card-shot">
-            <img src={hero.src} alt={entry.heroAlt} width={hero.width} height={hero.height} loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />
-            <figcaption>{entry.heroCaption}</figcaption>
+            <div class="showcase-window">
+              <img src={hero.src} alt={entry.heroAlt} width={hero.width} height={hero.height} loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />
+            </div>
+            <figcaption>
+              {entry.heroCaption}
+              <a href={hero.src} target="_blank" rel="noopener noreferrer" aria-label={`${entry.name} · ${text.fullSize}`}>{text.fullSize}<span aria-hidden="true"> ↗</span></a>
+            </figcaption>
           </figure>
           <div class="showcase-card-body">
             <h2 id={`${entry.slug}-title`}>{entry.name}<span>{entry.tagline}</span></h2>
