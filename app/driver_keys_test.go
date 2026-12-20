@@ -96,6 +96,7 @@ func TestKeyDownAndUpDeliverPairedPressesAndReleases(t *testing.T) {
 		func() error { return driver.KeyUp(gfx.KeyUnknown, "a") },
 		func() error { return driver.KeyUp(gfx.KeyLeft, "") },
 	}
+
 	for _, step := range steps {
 		if err := step(); err != nil {
 			t.Fatal(err)
@@ -113,6 +114,26 @@ func TestKeyDownAndUpDeliverPairedPressesAndReleases(t *testing.T) {
 	}
 	if probe.keys[1].Text != "a" || probe.keys[1].Typed != "A" {
 		t.Fatalf("Shift+a is key %q typing %q, want \"a\" typing \"A\"", probe.keys[1].Text, probe.keys[1].Typed)
+	}
+}
+
+func TestAltGrIdentitySurvivesRawKeyRelease(t *testing.T) {
+	probe := &keyProbe{releases: true}
+	driver := newKeyDriver(t, probe)
+	if _, err := driver.painter.key(platform.KeyEvent{Key: gfx.KeyAltRight, Code: 92, AltGr: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := driver.painter.key(platform.KeyEvent{Code: 11, Text: "2", Typed: "@", AltGr: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := driver.painter.key(platform.KeyEvent{Code: 11, Release: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := driver.painter.key(platform.KeyEvent{Code: 92, Release: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(probe.keys) != 4 || !probe.keys[0].AltGr || !probe.keys[1].AltGr || !probe.keys[2].AltGr || !probe.keys[3].AltGr {
+		t.Fatalf("AltGr lost at press or release: %+v", probe.keys)
 	}
 }
 

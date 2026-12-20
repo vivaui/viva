@@ -381,7 +381,7 @@ func (ime *linuxIME) release(keymap *xcbKeymap, event *xcbInputEvent) {
 	if !ime.current() || !ime.active || !ime.focused || event.Detail < 8 {
 		return
 	}
-	keysym := keymap.keysym(event.Detail, event.State)
+	keysym := keymap.modifierKeysym(event.Detail, event.State)
 	if keysym == 0 {
 		return
 	}

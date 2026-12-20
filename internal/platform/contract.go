@@ -701,6 +701,9 @@ type KeyEvent struct {
 	// Typed is the text a printable key types with the modifiers in effect,
 	// set on the press of a terminal that asked for releases (see gfx.KeyEvent).
 	Typed string
+	// AltGr identifies ISO_Level3_Shift and the keys it resolves; it is not
+	// an ordinary right Alt (see gfx.KeyEvent).
+	AltGr bool
 	// Win32 is the console key identity on Windows; other platforms leave it zero.
 	Win32 gfx.Win32Key
 }

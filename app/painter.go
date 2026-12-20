@@ -808,11 +808,11 @@ func (painter *painter) key(event platform.KeyEvent) (platform.Frame, error) {
 		repeat := event.Repeat
 		if event.Code != 0 && painter.keysWanted() {
 			again, _ := painter.keys.Press(input.HeldKey{
-				Code: event.Code, Key: event.Key, Text: event.Text, Target: painter.focus.Focused(), Win32: event.Win32,
+				Code: event.Code, Key: event.Key, Text: event.Text, Target: painter.focus.Focused(), Win32: event.Win32, AltGr: event.AltGr,
 			})
 			repeat = repeat || again
 		}
-		response = painter.onKey(gfx.KeyEvent{Key: gfx.Key(event.Key), Modifiers: gfx.Modifiers(event.Modifiers), Target: painter.focus.Focused(), Repeat: repeat, Text: event.Text, Typed: event.Typed, Win32: event.Win32})
+		response = painter.onKey(gfx.KeyEvent{Key: gfx.Key(event.Key), Modifiers: gfx.Modifiers(event.Modifiers), Target: painter.focus.Focused(), Repeat: repeat, Text: event.Text, Typed: event.Typed, Win32: event.Win32, AltGr: event.AltGr})
 	}
 	if modifier {
 		return painter.afterKeyResponse(response)
@@ -896,7 +896,7 @@ func (painter *painter) releaseHeldKey(event platform.KeyEvent) (frame platform.
 		win32 = event.Win32
 	}
 	response := painter.onKey(gfx.KeyEvent{
-		Key: held.Key, Modifiers: gfx.Modifiers(event.Modifiers), Target: held.Target, Release: true, Text: held.Text, Win32: win32,
+		Key: held.Key, Modifiers: gfx.Modifiers(event.Modifiers), Target: held.Target, Release: true, Text: held.Text, Win32: win32, AltGr: held.AltGr || event.AltGr,
 	})
 	if !painter.applyEventResult(response) && !response.Repaint {
 		return platform.Frame{}, false, nil
@@ -916,7 +916,7 @@ func (painter *painter) releaseKeys() bool {
 	held := painter.keys.Take(storage[:0])
 	repaint := false
 	for index := len(held) - 1; index >= 0 && painter.onKey != nil; index-- {
-		response := painter.onKey(gfx.KeyEvent{Key: held[index].Key, Target: held[index].Target, Release: true, Text: held[index].Text})
+		response := painter.onKey(gfx.KeyEvent{Key: held[index].Key, Target: held[index].Target, Release: true, Text: held[index].Text, AltGr: held[index].AltGr})
 		repaint = painter.applyEventResult(response) || response.Repaint || repaint
 	}
 	return repaint

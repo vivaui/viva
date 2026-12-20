@@ -17,6 +17,7 @@ type HeldKey struct {
 	Text   string
 	Target gfx.ID
 	Win32  gfx.Win32Key
+	AltGr  bool
 }
 
 // KeyTracker follows the keys that are down so that every release the
