@@ -3,170 +3,149 @@
 package capi
 
 import (
+	"runtime"
+	"strings"
 	"testing"
 	"unicode/utf8"
 	"unsafe"
 
-	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 )
 
-func TestMarkdownWordAndLineSelectionRanges(t *testing.T) {
-	text := "Hello world_123\nSecond line here"
-	word := markdownWordRangeAt(text, 8) // inside "world_123"
-	if got := text[word.Anchor:word.Focus]; got != "world_123" {
-		t.Fatalf("wordRangeAt = %q, want %q", got, "world_123")
-	}
-	line := markdownLineRangeAt(text, 8)
-	if got := text[line.Anchor:line.Focus]; got != "Hello world_123" {
-		t.Fatalf("lineRangeAt(first) = %q, want %q", got, "Hello world_123")
-	}
-	line2 := markdownLineRangeAt(text, 20)
-	if got := text[line2.Anchor:line2.Focus]; got != "Second line here" {
-		t.Fatalf("lineRangeAt(second) = %q, want %q", got, "Second line here")
-	}
-}
-
-func TestMarkdownPointerSelectionAndSafeLinks(t *testing.T) {
-	var entry markdownEntry
-	entry.link = -1
-	entry.doc.Parse("Hello [Lithe](https://example.com/lithe) and [Bad](javascript:alert(1))\nSecond line")
-	canvas := &gfx.Canvas{}
+func TestMarkdownPagePointerStreaming(t *testing.T) {
+	inst := &Instance{mountKey: "md"}
+	inst.active.Store(true)
+	source := "Hello world again\n\nSecond line"
+	var out markdownStateC
+	var page *ui.Page
+	page = ui.NewPage(ui.PageConfig{View: func() {
+		s := &scope{inst: inst, page: page}
+		ctx := registerScope(s)
+		defer unregisterScope(s)
+		inst.drawSeq++
+		span := strC{Data: uintptr(unsafe.Pointer(unsafe.StringData(source))), Len: uint32(len(source))}
+		args := markdownArgsC{Size: abiSizeVivaMarkdownArgs, Key: 1, FontSize: 14, LineHeight: 20, Source: uintptr(unsafe.Pointer(&span))}
+		out.Size = abiSizeVivaMarkdownState
+		if code := apiMarkdown(ctx, unsafe.Pointer(&args), unsafe.Pointer(&out), 0); code != statusOK {
+			t.Fatalf("markdown: %d", code)
+		}
+		runtime.KeepAlive(span)
+		runtime.KeepAlive(source)
+	}})
+	canvas := new(gfx.Canvas)
 	canvas.SetMeasurer(func(value string, size, weight float32) float32 {
 		return float32(utf8.RuneCountInString(value)) * size / 2
 	})
-	canvas.SetCellMeasurer(func(size float32, face gfx.MonoFace) (float32, float32) { return size / 2, size * 1.25 })
-	style := components.MarkdownStyle{Size: 13, LineHeight: 20}
-	height := entry.view.Layout(canvas, style, &entry.doc, 320)
-	if height <= 0 {
-		t.Fatalf("expected positive markdown height, got %v", height)
+	paint := func() gfx.Hit {
+		t.Helper()
+		canvas.Reset()
+		canvas.BeginFrame()
+		page.Paint(canvas, gfx.Size{Width: 360, Height: 200})
+		canvas.EndFrame()
+		for _, hit := range canvas.Hits() {
+			if hit.Label == "Markdown" && !hit.ID.IsZero() && hit.Cursor == gfx.PointerCursorText {
+				return hit
+			}
+		}
+		t.Fatalf("no Markdown text control: %+v", canvas.Hits())
+		return gfx.Hit{}
 	}
-	entry.view.Paint(canvas, components.MarkdownPaint{
-		Look:  components.MarkdownLook{},
-		X:     0,
-		Y:     0,
-		Clip:  gfx.Rect{Width: 320, Height: height},
-		Links: entry.input.Parts(),
-	})
-	plain := entry.view.PlainText()
-	if plain == "" {
-		t.Fatal("expected non-empty plain text")
+	hit := paint()
+	e := inst.markdowns["n:1"]
+	pointer := func(kind gfx.PointerEventKind, offset, count int, mods gfx.Modifiers) {
+		t.Helper()
+		caret, ok := e.state.CaretAt(offset)
+		if !ok {
+			t.Fatalf("no caret at %d in %q", offset, e.state.PlainText())
+		}
+		res := page.Pointer(gfx.PointerEvent{Target: hit.ID, Kind: kind, Button: gfx.PointerButtonPrimary,
+			X: caret.X, Y: caret.Y + caret.Height/2, ClickCount: count, Captured: kind != gfx.PointerDown, Modifiers: mods})
+		if !res.Handled || kind == gfx.PointerDown && res.Focus != hit.ID {
+			t.Fatalf("pointer %v on %v: %+v", kind, hit.ID, res)
+		}
 	}
+	want := func(text string) {
+		t.Helper()
+		if got := e.state.SelectedText(); got != text {
+			t.Fatalf("selected %q, want %q (plain %q)", got, text, e.state.PlainText())
+		}
+	}
+	pointer(gfx.PointerDown, 1, 1, 0)
+	pointer(gfx.PointerMove, 4, 1, 0)
+	pointer(gfx.PointerUp, 4, 1, 0)
+	want("ell")
+	pointer(gfx.PointerDown, 2, 2, 0)
+	want("Hello")
+	pointer(gfx.PointerMove, 8, 2, 0)
+	want("Hello world")
+	source += " is streaming"
+	hit = paint()
+	if !e.selection.Dragging() || out.Flags != markdownFlagHasSelection {
+		t.Fatalf("lost live selection: %+v, flags %x", e.selection, out.Flags)
+	}
+	want("Hello world")
+	pointer(gfx.PointerUp, 8, 2, 0)
+	pointer(gfx.PointerDown, 14, 1, gfx.ModifierShift)
+	pointer(gfx.PointerUp, 14, 1, gfx.ModifierShift)
+	want("Hello world again")
+	pointer(gfx.PointerDown, 2, 3, 0)
+	pointer(gfx.PointerUp, 2, 3, 0)
+	if got := strings.TrimSpace(e.state.SelectedText()); got != "Hello world again" {
+		t.Fatalf("triple click: %q", got)
+	}
+	source = "**Hi**"
+	hit = paint()
+	want("Hi")
+	if e.selection.Focus.Offset != 2 || out.Flags != markdownFlagHasSelection {
+		t.Fatalf("selection not clamped to rendered bytes: %+v, flags %x", e.selection, out.Flags)
+	}
+	source = "Hello world again"
+	hit = paint()
+	want("He")
+	pointer(gfx.PointerDown, 7, 2, 0)
+	pointer(gfx.PointerUp, 7, 2, 0)
+	source = "Hello"
+	paint()
+	want("")
+	if out.Flags != 0 {
+		t.Fatalf("collapsed selection flags %x", out.Flags)
+	}
+}
 
-	// Double-click selects a word.
-	res := handleMarkdownPointer(&entry, gfx.PointerEvent{
-		Kind:       gfx.PointerDown,
-		Button:     gfx.PointerButtonPrimary,
-		X:          6,
-		Y:          8,
-		ClickCount: 2,
-	})
-	if !res.Handled || entry.selection.Anchor == entry.selection.Focus {
-		t.Fatalf("double-click did not select word: res=%+v sel=%+v", res, entry.selection)
+func TestMarkdownSourceOwnershipAndLimits(t *testing.T) {
+	buf := []byte(strings.Repeat("a", maxMarkdownSourceBytes))
+	span := struct {
+		data             *byte
+		length, reserved uint32
+	}{&buf[0], uint32(len(buf)), 0}
+	ptr := unsafe.Pointer(&span)
+	s := new(scope)
+	text, code := readMarkdownSource(ptr, s, "")
+	if code != statusOK || len(text) != len(buf) {
+		t.Fatalf("maximum source: %d bytes, code %d", len(text), code)
 	}
-	_ = handleMarkdownPointer(&entry, gfx.PointerEvent{
-		Kind:   gfx.PointerUp,
-		Button: gfx.PointerButtonPrimary,
-		X:      6,
-		Y:      8,
-	})
-
-	// Triple-click selects a full line.
-	_ = handleMarkdownPointer(&entry, gfx.PointerEvent{
-		Kind:       gfx.PointerDown,
-		Button:     gfx.PointerButtonPrimary,
-		X:          6,
-		Y:          8,
-		ClickCount: 3,
-	})
-	selectedLine := entry.view.SelectedText(entry.selection)
-	if selectedLine == "" || selectedLine == "Hello" {
-		t.Fatalf("triple-click did not select full line: %q", selectedLine)
+	if n := testing.AllocsPerRun(20, func() {
+		s.textBytes = 0
+		got, code := readMarkdownSource(ptr, s, text)
+		if code != statusOK || unsafe.StringData(got) != unsafe.StringData(text) || s.textBytes != len(buf) {
+			t.Fatal("unchanged source not reused or not charged")
+		}
+	}); n != 0 {
+		t.Fatalf("warm read allocated %v times", n)
 	}
-	_ = handleMarkdownPointer(&entry, gfx.PointerEvent{
-		Kind:   gfx.PointerUp,
-		Button: gfx.PointerButtonPrimary,
-		X:      6,
-		Y:      8,
-	})
-
-	// Drag selection across text.
-	_ = handleMarkdownPointer(&entry, gfx.PointerEvent{
-		Kind:       gfx.PointerDown,
-		Button:     gfx.PointerButtonPrimary,
-		X:          2,
-		Y:          8,
-		ClickCount: 1,
-	})
-	moveRes := handleMarkdownPointer(&entry, gfx.PointerEvent{
-		Kind:   gfx.PointerMove,
-		Button: gfx.PointerButtonPrimary,
-		X:      80,
-		Y:      8,
-	})
-	if !moveRes.Handled || !entry.moved {
-		t.Fatalf("drag move did not register: res=%+v moved=%v", moveRes, entry.moved)
+	s.textBytes = maxFrameTextBytes
+	if _, code := readMarkdownSource(ptr, s, text); code != statusLimit {
+		t.Fatalf("frame limit: %d", code)
 	}
-	_ = handleMarkdownPointer(&entry, gfx.PointerEvent{
-		Kind:   gfx.PointerUp,
-		Button: gfx.PointerButtonPrimary,
-		X:      80,
-		Y:      8,
-	})
-	if entry.view.SelectedText(entry.selection) == "" {
-		t.Fatal("drag selection produced empty text")
+	s.textBytes = 0
+	buf[0] = 0xff
+	if _, code := readMarkdownSource(ptr, s, text); code != statusInvalidArg || text[0] != 'a' {
+		t.Fatal("borrow retained or invalid UTF-8 accepted")
 	}
-
-	// Bind entry.input inside a real ui.Page so entry.input.Parts() gets a non-zero PartRange.
-	page := ui.NewPage(ui.PageConfig{View: func() {
-		ui.Control("Markdown", &entry.input)
-	}})
-	page.Paint(canvas, gfx.Size{Width: 320, Height: 200})
-	// Safe https link click sets pendingLink; unsafe javascript: link is ignored.
-	parts := entry.input.Parts()
-	safeTarget := parts.At(0)
-	_ = handleMarkdownPointer(&entry, gfx.PointerEvent{
-		Kind:       gfx.PointerDown,
-		Button:     gfx.PointerButtonPrimary,
-		Target:     safeTarget,
-		X:          10,
-		Y:          8,
-		ClickCount: 1,
-	})
-	_ = handleMarkdownPointer(&entry, gfx.PointerEvent{
-		Kind:       gfx.PointerUp,
-		Button:     gfx.PointerButtonPrimary,
-		Target:     safeTarget,
-		X:          10,
-		Y:          8,
-		ClickCount: 1,
-	})
-	if entry.pendingLink != "https://example.com/lithe" {
-		t.Fatalf("pendingLink = %q, want https://example.com/lithe", entry.pendingLink)
-	}
-
-	entry.pendingLink = ""
-	unsafeTarget := parts.At(1)
-	_ = handleMarkdownPointer(&entry, gfx.PointerEvent{
-		Kind:       gfx.PointerDown,
-		Button:     gfx.PointerButtonPrimary,
-		Target:     unsafeTarget,
-		X:          10,
-		Y:          8,
-		ClickCount: 1,
-	})
-	_ = handleMarkdownPointer(&entry, gfx.PointerEvent{
-		Kind:       gfx.PointerUp,
-		Button:     gfx.PointerButtonPrimary,
-		Target:     unsafeTarget,
-		X:          10,
-		Y:          8,
-		ClickCount: 1,
-	})
-	if entry.pendingLink != "" {
-		t.Fatalf("unsafe scheme link should be ignored, got %q", entry.pendingLink)
+	span.length++
+	if _, code := readMarkdownSource(ptr, s, text); code != statusLimit {
+		t.Fatalf("source limit: %d", code)
 	}
 }
 
@@ -194,6 +173,4 @@ func TestReadMarkdownArgsValidation(t *testing.T) {
 	if got, code := readMarkdownArgs(unsafe.Pointer(&raw)); code != statusOK || got.fontSize != 14 {
 		t.Fatalf("valid args = (%+v, %d), want OK", got, code)
 	}
-	_ = ui.TextRange{}
-	_ = markdown.Document{}
 }
