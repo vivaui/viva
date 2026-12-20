@@ -19,7 +19,7 @@ func (state *runState) applyWindowBlur() {
 		return
 	}
 	radius := state.windowBlur()
-	if radius < 0 {
+	if radius < 0 || state.transparency.Enabled() && !state.transparency.Active() {
 		radius = 0
 	} else if radius > 100 {
 		radius = 100

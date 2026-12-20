@@ -169,6 +169,7 @@ func NewDriver(config Config, canvas *gfx.Canvas) (*Driver, error) {
 	// not ask the machine (which, off the main thread, may never answer).
 	enterDriverAppearance()
 	driver.appearanceOpen = true
+	driver.bindWindowTransparency()
 	// Motion preferences are the user's, not the test's: run animations.
 	canvas.SetReduceMotion(false)
 
@@ -206,6 +207,38 @@ func NewDriver(config Config, canvas *gfx.Canvas) (*Driver, error) {
 		normalized.OnMaximize(true)
 	}
 	return driver, nil
+}
+
+// bindWindowTransparency lets the offscreen window exercise the same clear
+// and notification contract without a native compositor.
+func (driver *Driver) bindWindowTransparency() {
+	if driver.config.WindowTransparency == nil {
+		return
+	}
+	config := &driver.config
+	state := (platform.Config{
+		WindowMode: platform.WindowMode(config.WindowMode), WindowTransparency: config.WindowTransparency,
+		ClearColor: platform.Color(config.ClearColor),
+	}).DynamicTransparency()
+	if !state.Enabled() {
+		return
+	}
+	apply := func() {
+		config.ClearColor = Color(state.Clear())
+		if config.OnTransparentChange != nil {
+			config.OnTransparentChange(state.Active())
+		}
+	}
+	apply()
+	paint := config.Paint
+	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
+		if paint != nil {
+			paint(canvas, size)
+		}
+		if state.Update() {
+			apply()
+		}
+	}
 }
 
 // Close detaches the driver from its Invalidator and releases its resources.

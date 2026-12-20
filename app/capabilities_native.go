@@ -38,7 +38,7 @@ func nativeCapabilities() Capabilities {
 		capabilityFileDrag |
 		capabilityClipboardFilePromise
 	if runtime.GOOS == "darwin" {
-		capabilities |= CapabilityNativeAppearance
+		capabilities |= CapabilityNativeAppearance | CapabilityDynamicWindowTransparency
 	} else {
 		capabilities |= CapabilityWindowMaximize
 	}

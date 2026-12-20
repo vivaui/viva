@@ -345,6 +345,7 @@ typedef struct {
     double clear_green;
     double clear_blue;
     double clear_alpha;
+    int dynamic_transparency;
     const unsigned char *shader_library;
     size_t shader_library_length;
     const viva_rectangle *rectangles;
@@ -548,6 +549,7 @@ int viva_view_update_accessibility(
 );
 void viva_view_render(void *view);
 void viva_view_render_sync(void *view);
+void viva_view_set_clear_composition(void *view, double red, double green, double blue, double alpha);
 /* The CPU renderer's window: the Go side paints the canvas, width by height
  * device pixels of premultiplied BGRA, and the view shows it through a few
  * IOSurfaces it sets as its layer's contents in turn. VIVA_CPU_SURFACES is how

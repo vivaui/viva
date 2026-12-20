@@ -3,11 +3,52 @@
 package headless
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
+
+func TestScreenshotChangesClearWhenWindowTransparencyChanges(t *testing.T) {
+	var active bool
+	var changes []bool
+	var invalidator app.Invalidator
+	session, err := Open(app.Config{
+		Width: 80, Height: 60, WindowMode: app.WindowCustomTitlebar,
+		ClearColor: app.Color{Blue: 0.25, Alpha: 1}, Invalidator: &invalidator,
+		WindowTransparency:  func() bool { return active },
+		OnTransparentChange: func(active bool) { changes = append(changes, active) },
+		Paint: func(canvas *gfx.Canvas, _ gfx.Size) {
+			canvas.Fill(gfx.Rect{X: 10, Y: 40, Width: 10, Height: 10}, gfx.RGB(255, 255, 255))
+		},
+	}, nil, Options{Scale: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	for _, transparent := range []bool{false, true, true, false} {
+		active = transparent
+		invalidator.Invalidate()
+		picture, err := session.Image()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := uint8(255)
+		if transparent {
+			want = 0
+		}
+		if pixel := picture.RGBAAt(60, 40); pixel.A != want {
+			t.Fatalf("transparent requested = %v: clear pixel = %v, want alpha %d", transparent, pixel, want)
+		}
+		if pixel := picture.RGBAAt(12, 42); pixel.A != 255 || pixel.R != 255 {
+			t.Fatalf("application paint changed with composition: %v", pixel)
+		}
+	}
+	if !slices.Equal(changes, []bool{false, true, false}) {
+		t.Fatalf("composition notifications = %v", changes)
+	}
+}
 
 func TestScreenshotPreservesTransparencyAcrossFrames(t *testing.T) {
 	for _, scale := range []float64{1, 2} {

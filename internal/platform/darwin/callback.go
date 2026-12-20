@@ -663,12 +663,14 @@ func planTextEvent(terminal bool, previous, next TextState) textEventPlan {
 }
 
 func presentFrame(state *runState, view unsafe.Pointer, frame Frame, syncRender bool) error {
+	compositionChanged := false
 	if state != nil {
+		compositionChanged = state.updateWindowTransparency(view)
 		// Before the frame, so the first translucent frame already carries the
 		// blur it was painted for.
 		state.applyWindowBlur()
 	}
-	err := presentFrameOnce(state, view, frame, syncRender)
+	err := presentFrameOnce(state, view, frame, syncRender, compositionChanged)
 	if err == nil {
 		if state != nil && state.framePresented != nil {
 			// The frame is on the screen (or had nothing to show), so the
@@ -716,7 +718,23 @@ func (state *runState) recoverRenderer(view unsafe.Pointer, frame Frame, syncRen
 		return err
 	}
 	state.rebuildNextFrame = true
-	return presentFrameOnce(state, view, frame, syncRender)
+	return presentFrameOnce(state, view, frame, syncRender, false)
+}
+
+func (state *runState) updateWindowTransparency(view unsafe.Pointer) bool {
+	if state.window == nil || !state.transparency.Update() {
+		return false
+	}
+	color := state.transparency.Clear()
+	state.windowClearColor = color
+	C.viva_view_set_clear_composition(view, C.double(color.Red), C.double(color.Green), C.double(color.Blue), C.double(color.Alpha))
+	if state.cpu != nil {
+		state.cpu.setClearColor(color)
+	}
+	if state.transparencyChanged != nil {
+		state.transparencyChanged(state.transparency.Active())
+	}
+	return true
 }
 
 // recoverResources makes the window's Metal device, pipelines and textures
@@ -745,7 +763,7 @@ func (state *runState) recoverResources(view unsafe.Pointer, cause error) error 
 	return nil
 }
 
-func presentFrameOnce(state *runState, view unsafe.Pointer, frame Frame, syncRender bool) error {
+func presentFrameOnce(state *runState, view unsafe.Pointer, frame Frame, syncRender, compositionChanged bool) error {
 	if err := state.presentWindowBorderColor(view); err != nil {
 		return err
 	}
@@ -782,7 +800,7 @@ func presentFrameOnce(state *runState, view unsafe.Pointer, frame Frame, syncRen
 		state.web.frame(frame)
 	}
 	if !frame.Update.Empty() || frame.TextLabels != nil || frame.Accessibility != nil ||
-		frame.TextInput.Changed || state != nil && state.textEventRedraw {
+		frame.TextInput.Changed || compositionChanged || state != nil && state.textEventRedraw {
 		if syncRender {
 			C.viva_view_render_sync(view)
 		} else {

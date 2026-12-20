@@ -131,8 +131,16 @@ type Config struct {
 	// WindowCustomTitlebar one and a compositing manager must own the screen;
 	// OnTransparentChange says whether it did.
 	Transparent bool
-	// OnTransparentChange is told once the window exists whether the desktop
-	// really shows through it. It reports false where Transparent could not be
+	// WindowTransparency selects per-pixel transparency at creation and after
+	// each requested paint, on the window thread. It takes precedence over
+	// Transparent on titled and custom-titlebar windows with
+	// CapabilityDynamicWindowTransparency; other windows ignore it. A true
+	// result uses a fully transparent clear. A false result uses ClearColor
+	// as an opaque fill. On macOS the transparent mode omits the native shadow.
+	WindowTransparency func() bool
+	// OnTransparentChange reports whether the desktop really shows through
+	// once the window exists and when its transparency changes. It reports
+	// false where Transparent could not be
 	// honored at run time: a Linux desktop with no compositing manager, or a
 	// window kind without an alpha surface. A window that asked for Transparent
 	// then paints as if it were opaque. It runs on the window thread; update

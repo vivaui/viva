@@ -130,6 +130,11 @@ func (c *cpuWindow) apply(frame Frame) (bool, error) {
 	return c.scene.Apply(frame)
 }
 
+func (c *cpuWindow) setClearColor(color platform.Color) {
+	c.scene.Clear = scene.Color{Red: float32(color.Red), Green: float32(color.Green), Blue: float32(color.Blue), Alpha: float32(color.Alpha)}
+	c.scene.DamageAll()
+}
+
 // present draws what changed and shows it: the view picks a surface the window
 // server is done with, which is given what changed since it was last filled
 // (all of the canvas when it is new or was emptied), and shows it. A frame
