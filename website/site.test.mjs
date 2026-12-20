@@ -10,7 +10,7 @@ const api = JSON.parse(readFileSync(new URL('../build/docs-data/api.json', impor
 const guideDirectory = new URL('./content/guides/en/', import.meta.url);
 const guideSlugs = readdirSync(guideDirectory).filter(name => name.endsWith('.md')).map(name => name.slice(0, -3));
 const lang = locale => (locale === 'zh' ? 'zh-CN' : 'en');
-const showcaseApps = ['Motty', 'Tinglan', 'GoIM', 'Reva', 'MarkStack', 'VivaPad'];
+const showcaseApps = ['Motty', 'Tinglan', 'GoIM', 'Reva', 'MarkStack', 'VivaPad', 'Lithe'];
 
 test('the root redirects to the Chinese home page', () => {
   // Pages answers this at the edge; the page with the meta refresh is only a
@@ -67,7 +67,7 @@ for (const locale of ['zh', 'en']) {
       const slug = name.toLowerCase();
       const card = cards.find(article => article.includes(`id="${slug}"`));
       assert.ok(card?.includes(name), `missing ${name}`);
-      const hero = ['goim', 'reva', 'markstack'].includes(slug) ? `${slug}-hero-${locale}` : `${slug}-hero`;
+      const hero = ['goim', 'reva', 'markstack', 'lithe'].includes(slug) ? `${slug}-hero-${locale}` : `${slug}-hero`;
       const images = [...card.matchAll(/<img [^>]*src="([^"]+)"/g)];
       assert.equal(images.length, 1, `${name} screenshot`);
       const src = images[0][1];
@@ -81,6 +81,7 @@ for (const locale of ['zh', 'en']) {
       'https://github.com/runbrick/Reva', 'https://github.com/runbrick/Reva/releases',
       'https://github.com/caichangqing1120/markstack', 'https://github.com/caichangqing1120/markstack/releases',
       'https://github.com/caichangqing1120/vivapad', 'https://github.com/caichangqing1120/vivapad/releases',
+      'https://lithe.top', 'https://github.com/1lck/Lithe-IDEA', 'https://github.com/1lck/Lithe-IDEA/releases',
     ]) assert.ok(html.includes(`href="${href}"`), `missing ${href}`);
     const reva = html.match(/<article class="showcase-card" id="reva"[\s\S]*?<\/article>/)?.[0];
     assert.ok(reva, 'missing Reva card');
@@ -360,6 +361,9 @@ test('the showcase names every application it presents', () => {
       assert.equal(app.codeRepository, `https://github.com/caichangqing1120/${name.toLowerCase()}`);
       assert.equal(app.downloadUrl, `${app.codeRepository}/releases`);
     }
+    const lithe = applications.find(node => node.name === 'Lithe');
+    assert.equal(lithe.codeRepository, 'https://github.com/1lck/Lithe-IDEA');
+    assert.equal(lithe.downloadUrl, 'https://github.com/1lck/Lithe-IDEA/releases');
     assert.equal(new Set(graph.map(node => node['@id'])).size, graph.length, 'duplicate @id in one graph');
   }
 });

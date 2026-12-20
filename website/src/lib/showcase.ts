@@ -57,9 +57,19 @@ const vivapad = {
   downloadUrl: 'https://github.com/caichangqing1120/vivapad/releases',
 } satisfies ShowcaseSchema;
 
+const lithe = {
+  url: 'https://lithe.top/',
+  applicationCategory: 'DeveloperApplication',
+  applicationSubCategory: 'IDE',
+  operatingSystem: 'macOS, Windows, Linux',
+  license: 'https://www.apache.org/licenses/LICENSE-2.0',
+  codeRepository: 'https://github.com/1lck/Lithe-IDEA',
+  downloadUrl: 'https://github.com/1lck/Lithe-IDEA/releases',
+} satisfies ShowcaseSchema;
+
 const english: ShowcaseText = {
   title: 'Showcase',
-  summary: 'Desktop apps built with Viva include Motty for SSH, Tinglan for music, GoIM for LAN messaging, Reva for API testing, MarkStack for Markdown and VivaPad for text and logs.',
+  summary: 'Desktop apps built with Viva include Motty for SSH, Tinglan for music, GoIM for LAN messaging, Reva for API testing, MarkStack for Markdown, VivaPad for text and logs, and the Lithe IDE.',
   fullSize: 'Full size',
   cases: [
     {
@@ -203,12 +213,31 @@ const english: ShowcaseText = {
       heroCaption: 'VivaPad’s Chinese command palette.',
       schema: vivapad,
     },
+    {
+      slug: 'lithe',
+      name: 'Lithe',
+      tagline: 'A lightweight, pluggable native IDE.',
+      summary: 'A native editor, project tree, Git history and plugin marketplace in one window, with a Rust core and language support installed on demand.',
+      facts: [
+        { label: 'Built with', value: 'Go · Viva · Rust' },
+        { label: 'Licence', value: 'Apache-2.0' },
+        { label: 'Platforms', value: 'macOS · Windows · Linux' },
+      ],
+      links: [
+        { label: 'Visit lithe.top', href: 'https://lithe.top', primary: true },
+        { label: 'Source on GitHub', href: lithe.codeRepository },
+        { label: 'Download', href: lithe.downloadUrl },
+      ],
+      heroAlt: 'Lithe’s dark workbench with the project tree, a Python editor, the build panel and Search Everywhere results.',
+      heroCaption: 'Lithe on macOS; the interface is shown in Chinese.',
+      schema: lithe,
+    },
   ],
 };
 
 const chinese: ShowcaseText = {
   title: '案例',
-  summary: '用 Viva 构建的桌面应用，涵盖 SSH 工作台 Motty、音乐播放器听澜、局域网通信工具 GoIM、API 客户端 Reva、Markdown 编辑器墨栈（MarkStack）和文本编辑器 VivaPad。',
+  summary: '用 Viva 构建的桌面应用，涵盖 SSH 工作台 Motty、音乐播放器听澜、局域网通信工具 GoIM、API 客户端 Reva、Markdown 编辑器墨栈（MarkStack）、文本编辑器 VivaPad 和原生 IDE Lithe。',
   fullSize: '查看原图',
   cases: [
     {
@@ -351,6 +380,25 @@ const chinese: ShowcaseText = {
       heroAlt: 'VivaPad 在 Go 代码上方打开命令面板，列出格式化、查找和过滤日志行的快捷键。',
       heroCaption: 'VivaPad 的中文命令面板。',
       schema: vivapad,
+    },
+    {
+      slug: 'lithe',
+      name: 'Lithe',
+      tagline: '轻量、可插拔的原生 IDE。',
+      summary: '把原生编辑器、项目树、Git 历史和插件市场放进同一个窗口，内核用 Rust 编写，语言支持按需安装。',
+      facts: [
+        { label: '基于', value: 'Go · Viva · Rust' },
+        { label: '许可证', value: 'Apache-2.0' },
+        { label: '平台', value: 'macOS · Windows · Linux' },
+      ],
+      links: [
+        { label: '访问 lithe.top', href: 'https://lithe.top', primary: true },
+        { label: 'GitHub 源码', href: lithe.codeRepository },
+        { label: '下载', href: lithe.downloadUrl },
+      ],
+      heroAlt: 'Lithe 的工作台：左侧项目树，中间代码编辑器，底部 Git 历史和右侧的 Agent 面板。',
+      heroCaption: 'macOS 上的 Lithe，界面为中文。',
+      schema: lithe,
     },
   ],
 };
