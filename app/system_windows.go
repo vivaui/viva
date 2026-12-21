@@ -163,3 +163,5 @@ func nativeSetCursorImage(image *gfx.CursorImage) error {
 }
 
 func nativeMoveToTrash(path string) (string, error) { return "", windowsplatform.MoveToTrash(path) }
+
+func nativeClipboardSequence() uint32 { return windowsplatform.ClipboardSequence() }

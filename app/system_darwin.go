@@ -191,3 +191,5 @@ func nativeMoveToTrash(path string) (string, error) {
 	}
 	return trashed, err
 }
+
+func nativeClipboardSequence() uint32 { return darwinplatform.ClipboardSequence() }

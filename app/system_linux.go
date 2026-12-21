@@ -202,3 +202,5 @@ func nativeMoveToTrash(path string) (string, error) {
 	trashed, err := linuxplatform.MoveToTrash(path)
 	return trashed, linuxSystemError(err)
 }
+
+func nativeClipboardSequence() uint32 { return 0 }

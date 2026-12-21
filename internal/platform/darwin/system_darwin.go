@@ -678,3 +678,12 @@ func systemStringArrayABI() (size, countOffset uintptr) {
 	var value C.viva_system_string_array
 	return unsafe.Sizeof(value), unsafe.Offsetof(value.count)
 }
+
+// ClipboardSequence samples the pasteboard even when the change watcher is paused.
+func ClipboardSequence() uint32 { return uint32(C.viva_system_pasteboard_sequence(nil)) }
+
+func privatePasteboardSequence(name string) uint32 {
+	cName := C.CString(name)
+	defer C.free(unsafe.Pointer(cName))
+	return uint32(C.viva_system_pasteboard_sequence(cName))
+}

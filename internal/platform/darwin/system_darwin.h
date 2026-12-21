@@ -11,6 +11,7 @@ typedef struct {
     size_t count;
 } viva_system_string_array;
 
+uint32_t viva_system_pasteboard_sequence(const char *pasteboard);
 int viva_system_clipboard_text(char **text, char **error_message);
 int viva_system_set_clipboard_text(const char *text, char **error_message);
 // Clipboard images. A NULL pasteboard name is the general pasteboard (main

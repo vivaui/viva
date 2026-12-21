@@ -259,6 +259,24 @@ static NSPasteboard *viva_pasteboard_named(const char *name) {
     return [NSPasteboard pasteboardWithName:viva_string(name)];
 }
 
+uint32_t viva_system_pasteboard_sequence(const char *pasteboard) {
+    __block uint32_t sequence = 0;
+    dispatch_block_t operation = ^{
+        @autoreleasepool {
+            NSPasteboard *board = viva_pasteboard_named(pasteboard);
+            if (board != nil) {
+                sequence = (uint32_t)board.changeCount + 1;
+            }
+        }
+    };
+    if (pasteboard == NULL) {
+        viva_on_main_sync(operation);
+    } else {
+        operation();
+    }
+    return sequence;
+}
+
 int viva_system_pasteboard_put_sensitive_text(const char *pasteboard, const char *text, long *change_count, char **error_message) {
     if (change_count == NULL) {
         viva_set_error(error_message, @"clipboard change count output is missing");

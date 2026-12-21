@@ -99,3 +99,6 @@ func notifyClipboardChange() {
 	}
 	(*notify)()
 }
+
+// ClipboardSequence reads the native sequence even before WM_CLIPBOARDUPDATE.
+func ClipboardSequence() uint32 { return clipboardSequence() }
