@@ -69,15 +69,20 @@ func nativeOpenDirectories(options OpenDirectoryOptions, multiple bool) ([]strin
 	}
 	return paths, err
 }
-func nativeSaveFile(options SaveFileOptions) (string, error) {
+func windowsSaveFileOptions(options SaveFileOptions) windowsplatform.SaveFileOptions {
 	filters := make([]windowsplatform.FileFilter, len(options.Filters))
 	for index, filter := range options.Filters {
 		filters[index] = windowsplatform.FileFilter{Name: filter.Name, Pattern: filter.Pattern}
 	}
-	path, canceled, err := windowsplatform.SaveFile(windowsplatform.SaveFileOptions{
+	return windowsplatform.SaveFileOptions{
 		Title: options.Title, SuggestedName: options.SuggestedName,
 		DefaultExtension: options.DefaultExtension, Filters: filters,
-	})
+		ApplicationHandlesOverwrite: options.ApplicationHandlesOverwrite,
+	}
+}
+
+func nativeSaveFile(options SaveFileOptions) (string, error) {
+	path, canceled, err := windowsplatform.SaveFile(windowsSaveFileOptions(options))
 	if canceled {
 		return "", ErrCanceled
 	}
@@ -85,14 +90,7 @@ func nativeSaveFile(options SaveFileOptions) (string, error) {
 }
 
 func nativeSaveFileWithCheckbox(options SaveFileOptions, checkbox SaveFileCheckbox) (SaveFileSelection, error) {
-	filters := make([]windowsplatform.FileFilter, len(options.Filters))
-	for index, filter := range options.Filters {
-		filters[index] = windowsplatform.FileFilter{Name: filter.Name, Pattern: filter.Pattern}
-	}
-	path, checked, canceled, err := windowsplatform.SaveFileWithCheckbox(windowsplatform.SaveFileOptions{
-		Title: options.Title, SuggestedName: options.SuggestedName,
-		DefaultExtension: options.DefaultExtension, Filters: filters,
-	}, checkbox.Label, checkbox.Checked)
+	path, checked, canceled, err := windowsplatform.SaveFileWithCheckbox(windowsSaveFileOptions(options), checkbox.Label, checkbox.Checked)
 	if canceled {
 		return SaveFileSelection{}, ErrCanceled
 	}

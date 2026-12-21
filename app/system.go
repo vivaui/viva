@@ -89,6 +89,11 @@ type SaveFileOptions struct {
 	SuggestedName    string
 	DefaultExtension string
 	Filters          []FileFilter
+	// ApplicationHandlesOverwrite asks Windows to leave overwrite confirmation
+	// to the caller of SaveFile or SaveFileWithCheckbox. The caller must check
+	// the returned path before writing. SaveFileAsync and other platforms
+	// keep their usual confirmation behavior.
+	ApplicationHandlesOverwrite bool
 }
 
 // SaveFileCheckbox describes the single boolean choice offered beside a native
