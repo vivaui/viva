@@ -17,13 +17,9 @@ import (
 	"github.com/vivaui/viva/tools/tarball"
 )
 
-// linuxRuntimeDepends are the libraries a Viva program opens at run time with
-// dlopen and cannot start without: XCB, Cairo, and the Pango/fontconfig stack
-// text rendering needs. Nothing in the executable's headers names them, so a
-// .deb has to say so itself. Libraries the backend loads with a fallback (the
-// optional XCB extensions, PangoFT2 and the GPU driver) stay out: requiring
-// them would refuse an install on a distribution that keeps a provider out of
-// its enabled repos, or on a machine that draws on the CPU.
+// The desktop loads its libraries dynamically. Package both display paths
+// so the installed program can run in X11 and Wayland sessions. Extensions
+// and drivers with CPU or core-protocol fallbacks remain optional.
 var linuxRuntimeDepends = []string{
 	"libxcb1", "libcairo2",
 	"libfontconfig1", "libpango-1.0-0", "libpangocairo-1.0-0", "libglib2.0-0",
@@ -39,7 +35,7 @@ var linuxRuntimeRecommends = []string{"libxcb-cursor0", "libvulkan1"}
 
 // linuxArchRuntimeDepends are the same libraries under Arch's names.
 var linuxArchRuntimeDepends = []string{
-	"libxcb", "cairo", "fontconfig", "pango", "glib2",
+	"libxcb", "cairo", "fontconfig", "pango", "glib2", "gtk3",
 }
 
 // linuxArchRuntimeRecommends are the optional packages under Arch's names. Arch's
@@ -52,10 +48,10 @@ var linuxArchRuntimeRecommends = []string{
 // linuxRPMRuntimeDepends names the shared-library capabilities that RPM's library
 // packages provide for the same set. Distribution package names differ; both
 // supported targets are 64-bit. These dlopen libraries are invisible to normal ELF
-// dependency scanning. GTK, IME, WebKit, the fallback-loaded XCB extensions and
+// dependency scanning. IME, WebKit, the fallback-loaded XCB extensions and
 // the GPU driver remain optional and are not forced on every app.
 var linuxRPMRuntimeDepends = []string{
-	"libxcb.so.1()(64bit)", "libcairo.so.2()(64bit)",
+	"libxcb.so.1()(64bit)", "libcairo.so.2()(64bit)", "libgtk-3.so.0()(64bit)",
 	"libfontconfig.so.1()(64bit)", "libpango-1.0.so.0()(64bit)",
 	"libpangocairo-1.0.so.0()(64bit)", "libgobject-2.0.so.0()(64bit)",
 }
@@ -299,7 +295,12 @@ func debLibraries(libraries, own []string) []string {
 // debDepends puts the libraries the program opens at run time before the
 // application's own dependencies, skipping any the manifest names itself.
 func debDepends(own []string) []string {
-	return append(debLibraries(linuxRuntimeDepends, own), own...)
+	depends := debLibraries(linuxRuntimeDepends, own)
+	// The same GTK 3 ABI is packaged under two names across the time64 transition.
+	if len(debLibraries([]string{"libgtk-3-0", "libgtk-3-0t64"}, own)) == 2 {
+		depends = append(depends, "libgtk-3-0t64 | libgtk-3-0")
+	}
+	return append(depends, own...)
 }
 
 // debRecommends names the packages that add capability without being required,

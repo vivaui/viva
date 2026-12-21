@@ -1,4 +1,4 @@
-//go:build linux && vivagtk
+//go:build linux && !android
 
 package linux
 
@@ -89,12 +89,13 @@ func wlInterface(name string, version int32, methods, events []wlMsg) uintptr {
 
 // wlClient is libwayland-client and the interfaces the shell uses.
 type wlClient struct {
-	marshal     func(proxy uintptr, opcode uint32, iface uintptr, version uint32, flags uint32, args *wlArg) uintptr
-	addListener func(proxy, listener, data uintptr) int32
-	version     func(proxy uintptr) uint32
-	roundtrip   func(display uintptr) int32
-	flush       func(display uintptr) int32
-	core        map[string]uintptr
+	destroyProxy func(uintptr)
+	marshal      func(proxy uintptr, opcode uint32, iface uintptr, version uint32, flags uint32, args *wlArg) uintptr
+	addListener  func(proxy, listener, data uintptr) int32
+	version      func(proxy uintptr) uint32
+	roundtrip    func(display uintptr) int32
+	flush        func(display uintptr) int32
+	core         map[string]uintptr
 
 	viewporter, viewport, fractionalManager, fractional, cursorManager, cursorDevice uintptr
 }
@@ -114,12 +115,13 @@ func loadWayland() (*wlClient, error) {
 			return
 		}
 		c := &wlClient{core: map[string]uintptr{}}
-		for _, symbol := range []string{"wl_proxy_marshal_array_flags", "wl_proxy_add_listener", "wl_proxy_get_version", "wl_display_roundtrip", "wl_display_flush"} {
+		for _, symbol := range []string{"wl_proxy_destroy", "wl_proxy_marshal_array_flags", "wl_proxy_add_listener", "wl_proxy_get_version", "wl_display_roundtrip", "wl_display_flush"} {
 			if _, err := purego.Dlsym(library, symbol); err != nil {
 				wlError = fmt.Errorf("linux: libwayland-client lacks %s (1.20 or newer is needed): %w", symbol, err)
 				return
 			}
 		}
+		purego.RegisterLibFunc(&c.destroyProxy, library, "wl_proxy_destroy")
 		purego.RegisterLibFunc(&c.marshal, library, "wl_proxy_marshal_array_flags")
 		purego.RegisterLibFunc(&c.addListener, library, "wl_proxy_add_listener")
 		purego.RegisterLibFunc(&c.version, library, "wl_proxy_get_version")

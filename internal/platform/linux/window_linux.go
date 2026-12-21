@@ -523,7 +523,7 @@ func (application *linuxApplication) OpenWindow(config platform.Config) (platfor
 	}
 	if state.profile {
 		elapsed := float64(time.Since(state.started).Microseconds()) / 1000
-		fmt.Fprintf(os.Stderr, "viva_first_frame_ms=%.3f\n", elapsed)
+		fmt.Fprintf(os.Stderr, "viva_backend=xcb\nviva_first_frame_ms=%.3f\n", elapsed)
 		if diag.Enabled(diag.Debug) {
 			diag.Report(diag.Debug, "render", "first-frame", "first frame presented",
 				diag.Float("milliseconds", elapsed))

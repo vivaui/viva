@@ -146,7 +146,8 @@ image, is replaced by whatever else is copied.
 
 ## Linux Boundary
 
-Linux clipboard and cursor support use the already-loaded XCB system library.
+On native Wayland, GTK owns the clipboard and Viva uses the Wayland seat for pointer events.
+On X11 the default shell uses XCB for clipboard and cursor support.
 Clipboard reads use a separate bounded XCB request with a three-second deadline;
 clipboard ownership remains on the application's window connection so it can
 serve selection requests through the normal event loop. No idle worker or poll

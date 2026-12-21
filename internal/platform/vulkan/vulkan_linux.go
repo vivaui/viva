@@ -643,7 +643,11 @@ func Bind(fn any, name string) error {
 	if _, err := loadVulkan(); err != nil {
 		return err
 	}
-	purego.RegisterLibFunc(fn, vulkanShared.library, name)
+	symbol, err := purego.Dlsym(vulkanShared.library, name)
+	if err != nil {
+		return noVulkan("the Vulkan loader lacks "+name, err)
+	}
+	purego.RegisterFunc(fn, symbol)
 	return nil
 }
 

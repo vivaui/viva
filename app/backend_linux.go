@@ -1,4 +1,4 @@
-//go:build linux && !vivagtk && !android
+//go:build linux && !android && !vivagtk
 
 package app
 
@@ -7,7 +7,20 @@ import (
 	linuxplatform "github.com/vivaui/viva/internal/platform/linux"
 )
 
-func runNative(config platform.Config) error { return linuxplatform.Run(config) }
+func runNative(config platform.Config) error {
+	return runNativeApplication(func(application platform.Application) error {
+		_, err := application.OpenWindow(config)
+		return err
+	})
+}
+
 func runNativeApplication(start platform.ApplicationStart) error {
-	return linuxplatform.RunApplication(start)
+	return linuxplatform.RunDesktop(start)
+}
+
+func windowShellCapabilities() Capability {
+	if linuxplatform.UsingWayland() {
+		return 0
+	}
+	return capabilityFileDrag | capabilityTransparentWindow | capabilityWindowBlur | capabilityWindowBlurRadius
 }

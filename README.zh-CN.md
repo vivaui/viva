@@ -25,8 +25,8 @@ Viva 直接调用操作系统自己的窗口和 GPU 接口绘制界面：macOS �
 
 ## 特性
 
-- **体积小，空闲不占 CPU。** 剥离后的 `hello`：macOS 5.7 MiB，Windows 6.2 MiB，Linux 6.6 MiB。渲染由事件驱动，空闲的窗口没有帧循环、定时器和轮询。
-- **原生窗口。** 窗口由 Cocoa、Win32 和 XCB 创建，菜单、托盘图标和密钥存储都用系统自己的。输入法直接在光标处组字，中文、日文、韩文都支持。
+- **体积小，空闲不占 CPU。** 剥离后的 `hello`：macOS 5.7 MiB，Windows 6.2 MiB，Linux（amd64）7.2 MiB。渲染由事件驱动，空闲的窗口没有帧循环、定时器和轮询。
+- **原生窗口。** 支持 Cocoa、Win32、原生 Wayland 和 X11 窗口，菜单、托盘图标和密钥存储都用系统自己的。输入法直接在光标处组字，中文、日文、韩文都支持。
 - **无障碍。** 同一棵语义树映射到 NSAccessibility、Windows UI Automation 和 Linux AT-SPI，应用不用额外写代码，读屏软件就能工作。
 - **116 个组件。** 表单、表格、树、菜单、对话框、图表、日历、文本视图，全部用 Go 写成，有类型、可换主题，源码归你的项目所有。运行时没有反射、`map[string]any` 和样式解析器。每个组件在 [vivaui.dev](https://vivaui.dev/zh/) 都有一页可运行的实时示例。
 - **用 `go test` 测界面。** 不开窗口，也不需要显示服务器，就能驱动真实的绘制、路由和焦点规则：按名字点击控件，断言屏幕上显示了什么。
@@ -70,7 +70,7 @@ viva dev .                          # 保存文件，窗口就更新
 
 不必先装 Go：机器上没有时，`viva` 会下载并校验官方工具链。`viva init` 生成一个可直接运行的项目，包含一个窗口、一个不开窗口就能驱动它的测试、`viva.toml`，以及一份向 AI 编程助手说明编程模型的 `AGENTS.md`。`viva build` 生成发布程序，`viva package` 生成安装包。每个[发布](https://github.com/vivaui/viva/releases)都带预编译压缩包；当前版本是 `v0.7.1`。
 
-环境要求：Go 1.26 或更新（缺失时自动获取）。macOS 需要 Xcode 命令行工具；Linux 需要带系统 XCB、Pango 和 Cairo 的 X11，有 Vulkan 时使用它；Windows 无需额外安装。Viva 在运行时加载系统库，自身不捆绑任何一个。
+环境要求：Go 1.26 或更新（缺失时自动获取）。macOS 需要 Xcode 命令行工具；Linux 需要 Pango 和 Cairo，启动时自动选择原生 Wayland（GTK 3）或 X11（XCB），有 Vulkan 时使用它；Windows 无需额外安装。Viva 在运行时加载系统库，自身不捆绑任何一个。
 
 ## 桌面能力
 

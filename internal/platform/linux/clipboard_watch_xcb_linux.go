@@ -35,6 +35,9 @@ type xfixesVersionReply struct {
 // reads and the window loop cannot consume these events. The callback must only
 // hand the notification on, as on the other backends.
 func OnClipboardChange(notify func()) error {
+	if hooks := shellHooks.Load(); hooks != nil {
+		return hooks.onClipboardChange(notify)
+	}
 	if notify == nil {
 		stopClipboardWatch()
 		return nil
