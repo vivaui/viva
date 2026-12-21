@@ -152,13 +152,25 @@ regions — run in the text-input workflow against a nested weston compositor.
 
 ## Machines without a GPU
 
-A window needs a graphics driver, not a GPU. Windows falls back to WARP, Direct3D's
-software device, by itself. Linux draws a window with Vulkan when a hardware device
-exists; otherwise it draws with the CPU rasterizer (`internal/raster`) and presents the
-changed region through XCB, without a Vulkan driver. A software Vulkan device (Mesa's
-lavapipe) is treated as no hardware acceleration and replaced by the CPU renderer unless
-`VIVA_LINUX_RENDERER=vulkan` asks for it; `VIVA_SOFTWARE_RENDERING=1` forces the CPU on
-any machine. The CPU path blends text with the same per-channel LCD antialiasing as the
+Windows falls back to WARP, Direct3D's software device. Set
+`VIVA_SOFTWARE_RENDERING=1` to exercise WARP for windows, device recovery and offscreen
+rendering even on a machine with a hardware driver.
+
+Linux prefers hardware Vulkan. If only software Vulkan (such as Mesa's lavapipe) is
+available, a new window can select the CPU rasterizer (`internal/raster`) before creating
+a Vulkan logical device. `VIVA_LINUX_RENDERER=vulkan` allows software Vulkan.
+`VIVA_SOFTWARE_RENDERING=1` takes precedence and forces CPU rendering.
+Local X11 connections can send large updates through MIT-SHM 1.2. If the extension,
+file descriptor or shared transfer fails, the same frame goes through ordinary XCB
+PutImage. Remote connections use PutImage directly.
+
+CPU rendering on macOS and Linux reuses pixels for vertical text scrolling when the
+visible layers, clips and background match. A cursor, selection or overlay can require
+repainting instead. The display always receives the moved region as well as newly
+exposed rows. Run `BenchmarkCPUScrollRows` in `internal/platform/linux` to measure
+composition with the native text engine at 100%, 150% and 200% scale.
+
+On Linux, the CPU path blends text with the same per-channel LCD antialiasing as the
 GPU when the desktop asks for it and the window is opaque, and in grayscale otherwise; on
 a compositing desktop it also draws the transparent frame margin (shadow and round
 corners) of a custom-titlebar window. If the CPU renderer cannot start either,

@@ -47,17 +47,14 @@ func (s *waylandSurface) startRenderer() error {
 		width, height := s.w.deviceSize()
 		rectangles, labels := s.w.text.initial()
 		s.gpu, err = vulkan.New(vulkan.Config{
-			Surface: source, Width: uint32(width), Height: uint32(height),
+			HardwareOnly: !vulkanRenderingRequested(),
+			Surface:      source, Width: uint32(width), Height: uint32(height),
 			Scale: s.w.scale, Clear: s.w.config.ClearColor,
 			Rectangles: rectangles, Labels: labels, Rasterizer: newWindowRasterizer,
 		})
 	}
 	if err != nil {
 		return s.useCPU(err)
-	}
-	if s.gpu.Software() && !vulkanRenderingRequested() {
-		s.closeGPU()
-		return s.w.startCPU()
 	}
 	return nil
 }

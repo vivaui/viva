@@ -75,3 +75,41 @@ func TestGTKNativeWaylandVulkan(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGTKNativeWaylandCPU(t *testing.T) {
+	if os.Getenv("VIVA_TEST_WAYLAND_CPU") != "1" {
+		t.Skip("requires a Wayland compositor without hardware Vulkan")
+	}
+	t.Setenv("VIVA_SOFTWARE_RENDERING", "")
+	t.Setenv("VIVA_LINUX_RENDERER", "")
+	err := RunGTKApplication(func(application platform.Application) error {
+		a := application.(*gtkApplication)
+		window, err := a.OpenWindow(platform.Config{Title: "Wayland CPU", Width: 640, Height: 400, ClearColor: platform.Color{Red: 1, Alpha: 1}})
+		if err != nil {
+			return err
+		}
+		w := window.(*gtkWindow)
+		deadline := time.Now().Add(8 * time.Second)
+		var check func()
+		check = func() {
+			if w.firstFrame {
+				if w.wl == nil || w.wl.gpu != nil || w.scene == nil || len(w.wl.buffers) == 0 || w.scene.Canvas.Pix[2] != 255 {
+					a.fail(fmt.Errorf("first frame did not reach the CPU Wayland surface"))
+					return
+				}
+				a.Quit()
+				return
+			}
+			if time.Now().After(deadline) {
+				a.fail(fmt.Errorf("no Wayland frame"))
+				return
+			}
+			time.AfterFunc(25*time.Millisecond, func() { a.Post(check) })
+		}
+		a.Post(check)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

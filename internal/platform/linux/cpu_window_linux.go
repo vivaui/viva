@@ -7,9 +7,8 @@ import (
 	"math"
 	"time"
 
-	"github.com/vivaui/viva/internal/platform/windowframe"
-
 	"github.com/vivaui/viva/internal/platform"
+	"github.com/vivaui/viva/internal/platform/windowframe"
 	"github.com/vivaui/viva/internal/raster"
 	"github.com/vivaui/viva/internal/render"
 	"github.com/vivaui/viva/internal/scene"
@@ -51,6 +50,10 @@ type cpuWindowRenderer struct {
 	cornerShadow [4][]byte
 	// full says the next present composes the whole window again.
 	full bool
+	// shm is an optional local transfer buffer. noSHM stops further
+	// attempts on a connection that cannot use shared images.
+	shm   *xImageSegment
+	noSHM bool
 	// scratch is where a damaged rectangle narrower than the canvas is packed
 	// row by row, because PutImage takes a rectangle without a stride. It is
 	// given back once the window has been idle for platform.IdleTrimDelay:
@@ -179,43 +182,30 @@ func (renderer *cpuWindowRenderer) composeAll() {
 		raster.Params{Scale: renderer.scale},
 		[]render.Rectangle{renderer.shadowRectangle()}, nil)
 	renderer.cacheCorners()
-	renderer.copyContent()
-	for index := range renderer.cornerBox {
-		renderer.maskCorner(index, scissorOfBox(renderer.cornerBox[index]))
-	}
+	renderer.composeDamage(renderer.scene.Canvas.Bounds())
 }
 
-// composeDamage copies a damaged content rectangle into the composed window
-// picture and puts the shadow back where the rectangle meets a rounded corner.
+// composeDamage intersects both canvases. During a resize the logical
+// one-pixel minimum can lie entirely outside the actual drawable.
 func (renderer *cpuWindowRenderer) composeDamage(damage render.Scissor) {
-	src := renderer.scene.Canvas
-	left, top := max(damage.Left, 0), max(damage.Top, 0)
-	right, bottom := min(damage.Right, src.Width), min(damage.Bottom, src.Height)
-	if right <= left || bottom <= top {
+	src, out := renderer.scene.Canvas, renderer.out
+	offset := int(renderer.margin)
+	damage = intersectDamage(damage, src.Bounds())
+	damage = intersectDamage(damage, render.Scissor{Right: out.Width - offset, Bottom: out.Height - offset})
+	if damage.Left >= damage.Right || damage.Top >= damage.Bottom {
 		return
 	}
-	offset := int(renderer.margin)
-	for row := top; row < bottom; row++ {
-		from := row*src.Stride + left*4
-		to := (offset+row)*renderer.out.Stride + (offset+left)*4
-		copy(renderer.out.Pix[to:to+(right-left)*4], src.Pix[from:from+(right-left)*4])
+	for row := damage.Top; row < damage.Bottom; row++ {
+		from := row*src.Stride + damage.Left*4
+		to := (offset+row)*out.Stride + (offset+damage.Left)*4
+		copy(out.Pix[to:], src.Pix[from:from+(damage.Right-damage.Left)*4])
 	}
-	dest := render.Scissor{Left: left + offset, Top: top + offset, Right: right + offset, Bottom: bottom + offset}
-	for index := range renderer.cornerBox {
-		part := intersectDamage(dest, scissorOfBox(renderer.cornerBox[index]))
+	dest := render.Scissor{Left: damage.Left + offset, Top: damage.Top + offset, Right: damage.Right + offset, Bottom: damage.Bottom + offset}
+	for index, box := range renderer.cornerBox {
+		part := intersectDamage(dest, scissorOfBox(box))
 		if part.Right > part.Left && part.Bottom > part.Top {
 			renderer.maskCorner(index, part)
 		}
-	}
-}
-
-func (renderer *cpuWindowRenderer) copyContent() {
-	src, out := renderer.scene.Canvas, renderer.out
-	offset := int(renderer.margin)
-	for row := 0; row < src.Height; row++ {
-		from := row * src.Stride
-		to := (offset+row)*out.Stride + offset*4
-		copy(out.Pix[to:to+src.Width*4], src.Pix[from:from+src.Width*4])
 	}
 }
 
@@ -286,10 +276,9 @@ func (renderer *cpuWindowRenderer) maskCorner(index int, area render.Scissor) {
 	}
 }
 
-// push copies one damaged rectangle of canvas to the window. A rectangle as
-// wide as the canvas is sent straight from its rows; a narrower one is packed
-// into the scratch buffer first. Both go in bounded strips. The caller flushes
-// the connection once after the frame's last rectangle.
+// push copies a damaged rectangle to the window. Prefer a shared image for
+// large local transfers. Ordinary PutImage sends bounded strips and needs a
+// packing buffer only for rectangles narrower than the canvas.
 func (renderer *cpuWindowRenderer) push(canvas *raster.Canvas, damage render.Scissor) error {
 	left, top := max(damage.Left, 0), max(damage.Top, 0)
 	right, bottom := min(damage.Right, canvas.Width), min(damage.Bottom, canvas.Height)
@@ -300,20 +289,36 @@ func (renderer *cpuWindowRenderer) push(canvas *raster.Canvas, damage render.Sci
 	if left > math.MaxInt16 || top+rows-1 > math.MaxInt16 {
 		return fmt.Errorf("linux: window image at %d,%d is beyond the X11 coordinate range", left, top)
 	}
-	var pixels []byte
-	if left == 0 && width == canvas.Width {
+	need := width * rows * 4
+	pixels := renderer.sharedImage(need)
+	shared := pixels != nil
+	if !shared && left == 0 && width == canvas.Width {
 		pixels = canvas.Pix[top*canvas.Stride : (top+rows)*canvas.Stride]
 	} else {
-		need := width * 4 * rows
-		if cap(renderer.scratch) < need {
-			renderer.scratch = make([]byte, need)
+		if !shared {
+			if cap(renderer.scratch) < need {
+				renderer.scratch = make([]byte, need)
+			}
+			pixels = renderer.scratch[:need]
 		}
-		pixels = renderer.scratch[:need]
 		renderer.lastPacked, renderer.trimDue = time.Now(), true
-		for row := range rows {
-			from := (top+row)*canvas.Stride + left*4
-			copy(pixels[row*width*4:(row+1)*width*4], canvas.Pix[from:from+width*4])
+		if width == canvas.Width {
+			copy(pixels, canvas.Pix[top*canvas.Stride:])
+		} else {
+			for row := range rows {
+				from := (top+row)*canvas.Stride + left*4
+				copy(pixels[row*width*4:], canvas.Pix[from:from+width*4])
+			}
 		}
+	}
+	if shared {
+		win := renderer.win
+		cookie := renderer.shm.put(win.connection, win.id, renderer.gc, uint16(width), uint16(rows), 0, 0, uint16(width), uint16(rows), int16(left), int16(top), renderer.depth, xcbImageFormatZPixmap, 0, renderer.shm.id, 0)
+		if err := win.checkRequest("put shared image", cookie); err == nil {
+			return nil
+		}
+		// Keep the mapping alive through the ordinary retry below.
+		defer renderer.disableSHM()
 	}
 	stripRows := max(cpuImageStrip/(width*4), 1)
 	for row := 0; row < rows; row += stripRows {
@@ -323,10 +328,10 @@ func (renderer *cpuWindowRenderer) push(canvas *raster.Canvas, damage render.Sci
 			renderer.gc, uint16(width), uint16(count), int16(left), int16(top+row), 0, renderer.depth,
 			uint32(len(strip)), &strip[0])
 		if !renderer.checked {
-			renderer.checked = true
 			if err := renderer.win.checkRequest("put window image", cookie); err != nil {
 				return err
 			}
+			renderer.checked = true
 		}
 	}
 	return nil
@@ -341,6 +346,8 @@ func (renderer *cpuWindowRenderer) trimDeadline() (time.Time, bool) {
 // trimIdle gives back the packing buffer, which only a present uses: the next
 // narrow rectangle makes it again.
 func (renderer *cpuWindowRenderer) trimIdle() {
+	renderer.scene.Trim()
+	renderer.shm.release(renderer.win)
 	renderer.scratch, renderer.trimDue = nil, false
 }
 
@@ -447,6 +454,7 @@ func (renderer *cpuWindowRenderer) stats() rendererStats {
 }
 
 func (renderer *cpuWindowRenderer) close() {
+	renderer.disableSHM()
 	if renderer.scene != nil {
 		renderer.scene.Close()
 		renderer.scene = nil

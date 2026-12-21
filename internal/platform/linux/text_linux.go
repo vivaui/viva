@@ -585,7 +585,7 @@ func NewTextMeasurer() (text.MeasureFunc, func(), error) {
 // the renderer to blend with the label's color, and lcd is true. Otherwise the pixels are
 // premultiplied BGRA in the label's color.
 func (services *textServices) rasterize(label platform.TextLabel, scale float32, width, height int, allowLCD bool) (pixels []byte, lcd bool, err error) {
-	return services.rasterizeWindow(label, scale, 0, width, height, allowLCD)
+	return services.rasterizeWindow(label, scale, 0, width, height, allowLCD, nil)
 }
 
 // rasterizeWindow draws the device columns from skip to skip+width of the label, as
@@ -593,7 +593,7 @@ func (services *textServices) rasterize(label platform.TextLabel, scale float32,
 // window of it (platform.WideTextLabelWindow). skip is a whole number of device
 // columns, so every glyph keeps the phase it has in the whole line, and the columns
 // of services.spans are the window's.
-func (services *textServices) rasterizeWindow(label platform.TextLabel, scale float32, skip, width, height int, allowLCD bool) (pixels []byte, lcd bool, err error) {
+func (services *textServices) rasterizeWindow(label platform.TextLabel, scale float32, skip, width, height int, allowLCD bool, dst []byte) (pixels []byte, lcd bool, err error) {
 	label = validLabel(label)
 	settings := systemFonts()
 	services.spans = services.spans[:0]
@@ -606,21 +606,23 @@ func (services *textServices) rasterizeWindow(label platform.TextLabel, scale fl
 		settings = settings.grayscale()
 	}
 	services.useFonts(settings)
-	pixels, err = services.draw(label, scale, skip, width, height, lcd)
+	pixels, err = services.draw(label, scale, skip, width, height, lcd, dst)
 	return pixels, lcd && err == nil, err
 }
 
 // draw draws the device columns from skip to skip+width of the label into pixels width
 // by height. The renderers do not ask for a texture larger than platform.LabelTextureFits
 // allows: they window a wide line and leave a label no texture holds undrawn.
-func (services *textServices) draw(label platform.TextLabel, scale float32, skip, width, height int, lcd bool) ([]byte, error) {
+func (services *textServices) draw(label platform.TextLabel, scale float32, skip, width, height int, lcd bool, pixels []byte) ([]byte, error) {
 	if !platform.LabelTextureFits(width, height) || skip < 0 {
 		return nil, fmt.Errorf("linux: label texture exceeds bounded size")
 	}
 	if !platform.ValidFontSize(label.FontSize) || scale <= 0 || math.IsNaN(float64(scale)) || math.IsInf(float64(scale), 0) {
 		return nil, fmt.Errorf("linux: invalid label font size or scale")
 	}
-	pixels := make([]byte, width*height*4)
+	if pixels == nil {
+		pixels = make([]byte, width*height*4)
+	}
 	// Color glyphs can carry ink even when Pango's foreground is transparent.
 	// A run can supply its own color independently of this foreground.
 	if label.Color.Alpha <= 0 && len(label.Runs) == 0 {
@@ -894,7 +896,7 @@ func isSingleCharacter(value string) bool {
 // Rasterize, Spans and Close make the text services the Vulkan renderer's
 // rasterizer (vulkan.TextRasterizer).
 func (services *textServices) Rasterize(label platform.TextLabel, scale float32, skip, width, height int, allowLCD bool) ([]byte, bool, error) {
-	return services.rasterizeWindow(label, scale, skip, width, height, allowLCD)
+	return services.rasterizeWindow(label, scale, skip, width, height, allowLCD, nil)
 }
 
 func (services *textServices) Spans() []vulkan.ColorSpan { return services.spans }

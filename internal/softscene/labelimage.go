@@ -51,7 +51,7 @@ func textWindow(l platform.TextLabel, scale float32, canvasWidth int, have label
 // pixels wide shows, kept from have, the picture the label has (textWindow).
 // With allowLCD, and the desktop asking for subpixel antialiasing, text comes
 // back as per-channel coverage for the rasterizer to tint.
-func rasterizeLabel(text Rasterizer, l platform.TextLabel, scale float32, canvasWidth int, have labelImage, allowLCD bool) (image labelImage, ok bool, err error) {
+func rasterizeLabel(text Rasterizer, l platform.TextLabel, scale float32, canvasWidth int, have labelImage, allowLCD bool, shift *labelShift) (image labelImage, ok bool, err error) {
 	if l.Width <= 0 || l.Height <= 0 || (l.Value == "" && len(l.Bitmap) == 0) {
 		return labelImage{}, false, nil
 	}
@@ -70,7 +70,7 @@ func rasterizeLabel(text Rasterizer, l platform.TextLabel, scale float32, canvas
 	if !shown {
 		return labelImage{}, false, nil
 	}
-	pixels, lcd, err := text.Rasterize(l, scale, skip, width, height, allowLCD)
+	pixels, lcd, err := text.Rasterize(l, scale, skip, width, height, allowLCD, shift.buffer(width*height*4))
 	if err != nil {
 		return labelImage{}, false, err
 	}
@@ -96,7 +96,7 @@ func rasterizeLabel(text Rasterizer, l platform.TextLabel, scale float32, canvas
 // clip takes every device pixel it touches. ok is false when the label draws
 // nothing.
 func PrepareLabel(text Rasterizer, l platform.TextLabel, scale float32, canvasWidth, canvasHeight int, allowLCD bool) (label raster.Label, ok bool, err error) {
-	image, ok, err := rasterizeLabel(text, l, scale, canvasWidth, labelImage{}, allowLCD)
+	image, ok, err := rasterizeLabel(text, l, scale, canvasWidth, labelImage{}, allowLCD, nil)
 	if err != nil || !ok {
 		return raster.Label{}, false, err
 	}

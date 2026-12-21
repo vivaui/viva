@@ -13,7 +13,7 @@ import (
 // a glyph.
 type noText struct{}
 
-func (noText) Rasterize(label platform.TextLabel, scale float32, skip, width, height int, allowLCD bool) ([]byte, bool, error) {
+func (noText) Rasterize(label platform.TextLabel, scale float32, skip, width, height int, allowLCD bool, dst []byte) ([]byte, bool, error) {
 	return nil, false, nil
 }
 

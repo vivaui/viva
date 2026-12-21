@@ -69,18 +69,16 @@ func drawRectangle(c *Canvas, area render.Scissor, rc *render.Rectangle, scale f
 	halfW, halfH := b.Width*0.5, b.Height*0.5
 	// A pixel whose center is further than half a device pixel inside the outline is fully
 	// covered. In the rows that are, the pixels between the corner arcs are all such pixels.
-	solidRows := radius >= ps
+	// All fully covered rows have the same straight span. Submit the
+	// interior once, so opaque rows can be copied and translucent ones
+	// share the channel tables. Only the arcs need per-pixel coverage.
+	left := max(box.Left, int(math.Ceil(float64((b.X+radius)*scale)-0.5)))
+	right := min(box.Right, int(math.Floor(float64((b.X+b.Width-radius)*scale)-0.5))+1)
+	middle := render.Scissor{Left: left, Right: right, Top: box.Bottom, Bottom: box.Top}
+	solidRows := radius >= ps && left < right
 	for y := box.Top; y < box.Bottom; y++ {
 		ly := (float32(y)+0.5)*ps - b.Y
 		qy := abs32(ly-halfH) - halfH + radius
-		left, right := box.Left, box.Left // [left, right) is the solid middle of the row
-		if solidRows && qy <= radius-0.5*ps {
-			left = max(box.Left, int(math.Ceil(float64((b.X+radius)*scale)-0.5)))
-			right = min(box.Right, int(math.Floor(float64((b.X+b.Width-radius)*scale)-0.5))+1)
-			if right < left {
-				left, right = box.Left, box.Left
-			}
-		}
 		shade := func(from, to int) {
 			i := y*c.Stride + from*4
 			for x := from; x < to; x++ {
@@ -94,14 +92,16 @@ func drawRectangle(c *Canvas, area render.Scissor, rc *render.Rectangle, scale f
 				i += 4
 			}
 		}
-		if right > left {
+		if solidRows && qy <= radius-0.5*ps {
 			shade(box.Left, left)
-			c.fill(render.Scissor{Left: left, Top: y, Right: right, Bottom: y + 1}, col.Red*col.Alpha, col.Green*col.Alpha, col.Blue*col.Alpha, col.Alpha)
+			middle.Top = min(y, middle.Top)
+			middle.Bottom = y + 1
 			shade(right, box.Right)
 		} else {
 			shade(box.Left, box.Right)
 		}
 	}
+	c.fill(middle, col.Red*col.Alpha, col.Green*col.Alpha, col.Blue*col.Alpha, col.Alpha)
 }
 
 // drawShadow paints a soft shadow: the casting rounded rectangle moved by the offset, grown by
@@ -129,38 +129,52 @@ func drawShadow(c *Canvas, area render.Scissor, rc *render.Rectangle, scale floa
 		// nothing of the shadow.
 		sy := abs32(ly-halfH-sh.OffsetY) - halfY + radius
 		hy := abs32(ly-halfH) - halfH + hole
-		holeFrom, holeTo := box.Right, box.Right
-		if hole >= ps && hy <= hole-0.5*ps {
-			holeFrom = max(box.Left, int(math.Ceil(float64((b.X+hole)*scale)-0.5)))
-			holeTo = min(box.Right, int(math.Floor(float64((b.X+b.Width-hole)*scale)-0.5))+1)
-			if holeTo <= holeFrom {
-				holeFrom, holeTo = box.Right, box.Right
-			}
+		// Along a straight edge both distances depend only on y. Across
+		// the opaque interior even the shadow distance is irrelevant.
+		// Use the same sample centers as the scalar path at both ends.
+		cut := hy <= hole-0.5*ps
+		edge := min(float32(0), hole-0.5*ps)
+		left, right := hole-edge, b.Width-hole+edge
+		if !cut {
+			inset := radius - min(sy, 0)
+			left = max(left, halfW+sh.OffsetX-halfX+inset)
+			right = min(right, halfW+sh.OffsetX+halfX-inset)
 		}
-		i := y*c.Stride + box.Left*4
-		for x := box.Left; x < box.Right; x++ {
-			if x == holeFrom {
-				i += (holeTo - holeFrom) * 4
-				x = holeTo - 1
-				holeFrom = box.Right
-				continue
-			}
-			lx := (float32(x)+0.5)*ps - b.X
-			sx := abs32(lx-halfW-sh.OffsetX) - halfX + radius
-			d := sqrt32(max(sx, 0)*max(sx, 0)+max(sy, 0)*max(sy, 0)) + min(max(sx, sy), 0) - radius
-			t := clamp01(0.5 - d/(2*sh.Blur))
-			if t > 0 {
-				alpha := t * t * (3 - 2*t)
-				hx := abs32(lx-halfW) - halfW + hole
-				inside := sqrt32(max(hx, 0)*max(hx, 0)+max(hy, 0)*max(hy, 0)) + min(max(hx, hy), 0) - hole
-				alpha *= 1 - clamp01(0.5-inside/ps)
-				alpha *= col.Alpha
-				if alpha > 0 {
-					over(c.Pix, i, col.Red*alpha, col.Green*alpha, col.Blue*alpha, alpha)
+		from := max(box.Left, int(math.Ceil(float64((b.X+left)*scale))))
+		to := min(box.Right, int(math.Floor(float64((b.X+right)*scale))))
+		shade := func(start, end int) {
+			i := y*c.Stride + start*4
+			for x := start; x < end; x++ {
+				lx := (float32(x)+0.5)*ps - b.X
+				sx := abs32(lx-halfW-sh.OffsetX) - halfX + radius
+				d := sqrt32(max(sx, 0)*max(sx, 0)+max(sy, 0)*max(sy, 0)) + min(max(sx, sy), 0) - radius
+				t := clamp01(0.5 - d/(2*sh.Blur))
+				if t > 0 {
+					alpha := t * t * (3 - 2*t)
+					hx := abs32(lx-halfW) - halfW + hole
+					inside := sqrt32(max(hx, 0)*max(hx, 0)+max(hy, 0)*max(hy, 0)) + min(max(hx, hy), 0) - hole
+					alpha *= 1 - clamp01(0.5-inside/ps)
+					alpha *= col.Alpha
+					if alpha > 0 {
+						over(c.Pix, i, col.Red*alpha, col.Green*alpha, col.Blue*alpha, alpha)
+					}
 				}
+				i += 4
 			}
-			i += 4
 		}
+		if to <= from {
+			shade(box.Left, box.Right)
+			continue
+		}
+		shade(box.Left, from)
+		if !cut {
+			t := clamp01(0.5 - (sy-radius)/(2*sh.Blur))
+			alpha := t * t * (3 - 2*t) * (1 - clamp01(0.5-(hy-hole)/ps)) * col.Alpha
+			if alpha > 0 {
+				c.fill(render.Scissor{Left: from, Top: y, Right: to, Bottom: y + 1}, col.Red*alpha, col.Green*alpha, col.Blue*alpha, alpha)
+			}
+		}
+		shade(to, box.Right)
 	}
 }
 

@@ -558,7 +558,11 @@ type SurfaceSource struct {
 
 // Config is what a window's renderer is made from.
 type Config struct {
-	Surface SurfaceSource
+	// HardwareOnly declines software Vulkan at window creation, when the
+	// host can still choose another renderer. Recovery of an existing
+	// window can use any available presentation device.
+	HardwareOnly bool
+	Surface      SurfaceSource
 	// Width and Height are the surface's size in device pixels; Scale is the
 	// display scale.
 	Width, Height uint32
@@ -592,14 +596,14 @@ func New(config Config) (*Renderer, error) {
 		return nil, err
 	}
 	renderer.compositingBatches = groupCompositingLayers(renderer.rectangleBatches, renderer.text.labels, renderer.text.order, renderer.compositingBatches)
-	if err := renderer.initialize(); err != nil {
+	if err := renderer.initialize(config.HardwareOnly); err != nil {
 		renderer.Close()
 		return nil, err
 	}
 	return renderer, nil
 }
 
-func (renderer *Renderer) initialize() error {
+func (renderer *Renderer) initialize(hardwareOnly bool) error {
 	shared, err := acquireWindowDevice(renderer.api, renderer.source.Extension)
 	if err != nil {
 		return err
@@ -610,7 +614,7 @@ func (renderer *Renderer) initialize() error {
 		return err
 	}
 	renderer.surface = surface
-	if err := shared.attach(renderer.surface); err != nil {
+	if err := shared.attach(renderer.surface, hardwareOnly); err != nil {
 		return err
 	}
 	renderer.adopt(shared)
@@ -1442,7 +1446,7 @@ func (renderer *Renderer) recoverDevice() error {
 		return fmt.Errorf("vulkan: only a window renderer can be rebuilt")
 	}
 	renderer.releaseDevice()
-	if err := renderer.initialize(); err != nil {
+	if err := renderer.initialize(false); err != nil {
 		return err
 	}
 	renderer.recoveries++

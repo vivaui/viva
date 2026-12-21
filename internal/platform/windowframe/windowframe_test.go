@@ -66,3 +66,22 @@ func TestFrameInputReachesOnlyAGripIntoTheMargin(t *testing.T) {
 		t.Fatalf("a margin smaller than the grip: %+v", got)
 	}
 }
+
+func TestSmallFrameGeometryStaysInsideItsTarget(t *testing.T) {
+	for _, scale := range []float32{1, 1.25, 1.5, 2} {
+		m := Margin(scale)
+		for w := uint32(1); w <= 2*m+32; w++ {
+			h := 2*m + 33 - w
+			body := Content(w, h, m)
+			for _, b := range Corners(w, h, m, RadiusLogical*scale) {
+				if b.X < body.X || b.Y < body.Y || b.X+b.Width > body.X+body.Width || b.Y+b.Height > body.Y+body.Height {
+					t.Fatalf("corner %+v outside %+v", b, body)
+				}
+			}
+			in := Input(w, h, m, uint32(GripLogical*scale))
+			if in.Width <= 0 || in.Height <= 0 || in.X < 0 || in.Y < 0 || in.X+in.Width > int32(w) || in.Y+in.Height > int32(h) {
+				t.Fatalf("unusable input region %+v for %dx%d", in, w, h)
+			}
+		}
+	}
+}
