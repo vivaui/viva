@@ -74,6 +74,8 @@ func asyncOpenDirectoryFiles(options OpenDirectoryOptions, done func([]platform.
 }
 
 func asyncSaveFile(options SaveFileOptions, done func(platform.FileSink, error)) error {
+	// The caller gets a sink only after we have opened and truncated the file.
+	options.ApplicationHandlesOverwrite = false
 	path, err := SaveFile(options)
 	if err != nil {
 		done(nil, err)
