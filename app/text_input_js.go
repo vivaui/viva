@@ -92,6 +92,7 @@ func webTextInput(provider TextInputProvider) web.TextInputProvider {
 		native.AltSendsEscape = active.AltSendsEscape
 		native.KeyReleases = active.KeyReleases && context.Terminal
 		native.NavigationKeys = active.NavigationKeys || context.NavigationKeys
+		native.EnterRouting = active.EnterRouting || context.EnterRouting
 		native.CopyOverride = active.CopyOverride
 		native.HideNativeOverlays = active.HideNativeOverlays || context.HideNativeOverlays
 		native.X, native.Y = active.Bounds.X, active.Bounds.Y

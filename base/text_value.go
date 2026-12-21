@@ -157,3 +157,19 @@ func (b Box) Secure() Box {
 	}
 	return b
 }
+
+// EnterRouting tells the platform editor behind a TextArea to send Return as a
+// key event rather than inserting a newline, while the box stays multi-line: a
+// completion popup open over it takes Return to choose a candidate. The layout,
+// painting, paste folding and accessibility are unchanged, and an input method
+// still owns Return while it composes. An application toggles it per frame while
+// the popup is open and off again when the popup closes, so newline editing
+// resumes. It is a no-op on a TextField, which is already single-line.
+//
+//	ui.TextArea(&m.query, "SQL", "").EnterRouting(m.completeOpen)
+func (b Box) EnterRouting(on bool) Box {
+	if n := b.N(); n.Kind == kindTextarea {
+		WidgetsOf(b.f).textareas[n.Aux].EnterRouting = on
+	}
+	return b
+}

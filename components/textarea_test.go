@@ -385,3 +385,22 @@ func TestSelectedTextIsDrawnOnAnOpaqueSelection(t *testing.T) {
 		}
 	}
 }
+
+// A textarea that asked for Enter routing carries the flag into its hit, so the
+// platform sends Return to the application (a completion popup takes it) while
+// the field stays multi-line.
+func TestTextareaEnterRoutingReachesTheHit(t *testing.T) {
+	for _, routing := range []bool{false, true} {
+		var canvas gfx.Canvas
+		PaintTextarea(&canvas, gfx.LightTheme(), gfx.Rect{Width: 200}, TextareaSnapshot{
+			ID: gfx.Item(4), Label: "Query", Value: "SELECT 1", EnterRouting: routing,
+		})
+		hit := canvas.Hits()[0]
+		if hit.EnterRouting != routing {
+			t.Errorf("EnterRouting = %v, want %v", hit.EnterRouting, routing)
+		}
+		if !hit.Multiline {
+			t.Errorf("EnterRouting flipped the field out of multi-line")
+		}
+	}
+}

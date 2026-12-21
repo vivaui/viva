@@ -20,6 +20,7 @@ type TextInputContext struct {
 	ReadOnly       bool
 	Secure         bool
 	NavigationKeys bool
+	EnterRouting   bool
 	// Terminal reports a RoleTerminal hit. Plain keys reach the application as
 	// text events and the rest as raw key events, as they do natively.
 	Terminal bool

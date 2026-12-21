@@ -21,6 +21,7 @@ func TestTextInputCodecs(t *testing.T) {
 		ReadOnly:           true,
 		Secure:             true,
 		NavigationKeys:     true,
+		EnterRouting:       true,
 		Terminal:           true,
 		TypeAhead:          true,
 		TextBounds:         gfx.Rect{X: 18, Y: 25, Width: 224, Height: 24},
@@ -60,6 +61,7 @@ func TestTextInputCodecs(t *testing.T) {
 		KeyReleases:        true,
 		DisableIME:         true,
 		NavigationKeys:     true,
+		EnterRouting:       true,
 		HideNativeOverlays: true,
 		HasEventHandler:    true,
 		HasPaste:           true,
@@ -171,6 +173,7 @@ func TestCanvasCodecPreservesTextInputHitGeometryAndPlacement(t *testing.T) {
 		TextScroll:         18,
 		HideNativeOverlays: true,
 		NavigationKeys:     true,
+		EnterRouting:       true,
 		TypeAhead:          true,
 		Placement:          testTextPlacement{caret: caret, hasCaret: true},
 	})
@@ -191,7 +194,7 @@ func TestCanvasCodecPreservesTextInputHitGeometryAndPlacement(t *testing.T) {
 		t.Fatalf("restored canvas differs\ngot:  %#v\nwant: %#v", got, want)
 	}
 	hits := restored.Hits()
-	if len(hits) != 1 || !hits[0].HideNativeOverlays || !hits[0].NavigationKeys || !hits[0].TypeAhead {
+	if len(hits) != 1 || !hits[0].HideNativeOverlays || !hits[0].NavigationKeys || !hits[0].EnterRouting || !hits[0].TypeAhead {
 		t.Fatalf("restored hit flags = %+v", hits)
 	}
 	hitText, ok := restored.HitText(&hits[0])

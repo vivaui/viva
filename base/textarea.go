@@ -77,6 +77,14 @@ type TextareaSnapshot struct {
 	// NoWrap keeps every line on one row, clipped at the edge of the box, as
 	// `white-space: pre` does. The default wraps.
 	NoWrap bool
+	// EnterRouting tells the platform editor behind the textarea to send Return
+	// as a key event rather than inserting a newline, while the box stays
+	// multi-line: a completion popup open over it takes Return to choose a
+	// candidate. The layout, painting, paste folding and accessibility are
+	// unchanged, and an input method still owns Return while it composes. An
+	// application toggles it per frame while the popup is open and off again
+	// when the popup closes, so newline editing resumes.
+	EnterRouting bool
 	// TextSize and TextWeight style the rows' text; zero keeps the theme's body
 	// size and the regular weight. A page's element passes its own FontSize and
 	// Weight here, so the rows, the caret and the native editor agree.
