@@ -62,8 +62,8 @@ type applicationIconHost interface {
 
 // SetIcon replaces the icon the desktop shows for the application itself where
 // that is not owned by a window: the macOS Dock tile, including for an .app
-// bundle. Call it from the startup callback before opening the first window so
-// the Dock shows this icon from the start instead of the packaged one. Other
+// bundle. Call it from the startup callback before opening the first window
+// to replace the launcher's icon as early as possible. Other
 // platforms return ErrUnsupported. Calls are safe from any goroutine on hosts
 // that implement them; the pixels are copied before returning. An empty or
 // invalid icon changes nothing.

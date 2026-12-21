@@ -6277,9 +6277,14 @@ int viva_application_begin(void) {
          * it on in the application's preferences. */
         [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"ApplePressAndHoldEnabled": @NO}];
         NSApplication *application = [NSApplication sharedApplication];
-        /* No Dock tile yet: the first window makes the program regular, after
-         * the startup callback had the chance to choose the application icon. */
-        application.activationPolicy = NSApplicationActivationPolicyAccessory;
+        /* Keep the Dock tile Launch Services already gave a regular app.
+         * Demoting it to accessory and back asynchronously rebuilds the tile
+         * from the bundle, even when applicationIconImage is already correct.
+         * A command-line process still waits for its first window to join
+         * the Dock. */
+        if (application.activationPolicy == NSApplicationActivationPolicyProhibited) {
+            application.activationPolicy = NSApplicationActivationPolicyAccessory;
+        }
         if (application.delegate == nil) {
             viva_application_delegate = [[VivaApplicationDelegate alloc] init];
             application.delegate = viva_application_delegate;
@@ -6313,9 +6318,7 @@ void *viva_application_open_window(viva_window_config config) {
             viva_application_status = 8;
             return NULL;
         }
-        /* The Dock tile appears once the program is regular. Doing it here
-         * lets the startup callback set the icon before the Dock shows the
-         * bundle's packaged one. */
+        /* A process that started without a Dock tile needs one now. */
         viva_application_become_regular();
         id<MTLDevice> device = nil;
         id<MTLCommandQueue> commandQueue = nil;
