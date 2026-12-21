@@ -56,6 +56,14 @@ func callKey(fn uintptr, owner, generation uint64, event *keyEventC, user uintpt
 	return cgoabi.CallKey(fn, owner, generation, unsafe.Pointer(event), user)
 }
 
+func callPointer(fn uintptr, owner, generation uint64, event *pointerEventC, user uintptr) int32 {
+	return cgoabi.CallPointer(fn, owner, generation, unsafe.Pointer(event), user)
+}
+
+func callScroll(fn uintptr, owner, generation uint64, event *scrollEventC, user uintptr) int32 {
+	return cgoabi.CallScroll(fn, owner, generation, unsafe.Pointer(event), user)
+}
+
 func callFocus(fn uintptr, owner, generation uint64, event *focusEventC, user uintptr) {
 	cgoabi.CallFocus(fn, owner, generation, unsafe.Pointer(event), user)
 }

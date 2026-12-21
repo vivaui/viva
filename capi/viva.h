@@ -323,6 +323,42 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
 #define VIVA_MODIFIER_ALT 4u
 /* Meta/Command modifier */
 #define VIVA_MODIFIER_META 8u
+/* key is held down and repeating */
+#define VIVA_KEY_REPEAT 1u
+/* key is going up (only for controls that asked for key releases) */
+#define VIVA_KEY_RELEASE 2u
+/* physical AltGr modifier or a key typed with it */
+#define VIVA_KEY_ALT_GR 4u
+/* every key event flag */
+#define VIVA_KEY_MASK_ALL 7u
+/* platform arrow cursor */
+#define VIVA_CURSOR_DEFAULT 0u
+/* text I-beam cursor */
+#define VIVA_CURSOR_TEXT 1u
+/* hand cursor */
+#define VIVA_CURSOR_HAND 2u
+/* crosshair cursor */
+#define VIVA_CURSOR_CROSSHAIR 3u
+/* busy cursor */
+#define VIVA_CURSOR_WAIT 4u
+/* horizontal resize cursor */
+#define VIVA_CURSOR_RESIZE_HORIZONTAL 5u
+/* vertical resize cursor */
+#define VIVA_CURSOR_RESIZE_VERTICAL 6u
+/* diagonal resize cursor (north-west/south-east) */
+#define VIVA_CURSOR_RESIZE_NWSE 7u
+/* diagonal resize cursor (north-east/south-west) */
+#define VIVA_CURSOR_RESIZE_NESW 8u
+/* operation not allowed cursor */
+#define VIVA_CURSOR_NOT_ALLOWED 9u
+/* closed hand cursor while dragging */
+#define VIVA_CURSOR_GRABBING 10u
+/* pointer hidden */
+#define VIVA_CURSOR_HIDDEN 11u
+/* custom cursor image (falls back to the arrow) */
+#define VIVA_CURSOR_IMAGE 12u
+/* highest cursor constant */
+#define VIVA_CURSOR_MAX 12u
 /* add the platform primary modifier (Command on macOS, Control elsewhere) */
 #define VIVA_SHORTCUT_PRIMARY 1u
 /* every shortcut flag bit */
@@ -673,6 +709,46 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
 #define VIVA_MARKDOWN_LINK_CLICKED 1u
 /* VivaMarkdownState.flags bit: the Markdown view currently has a non-empty text selection. */
 #define VIVA_MARKDOWN_HAS_SELECTION 2u
+/* pointer button pressed */
+#define VIVA_POINTER_DOWN 1u
+/* pointer moved */
+#define VIVA_POINTER_MOVE 2u
+/* pointer button released */
+#define VIVA_POINTER_UP 3u
+/* pointer left the control */
+#define VIVA_POINTER_EXIT 4u
+/* no button (move or exit) */
+#define VIVA_POINTER_BUTTON_NONE 0u
+/* primary button (left) */
+#define VIVA_POINTER_BUTTON_PRIMARY 1u
+/* secondary button (right) */
+#define VIVA_POINTER_BUTTON_SECONDARY 2u
+/* middle button */
+#define VIVA_POINTER_BUTTON_MIDDLE 3u
+/* back side button */
+#define VIVA_POINTER_BUTTON_BACK 4u
+/* forward side button */
+#define VIVA_POINTER_BUTTON_FORWARD 5u
+/* the control holds the press capture */
+#define VIVA_POINTER_CAPTURED 1u
+/* pointer is over a host surface */
+#define VIVA_POINTER_ON_SURFACE 2u
+/* mouse or touchpad */
+#define VIVA_POINTER_DEVICE_MOUSE 0u
+/* touch screen finger */
+#define VIVA_POINTER_DEVICE_TOUCH 1u
+/* stylus or pen */
+#define VIVA_POINTER_DEVICE_PEN 2u
+/* mouse wheel or touchpad */
+#define VIVA_SCROLL_PHASE_WHEEL 0u
+/* finger dragging the content */
+#define VIVA_SCROLL_PHASE_FINGER 1u
+/* content still moving after the finger lifted */
+#define VIVA_SCROLL_PHASE_MOMENTUM 2u
+/* finger lifted */
+#define VIVA_SCROLL_PHASE_END 3u
+/* delta is a precise distance */
+#define VIVA_SCROLL_PRECISE 1u
 
 /* Operations of the single host call entry. */
 /* Declares a Column and runs its children callback synchronously when present.
@@ -1033,6 +1109,8 @@ typedef struct VivaKeyEvent VivaKeyEvent;
 typedef struct VivaFocusEvent VivaFocusEvent;
 typedef struct VivaEditEvent VivaEditEvent;
 typedef struct VivaDragEvent VivaDragEvent;
+typedef struct VivaPointerEvent VivaPointerEvent;
+typedef struct VivaScrollEvent VivaScrollEvent;
 typedef struct VivaPaintInfo VivaPaintInfo;
 typedef struct VivaLayoutInfo VivaLayoutInfo;
 typedef int32_t (VIVA_CALL *VivaKeyCallback)(uint64_t owner, uint64_t generation, const VivaKeyEvent *event, void *user);
@@ -1042,6 +1120,8 @@ typedef void (VIVA_CALL *VivaDeferredCallback)(uint64_t owner, uint64_t generati
 typedef void (VIVA_CALL *VivaAnimateCallback)(uint64_t owner, uint64_t generation, uint64_t elapsed_ns, uint64_t duration_ns, void *user);
 typedef int32_t (VIVA_CALL *VivaDragAcceptCallback)(uint64_t owner, uint64_t generation, const VivaDragEvent *event, void *user);
 typedef void (VIVA_CALL *VivaDragDropCallback)(uint64_t owner, uint64_t generation, const VivaDragEvent *event, void *user);
+typedef int32_t (VIVA_CALL *VivaPointerCallback)(uint64_t owner, uint64_t generation, const VivaPointerEvent *event, void *user);
+typedef int32_t (VIVA_CALL *VivaScrollCallback)(uint64_t owner, uint64_t generation, const VivaScrollEvent *event, void *user);
 
 /* Paint callbacks. ctx is a paint context valid only while the callback runs;
    paint operations reject it once it returns and reject any other phase. */
@@ -1367,27 +1447,34 @@ typedef struct VivaFocusArgs {
 } VivaFocusArgs;
 
 /* Arguments of VIVA_OP_CONTROL.
- * Ownership: args, label and user are borrowed for the call only; label is copied and on_key is retained for the control's lifetime */
+ * Ownership: args, label and user are borrowed for the call only; label is copied and the callbacks are retained for the control's lifetime */
 typedef struct VivaControlArgs {
     uint32_t size; /* sizeof(VivaControlArgs); caller sets sizeof(VivaControlArgs) */
     uint32_t key; /* stable key among the parent scope's children; value; stable key among the parent scope's children */
     uint32_t role; /* accessibility role; value; VIVA_ROLE_DEFAULT or a VIVA_ROLE_* constant */
     uint32_t flags; /* focus and state flags; value; bits outside VIVA_CONTROL_MASK_ALL are rejected */
+    uint32_t cursor; /* pointer shape while the pointer is over the control; value; VIVA_CURSOR_* constant */
+    uint32_t reserved; /* reserved; must be zero */
     const VivaStr *label; /* accessibility label, or NULL; borrowed for the call only; host copies the bytes */
     VivaKeyCallback on_key; /* keyboard callback, or NULL; borrowed for the call only; retained while the control is declared, never after the slot is unloaded */
     void *key_user; /* opaque pointer passed to on_key; borrowed; passed to on_key */
+    VivaPointerCallback on_pointer; /* pointer callback, or NULL; borrowed for the call only; retained while the control is declared, never after the slot is unloaded */
+    void *pointer_user; /* opaque pointer passed to on_pointer; borrowed; passed to on_pointer */
+    VivaScrollCallback on_scroll; /* scroll callback, or NULL; borrowed for the call only; retained while the control is declared, never after the slot is unloaded */
+    void *scroll_user; /* opaque pointer passed to on_scroll; borrowed; passed to on_scroll */
     uint64_t owner; /* stable owner token; value; the stable token given to viva_plugin_open */
     uint64_t generation; /* lifecycle generation; value; the generation given to viva_plugin_open */
 } VivaControlArgs;
 
-/* A key event passed to a VivaKeyCallback.
- * Ownership: value; text is borrowed from the host for the callback only and is never valid after it returns */
+/* A key event passed to a VivaKeyCallback. flags uses the VIVA_KEY_* bits; typed is the text the key types with the modifiers in effect.
+ * Ownership: value; text and typed are borrowed from the host for the callback only and are never valid after it returns */
 struct VivaKeyEvent {
     uint32_t size; /* sizeof(VivaKeyEvent); host sets sizeof(VivaKeyEvent) */
     uint32_t key; /* key code, zero for a printable key; value; gfx.Key code */
     uint32_t modifiers; /* active modifier bits; value; VIVA_MODIFIER_* bits */
-    uint32_t reserved; /* reserved; must be zero */
-    VivaStr text; /* typed text span; borrowed for the callback only */
+    uint32_t flags; /* key state flags (repeat, release, AltGr); value; VIVA_KEY_* bits */
+    VivaStr text; /* key text without modifiers; borrowed for the callback only */
+    VivaStr typed; /* text the key types with the modifiers in effect; borrowed for the callback only */
 };
 
 /* A focus-change event passed to a VivaFocusCallback.
@@ -2039,6 +2126,44 @@ typedef struct VivaMarkdownState {
     VivaStr clicked_link; /* clicked http(s) URL when VIVA_MARKDOWN_LINK_CLICKED is set; host-owned UTF-8 URL borrowed until the current draw returns */
 } VivaMarkdownState;
 
+/* A pointer event passed to a VivaPointerCallback. Coordinates are logical window pixels; kind uses the VIVA_POINTER_* constants, button the VIVA_POINTER_BUTTON_* constants and flags the VIVA_POINTER_* flag bits.
+ * Ownership: value; passed to a pointer callback for that call only */
+struct VivaPointerEvent {
+    uint32_t size; /* sizeof(VivaPointerEvent); host sets sizeof(VivaPointerEvent) */
+    uint32_t kind; /* pointer phase; value; VIVA_POINTER_DOWN/MOVE/UP/EXIT */
+    uint32_t button; /* pointer button responsible for the event; value; VIVA_POINTER_BUTTON_* constant */
+    uint32_t modifiers; /* active modifier bits; value; VIVA_MODIFIER_* bits */
+    uint32_t flags; /* capture and surface flags; value; VIVA_POINTER_CAPTURED or VIVA_POINTER_ON_SURFACE */
+    uint32_t click_count; /* consecutive press count; value; 1 for a single press, 2 for a double click, 0 for other events */
+    int32_t pointer_id; /* pointer identifier; value; 0 for a mouse, distinct per finger or pen */
+    uint32_t device; /* pointer device kind; value; VIVA_POINTER_DEVICE_* constant */
+    float x; /* x in window logical pixels; value; finite window logical coordinate */
+    float y; /* y in window logical pixels; value; finite window logical coordinate */
+    float screen_x; /* x in screen logical pixels; value; finite screen logical coordinate */
+    float screen_y; /* y in screen logical pixels; value; finite screen logical coordinate */
+    float viewport_width; /* current window logical width; value; finite and non-negative */
+    float viewport_height; /* current window logical height; value; finite and non-negative */
+    uint32_t reserved; /* reserved; must be zero */
+    uint32_t reserved2; /* reserved; must be zero */
+};
+
+/* A scroll event passed to a VivaScrollCallback. Coordinates are logical window pixels; phase uses the VIVA_SCROLL_PHASE_* constants and flags the VIVA_SCROLL_* bits.
+ * Ownership: value; passed to a scroll callback for that call only */
+struct VivaScrollEvent {
+    uint32_t size; /* sizeof(VivaScrollEvent); host sets sizeof(VivaScrollEvent) */
+    uint32_t phase; /* scroll source phase; value; VIVA_SCROLL_PHASE_* constant */
+    uint32_t modifiers; /* active modifier bits; value; VIVA_MODIFIER_* bits */
+    uint32_t flags; /* scroll flags; value; VIVA_SCROLL_PRECISE when the delta is a precise finger distance */
+    float x; /* pointer x in window logical pixels; value; finite window logical coordinate */
+    float y; /* pointer y in window logical pixels; value; finite window logical coordinate */
+    float delta_x; /* horizontal scroll delta; value; finite scroll distance */
+    float delta_y; /* vertical scroll delta; value; finite scroll distance */
+    float pages; /* whole pages requested by the system, 0 when none; value; finite and non-negative */
+    float viewport_width; /* current window logical width; value; finite and non-negative */
+    float viewport_height; /* current window logical height; value; finite and non-negative */
+    uint32_t reserved; /* reserved; must be zero */
+};
+
 /* The plugin's single entry point. */
 typedef VivaStatus (VIVA_CALL *VivaPluginOpen)(VivaCall call, uint64_t host_abi, uint64_t owner,
                                                uint64_t generation, const VivaPlugin **out_plugin,
@@ -2646,22 +2771,29 @@ VIVA_STATIC_ASSERT(offsetof(VivaFocusArgs, on_focus) == 16, "VivaFocusArgs.on_fo
 VIVA_STATIC_ASSERT(offsetof(VivaFocusArgs, user) == 24, "VivaFocusArgs.user");
 VIVA_STATIC_ASSERT(offsetof(VivaFocusArgs, owner) == 32, "VivaFocusArgs.owner");
 VIVA_STATIC_ASSERT(offsetof(VivaFocusArgs, generation) == 40, "VivaFocusArgs.generation");
-VIVA_STATIC_ASSERT(sizeof(VivaControlArgs) == 56, "VivaControlArgs size");
+VIVA_STATIC_ASSERT(sizeof(VivaControlArgs) == 96, "VivaControlArgs size");
 VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, size) == 0, "VivaControlArgs.size");
 VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, key) == 4, "VivaControlArgs.key");
 VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, role) == 8, "VivaControlArgs.role");
 VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, flags) == 12, "VivaControlArgs.flags");
-VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, label) == 16, "VivaControlArgs.label");
-VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, on_key) == 24, "VivaControlArgs.on_key");
-VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, key_user) == 32, "VivaControlArgs.key_user");
-VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, owner) == 40, "VivaControlArgs.owner");
-VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, generation) == 48, "VivaControlArgs.generation");
-VIVA_STATIC_ASSERT(sizeof(VivaKeyEvent) == 32, "VivaKeyEvent size");
+VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, cursor) == 16, "VivaControlArgs.cursor");
+VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, reserved) == 20, "VivaControlArgs.reserved");
+VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, label) == 24, "VivaControlArgs.label");
+VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, on_key) == 32, "VivaControlArgs.on_key");
+VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, key_user) == 40, "VivaControlArgs.key_user");
+VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, on_pointer) == 48, "VivaControlArgs.on_pointer");
+VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, pointer_user) == 56, "VivaControlArgs.pointer_user");
+VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, on_scroll) == 64, "VivaControlArgs.on_scroll");
+VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, scroll_user) == 72, "VivaControlArgs.scroll_user");
+VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, owner) == 80, "VivaControlArgs.owner");
+VIVA_STATIC_ASSERT(offsetof(VivaControlArgs, generation) == 88, "VivaControlArgs.generation");
+VIVA_STATIC_ASSERT(sizeof(VivaKeyEvent) == 48, "VivaKeyEvent size");
 VIVA_STATIC_ASSERT(offsetof(VivaKeyEvent, size) == 0, "VivaKeyEvent.size");
 VIVA_STATIC_ASSERT(offsetof(VivaKeyEvent, key) == 4, "VivaKeyEvent.key");
 VIVA_STATIC_ASSERT(offsetof(VivaKeyEvent, modifiers) == 8, "VivaKeyEvent.modifiers");
-VIVA_STATIC_ASSERT(offsetof(VivaKeyEvent, reserved) == 12, "VivaKeyEvent.reserved");
+VIVA_STATIC_ASSERT(offsetof(VivaKeyEvent, flags) == 12, "VivaKeyEvent.flags");
 VIVA_STATIC_ASSERT(offsetof(VivaKeyEvent, text) == 16, "VivaKeyEvent.text");
+VIVA_STATIC_ASSERT(offsetof(VivaKeyEvent, typed) == 32, "VivaKeyEvent.typed");
 VIVA_STATIC_ASSERT(sizeof(VivaFocusEvent) == 16, "VivaFocusEvent size");
 VIVA_STATIC_ASSERT(offsetof(VivaFocusEvent, size) == 0, "VivaFocusEvent.size");
 VIVA_STATIC_ASSERT(offsetof(VivaFocusEvent, key) == 4, "VivaFocusEvent.key");
@@ -3091,5 +3223,35 @@ VIVA_STATIC_ASSERT(sizeof(VivaMarkdownState) == 24, "VivaMarkdownState size");
 VIVA_STATIC_ASSERT(offsetof(VivaMarkdownState, size) == 0, "VivaMarkdownState.size");
 VIVA_STATIC_ASSERT(offsetof(VivaMarkdownState, flags) == 4, "VivaMarkdownState.flags");
 VIVA_STATIC_ASSERT(offsetof(VivaMarkdownState, clicked_link) == 8, "VivaMarkdownState.clicked_link");
+VIVA_STATIC_ASSERT(sizeof(VivaPointerEvent) == 64, "VivaPointerEvent size");
+VIVA_STATIC_ASSERT(offsetof(VivaPointerEvent, size) == 0, "VivaPointerEvent.size");
+VIVA_STATIC_ASSERT(offsetof(VivaPointerEvent, kind) == 4, "VivaPointerEvent.kind");
+VIVA_STATIC_ASSERT(offsetof(VivaPointerEvent, button) == 8, "VivaPointerEvent.button");
+VIVA_STATIC_ASSERT(offsetof(VivaPointerEvent, modifiers) == 12, "VivaPointerEvent.modifiers");
+VIVA_STATIC_ASSERT(offsetof(VivaPointerEvent, flags) == 16, "VivaPointerEvent.flags");
+VIVA_STATIC_ASSERT(offsetof(VivaPointerEvent, click_count) == 20, "VivaPointerEvent.click_count");
+VIVA_STATIC_ASSERT(offsetof(VivaPointerEvent, pointer_id) == 24, "VivaPointerEvent.pointer_id");
+VIVA_STATIC_ASSERT(offsetof(VivaPointerEvent, device) == 28, "VivaPointerEvent.device");
+VIVA_STATIC_ASSERT(offsetof(VivaPointerEvent, x) == 32, "VivaPointerEvent.x");
+VIVA_STATIC_ASSERT(offsetof(VivaPointerEvent, y) == 36, "VivaPointerEvent.y");
+VIVA_STATIC_ASSERT(offsetof(VivaPointerEvent, screen_x) == 40, "VivaPointerEvent.screen_x");
+VIVA_STATIC_ASSERT(offsetof(VivaPointerEvent, screen_y) == 44, "VivaPointerEvent.screen_y");
+VIVA_STATIC_ASSERT(offsetof(VivaPointerEvent, viewport_width) == 48, "VivaPointerEvent.viewport_width");
+VIVA_STATIC_ASSERT(offsetof(VivaPointerEvent, viewport_height) == 52, "VivaPointerEvent.viewport_height");
+VIVA_STATIC_ASSERT(offsetof(VivaPointerEvent, reserved) == 56, "VivaPointerEvent.reserved");
+VIVA_STATIC_ASSERT(offsetof(VivaPointerEvent, reserved2) == 60, "VivaPointerEvent.reserved2");
+VIVA_STATIC_ASSERT(sizeof(VivaScrollEvent) == 48, "VivaScrollEvent size");
+VIVA_STATIC_ASSERT(offsetof(VivaScrollEvent, size) == 0, "VivaScrollEvent.size");
+VIVA_STATIC_ASSERT(offsetof(VivaScrollEvent, phase) == 4, "VivaScrollEvent.phase");
+VIVA_STATIC_ASSERT(offsetof(VivaScrollEvent, modifiers) == 8, "VivaScrollEvent.modifiers");
+VIVA_STATIC_ASSERT(offsetof(VivaScrollEvent, flags) == 12, "VivaScrollEvent.flags");
+VIVA_STATIC_ASSERT(offsetof(VivaScrollEvent, x) == 16, "VivaScrollEvent.x");
+VIVA_STATIC_ASSERT(offsetof(VivaScrollEvent, y) == 20, "VivaScrollEvent.y");
+VIVA_STATIC_ASSERT(offsetof(VivaScrollEvent, delta_x) == 24, "VivaScrollEvent.delta_x");
+VIVA_STATIC_ASSERT(offsetof(VivaScrollEvent, delta_y) == 28, "VivaScrollEvent.delta_y");
+VIVA_STATIC_ASSERT(offsetof(VivaScrollEvent, pages) == 32, "VivaScrollEvent.pages");
+VIVA_STATIC_ASSERT(offsetof(VivaScrollEvent, viewport_width) == 36, "VivaScrollEvent.viewport_width");
+VIVA_STATIC_ASSERT(offsetof(VivaScrollEvent, viewport_height) == 40, "VivaScrollEvent.viewport_height");
+VIVA_STATIC_ASSERT(offsetof(VivaScrollEvent, reserved) == 44, "VivaScrollEvent.reserved");
 
 #endif /* VIVA_H */

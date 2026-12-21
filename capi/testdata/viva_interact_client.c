@@ -45,6 +45,7 @@ struct Client {
     uint32_t key_mode;   /* 0 = unhandled, 1 = handled */
     uint32_t probe;      /* bit 0 = stale focus/control probe */
     uint32_t draw_after; /* 0 = off, else token slot + 1 */
+    uint32_t cursor;     /* VIVA_CURSOR_* for the declared controls */
 
     VivaStatus stale_focus_status;
     VivaStatus stale_control_status;
@@ -73,8 +74,38 @@ static int key_last_code;
 static int key_last_modifiers;
 static int key_text_len;
 static int key_first_text;
+static int key_last_flags;
+static int key_typed_len;
+static int key_first_typed;
 static int key_owner_ok = 1;
 static int key_generation_ok = 1;
+
+static int pointer_events;
+static int pointer_last_kind;
+static int pointer_last_button;
+static int pointer_last_modifiers;
+static int pointer_last_flags;
+static int pointer_last_click_count;
+static int pointer_last_device;
+static int pointer_last_pointer_id;
+static int pointer_last_x_milli;
+static int pointer_last_y_milli;
+static int pointer_last_viewport_w_milli;
+static int pointer_last_viewport_h_milli;
+static int pointer_owner_ok = 1;
+static int pointer_generation_ok = 1;
+static int pointer_bad;
+
+static int scroll_events;
+static int scroll_last_phase;
+static int scroll_last_modifiers;
+static int scroll_last_flags;
+static int scroll_last_delta_x_milli;
+static int scroll_last_delta_y_milli;
+static int scroll_last_pages_milli;
+static int scroll_owner_ok = 1;
+static int scroll_generation_ok = 1;
+static int scroll_bad;
 
 static int deferred_runs;
 static int deferred_owner_ok = 1;
@@ -100,8 +131,36 @@ static void reset_stats(void) {
     key_last_modifiers = 0;
     key_text_len = 0;
     key_first_text = 0;
+    key_last_flags = 0;
+    key_typed_len = 0;
+    key_first_typed = 0;
     key_owner_ok = 1;
     key_generation_ok = 1;
+    pointer_events = 0;
+    pointer_last_kind = 0;
+    pointer_last_button = 0;
+    pointer_last_modifiers = 0;
+    pointer_last_flags = 0;
+    pointer_last_click_count = 0;
+    pointer_last_device = 0;
+    pointer_last_pointer_id = 0;
+    pointer_last_x_milli = 0;
+    pointer_last_y_milli = 0;
+    pointer_last_viewport_w_milli = 0;
+    pointer_last_viewport_h_milli = 0;
+    pointer_owner_ok = 1;
+    pointer_generation_ok = 1;
+    pointer_bad = 0;
+    scroll_events = 0;
+    scroll_last_phase = 0;
+    scroll_last_modifiers = 0;
+    scroll_last_flags = 0;
+    scroll_last_delta_x_milli = 0;
+    scroll_last_delta_y_milli = 0;
+    scroll_last_pages_milli = 0;
+    scroll_owner_ok = 1;
+    scroll_generation_ok = 1;
+    scroll_bad = 0;
     deferred_runs = 0;
     deferred_owner_ok = 1;
     deferred_generation_ok = 1;
@@ -142,15 +201,69 @@ static int32_t VIVA_CALL on_key(uint64_t owner, uint64_t generation, const VivaK
     key_events++;
     key_last_code = (int)event->key;
     key_last_modifiers = (int)event->modifiers;
+    key_last_flags = (int)event->flags;
     key_text_len = (int)event->text.len;
     if (event->text.len > 0 && event->text.data != NULL) {
         key_first_text = (unsigned char)event->text.data[0];
+    }
+    key_typed_len = (int)event->typed.len;
+    if (event->typed.len > 0 && event->typed.data != NULL) {
+        key_first_typed = (unsigned char)event->typed.data[0];
     }
     if (owner != c->owner) {
         key_owner_ok = 0;
     }
     if (generation != c->generation) {
         key_generation_ok = 0;
+    }
+    return c->key_mode != 0 ? 1 : 0;
+}
+
+static int32_t VIVA_CALL on_pointer(uint64_t owner, uint64_t generation, const VivaPointerEvent *event, void *user) {
+    Client *c = (Client *)user;
+    if (c == NULL || event == NULL || event->size != sizeof(VivaPointerEvent)) {
+        pointer_bad = 1;
+        return 0;
+    }
+    pointer_events++;
+    pointer_last_kind = (int)event->kind;
+    pointer_last_button = (int)event->button;
+    pointer_last_modifiers = (int)event->modifiers;
+    pointer_last_flags = (int)event->flags;
+    pointer_last_click_count = (int)event->click_count;
+    pointer_last_device = (int)event->device;
+    pointer_last_pointer_id = (int)event->pointer_id;
+    pointer_last_x_milli = (int)(event->x * 1000.0f);
+    pointer_last_y_milli = (int)(event->y * 1000.0f);
+    pointer_last_viewport_w_milli = (int)(event->viewport_width * 1000.0f);
+    pointer_last_viewport_h_milli = (int)(event->viewport_height * 1000.0f);
+    if (owner != c->owner) {
+        pointer_owner_ok = 0;
+    }
+    if (generation != c->generation) {
+        pointer_generation_ok = 0;
+    }
+    return c->key_mode != 0 ? 1 : 0;
+}
+
+static int32_t VIVA_CALL on_scroll(uint64_t owner, uint64_t generation, const VivaScrollEvent *event, void *user) {
+    Client *c = (Client *)user;
+    if (c == NULL || event == NULL || event->size != sizeof(VivaScrollEvent)) {
+        scroll_bad = 1;
+        return 0;
+    }
+    scroll_events++;
+    scroll_last_phase = (int)event->phase;
+    scroll_last_modifiers = (int)event->modifiers;
+    scroll_last_flags = (int)event->flags;
+    scroll_last_delta_x_milli = (int)(event->delta_x * 1000.0f);
+    scroll_last_delta_y_milli = (int)(event->delta_y * 1000.0f);
+    scroll_last_pages_milli = (int)(event->pages * 1000.0f);
+    if (owner != c->owner) {
+        scroll_owner_ok = 0;
+    }
+    if (generation != c->generation) {
+        scroll_generation_ok = 0;
     }
     return c->key_mode != 0 ? 1 : 0;
 }
@@ -262,9 +375,23 @@ static VivaStatus declare_control(Client *c, VivaCtx ctx, uint32_t key, uint32_t
                                   uint32_t state_slot) {
     VivaLayoutArgs l = control_layout();
     VivaFocusArgs f = { (uint32_t)sizeof(VivaFocusArgs), 0u, 0u, 0u, on_focus, NULL, c->owner, c->generation };
-    VivaControlArgs a = { (uint32_t)sizeof(VivaControlArgs), key, role, 0u, label, on_key, c, c->owner,
-                          c->generation };
+    VivaControlArgs a;
     VivaStatus st;
+
+    memset(&a, 0, sizeof a);
+    a.size = (uint32_t)sizeof(VivaControlArgs);
+    a.key = key;
+    a.role = role;
+    a.cursor = c->cursor;
+    a.label = label;
+    a.on_key = on_key;
+    a.key_user = c;
+    a.on_pointer = on_pointer;
+    a.pointer_user = c;
+    a.on_scroll = on_scroll;
+    a.scroll_user = c;
+    a.owner = c->owner;
+    a.generation = c->generation;
 
     st = viva_layout(c->call, ctx, &l);
     if (st != VIVA_OK) {
@@ -293,9 +420,16 @@ static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
     if ((c->probe & 1u) != 0u) {
         VivaFocusArgs sf = { (uint32_t)sizeof(VivaFocusArgs), 0u, 0u, 0u, on_focus, c, c->owner,
                              c->generation - 1u };
-        VivaControlArgs sc = { (uint32_t)sizeof(VivaControlArgs), 99u, VIVA_ROLE_BUTTON, 0u, NULL, on_key, c,
-                               c->owner, c->generation - 1u };
+        VivaControlArgs sc;
         uint32_t unused = 0u;
+        memset(&sc, 0, sizeof sc);
+        sc.size = (uint32_t)sizeof(VivaControlArgs);
+        sc.key = 99u;
+        sc.role = VIVA_ROLE_BUTTON;
+        sc.on_key = on_key;
+        sc.key_user = c;
+        sc.owner = c->owner;
+        sc.generation = c->generation - 1u;
         c->stale_focus_status = viva_focus(c->call, ctx, &sf);
         c->stale_control_status = viva_control(c->call, ctx, &sc, &unused);
     }
@@ -417,6 +551,15 @@ VIVA_PLUGIN_EXPORT VivaStatus VIVA_CALL viva_interact_set_draw_after(void *insta
     return VIVA_OK;
 }
 
+VIVA_PLUGIN_EXPORT VivaStatus VIVA_CALL viva_interact_set_cursor(void *instance, uint32_t cursor) {
+    Client *c = (Client *)instance;
+    if (c == NULL) {
+        return VIVA_ERR_INVALID_ARG;
+    }
+    c->cursor = cursor;
+    return VIVA_OK;
+}
+
 /* Configure one deferred-callback user slot. packed carries mode in bits
    0..7, target_slot in bits 8..15 and next_slot in bits 16..23. */
 VIVA_PLUGIN_EXPORT VivaStatus VIVA_CALL viva_interact_set_deferred_user(void *instance, uint64_t slot,
@@ -478,6 +621,34 @@ VIVA_PLUGIN_EXPORT int32_t VIVA_CALL viva_interact_stat(void *instance, uint32_t
     case 23: return (int32_t)deferred_reenter_status;
     case 24: return (int32_t)deferred_self_cancel_status;
     case 25: return deferred_bad;
+    case 26: return pointer_events;
+    case 27: return pointer_last_kind;
+    case 28: return pointer_last_button;
+    case 29: return pointer_last_modifiers;
+    case 30: return pointer_last_flags;
+    case 31: return pointer_last_click_count;
+    case 32: return pointer_last_device;
+    case 33: return pointer_last_pointer_id;
+    case 34: return pointer_last_x_milli;
+    case 35: return pointer_last_y_milli;
+    case 36: return pointer_last_viewport_w_milli;
+    case 37: return pointer_last_viewport_h_milli;
+    case 38: return pointer_owner_ok;
+    case 39: return pointer_generation_ok;
+    case 40: return pointer_bad;
+    case 41: return scroll_events;
+    case 42: return scroll_last_phase;
+    case 43: return scroll_last_modifiers;
+    case 44: return scroll_last_flags;
+    case 45: return scroll_last_delta_x_milli;
+    case 46: return scroll_last_delta_y_milli;
+    case 47: return scroll_last_pages_milli;
+    case 48: return scroll_owner_ok;
+    case 49: return scroll_generation_ok;
+    case 50: return scroll_bad;
+    case 51: return key_last_flags;
+    case 52: return key_typed_len;
+    case 53: return key_first_typed;
     default: return -1;
     }
 }

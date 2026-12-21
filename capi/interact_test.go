@@ -241,6 +241,162 @@ const (
 	capiStateDisabled     = 1 << 4
 )
 
+// TestInteractPointerScrollCursorAndKeyFlags covers the extended input surface
+// of VIVA_OP_CONTROL and VIVA_OP_KEY: pointer phases with coordinates and
+// modifiers, wheel deltas and precise flags, the declared cursor shape and the
+// key repeat/release/AltGr flags with typed text.
+func TestInteractPointerScrollCursorAndKeyFlags(t *testing.T) {
+	lib := openInteractLibrary(t)
+	slot := interactMount(t, lib)
+	driver, page := openInteractDriver(t, func() {
+		ui.Column().Fill().Pad(16).Gap(8).Children(func() { slot.View() })
+	})
+	instance := slot.InstancePointer()
+	stat := func(which uint32) int { return interactStat(t, lib, 0, which) }
+
+	snap := driver.Snapshot()
+	hitA := hitOf(t, snap, "Interact A")
+	hitB := hitOf(t, snap, "Interact B")
+	centerA := gfx.Point{X: hitA.Bounds.X + hitA.Bounds.Width/2, Y: hitA.Bounds.Y + hitA.Bounds.Height/2}
+
+	// Pointer move over A reaches on_pointer with window coordinates.
+	if err := driver.Move(centerA.X, centerA.Y); err != nil {
+		t.Fatalf("Move: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint after move: %v", err)
+	}
+	if stat(26) == 0 || stat(27) != 2 || stat(28) != 0 || stat(38) != 1 || stat(39) != 1 || stat(40) != 0 {
+		t.Fatalf("pointer move: events=%d kind=%d button=%d owner=%d gen=%d bad=%d",
+			stat(26), stat(27), stat(28), stat(38), stat(39), stat(40))
+	}
+	if got, want := stat(34), int(centerA.X*1000); got < want-2000 || got > want+2000 {
+		t.Fatalf("pointer move x = %d, want ~%d", got, want)
+	}
+	if stat(32) != 0 || stat(33) != 0 {
+		t.Fatalf("pointer move device=%d id=%d, want mouse 0/0", stat(32), stat(33))
+	}
+	if stat(36) <= 0 || stat(37) <= 0 {
+		t.Fatalf("pointer viewport = %dx%d, want positive", stat(36), stat(37))
+	}
+
+	// Press and release report the button, click count and captured flag.
+	if err := driver.Press(centerA.X, centerA.Y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatalf("Press: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint after press: %v", err)
+	}
+	if stat(27) != 1 || stat(28) != 1 || stat(31) != 1 {
+		t.Fatalf("pointer down: kind=%d button=%d clicks=%d, want 1/1/1", stat(27), stat(28), stat(31))
+	}
+	// A move during the press is captured and stays with the pressed control.
+	if err := driver.Move(centerA.X+8, centerA.Y+4); err != nil {
+		t.Fatalf("Move during press: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint after captured move: %v", err)
+	}
+	if stat(27) != 2 || stat(30)&1 == 0 {
+		t.Fatalf("captured move: kind=%d flags=%#x, want move with captured", stat(27), stat(30))
+	}
+	if err := driver.Release(centerA.X+8, centerA.Y+4, gfx.PointerButtonPrimary); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint after release: %v", err)
+	}
+	if stat(27) != 3 || stat(28) != 1 || stat(30)&1 == 0 {
+		t.Fatalf("pointer up: kind=%d button=%d flags=%#x, want 3/1 captured", stat(27), stat(28), stat(30))
+	}
+
+	// Wheel over A reaches on_scroll with the precise delta.
+	if err := driver.Scroll(gfx.ScrollEvent{X: centerA.X, Y: centerA.Y, DeltaY: 12.5, DeltaX: -3.25, Precise: true, Modifiers: gfx.ModifierShift}); err != nil {
+		t.Fatalf("Scroll: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint after scroll: %v", err)
+	}
+	if stat(41) == 0 || stat(42) != 0 || stat(44)&1 == 0 || stat(48) != 1 || stat(49) != 1 || stat(50) != 0 {
+		t.Fatalf("scroll: events=%d phase=%d flags=%d owner=%d gen=%d bad=%d",
+			stat(41), stat(42), stat(44), stat(48), stat(49), stat(50))
+	}
+	if got := stat(46); got < 12400 || got > 12600 {
+		t.Fatalf("scroll delta_y = %d milli, want ~12500", got)
+	}
+	if got := stat(45); got < -3300 || got > -3200 {
+		t.Fatalf("scroll delta_x = %d milli, want ~-3250", got)
+	}
+	if stat(43) != int(gfx.ModifierShift) {
+		t.Fatalf("scroll modifiers = %d, want shift", stat(43))
+	}
+
+	// The declared cursor shape shows on the control's hit.
+	if got := interactCall(t, lib, "viva_interact_set_cursor", instance, uint64(capiCursorText), 0); got != 0 {
+		t.Fatalf("set cursor: %s", capi.Status(got))
+	}
+	slot.Invalidate()
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint after cursor: %v", err)
+	}
+	if hit := hitOf(t, driver.Snapshot(), "Interact A"); hit.Cursor != gfx.PointerCursorText {
+		t.Fatalf("control cursor = %v, want text", hit.Cursor)
+	}
+
+	// Key repeat, AltGr and typed text pass through to the callback.
+	if got := interactCall(t, lib, "viva_interact_set_key_mode", instance, 1, 0); got != 0 {
+		t.Fatalf("set key mode: %s", capi.Status(got))
+	}
+	result, ok := page.RouteKey(gfx.KeyEvent{
+		Key:       gfx.KeyUnknown,
+		Modifiers: gfx.ModifierAlt,
+		Target:    hitB.ID,
+		Repeat:    true,
+		AltGr:     true,
+		Text:      "e",
+		Typed:     "€",
+	})
+	if !ok || !result.Handled {
+		t.Fatalf("typed RouteKey: ok=%v handled=%v", ok, result.Handled)
+	}
+	if stat(51) != 1|4 {
+		t.Fatalf("key flags = %#x, want repeat|altgr", stat(51))
+	}
+	if stat(52) != 3 || stat(53) != 0xE2 {
+		t.Fatalf("key typed = len %d first %#x, want 3 bytes of €", stat(52), stat(53))
+	}
+
+	// A release event carries the release flag.
+	if result, ok := page.RouteKey(gfx.KeyEvent{
+		Key:       gfx.KeyTab,
+		Target:    hitB.ID,
+		Release:   true,
+	}); !ok || !result.Handled {
+		t.Fatalf("release RouteKey: ok=%v handled=%v", ok, result.Handled)
+	}
+	if stat(51)&2 == 0 {
+		t.Fatalf("key release flags = %#x, want release", stat(51))
+	}
+
+	// Disabling the slot stops pointer and scroll callbacks as well.
+	if got := interactCall(t, lib, "viva_interact_reset_stats", instance, 0, 0); got != 0 {
+		t.Fatalf("reset stats: %s", capi.Status(got))
+	}
+	if err := slot.Disable(); err != nil {
+		t.Fatalf("Disable: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint after disable: %v", err)
+	}
+	_ = driver.Move(centerA.X, centerA.Y)
+	_ = driver.Scroll(gfx.ScrollEvent{X: centerA.X, Y: centerA.Y, DeltaY: 5, Precise: true})
+	if stat(26) != 0 || stat(41) != 0 {
+		t.Fatalf("callbacks after disable: pointer=%d scroll=%d", stat(26), stat(41))
+	}
+}
+
+const capiCursorText = 1
+
 func TestInteractStableKeysIsolatedAcrossInstances(t *testing.T) {
 	lib := openInteractLibrary(t)
 	slotA := interactMount(t, lib)

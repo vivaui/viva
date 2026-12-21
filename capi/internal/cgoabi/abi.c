@@ -60,6 +60,16 @@ int32_t callKey(uintptr_t fn, uint64_t owner, uint64_t generation,
     return ((VivaKeyCallback)fn)(owner, generation, event, (void *)user);
 }
 
+int32_t callPointer(uintptr_t fn, uint64_t owner, uint64_t generation,
+    const VivaPointerEvent *event, uintptr_t user) {
+    return ((VivaPointerCallback)fn)(owner, generation, event, (void *)user);
+}
+
+int32_t callScroll(uintptr_t fn, uint64_t owner, uint64_t generation,
+    const VivaScrollEvent *event, uintptr_t user) {
+    return ((VivaScrollCallback)fn)(owner, generation, event, (void *)user);
+}
+
 void callFocus(uintptr_t fn, uint64_t owner, uint64_t generation,
     const VivaFocusEvent *event, uintptr_t user) {
     ((VivaFocusCallback)fn)(owner, generation, event, (void *)user);

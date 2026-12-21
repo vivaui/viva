@@ -230,6 +230,8 @@ type Counters struct {
 	RedrawCoalesced      int64
 	RedrawStale          int64
 	KeyCallbacks         int64
+	PointerCallbacks     int64
+	ScrollCallbacks      int64
 	FocusCallbacks       int64
 	EditCallbacks        int64
 	TextField            int64
@@ -336,6 +338,8 @@ type counters struct {
 	redrawCoalesced      atomic.Int64
 	redrawStale          atomic.Int64
 	keyCallbacks         atomic.Int64
+	pointerCallbacks     atomic.Int64
+	scrollCallbacks      atomic.Int64
 	focusCallbacks       atomic.Int64
 	editCallbacks        atomic.Int64
 	textField            atomic.Int64
@@ -441,6 +445,8 @@ func Stats() Counters {
 		RedrawCoalesced:      stats.redrawCoalesced.Load(),
 		RedrawStale:          stats.redrawStale.Load(),
 		KeyCallbacks:         stats.keyCallbacks.Load(),
+		PointerCallbacks:     stats.pointerCallbacks.Load(),
+		ScrollCallbacks:      stats.scrollCallbacks.Load(),
 		FocusCallbacks:       stats.focusCallbacks.Load(),
 		EditCallbacks:        stats.editCallbacks.Load(),
 		TextField:            stats.textField.Load(),
