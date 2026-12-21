@@ -95,6 +95,7 @@ const (
 	opMonoCellSize       = uint32(284)
 	opRequestFrameIn     = uint32(285)
 	opTheme              = uint32(286)
+	opPaintTexture       = uint32(300)
 	opClipboardImage     = uint32(287)
 	opTextWidth          = uint32(288)
 	opTextCaret          = uint32(289)
@@ -293,6 +294,8 @@ func dispatchThread(ctx uint64, op uint32, args, out unsafe.Pointer, callerThrea
 		return apiRequestFrameIn(ctx, args, callerThread)
 	case opTheme:
 		return apiTheme(ctx, args, out, callerThread)
+	case opPaintTexture:
+		return apiPaintTexture(ctx, args, callerThread)
 	case opClipboardImage:
 		return apiClipboardImage(ctx, args, out, callerThread)
 	case opTextWidth:

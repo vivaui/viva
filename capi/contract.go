@@ -19,7 +19,10 @@ const (
 )
 
 // Feature bits of the host ABI word.
-const featureRedraw = uint64(1 << 0)
+const (
+	featureRedraw         = uint64(1 << 0)
+	featureNativeTextures = uint64(1 << 1)
+)
 
 // Status codes. Must match viva.h.
 const (
@@ -98,7 +101,13 @@ func (s Status) String() string {
 }
 
 // HostFeatures reports the features the host offers a plugin.
-func HostFeatures() uint64 { return featureRedraw }
+func HostFeatures() uint64 {
+	features := featureRedraw
+	if nativeTexturesSupported {
+		features |= featureNativeTextures
+	}
+	return features
+}
 
 // hostABI packs the host contract into the word viva_plugin_open receives:
 // major | minor<<16 | build id<<32 | features<<48.
@@ -234,6 +243,7 @@ type Counters struct {
 	PaintPath            int64
 	PaintText            int64
 	PaintImage           int64
+	PaintTexture         int64
 	Memo                 int64
 	MemoMiss             int64
 	MemoHit              int64
@@ -351,6 +361,7 @@ type counters struct {
 	paintPath            atomic.Int64
 	paintText            atomic.Int64
 	paintImage           atomic.Int64
+	paintTexture         atomic.Int64
 	tooltip              atomic.Int64
 	menu                 atomic.Int64
 	contextMenu          atomic.Int64
@@ -489,6 +500,7 @@ func Stats() Counters {
 		PaintPath:            stats.paintPath.Load(),
 		PaintText:            stats.paintText.Load(),
 		PaintImage:           stats.paintImage.Load(),
+		PaintTexture:         stats.paintTexture.Load(),
 		Memo:                 stats.memo.Load(),
 		MemoMiss:             stats.memoMiss.Load(),
 		MemoHit:              stats.memoHit.Load(),

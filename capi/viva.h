@@ -109,6 +109,7 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
     ((uint64_t)(major) | ((uint64_t)(minor) << 16) | ((uint64_t)(build) << 32) | ((uint64_t)(features) << 48))
 
 #define VIVA_FEATURE_REDRAW (1ull << 0)
+#define VIVA_FEATURE_NATIVE_TEXTURES (1ull << 1)
 
 /* Layout masks, alignment values and other named constants. */
 /* width in logical pixels */
@@ -1305,6 +1306,10 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
  * Ownership: args are borrowed for the call only; out is written by the host on success
  * Callback: only valid during a paint callback; declaration phase rejects it with WRONG_PHASE */
 #define VIVA_OP_THEME 286u
+/* Paints a GPU texture shared by the plugin (an IOSurface on macOS, an NT shared handle on Windows) in the current element's local coordinates during its paint callback. The host composites it where the platform renderer draws shared textures; check the VIVA_FEATURE_NATIVE_TEXTURES host feature before calling.
+ * Ownership: args are borrowed for the call only; the texture stays owned by the plugin; bounds are element-local logical pixels
+ * Callback: only valid during a paint callback; declaration phase rejects it with WRONG_PHASE */
+#define VIVA_OP_PAINT_TEXTURE 300u
 /* Copies the clipboard's image as PNG into the caller's buffer, or reports the required size with VIVA_ERR_LIMIT when buffer is NULL or too small; flags has VIVA_CLIPBOARD_IMAGE_PRESENT when the clipboard holds an image and length is the bytes copied or required.
  * Ownership: args and its buffer are borrowed for the call only; the host copies the clipboard PNG into buffer. out is caller-owned and written on success and on VIVA_ERR_LIMIT
  * Callback: none */
@@ -2572,6 +2577,23 @@ typedef struct VivaThemeInfo {
     VivaColor info; /* VIVA_COLOR_INFO; value; RGBA8 */
 } VivaThemeInfo;
 
+/* Arguments of VIVA_OP_PAINT_TEXTURE. handle is the platform's GPU texture handle (an IOSurfaceRef on macOS, an NT shared handle on Windows), texture_id names the texture stably across frames, and version counts how often its contents changed. pixel_width and pixel_height are the texture's size in pixels.
+ * Ownership: args are borrowed for the call only; the texture stays owned by the plugin; bounds are element-local logical pixels */
+typedef struct VivaPaintTextureArgs {
+    uint32_t size; /* sizeof(VivaPaintTextureArgs); caller sets sizeof(VivaPaintTextureArgs) */
+    uint32_t reserved; /* reserved; must be zero */
+    uint64_t handle; /* IOSurfaceRef (macOS) or NT shared handle (Windows); value; nonzero platform texture handle */
+    uint64_t texture_id; /* stable texture id; value; nonzero stable id of the texture */
+    float x; /* left edge in element-local coordinates; value; finite local coordinate */
+    float y; /* top edge in element-local coordinates; value; finite local coordinate */
+    float width; /* drawn width; value; finite and non-negative */
+    float height; /* drawn height; value; finite and non-negative */
+    float fade; /* 0 draws opaque, 1 fully transparent; value; finite and between 0 and 1 */
+    uint32_t version; /* texture content version; value; counts content changes */
+    uint32_t pixel_width; /* texture width in pixels; value; nonzero texture width in pixels */
+    uint32_t pixel_height; /* texture height in pixels; value; nonzero texture height in pixels */
+} VivaPaintTextureArgs;
+
 /* Arguments of VIVA_OP_CLIPBOARD_IMAGE.
  * Ownership: value; buffer is borrowed for the call only and receives the copied PNG bytes */
 typedef struct VivaClipboardImageArgs {
@@ -3136,6 +3158,10 @@ static inline VivaStatus viva_request_frame_in(VivaCall call, VivaCtx ctx, const
 
 static inline VivaStatus viva_theme(VivaCall call, VivaCtx ctx, const VivaThemeArgs *args, VivaThemeInfo *out) {
     return call(ctx, VIVA_OP_THEME, args, out);
+}
+
+static inline VivaStatus viva_paint_texture(VivaCall call, VivaCtx ctx, const VivaPaintTextureArgs *texture) {
+    return call(ctx, VIVA_OP_PAINT_TEXTURE, texture, NULL);
 }
 
 static inline VivaStatus viva_custom_layout(VivaCall call, VivaCtx ctx, const VivaCustomLayoutArgs *layout) {
@@ -4047,6 +4073,19 @@ VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, danger) == 168, "VivaThemeInfo.danger
 VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, danger_foreground) == 176, "VivaThemeInfo.danger_foreground");
 VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, warning) == 184, "VivaThemeInfo.warning");
 VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, info) == 192, "VivaThemeInfo.info");
+VIVA_STATIC_ASSERT(sizeof(VivaPaintTextureArgs) == 56, "VivaPaintTextureArgs size");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextureArgs, size) == 0, "VivaPaintTextureArgs.size");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextureArgs, reserved) == 4, "VivaPaintTextureArgs.reserved");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextureArgs, handle) == 8, "VivaPaintTextureArgs.handle");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextureArgs, texture_id) == 16, "VivaPaintTextureArgs.texture_id");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextureArgs, x) == 24, "VivaPaintTextureArgs.x");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextureArgs, y) == 28, "VivaPaintTextureArgs.y");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextureArgs, width) == 32, "VivaPaintTextureArgs.width");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextureArgs, height) == 36, "VivaPaintTextureArgs.height");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextureArgs, fade) == 40, "VivaPaintTextureArgs.fade");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextureArgs, version) == 44, "VivaPaintTextureArgs.version");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextureArgs, pixel_width) == 48, "VivaPaintTextureArgs.pixel_width");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextureArgs, pixel_height) == 52, "VivaPaintTextureArgs.pixel_height");
 VIVA_STATIC_ASSERT(sizeof(VivaClipboardImageArgs) == 24, "VivaClipboardImageArgs size");
 VIVA_STATIC_ASSERT(offsetof(VivaClipboardImageArgs, size) == 0, "VivaClipboardImageArgs.size");
 VIVA_STATIC_ASSERT(offsetof(VivaClipboardImageArgs, reserved) == 4, "VivaClipboardImageArgs.reserved");

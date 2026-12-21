@@ -731,6 +731,43 @@ static void probe_text(Client *c, VivaCtx ctx) {
     c->extra[33] = (int32_t)viva_text_width(c->call, ctx, &tw, NULL);
 }
 
+/* Paint texture probes (probe bit 4): fills c->extra[34..] during the paint
+   callback. */
+static void probe_texture(Client *c, VivaCtx ctx) {
+    VivaPaintTextureArgs tx;
+
+    memset(&tx, 0, sizeof tx);
+    tx.size = (uint32_t)sizeof tx;
+    tx.handle = 0x1000u;
+    tx.texture_id = 1u;
+    tx.x = 4.0f;
+    tx.y = 4.0f;
+    tx.width = 64.0f;
+    tx.height = 48.0f;
+    tx.fade = 0.0f;
+    tx.version = 1u;
+    tx.pixel_width = 128u;
+    tx.pixel_height = 96u;
+    c->extra[34] = (int32_t)viva_paint_texture(c->call, ctx, &tx);
+    tx.reserved = 1u;
+    c->extra[35] = (int32_t)viva_paint_texture(c->call, ctx, &tx);
+    tx.reserved = 0u;
+    tx.handle = 0u;
+    c->extra[36] = (int32_t)viva_paint_texture(c->call, ctx, &tx);
+    tx.handle = 0x1000u;
+    tx.texture_id = 0u;
+    c->extra[37] = (int32_t)viva_paint_texture(c->call, ctx, &tx);
+    tx.texture_id = 1u;
+    tx.pixel_width = 0u;
+    c->extra[38] = (int32_t)viva_paint_texture(c->call, ctx, &tx);
+    tx.pixel_width = 128u;
+    tx.fade = 2.0f;
+    c->extra[39] = (int32_t)viva_paint_texture(c->call, ctx, &tx);
+    tx.fade = 0.0f;
+    tx.pixel_height = 20000u;
+    c->extra[40] = (int32_t)viva_paint_texture(c->call, ctx, &tx);
+}
+
 static VivaStatus VIVA_CALL on_paint(VivaCtx ctx, uint64_t owner, uint64_t generation,
                                      const VivaPaintInfo *info, void *user) {
     Client *c = (Client *)user;
@@ -760,6 +797,9 @@ static VivaStatus VIVA_CALL on_paint(VivaCtx ctx, uint64_t owner, uint64_t gener
     }
     if ((c->probe & 8u) != 0u) {
         probe_text(c, ctx);
+    }
+    if ((c->probe & 16u) != 0u) {
+        probe_texture(c, ctx);
     }
 
     memset(&mc, 0, sizeof mc);

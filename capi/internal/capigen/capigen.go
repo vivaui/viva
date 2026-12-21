@@ -491,6 +491,7 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
     ((uint64_t)(major) | ((uint64_t)(minor) << 16) | ((uint64_t)(build) << 32) | ((uint64_t)(features) << 48))
 
 #define VIVA_FEATURE_REDRAW (1ull << 0)
+#define VIVA_FEATURE_NATIVE_TEXTURES (1ull << 1)
 
 /* Layout masks, alignment values and other named constants. */
 `)

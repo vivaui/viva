@@ -14,6 +14,7 @@ const (
 	maxPaintClips    = 64
 	maxPaintTextRuns = 64
 	maxFrameDelayNs  = int64(24 * time.Hour)
+	maxTexturePixels = 16384
 )
 
 func validMonoFaceValue(face uint32) bool {
@@ -314,5 +315,40 @@ func apiTheme(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int32
 		*(*colorC)(unsafe.Add(out, entry.offset)) = c
 	}
 	stats.themeQuery.Add(1)
+	return statusOK
+}
+
+// apiPaintTexture paints a GPU texture the plugin produced (an IOSurface on
+// macOS, an NT shared handle on Windows) in the element's local coordinates.
+func apiPaintTexture(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int32 {
+	p, code := lookupPaintCall(ctx, callerThread)
+	if code != statusOK {
+		return code
+	}
+	if !paintArgsValid(argsPtr, abiSizeVivaPaintTextureArgs) ||
+		*(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaPaintTextureArgsReserved)) != 0 {
+		return rejectPaintInvalid(statusInvalidArg)
+	}
+	handle := *(*uint64)(unsafe.Add(argsPtr, abiOffsetVivaPaintTextureArgsHandle))
+	textureID := *(*uint64)(unsafe.Add(argsPtr, abiOffsetVivaPaintTextureArgsTextureID))
+	x := *(*float32)(unsafe.Add(argsPtr, abiOffsetVivaPaintTextureArgsX))
+	y := *(*float32)(unsafe.Add(argsPtr, abiOffsetVivaPaintTextureArgsY))
+	width := *(*float32)(unsafe.Add(argsPtr, abiOffsetVivaPaintTextureArgsWidth))
+	height := *(*float32)(unsafe.Add(argsPtr, abiOffsetVivaPaintTextureArgsHeight))
+	fade := *(*float32)(unsafe.Add(argsPtr, abiOffsetVivaPaintTextureArgsFade))
+	version := *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaPaintTextureArgsVersion))
+	pixelWidth := *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaPaintTextureArgsPixelWidth))
+	pixelHeight := *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaPaintTextureArgsPixelHeight))
+	if handle == 0 || textureID == 0 ||
+		!localBoundsValid(x, y, width, height) || !finiteInRange(fade, 0, 1) ||
+		pixelWidth == 0 || pixelWidth > maxTexturePixels ||
+		pixelHeight == 0 || pixelHeight > maxTexturePixels {
+		return rejectPaintInvalid(statusInvalidArg)
+	}
+	p.canvas.DrawTexture(&gfx.NativeTexture{
+		ID: textureID, Handle: uintptr(handle),
+		Width: int(pixelWidth), Height: int(pixelHeight), Version: version,
+	}, p.localRect(x, y, width, height), fade)
+	stats.paintTexture.Add(1)
 	return statusOK
 }

@@ -1290,6 +1290,21 @@ type themeInfoC struct {
 	Info                colorC
 }
 
+type paintTextureArgsC struct {
+	Size        uint32
+	Reserved    uint32
+	Handle      uint64
+	TextureID   uint64
+	X           float32
+	Y           float32
+	Width       float32
+	Height      float32
+	Fade        float32
+	Version     uint32
+	PixelWidth  uint32
+	PixelHeight uint32
+}
+
 type clipboardImageArgsC struct {
 	Size      uint32
 	Reserved  uint32
@@ -2237,6 +2252,19 @@ const (
 	abiOffsetVivaThemeInfoDangerForeground        = 176
 	abiOffsetVivaThemeInfoWarning                 = 184
 	abiOffsetVivaThemeInfoInfo                    = 192
+	abiSizeVivaPaintTextureArgs                   = 56
+	abiOffsetVivaPaintTextureArgsSize             = 0
+	abiOffsetVivaPaintTextureArgsReserved         = 4
+	abiOffsetVivaPaintTextureArgsHandle           = 8
+	abiOffsetVivaPaintTextureArgsTextureID        = 16
+	abiOffsetVivaPaintTextureArgsX                = 24
+	abiOffsetVivaPaintTextureArgsY                = 28
+	abiOffsetVivaPaintTextureArgsWidth            = 32
+	abiOffsetVivaPaintTextureArgsHeight           = 36
+	abiOffsetVivaPaintTextureArgsFade             = 40
+	abiOffsetVivaPaintTextureArgsVersion          = 44
+	abiOffsetVivaPaintTextureArgsPixelWidth       = 48
+	abiOffsetVivaPaintTextureArgsPixelHeight      = 52
 	abiSizeVivaClipboardImageArgs                 = 24
 	abiOffsetVivaClipboardImageArgsSize           = 0
 	abiOffsetVivaClipboardImageArgsReserved       = 4
@@ -3913,6 +3941,32 @@ var (
 	_ [int(unsafe.Offsetof(themeInfoC{}.Warning)) - abiOffsetVivaThemeInfoWarning]struct{}
 	_ [abiOffsetVivaThemeInfoInfo - int(unsafe.Offsetof(themeInfoC{}.Info))]struct{}
 	_ [int(unsafe.Offsetof(themeInfoC{}.Info)) - abiOffsetVivaThemeInfoInfo]struct{}
+	_ [abiSizeVivaPaintTextureArgs - int(unsafe.Sizeof(paintTextureArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(paintTextureArgsC{})) - abiSizeVivaPaintTextureArgs]struct{}
+	_ [abiOffsetVivaPaintTextureArgsSize - int(unsafe.Offsetof(paintTextureArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.Size)) - abiOffsetVivaPaintTextureArgsSize]struct{}
+	_ [abiOffsetVivaPaintTextureArgsReserved - int(unsafe.Offsetof(paintTextureArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.Reserved)) - abiOffsetVivaPaintTextureArgsReserved]struct{}
+	_ [abiOffsetVivaPaintTextureArgsHandle - int(unsafe.Offsetof(paintTextureArgsC{}.Handle))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.Handle)) - abiOffsetVivaPaintTextureArgsHandle]struct{}
+	_ [abiOffsetVivaPaintTextureArgsTextureID - int(unsafe.Offsetof(paintTextureArgsC{}.TextureID))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.TextureID)) - abiOffsetVivaPaintTextureArgsTextureID]struct{}
+	_ [abiOffsetVivaPaintTextureArgsX - int(unsafe.Offsetof(paintTextureArgsC{}.X))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.X)) - abiOffsetVivaPaintTextureArgsX]struct{}
+	_ [abiOffsetVivaPaintTextureArgsY - int(unsafe.Offsetof(paintTextureArgsC{}.Y))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.Y)) - abiOffsetVivaPaintTextureArgsY]struct{}
+	_ [abiOffsetVivaPaintTextureArgsWidth - int(unsafe.Offsetof(paintTextureArgsC{}.Width))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.Width)) - abiOffsetVivaPaintTextureArgsWidth]struct{}
+	_ [abiOffsetVivaPaintTextureArgsHeight - int(unsafe.Offsetof(paintTextureArgsC{}.Height))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.Height)) - abiOffsetVivaPaintTextureArgsHeight]struct{}
+	_ [abiOffsetVivaPaintTextureArgsFade - int(unsafe.Offsetof(paintTextureArgsC{}.Fade))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.Fade)) - abiOffsetVivaPaintTextureArgsFade]struct{}
+	_ [abiOffsetVivaPaintTextureArgsVersion - int(unsafe.Offsetof(paintTextureArgsC{}.Version))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.Version)) - abiOffsetVivaPaintTextureArgsVersion]struct{}
+	_ [abiOffsetVivaPaintTextureArgsPixelWidth - int(unsafe.Offsetof(paintTextureArgsC{}.PixelWidth))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.PixelWidth)) - abiOffsetVivaPaintTextureArgsPixelWidth]struct{}
+	_ [abiOffsetVivaPaintTextureArgsPixelHeight - int(unsafe.Offsetof(paintTextureArgsC{}.PixelHeight))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.PixelHeight)) - abiOffsetVivaPaintTextureArgsPixelHeight]struct{}
 	_ [abiSizeVivaClipboardImageArgs - int(unsafe.Sizeof(clipboardImageArgsC{}))]struct{}
 	_ [int(unsafe.Sizeof(clipboardImageArgsC{})) - abiSizeVivaClipboardImageArgs]struct{}
 	_ [abiOffsetVivaClipboardImageArgsSize - int(unsafe.Offsetof(clipboardImageArgsC{}.Size))]struct{}

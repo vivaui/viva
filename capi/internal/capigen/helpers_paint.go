@@ -48,4 +48,8 @@ static inline VivaStatus viva_theme(VivaCall call, VivaCtx ctx, const VivaThemeA
     return call(ctx, VIVA_OP_THEME, args, out);
 }
 
+static inline VivaStatus viva_paint_texture(VivaCall call, VivaCtx ctx, const VivaPaintTextureArgs *texture) {
+    return call(ctx, VIVA_OP_PAINT_TEXTURE, texture, NULL);
+}
+
 `

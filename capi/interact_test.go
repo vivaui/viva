@@ -401,6 +401,44 @@ func TestInteractPointerScrollCursorAndKeyFlags(t *testing.T) {
 
 const capiCursorText = 1
 
+// TestInteractPaintTexture covers painting a plugin-owned GPU texture through
+// VIVA_OP_PAINT_TEXTURE, including the rejected argument cases.
+func TestInteractPaintTexture(t *testing.T) {
+	lib := openInteractLibrary(t)
+	slot := interactMount(t, lib)
+	driver, _ := openInteractDriver(t, func() {
+		ui.Column().Fill().Pad(16).Gap(8).Children(func() { slot.View() })
+	})
+	instance := slot.InstancePointer()
+	if got := interactCall(t, lib, "viva_interact_set_scene", instance, 1, 0); got != 0 {
+		t.Fatalf("set scene: %s", capi.Status(got))
+	}
+	if got := interactCall(t, lib, "viva_interact_set_probe", instance, 1|16, 0); got != 0 {
+		t.Fatalf("set probe: %s", capi.Status(got))
+	}
+	before := capi.Stats().PaintTexture
+	slot.Invalidate()
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint: %v", err)
+	}
+	extra := func(which uint32) int {
+		return int(interactCall(t, lib, "viva_interact_extra", instance, uint64(which), 0))
+	}
+	ok := int(capi.StatusOK)
+	invalid := int(capi.StatusInvalidArg)
+	if extra(34) != ok {
+		t.Fatalf("paint texture = %s, want OK", capi.Status(extra(34)))
+	}
+	for _, which := range []uint32{35, 36, 37, 38, 39, 40} {
+		if extra(which) != invalid {
+			t.Fatalf("invalid paint texture probe %d = %s, want INVALID_ARG", which, capi.Status(extra(which)))
+		}
+	}
+	if stats := capi.Stats(); stats.PaintTexture <= before {
+		t.Fatalf("paint texture counter did not advance: before=%d after=%d", before, stats.PaintTexture)
+	}
+}
+
 // TestInteractPaintExtPrimitives covers the paint-phase additions: mono cell
 // measurement, the theme snapshot, balanced clip/unclip, multi-run fixed-pitch
 // text with an identity, frame scheduling and the paint info clock/dark flags.
