@@ -12,7 +12,7 @@ reported. Elsewhere a positive radius selects the platform's own blur:
 | Platform | Native path | Radius |
 | --- | --- | --- |
 | macOS | The window server's background blur, applied by window number | 1–100 points |
-| Windows | Acrylic, through `WindowBackdrop` | Fixed by the system |
+| Windows | Blur behind on older builds, system Acrylic on Windows 11 22H2+ | Fixed by the system |
 | Linux (X11) | `_KDE_NET_WM_BLUR_BEHIND_REGION` on the window | Fixed by the compositor |
 
 `app.CapabilityWindowBlur` reports that the build has a blur path at all.
@@ -26,14 +26,17 @@ radius changes, not on every frame.
 
 ## Windows
 
-`WindowBlur` selects the Acrylic material only while `WindowBackdrop` is nil; a
-material an application names explicitly wins. A composed window with no
-material active leaves DWM's frame and backdrop untouched, so the desktop stays
-visible through its client area. The material follows the policy
-in [windows-materials.md](windows-materials.md): high contrast and disabled
-transparency suppress it, battery saver suppresses Acrylic, and
-`OnBackdropChange` reports whether the system kept it. The visible strength is
-the system's; the radius is not used.
+An explicit `WindowBackdrop` takes precedence over `WindowBlur`. On Windows 10
+1809 through Windows 11 21H2, `WindowBlur` uses the legacy blur-behind accent
+without a tint. Legacy Acrylic can lag when a window moves. Blur behind keeps
+the blur enabled throughout a drag and leaves tinting to the application.
+Explicit `BackdropAcrylic` requests still select Acrylic. From Windows 11 22H2,
+both requests use the system Acrylic backdrop.
+
+The [material policy](windows-materials.md) applies to both blur paths. High
+contrast, disabled transparency and battery saver suppress blur.
+`OnBackdropChange` reports API activation. Turning blur off preserves desktop
+transparency on a composed transparent window.
 
 ## Linux
 

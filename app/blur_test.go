@@ -6,15 +6,15 @@ import (
 	"github.com/vivaui/viva/internal/platform"
 )
 
-func TestWindowBlurSelectsAcrylicForTheWindowsMaterial(t *testing.T) {
+func TestWindowBlurLeavesMaterialSelectionToThePlatform(t *testing.T) {
 	style := BlurStyle{Radius: 35, Dark: true}
 	materials := Config{WindowBlur: func() BlurStyle { return style }}.windowMaterials()
 	if materials.WindowBackdrop == nil {
 		t.Fatal("WindowBlur did not opt into a material")
 	}
 	got := materials.WindowBackdrop()
-	if got.Kind != platform.BackdropAcrylic || !got.Dark {
-		t.Fatalf("blur material = %+v, want dark acrylic", got)
+	if got.Kind != platform.BackdropBlur || !got.Dark {
+		t.Fatalf("blur material = %+v, want dark blur", got)
 	}
 	for _, radius := range []int{0, -1} {
 		style.Radius = radius
@@ -23,7 +23,7 @@ func TestWindowBlurSelectsAcrylicForTheWindowsMaterial(t *testing.T) {
 		}
 	}
 	style.Radius = BlurRadiusMax + 80
-	if got := materials.WindowBackdrop(); got.Kind != platform.BackdropAcrylic {
+	if got := materials.WindowBackdrop(); got.Kind != platform.BackdropBlur {
 		t.Fatalf("an over-range radius disabled the material: %+v", got)
 	}
 }

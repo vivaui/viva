@@ -126,7 +126,7 @@ func TestWindowBackdropSwitchResizeAndDeviceRecovery(t *testing.T) {
 		{Kind: platform.BackdropAcrylic, Dark: true},
 		{Kind: platform.BackdropMicaAlt, Dark: true},
 		{Kind: platform.BackdropMicaAlt},
-		{Kind: platform.BackdropAcrylic}, {},
+		{Kind: platform.BackdropBlur}, {Kind: platform.BackdropAcrylic}, {},
 	} {
 		style = choice
 		state.applyBackdrop()
@@ -135,6 +135,9 @@ func TestWindowBackdropSwitchResizeAndDeviceRecovery(t *testing.T) {
 			t.Fatalf("%+v: active = %v", choice, state.backdropActive)
 		}
 		wantKind := uint32(choice.Kind) + 1
+		if choice.Kind == platform.BackdropBlur {
+			wantKind = 3 // DWMSBT_TRANSIENTWINDOW
+		}
 		if index == 0 {
 			// Nothing was applied yet, so DWM keeps the state it opened with.
 			// Rewriting it would bring back the opaque sheet of a Transparent
@@ -389,5 +392,20 @@ func TestNoMaterialLeavesATransparentWindowsDWMAlone(t *testing.T) {
 	}
 	if !state.backdropRewrite(platform.BackdropStyle{Kind: platform.BackdropMica}) {
 		t.Fatal("a material was not applied")
+	}
+}
+
+func BenchmarkWindowBlurUnchanged(b *testing.B) {
+	state := &windowState{window: 1}
+	state.config.WindowBackdrop = func() platform.BackdropStyle {
+		return platform.BackdropStyle{Kind: platform.BackdropBlur}
+	}
+	state.renderer.composition = true
+	state.backdropPolicyKnown = true
+	state.backdropApplied = true
+	state.backdropStyle.Kind = nativeBackdropAPI().effectiveKind(platform.BackdropBlur)
+	b.ReportAllocs()
+	for b.Loop() {
+		state.applyBackdrop()
 	}
 }
