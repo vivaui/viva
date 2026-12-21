@@ -213,6 +213,12 @@ type Counters struct {
 	DrawCallbackErrors   int64
 	PaintRect            int64
 	PaintRounded         int64
+	PaintClip            int64
+	PaintUnclip          int64
+	PaintTextRuns        int64
+	MonoCell             int64
+	RequestFrame         int64
+	ThemeQuery           int64
 	PaintPath            int64
 	PaintText            int64
 	PaintImage           int64
@@ -310,6 +316,12 @@ type counters struct {
 	drawCallbackErrors   atomic.Int64
 	paintRect            atomic.Int64
 	paintRounded         atomic.Int64
+	paintClip            atomic.Int64
+	paintUnclip          atomic.Int64
+	paintTextRuns        atomic.Int64
+	monoCell             atomic.Int64
+	requestFrame         atomic.Int64
+	themeQuery           atomic.Int64
 	paintPath            atomic.Int64
 	paintText            atomic.Int64
 	paintImage           atomic.Int64
@@ -428,6 +440,12 @@ func Stats() Counters {
 		DrawCallbackErrors:   stats.drawCallbackErrors.Load(),
 		PaintRect:            stats.paintRect.Load(),
 		PaintRounded:         stats.paintRounded.Load(),
+		PaintClip:            stats.paintClip.Load(),
+		PaintUnclip:          stats.paintUnclip.Load(),
+		PaintTextRuns:        stats.paintTextRuns.Load(),
+		MonoCell:             stats.monoCell.Load(),
+		RequestFrame:         stats.requestFrame.Load(),
+		ThemeQuery:           stats.themeQuery.Load(),
 		PaintPath:            stats.paintPath.Load(),
 		PaintText:            stats.paintText.Load(),
 		PaintImage:           stats.paintImage.Load(),

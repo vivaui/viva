@@ -113,6 +113,7 @@ var Whitelist = assemble(
 	table,
 	markdownSpec,
 	pointer,
+	paintExt,
 )
 
 func assemble(modules ...Spec) Spec {

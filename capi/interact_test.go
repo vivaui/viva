@@ -397,6 +397,97 @@ func TestInteractPointerScrollCursorAndKeyFlags(t *testing.T) {
 
 const capiCursorText = 1
 
+// TestInteractPaintExtPrimitives covers the paint-phase additions: mono cell
+// measurement, the theme snapshot, balanced clip/unclip, multi-run fixed-pitch
+// text with an identity, frame scheduling and the paint info clock/dark flags.
+func TestInteractPaintExtPrimitives(t *testing.T) {
+	lib := openInteractLibrary(t)
+	slot := interactMount(t, lib)
+	driver, _ := openInteractDriver(t, func() {
+		ui.Column().Fill().Pad(16).Gap(8).Children(func() { slot.View() })
+	})
+	instance := slot.InstancePointer()
+	if got := interactCall(t, lib, "viva_interact_set_scene", instance, 1, 0); got != 0 {
+		t.Fatalf("set scene: %s", capi.Status(got))
+	}
+	if got := interactCall(t, lib, "viva_interact_set_probe", instance, 1, 0); got != 0 {
+		t.Fatalf("set probe: %s", capi.Status(got))
+	}
+	slot.Invalidate()
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint: %v", err)
+	}
+	ext := func(which uint32) int {
+		return int(interactCall(t, lib, "viva_interact_paint_ext", instance, uint64(which), 0))
+	}
+	ok := int(capi.StatusOK)
+	invalid := int(capi.StatusInvalidArg)
+	wrongPhase := int(capi.StatusWrongPhase)
+
+	if ext(16) < 1 || ext(17) != 0 {
+		t.Fatalf("paint calls=%d bad=%d, want at least one clean paint", ext(16), ext(17))
+	}
+	if ext(0) != ok || ext(19) <= 0 || ext(20) <= 0 {
+		t.Fatalf("mono cell: status=%d width=%d height=%d", ext(0), ext(19), ext(20))
+	}
+	if ext(1) != invalid {
+		t.Fatalf("mono cell with reserved: %d, want INVALID_ARG", ext(1))
+	}
+	if ext(2) != ok {
+		t.Fatalf("theme: %d, want OK", ext(2))
+	}
+	if ext(3) != invalid {
+		t.Fatalf("theme with short args: %d, want INVALID_ARG", ext(3))
+	}
+	bg, fg, primary := uint32(ext(22)), uint32(ext(23)), uint32(ext(24))
+	if ext(21)&int(capiThemeDark) != 0 {
+		t.Fatalf("theme flags = %#x, want light default", ext(21))
+	}
+	if bg == fg || bg&0xff != 0xff || fg&0xff != 0xff || primary&0xff != 0xff {
+		t.Fatalf("theme colors: bg=%08x fg=%08x primary=%08x", bg, fg, primary)
+	}
+	if ext(4) != ok || ext(5) != ok || ext(6) != ok || ext(7) != ok {
+		t.Fatalf("balanced clip/unclip: %d %d %d %d, want all OK", ext(4), ext(5), ext(6), ext(7))
+	}
+	if ext(8) != invalid || ext(9) != invalid {
+		t.Fatalf("unmatched unclip: %d %d, want INVALID_ARG", ext(8), ext(9))
+	}
+	if ext(10) != invalid {
+		t.Fatalf("clip with oversized radius: %d, want INVALID_ARG", ext(10))
+	}
+	if ext(11) != ok {
+		t.Fatalf("text runs: %d, want OK", ext(11))
+	}
+	if ext(12) != invalid {
+		t.Fatalf("text runs not covering the text: %d, want INVALID_ARG", ext(12))
+	}
+	if ext(13) != ok {
+		t.Fatalf("request frame in: %d, want OK", ext(13))
+	}
+	if ext(14) != invalid {
+		t.Fatalf("negative frame delay: %d, want INVALID_ARG", ext(14))
+	}
+	if ext(15) != wrongPhase {
+		t.Fatalf("declaration op during paint: %d, want WRONG_PHASE", ext(15))
+	}
+	flags := ext(18)
+	if flags&int(capiPaintFlagDark) != 0 {
+		t.Fatalf("paint info flags = %#x, want light theme", flags)
+	}
+	if flags&^int(capiPaintFlagMaskAll) != 0 {
+		t.Fatalf("paint info flags = %#x, unknown bits set", flags)
+	}
+	if ext(25) != 1 {
+		t.Fatalf("paint info now_ns is negative")
+	}
+}
+
+const (
+	capiThemeDark        = 1 << 0
+	capiPaintFlagDark    = 1 << 2
+	capiPaintFlagMaskAll = (1 << 3) - 1
+)
+
 func TestInteractStableKeysIsolatedAcrossInstances(t *testing.T) {
 	lib := openInteractLibrary(t)
 	slotA := interactMount(t, lib)

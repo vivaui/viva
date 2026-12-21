@@ -47,6 +47,18 @@ struct Client {
     uint32_t draw_after; /* 0 = off, else token slot + 1 */
     uint32_t cursor;     /* VIVA_CURSOR_* for the declared controls */
 
+    VivaStatus paint_ext[16];
+    uint32_t paint_calls;
+    uint32_t paint_bad;
+    uint32_t paint_info_flags;
+    int64_t paint_now_ns;
+    float cell_w;
+    float cell_h;
+    uint32_t theme_flags;
+    VivaColor theme_bg;
+    VivaColor theme_fg;
+    VivaColor theme_primary;
+
     VivaStatus stale_focus_status;
     VivaStatus stale_control_status;
     VivaStatus last_status;
@@ -408,6 +420,166 @@ static VivaStatus declare_control(Client *c, VivaCtx ctx, uint32_t key, uint32_t
     return viva_control(c->call, ctx, &a, &c->state[state_slot]);
 }
 
+static VivaStatus VIVA_CALL on_paint(VivaCtx ctx, uint64_t owner, uint64_t generation,
+                                     const VivaPaintInfo *info, void *user) {
+    Client *c = (Client *)user;
+    VivaMonoCellArgs mc;
+    VivaMonoCellSize cs;
+    VivaThemeArgs ta;
+    VivaThemeInfo ti;
+    VivaPaintClipArgs clip;
+    VivaPaintTextRunsArgs tr;
+    VivaTextRun runs[3];
+    VivaRequestFrameArgs rf;
+    VivaLayoutArgs pl;
+    VivaStr text = SPAN("ab\xE4\xB8\xAD");
+    uint32_t i;
+
+    if (c == NULL || info == NULL || info->size != (uint32_t)sizeof(VivaPaintInfo)) {
+        return VIVA_ERR_INVALID_ARG;
+    }
+    if (owner != c->owner || generation != c->generation) {
+        c->paint_bad = 1u;
+    }
+    c->paint_calls++;
+    c->paint_info_flags = info->flags;
+    c->paint_now_ns = info->now_ns;
+    if ((c->probe & 1u) == 0u) {
+        return VIVA_OK;
+    }
+
+    memset(&mc, 0, sizeof mc);
+    mc.size = (uint32_t)sizeof mc;
+    mc.mono_face = VIVA_MONO_SYSTEM;
+    mc.font_size = 14.0f;
+    memset(&cs, 0, sizeof cs);
+    cs.size = (uint32_t)sizeof cs;
+    c->paint_ext[0] = viva_mono_cell_size(c->call, ctx, &mc, &cs);
+    c->cell_w = cs.width;
+    c->cell_h = cs.height;
+    mc.reserved = 1u;
+    c->paint_ext[1] = viva_mono_cell_size(c->call, ctx, &mc, &cs);
+
+    memset(&ta, 0, sizeof ta);
+    ta.size = (uint32_t)sizeof ta;
+    memset(&ti, 0, sizeof ti);
+    ti.size = (uint32_t)sizeof ti;
+    c->paint_ext[2] = viva_theme(c->call, ctx, &ta, &ti);
+    c->theme_flags = ti.flags;
+    c->theme_bg = ti.background;
+    c->theme_fg = ti.foreground;
+    c->theme_primary = ti.primary;
+    ta.size = 4u;
+    c->paint_ext[3] = viva_theme(c->call, ctx, &ta, &ti);
+
+    memset(&clip, 0, sizeof clip);
+    clip.size = (uint32_t)sizeof clip;
+    clip.width = 100.0f;
+    clip.height = 50.0f;
+    c->paint_ext[4] = viva_paint_clip(c->call, ctx, &clip);
+    c->paint_ext[5] = viva_paint_unclip(c->call, ctx, &clip);
+    clip.flags = VIVA_CLIP_ROUNDED;
+    clip.radius = 6.0f;
+    c->paint_ext[6] = viva_paint_clip(c->call, ctx, &clip);
+    c->paint_ext[7] = viva_paint_unclip(c->call, ctx, &clip);
+    c->paint_ext[8] = viva_paint_unclip(c->call, ctx, &clip);
+    c->paint_ext[9] = viva_paint_unclip(c->call, ctx, &clip);
+    clip.radius = 99999.0f;
+    c->paint_ext[10] = viva_paint_clip(c->call, ctx, &clip);
+
+    memset(runs, 0, sizeof runs);
+    runs[0].column = 0;
+    runs[0].bytes = 2;
+    runs[0].cells = 2;
+    runs[0].flags = VIVA_TEXT_RUN_UNDERLINE;
+    runs[0].weight = 0.0f;
+    runs[0].color.token = VIVA_COLOR_FOREGROUND;
+    runs[0].color.a = 255u;
+    runs[1].column = 2;
+    runs[1].bytes = 3;
+    runs[1].cells = 2;
+    runs[1].flags = 0u;
+    runs[1].weight = 0.4f;
+    runs[1].color.token = VIVA_COLOR_PRIMARY;
+    runs[1].color.a = 255u;
+    memset(&tr, 0, sizeof tr);
+    tr.size = (uint32_t)sizeof tr;
+    tr.flags = VIVA_TEXT_MONO;
+    tr.mono_face = VIVA_MONO_SYSTEM;
+    tr.run_count = 2u;
+    tr.text = &text;
+    tr.runs = runs;
+    tr.identity_owner = 7u;
+    tr.identity_item = 1u;
+    tr.width = 4.0f * c->cell_w;
+    tr.height = c->cell_h;
+    tr.font_size = 14.0f;
+    tr.color.token = VIVA_COLOR_FOREGROUND;
+    tr.color.a = 255u;
+    c->paint_ext[11] = viva_paint_text_runs(c->call, ctx, &tr);
+    tr.run_count = 1u;
+    tr.runs = runs;
+    c->paint_ext[12] = viva_paint_text_runs(c->call, ctx, &tr);
+
+    memset(&rf, 0, sizeof rf);
+    rf.size = (uint32_t)sizeof rf;
+    rf.delay_ns = 16000000LL;
+    c->paint_ext[13] = viva_request_frame_in(c->call, ctx, &rf);
+    rf.delay_ns = -1LL;
+    c->paint_ext[14] = viva_request_frame_in(c->call, ctx, &rf);
+
+    memset(&pl, 0, sizeof pl);
+    pl.size = (uint32_t)sizeof pl;
+    pl.mask = VIVA_LAYOUT_WIDTH;
+    pl.width = 10.0f;
+    c->paint_ext[15] = viva_layout(c->call, ctx, &pl);
+    (void)i;
+    return VIVA_OK;
+}
+
+static VivaStatus declare_paint_ext(Client *c, VivaCtx ctx) {
+    VivaStr label = SPAN("Interact Paint");
+    VivaLayoutArgs l;
+    VivaDrawArgs d;
+    VivaControlArgs a;
+    VivaStatus st;
+    uint32_t state = 0u;
+
+    memset(&d, 0, sizeof d);
+    d.size = (uint32_t)sizeof d;
+    d.on_paint = on_paint;
+    d.user = c;
+    d.owner = c->owner;
+    d.generation = c->generation;
+    st = viva_draw(c->call, ctx, &d);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    memset(&l, 0, sizeof l);
+    l.size = (uint32_t)sizeof l;
+    l.mask = VIVA_LAYOUT_WIDTH | VIVA_LAYOUT_HEIGHT;
+    l.width = 240.0f;
+    l.height = 80.0f;
+    st = viva_layout(c->call, ctx, &l);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    memset(&a, 0, sizeof a);
+    a.size = (uint32_t)sizeof a;
+    a.key = 21u;
+    a.role = VIVA_ROLE_BUTTON;
+    a.label = &label;
+    a.on_key = on_key;
+    a.key_user = c;
+    a.on_pointer = on_pointer;
+    a.pointer_user = c;
+    a.on_scroll = on_scroll;
+    a.scroll_user = c;
+    a.owner = c->owner;
+    a.generation = c->generation;
+    return viva_control(c->call, ctx, &a, &state);
+}
+
 static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
     Client *c = (Client *)instance;
     VivaStr label_a = SPAN("Interact A");
@@ -416,6 +588,9 @@ static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
 
     if (c == NULL || c->call == NULL) {
         return VIVA_ERR_INVALID_ARG;
+    }
+    if (c->scene == 1u) {
+        return declare_paint_ext(c, ctx);
     }
     if ((c->probe & 1u) != 0u) {
         VivaFocusArgs sf = { (uint32_t)sizeof(VivaFocusArgs), 0u, 0u, 0u, on_focus, c, c->owner,
@@ -717,4 +892,32 @@ VIVA_PLUGIN_EXPORT VivaStatus VIVA_CALL viva_interact_after_after_close(void *in
     }
     gen = generation == 0u ? saved_generation : generation;
     return viva_after(saved_call, saved_owner, gen, on_deferred, NULL, &token);
+}
+
+static uint32_t pack_color(VivaColor c) {
+    return ((uint32_t)c.r << 24) | ((uint32_t)c.g << 16) | ((uint32_t)c.b << 8) | (uint32_t)c.a;
+}
+
+VIVA_PLUGIN_EXPORT int32_t VIVA_CALL viva_interact_paint_ext(void *instance, uint64_t which, uint64_t unused) {
+    Client *c = (Client *)instance;
+    (void)unused;
+    if (c == NULL) {
+        return -1;
+    }
+    if (which < 16u) {
+        return (int32_t)c->paint_ext[which];
+    }
+    switch (which) {
+    case 16: return (int32_t)c->paint_calls;
+    case 17: return (int32_t)c->paint_bad;
+    case 18: return (int32_t)c->paint_info_flags;
+    case 19: return (int32_t)(c->cell_w * 1000.0f);
+    case 20: return (int32_t)(c->cell_h * 1000.0f);
+    case 21: return (int32_t)c->theme_flags;
+    case 22: return (int32_t)pack_color(c->theme_bg);
+    case 23: return (int32_t)pack_color(c->theme_fg);
+    case 24: return (int32_t)pack_color(c->theme_primary);
+    case 25: return c->paint_now_ns >= 0 ? 1 : 0;
+    default: return -1;
+    }
 }

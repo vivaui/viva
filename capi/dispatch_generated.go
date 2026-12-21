@@ -89,6 +89,12 @@ const (
 	opTableFocus         = uint32(278)
 	opTableChosen        = uint32(279)
 	opMarkdown           = uint32(280)
+	opPaintClip          = uint32(281)
+	opPaintUnclip        = uint32(282)
+	opPaintTextRuns      = uint32(283)
+	opMonoCellSize       = uint32(284)
+	opRequestFrameIn     = uint32(285)
+	opTheme              = uint32(286)
 )
 
 // dispatchThread is the one entry a plugin calls for everything it declares. Both
@@ -262,6 +268,18 @@ func dispatchThread(ctx uint64, op uint32, args, out unsafe.Pointer, callerThrea
 		return apiTableChosen(ctx, args, out, callerThread)
 	case opMarkdown:
 		return apiMarkdown(ctx, args, out, callerThread)
+	case opPaintClip:
+		return apiPaintClip(ctx, args, callerThread)
+	case opPaintUnclip:
+		return apiPaintUnclip(ctx, args, callerThread)
+	case opPaintTextRuns:
+		return apiPaintTextRuns(ctx, args, callerThread)
+	case opMonoCellSize:
+		return apiMonoCellSize(ctx, args, out, callerThread)
+	case opRequestFrameIn:
+		return apiRequestFrameIn(ctx, args, callerThread)
+	case opTheme:
+		return apiTheme(ctx, args, out, callerThread)
 	default:
 		stats.rejectedInvalid.Add(1)
 		return statusInvalidArg

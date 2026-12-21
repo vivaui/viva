@@ -749,6 +749,36 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
 #define VIVA_SCROLL_PHASE_END 3u
 /* delta is a precise distance */
 #define VIVA_SCROLL_PRECISE 1u
+/* clip with rounded corners */
+#define VIVA_CLIP_ROUNDED 1u
+/* draw on the fixed-pitch grid */
+#define VIVA_TEXT_MONO 1u
+/* italic text */
+#define VIVA_TEXT_ITALIC 2u
+/* italic run */
+#define VIVA_TEXT_RUN_ITALIC 1u
+/* underlined run */
+#define VIVA_TEXT_RUN_UNDERLINE 2u
+/* struck-through run */
+#define VIVA_TEXT_RUN_STRIKE 4u
+/* shape the run so programming ligatures appear */
+#define VIVA_TEXT_RUN_LIGATURES 8u
+/* every run style flag */
+#define VIVA_TEXT_RUN_MASK_ALL 15u
+/* the platform's modern system mono face */
+#define VIVA_MONO_SYSTEM 0u
+/* a traditional terminal face, falling back to the system mono */
+#define VIVA_MONO_CLASSIC 1u
+/* the theme background is dark */
+#define VIVA_THEME_DARK 1u
+/* the user asked for reduced motion */
+#define VIVA_PAINT_FLAG_REDUCE_MOTION 1u
+/* the paint callback has a frame clock */
+#define VIVA_PAINT_FLAG_HAS_CLOCK 2u
+/* the current theme is dark */
+#define VIVA_PAINT_FLAG_DARK 4u
+/* every paint info flag */
+#define VIVA_PAINT_FLAG_MASK_ALL 7u
 
 /* Operations of the single host call entry. */
 /* Declares a Column and runs its children callback synchronously when present.
@@ -1075,6 +1105,30 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
  * Ownership: args, source and label are borrowed for the call only; clicked_link in out is borrowed until the current draw returns
  * Callback: none */
 #define VIVA_OP_MARKDOWN 280u
+/* Pushes a clip rectangle (optionally rounded) in the current element's local coordinates during its paint callback.
+ * Ownership: args are borrowed for the call only; coordinates are element-local logical pixels
+ * Callback: only valid during a paint callback; declaration phase rejects it with WRONG_PHASE; every clip must be balanced by a VIVA_OP_PAINT_UNCLIP before the callback returns */
+#define VIVA_OP_PAINT_CLIP 281u
+/* Pops the clip rectangle pushed by the matching VIVA_OP_PAINT_CLIP during the same paint callback.
+ * Ownership: args are borrowed for the call only; only size is read
+ * Callback: only valid during a paint callback; rejects with VIVA_ERR_INVALID_ARG when no clip was pushed in this paint callback */
+#define VIVA_OP_PAINT_UNCLIP 282u
+/* Paints one fixed-pitch line on a cell grid with per-run colors and styles, and an optional stable identity so a backend can keep its cached picture across frames.
+ * Ownership: the text span is copied and the runs array is read during the call; coordinates are element-local logical pixels
+ * Callback: only valid during a paint callback; declaration phase rejects it with WRONG_PHASE */
+#define VIVA_OP_PAINT_TEXT_RUNS 283u
+/* Measures one cell of the fixed-pitch font at the given size and face, writing its width and height in logical pixels.
+ * Ownership: args are borrowed for the call only; out is written by the host on success
+ * Callback: only valid during a paint callback; declaration phase rejects it with WRONG_PHASE */
+#define VIVA_OP_MONO_CELL_SIZE 284u
+/* Asks the page clock to paint the next frame after delay_ns nanoseconds during the current paint callback.
+ * Ownership: args are borrowed for the call only
+ * Callback: only valid during a paint callback; declaration phase rejects it with WRONG_PHASE */
+#define VIVA_OP_REQUEST_FRAME_IN 285u
+/* Writes the current page theme snapshot: the dark/light flag and every semantic color token resolved to RGBA8.
+ * Ownership: args are borrowed for the call only; out is written by the host on success
+ * Callback: only valid during a paint callback; declaration phase rejects it with WRONG_PHASE */
+#define VIVA_OP_THEME 286u
 
 /* The one host entry: every declaration goes through it.
    out is the operation's result, or NULL. */
@@ -1348,7 +1402,9 @@ typedef struct VivaDrawArgs {
 
 /* Information about the element being painted, passed to a VivaPaintCallback.
    Width, height and opacity are the element's local logical size and accumulated
-   opacity; state uses the VIVA_STATE_* bits.
+   opacity; state uses the VIVA_STATE_* bits; flags uses the VIVA_PAINT_FLAG_*
+   bits; now_ns is the page clock time in nanoseconds from the start of the
+   animation epoch (0 when the host has no clock).
  * Ownership: borrowed for the paint callback only; the host fills it before each call */
 struct VivaPaintInfo {
     uint32_t size; /* sizeof(VivaPaintInfo); host sets sizeof(VivaPaintInfo) */
@@ -1356,7 +1412,8 @@ struct VivaPaintInfo {
     float width; /* element local width; value; local logical width */
     float height; /* element local height; value; local logical height */
     float opacity; /* accumulated element opacity; value; between 0 and 1 */
-    uint32_t reserved; /* reserved; must be zero */
+    uint32_t flags; /* paint flags; value; VIVA_PAINT_FLAG_* bits */
+    int64_t now_ns; /* page clock time in nanoseconds, 0 without a clock; value; page clock time in nanoseconds */
 };
 
 /* Arguments of VIVA_OP_PAINT_RECT.
@@ -2164,6 +2221,118 @@ struct VivaScrollEvent {
     uint32_t reserved; /* reserved; must be zero */
 };
 
+/* Arguments of VIVA_OP_PAINT_CLIP and VIVA_OP_PAINT_UNCLIP. radius is used only when VIVA_CLIP_ROUNDED is set.
+ * Ownership: args are borrowed for the call only; coordinates are element-local logical pixels */
+typedef struct VivaPaintClipArgs {
+    uint32_t size; /* sizeof(VivaPaintClipArgs); caller sets sizeof(VivaPaintClipArgs) */
+    uint32_t flags; /* clip flags; value; VIVA_CLIP_ROUNDED or 0 */
+    float x; /* left edge in element-local coordinates; value; finite local coordinate */
+    float y; /* top edge in element-local coordinates; value; finite local coordinate */
+    float width; /* clip width; value; finite and non-negative */
+    float height; /* clip height; value; finite and non-negative */
+    float radius; /* corner radius when VIVA_CLIP_ROUNDED is set; value; finite and between 0 and 10000 */
+    uint32_t reserved; /* reserved; must be zero */
+} VivaPaintClipArgs;
+
+/* One run of a VIVA_OP_PAINT_TEXT_RUNS line: the bytes of the text that follow the previous run, drawn starting at cell column and spanning cells columns.
+ * Ownership: value; read during the VIVA_OP_PAINT_TEXT_RUNS call only */
+typedef struct VivaTextRun {
+    int32_t column; /* first cell column of the run; value; non-negative cell column */
+    int32_t bytes; /* bytes of the text the run covers; value; non-negative UTF-8 byte count */
+    int32_t cells; /* cells the run spans; value; non-negative cell count */
+    uint32_t flags; /* run style flags; value; VIVA_TEXT_RUN_* bits */
+    float weight; /* font weight (0 regular, 0.40 bold); value; finite and between 0 and 1 */
+    VivaColor color; /* run color; value; literal or semantic theme color */
+    uint32_t reserved; /* reserved; must be zero */
+} VivaTextRun;
+
+/* Arguments of VIVA_OP_PAINT_TEXT_RUNS. Runs must cover the text in order; identity_owner 0 means no identity.
+ * Ownership: the text span is copied and the runs array is read during the call; coordinates are element-local logical pixels */
+typedef struct VivaPaintTextRunsArgs {
+    uint32_t size; /* sizeof(VivaPaintTextRunsArgs); caller sets sizeof(VivaPaintTextRunsArgs) */
+    uint32_t flags; /* line style flags; value; VIVA_TEXT_* bits */
+    uint32_t mono_face; /* fixed-pitch face; value; VIVA_MONO_SYSTEM, VIVA_MONO_CLASSIC or a registered family */
+    uint32_t run_count; /* number of runs; value; at most 64 */
+    const VivaStr *text; /* borrowed UTF-8 span; borrowed for the call only; host copies the bytes */
+    const VivaTextRun *runs; /* borrowed run array; borrowed for the call only; may be NULL when run_count is 0 */
+    uint32_t identity_owner; /* stable owner of the line identity; value; 0 means no identity */
+    uint32_t reserved; /* reserved; must be zero */
+    uint64_t identity_item; /* stable item of the line identity; value; stable item of the line identity when identity_owner is nonzero */
+    float x; /* left edge in element-local coordinates; value; finite local coordinate */
+    float y; /* top edge in element-local coordinates; value; finite local coordinate */
+    float width; /* line box width (columns times cell_width); value; finite and non-negative */
+    float height; /* line box height; value; finite and non-negative */
+    float font_size; /* font size in logical pixels; value; finite and between 0 and 512 */
+    float weight; /* base font weight; value; finite and between 0 and 1 */
+    float cell_width; /* cell width in logical pixels; value; finite and non-negative; 0 measures one cell */
+    uint32_t reserved2; /* reserved; must be zero */
+    VivaColor color; /* default line color; value; literal or semantic theme color */
+} VivaPaintTextRunsArgs;
+
+/* Arguments of VIVA_OP_MONO_CELL_SIZE.
+ * Ownership: args are borrowed for the call only */
+typedef struct VivaMonoCellArgs {
+    uint32_t size; /* sizeof(VivaMonoCellArgs); caller sets sizeof(VivaMonoCellArgs) */
+    uint32_t mono_face; /* fixed-pitch face; value; VIVA_MONO_SYSTEM, VIVA_MONO_CLASSIC or a registered family */
+    float font_size; /* font size in logical pixels; value; finite and between 0 and 512 */
+    uint32_t reserved; /* reserved; must be zero */
+} VivaMonoCellArgs;
+
+/* Cell size written by VIVA_OP_MONO_CELL_SIZE in logical pixels.
+ * Ownership: value; written by the host on success */
+typedef struct VivaMonoCellSize {
+    uint32_t size; /* sizeof(VivaMonoCellSize); caller sets sizeof(VivaMonoCellSize) */
+    uint32_t reserved; /* reserved; must be zero */
+    float width; /* cell width; value; cell width in logical pixels */
+    float height; /* cell height; value; cell height in logical pixels */
+} VivaMonoCellSize;
+
+/* Arguments of VIVA_OP_REQUEST_FRAME_IN.
+ * Ownership: args are borrowed for the call only */
+typedef struct VivaRequestFrameArgs {
+    uint32_t size; /* sizeof(VivaRequestFrameArgs); caller sets sizeof(VivaRequestFrameArgs) */
+    uint32_t reserved; /* reserved; must be zero */
+    int64_t delay_ns; /* delay until the requested frame; value; non-negative nanoseconds from now */
+} VivaRequestFrameArgs;
+
+/* Arguments of VIVA_OP_THEME. The caller sets size and leaves reserved zero.
+ * Ownership: args are borrowed for the call only */
+typedef struct VivaThemeArgs {
+    uint32_t size; /* sizeof(VivaThemeArgs); caller sets sizeof(VivaThemeArgs) */
+    uint32_t reserved; /* reserved; must be zero */
+} VivaThemeArgs;
+
+/* Theme snapshot written by VIVA_OP_THEME: flags carries VIVA_THEME_DARK when the background is dark, and every field is the resolved RGBA8 value of the matching VIVA_COLOR_* token.
+ * Ownership: value; written by the host on success */
+typedef struct VivaThemeInfo {
+    uint32_t size; /* sizeof(VivaThemeInfo); caller sets sizeof(VivaThemeInfo) */
+    uint32_t flags; /* theme flags; value; VIVA_THEME_DARK or 0 */
+    VivaColor background; /* VIVA_COLOR_BACKGROUND; value; RGBA8 */
+    VivaColor foreground; /* VIVA_COLOR_FOREGROUND; value; RGBA8 */
+    VivaColor card; /* VIVA_COLOR_CARD; value; RGBA8 */
+    VivaColor card_foreground; /* VIVA_COLOR_CARD_FOREGROUND; value; RGBA8 */
+    VivaColor card_elevated; /* VIVA_COLOR_CARD_ELEVATED; value; RGBA8 */
+    VivaColor popover; /* VIVA_COLOR_POPOVER; value; RGBA8 */
+    VivaColor popover_foreground; /* VIVA_COLOR_POPOVER_FOREGROUND; value; RGBA8 */
+    VivaColor muted; /* VIVA_COLOR_MUTED; value; RGBA8 */
+    VivaColor muted_foreground; /* VIVA_COLOR_MUTED_FOREGROUND; value; RGBA8 */
+    VivaColor border; /* VIVA_COLOR_BORDER; value; RGBA8 */
+    VivaColor hover; /* VIVA_COLOR_HOVER; value; RGBA8 */
+    VivaColor input; /* VIVA_COLOR_INPUT; value; RGBA8 */
+    VivaColor primary; /* VIVA_COLOR_PRIMARY; value; RGBA8 */
+    VivaColor primary_foreground; /* VIVA_COLOR_PRIMARY_FOREGROUND; value; RGBA8 */
+    VivaColor secondary; /* VIVA_COLOR_SECONDARY; value; RGBA8 */
+    VivaColor secondary_foreground; /* VIVA_COLOR_SECONDARY_FOREGROUND; value; RGBA8 */
+    VivaColor accent; /* VIVA_COLOR_ACCENT; value; RGBA8 */
+    VivaColor accent_foreground; /* VIVA_COLOR_ACCENT_FOREGROUND; value; RGBA8 */
+    VivaColor ring; /* VIVA_COLOR_RING; value; RGBA8 */
+    VivaColor success; /* VIVA_COLOR_SUCCESS; value; RGBA8 */
+    VivaColor danger; /* VIVA_COLOR_DANGER; value; RGBA8 */
+    VivaColor danger_foreground; /* VIVA_COLOR_DANGER_FOREGROUND; value; RGBA8 */
+    VivaColor warning; /* VIVA_COLOR_WARNING; value; RGBA8 */
+    VivaColor info; /* VIVA_COLOR_INFO; value; RGBA8 */
+} VivaThemeInfo;
+
 /* The plugin's single entry point. */
 typedef VivaStatus (VIVA_CALL *VivaPluginOpen)(VivaCall call, uint64_t host_abi, uint64_t owner,
                                                uint64_t generation, const VivaPlugin **out_plugin,
@@ -2479,6 +2648,30 @@ static inline VivaStatus viva_paint_image(VivaCall call, VivaCtx ctx, const Viva
     return call(ctx, VIVA_OP_PAINT_IMAGE, image, NULL);
 }
 
+static inline VivaStatus viva_paint_clip(VivaCall call, VivaCtx ctx, const VivaPaintClipArgs *clip) {
+    return call(ctx, VIVA_OP_PAINT_CLIP, clip, NULL);
+}
+
+static inline VivaStatus viva_paint_unclip(VivaCall call, VivaCtx ctx, const VivaPaintClipArgs *clip) {
+    return call(ctx, VIVA_OP_PAINT_UNCLIP, clip, NULL);
+}
+
+static inline VivaStatus viva_paint_text_runs(VivaCall call, VivaCtx ctx, const VivaPaintTextRunsArgs *runs) {
+    return call(ctx, VIVA_OP_PAINT_TEXT_RUNS, runs, NULL);
+}
+
+static inline VivaStatus viva_mono_cell_size(VivaCall call, VivaCtx ctx, const VivaMonoCellArgs *args, VivaMonoCellSize *out) {
+    return call(ctx, VIVA_OP_MONO_CELL_SIZE, args, out);
+}
+
+static inline VivaStatus viva_request_frame_in(VivaCall call, VivaCtx ctx, const VivaRequestFrameArgs *args) {
+    return call(ctx, VIVA_OP_REQUEST_FRAME_IN, args, NULL);
+}
+
+static inline VivaStatus viva_theme(VivaCall call, VivaCtx ctx, const VivaThemeArgs *args, VivaThemeInfo *out) {
+    return call(ctx, VIVA_OP_THEME, args, out);
+}
+
 static inline VivaStatus viva_custom_layout(VivaCall call, VivaCtx ctx, const VivaCustomLayoutArgs *layout) {
     return call(ctx, VIVA_OP_CUSTOM_LAYOUT, layout, NULL);
 }
@@ -2702,13 +2895,14 @@ VIVA_STATIC_ASSERT(offsetof(VivaDrawArgs, on_paint) == 8, "VivaDrawArgs.on_paint
 VIVA_STATIC_ASSERT(offsetof(VivaDrawArgs, user) == 16, "VivaDrawArgs.user");
 VIVA_STATIC_ASSERT(offsetof(VivaDrawArgs, owner) == 24, "VivaDrawArgs.owner");
 VIVA_STATIC_ASSERT(offsetof(VivaDrawArgs, generation) == 32, "VivaDrawArgs.generation");
-VIVA_STATIC_ASSERT(sizeof(VivaPaintInfo) == 24, "VivaPaintInfo size");
+VIVA_STATIC_ASSERT(sizeof(VivaPaintInfo) == 32, "VivaPaintInfo size");
 VIVA_STATIC_ASSERT(offsetof(VivaPaintInfo, size) == 0, "VivaPaintInfo.size");
 VIVA_STATIC_ASSERT(offsetof(VivaPaintInfo, state) == 4, "VivaPaintInfo.state");
 VIVA_STATIC_ASSERT(offsetof(VivaPaintInfo, width) == 8, "VivaPaintInfo.width");
 VIVA_STATIC_ASSERT(offsetof(VivaPaintInfo, height) == 12, "VivaPaintInfo.height");
 VIVA_STATIC_ASSERT(offsetof(VivaPaintInfo, opacity) == 16, "VivaPaintInfo.opacity");
-VIVA_STATIC_ASSERT(offsetof(VivaPaintInfo, reserved) == 20, "VivaPaintInfo.reserved");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintInfo, flags) == 20, "VivaPaintInfo.flags");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintInfo, now_ns) == 24, "VivaPaintInfo.now_ns");
 VIVA_STATIC_ASSERT(sizeof(VivaPaintRectArgs) == 32, "VivaPaintRectArgs size");
 VIVA_STATIC_ASSERT(offsetof(VivaPaintRectArgs, size) == 0, "VivaPaintRectArgs.size");
 VIVA_STATIC_ASSERT(offsetof(VivaPaintRectArgs, reserved) == 4, "VivaPaintRectArgs.reserved");
@@ -3253,5 +3447,85 @@ VIVA_STATIC_ASSERT(offsetof(VivaScrollEvent, pages) == 32, "VivaScrollEvent.page
 VIVA_STATIC_ASSERT(offsetof(VivaScrollEvent, viewport_width) == 36, "VivaScrollEvent.viewport_width");
 VIVA_STATIC_ASSERT(offsetof(VivaScrollEvent, viewport_height) == 40, "VivaScrollEvent.viewport_height");
 VIVA_STATIC_ASSERT(offsetof(VivaScrollEvent, reserved) == 44, "VivaScrollEvent.reserved");
+VIVA_STATIC_ASSERT(sizeof(VivaPaintClipArgs) == 32, "VivaPaintClipArgs size");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintClipArgs, size) == 0, "VivaPaintClipArgs.size");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintClipArgs, flags) == 4, "VivaPaintClipArgs.flags");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintClipArgs, x) == 8, "VivaPaintClipArgs.x");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintClipArgs, y) == 12, "VivaPaintClipArgs.y");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintClipArgs, width) == 16, "VivaPaintClipArgs.width");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintClipArgs, height) == 20, "VivaPaintClipArgs.height");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintClipArgs, radius) == 24, "VivaPaintClipArgs.radius");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintClipArgs, reserved) == 28, "VivaPaintClipArgs.reserved");
+VIVA_STATIC_ASSERT(sizeof(VivaTextRun) == 32, "VivaTextRun size");
+VIVA_STATIC_ASSERT(offsetof(VivaTextRun, column) == 0, "VivaTextRun.column");
+VIVA_STATIC_ASSERT(offsetof(VivaTextRun, bytes) == 4, "VivaTextRun.bytes");
+VIVA_STATIC_ASSERT(offsetof(VivaTextRun, cells) == 8, "VivaTextRun.cells");
+VIVA_STATIC_ASSERT(offsetof(VivaTextRun, flags) == 12, "VivaTextRun.flags");
+VIVA_STATIC_ASSERT(offsetof(VivaTextRun, weight) == 16, "VivaTextRun.weight");
+VIVA_STATIC_ASSERT(offsetof(VivaTextRun, color) == 20, "VivaTextRun.color");
+VIVA_STATIC_ASSERT(offsetof(VivaTextRun, reserved) == 28, "VivaTextRun.reserved");
+VIVA_STATIC_ASSERT(sizeof(VivaPaintTextRunsArgs) == 88, "VivaPaintTextRunsArgs size");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, size) == 0, "VivaPaintTextRunsArgs.size");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, flags) == 4, "VivaPaintTextRunsArgs.flags");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, mono_face) == 8, "VivaPaintTextRunsArgs.mono_face");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, run_count) == 12, "VivaPaintTextRunsArgs.run_count");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, text) == 16, "VivaPaintTextRunsArgs.text");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, runs) == 24, "VivaPaintTextRunsArgs.runs");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, identity_owner) == 32, "VivaPaintTextRunsArgs.identity_owner");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, reserved) == 36, "VivaPaintTextRunsArgs.reserved");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, identity_item) == 40, "VivaPaintTextRunsArgs.identity_item");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, x) == 48, "VivaPaintTextRunsArgs.x");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, y) == 52, "VivaPaintTextRunsArgs.y");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, width) == 56, "VivaPaintTextRunsArgs.width");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, height) == 60, "VivaPaintTextRunsArgs.height");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, font_size) == 64, "VivaPaintTextRunsArgs.font_size");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, weight) == 68, "VivaPaintTextRunsArgs.weight");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, cell_width) == 72, "VivaPaintTextRunsArgs.cell_width");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, reserved2) == 76, "VivaPaintTextRunsArgs.reserved2");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintTextRunsArgs, color) == 80, "VivaPaintTextRunsArgs.color");
+VIVA_STATIC_ASSERT(sizeof(VivaMonoCellArgs) == 16, "VivaMonoCellArgs size");
+VIVA_STATIC_ASSERT(offsetof(VivaMonoCellArgs, size) == 0, "VivaMonoCellArgs.size");
+VIVA_STATIC_ASSERT(offsetof(VivaMonoCellArgs, mono_face) == 4, "VivaMonoCellArgs.mono_face");
+VIVA_STATIC_ASSERT(offsetof(VivaMonoCellArgs, font_size) == 8, "VivaMonoCellArgs.font_size");
+VIVA_STATIC_ASSERT(offsetof(VivaMonoCellArgs, reserved) == 12, "VivaMonoCellArgs.reserved");
+VIVA_STATIC_ASSERT(sizeof(VivaMonoCellSize) == 16, "VivaMonoCellSize size");
+VIVA_STATIC_ASSERT(offsetof(VivaMonoCellSize, size) == 0, "VivaMonoCellSize.size");
+VIVA_STATIC_ASSERT(offsetof(VivaMonoCellSize, reserved) == 4, "VivaMonoCellSize.reserved");
+VIVA_STATIC_ASSERT(offsetof(VivaMonoCellSize, width) == 8, "VivaMonoCellSize.width");
+VIVA_STATIC_ASSERT(offsetof(VivaMonoCellSize, height) == 12, "VivaMonoCellSize.height");
+VIVA_STATIC_ASSERT(sizeof(VivaRequestFrameArgs) == 16, "VivaRequestFrameArgs size");
+VIVA_STATIC_ASSERT(offsetof(VivaRequestFrameArgs, size) == 0, "VivaRequestFrameArgs.size");
+VIVA_STATIC_ASSERT(offsetof(VivaRequestFrameArgs, reserved) == 4, "VivaRequestFrameArgs.reserved");
+VIVA_STATIC_ASSERT(offsetof(VivaRequestFrameArgs, delay_ns) == 8, "VivaRequestFrameArgs.delay_ns");
+VIVA_STATIC_ASSERT(sizeof(VivaThemeArgs) == 8, "VivaThemeArgs size");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeArgs, size) == 0, "VivaThemeArgs.size");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeArgs, reserved) == 4, "VivaThemeArgs.reserved");
+VIVA_STATIC_ASSERT(sizeof(VivaThemeInfo) == 200, "VivaThemeInfo size");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, size) == 0, "VivaThemeInfo.size");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, flags) == 4, "VivaThemeInfo.flags");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, background) == 8, "VivaThemeInfo.background");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, foreground) == 16, "VivaThemeInfo.foreground");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, card) == 24, "VivaThemeInfo.card");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, card_foreground) == 32, "VivaThemeInfo.card_foreground");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, card_elevated) == 40, "VivaThemeInfo.card_elevated");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, popover) == 48, "VivaThemeInfo.popover");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, popover_foreground) == 56, "VivaThemeInfo.popover_foreground");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, muted) == 64, "VivaThemeInfo.muted");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, muted_foreground) == 72, "VivaThemeInfo.muted_foreground");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, border) == 80, "VivaThemeInfo.border");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, hover) == 88, "VivaThemeInfo.hover");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, input) == 96, "VivaThemeInfo.input");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, primary) == 104, "VivaThemeInfo.primary");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, primary_foreground) == 112, "VivaThemeInfo.primary_foreground");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, secondary) == 120, "VivaThemeInfo.secondary");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, secondary_foreground) == 128, "VivaThemeInfo.secondary_foreground");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, accent) == 136, "VivaThemeInfo.accent");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, accent_foreground) == 144, "VivaThemeInfo.accent_foreground");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, ring) == 152, "VivaThemeInfo.ring");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, success) == 160, "VivaThemeInfo.success");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, danger) == 168, "VivaThemeInfo.danger");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, danger_foreground) == 176, "VivaThemeInfo.danger_foreground");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, warning) == 184, "VivaThemeInfo.warning");
+VIVA_STATIC_ASSERT(offsetof(VivaThemeInfo, info) == 192, "VivaThemeInfo.info");
 
 #endif /* VIVA_H */
