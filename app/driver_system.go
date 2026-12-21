@@ -3,6 +3,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -196,6 +198,9 @@ func driverStartFileDrag(paths []string, allowed platform.DragEffect) (error, bo
 	if system == nil {
 		return nil, false
 	}
+	if err := system.driver.pressHandler(); err != nil {
+		return err, true
+	}
 	taken := platform.DragEffectOf(allowed, platform.DragEffect(platform.DropEffect(true, uint32(allowed))))
 	system.dragFiles, system.dragAllowed, system.dragTaken = append([]string(nil), paths...), allowed, taken
 	return nil, true
@@ -209,8 +214,36 @@ func driverStartFilePromiseDrag(files []FilePromise) (error, bool) {
 	if system == nil {
 		return nil, false
 	}
+	if err := system.driver.pressHandler(); err != nil {
+		return err, true
+	}
 	system.dragPromises = append([]FilePromise(nil), files...)
 	return nil, true
+}
+
+// errDragNotFromPress refuses a drag out of the window that no press is
+// starting. Every platform hands the drag the press being handled (macOS the
+// mouse-down or mouse-dragged event, Windows the button DoDragDrop watches, X11
+// the pointer grab), so a call from a paint, an effect or a timer has nothing to
+// take over; the driver refuses it as macOS does, so a test catches it.
+var errDragNotFromPress = errors.New("app: a drag out of the window starts in the handler of the press, or of a move with the button held, that drags (DragState.OnMove)")
+
+// pressHandler reports whether the application is handling the driver's press,
+// or a move while its button is held, as a drag out of the window requires.
+func (driver *Driver) pressHandler() error {
+	p := driver.painter
+	if p == nil || !p.handlingPointer {
+		return errDragNotFromPress
+	}
+	switch p.handlingKind {
+	case gfx.PointerDown:
+		return nil
+	case gfx.PointerMove:
+		if driver.buttonHeld {
+			return nil
+		}
+	}
+	return errDragNotFromPress
 }
 
 // DraggedPromises is the promises the application last asked to drag out of the

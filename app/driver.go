@@ -50,6 +50,10 @@ type Driver struct {
 	// OnWake, and whether application code ran.
 	wakeFn func() bool
 
+	// buttonHeld says a pointer button the driver pressed is still down: a move
+	// then drags, the only move a drag out of the window can start from.
+	buttonHeld bool
+
 	// origin is where Config.Origin put the content area; MoveWindow changes it
 	// as a window manager would.
 	origin            gfx.Point
@@ -370,6 +374,12 @@ func (driver *Driver) Resize(width, height int) error {
 func (driver *Driver) pointer(kind platform.PointerEventKind, x, y float32, button gfx.PointerButton, clicks int) error {
 	if err := driver.Pump(); err != nil {
 		return err
+	}
+	switch kind {
+	case platform.PointerDown:
+		driver.buttonHeld = true
+	case platform.PointerUp, platform.PointerCancel:
+		driver.buttonHeld = false
 	}
 	origin := driver.origin
 	_, err := driver.painter.pointerEvent(platform.PointerEvent{

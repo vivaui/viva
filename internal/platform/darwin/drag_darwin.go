@@ -91,7 +91,7 @@ func StartFilePromiseDrag(files []platform.FilePromise) error {
 func dragStartError(status int) error {
 	switch status {
 	case -1:
-		return fmt.Errorf("darwin: no window is handling the drag")
+		return fmt.Errorf("darwin: no press is being handled: start the drag from the handler of the press or the move that drags")
 	case -2:
 		return fmt.Errorf("darwin: the drag did not start from a mouse press")
 	case -3:
