@@ -1300,6 +1300,22 @@ func (p *Page) measureLists() {
 	p.listRows = p.listRows[:0]
 }
 
+// listForSelectAll returns the multi-select List whose row or area event targets.
+func (p *Page) listForSelectAll(event gfx.KeyEvent) *ListState {
+	for _, list := range p.listStates {
+		in := &list.list
+		if list.Selection == nil || in.f == nil || in.f.Surface == nil {
+			continue
+		}
+		_, onRow := event.Target.In(in.rows)
+		onArea := !event.Target.IsZero() && in.area >= 0 && int(in.area) < len(in.f.Nodes) && event.Target == in.f.Nodes[in.area].ID
+		if onRow || onArea {
+			return list
+		}
+	}
+	return nil
+}
+
 // listType moves to the row whose name begins with the letters typed, from the row
 // the keys are on, choosing it; and chooses every row on Primary+A in a list that
 // chooses several.
@@ -1311,18 +1327,24 @@ func (p *Page) ListType(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	if text == "" {
 		return gfx.EventResult{}, false
 	}
+	if isSelectAll(event) {
+		if list := p.listForSelectAll(event); list != nil {
+			list.selectAll(p.epoch + 1)
+			return gfx.EventResult{Handled: true, Repaint: true}, true
+		}
+	}
 	for _, s := range p.listStates {
-		if _, inside := event.Target.In(s.list.rows); !inside || s.list.f == nil || s.list.f.Surface == nil {
+		in := &s.list
+		if in.f == nil || in.f.Surface == nil {
 			continue
 		}
-		epoch := p.epoch + 1
-		if s.Selection != nil && isSelectAll(event) {
-			s.selectAll(epoch)
-			return gfx.EventResult{Handled: true, Repaint: true}, true
+		if _, onRow := event.Target.In(in.rows); !onRow {
+			continue
 		}
 		if s.Label == nil || s.NoTypeahead || event.Modifiers&^gfx.ModifierShift != 0 {
 			return gfx.EventResult{}, false
 		}
+		epoch := p.epoch + 1
 		rows := MenuTypeaheadRows{
 			N: s.list.n, ID: func(i int) gfx.ID { return s.list.rows.At(s.key(i)) }, Label: s.Label,
 		}
