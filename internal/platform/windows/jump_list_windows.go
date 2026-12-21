@@ -70,11 +70,16 @@ func createJumpTasks(executable string, tasks []platform.JumpListTask) (uintptr,
 	return collection, nil
 }
 
-func addJumpTask(collection uintptr, executable string, task platform.JumpListTask) error {
+func createShellLink() (uintptr, error) {
 	var link uintptr
 	status, _, _ := createCOM.Call(uintptr(unsafe.Pointer(&jumpShellLinkClass)), 0, classInProcess,
 		uintptr(unsafe.Pointer(&jumpShellLinkIID)), uintptr(unsafe.Pointer(&link)))
-	if err := hresult(status); err != nil {
+	return link, hresult(status)
+}
+
+func addJumpTask(collection uintptr, executable string, task platform.JumpListTask) error {
+	link, err := createShellLink()
+	if err != nil {
 		return fmt.Errorf("windows: create Jump List task: %w", err)
 	}
 	defer release(&link)

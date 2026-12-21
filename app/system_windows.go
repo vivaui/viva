@@ -7,6 +7,10 @@ import (
 	windowsplatform "github.com/vivaui/viva/internal/platform/windows"
 )
 
+func nativeLocalFolderShortcut(path string) (string, bool) {
+	return windowsplatform.LocalFolderShortcut(path)
+}
+
 func nativeClipboardText() (string, error) { return windowsplatform.ClipboardText() }
 
 func nativeHasClipboardImage() bool { return windowsplatform.HasClipboardImage() }
