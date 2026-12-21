@@ -74,6 +74,9 @@ type Field struct {
 	// from MaxLength changes the one without losing the other.
 	accept   func(rune) bool
 	maxRunes int
+	// selectAllOnFocus is what ui.SelectAllOnFocus declared, set again by every
+	// declaration: a field declared without it keeps the ordinary caret.
+	selectAllOnFocus bool
 	// count is the "n/max" words ShowCount shows, made when the numbers change.
 	count struct {
 		runes, max int
@@ -424,9 +427,10 @@ func (field *Field) Snapshot(f *Frame, ID gfx.ID, Label, placeholder string) Inp
 		// platform's editor is only where input arrives. A platform that lays text out
 		// with its own metrics can put the line a fraction of a pixel away from the
 		// canvas line, which moves the value when the field gains the keyboard.
-		HideEditorText: true,
-		Blink:          &field.blink,
-		Scroll:         &field.scroll,
+		HideEditorText:   true,
+		SelectAllOnFocus: field.selectAllOnFocus,
+		Blink:            &field.blink,
+		Scroll:           &field.scroll,
 	}
 	// Where the caret, the selection and the composition are: what a field that paints them
 	// itself needs, and what the platform's own presentation of them does without.

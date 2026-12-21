@@ -128,6 +128,11 @@ type TextInputContext struct {
 	// NavigationKeys reports a field that asked for Up, Down, PageUp and
 	// PageDown to be delivered to the application as raw gfx.KeyEvents.
 	NavigationKeys bool
+	// SelectAllOnFocus reports a field whose whole value the keyboard enters
+	// selected (see ui.SelectAllOnFocus): the runtime has already selected it
+	// when the provider is asked for the field, and the press that entered it
+	// kept that selection.
+	SelectAllOnFocus bool
 	// Terminal reports a RoleTerminal hit. The native editor then is a
 	// preedit surface in the fixed-pitch font: it draws only the text being
 	// composed, with no caret or selection, and Bounds should be the cursor

@@ -80,7 +80,15 @@ type painter struct {
 	placeAnchor    int
 	placeUnit      int
 	placeUnitRange text.Range
-	nativeText     platform.TextInput
+	// placeAll is the press that entered a field asking for SelectAllOnFocus
+	// (HitOptions.SelectAllOnFocus) and has not dragged since: its release keeps
+	// the whole value selected instead of placing the press's caret.
+	placeAll bool
+	// enteredText is the text field the keyboard last entered, so a paint after a
+	// Tab or an initial focus selects the whole value of one that asked for it
+	// once (see enterTextFocus).
+	enteredText gfx.ID
+	nativeText  platform.TextInput
 	// keys follows the keys of a terminal that asked for releases (see
 	// TextInput.KeyReleases).
 	keys        interaction.Keys
@@ -490,7 +498,7 @@ func (painter *painter) pointerStep(event platform.PointerEvent) (result gfx.Eve
 	focusChanged = painter.applyEventResult(result)
 	if result.Handled {
 		// A handler owns this selection; the default drag must not resume.
-		painter.placing = false
+		painter.placing, painter.placeAll = false, false
 	} else if painter.placeCaret(event, event.Kind == platform.PointerDown && painter.focus.Focused() != focusedBefore) {
 		result.Repaint = true
 	}
@@ -540,7 +548,7 @@ func (painter *painter) placeCaret(event platform.PointerEvent, focusing bool) b
 	touch := event.Device == gfx.PointerTouch
 	switch event.Kind {
 	case platform.PointerDown:
-		painter.placing = false
+		painter.placing, painter.placeAll = false, false
 		if painter.focus.Focused().IsZero() || painter.pointer.Hovered() != painter.focus.Focused() {
 			return false
 		}
@@ -555,16 +563,30 @@ func (painter *painter) placeCaret(event platform.PointerEvent, focusing bool) b
 		if !painter.placing {
 			return false
 		}
+		// A drag of the press that selected the whole value is the user's own:
+		// from here it extends from the press instead of keeping the selection.
+		painter.placeAll = false
 	case platform.PointerUp:
-		placing := painter.placing
-		painter.placing = false
+		placing, all := painter.placing, painter.placeAll
+		painter.placing, painter.placeAll = false, false
 		if !placing {
+			return false
+		}
+		if all {
+			// The press entered the field and did not drag: the whole value it
+			// selected stays selected.
 			return false
 		}
 	default:
 		return false
 	}
 	context, placement, _ := painter.focusedTextField()
+	if event.Kind == platform.PointerDown && focusing {
+		// The press put the keyboard in this field, and it decides the selection
+		// that entry makes: enterTextFocus must not replace a Shift-click or a
+		// multi-click the press itself took.
+		painter.enteredText = context.ID
+	}
 	ownLine := placement == nil && event.Kind == platform.PointerDown && focusing && !context.Terminal && !context.TypeAhead
 	held := event.Kind != platform.PointerDown && painter.placing // a drag of a press this method took
 	pointerPlacement := placement != nil || context.HideNativeOverlays && !context.Terminal && !context.TypeAhead
@@ -599,6 +621,15 @@ func (painter *painter) placeCaret(event platform.PointerEvent, focusing bool) b
 			}
 			painter.placing, painter.placeAnchor = true, anchor
 			selection.Selection = TextRange{Start: anchor, End: index}
+			return applySelection(input, selection)
+		}
+		if focusing && context.SelectAllOnFocus && event.ClickCount <= 1 && event.Modifiers == 0 {
+			// The press entered a field that selects its whole value: select it, and
+			// hold the press so its release keeps the selection. A drag from here
+			// clears placeAll and is the user's selection; the caret press that
+			// follows in a field already entered takes the branch below.
+			painter.placing, painter.placeAnchor, painter.placeAll = true, index, true
+			selection.Selection = TextRange{Start: 0, End: utf8.RuneCountInString(value)}
 			return applySelection(input, selection)
 		}
 		painter.placing, painter.placeAnchor = true, index
@@ -1379,6 +1410,7 @@ func (painter *painter) paintCanvas() {
 	if painter.paint == nil {
 		return
 	}
+	painter.enterTextFocus()
 	painter.canvas.Reset()
 	if painter.scale > 0 {
 		painter.canvas.SetPixelScale(painter.scale)
@@ -1659,12 +1691,38 @@ func (painter *painter) focusedTextField() (TextInputContext, gfx.TextPlacement,
 	context := TextInputContext{
 		ID: hit.ID, Bounds: hit.Bounds, Layer: hit.Layer, Terminal: hit.Role == gfx.RoleTerminal, TypeAhead: hit.TypeAhead && hit.Role != gfx.RoleTerminal,
 		Multiline: hit.Multiline, ReadOnly: hit.ReadOnly, Secure: hit.Secure,
-		NavigationKeys: hit.NavigationKeys,
-		TextBounds:     text.Bounds, FontSize: text.Size, FontWeight: text.Weight, Face: text.Face, TextColor: text.Color, Alignment: text.Alignment,
+		NavigationKeys: hit.NavigationKeys, SelectAllOnFocus: hit.SelectAllOnFocus,
+		TextBounds: text.Bounds, FontSize: text.Size, FontWeight: text.Weight, Face: text.Face, TextColor: text.Color, Alignment: text.Alignment,
 		TextScroll:         text.Scroll,
 		HideNativeOverlays: hit.HideNativeOverlays,
 	}
 	return context, text.Placement, index
+}
+
+// enterTextFocus selects the whole value of a text field that asked for it
+// (HitOptions.SelectAllOnFocus) when the keyboard has just entered it, before
+// the paint that shows the field: a Tab, an initial focus, or a focus the
+// application moved. It reads the field from the hits of the last paint, which
+// declared it with its option; the press that enters a field is placed by
+// placeCaret, which selects there itself so that a drag or a Shift-click it
+// starts keeps the selection the user made.
+func (painter *painter) enterTextFocus() {
+	context, _, _ := painter.focusedTextField()
+	if context.ID == painter.enteredText {
+		return
+	}
+	painter.enteredText = context.ID
+	if context.ID.IsZero() || !context.SelectAllOnFocus || context.ReadOnly || painter.textInput == nil {
+		return
+	}
+	input := painter.textInput(context)
+	if input == nil {
+		return
+	}
+	if input.Editor != nil {
+		input.State = TextStateOf(input.Editor)
+	}
+	applySelection(input, TextEvent{Kind: TextSetSelection, Selection: TextRange{Start: 0, End: utf8.RuneCountInString(input.State.Value)}})
 }
 
 func (painter *painter) menuCapturesKeys() bool {
