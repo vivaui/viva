@@ -45,6 +45,9 @@ func tileRanges(deviceWidth, maxTex int) [][2]int {
 			break
 		}
 		ranges = append(ranges, [2]int{left, right})
+		if right == deviceWidth {
+			break
+		}
 	}
 	return ranges
 }
