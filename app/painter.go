@@ -86,9 +86,12 @@ type painter struct {
 	placeAll bool
 	// enteredText is the text field the keyboard last entered, so a paint after a
 	// Tab or an initial focus selects the whole value of one that asked for it
-	// once (see enterTextFocus).
-	enteredText gfx.ID
-	nativeText  platform.TextInput
+	// once (see enterTextFocus). enteredSelectAll is whether that field's hit
+	// asked for it then: a hit that starts as another region with the same
+	// identity and becomes the field is an entry too.
+	enteredText      gfx.ID
+	enteredSelectAll bool
+	nativeText       platform.TextInput
 	// keys follows the keys of a terminal that asked for releases (see
 	// TextInput.KeyReleases).
 	keys        interaction.Keys
@@ -585,7 +588,7 @@ func (painter *painter) placeCaret(event platform.PointerEvent, focusing bool) b
 		// The press put the keyboard in this field, and it decides the selection
 		// that entry makes: enterTextFocus must not replace a Shift-click or a
 		// multi-click the press itself took.
-		painter.enteredText = context.ID
+		painter.enteredText, painter.enteredSelectAll = context.ID, context.SelectAllOnFocus
 	}
 	ownLine := placement == nil && event.Kind == platform.PointerDown && focusing && !context.Terminal && !context.TypeAhead
 	held := event.Kind != platform.PointerDown && painter.placing // a drag of a press this method took
@@ -1708,10 +1711,10 @@ func (painter *painter) focusedTextField() (TextInputContext, gfx.TextPlacement,
 // starts keeps the selection the user made.
 func (painter *painter) enterTextFocus() {
 	context, _, _ := painter.focusedTextField()
-	if context.ID == painter.enteredText {
+	if context.ID == painter.enteredText && context.SelectAllOnFocus == painter.enteredSelectAll {
 		return
 	}
-	painter.enteredText = context.ID
+	painter.enteredText, painter.enteredSelectAll = context.ID, context.SelectAllOnFocus
 	if context.ID.IsZero() || !context.SelectAllOnFocus || context.ReadOnly || painter.textInput == nil {
 		return
 	}

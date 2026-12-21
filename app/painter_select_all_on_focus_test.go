@@ -275,3 +275,84 @@ func TestSelectAllOnFocusTabbedIntoUnderThePointerKeepsTheNextPressCaret(t *test
 		t.Fatalf("the press under the pointer selected %+v, want the caret %d", got, index)
 	}
 }
+
+// A field that appears already holding the keyboard — the focus was moved to it
+// before it was painted, as when a box turns into the path field — selects its
+// whole value in the frame that paints it, with no press and no earlier hit.
+func TestSelectAllOnFocusSelectsAFieldThatAppearsAlreadyEntered(t *testing.T) {
+	var canvas gfx.Canvas
+	editor := text.NewEditor("/srv/app")
+	whole := text.Range{Start: 0, End: editor.RuneCount()}
+	shown := false
+	config := Config{Title: "appearing field", Width: 300, Height: 60}
+	config.Paint = func(c *gfx.Canvas, size gfx.Size) {
+		if !shown {
+			return
+		}
+		value := editor.String()
+		components.PaintInput(c, gfx.LightTheme(), gfx.Rect{X: 10, Y: 8, Width: 260, Height: 36}, components.InputSnapshot{
+			ID: gfx.Item(2), Label: "Path", Value: value, HideEditorText: true, ShowCaret: true, SelectAllOnFocus: true,
+			Caret: byteOffset(value, editor.Caret()),
+		})
+	}
+	config.TextInput = func(context TextInputContext) *TextInput {
+		if context.ID == gfx.Item(2) {
+			return &TextInput{Editor: editor}
+		}
+		return nil
+	}
+	painter := newTestPainter(t, &canvas, config)
+	painter.focus.Apply(gfx.EventResult{Focus: gfx.Item(2)})
+	shown = true
+	if _, err := painter.resize(size(301, 60)); err != nil {
+		t.Fatal(err)
+	}
+	if got := editor.Selection(); got != whole {
+		t.Fatalf("the field that appeared entered selected %+v, want the whole value %+v", got, whole)
+	}
+}
+
+// A control's identity can be painted as another region first and as the path
+// field after the press that turned it into one, as a breadcrumb box that opens
+// its path field does. The field's option arriving under the keyboard that is
+// already on that identity selects the whole value, once.
+func TestSelectAllOnFocusSelectsAFieldWhoseHitBecameTheField(t *testing.T) {
+	var canvas gfx.Canvas
+	editor := text.NewEditor("/home/test")
+	whole := text.Range{Start: 0, End: editor.RuneCount()}
+	bounds := gfx.Rect{X: 10, Y: 8, Width: 260, Height: 36}
+	editing := false
+	config := Config{Title: "becoming field", Width: 300, Height: 60}
+	config.Paint = func(c *gfx.Canvas, size gfx.Size) {
+		if !editing {
+			c.HitWithOptions(gfx.Item(2), bounds, "Path", gfx.HitOptions{Role: gfx.RoleTextField})
+			return
+		}
+		value := editor.String()
+		components.PaintInput(c, gfx.LightTheme(), bounds, components.InputSnapshot{
+			ID: gfx.Item(2), Label: "Path", Value: value, HideEditorText: true, ShowCaret: true, SelectAllOnFocus: true,
+			Caret: byteOffset(value, editor.Caret()),
+		})
+	}
+	config.TextInput = func(context TextInputContext) *TextInput {
+		if context.ID == gfx.Item(2) {
+			return &TextInput{Editor: editor}
+		}
+		return nil
+	}
+	painter := newTestPainter(t, &canvas, config)
+	// The press on the box moved the keyboard to the identity it opens.
+	painter.focus.Apply(gfx.EventResult{Focus: gfx.Item(2)})
+	editing = true
+	painter.paintCanvas()
+	painter.paintCanvas()
+	if got := editor.Selection(); got != whole {
+		t.Fatalf("the field that became the hit selected %+v, want the whole value %+v", got, whole)
+	}
+	// The selection is made once: a caret placed in it stays.
+	editor.SetSelection(text.Range{Start: 4, End: 4})
+	painter.paintCanvas()
+	if got := editor.Selection(); got != (text.Range{Start: 4, End: 4}) {
+		t.Fatalf("a later paint selected %+v, want the caret 4", got)
+	}
+}
