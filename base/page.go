@@ -300,6 +300,7 @@ const (
 	pkAlertDialog
 	pkTextSelection
 	pkEach
+	pkLinks
 	pkKinds
 )
 

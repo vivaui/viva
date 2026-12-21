@@ -485,6 +485,11 @@ func (m *model) page() {
   italic face stays upright. `Strike()` draws a one-pixel line in the text's color through the middle of every line
   it breaks into, from its first glyph to its last, as Markdown does for ~~struck~~ text: it changes no width, so a
   struck Text keeps the layout it had upright.
+- Links inside prose (an address in a mail, a mention in a chat): keep the byte ranges as `[]ui.TextLink` (`ui.TextLink{From: a, To: b, Label: url}`) in
+  the model and declare `t := ui.Wrap(body).Links(m.links)` (also on `Text` and `Paragraph`); then `if i, ok := t.LinkClicked(); ok {
+  app.OpenURL(m.links[i].Label) }`. Each run is drawn in the primary color, underlined, takes the hand cursor, is a Tab stop
+  that Enter or Space follows and a link to assistive technology (Label is its description); a run that wraps is one link, and
+  the words stay selectable in a `TextSelectionArea`. Do not split a paragraph into `Text`s and buttons to make links.
 - A clipped row label can reveal in place on hover, without a popup or a new hit: keep an `overflowtext.Reveal` per label in the model and call
   `m.reveals[i].Label(name, overflowtext.Spec{Owner: tree.RowID(i), Background: rowColor, Height: tree.HeightOf(tree.Node(i), ui.PageTheme()), Fade: 12, Limit: 40})`
   inside a clipped pane. The row keeps its layout, hits and focus; `.Ellipsis().EllipsisTooltip(true)` stays for text that ellipsizes in its own box.
