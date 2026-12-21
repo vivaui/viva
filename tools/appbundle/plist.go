@@ -92,6 +92,11 @@ type Info struct {
 	IconFile string
 	// URLSchemes are the link schemes the application opens (CFBundleURLTypes).
 	URLSchemes []string
+	// Localizations are the languages the interface is written in, the first
+	// being the development region. Declaring them (CFBundleLocalizations) is
+	// what makes AppKit speak the user's language in its own text. Empty is
+	// English only.
+	Localizations []string
 	// FileTypes are the document types the application opens
 	// (CFBundleDocumentTypes).
 	FileTypes []FileType
@@ -110,7 +115,7 @@ type FileType struct {
 // managedKeys are the keys Plist writes itself; Extra may not set them, so a
 // project file cannot quietly contradict its own [app] and [mac] tables.
 var managedKeys = map[string]bool{
-	"CFBundleDevelopmentRegion": true, "CFBundleDocumentTypes": true, "CFBundleDisplayName": true, "CFBundleExecutable": true,
+	"CFBundleDevelopmentRegion": true, "CFBundleLocalizations": true, "CFBundleDocumentTypes": true, "CFBundleDisplayName": true, "CFBundleExecutable": true,
 	"CFBundleIconFile": true, "CFBundleIdentifier": true, "CFBundleInfoDictionaryVersion": true,
 	"CFBundleName": true, "CFBundlePackageType": true, "CFBundleURLTypes": true, "CFBundleShortVersionString": true,
 	"VivaUpdateVersion": true, "CFBundleVersion": true, "LSApplicationCategoryType": true, "LSMinimumSystemVersion": true,
@@ -156,7 +161,11 @@ func (info Info) Plist() ([]byte, error) {
 			buffer.WriteString("\t<false/>\n")
 		}
 	}
-	text("CFBundleDevelopmentRegion", "en")
+	region := "en"
+	if len(info.Localizations) > 0 {
+		region = info.Localizations[0]
+	}
+	text("CFBundleDevelopmentRegion", region)
 	text("CFBundleDisplayName", info.Name)
 	text("CFBundleExecutable", info.Executable)
 	text("CFBundleIconFile", info.IconFile)
@@ -175,6 +184,15 @@ func (info Info) Plist() ([]byte, error) {
 	flag("NSHighResolutionCapable", true)
 	text("NSHumanReadableCopyright", info.Copyright)
 	text("NSPrincipalClass", "NSApplication")
+	if len(info.Localizations) > 0 {
+		buffer.WriteString("\t<key>CFBundleLocalizations</key>\n\t<array>\n")
+		for _, language := range info.Localizations {
+			buffer.WriteString("\t\t<string>")
+			xml.EscapeText(&buffer, []byte(language))
+			buffer.WriteString("</string>\n")
+		}
+		buffer.WriteString("\t</array>\n")
+	}
 	if len(info.URLSchemes) > 0 {
 		buffer.WriteString("\t<key>CFBundleURLTypes</key>\n\t<array>\n\t\t<dict>\n")
 		buffer.WriteString("\t\t\t<key>CFBundleURLName</key>\n\t\t\t<string>")
