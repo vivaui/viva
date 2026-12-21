@@ -183,3 +183,11 @@ func nativeWatchAppearance() { darwinplatform.WatchAppearance() }
 func nativeSetAppearance(appearance Appearance) {
 	darwinplatform.SetAppearance(appearance == AppearanceLight, appearance == AppearanceDark)
 }
+
+func nativeMoveToTrash(path string) (string, error) {
+	trashed, err := darwinplatform.MoveToTrash(path)
+	if errors.Is(err, darwinplatform.ErrNoTrash) {
+		return "", fmt.Errorf("%w: %v", ErrUnsupported, err)
+	}
+	return trashed, err
+}

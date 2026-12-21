@@ -83,6 +83,14 @@ var revealedPaths struct {
 	path string
 	ok   bool
 }
+
+// trashedPaths records MoveToTrash requests of a driver-backed run, which
+// never move a file: like the file manager, the trash is process-wide.
+var trashedPaths struct {
+	sync.Mutex
+	path string
+	ok   bool
+}
 var driverSystems struct {
 	sync.Mutex
 	values []*driverSystem
@@ -532,6 +540,28 @@ func driverRevealPath(path string) (error, bool) {
 	return nil, true
 }
 
+func driverMoveToTrash(path string) (bool, error) {
+	if activeDriverSystem.Load() == nil {
+		if nonNativeSystemUsed.Load() {
+			return true, fmt.Errorf("app: trash needs an active headless driver: %w", ErrUnsupported)
+		}
+		return false, nil
+	}
+	trashedPaths.Lock()
+	trashedPaths.path, trashedPaths.ok = path, true
+	trashedPaths.Unlock()
+	return true, nil
+}
+
+// LastTrashedPath returns the most recent MoveToTrash request in this
+// driver-backed run, which recorded it and moved nothing. Like the trash itself
+// it is process-wide, so every window of the run observes the same request.
+func (driver *Driver) LastTrashedPath() (string, bool) {
+	trashedPaths.Lock()
+	defer trashedPaths.Unlock()
+	return trashedPaths.path, trashedPaths.ok
+}
+
 // LastRevealedPath returns the most recent system-wide RevealPath request in
 // this driver-backed run. The native file manager is a process-wide action, so
 // all windows of the run observe the same request. Background calls are safe.
@@ -605,6 +635,9 @@ func (driver *Driver) registerSystem() error {
 		revealedPaths.Lock()
 		revealedPaths.path, revealedPaths.ok = "", false
 		revealedPaths.Unlock()
+		trashedPaths.Lock()
+		trashedPaths.path, trashedPaths.ok = "", false
+		trashedPaths.Unlock()
 	}
 	driverSystems.values = append(driverSystems.values, &driver.system)
 	driverSystems.Unlock()

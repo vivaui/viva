@@ -161,3 +161,5 @@ func nativeSetAppearance(appearance Appearance) {
 func nativeSetCursorImage(image *gfx.CursorImage) error {
 	return windowsplatform.SetCursorImage(image)
 }
+
+func nativeMoveToTrash(path string) (string, error) { return "", windowsplatform.MoveToTrash(path) }
