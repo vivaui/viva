@@ -105,3 +105,39 @@ func splitAccessUnits(data []byte) [][]byte {
 	}
 	return units
 }
+
+func TestH264MaskedFramePreservesGap(t *testing.T) {
+	dec, err := NewH264Decoder(64, 64)
+	if errors.Is(err, ErrUnsupported) {
+		t.Skipf("no GPU H.264 decoder: %v", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dec.Close()
+	data, err := os.ReadFile("../internal/media/testdata/stream.h264")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := Rect{Width: 64, Height: 64}
+	mask := []Rect{{Width: 13, Height: 64}, {X: 51, Width: 13, Height: 64}}
+	for i, unit := range splitAccessUnits(data)[:8] {
+		var clips []Rect
+		if i >= 4 {
+			clips = mask
+		}
+		if _, _, err := dec.Decode(unit, dest, clips...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	row := make([]byte, 64*4)
+	if err := dec.ReadPixels(row, Rect{Y: 32, Width: 64, Height: 1}); err != nil {
+		t.Fatal(err)
+	}
+	for x := 0; x < 64; x++ {
+		green, red := row[x*4+1], row[x*4+2]
+		if (x < 13 || x >= 51) && green <= red || x >= 13 && x < 51 && red <= green {
+			t.Fatalf("masked green over red at x=%d: BGRA %v", x, row[x*4:x*4+4])
+		}
+	}
+}
