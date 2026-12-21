@@ -46,7 +46,8 @@ type Picture struct {
 // streaming decoder, with the part of the surface the picture updated.
 type StreamPicture struct {
 	Picture
-	Updated Rect
+	Updated Rect   // bounds of Regions
+	Regions []Rect // valid until the next Decode or Close
 }
 
 // State is where an engine is in loading and playing its video.
