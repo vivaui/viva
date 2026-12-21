@@ -31,8 +31,11 @@ const hoverOnlyReasons = frametrace.Pointer | frametrace.Animation | frametrace.
 // native label list, so an unchanged repaint performs no renderer work.
 type painter struct {
 	fullscreen bool
+	painting   bool
 	// reasons are the causes of the repaint being painted, or zero outside one.
 	reasons frametrace.Reason
+	// deferredReasons collects repaints requested inside the paint callback.
+	deferredReasons frametrace.Reason
 	// touch reads a finger's presses, pans and flings (touch.go).
 	touch touchState
 	// customTitlebar says the page draws the window's titlebar strip itself
@@ -1199,6 +1202,16 @@ func (painter *painter) deliverPointer(event gfx.PointerEvent) bool {
 // synchronizes the result with the retained renderer. The reason is what the
 // frame is painted for, as the frame trace reports it.
 func (painter *painter) repaint(reason frametrace.Reason) (platform.Frame, error) {
+	// A native dialog can pump focus and redraw messages while a click is
+	// still declaring the page. Resetting the canvas here would end that pass.
+	// Even posting a wake now could feed it straight back to the modal loop.
+	if painter.painting {
+		if reason == 0 {
+			reason = frametrace.System
+		}
+		painter.deferredReasons |= reason
+		return platform.Frame{}, nil
+	}
 	if painter.trace != nil {
 		// A touch step below may paint the frame itself, through a repaint of
 		// its own: the reason goes with whichever paints it.
@@ -1391,11 +1404,19 @@ func (painter *painter) paintCanvas() {
 		started = time.Now()
 	}
 	painter.canvas.BeginFrame()
+	painter.painting = true
 	painter.paint(painter.canvas, painter.size)
 	if painter.controls != nil && !painter.fullscreen {
 		painter.controls.paint(painter.canvas, painter.size)
 	}
 	painter.canvas.EndFrame()
+	painter.painting = false
+	if reasons := painter.deferredReasons; reasons != 0 {
+		painter.deferredReasons = 0
+		if painter.scheduleFrame != nil {
+			painter.scheduleFrame(0, reasons)
+		}
+	}
 	for range painter.canvas.Retries() {
 		frametrace.Retry()
 	}
