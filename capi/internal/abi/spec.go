@@ -115,6 +115,8 @@ var Whitelist = assemble(
 	pointer,
 	paintExt,
 	textInput,
+	textMeasure,
+	keymap,
 )
 
 func assemble(modules ...Spec) Spec {

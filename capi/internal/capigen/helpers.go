@@ -13,7 +13,8 @@ const declarationHelpers = elementsHelpers +
 	eventsHelpers +
 	paintHelpers +
 	layoutHelpers +
-	tableHelpers
+	tableHelpers +
+	measureHelpers
 
 // renderDeclarationHelpers expands every {{init StructName field=expr, ...}}
 // directive against the whitelist struct field order and rejects any raw C

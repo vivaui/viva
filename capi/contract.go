@@ -219,6 +219,18 @@ type Counters struct {
 	MonoCell             int64
 	RequestFrame         int64
 	ThemeQuery           int64
+	TextWidth            int64
+	TextCaret            int64
+	TextHit              int64
+	TextSelection        int64
+	TextWrap             int64
+	KeymapFromKey        int64
+	KeymapFromPointer    int64
+	KeymapParse          int64
+	KeymapValid          int64
+	KeymapLabel          int64
+	KeymapName           int64
+	KeymapKeycaps        int64
 	PaintPath            int64
 	PaintText            int64
 	PaintImage           int64
@@ -324,6 +336,18 @@ type counters struct {
 	monoCell             atomic.Int64
 	requestFrame         atomic.Int64
 	themeQuery           atomic.Int64
+	textWidth            atomic.Int64
+	textCaret            atomic.Int64
+	textHit              atomic.Int64
+	textSelection        atomic.Int64
+	textWrap             atomic.Int64
+	keymapFromKey        atomic.Int64
+	keymapFromPointer    atomic.Int64
+	keymapParse          atomic.Int64
+	keymapValid          atomic.Int64
+	keymapLabel          atomic.Int64
+	keymapName           atomic.Int64
+	keymapKeycaps        atomic.Int64
 	paintPath            atomic.Int64
 	paintText            atomic.Int64
 	paintImage           atomic.Int64
@@ -450,6 +474,18 @@ func Stats() Counters {
 		MonoCell:             stats.monoCell.Load(),
 		RequestFrame:         stats.requestFrame.Load(),
 		ThemeQuery:           stats.themeQuery.Load(),
+		TextWidth:            stats.textWidth.Load(),
+		TextCaret:            stats.textCaret.Load(),
+		TextHit:              stats.textHit.Load(),
+		TextSelection:        stats.textSelection.Load(),
+		TextWrap:             stats.textWrap.Load(),
+		KeymapFromKey:        stats.keymapFromKey.Load(),
+		KeymapFromPointer:    stats.keymapFromPointer.Load(),
+		KeymapParse:          stats.keymapParse.Load(),
+		KeymapValid:          stats.keymapValid.Load(),
+		KeymapLabel:          stats.keymapLabel.Load(),
+		KeymapName:           stats.keymapName.Load(),
+		KeymapKeycaps:        stats.keymapKeycaps.Load(),
 		PaintPath:            stats.paintPath.Load(),
 		PaintText:            stats.paintText.Load(),
 		PaintImage:           stats.paintImage.Load(),

@@ -486,6 +486,153 @@ func TestInteractPaintExtPrimitives(t *testing.T) {
 	}
 }
 
+// TestInteractTextMeasureAndKeymap covers the text measurement operations
+// (paint phase: width, caret, hit, selection, wrap) and the keymap operations
+// (declaration phase: chord from key and pointer, parse, valid, label, name,
+// keycaps).
+func TestInteractTextMeasureAndKeymap(t *testing.T) {
+	const (
+		capiKeycodeTab       = 1
+		capiKeycodeShiftLeft = 28
+		capiModifierShift    = 1
+		capiModifierControl  = 2
+		capiModifierAlt      = 4
+		capiModifierMeta     = 8
+		capiPointerPrimary   = 1
+		capiPointerMiddle    = 3
+	)
+	lib := openInteractLibrary(t)
+	slot := interactMount(t, lib)
+	driver, _ := openInteractDriver(t, func() {
+		ui.Column().Fill().Pad(16).Gap(8).Children(func() { slot.View() })
+	})
+	instance := slot.InstancePointer()
+	if got := interactCall(t, lib, "viva_interact_set_scene", instance, 1, 0); got != 0 {
+		t.Fatalf("set scene: %s", capi.Status(got))
+	}
+	if got := interactCall(t, lib, "viva_interact_set_probe", instance, 9, 0); got != 0 {
+		t.Fatalf("set probe: %s", capi.Status(got))
+	}
+	slot.Invalidate()
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint: %v", err)
+	}
+	extra := func(which uint32) int {
+		return int(interactCall(t, lib, "viva_interact_extra", instance, uint64(which), 0))
+	}
+	ok := int(capi.StatusOK)
+	invalid := int(capi.StatusInvalidArg)
+	limit := int(capi.StatusLimit)
+
+	// Text measurement during paint.
+	if extra(0) != ok || extra(2) != ok {
+		t.Fatalf("text width status: full=%d ab=%d, want OK", extra(0), extra(2))
+	}
+	full, ab := extra(1), extra(3)
+	if full <= ab || ab <= 0 {
+		t.Fatalf("text widths (milli): full=%d ab=%d, want 0 < ab < full", full, ab)
+	}
+	if extra(4) != ok || extra(6) != ok {
+		t.Fatalf("text caret status: %d %d, want OK", extra(4), extra(6))
+	}
+	if extra(5) != ab {
+		t.Fatalf("caret at offset 2 = %d, want width of \"ab\" %d", extra(5), ab)
+	}
+	if extra(7) != full {
+		t.Fatalf("caret at end = %d, want full width %d", extra(7), full)
+	}
+	if extra(8) != invalid {
+		t.Fatalf("negative caret offset = %d, want INVALID_ARG", extra(8))
+	}
+	if extra(9) != ok || extra(10) != 5 || extra(11) != full {
+		t.Fatalf("hit far right: status=%d offset=%d x=%d, want OK 5 %d", extra(9), extra(10), extra(11), full)
+	}
+	if extra(12) != ok || extra(13) != 0 || extra(14) != 0 {
+		t.Fatalf("hit at 0: status=%d offset=%d x=%d, want OK 0 0", extra(12), extra(13), extra(14))
+	}
+	if extra(15) != limit || extra(16) != 1 {
+		t.Fatalf("selection size probe: status=%d count=%d, want LIMIT 1", extra(15), extra(16))
+	}
+	if extra(17) != ok || extra(18) != 1 || extra(19) != 0 || extra(20) != ab {
+		t.Fatalf("selection: status=%d count=%d x=%d width=%d, want OK 1 0 %d",
+			extra(17), extra(18), extra(19), extra(20), ab)
+	}
+	if extra(21) != invalid {
+		t.Fatalf("selection capacity 200 = %d, want INVALID_ARG", extra(21))
+	}
+	if extra(22) != limit || extra(23) != 1 || extra(24) != 20 {
+		t.Fatalf("wrap size probe: status=%d count=%d bytes=%d, want LIMIT 1 20", extra(22), extra(23), extra(24))
+	}
+	if extra(25) != ok || extra(26) != 1 || extra(27) != 20 || extra(28) != 16 || extra(29) != 1 {
+		t.Fatalf("wrap: status=%d count=%d bytes=%d len=%d match=%d, want OK 1 20 16 1",
+			extra(25), extra(26), extra(27), extra(28), extra(29))
+	}
+	if extra(30) != invalid {
+		t.Fatalf("wrap max_lines 0 = %d, want INVALID_ARG", extra(30))
+	}
+	if extra(31) != invalid {
+		t.Fatalf("wrap width 0 = %d, want INVALID_ARG", extra(31))
+	}
+	if extra(32) != invalid || extra(33) != invalid {
+		t.Fatalf("text width reserved/out NULL: %d %d, want INVALID_ARG INVALID_ARG", extra(32), extra(33))
+	}
+
+	// Keymap during declaration.
+	if extra(34) != ok || extra(35) != 1 || extra(36) != capiKeycodeTab || extra(37) != capiModifierControl {
+		t.Fatalf("from_key ctrl+tab: status=%d ok=%d key=%d modifiers=%d, want OK 1 %d %d",
+			extra(34), extra(35), extra(36), extra(37), capiKeycodeTab, capiModifierControl)
+	}
+	if extra(38) != ok || extra(39) != 1 || extra(40) != 'p' || extra(41) != capiModifierShift|capiModifierMeta {
+		t.Fatalf("from_key shift+cmd+p: status=%d ok=%d char=%d modifiers=%d", extra(38), extra(39), extra(40), extra(41))
+	}
+	if extra(42) != ok || extra(43) != 0 {
+		t.Fatalf("from_key shift alone: status=%d ok=%d, want OK 0", extra(42), extra(43))
+	}
+	if extra(44) != invalid {
+		t.Fatalf("from_key unknown modifier = %d, want INVALID_ARG", extra(44))
+	}
+	if extra(45) != ok || extra(46) != 1 || extra(47) != capiPointerMiddle || extra(48) != capiModifierAlt {
+		t.Fatalf("from_pointer alt+middle: status=%d ok=%d button=%d modifiers=%d",
+			extra(45), extra(46), extra(47), extra(48))
+	}
+	if extra(49) != ok || extra(50) != 0 {
+		t.Fatalf("from_pointer primary: status=%d ok=%d, want OK 0", extra(49), extra(50))
+	}
+	if extra(51) != ok || extra(52) != 1 || extra(53) != capiKeycodeTab || extra(54) != capiModifierControl {
+		t.Fatalf("parse ctrl+tab: status=%d ok=%d key=%d modifiers=%d", extra(51), extra(52), extra(53), extra(54))
+	}
+	if extra(55) != ok || extra(56) != 0 {
+		t.Fatalf("parse nope: status=%d ok=%d, want OK 0", extra(55), extra(56))
+	}
+	if extra(57) != ok || extra(58) != 1 {
+		t.Fatalf("valid ctrl+tab: status=%d valid=%d, want OK 1", extra(57), extra(58))
+	}
+	if extra(59) != ok || extra(60) != 0 {
+		t.Fatalf("valid zero chord: status=%d valid=%d, want OK 0", extra(59), extra(60))
+	}
+	if extra(61) != ok || extra(62) != 1 || extra(63) != 12 || extra(64) != 8 || extra(65) != 1 {
+		t.Fatalf("label ctrl+tab: status=%d count=%d bytes=%d len=%d match=%d, want OK 1 12 8 1",
+			extra(61), extra(62), extra(63), extra(64), extra(65))
+	}
+	if extra(66) != ok || extra(67) != 3 || extra(68) <= 0 || extra(69) <= 0 {
+		t.Fatalf("keycaps cmd+shift+p: status=%d count=%d bytes=%d first=%d",
+			extra(66), extra(67), extra(68), extra(69))
+	}
+	if extra(70) != ok || extra(71) != 1 || extra(72) != 8 || extra(73) != 1 {
+		t.Fatalf("name p: status=%d count=%d bytes=%d match=%d, want OK 1 8 1",
+			extra(70), extra(71), extra(72), extra(73))
+	}
+	if extra(74) != ok || extra(75) != 0 {
+		t.Fatalf("label of invalid chord: status=%d count=%d, want OK 0", extra(74), extra(75))
+	}
+	if extra(76) != invalid {
+		t.Fatalf("chord result too small = %d, want INVALID_ARG", extra(76))
+	}
+	if extra(77) != invalid {
+		t.Fatalf("chord char_code 300 = %d, want INVALID_ARG", extra(77))
+	}
+}
+
 // testClipboardPNG returns a small valid PNG for clipboard image tests.
 func testClipboardPNG(t *testing.T) []byte {
 	t.Helper()

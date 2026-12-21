@@ -96,6 +96,18 @@ const (
 	opRequestFrameIn     = uint32(285)
 	opTheme              = uint32(286)
 	opClipboardImage     = uint32(287)
+	opTextWidth          = uint32(288)
+	opTextCaret          = uint32(289)
+	opTextHit            = uint32(290)
+	opTextSelection      = uint32(291)
+	opTextWrap           = uint32(292)
+	opKeymapFromKey      = uint32(293)
+	opKeymapFromPointer  = uint32(294)
+	opKeymapParse        = uint32(295)
+	opKeymapValid        = uint32(296)
+	opKeymapLabel        = uint32(297)
+	opKeymapName         = uint32(298)
+	opKeymapKeycaps      = uint32(299)
 )
 
 // dispatchThread is the one entry a plugin calls for everything it declares. Both
@@ -283,6 +295,30 @@ func dispatchThread(ctx uint64, op uint32, args, out unsafe.Pointer, callerThrea
 		return apiTheme(ctx, args, out, callerThread)
 	case opClipboardImage:
 		return apiClipboardImage(ctx, args, out, callerThread)
+	case opTextWidth:
+		return apiTextWidth(ctx, args, out, callerThread)
+	case opTextCaret:
+		return apiTextCaret(ctx, args, out, callerThread)
+	case opTextHit:
+		return apiTextHit(ctx, args, out, callerThread)
+	case opTextSelection:
+		return apiTextSelection(ctx, args, out, callerThread)
+	case opTextWrap:
+		return apiTextWrap(ctx, args, out, callerThread)
+	case opKeymapFromKey:
+		return apiKeymapFromKey(ctx, args, out, callerThread)
+	case opKeymapFromPointer:
+		return apiKeymapFromPointer(ctx, args, out, callerThread)
+	case opKeymapParse:
+		return apiKeymapParse(ctx, args, out, callerThread)
+	case opKeymapValid:
+		return apiKeymapValid(ctx, args, out, callerThread)
+	case opKeymapLabel:
+		return apiKeymapLabel(ctx, args, out, callerThread)
+	case opKeymapName:
+		return apiKeymapName(ctx, args, out, callerThread)
+	case opKeymapKeycaps:
+		return apiKeymapKeycaps(ctx, args, out, callerThread)
 	default:
 		stats.rejectedInvalid.Add(1)
 		return statusInvalidArg

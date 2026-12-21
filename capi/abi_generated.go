@@ -297,6 +297,42 @@ const (
 	pasteNoText                                    = uint32(1)
 	pasteMaskAll                                   = uint32(1)
 	clipboardImagePresent                          = uint32(1)
+	keycodeTab                                     = uint32(1)
+	keycodeEnter                                   = uint32(2)
+	keycodeSpace                                   = uint32(3)
+	keycodeEscape                                  = uint32(4)
+	keycodeLeft                                    = uint32(5)
+	keycodeRight                                   = uint32(6)
+	keycodeUp                                      = uint32(7)
+	keycodeDown                                    = uint32(8)
+	keycodeHome                                    = uint32(9)
+	keycodeEnd                                     = uint32(10)
+	keycodeBackspace                               = uint32(11)
+	keycodeDelete                                  = uint32(12)
+	keycodePageUp                                  = uint32(13)
+	keycodePageDown                                = uint32(14)
+	keycodeInsert                                  = uint32(15)
+	keycodeF1                                      = uint32(16)
+	keycodeF2                                      = uint32(17)
+	keycodeF3                                      = uint32(18)
+	keycodeF4                                      = uint32(19)
+	keycodeF5                                      = uint32(20)
+	keycodeF6                                      = uint32(21)
+	keycodeF7                                      = uint32(22)
+	keycodeF8                                      = uint32(23)
+	keycodeF9                                      = uint32(24)
+	keycodeF10                                     = uint32(25)
+	keycodeF11                                     = uint32(26)
+	keycodeF12                                     = uint32(27)
+	keycodeShiftLeft                               = uint32(28)
+	keycodeShiftRight                              = uint32(29)
+	keycodeControlLeft                             = uint32(30)
+	keycodeControlRight                            = uint32(31)
+	keycodeAltLeft                                 = uint32(32)
+	keycodeAltRight                                = uint32(33)
+	keycodeMetaLeft                                = uint32(34)
+	keycodeMetaRight                               = uint32(35)
+	keycodeCapsLock                                = uint32(36)
 )
 
 // Go mirrors of the ABI structs. The header asserts the C layout and the
@@ -1303,6 +1339,136 @@ type textStateC struct {
 	Reserved         uint32
 }
 
+type textStyleC struct {
+	Flags    uint32
+	MonoFace uint32
+	FontSize float32
+	Weight   float32
+}
+
+type textWidthArgsC struct {
+	Size     uint32
+	Reserved uint32
+	Text     uintptr
+	Style    textStyleC
+}
+
+type textCaretArgsC struct {
+	Size   uint32
+	Offset int32
+	Text   uintptr
+	Style  textStyleC
+}
+
+type textHitArgsC struct {
+	Size      uint32
+	Reserved  uint32
+	Text      uintptr
+	X         float32
+	Reserved2 uint32
+	Style     textStyleC
+}
+
+type textHitC struct {
+	Size     uint32
+	Offset   uint32
+	X        float32
+	Reserved uint32
+}
+
+type textSpanC struct {
+	X     float32
+	Width float32
+}
+
+type textSelectionArgsC struct {
+	Size      uint32
+	Start     int32
+	End       int32
+	Reserved  uint32
+	Text      uintptr
+	Style     textStyleC
+	Spans     uintptr
+	Capacity  uint32
+	Reserved2 uint32
+}
+
+type textSpansC struct {
+	Size      uint32
+	Count     uint32
+	Reserved  uint32
+	Reserved2 uint32
+}
+
+type textWrapArgsC struct {
+	Size      uint32
+	MaxLines  uint32
+	Text      uintptr
+	Style     textStyleC
+	Width     float32
+	Reserved  uint32
+	Buffer    uintptr
+	Capacity  uint32
+	Reserved2 uint32
+}
+
+type textListC struct {
+	Size     uint32
+	Count    uint32
+	Bytes    uint32
+	Reserved uint32
+}
+
+type chordC struct {
+	Modifiers uint32
+	Key       uint32
+	Button    uint32
+	CharCode  uint32
+}
+
+type chordResultC struct {
+	Size  uint32
+	OK    uint32
+	Chord chordC
+}
+
+type keymapKeyArgsC struct {
+	Size      uint32
+	Key       uint32
+	Modifiers uint32
+	Reserved  uint32
+	Text      strC
+}
+
+type keymapPointerArgsC struct {
+	Size      uint32
+	Button    uint32
+	Modifiers uint32
+	Reserved  uint32
+}
+
+type keymapParseArgsC struct {
+	Size      uint32
+	Modifiers uint32
+	Text      strC
+	Reserved  uint32
+}
+
+type keymapChordArgsC struct {
+	Size     uint32
+	Reserved uint32
+	Chord    chordC
+}
+
+type keymapTextArgsC struct {
+	Size      uint32
+	Reserved  uint32
+	Chord     chordC
+	Buffer    uintptr
+	Capacity  uint32
+	Reserved2 uint32
+}
+
 const (
 	abiSizeVivaStr                                = 16
 	abiOffsetVivaStrData                          = 0
@@ -2110,6 +2276,102 @@ const (
 	abiOffsetVivaTextStateCompositionStart        = 32
 	abiOffsetVivaTextStateCompositionEnd          = 36
 	abiOffsetVivaTextStateReserved                = 40
+	abiSizeVivaTextStyle                          = 16
+	abiOffsetVivaTextStyleFlags                   = 0
+	abiOffsetVivaTextStyleMonoFace                = 4
+	abiOffsetVivaTextStyleFontSize                = 8
+	abiOffsetVivaTextStyleWeight                  = 12
+	abiSizeVivaTextWidthArgs                      = 32
+	abiOffsetVivaTextWidthArgsSize                = 0
+	abiOffsetVivaTextWidthArgsReserved            = 4
+	abiOffsetVivaTextWidthArgsText                = 8
+	abiOffsetVivaTextWidthArgsStyle               = 16
+	abiSizeVivaTextCaretArgs                      = 32
+	abiOffsetVivaTextCaretArgsSize                = 0
+	abiOffsetVivaTextCaretArgsOffset              = 4
+	abiOffsetVivaTextCaretArgsText                = 8
+	abiOffsetVivaTextCaretArgsStyle               = 16
+	abiSizeVivaTextHitArgs                        = 40
+	abiOffsetVivaTextHitArgsSize                  = 0
+	abiOffsetVivaTextHitArgsReserved              = 4
+	abiOffsetVivaTextHitArgsText                  = 8
+	abiOffsetVivaTextHitArgsX                     = 16
+	abiOffsetVivaTextHitArgsReserved2             = 20
+	abiOffsetVivaTextHitArgsStyle                 = 24
+	abiSizeVivaTextHit                            = 16
+	abiOffsetVivaTextHitSize                      = 0
+	abiOffsetVivaTextHitOffset                    = 4
+	abiOffsetVivaTextHitX                         = 8
+	abiOffsetVivaTextHitReserved                  = 12
+	abiSizeVivaTextSpan                           = 8
+	abiOffsetVivaTextSpanX                        = 0
+	abiOffsetVivaTextSpanWidth                    = 4
+	abiSizeVivaTextSelectionArgs                  = 56
+	abiOffsetVivaTextSelectionArgsSize            = 0
+	abiOffsetVivaTextSelectionArgsStart           = 4
+	abiOffsetVivaTextSelectionArgsEnd             = 8
+	abiOffsetVivaTextSelectionArgsReserved        = 12
+	abiOffsetVivaTextSelectionArgsText            = 16
+	abiOffsetVivaTextSelectionArgsStyle           = 24
+	abiOffsetVivaTextSelectionArgsSpans           = 40
+	abiOffsetVivaTextSelectionArgsCapacity        = 48
+	abiOffsetVivaTextSelectionArgsReserved2       = 52
+	abiSizeVivaTextSpans                          = 16
+	abiOffsetVivaTextSpansSize                    = 0
+	abiOffsetVivaTextSpansCount                   = 4
+	abiOffsetVivaTextSpansReserved                = 8
+	abiOffsetVivaTextSpansReserved2               = 12
+	abiSizeVivaTextWrapArgs                       = 56
+	abiOffsetVivaTextWrapArgsSize                 = 0
+	abiOffsetVivaTextWrapArgsMaxLines             = 4
+	abiOffsetVivaTextWrapArgsText                 = 8
+	abiOffsetVivaTextWrapArgsStyle                = 16
+	abiOffsetVivaTextWrapArgsWidth                = 32
+	abiOffsetVivaTextWrapArgsReserved             = 36
+	abiOffsetVivaTextWrapArgsBuffer               = 40
+	abiOffsetVivaTextWrapArgsCapacity             = 48
+	abiOffsetVivaTextWrapArgsReserved2            = 52
+	abiSizeVivaTextList                           = 16
+	abiOffsetVivaTextListSize                     = 0
+	abiOffsetVivaTextListCount                    = 4
+	abiOffsetVivaTextListBytes                    = 8
+	abiOffsetVivaTextListReserved                 = 12
+	abiSizeVivaChord                              = 16
+	abiOffsetVivaChordModifiers                   = 0
+	abiOffsetVivaChordKey                         = 4
+	abiOffsetVivaChordButton                      = 8
+	abiOffsetVivaChordCharCode                    = 12
+	abiSizeVivaChordResult                        = 24
+	abiOffsetVivaChordResultSize                  = 0
+	abiOffsetVivaChordResultOK                    = 4
+	abiOffsetVivaChordResultChord                 = 8
+	abiSizeVivaKeymapKeyArgs                      = 32
+	abiOffsetVivaKeymapKeyArgsSize                = 0
+	abiOffsetVivaKeymapKeyArgsKey                 = 4
+	abiOffsetVivaKeymapKeyArgsModifiers           = 8
+	abiOffsetVivaKeymapKeyArgsReserved            = 12
+	abiOffsetVivaKeymapKeyArgsText                = 16
+	abiSizeVivaKeymapPointerArgs                  = 16
+	abiOffsetVivaKeymapPointerArgsSize            = 0
+	abiOffsetVivaKeymapPointerArgsButton          = 4
+	abiOffsetVivaKeymapPointerArgsModifiers       = 8
+	abiOffsetVivaKeymapPointerArgsReserved        = 12
+	abiSizeVivaKeymapParseArgs                    = 32
+	abiOffsetVivaKeymapParseArgsSize              = 0
+	abiOffsetVivaKeymapParseArgsModifiers         = 4
+	abiOffsetVivaKeymapParseArgsText              = 8
+	abiOffsetVivaKeymapParseArgsReserved          = 24
+	abiSizeVivaKeymapChordArgs                    = 24
+	abiOffsetVivaKeymapChordArgsSize              = 0
+	abiOffsetVivaKeymapChordArgsReserved          = 4
+	abiOffsetVivaKeymapChordArgsChord             = 8
+	abiSizeVivaKeymapTextArgs                     = 40
+	abiOffsetVivaKeymapTextArgsSize               = 0
+	abiOffsetVivaKeymapTextArgsReserved           = 4
+	abiOffsetVivaKeymapTextArgsChord              = 8
+	abiOffsetVivaKeymapTextArgsBuffer             = 24
+	abiOffsetVivaKeymapTextArgsCapacity           = 32
+	abiOffsetVivaKeymapTextArgsReserved2          = 36
 )
 
 // Compile-time size and offset assertions. A negative array length fails to
@@ -3729,4 +3991,196 @@ var (
 	_ [int(unsafe.Offsetof(textStateC{}.CompositionEnd)) - abiOffsetVivaTextStateCompositionEnd]struct{}
 	_ [abiOffsetVivaTextStateReserved - int(unsafe.Offsetof(textStateC{}.Reserved))]struct{}
 	_ [int(unsafe.Offsetof(textStateC{}.Reserved)) - abiOffsetVivaTextStateReserved]struct{}
+	_ [abiSizeVivaTextStyle - int(unsafe.Sizeof(textStyleC{}))]struct{}
+	_ [int(unsafe.Sizeof(textStyleC{})) - abiSizeVivaTextStyle]struct{}
+	_ [abiOffsetVivaTextStyleFlags - int(unsafe.Offsetof(textStyleC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(textStyleC{}.Flags)) - abiOffsetVivaTextStyleFlags]struct{}
+	_ [abiOffsetVivaTextStyleMonoFace - int(unsafe.Offsetof(textStyleC{}.MonoFace))]struct{}
+	_ [int(unsafe.Offsetof(textStyleC{}.MonoFace)) - abiOffsetVivaTextStyleMonoFace]struct{}
+	_ [abiOffsetVivaTextStyleFontSize - int(unsafe.Offsetof(textStyleC{}.FontSize))]struct{}
+	_ [int(unsafe.Offsetof(textStyleC{}.FontSize)) - abiOffsetVivaTextStyleFontSize]struct{}
+	_ [abiOffsetVivaTextStyleWeight - int(unsafe.Offsetof(textStyleC{}.Weight))]struct{}
+	_ [int(unsafe.Offsetof(textStyleC{}.Weight)) - abiOffsetVivaTextStyleWeight]struct{}
+	_ [abiSizeVivaTextWidthArgs - int(unsafe.Sizeof(textWidthArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(textWidthArgsC{})) - abiSizeVivaTextWidthArgs]struct{}
+	_ [abiOffsetVivaTextWidthArgsSize - int(unsafe.Offsetof(textWidthArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textWidthArgsC{}.Size)) - abiOffsetVivaTextWidthArgsSize]struct{}
+	_ [abiOffsetVivaTextWidthArgsReserved - int(unsafe.Offsetof(textWidthArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textWidthArgsC{}.Reserved)) - abiOffsetVivaTextWidthArgsReserved]struct{}
+	_ [abiOffsetVivaTextWidthArgsText - int(unsafe.Offsetof(textWidthArgsC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(textWidthArgsC{}.Text)) - abiOffsetVivaTextWidthArgsText]struct{}
+	_ [abiOffsetVivaTextWidthArgsStyle - int(unsafe.Offsetof(textWidthArgsC{}.Style))]struct{}
+	_ [int(unsafe.Offsetof(textWidthArgsC{}.Style)) - abiOffsetVivaTextWidthArgsStyle]struct{}
+	_ [abiSizeVivaTextCaretArgs - int(unsafe.Sizeof(textCaretArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(textCaretArgsC{})) - abiSizeVivaTextCaretArgs]struct{}
+	_ [abiOffsetVivaTextCaretArgsSize - int(unsafe.Offsetof(textCaretArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textCaretArgsC{}.Size)) - abiOffsetVivaTextCaretArgsSize]struct{}
+	_ [abiOffsetVivaTextCaretArgsOffset - int(unsafe.Offsetof(textCaretArgsC{}.Offset))]struct{}
+	_ [int(unsafe.Offsetof(textCaretArgsC{}.Offset)) - abiOffsetVivaTextCaretArgsOffset]struct{}
+	_ [abiOffsetVivaTextCaretArgsText - int(unsafe.Offsetof(textCaretArgsC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(textCaretArgsC{}.Text)) - abiOffsetVivaTextCaretArgsText]struct{}
+	_ [abiOffsetVivaTextCaretArgsStyle - int(unsafe.Offsetof(textCaretArgsC{}.Style))]struct{}
+	_ [int(unsafe.Offsetof(textCaretArgsC{}.Style)) - abiOffsetVivaTextCaretArgsStyle]struct{}
+	_ [abiSizeVivaTextHitArgs - int(unsafe.Sizeof(textHitArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(textHitArgsC{})) - abiSizeVivaTextHitArgs]struct{}
+	_ [abiOffsetVivaTextHitArgsSize - int(unsafe.Offsetof(textHitArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textHitArgsC{}.Size)) - abiOffsetVivaTextHitArgsSize]struct{}
+	_ [abiOffsetVivaTextHitArgsReserved - int(unsafe.Offsetof(textHitArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textHitArgsC{}.Reserved)) - abiOffsetVivaTextHitArgsReserved]struct{}
+	_ [abiOffsetVivaTextHitArgsText - int(unsafe.Offsetof(textHitArgsC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(textHitArgsC{}.Text)) - abiOffsetVivaTextHitArgsText]struct{}
+	_ [abiOffsetVivaTextHitArgsX - int(unsafe.Offsetof(textHitArgsC{}.X))]struct{}
+	_ [int(unsafe.Offsetof(textHitArgsC{}.X)) - abiOffsetVivaTextHitArgsX]struct{}
+	_ [abiOffsetVivaTextHitArgsReserved2 - int(unsafe.Offsetof(textHitArgsC{}.Reserved2))]struct{}
+	_ [int(unsafe.Offsetof(textHitArgsC{}.Reserved2)) - abiOffsetVivaTextHitArgsReserved2]struct{}
+	_ [abiOffsetVivaTextHitArgsStyle - int(unsafe.Offsetof(textHitArgsC{}.Style))]struct{}
+	_ [int(unsafe.Offsetof(textHitArgsC{}.Style)) - abiOffsetVivaTextHitArgsStyle]struct{}
+	_ [abiSizeVivaTextHit - int(unsafe.Sizeof(textHitC{}))]struct{}
+	_ [int(unsafe.Sizeof(textHitC{})) - abiSizeVivaTextHit]struct{}
+	_ [abiOffsetVivaTextHitSize - int(unsafe.Offsetof(textHitC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textHitC{}.Size)) - abiOffsetVivaTextHitSize]struct{}
+	_ [abiOffsetVivaTextHitOffset - int(unsafe.Offsetof(textHitC{}.Offset))]struct{}
+	_ [int(unsafe.Offsetof(textHitC{}.Offset)) - abiOffsetVivaTextHitOffset]struct{}
+	_ [abiOffsetVivaTextHitX - int(unsafe.Offsetof(textHitC{}.X))]struct{}
+	_ [int(unsafe.Offsetof(textHitC{}.X)) - abiOffsetVivaTextHitX]struct{}
+	_ [abiOffsetVivaTextHitReserved - int(unsafe.Offsetof(textHitC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textHitC{}.Reserved)) - abiOffsetVivaTextHitReserved]struct{}
+	_ [abiSizeVivaTextSpan - int(unsafe.Sizeof(textSpanC{}))]struct{}
+	_ [int(unsafe.Sizeof(textSpanC{})) - abiSizeVivaTextSpan]struct{}
+	_ [abiOffsetVivaTextSpanX - int(unsafe.Offsetof(textSpanC{}.X))]struct{}
+	_ [int(unsafe.Offsetof(textSpanC{}.X)) - abiOffsetVivaTextSpanX]struct{}
+	_ [abiOffsetVivaTextSpanWidth - int(unsafe.Offsetof(textSpanC{}.Width))]struct{}
+	_ [int(unsafe.Offsetof(textSpanC{}.Width)) - abiOffsetVivaTextSpanWidth]struct{}
+	_ [abiSizeVivaTextSelectionArgs - int(unsafe.Sizeof(textSelectionArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(textSelectionArgsC{})) - abiSizeVivaTextSelectionArgs]struct{}
+	_ [abiOffsetVivaTextSelectionArgsSize - int(unsafe.Offsetof(textSelectionArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.Size)) - abiOffsetVivaTextSelectionArgsSize]struct{}
+	_ [abiOffsetVivaTextSelectionArgsStart - int(unsafe.Offsetof(textSelectionArgsC{}.Start))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.Start)) - abiOffsetVivaTextSelectionArgsStart]struct{}
+	_ [abiOffsetVivaTextSelectionArgsEnd - int(unsafe.Offsetof(textSelectionArgsC{}.End))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.End)) - abiOffsetVivaTextSelectionArgsEnd]struct{}
+	_ [abiOffsetVivaTextSelectionArgsReserved - int(unsafe.Offsetof(textSelectionArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.Reserved)) - abiOffsetVivaTextSelectionArgsReserved]struct{}
+	_ [abiOffsetVivaTextSelectionArgsText - int(unsafe.Offsetof(textSelectionArgsC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.Text)) - abiOffsetVivaTextSelectionArgsText]struct{}
+	_ [abiOffsetVivaTextSelectionArgsStyle - int(unsafe.Offsetof(textSelectionArgsC{}.Style))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.Style)) - abiOffsetVivaTextSelectionArgsStyle]struct{}
+	_ [abiOffsetVivaTextSelectionArgsSpans - int(unsafe.Offsetof(textSelectionArgsC{}.Spans))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.Spans)) - abiOffsetVivaTextSelectionArgsSpans]struct{}
+	_ [abiOffsetVivaTextSelectionArgsCapacity - int(unsafe.Offsetof(textSelectionArgsC{}.Capacity))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.Capacity)) - abiOffsetVivaTextSelectionArgsCapacity]struct{}
+	_ [abiOffsetVivaTextSelectionArgsReserved2 - int(unsafe.Offsetof(textSelectionArgsC{}.Reserved2))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.Reserved2)) - abiOffsetVivaTextSelectionArgsReserved2]struct{}
+	_ [abiSizeVivaTextSpans - int(unsafe.Sizeof(textSpansC{}))]struct{}
+	_ [int(unsafe.Sizeof(textSpansC{})) - abiSizeVivaTextSpans]struct{}
+	_ [abiOffsetVivaTextSpansSize - int(unsafe.Offsetof(textSpansC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textSpansC{}.Size)) - abiOffsetVivaTextSpansSize]struct{}
+	_ [abiOffsetVivaTextSpansCount - int(unsafe.Offsetof(textSpansC{}.Count))]struct{}
+	_ [int(unsafe.Offsetof(textSpansC{}.Count)) - abiOffsetVivaTextSpansCount]struct{}
+	_ [abiOffsetVivaTextSpansReserved - int(unsafe.Offsetof(textSpansC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textSpansC{}.Reserved)) - abiOffsetVivaTextSpansReserved]struct{}
+	_ [abiOffsetVivaTextSpansReserved2 - int(unsafe.Offsetof(textSpansC{}.Reserved2))]struct{}
+	_ [int(unsafe.Offsetof(textSpansC{}.Reserved2)) - abiOffsetVivaTextSpansReserved2]struct{}
+	_ [abiSizeVivaTextWrapArgs - int(unsafe.Sizeof(textWrapArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(textWrapArgsC{})) - abiSizeVivaTextWrapArgs]struct{}
+	_ [abiOffsetVivaTextWrapArgsSize - int(unsafe.Offsetof(textWrapArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.Size)) - abiOffsetVivaTextWrapArgsSize]struct{}
+	_ [abiOffsetVivaTextWrapArgsMaxLines - int(unsafe.Offsetof(textWrapArgsC{}.MaxLines))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.MaxLines)) - abiOffsetVivaTextWrapArgsMaxLines]struct{}
+	_ [abiOffsetVivaTextWrapArgsText - int(unsafe.Offsetof(textWrapArgsC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.Text)) - abiOffsetVivaTextWrapArgsText]struct{}
+	_ [abiOffsetVivaTextWrapArgsStyle - int(unsafe.Offsetof(textWrapArgsC{}.Style))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.Style)) - abiOffsetVivaTextWrapArgsStyle]struct{}
+	_ [abiOffsetVivaTextWrapArgsWidth - int(unsafe.Offsetof(textWrapArgsC{}.Width))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.Width)) - abiOffsetVivaTextWrapArgsWidth]struct{}
+	_ [abiOffsetVivaTextWrapArgsReserved - int(unsafe.Offsetof(textWrapArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.Reserved)) - abiOffsetVivaTextWrapArgsReserved]struct{}
+	_ [abiOffsetVivaTextWrapArgsBuffer - int(unsafe.Offsetof(textWrapArgsC{}.Buffer))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.Buffer)) - abiOffsetVivaTextWrapArgsBuffer]struct{}
+	_ [abiOffsetVivaTextWrapArgsCapacity - int(unsafe.Offsetof(textWrapArgsC{}.Capacity))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.Capacity)) - abiOffsetVivaTextWrapArgsCapacity]struct{}
+	_ [abiOffsetVivaTextWrapArgsReserved2 - int(unsafe.Offsetof(textWrapArgsC{}.Reserved2))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.Reserved2)) - abiOffsetVivaTextWrapArgsReserved2]struct{}
+	_ [abiSizeVivaTextList - int(unsafe.Sizeof(textListC{}))]struct{}
+	_ [int(unsafe.Sizeof(textListC{})) - abiSizeVivaTextList]struct{}
+	_ [abiOffsetVivaTextListSize - int(unsafe.Offsetof(textListC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textListC{}.Size)) - abiOffsetVivaTextListSize]struct{}
+	_ [abiOffsetVivaTextListCount - int(unsafe.Offsetof(textListC{}.Count))]struct{}
+	_ [int(unsafe.Offsetof(textListC{}.Count)) - abiOffsetVivaTextListCount]struct{}
+	_ [abiOffsetVivaTextListBytes - int(unsafe.Offsetof(textListC{}.Bytes))]struct{}
+	_ [int(unsafe.Offsetof(textListC{}.Bytes)) - abiOffsetVivaTextListBytes]struct{}
+	_ [abiOffsetVivaTextListReserved - int(unsafe.Offsetof(textListC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textListC{}.Reserved)) - abiOffsetVivaTextListReserved]struct{}
+	_ [abiSizeVivaChord - int(unsafe.Sizeof(chordC{}))]struct{}
+	_ [int(unsafe.Sizeof(chordC{})) - abiSizeVivaChord]struct{}
+	_ [abiOffsetVivaChordModifiers - int(unsafe.Offsetof(chordC{}.Modifiers))]struct{}
+	_ [int(unsafe.Offsetof(chordC{}.Modifiers)) - abiOffsetVivaChordModifiers]struct{}
+	_ [abiOffsetVivaChordKey - int(unsafe.Offsetof(chordC{}.Key))]struct{}
+	_ [int(unsafe.Offsetof(chordC{}.Key)) - abiOffsetVivaChordKey]struct{}
+	_ [abiOffsetVivaChordButton - int(unsafe.Offsetof(chordC{}.Button))]struct{}
+	_ [int(unsafe.Offsetof(chordC{}.Button)) - abiOffsetVivaChordButton]struct{}
+	_ [abiOffsetVivaChordCharCode - int(unsafe.Offsetof(chordC{}.CharCode))]struct{}
+	_ [int(unsafe.Offsetof(chordC{}.CharCode)) - abiOffsetVivaChordCharCode]struct{}
+	_ [abiSizeVivaChordResult - int(unsafe.Sizeof(chordResultC{}))]struct{}
+	_ [int(unsafe.Sizeof(chordResultC{})) - abiSizeVivaChordResult]struct{}
+	_ [abiOffsetVivaChordResultSize - int(unsafe.Offsetof(chordResultC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(chordResultC{}.Size)) - abiOffsetVivaChordResultSize]struct{}
+	_ [abiOffsetVivaChordResultOK - int(unsafe.Offsetof(chordResultC{}.OK))]struct{}
+	_ [int(unsafe.Offsetof(chordResultC{}.OK)) - abiOffsetVivaChordResultOK]struct{}
+	_ [abiOffsetVivaChordResultChord - int(unsafe.Offsetof(chordResultC{}.Chord))]struct{}
+	_ [int(unsafe.Offsetof(chordResultC{}.Chord)) - abiOffsetVivaChordResultChord]struct{}
+	_ [abiSizeVivaKeymapKeyArgs - int(unsafe.Sizeof(keymapKeyArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(keymapKeyArgsC{})) - abiSizeVivaKeymapKeyArgs]struct{}
+	_ [abiOffsetVivaKeymapKeyArgsSize - int(unsafe.Offsetof(keymapKeyArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(keymapKeyArgsC{}.Size)) - abiOffsetVivaKeymapKeyArgsSize]struct{}
+	_ [abiOffsetVivaKeymapKeyArgsKey - int(unsafe.Offsetof(keymapKeyArgsC{}.Key))]struct{}
+	_ [int(unsafe.Offsetof(keymapKeyArgsC{}.Key)) - abiOffsetVivaKeymapKeyArgsKey]struct{}
+	_ [abiOffsetVivaKeymapKeyArgsModifiers - int(unsafe.Offsetof(keymapKeyArgsC{}.Modifiers))]struct{}
+	_ [int(unsafe.Offsetof(keymapKeyArgsC{}.Modifiers)) - abiOffsetVivaKeymapKeyArgsModifiers]struct{}
+	_ [abiOffsetVivaKeymapKeyArgsReserved - int(unsafe.Offsetof(keymapKeyArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(keymapKeyArgsC{}.Reserved)) - abiOffsetVivaKeymapKeyArgsReserved]struct{}
+	_ [abiOffsetVivaKeymapKeyArgsText - int(unsafe.Offsetof(keymapKeyArgsC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(keymapKeyArgsC{}.Text)) - abiOffsetVivaKeymapKeyArgsText]struct{}
+	_ [abiSizeVivaKeymapPointerArgs - int(unsafe.Sizeof(keymapPointerArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(keymapPointerArgsC{})) - abiSizeVivaKeymapPointerArgs]struct{}
+	_ [abiOffsetVivaKeymapPointerArgsSize - int(unsafe.Offsetof(keymapPointerArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(keymapPointerArgsC{}.Size)) - abiOffsetVivaKeymapPointerArgsSize]struct{}
+	_ [abiOffsetVivaKeymapPointerArgsButton - int(unsafe.Offsetof(keymapPointerArgsC{}.Button))]struct{}
+	_ [int(unsafe.Offsetof(keymapPointerArgsC{}.Button)) - abiOffsetVivaKeymapPointerArgsButton]struct{}
+	_ [abiOffsetVivaKeymapPointerArgsModifiers - int(unsafe.Offsetof(keymapPointerArgsC{}.Modifiers))]struct{}
+	_ [int(unsafe.Offsetof(keymapPointerArgsC{}.Modifiers)) - abiOffsetVivaKeymapPointerArgsModifiers]struct{}
+	_ [abiOffsetVivaKeymapPointerArgsReserved - int(unsafe.Offsetof(keymapPointerArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(keymapPointerArgsC{}.Reserved)) - abiOffsetVivaKeymapPointerArgsReserved]struct{}
+	_ [abiSizeVivaKeymapParseArgs - int(unsafe.Sizeof(keymapParseArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(keymapParseArgsC{})) - abiSizeVivaKeymapParseArgs]struct{}
+	_ [abiOffsetVivaKeymapParseArgsSize - int(unsafe.Offsetof(keymapParseArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(keymapParseArgsC{}.Size)) - abiOffsetVivaKeymapParseArgsSize]struct{}
+	_ [abiOffsetVivaKeymapParseArgsModifiers - int(unsafe.Offsetof(keymapParseArgsC{}.Modifiers))]struct{}
+	_ [int(unsafe.Offsetof(keymapParseArgsC{}.Modifiers)) - abiOffsetVivaKeymapParseArgsModifiers]struct{}
+	_ [abiOffsetVivaKeymapParseArgsText - int(unsafe.Offsetof(keymapParseArgsC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(keymapParseArgsC{}.Text)) - abiOffsetVivaKeymapParseArgsText]struct{}
+	_ [abiOffsetVivaKeymapParseArgsReserved - int(unsafe.Offsetof(keymapParseArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(keymapParseArgsC{}.Reserved)) - abiOffsetVivaKeymapParseArgsReserved]struct{}
+	_ [abiSizeVivaKeymapChordArgs - int(unsafe.Sizeof(keymapChordArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(keymapChordArgsC{})) - abiSizeVivaKeymapChordArgs]struct{}
+	_ [abiOffsetVivaKeymapChordArgsSize - int(unsafe.Offsetof(keymapChordArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(keymapChordArgsC{}.Size)) - abiOffsetVivaKeymapChordArgsSize]struct{}
+	_ [abiOffsetVivaKeymapChordArgsReserved - int(unsafe.Offsetof(keymapChordArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(keymapChordArgsC{}.Reserved)) - abiOffsetVivaKeymapChordArgsReserved]struct{}
+	_ [abiOffsetVivaKeymapChordArgsChord - int(unsafe.Offsetof(keymapChordArgsC{}.Chord))]struct{}
+	_ [int(unsafe.Offsetof(keymapChordArgsC{}.Chord)) - abiOffsetVivaKeymapChordArgsChord]struct{}
+	_ [abiSizeVivaKeymapTextArgs - int(unsafe.Sizeof(keymapTextArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(keymapTextArgsC{})) - abiSizeVivaKeymapTextArgs]struct{}
+	_ [abiOffsetVivaKeymapTextArgsSize - int(unsafe.Offsetof(keymapTextArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(keymapTextArgsC{}.Size)) - abiOffsetVivaKeymapTextArgsSize]struct{}
+	_ [abiOffsetVivaKeymapTextArgsReserved - int(unsafe.Offsetof(keymapTextArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(keymapTextArgsC{}.Reserved)) - abiOffsetVivaKeymapTextArgsReserved]struct{}
+	_ [abiOffsetVivaKeymapTextArgsChord - int(unsafe.Offsetof(keymapTextArgsC{}.Chord))]struct{}
+	_ [int(unsafe.Offsetof(keymapTextArgsC{}.Chord)) - abiOffsetVivaKeymapTextArgsChord]struct{}
+	_ [abiOffsetVivaKeymapTextArgsBuffer - int(unsafe.Offsetof(keymapTextArgsC{}.Buffer))]struct{}
+	_ [int(unsafe.Offsetof(keymapTextArgsC{}.Buffer)) - abiOffsetVivaKeymapTextArgsBuffer]struct{}
+	_ [abiOffsetVivaKeymapTextArgsCapacity - int(unsafe.Offsetof(keymapTextArgsC{}.Capacity))]struct{}
+	_ [int(unsafe.Offsetof(keymapTextArgsC{}.Capacity)) - abiOffsetVivaKeymapTextArgsCapacity]struct{}
+	_ [abiOffsetVivaKeymapTextArgsReserved2 - int(unsafe.Offsetof(keymapTextArgsC{}.Reserved2))]struct{}
+	_ [int(unsafe.Offsetof(keymapTextArgsC{}.Reserved2)) - abiOffsetVivaKeymapTextArgsReserved2]struct{}
 )

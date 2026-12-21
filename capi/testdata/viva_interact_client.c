@@ -68,6 +68,9 @@ struct Client {
     VivaColor theme_bg;
     VivaColor theme_fg;
     VivaColor theme_primary;
+    int32_t extra[96]; /* text measurement and keymap probe results */
+    char text_buffer[1024];
+    VivaStatus text_status[8];
 
     VivaStatus stale_focus_status;
     VivaStatus stale_control_status;
@@ -595,6 +598,139 @@ static VivaStatus declare_control(Client *c, VivaCtx ctx, uint32_t key, uint32_t
     return viva_control(c->call, ctx, &a, &c->state[state_slot]);
 }
 
+/* Text measurement probes (probe bit 3): fills c->extra during the paint
+   callback. */
+static void probe_text(Client *c, VivaCtx ctx) {
+    VivaStr text = SPAN("ab\xE4\xB8\xAD");
+    VivaStr ab = SPAN("ab");
+    VivaStr paragraph = SPAN("alpha beta gamma");
+    VivaTextStyle style;
+    VivaTextWidthArgs tw;
+    VivaTextCaretArgs tc;
+    VivaTextHitArgs th;
+    VivaTextHit hit;
+    VivaTextSelectionArgs ts;
+    VivaTextSpans spans_out;
+    VivaTextSpan spans[2];
+    VivaTextWrapArgs wr;
+    VivaTextList list;
+    float full_w = 0.0f;
+    float ab_w = 0.0f;
+    float caret_x = 0.0f;
+    uint32_t item_len = 0u;
+
+    memset(&style, 0, sizeof style);
+    style.flags = VIVA_TEXT_MONO;
+    style.mono_face = VIVA_MONO_SYSTEM;
+    style.font_size = 14.0f;
+    style.weight = 0.0f;
+
+    memset(&tw, 0, sizeof tw);
+    tw.size = (uint32_t)sizeof tw;
+    tw.text = &text;
+    tw.style = style;
+    c->extra[0] = (int32_t)viva_text_width(c->call, ctx, &tw, &full_w);
+    c->extra[1] = (int32_t)(full_w * 1000.0f);
+    tw.text = &ab;
+    c->extra[2] = (int32_t)viva_text_width(c->call, ctx, &tw, &ab_w);
+    c->extra[3] = (int32_t)(ab_w * 1000.0f);
+
+    memset(&tc, 0, sizeof tc);
+    tc.size = (uint32_t)sizeof tc;
+    tc.text = &text;
+    tc.style = style;
+    tc.offset = 2;
+    caret_x = -1.0f;
+    c->extra[4] = (int32_t)viva_text_caret(c->call, ctx, &tc, &caret_x);
+    c->extra[5] = (int32_t)(caret_x * 1000.0f);
+    tc.offset = 5;
+    caret_x = -1.0f;
+    c->extra[6] = (int32_t)viva_text_caret(c->call, ctx, &tc, &caret_x);
+    c->extra[7] = (int32_t)(caret_x * 1000.0f);
+    tc.offset = -1;
+    c->extra[8] = (int32_t)viva_text_caret(c->call, ctx, &tc, &caret_x);
+
+    memset(&th, 0, sizeof th);
+    th.size = (uint32_t)sizeof th;
+    th.text = &text;
+    th.style = style;
+    th.x = full_w + 100.0f;
+    memset(&hit, 0, sizeof hit);
+    hit.size = (uint32_t)sizeof hit;
+    c->extra[9] = (int32_t)viva_text_hit(c->call, ctx, &th, &hit);
+    c->extra[10] = (int32_t)hit.offset;
+    c->extra[11] = (int32_t)(hit.x * 1000.0f);
+    th.x = 0.0f;
+    memset(&hit, 0, sizeof hit);
+    hit.size = (uint32_t)sizeof hit;
+    c->extra[12] = (int32_t)viva_text_hit(c->call, ctx, &th, &hit);
+    c->extra[13] = (int32_t)hit.offset;
+    c->extra[14] = (int32_t)(hit.x * 1000.0f);
+
+    memset(&ts, 0, sizeof ts);
+    ts.size = (uint32_t)sizeof ts;
+    ts.start = 0;
+    ts.end = 2;
+    ts.text = &text;
+    ts.style = style;
+    ts.spans = NULL;
+    ts.capacity = 0u;
+    memset(&spans_out, 0, sizeof spans_out);
+    spans_out.size = (uint32_t)sizeof spans_out;
+    c->extra[15] = (int32_t)viva_text_selection(c->call, ctx, &ts, &spans_out);
+    c->extra[16] = (int32_t)spans_out.count;
+    memset(spans, 0, sizeof spans);
+    ts.spans = spans;
+    ts.capacity = 2u;
+    memset(&spans_out, 0, sizeof spans_out);
+    spans_out.size = (uint32_t)sizeof spans_out;
+    c->extra[17] = (int32_t)viva_text_selection(c->call, ctx, &ts, &spans_out);
+    c->extra[18] = (int32_t)spans_out.count;
+    c->extra[19] = (int32_t)(spans[0].x * 1000.0f);
+    c->extra[20] = (int32_t)(spans[0].width * 1000.0f);
+    ts.capacity = 200u;
+    c->extra[21] = (int32_t)viva_text_selection(c->call, ctx, &ts, &spans_out);
+
+    memset(&wr, 0, sizeof wr);
+    wr.size = (uint32_t)sizeof wr;
+    wr.max_lines = 4u;
+    wr.text = &paragraph;
+    wr.style = style;
+    wr.width = 10000.0f;
+    wr.buffer = NULL;
+    wr.capacity = 0u;
+    memset(&list, 0, sizeof list);
+    list.size = (uint32_t)sizeof list;
+    c->extra[22] = (int32_t)viva_text_wrap(c->call, ctx, &wr, &list);
+    c->extra[23] = (int32_t)list.count;
+    c->extra[24] = (int32_t)list.bytes;
+    wr.buffer = c->text_buffer;
+    wr.capacity = (uint32_t)sizeof c->text_buffer;
+    memset(&list, 0, sizeof list);
+    list.size = (uint32_t)sizeof list;
+    memset(c->text_buffer, 0, sizeof c->text_buffer);
+    c->extra[25] = (int32_t)viva_text_wrap(c->call, ctx, &wr, &list);
+    c->extra[26] = (int32_t)list.count;
+    c->extra[27] = (int32_t)list.bytes;
+    memcpy(&item_len, c->text_buffer, sizeof item_len);
+    c->extra[28] = (int32_t)item_len;
+    c->extra[29] = (item_len == 16u && memcmp(c->text_buffer + 4, "alpha beta gamma", 16u) == 0) ? 1 : 0;
+    wr.max_lines = 0u;
+    c->extra[30] = (int32_t)viva_text_wrap(c->call, ctx, &wr, &list);
+    wr.max_lines = 4u;
+    wr.width = 0.0f;
+    c->extra[31] = (int32_t)viva_text_wrap(c->call, ctx, &wr, &list);
+
+    memset(&tw, 0, sizeof tw);
+    tw.size = (uint32_t)sizeof tw;
+    tw.text = &text;
+    tw.style = style;
+    tw.reserved = 1u;
+    c->extra[32] = (int32_t)viva_text_width(c->call, ctx, &tw, &full_w);
+    tw.reserved = 0u;
+    c->extra[33] = (int32_t)viva_text_width(c->call, ctx, &tw, NULL);
+}
+
 static VivaStatus VIVA_CALL on_paint(VivaCtx ctx, uint64_t owner, uint64_t generation,
                                      const VivaPaintInfo *info, void *user) {
     Client *c = (Client *)user;
@@ -621,6 +757,9 @@ static VivaStatus VIVA_CALL on_paint(VivaCtx ctx, uint64_t owner, uint64_t gener
     c->paint_now_ns = info->now_ns;
     if ((c->probe & 1u) == 0u) {
         return VIVA_OK;
+    }
+    if ((c->probe & 8u) != 0u) {
+        probe_text(c, ctx);
     }
 
     memset(&mc, 0, sizeof mc);
@@ -826,6 +965,161 @@ static VivaStatus declare_text(Client *c, VivaCtx ctx) {
     return declare_text_control(c, ctx, 32u, VIVA_ROLE_TEXTFIELD, &label_field, 320.0f, 32.0f);
 }
 
+/* Keymap probes (probe bit 3): fills c->extra from the declaration phase. */
+static void probe_keymap(Client *c, VivaCtx ctx) {
+    VivaStr text_p = SPAN("p");
+    VivaStr name_tab = SPAN("tab");
+    VivaStr name_nope = SPAN("nope");
+    VivaKeymapKeyArgs ka;
+    VivaKeymapPointerArgs pa;
+    VivaKeymapParseArgs sa;
+    VivaKeymapChordArgs ca;
+    VivaKeymapTextArgs ta;
+    VivaChordResult res;
+    VivaTextList list;
+    VivaChord ctrl_tab;
+    uint32_t valid = 0u;
+    uint32_t item_len = 0u;
+
+    memset(&ka, 0, sizeof ka);
+    ka.size = (uint32_t)sizeof ka;
+    ka.key = VIVA_KEYCODE_TAB;
+    ka.modifiers = VIVA_MODIFIER_CONTROL;
+    memset(&res, 0, sizeof res);
+    res.size = (uint32_t)sizeof res;
+    c->extra[34] = (int32_t)viva_keymap_from_key(c->call, ctx, &ka, &res);
+    c->extra[35] = (int32_t)res.ok;
+    c->extra[36] = (int32_t)res.chord.key;
+    c->extra[37] = (int32_t)res.chord.modifiers;
+
+    memset(&ka, 0, sizeof ka);
+    ka.size = (uint32_t)sizeof ka;
+    ka.modifiers = VIVA_MODIFIER_SHIFT | VIVA_MODIFIER_META;
+    ka.text = text_p;
+    memset(&res, 0, sizeof res);
+    res.size = (uint32_t)sizeof res;
+    c->extra[38] = (int32_t)viva_keymap_from_key(c->call, ctx, &ka, &res);
+    c->extra[39] = (int32_t)res.ok;
+    c->extra[40] = (int32_t)res.chord.char_code;
+    c->extra[41] = (int32_t)res.chord.modifiers;
+
+    memset(&ka, 0, sizeof ka);
+    ka.size = (uint32_t)sizeof ka;
+    ka.key = VIVA_KEYCODE_SHIFT_LEFT;
+    memset(&res, 0, sizeof res);
+    res.size = (uint32_t)sizeof res;
+    c->extra[42] = (int32_t)viva_keymap_from_key(c->call, ctx, &ka, &res);
+    c->extra[43] = (int32_t)res.ok;
+
+    ka.key = 0u;
+    ka.modifiers = 0x10u;
+    memset(&res, 0, sizeof res);
+    res.size = (uint32_t)sizeof res;
+    c->extra[44] = (int32_t)viva_keymap_from_key(c->call, ctx, &ka, &res);
+
+    memset(&pa, 0, sizeof pa);
+    pa.size = (uint32_t)sizeof pa;
+    pa.button = VIVA_POINTER_BUTTON_MIDDLE;
+    pa.modifiers = VIVA_MODIFIER_ALT;
+    memset(&res, 0, sizeof res);
+    res.size = (uint32_t)sizeof res;
+    c->extra[45] = (int32_t)viva_keymap_from_pointer(c->call, ctx, &pa, &res);
+    c->extra[46] = (int32_t)res.ok;
+    c->extra[47] = (int32_t)res.chord.button;
+    c->extra[48] = (int32_t)res.chord.modifiers;
+
+    pa.button = VIVA_POINTER_BUTTON_PRIMARY;
+    pa.modifiers = 0u;
+    memset(&res, 0, sizeof res);
+    res.size = (uint32_t)sizeof res;
+    c->extra[49] = (int32_t)viva_keymap_from_pointer(c->call, ctx, &pa, &res);
+    c->extra[50] = (int32_t)res.ok;
+
+    memset(&sa, 0, sizeof sa);
+    sa.size = (uint32_t)sizeof sa;
+    sa.modifiers = VIVA_MODIFIER_CONTROL;
+    sa.text = name_tab;
+    memset(&res, 0, sizeof res);
+    res.size = (uint32_t)sizeof res;
+    c->extra[51] = (int32_t)viva_keymap_parse(c->call, ctx, &sa, &res);
+    c->extra[52] = (int32_t)res.ok;
+    c->extra[53] = (int32_t)res.chord.key;
+    c->extra[54] = (int32_t)res.chord.modifiers;
+    ctrl_tab = res.chord;
+
+    memset(&sa, 0, sizeof sa);
+    sa.size = (uint32_t)sizeof sa;
+    sa.text = name_nope;
+    memset(&res, 0, sizeof res);
+    res.size = (uint32_t)sizeof res;
+    c->extra[55] = (int32_t)viva_keymap_parse(c->call, ctx, &sa, &res);
+    c->extra[56] = (int32_t)res.ok;
+
+    memset(&ca, 0, sizeof ca);
+    ca.size = (uint32_t)sizeof ca;
+    ca.chord = ctrl_tab;
+    c->extra[57] = (int32_t)viva_keymap_valid(c->call, ctx, &ca, &valid);
+    c->extra[58] = (int32_t)valid;
+    memset(&ca.chord, 0, sizeof ca.chord);
+    valid = 1u;
+    c->extra[59] = (int32_t)viva_keymap_valid(c->call, ctx, &ca, &valid);
+    c->extra[60] = (int32_t)valid;
+
+    memset(&ta, 0, sizeof ta);
+    ta.size = (uint32_t)sizeof ta;
+    ta.chord = ctrl_tab;
+    ta.buffer = c->text_buffer;
+    ta.capacity = (uint32_t)sizeof c->text_buffer;
+    memset(c->text_buffer, 0, sizeof c->text_buffer);
+    memset(&list, 0, sizeof list);
+    list.size = (uint32_t)sizeof list;
+    c->extra[61] = (int32_t)viva_keymap_label(c->call, ctx, &ta, &list);
+    c->extra[62] = (int32_t)list.count;
+    c->extra[63] = (int32_t)list.bytes;
+    memcpy(&item_len, c->text_buffer, sizeof item_len);
+    c->extra[64] = (int32_t)item_len;
+    c->extra[65] = (item_len == 8u && memcmp(c->text_buffer + 4, "Ctrl+Tab", 8u) == 0) ? 1 : 0;
+
+    ta.chord.modifiers = VIVA_MODIFIER_SHIFT | VIVA_MODIFIER_META;
+    ta.chord.key = 0u;
+    ta.chord.button = 0u;
+    ta.chord.char_code = (uint32_t)'p';
+    memset(c->text_buffer, 0, sizeof c->text_buffer);
+    memset(&list, 0, sizeof list);
+    list.size = (uint32_t)sizeof list;
+    c->extra[66] = (int32_t)viva_keymap_keycaps(c->call, ctx, &ta, &list);
+    c->extra[67] = (int32_t)list.count;
+    c->extra[68] = (int32_t)list.bytes;
+    memcpy(&item_len, c->text_buffer, sizeof item_len);
+    c->extra[69] = (int32_t)item_len;
+
+    ta.chord.modifiers = 0u;
+    memset(c->text_buffer, 0, sizeof c->text_buffer);
+    memset(&list, 0, sizeof list);
+    list.size = (uint32_t)sizeof list;
+    c->extra[70] = (int32_t)viva_keymap_name(c->call, ctx, &ta, &list);
+    c->extra[71] = (int32_t)list.count;
+    c->extra[72] = (int32_t)list.bytes;
+    memcpy(&item_len, c->text_buffer, sizeof item_len);
+    c->extra[73] = (item_len == 1u && c->text_buffer[4] == 'p') ? 1 : 0;
+
+    memset(&ta.chord, 0, sizeof ta.chord);
+    memset(&list, 0, sizeof list);
+    list.size = (uint32_t)sizeof list;
+    c->extra[74] = (int32_t)viva_keymap_label(c->call, ctx, &ta, &list);
+    c->extra[75] = (int32_t)list.count;
+
+    memset(&res, 0, sizeof res);
+    res.size = 4u;
+    c->extra[76] = (int32_t)viva_keymap_parse(c->call, ctx, &sa, &res);
+
+    ta.chord = ctrl_tab;
+    ta.chord.char_code = 300u;
+    memset(&list, 0, sizeof list);
+    list.size = (uint32_t)sizeof list;
+    c->extra[77] = (int32_t)viva_keymap_label(c->call, ctx, &ta, &list);
+}
+
 static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
     Client *c = (Client *)instance;
     VivaStr label_a = SPAN("Interact A");
@@ -837,6 +1131,9 @@ static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
     }
     if ((c->probe & 4u) != 0u) {
         probe_clipboard_image(c, ctx);
+    }
+    if ((c->probe & 8u) != 0u) {
+        probe_keymap(c, ctx);
     }
     if (c->scene == 1u) {
         return declare_paint_ext(c, ctx);
@@ -1222,6 +1519,14 @@ VIVA_PLUGIN_EXPORT VivaStatus VIVA_CALL viva_interact_after_after_close(void *in
 
 static uint32_t pack_color(VivaColor c) {
     return ((uint32_t)c.r << 24) | ((uint32_t)c.g << 16) | ((uint32_t)c.b << 8) | (uint32_t)c.a;
+}
+
+VIVA_PLUGIN_EXPORT int32_t VIVA_CALL viva_interact_extra(void *instance, uint32_t which) {
+    Client *c = (Client *)instance;
+    if (c == NULL || which >= 96u) {
+        return 0;
+    }
+    return c->extra[which];
 }
 
 VIVA_PLUGIN_EXPORT int32_t VIVA_CALL viva_interact_paint_ext(void *instance, uint64_t which, uint64_t unused) {
