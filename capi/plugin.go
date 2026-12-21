@@ -70,8 +70,14 @@ type Instance struct {
 	// focusMu guards the focus-change registrations of the controls declared
 	// in the last draw and the focus state seen in the last paint. The UI
 	// thread writes them during View/Draw; Disable clears them from any thread.
-	focusMu       sync.Mutex
-	focusNodes    map[gfx.ID]focusNode
+	focusMu    sync.Mutex
+	focusNodes map[gfx.ID]focusNode
+
+	// textMu guards the text-service registrations of the controls declared in
+	// the last draw, keyed by control key. The UI thread writes them during
+	// View/Draw; Disable clears them from any thread.
+	textMu        sync.Mutex
+	textNodes     map[uint32]*textNode
 	nextFocus     map[gfx.ID]focusNode
 	lastFocus     gfx.ID
 	lastFocusNode focusNode
@@ -551,6 +557,7 @@ func (i *Instance) drainAndDestroy() error {
 	i.clearShortcutClaims()
 	i.clearDrag()
 	i.resetFocus()
+	i.resetTextInputs()
 	i.resetForms()
 	releaseImageResources(i)
 	releaseTreeResources(i)

@@ -3,6 +3,10 @@
 package capi_test
 
 import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -368,9 +372,9 @@ func TestInteractPointerScrollCursorAndKeyFlags(t *testing.T) {
 
 	// A release event carries the release flag.
 	if result, ok := page.RouteKey(gfx.KeyEvent{
-		Key:       gfx.KeyTab,
-		Target:    hitB.ID,
-		Release:   true,
+		Key:     gfx.KeyTab,
+		Target:  hitB.ID,
+		Release: true,
 	}); !ok || !result.Handled {
 		t.Fatalf("release RouteKey: ok=%v handled=%v", ok, result.Handled)
 	}
@@ -479,6 +483,291 @@ func TestInteractPaintExtPrimitives(t *testing.T) {
 	}
 	if ext(25) != 1 {
 		t.Fatalf("paint info now_ns is negative")
+	}
+}
+
+// testClipboardPNG returns a small valid PNG for clipboard image tests.
+func testClipboardPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	for y := 0; y < 4; y++ {
+		for x := 0; x < 4; x++ {
+			img.Set(x, y, color.RGBA{R: uint8(20 * x), G: uint8(40 * y), B: 200, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	return buf.Bytes()
+}
+
+// TestInteractClipboardImage covers VIVA_OP_CLIPBOARD_IMAGE: the size probe
+// when the buffer is missing or too small, the copy into a sufficient buffer,
+// and an empty clipboard.
+func TestInteractClipboardImage(t *testing.T) {
+	lib := openInteractLibrary(t)
+	slot := interactMount(t, lib)
+	driver, _ := openInteractDriver(t, func() {
+		ui.Column().Fill().Pad(16).Gap(8).Children(func() { slot.View() })
+	})
+	instance := slot.InstancePointer()
+	if got := interactCall(t, lib, "viva_interact_set_scene", instance, 1, 0); got != 0 {
+		t.Fatalf("set scene: %s", capi.Status(got))
+	}
+	if got := interactCall(t, lib, "viva_interact_set_probe", instance, 4, 0); got != 0 {
+		t.Fatalf("set probe: %s", capi.Status(got))
+	}
+	ext := func(which uint32) int {
+		return int(interactCall(t, lib, "viva_interact_paint_ext", instance, uint64(which), 0))
+	}
+	ok := int(capi.StatusOK)
+	limit := int(capi.StatusLimit)
+
+	slot.Invalidate()
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint: %v", err)
+	}
+	if ext(26) != ok || ext(27) != 0 || ext(28) != 0 || ext(31) != 0 {
+		t.Fatalf("empty clipboard: status=%s len=%d flags=%d match=%d",
+			capi.Status(ext(26)), ext(27), ext(28), ext(31))
+	}
+
+	payload := testClipboardPNG(t)
+	if err := driver.SetClipboardImage(payload); err != nil {
+		t.Fatalf("SetClipboardImage: %v", err)
+	}
+	slot.Invalidate()
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint with image: %v", err)
+	}
+	if ext(26) != limit || ext(27) != len(payload) || ext(28)&1 == 0 {
+		t.Fatalf("size probe: status=%s len=%d flags=%d, want LIMIT/%d/present",
+			capi.Status(ext(26)), ext(27), ext(28), len(payload))
+	}
+	if ext(29) != limit {
+		t.Fatalf("small buffer: status=%s, want LIMIT", capi.Status(ext(29)))
+	}
+	if ext(30) != ok || ext(31) != 1 {
+		t.Fatalf("copy: status=%s match=%d, want OK and matching bytes", capi.Status(ext(30)), ext(31))
+	}
+}
+
+const (
+	capiTextEventInsert            = 1
+	capiTextEventSetMarked         = 2
+	capiTextEventUnmark            = 3
+	capiTextEventCommand           = 4
+	capiTextEventSetSelection      = 5
+	capiTextEventPaste             = 6
+	capiTextEventPasteNoText       = 7
+	capiTextEventCancelComposition = 8
+	capiTextCommandDeleteBackward  = 1
+	capiPasteNoText                = 1
+)
+
+// TestInteractTextInputIMEAndPaste covers the text-service protocol of
+// VIVA_OP_CONTROL: preedit (marked text), commit, explicit cancellation, a
+// normalized editing command, paste interception and a paste without text.
+func TestInteractTextInputIMEAndPaste(t *testing.T) {
+	lib := openInteractLibrary(t)
+	slot := interactMount(t, lib)
+	driver, _ := openInteractDriver(t, func() {
+		ui.Column().Fill().Pad(16).Gap(8).Children(func() { slot.View() })
+	})
+	instance := slot.InstancePointer()
+	if got := interactCall(t, lib, "viva_interact_set_scene", instance, 2, 0); got != 0 {
+		t.Fatalf("set scene: %s", capi.Status(got))
+	}
+	text := func(which uint32) int {
+		return int(interactCall(t, lib, "viva_interact_text", instance, uint64(which), 0))
+	}
+	slot.Invalidate()
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint: %v", err)
+	}
+
+	snap := driver.Snapshot()
+	hitText := hitOf(t, snap, "Interact Text")
+	hitField := hitOf(t, snap, "Interact Field")
+	if hitText.ID.IsZero() || hitField.ID.IsZero() || hitText.ID == hitField.ID {
+		t.Fatalf("text hits: terminal=%v field=%v", hitText.ID, hitField.ID)
+	}
+	if node := accessNodeByLabel(t, driver.Accessibility(), "Interact Text"); !node.Focusable || node.Role != gfx.RoleTextField {
+		t.Fatalf("text control accessibility node = %+v, want a focusable text role", node)
+	}
+
+	center := gfx.Point{X: hitText.Bounds.X + hitText.Bounds.Width/2, Y: hitText.Bounds.Y + hitText.Bounds.Height/2}
+	if err := driver.Click(center.X, center.Y); err != nil {
+		t.Fatalf("Click terminal: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint after click: %v", err)
+	}
+
+	// Preedit: the input method composes "nihao"; the host hands the state in
+	// and the plugin returns the updated editor state.
+	if err := driver.Compose("nihao"); err != nil {
+		t.Fatalf("Compose nihao: %v", err)
+	}
+	if text(0) != 1 || text(1) != capiTextEventSetMarked || text(4) != 5 || text(5) != 'n' {
+		t.Fatalf("preedit: events=%d kind=%d textlen=%d first=%d", text(0), text(1), text(4), text(5))
+	}
+	if text(8) != 5 || text(9) != 5 {
+		t.Fatalf("preedit marked selection = %d..%d, want 5..5", text(8), text(9))
+	}
+	if text(12) != 1 || text(13) != 1 || text(14) != 0 {
+		t.Fatalf("preedit callback: owner=%d gen=%d bad=%d", text(12), text(13), text(14))
+	}
+	if text(24) != 5 || text(25) != 'n' || text(31)&1 == 0 {
+		t.Fatalf("preedit state value len=%d first=%d flags=%#x, want 5/'n' composing", text(24), text(25), text(31))
+	}
+
+	// A second preedit update sees the previous state on entry.
+	if err := driver.Compose("ni"); err != nil {
+		t.Fatalf("Compose ni: %v", err)
+	}
+	if text(19) != 5 || text(20) != 'n' {
+		t.Fatalf("preedit state in len=%d first=%d, want 5/'n'", text(19), text(20))
+	}
+	if text(24) != 2 || text(25) != 'n' {
+		t.Fatalf("preedit update value len=%d, want 2", text(24))
+	}
+
+	// Commit: the input method commits "你好", replacing the preedit.
+	if err := driver.Type("你好"); err != nil {
+		t.Fatalf("Type commit: %v", err)
+	}
+	if text(0) != 3 || text(1) != capiTextEventInsert || text(4) != 6 || text(19) != 2 || text(20) != 'n' {
+		t.Fatalf("commit: events=%d kind=%d len=%d state_in=%d/%d",
+			text(0), text(1), text(4), text(19), text(20))
+	}
+	if text(24) != 6 || text(29) != 6 || text(30) != 6 {
+		t.Fatalf("commit state: value len=%d selection=%d..%d, want 6/6..6", text(24), text(29), text(30))
+	}
+	if text(31)&1 != 0 {
+		t.Fatalf("commit state flags = %#x, still composing", text(31))
+	}
+
+	// Explicit cancellation restores the empty value and clears composing.
+	if err := driver.Compose("hao"); err != nil {
+		t.Fatalf("Compose hao: %v", err)
+	}
+	if text(24) != 3 {
+		t.Fatalf("second preedit value len=%d, want 3", text(24))
+	}
+	if err := driver.CancelComposition(); err != nil {
+		t.Fatalf("CancelComposition: %v", err)
+	}
+	if text(1) != capiTextEventCancelComposition || text(19) != 3 || text(20) != 'h' {
+		t.Fatalf("cancel: kind=%d state_in=%d/%d", text(1), text(19), text(20))
+	}
+	if text(24) != 0 || text(31)&1 != 0 {
+		t.Fatalf("cancel value len=%d flags=%#x, want 0 and not composing", text(24), text(31))
+	}
+
+	// An empty composition ends the composition without committing.
+	if err := driver.Compose("a"); err != nil {
+		t.Fatalf("Compose a: %v", err)
+	}
+	if err := driver.Compose(""); err != nil {
+		t.Fatalf("Compose empty: %v", err)
+	}
+	if text(1) != capiTextEventUnmark {
+		t.Fatalf("empty compose kind=%d, want unmark", text(1))
+	}
+
+	if err := driver.CancelComposition(); err != nil {
+		t.Fatalf("CancelComposition after unmark: %v", err)
+	}
+	if text(24) != 0 {
+		t.Fatalf("cancel after unmark value len=%d, want 0", text(24))
+	}
+
+	// A paste with text reaches on_paste first; returning 0 lets the editor
+	// take it, so the text event follows.
+	driver.SetClipboard("pasted text")
+	if _, err := driver.ShortcutChord(gfx.ModifierMeta, 'v'); err != nil {
+		t.Fatalf("paste shortcut: %v", err)
+	}
+	if text(15) != 1 || text(17) != 11 || text(18) != 'p' || text(16) != 0 {
+		t.Fatalf("paste offer: events=%d len=%d first=%d flags=%d", text(15), text(17), text(18), text(16))
+	}
+	if text(21) != 1 || text(22) != 1 || text(23) != 0 {
+		t.Fatalf("paste callback: owner=%d gen=%d bad=%d", text(21), text(22), text(23))
+	}
+	if text(1) != capiTextEventPaste || text(4) != 11 || text(24) != 11 || text(25) != 'p' {
+		t.Fatalf("paste event: kind=%d len=%d value len=%d first=%d", text(1), text(4), text(24), text(25))
+	}
+
+	// Returning nonzero takes the paste: the editor sees no event.
+	if got := interactCall(t, lib, "viva_interact_set_paste_take", instance, 1, 0); got != 0 {
+		t.Fatalf("set paste take: %s", capi.Status(got))
+	}
+	eventsBefore := text(0)
+	driver.SetClipboard("skip me")
+	if _, err := driver.ShortcutChord(gfx.ModifierMeta, 'v'); err != nil {
+		t.Fatalf("taken paste shortcut: %v", err)
+	}
+	if text(15) != 2 || text(17) != 7 || text(18) != 's' || text(0) != eventsBefore {
+		t.Fatalf("taken paste: offers=%d len=%d first=%d events=%d (want %d)",
+			text(15), text(17), text(18), text(0), eventsBefore)
+	}
+
+	// A paste asked for while the clipboard holds no text carries the no-text
+	// flag so a terminal can take an image instead.
+	driver.SetClipboard("")
+	if _, err := driver.ShortcutChord(gfx.ModifierMeta, 'v'); err != nil {
+		t.Fatalf("no-text paste shortcut: %v", err)
+	}
+	if text(15) != 3 || text(16)&capiPasteNoText == 0 || text(17) != 0 {
+		t.Fatalf("no-text paste: offers=%d flags=%#x len=%d", text(15), text(16), text(17))
+	}
+
+	// The text field takes normalized editing commands as text events.
+	fieldCenter := gfx.Point{X: hitField.Bounds.X + hitField.Bounds.Width/2, Y: hitField.Bounds.Y + hitField.Bounds.Height/2}
+	if err := driver.Click(fieldCenter.X, fieldCenter.Y); err != nil {
+		t.Fatalf("Click field: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint after field click: %v", err)
+	}
+	if err := driver.Key(gfx.KeyBackspace, 0); err != nil {
+		t.Fatalf("Key Backspace: %v", err)
+	}
+	if text(1) != capiTextEventCommand || text(2) != capiTextCommandDeleteBackward {
+		t.Fatalf("command: kind=%d command=%d, want command/delete-backward", text(1), text(2))
+	}
+
+	// A text callback on a non-text role, an unknown text flag and a nonzero
+	// reserved field are refused.
+	if got := interactCall(t, lib, "viva_interact_set_probe", instance, 2, 0); got != 0 {
+		t.Fatalf("set probe: %s", capi.Status(got))
+	}
+	slot.Invalidate()
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint with text probe: %v", err)
+	}
+	invalid := int(capi.StatusInvalidArg)
+	if text(26) != invalid || text(27) != invalid || text(28) != invalid {
+		t.Fatalf("text probes: role=%s flags=%s reserved=%s, want all INVALID_ARG",
+			capi.Status(text(26)), capi.Status(text(27)), capi.Status(text(28)))
+	}
+	if got := interactCall(t, lib, "viva_interact_set_probe", instance, 0, 0); got != 0 {
+		t.Fatalf("clear probe: %s", capi.Status(got))
+	}
+
+	// Disabling the slot stops text and paste callbacks as well.
+	if err := slot.Disable(); err != nil {
+		t.Fatalf("Disable: %v", err)
+	}
+	if err := driver.Paint(); err != nil {
+		t.Fatalf("Paint after disable: %v", err)
+	}
+	before := text(0)
+	_ = driver.Type("x")
+	if text(0) != before {
+		t.Fatalf("text callback after disable: %d -> %d", before, text(0))
 	}
 }
 

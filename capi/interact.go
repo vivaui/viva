@@ -10,6 +10,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/window"
 )
 
 // focusValues is the pending VIVA_OP_FOCUS configuration for the next element
@@ -256,7 +257,13 @@ func apiControl(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int
 		stats.rejectedInvalid.Add(1)
 		return statusInvalidArg
 	}
-	if *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsReserved)) != 0 {
+	if *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsReserved)) != 0 ||
+		*(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsReserved2)) != 0 {
+		stats.rejectedInvalid.Add(1)
+		return statusInvalidArg
+	}
+	textFlags := *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsTextFlags))
+	if textFlags&^controlTextMaskAll != 0 {
 		stats.rejectedInvalid.Add(1)
 		return statusInvalidArg
 	}
@@ -280,6 +287,15 @@ func apiControl(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int
 	pointerUser := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsPointerUser))
 	onScroll := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsOnScroll))
 	scrollUser := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsScrollUser))
+	onText := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsOnText))
+	textUser := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsTextUser))
+	onPaste := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsOnPaste))
+	pasteUser := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsPasteUser))
+	if (textFlags != 0 || onText != 0 || onPaste != 0) && role != gfx.RoleTextField && role != gfx.RoleTerminal {
+		// The platform text service is asked only for text fields and terminals.
+		stats.rejectedInvalid.Add(1)
+		return statusInvalidArg
+	}
 	handlers := &ui.Handlers{Role: role, Cursor: gfx.PointerCursor(cursorValue)}
 	if onKey != 0 {
 		node := keyNode{
@@ -318,6 +334,20 @@ func apiControl(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int
 		inst := s.inst
 		handlers.Scroll = func(event gfx.ScrollEvent) gfx.EventResult {
 			return inst.invokeScroll(node, event)
+		}
+	}
+	if onText != 0 || onPaste != 0 {
+		node := s.inst.textNodeFor(key)
+		node.callback = onText
+		node.user = textUser
+		node.paste = onPaste
+		node.pasteUser = pasteUser
+		node.flags = textFlags
+		node.owner = owner
+		node.generation = generation
+		inst := s.inst
+		handlers.Text = func(window.TextInputContext) *window.TextInput {
+			return node.input(inst)
 		}
 	}
 	s.setKey(key)

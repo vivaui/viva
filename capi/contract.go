@@ -238,6 +238,8 @@ type Counters struct {
 	KeyCallbacks         int64
 	PointerCallbacks     int64
 	ScrollCallbacks      int64
+	TextCallbacks        int64
+	PasteCallbacks       int64
 	FocusCallbacks       int64
 	EditCallbacks        int64
 	TextField            int64
@@ -352,6 +354,8 @@ type counters struct {
 	keyCallbacks         atomic.Int64
 	pointerCallbacks     atomic.Int64
 	scrollCallbacks      atomic.Int64
+	textCallbacks        atomic.Int64
+	pasteCallbacks       atomic.Int64
 	focusCallbacks       atomic.Int64
 	editCallbacks        atomic.Int64
 	textField            atomic.Int64
@@ -465,6 +469,8 @@ func Stats() Counters {
 		KeyCallbacks:         stats.keyCallbacks.Load(),
 		PointerCallbacks:     stats.pointerCallbacks.Load(),
 		ScrollCallbacks:      stats.scrollCallbacks.Load(),
+		TextCallbacks:        stats.textCallbacks.Load(),
+		PasteCallbacks:       stats.pasteCallbacks.Load(),
 		FocusCallbacks:       stats.focusCallbacks.Load(),
 		EditCallbacks:        stats.editCallbacks.Load(),
 		TextField:            stats.textField.Load(),

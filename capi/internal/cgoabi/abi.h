@@ -19,6 +19,10 @@ int32_t callPointer(uintptr_t fn, uint64_t owner, uint64_t generation,
     const VivaPointerEvent *event, uintptr_t user);
 int32_t callScroll(uintptr_t fn, uint64_t owner, uint64_t generation,
     const VivaScrollEvent *event, uintptr_t user);
+int32_t callText(uintptr_t fn, uint64_t owner, uint64_t generation,
+    const VivaTextEvent *event, VivaTextState *state, uintptr_t user);
+int32_t callPaste(uintptr_t fn, uint64_t owner, uint64_t generation,
+    const VivaPasteEvent *event, uintptr_t user);
 void callFocus(uintptr_t fn, uint64_t owner, uint64_t generation,
     const VivaFocusEvent *event, uintptr_t user);
 void callEdit(uintptr_t fn, uint64_t owner, uint64_t generation, const VivaEditEvent *event, uintptr_t user);

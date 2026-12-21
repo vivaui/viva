@@ -537,6 +537,9 @@ typedef struct VivaEditEvent VivaEditEvent;
 typedef struct VivaDragEvent VivaDragEvent;
 typedef struct VivaPointerEvent VivaPointerEvent;
 typedef struct VivaScrollEvent VivaScrollEvent;
+typedef struct VivaTextEvent VivaTextEvent;
+typedef struct VivaTextState VivaTextState;
+typedef struct VivaPasteEvent VivaPasteEvent;
 typedef struct VivaPaintInfo VivaPaintInfo;
 typedef struct VivaLayoutInfo VivaLayoutInfo;
 typedef int32_t (VIVA_CALL *VivaKeyCallback)(uint64_t owner, uint64_t generation, const VivaKeyEvent *event, void *user);
@@ -548,6 +551,8 @@ typedef int32_t (VIVA_CALL *VivaDragAcceptCallback)(uint64_t owner, uint64_t gen
 typedef void (VIVA_CALL *VivaDragDropCallback)(uint64_t owner, uint64_t generation, const VivaDragEvent *event, void *user);
 typedef int32_t (VIVA_CALL *VivaPointerCallback)(uint64_t owner, uint64_t generation, const VivaPointerEvent *event, void *user);
 typedef int32_t (VIVA_CALL *VivaScrollCallback)(uint64_t owner, uint64_t generation, const VivaScrollEvent *event, void *user);
+typedef int32_t (VIVA_CALL *VivaTextCallback)(uint64_t owner, uint64_t generation, const VivaTextEvent *event, VivaTextState *state, void *user);
+typedef int32_t (VIVA_CALL *VivaPasteCallback)(uint64_t owner, uint64_t generation, const VivaPasteEvent *event, void *user);
 
 /* Paint callbacks. ctx is a paint context valid only while the callback runs;
    paint operations reject it once it returns and reject any other phase. */
@@ -569,6 +574,9 @@ typedef VivaStatus (VIVA_CALL *VivaLayoutCallback)(VivaCtx ctx, uint64_t owner, 
 		"VivaDragEvent":    true,
 		"VivaPointerEvent": true,
 		"VivaScrollEvent":  true,
+		"VivaTextEvent":    true,
+		"VivaTextState":    true,
+		"VivaPasteEvent":   true,
 		"VivaPaintInfo":    true,
 		"VivaLayoutInfo":   true,
 	}

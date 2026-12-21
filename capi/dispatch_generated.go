@@ -95,6 +95,7 @@ const (
 	opMonoCellSize       = uint32(284)
 	opRequestFrameIn     = uint32(285)
 	opTheme              = uint32(286)
+	opClipboardImage     = uint32(287)
 )
 
 // dispatchThread is the one entry a plugin calls for everything it declares. Both
@@ -280,6 +281,8 @@ func dispatchThread(ctx uint64, op uint32, args, out unsafe.Pointer, callerThrea
 		return apiRequestFrameIn(ctx, args, callerThread)
 	case opTheme:
 		return apiTheme(ctx, args, out, callerThread)
+	case opClipboardImage:
+		return apiClipboardImage(ctx, args, out, callerThread)
 	default:
 		stats.rejectedInvalid.Add(1)
 		return statusInvalidArg

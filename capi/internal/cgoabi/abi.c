@@ -70,6 +70,16 @@ int32_t callScroll(uintptr_t fn, uint64_t owner, uint64_t generation,
     return ((VivaScrollCallback)fn)(owner, generation, event, (void *)user);
 }
 
+int32_t callText(uintptr_t fn, uint64_t owner, uint64_t generation,
+    const VivaTextEvent *event, VivaTextState *state, uintptr_t user) {
+    return ((VivaTextCallback)fn)(owner, generation, event, state, (void *)user);
+}
+
+int32_t callPaste(uintptr_t fn, uint64_t owner, uint64_t generation,
+    const VivaPasteEvent *event, uintptr_t user) {
+    return ((VivaPasteCallback)fn)(owner, generation, event, (void *)user);
+}
+
 void callFocus(uintptr_t fn, uint64_t owner, uint64_t generation,
     const VivaFocusEvent *event, uintptr_t user) {
     ((VivaFocusCallback)fn)(owner, generation, event, (void *)user);

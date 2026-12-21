@@ -47,7 +47,17 @@ struct Client {
     uint32_t draw_after; /* 0 = off, else token slot + 1 */
     uint32_t cursor;     /* VIVA_CURSOR_* for the declared controls */
 
+    uint32_t paste_take; /* 1 = on_paste takes the paste */
+    char text_value[512];
+    uint32_t text_value_len;
+    VivaStatus text_probe[3];
+
     VivaStatus paint_ext[16];
+    VivaStatus clip_status[3];
+    uint32_t clip_len;
+    uint32_t clip_flags;
+    uint32_t clip_match;
+    char clip_buffer[4096];
     uint32_t paint_calls;
     uint32_t paint_bad;
     uint32_t paint_info_flags;
@@ -119,6 +129,34 @@ static int scroll_owner_ok = 1;
 static int scroll_generation_ok = 1;
 static int scroll_bad;
 
+static int text_events;
+static int text_last_kind;
+static int text_last_command;
+static int text_last_flags;
+static int text_last_text_len;
+static int text_last_text_first = -1;
+static int text_last_sel_start;
+static int text_last_sel_end;
+static int text_last_marked_start;
+static int text_last_marked_end;
+static int text_last_repl_start;
+static int text_last_repl_end;
+static int text_owner_ok = 1;
+static int text_generation_ok = 1;
+static int text_bad;
+static int text_in_len;
+static int text_in_first = -1;
+static int text_out_sel_start;
+static int text_out_sel_end;
+static int text_out_flags;
+static int paste_events;
+static int paste_last_flags;
+static int paste_last_len;
+static int paste_last_first = -1;
+static int paste_owner_ok = 1;
+static int paste_generation_ok = 1;
+static int paste_bad;
+
 static int deferred_runs;
 static int deferred_owner_ok = 1;
 static int deferred_generation_ok = 1;
@@ -173,6 +211,33 @@ static void reset_stats(void) {
     scroll_owner_ok = 1;
     scroll_generation_ok = 1;
     scroll_bad = 0;
+    text_events = 0;
+    text_last_kind = 0;
+    text_last_command = 0;
+    text_last_flags = 0;
+    text_last_text_len = 0;
+    text_last_text_first = -1;
+    text_last_sel_start = 0;
+    text_last_sel_end = 0;
+    text_last_marked_start = 0;
+    text_last_marked_end = 0;
+    text_last_repl_start = 0;
+    text_last_repl_end = 0;
+    text_owner_ok = 1;
+    text_generation_ok = 1;
+    text_bad = 0;
+    text_in_len = 0;
+    text_in_first = -1;
+    text_out_sel_start = 0;
+    text_out_sel_end = 0;
+    text_out_flags = 0;
+    paste_events = 0;
+    paste_last_flags = 0;
+    paste_last_len = 0;
+    paste_last_first = -1;
+    paste_owner_ok = 1;
+    paste_generation_ok = 1;
+    paste_bad = 0;
     deferred_runs = 0;
     deferred_owner_ok = 1;
     deferred_generation_ok = 1;
@@ -278,6 +343,116 @@ static int32_t VIVA_CALL on_scroll(uint64_t owner, uint64_t generation, const Vi
         scroll_generation_ok = 0;
     }
     return c->key_mode != 0 ? 1 : 0;
+}
+
+static int32_t VIVA_CALL on_text(uint64_t owner, uint64_t generation, const VivaTextEvent *event,
+                                 VivaTextState *state, void *user) {
+    Client *c = (Client *)user;
+    uint32_t kind;
+    const char *value = state != NULL ? state->value.data : NULL;
+    uint32_t value_len = state != NULL ? state->value.len : 0u;
+    int composing;
+
+    if (c == NULL || event == NULL || state == NULL || event->size != (uint32_t)sizeof(VivaTextEvent) ||
+        state->size != (uint32_t)sizeof(VivaTextState)) {
+        text_bad = 1;
+        return VIVA_ERR_INVALID_ARG;
+    }
+    if (owner != c->owner) {
+        text_owner_ok = 0;
+    }
+    if (generation != c->generation) {
+        text_generation_ok = 0;
+    }
+    text_events++;
+    text_last_kind = (int)event->kind;
+    text_last_command = (int)event->command;
+    text_last_flags = (int)event->flags;
+    text_last_text_len = (int)event->text.len;
+    text_last_text_first = event->text.len > 0 ? (int)(unsigned char)event->text.data[0] : -1;
+    text_last_sel_start = (int)event->selection_start;
+    text_last_sel_end = (int)event->selection_end;
+    text_last_marked_start = (int)event->marked_start;
+    text_last_marked_end = (int)event->marked_end;
+    text_last_repl_start = (int)event->replacement_start;
+    text_last_repl_end = (int)event->replacement_end;
+    text_in_len = (int)value_len;
+    text_in_first = value_len > 0 ? (int)(unsigned char)value[0] : -1;
+
+    kind = event->kind;
+    composing = (state->flags & VIVA_TEXT_STATE_COMPOSING) != 0u;
+    if (kind == VIVA_TEXT_EVENT_INSERT || kind == VIVA_TEXT_EVENT_PASTE) {
+        if (composing) {
+            /* a commit replaces the preedit */
+            value_len = 0u;
+        }
+        if (value_len + event->text.len <= (uint32_t)sizeof c->text_value) {
+            if (value_len > 0u) {
+                memcpy(c->text_value, value, value_len);
+            }
+            if (event->text.len > 0u) {
+                memcpy(c->text_value + value_len, event->text.data, event->text.len);
+            }
+            c->text_value_len = value_len + event->text.len;
+        }
+        state->flags &= ~(uint32_t)VIVA_TEXT_STATE_COMPOSING;
+        state->selection_start = c->text_value_len;
+        state->selection_end = c->text_value_len;
+    } else if (kind == VIVA_TEXT_EVENT_SET_MARKED) {
+        if (event->text.len <= (uint32_t)sizeof c->text_value) {
+            if (event->text.len > 0u) {
+                memcpy(c->text_value, event->text.data, event->text.len);
+            }
+            c->text_value_len = event->text.len;
+        }
+        state->flags |= VIVA_TEXT_STATE_COMPOSING;
+        state->composition_start = 0u;
+        state->composition_end = event->text.len;
+        state->selection_start = event->marked_start;
+        state->selection_end = event->marked_end;
+    } else if (kind == VIVA_TEXT_EVENT_UNMARK) {
+        state->flags &= ~(uint32_t)VIVA_TEXT_STATE_COMPOSING;
+    } else if (kind == VIVA_TEXT_EVENT_CANCEL_COMPOSITION) {
+        state->flags &= ~(uint32_t)VIVA_TEXT_STATE_COMPOSING;
+        c->text_value_len = 0u;
+        state->selection_start = 0u;
+        state->selection_end = 0u;
+    } else if (kind == VIVA_TEXT_EVENT_COMMAND && event->command == VIVA_TEXT_COMMAND_DELETE_BACKWARD) {
+        if (c->text_value_len > 0u) {
+            c->text_value_len--;
+        }
+        state->selection_start = c->text_value_len;
+        state->selection_end = c->text_value_len;
+    } else if (kind == VIVA_TEXT_EVENT_SET_SELECTION) {
+        state->selection_start = event->selection_start;
+        state->selection_end = event->selection_end;
+    }
+    state->value.data = c->text_value;
+    state->value.len = c->text_value_len;
+    state->value.reserved = 0u;
+    text_out_sel_start = (int)state->selection_start;
+    text_out_sel_end = (int)state->selection_end;
+    text_out_flags = (int)state->flags;
+    return VIVA_OK;
+}
+
+static int32_t VIVA_CALL on_paste(uint64_t owner, uint64_t generation, const VivaPasteEvent *event, void *user) {
+    Client *c = (Client *)user;
+    if (c == NULL || event == NULL || event->size != (uint32_t)sizeof(VivaPasteEvent)) {
+        paste_bad = 1;
+        return 0;
+    }
+    if (owner != c->owner) {
+        paste_owner_ok = 0;
+    }
+    if (generation != c->generation) {
+        paste_generation_ok = 0;
+    }
+    paste_events++;
+    paste_last_flags = (int)event->flags;
+    paste_last_len = (int)event->text.len;
+    paste_last_first = event->text.len > 0 ? (int)(unsigned char)event->text.data[0] : -1;
+    return c->paste_take != 0u ? 1 : 0;
 }
 
 static void VIVA_CALL on_deferred(uint64_t owner, uint64_t generation, uint64_t token, void *user) {
@@ -537,6 +712,32 @@ static VivaStatus VIVA_CALL on_paint(VivaCtx ctx, uint64_t owner, uint64_t gener
     return VIVA_OK;
 }
 
+/* Runs in the declaration phase: the clipboard ops declare like any other. */
+static void probe_clipboard_image(Client *c, VivaCtx ctx) {
+    VivaClipboardImageArgs ca;
+    VivaClipboardImage ci;
+
+    memset(&ca, 0, sizeof ca);
+    ca.size = (uint32_t)sizeof ca;
+    memset(&ci, 0, sizeof ci);
+    ci.size = (uint32_t)sizeof ci;
+    c->clip_status[0] = viva_clipboard_image(c->call, ctx, &ca, &ci);
+    c->clip_len = ci.length;
+    c->clip_flags = ci.flags;
+    ca.buffer = c->clip_buffer;
+    ca.capacity = 4u;
+    memset(&ci, 0, sizeof ci);
+    ci.size = (uint32_t)sizeof ci;
+    c->clip_status[1] = viva_clipboard_image(c->call, ctx, &ca, &ci);
+    ca.capacity = (uint32_t)sizeof c->clip_buffer;
+    memset(&ci, 0, sizeof ci);
+    ci.size = (uint32_t)sizeof ci;
+    c->clip_status[2] = viva_clipboard_image(c->call, ctx, &ca, &ci);
+    c->clip_match = (ci.flags & VIVA_CLIPBOARD_IMAGE_PRESENT) != 0u && ci.length == c->clip_len &&
+                    c->clip_len > 0u && (uint32_t)(unsigned char)c->clip_buffer[0] == 0x89u &&
+                    (uint32_t)(unsigned char)c->clip_buffer[1] == 'P' && ci.length <= (uint32_t)sizeof c->clip_buffer;
+}
+
 static VivaStatus declare_paint_ext(Client *c, VivaCtx ctx) {
     VivaStr label = SPAN("Interact Paint");
     VivaLayoutArgs l;
@@ -580,6 +781,51 @@ static VivaStatus declare_paint_ext(Client *c, VivaCtx ctx) {
     return viva_control(c->call, ctx, &a, &state);
 }
 
+static VivaStatus declare_text_control(Client *c, VivaCtx ctx, uint32_t key, uint32_t role, const VivaStr *label,
+                                       float width, float height) {
+    VivaLayoutArgs l;
+    VivaControlArgs a;
+    VivaStatus st;
+    uint32_t state = 0u;
+
+    memset(&l, 0, sizeof l);
+    l.size = (uint32_t)sizeof l;
+    l.mask = VIVA_LAYOUT_WIDTH | VIVA_LAYOUT_HEIGHT;
+    l.width = width;
+    l.height = height;
+    st = viva_layout(c->call, ctx, &l);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    memset(&a, 0, sizeof a);
+    a.size = (uint32_t)sizeof a;
+    a.key = key;
+    a.role = role;
+    a.label = label;
+    a.text_flags = role == VIVA_ROLE_TERMINAL
+        ? (VIVA_CONTROL_TEXT_KEY_RELEASES | VIVA_CONTROL_TEXT_ALT_SENDS_ESCAPE)
+        : 0u;
+    a.on_text = on_text;
+    a.text_user = c;
+    a.on_paste = on_paste;
+    a.paste_user = c;
+    a.owner = c->owner;
+    a.generation = c->generation;
+    return viva_control(c->call, ctx, &a, &state);
+}
+
+static VivaStatus declare_text(Client *c, VivaCtx ctx) {
+    VivaStr label_term = SPAN("Interact Text");
+    VivaStr label_field = SPAN("Interact Field");
+    VivaStatus st;
+
+    st = declare_text_control(c, ctx, 31u, VIVA_ROLE_TERMINAL, &label_term, 320.0f, 120.0f);
+    if (st != VIVA_OK) {
+        return st;
+    }
+    return declare_text_control(c, ctx, 32u, VIVA_ROLE_TEXTFIELD, &label_field, 320.0f, 32.0f);
+}
+
 static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
     Client *c = (Client *)instance;
     VivaStr label_a = SPAN("Interact A");
@@ -589,8 +835,37 @@ static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
     if (c == NULL || c->call == NULL) {
         return VIVA_ERR_INVALID_ARG;
     }
+    if ((c->probe & 4u) != 0u) {
+        probe_clipboard_image(c, ctx);
+    }
     if (c->scene == 1u) {
         return declare_paint_ext(c, ctx);
+    }
+    if (c->scene == 2u) {
+        VivaControlArgs bad;
+        uint32_t unused = 0u;
+        st = declare_text(c, ctx);
+        if (st != VIVA_OK) {
+            return st;
+        }
+        if ((c->probe & 2u) != 0u) {
+            memset(&bad, 0, sizeof bad);
+            bad.size = (uint32_t)sizeof bad;
+            bad.key = 33u;
+            bad.role = VIVA_ROLE_BUTTON;
+            bad.on_text = on_text;
+            bad.text_user = c;
+            bad.owner = c->owner;
+            bad.generation = c->generation;
+            c->text_probe[0] = viva_control(c->call, ctx, &bad, &unused);
+            bad.role = VIVA_ROLE_TERMINAL;
+            bad.text_flags = 0x80000000u;
+            c->text_probe[1] = viva_control(c->call, ctx, &bad, &unused);
+            bad.text_flags = 0u;
+            bad.reserved2 = 1u;
+            c->text_probe[2] = viva_control(c->call, ctx, &bad, &unused);
+        }
+        return VIVA_OK;
     }
     if ((c->probe & 1u) != 0u) {
         VivaFocusArgs sf = { (uint32_t)sizeof(VivaFocusArgs), 0u, 0u, 0u, on_focus, c, c->owner,
@@ -724,6 +999,57 @@ VIVA_PLUGIN_EXPORT VivaStatus VIVA_CALL viva_interact_set_draw_after(void *insta
     }
     c->draw_after = slot + 1u;
     return VIVA_OK;
+}
+
+VIVA_PLUGIN_EXPORT VivaStatus VIVA_CALL viva_interact_set_paste_take(void *instance, uint32_t take) {
+    Client *c = (Client *)instance;
+    if (c == NULL) {
+        return VIVA_ERR_INVALID_ARG;
+    }
+    c->paste_take = take;
+    return VIVA_OK;
+}
+
+VIVA_PLUGIN_EXPORT int32_t VIVA_CALL viva_interact_text(void *instance, uint32_t which) {
+    Client *c = (Client *)instance;
+    if (c == NULL) {
+        return -1;
+    }
+    switch (which) {
+    case 0: return text_events;
+    case 1: return text_last_kind;
+    case 2: return text_last_command;
+    case 3: return text_last_flags;
+    case 4: return text_last_text_len;
+    case 5: return text_last_text_first;
+    case 6: return text_last_sel_start;
+    case 7: return text_last_sel_end;
+    case 8: return text_last_marked_start;
+    case 9: return text_last_marked_end;
+    case 10: return text_last_repl_start;
+    case 11: return text_last_repl_end;
+    case 12: return text_owner_ok;
+    case 13: return text_generation_ok;
+    case 14: return text_bad;
+    case 15: return paste_events;
+    case 16: return paste_last_flags;
+    case 17: return paste_last_len;
+    case 18: return paste_last_first;
+    case 19: return text_in_len;
+    case 20: return text_in_first;
+    case 21: return paste_owner_ok;
+    case 22: return paste_generation_ok;
+    case 23: return paste_bad;
+    case 24: return (int32_t)c->text_value_len;
+    case 25: return c->text_value_len > 0u ? (int)(unsigned char)c->text_value[0] : -1;
+    case 26: return (int32_t)c->text_probe[0];
+    case 27: return (int32_t)c->text_probe[1];
+    case 28: return (int32_t)c->text_probe[2];
+    case 29: return text_out_sel_start;
+    case 30: return text_out_sel_end;
+    case 31: return text_out_flags;
+    default: return -1;
+    }
 }
 
 VIVA_PLUGIN_EXPORT VivaStatus VIVA_CALL viva_interact_set_cursor(void *instance, uint32_t cursor) {
@@ -918,6 +1244,12 @@ VIVA_PLUGIN_EXPORT int32_t VIVA_CALL viva_interact_paint_ext(void *instance, uin
     case 23: return (int32_t)pack_color(c->theme_fg);
     case 24: return (int32_t)pack_color(c->theme_primary);
     case 25: return c->paint_now_ns >= 0 ? 1 : 0;
+    case 26: return (int32_t)c->clip_status[0];
+    case 27: return (int32_t)c->clip_len;
+    case 28: return (int32_t)c->clip_flags;
+    case 29: return (int32_t)c->clip_status[1];
+    case 30: return (int32_t)c->clip_status[2];
+    case 31: return (int32_t)c->clip_match;
     default: return -1;
     }
 }
