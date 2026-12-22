@@ -270,6 +270,34 @@ func TestCanvasMatchesGoReferenceAndPixels(t *testing.T) {
 	}
 }
 
+// Supplying the frame timestamp in VivaPaintInfo must not make a static
+// canvas time-dependent. Exercise the memoized View path, not slot.Draw.
+func TestCanvasStaticPaintMemo(t *testing.T) {
+	lib := openCanvasLibrary(t)
+	slot := mountCanvas(t, lib, 0)
+	paints := func() int32 {
+		return canvasCall(t, lib, "viva_canvas_stat", slot.InstancePointer(), 1, 0)
+	}
+	session := openHeadlessView(t, func() {
+		ui.Column().Fill().Children(slot.View)
+	}, ui.PageConfig{}, headless.Options{Scale: 1, ReferenceText: true})
+	if got := paints(); got != 1 {
+		t.Fatalf("initial paint callbacks = %d, want 1", got)
+	}
+	for frame, want := range []int32{1, 2, 2} {
+		if frame == 1 {
+			slot.Invalidate()
+		}
+		if err := session.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		if got := paints(); got != want {
+			t.Fatalf("paint callbacks = %d, want %d", got, want)
+		}
+		hitOf(t, session.Snapshot(), "Canvas Edit")
+	}
+}
+
 func TestCanvasHitFocusKeyboard(t *testing.T) {
 	lib := openCanvasLibrary(t)
 	slot := mountCanvas(t, lib, 0)
