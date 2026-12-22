@@ -822,12 +822,20 @@ func (m *MenuItems) submenuKey(event gfx.KeyEvent, inside bool) (gfx.EventResult
 	return gfx.EventResult{}, false
 }
 
-// menuWheel scrolls an open Menu the wheel is over.
-func (p *Page) MenuWheel(event gfx.ScrollEvent) (gfx.EventResult, bool) {
+// menuAtWheel is the open Menu the wheel is over, without scrolling it.
+func (p *Page) menuAtWheel(event gfx.ScrollEvent) *MenuItems {
 	for _, m := range p.menus {
 		if _, inside := event.Target.In(m.scope); inside {
-			return gfx.EventResult{Handled: true, Repaint: m.Scroll.Wheel(event)}, true
+			return m
 		}
+	}
+	return nil
+}
+
+// MenuWheel scrolls an open Menu the wheel is over.
+func (p *Page) MenuWheel(event gfx.ScrollEvent) (gfx.EventResult, bool) {
+	if m := p.menuAtWheel(event); m != nil {
+		return gfx.EventResult{Handled: true, Repaint: m.Scroll.Wheel(event)}, true
 	}
 	return gfx.EventResult{}, false
 }

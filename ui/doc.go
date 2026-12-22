@@ -131,6 +131,9 @@
 // A ScrollArea keeps its offset in the page under the identity it is given, so
 // the application holds no scroll state: ui.Scroll(), ScrollAt for an offset,
 // Page.Wheel for the wheel, and Box.ScrollState() to move it by program.
+// A host that handles the wheel itself calls Page.RouteOverlayWheel before its
+// own handlers so an open overlay keeps priority, then Page.RouteWheel for the
+// rest of the page.
 //
 // Tables, tab strips, selects and dialogs are declared in the same way (Table,
 // Tabs, Select, Dialog): each is painted by the component of that name in package

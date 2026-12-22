@@ -375,12 +375,20 @@ func (p *Page) ComboText(ID gfx.ID) *window.TextInput {
 	return nil
 }
 
-// comboWheel scrolls the open list of a Combobox the wheel is over.
-func (p *Page) ComboWheel(event gfx.ScrollEvent) (gfx.EventResult, bool) {
+// comboAtWheel is the open Combobox list the wheel is over, without scrolling it.
+func (p *Page) comboAtWheel(event gfx.ScrollEvent) *ComboState {
 	for _, s := range p.combos {
 		if _, inside := event.Target.In(s.ids.options); inside && s.list.Open {
-			return gfx.EventResult{Handled: true, Repaint: s.list.Wheel(event)}, true
+			return s
 		}
+	}
+	return nil
+}
+
+// ComboWheel scrolls the open list of a Combobox the wheel is over.
+func (p *Page) ComboWheel(event gfx.ScrollEvent) (gfx.EventResult, bool) {
+	if s := p.comboAtWheel(event); s != nil {
+		return gfx.EventResult{Handled: true, Repaint: s.list.Wheel(event)}, true
 	}
 	return gfx.EventResult{}, false
 }
