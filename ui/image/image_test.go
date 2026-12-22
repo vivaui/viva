@@ -205,3 +205,173 @@ func BenchmarkViewPaint(b *testing.B) {
 		draw(m.page, m.canvas, m.viewPage)
 	}
 }
+
+// Wheel zooms around the pointer: the bitmap point under it stays under it.
+func TestWheelZoomAnchorsAtPointer(t *testing.T) {
+	m := new(model)
+	open(t, m)
+	m.view.ZoomAt(gfx.Point{X: 100, Y: 60}, 2)
+	draw(m.page, m.canvas, m.viewPage)
+	before := paintedImage(t, m.canvas).Bounds
+	anchor := gfx.Point{X: 60, Y: 40}
+	bitmapX := (anchor.X - before.X) / before.Width * float32(testBitmap.Width)
+	bitmapY := (anchor.Y - before.Y) / before.Height * float32(testBitmap.Height)
+
+	if result := m.view.Wheel(gfx.ScrollEvent{X: anchor.X, Y: anchor.Y, DeltaY: -40}); !result.Handled || !result.Repaint {
+		t.Fatalf("wheel = %+v, want a handled zoom", result)
+	}
+	draw(m.page, m.canvas, m.viewPage)
+	after := paintedImage(t, m.canvas).Bounds
+	if after.Width <= before.Width {
+		t.Fatalf("wheel up did not zoom in: %+v -> %+v", before, after)
+	}
+	gotX := (anchor.X - after.X) / after.Width * float32(testBitmap.Width)
+	gotY := (anchor.Y - after.Y) / after.Height * float32(testBitmap.Height)
+	if !closeTo(gotX, bitmapX) || !closeTo(gotY, bitmapY) {
+		t.Fatalf("bitmap point under the pointer moved from %v,%v to %v,%v", bitmapX, bitmapY, gotX, gotY)
+	}
+	if result := m.view.Wheel(gfx.ScrollEvent{X: 300, Y: 40, DeltaY: -40}); result.Handled {
+		t.Fatal("wheel outside the view was handled")
+	}
+}
+
+// Wheel zoom is proportional to the travel: two half steps end where one full
+// step does, so a trackpad zooms continuously rather than in fixed steps.
+func TestWheelZoomIsProportionalToTravel(t *testing.T) {
+	widthAfter := func(steps ...float32) float32 {
+		t.Helper()
+		m := new(model)
+		open(t, m)
+		m.view.ZoomAt(gfx.Point{X: 100, Y: 60}, 2)
+		draw(m.page, m.canvas, m.viewPage)
+		for _, delta := range steps {
+			if result := m.view.Wheel(gfx.ScrollEvent{X: 100, Y: 60, DeltaY: delta, Precise: true}); !result.Handled {
+				t.Fatal("wheel was not handled")
+			}
+			draw(m.page, m.canvas, m.viewPage)
+		}
+		return paintedImage(t, m.canvas).Bounds.Width
+	}
+	if two, one := widthAfter(-5, -5), widthAfter(-10); !closeTo(two, one) {
+		t.Fatalf("two steps of -5 gave width %v, one of -10 gave %v", two, one)
+	}
+}
+
+// Drag pans the zoomed picture and clamps it so the viewport shows no empty
+// space; a press outside the view is left to the page.
+func TestDragPansAndClampsThePicture(t *testing.T) {
+	m := new(model)
+	open(t, m)
+	m.view.Zoom(16)
+	draw(m.page, m.canvas, m.viewPage)
+	before := paintedImage(t, m.canvas).Bounds
+
+	down := gfx.PointerEvent{Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, X: 100, Y: 60}
+	if result := m.view.Drag(down); !result.Handled {
+		t.Fatal("press on the picture was not handled")
+	}
+	move := down
+	move.Kind, move.X, move.Y, move.Captured = gfx.PointerMove, down.X+20, down.Y+10, true
+	if result := m.view.Drag(move); !result.Handled || !result.Repaint {
+		t.Fatalf("drag move = %+v, want a handled pan", result)
+	}
+	up := move
+	up.Kind = gfx.PointerUp
+	if result := m.view.Drag(up); !result.Handled {
+		t.Fatal("drag release was not handled")
+	}
+	draw(m.page, m.canvas, m.viewPage)
+	after := paintedImage(t, m.canvas).Bounds
+	if !closeTo(after.X-before.X, 20) || !closeTo(after.Y-before.Y, 10) {
+		t.Fatalf("drag moved the picture from %+v to %+v, want +20,+10", before, after)
+	}
+
+	m.view.Drag(down)
+	far := move
+	far.X, far.Y = 100000, -100000
+	m.view.Drag(far)
+	m.view.Drag(up)
+	draw(m.page, m.canvas, m.viewPage)
+	clamped := paintedImage(t, m.canvas).Bounds
+	if clamped.X > 0.001 || clamped.Y > 0.001 || clamped.X+clamped.Width < 200-.001 || clamped.Y+clamped.Height < 120-.001 {
+		t.Fatalf("clamped drag exposed empty space: %+v in 200x120", clamped)
+	}
+	if result := m.view.Drag(gfx.PointerEvent{Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, X: 300, Y: 60}); result.Handled {
+		t.Fatal("press outside the view was handled")
+	}
+}
+
+// ZoomBy keeps the viewport center over the same bitmap point and stops at the
+// zoom limits.
+func TestZoomByKeepsCenterAndLimits(t *testing.T) {
+	m := new(model)
+	open(t, m)
+	m.view.ZoomBy(2)
+	draw(m.page, m.canvas, m.viewPage)
+	zoomed := paintedImage(t, m.canvas).Bounds
+	if !closeTo(zoomed.X+zoomed.Width/2, 100) || !closeTo(zoomed.Y+zoomed.Height/2, 60) {
+		t.Fatalf("zoom around the center moved it to %+v", zoomed)
+	}
+
+	m.view.ZoomBy(1e6)
+	draw(m.page, m.canvas, m.viewPage)
+	maxed := paintedImage(t, m.canvas).Bounds
+	m.view.ZoomBy(1e6)
+	draw(m.page, m.canvas, m.viewPage)
+	if again := paintedImage(t, m.canvas).Bounds; !closeTo(again.Width, maxed.Width) || maxed.Width <= zoomed.Width {
+		t.Fatalf("zoom in after limit: %+v -> %+v (zoomed %+v)", maxed, again, zoomed)
+	}
+
+	m.view.ZoomBy(1e-9)
+	draw(m.page, m.canvas, m.viewPage)
+	small := paintedImage(t, m.canvas).Bounds
+	m.view.ZoomBy(1e-9)
+	draw(m.page, m.canvas, m.viewPage)
+	if again := paintedImage(t, m.canvas).Bounds; !closeTo(again.Width, small.Width) || small.Width >= zoomed.Width {
+		t.Fatalf("zoom out after limit: %+v -> %+v (zoomed %+v)", small, again, zoomed)
+	}
+}
+
+// Zooms and drags allocate nothing once the view has been painted.
+func TestWheelAndDragAllocateNothing(t *testing.T) {
+	m := new(model)
+	open(t, m)
+	m.view.Zoom(16)
+	draw(m.page, m.canvas, m.viewPage)
+	down := gfx.PointerEvent{Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, X: 100, Y: 60}
+	move := down
+	move.Kind, move.X, move.Captured = gfx.PointerMove, 102, true
+	up := move
+	up.Kind = gfx.PointerUp
+	delta := float32(-1)
+	if allocations := testing.AllocsPerRun(100, func() {
+		m.view.Wheel(gfx.ScrollEvent{X: 100, Y: 60, DeltaY: delta, Precise: true})
+		delta = -delta
+		m.view.Drag(down)
+		m.view.Drag(move)
+		m.view.Drag(up)
+	}); allocations != 0 {
+		t.Fatalf("wheel and drag allocated %v times, want 0", allocations)
+	}
+}
+
+func BenchmarkWheelZoomPan(b *testing.B) {
+	m := new(model)
+	open(b, m)
+	m.view.Zoom(2)
+	down := gfx.PointerEvent{Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, X: 100, Y: 60}
+	move := down
+	move.Kind, move.X, move.Captured = gfx.PointerMove, 102, true
+	up := move
+	up.Kind = gfx.PointerUp
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		m.view.Wheel(gfx.ScrollEvent{X: 100, Y: 60, DeltaY: -1, Precise: true})
+		m.view.Drag(down)
+		m.view.Drag(move)
+		m.view.Drag(up)
+	}
+}
+
+// Wheel zooms around the pointer: the bitmap point under it stays under it.
