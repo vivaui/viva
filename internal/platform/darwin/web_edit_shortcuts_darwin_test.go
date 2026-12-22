@@ -9,15 +9,24 @@ import (
 )
 
 func TestWebViewEditShortcutsReachFocusedPage(t *testing.T) {
-	binary := filepath.Join(t.TempDir(), "web-edit-shortcuts")
+	runWebFixture(t, "web_edit_shortcuts")
+}
+
+func TestWebViewFileInput(t *testing.T) {
+	runWebFixture(t, "web_file_input")
+}
+
+func runWebFixture(t *testing.T, name string) {
+	t.Helper()
+	binary := filepath.Join(t.TempDir(), name)
 	command := exec.Command("xcrun", "clang", "-fno-objc-arc", "-Werror",
 		"-Wno-deprecated-declarations", "-Wno-nullability-completeness",
 		"-framework", "Cocoa", "-framework", "WebKit", "-framework", "QuartzCore", "-framework", "Network",
-		"testdata/web_edit_shortcuts.m", "-o", binary)
+		"testdata/"+name+".m", "-o", binary)
 	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("compile native web edit shortcuts test: %v\n%s", err, output)
+		t.Fatalf("compile %s: %v\n%s", name, err, output)
 	}
 	if output, err := exec.Command(binary).CombinedOutput(); err != nil {
-		t.Fatalf("native web edit shortcuts test: %v\n%s", err, output)
+		t.Fatalf("run %s: %v\n%s", name, err, output)
 	}
 }
