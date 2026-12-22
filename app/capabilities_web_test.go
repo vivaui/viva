@@ -23,4 +23,7 @@ func TestWebCapabilitiesExposeAsyncNotSynchronousSystemAPIs(t *testing.T) {
 	if !Supports(CapabilityNotificationPermission) {
 		t.Fatal("the browser reports no notification permission request")
 	}
+	if Supports(CapabilitySchemeSettings) {
+		t.Fatal("the browser reports Windows scheme settings support")
+	}
 }

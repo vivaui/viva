@@ -29,7 +29,7 @@ func newShiftReturnFixture(t *testing.T, caret int) *shiftReturnFixture {
 		value := fixture.path.String()
 		components.PaintInput(canvas, theme, fixture.bounds, components.InputSnapshot{
 			ID: gfx.Item(1), Label: "Path", Value: value, HideEditorText: true, ShowCaret: true, SelectAllOnFocus: true,
-			Caret: byteOffset(value, fixture.path.Caret()),
+			Caret: fixture.path.ByteOffset(fixture.path.Caret()),
 		})
 		// The field listens for the pointer without consuming the press: the
 		// runtime paints the event pass first and places the caret after it.

@@ -414,7 +414,7 @@ jobs:
       - name: Native AppKit notification focus and click
         working-directory: internal/platform/darwin
         run: |
-          xcrun clang -fno-objc-arc -Werror -Wno-deprecated-declarations testdata/window_notification.m -o "$RUNNER_TEMP/window-notification" -framework Cocoa -framework CoreText -framework Metal -framework QuartzCore -framework IOSurface
+          xcrun clang -fno-objc-arc -Werror -Wno-deprecated-declarations testdata/window_notification.m language_font.m -o "$RUNNER_TEMP/window-notification" -framework Cocoa -framework CoreText -framework Metal -framework QuartzCore -framework IOSurface
           "$RUNNER_TEMP/window-notification"
       # A package with no darwin file compiles to the same source on every
       # operating system, so the lint job's `go vet ./...` already covers it;
@@ -466,6 +466,8 @@ jobs:
       # on Windows.
       - name: directory picker initial location
         run: go test ./internal/platform/windows ./app -run '^Test(FileDialogInitialDirectory|DriverInterceptsOpenDirectory)$' -count=1 -v
+      - name: URL scheme registry association
+        run: go test ./internal/platform/windows -run '^Test(SchemeManager|ReadWriteRawRegistry|SetStringIfAbsent)' -count=1 -v
       - name: Native directory watches
         run: go test ./internal/filewatch -count=1 -timeout=1m
       - name: WebView2 host messages
