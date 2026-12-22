@@ -1720,8 +1720,9 @@ func (p *Page) RouteWheel(event gfx.ScrollEvent) gfx.EventResult {
 // open Menu or Combobox list the wheel is over, or an open Popover, Dialog,
 // AlertDialog or Drawer under the pointer. A panel gives the wheel to the scroll
 // areas inside it and keeps an event none of them can use from reaching what
-// lies beneath it. The result reports whether an overlay owned the event; beside
-// every overlay it returns false.
+// lies beneath it. The result reports whether an overlay consumed the event;
+// beside every overlay, and over a ScrollAt area inside one, it returns false so
+// the host still receives that event.
 //
 // A host whose own OnScroll handles wheel input before the page calls this first,
 // then its own handlers, then RouteWheel. Overlays therefore stay above every
@@ -1731,7 +1732,8 @@ func (p *Page) RouteOverlayWheel(event gfx.ScrollEvent) (gfx.EventResult, bool) 
 		return gfx.EventResult{}, false
 	}
 	p.inputs++
-	return p.routeWheel(event), true
+	result := p.routeWheel(event)
+	return result, result.Handled || result.Repaint
 }
 
 // overlayOwnsWheel reports whether an open overlay owns the wheel event. It

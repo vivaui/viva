@@ -93,6 +93,32 @@ func TestRouteOverlayWheelGivesOverlaysPriorityOverHostScrolling(t *testing.T) {
 	}
 }
 
+// A ScrollAt area inside an open panel still belongs to the host's OnScroll: the
+// overlay route does not consume that event.
+func TestRouteOverlayWheelLeavesScrollAtToTheHost(t *testing.T) {
+	open := true
+	var area ui.Box
+	calls := 0
+	d := openHostScrolledPage(t, ui.PageConfig{View: func() {
+		ui.Popover(ui.Button("Projects"), &open, ui.PopoverSpec{Width: 200}, func() {
+			area = ui.ScrollAt(0).FillWidth().Height(100).Children(func() {
+				ui.Slot().Height(1000)
+			})
+		})
+	}}, func(page *ui.Page, event gfx.ScrollEvent) gfx.EventResult {
+		calls++
+		return page.RouteWheel(event)
+	})
+	r := area.Rect()
+	if err := d.driver.Scroll(gfx.ScrollEvent{X: r.X + 10, Y: r.Y + 10, DeltaY: 40, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	d.repaint()
+	if calls != 1 {
+		t.Fatalf("host OnScroll calls over a ScrollAt area in a panel = %d, want 1", calls)
+	}
+}
+
 // Routing a steady wheel over an open panel keeps the page's overlay check
 // allocation-free.
 func TestRouteOverlayWheelSteadyAllocatesNothing(t *testing.T) {
