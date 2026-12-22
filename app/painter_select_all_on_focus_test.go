@@ -30,7 +30,7 @@ func newSelectOnFocusFixture(t testing.TB) *selectOnFocusFixture {
 			value := editor.String()
 			components.PaintInput(canvas, theme, fixture.bounds[index], components.InputSnapshot{
 				ID: gfx.Item(index + 1), Label: "Field", Value: value, HideEditorText: true,
-				Caret: byteOffset(value, editor.Caret()), ShowCaret: true, SelectAllOnFocus: index == 0,
+				Caret: editor.ByteOffset(editor.Caret()), ShowCaret: true, SelectAllOnFocus: index == 0,
 			})
 		}
 	}
@@ -292,7 +292,7 @@ func TestSelectAllOnFocusSelectsAFieldThatAppearsAlreadyEntered(t *testing.T) {
 		value := editor.String()
 		components.PaintInput(c, gfx.LightTheme(), gfx.Rect{X: 10, Y: 8, Width: 260, Height: 36}, components.InputSnapshot{
 			ID: gfx.Item(2), Label: "Path", Value: value, HideEditorText: true, ShowCaret: true, SelectAllOnFocus: true,
-			Caret: byteOffset(value, editor.Caret()),
+			Caret: editor.ByteOffset(editor.Caret()),
 		})
 	}
 	config.TextInput = func(context TextInputContext) *TextInput {
@@ -331,7 +331,7 @@ func TestSelectAllOnFocusSelectsAFieldWhoseHitBecameTheField(t *testing.T) {
 		value := editor.String()
 		components.PaintInput(c, gfx.LightTheme(), bounds, components.InputSnapshot{
 			ID: gfx.Item(2), Label: "Path", Value: value, HideEditorText: true, ShowCaret: true, SelectAllOnFocus: true,
-			Caret: byteOffset(value, editor.Caret()),
+			Caret: editor.ByteOffset(editor.Caret()),
 		})
 	}
 	config.TextInput = func(context TextInputContext) *TextInput {
