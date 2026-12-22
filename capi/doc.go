@@ -12,6 +12,10 @@
 // plugin that crashes takes the process with it. The host owns the shared
 // library mapping; this package never dlopens or unloads it.
 //
+// Build 1 identified two incompatible sets of VivaControlArgs, VivaKeyEvent
+// and VivaPaintInfo layouts. Build 2 rejects both at open. Rebuild the host
+// and plugins together; do not relabel a build 1 binary.
+//
 // The contract is the single header viva.h next to this file. A plugin exports
 // viva_plugin_open and is handed one function pointer, through which every
 // declaration it makes goes: Column, Row, Text and Button, Paragraph for styled

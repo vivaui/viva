@@ -101,7 +101,6 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
 
 #define VIVA_ABI_MAJOR 1u
 #define VIVA_ABI_MINOR 1u
-#define VIVA_BUILD_ID 1u
 
 /* The host ABI word passed to viva_plugin_open:
    major | minor << 16 | build id << 32 | features << 48. */
@@ -112,6 +111,8 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
 #define VIVA_FEATURE_NATIVE_TEXTURES (1ull << 1)
 
 /* Layout masks, alignment values and other named constants. */
+/* Build 1 covered incompatible control, key and paint layouts. Rebuild both sides with this header. */
+#define VIVA_BUILD_ID 2u
 /* width in logical pixels */
 #define VIVA_LAYOUT_WIDTH 1u
 /* height in logical pixels */

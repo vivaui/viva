@@ -8,6 +8,7 @@ import "unsafe"
 
 // Named constants from the whitelist.
 const (
+	buildID                                        = uint32(2)
 	layoutMaskWidth                                = uint32(1)
 	layoutMaskHeight                               = uint32(2)
 	layoutMaskMinWidth                             = uint32(4)

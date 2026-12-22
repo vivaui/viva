@@ -14,7 +14,6 @@ import (
 const (
 	abiMajor  = 1
 	abiMinor  = 1
-	buildID   = 1
 	minPlugin = abiSizeVivaPlugin
 )
 
