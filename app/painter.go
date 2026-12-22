@@ -91,7 +91,12 @@ type painter struct {
 	// identity and becomes the field is an entry too.
 	enteredText      gfx.ID
 	enteredSelectAll bool
-	nativeText       platform.TextInput
+	// pressModifiers and pressClicks are the press being held: what select-all
+	// on entry checks so that a Shift-click or a multi-click press that entered
+	// the field keeps the selection it extends from, or the word it takes.
+	pressModifiers gfx.Modifiers
+	pressClicks    int
+	nativeText     platform.TextInput
 	// keys follows the keys of a terminal that asked for releases (see
 	// TextInput.KeyReleases).
 	keys        interaction.Keys
@@ -474,6 +479,7 @@ func (painter *painter) pointerStep(event platform.PointerEvent) (result gfx.Eve
 
 	focusedBefore := painter.focus.Focused()
 	if event.Kind == platform.PointerDown {
+		painter.pressModifiers, painter.pressClicks = gfx.Modifiers(event.Modifiers), event.ClickCount
 		painter.pointer.Down(event.Button)
 		painter.focus.PointerDown(event.X, event.Y, painter.pointer.Hovered())
 	}
@@ -1716,6 +1722,14 @@ func (painter *painter) enterTextFocus() {
 	}
 	painter.enteredText, painter.enteredSelectAll = context.ID, context.SelectAllOnFocus
 	if context.ID.IsZero() || !context.SelectAllOnFocus || context.ReadOnly || painter.textInput == nil {
+		return
+	}
+	if painter.pointer.Pressed() == context.ID && (painter.pressModifiers != 0 || painter.pressClicks > 1) {
+		// The press that entered the field is the user's own selection: a
+		// Shift-click extends from the caret the field had before the keyboard
+		// left, and a multi-click takes a word or a line. placeCaret does that
+		// after this paint, and selecting the whole value here would replace the
+		// anchor it reads with 0.
 		return
 	}
 	input := painter.textInput(context)
