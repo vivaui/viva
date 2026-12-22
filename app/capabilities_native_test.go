@@ -2,7 +2,10 @@
 
 package app
 
-import "testing"
+import (
+	"runtime"
+	"testing"
+)
 
 func TestDesktopCapabilitiesKeepSynchronousIntegrations(t *testing.T) {
 	if !Supports(CapabilityMultiWindow) {
@@ -16,5 +19,8 @@ func TestDesktopCapabilitiesKeepSynchronousIntegrations(t *testing.T) {
 	}
 	if Supports(CapabilityNotificationPermission) {
 		t.Fatal("desktop reports a browser-style notification permission request")
+	}
+	if Supports(CapabilitySchemeSettings) != (runtime.GOOS == "windows") {
+		t.Fatalf("CapabilitySchemeSettings = %t on %s", Supports(CapabilitySchemeSettings), runtime.GOOS)
 	}
 }

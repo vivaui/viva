@@ -58,4 +58,7 @@ func TestSchemeRouteRefusesAReservedScheme(t *testing.T) {
 	if err := ClaimSchemeHandler("file"); err == nil {
 		t.Fatal("file is not a custom scheme to claim")
 	}
+	if err := OpenSchemeSettings("https"); err == nil {
+		t.Fatal("https is not a custom scheme for settings")
+	}
 }

@@ -45,7 +45,7 @@ func nativeCapabilities() Capabilities {
 			capabilities |= CapabilityDynamicWindowTransparency
 		}
 	}
-	capabilities |= capabilityNotificationActivation | capabilityWindowWatermark | capabilityElevatedLaunch | capabilityUserDataProtection
+	capabilities |= capabilityNotificationActivation | capabilityWindowWatermark | capabilityElevatedLaunch | capabilityUserDataProtection | capabilitySchemeSettings
 	capabilities |= clipboardSensitiveCapability()
 	capabilities |= capabilityWindowControls
 	return Capabilities(capabilities)

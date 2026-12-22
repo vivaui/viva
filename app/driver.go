@@ -98,14 +98,16 @@ type Driver struct {
 	openedWith     [2]string
 	hasOpenedWith  bool
 	// openedInBrowser is the file OpenPathInBrowser was last given.
-	openedInBrowser      string
-	hasOpenedInBrowser   bool
-	releases             []func()
-	closed               bool
-	appearanceOpen       bool
-	clipboardRectangular bool
-	clipboardSensitive   bool
-	clipboardGeneration  uint64
+	openedInBrowser         string
+	hasOpenedInBrowser      bool
+	openedSchemeSettings    string
+	hasOpenedSchemeSettings bool
+	releases                []func()
+	closed                  bool
+	appearanceOpen          bool
+	clipboardRectangular    bool
+	clipboardSensitive      bool
+	clipboardGeneration     uint64
 
 	system                   driverSystem
 	openFilesResponses       [driverOpenFilesQueueSize]driverOpenPathsResponse
@@ -1194,6 +1196,13 @@ func (driver *Driver) LastOpenedWith() (executable, path string, ok bool) {
 // no browser.
 func (driver *Driver) LastOpenedInBrowser() (string, bool) {
 	return driver.openedInBrowser, driver.hasOpenedInBrowser
+}
+
+// LastOpenedSchemeSettings returns the scheme most recently passed to
+// OpenSchemeSettings while this driver was active. Driver-backed runs record
+// the request and open no system settings window.
+func (driver *Driver) LastOpenedSchemeSettings() (string, bool) {
+	return driver.openedSchemeSettings, driver.hasOpenedSchemeSettings
 }
 
 // PrimitiveKind says what a Primitive is.
