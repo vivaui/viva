@@ -24,10 +24,11 @@ type rowChoice struct {
 // Selection when several can be chosen, how a row is keyed in it (nil: by its
 // index) and which rows head a section and are never chosen (nil: none).
 type choiceRows struct {
-	n         int
-	selection *Selection
-	key       func(int) int
-	header    func(int) bool
+	n          int
+	selection  *Selection
+	key        func(int) int
+	header     func(int) bool
+	selectable func(int) bool
 }
 
 // rowKey is row i's key given a Key function: its index without one. A key
@@ -48,6 +49,15 @@ func (rows choiceRows) keyOf(i int) int { return rowKey(rows.key, i) }
 
 func (rows choiceRows) isHeader(i int) bool {
 	return rows.header != nil && i >= 0 && i < rows.n && rows.header(i)
+}
+
+// canSelect reports whether row i may be chosen in a Selection: it is in range,
+// is not a header, and its widget allows selecting it.
+func (rows choiceRows) canSelect(i int) bool {
+	if i < 0 || i >= rows.n || rows.isHeader(i) {
+		return false
+	}
+	return rows.selectable == nil || rows.selectable(i)
 }
 
 // Selected is the row the keys are on, or -1.
@@ -93,6 +103,11 @@ func (c *rowChoice) chosen(rows choiceRows, row int) bool {
 func (c *rowChoice) choose(rows choiceRows, row int) bool {
 	changed := false
 	if sel := rows.selection; sel != nil {
+		if !rows.canSelect(row) {
+			out := c.lead(row)
+			c.anchor, c.span = int32(row+1), 0
+			return out
+		}
 		k := rows.keyOf(row)
 		if sel.Len() != 1 || !sel.Has(k) {
 			sel.Clear()
@@ -111,6 +126,9 @@ func (c *rowChoice) choose(rows choiceRows, row int) bool {
 // toggle adds row to the Selection or takes it out, and makes it the row the keys
 // are on and where the next Shift range starts. It always changes the choice.
 func (c *rowChoice) toggle(rows choiceRows, row int) bool {
+	if !rows.canSelect(row) {
+		return false
+	}
 	k := rows.keyOf(row)
 	rows.selection.set(k, !rows.selection.Has(k))
 	c.selected = int32(row + 1)
@@ -134,14 +152,14 @@ func (c *rowChoice) extend(rows choiceRows, row int, keep bool) bool {
 	if runtime.GOOS == "darwin" {
 		last := min(max(pivot+int(c.span), 0), rows.n-1)
 		for j := min(pivot, last); j <= max(pivot, last); j++ {
-			if (j < lo || j > hi) && !rows.isHeader(j) && sel.set(rows.keyOf(j), false) {
+			if (j < lo || j > hi) && rows.canSelect(j) && sel.set(rows.keyOf(j), false) {
 				changed = true
 			}
 		}
 	} else if !keep {
 		in := 0
 		for j := lo; j <= hi; j++ {
-			if !rows.isHeader(j) && sel.Has(rows.keyOf(j)) {
+			if rows.canSelect(j) && sel.Has(rows.keyOf(j)) {
 				in++
 			}
 		}
@@ -151,7 +169,7 @@ func (c *rowChoice) extend(rows choiceRows, row int, keep bool) bool {
 		}
 	}
 	for j := lo; j <= hi; j++ {
-		if !rows.isHeader(j) && sel.set(rows.keyOf(j), true) {
+		if rows.canSelect(j) && sel.set(rows.keyOf(j), true) {
 			changed = true
 		}
 	}
@@ -172,7 +190,7 @@ func (c *rowChoice) lead(row int) bool {
 func (c *rowChoice) selectAll(rows choiceRows) bool {
 	changed := false
 	for i := 0; i < rows.n; i++ {
-		if !rows.isHeader(i) && rows.selection.set(rows.keyOf(i), true) {
+		if rows.canSelect(i) && rows.selection.set(rows.keyOf(i), true) {
 			changed = true
 		}
 	}
@@ -185,6 +203,8 @@ func (c *rowChoice) selectAll(rows choiceRows) bool {
 func (c *rowChoice) click(rows choiceRows, row int, modifiers gfx.Modifiers) bool {
 	switch {
 	case rows.selection == nil:
+		return c.choose(rows, row)
+	case !rows.canSelect(row):
 		return c.choose(rows, row)
 	case modifiers&gfx.ModifierShift != 0:
 		return c.extend(rows, row, modifiers&keymap.Primary != 0)

@@ -58,6 +58,7 @@ const (
 	gdkControlMask = 1 << 2
 	gdkMod1Mask    = 1 << 3 // Alt
 	gdkMod2Mask    = 1 << 4 // Num Lock, as X11 keyboards put it
+	gdkMod5Mask    = 1 << 7 // Level3 shift (AltGr) on XKB maps
 	gdkSuperMask   = 1 << 26
 	gdkMetaMask    = 1 << 28
 	gdkButton1Mask = 1 << 8

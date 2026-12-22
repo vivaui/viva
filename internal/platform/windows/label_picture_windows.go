@@ -120,7 +120,7 @@ func (renderer *renderer) pictureKey(label *labelTexture, scale float32, skip, w
 		width: width, height: height, skip: skip, baseline: platform.TextBaseline(value, height, scale),
 		fontGeneration: value.FontGeneration, nativeGeneration: sharedEngine.FontGeneration(),
 		renderingGeneration: renderer.textGeneration,
-		allowLCD:            (renderer.window != 0 && !renderer.usesComposition()) || renderer.color.Alpha >= 1,
+		allowLCD:            renderer.allowClearType(),
 	}
 	return key, key == key
 }

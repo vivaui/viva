@@ -41,6 +41,9 @@ func nativeCapabilities() Capabilities {
 		capabilities |= CapabilityNativeAppearance | CapabilityDynamicWindowTransparency
 	} else {
 		capabilities |= CapabilityWindowMaximize
+		if runtime.GOOS == "windows" {
+			capabilities |= CapabilityDynamicWindowTransparency
+		}
 	}
 	capabilities |= capabilityNotificationActivation | capabilityWindowWatermark | capabilityElevatedLaunch | capabilityUserDataProtection
 	capabilities |= clipboardSensitiveCapability()

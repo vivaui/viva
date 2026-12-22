@@ -29,7 +29,9 @@ func (state *windowState) backdropWindowStyle() uintptr {
 	}
 	// A transparent window is composed by DirectComposition from a premultiplied
 	// swap chain, which is what lets the clear color's alpha reach the desktop.
-	if state.config.Transparent {
+	// Dynamic transparency keeps that surface for the window's lifetime so the
+	// clear color can switch between opaque and transparent without reopening it.
+	if state.config.Transparent || state.transparency.Enabled() {
 		return wsExNoRedirectionBitmap
 	}
 	return 0
@@ -116,7 +118,7 @@ type dwmBlurBehind struct {
 // sheet; an enabled blur-behind with an empty region turns that sheet off and
 // blurs nothing.
 func (state *windowState) applyTransparent() {
-	if !state.config.Transparent || !state.renderer.composition || dwmEnableBlurBehind.Find() != nil {
+	if !state.config.Transparent && !state.transparency.Enabled() || !state.renderer.composition || dwmEnableBlurBehind.Find() != nil {
 		return
 	}
 	empty, _, _ := createRectRgn.Call(0, 0, ^uintptr(0), ^uintptr(0))

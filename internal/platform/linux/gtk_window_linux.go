@@ -278,6 +278,7 @@ func (a *gtkApplication) OpenWindow(config platform.Config) (platform.Window, er
 			}
 		}
 	}
+	w.announceWaylandClientDecorations()
 	g.widgetShowAll(w.toplevel)
 	if a.firstErr != nil {
 		err := a.firstErr
@@ -640,6 +641,26 @@ func (w *gtkWindow) installActions(actions *platform.WindowActions) {
 		}
 	}
 	actions.Maximized = func() bool { return w.maximized }
+}
+
+// announceWaylandClientDecorations tells GDK that a window whose chrome Viva draws itself has no
+// server-side decorations. GTK 3 maps gtk_window_set_decorated(FALSE) to an SSD announcement on
+// Wayland, so a compositor that follows negotiated decorations draws a title bar above this
+// window's own chrome. Announcing client-side decorations before the first map makes the
+// compositor leave the window undecorated.
+func (w *gtkWindow) announceWaylandClientDecorations() {
+	if !w.app.wayland || w.g.gdkWaylandWindowAnnounceCSD == nil {
+		return
+	}
+	switch w.config.WindowMode {
+	case platform.WindowFrameless, platform.WindowCustomTitlebar, platform.WindowNotification, platform.WindowPanel:
+	default:
+		return
+	}
+	w.g.widgetRealize(w.toplevel)
+	if window := w.g.widgetGetWindow(w.toplevel); window != 0 {
+		w.g.gdkWaylandWindowAnnounceCSD(window)
+	}
 }
 
 // setMinimumSize applies MinWidth and MinHeight, the content area's least size in logical pixels.
