@@ -7,7 +7,7 @@ import (
 )
 
 var typographyComponent = Component{
-	ID: "typography", Title: "Typography", Category: "Display", Summary: "主题驱动的文档文字角色。",
+	ID: "typography", Title: "Typography", Category: "Basic", Summary: "主题驱动的文档文字角色。",
 	paint: (*State).paintTypography,
 	Examples: []Example{
 		{ID: "hierarchy", Title: "标题层级", Description: "H1 至 H4 的尺寸与字重层级。", Snippet: `h1 := ui.Slot().Height(40)

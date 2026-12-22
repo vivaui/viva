@@ -109,7 +109,16 @@ type Field struct {
 	// such a field bound to a string is wiped when the page forgets it and when
 	// the program replaces its text, so neither the editor nor its undo keeps it.
 	secret bool
-	mount  *fieldEntry
+	// focused is whether the last declaration found the keyboard in the field,
+	// and selectAllOnFocus is what ui.SelectAllOnFocus declared, set again by
+	// every declaration (a field declared without it keeps the ordinary caret):
+	// the paint that first finds the keyboard in a field asking for it selects
+	// the whole value, before anything is painted, so a field that appears
+	// already focused (an initial focus, or a box that turned into the field) is
+	// selected too.
+	focused          bool
+	selectAllOnFocus bool
+	mount            *fieldEntry
 }
 
 // Restrict limits what edits may put into the field: accept reports whether a rune
@@ -409,6 +418,15 @@ func (field *Field) Snapshot(f *Frame, ID gfx.ID, Label, placeholder string) Inp
 	field.seen = value
 	field.seenCommitted = committed
 	focused := f.Surface != nil && f.Surface.Focused() == ID
+	if focused && !field.focused && field.selectAllOnFocus && !field.ReadOnly && !field.Disabled &&
+		(f.Surface == nil || f.Surface.Pressed() != ID) {
+		// The keyboard has entered the field: the whole value is selected before
+		// the frame paints it. A press on the field is left alone, since it places
+		// the selection itself (placeCaret, in the runtime): a drag, a Shift-click
+		// or a double click it started is the user's selection to keep.
+		editor.SetSelection(text.Range{Start: 0, End: editor.RuneCount()})
+	}
+	field.focused = focused
 	if !focused || f.Surface.Clicked(ID) && f.Surface.Pressed() == ID {
 		// Discard the blink phase, not the field state. The next time this
 		// field takes the keyboard, or the user clicks its caret, it should
@@ -424,9 +442,10 @@ func (field *Field) Snapshot(f *Frame, ID gfx.ID, Label, placeholder string) Inp
 		// platform's editor is only where input arrives. A platform that lays text out
 		// with its own metrics can put the line a fraction of a pixel away from the
 		// canvas line, which moves the value when the field gains the keyboard.
-		HideEditorText: true,
-		Blink:          &field.blink,
-		Scroll:         &field.scroll,
+		HideEditorText:   true,
+		SelectAllOnFocus: field.selectAllOnFocus,
+		Blink:            &field.blink,
+		Scroll:           &field.scroll,
 	}
 	// Where the caret, the selection and the composition are: what a field that paints them
 	// itself needs, and what the platform's own presentation of them does without.

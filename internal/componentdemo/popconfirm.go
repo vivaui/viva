@@ -7,7 +7,7 @@ import (
 )
 
 var popconfirmComponent = Component{
-	ID: "popconfirm", Title: "Popconfirm", Category: "Overlay", Summary: "挨着按钮的轻量确认：一句问题、可选说明和两个答案。",
+	ID: "popconfirm", Title: "Popconfirm", Category: "Overlays", Summary: "挨着按钮的轻量确认：一句问题、可选说明和两个答案。",
 	Source: "ui/popconfirm/popconfirm.go", paint: (*State).paintPopconfirm,
 	Examples: []Example{
 		{ID: "default", Title: "确认删除", Description: "按钮打开问题；确认或取消都会关闭，Esc 与点击外部关闭但不作答。不可撤销的后果仍应使用 AlertDialog。", Snippet: `m.remove = popconfirm.New()

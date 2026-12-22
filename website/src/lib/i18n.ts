@@ -1,4 +1,4 @@
-import type { Page, Section } from './types';
+import type { Nav, Page, Section } from './types';
 import { withBase } from './base.ts';
 
 export const locales = ['zh', 'en'] as const;
@@ -24,7 +24,7 @@ export function languagePath(locale: Locale, currentID: string): string {
 
 const english = {
   skip: 'Skip to content', home: 'Viva documentation home',
-  components: 'Components', componentsSummary: 'Every component in the library, indexed by name.',
+  components: 'Components', componentsSummary: 'Every component in the library, grouped by category.',
   language: 'Documentation language', darkTheme: 'Dark theme', light: 'Light', dark: 'Dark',
   browse: 'Browse components', search: 'Search components', searchPlaceholder: 'Search…',
   noMatches: 'No matching components. Try another name or category.', matches: 'matching components',
@@ -50,7 +50,7 @@ const english = {
 
 const chinese: typeof english = {
   skip: '跳转到正文', home: 'Viva 文档首页',
-  components: '组件', componentsSummary: '组件库的全部组件，按名称索引。',
+  components: '组件', componentsSummary: '组件库的全部组件，按类别分组。',
   language: '文档语言', darkTheme: '深色主题', light: '浅色', dark: '深色',
   browse: '浏览组件', search: '搜索组件', searchPlaceholder: '搜索组件…',
   noMatches: '没有匹配的组件，试试名称或分类。', matches: '个匹配组件',
@@ -75,14 +75,32 @@ const chinese: typeof english = {
 };
 
 export const messages = { zh: chinese, en: english };
+// Order drives the component index. Map insertion order preserves it; a
+// category without a translation fails categoryLabel instead of disappearing.
 const categories: Record<string, string> = {
-  Actions: '操作', Communication: '沟通', Data: '数据', 'Data Display': '数据展示',
-  'Date & Time': '日期与时间', Disclosure: '展开收起', Display: '展示', Feedback: '反馈',
-  Forms: '表单', Layout: '布局', Media: '媒体', Navigation: '导航', Overlay: '浮层', Overlays: '浮层',
+  Basic: '基础', Layout: '布局', Navigation: '导航', Forms: '表单',
+  'Data Display': '数据展示', Feedback: '反馈', Overlays: '浮层',
 };
+const categoryOrder = Object.keys(categories);
 export function categoryLabel(locale: Locale, value: string): string {
   if (!categories[value]) throw new Error(`Missing category translation: ${value}`);
   return locale === 'zh' ? categories[value] : value;
+}
+
+export function componentGroups<T extends Nav>(pages: T[], locale: Locale): { Category: string; Label: string; Pages: T[] }[] {
+  const groups = new Map<string, T[]>();
+  for (const page of pages) {
+    const entries = groups.get(page.Category) ?? [];
+    entries.push(page);
+    groups.set(page.Category, entries);
+  }
+  return [...groups.entries()]
+    .map(([Category, entries]) => ({
+      Category,
+      Label: categoryLabel(locale, Category),
+      Pages: entries.sort((left, right) => left.Title.localeCompare(right.Title, 'en')),
+    }))
+    .sort((left, right) => categoryOrder.indexOf(left.Category) - categoryOrder.indexOf(right.Category));
 }
 
 const chineseComponentNames: Record<string, string> = {

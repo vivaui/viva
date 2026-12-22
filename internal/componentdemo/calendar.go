@@ -11,7 +11,7 @@ import (
 )
 
 var calendarComponent = Component{
-	ID: "calendar", Title: "Calendar", Category: "Date & Time",
+	ID: "calendar", Title: "Calendar", Category: "Data Display",
 	Summary: "应用持有月份快照和选择状态的日历：单月、多月，以及月份和年份视图。",
 	paint:   (*State).paintCalendar, initialize: (*State).initializeCalendar,
 	Examples: []Example{

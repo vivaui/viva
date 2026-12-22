@@ -6,7 +6,7 @@ import (
 )
 
 var sheetComponent = Component{
-	ID: "sheet", Title: "Sheet", Category: "Overlay", Summary: "从桌面边缘进入、带焦点陷阱与关闭语义的模态面板。",
+	ID: "sheet", Title: "Sheet", Category: "Overlays", Summary: "从桌面边缘进入、带焦点陷阱与关闭语义的模态面板。",
 	paint: (*State).paintSheet,
 	Examples: []Example{
 		{ID: "right", Title: "右侧面板", Description: "从右侧打开生产 Sheet 并使用标准关闭按钮。", Snippet: `sheet := components.BeginSheet(canvas, theme, viewport, components.SheetOptions{

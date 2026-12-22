@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	ProtocolVersion = 36
+	ProtocolVersion = 37
 	MaxFrameBytes   = 32 << 20
 	MaxStateBytes   = 8 << 20
 	maxItems        = 200_000
@@ -671,6 +671,7 @@ func encodeCanvas(value CanvasSnapshot) ([]byte, error) {
 		result.bool(hit.TakesEdge)
 		result.bool(hit.HideNativeOverlays)
 		result.bool(hit.NavigationKeys)
+		result.bool(hit.SelectAllOnFocus)
 		result.bool(hit.TypeAhead)
 		encodeRect(&result, text.Bounds)
 		result.f32(text.Size)
@@ -813,7 +814,7 @@ func decodeCanvas(data []byte) (CanvasSnapshot, error) {
 			ID: value.id(), Bounds: decodeRect(&value), Label: value.string(), Value: value.string(), Hint: value.string(),
 			Scope: value.id(), DialogFooter: value.id(), Layer: value.u16(), Role: gfx.Role(value.u8()), Disabled: value.bool(), Checked: value.bool(),
 			Selected: value.bool(), Expanded: value.bool(), Multiline: value.bool(), ReadOnly: value.bool(), Invalid: value.bool(), Secure: value.bool(), Focusable: value.bool(), Autofocus: value.bool(), Block: value.bool(), BlockSurface: value.bool(), MovesWindow: value.bool(), TakesEdge: value.bool(),
-			HideNativeOverlays: value.bool(), NavigationKeys: value.bool(), TypeAhead: value.bool(),
+			HideNativeOverlays: value.bool(), NavigationKeys: value.bool(), SelectAllOnFocus: value.bool(), TypeAhead: value.bool(),
 		}
 		text := gfx.HitText{
 			Bounds: decodeRect(&value), Size: value.f32(), Color: decodeColor(&value), Weight: value.f32(),
@@ -933,6 +934,7 @@ func encodeTextInputContext(value window.TextInputContext) []byte {
 	result.bool(value.ReadOnly)
 	result.bool(value.Secure)
 	result.bool(value.NavigationKeys)
+	result.bool(value.SelectAllOnFocus)
 	result.bool(value.Terminal)
 	result.bool(value.TypeAhead)
 	encodeRect(&result, value.TextBounds)
@@ -956,6 +958,7 @@ func decodeTextInputContext(data []byte) (window.TextInputContext, error) {
 		ReadOnly:           value.bool(),
 		Secure:             value.bool(),
 		NavigationKeys:     value.bool(),
+		SelectAllOnFocus:   value.bool(),
 		Terminal:           value.bool(),
 		TypeAhead:          value.bool(),
 		TextBounds:         decodeRect(&value),

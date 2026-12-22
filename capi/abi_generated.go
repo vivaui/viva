@@ -190,6 +190,8 @@ const (
 	tableMaxColumns                  = uint32(64)
 	tableMaxRows                     = uint32(4096)
 	tableMaxCells                    = uint32(65536)
+	markdownFlagLinkClicked          = uint32(1)
+	markdownFlagHasSelection         = uint32(2)
 )
 
 // Go mirrors of the ABI structs. The header asserts the C layout and the
@@ -986,6 +988,23 @@ type tableChosenArgsC struct {
 	Reserved3 uint32
 }
 
+type markdownArgsC struct {
+	Size       uint32
+	Flags      uint32
+	Key        uint32
+	FontSize   float32
+	LineHeight float32
+	Reserved   uint32
+	Source     uintptr
+	Label      uintptr
+}
+
+type markdownStateC struct {
+	Size        uint32
+	Flags       uint32
+	ClickedLink strC
+}
+
 const (
 	abiSizeVivaStr                                = 16
 	abiOffsetVivaStrData                          = 0
@@ -1617,6 +1636,19 @@ const (
 	abiOffsetVivaTableChosenArgsRowKey            = 16
 	abiOffsetVivaTableChosenArgsRowIndex          = 24
 	abiOffsetVivaTableChosenArgsReserved3         = 28
+	abiSizeVivaMarkdownArgs                       = 40
+	abiOffsetVivaMarkdownArgsSize                 = 0
+	abiOffsetVivaMarkdownArgsFlags                = 4
+	abiOffsetVivaMarkdownArgsKey                  = 8
+	abiOffsetVivaMarkdownArgsFontSize             = 12
+	abiOffsetVivaMarkdownArgsLineHeight           = 16
+	abiOffsetVivaMarkdownArgsReserved             = 20
+	abiOffsetVivaMarkdownArgsSource               = 24
+	abiOffsetVivaMarkdownArgsLabel                = 32
+	abiSizeVivaMarkdownState                      = 24
+	abiOffsetVivaMarkdownStateSize                = 0
+	abiOffsetVivaMarkdownStateFlags               = 4
+	abiOffsetVivaMarkdownStateClickedLink         = 8
 )
 
 // Compile-time size and offset assertions. A negative array length fails to
@@ -2884,4 +2916,30 @@ var (
 	_ [int(unsafe.Offsetof(tableChosenArgsC{}.RowIndex)) - abiOffsetVivaTableChosenArgsRowIndex]struct{}
 	_ [abiOffsetVivaTableChosenArgsReserved3 - int(unsafe.Offsetof(tableChosenArgsC{}.Reserved3))]struct{}
 	_ [int(unsafe.Offsetof(tableChosenArgsC{}.Reserved3)) - abiOffsetVivaTableChosenArgsReserved3]struct{}
+	_ [abiSizeVivaMarkdownArgs - int(unsafe.Sizeof(markdownArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(markdownArgsC{})) - abiSizeVivaMarkdownArgs]struct{}
+	_ [abiOffsetVivaMarkdownArgsSize - int(unsafe.Offsetof(markdownArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(markdownArgsC{}.Size)) - abiOffsetVivaMarkdownArgsSize]struct{}
+	_ [abiOffsetVivaMarkdownArgsFlags - int(unsafe.Offsetof(markdownArgsC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(markdownArgsC{}.Flags)) - abiOffsetVivaMarkdownArgsFlags]struct{}
+	_ [abiOffsetVivaMarkdownArgsKey - int(unsafe.Offsetof(markdownArgsC{}.Key))]struct{}
+	_ [int(unsafe.Offsetof(markdownArgsC{}.Key)) - abiOffsetVivaMarkdownArgsKey]struct{}
+	_ [abiOffsetVivaMarkdownArgsFontSize - int(unsafe.Offsetof(markdownArgsC{}.FontSize))]struct{}
+	_ [int(unsafe.Offsetof(markdownArgsC{}.FontSize)) - abiOffsetVivaMarkdownArgsFontSize]struct{}
+	_ [abiOffsetVivaMarkdownArgsLineHeight - int(unsafe.Offsetof(markdownArgsC{}.LineHeight))]struct{}
+	_ [int(unsafe.Offsetof(markdownArgsC{}.LineHeight)) - abiOffsetVivaMarkdownArgsLineHeight]struct{}
+	_ [abiOffsetVivaMarkdownArgsReserved - int(unsafe.Offsetof(markdownArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(markdownArgsC{}.Reserved)) - abiOffsetVivaMarkdownArgsReserved]struct{}
+	_ [abiOffsetVivaMarkdownArgsSource - int(unsafe.Offsetof(markdownArgsC{}.Source))]struct{}
+	_ [int(unsafe.Offsetof(markdownArgsC{}.Source)) - abiOffsetVivaMarkdownArgsSource]struct{}
+	_ [abiOffsetVivaMarkdownArgsLabel - int(unsafe.Offsetof(markdownArgsC{}.Label))]struct{}
+	_ [int(unsafe.Offsetof(markdownArgsC{}.Label)) - abiOffsetVivaMarkdownArgsLabel]struct{}
+	_ [abiSizeVivaMarkdownState - int(unsafe.Sizeof(markdownStateC{}))]struct{}
+	_ [int(unsafe.Sizeof(markdownStateC{})) - abiSizeVivaMarkdownState]struct{}
+	_ [abiOffsetVivaMarkdownStateSize - int(unsafe.Offsetof(markdownStateC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(markdownStateC{}.Size)) - abiOffsetVivaMarkdownStateSize]struct{}
+	_ [abiOffsetVivaMarkdownStateFlags - int(unsafe.Offsetof(markdownStateC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(markdownStateC{}.Flags)) - abiOffsetVivaMarkdownStateFlags]struct{}
+	_ [abiOffsetVivaMarkdownStateClickedLink - int(unsafe.Offsetof(markdownStateC{}.ClickedLink))]struct{}
+	_ [int(unsafe.Offsetof(markdownStateC{}.ClickedLink)) - abiOffsetVivaMarkdownStateClickedLink]struct{}
 )

@@ -7,7 +7,7 @@ import (
 )
 
 var badgeComponent = Component{
-	ID: "badge", Title: "Badge", Category: "Display", Summary: "随文本自然伸展的状态标签。",
+	ID: "badge", Title: "Badge", Category: "Data Display", Summary: "随文本自然伸展的状态标签。",
 	paint: (*State).paintBadge,
 	Examples: []Example{
 		{ID: "default", Title: "自然宽度", Description: "短标签按内容测量宽度，而不是平分容器。", Snippet: `labels := []string{"New", "99+", "Published"}
