@@ -669,6 +669,10 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
 #define VIVA_TABLE_MAX_ROWS 4096u
 /* most cells one table may declare */
 #define VIVA_TABLE_MAX_CELLS 65536u
+/* VivaMarkdownState.flags bit: the user clicked a safe http(s) link since the last draw; clicked_link holds the URL. */
+#define VIVA_MARKDOWN_LINK_CLICKED 1u
+/* VivaMarkdownState.flags bit: the Markdown view currently has a non-empty text selection. */
+#define VIVA_MARKDOWN_HAS_SELECTION 2u
 
 /* Operations of the single host call entry. */
 /* Declares a Column and runs its children callback synchronously when present.
@@ -991,6 +995,10 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
  * Ownership: args are values and out receives 0 or 1 only on success; the host-owned table state is read under the borrowed context
  * Callback: none */
 #define VIVA_OP_TABLE_CHOSEN 279u
+/* Declares a native Markdown view (components.MarkdownView) with drag selection, double/triple-click, Cmd/Ctrl+A/C copy and safe http(s) link hit-testing.
+ * Ownership: args, source and label are borrowed for the call only; clicked_link in out is borrowed until the current draw returns
+ * Callback: none */
+#define VIVA_OP_MARKDOWN 280u
 
 /* The one host entry: every declaration goes through it.
    out is the operation's result, or NULL. */
@@ -2010,6 +2018,27 @@ typedef struct VivaTableChosenArgs {
     uint32_t reserved3; /* reserved; must be zero */
 } VivaTableChosenArgs;
 
+/* Arguments of VIVA_OP_MARKDOWN.
+ * Ownership: args, source and label are borrowed for the call only; the host never retains them */
+typedef struct VivaMarkdownArgs {
+    uint32_t size; /* sizeof(VivaMarkdownArgs); caller sets sizeof(VivaMarkdownArgs) */
+    uint32_t flags; /* reserved flags, must be 0; value; reserved, must be 0 */
+    uint32_t key; /* stable key among the parent scope's children; value; stable key among the parent scope's children */
+    float font_size; /* base font size in px, or 0 for theme default; value; 0 uses theme default FontSizeS */
+    float line_height; /* line height in px, or 0 for 1.5x font_size; value; 0 uses font_size * 1.5 */
+    uint32_t reserved; /* reserved padding, must be 0; value; must be 0 */
+    const VivaStr *source; /* pointer to UTF-8 Markdown source; borrowed for this call only; UTF-8 Markdown text */
+    const VivaStr *label; /* optional accessibility label; borrowed for this call only; may be NULL */
+} VivaMarkdownArgs;
+
+/* Interaction state returned by VIVA_OP_MARKDOWN.
+ * Ownership: out is written by the host; clicked_link is borrowed until the current draw returns */
+typedef struct VivaMarkdownState {
+    uint32_t size; /* sizeof(VivaMarkdownState); caller sets sizeof(VivaMarkdownState) */
+    uint32_t flags; /* VIVA_MARKDOWN_* state flags; output bitmask of VIVA_MARKDOWN_* flags */
+    VivaStr clicked_link; /* clicked http(s) URL when VIVA_MARKDOWN_LINK_CLICKED is set; host-owned UTF-8 URL borrowed until the current draw returns */
+} VivaMarkdownState;
+
 /* The plugin's single entry point. */
 typedef VivaStatus (VIVA_CALL *VivaPluginOpen)(VivaCall call, uint64_t host_abi, uint64_t owner,
                                                uint64_t generation, const VivaPlugin **out_plugin,
@@ -2058,6 +2087,11 @@ static inline VivaStatus viva_style(VivaCall call, VivaCtx ctx, const VivaStyleA
 
 static inline VivaStatus viva_paragraph(VivaCall call, VivaCtx ctx, const VivaParagraphArgs *paragraph) {
     return call(ctx, VIVA_OP_PARAGRAPH, paragraph, NULL);
+}
+
+static inline VivaStatus viva_markdown(VivaCall call, VivaCtx ctx, const VivaMarkdownArgs *markdown,
+                                       VivaMarkdownState *state) {
+    return call(ctx, VIVA_OP_MARKDOWN, markdown, state);
 }
 
 static inline VivaStatus viva_icon(VivaCall call, VivaCtx ctx, const VivaIconArgs *icon) {
@@ -3044,5 +3078,18 @@ VIVA_STATIC_ASSERT(offsetof(VivaTableChosenArgs, reserved2) == 12, "VivaTableCho
 VIVA_STATIC_ASSERT(offsetof(VivaTableChosenArgs, row_key) == 16, "VivaTableChosenArgs.row_key");
 VIVA_STATIC_ASSERT(offsetof(VivaTableChosenArgs, row_index) == 24, "VivaTableChosenArgs.row_index");
 VIVA_STATIC_ASSERT(offsetof(VivaTableChosenArgs, reserved3) == 28, "VivaTableChosenArgs.reserved3");
+VIVA_STATIC_ASSERT(sizeof(VivaMarkdownArgs) == 40, "VivaMarkdownArgs size");
+VIVA_STATIC_ASSERT(offsetof(VivaMarkdownArgs, size) == 0, "VivaMarkdownArgs.size");
+VIVA_STATIC_ASSERT(offsetof(VivaMarkdownArgs, flags) == 4, "VivaMarkdownArgs.flags");
+VIVA_STATIC_ASSERT(offsetof(VivaMarkdownArgs, key) == 8, "VivaMarkdownArgs.key");
+VIVA_STATIC_ASSERT(offsetof(VivaMarkdownArgs, font_size) == 12, "VivaMarkdownArgs.font_size");
+VIVA_STATIC_ASSERT(offsetof(VivaMarkdownArgs, line_height) == 16, "VivaMarkdownArgs.line_height");
+VIVA_STATIC_ASSERT(offsetof(VivaMarkdownArgs, reserved) == 20, "VivaMarkdownArgs.reserved");
+VIVA_STATIC_ASSERT(offsetof(VivaMarkdownArgs, source) == 24, "VivaMarkdownArgs.source");
+VIVA_STATIC_ASSERT(offsetof(VivaMarkdownArgs, label) == 32, "VivaMarkdownArgs.label");
+VIVA_STATIC_ASSERT(sizeof(VivaMarkdownState) == 24, "VivaMarkdownState size");
+VIVA_STATIC_ASSERT(offsetof(VivaMarkdownState, size) == 0, "VivaMarkdownState.size");
+VIVA_STATIC_ASSERT(offsetof(VivaMarkdownState, flags) == 4, "VivaMarkdownState.flags");
+VIVA_STATIC_ASSERT(offsetof(VivaMarkdownState, clicked_link) == 8, "VivaMarkdownState.clicked_link");
 
 #endif /* VIVA_H */

@@ -42,6 +42,11 @@ static inline VivaStatus viva_paragraph(VivaCall call, VivaCtx ctx, const VivaPa
     return call(ctx, VIVA_OP_PARAGRAPH, paragraph, NULL);
 }
 
+static inline VivaStatus viva_markdown(VivaCall call, VivaCtx ctx, const VivaMarkdownArgs *markdown,
+                                       VivaMarkdownState *state) {
+    return call(ctx, VIVA_OP_MARKDOWN, markdown, state);
+}
+
 static inline VivaStatus viva_icon(VivaCall call, VivaCtx ctx, const VivaIconArgs *icon) {
     return call(ctx, VIVA_OP_ICON, icon, NULL);
 }
