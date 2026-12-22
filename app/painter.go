@@ -31,6 +31,7 @@ const hoverOnlyReasons = frametrace.Pointer | frametrace.Animation | frametrace.
 // native label list, so an unchanged repaint performs no renderer work.
 type painter struct {
 	fullscreen bool
+	painting   bool
 	// handlingPointer says the application is handling a pointer event now, and
 	// handlingKind which: a platform starts a drag out of the window only from
 	// the handler of the press or the move that drags (see pressHandler).
@@ -38,6 +39,8 @@ type painter struct {
 	handlingKind    gfx.PointerEventKind
 	// reasons are the causes of the repaint being painted, or zero outside one.
 	reasons frametrace.Reason
+	// deferredReasons collects repaints requested inside the paint callback.
+	deferredReasons frametrace.Reason
 	// touch reads a finger's presses, pans and flings (touch.go).
 	touch touchState
 	// customTitlebar says the page draws the window's titlebar strip itself
@@ -399,7 +402,7 @@ func (painter *painter) pointerInputOf(event platform.PointerEvent, handled *boo
 			event.Button == gfx.PointerButtonPrimary && painter.focus.Router().PassesPrimary(event.X, event.Y))
 	result, focusChanged, edgeChanged := painter.pointerStep(event)
 	*handled = result.Handled
-	if passes {
+	if passes && !painter.painting {
 		if !result.Handled && painter.deliverClick(painter.pointer.Hovered(), pointerClickInfo(event)) {
 			result.Handled = true
 		}
@@ -871,6 +874,11 @@ func (painter *painter) key(event platform.KeyEvent) (platform.Frame, error) {
 	if modifier {
 		return painter.afterKeyResponse(response)
 	}
+	if response.ContinueTraversal && painter.painting {
+		// A native modal loop cannot traverse a partially declared page.
+		painter.applyEventResult(response)
+		return painter.repaint(frametrace.Key)
+	}
 	if response.ContinueTraversal {
 		// The application closed an overlay in this handler, so the same key has
 		// to traverse the page that is now underneath. Repaint the canvas and
@@ -1192,7 +1200,7 @@ func (painter *painter) applyEventResult(result gfx.EventResult) bool {
 // canClick reports whether a click on a control has anywhere to go: whether the
 // last paint asked Clicked.
 func (painter *painter) canClick() bool {
-	return painter.paint != nil && painter.canvas.ListensForClicks()
+	return !painter.painting && painter.paint != nil && painter.canvas.ListensForClicks()
 }
 
 // deliverClick carries out a completed click on id and reports whether anything
@@ -1238,7 +1246,7 @@ func pointerIsDelivered(kind platform.PointerEventKind, target gfx.ID, captured 
 // are offered: hovering is read from Hovered, not delivered. A paint that never
 // asks costs nothing here.
 func (painter *painter) deliverPointer(event gfx.PointerEvent) bool {
-	if painter.paint == nil || !painter.canvas.ListensForPointer() {
+	if painter.painting || painter.paint == nil || !painter.canvas.ListensForPointer() {
 		return false
 	}
 	painter.canvas.BeginPointerPass(event)
@@ -1253,6 +1261,16 @@ func (painter *painter) deliverPointer(event gfx.PointerEvent) bool {
 // synchronizes the result with the retained renderer. The reason is what the
 // frame is painted for, as the frame trace reports it.
 func (painter *painter) repaint(reason frametrace.Reason) (platform.Frame, error) {
+	// A native dialog can pump focus and redraw messages while a click is
+	// still declaring the page. Resetting the canvas here would end that pass.
+	// Even posting a wake now could feed it straight back to the modal loop.
+	if painter.painting {
+		if reason == 0 {
+			reason = frametrace.System
+		}
+		painter.deferredReasons |= reason
+		return platform.Frame{}, nil
+	}
 	if painter.trace != nil {
 		// A touch step below may paint the frame itself, through a repaint of
 		// its own: the reason goes with whichever paints it.
@@ -1446,11 +1464,19 @@ func (painter *painter) paintCanvas() {
 		started = time.Now()
 	}
 	painter.canvas.BeginFrame()
+	painter.painting = true
 	painter.paint(painter.canvas, painter.size)
 	if painter.controls != nil && !painter.fullscreen {
 		painter.controls.paint(painter.canvas, painter.size)
 	}
 	painter.canvas.EndFrame()
+	painter.painting = false
+	if reasons := painter.deferredReasons; reasons != 0 {
+		painter.deferredReasons = 0
+		if painter.scheduleFrame != nil {
+			painter.scheduleFrame(0, reasons)
+		}
+	}
 	for range painter.canvas.Retries() {
 		frametrace.Retry()
 	}
