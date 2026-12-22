@@ -572,9 +572,6 @@ func (painter *painter) placeCaret(event platform.PointerEvent, focusing bool) b
 		if !painter.placing {
 			return false
 		}
-		// A drag of the press that selected the whole value is the user's own:
-		// from here it extends from the press instead of keeping the selection.
-		painter.placeAll = false
 	case platform.PointerUp:
 		placing, all := painter.placing, painter.placeAll
 		painter.placing, painter.placeAll = false, false
@@ -611,6 +608,13 @@ func (painter *painter) placeCaret(event platform.PointerEvent, focusing bool) b
 	input := painter.textInput(context)
 	if !ok || input == nil {
 		return false
+	}
+	if event.Kind == platform.PointerMove && painter.placeAll {
+		// Native motion events can repeat the press or stay within one glyph.
+		if index == painter.placeAnchor {
+			return false
+		}
+		painter.placeAll = false
 	}
 	if input.Editor != nil {
 		input.State = TextStateOf(input.Editor)

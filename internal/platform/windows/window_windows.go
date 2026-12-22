@@ -94,6 +94,8 @@ type windowState struct {
 	fullscreenStyle     uint32
 	fullscreenPlacement windowPlacement
 	backdropState
+	transparency                                 platform.WindowTransparency
+	transparencyChanged                          func(bool)
 	application                                  *windowsApplication
 	config                                       platform.Config
 	renderer                                     renderer
@@ -352,6 +354,11 @@ func (application *windowsApplication) OpenWindow(config platform.Config) (platf
 		return nil, err
 	}
 	state := &windowState{application: application, config: config, scale: 1, started: time.Now()}
+	state.transparency = config.DynamicTransparency()
+	if state.transparency.Enabled() {
+		state.transparencyChanged = config.OnTransparentChange
+		state.config.ClearColor = state.transparency.Clear()
+	}
 	if err := state.initializeText(); err != nil {
 		return nil, err
 	}
@@ -435,8 +442,12 @@ func (application *windowsApplication) OpenWindow(config platform.Config) (platf
 		}
 	}
 	state.configureBackdropRenderer()
+	if state.transparency.Enabled() && !state.renderer.composition {
+		// The desktop cannot show through an ordinary window: keep it opaque.
+		state.config.ClearColor = state.transparency.Opaque()
+	}
 	state.renderer.lowMemoryUploads = config.D3D11LowMemoryUploads
-	if err := state.renderer.initialize(state.window, config.ClearColor); err != nil {
+	if err := state.renderer.initialize(state.window, state.config.ClearColor); err != nil {
 		destroyWindow.Call(state.window)
 		return nil, err
 	}
@@ -454,7 +465,9 @@ func (application *windowsApplication) OpenWindow(config platform.Config) (platf
 	}
 	state.installFrame()
 	state.applyTransparent()
-	if config.Transparent && config.OnTransparentChange != nil {
+	if state.transparency.Enabled() && state.transparencyChanged != nil {
+		state.transparencyChanged(state.renderer.composition && state.transparency.Active())
+	} else if config.Transparent && config.OnTransparentChange != nil {
 		config.OnTransparentChange(state.renderer.composition)
 	}
 	if config.SetFrameInterval != nil {
@@ -1424,7 +1437,9 @@ func (state *windowState) frameWithTextAndCancel(frame platform.Frame, err error
 		state.syncMenuKeyboard()
 	}
 	views := frame.NativeViews
+	transparencyChanged := false
 	if err == nil {
+		transparencyChanged = state.applyTransparency()
 		state.applyBackdrop()
 		state.applyBorderColor()
 		var dirty bool
@@ -1444,7 +1459,7 @@ func (state *windowState) frameWithTextAndCancel(frame platform.Frame, err error
 			err = state.applyFrame(frame)
 		}
 		if err == nil {
-			if dirty {
+			if dirty || transparencyChanged {
 				state.paintPending = true
 				invalidateRect.Call(state.window, 0, 0)
 			} else if !state.paintPending && !state.sizing && !state.resizePending {

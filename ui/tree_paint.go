@@ -26,14 +26,6 @@ func treeStateRow(s *TreeState, i int, rowBox Box) {
 	if s.RowBackground != nil {
 		item.Background = s.RowBackground(i)
 	}
-	if canvas := f.Surface; canvas != nil && !node.Disabled {
-		if canvas.Clicked(item.ID) {
-			s.SetChosenIndex(i)
-		}
-		if node.Branch && !node.Loading && canvas.Clicked(item.DisclosureID) {
-			s.SetToggledIndex(i)
-		}
-	}
 	theme := &f.Palette
 	left := float32(item.Depth) * s.IndentValue(theme)
 	if node.Branch {

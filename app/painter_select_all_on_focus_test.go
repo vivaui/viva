@@ -356,3 +356,16 @@ func TestSelectAllOnFocusSelectsAFieldWhoseHitBecameTheField(t *testing.T) {
 		t.Fatalf("a later paint selected %+v, want the caret 4", got)
 	}
 }
+
+func TestSelectAllOnFocusKeepsSelectionOnRepeatedMotion(t *testing.T) {
+	f := newSelectOnFocusFixture(t)
+	x := f.bounds[0].X + 60
+	for _, kind := range []platform.PointerEventKind{platform.PointerDown, platform.PointerMove, platform.PointerUp} {
+		if err := f.pointerIn(t, 0, kind, x, 1, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := f.path.Selection(); got != f.wholePath() {
+		t.Fatalf("selection after press jitter = %+v", got)
+	}
+}

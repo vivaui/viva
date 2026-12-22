@@ -3,8 +3,9 @@
 `app.Config.WindowBlur` asks the platform to blur what lies behind a window.
 The callback is read on the window thread after each paint; a positive radius
 enables the blur, zero disables it. A window must composite over the desktop
-(`app.Config.Transparent`) for the blur to be visible: an opaque window covers
-whatever the platform put behind it.
+(`app.Config.Transparent` or a `WindowTransparency` that currently returns true)
+for the blur to be visible: an opaque window covers whatever the platform put
+behind it.
 
 The radius is honored in points where `app.CapabilityWindowBlurRadius` is
 reported. Elsewhere a positive radius selects the platform's own blur:

@@ -3,12 +3,14 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/vivaui/viva/tools/appimage"
 	"github.com/vivaui/viva/tools/debpkg"
 	"github.com/vivaui/viva/tools/linuxicon"
 	"github.com/vivaui/viva/tools/manifest"
@@ -77,9 +79,10 @@ func linuxApplication(plan buildPlan, program []byte, category string, icons []l
 }
 
 // packageLinux builds the program and writes the Linux packages asked for: a
-// .tar.gz with an install script, a .deb, and a PKGBUILD with its .SRCINFO for
-// an Arch binary package. Each is written beside its final name and renamed
-// once every one of them is complete, so a failure leaves earlier output alone.
+// .tar.gz with an install script, a .deb, an .rpm, a PKGBUILD with its .SRCINFO
+// for an Arch binary package, and an AppImage. Each is written beside its final
+// name and renamed once every one of them is complete, so a failure leaves
+// earlier output alone.
 func packageLinux(request packageRequest) error {
 	plan, loaded, output := request.plan, request.plan.manifest, request.output
 	dest := request.out
@@ -109,6 +112,22 @@ func packageLinux(request packageRequest) error {
 	debName := ""
 	if request.wants("deb") {
 		if _, err := debpkg.PackageName(plan.executable); err != nil {
+			return err
+		}
+	}
+	var appimageRuntime []byte
+	if request.wants("appimage") {
+		if loaded.App.Icon == "" {
+			return fmt.Errorf("an AppImage needs an application icon: set [app] icon in %s", manifest.FileName)
+		}
+		if request.appimageRuntime == "" {
+			return errors.New("the appimage format needs --appimage-runtime FILE: the AppImage type 2 runtime ELF for linux/" + plan.arch + " from AppImage/type2-runtime")
+		}
+		appimageRuntime, err = os.ReadFile(request.appimageRuntime)
+		if err != nil {
+			return fmt.Errorf("reading the AppImage runtime: %w", err)
+		}
+		if _, err := appimage.CheckRuntime(appimageRuntime, plan.arch); err != nil {
 			return err
 		}
 	}
@@ -203,6 +222,23 @@ func packageLinux(request packageRequest) error {
 			return err
 		}
 		if _, err := write("rpm", rpmName, spec.Write); err != nil {
+			return err
+		}
+	}
+	if request.wants("appimage") {
+		spec := appimage.Spec{
+			Executable: plan.executable, Name: loaded.App.Name, Version: loaded.App.Version, Arch: plan.arch,
+			Comment: loaded.Linux.Comment, Category: category, Keywords: loaded.Linux.Keywords,
+			URLSchemes: loaded.App.URLSchemes, FileTypes: linuxFileTypes(loaded.App.FileTypes),
+			Program: program, Icons: icons, Modified: tarball.SourceDate(),
+		}
+		appimageName, err := spec.FileName()
+		if err != nil {
+			return err
+		}
+		if _, err := write("appimage", appimageName, func(output io.Writer) error {
+			return spec.Write(output, appimageRuntime)
+		}); err != nil {
 			return err
 		}
 	}
