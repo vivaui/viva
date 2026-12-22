@@ -429,7 +429,7 @@ func TestPackageLinuxFailures(t *testing.T) {
 		arguments  []string
 		want       string
 	}{
-		{"unknown format", linuxTOML, 256, []string{"--format", "appimage"}, `cannot be made as "appimage"`},
+		{"unknown format", linuxTOML, 256, []string{"--format", "flatpak"}, `cannot be made as "flatpak"`},
 		{"msi", linuxTOML, 256, []string{"--format", "nsis"}, `cannot be made as "nsis"`},
 		{"zip flag", linuxTOML, 256, []string{"--zip"}, "--zip does not apply"},
 		{"small icon", linuxTOML, 64, nil, "at least 128 px"},
