@@ -88,6 +88,7 @@ const (
 	opTableSort          = uint32(277)
 	opTableFocus         = uint32(278)
 	opTableChosen        = uint32(279)
+	opMarkdown           = uint32(280)
 )
 
 // dispatchThread is the one entry a plugin calls for everything it declares. Both
@@ -259,6 +260,8 @@ func dispatchThread(ctx uint64, op uint32, args, out unsafe.Pointer, callerThrea
 		return apiTableFocus(ctx, args, callerThread)
 	case opTableChosen:
 		return apiTableChosen(ctx, args, out, callerThread)
+	case opMarkdown:
+		return apiMarkdown(ctx, args, out, callerThread)
 	default:
 		stats.rejectedInvalid.Add(1)
 		return statusInvalidArg

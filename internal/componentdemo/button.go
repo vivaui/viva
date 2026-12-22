@@ -9,7 +9,7 @@ import (
 )
 
 var buttonComponent = Component{
-	ID: "button", Title: "Button", Category: "Actions", Summary: "按钮变体、修饰器、尺寸、图标与状态。",
+	ID: "button", Title: "Button", Category: "Basic", Summary: "按钮变体、修饰器、尺寸、图标与状态。",
 	paint: (*State).paintButton, initialize: (*State).initializeButton,
 	Examples: []Example{
 		{ID: "default", Title: "点击计数", Description: "点击或键盘激活按钮，更新调用方持有的计数。", Snippet: `if ui.Button("Click me").Self(ui.Start).Clicked() {

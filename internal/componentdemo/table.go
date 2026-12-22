@@ -12,7 +12,7 @@ var (
 )
 
 var tableComponent = Component{
-	ID: "table", Title: "Table", Category: "Data", Summary: "紧凑、可选择的原生数据表格。",
+	ID: "table", Title: "Table", Category: "Data Display", Summary: "紧凑、可选择的原生数据表格。",
 	paint: (*State).paintTable,
 	Examples: []Example{
 		{ID: "default", Title: "账单列表", Description: "表头、三行数据、页脚与说明文字。", Snippet: `rows := tree.Sub(page, tree.Name("row"))

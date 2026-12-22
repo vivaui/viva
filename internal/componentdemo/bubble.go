@@ -6,7 +6,7 @@ import (
 )
 
 var bubbleComponent = Component{
-	ID: "bubble", Title: "Bubble", Category: "Communication", Summary: "用于对话内容、对齐和轻量回应的消息气泡。",
+	ID: "bubble", Title: "Bubble", Category: "Data Display", Summary: "用于对话内容、对齐和轻量回应的消息气泡。",
 	paint: (*State).paintBubble,
 	Examples: []Example{
 		{ID: "conversation", Title: "双向对话", Description: "开始和结束对齐由生产 Bubble 处理。", Snippet: `question := components.Bubble(canvas, theme, top, components.BubbleStart,

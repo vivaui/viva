@@ -5,7 +5,7 @@
   import Icon from './Icon.svelte';
   import { Input } from '$lib/components/ui/input';
   import { Button } from '$lib/components/ui/button';
-  import { messages, componentPath, categoryLabel, componentLabel, type Locale } from '../lib/i18n';
+  import { messages, componentPath, categoryLabel, componentGroups, componentLabel, componentName, type Locale } from '../lib/i18n';
 
   let { items, currentID, locale }: { items: Nav[]; currentID: string; locale: Locale } = $props();
   const text = $derived(messages[locale]);
@@ -19,6 +19,20 @@
   const scrollKey = $derived(`viva-docs-sidebar-scroll:${locale}`);
   const current = $derived(items.find(item => item.ID === currentID));
   const filtered = $derived(filterNavigation(items.map(item => ({ ...item, Title: componentLabel(locale, item.ID, item.Title), Category: categoryLabel(locale, item.Category) })), query));
+  const groups = $derived(groupNavigation(items, locale, filtered));
+
+  function groupNavigation(items: Nav[], locale: Locale, filtered: Nav[]) {
+    const matched = new Set(filtered.map(item => item.ID));
+    return componentGroups(items, locale)
+      .map(group => ({
+        Category: group.Category,
+        Label: group.Label,
+        Items: group.Pages
+          .filter(item => matched.has(item.ID))
+          .map(item => ({ ...item, Name: componentName(locale, item.ID, item.Title) })),
+      }))
+      .filter(group => group.Items.length > 0);
+  }
 
 
   onMount(() => {
@@ -87,13 +101,13 @@
 
 <svelte:window onkeydown={shortcut} />
 
-<div class="sidebar-shell" class:enhanced={mounted}>
+<div class="sidebar-shell component-sidebar" class:enhanced={mounted}>
   <Button variant="ghost" class="mobile-nav-toggle hidden max-[800px]:flex" bind:ref={toggle} onclick={() => { open = !open; }} onkeydown={escape} aria-expanded={open} aria-controls="sidebar-panel" disabled={!mounted}>
     <span><Icon name={open ? 'close' : 'menu'} /> {text.browse}</span>
-    <span class="muted">{current ? componentLabel(locale, current.ID, current.Title) : text.components}</span>
+    {#if current}<span class="muted">{componentLabel(locale, current.ID, current.Title)}</span>{/if}
   </Button>
-  <div class="sidebar-panel" id="sidebar-panel" class:open bind:this={panel}>
-    <div class="sidebar-top">
+  <div class="sidebar-panel" id="sidebar-panel" class:open>
+    <div class="sidebar-head">
       <div class="search-box">
         <Icon name="search" />
         <label for="component-search" class="sr-only">{text.search}</label>
@@ -101,12 +115,19 @@
         <kbd aria-hidden="true">/</kbd>
       </div>
       <div class="nav-heading"><span>{text.components}</span></div>
+    </div>
+    <div class="sidebar-scroll" bind:this={panel}>
       <nav id="component-navigation" aria-label={text.components} bind:this={navigation}>
-        <ul class="component-list">
-          {#each filtered as item (item.ID)}
-            <li><a href={componentPath(locale, item.ID)} class="nav-link" onclick={rememberScroll} onkeydown={(event) => { escape(event); navigationKey(event); }} aria-current={currentID === item.ID ? 'page' : undefined}><span>{item.Title}</span>{#if currentID === item.ID}<span class="nav-active-mark" aria-hidden="true"></span>{/if}</a></li>
-          {/each}
-        </ul>
+        {#each groups as group (group.Category)}
+          <div class="component-group">
+            <p class="component-group-title">{group.Label}</p>
+            <ul class="component-list">
+              {#each group.Items as item (item.ID)}
+                <li><a href={componentPath(locale, item.ID)} class="nav-link" onclick={rememberScroll} onkeydown={(event) => { escape(event); navigationKey(event); }} aria-current={currentID === item.ID ? 'page' : undefined}><span class="nav-link-label"><span class="nav-link-en">{item.Title}</span>{#if locale === 'zh' && item.Name !== item.Title}<span class="nav-link-zh">{item.Name}</span>{/if}</span>{#if currentID === item.ID}<span class="nav-active-mark" aria-hidden="true"></span>{/if}</a></li>
+              {/each}
+            </ul>
+          </div>
+        {/each}
       </nav>
       {#if !filtered.length}<p class="search-empty">{text.noMatches}</p>{/if}
       <p class="sr-only" role="status" aria-live="polite">{query ? `${filtered.length} ${text.matches}` : ''}</p>

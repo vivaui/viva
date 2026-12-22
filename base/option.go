@@ -5,11 +5,12 @@ import "github.com/vivaui/viva/gfx"
 // Option is a setting a control takes after its fixed arguments, written at the
 // call. It is a small value, not a function, so passing one costs no allocation.
 type Option struct {
-	id       gfx.ID
-	maxRunes int
-	count    bool
-	plain    bool // WithoutEditMenu
-	groups   []SelectGroup
+	id        gfx.ID
+	maxRunes  int
+	count     bool
+	plain     bool // WithoutEditMenu
+	selectAll bool // SelectAllOnFocus
+	groups    []SelectGroup
 }
 
 // WithID names the control with an identity the application already holds, so the
@@ -46,12 +47,35 @@ func groupsOf(opts []Option) []SelectGroup {
 //	ui.TextField(&m.name, "Name", "", ui.MaxLength(32))
 func MaxLength(n int) Option { return Option{maxRunes: n} }
 
+// SelectAllOnFocus selects the whole value of a TextField when the keyboard
+// enters it: the press that puts the keyboard in it, a Tab, or an initial focus.
+// The value is ready to be typed or pasted over, and a press in the field after
+// that places the caret as it always does. Drag, Shift-click, double click and
+// input-method composition stay the field's own. The option is off by default
+// and a field declared without it keeps the ordinary caret placement; a TextArea
+// ignores it. Every entry of the keyboard selects the value again: a Tab away
+// and back, or a field declared again after a dialog has closed.
+//
+//	ui.TextField(&m.path, "Path", "", ui.SelectAllOnFocus())
+func SelectAllOnFocus() Option { return Option{selectAll: true} }
+
 // ShowCount shows how many runes a TextField or TextArea holds, and of how many
 // when MaxLength caps it ("12/32"): at the end of a TextField, in the place of an
 // Action, and at the end of a row of its own under a TextArea's text.
 //
 //	ui.TextField(&m.title, "Title", "", ui.MaxLength(80), ui.ShowCount())
 func ShowCount() Option { return Option{count: true} }
+
+// selectAllOf reports whether opts ask a text field to select its whole value
+// when the keyboard enters it.
+func selectAllOf(opts []Option) bool {
+	for _, o := range opts {
+		if o.selectAll {
+			return true
+		}
+	}
+	return false
+}
 
 // limitsOf is the cap and the count opts ask a text control for.
 func limitsOf(opts []Option) (maxRunes int, count bool) {

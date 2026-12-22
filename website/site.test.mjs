@@ -267,7 +267,14 @@ for (const locale of ['zh', 'en']) {
     for (const page of catalog.pages) assert.ok(html.includes(`href="/${locale}/ui/${page.ID}/"`), `index lacks ${page.ID}`);
     assert.ok(html.includes('class="component-index"'));
     assert.ok(html.includes('class="component-index-link"'));
+    assert.equal([...html.matchAll(/class="component-category"/g)].length, new Set(catalog.pages.map(page => page.Category)).size);
+    assert.ok(html.includes('class="component-category-title"'));
     assert.ok(html.includes(locale === 'zh' ? '按钮' : 'Button'));
+    assert.ok(html.includes(locale === 'zh' ? '表单' : 'Forms'));
+    const navigation = html.match(/<nav id="component-navigation"[\s\S]*?<\/nav>/)?.[0] ?? '';
+    assert.equal([...navigation.matchAll(/class="component-group"/g)].length, new Set(catalog.pages.map(page => page.Category)).size);
+    assert.ok(navigation.includes('class="component-group-title"'));
+    assert.equal([...navigation.matchAll(/class="nav-link"/g)].length, catalog.pages.length);
   });
 
   test(`${locale} catalog index hands the sidebar navigation, not page bodies`, () => {

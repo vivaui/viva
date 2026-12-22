@@ -21,6 +21,7 @@ func TestTextInputCodecs(t *testing.T) {
 		ReadOnly:           true,
 		Secure:             true,
 		NavigationKeys:     true,
+		SelectAllOnFocus:   true,
 		Terminal:           true,
 		TypeAhead:          true,
 		TextBounds:         gfx.Rect{X: 18, Y: 25, Width: 224, Height: 24},

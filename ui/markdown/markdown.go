@@ -109,6 +109,9 @@ type State struct {
 	// control.
 	Offset float32
 
+	// Cursor sets the pointer cursor over the document body, not its links.
+	Cursor gfx.PointerCursor
+
 	// Pointer receives every pointer event aimed at the control or one of its
 	// links. State.LinkIndex turns a link target back into a link number.
 	Pointer func(gfx.PointerEvent) gfx.EventResult
@@ -155,7 +158,18 @@ func View(label string, state *State) ui.Box {
 		panic("markdown: View needs its State")
 	}
 	state.prepare()
+	state.handlers.Cursor = state.Cursor
 	return ui.Control(label, &state.handlers).Draw(state.drawFn)
+}
+
+// Measure lays out the document without painting it and returns its height.
+// A subsequent paint at the same width reuses this layout.
+func (m *State) Measure(canvas *gfx.Canvas, width float32) float32 {
+	if width <= 0 {
+		return 0
+	}
+	m.ensureLayout(canvas, width)
+	return m.Height()
 }
 
 // Relayout lays the document out again on the next paint even when the source,

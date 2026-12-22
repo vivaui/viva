@@ -70,6 +70,50 @@ func TestAClickIsDeliveredToTheControlThatDeclaredItExactlyOnce(t *testing.T) {
 	}
 }
 
+// A native picker takes focus and pumps window messages before the click
+// that opened it returns. The click must still own the canvas when it resumes.
+func TestFocusLossDuringClickDoesNotReenterPaint(t *testing.T) {
+	var driver *Driver
+	var picking bool
+	var clicks, shown int
+	config := Config{
+		Title: "picker", Width: 400, Height: 200, Tree: &passTree,
+		Paint: func(canvas *gfx.Canvas, size gfx.Size) {
+			if picking {
+				t.Fatal("paint reentered while the picker was open")
+			}
+			shown = clicks
+			canvas.Hit(passOpen, gfx.Rect{Width: 100, Height: 32})
+			if canvas.Clicked(passOpen) {
+				picking = true
+				if driver.painter.deliverClick(passOpen, gfx.ClickInfo{}) {
+					t.Fatal("a second click entered the active event pass")
+				}
+				if err := driver.LoseFocus(); err != nil {
+					t.Fatal(err)
+				}
+				picking = false
+				clicks++
+			}
+			canvas.Hit(passSave, gfx.Rect{Y: 60, Width: 100, Height: 32})
+		},
+	}
+	var err error
+	driver, err = NewDriver(config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+	for want := 1; want <= 2; want++ {
+		if err := driver.Click(50, 16); err != nil {
+			t.Fatal(err)
+		}
+		if clicks != want || shown != want {
+			t.Fatalf("after click %d: handled %d, showing %d", want, clicks, shown)
+		}
+	}
+}
+
 func TestEnterOnAFocusedButtonIsAClickInTheEventPass(t *testing.T) {
 	a := &clickPassApp{}
 	var canvas gfx.Canvas

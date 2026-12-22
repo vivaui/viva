@@ -6,7 +6,7 @@ import (
 )
 
 var itemComponent = Component{
-	ID: "item", Title: "Item", Category: "Display", Summary: "可交互列表行、密度与表面变体。",
+	ID: "item", Title: "Item", Category: "Data Display", Summary: "可交互列表行、密度与表面变体。",
 	paint: (*State).paintItem,
 	Examples: []Example{
 		{ID: "default", Title: "可选择行", Description: "点击生产 Item 行切换调用方持有的选中提示。", Snippet: `id := row.At(0)

@@ -6,7 +6,7 @@ import (
 )
 
 var treeNavigationComponent = Component{
-	ID: "tree-navigation", Title: "Tree Navigation", Category: "Data",
+	ID: "tree-navigation", Title: "Tree Navigation", Category: "Data Display",
 	Summary: "为应用管理的可见树行和展开状态提供键盘导航。",
 	paint:   (*State).paintTreeNavigation, key: (*State).keyTreeNavigation,
 	Examples: []Example{
