@@ -2,6 +2,7 @@ package app
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -41,6 +42,26 @@ func TestEnvironmentLocalePrefersLanguageThenLibcOrder(t *testing.T) {
 	} {
 		if got := normalizeLanguages(languagesFromEnvironment(env(test.values))); !reflect.DeepEqual(got, test.want) {
 			t.Errorf("%s: %v, want %v", test.name, got, test.want)
+		}
+	}
+}
+
+func TestTextLanguageTagsAreNormalized(t *testing.T) {
+	for _, test := range []struct {
+		given string
+		want  string
+	}{
+		{"zh-TW", "zh-TW"},
+		{" zh_TW ", "zh-TW"},
+		{"en", "en"},
+		{"zh-Hant-HK", "zh-Hant-HK"},
+		{"", ""},
+		{"zh TW", ""},
+		{"中文", ""},
+		{strings.Repeat("a", maxTextLanguageTag+1), ""},
+	} {
+		if got := textLanguageTag(test.given); got != test.want {
+			t.Errorf("textLanguageTag(%q) = %q, want %q", test.given, got, test.want)
 		}
 	}
 }

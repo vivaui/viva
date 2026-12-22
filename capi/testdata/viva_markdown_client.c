@@ -35,6 +35,7 @@ static VivaStatus VIVA_CALL draw(VivaCtx ctx, void *user) {
     }
     st = viva_tooltip(c->call, ctx, 0, "Read", 4);
     if (st) return st;
+    if (c->phase == 4) return viva_markdown(c->call, ctx, &args, NULL);
     st = viva_markdown(c->call, ctx, &args, &state);
     if (st) return st;
     memset(text, 'x', sizeof text); /* borrowed only for the call */

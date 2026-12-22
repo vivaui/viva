@@ -7,6 +7,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/platform"
+	"github.com/vivaui/viva/internal/raster"
 	"github.com/vivaui/viva/internal/render"
 	"github.com/vivaui/viva/internal/scene"
 )
@@ -16,9 +17,11 @@ type rowRasterizer struct {
 	calls int
 }
 
-func (r *rowRasterizer) Rasterize(l platform.TextLabel, _ float32, _, w, h int, _ bool) ([]byte, bool, error) {
+func (r *rowRasterizer) Rasterize(l platform.TextLabel, _ float32, _, w, h int, _ bool, p []byte) ([]byte, bool, error) {
 	r.calls++
-	p := make([]byte, 4*w*h)
+	if len(p) != 4*w*h {
+		panic("bad raster target")
+	}
 	for i := 0; i < len(p); i += 4 {
 		p[i], p[i+2], p[i+3] = l.Value[len(l.Value)-1], byte(l.FontGeneration), 255
 	}
@@ -126,11 +129,11 @@ type failingRasterizer struct {
 	fail bool
 }
 
-func (r *failingRasterizer) Rasterize(l platform.TextLabel, scale float32, skip, w, h int, lcd bool) ([]byte, bool, error) {
+func (r *failingRasterizer) Rasterize(l platform.TextLabel, scale float32, skip, w, h int, lcd bool, dst []byte) ([]byte, bool, error) {
 	if r.fail {
 		return nil, false, fmt.Errorf("raster failed")
 	}
-	return r.rowRasterizer.Rasterize(l, scale, skip, w, h, lcd)
+	return r.rowRasterizer.Rasterize(l, scale, skip, w, h, lcd, dst)
 }
 
 func TestRetryAfterRasterError(t *testing.T) {
@@ -239,5 +242,102 @@ func TestShapeOrderAcrossGaps(t *testing.T) {
 				t.Fatalf("order %d -> %d should cross: %t", a, b, want)
 			}
 		}
+	}
+}
+
+// Compare the retained pixels to a clean composition in both directions.
+// An intervening event can invalidate a proposed copy before Paint.
+func TestScrollCompositionMatchesFreshFrames(t *testing.T) {
+	for _, mode := range []string{"plain", "cursor", "clipped", "queued", "overlay", "resize", "repeated", "layer"} {
+		t.Run(mode, func(t *testing.T) {
+			background := render.Rectangle{Kind: scene.KindRectangle, Bounds: scene.Rect{Width: 200, Height: 200}, Color: scene.Color{Green: .8, Alpha: 1}}
+			rects := []render.Rectangle{background}
+			if mode == "cursor" {
+				rects = append(rects, render.Rectangle{Kind: scene.KindRectangle, Bounds: scene.Rect{X: 30, Y: 52, Width: 3, Height: 13}, Color: scene.Color{Green: 1, Alpha: 1}, Layer: 3})
+			}
+			rows := func(first int) []platform.TextLabel {
+				labels := scrollingLabels(first, 8)
+				for i := range labels {
+					l := &labels[i]
+					l.X = 6
+					l.Width -= float32((first + i) % 3 * 8)
+					l.Layer = 1
+					if mode == "clipped" {
+						l.Clipped = true
+						l.Clip = gfx.Rect{X: 12, Y: 9, Width: 100, Height: 105}
+					}
+				}
+				if mode == "layer" && first%2 == 1 {
+					labels[3].Layer = 0
+				}
+				if mode == "repeated" {
+					labels[5] = labels[3]
+					labels[5].Y = 80
+				}
+				return labels
+			}
+			s, err := New(new(rowRasterizer), 145, 140, 1, scene.Color{}, rects, rows(0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			s.Paint()
+			for _, first := range []int{2, 4, 2, 0, 1, 3, 5, 2} {
+				if mode == "queued" {
+					if _, err := s.Apply(platform.Frame{TextLabels: rows(first + 1)}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				labels := rows(first)
+				if _, err := s.Apply(platform.Frame{TextLabels: labels}); err != nil {
+					t.Fatal(err)
+				}
+				if mode == "resize" {
+					if err := s.Resize(145, 132+first); err != nil {
+						t.Fatal(err)
+					}
+				}
+				fresh, err := New(new(rowRasterizer), s.Canvas.Width, s.Canvas.Height, 1, scene.Color{}, rects, labels)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mode == "overlay" {
+					overlay := raster.Label{X: 12, Y: 34, Width: 1, Height: 1, Stride: 4, Pix: []byte{0, 255, 0, 255}, Layer: 4}
+					s.SetOverlay(overlay, first%2 == 0)
+					fresh.SetOverlay(overlay, first%2 == 0)
+				}
+				damage := s.Paint()
+				fresh.Paint()
+				if len(damage) == 0 || !bytes.Equal(s.Canvas.Pix, fresh.Canvas.Pix) {
+					t.Fatalf("scroll to %d differs from a fresh frame", first)
+				}
+				fresh.Close()
+				if len(s.Paint()) != 0 {
+					t.Fatal("scroll scheduled another paint")
+				}
+			}
+		})
+	}
+}
+
+func TestScrollRecyclesRetiredRows(t *testing.T) {
+	rows := [2][]platform.TextLabel{scrollingLabels(1, 20), scrollingLabels(4, 20)}
+	s, err := New(new(rowRasterizer), 128, 320, 1, scene.Color{}, nil, rows[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.Paint()
+	cycle := func() {
+		for _, i := range []int{1, 0} {
+			if _, err := s.Apply(platform.Frame{TextLabels: rows[i]}); err != nil {
+				t.Fatal(err)
+			}
+			s.Paint()
+		}
+	}
+	cycle()
+	if n := testing.AllocsPerRun(30, cycle); n != 0 {
+		t.Fatalf("steady scroll reallocated retired rows: %v allocations", n)
 	}
 }

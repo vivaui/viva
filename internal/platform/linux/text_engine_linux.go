@@ -105,6 +105,7 @@ var systemEngine struct {
 }
 
 var _ gfx.FontFamilyAware = (*textEngine)(nil)
+var _ gfx.TextLanguageAware = (*textEngine)(nil)
 var _ gfx.FontWeightAware = (*textEngine)(nil)
 var _ gfx.MonoWeightAware = (*textEngine)(nil)
 var _ gfx.TextRasterizer = (*textEngine)(nil)
@@ -150,7 +151,7 @@ func (engine *textEngine) RasterizeText(value string, style gfx.TextStyle, scale
 			Red: float64(style.Color.Red), Green: float64(style.Color.Green),
 			Blue: float64(style.Color.Blue), Alpha: float64(style.Color.Alpha),
 		},
-	}, scale, 0, width, height, false)
+	}, scale, 0, width, height, false, nil)
 	if err != nil {
 		return gfx.Bitmap{}, err
 	}
@@ -171,6 +172,31 @@ func (engine *textEngine) SetFontFamily(family string) {
 	engine.cache.Clear()
 	if engine.italicCache != nil {
 		engine.italicCache.Clear()
+	}
+	engine.generation.Add(1)
+}
+
+// SetTextLanguage implements gfx.TextLanguageAware: the language the text is
+// written in, as a BCP 47 tag, or "" for the desktop's own. Pango lays a line out
+// with that language, which chooses the fonts that draw what the face lacks (a
+// Traditional Chinese label gets Noto Sans CJK TC or the like, not the system
+// locale's Simplified fallback) and the language-specific shaping. What was shaped
+// in another language is forgotten.
+func (engine *textEngine) SetTextLanguage(language string) {
+	language = strings.TrimSpace(language)
+	if currentTextLanguage() == language {
+		return
+	}
+	activeTextLanguage.Store(&language)
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	engine.services.useLanguage(language)
+	engine.cache.Clear()
+	if engine.italicCache != nil {
+		engine.italicCache.Clear()
+	}
+	if engine.services.inkCache != nil {
+		clear(engine.services.inkCache)
 	}
 	engine.generation.Add(1)
 }

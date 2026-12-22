@@ -91,6 +91,25 @@ func (keymap *xcbKeymap) key(keycode uint8) input.Key {
 	return input.KeyUnknown
 }
 
+// level3Key recognizes the physical modifier even when another layout names
+// its base symbol Alt_R or Mode_switch. The X modifier map itself can name
+// ISO_Level3_Shift in a different column than the key's base layout.
+func (keymap *xcbKeymap) level3Key(keycode uint8) bool {
+	for _, keysym := range keymap.symbols(keycode) {
+		if keysym == keysymLevel3 {
+			return true
+		}
+	}
+	return false
+}
+
+func (keymap *xcbKeymap) modifierKeysym(keycode uint8, state uint16) uint32 {
+	if keymap.level3Key(keycode) {
+		return keysymLevel3
+	}
+	return keymap.keysym(keycode, state)
+}
+
 func (keymap *xcbKeymap) symbols(keycode uint8) []uint32 {
 	if keycode < keymap.first || keycode > keymap.last || keymap.perKeycode == 0 {
 		return nil

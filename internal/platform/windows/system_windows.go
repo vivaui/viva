@@ -65,10 +65,11 @@ type OpenDirectoryOptions struct {
 }
 
 type SaveFileOptions struct {
-	Title            string
-	SuggestedName    string
-	DefaultExtension string
-	Filters          []FileFilter
+	Title                       string
+	SuggestedName               string
+	DefaultExtension            string
+	Filters                     []FileFilter
+	ApplicationHandlesOverwrite bool
 }
 
 type dialogFilter struct {
@@ -524,7 +525,7 @@ func OpenFiles(options OpenFileOptions) ([]string, bool, error) {
 		if options.AllowMultiple {
 			flags |= allowMultiSelect
 		}
-		if err := configureFileDialog(dialog, options.Title, options.Filters, flags); err != nil {
+		if err := configureFileDialog(dialog, options.Title, options.Filters, flags, 0); err != nil {
 			return err
 		}
 		status := uint32(comCall1(dialog, 3, dialogOwner()))
@@ -585,7 +586,7 @@ func configureDirectoryDialog(dialog uintptr, options OpenDirectoryOptions, mult
 	if multiple {
 		flags |= allowMultiSelect
 	}
-	if err := configureFileDialog(dialog, options.Title, nil, flags); err != nil {
+	if err := configureFileDialog(dialog, options.Title, nil, flags, 0); err != nil {
 		return err
 	}
 	return setFileDialogDirectory(dialog, options.InitialDirectory)
@@ -657,6 +658,16 @@ func SaveFileWithCheckbox(options SaveFileOptions, label string, initial bool) (
 	return saveFile(options, label, initial)
 }
 
+func configureSaveFileDialog(dialog uintptr, options SaveFileOptions) error {
+	flags := uint32(forceFileSystem | pathMustExist | overwritePrompt | noChangeDirectory)
+	var clearFlags uint32
+	if options.ApplicationHandlesOverwrite {
+		// IFileSaveDialog already has FOS_OVERWRITEPROMPT by default.
+		clearFlags = overwritePrompt
+	}
+	return configureFileDialog(dialog, options.Title, options.Filters, flags, clearFlags)
+}
+
 func saveFile(options SaveFileOptions, checkboxLabel string, initial bool) (string, bool, bool, error) {
 	var path string
 	var checked bool
@@ -675,8 +686,7 @@ func saveFile(options SaveFileOptions, checkboxLabel string, initial bool) (stri
 			}
 			defer release(&custom)
 		}
-		flags := uint32(forceFileSystem | pathMustExist | overwritePrompt | noChangeDirectory)
-		if err := configureFileDialog(dialog, options.Title, options.Filters, flags); err != nil {
+		if err := configureSaveFileDialog(dialog, options); err != nil {
 			return err
 		}
 		if options.SuggestedName != "" {
@@ -903,12 +913,12 @@ func createFileDialog(classID, interfaceID *guid) (uintptr, error) {
 	return dialog, nil
 }
 
-func configureFileDialog(dialog uintptr, title string, filters []FileFilter, flags uint32) error {
+func configureFileDialog(dialog uintptr, title string, filters []FileFilter, flags, clearFlags uint32) error {
 	var current uint32
 	if err := hresult(comCall1(dialog, 10, uintptr(unsafe.Pointer(&current)))); err != nil {
 		return fmt.Errorf("windows: get file dialog options: %w", err)
 	}
-	if err := hresult(comCall1(dialog, 9, uintptr(current|flags))); err != nil {
+	if err := hresult(comCall1(dialog, 9, uintptr((current|flags)&^clearFlags))); err != nil {
 		return fmt.Errorf("windows: set file dialog options: %w", err)
 	}
 	if title != "" {

@@ -296,7 +296,7 @@ func paintCompactFindBarReplacement(canvas *gfx.Canvas, theme gfx.Theme, bounds 
 
 // paintFindBarToggle paints one option toggle: its caption in the fixed-pitch
 // font, as a code editor's find bar sets "Aa" and ".*", and the hit with the
-// option's accessible name.
+// option's accessible name and hover hint.
 func paintFindBarToggle(canvas *gfx.Canvas, theme gfx.Theme, toggle Toggle, caption, name string) {
 	bounds := toggle.bounds
 	enabled := !toggle.id.IsZero()
@@ -318,7 +318,7 @@ func paintFindBarToggle(canvas *gfx.Canvas, theme gfx.Theme, toggle Toggle, capt
 	}
 	canvas.Rounded(bounds, radius, fill)
 	canvas.LabelCenter(caption, bounds, gfx.TextStyle{Size: theme.Metrics.FontSizeS, Weight: gfx.WeightMedium, Color: foreground, Mono: true})
-	canvas.HitWithOptions(toggle.id, bounds, name, gfx.HitOptions{Role: gfx.RoleButton, Checked: toggle.active, Selected: toggle.active})
+	canvas.HitWithOptions(toggle.id, bounds, name, gfx.HitOptions{Role: gfx.RoleButton, Hint: name, Checked: toggle.active, Selected: toggle.active})
 }
 
 // FindBarCommand is a command a key asks of a find bar.

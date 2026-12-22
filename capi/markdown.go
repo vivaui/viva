@@ -256,7 +256,6 @@ func apiMarkdown(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) in
 		if code != statusOK {
 			return code
 		}
-		entry.pendingLink = ""
 		result := (*markdownStateC)(out)
 		result.Flags = 0
 		result.ClickedLink = strC{Data: link.ptr(), Len: link.length()}
@@ -267,6 +266,7 @@ func apiMarkdown(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) in
 			result.Flags |= markdownFlagHasSelection
 		}
 	}
+	entry.pendingLink = ""
 	return statusOK
 }
 

@@ -33,7 +33,7 @@ viva help package      # one command's flags
 - `VIVA_GO_DOWNLOAD=0` forbids downloading; viva then stops with instructions instead.
 - `VIVA_GO_MIRROR` is the download index to use instead of `https://go.dev/dl/`, for example `https://golang.google.cn/dl/`.
 
-The download goes through `HTTPS_PROXY` like any Go program. On macOS you still need the Xcode command-line tools, and on Linux the XCB and Vulkan libraries: those are system software viva cannot install for you, but `viva doctor` names what is missing and the command that fixes it.
+The download uses `HTTPS_PROXY` like any Go program. macOS requires the Xcode command-line tools. On Linux, `viva doctor` checks GTK 3 for native Wayland, XCB for X11 and the optional Vulkan loader.
 
 ### Pin viva to the project
 
@@ -105,7 +105,7 @@ viva package --program ./notes-signed           # package an executable you buil
 | Windows | NSIS installer (needs `makensis`), or `.zip` |
 | Linux | `tar.gz` with an install script, `.deb`, or a `PKGBUILD` with its `.SRCINFO` for an Arch binary package |
 
-A `PKGBUILD` installs the program under `/opt/<name>-bin`, links it into `/usr/bin`, and installs the menu entry, icon and document types; it never builds anything, so it needs no Arch machine to write. The `tar.gz` is its source: by default makepkg looks for it beside the `PKGBUILD`, and `--pkgbuild-url` gives the address of the released archive instead (the `tar.gz::<url>` form, so the file keeps its name). Write each architecture into its own directory, as `PKGBUILD` is one file per directory. Set `[linux] arch_depends` for libraries the application needs beyond the XCB, Pango, Cairo and fontconfig packages every Viva application requires. The `.deb` and RPM recommend the cursor theme library and the Vulkan loader — pointers that follow the desktop's cursor theme and size, and GPU acceleration — and the PKGBUILD lists them as optdepends, installed on request.
+A `PKGBUILD` installs the program under `/opt/<name>-bin`, links it into `/usr/bin`, and installs the menu entry, icon and document types; it never builds anything, so it needs no Arch machine to write. The `tar.gz` is its source: by default makepkg looks for it beside the `PKGBUILD`, and `--pkgbuild-url` gives the address of the released archive instead (the `tar.gz::<url>` form, so the file keeps its name). Write each architecture into its own directory, as `PKGBUILD` is one file per directory. Set `[linux] arch_depends` for libraries the application needs beyond the GTK 3, XCB, Pango, Cairo and fontconfig packages Viva lists by default. The `.deb` and RPM recommend the cursor theme library and the Vulkan loader — pointers that follow the desktop's cursor theme and size, and GPU acceleration — and the PKGBUILD lists them as optdepends, installed on request.
 
 **Signing is optional.** With nothing configured nothing is signed: macOS blocks a downloaded bundle and Windows SmartScreen warns about the installer. `--program` exists so you can build, sign, and then package that exact executable yourself.
 

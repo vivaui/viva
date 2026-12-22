@@ -530,6 +530,35 @@ func grepLines(text string, needles ...string) string {
 	return strings.Join(kept, "\n")
 }
 
+// A bundle that names its languages declares them and develops in the first,
+// so AppKit's own text follows the user's language; without them it is English.
+func TestPlistDeclaresLocalizations(t *testing.T) {
+	info := sampleInfo()
+	data, err := info.Plist()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := string(data); !strings.Contains(text, "<key>CFBundleDevelopmentRegion</key>\n\t<string>en</string>") || strings.Contains(text, "CFBundleLocalizations") {
+		t.Fatalf("an English-only bundle:\n%s", text)
+	}
+	info.Localizations = []string{"zh-Hans", "en"}
+	data, err = info.Plist()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{"<key>CFBundleDevelopmentRegion</key>\n\t<string>zh-Hans</string>",
+		"<key>CFBundleLocalizations</key>\n\t<array>\n\t\t<string>zh-Hans</string>\n\t\t<string>en</string>\n\t</array>"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("plist lacks %q:\n%s", want, text)
+		}
+	}
+	info.Extra = []KeyValue{{"CFBundleLocalizations", "x"}}
+	if _, err := info.Plist(); err == nil {
+		t.Error("an extra entry overrode CFBundleLocalizations")
+	}
+}
+
 func TestPlistRegistersLinkSchemes(t *testing.T) {
 	info := sampleInfo()
 	info.URLSchemes = []string{"ssh", "telnet"}

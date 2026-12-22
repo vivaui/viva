@@ -31,6 +31,11 @@ const hoverOnlyReasons = frametrace.Pointer | frametrace.Animation | frametrace.
 // native label list, so an unchanged repaint performs no renderer work.
 type painter struct {
 	fullscreen bool
+	// handlingPointer says the application is handling a pointer event now, and
+	// handlingKind which: a platform starts a drag out of the window only from
+	// the handler of the press or the move that drags (see pressHandler).
+	handlingPointer bool
+	handlingKind    gfx.PointerEventKind
 	// reasons are the causes of the repaint being painted, or zero outside one.
 	reasons frametrace.Reason
 	// touch reads a finger's presses, pans and flings (touch.go).
@@ -468,6 +473,10 @@ func (painter *painter) pointerStep(event platform.PointerEvent) (result gfx.Eve
 		X: event.X, Y: event.Y, ScreenX: event.ScreenX, ScreenY: event.ScreenY, Viewport: painter.size, Target: target, Captured: captured,
 		OnSurface: painter.onSurface, ClickCount: event.ClickCount, Device: event.Device, PointerID: event.PointerID,
 	}
+	// Saved and restored: a handler can be reentered by the events a native
+	// drag's own loop dispatches.
+	wasHandling, wasKind := painter.handlingPointer, painter.handlingKind
+	painter.handlingPointer, painter.handlingKind = true, delivery.Kind
 	if painter.onPointer != nil {
 		result = painter.onPointer(delivery)
 	}
@@ -476,6 +485,7 @@ func (painter *painter) pointerStep(event platform.PointerEvent) (result gfx.Eve
 			result.Handled, result.Repaint = true, true
 		}
 	}
+	painter.handlingPointer, painter.handlingKind = wasHandling, wasKind
 	painter.pointer.NoteHandled(gfx.PointerEventKind(event.Kind), result.Handled)
 	focusChanged = painter.applyEventResult(result)
 	if result.Handled {
@@ -808,11 +818,11 @@ func (painter *painter) key(event platform.KeyEvent) (platform.Frame, error) {
 		repeat := event.Repeat
 		if event.Code != 0 && painter.keysWanted() {
 			again, _ := painter.keys.Press(input.HeldKey{
-				Code: event.Code, Key: event.Key, Text: event.Text, Target: painter.focus.Focused(), Win32: event.Win32,
+				Code: event.Code, Key: event.Key, Text: event.Text, Target: painter.focus.Focused(), Win32: event.Win32, AltGr: event.AltGr,
 			})
 			repeat = repeat || again
 		}
-		response = painter.onKey(gfx.KeyEvent{Key: gfx.Key(event.Key), Modifiers: gfx.Modifiers(event.Modifiers), Target: painter.focus.Focused(), Repeat: repeat, Text: event.Text, Typed: event.Typed, Win32: event.Win32})
+		response = painter.onKey(gfx.KeyEvent{Key: gfx.Key(event.Key), Modifiers: gfx.Modifiers(event.Modifiers), Target: painter.focus.Focused(), Repeat: repeat, Text: event.Text, Typed: event.Typed, Win32: event.Win32, AltGr: event.AltGr})
 	}
 	if modifier {
 		return painter.afterKeyResponse(response)
@@ -896,7 +906,7 @@ func (painter *painter) releaseHeldKey(event platform.KeyEvent) (frame platform.
 		win32 = event.Win32
 	}
 	response := painter.onKey(gfx.KeyEvent{
-		Key: held.Key, Modifiers: gfx.Modifiers(event.Modifiers), Target: held.Target, Release: true, Text: held.Text, Win32: win32,
+		Key: held.Key, Modifiers: gfx.Modifiers(event.Modifiers), Target: held.Target, Release: true, Text: held.Text, Win32: win32, AltGr: held.AltGr || event.AltGr,
 	})
 	if !painter.applyEventResult(response) && !response.Repaint {
 		return platform.Frame{}, false, nil
@@ -916,7 +926,7 @@ func (painter *painter) releaseKeys() bool {
 	held := painter.keys.Take(storage[:0])
 	repaint := false
 	for index := len(held) - 1; index >= 0 && painter.onKey != nil; index-- {
-		response := painter.onKey(gfx.KeyEvent{Key: held[index].Key, Target: held[index].Target, Release: true, Text: held[index].Text})
+		response := painter.onKey(gfx.KeyEvent{Key: held[index].Key, Target: held[index].Target, Release: true, Text: held[index].Text, AltGr: held[index].AltGr})
 		repaint = painter.applyEventResult(response) || response.Repaint || repaint
 	}
 	return repaint

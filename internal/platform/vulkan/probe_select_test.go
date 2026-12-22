@@ -4,6 +4,8 @@ package vulkan
 
 import (
 	"encoding/binary"
+	"errors"
+	"github.com/vivaui/viva/internal/platform"
 	"testing"
 	"unsafe"
 )
@@ -58,5 +60,18 @@ func TestSelectDevicePrefersHardwareAndReportsSoftware(t *testing.T) {
 		if device.physical != test.physical || device.software != test.software {
 			t.Errorf("%s: device %d software=%v, want %d software=%v", test.name, device.physical, device.software, test.physical, test.software)
 		}
+	}
+}
+
+func TestHardwareOnlyRejectsSoftwareBeforeLogicalDevice(t *testing.T) {
+	device := &vulkanDevice{api: fakeVulkanAPI([]uintptr{11}, map[uintptr]uint32{11: vkPhysicalDeviceTypeCPU}), instance: 1}
+	for _, handle := range []uintptr{0, 12} {
+		device.handle = handle
+		if err := device.attach(2, true); !errors.Is(err, platform.ErrNoGraphics) {
+			t.Fatalf("software fallback: %v", err)
+		}
+	}
+	if err := device.attach(2, false); err != nil {
+		t.Fatal(err)
 	}
 }

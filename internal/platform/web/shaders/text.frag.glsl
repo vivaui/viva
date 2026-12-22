@@ -12,8 +12,8 @@ in float vFade;
 out vec4 outColor;
 
 void main() {
-    // Label textures carry premultiplied BGRA bytes in RGBA channels.
-    vec4 texel = texture(uTexture, vUV).bgra;
+    // Canvas uploads supply premultiplied RGBA.
+    vec4 texel = texture(uTexture, vUV);
     // vTint is straight RGBA; premultiply it before multiplying the texel.
     vec4 tint = vec4(vTint.rgb * vTint.a, vTint.a);
     float coverage = 1.0;

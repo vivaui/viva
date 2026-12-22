@@ -25,11 +25,22 @@ func TestNativeStatusItemMenuDelegateAndSelection(t *testing.T) {
 	}
 	// Exercise the .app launch path too: startup may retain a bundled icon, but
 	// an explicit preference must still override the running Dock image.
+	bundled := testAppBundle(t, executable)
+	if output, err := exec.Command(bundled).CombinedOutput(); err != nil {
+		t.Fatalf("bundled Dock/status icon: %v\n%s", err, output)
+	}
+}
+
+// testAppBundle lets AppKit choose the initial activation policy for a normal
+// desktop app, as opposed to a command-line executable.
+func testAppBundle(t *testing.T, executable string) string {
+	t.Helper()
+	name := filepath.Base(executable)
 	bundle := filepath.Join(t.TempDir(), "IconTest.app", "Contents")
 	if err := os.MkdirAll(filepath.Join(bundle, "MacOS"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	info := `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>status-item</string><key>CFBundleIdentifier</key><string>dev.viva.icon-test</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>`
+	info := `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>` + name + `</string><key>CFBundleIdentifier</key><string>dev.viva.icon-test</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>`
 	if err := os.WriteFile(filepath.Join(bundle, "Info.plist"), []byte(info), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -37,11 +48,9 @@ func TestNativeStatusItemMenuDelegateAndSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bundled := filepath.Join(bundle, "MacOS", "status-item")
+	bundled := filepath.Join(bundle, "MacOS", name)
 	if err := os.WriteFile(bundled, data, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := exec.Command(bundled).CombinedOutput(); err != nil {
-		t.Fatalf("bundled Dock/status icon: %v\n%s", err, output)
-	}
+	return bundled
 }

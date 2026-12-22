@@ -125,6 +125,7 @@ func theTextEngine() (*textEngine, error) {
 }
 
 var _ gfx.FontFamilyAware = (*textEngine)(nil)
+var _ gfx.TextLanguageAware = (*textEngine)(nil)
 var _ gfx.FontWeightAware = (*textEngine)(nil)
 var _ gfx.MonoWeightAware = (*textEngine)(nil)
 var _ gfx.TextRasterizer = (*textEngine)(nil)
@@ -214,6 +215,27 @@ func (engine *textEngine) SetFontFamily(family string) {
 		return
 	}
 	engine.family = family
+	engine.cache.Clear()
+	if engine.italicCache != nil {
+		engine.italicCache.Clear()
+	}
+	engine.generation.Add(1)
+}
+
+// SetTextLanguage implements gfx.TextLanguageAware: the language the text is
+// written in, as a BCP 47 tag, or "" for the user's own. The DirectWrite text format
+// carries it as its locale, which chooses the font fallback for characters the
+// family lacks (a Traditional Chinese label gets the Traditional Chinese faces on a
+// Simplified Chinese system) and the language-specific shaping. Everything shaped
+// before is forgotten.
+func (engine *textEngine) SetTextLanguage(language string) {
+	language = strings.TrimSpace(language)
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	if language == engine.services.language {
+		return
+	}
+	engine.services.language = language
 	engine.cache.Clear()
 	if engine.italicCache != nil {
 		engine.italicCache.Clear()

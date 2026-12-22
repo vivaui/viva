@@ -108,6 +108,10 @@ async function run(name, url) {
     console.log(`# ${name} ${browser.version()}`);
     const target = new URL(url);
     target.searchParams.set('viva-renderer', renderer);
+    if (renderer === 'webgl2') {
+      // Put a filtering seam through the translucent row on a small viewport.
+      await page.addInitScript(() => { window.vivaMaxTexture = 64; });
+    }
     await page.goto(target.href);
     await wait(() => !!document.querySelector('canvas'), 'the page mounted a canvas');
     await page.waitForSelector('[role=button][aria-label^="Count:"]');
@@ -120,6 +124,21 @@ async function run(name, url) {
       if (Math.abs(shot.data[i] - background[0]) + Math.abs(shot.data[i + 1] - background[1]) + Math.abs(shot.data[i + 2] - background[2]) > 30) painted++;
     }
     check(painted > (shot.width * shot.height) / 50, 'the canvas is not blank');
+    // Inspect the ink across each row, independent of glyph shape and baseline.
+    function rowInk(top) {
+      let red = 0, blue = 0;
+      for (let y = top; y < top + 32; y++) {
+        for (let x = 20; x < 140; x++) {
+          const offset = (y * shot.width + x) * 4;
+          red = Math.max(red, shot.data[offset]);
+          blue = Math.max(blue, shot.data[offset + 2]);
+        }
+      }
+      return { red, blue };
+    }
+    const first = rowInk(300), second = rowInk(332);
+    check(first.red > 90 && first.red < 145 && first.blue < 10, 'red text blends at half opacity');
+    check(second.blue > 180 && second.red < 10, 'the next row is blue with no residual red ink');
     const imagePixel = (420 * 4) + (320 * shot.width * 4);
     check(shot.data[imagePixel] > 200 && shot.data[imagePixel + 1] < 80 && shot.data[imagePixel + 2] > 200, 'the bitmap image is painted');
 

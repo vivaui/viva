@@ -1024,6 +1024,13 @@ static NSString *viva_single_line_paste(NSString *value) {
     return _focused;
 }
 
+/* The view is the element's parent: assistive technology walks up from an
+   element to its window, and VoiceOver ignores a focus change on an element
+   it cannot place in one. The view owns its elements, so it outlives them. */
+- (id)accessibilityParent {
+    return (id)_view;
+}
+
 - (instancetype)initWithConfig:(viva_accessibility_node)config
                    windowFrame:(NSRect)windowFrame
                        focused:(BOOL)focused
@@ -1440,6 +1447,7 @@ static NSString *viva_single_line_paste(NSString *value) {
 - (void)enableFileDrops;
 - (void)setModifierTapsEnabled:(BOOL)enabled;
 - (void)render;
+- (void)setClearComposition:(MTLClearColor)clear;
 - (void)renderWaitingForSchedule:(BOOL)wait;
 - (void)renderWithDrawable:(id<CAMetalDrawable>)drawable wait:(BOOL)wait probe:(BOOL)probe;
 - (void)requestCoveredDrawable;
@@ -1775,6 +1783,28 @@ static int viva_navigation_command(SEL selector) {
         return _cpuLayer.opaque && _windowMode != VIVA_WINDOW_NOTIFICATION;
     }
     return _metalLayer.isOpaque && _windowMode != VIVA_WINDOW_NOTIFICATION;
+}
+
+- (void)setClearComposition:(MTLClearColor)clear {
+    NSWindow *window = self.window;
+    if (window == nil) {
+        return;
+    }
+    BOOL opaque = clear.alpha >= 1.0;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _renderer.clearColor = clear;
+    _metalLayer.opaque = opaque;
+    _cpuLayer.opaque = opaque;
+    // Release a substituted blur background first so disabling blur cannot
+    // restore a clear background over the next opaque frame.
+    viva_window_blur_apply_background(window, 0);
+    window.opaque = opaque;
+    window.backgroundColor = opaque ? [NSColor colorWithSRGBRed:clear.red green:clear.green blue:clear.blue alpha:1.0] : [NSColor clearColor];
+    // A shadow on a non-opaque, clear window can keep WindowServer compositing
+    // the whole surface even when the application presents no frames.
+    window.hasShadow = opaque;
+    [CATransaction commit];
 }
 
 // AppKit answers YES for a view that is not opaque, and then moves the window
@@ -3776,6 +3806,20 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
     return _accessibilityElements;
 }
 
+// accessibilityFocusedUIElement answers where the keyboard is. Assistive
+// technology asks it when it hears FocusedUIElementChanged, walking from the
+// application through the key window and its first responder to this view:
+// without an answer here VoiceOver hears that the focus moved but not to what,
+// and its cursor stays where it was while Tab moves on.
+- (id)accessibilityFocusedUIElement {
+    for (VivaAccessibleElement *element in _accessibilityElements) {
+        if (element.nodeFocused) {
+            return element;
+        }
+    }
+    return [super accessibilityFocusedUIElement];
+}
+
 - (int)updateTextInput:(viva_text_input_config)textInput {
     return [self updateTextInput:textInput keepComposition:NO];
 }
@@ -4798,6 +4842,7 @@ static NSRect viva_screens_union(void) {
     int _minWidth;
     int _minHeight;
     MTLClearColor _clearColor;
+    BOOL _dynamicTransparency;
     id<MTLDevice> _device;
     id<MTLCommandQueue> _commandQueue;
     id<MTLRenderPipelineState> _rectanglePipeline;
@@ -4934,6 +4979,7 @@ static NSRect viva_screens_union(void) {
             config.clear_blue,
             config.clear_alpha
         );
+        _dynamicTransparency = config.dynamic_transparency != 0;
         _device = [device retain];
         _commandQueue = [commandQueue retain];
         _rectanglePipeline = [rectanglePipeline retain];
@@ -5108,6 +5154,9 @@ static NSRect viva_screens_union(void) {
         return;
     }
     _window.contentView = view;
+    if (_dynamicTransparency) {
+        [view setClearComposition:_clearColor];
+    }
     // UTF-8 pointers are borrowed only for this synchronous consumption.
     _initialWatermark.text = _initialWatermarkText.UTF8String;
     _initialWatermark.font_family = _initialWatermarkFamily.UTF8String;
@@ -6249,9 +6298,14 @@ int viva_application_begin(void) {
          * it on in the application's preferences. */
         [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"ApplePressAndHoldEnabled": @NO}];
         NSApplication *application = [NSApplication sharedApplication];
-        /* No Dock tile yet: the first window makes the program regular, after
-         * the startup callback had the chance to choose the application icon. */
-        application.activationPolicy = NSApplicationActivationPolicyAccessory;
+        /* Keep the Dock tile Launch Services already gave a regular app.
+         * Demoting it to accessory and back asynchronously rebuilds the tile
+         * from the bundle, even when applicationIconImage is already correct.
+         * A command-line process still waits for its first window to join
+         * the Dock. */
+        if (application.activationPolicy == NSApplicationActivationPolicyProhibited) {
+            application.activationPolicy = NSApplicationActivationPolicyAccessory;
+        }
         if (application.delegate == nil) {
             viva_application_delegate = [[VivaApplicationDelegate alloc] init];
             application.delegate = viva_application_delegate;
@@ -6285,9 +6339,7 @@ void *viva_application_open_window(viva_window_config config) {
             viva_application_status = 8;
             return NULL;
         }
-        /* The Dock tile appears once the program is regular. Doing it here
-         * lets the startup callback set the icon before the Dock shows the
-         * bundle's packaged one. */
+        /* A process that started without a Dock tile needs one now. */
         viva_application_become_regular();
         id<MTLDevice> device = nil;
         id<MTLCommandQueue> commandQueue = nil;
@@ -7017,6 +7069,12 @@ void viva_view_render_sync(void *view) {
     }
     @autoreleasepool {
         [(VivaMetalView *)view renderWaitingForSchedule:YES];
+    }
+}
+
+void viva_view_set_clear_composition(void *view, double red, double green, double blue, double alpha) {
+    @autoreleasepool {
+        [(VivaMetalView *)view setClearComposition:MTLClearColorMake(red, green, blue, alpha)];
     }
 }
 

@@ -78,6 +78,13 @@ func TestMarkdownClient(t *testing.T) {
 		slot.Invalidate()
 		check(driver.Paint())
 	}
+	phase(4)
+	clickLabel(t, driver, "HTTP")
+	check(driver.Paint())
+	phase(0)
+	if got := callPlugin(probe, slot.InstancePointer(), 1, 0); got != 2 {
+		t.Fatalf("NULL output left a stale click: %d", got)
+	}
 	phase(1)
 	phase(2) // fill all 256 entries; the next key must be refused
 	phase(1) // prune them at draw end, even without a new declaration

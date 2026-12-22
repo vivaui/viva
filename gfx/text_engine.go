@@ -191,11 +191,26 @@ type FontFamilyAware interface {
 	// when the system's own fonts changed under the engine, and, on an engine
 	// that has the weight's choice (FontThickener, FontWeightAware,
 	// MonoWeightAware), on every SetFontThickening, SetFontWeights or
-	// SetMonoWeights that changed it. What the canvas or a renderer remembers
+	// SetMonoWeights that changed it, and on the engine's SetTextLanguage
+	// (TextLanguageAware) when the language changes. What the canvas or a renderer remembers
 	// of shaped text (a cut line, a rasterized label) is stale once it differs
 	// from the generation it was made at. Wrapping around is harmless: only
 	// equality is ever asked.
 	FontGeneration() uint32
+}
+
+// TextLanguageAware is an optional FontFamilyAware capability: an engine whose text
+// language the application can name while it runs. The language steers the platform's
+// font fallback — a Traditional Chinese label draws its Han characters in the system's
+// Traditional Chinese faces rather than the system locale's Simplified ones — and the
+// language-specific shaping rules. A platform that cannot choose apart from its own
+// locale does not implement it.
+type TextLanguageAware interface {
+	// SetTextLanguage names the language the text is written in, as a BCP 47 tag
+	// such as "zh-TW", "zh-CN" or "en", or "" for the platform's own language. What
+	// was shaped in another language is forgotten and FontGeneration moves, as it
+	// does for a family change.
+	SetTextLanguage(language string)
 }
 
 // FontWeightAware is an optional FontFamilyAware capability: an engine that can also

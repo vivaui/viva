@@ -62,7 +62,7 @@ every Windows 10 release or graphics driver.
 ## Runtime restrictions and recovery
 
 - High contrast or disabled transparency suppress all three materials.
-- Battery saver suppresses Acrylic; Mica and Mica Alt remain eligible.
+- Battery saver suppresses Acrylic and window blur; Mica and Mica Alt remain eligible.
 - Policy changes restore the requested material when it becomes eligible again.
 - These policies are read at initialization and on setting, theme, composition
   and power notifications, rather than querying the registry on each paint.
@@ -83,10 +83,22 @@ every Windows 10 release or graphics driver.
   returns when the material is not active. Custom titlebars keep their window actions, system menu and resize
   styles; the material does not replace them with native caption buttons.
 
-Windows 10 1809 through Windows 11 21H2 draw Acrylic through an undocumented
-accent policy that Microsoft does not recommend. How smoothly it follows a window
-that is dragged or resized on Windows 10 1903 and later has not been checked on
-hardware, so treat Acrylic there as experimental.
+## Dynamic transparency
+
+`app.Config.WindowTransparency` is supported on titled and custom-titlebar
+windows. A non-nil callback opts the window into DirectComposition at creation,
+as `WindowBackdrop` does, and the clear switches between opaque `ClearColor` and
+a fully transparent surface without reopening the window. While the clear is
+opaque the window is an opaque render target and text uses ClearType; while it
+is transparent, or a material is active, text uses grayscale coverage and is
+rasterized again. `OnTransparentChange` reports whether the desktop shows
+through; where composition could not be created the window stays opaque and
+reports false.
+
+Legacy Acrylic can lag during window moves and resizes on Windows 10 1903
+and later. If an application only needs blur, use [WindowBlur](window-blur.md).
+It uses the untinted blur-behind accent on the legacy path and system Acrylic
+on newer builds. Both legacy accents use the same undocumented API.
 
 The fallback color is application-owned. High contrast disables the material
 but does not automatically replace every application color with system colors.

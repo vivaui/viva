@@ -183,18 +183,20 @@ type runState struct {
 	closed         bool
 	pointerHandler PointerHandler
 	// takeTextMenu is the runtime's text menu for the press just delivered.
-	takeTextMenu      func() (platform.TextMenuRequest, bool)
-	pressAt           func(x, y float32) platform.PressKind
-	resizeHandler     ResizeHandler
-	frameHandler      platform.FrameChangeHandler
-	minimizeHandler   platform.MinimizeHandler
-	visibilityHandler platform.VisibilityHandler
-	fullscreenHandler func(bool)
-	windowBorderColor func() platform.Color
-	windowClearColor  platform.Color
-	lastBorderColor   platform.Color
-	borderColorSet    bool
-	borderVisible     bool
+	takeTextMenu        func() (platform.TextMenuRequest, bool)
+	pressAt             func(x, y float32) platform.PressKind
+	resizeHandler       ResizeHandler
+	frameHandler        platform.FrameChangeHandler
+	minimizeHandler     platform.MinimizeHandler
+	visibilityHandler   platform.VisibilityHandler
+	fullscreenHandler   func(bool)
+	windowBorderColor   func() platform.Color
+	windowClearColor    platform.Color
+	transparency        platform.WindowTransparency
+	transparencyChanged func(bool)
+	lastBorderColor     platform.Color
+	borderColorSet      bool
+	borderVisible       bool
 	// windowBlur is the application's blur radius callback; blurSet and
 	// lastBlur remember the radius the window server already has, and
 	// blurUnavailable stops asking after the private symbols were not found.
@@ -457,6 +459,12 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 		frameHandler: config.OnFrameChange, minimizeHandler: config.OnMinimize, visibilityHandler: config.OnVisibility, fullscreenHandler: config.OnFullscreen,
 		windowBorderColor: config.WindowBorderColor, windowClearColor: config.ClearColor, customTitlebar: config.WindowMode == platform.WindowCustomTitlebar,
 		windowBlur: config.WindowBlur, onReopen: config.OnReopen, onActivate: config.OnActivate}
+	state.transparency = config.DynamicTransparency()
+	if state.transparency.Enabled() {
+		state.transparencyChanged = config.OnTransparentChange
+		config.ClearColor = state.transparency.Clear()
+		state.windowClearColor = config.ClearColor
+	}
 	state.pointerHandler = config.OnPointer
 	state.takeTextMenu = config.TakeTextMenu
 	state.resizeHandler = config.OnResize
@@ -514,6 +522,7 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 		clear_green:               C.double(config.ClearColor.Green),
 		clear_blue:                C.double(config.ClearColor.Blue),
 		clear_alpha:               C.double(config.ClearColor.Alpha),
+		dynamic_transparency:      C.int(boolInt(state.transparency.Enabled())),
 		shader_library:            (*C.uchar)(shaderMemory),
 		shader_library_length:     C.size_t(shaderLength),
 		rectangles:                (*C.viva_rectangle)(rectangleMemory),
@@ -559,7 +568,7 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 		return nil, nativeStatusError(C.viva_application_last_status())
 	}
 	application.windows++
-	if config.Transparent && config.OnTransparentChange != nil {
+	if (config.Transparent || state.transparency.Enabled()) && config.OnTransparentChange != nil {
 		// The Metal layer and the window turn non-opaque for any clear alpha below one.
 		config.OnTransparentChange(config.ClearColor.Alpha < 1)
 	}

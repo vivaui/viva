@@ -345,6 +345,7 @@ typedef struct {
     double clear_green;
     double clear_blue;
     double clear_alpha;
+    int dynamic_transparency;
     const unsigned char *shader_library;
     size_t shader_library_length;
     const viva_rectangle *rectangles;
@@ -548,6 +549,7 @@ int viva_view_update_accessibility(
 );
 void viva_view_render(void *view);
 void viva_view_render_sync(void *view);
+void viva_view_set_clear_composition(void *view, double red, double green, double blue, double alpha);
 /* The CPU renderer's window: the Go side paints the canvas, width by height
  * device pixels of premultiplied BGRA, and the view shows it through a few
  * IOSurfaces it sets as its layer's contents in turn. VIVA_CPU_SURFACES is how
@@ -708,6 +710,11 @@ int viva_measure_text(
 // viva_text_set_family names the family viva_text_line_create shapes in, or "" (or
 // NULL) for the system font. It copies the name; call it before any line is shaped.
 void viva_text_set_family(const char *family);
+// viva_text_set_language names the language the text is written in as a BCP 47 tag,
+// or "" for the system's own. CoreText draws the characters the face lacks with the
+// default cascade list for that language, so a Traditional Chinese label gets the
+// Traditional Chinese fallback faces. It returns whether the language changed.
+int viva_text_set_language(const char *language);
 // viva_text_set_interface_weights names the OS/2 weights the interface's main and bold
 // text are drawn at (0 for the platform's own); it returns whether either changed.
 int viva_text_set_interface_weights(int main, int bold);

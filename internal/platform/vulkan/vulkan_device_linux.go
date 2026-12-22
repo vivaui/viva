@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sync"
 	"unsafe"
+
+	"github.com/vivaui/viva/internal/platform"
 )
 
 // vulkanDevice is a Vulkan instance, the physical device chosen on it, the
@@ -59,18 +61,25 @@ func acquireWindowDevice(api *vulkanAPI, surfaceExtension string) (*vulkanDevice
 // attach makes sure the device can present to surface: the first window chooses
 // the physical device for its surface and creates the logical device; a later
 // one checks that the chosen queue can present to its surface too.
-func (device *vulkanDevice) attach(surface uintptr) error {
+func (device *vulkanDevice) attach(surface uintptr, hardwareOnly bool) error {
 	windowDevice.Lock()
 	defer windowDevice.Unlock()
+	if device.handle == 0 {
+		if err := device.selectPhysical(surface); err != nil {
+			return err
+		}
+	}
+	// Reject software before creating a logical device, pipelines, label
+	// textures or a swapchain. A shared device follows the same policy.
+	if hardwareOnly && device.software {
+		return fmt.Errorf("vulkan: only a software device can present: %w", platform.ErrNoGraphics)
+	}
 	if device.handle != 0 {
 		var supported uint32
 		if status := device.api.getSurfaceSupport(device.physical, device.queueFamily, surface, &supported); status != vkSuccess || supported == 0 {
 			return fmt.Errorf("vulkan: the Vulkan device the other windows draw with cannot present to this window (result %d)", status)
 		}
 		return nil
-	}
-	if err := device.selectPhysical(surface); err != nil {
-		return err
 	}
 	swapExtension := append([]byte("VK_KHR_swapchain"), 0)
 	return device.createLogical([]*byte{&swapExtension[0]})

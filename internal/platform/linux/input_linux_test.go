@@ -1123,3 +1123,36 @@ func TestX11AltGrTypesThirdLevelWithoutStateBit(t *testing.T) {
 		t.Fatalf("typed %v after the AltGr release, want [@ 2]", typed)
 	}
 }
+
+func TestX11AltGrIdentifiesTheModifierAndResolvedTextForRemoteInput(t *testing.T) {
+	var events []platform.KeyEvent
+	router := eventRouter{
+		config: platform.Config{OnKey: func(event platform.KeyEvent) (platform.Frame, error) {
+			events = append(events, event)
+			return platform.Frame{}, nil
+		}},
+		text:         &linuxTextInput{enabled: true, input: platform.TextInput{Terminal: true, KeyReleases: true, DisableIME: true}},
+		present:      func(platform.Frame) error { return nil },
+		modifierKeys: newModifierTracker(),
+	}
+	keymap := &xcbKeymap{first: 11, last: 92, perKeycode: 7, keysyms: make([]uint32, int(92-11+1)*7)}
+	set := func(code uint8, symbols ...uint32) { copy(keymap.keysyms[int(code-11)*7:], symbols) }
+	set(11, '2', '"', '2', '@', '@', 0x20ac, '@')
+	set(92, keysymAltR, 0, keysymLevel3, 0, 0, 0, 0)
+	for _, event := range []*xcbInputEvent{{Detail: 92, State: xcbMod2}, {Detail: 11, State: xcbMod1 | xcbMod2 | xcbModControl}} {
+		if err := router.key(keymap, event, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := router.release(keymap, &xcbInputEvent{Detail: 11, State: xcbMod1 | xcbMod2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := router.release(keymap, &xcbInputEvent{Detail: 92, State: xcbMod1 | xcbMod2}); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 4 || !events[0].AltGr || events[0].Key != input.KeyAltRight || events[0].Modifiers&input.ModifierAlt != 0 ||
+		!events[1].AltGr || events[1].Text != "2" || events[1].Typed != "@" || events[1].Modifiers&(input.ModifierAlt|input.ModifierControl) != 0 ||
+		!events[2].Release || !events[3].Release || !events[3].AltGr || events[3].Modifiers&input.ModifierAlt != 0 {
+		t.Fatalf("events = %+v", events)
+	}
+}

@@ -1,4 +1,4 @@
-//go:build linux && vivagtk
+//go:build linux && !android
 
 package linux
 
@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/vivaui/viva/internal/input"
 	"github.com/vivaui/viva/internal/platform"
+	"github.com/vivaui/viva/internal/platform/vulkan"
 	"github.com/vivaui/viva/internal/raster"
 	"github.com/vivaui/viva/internal/render"
 )
@@ -60,7 +61,7 @@ type wlAxis struct {
 var (
 	wlCurrent       *wlSession
 	wlSessionFailed error
-	wlLists         struct{ registry, fractional, buffer, pointer uintptr }
+	wlLists         struct{ registry, fractional, buffer, pointer, frame uintptr }
 )
 
 // newWaylandSession connects to the compositor's globals through GDK's connection. It fails, with a
@@ -124,6 +125,18 @@ func openWaylandSession(g *gtkLibrary) (*wlSession, error) {
 		wlLists.fractional = wlListener(func(data, proxy, scale uintptr) uintptr {
 			if surface, ok := wlObjects[data].(*waylandSurface); ok {
 				surface.preferredScale(uint32(scale))
+			}
+			return 0
+		})
+		wlLists.frame = wlListener(func(data, callback, timestamp uintptr) uintptr {
+			if s, ok := wlObjects[data].(*waylandSurface); ok && s.frame == callback {
+				s.s.c.destroyProxy(callback)
+				s.frame = 0
+				if s.gpu != nil {
+					s.presentGPU()
+				} else {
+					s.firstWaylandFrame()
+				}
 			}
 			return 0
 		})
@@ -330,6 +343,9 @@ type waylandSurface struct {
 	scale120                                 uint32
 	offsetX, offsetY                         int32
 	viewportWidth, viewportHeight            int32
+	gpu                                      *vulkan.Renderer
+	frame                                    uintptr // outstanding wl_surface.frame callback
+	pending                                  bool
 	buffers                                  []*wlBuffer
 	deferred                                 bool
 	x, y                                     float64 // the pointer in the subsurface
@@ -416,11 +432,36 @@ func (s *waylandSurface) attach() error {
 	}
 	s.viewportWidth, s.viewportHeight, s.regionWidth, s.regionHeight = 0, 0, 0, 0
 	s.positioned(s.offsetX, s.offsetY)
-	s.w.scene.DamageAll()
 	s.resized(w)
+	if w.scene != nil {
+		w.scene.DamageAll()
+		s.present(w)
+	} else {
+		// GTK may draw before the initial xdg_surface.configure. Wait for
+		// the parent's first commit before sizing the swapchain. A bigger
+		// child would expand the toplevel's geometry and crop the window.
+		s.requestFrame(s.parent)
+	}
 	// A new subsurface takes effect with the next commit of its parent: make GTK draw once more.
 	w.g.widgetQueueDraw(w.toplevel)
 	return nil
+}
+
+func (s *waylandSurface) requestFrame(surface uintptr) {
+	c := s.s.c
+	s.frame = c.create(surface, 3, c.core["wl_callback"], 1, 0)
+	c.addListener(s.frame, wlLists.frame, s.id)
+}
+
+func (s *waylandSurface) firstWaylandFrame() {
+	if err := s.startRenderer(); err != nil {
+		s.w.app.fail(err)
+		return
+	}
+	s.pending = s.gpu != nil
+	s.present(s.w)
+	// Commit the parent's child list once the subsurface has a buffer.
+	s.w.g.widgetQueueDraw(s.w.toplevel)
 }
 
 func (s *waylandSurface) detach() {
@@ -428,6 +469,8 @@ func (s *waylandSurface) detach() {
 		return
 	}
 	session, c := s.s, s.s.c
+	s.closeGPU()
+	s.deferred = false
 	for _, b := range s.buffers {
 		b.destroy()
 	}
@@ -489,7 +532,9 @@ func (s *waylandSurface) resized(w *gtkWindow) {
 	w.g.gdkWindowMoveResize(s.gdkWindow, s.offsetX, s.offsetY, max(width, 1), max(height, 1))
 	s.regionWidth, s.regionHeight = 0, 0
 	s.updateRegions(w, width, height)
-	s.present(w)
+	if s.gpu != nil {
+		s.pending = true
+	}
 }
 
 // updateRegions sets where the pointer is the subsurface's: the whole content, except the strips GTK
@@ -505,7 +550,11 @@ func (s *waylandSurface) updateRegions(w *gtkWindow, width, height int32) {
 	// draws over the page is: the pointer belongs to the page there and to Viva over it.
 	holes := s.holes[:0]
 	scale := float64(w.scale)
-	for i, view := range w.scene.Views {
+	var views []platform.NativeView
+	if w.scene != nil {
+		views = w.scene.Views
+	}
+	for i, view := range views {
 		b := view.Bounds
 		holes = append(holes, int32(math.Floor(float64(b.X))), int32(math.Floor(float64(b.Y))), int32(math.Ceil(float64(b.X+b.Width))), int32(math.Ceil(float64(b.Y+b.Height))))
 		for _, o := range w.scene.Overlays(i) {
@@ -658,6 +707,10 @@ func (s *waylandSurface) freeBuffer(width, height int) *wlBuffer {
 
 // present paints what changed and shows it.
 func (s *waylandSurface) present(w *gtkWindow) {
+	if s.gpu != nil {
+		s.presentGPU()
+		return
+	}
 	if s.child == 0 || w.scene == nil {
 		return
 	}
@@ -710,6 +763,7 @@ func (s *waylandSurface) present(w *gtkWindow) {
 	}
 	c.request(s.child, 6) // commit
 	c.flush(s.s.display)
+	w.firstPaint()
 }
 
 // wp_cursor_shape_device_v1.shape for the cursors the application asks for, in app.Cursor order.

@@ -60,8 +60,11 @@ type Config struct {
 	// alpha is what shows what is behind it. Adapters that cannot composite
 	// ignore it, and app.Config only sets it where they report the capability.
 	Transparent bool
-	// OnTransparentChange, when set with Transparent, is told once the window
-	// exists whether the desktop shows through it. It is false where the
+	// WindowTransparency selects a transparent clear and desktop composition
+	// for adapters that can change both on an existing window.
+	WindowTransparency func() bool
+	// OnTransparentChange reports composition at creation and after transitions.
+	// It is false where the
 	// adapter could not composite the window (no compositing manager, or a
 	// window kind that has no alpha surface).
 	OnTransparentChange func(active bool)
@@ -701,6 +704,9 @@ type KeyEvent struct {
 	// Typed is the text a printable key types with the modifiers in effect,
 	// set on the press of a terminal that asked for releases (see gfx.KeyEvent).
 	Typed string
+	// AltGr identifies ISO_Level3_Shift and the keys it resolves; it is not
+	// an ordinary right Alt (see gfx.KeyEvent).
+	AltGr bool
 	// Win32 is the console key identity on Windows; other platforms leave it zero.
 	Win32 gfx.Win32Key
 }
