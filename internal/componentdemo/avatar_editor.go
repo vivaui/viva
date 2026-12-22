@@ -7,7 +7,7 @@ import (
 )
 
 var avatarEditorComponent = Component{
-	ID: "avatar-editor", Title: "Avatar Editor", Category: "Media",
+	ID: "avatar-editor", Title: "Avatar Editor", Category: "Data Display",
 	Summary: "嵌入任意容器的头像裁切表面，支持拖动、缩放、圆形预览和任意宽高比。",
 	paint:   (*State).paintAvatarEditor,
 	initialize: func(state *State) {

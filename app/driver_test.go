@@ -1437,6 +1437,17 @@ func TestDriverEnterRoutingSendsReturnToTheApplication(t *testing.T) {
 		t.Fatal("composing: Return left the composition open")
 	}
 
+	if err := driver.Key(gfx.KeyEnter, gfx.ModifierShift); err != nil {
+		t.Fatal(err)
+	}
+	driver.SetClipboard("first\nsecond")
+	if handled, err := driver.Shortcut('v'); err != nil || !handled {
+		t.Fatalf("paste: handled=%v err=%v", handled, err)
+	}
+	if got := editor.String(); got != "a\nbni\nfirst\nsecond" || len(appKeys) != 0 {
+		t.Fatalf("Shift+Enter and paste: text=%q keys=%v", got, appKeys)
+	}
+
 	// Off again: newline editing resumes.
 	routing = false
 	if err := driver.Paint(); err != nil {
@@ -1445,7 +1456,7 @@ func TestDriverEnterRoutingSendsReturnToTheApplication(t *testing.T) {
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	if got := editor.String(); got != "a\nbni\n" {
+	if got := editor.String(); got != "a\nbni\nfirst\nsecond\n" {
 		t.Fatalf("EnterRouting off again: field holds %q, want the line break back", got)
 	}
 }

@@ -38,10 +38,15 @@ type InputSnapshot struct {
 	// always (see InputTextStyle.Mono).
 	HideEditorText bool
 	NavigationKeys bool
-	ShowCaret      bool
-	Caret          int
-	SelectionStart int
-	SelectionEnd   int
+	// SelectAllOnFocus selects the whole value when the keyboard enters the
+	// field, which the runtime does before the frame that shows it (see
+	// ui.SelectAllOnFocus): the press that enters it, a Tab, or an initial focus.
+	// It changes nothing of the field's later presses or its editing.
+	SelectAllOnFocus bool
+	ShowCaret        bool
+	Caret            int
+	SelectionStart   int
+	SelectionEnd     int
 	// SelectionRanges, when nonempty, replaces the single selection for
 	// painting: the selections of a multi-selection editor (see
 	// text.Editor.SelectionSpansInto). They are byte offsets into Value, in

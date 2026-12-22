@@ -7,7 +7,7 @@ import (
 )
 
 var imageViewComponent = Component{
-	ID: "image-view", Title: "Image View", Category: "Media", Summary: "按视口适配或按实际像素显示位图，与显示缩放无关。",
+	ID: "image-view", Title: "Image View", Category: "Data Display", Summary: "按视口适配或按实际像素显示位图，与显示缩放无关。",
 	initialize: (*State).initializeImageView,
 	paint:      (*State).paintImageView,
 	Examples: []Example{

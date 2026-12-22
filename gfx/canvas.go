@@ -660,14 +660,21 @@ type HitOptions struct {
 	// Honored by the macOS text system and app.Driver; the other platform
 	// backends do not consult it yet.
 	NavigationKeys bool
+	// SelectAllOnFocus marks a text field whose whole value the runtime selects
+	// when the keyboard enters it: the press that enters it, a Tab, or an initial
+	// focus. The selection is made before the frame that shows the field, and the
+	// press that entered it leaves it there rather than placing its caret; a drag
+	// or a Shift-click from that press is the user's own. Presses in the field
+	// after it takes the keyboard, double clicks, input-method composition and
+	// editing are the field's as usual. See ui.SelectAllOnFocus.
+	SelectAllOnFocus bool
 	// EnterRouting asks Return to reach the application as a raw gfx.KeyEvent
 	// while the field is focused, instead of inserting a line break: a
 	// completion popup open over the field takes it to choose a candidate.
 	// The field stays multi-line, so its layout, painting, paste folding and
 	// accessibility are unchanged, and an input method still owns Return
 	// while it composes.
-	// Honored by the macOS text system and app.Driver; the other platform
-	// backends do not consult it yet.
+	// Shift+Enter remains a line break.
 	EnterRouting bool
 	// TypeAhead makes a focused hit that is not a text field take typed text,
 	// for type-to-search in a list, tree or table and for single-letter
@@ -696,7 +703,7 @@ func (options HitOptions) IsZero() bool {
 		options.Live == 0 && options.Range == (ValueRange{}) && !options.SkipFocus && !options.SkipTab && !options.Backdrop && !options.PassSecondary &&
 		!options.PassPrimary && !options.label && !options.Presentational && !options.Autofocus &&
 		options.TextBounds == (Rect{}) && options.TextSize == 0 && options.TextWeight == 0 && options.TextFace == 0 && options.TextColor == (Color{}) && options.TextAlignment == 0 &&
-		options.TextScroll == 0 && !options.HideNativeOverlays && !options.NavigationKeys && !options.EnterRouting && !options.TypeAhead && !options.TakesEdge && options.Placement == nil
+		options.TextScroll == 0 && !options.HideNativeOverlays && !options.NavigationKeys && !options.EnterRouting && !options.SelectAllOnFocus && !options.TypeAhead && !options.TakesEdge && options.Placement == nil
 }
 
 // TextPlacement is what a text field that lays its own rows out tells the
@@ -817,6 +824,8 @@ type Hit struct {
 	HideNativeOverlays bool
 	// NavigationKeys is HitOptions.NavigationKeys.
 	NavigationKeys bool
+	// SelectAllOnFocus is HitOptions.SelectAllOnFocus.
+	SelectAllOnFocus bool
 	// EnterRouting is HitOptions.EnterRouting.
 	EnterRouting bool
 	// TypeAhead is HitOptions.TypeAhead.
@@ -2130,6 +2139,7 @@ func (canvas *Canvas) HitWithOptions(id ID, bounds Rect, label string, options H
 		TakesEdge:          options.TakesEdge,
 		HideNativeOverlays: options.HideNativeOverlays,
 		NavigationKeys:     options.NavigationKeys,
+		SelectAllOnFocus:   options.SelectAllOnFocus,
 		EnterRouting:       options.EnterRouting,
 		TypeAhead:          options.TypeAhead,
 		Text:               text,

@@ -6,7 +6,7 @@ import (
 )
 
 var alertDialogComponent = Component{
-	ID: "alert-dialog", Title: "Alert Dialog", Category: "Overlay", Summary: "需要明确确认或取消的模态警告。",
+	ID: "alert-dialog", Title: "Alert Dialog", Category: "Overlays", Summary: "需要明确确认或取消的模态警告。",
 	paint: (*State).paintAlertDialog, initialize: initializeAlertDialog,
 	Examples: []Example{
 		{ID: "default", Title: "删除确认", Description: "确认和取消动作均由调用方处理。", Snippet: `options := components.AlertDialogOptions{

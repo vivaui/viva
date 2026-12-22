@@ -422,3 +422,15 @@ func TestCapsLockReachesTheApplicationAsAKey(t *testing.T) {
 		t.Fatalf("Caps Lock release = %+v", events)
 	}
 }
+
+func TestEnterRoutingLeavesPlainReturnForTheWindow(t *testing.T) {
+	var state windowState
+	state.textInput.Multiline = true
+	state.textInput.EnterRouting = true
+	if state.textKey(13, 0, 0) {
+		t.Fatal("editor consumed routed Return")
+	}
+	if command, ok := state.textCommandWith(13, true); !ok || command != platform.TextInsertLineBreak {
+		t.Fatal("Shift+Return lost its line break")
+	}
+}

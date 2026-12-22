@@ -863,10 +863,15 @@ func (runtime *runtime) bindEvents() {
 					runtime.requestFrame()
 				}
 			}
-			// Escape and Enter still reach the application while a field has the
-			// keyboard: Escape dismisses an overlay behind the field, and Enter
-			// is what the field's form or list acts on. Enter is not prevented,
-			// so a multiline field still gets its newline.
+			// A completion popup owns plain Return. Prevent the browser from
+			// also inserting a newline, and keep Shift+Return in the editor.
+			if !composing && keyName == "Enter" && runtime.painter.textInput.EnterRouting {
+				if modifiers == 0 {
+					event.Call("preventDefault")
+				} else if modifiers&gfx.ModifierShift != 0 {
+					return nil
+				}
+			}
 			if !composing && (keyName == "Escape" || keyName == "Enter") {
 				if keyName == "Escape" {
 					event.Call("preventDefault")

@@ -848,7 +848,7 @@ func (driver *Driver) Key(key gfx.Key, modifiers gfx.Modifiers) error {
 		// which leaves the same text and no newline.
 		return driver.textEvent(platform.TextEvent{Kind: platform.TextUnmark})
 	}
-	if driver.enterRoutingKey(key) {
+	if modifiers == 0 && driver.enterRoutingKey(key) {
 		_, err := driver.painter.key(platform.KeyEvent{Key: key, Modifiers: modifiers})
 		return err
 	}

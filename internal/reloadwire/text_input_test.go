@@ -21,6 +21,7 @@ func TestTextInputCodecs(t *testing.T) {
 		ReadOnly:           true,
 		Secure:             true,
 		NavigationKeys:     true,
+		SelectAllOnFocus:   true,
 		EnterRouting:       true,
 		Terminal:           true,
 		TypeAhead:          true,

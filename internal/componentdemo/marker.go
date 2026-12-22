@@ -7,7 +7,7 @@ import (
 )
 
 var markerComponent = Component{
-	ID: "marker", Title: "Marker", Category: "Display", Summary: "用于分组和时间线的轻量元数据标记。",
+	ID: "marker", Title: "Marker", Category: "Data Display", Summary: "用于分组和时间线的轻量元数据标记。",
 	paint: (*State).paintMarker,
 	Examples: []Example{
 		{ID: "default", Title: "元数据", Description: "图标与文本组成的标准标记。", Snippet: `// m.clockIcon is a caller-owned gfx.Icon; a nil icon paints none.

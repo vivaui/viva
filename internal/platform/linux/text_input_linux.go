@@ -519,7 +519,7 @@ func (state *linuxTextInput) key(event platform.KeyEvent) (platform.Frame, bool,
 	// raw key event (a completion popup takes it) while it stays multi-line; an
 	// input method that is composing keeps Return, which ownsChord already gave
 	// the composition ahead of this.
-	if event.Key == input.KeyEnter && state.input.EnterRouting && !state.state.Composing {
+	if event.Key == input.KeyEnter && event.Modifiers == 0 && state.input.EnterRouting && !state.state.Composing {
 		return platform.Frame{}, false, nil
 	}
 	if command, ok := platform.TextHistoryCommand(event); ok {

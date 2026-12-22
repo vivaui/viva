@@ -2446,7 +2446,7 @@ static int viva_navigation_command(SEL selector) {
     if (!_textDisableIME &&
         !viva_text_input_row_key_is_raw(_textInputEnabled && _textPlaced, _hasMarkedText, key, command) &&
         !viva_text_input_navigation_key_is_raw(_textInputEnabled && _textNavigationKeys, _hasMarkedText, key) &&
-        viva_text_input_should_interpret_key_ex(_textInputEnabled, _textInputMultiline, _hasMarkedText, _textEnterRouting, key)) {
+        viva_text_input_should_interpret_key_ex(_textInputEnabled, _textInputMultiline, _hasMarkedText, _textEnterRouting && viva_modifier_flags(event.modifierFlags) == 0, key)) {
         [self interpretKeyEvent:event];
         return;
     }

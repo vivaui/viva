@@ -128,6 +128,11 @@ type TextInputContext struct {
 	// NavigationKeys reports a field that asked for Up, Down, PageUp and
 	// PageDown to be delivered to the application as raw gfx.KeyEvents.
 	NavigationKeys bool
+	// SelectAllOnFocus reports a field whose whole value the keyboard enters
+	// selected (see ui.SelectAllOnFocus): the runtime has already selected it
+	// when the provider is asked for the field, and the press that entered it
+	// kept that selection.
+	SelectAllOnFocus bool
 	// EnterRouting reports a field that asked for Return to be delivered to
 	// the application as a raw gfx.KeyEvent instead of inserting a line break.
 	EnterRouting bool
@@ -242,8 +247,7 @@ type TextInput struct {
 	// accessibility are unchanged, and an input method still owns Return
 	// while it composes. Defaults to the component's declaration (see
 	// TextInputContext.EnterRouting).
-	// Honored by the macOS text system and app.Driver; the other platform
-	// backends do not consult it yet.
+	// Shift+Enter remains a line break.
 	EnterRouting bool
 	// Editor connects the native text service straight to a text.Editor: the
 	// runtime mirrors the editor into the platform and applies every native

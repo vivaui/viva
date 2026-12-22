@@ -121,10 +121,12 @@ type Instance struct {
 	// identity across gaps, disable and enable. drawTargets maps explicit
 	// string keys to the Boxes and host paths of the current draw and is
 	// cleared each draw.
-	drawSeq     uint64
-	scrolls     map[string]*scrollEntry
-	lists       map[string]*listEntry
-	drawTargets map[string][]drawTarget
+	drawSeq         uint64
+	scrolls         map[string]*scrollEntry
+	lists           map[string]*listEntry
+	markdowns       map[string]*markdownEntry
+	markdownMeasure *gfx.Canvas
+	drawTargets     map[string][]drawTarget
 }
 
 // drawTarget is one explicit string-keyed element of the current draw. path
@@ -415,6 +417,7 @@ func (i *Instance) draw() error {
 	s.borrows.release()
 	i.pruneShortcutClaims(epoch)
 	i.pruneDragSources(epoch)
+	i.pruneMarkdowns()
 	if s.rejectPendingTable() {
 		return errors.New("capi: table was left pending when draw returned")
 	}

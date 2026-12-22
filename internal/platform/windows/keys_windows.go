@@ -204,6 +204,11 @@ func (state *windowState) textKey(first, second uintptr, mods input.Modifiers) b
 	}
 	repeat := second&(1<<30) != 0
 	editKey := platform.KeyEvent{Key: normalizedKey(first), Modifiers: mods, Repeat: repeat, Text: shortcutText(first)}
+	// Leave plain Return for the window key handler. Shift+Return
+	// continues through textCommandWith, and the IME owns composition.
+	if editKey.Key == input.KeyEnter && mods == 0 && state.textInput.EnterRouting {
+		return false
+	}
 	if action := platform.TextClipboardAction(editKey); action != 0 {
 		window, revision, policyGeneration := state.window, state.textRevision, state.textPolicyGeneration
 		input := state.textInput

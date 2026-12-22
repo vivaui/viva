@@ -164,7 +164,7 @@ func (b Box) Secure() Box {
 // painting, paste folding and accessibility are unchanged, and an input method
 // still owns Return while it composes. An application toggles it per frame while
 // the popup is open and off again when the popup closes, so newline editing
-// resumes. It is a no-op on a TextField, which is already single-line.
+// resumes. Shift+Enter keeps inserting a line break. TextField ignores this option.
 //
 //	ui.TextArea(&m.query, "SQL", "").EnterRouting(m.completeOpen)
 func (b Box) EnterRouting(on bool) Box {

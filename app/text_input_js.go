@@ -72,7 +72,7 @@ func webTextInput(provider TextInputProvider) web.TextInputProvider {
 		active = provider(TextInputContext{
 			ID: context.ID, Bounds: context.Bounds, Multiline: context.Multiline,
 			Layer: context.Layer, ReadOnly: context.ReadOnly, Secure: context.Secure,
-			NavigationKeys: context.NavigationKeys, Terminal: context.Terminal, TypeAhead: context.TypeAhead,
+			NavigationKeys: context.NavigationKeys, EnterRouting: context.EnterRouting, Terminal: context.Terminal, TypeAhead: context.TypeAhead,
 			TextBounds: context.TextBounds, FontSize: context.FontSize, FontWeight: context.FontWeight, Face: context.Face,
 			TextColor: context.TextColor, Alignment: context.Alignment, HideNativeOverlays: context.HideNativeOverlays,
 		})
