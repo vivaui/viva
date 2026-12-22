@@ -7,7 +7,7 @@ import (
 )
 
 var buttonGroupComponent = Component{
-	ID: "button-group", Title: "Button Group", Category: "Actions", Summary: "共享边框的水平或垂直相关操作。",
+	ID: "button-group", Title: "Button Group", Category: "Basic", Summary: "共享边框的水平或垂直相关操作。",
 	paint: (*State).paintButtonGroup, initialize: (*State).initializeButtonGroup,
 	Examples: []Example{
 		{ID: "horizontal", Title: "文本对齐", Description: "三个相关动作组成一个水平控件。", Snippet: `options := []components.ButtonGroupOption{

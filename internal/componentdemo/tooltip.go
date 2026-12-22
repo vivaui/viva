@@ -6,7 +6,7 @@ import (
 )
 
 var tooltipComponent = Component{
-	ID: "tooltip", Title: "Tooltip", Category: "Overlay", Summary: "由调用方决定开启时机的同步提示浮层。",
+	ID: "tooltip", Title: "Tooltip", Category: "Overlays", Summary: "由调用方决定开启时机的同步提示浮层。",
 	paint: (*State).paintTooltip,
 	Examples: []Example{
 		{ID: "default", Title: "悬停提示", Description: "悬停或点击触发器显示顶部提示。", Snippet: `trigger := tree.ID(page, "trigger")

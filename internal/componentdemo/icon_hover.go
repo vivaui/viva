@@ -8,7 +8,7 @@ import (
 )
 
 var iconHoverComponent = Component{
-	ID: "icon-hover", Title: "Icon Hover", Category: "Actions", Summary: "图标停留后播放一次手势，不移动布局或命中区域。",
+	ID: "icon-hover", Title: "Icon Hover", Category: "Basic", Summary: "图标停留后播放一次手势，不移动布局或命中区域。",
 	paint: (*State).paintIconHover,
 	Examples: []Example{
 		{ID: "default", Title: "悬停手势", Description: "指针在图标上停留后上浮再归位；离开不会中断已经开始的播放。", Snippet: `icon := tree.ID(page, "icon")

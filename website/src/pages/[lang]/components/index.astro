@@ -1,16 +1,15 @@
 ---
 import DocsLayout from '../../../layouts/DocsLayout.astro';
 import { navigationFor, readCatalog } from '../../../lib/catalog';
-import { locales, messages, isLocale, localizePage, componentPath, componentName } from '../../../lib/i18n';
+import { locales, messages, isLocale, localizePage, componentPath, componentName, componentGroups } from '../../../lib/i18n';
 
 export function getStaticPaths() { return locales.map(lang => ({ params: { lang } })); }
 const locale = Astro.params.lang;
 if (!isLocale(locale)) throw new Error('Unsupported locale');
 const text = messages[locale];
 const catalog = readCatalog();
-const pages = catalog.pages
-  .map(page => localizePage(page, locale))
-  .sort((left, right) => left.Title.localeCompare(right.Title, 'en'));
+const groups = componentGroups(catalog.pages.map(page => localizePage(page, locale)), locale);
+const categoryID = (category: string) => `component-category-${category.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 ---
 
 <DocsLayout {locale} title={text.components} summary={text.componentsSummary} navigation={navigationFor(catalog)} currentID="components" wide>
@@ -18,12 +17,22 @@ const pages = catalog.pages
     <h1>{text.components}</h1>
     <p class="page-summary">{text.componentsSummary}</p>
   </div>
-  <div class="component-index">
-    {pages.map(page => (
-      <a class="component-index-link" href={componentPath(locale, page.ID)}>
-        <span>{page.Title}</span>
-        {locale === 'zh' && <span class="component-index-zh">{componentName(locale, page.ID, page.Title)}</span>}
-      </a>
+  <div class="component-groups">
+    {groups.map(group => (
+      <section class="component-category" aria-labelledby={categoryID(group.Category)}>
+        <h2 class="component-category-title" id={categoryID(group.Category)}>
+          <span>{group.Label}</span>
+          <span class="component-category-count">{group.Pages.length}</span>
+        </h2>
+        <div class="component-index">
+          {group.Pages.map(page => (
+            <a class="component-index-link" href={componentPath(locale, page.ID)}>
+              <span>{page.Title}</span>
+              {locale === 'zh' && <span class="component-index-zh">{componentName(locale, page.ID, page.Title)}</span>}
+            </a>
+          ))}
+        </div>
+      </section>
     ))}
   </div>
 </DocsLayout>

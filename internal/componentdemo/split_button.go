@@ -12,7 +12,7 @@ var (
 )
 
 var splitButtonComponent = Component{
-	ID: "split-button", Title: "Split Button", Category: "Actions",
+	ID: "split-button", Title: "Split Button", Category: "Basic",
 	Summary: "主操作与菜单触发器保持独立点击、焦点和无障碍语义。",
 	paint:   (*State).paintSplitButton,
 	Examples: []Example{{

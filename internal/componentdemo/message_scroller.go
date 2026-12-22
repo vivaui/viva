@@ -7,7 +7,7 @@ import (
 )
 
 var messageScrollerComponent = Component{
-	ID: "message-scroller", Title: "Message Scroller", Category: "Communication", Summary: "外部控制偏移的消息视口、滚动条与跳转按钮。",
+	ID: "message-scroller", Title: "Message Scroller", Category: "Data Display", Summary: "外部控制偏移的消息视口、滚动条与跳转按钮。",
 	paint:      (*State).paintMessageScroller,
 	initialize: (*State).initializeMessageScroller,
 	scroll:     (*State).scrollMessageScroller,
