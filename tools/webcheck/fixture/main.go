@@ -117,6 +117,16 @@ func (f *fixture) paint(canvas *gfx.Canvas, size gfx.Size) {
 		Role: gfx.RoleStatus, SkipFocus: true, Live: gfx.LivePolite,
 		Value: "Text: " + value,
 	})
+	// Equal-sized rows with disjoint ink expose stale pixels and transforms
+	// when the renderer reuses a surface. Half opacity over black also
+	// distinguishes premultiplied colors from straight alpha.
+	canvas.Fill(gfx.Rect{X: 20, Y: 300, Width: 120, Height: 64}, gfx.Color{Alpha: 1})
+	for i, ink := range []gfx.Color{{Red: 1, Alpha: 0.5}, {Blue: 1, Alpha: 1}} {
+		row := gfx.Rect{X: 20, Y: 300 + float32(i)*32, Width: 120, Height: 32}
+		canvas.LabelRuns("MMMM", row, gfx.TextStyle{Size: 20}, 15, []gfx.TextRun{{
+			Column: int32(i * 4), Cells: 4, Bytes: 4, Color: ink,
+		}})
+	}
 	// A solid bitmap checks both renderers' image path from a screenshot.
 	canvas.DrawBitmap(f.image, gfx.Rect{X: 400, Y: 300, Width: 40, Height: 40})
 	canvas.LabelQuad("Warped", gfx.Rect{X: 400, Y: 360, Width: 100, Height: 24}, gfx.Quad{

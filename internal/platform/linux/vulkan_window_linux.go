@@ -54,7 +54,8 @@ func newVulkanWindow(win *window, scale float32, clear platform.Color, rectangle
 		return nil, err
 	}
 	renderer, err := vulkan.New(vulkan.Config{
-		Surface: source, Width: win.width, Height: win.height, Scale: scale, Clear: clear,
+		HardwareOnly: !vulkanRenderingRequested(),
+		Surface:      source, Width: win.width, Height: win.height, Scale: scale, Clear: clear,
 		Rectangles: rectangles, Labels: labels, FrameMargin: win.margin, Rasterizer: newWindowRasterizer,
 	})
 	if err != nil {
@@ -114,6 +115,3 @@ func (window *vulkanWindow) close() { window.renderer.Close() }
 func (window *vulkanWindow) trimDeadline() (time.Time, bool) { return time.Time{}, false }
 func (window *vulkanWindow) trimIdle()                       {}
 func (window *vulkanWindow) releaseUnmapped()                {}
-
-// software reports whether the device is a CPU rasterizer (lavapipe).
-func (window *vulkanWindow) software() bool { return window.renderer.Software() }

@@ -1,6 +1,7 @@
 package base
 
 import (
+	"runtime"
 	"time"
 	"unsafe"
 
@@ -38,6 +39,15 @@ type TreeNode struct {
 // With CanDrop set, a row can be dragged onto another, before it, into it or after
 // it: CanDrop says which of those the application takes, and Dropped reports the
 // one let go on. Typing the start of a row's name moves to it.
+//
+// With Selection set, the tree chooses several rows as a List does: a click
+// chooses one, Shift with a click or the keys extends from the row last chosen,
+// Primary (Command on macOS, Control elsewhere) with a click adds a row or takes
+// it out (as Control+Space does on Linux and Windows), Primary with the keys
+// moves without choosing, and Primary+A chooses every selectable row. Selected is
+// the row the keys are on; Changed reports a choice the user made. Selectable,
+// when set, leaves rows it refuses out of the choice (and Disabled rows with
+// it), while the rows stay navigable.
 type TreeState struct {
 	ListState
 	route     *treeRoute
@@ -66,6 +76,11 @@ type TreeState struct {
 	// into itself or what is inside it, a row not before a sibling of another kind.
 	// It is asked as the pointer moves; nil makes the rows not draggable.
 	CanDrop func(from, to int, where TreeDrop) bool
+	// Selectable says whether row i may be in Selection; nil allows every row whose
+	// Node is not Disabled. A click on a row it refuses moves the current row
+	// without changing Selection, and Shift ranges and Primary+A skip it.
+	Selectable    func(i int) bool
+	selectableRow func(int) bool
 
 	toggled, chosen int
 	dropped         TreeMove
@@ -193,6 +208,18 @@ func Tree(state *TreeState, n int, Label func(i int) string, Content func(i int)
 	}
 	state.toggled, state.chosen = -1, -1
 	state.dropped = TreeMove{From: -1}
+	in := &state.list
+	in.n = n
+	in.choice.clamp(n)
+	if in.changedAt != p.epoch {
+		in.changed = false
+	}
+	if in.submittedAt != p.epoch {
+		in.submitted, in.entered = false, false
+	}
+	if state.selectableRow == nil {
+		state.selectableRow = state.rowSelectable
+	}
 	state.customKeys = false // TreeKeys(false) sets it again after this declaration
 	state.rowLabel, state.Content, state.n = Label, Content, n
 	state.nameOf, state.f = Label, c.f
@@ -209,6 +236,28 @@ func Tree(state *TreeState, n int, Label func(i int) string, Content func(i int)
 	area := p.ListArea(&state.ListState, n, false, state.declare)
 	state.Scroll = c.f.Exts[c.f.Nodes[area.i].Ext].scrollState
 	state.rowLabel, state.Content = nil, nil // the model's functions: not kept past the paint
+	if canvas := c.f.Surface; canvas != nil {
+		for i := range state.declared {
+			row := &state.declared[i]
+			item := row.item
+			if item.Disabled {
+				continue
+			}
+			if canvas.Clicked(item.ID) {
+				state.chosen = row.index
+				if state.list.entered && int(state.list.submittedRow) == row.index+1 {
+					state.list.entered = false // Enter's click: the choice stays
+				} else {
+					info, _ := canvas.ClickInfo()
+					if state.list.choice.click(state.treeChoiceRows(), row.index, info.Modifiers) {
+						state.markChanged(p.epoch)
+					}
+				}
+			} else if item.Branch && !item.Loading && canvas.Clicked(item.DisclosureID) {
+				state.toggled = row.index
+			}
+		}
+	}
 	p.keepTree(state)
 	if p.treeRoute == nil {
 		p.keyRoute, p.treeRoute, p.typeRoute = (*Page).RouteKey, (*Page).TreeKey, (*Page).TypeKey
@@ -507,9 +556,6 @@ func (p *Page) TreeKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 			return result, true
 		}
 	}
-	if event.Modifiers != 0 {
-		return gfx.EventResult{}, false
-	}
 	for _, s := range p.trees {
 		var current *TreeRow
 		for i := range s.declared {
@@ -526,23 +572,54 @@ func (p *Page) TreeKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 			return gfx.EventResult{}, false
 		}
 		i, n := current.index, s.n
+		if event.Key == gfx.KeyEnter && event.Modifiers == 0 {
+			s.submit(i, p.epoch+1)
+			s.list.entered = true
+			return gfx.EventResult{Handled: true, Repaint: true, Activate: event.Target}, true
+		}
+		if event.Key == gfx.KeySpace {
+			if s.Selection == nil {
+				return gfx.EventResult{}, false // the runtime activates the row
+			}
+			if runtime.GOOS != "darwin" && event.Modifiers == gfx.ModifierControl {
+				if s.list.choice.toggle(s.treeChoiceRows(), i) {
+					s.markChanged(p.epoch + 1)
+				}
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: s.rows.At(s.key(i)), FocusVisible: true}, true
+			}
+			return gfx.EventResult{Handled: true}, true // not the row's activation
+		}
 		node := s.Node(i)
 		page := max(len(s.declared)-2, 1)
 		target := i
+		move := false
+		how := moveChoose
 		switch event.Key {
-		case gfx.KeyUp:
-			target = max(i-1, 0)
-		case gfx.KeyDown:
-			target = min(i+1, n-1)
-		case gfx.KeyHome:
-			target = 0
-		case gfx.KeyEnd:
-			target = n - 1
-		case gfx.KeyPageUp:
-			target = max(i-page, 0)
-		case gfx.KeyPageDown:
-			target = min(i+page, n-1)
+		case gfx.KeyUp, gfx.KeyDown, gfx.KeyHome, gfx.KeyEnd, gfx.KeyPageUp, gfx.KeyPageDown:
+			var ok bool
+			how, ok = moveOf(event, s.Selection != nil)
+			if !ok {
+				return gfx.EventResult{}, false
+			}
+			move = true
+			switch event.Key {
+			case gfx.KeyUp:
+				target = max(i-1, 0)
+			case gfx.KeyDown:
+				target = min(i+1, n-1)
+			case gfx.KeyHome:
+				target = 0
+			case gfx.KeyEnd:
+				target = n - 1
+			case gfx.KeyPageUp:
+				target = max(i-page, 0)
+			case gfx.KeyPageDown:
+				target = min(i+page, n-1)
+			}
 		case gfx.KeyRight:
+			if event.Modifiers != 0 {
+				return gfx.EventResult{}, false
+			}
 			switch {
 			case node.Branch && !node.Expanded:
 				return gfx.EventResult{Handled: true, Activate: current.item.DisclosureID}, true
@@ -550,6 +627,9 @@ func (p *Page) TreeKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 				target = i + 1
 			}
 		case gfx.KeyLeft:
+			if event.Modifiers != 0 {
+				return gfx.EventResult{}, false
+			}
 			if node.Branch && node.Expanded {
 				return gfx.EventResult{Handled: true, Activate: current.item.DisclosureID}, true
 			}
@@ -561,6 +641,9 @@ func (p *Page) TreeKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 			}
 		default:
 			return gfx.EventResult{}, false
+		}
+		if move && s.list.choice.move(s.treeChoiceRows(), how, target) {
+			s.markChanged(p.epoch + 1)
 		}
 		s.reveal(target)
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: s.rows.At(s.key(target)), FocusVisible: true}, true
@@ -584,9 +667,47 @@ func (s *TreeState) reveal(i int) {
 	}
 }
 
+// treeChoiceRows is what the tree's choice is made over.
+func (s *TreeState) treeChoiceRows() choiceRows {
+	return choiceRows{n: s.list.n, selection: s.Selection, key: s.Key, selectable: s.selectableRow}
+}
+
+// rowSelectable says whether row i may be in Selection: Selectable allows it and
+// it is not Disabled.
+func (s *TreeState) rowSelectable(i int) bool {
+	if i < 0 || i >= s.list.n || s.Node == nil || s.Node(i).Disabled {
+		return false
+	}
+	return s.Selectable == nil || s.Selectable(i)
+}
+
+// treeForSelectAll returns the multi-select Tree whose row or area event targets.
+func (p *Page) treeForSelectAll(event gfx.KeyEvent) *TreeState {
+	for _, s := range p.trees {
+		if s.Selection == nil || s.f == nil || s.f.Surface == nil {
+			continue
+		}
+		_, onRow := event.Target.In(s.rows)
+		onArea := !event.Target.IsZero() && s.list.area >= 0 && int(s.list.area) < len(s.f.Nodes) && event.Target == s.f.Nodes[s.list.area].ID
+		if onRow || onArea {
+			return s
+		}
+	}
+	return nil
+}
+
 // treeType moves to the next row whose name begins with the letters typed, from
 // the focused row of a Tree, as a file list does.
 func (p *Page) TreeType(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	if isSelectAll(event) {
+		if tree := p.treeForSelectAll(event); tree != nil {
+			if tree.list.choice.selectAll(tree.treeChoiceRows()) {
+				tree.markChanged(p.epoch + 1)
+			}
+			return gfx.EventResult{Handled: true, Repaint: true}, true
+		}
+		return gfx.EventResult{}, false
+	}
 	if event.Modifiers&^gfx.ModifierShift != 0 {
 		return gfx.EventResult{}, false
 	}

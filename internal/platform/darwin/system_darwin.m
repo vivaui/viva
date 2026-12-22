@@ -259,6 +259,24 @@ static NSPasteboard *viva_pasteboard_named(const char *name) {
     return [NSPasteboard pasteboardWithName:viva_string(name)];
 }
 
+uint32_t viva_system_pasteboard_sequence(const char *pasteboard) {
+    __block uint32_t sequence = 0;
+    dispatch_block_t operation = ^{
+        @autoreleasepool {
+            NSPasteboard *board = viva_pasteboard_named(pasteboard);
+            if (board != nil) {
+                sequence = (uint32_t)board.changeCount + 1;
+            }
+        }
+    };
+    if (pasteboard == NULL) {
+        viva_on_main_sync(operation);
+    } else {
+        operation();
+    }
+    return sequence;
+}
+
 int viva_system_pasteboard_put_sensitive_text(const char *pasteboard, const char *text, long *change_count, char **error_message) {
     if (change_count == NULL) {
         viva_set_error(error_message, @"clipboard change count output is missing");
@@ -1255,6 +1273,36 @@ int viva_system_open_url(const char *target, char **error_message) {
         }
     }
     return status;
+}
+
+// viva_system_move_to_trash asks the file manager's own trash to take an item,
+// so Finder can put it back. NSFileManager is safe off the main thread, and
+// the move can take as long as the volume does, so it runs on the caller's.
+int viva_system_move_to_trash(const char *path, char **trashed_path, char **error_message) {
+    @autoreleasepool {
+        NSString *value = viva_string(path);
+        if (value == nil) {
+            if (error_message != NULL) {
+                *error_message = viva_copy_utf8(@"file path is not valid UTF-8");
+            }
+            return -1;
+        }
+        NSURL *url = [NSURL fileURLWithPath:value];
+        NSURL *resulting = nil;
+        NSError *error = nil;
+        if (![NSFileManager.defaultManager trashItemAtURL:url resultingItemURL:&resulting error:&error]) {
+            if (error_message != NULL) {
+                NSString *reason = error.localizedDescription ?: @"the item could not be moved to the Trash";
+                *error_message = viva_copy_utf8(reason);
+            }
+            // NSFeatureUnsupportedError: the volume has no Trash.
+            return (error != nil && [error.domain isEqualToString:NSCocoaErrorDomain] && error.code == NSFeatureUnsupportedError) ? -2 : -1;
+        }
+        if (trashed_path != NULL) {
+            *trashed_path = resulting.path != nil ? viva_copy_utf8(resulting.path) : NULL;
+        }
+        return 0;
+    }
 }
 
 int viva_system_reveal_path(const char *path, char **error_message) {

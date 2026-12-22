@@ -86,6 +86,9 @@ func TestFocusLossDuringClickDoesNotReenterPaint(t *testing.T) {
 			canvas.Hit(passOpen, gfx.Rect{Width: 100, Height: 32})
 			if canvas.Clicked(passOpen) {
 				picking = true
+				if driver.painter.deliverClick(passOpen, gfx.ClickInfo{}) {
+					t.Fatal("a second click entered the active event pass")
+				}
 				if err := driver.LoseFocus(); err != nil {
 					t.Fatal(err)
 				}

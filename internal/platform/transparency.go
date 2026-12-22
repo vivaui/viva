@@ -23,13 +23,19 @@ func (config Config) DynamicTransparency() WindowTransparency {
 func (state WindowTransparency) Enabled() bool { return state.wants != nil }
 func (state WindowTransparency) Active() bool  { return state.active }
 
+// Opaque is the clear color while the window does not show the desktop through,
+// including where the platform cannot composite it.
+func (state WindowTransparency) Opaque() Color {
+	color := state.clear
+	color.Alpha = 1
+	return color
+}
+
 func (state WindowTransparency) Clear() Color {
 	if state.active {
 		return Color{}
 	}
-	color := state.clear
-	color.Alpha = 1
-	return color
+	return state.Opaque()
 }
 
 func (state *WindowTransparency) Update() bool {

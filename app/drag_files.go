@@ -62,14 +62,17 @@ type FilePromise = platform.FilePromise
 // the files must still be where they are when the user lets go. The paths must be
 // absolute and free of NUL, and at most MaxDragFiles are accepted.
 //
-// Windows starts an OLE drag (IDropSource and IDataObject, DoDragDrop), so it is
-// called on the event-loop thread, from the handler of the pointer event that
-// starts the drag, and does not return until the drag has ended; the drag's own
-// message loop dispatches the messages that arrive meanwhile, so a handler can
-// be reentered by one. macOS starts an NSDraggingSession and Linux an XDND drag
-// and returns once it is running; both take the pointer over from the press. The
-// Web target has no DOM DataTransfer behind a canvas, and returns an error
-// wrapping ErrUnsupported.
+// Call it on the event-loop thread from the handler of the pointer event that
+// starts the drag: the press, or a move while its button is held (a DragState's
+// OnMove is one). Every platform hands the drag the press being handled, so a
+// call from a page's declaration, an effect or a timer fails on a real window;
+// a Driver refuses it the same way, so a test catches it. Windows starts an OLE
+// drag (IDropSource and IDataObject, DoDragDrop) and does not return until the
+// drag has ended; the drag's own message loop dispatches the messages that
+// arrive meanwhile, so a handler can be reentered by one. macOS starts an
+// NSDraggingSession and Linux an XDND drag and returns once it is running; both
+// take the pointer over from the press. The Web target has no DOM DataTransfer
+// behind a canvas, and returns an error wrapping ErrUnsupported.
 func StartFileDrag(paths []string, allowed FileDragEffect) error {
 	if len(paths) == 0 {
 		return fmt.Errorf("app: no files to drag out of the window")

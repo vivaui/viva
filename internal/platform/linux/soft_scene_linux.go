@@ -25,8 +25,8 @@ func newSoftScene(services *textServices, width, height int, scale float32, clea
 // linuxTextRasterizer gives the shared scene the glyphs Pango draws.
 type linuxTextRasterizer struct{ services *textServices }
 
-func (r linuxTextRasterizer) Rasterize(label platform.TextLabel, scale float32, skip, width, height int, allowLCD bool) ([]byte, bool, error) {
-	return r.services.rasterizeWindow(label, scale, skip, width, height, allowLCD)
+func (r linuxTextRasterizer) Rasterize(label platform.TextLabel, scale float32, skip, width, height int, allowLCD bool, dst []byte) ([]byte, bool, error) {
+	return r.services.rasterizeWindow(label, scale, skip, width, height, allowLCD, dst)
 }
 
 func (r linuxTextRasterizer) Spans() []softscene.Span {

@@ -246,9 +246,21 @@ func (p *Page) typing(ID gfx.ID) bool {
 
 // onShortcut is the Config's OnShortcut, where a window offers the chords of
 // printable keys (Primary+S), and a printable key itself when nothing edits text:
-// an open Menu's typeahead, then a Shortcut's, then base's.
+// an open Menu's typeahead, then a Shortcut's, then base's. On a multi-select
+// List, the host gets first chance at Primary+A before the List selects every row.
 func (p *Page) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	p.inputs++
+	if isSelectAll(event) {
+		if list := p.listForSelectAll(event); list != nil {
+			if p.baseShortcut != nil {
+				if result := p.baseShortcut(event); result != (gfx.EventResult{}) {
+					return result
+				}
+			}
+			list.selectAll(p.epoch + 1)
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+	}
 	if p.menuRoute != nil && event.Modifiers&^gfx.ModifierShift == 0 {
 		// A printable key, when nothing edits text: an open Menu's typeahead.
 		if result, ok := p.menuRoute(p, event); ok {

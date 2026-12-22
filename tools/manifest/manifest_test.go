@@ -86,7 +86,7 @@ func TestParseRejectsWithTheLineNumber(t *testing.T) {
 	for _, test := range []struct{ name, source, want string }{
 		{"unknown table", "[ap]\nname = \"x\"\n", "viva.toml:1: unknown table [ap]; " + tables},
 		{"unknown empty table", "[app]\nname = \"x\"\n\n[wbe]\n", "viva.toml:4: unknown table [wbe]; " + tables},
-		{"unknown key", "[app]\nnmae = \"x\"\n", "viva.toml:2: [app] nmae: is not a known key; [app] has: executable, file_types, icon, id, name, package, url_schemes, version"},
+		{"unknown key", "[app]\nnmae = \"x\"\n", "viva.toml:2: [app] nmae: is not a known key; [app] has: executable, file_types, icon, id, languages, name, package, url_schemes, version"},
 		{"unknown mac key", "[mac]\nfoo = \"x\"\n", "viva.toml:2: [mac] foo: is not a known key; [mac] has: category, copyright, dmg, entitlements, info, min_system"},
 		{"key outside a table", "name = \"x\"\n", "viva.toml:1: unknown table [name]; " + tables},
 		{"a table written as a value", "app = \"x\"\n", "viva.toml:1: app: must be a table ([app])"},
@@ -258,6 +258,23 @@ func TestParseReadsAndChecksURLSchemes(t *testing.T) {
 	}
 	for _, bad := range []string{`"SSH"`, `"has space"`, `"https"`, `""`, `"1x"`} {
 		if _, err := Parse("viva.toml", "/p", "[app]\nname = \"N\"\nid = \"dev.x.n\"\nurl_schemes = ["+bad+"]\n"); err == nil {
+			t.Errorf("%s was accepted", bad)
+		}
+	}
+}
+
+// The languages a project names reach the bundle as written; a name that is not
+// a localization, or one given twice, is refused before anything is built.
+func TestParseReadsAndChecksLanguages(t *testing.T) {
+	manifest, err := Parse("viva.toml", "/p", "[app]\nname = \"N\"\nid = \"dev.x.n\"\nlanguages = [\"zh-Hans\", \"en\"]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(manifest.App.Languages, []string{"zh-Hans", "en"}) {
+		t.Fatalf("languages = %q", manifest.App.Languages)
+	}
+	for _, bad := range []string{`"zh_CN"`, `"Chinese"`, `""`, `"en", "en"`} {
+		if _, err := Parse("viva.toml", "/p", "[app]\nname = \"N\"\nid = \"dev.x.n\"\nlanguages = ["+bad+"]\n"); err == nil {
 			t.Errorf("%s was accepted", bad)
 		}
 	}

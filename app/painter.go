@@ -32,6 +32,11 @@ const hoverOnlyReasons = frametrace.Pointer | frametrace.Animation | frametrace.
 type painter struct {
 	fullscreen bool
 	painting   bool
+	// handlingPointer says the application is handling a pointer event now, and
+	// handlingKind which: a platform starts a drag out of the window only from
+	// the handler of the press or the move that drags (see pressHandler).
+	handlingPointer bool
+	handlingKind    gfx.PointerEventKind
 	// reasons are the causes of the repaint being painted, or zero outside one.
 	reasons frametrace.Reason
 	// deferredReasons collects repaints requested inside the paint callback.
@@ -381,7 +386,7 @@ func (painter *painter) pointerInputOf(event platform.PointerEvent, handled *boo
 			event.Button == gfx.PointerButtonPrimary && painter.focus.Router().PassesPrimary(event.X, event.Y))
 	result, focusChanged, edgeChanged := painter.pointerStep(event)
 	*handled = result.Handled
-	if passes {
+	if passes && !painter.painting {
 		if !result.Handled && painter.deliverClick(painter.pointer.Hovered(), pointerClickInfo(event)) {
 			result.Handled = true
 		}
@@ -471,6 +476,10 @@ func (painter *painter) pointerStep(event platform.PointerEvent) (result gfx.Eve
 		X: event.X, Y: event.Y, ScreenX: event.ScreenX, ScreenY: event.ScreenY, Viewport: painter.size, Target: target, Captured: captured,
 		OnSurface: painter.onSurface, ClickCount: event.ClickCount, Device: event.Device, PointerID: event.PointerID,
 	}
+	// Saved and restored: a handler can be reentered by the events a native
+	// drag's own loop dispatches.
+	wasHandling, wasKind := painter.handlingPointer, painter.handlingKind
+	painter.handlingPointer, painter.handlingKind = true, delivery.Kind
 	if painter.onPointer != nil {
 		result = painter.onPointer(delivery)
 	}
@@ -479,6 +488,7 @@ func (painter *painter) pointerStep(event platform.PointerEvent) (result gfx.Eve
 			result.Handled, result.Repaint = true, true
 		}
 	}
+	painter.handlingPointer, painter.handlingKind = wasHandling, wasKind
 	painter.pointer.NoteHandled(gfx.PointerEventKind(event.Kind), result.Handled)
 	focusChanged = painter.applyEventResult(result)
 	if result.Handled {
@@ -820,6 +830,11 @@ func (painter *painter) key(event platform.KeyEvent) (platform.Frame, error) {
 	if modifier {
 		return painter.afterKeyResponse(response)
 	}
+	if response.ContinueTraversal && painter.painting {
+		// A native modal loop cannot traverse a partially declared page.
+		painter.applyEventResult(response)
+		return painter.repaint(frametrace.Key)
+	}
 	if response.ContinueTraversal {
 		// The application closed an overlay in this handler, so the same key has
 		// to traverse the page that is now underneath. Repaint the canvas and
@@ -1141,7 +1156,7 @@ func (painter *painter) applyEventResult(result gfx.EventResult) bool {
 // canClick reports whether a click on a control has anywhere to go: whether the
 // last paint asked Clicked.
 func (painter *painter) canClick() bool {
-	return painter.paint != nil && painter.canvas.ListensForClicks()
+	return !painter.painting && painter.paint != nil && painter.canvas.ListensForClicks()
 }
 
 // deliverClick carries out a completed click on id and reports whether anything
@@ -1187,7 +1202,7 @@ func pointerIsDelivered(kind platform.PointerEventKind, target gfx.ID, captured 
 // are offered: hovering is read from Hovered, not delivered. A paint that never
 // asks costs nothing here.
 func (painter *painter) deliverPointer(event gfx.PointerEvent) bool {
-	if painter.paint == nil || !painter.canvas.ListensForPointer() {
+	if painter.painting || painter.paint == nil || !painter.canvas.ListensForPointer() {
 		return false
 	}
 	painter.canvas.BeginPointerPass(event)

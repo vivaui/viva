@@ -159,6 +159,30 @@ func TestTableKeysExtendAndSelectAll(t *testing.T) {
 	}
 }
 
+func TestTableSelectAllKeepsPriorityOverHostShortcut(t *testing.T) {
+	m := newChoosingTable(true)
+	calls := 0
+	d := openPageWith(t, ui.PageConfig{View: m.page}, app.Config{
+		OnShortcut: func(event gfx.KeyEvent) gfx.EventResult {
+			if event.Modifiers == keymap.Primary && event.Text == "a" {
+				calls++
+				return gfx.EventResult{Handled: true}
+			}
+			return gfx.EventResult{}
+		},
+	})
+	d.click("beta")
+	if handled, err := d.driver.ShortcutChord(keymap.Primary, 'a'); !handled || err != nil {
+		t.Fatalf("table Primary+A: handled=%v err=%v", handled, err)
+	}
+	if calls != 0 {
+		t.Fatalf("host shortcut ran %d times, want table routing to run first", calls)
+	}
+	if !m.has(0, 1, 2, 3) {
+		t.Fatalf("table Primary+A chose %d of %d rows", m.chosen.Len(), len(m.rows))
+	}
+}
+
 // Space does not activate a row of a table that chooses several, which would
 // choose it alone; Control+Space adds it or takes it out off macOS.
 func TestTableSpaceKeepsTheChoice(t *testing.T) {

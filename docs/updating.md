@@ -378,9 +378,11 @@ warning.
   not host, stage, roll out or force anything.
 - **No automatic install.** The application decides when to check, whether to
   ask, and when to call `Install`.
-- **No Linux AppImage support** and no self-update of a `.deb` or `.rpm`.
-  `viva package` makes `tar.gz`, `.deb`, PKGBUILD and (with `--format rpm`) `.rpm`;
-  the `.deb` and `.rpm` are the package manager's.
+- **No AppImage self-update** and no self-update of a `.deb` or `.rpm`.
+  `viva package` makes `tar.gz`, `.deb`, PKGBUILD, `--format rpm`'s `.rpm`, and
+  with `--format appimage --appimage-runtime FILE` an `.AppImage`; the `.deb`
+  and `.rpm` are the package manager's, and an AppImage is replaced by
+  downloading the new one.
 - **No elevation.** The Windows helper runs the installer without asking for
   administrator rights, and a patch only writes a writable directory. A
   `[windows] scope = "machine"` installation under `Program Files` cannot be

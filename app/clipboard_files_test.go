@@ -105,3 +105,32 @@ func TestSetClipboardFilesOfADriverRun(t *testing.T) {
 		t.Fatal("a relative path was accepted")
 	}
 }
+
+func TestClipboardSequence(t *testing.T) {
+	driver := newFilesDriver(t)
+	previous := ClipboardSequence()
+	for range 2 {
+		driver.SetClipboard("same")
+		next := ClipboardSequence()
+		if next == 0 || next == previous || next != ClipboardSequence() {
+			t.Fatalf("sequence after copy = %d, previous %d", next, previous)
+		}
+		previous = next
+	}
+	driver.SetClipboardFiles([]string{"file"})
+	if ClipboardSequence() == previous {
+		t.Fatal("file copy did not change clipboard sequence")
+	}
+}
+
+func BenchmarkClipboardSequence(b *testing.B) {
+	driver, err := NewDriver(Config{Title: "sequence", Width: 100, Height: 100, Paint: func(*gfx.Canvas, gfx.Size) {}}, nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer driver.Close()
+	b.ReportAllocs()
+	for b.Loop() {
+		ClipboardSequence()
+	}
+}

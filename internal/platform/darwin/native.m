@@ -1024,6 +1024,13 @@ static NSString *viva_single_line_paste(NSString *value) {
     return _focused;
 }
 
+/* The view is the element's parent: assistive technology walks up from an
+   element to its window, and VoiceOver ignores a focus change on an element
+   it cannot place in one. The view owns its elements, so it outlives them. */
+- (id)accessibilityParent {
+    return (id)_view;
+}
+
 - (instancetype)initWithConfig:(viva_accessibility_node)config
                    windowFrame:(NSRect)windowFrame
                        focused:(BOOL)focused
@@ -3797,6 +3804,20 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
 
 - (NSArray *)accessibilityChildren {
     return _accessibilityElements;
+}
+
+// accessibilityFocusedUIElement answers where the keyboard is. Assistive
+// technology asks it when it hears FocusedUIElementChanged, walking from the
+// application through the key window and its first responder to this view:
+// without an answer here VoiceOver hears that the focus moved but not to what,
+// and its cursor stays where it was while Tab moves on.
+- (id)accessibilityFocusedUIElement {
+    for (VivaAccessibleElement *element in _accessibilityElements) {
+        if (element.nodeFocused) {
+            return element;
+        }
+    }
+    return [super accessibilityFocusedUIElement];
 }
 
 - (int)updateTextInput:(viva_text_input_config)textInput {

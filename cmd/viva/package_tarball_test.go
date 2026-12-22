@@ -165,7 +165,7 @@ func TestPackageLinuxMakesADeb(t *testing.T) {
 	text := string(control["./control"])
 	for _, want := range []string{
 		"Package: fixture-notes\n", "Version: 2.0.1\n", "Architecture: amd64\n", "Maintainer: Ann Lee <ann@example.com>\n",
-		"Depends: libxcb1, libcairo2, libfontconfig1, libpango-1.0-0, libpangocairo-1.0-0, libglib2.0-0, libfoo1 (>= 1.2)\n", "Recommends: libxcb-cursor0, libvulkan1\n", "Homepage: https://example.com/notes\n", "Description: Takes notes\n",
+		"Depends: libxcb1, libcairo2, libfontconfig1, libpango-1.0-0, libpangocairo-1.0-0, libglib2.0-0, libgtk-3-0t64 | libgtk-3-0, libfoo1 (>= 1.2)\n", "Recommends: libxcb-cursor0, libvulkan1\n", "Homepage: https://example.com/notes\n", "Description: Takes notes\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("control lacks %q:\n%s", want, text)
@@ -312,7 +312,7 @@ func TestPackageLinuxRPMDeclaresRuntimeLibraries(t *testing.T) {
 			}
 			requires := rpmRequiredCapabilities(t, data)
 			for _, library := range []string{
-				"libxcb.so.1", "libcairo.so.2", "libfontconfig.so.1",
+				"libxcb.so.1", "libcairo.so.2", "libfontconfig.so.1", "libgtk-3.so.0",
 				"libpango-1.0.so.0", "libpangocairo-1.0.so.0", "libgobject-2.0.so.0",
 			} {
 				capability := library + "()(64bit)"
@@ -429,7 +429,7 @@ func TestPackageLinuxFailures(t *testing.T) {
 		arguments  []string
 		want       string
 	}{
-		{"unknown format", linuxTOML, 256, []string{"--format", "appimage"}, `cannot be made as "appimage"`},
+		{"unknown format", linuxTOML, 256, []string{"--format", "flatpak"}, `cannot be made as "flatpak"`},
 		{"msi", linuxTOML, 256, []string{"--format", "nsis"}, `cannot be made as "nsis"`},
 		{"zip flag", linuxTOML, 256, []string{"--zip"}, "--zip does not apply"},
 		{"small icon", linuxTOML, 64, nil, "at least 128 px"},
@@ -491,8 +491,17 @@ func TestPackageLinuxRefusesAFileAsOutput(t *testing.T) {
 
 func TestDebDepends(t *testing.T) {
 	got := strings.Join(debDepends([]string{"libcairo2 (>= 1.16)", "foo"}), ", ")
-	if got != "libxcb1, libfontconfig1, libpango-1.0-0, libpangocairo-1.0-0, libglib2.0-0, libcairo2 (>= 1.16), foo" {
+	if got != "libxcb1, libfontconfig1, libpango-1.0-0, libpangocairo-1.0-0, libglib2.0-0, libgtk-3-0t64 | libgtk-3-0, libcairo2 (>= 1.16), foo" {
 		t.Errorf("depends = %q", got)
+	}
+}
+
+func TestDebDependsKeepsExplicitGTKRequirement(t *testing.T) {
+	for _, gtk := range []string{"libgtk-3-0 (>= 3.24)", "libgtk-3-0t64"} {
+		got := debDepends([]string{gtk})
+		if !slices.Contains(got, gtk) || len(got) != len(linuxRuntimeDepends)+1 {
+			t.Errorf("unexpected GTK dependencies: %v", got)
+		}
 	}
 }
 
@@ -578,7 +587,7 @@ func TestPackageLinuxMakesAPKGBUILD(t *testing.T) {
 		"pkgname='fixture-notes-bin'",
 		"pkgver='2.0.1'",
 		"arch=('x86_64')",
-		"depends=('fontconfig' 'pango' 'glib2' 'libxcb>=1.16' 'cairo' 'extra-lib')",
+		"depends=('fontconfig' 'pango' 'glib2' 'gtk3' 'libxcb>=1.16' 'cairo' 'extra-lib')",
 		"optdepends=('libxcb-cursor: pointers that follow the desktop cursor theme and size; without it the pointer uses a fixed small glyph' 'vulkan-icd-loader: GPU acceleration; without it the application draws on the CPU')",
 		"source=('fixture-notes-2.0.1-linux-amd64.tar.gz')",
 		"sha256sums=('" + hex.EncodeToString(digest[:]) + "')",
@@ -596,7 +605,7 @@ func TestPackageLinuxMakesAPKGBUILD(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"pkgbase = fixture-notes-bin", "\tarch = x86_64", "\tdepends = extra-lib",
+		"pkgbase = fixture-notes-bin", "\tarch = x86_64", "\tdepends = gtk3", "\tdepends = extra-lib",
 		"\toptdepends = libxcb-cursor: pointers that follow the desktop cursor theme and size; without it the pointer uses a fixed small glyph",
 		"\toptdepends = vulkan-icd-loader: GPU acceleration; without it the application draws on the CPU",
 		"pkgname = fixture-notes-bin",

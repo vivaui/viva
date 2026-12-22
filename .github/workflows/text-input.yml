@@ -134,8 +134,20 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-3-0t64 xvfb xauth dbus-x11 ibus ibus-libpinyin ibus-hangul python3-gi gir1.2-ibus-1.0 gir1.2-gtk-3.0 libglib2.0-bin dconf-cli fcitx5 fcitx5-pinyin fcitx5-hangul fcitx5-frontend-gtk3 weston libxtst6 at-spi2-core
-          dpkg-query -W libgtk-3-0t64 xvfb xauth dbus-x11 ibus ibus-libpinyin ibus-hangul python3-gi gir1.2-ibus-1.0 gir1.2-gtk-3.0 libglib2.0-bin dconf-cli fcitx5 fcitx5-pinyin fcitx5-hangul fcitx5-frontend-gtk3 weston libxtst6 at-spi2-core
+          sudo apt-get install -y --no-install-recommends libgtk-3-0t64 xvfb xauth dbus-x11 ibus ibus-libpinyin ibus-hangul python3-gi gir1.2-ibus-1.0 gir1.2-gtk-3.0 libglib2.0-bin dconf-cli fcitx5 fcitx5-pinyin fcitx5-hangul fcitx5-frontend-gtk3 weston libxtst6 at-spi2-core libvulkan1 mesa-vulkan-drivers
+          dpkg-query -W libgtk-3-0t64 xvfb xauth dbus-x11 ibus ibus-libpinyin ibus-hangul python3-gi gir1.2-ibus-1.0 gir1.2-gtk-3.0 libglib2.0-bin dconf-cli fcitx5 fcitx5-pinyin fcitx5-hangul fcitx5-frontend-gtk3 weston libxtst6 at-spi2-core libvulkan1 mesa-vulkan-drivers
+      - name: Select XCB or Wayland and present through Vulkan
+        if: runner.os == 'Linux'
+        run: |
+          go test ./internal/platform/linux -run '^TestDesktopDisplayPreference$'
+          binary="$RUNNER_TEMP/viva-desktop.test"
+          go test -c -o "$binary" ./internal/platform/linux
+          xvfb-run -a env XDG_SESSION_TYPE=x11 WAYLAND_DISPLAY=stale VIVA_TEST_DESKTOP=xcb "$binary" -test.run '^TestNativeDesktopSelection$'
+          xvfb-run -a env XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=missing VIVA_TEST_DESKTOP=xcb "$binary" -test.run '^TestNativeDesktopSelection$'
+          xvfb-run -a sh internal/ibus/testdata/wayland-clipboard.sh env -u DISPLAY XDG_SESSION_TYPE=wayland VIVA_TEST_DESKTOP=wayland \
+            "$binary" -test.run '^TestNativeDesktopSelection$'
+          xvfb-run -a sh internal/ibus/testdata/wayland-clipboard.sh env -u DISPLAY VIVA_TEST_WAYLAND_VULKAN=1 \
+            "$binary" -test.run '^TestGTKNativeWaylandVulkan$' -test.timeout=30s -test.v
       - name: IBus native engine lifecycle
         if: runner.os == 'Linux'
         run: |

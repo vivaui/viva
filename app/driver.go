@@ -50,6 +50,10 @@ type Driver struct {
 	// OnWake, and whether application code ran.
 	wakeFn func() bool
 
+	// buttonHeld says a pointer button the driver pressed is still down: a move
+	// then drags, the only move a drag out of the window can start from.
+	buttonHeld bool
+
 	// origin is where Config.Origin put the content area; MoveWindow changes it
 	// as a window manager would.
 	origin            gfx.Point
@@ -370,6 +374,12 @@ func (driver *Driver) Resize(width, height int) error {
 func (driver *Driver) pointer(kind platform.PointerEventKind, x, y float32, button gfx.PointerButton, clicks int) error {
 	if err := driver.Pump(); err != nil {
 		return err
+	}
+	switch kind {
+	case platform.PointerDown:
+		driver.buttonHeld = true
+	case platform.PointerUp, platform.PointerCancel:
+		driver.buttonHeld = false
 	}
 	origin := driver.origin
 	_, err := driver.painter.pointerEvent(platform.PointerEvent{
@@ -1318,6 +1328,11 @@ type Snapshot struct {
 	// Texts is every text the application painted this frame, before clipping,
 	// for queries; Labels holds what is actually drawn.
 	Texts []gfx.Text
+	// Images are the pictures the frame drew, in paint order: a bitmap an
+	// application painted (ui.Image), with where it was drawn. A test reads
+	// them to check that a picture appeared and where, as it reads Texts for
+	// what the frame says.
+	Images []gfx.Image
 	// TextWidths is the painted width of each Texts entry, measured with the same
 	// canvas font engine as the renderer. Headless layout checks prefer it over
 	// the approximate textmetrics table; a missing or zero entry falls back.
@@ -1375,6 +1390,7 @@ func (driver *Driver) Snapshot() Snapshot {
 		Title: driver.config.Title, Width: int(painter.size.Width), Height: int(painter.size.Height),
 		Clear:    driver.config.ClearColor,
 		Texts:    append([]gfx.Text(nil), painter.canvas.Texts()...),
+		Images:   append([]gfx.Image(nil), painter.canvas.Images()...),
 		Runs:     append([]gfx.TextRun(nil), painter.canvas.AllTextRuns()...),
 		Hits:     append([]gfx.Hit(nil), hits...),
 		HitTexts: hitTexts,

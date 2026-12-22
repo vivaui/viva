@@ -35,15 +35,17 @@ func nativeCapabilities() Capabilities {
 		CapabilityReduceMotion |
 		CapabilityPreventSleep |
 		CapabilitySystemProxy |
-		capabilityFileDrag |
+		windowShellCapabilities() |
 		capabilityClipboardFilePromise
 	if runtime.GOOS == "darwin" {
 		capabilities |= CapabilityNativeAppearance | CapabilityDynamicWindowTransparency
 	} else {
 		capabilities |= CapabilityWindowMaximize
+		if runtime.GOOS == "windows" {
+			capabilities |= CapabilityDynamicWindowTransparency
+		}
 	}
-	capabilities |= capabilityTransparentWindow | capabilityNotificationActivation | capabilityWindowWatermark | capabilityElevatedLaunch | capabilityUserDataProtection
-	capabilities |= capabilityWindowBlur | capabilityWindowBlurRadius
+	capabilities |= capabilityNotificationActivation | capabilityWindowWatermark | capabilityElevatedLaunch | capabilityUserDataProtection
 	capabilities |= clipboardSensitiveCapability()
 	capabilities |= capabilityWindowControls
 	return Capabilities(capabilities)

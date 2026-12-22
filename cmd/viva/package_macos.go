@@ -53,7 +53,7 @@ func packageDarwin(request packageRequest) error {
 		Info: appbundle.Info{
 			Name: loaded.App.Name, ID: loaded.App.ID, Version: loaded.App.Version, Executable: plan.executable,
 			MinSystem: loaded.Mac.MinSystem, Category: loaded.Mac.Category, Copyright: loaded.Mac.Copyright,
-			URLSchemes: loaded.App.URLSchemes, FileTypes: macFileTypes(loaded.App.FileTypes), Extra: infoEntries(loaded.Mac.Info),
+			URLSchemes: loaded.App.URLSchemes, Localizations: loaded.App.Languages, FileTypes: macFileTypes(loaded.App.FileTypes), Extra: infoEntries(loaded.Mac.Info),
 		},
 	})
 	if err != nil {

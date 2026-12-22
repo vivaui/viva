@@ -109,17 +109,7 @@ func newWindowPainter(win *window, scale float32, clear platform.Color, rectangl
 	}
 	vulkan, err := newVulkanWindow(win, scale, clear, rectangles, labels)
 	if err == nil {
-		if !vulkan.software() || vulkanRenderingRequested() {
-			return vulkan, nil
-		}
-		vulkan.close()
-		cpuRendererPreferred.Store(true)
-		renderer, cpuErr := cpu()
-		if cpuErr != nil {
-			return nil, errors.Join(errors.New("linux: Vulkan has only a software device and the CPU renderer failed"), cpuErr)
-		}
-		diag.Report(diag.Info, "render", "cpu-renderer", "the window draws on the CPU: Vulkan has only a software device")
-		return renderer, nil
+		return vulkan, nil
 	}
 	if !errors.Is(err, platform.ErrNoGraphics) {
 		return nil, err

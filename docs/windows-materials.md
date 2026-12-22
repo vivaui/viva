@@ -83,6 +83,18 @@ every Windows 10 release or graphics driver.
   returns when the material is not active. Custom titlebars keep their window actions, system menu and resize
   styles; the material does not replace them with native caption buttons.
 
+## Dynamic transparency
+
+`app.Config.WindowTransparency` is supported on titled and custom-titlebar
+windows. A non-nil callback opts the window into DirectComposition at creation,
+as `WindowBackdrop` does, and the clear switches between opaque `ClearColor` and
+a fully transparent surface without reopening the window. While the clear is
+opaque the window is an opaque render target and text uses ClearType; while it
+is transparent, or a material is active, text uses grayscale coverage and is
+rasterized again. `OnTransparentChange` reports whether the desktop shows
+through; where composition could not be created the window stays opaque and
+reports false.
+
 Legacy Acrylic can lag during window moves and resizes on Windows 10 1903
 and later. If an application only needs blur, use [WindowBlur](window-blur.md).
 It uses the untinted blur-behind accent on the legacy path and system Acrylic

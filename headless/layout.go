@@ -56,6 +56,7 @@ func CheckLayout(snapshot app.Snapshot) []LayoutProblem {
 	}
 	var texts []visibleText
 	var problems []LayoutProblem
+	pieces := linePieces(snapshot)
 	for index, text := range snapshot.Texts {
 		// A terminal's grid is laid out by cells and checked by its own tests.
 		if text.Value == "" || text.CellWidth > 0 || text.RunCount > 0 || text.Style.Mono {
@@ -80,6 +81,11 @@ func CheckLayout(snapshot app.Snapshot) []LayoutProblem {
 		}
 		// Only a cut across the line is reported: a line that a scrolled area shows
 		// half of is cut along its height at the edge of the area, as it should be.
+		// A line drawn in pieces (a text with links, each run in its color) is one
+		// line: it is cut only where its pieces together leave it uncovered.
+		if piece, ok := pieces[pieceKeyOf(text)]; ok && piece.count > 1 {
+			visible = piece.cover(extent)
+		}
 		if cutW := extent.Width - visible.Width; cutW > layoutTolerance {
 			problems = append(problems, LayoutProblem{LayoutClipped, extent, text.Value,
 				fmt.Sprintf("%g of %g px wide are cut off", cutW, extent.Width)})
@@ -201,4 +207,67 @@ func intersection(a, b gfx.Rect) gfx.Rect {
 func contains(outer, inner gfx.Rect, slack float32) bool {
 	return inner.X >= outer.X-slack && inner.Y >= outer.Y-slack &&
 		inner.X+inner.Width <= outer.X+outer.Width+slack && inner.Y+inner.Height <= outer.Y+outer.Height+slack
+}
+
+// pieceKey names a line of text apart from its color: the pieces a line is drawn
+// in, each clipped to its run, share one.
+type pieceKey struct {
+	value  string
+	bounds gfx.Rect
+	size   float32
+	weight float32
+	italic bool
+	layer  uint16
+}
+
+func pieceKeyOf(text gfx.Text) pieceKey {
+	return pieceKey{text.Value, text.Bounds, text.Style.Size, text.Style.Weight, text.Style.Italic, text.Layer}
+}
+
+// pieces is what one line's clipped drawings cover across it.
+type pieces struct {
+	count int
+	spans []gfx.Rect // the clips, as drawn
+}
+
+// cover is the part of the line's extent the pieces show: from the first piece's
+// start to the end of the run they cover without a gap. A gap shows as a cut.
+func (p pieces) cover(extent gfx.Rect) gfx.Rect {
+	spans := make([]gfx.Rect, 0, len(p.spans))
+	for _, s := range p.spans {
+		if v := intersection(extent, s); v.Width > 0 {
+			spans = append(spans, v)
+		}
+	}
+	if len(spans) == 0 {
+		return gfx.Rect{}
+	}
+	sort.Slice(spans, func(i, j int) bool { return spans[i].X < spans[j].X })
+	covered := spans[0]
+	for _, s := range spans[1:] {
+		if s.X > covered.X+covered.Width+layoutTolerance {
+			break
+		}
+		covered.Width = max(covered.Width, s.X+s.Width-covered.X)
+	}
+	return covered
+}
+
+// linePieces groups the clipped drawings of the same line.
+func linePieces(snapshot app.Snapshot) map[pieceKey]pieces {
+	var out map[pieceKey]pieces
+	for _, text := range snapshot.Texts {
+		if !text.HasClip || text.Value == "" {
+			continue
+		}
+		if out == nil {
+			out = map[pieceKey]pieces{}
+		}
+		key := pieceKeyOf(text)
+		p := out[key]
+		p.count++
+		p.spans = append(p.spans, text.ClipOf)
+		out[key] = p
+	}
+	return out
 }

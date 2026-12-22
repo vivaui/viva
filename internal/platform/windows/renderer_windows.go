@@ -280,9 +280,16 @@ func groupCompositingLayers(rectangles []render.Batch, labels []labelTexture, la
 
 func (renderer *renderer) initialize(window uintptr, color platform.Color) error {
 	renderer.window, renderer.color = window, color
-	// VIVA_SOFTWARE_RENDERING=1 skips the graphics driver and draws on the
-	// software rasterizer (WARP): a way to tell whether a fault is the driver's.
-	return renderer.createDeviceAndResources(os.Getenv("VIVA_SOFTWARE_RENDERING") == "1")
+	return renderer.createDeviceAndResources(false)
+}
+
+// Keep offscreen, composition, ordinary windows and recovery on the same
+// driver policy. A forced software run must never touch the hardware device.
+func d3dDrivers(software bool) []uintptr {
+	if software || os.Getenv("VIVA_SOFTWARE_RENDERING") == "1" {
+		return []uintptr{5}
+	}
+	return []uintptr{1, 5} // D3D_DRIVER_TYPE_HARDWARE, then WARP
 }
 
 // createDeviceAndResources makes the Direct3D device, the window's swap chain and
@@ -292,13 +299,9 @@ func (renderer *renderer) createDeviceAndResources(software bool) error {
 	if renderer.initializeComposition(software) {
 		return nil
 	}
-	drivers := []uintptr{1, 5} // D3D_DRIVER_TYPE_HARDWARE, then _WARP
-	if software {
-		drivers = drivers[1:]
-	}
 	var status uintptr
 	var failure error
-	for _, driver := range drivers {
+	for _, driver := range d3dDrivers(software) {
 		status = renderer.acquireWindowDevice(driver)
 		if err := hresult(status); err != nil {
 			failure = err
@@ -319,7 +322,7 @@ func (renderer *renderer) createDeviceAndResources(software bool) error {
 	if failure == nil {
 		failure = fmt.Errorf("no Direct3D driver type was tried")
 	}
-	return fmt.Errorf("create D3D11 device and swap chain, hardware and software (WARP) both failed: %w: %w", platform.ErrNoGraphics, failure)
+	return fmt.Errorf("create D3D11 device and swap chain with available drivers: %w: %w", platform.ErrNoGraphics, failure)
 }
 
 // createWindowSwapChain keeps the previous frame at its native size between
