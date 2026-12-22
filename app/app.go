@@ -136,7 +136,9 @@ type Config struct {
 	// Transparent on titled and custom-titlebar windows with
 	// CapabilityDynamicWindowTransparency; other windows ignore it. A true
 	// result uses a fully transparent clear. A false result uses ClearColor
-	// as an opaque fill. On macOS the transparent mode omits the native shadow.
+	// as an opaque fill. On macOS the transparent mode omits the native shadow;
+	// on Windows it uses a DirectComposition surface, and text uses ClearType
+	// again while the clear is opaque.
 	WindowTransparency func() bool
 	// OnTransparentChange reports whether the desktop really shows through
 	// once the window exists and when its transparency changes. It reports
