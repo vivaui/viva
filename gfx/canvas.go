@@ -660,6 +660,14 @@ type HitOptions struct {
 	// Honored by the macOS text system and app.Driver; the other platform
 	// backends do not consult it yet.
 	NavigationKeys bool
+	// SelectAllOnFocus marks a text field whose whole value the runtime selects
+	// when the keyboard enters it: the press that enters it, a Tab, or an initial
+	// focus. The selection is made before the frame that shows the field, and the
+	// press that entered it leaves it there rather than placing its caret; a drag
+	// or a Shift-click from that press is the user's own. Presses in the field
+	// after it takes the keyboard, double clicks, input-method composition and
+	// editing are the field's as usual. See ui.SelectAllOnFocus.
+	SelectAllOnFocus bool
 	// TypeAhead makes a focused hit that is not a text field take typed text,
 	// for type-to-search in a list, tree or table and for single-letter
 	// commands. While it has focus the keyboard is raw as it is for a
@@ -687,7 +695,7 @@ func (options HitOptions) IsZero() bool {
 		options.Live == 0 && options.Range == (ValueRange{}) && !options.SkipFocus && !options.SkipTab && !options.Backdrop && !options.PassSecondary &&
 		!options.PassPrimary && !options.label && !options.Presentational && !options.Autofocus &&
 		options.TextBounds == (Rect{}) && options.TextSize == 0 && options.TextWeight == 0 && options.TextFace == 0 && options.TextColor == (Color{}) && options.TextAlignment == 0 &&
-		options.TextScroll == 0 && !options.HideNativeOverlays && !options.NavigationKeys && !options.TypeAhead && !options.TakesEdge && options.Placement == nil
+		options.TextScroll == 0 && !options.HideNativeOverlays && !options.NavigationKeys && !options.SelectAllOnFocus && !options.TypeAhead && !options.TakesEdge && options.Placement == nil
 }
 
 // TextPlacement is what a text field that lays its own rows out tells the
@@ -808,6 +816,8 @@ type Hit struct {
 	HideNativeOverlays bool
 	// NavigationKeys is HitOptions.NavigationKeys.
 	NavigationKeys bool
+	// SelectAllOnFocus is HitOptions.SelectAllOnFocus.
+	SelectAllOnFocus bool
 	// TypeAhead is HitOptions.TypeAhead.
 	TypeAhead bool
 	// Text is 1 + the index of this hit's text geometry in Canvas.hitTexts,
@@ -2119,6 +2129,7 @@ func (canvas *Canvas) HitWithOptions(id ID, bounds Rect, label string, options H
 		TakesEdge:          options.TakesEdge,
 		HideNativeOverlays: options.HideNativeOverlays,
 		NavigationKeys:     options.NavigationKeys,
+		SelectAllOnFocus:   options.SelectAllOnFocus,
 		TypeAhead:          options.TypeAhead,
 		Text:               text,
 	}

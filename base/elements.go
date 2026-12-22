@@ -388,6 +388,7 @@ func textFieldOf[T TextValue](Value T, Label, placeholder string, Base bool, nam
 
 	p := c.page
 	field, id := namedFieldOf(p, pkField, Value, named)
+	field.selectAllOnFocus = selectAllOf(opts)
 	maxRunes, count := limitsOf(opts)
 	field.limit(maxRunes)
 	var b Box
