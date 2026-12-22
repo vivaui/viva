@@ -142,7 +142,7 @@ func ApplyCanvas(canvas *gfx.Canvas, snapshot CanvasSnapshot) {
 				Checked: hit.Checked, Selected: hit.Selected, Expanded: hit.Expanded,
 				Multiline: hit.Multiline, ReadOnly: hit.ReadOnly, Invalid: hit.Invalid, Secure: hit.Secure, SkipFocus: !hit.Focusable, Autofocus: hit.Autofocus,
 				TakesEdge:          hit.TakesEdge,
-				HideNativeOverlays: hit.HideNativeOverlays, NavigationKeys: hit.NavigationKeys, SelectAllOnFocus: hit.SelectAllOnFocus, TypeAhead: hit.TypeAhead,
+				HideNativeOverlays: hit.HideNativeOverlays, NavigationKeys: hit.NavigationKeys, SelectAllOnFocus: hit.SelectAllOnFocus, EnterRouting: hit.EnterRouting, TypeAhead: hit.TypeAhead,
 				TextBounds: text.Bounds, TextSize: text.Size, TextColor: text.Color, TextWeight: text.Weight, TextFace: text.Face,
 				TextAlignment: text.Alignment, TextScroll: text.Scroll,
 				Placement: placement,

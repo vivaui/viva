@@ -1730,7 +1730,7 @@ func (painter *painter) focusedTextField() (TextInputContext, gfx.TextPlacement,
 	context := TextInputContext{
 		ID: hit.ID, Bounds: hit.Bounds, Layer: hit.Layer, Terminal: hit.Role == gfx.RoleTerminal, TypeAhead: hit.TypeAhead && hit.Role != gfx.RoleTerminal,
 		Multiline: hit.Multiline, ReadOnly: hit.ReadOnly, Secure: hit.Secure,
-		NavigationKeys: hit.NavigationKeys, SelectAllOnFocus: hit.SelectAllOnFocus,
+		NavigationKeys: hit.NavigationKeys, SelectAllOnFocus: hit.SelectAllOnFocus, EnterRouting: hit.EnterRouting,
 		TextBounds: text.Bounds, FontSize: text.Size, FontWeight: text.Weight, Face: text.Face, TextColor: text.Color, Alignment: text.Alignment,
 		TextScroll:         text.Scroll,
 		HideNativeOverlays: hit.HideNativeOverlays,
@@ -1881,6 +1881,7 @@ func (painter *painter) syncTextInput() platform.TextInputUpdate {
 		Alignment: alignment, Layer: painter.frame.PlatformLayer(context.Layer), Multiline: context.Multiline, Secure: context.Secure, Terminal: context.Terminal || context.TypeAhead,
 		AltSendsEscape: input.AltSendsEscape, KeyReleases: context.Terminal && input.KeyReleases, DisableIME: input.DisableIME, MonoFace: input.MonoFace, CellWidth: cellWidth, Baseline: baseline,
 		NavigationKeys:     input.NavigationKeys || context.NavigationKeys,
+		EnterRouting:       input.EnterRouting || context.EnterRouting,
 		CopyOverride:       input.CopyOverride,
 		CopyRectangular:    input.CopyRectangular,
 		CopyText:           painter.clipboardText,
@@ -2052,7 +2053,7 @@ func samePlatformTextInput(left, right platform.TextInput) bool {
 		left.FontSize == right.FontSize && left.Weight == right.Weight && left.Face == right.Face && left.FontGeneration == right.FontGeneration &&
 		left.Alignment == right.Alignment && left.Layer == right.Layer && left.Multiline == right.Multiline && left.Secure == right.Secure && left.Terminal == right.Terminal && left.MonoFace == right.MonoFace && left.CellWidth == right.CellWidth && left.Baseline == right.Baseline &&
 		left.AltSendsEscape == right.AltSendsEscape && left.KeyReleases == right.KeyReleases && left.DisableIME == right.DisableIME &&
-		left.NavigationKeys == right.NavigationKeys &&
+		left.NavigationKeys == right.NavigationKeys && left.EnterRouting == right.EnterRouting &&
 		left.CopyOverride == right.CopyOverride && left.CopyRectangular == right.CopyRectangular &&
 		left.HideNativeOverlays == right.HideNativeOverlays && left.PointerPlacement == right.PointerPlacement &&
 		left.Placed == right.Placed && left.CaretX == right.CaretX && left.CaretY == right.CaretY &&

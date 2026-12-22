@@ -89,8 +89,9 @@ func paintTextareaContent(canvas *gfx.Canvas, theme gfx.Theme, bounds, area gfx.
 		options := gfx.HitOptions{
 			Role: gfx.RoleTextField, Cursor: gfx.PointerCursorText, Value: snapshot.Value, Hint: snapshot.Hint,
 			Disabled: snapshot.Disabled, ReadOnly: snapshot.ReadOnly, Multiline: true, Invalid: snapshot.Invalid,
-			Secure:     snapshot.Secure,
-			TextBounds: content, TextSize: textareaHitSize(theme, snapshot), TextColor: theme.Foreground,
+			Secure:       snapshot.Secure,
+			EnterRouting: snapshot.EnterRouting,
+			TextBounds:   content, TextSize: textareaHitSize(theme, snapshot), TextColor: theme.Foreground,
 		}
 		if snapshot.HideEditorText {
 			options.TextColor = gfx.Color{}

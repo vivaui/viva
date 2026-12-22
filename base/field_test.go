@@ -348,3 +348,42 @@ func TestFieldAreaPaintLineReachesTheTextareaSnapshot(t *testing.T) {
 		t.Error("the snapshot's PaintLine is not the field's callback")
 	}
 }
+
+// Box.EnterRouting reaches the textarea snapshot the styled layer paints from, so
+// a completion popup can toggle Return routing per frame; on a TextField it is a
+// no-op (a single-line field already sends Return to the application).
+func TestBoxEnterRoutingReachesTheTextareaSnapshot(t *testing.T) {
+	theme := gfx.LightTheme()
+	p := NewPage(PageConfig{Theme: &theme})
+	canvas := testCanvas()
+	var field Field
+	queryID := tree.ID(page, "query")
+	// Off by default: a TextArea does not route Return until asked.
+	p.Draw(canvas, Rect{Width: 300, Height: 120}, func() {
+		Column().Pad(8).Children(func() {
+			TextArea(&field, "SQL", "Type a query", WithID(queryID))
+		})
+	})
+	if textareas := WidgetsOf(p.View.Frame).GetTextareas(); len(textareas) != 1 || textareas[0].EnterRouting {
+		t.Fatalf("TextArea defaults: %d textareas, EnterRouting %v", len(textareas), textareas[0].EnterRouting)
+	}
+	// The setter is chained on the returned Box, and reaches the snapshot.
+	p.Draw(canvas, Rect{Width: 300, Height: 120}, func() {
+		Column().Pad(8).Children(func() {
+			TextArea(&field, "SQL", "Type a query", WithID(queryID)).EnterRouting(true)
+		})
+	})
+	if textareas := WidgetsOf(p.View.Frame).GetTextareas(); len(textareas) != 1 || !textareas[0].EnterRouting {
+		t.Fatalf("Box.EnterRouting(true) did not reach the textarea snapshot: %+v", textareas)
+	}
+	// A TextField is single-line: EnterRouting leaves it untouched and does not panic.
+	var query string
+	p.Draw(canvas, Rect{Width: 300, Height: 60}, func() {
+		Column().Pad(8).Children(func() {
+			TextField(&query, "Search", "").EnterRouting(true)
+		})
+	})
+	if inputs := WidgetsOf(p.View.Frame).GetInputs(); len(inputs) != 1 {
+		t.Fatalf("declared one TextField, the styled layer holds %d inputs", len(inputs))
+	}
+}

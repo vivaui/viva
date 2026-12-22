@@ -850,6 +850,10 @@ func (driver *Driver) Key(key gfx.Key, modifiers gfx.Modifiers) error {
 		// which leaves the same text and no newline.
 		return driver.textEvent(platform.TextEvent{Kind: platform.TextUnmark})
 	}
+	if modifiers == 0 && driver.enterRoutingKey(key) {
+		_, err := driver.painter.key(platform.KeyEvent{Key: key, Modifiers: modifiers})
+		return err
+	}
 	if driver.editing() && key != gfx.KeyTab && key != gfx.KeyEscape && (key != gfx.KeyEnter || driver.painter.nativeText.Multiline) {
 		if driver.navigationKey(key) || driver.rowKey(key, modifiers) || key >= gfx.KeyF1 && key <= gfx.KeyF12 {
 			_, err := driver.painter.key(platform.KeyEvent{Key: key, Modifiers: modifiers})
@@ -859,6 +863,17 @@ func (driver *Driver) Key(key gfx.Key, modifiers gfx.Modifiers) error {
 	}
 	_, err := driver.painter.key(platform.KeyEvent{Key: key, Modifiers: modifiers})
 	return err
+}
+
+// enterRoutingKey reports whether Return reaches the application as a raw key
+// event because the focused field asked for EnterRouting: a completion popup
+// open over the field takes it to choose a candidate. The field stays
+// multi-line, so this changes only the Return dispatch, not its layout, paste
+// folding or accessibility, and an input method that is composing keeps
+// Return (the check above has already taken it).
+func (driver *Driver) enterRoutingKey(key gfx.Key) bool {
+	text := &driver.painter.nativeText
+	return driver.editing() && key == gfx.KeyEnter && text.EnterRouting && !text.State.Composing
 }
 
 // navigationKey reports whether a key moves between choices outside the focused

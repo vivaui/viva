@@ -233,6 +233,7 @@ func (value *supervisor) textInput(inputContext app.TextInputContext) *app.TextI
 		KeyReleases:        snapshot.KeyReleases,
 		DisableIME:         snapshot.DisableIME,
 		NavigationKeys:     snapshot.NavigationKeys,
+		EnterRouting:       snapshot.EnterRouting,
 		HideNativeOverlays: snapshot.HideNativeOverlays,
 		State:              state,
 	}

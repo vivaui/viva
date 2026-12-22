@@ -1351,3 +1351,112 @@ func TestDriverTextEventRepaintsWithoutOnWake(t *testing.T) {
 		t.Fatal("typing painted nothing")
 	}
 }
+
+// EnterRouting sends Return to the application as a key event instead of a line
+// break, while the field stays multi-line and editing keeps working; an input
+// method that is composing still owns Return.
+func TestDriverEnterRoutingSendsReturnToTheApplication(t *testing.T) {
+	theme := gfx.DarkTheme()
+	editor := text.NewEditor("")
+	routing := false
+	var appKeys []gfx.Key
+	config := Config{Title: "enter-routing", Width: 300, Height: 120}
+	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
+		rect := gfx.Rect{X: 10, Y: 10, Width: 200, Height: 80}
+		components.PaintTextarea(canvas, theme, rect, components.TextareaSnapshot{
+			ID: gfx.Item(5), Label: "Query", Value: editor.String(), EnterRouting: routing,
+		})
+	}
+	config.TextInput = func(TextInputContext) *TextInput {
+		return &TextInput{Editor: editor}
+	}
+	config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
+		appKeys = append(appKeys, event.Key)
+		return gfx.EventResult{Handled: true}
+	}
+	driver, err := NewDriver(config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+	if err := driver.Click(50, 25); err != nil {
+		t.Fatal(err)
+	}
+
+	// Off: Enter is an ordinary line break in a multi-line field.
+	if err := driver.Type("a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Type("b"); err != nil {
+		t.Fatal(err)
+	}
+	if got := editor.String(); got != "a\nb" {
+		t.Fatalf("EnterRouting off: field holds %q, want a line break", got)
+	}
+	if len(appKeys) != 0 {
+		t.Fatalf("EnterRouting off: Return reached the application as %v", appKeys)
+	}
+
+	// On: Return reaches the application and inserts no line break. The flag is
+	// toggled per frame in a real page (the popup opens), so repaint to publish
+	// it before the key.
+	routing = true
+	if err := driver.Paint(); err != nil {
+		t.Fatal(err)
+	}
+	appKeys = nil
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(appKeys, []gfx.Key{gfx.KeyEnter}) {
+		t.Fatalf("EnterRouting on: app keys = %v, want [Enter]", appKeys)
+	}
+	if got := editor.String(); got != "a\nb" {
+		t.Fatalf("EnterRouting on: field holds %q, want no line break", got)
+	}
+
+	// An input method that is composing keeps Return: it commits the candidate
+	// instead of routing it or inserting a line break.
+	if err := driver.Compose("ni"); err != nil {
+		t.Fatal(err)
+	}
+	appKeys = nil
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(appKeys) != 0 {
+		t.Fatalf("composing: Return reached the application as %v", appKeys)
+	}
+	if got := editor.String(); got != "a\nbni" {
+		t.Fatalf("composing: field holds %q, want the candidate committed with no line break", got)
+	}
+	if _, composing := editor.Composition(); composing {
+		t.Fatal("composing: Return left the composition open")
+	}
+
+	if err := driver.Key(gfx.KeyEnter, gfx.ModifierShift); err != nil {
+		t.Fatal(err)
+	}
+	driver.SetClipboard("first\nsecond")
+	if handled, err := driver.Shortcut('v'); err != nil || !handled {
+		t.Fatalf("paste: handled=%v err=%v", handled, err)
+	}
+	if got := editor.String(); got != "a\nbni\nfirst\nsecond" || len(appKeys) != 0 {
+		t.Fatalf("Shift+Enter and paste: text=%q keys=%v", got, appKeys)
+	}
+
+	// Off again: newline editing resumes.
+	routing = false
+	if err := driver.Paint(); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := editor.String(); got != "a\nbni\nfirst\nsecond\n" {
+		t.Fatalf("EnterRouting off again: field holds %q, want the line break back", got)
+	}
+}

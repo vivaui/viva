@@ -330,6 +330,28 @@ func TestNativeTextInputKeyRouting(t *testing.T) {
 	}
 }
 
+// A field that asked for Enter routing sends Return to the application as a raw
+// key event (a completion popup takes it), while it stays multi-line and an
+// input method that is composing keeps Return.
+func TestNativeEnterRoutingSendsReturnToTheApplication(t *testing.T) {
+	// enterRouting off: unchanged behavior.
+	if !nativeTextInputShouldInterpretKeyEx(true, true, false, false, int(input.KeyEnter)) {
+		t.Fatal("multiline Enter without routing stopped going to the text system")
+	}
+	// enterRouting on, not composing: Return reaches the application.
+	if nativeTextInputShouldInterpretKeyEx(true, true, false, true, int(input.KeyEnter)) {
+		t.Fatal("EnterRouting did not send Return to the application")
+	}
+	// Other keys keep their routing while enterRouting is on.
+	if !nativeTextInputShouldInterpretKeyEx(true, true, false, true, int(input.KeyBackspace)) {
+		t.Fatal("EnterRouting changed the routing of a non-Enter key")
+	}
+	// Composing: the input method keeps Return even with enterRouting on.
+	if !nativeTextInputShouldInterpretKeyEx(true, true, true, true, int(input.KeyEnter)) {
+		t.Fatal("EnterRouting took Return from an input method that is composing")
+	}
+}
+
 // A field that lays its rows out itself gets the keys that move between rows as
 // raw events, the text system knowing one line only; an input method that is
 // composing keeps every key.

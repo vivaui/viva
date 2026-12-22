@@ -383,7 +383,7 @@ func sameTextInputPresentation(left, right TextInput) bool {
 		left.CaretX == right.CaretX && left.CaretY == right.CaretY && left.CaretWidth == right.CaretWidth && left.CaretHeight == right.CaretHeight &&
 		left.MonoFace == right.MonoFace && left.CellWidth == right.CellWidth && left.Baseline == right.Baseline &&
 		left.AltSendsEscape == right.AltSendsEscape && left.KeyReleases == right.KeyReleases && left.DisableIME == right.DisableIME &&
-		left.NavigationKeys == right.NavigationKeys && left.Color == right.Color &&
+		left.NavigationKeys == right.NavigationKeys && left.EnterRouting == right.EnterRouting && left.Color == right.Color &&
 		left.CopyOverride == right.CopyOverride && left.CopyRectangular == right.CopyRectangular &&
 		left.State == right.State
 }
@@ -1110,6 +1110,7 @@ func makeNativeTextInput(input TextInput, value unsafe.Pointer) C.viva_text_inpu
 		key_releases:          C.int(boolInt(input.KeyReleases)),
 		disable_ime:           C.int(boolInt(input.DisableIME)),
 		navigation_keys:       C.int(boolInt(input.NavigationKeys)),
+		enter_routing:         C.int(boolInt(input.EnterRouting)),
 		placed:                C.int(boolInt(input.Placed)),
 		layer:                 C.uint16_t(input.Layer),
 		caret_x:               C.float(input.CaretX),
@@ -1135,6 +1136,12 @@ func nativeTextInputNavigationKeyIsRaw(navigationKeys, composing bool, key int) 
 func nativeTextInputShouldInterpretKey(enabled, multiline, composing bool, key int) bool {
 	return C.viva_text_input_should_interpret_key(
 		C.int(boolInt(enabled)), C.int(boolInt(multiline)), C.int(boolInt(composing)), C.int(key),
+	) != 0
+}
+
+func nativeTextInputShouldInterpretKeyEx(enabled, multiline, composing, enterRouting bool, key int) bool {
+	return C.viva_text_input_should_interpret_key_ex(
+		C.int(boolInt(enabled)), C.int(boolInt(multiline)), C.int(boolInt(composing)), C.int(boolInt(enterRouting)), C.int(key),
 	) != 0
 }
 

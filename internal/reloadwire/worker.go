@@ -347,6 +347,7 @@ func (state *workerTextState) resolve(provider window.TextInputProvider, context
 		KeyReleases:        input.KeyReleases,
 		DisableIME:         input.DisableIME,
 		NavigationKeys:     input.NavigationKeys,
+		EnterRouting:       input.EnterRouting,
 		HideNativeOverlays: input.HideNativeOverlays,
 		HasEventHandler:    input.Editor != nil || input.OnEvent != nil,
 		HasPaste:           input.Paste != nil,

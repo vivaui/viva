@@ -110,6 +110,9 @@ typedef struct {
     int disable_ime;
     // Navigation keys (Up, Down, PageUp, PageDown) reach the application raw.
     int navigation_keys;
+    // Return reaches the application raw while the field stays multi-line: a
+    // completion popup open over it takes Return to choose a candidate.
+    int enter_routing;
     // The field lays its rows out itself: the pointer places its caret, row
     // movement keys reach the application raw, and input-method windows go to
     // the caret rectangle (top-left origin, like x and y).
@@ -674,6 +677,10 @@ int viva_text_input_caret_should_blink(
 // system instead of the application. A composing input method owns Enter and
 // Escape; a single-line field keeps Tab's application routing.
 int viva_text_input_should_interpret_key(int enabled, int multiline, int composing, int key);
+// viva_text_input_should_interpret_key_ex adds the Enter-routing policy: a field
+// that asked for it sends Return to the application as a raw key event while it
+// stays multi-line and nothing is composing.
+int viva_text_input_should_interpret_key_ex(int enabled, int multiline, int composing, int enter_routing, int key);
 // viva_text_input_row_key_is_raw says whether a key typed into a field that lays
 // its rows out itself goes to the application as a raw key event (1) rather than
 // to the text system, which knows one line: the keys that move between rows, and

@@ -133,6 +133,9 @@ type TextInputContext struct {
 	// when the provider is asked for the field, and the press that entered it
 	// kept that selection.
 	SelectAllOnFocus bool
+	// EnterRouting reports a field that asked for Return to be delivered to
+	// the application as a raw gfx.KeyEvent instead of inserting a line break.
+	EnterRouting bool
 	// Terminal reports a RoleTerminal hit. The native editor then is a
 	// preedit surface in the fixed-pitch font: it draws only the text being
 	// composed, with no caret or selection, and Bounds should be the cursor
@@ -237,6 +240,15 @@ type TextInput struct {
 	// Honored by the macOS text system and app.Driver; the other platform
 	// backends do not consult it yet.
 	NavigationKeys bool
+	// EnterRouting asks Return to reach the application as a raw gfx.KeyEvent
+	// while the field is focused, instead of inserting a line break: a
+	// completion popup open over the field takes it to choose a candidate.
+	// The field stays multi-line, so its layout, painting, paste folding and
+	// accessibility are unchanged, and an input method still owns Return
+	// while it composes. Defaults to the component's declaration (see
+	// TextInputContext.EnterRouting).
+	// Shift+Enter remains a line break.
+	EnterRouting bool
 	// Editor connects the native text service straight to a text.Editor: the
 	// runtime mirrors the editor into the platform and applies every native
 	// event to it, so State and OnEvent are ignored. Leave it nil to own the
