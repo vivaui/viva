@@ -274,11 +274,25 @@ func (router eventRouter) effectiveState(keymap *xcbKeymap, state uint16) uint16
 	return state
 }
 
+func (router eventRouter) effectiveModifiers(keymap *xcbKeymap, state uint16) input.Modifiers {
+	modifiers := xcbModifiers(state)
+	if (router.modifierKeys.level3Active() || state&keymap.level3Mask() != 0) && !router.modifierKeys.holds(input.ModifierAlt) {
+		// Some XWayland maps report AltGr as Mod1 as well as (or instead of)
+		// Mod5. It is a layout key, not a held ordinary Alt.
+		modifiers &^= input.ModifierAlt
+	}
+	if (router.modifierKeys.level3Active() || state&keymap.level3Mask() != 0) && !router.modifierKeys.holds(input.ModifierControl) {
+		modifiers &^= input.ModifierControl
+	}
+	return modifiers
+}
+
 func (router eventRouter) key(keymap *xcbKeymap, event *xcbInputEvent, repeat bool) error {
 	key := keymap.key(event.Detail)
 	state := router.effectiveState(keymap, event.State)
-	modifiers := xcbModifiers(event.State)
-	keyEvent := platform.KeyEvent{Key: key, Modifiers: modifiers, Repeat: repeat}
+	modifiers := router.effectiveModifiers(keymap, state)
+	physicalLevel3 := keymap.level3Key(event.Detail)
+	keyEvent := platform.KeyEvent{Key: key, Modifiers: modifiers, Repeat: repeat, AltGr: physicalLevel3 || !key.IsModifier() && state&keymap.level3Mask() != 0}
 	if modifiers&(input.ModifierControl|input.ModifierMeta) != 0 {
 		// A chord is the same on every layout: Ctrl+C is the key that types c.
 		// Shift is a modifier like the others, so Ctrl+Shift+C carries the same
@@ -287,7 +301,16 @@ func (router eventRouter) key(keymap *xcbKeymap, event *xcbInputEvent, repeat bo
 	} else {
 		keyEvent.Text = keymap.text(event.Detail, state)
 	}
-	keysym := keymap.keysym(event.Detail, state)
+	keysym := keymap.modifierKeysym(event.Detail, state)
+	if physicalLevel3 {
+		// The key's base column can name Alt_R in one layout and ISO_Level3_Shift
+		// in another; the physical modifier must not become an ordinary Alt.
+		key = input.KeyAltRight
+		keyEvent.Key = key
+		if !router.modifierKeys.holds(input.ModifierAlt) {
+			keyEvent.Modifiers &^= input.ModifierAlt
+		}
+	}
 	// 小键盘按当前 Num Lock 和 Shift 状态区分数字与导航键。
 	if isKeypadKeysym(keysym) {
 		key = normalizedKeysym(keysym)
@@ -338,7 +361,18 @@ func (router eventRouter) key(keymap *xcbKeymap, event *xcbInputEvent, repeat bo
 	if state&(keymap.level3Mask()|keymap.masks.modeSwitch) != 0 {
 		shortcutEvent = platform.KeyEvent{}
 	}
-	if router.ime != nil && router.ime.processKeyWithShortcut(keysym, event, keyEvent, shortcutEvent) {
+	// A printable third-level symbol is already resolved from the XKB mapping.
+	// Simple IBus engines may consume it or forward the base symbol; neither
+	// may replace the layout's character. A running composition still owns its
+	// keys, and dead keys still reach the native compose engine.
+	_, printable := keysymRune(keysym)
+	if keyEvent.AltGr && !physicalLevel3 && printable && !(router.text != nil && router.text.state.Composing) &&
+		(router.ime == nil || !router.ime.composing()) {
+		return router.deliverTypedWithShortcut(keyEvent, keysym, shortcutEvent)
+	}
+	imeEvent := *event
+	imeEvent.State = state
+	if router.ime != nil && router.ime.processKeyWithShortcut(keysym, &imeEvent, keyEvent, shortcutEvent) {
 		return nil
 	}
 	return router.deliverTypedWithShortcut(keyEvent, keysym, shortcutEvent)
@@ -414,7 +448,7 @@ func (router eventRouter) deliverTyped(keyEvent platform.KeyEvent, keysym uint32
 func (router eventRouter) deliverTypedWithShortcut(keyEvent platform.KeyEvent, keysym uint32, shortcut platform.KeyEvent) error {
 	composing := router.text != nil && router.text.state.Composing || router.ime != nil && router.ime.composing()
 	composedText := router.text != nil && router.text.compose.pending()
-	if router.text != nil {
+	if router.text != nil && !router.text.input.DisableIME {
 		compose := &router.text.compose
 		if keyEvent.Modifiers&(input.ModifierControl|input.ModifierAlt|input.ModifierMeta) != 0 {
 			compose.reset()
@@ -454,15 +488,19 @@ func (router eventRouter) release(keymap *xcbKeymap, event *xcbInputEvent) error
 	key := keymap.key(event.Detail)
 	// The symbol at the state without the AltGr level: for the AltGr key itself
 	// that is ISO_Level3_Shift, which is not Alt.
-	keysym := keymap.keysym(event.Detail, event.State&^keymap.level3Mask())
+	keysym := keymap.modifierKeysym(event.Detail, event.State&^keymap.level3Mask())
+	physicalLevel3 := keymap.level3Key(event.Detail)
 	if isKeypadKeysym(keysym) {
 		key = normalizedKeysym(keysym)
 	}
-	modifiers := router.releaseModifiers(xcbModifiers(event.State), key, keysym, uint32(event.Detail))
+	if physicalLevel3 {
+		key = input.KeyAltRight
+	}
+	modifiers := router.releaseModifiers(router.effectiveModifiers(keymap, event.State), key, keysym, uint32(event.Detail))
 	if !router.wantsKeyReleases() && !router.wantsModifierTap(key) || router.config.OnKey == nil {
 		return nil
 	}
-	return router.deliverReleaseToApplication(platform.KeyEvent{Key: key, Modifiers: modifiers, Release: true, Code: uint32(event.Detail)})
+	return router.deliverReleaseToApplication(platform.KeyEvent{Key: key, Modifiers: modifiers, Release: true, Code: uint32(event.Detail), AltGr: physicalLevel3 || !key.IsModifier() && event.State&keymap.level3Mask() != 0})
 }
 
 // deliverKey hands a key to the focused text field, then to the application.

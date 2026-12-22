@@ -111,3 +111,44 @@ func BenchmarkSetLabelsOneChanged(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkGridUpdate measures retained updates. Keeping unchanged rows
+// alongside dirty ones distinguishes reuse from a full screen rebuild.
+func BenchmarkGridUpdate(b *testing.B) {
+	for _, kind := range []string{"ascii", "wide", "ligature"} {
+		for _, n := range []int{0, 1, 40} {
+			b.Run(fmt.Sprintf("%s/%d", kind, n), func(b *testing.B) {
+				r, err := NewOffscreen(940, 640, 2, Color{Alpha: 1})
+				if err != nil {
+					b.Skipf("no Metal device: %v", err)
+				}
+				defer r.Close()
+				a, c := gridLabels(kind == "wide"), gridLabels(kind == "wide")
+				for i := range a {
+					if kind == "ligature" {
+						for j := range a[i].Runs {
+							a[i].Runs[j].Ligatures = true
+							c[i].Runs[j].Ligatures = true
+						}
+					}
+					if i < n {
+						c[i].Value = "Z" + c[i].Value[1:]
+					}
+				}
+				if err := r.Set(nil, a, nil); err != nil {
+					b.Fatal(err)
+				}
+				b.ReportAllocs()
+				for i := 0; b.Loop(); i++ {
+					v := a
+					if i%2 == 0 {
+						v = c
+					}
+					if err := r.Set(nil, v, nil); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
+	}
+}

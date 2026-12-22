@@ -18,6 +18,16 @@ type TableSource interface {
 	Cell(row, column int) string
 }
 
+// TableRowTinter is an optional extra a TableSource can implement to give an
+// individual row a background colour, as a data grid marks a changed or an error
+// row. A source that does not implement it paints exactly as before -- the
+// interface is additive, so every existing TableSource keeps working. The bool is
+// false when the row has no tint of its own. A row's own tint is painted under the
+// row's state, so a selected or hovered row still shows its state on top.
+type TableRowTinter interface {
+	RowTint(row int) (gfx.Color, bool)
+}
+
 // TableRows is a TableSource for text that is already in memory.
 type TableRows [][]string
 
@@ -40,6 +50,13 @@ type TableSpec struct {
 	// whose columns has a width shares its width equally between them. A table none
 	// of whose columns has a Title has no header row.
 	Columns []style.TableColumn
+	// HeaderTooltips are the hints of the header cells, one per column: the text a
+	// tooltip shows while the pointer rests on that column's heading. A data grid
+	// uses them to say what a column HOLDS -- its type and comment -- which the
+	// title alone cannot. An empty string means no hint for that column, and a
+	// table without this field behaves exactly as before. The hint rides the
+	// heading's own hit, so it shows wherever a heading hit is declared.
+	HeaderTooltips []string
 	// FitHeadings widens each fixed-width column that is narrower than its
 	// heading to the width the heading needs, so no heading is cut or ends in an
 	// ellipsis, the page equivalent of fitting the component's headings. A
@@ -404,6 +421,10 @@ type TableDecl struct {
 //	if row, ok := tbl.RowClicked(); ok { state.Select(row) }
 //	if col, ok := tbl.HeaderClicked(); ok { state.SortBy(col); data.Sort(state.Sort()) }
 func (f *Frame) Table(state *TableState, spec TableSpec) Box {
+	if len(spec.HeaderTooltips) != 0 {
+		f.tooltips = true
+		f.paintTooltipFn = (*Frame).paintTooltip
+	}
 	b := f.Box(kindTable)
 	n := &f.Nodes[b.i]
 	decls := &WidgetsOf(f).tables
@@ -422,7 +443,7 @@ func (f *Frame) Table(state *TableState, spec TableSpec) Box {
 	if index < cap(*decls) {
 		// Reuse the titles, and the fitted columns of a table that fits or shares,
 		// of this table from the last paint even though the fit itself waits for
-		// the element's FontSize in resolveTables.
+		// the element's FontSize in resolveTable.
 		last := &(*decls)[:cap(*decls)][index]
 		decl.titles, decl.withLead = last.titles, last.withLead
 		if spec.FitHeadings || tableColumnsShare(spec.Columns) {
@@ -436,45 +457,37 @@ func (f *Frame) Table(state *TableState, spec TableSpec) Box {
 	return b
 }
 
-// resolveTables reads the element-level text style into each table's declaration
-// and fits the headings once the element's FontSize is known, before measurement.
-func (f *Frame) resolveTables() {
-	decls := &WidgetsOf(f).tables
-	for i := range f.Nodes {
-		n := &f.Nodes[i]
-		if n.Kind != kindTable || int(n.Aux) >= len(*decls) {
-			continue
-		}
-		decl := &(*decls)[n.Aux]
-		decl.spec.Columns = decl.userColumns
-		decl.fontSize = decl.spec.FontSize
-		if n.FontSet {
-			decl.fontSize = n.FontSize
-		}
-		if n.Flags&flagHasColor != 0 {
-			decl.foreground, decl.hasForeground = n.Color, true
-		}
-		decl.titles = decl.titles[:0]
-		for _, column := range decl.spec.Columns {
-			decl.titles = append(decl.titles, column.Title)
-		}
-		if tableColumnsShare(decl.spec.Columns) {
-			// Columns are shared out when the table's width is known (paintTable);
-			// the declared ones are left as the application wrote them.
-			decl.columns = append(decl.columns[:0], decl.spec.Columns...)
-			decl.spec.Columns, decl.even = decl.columns, true
-			decl.addLead()
-			continue
-		}
-		if !decl.spec.FitHeadings || f.Surface == nil || len(decl.spec.Columns) == 0 {
-			decl.addLead()
-			continue
-		}
-		decl.columns = append(decl.columns[:0], decl.spec.Columns...)
-		fitTableHeadings(f.Surface, f.Palette, decl.columns, decl.fontSize, decl.spec.CellPadding)
-		decl.spec.Columns = decl.columns
-		decl.addLead()
+// resolveTable applies the element's final text style and fits its headings
+// just before measurement, under the same theme as the table itself.
+func (f *Frame) resolveTable(n *Node, decl *TableDecl) {
+	decl.spec.Columns = decl.userColumns
+	decl.fontSize = decl.spec.FontSize
+	if n.FontSet {
+		decl.fontSize = n.FontSize
 	}
+	if n.Flags&flagHasColor != 0 {
+		decl.foreground, decl.hasForeground = n.Color, true
+	}
+	decl.titles = decl.titles[:0]
+	for _, column := range decl.spec.Columns {
+		decl.titles = append(decl.titles, column.Title)
+	}
+	if tableColumnsShare(decl.spec.Columns) {
+		// Columns are shared out when the table's width is known (paintTable);
+		// the declared ones are left as the application wrote them.
+		decl.columns = append(decl.columns[:0], decl.spec.Columns...)
+		decl.spec.Columns, decl.even = decl.columns, true
+		decl.addLead()
+		return
+	}
+	if !decl.spec.FitHeadings || f.Surface == nil || len(decl.spec.Columns) == 0 {
+		decl.addLead()
+		return
+	}
+	decl.columns = append(decl.columns[:0], decl.spec.Columns...)
+	fitTableHeadings(f.Surface, f.Palette, decl.columns, decl.fontSize, decl.spec.CellPadding)
+	decl.spec.Columns = decl.columns
+	decl.addLead()
 }
 
 // tableCheckWidth is the width of the column of checkboxes.
@@ -570,6 +583,7 @@ func FilterID(canvas *gfx.Canvas, header gfx.Scope, column int) gfx.ID {
 // measureTable: as wide as its fixed columns, as tall as its header and rows.
 func (f *Frame) measureTable(n *Node) {
 	t := &WidgetsOf(f).tables[n.Aux]
+	f.resolveTable(n, t)
 	var width float32
 	for _, column := range t.spec.Columns {
 		width += max(column.Width, 0)

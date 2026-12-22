@@ -793,6 +793,7 @@ func (p *painter) pointerStep(event gfx.PointerEvent) (result gfx.EventResult, f
 		p.focus.PointerDown(event.X, event.Y, p.pointer.Hovered())
 	}
 	event.Target, event.Captured = p.pointer.Delivery(event.Kind)
+	event.OnSurface = p.onSurface
 	if p.config.OnPointer != nil {
 		result = p.config.OnPointer(event)
 	}

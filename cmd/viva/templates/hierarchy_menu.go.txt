@@ -58,6 +58,14 @@ func PaintHierarchyMenu(canvas *gfx.Canvas, theme gfx.Theme, anchor gfx.Rect, m 
 	if canvas == nil || !m.OK {
 		return gfx.Rect{}
 	}
+	if o.Open != nil && *o.Open && !canvas.InSight(anchor, o.Viewport) {
+		// The menu hangs off its anchor: with the anchor scrolled wholly out of
+		// sight it closes as a press outside closes it, and the caller's next
+		// frame shows it closed.
+		*o.Open = false
+		canvas.RequestFrame()
+		return gfx.Rect{}
+	}
 	floating := o.Viewport.Width > 0 && o.Viewport.Height > 0
 	if o.Overlay {
 		canvas.PushLayer(o.Layer)

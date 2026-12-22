@@ -9,7 +9,7 @@ import (
 )
 
 func TestBackdropSystemRestrictions(t *testing.T) {
-	for _, kind := range []platform.BackdropKind{platform.BackdropMica, platform.BackdropAcrylic, platform.BackdropMicaAlt} {
+	for _, kind := range []platform.BackdropKind{platform.BackdropMica, platform.BackdropAcrylic, platform.BackdropMicaAlt, platform.BackdropBlur} {
 		for _, test := range []struct {
 			name   string
 			policy backdropPolicy
@@ -18,7 +18,7 @@ func TestBackdropSystemRestrictions(t *testing.T) {
 			{"normal", backdropPolicy{}, true},
 			{"high contrast", backdropPolicy{highContrast: true}, false},
 			{"transparency disabled", backdropPolicy{transparencyDisabled: true}, false},
-			{"battery saver", backdropPolicy{batterySaver: true}, kind != platform.BackdropAcrylic},
+			{"battery saver", backdropPolicy{batterySaver: true}, kind != platform.BackdropAcrylic && kind != platform.BackdropBlur},
 		} {
 			if got := test.policy.allows(kind); got != test.want {
 				t.Errorf("%s, kind %d: allowed=%v, want %v", test.name, kind, got, test.want)

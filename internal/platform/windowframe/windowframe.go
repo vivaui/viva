@@ -66,17 +66,19 @@ func Bands(width, height, margin uint32) [4]Box {
 	}
 }
 
-// Corners are the squares at the four corners of the content that its
+// Corners are the regions at the four corners of the content that its
 // rounded corners are cut in; each is a pixel larger than the radius so the
 // edge of the cut is not clipped.
 func Corners(width, height, margin uint32, radius float32) [4]Box {
 	side := int32(math.Ceil(float64(radius))) + 1
 	c := Content(width, height, margin)
+	// A transient resize can leave a single row or column of content.
+	w, h := min(side, c.Width), min(side, c.Height)
 	return [4]Box{
-		{c.X, c.Y, side, side},
-		{c.X + c.Width - side, c.Y, side, side},
-		{c.X, c.Y + c.Height - side, side, side},
-		{c.X + c.Width - side, c.Y + c.Height - side, side, side},
+		{c.X, c.Y, w, h},
+		{c.X + c.Width - w, c.Y, w, h},
+		{c.X, c.Y + c.Height - h, w, h},
+		{c.X + c.Width - w, c.Y + c.Height - h, w, h},
 	}
 }
 
@@ -84,5 +86,8 @@ func Corners(width, height, margin uint32, radius float32) [4]Box {
 // around it that is used to resize.
 func Input(width, height, margin, grip uint32) Box {
 	reach := min(grip, margin)
-	return Box{int32(margin - reach), int32(margin - reach), int32(width - 2*(margin-reach)), int32(height - 2*(margin-reach))}
+	// Keep at least one input pixel per nonempty axis, even while the
+	// window manager is resizing a window smaller than its margins.
+	x, y := min(margin-reach, (max(1, width)-1)/2), min(margin-reach, (max(1, height)-1)/2)
+	return Box{int32(x), int32(y), int32(width - 2*x), int32(height - 2*y)}
 }

@@ -101,6 +101,12 @@ func openSingleSelect(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, s *S
 		return false
 	}
 	s.Choices()
+	if s.Open && !o.Disabled && !canvas.InSight(bounds, o.Viewport) {
+		// The list hangs off its field and closes with the field scrolled out of
+		// sight, as a press outside closes it. The query stays with the field: a
+		// caller that commits typed text keeps it, as it does for a press outside.
+		s.Open = false
+	}
 	return s.Open && !o.Disabled
 }
 

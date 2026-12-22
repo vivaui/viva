@@ -485,6 +485,11 @@ func (m *model) page() {
   italic face stays upright. `Strike()` draws a one-pixel line in the text's color through the middle of every line
   it breaks into, from its first glyph to its last, as Markdown does for ~~struck~~ text: it changes no width, so a
   struck Text keeps the layout it had upright.
+- Links inside prose (an address in a mail, a mention in a chat): keep the byte ranges as `[]ui.TextLink` (`ui.TextLink{From: a, To: b, Label: url}`) in
+  the model and declare `t := ui.Wrap(body).Links(m.links)` (also on `Text` and `Paragraph`); then `if i, ok := t.LinkClicked(); ok {
+  app.OpenURL(m.links[i].Label) }`. Each run is drawn in the primary color, underlined, takes the hand cursor, is a Tab stop
+  that Enter or Space follows and a link to assistive technology (Label is its description); a run that wraps is one link, and
+  the words stay selectable in a `TextSelectionArea`. Do not split a paragraph into `Text`s and buttons to make links.
 - A clipped row label can reveal in place on hover, without a popup or a new hit: keep an `overflowtext.Reveal` per label in the model and call
   `m.reveals[i].Label(name, overflowtext.Spec{Owner: tree.RowID(i), Background: rowColor, Height: tree.HeightOf(tree.Node(i), ui.PageTheme()), Fade: 12, Limit: 40})`
   inside a clipped pane. The row keeps its layout, hits and focus; `.Ellipsis().EllipsisTooltip(true)` stays for text that ellipsizes in its own box.
@@ -528,8 +533,7 @@ func (m *model) page() {
   `ChosenIndex()` reports the option index a click chose on a `ui.Choice` strip (the call the bound form uses itself), for
   a caller that needs the index. `ui.Tabs(&m.tab, tabs, nil)` is a tab strip with the same write; declare the active
   tab's content after it, for the value it wrote, and `TabClicked()` reports the tab index a click chose when you need the
-  index rather than the value. Chain `.Fit()` to size each tab to its label instead of sharing the strip's width.
-  `ui.Divider()` has no vertical mode: put it in a `Row` to divide horizontally
+  index rather than the value. `ui.Divider()` has no vertical mode: put it in a `Row` to divide horizontally
   (`Box.Vertical()` is for tabs, not a Divider).
 
 ### Tables
@@ -563,7 +567,7 @@ func (m *model) page() {
 ### Tabs and select
 
 - Tabs: `if ui.Tabs(&m.tab, tabs, nil).Line().Changed() { ... }`, then declare the active tab's content under it with an
-  ordinary `switch m.tab`. `Line()` is the underlined variant (it draws 5 px under the strip), `Vertical()` stacks the tabs,
+  ordinary `switch m.tab`. `Fit()` sizes horizontal tabs to their labels. `Line()` is the underlined variant (it draws 5 px under the strip), `Vertical()` stacks the tabs,
   and `TabIcons(func(i int) gfx.Icon)` puts an icon before each label without a second constructor. A strip too narrow for
   its labels adds `TabIconOnly()`: it paints the icons alone and keeps each label as the tab's accessible name and hint.
   `Choice`, `Tabs` and `Select` write the value in the declaration, so disable them with an `if`, not a chained

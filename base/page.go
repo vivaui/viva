@@ -300,6 +300,7 @@ const (
 	pkAlertDialog
 	pkTextSelection
 	pkEach
+	pkLinks
 	pkKinds
 )
 
@@ -462,6 +463,8 @@ type Page struct {
 	popupAnchorPeak     int
 	popoverRoutes       map[gfx.Scope]*popoverRoute
 	popoverPeak         int
+	directPopovers      []directPopover
+	anchorWatches       []anchorWatch
 	toastRoutes         map[gfx.Scope]*toastRoute
 	toastPeak           int
 	pickers             []*pickerRoute // the ColorPickers of the last paint
@@ -490,6 +493,7 @@ type Page struct {
 	dragRoutes          map[dragRouteKey]*dragRoute
 	dragPeak            int
 	contexts            []contextTarget  // the ContextMenus of the last paint, which Shift+F10 opens
+	editMenusFn         func(*Page)      // installed by the first field with an edit menu, including memoized fields
 	editFocus           gfx.ID           // the field whose edit menu item was chosen, which takes the keyboard in the next paint
 	combos              []*ComboState    // the Comboboxes of the last paint
 	trees               []*TreeState     // the Trees of the last paint
@@ -1206,6 +1210,10 @@ func (p *Page) clearPaintLists(Surface *gfx.Canvas) {
 	clear(p.layoutAnchors)
 	p.layoutAnchors = p.layoutAnchors[:0]
 	clear(p.popupAnchors)
+	clear(p.directPopovers)
+	p.directPopovers = p.directPopovers[:0]
+	clear(p.anchorWatches)
+	p.anchorWatches = p.anchorWatches[:0]
 	clear(p.fields)
 	p.fields = p.fields[:0]
 	clear(p.menus)
@@ -1278,7 +1286,16 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func()) {
 	p.finishTreeOptions()
 	p.finishPickerOptions()
 	p.finishSelectOptions()
-	p.declareEditMenus()
+	// Selection areas also return focus, even on pages without editors.
+	if !p.editFocus.IsZero() {
+		if Surface != nil {
+			Surface.RequestFocusOnce(p.editFocus)
+		}
+		p.editFocus = gfx.ID{}
+	}
+	if p.editMenusFn != nil && len(p.fields) != 0 {
+		p.editMenusFn(p)
+	}
 	p.memoRoots.finish(p)
 	p.finishShortcuts()
 	p.declaring = false
@@ -1296,6 +1313,9 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func()) {
 	p.finishDragPaint()
 	if p.settleContainers() {
 		p.retry = true
+	}
+	if p.combosOutOfSight() || p.selectsOutOfSight() || p.pickersOutOfSight() || p.popoversOutOfSight() || p.menusOutOfSight() || p.anchorWatchesOutOfSight() {
+		p.retry = true // a popup closed with its anchor out of sight: the paint is made again without it
 	}
 	if s := p.drag; s != nil && s.epoch != p.epoch {
 		s.Cancel()

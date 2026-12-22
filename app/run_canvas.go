@@ -178,11 +178,10 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		if waker == nil {
 			waker = &platform.Waker{}
 		}
-		frames = newFrameTimer(waker.Wake)
-		frames.note = waker.Note
+		frames = newFrameTimer(waker.WakeFor)
 		painter.scheduleFrame = frames.request
 		painter.noteFrameStart = frames.redrawing
-		painter.coalesceInput = true
+		painter.inputWaker = waker
 		painter.scheduleIfAnimating()
 	}
 	var setFrameInterval func(time.Duration)
@@ -199,7 +198,7 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		setFrameInterval = func(interval time.Duration) {
 			frames.setInterval(interval)
 			if waker != nil {
-				waker.SetSpacing(max(interval, minFrameInterval))
+				waker.SetSpacing(frames.spacing())
 			}
 		}
 	}
@@ -264,6 +263,7 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		WindowMode:          platform.WindowMode(normalized.WindowMode),
 		WindowMaterials:     normalized.windowMaterials(),
 		Transparent:         normalized.Transparent,
+		WindowTransparency:  normalized.WindowTransparency,
 		OnTransparentChange: normalized.OnTransparentChange,
 		WindowBlur:          blurRadius(normalized.WindowBlur),
 		TitlebarHeight:      normalized.TitlebarHeight,

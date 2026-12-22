@@ -38,7 +38,7 @@ func usage() {
   perfhistory record -machine LABEL -kind physical|vm|software-gpu [-binary PATH] [-dir DIR] < go-test-bench-output
   perfhistory check  -machine LABEL -kind KIND [-threshold 0.15] [-window 5] [-dir DIR] < go-test-bench-output
   perfhistory steps  -machine LABEL -kind KIND -cpu CPU [-width 3] [-threshold 0.25] [-dir DIR]
-  perfhistory compare [-threshold 0.15] [-min-ns 20] BASE-OUTPUT < CANDIDATE-OUTPUT`)
+  perfhistory compare [-require-base] [-threshold 0.15] [-min-ns 20] BASE-OUTPUT < CANDIDATE-OUTPUT`)
 	os.Exit(2)
 }
 
@@ -143,6 +143,7 @@ func check(args []string) error {
 func compare(args []string) error {
 	flags := flag.NewFlagSet("compare", flag.ExitOnError)
 	threshold := flags.Float64("threshold", 0.15, "fractional slowdown that is a finding")
+	requireBase := flags.Bool("require-base", false, "require every base benchmark and its sample count in the candidate")
 	minimumNs := flags.Float64("min-ns", 20, "least absolute slowdown a finding needs, in nanoseconds")
 	flags.Parse(args)
 	if flags.NArg() != 1 {
@@ -163,6 +164,11 @@ func compare(args []string) error {
 	}
 	if len(base) == 0 || len(candidate) == 0 {
 		return fmt.Errorf("no benchmark results in the base or the candidate output")
+	}
+	if *requireBase {
+		if err := requireBaseResults(base, candidate); err != nil {
+			return err
+		}
 	}
 	findings, err := compareRuns(base, baseMachine, candidate, candidateMachine, *threshold, *minimumNs)
 	if err != nil {
@@ -231,4 +237,21 @@ func gitState() (commit string, dirty bool) {
 	}
 	status, err := exec.Command("git", "status", "--porcelain").Output()
 	return commit, err == nil && len(strings.TrimSpace(string(status))) > 0
+}
+
+// requireBaseResults permits new benchmarks but catches a disappearing
+// sub-benchmark even when its siblings still produced the expected samples.
+func requireBaseResults(base, candidate []Result) error {
+	samples := make(map[string]int, len(candidate))
+	for _, r := range candidate {
+		samples[r.Name] = r.Samples
+	}
+	for _, r := range base {
+		if count, ok := samples[r.Name]; !ok {
+			return fmt.Errorf("candidate omitted %s", r.Name)
+		} else if count != r.Samples {
+			return fmt.Errorf("%s: candidate has %d samples, base has %d", r.Name, count, r.Samples)
+		}
+	}
+	return nil
 }

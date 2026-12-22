@@ -102,8 +102,13 @@ func (p *Page) finishPickerPaint() {
 func (p *Page) keepMemoPickers(memo *memoEntry) {
 	if scope := memo.pickerScope(); scope != nil && len(scope.routes) != 0 {
 		for _, r := range scope.routes {
+			// The part has no trigger element of its own in this paint: the
+			// panel and the visibility check use the element that kept its place
+			// and where the trigger lay in the part when it was last painted.
+			r.state.placeNode, r.state.placeOffset = memo.keptNode, r.state.fieldOffset
 			if r.state.open {
 				p.overlay = true
+				p.pickers = append(p.pickers, r)
 			}
 		}
 		// A scope that is declared again holds the routes of the scopes it
@@ -113,6 +118,33 @@ func (p *Page) keepMemoPickers(memo *memoEntry) {
 			s.routes = append(s.routes, scope.routes...)
 		}
 	}
+}
+
+// pickersOutOfSight closes every ColorPicker of this paint whose trigger is
+// scrolled out of sight, and reports whether any was: the panel hangs off its
+// trigger while any of it can be seen, and with none of it in view it closes as
+// a press outside closes it. A panel the trigger's painter closed this paint is
+// reported so the paint is made again without its overlay.
+func (p *Page) pickersOutOfSight() bool {
+	f := p.ctx.f
+	closed := false
+	for _, r := range p.pickers {
+		s := r.state
+		if s.open {
+			if s.placeNode >= 0 && int(s.placeNode) < len(f.Nodes) &&
+				f.inSight(s.triggerRect(f), s.placeNode) {
+				continue
+			}
+			s.ClosePanel()
+			closed = true
+			continue
+		}
+		if s.closedBySight {
+			s.closedBySight = false
+			closed = true
+		}
+	}
+	return closed
 }
 
 func (p *Page) memoPickersUnchanged(memo *memoEntry) bool {

@@ -8,6 +8,8 @@ const (
 	BackdropMica
 	BackdropAcrylic
 	BackdropMicaAlt
+	// BackdropBlur lets the platform choose a blur without requesting a named material.
+	BackdropBlur
 )
 
 // BackdropStyle is read on the window thread after a frame is painted.

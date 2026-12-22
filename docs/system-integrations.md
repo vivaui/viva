@@ -23,7 +23,7 @@ synchronous forms report `ErrAsyncRequired`, `ErrSecretStoreUnavailable` or
 | Save file | `NSSavePanel` | `IFileSaveDialog` | the desktop portal's `FileChooser`; `zenity` or `kdialog` without one | synchronous call returns `ErrAsyncRequired`; `SaveFileAsync` returns a `FileSink`, using File System Access or a Blob download fallback |
 | Open directory | `NSOpenPanel`, with `OpenDirectoryOptions.ShowHiddenFiles` as for open files | `IFileOpenDialog` | the desktop portal's `FileChooser` | `ErrUnsupported` |
 | File drop (`OnFileDrop`) | AppKit drag destination, with paths | `WM_DROPFILES`, with paths | XDND / GTK drop, with paths | DOM drag events; `gfx.FileDropEvent.Files` carries the browser files and `Paths` is empty |
-| Open external URL | `NSWorkspace` | `ShellExecuteW` | installed `xdg-open` or `gio` | `window.open`; popup rejection is `ErrUserGestureRequired` |
+| Open external URL | `NSWorkspace` | `ShellExecuteW` | installed `xdg-open` or `gio`, started and reaped in the background so the browser's lifetime never blocks the caller | `window.open`; popup rejection is `ErrUserGestureRequired` |
 | Open a local file in the default browser (`OpenPathInBrowser`) | the application LaunchServices opens `https` links in, through `open -a` | the `http` protocol's command from `AssocQueryStringW`, started with the file's `file:` URL and no shell | the desktop entry `xdg-settings get default-web-browser` names (`xdg-mime` for `x-scheme-handler/https` without it), its `Exec` line run with the file's URL; a terminal browser is `ErrUnsupported` | `ErrUnsupported` |
 | System sound | AppKit system sounds | `MessageBeep` | `canberra-gtk-play` or X11 bell | `ErrUnsupported` |
 | Notification | UserNotifications; app bundle ID and permission required | shell notification icon; running window required | the desktop's `org.freedesktop.Notifications` service, under the executable's name; installed `notify-send` without one; no click callback | only when Notification permission is already granted; `RequestNotificationPermission` asks for it asynchronously |
@@ -146,7 +146,8 @@ image, is replaced by whatever else is copied.
 
 ## Linux Boundary
 
-Linux clipboard and cursor support use the already-loaded XCB system library.
+On native Wayland, GTK owns the clipboard and Viva uses the Wayland seat for pointer events.
+On X11 the default shell uses XCB for clipboard and cursor support.
 Clipboard reads use a separate bounded XCB request with a three-second deadline;
 clipboard ownership remains on the application's window connection so it can
 serve selection requests through the normal event loop. No idle worker or poll

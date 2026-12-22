@@ -452,6 +452,11 @@ type HierarchyMenuOptions struct {
 	// SingleSelect popup is.
 	Overlay   bool
 	DismissID gfx.ID
+	// Open, when non-nil, is the caller's open state: the painter sets it false
+	// when the anchor is scrolled wholly out of sight and asks for another
+	// frame, so a menu that hangs off a field closes with it. A nil Open leaves
+	// the menu open as painted.
+	Open *bool
 }
 
 // Build fills the tree from n values at separator and seeks value, so the menu

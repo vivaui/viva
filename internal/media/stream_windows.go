@@ -18,7 +18,9 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 )
@@ -54,6 +56,7 @@ type streamDecoder struct {
 	staging uintptr // ID3D11Texture2D for ReadPixels, made on first use
 
 	mu           sync.Mutex
+	closing      atomic.Bool // set by Close before it waits for mu
 	closed       bool
 	failure      error
 	streaming    bool
@@ -63,7 +66,15 @@ type streamDecoder struct {
 	sps, pps     []byte
 	annex        []byte
 	sampleTime   int64
-	pending      map[int64]streamRect
+	pending      map[int64]streamPlacement
+	regions      []Rect
+}
+
+// Output samples can arrive after a later input. Keep placement and mask
+// together under the input timestamp.
+type streamPlacement struct {
+	dest streamRect
+	mask []Rect
 }
 
 // streamRect is a half-open rectangle in pixels.
@@ -144,6 +155,18 @@ const (
 	videoCtxBlt                 = 53
 
 	keyedMutexBusy = 0x102 // WAIT_TIMEOUT from IDXGIKeyedMutex::AcquireSync
+)
+
+const (
+	// slotWaitSliceMillis is one AcquireSync wait for a shared surface slot.
+	slotWaitSliceMillis = 20
+	// slotWaitBudgetMillis is how long a picture or readback waits for the
+	// renderer to let go of a slot before it is reported as busy. The renderer
+	// holds a slot only while it submits one frame's draws, so a wait lasts at
+	// most one present; giving up after a short slice instead would drop a
+	// picture the decoder already consumed, leaving its rectangle showing an
+	// older frame until something happened to repaint it whole.
+	slotWaitBudgetMillis = 1000
 )
 
 const (
@@ -283,7 +306,7 @@ func NewH264StreamDecoder(width, height int) (*StreamDecoder, error) {
 	if initialized {
 		defer mfAPI.uninitCOM.Call()
 	}
-	s := &streamDecoder{surfaceW: width, surfaceH: height, curSlot: -1, waitKeyframe: true, pending: make(map[int64]streamRect)}
+	s := &streamDecoder{surfaceW: width, surfaceH: height, curSlot: -1, waitKeyframe: true, pending: make(map[int64]streamPlacement)}
 	if err := s.open(); err != nil {
 		s.release()
 		return nil, err
@@ -495,11 +518,11 @@ func (d *streamDecoder) sharedTextureFailed(err error) {
 
 // Decode feeds one Annex B H.264 access unit and draws the picture it produces
 // into dest of the surface texture.
-func (d *StreamDecoder) Decode(accessUnit []byte, dest Rect) (StreamPicture, bool, error) {
+func (d *StreamDecoder) Decode(accessUnit []byte, dest Rect, mask ...Rect) (StreamPicture, bool, error) {
 	if d == nil || d.d == nil {
 		return StreamPicture{}, false, ErrUnsupported
 	}
-	return d.d.Decode(accessUnit, dest)
+	return d.d.Decode(accessUnit, dest, mask)
 }
 
 // ReadPixels copies rect of the current surface into dst as tightly packed
@@ -520,7 +543,7 @@ func (d *StreamDecoder) Close() error {
 	return nil
 }
 
-func (d *streamDecoder) Decode(accessUnit []byte, destRect Rect) (StreamPicture, bool, error) {
+func (d *streamDecoder) Decode(accessUnit []byte, destRect Rect, mask []Rect) (StreamPicture, bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
@@ -554,12 +577,13 @@ func (d *streamDecoder) Decode(accessUnit []byte, destRect Rect) (StreamPicture,
 	accepted := false
 	drew := false
 	var updated streamRect
-	var outErr error
+	d.regions = d.regions[:0]
+	placement := streamPlacement{dest: dest, mask: mask}
 	for attempt := 0; attempt < 2; attempt++ {
 		hr := invoke(d.transform, transformProcessInput, uintptr(d.inputID), sample, 0)
 		if hr == mfErrorNotAccepting && attempt == 0 {
 			// Drain the picture the transform is holding before retrying the unit.
-			if err := d.drainOutputs(dest, &drew, &updated); err != nil {
+			if err := d.drainOutputs(placement, &drew, &updated); err != nil {
 				return StreamPicture{}, false, err
 			}
 			continue
@@ -573,13 +597,16 @@ func (d *streamDecoder) Decode(accessUnit []byte, destRect Rect) (StreamPicture,
 	if !accepted {
 		return StreamPicture{}, false, streamError("IMFTransform.ProcessInput", mfErrorNotAccepting)
 	}
-	d.pending[ts] = dest
+	d.pending[ts] = placement
 	d.prefix = d.prefix[:0]
-	if err := d.drainOutputs(dest, &drew, &updated); err != nil {
+	if err := d.drainOutputs(placement, &drew, &updated); err != nil {
+		delete(d.pending, ts)
 		return StreamPicture{}, false, err
 	}
-	if outErr != nil {
-		return StreamPicture{}, false, outErr
+	// Only delayed samples need an owned copy of the caller's mask.
+	if _, pending := d.pending[ts]; pending && len(mask) > 0 {
+		placement.mask = slices.Clone(mask)
+		d.pending[ts] = placement
 	}
 	if !drew {
 		return StreamPicture{}, false, nil
@@ -590,7 +617,8 @@ func (d *streamDecoder) Decode(accessUnit []byte, destRect Rect) (StreamPicture,
 	}
 	return StreamPicture{
 		Picture: Picture{Handle: slot.handle, ID: slot.id, W: d.surfaceW, H: d.surfaceH},
-		Updated: Rect{X: updated.X, Y: updated.Y, Width: updated.Width, Height: updated.Height},
+		Updated: Rect(updated),
+		Regions: d.regions,
 	}, true, nil
 }
 
@@ -633,7 +661,9 @@ func (d *streamDecoder) ReadPixels(dst []byte, rect Rect) error {
 		}
 	}
 	slot := &d.slots[d.curSlot]
-	if hr := invoke(slot.mutex, keyedMutexAcquire, 0, 100); hresultFailed(hr) || hr == keyedMutexBusy {
+	if hr := d.acquireSlot(slot); hresultFailed(hr) {
+		return streamError("IDXGIKeyedMutex.AcquireSync", hr)
+	} else if hr == keyedMutexBusy {
 		return errors.New("video: the shared surface is busy")
 	}
 	invoke(d.context, contextCopyResource, d.staging, slot.tex)
@@ -776,7 +806,7 @@ func (d *streamDecoder) newInputSample(data []byte, ts int64) (uintptr, error) {
 	return sample, nil
 }
 
-func (d *streamDecoder) drainOutputs(currentDest streamRect, drew *bool, updated *streamRect) error {
+func (d *streamDecoder) drainOutputs(currentDest streamPlacement, drew *bool, updated *streamRect) error {
 	for changes := 0; changes < 4; {
 		if !d.providesSamples {
 			// The transform wants caller-provided output storage. Only DXGI
@@ -838,9 +868,30 @@ func (d *streamDecoder) drainOutputs(currentDest streamRect, drew *bool, updated
 	return nil
 }
 
+// acquireSlot waits until the renderer releases slot's keyed mutex and acquires
+// it for the decoder. A renderer holds a shared texture only while it submits
+// one frame's draws, so the wait is bounded by one present; the whole wait is
+// spent before giving up rather than dropping a picture on the first busy
+// slice. It returns the granted key's status, or keyedMutexBusy when the
+// renderer kept the slot for the whole budget, or a real failure status.
+func (d *streamDecoder) acquireSlot(slot *frameSlot) uintptr {
+	for waited := 0; waited < slotWaitBudgetMillis; waited += slotWaitSliceMillis {
+		if d.closing.Load() {
+			return eNotImplemented
+		}
+		hr := invoke(slot.mutex, keyedMutexAcquire, 0, slotWaitSliceMillis)
+		if hr == keyedMutexBusy {
+			continue
+		}
+		return hr
+	}
+	return keyedMutexBusy
+}
+
 // presentSample converts the NV12 texture of sample into the persistent BGRA
 // surface texture and returns whether a new picture was drawn.
-func (d *streamDecoder) presentSample(sample uintptr, dest streamRect) (streamRect, bool, error) {
+func (d *streamDecoder) presentSample(sample uintptr, placement streamPlacement) (streamRect, bool, error) {
+	dest := placement.dest
 	var buf uintptr
 	if hr := invoke(sample, sampleGetBufferByIdx, 0, uintptr(unsafe.Pointer(&buf))); hresultFailed(hr) || buf == 0 {
 		return streamRect{}, false, streamError("IMFSample.GetBufferByIndex", hr)
@@ -901,17 +952,29 @@ func (d *streamDecoder) presentSample(sample uintptr, dest streamRect) (streamRe
 		return streamRect{}, false, nil
 	}
 
+	start := len(d.regions)
+	d.regions = appendStreamRegions(d.regions, Rect{X: x1, Y: y1, Width: srcW, Height: srcH}, placement.mask)
+	regions := d.regions[start:]
+	if len(regions) == 0 {
+		return streamRect{}, false, nil
+	}
+
 	target := 0
 	if d.curSlot >= 0 {
 		target = 1 - d.curSlot
 	}
 	slot := &d.slots[target]
-	if hr := invoke(slot.mutex, keyedMutexAcquire, 0, 100); hresultFailed(hr) || hr == keyedMutexBusy {
-		return streamRect{}, false, nil
+	if hr := d.acquireSlot(slot); hresultFailed(hr) {
+		return streamRect{}, false, streamError("IDXGIKeyedMutex.AcquireSync", hr)
+	} else if hr == keyedMutexBusy {
+		// The picture is already decoded and consumed; reporting the busy slot
+		// as an error lets the caller restart the stream instead of dropping
+		// this frame's update without a trace.
+		return streamRect{}, false, errors.New("video: the shared surface stayed busy")
 	}
 	// A partial picture keeps the rest of the surface: copy the other slot
 	// into this one before drawing into it.
-	if !(x1 == 0 && y1 == 0 && x2 == d.surfaceW && y2 == d.surfaceH) && d.curSlot >= 0 {
+	if d.curSlot >= 0 && !(len(regions) == 1 && regions[0] == (Rect{Width: d.surfaceW, Height: d.surfaceH})) {
 		invoke(d.context, contextCopyResource, slot.tex, d.slots[d.curSlot].tex)
 	}
 	var inView uintptr
@@ -928,13 +991,25 @@ func (d *streamDecoder) presentSample(sample uintptr, dest streamRect) (streamRe
 	outView := d.outViews[target]
 	src := rectI{Left: int32(srcX), Top: int32(srcY), Right: int32(srcX + srcW), Bottom: int32(srcY + srcH)}
 	dst := rectI{Left: int32(x1), Top: int32(y1), Right: int32(x2), Bottom: int32(y2)}
-	invoke(d.videoCtx, videoCtxSetOutputTargetRect, d.processor, 1, uintptr(unsafe.Pointer(&dst)))
+
 	invoke(d.videoCtx, videoCtxSetStreamSourceRect, d.processor, 0, 1, uintptr(unsafe.Pointer(&src)))
 	invoke(d.videoCtx, videoCtxSetStreamDestRect, d.processor, 0, 1, uintptr(unsafe.Pointer(&dst)))
 	var stream videoProcessorStream
 	stream.Enable = 1
 	stream.pInputSurface = inView
-	hr := invoke(d.videoCtx, videoCtxBlt, d.processor, outView, 0, 1, uintptr(unsafe.Pointer(&stream)))
+	// Keep the source and destination aligned, even for odd mask edges on
+	// subsampled NV12. Clip the output, with one slot acquisition per sample.
+	var bounds streamRect
+	var hr uintptr
+	for _, r := range regions {
+		clip := rectI{Left: int32(r.X), Top: int32(r.Y), Right: int32(r.X + r.Width), Bottom: int32(r.Y + r.Height)}
+		invoke(d.videoCtx, videoCtxSetOutputTargetRect, d.processor, 1, uintptr(unsafe.Pointer(&clip)))
+		hr = invoke(d.videoCtx, videoCtxBlt, d.processor, outView, 0, 1, uintptr(unsafe.Pointer(&stream)))
+		if hresultFailed(hr) {
+			break
+		}
+		bounds = unionStreamRect(bounds, streamRect(r))
+	}
 	releaseCom(&inView)
 	invoke(slot.mutex, keyedMutexRelease, 0)
 	if hresultFailed(hr) {
@@ -945,7 +1020,7 @@ func (d *streamDecoder) presentSample(sample uintptr, dest streamRect) (streamRe
 	if d.version == 0 {
 		d.version = 1
 	}
-	return streamRect{X: x1, Y: y1, Width: x2 - x1, Height: y2 - y1}, true, nil
+	return bounds, true, nil
 }
 
 func (d *streamDecoder) ensureProcessor(inputW, inputH int) error {
@@ -1023,7 +1098,7 @@ func (d *streamDecoder) ensureSlots() error {
 			}
 			return streamError("ID3D11Device.CreateRenderTargetView(surface)", hr)
 		}
-		if hr := invoke(d.slots[i].mutex, keyedMutexAcquire, 0, 100); hresultFailed(hr) || hr == keyedMutexBusy {
+		if hr := d.acquireSlot(&d.slots[i]); hresultFailed(hr) || hr == keyedMutexBusy {
 			releaseCom(&rtv)
 			for j := range d.slots {
 				freeSharedSlot(&d.slots[j])
@@ -1068,6 +1143,9 @@ func (d *streamDecoder) Close() {
 	if d == nil {
 		return
 	}
+	// Let a Decode waiting for a renderer frame leave its wait, so closing
+	// does not have to wait out the whole slot budget.
+	d.closing.Store(true)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {

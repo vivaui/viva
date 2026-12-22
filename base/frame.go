@@ -150,6 +150,7 @@ type Node struct {
 	PlaceGap             float32
 	AnchorRef            int32 // 1 + the index of the element a Popup hangs off, or 0 when it hangs off anchor
 	PlaceAlign           Align
+	baselineMeasured     bool
 	PlaceShift           float32 // moves a popup along its anchor from where Align put it
 	Baseline             float32 // distance from the top to the first line of text
 
@@ -245,6 +246,7 @@ type Extra struct {
 	addons        int32            // 1 + the index of the field's icon and button in frame.addons, or 0
 	focusGroup    FocusAxis        // FocusGroup: the arrow keys that move the focus between the controls inside; zero is none
 	highlight     int32            // 1 + the index of this text's query in frame.highlights; zero is none
+	links         int32            // 1 + the index of this text's Links in frame.textLinks; zero is none
 	textArea      int32            // 1 + the index of the TextSelectionArea the element is in frame.textAreas, or 0
 	unselectable  bool             // Unselectable: the element's texts take no part in the area they are in
 	focusOrder    FocusOrder       // FocusOrder: how the group chooses the next member; nil is its axis
@@ -341,6 +343,9 @@ type Frame struct {
 	menuFn           func(f *Frame, i int32, before bool) bool
 	Lines            []string
 	highlights       []textHighlight
+	textLinks        []textLinkSet // the Links of the paint's texts
+	linkSpans        []linkSpan    // scratch: the links of the line being drawn
+	linkStops        []bool        // scratch: the links of the text being drawn that declared their Tab stop
 	paintHighlightFn func(*Frame, *Node, string, Rect, gfx.TextStyle, gfx.Alignment)
 	// textAreas are the TextSelectionAreas of the paint; area is the one being
 	// painted, whose texts are collected unless areaSkip says a control or an
@@ -411,6 +416,8 @@ func (View *View) Begin(Surface *gfx.Canvas, Palette Theme, bounds Rect) *Frame 
 	f.area, f.areaSkip = nil, 0
 	clear(f.highlights)
 	f.highlights = f.highlights[:0]
+	clear(f.textLinks) // a link's runs and label are the application's: not past the frame
+	f.textLinks = f.textLinks[:0]
 	f.Exts = append(f.Exts[:0], Extra{})
 	f.Images = f.Images[:0]
 	f.addons = f.addons[:0]
@@ -458,7 +465,6 @@ func (f *Frame) End() {
 	f.checkAttributes()
 	f.detachHidden()
 	f.applyRecipes()
-	f.resolveTables()
 	f.resolveDialogFocus()
 	root := &f.Nodes[0]
 	if f.Surface != nil {
@@ -576,6 +582,14 @@ func (f *Frame) trim() {
 	releaseTail(f.Ellipses, &f.tails.ellipses)
 	f.layoutCtx.children = trimFlexCapacity(f.layoutCtx.children)
 	f.Nodes = trimFlexCapacity(f.Nodes)
+	f.cull = trimFlexCapacity(f.cull)
+	// A run can be rejected after collecting its children. Their temporary
+	// storage is still useful while the same large tree is being declared.
+	if len(f.Nodes)*4 < cap(f.runChildren) {
+		f.runChildren = trimFlexCapacity(f.runChildren)
+	}
+	f.childRuns = trimFlexCapacity(f.childRuns)
+	f.runAlways = trimFlexCapacity(f.runAlways)
 	f.Images = trimFlexCapacity(f.Images)
 	f.Exts = trimFlexCapacity(f.Exts)
 	f.Draws = trimFlexCapacity(f.Draws)

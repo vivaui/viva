@@ -13,15 +13,7 @@ func comboStateDraw(s *ComboState, d *DrawContext) {
 // drawList paints the open list under the field, wherever the layout put it.
 // The Combobox declares it on every paint, also when its caller is kept.
 func comboListDraw(s *ComboState, d *DrawContext) {
-	f := s.GetF()
-	at, offset := s.GetPlaceNode(), s.GetPlaceOffset()
-	bounds := f.Nodes[at].Rect.Offset(offset.X, offset.Y)
-	if offset.Width > 0 && offset.Height > 0 {
-		// The caller was kept: the element is the part that kept its place, and
-		// the offset is where the field lies in it, with the field's own size.
-		bounds.Width, bounds.Height = offset.Width, offset.Height
-	}
-	components.PaintSingleSelectList(d.Canvas, *d.Theme, bounds, s.ListPtr(), comboOptions(s))
+	components.PaintSingleSelectList(d.Canvas, *d.Theme, s.FieldRect(s.GetF()), s.ListPtr(), comboOptions(s))
 }
 
 // comboOptions is what the field and the list are painted with.

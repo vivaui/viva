@@ -2894,3 +2894,50 @@ func TestRepaintShrinksWhenAShapeIsRemoved(t *testing.T) {
 func updateCovers(update render.Update, index int) bool {
 	return update.Rebuild || index >= update.First && index < update.First+update.Count
 }
+
+func TestSecondaryPressDistinguishesSurfacePaddingFromWindowBackground(t *testing.T) {
+	var canvas gfx.Canvas
+	var down gfx.PointerEvent
+	config := Config{Title: "surface", Width: 100, Height: 100}
+	config.Paint = func(c *gfx.Canvas, _ gfx.Size) {
+		c.BlockSurface(gfx.Rect{Width: 60, Height: 60})
+		c.Hit(gfx.Item(1), gfx.Rect{Width: 25, Height: 25})
+	}
+	config.OnPointer = func(e gfx.PointerEvent) gfx.EventResult {
+		if e.Kind == gfx.PointerDown {
+			down = e
+		}
+		return gfx.EventResult{}
+	}
+	p := newTestPainter(t, &canvas, config)
+	for _, tc := range []struct {
+		x       float32
+		surface bool
+		target  gfx.ID
+	}{
+		{40, true, gfx.ID{}}, {80, false, gfx.ID{}}, {10, false, gfx.Item(1)},
+	} {
+		for _, kind := range []platform.PointerEventKind{platform.PointerDown, platform.PointerUp} {
+			if _, err := p.pointerEvent(platform.PointerEvent{Kind: kind, Button: gfx.PointerButtonSecondary, X: tc.x, Y: 10}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if down.X != tc.x || down.OnSurface != tc.surface || down.Target != tc.target {
+			t.Fatalf("at %g: %+v", tc.x, down)
+		}
+	}
+}
+
+func BenchmarkPointerOverSurface(b *testing.B) {
+	var canvas gfx.Canvas
+	config := Config{Title: "surface", Width: 100, Height: 100}
+	config.Paint = func(c *gfx.Canvas, _ gfx.Size) { c.BlockSurface(gfx.Rect{Width: 60, Height: 60}) }
+	config.OnPointer = func(e gfx.PointerEvent) gfx.EventResult { return gfx.EventResult{Handled: e.OnSurface} }
+	p := newTestPainter(b, &canvas, config)
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := p.pointerEvent(platform.PointerEvent{Kind: platform.PointerMove, X: 40, Y: 10}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

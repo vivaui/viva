@@ -18,7 +18,7 @@ type backdropPolicy struct {
 
 func (policy backdropPolicy) allows(kind platform.BackdropKind) bool {
 	return !policy.highContrast && !policy.transparencyDisabled &&
-		!(policy.batterySaver && kind == platform.BackdropAcrylic)
+		!(policy.batterySaver && (kind == platform.BackdropAcrylic || kind == platform.BackdropBlur))
 }
 
 // Read on creation and system notifications, not on every paint. The legacy

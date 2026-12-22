@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#include "../language_font.m"
 #include "../watermark_darwin.m"
 #include "../cursor_owner_darwin.h"
 

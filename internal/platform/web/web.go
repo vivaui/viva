@@ -377,6 +377,9 @@ func (runtime *runtime) resize() {
 // whenever the frame it lands in does not repaint (without a paint, nothing
 // asks for the delay again).
 func (runtime *runtime) requestFrame() {
+	if runtime.closed {
+		return
+	}
 	if runtime.hidden {
 		// A hidden page never gets a display frame. Remember that one was
 		// wanted so becoming visible paints it, without waking the browser's
@@ -390,6 +393,9 @@ func (runtime *runtime) requestFrame() {
 	runtime.pending = true
 	js.Global().Get("window").Call("requestAnimationFrame", js.FuncOf(func(js.Value, []js.Value) any {
 		runtime.pending = false
+		if runtime.closed {
+			return nil
+		}
 		if runtime.nextPaint {
 			runtime.nextPaint = false
 			runtime.painter.repaint()
@@ -420,6 +426,9 @@ func (runtime *runtime) scheduleFrame(delay time.Duration) {
 	runtime.timerFunc = js.FuncOf(func(js.Value, []js.Value) any {
 		runtime.frameTimer = 0
 		runtime.timerFunc.Release()
+		if runtime.closed {
+			return nil
+		}
 		// A frame that comes due runs the application's wake hook first, as a
 		// native window's timer does: work scheduled for a deadline is not
 		// done by a paint alone.
@@ -580,6 +589,7 @@ func (runtime *runtime) bindEvents() {
 				return nil
 			}
 			runtime.closed = true
+			runtime.cancelFrameTimer()
 			runtime.config.OnClosed()
 			if runtime.gl != nil {
 				runtime.gl.Destroy()
@@ -592,7 +602,12 @@ func (runtime *runtime) bindEvents() {
 		// a permissions policy can forbid it (Chromium reports a listener as
 		// a policy violation), and it keeps a page out of that cache.
 		runtime.window.Call("addEventListener", "pagehide", js.FuncOf(func(_ js.Value, args []js.Value) any {
-			if len(args) > 0 && args[0].Get("persisted").Bool() {
+			// Only a PageTransitionEvent carries persisted; a plain Event a
+			// script dispatched under the name is not the page going away.
+			if len(args) == 0 || args[0].Get("persisted").Type() != js.TypeBoolean {
+				return nil
+			}
+			if eventBool(args[0], "persisted") {
 				return nil
 			}
 			return closed(js.Value{}, args)
@@ -603,7 +618,10 @@ func (runtime *runtime) bindEvents() {
 	}
 	motion := runtime.window.Call("matchMedia", "(prefers-reduced-motion: reduce)")
 	motion.Call("addEventListener", "change", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		runtime.canvas.SetReduceMotion(args[0].Get("matches").Bool())
+		if len(args) == 0 {
+			return nil
+		}
+		runtime.canvas.SetReduceMotion(eventBool(args[0], "matches"))
 		runtime.painter.repaint()
 		runtime.requestFrame()
 		return nil
@@ -611,18 +629,23 @@ func (runtime *runtime) bindEvents() {
 
 	events.Call("addEventListener", "pointermove", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		event := args[0]
-		if runtime.painter.pointerEvent(pointerEvent(gfx.PointerMove, event)) {
+		pointer, ok := pointerEvent(gfx.PointerMove, event)
+		if ok && runtime.painter.pointerEvent(pointer) {
 			runtime.requestFrame()
 		}
 		return nil
 	}))
 	events.Call("addEventListener", "pointerdown", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		event := args[0]
-		pointerID := event.Get("pointerId").Int()
-		event.Get("target").Call("setPointerCapture", pointerID)
-		pointer := pointerEvent(gfx.PointerDown, event)
+		pointer, ok := pointerEvent(gfx.PointerDown, event)
+		if !ok {
+			return nil
+		}
 		if pointer.Device == gfx.PointerMouse {
 			pointer.ClickCount = runtime.clicks.press(time.Now(), pointer.X, pointer.Y)
+		}
+		if target := event.Get("target"); target.Type() == js.TypeObject && target.Get("setPointerCapture").Type() == js.TypeFunction {
+			target.Call("setPointerCapture", eventInt(event, "pointerId"))
 		}
 		if runtime.painter.pointerEvent(pointer) {
 			runtime.requestFrame()
@@ -632,35 +655,32 @@ func (runtime *runtime) bindEvents() {
 	}))
 	events.Call("addEventListener", "pointerup", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		event := args[0]
-		pointer := pointerEvent(gfx.PointerUp, event)
+		pointer, ok := pointerEvent(gfx.PointerUp, event)
+		if !ok {
+			return nil
+		}
 		if pointer.Device == gfx.PointerMouse {
 			pointer.ClickCount = runtime.clicks.count
 		}
 		if runtime.painter.pointerEvent(pointer) {
 			runtime.requestFrame()
 		}
-		pointerID := event.Get("pointerId").Int()
-		target := event.Get("target")
-		if target.Call("hasPointerCapture", pointerID).Bool() {
-			target.Call("releasePointerCapture", pointerID)
-		}
+		releasePointerCapture(event)
 		return nil
 	}))
 	events.Call("addEventListener", "pointerleave", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		if runtime.painter.pointerEvent(pointerEvent(gfx.PointerExit, args[0])) {
+		pointer, ok := pointerEvent(gfx.PointerExit, args[0])
+		if ok && runtime.painter.pointerEvent(pointer) {
 			runtime.requestFrame()
 		}
 		return nil
 	}))
 	events.Call("addEventListener", "pointercancel", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		if runtime.painter.pointerCancel(pointerEvent(gfx.PointerExit, args[0])) {
+		pointer, ok := pointerEvent(gfx.PointerExit, args[0])
+		if ok && runtime.painter.pointerCancel(pointer) {
 			runtime.requestFrame()
 		}
-		pointerID := args[0].Get("pointerId").Int()
-		target := args[0].Get("target")
-		if target.Call("hasPointerCapture", pointerID).Bool() {
-			target.Call("releasePointerCapture", pointerID)
-		}
+		releasePointerCapture(args[0])
 		return nil
 	}))
 	events.Call("addEventListener", "contextmenu", js.FuncOf(func(_ js.Value, args []js.Value) any {
@@ -674,45 +694,53 @@ func (runtime *runtime) bindEvents() {
 	}))
 	events.Call("addEventListener", "wheel", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		event := args[0]
+		deltaX, hasDeltaX := eventNumber(event, "deltaX")
+		deltaY, hasDeltaY := eventNumber(event, "deltaY")
+		if !hasDeltaX || !hasDeltaY {
+			return nil
+		}
 		event.Call("preventDefault")
-		deltaX, deltaY, precise := wheelDeltas(
-			float32(event.Get("deltaX").Float()),
-			float32(event.Get("deltaY").Float()),
-			event.Get("deltaMode").Int(),
+		scrollX, scrollY, precise := wheelDeltas(
+			float32(deltaX),
+			float32(deltaY),
+			eventInt(event, "deltaMode"),
 			runtime.painter.width,
 			runtime.painter.height,
 		)
+		clientX, _ := eventNumber(event, "clientX")
+		clientY, _ := eventNumber(event, "clientY")
 		handled, changed := runtime.painter.wheel(gfx.ScrollEvent{
-			Modifiers: webModifiers(event.Get("shiftKey").Bool(), event.Get("ctrlKey").Bool(), event.Get("altKey").Bool(), event.Get("metaKey").Bool()),
-			X:         float32(event.Get("clientX").Float()),
-			Y:         float32(event.Get("clientY").Float()),
-			DeltaX:    deltaX,
-			DeltaY:    deltaY,
+			Modifiers: webEventModifiers(event),
+			X:         float32(clientX),
+			Y:         float32(clientY),
+			DeltaX:    scrollX,
+			DeltaY:    scrollY,
 			Precise:   precise,
 		})
 		if changed {
 			runtime.requestFrame()
 		}
 		if !handled && runtime.config.ForwardWheel != nil {
-			runtime.config.ForwardWheel(deltaX, deltaY)
+			runtime.config.ForwardWheel(scrollX, scrollY)
 		}
 		return nil
 	}), map[string]any{"passive": false})
 	runtime.focusRoot.Call("addEventListener", "keyup", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		if len(args) == 0 {
+		if len(args) == 0 || !isKeyEvent(args[0]) {
 			return nil
 		}
 		event := args[0]
-		code := webKeyCode(event.Get("code").String())
+		codeName := eventString(event, "code")
+		code := webKeyCode(codeName)
 		noteLockKeys(event)
 		changed := false
-		composing := event.Get("isComposing").Bool() || event.Get("keyCode").Int() == 229
+		composing := eventBool(event, "isComposing") || eventInt(event, "keyCode") == 229
 		if !composing && !runtime.painter.textInputID.IsZero() && runtime.painter.textInput.Terminal && runtime.painter.keyWanted() {
 			if key, _, ok := webTerminalKey(event); ok {
 				changed = runtime.painter.keyUp(key, code)
 			}
 		}
-		if _, ok := webModifierKey(event.Get("code").String()); ok && runtime.painter.modifierUp(code) {
+		if _, ok := webModifierKey(codeName); ok && runtime.painter.modifierUp(code) {
 			changed = true
 		}
 		if changed {
@@ -739,12 +767,18 @@ func (runtime *runtime) bindEvents() {
 		return nil
 	}))
 	runtime.focusRoot.Call("addEventListener", "keydown", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) == 0 || !isKeyEvent(args[0]) {
+			return nil
+		}
 		event := args[0]
 		noteLockKeys(event)
-		modifiers := webModifiers(event.Get("shiftKey").Bool(), event.Get("ctrlKey").Bool(), event.Get("altKey").Bool(), event.Get("metaKey").Bool())
-		composing := event.Get("isComposing").Bool() || event.Get("keyCode").Int() == 229
-		if key, ok := webModifierKey(event.Get("code").String()); ok {
-			runtime.painter.modifierDown(key, webKeyCode(event.Get("code").String()), modifiers, event.Get("repeat").Bool())
+		keyName := eventString(event, "key")
+		codeName := eventString(event, "code")
+		repeat := eventBool(event, "repeat")
+		modifiers := webEventModifiers(event)
+		composing := eventBool(event, "isComposing") || eventInt(event, "keyCode") == 229
+		if key, ok := webModifierKey(codeName); ok {
+			runtime.painter.modifierDown(key, webKeyCode(codeName), modifiers, repeat)
 			if !composing && runtime.painter.keyWanted() {
 				if keyEvent, code, ok := webTerminalKey(event); ok {
 					event.Call("preventDefault")
@@ -756,11 +790,11 @@ func (runtime *runtime) bindEvents() {
 			return nil
 		}
 		runtime.painter.tap.Cancel()
-		shortcut := strings.ToLower(event.Get("key").String())
-		enter := event.Get("key").String() == "Enter"
-		if runtime.config.OnShortcut != nil && !event.Get("isComposing").Bool() &&
+		shortcut := strings.ToLower(keyName)
+		enter := keyName == "Enter"
+		if runtime.config.OnShortcut != nil && !composing &&
 			(!enter || modifiers&(gfx.ModifierControl|gfx.ModifierMeta) != 0) && (enter || utf8.RuneCountInString(shortcut) == 1) {
-			chord := gfx.KeyEvent{Modifiers: modifiers, Repeat: event.Get("repeat").Bool(), Text: shortcut}
+			chord := gfx.KeyEvent{Modifiers: modifiers, Repeat: repeat, Text: shortcut}
 			if enter {
 				chord.Key, chord.Text = input.KeyEnter, ""
 			}
@@ -818,13 +852,13 @@ func (runtime *runtime) bindEvents() {
 			return nil
 		}
 		if runtime.a11y.text.activeElement(event.Get("target")) {
-			if key, ok := webKey(event.Get("key").String()); ok && !event.Get("isComposing").Bool() &&
+			if key, ok := webKey(keyName); ok && !composing &&
 				(key == input.KeyTab || placedRowKey(runtime.painter.textInput, key, modifiers)) {
 				event.Call("preventDefault")
 				if runtime.painter.keyDown(gfx.KeyEvent{
 					Key:       key,
 					Modifiers: modifiers,
-					Repeat:    event.Get("repeat").Bool(),
+					Repeat:    repeat,
 				}) {
 					runtime.requestFrame()
 				}
@@ -833,7 +867,6 @@ func (runtime *runtime) bindEvents() {
 			// keyboard: Escape dismisses an overlay behind the field, and Enter
 			// is what the field's form or list acts on. Enter is not prevented,
 			// so a multiline field still gets its newline.
-			keyName := event.Get("key").String()
 			if !composing && (keyName == "Escape" || keyName == "Enter") {
 				if keyName == "Escape" {
 					event.Call("preventDefault")
@@ -845,19 +878,19 @@ func (runtime *runtime) bindEvents() {
 				if runtime.painter.keyDown(gfx.KeyEvent{
 					Key:       key,
 					Modifiers: modifiers,
-					Repeat:    event.Get("repeat").Bool(),
+					Repeat:    repeat,
 				}) {
 					runtime.requestFrame()
 				}
 			}
 			return nil
 		}
-		if key, ok := webKey(event.Get("key").String()); ok {
+		if key, ok := webKey(keyName); ok {
 			event.Call("preventDefault")
 			if runtime.painter.keyDown(gfx.KeyEvent{
 				Key:       key,
 				Modifiers: modifiers,
-				Repeat:    event.Get("repeat").Bool(),
+				Repeat:    repeat,
 			}) {
 				runtime.requestFrame()
 			}
@@ -871,8 +904,10 @@ func (runtime *runtime) bindEvents() {
 func (runtime *runtime) bindFileDrop() {
 	root := runtime.focusRoot
 	depth := 0
-	position := func(event js.Value) (float32, float32) {
-		return float32(event.Get("clientX").Float()), float32(event.Get("clientY").Float())
+	position := func(event js.Value) (float32, float32, bool) {
+		x, hasX := eventNumber(event, "clientX")
+		y, hasY := eventNumber(event, "clientY")
+		return float32(x), float32(y), hasX && hasY
 	}
 	effect := func(event js.Value, handled bool) {
 		if transfer := event.Get("dataTransfer"); transfer.Truthy() {
@@ -888,12 +923,15 @@ func (runtime *runtime) bindFileDrop() {
 			return nil
 		}
 		event := args[0]
+		x, y, ok := position(event)
+		if !ok {
+			return nil
+		}
 		event.Call("preventDefault")
 		depth++
 		if depth != 1 {
 			return nil
 		}
-		x, y := position(event)
 		handled, changed := runtime.painter.fileDrop(gfx.FileDropOver, x, y, nil)
 		effect(event, handled)
 		if changed {
@@ -906,8 +944,11 @@ func (runtime *runtime) bindFileDrop() {
 			return nil
 		}
 		event := args[0]
+		x, y, ok := position(event)
+		if !ok {
+			return nil
+		}
 		event.Call("preventDefault")
-		x, y := position(event)
 		handled, changed := runtime.painter.fileDrop(gfx.FileDropOver, x, y, nil)
 		effect(event, handled)
 		if changed {
@@ -936,9 +977,12 @@ func (runtime *runtime) bindFileDrop() {
 			return nil
 		}
 		event := args[0]
+		x, y, ok := position(event)
+		if !ok {
+			return nil
+		}
 		event.Call("preventDefault")
 		depth = 0
-		x, y := position(event)
 		var files []platform.FileRef
 		if transfer := event.Get("dataTransfer"); transfer.Truthy() {
 			list := transfer.Get("files")
@@ -973,18 +1017,27 @@ func placedRowKey(editor TextInput, key input.Key, modifiers gfx.Modifiers) bool
 	return false
 }
 
-func pointerEvent(kind gfx.PointerEventKind, event js.Value) gfx.PointerEvent {
+// pointerEvent decodes a DOM pointer event. ok is false for an event without
+// pointer coordinates, such as a plain Event a script dispatched under a
+// pointer event's name: it is not a pointer action and must not reach the
+// controls.
+func pointerEvent(kind gfx.PointerEventKind, event js.Value) (gfx.PointerEvent, bool) {
+	clientX, hasX := eventNumber(event, "clientX")
+	clientY, hasY := eventNumber(event, "clientY")
+	if !hasX || !hasY {
+		return gfx.PointerEvent{}, false
+	}
 	button := gfx.PointerButtonNone
 	if kind == gfx.PointerDown || kind == gfx.PointerUp {
-		button = webPointerButton(event.Get("button").Int())
+		button = webPointerButton(eventInt(event, "button"))
 	}
 	// UI Events defines detail on mousedown and mouseup as the click count.
 	clicks := 0
 	if kind == gfx.PointerDown || kind == gfx.PointerUp {
-		clicks = max(event.Get("detail").Int(), 1)
+		clicks = max(eventInt(event, "detail"), 1)
 	}
 	device := gfx.PointerMouse
-	switch event.Get("pointerType").String() {
+	switch eventString(event, "pointerType") {
 	case "touch":
 		device = gfx.PointerTouch
 	case "pen":
@@ -992,14 +1045,31 @@ func pointerEvent(kind gfx.PointerEventKind, event js.Value) gfx.PointerEvent {
 	}
 	return gfx.PointerEvent{
 		Device:     device,
-		PointerID:  int32(event.Get("pointerId").Int()),
+		PointerID:  int32(eventInt(event, "pointerId")),
 		Kind:       kind,
 		Button:     button,
-		Modifiers:  webModifiers(event.Get("shiftKey").Bool(), event.Get("ctrlKey").Bool(), event.Get("altKey").Bool(), event.Get("metaKey").Bool()),
-		X:          float32(event.Get("clientX").Float()),
-		Y:          float32(event.Get("clientY").Float()),
+		Modifiers:  webEventModifiers(event),
+		X:          float32(clientX),
+		Y:          float32(clientY),
 		ClickCount: clicks,
+	}, true
+}
+
+// releasePointerCapture gives up the capture pointerdown took, if the event's
+// target has one and still holds it.
+func releasePointerCapture(event js.Value) {
+	target := event.Get("target")
+	if target.Type() != js.TypeObject || target.Get("hasPointerCapture").Type() != js.TypeFunction {
+		return
 	}
+	pointerID := eventInt(event, "pointerId")
+	if target.Call("hasPointerCapture", pointerID).Bool() {
+		target.Call("releasePointerCapture", pointerID)
+	}
+}
+
+func webEventModifiers(event js.Value) gfx.Modifiers {
+	return webModifiers(eventBool(event, "shiftKey"), eventBool(event, "ctrlKey"), eventBool(event, "altKey"), eventBool(event, "metaKey"))
 }
 
 func webPointerButton(button int) gfx.PointerButton {
@@ -1157,10 +1227,10 @@ func webKey(key string) (input.Key, bool) {
 // terminal receives it: named keys keep their identity, printable keys carry
 // the character without modifiers in Text and the typed character in Typed.
 func webTerminalKey(event js.Value) (gfx.KeyEvent, uint32, bool) {
-	keyName := event.Get("key").String()
-	codeName := event.Get("code").String()
-	modifiers := webModifiers(event.Get("shiftKey").Bool(), event.Get("ctrlKey").Bool(), event.Get("altKey").Bool(), event.Get("metaKey").Bool())
-	repeat := event.Get("repeat").Bool()
+	keyName := eventString(event, "key")
+	codeName := eventString(event, "code")
+	modifiers := webEventModifiers(event)
+	repeat := eventBool(event, "repeat")
 	if key, ok := webModifierKey(codeName); ok {
 		return gfx.KeyEvent{Key: key, Modifiers: modifiers, Repeat: repeat}, webKeyCode(codeName), true
 	}

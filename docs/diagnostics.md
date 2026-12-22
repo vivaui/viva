@@ -161,10 +161,10 @@ value but empty and `0` turns it on; it is read once, at start.
 
 ```text
 viva trace: w1 open "Editor" 900x600
-viva trace: w1 frame 1 reason=open passes=1 retries=0 paint=3.100ms publish=0.840ms instances=412 changed=all labels=37 accessibility
+viva trace: w1 frame 1 reason=open passes=1 retries=0 paint=3.100ms publish=0.840ms instances=412 changed=all labels=37 runs=5 bitmap-uploads=1 bitmap-bytes=4096 accessibility nodes=12
 viva trace: w1 event pointer move
-viva trace: w1 frame 2 reason=pointer passes=1 retries=0 paint=0.410ms publish=0.060ms instances=412 changed=3 present=1.920ms
-viva trace: w1 frame 3 reason=timer passes=1 retries=0 paint=0.380ms publish=0.030ms instances=412 changed=1 present=1.700ms
+viva trace: w1 frame 2 reason=pointer passes=1 retries=0 paint=0.410ms publish=0.060ms input-age=0.502ms instances=412 changed=3 present=1.920ms input-to-present=2.425ms
+viva trace: w1 frame 3 reason=timer passes=1 retries=0 paint=0.380ms publish=0.030ms instances=412 changed=1 present=1.700ms present-interval=16.701ms
 viva trace: w1 frame 4 reason=invalidate passes=1 retries=0 paint=0.400ms publish=0.020ms instances=412 changed=0 empty present=0.110ms
 viva trace: w1 event visibility hidden
 viva trace: w1 skip hidden reason=invalidate
@@ -187,9 +187,14 @@ A `frame` line has these fields, in this order:
 | `retries` | paints a `ui` page took back and did again inside those passes, because a memoized part or a container query did not fit |
 | `paint` | time in the paint function for those passes; layout is value code inside it, so it is included |
 | `publish` | time reconciling the painted canvas with the retained scene, the input regions and the accessibility tree |
+| `input-age` | time from the most recent input event to the frame trace when the frame includes that reason. It excludes presentation and any OS queue time before delivery. Hidden or unrelated frames clear the sample. |
+| `input-to-present` | elapsed time from the latest matching input delivered to Viva to the platform presentation callback for a nonempty frame. This includes handover, but excludes the OS input queue and does not measure display scanout. |
+| `present-interval` | time between presentation callbacks for consecutive nonempty frames of this window. Includes idle gaps. Use a continuous interaction when measuring pacing. |
 | `instances` | retained render instances after the frame |
 | `changed` | instances the renderer uploads again, `all` for a rebuild; `shrink` follows when the list got shorter |
 | `labels` | text labels handed over again; absent when they were kept |
+| `runs`, `bitmap-uploads`, `bitmap-bytes` | text runs, bitmap payloads flagged for upload and their byte lengths including stride padding. These nonzero counts describe the handoff to the platform, not GPU transfers. |
+| `nodes` | number of accessible nodes handed over, including zero when clearing the tree |
 | `accessibility`, `text-input`, `native-views` | present when the frame changed the accessibility tree, the platform's text editor or the native views |
 | `empty` | the frame gave the platform nothing to do: it was redundant |
 | `present` | time from handing the frame over to the platform reporting it presented; absent where the platform does not report it |

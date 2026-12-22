@@ -19,15 +19,13 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 output=$(mktemp)
 trap 'rm -f "$output"' EXIT
 
-run() {
-    go test -C "$root" "$1" -run '^$' -bench "$2" -benchmem -count=5 -benchtime=2000x >>"$output"
-}
-run ./ui 'Benchmark(DrawIcon|RowIdentity|MountID|IDByWord)'
-run ./app 'Benchmark(ClickThrough|PointerMove|PainterButtonPointer)'
-run ./internal/input 'Benchmark(HitTest10KMiss|FocusNext10K)$'
+. "$root/benchmarks/run.sh"
+run_benchmarks "$root" ./gfx 2000x 5 DrawIcon DrawIconCached DrawIconDirect DrawIconTransformed DrawIconCachedMoving DrawIconTransformedBitmap RowIdentity MountID IDByWord >>"$output"
+run_benchmarks "$root" ./app 2000x 5 ClickThroughTheEventPass PointerMoveWithoutPointerListeners PainterButtonPointer >>"$output"
+run_benchmarks "$root" ./internal/input 2000x 5 HitTest10KMiss FocusNext10K >>"$output"
 
 if [ -n "${MOTTY:-}" ]; then
-    go test -C "$MOTTY" ./internal/workbench -run '^$' -bench 'BenchmarkWholeWindowPaint' -benchmem -count=5 -benchtime=300x >>"$output"
+    run_benchmarks "$MOTTY" ./internal/workbench 300x 5 PaintSettingsWorkspace >>"$output"
 fi
 
 go run -C "$root" ./tools/perfhistory "$mode" -machine "$label" -kind "$kind" -dir "$root/docs/benchmarks/history" <"$output"

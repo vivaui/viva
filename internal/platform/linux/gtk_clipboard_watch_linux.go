@@ -1,4 +1,4 @@
-//go:build linux && vivagtk
+//go:build linux && !android
 
 package linux
 
@@ -24,7 +24,7 @@ var gtkClipboardWatchCallback = sync.OnceValue(func() uintptr {
 	})
 })
 
-func OnClipboardChange(notify func()) error {
+func onGTKClipboardChange(notify func()) error {
 	a := gtkRunning.Load()
 	if a == nil {
 		if notify == nil {
@@ -87,6 +87,3 @@ func (w *gtkClipboardWatch) stop(g *gtkLibrary) {
 	}
 	*w = gtkClipboardWatch{}
 }
-
-// The direct XCB application has no watch to stop in a GTK build.
-func stopClipboardWatch() {}

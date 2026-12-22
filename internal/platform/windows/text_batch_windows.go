@@ -232,7 +232,7 @@ func (renderer *renderer) prepareLabels(scale float32, viewport int) error {
 	if renderer.noLabelBatch {
 		return nil
 	}
-	allowLCD := (renderer.window != 0 && !renderer.usesComposition()) || renderer.color.Alpha >= 1
+	allowLCD := renderer.allowClearType()
 	var batch labelBatch
 	flush := func() error {
 		err := batch.flush(renderer)

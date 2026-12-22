@@ -4,8 +4,10 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/frametrace"
 )
 
 // A text event's repaint leaves the application's OnWake alone: the edit is
@@ -55,5 +57,40 @@ func TestNativeWindowTextRedrawSkipsOnWake(t *testing.T) {
 	}
 	if wakes != 1 {
 		t.Fatalf("a wake redraw ran OnWake %d times, want one", wakes)
+	}
+}
+
+// No timer should sit between the native event queue and its first wake.
+// A long display interval makes an accidental extra wait deterministic.
+func TestInputJoinsTheNativeFrameWake(t *testing.T) {
+	cfg := Config{Title: "input", Width: 100, Height: 100, Paint: func(*gfx.Canvas, gfx.Size) {}}
+	p := newTestPainter(t, new(gfx.Canvas), cfg)
+	native, clock := nativeWindowConfig(&cfg, p)
+	defer clock.stop()
+	native.SetFrameInterval(time.Hour)
+	var posted int
+	native.Waker.Bind(func() { posted++ })
+	defer native.Waker.Unbind()
+	for _, reason := range []frametrace.Reason{frametrace.Scroll, frametrace.Pointer, frametrace.Drop} {
+		if _, err := p.repaintAfterInput(reason); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if posted != 1 || clock.armed.Load() {
+		t.Fatalf("posts=%d, animation timer armed=%t", posted, clock.armed.Load())
+	}
+	if got := native.Waker.Redrawing(); got != frametrace.Scroll|frametrace.Pointer|frametrace.Drop {
+		t.Fatalf("merged reasons %v", got)
+	}
+	for range 100 {
+		if _, err := p.repaintAfterInput(frametrace.Scroll); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if posted != 1 || clock.armed.Load() {
+		t.Fatal("burst escaped the frame grid")
+	}
+	if got := native.Waker.Redrawing(); got != frametrace.Scroll {
+		t.Fatalf("lost held scroll: %v", got)
 	}
 }

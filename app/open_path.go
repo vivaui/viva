@@ -46,6 +46,14 @@ func OpenPath(path string) error {
 	return nativeOpenURL(openPathTarget(runtime.GOOS, path))
 }
 
+// LocalFolderShortcut reports the existing local directory named by a Windows
+// .lnk file. Both paths must be absolute on local drives and free of reparse
+// points. It reads the stored path without launching the shortcut or searching
+// for a missing target. Other platforms and unreadable links return "", false.
+func LocalFolderShortcut(path string) (string, bool) {
+	return nativeLocalFolderShortcut(path)
+}
+
 // OpenDirectoryPath asks the user to choose one existing local directory and
 // returns its path through the same integration as OpenDirectory. Cancellation
 // is ErrCanceled and the Web target returns ErrUnsupported.

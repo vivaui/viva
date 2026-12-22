@@ -3,10 +3,14 @@
 package linux
 
 import (
+	"fmt"
 	"os"
+	"runtime"
 	"testing"
+	"time"
 	"unsafe"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/platform/vulkan"
 	"github.com/vivaui/viva/internal/platform/windowframe"
 
@@ -83,6 +87,7 @@ func TestSoftwareRendererOpensAWindow(t *testing.T) {
 	}
 	t.Cleanup(application.closeAll)
 	state := control.(*nativeWindow).state
+	waitExpose(t, state)
 	if _, ok := state.renderer.(*cpuWindowRenderer); !ok {
 		t.Fatalf("renderer is %T, want the CPU renderer", state.renderer)
 	}
@@ -125,6 +130,7 @@ func TestSoftwareVulkanDeviceDrawsOnTheCPU(t *testing.T) {
 	}
 	t.Cleanup(application.closeAll)
 	state := control.(*nativeWindow).state
+	waitExpose(t, state)
 	if !vulkan.DeviceIsSoftware() {
 		t.Skip("this machine has a hardware Vulkan device")
 	}
@@ -157,6 +163,7 @@ func TestSoftwareRendererDrawsTheFrame(t *testing.T) {
 	}
 	t.Cleanup(application.closeAll)
 	state := control.(*nativeWindow).state
+	waitExpose(t, state)
 	renderer, ok := state.renderer.(*cpuWindowRenderer)
 	if !ok {
 		t.Fatalf("renderer is %T, want the CPU renderer", state.renderer)
@@ -191,5 +198,104 @@ func TestSoftwareRendererDrawsTheFrame(t *testing.T) {
 	inside := readWindowPixels(t, win, int16(margin+12), int16(margin+12), 1, 1)
 	if inside[0] != 0 || inside[1] != 0 || inside[2] != 255 {
 		t.Fatalf("a pixel inside the rounded corner is %v, want red", inside[:4])
+	}
+}
+
+func waitExpose(t *testing.T, s *linuxWindowState) {
+	deadline := time.Now().Add(time.Second * 3)
+	for !s.exposed {
+		if time.Now().After(deadline) {
+			t.Fatal("no expose")
+		}
+		e := s.nextEvent()
+		if e == nil {
+			time.Sleep(time.Millisecond)
+			continue
+		}
+		closed, err := s.handleEvent(e)
+		s.win.api.free(e)
+		if closed || err != nil {
+			t.Fatal(closed, err)
+		}
+	}
+}
+
+func BenchmarkCPUScrollRows(b *testing.B) {
+	for _, scale := range []float32{1, 1.5, 2} {
+		b.Run(fmt.Sprint(scale), func(b *testing.B) {
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+			svc, err := newTextServices()
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer svc.close()
+			var sets [2][]platform.TextLabel
+			for j := range sets {
+				for i := range 44 {
+					id := i + j*3
+					sets[j] = append(sets[j], platform.TextLabel{Identity: gfx.TextIdentity{Owner: 1, Item: uint64(id + 1)}, Value: fmt.Sprintf("row %d user@host $ seq 1 1000000 0123456789 abcdefghijklmnopqrstuvwxyz", id), X: 8, Y: float32(i * 18), Width: 1220, Height: 18, FontSize: 13, Mono: true, CellWidth: 8, Color: platform.Color{Alpha: 1}, Layer: 1})
+				}
+			}
+			s, err := newSoftScene(svc, int(1280*scale), int(800*scale), scale, platform.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}, nil, sets[0])
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer s.Close()
+			s.Paint()
+			var sum int64
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if _, err := s.Apply(platform.Frame{TextLabels: sets[(i+1)%2]}); err != nil {
+					b.Fatal(err)
+				}
+				for _, d := range s.Paint() {
+					sum += int64((d.Right - d.Left) * (d.Bottom - d.Top))
+				}
+			}
+			b.ReportMetric(float64(sum)*100/float64(b.N*s.Canvas.Width*s.Canvas.Height), "pct-presented")
+		})
+	}
+}
+
+func TestCPUWindowLargeTransfers(t *testing.T) {
+	if testing.Short() || os.Getenv("VIVA_LINUX_XCB_SMOKE") == "" {
+		t.Skip("requires an X11 display")
+	}
+	t.Setenv("VIVA_SOFTWARE_RENDERING", "1")
+	a := &linuxApplication{}
+	defer a.closeAll()
+	c, err := a.OpenWindow(platform.Config{Title: "Viva CPU transfer", Width: 800, Height: 600, WindowMode: platform.WindowTitled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := c.(*nativeWindow).state
+	waitExpose(t, state)
+	r := state.renderer.(*cpuWindowRenderer)
+	t.Logf("shared=%v", r.shm != nil)
+	for i := range 4 {
+		if i == 1 {
+			r.trimIdle()
+		}
+		if i == 2 && r.shm != nil {
+			// Trigger a real BadShmSeg while retaining the valid mapping
+			// for the ordinary retry and detaching its actual ID afterwards.
+			seg := r.shm
+			id, detach := seg.id, seg.detach
+			seg.id = 0
+			seg.detach = func(c uintptr, _ uint32) xcbVoidCookie { return detach(c, id) }
+		}
+		r.scene.Clear = scene.Color{Red: float32(i % 2), Alpha: 1}
+		r.scene.Damage.Set(render.Scissor{Left: 10, Top: 10, Right: 720, Bottom: 560})
+		if err := r.present(); err != nil {
+			t.Fatal(err)
+		}
+		if i >= 2 && (!r.noSHM || r.shm != nil) {
+			t.Fatal("failed shared image still in use")
+		}
+		if p := readWindowPixels(t, state.win, 720-1, 560-1, 1, 1); p[2] != byte(i%2*255) {
+			t.Fatalf("stale pixels on transfer %d: %v", i, p)
+		}
 	}
 }

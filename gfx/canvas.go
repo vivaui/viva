@@ -901,6 +901,7 @@ type Canvas struct {
 	measurer        func(value string, size, weight float32) float32
 	cellMeasurer    func(size float32, face MonoFace) (width, height float32)
 	engine          TextEngine
+	engineID        *byte           // lazy installation identity for embedded canvases
 	aware           FontFamilyAware // engine, when it follows a family; nil otherwise
 	monoCells       MonoCellEngine  // engine, when it measures fixed-pitch cells; nil otherwise
 	// spans is what an engine writes a selection into. The engine is an interface, so
@@ -913,7 +914,7 @@ type Canvas struct {
 	cellCache cellGlyphCache
 	// fits remembers the lines FitLine cut; a different measurement empties it.
 	fits    []fitEntry
-	widths  textWidths // what the text engine measured (text_widths.go)
+	widths  *textWidths // allocated on the first engine measurement (text_widths.go)
 	hovered ID
 	// hoveredRole is the role of the hovered hit, when the runtime recorded one.
 	// Components that draw content inside a menu use it to tell their own rows
@@ -1167,7 +1168,7 @@ func (canvas *Canvas) TextWidthWeight(value string, size, weight float32) float3
 		}
 	}
 	if canvas.engine != nil {
-		if width := canvas.cachedWidth(value, size, weight); width > 0 {
+		if width := canvas.cachedWidth(textWidthKey{value: value, size: size, weight: weight}); width > 0 {
 			return width
 		}
 	}
@@ -1186,8 +1187,8 @@ func (canvas *Canvas) TextWidthStyle(value string, style TextStyle) float32 {
 		return canvas.monoWidth(value, style)
 	}
 	if style.Face != 0 && canvas.measurer == nil {
-		if engine, ok := canvas.engine.(FaceTextEngine); ok {
-			return engine.WidthFace(value, style)
+		if _, ok := canvas.engine.(FaceTextEngine); ok {
+			return canvas.cachedWidth(textWidthKey{value: value, size: style.Size, weight: style.Weight, face: style.Face, italic: style.Italic})
 		}
 	}
 	if !style.Italic || value == "" {
@@ -1196,8 +1197,8 @@ func (canvas *Canvas) TextWidthStyle(value string, style TextStyle) float32 {
 	if canvas.measurer != nil {
 		return canvas.TextWidthWeight(value, style.Size, style.Weight)
 	}
-	if engine, ok := canvas.engine.(StyledTextEngine); ok {
-		if width := engine.WidthStyle(value, style.Size, style.Weight, true); width > 0 {
+	if _, ok := canvas.engine.(StyledTextEngine); ok {
+		if width := canvas.cachedWidth(textWidthKey{value: value, size: style.Size, weight: style.Weight, italic: true}); width > 0 {
 			return width
 		}
 	}
@@ -2601,6 +2602,23 @@ func (canvas *Canvas) Unclip() {
 // any clip is open: what is painted outside it does not show, and a hit
 // declared outside it is not declared. An overlay starts at its own viewport.
 func (canvas *Canvas) ClipBounds() (Rect, bool) { return canvas.clipSnapshot() }
+
+// InSight reports whether any part of bounds can be seen: inside the open clips
+// and, when viewport has an area, inside viewport. A popup that hangs off an
+// anchor follows it while any of it is in sight, and closes when none of it is,
+// rather than floating over content that is not its anchor.
+func (canvas *Canvas) InSight(bounds, viewport Rect) bool {
+	if bounds.Width <= 0 || bounds.Height <= 0 {
+		return false
+	}
+	if viewport.Width > 0 && viewport.Height > 0 {
+		bounds = intersectCanvasRect(bounds, viewport)
+	}
+	if clip, ok := canvas.clipSnapshot(); ok {
+		bounds = intersectCanvasRect(bounds, clip)
+	}
+	return bounds.Width > 0 && bounds.Height > 0
+}
 
 // Clips returns the retained clip stack. The result is invalidated by the
 // next Reset.

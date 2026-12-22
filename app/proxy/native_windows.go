@@ -14,7 +14,7 @@ import (
 func nativeSystemProxy(_ context.Context, target *url.URL) (*url.URL, error) {
 	proxy, err := windowsplatform.SystemProxy(target.String())
 	if errors.Is(err, windowsplatform.ErrProxyUnavailable) {
-		return nil, fmt.Errorf("%w: %v", errSystemProxyUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	return proxy, err
 }

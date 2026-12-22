@@ -43,7 +43,16 @@ func (canvas *Canvas) BeginEmbedded(parent *Canvas, mount Scope) {
 		canvas.pointer.Target, _ = tree.Local(mount, parent.pointer.Target)
 	}
 	canvas.measurer = parent.measurer
-	canvas.engine = parent.engine
+	// A reused view may move between hosts, or the host may replace its
+	// engine without changing the generation. TextEngine values need not
+	// be comparable. Only an engine shared with a view needs an identity.
+	if parent.engine != nil && parent.engineID == nil {
+		parent.engineID = new(byte)
+	}
+	if canvas.engineID != parent.engineID || (parent.engine == nil && canvas.engine != nil) {
+		canvas.SetTextEngine(parent.engine)
+		canvas.engineID = parent.engineID
+	}
 	canvas.pixelScale = parent.pixelScale
 	canvas.motion.clock = parent.motion.clock
 	canvas.motion.reduce = parent.motion.reduce

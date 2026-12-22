@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/vivaui/viva/internal/frametrace"
 )
 
 func TestWakerIsNoOpUntilBoundAndAfterUnbind(t *testing.T) {
@@ -195,4 +197,31 @@ func BenchmarkWakeJoinsAHeldWake(b *testing.B) {
 		waker.Wake()
 	}
 	waker.Unbind()
+}
+
+func TestSpacingChangeReplansHeldWake(t *testing.T) {
+	var w Waker
+	var posts atomic.Int32
+	w.Bind(func() { posts.Add(1) })
+	defer w.Unbind()
+	w.SetSpacing(time.Hour)
+	w.Redrawing()
+	w.WakeFor(frametrace.Scroll)
+	w.SetSpacing(2 * time.Hour)
+	w.mu.Lock()
+	correct := w.held && w.due.Sub(w.last) == 2*time.Hour
+	w.mu.Unlock()
+	if !correct {
+		t.Error("slower display kept the old deadline")
+	}
+	w.SetSpacing(time.Nanosecond)
+	if posts.Load() != 1 || w.Redrawing() != frametrace.Scroll {
+		t.Fatal("faster display lost or delayed the held wake")
+	}
+	w.SetSpacing(time.Hour)
+	w.WakeFor(frametrace.Pointer)
+	w.SetSpacing(0)
+	if posts.Load() != 2 || w.Redrawing() != frametrace.Pointer {
+		t.Fatal("unpaced switch stranded the held wake")
+	}
 }

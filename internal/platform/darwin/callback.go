@@ -663,12 +663,14 @@ func planTextEvent(terminal bool, previous, next TextState) textEventPlan {
 }
 
 func presentFrame(state *runState, view unsafe.Pointer, frame Frame, syncRender bool) error {
+	compositionChanged := false
 	if state != nil {
+		compositionChanged = state.updateWindowTransparency(view)
 		// Before the frame, so the first translucent frame already carries the
 		// blur it was painted for.
 		state.applyWindowBlur()
 	}
-	err := presentFrameOnce(state, view, frame, syncRender)
+	err := presentFrameOnce(state, view, frame, syncRender, compositionChanged)
 	if err == nil {
 		if state != nil && state.framePresented != nil {
 			// The frame is on the screen (or had nothing to show), so the
@@ -698,7 +700,7 @@ func presentCPUFrame(state *runState, view unsafe.Pointer, frame Frame) error {
 	}
 	if frame.Accessibility != nil {
 		state.nodes = frame.Accessibility
-		if err := presentAccessibility(view, frame.Accessibility); err != nil {
+		if err := presentAccessibility(view, frame.Accessibility, frame.AccessibilityPatch); err != nil {
 			return err
 		}
 	}
@@ -716,7 +718,23 @@ func (state *runState) recoverRenderer(view unsafe.Pointer, frame Frame, syncRen
 		return err
 	}
 	state.rebuildNextFrame = true
-	return presentFrameOnce(state, view, frame, syncRender)
+	return presentFrameOnce(state, view, frame, syncRender, false)
+}
+
+func (state *runState) updateWindowTransparency(view unsafe.Pointer) bool {
+	if state.window == nil || !state.transparency.Update() {
+		return false
+	}
+	color := state.transparency.Clear()
+	state.windowClearColor = color
+	C.viva_view_set_clear_composition(view, C.double(color.Red), C.double(color.Green), C.double(color.Blue), C.double(color.Alpha))
+	if state.cpu != nil {
+		state.cpu.setClearColor(color)
+	}
+	if state.transparencyChanged != nil {
+		state.transparencyChanged(state.transparency.Active())
+	}
+	return true
 }
 
 // recoverResources makes the window's Metal device, pipelines and textures
@@ -745,7 +763,7 @@ func (state *runState) recoverResources(view unsafe.Pointer, cause error) error 
 	return nil
 }
 
-func presentFrameOnce(state *runState, view unsafe.Pointer, frame Frame, syncRender bool) error {
+func presentFrameOnce(state *runState, view unsafe.Pointer, frame Frame, syncRender, compositionChanged bool) error {
 	if err := state.presentWindowBorderColor(view); err != nil {
 		return err
 	}
@@ -774,7 +792,7 @@ func presentFrameOnce(state *runState, view unsafe.Pointer, frame Frame, syncRen
 		if state != nil {
 			state.nodes = frame.Accessibility
 		}
-		if err := presentAccessibility(view, frame.Accessibility); err != nil {
+		if err := presentAccessibility(view, frame.Accessibility, frame.AccessibilityPatch); err != nil {
 			return err
 		}
 	}
@@ -782,7 +800,7 @@ func presentFrameOnce(state *runState, view unsafe.Pointer, frame Frame, syncRen
 		state.web.frame(frame)
 	}
 	if !frame.Update.Empty() || frame.TextLabels != nil || frame.Accessibility != nil ||
-		frame.TextInput.Changed || state != nil && state.textEventRedraw {
+		frame.TextInput.Changed || compositionChanged || state != nil && state.textEventRedraw {
 		if syncRender {
 			C.viva_view_render_sync(view)
 		} else {
@@ -960,13 +978,23 @@ func vivaCanCut(handle C.uintptr_t, _ unsafe.Pointer) (allowed C.int) {
 	return 1
 }
 
-func presentAccessibility(view unsafe.Pointer, nodes []AccessibilityNode) error {
-	memory, strings := makeNativeAccessibility(nodes)
-	if memory == nil {
-		return nil
+func presentAccessibility(view unsafe.Pointer, nodes []AccessibilityNode, patch platform.AccessibilityPatch) error {
+	// A nil frame slice is skipped by the caller. Empty clears the tree.
+	send := func(first, end int) C.int {
+		memory := makeNativeAccessibility(nodes[first:end])
+		if memory != nil {
+			defer freeAccessibility(memory)
+		}
+		return C.viva_view_update_accessibility(view, memory, C.size_t(end-first), C.size_t(first), C.size_t(len(nodes)), C.uint64_t(patch.Version))
 	}
-	defer freeAccessibility(memory, strings)
-	status := C.viva_view_update_accessibility(view, (*C.viva_accessibility_node)(memory), C.size_t(len(nodes)))
+	first, end := 0, len(nodes)
+	if patch.Version > 1 && patch.First >= 0 && patch.End <= end && patch.End > patch.First {
+		first, end = patch.First, patch.End
+	}
+	status := send(first, end)
+	if status == 3 && end-first != len(nodes) {
+		status = send(0, len(nodes))
+	}
 	if status != 0 {
 		return fmt.Errorf("darwin: accessibility update failed with status %d", status)
 	}
@@ -1216,10 +1244,7 @@ func utf16Range(value string, start, length int) text.Range {
 }
 
 func updateText(view unsafe.Pointer, state TextState, endsComposition, render bool) error {
-	selectedStart := text.UTF16Offset(state.Value, state.Selection.Start)
-	selectedEnd := text.UTF16Offset(state.Value, state.Selection.End)
-	markedStart := text.UTF16Offset(state.Value, state.Composition.Start)
-	markedEnd := text.UTF16Offset(state.Value, state.Composition.End)
+	selectedStart, selectedEnd, markedStart, markedEnd := inputOffsets(state)
 
 	var data *C.uchar
 	if state.Value != "" {

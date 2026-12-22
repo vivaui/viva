@@ -70,6 +70,7 @@ func newTextEngine() *TextEngine {
 func SharedTextEngine() *TextEngine { return sharedTextEngine() }
 
 var _ gfx.FontFamilyAware = (*TextEngine)(nil)
+var _ gfx.TextLanguageAware = (*TextEngine)(nil)
 var _ gfx.FontWeightAware = (*TextEngine)(nil)
 var _ gfx.MonoWeightAware = (*TextEngine)(nil)
 var _ gfx.FontThickener = (*TextEngine)(nil)
@@ -91,6 +92,26 @@ func (engine *TextEngine) SetFontFamily(family string) {
 	name := C.CString(family)
 	defer C.free(unsafe.Pointer(name))
 	C.viva_text_set_family(name)
+	engine.cache.Clear()
+	if engine.italicCache != nil {
+		engine.italicCache.Clear()
+	}
+	engine.generation.Add(1)
+}
+
+// SetTextLanguage implements gfx.TextLanguageAware: the language the text is
+// written in, as a BCP 47 tag, or "" for the system's own. The name is told to C,
+// which builds the fallback cascade for that language, and everything shaped in
+// another language is forgotten.
+func (engine *TextEngine) SetTextLanguage(language string) {
+	language = strings.TrimSpace(language)
+	engine.mutex.Lock()
+	defer engine.mutex.Unlock()
+	name := C.CString(language)
+	defer C.free(unsafe.Pointer(name))
+	if C.viva_text_set_language(name) == 0 {
+		return
+	}
 	engine.cache.Clear()
 	if engine.italicCache != nil {
 		engine.italicCache.Clear()

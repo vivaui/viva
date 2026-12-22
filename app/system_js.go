@@ -142,3 +142,7 @@ func nativeAppearance() Appearance { return appearanceOf(webplatform.DarkAppeara
 func nativeWatchAppearance() { webplatform.WatchAppearance() }
 
 func nativeSetAppearance(Appearance) {}
+
+func nativeMoveToTrash(string) (string, error) { return "", ErrUnsupported }
+
+func nativeClipboardSequence() uint32 { return 0 }

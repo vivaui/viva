@@ -881,7 +881,11 @@ func OpenURL(target string) error {
 	if strings.IndexByte(target, 0) >= 0 {
 		return fmt.Errorf("linux: external URL contains NUL")
 	}
-	return runFirstDesktopCommand("open external URL", []desktopCommand{
+	// xdg-open runs the browser in the foreground and exits only when the
+	// browser does, so waiting for it would hold the caller's UI thread for as
+	// long as the browser stays open. The command is started and reaped in the
+	// background instead, like OpenInBrowser.
+	return startFirstDesktopCommand("open external URL", []desktopCommand{
 		{name: "xdg-open", arguments: []string{target}},
 		{name: "gio", arguments: []string{"open", target}},
 	})
@@ -943,19 +947,45 @@ type desktopCommand struct {
 	arguments []string
 }
 
+// startFirstDesktopCommand starts the first installed candidate without
+// waiting for it to exit, for openers whose lifetime is the user's (a browser
+// stays open until the user closes it).
+func startFirstDesktopCommand(action string, candidates []desktopCommand) error {
+	path, arguments, err := findDesktopCommand(action, candidates)
+	if err != nil {
+		return err
+	}
+	return startDesktopCommand(action, path, arguments...)
+}
+
+func startDesktopCommand(action, path string, arguments ...string) error {
+	if err := platform.StartReaped(exec.Command(path, arguments...)); err != nil {
+		return fmt.Errorf("linux: %s with %s: %w", action, filepath.Base(path), err)
+	}
+	return nil
+}
+
 func runFirstDesktopCommand(action string, candidates []desktopCommand) error {
+	path, arguments, err := findDesktopCommand(action, candidates)
+	if err != nil {
+		return err
+	}
+	return runCommand(action, path, arguments...)
+}
+
+func findDesktopCommand(action string, candidates []desktopCommand) (string, []string, error) {
 	for _, candidate := range candidates {
 		path, err := exec.LookPath(candidate.name)
 		if err != nil {
 			continue
 		}
-		return runCommand(action, path, candidate.arguments...)
+		return path, candidate.arguments, nil
 	}
 	names := make([]string, len(candidates))
 	for index, candidate := range candidates {
 		names[index] = candidate.name
 	}
-	return unsupported(fmt.Sprintf("%s requires %s", action, strings.Join(names, " or ")))
+	return "", nil, unsupported(fmt.Sprintf("%s requires %s", action, strings.Join(names, " or ")))
 }
 
 func runCommand(action, path string, arguments ...string) error {

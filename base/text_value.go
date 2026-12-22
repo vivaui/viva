@@ -1,11 +1,9 @@
 package base
 
 import (
-	"unicode/utf8"
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/text"
 )
 
 // TextValue is what a TextField or TextArea edits: a *string of the model, which
@@ -77,45 +75,7 @@ func fieldOf[T TextValue](p *Page, Kind uint8, Value T) (*Field, gfx.ID) {
 // or one that restricts what it takes, is set as SetText sets it.
 func (field *Field) follow(value string) {
 	editor := field.ensure()
-	old := editor.String()
-	if _, composing := editor.Composition(); composing || old == value {
-		if composing {
-			field.SetText(value)
-		}
-		return
-	}
-	prefix := commonPrefix(old, value)
-	for prefix > 0 && (prefix < len(old) && !utf8.RuneStart(old[prefix]) || prefix < len(value) && !utf8.RuneStart(value[prefix])) {
-		prefix--
-	}
-	suffix := commonSuffix(old[prefix:], value[prefix:])
-	for suffix > 0 && !utf8.RuneStart(old[len(old)-suffix]) {
-		suffix--
-	}
-	// Both ends are rune boundaries, which the editor's index turns into rune indexes
-	// without counting the runes before them.
-	start, end := editor.RuneIndex(prefix), editor.RuneIndex(len(old)-suffix)
-	inserted := value[prefix : len(value)-suffix]
-	shift := utf8.RuneCountInString(inserted) - (end - start)
-	last := editor.RuneCount()
-	place := func(at int) int {
-		switch {
-		case at < start || at == start && (at != end || at != last):
-			return at
-		case at >= end:
-			return at + shift
-		default:
-			return end + shift
-		}
-	}
-	selection, caret := editor.Selection(), editor.Caret()
-	anchor := selection.Start
-	if caret == selection.Start {
-		anchor = selection.End
-	}
-	after := text.Range{Start: place(anchor), End: place(caret)}
-	edits := [1]text.Replacement{{Range: text.Range{Start: start, End: end}, Text: inserted}}
-	if editor.ReplaceRangesWith(edits[:], text.ReplaceRangesOptions{AfterSelection: &after}) != nil {
+	if !editor.Follow(value) {
 		field.SetText(value)
 		return
 	}

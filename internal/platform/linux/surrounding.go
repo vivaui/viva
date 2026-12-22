@@ -1,9 +1,9 @@
 package linux
 
 import (
-	"strings"
 	"unicode/utf8"
 
+	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/text"
 )
 
@@ -35,24 +35,30 @@ type surrounding struct {
 // so a long document does not cost a copy per request.
 func surroundingOf(state surroundingState) surrounding {
 	value := state.Value
-	count := utf8.RuneCountInString(value)
+	count := state.RuneCount()
 	selection, composition := state.Selection, state.Composition
 	cutStart, cutLength := 0, 0
-	if state.Composing && composition.End > composition.Start && composition.End <= count {
-		start, end := text.ByteRange(value, composition)
-		value = value[:start] + value[end:]
+	if state.Composing && composition.Start >= 0 && composition.End > composition.Start && composition.End <= count {
 		cutStart, cutLength = composition.Start, composition.End-composition.Start
 		count -= cutLength
 		selection = text.Range{Start: cutStart, End: cutStart}
 	}
-	selection.Start, selection.End = min(max(selection.Start, 0), count), min(max(selection.End, 0), count)
+	selection.Start = min(max(selection.Start, 0), count)
+	selection.End = min(max(selection.End, selection.Start), count)
 	from, to := max(selection.Start-surroundingLimit, 0), min(selection.End+surroundingLimit, count)
-	start, end := text.ByteRange(value, text.Range{Start: from, End: to})
+	// Slice the window before removing preedit. Joining the entire document
+	// first would allocate the document's size on every composition update.
+	start, end := state.ByteRange(text.Range{Start: from, End: to + cutLength})
 	window := value[start:end]
+	if cutLength > 0 {
+		cut := cutStart - from
+		left, right := text.ByteRange(window, text.Range{Start: cut, End: cut + cutLength})
+		window = window[:left] + window[right:]
+	}
 	if !utf8.ValidString(window) {
 		// The bus carries only well-formed UTF-8; a malformed byte reads as the
 		// replacement character, as it counts as one rune of the field.
-		window = strings.ToValidUTF8(window, "\uFFFD")
+		window = string([]rune(window))
 	}
 	result := surrounding{
 		Text: window, Cursor: selection.End - from, Anchor: selection.Start - from,
@@ -64,11 +70,11 @@ func surroundingOf(state surroundingState) surrounding {
 	return result
 }
 
-// surroundingState is the part of a field's state the window is made from.
-type surroundingState struct {
-	Value                  string
-	Selection, Composition text.Range
-	Composing              bool
+// Keep the editor checkpoint with the immutable value it indexes.
+type surroundingState = platform.TextState
+
+func sameSurrounding(a, b *surroundingState) bool {
+	return a.Selection == b.Selection && a.Composition == b.Composition && a.Composing == b.Composing && a.Value == b.Value
 }
 
 // fieldRange maps a request to delete count characters starting offset from the
@@ -77,10 +83,10 @@ type surroundingState struct {
 func (window surrounding) fieldRange(offset, count int) (text.Range, bool) {
 	length := utf8.RuneCountInString(window.Text)
 	start := window.Cursor + offset
-	end := start + count
-	if count <= 0 || start < 0 || end > length {
+	if count <= 0 || start < 0 || start > length || count > length-start {
 		return text.Range{}, false
 	}
+	end := start + count
 	if window.cutLength > 0 && start < window.cutAt && end > window.cutAt {
 		return text.Range{}, false
 	}

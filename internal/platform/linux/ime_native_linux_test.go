@@ -20,6 +20,44 @@ import (
 	"github.com/vivaui/viva/text"
 )
 
+func TestNativeIBusSpanishAltGrTypesTheResolvedCharacter(t *testing.T) {
+	if os.Getenv("VIVA_IBUS_ALTGR_NATIVE") != "1" {
+		t.Skip("requires a private IBus daemon and VIVA_IBUS_ALTGR_NATIVE=1")
+	}
+	bus, err := ibus.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bus.Close()
+	h := newIMEHarness(t)
+	app := &linuxApplication{inputMethod: ibusDaemon{bus}, inputMethodTried: true}
+	ime := app.newIME(&window{}, h.input, h.ime.router)
+	if ime == nil {
+		t.Fatal("native IBus context unavailable")
+	}
+	defer ime.close()
+	ime.origin = h.ime.origin
+	h.ime = ime
+	ime.router.modifierKeys = newModifierTracker()
+	h.focus(t)
+	selectNativeIBusEngine(t, bus, ime.context, "xkb:es::spa")
+	keymap := &xcbKeymap{first: 11, last: 92, perKeycode: 7, keysyms: make([]uint32, int(92-11+1)*7)}
+	set := func(code uint8, symbols ...uint32) { copy(keymap.keysyms[int(code-11)*7:], symbols) }
+	set(11, '2', '"', '2', '@', '@', 0x20ac, '@')
+	set(92, keysymAltR, 0, keysymLevel3, 0, 0, 0, 0)
+	if err := ime.router.key(keymap, &xcbInputEvent{Detail: 92, State: xcbMod2}, false); err != nil {
+		t.Fatal(err)
+	}
+	nativeFrontendDrain(t, bus, func() bool { _, pending := bus.Deadline(); return !pending })
+	if err := ime.router.key(keymap, &xcbInputEvent{Detail: 11, State: xcbMod2}, false); err != nil {
+		t.Fatal(err)
+	}
+	nativeFrontendDrain(t, bus, func() bool { _, pending := bus.Deadline(); return !pending })
+	if got := h.editor.String(); got != "@" {
+		t.Fatalf("Spanish IBus typed %q, want @", got)
+	}
+}
+
 func TestNativeIBusFactoryDeclinedShortcut(t *testing.T) {
 	if os.Getenv("VIVA_IBUS_NATIVE") != "1" {
 		t.Skip("native factory requires a private IBus daemon")

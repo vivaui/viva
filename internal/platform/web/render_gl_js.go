@@ -46,8 +46,7 @@ type textKey struct {
 
 type labelTile struct {
 	texture js.Value
-	left    int
-	right   int
+	u       [2]float32
 	width   int
 	height  int
 	corners [4][2]float32
@@ -91,6 +90,9 @@ type glRenderer struct {
 	textures  map[textKey]*glTexture
 	bytes     int64
 	runtime   *runtime
+
+	tileCanvas  js.Value
+	tileContext js.Value
 }
 
 func newGLRenderer(runtime *runtime, canvas js.Value) (*glRenderer, error) {
@@ -166,7 +168,10 @@ func newGLRenderer(runtime *runtime, canvas js.Value) (*glRenderer, error) {
 	ctx.Call("disable", ctx.Get("DEPTH_TEST"))
 	ctx.Call("disable", ctx.Get("CULL_FACE"))
 	ctx.Call("enable", ctx.Get("SCISSOR_TEST"))
-	ctx.Call("pixelStorei", ctx.Get("UNPACK_ALIGNMENT"), 1)
+	// All label sources are top-down canvases. Keep their premultiplied
+	// colors for ONE, ONE_MINUS_SRC_ALPHA blending, including at glyph edges.
+	ctx.Call("pixelStorei", ctx.Get("UNPACK_PREMULTIPLY_ALPHA_WEBGL"), true)
+	ctx.Call("pixelStorei", ctx.Get("UNPACK_FLIP_Y_WEBGL"), false)
 	renderer.maxTex = ctx.Call("getParameter", ctx.Get("MAX_TEXTURE_SIZE")).Int()
 	if renderer.maxTex <= 0 {
 		renderer.maxTex = 2048
@@ -332,8 +337,7 @@ func (renderer *glRenderer) scissor(clipped bool, clip scene.Rect) {
 }
 
 func (renderer *glRenderer) drawLabel(label platform.TextLabel) {
-	deviceWidth := int(math.Ceil(float64(label.Width) * float64(renderer.scale)))
-	deviceHeight := int(math.Ceil(float64(label.Height) * float64(renderer.scale)))
+	originX, originY, deviceWidth, deviceHeight := labelDeviceGeometry(label, renderer.scale)
 	if deviceWidth <= 0 || deviceHeight <= 0 {
 		return
 	}
@@ -347,7 +351,7 @@ func (renderer *glRenderer) drawLabel(label platform.TextLabel) {
 	} else {
 		ctx.Call("scissor", 0, 0, renderer.width, renderer.height)
 	}
-	tiles := renderer.labelTiles(label, deviceWidth, deviceHeight)
+	tiles := renderer.labelTiles(label, originX, originY, deviceWidth, deviceHeight)
 	for _, tile := range tiles {
 		if tile.texture.IsUndefined() || tile.texture.IsNull() {
 			continue
@@ -361,12 +365,16 @@ func (renderer *glRenderer) drawLabel(label platform.TextLabel) {
 			// A warped label's quad is not its box: the rounded mask has no
 			// meaning on it, so the page sees a square picture there.
 			radius = 0
+			ctx.Call("uniform4f", renderer.uLabel,
+				label.X+label.OriginX, label.Y+label.OriginY, label.Width, label.Height)
+		} else {
+			ctx.Call("uniform4f", renderer.uLabel,
+				float32(originX)/renderer.scale, float32(originY)/renderer.scale,
+				float32(deviceWidth)/renderer.scale, float32(deviceHeight)/renderer.scale)
 		}
-		ctx.Call("uniform4f", renderer.uLabel,
-			label.X+label.OriginX, label.Y+label.OriginY, label.Width, label.Height)
 		ctx.Call("uniform2f", renderer.uMask, radius, label.ImageFade)
 		for index := 0; index < 4; index++ {
-			ctx.Call("uniform4f", renderer.uCorners[index], tile.corners[index][0], tile.corners[index][1], 0, 0)
+			ctx.Call("uniform4f", renderer.uCorners[index], tile.corners[index][0], tile.corners[index][1], tile.u[index%2], index/2)
 			ctx.Call("uniform4f", renderer.uTints[index], tile.tints[index][0], tile.tints[index][1], tile.tints[index][2], tile.tints[index][3])
 		}
 		ctx.Call("drawArrays", ctx.Get("TRIANGLES"), 0, 6)
@@ -376,10 +384,19 @@ func (renderer *glRenderer) drawLabel(label platform.TextLabel) {
 // labelTiles splits a label wider than the GPU's largest texture into
 // horizontal tiles. Each tile carries its own texture, destination quad and
 // corner tints. A label one texture wide gets one tile.
-func (renderer *glRenderer) labelTiles(label platform.TextLabel, deviceWidth, deviceHeight int) []labelTile {
+func (renderer *glRenderer) labelTiles(label platform.TextLabel, originX, originY, deviceWidth, deviceHeight int) []labelTile {
 	renderer.tiles = renderer.tiles[:0]
-	for _, bounds := range tileRanges(deviceWidth, renderer.maxTex) {
-		tile := renderer.labelTile(label, deviceWidth, deviceHeight, bounds[0], bounds[1])
+	ranges := tileRanges(deviceWidth, renderer.maxTex)
+	left := 0
+	for i, bounds := range ranges {
+		// Share texels for linear filtering, but meet halfway across the
+		// overlap so translucent pixels are blended exactly once.
+		right := bounds[1]
+		if i+1 < len(ranges) {
+			right = (right + ranges[i+1][0]) / 2
+		}
+		tile := renderer.labelTile(label, originX, originY, deviceWidth, deviceHeight, left, right, bounds)
+		left = right
 		if tile.width <= 0 || tile.height <= 0 {
 			continue
 		}
@@ -388,12 +405,16 @@ func (renderer *glRenderer) labelTiles(label platform.TextLabel, deviceWidth, de
 	return renderer.tiles
 }
 
-func (renderer *glRenderer) labelTile(label platform.TextLabel, deviceWidth, deviceHeight, left, right int) labelTile {
-	tile := labelTile{left: left, right: right}
-	x0 := label.X + label.OriginX + float32(left)/renderer.scale
-	x1 := label.X + label.OriginX + float32(right)/renderer.scale
-	y0 := label.Y + label.OriginY
-	y1 := y0 + label.Height
+func (renderer *glRenderer) labelTile(label platform.TextLabel, originX, originY, deviceWidth, deviceHeight, left, right int, bounds [2]int) labelTile {
+	var tile labelTile
+	width := float32(bounds[1] - bounds[0])
+	tile.u = [2]float32{float32(left-bounds[0]) / width, float32(right-bounds[0]) / width}
+	// A label's quad covers whole device pixels so each texel lands on one of
+	// them; the quad is expressed in logical pixels for the shader.
+	x0 := float32(originX+left) / renderer.scale
+	x1 := float32(originX+right) / renderer.scale
+	y0 := float32(originY) / renderer.scale
+	y1 := float32(originY+deviceHeight) / renderer.scale
 	tile.corners = [4][2]float32{{x0, y0}, {x1, y0}, {x0, y1}, {x1, y1}}
 	alpha := float32(1)
 	// A plain text label's opacity is drawn as a tint; run colors carry their
@@ -422,7 +443,7 @@ func (renderer *glRenderer) labelTile(label platform.TextLabel, deviceWidth, dev
 			}
 		}
 	}
-	tile.texture, tile.width, tile.height = renderer.tileTexture(label, deviceWidth, deviceHeight, left, right)
+	tile.texture, tile.width, tile.height = renderer.tileTexture(label, deviceWidth, deviceHeight, bounds[0], bounds[1])
 	return tile
 }
 
@@ -453,8 +474,12 @@ func (renderer *glRenderer) tileTexture(label platform.TextLabel, deviceWidth, d
 	if len(label.Bitmap) == 0 && label.BitmapID != 0 {
 		return js.Undefined(), 0, 0
 	}
-	width, height, pixels, ok := renderer.rasterizeTile(label, deviceWidth, deviceHeight, left, right)
-	if !ok {
+	width, height := right-left, deviceHeight
+	if width <= 0 || height <= 0 || width > renderer.maxTex || height > renderer.maxTex {
+		return js.Undefined(), 0, 0
+	}
+	canvas := renderer.rasterizeTile(label, deviceWidth, height, left, width)
+	if !canvas.Truthy() {
 		return js.Undefined(), 0, 0
 	}
 	ctx := renderer.ctx
@@ -464,8 +489,7 @@ func (renderer *glRenderer) tileTexture(label platform.TextLabel, deviceWidth, d
 	ctx.Call("texParameteri", ctx.Get("TEXTURE_2D"), ctx.Get("TEXTURE_MAG_FILTER"), ctx.Get("LINEAR"))
 	ctx.Call("texParameteri", ctx.Get("TEXTURE_2D"), ctx.Get("TEXTURE_WRAP_S"), ctx.Get("CLAMP_TO_EDGE"))
 	ctx.Call("texParameteri", ctx.Get("TEXTURE_2D"), ctx.Get("TEXTURE_WRAP_T"), ctx.Get("CLAMP_TO_EDGE"))
-	ctx.Call("pixelStorei", ctx.Get("UNPACK_FLIP_Y_WEBGL"), false)
-	ctx.Call("texImage2D", ctx.Get("TEXTURE_2D"), 0, ctx.Get("RGBA"), width, height, 0, ctx.Get("RGBA"), ctx.Get("UNSIGNED_BYTE"), jsUint8(pixels))
+	ctx.Call("texImage2D", ctx.Get("TEXTURE_2D"), 0, ctx.Get("RGBA"), ctx.Get("RGBA"), ctx.Get("UNSIGNED_BYTE"), canvas)
 	entry := &glTexture{texture: texture, width: width, height: height, bytes: int64(width) * int64(height) * 4, used: renderer.frame}
 	renderer.textures[key] = entry
 	renderer.bytes += entry.bytes
@@ -495,37 +519,65 @@ func (renderer *glRenderer) evictCold() {
 	}
 }
 
-func (renderer *glRenderer) rasterizeTile(label platform.TextLabel, deviceWidth, deviceHeight, left, right int) (int, int, []byte, bool) {
-	width, height := right-left, deviceHeight
-	if width <= 0 || height <= 0 || width > renderer.maxTex || height > renderer.maxTex {
-		return 0, 0, nil, false
+// texImage2D consumes the canvas before returning. Reuse a single surface
+// across cache misses without reading its pixels back into WebAssembly.
+func (renderer *glRenderer) tileSurface(width, height int) (canvas, context js.Value) {
+	if !renderer.tileCanvas.Truthy() {
+		renderer.tileCanvas = renderer.runtime.document.Call("createElement", "canvas")
+		renderer.tileContext = renderer.tileCanvas.Call("getContext", "2d")
 	}
-	if len(label.Bitmap) > 0 {
-		source := renderer.runtime.bitmapCanvas(label)
-		if source.IsUndefined() || source.IsNull() {
-			return 0, 0, nil, false
+	canvas, context = renderer.tileCanvas, renderer.tileContext
+	if !context.Truthy() {
+		return js.Undefined(), js.Undefined()
+	}
+	// Resizing clears the backing store and resets the transform. Equal-size
+	// rows need both steps explicitly, including when switching to a bitmap.
+	oldWidth, oldHeight := canvas.Get("width").Int(), canvas.Get("height").Int()
+	if width == oldWidth && height == oldHeight {
+		context.Call("resetTransform")
+		context.Call("clearRect", 0, 0, width, height)
+	} else {
+		// Shrink before growing to avoid a large intermediate surface
+		// when a tall image is followed by a wide row.
+		if height < oldHeight {
+			canvas.Set("height", height)
 		}
-		canvas := renderer.runtime.document.Call("createElement", "canvas")
-		canvas.Set("width", width)
-		canvas.Set("height", height)
-		context := canvas.Call("getContext", "2d")
+		if width != oldWidth {
+			canvas.Set("width", width)
+		}
+		if height > oldHeight {
+			canvas.Set("height", height)
+		}
+	}
+	return canvas, context
+}
+
+func (renderer *glRenderer) rasterizeTile(label platform.TextLabel, deviceWidth, height, left, width int) js.Value {
+	var source js.Value
+	if len(label.Bitmap) > 0 {
+		source = renderer.runtime.bitmapCanvas(label)
+		if !source.Truthy() || (width == deviceWidth && width == label.BitmapWidth && height == label.BitmapHeight) {
+			return source
+		}
+	}
+	canvas, context := renderer.tileSurface(width, height)
+	if !canvas.Truthy() {
+		return js.Undefined()
+	}
+	if source.Truthy() {
 		sx := float64(left) * float64(label.BitmapWidth) / float64(deviceWidth)
 		sw := float64(width) * float64(label.BitmapWidth) / float64(deviceWidth)
 		context.Call("drawImage", source, sx, 0, sw, float64(label.BitmapHeight), 0, 0, width, height)
-		data := context.Call("getImageData", 0, 0, width, height).Get("data")
-		rgba := make([]byte, width*height*4)
-		if copied := js.CopyBytesToGo(rgba, data); copied != len(rgba) {
-			return 0, 0, nil, false
-		}
-		return width, height, premultipliedBGRA(rgba), true
+		return canvas
 	}
-	canvas := renderer.runtime.document.Call("createElement", "canvas")
-	canvas.Set("width", width)
-	canvas.Set("height", height)
-	context := canvas.Call("getContext", "2d")
 	context.Call("scale", renderer.scale, renderer.scale)
-	// Move the tile's device-pixel left edge to the texture's left edge.
-	context.Call("translate", -label.X-(label.OriginX+float32(left)/renderer.scale), -label.Y)
+	// Move the tile's device-pixel left edge to the texture's left edge. A
+	// warped label keeps its rasterization box relative to Y as before.
+	translateY := -label.Y
+	if !label.HasQuad {
+		translateY = -(label.Y + label.OriginY)
+	}
+	context.Call("translate", -label.X-(label.OriginX+float32(left)/renderer.scale), translateY)
 	local := label
 	local.Clipped = false
 	local.Clip = gfx.Rect{}
@@ -542,24 +594,7 @@ func (renderer *glRenderer) rasterizeTile(label platform.TextLabel, deviceWidth,
 			Baseline: label.Baseline,
 		})
 	}
-	data := context.Call("getImageData", 0, 0, width, height).Get("data")
-	rgba := make([]byte, width*height*4)
-	if copied := js.CopyBytesToGo(rgba, data); copied != len(rgba) {
-		return 0, 0, nil, false
-	}
-	return width, height, premultipliedBGRA(rgba), true
-}
-
-func premultipliedBGRA(rgba []byte) []byte {
-	pixels := make([]byte, len(rgba))
-	for index := 0; index < len(rgba); index += 4 {
-		alpha := rgba[index+3]
-		pixels[index] = byte(int(rgba[index+2]) * int(alpha) / 255)
-		pixels[index+1] = byte(int(rgba[index+1]) * int(alpha) / 255)
-		pixels[index+2] = byte(int(rgba[index]) * int(alpha) / 255)
-		pixels[index+3] = alpha
-	}
-	return pixels
+	return canvas
 }
 
 func (renderer *glRenderer) key(label platform.TextLabel) textKey {
@@ -633,6 +668,8 @@ func (renderer *glRenderer) Destroy() {
 		ctx.Call("deleteTexture", texture.texture)
 	}
 	renderer.textures = nil
+	renderer.tileCanvas = js.Undefined()
+	renderer.tileContext = js.Undefined()
 	ctx.Call("deleteBuffer", renderer.vbo)
 	ctx.Call("deleteProgram", renderer.program)
 	ctx.Call("deleteProgram", renderer.text)
@@ -645,13 +682,5 @@ func jsFloat32(values []float32) js.Value {
 	}
 	bytes := js.Global().Get("Uint8Array").New(array.Get("buffer"))
 	js.CopyBytesToJS(bytes, unsafe.Slice((*byte)(unsafe.Pointer(&values[0])), len(values)*4))
-	return array
-}
-
-func jsUint8(values []byte) js.Value {
-	array := js.Global().Get("Uint8Array").New(len(values))
-	if len(values) > 0 {
-		js.CopyBytesToJS(array, values)
-	}
 	return array
 }

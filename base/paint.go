@@ -3,6 +3,7 @@ package base
 import (
 	"github.com/vivaui/viva/gfx"
 	controlstyle "github.com/vivaui/viva/style"
+	"strings"
 )
 
 // PaintChild paints element i and what it holds.
@@ -470,10 +471,26 @@ func (f *Frame) paintText(n *Node) {
 			}
 			f.paintSelection()
 		}
+		set, linked := f.linkSet(n)
+		if linked {
+			f.beginLinks(set)
+		}
+		at := 0 // where the next line is looked for in n.Text, for a text with links
 		for k := int32(0); k < n.LineCount; k++ {
 			bounds := Rect{X: r.X, Y: r.Y + float32(k)*lh, Width: r.Width, Height: lh}
 			line := f.Lines[n.LineFirst+k]
-			f.paintLabel(n, line, bounds, style, alignment)
+			if linked {
+				// A line is a run of the text, but for the spaces a break drops and
+				// the ellipsis a cut last line ends with; that line draws as text.
+				if i := strings.Index(n.Text[at:], line); i >= 0 {
+					f.paintLinkedLabel(n, set, line, at+i, bounds, style, alignment)
+					at += i + len(line)
+				} else {
+					f.paintLabel(n, line, bounds, style, alignment)
+				}
+			} else {
+				f.paintLabel(n, line, bounds, style, alignment)
+			}
 			if n.TextDecor&textStrike != 0 {
 				f.paintStrike(line, bounds, style, alignment)
 			}
@@ -495,7 +512,12 @@ func (f *Frame) paintText(n *Node) {
 		f.addSelectableLine(n, n.Text, bounds, true)
 		f.paintSelection()
 	}
-	f.paintLabel(n, n.Text, bounds, style, alignment)
+	if set, linked := f.linkSet(n); linked {
+		f.beginLinks(set)
+		f.paintLinkedLabel(n, set, n.Text, 0, bounds, style, alignment)
+	} else {
+		f.paintLabel(n, n.Text, bounds, style, alignment)
+	}
 	if n.TextDecor&textStrike != 0 {
 		f.paintStrike(n.Text, bounds, style, alignment)
 	}

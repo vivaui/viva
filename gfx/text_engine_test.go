@@ -169,7 +169,7 @@ func TestItalicCanvasQueriesUseStyledEngineWithoutChangingLegacyMetrics(t *testi
 	if got := canvas.TextWidth("abc", 10); got != 15 {
 		t.Fatalf("legacy regular width = %v", got)
 	}
-	if engine.styledWidths != 2 || engine.styledCarets != 1 || engine.styledSelections != 1 || engine.styledHits != 1 {
+	if engine.styledWidths != 1 || engine.styledCarets != 1 || engine.styledSelections != 1 || engine.styledHits != 1 {
 		t.Fatalf("styled calls = %+v", engine)
 	}
 }

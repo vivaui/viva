@@ -606,3 +606,38 @@ func TestIMEModifierPressIsNotSentWithoutAnActiveField(t *testing.T) {
 		t.Fatal("a modifier press was sent to an input method that is not active")
 	}
 }
+
+func TestIMEAltGrUsesTheSpanishMappingInsteadOfTheEnginesBaseSymbol(t *testing.T) {
+	h := newIMEHarness(t)
+	h.focus(t)
+	h.ime.router.modifierKeys = newModifierTracker()
+	keymap := &xcbKeymap{first: 11, last: 92, perKeycode: 7, keysyms: make([]uint32, int(92-11+1)*7)}
+	set := func(code uint8, symbols ...uint32) { copy(keymap.keysyms[int(code-11)*7:], symbols) }
+	set(11, '2', '"', '2', '@', '@', 0x20ac, '@')
+	set(24, 'q', 'Q', 'q', 'Q', '\\', 0, '\\')
+	set(92, keysymAltR, 0, keysymLevel3, 0, 0, 0, 0)
+	for _, event := range []*xcbInputEvent{{Detail: 92, State: xcbMod2}, {Detail: 11, State: xcbMod2}, {Detail: 24, State: xcbMod2}} {
+		if err := h.ime.router.key(keymap, event, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(h.context.keys) != 1 || h.context.keys[0].keysym != keysymLevel3 {
+		t.Fatalf("the engine saw printable AltGr keys: %+v", h.context.keys)
+	}
+	if got := h.editor.String(); got != "@\\" {
+		t.Fatalf("typed %q, want @\\", got)
+	}
+	// A composition still owns its keys; the effective modifier now reaches
+	// the daemon even if XWayland left it out of the wire state.
+	h.ime.preedit("n", 1, true, text.Range{Start: 1, End: 1})
+	if err := h.ime.router.key(keymap, &xcbInputEvent{Detail: 11, State: xcbMod2}, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.context.keys) != 2 || h.context.keys[1].keysym != '@' || h.context.keys[1].state != xcbMod2|xcbMod5 {
+		t.Fatalf("engine did not get resolved key and state: %+v", h.context.keys)
+	}
+	h.context.keys[1].done(false)
+	if got := h.editor.String(); got != "@\\@" {
+		t.Fatalf("declined composition key = %q", got)
+	}
+}

@@ -93,6 +93,11 @@ const (
 	// draws none: Windows and Linux. macOS draws its own traffic lights, so
 	// WindowControlsStyle.Appearance has no effect there.
 	CapabilityWindowControls
+	// CapabilityDynamicWindowTransparency means Config.WindowTransparency
+	// can change the native window's composition without reopening it. macOS
+	// changes the layer and window opacity; Windows switches the clear between
+	// opaque and transparent on a DirectComposition surface.
+	CapabilityDynamicWindowTransparency
 )
 
 // Capabilities is a set of platform integrations.

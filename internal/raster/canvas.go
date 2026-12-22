@@ -104,6 +104,23 @@ func (c *Canvas) fill(s render.Scissor, r, g, b, a float32) {
 		}
 		return
 	}
+	// A constant source has only 256 possible results per channel.
+	// Amortize the tables over large fills and keep small spans scalar.
+	if (s.Right-s.Left)*(s.Bottom-s.Top) >= 4096 {
+		var blue, green, red, alpha [256]byte
+		for j := range 256 {
+			d := float32(j) * (1.0 / 255) * (1 - a)
+			blue[j], green[j], red[j], alpha[j] = unorm8(b+d), unorm8(g+d), unorm8(r+d), unorm8(a+d)
+		}
+		for y := s.Top; y < s.Bottom; y++ {
+			row := c.Pix[y*c.Stride+s.Left*4 : y*c.Stride+s.Right*4]
+			for len(row) >= 4 {
+				row[0], row[1], row[2], row[3] = blue[row[0]], green[row[1]], red[row[2]], alpha[row[3]]
+				row = row[4:]
+			}
+		}
+		return
+	}
 	for y := s.Top; y < s.Bottom; y++ {
 		i := y*c.Stride + s.Left*4
 		for x := s.Left; x < s.Right; x++ {

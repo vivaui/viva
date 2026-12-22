@@ -81,3 +81,37 @@ func TestALargePageThenASmallOneReleasesSlots(t *testing.T) {
 		t.Fatalf("the small page kept the large page's slots: graph=%d accessibility=%d", painter.frame.Graph().Slots(), cap(painter.accessibility))
 	}
 }
+
+// A labelled form has two hits but only one accessible node per field. Its
+// hit storage can shrink before the node slice reaches its own trim threshold.
+// The platform keeps the last published slice, even after the paint returns.
+func TestPlatformGetsTrimmedAccessibilityWhenAFormShrinks(t *testing.T) {
+	for _, initial := range []int{4000, 5000} {
+		count := initial
+		p := labelledPainter(t, func(c *gfx.Canvas) {
+			bounds := gfx.Rect{Width: 20, Height: 20}
+			for i := range count {
+				id := gfx.Item(i + 1)
+				c.HitWithLabel(id, bounds, "control")
+				c.HitLabel(id, bounds, "label", false)
+			}
+		})
+		count = 5
+		frame, err := p.repaint(frametrace.Invalidate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(frame.Accessibility) != count || cap(frame.Accessibility) > cap(p.publishedHits) || &frame.Accessibility[0] != &p.accessibility[0] {
+			t.Fatalf("form of %d left %d node slots for %d hits", initial, cap(frame.Accessibility), cap(p.publishedHits))
+		}
+		count = 0
+		frame, err = p.repaint(frametrace.Invalidate)
+		if err != nil || frame.Accessibility == nil || len(frame.Accessibility) != 0 {
+			t.Fatalf("missing explicit clear: %v", err)
+		}
+		frame, err = p.repaint(frametrace.Invalidate)
+		if err != nil || frame.Accessibility != nil {
+			t.Fatalf("unchanged page republished its tree: %v", err)
+		}
+	}
+}

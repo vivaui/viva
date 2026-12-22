@@ -138,13 +138,20 @@ func (b Box) Status(status style.Status) Box {
 //	if m.loading { f.Spinner() }
 func (f *Frame) Spinner() Box { return f.Box(kindSpinner) }
 
-// visible reports whether any of element n is inside the frame and every clip it sits
+// Visible reports whether any of element n is inside the frame and every clip it sits
 // in: the elements that animate ask for frames only then.
 func (f *Frame) Visible(n *Node) bool {
-	r := intersect(n.Rect, f.bounds)
-	for p := n.Parent; p >= 0 && r.Width > 0 && r.Height > 0; p = f.Nodes[p].Parent {
-		if f.Nodes[p].Flags&flagClip != 0 {
-			r = intersect(r, f.Nodes[p].Rect)
+	return f.inSight(n.Rect, n.Parent)
+}
+
+// inSight reports whether any part of r can be seen: inside the frame and every clip
+// from element from up to the root, as Visible asks of an element's own rectangle from
+// its parent. from is -1 when no element is around r.
+func (f *Frame) inSight(r Rect, from int32) bool {
+	r = intersect(r, f.bounds)
+	for ; from >= 0 && r.Width > 0 && r.Height > 0; from = f.Nodes[from].Parent {
+		if f.Nodes[from].Flags&flagClip != 0 {
+			r = intersect(r, f.Nodes[from].Rect)
 		}
 	}
 	return r.Width > 0 && r.Height > 0
@@ -153,4 +160,59 @@ func (f *Frame) Visible(n *Node) bool {
 func intersect(a, b Rect) Rect {
 	x, y := max(a.X, b.X), max(a.Y, b.Y)
 	return Rect{X: x, Y: y, Width: min(a.X+a.Width, b.X+b.Width) - x, Height: min(a.Y+a.Height, b.Y+b.Height) - y}
+}
+
+// inSightOrPoint is inSight for an anchor that may be a degenerate rectangle: a
+// point anchor (a caret, a captured pointer position) is in sight while the
+// point is.
+func (f *Frame) inSightOrPoint(r Rect, from int32) bool {
+	if r.Width <= 0 || r.Height <= 0 {
+		return f.pointInSight(r.X, r.Y, from)
+	}
+	return f.inSight(r, from)
+}
+
+func (f *Frame) pointInSight(x, y float32, from int32) bool {
+	if x < f.bounds.X || y < f.bounds.Y || x >= f.bounds.X+f.bounds.Width || y >= f.bounds.Y+f.bounds.Height {
+		return false
+	}
+	for ; from >= 0; from = f.Nodes[from].Parent {
+		if f.Nodes[from].Flags&flagClip == 0 {
+			continue
+		}
+		r := f.Nodes[from].Rect
+		if x < r.X || y < r.Y || x >= r.X+r.Width || y >= r.Y+r.Height {
+			return false
+		}
+	}
+	return true
+}
+
+// anchorInSight reports whether any part of a retained anchor can be seen in
+// this frame, following the anchor to the element that kept its caller's place
+// when the caller was kept.
+func (f *Frame) anchorInSight(anchor *layoutAnchor) bool {
+	if anchor == nil {
+		return false
+	}
+	from := int32(-1)
+	if anchor.frame == f && anchor.gen == f.gen && anchor.node >= 0 && int(anchor.node) < len(f.Nodes) {
+		from = anchor.node
+	} else {
+		for entry := anchor.memo; entry != nil && !entry.detached; entry = entry.parent {
+			if !entry.active {
+				break
+			}
+			location := entry.anchorLocation()
+			if location == nil || location.frame != f || location.gen != f.gen {
+				continue
+			}
+			if _, _, valid := f.page.memoSpan(entry); !valid {
+				break
+			}
+			from = location.node
+			break
+		}
+	}
+	return f.inSightOrPoint(anchor.rect, from)
 }

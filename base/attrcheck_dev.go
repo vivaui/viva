@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/style"
 )
 
@@ -90,7 +91,18 @@ func (f *Frame) checkAttributesOf(n *Node) {
 		if extra.hitOut != [4]float32{} && !engineHitKind(n.Kind) {
 			f.badAttribute(n, name, "HitOutset", "the pointer region grows beyond the rectangle only for the engine's own hits; this element declares its hit itself")
 		}
-		if !extra.hit.IsZero() && !engineHitKind(n.Kind) && n.Kind != kindSplitter {
+		hit := extra.hit
+		if n.Kind == kindSwitch {
+			// The switch takes its cursor from HitWith and owns its role
+			// and state. A matching role is harmless, an override is not.
+			hit.Cursor = 0
+			if hit.Role == gfx.RoleSwitch {
+				hit.Role = 0
+			}
+			if !hit.IsZero() {
+				f.badAttribute(n, name, "HitWith", "a Switch accepts only Cursor and its own RoleSwitch")
+			}
+		} else if !hit.IsZero() && !engineHitKind(n.Kind) && n.Kind != kindSplitter {
 			f.badAttribute(n, name, "HitWith", "this element declares its own hit; HitWith's options do not replace it")
 		}
 	}

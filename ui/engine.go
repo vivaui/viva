@@ -59,6 +59,9 @@ type Layout = base.Layout
 type LayoutContext = base.LayoutContext
 type ListAlign = base.ListAlign
 type ListRow = base.ListRow
+
+// TextLink is a run of a Text, Paragraph or Wrap that is a link; see Box.Links.
+type TextLink = base.TextLink
 type ListState = base.ListState
 type Look = base.Look
 type MenuItem = base.MenuItem

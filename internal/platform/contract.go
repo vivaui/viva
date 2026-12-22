@@ -60,8 +60,11 @@ type Config struct {
 	// alpha is what shows what is behind it. Adapters that cannot composite
 	// ignore it, and app.Config only sets it where they report the capability.
 	Transparent bool
-	// OnTransparentChange, when set with Transparent, is told once the window
-	// exists whether the desktop shows through it. It is false where the
+	// WindowTransparency selects a transparent clear and desktop composition
+	// for adapters that can change both on an existing window.
+	WindowTransparency func() bool
+	// OnTransparentChange reports composition at creation and after transitions.
+	// It is false where the
 	// adapter could not composite the window (no compositing manager, or a
 	// window kind that has no alpha surface).
 	OnTransparentChange func(active bool)
@@ -701,6 +704,9 @@ type KeyEvent struct {
 	// Typed is the text a printable key types with the modifiers in effect,
 	// set on the press of a terminal that asked for releases (see gfx.KeyEvent).
 	Typed string
+	// AltGr identifies ISO_Level3_Shift and the keys it resolves; it is not
+	// an ordinary right Alt (see gfx.KeyEvent).
+	AltGr bool
 	// Win32 is the console key identity on Windows; other platforms leave it zero.
 	Win32 gfx.Win32Key
 }
@@ -765,6 +771,14 @@ type AccessibilitySelection struct {
 	Valid      bool
 }
 
+// AccessibilityPatch describes the changed half-open range in a complete
+// snapshot. Only a consumer holding version N-1 with the same geometry and
+// count may apply version N incrementally. Zero requests a full replacement.
+type AccessibilityPatch struct {
+	Version    uint64
+	First, End int
+}
+
 // Frame is the complete renderer state for one repaint.
 type Frame struct {
 	Update     render.Update
@@ -772,8 +786,9 @@ type Frame struct {
 	TextLabels []TextLabel
 	// Accessibility, when non-nil, replaces the window's accessibility tree; an empty
 	// non-nil slice clears it. Nil leaves the current tree as it is.
-	Accessibility []AccessibilityNode
-	TextInput     TextInputUpdate
+	Accessibility      []AccessibilityNode
+	AccessibilityPatch AccessibilityPatch
+	TextInput          TextInputUpdate
 	// NativeViews, when non-nil, replaces the places the window shows its native views (see
 	// NativeView); an empty non-nil slice takes them all away.
 	NativeViews []NativeView
@@ -1002,8 +1017,23 @@ func (waker *Waker) Unbind() {
 // (Redrawing); zero, the default, posts every wake at once.
 func (waker *Waker) SetSpacing(spacing time.Duration) {
 	waker.mu.Lock()
+	defer waker.mu.Unlock()
+	if waker.spacing == spacing {
+		return
+	}
 	waker.spacing = spacing
-	waker.mu.Unlock()
+	// A monitor change must not leave a pending wake on the old grid.
+	// Keep its reasons and re-evaluate the deadline under the posting lock.
+	if waker.held {
+		waker.dropHeld()
+		waker.schedule()
+	} else if spacing == 0 {
+		waker.posted = false
+		waker.stopRetry()
+	}
+	if spacing == 0 {
+		waker.last = time.Time{}
+	}
 }
 
 // Redrawing records that a redraw is starting, and returns the reasons of the wakes it
@@ -1022,16 +1052,6 @@ func (waker *Waker) Redrawing() frametrace.Reason {
 	}
 	waker.mu.Unlock()
 	return reasons
-}
-
-// Note records a reason for the redraw a wake already on its way will run, without waking
-// again.
-func (waker *Waker) Note(reason frametrace.Reason) {
-	waker.mu.Lock()
-	if waker.wake != nil {
-		waker.reasons |= reason
-	}
-	waker.mu.Unlock()
 }
 
 // dropHeld forgets a held wake; the lock is held.
@@ -1053,6 +1073,11 @@ func (waker *Waker) WakeFor(reason frametrace.Reason) {
 		return
 	}
 	waker.reasons |= reason
+	waker.schedule()
+}
+
+// schedule posts or holds the merged request with the lock held.
+func (waker *Waker) schedule() {
 	if waker.spacing == 0 {
 		waker.wake()
 		return
@@ -1299,6 +1324,7 @@ func (input TextInput) CutAllowed() bool {
 
 // TextState is the complete platform-neutral state mirrored by NSTextInputClient.
 type TextState struct {
+	index textIndex
 	// SelectionReversed preserves the moving end of a backwards selection.
 	SelectionReversed bool
 	Value             string
@@ -1481,7 +1507,7 @@ func EditorState(editor *text.Editor) TextState {
 		Composing:            composing,
 		TentativeComposition: editor.TentativeCompositionEnabled(),
 		CompositionIdentity:  editor.TentativeCompositionIdentity(),
-	}
+	}.WithEditorIndex(editor)
 }
 
 // appearanceObserver is who hears that the system's light or dark preference may

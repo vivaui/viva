@@ -144,6 +144,8 @@ type hoverState struct {
 	body        func()
 	children    func()
 	paintCard   func(*ui.DrawContext)
+	card        *Card
+	closeFn     func()
 }
 
 // View declares the hover card and returns the anchor element. label names the
@@ -165,7 +167,9 @@ func View(label string, card *Card) ui.Box {
 		// the same functions, as the other page views do.
 		state.children = func() { state.declareChildren() }
 		state.paintCard = func(d *ui.DrawContext) { state.paintSurface(d) }
+		state.closeFn = state.closeForSight
 	}
+	state.card = card
 
 	anchorID := anchor.N().ID
 	contentID := ui.ID()
@@ -189,8 +193,21 @@ func View(label string, card *Card) ui.Box {
 	if !state.isOpen(card) {
 		return anchor
 	}
+	ui.WatchAnchor(anchor, state.closeFn)
 	state.declare(card, label, contentID, anchor)
 	return anchor
+}
+
+// closeForSight closes the card when its anchor is scrolled wholly out of sight,
+// as the pointer leaving it closes it, reporting the change to the caller.
+func (state *hoverState) closeForSight() {
+	card := state.card
+	if card == nil {
+		return
+	}
+	state.pendingOpen, state.pendingClose = false, false
+	state.setOpen(card, false)
+	state.contentRect = gfx.Rect{}
 }
 
 // isOpen is the card's open state: the caller's when it owns one, else the

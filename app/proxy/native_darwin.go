@@ -14,7 +14,7 @@ import (
 func nativeSystemProxy(ctx context.Context, target *url.URL) (*url.URL, error) {
 	proxy, err := darwinplatform.SystemProxyContext(ctx, target.String())
 	if errors.Is(err, darwinplatform.ErrProxyUnavailable) {
-		return nil, fmt.Errorf("%w: %v", errSystemProxyUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	return proxy, err
 }

@@ -73,7 +73,7 @@ func newCPUWindow(view unsafe.Pointer, clear platform.Color, rectangles []render
 // the native label picture the Metal path also makes.
 type coreTextRasterizer struct{}
 
-func (coreTextRasterizer) Rasterize(label platform.TextLabel, scale float32, skip, width, height int, allowLCD bool) ([]byte, bool, error) {
+func (coreTextRasterizer) Rasterize(label platform.TextLabel, scale float32, skip, width, height int, allowLCD bool, dst []byte) ([]byte, bool, error) {
 	if width < 1 || height < 1 || !(scale > 0) {
 		return nil, false, fmt.Errorf("darwin: invalid label window %dx%d at %g", width, height, scale)
 	}
@@ -85,7 +85,7 @@ func (coreTextRasterizer) Rasterize(label platform.TextLabel, scale float32, ski
 	if staging.count == 0 {
 		return nil, false, nil
 	}
-	pixels := make([]byte, width*height*4)
+	pixels := dst
 	status := C.viva_label_bitmap(
 		staging.labels(),
 		C.double(scale),
@@ -128,6 +128,11 @@ func (c *cpuWindow) apply(frame Frame) (bool, error) {
 		c.needOverlay = true
 	}
 	return c.scene.Apply(frame)
+}
+
+func (c *cpuWindow) setClearColor(color platform.Color) {
+	c.scene.Clear = scene.Color{Red: float32(color.Red), Green: float32(color.Green), Blue: float32(color.Blue), Alpha: float32(color.Alpha)}
+	c.scene.DamageAll()
 }
 
 // present draws what changed and shows it: the view picks a surface the window

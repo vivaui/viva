@@ -101,6 +101,14 @@ func (s *EffectState[T, K]) Sequential() *EffectState[T, K] {
 	return s
 }
 
+// Cancel stops the run in flight and forgets the state's key and result, as a
+// user-facing Cancel button needs: the page cancels on its own when the effect
+// disappears or its window closes, but an application's own control has to reach
+// the same path. A later declaration starts the work again. The page still owns
+// the effect while it is declared, so Cancel is for stopping work the user asked
+// to stop, not for taking an effect away from the page.
+func (s *EffectState[T, K]) Cancel() { s.cancel() }
+
 // Effect declares state's work for key in the page. The same key does not
 // start it again; a different key cancels the run and starts a new one. By
 // default the new run starts before the cancelled one returned, so the two can

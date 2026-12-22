@@ -34,7 +34,7 @@ func (ime *linuxIME) sameOwner() bool {
 }
 
 func (ime *linuxIME) current() bool {
-	return !ime.dead && ime.context != nil && !ime.text.closed && ime.text.enabled &&
+	return !ime.dead && ime.context != nil && !ime.text.closed && ime.text.enabled && !ime.text.input.DisableIME &&
 		ime.app.firstErr == nil && !ime.app.quit && ime.sameOwner()
 }
 
@@ -42,12 +42,12 @@ func (ime *linuxIME) current() bool {
 // field. It does not require the context to be published on ime yet: a daemon
 // can send the first update while the context is still being created.
 func (ime *linuxIME) contextCurrent(epoch uint64) bool {
-	return ime.epoch == epoch && !ime.dead && !ime.text.closed && ime.text.enabled &&
+	return ime.epoch == epoch && !ime.dead && !ime.text.closed && ime.text.enabled && !ime.text.input.DisableIME &&
 		ime.app.firstErr == nil && !ime.app.quit && ime.sameOwner()
 }
 
 func (ime *linuxIME) keyCurrent(epoch uint64) bool {
-	return ime.epoch == epoch && !ime.text.closed && ime.text.enabled &&
+	return ime.epoch == epoch && !ime.text.closed && ime.text.enabled && !ime.text.input.DisableIME &&
 		(ime.phase == nil || ime.active || ime.dead) && ime.app.firstErr == nil && !ime.app.quit && ime.sameOwner()
 }
 

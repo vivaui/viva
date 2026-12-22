@@ -122,7 +122,6 @@ mistakes an absence for an oversight. Items marked *measured* were tried or size
 
 | Gap | Platform | Reason |
 | --- | --- | --- |
-| Native Wayland in the default build | Linux | Only XCB is spoken, so a Wayland session runs through XWayland; speaking Wayland directly — a window system, input stack and frame of Viva's own — is a project of its own. The opt-in GTK 3 shell (`-tags vivagtk`, see [Platforms](../website/content/guides/en/platforms.md)) is a native Wayland client instead: GTK owns the window, the seat and the input method, and Viva draws into a subsurface. |
 | Smooth scrolling (`Precise`) | Linux | It needs XInput2 valuators, and a window that selects XI2 events stops receiving the core pointer events, so the whole pointer path would move. The test machine's Xvnc has no scroll valuator, so the code could not be verified; none was added. |
 | Text Services Framework | Windows | IMM32 is used (candidate placement, reconversion, clause styling). TSF means implementing `ITextStoreACP`; not done. |
 | Toast notifications | Windows | They need a Start-menu shortcut carrying an AppUserModelID, and NSIS cannot write that property without a plugin. A balloon is shown instead. The process AppUserModelID is set only when the application sets `Config.Class`, so a pinned shortcut and its window group together. |
@@ -131,7 +130,7 @@ mistakes an absence for an oversight. Items marked *measured* were tried or size
 | A native application menu | Windows, Linux | macOS installs an application menu bar with `Application.SetMenuBar`; Windows and Linux build the menu in the window with `components.Menubar`, as the platform's own menu bar is not part of the contract there. |
 | Colour management, HDR, wide gamut | all | Every backend writes sRGB-ish values; nothing converts. Not measured. |
 | Arm64 UI Automation | Windows | The floating-point thunk exists for amd64 only. |
-| AppImage | Linux | AppImage needs an external runtime binary. `viva package` makes tar.gz, .deb, a PKGBUILD for Arch, and (with `--format rpm`) an .rpm. The .rpm is checked with rpm 6's `rpm -qpl`, `rpm -qpi` and `rpm -K --nosignature`, and installed on Fedora 44 aarch64 with dnf (install, `rpm -V`, run, desktop-file-validate, remove). The GUI and amd64 on Fedora are not yet run. |
+| AppImage | Linux | `viva package --format appimage` writes a SquashFS 4.0 image in Go and prepends a type 2 runtime the caller passes with `--appimage-runtime FILE` (the runtime is not bundled; AppImage/type2-runtime publishes one per architecture). Checked on Ubuntu 22.04 x86_64: `unsquashfs -ll -o OFFSET` listed the image, the runtime's own `--appimage-extract` unpacked it, and a fixture AppImage ran through the FUSE runtime and with `APPIMAGE_EXTRACT_AND_RUN=1`, passing arguments and setting `APPIMAGE` and `APPDIR`. The Motty window started from an AppImage, desktop integration (appimaged/AppImageLauncher), and arm64 execution are not yet run; AppImages do not self-update. |
 | A flat accessibility tree | Windows, macOS | Every node hangs from the window; Linux derives parents from geometry. |
 | XIM input | Linux | Composition goes through IBus (IBus and Fcitx5's IBus frontend) or Fcitx 4's own protocol; XIM-only applications cannot compose. |
 | Text in arbitrary quads | Windows, Linux, Web, headless | `Canvas.LabelQuad` warps a line into a general quad on macOS and WebGL2. Canvas2D approximates it with horizontal strips and a corner-to-corner tint gradient. Windows, Linux and headless paint the line axis-aligned in its bounds, readable but unwarped. `Canvas.FillQuad` is two triangles and draws on every backend. |
@@ -144,20 +143,34 @@ X11 with software Vulkan. macOS is arm64; Intel Macs, their GPUs, IME and text
 rasterization are not part of that matrix. The Linux machine's software renderer
 is evidence for behavior, not for GPU performance.
 
-The scenarios run against the default XCB build. The GTK 3 shell is vetted and
+The default Linux build selects XCB on X11 and GTK 3 on native Wayland.
+The text-input workflow checks both paths and Wayland Vulkan presentation.
+The forced GTK 3 shell is vetted and
 tested with `-tags vivagtk`: its contracts and the GTK input-method path run under
 X11 in CI, and its Wayland-only paths — the subsurface, the seat and the input
 regions — run in the text-input workflow against a nested weston compositor.
 
 ## Machines without a GPU
 
-A window needs a graphics driver, not a GPU. Windows falls back to WARP, Direct3D's
-software device, by itself. Linux draws a window with Vulkan when a hardware device
-exists; otherwise it draws with the CPU rasterizer (`internal/raster`) and presents the
-changed region through XCB, without a Vulkan driver. A software Vulkan device (Mesa's
-lavapipe) is treated as no hardware acceleration and replaced by the CPU renderer unless
-`VIVA_LINUX_RENDERER=vulkan` asks for it; `VIVA_SOFTWARE_RENDERING=1` forces the CPU on
-any machine. The CPU path blends text with the same per-channel LCD antialiasing as the
+Windows falls back to WARP, Direct3D's software device. Set
+`VIVA_SOFTWARE_RENDERING=1` to exercise WARP for windows, device recovery and offscreen
+rendering even on a machine with a hardware driver.
+
+Linux prefers hardware Vulkan. If only software Vulkan (such as Mesa's lavapipe) is
+available, a new window can select the CPU rasterizer (`internal/raster`) before creating
+a Vulkan logical device. `VIVA_LINUX_RENDERER=vulkan` allows software Vulkan.
+`VIVA_SOFTWARE_RENDERING=1` takes precedence and forces CPU rendering.
+Local X11 connections can send large updates through MIT-SHM 1.2. If the extension,
+file descriptor or shared transfer fails, the same frame goes through ordinary XCB
+PutImage. Remote connections use PutImage directly.
+
+CPU rendering on macOS and Linux reuses pixels for vertical text scrolling when the
+visible layers, clips and background match. A cursor, selection or overlay can require
+repainting instead. The display always receives the moved region as well as newly
+exposed rows. Run `BenchmarkCPUScrollRows` in `internal/platform/linux` to measure
+composition with the native text engine at 100%, 150% and 200% scale.
+
+On Linux, the CPU path blends text with the same per-channel LCD antialiasing as the
 GPU when the desktop asks for it and the window is opaque, and in grayscale otherwise; on
 a compositing desktop it also draws the transparent frame margin (shadow and round
 corners) of a custom-titlebar window. If the CPU renderer cannot start either,

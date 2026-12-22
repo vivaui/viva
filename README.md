@@ -30,9 +30,9 @@ nothing bundled beside it.
 ## Why Viva
 
 - **Small and quiet.** A stripped `hello` is 5.7 MiB on macOS, 6.2 MiB on Windows
-  and 6.6 MiB on Linux. Rendering is event-driven: an idle window runs no frame
+  and 7.2 MiB on Linux (amd64). Rendering is event-driven: an idle window runs no frame
   loop, no timers and no polling.
-- **Truly native.** Real Cocoa, Win32 and XCB windows, native menus, tray icons,
+- **Truly native.** Cocoa, Win32, Wayland and X11 windows, native menus, tray icons,
   the system's own secret store, and input methods that compose at the caret —
   Chinese, Japanese and Korean included.
 - **Accessible from day one.** One semantic tree is mirrored into
@@ -97,9 +97,9 @@ assistants the programming model. `viva build` produces the release program and
 [release](https://github.com/vivaui/viva/releases); the current one is `v0.7.1`.
 
 Requirements: Go 1.26+ (fetched when missing). macOS needs the Xcode
-command-line tools; Linux needs X11 with the system XCB, Pango and Cairo, and
-uses Vulkan when present; Windows needs nothing extra. Viva loads system
-libraries at runtime and bundles none.
+command-line tools. Linux needs Pango and Cairo, plus GTK 3 for native Wayland
+or XCB for X11. Viva selects the backend at startup and uses Vulkan when
+available. Windows needs nothing extra. Viva loads system libraries at runtime.
 
 ## Built for real desktop work
 

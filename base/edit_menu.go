@@ -31,20 +31,13 @@ func (p *Page) addEditMenu(b Box, field *Field, area bool) {
 		return
 	}
 	if entry := p.fieldRoutes[b.N().ID]; entry != nil {
+		p.editMenusFn = (*Page).declareEditMenus
 		entry.editMenu, entry.layer = true, WidgetsOf(c.f).layer
 	}
 }
 
 // declareEditMenus declares the edit menus of the fields of the paint.
 func (p *Page) declareEditMenus() {
-	c := current()
-
-	if !p.editFocus.IsZero() {
-		if canvas := c.f.Surface; canvas != nil {
-			canvas.RequestFocusOnce(p.editFocus)
-		}
-		p.editFocus = gfx.ID{}
-	}
 	var labels EditMenuLabels
 	if p.config.EditMenu != nil {
 		labels = *p.config.EditMenu

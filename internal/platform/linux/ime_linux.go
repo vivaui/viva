@@ -150,6 +150,15 @@ func (ime *linuxIME) sync() {
 	if ime.dead || ime.text.closed || ime.app.firstErr != nil || ime.app.quit {
 		return
 	}
+	if ime.text.input.DisableIME {
+		// A raw-key surface must not wait for pending IME answers. Destroying
+		// the old context dismisses candidates and invalidates its callbacks;
+		// restoring text focus creates a fresh context in the selected daemon.
+		if ime.context != nil {
+			ime.retire()
+		}
+		return
+	}
 	if ime.context != nil && !ime.sameOwner() {
 		// The shared app layer settles the outgoing editor's tentative
 		// composition before publishing a different target; this only drops
@@ -247,10 +256,9 @@ func (ime *linuxIME) updateSurrounding() {
 	}
 	var sources surroundingState
 	if !ime.text.input.Secure && !ime.text.input.Terminal {
-		state := ime.text.state
-		sources = surroundingState{Value: state.Value, Selection: state.Selection, Composition: state.Composition, Composing: state.Composing}
+		sources = ime.text.state
 	}
-	if ime.hasSources && sources == ime.sources {
+	if ime.hasSources && sameSurrounding(&sources, &ime.sources) {
 		return
 	}
 	previous := ime.window
@@ -373,7 +381,7 @@ func (ime *linuxIME) release(keymap *xcbKeymap, event *xcbInputEvent) {
 	if !ime.current() || !ime.active || !ime.focused || event.Detail < 8 {
 		return
 	}
-	keysym := keymap.keysym(event.Detail, event.State)
+	keysym := keymap.modifierKeysym(event.Detail, event.State)
 	if keysym == 0 {
 		return
 	}

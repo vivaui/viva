@@ -329,17 +329,15 @@ func (store *Store) Apply(changes []scene.Change) (Update, error) {
 				first = oldCount
 			}
 		case len(appended) > 0 && len(appended) == len(inserted) && oldCount > 0:
-			// Insertions in the middle of the page move the tail of paint
-			// order, but the scene's neighbour links say exactly where each
-			// new shape goes. Splicing it in and renumbering the slots after
-			// it costs one shift of the instance list instead of re-flattening
-			// and re-uploading the whole page. A shape inserted inside a group
-			// is placed by the rebuild below.
-			for _, change := range appended {
+			// Linking puts each new shape after its dependencies. A chain of
+			// root siblings in that order needs only one gap and one reindex.
+			// Resolve the next run against the updated slots: its anchor may
+			// have moved or been inserted by an earlier run.
+			for len(appended) > 0 {
 				at := 0
-				if change.PreviousSibling != 0 {
-					slot, _ := change.PreviousSibling.Slot()
-					instance := store.instanceIndex(slot, change.PreviousSibling)
+				if previous := appended[0].PreviousSibling; previous != 0 {
+					slot, _ := previous.Slot()
+					instance := store.instanceIndex(slot, previous)
 					if instance < 0 {
 						if err := store.rebuild(changes, inserted); err != nil {
 							return Update{}, err
@@ -348,13 +346,19 @@ func (store *Store) Apply(changes []scene.Change) (Update, error) {
 					}
 					at = instance + 1
 				}
-				store.rectangles = append(store.rectangles, Rectangle{})
-				copy(store.rectangles[at+1:], store.rectangles[at:])
-				store.rectangles[at] = rectangleOf(change)
-				store.reindexFrom(at)
-				if first > at {
-					first = at
+				run := 1
+				for run < len(appended) && appended[run].PreviousSibling == appended[run-1].ID {
+					run++
 				}
+				end := len(store.rectangles)
+				store.rectangles = slices.Grow(store.rectangles, run)[:end+run]
+				copy(store.rectangles[at+run:], store.rectangles[at:end])
+				for offset, change := range appended[:run] {
+					store.rectangles[at+offset] = rectangleOf(change)
+				}
+				store.reindexFrom(at)
+				first = min(first, at)
+				appended = appended[run:]
 			}
 			if last < len(store.rectangles)-1 {
 				last = len(store.rectangles) - 1

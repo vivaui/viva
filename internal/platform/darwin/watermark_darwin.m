@@ -4,6 +4,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <CoreText/CoreText.h>
 #include "watermark_darwin.h"
+#include "language_font.h"
 
 static const size_t watermarkMaxTileSize = 8192;
 static const size_t watermarkMaxTilePixels = 16u << 20;
@@ -47,20 +48,22 @@ static CGContextRef watermarkCreateTileContext(size_t width, size_t height) {
 // These helpers share production font metrics, pattern ownership and coverage
 // geometry with the native contract test, which does not rasterize text.
 static CTLineRef watermarkCreateLine(NSString *text, NSString *family, CGFloat size, CGFloat weight, CGColorRef color) {
-    NSFont *font = [NSFont systemFontOfSize:size weight:weight];
+    NSFont *base = [NSFont systemFontOfSize:size weight:weight];
     if (family.length > 0) {
         NSFontDescriptor *descriptor = [NSFontDescriptor fontDescriptorWithFontAttributes:@{
             NSFontFamilyAttribute: family,
             NSFontTraitsAttribute: @{NSFontWeightTrait: @(weight)},
         }];
-        font = [NSFont fontWithDescriptor:descriptor size:size] ?: font;
+        base = [NSFont fontWithDescriptor:descriptor size:size] ?: base;
     }
+    CTFontRef font = viva_language_font((CTFontRef)CFRetain(base));
     NSAttributedString *string = [[NSAttributedString alloc] initWithString:text attributes:@{
-        (id)kCTFontAttributeName: font,
+        (id)kCTFontAttributeName: (id)font,
         (id)kCTForegroundColorAttributeName: (id)color,
     }];
     CTLineRef line = CTLineCreateWithAttributedString((CFAttributedStringRef)string);
     [string release];
+    CFRelease(font);
     return line;
 }
 

@@ -151,7 +151,11 @@ type PointerEvent struct {
 	Viewport         Size
 	Target           ID
 	Captured         bool
-	ClickCount       int
+	// OnSurface reports a BlockSurface under the pointer, such as the
+	// padding of a menu. A zero Target there is not empty window space.
+	// During capture Target still names the control that owns the press.
+	OnSurface  bool
+	ClickCount int
 	// Device is what the event comes from, and PointerID tells apart the
 	// fingers or pens touching at once; a mouse is pointer 0.
 	Device    PointerDevice
@@ -221,6 +225,11 @@ type KeyEvent struct {
 	// Alt, and when the platform cannot say. A terminal that shows another
 	// machine's desktop uses it where the remote names characters.
 	Typed string
+	// AltGr marks the physical ISO_Level3_Shift key and keys typed with it.
+	// Key remains KeyAltRight on that modifier press. It is distinct from an
+	// ordinary right Alt; a remote desktop can use the resolved character
+	// without forwarding this local layout modifier.
+	AltGr bool
 	// Win32 is the console key record on Windows; other platforms leave it zero.
 	Win32 Win32Key
 }

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 	"github.com/vivaui/viva/ui"
@@ -355,6 +356,70 @@ func TestListSelectAll(t *testing.T) {
 	}
 	if m.selection.Len() != 4 {
 		t.Fatalf("Primary+A chose %d of 4", m.selection.Len())
+	}
+}
+
+func TestListSelectAllFromBackground(t *testing.T) {
+	m := newSelecting("alpha", "beta", "gamma", "delta")
+	background := gfx.Item(100)
+	view := func() {
+		ui.Column().Fill().Pad(8).Children(func() {
+			ui.List(&m.list, len(m.names), m.rowFn).Grow(1).
+				HitWith(background, "List background", gfx.HitOptions{Role: gfx.RoleGroup})
+		})
+	}
+	d := openPage(t, view)
+	d.click("beta")
+	bounds := d.hit("List background").Bounds
+	if err := d.driver.Click(bounds.X+bounds.Width/2, bounds.Y+bounds.Height-2); err != nil {
+		t.Fatal(err)
+	}
+	if d.Focused() != "List background" {
+		t.Fatalf("clicking the list background focused %q", d.Focused())
+	}
+	if _, err := d.driver.ShortcutChord(keymap.Primary, 'a'); err != nil {
+		t.Fatal(err)
+	}
+	if m.selection.Len() != len(m.names) {
+		t.Fatalf("Primary+A from the list background chose %d of %d", m.selection.Len(), len(m.names))
+	}
+}
+
+func TestListSelectAllDefersToHostShortcut(t *testing.T) {
+	m := newSelecting("alpha", "beta", "gamma", "delta")
+	background := gfx.Item(101)
+	view := func() {
+		ui.Column().Fill().Pad(8).Children(func() {
+			ui.List(&m.list, len(m.names), m.rowFn).Grow(1).
+				HitWith(background, "List background", gfx.HitOptions{Role: gfx.RoleGroup})
+		})
+	}
+	calls := 0
+	d := openPageWith(t, ui.PageConfig{View: view}, app.Config{
+		OnShortcut: func(event gfx.KeyEvent) gfx.EventResult {
+			if event.Modifiers == keymap.Primary && event.Text == "a" {
+				calls++
+				return gfx.EventResult{Handled: true}
+			}
+			return gfx.EventResult{}
+		},
+	})
+	d.click("beta")
+	bounds := d.hit("List background").Bounds
+	if err := d.driver.Click(bounds.X+bounds.Width/2, bounds.Y+bounds.Height-2); err != nil {
+		t.Fatal(err)
+	}
+	if d.Focused() != "List background" {
+		t.Fatalf("clicking the list background focused %q", d.Focused())
+	}
+	if handled, err := d.driver.ShortcutChord(keymap.Primary, 'a'); !handled || err != nil {
+		t.Fatalf("host Primary+A: handled=%v err=%v", handled, err)
+	}
+	if calls != 1 {
+		t.Fatalf("host shortcut ran %d times, want once", calls)
+	}
+	if m.selection.Len() != 1 {
+		t.Fatalf("host Primary+A changed the list choice to %d rows", m.selection.Len())
 	}
 }
 

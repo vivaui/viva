@@ -78,19 +78,18 @@ func (peaks *shrinkPeaks) raise(now shrinkPeaks) {
 // alone: the check is cheap, but rebuilding its storage would not be.
 func (p *Page) wasteful() bool {
 	r := &p.recent
-	waste := func(recent, peak, capacity int) bool {
-		return capacity > shrinkFloor && peak > shrinkFloor && recent*shrinkRatio < peak
+	waste := func(recent, peak int) bool {
+		return peak > shrinkFloor && recent*shrinkRatio < peak
 	}
-	return waste(r.nodes, p.peaks.nodes, cap(p.Nodes)) ||
-		waste(r.scopes, p.peaks.scopes, cap(p.scopes)) ||
-		waste(r.keys, p.peaks.keys, len(p.keys)+1) ||
-		waste(r.intKeys, p.peaks.intKeys, len(p.intKeys)+1) ||
-		waste(r.bound, p.peaks.bound, len(p.Bound)+1) ||
-		waste(r.names, p.peaks.names, len(p.names)+1) ||
-		waste(r.memos, p.peaks.memos, len(p.memos)+1) ||
-		waste(r.states, p.peaks.states, len(p.States)+1) ||
-		waste(r.nodes, p.peaks.nodes, cap(p.memoBoxes)) ||
-		waste(r.stateSeq, p.peaks.stateSeq, len(p.ctx.stateSeq)+1)
+	return waste(r.nodes, p.peaks.nodes) ||
+		waste(r.scopes, p.peaks.scopes) ||
+		waste(r.keys, p.peaks.keys) ||
+		waste(r.intKeys, p.peaks.intKeys) ||
+		waste(r.bound, p.peaks.bound) ||
+		waste(r.names, p.peaks.names) ||
+		waste(r.memos, p.peaks.memos) ||
+		waste(r.states, p.peaks.states) ||
+		waste(r.stateSeq, p.peaks.stateSeq)
 }
 
 // shrinkIfWasteful gives back the room a paint no longer needs. It runs at the
@@ -106,6 +105,22 @@ func (p *Page) shrinkIfWasteful(Surface *gfx.Canvas) {
 		return
 	}
 	p.Nodes = shrinkSlice(p.Nodes)
+	// Only consecutive declarations can move a held button. Once a scope
+	// has missed a paint its guard has no history to contribute. Key slots,
+	// including quarantined ones, belong to the scope independently.
+	for i, s := range p.scopes {
+		if s == nil || s.epoch == p.epoch {
+			continue
+		}
+		if s.keys.Next == 0 && s.keySub == 0 {
+			p.scopes[i] = nil
+		} else {
+			s.labels, s.prev, s.ids = nil, nil, nil
+		}
+	}
+	for len(p.scopes) > 0 && p.scopes[len(p.scopes)-1] == nil {
+		p.scopes = p.scopes[:len(p.scopes)-1]
+	}
 	p.scopes = shrinkSlice(p.scopes)
 	p.keys = shrinkMap(p.keys, p.peaks.keys)
 	p.intKeys = shrinkMap(p.intKeys, p.peaks.intKeys)

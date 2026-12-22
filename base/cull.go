@@ -123,7 +123,9 @@ func (f *Frame) prepareRuns() {
 	}
 	for i := range f.Nodes {
 		n := &f.Nodes[i]
-		if n.First < 0 || n.OutOfFlow != 0 || n.Kind != KindContainer || n.Dir != row && n.Dir != column {
+		// Children are appended in declaration order. Even counting all
+		// descendants and detached nodes in the span cannot undercount them.
+		if n.First < 0 || n.Last-n.First+1 < runMin || n.OutOfFlow != 0 || n.Kind != KindContainer || n.Dir != row && n.Dir != column {
 			continue
 		}
 		axis := uint8(AxisY)
@@ -300,6 +302,7 @@ func sortSearch(n int, f func(int) bool) int {
 func paintKeeps(n *Node, extra *Extra) bool {
 	return extra.nativeView != 0 || extra.presenced || extra.posed || extra.glided ||
 		extra.textArea != 0 || extra.focusGroup != 0 || extra.scrollState != nil ||
+		extra.picker != nil && extra.picker.open ||
 		n.Kind == KindTable || n.Flags&(flagDialog|flagAlertDialog|flagDrawer|flagPopover) != 0 ||
 		!n.FocusScope.IsZero() || n.Band != 0
 }

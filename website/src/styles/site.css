@@ -49,17 +49,14 @@
     --viva-type: #93b8ff;
     color-scheme: dark;
   }
-  /* The document scrolls inside a viewport-height body below the fixed header,
-     so the page scrollbar starts under the menu bar instead of running up
-     alongside it. */
-  html { height: 100%; overflow: hidden; overscroll-behavior-y: none; }
-  body { min-width: 320px; height: calc(100dvh - var(--viva-header-height)); margin: var(--viva-header-height) 0 0; overflow-y: auto; overflow-x: clip; font-size: 16px; line-height: 1.7; overscroll-behavior-y: none; }
+  html { overscroll-behavior-y: none; }
+  body { min-width: 320px; margin: 0; padding-top: var(--viva-header-height); font-size: 16px; line-height: 1.7; overscroll-behavior-y: none; }
   h1, h2, h3, p, pre, ul { margin: 0; }
   h1, h2, h3 { color: var(--viva-text); font-weight: 600; }
   h1 { font-size: 36px; letter-spacing: -.025em; line-height: 1.25; }
   h2 { font-size: 24px; line-height: 1.4; }
   h3 { font-size: 20px; line-height: 1.4; }
-  h2, h3 { scroll-margin-top: 32px; }
+  h2, h3 { scroll-margin-top: 88px; }
   p { color: var(--viva-doc-secondary); }
   a { color: inherit; text-decoration: none; }
   button, a, input { -webkit-tap-highlight-color: transparent; }
@@ -72,18 +69,6 @@
   [hidden] { display: none !important; }
   :focus-visible { outline: 2px solid var(--viva-muted); outline-offset: 3px; }
   ::selection { background: var(--viva-strong-border); color: var(--viva-text); }
-  /* Slim, theme-aware scrollbars on every scroll surface. The inset border
-     clears a gap to the edge so the thumb reads as a floating pill instead of
-     a slab against the viewport. Firefox gets the standard equivalent below. */
-  *::-webkit-scrollbar { width: 12px; height: 12px; }
-  *::-webkit-scrollbar-track { background: transparent; }
-  *::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--viva-muted) 55%, var(--viva-border)); border: 3px solid var(--viva-background); border-radius: 999px; }
-  *::-webkit-scrollbar-thumb:hover { background: var(--viva-muted); }
-  *::-webkit-scrollbar-thumb:active { background: var(--viva-doc-secondary); }
-  *::-webkit-scrollbar-corner { background: transparent; }
-  @supports not selector(::-webkit-scrollbar) {
-    html, .guide-navigation, .component-sidebar .sidebar-scroll { scrollbar-width: thin; scrollbar-color: var(--viva-strong-border) transparent; }
-  }
   .muted { color: var(--viva-muted); }
 }
 
@@ -116,10 +101,10 @@
   .docs-grid-wide { grid-template-columns: 240px minmax(0, 1fr); }
   .docs-grid-wide .main-content { border-right: 0; }
   .sidebar { min-width: 0; }
-  .sidebar-shell { position: sticky; top: 0; }
+  .sidebar-shell { position: sticky; top: var(--viva-header-height); }
   .sidebar-panel { display: flex; flex-direction: column; height: calc(100dvh - var(--viva-header-height)); padding: 40px 0 24px; gap: 32px; overflow-y: auto; }
   .main-content { min-width: 0; padding: 40px 24px 64px; border-left: 1px solid var(--viva-border); border-right: 1px solid var(--viva-border); }
-  .on-this-page { position: sticky; top: 32px; height: fit-content; max-height: calc(100dvh - var(--viva-header-height) - 54px); overflow-y: auto; margin-top: 44px; font-size: 13px; }
+  .on-this-page { position: sticky; top: calc(var(--viva-header-height) + 32px); height: fit-content; max-height: calc(100vh - 110px); overflow-y: auto; margin-top: 44px; font-size: 13px; }
   .on-this-page a { display: block; color: var(--viva-muted); padding: 5px 0; line-height: 1.55; }
   .on-this-page a:hover { color: var(--viva-text); }
   .on-this-page .toc-example { padding-left: 12px; }
@@ -353,7 +338,7 @@
        instead of being pushed aside by a floating panel. */
     .sidebar-shell {
       position: sticky;
-      top: 0;
+      top: var(--viva-header-height);
       width: 100%;
       height: calc(100dvh - var(--viva-header-height));
       z-index: 10;
@@ -415,9 +400,8 @@
     *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
   }
   @media print {
-    html { height: auto; overflow: visible; }
     .site-header, .sidebar, .on-this-page, .copy-control, .preview-canvas { display: none; }
-    body { height: auto; margin-top: 0; padding-top: 0; overflow: visible; }
+    body { padding-top: 0; }
     .docs-grid { display: block; }
   }
 }
@@ -541,20 +525,47 @@
   .link-title { color: var(--viva-text); font-size: 15px; }
   .list-heading { margin-top: 40px; font-size: 18px; }
 
-  /* Showcase: a wall of cards, three to a row. One screenshot, the name, a
-     sentence or two, three facts and the links; detail pages are added only when
-     a case outgrows a card. */
+  /* Keep the whole window in view, including toolbars and status bars. */
   .showcase { max-width: 1200px; margin: auto; padding: 40px 32px 72px; }
   .showcase-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-  .showcase-card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--viva-border); border-radius: 12px; background: var(--viva-surface); }
-  .showcase-card-shot { margin: 0; border-bottom: 1px solid var(--viva-border); background: var(--viva-background); }
-  .showcase-card-shot img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; }
-  .showcase-card-shot figcaption { padding: 6px 16px; font-size: 11px; line-height: 1.45; color: var(--viva-muted); }
-  .showcase-card-body { display: flex; flex-direction: column; flex: 1; padding: 14px 16px 16px; }
-  .showcase-card h2 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 8px; font-size: 20px; letter-spacing: -.015em; }
+  .showcase-card {
+    /* Align titles even when only one caption wraps. */
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--viva-border);
+    border-radius: 12px;
+    scroll-margin-top: calc(var(--viva-header-height) + 16px);
+  }
+  .showcase-card-shot { position: relative; display: flex; flex-direction: column; margin: 0; border-bottom: 1px solid var(--viva-border); }
+  .showcase-window {
+    --viva-window-tint: #4c8796;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    aspect-ratio: 16 / 10;
+    background: linear-gradient(135deg,
+      color-mix(in srgb, var(--viva-window-tint) 14%, var(--viva-surface)),
+      color-mix(in srgb, var(--viva-window-tint) 45%, var(--viva-surface)));
+  }
+  #tinglan .showcase-window { --viva-window-tint: #b77583; }
+  #goim .showcase-window { --viva-window-tint: #6788c0; }
+  #reva .showcase-window { --viva-window-tint: #5f9a86; }
+  #markstack .showcase-window { --viva-window-tint: #d09862; }
+  #vivapad .showcase-window { --viva-window-tint: #6277cb; }
+  .showcase-window img { display: block; width: 89%; height: auto; border-radius: 7px; box-shadow: 0 1px 3px rgb(0 0 0 / .12), 0 8px 20px -5px rgb(0 0 0 / .28); }
+  .showcase-card-shot figcaption { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; font-size: 12px; line-height: 1.45; color: var(--viva-muted); }
+  .showcase-card-shot a { white-space: nowrap; color: var(--viva-doc-secondary); }
+  .showcase-card-shot a::after { content: ''; position: absolute; inset: 0; cursor: zoom-in; }
+  .showcase-card-shot a:hover { color: var(--viva-text); text-decoration: underline; }
+  .showcase-card-body { display: flex; flex-direction: column; padding: 14px 16px 16px; }
+  .showcase-card h2 { display: flex; flex-direction: column; gap: 3px; font-size: 21px; letter-spacing: -.015em; }
   .showcase-card h2 span { font-size: 13px; font-weight: 400; color: var(--viva-doc-secondary); }
-  .showcase-summary { margin-top: 8px; font-size: 13.5px; line-height: 1.65; }
-  .showcase-facts { display: flex; flex-wrap: wrap; gap: 3px 14px; margin-top: 12px; }
+  .showcase-summary { flex: 1; margin-top: 8px; font-size: 14px; line-height: 1.65; }
+  .showcase-facts { display: flex; flex-wrap: wrap; gap: 3px 14px; margin: 14px 0 0; }
   .showcase-facts div { display: flex; align-items: baseline; gap: 4px; }
   .showcase-facts dt { font-size: 10.5px; color: var(--viva-muted); }
   .showcase-facts dd { margin: 0; font-size: 11.5px; color: var(--viva-text); }

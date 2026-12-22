@@ -21,7 +21,12 @@ type compositionAttributeData struct {
 	Size      uintptr
 }
 
-func acrylicAccentPolicy(style platform.BackdropStyle) accentPolicy {
+func windowAccentPolicy(style platform.BackdropStyle) accentPolicy {
+	if style.Kind == platform.BackdropBlur {
+		// Legacy Acrylic can stall window drags. Use ACCENT_ENABLE_BLURBEHIND
+		// with a transparent gradient so the application controls the tint.
+		return accentPolicy{State: 3, Flags: 2}
+	}
 	if style.Kind != platform.BackdropAcrylic {
 		return accentPolicy{} // ACCENT_DISABLED
 	}
@@ -43,14 +48,16 @@ func setAccentPolicy(window uintptr, policy accentPolicy) bool {
 }
 
 func (state *windowState) applyAccentBackdrop(style platform.BackdropStyle) bool {
+	policy := windowAccentPolicy(style)
+	enabled := policy.State != 0
 	frame := margins{Bottom: 1}
-	if style.Kind == platform.BackdropAcrylic && !state.customFrame() {
+	if enabled && !state.customFrame() {
 		frame = margins{Left: -1, Right: -1, Top: -1, Bottom: -1}
 	}
 	extended, _, _ := dwmExtendFrame.Call(state.window, uintptr(unsafe.Pointer(&frame)))
-	ok := setAccentPolicy(state.window, acrylicAccentPolicy(style))
-	active := style.Kind == platform.BackdropAcrylic && ok && hresult(extended) == nil
-	if !active && style.Kind == platform.BackdropAcrylic {
+	ok := setAccentPolicy(state.window, policy)
+	active := enabled && ok && hresult(extended) == nil
+	if !active && enabled {
 		setAccentPolicy(state.window, accentPolicy{})
 		frame = margins{Bottom: 1}
 		dwmExtendFrame.Call(state.window, uintptr(unsafe.Pointer(&frame)))

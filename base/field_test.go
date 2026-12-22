@@ -318,3 +318,33 @@ func TestSubmittedAllocatesNothing(t *testing.T) {
 		t.Errorf("a page with a field and Submitted allocates %v per frame, want 0", got)
 	}
 }
+
+// A Field's PaintLine reaches the textarea it is declared as: the snapshot the
+// styled layer paints from carries the same callback, so an application can
+// syntax-highlight a FieldArea without reaching past the declarative API.
+func TestFieldAreaPaintLineReachesTheTextareaSnapshot(t *testing.T) {
+	var field Field
+	called := false
+	field.PaintLine = func(*gfx.Canvas, string, gfx.Rect, gfx.TextStyle) { called = true }
+	var view View
+	canvas := testCanvas()
+	id := tree.ID(page, "notes")
+	var declared *Frame
+	view.Draw(canvas, gfx.LightTheme(), gfx.Rect{Width: 300, Height: 120}, func(f *Frame) {
+		declared = f
+		f.Column().Pad(8).Children(func() {
+			f.FieldArea(&field, id, "Notes", "Anything to add")
+		})
+	})
+	textareas := WidgetsOf(declared).GetTextareas()
+	if len(textareas) != 1 {
+		t.Fatalf("declared one FieldArea, the styled layer holds %d textareas", len(textareas))
+	}
+	if textareas[0].PaintLine == nil {
+		t.Fatal("FieldArea dropped the field's PaintLine: the textarea snapshot has none")
+	}
+	textareas[0].PaintLine(nil, "", gfx.Rect{}, gfx.TextStyle{})
+	if !called {
+		t.Error("the snapshot's PaintLine is not the field's callback")
+	}
+}

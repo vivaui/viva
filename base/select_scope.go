@@ -96,6 +96,24 @@ func (p *Page) appendSelectRoutes(routes []*selectRoute) {
 	}
 }
 
+// selectsOutOfSight closes the list of every Select of this paint whose trigger is
+// scrolled out of sight, and reports whether any was, as combosOutOfSight does for a
+// Combobox: a list follows its trigger while any of it can be seen, and closes with
+// none of it in view. The paint that showed the list is made again with it closed.
+// A Select whose caller is kept is declared all the same while its list is open.
+func (p *Page) selectsOutOfSight() bool {
+	f := p.ctx.f
+	closed := false
+	for i := range WidgetsOf(f).selects {
+		d := &WidgetsOf(f).selects[i]
+		if d.state.Open && !f.Visible(&f.Nodes[d.node]) {
+			d.state.Open = false
+			closed = true
+		}
+	}
+	return closed
+}
+
 // finishSelectOptions takes what the Selects of this paint were declared with,
 // once the Box methods that follow their declaration have had their say.
 func (p *Page) finishSelectOptions() {

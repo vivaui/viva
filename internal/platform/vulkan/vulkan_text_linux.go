@@ -381,15 +381,15 @@ func (textState *vulkanText) createPipeline(renderer *Renderer) (err error) {
 	return vkCheck(renderer.api.createGraphicsPipelines(renderer.device, 0, 1, &lcdInfo, nil, &textState.lcdPipeline), "create LCD text pipeline")
 }
 
-func (label *vulkanLabelTexture) update(renderer *Renderer, next platform.TextLabel) {
+// Matching has already released every unused image. A matched texture
+// also owns an identical copy of the runs, even when its slot moved.
+func (label *vulkanLabelTexture) update(next platform.TextLabel, matched bool) {
 	keptWidth := label.label.Width
-	changed := label.contentChanged(next)
-	if changed {
-		label.closeImage(renderer)
+	if !matched {
+		label.runs = append(label.runs[:0], next.Runs...)
 	}
-	label.runs = append(label.runs[:0], next.Runs...)
 	label.label = next
-	if !changed && label.view != 0 && len(next.Bitmap) == 0 && len(next.Runs) == 0 && next.Width > keptWidth {
+	if matched && label.view != 0 && len(next.Bitmap) == 0 && len(next.Runs) == 0 && next.Width > keptWidth {
 		label.label.Width = keptWidth
 	}
 	label.label.Runs = label.runs
@@ -512,8 +512,14 @@ func (textState *vulkanText) update(renderer *Renderer, labels []platform.TextLa
 				textState.candidates[key] = j + 1
 			}
 		}
+		failed := -1
 		for i, next := range labels {
 			if match[i] >= 0 {
+				continue
+			}
+			// The candidate lists only shrink. Repeated clipped rows need
+			// just one failed scan, but a narrower row may still fit.
+			if failed >= 0 && labels[failed].Width == next.Width && !textureContentChanged(labels[failed], next) {
 				continue
 			}
 			key := textureKey(next)
@@ -531,6 +537,9 @@ func (textState *vulkanText) update(renderer *Renderer, labels []platform.TextLa
 				}
 				previous, candidate = j, textState.next[j]
 			}
+			if match[i] < 0 {
+				failed = i
+			}
 		}
 		clear(textState.candidates)
 	}
@@ -541,7 +550,9 @@ func (textState *vulkanText) update(renderer *Renderer, labels []platform.TextLa
 	}
 	n := max(oldLen, len(labels))
 	if len(labels) > cap(textState.labels) {
-		textState.labels = append(textState.labels, make([]vulkanLabelTexture, len(labels)-len(textState.labels))...)
+		// Inactive slots still own descriptors allocated from this pool.
+		slots := textState.labels[:cap(textState.labels)]
+		textState.labels = append(slots, make([]vulkanLabelTexture, len(labels)-len(slots))...)
 	} else {
 		textState.labels = textState.labels[:n]
 	}
@@ -565,9 +576,12 @@ func (textState *vulkanText) update(renderer *Renderer, labels []platform.TextLa
 		copy(textState.labels[:n], reordered)
 		clear(reordered)
 	}
+	for i := len(labels); i < n; i++ {
+		textState.labels[i] = vulkanLabelTexture{set: textState.labels[i].set}
+	}
 	textState.labels = textState.labels[:len(labels)]
 	for index, label := range labels {
-		textState.labels[index].update(renderer, label)
+		textState.labels[index].update(label, match[index] >= 0)
 	}
 	textState.order = groupTextLayers(textState.labels, textState.order)
 	return nil
@@ -998,6 +1012,7 @@ func (textState *vulkanText) release(renderer *Renderer) {
 		// The sets went with the pool below.
 		textState.labels[index].set = 0
 	}
+	clear(textState.labels[len(textState.labels):cap(textState.labels)])
 	textState.images.close(renderer)
 
 	if renderer.api != nil && renderer.device != 0 {

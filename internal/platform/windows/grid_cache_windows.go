@@ -26,6 +26,7 @@ type gridFormatKey struct {
 	italic   bool
 	fallback uintptr
 	fonts    uint32
+	language string // the BCP 47 tag the format is made with (textServices.language)
 }
 
 // gridFormatLimit bounds the formats kept. A terminal uses a handful of weights
@@ -76,7 +77,7 @@ func (rasterizer *directRasterizer) gridFormat(family string, size, weight float
 	customFonts.RUnlock()
 	key := gridFormatKey{
 		family: family, size: size, weight: rasterizer.services.monoWeight(weight),
-		italic: italic, fallback: fallback, fonts: fonts,
+		italic: italic, fallback: fallback, fonts: fonts, language: rasterizer.services.language,
 	}
 	if format, ok := rasterizer.formats[key]; ok {
 		return key, format, nil

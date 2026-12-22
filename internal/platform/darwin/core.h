@@ -138,8 +138,6 @@ typedef struct {
 - (BOOL)rebuildWithDevice:(id<MTLDevice>)device scale:(CGFloat)scale viewport:(CGSize)viewport;
 - (BOOL)refreshWindowWithDevice:(id<MTLDevice>)device scale:(CGFloat)scale viewport:(CGSize)viewport;
 - (void)drawLineInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale;
-- (void)drawRunsInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale;
-- (void)drawInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale;
 - (id<MTLTexture>)textureAtIndex:(NSUInteger)index;
 - (NSUInteger)textureCount;
 - (CGRect)quadAtIndex:(NSUInteger)index;

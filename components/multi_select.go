@@ -51,6 +51,12 @@ func PaintMultiSelect(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, s *M
 	}
 	choices := s.Choices()
 	open := s.Open && !o.Disabled
+	if open && !canvas.InSight(bounds, o.Viewport) {
+		// The list hangs off its field and closes with the field scrolled out of
+		// sight, as a press outside closes it.
+		s.Open = false
+		open = false
+	}
 	floating := o.Viewport.Width > 0 && o.Viewport.Height > 0
 	// The popup takes focus into its own scope and the runtime restores the
 	// target from before that scope opened, which is not the query input when

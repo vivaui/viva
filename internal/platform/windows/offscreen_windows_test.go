@@ -352,3 +352,15 @@ func TestOffscreenShadowFadesAwayOutsideItsCaster(t *testing.T) {
 		t.Errorf("shadow below (%d) is not deeper than above (%d) although it is offset downwards", level(100, 143), level(100, 57))
 	}
 }
+
+func TestOffscreenForcedWARP(t *testing.T) {
+	t.Setenv("VIVA_SOFTWARE_RENDERING", "1")
+	off := newOffscreen(t, 64, 64, 1)
+	if !off.renderer.software {
+		t.Fatal("forced software offscreen used hardware")
+	}
+	pixels := renderScene(t, off, []render.Rectangle{{Bounds: scene.Rect{Width: 64, Height: 64}, Color: scene.Color{Green: 1, Alpha: 1}}}, nil)
+	if !isPainted(pixels, 32, 32) {
+		t.Fatal("WARP did not draw the frame")
+	}
+}

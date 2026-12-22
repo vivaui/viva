@@ -23,6 +23,10 @@ func paintTableRows(f *Frame, t *TableDecl, rows Rect, First, Last int, top, con
 	}
 	cells := w.GetCells()[:len(t.GetSpec().Columns)]
 	lead := t.GetLead()
+	// A source may tint an individual row (a grid marks a changed or an error row).
+	// The interface is optional, so an ordinary source pays one failed type
+	// assertion per paint and nothing else.
+	tinter, _ := t.GetSpec().Source.(base.TableRowTinter)
 	for row := First; row < Last; row++ {
 		for column := range cells {
 			if column < lead {
@@ -31,7 +35,18 @@ func paintTableRows(f *Frame, t *TableDecl, rows Rect, First, Last int, top, con
 			}
 			cells[column] = t.GetSpec().Source.Cell(row, column-lead)
 		}
-		if t.GetSpec().Striped && row%2 == 1 {
+		// A row's own tint wins over the stripe: a grid marks a changed or an
+		// error row even on a row where a stripe would normally appear. The row's
+		// state (selected, hovered) is painted by RowState over the tint, so it
+		// still shows on top.
+		tinted := false
+		if tinter != nil {
+			if tint, ok := tinter.RowTint(row); ok {
+				canvas.Fill(Rect{X: rows.X, Y: top + float32(row)*rowHeight, Width: contentWidth, Height: rowHeight}, tint)
+				tinted = true
+			}
+		}
+		if !tinted && t.GetSpec().Striped && row%2 == 1 {
 			stripe := f.Palette.Muted
 			stripe.Alpha *= 0.6
 			canvas.Fill(Rect{X: rows.X, Y: top + float32(row)*rowHeight, Width: contentWidth, Height: rowHeight}, stripe)
@@ -163,8 +178,15 @@ func paintTableHeaderRow(f *Frame, t *TableDecl, r Rect, headerHeight, rowHeight
 			}
 			canvas.LabelCenter(arrow, Rect{X: x, Y: cell.Y, Width: 12, Height: cell.Height}, gfx.TextStyle{Size: fontSize, Weight: gfx.WeightMedium, Color: f.Palette.MutedForeground})
 		}
+		// The hint rides the hit, so the tooltip machinery shows it: a table grid
+		// says what a column HOLDS, which the title alone cannot.
+		hint := ""
+		if column-lead < len(t.GetSpec().HeaderTooltips) {
+			hint = t.GetSpec().HeaderTooltips[column-lead]
+		}
 		canvas.HitWithOptions(t.GetSpec().Header.At(column-lead), cell, title, gfx.HitOptions{
 			Role: gfx.RoleColumnHeader, Sort: t.GetState().GetSortDirection(column - lead),
+			Hint: hint,
 		})
 	}
 	for column, cell := range cells {

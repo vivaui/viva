@@ -125,6 +125,9 @@ func TestDoctorChecksLinuxLibraries(t *testing.T) {
 	if got["libxcb.so.1"].level != checkOK {
 		t.Errorf("%+v", got["libxcb.so.1"])
 	}
+	if gtk := got["libgtk-3.so.0"]; gtk.level != checkWarn || !strings.Contains(gtk.detail, "Wayland") {
+		t.Errorf("%+v", gtk)
+	}
 	if vulkan := got["libvulkan.so.1"]; vulkan.level != checkNote || !strings.Contains(vulkan.detail, "CPU") || !strings.Contains(vulkan.fix, "apt install") {
 		t.Errorf("%+v", vulkan)
 	}

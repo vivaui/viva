@@ -160,7 +160,7 @@ func (p *Picker) draw(d *ui.DrawContext) {
 		OptionIDs: p.spec.OptionIDs, ScrollID: p.spec.ScrollID,
 		Scope: p.spec.Scope, Layer: max(d.Frame.WidgetLayer(), d.Frame.GetPopupLayer()) + 2, Label: p.spec.Label,
 		EmptyLabel: p.spec.EmptyLabel, Viewport: d.Frame.GetBounds(), MaxRows: p.spec.MaxRows,
-		Overlay: true, DismissID: p.spec.DismissID,
+		Overlay: true, DismissID: p.spec.DismissID, Open: &state.Open,
 	}
 	components.PaintHierarchyMenu(d.Canvas, theme, trigger, &state.Menu, options)
 	p.pick(d.Canvas)

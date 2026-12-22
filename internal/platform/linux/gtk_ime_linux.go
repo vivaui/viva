@@ -1,4 +1,4 @@
-//go:build linux && vivagtk
+//go:build linux && !android
 
 package linux
 
@@ -55,7 +55,9 @@ type gtkIME struct {
 func newGTKIME(w *gtkWindow) *gtkIME {
 	ime := &gtkIME{w: w, g: w.g, target: w.text.input.Target,
 		owner: w.text.state.CompositionIdentity, tentative: w.text.state.TentativeComposition}
-	ime.open()
+	if !w.text.input.DisableIME {
+		ime.open()
+	}
 	return ime
 }
 
@@ -150,7 +152,9 @@ func (ime *gtkIME) setFocused(focused bool) {
 }
 
 // filtering reports whether keys should go to the context: a field has the keyboard.
-func (ime *gtkIME) filtering() bool { return ime.ctx != 0 && ime.active }
+func (ime *gtkIME) filtering() bool {
+	return ime.ctx != 0 && ime.active && !ime.w.text.input.DisableIME
+}
 
 func (ime *gtkIME) composing() bool {
 	return ime.engineComposing || ime.w.text.state.Composing || ime.session
@@ -198,10 +202,19 @@ func (ime *gtkIME) filterShortcut(event uintptr, key platform.KeyEvent, directTe
 // sync brings the context's idea of focus and caret in line with the field. It runs after every
 // frame, which is when the field changes, and does nothing when nothing has.
 func (ime *gtkIME) sync() {
-	if ime.ctx == 0 || ime.w.closed {
+	if ime.w.closed {
 		return
 	}
 	text := ime.w.text
+	if text.input.DisableIME {
+		ime.close()
+		return
+	}
+	if ime.ctx == 0 {
+		ime.target = text.input.Target
+		ime.owner, ime.tentative = text.state.CompositionIdentity, text.state.TentativeComposition
+		ime.open()
+	}
 	if !ime.sameOwner(&text.input) {
 		ime.close()
 		if ime.w.closed {
@@ -303,10 +316,9 @@ func (ime *gtkIME) updateSurrounding() {
 	text := ime.w.text
 	var sources surroundingState
 	if !text.input.Secure && !text.input.Terminal {
-		state := text.state
-		sources = surroundingState{Value: state.Value, Selection: state.Selection, Composition: state.Composition, Composing: state.Composing}
+		sources = text.state
 	}
-	if ime.hasSources && sources == ime.sources {
+	if ime.hasSources && sameSurrounding(&sources, &ime.sources) {
 		return
 	}
 	ime.sources, ime.hasSources = sources, true
@@ -320,9 +332,7 @@ func (ime *gtkIME) retrieveSurrounding() uintptr {
 		return 0
 	}
 	window := ime.window
-	runes := []rune(window.Text)
-	cursor := min(max(window.Cursor, 0), len(runes))
-	bytesBefore := len(string(runes[:cursor]))
+	bytesBefore := text.ByteOffsetOf(window.Text, window.Cursor)
 	data := cString(window.Text)
 	ime.sent = true
 	ime.callContext(ime.ctx, func(context uintptr) {
@@ -345,7 +355,7 @@ func (ime *gtkIME) deleteSurrounding(offset, count int) uintptr {
 }
 
 func (ime *gtkIME) commit(value string) {
-	if ime.discarding {
+	if ime.discarding || !ime.current(ime.ctx) {
 		return
 	}
 	context, revision := ime.ctx, ime.w.text.stateRevision
@@ -419,7 +429,7 @@ func (ime *gtkIME) preeditEnded() {
 
 func (ime *gtkIME) current(context uintptr) bool {
 	return context != 0 && ime.ctx == context && ime.w.ime == ime && !ime.w.closed &&
-		!ime.w.app.stopping && ime.w.text.enabled && ime.sameOwner(&ime.w.text.input)
+		!ime.w.app.stopping && ime.w.text.enabled && !ime.w.text.input.DisableIME && ime.sameOwner(&ime.w.text.input)
 }
 
 func (ime *gtkIME) clearEnd() {
@@ -455,7 +465,7 @@ func (ime *gtkIME) finishPreedit(context uintptr) {
 // preeditChanged shows the text being composed as marked text, or removes it.
 func (ime *gtkIME) preeditChanged() {
 	context := ime.ctx
-	if context == 0 || ime.w.closed {
+	if !ime.current(context) {
 		return
 	}
 	ime.g.objectRef(context)

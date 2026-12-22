@@ -38,6 +38,7 @@ func Run(config Config) error {
 		WindowMode:          platform.WindowMode(normalized.WindowMode),
 		WindowMaterials:     normalized.windowMaterials(),
 		Transparent:         normalized.Transparent,
+		WindowTransparency:  normalized.WindowTransparency,
 		OnTransparentChange: normalized.OnTransparentChange,
 		WindowBlur:          blurRadius(normalized.WindowBlur),
 		TitlebarHeight:      normalized.TitlebarHeight,

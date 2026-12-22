@@ -36,3 +36,16 @@ func TestUnitConversionsAgreeWithTheEditor(t *testing.T) {
 		}
 	}
 }
+
+func TestByteRangeClampsBothDirections(t *testing.T) {
+	for _, s := range []string{"", "a中😀b", "a\xff\xffb", "a\u0301👩‍💻"} {
+		for i := -2; i <= len(s)+2; i++ {
+			for j := -2; j <= len(s)+2; j++ {
+				a, b := ByteRange(s, Range{Start: i, End: j})
+				if a != ByteOffsetOf(s, i) || b != ByteOffsetOf(s, j) {
+					t.Fatalf("%q [%d,%d] = %d,%d", s, i, j, a, b)
+				}
+			}
+		}
+	}
+}

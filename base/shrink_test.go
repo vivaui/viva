@@ -100,3 +100,24 @@ func TestShrinkIfWastefulKeepsTheRoomOfAPageThatComesBackToItsSize(t *testing.T)
 		}
 	}
 }
+
+func TestPageShrinksGuardHistoryWithoutRecyclingIdentity(t *testing.T) {
+	p := &Page{epoch: 20, scopes: make([]*protoScope, 4096), peaks: shrinkPeaks{nodes: 4096}}
+	current := &protoScope{epoch: p.epoch, labels: []string{"Open"}, prev: []string{"Save"}}
+	keyed := &protoScope{epoch: 2, labels: []string{"gone"}, keys: slotPool{Next: 2}}
+	keyed.keys.give(1, p.epoch-1)
+	p.scopes[1], p.scopes[2], p.scopes[4095] = current, keyed, &protoScope{epoch: 3, labels: []string{"gone"}}
+	for range shrinkWindow {
+		p.notePeaks()
+		p.shrinkIfWasteful(nil)
+	}
+	if len(p.scopes) != 3 || cap(p.scopes) > 8 || p.scopes[1] != current || current.prev[0] != "Save" || current.labels[0] != "Open" {
+		t.Fatal("lost active guard or retained absent scopes")
+	}
+	if p.scopes[2] != keyed || keyed.labels != nil || keyed.keys.take(p.epoch) != 2 || keyed.keys.take(p.epoch+1) != 1 {
+		t.Fatal("changed key ownership or quarantine")
+	}
+	if s := p.record(4095); len(s.prev) != 0 || len(s.labels) != 0 {
+		t.Fatal("stale guard on re-entry")
+	}
+}

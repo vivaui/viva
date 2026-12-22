@@ -3,6 +3,8 @@
 package media
 
 import (
+	"bytes"
+	"encoding/binary"
 	"os"
 	"testing"
 	"time"
@@ -34,6 +36,59 @@ func waitNextFrame(t *testing.T, engine Engine, timeout time.Duration) (Picture,
 		}
 	}
 	return Picture{}, false
+}
+
+func TestEngineTrackRotation(t *testing.T) {
+	data, err := os.ReadFile("testdata/colors.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Change only the v0 track matrix, keeping the encoded frames at 640x360.
+	tkhd := bytes.Index(data, []byte("tkhd"))
+	if tkhd < 0 || tkhd+88 > len(data) || data[tkhd+4] != 0 {
+		t.Fatal("expected a v0 track header in colors.mp4")
+	}
+	for _, tc := range []struct {
+		name   string
+		matrix [8]int32
+		w, h   int
+	}{
+		{"0", [8]int32{1, 0, 0, 0, 1, 0, 0, 0}, 640, 360},
+		{"90", [8]int32{0, 1, 0, -1, 0, 0, 360, 0}, 360, 640},
+		{"180", [8]int32{-1, 0, 0, 0, -1, 0, 640, 360}, 640, 360},
+		{"270", [8]int32{0, -1, 0, 1, 0, 0, 0, 640}, 360, 640},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for i, v := range tc.matrix {
+				binary.BigEndian.PutUint32(data[tkhd+44+i*4:], uint32(v)<<16)
+			}
+			engine, err := Open(Source{Data: data})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer engine.Close()
+			pic, ok := waitNextFrame(t, engine, 5*time.Second)
+			w, h := engine.Size()
+			if !ok || pic.Handle == 0 || pic.W != tc.w || pic.H != tc.h || w != tc.w || h != tc.h {
+				t.Fatalf("first frame %dx%d, engine %dx%d, want %dx%d", pic.W, pic.H, w, h, tc.w, tc.h)
+			}
+		})
+	}
+}
+
+func TestEngineSeekBeforeFirstFrame(t *testing.T) {
+	engine, err := Open(Source{Path: "testdata/colors.mp4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+	// A caller can restore playback position before the item is attached.
+	engine.Seek(time.Second)
+	engine.Seek(2 * time.Second)
+	engine.Play()
+	if _, ok := waitNextFrame(t, engine, 5*time.Second); !ok || engine.Position() < 2*time.Second {
+		t.Fatalf("expected the last seek to take effect before the first frame, position %v", engine.Position())
+	}
 }
 
 func TestEnginePlaysColorVideo(t *testing.T) {

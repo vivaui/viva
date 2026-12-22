@@ -146,6 +146,9 @@ type Frame struct {
 	// Labels is the number of text labels handed over again, or -1 when they
 	// were kept.
 	Labels int
+	// Payload handed to the platform, excluding retained bitmap pixels.
+	Runs, Uploads, Nodes int
+	BitmapBytes          int64
 	// Accessibility, TextInput and NativeViews say the frame changed the
 	// accessibility tree, the platform's text editor or the native views.
 	Accessibility, TextInput, NativeViews bool
@@ -173,12 +176,18 @@ type Window struct {
 	paint   time.Duration
 	// retries is the process's retry count when the previous frame ended.
 	retries uint64
+	// Only a frame attributed to the latest input can report its age.
+	lastInput   time.Time
+	inputReason Reason
 	// awaitPresent says the platform reports when it has presented a frame
 	// (Presented); a frame line then waits for that report, in waiting, and
 	// handed is when the frame was handed over.
 	awaitPresent bool
 	waiting      bool
 	handed       time.Time
+	// Only nonempty frames contribute to input latency and frame intervals.
+	changed                       bool
+	waitingInput, previousPresent time.Time
 }
 
 // NewWindow starts the trace of a window, writing its lines to out.
@@ -234,6 +243,9 @@ func (window *Window) Closed() {
 // Event writes a line for an event the window received: the reason it would
 // paint for and a detail such as "down" or "hidden", which may be empty.
 func (window *Window) Event(reason Reason, detail string) {
+	if reason&(Pointer|Key|Text|Scroll|Drop|Menu|Accessibility) != 0 {
+		window.lastInput, window.inputReason = time.Now(), reason
+	}
 	line := append(window.begin(), "event "...)
 	line = reason.AppendText(line)
 	if detail != "" {
@@ -271,7 +283,7 @@ func (window *Window) Painted(took time.Duration) {
 // see the window, with the reasons it was woken for.
 func (window *Window) Skipped(reasons Reason) {
 	reasons |= window.reasons
-	window.reasons = 0
+	window.reasons, window.inputReason = 0, 0
 	line := append(window.begin(), "skip hidden reason="...)
 	window.write(reasons.AppendText(line))
 }
@@ -282,6 +294,12 @@ func (window *Window) Skipped(reasons Reason) {
 // Presented, which adds the present time.
 func (window *Window) Frame(publish time.Duration, frame Frame) {
 	reasons := window.reasons
+	input := reasons&window.inputReason != 0
+	var age time.Duration
+	if input {
+		age = time.Since(window.lastInput)
+	}
+	window.inputReason = 0
 	retried := retries.Load()
 	window.frames++
 	line := append(window.begin(), "frame "...)
@@ -294,6 +312,9 @@ func (window *Window) Frame(publish time.Duration, frame Frame) {
 	line = strconv.AppendUint(line, retried-window.retries, 10)
 	line = appendMilliseconds(append(line, " paint="...), window.paint)
 	line = appendMilliseconds(append(line, " publish="...), publish)
+	if input {
+		line = appendMilliseconds(append(line, " input-age="...), age)
+	}
 	line = append(line, " instances="...)
 	line = strconv.AppendInt(line, int64(frame.Instances), 10)
 	line = append(line, " changed="...)
@@ -308,9 +329,16 @@ func (window *Window) Frame(publish time.Duration, frame Frame) {
 	if frame.Labels >= 0 {
 		line = append(line, " labels="...)
 		line = strconv.AppendInt(line, int64(frame.Labels), 10)
+		if frame.Runs > 0 {
+			line = strconv.AppendInt(append(line, " runs="...), int64(frame.Runs), 10)
+		}
+		if frame.Uploads > 0 {
+			line = strconv.AppendInt(append(line, " bitmap-uploads="...), int64(frame.Uploads), 10)
+			line = strconv.AppendInt(append(line, " bitmap-bytes="...), frame.BitmapBytes, 10)
+		}
 	}
 	if frame.Accessibility {
-		line = append(line, " accessibility"...)
+		line = strconv.AppendInt(append(line, " accessibility nodes="...), int64(frame.Nodes), 10)
 	}
 	if frame.TextInput {
 		line = append(line, " text-input"...)
@@ -324,6 +352,11 @@ func (window *Window) Frame(publish time.Duration, frame Frame) {
 	window.reasons, window.passes, window.paint, window.retries = 0, 0, 0, retried
 	if window.awaitPresent {
 		window.line, window.waiting, window.handed = line, true, time.Now()
+		window.changed = !frame.empty()
+		window.waitingInput = time.Time{}
+		if input && window.changed {
+			window.waitingInput = window.lastInput
+		}
 		return
 	}
 	window.write(line)
@@ -336,7 +369,18 @@ func (window *Window) Presented() {
 		return
 	}
 	window.waiting = false
-	window.write(appendMilliseconds(append(window.line, " present="...), time.Since(window.handed)))
+	now := time.Now()
+	line := appendMilliseconds(append(window.line, " present="...), now.Sub(window.handed))
+	if !window.waitingInput.IsZero() {
+		line = appendMilliseconds(append(line, " input-to-present="...), now.Sub(window.waitingInput))
+	}
+	if window.changed {
+		if !window.previousPresent.IsZero() {
+			line = appendMilliseconds(append(line, " present-interval="...), now.Sub(window.previousPresent))
+		}
+		window.previousPresent = now
+	}
+	window.write(line)
 }
 
 // flush writes a frame line still waiting for a presentation the platform did

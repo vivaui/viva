@@ -13,7 +13,7 @@ import (
 
 // ErrProxyUnavailable reports that WinHTTP refused or failed the automatic
 // proxy request.
-var ErrProxyUnavailable = errors.New("windows: the system proxy settings cannot be read")
+var ErrProxyUnavailable = errors.New("windows: WinHTTP proxy lookup failed")
 
 const (
 	winHTTPAccessTypeAutomaticProxy = 4

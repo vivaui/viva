@@ -195,6 +195,7 @@ func Run(config platform.Config) error {
 }
 
 type linuxWindowState struct {
+	refresh                 *refreshTracker
 	application             *linuxApplication
 	config                  platform.Config
 	win                     *window
@@ -452,8 +453,7 @@ func (application *linuxApplication) OpenWindow(config platform.Config) (platfor
 			// soon as the last one is shown.
 			config.SetFrameInterval(0)
 		} else {
-			// PutImage has no display clock to block on; keep the frames at 60 Hz.
-			config.SetFrameInterval(time.Second / 60)
+			state.trackRefresh()
 		}
 	}
 	if win.margin > 0 && !renderer.alpha() {
@@ -523,7 +523,7 @@ func (application *linuxApplication) OpenWindow(config platform.Config) (platfor
 	}
 	if state.profile {
 		elapsed := float64(time.Since(state.started).Microseconds()) / 1000
-		fmt.Fprintf(os.Stderr, "viva_first_frame_ms=%.3f\n", elapsed)
+		fmt.Fprintf(os.Stderr, "viva_backend=xcb\nviva_first_frame_ms=%.3f\n", elapsed)
 		if diag.Enabled(diag.Debug) {
 			diag.Report(diag.Debug, "render", "first-frame", "first frame presented",
 				diag.Float("milliseconds", elapsed))
@@ -1117,6 +1117,10 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 		activeWindow.Store(win)
 	}
 	kind := (*xcbGenericEvent)(event).ResponseType & 0x7f
+	if state.refresh != nil && kind == state.refresh.notify && (*xcbGenericEvent)(event).Padding == 0 { // RRNotify_CrtcChange
+		state.reloadRefresh()
+		return false, nil
+	}
 	if state.touch != nil && kind == xcbGenericEventType {
 		if touch, ok := state.touch.read(event); ok {
 			if touch.kind == platform.PointerDown {
@@ -1303,6 +1307,9 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 				}
 			}
 		}
+		if (moved || resized) && state.refresh != nil && len(state.refresh.active) > 1 {
+			state.selectRefresh()
+		}
 		if (moved || resized) && win.tracker != nil && win.tracker.followsPosition() {
 			// A window dragged to another monitor may be on another scale.
 			if err := state.refreshScale(false); err != nil {
@@ -1444,13 +1451,13 @@ func (state *linuxWindowState) handleEvent(event unsafe.Pointer) (bool, error) {
 						return 0
 					}
 					key := win.keymap.key(uint8(scancode))
-					return modifierBit(win.keymap.keysym(uint8(scancode), 0), key)
+					return modifierBit(win.keymap.modifierKeysym(uint8(scancode), 0), key)
 				})
 				router.modifierKeys.seedLevel3(keys, func(scancode uint32) bool {
 					if scancode > 255 {
 						return false
 					}
-					return win.keymap.keysym(uint8(scancode), 0) == keysymLevel3
+					return win.keymap.level3Key(uint8(scancode))
 				})
 			} else {
 				router.modifierKeys.reset()
@@ -2026,7 +2033,7 @@ func (state *linuxWindowState) refreshModifierKeys() {
 			continue
 		}
 		key := state.win.keymap.key(uint8(scancode))
-		keysym := state.win.keymap.keysym(uint8(scancode), 0)
+		keysym := state.win.keymap.modifierKeysym(uint8(scancode), 0)
 		tracker.down[scancode] = modifierBit(keysym, key)
 		if keysym == keysymLevel3 {
 			tracker.level3[scancode] = true
@@ -2076,14 +2083,14 @@ func (state *linuxWindowState) releaseScancodes(scancodes []uint32) error {
 			continue
 		}
 		key := state.win.keymap.key(uint8(scancode))
-		modifiers |= modifierBit(state.win.keymap.keysym(uint8(scancode), 0), key)
+		modifiers |= modifierBit(state.win.keymap.modifierKeysym(uint8(scancode), 0), key)
 	}
 	for _, scancode := range scancodes {
 		if scancode > 255 {
 			continue
 		}
 		key := state.win.keymap.key(uint8(scancode))
-		keysym := state.win.keymap.keysym(uint8(scancode), 0)
+		keysym := state.win.keymap.modifierKeysym(uint8(scancode), 0)
 		modifiers = router.releaseModifiers(modifiers, key, keysym, scancode)
 		keyEvent := platform.KeyEvent{
 			Key:       key,

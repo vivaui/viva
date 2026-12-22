@@ -501,6 +501,89 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
     *windowRight = low + width;
 }
 
+// Shape short grid runs once per label update. A batch owns the lines, so
+// no text survives a removed view and no font or context crosses a frame.
+// Only the shape is shared: positioning, fitting and decoration still use
+// the destination run's cell geometry.
+enum { VivaGridSlots = 128, VivaGridBytes = 64 };
+typedef struct {
+    CTLineRef line;
+    CFIndex length;
+    BOOL single;
+} VivaGridShape;
+
+typedef struct {
+    VivaGridShape shape;
+    viva_text_run style;
+    CGFloat size;
+    int face;
+    uint32_t generation;
+    unsigned char text[VivaGridBytes];
+} VivaGridEntry;
+
+typedef struct {
+    VivaGridEntry *entries;
+} VivaGridCache;
+
+static void viva_grid_release(VivaGridCache *cache) {
+    if (cache->entries == NULL) return;
+    for (size_t i = 0; i < VivaGridSlots; i++) {
+        CTLineRef line = cache->entries[i].shape.line;
+        if (line != NULL) CFRelease(line);
+    }
+    free(cache->entries);
+}
+
+// Returns a +1 line, including on a hit. The text is compared byte for byte
+// so canonically equivalent strings never exchange their UTF-16 boundaries.
+static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *bytes,
+                                     viva_text_run style, CTFontRef font, CGFloat size,
+                                     int face, uint32_t generation, CGColorRef color) {
+    VivaGridEntry *entry = NULL;
+    if (cache != NULL && style.bytes <= VivaGridBytes) {
+        if (cache->entries == NULL) cache->entries = calloc(VivaGridSlots, sizeof(VivaGridEntry));
+        if (cache->entries != NULL) {
+            style.column = style.cells = 0;
+            style.flags &= VIVA_RUN_ITALIC | VIVA_RUN_LIGATURES;
+            uint64_t hash = viva_hash_bytes(0, bytes, style.bytes);
+            hash = viva_hash_bytes(hash, &style, sizeof(style));
+            entry = &cache->entries[hash % VivaGridSlots];
+            if (entry->shape.line != NULL && entry->size == size && entry->face == face &&
+                entry->generation == generation && !memcmp(&style, &entry->style, sizeof(style)) &&
+                !memcmp(bytes, entry->text, style.bytes)) {
+                CFRetain(entry->shape.line);
+                return entry->shape;
+            }
+        }
+    }
+    VivaGridShape shape = {0};
+    NSString *shown = [[NSString alloc] initWithBytes:bytes length:style.bytes encoding:NSUTF8StringEncoding];
+    if (shown == nil) return shape;
+    shape.length = (CFIndex)shown.length;
+    shape.line = viva_mono_fallback_line(shown, (VivaFont *)font, face, color);
+    if (shape.line != NULL && shape.length > 0 && !(style.flags & VIVA_RUN_LIGATURES)) {
+        shape.single = CFStringGetRangeOfComposedCharactersAtIndex((CFStringRef)shown, 0).length == shape.length;
+    }
+    [shown release];
+    if (entry != NULL && shape.line != NULL) {
+        if (entry->shape.line != NULL) CFRelease(entry->shape.line);
+        CFRetain(shape.line);
+        entry->shape = shape;
+        entry->size = size;
+        entry->face = face;
+        entry->generation = generation;
+        entry->style = style;
+        memcpy(entry->text, bytes, style.bytes);
+    }
+    return shape;
+}
+
+@interface VivaTextLayer ()
+- (BOOL)rebuildWithDevice:(id<MTLDevice>)device scale:(CGFloat)scale viewport:(CGSize)viewport grid:(VivaGridCache *)grid;
+- (void)drawRunsInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale grid:(VivaGridCache *)grid;
+- (void)drawInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale grid:(VivaGridCache *)grid;
+@end
+
 @implementation VivaTextLayer
 
 - (instancetype)initWithConfig:(viva_text_label)config {
@@ -814,6 +897,10 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
 }
 
 - (BOOL)rebuildWithDevice:(id<MTLDevice>)device scale:(CGFloat)scale viewport:(CGSize)viewport {
+    return [self rebuildWithDevice:device scale:scale viewport:viewport grid:NULL];
+}
+
+- (BOOL)rebuildWithDevice:(id<MTLDevice>)device scale:(CGFloat)scale viewport:(CGSize)viewport grid:(VivaGridCache *)grid {
     if (_shared) {
         // The surface follows the engine's ring: a slot may show a new pixel
         // buffer each frame, which becomes this layer's texture. The contents
@@ -955,7 +1042,7 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
         if (textureLeft > 0) {
             CGContextTranslateCTM(context, -(CGFloat)textureLeft / widthScale, 0);
         }
-        [self drawInContext:context pixelScale:pixelScale];
+        [self drawInContext:context pixelScale:pixelScale grid:grid];
         MTLTextureDescriptor *descriptor = [MTLTextureDescriptor
             texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
                                          width:pixelWidth
@@ -1005,9 +1092,9 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
 
 // drawInContext draws the label's picture at the pixel scale: a fixed-pitch
 // line's runs, or an ordinary label's one line.
-- (void)drawInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale {
+- (void)drawInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale grid:(VivaGridCache *)grid {
     if (_runCount > 0) {
-        [self drawRunsInContext:context pixelScale:pixelScale];
+        [self drawRunsInContext:context pixelScale:pixelScale grid:grid];
     } else {
         [self drawLineInContext:context pixelScale:pixelScale];
     }
@@ -1059,8 +1146,7 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
 // own and placed at its cell, so colors, wide characters and glyphs that come
 // from fallback fonts cannot push later text off its column. All runs share
 // one baseline taken from the base font.
-- (void)drawRunsInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale {
-    VivaFont *baseFont = viva_mono_font(_fontSize, _fontWeight, _monoFace);
+- (void)drawRunsInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale grid:(VivaGridCache *)grid {
     CGFloat baseline = _baseline > 0
         ? viva_fixed_baseline(_frame.size.height, _baseline, pixelScale)
         : viva_baseline(_frame.size.height, _fontSize, pixelScale);
@@ -1088,6 +1174,7 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
         BOOL slant = (run->flags & VIVA_RUN_ITALIC) != 0;
         BOOL italic = slant && !fitted;
         CTFontRef font = NULL;
+        BOOL releaseFont = NO;
         for (int slot = 0; slot < cacheCount; slot++) {
             if (cachedWeight[slot] == run->weight && cachedItalic[slot] == italic) {
                 font = cachedFont[slot];
@@ -1110,6 +1197,8 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
                 cachedWeight[cacheCount] = run->weight;
                 cachedItalic[cacheCount] = italic;
                 cacheCount++;
+            } else {
+                releaseFont = YES;
             }
         }
         CGColorRef foreground = CGColorCreateSRGB(run->red, run->green, run->blue, run->alpha);
@@ -1119,35 +1208,7 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
         for (size_t at = 0; ascii && at < count; at++) {
             ascii = start[at] >= 0x20 && start[at] < 0x7F;
         }
-        if (fitted && count > 0) {
-            // A ligature run is shaped as one line and scaled to its cells, so
-            // the font's substitutions survive and the run still ends where
-            // the grid says it does.
-            NSString *shown = [[NSString alloc] initWithBytes:start
-                                                       length:count
-                                                     encoding:NSUTF8StringEncoding];
-            if (shown != nil) {
-                CTLineRef line = viva_mono_fallback_line(shown, (VivaFont *)font, _monoFace, foreground);
-                if (line != NULL) {
-                    CGFloat width = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
-                    if (width > 0 && span > 0) {
-                        CGContextSaveGState(context);
-                        CGContextTranslateCTM(context, cellLeft, baseline);
-                        CGContextScaleCTM(context, span / width, 1);
-                        // Oblique fitted text keeps the unmodified font's shaping and caret advances.
-                        if (slant) {
-                            CGContextConcatCTM(context, CGAffineTransformMake(1, 0, 0.2126, 1, 0, 0));
-                        }
-                        CGFloat origin = ascii ? 0 : viva_fitted_mono_origin(line, (CFIndex)shown.length);
-                        CGContextSetTextPosition(context, -origin, 0);
-                        CTLineDraw(line, context);
-                        CGContextRestoreGState(context);
-                    }
-                    CFRelease(line);
-                }
-                [shown release];
-            }
-        } else if (ascii) {
+        if (ascii && !fitted) {
             // Plain ASCII needs no shaping in a fixed-pitch font: map the
             // characters to glyphs and put glyph i exactly on cell i. The run
             // is drawn in pieces of kMaxGlyphRun, every glyph still on its
@@ -1171,33 +1232,40 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
                 CTFontDrawGlyphs(font, glyphs, positions, (CFIndex)piece, context);
             }
         } else {
-            NSString *shown = [[NSString alloc] initWithBytes:start
-                                                       length:count
-                                                     encoding:NSUTF8StringEncoding];
-            if (shown == nil) {
-                CFRelease(foreground);
-                continue;
-            }
-            CTLineRef line = viva_mono_fallback_line(shown, (VivaFont *)font, _monoFace, foreground);
-            if (line == NULL) {
-                [shown release];
-                CFRelease(foreground);
-                continue;
-            }
-            CGFloat x = cellLeft;
-            if (run->cells > 0) {
-                CFRange cluster = CFStringGetRangeOfComposedCharactersAtIndex((CFStringRef)shown, 0);
-                if (cluster.length == (CFIndex)shown.length) {
-                    // A lone character takes the middle of its cells, so wide
-                    // characters and symbols from other fonts sit evenly.
+            VivaGridShape shape = viva_grid_shape(grid, start, *run, font, _fontSize,
+                                                  _monoFace, _fontGeneration, foreground);
+            CTLineRef line = shape.line;
+            if (line != NULL) {
+                if (fitted) {
+                    // Shape the whole run, including substitutions, before fitting its cells.
                     CGFloat width = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
-                    x = cellLeft + (span - width) / 2;
+                    if (width > 0 && span > 0) {
+                        CGContextSaveGState(context);
+                        CGContextTranslateCTM(context, cellLeft, baseline);
+                        CGContextScaleCTM(context, span / width, 1);
+                        if (slant) {
+                            CGContextConcatCTM(context, CGAffineTransformMake(1, 0, 0.2126, 1, 0, 0));
+                        }
+                        CGFloat origin = ascii ? 0 : viva_fitted_mono_origin(line, shape.length);
+                        CGContextSetTextPosition(context, -origin, 0);
+                        CTLineDraw(line, context);
+                        CGContextRestoreGState(context);
+                    }
+                } else {
+                    CGFloat x = cellLeft;
+                    if (run->cells > 0 && shape.single) {
+                        CGFloat width = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+                        x += (span - width) / 2;
+                    }
+                    CGContextSetTextPosition(context, x, baseline);
+                    CTLineDraw(line, context);
                 }
+                CFRelease(line);
+            } else if (!fitted) {
+                if (releaseFont) CFRelease(font);
+                CFRelease(foreground);
+                continue;
             }
-            CGContextSetTextPosition(context, x, baseline);
-            CTLineDraw(line, context);
-            CFRelease(line);
-            [shown release];
         }
 
         if ((run->flags & (VIVA_RUN_UNDERLINE | VIVA_RUN_STRIKE)) != 0 && span > 0) {
@@ -1216,6 +1284,7 @@ void viva_label_window(size_t full, size_t limit, BOOL visible, size_t left, siz
             }
         }
 
+        if (releaseFont) CFRelease(font);
         CFRelease(foreground);
     }
     for (int slot = 0; slot < cacheCount; slot++) {
@@ -1272,37 +1341,60 @@ int viva_update_label_layers(
     CGSize viewport,
     NSMutableArray<VivaTextLayer *> **updated
 ) {
+    VivaGridCache grid __attribute__((cleanup(viva_grid_release))) = {0};
     NSMutableArray<VivaTextLayer *> *replacement =
         [[NSMutableArray alloc] initWithCapacity:count];
     NSUInteger oldCount = previous.count;
-    uint64_t *oldHashes = malloc(MAX(oldCount, 1) * sizeof(uint64_t));
-    uint64_t *newHashes = malloc(MAX(count, 1) * sizeof(uint64_t));
-    int64_t *source = malloc(MAX(count, 1) * sizeof(int64_t));
-    if (oldHashes == NULL || newHashes == NULL || source == NULL) {
+    // Same-position matches have first claim on their layer. Peel these
+    // off before allocating a hash table. Geometry, clipping and shared
+    // surfaces below still need refreshing even on a content hit.
+    NSUInteger first = 0, end = count;
+    while (first < MIN(oldCount, count) && [previous[first] matchesConfig:labels[first]]) {
+        first++;
+    }
+    if (oldCount == count) {
+        while (end > first && [previous[end-1] matchesConfig:labels[end-1]]) {
+            end--;
+        }
+    }
+    NSUInteger remaining = oldCount == count ? end-first : oldCount-first;
+    NSUInteger changed = end-first;
+    int64_t *source = NULL;
+    if (remaining && changed && (remaining > 1 || changed > 1)) {
+        uint64_t *oldHashes = malloc(remaining * sizeof(uint64_t));
+        uint64_t *newHashes = malloc(changed * sizeof(uint64_t));
+        source = malloc(changed * sizeof(int64_t));
+        if (oldHashes == NULL || newHashes == NULL || source == NULL) {
+            free(oldHashes);
+            free(newHashes);
+            free(source);
+            [replacement release];
+            return 3;
+        }
+        for (NSUInteger index = 0; index < remaining; index++) {
+            oldHashes[index] = [previous[first+index] contentHash];
+        }
+        for (NSUInteger index = 0; index < changed; index++) {
+            newHashes[index] = viva_label_content_hash(labels[first+index]);
+        }
+        int status = viva_plan_label_reuse(oldHashes, remaining, newHashes, changed, source);
         free(oldHashes);
         free(newHashes);
-        free(source);
-        [replacement release];
-        return 3;
-    }
-    for (NSUInteger index = 0; index < oldCount; index++) {
-        oldHashes[index] = [previous[index] contentHash];
-    }
-    for (NSUInteger index = 0; index < count; index++) {
-        newHashes[index] = viva_label_content_hash(labels[index]);
-    }
-    int status = viva_plan_label_reuse(oldHashes, oldCount, newHashes, count, source);
-    free(oldHashes);
-    free(newHashes);
-    if (status != 0) {
-        free(source);
-        [replacement release];
-        return status;
+        if (status != 0) {
+            free(source);
+            [replacement release];
+            return status;
+        }
     }
     for (NSUInteger index = 0; index < count; index++) {
         VivaTextLayer *existing = nil;
-        if (source[index] >= 0 && [previous[(NSUInteger)source[index]] matchesConfig:labels[index]]) {
-            existing = previous[(NSUInteger)source[index]];
+        if (index < first || index >= end) {
+            existing = previous[index];
+        } else if (source != NULL && source[index-first] >= 0) {
+            VivaTextLayer *candidate = previous[first+(NSUInteger)source[index-first]];
+            if ([candidate matchesConfig:labels[index]]) {
+                existing = candidate;
+            }
         }
         if (existing != nil) {
             [existing updateFrame:CGRectMake(
@@ -1325,7 +1417,7 @@ int viva_update_label_layers(
             continue;
         }
         VivaTextLayer *layer = [[VivaTextLayer alloc] initWithConfig:labels[index]];
-        if (layer == nil || ![layer rebuildWithDevice:device scale:scale viewport:viewport]) {
+        if (layer == nil || ![layer rebuildWithDevice:device scale:scale viewport:viewport grid:&grid]) {
             int failure = layer == nil ? 2 : 3;
             free(source);
             [layer release];
@@ -1379,7 +1471,7 @@ int viva_label_bitmap(
         if (skip > 0) {
             CGContextTranslateCTM(context, -(CGFloat)skip / widthScale, 0);
         }
-        [layer drawInContext:context pixelScale:pixelScale];
+        [layer drawInContext:context pixelScale:pixelScale grid:NULL];
         CGContextRelease(context);
         [layer release];
         return 0;

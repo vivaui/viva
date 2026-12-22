@@ -78,6 +78,13 @@ type ColorPickerState struct {
 	target *Color
 	Bound  bool
 	route  *pickerRoute
+	// Where the trigger lies once the frame is laid out: its own element when
+	// this paint declared it, or the element that kept its caller's place and
+	// the trigger's offset in it when the caller was kept.
+	placeNode     int32
+	placeOffset   Rect
+	fieldOffset   Rect
+	closedBySight bool
 }
 
 // Open reports whether the picker's panel is open.
@@ -184,6 +191,7 @@ func colorPicker(ID gfx.ID, s *ColorPickerState, Color *Color, Label string) Box
 		s.syncHex()
 	}
 	b := Slot().Size(32, 32).Shrink(0)
+	s.placeNode, s.placeOffset = b.i, Rect{}
 	n := b.N()
 	n.ID, n.Label = ID, Label
 	// Like the swatch, the picker paints from what the element carries: a Draw
@@ -257,7 +265,30 @@ func (f *Frame) PaintColorPicker(n *Node) {
 	f.pickerCtx.page, f.pickerCtx.f = f.page, f
 	d := &f.drawContext
 	*d = DrawContext{Canvas: f.Surface, Theme: &f.Palette, Rect: n.Rect, Label: n.Label}
-	extra.picker.paint(d, n.ID, extra.pickerLook)
+	s := extra.picker
+	// Where the trigger lies in its Memo, for a paint that keeps the Memo and
+	// has to place the panel or check its anchor from the element that kept the
+	// part's place.
+	s.fieldOffset = d.Rect.Offset(-n.Rect.X, -n.Rect.Y)
+	for at := n.Parent; at >= 0; at = f.Nodes[at].Parent {
+		if f.Nodes[at].memo != 0 {
+			box := f.Nodes[at].Rect
+			s.fieldOffset = d.Rect.Offset(-box.X, -box.Y)
+			break
+		}
+	}
+	s.paint(d, n.ID, extra.pickerLook)
+}
+
+// triggerRect is where the ColorPicker's trigger lies once the frame is laid
+// out: its own element, or the element that kept its caller's place at the
+// offset the trigger had in it when the caller last painted.
+func (s *ColorPickerState) triggerRect(f *Frame) Rect {
+	bounds := f.Nodes[s.placeNode].Rect.Offset(s.placeOffset.X, s.placeOffset.Y)
+	if s.placeOffset.Width > 0 && s.placeOffset.Height > 0 {
+		bounds.Width, bounds.Height = s.placeOffset.Width, s.placeOffset.Height
+	}
+	return bounds
 }
 
 func (s *ColorPickerState) ClosePanel() { s.open, s.restoreFocus = false, true }

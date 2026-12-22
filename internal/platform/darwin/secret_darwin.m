@@ -54,14 +54,13 @@ int viva_secret_load(const char *service, const char *account, unsigned char **d
 
 int viva_secret_load_if_unlocked(const char *service, const char *account, unsigned char **data, size_t *length) {
     @autoreleasepool {
-        SecKeychainRef keychain = NULL;
-        OSStatus status = SecKeychainCopyDefault(&keychain);
-        if (status != errSecSuccess) {
-            return (int)status;
-        }
+        // Existing items live in the file-based keychain. SecItem has no
+        // equivalent lock-state query for it. NULL selects the default keychain.
         SecKeychainStatus keychainStatus = 0;
-        status = SecKeychainGetStatus(keychain, &keychainStatus);
-        CFRelease(keychain);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        OSStatus status = SecKeychainGetStatus(NULL, &keychainStatus);
+#pragma clang diagnostic pop
         if (status != errSecSuccess) {
             return (int)status;
         }
