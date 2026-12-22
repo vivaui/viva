@@ -109,6 +109,7 @@ const (
 	opKeymapLabel        = uint32(297)
 	opKeymapName         = uint32(298)
 	opKeymapKeycaps      = uint32(299)
+	opPaintGrid          = uint32(301)
 )
 
 // dispatchThread is the one entry a plugin calls for everything it declares. Both
@@ -322,6 +323,8 @@ func dispatchThread(ctx uint64, op uint32, args, out unsafe.Pointer, callerThrea
 		return apiKeymapName(ctx, args, out, callerThread)
 	case opKeymapKeycaps:
 		return apiKeymapKeycaps(ctx, args, out, callerThread)
+	case opPaintGrid:
+		return apiPaintGrid(ctx, args, callerThread)
 	default:
 		stats.rejectedInvalid.Add(1)
 		return statusInvalidArg

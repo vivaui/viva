@@ -84,6 +84,37 @@
 // key past that returns VIVA_ERR_LIMIT while existing keys can still update,
 // and pruning, version changes or disable release the retained entries.
 //
+// During a paint callback, zero-initialize VivaMonoCellMetricsArgs, set size and
+// font_size, then call viva_mono_cell. On success width and height are the
+// canvas cell metrics in logical pixels. The helper uses the same operation as
+// viva_mono_cell_size. Opcode 284 retains its original 16-byte
+// VivaMonoCellArgs input and separate VivaMonoCellSize output.
+//
+// viva_paint_grid (301) paints VivaGridLine rows in array order. Both helpers
+// default mono_face to VIVA_MONO_SYSTEM and font_size 0 to the theme body
+// size (otherwise at most 512). cell_width 0 measures the same face and size.
+// All positions are finite, element-local logical pixels; extents and run end
+// positions are bounded by 1,000,000. A row's text is the concatenation of
+// its runs, not padded for skipped columns. Each run spans positive cells and
+// complete UTF-8 bytes, starts at or past the previous end and ends at or
+// before column 65536. Supply the glyph cell counts, not rune counts. Use
+// VIVA_TEXT_RUN_* for style, weight in [0,1] and a literal or theme color.
+// The host resolves colors with paint opacity and copies text and styles
+// before returning. All reserved fields must be zero.
+//
+// Nonzero item values identify rows across frames, even when scrolled or
+// reordered. Keep them unique across all grids of the instance in a frame;
+// duplicates in a paint callback are rejected. Zero disables the hint. Each
+// activation has its own host-assigned owner in the upper half of uint32;
+// keep native and VIVA_OP_PAINT_TEXT_RUNS identity owners in the lower half.
+// A new activation after Disable/Enable gets a fresh owner.
+//
+// Per paint callback: 4096 grid rows, 32768 grid runs, 64 KiB of UTF-8 shared
+// with other paint ops and 16384 operations (one per row, minimum one per
+// call). A rejected batch paints no prefix and consumes only the dispatch
+// operation. Stats counts successful batches, rows and runs separately in
+// PaintGrid, PaintGridLines and PaintGridRuns; explicit measurement uses MonoCell.
+//
 // Contexts, strings and arrays passed through viva.h are borrowed for the call
 // that receives them; retained callbacks and user pointers are borrowed until
 // the host releases them (for example on animation completion, version change

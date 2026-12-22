@@ -956,6 +956,12 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
 #define VIVA_KEYCODE_META_RIGHT 35u
 /* Caps Lock key code */
 #define VIVA_KEYCODE_CAPS_LOCK 36u
+/* grid rows per paint callback */
+#define VIVA_GRID_MAX_LINES 4096u
+/* grid runs per paint callback */
+#define VIVA_GRID_MAX_RUNS 32768u
+/* maximum exclusive end column */
+#define VIVA_GRID_MAX_COLUMNS 65536u
 
 /* Operations of the single host call entry. */
 /* Declares a Column and runs its children callback synchronously when present.
@@ -1362,6 +1368,10 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
  * Ownership: args and buffer are borrowed for the call only; out is written by the host on success; when buffer is NULL or capacity is too small, out.count and out.bytes are the required values and VIVA_ERR_LIMIT is returned
  * Callback: valid during a declaration or paint callback; layout, stale and foreign-thread contexts are rejected */
 #define VIVA_OP_KEYMAP_KEYCAPS 299u
+/* Paints fixed-pitch rows in element-local logical pixels. Per paint callback: VIVA_GRID_MAX_LINES rows, VIVA_GRID_MAX_RUNS runs and 64 KiB of text shared with other paint operations.
+ * Ownership: arrays and text are borrowed for this call only; the host copies the text and run styles
+ * Callback: paint only; validates the entire batch before drawing any row */
+#define VIVA_OP_PAINT_GRID 301u
 
 /* The one host entry: every declaration goes through it.
    out is the operation's result, or NULL. */
@@ -2499,7 +2509,7 @@ typedef struct VivaPaintTextRunsArgs {
     uint32_t run_count; /* number of runs; value; at most 64 */
     const VivaStr *text; /* borrowed UTF-8 span; borrowed for the call only; host copies the bytes */
     const VivaTextRun *runs; /* borrowed run array; borrowed for the call only; may be NULL when run_count is 0 */
-    uint32_t identity_owner; /* stable owner of the line identity; value; 0 means no identity */
+    uint32_t identity_owner; /* stable owner of the line identity; value; 0 or host-reserved bit 31 means no identity */
     uint32_t reserved; /* reserved; must be zero */
     uint64_t identity_item; /* stable item of the line identity; value; stable item of the line identity when identity_owner is nonzero */
     float x; /* left edge in element-local coordinates; value; finite local coordinate */
@@ -2816,6 +2826,54 @@ typedef struct VivaKeymapTextArgs {
     uint32_t capacity; /* buffer capacity in bytes; value; bytes available at buffer */
     uint32_t reserved2; /* reserved; must be zero */
 } VivaKeymapTextArgs;
+
+/* Paint-only viva_mono_cell arguments. For raw opcode 284 use VivaMonoCellArgs and a separate VivaMonoCellSize result.
+ * Ownership: caller-owned; width and height are written only on success */
+typedef struct VivaMonoCellMetricsArgs {
+    uint32_t size; /* sizeof(VivaMonoCellMetricsArgs); caller sets sizeof(VivaMonoCellMetricsArgs) */
+    float font_size; /* 0 uses the theme body size; value; 0 to 512 */
+    float width; /* cell advance in logical pixels; output */
+    float height; /* cell height in logical pixels; output */
+    uint32_t mono_face; /* 0 selects the system mono face; value; VIVA_MONO_* or registered family */
+    uint32_t reserved; /* reserved; must be zero */
+} VivaMonoCellMetricsArgs;
+
+/* Consecutive UTF-8 bytes starting at column. Runs must not overlap; gaps need no padding in the text.
+ * Ownership: value; read during viva_paint_grid only */
+typedef struct VivaGridRun {
+    uint32_t column; /* zero-based start column; value */
+    uint32_t bytes; /* byte length of a complete UTF-8 span; value; positive */
+    uint32_t cells; /* column + cells must not exceed VIVA_GRID_MAX_COLUMNS; value; positive */
+    uint32_t flags; /* italic 1, underline 2, strike 4, ligatures 8; value; VIVA_TEXT_RUN_* bits */
+    VivaColor color; /* literal or semantic theme color; value */
+    float weight; /* font weight (0 regular, 0.40 bold); value; 0 to 1 */
+} VivaGridRun;
+
+/* One row. Nonzero items must be unique per plugin instance per frame. The host supplies a stable owner for the instance.
+ * Ownership: borrowed for this call only */
+typedef struct VivaGridLine {
+    uint64_t item; /* stable row ID; 0 disables identity; value */
+    float x; /* local left edge; value; finite */
+    float y; /* local top edge; value; finite */
+    float width; /* row width; value; 0 to 1000000 */
+    float height; /* row height; value; 0 to 1000000 */
+    VivaStr text; /* concatenated run text, covered exactly; borrowed; host copies the bytes */
+    const VivaGridRun *runs; /* runs in column order; borrowed; NULL only if empty */
+    uint32_t run_count; /* number of runs; value */
+    uint32_t reserved; /* reserved; must be zero */
+} VivaGridLine;
+
+/* Arguments of VIVA_OP_PAINT_GRID. Zero-initialize before use.
+ * Ownership: borrowed for the call only */
+typedef struct VivaPaintGridArgs {
+    uint32_t size; /* sizeof(VivaPaintGridArgs); caller sets sizeof(VivaPaintGridArgs) */
+    uint32_t line_count; /* number of rows; value */
+    const VivaGridLine *lines; /* rows in paint order; borrowed; NULL only if empty */
+    float font_size; /* 0 uses the theme body size; value; 0 to 512 */
+    float cell_width; /* 0 measures the selected face; value; 0 to 1000000 */
+    uint32_t mono_face; /* 0 selects the system mono face; value; VIVA_MONO_* or registered family */
+    uint32_t reserved; /* reserved; must be zero */
+} VivaPaintGridArgs;
 
 /* The plugin's single entry point. */
 typedef VivaStatus (VIVA_CALL *VivaPluginOpen)(VivaCall call, uint64_t host_abi, uint64_t owner,
@@ -3150,6 +3208,22 @@ static inline VivaStatus viva_paint_text_runs(VivaCall call, VivaCtx ctx, const 
 
 static inline VivaStatus viva_mono_cell_size(VivaCall call, VivaCtx ctx, const VivaMonoCellArgs *args, VivaMonoCellSize *out) {
     return call(ctx, VIVA_OP_MONO_CELL_SIZE, args, out);
+}
+
+static inline VivaStatus viva_mono_cell(VivaCall call, VivaCtx ctx, VivaMonoCellMetricsArgs *args) {
+    if (args == NULL || args->size < sizeof(VivaMonoCellMetricsArgs) || args->size > 4096u) return VIVA_ERR_INVALID_ARG;
+    VivaMonoCellArgs input = {(uint32_t)sizeof(VivaMonoCellArgs), args->mono_face, args->font_size, args->reserved};
+    VivaMonoCellSize out = {(uint32_t)sizeof(VivaMonoCellSize), 0u, 0, 0};
+    VivaStatus status = viva_mono_cell_size(call, ctx, &input, &out);
+    if (status == VIVA_OK) {
+        args->width = out.width;
+        args->height = out.height;
+    }
+    return status;
+}
+
+static inline VivaStatus viva_paint_grid(VivaCall call, VivaCtx ctx, const VivaPaintGridArgs *args) {
+    return call(ctx, VIVA_OP_PAINT_GRID, args, NULL);
 }
 
 static inline VivaStatus viva_request_frame_in(VivaCall call, VivaCtx ctx, const VivaRequestFrameArgs *args) {
@@ -4221,5 +4295,37 @@ VIVA_STATIC_ASSERT(offsetof(VivaKeymapTextArgs, chord) == 8, "VivaKeymapTextArgs
 VIVA_STATIC_ASSERT(offsetof(VivaKeymapTextArgs, buffer) == 24, "VivaKeymapTextArgs.buffer");
 VIVA_STATIC_ASSERT(offsetof(VivaKeymapTextArgs, capacity) == 32, "VivaKeymapTextArgs.capacity");
 VIVA_STATIC_ASSERT(offsetof(VivaKeymapTextArgs, reserved2) == 36, "VivaKeymapTextArgs.reserved2");
+VIVA_STATIC_ASSERT(sizeof(VivaMonoCellMetricsArgs) == 24, "VivaMonoCellMetricsArgs size");
+VIVA_STATIC_ASSERT(offsetof(VivaMonoCellMetricsArgs, size) == 0, "VivaMonoCellMetricsArgs.size");
+VIVA_STATIC_ASSERT(offsetof(VivaMonoCellMetricsArgs, font_size) == 4, "VivaMonoCellMetricsArgs.font_size");
+VIVA_STATIC_ASSERT(offsetof(VivaMonoCellMetricsArgs, width) == 8, "VivaMonoCellMetricsArgs.width");
+VIVA_STATIC_ASSERT(offsetof(VivaMonoCellMetricsArgs, height) == 12, "VivaMonoCellMetricsArgs.height");
+VIVA_STATIC_ASSERT(offsetof(VivaMonoCellMetricsArgs, mono_face) == 16, "VivaMonoCellMetricsArgs.mono_face");
+VIVA_STATIC_ASSERT(offsetof(VivaMonoCellMetricsArgs, reserved) == 20, "VivaMonoCellMetricsArgs.reserved");
+VIVA_STATIC_ASSERT(sizeof(VivaGridRun) == 28, "VivaGridRun size");
+VIVA_STATIC_ASSERT(offsetof(VivaGridRun, column) == 0, "VivaGridRun.column");
+VIVA_STATIC_ASSERT(offsetof(VivaGridRun, bytes) == 4, "VivaGridRun.bytes");
+VIVA_STATIC_ASSERT(offsetof(VivaGridRun, cells) == 8, "VivaGridRun.cells");
+VIVA_STATIC_ASSERT(offsetof(VivaGridRun, flags) == 12, "VivaGridRun.flags");
+VIVA_STATIC_ASSERT(offsetof(VivaGridRun, color) == 16, "VivaGridRun.color");
+VIVA_STATIC_ASSERT(offsetof(VivaGridRun, weight) == 24, "VivaGridRun.weight");
+VIVA_STATIC_ASSERT(sizeof(VivaGridLine) == 56, "VivaGridLine size");
+VIVA_STATIC_ASSERT(offsetof(VivaGridLine, item) == 0, "VivaGridLine.item");
+VIVA_STATIC_ASSERT(offsetof(VivaGridLine, x) == 8, "VivaGridLine.x");
+VIVA_STATIC_ASSERT(offsetof(VivaGridLine, y) == 12, "VivaGridLine.y");
+VIVA_STATIC_ASSERT(offsetof(VivaGridLine, width) == 16, "VivaGridLine.width");
+VIVA_STATIC_ASSERT(offsetof(VivaGridLine, height) == 20, "VivaGridLine.height");
+VIVA_STATIC_ASSERT(offsetof(VivaGridLine, text) == 24, "VivaGridLine.text");
+VIVA_STATIC_ASSERT(offsetof(VivaGridLine, runs) == 40, "VivaGridLine.runs");
+VIVA_STATIC_ASSERT(offsetof(VivaGridLine, run_count) == 48, "VivaGridLine.run_count");
+VIVA_STATIC_ASSERT(offsetof(VivaGridLine, reserved) == 52, "VivaGridLine.reserved");
+VIVA_STATIC_ASSERT(sizeof(VivaPaintGridArgs) == 32, "VivaPaintGridArgs size");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintGridArgs, size) == 0, "VivaPaintGridArgs.size");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintGridArgs, line_count) == 4, "VivaPaintGridArgs.line_count");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintGridArgs, lines) == 8, "VivaPaintGridArgs.lines");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintGridArgs, font_size) == 16, "VivaPaintGridArgs.font_size");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintGridArgs, cell_width) == 20, "VivaPaintGridArgs.cell_width");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintGridArgs, mono_face) == 24, "VivaPaintGridArgs.mono_face");
+VIVA_STATIC_ASSERT(offsetof(VivaPaintGridArgs, reserved) == 28, "VivaPaintGridArgs.reserved");
 
 #endif /* VIVA_H */

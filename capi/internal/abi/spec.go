@@ -117,6 +117,7 @@ var Whitelist = assemble(
 	textInput,
 	textMeasure,
 	keymap,
+	paintGrid,
 )
 
 func assemble(modules ...Spec) Spec {

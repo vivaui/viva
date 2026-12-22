@@ -169,7 +169,7 @@ var paintExt = Spec{
 				{Name: "run_count", CDecl: "uint32_t run_count", GoName: "RunCount", GoType: "uint32", Size: 4, Align: 4, Ownership: "value; at most 64", Doc: "number of runs"},
 				{Name: "text", CDecl: "const VivaStr *text", GoName: "Text", GoType: "uintptr", Size: 8, Align: 8, Ownership: "borrowed for the call only; host copies the bytes", Doc: "borrowed UTF-8 span"},
 				{Name: "runs", CDecl: "const VivaTextRun *runs", GoName: "Runs", GoType: "uintptr", Size: 8, Align: 8, Ownership: "borrowed for the call only; may be NULL when run_count is 0", Doc: "borrowed run array"},
-				{Name: "identity_owner", CDecl: "uint32_t identity_owner", GoName: "IdentityOwner", GoType: "uint32", Size: 4, Align: 4, Ownership: "value; 0 means no identity", Doc: "stable owner of the line identity"},
+				{Name: "identity_owner", CDecl: "uint32_t identity_owner", GoName: "IdentityOwner", GoType: "uint32", Size: 4, Align: 4, Ownership: "value; 0 or host-reserved bit 31 means no identity", Doc: "stable owner of the line identity"},
 				{Name: "reserved", CDecl: "uint32_t reserved", GoName: "Reserved", GoType: "uint32", Size: 4, Align: 4, Ownership: "must be zero", Doc: "reserved"},
 				{Name: "identity_item", CDecl: "uint64_t identity_item", GoName: "IdentityItem", GoType: "uint64", Size: 8, Align: 8, Ownership: "value; stable item of the line identity when identity_owner is nonzero", Doc: "stable item of the line identity"},
 				{Name: "x", CDecl: "float x", GoName: "X", GoType: "float32", Size: 4, Align: 4, Ownership: "value; finite local coordinate", Doc: "left edge in element-local coordinates"},

@@ -405,6 +405,90 @@ func TestCanvasPhaseMalformedAndStaleRejection(t *testing.T) {
 	}
 }
 
+func TestCanvasPaintGrid(t *testing.T) {
+	warmHeadless(t)
+	lib := openCanvasLibrary(t)
+	const probe = 32
+	first, other := mountCanvas(t, lib, probe), mountCanvas(t, lib, probe)
+	var reference gfx.Canvas
+	width, height := reference.MonoCellSize(15, gfx.MonoSystem)
+	theme := ui.LightTheme()
+	fade := func(c gfx.Color) gfx.Color { c.Alpha *= 0.5; return c }
+	check := func(slot *capi.Instance) uint32 {
+		t.Helper()
+		before := capi.Stats()
+		instance := slot.InstancePointer()
+		calls := canvasCall(t, lib, "viva_canvas_stat", instance, 1, 0)
+		session := openHeadlessView(t, func() {
+			ui.Column().Fill().PadSides(10, 10, 10, 10).Opacity(0.5).Children(func() { slot.Draw() })
+		}, ui.PageConfig{}, headless.Options{Scale: 1, ReferenceText: true})
+		var owner uint32
+		for frame := 0; frame < 2; frame++ {
+			if frame != 0 {
+				slot.Invalidate()
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if line := canvasCall(t, lib, "viva_canvas_stat", instance, 6, 0); line != 0 {
+				t.Fatalf("grid probe failed at viva_canvas_client.c:%d", line)
+			}
+			snap := session.Snapshot()
+			if len(snap.Texts) != 2 || len(snap.Runs) != 3 {
+				t.Fatalf("expected exactly one committed batch, got %d rows, %d runs", len(snap.Texts), len(snap.Runs))
+			}
+			a, b := snap.Texts[0], snap.Texts[1]
+			if frame == 0 {
+				owner = a.Identity.Owner
+			}
+			if owner&(1<<31) == 0 || a.Identity != (gfx.TextIdentity{Owner: owner, Item: 0x123456789abcdef0}) || b.Identity != (gfx.TextIdentity{}) {
+				t.Fatalf("grid identities: %+v, %+v (first owner %d)", a.Identity, b.Identity, owner)
+			}
+			if a.Value != "->界" || b.Value != "Z" || !a.Style.Mono || a.Style.MonoFace != gfx.MonoSystem || a.Style.Size != 15 ||
+				a.Style.Color != fade(theme.Foreground) || a.CellWidth != width || b.CellWidth != width || !a.HasClip ||
+				!rectClose(a.Bounds, gfx.Rect{X: 13, Y: 14, Width: 12 * width, Height: height}) || b.Bounds.Y != 14+height {
+				t.Fatalf("grid text or bounds: %+v, %+v; reference cell %gx%g", a, b, width, height)
+			}
+			runs := snap.TextRuns(a)
+			if len(runs) != 2 || runs[0] != (gfx.TextRun{Bytes: 2, Cells: 2, Italic: true, Ligatures: true, Weight: 0.4, Color: fade(ui.RGBA(12, 34, 56, 128.0/255))}) ||
+				runs[1] != (gfx.TextRun{Column: 5, Bytes: 3, Cells: 2, Underline: true, Strike: true, Color: fade(theme.Primary)}) ||
+				b.RunCount != 1 || snap.TextRuns(b)[0].Color != fade(theme.Foreground) {
+				t.Fatalf("grid runs: %+v", snap.Runs)
+			}
+		}
+		for _, which := range []uint64{3, 4} {
+			if got := capi.Status(canvasCall(t, lib, "viva_canvas_stale_probe", instance, which, 0)); got != capi.StatusStaleCtx {
+				t.Fatalf("stale grid/mono probe %d: %s", which, got)
+			}
+		}
+		n := int64(canvasCall(t, lib, "viva_canvas_stat", instance, 1, 0) - calls)
+		after := capi.Stats()
+		if n < 2 || after.PaintGrid-before.PaintGrid != n || after.PaintGridLines-before.PaintGridLines != 2*n ||
+			after.PaintGridRuns-before.PaintGridRuns != 3*n || after.MonoCell-before.MonoCell != 2*n ||
+			after.RejectedLimit-before.RejectedLimit < 4*n || after.DrawCallbackErrors != before.DrawCallbackErrors {
+			t.Fatalf("paints=%d, grid batches/lines/runs=%d/%d/%d, measurements=%d, limits=%d", n, after.PaintGrid-before.PaintGrid,
+				after.PaintGridLines-before.PaintGridLines, after.PaintGridRuns-before.PaintGridRuns, after.MonoCell-before.MonoCell, after.RejectedLimit-before.RejectedLimit)
+		}
+		return owner
+	}
+	a, b := check(first), check(other)
+	if a == b {
+		t.Fatalf("two plugin instances share grid owner %d", a)
+	}
+	if err := first.Disable(); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Enable(); err != nil {
+		t.Fatal(err)
+	}
+	if st := canvasCall(t, lib, "viva_canvas_set_probe", first.InstancePointer(), probe, 0); st != 0 {
+		t.Fatal(capi.Status(st))
+	}
+	if c := check(first); c == a || c == b {
+		t.Fatalf("fresh instance reused owner %d", c)
+	}
+}
+
 func TestCanvasPendingDrawWithoutElementRejected(t *testing.T) {
 	lib := openCanvasLibrary(t)
 	slot, err := capi.Mount(lib.entry)

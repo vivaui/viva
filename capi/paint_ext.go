@@ -180,7 +180,9 @@ func apiPaintTextRuns(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) in
 		cellWidth, _ = p.canvas.MonoCellSize(fontSize, face)
 	}
 	identity := gfx.TextIdentity{}
-	if owner := *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaPaintTextRunsArgsIdentityOwner)); owner != 0 {
+	// A legacy caller chooses its own owner. Never let it impersonate a
+	// host-assigned grid owner; an absent hint still draws the same pixels.
+	if owner := *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaPaintTextRunsArgsIdentityOwner)); owner != 0 && owner&gridOwnerBit == 0 {
 		identity = gfx.TextIdentity{Owner: owner, Item: *(*uint64)(unsafe.Add(argsPtr, abiOffsetVivaPaintTextRunsArgsIdentityItem))}
 	}
 	style := gfx.TextStyle{

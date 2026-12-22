@@ -55,6 +55,9 @@ type paintScope struct {
 	opacity      float32
 	ops          int
 	pathCommands int
+	gridLines    uint32
+	gridRuns     uint32
+	gridItems    map[uint64]bool
 	textBytes    int
 	clips        int
 }

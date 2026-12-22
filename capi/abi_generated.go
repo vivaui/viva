@@ -333,6 +333,9 @@ const (
 	keycodeMetaLeft                                = uint32(34)
 	keycodeMetaRight                               = uint32(35)
 	keycodeCapsLock                                = uint32(36)
+	gridMaxLines                                   = uint32(4096)
+	gridMaxRuns                                    = uint32(32768)
+	gridMaxColumns                                 = uint32(65536)
 )
 
 // Go mirrors of the ABI structs. The header asserts the C layout and the
@@ -1484,6 +1487,46 @@ type keymapTextArgsC struct {
 	Reserved2 uint32
 }
 
+type monoCellMetricsArgsC struct {
+	Size     uint32
+	FontSize float32
+	Width    float32
+	Height   float32
+	MonoFace uint32
+	Reserved uint32
+}
+
+type gridRunC struct {
+	Column uint32
+	Bytes  uint32
+	Cells  uint32
+	Flags  uint32
+	Color  colorC
+	Weight float32
+}
+
+type gridLineC struct {
+	Item     uint64
+	X        float32
+	Y        float32
+	Width    float32
+	Height   float32
+	Text     strC
+	Runs     *gridRunC
+	RunCount uint32
+	Reserved uint32
+}
+
+type paintGridArgsC struct {
+	Size      uint32
+	LineCount uint32
+	Lines     *gridLineC
+	FontSize  float32
+	CellWidth float32
+	MonoFace  uint32
+	Reserved  uint32
+}
+
 const (
 	abiSizeVivaStr                                = 16
 	abiOffsetVivaStrData                          = 0
@@ -2400,6 +2443,38 @@ const (
 	abiOffsetVivaKeymapTextArgsBuffer             = 24
 	abiOffsetVivaKeymapTextArgsCapacity           = 32
 	abiOffsetVivaKeymapTextArgsReserved2          = 36
+	abiSizeVivaMonoCellMetricsArgs                = 24
+	abiOffsetVivaMonoCellMetricsArgsSize          = 0
+	abiOffsetVivaMonoCellMetricsArgsFontSize      = 4
+	abiOffsetVivaMonoCellMetricsArgsWidth         = 8
+	abiOffsetVivaMonoCellMetricsArgsHeight        = 12
+	abiOffsetVivaMonoCellMetricsArgsMonoFace      = 16
+	abiOffsetVivaMonoCellMetricsArgsReserved      = 20
+	abiSizeVivaGridRun                            = 28
+	abiOffsetVivaGridRunColumn                    = 0
+	abiOffsetVivaGridRunBytes                     = 4
+	abiOffsetVivaGridRunCells                     = 8
+	abiOffsetVivaGridRunFlags                     = 12
+	abiOffsetVivaGridRunColor                     = 16
+	abiOffsetVivaGridRunWeight                    = 24
+	abiSizeVivaGridLine                           = 56
+	abiOffsetVivaGridLineItem                     = 0
+	abiOffsetVivaGridLineX                        = 8
+	abiOffsetVivaGridLineY                        = 12
+	abiOffsetVivaGridLineWidth                    = 16
+	abiOffsetVivaGridLineHeight                   = 20
+	abiOffsetVivaGridLineText                     = 24
+	abiOffsetVivaGridLineRuns                     = 40
+	abiOffsetVivaGridLineRunCount                 = 48
+	abiOffsetVivaGridLineReserved                 = 52
+	abiSizeVivaPaintGridArgs                      = 32
+	abiOffsetVivaPaintGridArgsSize                = 0
+	abiOffsetVivaPaintGridArgsLineCount           = 4
+	abiOffsetVivaPaintGridArgsLines               = 8
+	abiOffsetVivaPaintGridArgsFontSize            = 16
+	abiOffsetVivaPaintGridArgsCellWidth           = 20
+	abiOffsetVivaPaintGridArgsMonoFace            = 24
+	abiOffsetVivaPaintGridArgsReserved            = 28
 )
 
 // Compile-time size and offset assertions. A negative array length fails to
@@ -4237,4 +4312,68 @@ var (
 	_ [int(unsafe.Offsetof(keymapTextArgsC{}.Capacity)) - abiOffsetVivaKeymapTextArgsCapacity]struct{}
 	_ [abiOffsetVivaKeymapTextArgsReserved2 - int(unsafe.Offsetof(keymapTextArgsC{}.Reserved2))]struct{}
 	_ [int(unsafe.Offsetof(keymapTextArgsC{}.Reserved2)) - abiOffsetVivaKeymapTextArgsReserved2]struct{}
+	_ [abiSizeVivaMonoCellMetricsArgs - int(unsafe.Sizeof(monoCellMetricsArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(monoCellMetricsArgsC{})) - abiSizeVivaMonoCellMetricsArgs]struct{}
+	_ [abiOffsetVivaMonoCellMetricsArgsSize - int(unsafe.Offsetof(monoCellMetricsArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(monoCellMetricsArgsC{}.Size)) - abiOffsetVivaMonoCellMetricsArgsSize]struct{}
+	_ [abiOffsetVivaMonoCellMetricsArgsFontSize - int(unsafe.Offsetof(monoCellMetricsArgsC{}.FontSize))]struct{}
+	_ [int(unsafe.Offsetof(monoCellMetricsArgsC{}.FontSize)) - abiOffsetVivaMonoCellMetricsArgsFontSize]struct{}
+	_ [abiOffsetVivaMonoCellMetricsArgsWidth - int(unsafe.Offsetof(monoCellMetricsArgsC{}.Width))]struct{}
+	_ [int(unsafe.Offsetof(monoCellMetricsArgsC{}.Width)) - abiOffsetVivaMonoCellMetricsArgsWidth]struct{}
+	_ [abiOffsetVivaMonoCellMetricsArgsHeight - int(unsafe.Offsetof(monoCellMetricsArgsC{}.Height))]struct{}
+	_ [int(unsafe.Offsetof(monoCellMetricsArgsC{}.Height)) - abiOffsetVivaMonoCellMetricsArgsHeight]struct{}
+	_ [abiOffsetVivaMonoCellMetricsArgsMonoFace - int(unsafe.Offsetof(monoCellMetricsArgsC{}.MonoFace))]struct{}
+	_ [int(unsafe.Offsetof(monoCellMetricsArgsC{}.MonoFace)) - abiOffsetVivaMonoCellMetricsArgsMonoFace]struct{}
+	_ [abiOffsetVivaMonoCellMetricsArgsReserved - int(unsafe.Offsetof(monoCellMetricsArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(monoCellMetricsArgsC{}.Reserved)) - abiOffsetVivaMonoCellMetricsArgsReserved]struct{}
+	_ [abiSizeVivaGridRun - int(unsafe.Sizeof(gridRunC{}))]struct{}
+	_ [int(unsafe.Sizeof(gridRunC{})) - abiSizeVivaGridRun]struct{}
+	_ [abiOffsetVivaGridRunColumn - int(unsafe.Offsetof(gridRunC{}.Column))]struct{}
+	_ [int(unsafe.Offsetof(gridRunC{}.Column)) - abiOffsetVivaGridRunColumn]struct{}
+	_ [abiOffsetVivaGridRunBytes - int(unsafe.Offsetof(gridRunC{}.Bytes))]struct{}
+	_ [int(unsafe.Offsetof(gridRunC{}.Bytes)) - abiOffsetVivaGridRunBytes]struct{}
+	_ [abiOffsetVivaGridRunCells - int(unsafe.Offsetof(gridRunC{}.Cells))]struct{}
+	_ [int(unsafe.Offsetof(gridRunC{}.Cells)) - abiOffsetVivaGridRunCells]struct{}
+	_ [abiOffsetVivaGridRunFlags - int(unsafe.Offsetof(gridRunC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(gridRunC{}.Flags)) - abiOffsetVivaGridRunFlags]struct{}
+	_ [abiOffsetVivaGridRunColor - int(unsafe.Offsetof(gridRunC{}.Color))]struct{}
+	_ [int(unsafe.Offsetof(gridRunC{}.Color)) - abiOffsetVivaGridRunColor]struct{}
+	_ [abiOffsetVivaGridRunWeight - int(unsafe.Offsetof(gridRunC{}.Weight))]struct{}
+	_ [int(unsafe.Offsetof(gridRunC{}.Weight)) - abiOffsetVivaGridRunWeight]struct{}
+	_ [abiSizeVivaGridLine - int(unsafe.Sizeof(gridLineC{}))]struct{}
+	_ [int(unsafe.Sizeof(gridLineC{})) - abiSizeVivaGridLine]struct{}
+	_ [abiOffsetVivaGridLineItem - int(unsafe.Offsetof(gridLineC{}.Item))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.Item)) - abiOffsetVivaGridLineItem]struct{}
+	_ [abiOffsetVivaGridLineX - int(unsafe.Offsetof(gridLineC{}.X))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.X)) - abiOffsetVivaGridLineX]struct{}
+	_ [abiOffsetVivaGridLineY - int(unsafe.Offsetof(gridLineC{}.Y))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.Y)) - abiOffsetVivaGridLineY]struct{}
+	_ [abiOffsetVivaGridLineWidth - int(unsafe.Offsetof(gridLineC{}.Width))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.Width)) - abiOffsetVivaGridLineWidth]struct{}
+	_ [abiOffsetVivaGridLineHeight - int(unsafe.Offsetof(gridLineC{}.Height))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.Height)) - abiOffsetVivaGridLineHeight]struct{}
+	_ [abiOffsetVivaGridLineText - int(unsafe.Offsetof(gridLineC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.Text)) - abiOffsetVivaGridLineText]struct{}
+	_ [abiOffsetVivaGridLineRuns - int(unsafe.Offsetof(gridLineC{}.Runs))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.Runs)) - abiOffsetVivaGridLineRuns]struct{}
+	_ [abiOffsetVivaGridLineRunCount - int(unsafe.Offsetof(gridLineC{}.RunCount))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.RunCount)) - abiOffsetVivaGridLineRunCount]struct{}
+	_ [abiOffsetVivaGridLineReserved - int(unsafe.Offsetof(gridLineC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.Reserved)) - abiOffsetVivaGridLineReserved]struct{}
+	_ [abiSizeVivaPaintGridArgs - int(unsafe.Sizeof(paintGridArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(paintGridArgsC{})) - abiSizeVivaPaintGridArgs]struct{}
+	_ [abiOffsetVivaPaintGridArgsSize - int(unsafe.Offsetof(paintGridArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(paintGridArgsC{}.Size)) - abiOffsetVivaPaintGridArgsSize]struct{}
+	_ [abiOffsetVivaPaintGridArgsLineCount - int(unsafe.Offsetof(paintGridArgsC{}.LineCount))]struct{}
+	_ [int(unsafe.Offsetof(paintGridArgsC{}.LineCount)) - abiOffsetVivaPaintGridArgsLineCount]struct{}
+	_ [abiOffsetVivaPaintGridArgsLines - int(unsafe.Offsetof(paintGridArgsC{}.Lines))]struct{}
+	_ [int(unsafe.Offsetof(paintGridArgsC{}.Lines)) - abiOffsetVivaPaintGridArgsLines]struct{}
+	_ [abiOffsetVivaPaintGridArgsFontSize - int(unsafe.Offsetof(paintGridArgsC{}.FontSize))]struct{}
+	_ [int(unsafe.Offsetof(paintGridArgsC{}.FontSize)) - abiOffsetVivaPaintGridArgsFontSize]struct{}
+	_ [abiOffsetVivaPaintGridArgsCellWidth - int(unsafe.Offsetof(paintGridArgsC{}.CellWidth))]struct{}
+	_ [int(unsafe.Offsetof(paintGridArgsC{}.CellWidth)) - abiOffsetVivaPaintGridArgsCellWidth]struct{}
+	_ [abiOffsetVivaPaintGridArgsMonoFace - int(unsafe.Offsetof(paintGridArgsC{}.MonoFace))]struct{}
+	_ [int(unsafe.Offsetof(paintGridArgsC{}.MonoFace)) - abiOffsetVivaPaintGridArgsMonoFace]struct{}
+	_ [abiOffsetVivaPaintGridArgsReserved - int(unsafe.Offsetof(paintGridArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(paintGridArgsC{}.Reserved)) - abiOffsetVivaPaintGridArgsReserved]struct{}
 )

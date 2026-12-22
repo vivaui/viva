@@ -225,6 +225,9 @@ type Counters struct {
 	PaintClip            int64
 	PaintUnclip          int64
 	PaintTextRuns        int64
+	PaintGrid            int64
+	PaintGridLines       int64
+	PaintGridRuns        int64
 	MonoCell             int64
 	RequestFrame         int64
 	ThemeQuery           int64
@@ -343,6 +346,9 @@ type counters struct {
 	paintClip            atomic.Int64
 	paintUnclip          atomic.Int64
 	paintTextRuns        atomic.Int64
+	paintGrid            atomic.Int64
+	paintGridLines       atomic.Int64
+	paintGridRuns        atomic.Int64
 	monoCell             atomic.Int64
 	requestFrame         atomic.Int64
 	themeQuery           atomic.Int64
@@ -482,6 +488,9 @@ func Stats() Counters {
 		PaintClip:            stats.paintClip.Load(),
 		PaintUnclip:          stats.paintUnclip.Load(),
 		PaintTextRuns:        stats.paintTextRuns.Load(),
+		PaintGrid:            stats.paintGrid.Load(),
+		PaintGridLines:       stats.paintGridLines.Load(),
+		PaintGridRuns:        stats.paintGridRuns.Load(),
 		MonoCell:             stats.monoCell.Load(),
 		RequestFrame:         stats.requestFrame.Load(),
 		ThemeQuery:           stats.themeQuery.Load(),

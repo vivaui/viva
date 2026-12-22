@@ -31,9 +31,10 @@ import (
 type Instance struct {
 	lastLayout atomic.Pointer[pluginLayout] // immutable, cleared after drain
 
-	owner    uint64
-	mountKey string
-	openSym  uintptr
+	owner     uint64
+	gridOwner uint32 // assigned on open, immutable until this instance drains
+	mountKey  string
+	openSym   uintptr
 
 	plugin, inst              uintptr
 	drawFn, stopFn, destroyFn uintptr
@@ -250,6 +251,14 @@ func (i *Instance) setState(s State) {
 // table the plugin returned against the same contract both backends use. The
 // caller holds i.mu.
 func (i *Instance) open(gen uint64) error {
+	// Keep grid identities out of the low-numbered application owner space.
+	// Never recycle one, even when a retained slot opens a new instance.
+	id := nextGridOwner.Add(1)
+	if id >= gridOwnerBit {
+		return errors.New("capi: grid identity owners exhausted")
+	}
+	i.gridOwner = gridOwnerBit | uint32(id)
+
 	// The plugin writes its two out-parameters through pointers the host hands
 	// it as raw addresses. They live on the heap, which does not move, so a
 	// stack growth inside the call cannot leave the plugin writing into a copy
