@@ -147,3 +147,42 @@ func TestCheckLayoutIgnoresALineThatAScrolledAreaShowsHalfOf(t *testing.T) {
 		t.Fatalf("problems = %+v", problems)
 	}
 }
+
+func TestCheckLayoutTakesALineDrawnInPiecesAsOneLine(t *testing.T) {
+	style := gfx.TextStyle{Size: 13, Color: gfx.Color{Alpha: 1}}
+	link := style
+	link.Color = gfx.RGB(40, 100, 240)
+	line := "see https://a.example now"
+	box := gfx.Rect{X: 10, Y: 10, Width: 300, Height: 20}
+	session := layoutSession(t, func(canvas *gfx.Canvas) {
+		// A line with a link: the words, the link in its color, the words after.
+		for _, piece := range []struct {
+			from, to float32
+			style    gfx.TextStyle
+		}{{0, 40, style}, {40, 140, link}, {140, 300, style}} {
+			canvas.Clip(gfx.Rect{X: box.X + piece.from, Y: box.Y, Width: piece.to - piece.from, Height: box.Height})
+			canvas.Label(line, box, piece.style)
+			canvas.Unclip()
+		}
+		// The same kind of line in an area too narrow for it is still cut.
+		cut := gfx.Rect{X: 10, Y: 60, Width: 300, Height: 20}
+		canvas.Clip(gfx.Rect{X: 10, Y: 60, Width: 30, Height: 20})
+		for _, piece := range [][2]float32{{0, 40}, {40, 300}} {
+			canvas.Clip(gfx.Rect{X: cut.X + piece[0], Y: cut.Y, Width: piece[1] - piece[0], Height: cut.Height})
+			canvas.Label("cut https://b.example off", cut, style)
+			canvas.Unclip()
+		}
+		canvas.Unclip()
+	})
+	for _, p := range CheckLayout(session.Snapshot()) {
+		if p.Kind == LayoutClipped && p.Text == line {
+			t.Fatalf("a line drawn in pieces was reported cut: %+v", p)
+		}
+		if p.Kind == LayoutOverlap {
+			t.Fatalf("the pieces of one line were reported over each other: %+v", p)
+		}
+	}
+	if layoutKinds(CheckLayout(session.Snapshot()))[LayoutClipped] == 0 {
+		t.Fatal("a line drawn in pieces inside a narrow area was not reported cut")
+	}
+}

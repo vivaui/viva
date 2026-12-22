@@ -31,6 +31,11 @@ const hoverOnlyReasons = frametrace.Pointer | frametrace.Animation | frametrace.
 // native label list, so an unchanged repaint performs no renderer work.
 type painter struct {
 	fullscreen bool
+	// handlingPointer says the application is handling a pointer event now, and
+	// handlingKind which: a platform starts a drag out of the window only from
+	// the handler of the press or the move that drags (see pressHandler).
+	handlingPointer bool
+	handlingKind    gfx.PointerEventKind
 	// reasons are the causes of the repaint being painted, or zero outside one.
 	reasons frametrace.Reason
 	// touch reads a finger's presses, pans and flings (touch.go).
@@ -468,6 +473,10 @@ func (painter *painter) pointerStep(event platform.PointerEvent) (result gfx.Eve
 		X: event.X, Y: event.Y, ScreenX: event.ScreenX, ScreenY: event.ScreenY, Viewport: painter.size, Target: target, Captured: captured,
 		OnSurface: painter.onSurface, ClickCount: event.ClickCount, Device: event.Device, PointerID: event.PointerID,
 	}
+	// Saved and restored: a handler can be reentered by the events a native
+	// drag's own loop dispatches.
+	wasHandling, wasKind := painter.handlingPointer, painter.handlingKind
+	painter.handlingPointer, painter.handlingKind = true, delivery.Kind
 	if painter.onPointer != nil {
 		result = painter.onPointer(delivery)
 	}
@@ -476,6 +485,7 @@ func (painter *painter) pointerStep(event platform.PointerEvent) (result gfx.Eve
 			result.Handled, result.Repaint = true, true
 		}
 	}
+	painter.handlingPointer, painter.handlingKind = wasHandling, wasKind
 	painter.pointer.NoteHandled(gfx.PointerEventKind(event.Kind), result.Handled)
 	focusChanged = painter.applyEventResult(result)
 	if result.Handled {

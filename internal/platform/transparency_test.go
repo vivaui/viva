@@ -7,18 +7,18 @@ func TestDynamicWindowTransparency(t *testing.T) {
 	base := Color{Red: 0.3, Alpha: 1}
 	config := Config{WindowMode: WindowCustomTitlebar, ClearColor: base, WindowTransparency: func() bool { return requested }}
 	state := config.DynamicTransparency()
-	if !state.Enabled() || state.Active() || state.Clear() != base || state.Update() {
+	if !state.Enabled() || state.Active() || state.Clear() != base || state.Opaque() != base || state.Update() {
 		t.Fatal("new window did not stay opaque with its configured clear")
 	}
 	requested = true
-	if !state.Update() || !state.Active() || state.Clear() != (Color{}) || state.Update() {
+	if !state.Update() || !state.Active() || state.Clear() != (Color{}) || state.Opaque() != base || state.Update() {
 		t.Fatal("request did not change to a transparent clear exactly once")
 	}
-	if initial := config.DynamicTransparency(); !initial.Active() || initial.Clear() != (Color{}) {
+	if initial := config.DynamicTransparency(); !initial.Active() || initial.Clear() != (Color{}) || initial.Opaque() != base {
 		t.Fatal("saved transparency was unavailable before the first frame")
 	}
 	requested = false
-	if !state.Update() || state.Active() || state.Clear() != base || state.Update() {
+	if !state.Update() || state.Active() || state.Clear() != base || state.Opaque() != base || state.Update() {
 		t.Fatal("disabling transparency did not restore the opaque clear exactly once")
 	}
 	config.WindowMode = WindowPanel

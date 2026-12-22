@@ -21,13 +21,15 @@ import (
 var ErrUnsupported = media.ErrUnsupported
 
 // Rect is a rectangle of pixels in a surface.
-type Rect struct{ X, Y, Width, Height int }
+type Rect = media.Rect
 
-// Frame is a picture drawn into the decoder's shared surface texture. Updated
-// is the part of the surface the picture drew into, in surface pixels.
+// Frame describes a picture drawn into the decoder's shared surface texture.
 type Frame struct {
 	Texture gfx.NativeTexture
-	Updated Rect
+	Updated Rect // bounding box of all updates
+	// Regions lists the exact surface rectangles written, including those of
+	// delayed pictures. It is valid until the next Decode call or Close.
+	Regions []Rect
 }
 
 // Decoder decodes an H.264 Annex B stream into a shared surface of width by
@@ -57,17 +59,17 @@ func NewH264Decoder(width, height int) (*Decoder, error) {
 // is aligned with the surface and the picture is drawn at (0, 0), clipped to
 // dest and the surface; otherwise the picture is local to dest and is drawn
 // at (dest.X, dest.Y), clipped to dest and the surface. The picture is drawn
-// one pixel to one surface pixel, keeping the rest of the surface, and the
-// frame names the surface texture and the rectangle it drew into. ok is false
-// when the access unit produced no picture yet. The texture's ID and handle
-// change only when it rotates to the other slot; its Version increases each
-// time a picture is drawn. Decode is not safe to call concurrently with itself
-// or Close.
-func (d *Decoder) Decode(accessUnit []byte, dest Rect) (Frame, bool, error) {
+// one pixel to one surface pixel. An optional mask restricts writes to the
+// union of its rectangles in surface coordinates without shifting the source.
+// The caller may reuse the mask after Decode returns. ok is false when there
+// were no visible updates. The texture's ID and handle change only when it
+// rotates to the other slot. Its Version increases each time a picture is
+// drawn. Decode is not safe to call concurrently with itself or Close.
+func (d *Decoder) Decode(accessUnit []byte, dest Rect, mask ...Rect) (Frame, bool, error) {
 	if d == nil || d.closed {
 		return Frame{}, false, nil
 	}
-	picture, ok, err := d.decoder.Decode(accessUnit, media.Rect{X: dest.X, Y: dest.Y, Width: dest.Width, Height: dest.Height})
+	picture, ok, err := d.decoder.Decode(accessUnit, dest, mask...)
 	if err != nil || !ok {
 		return Frame{}, false, err
 	}
@@ -77,7 +79,8 @@ func (d *Decoder) Decode(accessUnit []byte, dest Rect) (Frame, bool, error) {
 	}
 	return Frame{
 		Texture: gfx.NativeTexture{ID: picture.ID, Handle: picture.Handle, Width: picture.W, Height: picture.H, Version: d.version},
-		Updated: Rect{X: picture.Updated.X, Y: picture.Updated.Y, Width: picture.Updated.Width, Height: picture.Updated.Height},
+		Updated: picture.Updated,
+		Regions: picture.Regions,
 	}, true, nil
 }
 
@@ -89,7 +92,7 @@ func (d *Decoder) ReadPixels(dst []byte, rect Rect) error {
 	if d == nil || d.closed {
 		return errors.New("video: the decoder is closed")
 	}
-	return d.decoder.ReadPixels(dst, media.Rect{X: rect.X, Y: rect.Y, Width: rect.Width, Height: rect.Height})
+	return d.decoder.ReadPixels(dst, rect)
 }
 
 // Close releases the decoder and its shared textures. It is safe to call

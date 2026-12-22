@@ -38,20 +38,35 @@ func TestBackdropVersionAndMaterialFallback(t *testing.T) {
 	}
 }
 
+func TestWindowBlurUsesNativeBlurWithoutLegacyAcrylic(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		style := platform.BackdropStyle{Kind: backdropAccent.effectiveKind(platform.BackdropBlur), Dark: dark}
+		if policy := windowAccentPolicy(style); policy.State != 3 || policy.GradientColor != 0 {
+			t.Fatalf("legacy blur must leave tint to the window: %+v", policy)
+		}
+	}
+	if backdropSystem.effectiveKind(platform.BackdropBlur) != platform.BackdropAcrylic {
+		t.Fatal("modern blur lost system Acrylic")
+	}
+	if backdropUnavailable.effectiveKind(platform.BackdropBlur) != platform.BackdropNone {
+		t.Fatal("blur requested without a native API")
+	}
+}
+
 func TestAcrylicAccentHasTintAndCanBeDisabled(t *testing.T) {
-	light := acrylicAccentPolicy(platform.BackdropStyle{Kind: platform.BackdropAcrylic})
-	dark := acrylicAccentPolicy(platform.BackdropStyle{Kind: platform.BackdropAcrylic, Dark: true})
+	light := windowAccentPolicy(platform.BackdropStyle{Kind: platform.BackdropAcrylic})
+	dark := windowAccentPolicy(platform.BackdropStyle{Kind: platform.BackdropAcrylic, Dark: true})
 	if light.State != 4 || dark.State != 4 || light.GradientColor>>24 == 0 || dark.GradientColor>>24 == 0 || light.GradientColor == dark.GradientColor {
 		t.Fatalf("invalid acrylic tint: light=%+v dark=%+v", light, dark)
 	}
 	for _, kind := range []platform.BackdropKind{platform.BackdropNone, platform.BackdropMica, platform.BackdropMicaAlt, 255} {
-		if policy := acrylicAccentPolicy(platform.BackdropStyle{Kind: kind}); policy != (accentPolicy{}) {
+		if policy := windowAccentPolicy(platform.BackdropStyle{Kind: kind}); policy != (accentPolicy{}) {
 			t.Errorf("kind %d did not disable legacy acrylic: %+v", kind, policy)
 		}
 	}
 }
 
-func TestLegacyAcrylicSwitchResizeAndRecovery(t *testing.T) {
+func TestLegacyAccentSwitchResizeAndRecovery(t *testing.T) {
 	if nativeBackdropAPI() != backdropAccent || !readBackdropPolicy().allows(platform.BackdropAcrylic) {
 		t.Skip("requires Windows 10 1809 through Windows 11 21H2 with transparency enabled")
 	}
@@ -60,7 +75,7 @@ func TestLegacyAcrylicSwitchResizeAndRecovery(t *testing.T) {
 	err := RunApplication(func(application platform.Application) error {
 		style := platform.BackdropStyle{Kind: platform.BackdropAcrylic}
 		opened, err := application.OpenWindow(platform.Config{
-			Title: "Viva legacy acrylic test", Width: 640, Height: 400,
+			Title: "Viva legacy accent test", Width: 640, Height: 400,
 			WindowMode: platform.WindowCustomTitlebar,
 			ClearColor: platform.Color{Red: .2, Alpha: 1},
 			WindowMaterials: platform.WindowMaterials{
@@ -75,11 +90,11 @@ func TestLegacyAcrylicSwitchResizeAndRecovery(t *testing.T) {
 		for _, choice := range []platform.BackdropStyle{
 			{Kind: platform.BackdropAcrylic}, {Kind: platform.BackdropAcrylic, Dark: true},
 			{Kind: platform.BackdropMica}, {Kind: platform.BackdropMicaAlt}, {},
-			{Kind: platform.BackdropAcrylic},
+			{Kind: platform.BackdropBlur}, {}, {Kind: platform.BackdropBlur, Dark: true},
 		} {
 			style = choice
 			state.applyBackdrop()
-			wantActive := style.Kind == platform.BackdropAcrylic
+			wantActive := style.Kind == platform.BackdropAcrylic || style.Kind == platform.BackdropBlur
 			if state.backdropActive != wantActive {
 				t.Fatalf("%+v: active = %v", style, state.backdropActive)
 			}
@@ -93,14 +108,21 @@ func TestLegacyAcrylicSwitchResizeAndRecovery(t *testing.T) {
 				return err
 			}
 		}
-		if err := state.renderer.recover(true); err != nil {
-			return err
+		for _, kind := range []platform.BackdropKind{platform.BackdropBlur, platform.BackdropAcrylic} {
+			style.Kind = kind
+			state.applyBackdrop()
+			if err := state.renderer.recover(true); err != nil {
+				return err
+			}
+			state.refreshBackdrop()
+			if !state.backdropActive {
+				t.Fatalf("material %d lost after device recovery", kind)
+			}
+			if err := state.renderer.present(640, 400, 1); err != nil {
+				return err
+			}
 		}
-		state.applyBackdrop()
-		if !state.backdropActive {
-			t.Fatal("acrylic lost after device recovery")
-		}
-		return state.renderer.present(640, 400, 1)
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)

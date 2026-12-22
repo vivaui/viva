@@ -57,10 +57,20 @@ var nativeBackdropAPI = sync.OnceValue(func() backdropAPI {
 })
 
 func (api backdropAPI) effectiveKind(kind platform.BackdropKind) platform.BackdropKind {
-	if kind > platform.BackdropMicaAlt || api == backdropUnavailable || (api == backdropAccent && kind != platform.BackdropAcrylic) {
-		return platform.BackdropNone
+	switch api {
+	case backdropAccent:
+		if kind == platform.BackdropBlur || kind == platform.BackdropAcrylic {
+			return kind
+		}
+	case backdropSystem:
+		if kind == platform.BackdropBlur {
+			return platform.BackdropAcrylic
+		}
+		if kind <= platform.BackdropMicaAlt {
+			return kind
+		}
 	}
-	return kind
+	return platform.BackdropNone
 }
 
 func (state *windowState) applyBackdrop() {
@@ -89,9 +99,9 @@ func (state *windowState) applyBackdrop() {
 				active = state.applySystemBackdrop(style)
 			}
 		}
-		if style.Kind == platform.BackdropNone && state.config.Transparent {
-			// Clearing the material rewrote the frame; let the swap chain's
-			// alpha reach the desktop again.
+		if !active && state.config.Transparent {
+			// Clearing a material or rolling back a failed native call rewrote
+			// the frame. Let the swap chain's alpha reach the desktop again.
 			state.applyTransparent()
 		}
 	}

@@ -30,18 +30,22 @@ func (config Config) windowMaterials() platform.WindowMaterials {
 		backdrop := config.WindowBackdrop
 		materials.WindowBackdrop = func() platform.BackdropStyle {
 			style := backdrop()
+			if style.Kind > BackdropMicaAlt {
+				// Internal choices such as BackdropBlur are not public materials.
+				style.Kind = BackdropNone
+			}
 			return platform.BackdropStyle{Kind: platform.BackdropKind(style.Kind), Dark: style.Dark}
 		}
 	} else if config.WindowBlur != nil {
-		// Windows draws a blur with the Acrylic material, which carries its own
-		// fixed strength. An application that named a material keeps it.
+		// Preserve the distinction between a blur and an explicit Acrylic
+		// request until the window backend knows which native API is available.
 		blur := config.WindowBlur
 		materials.WindowBackdrop = func() platform.BackdropStyle {
 			style := blur()
 			if clampBlurRadius(style.Radius) == 0 {
 				return platform.BackdropStyle{Kind: platform.BackdropNone}
 			}
-			return platform.BackdropStyle{Kind: platform.BackdropAcrylic, Dark: style.Dark}
+			return platform.BackdropStyle{Kind: platform.BackdropBlur, Dark: style.Dark}
 		}
 	}
 	return materials

@@ -177,7 +177,7 @@ scheme, a message in each direction and a menu that stands over the page.
 | macOS | `WKWebView`, a subview of the Metal view | masked off (`CAShapeLayer`) where Viva draws over it; the translucent edge of a shadow is not blended with the page | `hitTest:` refuses those parts and the covers |
 | Windows | WebView2 in a child window | the child window's region leaves those parts out (`SetWindowRgn`) | the same, and for covers an almost invisible owned popup that hands the mouse back to the window |
 
-The Linux build needs `libwebkit2gtk-4.1` (or 4.0); the GTK shell is built with `-tags vivagtk`. macOS needs
+The Linux build needs `libwebkit2gtk-4.1` (or 4.0); native Wayland uses GTK by default, and X11 needs `-tags vivagtk` for the GTK shell. macOS needs
 nothing; Windows needs the WebView2 runtime (part of Windows 11, installed with Edge on Windows 10).
 
 ## Not covered yet

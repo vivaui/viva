@@ -78,8 +78,16 @@ static VivaAppDelegate *makeTestWindowDelegate(void) {
 int main(void) {
     @autoreleasepool {
         assert(viva_application_begin() == 0);
-        // The Dock tile waits for the first window so the startup callback can
-        // choose the application icon before the Dock shows the bundled one.
+        // Demoting a regular app discards the Dock tile that Launch Services
+        // created. A correct NSApp.applicationIconImage alone cannot detect it.
+        if ([NSBundle.mainBundle.bundlePath hasSuffix:@".app"]) {
+            if (NSApp.activationPolicy != NSApplicationActivationPolicyRegular) {
+                fprintf(stderr, "regular app lost its Dock tile during startup\n");
+                return 1;
+            }
+            return 0;
+        }
+        // A command-line executable still waits for its first window.
         assert(NSApp.activationPolicy == NSApplicationActivationPolicyAccessory);
         viva_application_become_regular();
         assert(NSApp.activationPolicy == NSApplicationActivationPolicyRegular);

@@ -42,16 +42,17 @@ func NewOffscreenWithConfig(config platform.Config, scale float64) (*Offscreen, 
 	offscreen.renderer.lowMemoryUploads = config.D3D11LowMemoryUploads
 	levels := [...]uint32{0xb000}
 	var status uintptr
-	for _, driver := range [...]uintptr{1, 5} {
+	for _, driver := range d3dDrivers(false) {
 		status, _, _ = createPlainDevice.Call(0, driver, 0, 0x20, uintptr(unsafe.Pointer(&levels[0])), 1, 7, uintptr(unsafe.Pointer(&offscreen.renderer.device)), 0, uintptr(unsafe.Pointer(&offscreen.renderer.context)))
 		if hresult(status) == nil {
+			offscreen.renderer.software = driver == 5
 			break
 		}
 		release(&offscreen.renderer.context)
 		release(&offscreen.renderer.device)
 	}
 	if err := hresult(status); err != nil {
-		return nil, fmt.Errorf("create D3D11 device, hardware and software (WARP) both failed: %w: %w", platform.ErrNoGraphics, err)
+		return nil, fmt.Errorf("create D3D11 device with available drivers: %w: %w", platform.ErrNoGraphics, err)
 	}
 	if err := offscreen.renderer.createResourcesWithFallback(); err != nil {
 		offscreen.Close()

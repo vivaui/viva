@@ -1024,6 +1024,13 @@ static NSString *viva_single_line_paste(NSString *value) {
     return _focused;
 }
 
+/* The view is the element's parent: assistive technology walks up from an
+   element to its window, and VoiceOver ignores a focus change on an element
+   it cannot place in one. The view owns its elements, so it outlives them. */
+- (id)accessibilityParent {
+    return (id)_view;
+}
+
 - (instancetype)initWithConfig:(viva_accessibility_node)config
                    windowFrame:(NSRect)windowFrame
                        focused:(BOOL)focused
@@ -3799,6 +3806,20 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
     return _accessibilityElements;
 }
 
+// accessibilityFocusedUIElement answers where the keyboard is. Assistive
+// technology asks it when it hears FocusedUIElementChanged, walking from the
+// application through the key window and its first responder to this view:
+// without an answer here VoiceOver hears that the focus moved but not to what,
+// and its cursor stays where it was while Tab moves on.
+- (id)accessibilityFocusedUIElement {
+    for (VivaAccessibleElement *element in _accessibilityElements) {
+        if (element.nodeFocused) {
+            return element;
+        }
+    }
+    return [super accessibilityFocusedUIElement];
+}
+
 - (int)updateTextInput:(viva_text_input_config)textInput {
     return [self updateTextInput:textInput keepComposition:NO];
 }
@@ -6277,9 +6298,14 @@ int viva_application_begin(void) {
          * it on in the application's preferences. */
         [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"ApplePressAndHoldEnabled": @NO}];
         NSApplication *application = [NSApplication sharedApplication];
-        /* No Dock tile yet: the first window makes the program regular, after
-         * the startup callback had the chance to choose the application icon. */
-        application.activationPolicy = NSApplicationActivationPolicyAccessory;
+        /* Keep the Dock tile Launch Services already gave a regular app.
+         * Demoting it to accessory and back asynchronously rebuilds the tile
+         * from the bundle, even when applicationIconImage is already correct.
+         * A command-line process still waits for its first window to join
+         * the Dock. */
+        if (application.activationPolicy == NSApplicationActivationPolicyProhibited) {
+            application.activationPolicy = NSApplicationActivationPolicyAccessory;
+        }
         if (application.delegate == nil) {
             viva_application_delegate = [[VivaApplicationDelegate alloc] init];
             application.delegate = viva_application_delegate;
@@ -6313,9 +6339,7 @@ void *viva_application_open_window(viva_window_config config) {
             viva_application_status = 8;
             return NULL;
         }
-        /* The Dock tile appears once the program is regular. Doing it here
-         * lets the startup callback set the icon before the Dock shows the
-         * bundle's packaged one. */
+        /* A process that started without a Dock tile needs one now. */
         viva_application_become_regular();
         id<MTLDevice> device = nil;
         id<MTLCommandQueue> commandQueue = nil;

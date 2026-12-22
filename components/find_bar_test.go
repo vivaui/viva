@@ -308,6 +308,28 @@ func TestFindBarOptionsAreCheckedStatesAndNamed(t *testing.T) {
 	}
 }
 
+func TestFindBarOptionsShowTheirLabelsAsHoverHints(t *testing.T) {
+	var canvas gfx.Canvas
+	PaintFindBar(&canvas, gfx.LightTheme(), gfx.Rect{Width: 480}, findBarFixture(false))
+	hits := hitsByID(&canvas)
+	for _, test := range []struct {
+		id   gfx.ID
+		want string
+	}{
+		{gfx.Item(6), "Match case"},
+		{gfx.Item(7), "Whole word"},
+		{gfx.Item(8), "Regular expression"},
+	} {
+		hit, ok := hits[test.id]
+		if !ok {
+			t.Fatalf("option %v has no hit", test.id)
+		}
+		if hit.Label != test.want || hit.Hint != test.want {
+			t.Errorf("option %v label=%q hint=%q, want %q for both", test.id, hit.Label, hit.Hint, test.want)
+		}
+	}
+}
+
 func TestFindBarLeavesOutButtonsWithoutAnID(t *testing.T) {
 	theme := gfx.LightTheme()
 	snapshot := findBarFixture(true)

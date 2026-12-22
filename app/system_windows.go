@@ -7,6 +7,10 @@ import (
 	windowsplatform "github.com/vivaui/viva/internal/platform/windows"
 )
 
+func nativeLocalFolderShortcut(path string) (string, bool) {
+	return windowsplatform.LocalFolderShortcut(path)
+}
+
 func nativeClipboardText() (string, error) { return windowsplatform.ClipboardText() }
 
 func nativeHasClipboardImage() bool { return windowsplatform.HasClipboardImage() }
@@ -157,3 +161,7 @@ func nativeSetAppearance(appearance Appearance) {
 func nativeSetCursorImage(image *gfx.CursorImage) error {
 	return windowsplatform.SetCursorImage(image)
 }
+
+func nativeMoveToTrash(path string) (string, error) { return "", windowsplatform.MoveToTrash(path) }
+
+func nativeClipboardSequence() uint32 { return windowsplatform.ClipboardSequence() }

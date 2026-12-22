@@ -382,6 +382,14 @@ func (renderer *renderer) needsRaster(label *labelTexture, scale float32, skip, 
 	return label.skip != skip || label.width != width || renderer.pictureChanged(label, scale, skip, width)
 }
 
+// allowClearType reports whether label textures may hold ClearType coverage.
+// ClearType blends per channel with what is under the text, so it needs an
+// opaque target: an ordinary window is opaque, and a composed window is opaque
+// while its clear color has full alpha (a material or transparent clear is not).
+func (renderer *renderer) allowClearType() bool {
+	return (renderer.window != 0 && !renderer.usesComposition()) || renderer.color.Alpha >= 1
+}
+
 // rasterize draws the label's texture for a target viewport device pixels wide (0 when
 // unknown; see window). A label no texture can hold, an image larger than the device
 // allows or a line too tall, is left without one and not drawn: one label the device
@@ -415,7 +423,7 @@ func (renderer *renderer) rasterize(label *labelTexture, scale float32, viewport
 		}
 		// ClearType blends per channel with what is under the text: a window's back
 		// buffer is opaque unless it is composed over a native material.
-		pixels, label.lcd, err = rasterizer.rasterize(label.label, scale, width, height, (renderer.window != 0 && !renderer.usesComposition()) || renderer.color.Alpha >= 1, skip)
+		pixels, label.lcd, err = rasterizer.rasterize(label.label, scale, width, height, renderer.allowClearType(), skip)
 		if err != nil {
 			return err
 		}

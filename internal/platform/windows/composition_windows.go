@@ -39,12 +39,8 @@ func (renderer *renderer) createCompositionDevice(software bool) error {
 	if createD3DDevice.Find() != nil || createDXGIFactory.Find() != nil || createCompositionDevice.Find() != nil {
 		return fmt.Errorf("DirectComposition is unavailable")
 	}
-	drivers := []uintptr{1, 5}
-	if software {
-		drivers = drivers[1:]
-	}
 	var status uintptr
-	for _, driver := range drivers {
+	for _, driver := range d3dDrivers(software) {
 		if status = renderer.acquireWindowDevice(driver); hresult(status) == nil {
 			break
 		}

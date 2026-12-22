@@ -14,7 +14,7 @@ func NewH264StreamDecoder(width, height int) (*StreamDecoder, error) {
 
 // Decode reports ErrUnsupported on a platform without a streaming H.264
 // decoder.
-func (d *StreamDecoder) Decode(accessUnit []byte, dest Rect) (StreamPicture, bool, error) {
+func (d *StreamDecoder) Decode(accessUnit []byte, dest Rect, mask ...Rect) (StreamPicture, bool, error) {
 	return StreamPicture{}, false, ErrUnsupported
 }
 

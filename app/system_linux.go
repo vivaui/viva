@@ -197,3 +197,10 @@ func nativeAppearance() Appearance { return appearanceOf(linuxplatform.DarkAppea
 func nativeWatchAppearance() {} // the event loop listens while an observer is set (platform.DesktopWatched)
 
 func nativeSetAppearance(Appearance) {} // Viva draws the window buttons
+
+func nativeMoveToTrash(path string) (string, error) {
+	trashed, err := linuxplatform.MoveToTrash(path)
+	return trashed, linuxSystemError(err)
+}
+
+func nativeClipboardSequence() uint32 { return 0 }

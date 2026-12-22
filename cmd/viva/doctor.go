@@ -169,28 +169,22 @@ func (host doctorHost) checkPlatform() []checkResult {
 	case "linux":
 		out, err := host.capture("ldconfig", "-p")
 		if err != nil {
-			return []checkResult{{level: checkNote, name: "libraries", detail: "could not list shared libraries (ldconfig -p); XCB and Vulkan are loaded at run time"}}
+			return []checkResult{{level: checkNote, name: "libraries", detail: "could not list shared libraries (ldconfig -p); GTK 3, XCB and Vulkan are loaded at run time"}}
 		}
 		var results []checkResult
 		for _, library := range []struct {
-			file, packages string
-			optional       bool
+			file, detail, fix string
+			missing           checkLevel
 		}{
-			{"libxcb.so.1", "libxcb1", false},
-			{"libvulkan.so.1", "libvulkan1 (and a Vulkan driver such as mesa-vulkan-drivers)", true},
+			{"libxcb.so.1", "not found; X11 windows require XCB", "Debian/Ubuntu: sudo apt install libxcb1", checkWarn},
+			{"libgtk-3.so.0", "not found; native Wayland windows require GTK 3", "install GTK 3 (Debian/Ubuntu: libgtk-3-0t64 or libgtk-3-0)", checkWarn},
+			{"libvulkan.so.1", "not found; windows draw on the CPU without GPU acceleration", "optional: Debian/Ubuntu: sudo apt install libvulkan1 (and a Vulkan driver such as mesa-vulkan-drivers)", checkNote},
 		} {
 			if strings.Contains(out, library.file) {
 				results = append(results, checkResult{level: checkOK, name: library.file, detail: "found"})
 				continue
 			}
-			if library.optional {
-				results = append(results, checkResult{level: checkNote, name: library.file,
-					detail: "not found; windows draw on the CPU without GPU acceleration",
-					fix:    "optional: Debian/Ubuntu: sudo apt install " + library.packages})
-				continue
-			}
-			results = append(results, checkResult{level: checkWarn, name: library.file, detail: "not found; windows cannot open without it",
-				fix: "Debian/Ubuntu: sudo apt install " + library.packages})
+			results = append(results, checkResult{level: library.missing, name: library.file, detail: library.detail, fix: library.fix})
 		}
 		return results
 	}

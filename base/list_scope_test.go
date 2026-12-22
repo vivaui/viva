@@ -1,6 +1,29 @@
 package base
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/keymap"
+)
+
+func BenchmarkListSelectAllRouting(b *testing.B) {
+	p, canvas := identityPage()
+	var list ListState
+	var selection Selection
+	list.Selection = &selection
+	view := func() {
+		List(&list, 4, func(row ListRow) { row.Element.Height(24) }).Height(120)
+	}
+	paintIdentities(p, canvas, view)
+	p.baseShortcut = func(gfx.KeyEvent) gfx.EventResult { return gfx.EventResult{} }
+	event := gfx.KeyEvent{Target: list.RowID(0), Text: "a", Modifiers: keymap.Primary}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		p.onShortcut(event)
+	}
+}
 
 func TestSelectionRevisionTracksMembershipNotSize(t *testing.T) {
 	var selection Selection

@@ -616,8 +616,8 @@ func (m schemeManager) release(scheme, previous string) error {
 		if (thisApp || ours) && (!userChoiceIsOurs || ours) {
 			restoreHKCU(schemeClassSnapshot{})
 		}
-	case !userChoiceIsOurs && (thisApp || ours || !hkcu.BaseExisted):
-		err := m.writeSchemeCommand(scheme, previous)
+	case !userChoiceIsOurs && ours:
+		err := writeRegistryCommand(m.schemeClassPath(scheme), previous)
 		change.note(err == nil, err)
 	}
 	return change.err
@@ -665,6 +665,10 @@ func (m schemeManager) writeSchemeCommand(scheme, exe string) error {
 	if err != nil {
 		return err
 	}
+	return writeRegistryCommand(basePath, exe)
+}
+
+func writeRegistryCommand(basePath, exe string) error {
 	command, _, err := registry.CreateKey(registry.CURRENT_USER, basePath+`\shell\open\command`, registry.SET_VALUE)
 	if err != nil {
 		return err
@@ -978,11 +982,11 @@ func (m schemeManager) removeCapability(scheme, appID, exe string, snap schemeCa
 	appName := m.effectiveAppName(exe)
 	var change registryChange
 
-	// A value that existed goes back to its snapshot; one that did not is
-	// removed only while it still holds what ensureCapability wrote, so an
-	// edit made since then survives.
+	// ensureCapability only fills gaps. It never owns a pre-existing value.
 	putBack := func(path, name string, prior schemeRegValue, ours string) {
-		change.note(restoreSchemeValue(root, path, name, prior, ours))
+		if !prior.Present {
+			change.note(deleteValueIfExactSZ(root, path, name, ours))
+		}
 	}
 	prune := func(path string, existed bool) {
 		if !existed {
@@ -1014,9 +1018,7 @@ func (m schemeManager) removeCapability(scheme, appID, exe string, snap schemeCa
 		prune(capPath, snap.CapKeyExisted)
 		prune(appPath, snap.AppKeyExisted)
 	}
-	if snap.RegAppValue.Present {
-		change.note(restoreRawValueChanged(root, regAppsPath, appID, snap.RegAppValue))
-	} else if !registryKeyExists(root, capPath) {
+	if !snap.RegAppValue.Present && !registryKeyExists(root, capPath) {
 		change.note(deleteValueIfExactSZ(root, regAppsPath, appID, capPath))
 	}
 	return change.changed, change.err
@@ -1182,13 +1184,12 @@ func deleteValueIfExactSZ(root registry.Key, path, name, want string) (bool, err
 	return deleteValueIfPresent(root, path, name)
 }
 
-// restoreSchemeValue puts back a value the snapshot recorded, or removes one it
-// did not only while it still holds ours, what Viva wrote.
+// Restore or remove only a value still owned by this claim.
 func restoreSchemeValue(root registry.Key, path, name string, prior schemeRegValue, ours string) (bool, error) {
-	if prior.Present {
-		return restoreRawValueChanged(root, path, name, prior)
+	if !isExactSZ(readRegistryRawValue(root, path, name), ours) {
+		return false, nil
 	}
-	return deleteValueIfExactSZ(root, path, name, ours)
+	return restoreRawValueChanged(root, path, name, prior)
 }
 
 func deleteKeyIfEmpty(root registry.Key, path string) (bool, error) {

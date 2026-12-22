@@ -69,6 +69,13 @@ type App struct {
 	// URLSchemes are the link schemes the application opens, such as ssh for
 	// ssh://host links. Each package format registers them with the system.
 	URLSchemes []string
+	// Languages are the languages the application's interface is written in,
+	// as Apple names localizations ("zh-Hans", "en"), the first being the one
+	// it is developed in. A macOS bundle declares them (CFBundleLocalizations),
+	// so the system's own text in the application (the menu items AppKit adds,
+	// panel buttons, the role names VoiceOver speaks) is in the user's language
+	// rather than English. Empty is English only.
+	Languages []string
 	// FileTypes are the document types the application opens. Each package
 	// format registers the types it can represent with the system, which then
 	// offers the application for those files and passes their paths as arguments.
@@ -217,11 +224,14 @@ var (
 	versionPattern    = regexp.MustCompile(`^[0-9]+(\.[0-9]+){0,2}$`)
 	executablePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	tagPattern        = regexp.MustCompile(`^[A-Za-z0-9_.]+$`)
-	schemePattern     = regexp.MustCompile(`^[a-z][a-z0-9+.-]{0,31}$`)
-	extensionPattern  = regexp.MustCompile(`^[a-z0-9][a-z0-9_+-]{0,15}$`)
-	mimePattern       = regexp.MustCompile(`^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$`)
-	utiPattern        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9][A-Za-z0-9-]*)+$`)
-	plistKeyPattern   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]*$`)
+	// languagePattern is a localization name as Apple's bundles use it: a
+	// language, then an optional script and region ("en", "zh-Hans", "pt-BR").
+	languagePattern  = regexp.MustCompile(`^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?$`)
+	schemePattern    = regexp.MustCompile(`^[a-z][a-z0-9+.-]{0,31}$`)
+	extensionPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_+-]{0,15}$`)
+	mimePattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$`)
+	utiPattern       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9][A-Za-z0-9-]*)+$`)
+	plistKeyPattern  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]*$`)
 )
 
 // document mirrors viva.toml for decoding.
@@ -234,6 +244,7 @@ type document struct {
 		Package    string   `toml:"package"`
 		Icon       string   `toml:"icon"`
 		URLSchemes []string `toml:"url_schemes"`
+		Languages  []string `toml:"languages"`
 		FileTypes  []struct {
 			Name       string   `toml:"name"`
 			Extensions []string `toml:"extensions"`
@@ -279,7 +290,7 @@ type document struct {
 
 // knownKeys lists the keys of each table, for error messages.
 var knownKeys = map[string][]string{
-	"app":            {"executable", "file_types", "icon", "id", "name", "package", "url_schemes", "version"},
+	"app":            {"executable", "file_types", "icon", "id", "languages", "name", "package", "url_schemes", "version"},
 	"app.file_types": {"extensions", "mime", "name", "uti"},
 	"build":          {"out", "tags"},
 	"web":            {"package"},
@@ -310,7 +321,7 @@ func Parse(name, dir, source string) (*Manifest, error) {
 	manifest.App = App{
 		Name: doc.App.Name, ID: doc.App.ID, Version: orDefault(doc.App.Version, base.App.Version),
 		Executable: doc.App.Executable, Package: orDefault(doc.App.Package, base.App.Package), Icon: doc.App.Icon,
-		URLSchemes: doc.App.URLSchemes,
+		URLSchemes: doc.App.URLSchemes, Languages: doc.App.Languages,
 	}
 	for _, kind := range doc.App.FileTypes {
 		manifest.App.FileTypes = append(manifest.App.FileTypes, FileType{Name: kind.Name, Extensions: kind.Extensions, MIME: kind.MIME, UTI: kind.UTI})
@@ -381,7 +392,7 @@ func expectedKind(path []string) string {
 		return "an array of tables ([[app.file_types]])"
 	case "app.file_types.extensions":
 		return "an array of strings"
-	case "build.tags", "linux.depends", "linux.keywords", "app.url_schemes":
+	case "build.tags", "linux.depends", "linux.keywords", "app.url_schemes", "app.languages":
 		return "an array of strings"
 	case "mac.dmg.icon_size":
 		return "an integer"
@@ -452,6 +463,16 @@ func (manifest *Manifest) validate() error {
 		case "http", "https", "file", "javascript", "data", "about":
 			return fail("app", "url_schemes", "%q belongs to the system's browser and cannot be claimed", scheme)
 		}
+	}
+	seenLanguage := map[string]bool{}
+	for _, language := range app.Languages {
+		if !languagePattern.MatchString(language) {
+			return fail("app", "languages", "%q is not a localization name such as \"en\", \"zh-Hans\" or \"pt-BR\"", language)
+		}
+		if seenLanguage[language] {
+			return fail("app", "languages", "%q is listed twice", language)
+		}
+		seenLanguage[language] = true
 	}
 	if err := app.validateFileTypes(); err != nil {
 		return err

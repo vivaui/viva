@@ -136,7 +136,9 @@ type Config struct {
 	// Transparent on titled and custom-titlebar windows with
 	// CapabilityDynamicWindowTransparency; other windows ignore it. A true
 	// result uses a fully transparent clear. A false result uses ClearColor
-	// as an opaque fill. On macOS the transparent mode omits the native shadow.
+	// as an opaque fill. On macOS the transparent mode omits the native shadow;
+	// on Windows it uses a DirectComposition surface, and text uses ClearType
+	// again while the clear is opaque.
 	WindowTransparency func() bool
 	// OnTransparentChange reports whether the desktop really shows through
 	// once the window exists and when its transparency changes. It reports
@@ -164,14 +166,15 @@ type Config struct {
 	// WindowBlur asks the platform to blur what lies behind the window. It is
 	// read on the window thread after each paint: Radius is in points where
 	// CapabilityWindowBlurRadius is present (macOS), and elsewhere a positive
-	// radius selects the system's own blur: Windows draws Acrylic, and Linux asks
-	// a compositor that understands blur-behind. The window must also composite
-	// (see Transparent) for the blur to show. Nil leaves the window unblurred.
+	// radius selects the system's own blur. Windows uses blur behind on older
+	// builds and system Acrylic from Windows 11 22H2. Linux asks the compositor
+	// for blur behind. The window must composite over the desktop for the blur
+	// to show (see Transparent). Nil leaves the window unblurred.
 	//
 	// A non-nil callback opts a Windows window into composition at creation even
-	// while it returns zero, so the blur can be turned on later. On Windows it
-	// selects Acrylic only while WindowBackdrop is nil; an explicit material
-	// wins, and OnBackdropChange reports what the system made of it.
+	// while it returns zero, so the blur can be turned on later. On Windows
+	// WindowBackdrop takes precedence. High contrast, disabled transparency
+	// and battery saver suppress blur. OnBackdropChange reports activation.
 	WindowBlur func() BlurStyle
 	// Watermark is an input-transparent native overlay above all content, including
 	// web views. Unsupported native platforms ignore it; see CapabilityWindowWatermark.

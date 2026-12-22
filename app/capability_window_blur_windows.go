@@ -2,8 +2,7 @@
 
 package app
 
-// capabilityWindowBlur reports that Config.WindowBlur selects the Acrylic
-// material, whose strength is the system's own.
+// Windows selects the native blur according to the OS build.
 const capabilityWindowBlur = CapabilityWindowBlur
 
 // capabilityWindowBlurRadius is absent: the system material has a fixed radius.

@@ -1,4 +1,4 @@
-//go:build linux && vivagtk
+//go:build linux && !android
 
 package linux
 
@@ -101,7 +101,11 @@ func RunGTKApplication(start platform.ApplicationStart) error {
 	if err != nil {
 		return err
 	}
-	application := &gtkApplication{g: g, windows: map[uintptr]*gtkWindow{}, watched: map[int]uint32{}}
+	return runGTK(g, false, start)
+}
+
+func runGTK(g *gtkLibrary, waylandReady bool, start platform.ApplicationStart) error {
+	application := &gtkApplication{g: g, wayland: waylandReady, windows: map[uintptr]*gtkWindow{}, watched: map[int]uint32{}}
 	application.host = application
 	if !gtkRunning.CompareAndSwap(nil, application) {
 		return fmt.Errorf("linux: the GTK shell is already running")
@@ -134,8 +138,8 @@ func RunGTKApplication(start platform.ApplicationStart) error {
 	return application.firstErr
 }
 
-// initialize starts GTK on the first window, when the application's name is known: it is the
-// class a window manager groups windows under and the application id Wayland compositors do.
+// The first window supplies the application identity. Automatic builds have
+// already opened the Wayland display before invoking the startup callback.
 func (a *gtkApplication) initialize(class string) error {
 	if a.started {
 		return nil
@@ -153,7 +157,7 @@ func (a *gtkApplication) initialize(class string) error {
 	// The launcher entry the progress bar is drawn on is the desktop file of
 	// this same name, so the entry is told which one the program is.
 	launcherProgress.noteClass(class)
-	if a.g.initCheck(nil, 0) == 0 {
+	if !a.wayland && a.g.initCheck(nil, 0) == 0 {
 		return fmt.Errorf("linux: GTK could not open a display (neither WAYLAND_DISPLAY nor DISPLAY is usable)")
 	}
 	display := a.g.gdkDisplayDefault()

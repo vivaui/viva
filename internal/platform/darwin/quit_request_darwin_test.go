@@ -33,7 +33,7 @@ func TestNativeQuitFromStatusMenuTrackingEndsLoop(t *testing.T) {
 	executable := filepath.Join(t.TempDir(), "quit-in-status-menu")
 	// native.m calls the window blur helper, so the harness compiles it too.
 	command := exec.Command("xcrun", "clang", "-fno-objc-arc", "-Werror",
-		"-Wno-deprecated-declarations", "testdata/quit_in_status_menu.m", "window_blur_darwin.m", "-o", executable,
+		"-Wno-deprecated-declarations", "testdata/quit_in_status_menu.m", "language_font.m", "window_blur_darwin.m", "-o", executable,
 		"-framework", "Cocoa", "-framework", "CoreText", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "IOSurface")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("compile native status-menu quit test: %v\n%s", err, output)
@@ -50,11 +50,18 @@ func TestNativeQuitFromStatusMenuTrackingEndsLoop(t *testing.T) {
 func TestNativeSystemQuitWakesEventLoop(t *testing.T) {
 	executable := filepath.Join(t.TempDir(), "system-quit")
 	command := exec.Command("xcrun", "clang", "-fno-objc-arc", "-Werror",
-		"-Wno-deprecated-declarations", "testdata/system_quit.m", "-o", executable,
+		"-Wno-deprecated-declarations", "testdata/system_quit.m", "language_font.m", "-o", executable,
 		"-framework", "Cocoa", "-framework", "CoreText", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "IOSurface")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("compile native system quit test: %v\n%s", err, output)
 	}
+	t.Run("bundled startup", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if output, err := exec.CommandContext(ctx, testAppBundle(t, executable)).CombinedOutput(); err != nil {
+			t.Fatalf("bundled startup: %v\n%s", err, output)
+		}
+	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if output, err := exec.CommandContext(ctx, executable).CombinedOutput(); err != nil {

@@ -480,3 +480,39 @@ func TestSchemeManagerPreservesPreExistingProgIDAndCapabilityOnRelease(t *testin
 		}
 	})
 }
+
+func TestSchemeManagerReleaseKeepsEditsToExistingValues(t *testing.T) {
+	const id = "com.example.testapp"
+	m, _ := newTestSchemeManager(t, id, "Test App")
+	claimed := false
+	m.lookupRoute = func(_, exe string) (string, bool, error) {
+		if claimed {
+			return exe, true, nil
+		}
+		return "C:\\Other\\app.exe", false, nil
+	}
+	base := m.schemeClassPath("testscheme")
+	capPath := m.capabilitiesPath(id)
+	writeTestString(t, base, "", "Original")
+	writeTestString(t, capPath, "ApplicationName", "Installer")
+	writeTestString(t, m.registeredApplicationsPath(), id, "Old")
+	_, previous, _, err := m.defaultAssociation("testscheme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed = true
+	if err := m.claim("testscheme"); err != nil {
+		t.Fatal(err)
+	}
+	writeTestString(t, base, "", "Edited")
+	writeTestString(t, capPath, "ApplicationName", "Renamed")
+	writeTestString(t, m.registeredApplicationsPath(), id, "New")
+	if err := m.release("testscheme", previous); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []struct{ path, name, want string }{{base, "", "Edited"}, {capPath, "ApplicationName", "Renamed"}, {m.registeredApplicationsPath(), id, "New"}} {
+		if got := readRegistryRawValue(registry.CURRENT_USER, item.path, item.name).asString(); got != item.want {
+			t.Errorf("%s: got %q, want %q", item.name, got, item.want)
+		}
+	}
+}

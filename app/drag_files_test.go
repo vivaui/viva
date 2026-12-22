@@ -3,17 +3,74 @@
 package app
 
 import (
+	"errors"
 	"io"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/vivaui/viva/gfx"
 )
 
+// pressDriver is a driver whose window runs pressed, when it has one, from the
+// handler of each press and of each move while the button is held: where an
+// application starts a drag out of the window.
+type pressDriver struct {
+	*Driver
+	pressed func(gfx.PointerEvent)
+}
+
+func newPressDriver(t *testing.T) *pressDriver {
+	t.Helper()
+	d := &pressDriver{}
+	driver, err := NewDriver(Config{Title: "drag", Width: 100, Height: 100, Paint: func(*gfx.Canvas, gfx.Size) {},
+		OnPointer: func(event gfx.PointerEvent) gfx.EventResult {
+			if d.pressed != nil {
+				d.pressed(event)
+			}
+			return gfx.EventResult{Handled: true}
+		}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { driver.Close() })
+	d.Driver = driver
+	return d
+}
+
+// inPress runs start from the handler of one press, and fails the test when
+// the press does not reach it.
+func (d *pressDriver) inPress(t *testing.T, start func()) {
+	t.Helper()
+	ran := false
+	d.pressed = func(event gfx.PointerEvent) {
+		if event.Kind == gfx.PointerDown {
+			ran = true
+			start()
+		}
+	}
+	defer func() { d.pressed = nil }()
+	if err := d.Press(10, 10, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Release(10, 10, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if !ran {
+		t.Fatal("the press did not reach the window's handler")
+	}
+}
+
 func TestStartFileDragOfADriverRun(t *testing.T) {
-	driver := newFilesDriver(t)
+	driver := newPressDriver(t)
+	drag := func(paths []string, allowed FileDragEffect) error {
+		var err error
+		driver.inPress(t, func() { err = StartFileDrag(paths, allowed) })
+		return err
+	}
 	want := []string{filepath.Join(t.TempDir(), "report.pdf"), filepath.Join(t.TempDir(), "文件夹")}
-	if err := StartFileDrag(want, FileDragCopy|FileDragMove); err != nil {
+	if err := drag(want, FileDragCopy|FileDragMove); err != nil {
 		t.Fatal(err)
 	}
 	// A folder window that may copy takes the copy, as DropEffect prefers, and
@@ -28,13 +85,13 @@ func TestStartFileDragOfADriverRun(t *testing.T) {
 	}
 
 	// An application that offers no copy is taken at its word.
-	if err := StartFileDrag(got, FileDragMove|FileDragLink); err != nil {
+	if err := drag(got, FileDragMove|FileDragLink); err != nil {
 		t.Fatal(err)
 	}
 	if _, taken := driver.DraggedFiles(); taken != FileDragLink {
 		t.Fatalf("a drag offering a link and a move took %d", taken)
 	}
-	if err := StartFileDrag(got, FileDragMove); err != nil {
+	if err := drag(got, FileDragMove); err != nil {
 		t.Fatal(err)
 	}
 	if _, taken := driver.DraggedFiles(); taken != FileDragMove {
@@ -43,7 +100,13 @@ func TestStartFileDragOfADriverRun(t *testing.T) {
 }
 
 func TestStartFileDragRefusesWhatItCannotDrag(t *testing.T) {
-	newFilesDriver(t)
+	driver := newPressDriver(t)
+	// Each refusal is made from a press, so it is the arguments that are refused.
+	StartFileDrag := func(paths []string, allowed FileDragEffect) error {
+		var err error
+		driver.inPress(t, func() { err = StartFileDrag(paths, allowed) })
+		return err
+	}
 	if err := StartFileDrag(nil, FileDragCopy); err == nil {
 		t.Fatal("a drag of no files was accepted")
 	}
@@ -85,9 +148,11 @@ func promiseFixture(t *testing.T) (files []FilePromise, contents map[string]stri
 }
 
 func TestStartFilePromiseDragOfADriverRun(t *testing.T) {
-	driver := newFilesDriver(t)
+	driver := newPressDriver(t)
 	files, _ := promiseFixture(t)
-	if err := StartFilePromiseDrag(files); err != nil {
+	var err error
+	driver.inPress(t, func() { err = StartFilePromiseDrag(files) })
+	if err != nil {
 		t.Fatal(err)
 	}
 	recorded := driver.DraggedPromises()
@@ -112,7 +177,12 @@ func TestStartFilePromiseDragOfADriverRun(t *testing.T) {
 }
 
 func TestStartFilePromiseDragRefusesWhatItCannotPromise(t *testing.T) {
-	newFilesDriver(t)
+	driver := newPressDriver(t)
+	StartFilePromiseDrag := func(files []FilePromise) error {
+		var err error
+		driver.inPress(t, func() { err = StartFilePromiseDrag(files) })
+		return err
+	}
 	open := func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("")), nil }
 	list := func() ([]FilePromise, error) { return nil, nil }
 	for name, files := range map[string][]FilePromise{
@@ -131,5 +201,58 @@ func TestStartFilePromiseDragRefusesWhatItCannotPromise(t *testing.T) {
 		if err := StartFilePromiseDrag(files); err == nil {
 			t.Fatalf("%s was accepted as a drag", name)
 		}
+	}
+}
+
+// A drag out of the window starts from the press that drags, as every platform
+// requires: a call from a paint, an effect or a hover reaches no press there, and
+// the driver refuses it rather than pass a test the real window would fail.
+func TestADragStartsOnlyFromThePressThatDrags(t *testing.T) {
+	driver := newPressDriver(t)
+	paths := []string{filepath.Join(t.TempDir(), "report.pdf")}
+	files, _ := promiseFixture(t)
+	if err := StartFileDrag(paths, FileDragCopy); !errors.Is(err, errDragNotFromPress) {
+		t.Fatalf("a drag started outside any handler: %v", err)
+	}
+	if err := StartFilePromiseDrag(files); !errors.Is(err, errDragNotFromPress) {
+		t.Fatalf("a promised drag started outside any handler: %v", err)
+	}
+
+	results := map[gfx.PointerEventKind]error{}
+	driver.pressed = func(event gfx.PointerEvent) {
+		if _, seen := results[event.Kind]; !seen {
+			results[event.Kind] = StartFileDrag(paths, FileDragCopy)
+		}
+	}
+	// A move with no button held is a hover, which drags nothing.
+	if err := driver.Move(20, 20); err != nil {
+		t.Fatal(err)
+	}
+	if err := results[gfx.PointerMove]; !errors.Is(err, errDragNotFromPress) {
+		t.Fatalf("a hover started a drag: %v", err)
+	}
+	// Press moves to its point first, which is a hover too.
+	if err := driver.Press(20, 20, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	delete(results, gfx.PointerMove)
+	if err := driver.Move(30, 30); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Move(40, 40); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Release(40, 40, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	driver.pressed = nil
+	if err := results[gfx.PointerDown]; err != nil {
+		t.Fatalf("the press could not start a drag: %v", err)
+	}
+	if err := results[gfx.PointerMove]; err != nil {
+		t.Fatalf("a move with the button held could not start a drag: %v", err)
+	}
+	if err := results[gfx.PointerUp]; !errors.Is(err, errDragNotFromPress) {
+		t.Fatalf("the release started a drag: %v", err)
 	}
 }

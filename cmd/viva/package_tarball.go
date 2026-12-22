@@ -3,12 +3,14 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/vivaui/viva/tools/appimage"
 	"github.com/vivaui/viva/tools/debpkg"
 	"github.com/vivaui/viva/tools/linuxicon"
 	"github.com/vivaui/viva/tools/manifest"
@@ -17,13 +19,9 @@ import (
 	"github.com/vivaui/viva/tools/tarball"
 )
 
-// linuxRuntimeDepends are the libraries a Viva program opens at run time with
-// dlopen and cannot start without: XCB, Cairo, and the Pango/fontconfig stack
-// text rendering needs. Nothing in the executable's headers names them, so a
-// .deb has to say so itself. Libraries the backend loads with a fallback (the
-// optional XCB extensions, PangoFT2 and the GPU driver) stay out: requiring
-// them would refuse an install on a distribution that keeps a provider out of
-// its enabled repos, or on a machine that draws on the CPU.
+// The desktop loads its libraries dynamically. Package both display paths
+// so the installed program can run in X11 and Wayland sessions. Extensions
+// and drivers with CPU or core-protocol fallbacks remain optional.
 var linuxRuntimeDepends = []string{
 	"libxcb1", "libcairo2",
 	"libfontconfig1", "libpango-1.0-0", "libpangocairo-1.0-0", "libglib2.0-0",
@@ -39,7 +37,7 @@ var linuxRuntimeRecommends = []string{"libxcb-cursor0", "libvulkan1"}
 
 // linuxArchRuntimeDepends are the same libraries under Arch's names.
 var linuxArchRuntimeDepends = []string{
-	"libxcb", "cairo", "fontconfig", "pango", "glib2",
+	"libxcb", "cairo", "fontconfig", "pango", "glib2", "gtk3",
 }
 
 // linuxArchRuntimeRecommends are the optional packages under Arch's names. Arch's
@@ -52,10 +50,10 @@ var linuxArchRuntimeRecommends = []string{
 // linuxRPMRuntimeDepends names the shared-library capabilities that RPM's library
 // packages provide for the same set. Distribution package names differ; both
 // supported targets are 64-bit. These dlopen libraries are invisible to normal ELF
-// dependency scanning. GTK, IME, WebKit, the fallback-loaded XCB extensions and
+// dependency scanning. IME, WebKit, the fallback-loaded XCB extensions and
 // the GPU driver remain optional and are not forced on every app.
 var linuxRPMRuntimeDepends = []string{
-	"libxcb.so.1()(64bit)", "libcairo.so.2()(64bit)",
+	"libxcb.so.1()(64bit)", "libcairo.so.2()(64bit)", "libgtk-3.so.0()(64bit)",
 	"libfontconfig.so.1()(64bit)", "libpango-1.0.so.0()(64bit)",
 	"libpangocairo-1.0.so.0()(64bit)", "libgobject-2.0.so.0()(64bit)",
 }
@@ -81,9 +79,10 @@ func linuxApplication(plan buildPlan, program []byte, category string, icons []l
 }
 
 // packageLinux builds the program and writes the Linux packages asked for: a
-// .tar.gz with an install script, a .deb, and a PKGBUILD with its .SRCINFO for
-// an Arch binary package. Each is written beside its final name and renamed
-// once every one of them is complete, so a failure leaves earlier output alone.
+// .tar.gz with an install script, a .deb, an .rpm, a PKGBUILD with its .SRCINFO
+// for an Arch binary package, and an AppImage. Each is written beside its final
+// name and renamed once every one of them is complete, so a failure leaves
+// earlier output alone.
 func packageLinux(request packageRequest) error {
 	plan, loaded, output := request.plan, request.plan.manifest, request.output
 	dest := request.out
@@ -113,6 +112,22 @@ func packageLinux(request packageRequest) error {
 	debName := ""
 	if request.wants("deb") {
 		if _, err := debpkg.PackageName(plan.executable); err != nil {
+			return err
+		}
+	}
+	var appimageRuntime []byte
+	if request.wants("appimage") {
+		if loaded.App.Icon == "" {
+			return fmt.Errorf("an AppImage needs an application icon: set [app] icon in %s", manifest.FileName)
+		}
+		if request.appimageRuntime == "" {
+			return errors.New("the appimage format needs --appimage-runtime FILE: the AppImage type 2 runtime ELF for linux/" + plan.arch + " from AppImage/type2-runtime")
+		}
+		appimageRuntime, err = os.ReadFile(request.appimageRuntime)
+		if err != nil {
+			return fmt.Errorf("reading the AppImage runtime: %w", err)
+		}
+		if _, err := appimage.CheckRuntime(appimageRuntime, plan.arch); err != nil {
 			return err
 		}
 	}
@@ -210,6 +225,23 @@ func packageLinux(request packageRequest) error {
 			return err
 		}
 	}
+	if request.wants("appimage") {
+		spec := appimage.Spec{
+			Executable: plan.executable, Name: loaded.App.Name, Version: loaded.App.Version, Arch: plan.arch,
+			Comment: loaded.Linux.Comment, Category: category, Keywords: loaded.Linux.Keywords,
+			URLSchemes: loaded.App.URLSchemes, FileTypes: linuxFileTypes(loaded.App.FileTypes),
+			Program: program, Icons: icons, Modified: tarball.SourceDate(),
+		}
+		appimageName, err := spec.FileName()
+		if err != nil {
+			return err
+		}
+		if _, err := write("appimage", appimageName, func(output io.Writer) error {
+			return spec.Write(output, appimageRuntime)
+		}); err != nil {
+			return err
+		}
+	}
 	if request.wants("pkgbuild") {
 		maintainer := loaded.Linux.Maintainer
 		if maintainer == "" {
@@ -299,7 +331,12 @@ func debLibraries(libraries, own []string) []string {
 // debDepends puts the libraries the program opens at run time before the
 // application's own dependencies, skipping any the manifest names itself.
 func debDepends(own []string) []string {
-	return append(debLibraries(linuxRuntimeDepends, own), own...)
+	depends := debLibraries(linuxRuntimeDepends, own)
+	// The same GTK 3 ABI is packaged under two names across the time64 transition.
+	if len(debLibraries([]string{"libgtk-3-0", "libgtk-3-0t64"}, own)) == 2 {
+		depends = append(depends, "libgtk-3-0t64 | libgtk-3-0")
+	}
+	return append(depends, own...)
 }
 
 // debRecommends names the packages that add capability without being required,

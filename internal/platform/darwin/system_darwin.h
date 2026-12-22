@@ -11,6 +11,7 @@ typedef struct {
     size_t count;
 } viva_system_string_array;
 
+uint32_t viva_system_pasteboard_sequence(const char *pasteboard);
 int viva_system_clipboard_text(char **text, char **error_message);
 int viva_system_set_clipboard_text(const char *text, char **error_message);
 // Clipboard images. A NULL pasteboard name is the general pasteboard (main
@@ -88,6 +89,7 @@ int viva_system_save_file_with_checkbox(
 );
 int viva_system_open_url(const char *target, char **error_message);
 int viva_system_reveal_path(const char *path, char **error_message);
+int viva_system_move_to_trash(const char *path, char **trashed_path, char **error_message);
 // Whether any application is registered for the URL scheme (no trailing colon):
 // 1 yes, 0 no, -1 failure with *error_message.
 int viva_system_scheme_handler(const char *scheme, char **error_message);

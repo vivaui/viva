@@ -23,7 +23,7 @@ func TestWindowMaterialsBridge(t *testing.T) {
 	}{
 		{BackdropNone, platform.BackdropNone}, {BackdropMica, platform.BackdropMica},
 		{BackdropAcrylic, platform.BackdropAcrylic}, {BackdropMicaAlt, platform.BackdropMicaAlt},
-		{255, 255},
+		{BackdropKind(platform.BackdropBlur), platform.BackdropNone}, {255, platform.BackdropNone},
 	} {
 		style = BackdropStyle{Kind: pair.public, Dark: true}
 		if got := materials.WindowBackdrop(); got.Kind != pair.native || !got.Dark {

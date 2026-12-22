@@ -33,7 +33,7 @@ viva help package      # 某个命令的参数
 - `VIVA_GO_DOWNLOAD=0` 禁止下载；此时 viva 会停下并给出说明。
 - `VIVA_GO_MIRROR` 是代替 `https://go.dev/dl/` 的下载索引，例如 `https://golang.google.cn/dl/`。
 
-下载和任何 Go 程序一样遵循 `HTTPS_PROXY`。macOS 上仍然需要 Xcode 命令行工具，Linux 上需要 XCB 和 Vulkan 库：这些是系统软件，viva 没法替你安装，但 `viva doctor` 会指出缺什么以及用哪条命令补上。
+下载和任何 Go 程序一样遵循 `HTTPS_PROXY`。macOS 需要 Xcode 命令行工具。Linux 上的 `viva doctor` 会检查原生 Wayland 用的 GTK 3、X11 用的 XCB 和可选的 Vulkan 加载库。
 
 ### 把 viva 固定在项目里
 
@@ -105,7 +105,7 @@ viva package --program ./notes-signed           # 打包你自己构建或签名
 | Windows | NSIS 安装程序（需要 `makensis`），或 `.zip` |
 | Linux | 带安装脚本的 `tar.gz`、`.deb`，或 Arch 二进制包用的 `PKGBUILD` 与 `.SRCINFO` |
 
-`PKGBUILD` 把程序装到 `/opt/<name>-bin`，链接到 `/usr/bin`，并安装菜单项、图标和文档类型；它不构建任何东西，所以写它不需要 Arch 机器。它的源是那个 `tar.gz`：默认 makepkg 在 `PKGBUILD` 旁边找它，`--pkgbuild-url` 则给出已发布归档的地址（写成 `tar.gz::<url>`，保留文件名）。每个架构写到各自的目录，因为一个目录只有一个 `PKGBUILD`。除每个 Viva 应用都需要的 XCB、Pango、Cairo 和 fontconfig 包之外，应用还需要别的库时，用 `[linux] arch_depends` 列出。`.deb` 和 RPM 会推荐光标主题库和 Vulkan 加载库——前者让光标跟随桌面的主题和大小，后者提供 GPU 加速；PKGBUILD 把它们列为 optdepends，按需安装。
+`PKGBUILD` 把程序装到 `/opt/<name>-bin`，链接到 `/usr/bin`，并安装菜单项、图标和文档类型；它不构建任何东西，所以写它不需要 Arch 机器。它的源是那个 `tar.gz`：默认 makepkg 在 `PKGBUILD` 旁边找它，`--pkgbuild-url` 则给出已发布归档的地址（写成 `tar.gz::<url>`，保留文件名）。每个架构写到各自的目录，因为一个目录只有一个 `PKGBUILD`。除 Viva 默认声明的 GTK 3、XCB、Pango、Cairo 和 fontconfig 包之外，应用还需要别的库时，用 `[linux] arch_depends` 列出。`.deb` 和 RPM 会推荐光标主题库和 Vulkan 加载库——前者让光标跟随桌面的主题和大小，后者提供 GPU 加速；PKGBUILD 把它们列为 optdepends，按需安装。
 
 **签名是可选的。** 什么都不配置就什么都不签：macOS 会阻止下载的应用包，Windows SmartScreen 会对安装程序给出警告。`--program` 的存在就是为了让你自己先构建、签名，再打包这个确定的可执行文件。
 

@@ -67,3 +67,5 @@ func nativeStartFileDrag([]string, FileDragEffect) error {
 func nativeStartFilePromiseDrag([]FilePromise) error {
 	return ErrUnsupported
 }
+
+func nativeMoveToTrash(string) (string, error) { return "", ErrUnsupported }
