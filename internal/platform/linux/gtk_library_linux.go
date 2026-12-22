@@ -187,9 +187,12 @@ type gtkLibrary struct {
 	gdkWindowScale       func(window uintptr) int32
 	gdkWindowState       func(window uintptr) uint32
 	gdkWindowSetOpaque   func(window, region uintptr)
-	gdkKeyvalToUnicode   func(keyval uint32) uint32
-	gdkKeymapDefault     func() uintptr
-	gdkKeymapEntries     func(keymap uintptr, keycode uint32, keys *uintptr, keyvals *uintptr, count *int32) int32
+	// gdkWaylandWindowAnnounceCSD tells GDK a Wayland window draws its own
+	// decorations; nil on GTK builds without the Wayland backend.
+	gdkWaylandWindowAnnounceCSD func(window uintptr)
+	gdkKeyvalToUnicode          func(keyval uint32) uint32
+	gdkKeymapDefault            func() uintptr
+	gdkKeymapEntries            func(keymap uintptr, keycode uint32, keys *uintptr, keyvals *uintptr, count *int32) int32
 	// gdkKeymapModifierState is nil where the installed GDK has no such
 	// function; nothing in the shell needs it but the lock keys it answers.
 	gdkKeymapModifierState func(keymap uintptr) uint32
@@ -494,6 +497,7 @@ func (g *gtkLibrary) bindAll() {
 	b(&g.gdkWindowScale, "gdk_window_get_scale_factor")
 	b(&g.gdkWindowState, "gdk_window_get_state")
 	b(&g.gdkWindowSetOpaque, "gdk_window_set_opaque_region")
+	g.lookup(&g.gdkWaylandWindowAnnounceCSD, "gdk_wayland_window_announce_csd")
 	b(&g.gdkKeyvalToUnicode, "gdk_keyval_to_unicode")
 	b(&g.gdkKeymapDefault, "gdk_keymap_get_default")
 	b(&g.gdkKeymapEntries, "gdk_keymap_get_entries_for_keycode")
