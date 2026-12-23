@@ -70,26 +70,32 @@ func (d *Document) inline(s string, style Style, link string, depth int) {
 				if tag.raw || tag.drop {
 					closeStart := closeTagStart(s, end, tag.name)
 					if tag.raw {
-						close := len(s)
+						close, next := len(s), len(s)
 						if closeStart >= 0 {
 							// A closing tag that never reaches its greater-than
-							// is not a closing tag: the element keeps as typed
-							// to the end of the text.
+							// is not a closing tag yet: the element keeps as
+							// typed up to the half tag and scanning continues
+							// behind it, so the text after it still shows.
 							if end := closeTagEnd(s, closeStart, tag.name); end >= 0 {
-								close = end
+								close, next = end, end
+							} else {
+								close, next = closeStart, closeStart+2+len(tag.name)
 							}
 						}
 						// A message that is still arriving keeps what it has so
 						// far as typed.
 						d.spans = append(d.spans, Span{Text: s[i:close], Style: style, Link: link})
-						i, text = close, close
+						i, text = next, next
 					} else {
-						if closeStart < 0 {
-							closeStart = len(s)
-						}
-						close := closeTagEnd(s, closeStart, tag.name)
-						if close < 0 {
-							close = len(s)
+						close := len(s)
+						if closeStart >= 0 {
+							close = closeTagEnd(s, closeStart, tag.name)
+							if close < 0 {
+								// A closing tag without its greater-than drops
+								// no more than the half tag itself: the text
+								// after it is not the element's content.
+								close = closeStart + 2 + len(tag.name)
+							}
 						}
 						i, text = close, close
 					}
@@ -680,8 +686,9 @@ func htmlTagAt(s string, i int) (htmlTag, int) {
 // continues past its closing tag. When the text holds no closing tag the
 // content runs to the end and scanning stops there: a message that is still
 // arriving keeps the style the tag asked for. A closing tag without its
-// greater-than is not a closing tag: the content runs to it as typed and
-// scanning stops there too.
+// greater-than is not a closing tag yet: the content stops at it and
+// scanning continues right behind the half tag, so the text the line still
+// holds after it shows as soon as it always would.
 func contentEnd(s string, from int, name string) (content, next int) {
 	close := closeTagStart(s, from, name)
 	if close < 0 {
@@ -690,7 +697,7 @@ func contentEnd(s string, from int, name string) (content, next int) {
 	if end := closeTagEnd(s, close, name); end >= 0 {
 		return close, end
 	}
-	return close, len(s)
+	return close, close + 2 + len(name)
 }
 
 // closeTagStart reports where the element's closing tag starts, or -1 when the
