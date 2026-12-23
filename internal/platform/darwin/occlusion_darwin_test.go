@@ -21,7 +21,7 @@ func TestCoveredWindowKeepsPainting(t *testing.T) {
 	defer cancel()
 	executable := filepath.Join(t.TempDir(), "occlusion-covered")
 	command := exec.CommandContext(ctx, "xcrun", "clang", "-fno-objc-arc", "-Werror",
-		"-Wno-deprecated-declarations", "testdata/occlusion_covered.m", "-o", executable,
+		"-Wno-deprecated-declarations", "testdata/occlusion_covered.m", "language_font.m", "-o", executable,
 		"-framework", "Cocoa", "-framework", "CoreText", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "IOSurface")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("compile native occlusion test: %v\n%s", err, output)
@@ -42,7 +42,7 @@ func TestCoveredWindowPaintsWithoutBlockingOnDrawable(t *testing.T) {
 	defer cancel()
 	executable := filepath.Join(t.TempDir(), "covered-paint")
 	command := exec.CommandContext(ctx, "xcrun", "clang", "-fno-objc-arc", "-Werror",
-		"-Wno-deprecated-declarations", "testdata/covered_paint.m", "-o", executable,
+		"-Wno-deprecated-declarations", "testdata/covered_paint.m", "language_font.m", "-o", executable,
 		"-framework", "Cocoa", "-framework", "CoreText", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "IOSurface")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("compile native covered paint test: %v\n%s", err, output)
