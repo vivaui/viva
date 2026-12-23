@@ -608,6 +608,11 @@ func (s *waylandSurface) updateRegions(w *gtkWindow, width, height int32) {
 	w.g.cairoRegionDestroy(gdkRegion)
 	c.request(s.child, 5, wlArg(region)) // set_input_region
 	c.destroy(region, 0)
+	// Commit and flush immediately so the desync subsurface applies the new
+	// input region even when no new buffer follows (e.g. maximize/unmaximize,
+	// fullscreen transitions, deferred CPU presents, or pending Vulkan frames).
+	c.request(s.child, 6) // commit
+	c.flush(s.s.display)
 }
 
 // wlBuffer is one wl_shm buffer the size of the canvas.
