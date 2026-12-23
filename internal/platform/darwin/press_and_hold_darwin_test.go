@@ -18,7 +18,7 @@ import (
 func TestNativePressAndHoldDefault(t *testing.T) {
 	executable := filepath.Join(t.TempDir(), "press-and-hold")
 	command := exec.Command("xcrun", "clang", "-fno-objc-arc", "-Werror",
-		"-Wno-deprecated-declarations", "testdata/press_and_hold.m", "-o", executable,
+		"-Wno-deprecated-declarations", "testdata/press_and_hold.m", "language_font.m", "-o", executable,
 		"-framework", "Cocoa", "-framework", "CoreText", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "IOSurface")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("compile native press-and-hold test: %v\n%s", err, output)
