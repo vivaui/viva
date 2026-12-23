@@ -142,6 +142,26 @@ func (content *ContentWindow) SetWatermark(value Watermark) error {
 	return content.window.SetWatermark(value)
 }
 
+// SetAlwaysOnTop keeps this window above ordinary windows until disabled, as
+// Window.SetAlwaysOnTop does. It is safe from any goroutine; on Windows the
+// call waits for the window thread, so do not hold a lock the window's
+// callbacks also take. A detached panel that offers a pin toggle calls this
+// with the level it wants and reads AlwaysOnTop back, so a host that cannot
+// guarantee the level leaves the toggle at its old side.
+func (content *ContentWindow) SetAlwaysOnTop(enabled bool) error {
+	if content == nil || content.window == nil {
+		return fmt.Errorf("app: content window is closed")
+	}
+	return content.window.SetAlwaysOnTop(enabled)
+}
+
+// AlwaysOnTop reports the window's last successful level request, as
+// Window.AlwaysOnTop does. It does not track changes the user makes outside
+// the application.
+func (content *ContentWindow) AlwaysOnTop() bool {
+	return content != nil && content.window != nil && content.window.AlwaysOnTop()
+}
+
 // BeginMove hands the window to the platform to move interactively, as
 // Window.BeginMove does.
 func (content *ContentWindow) BeginMove() error {
