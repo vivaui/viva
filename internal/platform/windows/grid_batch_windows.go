@@ -20,8 +20,10 @@ type gridBatchItem struct {
 	scale          float32
 	skip           int
 	width, height  int
-	pieces         []gridPiece
-	columns        []platform.GridSpan
+	pieceStart     int
+	pieceCount     int
+	columnStart    int
+	columnCount    int
 	hasLight       bool
 	hasDark        bool
 	lightX, lightY int
@@ -29,12 +31,16 @@ type gridBatchItem struct {
 }
 
 type gridBatch struct {
-	items []gridBatchItem
-	pack  batchPack
+	items   []gridBatchItem
+	pack    batchPack
+	pieces  []gridPiece
+	columns []platform.GridSpan
 }
 
 func (batch *gridBatch) reset() {
 	batch.items = batch.items[:0]
+	batch.pieces = batch.pieces[:0]
+	batch.columns = batch.columns[:0]
 	batch.pack = batchPack{}
 }
 
@@ -64,7 +70,6 @@ func (batch *gridBatch) add(renderer *renderer, label *labelTexture, scale float
 	baseline := float32(platform.TextBaseline(label.label, height, scale))
 	pieces := rasterizer.gridPieces(label.label, pitch, skip)
 	columns := rasterizer.ownedColumns(label.label, pieces, family, fallback, size, pitch, skip+width)
-	platform.ShiftGridSpans(columns, skip, width)
 	if err := rasterizer.useGDI(pieces, family, size, width, height); err != nil {
 		return false, false, err
 	}
@@ -92,15 +97,17 @@ func (batch *gridBatch) add(renderer *renderer, label *labelTexture, scale float
 		darkX, darkY = trial.place(width, height)
 	}
 	batch.pack = trial
-	piecesCopy := make([]gridPiece, len(pieces))
-	copy(piecesCopy, pieces)
-	colsCopy := make([]platform.GridSpan, len(columns))
-	copy(colsCopy, columns)
+	pieceStart := len(batch.pieces)
+	batch.pieces = append(batch.pieces, pieces...)
+	columnStart := len(batch.columns)
+	batch.columns = append(batch.columns, columns...)
+	platform.ShiftGridSpans(batch.columns[columnStart:], skip, width)
 	batch.items = append(batch.items, gridBatchItem{
 		label: label, family: family, fallback: fallback,
 		size: size, pitch: pitch, baseline: baseline, scale: scale,
 		skip: skip, width: width, height: height,
-		pieces: piecesCopy, columns: colsCopy,
+		pieceStart: pieceStart, pieceCount: len(pieces),
+		columnStart: columnStart, columnCount: len(columns),
 		hasLight: hasLight, hasDark: hasDark,
 		lightX: lightX, lightY: lightY, darkX: darkX, darkY: darkY,
 	})
@@ -154,16 +161,17 @@ func (batch *gridBatch) flush(renderer *renderer) error {
 			if !drawLight {
 				offX, offY = item.darkX, item.darkY
 			}
-			for _, piece := range item.pieces {
+			columns := batch.columns[item.columnStart : item.columnStart+item.columnCount]
+			for _, piece := range batch.pieces[item.pieceStart : item.pieceStart+item.pieceCount] {
 				if !inPass(piece, drawLight, false) {
 					continue
 				}
 				var clip pieceClip
-				if piece.index >= 0 && piece.index < len(item.columns) {
-					if item.columns[piece.index].To <= item.columns[piece.index].From {
+				if piece.index >= 0 && piece.index < len(columns) {
+					if columns[piece.index].To <= columns[piece.index].From {
 						continue
 					}
-					clip = pieceClip{columns: item.columns[piece.index], height: item.height}
+					clip = pieceClip{columns: columns[piece.index], height: item.height}
 				} else {
 					clip = pieceClip{columns: platform.GridSpan{From: 0, To: item.width}, height: item.height}
 				}
@@ -195,17 +203,19 @@ func (batch *gridBatch) flush(renderer *renderer) error {
 			extractSinglePassCoverageIn(pixels, scratch, offX, offY, item.width, item.height, drawnLight)
 		} else {
 			clear(pixels)
+			pieces := batch.pieces[item.pieceStart : item.pieceStart+item.pieceCount]
+			columns := batch.columns[item.columnStart : item.columnStart+item.columnCount]
 			for _, drawLight := range [2]bool{true, false} {
 				offX, offY := item.lightX, item.lightY
 				if !drawLight {
 					offX, offY = item.darkX, item.darkY
 				}
 				var left, right int
-				for _, piece := range item.pieces {
+				for _, piece := range pieces {
 					if !inPass(piece, drawLight, false) {
 						continue
 					}
-					pieceLeft, pieceRight := columnsOf(piece, item.columns, item.width, len(item.pieces) == 1)
+					pieceLeft, pieceRight := columnsOf(piece, columns, item.width, len(pieces) == 1)
 					if pieceLeft == pieceRight {
 						continue
 					}
@@ -214,12 +224,12 @@ func (batch *gridBatch) flush(renderer *renderer) error {
 						continue
 					}
 					if right > left {
-						coverageOfColumnsIn(pixels, scratch, offX, offY, item.width, item.height, left, right, drawLight, true)
+						coverageOfColumnsIn(pixels, scratch, offX, offY, item.width, item.height, left, right, drawLight)
 					}
 					left, right = pieceLeft, pieceRight
 				}
 				if right > left {
-					coverageOfColumnsIn(pixels, scratch, offX, offY, item.width, item.height, left, right, drawLight, true)
+					coverageOfColumnsIn(pixels, scratch, offX, offY, item.width, item.height, left, right, drawLight)
 				}
 			}
 			for pixel := 0; pixel+3 < len(pixels); pixel += 4 {
@@ -228,8 +238,10 @@ func (batch *gridBatch) flush(renderer *renderer) error {
 		}
 		item.label.lcd = true
 		item.label.spans = item.label.spans[:0]
-		for _, piece := range item.pieces {
-			left, right := columnsOf(piece, item.columns, item.width, len(item.pieces) == 1)
+		pieces := batch.pieces[item.pieceStart : item.pieceStart+item.pieceCount]
+		columns := batch.columns[item.columnStart : item.columnStart+item.columnCount]
+		for _, piece := range pieces {
+			left, right := columnsOf(piece, columns, item.width, len(pieces) == 1)
 			if left == right {
 				continue
 			}

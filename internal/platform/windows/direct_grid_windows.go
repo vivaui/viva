@@ -218,10 +218,10 @@ func isLight(color d2dColor) bool {
 // share has part of each cell's glyph, drawn in separate passes, and replacing one with the
 // other would leave a gap between them.
 func coverageOfColumns(pixels []byte, bitmap *textBitmap, width, height, left, right int, drawnLight bool) {
-	coverageOfColumnsIn(pixels, bitmap, 0, 0, width, height, left, right, drawnLight, true)
+	coverageOfColumnsIn(pixels, bitmap, 0, 0, width, height, left, right, drawnLight)
 }
 
-func coverageOfColumnsIn(pixels []byte, bitmap *textBitmap, offX, offY, width, height, left, right int, drawnLight, blend bool) {
+func coverageOfColumnsIn(pixels []byte, bitmap *textBitmap, offX, offY, width, height, left, right int, drawnLight bool) {
 	var flip byte
 	if !drawnLight {
 		flip = 255
@@ -229,22 +229,6 @@ func coverageOfColumnsIn(pixels []byte, bitmap *textBitmap, offX, offY, width, h
 	stride := bitmap.Width * 4
 	outStride := width * 4
 	l4, r4 := left*4, right*4
-	if !blend {
-		for row := 0; row < height; row++ {
-			source := bitmap.Pixels[(offY+row)*stride+offX*4:]
-			out := pixels[row*outStride : (row+1)*outStride]
-			if flip == 0 {
-				copy(out[l4:r4], source[l4:r4])
-				continue
-			}
-			for index := l4; index < r4; index += 4 {
-				out[index] = source[index] ^ flip
-				out[index+1] = source[index+1] ^ flip
-				out[index+2] = source[index+2] ^ flip
-			}
-		}
-		return
-	}
 	for row := 0; row < height; row++ {
 		source := bitmap.Pixels[(offY+row)*stride+offX*4:]
 		out := pixels[row*outStride : (row+1)*outStride]

@@ -234,7 +234,8 @@ func (renderer *renderer) prepareLabels(scale float32, viewport int) error {
 	}
 	allowLCD := renderer.allowClearType()
 	var batch labelBatch
-	var grid gridBatch
+	grid := &renderer.grid
+	grid.reset()
 	flush := func() error {
 		err := batch.flush(renderer)
 		batch = labelBatch{}

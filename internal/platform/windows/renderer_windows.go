@@ -190,6 +190,7 @@ type renderer struct {
 	resizeHeadroom                                 bool
 	submissions, rebuilds, partials, labelRebuilds uint64
 	labelBatches                                   uint64
+	grid                                           gridBatch
 	// noLabelBatch makes a frame rasterize each changed label on its own, as
 	// before the batch path existed. Tests compare the two pixel by pixel.
 	noLabelBatch bool
