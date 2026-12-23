@@ -71,7 +71,7 @@ func wrapRow(measure lineMeasure, value string, from int, font lineFont, width f
 			return TextRow{Start: from, End: from + n}, next
 		}
 	}
-	fit, all := fitPrefix(measure, line, font, width)
+	fit, all, _ := fitPrefix(measure, line, font, width)
 	if all {
 		return TextRow{Start: from, End: end}, next
 	}

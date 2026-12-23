@@ -42,6 +42,13 @@ func (canvas *Canvas) WrapLines(dst []string, value string, size, weight, width 
 	return canvas.WrapLinesCached(dst, value, size, weight, width, maxLines, nil)
 }
 
+// WrapLinesMeasured is WrapLines with the width needed by the new lines. It
+// returns the widest line for text that fits using its explicit line breaks,
+// or the available width if the text had to wrap or be truncated.
+func (canvas *Canvas) WrapLinesMeasured(dst []string, value string, size, weight, width float32, maxLines int) ([]string, float32) {
+	return canvas.wrapLines(dst, value, lineFont{size: size, weight: weight}, width, maxLines, nil)
+}
+
 // EllipsisCache remembers the ellipsized last line of one wrapped text, so that
 // wrapping the same text at the same width again, frame after frame, builds no
 // string. The zero value is ready; keep one for each text that is wrapped every
@@ -64,7 +71,8 @@ func (cache *EllipsisCache) Truncated() bool { return cache != nil && cache.trun
 // it is the one wanted, and stores it there when it is not. A nil cache builds the
 // string every time.
 func (canvas *Canvas) WrapLinesCached(dst []string, value string, size, weight, width float32, maxLines int, cache *EllipsisCache) []string {
-	return canvas.wrapLines(dst, value, lineFont{size: size, weight: weight}, width, maxLines, cache)
+	lines, _ := canvas.wrapLines(dst, value, lineFont{size: size, weight: weight}, width, maxLines, cache)
+	return lines
 }
 
 // WrapLinesStyle is WrapLinesCached for lines drawn in style, each measured as
@@ -80,7 +88,8 @@ func (canvas *Canvas) WrapLinesCached(dst []string, value string, size, weight, 
 //		canvas.Label(line, gfx.Rect{X: bounds.X, Y: bounds.Y + float32(index)*17, Width: bounds.Width, Height: 17}, style)
 //	}
 func (canvas *Canvas) WrapLinesStyle(dst []string, value string, style TextStyle, width float32, maxLines int, cache *EllipsisCache) []string {
-	return canvas.wrapLines(dst, value, fontOf(style), width, maxLines, cache)
+	lines, _ := canvas.wrapLines(dst, value, fontOf(style), width, maxLines, cache)
+	return lines
 }
 
 // lineFont keeps the size, weight, slant and applicable face of a TextStyle.
@@ -110,22 +119,24 @@ func (canvas *Canvas) widthIn(value string, font lineFont) float32 {
 }
 
 // wrapLines is WrapLinesStyle in font.
-func (canvas *Canvas) wrapLines(dst []string, value string, font lineFont, width float32, maxLines int, cache *EllipsisCache) []string {
+func (canvas *Canvas) wrapLines(dst []string, value string, font lineFont, width float32, maxLines int, cache *EllipsisCache) ([]string, float32) {
 	if cache != nil {
 		cache.truncated = false
 	}
 	if maxLines <= 0 || width <= 0 {
-		return dst
+		return dst, 0
 	}
 	first := len(dst)
+	var usedWidth float32
 	for value != "" {
 		line, rest := splitLine(value)
 		more := rest != "" // another paragraph follows
 		for {
 			line = trimSpaceRight(line)
 			last := len(dst)-first == maxLines-1
-			fit, fits := canvas.fitPrefix(line, font, width)
+			fit, fits, lineWidth := fitPrefix(canvas, line, font, width)
 			if fits && !(last && more) {
+				usedWidth = max(usedWidth, lineWidth)
 				dst = append(dst, line)
 				break
 			}
@@ -133,8 +144,9 @@ func (canvas *Canvas) wrapLines(dst []string, value string, font lineFont, width
 				if cache != nil {
 					cache.truncated = true
 				}
-				return append(dst, canvas.ellipsizeCached(line, font, width, cache))
+				return append(dst, canvas.ellipsizeCached(line, font, width, cache)), width
 			}
+			usedWidth = width
 			cut := breakPoint(line, fit)
 			dst = append(dst, trimSpaceRight(line[:cut]))
 			if line = trimSpaceLeft(line[cut:]); line == "" {
@@ -143,7 +155,7 @@ func (canvas *Canvas) wrapLines(dst []string, value string, font lineFont, width
 		}
 		value = rest
 	}
-	return dst
+	return dst, usedWidth
 }
 
 // FitLine is line when it fits width at font size size and weight (TextStyle.Weight),
@@ -283,17 +295,6 @@ func splitLine(value string) (line, rest string) {
 // short line is measured once and a long one in a few doublings.
 const wrapProbe = 64
 
-// fitPrefix finds the longest prefix of line that fits width: fit is the largest
-// rune boundary whose prefix, its trailing spaces dropped, is no wider, and all
-// reports that this is the whole line. Widths grow with the text, so the answer
-// is found by galloping from the start, each probe twice as far as the last, and
-// then bisecting the last doubling: measuring a prefix costs its length, so a
-// line costs a few times its own length (times its logarithm), not the length
-// of the paragraph behind it.
-func (canvas *Canvas) fitPrefix(line string, font lineFont, width float32) (fit int, all bool) {
-	return fitPrefix(canvas, line, font, width)
-}
-
 // lineMeasure is what wrapping asks of whatever measures the lines: how wide a line is in a
 // font. A canvas measures with its text engine; referenceMeasure with the reference metrics.
 type lineMeasure interface {
@@ -311,17 +312,20 @@ func (referenceMeasure) widthIn(value string, font lineFont) float32 {
 	return textmetrics.Width(value, font.size, font.weight)
 }
 
-// fitPrefix is Canvas.fitPrefix with the lines measured by measure.
-func fitPrefix(measure lineMeasure, line string, font lineFont, width float32) (fit int, all bool) {
+// fitPrefix finds the longest prefix that fits, dropping trailing spaces.
+// If the whole line fits, it also returns that line's measured width. Prefix
+// probes grow exponentially, then bisect the last interval once a probe fails.
+func fitPrefix(measure lineMeasure, line string, font lineFont, width float32) (fit int, all bool, lineWidth float32) {
 	lo, hi := 0, len(line) // line[:lo] fits (the empty prefix does); line[:hi] does not once a probe failed
 	for step := wrapProbe; ; step *= 2 {
 		probe := runeFloor(line, lo+step)
-		if measure.widthIn(trimSpaceRight(line[:probe]), font) > width {
+		measured := measure.widthIn(trimSpaceRight(line[:probe]), font)
+		if measured > width {
 			hi = probe
 			break
 		}
 		if lo = probe; lo == len(line) {
-			return lo, true
+			return lo, true, measured
 		}
 	}
 	for hi-lo > 1 {
@@ -338,7 +342,7 @@ func fitPrefix(measure lineMeasure, line string, font lineFont, width float32) (
 			hi = mid
 		}
 	}
-	return lo, false
+	return lo, false, 0
 }
 
 // breakPoint is where to cut line, whose longest prefix that fits ends at fit

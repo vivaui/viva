@@ -108,6 +108,61 @@ func TestTooltipWrapsALabelWiderThanItsMaximum(t *testing.T) {
 	}
 }
 
+func TestTooltipFitsHardLinesToTheirLongestLine(t *testing.T) {
+	var canvas gfx.Canvas
+	viewport := gfx.Rect{Width: 600, Height: 400}
+	anchor := gfx.Rect{X: 260, Y: 180, Width: 80, Height: 32}
+	theme := gfx.DarkTheme()
+	options := TooltipOptions{MaxWidth: 240}
+	const longest = "SSH demo@127.0.0.1:40415"
+	single := BeginTooltip(&canvas, theme, viewport, anchor, options).Paint(longest)
+	canvas.Reset()
+	multiple := BeginTooltip(&canvas, theme, viewport, anchor, options).Paint("Short  \r\n会话 ID w2:1\n" + longest)
+	if multiple.Width != single.Width || multiple.Height <= single.Height {
+		t.Fatalf("hard lines = %+v, longest line = %+v", multiple, single)
+	}
+
+	// Long content still wraps inside a narrow window, even when it follows
+	// a hard break.
+	viewport.Width = 120
+	anchor.X = 20
+	canvas.Reset()
+	long := strings.Repeat("component-path-part-", 6)
+	wrapped := BeginTooltip(&canvas, theme, viewport, anchor, options).Paint("Short\n" + long)
+	if wrapped.Width > viewport.Width || wrapped.X < viewport.X || wrapped.X+wrapped.Width > viewport.X+viewport.Width {
+		t.Fatalf("wrapped tooltip %+v escapes viewport %+v", wrapped, viewport)
+	}
+	var painted strings.Builder
+	for _, line := range canvas.Texts() {
+		painted.WriteString(line.Value)
+	}
+	if painted.String() != "Short"+long || len(canvas.Texts()) <= 2 {
+		t.Fatalf("narrow tooltip did not wrap all of the text: %q", painted.String())
+	}
+}
+
+func BenchmarkTooltipWidth(b *testing.B) {
+	theme := gfx.DarkTheme()
+	viewport := gfx.Rect{Width: 600, Height: 400}
+	anchor := gfx.Rect{X: 260, Y: 180, Width: 80, Height: 32}
+	for _, tc := range []struct {
+		name, label string
+	}{
+		{"single", "127.0.0.1:40415"},
+		{"hard_lines", "127.0.0.1:40415\n会话 ID w2:1\nSSH demo@127.0.0.1:40415"},
+		{"wrapped", strings.Repeat("long-file-name-part-", 12) + ".txt"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			var canvas gfx.Canvas
+			b.ReportAllocs()
+			for b.Loop() {
+				canvas.Reset()
+				BeginTooltip(&canvas, theme, viewport, anchor, TooltipOptions{}).Paint(tc.label)
+			}
+		})
+	}
+}
+
 func TestTooltipKeepsAnUnbrokenLabelWholeWhenItWraps(t *testing.T) {
 	var canvas gfx.Canvas
 	label := strings.Repeat("long-file-name-part-", 12) + ".txt"
