@@ -156,3 +156,36 @@ func TestOpeningMaximizedAsksForBothDirectionsBeforeMapping(t *testing.T) {
 			win.frame.maximizePending, win.frame.maximizeTarget)
 	}
 }
+
+func TestPropertyChangedIgnoresMaximizeClearWhileHidden(t *testing.T) {
+	var events []bool
+	reply := xcbPropertyReply{Format: 32}
+	win := &window{
+		id: 2,
+		api: &xcbAPI{
+			getProperty:      func(uintptr, uint8, uint32, uint32, uint32, uint32, uint32) xcbPropertyCookie { return xcbPropertyCookie{} },
+			getPropertyReply: func(uintptr, xcbPropertyCookie, *unsafe.Pointer) *xcbPropertyReply { return &reply },
+			getPropertyLength: func(*xcbPropertyReply) int32 {
+				return 0
+			},
+			free: func(unsafe.Pointer) {},
+		},
+		frame: frameState{
+			stateAtom:           10,
+			maximizedVertical:   20,
+			maximizedHorizontal: 30,
+			maximized:           true,
+			restoreMaximized:    true,
+		},
+		maximizeHandler: func(maximized bool) { events = append(events, maximized) },
+	}
+
+	changed, notified, err := win.propertyChanged(&xcbPropertyEvent{Window: 2, Atom: 10})
+	if err != nil {
+		t.Fatalf("propertyChanged error: %v", err)
+	}
+	if changed || notified || !win.frame.maximized || len(events) != 0 {
+		t.Fatalf("hidden clear changed=%t notified=%t maximized=%t events=%v, want preserved",
+			changed, notified, win.frame.maximized, events)
+	}
+}

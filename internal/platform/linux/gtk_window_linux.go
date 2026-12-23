@@ -51,7 +51,11 @@ type gtkWindow struct {
 	frame      atomic.Pointer[gfx.Rect]
 	decoration gtkDecorationState
 	maximized  bool
-	fullscreen atomic.Bool
+	// hidden is true between hide and show; restoreMaximized keeps the
+	// maximized state across GTK/Wayland unmap and X11 withdrawal.
+	hidden           bool
+	restoreMaximized bool
+	fullscreen       atomic.Bool
 	// spanning says the window was asked to be fullscreen on all monitors and has not been
 	// asked for one since; the loop's thread owns it (gtk_monitors_linux.go).
 	spanning    bool
@@ -382,6 +386,10 @@ func (w *gtkWindow) hide() {
 	if w.closed {
 		return
 	}
+	if !w.hidden {
+		w.restoreMaximized = w.maximized
+		w.hidden = true
+	}
 	// GTK may destroy the borrowed wl_surface before emitting unmap.
 	if w.wl != nil {
 		w.wl.closeGPU()
@@ -448,22 +456,34 @@ func (w *gtkWindow) SetAlwaysOnTop(enabled bool) error {
 	return nil
 }
 
-func (w *gtkWindow) Show() {
-	w.app.enqueue(func() {
-		if !w.closed {
-			switch {
-			case w.g.widgetIsVisible(w.toplevel) == 0:
-				w.g.widgetShowAll(w.toplevel)
-			case w.minimized:
-				w.g.windowDeiconify(w.toplevel)
-			case !w.app.wayland && w.config.WindowMode != platform.WindowNotification:
-				w.g.windowPresent(w.toplevel)
-			}
-			// A Wayland client cannot raise its window: gtk_window_present on a window that is
-			// mapped never returns in GDK 3.24 (it spins in the event source), and the compositor
-			// decides what is in front.
+func (w *gtkWindow) Show() { w.app.enqueue(w.show) }
+
+func (w *gtkWindow) show() {
+	if w.closed {
+		return
+	}
+	wasHidden := w.hidden
+	restoreMaximized := w.restoreMaximized
+	w.hidden = false
+	w.restoreMaximized = false
+	canMaximize := w.config.WindowMode != platform.WindowPanel && w.config.WindowMode != platform.WindowPreview
+	switch {
+	case w.g.widgetIsVisible(w.toplevel) == 0:
+		if restoreMaximized && canMaximize {
+			w.g.windowMaximize(w.toplevel)
 		}
-	})
+		w.g.widgetShowAll(w.toplevel)
+	case w.minimized:
+		w.g.windowDeiconify(w.toplevel)
+	case !w.app.wayland && w.config.WindowMode != platform.WindowNotification:
+		w.g.windowPresent(w.toplevel)
+	}
+	if wasHidden && restoreMaximized && canMaximize {
+		w.maximized = true
+	}
+	// A Wayland client cannot raise its window: gtk_window_present on a window that is
+	// mapped never returns in GDK 3.24 (it spins in the event source), and the compositor
+	// decides what is in front.
 }
 
 func (w *gtkWindow) Frame() (gfx.Rect, bool) {

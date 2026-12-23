@@ -506,7 +506,7 @@ func (w *gtkWindow) stateChanged(e *gdkEventWindowState) {
 			}
 		}
 	}
-	if e.Changed&gdkWindowStateMaximized != 0 {
+	if e.Changed&gdkWindowStateMaximized != 0 && !w.hidden {
 		maximized := e.New&gdkWindowStateMaximized != 0
 		changed := maximized != w.maximized
 		w.maximized = maximized

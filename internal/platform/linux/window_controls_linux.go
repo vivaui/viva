@@ -62,6 +62,7 @@ type frameState struct {
 	// fullscreenMonitors is _NET_WM_FULLSCREEN_MONITORS (fullscreen_linux.go).
 	fullscreenMonitors     uint32
 	maximized              bool
+	restoreMaximized       bool
 	maximizePending        bool
 	maximizeTarget         bool
 	lastPress              uint32
@@ -268,7 +269,18 @@ func (win *window) propertyChanged(event *xcbPropertyEvent) (changed, notified b
 	if err != nil {
 		return false, false, err
 	}
-	win.frame.maximizePending = false
+	if win.frame.restoreMaximized {
+		// Ignore withdrawn-state updates while hidden so the window manager
+		// clearing _NET_WM_STATE on unmap does not lose the maximized state.
+		return beforeFullscreen != win.fullscreen.Load(), win.fullscreenNotified, nil
+	}
+	if win.frame.maximizePending {
+		if maximized == win.frame.maximizeTarget {
+			win.frame.maximizePending = false
+		} else {
+			maximized = win.frame.maximizeTarget
+		}
+	}
 	changed, notified = win.setMaximized(maximized)
 	return changed || beforeFullscreen != win.fullscreen.Load(), notified || win.fullscreenNotified, nil
 }
