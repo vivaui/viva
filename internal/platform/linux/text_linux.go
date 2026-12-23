@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"unicode"
@@ -488,6 +489,15 @@ func (services *textServices) configureMonoLayout(family string, size float32) (
 		Ascent:  float32(baseline) / pangoScale,
 		Descent: float32(logical.Height-baseline) / pangoScale,
 	}
+	// Ensure the cell's descent covers the underscore's ink: compact monospace
+	// fonts (e.g. Adwaita Mono / Iosevka) or HiDPI sizes (e.g. DejaVu Sans Mono
+	// at 28px) can draw '_' below "M"'s logical descent, causing Cairo to clip it.
+	if _, ink, uBase := services.layoutValue(description, "_"); ink.Height > 0 {
+		if underDescent := float32(ink.Y+ink.Height-uBase) / pangoScale; underDescent > metrics.Descent {
+			metrics.Descent = underDescent
+			metrics.Height = max(metrics.Height, metrics.Ascent+metrics.Descent)
+		}
+	}
 	metrics.Rule = services.boxRule(description, "│")
 	metrics.HeavyRule = services.boxRule(description, "┃")
 	return metrics, nil
@@ -531,7 +541,7 @@ func MeasureMono(size float32, face gfx.MonoFace) (width, height float32, err er
 		return 0, 0, err
 	}
 	defer services.close()
-	metrics, err := services.configureMonoText("M", monoFamily(face), size, 0, false)
+	metrics, err := services.configureMonoLayout(monoFamily(face), size)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -732,6 +742,29 @@ func clampUnit64(value float64) float64 {
 	return min(max(value, 0), 1)
 }
 
+// clampGlyphTopToHeight nudges a glyph's draw Y upward only when its ink bottom
+// would extend past the Cairo surface height and be clipped away.
+func clampGlyphTopToHeight(services *textServices, y float64, height int) float64 {
+	if height <= 0 {
+		return y
+	}
+	var ink pangoRectangle
+	services.layoutGetExtents(services.layout, &ink, nil)
+	if ink.Height <= 0 {
+		return y
+	}
+	inkBottom := y + float64(ink.Y+ink.Height)/pangoScale
+	if overflow := inkBottom - float64(height); overflow > 0 {
+		// Nudge by whole device pixels so FreeType/Cairo hinting keeps the glyph crisp
+		// and its bottom pixel row stays strictly inside [0, height). Cairo's
+		// antialiased edge can paint one row below Pango's ink rectangle, so keep one
+		// row of headroom.
+		inkTop := y + float64(ink.Y)/pangoScale
+		return y - min(math.Ceil(overflow)+1, math.Floor(max(inkTop, 0)))
+	}
+	return y
+}
+
 // drawRuns draws a fixed-pitch label's runs. With lcd they are drawn white, for their coverage,
 // and the color of each run is recorded in services.spans instead. The surface is the device
 // columns from skip to skip+width of the line, translated onto them: a run outside them is not
@@ -802,7 +835,11 @@ func (services *textServices) drawRuns(context uintptr, label platform.TextLabel
 				if slant {
 					services.cairoTransform(context, &fittedItalicMatrix)
 				}
-				services.cairoMoveTo(context, 0, -float64(metrics.Ascent))
+				y := -float64(metrics.Ascent)
+				if strings.IndexByte(piece, '_') >= 0 {
+					y = clampGlyphTopToHeight(services, baseline+y, height) - baseline
+				}
+				services.cairoMoveTo(context, 0, y)
 				// Draw the measured layout: updating it under this transform reshapes
 				// its metrics and leaks the scaled matrix into subsequent runs.
 				services.showLayout(context, services.layout)
@@ -818,7 +855,11 @@ func (services *textServices) drawRuns(context uintptr, label platform.TextLabel
 					services.cairoRestore(context)
 					return err
 				}
-				services.cairoMoveTo(context, left+float64(index)*pitch, baseline-float64(metrics.Ascent))
+				y := baseline - float64(metrics.Ascent)
+				if piece[index] == '_' {
+					y = clampGlyphTopToHeight(services, y, height)
+				}
+				services.cairoMoveTo(context, left+float64(index)*pitch, y)
 				services.updateLayout(context, services.layout)
 				services.showLayout(context, services.layout)
 			}

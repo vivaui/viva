@@ -132,6 +132,8 @@ type MonoCellEngine interface {
 // of one character and the font's line box around its baseline, in logical pixels. The
 // cell a terminal is laid out on is Line rounded to a whole pixel, and its glyphs stand
 // on the font's own baseline centered in that cell, as in Ghostty (src/font/Metrics.zig).
+// On Linux, Descent is extended when the underscore glyph's ink reaches below the font's
+// line box, so the cell contains the terminal underscore.
 type MonoCellMetrics struct {
 	Advance float32 // the width of one character
 	Ascent  float32 // baseline to the top of the line box
