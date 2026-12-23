@@ -218,18 +218,67 @@ func isLight(color d2dColor) bool {
 // share has part of each cell's glyph, drawn in separate passes, and replacing one with the
 // other would leave a gap between them.
 func coverageOfColumns(pixels []byte, bitmap *textBitmap, width, height, left, right int, drawnLight bool) {
+	coverageOfColumnsIn(pixels, bitmap, 0, 0, width, height, left, right, drawnLight, true)
+}
+
+func coverageOfColumnsIn(pixels []byte, bitmap *textBitmap, offX, offY, width, height, left, right int, drawnLight, blend bool) {
 	var flip byte
 	if !drawnLight {
 		flip = 255
 	}
-	for row := 0; row < height; row++ {
-		source := bitmap.Pixels[row*bitmap.Width*4:]
-		out := pixels[row*width*4 : (row+1)*width*4]
-		for index := left * 4; index < right*4; index += 4 {
-			for channel := 0; channel < 3; channel++ {
-				drawn, have := int(source[index+channel]^flip), int(out[index+channel])
-				out[index+channel] = byte(have + drawn - have*drawn/255)
+	stride := bitmap.Width * 4
+	outStride := width * 4
+	l4, r4 := left*4, right*4
+	if !blend {
+		for row := 0; row < height; row++ {
+			source := bitmap.Pixels[(offY+row)*stride+offX*4:]
+			out := pixels[row*outStride : (row+1)*outStride]
+			if flip == 0 {
+				copy(out[l4:r4], source[l4:r4])
+				continue
 			}
+			for index := l4; index < r4; index += 4 {
+				out[index] = source[index] ^ flip
+				out[index+1] = source[index+1] ^ flip
+				out[index+2] = source[index+2] ^ flip
+			}
+		}
+		return
+	}
+	for row := 0; row < height; row++ {
+		source := bitmap.Pixels[(offY+row)*stride+offX*4:]
+		out := pixels[row*outStride : (row+1)*outStride]
+		for index := l4; index < r4; index += 4 {
+			d0, h0 := int(source[index]^flip), int(out[index])
+			d1, h1 := int(source[index+1]^flip), int(out[index+1])
+			d2, h2 := int(source[index+2]^flip), int(out[index+2])
+			out[index] = byte(h0 + d0 - h0*d0/255)
+			out[index+1] = byte(h1 + d1 - h1*d1/255)
+			out[index+2] = byte(h2 + d2 - h2*d2/255)
+		}
+	}
+}
+
+// extractSinglePassCoverageIn copies a full single-pass ClearType grid rectangle
+// from bitmap into pixels and computes each pixel's luminance alpha in one loop.
+func extractSinglePassCoverageIn(pixels []byte, bitmap *textBitmap, offX, offY, width, height int, drawnLight bool) {
+	var flip byte
+	if !drawnLight {
+		flip = 255
+	}
+	stride := bitmap.Width * 4
+	outStride := width * 4
+	for row := 0; row < height; row++ {
+		source := bitmap.Pixels[(offY+row)*stride+offX*4:]
+		out := pixels[row*outStride : (row+1)*outStride]
+		for index := 0; index+3 < outStride; index += 4 {
+			b := source[index] ^ flip
+			g := source[index+1] ^ flip
+			r := source[index+2] ^ flip
+			out[index] = b
+			out[index+1] = g
+			out[index+2] = r
+			out[index+3] = luminance(r, g, b)
 		}
 	}
 }
