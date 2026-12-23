@@ -408,3 +408,105 @@ func TestTheEngineReportsTheFontsBoxDrawingStrokes(t *testing.T) {
 		t.Errorf("heavy line %v at size 26, %v at size 13, want it to follow the size", at26.HeavyRule, cell.HeavyRule)
 	}
 }
+
+func TestRasterizeMonoUnderscoreRemainsVisible(t *testing.T) {
+	services, err := newTextServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer services.close()
+
+	cases := []struct {
+		name     string
+		size     float32
+		scale    float32
+		compact  float32
+		ligature bool
+	}{
+		{name: "13pt-1x", size: 13, scale: 1, compact: 1},
+		{name: "14pt-2x", size: 14, scale: 2, compact: 1},
+		{name: "13pt-1x-compact-90", size: 13, scale: 1, compact: 0.9},
+		{name: "14pt-2x-ligature", size: 14, scale: 2, compact: 1, ligature: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			metrics, err := services.configureMonoLayout(monoFamily(gfx.MonoSystem), tc.size)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cell := gfx.MonoCellMetrics{
+				Advance: metrics.Width,
+				Ascent:  metrics.Ascent,
+				Descent: metrics.Descent,
+				LineGap: max(metrics.Height-metrics.Ascent-metrics.Descent, 0),
+			}
+			cellH := cell.CellHeight() * tc.compact
+			baseline := (cellH-cell.CellHeight())/2 + cell.CellBaseline()
+			value := "_"
+			cells := int32(1)
+			if tc.ligature {
+				value = "__"
+				cells = 2
+			}
+			width := int(math.Ceil(float64(cell.Advance * float32(cells) * tc.scale)))
+			height := int(math.Ceil(float64(cellH * tc.scale)))
+			label := platform.TextLabel{
+				Value:     value,
+				Width:     float32(width) / tc.scale,
+				Height:    cellH,
+				FontSize:  tc.size,
+				Mono:      true,
+				MonoFace:  gfx.MonoSystem,
+				CellWidth: cell.Advance,
+				Baseline:  baseline,
+				Color:     platform.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1},
+				Runs: []gfx.TextRun{
+					{Bytes: int32(len(value)), Cells: cells, Color: gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}, Ligatures: tc.ligature},
+				},
+			}
+			pixels, _, err := services.rasterize(label, tc.scale, width, height, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Compare against a taller unclipped render to make sure no ink row was clipped.
+			tallPixels, _, err := services.rasterize(label, tc.scale, width, height+10, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			kept, total := 0, 0
+			keptMin, keptMax, keptMaxA := height, -1, byte(0)
+			for y := 0; y < height; y++ {
+				for x := 0; x < width; x++ {
+					if a := pixels[(y*width+x)*4+3]; a > 0 {
+						kept++
+						if a > keptMaxA {
+							keptMaxA = a
+						}
+						if y < keptMin {
+							keptMin = y
+						}
+						if y > keptMax {
+							keptMax = y
+						}
+					}
+				}
+			}
+			for i := 3; i < len(tallPixels); i += 4 {
+				if tallPixels[i] > 0 {
+					total++
+				}
+			}
+			t.Logf("kept=%d/%d rows=[%d..%d] maxA=%d height=%d", kept, total, keptMin, keptMax, keptMaxA, height)
+			if kept == 0 {
+				t.Fatalf("underscore rendered zero visible pixels at size=%v scale=%v height=%d", tc.size, tc.scale, height)
+			}
+			if kept < total && keptMaxA < 180 {
+				t.Fatalf("underscore stroke clipped: maxA=%d kept=%d/%d rows=[%d..%d] height=%d", keptMaxA, kept, total, keptMin, keptMax, height)
+			}
+			if kept < int(math.Ceil(float64(width)*0.7)) {
+				t.Fatalf("underscore narrower than expected: kept=%d width=%d rows=[%d..%d]", kept, width, keptMin, keptMax)
+			}
+		})
+	}
+}
