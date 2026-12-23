@@ -475,20 +475,10 @@ func TestRasterizeMonoUnderscoreRemainsVisible(t *testing.T) {
 				t.Fatal(err)
 			}
 			kept, total := 0, 0
-			keptMin, keptMax, keptMaxA := height, -1, byte(0)
 			for y := 0; y < height; y++ {
 				for x := 0; x < width; x++ {
-					if a := pixels[(y*width+x)*4+3]; a > 0 {
+					if pixels[(y*width+x)*4+3] > 0 {
 						kept++
-						if a > keptMaxA {
-							keptMaxA = a
-						}
-						if y < keptMin {
-							keptMin = y
-						}
-						if y > keptMax {
-							keptMax = y
-						}
 					}
 				}
 			}
@@ -497,15 +487,12 @@ func TestRasterizeMonoUnderscoreRemainsVisible(t *testing.T) {
 					total++
 				}
 			}
-			t.Logf("kept=%d/%d rows=[%d..%d] maxA=%d height=%d", kept, total, keptMin, keptMax, keptMaxA, height)
-			if kept == 0 {
+			t.Logf("kept=%d/%d height=%d", kept, total, height)
+			if total == 0 {
 				t.Fatalf("underscore rendered zero visible pixels at size=%v scale=%v height=%d", tc.size, tc.scale, height)
 			}
-			if kept < total && keptMaxA < 180 {
-				t.Fatalf("underscore stroke clipped: maxA=%d kept=%d/%d rows=[%d..%d] height=%d", keptMaxA, kept, total, keptMin, keptMax, height)
-			}
-			if kept < int(math.Ceil(float64(width)*0.7)) {
-				t.Fatalf("underscore narrower than expected: kept=%d width=%d rows=[%d..%d]", kept, width, keptMin, keptMax)
+			if kept != total {
+				t.Fatalf("underscore ink clipped: kept=%d total=%d height=%d", kept, total, height)
 			}
 		})
 	}

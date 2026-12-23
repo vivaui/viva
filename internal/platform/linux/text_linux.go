@@ -541,7 +541,7 @@ func MeasureMono(size float32, face gfx.MonoFace) (width, height float32, err er
 		return 0, 0, err
 	}
 	defer services.close()
-	metrics, err := services.configureMonoText("M", monoFamily(face), size, 0, false)
+	metrics, err := services.configureMonoLayout(monoFamily(face), size)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -756,9 +756,11 @@ func clampGlyphTopToHeight(services *textServices, y float64, height int) float6
 	inkBottom := y + float64(ink.Y+ink.Height)/pangoScale
 	if overflow := inkBottom - float64(height); overflow > 0 {
 		// Nudge by whole device pixels so FreeType/Cairo hinting keeps the glyph crisp
-		// and its bottom pixel row stays strictly inside [0, height).
+		// and its bottom pixel row stays strictly inside [0, height). Cairo's
+		// antialiased edge can paint one row below Pango's ink rectangle, so keep one
+		// row of headroom.
 		inkTop := y + float64(ink.Y)/pangoScale
-		return y - min(math.Ceil(overflow), math.Floor(max(inkTop, 0)))
+		return y - min(math.Ceil(overflow)+1, math.Floor(max(inkTop, 0)))
 	}
 	return y
 }
