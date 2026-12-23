@@ -6,6 +6,11 @@
 #include "../main_menu_darwin.m"
 #include <assert.h>
 
+static int minimizeReports;
+static int lastMinimizeState = -1;
+static int visibilityReports;
+static int lastVisibleState = -1;
+
 void vivaTextOverlayChanged(uintptr_t callback_handle, void *view) {}
 void vivaPointerEvent(uintptr_t handle, void *view, int kind, int button, int modifiers, int clickCount, double x, double y, double screenX, double screenY) {}
 void vivaViewResized(uintptr_t handle, void *view, double width, double height, double scale, int live) {}
@@ -30,8 +35,16 @@ void vivaScrollEvent(uintptr_t handle, void *view, double deltaX, double deltaY,
 void vivaCloseRequested(uintptr_t handle, void *view) {}
 void vivaWindowClosed(uintptr_t handle) {}
 void vivaFrameChanged(uintptr_t handle, void *view, double x, double y, double width, double height) {}
-void vivaWindowMinimized(uintptr_t handle, void *view, int minimized) {}
-void vivaWindowOccluded(uintptr_t handle, void *view, int visible) {}
+void vivaWindowMinimized(uintptr_t handle, void *view, int minimized) {
+    (void)handle; (void)view;
+    minimizeReports++;
+    lastMinimizeState = minimized;
+}
+void vivaWindowOccluded(uintptr_t handle, void *view, int visible) {
+    (void)handle; (void)view;
+    visibilityReports++;
+    lastVisibleState = visible;
+}
 void vivaWindowFullscreen(uintptr_t handle, void *view, int fullscreen) {}
 int vivaPressAt(uintptr_t handle, double x, double y) { return 0; }
 void vivaTextInput(uintptr_t handle, void *view, int kind, const unsigned char *utf8,
@@ -188,6 +201,32 @@ int main(void) {
         assert(![fallbackMinWindow isMiniaturized]);
         [viva_application_windows removeObject:fallbackMinWindow];
         [fallbackMinWindow release];
+
+        // Restoring a minimized window must also report paint visibility, not
+        // only the minimized flag: Dock thumbnail clicks can deminiaturize
+        // without a later occlusion notification, and a closed paint gate
+        // leaves the window frozen.
+        hasReopenHandler = YES;
+        VivaAppDelegate *restoreWindow = windowDelegate(VIVA_WINDOW_TITLED, 1);
+        [restoreWindow setValue:@YES forKey:@"_minimizeEventsEnabled"];
+        [restoreWindow setValue:@YES forKey:@"_visibilityEventsEnabled"];
+        [restoreWindow setValue:@YES forKey:@"_running"];
+        DockTestWindow *restoreRaw = (DockTestWindow *)[restoreWindow valueForKey:@"_window"];
+        [restoreRaw miniaturize:nil];
+        minimizeReports = 0;
+        visibilityReports = 0;
+        lastMinimizeState = -1;
+        lastVisibleState = -1;
+        [restoreWindow windowDidMiniaturize:[NSNotification notificationWithName:NSWindowDidMiniaturizeNotification object:restoreRaw]];
+        assert(minimizeReports == 1 && lastMinimizeState == 1);
+        assert(visibilityReports == 1 && lastVisibleState == 0);
+        [restoreRaw deminiaturize:nil];
+        minimizeReports = 0;
+        visibilityReports = 0;
+        [restoreWindow windowDidDeminiaturize:[NSNotification notificationWithName:NSWindowDidDeminiaturizeNotification object:restoreRaw]];
+        assert(minimizeReports == 1 && lastMinimizeState == 0);
+        assert(visibilityReports == 1 && lastVisibleState == 1);
+        [restoreWindow release];
 
         [viva_application_windows release];
         viva_application_windows = nil;

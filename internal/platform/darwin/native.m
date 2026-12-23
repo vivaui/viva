@@ -4943,6 +4943,7 @@ static NSRect viva_screens_union(void) {
 - (void)setAlwaysOnTop:(BOOL)enabled;
 - (BOOL)isFullscreen;
 - (void)reopenWindow;
+- (void)reportPaintVisibility;
 - (BOOL)isPanel;
 - (BOOL)isHidden;
 - (BOOL)isMiniaturized;
@@ -5522,6 +5523,10 @@ static NSRect viva_screens_union(void) {
     if (_minimizeEventsEnabled && _running && _callbackHandle != 0) {
         vivaWindowMinimized(_callbackHandle, _window.contentView, 1);
     }
+    // AppKit does not always send an occlusion change for a Dock thumbnail
+    // click: the window may become key and deminiaturize while its last
+    // visibility report still says minimized, leaving the paint gate closed.
+    [self reportPaintVisibility];
 }
 
 - (void)windowDidDeminiaturize:(NSNotification *)notification {
@@ -5529,6 +5534,10 @@ static NSRect viva_screens_union(void) {
     if (_minimizeEventsEnabled && _running && _callbackHandle != 0) {
         vivaWindowMinimized(_callbackHandle, _window.contentView, 0);
     }
+    // Restoring from the Dock can deliver became-key and deminiaturized
+    // without a later occlusion notification; report the visible state so the
+    // window paints again.
+    [self reportPaintVisibility];
 }
 
 // windowDidChangeOcclusionState reports whether the window is worth painting.
@@ -5536,6 +5545,13 @@ static NSRect viva_screens_union(void) {
 // only a minimized, hidden or off-space window stops painting.
 - (void)windowDidChangeOcclusionState:(NSNotification *)notification {
     (void)notification;
+    [self reportPaintVisibility];
+}
+
+// reportPaintVisibility tells the runtime whether the window should paint now.
+// Minimize, restore and explicit Show call it too because AppKit can change
+// isMiniaturized or visibility without delivering an occlusion notification.
+- (void)reportPaintVisibility {
     BOOL visible = viva_window_paint_visible(_window);
     if (_visibilityEventsEnabled && _running && _callbackHandle != 0) {
         vivaWindowOccluded(_callbackHandle, _window.contentView, visible);
@@ -5948,6 +5964,9 @@ static NSRect viva_screens_union(void) {
         [NSApp activateIgnoringOtherApps:YES];
     }
     [_window makeKeyAndOrderFront:nil];
+    // Showing the window can deminiaturize or order it in without a later
+    // occlusion notification; keep the paint gate in step with the window.
+    [self reportPaintVisibility];
 }
 
 /* A Dock reopen must let the owner reset its hidden state before showing. */
