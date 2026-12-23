@@ -497,6 +497,9 @@ func (w *gtkWindow) stateChanged(e *gdkEventWindowState) {
 	if e.Changed&gdkWindowStateFullscreen != 0 {
 		fullscreen := e.New&gdkWindowStateFullscreen != 0
 		if w.observeFullscreen(fullscreen) {
+			if w.wl != nil {
+				w.wl.updateRegions(w, int32(w.width+0.5), int32(w.height+0.5))
+			}
 			// A redraw that follows the application's callback, or one the
 			// window asks for when there is none to run.
 			if w.config.OnFullscreen != nil {
