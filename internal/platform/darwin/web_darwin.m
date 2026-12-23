@@ -63,6 +63,24 @@ static uint64_t viva_web_next_download;
 
 @implementation VivaWebBridge
 
+// WebKit cancels file inputs unless the UI delegate presents an open panel.
+- (void)webView:(WKWebView *)web runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters
+ initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> *))completionHandler {
+    NSWindow *window = web.window;
+    if (window == nil || web.hiddenOrHasHiddenAncestor) {
+        completionHandler(nil);
+        return;
+    }
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.allowsMultipleSelection = parameters.allowsMultipleSelection;
+    panel.canChooseDirectories = parameters.allowsDirectories;
+    panel.canChooseFiles = !parameters.allowsDirectories;
+    [panel beginSheetModalForWindow:window completionHandler:^(NSModalResponse response) {
+        BOOL accepted = response == NSModalResponseOK && web.UIDelegate == self && web.window == window;
+        completionHandler(accepted ? panel.URLs : nil);
+    }];
+}
+
 - (instancetype)init {
     self = [super init];
     if (self != nil) {
