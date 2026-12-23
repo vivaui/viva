@@ -70,16 +70,19 @@ func (d *Document) inline(s string, style Style, link string, depth int) {
 				if tag.raw || tag.drop {
 					closeStart := closeTagStart(s, end, tag.name)
 					if tag.raw {
-						if closeStart < 0 {
-							// A message that is still arriving keeps what it
-							// has so far as typed.
-							d.spans = append(d.spans, Span{Text: s[i:], Style: style, Link: link})
-							i, text = len(s), len(s)
-						} else {
-							close := closeTagEnd(s, closeStart, tag.name)
-							d.spans = append(d.spans, Span{Text: s[i:close], Style: style, Link: link})
-							i, text = close, close
+						close := len(s)
+						if closeStart >= 0 {
+							// A closing tag that never reaches its greater-than
+							// is not a closing tag: the element keeps as typed
+							// to the end of the text.
+							if end := closeTagEnd(s, closeStart, tag.name); end >= 0 {
+								close = end
+							}
 						}
+						// A message that is still arriving keeps what it has so
+						// far as typed.
+						d.spans = append(d.spans, Span{Text: s[i:close], Style: style, Link: link})
+						i, text = close, close
 					} else {
 						if closeStart < 0 {
 							closeStart = len(s)
@@ -676,12 +679,18 @@ func htmlTagAt(s string, i int) (htmlTag, int) {
 // contentEnd reports where the text a tag holds ends, and where scanning
 // continues past its closing tag. When the text holds no closing tag the
 // content runs to the end and scanning stops there: a message that is still
-// arriving keeps the style the tag asked for.
+// arriving keeps the style the tag asked for. A closing tag without its
+// greater-than is not a closing tag: the content runs to it as typed and
+// scanning stops there too.
 func contentEnd(s string, from int, name string) (content, next int) {
-	if close := closeTagStart(s, from, name); close >= 0 {
-		return close, closeTagEnd(s, close, name)
+	close := closeTagStart(s, from, name)
+	if close < 0 {
+		return len(s), len(s)
 	}
-	return len(s), len(s)
+	if end := closeTagEnd(s, close, name); end >= 0 {
+		return close, end
+	}
+	return close, len(s)
 }
 
 // closeTagStart reports where the element's closing tag starts, or -1 when the
