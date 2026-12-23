@@ -537,6 +537,10 @@ func (rasterizer *directRasterizer) grid(pixels []byte, label platform.TextLabel
 // exactly the pitch of the grid, a single wider character is centered on its cells, and
 // the run's decorations are DirectWrite's own.
 func (rasterizer *directRasterizer) drawRun(target *directTarget, family string, fallback uintptr, size, weight float32, run gfx.TextRun, piece string, left, span, pitch, baseline float32, clip pieceClip) error {
+	return rasterizer.drawRunAt(target, family, fallback, size, weight, run, piece, left, span, pitch, baseline, clip, 0, 0)
+}
+
+func (rasterizer *directRasterizer) drawRunAt(target *directTarget, family string, fallback uintptr, size, weight float32, run gfx.TextRun, piece string, left, span, pitch, baseline float32, clip pieceClip, offsetX, offsetY int) error {
 	slant := run.Italic && run.Ligatures && textmetrics.Bidirectional(piece)
 	formatKey, format, err := rasterizer.gridFormat(family, size, weight, run.Italic && !slant, fallback)
 	if err != nil {
@@ -546,11 +550,15 @@ func (rasterizer *directRasterizer) drawRun(target *directTarget, family string,
 	if err != nil {
 		return err
 	}
-	x := left
+	x := float32(offsetX) + left
 	transformed := false
 	if clip.height > 0 {
 		// In device columns, before any transform of the run is set.
-		target.pushClip(clip.columns.From, clip.columns.To, clip.height)
+		if offsetX == 0 && offsetY == 0 {
+			target.pushClip(clip.columns.From, clip.columns.To, clip.height)
+		} else {
+			target.pushClipRect(offsetX+clip.columns.From, offsetY, offsetX+clip.columns.To, offsetY+clip.height)
+		}
 		defer target.popClip()
 	}
 	switch {
@@ -572,12 +580,13 @@ func (rasterizer *directRasterizer) drawRun(target *directTarget, family string,
 		}
 		transformed = fit != 1 || shear != 0
 		if transformed {
-			target.setTransform(d2dMatrix{M11: fit, M21: shear, M22: 1, DX: left*(1-fit) - baseline*shear})
+			base := float32(offsetY) + baseline
+			target.setTransform(d2dMatrix{M11: fit, M21: shear, M22: 1, DX: (float32(offsetX)+left)*(1-fit) - base*shear})
 		}
 	case run.Cells > 0 && isSingleCharacter(piece):
-		x = left + (span-shaped.metrics.Width)/2
+		x = float32(offsetX) + left + (span-shaped.metrics.Width)/2
 	}
-	target.draw(x, baseline-shaped.line.Baseline, shaped.layout, d2dEnableColorFont)
+	target.draw(x, float32(offsetY)+baseline-shaped.line.Baseline, shaped.layout, d2dEnableColorFont)
 	if transformed {
 		target.setTransform(identityMatrix)
 	}

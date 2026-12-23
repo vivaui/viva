@@ -234,9 +234,16 @@ func (renderer *renderer) prepareLabels(scale float32, viewport int) error {
 	}
 	allowLCD := renderer.allowClearType()
 	var batch labelBatch
+	grid := &renderer.grid
+	grid.reset()
 	flush := func() error {
 		err := batch.flush(renderer)
 		batch = labelBatch{}
+		return err
+	}
+	flushGrid := func() error {
+		err := grid.flush(renderer)
+		grid.reset()
 		return err
 	}
 	for index := range renderer.labels {
@@ -245,7 +252,7 @@ func (renderer *renderer) prepareLabels(scale float32, viewport int) error {
 		}
 		label := &renderer.labels[index]
 		if label.label.Width <= 0 || label.label.Height <= 0 || label.label.Value == "" ||
-			len(label.label.Bitmap) > 0 || label.label.Mono || len(label.label.Runs) > 0 {
+			len(label.label.Bitmap) > 0 {
 			continue
 		}
 		skip, windowWidth, shown := label.window(scale, viewport)
@@ -253,6 +260,24 @@ func (renderer *renderer) prepareLabels(scale float32, viewport int) error {
 			continue
 		}
 		if renderer.reuseLabelPicture(label, scale, viewport) {
+			continue
+		}
+		if label.label.Mono || len(label.label.Runs) > 0 {
+			if !allowLCD || platform.ColorGlyphs(label.label.Value) {
+				continue
+			}
+			_, full, err := grid.add(renderer, label, scale, viewport)
+			if err != nil {
+				return err
+			}
+			if full {
+				if err := flushGrid(); err != nil {
+					return err
+				}
+				if _, _, err := grid.add(renderer, label, scale, viewport); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		_, full, err := batch.add(label, scale, viewport, allowLCD)
@@ -269,5 +294,8 @@ func (renderer *renderer) prepareLabels(scale float32, viewport int) error {
 			}
 		}
 	}
-	return flush()
+	if err := flush(); err != nil {
+		return err
+	}
+	return flushGrid()
 }
