@@ -1131,6 +1131,9 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 			break // IME candidate keys must not submit or dismiss the surrounding form.
 		}
 		modifiers := modifiers()
+		if state.altF4ClosesWindow(first, modifiers) {
+			break // let DefWindowProc close the window
+		}
 		if !offered && !state.imeComposing && state.offerShortcut(first, second, modifiers) {
 			return 0
 		}

@@ -72,29 +72,34 @@ func TestQueuedTerminalAltKeysBypassSystemCharacterTranslation(t *testing.T) {
 		}
 	}
 	// Application shortcuts retain first refusal; composition and the native
-	// Alt+F4 path must not be intercepted by terminal pretranslation.
-	for _, scenario := range []string{"shortcut", "composition", "Alt+F4"} {
-		var keys [256]byte
-		keys[0x12], keys[0xa4] = 0x80, 0x80
-		setState.Call(uintptr(unsafe.Pointer(&keys[0])))
-		state := &windowState{textEnabled: true, textInput: platform.TextInput{Terminal: true, KeyReleases: true}}
-		gotKey, gotShortcut := false, false
-		state.config.OnKey = func(platform.KeyEvent) (platform.Frame, error) { gotKey = true; return platform.Frame{}, nil }
-		state.config.OnShortcut = func(platform.KeyEvent) (platform.Frame, bool, error) {
-			gotShortcut = true
-			return platform.Frame{}, true, nil
-		}
-		vk := uintptr('V')
-		if scenario == "composition" {
-			state.imeComposing = true
-		}
-		if scenario == "Alt+F4" {
-			vk = 0x73
-		}
-		windowStates.Store(window, state)
-		handled := offerQueuedShortcut(&message{Window: window, Kind: wmSysKeyDown, First: vk, Second: 1 | 1<<29})
-		if handled != (scenario == "shortcut") || gotShortcut != (scenario == "shortcut") || gotKey {
-			t.Errorf("%s: handled=%v shortcut=%v key=%v", scenario, handled, gotShortcut, gotKey)
+	// Alt+F4 path must not be intercepted by terminal pretranslation. A normal
+	// terminal does not ask for key releases, so both paths must leave Alt+F4
+	// to the system close.
+	for _, releases := range []bool{false, true} {
+		for _, scenario := range []string{"shortcut", "composition", "Alt+F4"} {
+			var keys [256]byte
+			keys[0x12], keys[0xa4] = 0x80, 0x80
+			setState.Call(uintptr(unsafe.Pointer(&keys[0])))
+			state := &windowState{textEnabled: true, textInput: platform.TextInput{Terminal: true, KeyReleases: releases}}
+			gotKey, gotShortcut := false, false
+			state.config.OnKey = func(platform.KeyEvent) (platform.Frame, error) { gotKey = true; return platform.Frame{}, nil }
+			state.config.OnShortcut = func(platform.KeyEvent) (platform.Frame, bool, error) {
+				gotShortcut = true
+				return platform.Frame{}, true, nil
+			}
+			vk := uintptr('V')
+			if scenario == "composition" {
+				state.imeComposing = true
+			}
+			if scenario == "Alt+F4" {
+				vk = 0x73
+			}
+			windowStates.Store(window, state)
+			handled := offerQueuedShortcut(&message{Window: window, Kind: wmSysKeyDown, First: vk, Second: 1 | 1<<29})
+			if handled != (scenario == "shortcut") || gotShortcut != (scenario == "shortcut") || gotKey {
+				t.Errorf("releases=%v %s: handled=%v shortcut=%v key=%v", releases, scenario, handled, gotShortcut, gotKey)
+			}
+			windowStates.Delete(window)
 		}
 	}
 

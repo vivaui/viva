@@ -152,8 +152,8 @@ func (state *windowState) keyDown(first, second uintptr, mods input.Modifiers) b
 	}
 	code := keyCode(first, second)
 	if key := normalizedKey(first); key != input.KeyUnknown && !spaceIsText(first, mods) {
-		if key == input.KeyF4 && mods&input.ModifierAlt != 0 && !state.shortcuts.Load() {
-			return false // Alt+F4 closes the window
+		if state.altF4ClosesWindow(first, mods) {
+			return false
 		}
 		state.sendKey(platform.KeyEvent{Key: key, Modifiers: mods, Repeat: repeat, Code: code, Win32: win32Key(first, second, 0, uint16(second&0xffff))})
 		return true
@@ -258,6 +258,13 @@ func (state *windowState) textKey(first, second uintptr, mods input.Modifiers) b
 	return false
 }
 
+// altF4ClosesWindow reports whether Alt+F4 is the system's close gesture for
+// this window. A window that captures the system shortcuts takes Alt+F4 as an
+// ordinary key instead, so a remote desktop can close its own window.
+func (state *windowState) altF4ClosesWindow(first uintptr, mods input.Modifiers) bool {
+	return normalizedKey(first) == input.KeyF4 && mods&input.ModifierAlt != 0 && !state.shortcuts.Load()
+}
+
 // terminalKeyEvent is the raw event a key means to a terminal: a named key, or
 // a control chord. Backspace, Delete, the arrows and Enter are named keys here,
 // so a terminal passes them to the program instead of editing text it does not
@@ -265,6 +272,9 @@ func (state *windowState) textKey(first, second uintptr, mods input.Modifiers) b
 // arrives. Alt is not a chord, because AltGr arrives as Control+Alt and types a
 // character.
 func (state *windowState) terminalKeyEvent(first, second uintptr, mods input.Modifiers) (platform.KeyEvent, bool) {
+	if state.altF4ClosesWindow(first, mods) {
+		return platform.KeyEvent{}, false
+	}
 	repeat := second&(1<<30) != 0
 	if key := normalizedKey(first); key != input.KeyUnknown && !spaceIsText(first, mods) {
 		return platform.KeyEvent{Key: key, Modifiers: mods, Repeat: repeat, Code: keyCode(first, second), Win32: win32Key(first, second, 0, uint16(second&0xffff))}, true
