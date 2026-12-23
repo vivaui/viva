@@ -62,6 +62,58 @@ func (d *Document) inline(s string, style Style, link string, depth int) {
 			}
 			i += n
 			continue
+		case '<':
+			if tag, end := htmlTagAt(s, i); end > 0 {
+				flush(i)
+				// Script and style keep no text: their content is not meant to
+				// be read. An unclosed one drops the rest of the line.
+				if tag.raw || tag.drop {
+					closeStart := closeTagStart(s, end, tag.name)
+					if tag.raw {
+						if closeStart < 0 {
+							// A message that is still arriving keeps what it
+							// has so far as typed.
+							d.spans = append(d.spans, Span{Text: s[i:], Style: style, Link: link})
+							i, text = len(s), len(s)
+						} else {
+							close := closeTagEnd(s, closeStart, tag.name)
+							d.spans = append(d.spans, Span{Text: s[i:close], Style: style, Link: link})
+							i, text = close, close
+						}
+					} else {
+						if closeStart < 0 {
+							closeStart = len(s)
+						}
+						close := closeTagEnd(s, closeStart, tag.name)
+						if close < 0 {
+							close = len(s)
+						}
+						i, text = close, close
+					}
+					continue
+				}
+				if tag.name == "br" {
+					// A break ends the visual line where it stands.
+					d.spans = append(d.spans, Span{Text: Newline, Style: style, Link: link})
+				} else if tag.style != 0 || !tag.void {
+					// A known tag restyles what it holds until it closes; an
+					// unknown or void one only disappears from the text.
+					inner := style
+					if tag.style != 0 {
+						inner |= tag.style
+					}
+					// The content stops where the closing tag starts; scanning
+					// continues past the whole closing tag. One the text never
+					// closes keeps the style to the end: a message that is
+					// still arriving.
+					content, close := contentEnd(s, end, tag.name)
+					d.inline(s[end:content], inner, link, depth+1)
+					i, text = close, close
+					continue
+				}
+				i, text = end, end
+				continue
+			}
 		case '*', '_':
 			n := run(s, i, c)
 			if n <= 3 && depth < maxNesting {
@@ -408,6 +460,9 @@ func isWord(c byte) bool {
 
 func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
 
+// isAlpha reports whether c is an ASCII letter: a tag name starts with one.
+func isAlpha(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
 // tableSeparator reports how many columns the line at the start of rest declares
 // if it is the "---|:---:" line under a table header, and 0 if it is not.
 func tableSeparator(rest string) int {
@@ -520,4 +575,139 @@ func (d *Document) table(header, src string, pos, quote, columns int) int {
 	}
 	d.Blocks = append(d.Blocks, Block{Kind: Table, Quote: quote, Columns: columns, lo: first, hi: int32(len(d.cells))})
 	return pos
+}
+
+// htmlTag is an inline tag the scanner recognized. style is the formatting it
+// asks for the text it holds, 0 for a tag whose content keeps the style around
+// it. raw marks an element whose content is kept as typed, drop one whose
+// content is not read at all, void an empty element that takes no closing tag.
+type htmlTag struct {
+	name  string
+	style Style
+	raw   bool
+	drop  bool
+	void  bool
+}
+
+// htmlTags are the inline tags the preview renders. Anything else, block-level
+// tags included, keeps its content and only disappears from the text itself.
+var htmlTags = map[string]htmlTag{
+	"b":        {name: "b", style: Bold},
+	"strong":   {name: "strong", style: Bold},
+	"i":        {name: "i", style: Italic},
+	"em":       {name: "em", style: Italic},
+	"cite":     {name: "cite", style: Italic},
+	"var":      {name: "var", style: Italic},
+	"dfn":      {name: "dfn", style: Italic},
+	"s":        {name: "s", style: Strike},
+	"del":      {name: "del", style: Strike},
+	"strike":   {name: "strike", style: Strike},
+	"code":     {name: "code", style: Mono},
+	"kbd":      {name: "kbd", style: Mono},
+	"samp":     {name: "samp", style: Mono},
+	"tt":       {name: "tt", style: Mono},
+	"br":       {name: "br", void: true},
+	"hr":       {name: "hr", void: true},
+	"img":      {name: "img", void: true},
+	"wbr":      {name: "wbr", void: true},
+	"pre":      {name: "pre", raw: true},
+	"script":   {name: "script", drop: true},
+	"style":    {name: "style", drop: true},
+	"template": {name: "template", drop: true},
+}
+
+// htmlTagAt recognizes one tag starting at the less-than sign of s[i]: a name,
+// optional attributes of printable runs, and a closing greater-than. It
+// returns the tag and where scanning continues after it; end is 0 when s[i:]
+// is not a tag, so a lone less-than stays the text it is.
+func htmlTagAt(s string, i int) (htmlTag, int) {
+	j := i + 1
+	if j >= len(s) || !isAlpha(s[j]) {
+		return htmlTag{}, 0
+	}
+	start := j
+	for j < len(s) && isWord(s[j]) {
+		j++
+	}
+	name := strings.ToLower(s[start:j])
+	tag, known := htmlTags[name]
+	if !known {
+		tag = htmlTag{name: name}
+	}
+	// The attributes and the tag's end: printable runs, quoted values, and
+	// spaces, until a greater-than that closes the tag.
+	for j < len(s) {
+		switch c := s[j]; {
+		case c == '>':
+			return tag, j + 1
+		case c == '"':
+			end := strings.IndexByte(s[j+1:], '"')
+			if end < 0 {
+				return htmlTag{}, 0
+			}
+			j += end + 2
+		case c == '\'':
+			end := strings.IndexByte(s[j+1:], '\'')
+			if end < 0 {
+				return htmlTag{}, 0
+			}
+			j += end + 2
+		case c == '/' && j+1 < len(s) && s[j+1] == '>':
+			// A self-closing tag takes no content and no closing tag.
+			if !known {
+				tag.void = true
+			} else {
+				tag.void = true
+			}
+			return tag, j + 2
+		case c == '<':
+			return htmlTag{}, 0
+		case c > ' ' && c < 0x7f || c >= 0x80:
+			j++
+		default:
+			j++
+		}
+	}
+	// The tag never closes: a message that is still arriving reads the rest
+	// as the text it is.
+	return htmlTag{}, 0
+}
+
+// contentEnd reports where the text a tag holds ends, and where scanning
+// continues past its closing tag. When the text holds no closing tag the
+// content runs to the end and scanning stops there: a message that is still
+// arriving keeps the style the tag asked for.
+func contentEnd(s string, from int, name string) (content, next int) {
+	if close := closeTagStart(s, from, name); close >= 0 {
+		return close, closeTagEnd(s, close, name)
+	}
+	return len(s), len(s)
+}
+
+// closeTagStart reports where the element's closing tag starts, or -1 when the
+// text holds none.
+func closeTagStart(s string, from int, name string) int {
+	open := "</" + name
+	for j := from; j < len(s); {
+		next := strings.IndexByte(s[j:], '<')
+		if next < 0 {
+			return -1
+		}
+		j += next
+		if j+len(open) <= len(s) && strings.EqualFold(s[j:j+len(open)], open) {
+			return j
+		}
+		j++
+	}
+	return -1
+}
+
+// closeTagEnd reports where a closing tag that starts at s[start] ends, or -1
+// when it never does.
+func closeTagEnd(s string, start int, name string) int {
+	end := strings.IndexByte(s[start:], '>')
+	if end < 0 {
+		return -1
+	}
+	return start + end + 1
 }

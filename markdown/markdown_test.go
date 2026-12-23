@@ -110,6 +110,48 @@ func TestAChatAnswerKeepsItsStructure(t *testing.T) {
 	}
 }
 
+// Inline HTML renders the tags a note preview is asked for (#3912): known
+// formatting tags style their content, a break breaks the line, tags the view
+// cannot render keep their content and lose the tag itself, script and style
+// lose their content, and a lone less-than stays as typed.
+func TestInlineHTMLTags(t *testing.T) {
+	for src, want := range map[string]string{
+		"a <b>bold</b> word":           "P0 {a }{bold:b}{ word}\n",
+		"<strong>strong</strong>":      "P0 {strong:b}\n",
+		"an <em>emphasis</em>":         "P0 {an }{emphasis:i}\n",
+		"a <s>struck</s> word":         "P0 {a }{struck:s}{ word}\n",
+		"<del>gone</del>":              "P0 {gone:s}\n",
+		"line<br>break":                "P0 {line}\\n{break}\n",
+		"line<br/>break":               "P0 {line}\\n{break}\n",
+		"a <code>bit</code>":           "P0 {a }{bit:m}\n",
+		"<kbd>Ctrl</kbd>+<kbd>C</kbd>": "P0 {Ctrl:m}{+}{C:m}\n",
+		// Unknown and block-level tags lose the tag and keep the text.
+		"<div>kept</div>":                                "P0 {kept}\n",
+		"a <font color=\"red\">red</font> word":          "P0 {a }{red}{ word}\n",
+		"<details><summary>more</summary>text</details>": "P0 {more}{text}\n",
+		// Script and style drop their content.
+		"a <script>alert(1)</script>word": "P0 {a }{word}\n",
+		"<style>p{}</style>after":         "P0 {after}\n",
+		// Nested formatting keeps both.
+		"<b>bold <i>and italic</i></b>": "P0 {bold :b}{and italic:b:i}\n",
+		// Markdown inside the tag keeps working.
+		"<b>bold **kept**</b>": "P0 {bold :b}{kept:b}\n",
+		// A lone less-than, or a half tag in a message still arriving, is text.
+		"a < b":             "P0 {a < b}\n",
+		"1<2 and 3>2":       "P0 {1<2 and 3>2}\n",
+		"a <b half tag":     "P0 {a <b half tag}\n",
+		"<b>still arriving": "P0 {still arriving:b}\n",
+		// An image tag disappears; it holds no text.
+		"see <img src=\"x.png\"> that": "P0 {see }{ that}\n",
+		// Attributes may be quoted and hold spaces or greater-thans.
+		"<a href=\"x>y\">link</a>": "P0 {link}\n",
+	} {
+		if got := parse(src); got != want {
+			t.Errorf("%q:\ngot  %swant %s", src, got, want)
+		}
+	}
+}
+
 func TestTextThatIsNotClosedStaysAsTyped(t *testing.T) {
 	// A message is parsed while it is still arriving: whatever has not been
 	// closed yet must read as the text it is, and a fence stays open.
