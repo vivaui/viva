@@ -91,7 +91,8 @@ type State struct {
 	Source string
 	// Style sizes the text. It is applied on the next layout; a change to Size,
 	// LineHeight, FillTables, MonoFace, CodeInset, InlineCodePadX/Y or CodePadX/Y
-	// re-lays the document out. A change to Highlight, Image or DecorateSpan
+	// re-lays the document out. A change to Highlight, Image, CodeImage
+	// or DecorateSpan
 	// cannot be observed by comparison, so call Relayout after replacing any of
 	// them when the source and width stay the same.
 	Style Style
@@ -146,6 +147,7 @@ type layoutKey struct {
 	fillTables             bool
 	face                   gfx.MonoFace
 	highlight, imageSet    bool
+	codeImage              bool
 	decorate               bool
 }
 
@@ -295,7 +297,7 @@ func (m *State) ensureLayout(canvas *gfx.Canvas, width float32) {
 		inset: m.Style.CodeInset, inlinePadX: m.Style.InlineCodePadX, inlinePadY: m.Style.InlineCodePadY,
 		codePadX: m.Style.CodePadX, codePadY: m.Style.CodePadY,
 		fillTables: m.Style.FillTables, face: m.Style.MonoFace,
-		highlight: m.Style.Highlight != nil, imageSet: m.Style.Image != nil,
+		highlight: m.Style.Highlight != nil, imageSet: m.Style.Image != nil, codeImage: m.Style.CodeImage != nil,
 		decorate: m.Style.DecorateSpan != nil,
 	}
 	if m.dirty || !m.laidOut || key != m.layout {
