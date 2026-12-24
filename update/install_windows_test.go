@@ -15,6 +15,7 @@ import (
 	"time"
 	"unsafe"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -83,83 +84,6 @@ func TestInstallRejectsNonExecutableArtifact(t *testing.T) {
 	}
 }
 
-func TestPowerShellQuote(t *testing.T) {
-	tests := []struct {
-		input string
-		want  string
-	}{
-		{"", "''"},
-		{"simple", "'simple'"},
-		{"/S", "'/S'"},
-		{`C:\Program Files\Viva\viva.exe`, `'C:\Program Files\Viva\viva.exe'`},
-		{"it's", "'it''s'"},
-		{"a'b'c", "'a''b''c'"},
-	}
-	for _, test := range tests {
-		if got := powerShellQuote(test.input); got != test.want {
-			t.Errorf("powerShellQuote(%q) = %s, want %s", test.input, got, test.want)
-		}
-	}
-}
-
-func TestCommandLineArgument(t *testing.T) {
-	tests := []struct {
-		input string
-		want  string
-	}{
-		{"", `""`},
-		{"simple", "simple"},
-		{`C:\Program Files\Viva\viva.exe`, `"C:\Program Files\Viva\viva.exe"`},
-		{`it's`, `it's`},
-		{`say "hi"`, `"say \"hi\""`},
-		{`C:\dir with space\`, `"C:\dir with space\\"`},
-	}
-	for _, test := range tests {
-		if got := commandLineArgument(test.input); got != test.want {
-			t.Errorf("commandLineArgument(%q) = %s, want %s", test.input, got, test.want)
-		}
-	}
-}
-
-func TestPowerShellArgumentList(t *testing.T) {
-	if got := powerShellArgumentList(nil); got != "@()" {
-		t.Errorf("powerShellArgumentList(nil) = %s, want @()", got)
-	}
-	arguments := []string{"--profile", `C:\Users\O'Brien\My Data`, `say "hi"`}
-	want := `@('--profile','"C:\Users\O''Brien\My Data"','"say \"hi\""')`
-	if got := powerShellArgumentList(arguments); got != want {
-		t.Errorf("powerShellArgumentList(%q) = %s, want %s", arguments, got, want)
-	}
-}
-
-func TestHelperScript(t *testing.T) {
-	installer := `C:\Temp\Viva's Setup.exe`
-	executable := `C:\Program Files\Viva\viva.exe`
-	arguments := []string{"--profile", `C:\Users\O'Brien\My Data`}
-	want := `Wait-Process -Id 4321 -ErrorAction SilentlyContinue; Start-Process -FilePath 'C:\Temp\Viva''s Setup.exe' -ArgumentList '/S' -Wait; Start-Process -FilePath 'C:\Program Files\Viva\viva.exe' -ArgumentList @('--profile','"C:\Users\O''Brien\My Data"')`
-	if got := helperScript(4321, installer, executable, arguments); got != want {
-		t.Errorf("helperScript() = %s, want %s", got, want)
-	}
-}
-
-func TestHelperScriptWithoutArguments(t *testing.T) {
-	want := `Wait-Process -Id 7 -ErrorAction SilentlyContinue; Start-Process -FilePath 'C:\setup.exe' -ArgumentList '/S' -Wait; Start-Process -FilePath 'C:\app.exe'`
-	if got := helperScript(7, `C:\setup.exe`, `C:\app.exe`, nil); got != want {
-		t.Errorf("helperScript() = %s, want %s", got, want)
-	}
-}
-
-func TestHelperCommand(t *testing.T) {
-	name, arguments := helperCommand("script")
-	if name != powerShellExecutable {
-		t.Errorf("helper command = %q, want %q", name, powerShellExecutable)
-	}
-	want := []string{"-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", "script"}
-	if !slices.Equal(arguments, want) {
-		t.Errorf("helper arguments = %q, want %q", arguments, want)
-	}
-}
-
 func TestCheckWritable(t *testing.T) {
 	directory := t.TempDir()
 	if err := checkWritable(directory); err != nil {
@@ -217,35 +141,6 @@ func TestWinTrustStructLayout(t *testing.T) {
 	}
 }
 
-func TestPayloadHelperScriptKeepsABackupAndRestores(t *testing.T) {
-	script := payloadHelperScript(1234, `C:\Temp\O'Brien\payload`, `C:\Apps\Motty`, `C:\Apps\Motty\motty.exe`, "v1.2.3", []string{"--flag", "a b"})
-	for _, want := range []string{
-		"$parent = 1234",
-		`$payload = 'C:\Temp\O''Brien\payload'`,
-		`$dir = 'C:\Apps\Motty'`,
-		`$exe = 'C:\Apps\Motty\motty.exe'`,
-		"$backup = Join-Path $dir",
-		"function Restore",
-		"$created = New-Object System.Collections.ArrayList",
-		"Get-Process -Id $parent",
-		"Move-Item -LiteralPath $dest -Destination $bak -Force",
-		"Copy-Item -LiteralPath $_.FullName -Destination $dest -Force",
-		"Start-Process -FilePath $exe -PassThru",
-		"$p.HasExited -and $p.ExitCode -ne 0",
-		"function Launch {",
-		"Start-Process -FilePath $exe -ArgumentList",
-		"if ($p.HasExited -and $p.ExitCode -ne 0) { Restore; Launch; Discard; exit 1 }",
-		"} catch { Restore; Launch; Discard; exit 1 }",
-		"if ($alive) { Discard; exit 1 }",
-		"function Discard { Remove-Item -LiteralPath $payload -Recurse -Force",
-		"exit 0",
-	} {
-		if !strings.Contains(script, want) {
-			t.Errorf("the helper script lacks %q:\n%s", want, script)
-		}
-	}
-}
-
 func TestInstallPayloadNeedsTheProgramInThePayload(t *testing.T) {
 	payload := t.TempDir()
 	called := false
@@ -288,8 +183,8 @@ func TestInstallPayloadHandsTheHelperACopyTheCallerMayDelete(t *testing.T) {
 	}
 	var started string
 	previous := startPayload
-	startPayload = func(_ int, staged, _, _, _ string, _ []string) error {
-		started = staged
+	startPayload = func(job helperJob, _ string) error {
+		started = job.Payload
 		return nil
 	}
 	t.Cleanup(func() { startPayload = previous })
@@ -327,15 +222,15 @@ func TestInstallPayloadDeletesItsCopyWhenTheHelperDoesNotStart(t *testing.T) {
 	copyWindowsFile(t, systemExecutable(t, "whoami.exe"), filepath.Join(payload, filepath.Base(executable)))
 	var started string
 	previous := startPayload
-	startPayload = func(_ int, staged, _, _, _ string, _ []string) error {
-		started = staged
-		return errors.New("no helper")
+	startPayload = func(job helperJob, _ string) error {
+		started = job.Payload
+		return fs.ErrPermission
 	}
 	t.Cleanup(func() { startPayload = previous })
 
 	called := false
-	if err := installPayload(InstallOptions{Payload: payload}, func() { called = true }); err == nil {
-		t.Fatal("installPayload reported success without a helper")
+	if err := installPayload(InstallOptions{Payload: payload}, func() { called = true }); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("lost helper error: %v", err)
 	}
 	if called {
 		t.Fatal("installPayload called quit although the helper did not start")
@@ -361,8 +256,7 @@ func TestPayloadHelperRelaunchesTheOldVersionWithoutAPayload(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "started")
 	t.Setenv("VIVA_UPDATE_START_MARKER", marker)
 	missing := filepath.Join(t.TempDir(), "gone")
-	script := payloadHelperScript(999999, missing, install, filepath.Join(install, "app.exe"), "", []string{"-test.run=^TestPayloadHelperProcess$"})
-	runPayloadHelper(t, script, 1)
+	runPayloadHelper(t, missing, install, "", []string{"-test.run=^TestPayloadHelperProcess$"}, 1)
 	waitForMarker(t, marker)
 	got, err := os.ReadFile(filepath.Join(install, "app.exe"))
 	if err != nil {
@@ -411,28 +305,10 @@ func copyWindowsFile(t *testing.T, source, destination string) []byte {
 	return data
 }
 
-func runPayloadHelper(t *testing.T, script string, wantExit int) {
-	t.Helper()
-	name, arguments := helperCommand(script)
-	command := exec.Command(name, arguments...)
-	command.SysProcAttr = helperSysProcAttr()
-	output, err := command.CombinedOutput()
-	if wantExit == 0 {
-		if err != nil {
-			t.Fatalf("helper: %v\n%s\n%s", err, output, script)
-		}
-		return
-	}
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) || exitErr.ExitCode() != wantExit {
-		t.Fatalf("helper exit = %v, want %d\n%s\n%s", err, wantExit, output, script)
-	}
-}
-
 func TestPayloadHelperReplacesTheApplication(t *testing.T) {
 	payload := filepath.Join(t.TempDir(), "payload with spaces")
 	install := filepath.Join(t.TempDir(), "app with spaces")
-	copyWindowsFile(t, systemExecutable(t, "cmd.exe"), filepath.Join(install, "app.exe"))
+	copyWindowsFile(t, systemExecutable(t, "hostname.exe"), filepath.Join(install, "app.exe"))
 	copyWindowsFile(t, systemExecutable(t, "whoami.exe"), filepath.Join(payload, "app.exe"))
 	if err := os.WriteFile(filepath.Join(install, "old.dll"), []byte("old"), 0o644); err != nil {
 		t.Fatal(err)
@@ -450,8 +326,7 @@ func TestPayloadHelperReplacesTheApplication(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(stale, "app.exe"), []byte("stale"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	script := payloadHelperScript(999999, payload, install, filepath.Join(install, "app.exe"), "", nil)
-	runPayloadHelper(t, script, 0)
+	runPayloadHelper(t, payload, install, "", nil, 0)
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Errorf("a previous update's backup survived the next update: %v", err)
 	}
@@ -505,12 +380,12 @@ func uninstallEntry(t *testing.T, name, location string) registry.Key {
 func TestPayloadHelperBringsTheInstallersRegistrationUpToDate(t *testing.T) {
 	payload := t.TempDir()
 	install := t.TempDir()
-	copyWindowsFile(t, systemExecutable(t, "cmd.exe"), filepath.Join(install, "app.exe"))
+	copyWindowsFile(t, systemExecutable(t, "hostname.exe"), filepath.Join(install, "app.exe"))
 	copyWindowsFile(t, systemExecutable(t, "whoami.exe"), filepath.Join(payload, "app.exe"))
 	ours := uninstallEntry(t, "viva-update-test-ours", install+`\`)
 	other := uninstallEntry(t, "viva-update-test-other", filepath.Join(t.TempDir(), "elsewhere"))
 
-	runPayloadHelper(t, payloadHelperScript(999999, payload, install, filepath.Join(install, "app.exe"), "v2.0.0", nil), 0)
+	runPayloadHelper(t, payload, install, "v2.0.0", nil, 0)
 
 	if version, _, err := ours.GetStringValue("DisplayVersion"); err != nil || version != "2.0.0" {
 		t.Errorf("DisplayVersion = %q, %v; want the installed version 2.0.0", version, err)
@@ -526,41 +401,14 @@ func TestPayloadHelperBringsTheInstallersRegistrationUpToDate(t *testing.T) {
 func TestPayloadHelperWithoutAVersionLeavesTheRegistrationAlone(t *testing.T) {
 	payload := t.TempDir()
 	install := t.TempDir()
-	copyWindowsFile(t, systemExecutable(t, "cmd.exe"), filepath.Join(install, "app.exe"))
+	copyWindowsFile(t, systemExecutable(t, "hostname.exe"), filepath.Join(install, "app.exe"))
 	copyWindowsFile(t, systemExecutable(t, "whoami.exe"), filepath.Join(payload, "app.exe"))
 	ours := uninstallEntry(t, "viva-update-test-unversioned", install)
 
-	runPayloadHelper(t, payloadHelperScript(999999, payload, install, filepath.Join(install, "app.exe"), "", nil), 0)
+	runPayloadHelper(t, payload, install, "", nil, 0)
 
 	if version, _, err := ours.GetStringValue("DisplayVersion"); err != nil || version != "1.0.0" {
 		t.Errorf("DisplayVersion = %q, %v; want it untouched without a version", version, err)
-	}
-}
-
-func TestStartPayloadHelperInstallsWithoutOutputPipes(t *testing.T) {
-	payload, install := t.TempDir(), t.TempDir()
-	executable := filepath.Join(install, "app.exe")
-	copyWindowsFile(t, systemExecutable(t, "cmd.exe"), executable)
-	want := copyWindowsFile(t, systemExecutable(t, "whoami.exe"), filepath.Join(payload, "app.exe"))
-	if err := startPayloadHelper(999999, payload, install, executable, "", nil); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		if _, err := os.Stat(payload); os.IsNotExist(err) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the detached helper did not finish installing the payload")
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	got, err := os.ReadFile(executable)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, want) {
-		t.Fatal("the detached helper did not install the new executable")
 	}
 }
 
@@ -593,8 +441,7 @@ func TestPayloadHelperReplacesARunningExecutable(t *testing.T) {
 		}
 	}
 
-	script := payloadHelperScript(999999, payload, install, filepath.Join(install, "app.exe"), "", nil)
-	runPayloadHelper(t, script, 0)
+	runPayloadHelper(t, payload, install, "", nil, 0)
 	got, err := os.ReadFile(filepath.Join(install, "app.exe"))
 	if err != nil {
 		t.Fatal(err)
@@ -633,8 +480,7 @@ func TestPayloadHelperRollsBackAFailedStart(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(payload, "new.dll"), []byte("new"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	script := payloadHelperScript(999999, payload, install, filepath.Join(install, "app.exe"), "", []string{"-test.run=^TestPayloadHelperProcess$"})
-	runPayloadHelper(t, script, 1)
+	runPayloadHelper(t, payload, install, "", []string{"-test.run=^TestPayloadHelperProcess$"}, 1)
 	if data, err := os.ReadFile(marker); err != nil || string(data) != "started" {
 		t.Fatalf("updated application did not start: marker=%q, %v", data, err)
 	}
@@ -662,4 +508,125 @@ func TestPayloadHelperProcess(t *testing.T) {
 		os.Exit(2)
 	}
 	os.Exit(1)
+}
+
+func runPayloadHelper(t *testing.T, payload, install, version string, args []string, wantExit int) {
+	t.Helper()
+	job := helperJob{Payload: payload, Version: version, Args: args}
+	err := job.run(filepath.Join(install, "app.exe"), "", exitedParent(t))
+	if (err == nil) != (wantExit == 0) {
+		t.Fatalf("helper error %v, want exit %d", err, wantExit)
+	}
+}
+
+// Exercise the public entry point from an installed copy. The helper must
+// survive that process, replace a file and pass the exact arguments back.
+func TestInstallWindowsHelper(t *testing.T) {
+	const key = "VIVA_TEST_UPDATE_ROOT"
+	if dir := os.Getenv(key); dir != "" {
+		payload := filepath.Join(dir, "payload")
+		if len(os.Args) > 2 && os.Args[2] == "--" {
+			if !slices.Equal(os.Args[3:], []string{"", "a b", "O'Brien", `a"b`, `C:\a b\`}) {
+				t.Fatal(os.Args)
+			}
+			if got, err := os.ReadFile(filepath.Join(dir, "lib", "value")); err != nil || string(got) != "updated" {
+				t.Fatal(string(got), err)
+			}
+			// Remain alive long enough for the helper's startup check and cleanup.
+			time.Sleep(3 * time.Second)
+			if err := os.WriteFile(filepath.Join(dir, "started"), []byte("started"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		called := false
+		err := Install(InstallOptions{Payload: payload, Version: "1.2.3", Asset: Asset{Format: FormatZIP}, Args: []string{os.Args[1], "--", "", "a b", "O'Brien", `a"b`, `C:\a b\`}}, func() {
+			called = true
+			if err := os.RemoveAll(payload); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "lib", "value")); !os.IsNotExist(err) {
+				t.Fatal("updated before parent exit")
+			}
+		})
+		if err != nil || !called {
+			t.Fatalf("Install: %v, quit=%v", err, called)
+		}
+		return
+	}
+	dir := filepath.Join(t.TempDir(), "O'Brien app")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed := filepath.Join(dir, "app.exe")
+	copyWindowsFile(t, exe, installed)
+	copyWindowsFile(t, exe, filepath.Join(dir, "payload", "app.exe"))
+	lib := filepath.Join(dir, "payload", "lib")
+	if err := os.Mkdir(lib, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lib, "value"), []byte("updated"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(installed, "-test.run=^TestInstallWindowsHelper$")
+	cmd.Env = append(os.Environ(), key+"="+dir, "PATH=")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, output)
+	}
+	waitForMarker(t, filepath.Join(dir, "started"))
+}
+
+// A signaled handle stands in for a process that already exited.
+func exitedParent(t *testing.T) windows.Handle {
+	t.Helper()
+	h, err := windows.CreateEvent(nil, 1, 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { windows.CloseHandle(h) })
+	return h
+}
+
+// Stand in for a silent installer without requiring NSIS or elevation.
+func TestMain(m *testing.M) {
+	if marker := os.Getenv("VIVA_TEST_INSTALLER"); marker != "" && filepath.Base(os.Args[0]) == "setup.exe" {
+		if !slices.Equal(os.Args[1:], []string{"/S"}) {
+			os.Exit(2)
+		}
+		if err := os.WriteFile(marker, []byte("installed"), 0600); err != nil {
+			os.Exit(3)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func TestSilentInstaller(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(t.TempDir(), "marker")
+	t.Setenv("VIVA_TEST_INSTALLER", marker)
+	setup := filepath.Join(t.TempDir(), "setup.exe")
+	copyWindowsFile(t, exe, setup)
+	job := helperJob{Installer: setup, Args: []string{"-test.run=^TestAfterInstall$"}}
+	if err := job.run(exe, "", exitedParent(t)); err != nil {
+		t.Fatal(err)
+	}
+	waitForMarker(t, marker)
+}
+
+func TestAfterInstall(t *testing.T) {
+	marker := os.Getenv("VIVA_TEST_INSTALLER")
+	if marker == "" {
+		return
+	}
+	if before, err := os.ReadFile(marker); err != nil || string(before) != "installed" {
+		t.Fatal("started before setup completed")
+	}
+	if err := os.WriteFile(marker, []byte("started"), 0600); err != nil {
+		t.Fatal(err)
+	}
 }
