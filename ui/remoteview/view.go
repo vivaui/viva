@@ -58,6 +58,9 @@ type Options struct {
 	Ended func(err error)
 	// Autofocus gives the guest the keyboard when it first shows.
 	Autofocus bool
+	// Appearance is the look the host paints with, which the guest is told is the system's.
+	// Asked with each paint; without it the guest gets the look of the system.
+	Appearance func() app.Appearance
 }
 
 // View is one guest window on a page. Declare it once per paint with Box.
@@ -689,9 +692,13 @@ func (view *View) configure(canvas *gfx.Canvas) {
 	if size.Width <= 0 || size.Height <= 0 {
 		size = gfx.Size{Width: view.box.X + view.box.Width, Height: view.box.Y + view.box.Height}
 	}
+	appearance := app.SystemAppearance()
+	if view.options.Appearance != nil {
+		appearance = view.options.Appearance()
+	}
 	next := remote.Configure{
 		Protocol: remote.Protocol, Window: gfx.Size{Width: float32(math.Round(float64(size.Width))), Height: float32(math.Round(float64(size.Height)))},
-		Region: view.box, Scale: canvas.PixelScale(), Appearance: app.SystemAppearance(), ReduceMotion: canvas.ReduceMotion(), Active: canvas.WindowActive(),
+		Region: view.box, Scale: canvas.PixelScale(), Appearance: appearance, ReduceMotion: canvas.ReduceMotion(), Active: canvas.WindowActive(),
 	}
 	if next == view.sent {
 		return

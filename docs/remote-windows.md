@@ -52,6 +52,7 @@ it and the host draws with it.
 | --- | --- |
 | Paint, pictures, regions with their roles, labels and pointer shapes | from the guest, a whole frame at a time; a picture once |
 | Pointer, wheel, keys, input methods, dropped files, assistive technology | from the host |
+| Size, scale, light or dark look, reduced motion | from the host. The look is the system's, or the application's own with `Options.Appearance` |
 | Clipboard text, HTML, pictures and files; panels to open and save | the guest asks, the host answers |
 | Opening a URL, a file or the file manager | the guest reaches the system itself |
 | Native textures, web views, video surfaces | not shown |

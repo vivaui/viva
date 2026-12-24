@@ -122,6 +122,7 @@ func (page *tools) page() {
 		if ui.Button("Count").Clicked() {
 			page.clicks++
 		}
+		ui.Text(fmt.Sprintf("Look %d", app.SystemAppearance()))
 		if page.drop.Over() {
 			ui.Text("Files over")
 		}
@@ -182,6 +183,8 @@ type fixture struct {
 	posted  chan func()
 	command *exec.Cmd
 	pings   uint64
+	// look is what the host says it paints with.
+	look app.Appearance
 }
 
 const narrowWidth = 170
@@ -228,9 +231,10 @@ func show(t *testing.T, conn net.Conn, width, height int, narrow bool) *fixture 
 	invalidator := &app.Invalidator{}
 	f.view = New(conn, "Guest", Options{
 		Invalidate: invalidator.Invalidate, Autofocus: true,
-		Post:    func(fn func()) { f.posted <- fn },
-		Message: func(data []byte) { f.message <- string(data) },
-		Ended:   func(err error) { f.ended <- err },
+		Post:       func(fn func()) { f.posted <- fn },
+		Appearance: func() app.Appearance { return f.look },
+		Message:    func(data []byte) { f.message <- string(data) },
+		Ended:      func(err error) { f.ended <- err },
 	})
 	f.view.SetWindow(gfx.Size{Width: float32(width), Height: float32(height)})
 	page := ui.NewPage(ui.PageConfig{Invalidator: invalidator, View: func() {
@@ -654,6 +658,15 @@ func say(t *testing.T, guest net.Conn, kind remote.Kind, value any) {
 	}
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The host's own look, which may differ from the system's, is what the guest takes for the system's.
+func TestAGuestFollowsTheLookOfItsHost(t *testing.T) {
+	f := open(t, 400, 300, "tools")[0]
+	for _, look := range []app.Appearance{app.AppearanceDark, app.AppearanceLight} {
+		f.look = look
+		f.expect(fmt.Sprintf("Look %d", look))
 	}
 }
 
