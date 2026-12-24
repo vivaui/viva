@@ -76,6 +76,18 @@ type MarkdownStyle struct {
 	// document's text, for search and copy, while an image itself has no caret or
 	// selection highlight.
 	Image func(destination string) (gfx.Bitmap, bool)
+	// CodeImage, when set, is asked for a picture of every fenced block, with the
+	// block's info string as language ("mermaid", "go", "") and its code. An ok
+	// true lays the block out as the bitmap instead of its code: scale is the
+	// bitmap's pixels per logical pixel (2 for a picture drawn for a display at
+	// 200%, zero or less meaning 1), and a picture wider than the column is
+	// scaled down to it. The block stays in Codes, with its code as Text and
+	// Image set, so an application's per-block controls still line up with the
+	// document's fenced blocks; it adds nothing to the document's text. It is
+	// asked on every Layout, so answer from a cache, and an ok of false lays the
+	// code out as usual, so an application can answer once the picture is ready
+	// and call Relayout. Give the bitmap a stable ID, as for Image.
+	CodeImage func(language, code string) (bitmap gfx.Bitmap, scale float32, ok bool)
 }
 
 func (style MarkdownStyle) codeSize(body float32) float32 {
@@ -189,6 +201,8 @@ func MarkdownLookFor(theme gfx.Theme) MarkdownLook {
 type MarkdownCode struct {
 	Bounds gfx.Rect // relative to the origin the document is painted at
 	Text   string
+	// Image is set when Style.CodeImage drew the block as a picture.
+	Image bool
 }
 
 // MarkdownPaint says where and how to paint a MarkdownView.
@@ -282,6 +296,7 @@ type mdResume struct {
 	codePadX       float32
 	codePadY       float32
 	decorate       bool
+	codeImage      bool
 	tabWidth       int
 	fontGeneration uint32
 	codeInset      float32
@@ -401,6 +416,7 @@ func (v *MarkdownView) resumeFor(canvas *gfx.Canvas, style MarkdownStyle, doc *m
 		r.headingAlign != style.HeadingAlign || r.fillTables != style.FillTables || r.monoFace != style.MonoFace || r.codeInset != style.CodeInset ||
 		r.bodyFace != style.Face || r.codeSize != style.CodeSize || r.inlinePadX != style.InlineCodePadX || r.inlinePadY != style.InlineCodePadY ||
 		r.codePadX != style.CodePadX || r.codePadY != style.CodePadY || r.decorate != (style.DecorateSpan != nil) ||
+		r.codeImage != (style.CodeImage != nil) ||
 		r.tabWidth != style.TabWidth || r.fontGeneration != canvas.FontGeneration() {
 		return nil
 	}
@@ -844,6 +860,11 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 		case markdown.Code:
 			blkSpan.rowLo = int32(len(v.rowSpans))
 			l.rowLo = blkSpan.rowLo
+			if bottom, ok := l.codeImage(b, x0, w, y); ok {
+				y = bottom
+				blkSpan.rowHi = int32(len(v.rowSpans))
+				break
+			}
 			y = l.code(b, x0, w, y+l.style.codePadY(), 0, y, 0)
 			blkSpan.rowHi = int32(len(v.rowSpans))
 			if len(v.boxes) > 0 && v.boxes[len(v.boxes)-1].kind == mdBoxCode {
@@ -891,6 +912,7 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 	v.resume.inlinePadX, v.resume.inlinePadY = style.InlineCodePadX, style.InlineCodePadY
 	v.resume.codePadX, v.resume.codePadY = style.CodePadX, style.CodePadY
 	v.resume.decorate = style.DecorateSpan != nil
+	v.resume.codeImage = style.CodeImage != nil
 	v.resume.tabWidth = style.TabWidth
 	v.resume.src = doc.Source()
 	v.resume.after = mdMark{}
@@ -1125,6 +1147,38 @@ func (l *mdLayout) code(b *markdown.Block, x, width, y float32, from int, top fl
 	v.boxes = append(v.boxes, mdBox{kind: mdBoxCode, x: rect.X, y: rect.Y, w: rect.Width, h: rect.Height})
 	v.codes = append(v.codes, MarkdownCode{Bounds: rect, Text: b.Text})
 	return y
+}
+
+// codeImage lays a fenced block out as the picture Style.CodeImage gives for
+// it, from y, and returns the bottom of it. ok is false when there is no picture
+// and the block is laid out as code.
+func (l *mdLayout) codeImage(b *markdown.Block, x, width, y float32) (bottom float32, ok bool) {
+	if l.style.CodeImage == nil {
+		return y, false
+	}
+	bitmap, scale, ok := l.style.CodeImage(b.Info, b.Text)
+	if !ok || bitmap.Width <= 0 || bitmap.Height <= 0 {
+		return y, false
+	}
+	if scale <= 0 {
+		scale = 1
+	}
+	v := l.v
+	w, h := float32(bitmap.Width)/scale, float32(bitmap.Height)/scale
+	if w > width {
+		w, h = width, h*width/w
+	}
+	imageLo := int32(len(v.images))
+	v.images = append(v.images, mdImage{bitmap: bitmap, x: x, y: y, w: w, h: h})
+	pieces, boxes, links := int32(len(v.pieces)), int32(len(v.boxes)), int32(len(v.links))
+	v.rowSpans = append(v.rowSpans, mdRowSpan{
+		y: y, bottom: y + h,
+		pieceLo: pieces, pieceHi: pieces, boxLo: boxes, boxHi: boxes, linkLo: links, linkHi: links,
+		imageLo: imageLo, imageHi: imageLo + 1,
+	})
+	l.lines++
+	v.codes = append(v.codes, MarkdownCode{Bounds: gfx.Rect{X: x, Y: y, Width: w, Height: h}, Text: b.Text, Image: true})
+	return y + h, true
 }
 
 // markCode leaves the mark a later layout of a longer text resumes from: at

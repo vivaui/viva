@@ -2015,6 +2015,61 @@ func TestMarkdownImageWiderThanTheColumnStartsItsOwnLine(t *testing.T) {
 	}
 }
 
+func TestMarkdownCodeImageDrawsAFencedBlockAsAPicture(t *testing.T) {
+	diagram := gfx.Bitmap{Pix: make([]byte, 200*100*4), Width: 200, Height: 100, Stride: 200 * 4, ID: 7}
+	var asked []string
+	style := MarkdownStyle{Size: 12,
+		CodeImage: func(language, code string) (gfx.Bitmap, float32, bool) {
+			asked = append(asked, language+":"+code)
+			if language == "mermaid" {
+				return diagram, 2, true
+			}
+			return gfx.Bitmap{}, 0, false
+		},
+	}
+	src := "before\n\n```mermaid\ngraph LR\nA-->B\n```\n\n```go\nx := 1\n```\n\nafter\n"
+	view, doc := layoutMarkdown(t, src, 300, style)
+	if len(asked) != 2 || asked[0] != "mermaid:graph LR\nA-->B" || asked[1] != "go:x := 1" {
+		t.Fatalf("CodeImage was asked %q", asked)
+	}
+	if len(view.images) != 1 {
+		t.Fatalf("images = %+v", view.images)
+	}
+	image := view.images[0]
+	if image.w != 100 || image.h != 50 || image.bitmap.ID != 7 {
+		t.Errorf("the diagram is %vx%v id %d, want 100x50 at scale 2", image.w, image.h, image.bitmap.ID)
+	}
+	codes := view.Codes()
+	if len(codes) != 2 || !codes[0].Image || codes[0].Text != "graph LR\nA-->B" || codes[1].Image || codes[1].Text != "x := 1" {
+		t.Fatalf("codes = %+v", codes)
+	}
+	if codes[0].Bounds != (gfx.Rect{X: image.x, Y: image.y, Width: image.w, Height: image.h}) {
+		t.Errorf("the picture's code bounds %+v are not the picture at %+v", codes[0].Bounds, image)
+	}
+	if plain := view.PlainText(); strings.Contains(plain, "graph") || !strings.Contains(plain, "x := 1") || !strings.Contains(plain, "after") {
+		t.Errorf("plain text = %q: want the code block and the text, not the diagram's source", plain)
+	}
+	before, after := markdownPieceByText(view, "before"), markdownPieceByText(view, "after")
+	if before == nil || after == nil || image.y < before.y+before.h || after.y < image.y+image.h {
+		t.Errorf("the picture at %v..%v is not between the paragraphs", image.y, image.y+image.h)
+	}
+	anchors := view.Anchors()
+	found := false
+	for _, a := range anchors {
+		if a.Start <= strings.Index(src, "graph") && strings.Index(src, "graph") < a.End {
+			found = a.Top <= image.y && a.Bottom >= image.y+image.h
+		}
+	}
+	if !found {
+		t.Errorf("no anchor covers the diagram's block at %v..%v: %+v", image.y, image.y+image.h, anchors)
+	}
+	narrow, _ := layoutMarkdown(t, "```mermaid\ngraph LR\n```\n", 60, style)
+	if got := narrow.images[0]; got.w != 60 || got.h != 30 {
+		t.Errorf("in a 60 column the diagram is %vx%v, want 60x30", got.w, got.h)
+	}
+	_ = doc
+}
+
 func TestMarkdownImagesInsideHeadingsListsQuotesAndTables(t *testing.T) {
 	icon := gfx.Bitmap{Pix: make([]byte, 40*20*4), Width: 40, Height: 20, Stride: 40 * 4}
 	style := MarkdownStyle{Size: 12, Image: func(string) (gfx.Bitmap, bool) { return icon, true }}
