@@ -44,7 +44,7 @@ There are two authoring paths, and they are not duplicates:
 may keep Begin are pure measurement, whole-canvas drawing, pixel-fixed slots and
 copied source. See `private/docs/decisions/0085-begin-stays-in-components.md`.
 
-`ui/desktop` is the page layer's host: `desktop.Run`, `desktop.OpenWindow` and `desktop.Configure` show a page in a window, and it is the one page package that imports `app`; keep it that way, so `ui` and the other page packages build without the platform runtime.
+`ui/desktop` is the page layer's host: `desktop.Run`, `desktop.OpenWindow` and `desktop.Configure` show a page in a window, and `ui/remoteview` shows a window another process paints with package `remote`. These two are the only page packages that import `app`; keep it that way, so `ui` and the other page packages build without the platform runtime.
 
 Opt-in page packages live under `ui/<name>` (`ui/codeeditor`, `ui/textview`, `ui/chart`,
 `ui/calendar`, `ui/carousel`, `ui/markdown`, `ui/columnresize`,
