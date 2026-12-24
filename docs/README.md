@@ -39,6 +39,8 @@ mentions every exported method and theme field.
   accessibility.
 - [system-integrations.md](system-integrations.md) — tray, menus, notifications,
   file drops, and the rest of the native surface.
+- [remote-windows.md](remote-windows.md) — showing a window that another process
+  paints: the two packages, who waits for whom, and when the protocol changes.
 - [audio.md](audio.md) — PCM output on the three native targets, what it does
   not do, and its measured cost.
 - [video.md](video.md) — playing video as pictures: the Media Foundation

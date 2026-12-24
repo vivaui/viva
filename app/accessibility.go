@@ -18,7 +18,19 @@ func (painter *painter) accessibilityHandler(config *Config) platform.Accessibil
 	if config.Paint == nil {
 		return nil
 	}
-	return painter.accessibilityRequest
+	if config.OnAccess == nil {
+		return painter.accessibilityRequest
+	}
+	return func(request platform.AccessibilityRequest, present func(platform.Frame) error) (bool, error) {
+		if _, ok := painter.accessibleHit(request.Node); ok {
+			if action, ok := accessAction(request.Action); ok && config.OnAccess(AccessRequest{
+				Node: request.Node, Action: action, Number: request.Number, Text: request.Text, Start: request.Start, End: request.End,
+			}).Handled {
+				return true, nil
+			}
+		}
+		return painter.accessibilityRequest(request, present)
+	}
 }
 
 // accessibleHit finds the control a request names. Labels share their control's

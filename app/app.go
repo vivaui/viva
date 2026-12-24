@@ -219,6 +219,10 @@ type Config struct {
 	// during a composition too.
 	// This callback runs on the window thread.
 	OnShortcut func(event gfx.KeyEvent) gfx.EventResult
+	// OnAccess is offered a request of assistive technology before the control it names
+	// carries it out. Handled says it was taken: a control that shows another process's
+	// window passes it on there. This callback runs on the window thread.
+	OnAccess func(request AccessRequest) gfx.EventResult
 	// CaptureMenuKeys reports whether a transient menu owns the keyboard.
 	// Windows routes its keys to OnShortcut (printable) or OnKey (named)
 	// before IME processing, keeping the underlying text input and its

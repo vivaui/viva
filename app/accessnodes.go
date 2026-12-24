@@ -151,6 +151,16 @@ func (action AccessAction) platformAction() (platform.AccessibilityAction, bool)
 	return 0, false
 }
 
+// accessAction is platformAction's inverse.
+func accessAction(action platform.AccessibilityAction) (AccessAction, bool) {
+	for known := AccessPress; known <= AccessSetSelection; known++ {
+		if at, _ := known.platformAction(); at == action {
+			return known, true
+		}
+	}
+	return 0, false
+}
+
 // PerformAccess carries out request as a screen reader or another assistive
 // technology would: it is handed to the same handler a window's platform
 // adapter calls, so a modal that hides the node, a disabled control, a
