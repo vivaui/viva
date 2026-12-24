@@ -24,6 +24,7 @@ func (d *Document) Reset() {
 // by hand are not that text's blocks, so a later Parse must not resume from it.
 func (d *Document) forgetSource() {
 	d.src, d.mark, d.parsed = "", parseMark{}, false
+	d.dropped, d.droppedAtMark = "", ""
 }
 
 // AppendParagraph adds a Paragraph block with caller-supplied spans. Unlike

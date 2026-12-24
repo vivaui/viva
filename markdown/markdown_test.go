@@ -147,12 +147,20 @@ func TestInlineHTMLTags(t *testing.T) {
 		// A closing tag without its greater-than is not a closing tag: the
 		// content stays styled and the half tag itself is dropped.
 		"a <b>x</b": "P0 {a }{x:b}\n",
-		// A raw element keeps its content as typed with its tags stripped; the
+		// A raw element keeps its content as typed and loses its own tags; the
 		// half closing tag itself is dropped and the text after it still
-		// shows, and a whole pre spans lines with its tags gone.
-		"<pre>x</pre":             "P0 {x}\n",
-		"<pre>x</pre>y":           "P0 {x}{y}\n",
-		"<pre>\ncode\n</pre>tail": "P0 \\n{code}\nP0 {tail}\n",
+		// shows. Markdown, references and inner tags inside pre are not read,
+		// and a whole pre spans lines with its tags gone.
+		"<pre>x</pre":                         "P0 {x}\n",
+		"<pre>x</pre>y":                       "P0 {x}{y}\n",
+		"<pre>\ncode\n</pre>tail":             "P0 {code}\nP0 {tail}\n",
+		"<pre>**b** &amp; <b>x</b></pre>":     "P0 {**b** &amp; <b>x</b>}\n",
+		"<pre>\n**b** &amp; <b>x</b>\n</pre>": "P0 {**b** &amp; <b>x</b>}\n",
+		"<pre>\nfoo </pre> bar":               "P0 {foo }{bar}\n",
+		// A self-closing element holds no content.
+		"<pre/>next":              "P0 {next}\n",
+		"<b/>next":                "P0 {next}\n",
+		"<script/>next":           "P0 {next}\n",
 		"a <b>y</b z":             "P0 {a }{y:b}{ z}\n",
 		"<style>x</style":         "P0 \n",
 		"a <script>x</script foo": "P0 {a }{ foo}\n",
@@ -165,15 +173,28 @@ func TestInlineHTMLTags(t *testing.T) {
 		"see <img src=\"x.png\"> that": "P0 {see }{ that}\n",
 		// Attributes may be quoted and hold spaces or greater-thans.
 		"<a href=\"x>y\">link</a>": "P0 {link}\n",
-		// Case folding matches the tag but does not change the parse's
-		// allocation profile.
+		// Case folding matches the tag without building a folded string, so
+		// upper-case tags keep the warm parse allocation-free.
 		"a <B>bold</B> word":             "P0 {a }{bold:b}{ word}\n",
 		"a <FONT color=\"red\">x</FONT>": "P0 {a }{x}\n",
 		// The closing tag's name must end at its boundary: </bold is not
-		// </b, so the element keeps looking for its real closer and the
-		// half tag stays in the text.
-		"<b>x</bold>y":         "P0 {x</bold>y:b}\n",
-		"<script>a</scripts>b": "P0 \n",
+		// </b, and </b-card is not </b; an unmatched closing tag disappears
+		// from the text instead of showing.
+		"<b>x</bold>y":                       "P0 {x:b}{y:b}\n",
+		"<script>a</scripts>b":               "P0 \n",
+		"<b-card>hello</b-card>":             "P0 {hello}\n",
+		"<code-block>x</code-block>":         "P0 {x}\n",
+		"<script-x>hidden</script-x>visible": "P0 {hidden}{visible}\n",
+		"<b=bad>x</b=bad>":                   "P0 {<b=bad>x</b=bad>}\n",
+		// A stray closing tag is dropped, and one inside content that another
+		// element took leaves only the text around it.
+		"<b><i>x</b></i>":          "P0 {x:b:i}\n",
+		"<i>a<b>b</i>c</b>d":       "P0 {a:i}{b:b:i}{c}{d}\n",
+		"hello</div>":              "P0 {hello}\n",
+		"<b>x</b></i>y":            "P0 {x:b}{y}\n",
+		"<div>\nx\n</div>":         "P0 \\n{x}\n",
+		"<details>\nx\n</details>": "P0 \\n{x}\n",
+		"<b>\nx\n</b>":             "P0 \\n{x}\n",
 		// Same-name openers nest; the closing tag at the matching depth ends
 		// the element, and a stray one after it disappears.
 		"<b>a<b>b</b>c</b>d":       "P0 {a:b}{b:b}{c:b}{d}\n",
@@ -182,11 +203,14 @@ func TestInlineHTMLTags(t *testing.T) {
 		// keeps its style to the matching closer or the end.
 		"<b>a<i>b</i>c</b>d": "P0 {a:b}{b:b:i}{c:b}{d}\n",
 		"<b>a<i>b</b>c":      "P0 {a:b}{b:b:i}{c}\n",
-		// A nested pre's content stays as typed: its unclosed opener does
-		// not hold the lines after the outer element, whose state outlives
-		// only its own content.
-		"<pre>a<pre>b</pre>c</pre>\nnext": "P0 {a}{b}{c}\\n{next}\n",
-		"<pre>\na<pre>b\n</pre>\nnext":    "P0 \\n{a}{b}\nP0 {next}\n",
+		// A nested pre's content stays as typed: same-name openers nest to
+		// the matching closer, the inner tags stay text, and an unclosed
+		// opener inside does not hold the lines after the outer element.
+		"<pre>a<pre>b</pre>c</pre>\nnext": "P0 {a<pre>b</pre>c}\\n{next}\n",
+		"<pre>\na<pre>b\n</pre>\nnext":    "P0 {a<pre>b}\nP0 {next}\n",
+		// Comments are not shown, on one line or past it.
+		"a <!-- hidden --> b":   "P0 {a }{ b}\n",
+		"a <!--\nhidden\n--> b": "P0 {a }\nP0 {b}\n",
 	} {
 		if got := parse(src); got != want {
 			t.Errorf("%q:\ngot  %swant %s", src, got, want)
@@ -306,11 +330,109 @@ func TestEveryPrefixOfADocumentParses(t *testing.T) {
 }
 
 func TestParsingAgainDoesNotAllocate(t *testing.T) {
-	src := strings.Repeat("## Title\nSome **bold** and `code` with [a link](https://example.com).\n- item *one*\n- item two\n> quote\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```go\ncode\n```\n", 20)
+	// Upper-case and unknown mixed-case tag names fold without building a
+	// new string, and pre keeps its content as a slice of the source.
+	src := strings.Repeat("## Title\nSome **bold** and `code` with [a link](https://example.com).\n"+
+		"- item *one* <B>bold</B> <I>italic</I>\n- item two <X-Tag>kept</X-Tag>\n"+
+		"> quote <PRE>raw **x** &amp; <b>y</b></PRE> <!-- hidden -->\n"+
+		"<DIV>block</DIV>\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```go\ncode\n```\n", 20)
 	var d Document
 	d.Parse(src)
 	if allocs := testing.AllocsPerRun(20, func() { d.Parse(src) }); allocs != 0 {
 		t.Errorf("a warm Parse allocates %v times", allocs)
+	}
+}
+
+// A document that ends inside a dropped or raw element, or whose table cell
+// set a drop, must not carry that state into the next text it parses.
+func TestParseAfterDroppedElementStartsClean(t *testing.T) {
+	sources := []string{
+		"<script>\nalert(1)\n</script>",
+		"<script>\nalert(1)",
+		"<style>p{}\n</style>",
+		"<pre>\ncode\n</pre>",
+		"<pre>\ncode",
+		"a <!-- hidden",
+	}
+	nexts := []string{
+		"# Title\nbody",
+		"# Title\n\n- a\n\n| a | b |\n|---|---|\n| 1 | 2 |",
+		"| a <script>x | b |\n|---|---|\n| c | d |\nafter",
+	}
+	for _, src := range sources {
+		for _, next := range nexts {
+			var d Document
+			d.Parse(src)
+			d.Parse(next)
+			var fresh Document
+			fresh.Parse(next)
+			if !same(&d, &fresh) {
+				t.Errorf("after %q, parsing %q gave\n%s\nwant\n%s", src, next, dump(&d), dump(&fresh))
+			}
+		}
+	}
+}
+
+// Reset and the Append calls forget the drop state of the text before them.
+func TestResetAndBuildForgetDroppedState(t *testing.T) {
+	var d Document
+	d.Parse("<script>\nalert(1)")
+	d.Reset()
+	var fresh Document
+	fresh.Parse("# Title\nbody")
+	d.Parse("# Title\nbody")
+	if !same(&d, &fresh) {
+		t.Errorf("after Reset:\n%s\nwant\n%s", dump(&d), dump(&fresh))
+	}
+
+	d.Parse("<pre>\ncode")
+	d.AppendRule(0)
+	d.Parse("# Title\nbody")
+	if got, want := dump(&d), "H1 {Title}\nP0 {body}\n"; got != want {
+		t.Errorf("after Append:\ngot  %q\nwant %q", got, want)
+	}
+}
+
+// A table cell is an inline unit of its own: what it drops stays in the cell
+// and the rows and lines after it stay visible.
+func TestTableCellsDoNotLeakDropState(t *testing.T) {
+	for src, want := range map[string]string{
+		"| a <script>x | b |\n|---|---|\n| c | d |\nafter": "TABLE 2x2 | {a } {b} | {c} {d}\nP0 {after}\n",
+		"| a <pre>x | b |\n|---|---|\n| c | d |\nafter":    "TABLE 2x2 | {a }{x} {b} | {c} {d}\nP0 {after}\n",
+		"| a <!-- x | b |\n|---|---|\n| c | d |\nafter":    "TABLE 2x2 | {a } {b} | {c} {d}\nP0 {after}\n",
+	} {
+		if got := parse(src); got != want {
+			t.Errorf("%q:\ngot  %q\nwant %q", src, got, want)
+		}
+	}
+}
+
+// Text that follows a dropped element on its closing line keeps the quote and
+// list level of the lines around it.
+func TestDroppedContentKeepsBlockStructure(t *testing.T) {
+	for src, want := range map[string]string{
+		"> a <script>\n> b\n> </script> tail": ">P0 {a }\n>P0 {tail}\n",
+		"> <pre>\n> code\n> </pre> tail":      ">P0 {code}\n>P0 {tail}\n",
+		"- a <script>\n  b\n  </script> tail": "I0 {a }\nP1 {tail}\n",
+		"> # <pre>\n> raw **b**\n> </pre>":    ">H1 \n>P0 {raw **b**}\n",
+	} {
+		if got := parse(src); got != want {
+			t.Errorf("%q:\ngot  %q\nwant %q", src, got, want)
+		}
+	}
+}
+
+// An element's inner drop state that the line closed does not outlive its
+// content, while one that reaches past the line still drops the lines after.
+func TestInnerDropStateStaysInsideItsElement(t *testing.T) {
+	for src, want := range map[string]string{
+		"a <b>a <script>x</b>\nnext": "P0 {a }{a :b}\\n{next}\n",
+		"<b>a<script>x</b>\nnext":    "P0 {a:b}\\n{next}\n",
+		"<b>a<script>x\nnext":        "P0 {a:b}\n",
+	} {
+		if got := parse(src); got != want {
+			t.Errorf("%q:\ngot  %q\nwant %q", src, got, want)
+		}
 	}
 }
 
@@ -346,6 +468,13 @@ func TestATextThatGrowsParsesAsItWouldFromNothing(t *testing.T) {
 		"a paragraph that goes on\nand on\n\n- item\n  - nested\n    continued\n\n```go\nfunc main() {\n\tfmt.Println(\"hi\")\n}\n```\ntail\n",
 		"1. one\n2. two\n\n> quoted\n> > deeper\n\n---\n\n| h |\n|---|\n| a |\n| b |\n",
 		"```\nunclosed code\nstill streaming",
+		"a <script>\nalert(1)\n</script> tail\nb\n",
+		"<pre>\n**raw** &amp; <b>x</b>\n</pre>\ntail\n",
+		"<pre>\nfoo </pre> bar\n",
+		"| a <script>x | b |\n|---|---|\n| c | d |\n\nafter\n",
+		"<b>a<script>x</b>\nnext\n",
+		"a <!--\nhidden\n--> b\n",
+		"<b-card>x</b-card> <B>y</B>\n",
 		"",
 	} {
 		var grown Document
@@ -397,7 +526,7 @@ func BenchmarkParseGrown(b *testing.B) {
 func TestHostileTextCostsLinearTime(t *testing.T) {
 	// Without a budget each of these is quadratic: every opener scans to the
 	// end of the line for a closer that is not there.
-	for _, unit := range []string{"*a ", "[", "`", "_x", "~~", "[a](b ", "**", "<b>", "</b", "<div>"} {
+	for _, unit := range []string{"*a ", "[", "`", "_x", "~~", "[a](b ", "**", "<b>", "</b", "<div>", "<pre>", "<script>", "<style>", "</b>", "<b-card>", "<!--"} {
 		src := strings.Repeat(unit, 200000)
 		var d Document
 		start := time.Now()
@@ -415,6 +544,8 @@ func FuzzParse(f *testing.F) {
 		"<b>x</b", "<pre>x</pre", "<script>\nalert(1)\n</script>tail", "<b>a<i>b</b>c</b>d",
 		"<style>p{}\nbody{}</style>x", "a <b>y</b z", "</b", "<B>bold</B>", "x<br/>y",
 		"<pre>a<pre>b</pre>c</pre>\nnext", "<pre>\na<pre>b\n</pre>\nnext", "<pre>x</pre>",
+		"<b-card>x</b-card>", "<div>\nx\n</div>", "<pre>**x**</pre>", "a <!--\nx\n--> b",
+		"<pre>\nfoo </pre> bar", "<b><i>x</b></i>", "<b/>x", "<b=bad>x",
 	} {
 		f.Add(seed)
 	}

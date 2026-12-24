@@ -229,6 +229,13 @@ func (d *Document) Parse(src string) {
 	mark := parseMark{open: -1}
 	if d.parsed && len(src) >= len(d.src) && src[:len(d.src)] == d.src {
 		mark = d.mark
+		// The drop state rides with the mark: a longer text parses from the
+		// mark with what the lines before it were dropping.
+		d.dropped = d.droppedAtMark
+	} else {
+		// A text that does not extend the last one starts over: nothing is
+		// being dropped from the parse before it.
+		d.dropped, d.droppedAtMark = "", ""
 	}
 	d.Blocks = d.Blocks[:mark.blocks]
 	d.spans = d.spans[:mark.spans]
@@ -340,23 +347,38 @@ func (d *Document) Parse(src string) {
 		// tag gone and the text behind it on its line still showing.
 		if d.dropped != "" {
 			d.spend(len(line))
+			if d.dropped == "!--" {
+				// A comment that reached past its opening line stays hidden
+				// until its closing sequence shows up.
+				if close := strings.Index(line, "-->"); close >= 0 {
+					d.dropped = ""
+					rest := strings.TrimLeft(line[close+3:], " \t")
+					if rest != "" {
+						lo := int32(len(d.spans))
+						d.inline(rest, 0, "", 0)
+						d.Blocks = append(d.Blocks, Block{Kind: Paragraph, Level: d.paragraphLevel(indent), Quote: quote, Start: lineStart, End: lineEnd, lo: lo, hi: int32(len(d.spans))})
+						open = len(d.Blocks) - 1
+					}
+				}
+				continue
+			}
 			close := d.closeTagStart(line, 0, d.dropped)
 			// A raw element keeps its content lines as typed until its
 			// closing tag shows up; script and style show none of them.
 			if close < 0 && d.dropped == "pre" {
 				lo := int32(len(d.spans))
-				if open >= 0 {
+				if open >= 0 && d.Blocks[open].hi > d.Blocks[open].lo {
 					d.spans = append(d.spans, Span{Text: Newline})
 				}
 				if line != "" {
-					d.inline(line, 0, "", 0)
+					d.spans = append(d.spans, Span{Text: line})
 				}
 				if lo < int32(len(d.spans)) {
 					if open >= 0 {
 						d.Blocks[open].hi = int32(len(d.spans))
 						d.Blocks[open].End = lineEnd
 					} else {
-						d.Blocks = append(d.Blocks, Block{Kind: Paragraph, Start: lineStart, End: lineEnd, lo: lo, hi: int32(len(d.spans))})
+						d.Blocks = append(d.Blocks, Block{Kind: Paragraph, Level: d.paragraphLevel(indent), Quote: quote, Start: lineStart, End: lineEnd, lo: lo, hi: int32(len(d.spans))})
 						open = len(d.Blocks) - 1
 					}
 				}
@@ -369,14 +391,21 @@ func (d *Document) Parse(src string) {
 					rest := strings.TrimLeft(line[end:], " \t")
 					if name == "pre" {
 						lo := int32(len(d.spans))
-						if inner := strings.TrimRight(line[:close], " \t"); inner != "" {
-							d.inline(inner, 0, "", 0)
+						// The content stays as typed: its trailing blanks are
+						// part of it, while a closer line that holds only
+						// indentation before the tag holds no content.
+						inner := line[:close]
+						if strings.TrimRight(inner, " \t") == "" {
+							inner = ""
+						}
+						if inner != "" {
+							d.spans = append(d.spans, Span{Text: inner})
 						}
 						if rest != "" {
 							d.inline(rest, 0, "", 0)
 						}
 						if lo < int32(len(d.spans)) {
-							d.Blocks = append(d.Blocks, Block{Kind: Paragraph, Start: lineStart, End: lineEnd, lo: lo, hi: int32(len(d.spans))})
+							d.Blocks = append(d.Blocks, Block{Kind: Paragraph, Level: d.paragraphLevel(indent), Quote: quote, Start: lineStart, End: lineEnd, lo: lo, hi: int32(len(d.spans))})
 							open = len(d.Blocks) - 1
 						} else {
 							// The closing line holds no text of its own: the
@@ -389,7 +418,7 @@ func (d *Document) Parse(src string) {
 					if rest != "" {
 						lo := int32(len(d.spans))
 						d.inline(rest, 0, "", 0)
-						d.Blocks = append(d.Blocks, Block{Kind: Paragraph, Start: lineStart, End: lineEnd, lo: lo, hi: int32(len(d.spans))})
+						d.Blocks = append(d.Blocks, Block{Kind: Paragraph, Level: d.paragraphLevel(indent), Quote: quote, Start: lineStart, End: lineEnd, lo: lo, hi: int32(len(d.spans))})
 						open = len(d.Blocks) - 1
 					}
 				}
@@ -463,25 +492,29 @@ func (d *Document) Parse(src string) {
 		}
 		if open >= 0 && d.Blocks[open].Quote == quote {
 			// Another line of the same paragraph or item.
+			before := len(d.spans)
 			d.spans = append(d.spans, Span{Text: Newline})
 			d.inline(trimmed, 0, "", 0)
+			if len(d.spans) == before+1 {
+				// The line's tags took all its text, so it adds no break.
+				d.spans = d.spans[:before]
+			}
 			d.Blocks[open].hi = int32(len(d.spans))
 			d.Blocks[open].End = lineEnd
 			continue
 		}
 		// Running text. Indented under a list item it belongs to that item.
-		level := 0
-		for _, marker := range d.stack {
-			if marker < indent {
-				level++
-			}
-		}
-		if level == 0 {
-			d.stack = d.stack[:0]
-		}
+		level := d.paragraphLevel(indent)
 		lo := int32(len(d.spans))
 		d.inline(trimmed, 0, "", 0)
-		d.Blocks = append(d.Blocks, Block{Kind: Paragraph, Level: min(level, maxLevel), Quote: quote, Start: lineStart, End: lineEnd, lo: lo, hi: int32(len(d.spans))})
+		if lo == int32(len(d.spans)) && d.dropped == "pre" {
+			// An opening raw tag with no text before it holds nothing yet:
+			// the content lines start the paragraph without an empty one
+			// ahead of them.
+			open = -1
+			continue
+		}
+		d.Blocks = append(d.Blocks, Block{Kind: Paragraph, Level: level, Quote: quote, Start: lineStart, End: lineEnd, lo: lo, hi: int32(len(d.spans))})
 		open = len(d.Blocks) - 1
 	}
 	commit()
@@ -493,12 +526,25 @@ func (d *Document) Parse(src string) {
 		finishCode()
 	}
 	d.src, d.mark, d.parsed = src, mark, true
-	// The drop state rides with the text the mark was taken before: a longer
-	// text parses from that mark, so what it drops must be what the lines
-	// before the mark were dropping, not what this parse's last line dropped.
-	if mark.pos >= 0 && mark.pos <= len(d.src) {
-		d.dropped = d.droppedAtMark
+	// The drop state stays what the document ends holding. A longer text
+	// parses from the mark and restores what the lines before the mark were
+	// dropping, not what this parse's last line dropped.
+}
+
+// paragraphLevel is the list level of a paragraph at indent: how many open
+// list markers the paragraph sits inside, closing them when it sits outside
+// them all.
+func (d *Document) paragraphLevel(indent int) int {
+	level := 0
+	for _, marker := range d.stack {
+		if marker < indent {
+			level++
+		}
 	}
+	if level == 0 {
+		d.stack = d.stack[:0]
+	}
+	return min(level, maxLevel)
 }
 
 // stripQuote removes the block quote markers at the start of line and counts them.
