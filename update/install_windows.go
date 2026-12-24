@@ -5,7 +5,6 @@ package update
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -17,17 +16,6 @@ import (
 // and SHA-256 already match the feed, and the feed's Ed25519 signature is the
 // trust anchor; Authenticode adds the publisher check when the installer is
 // signed, and a signature that exists but does not verify is refused.
-
-const (
-	// createNoWindow starts the helper with a console of its own that no window
-	// shows. It must not be DETACHED_PROCESS: Windows PowerShell 5.1 exits at
-	// once when it is started without a console, so the helper would never run
-	// the script, and the update would quit the application without replacing
-	// it or starting it again.
-	createNoWindow = 0x08000000
-	// powerShellExecutable is the Windows PowerShell host that runs the helper.
-	powerShellExecutable = "powershell.exe"
-)
 
 // authenticodeState is what WinVerifyTrust found for a file.
 type authenticodeState int
@@ -138,14 +126,14 @@ func install(options InstallOptions, quit func()) error {
 
 	options.report("verifying installer")
 	if _, err := verifyAuthenticode(installer); err != nil {
-		return fmt.Errorf("%w: %v", ErrUntrusted, err)
+		return fmt.Errorf("%w: %w", ErrUntrusted, err)
 	}
 	options.report("checking install directory")
 	if err := checkWritable(filepath.Dir(executable)); err != nil {
 		return err
 	}
 	options.report("starting installer")
-	if err := startHelper(os.Getpid(), installer, executable, options.Args); err != nil {
+	if err := startHelper(helperJob{Installer: installer, Args: options.Args}, executable); err != nil {
 		return fmt.Errorf("update: start the installer helper: %w", err)
 	}
 	quit()
@@ -179,7 +167,7 @@ func installPayload(options InstallOptions, quit func()) error {
 		return fmt.Errorf("update: resolve %s: %w", executable, err)
 	}
 	installDir := filepath.Dir(executable)
-	if _, err := os.Stat(filepath.Join(payload, filepath.Base(executable))); err != nil {
+	if info, err := os.Lstat(filepath.Join(payload, filepath.Base(executable))); err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("%w: the payload does not hold %s", ErrManifest, filepath.Base(executable))
 	}
 	options.report("checking install directory")
@@ -196,7 +184,7 @@ func installPayload(options InstallOptions, quit func()) error {
 		return fmt.Errorf("update: staging the payload: %w", err)
 	}
 	options.report("replacing")
-	if err := startPayload(os.Getpid(), staged, installDir, executable, options.Version, options.Args); err != nil {
+	if err := startPayload(helperJob{Payload: staged, Version: options.Version, Args: options.Args}, executable); err != nil {
 		_ = os.RemoveAll(staged)
 		return fmt.Errorf("update: start the update helper: %w", err)
 	}
@@ -219,134 +207,7 @@ func stagePayloadDir(payload string) (string, error) {
 }
 
 // startPayload starts the update helper; a test replaces it.
-var startPayload = startPayloadHelper
-
-// startPayloadHelper launches a detached PowerShell script that waits for this
-// process to exit, copies the staged files over the installation and starts
-// the new program. It moves every file it replaces to a same-volume backup until
-// the new version has started, and restores them if it fails.
-func startPayloadHelper(parentPID int, payload, installDir, executable, version string, args []string) error {
-	name, arguments := helperCommand(payloadHelperScript(parentPID, payload, installDir, executable, version, args))
-	command := exec.Command(name, arguments...)
-	command.SysProcAttr = helperSysProcAttr()
-	if err := command.Start(); err != nil {
-		return err
-	}
-	_ = command.Process.Release()
-	return nil
-}
-
-// payloadHelperScript builds the script the payload helper runs. Every path is
-// a PowerShell single-quoted literal. A version, when there is one, is written
-// to the installer's Add or Remove Programs entry once the new files are in
-// place.
-func payloadHelperScript(parentPID int, payload, installDir, executable, version string, args []string) string {
-	var script strings.Builder
-	script.WriteString("$ErrorActionPreference = 'Stop'\n")
-	fmt.Fprintf(&script, "$parent = %d\n", parentPID)
-	fmt.Fprintf(&script, "$payload = %s\n", powerShellQuote(payload))
-	fmt.Fprintf(&script, "$dir = %s\n", powerShellQuote(installDir))
-	fmt.Fprintf(&script, "$exe = %s\n", powerShellQuote(executable))
-	fmt.Fprintf(&script, "$version = %s\n", powerShellQuote(strings.TrimLeft(version, "vV")))
-	script.WriteString("$backup = Join-Path $dir ('.viva-update-' + [guid]::NewGuid().ToString('N'))\n")
-	script.WriteString("$created = New-Object System.Collections.ArrayList\n")
-	script.WriteString("$temps = New-Object System.Collections.ArrayList\n")
-	script.WriteString("function Restore {\n")
-	// Best effort: one locked file must not keep the old version from being
-	// started, and the relaunch is what makes a failed update recoverable.
-	script.WriteString("  if (Test-Path -LiteralPath $backup) {\n")
-	script.WriteString("    Get-ChildItem -LiteralPath $backup -Recurse -File | ForEach-Object {\n")
-	script.WriteString("      $rel = $_.FullName.Substring($backup.Length).TrimStart('\\')\n")
-	script.WriteString("      $dest = Join-Path $dir $rel\n")
-	script.WriteString("      New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) -ErrorAction SilentlyContinue | Out-Null\n")
-	script.WriteString("      Copy-Item -LiteralPath $_.FullName -Destination $dest -Force -ErrorAction SilentlyContinue\n")
-	script.WriteString("    }\n  }\n")
-	script.WriteString("  foreach ($rel in $created) { Remove-Item -LiteralPath (Join-Path $dir $rel) -Force -ErrorAction SilentlyContinue }\n")
-	script.WriteString("  foreach ($tmp in $temps) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }\n")
-	script.WriteString("}\n")
-	// The NSIS installer wrote DisplayVersion and EstimatedSize once and the
-	// payload path never runs it, so a package manager that detects the
-	// installed version through that entry (winget) would offer the update
-	// again. The entry is found by its InstallLocation, in the user hive and the
-	// machine hive alike; one that cannot be written, as a machine-wide
-	// installation's cannot be by a user process, is left alone, and a failure
-	// here never undoes an update that has already worked.
-	script.WriteString("function Register {\n")
-	script.WriteString("  if (-not $version) { return }\n")
-	script.WriteString("  try {\n")
-	script.WriteString("    $bytes = (Get-ChildItem -LiteralPath $dir -Recurse -File -Force | Where-Object { -not $_.FullName.StartsWith($backup, [StringComparison]::OrdinalIgnoreCase) } | Measure-Object -Property Length -Sum).Sum\n")
-	script.WriteString("    $kilobytes = [int][math]::Ceiling($bytes / 1024)\n")
-	script.WriteString("    foreach ($hive in 'HKCU:', 'HKLM:') {\n")
-	script.WriteString("      Get-ChildItem -LiteralPath ($hive + '\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall') -ErrorAction SilentlyContinue | ForEach-Object {\n")
-	script.WriteString("        if (([string]$_.GetValue('InstallLocation')).TrimEnd('\\') -ieq $dir.TrimEnd('\\')) {\n")
-	script.WriteString("          try {\n")
-	script.WriteString("            Set-ItemProperty -LiteralPath $_.PSPath -Name 'DisplayVersion' -Value $version -ErrorAction Stop\n")
-	script.WriteString("            Set-ItemProperty -LiteralPath $_.PSPath -Name 'EstimatedSize' -Value $kilobytes -Type DWord -ErrorAction Stop\n")
-	script.WriteString("          } catch {}\n")
-	script.WriteString("        }\n")
-	script.WriteString("      }\n")
-	script.WriteString("    }\n")
-	script.WriteString("  } catch {}\n")
-	script.WriteString("}\n")
-	// The payload is the helper's own copy (stagePayloadDir): it is deleted on every
-	// way out, so a failed update leaves nothing behind either.
-	script.WriteString("function Discard { Remove-Item -LiteralPath $payload -Recurse -Force -ErrorAction SilentlyContinue }\n")
-	// The relaunch keeps the arguments the program was started with, so a test
-	// binary starts its own case again rather than a whole suite.
-	script.WriteString("function Launch {\n")
-	script.WriteString("  Start-Process -FilePath $exe")
-	if len(args) > 0 {
-		fmt.Fprintf(&script, " -ArgumentList %s", powerShellArgumentList(args))
-	}
-	script.WriteString("\n}\n")
-	script.WriteString("$alive = $true\n")
-	script.WriteString("for ($i = 0; $i -lt 60; $i++) {\n")
-	script.WriteString("  if (-not (Get-Process -Id $parent -ErrorAction SilentlyContinue)) { $alive = $false; break }\n")
-	script.WriteString("  Start-Sleep -Seconds 1\n")
-	script.WriteString("}\n")
-	script.WriteString("if ($alive) { Discard; exit 1 }\n")
-	script.WriteString("try {\n")
-	// Enumeration expands DOS aliases, so both substring roots need full names.
-	// Resolving it is inside the try: a payload that cannot be read must still
-	// start the old version again rather than leave no application running.
-	script.WriteString("  $payload = (Get-Item -LiteralPath $payload).FullName\n")
-	// A backup a previous update could not remove (its old executable was still
-	// held) would otherwise stay in the install directory for good: the name is
-	// a fresh GUID each time.
-	script.WriteString("  Get-ChildItem -LiteralPath $dir -Directory -Filter '.viva-update-*' -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }\n")
-	script.WriteString("  New-Item -ItemType Directory -Force -Path $backup | Out-Null\n")
-	script.WriteString("  $backup = (Get-Item -LiteralPath $backup).FullName\n")
-	script.WriteString("  Get-ChildItem -LiteralPath $payload -Recurse -File | ForEach-Object {\n")
-	script.WriteString("    $rel = $_.FullName.Substring($payload.Length).TrimStart('\\')\n")
-	script.WriteString("    $dest = Join-Path $dir $rel\n")
-	script.WriteString("    $incoming = Join-Path (Split-Path -Parent $dest) ('.viva-update-incoming-' + [guid]::NewGuid().ToString('N') + '.tmp')\n")
-	script.WriteString("    [void]$temps.Add($incoming)\n")
-	script.WriteString("    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null\n")
-	// Copy beside the destination, then rename: the old file is moved aside and
-	// the new one put in its place with renames, so no copy happens while the
-	// installed executable is missing.
-	script.WriteString("    Copy-Item -LiteralPath $_.FullName -Destination $incoming -Force\n")
-	script.WriteString("    if (Test-Path -LiteralPath $dest) {\n")
-	script.WriteString("      $bak = Join-Path $backup $rel\n")
-	script.WriteString("      New-Item -ItemType Directory -Force -Path (Split-Path -Parent $bak) | Out-Null\n")
-	script.WriteString("      Move-Item -LiteralPath $dest -Destination $bak -Force\n")
-	script.WriteString("    } else { [void]$created.Add($rel) }\n")
-	script.WriteString("    Move-Item -LiteralPath $incoming -Destination $dest -Force\n")
-	script.WriteString("  }\n")
-	script.WriteString("  $p = Start-Process -FilePath $exe -PassThru")
-	if len(args) > 0 {
-		fmt.Fprintf(&script, " -ArgumentList %s", powerShellArgumentList(args))
-	}
-	script.WriteString("\n")
-	script.WriteString("  Start-Sleep -Seconds 2\n")
-	script.WriteString("  if ($p.HasExited -and $p.ExitCode -ne 0) { Restore; Launch; Discard; exit 1 }\n")
-	script.WriteString("  Register\n")
-	script.WriteString("} catch { Restore; Launch; Discard; exit 1 }\n")
-	script.WriteString("Remove-Item -Recurse -Force $backup -ErrorAction SilentlyContinue\n")
-	script.WriteString("Discard\n")
-	script.WriteString("exit 0\n")
-	return script.String()
-}
+var startPayload = startHelper
 
 // verifyAuthenticode reports whether path is signed and trusted, unsigned, or
 // could not be verified. Only the last case is an error; an unsigned installer
@@ -401,114 +262,15 @@ func checkWritable(directory string) error {
 	name := filepath.Join(directory, fmt.Sprintf(".viva-update-%d-%d.tmp", os.Getpid(), time.Now().UnixNano()))
 	file, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return fmt.Errorf("%w: %s is not writable: %v", ErrNotWritable, directory, err)
+		return fmt.Errorf("%w: %s is not writable: %w", ErrNotWritable, directory, err)
 	}
 	closeErr := file.Close()
 	removeErr := os.Remove(name)
 	if closeErr != nil {
-		return fmt.Errorf("%w: %s is not writable: %v", ErrNotWritable, directory, closeErr)
+		return fmt.Errorf("%w: %s is not writable: %w", ErrNotWritable, directory, closeErr)
 	}
 	if removeErr != nil {
-		return fmt.Errorf("%w: %s is not writable: %v", ErrNotWritable, directory, removeErr)
+		return fmt.Errorf("%w: %s is not writable: %w", ErrNotWritable, directory, removeErr)
 	}
 	return nil
-}
-
-// startHelper launches a detached PowerShell script that waits for this
-// process to exit, runs the installer silently and starts the new program.
-func startHelper(parentPID int, installer, executable string, args []string) error {
-	name, arguments := helperCommand(helperScript(parentPID, installer, executable, args))
-	command := exec.Command(name, arguments...)
-	command.SysProcAttr = helperSysProcAttr()
-	if err := command.Start(); err != nil {
-		return err
-	}
-	// The helper is running now. Releasing its handle only frees a handle in
-	// this process, so a failure here must not turn a successful launch into a
-	// reported failure that leaves the application running.
-	_ = command.Process.Release()
-	return nil
-}
-
-// helperSysProcAttr gives the helper a console of its own that no window shows,
-// so it survives the application that is about to quit. It must not create a new
-// process group: that disables Ctrl+C for every process in the group, including
-// the application the helper starts and the console programs that application
-// hosts.
-func helperSysProcAttr() *syscall.SysProcAttr {
-	return &syscall.SysProcAttr{CreationFlags: createNoWindow}
-}
-
-// helperCommand is the PowerShell invocation that carries script.
-func helperCommand(script string) (string, []string) {
-	return powerShellExecutable, []string{
-		"-NoProfile",
-		"-NonInteractive",
-		"-WindowStyle", "Hidden",
-		"-Command", script,
-	}
-}
-
-// helperScript builds the script the helper runs. Every path and argument is a
-// PowerShell single-quoted literal, so a quote inside one is doubled.
-func helperScript(parentPID int, installer, executable string, args []string) string {
-	var script strings.Builder
-	fmt.Fprintf(&script, "Wait-Process -Id %d -ErrorAction SilentlyContinue; ", parentPID)
-	fmt.Fprintf(&script, "Start-Process -FilePath %s -ArgumentList '/S' -Wait; ", powerShellQuote(installer))
-	fmt.Fprintf(&script, "Start-Process -FilePath %s", powerShellQuote(executable))
-	if len(args) > 0 {
-		fmt.Fprintf(&script, " -ArgumentList %s", powerShellArgumentList(args))
-	}
-	return script.String()
-}
-
-// powerShellQuote returns s as a PowerShell single-quoted string. PowerShell
-// escapes a single quote by writing it twice; every other character is literal.
-func powerShellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
-}
-
-// powerShellArgumentList returns the Start-Process -ArgumentList value for
-// args. The list happens to be joined with spaces by Start-Process, so each
-// argument also gets the double quotes CommandLineToArgvW needs to keep it one
-// argument; those quotes survive inside the PowerShell single quotes.
-func powerShellArgumentList(args []string) string {
-	quoted := make([]string, len(args))
-	for index, argument := range args {
-		quoted[index] = powerShellQuote(commandLineArgument(argument))
-	}
-	return "@(" + strings.Join(quoted, ",") + ")"
-}
-
-// commandLineArgument quotes one argument the way Windows parses a command
-// line. A backslash is literal unless it precedes a double quote, a double
-// quote is escaped with a backslash, and backslashes before a closing quote are
-// doubled.
-func commandLineArgument(argument string) string {
-	if argument == "" {
-		return `""`
-	}
-	if !strings.ContainsAny(argument, " \t\n\v\"") {
-		return argument
-	}
-	var quoted strings.Builder
-	quoted.WriteByte('"')
-	backslashes := 0
-	for _, character := range argument {
-		switch character {
-		case '\\':
-			backslashes++
-		case '"':
-			quoted.WriteString(strings.Repeat(`\`, backslashes*2+1))
-			quoted.WriteByte('"')
-			backslashes = 0
-		default:
-			quoted.WriteString(strings.Repeat(`\`, backslashes))
-			quoted.WriteRune(character)
-			backslashes = 0
-		}
-	}
-	quoted.WriteString(strings.Repeat(`\`, backslashes*2))
-	quoted.WriteByte('"')
-	return quoted.String()
 }
