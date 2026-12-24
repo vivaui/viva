@@ -432,6 +432,12 @@ func (v *MarkdownView) resumeFor(canvas *gfx.Canvas, style MarkdownStyle, doc *m
 		return nil
 	}
 	for _, m := range []*mdMark{&r.after, &r.code, &r.inline, &r.before} {
+		// A fenced block laid out part way may be a picture once more of it
+		// has come: with CodeImage it is laid out again from its start, so the
+		// hook is asked about all of it.
+		if m == &r.code && r.codeImage {
+			continue
+		}
 		if m.holds(doc) {
 			return m
 		}

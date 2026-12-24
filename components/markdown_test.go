@@ -2506,3 +2506,23 @@ func TestMarkdownDecoratedLayoutAndPaintDoNotAllocateOnceWarm(t *testing.T) {
 		t.Errorf("a warm decorated layout and paint allocates %v times", allocs)
 	}
 }
+
+func TestMarkdownCodeImageAsksAgainAsAFencedBlockGrows(t *testing.T) {
+	diagram := gfx.Bitmap{Pix: make([]byte, 40*20*4), Width: 40, Height: 20, Stride: 40 * 4, ID: 9}
+	style := MarkdownStyle{Size: 12,
+		CodeImage: func(language, code string) (gfx.Bitmap, float32, bool) {
+			// Half a diagram does not draw; the whole one does.
+			return diagram, 1, strings.Contains(code, "A-->B")
+		},
+	}
+	canvas := markdownCanvas()
+	var view MarkdownView
+	var doc markdown.Document
+	for _, src := range []string{"```mermaid\ngraph LR\n", "```mermaid\ngraph LR\nA-\nC\n", "```mermaid\ngraph LR\nA-\nC\nA-->B\n```\n\nok\n"} {
+		doc.Parse(src)
+		view.LayoutAppend(canvas, style, &doc, 300)
+	}
+	if len(view.images) != 1 {
+		t.Fatalf("the finished block laid out with %d pictures, want the diagram Layout draws", len(view.images))
+	}
+}
