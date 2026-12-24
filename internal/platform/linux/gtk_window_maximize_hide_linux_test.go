@@ -50,8 +50,30 @@ func TestGTKHideAndShowPreservesMaximizedState(t *testing.T) {
 	if !slices.Equal(calls, wantCalls) {
 		t.Fatalf("calls = %v, want %v", calls, wantCalls)
 	}
-	if !w.maximized || w.hidden || w.restoreMaximized {
-		t.Fatalf("after show: maximized=%t hidden=%t restoreMaximized=%t", w.maximized, w.hidden, w.restoreMaximized)
+	if !w.maximized || w.hidden || w.restoreMaximized || !w.maximizePending || !w.maximizeTarget {
+		t.Fatalf("after show: maximized=%t hidden=%t restoreMaximized=%t pending=%t target=%t",
+			w.maximized, w.hidden, w.restoreMaximized, w.maximizePending, w.maximizeTarget)
+	}
+
+	// A delayed state event clearing maximized right after show() must be
+	// ignored until the compositor confirms the pending maximize.
+	w.stateChanged(&gdkEventWindowState{Changed: gdkWindowStateMaximized, New: 0})
+	if !w.maximized || len(maximizeEvents) != 0 || !w.maximizePending {
+		t.Fatalf("after stale clear post-show: maximized=%t events=%v pending=%t, want true, no events, pending",
+			w.maximized, maximizeEvents, w.maximizePending)
+	}
+
+	// Confirming maximized clears the pending guard.
+	w.stateChanged(&gdkEventWindowState{Changed: gdkWindowStateMaximized, New: gdkWindowStateMaximized})
+	if !w.maximized || len(maximizeEvents) != 0 || w.maximizePending {
+		t.Fatalf("after confirm: maximized=%t events=%v pending=%t, want true, no events, not pending",
+			w.maximized, maximizeEvents, w.maximizePending)
+	}
+
+	// Once confirmed, a later unmaximize from the compositor is honored.
+	w.stateChanged(&gdkEventWindowState{Changed: gdkWindowStateMaximized, New: 0})
+	if w.maximized || !slices.Equal(maximizeEvents, []bool{false}) {
+		t.Fatalf("after unmaximize: maximized=%t events=%v, want false and [false]", w.maximized, maximizeEvents)
 	}
 }
 

@@ -55,6 +55,8 @@ type gtkWindow struct {
 	// maximized state across GTK/Wayland unmap and X11 withdrawal.
 	hidden           bool
 	restoreMaximized bool
+	maximizePending  bool
+	maximizeTarget   bool
 	fullscreen       atomic.Bool
 	// spanning says the window was asked to be fullscreen on all monitors and has not been
 	// asked for one since; the loop's thread owns it (gtk_monitors_linux.go).
@@ -389,6 +391,7 @@ func (w *gtkWindow) hide() {
 	if !w.hidden {
 		w.restoreMaximized = w.maximized
 		w.hidden = true
+		w.maximizePending = false
 	}
 	// GTK may destroy the borrowed wl_surface before emitting unmap.
 	if w.wl != nil {
@@ -470,6 +473,8 @@ func (w *gtkWindow) show() {
 	switch {
 	case w.g.widgetIsVisible(w.toplevel) == 0:
 		if restoreMaximized && canMaximize {
+			w.maximizePending = true
+			w.maximizeTarget = true
 			w.g.windowMaximize(w.toplevel)
 		}
 		w.g.widgetShowAll(w.toplevel)
@@ -649,6 +654,7 @@ func (w *gtkWindow) installActions(actions *platform.WindowActions) {
 	g := w.g
 	actions.Minimize = func() { g.windowIconify(w.toplevel) }
 	actions.ToggleMaximize = func() {
+		w.maximizePending = false
 		if g.windowIsMaximized(w.toplevel) != 0 {
 			g.windowUnmaximize(w.toplevel)
 		} else {

@@ -163,7 +163,9 @@ func TestPropertyChangedIgnoresMaximizeClearWhileHidden(t *testing.T) {
 	win := &window{
 		id: 2,
 		api: &xcbAPI{
-			getProperty:      func(uintptr, uint8, uint32, uint32, uint32, uint32, uint32) xcbPropertyCookie { return xcbPropertyCookie{} },
+			getProperty: func(uintptr, uint8, uint32, uint32, uint32, uint32, uint32) xcbPropertyCookie {
+				return xcbPropertyCookie{}
+			},
 			getPropertyReply: func(uintptr, xcbPropertyCookie, *unsafe.Pointer) *xcbPropertyReply { return &reply },
 			getPropertyLength: func(*xcbPropertyReply) int32 {
 				return 0
@@ -187,5 +189,128 @@ func TestPropertyChangedIgnoresMaximizeClearWhileHidden(t *testing.T) {
 	if changed || notified || !win.frame.maximized || len(events) != 0 {
 		t.Fatalf("hidden clear changed=%t notified=%t maximized=%t events=%v, want preserved",
 			changed, notified, win.frame.maximized, events)
+	}
+}
+
+func TestSyncMaximizedIgnoresMaximizeClearWhileHidden(t *testing.T) {
+	var events []bool
+	reply := xcbPropertyReply{Format: 32}
+	win := &window{
+		id: 2,
+		api: &xcbAPI{
+			getProperty: func(uintptr, uint8, uint32, uint32, uint32, uint32, uint32) xcbPropertyCookie {
+				return xcbPropertyCookie{}
+			},
+			getPropertyReply:  func(uintptr, xcbPropertyCookie, *unsafe.Pointer) *xcbPropertyReply { return &reply },
+			getPropertyLength: func(*xcbPropertyReply) int32 { return 0 },
+			free:              func(unsafe.Pointer) {},
+		},
+		frame: frameState{
+			stateAtom:           10,
+			maximizedVertical:   20,
+			maximizedHorizontal: 30,
+			maximized:           true,
+			restoreMaximized:    true,
+		},
+		maximizeHandler: func(maximized bool) { events = append(events, maximized) },
+	}
+	state := &linuxWindowState{win: win}
+
+	changed, notified, err := state.syncMaximized()
+	if err != nil {
+		t.Fatalf("syncMaximized error: %v", err)
+	}
+	if changed || notified || !win.frame.maximized || len(events) != 0 {
+		t.Fatalf("hidden syncMaximized changed=%t notified=%t maximized=%t events=%v, want preserved",
+			changed, notified, win.frame.maximized, events)
+	}
+}
+
+func TestCommandHideAndShowRestoresMaximizedState(t *testing.T) {
+	var sent [][5]uint32
+	unmaps, maps := 0, 0
+	api := &xcbAPI{
+		unmapWindow: func(uintptr, uint32) xcbVoidCookie { unmaps++; return xcbVoidCookie{} },
+		mapWindow:   func(uintptr, uint32) xcbVoidCookie { maps++; return xcbVoidCookie{} },
+		changeProperty: func(uintptr, uint8, uint32, uint32, uint32, uint8, uint32, unsafe.Pointer) xcbVoidCookie {
+			return xcbVoidCookie{}
+		},
+		internAtom: func(uintptr, uint8, uint16, *byte) xcbAtomCookie {
+			return xcbAtomCookie{}
+		},
+		internAtomReply: func(uintptr, xcbAtomCookie, *unsafe.Pointer) *xcbAtomReply {
+			return &xcbAtomReply{Atom: 40}
+		},
+		getProperty: func(uintptr, uint8, uint32, uint32, uint32, uint32, uint32) xcbPropertyCookie {
+			return xcbPropertyCookie{}
+		},
+		getPropertyReply: func(uintptr, xcbPropertyCookie, *unsafe.Pointer) *xcbPropertyReply {
+			return nil
+		},
+		free: func(unsafe.Pointer) {},
+		sendEvent: func(_ uintptr, _ uint8, _, _ uint32, data *byte) xcbVoidCookie {
+			message := (*xcbClientEvent)(unsafe.Pointer(data))
+			var words [5]uint32
+			for index := range words {
+				words[index] = binary.LittleEndian.Uint32(message.Data[index*4:])
+			}
+			sent = append(sent, words)
+			return xcbVoidCookie{}
+		},
+		flush: func(uintptr) int32 { return 0 },
+	}
+	win := &window{
+		id:      2,
+		screen:  &xcbScreen{Root: 1},
+		api:     api,
+		tracker: &scaleTracker{api: api},
+		frame: frameState{
+			stateAtom:           10,
+			maximizedVertical:   20,
+			maximizedHorizontal: 30,
+			maximized:           true,
+		},
+	}
+	state := &linuxWindowState{
+		win:         win,
+		application: &linuxApplication{},
+	}
+
+	if err := state.command(commandHide, nil); err != nil {
+		t.Fatalf("first commandHide error: %v", err)
+	}
+	if !state.hidden || !win.frame.restoreMaximized || unmaps != 1 {
+		t.Fatalf("after first hide: hidden=%t restoreMaximized=%t unmaps=%d", state.hidden, win.frame.restoreMaximized, unmaps)
+	}
+
+	// Simulate WM clearing maximized while hidden; a repeated hide must keep the snapshot.
+	win.frame.maximized = false
+	if err := state.command(commandHide, nil); err != nil {
+		t.Fatalf("second commandHide error: %v", err)
+	}
+	if !win.frame.restoreMaximized || unmaps != 2 {
+		t.Fatalf("after second hide: restoreMaximized=%t unmaps=%d, want true and 2", win.frame.restoreMaximized, unmaps)
+	}
+
+	if err := state.command(commandShow, nil); err != nil {
+		t.Fatalf("commandShow error: %v", err)
+	}
+	if state.hidden || win.frame.restoreMaximized || maps != 1 {
+		t.Fatalf("after show: hidden=%t restoreMaximized=%t maps=%d", state.hidden, win.frame.restoreMaximized, maps)
+	}
+	if !win.frame.maximizePending || !win.frame.maximizeTarget {
+		t.Fatalf("after show: maximizePending=%t maximizeTarget=%t, want both true",
+			win.frame.maximizePending, win.frame.maximizeTarget)
+	}
+	want := [5]uint32{netWMStateAdd, 20, 30, sourceApp, 0}
+	found := false
+	for _, words := range sent {
+		if words == want {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("sent messages = %v, want %v", sent, want)
 	}
 }

@@ -925,15 +925,8 @@ func (state *linuxWindowState) syncMaximized() (changed, notified bool, err erro
 	if err != nil {
 		return false, false, err
 	}
-	if win.frame.maximizePending {
-		if maximized == win.frame.maximizeTarget {
-			win.frame.maximizePending = false
-		} else {
-			maximized = win.frame.maximizeTarget
-		}
-	}
-	changed, notified = win.setMaximized(maximized)
-	return changed || beforeFullscreen != win.fullscreen.Load(), notified || win.fullscreenNotified, nil
+	changed, notified = win.applyMaximizedState(maximized, beforeFullscreen)
+	return changed, notified, nil
 }
 
 func (application *linuxApplication) contains(target *linuxWindowState) bool {

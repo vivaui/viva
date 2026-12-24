@@ -396,6 +396,7 @@ func (w *gtkWindow) frameDrag(e *gdkEventButton, x, y float32) bool {
 }
 
 func (w *gtkWindow) actionToggleMaximize() {
+	w.maximizePending = false
 	if w.g.windowIsMaximized(w.toplevel) != 0 {
 		w.g.windowUnmaximize(w.toplevel)
 	} else {
@@ -508,6 +509,13 @@ func (w *gtkWindow) stateChanged(e *gdkEventWindowState) {
 	}
 	if e.Changed&gdkWindowStateMaximized != 0 && !w.hidden {
 		maximized := e.New&gdkWindowStateMaximized != 0
+		if w.maximizePending {
+			if maximized == w.maximizeTarget {
+				w.maximizePending = false
+			} else {
+				maximized = w.maximizeTarget
+			}
+		}
 		changed := maximized != w.maximized
 		w.maximized = maximized
 		w.regionsDirty = true
