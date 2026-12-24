@@ -890,3 +890,61 @@ func TestForgottenSurfaceCapabilitiesAreNotUsedByALaterPresent(t *testing.T) {
 		t.Fatalf("recovery used obsolete geometry: queries=%d width=%d recreations=%d", queries, renderer.width, recreations)
 	}
 }
+
+// Mesa RADV on Wayland reports 90 surface formats. A swapchain must still be
+// created, and BGRA8 sRGB chosen even when it is not the first format listed.
+func TestCreateSwapchainAcceptsManySurfaceFormats(t *testing.T) {
+	recreations := 0
+	renderer := newSuboptimalTestRenderer(vkSuccess, vkSuccess, &recreations)
+	renderer.physical, renderer.surface = 1, 2
+	renderer.width, renderer.height = 640, 480
+	renderer.hasSurfaceFormat = false
+	const formatCount = 90
+	renderer.api.getSurfaceFormats = func(_, _ uintptr, count *uint32, formats *vkSurfaceFormat) int32 {
+		*count = formatCount
+		if formats != nil {
+			list := unsafe.Slice(formats, formatCount)
+			for i := range list {
+				list[i] = vkSurfaceFormat{Format: 37, ColorSpace: vkColorSpaceSRGB}
+			}
+			list[80] = vkSurfaceFormat{Format: vkFormatBGRA8, ColorSpace: vkColorSpaceSRGB}
+		}
+		return vkSuccess
+	}
+	var chosen vkSurfaceFormat
+	create := renderer.api.createSwapchain
+	renderer.api.createSwapchain = func(device uintptr, info *vkSwapchainCreateInfo, allocator unsafe.Pointer, swapchain *uintptr) int32 {
+		chosen = vkSurfaceFormat{Format: info.Format, ColorSpace: info.ColorSpace}
+		return create(device, info, allocator, swapchain)
+	}
+	t.Cleanup(renderer.destroySwapchain)
+	if err := renderer.createSwapchain(); err != nil {
+		t.Fatalf("swapchain with %d surface formats: %v", formatCount, err)
+	}
+	if chosen != (vkSurfaceFormat{Format: vkFormatBGRA8, ColorSpace: vkColorSpaceSRGB}) {
+		t.Fatalf("swapchain format = %+v, want BGRA8 sRGB", chosen)
+	}
+}
+
+func TestCreateSwapchainRejectsEmptyAndDamagedSurfaceFormatCounts(t *testing.T) {
+	for _, formatCount := range []uint32{0, 100000} {
+		t.Run(fmt.Sprint(formatCount), func(t *testing.T) {
+			recreations := 0
+			renderer := newSuboptimalTestRenderer(vkSuccess, vkSuccess, &recreations)
+			renderer.physical, renderer.surface = 1, 2
+			renderer.width, renderer.height = 640, 480
+			renderer.hasSurfaceFormat = false
+			renderer.api.getSurfaceFormats = func(_, _ uintptr, count *uint32, formats *vkSurfaceFormat) int32 {
+				*count = formatCount
+				if formats != nil {
+					t.Fatal("a rejected format count still queried the format list")
+				}
+				return vkSuccess
+			}
+			if err := renderer.createSwapchain(); err == nil {
+				renderer.destroySwapchain()
+				t.Fatalf("swapchain accepted surface format count %d", formatCount)
+			}
+		})
+	}
+}

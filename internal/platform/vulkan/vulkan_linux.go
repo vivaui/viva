@@ -53,11 +53,14 @@ const (
 	vkFenceSignaled                  = 1
 	vkFormatBGRA8                    = 44
 	vkColorSpaceSRGB                 = 0
-	vkSuccess                        = 0
-	vkSuboptimal                     = 1000001003
-	vkErrorOutOfDate                 = -1000001004
-	vkErrorInitializationFailed      = -3
-	vkErrorIncompatibleDriver        = -9
+	// maxSurfaceFormats bounds the list a driver may report for a surface.
+	// It is a guard against a damaged count, not a Vulkan limit.
+	maxSurfaceFormats           = 256
+	vkSuccess                   = 0
+	vkSuboptimal                = 1000001003
+	vkErrorOutOfDate            = -1000001004
+	vkErrorInitializationFailed = -3
+	vkErrorIncompatibleDriver   = -9
 	// vkPropertiesSize is sizeof(VkPhysicalDeviceProperties); deviceType is
 	// the 32-bit field at offset 16.
 	vkPropertiesSize             = 824
@@ -679,7 +682,11 @@ func (renderer *Renderer) createSwapchain() (err error) {
 		if err := vkCheck(renderer.api.getSurfaceFormats(renderer.physical, renderer.surface, &formatCount, nil), "count surface formats"); err != nil {
 			return err
 		}
-		if formatCount == 0 || formatCount > 64 {
+		// The count is a driver report, not a protocol maximum. Mesa RADV on
+		// Wayland already lists 90 formats; 64 rejected that list and dropped
+		// the window onto the CPU renderer. The upper bound only refuses a
+		// damaged count that would allocate without limit.
+		if formatCount == 0 || formatCount > maxSurfaceFormats {
 			return fmt.Errorf("vulkan: Vulkan surface format count %d", formatCount)
 		}
 		formats := make([]vkSurfaceFormat, formatCount)
