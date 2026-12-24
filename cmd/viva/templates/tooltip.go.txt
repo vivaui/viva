@@ -152,13 +152,7 @@ func (tooltip Tooltip) Paint(label string) gfx.Rect {
 	// The lines live in a stack scratch: a tooltip that is painted every frame
 	// must not allocate for wrapping that has not changed.
 	var scratch [8]string
-	lines := tooltip.canvas.WrapLines(scratch[:0], label, fontSize, gfx.WeightRegular, maxWidth-2*padX, int(tooltip.viewport.Height))
-	// One line takes the width of its text; a wrapped label fills the whole
-	// maximum, as a `w-fit max-w-xs` box does.
-	textWidth := maxWidth - 2*padX
-	if len(lines) == 1 {
-		textWidth = tooltip.canvas.TextWidthWeight(lines[0], fontSize, gfx.WeightRegular)
-	}
+	lines, textWidth := tooltip.canvas.WrapLinesMeasured(scratch[:0], label, fontSize, gfx.WeightRegular, maxWidth-2*padX, int(tooltip.viewport.Height))
 	lineHeight := fontSize + 5
 	size := gfx.Size{Width: textWidth + 2*padX, Height: float32(len(lines))*lineHeight + 2*padY}
 	offset := tooltip.options.SideOffset
