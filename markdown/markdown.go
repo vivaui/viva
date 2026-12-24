@@ -13,8 +13,10 @@
 // not closed (a "**" with no partner, a fence nobody ended yet) stays as typed,
 // so half a message that is still arriving reads sensibly. Links are kept only
 // when they point to http, https or mailto; any other destination is shown as
-// plain text. HTML, footnotes and indented code are not interpreted; an image is a
-// Span whose Image is its destination.
+// plain text. Inline HTML is interpreted: the tags a note preview asks for
+// style, break or drop their content as htmlTags lists; any other tag keeps
+// its text and loses the tag itself. Footnotes and indented code are not
+// interpreted; an image is a Span whose Image is its destination.
 package markdown
 
 import "strings"
@@ -333,13 +335,52 @@ func (d *Document) Parse(src string) {
 		trimmed, indent := trimIndent(line)
 		prevPipe = strings.IndexByte(trimmed, '|') >= 0
 		// Inside a drop element that reached past its opening line, the whole
-		// line is content: it shows again after the element's closing tag.
+		// line is content: it shows again after the element's closing tag. A
+		// raw element instead keeps its content as typed, with the closing
+		// tag gone and the text behind it on its line still showing.
 		if d.dropped != "" {
 			d.spend(len(line))
-			if close := d.closeTagStart(line, 0, d.dropped); close >= 0 {
+			close := d.closeTagStart(line, 0, d.dropped)
+			// A raw element keeps its content lines as typed until its
+			// closing tag shows up; script and style show none of them.
+			if close < 0 && d.dropped == "pre" {
+				lo := int32(len(d.spans))
+				if open >= 0 {
+					d.spans = append(d.spans, Span{Text: Newline})
+				}
+				if line != "" {
+					d.inline(line, 0, "", 0)
+				}
+				if lo < int32(len(d.spans)) {
+					if open >= 0 {
+						d.Blocks[open].hi = int32(len(d.spans))
+						d.Blocks[open].End = lineEnd
+					} else {
+						d.Blocks = append(d.Blocks, Block{Kind: Paragraph, Start: lineStart, End: lineEnd, lo: lo, hi: int32(len(d.spans))})
+						open = len(d.Blocks) - 1
+					}
+				}
+				continue
+			}
+			if close >= 0 {
 				if end := d.closeTagEnd(line, close, d.dropped); end >= 0 {
+					name := d.dropped
 					d.dropped = ""
 					rest := strings.TrimLeft(line[end:], " \t")
+					if name == "pre" {
+						lo := int32(len(d.spans))
+						if inner := strings.TrimRight(line[:close], " \t"); inner != "" {
+							d.inline(inner, 0, "", 0)
+						}
+						if rest != "" {
+							d.inline(rest, 0, "", 0)
+						}
+						if lo < int32(len(d.spans)) {
+							d.Blocks = append(d.Blocks, Block{Kind: Paragraph, Start: lineStart, End: lineEnd, lo: lo, hi: int32(len(d.spans))})
+							open = len(d.Blocks) - 1
+						}
+						continue
+					}
 					if rest != "" {
 						lo := int32(len(d.spans))
 						d.inline(rest, 0, "", 0)

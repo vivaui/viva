@@ -147,9 +147,12 @@ func TestInlineHTMLTags(t *testing.T) {
 		// A closing tag without its greater-than is not a closing tag: the
 		// content stays styled and the half tag itself is dropped.
 		"a <b>x</b": "P0 {a }{x:b}\n",
-		// A raw element keeps its content; the half closing tag itself is
-		// dropped and the text after it still shows.
-		"<pre>x</pre":             "P0 {<pre>x}\n",
+		// A raw element keeps its content as typed with its tags stripped; the
+		// half closing tag itself is dropped and the text after it still
+		// shows, and a whole pre spans lines with its tags gone.
+		"<pre>x</pre":             "P0 {x}\n",
+		"<pre>x</pre>y":           "P0 {x}{y}\n",
+		"<pre>\ncode\n</pre>tail": "P0 \\n{code}\nP0 {tail}\n",
 		"a <b>y</b z":             "P0 {a }{y:b}{ z}\n",
 		"<style>x</style":         "P0 \n",
 		"a <script>x</script foo": "P0 {a }{ foo}\n",

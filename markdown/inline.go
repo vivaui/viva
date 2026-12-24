@@ -66,25 +66,32 @@ func (d *Document) inline(s string, style Style, link string, depth int) {
 			if tag, end := htmlTagAt(s, i); end > 0 {
 				flush(i)
 				// Script and style keep no text: their content is not meant to
-				// be read. An unclosed one drops the rest of the line.
+				// be read. An unclosed one drops the rest of the line. Pre
+				// keeps its content as typed and loses the tags themselves,
+				// the way a code block does.
 				if tag.raw || tag.drop {
 					closeStart := d.closeTagStart(s, end, tag.name)
 					if tag.raw {
-						close, next := len(s), len(s)
+						// The content runs from the opening tag to the closing
+						// one, as typed. A closing tag that never reaches its
+						// greater-than is not a closing tag yet: the element
+						// keeps up to the half tag, which is dropped, and the
+						// text after it still shows. A message that is still
+						// arriving keeps what it has so far.
+						inner, close, next := end, len(s), len(s)
 						if closeStart >= 0 {
-							// A closing tag that never reaches its greater-than
-							// is not a closing tag yet: the element keeps as
-							// typed up to the half tag and scanning continues
-							// behind it, so the text after it still shows.
-							if end := d.closeTagEnd(s, closeStart, tag.name); end >= 0 {
-								close, next = end, end
+							if closeEnd := d.closeTagEnd(s, closeStart, tag.name); closeEnd >= 0 {
+								close, next = closeStart, closeEnd
 							} else {
 								close, next = closeStart, closeStart+2+len(tag.name)
 							}
+						} else {
+							// The element's content reaches past this line:
+							// the lines after it keep as typed until its
+							// closing tag shows up.
+							d.dropped = tag.name
 						}
-						// A message that is still arriving keeps what it has so
-						// far as typed.
-						d.spans = append(d.spans, Span{Text: s[i:close], Style: style, Link: link})
+						d.inline(s[inner:close], style, link, depth+1)
 						i, text = next, next
 					} else {
 						close := len(s)
@@ -597,8 +604,9 @@ func (d *Document) table(header, src string, pos, quote, columns int) int {
 
 // htmlTag is an inline tag the scanner recognized. style is the formatting it
 // asks for the text it holds, 0 for a tag whose content keeps the style around
-// it. raw marks an element whose content is kept as typed, drop one whose
-// content is not read at all, void an empty element that takes no closing tag.
+// it. raw marks an element whose content is kept as typed with the tags
+// stripped (pre), drop one whose content is not read at all, void an empty
+// element that takes no closing tag.
 type htmlTag struct {
 	name  string
 	style Style
