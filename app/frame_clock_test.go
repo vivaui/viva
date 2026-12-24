@@ -224,6 +224,53 @@ func TestCoalescedPointerEventLeavesThePaintToTheFrameClock(t *testing.T) {
 	}
 }
 
+func TestCapturedMovesPaintTheLatestPositionOnTheNextFrame(t *testing.T) {
+	target := gfx.Item(1)
+	paints := 0
+	var lastMoveY float32
+	moves := 0
+	config := Config{Title: "drag coalesce", Width: 200, Height: 200}
+	config.Paint = func(canvas *gfx.Canvas, _ gfx.Size) {
+		paints++
+		canvas.Hit(target, gfx.Rect{Width: 200, Height: 200})
+		if event, ok := canvas.PointerOn(target); ok && event.Kind == gfx.PointerMove {
+			lastMoveY = event.Y
+			moves++
+			canvas.Consume()
+		}
+	}
+	var canvas gfx.Canvas
+	painter := newTestPainter(t, &canvas, config)
+	painter.inputWaker = new(platform.Waker)
+	painter.inputWaker.Bind(func() {})
+
+	if _, err := painter.pointerEvent(platform.PointerEvent{Kind: platform.PointerDown, Button: gfx.PointerButtonPrimary, X: 20, Y: 20}); err != nil {
+		t.Fatal(err)
+	}
+	afterPress := paints
+	for step := 1; step <= 20; step++ {
+		if _, err := painter.pointerEvent(platform.PointerEvent{Kind: platform.PointerMove, X: 20, Y: float32(20 + step)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if paints != afterPress {
+		t.Fatalf("captured moves painted %d times before the frame, want none", paints-afterPress)
+	}
+	if moves != 0 {
+		t.Fatalf("captured moves reached the control %d times before the frame", moves)
+	}
+
+	if _, err := painter.repaint(frametrace.Pointer); err != nil {
+		t.Fatal(err)
+	}
+	if lastMoveY != 40 {
+		t.Fatalf("frame painted drag at y=%v, want the latest position 40", lastMoveY)
+	}
+	if moves != 1 {
+		t.Fatalf("frame delivered %d captured moves, want only the latest", moves)
+	}
+}
+
 func TestCoalescedPointerUpdatesCursorBeforePaint(t *testing.T) {
 	target := gfx.Item(1)
 	var paints int

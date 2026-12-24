@@ -187,8 +187,22 @@ type painter struct {
 	noteFrameStart func()
 	// Native input joins the same paced wake as background work. A
 	// headless driver has no event loop and paints synchronously.
-	inputWaker       *platform.Waker
-	setClipboardText func(string)
+	inputWaker *platform.Waker
+	// pendingCapturedMove is the latest captured pointer move waiting for the
+	// next frame. A coalescing window paints that position once, instead of
+	// running a full event-pass paint for every motion the device reports.
+	// pendingCapturedInput is the platform event it came from, kept so the
+	// deferred placement runs with the same coordinates the synchronous path
+	// would have seen; pendingCapturedSeq tells a newer move from the one a
+	// flush delivered.
+	pendingCapturedMove    gfx.PointerEvent
+	pendingCapturedInput   platform.PointerEvent
+	pendingCapturedSeq     uint64
+	hasPendingCapturedMove bool
+	// flushingCapturedMove says a flush is delivering the pending move now, so
+	// a reentrant event cannot start a second pass over it.
+	flushingCapturedMove bool
+	setClipboardText     func(string)
 	// clipboardReader reads the system clipboard's text, for a menu's Paste.
 	clipboardReader func() (string, error)
 	// textMenu is the words of the system's text menu; nil asks for none.
@@ -362,6 +376,9 @@ func (painter *painter) pointerInput(event platform.PointerEvent) (platform.Fram
 // pointerInputOf is pointerInput, and says in handled whether the application
 // took the press.
 func (painter *painter) pointerInputOf(event platform.PointerEvent, handled *bool) (platform.Frame, error) {
+	if event.Kind != platform.PointerMove {
+		painter.flushCapturedMove()
+	}
 	painter.pointerAt = gfx.Point{X: event.X, Y: event.Y}
 	if event.Kind == platform.PointerDown {
 		painter.tap.Cancel()
@@ -500,18 +517,27 @@ func (painter *painter) pointerStep(event platform.PointerEvent) (result gfx.Eve
 	if painter.onPointer != nil {
 		result = painter.onPointer(delivery)
 	}
+	deferred := false
 	if !result.Handled && pointerIsDelivered(event.Kind, target, captured) {
-		if painter.deliverPointer(delivery) {
+		if painter.deferCapturedMove(delivery, event) {
+			// The event pass decides whether a control consumes the move, and
+			// so whether it is handled and whether default placement runs:
+			// flushCapturedMove does both when it delivers the move.
+			result.Repaint = true
+			deferred = true
+		} else if consumed, _ := painter.deliverPointer(delivery); consumed {
 			result.Handled, result.Repaint = true, true
 		}
 	}
 	painter.handlingPointer, painter.handlingKind = wasHandling, wasKind
-	painter.pointer.NoteHandled(gfx.PointerEventKind(event.Kind), result.Handled)
+	if !deferred {
+		painter.pointer.NoteHandled(gfx.PointerEventKind(event.Kind), result.Handled)
+	}
 	focusChanged = painter.applyEventResult(result)
 	if result.Handled {
 		// A handler owns this selection; the default drag must not resume.
 		painter.placing, painter.placeAll = false, false
-	} else if painter.placeCaret(event, event.Kind == platform.PointerDown && painter.focus.Focused() != focusedBefore) {
+	} else if !deferred && painter.placeCaret(event, event.Kind == platform.PointerDown && painter.focus.Focused() != focusedBefore) {
 		result.Repaint = true
 	}
 	return result, focusChanged, edgeChanged
@@ -780,6 +806,7 @@ func (painter *painter) shortcut(event platform.KeyEvent) (platform.Frame, bool,
 	if painter.trace != nil {
 		painter.trace.Event(frametrace.Key, "shortcut")
 	}
+	painter.flushCapturedMove()
 	painter.tap.Cancel()
 	if painter.onShortcut == nil {
 		return platform.Frame{}, false, nil
@@ -844,6 +871,9 @@ func (painter *painter) key(event platform.KeyEvent) (platform.Frame, error) {
 		}
 		painter.trace.Event(frametrace.Key, detail)
 	}
+	// A key handler reads the state the pointer's last move left, as the
+	// synchronous path already delivered it.
+	painter.flushCapturedMove()
 	if event.Release {
 		return painter.keyRelease(event)
 	}
@@ -1042,6 +1072,11 @@ func (painter *painter) deactivate() (platform.Frame, error) {
 	if painter.trace != nil {
 		painter.trace.Event(frametrace.Focus, "deactivate")
 	}
+	// The pointer's last move happened before the activation went away: deliver
+	// it before the press ends, and drop it if it cannot be delivered now so a
+	// later repaint does not report an old captured move after the exit.
+	painter.flushCapturedMove()
+	painter.dropCapturedMove()
 	painter.canvas.SetWindowActive(false)
 	painter.tap.Cancel()
 	repaint := painter.releaseKeys()
@@ -1064,6 +1099,9 @@ func (painter *painter) focusLost() (platform.Frame, error) {
 	if painter.trace != nil {
 		painter.trace.Event(frametrace.Focus, "keyboard-lost")
 	}
+	// Deliver the last move before the press ends, and never after its exit.
+	painter.flushCapturedMove()
+	painter.dropCapturedMove()
 	painter.tap.Cancel()
 	repaint := painter.releaseKeys()
 	// A window manager's grab (Alt+Tab, a compositor gesture) takes the
@@ -1121,6 +1159,8 @@ func (painter *painter) scroll(event platform.ScrollEvent) (platform.Frame, erro
 	if painter.trace != nil {
 		painter.trace.Event(frametrace.Scroll, "")
 	}
+	// A scroll handler reads the state the pointer's last move left.
+	painter.flushCapturedMove()
 	painter.tap.Cancel()
 	painter.touch.StopFling() // a wheel or a touchpad takes over from a fling
 	if !painter.applyScroll(event) {
@@ -1240,21 +1280,77 @@ func pointerIsDelivered(kind platform.PointerEventKind, target gfx.ID, captured 
 	return false
 }
 
+// deferCapturedMove keeps the latest captured move for the next frame when the
+// window coalesces input. The control still reads that move in an event pass,
+// once, at the position the pointer ended on.
+func (painter *painter) deferCapturedMove(event gfx.PointerEvent, input platform.PointerEvent) bool {
+	if painter.inputWaker == nil || event.Kind != gfx.PointerMove || painter.paint == nil || !painter.canvas.ListensForPointer() {
+		return false
+	}
+	painter.pendingCapturedMove = event
+	painter.pendingCapturedInput = input
+	painter.pendingCapturedSeq++
+	painter.hasPendingCapturedMove = true
+	return true
+}
+
+// flushCapturedMove delivers the latest deferred captured move, if any. It
+// leaves the move pending when no event pass can run now (a paint is in flight
+// or the page stopped listening for pointer events), so the next frame or event
+// delivers it instead of losing it. A control that consumes the move marks the
+// press handled, so its release does not also click, and stops default caret
+// placement exactly as the synchronous path does.
+func (painter *painter) flushCapturedMove() {
+	if !painter.hasPendingCapturedMove || painter.flushingCapturedMove {
+		return
+	}
+	event, input, seq := painter.pendingCapturedMove, painter.pendingCapturedInput, painter.pendingCapturedSeq
+	painter.flushingCapturedMove = true
+	consumed, delivered := painter.deliverPointer(event)
+	painter.flushingCapturedMove = false
+	if !delivered {
+		return
+	}
+	if painter.pendingCapturedSeq == seq {
+		painter.hasPendingCapturedMove = false
+		painter.pendingCapturedMove = gfx.PointerEvent{}
+		painter.pendingCapturedInput = platform.PointerEvent{}
+	}
+	painter.pointer.NoteHandled(gfx.PointerMove, consumed)
+	if consumed {
+		// A control owns this selection; the default drag must not resume.
+		painter.placing, painter.placeAll = false, false
+	} else {
+		// Default placement runs at the position the move ended on; the repaint
+		// the move asked for shows the new selection.
+		painter.placeCaret(input, false)
+	}
+}
+
+// dropCapturedMove discards a deferred captured move that can no longer be
+// delivered, such as one stranded when the press is cancelled.
+func (painter *painter) dropCapturedMove() {
+	painter.hasPendingCapturedMove = false
+	painter.pendingCapturedMove = gfx.PointerEvent{}
+	painter.pendingCapturedInput = platform.PointerEvent{}
+	painter.pendingCapturedSeq++
+}
+
 // deliverPointer runs the paint once more as the event pass of a pointer event when
 // the last paint asked gfx.Canvas.PointerOn or PointerIn, and reports whether a
-// control consumed the event. Only presses, releases and the moves of a held press
-// are offered: hovering is read from Hovered, not delivered. A paint that never
-// asks costs nothing here.
-func (painter *painter) deliverPointer(event gfx.PointerEvent) bool {
+// control consumed the event and whether the pass ran. Only presses, releases
+// and the moves of a held press are offered: hovering is read from Hovered, not
+// delivered. A paint that never asks costs nothing here.
+func (painter *painter) deliverPointer(event gfx.PointerEvent) (consumed, delivered bool) {
 	if painter.painting || painter.paint == nil || !painter.canvas.ListensForPointer() {
-		return false
+		return false, false
 	}
 	painter.canvas.BeginPointerPass(event)
 	painter.paintCanvas()
-	consumed := painter.canvas.EndPointerPass()
+	consumed = painter.canvas.EndPointerPass()
 	painter.canvas.RunAfterPaint()
 	painter.focus.Carry(painter.canvas)
-	return consumed
+	return consumed, true
 }
 
 // repaint reruns the paint callback with current interaction state and
@@ -1271,6 +1367,7 @@ func (painter *painter) repaint(reason frametrace.Reason) (platform.Frame, error
 		painter.deferredReasons |= reason
 		return platform.Frame{}, nil
 	}
+	painter.flushCapturedMove()
 	if painter.trace != nil {
 		// A touch step below may paint the frame itself, through a repaint of
 		// its own: the reason goes with whichever paints it.
@@ -1965,6 +2062,9 @@ func (painter *painter) tracedTextEvent(event platform.TextEvent) (platform.Text
 }
 
 func (painter *painter) applyTextEvent(event platform.TextEvent) (platform.TextState, error) {
+	// Input method edits apply to the selection and field the pointer's last
+	// move left, as the synchronous path already delivered it.
+	painter.flushCapturedMove()
 	painter.tap.Cancel()
 	active := painter.activeText
 	// The installed owner is the editor the platform has been told about, not
