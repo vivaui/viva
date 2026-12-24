@@ -68,7 +68,7 @@ func (d *Document) inline(s string, style Style, link string, depth int) {
 				// Script and style keep no text: their content is not meant to
 				// be read. An unclosed one drops the rest of the line.
 				if tag.raw || tag.drop {
-					closeStart := closeTagStart(s, end, tag.name)
+					closeStart := d.closeTagStart(s, end, tag.name)
 					if tag.raw {
 						close, next := len(s), len(s)
 						if closeStart >= 0 {
@@ -76,7 +76,7 @@ func (d *Document) inline(s string, style Style, link string, depth int) {
 							// is not a closing tag yet: the element keeps as
 							// typed up to the half tag and scanning continues
 							// behind it, so the text after it still shows.
-							if end := closeTagEnd(s, closeStart, tag.name); end >= 0 {
+							if end := d.closeTagEnd(s, closeStart, tag.name); end >= 0 {
 								close, next = end, end
 							} else {
 								close, next = closeStart, closeStart+2+len(tag.name)
@@ -89,13 +89,18 @@ func (d *Document) inline(s string, style Style, link string, depth int) {
 					} else {
 						close := len(s)
 						if closeStart >= 0 {
-							close = closeTagEnd(s, closeStart, tag.name)
+							close = d.closeTagEnd(s, closeStart, tag.name)
 							if close < 0 {
 								// A closing tag without its greater-than drops
 								// no more than the half tag itself: the text
 								// after it is not the element's content.
 								close = closeStart + 2 + len(tag.name)
 							}
+						} else {
+							// The element's content reaches past this line:
+							// the lines after it are dropped until its
+							// closing tag shows up.
+							d.dropped = tag.name
 						}
 						i, text = close, close
 					}
@@ -107,17 +112,21 @@ func (d *Document) inline(s string, style Style, link string, depth int) {
 				} else if tag.style != 0 || !tag.void {
 					// A known tag restyles what it holds until it closes; an
 					// unknown or void one only disappears from the text.
-					inner := style
-					if tag.style != 0 {
-						inner |= tag.style
+					if depth < maxNesting {
+						inner := style
+						if tag.style != 0 {
+							inner |= tag.style
+						}
+						// The content stops where the closing tag starts;
+						// scanning continues past the whole closing tag. One
+						// the text never closes keeps the style to the end: a
+						// message that is still arriving.
+						content, close := d.contentEnd(s, end, tag.name)
+						d.inline(s[end:content], inner, link, depth+1)
+						i, text = close, close
+						continue
 					}
-					// The content stops where the closing tag starts; scanning
-					// continues past the whole closing tag. One the text never
-					// closes keeps the style to the end: a message that is
-					// still arriving.
-					content, close := contentEnd(s, end, tag.name)
-					d.inline(s[end:content], inner, link, depth+1)
-					i, text = close, close
+					i, text = end, end
 					continue
 				}
 				i, text = end, end
@@ -638,10 +647,20 @@ func htmlTagAt(s string, i int) (htmlTag, int) {
 	for j < len(s) && isWord(s[j]) {
 		j++
 	}
-	name := strings.ToLower(s[start:j])
+	name := s[start:j]
 	tag, known := htmlTags[name]
 	if !known {
-		tag = htmlTag{name: name}
+		// A mixed-case name matches the same tag: fold it, the one
+		// allocation landing only where case folding is at all needed.
+		if !isLowerASCII(name) {
+			if folded, ok := htmlTags[lowerASCII(name)]; ok {
+				tag, known = folded, true
+				tag.name = folded.name
+			}
+		}
+	}
+	if !known {
+		tag = htmlTag{name: lowerASCII(name)}
 	}
 	// The attributes and the tag's end: printable runs, quoted values, and
 	// spaces, until a greater-than that closes the tag.
@@ -683,26 +702,49 @@ func htmlTagAt(s string, i int) (htmlTag, int) {
 }
 
 // contentEnd reports where the text a tag holds ends, and where scanning
-// continues past its closing tag. When the text holds no closing tag the
-// content runs to the end and scanning stops there: a message that is still
-// arriving keeps the style the tag asked for. A closing tag without its
-// greater-than is not a closing tag yet: the content stops at it and
-// scanning continues right behind the half tag, so the text the line still
-// holds after it shows as soon as it always would.
-func contentEnd(s string, from int, name string) (content, next int) {
-	close := closeTagStart(s, from, name)
-	if close < 0 {
-		return len(s), len(s)
+// continues past its closing tag. Same-name openers nest: the content ends at
+// the closer that matches the opening tag's depth, and a closer of another
+// name does not end it. When the text holds no such closer the content runs
+// to the end and scanning stops there: a message that is still arriving keeps
+// the style the tag asked for. A closing tag without its greater-than is not
+// a closing tag yet: the content stops at it and scanning continues right
+// behind the half tag, so the text the line still holds after it shows as
+// soon as it always would.
+func (d *Document) contentEnd(s string, from int, name string) (content, next int) {
+	depth := 1
+	for j := from; j < len(s); {
+		if s[j] != '<' {
+			j++
+			continue
+		}
+		if tag, end := htmlTagAt(s, j); end > 0 && tag.name == name && !tag.raw && !tag.drop && !tag.void {
+			// A same-name opener nests: its own closer belongs to it.
+			depth++
+			j = end
+			continue
+		}
+		start := d.closeTagStart(s, j, name)
+		if start < 0 {
+			return len(s), len(s)
+		}
+		if end := d.closeTagEnd(s, start, name); end >= 0 {
+			depth--
+			if depth == 0 {
+				return start, end
+			}
+			j = end
+			continue
+		}
+		// A half closing tag ends scanning behind itself: the content stops
+		// at it and the text after it still shows.
+		return start, start + 2 + len(name)
 	}
-	if end := closeTagEnd(s, close, name); end >= 0 {
-		return close, end
-	}
-	return close, close + 2 + len(name)
+	return len(s), len(s)
 }
 
-// closeTagStart reports where the element's closing tag starts, or -1 when the
-// text holds none.
-func closeTagStart(s string, from int, name string) int {
+// closeTagStart reports where the element's closing tag starts at or after
+// from, or -1 when the text holds none.
+func (d *Document) closeTagStart(s string, from int, name string) int {
 	open := "</" + name
 	for j := from; j < len(s); {
 		next := strings.IndexByte(s[j:], '<')
@@ -710,8 +752,16 @@ func closeTagStart(s string, from int, name string) int {
 			return -1
 		}
 		j += next
+		// The name must end at the tag's boundary: a word character right
+		// behind it means this is a different tag, like </bold for </b.
 		if j+len(open) <= len(s) && strings.EqualFold(s[j:j+len(open)], open) {
-			return j
+			at := j + len(open)
+			if at >= len(s) || !isWord(s[at]) {
+				return j
+			}
+		}
+		if !d.spend(1 + len(name)) {
+			return -1
 		}
 		j++
 	}
@@ -720,10 +770,38 @@ func closeTagStart(s string, from int, name string) int {
 
 // closeTagEnd reports where a closing tag that starts at s[start] ends, or -1
 // when it never does.
-func closeTagEnd(s string, start int, name string) int {
+func (d *Document) closeTagEnd(s string, start int, name string) int {
 	end := strings.IndexByte(s[start:], '>')
 	if end < 0 {
 		return -1
 	}
+	d.spend(end)
 	return start + end + 1
+}
+
+// lowerASCII folds the ASCII letters of s to lower case. It allocates only
+// when s actually holds an upper-case letter.
+func lowerASCII(s string) string {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c >= 'A' && c <= 'Z' {
+			b := []byte(s)
+			for j := i; j < len(b); j++ {
+				if c := b[j]; c >= 'A' && c <= 'Z' {
+					b[j] = c + ('a' - 'A')
+				}
+			}
+			return string(b)
+		}
+	}
+	return s
+}
+
+// isLowerASCII reports whether s holds no upper-case ASCII letter.
+func isLowerASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c >= 'A' && c <= 'Z' {
+			return false
+		}
+	}
+	return true
 }

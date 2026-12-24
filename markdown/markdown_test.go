@@ -132,6 +132,14 @@ func TestInlineHTMLTags(t *testing.T) {
 		// Script and style drop their content.
 		"a <script>alert(1)</script>word": "P0 {a }{word}\n",
 		"<style>p{}</style>after":         "P0 {after}\n",
+		// The drop reaches past the opening line: content lines and the
+		// closing tag itself stay dropped; text behind the closer on its
+		// line starts a new paragraph.
+		"a <script>\nalert(1)\n</script>\nword":   "P0 {a }\\n{word}\n",
+		"a <style>\np{}\n</style>\nafter":         "P0 {a }\\n{after}\n",
+		"a <template>\nx\n</template>\ntail":      "P0 {a }\\n{tail}\n",
+		"a <script>\nalert(1)\nno end":            "P0 {a }\n",
+		"a <script>\nalert(1)\n</script> tail\nb": "P0 {a }\nP0 {tail}\\n{b}\n",
 		// Nested formatting keeps both.
 		"<b>bold <i>and italic</i></b>": "P0 {bold :b}{and italic:b:i}\n",
 		// Markdown inside the tag keeps working.
@@ -154,6 +162,23 @@ func TestInlineHTMLTags(t *testing.T) {
 		"see <img src=\"x.png\"> that": "P0 {see }{ that}\n",
 		// Attributes may be quoted and hold spaces or greater-thans.
 		"<a href=\"x>y\">link</a>": "P0 {link}\n",
+		// Case folding matches the tag but does not change the parse's
+		// allocation profile.
+		"a <B>bold</B> word":             "P0 {a }{bold:b}{ word}\n",
+		"a <FONT color=\"red\">x</FONT>": "P0 {a }{x}\n",
+		// The closing tag's name must end at its boundary: </bold is not
+		// </b, so the element keeps looking for its real closer and the
+		// half tag stays in the text.
+		"<b>x</bold>y":         "P0 {x</bold>y:b}\n",
+		"<script>a</scripts>b": "P0 \n",
+		// Same-name openers nest; the closing tag at the matching depth ends
+		// the element, and a stray one after it disappears.
+		"<b>a<b>b</b>c</b>d":       "P0 {a:b}{b:b}{c:b}{d}\n",
+		"<div><div>x</div></div>y": "P0 {x}{y}\n",
+		// A mismatched closer ends nothing: it disappears and the content
+		// keeps its style to the matching closer or the end.
+		"<b>a<i>b</i>c</b>d": "P0 {a:b}{b:b:i}{c:b}{d}\n",
+		"<b>a<i>b</b>c":      "P0 {a:b}{b:b:i}{c}\n",
 	} {
 		if got := parse(src); got != want {
 			t.Errorf("%q:\ngot  %swant %s", src, got, want)
@@ -364,7 +389,7 @@ func BenchmarkParseGrown(b *testing.B) {
 func TestHostileTextCostsLinearTime(t *testing.T) {
 	// Without a budget each of these is quadratic: every opener scans to the
 	// end of the line for a closer that is not there.
-	for _, unit := range []string{"*a ", "[", "`", "_x", "~~", "[a](b ", "**"} {
+	for _, unit := range []string{"*a ", "[", "`", "_x", "~~", "[a](b ", "**", "<b>", "</b", "<div>"} {
 		src := strings.Repeat(unit, 200000)
 		var d Document
 		start := time.Now()
@@ -379,6 +404,8 @@ func FuzzParse(f *testing.F) {
 	for _, seed := range []string{
 		"", "# h\n- a\n  - b\n", "**a** _b_ `c` [d](https://e)", "```\ncode", "| a |\n|---|\n| b |",
 		"> > q\n> r", "1. a\n2) b", "[a]((b)", "\\*x\\*", "~~a~~ ***b***", "http://a.b/(c).",
+		"<b>x</b", "<pre>x</pre", "<script>\nalert(1)\n</script>tail", "<b>a<i>b</b>c</b>d",
+		"<style>p{}\nbody{}</style>x", "a <b>y</b z", "</b", "<B>bold</B>", "x<br/>y",
 	} {
 		f.Add(seed)
 	}

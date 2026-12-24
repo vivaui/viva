@@ -122,6 +122,10 @@ type Document struct {
 	stack []int // marker indents of the open list levels
 	code  []byte
 	work  int // inline scanning left, see inline.go
+	// dropped is the raw-text element a line inside is still holding: script,
+	// style or template. Its content spans lines, so the state outlives one
+	// inline call.
+	dropped string
 
 	// src is the text the last Parse read, and mark is the parser's state just
 	// before the line that opened the last block of it. A text that begins with
@@ -130,6 +134,9 @@ type Document struct {
 	src    string
 	mark   parseMark
 	parsed bool
+	// droppedAtMark is what the line a mark was taken before was dropping:
+	// parsing a grown text from that mark restores d.dropped from it.
+	droppedAtMark string
 }
 
 // maxMarkDepth is how deep the open list levels may be for a mark to be taken:
@@ -295,6 +302,9 @@ func (d *Document) Parse(src string) {
 			if open >= 0 {
 				pending.hi, pending.end = d.Blocks[open].hi, d.Blocks[open].End
 			}
+			// A mark also remembers what the line before was dropping: a
+			// text that grows parses from here and must drop the same way.
+			d.droppedAtMark = d.dropped
 		}
 
 		if code {
@@ -322,6 +332,24 @@ func (d *Document) Parse(src string) {
 		quote, line := stripQuote(line)
 		trimmed, indent := trimIndent(line)
 		prevPipe = strings.IndexByte(trimmed, '|') >= 0
+		// Inside a drop element that reached past its opening line, the whole
+		// line is content: it shows again after the element's closing tag.
+		if d.dropped != "" {
+			d.spend(len(line))
+			if close := d.closeTagStart(line, 0, d.dropped); close >= 0 {
+				if end := d.closeTagEnd(line, close, d.dropped); end >= 0 {
+					d.dropped = ""
+					rest := strings.TrimLeft(line[end:], " \t")
+					if rest != "" {
+						lo := int32(len(d.spans))
+						d.inline(rest, 0, "", 0)
+						d.Blocks = append(d.Blocks, Block{Kind: Paragraph, Start: lineStart, End: lineEnd, lo: lo, hi: int32(len(d.spans))})
+						open = len(d.Blocks) - 1
+					}
+				}
+			}
+			continue
+		}
 		if trimmed == "" {
 			open = -1
 			continue
@@ -419,6 +447,12 @@ func (d *Document) Parse(src string) {
 		finishCode()
 	}
 	d.src, d.mark, d.parsed = src, mark, true
+	// The drop state rides with the text the mark was taken before: a longer
+	// text parses from that mark, so what it drops must be what the lines
+	// before the mark were dropping, not what this parse's last line dropped.
+	if mark.pos >= 0 && mark.pos <= len(d.src) {
+		d.dropped = d.droppedAtMark
+	}
 }
 
 // stripQuote removes the block quote markers at the start of line and counts them.
