@@ -70,47 +70,60 @@ func (d *Document) inline(s string, style Style, link string, depth int) {
 				// keeps its content as typed and loses the tags themselves,
 				// the way a code block does.
 				if tag.raw || tag.drop {
-					closeStart := d.closeTagStart(s, end, tag.name)
 					if tag.raw {
-						// The content runs from the opening tag to the closing
-						// one, as typed. A closing tag that never reaches its
-						// greater-than is not a closing tag yet: the element
-						// keeps up to the half tag, which is dropped, and the
-						// text after it still shows. A message that is still
-						// arriving keeps what it has so far.
-						inner, close, next := end, len(s), len(s)
-						if closeStart >= 0 {
-							if closeEnd := d.closeTagEnd(s, closeStart, tag.name); closeEnd >= 0 {
-								close, next = closeStart, closeEnd
+						if depth < maxNesting {
+							// The content runs from the opening tag to the
+							// closing one, as typed. contentEnd pairs
+							// same-name openers with their closers by depth,
+							// so a nested element's closer belongs to the
+							// nesting and a stray one after the element goes
+							// with it. A closing tag that never reaches its
+							// greater-than is not a closing tag yet: the
+							// element keeps up to the half tag, which is
+							// dropped, and the text after it still shows. A
+							// message that is still arriving keeps what it
+							// has so far. The dropped state an inner element
+							// of the content leaves behind must not outlive
+							// the content.
+							saved := d.dropped
+							content, close := d.contentEnd(s, end, tag.name)
+							if content < len(s) {
+								d.inline(s[end:content], style, link, depth+1)
+								d.dropped = saved
+								i, text = close, close
 							} else {
-								close, next = closeStart, closeStart+2+len(tag.name)
+								// The element's content reaches past this
+								// line: the lines after it keep as typed
+								// until its closing tag shows up.
+								d.dropped = tag.name
+								d.inline(s[end:], style, link, depth+1)
+								i, text = len(s), len(s)
 							}
-						} else {
-							// The element's content reaches past this line:
-							// the lines after it keep as typed until its
-							// closing tag shows up.
-							d.dropped = tag.name
+							continue
 						}
-						d.inline(s[inner:close], style, link, depth+1)
-						i, text = next, next
-					} else {
-						close := len(s)
-						if closeStart >= 0 {
-							close = d.closeTagEnd(s, closeStart, tag.name)
-							if close < 0 {
-								// A closing tag without its greater-than drops
-								// no more than the half tag itself: the text
-								// after it is not the element's content.
-								close = closeStart + 2 + len(tag.name)
-							}
-						} else {
-							// The element's content reaches past this line:
-							// the lines after it are dropped until its
-							// closing tag shows up.
-							d.dropped = tag.name
-						}
-						i, text = close, close
+						// Past the depth bound the element loses only its
+						// opening tag: its content parses as the surrounding
+						// text, so a deeper opener cannot grow the recursion.
+						i, text = end, end
+						continue
 					}
+					closeStart := d.closeTagStart(s, end, tag.name)
+					close := len(s)
+					if closeStart >= 0 {
+						close = d.closeTagEnd(s, closeStart, tag.name)
+						if close < 0 {
+							// A closing tag without its greater-than drops
+							// no more than the half tag itself: the text
+							// after it is not the element's content.
+							close = closeStart + 2 + len(tag.name)
+						}
+					} else {
+						// The element's content reaches past this line:
+						// the lines after it are dropped until its
+						// closing tag shows up.
+						d.dropped = tag.name
+					}
+					i, text = close, close
 					continue
 				}
 				if tag.name == "br" {
@@ -725,8 +738,9 @@ func (d *Document) contentEnd(s string, from int, name string) (content, next in
 			j++
 			continue
 		}
-		if tag, end := htmlTagAt(s, j); end > 0 && tag.name == name && !tag.raw && !tag.drop && !tag.void {
-			// A same-name opener nests: its own closer belongs to it.
+		if tag, end := htmlTagAt(s, j); end > 0 && tag.name == name && !tag.drop && !tag.void {
+			// A same-name opener nests, raw ones included: its own closer
+			// belongs to it.
 			depth++
 			j = end
 			continue

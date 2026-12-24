@@ -378,6 +378,11 @@ func (d *Document) Parse(src string) {
 						if lo < int32(len(d.spans)) {
 							d.Blocks = append(d.Blocks, Block{Kind: Paragraph, Start: lineStart, End: lineEnd, lo: lo, hi: int32(len(d.spans))})
 							open = len(d.Blocks) - 1
+						} else {
+							// The closing line holds no text of its own: the
+							// element's block ends here and the lines after
+							// it start fresh instead of joining it.
+							open = -1
 						}
 						continue
 					}

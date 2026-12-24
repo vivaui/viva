@@ -182,6 +182,11 @@ func TestInlineHTMLTags(t *testing.T) {
 		// keeps its style to the matching closer or the end.
 		"<b>a<i>b</i>c</b>d": "P0 {a:b}{b:b:i}{c:b}{d}\n",
 		"<b>a<i>b</b>c":      "P0 {a:b}{b:b:i}{c}\n",
+		// A nested pre's content stays as typed: its unclosed opener does
+		// not hold the lines after the outer element, whose state outlives
+		// only its own content.
+		"<pre>a<pre>b</pre>c</pre>\nnext": "P0 {a}{b}{c}\\n{next}\n",
+		"<pre>\na<pre>b\n</pre>\nnext":    "P0 \\n{a}{b}\nP0 {next}\n",
 	} {
 		if got := parse(src); got != want {
 			t.Errorf("%q:\ngot  %swant %s", src, got, want)
@@ -409,6 +414,7 @@ func FuzzParse(f *testing.F) {
 		"> > q\n> r", "1. a\n2) b", "[a]((b)", "\\*x\\*", "~~a~~ ***b***", "http://a.b/(c).",
 		"<b>x</b", "<pre>x</pre", "<script>\nalert(1)\n</script>tail", "<b>a<i>b</b>c</b>d",
 		"<style>p{}\nbody{}</style>x", "a <b>y</b z", "</b", "<B>bold</B>", "x<br/>y",
+		"<pre>a<pre>b</pre>c</pre>\nnext", "<pre>\na<pre>b\n</pre>\nnext", "<pre>x</pre>",
 	} {
 		f.Add(seed)
 	}
