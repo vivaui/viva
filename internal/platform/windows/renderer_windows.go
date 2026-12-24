@@ -180,6 +180,16 @@ type renderer struct {
 	// draws with the clear color to clear a damaged rectangle without clearing
 	// the whole target.
 	clearBuffer, clearView uintptr
+	// border is the inner window border drawn over the scene when the system
+	// cannot color a custom-titlebar window's own frame (Windows 10).
+	border struct {
+		visible bool
+		color   [4]float32
+	}
+	// borderBuffer and borderView hold the four edge instances of that border,
+	// and borderInstances their CPU copy.
+	borderBuffer, borderView uintptr
+	borderInstances          [windowBorderEdges]rectangleInstance
 	// dirtyRects is scratch for the dirty rectangles Present1 hands the system;
 	// dirtyRectsDisabled remembers that Present1 refused them.
 	dirtyRects         []scissorRect
@@ -917,6 +927,9 @@ func (renderer *renderer) drawOnce(width, height int, scale float32, damage rast
 		if err := renderer.drawScene(width, height, scale, clip); err != nil {
 			return err
 		}
+		if err := renderer.drawWindowBorder(width, height, scale, clip); err != nil {
+			return err
+		}
 	}
 	renderer.submissions++
 	return nil
@@ -1129,6 +1142,8 @@ func (renderer *renderer) releaseDevice() {
 	renderer.uploadCapacity = 0
 	release(&renderer.clearView)
 	release(&renderer.clearBuffer)
+	release(&renderer.borderView)
+	release(&renderer.borderBuffer)
 	// The new device's target holds nothing yet: the next draw paints it all.
 	renderer.markDamageAll()
 	renderer.presentDamage.Reset()

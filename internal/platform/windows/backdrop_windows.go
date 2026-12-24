@@ -33,8 +33,9 @@ func selectBackdropAPI(build uint32, system, accent bool) backdropAPI {
 	return backdropUnavailable
 }
 
-// The OS build and exported functions cannot change during this process.
-var nativeBackdropAPI = sync.OnceValue(func() backdropAPI {
+// windowsBuild is the operating system's build number, or zero when it cannot
+// be read.
+var windowsBuild = sync.OnceValue(func() uint32 {
 	// OSVERSIONINFOEXW; RtlGetVersion does not depend on an app manifest.
 	var version struct {
 		Size, Major, Minor, Build, Platform           uint32
@@ -43,17 +44,28 @@ var nativeBackdropAPI = sync.OnceValue(func() backdropAPI {
 		ProductType, Reserved                         byte
 	}
 	version.Size = uint32(unsafe.Sizeof(version))
-	if rtlGetVersion.Find() != nil || dwmSetWindowAttribute.Find() != nil || dwmExtendFrame.Find() != nil {
-		return backdropUnavailable
+	if rtlGetVersion.Find() != nil {
+		return 0
 	}
 	status, _, _ := rtlGetVersion.Call(uintptr(unsafe.Pointer(&version)))
 	if status != 0 || version.Major < 10 {
-		return backdropUnavailable
+		return 0
 	}
-	if version.Build >= 22621 {
-		return backdropSystem
+	return version.Build
+})
+
+// The OS build and exported functions cannot change during this process.
+var nativeBackdropAPI = sync.OnceValue(func() backdropAPI {
+	if build := windowsBuild(); build != 0 {
+		if dwmSetWindowAttribute.Find() != nil || dwmExtendFrame.Find() != nil {
+			return backdropUnavailable
+		}
+		if build >= 22621 {
+			return backdropSystem
+		}
+		return selectBackdropAPI(build, true, setWindowCompositionAttribute.Find() == nil)
 	}
-	return selectBackdropAPI(version.Build, true, setWindowCompositionAttribute.Find() == nil)
+	return backdropUnavailable
 })
 
 func (api backdropAPI) effectiveKind(kind platform.BackdropKind) platform.BackdropKind {

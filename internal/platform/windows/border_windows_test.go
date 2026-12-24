@@ -1,6 +1,8 @@
 package windows
 
 import (
+	"errors"
+	"image"
 	"testing"
 
 	"github.com/vivaui/viva/internal/platform"
@@ -68,6 +70,114 @@ func TestWindowBorderColorFollowsTheWindowEdge(t *testing.T) {
 			color, colored := windowBorderColor(test.config, test.custom, test.backdrop)
 			if color != test.wantColor || colored != test.wantColored {
 				t.Fatalf("windowBorderColor = %#08x, %v; want %#08x, %v", color, colored, test.wantColor, test.wantColored)
+			}
+		})
+	}
+}
+
+func TestNativeWindowBorderColorNeedsWindows11(t *testing.T) {
+	for _, test := range []struct {
+		build uint32
+		dwm   bool
+		want  bool
+	}{
+		{19045, true, false},
+		{20348, true, false},
+		{21999, true, false},
+		{22000, true, true},
+		{22621, true, true},
+		{0, true, false},
+		{22000, false, false},
+	} {
+		if got := windowBorderColorNative(test.build, test.dwm); got != test.want {
+			t.Errorf("windowBorderColorNative(build %d, dwm %v) = %v, want %v", test.build, test.dwm, got, test.want)
+		}
+	}
+}
+
+func newBorderScreen(t *testing.T, width, height int, scale float64, clear platform.Color, lowMemory bool) *Offscreen {
+	t.Helper()
+	screen, err := NewOffscreenWithConfig(platform.Config{Width: width, Height: height, ClearColor: clear, D3D11LowMemoryUploads: lowMemory}, scale)
+	if errors.Is(err, platform.ErrNoGraphics) {
+		t.Skip(err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(screen.Close)
+	return screen
+}
+
+func assertPixelColor(t *testing.T, pixels *image.RGBA, x, y int, want [3]uint8, what string) {
+	t.Helper()
+	got := pixels.RGBAAt(x, y)
+	for channel, value := range [3]uint8{got.R, got.G, got.B} {
+		if diff := int(value) - int(want[channel]); diff < -1 || diff > 1 {
+			t.Fatalf("%s at (%d,%d) = %v, want rgb%v", what, x, y, got, want)
+		}
+	}
+	if got.A != 255 {
+		t.Fatalf("%s at (%d,%d) alpha = %d, want opaque", what, x, y, got.A)
+	}
+}
+
+func TestOffscreenWindowBorderDrawsOnOuterDevicePixels(t *testing.T) {
+	clear := platform.Color{Red: 51.0 / 255, Green: 77.0 / 255, Blue: 102.0 / 255, Alpha: 1}
+	clearRGB := [3]uint8{51, 77, 102}
+	first := platform.Color{Red: 230.0 / 255, Green: 26.0 / 255, Blue: 51.0 / 255, Alpha: 1}
+	firstRGB := [3]uint8{230, 26, 51}
+	second := platform.Color{Red: 20.0 / 255, Green: 200.0 / 255, Blue: 90.0 / 255, Alpha: 1}
+	secondRGB := [3]uint8{20, 200, 90}
+	for _, test := range []struct {
+		name      string
+		width     int
+		height    int
+		scale     float64
+		lowMemory bool
+	}{
+		{"at 100%", 53, 31, 1, false},
+		{"at 125%", 53, 31, 1.25, false},
+		{"at 150%", 53, 31, 1.5, false},
+		{"at 200%", 53, 31, 2, false},
+		{"through the low-memory upload path", 53, 31, 1, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			screen := newBorderScreen(t, test.width, test.height, test.scale, clear, test.lowMemory)
+			screen.renderer.configureWindowBorder(first, true)
+			pixels, err := screen.Image()
+			if err != nil {
+				t.Fatal(err)
+			}
+			width, height := pixels.Bounds().Dx(), pixels.Bounds().Dy()
+			if width < 4 || height < 4 {
+				t.Fatalf("device target = %dx%d, want at least 4x4", width, height)
+			}
+			for x := 0; x < width; x++ {
+				assertPixelColor(t, pixels, x, 0, firstRGB, "top border")
+				assertPixelColor(t, pixels, x, height-1, firstRGB, "bottom border")
+			}
+			for y := 0; y < height; y++ {
+				assertPixelColor(t, pixels, 0, y, firstRGB, "left border")
+				assertPixelColor(t, pixels, width-1, y, firstRGB, "right border")
+			}
+			for _, at := range [][2]int{{1, 1}, {width - 2, 1}, {1, height - 2}, {width / 2, height / 2}} {
+				assertPixelColor(t, pixels, at[0], at[1], clearRGB, "inside border")
+			}
+
+			screen.renderer.configureWindowBorder(second, true)
+			if pixels, err = screen.Image(); err != nil {
+				t.Fatal(err)
+			}
+			assertPixelColor(t, pixels, 0, 0, secondRGB, "recolored border")
+			assertPixelColor(t, pixels, width-1, height-1, secondRGB, "recolored border")
+			assertPixelColor(t, pixels, width/2, height/2, clearRGB, "scene after recolor")
+
+			screen.renderer.configureWindowBorder(platform.Color{}, false)
+			if pixels, err = screen.Image(); err != nil {
+				t.Fatal(err)
+			}
+			for _, at := range [][2]int{{0, 0}, {width - 1, 0}, {0, height - 1}, {width - 1, height - 1}, {width / 2, 0}} {
+				assertPixelColor(t, pixels, at[0], at[1], clearRGB, "hidden border")
 			}
 		})
 	}
