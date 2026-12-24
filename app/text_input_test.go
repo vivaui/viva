@@ -93,6 +93,44 @@ func TestDisableIMEPassesToThePlatformTextInput(t *testing.T) {
 	}
 }
 
+// A masked password field keeps the host's input method off its native input:
+// what is typed is the keyboard layout's keys, not an input method's
+// composition. Revealing the field hands the method back.
+func TestSecureFieldDisablesHostInputMethodUntilRevealed(t *testing.T) {
+	const field = 11
+	editor := text.NewEditor("")
+	secure := true
+	config := Config{Title: "secure ime", Width: 300, Height: 120}
+	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
+		canvas.HitWithOptions(gfx.Item(field), gfx.Rect{X: 10, Y: 10, Width: 220, Height: 30}, "Password", gfx.HitOptions{
+			Role: gfx.RoleTextField, Autofocus: true, Secure: secure,
+		})
+	}
+	var input TextInput
+	config.TextInput = func(context TextInputContext) *TextInput {
+		input.Bounds, input.FontSize, input.Editor = context.Bounds, 14, editor
+		return &input
+	}
+	driver, err := NewDriver(config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+	if err := driver.Click(100, 25); err != nil {
+		t.Fatal(err)
+	}
+	if got := driver.Snapshot().Editor; got == nil || !got.Secure || !got.DisableIME {
+		t.Fatalf("masked field editor = %+v, want Secure with the host input method off", got)
+	}
+	secure = false
+	if err := driver.Paint(); err != nil {
+		t.Fatal(err)
+	}
+	if got := driver.Snapshot().Editor; got == nil || got.Secure || got.DisableIME {
+		t.Fatalf("revealed field editor = %+v, want neither Secure nor the host input method off", got)
+	}
+}
+
 func TestTextCommandsMoveAndEditByGrapheme(t *testing.T) {
 	for _, testCase := range []struct {
 		name          string

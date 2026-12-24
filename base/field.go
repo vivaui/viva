@@ -28,7 +28,8 @@ import (
 //	m.name.Text()                       // what was typed
 type Field struct {
 	// Secure shows bullets instead of the text and keeps it out of accessibility,
-	// the clipboard and the platform's suggestions: a password. It is the
+	// the clipboard and the platform's suggestions: a password. It keeps
+	// the host's input method off the field while it is masked. It is the
 	// application's to set and clear, as Invalid is to be cleared; in a field
 	// declared as a FieldArea the bullets are its rows, a line break kept.
 	Secure bool

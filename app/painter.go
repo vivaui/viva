@@ -1970,13 +1970,16 @@ func (painter *painter) syncTextInput() platform.TextInputUpdate {
 	} else {
 		alignment = snapshot.ResolveAlignment(alignment, input.State.Selection.End)
 	}
+	// A masked field keeps the host's input method off it, as a password
+	// is typed as the layout's keys rather than composed by that method.
+	// Revealing the field clears Secure and hands the method back.
 	native := platform.TextInput{
 		Target: context.ID,
 		X:      bounds.X, Y: bounds.Y,
 		Width: bounds.Width, Height: bounds.Height,
 		FontSize: fontSize, Weight: weight, Face: face, FontGeneration: painter.canvas.FontGeneration(),
 		Alignment: alignment, Layer: painter.frame.PlatformLayer(context.Layer), Multiline: context.Multiline, Secure: context.Secure, Terminal: context.Terminal || context.TypeAhead,
-		AltSendsEscape: input.AltSendsEscape, KeyReleases: context.Terminal && input.KeyReleases, DisableIME: input.DisableIME, MonoFace: input.MonoFace, CellWidth: cellWidth, Baseline: baseline,
+		AltSendsEscape: input.AltSendsEscape, KeyReleases: context.Terminal && input.KeyReleases, DisableIME: input.DisableIME || context.Secure, MonoFace: input.MonoFace, CellWidth: cellWidth, Baseline: baseline,
 		NavigationKeys:     input.NavigationKeys || context.NavigationKeys,
 		EnterRouting:       input.EnterRouting || context.EnterRouting,
 		CopyOverride:       input.CopyOverride,

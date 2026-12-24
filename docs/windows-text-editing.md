@@ -33,12 +33,15 @@ drawing itself is not.
 ## Disabling the input method
 
 `TextInput.DisableIME` is for a surface that shows another machine's desktop,
-a remote-desktop or VNC view. While it is focused the window's IMM32 context is
-disassociated (`ImmAssociateContext(hwnd, NULL)`): the host's input method
-neither composes nor answers its own switch hotkeys there, so those keys travel
-to the machine on the other side, which runs its own input method — the way
-Microsoft's own client behaves. A window whose input stops asking, or loses
-focus to none, gets its default context back.
+a remote-desktop or VNC view, and the runtime also sets it while a Secure text
+field is masked so a password is typed as the keyboard layout's keys rather than
+composed by the host's input method. While it is focused the window's IMM32
+context is disassociated (`ImmAssociateContext(hwnd, NULL)`): the host's input
+method neither composes nor answers its own switch hotkeys there, so those keys
+travel to the machine on the other side, which runs its own input method — the
+way Microsoft's own client behaves. Revealing a Secure field clears the flag,
+and a window whose input stops asking, or loses focus to none, gets its default
+context back.
 
 ## Performance baseline
 

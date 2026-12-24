@@ -567,8 +567,9 @@ type HitOptions struct {
 	// appearance is the recipe's; this is its semantic state.
 	Invalid bool
 	// Secure marks a password field. Its Value is always dropped so no
-	// accessibility, mirroring, or reload path can expose it, and the runtime
-	// masks what the platform text service draws.
+	// accessibility, mirroring, or reload path can expose it, the runtime
+	// masks what the platform text service draws, and the platform keeps the
+	// host's input method off the field while it is focused.
 	Secure bool
 	// Description is a longer explanation than Hint, announced after the name
 	// (aria-description).

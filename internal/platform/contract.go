@@ -1274,10 +1274,11 @@ type TextInput struct {
 	// DisableIME keeps the host's input method off the window while this input
 	// is focused, the way a remote-desktop client does: the keys the method
 	// would take, and the hotkeys that switch it, belong to the machine on the
-	// other side of the surface, which runs its own input method. Text events
-	// still arrive if a method commits anyway, so a paste keeps working.
-	// Implemented on macOS and Windows; Linux still offers its keys to the
-	// input method.
+	// other side of the surface, which runs its own input method. The runtime
+	// also sets it while a Secure field is masked, so keys reach a password
+	// as the keyboard layout types them. Text events still arrive if a method
+	// commits anyway, so a paste keeps working. Implemented on macOS, Windows
+	// and Linux.
 	DisableIME bool
 	// NavigationKeys asks Up, Down, PageUp and PageDown to reach the
 	// application as raw key events while the field is focused, while

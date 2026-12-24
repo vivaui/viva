@@ -129,7 +129,9 @@ func (b Box) NavigationKeys() Box {
 
 // Secure shows the field's text as bullets and keeps it out of accessibility, the
 // clipboard and the platform's suggestions: a password. It is Field.Secure for a
-// field bound to a string, for a TextField as for the rows of a TextArea.
+// field bound to a string, for a TextField as for the rows of a TextArea. While
+// masked it also keeps the host's input method off the field, so what is typed
+// is the keyboard layout's keys; revealing the field hands the method back.
 //
 // A Secure field bound to a string is wiped (Field.Wipe) when it is no longer
 // declared and when the program changes the string: setting it to "" as a

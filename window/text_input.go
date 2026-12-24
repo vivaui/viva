@@ -124,7 +124,12 @@ type TextInputContext struct {
 	Layer     uint16
 	Multiline bool
 	ReadOnly  bool
-	Secure    bool
+	// Secure is a masked password field. While it is set, the runtime keeps
+	// the host's input method off the field's native input, so keys are taken
+	// as the keyboard layout types them instead of being composed (see
+	// TextInput.DisableIME). Clearing Secure when the field is revealed gives
+	// the input method back.
+	Secure bool
 	// NavigationKeys reports a field that asked for Up, Down, PageUp and
 	// PageDown to be delivered to the application as raw gfx.KeyEvents.
 	NavigationKeys bool
@@ -226,9 +231,10 @@ type TextInput struct {
 	// input method's own switch hotkeys included, is the other machine's, so
 	// it composes with the input method over there. Text events still arrive
 	// if a method commits anyway, so a paste keeps working. Combine it with
-	// KeyReleases for a surface that shows another machine's desktop.
-	// Implemented on macOS and Windows; the Linux backend does not consult it
-	// yet.
+	// KeyReleases for a surface that shows another machine's desktop. A
+	// Secure field gets this while it is masked (TextInputContext.Secure), so
+	// a remote-desktop surface need not be the only one that asks for it.
+	// Implemented on macOS, Windows and Linux, and by app.Driver.
 	DisableIME bool
 	// NavigationKeys asks Up, Down, PageUp and PageDown to reach the
 	// application as raw gfx.KeyEvents while the field is focused, instead
