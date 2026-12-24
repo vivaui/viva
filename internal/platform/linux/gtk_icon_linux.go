@@ -50,20 +50,21 @@ func (w *gtkWindow) setIcon() {
 			break
 		}
 		// The title bar and the task switcher draw these small, so the mark
-		// fills the icon rather than the canvas's margin.
-		tile := icon.TileMark(min(size, icon.Size))
-		if !tile.Valid() {
+		// alone on a transparent canvas fills the icon rather than the canvas's
+		// margin and background.
+		mark := icon.Cutout(min(size, icon.Size))
+		if !mark.Valid() {
 			continue
 		}
-		pixbuf := newPixbuf(0, 1, 8, int32(tile.Size), int32(tile.Size))
+		pixbuf := newPixbuf(0, 1, 8, int32(mark.Size), int32(mark.Size))
 		if pixbuf != 0 {
 			// GTK can retain a pixbuf after the window replaces its icon. Give
 			// it native-owned pixels instead of retaining Go slices indefinitely
 			// or releasing them while another GTK object still reads them.
 			stride := int(pixbufStride(pixbuf))
-			pixels := unsafe.Slice(pixbufPixels(pixbuf), (tile.Size-1)*stride+tile.Size*4)
-			for row := 0; row < tile.Size; row++ {
-				copy(pixels[row*stride:row*stride+tile.Size*4], tile.RGBA[row*tile.Size*4:(row+1)*tile.Size*4])
+			pixels := unsafe.Slice(pixbufPixels(pixbuf), (mark.Size-1)*stride+mark.Size*4)
+			for row := 0; row < mark.Size; row++ {
+				copy(pixels[row*stride:row*stride+mark.Size*4], mark.RGBA[row*mark.Size*4:(row+1)*mark.Size*4])
 			}
 			pixbufs = append(pixbufs, pixbuf)
 			list = g.listAppend(list, pixbuf)

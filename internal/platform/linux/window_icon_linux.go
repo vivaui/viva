@@ -52,13 +52,14 @@ func netWMIcon(icon platform.WindowIcon) []uint32 {
 		if size > icon.Size {
 			break
 		}
-		// A panel and a task switcher draw these small, so the mark fills the
-		// icon rather than the margin the canvas carries for a large one.
-		data = appendNetWMIcon(data, icon.TileMark(size))
+		// A panel and a task switcher draw these small, so the mark alone on a
+		// transparent canvas fills the icon rather than the margin and
+		// background the canvas carries for a large one.
+		data = appendNetWMIcon(data, icon.Cutout(size))
 	}
 	if len(data) == 0 {
 		// A source smaller than the smallest size is offered as it is.
-		data = appendNetWMIcon(data, icon.TileMark(icon.Size))
+		data = appendNetWMIcon(data, icon.Cutout(icon.Size))
 	}
 	return data
 }

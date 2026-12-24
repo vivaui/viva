@@ -70,8 +70,9 @@ func (state *windowState) setIcons(icon platform.WindowIcon) {
 		}
 		size = max(size, 16)
 		// Windows draws both of these small: the title bar's icon and the
-		// taskbar button. Crop the canvas margin away so the mark fills them.
-		scaled := icon.TileMark(int(size))
+		// taskbar button. The mark alone on a transparent canvas fills them
+		// and sits beside the shell's icons without a boxed-in tile behind it.
+		scaled := icon.Cutout(int(size))
 		handle, err := newIconHandle(platform.StatusIcon{Size: scaled.Size, RGBA: scaled.RGBA})
 		if err != nil {
 			continue
