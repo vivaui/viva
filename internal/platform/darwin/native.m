@@ -794,7 +794,7 @@ int viva_text_input_should_interpret_key(int enabled, int multiline, int composi
 }
 
 int viva_text_input_should_interpret_key_ex(int enabled, int multiline, int composing, int enter_routing, int key) {
-    if (enabled == 0 || key == VIVA_KEY_TAB || (key == VIVA_KEY_ESCAPE && composing == 0)) {
+    if (enabled == 0 || (composing == 0 && (key == VIVA_KEY_TAB || key == VIVA_KEY_ESCAPE))) {
         return 0;
     }
     // The function keys belong to the application, as they do on Windows and
@@ -4468,6 +4468,10 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
         BOOL lineBreak = ([self returnKeyModifierFlags] & (NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagControl)) != 0;
         command = lineBreak ? VIVA_TEXT_INSERT_LINE_BREAK : VIVA_TEXT_INSERT_NEWLINE;
     } else if (selector == @selector(insertTab:)) {
+        // If the input method declines Tab, do not replace a pending candidate.
+        if (_hasMarkedText) {
+            return;
+        }
         command = VIVA_TEXT_INSERT_TAB;
     } else if (selector == @selector(selectAll:)) {
         [self selectAll:nil];
