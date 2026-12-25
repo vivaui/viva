@@ -352,6 +352,29 @@ func TestNativeEnterRoutingSendsReturnToTheApplication(t *testing.T) {
 	}
 }
 
+// A non-terminal field with DisableIME set (such as a masked Secure input)
+// keeps editing keys on AppKit's key bindings so Backspace, Delete and arrows
+// still work without invoking the host input method. Terminal/remote-desktop
+// surfaces with DisableIME set stay raw.
+func TestNativeDisableIMEKeepsEditingKeysOnNonTerminalFields(t *testing.T) {
+	for _, key := range []input.Key{input.KeyBackspace, input.KeyDelete, input.KeyLeft, input.KeyRight, input.KeyHome, input.KeyEnd} {
+		if !nativeTextInputShouldInterpretKeyForInput(true, false, false, false, true, false, int(key)) {
+			t.Errorf("non-terminal DisableIME field dropped %v", key)
+		}
+		if nativeTextInputShouldInterpretKeyForInput(true, false, false, false, true, true, int(key)) {
+			t.Errorf("terminal DisableIME surface sent %v to AppKit", key)
+		}
+	}
+	for _, key := range []input.Key{input.KeyTab, input.KeyEscape, input.KeyEnter, input.KeyF1} {
+		if nativeTextInputShouldInterpretKeyForInput(true, false, false, false, true, false, int(key)) {
+			t.Errorf("non-terminal DisableIME field sent application key %v to AppKit", key)
+		}
+	}
+	if !nativeTextInputShouldInterpretKeyForInput(true, false, false, false, false, false, int(input.KeyBackspace)) {
+		t.Fatal("ordinary field dropped Backspace")
+	}
+}
+
 // A field that lays its rows out itself gets the keys that move between rows as
 // raw events, the text system knowing one line only; an input method that is
 // composing keeps every key.
