@@ -3,6 +3,7 @@ package ui
 import (
 	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/components"
+	"github.com/vivaui/viva/gfx"
 )
 
 // row declares row i: the row element, painted by components.Tree, holding what
@@ -37,7 +38,7 @@ func treeStateRow(s *TreeState, i int, rowBox Box) {
 	}
 	rowBox.Children(func() {
 		b := Row().Height(s.HeightOf(node, theme)).Shrink(0).PadRight(8).PadLeft(left).Gap(theme.Metrics.GapItem).Items(Center).Draw(s.GetPaint())
-		s.SetDeclaredRows(append(s.GetDeclared(), base.NewTreeRow(i, key, b.GetI(), b.GetGen(), item)))
+		s.SetDeclaredRows(append(s.GetDeclared(), base.NewTreeRow(i, key, b.GetI(), b.GetGen(), item, s.GetPinning())))
 		b.Children(func() {
 			if s.Content != nil {
 				s.Content(i)
@@ -65,6 +66,11 @@ func treeStateDraw(s *TreeState, d *DrawContext) {
 			item.Phase = spinnerPhase(d)
 		}
 		tree.Item(item)
+		if row.Pinned {
+			// The pinned row ends at a hairline: what scrolls under it stops at a
+			// visible edge rather than at the row's own bottom.
+			d.Canvas.Fill(gfx.Rect{X: d.Rect.X, Y: d.Rect.Y + d.Rect.Height - 1, Width: d.Rect.Width, Height: 1}, d.Theme.Border)
+		}
 		if s.DragPtr().GetActive() {
 			s.DragOver(row, d)
 		}
