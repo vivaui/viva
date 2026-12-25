@@ -51,7 +51,10 @@ type TreeNode struct {
 //
 // With Header set, the rows it reports stay at the top of the tree while the rows
 // under them scroll past, as a List's section headers do: a group row stays while
-// its members scroll, until the next group row pushes it up. A pinned tree row is
+// its members scroll, until the next group row pushes it up. A tree's sections
+// nest: a header at depth d heads the rows deeper than it, so a group stays while
+// its own rows scroll and is pushed up by the next group at its depth or above,
+// not by the headers of the groups inside it. A pinned tree row is
 // still a row of the tree: a click on it is Chosen, its chevron Toggled, and the
 // keys reach it. Give the rows Header pins a RowBackground, so what scrolls under
 // them is hidden, and keep their content to display: a pinned row is declared
@@ -246,6 +249,9 @@ func Tree(state *TreeState, n int, Label func(i int) string, Content func(i int)
 	// List does: its rows sit in the tree's own row scope.
 	state.ListState.list.f = c.f
 	state.ListState.list.rows = state.rows
+	if state.ListState.treeDepth == nil {
+		state.ListState.treeDepth = state.rowDepth
+	}
 	area := p.ListArea(&state.ListState, n, false, state.declare)
 	state.Scroll = c.f.Exts[c.f.Nodes[area.i].Ext].scrollState
 	state.rowLabel, state.Content = nil, nil // the model's functions: not kept past the paint
@@ -670,6 +676,15 @@ func (p *Page) TreeKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: s.rows.At(s.key(target)), FocusVisible: true}, true
 	}
 	return gfx.EventResult{}, false
+}
+
+// rowDepth is row i's depth in the tree's structure, for the sections Header
+// pins: a tree's headers head their subtrees.
+func (s *TreeState) rowDepth(i int) int {
+	if s.Node == nil {
+		return 0
+	}
+	return s.Node(i).Depth
 }
 
 // declaredBefore reports whether row index was declared before declaration i,

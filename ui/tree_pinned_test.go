@@ -237,6 +237,89 @@ func TestTreePinnedRowEndsAtAHairline(t *testing.T) {
 	t.Fatalf("no hairline %v across y=%v under the pinned group row", m.border, edge)
 }
 
+// nestedTree is a tree whose groups nest: Group A holds Group A/B and three hosts
+// of its own, so Group A's own rows sit below the rows of its child group.
+type nestedTree struct {
+	state  ui.TreeState
+	labels []string
+	depths []int
+	branch []bool
+}
+
+func newNestedTree() *nestedTree {
+	m := &nestedTree{}
+	add := func(label string, depth int, branch bool) {
+		m.labels = append(m.labels, label)
+		m.depths = append(m.depths, depth)
+		m.branch = append(m.branch, branch)
+	}
+	add("Group A", 0, true)
+	add("Group A/B", 1, true)
+	for h := range 40 {
+		add(fmt.Sprintf("b%d", h), 2, false)
+	}
+	for h := range 3 {
+		add(fmt.Sprintf("a%d", h), 1, false)
+	}
+	add("Group C", 0, true)
+	for h := range 40 {
+		add(fmt.Sprintf("c%d", h), 1, false)
+	}
+	m.state.Node = func(i int) ui.TreeNode {
+		return ui.TreeNode{Depth: m.depths[i], Branch: m.branch[i], Expanded: m.branch[i]}
+	}
+	m.state.Label = func(i int) string { return m.labels[i] }
+	m.state.Key = func(i int) int { return i + 1 }
+	m.state.RowHeight = 24
+	m.state.Indent = 16
+	m.state.Header = func(i int) bool { return m.branch[i] }
+	m.state.RowBackground = func(i int) gfx.Color {
+		if m.branch[i] {
+			return ui.PageTheme().Background
+		}
+		return gfx.Color{}
+	}
+	return m
+}
+
+func (m *nestedTree) page() {
+	ui.Column().Fill().Pad(8).Children(func() {
+		ui.Tree(&m.state, len(m.labels), m.state.Label, nil).Label("Nested").Grow(1)
+	})
+}
+
+// A nested group's row heads its own rows only: a host filed in the parent, which
+// sits below the child group's rows, pins the parent rather than the child group
+// it happens to come after.
+func TestTreePinnedRowHeadsItsOwnSubtree(t *testing.T) {
+	m := newNestedTree()
+	d := openPage(t, m.page)
+	d.repaint()
+	area := d.hit("Group A").Bounds
+
+	// Row 43 is Group A's own host a1: Group A/B (row 1) is above it, but a1 is
+	// not one of its rows.
+	d.wheel(area, 0, 43*24, 0)
+	if got := m.state.PinnedRow(); got != 0 {
+		t.Fatalf("PinnedRow = %d, want the Group A row 0", got)
+	}
+	if got := d.textsNamed("Group A"); len(got) == 0 {
+		t.Fatal("Group A is not pinned while its own host scrolls under it")
+	}
+	if got := d.textsNamed("Group A/B"); len(got) != 0 {
+		t.Fatalf("Group A/B is pinned over a row of Group A: %v", got)
+	}
+
+	// Into Group A/B's own rows (row 3 at the top): the child group is pinned.
+	d.wheel(area, 0, (3-43)*24, 0)
+	if got := m.state.PinnedRow(); got != 1 {
+		t.Fatalf("PinnedRow = %d, want the Group A/B row 1", got)
+	}
+	if got := d.textsNamed("Group A/B"); len(got) == 0 {
+		t.Fatal("Group A/B is not pinned while its own hosts scroll under it")
+	}
+}
+
 // The keys keep the row they move to clear of the pinned group row: the row that
 // was under it is scrolled out from under it.
 func TestTreePinnedRowDoesNotCoverTheRowTheKeysMoveTo(t *testing.T) {
