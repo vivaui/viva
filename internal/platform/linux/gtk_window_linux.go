@@ -383,8 +383,9 @@ func (w *gtkWindow) hide() {
 		return
 	}
 	// GTK may destroy the borrowed wl_surface before emitting unmap.
+	// Detach the subsurface and its protocol objects before the surface goes away.
 	if w.wl != nil {
-		w.wl.closeGPU()
+		w.wl.detach()
 	}
 	w.g.widgetHide(w.toplevel)
 }
@@ -521,8 +522,9 @@ func (w *gtkWindow) destroy() {
 		w.ime = nil
 		ime.close()
 	}
+	// Detach the subsurface and its protocol objects before GTK destroys the borrowed wl_surface.
 	if w.wl != nil {
-		w.wl.closeGPU()
+		w.wl.detach()
 	}
 	w.g.widgetDestroy(w.toplevel)
 }
