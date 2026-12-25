@@ -632,6 +632,26 @@ func TestAssistiveTechnologyReachesARemoteControl(t *testing.T) {
 	f.expect("Clicks: 1")
 }
 
+// An automation tool focuses a field and writes to it at once. The focus paints a new frame,
+// so the text arrives naming a control of the frame before.
+func TestAccessRequestsInARowAllArrive(t *testing.T) {
+	f := open(t, 520, 640, "sample")[0]
+	f.settle()
+	hit, ok := f.session.Hit("Name")
+	if !ok {
+		t.Fatal("the field is not declared")
+	}
+	for _, request := range []app.AccessRequest{
+		{Node: hit.ID, Action: app.AccessFocus},
+		{Node: hit.ID, Action: app.AccessSetText, Text: "written"},
+	} {
+		if !f.view.Access(request) {
+			t.Fatalf("the view did not take %+v", request)
+		}
+	}
+	f.expect("Typed: written")
+}
+
 // guestOf is the guest's end of a View without a guest: the test writes what it says.
 func guestOf(t *testing.T) (*fixture, net.Conn, <-chan remote.Kind) {
 	host, guest := net.Pipe()

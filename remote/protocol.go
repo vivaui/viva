@@ -131,7 +131,7 @@ type Input struct {
 }
 
 // Access is a request of assistive technology to the control at Region of the frame
-// Frame, which the guest drops when it has painted another since.
+// Frame, the last one or the one before it. The guest drops it when the control is gone.
 type Access struct {
 	Serial, Frame uint64
 	Region        int

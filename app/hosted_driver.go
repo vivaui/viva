@@ -144,14 +144,9 @@ func (hosted *HostedDriver) Drop(event gfx.FileDropEvent) (bool, error) {
 	return hosted.driver.Drop(event)
 }
 
-// Access carries out a request of assistive technology on the control whose hit is at
-// index in the canvas. Its Node is ignored: identities stay in their process.
-func (hosted *HostedDriver) Access(index int, request AccessRequest) (bool, error) {
-	hits := hosted.driver.canvas.Hits()
-	if index < 0 || index >= len(hits) || hits[index].ID.IsZero() {
-		return false, nil
-	}
-	request.Node = hits[index].ID
+// Access carries out a request of assistive technology on the control Node names. One that
+// is gone or disabled takes nothing.
+func (hosted *HostedDriver) Access(request AccessRequest) (bool, error) {
 	return hosted.driver.PerformAccess(request)
 }
 

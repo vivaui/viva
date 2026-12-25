@@ -49,6 +49,9 @@ type Window struct {
 	lastHeader    FrameHeader
 	painted       uint64
 	serial, edit  uint64
+	// controls are the identities behind the regions of the last frame and of the one
+	// before it, which the host may still show: the frame n is at n%2.
+	controls [2][]gfx.ID
 	// awaiting says that the host has not shown the last frame yet.
 	awaiting bool
 	ticked   time.Duration
@@ -276,10 +279,11 @@ func (window *Window) handle(next message) error {
 		if err := json.Unmarshal(next.data, &access); err != nil {
 			return err
 		}
-		if access.Frame != window.serial || window.painted != driver.Paints() {
-			return nil // it names a control of a frame that is gone
+		control := window.control(access.Frame, access.Region)
+		if control.IsZero() {
+			return nil
 		}
-		_, err := driver.Access(access.Region, app.AccessRequest{Action: access.Action, Number: access.Number, Text: access.Text, Start: access.Start, End: access.End})
+		_, err := driver.Access(app.AccessRequest{Node: control, Action: access.Action, Number: access.Number, Text: access.Text, Start: access.Start, End: access.End})
 		return err
 	}
 	var input Input
@@ -348,11 +352,13 @@ func (window *Window) publish() error {
 		}
 	}
 	if unchanged && bytes.Equal(window.paint, window.last) {
+		window.remember(canvas)
 		return nil
 	}
 	window.last = append(window.last[:0], window.paint...)
 	window.lastHeader = header
 	window.serial++
+	window.remember(canvas)
 	header.Serial = window.serial
 	if header.Editor != nil {
 		header.Face, header.Mono = fontOf(gfx.MonoFace(header.Editor.Face)), fontOf(header.Editor.MonoFace)
@@ -364,6 +370,28 @@ func (window *Window) publish() error {
 	window.header = append(binary.LittleEndian.AppendUint32(window.header[:0], uint32(len(encoded))), encoded...)
 	window.awaiting = true
 	return window.write(KindFrame, window.header, window.paint)
+}
+
+// remember keeps which controls the regions of the current frame are.
+func (window *Window) remember(canvas *gfx.Canvas) {
+	controls := window.controls[window.serial%2][:0]
+	for index := range canvas.Hits() {
+		controls = append(controls, canvas.Hits()[index].ID)
+	}
+	window.controls[window.serial%2] = controls
+}
+
+// control is the control at region of a frame, zero when the frame is gone. A request the
+// host sends right behind another one names the frame before the last: the first request
+// painted a new one.
+func (window *Window) control(frame uint64, region int) gfx.ID {
+	if frame > window.serial || window.serial-frame > 1 {
+		return gfx.ID{}
+	}
+	if controls := window.controls[frame%2]; region >= 0 && region < len(controls) {
+		return controls[region]
+	}
+	return gfx.ID{}
 }
 
 func sameHeader(left, right FrameHeader) bool {
