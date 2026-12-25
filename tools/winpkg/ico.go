@@ -33,8 +33,8 @@ const (
 
 // smallIconPixels is the largest entry Windows draws the application icon small:
 // the taskbar button, the Start menu, and Explorer's medium icons. Those entries
-// carry the mark alone on a transparent canvas (iconshape.Cutout), as a status
-// icon does, while larger entries keep the tile the application drew.
+// crop the canvas margin away and carry the mark (iconshape.TileMark), as a
+// status icon does, while larger entries keep the tile the application drew.
 const smallIconPixels = 48
 
 // EncodeICO builds an .ico file from a square application picture. Every entry is
@@ -57,7 +57,7 @@ func EncodeICO(source image.Image) (data []byte, largest int, err error) {
 		}
 		frame := appbundle.Downscale(tile, size)
 		if size <= smallIconPixels {
-			frame = iconshape.Cutout(source, size)
+			frame = iconshape.TileMark(source, size)
 		}
 		var buffer bytes.Buffer
 		encoder := png.Encoder{CompressionLevel: png.BestCompression}

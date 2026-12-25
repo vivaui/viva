@@ -47,7 +47,7 @@ func TestStatusIconFitsWhatThePlatformsStatusAreaExpects(t *testing.T) {
 		return
 	}
 	if status.Template || status.RGBA[3] != 0 || middle[3] != 255 {
-		t.Errorf("elsewhere it is the colored mark on a transparent canvas: template %v, corner alpha %d, middle %v", status.Template, status.RGBA[3], middle[:4])
+		t.Errorf("elsewhere it is the colored tile: template %v, corner alpha %d, middle %v", status.Template, status.RGBA[3], middle[:4])
 	}
 	// The status area draws the icon tiny, so the mark fills it: the same canvas
 	// margin that suits a window's tile would leave the mark a size smaller.

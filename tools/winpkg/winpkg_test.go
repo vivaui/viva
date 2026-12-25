@@ -113,45 +113,34 @@ func TestEncodeICOFillsTheFramesWindowsDrawsSmallWithTheMark(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries := parseICO(t, data)
-	frame := func(pixels int) image.Image {
+	share := func(pixels int) float64 {
 		for _, entry := range entries {
-			if entry.width == pixels {
-				decoded, err := png.Decode(bytes.NewReader(entry.data))
-				if err != nil {
-					t.Fatalf("%d px: %v", pixels, err)
-				}
-				return decoded
+			if entry.width != pixels {
+				continue
 			}
+			decoded, err := png.Decode(bytes.NewReader(entry.data))
+			if err != nil {
+				t.Fatalf("%d px: %v", pixels, err)
+			}
+			dark := 0
+			for y := 0; y < pixels; y++ {
+				for x := 0; x < pixels; x++ {
+					r, _, _, a := decoded.At(x, y).RGBA()
+					if a>>8 > 128 && r>>8 < 64 {
+						dark++
+					}
+				}
+			}
+			return float64(dark) / float64(pixels*pixels)
 		}
 		t.Fatalf("no %d px entry", pixels)
-		return nil
+		return 0
 	}
-	share := func(pixels int, decoded image.Image) float64 {
-		dark := 0
-		for y := 0; y < pixels; y++ {
-			for x := 0; x < pixels; x++ {
-				r, _, _, a := decoded.At(x, y).RGBA()
-				if a>>8 > 128 && r>>8 < 64 {
-					dark++
-				}
-			}
-		}
-		return float64(dark) / float64(pixels*pixels)
+	if small, big := share(32), share(256); small < 0.4 || big > 0.1 {
+		t.Errorf("the 32 px frame is %.0f%% mark and the 256 px frame %.0f%%: the frames Windows draws small must carry the mark, the large ones the application's tile", small*100, big*100)
 	}
-	small := frame(32)
-	_, _, _, corner := small.At(0, 0).RGBA()
-	if corner != 0 {
-		t.Errorf("the 32 px frame has an opaque corner (alpha %d): the small frames must carry the mark on a transparent canvas", corner>>8)
-	}
-	medium, big := frame(64), frame(256)
-	if got := share(32, small); got < 0.7 || got > 0.9 {
-		t.Errorf("the 32 px frame is %.0f%% mark, want the mark alone at about eight ninths", got*100)
-	}
-	if got := share(256, big); got > 0.1 {
-		t.Errorf("the 256 px frame is %.0f%% mark: the large frame keeps the application's tile", got*100)
-	}
-	if r, g, b, a := medium.At(32, 8).RGBA(); a>>8 != 255 || r>>8 != 255 || g>>8 != 255 || b>>8 != 255 {
-		t.Errorf("the 64 px frame above the mark is %d/%d/%d alpha %d: only the frames Windows draws small cut the mark out of the tile", r>>8, g>>8, b>>8, a>>8)
+	if medium := share(64); medium > 0.5 {
+		t.Errorf("the 64 px frame is %.0f%% mark: only the frames Windows draws small crop the canvas margin", medium*100)
 	}
 }
 

@@ -12,9 +12,8 @@ import (
 // WindowIcon is the application's square picture, the source of every icon the
 // desktop shows for a running window; see Config.Icon. Supply it as the artist
 // drew it: a full-bleed square, which each platform shapes to its own convention
-// (the macOS tile with its margin; the plain rounded tile elsewhere for large
-// icons, and the mark alone on a transparent canvas where the desktop draws the
-// icon small), or a picture whose corners are transparent, which is only scaled.
+// (the macOS tile with its margin, the plain rounded tile elsewhere), or a
+// picture whose corners are transparent, which is only scaled.
 type WindowIcon struct {
 	// Size is the width and height in pixels. 512 or more keeps it sharp where the
 	// desktop shows it large.
@@ -89,17 +88,16 @@ func (application *Application) SetIcon(icon WindowIcon) error {
 // StatusIcon is the picture as a status-area icon of size pixels, in the form
 // the platform's status area expects. macOS tints its icons to the menu bar, so
 // there it is the picture's mark alone, a template; Windows and Linux show an
-// icon as it is, so there it is the mark alone on a transparent canvas: a
-// status area draws the icon tiny, and a tile's background and the canvas
-// margin a large icon carries would leave the mark smaller and boxed in beside
-// the icons around it.
+// icon as it is, so there it is the rounded tile a window shows, cropped to the
+// mark: a status area draws the icon tiny, and the margin the canvas carries for
+// a large icon would leave the mark a size smaller than the icons beside it.
 func (icon WindowIcon) StatusIcon(size int) StatusIcon {
 	if runtime.GOOS == "darwin" {
 		mark := icon.platform().Silhouette(size)
 		return StatusIcon{Size: mark.Size, RGBA: mark.RGBA, Template: true}
 	}
-	mark := icon.platform().Cutout(size)
-	return StatusIcon{Size: mark.Size, RGBA: mark.RGBA}
+	tile := icon.platform().TileMark(size)
+	return StatusIcon{Size: tile.Size, RGBA: tile.RGBA}
 }
 
 func (icon WindowIcon) validate() error {
