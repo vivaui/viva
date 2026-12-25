@@ -89,6 +89,7 @@ func (w *gtkWindow) handleEvent(widget, event uintptr) uintptr {
 		return 1
 	case gdkEnterNotify:
 		e := (*gdkEventCrossing)(unsafePointer(event))
+		w.endWaylandResizeGrab()
 		if e.Mode != gdkCrossingGrab && e.Mode != gdkCrossingUngrab {
 			dx, dy := w.eventOffset(widget)
 			w.pointerMove(e.X+dx, e.Y+dy, e.XRoot, e.YRoot, e.State, e.Time)
@@ -373,6 +374,7 @@ func (w *gtkWindow) frameDrag(e *gdkEventButton, x, y float32) bool {
 		// the sides and the bottom yield only to a control that keeps the edge
 		// for itself, such as a scrollbar drawn to the frame.
 		if edge := platform.EdgeAt(x, y, w.width, w.height, press == platform.PressControl, takesEdge); edge != platform.EdgeNone {
+			w.beginWaylandResize()
 			w.g.windowBeginResize(w.toplevel, gdkEdge(edge), 1, int32(e.XRoot), int32(e.YRoot), e.Time)
 			return true
 		}

@@ -1,0 +1,119 @@
+//go:build linux && !android
+
+package linux
+
+import (
+	"testing"
+	"time"
+)
+
+func TestWaylandResizeSnapBackRecovery(t *testing.T) {
+	var resizedTo [][2]int32
+	var queued []uintptr
+	g := &gtkLibrary{
+		windowResize: func(window uintptr, width, height int32) {
+			resizedTo = append(resizedTo, [2]int32{width, height})
+		},
+		idleAdd: func(function, data uintptr) uint32 {
+			queued = append(queued, data)
+			return 1
+		},
+	}
+	drain := func(app *gtkApplication) {
+		for len(queued) > 0 {
+			id := queued[0]
+			queued = queued[1:]
+			if fn := app.tasks.take(id); fn != nil {
+				fn()
+			}
+		}
+	}
+
+	t.Run("single-step resize reverts snap-back to initial size", func(t *testing.T) {
+		resizedTo = nil
+		app := &gtkApplication{g: g, wayland: true}
+		w := &gtkWindow{app: app, g: g, toplevel: 1, width: 1400, height: 900, ratio: 1}
+
+		w.beginWaylandResize()
+		if w.handleWaylandResizeAllocated(1400, 680) {
+			t.Fatal("active drag resize should not be suppressed")
+		}
+		w.endWaylandResizeGrab()
+		if !w.handleWaylandResizeAllocated(1400, 900) {
+			t.Fatal("expected snap-back to previous configure size to be intercepted")
+		}
+		drain(app)
+		if len(resizedTo) != 1 || resizedTo[0] != [2]int32{1400, 680} {
+			t.Fatalf("resizedTo = %v, want [[1400 680]]", resizedTo)
+		}
+
+		// Subsequent resize starting with stale 1400x900 should suppress the stale flash
+		// and still catch the same stale size if GTK 3 re-emits it on release.
+		w.width, w.height = 1400, 680
+		w.beginWaylandResize()
+		if !w.handleWaylandResizeAllocated(1400, 900) {
+			t.Fatal("expected stale size flash at start of next resize to be suppressed")
+		}
+		if w.handleWaylandResizeAllocated(1150, 680) {
+			t.Fatal("expected real size during next resize to pass through")
+		}
+		w.endWaylandResizeGrab()
+		if !w.handleWaylandResizeAllocated(1400, 900) {
+			t.Fatal("expected stale size snap-back on second release to be intercepted")
+		}
+		drain(app)
+		if len(resizedTo) != 2 || resizedTo[1] != [2]int32{1150, 680} {
+			t.Fatalf("resizedTo = %v, want second restore to [1150 680]", resizedTo)
+		}
+	})
+
+	t.Run("multi-step resize reverts one-configure-behind snap-back", func(t *testing.T) {
+		resizedTo = nil
+		app := &gtkApplication{g: g, wayland: true}
+		w := &gtkWindow{app: app, g: g, toplevel: 1, width: 900, height: 600, ratio: 1}
+
+		w.beginWaylandResize()
+		w.handleWaylandResizeAllocated(900, 710)
+		w.handleWaylandResizeAllocated(900, 720)
+		w.endWaylandResizeGrab()
+		if !w.handleWaylandResizeAllocated(900, 710) {
+			t.Fatal("expected one-step snap-back (720 -> 710) to be intercepted")
+		}
+		drain(app)
+		if len(resizedTo) != 1 || resizedTo[0] != [2]int32{900, 720} {
+			t.Fatalf("resizedTo = %v, want [[900 720]]", resizedTo)
+		}
+	})
+
+	t.Run("expired grab end does not intercept later resize", func(t *testing.T) {
+		resizedTo = nil
+		app := &gtkApplication{g: g, wayland: true}
+		w := &gtkWindow{app: app, g: g, toplevel: 1, width: 900, height: 600, ratio: 1}
+
+		w.beginWaylandResize()
+		w.handleWaylandResizeAllocated(900, 720)
+		w.endWaylandResizeGrab()
+		w.waylandResize.endedAt = time.Now().Add(-300 * time.Millisecond)
+		if w.handleWaylandResizeAllocated(900, 600) {
+			t.Fatal("expired resize state must not intercept later allocation")
+		}
+		if w.waylandResize.active {
+			t.Fatal("expired resize state should be cleared")
+		}
+	})
+
+	t.Run("maximize clears active resize tracking", func(t *testing.T) {
+		resizedTo = nil
+		app := &gtkApplication{g: g, wayland: true}
+		w := &gtkWindow{app: app, g: g, toplevel: 1, width: 900, height: 600, ratio: 1}
+
+		w.beginWaylandResize()
+		w.maximized = true
+		if w.handleWaylandResizeAllocated(1920, 1080) {
+			t.Fatal("maximized allocation must not be intercepted")
+		}
+		if w.waylandResize.active {
+			t.Fatal("resize tracking should clear on maximize")
+		}
+	})
+}

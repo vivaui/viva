@@ -81,8 +81,9 @@ type gtkWindow struct {
 	destroying      bool
 	closed          bool
 
-	pointer gtkPointer
-	keys    gtkKeys
+	pointer       gtkPointer
+	waylandResize waylandResizeState
+	keys          gtkKeys
 	// lastPress is the newest pointer press, which an interactive move or
 	// resize the application asks for starts from.
 	lastPressRootX, lastPressRootY float64
@@ -677,12 +678,52 @@ func (w *gtkWindow) setMinimumSize() {
 	w.g.windowSetGeometry(w.toplevel, 0, &geometry, gdkHintMinSize)
 }
 
+type waylandResizeState struct {
+	active         bool
+	ending         bool
+	sawSize        bool
+	endedAt        time.Time
+	prevW, prevH   int32
+	lastW, lastH   int32
+	staleW, staleH int32
+}
+
+// beginWaylandResize tracks an interactive Wayland edge resize so a stale
+// configure(0, 0) snap-back from GTK 3 on pointer release can be reverted.
+func (w *gtkWindow) beginWaylandResize() {
+	if !w.app.wayland {
+		return
+	}
+	curW := int32(math.Round(float64(w.width * w.ratio)))
+	curH := int32(math.Round(float64(w.height * w.ratio)))
+	w.waylandResize = waylandResizeState{
+		active: true,
+		prevW:  curW,
+		prevH:  curH,
+		lastW:  curW,
+		lastH:  curH,
+		staleW: w.waylandResize.staleW,
+		staleH: w.waylandResize.staleH,
+	}
+}
+
+func (w *gtkWindow) endWaylandResizeGrab() {
+	if !w.waylandResize.active || w.waylandResize.ending {
+		return
+	}
+	w.waylandResize.ending = true
+	w.waylandResize.endedAt = time.Now()
+}
+
 // allocated is the drawing area getting a size: the window was shown, resized or rescaled.
 func (w *gtkWindow) allocated(widget uintptr, x, y, width, height int32) {
 	if w.closed || width <= 0 || height <= 0 {
 		return
 	}
 	w.syncFullscreen()
+	if w.handleWaylandResizeAllocated(width, height) {
+		return
+	}
 	logicalWidth, logicalHeight := float32(width)/w.ratio, float32(height)/w.ratio
 	if w.wl != nil {
 		w.wl.positioned(x, y)
@@ -693,6 +734,53 @@ func (w *gtkWindow) allocated(widget uintptr, x, y, width, height int32) {
 	w.allocated0 = true
 	w.width, w.height = logicalWidth, logicalHeight
 	w.resize()
+}
+
+// handleWaylandResizeAllocated tracks sizes during an interactive Wayland
+// resize drag and recovers from GTK 3's one-configure-behind snap-back when
+// a compositor sends xdg_toplevel.configure(0, 0, [ACTIVATED]) on release.
+func (w *gtkWindow) handleWaylandResizeAllocated(width, height int32) bool {
+	r := &w.waylandResize
+	if !r.active {
+		return false
+	}
+	if w.maximized || w.fullscreen.Load() {
+		*r = waylandResizeState{}
+		return false
+	}
+	if r.ending {
+		if time.Since(r.endedAt) > 250*time.Millisecond {
+			*r = waylandResizeState{}
+			return false
+		}
+		isPrev := width == r.prevW && height == r.prevH
+		isStale := r.staleW > 0 && r.staleH > 0 && width == r.staleW && height == r.staleH
+		if (isPrev || isStale) && (width != r.lastW || height != r.lastH) {
+			targetW, targetH := r.lastW, r.lastH
+			staleW, staleH := width, height
+			*r = waylandResizeState{staleW: staleW, staleH: staleH}
+			w.app.enqueue(func() {
+				if !w.closed && !w.maximized && !w.fullscreen.Load() {
+					w.g.windowResize(w.toplevel, targetW, targetH)
+				}
+			})
+			return true
+		}
+		return false
+	}
+	// If the previous resize reverted a stale configure(0, 0) size, GTK 3 may
+	// briefly re-emit that stale size on the next resize's initial configure(0, 0).
+	// Suppress it without forgetting staleW/staleH so a matching snap-back on
+	// release is still caught.
+	if !r.sawSize && r.staleW > 0 && r.staleH > 0 && width == r.staleW && height == r.staleH && (width != r.lastW || height != r.lastH) {
+		return true
+	}
+	if width != r.lastW || height != r.lastH {
+		r.prevW, r.prevH = r.lastW, r.lastH
+		r.lastW, r.lastH = width, height
+		r.sawSize = true
+	}
+	return false
 }
 
 func (w *gtkWindow) startCPU() error {
