@@ -73,7 +73,8 @@ func linuxApplication(plan buildPlan, program []byte, category string, icons []l
 	return debpkg.Package{
 		Executable: plan.executable, ID: loaded.App.ID, Name: loaded.App.Name, Version: strings.Replace(loaded.App.Version, "-", "~", 1), Arch: plan.arch,
 		Maintainer: maintainer, Homepage: loaded.Linux.Homepage, Comment: loaded.Linux.Comment, Category: category,
-		Keywords: loaded.Linux.Keywords, URLSchemes: loaded.App.URLSchemes, FileTypes: linuxFileTypes(loaded.App.FileTypes),
+		Keywords: loaded.Linux.Keywords, Locales: loaded.Linux.Locales,
+		URLSchemes: loaded.App.URLSchemes, FileTypes: linuxFileTypes(loaded.App.FileTypes),
 		Program: program, Icons: icons,
 	}
 }
@@ -189,7 +190,8 @@ func packageLinux(request packageRequest) error {
 	if request.wants("tar.gz") || request.wants("pkgbuild") {
 		spec := tarball.Linux{
 			Executable: plan.executable, Name: loaded.App.Name, Version: loaded.App.Version, Arch: plan.arch,
-			Comment: loaded.Linux.Comment, Category: category, Keywords: loaded.Linux.Keywords, URLSchemes: loaded.App.URLSchemes, FileTypes: linuxFileTypes(loaded.App.FileTypes), Program: program,
+			Comment: loaded.Linux.Comment, Category: category, Keywords: loaded.Linux.Keywords, Locales: loaded.Linux.Locales,
+			URLSchemes: loaded.App.URLSchemes, FileTypes: linuxFileTypes(loaded.App.FileTypes), Program: program,
 		}
 		if largest.Pixels > 0 {
 			spec.Icon, spec.IconPixels = largest.PNG, largest.Pixels
@@ -228,7 +230,7 @@ func packageLinux(request packageRequest) error {
 	if request.wants("appimage") {
 		spec := appimage.Spec{
 			Executable: plan.executable, Name: loaded.App.Name, Version: loaded.App.Version, Arch: plan.arch,
-			Comment: loaded.Linux.Comment, Category: category, Keywords: loaded.Linux.Keywords,
+			Comment: loaded.Linux.Comment, Category: category, Keywords: loaded.Linux.Keywords, Locales: loaded.Linux.Locales,
 			URLSchemes: loaded.App.URLSchemes, FileTypes: linuxFileTypes(loaded.App.FileTypes),
 			Program: program, Icons: icons, Modified: tarball.SourceDate(),
 		}

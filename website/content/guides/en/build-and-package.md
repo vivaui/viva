@@ -70,9 +70,20 @@ out = "build"
 min_system = "12.0"            # the macOS the program is compiled for; default and floor 12.0
 category = "public.app-category.productivity"
 entitlements = "app.entitlements"   # optional: signed into the bundle with the hardened runtime
+
+[linux]
+comment = "Take notes"
+keywords = ["notes", "text"]
+
+[linux.locales.zh_CN]
+name = "笔记"
+comment = "记录笔记"
+keywords = ["笔记", "文本"]
 ```
 
 The file is decoded strictly. An unknown table or key, a duplicate or a value of the wrong type is an error that names the line, so a typo never changes what gets built. `[mac.dmg]` shapes the window the `.dmg` opens in: `background` (a PNG, tagged 144 dpi for a 2x picture; its size in points is the window's size), `icon_size`, and `app_position` / `applications_position` as `[x, y]` points from the window's top left to an icon's middle. Without it the image opens in a 540×380 window with a plain light ground and an arrow from the application to the Applications shortcut. There are also `[mac.info]` for extra `Info.plist` strings, `[windows]` (publisher, install scope, URL) and `[linux]` (menu category, comment, maintainer, Debian dependencies, Arch dependencies, keywords) for the installers.
+
+To translate the Linux application menu, add a `[linux.locales.<locale>]` table for each locale. Translate any subset of the fields. Keep the default `name` in `[app]` and the defaults for any translated `comment` or `keywords` in `[linux]`. The translations apply only to the `.desktop` file.
 
 ## Release builds
 
