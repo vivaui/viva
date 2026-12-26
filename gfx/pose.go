@@ -148,7 +148,10 @@ func (canvas *Canvas) EndPose() {
 	if !fade && transform.scale == 1 && transform.offset == (Point{}) && !transform.turned() {
 		return
 	}
-	transform.apply(canvas, open, fade, fade)
+	if fade {
+		vectorizeBorderBackings(canvas, open.rectangles)
+	}
+	transform.apply(canvas, open, fade)
 	// What is seen is what is hit: a press lands on the tab where it is drawn,
 	// not where the layout will put it once it has arrived.
 	for index := open.hits; index < len(canvas.hits); index++ {
