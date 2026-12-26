@@ -1,6 +1,6 @@
 // Package inputnumber is the opt-in page control for a number field: a text
-// field that holds a number, with a button on each side that steps it down and
-// up. A page keeps an InputNumber in its model beside the number it edits:
+// field with two step buttons at its right edge. A page keeps an InputNumber
+// in its model beside the number it edits:
 //
 //	m.port = inputnumber.New().Min(1).Max(65535)
 //	// in the page:
@@ -271,23 +271,30 @@ func (n *InputNumber) View(label string, value *float64) ui.Box {
 		n.show(*value)
 	}
 	n.field.ReadOnly = n.readOnly
-	row := ui.Row().Gap(4).Items(ui.Center)
+	theme := ui.PageTheme()
+	// Leave room for two 24px targets even at compact density.
+	height := max(26, theme.Metrics.ControlHeight)
+	size := max(24, height-8)
+	inset := (height - size) / 2
+	row := ui.Row().Items(ui.Center).PadRight(inset)
 	row.Children(func() {
-		step := ui.Button(n.decrease).Icon(minusIcon).IconOnly().Outline().Disabled(n.readOnly || *value <= n.min)
-		if step.Clicked() {
-			n.stepBy(-1)
-		}
 		var options []ui.Option
 		if !n.fieldID.IsZero() {
 			options = n.fieldOpt[:]
 		}
-		field := ui.TextField(&n.field, label, n.hint, options...).Grow(1).TextCenter()
+		field := ui.TextFieldBase(&n.field, label, n.hint, options...).Grow(1).MinHeight(height).
+			PadSides(0, inset, 0, theme.Metrics.TextInsetX())
 		field.OnKey(n.keyFn)
 		if field.Submitted() {
 			n.commit()
 		}
-		step = ui.Button(n.increase).Icon(plusIcon).IconOnly().Outline().Disabled(n.readOnly || *value >= n.max)
-		if step.Clicked() {
+		step := func(name string, icon gfx.Icon, atLimit bool) bool {
+			return ui.Button(name).Icon(icon).IconOnly().Ghost().Height(size).Shrink(0).Disabled(n.readOnly || atLimit).Clicked()
+		}
+		if step(n.decrease, minusIcon, *value <= n.min) {
+			n.stepBy(-1)
+		}
+		if step(n.increase, plusIcon, *value >= n.max) {
 			n.stepBy(1)
 		}
 		now := ui.Canvas().Focused() == n.field.ID && !n.field.ID.IsZero()
@@ -299,6 +306,11 @@ func (n *InputNumber) View(label string, value *float64) ui.Box {
 			n.field.Invalid = !ok && n.field.Text() != ""
 		}
 		n.focused = now
+		// The field and buttons share one surface and keep separate hit regions.
+		look := ui.CurrentFrame().TextEntryLook(theme, gfx.State{
+			Focused: now, Invalid: n.field.Invalid, Warning: n.field.Warning, Disabled: n.field.Disabled,
+		})
+		row.Background(look.Fill).Stroke(look.BorderWidth, look.Border).Radius(look.Radius).Shadow(look.Shadow)
 	})
 	return row
 }
