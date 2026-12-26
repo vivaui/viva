@@ -314,8 +314,13 @@ func TestNativeTextInputKeyRouting(t *testing.T) {
 			t.Fatalf("single-line focus key %v was consumed by AppKit", key)
 		}
 	}
-	if nativeTextInputShouldInterpretKey(true, false, true, int(input.KeyTab)) {
-		t.Fatal("composing Tab changed its existing application routing")
+	for _, multiline := range []bool{false, true} {
+		if !nativeTextInputShouldInterpretKey(true, multiline, true, int(input.KeyTab)) {
+			t.Fatalf("composing Tab did not reach the input method (multiline=%t)", multiline)
+		}
+		if nativeTextInputShouldInterpretKey(true, multiline, false, int(input.KeyTab)) {
+			t.Fatalf("Tab outside composition did not return to the application (multiline=%t)", multiline)
+		}
 	}
 	for _, key := range []input.Key{input.KeyEnter, input.KeyEscape} {
 		if !nativeTextInputShouldInterpretKey(true, false, true, int(key)) {
