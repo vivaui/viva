@@ -242,7 +242,8 @@ func (m *model) page() {
   `ui/chart`, `ui/sidebar`. Its state type is named by role, not by repeating the package: `calendar.State`,
   `message.Row`, `attachment.Card`. Use `cal`, `msg`, `pic` for locals; a model field may keep the noun
   (`m.calendar`) because a selector never shadows a package.
-- Windows: `ui/desktop` shows a page in a window of the platform (`desktop.Run`, `desktop.OpenWindow`, `desktop.Configure`, `desktop.Application`, `desktop.OpenFiles`); it is the one page package that links the platform runtime, so a page, a component and their tests import `ui` alone.
+- Windows: `ui/desktop` shows a page in a window of the platform (`desktop.Run`, `desktop.OpenWindow`, `desktop.Configure`, `desktop.Application`, `desktop.OpenFiles`); it is the one page package that starts the platform runtime, so a page, a component and their tests import `ui` alone.
+- Another process: `ui/remoteview` shows a window that another process paints with package `remote` (`remoteview.New` on the connection, then `view.Box()`), and hands it the keyboard, the pointer, text input and accessibility requests; it imports `app` as `ui/desktop` does.
 - Editors and visuals: `ui/codeeditor`, `ui/textview`, `ui/chart`, `ui/markdown`, `ui/image`, `ui/video`, `ui/calendar`, `ui/carousel`,
   `ui/columnresize`, `ui/reordergrid`. Navigation and overlays: `ui/command`, `ui/menubar`, `ui/navigationmenu`,
   `ui/sidebar`, `ui/hovercard`. Data and inputs: `ui/avatar`, `ui/avatareditor`, `ui/attachment`, `ui/metriccard`,
