@@ -266,6 +266,9 @@ func (state *linuxWindowState) command(command uint32, data []byte) error {
 		}
 	case commandWake:
 	case commandHide:
+		if !state.hidden {
+			win.frame.restoreMaximized = win.frame.maximized
+		}
 		state.hidden = true
 		state.exposed = false
 		win.api.unmapWindow(win.connection, win.id)
@@ -278,6 +281,8 @@ func (state *linuxWindowState) command(command uint32, data []byte) error {
 			state.config.OnVisibility(false)
 		}
 	case commandShow:
+		restoreMaximized := win.frame.restoreMaximized
+		win.frame.restoreMaximized = false
 		if state.config.WindowMode == platform.WindowNotification {
 			if state.hidden {
 				x, y := win.panelOrigin(state.config)
@@ -292,12 +297,19 @@ func (state *linuxWindowState) command(command uint32, data []byte) error {
 		win.api.mapWindow(win.connection, win.id)
 		if state.config.WindowMode == platform.WindowNotification {
 			win.sendToRoot(win.frame.stateAtom, [5]uint32{1, win.frame.above, 0, sourceApp})
-		} else if win.topmostConfigured.Load() {
-			action := uint32(0)
-			if win.topmost.Load() {
-				action = 1
+		} else {
+			if restoreMaximized && state.config.WindowMode != platform.WindowPanel && state.config.WindowMode != platform.WindowPreview && win.frame.maximizedVertical != 0 && win.frame.maximizedHorizontal != 0 {
+				win.frame.maximizePending = true
+				win.frame.maximizeTarget = true
+				win.sendToRoot(win.frame.stateAtom, [5]uint32{netWMStateAdd, win.frame.maximizedVertical, win.frame.maximizedHorizontal, sourceApp})
 			}
-			win.sendToRoot(win.frame.stateAtom, [5]uint32{action, win.frame.above, 0, sourceApp})
+			if win.topmostConfigured.Load() {
+				action := uint32(0)
+				if win.topmost.Load() {
+					action = 1
+				}
+				win.sendToRoot(win.frame.stateAtom, [5]uint32{action, win.frame.above, 0, sourceApp})
+			}
 		}
 		if state.config.WindowMode != platform.WindowPanel && state.config.WindowMode != platform.WindowNotification {
 			if err := state.requestActivation(); err != nil {

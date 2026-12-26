@@ -62,6 +62,7 @@ type frameState struct {
 	// fullscreenMonitors is _NET_WM_FULLSCREEN_MONITORS (fullscreen_linux.go).
 	fullscreenMonitors     uint32
 	maximized              bool
+	restoreMaximized       bool
 	maximizePending        bool
 	maximizeTarget         bool
 	lastPress              uint32
@@ -239,6 +240,26 @@ func (win *window) observeWindowState(atoms []uint32) bool {
 	return vertical && horizontal
 }
 
+// applyMaximizedState updates the maximized state from a window manager read,
+// preserving the snapshot while hidden and ignoring stale reads while a
+// maximize/restore request is pending.
+func (win *window) applyMaximizedState(maximized bool, beforeFullscreen bool) (changed, notified bool) {
+	if win.frame.restoreMaximized {
+		// Ignore withdrawn-state updates while hidden so the window manager
+		// clearing _NET_WM_STATE on unmap does not lose the maximized state.
+		return beforeFullscreen != win.fullscreen.Load(), win.fullscreenNotified
+	}
+	if win.frame.maximizePending {
+		if maximized == win.frame.maximizeTarget {
+			win.frame.maximizePending = false
+		} else {
+			maximized = win.frame.maximizeTarget
+		}
+	}
+	changed, notified = win.setMaximized(maximized)
+	return changed || beforeFullscreen != win.fullscreen.Load(), notified || win.fullscreenNotified
+}
+
 // propertyChanged follows the window state, and reports whether the maximized
 // or fullscreen state changed, which the buttons show, and whether an
 // application callback ran for the change.
@@ -268,9 +289,8 @@ func (win *window) propertyChanged(event *xcbPropertyEvent) (changed, notified b
 	if err != nil {
 		return false, false, err
 	}
-	win.frame.maximizePending = false
-	changed, notified = win.setMaximized(maximized)
-	return changed || beforeFullscreen != win.fullscreen.Load(), notified || win.fullscreenNotified, nil
+	changed, notified = win.applyMaximizedState(maximized, beforeFullscreen)
+	return changed, notified, nil
 }
 
 // readMinimized reports whether WM_STATE says the window is iconic. A manager
