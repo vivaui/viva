@@ -269,6 +269,12 @@ func BenchmarkFindBarPaint(b *testing.B) {
 		snapshot FindBarSnapshot
 	}{
 		{name: "find_only", snapshot: findOnly},
+		{name: "find_only_selection", snapshot: func() FindBarSnapshot {
+			snapshot := findOnly
+			snapshot.FindInSelectionID = gfx.Item(12)
+			snapshot.FindInSelection = true
+			return snapshot
+		}()},
 		{name: "replace_default", snapshot: defaultReplace},
 		{name: "replace_compact", snapshot: compactReplace},
 	} {
@@ -433,5 +439,86 @@ func TestGoToLineBarIsOneFieldWithinItsBounds(t *testing.T) {
 	var narrow gfx.Canvas
 	if field := PaintGoToLine(&narrow, theme, gfx.Rect{Width: 120}, GoToLineSnapshot{Input: InputSnapshot{ID: gfx.Item(1)}}); field.Width > 120 {
 		t.Fatalf("a narrow bar's field is %v wide", field.Width)
+	}
+}
+
+func TestFindBarFindInSelectionToggle(t *testing.T) {
+	theme := gfx.LightTheme()
+	snapshot := findBarFixture(false)
+	snapshot.FindInSelectionID = gfx.Item(12)
+	snapshot.FindInSelection = true
+	snapshot.Labels.FindInSelection = "Find in Selection"
+	var canvas gfx.Canvas
+	layout := PaintFindBar(&canvas, theme, gfx.Rect{X: 20, Y: 30, Width: 480}, snapshot)
+	hits := hitsByID(&canvas)
+	selection, ok := hits[gfx.Item(12)]
+	if !ok {
+		t.Fatal("the Find in Selection toggle was not declared")
+	}
+	if !selection.Checked || !selection.Selected || selection.Role != gfx.RoleButton {
+		t.Fatalf("selection toggle = %+v, want a checked button", selection)
+	}
+	if selection.Label != "Find in Selection" || selection.Hint != "Find in Selection" {
+		t.Fatalf("selection toggle label=%q hint=%q", selection.Label, selection.Hint)
+	}
+	if selection.Bounds.X < layout.Bounds.X || selection.Bounds.X+selection.Bounds.Width > layout.Bounds.X+layout.Bounds.Width+0.01 {
+		t.Fatalf("selection toggle %+v leaves the bar %+v", selection.Bounds, layout.Bounds)
+	}
+	previous, next, close := hits[gfx.Item(3)].Bounds, hits[gfx.Item(4)].Bounds, hits[gfx.Item(5)].Bounds
+	if !(previous.X < next.X && next.X < selection.Bounds.X && selection.Bounds.X < close.X) {
+		t.Fatalf("button order previous=%v next=%v selection=%v close=%v", previous, next, selection.Bounds, close)
+	}
+
+	var disabledCanvas gfx.Canvas
+	snapshot.FindInSelection = false
+	snapshot.FindInSelectionDisabled = true
+	PaintFindBar(&disabledCanvas, theme, gfx.Rect{X: 20, Y: 30, Width: 480}, snapshot)
+	disabled := hitsByID(&disabledCanvas)[gfx.Item(12)]
+	if !disabled.Disabled || disabled.Checked || disabled.Selected {
+		t.Fatalf("disabled selection toggle = %+v", disabled)
+	}
+}
+
+func TestFindBarMinWidthIncludesFindInSelection(t *testing.T) {
+	snapshot := findBarFixture(false)
+	without := FindBarMinWidth(snapshot)
+	snapshot.FindInSelectionID = gfx.Item(12)
+	with := FindBarMinWidth(snapshot)
+	if want := without + findBarButton + findBarGap; with != want {
+		t.Fatalf("minimum width with Find in Selection = %v, want %v", with, want)
+	}
+}
+
+func TestFindBarStatusGrowsForLongLabelsAndGivesWayWhenNarrow(t *testing.T) {
+	theme := gfx.LightTheme()
+	snapshot := findBarFixture(false)
+	snapshot.Status = "Invalid regular expression"
+	var canvas gfx.Canvas
+	layout := PaintFindBar(&canvas, theme, gfx.Rect{Width: 480}, snapshot)
+	if layout.Status.Width <= findBarStatus-findBarGap {
+		t.Fatalf("long status width = %v, want it to grow past %v", layout.Status.Width, findBarStatus-findBarGap)
+	}
+	painted := ""
+	for _, entry := range canvas.Texts() {
+		if entry.Value == snapshot.Status {
+			painted = entry.Value
+		}
+	}
+	if painted != snapshot.Status {
+		t.Fatalf("long status was not painted in full at 480px; painted %q", painted)
+	}
+	if layout.Find.Width < findBarMinField {
+		t.Fatalf("long status squeezed the field to %v", layout.Find.Width)
+	}
+
+	var narrow gfx.Canvas
+	narrowSnapshot := findBarFixture(false)
+	narrowSnapshot.Status = "Invalid regular expression"
+	narrowLayout := PaintFindBar(&narrow, theme, gfx.Rect{Width: FindBarMinWidth(narrowSnapshot)}, narrowSnapshot)
+	if narrowLayout.Status.Width != 0 {
+		t.Fatalf("narrow bar kept status width %v", narrowLayout.Status.Width)
+	}
+	if narrowLayout.Find.Width < findBarMinField-0.01 {
+		t.Fatalf("narrow field width = %v, want at least %v", narrowLayout.Find.Width, findBarMinField)
 	}
 }
