@@ -450,7 +450,7 @@ static CGPathRef viva_web_outline(NSRect bounds, CGFloat requested, BOOL flipped
 // parts in cuts are masked off, so Viva's picture shows, and do not take the pointer, so Viva does.
 @interface VivaWebView : WKWebView {
     NSArray<NSValue *> *_cuts;   // the parts that refuse the pointer
-    NSArray<NSValue *> *_masks;  // the parts whose picture is cut away
+    NSArray<NSNumber *> *_radii; // one per visible cut, before the input-only covers
     VivaWebBridge *_bridge;
     NSTrackingArea *_tracking;
     CGFloat _topCornerRadius;
@@ -458,7 +458,7 @@ static CGPathRef viva_web_outline(NSRect bounds, CGFloat requested, BOOL flipped
 }
 - (void)setTopCornerRadius:(CGFloat)radius;
 - (void)setBridge:(VivaWebBridge *)bridge;
-- (void)setCutRects:(NSArray<NSValue *> *)cuts masks:(NSArray<NSValue *> *)masks;
+- (void)setCutRects:(NSArray<NSValue *> *)cuts radii:(NSArray<NSNumber *> *)radii;
 - (void)cancelSchemeTasks;
 - (void)setDevToolsOpened:(BOOL)opened;
 - (void)closeDevTools;
@@ -525,7 +525,7 @@ static BOOL viva_web_dispatch_edit_action(NSView *web, NSResponder *first, SEL a
 
 - (void)dealloc {
     [_cuts release];
-    [_masks release];
+    [_radii release];
     [_bridge release];
     [_tracking release];
     [super dealloc];
@@ -587,7 +587,7 @@ static BOOL viva_web_dispatch_edit_action(NSView *web, NSResponder *first, SEL a
     if (self.layer == nil) {
         return;
     }
-    if (_masks.count == 0 && _topCornerRadius == 0) {
+    if (_radii.count == 0 && _topCornerRadius == 0) {
         self.layer.mask = nil;
         return;
     }
@@ -595,9 +595,14 @@ static BOOL viva_web_dispatch_edit_action(NSView *web, NSResponder *first, SEL a
     mask.frame = self.layer.bounds;
     CGMutablePathRef path = CGPathCreateMutable();
     CGPathAddRect(path, NULL, self.bounds);
-    for (NSValue *value in _masks) {
-        NSRect cut = [self convertRect:value.rectValue fromView:self.superview];
-        CGPathAddRect(path, NULL, cut);
+    for (NSUInteger i = 0; i < _radii.count; i++) {
+        NSRect cut = [self convertRect:_cuts[i].rectValue fromView:self.superview];
+        CGFloat radius = _radii[i].doubleValue;
+        if (radius > 0) {
+            CGPathAddRoundedRect(path, NULL, cut, radius, radius);
+        } else {
+            CGPathAddRect(path, NULL, cut);
+        }
     }
     mask.path = path;
     mask.fillRule = kCAFillRuleEvenOdd;
@@ -615,16 +620,16 @@ static BOOL viva_web_dispatch_edit_action(NSView *web, NSResponder *first, SEL a
     self.layer.mask = mask;
 }
 
-- (void)setCutRects:(NSArray<NSValue *> *)cuts masks:(NSArray<NSValue *> *)masks {
-    if ([cuts isEqualToArray:_cuts] && [masks isEqualToArray:_masks]) {
+- (void)setCutRects:(NSArray<NSValue *> *)cuts radii:(NSArray<NSNumber *> *)radii {
+    if ([cuts isEqualToArray:_cuts] && [radii isEqualToArray:_radii]) {
         return;
     }
     [cuts retain];
     [_cuts release];
     _cuts = cuts;
-    [masks retain];
-    [_masks release];
-    _masks = masks;
+    [radii retain];
+    [_radii release];
+    _radii = radii;
     [self applyMask];
 }
 
@@ -1051,16 +1056,16 @@ void viva_web_place(void *web, int shown, double x, double y, double width, doub
         }
         CGFloat top = host.bounds.size.height;
         NSMutableArray<NSValue *> *rects = [NSMutableArray arrayWithCapacity:count];
-        NSMutableArray<NSValue *> *masks = [NSMutableArray arrayWithCapacity:visibleCount];
+        NSMutableArray<NSNumber *> *radii = [NSMutableArray arrayWithCapacity:visibleCount];
         for (size_t index = 0; index < count; index++) {
-            const double *cut = cuts + index * 4;
+            const double *cut = cuts + index * 5;
             NSValue *rect = [NSValue valueWithRect:NSMakeRect(cut[0], top - cut[1] - cut[3], cut[2], cut[3])];
             [rects addObject:rect];
             if (index < visibleCount) {
-                [masks addObject:rect];
+                [radii addObject:@(cut[4])];
             }
         }
-        [view setCutRects:rects masks:masks];
+        [view setCutRects:rects radii:radii];
         if (!shown) {
             view.hidden = YES;
             return;

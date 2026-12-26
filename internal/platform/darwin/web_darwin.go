@@ -53,6 +53,7 @@ type webState struct {
 	rectangles []render.Rectangle
 	labels     []platform.TextLabel
 	cuts       []gfx.Rect
+	masks      []gfx.Clip
 	scratch    []C.double
 }
 
@@ -72,7 +73,8 @@ type darwinWeb struct {
 	failure platform.WebProcessFailure
 	// placed is where the page was last put, to leave AppKit alone when nothing changed.
 	placed  platform.NativeView
-	cutsSet []gfx.Rect
+	cutsSet []gfx.Clip
+	visible int
 	shown   bool
 }
 
@@ -379,23 +381,28 @@ func (w *webState) layout(force bool) {
 			}
 			continue
 		}
-		w.cuts = platform.NativeCuts(view, w.rectangles, w.labels, w.cuts[:0])
-		visible := len(w.cuts)
-		w.cuts = platform.NativeCovers(view, w.cuts)
-		if !force && page.shown && page.placed.Bounds == view.Bounds && slices.Equal(page.cutsSet, w.cuts) {
+		w.cuts = platform.NativeCutsWithMasks(view, w.rectangles, w.labels, w.cuts[:0], &w.masks)
+		visible := len(w.masks)
+		w.cuts = platform.NativeCovers(view, w.cuts[:0])
+		for _, cover := range w.cuts {
+			w.masks = append(w.masks, gfx.Clip{Bounds: cover})
+		}
+		if !force && page.shown && page.placed.Bounds == view.Bounds && page.visible == visible && slices.Equal(page.cutsSet, w.masks) {
 			continue
 		}
-		page.placed, page.cutsSet, page.shown = view, append(page.cutsSet[:0], w.cuts...), true
+		page.placed, page.visible, page.shown = view, visible, true
+		page.cutsSet = append(page.cutsSet[:0], w.masks...)
 		w.scratch = w.scratch[:0]
-		for _, cut := range w.cuts {
-			w.scratch = append(w.scratch, C.double(cut.X), C.double(cut.Y), C.double(cut.Width), C.double(cut.Height))
+		for _, mask := range w.masks {
+			cut := mask.Bounds
+			w.scratch = append(w.scratch, C.double(cut.X), C.double(cut.Y), C.double(cut.Width), C.double(cut.Height), C.double(mask.Radius))
 		}
 		var cuts *C.double
 		if len(w.scratch) > 0 {
 			cuts = &w.scratch[0]
 		}
 		b := view.Bounds
-		C.viva_web_place(page.native, 1, C.double(b.X), C.double(b.Y), C.double(b.Width), C.double(b.Height), cuts, C.size_t(visible), C.size_t(len(w.cuts)))
+		C.viva_web_place(page.native, 1, C.double(b.X), C.double(b.Y), C.double(b.Width), C.double(b.Height), cuts, C.size_t(visible), C.size_t(len(w.masks)))
 	}
 }
 

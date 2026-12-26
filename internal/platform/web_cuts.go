@@ -1,6 +1,8 @@
 package platform
 
 import (
+	"slices"
+
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/render"
 	"github.com/vivaui/viva/internal/scene"
@@ -12,24 +14,45 @@ import (
 // what Viva draws shows and takes the pointer. Touching parts are joined, so a menu is one cut and
 // not a hundred. The result is appended to into.
 func NativeCuts(view NativeView, rectangles []render.Rectangle, labels []TextLabel, into []gfx.Rect) []gfx.Rect {
+	return NativeCutsWithMasks(view, rectangles, labels, into, nil)
+}
+
+// NativeCutsWithMasks also records the shape of each new cut for adapters that
+// can mask a page to a curve. A card can extend past the page: its corners are
+// those of the whole card, not those of the part the page intersects. A non-nil
+// masks slice is replaced, one shape per new rectangle.
+func NativeCutsWithMasks(view NativeView, rectangles []render.Rectangle, labels []TextLabel, into []gfx.Rect, masks *[]gfx.Clip) []gfx.Rect {
 	start := len(into)
-	add := func(b gfx.Rect) {
+	if masks != nil {
+		*masks = (*masks)[:0]
+	}
+	add := func(b gfx.Rect, mask gfx.Clip) {
 		b = intersectRect(b, view.Bounds)
 		if b.Width <= 0 || b.Height <= 0 {
 			return
 		}
-		into = joinRect(into, start, b)
+		if mask.Radius == 0 {
+			mask.Bounds = b
+		}
+		into = joinRect(into, start, b, masks, mask)
 	}
 	for i := range rectangles {
 		r := &rectangles[i]
 		if r.Layer <= view.Layer || r.Kind == scene.KindShadow || r.Color.Alpha <= 0 {
 			continue
 		}
-		b := gfx.Rect{X: r.Bounds.X, Y: r.Bounds.Y, Width: r.Bounds.Width, Height: r.Bounds.Height}
-		if r.Clipped {
-			b = intersectRect(b, gfx.Rect{X: r.Clip.X, Y: r.Clip.Y, Width: r.Clip.Width, Height: r.Clip.Height})
+		b := gfx.Rect(r.Bounds)
+		var mask gfx.Clip
+		if masks != nil && r.Radius > 0 {
+			mask = gfx.Clip{Bounds: b, Radius: min(r.Radius, b.Width/2, b.Height/2)}
 		}
-		add(b)
+		if r.Clipped {
+			b = intersectRect(b, gfx.Rect(r.Clip))
+			if mask.Radius > 0 && intersectRect(b, view.Bounds) != intersectRect(mask.Bounds, view.Bounds) {
+				mask = gfx.Clip{} // the scissor cuts through the visible part of the card
+			}
+		}
+		add(b, mask)
 	}
 	for i := range labels {
 		l := &labels[i]
@@ -40,7 +63,7 @@ func NativeCuts(view NativeView, rectangles []render.Rectangle, labels []TextLab
 		if l.Clipped {
 			b = intersectRect(b, l.Clip)
 		}
-		add(b)
+		add(b, gfx.Clip{})
 	}
 	return into
 }
@@ -53,7 +76,7 @@ func NativeCovers(view NativeView, into []gfx.Rect) []gfx.Rect {
 	start := len(into)
 	for _, cover := range view.Covers {
 		if b := intersectRect(cover, view.Bounds); b.Width > 0 && b.Height > 0 {
-			into = joinRect(into, start, b)
+			into = joinRect(into, start, b, nil, gfx.Clip{})
 		}
 	}
 	return into
@@ -69,21 +92,52 @@ func intersectRect(a, b gfx.Rect) gfx.Rect {
 }
 
 // joinRect adds b to the rectangles from start on, joining it with any it touches.
-func joinRect(list []gfx.Rect, start int, b gfx.Rect) []gfx.Rect {
+func joinRect(list []gfx.Rect, start int, b gfx.Rect, masks *[]gfx.Clip, mask gfx.Clip) []gfx.Rect {
 	for merged := true; merged; {
 		merged = false
 		for i := start; i < len(list); i++ {
 			o := list[i]
 			if o.X <= b.X+b.Width && b.X <= o.X+o.Width && o.Y <= b.Y+b.Height && b.Y <= o.Y+o.Height {
 				left, top := min(o.X, b.X), min(o.Y, b.Y)
-				b = gfx.Rect{X: left, Y: top, Width: max(o.X+o.Width, b.X+b.Width) - left, Height: max(o.Y+o.Height, b.Y+b.Height) - top}
-				list = append(list[:i], list[i+1:]...)
+				b = gfx.Rect{X: left, Y: top, Width: max(o.Right(), b.Right()) - left, Height: max(o.Bottom(), b.Bottom()) - top}
+				if masks != nil {
+					j := i - start
+					other := (*masks)[j]
+					switch {
+					case roundCutContains(other, mask):
+						mask = other
+					case !roundCutContains(mask, other):
+						mask = gfx.Clip{Bounds: b}
+					}
+					*masks = slices.Delete(*masks, j, j+1)
+				}
+				list = slices.Delete(list, i, i+1)
 				merged = true
 				break
 			}
 		}
 	}
+	if masks != nil {
+		*masks = append(*masks, mask)
+	}
 	return append(list, b)
+}
+
+// A joined cut keeps a rounded outline only while all other paint fits inside
+// it. Inset fills of a rounded border share the outer corner's centre.
+func roundCutContains(outer, inner gfx.Clip) bool {
+	if outer.Radius == 0 {
+		return false
+	}
+	x := min(inner.Bounds.X-outer.Bounds.X, outer.Bounds.Right()-inner.Bounds.Right())
+	y := min(inner.Bounds.Y-outer.Bounds.Y, outer.Bounds.Bottom()-inner.Bounds.Bottom())
+	if x < 0 || y < 0 {
+		return false
+	}
+	// Shrink both by the inner radius and test the most exposed corner.
+	r := max(outer.Radius-inner.Radius, 0)
+	dx, dy := max(r-x, 0), max(r-y, 0)
+	return dx*dx+dy*dy <= r*r
 }
 
 // WebBridgeScript is what every page is given before its own scripts run: window.viva, with
