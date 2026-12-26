@@ -47,9 +47,19 @@ type earcutScratch struct {
 // the outer shape and the remaining rings are holes. Consecutive duplicate
 // points and rings of fewer than three points are dropped first.
 func (canvas *Canvas) earClipRings(color Color) {
+	canvas.triangulateRings()
+	scratch := &canvas.earcut
+	for at := 0; at < len(scratch.triangles); at += 3 {
+		points, mask := scratch.triangle(at)
+		canvas.appendTriangleEdges(points[0], points[1], points[2], color, mask)
+	}
+}
+
+func (canvas *Canvas) triangulateRings() {
 	scratch := &canvas.earcut
 	scratch.points = scratch.points[:0]
 	scratch.ends = scratch.ends[:0]
+	scratch.triangles = scratch.triangles[:0]
 	start := int32(0)
 	for _, end := range canvas.ringEnds {
 		ring := canvas.ringPoints[start:end]
@@ -78,7 +88,6 @@ func (canvas *Canvas) earClipRings(color Color) {
 	}
 
 	scratch.nodes = scratch.nodes[:0]
-	scratch.triangles = scratch.triangles[:0]
 	outer := scratch.linkedList(scratch.points[:scratch.ends[0]], 0, true)
 	if outer < 0 || scratch.nodes[outer].next == scratch.nodes[outer].prev {
 		return
@@ -100,21 +109,21 @@ func (canvas *Canvas) earClipRings(color Color) {
 		}
 	}
 	scratch.earcutLinked(outer, 0)
+}
 
-	for at := 0; at+2 < len(scratch.triangles); at += 3 {
-		a, b, c := scratch.triangles[at], scratch.triangles[at+1], scratch.triangles[at+2]
-		mask := uint8(0)
-		if scratch.outlineEdge(a, b) {
-			mask |= 1 << 0
-		}
-		if scratch.outlineEdge(b, c) {
-			mask |= 1 << 1
-		}
-		if scratch.outlineEdge(c, a) {
-			mask |= 1 << 2
-		}
-		canvas.appendTriangleEdges(scratch.points[a], scratch.points[b], scratch.points[c], color, mask)
+func (scratch *earcutScratch) triangle(at int) ([3]Point, uint8) {
+	a, b, c := scratch.triangles[at], scratch.triangles[at+1], scratch.triangles[at+2]
+	mask := uint8(0)
+	if scratch.outlineEdge(a, b) {
+		mask |= 1 << 0
 	}
+	if scratch.outlineEdge(b, c) {
+		mask |= 1 << 1
+	}
+	if scratch.outlineEdge(c, a) {
+		mask |= 1 << 2
+	}
+	return [3]Point{scratch.points[a], scratch.points[b], scratch.points[c]}, mask
 }
 
 // outlineEdge reports whether points i and j are neighbors in one input ring.

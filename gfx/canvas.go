@@ -906,11 +906,10 @@ type Canvas struct {
 	strokeSideB []Point
 	strokeRing  []Point
 	ringPoints  []Point
-	// poseShapes, posePoints and poseMerge are the scratch of turning a posed
+	// poseShapes and posePoints are the scratch of turning a posed
 	// group's rectangles into vector shapes (presence.go).
 	poseShapes      []Triangle
 	posePoints      []Point
-	poseMerge       []Triangle
 	ringEnds        []int32
 	earcut          earcutScratch
 	rings           []ringCacheEntry
@@ -1357,7 +1356,6 @@ func (canvas *Canvas) trim(floor int) {
 	canvas.ringPoints = trimCapacity(canvas.ringPoints, floor)
 	canvas.poseShapes = trimCapacity(canvas.poseShapes, floor)
 	canvas.posePoints = trimCapacity(canvas.posePoints, floor)
-	canvas.poseMerge = trimCapacity(canvas.poseMerge, floor)
 	canvas.ringEnds = trimCapacity(canvas.ringEnds, floor)
 	canvas.parentScratch = trimCapacity(canvas.parentScratch, floor)
 	canvas.consumedScratch = trimCapacity(canvas.consumedScratch, floor)
