@@ -7,7 +7,7 @@ import (
 )
 
 var inputNumberComponent = Component{
-	ID: "input-number", Title: "Input Number", Category: "Forms", Summary: "数字输入：两侧按钮与方向键步进，范围与小数位可配。",
+	ID: "input-number", Title: "Input Number", Category: "Forms", Summary: "用输入框右侧的减号、加号或方向键调整数值，可设置范围与小数位。",
 	Source: "ui/inputnumber/inputnumber.go", paint: (*State).paintInputNumber, initialize: (*State).initializeInputNumber,
 	editable: func(exampleID string) (editableField, bool) {
 		return editableField{ID: inputNumberField, Initial: inputNumberInitial(exampleID)}, true
