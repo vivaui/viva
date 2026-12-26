@@ -93,6 +93,32 @@ func TestSliderVerticalMapsMaximumAtTop(t *testing.T) {
 	}
 }
 
+func TestSliderStyleCentersTheLabelAndThumbOnTheMark(t *testing.T) {
+	var canvas gfx.Canvas
+	canvas.SetMeasurer(func(string, float32, float32) float32 { return 120 })
+	look := &SliderStyle{
+		TrackHeight: 6, ThumbSize: 24,
+		TrackColor: gfx.RGB(20, 30, 40), ActiveColor: gfx.RGB(40, 90, 120),
+		ThumbColor: gfx.RGB(200, 210, 220), ThumbBorder: gfx.RGB(50, 60, 70),
+	}
+	slider := BeginSlider(&canvas, gfx.LightTheme(), gfx.Item(77), gfx.Rect{X: 10, Width: 224}, 25).
+		Style(look).Marks([]SliderMark{{Value: 25, Label: "Extra high reasoning"}})
+	g := slider.Paint("Effort")
+	// A quarter of the way between the centers at 22 and 222.
+	if g.Track.Height != 6 || g.Thumb.Width != 24 || g.Thumb.X+12 != 72 || g.Active.Right() != 72 || slider.ValueAt(72) != 25 {
+		t.Fatalf("track, thumb and pointer disagree at 25%%: %+v", g)
+	}
+	label := canvas.Texts()[0]
+	if label.Bounds.X+60 != 72 || label.Bounds.Width < 120 || label.Bounds.Y < g.Thumb.Bottom() {
+		t.Fatalf("label %v does not center below the thumb at 72", label.Bounds)
+	}
+	r := canvas.Rectangles()
+	if r[0].Color != look.TrackColor || r[1].Color != look.ActiveColor || r[2].Color != look.ActiveColor ||
+		r[2].Bounds.X+4 != 72 || r[4].Color != look.ThumbBorder || r[5].Color != look.ThumbColor {
+		t.Fatalf("styled track, mark and thumb = %+v", r)
+	}
+}
+
 // The groove is the slider's whole length and the thumb never leaves it: at the
 // minimum and the maximum it sits flush with the groove's ends instead of hanging
 // out past them.
