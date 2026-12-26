@@ -1337,6 +1337,38 @@ int main(void) {
         view->recordingContext = nil;
         [method release];
 
+        // A non-terminal field with DisableIME set (such as a masked Secure
+        // field) still routes editing keys like Backspace through AppKit's key
+        // bindings without activating or consulting the input method.
+        {
+            RecordingInputContext *context = [[RecordingInputContext alloc] init];
+            view->recordingContext = context;
+            [view resetText:@"secret"];
+            [view setTerminal:NO];
+            [view setKeyReleases:NO];
+            [view setDisableIME:YES];
+            [view enableKeyCallbacks];
+            view->recordEdits = YES;
+            NSUInteger beforeEdits = view->editEvents;
+            rawEventCount = 0;
+            [view keyDown:keyEvent(@"\x7f", 0)];
+            assert(view->editEvents > beforeEdits);
+            assert(rawEventCount == 0);
+            assert(context->handles == 0);
+            [view keyDown:keyEvent(@"\x08", 0)];
+            assert(view->editEvents > beforeEdits + 1);
+            assert(rawEventCount == 0);
+            assert(context->handles == 0);
+            NSUInteger beforeInsert = view->editEvents;
+            [view keyDown:keyEvent(@"z", 0)];
+            assert(view->editEvents > beforeInsert);
+            assert(context->handles == 0);
+            [view setDisableIME:NO];
+            view->recordEdits = NO;
+            view->recordingContext = nil;
+            [context release];
+        }
+
         // No composition session opens for such a surface, and one that does not
         // ask for that still activates the input context.
         {

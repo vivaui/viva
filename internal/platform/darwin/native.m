@@ -814,6 +814,13 @@ int viva_text_input_should_interpret_key_ex(int enabled, int multiline, int comp
     return key != VIVA_KEY_ENTER || multiline != 0 || composing != 0;
 }
 
+int viva_text_input_should_interpret_key_for_input(int enabled, int multiline, int composing, int enter_routing, int disable_ime, int terminal, int key) {
+    if (disable_ime != 0 && terminal != 0) {
+        return 0;
+    }
+    return viva_text_input_should_interpret_key_ex(enabled, multiline, composing, enter_routing, key);
+}
+
 static BOOL viva_test_pointer_enabled(void) {
     const char *value = getenv("VIVA_TEST_POINTER_DOWN");
     return value != NULL && value[0] == '1' && value[1] == '\0';
@@ -2443,10 +2450,9 @@ static int viva_navigation_command(SEL selector) {
     if (key == 0 && characters.length > 0) {
         key = viva_terminal_key_code([characters characterAtIndex:0]);
     }
-    if (!_textDisableIME &&
-        !viva_text_input_row_key_is_raw(_textInputEnabled && _textPlaced, _hasMarkedText, key, command) &&
+    if (!viva_text_input_row_key_is_raw(_textInputEnabled && _textPlaced, _hasMarkedText, key, command) &&
         !viva_text_input_navigation_key_is_raw(_textInputEnabled && _textNavigationKeys, _hasMarkedText, key) &&
-        viva_text_input_should_interpret_key_ex(_textInputEnabled, _textInputMultiline, _hasMarkedText, _textEnterRouting && viva_modifier_flags(event.modifierFlags) == 0, key)) {
+        viva_text_input_should_interpret_key_for_input(_textInputEnabled, _textInputMultiline, _hasMarkedText, _textEnterRouting && viva_modifier_flags(event.modifierFlags) == 0, _textDisableIME, _textTerminal, key)) {
         [self interpretKeyEvent:event];
         return;
     }

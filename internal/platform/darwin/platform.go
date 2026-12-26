@@ -1145,6 +1145,13 @@ func nativeTextInputShouldInterpretKeyEx(enabled, multiline, composing, enterRou
 	) != 0
 }
 
+func nativeTextInputShouldInterpretKeyForInput(enabled, multiline, composing, enterRouting, disableIME, terminal bool, key int) bool {
+	return C.viva_text_input_should_interpret_key_for_input(
+		C.int(boolInt(enabled)), C.int(boolInt(multiline)), C.int(boolInt(composing)),
+		C.int(boolInt(enterRouting)), C.int(boolInt(disableIME)), C.int(boolInt(terminal)), C.int(key),
+	) != 0
+}
+
 func textBytes(value string) unsafe.Pointer {
 	if value == "" {
 		return nil

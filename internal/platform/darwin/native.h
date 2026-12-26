@@ -681,6 +681,13 @@ int viva_text_input_should_interpret_key(int enabled, int multiline, int composi
 // that asked for it sends Return to the application as a raw key event while it
 // stays multi-line and nothing is composing.
 int viva_text_input_should_interpret_key_ex(int enabled, int multiline, int composing, int enter_routing, int key);
+// viva_text_input_should_interpret_key_for_input decides whether the fallback
+// path of keyDown routes a key to AppKit's text system when DisableIME is set:
+// terminal and remote-desktop surfaces stay raw while DisableIME is enabled,
+// whereas a non-terminal field (such as a masked Secure input with the IME off)
+// still sends editing keys like Backspace, Delete and arrows through AppKit's
+// key bindings.
+int viva_text_input_should_interpret_key_for_input(int enabled, int multiline, int composing, int enter_routing, int disable_ime, int terminal, int key);
 // viva_text_input_row_key_is_raw says whether a key typed into a field that lays
 // its rows out itself goes to the application as a raw key event (1) rather than
 // to the text system, which knows one line: the keys that move between rows, and
