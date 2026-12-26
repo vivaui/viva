@@ -20,7 +20,9 @@ func runNativeApplication(start platform.ApplicationStart) error {
 
 func windowShellCapabilities() Capability {
 	if linuxplatform.UsingWayland() {
-		return 0
+		// The GTK Wayland shell takes files out through GDK's drag source; the
+		// other window-shell capabilities remain with the X11 shell.
+		return capabilityFileDrag
 	}
 	return capabilityFileDrag | capabilityTransparentWindow | capabilityWindowBlur | capabilityWindowBlurRadius
 }

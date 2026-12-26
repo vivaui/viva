@@ -226,6 +226,8 @@ func (a *gtkApplication) OpenWindow(config platform.Config) (platform.Window, er
 		g.connect(w.area, "drag-drop", cb.dragDrop, data)
 		g.connect(w.area, "drag-data-received", cb.dragData, data)
 	}
+	g.connect(w.area, "drag-data-get", cb.sourceDataGet, data)
+	g.connect(w.area, "drag-end", cb.sourceDragEnd, data)
 	g.connect(w.toplevel, "delete-event", cb.deleteEvent, data)
 	g.connect(w.toplevel, "destroy", cb.destroy, data)
 	g.connect(w.toplevel, "map", cb.mapped, data)
@@ -546,6 +548,7 @@ func (w *gtkWindow) cleanup() {
 		return
 	}
 	w.closed = true
+	w.cancelFileDrag()
 	w.closeDecoration()
 	for _, v := range w.views {
 		v.release()

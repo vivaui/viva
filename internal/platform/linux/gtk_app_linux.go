@@ -62,6 +62,8 @@ type gtkApplication struct {
 	clipboardBytes               map[uintptr][]byte
 	clipboardGeneration          uintptr
 	clipboardWatch               gtkClipboardWatch
+	// sourceDrag is the one native drag the application has running, for the GDK event filter.
+	sourceDrag *gtkFileDrag
 }
 
 // gtkTasks are the functions other goroutines asked the loop to run.
@@ -129,6 +131,7 @@ func runGTK(g *gtkLibrary, waylandReady bool, start platform.ApplicationStart) e
 		application.destroyAll()
 		return err
 	}
+	g.gdkEventHandlerSet(callbacks().gdkEvent, 0, 0)
 	if len(application.windows) > 0 && !application.stopping {
 		application.mainRunning = true
 		g.main()
@@ -332,7 +335,7 @@ func typeNameOf(g *gtkLibrary, object uintptr) string {
 // frees a callback and allows a fixed number, so a window must not make its own. The window a call
 // is for travels in the data pointer, as its id.
 type gtkCallbacks struct {
-	task, descriptor, settings, dragMotion, dragLeave, dragDrop, dragData, event, capturePress, draw, allocate, destroy, deleteEvent, mapped, unmapped, commit, preeditStart, preedit, preeditEnd, surrounding, deleteSurrounding, retireIME, releaseIME, redraw, webMessage, webLoad, webFailed, webProcessTerminated, webScheme, webDecide, webCreate, webDownload, webDestination, webDownloadFailed, webDownloadFinished uintptr
+	task, descriptor, settings, dragMotion, dragLeave, dragDrop, dragData, sourceDataGet, sourceDragEnd, gdkEvent, event, capturePress, draw, allocate, destroy, deleteEvent, mapped, unmapped, commit, preeditStart, preedit, preeditEnd, surrounding, deleteSurrounding, retireIME, releaseIME, redraw, webMessage, webLoad, webFailed, webProcessTerminated, webScheme, webDecide, webCreate, webDownload, webDestination, webDownloadFailed, webDownloadFinished uintptr
 }
 
 var (
@@ -390,6 +393,29 @@ func callbacks() *gtkCallbacks {
 			dragData: purego.NewCallback(func(widget, context, x, y, data, info, t, id uintptr) uintptr {
 				if w := gtkWindowByID(id); w != nil {
 					w.dragData(context, int32(x), int32(y), data, uint32(t))
+				}
+				return 0
+			}),
+			// void drag-data-get(widget, context, selection_data, info, time).
+			sourceDataGet: purego.NewCallback(func(widget, context, data, info, t, id uintptr) uintptr {
+				if w := gtkWindowByID(id); w != nil {
+					w.sourceDataGet(context, data, uint32(info))
+				}
+				return 0
+			}),
+			// void drag-end(widget, context).
+			sourceDragEnd: purego.NewCallback(func(widget, context, id uintptr) uintptr {
+				if w := gtkWindowByID(id); w != nil {
+					w.sourceDragEnd(context)
+				}
+				return 0
+			}),
+			// void (*GdkEventFunc)(GdkEvent *event, gpointer data).
+			gdkEvent: purego.NewCallback(func(event, data uintptr) uintptr {
+				if a := gtkRunning.Load(); a != nil {
+					if !a.deferFileDragEvent(event) {
+						a.g.gtkMainDoEvent(event)
+					}
 				}
 				return 0
 			}),

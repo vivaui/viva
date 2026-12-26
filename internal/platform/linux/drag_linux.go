@@ -15,11 +15,12 @@ import (
 	"github.com/vivaui/viva/internal/platform"
 )
 
-// Dragging files out of a window is XDND from the source's side: the window
+// Dragging files out of an X11 window is XDND from the source's side: the window
 // under the pointer is told what the drag carries, follows the pointer with
 // XdndPosition, and the target either answers XdndStatus (it takes the drop) or
 // ignores it. The files themselves are the XdndSelection the target reads when
-// the drop happens, as text/uri-list.
+// the drop happens, as text/uri-list. The GTK shell's Wayland source is in
+// gtk_drag_source_linux.go.
 //
 // X11 file managers only copy files that already exist, so a drag of promised
 // content is staged first: the application's Open and List write a private
@@ -68,11 +69,13 @@ func StartFileDrag(paths []string, allowed platform.DragEffect) error {
 	if len(paths) == 0 {
 		return fmt.Errorf("linux: no files to drag out of the window")
 	}
-	win := activeWindow.Load()
-	if win == nil || win.connection == 0 {
-		return fmt.Errorf("linux: dragging files out needs a running window")
+	if win := activeWindow.Load(); win != nil && win.connection != 0 {
+		return win.startDragOut(paths, nil)
 	}
-	return win.startDragOut(paths, nil)
+	if win := activeGTKWindow(); win != nil {
+		return win.startFileDragOut(paths, nil)
+	}
+	return fmt.Errorf("linux: dragging files out needs a running window")
 }
 
 // StartFilePromiseDrag takes promised files out of the window handling the
@@ -82,11 +85,13 @@ func StartFilePromiseDrag(files []platform.FilePromise) error {
 	if len(files) == 0 {
 		return fmt.Errorf("linux: no files to drag out of the window")
 	}
-	win := activeWindow.Load()
-	if win == nil || win.connection == 0 {
-		return fmt.Errorf("linux: dragging files out needs a running window")
+	if win := activeWindow.Load(); win != nil && win.connection != 0 {
+		return win.startDragOut(nil, files)
 	}
-	return win.startDragOut(nil, files)
+	if win := activeGTKWindow(); win != nil {
+		return win.startFileDragOut(nil, files)
+	}
+	return fmt.Errorf("linux: dragging files out needs a running window")
 }
 
 func (win *window) startDragOut(paths []string, files []platform.FilePromise) error {
