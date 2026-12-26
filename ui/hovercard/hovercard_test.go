@@ -183,14 +183,54 @@ func TestCardUsesTheCallersAnchorGeometry(t *testing.T) {
 	if content.ID.IsZero() {
 		t.Fatal("the open card declared no content hit")
 	}
-	if content.Bounds.X < anchor.Bounds.X+anchor.Bounds.Width {
-		t.Fatalf("card at %+v is not to the right of the anchor %+v", content.Bounds, anchor.Bounds)
+	if gap := content.Bounds.X - anchor.Bounds.Right(); gap != hovercard.DefaultSideOffset {
+		t.Fatalf("card gap = %v, want %v", gap, hovercard.DefaultSideOffset)
 	}
 	if got, want := content.Bounds.Y+content.Bounds.Height/2, anchor.Bounds.Y+anchor.Bounds.Height/2; abs(got-want) > 1 {
 		t.Fatalf("card center Y = %v, anchor center Y = %v; Align(Center) did not center it", got, want)
 	}
 	if !d.hasText("Ada Lovelace") {
 		t.Fatal("the card did not paint its title")
+	}
+}
+
+func TestCardSurfaceAndOffsets(t *testing.T) {
+	fill, border := gfx.RGB(12, 35, 31), gfx.RGB(38, 63, 72)
+	view, _ := viewWithCard(true, func(card *hovercard.Card) {
+		ui.PopupLayer(7)
+		card.Fill, card.Border, card.Radius, card.Shadow = fill, border, 5, gfx.ShadowXS
+		card.Offset, card.AlignOffset = 14, -22
+		card.Align(hovercard.Start)
+	})
+	d := openPage(t, view)
+	anchor := d.hit("Profile").Bounds
+	d.move(center(anchor))
+	d.advance(testOpenDelay)
+	panel := d.hit("Ada Lovelace")
+	if panel.Bounds.X != anchor.X-22 || panel.Bounds.Y != anchor.Bottom()+14 {
+		t.Fatalf("card at %+v, want gap 14 and shift -22 from %+v", panel.Bounds, anchor)
+	}
+	if panel.Layer != 7 || panel.Role != gfx.RoleGroup || panel.Focusable {
+		t.Fatalf("want a non-focusable group on the popup layer, got %+v", panel)
+	}
+
+	var filled, outlined bool
+	shadows := 0
+	for _, p := range d.driver.Snapshot().Primitives {
+		if p.Layer != panel.Layer {
+			continue
+		}
+		switch {
+		case p.Kind == app.RectanglePrimitive && p.Bounds == panel.Bounds:
+			outlined = p.Color == border && p.Radius == 5
+		case p.Kind == app.RectanglePrimitive && p.Bounds == panel.Bounds.Inset(gfx.All(1)):
+			filled = p.Color == fill && p.Radius == 4
+		case p.Kind == app.ShadowPrimitive && p.Bounds == panel.Bounds:
+			shadows++
+		}
+	}
+	if !filled || !outlined || shadows != 1 {
+		t.Fatalf("card surface on layer %d: fill=%v border=%v shadows=%d, want custom colors, radius and ShadowXS", panel.Layer, filled, outlined, shadows)
 	}
 }
 
