@@ -2539,6 +2539,16 @@ static int viva_navigation_command(SEL selector) {
         [first isKindOfClass:[NSView class]] && [(NSView *)first isDescendantOf:self]) {
         return [super performKeyEquivalent:event];
     }
+    if (_textInputEnabled && _textTerminal && _keyEventsEnabled && _callbackHandle != 0 && !_hasMarkedText &&
+        (modifiers & NSEventModifierFlagControl) != 0 && (modifiers & NSEventModifierFlagCommand) == 0) {
+        // AppKit asks the main menu for key equivalents before keyDown. In a
+        // terminal, a Control chord belongs to the application's shortcut
+        // handler and then the terminal: a menu entry rebound to Control+C,
+        // for example, must not run Copy over the shell's interrupt. keyDown
+        // offers the shortcut and sends what it declines as a raw terminal key.
+        [self keyDown:event];
+        return YES;
+    }
     if (_textInputEnabled && _textTerminal && modifiers == NSEventModifierFlagCommand) {
         // A terminal has no selection to edit yet; only paste is meant here.
         if ([characters isEqualToString:@"v"] || [characters isEqualToString:@"V"]) {
