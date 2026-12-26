@@ -18,6 +18,7 @@ import (
 // Labeled column. Ranges refer to contiguous slices of MarkdownView's backing
 // arrays in exact emission order.
 type mdRowSpan struct {
+	code, line       int32 // one-based code block and gutter number, zero when absent
 	y, bottom        float32
 	pieceLo, pieceHi int32
 	boxLo, boxHi     int32

@@ -51,6 +51,30 @@ func (v *MarkdownView) words() string {
 	return out.String()
 }
 
+func TestMarkdownCodeBlockLayout(t *testing.T) {
+	const text = "中文\t012345678901234567890123456789"
+	source := "```go\n" + text + "\n\nlast\n```\n\n[after](https://example.org/)"
+	style := MarkdownStyle{CodeBlock: func(i int) MarkdownCodeStyle {
+		return MarkdownCodeStyle{HeaderHeight: 30, FirstLine: 700, NoWrap: true}
+	}}
+	view, doc := layoutMarkdown(t, source, 100, style)
+	code := view.Codes()[0]
+	if code.ContentWidth <= code.Body.Width || view.rowSpans[2].line != 702 || code.Text != text+"\n\nlast" {
+		t.Fatal(code)
+	}
+	view.Paint(markdownCanvas(), MarkdownPaint{CodeOffset: func(int) float32 { return code.ContentWidth }})
+	style.CodeBlock = func(int) MarkdownCodeStyle { return MarkdownCodeStyle{HeaderHeight: 30, Folded: true} }
+	view.Layout(markdownCanvas(), style, doc, 100)
+	if view.Codes()[0].Bounds.Height != 30 || view.Anchors()[1].Top >= code.Bounds.Height || view.Link(0) != "https://example.org/" {
+		t.Fatal(view.Anchors())
+	}
+	style.CodeBlock = func(int) MarkdownCodeStyle { return MarkdownCodeStyle{FirstLine: 1} }
+	view.Layout(markdownCanvas(), style, doc, 100)
+	if view.rowSpans[0].line != 1 || view.rowSpans[1].line != 0 || !strings.HasPrefix(view.PlainText(), text) {
+		t.Fatal(view.PlainText())
+	}
+}
+
 func TestMarkdownSelectionRangeClampsAndOrders(t *testing.T) {
 	const digits = "0123456789" // ASCII, so every offset is a rune boundary
 	tests := []struct {

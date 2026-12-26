@@ -1,6 +1,7 @@
 package components
 
 import (
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -45,6 +46,9 @@ type MarkdownStyle struct {
 	// CodeInset keeps this much of the right side of every code block free of
 	// text: room for a button the application paints over the block.
 	CodeInset float32
+	// CodeBlock customizes a fenced block by its document block index.
+	// Layout again after changing an option. Disables incremental LayoutAppend.
+	CodeBlock func(int) MarkdownCodeStyle
 	// DecorateSpan, when set, is asked for each inline span while laying out.
 	// A decoration with ok true draws the span as an inline badge: its box
 	// takes PadX on both sides (changing wrapping) and PadY above and below
@@ -184,9 +188,23 @@ func MarkdownLookFor(theme gfx.Theme) MarkdownLook {
 	}
 }
 
+// MarkdownCodeStyle reserves a header drawn by the host. FirstLine is the
+// one-based number of the first logical line, or zero for no gutter.
+type MarkdownCodeStyle struct {
+	HeaderHeight   float32
+	FirstLine      int
+	Folded, NoWrap bool
+}
+
 // MarkdownCode is a fenced code block of a laid-out document: where it is, so
 // the application can put a copy button on it, and what it holds.
 type MarkdownCode struct {
+	// Body excludes the header, padding and line numbers. ContentWidth
+	// is the widest logical line when wrapping is off.
+	Body         gfx.Rect
+	ContentWidth float32
+	Block        int // index in Document.Blocks for a customized code block
+	cell, size   float32
 	Bounds gfx.Rect // relative to the origin the document is painted at
 	Text   string
 }
@@ -194,6 +212,9 @@ type MarkdownCode struct {
 // MarkdownPaint says where and how to paint a MarkdownView.
 type MarkdownPaint struct {
 	Look MarkdownLook
+	// CodeOffset returns a horizontal scroll offset in pixels by document
+	// block index for unwrapped code. Line numbers stay fixed.
+	CodeOffset func(int) float32
 	// X and Y are where the top-left corner of the document goes.
 	X, Y float32
 	// Clip is the visible part of the canvas. Nothing outside it is painted
@@ -884,7 +905,7 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 	}
 	// What a later layout can resume from: after the last block, once the whole
 	// document is laid out.
-	v.resume.valid = true
+	v.resume.valid = style.CodeBlock == nil
 	v.resume.width, v.resume.size, v.resume.lineHeight = width, style.Size, style.LineHeight
 	v.resume.headingAlign, v.resume.fillTables, v.resume.monoFace, v.resume.codeInset = style.HeadingAlign, style.FillTables, style.MonoFace, style.CodeInset
 	v.resume.bodyFace, v.resume.codeSize, v.resume.fontGeneration = style.Face, style.CodeSize, canvas.FontGeneration()
@@ -1055,10 +1076,23 @@ func (l *mdLayout) code(b *markdown.Block, x, width, y float32, from int, top fl
 	if cell <= 0 {
 		cell = size * 0.6
 	}
-	cols := max(int((width-2*style.codePadX()-style.CodeInset)/cell), 4)
+	code := MarkdownCode{Text: b.Text}
+	var opts MarkdownCodeStyle
+	if style.CodeBlock != nil {
+		code.Block = len(v.blockSpans)
+		opts = style.CodeBlock(code.Block)
+		y += max(opts.HeaderHeight, 0)
+		code.cell, code.size = cell, size
+	}
+	gutter := float32(0)
+	if opts.FirstLine > 0 && !opts.Folded {
+		gutter = float32(len(strconv.Itoa(opts.FirstLine+strings.Count(b.Text, "\n")))+2) * cell
+	}
+	code.Body = gfx.Rect{X: x + style.codePadX() + gutter, Y: y, Width: max(width-2*style.codePadX()-style.CodeInset-gutter, 0)}
+	cols := max(int(code.Body.Width/cell), 4)
 	at := from
 	text := b.Text[from:]
-	for lineIndex := lines; ; lineIndex++ {
+	for lineIndex := lines; !opts.Folded; lineIndex++ {
 		source, rest, more := cutLine(text)
 		if lineIndex > 0 {
 			v.plain = append(v.plain, '\n')
@@ -1070,6 +1104,7 @@ func (l *mdLayout) code(b *markdown.Block, x, width, y float32, from int, top fl
 			marked = v.hl
 		}
 		column := 0
+		pieceLo := int32(len(v.pieces))
 		for start := 0; ; {
 			if l.lines >= markdownMaxLines {
 				more = false
@@ -1078,7 +1113,10 @@ func (l *mdLayout) code(b *markdown.Block, x, width, y float32, from int, top fl
 			end, done := monoBreak(line[start:], cols)
 			end += start
 			end = codeBreak(line, bound, start, end)
-			pieceLo := int32(len(v.pieces))
+			left := code.Body.X
+			if opts.NoWrap {
+				left += float32(column) * cell
+			}
 			if end > start {
 				chunk := line[start:end]
 				plainLo := int32(len(v.plain))
@@ -1089,7 +1127,7 @@ func (l *mdLayout) code(b *markdown.Block, x, width, y float32, from int, top fl
 				}
 				piece := mdPiece{
 					plainLo: plainLo, plainHi: int32(len(v.plain)), codeCol: int32(column), cell: cell, spread: true,
-					text: chunk, x: x + style.codePadX(), y: y, w: float32(monoCells(chunk)) * cell, h: height,
+					text: chunk, x: left, y: y, w: float32(monoCells(chunk)) * cell, h: height,
 					size: size, weight: gfx.WeightRegular, color: mdColText, mono: true, link: -1,
 				}
 				piece.runLo = int32(len(v.runs))
@@ -1098,10 +1136,24 @@ func (l *mdLayout) code(b *markdown.Block, x, width, y float32, from int, top fl
 				v.pieces = append(v.pieces, piece)
 				column += monoCells(chunk)
 			}
-			v.rowSpans = append(v.rowSpans, mdRowSpan{
-				y: y, bottom: y + height,
-				pieceLo: pieceLo, pieceHi: int32(len(v.pieces)),
-			})
+			// Keep viewport-sized pieces even without wrapping so paint can
+			// seek directly to the visible columns of a long logical line.
+			if opts.NoWrap && !done && end < len(line) {
+				start = end
+				continue
+			}
+			row := mdRowSpan{y: y, bottom: y + height, pieceLo: pieceLo, pieceHi: int32(len(v.pieces))}
+			if opts.NoWrap || opts.FirstLine > 0 {
+				row.code = int32(len(v.codes) + 1)
+				if opts.FirstLine > 0 && (start == 0 || opts.NoWrap) {
+					row.line = int32(opts.FirstLine + lineIndex)
+				}
+				if opts.NoWrap {
+					code.ContentWidth = max(code.ContentWidth, float32(column)*cell)
+				}
+			}
+			v.rowSpans = append(v.rowSpans, row)
+			pieceLo = row.pieceHi
 			l.lines++
 			y += height
 			start = end
@@ -1114,16 +1166,21 @@ func (l *mdLayout) code(b *markdown.Block, x, width, y float32, from int, top fl
 		}
 		at += len(text) - len(rest)
 		text = rest
-		if l.lastBlock {
+		if l.lastBlock && style.CodeBlock == nil {
 			// Every line but the last one is whole: what a later layout of a
 			// longer text resumes from.
 			l.markCode(at, y, top, lineIndex+1)
 		}
 	}
+	code.Body.Height = y - code.Body.Y
 	y += style.codePadY()
+	if opts.Folded {
+		y = top + max(opts.HeaderHeight, 1)
+	}
 	rect := gfx.Rect{X: x, Y: top, Width: width, Height: y - top}
 	v.boxes = append(v.boxes, mdBox{kind: mdBoxCode, x: rect.X, y: rect.Y, w: rect.Width, h: rect.Height})
-	v.codes = append(v.codes, MarkdownCode{Bounds: rect, Text: b.Text})
+	code.Bounds = rect
+	v.codes = append(v.codes, code)
 	return y
 }
 
@@ -2348,9 +2405,33 @@ func (v *MarkdownView) Paint(canvas *gfx.Canvas, p MarkdownPaint) {
 		}
 	}
 	v.visitVisibleRows(firstBlk, lastBlk, clipped, clipTop, clipBottom, func(row *mdRowSpan) {
-		for index := row.pieceLo; index < row.pieceHi; index++ {
-			paintPiece(&v.pieces[index])
+		pieces := v.pieces[row.pieceLo:row.pieceHi]
+		if row.code == 0 {
+			for i := range pieces {
+				paintPiece(&pieces[i])
+			}
+			return
 		}
+		code := &v.codes[row.code-1]
+		left, right := code.Body.X, code.Body.X+code.Body.Width
+		if row.line > 0 {
+			label := strconv.Itoa(int(row.line))
+			w := float32(len(label)) * code.cell
+			canvas.Label(label, gfx.Rect{X: p.X + left - w - 2*code.cell, Y: p.Y + row.y, Width: w, Height: row.bottom - row.y},
+				gfx.TextStyle{Size: code.size, Color: look.Muted, Mono: true, MonoFace: v.face})
+		}
+		offset := float32(0)
+		if p.CodeOffset != nil && code.ContentWidth > code.Body.Width {
+			offset = min(max(p.CodeOffset(code.Block), 0), code.ContentWidth-code.Body.Width)
+		}
+		canvas.Clip(gfx.Rect{X: p.X + left, Y: p.Y + row.y, Width: code.Body.Width, Height: row.bottom - row.y})
+		first := sort.Search(len(pieces), func(i int) bool { return pieces[i].x+pieces[i].w > left+offset })
+		for i := first; i < len(pieces) && pieces[i].x < right+offset; i++ {
+			piece := pieces[i]
+			piece.x -= offset
+			paintPiece(&piece)
+		}
+		canvas.Unclip()
 	})
 
 	// Pass 5: clickable link hits & hover underlines.
