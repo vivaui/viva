@@ -79,7 +79,7 @@ func packageDarwin(request packageRequest) error {
 	default:
 		fmt.Fprintf(output, "  icon     %s\n", displayPath(icon))
 	}
-	reportOpening(output, loaded.App, false)
+	reportOpening(output, loaded.App, "darwin", false)
 
 	if signing.signs() {
 		if err := signing.signPath(runSigningTool, result.Path, true); err != nil {

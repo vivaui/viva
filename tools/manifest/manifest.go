@@ -99,6 +99,24 @@ type FileType struct {
 	// net.daringfireball.markdown. Empty leaves LSItemContentTypes out and
 	// relies on CFBundleTypeExtensions alone.
 	UTI string
+	// Platforms restricts which target packages register the type, each
+	// "darwin", "windows" or "linux". Empty registers it on every target that
+	// can represent it.
+	Platforms []string
+}
+
+// EnabledOn reports whether packages for target, one of "darwin", "windows"
+// or "linux", register the type. An empty Platforms list enables every target.
+func (kind FileType) EnabledOn(target string) bool {
+	if len(kind.Platforms) == 0 {
+		return true
+	}
+	for _, platform := range kind.Platforms {
+		if platform == target {
+			return true
+		}
+	}
+	return false
 }
 
 // Build holds settings shared by every target.
@@ -250,6 +268,7 @@ type document struct {
 			Extensions []string `toml:"extensions"`
 			MIME       string   `toml:"mime"`
 			UTI        string   `toml:"uti"`
+			Platforms  []string `toml:"platforms"`
 		} `toml:"file_types"`
 	} `toml:"app"`
 	Build struct {
@@ -291,7 +310,7 @@ type document struct {
 // knownKeys lists the keys of each table, for error messages.
 var knownKeys = map[string][]string{
 	"app":            {"executable", "file_types", "icon", "id", "languages", "name", "package", "url_schemes", "version"},
-	"app.file_types": {"extensions", "mime", "name", "uti"},
+	"app.file_types": {"extensions", "mime", "name", "platforms", "uti"},
 	"build":          {"out", "tags"},
 	"web":            {"package"},
 	"mac":            {"category", "copyright", "dmg", "entitlements", "info", "min_system"},
@@ -324,7 +343,7 @@ func Parse(name, dir, source string) (*Manifest, error) {
 		URLSchemes: doc.App.URLSchemes, Languages: doc.App.Languages,
 	}
 	for _, kind := range doc.App.FileTypes {
-		manifest.App.FileTypes = append(manifest.App.FileTypes, FileType{Name: kind.Name, Extensions: kind.Extensions, MIME: kind.MIME, UTI: kind.UTI})
+		manifest.App.FileTypes = append(manifest.App.FileTypes, FileType{Name: kind.Name, Extensions: kind.Extensions, MIME: kind.MIME, UTI: kind.UTI, Platforms: kind.Platforms})
 	}
 	manifest.Build = Build{Tags: doc.Build.Tags, Out: orDefault(doc.Build.Out, base.Build.Out)}
 	manifest.Web = Web{Package: doc.Web.Package}
@@ -390,7 +409,7 @@ func expectedKind(path []string) string {
 		return "a table ([" + joined + "])"
 	case "app.file_types":
 		return "an array of tables ([[app.file_types]])"
-	case "app.file_types.extensions":
+	case "app.file_types.extensions", "app.file_types.platforms":
 		return "an array of strings"
 	case "build.tags", "linux.depends", "linux.keywords", "app.url_schemes", "app.languages":
 		return "an array of strings"
@@ -518,6 +537,21 @@ func (app *App) validateFileTypes() error {
 		}
 		if len(kind.Extensions) == 0 && kind.UTI == "" {
 			return fail(index, "extensions", "needs at least one extension or a UTI, such as [\"md\"] or \"public.folder\"")
+		}
+		seenPlatforms := map[string]bool{}
+		for _, platform := range kind.Platforms {
+			switch platform {
+			case "darwin", "windows", "linux":
+			default:
+				return fail(index, "platforms", "%q is not a target; use \"darwin\", \"windows\" or \"linux\"", platform)
+			}
+			if seenPlatforms[platform] {
+				return fail(index, "platforms", "%q is listed twice", platform)
+			}
+			seenPlatforms[platform] = true
+		}
+		if len(kind.Extensions) == 0 && !kind.EnabledOn("darwin") {
+			return fail(index, "platforms", "has no extension, so it is only registered on darwin; add extensions or include \"darwin\"")
 		}
 		for _, extension := range kind.Extensions {
 			if !extensionPattern.MatchString(extension) {
