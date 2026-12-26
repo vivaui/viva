@@ -55,6 +55,35 @@ func TestKeysymFollowsTheLayoutAndLevelTheStateNames(t *testing.T) {
 	}
 }
 
+func TestPolishRussianGroupsResolveXKBAndCompatibilityStates(t *testing.T) {
+	keymap := &xcbKeymap{first: 38, last: 43, perKeycode: 10, keysyms: []uint32{
+		'a', 'A', 0x6c6, 0x6e6, 0x1b1, 0x1a1, 0, 0, 0, 0,
+		's', 'S', 0x6d9, 0x6f9, 0x1b6, 0x1a6, 0, 0, 0, 0,
+		'd', 'D', 0x6d7, 0x6f7, 0x00f0, 0x00d0, 0, 0, 0, 0,
+		'f', 'F', 0x6c1, 0x6e1, 0x00e6, 0x00c6, 0, 0, 0, 0,
+		'g', 'G', 0x6d0, 0x6f0, 0x03bf, 0x03bd, 0, 0, 0, 0,
+		'h', 'H', 0x6d2, 0x6f2, 0x0ad1, 0x1002022, 0, 0, 0, 0,
+	}}
+	for _, test := range []struct {
+		name  string
+		state uint16
+		want  string
+	}{
+		{name: "compatibility state chooses Polish level three", state: xcbMod2 | xcbMod5, want: "ąśðæŋ’"},
+		{name: "XKB state chooses Russian group two", state: xcbMod2 | 1<<xcbGroupShift, want: "фывапр"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var got string
+			for keycode := uint8(38); keycode <= 43; keycode++ {
+				got += keymap.text(keycode, test.state)
+			}
+			if got != test.want {
+				t.Fatalf("resolved text = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestAGroupTheKeyDoesNotHaveFallsBackToTheFirst(t *testing.T) {
 	keymap := &xcbKeymap{first: 10, last: 10, perKeycode: 2, keysyms: []uint32{'x', 'X'}}
 	if got := keymap.keysym(10, 1<<xcbGroupShift); got != 'x' {
