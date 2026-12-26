@@ -74,8 +74,15 @@ every Windows 10 release or graphics driver.
   notification can retry it; paints do not continually retry a failed call.
 - DirectComposition creation or pipeline initialization failure releases its
   resources and attempts the ordinary window swap chain, taking the
-  no-redirection-bitmap style back off the window. Failure of that renderer is
-  still an application error.
+  no-redirection-bitmap style back off a window that set it. Failure of that
+  renderer is still an application error.
+- Transparent windows (static `Transparent` and dynamic `WindowTransparency`)
+  keep their DWM redirection surface: DirectComposition still composes the
+  frame into it, so GDI capture such as BitBlt, including OBS's default window
+  capture for window classes outside its graphics-capture list, reads the
+  composed picture instead of black. Material-only windows and drag previews
+  keep the no-redirection-bitmap style because they rely on DWM drawing behind
+  their content.
 - Transparent render targets use premultiplied clears and grayscale text
   coverage. While a material is active this holds for every text of the window,
   including text over an opaque control fill: ClearType needs to know what is
@@ -88,7 +95,9 @@ every Windows 10 release or graphics driver.
 `app.Config.WindowTransparency` is supported on titled and custom-titlebar
 windows. A non-nil callback opts the window into DirectComposition at creation,
 as `WindowBackdrop` does, and the clear switches between opaque `ClearColor` and
-a fully transparent surface without reopening the window. While the clear is
+a fully transparent surface without reopening the window. Unlike a material-only
+window, it keeps the DWM redirection surface so capture sees the composed frame.
+While the clear is
 opaque the window is an opaque render target and text uses ClearType; while it
 is transparent, or a material is active, text uses grayscale coverage and is
 rasterized again. `OnTransparentChange` reports whether the desktop shows

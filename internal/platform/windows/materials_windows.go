@@ -24,21 +24,29 @@ func (state *windowState) backdropWindowStyle() uintptr {
 	if state.config.WindowMode == platform.WindowPreview {
 		return wsExNoRedirectionBitmap
 	}
-	if state.config.WindowBackdrop != nil && nativeBackdropAPI() != backdropUnavailable {
-		return wsExNoRedirectionBitmap
-	}
 	// A transparent window is composed by DirectComposition from a premultiplied
 	// swap chain, which is what lets the clear color's alpha reach the desktop.
-	// Dynamic transparency keeps that surface for the window's lifetime so the
-	// clear color can switch between opaque and transparent without reopening it.
+	// Dynamic transparency keeps that composition for the window's lifetime so
+	// the clear color can switch between opaque and transparent without
+	// reopening it. The window keeps its DWM redirection surface either way:
+	// applyTransparent turns the opaque sheet off, and without this style DWM
+	// composes the frame into the surface, so GDI capture such as BitBlt (and
+	// OBS's default window capture for classes outside its WGC list) reads the
+	// picture instead of black.
 	if state.config.Transparent || state.transparency.Enabled() {
+		return 0
+	}
+	// A native material is drawn by DWM behind the window, where an opaque
+	// redirection surface would cover it.
+	if state.config.WindowBackdrop != nil && nativeBackdropAPI() != backdropUnavailable {
 		return wsExNoRedirectionBitmap
 	}
 	return 0
 }
 
 func (state *windowState) configureBackdropRenderer() {
-	state.renderer.composition = state.backdropWindowStyle() != 0
+	state.renderer.composition = state.backdropWindowStyle() != 0 ||
+		state.config.Transparent || state.transparency.Enabled()
 }
 
 func (state *windowState) activeBackdrop() bool { return state.backdropActive }

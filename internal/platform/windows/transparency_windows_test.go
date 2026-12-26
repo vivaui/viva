@@ -16,8 +16,11 @@ func TestDynamicWindowTransparencyNeedsComposition(t *testing.T) {
 	}
 	state := &windowState{window: 1, config: config}
 	state.transparency = config.DynamicTransparency()
-	if !state.transparency.Enabled() || state.backdropWindowStyle() != wsExNoRedirectionBitmap {
-		t.Fatal("a dynamic transparency window did not opt into composition at creation")
+	if !state.transparency.Enabled() {
+		t.Fatal("a dynamic transparency window did not enable dynamic transparency")
+	}
+	if style := state.backdropWindowStyle(); style&wsExNoRedirectionBitmap != 0 {
+		t.Fatalf("a dynamic transparency window dropped its redirection surface: style %#x", style)
 	}
 	state.configureBackdropRenderer()
 	if !state.renderer.usesComposition() {
@@ -26,6 +29,33 @@ func TestDynamicWindowTransparencyNeedsComposition(t *testing.T) {
 	config.WindowMode = platform.WindowPanel
 	if (&windowState{window: 1, config: config}).backdropWindowStyle() != 0 {
 		t.Fatal("a panel accepted dynamic transparency")
+	}
+}
+
+// OBS captures windows outside its WGC list with BitBlt, which reads only the
+// DWM redirection surface: a material window that also shows the desktop
+// through must keep that surface while staying composed.
+func TestDynamicTransparencyWithMaterialKeepsRedirectionSurface(t *testing.T) {
+	config := platform.Config{
+		WindowMode: platform.WindowCustomTitlebar,
+		WindowMaterials: platform.WindowMaterials{
+			WindowBackdrop: func() platform.BackdropStyle {
+				return platform.BackdropStyle{Kind: platform.BackdropMica}
+			},
+		},
+		WindowTransparency: func() bool { return false },
+	}
+	state := &windowState{window: 1, config: config}
+	state.transparency = config.DynamicTransparency()
+	if !state.transparency.Enabled() {
+		t.Fatal("dynamic transparency was not enabled")
+	}
+	if style := state.backdropWindowStyle(); style&wsExNoRedirectionBitmap != 0 {
+		t.Fatalf("a material with dynamic transparency dropped its redirection surface: style %#x", style)
+	}
+	state.configureBackdropRenderer()
+	if !state.renderer.usesComposition() {
+		t.Fatal("a material with dynamic transparency did not select the composition renderer")
 	}
 }
 

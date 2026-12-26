@@ -25,15 +25,35 @@ func TestBackdropUnconfiguredKeepsOrdinaryRenderer(t *testing.T) {
 
 // A transparent window is composed by DirectComposition, since only a premultiplied swap chain
 // lets the clear color's alpha reach the desktop; one that did not ask keeps the ordinary renderer.
+// It keeps the DWM redirection surface so GDI capture such as BitBlt reads the composed frame.
 func TestTransparentWindowIsComposed(t *testing.T) {
 	state := &windowState{window: 1}
 	state.config.Transparent = true
-	if state.backdropWindowStyle() != wsExNoRedirectionBitmap {
-		t.Fatal("a transparent window needs the composition style")
+	if style := state.backdropWindowStyle(); style&wsExNoRedirectionBitmap != 0 {
+		t.Fatalf("a transparent window dropped its redirection surface: style %#x", style)
 	}
 	state.configureBackdropRenderer()
 	if !state.renderer.usesComposition() {
 		t.Fatal("a transparent window did not select the composition renderer")
+	}
+}
+
+// A material window without desktop transparency relies on DWM drawing the
+// material behind its composed content, so it keeps no redirection surface.
+func TestMaterialWindowKeepsCompositionStyle(t *testing.T) {
+	if nativeBackdropAPI() == backdropUnavailable {
+		t.Skip("no supported material")
+	}
+	state := &windowState{window: 1}
+	state.config.WindowMaterials.WindowBackdrop = func() platform.BackdropStyle {
+		return platform.BackdropStyle{Kind: platform.BackdropMica}
+	}
+	if style := state.backdropWindowStyle(); style&wsExNoRedirectionBitmap == 0 {
+		t.Fatalf("a material window kept a redirection surface: style %#x", style)
+	}
+	state.configureBackdropRenderer()
+	if !state.renderer.usesComposition() {
+		t.Fatal("a material window did not select the composition renderer")
 	}
 }
 
