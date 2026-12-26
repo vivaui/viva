@@ -483,7 +483,6 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
 
 #define VIVA_ABI_MAJOR 1u
 #define VIVA_ABI_MINOR 1u
-#define VIVA_BUILD_ID 1u
 
 /* The host ABI word passed to viva_plugin_open:
    major | minor << 16 | build id << 32 | features << 48. */
@@ -491,6 +490,7 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
     ((uint64_t)(major) | ((uint64_t)(minor) << 16) | ((uint64_t)(build) << 32) | ((uint64_t)(features) << 48))
 
 #define VIVA_FEATURE_REDRAW (1ull << 0)
+#define VIVA_FEATURE_NATIVE_TEXTURES (1ull << 1)
 
 /* Layout masks, alignment values and other named constants. */
 `)
@@ -535,6 +535,11 @@ typedef struct VivaKeyEvent VivaKeyEvent;
 typedef struct VivaFocusEvent VivaFocusEvent;
 typedef struct VivaEditEvent VivaEditEvent;
 typedef struct VivaDragEvent VivaDragEvent;
+typedef struct VivaPointerEvent VivaPointerEvent;
+typedef struct VivaScrollEvent VivaScrollEvent;
+typedef struct VivaTextEvent VivaTextEvent;
+typedef struct VivaTextState VivaTextState;
+typedef struct VivaPasteEvent VivaPasteEvent;
 typedef struct VivaPaintInfo VivaPaintInfo;
 typedef struct VivaLayoutInfo VivaLayoutInfo;
 typedef int32_t (VIVA_CALL *VivaKeyCallback)(uint64_t owner, uint64_t generation, const VivaKeyEvent *event, void *user);
@@ -544,6 +549,10 @@ typedef void (VIVA_CALL *VivaDeferredCallback)(uint64_t owner, uint64_t generati
 typedef void (VIVA_CALL *VivaAnimateCallback)(uint64_t owner, uint64_t generation, uint64_t elapsed_ns, uint64_t duration_ns, void *user);
 typedef int32_t (VIVA_CALL *VivaDragAcceptCallback)(uint64_t owner, uint64_t generation, const VivaDragEvent *event, void *user);
 typedef void (VIVA_CALL *VivaDragDropCallback)(uint64_t owner, uint64_t generation, const VivaDragEvent *event, void *user);
+typedef int32_t (VIVA_CALL *VivaPointerCallback)(uint64_t owner, uint64_t generation, const VivaPointerEvent *event, void *user);
+typedef int32_t (VIVA_CALL *VivaScrollCallback)(uint64_t owner, uint64_t generation, const VivaScrollEvent *event, void *user);
+typedef int32_t (VIVA_CALL *VivaTextCallback)(uint64_t owner, uint64_t generation, const VivaTextEvent *event, VivaTextState *state, void *user);
+typedef int32_t (VIVA_CALL *VivaPasteCallback)(uint64_t owner, uint64_t generation, const VivaPasteEvent *event, void *user);
 
 /* Paint callbacks. ctx is a paint context valid only while the callback runs;
    paint operations reject it once it returns and reject any other phase. */
@@ -559,12 +568,17 @@ typedef VivaStatus (VIVA_CALL *VivaLayoutCallback)(VivaCtx ctx, uint64_t owner, 
 
 `)
 	forwardDeclared := map[string]bool{
-		"VivaKeyEvent":   true,
-		"VivaFocusEvent": true,
-		"VivaEditEvent":  true,
-		"VivaDragEvent":  true,
-		"VivaPaintInfo":  true,
-		"VivaLayoutInfo": true,
+		"VivaKeyEvent":     true,
+		"VivaFocusEvent":   true,
+		"VivaEditEvent":    true,
+		"VivaDragEvent":    true,
+		"VivaPointerEvent": true,
+		"VivaScrollEvent":  true,
+		"VivaTextEvent":    true,
+		"VivaTextState":    true,
+		"VivaPasteEvent":   true,
+		"VivaPaintInfo":    true,
+		"VivaLayoutInfo":   true,
 	}
 	for _, s := range structs {
 		fmt.Fprintf(&b, "/* %s\n * Ownership: %s */\n", s.Doc, s.Ownership)

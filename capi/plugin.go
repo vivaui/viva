@@ -31,9 +31,10 @@ import (
 type Instance struct {
 	lastLayout atomic.Pointer[pluginLayout] // immutable, cleared after drain
 
-	owner    uint64
-	mountKey string
-	openSym  uintptr
+	owner     uint64
+	gridOwner uint32 // assigned on open, immutable until this instance drains
+	mountKey  string
+	openSym   uintptr
 
 	plugin, inst              uintptr
 	drawFn, stopFn, destroyFn uintptr
@@ -70,8 +71,14 @@ type Instance struct {
 	// focusMu guards the focus-change registrations of the controls declared
 	// in the last draw and the focus state seen in the last paint. The UI
 	// thread writes them during View/Draw; Disable clears them from any thread.
-	focusMu       sync.Mutex
-	focusNodes    map[gfx.ID]focusNode
+	focusMu    sync.Mutex
+	focusNodes map[gfx.ID]focusNode
+
+	// textMu guards the text-service registrations of the controls declared in
+	// the last draw, keyed by control key. The UI thread writes them during
+	// View/Draw; Disable clears them from any thread.
+	textMu        sync.Mutex
+	textNodes     map[uint32]*textNode
 	nextFocus     map[gfx.ID]focusNode
 	lastFocus     gfx.ID
 	lastFocusNode focusNode
@@ -244,6 +251,14 @@ func (i *Instance) setState(s State) {
 // table the plugin returned against the same contract both backends use. The
 // caller holds i.mu.
 func (i *Instance) open(gen uint64) error {
+	// Keep grid identities out of the low-numbered application owner space.
+	// Never recycle one, even when a retained slot opens a new instance.
+	id := nextGridOwner.Add(1)
+	if id >= gridOwnerBit {
+		return errors.New("capi: grid identity owners exhausted")
+	}
+	i.gridOwner = gridOwnerBit | uint32(id)
+
 	// The plugin writes its two out-parameters through pointers the host hands
 	// it as raw addresses. They live on the heap, which does not move, so a
 	// stack growth inside the call cannot leave the plugin writing into a copy
@@ -551,6 +566,7 @@ func (i *Instance) drainAndDestroy() error {
 	i.clearShortcutClaims()
 	i.clearDrag()
 	i.resetFocus()
+	i.resetTextInputs()
 	i.resetForms()
 	releaseImageResources(i)
 	releaseTreeResources(i)

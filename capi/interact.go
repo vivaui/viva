@@ -10,6 +10,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/window"
 )
 
 // focusValues is the pending VIVA_OP_FOCUS configuration for the next element
@@ -251,6 +252,21 @@ func apiControl(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int
 		stats.rejectedInvalid.Add(1)
 		return statusInvalidArg
 	}
+	cursorValue := *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsCursor))
+	if cursorValue > cursorMax {
+		stats.rejectedInvalid.Add(1)
+		return statusInvalidArg
+	}
+	if *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsReserved)) != 0 ||
+		*(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsReserved2)) != 0 {
+		stats.rejectedInvalid.Add(1)
+		return statusInvalidArg
+	}
+	textFlags := *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsTextFlags))
+	if textFlags&^controlTextMaskAll != 0 {
+		stats.rejectedInvalid.Add(1)
+		return statusInvalidArg
+	}
 	owner := *(*uint64)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsOwner))
 	generation := *(*uint64)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsGeneration))
 	if owner != s.inst.owner || generation != s.lifecycle {
@@ -267,7 +283,20 @@ func apiControl(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int
 	}
 	onKey := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsOnKey))
 	keyUser := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsKeyUser))
-	handlers := &ui.Handlers{Role: role}
+	onPointer := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsOnPointer))
+	pointerUser := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsPointerUser))
+	onScroll := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsOnScroll))
+	scrollUser := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsScrollUser))
+	onText := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsOnText))
+	textUser := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsTextUser))
+	onPaste := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsOnPaste))
+	pasteUser := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsPasteUser))
+	if (textFlags != 0 || onText != 0 || onPaste != 0) && role != gfx.RoleTextField && role != gfx.RoleTerminal {
+		// The platform text service is asked only for text fields and terminals.
+		stats.rejectedInvalid.Add(1)
+		return statusInvalidArg
+	}
+	handlers := &ui.Handlers{Role: role, Cursor: gfx.PointerCursor(cursorValue)}
 	if onKey != 0 {
 		node := keyNode{
 			key:        key,
@@ -279,6 +308,46 @@ func apiControl(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int
 		inst := s.inst
 		handlers.Key = func(event gfx.KeyEvent) gfx.EventResult {
 			return inst.invokeKey(node, event)
+		}
+	}
+	if onPointer != 0 {
+		node := keyNode{
+			key:        key,
+			callback:   onPointer,
+			user:       pointerUser,
+			owner:      owner,
+			generation: generation,
+		}
+		inst := s.inst
+		handlers.Pointer = func(event gfx.PointerEvent) gfx.EventResult {
+			return inst.invokePointer(node, event)
+		}
+	}
+	if onScroll != 0 {
+		node := keyNode{
+			key:        key,
+			callback:   onScroll,
+			user:       scrollUser,
+			owner:      owner,
+			generation: generation,
+		}
+		inst := s.inst
+		handlers.Scroll = func(event gfx.ScrollEvent) gfx.EventResult {
+			return inst.invokeScroll(node, event)
+		}
+	}
+	if onText != 0 || onPaste != 0 {
+		node := s.inst.textNodeFor(key)
+		node.callback = onText
+		node.user = textUser
+		node.paste = onPaste
+		node.pasteUser = pasteUser
+		node.flags = textFlags
+		node.owner = owner
+		node.generation = generation
+		inst := s.inst
+		handlers.Text = func(window.TextInputContext) *window.TextInput {
+			return node.input(inst)
 		}
 	}
 	s.setKey(key)
@@ -349,9 +418,22 @@ func (i *Instance) invokeKey(node keyNode, event gfx.KeyEvent) gfx.EventResult {
 	ev.Size = abiSizeVivaKeyEvent
 	ev.Key = uint32(event.Key)
 	ev.Modifiers = uint32(event.Modifiers)
+	if event.Repeat {
+		ev.Flags |= keyRepeat
+	}
+	if event.Release {
+		ev.Flags |= keyRelease
+	}
+	if event.AltGr {
+		ev.Flags |= keyAltGr
+	}
 	if len(event.Text) > 0 {
 		ev.Text.Data = uintptr(unsafe.Pointer(unsafe.StringData(event.Text)))
 		ev.Text.Len = uint32(len(event.Text))
+	}
+	if len(event.Typed) > 0 {
+		ev.Typed.Data = uintptr(unsafe.Pointer(unsafe.StringData(event.Typed)))
+		ev.Typed.Len = uint32(len(event.Typed))
 	}
 	var pins runtime.Pinner
 	pins.Pin(ev)
@@ -359,6 +441,91 @@ func (i *Instance) invokeKey(node keyNode, event gfx.KeyEvent) gfx.EventResult {
 	stats.keyCallbacks.Add(1)
 	result := callKey(node.callback, node.owner, node.generation, ev, node.user)
 	runtime.KeepAlive(event.Text)
+	runtime.KeepAlive(event.Typed)
+	handled := result != 0
+	return gfx.EventResult{Handled: handled, Repaint: handled}
+}
+
+// invokePointer calls a control's pointer callback with the event the page
+// delivered. A nonzero return from the plugin marks the pointer event handled.
+func (i *Instance) invokePointer(node keyNode, event gfx.PointerEvent) gfx.EventResult {
+	if node.callback == 0 {
+		return gfx.EventResult{}
+	}
+	if !i.isActive() || i.lifecycleGen.Load() != node.generation || i.owner != node.owner {
+		return gfx.EventResult{}
+	}
+	if !i.enter() {
+		return gfx.EventResult{}
+	}
+	defer i.leave()
+	if !i.isActive() || i.lifecycleGen.Load() != node.generation || i.owner != node.owner {
+		return gfx.EventResult{}
+	}
+	ev := new(pointerEventC)
+	ev.Size = abiSizeVivaPointerEvent
+	ev.Kind = uint32(event.Kind)
+	ev.Button = uint32(event.Button)
+	ev.Modifiers = uint32(event.Modifiers)
+	if event.Captured {
+		ev.Flags |= pointerCaptured
+	}
+	if event.OnSurface {
+		ev.Flags |= pointerOnSurface
+	}
+	ev.ClickCount = uint32(event.ClickCount)
+	ev.PointerID = event.PointerID
+	ev.Device = uint32(event.Device)
+	ev.X = event.X
+	ev.Y = event.Y
+	ev.ScreenX = event.ScreenX
+	ev.ScreenY = event.ScreenY
+	ev.ViewportWidth = event.Viewport.Width
+	ev.ViewportHeight = event.Viewport.Height
+	var pins runtime.Pinner
+	pins.Pin(ev)
+	defer pins.Unpin()
+	stats.pointerCallbacks.Add(1)
+	result := callPointer(node.callback, node.owner, node.generation, ev, node.user)
+	handled := result != 0
+	return gfx.EventResult{Handled: handled, Repaint: handled}
+}
+
+// invokeScroll calls a control's scroll callback with the event the page
+// delivered. A nonzero return from the plugin marks the scroll handled.
+func (i *Instance) invokeScroll(node keyNode, event gfx.ScrollEvent) gfx.EventResult {
+	if node.callback == 0 {
+		return gfx.EventResult{}
+	}
+	if !i.isActive() || i.lifecycleGen.Load() != node.generation || i.owner != node.owner {
+		return gfx.EventResult{}
+	}
+	if !i.enter() {
+		return gfx.EventResult{}
+	}
+	defer i.leave()
+	if !i.isActive() || i.lifecycleGen.Load() != node.generation || i.owner != node.owner {
+		return gfx.EventResult{}
+	}
+	ev := new(scrollEventC)
+	ev.Size = abiSizeVivaScrollEvent
+	ev.Phase = uint32(event.Phase)
+	ev.Modifiers = uint32(event.Modifiers)
+	if event.Precise {
+		ev.Flags |= scrollPrecise
+	}
+	ev.X = event.X
+	ev.Y = event.Y
+	ev.DeltaX = event.DeltaX
+	ev.DeltaY = event.DeltaY
+	ev.Pages = event.Pages
+	ev.ViewportWidth = event.Viewport.Width
+	ev.ViewportHeight = event.Viewport.Height
+	var pins runtime.Pinner
+	pins.Pin(ev)
+	defer pins.Unpin()
+	stats.scrollCallbacks.Add(1)
+	result := callScroll(node.callback, node.owner, node.generation, ev, node.user)
 	handled := result != 0
 	return gfx.EventResult{Handled: handled, Repaint: handled}
 }

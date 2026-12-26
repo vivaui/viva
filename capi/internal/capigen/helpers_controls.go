@@ -50,4 +50,8 @@ static inline VivaStatus viva_clipboard_get(VivaCall call, VivaCtx ctx, const Vi
     return call(ctx, VIVA_OP_CLIPBOARD_GET, clip, out);
 }
 
+static inline VivaStatus viva_clipboard_image(VivaCall call, VivaCtx ctx, const VivaClipboardImageArgs *clip, VivaClipboardImage *out) {
+    return call(ctx, VIVA_OP_CLIPBOARD_IMAGE, clip, out);
+}
+
 `

@@ -14,12 +14,14 @@ import (
 const (
 	abiMajor  = 1
 	abiMinor  = 1
-	buildID   = 1
 	minPlugin = abiSizeVivaPlugin
 )
 
 // Feature bits of the host ABI word.
-const featureRedraw = uint64(1 << 0)
+const (
+	featureRedraw         = uint64(1 << 0)
+	featureNativeTextures = uint64(1 << 1)
+)
 
 // Status codes. Must match viva.h.
 const (
@@ -98,7 +100,13 @@ func (s Status) String() string {
 }
 
 // HostFeatures reports the features the host offers a plugin.
-func HostFeatures() uint64 { return featureRedraw }
+func HostFeatures() uint64 {
+	features := featureRedraw
+	if nativeTexturesSupported {
+		features |= featureNativeTextures
+	}
+	return features
+}
 
 // hostABI packs the host contract into the word viva_plugin_open receives:
 // major | minor<<16 | build id<<32 | features<<48.
@@ -213,9 +221,31 @@ type Counters struct {
 	DrawCallbackErrors   int64
 	PaintRect            int64
 	PaintRounded         int64
+	PaintClip            int64
+	PaintUnclip          int64
+	PaintTextRuns        int64
+	PaintGrid            int64
+	PaintGridLines       int64
+	PaintGridRuns        int64
+	MonoCell             int64
+	RequestFrame         int64
+	ThemeQuery           int64
+	TextWidth            int64
+	TextCaret            int64
+	TextHit              int64
+	TextSelection        int64
+	TextWrap             int64
+	KeymapFromKey        int64
+	KeymapFromPointer    int64
+	KeymapParse          int64
+	KeymapValid          int64
+	KeymapLabel          int64
+	KeymapName           int64
+	KeymapKeycaps        int64
 	PaintPath            int64
 	PaintText            int64
 	PaintImage           int64
+	PaintTexture         int64
 	Memo                 int64
 	MemoMiss             int64
 	MemoHit              int64
@@ -230,6 +260,10 @@ type Counters struct {
 	RedrawCoalesced      int64
 	RedrawStale          int64
 	KeyCallbacks         int64
+	PointerCallbacks     int64
+	ScrollCallbacks      int64
+	TextCallbacks        int64
+	PasteCallbacks       int64
 	FocusCallbacks       int64
 	EditCallbacks        int64
 	TextField            int64
@@ -308,9 +342,31 @@ type counters struct {
 	drawCallbackErrors   atomic.Int64
 	paintRect            atomic.Int64
 	paintRounded         atomic.Int64
+	paintClip            atomic.Int64
+	paintUnclip          atomic.Int64
+	paintTextRuns        atomic.Int64
+	paintGrid            atomic.Int64
+	paintGridLines       atomic.Int64
+	paintGridRuns        atomic.Int64
+	monoCell             atomic.Int64
+	requestFrame         atomic.Int64
+	themeQuery           atomic.Int64
+	textWidth            atomic.Int64
+	textCaret            atomic.Int64
+	textHit              atomic.Int64
+	textSelection        atomic.Int64
+	textWrap             atomic.Int64
+	keymapFromKey        atomic.Int64
+	keymapFromPointer    atomic.Int64
+	keymapParse          atomic.Int64
+	keymapValid          atomic.Int64
+	keymapLabel          atomic.Int64
+	keymapName           atomic.Int64
+	keymapKeycaps        atomic.Int64
 	paintPath            atomic.Int64
 	paintText            atomic.Int64
 	paintImage           atomic.Int64
+	paintTexture         atomic.Int64
 	tooltip              atomic.Int64
 	menu                 atomic.Int64
 	contextMenu          atomic.Int64
@@ -336,6 +392,10 @@ type counters struct {
 	redrawCoalesced      atomic.Int64
 	redrawStale          atomic.Int64
 	keyCallbacks         atomic.Int64
+	pointerCallbacks     atomic.Int64
+	scrollCallbacks      atomic.Int64
+	textCallbacks        atomic.Int64
+	pasteCallbacks       atomic.Int64
 	focusCallbacks       atomic.Int64
 	editCallbacks        atomic.Int64
 	textField            atomic.Int64
@@ -424,9 +484,31 @@ func Stats() Counters {
 		DrawCallbackErrors:   stats.drawCallbackErrors.Load(),
 		PaintRect:            stats.paintRect.Load(),
 		PaintRounded:         stats.paintRounded.Load(),
+		PaintClip:            stats.paintClip.Load(),
+		PaintUnclip:          stats.paintUnclip.Load(),
+		PaintTextRuns:        stats.paintTextRuns.Load(),
+		PaintGrid:            stats.paintGrid.Load(),
+		PaintGridLines:       stats.paintGridLines.Load(),
+		PaintGridRuns:        stats.paintGridRuns.Load(),
+		MonoCell:             stats.monoCell.Load(),
+		RequestFrame:         stats.requestFrame.Load(),
+		ThemeQuery:           stats.themeQuery.Load(),
+		TextWidth:            stats.textWidth.Load(),
+		TextCaret:            stats.textCaret.Load(),
+		TextHit:              stats.textHit.Load(),
+		TextSelection:        stats.textSelection.Load(),
+		TextWrap:             stats.textWrap.Load(),
+		KeymapFromKey:        stats.keymapFromKey.Load(),
+		KeymapFromPointer:    stats.keymapFromPointer.Load(),
+		KeymapParse:          stats.keymapParse.Load(),
+		KeymapValid:          stats.keymapValid.Load(),
+		KeymapLabel:          stats.keymapLabel.Load(),
+		KeymapName:           stats.keymapName.Load(),
+		KeymapKeycaps:        stats.keymapKeycaps.Load(),
 		PaintPath:            stats.paintPath.Load(),
 		PaintText:            stats.paintText.Load(),
 		PaintImage:           stats.paintImage.Load(),
+		PaintTexture:         stats.paintTexture.Load(),
 		Memo:                 stats.memo.Load(),
 		MemoMiss:             stats.memoMiss.Load(),
 		MemoHit:              stats.memoHit.Load(),
@@ -441,6 +523,10 @@ func Stats() Counters {
 		RedrawCoalesced:      stats.redrawCoalesced.Load(),
 		RedrawStale:          stats.redrawStale.Load(),
 		KeyCallbacks:         stats.keyCallbacks.Load(),
+		PointerCallbacks:     stats.pointerCallbacks.Load(),
+		ScrollCallbacks:      stats.scrollCallbacks.Load(),
+		TextCallbacks:        stats.textCallbacks.Load(),
+		PasteCallbacks:       stats.pasteCallbacks.Load(),
 		FocusCallbacks:       stats.focusCallbacks.Load(),
 		EditCallbacks:        stats.editCallbacks.Load(),
 		TextField:            stats.textField.Load(),

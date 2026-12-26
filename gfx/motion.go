@@ -652,6 +652,14 @@ func (canvas *Canvas) NextFrame() (delay time.Duration, ok bool) {
 func (canvas *Canvas) Now() time.Duration {
 	canvas.noteVolatile()
 	canvas.noteTime()
+	return canvas.ClockSnapshot()
+}
+
+// ClockSnapshot returns the same time as Now without making a retained
+// declaration or paint depend on time. Use it to supply callback metadata,
+// not to drive an animation. Time-dependent painters should use Now or
+// explicitly request another frame.
+func (canvas *Canvas) ClockSnapshot() time.Duration {
 	state := &canvas.motion
 	if state.clock == nil {
 		return state.now

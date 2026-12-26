@@ -715,6 +715,33 @@ func TestNowIsTheFramesTimeAndTheEventsBetween(t *testing.T) {
 	}
 }
 
+func TestClockSnapshotSharesFrameWithoutTrackingTime(t *testing.T) {
+	var canvas Canvas
+	now := time.Second
+	canvas.SetClock(func() time.Duration { return now })
+	canvas.BeginFrame()
+	defer canvas.EndFrame()
+	canvas.BeginDeclaration()
+	obs := canvas.BeginTimeObservation()
+	if got := canvas.ClockSnapshot(); got != now {
+		t.Fatalf("clock snapshot = %v, want %v", got, now)
+	}
+	tracked, _ := canvas.EndTimeObservation(obs)
+	if canvas.EndDeclaration() || tracked {
+		t.Fatal("clock metadata made a static declaration or paint time-dependent")
+	}
+	now += time.Second
+	canvas.BeginDeclaration()
+	obs = canvas.BeginTimeObservation()
+	if got := canvas.Now(); got != time.Second {
+		t.Fatalf("Now = %v, want the same frame timestamp as ClockSnapshot", got)
+	}
+	tracked, _ = canvas.EndTimeObservation(obs)
+	if !canvas.EndDeclaration() || !tracked {
+		t.Fatal("Now no longer records a time dependency")
+	}
+}
+
 func TestSpringAnimateArrivesWithoutOvershootAtZeroBounce(t *testing.T) {
 	var canvas Canvas
 	frames := newTestFrames(&canvas)

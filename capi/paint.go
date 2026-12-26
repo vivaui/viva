@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	maxPaintOpsPerCallback = 1024
+	maxPaintOpsPerCallback = 16384
 	maxPaintPathCommands   = 4096
 	maxPaintExtent         = 1000000
 	maxPaintRadius         = 10000
@@ -55,7 +55,11 @@ type paintScope struct {
 	opacity      float32
 	ops          int
 	pathCommands int
+	gridLines    uint32
+	gridRuns     uint32
+	gridItems    map[uint64]bool
 	textBytes    int
+	clips        int
 }
 
 var paintContexts struct {
@@ -271,12 +275,27 @@ func (i *Instance) invokeDraw(node drawValues, dc *ui.DrawContext) {
 	info.Width = dc.Rect.Width
 	info.Height = dc.Rect.Height
 	info.Opacity = dc.Opacity
+	if dc.Canvas.HasClock() {
+		info.Flags |= paintFlagHasClock
+		// The timestamp is metadata. Only an explicit frame request or
+		// animation should make an otherwise static slot depend on time.
+		info.NowNs = int64(dc.Canvas.ClockSnapshot())
+	}
+	if dc.Canvas.ReduceMotion() {
+		info.Flags |= paintFlagReduceMotion
+	}
+	if themeIsDark(dc.Theme) {
+		info.Flags |= paintFlagDark
+	}
 	var pins runtime.Pinner
 	pins.Pin(info)
 	defer pins.Unpin()
 	stats.drawCallbacks.Add(1)
 	status := callPaint(node.callback, ctx, node.owner, node.generation, info, node.user)
 	runtime.KeepAlive(info)
+	for ; p.clips > 0; p.clips-- {
+		dc.Canvas.Unclip()
+	}
 	if status != statusOK {
 		stats.drawCallbackErrors.Add(1)
 	}

@@ -8,190 +8,335 @@ import "unsafe"
 
 // Named constants from the whitelist.
 const (
-	layoutMaskWidth                  = uint32(1)
-	layoutMaskHeight                 = uint32(2)
-	layoutMaskMinWidth               = uint32(4)
-	layoutMaskMaxWidth               = uint32(8)
-	layoutMaskMinHeight              = uint32(16)
-	layoutMaskMaxHeight              = uint32(32)
-	layoutMaskBasis                  = uint32(64)
-	layoutMaskGrow                   = uint32(128)
-	layoutMaskShrink                 = uint32(256)
-	layoutMaskGap                    = uint32(512)
-	layoutMaskPadTop                 = uint32(1024)
-	layoutMaskPadRight               = uint32(2048)
-	layoutMaskPadBottom              = uint32(4096)
-	layoutMaskPadLeft                = uint32(8192)
-	layoutMaskItems                  = uint32(16384)
-	layoutMaskJustify                = uint32(32768)
-	layoutMaskSelf                   = uint32(65536)
-	layoutMaskClip                   = uint32(131072)
-	layoutMaskAll                    = uint32(262143)
-	styleMaskBackground              = uint32(1)
-	styleMaskForeground              = uint32(2)
-	styleMaskBorderWidth             = uint32(4)
-	styleMaskBorderColor             = uint32(8)
-	styleMaskRadius                  = uint32(16)
-	styleMaskAll                     = uint32(31)
-	textMaskFontSize                 = uint32(1)
-	textMaskWeight                   = uint32(2)
-	textMaskColor                    = uint32(4)
-	textMaskMaxLines                 = uint32(8)
-	textMaskAll                      = uint32(15)
-	buttonVariantMax                 = uint32(8)
-	imageKindBytes                   = uint32(0)
-	imageKindPath                    = uint32(1)
-	imageKindMax                     = uint32(1)
-	colorTokenMax                    = uint32(24)
-	focusRequest                     = uint32(1)
-	focusAuto                        = uint32(2)
-	focusMaskAll                     = uint32(3)
-	controlRequestFocus              = uint32(1)
-	controlAutoFocus                 = uint32(2)
-	controlDisabled                  = uint32(4)
-	controlMaskAll                   = uint32(7)
-	animateNextFrame                 = uint32(0)
-	animateDuration                  = uint32(1)
-	animationLimit                   = uint32(256)
-	stateHovered                     = uint32(1)
-	statePressed                     = uint32(2)
-	stateFocused                     = uint32(4)
-	stateFocusVisible                = uint32(8)
-	stateDisabled                    = uint32(16)
-	modifierShift                    = uint32(1)
-	modifierControl                  = uint32(2)
-	modifierAlt                      = uint32(4)
-	modifierMeta                     = uint32(8)
-	shortcutPrimary                  = uint32(1)
-	shortcutMaskAll                  = uint32(1)
-	shortcutTriggered                = uint32(1)
-	roleMax                          = uint32(23)
-	tooltipSideMax                   = uint32(4)
-	menuFlagAbove                    = uint32(1)
-	menuFlagBeside                   = uint32(2)
-	menuMaskAll                      = uint32(3)
-	menuRowItem                      = uint32(0)
-	menuRowLabel                     = uint32(1)
-	menuRowSeparator                 = uint32(2)
-	menuRowMax                       = uint32(2)
-	menuItemDisabled                 = uint32(1)
-	menuItemDestructive              = uint32(2)
-	menuItemChecked                  = uint32(4)
-	menuItemUnchecked                = uint32(8)
-	menuItemChosen                   = uint32(16)
-	menuItemUnchosen                 = uint32(32)
-	menuItemMaskAll                  = uint32(63)
-	popoverFlagNoDismiss             = uint32(1)
-	popoverFlagConsumeOutsidePress   = uint32(2)
-	popoverFlagKeepOpenOnAnchor      = uint32(4)
-	popoverFlagMatchAnchorWidth      = uint32(8)
-	popoverFlagInstant               = uint32(16)
-	popoverMaskAll                   = uint32(31)
-	popoverSideMax                   = uint32(3)
-	dialogFlagNoClose                = uint32(1)
-	dialogMaskAll                    = uint32(1)
-	overlayStateOpen                 = uint32(1)
-	overlayStateDismissed            = uint32(2)
-	pathFillNonZero                  = uint32(0)
-	pathFillEvenOdd                  = uint32(1)
-	paintPathDashed                  = uint32(1)
-	choiceDisabled                   = uint32(1)
-	choiceInvalid                    = uint32(2)
-	choiceSetValue                   = uint32(4)
-	choiceClearable                  = uint32(8)
-	choiceArgsMaskAll                = uint32(15)
-	choiceFocused                    = uint32(1)
-	choiceChanged                    = uint32(2)
-	choiceChecked                    = uint32(4)
-	inputDisabled                    = uint32(1)
-	inputReadOnly                    = uint32(2)
-	inputSecure                      = uint32(4)
-	inputSetSelection                = uint32(8)
-	inputArgsMaskAll                 = uint32(15)
-	inputFocused                     = uint32(1)
-	inputComposing                   = uint32(2)
-	inputChanged                     = uint32(4)
-	inputSubmitted                   = uint32(8)
-	editSubmit                       = uint32(1)
-	editCancel                       = uint32(2)
-	treeNodeExpanded                 = uint32(1)
-	treeNodeSelected                 = uint32(2)
-	treeNodeDisabled                 = uint32(4)
-	treeNodeLoading                  = uint32(8)
-	treeNodeBranch                   = uint32(16)
-	treeNodeMaskAll                  = uint32(31)
-	treeCreateMaskRowHeight          = uint32(1)
-	treeCreateMaskIndent             = uint32(2)
-	treeCreateMaskSelectedColor      = uint32(4)
-	treeCreateMaskSelectedForeground = uint32(8)
-	treeCreateMaskAll                = uint32(15)
-	treeUpdateMaskLabel              = uint32(1)
-	treeUpdateMaskFlags              = uint32(2)
-	treeUpdateMaskHeight             = uint32(4)
-	treeUpdateMaskAll                = uint32(7)
-	treeFocusScroll                  = uint32(1)
-	treeFocusMaskAll                 = uint32(1)
-	treeScrollStart                  = uint32(0)
-	treeScrollCenter                 = uint32(1)
-	treeScrollEnd                    = uint32(2)
-	treeScrollNearest                = uint32(3)
-	treeStateHasFocus                = uint32(1)
-	treeStateToggled                 = uint32(2)
-	treeStateChosen                  = uint32(4)
-	scrollFlagScrollbars             = uint32(1)
-	scrollFlagAlwaysScrollbars       = uint32(2)
-	scrollFlagFollow                 = uint32(4)
-	scrollFlagSetOffset              = uint32(8)
-	scrollFlagSetOffsetX             = uint32(16)
-	scrollFlagsAll                   = uint32(31)
-	scrollStateAtEnd                 = uint32(1)
-	scrollStateAtEndX                = uint32(2)
-	scrollStateFollowing             = uint32(4)
-	scrollStateRestored              = uint32(8)
-	scrollStateMaskAll               = uint32(15)
-	scrollToY                        = uint32(1)
-	scrollToX                        = uint32(2)
-	scrollToAll                      = uint32(3)
-	layoutPhaseMeasureWidth          = uint32(0)
-	layoutPhasePlaceWidth            = uint32(1)
-	layoutPhaseMeasureHeight         = uint32(2)
-	layoutPhasePlaceHeight           = uint32(3)
-	tableFlagStriped                 = uint32(1)
-	tableFlagFitHeadings             = uint32(2)
-	tableFlagMultiSelect             = uint32(4)
-	tableFlagCheckboxes              = uint32(8)
-	tableFlagsAll                    = uint32(15)
-	tableColumnSortable              = uint32(1)
-	tableColumnFilterable            = uint32(2)
-	tableColumnFiltered              = uint32(4)
-	tableColumnFlagsAll              = uint32(7)
-	tableAlignLeft                   = uint32(0)
-	tableAlignCenter                 = uint32(1)
-	tableAlignRight                  = uint32(2)
-	tableAlignMax                    = uint32(2)
-	tableSelectReplace               = uint32(0)
-	tableSelectToggle                = uint32(1)
-	tableSelectAdd                   = uint32(2)
-	tableSelectClear                 = uint32(3)
-	tableSelectMax                   = uint32(3)
-	tableSortNone                    = uint32(0)
-	tableSortAscending               = uint32(1)
-	tableSortDescending              = uint32(2)
-	tableSortMax                     = uint32(2)
-	tableFocusRow                    = uint32(0)
-	tableFocusClear                  = uint32(1)
-	tableFocusMax                    = uint32(1)
-	tableOutChanged                  = uint32(1)
-	tableOutClickedRow               = uint32(2)
-	tableOutClickedHeader            = uint32(4)
-	tableOutClickedFilter            = uint32(8)
-	tableOutFocused                  = uint32(16)
-	tableOutSortChanged              = uint32(32)
-	tableMaxColumns                  = uint32(64)
-	tableMaxRows                     = uint32(4096)
-	tableMaxCells                    = uint32(65536)
-	markdownFlagLinkClicked          = uint32(1)
-	markdownFlagHasSelection         = uint32(2)
+	buildID                                        = uint32(2)
+	layoutMaskWidth                                = uint32(1)
+	layoutMaskHeight                               = uint32(2)
+	layoutMaskMinWidth                             = uint32(4)
+	layoutMaskMaxWidth                             = uint32(8)
+	layoutMaskMinHeight                            = uint32(16)
+	layoutMaskMaxHeight                            = uint32(32)
+	layoutMaskBasis                                = uint32(64)
+	layoutMaskGrow                                 = uint32(128)
+	layoutMaskShrink                               = uint32(256)
+	layoutMaskGap                                  = uint32(512)
+	layoutMaskPadTop                               = uint32(1024)
+	layoutMaskPadRight                             = uint32(2048)
+	layoutMaskPadBottom                            = uint32(4096)
+	layoutMaskPadLeft                              = uint32(8192)
+	layoutMaskItems                                = uint32(16384)
+	layoutMaskJustify                              = uint32(32768)
+	layoutMaskSelf                                 = uint32(65536)
+	layoutMaskClip                                 = uint32(131072)
+	layoutMaskAll                                  = uint32(262143)
+	styleMaskBackground                            = uint32(1)
+	styleMaskForeground                            = uint32(2)
+	styleMaskBorderWidth                           = uint32(4)
+	styleMaskBorderColor                           = uint32(8)
+	styleMaskRadius                                = uint32(16)
+	styleMaskAll                                   = uint32(31)
+	textMaskFontSize                               = uint32(1)
+	textMaskWeight                                 = uint32(2)
+	textMaskColor                                  = uint32(4)
+	textMaskMaxLines                               = uint32(8)
+	textMaskAll                                    = uint32(15)
+	buttonVariantMax                               = uint32(8)
+	imageKindBytes                                 = uint32(0)
+	imageKindPath                                  = uint32(1)
+	imageKindMax                                   = uint32(1)
+	colorTokenMax                                  = uint32(24)
+	focusRequest                                   = uint32(1)
+	focusAuto                                      = uint32(2)
+	focusMaskAll                                   = uint32(3)
+	controlRequestFocus                            = uint32(1)
+	controlAutoFocus                               = uint32(2)
+	controlDisabled                                = uint32(4)
+	controlMaskAll                                 = uint32(7)
+	animateNextFrame                               = uint32(0)
+	animateDuration                                = uint32(1)
+	animationLimit                                 = uint32(256)
+	stateHovered                                   = uint32(1)
+	statePressed                                   = uint32(2)
+	stateFocused                                   = uint32(4)
+	stateFocusVisible                              = uint32(8)
+	stateDisabled                                  = uint32(16)
+	modifierShift                                  = uint32(1)
+	modifierControl                                = uint32(2)
+	modifierAlt                                    = uint32(4)
+	modifierMeta                                   = uint32(8)
+	keyRepeat                                      = uint32(1)
+	keyRelease                                     = uint32(2)
+	keyAltGr                                       = uint32(4)
+	keyMaskAll                                     = uint32(7)
+	cursorDefault                                  = uint32(0)
+	cursorText                                     = uint32(1)
+	cursorHand                                     = uint32(2)
+	cursorCrosshair                                = uint32(3)
+	cursorWait                                     = uint32(4)
+	cursorResizeHorizontal                         = uint32(5)
+	cursorResizeVertical                           = uint32(6)
+	cursorResizeNWSE                               = uint32(7)
+	cursorResizeNESW                               = uint32(8)
+	cursorNotAllowed                               = uint32(9)
+	cursorGrabbing                                 = uint32(10)
+	cursorHidden                                   = uint32(11)
+	cursorImage                                    = uint32(12)
+	cursorMax                                      = uint32(12)
+	shortcutPrimary                                = uint32(1)
+	shortcutMaskAll                                = uint32(1)
+	shortcutTriggered                              = uint32(1)
+	roleMax                                        = uint32(23)
+	tooltipSideMax                                 = uint32(4)
+	menuFlagAbove                                  = uint32(1)
+	menuFlagBeside                                 = uint32(2)
+	menuMaskAll                                    = uint32(3)
+	menuRowItem                                    = uint32(0)
+	menuRowLabel                                   = uint32(1)
+	menuRowSeparator                               = uint32(2)
+	menuRowMax                                     = uint32(2)
+	menuItemDisabled                               = uint32(1)
+	menuItemDestructive                            = uint32(2)
+	menuItemChecked                                = uint32(4)
+	menuItemUnchecked                              = uint32(8)
+	menuItemChosen                                 = uint32(16)
+	menuItemUnchosen                               = uint32(32)
+	menuItemMaskAll                                = uint32(63)
+	popoverFlagNoDismiss                           = uint32(1)
+	popoverFlagConsumeOutsidePress                 = uint32(2)
+	popoverFlagKeepOpenOnAnchor                    = uint32(4)
+	popoverFlagMatchAnchorWidth                    = uint32(8)
+	popoverFlagInstant                             = uint32(16)
+	popoverMaskAll                                 = uint32(31)
+	popoverSideMax                                 = uint32(3)
+	dialogFlagNoClose                              = uint32(1)
+	dialogMaskAll                                  = uint32(1)
+	overlayStateOpen                               = uint32(1)
+	overlayStateDismissed                          = uint32(2)
+	pathFillNonZero                                = uint32(0)
+	pathFillEvenOdd                                = uint32(1)
+	paintPathDashed                                = uint32(1)
+	choiceDisabled                                 = uint32(1)
+	choiceInvalid                                  = uint32(2)
+	choiceSetValue                                 = uint32(4)
+	choiceClearable                                = uint32(8)
+	choiceArgsMaskAll                              = uint32(15)
+	choiceFocused                                  = uint32(1)
+	choiceChanged                                  = uint32(2)
+	choiceChecked                                  = uint32(4)
+	inputDisabled                                  = uint32(1)
+	inputReadOnly                                  = uint32(2)
+	inputSecure                                    = uint32(4)
+	inputSetSelection                              = uint32(8)
+	inputArgsMaskAll                               = uint32(15)
+	inputFocused                                   = uint32(1)
+	inputComposing                                 = uint32(2)
+	inputChanged                                   = uint32(4)
+	inputSubmitted                                 = uint32(8)
+	editSubmit                                     = uint32(1)
+	editCancel                                     = uint32(2)
+	treeNodeExpanded                               = uint32(1)
+	treeNodeSelected                               = uint32(2)
+	treeNodeDisabled                               = uint32(4)
+	treeNodeLoading                                = uint32(8)
+	treeNodeBranch                                 = uint32(16)
+	treeNodeMaskAll                                = uint32(31)
+	treeCreateMaskRowHeight                        = uint32(1)
+	treeCreateMaskIndent                           = uint32(2)
+	treeCreateMaskSelectedColor                    = uint32(4)
+	treeCreateMaskSelectedForeground               = uint32(8)
+	treeCreateMaskAll                              = uint32(15)
+	treeUpdateMaskLabel                            = uint32(1)
+	treeUpdateMaskFlags                            = uint32(2)
+	treeUpdateMaskHeight                           = uint32(4)
+	treeUpdateMaskAll                              = uint32(7)
+	treeFocusScroll                                = uint32(1)
+	treeFocusMaskAll                               = uint32(1)
+	treeScrollStart                                = uint32(0)
+	treeScrollCenter                               = uint32(1)
+	treeScrollEnd                                  = uint32(2)
+	treeScrollNearest                              = uint32(3)
+	treeStateHasFocus                              = uint32(1)
+	treeStateToggled                               = uint32(2)
+	treeStateChosen                                = uint32(4)
+	scrollFlagScrollbars                           = uint32(1)
+	scrollFlagAlwaysScrollbars                     = uint32(2)
+	scrollFlagFollow                               = uint32(4)
+	scrollFlagSetOffset                            = uint32(8)
+	scrollFlagSetOffsetX                           = uint32(16)
+	scrollFlagsAll                                 = uint32(31)
+	scrollStateAtEnd                               = uint32(1)
+	scrollStateAtEndX                              = uint32(2)
+	scrollStateFollowing                           = uint32(4)
+	scrollStateRestored                            = uint32(8)
+	scrollStateMaskAll                             = uint32(15)
+	scrollToY                                      = uint32(1)
+	scrollToX                                      = uint32(2)
+	scrollToAll                                    = uint32(3)
+	layoutPhaseMeasureWidth                        = uint32(0)
+	layoutPhasePlaceWidth                          = uint32(1)
+	layoutPhaseMeasureHeight                       = uint32(2)
+	layoutPhasePlaceHeight                         = uint32(3)
+	tableFlagStriped                               = uint32(1)
+	tableFlagFitHeadings                           = uint32(2)
+	tableFlagMultiSelect                           = uint32(4)
+	tableFlagCheckboxes                            = uint32(8)
+	tableFlagsAll                                  = uint32(15)
+	tableColumnSortable                            = uint32(1)
+	tableColumnFilterable                          = uint32(2)
+	tableColumnFiltered                            = uint32(4)
+	tableColumnFlagsAll                            = uint32(7)
+	tableAlignLeft                                 = uint32(0)
+	tableAlignCenter                               = uint32(1)
+	tableAlignRight                                = uint32(2)
+	tableAlignMax                                  = uint32(2)
+	tableSelectReplace                             = uint32(0)
+	tableSelectToggle                              = uint32(1)
+	tableSelectAdd                                 = uint32(2)
+	tableSelectClear                               = uint32(3)
+	tableSelectMax                                 = uint32(3)
+	tableSortNone                                  = uint32(0)
+	tableSortAscending                             = uint32(1)
+	tableSortDescending                            = uint32(2)
+	tableSortMax                                   = uint32(2)
+	tableFocusRow                                  = uint32(0)
+	tableFocusClear                                = uint32(1)
+	tableFocusMax                                  = uint32(1)
+	tableOutChanged                                = uint32(1)
+	tableOutClickedRow                             = uint32(2)
+	tableOutClickedHeader                          = uint32(4)
+	tableOutClickedFilter                          = uint32(8)
+	tableOutFocused                                = uint32(16)
+	tableOutSortChanged                            = uint32(32)
+	tableMaxColumns                                = uint32(64)
+	tableMaxRows                                   = uint32(4096)
+	tableMaxCells                                  = uint32(65536)
+	markdownFlagLinkClicked                        = uint32(1)
+	markdownFlagHasSelection                       = uint32(2)
+	pointerKindDown                                = uint32(1)
+	pointerKindMove                                = uint32(2)
+	pointerKindUp                                  = uint32(3)
+	pointerKindExit                                = uint32(4)
+	pointerButtonNone                              = uint32(0)
+	pointerButtonPrimary                           = uint32(1)
+	pointerButtonSecondary                         = uint32(2)
+	pointerButtonMiddle                            = uint32(3)
+	pointerButtonBack                              = uint32(4)
+	pointerButtonForward                           = uint32(5)
+	pointerCaptured                                = uint32(1)
+	pointerOnSurface                               = uint32(2)
+	pointerDeviceMouse                             = uint32(0)
+	pointerDeviceTouch                             = uint32(1)
+	pointerDevicePen                               = uint32(2)
+	scrollPhaseWheel                               = uint32(0)
+	scrollPhaseFinger                              = uint32(1)
+	scrollPhaseMomentum                            = uint32(2)
+	scrollPhaseEnd                                 = uint32(3)
+	scrollPrecise                                  = uint32(1)
+	clipRounded                                    = uint32(1)
+	textMono                                       = uint32(1)
+	textItalic                                     = uint32(2)
+	textRunItalic                                  = uint32(1)
+	textRunUnderline                               = uint32(2)
+	textRunStrike                                  = uint32(4)
+	textRunLigatures                               = uint32(8)
+	textRunMaskAll                                 = uint32(15)
+	monoSystem                                     = uint32(0)
+	monoClassic                                    = uint32(1)
+	themeDark                                      = uint32(1)
+	paintFlagReduceMotion                          = uint32(1)
+	paintFlagHasClock                              = uint32(2)
+	paintFlagDark                                  = uint32(4)
+	paintFlagMaskAll                               = uint32(7)
+	textEventInsert                                = uint32(1)
+	textEventSetMarked                             = uint32(2)
+	textEventUnmark                                = uint32(3)
+	textEventCommand                               = uint32(4)
+	textEventSetSelection                          = uint32(5)
+	textEventPaste                                 = uint32(6)
+	textEventPasteNoText                           = uint32(7)
+	textEventCancelComposition                     = uint32(8)
+	textEventHasReplacement                        = uint32(1)
+	textEventRectangular                           = uint32(2)
+	textCommandDeleteBackward                      = uint32(1)
+	textCommandDeleteForward                       = uint32(2)
+	textCommandMoveLeft                            = uint32(3)
+	textCommandMoveRight                           = uint32(4)
+	textCommandMoveLeftAndModifySelection          = uint32(5)
+	textCommandMoveRightAndModifySelection         = uint32(6)
+	textCommandInsertNewline                       = uint32(7)
+	textCommandInsertTab                           = uint32(8)
+	textCommandInsertLineBreak                     = uint32(9)
+	textCommandUndo                                = uint32(10)
+	textCommandRedo                                = uint32(11)
+	textCommandSelectAll                           = uint32(12)
+	textCommandMoveLineStart                       = uint32(13)
+	textCommandMoveLineEnd                         = uint32(14)
+	textCommandMoveLineStartAndModifySelection     = uint32(15)
+	textCommandMoveLineEndAndModifySelection       = uint32(16)
+	textCommandMoveDocumentStart                   = uint32(17)
+	textCommandMoveDocumentEnd                     = uint32(18)
+	textCommandMoveDocumentStartAndModifySelection = uint32(19)
+	textCommandMoveDocumentEndAndModifySelection   = uint32(20)
+	textCommandMoveWordLeft                        = uint32(21)
+	textCommandMoveWordRight                       = uint32(22)
+	textCommandMoveWordLeftAndModifySelection      = uint32(23)
+	textCommandMoveWordRightAndModifySelection     = uint32(24)
+	textCommandDeleteWordBackward                  = uint32(25)
+	textCommandDeleteWordForward                   = uint32(26)
+	textCommandDeleteToLineStart                   = uint32(27)
+	textCommandDeleteToLineEnd                     = uint32(28)
+	textStateComposing                             = uint32(1)
+	textStateTentative                             = uint32(2)
+	textStateReversed                              = uint32(4)
+	textStateRedraw                                = uint32(8)
+	textStateMaskAll                               = uint32(15)
+	controlTextAltSendsEscape                      = uint32(1)
+	controlTextKeyReleases                         = uint32(2)
+	controlTextDisableIME                          = uint32(4)
+	controlTextNavigationKeys                      = uint32(8)
+	controlTextHideNativeOverlays                  = uint32(16)
+	controlTextMaskAll                             = uint32(31)
+	pasteNoText                                    = uint32(1)
+	pasteMaskAll                                   = uint32(1)
+	clipboardImagePresent                          = uint32(1)
+	keycodeTab                                     = uint32(1)
+	keycodeEnter                                   = uint32(2)
+	keycodeSpace                                   = uint32(3)
+	keycodeEscape                                  = uint32(4)
+	keycodeLeft                                    = uint32(5)
+	keycodeRight                                   = uint32(6)
+	keycodeUp                                      = uint32(7)
+	keycodeDown                                    = uint32(8)
+	keycodeHome                                    = uint32(9)
+	keycodeEnd                                     = uint32(10)
+	keycodeBackspace                               = uint32(11)
+	keycodeDelete                                  = uint32(12)
+	keycodePageUp                                  = uint32(13)
+	keycodePageDown                                = uint32(14)
+	keycodeInsert                                  = uint32(15)
+	keycodeF1                                      = uint32(16)
+	keycodeF2                                      = uint32(17)
+	keycodeF3                                      = uint32(18)
+	keycodeF4                                      = uint32(19)
+	keycodeF5                                      = uint32(20)
+	keycodeF6                                      = uint32(21)
+	keycodeF7                                      = uint32(22)
+	keycodeF8                                      = uint32(23)
+	keycodeF9                                      = uint32(24)
+	keycodeF10                                     = uint32(25)
+	keycodeF11                                     = uint32(26)
+	keycodeF12                                     = uint32(27)
+	keycodeShiftLeft                               = uint32(28)
+	keycodeShiftRight                              = uint32(29)
+	keycodeControlLeft                             = uint32(30)
+	keycodeControlRight                            = uint32(31)
+	keycodeAltLeft                                 = uint32(32)
+	keycodeAltRight                                = uint32(33)
+	keycodeMetaLeft                                = uint32(34)
+	keycodeMetaRight                               = uint32(35)
+	keycodeCapsLock                                = uint32(36)
+	gridMaxLines                                   = uint32(4096)
+	gridMaxRuns                                    = uint32(32768)
+	gridMaxColumns                                 = uint32(65536)
 )
 
 // Go mirrors of the ABI structs. The header asserts the C layout and the
@@ -366,12 +511,13 @@ type drawArgsC struct {
 }
 
 type paintInfoC struct {
-	Size     uint32
-	State    uint32
-	Width    float32
-	Height   float32
-	Opacity  float32
-	Reserved uint32
+	Size    uint32
+	State   uint32
+	Width   float32
+	Height  float32
+	Opacity float32
+	Flags   uint32
+	NowNs   int64
 }
 
 type paintRectArgsC struct {
@@ -449,23 +595,36 @@ type focusArgsC struct {
 }
 
 type controlArgsC struct {
-	Size       uint32
-	Key        uint32
-	Role       uint32
-	Flags      uint32
-	Label      uintptr
-	OnKey      uintptr
-	KeyUser    uintptr
-	Owner      uint64
-	Generation uint64
+	Size        uint32
+	Key         uint32
+	Role        uint32
+	Flags       uint32
+	Cursor      uint32
+	Reserved    uint32
+	Label       uintptr
+	OnKey       uintptr
+	KeyUser     uintptr
+	OnPointer   uintptr
+	PointerUser uintptr
+	OnScroll    uintptr
+	ScrollUser  uintptr
+	Owner       uint64
+	Generation  uint64
+	TextFlags   uint32
+	Reserved2   uint32
+	OnText      uintptr
+	TextUser    uintptr
+	OnPaste     uintptr
+	PasteUser   uintptr
 }
 
 type keyEventC struct {
 	Size      uint32
 	Key       uint32
 	Modifiers uint32
-	Reserved  uint32
+	Flags     uint32
 	Text      strC
+	Typed     strC
 }
 
 type focusEventC struct {
@@ -1005,6 +1164,370 @@ type markdownStateC struct {
 	ClickedLink strC
 }
 
+type pointerEventC struct {
+	Size           uint32
+	Kind           uint32
+	Button         uint32
+	Modifiers      uint32
+	Flags          uint32
+	ClickCount     uint32
+	PointerID      int32
+	Device         uint32
+	X              float32
+	Y              float32
+	ScreenX        float32
+	ScreenY        float32
+	ViewportWidth  float32
+	ViewportHeight float32
+	Reserved       uint32
+	Reserved2      uint32
+}
+
+type scrollEventC struct {
+	Size           uint32
+	Phase          uint32
+	Modifiers      uint32
+	Flags          uint32
+	X              float32
+	Y              float32
+	DeltaX         float32
+	DeltaY         float32
+	Pages          float32
+	ViewportWidth  float32
+	ViewportHeight float32
+	Reserved       uint32
+}
+
+type paintClipArgsC struct {
+	Size     uint32
+	Flags    uint32
+	X        float32
+	Y        float32
+	Width    float32
+	Height   float32
+	Radius   float32
+	Reserved uint32
+}
+
+type textRunC struct {
+	Column   int32
+	Bytes    int32
+	Cells    int32
+	Flags    uint32
+	Weight   float32
+	Color    colorC
+	Reserved uint32
+}
+
+type paintTextRunsArgsC struct {
+	Size          uint32
+	Flags         uint32
+	MonoFace      uint32
+	RunCount      uint32
+	Text          uintptr
+	Runs          uintptr
+	IdentityOwner uint32
+	Reserved      uint32
+	IdentityItem  uint64
+	X             float32
+	Y             float32
+	Width         float32
+	Height        float32
+	FontSize      float32
+	Weight        float32
+	CellWidth     float32
+	Reserved2     uint32
+	Color         colorC
+}
+
+type monoCellArgsC struct {
+	Size     uint32
+	MonoFace uint32
+	FontSize float32
+	Reserved uint32
+}
+
+type monoCellSizeC struct {
+	Size     uint32
+	Reserved uint32
+	Width    float32
+	Height   float32
+}
+
+type requestFrameArgsC struct {
+	Size     uint32
+	Reserved uint32
+	DelayNs  int64
+}
+
+type themeArgsC struct {
+	Size     uint32
+	Reserved uint32
+}
+
+type themeInfoC struct {
+	Size                uint32
+	Flags               uint32
+	Background          colorC
+	Foreground          colorC
+	Card                colorC
+	CardForeground      colorC
+	CardElevated        colorC
+	Popover             colorC
+	PopoverForeground   colorC
+	Muted               colorC
+	MutedForeground     colorC
+	Border              colorC
+	Hover               colorC
+	Input               colorC
+	Primary             colorC
+	PrimaryForeground   colorC
+	Secondary           colorC
+	SecondaryForeground colorC
+	Accent              colorC
+	AccentForeground    colorC
+	Ring                colorC
+	Success             colorC
+	Danger              colorC
+	DangerForeground    colorC
+	Warning             colorC
+	Info                colorC
+}
+
+type paintTextureArgsC struct {
+	Size        uint32
+	Reserved    uint32
+	Handle      uint64
+	TextureID   uint64
+	X           float32
+	Y           float32
+	Width       float32
+	Height      float32
+	Fade        float32
+	Version     uint32
+	PixelWidth  uint32
+	PixelHeight uint32
+}
+
+type clipboardImageArgsC struct {
+	Size      uint32
+	Reserved  uint32
+	Buffer    uintptr
+	Capacity  uint32
+	Reserved2 uint32
+}
+
+type clipboardImageC struct {
+	Size     uint32
+	Flags    uint32
+	Length   uint32
+	Reserved uint32
+}
+
+type textEventC struct {
+	Size             uint32
+	Kind             uint32
+	Command          uint32
+	Flags            uint32
+	Text             strC
+	SelectionStart   uint32
+	SelectionEnd     uint32
+	MarkedStart      uint32
+	MarkedEnd        uint32
+	ReplacementStart uint32
+	ReplacementEnd   uint32
+	Reserved         uint32
+	Reserved2        uint32
+}
+
+type pasteEventC struct {
+	Size     uint32
+	Flags    uint32
+	Text     strC
+	Reserved uint32
+}
+
+type textStateC struct {
+	Size             uint32
+	Flags            uint32
+	Value            strC
+	SelectionStart   uint32
+	SelectionEnd     uint32
+	CompositionStart uint32
+	CompositionEnd   uint32
+	Reserved         uint32
+}
+
+type textStyleC struct {
+	Flags    uint32
+	MonoFace uint32
+	FontSize float32
+	Weight   float32
+}
+
+type textWidthArgsC struct {
+	Size     uint32
+	Reserved uint32
+	Text     uintptr
+	Style    textStyleC
+}
+
+type textCaretArgsC struct {
+	Size   uint32
+	Offset int32
+	Text   uintptr
+	Style  textStyleC
+}
+
+type textHitArgsC struct {
+	Size      uint32
+	Reserved  uint32
+	Text      uintptr
+	X         float32
+	Reserved2 uint32
+	Style     textStyleC
+}
+
+type textHitC struct {
+	Size     uint32
+	Offset   uint32
+	X        float32
+	Reserved uint32
+}
+
+type textSpanC struct {
+	X     float32
+	Width float32
+}
+
+type textSelectionArgsC struct {
+	Size      uint32
+	Start     int32
+	End       int32
+	Reserved  uint32
+	Text      uintptr
+	Style     textStyleC
+	Spans     uintptr
+	Capacity  uint32
+	Reserved2 uint32
+}
+
+type textSpansC struct {
+	Size      uint32
+	Count     uint32
+	Reserved  uint32
+	Reserved2 uint32
+}
+
+type textWrapArgsC struct {
+	Size      uint32
+	MaxLines  uint32
+	Text      uintptr
+	Style     textStyleC
+	Width     float32
+	Reserved  uint32
+	Buffer    uintptr
+	Capacity  uint32
+	Reserved2 uint32
+}
+
+type textListC struct {
+	Size     uint32
+	Count    uint32
+	Bytes    uint32
+	Reserved uint32
+}
+
+type chordC struct {
+	Modifiers uint32
+	Key       uint32
+	Button    uint32
+	CharCode  uint32
+}
+
+type chordResultC struct {
+	Size  uint32
+	OK    uint32
+	Chord chordC
+}
+
+type keymapKeyArgsC struct {
+	Size      uint32
+	Key       uint32
+	Modifiers uint32
+	Reserved  uint32
+	Text      strC
+}
+
+type keymapPointerArgsC struct {
+	Size      uint32
+	Button    uint32
+	Modifiers uint32
+	Reserved  uint32
+}
+
+type keymapParseArgsC struct {
+	Size      uint32
+	Modifiers uint32
+	Text      strC
+	Reserved  uint32
+}
+
+type keymapChordArgsC struct {
+	Size     uint32
+	Reserved uint32
+	Chord    chordC
+}
+
+type keymapTextArgsC struct {
+	Size      uint32
+	Reserved  uint32
+	Chord     chordC
+	Buffer    uintptr
+	Capacity  uint32
+	Reserved2 uint32
+}
+
+type monoCellMetricsArgsC struct {
+	Size     uint32
+	FontSize float32
+	Width    float32
+	Height   float32
+	MonoFace uint32
+	Reserved uint32
+}
+
+type gridRunC struct {
+	Column uint32
+	Bytes  uint32
+	Cells  uint32
+	Flags  uint32
+	Color  colorC
+	Weight float32
+}
+
+type gridLineC struct {
+	Item     uint64
+	X        float32
+	Y        float32
+	Width    float32
+	Height   float32
+	Text     strC
+	Runs     *gridRunC
+	RunCount uint32
+	Reserved uint32
+}
+
+type paintGridArgsC struct {
+	Size      uint32
+	LineCount uint32
+	Lines     *gridLineC
+	FontSize  float32
+	CellWidth float32
+	MonoFace  uint32
+	Reserved  uint32
+}
+
 const (
 	abiSizeVivaStr                                = 16
 	abiOffsetVivaStrData                          = 0
@@ -1135,13 +1658,14 @@ const (
 	abiOffsetVivaDrawArgsUser                     = 16
 	abiOffsetVivaDrawArgsOwner                    = 24
 	abiOffsetVivaDrawArgsGeneration               = 32
-	abiSizeVivaPaintInfo                          = 24
+	abiSizeVivaPaintInfo                          = 32
 	abiOffsetVivaPaintInfoSize                    = 0
 	abiOffsetVivaPaintInfoState                   = 4
 	abiOffsetVivaPaintInfoWidth                   = 8
 	abiOffsetVivaPaintInfoHeight                  = 12
 	abiOffsetVivaPaintInfoOpacity                 = 16
-	abiOffsetVivaPaintInfoReserved                = 20
+	abiOffsetVivaPaintInfoFlags                   = 20
+	abiOffsetVivaPaintInfoNowNs                   = 24
 	abiSizeVivaPaintRectArgs                      = 32
 	abiOffsetVivaPaintRectArgsSize                = 0
 	abiOffsetVivaPaintRectArgsReserved            = 4
@@ -1204,22 +1728,35 @@ const (
 	abiOffsetVivaFocusArgsUser                    = 24
 	abiOffsetVivaFocusArgsOwner                   = 32
 	abiOffsetVivaFocusArgsGeneration              = 40
-	abiSizeVivaControlArgs                        = 56
+	abiSizeVivaControlArgs                        = 136
 	abiOffsetVivaControlArgsSize                  = 0
 	abiOffsetVivaControlArgsKey                   = 4
 	abiOffsetVivaControlArgsRole                  = 8
 	abiOffsetVivaControlArgsFlags                 = 12
-	abiOffsetVivaControlArgsLabel                 = 16
-	abiOffsetVivaControlArgsOnKey                 = 24
-	abiOffsetVivaControlArgsKeyUser               = 32
-	abiOffsetVivaControlArgsOwner                 = 40
-	abiOffsetVivaControlArgsGeneration            = 48
-	abiSizeVivaKeyEvent                           = 32
+	abiOffsetVivaControlArgsCursor                = 16
+	abiOffsetVivaControlArgsReserved              = 20
+	abiOffsetVivaControlArgsLabel                 = 24
+	abiOffsetVivaControlArgsOnKey                 = 32
+	abiOffsetVivaControlArgsKeyUser               = 40
+	abiOffsetVivaControlArgsOnPointer             = 48
+	abiOffsetVivaControlArgsPointerUser           = 56
+	abiOffsetVivaControlArgsOnScroll              = 64
+	abiOffsetVivaControlArgsScrollUser            = 72
+	abiOffsetVivaControlArgsOwner                 = 80
+	abiOffsetVivaControlArgsGeneration            = 88
+	abiOffsetVivaControlArgsTextFlags             = 96
+	abiOffsetVivaControlArgsReserved2             = 100
+	abiOffsetVivaControlArgsOnText                = 104
+	abiOffsetVivaControlArgsTextUser              = 112
+	abiOffsetVivaControlArgsOnPaste               = 120
+	abiOffsetVivaControlArgsPasteUser             = 128
+	abiSizeVivaKeyEvent                           = 48
 	abiOffsetVivaKeyEventSize                     = 0
 	abiOffsetVivaKeyEventKey                      = 4
 	abiOffsetVivaKeyEventModifiers                = 8
-	abiOffsetVivaKeyEventReserved                 = 12
+	abiOffsetVivaKeyEventFlags                    = 12
 	abiOffsetVivaKeyEventText                     = 16
+	abiOffsetVivaKeyEventTyped                    = 32
 	abiSizeVivaFocusEvent                         = 16
 	abiOffsetVivaFocusEventSize                   = 0
 	abiOffsetVivaFocusEventKey                    = 4
@@ -1649,6 +2186,296 @@ const (
 	abiOffsetVivaMarkdownStateSize                = 0
 	abiOffsetVivaMarkdownStateFlags               = 4
 	abiOffsetVivaMarkdownStateClickedLink         = 8
+	abiSizeVivaPointerEvent                       = 64
+	abiOffsetVivaPointerEventSize                 = 0
+	abiOffsetVivaPointerEventKind                 = 4
+	abiOffsetVivaPointerEventButton               = 8
+	abiOffsetVivaPointerEventModifiers            = 12
+	abiOffsetVivaPointerEventFlags                = 16
+	abiOffsetVivaPointerEventClickCount           = 20
+	abiOffsetVivaPointerEventPointerID            = 24
+	abiOffsetVivaPointerEventDevice               = 28
+	abiOffsetVivaPointerEventX                    = 32
+	abiOffsetVivaPointerEventY                    = 36
+	abiOffsetVivaPointerEventScreenX              = 40
+	abiOffsetVivaPointerEventScreenY              = 44
+	abiOffsetVivaPointerEventViewportWidth        = 48
+	abiOffsetVivaPointerEventViewportHeight       = 52
+	abiOffsetVivaPointerEventReserved             = 56
+	abiOffsetVivaPointerEventReserved2            = 60
+	abiSizeVivaScrollEvent                        = 48
+	abiOffsetVivaScrollEventSize                  = 0
+	abiOffsetVivaScrollEventPhase                 = 4
+	abiOffsetVivaScrollEventModifiers             = 8
+	abiOffsetVivaScrollEventFlags                 = 12
+	abiOffsetVivaScrollEventX                     = 16
+	abiOffsetVivaScrollEventY                     = 20
+	abiOffsetVivaScrollEventDeltaX                = 24
+	abiOffsetVivaScrollEventDeltaY                = 28
+	abiOffsetVivaScrollEventPages                 = 32
+	abiOffsetVivaScrollEventViewportWidth         = 36
+	abiOffsetVivaScrollEventViewportHeight        = 40
+	abiOffsetVivaScrollEventReserved              = 44
+	abiSizeVivaPaintClipArgs                      = 32
+	abiOffsetVivaPaintClipArgsSize                = 0
+	abiOffsetVivaPaintClipArgsFlags               = 4
+	abiOffsetVivaPaintClipArgsX                   = 8
+	abiOffsetVivaPaintClipArgsY                   = 12
+	abiOffsetVivaPaintClipArgsWidth               = 16
+	abiOffsetVivaPaintClipArgsHeight              = 20
+	abiOffsetVivaPaintClipArgsRadius              = 24
+	abiOffsetVivaPaintClipArgsReserved            = 28
+	abiSizeVivaTextRun                            = 32
+	abiOffsetVivaTextRunColumn                    = 0
+	abiOffsetVivaTextRunBytes                     = 4
+	abiOffsetVivaTextRunCells                     = 8
+	abiOffsetVivaTextRunFlags                     = 12
+	abiOffsetVivaTextRunWeight                    = 16
+	abiOffsetVivaTextRunColor                     = 20
+	abiOffsetVivaTextRunReserved                  = 28
+	abiSizeVivaPaintTextRunsArgs                  = 88
+	abiOffsetVivaPaintTextRunsArgsSize            = 0
+	abiOffsetVivaPaintTextRunsArgsFlags           = 4
+	abiOffsetVivaPaintTextRunsArgsMonoFace        = 8
+	abiOffsetVivaPaintTextRunsArgsRunCount        = 12
+	abiOffsetVivaPaintTextRunsArgsText            = 16
+	abiOffsetVivaPaintTextRunsArgsRuns            = 24
+	abiOffsetVivaPaintTextRunsArgsIdentityOwner   = 32
+	abiOffsetVivaPaintTextRunsArgsReserved        = 36
+	abiOffsetVivaPaintTextRunsArgsIdentityItem    = 40
+	abiOffsetVivaPaintTextRunsArgsX               = 48
+	abiOffsetVivaPaintTextRunsArgsY               = 52
+	abiOffsetVivaPaintTextRunsArgsWidth           = 56
+	abiOffsetVivaPaintTextRunsArgsHeight          = 60
+	abiOffsetVivaPaintTextRunsArgsFontSize        = 64
+	abiOffsetVivaPaintTextRunsArgsWeight          = 68
+	abiOffsetVivaPaintTextRunsArgsCellWidth       = 72
+	abiOffsetVivaPaintTextRunsArgsReserved2       = 76
+	abiOffsetVivaPaintTextRunsArgsColor           = 80
+	abiSizeVivaMonoCellArgs                       = 16
+	abiOffsetVivaMonoCellArgsSize                 = 0
+	abiOffsetVivaMonoCellArgsMonoFace             = 4
+	abiOffsetVivaMonoCellArgsFontSize             = 8
+	abiOffsetVivaMonoCellArgsReserved             = 12
+	abiSizeVivaMonoCellSize                       = 16
+	abiOffsetVivaMonoCellSizeSize                 = 0
+	abiOffsetVivaMonoCellSizeReserved             = 4
+	abiOffsetVivaMonoCellSizeWidth                = 8
+	abiOffsetVivaMonoCellSizeHeight               = 12
+	abiSizeVivaRequestFrameArgs                   = 16
+	abiOffsetVivaRequestFrameArgsSize             = 0
+	abiOffsetVivaRequestFrameArgsReserved         = 4
+	abiOffsetVivaRequestFrameArgsDelayNs          = 8
+	abiSizeVivaThemeArgs                          = 8
+	abiOffsetVivaThemeArgsSize                    = 0
+	abiOffsetVivaThemeArgsReserved                = 4
+	abiSizeVivaThemeInfo                          = 200
+	abiOffsetVivaThemeInfoSize                    = 0
+	abiOffsetVivaThemeInfoFlags                   = 4
+	abiOffsetVivaThemeInfoBackground              = 8
+	abiOffsetVivaThemeInfoForeground              = 16
+	abiOffsetVivaThemeInfoCard                    = 24
+	abiOffsetVivaThemeInfoCardForeground          = 32
+	abiOffsetVivaThemeInfoCardElevated            = 40
+	abiOffsetVivaThemeInfoPopover                 = 48
+	abiOffsetVivaThemeInfoPopoverForeground       = 56
+	abiOffsetVivaThemeInfoMuted                   = 64
+	abiOffsetVivaThemeInfoMutedForeground         = 72
+	abiOffsetVivaThemeInfoBorder                  = 80
+	abiOffsetVivaThemeInfoHover                   = 88
+	abiOffsetVivaThemeInfoInput                   = 96
+	abiOffsetVivaThemeInfoPrimary                 = 104
+	abiOffsetVivaThemeInfoPrimaryForeground       = 112
+	abiOffsetVivaThemeInfoSecondary               = 120
+	abiOffsetVivaThemeInfoSecondaryForeground     = 128
+	abiOffsetVivaThemeInfoAccent                  = 136
+	abiOffsetVivaThemeInfoAccentForeground        = 144
+	abiOffsetVivaThemeInfoRing                    = 152
+	abiOffsetVivaThemeInfoSuccess                 = 160
+	abiOffsetVivaThemeInfoDanger                  = 168
+	abiOffsetVivaThemeInfoDangerForeground        = 176
+	abiOffsetVivaThemeInfoWarning                 = 184
+	abiOffsetVivaThemeInfoInfo                    = 192
+	abiSizeVivaPaintTextureArgs                   = 56
+	abiOffsetVivaPaintTextureArgsSize             = 0
+	abiOffsetVivaPaintTextureArgsReserved         = 4
+	abiOffsetVivaPaintTextureArgsHandle           = 8
+	abiOffsetVivaPaintTextureArgsTextureID        = 16
+	abiOffsetVivaPaintTextureArgsX                = 24
+	abiOffsetVivaPaintTextureArgsY                = 28
+	abiOffsetVivaPaintTextureArgsWidth            = 32
+	abiOffsetVivaPaintTextureArgsHeight           = 36
+	abiOffsetVivaPaintTextureArgsFade             = 40
+	abiOffsetVivaPaintTextureArgsVersion          = 44
+	abiOffsetVivaPaintTextureArgsPixelWidth       = 48
+	abiOffsetVivaPaintTextureArgsPixelHeight      = 52
+	abiSizeVivaClipboardImageArgs                 = 24
+	abiOffsetVivaClipboardImageArgsSize           = 0
+	abiOffsetVivaClipboardImageArgsReserved       = 4
+	abiOffsetVivaClipboardImageArgsBuffer         = 8
+	abiOffsetVivaClipboardImageArgsCapacity       = 16
+	abiOffsetVivaClipboardImageArgsReserved2      = 20
+	abiSizeVivaClipboardImage                     = 16
+	abiOffsetVivaClipboardImageSize               = 0
+	abiOffsetVivaClipboardImageFlags              = 4
+	abiOffsetVivaClipboardImageLength             = 8
+	abiOffsetVivaClipboardImageReserved           = 12
+	abiSizeVivaTextEvent                          = 64
+	abiOffsetVivaTextEventSize                    = 0
+	abiOffsetVivaTextEventKind                    = 4
+	abiOffsetVivaTextEventCommand                 = 8
+	abiOffsetVivaTextEventFlags                   = 12
+	abiOffsetVivaTextEventText                    = 16
+	abiOffsetVivaTextEventSelectionStart          = 32
+	abiOffsetVivaTextEventSelectionEnd            = 36
+	abiOffsetVivaTextEventMarkedStart             = 40
+	abiOffsetVivaTextEventMarkedEnd               = 44
+	abiOffsetVivaTextEventReplacementStart        = 48
+	abiOffsetVivaTextEventReplacementEnd          = 52
+	abiOffsetVivaTextEventReserved                = 56
+	abiOffsetVivaTextEventReserved2               = 60
+	abiSizeVivaPasteEvent                         = 32
+	abiOffsetVivaPasteEventSize                   = 0
+	abiOffsetVivaPasteEventFlags                  = 4
+	abiOffsetVivaPasteEventText                   = 8
+	abiOffsetVivaPasteEventReserved               = 24
+	abiSizeVivaTextState                          = 48
+	abiOffsetVivaTextStateSize                    = 0
+	abiOffsetVivaTextStateFlags                   = 4
+	abiOffsetVivaTextStateValue                   = 8
+	abiOffsetVivaTextStateSelectionStart          = 24
+	abiOffsetVivaTextStateSelectionEnd            = 28
+	abiOffsetVivaTextStateCompositionStart        = 32
+	abiOffsetVivaTextStateCompositionEnd          = 36
+	abiOffsetVivaTextStateReserved                = 40
+	abiSizeVivaTextStyle                          = 16
+	abiOffsetVivaTextStyleFlags                   = 0
+	abiOffsetVivaTextStyleMonoFace                = 4
+	abiOffsetVivaTextStyleFontSize                = 8
+	abiOffsetVivaTextStyleWeight                  = 12
+	abiSizeVivaTextWidthArgs                      = 32
+	abiOffsetVivaTextWidthArgsSize                = 0
+	abiOffsetVivaTextWidthArgsReserved            = 4
+	abiOffsetVivaTextWidthArgsText                = 8
+	abiOffsetVivaTextWidthArgsStyle               = 16
+	abiSizeVivaTextCaretArgs                      = 32
+	abiOffsetVivaTextCaretArgsSize                = 0
+	abiOffsetVivaTextCaretArgsOffset              = 4
+	abiOffsetVivaTextCaretArgsText                = 8
+	abiOffsetVivaTextCaretArgsStyle               = 16
+	abiSizeVivaTextHitArgs                        = 40
+	abiOffsetVivaTextHitArgsSize                  = 0
+	abiOffsetVivaTextHitArgsReserved              = 4
+	abiOffsetVivaTextHitArgsText                  = 8
+	abiOffsetVivaTextHitArgsX                     = 16
+	abiOffsetVivaTextHitArgsReserved2             = 20
+	abiOffsetVivaTextHitArgsStyle                 = 24
+	abiSizeVivaTextHit                            = 16
+	abiOffsetVivaTextHitSize                      = 0
+	abiOffsetVivaTextHitOffset                    = 4
+	abiOffsetVivaTextHitX                         = 8
+	abiOffsetVivaTextHitReserved                  = 12
+	abiSizeVivaTextSpan                           = 8
+	abiOffsetVivaTextSpanX                        = 0
+	abiOffsetVivaTextSpanWidth                    = 4
+	abiSizeVivaTextSelectionArgs                  = 56
+	abiOffsetVivaTextSelectionArgsSize            = 0
+	abiOffsetVivaTextSelectionArgsStart           = 4
+	abiOffsetVivaTextSelectionArgsEnd             = 8
+	abiOffsetVivaTextSelectionArgsReserved        = 12
+	abiOffsetVivaTextSelectionArgsText            = 16
+	abiOffsetVivaTextSelectionArgsStyle           = 24
+	abiOffsetVivaTextSelectionArgsSpans           = 40
+	abiOffsetVivaTextSelectionArgsCapacity        = 48
+	abiOffsetVivaTextSelectionArgsReserved2       = 52
+	abiSizeVivaTextSpans                          = 16
+	abiOffsetVivaTextSpansSize                    = 0
+	abiOffsetVivaTextSpansCount                   = 4
+	abiOffsetVivaTextSpansReserved                = 8
+	abiOffsetVivaTextSpansReserved2               = 12
+	abiSizeVivaTextWrapArgs                       = 56
+	abiOffsetVivaTextWrapArgsSize                 = 0
+	abiOffsetVivaTextWrapArgsMaxLines             = 4
+	abiOffsetVivaTextWrapArgsText                 = 8
+	abiOffsetVivaTextWrapArgsStyle                = 16
+	abiOffsetVivaTextWrapArgsWidth                = 32
+	abiOffsetVivaTextWrapArgsReserved             = 36
+	abiOffsetVivaTextWrapArgsBuffer               = 40
+	abiOffsetVivaTextWrapArgsCapacity             = 48
+	abiOffsetVivaTextWrapArgsReserved2            = 52
+	abiSizeVivaTextList                           = 16
+	abiOffsetVivaTextListSize                     = 0
+	abiOffsetVivaTextListCount                    = 4
+	abiOffsetVivaTextListBytes                    = 8
+	abiOffsetVivaTextListReserved                 = 12
+	abiSizeVivaChord                              = 16
+	abiOffsetVivaChordModifiers                   = 0
+	abiOffsetVivaChordKey                         = 4
+	abiOffsetVivaChordButton                      = 8
+	abiOffsetVivaChordCharCode                    = 12
+	abiSizeVivaChordResult                        = 24
+	abiOffsetVivaChordResultSize                  = 0
+	abiOffsetVivaChordResultOK                    = 4
+	abiOffsetVivaChordResultChord                 = 8
+	abiSizeVivaKeymapKeyArgs                      = 32
+	abiOffsetVivaKeymapKeyArgsSize                = 0
+	abiOffsetVivaKeymapKeyArgsKey                 = 4
+	abiOffsetVivaKeymapKeyArgsModifiers           = 8
+	abiOffsetVivaKeymapKeyArgsReserved            = 12
+	abiOffsetVivaKeymapKeyArgsText                = 16
+	abiSizeVivaKeymapPointerArgs                  = 16
+	abiOffsetVivaKeymapPointerArgsSize            = 0
+	abiOffsetVivaKeymapPointerArgsButton          = 4
+	abiOffsetVivaKeymapPointerArgsModifiers       = 8
+	abiOffsetVivaKeymapPointerArgsReserved        = 12
+	abiSizeVivaKeymapParseArgs                    = 32
+	abiOffsetVivaKeymapParseArgsSize              = 0
+	abiOffsetVivaKeymapParseArgsModifiers         = 4
+	abiOffsetVivaKeymapParseArgsText              = 8
+	abiOffsetVivaKeymapParseArgsReserved          = 24
+	abiSizeVivaKeymapChordArgs                    = 24
+	abiOffsetVivaKeymapChordArgsSize              = 0
+	abiOffsetVivaKeymapChordArgsReserved          = 4
+	abiOffsetVivaKeymapChordArgsChord             = 8
+	abiSizeVivaKeymapTextArgs                     = 40
+	abiOffsetVivaKeymapTextArgsSize               = 0
+	abiOffsetVivaKeymapTextArgsReserved           = 4
+	abiOffsetVivaKeymapTextArgsChord              = 8
+	abiOffsetVivaKeymapTextArgsBuffer             = 24
+	abiOffsetVivaKeymapTextArgsCapacity           = 32
+	abiOffsetVivaKeymapTextArgsReserved2          = 36
+	abiSizeVivaMonoCellMetricsArgs                = 24
+	abiOffsetVivaMonoCellMetricsArgsSize          = 0
+	abiOffsetVivaMonoCellMetricsArgsFontSize      = 4
+	abiOffsetVivaMonoCellMetricsArgsWidth         = 8
+	abiOffsetVivaMonoCellMetricsArgsHeight        = 12
+	abiOffsetVivaMonoCellMetricsArgsMonoFace      = 16
+	abiOffsetVivaMonoCellMetricsArgsReserved      = 20
+	abiSizeVivaGridRun                            = 28
+	abiOffsetVivaGridRunColumn                    = 0
+	abiOffsetVivaGridRunBytes                     = 4
+	abiOffsetVivaGridRunCells                     = 8
+	abiOffsetVivaGridRunFlags                     = 12
+	abiOffsetVivaGridRunColor                     = 16
+	abiOffsetVivaGridRunWeight                    = 24
+	abiSizeVivaGridLine                           = 56
+	abiOffsetVivaGridLineItem                     = 0
+	abiOffsetVivaGridLineX                        = 8
+	abiOffsetVivaGridLineY                        = 12
+	abiOffsetVivaGridLineWidth                    = 16
+	abiOffsetVivaGridLineHeight                   = 20
+	abiOffsetVivaGridLineText                     = 24
+	abiOffsetVivaGridLineRuns                     = 40
+	abiOffsetVivaGridLineRunCount                 = 48
+	abiOffsetVivaGridLineReserved                 = 52
+	abiSizeVivaPaintGridArgs                      = 32
+	abiOffsetVivaPaintGridArgsSize                = 0
+	abiOffsetVivaPaintGridArgsLineCount           = 4
+	abiOffsetVivaPaintGridArgsLines               = 8
+	abiOffsetVivaPaintGridArgsFontSize            = 16
+	abiOffsetVivaPaintGridArgsCellWidth           = 20
+	abiOffsetVivaPaintGridArgsMonoFace            = 24
+	abiOffsetVivaPaintGridArgsReserved            = 28
 )
 
 // Compile-time size and offset assertions. A negative array length fails to
@@ -1926,8 +2753,10 @@ var (
 	_ [int(unsafe.Offsetof(paintInfoC{}.Height)) - abiOffsetVivaPaintInfoHeight]struct{}
 	_ [abiOffsetVivaPaintInfoOpacity - int(unsafe.Offsetof(paintInfoC{}.Opacity))]struct{}
 	_ [int(unsafe.Offsetof(paintInfoC{}.Opacity)) - abiOffsetVivaPaintInfoOpacity]struct{}
-	_ [abiOffsetVivaPaintInfoReserved - int(unsafe.Offsetof(paintInfoC{}.Reserved))]struct{}
-	_ [int(unsafe.Offsetof(paintInfoC{}.Reserved)) - abiOffsetVivaPaintInfoReserved]struct{}
+	_ [abiOffsetVivaPaintInfoFlags - int(unsafe.Offsetof(paintInfoC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(paintInfoC{}.Flags)) - abiOffsetVivaPaintInfoFlags]struct{}
+	_ [abiOffsetVivaPaintInfoNowNs - int(unsafe.Offsetof(paintInfoC{}.NowNs))]struct{}
+	_ [int(unsafe.Offsetof(paintInfoC{}.NowNs)) - abiOffsetVivaPaintInfoNowNs]struct{}
 	_ [abiSizeVivaPaintRectArgs - int(unsafe.Sizeof(paintRectArgsC{}))]struct{}
 	_ [int(unsafe.Sizeof(paintRectArgsC{})) - abiSizeVivaPaintRectArgs]struct{}
 	_ [abiOffsetVivaPaintRectArgsSize - int(unsafe.Offsetof(paintRectArgsC{}.Size))]struct{}
@@ -2062,16 +2891,40 @@ var (
 	_ [int(unsafe.Offsetof(controlArgsC{}.Role)) - abiOffsetVivaControlArgsRole]struct{}
 	_ [abiOffsetVivaControlArgsFlags - int(unsafe.Offsetof(controlArgsC{}.Flags))]struct{}
 	_ [int(unsafe.Offsetof(controlArgsC{}.Flags)) - abiOffsetVivaControlArgsFlags]struct{}
+	_ [abiOffsetVivaControlArgsCursor - int(unsafe.Offsetof(controlArgsC{}.Cursor))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsC{}.Cursor)) - abiOffsetVivaControlArgsCursor]struct{}
+	_ [abiOffsetVivaControlArgsReserved - int(unsafe.Offsetof(controlArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsC{}.Reserved)) - abiOffsetVivaControlArgsReserved]struct{}
 	_ [abiOffsetVivaControlArgsLabel - int(unsafe.Offsetof(controlArgsC{}.Label))]struct{}
 	_ [int(unsafe.Offsetof(controlArgsC{}.Label)) - abiOffsetVivaControlArgsLabel]struct{}
 	_ [abiOffsetVivaControlArgsOnKey - int(unsafe.Offsetof(controlArgsC{}.OnKey))]struct{}
 	_ [int(unsafe.Offsetof(controlArgsC{}.OnKey)) - abiOffsetVivaControlArgsOnKey]struct{}
 	_ [abiOffsetVivaControlArgsKeyUser - int(unsafe.Offsetof(controlArgsC{}.KeyUser))]struct{}
 	_ [int(unsafe.Offsetof(controlArgsC{}.KeyUser)) - abiOffsetVivaControlArgsKeyUser]struct{}
+	_ [abiOffsetVivaControlArgsOnPointer - int(unsafe.Offsetof(controlArgsC{}.OnPointer))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsC{}.OnPointer)) - abiOffsetVivaControlArgsOnPointer]struct{}
+	_ [abiOffsetVivaControlArgsPointerUser - int(unsafe.Offsetof(controlArgsC{}.PointerUser))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsC{}.PointerUser)) - abiOffsetVivaControlArgsPointerUser]struct{}
+	_ [abiOffsetVivaControlArgsOnScroll - int(unsafe.Offsetof(controlArgsC{}.OnScroll))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsC{}.OnScroll)) - abiOffsetVivaControlArgsOnScroll]struct{}
+	_ [abiOffsetVivaControlArgsScrollUser - int(unsafe.Offsetof(controlArgsC{}.ScrollUser))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsC{}.ScrollUser)) - abiOffsetVivaControlArgsScrollUser]struct{}
 	_ [abiOffsetVivaControlArgsOwner - int(unsafe.Offsetof(controlArgsC{}.Owner))]struct{}
 	_ [int(unsafe.Offsetof(controlArgsC{}.Owner)) - abiOffsetVivaControlArgsOwner]struct{}
 	_ [abiOffsetVivaControlArgsGeneration - int(unsafe.Offsetof(controlArgsC{}.Generation))]struct{}
 	_ [int(unsafe.Offsetof(controlArgsC{}.Generation)) - abiOffsetVivaControlArgsGeneration]struct{}
+	_ [abiOffsetVivaControlArgsTextFlags - int(unsafe.Offsetof(controlArgsC{}.TextFlags))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsC{}.TextFlags)) - abiOffsetVivaControlArgsTextFlags]struct{}
+	_ [abiOffsetVivaControlArgsReserved2 - int(unsafe.Offsetof(controlArgsC{}.Reserved2))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsC{}.Reserved2)) - abiOffsetVivaControlArgsReserved2]struct{}
+	_ [abiOffsetVivaControlArgsOnText - int(unsafe.Offsetof(controlArgsC{}.OnText))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsC{}.OnText)) - abiOffsetVivaControlArgsOnText]struct{}
+	_ [abiOffsetVivaControlArgsTextUser - int(unsafe.Offsetof(controlArgsC{}.TextUser))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsC{}.TextUser)) - abiOffsetVivaControlArgsTextUser]struct{}
+	_ [abiOffsetVivaControlArgsOnPaste - int(unsafe.Offsetof(controlArgsC{}.OnPaste))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsC{}.OnPaste)) - abiOffsetVivaControlArgsOnPaste]struct{}
+	_ [abiOffsetVivaControlArgsPasteUser - int(unsafe.Offsetof(controlArgsC{}.PasteUser))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsC{}.PasteUser)) - abiOffsetVivaControlArgsPasteUser]struct{}
 	_ [abiSizeVivaKeyEvent - int(unsafe.Sizeof(keyEventC{}))]struct{}
 	_ [int(unsafe.Sizeof(keyEventC{})) - abiSizeVivaKeyEvent]struct{}
 	_ [abiOffsetVivaKeyEventSize - int(unsafe.Offsetof(keyEventC{}.Size))]struct{}
@@ -2080,10 +2933,12 @@ var (
 	_ [int(unsafe.Offsetof(keyEventC{}.Key)) - abiOffsetVivaKeyEventKey]struct{}
 	_ [abiOffsetVivaKeyEventModifiers - int(unsafe.Offsetof(keyEventC{}.Modifiers))]struct{}
 	_ [int(unsafe.Offsetof(keyEventC{}.Modifiers)) - abiOffsetVivaKeyEventModifiers]struct{}
-	_ [abiOffsetVivaKeyEventReserved - int(unsafe.Offsetof(keyEventC{}.Reserved))]struct{}
-	_ [int(unsafe.Offsetof(keyEventC{}.Reserved)) - abiOffsetVivaKeyEventReserved]struct{}
+	_ [abiOffsetVivaKeyEventFlags - int(unsafe.Offsetof(keyEventC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(keyEventC{}.Flags)) - abiOffsetVivaKeyEventFlags]struct{}
 	_ [abiOffsetVivaKeyEventText - int(unsafe.Offsetof(keyEventC{}.Text))]struct{}
 	_ [int(unsafe.Offsetof(keyEventC{}.Text)) - abiOffsetVivaKeyEventText]struct{}
+	_ [abiOffsetVivaKeyEventTyped - int(unsafe.Offsetof(keyEventC{}.Typed))]struct{}
+	_ [int(unsafe.Offsetof(keyEventC{}.Typed)) - abiOffsetVivaKeyEventTyped]struct{}
 	_ [abiSizeVivaFocusEvent - int(unsafe.Sizeof(focusEventC{}))]struct{}
 	_ [int(unsafe.Sizeof(focusEventC{})) - abiSizeVivaFocusEvent]struct{}
 	_ [abiOffsetVivaFocusEventSize - int(unsafe.Offsetof(focusEventC{}.Size))]struct{}
@@ -2942,4 +3797,584 @@ var (
 	_ [int(unsafe.Offsetof(markdownStateC{}.Flags)) - abiOffsetVivaMarkdownStateFlags]struct{}
 	_ [abiOffsetVivaMarkdownStateClickedLink - int(unsafe.Offsetof(markdownStateC{}.ClickedLink))]struct{}
 	_ [int(unsafe.Offsetof(markdownStateC{}.ClickedLink)) - abiOffsetVivaMarkdownStateClickedLink]struct{}
+	_ [abiSizeVivaPointerEvent - int(unsafe.Sizeof(pointerEventC{}))]struct{}
+	_ [int(unsafe.Sizeof(pointerEventC{})) - abiSizeVivaPointerEvent]struct{}
+	_ [abiOffsetVivaPointerEventSize - int(unsafe.Offsetof(pointerEventC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(pointerEventC{}.Size)) - abiOffsetVivaPointerEventSize]struct{}
+	_ [abiOffsetVivaPointerEventKind - int(unsafe.Offsetof(pointerEventC{}.Kind))]struct{}
+	_ [int(unsafe.Offsetof(pointerEventC{}.Kind)) - abiOffsetVivaPointerEventKind]struct{}
+	_ [abiOffsetVivaPointerEventButton - int(unsafe.Offsetof(pointerEventC{}.Button))]struct{}
+	_ [int(unsafe.Offsetof(pointerEventC{}.Button)) - abiOffsetVivaPointerEventButton]struct{}
+	_ [abiOffsetVivaPointerEventModifiers - int(unsafe.Offsetof(pointerEventC{}.Modifiers))]struct{}
+	_ [int(unsafe.Offsetof(pointerEventC{}.Modifiers)) - abiOffsetVivaPointerEventModifiers]struct{}
+	_ [abiOffsetVivaPointerEventFlags - int(unsafe.Offsetof(pointerEventC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(pointerEventC{}.Flags)) - abiOffsetVivaPointerEventFlags]struct{}
+	_ [abiOffsetVivaPointerEventClickCount - int(unsafe.Offsetof(pointerEventC{}.ClickCount))]struct{}
+	_ [int(unsafe.Offsetof(pointerEventC{}.ClickCount)) - abiOffsetVivaPointerEventClickCount]struct{}
+	_ [abiOffsetVivaPointerEventPointerID - int(unsafe.Offsetof(pointerEventC{}.PointerID))]struct{}
+	_ [int(unsafe.Offsetof(pointerEventC{}.PointerID)) - abiOffsetVivaPointerEventPointerID]struct{}
+	_ [abiOffsetVivaPointerEventDevice - int(unsafe.Offsetof(pointerEventC{}.Device))]struct{}
+	_ [int(unsafe.Offsetof(pointerEventC{}.Device)) - abiOffsetVivaPointerEventDevice]struct{}
+	_ [abiOffsetVivaPointerEventX - int(unsafe.Offsetof(pointerEventC{}.X))]struct{}
+	_ [int(unsafe.Offsetof(pointerEventC{}.X)) - abiOffsetVivaPointerEventX]struct{}
+	_ [abiOffsetVivaPointerEventY - int(unsafe.Offsetof(pointerEventC{}.Y))]struct{}
+	_ [int(unsafe.Offsetof(pointerEventC{}.Y)) - abiOffsetVivaPointerEventY]struct{}
+	_ [abiOffsetVivaPointerEventScreenX - int(unsafe.Offsetof(pointerEventC{}.ScreenX))]struct{}
+	_ [int(unsafe.Offsetof(pointerEventC{}.ScreenX)) - abiOffsetVivaPointerEventScreenX]struct{}
+	_ [abiOffsetVivaPointerEventScreenY - int(unsafe.Offsetof(pointerEventC{}.ScreenY))]struct{}
+	_ [int(unsafe.Offsetof(pointerEventC{}.ScreenY)) - abiOffsetVivaPointerEventScreenY]struct{}
+	_ [abiOffsetVivaPointerEventViewportWidth - int(unsafe.Offsetof(pointerEventC{}.ViewportWidth))]struct{}
+	_ [int(unsafe.Offsetof(pointerEventC{}.ViewportWidth)) - abiOffsetVivaPointerEventViewportWidth]struct{}
+	_ [abiOffsetVivaPointerEventViewportHeight - int(unsafe.Offsetof(pointerEventC{}.ViewportHeight))]struct{}
+	_ [int(unsafe.Offsetof(pointerEventC{}.ViewportHeight)) - abiOffsetVivaPointerEventViewportHeight]struct{}
+	_ [abiOffsetVivaPointerEventReserved - int(unsafe.Offsetof(pointerEventC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(pointerEventC{}.Reserved)) - abiOffsetVivaPointerEventReserved]struct{}
+	_ [abiOffsetVivaPointerEventReserved2 - int(unsafe.Offsetof(pointerEventC{}.Reserved2))]struct{}
+	_ [int(unsafe.Offsetof(pointerEventC{}.Reserved2)) - abiOffsetVivaPointerEventReserved2]struct{}
+	_ [abiSizeVivaScrollEvent - int(unsafe.Sizeof(scrollEventC{}))]struct{}
+	_ [int(unsafe.Sizeof(scrollEventC{})) - abiSizeVivaScrollEvent]struct{}
+	_ [abiOffsetVivaScrollEventSize - int(unsafe.Offsetof(scrollEventC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(scrollEventC{}.Size)) - abiOffsetVivaScrollEventSize]struct{}
+	_ [abiOffsetVivaScrollEventPhase - int(unsafe.Offsetof(scrollEventC{}.Phase))]struct{}
+	_ [int(unsafe.Offsetof(scrollEventC{}.Phase)) - abiOffsetVivaScrollEventPhase]struct{}
+	_ [abiOffsetVivaScrollEventModifiers - int(unsafe.Offsetof(scrollEventC{}.Modifiers))]struct{}
+	_ [int(unsafe.Offsetof(scrollEventC{}.Modifiers)) - abiOffsetVivaScrollEventModifiers]struct{}
+	_ [abiOffsetVivaScrollEventFlags - int(unsafe.Offsetof(scrollEventC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(scrollEventC{}.Flags)) - abiOffsetVivaScrollEventFlags]struct{}
+	_ [abiOffsetVivaScrollEventX - int(unsafe.Offsetof(scrollEventC{}.X))]struct{}
+	_ [int(unsafe.Offsetof(scrollEventC{}.X)) - abiOffsetVivaScrollEventX]struct{}
+	_ [abiOffsetVivaScrollEventY - int(unsafe.Offsetof(scrollEventC{}.Y))]struct{}
+	_ [int(unsafe.Offsetof(scrollEventC{}.Y)) - abiOffsetVivaScrollEventY]struct{}
+	_ [abiOffsetVivaScrollEventDeltaX - int(unsafe.Offsetof(scrollEventC{}.DeltaX))]struct{}
+	_ [int(unsafe.Offsetof(scrollEventC{}.DeltaX)) - abiOffsetVivaScrollEventDeltaX]struct{}
+	_ [abiOffsetVivaScrollEventDeltaY - int(unsafe.Offsetof(scrollEventC{}.DeltaY))]struct{}
+	_ [int(unsafe.Offsetof(scrollEventC{}.DeltaY)) - abiOffsetVivaScrollEventDeltaY]struct{}
+	_ [abiOffsetVivaScrollEventPages - int(unsafe.Offsetof(scrollEventC{}.Pages))]struct{}
+	_ [int(unsafe.Offsetof(scrollEventC{}.Pages)) - abiOffsetVivaScrollEventPages]struct{}
+	_ [abiOffsetVivaScrollEventViewportWidth - int(unsafe.Offsetof(scrollEventC{}.ViewportWidth))]struct{}
+	_ [int(unsafe.Offsetof(scrollEventC{}.ViewportWidth)) - abiOffsetVivaScrollEventViewportWidth]struct{}
+	_ [abiOffsetVivaScrollEventViewportHeight - int(unsafe.Offsetof(scrollEventC{}.ViewportHeight))]struct{}
+	_ [int(unsafe.Offsetof(scrollEventC{}.ViewportHeight)) - abiOffsetVivaScrollEventViewportHeight]struct{}
+	_ [abiOffsetVivaScrollEventReserved - int(unsafe.Offsetof(scrollEventC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(scrollEventC{}.Reserved)) - abiOffsetVivaScrollEventReserved]struct{}
+	_ [abiSizeVivaPaintClipArgs - int(unsafe.Sizeof(paintClipArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(paintClipArgsC{})) - abiSizeVivaPaintClipArgs]struct{}
+	_ [abiOffsetVivaPaintClipArgsSize - int(unsafe.Offsetof(paintClipArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(paintClipArgsC{}.Size)) - abiOffsetVivaPaintClipArgsSize]struct{}
+	_ [abiOffsetVivaPaintClipArgsFlags - int(unsafe.Offsetof(paintClipArgsC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(paintClipArgsC{}.Flags)) - abiOffsetVivaPaintClipArgsFlags]struct{}
+	_ [abiOffsetVivaPaintClipArgsX - int(unsafe.Offsetof(paintClipArgsC{}.X))]struct{}
+	_ [int(unsafe.Offsetof(paintClipArgsC{}.X)) - abiOffsetVivaPaintClipArgsX]struct{}
+	_ [abiOffsetVivaPaintClipArgsY - int(unsafe.Offsetof(paintClipArgsC{}.Y))]struct{}
+	_ [int(unsafe.Offsetof(paintClipArgsC{}.Y)) - abiOffsetVivaPaintClipArgsY]struct{}
+	_ [abiOffsetVivaPaintClipArgsWidth - int(unsafe.Offsetof(paintClipArgsC{}.Width))]struct{}
+	_ [int(unsafe.Offsetof(paintClipArgsC{}.Width)) - abiOffsetVivaPaintClipArgsWidth]struct{}
+	_ [abiOffsetVivaPaintClipArgsHeight - int(unsafe.Offsetof(paintClipArgsC{}.Height))]struct{}
+	_ [int(unsafe.Offsetof(paintClipArgsC{}.Height)) - abiOffsetVivaPaintClipArgsHeight]struct{}
+	_ [abiOffsetVivaPaintClipArgsRadius - int(unsafe.Offsetof(paintClipArgsC{}.Radius))]struct{}
+	_ [int(unsafe.Offsetof(paintClipArgsC{}.Radius)) - abiOffsetVivaPaintClipArgsRadius]struct{}
+	_ [abiOffsetVivaPaintClipArgsReserved - int(unsafe.Offsetof(paintClipArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(paintClipArgsC{}.Reserved)) - abiOffsetVivaPaintClipArgsReserved]struct{}
+	_ [abiSizeVivaTextRun - int(unsafe.Sizeof(textRunC{}))]struct{}
+	_ [int(unsafe.Sizeof(textRunC{})) - abiSizeVivaTextRun]struct{}
+	_ [abiOffsetVivaTextRunColumn - int(unsafe.Offsetof(textRunC{}.Column))]struct{}
+	_ [int(unsafe.Offsetof(textRunC{}.Column)) - abiOffsetVivaTextRunColumn]struct{}
+	_ [abiOffsetVivaTextRunBytes - int(unsafe.Offsetof(textRunC{}.Bytes))]struct{}
+	_ [int(unsafe.Offsetof(textRunC{}.Bytes)) - abiOffsetVivaTextRunBytes]struct{}
+	_ [abiOffsetVivaTextRunCells - int(unsafe.Offsetof(textRunC{}.Cells))]struct{}
+	_ [int(unsafe.Offsetof(textRunC{}.Cells)) - abiOffsetVivaTextRunCells]struct{}
+	_ [abiOffsetVivaTextRunFlags - int(unsafe.Offsetof(textRunC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(textRunC{}.Flags)) - abiOffsetVivaTextRunFlags]struct{}
+	_ [abiOffsetVivaTextRunWeight - int(unsafe.Offsetof(textRunC{}.Weight))]struct{}
+	_ [int(unsafe.Offsetof(textRunC{}.Weight)) - abiOffsetVivaTextRunWeight]struct{}
+	_ [abiOffsetVivaTextRunColor - int(unsafe.Offsetof(textRunC{}.Color))]struct{}
+	_ [int(unsafe.Offsetof(textRunC{}.Color)) - abiOffsetVivaTextRunColor]struct{}
+	_ [abiOffsetVivaTextRunReserved - int(unsafe.Offsetof(textRunC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textRunC{}.Reserved)) - abiOffsetVivaTextRunReserved]struct{}
+	_ [abiSizeVivaPaintTextRunsArgs - int(unsafe.Sizeof(paintTextRunsArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(paintTextRunsArgsC{})) - abiSizeVivaPaintTextRunsArgs]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsSize - int(unsafe.Offsetof(paintTextRunsArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.Size)) - abiOffsetVivaPaintTextRunsArgsSize]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsFlags - int(unsafe.Offsetof(paintTextRunsArgsC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.Flags)) - abiOffsetVivaPaintTextRunsArgsFlags]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsMonoFace - int(unsafe.Offsetof(paintTextRunsArgsC{}.MonoFace))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.MonoFace)) - abiOffsetVivaPaintTextRunsArgsMonoFace]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsRunCount - int(unsafe.Offsetof(paintTextRunsArgsC{}.RunCount))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.RunCount)) - abiOffsetVivaPaintTextRunsArgsRunCount]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsText - int(unsafe.Offsetof(paintTextRunsArgsC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.Text)) - abiOffsetVivaPaintTextRunsArgsText]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsRuns - int(unsafe.Offsetof(paintTextRunsArgsC{}.Runs))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.Runs)) - abiOffsetVivaPaintTextRunsArgsRuns]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsIdentityOwner - int(unsafe.Offsetof(paintTextRunsArgsC{}.IdentityOwner))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.IdentityOwner)) - abiOffsetVivaPaintTextRunsArgsIdentityOwner]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsReserved - int(unsafe.Offsetof(paintTextRunsArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.Reserved)) - abiOffsetVivaPaintTextRunsArgsReserved]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsIdentityItem - int(unsafe.Offsetof(paintTextRunsArgsC{}.IdentityItem))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.IdentityItem)) - abiOffsetVivaPaintTextRunsArgsIdentityItem]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsX - int(unsafe.Offsetof(paintTextRunsArgsC{}.X))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.X)) - abiOffsetVivaPaintTextRunsArgsX]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsY - int(unsafe.Offsetof(paintTextRunsArgsC{}.Y))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.Y)) - abiOffsetVivaPaintTextRunsArgsY]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsWidth - int(unsafe.Offsetof(paintTextRunsArgsC{}.Width))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.Width)) - abiOffsetVivaPaintTextRunsArgsWidth]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsHeight - int(unsafe.Offsetof(paintTextRunsArgsC{}.Height))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.Height)) - abiOffsetVivaPaintTextRunsArgsHeight]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsFontSize - int(unsafe.Offsetof(paintTextRunsArgsC{}.FontSize))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.FontSize)) - abiOffsetVivaPaintTextRunsArgsFontSize]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsWeight - int(unsafe.Offsetof(paintTextRunsArgsC{}.Weight))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.Weight)) - abiOffsetVivaPaintTextRunsArgsWeight]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsCellWidth - int(unsafe.Offsetof(paintTextRunsArgsC{}.CellWidth))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.CellWidth)) - abiOffsetVivaPaintTextRunsArgsCellWidth]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsReserved2 - int(unsafe.Offsetof(paintTextRunsArgsC{}.Reserved2))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.Reserved2)) - abiOffsetVivaPaintTextRunsArgsReserved2]struct{}
+	_ [abiOffsetVivaPaintTextRunsArgsColor - int(unsafe.Offsetof(paintTextRunsArgsC{}.Color))]struct{}
+	_ [int(unsafe.Offsetof(paintTextRunsArgsC{}.Color)) - abiOffsetVivaPaintTextRunsArgsColor]struct{}
+	_ [abiSizeVivaMonoCellArgs - int(unsafe.Sizeof(monoCellArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(monoCellArgsC{})) - abiSizeVivaMonoCellArgs]struct{}
+	_ [abiOffsetVivaMonoCellArgsSize - int(unsafe.Offsetof(monoCellArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(monoCellArgsC{}.Size)) - abiOffsetVivaMonoCellArgsSize]struct{}
+	_ [abiOffsetVivaMonoCellArgsMonoFace - int(unsafe.Offsetof(monoCellArgsC{}.MonoFace))]struct{}
+	_ [int(unsafe.Offsetof(monoCellArgsC{}.MonoFace)) - abiOffsetVivaMonoCellArgsMonoFace]struct{}
+	_ [abiOffsetVivaMonoCellArgsFontSize - int(unsafe.Offsetof(monoCellArgsC{}.FontSize))]struct{}
+	_ [int(unsafe.Offsetof(monoCellArgsC{}.FontSize)) - abiOffsetVivaMonoCellArgsFontSize]struct{}
+	_ [abiOffsetVivaMonoCellArgsReserved - int(unsafe.Offsetof(monoCellArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(monoCellArgsC{}.Reserved)) - abiOffsetVivaMonoCellArgsReserved]struct{}
+	_ [abiSizeVivaMonoCellSize - int(unsafe.Sizeof(monoCellSizeC{}))]struct{}
+	_ [int(unsafe.Sizeof(monoCellSizeC{})) - abiSizeVivaMonoCellSize]struct{}
+	_ [abiOffsetVivaMonoCellSizeSize - int(unsafe.Offsetof(monoCellSizeC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(monoCellSizeC{}.Size)) - abiOffsetVivaMonoCellSizeSize]struct{}
+	_ [abiOffsetVivaMonoCellSizeReserved - int(unsafe.Offsetof(monoCellSizeC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(monoCellSizeC{}.Reserved)) - abiOffsetVivaMonoCellSizeReserved]struct{}
+	_ [abiOffsetVivaMonoCellSizeWidth - int(unsafe.Offsetof(monoCellSizeC{}.Width))]struct{}
+	_ [int(unsafe.Offsetof(monoCellSizeC{}.Width)) - abiOffsetVivaMonoCellSizeWidth]struct{}
+	_ [abiOffsetVivaMonoCellSizeHeight - int(unsafe.Offsetof(monoCellSizeC{}.Height))]struct{}
+	_ [int(unsafe.Offsetof(monoCellSizeC{}.Height)) - abiOffsetVivaMonoCellSizeHeight]struct{}
+	_ [abiSizeVivaRequestFrameArgs - int(unsafe.Sizeof(requestFrameArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(requestFrameArgsC{})) - abiSizeVivaRequestFrameArgs]struct{}
+	_ [abiOffsetVivaRequestFrameArgsSize - int(unsafe.Offsetof(requestFrameArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(requestFrameArgsC{}.Size)) - abiOffsetVivaRequestFrameArgsSize]struct{}
+	_ [abiOffsetVivaRequestFrameArgsReserved - int(unsafe.Offsetof(requestFrameArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(requestFrameArgsC{}.Reserved)) - abiOffsetVivaRequestFrameArgsReserved]struct{}
+	_ [abiOffsetVivaRequestFrameArgsDelayNs - int(unsafe.Offsetof(requestFrameArgsC{}.DelayNs))]struct{}
+	_ [int(unsafe.Offsetof(requestFrameArgsC{}.DelayNs)) - abiOffsetVivaRequestFrameArgsDelayNs]struct{}
+	_ [abiSizeVivaThemeArgs - int(unsafe.Sizeof(themeArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(themeArgsC{})) - abiSizeVivaThemeArgs]struct{}
+	_ [abiOffsetVivaThemeArgsSize - int(unsafe.Offsetof(themeArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(themeArgsC{}.Size)) - abiOffsetVivaThemeArgsSize]struct{}
+	_ [abiOffsetVivaThemeArgsReserved - int(unsafe.Offsetof(themeArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(themeArgsC{}.Reserved)) - abiOffsetVivaThemeArgsReserved]struct{}
+	_ [abiSizeVivaThemeInfo - int(unsafe.Sizeof(themeInfoC{}))]struct{}
+	_ [int(unsafe.Sizeof(themeInfoC{})) - abiSizeVivaThemeInfo]struct{}
+	_ [abiOffsetVivaThemeInfoSize - int(unsafe.Offsetof(themeInfoC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Size)) - abiOffsetVivaThemeInfoSize]struct{}
+	_ [abiOffsetVivaThemeInfoFlags - int(unsafe.Offsetof(themeInfoC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Flags)) - abiOffsetVivaThemeInfoFlags]struct{}
+	_ [abiOffsetVivaThemeInfoBackground - int(unsafe.Offsetof(themeInfoC{}.Background))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Background)) - abiOffsetVivaThemeInfoBackground]struct{}
+	_ [abiOffsetVivaThemeInfoForeground - int(unsafe.Offsetof(themeInfoC{}.Foreground))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Foreground)) - abiOffsetVivaThemeInfoForeground]struct{}
+	_ [abiOffsetVivaThemeInfoCard - int(unsafe.Offsetof(themeInfoC{}.Card))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Card)) - abiOffsetVivaThemeInfoCard]struct{}
+	_ [abiOffsetVivaThemeInfoCardForeground - int(unsafe.Offsetof(themeInfoC{}.CardForeground))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.CardForeground)) - abiOffsetVivaThemeInfoCardForeground]struct{}
+	_ [abiOffsetVivaThemeInfoCardElevated - int(unsafe.Offsetof(themeInfoC{}.CardElevated))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.CardElevated)) - abiOffsetVivaThemeInfoCardElevated]struct{}
+	_ [abiOffsetVivaThemeInfoPopover - int(unsafe.Offsetof(themeInfoC{}.Popover))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Popover)) - abiOffsetVivaThemeInfoPopover]struct{}
+	_ [abiOffsetVivaThemeInfoPopoverForeground - int(unsafe.Offsetof(themeInfoC{}.PopoverForeground))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.PopoverForeground)) - abiOffsetVivaThemeInfoPopoverForeground]struct{}
+	_ [abiOffsetVivaThemeInfoMuted - int(unsafe.Offsetof(themeInfoC{}.Muted))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Muted)) - abiOffsetVivaThemeInfoMuted]struct{}
+	_ [abiOffsetVivaThemeInfoMutedForeground - int(unsafe.Offsetof(themeInfoC{}.MutedForeground))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.MutedForeground)) - abiOffsetVivaThemeInfoMutedForeground]struct{}
+	_ [abiOffsetVivaThemeInfoBorder - int(unsafe.Offsetof(themeInfoC{}.Border))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Border)) - abiOffsetVivaThemeInfoBorder]struct{}
+	_ [abiOffsetVivaThemeInfoHover - int(unsafe.Offsetof(themeInfoC{}.Hover))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Hover)) - abiOffsetVivaThemeInfoHover]struct{}
+	_ [abiOffsetVivaThemeInfoInput - int(unsafe.Offsetof(themeInfoC{}.Input))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Input)) - abiOffsetVivaThemeInfoInput]struct{}
+	_ [abiOffsetVivaThemeInfoPrimary - int(unsafe.Offsetof(themeInfoC{}.Primary))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Primary)) - abiOffsetVivaThemeInfoPrimary]struct{}
+	_ [abiOffsetVivaThemeInfoPrimaryForeground - int(unsafe.Offsetof(themeInfoC{}.PrimaryForeground))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.PrimaryForeground)) - abiOffsetVivaThemeInfoPrimaryForeground]struct{}
+	_ [abiOffsetVivaThemeInfoSecondary - int(unsafe.Offsetof(themeInfoC{}.Secondary))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Secondary)) - abiOffsetVivaThemeInfoSecondary]struct{}
+	_ [abiOffsetVivaThemeInfoSecondaryForeground - int(unsafe.Offsetof(themeInfoC{}.SecondaryForeground))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.SecondaryForeground)) - abiOffsetVivaThemeInfoSecondaryForeground]struct{}
+	_ [abiOffsetVivaThemeInfoAccent - int(unsafe.Offsetof(themeInfoC{}.Accent))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Accent)) - abiOffsetVivaThemeInfoAccent]struct{}
+	_ [abiOffsetVivaThemeInfoAccentForeground - int(unsafe.Offsetof(themeInfoC{}.AccentForeground))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.AccentForeground)) - abiOffsetVivaThemeInfoAccentForeground]struct{}
+	_ [abiOffsetVivaThemeInfoRing - int(unsafe.Offsetof(themeInfoC{}.Ring))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Ring)) - abiOffsetVivaThemeInfoRing]struct{}
+	_ [abiOffsetVivaThemeInfoSuccess - int(unsafe.Offsetof(themeInfoC{}.Success))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Success)) - abiOffsetVivaThemeInfoSuccess]struct{}
+	_ [abiOffsetVivaThemeInfoDanger - int(unsafe.Offsetof(themeInfoC{}.Danger))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Danger)) - abiOffsetVivaThemeInfoDanger]struct{}
+	_ [abiOffsetVivaThemeInfoDangerForeground - int(unsafe.Offsetof(themeInfoC{}.DangerForeground))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.DangerForeground)) - abiOffsetVivaThemeInfoDangerForeground]struct{}
+	_ [abiOffsetVivaThemeInfoWarning - int(unsafe.Offsetof(themeInfoC{}.Warning))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Warning)) - abiOffsetVivaThemeInfoWarning]struct{}
+	_ [abiOffsetVivaThemeInfoInfo - int(unsafe.Offsetof(themeInfoC{}.Info))]struct{}
+	_ [int(unsafe.Offsetof(themeInfoC{}.Info)) - abiOffsetVivaThemeInfoInfo]struct{}
+	_ [abiSizeVivaPaintTextureArgs - int(unsafe.Sizeof(paintTextureArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(paintTextureArgsC{})) - abiSizeVivaPaintTextureArgs]struct{}
+	_ [abiOffsetVivaPaintTextureArgsSize - int(unsafe.Offsetof(paintTextureArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.Size)) - abiOffsetVivaPaintTextureArgsSize]struct{}
+	_ [abiOffsetVivaPaintTextureArgsReserved - int(unsafe.Offsetof(paintTextureArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.Reserved)) - abiOffsetVivaPaintTextureArgsReserved]struct{}
+	_ [abiOffsetVivaPaintTextureArgsHandle - int(unsafe.Offsetof(paintTextureArgsC{}.Handle))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.Handle)) - abiOffsetVivaPaintTextureArgsHandle]struct{}
+	_ [abiOffsetVivaPaintTextureArgsTextureID - int(unsafe.Offsetof(paintTextureArgsC{}.TextureID))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.TextureID)) - abiOffsetVivaPaintTextureArgsTextureID]struct{}
+	_ [abiOffsetVivaPaintTextureArgsX - int(unsafe.Offsetof(paintTextureArgsC{}.X))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.X)) - abiOffsetVivaPaintTextureArgsX]struct{}
+	_ [abiOffsetVivaPaintTextureArgsY - int(unsafe.Offsetof(paintTextureArgsC{}.Y))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.Y)) - abiOffsetVivaPaintTextureArgsY]struct{}
+	_ [abiOffsetVivaPaintTextureArgsWidth - int(unsafe.Offsetof(paintTextureArgsC{}.Width))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.Width)) - abiOffsetVivaPaintTextureArgsWidth]struct{}
+	_ [abiOffsetVivaPaintTextureArgsHeight - int(unsafe.Offsetof(paintTextureArgsC{}.Height))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.Height)) - abiOffsetVivaPaintTextureArgsHeight]struct{}
+	_ [abiOffsetVivaPaintTextureArgsFade - int(unsafe.Offsetof(paintTextureArgsC{}.Fade))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.Fade)) - abiOffsetVivaPaintTextureArgsFade]struct{}
+	_ [abiOffsetVivaPaintTextureArgsVersion - int(unsafe.Offsetof(paintTextureArgsC{}.Version))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.Version)) - abiOffsetVivaPaintTextureArgsVersion]struct{}
+	_ [abiOffsetVivaPaintTextureArgsPixelWidth - int(unsafe.Offsetof(paintTextureArgsC{}.PixelWidth))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.PixelWidth)) - abiOffsetVivaPaintTextureArgsPixelWidth]struct{}
+	_ [abiOffsetVivaPaintTextureArgsPixelHeight - int(unsafe.Offsetof(paintTextureArgsC{}.PixelHeight))]struct{}
+	_ [int(unsafe.Offsetof(paintTextureArgsC{}.PixelHeight)) - abiOffsetVivaPaintTextureArgsPixelHeight]struct{}
+	_ [abiSizeVivaClipboardImageArgs - int(unsafe.Sizeof(clipboardImageArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(clipboardImageArgsC{})) - abiSizeVivaClipboardImageArgs]struct{}
+	_ [abiOffsetVivaClipboardImageArgsSize - int(unsafe.Offsetof(clipboardImageArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(clipboardImageArgsC{}.Size)) - abiOffsetVivaClipboardImageArgsSize]struct{}
+	_ [abiOffsetVivaClipboardImageArgsReserved - int(unsafe.Offsetof(clipboardImageArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(clipboardImageArgsC{}.Reserved)) - abiOffsetVivaClipboardImageArgsReserved]struct{}
+	_ [abiOffsetVivaClipboardImageArgsBuffer - int(unsafe.Offsetof(clipboardImageArgsC{}.Buffer))]struct{}
+	_ [int(unsafe.Offsetof(clipboardImageArgsC{}.Buffer)) - abiOffsetVivaClipboardImageArgsBuffer]struct{}
+	_ [abiOffsetVivaClipboardImageArgsCapacity - int(unsafe.Offsetof(clipboardImageArgsC{}.Capacity))]struct{}
+	_ [int(unsafe.Offsetof(clipboardImageArgsC{}.Capacity)) - abiOffsetVivaClipboardImageArgsCapacity]struct{}
+	_ [abiOffsetVivaClipboardImageArgsReserved2 - int(unsafe.Offsetof(clipboardImageArgsC{}.Reserved2))]struct{}
+	_ [int(unsafe.Offsetof(clipboardImageArgsC{}.Reserved2)) - abiOffsetVivaClipboardImageArgsReserved2]struct{}
+	_ [abiSizeVivaClipboardImage - int(unsafe.Sizeof(clipboardImageC{}))]struct{}
+	_ [int(unsafe.Sizeof(clipboardImageC{})) - abiSizeVivaClipboardImage]struct{}
+	_ [abiOffsetVivaClipboardImageSize - int(unsafe.Offsetof(clipboardImageC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(clipboardImageC{}.Size)) - abiOffsetVivaClipboardImageSize]struct{}
+	_ [abiOffsetVivaClipboardImageFlags - int(unsafe.Offsetof(clipboardImageC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(clipboardImageC{}.Flags)) - abiOffsetVivaClipboardImageFlags]struct{}
+	_ [abiOffsetVivaClipboardImageLength - int(unsafe.Offsetof(clipboardImageC{}.Length))]struct{}
+	_ [int(unsafe.Offsetof(clipboardImageC{}.Length)) - abiOffsetVivaClipboardImageLength]struct{}
+	_ [abiOffsetVivaClipboardImageReserved - int(unsafe.Offsetof(clipboardImageC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(clipboardImageC{}.Reserved)) - abiOffsetVivaClipboardImageReserved]struct{}
+	_ [abiSizeVivaTextEvent - int(unsafe.Sizeof(textEventC{}))]struct{}
+	_ [int(unsafe.Sizeof(textEventC{})) - abiSizeVivaTextEvent]struct{}
+	_ [abiOffsetVivaTextEventSize - int(unsafe.Offsetof(textEventC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textEventC{}.Size)) - abiOffsetVivaTextEventSize]struct{}
+	_ [abiOffsetVivaTextEventKind - int(unsafe.Offsetof(textEventC{}.Kind))]struct{}
+	_ [int(unsafe.Offsetof(textEventC{}.Kind)) - abiOffsetVivaTextEventKind]struct{}
+	_ [abiOffsetVivaTextEventCommand - int(unsafe.Offsetof(textEventC{}.Command))]struct{}
+	_ [int(unsafe.Offsetof(textEventC{}.Command)) - abiOffsetVivaTextEventCommand]struct{}
+	_ [abiOffsetVivaTextEventFlags - int(unsafe.Offsetof(textEventC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(textEventC{}.Flags)) - abiOffsetVivaTextEventFlags]struct{}
+	_ [abiOffsetVivaTextEventText - int(unsafe.Offsetof(textEventC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(textEventC{}.Text)) - abiOffsetVivaTextEventText]struct{}
+	_ [abiOffsetVivaTextEventSelectionStart - int(unsafe.Offsetof(textEventC{}.SelectionStart))]struct{}
+	_ [int(unsafe.Offsetof(textEventC{}.SelectionStart)) - abiOffsetVivaTextEventSelectionStart]struct{}
+	_ [abiOffsetVivaTextEventSelectionEnd - int(unsafe.Offsetof(textEventC{}.SelectionEnd))]struct{}
+	_ [int(unsafe.Offsetof(textEventC{}.SelectionEnd)) - abiOffsetVivaTextEventSelectionEnd]struct{}
+	_ [abiOffsetVivaTextEventMarkedStart - int(unsafe.Offsetof(textEventC{}.MarkedStart))]struct{}
+	_ [int(unsafe.Offsetof(textEventC{}.MarkedStart)) - abiOffsetVivaTextEventMarkedStart]struct{}
+	_ [abiOffsetVivaTextEventMarkedEnd - int(unsafe.Offsetof(textEventC{}.MarkedEnd))]struct{}
+	_ [int(unsafe.Offsetof(textEventC{}.MarkedEnd)) - abiOffsetVivaTextEventMarkedEnd]struct{}
+	_ [abiOffsetVivaTextEventReplacementStart - int(unsafe.Offsetof(textEventC{}.ReplacementStart))]struct{}
+	_ [int(unsafe.Offsetof(textEventC{}.ReplacementStart)) - abiOffsetVivaTextEventReplacementStart]struct{}
+	_ [abiOffsetVivaTextEventReplacementEnd - int(unsafe.Offsetof(textEventC{}.ReplacementEnd))]struct{}
+	_ [int(unsafe.Offsetof(textEventC{}.ReplacementEnd)) - abiOffsetVivaTextEventReplacementEnd]struct{}
+	_ [abiOffsetVivaTextEventReserved - int(unsafe.Offsetof(textEventC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textEventC{}.Reserved)) - abiOffsetVivaTextEventReserved]struct{}
+	_ [abiOffsetVivaTextEventReserved2 - int(unsafe.Offsetof(textEventC{}.Reserved2))]struct{}
+	_ [int(unsafe.Offsetof(textEventC{}.Reserved2)) - abiOffsetVivaTextEventReserved2]struct{}
+	_ [abiSizeVivaPasteEvent - int(unsafe.Sizeof(pasteEventC{}))]struct{}
+	_ [int(unsafe.Sizeof(pasteEventC{})) - abiSizeVivaPasteEvent]struct{}
+	_ [abiOffsetVivaPasteEventSize - int(unsafe.Offsetof(pasteEventC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(pasteEventC{}.Size)) - abiOffsetVivaPasteEventSize]struct{}
+	_ [abiOffsetVivaPasteEventFlags - int(unsafe.Offsetof(pasteEventC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(pasteEventC{}.Flags)) - abiOffsetVivaPasteEventFlags]struct{}
+	_ [abiOffsetVivaPasteEventText - int(unsafe.Offsetof(pasteEventC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(pasteEventC{}.Text)) - abiOffsetVivaPasteEventText]struct{}
+	_ [abiOffsetVivaPasteEventReserved - int(unsafe.Offsetof(pasteEventC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(pasteEventC{}.Reserved)) - abiOffsetVivaPasteEventReserved]struct{}
+	_ [abiSizeVivaTextState - int(unsafe.Sizeof(textStateC{}))]struct{}
+	_ [int(unsafe.Sizeof(textStateC{})) - abiSizeVivaTextState]struct{}
+	_ [abiOffsetVivaTextStateSize - int(unsafe.Offsetof(textStateC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textStateC{}.Size)) - abiOffsetVivaTextStateSize]struct{}
+	_ [abiOffsetVivaTextStateFlags - int(unsafe.Offsetof(textStateC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(textStateC{}.Flags)) - abiOffsetVivaTextStateFlags]struct{}
+	_ [abiOffsetVivaTextStateValue - int(unsafe.Offsetof(textStateC{}.Value))]struct{}
+	_ [int(unsafe.Offsetof(textStateC{}.Value)) - abiOffsetVivaTextStateValue]struct{}
+	_ [abiOffsetVivaTextStateSelectionStart - int(unsafe.Offsetof(textStateC{}.SelectionStart))]struct{}
+	_ [int(unsafe.Offsetof(textStateC{}.SelectionStart)) - abiOffsetVivaTextStateSelectionStart]struct{}
+	_ [abiOffsetVivaTextStateSelectionEnd - int(unsafe.Offsetof(textStateC{}.SelectionEnd))]struct{}
+	_ [int(unsafe.Offsetof(textStateC{}.SelectionEnd)) - abiOffsetVivaTextStateSelectionEnd]struct{}
+	_ [abiOffsetVivaTextStateCompositionStart - int(unsafe.Offsetof(textStateC{}.CompositionStart))]struct{}
+	_ [int(unsafe.Offsetof(textStateC{}.CompositionStart)) - abiOffsetVivaTextStateCompositionStart]struct{}
+	_ [abiOffsetVivaTextStateCompositionEnd - int(unsafe.Offsetof(textStateC{}.CompositionEnd))]struct{}
+	_ [int(unsafe.Offsetof(textStateC{}.CompositionEnd)) - abiOffsetVivaTextStateCompositionEnd]struct{}
+	_ [abiOffsetVivaTextStateReserved - int(unsafe.Offsetof(textStateC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textStateC{}.Reserved)) - abiOffsetVivaTextStateReserved]struct{}
+	_ [abiSizeVivaTextStyle - int(unsafe.Sizeof(textStyleC{}))]struct{}
+	_ [int(unsafe.Sizeof(textStyleC{})) - abiSizeVivaTextStyle]struct{}
+	_ [abiOffsetVivaTextStyleFlags - int(unsafe.Offsetof(textStyleC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(textStyleC{}.Flags)) - abiOffsetVivaTextStyleFlags]struct{}
+	_ [abiOffsetVivaTextStyleMonoFace - int(unsafe.Offsetof(textStyleC{}.MonoFace))]struct{}
+	_ [int(unsafe.Offsetof(textStyleC{}.MonoFace)) - abiOffsetVivaTextStyleMonoFace]struct{}
+	_ [abiOffsetVivaTextStyleFontSize - int(unsafe.Offsetof(textStyleC{}.FontSize))]struct{}
+	_ [int(unsafe.Offsetof(textStyleC{}.FontSize)) - abiOffsetVivaTextStyleFontSize]struct{}
+	_ [abiOffsetVivaTextStyleWeight - int(unsafe.Offsetof(textStyleC{}.Weight))]struct{}
+	_ [int(unsafe.Offsetof(textStyleC{}.Weight)) - abiOffsetVivaTextStyleWeight]struct{}
+	_ [abiSizeVivaTextWidthArgs - int(unsafe.Sizeof(textWidthArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(textWidthArgsC{})) - abiSizeVivaTextWidthArgs]struct{}
+	_ [abiOffsetVivaTextWidthArgsSize - int(unsafe.Offsetof(textWidthArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textWidthArgsC{}.Size)) - abiOffsetVivaTextWidthArgsSize]struct{}
+	_ [abiOffsetVivaTextWidthArgsReserved - int(unsafe.Offsetof(textWidthArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textWidthArgsC{}.Reserved)) - abiOffsetVivaTextWidthArgsReserved]struct{}
+	_ [abiOffsetVivaTextWidthArgsText - int(unsafe.Offsetof(textWidthArgsC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(textWidthArgsC{}.Text)) - abiOffsetVivaTextWidthArgsText]struct{}
+	_ [abiOffsetVivaTextWidthArgsStyle - int(unsafe.Offsetof(textWidthArgsC{}.Style))]struct{}
+	_ [int(unsafe.Offsetof(textWidthArgsC{}.Style)) - abiOffsetVivaTextWidthArgsStyle]struct{}
+	_ [abiSizeVivaTextCaretArgs - int(unsafe.Sizeof(textCaretArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(textCaretArgsC{})) - abiSizeVivaTextCaretArgs]struct{}
+	_ [abiOffsetVivaTextCaretArgsSize - int(unsafe.Offsetof(textCaretArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textCaretArgsC{}.Size)) - abiOffsetVivaTextCaretArgsSize]struct{}
+	_ [abiOffsetVivaTextCaretArgsOffset - int(unsafe.Offsetof(textCaretArgsC{}.Offset))]struct{}
+	_ [int(unsafe.Offsetof(textCaretArgsC{}.Offset)) - abiOffsetVivaTextCaretArgsOffset]struct{}
+	_ [abiOffsetVivaTextCaretArgsText - int(unsafe.Offsetof(textCaretArgsC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(textCaretArgsC{}.Text)) - abiOffsetVivaTextCaretArgsText]struct{}
+	_ [abiOffsetVivaTextCaretArgsStyle - int(unsafe.Offsetof(textCaretArgsC{}.Style))]struct{}
+	_ [int(unsafe.Offsetof(textCaretArgsC{}.Style)) - abiOffsetVivaTextCaretArgsStyle]struct{}
+	_ [abiSizeVivaTextHitArgs - int(unsafe.Sizeof(textHitArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(textHitArgsC{})) - abiSizeVivaTextHitArgs]struct{}
+	_ [abiOffsetVivaTextHitArgsSize - int(unsafe.Offsetof(textHitArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textHitArgsC{}.Size)) - abiOffsetVivaTextHitArgsSize]struct{}
+	_ [abiOffsetVivaTextHitArgsReserved - int(unsafe.Offsetof(textHitArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textHitArgsC{}.Reserved)) - abiOffsetVivaTextHitArgsReserved]struct{}
+	_ [abiOffsetVivaTextHitArgsText - int(unsafe.Offsetof(textHitArgsC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(textHitArgsC{}.Text)) - abiOffsetVivaTextHitArgsText]struct{}
+	_ [abiOffsetVivaTextHitArgsX - int(unsafe.Offsetof(textHitArgsC{}.X))]struct{}
+	_ [int(unsafe.Offsetof(textHitArgsC{}.X)) - abiOffsetVivaTextHitArgsX]struct{}
+	_ [abiOffsetVivaTextHitArgsReserved2 - int(unsafe.Offsetof(textHitArgsC{}.Reserved2))]struct{}
+	_ [int(unsafe.Offsetof(textHitArgsC{}.Reserved2)) - abiOffsetVivaTextHitArgsReserved2]struct{}
+	_ [abiOffsetVivaTextHitArgsStyle - int(unsafe.Offsetof(textHitArgsC{}.Style))]struct{}
+	_ [int(unsafe.Offsetof(textHitArgsC{}.Style)) - abiOffsetVivaTextHitArgsStyle]struct{}
+	_ [abiSizeVivaTextHit - int(unsafe.Sizeof(textHitC{}))]struct{}
+	_ [int(unsafe.Sizeof(textHitC{})) - abiSizeVivaTextHit]struct{}
+	_ [abiOffsetVivaTextHitSize - int(unsafe.Offsetof(textHitC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textHitC{}.Size)) - abiOffsetVivaTextHitSize]struct{}
+	_ [abiOffsetVivaTextHitOffset - int(unsafe.Offsetof(textHitC{}.Offset))]struct{}
+	_ [int(unsafe.Offsetof(textHitC{}.Offset)) - abiOffsetVivaTextHitOffset]struct{}
+	_ [abiOffsetVivaTextHitX - int(unsafe.Offsetof(textHitC{}.X))]struct{}
+	_ [int(unsafe.Offsetof(textHitC{}.X)) - abiOffsetVivaTextHitX]struct{}
+	_ [abiOffsetVivaTextHitReserved - int(unsafe.Offsetof(textHitC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textHitC{}.Reserved)) - abiOffsetVivaTextHitReserved]struct{}
+	_ [abiSizeVivaTextSpan - int(unsafe.Sizeof(textSpanC{}))]struct{}
+	_ [int(unsafe.Sizeof(textSpanC{})) - abiSizeVivaTextSpan]struct{}
+	_ [abiOffsetVivaTextSpanX - int(unsafe.Offsetof(textSpanC{}.X))]struct{}
+	_ [int(unsafe.Offsetof(textSpanC{}.X)) - abiOffsetVivaTextSpanX]struct{}
+	_ [abiOffsetVivaTextSpanWidth - int(unsafe.Offsetof(textSpanC{}.Width))]struct{}
+	_ [int(unsafe.Offsetof(textSpanC{}.Width)) - abiOffsetVivaTextSpanWidth]struct{}
+	_ [abiSizeVivaTextSelectionArgs - int(unsafe.Sizeof(textSelectionArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(textSelectionArgsC{})) - abiSizeVivaTextSelectionArgs]struct{}
+	_ [abiOffsetVivaTextSelectionArgsSize - int(unsafe.Offsetof(textSelectionArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.Size)) - abiOffsetVivaTextSelectionArgsSize]struct{}
+	_ [abiOffsetVivaTextSelectionArgsStart - int(unsafe.Offsetof(textSelectionArgsC{}.Start))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.Start)) - abiOffsetVivaTextSelectionArgsStart]struct{}
+	_ [abiOffsetVivaTextSelectionArgsEnd - int(unsafe.Offsetof(textSelectionArgsC{}.End))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.End)) - abiOffsetVivaTextSelectionArgsEnd]struct{}
+	_ [abiOffsetVivaTextSelectionArgsReserved - int(unsafe.Offsetof(textSelectionArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.Reserved)) - abiOffsetVivaTextSelectionArgsReserved]struct{}
+	_ [abiOffsetVivaTextSelectionArgsText - int(unsafe.Offsetof(textSelectionArgsC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.Text)) - abiOffsetVivaTextSelectionArgsText]struct{}
+	_ [abiOffsetVivaTextSelectionArgsStyle - int(unsafe.Offsetof(textSelectionArgsC{}.Style))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.Style)) - abiOffsetVivaTextSelectionArgsStyle]struct{}
+	_ [abiOffsetVivaTextSelectionArgsSpans - int(unsafe.Offsetof(textSelectionArgsC{}.Spans))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.Spans)) - abiOffsetVivaTextSelectionArgsSpans]struct{}
+	_ [abiOffsetVivaTextSelectionArgsCapacity - int(unsafe.Offsetof(textSelectionArgsC{}.Capacity))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.Capacity)) - abiOffsetVivaTextSelectionArgsCapacity]struct{}
+	_ [abiOffsetVivaTextSelectionArgsReserved2 - int(unsafe.Offsetof(textSelectionArgsC{}.Reserved2))]struct{}
+	_ [int(unsafe.Offsetof(textSelectionArgsC{}.Reserved2)) - abiOffsetVivaTextSelectionArgsReserved2]struct{}
+	_ [abiSizeVivaTextSpans - int(unsafe.Sizeof(textSpansC{}))]struct{}
+	_ [int(unsafe.Sizeof(textSpansC{})) - abiSizeVivaTextSpans]struct{}
+	_ [abiOffsetVivaTextSpansSize - int(unsafe.Offsetof(textSpansC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textSpansC{}.Size)) - abiOffsetVivaTextSpansSize]struct{}
+	_ [abiOffsetVivaTextSpansCount - int(unsafe.Offsetof(textSpansC{}.Count))]struct{}
+	_ [int(unsafe.Offsetof(textSpansC{}.Count)) - abiOffsetVivaTextSpansCount]struct{}
+	_ [abiOffsetVivaTextSpansReserved - int(unsafe.Offsetof(textSpansC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textSpansC{}.Reserved)) - abiOffsetVivaTextSpansReserved]struct{}
+	_ [abiOffsetVivaTextSpansReserved2 - int(unsafe.Offsetof(textSpansC{}.Reserved2))]struct{}
+	_ [int(unsafe.Offsetof(textSpansC{}.Reserved2)) - abiOffsetVivaTextSpansReserved2]struct{}
+	_ [abiSizeVivaTextWrapArgs - int(unsafe.Sizeof(textWrapArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(textWrapArgsC{})) - abiSizeVivaTextWrapArgs]struct{}
+	_ [abiOffsetVivaTextWrapArgsSize - int(unsafe.Offsetof(textWrapArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.Size)) - abiOffsetVivaTextWrapArgsSize]struct{}
+	_ [abiOffsetVivaTextWrapArgsMaxLines - int(unsafe.Offsetof(textWrapArgsC{}.MaxLines))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.MaxLines)) - abiOffsetVivaTextWrapArgsMaxLines]struct{}
+	_ [abiOffsetVivaTextWrapArgsText - int(unsafe.Offsetof(textWrapArgsC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.Text)) - abiOffsetVivaTextWrapArgsText]struct{}
+	_ [abiOffsetVivaTextWrapArgsStyle - int(unsafe.Offsetof(textWrapArgsC{}.Style))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.Style)) - abiOffsetVivaTextWrapArgsStyle]struct{}
+	_ [abiOffsetVivaTextWrapArgsWidth - int(unsafe.Offsetof(textWrapArgsC{}.Width))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.Width)) - abiOffsetVivaTextWrapArgsWidth]struct{}
+	_ [abiOffsetVivaTextWrapArgsReserved - int(unsafe.Offsetof(textWrapArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.Reserved)) - abiOffsetVivaTextWrapArgsReserved]struct{}
+	_ [abiOffsetVivaTextWrapArgsBuffer - int(unsafe.Offsetof(textWrapArgsC{}.Buffer))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.Buffer)) - abiOffsetVivaTextWrapArgsBuffer]struct{}
+	_ [abiOffsetVivaTextWrapArgsCapacity - int(unsafe.Offsetof(textWrapArgsC{}.Capacity))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.Capacity)) - abiOffsetVivaTextWrapArgsCapacity]struct{}
+	_ [abiOffsetVivaTextWrapArgsReserved2 - int(unsafe.Offsetof(textWrapArgsC{}.Reserved2))]struct{}
+	_ [int(unsafe.Offsetof(textWrapArgsC{}.Reserved2)) - abiOffsetVivaTextWrapArgsReserved2]struct{}
+	_ [abiSizeVivaTextList - int(unsafe.Sizeof(textListC{}))]struct{}
+	_ [int(unsafe.Sizeof(textListC{})) - abiSizeVivaTextList]struct{}
+	_ [abiOffsetVivaTextListSize - int(unsafe.Offsetof(textListC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(textListC{}.Size)) - abiOffsetVivaTextListSize]struct{}
+	_ [abiOffsetVivaTextListCount - int(unsafe.Offsetof(textListC{}.Count))]struct{}
+	_ [int(unsafe.Offsetof(textListC{}.Count)) - abiOffsetVivaTextListCount]struct{}
+	_ [abiOffsetVivaTextListBytes - int(unsafe.Offsetof(textListC{}.Bytes))]struct{}
+	_ [int(unsafe.Offsetof(textListC{}.Bytes)) - abiOffsetVivaTextListBytes]struct{}
+	_ [abiOffsetVivaTextListReserved - int(unsafe.Offsetof(textListC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(textListC{}.Reserved)) - abiOffsetVivaTextListReserved]struct{}
+	_ [abiSizeVivaChord - int(unsafe.Sizeof(chordC{}))]struct{}
+	_ [int(unsafe.Sizeof(chordC{})) - abiSizeVivaChord]struct{}
+	_ [abiOffsetVivaChordModifiers - int(unsafe.Offsetof(chordC{}.Modifiers))]struct{}
+	_ [int(unsafe.Offsetof(chordC{}.Modifiers)) - abiOffsetVivaChordModifiers]struct{}
+	_ [abiOffsetVivaChordKey - int(unsafe.Offsetof(chordC{}.Key))]struct{}
+	_ [int(unsafe.Offsetof(chordC{}.Key)) - abiOffsetVivaChordKey]struct{}
+	_ [abiOffsetVivaChordButton - int(unsafe.Offsetof(chordC{}.Button))]struct{}
+	_ [int(unsafe.Offsetof(chordC{}.Button)) - abiOffsetVivaChordButton]struct{}
+	_ [abiOffsetVivaChordCharCode - int(unsafe.Offsetof(chordC{}.CharCode))]struct{}
+	_ [int(unsafe.Offsetof(chordC{}.CharCode)) - abiOffsetVivaChordCharCode]struct{}
+	_ [abiSizeVivaChordResult - int(unsafe.Sizeof(chordResultC{}))]struct{}
+	_ [int(unsafe.Sizeof(chordResultC{})) - abiSizeVivaChordResult]struct{}
+	_ [abiOffsetVivaChordResultSize - int(unsafe.Offsetof(chordResultC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(chordResultC{}.Size)) - abiOffsetVivaChordResultSize]struct{}
+	_ [abiOffsetVivaChordResultOK - int(unsafe.Offsetof(chordResultC{}.OK))]struct{}
+	_ [int(unsafe.Offsetof(chordResultC{}.OK)) - abiOffsetVivaChordResultOK]struct{}
+	_ [abiOffsetVivaChordResultChord - int(unsafe.Offsetof(chordResultC{}.Chord))]struct{}
+	_ [int(unsafe.Offsetof(chordResultC{}.Chord)) - abiOffsetVivaChordResultChord]struct{}
+	_ [abiSizeVivaKeymapKeyArgs - int(unsafe.Sizeof(keymapKeyArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(keymapKeyArgsC{})) - abiSizeVivaKeymapKeyArgs]struct{}
+	_ [abiOffsetVivaKeymapKeyArgsSize - int(unsafe.Offsetof(keymapKeyArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(keymapKeyArgsC{}.Size)) - abiOffsetVivaKeymapKeyArgsSize]struct{}
+	_ [abiOffsetVivaKeymapKeyArgsKey - int(unsafe.Offsetof(keymapKeyArgsC{}.Key))]struct{}
+	_ [int(unsafe.Offsetof(keymapKeyArgsC{}.Key)) - abiOffsetVivaKeymapKeyArgsKey]struct{}
+	_ [abiOffsetVivaKeymapKeyArgsModifiers - int(unsafe.Offsetof(keymapKeyArgsC{}.Modifiers))]struct{}
+	_ [int(unsafe.Offsetof(keymapKeyArgsC{}.Modifiers)) - abiOffsetVivaKeymapKeyArgsModifiers]struct{}
+	_ [abiOffsetVivaKeymapKeyArgsReserved - int(unsafe.Offsetof(keymapKeyArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(keymapKeyArgsC{}.Reserved)) - abiOffsetVivaKeymapKeyArgsReserved]struct{}
+	_ [abiOffsetVivaKeymapKeyArgsText - int(unsafe.Offsetof(keymapKeyArgsC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(keymapKeyArgsC{}.Text)) - abiOffsetVivaKeymapKeyArgsText]struct{}
+	_ [abiSizeVivaKeymapPointerArgs - int(unsafe.Sizeof(keymapPointerArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(keymapPointerArgsC{})) - abiSizeVivaKeymapPointerArgs]struct{}
+	_ [abiOffsetVivaKeymapPointerArgsSize - int(unsafe.Offsetof(keymapPointerArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(keymapPointerArgsC{}.Size)) - abiOffsetVivaKeymapPointerArgsSize]struct{}
+	_ [abiOffsetVivaKeymapPointerArgsButton - int(unsafe.Offsetof(keymapPointerArgsC{}.Button))]struct{}
+	_ [int(unsafe.Offsetof(keymapPointerArgsC{}.Button)) - abiOffsetVivaKeymapPointerArgsButton]struct{}
+	_ [abiOffsetVivaKeymapPointerArgsModifiers - int(unsafe.Offsetof(keymapPointerArgsC{}.Modifiers))]struct{}
+	_ [int(unsafe.Offsetof(keymapPointerArgsC{}.Modifiers)) - abiOffsetVivaKeymapPointerArgsModifiers]struct{}
+	_ [abiOffsetVivaKeymapPointerArgsReserved - int(unsafe.Offsetof(keymapPointerArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(keymapPointerArgsC{}.Reserved)) - abiOffsetVivaKeymapPointerArgsReserved]struct{}
+	_ [abiSizeVivaKeymapParseArgs - int(unsafe.Sizeof(keymapParseArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(keymapParseArgsC{})) - abiSizeVivaKeymapParseArgs]struct{}
+	_ [abiOffsetVivaKeymapParseArgsSize - int(unsafe.Offsetof(keymapParseArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(keymapParseArgsC{}.Size)) - abiOffsetVivaKeymapParseArgsSize]struct{}
+	_ [abiOffsetVivaKeymapParseArgsModifiers - int(unsafe.Offsetof(keymapParseArgsC{}.Modifiers))]struct{}
+	_ [int(unsafe.Offsetof(keymapParseArgsC{}.Modifiers)) - abiOffsetVivaKeymapParseArgsModifiers]struct{}
+	_ [abiOffsetVivaKeymapParseArgsText - int(unsafe.Offsetof(keymapParseArgsC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(keymapParseArgsC{}.Text)) - abiOffsetVivaKeymapParseArgsText]struct{}
+	_ [abiOffsetVivaKeymapParseArgsReserved - int(unsafe.Offsetof(keymapParseArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(keymapParseArgsC{}.Reserved)) - abiOffsetVivaKeymapParseArgsReserved]struct{}
+	_ [abiSizeVivaKeymapChordArgs - int(unsafe.Sizeof(keymapChordArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(keymapChordArgsC{})) - abiSizeVivaKeymapChordArgs]struct{}
+	_ [abiOffsetVivaKeymapChordArgsSize - int(unsafe.Offsetof(keymapChordArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(keymapChordArgsC{}.Size)) - abiOffsetVivaKeymapChordArgsSize]struct{}
+	_ [abiOffsetVivaKeymapChordArgsReserved - int(unsafe.Offsetof(keymapChordArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(keymapChordArgsC{}.Reserved)) - abiOffsetVivaKeymapChordArgsReserved]struct{}
+	_ [abiOffsetVivaKeymapChordArgsChord - int(unsafe.Offsetof(keymapChordArgsC{}.Chord))]struct{}
+	_ [int(unsafe.Offsetof(keymapChordArgsC{}.Chord)) - abiOffsetVivaKeymapChordArgsChord]struct{}
+	_ [abiSizeVivaKeymapTextArgs - int(unsafe.Sizeof(keymapTextArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(keymapTextArgsC{})) - abiSizeVivaKeymapTextArgs]struct{}
+	_ [abiOffsetVivaKeymapTextArgsSize - int(unsafe.Offsetof(keymapTextArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(keymapTextArgsC{}.Size)) - abiOffsetVivaKeymapTextArgsSize]struct{}
+	_ [abiOffsetVivaKeymapTextArgsReserved - int(unsafe.Offsetof(keymapTextArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(keymapTextArgsC{}.Reserved)) - abiOffsetVivaKeymapTextArgsReserved]struct{}
+	_ [abiOffsetVivaKeymapTextArgsChord - int(unsafe.Offsetof(keymapTextArgsC{}.Chord))]struct{}
+	_ [int(unsafe.Offsetof(keymapTextArgsC{}.Chord)) - abiOffsetVivaKeymapTextArgsChord]struct{}
+	_ [abiOffsetVivaKeymapTextArgsBuffer - int(unsafe.Offsetof(keymapTextArgsC{}.Buffer))]struct{}
+	_ [int(unsafe.Offsetof(keymapTextArgsC{}.Buffer)) - abiOffsetVivaKeymapTextArgsBuffer]struct{}
+	_ [abiOffsetVivaKeymapTextArgsCapacity - int(unsafe.Offsetof(keymapTextArgsC{}.Capacity))]struct{}
+	_ [int(unsafe.Offsetof(keymapTextArgsC{}.Capacity)) - abiOffsetVivaKeymapTextArgsCapacity]struct{}
+	_ [abiOffsetVivaKeymapTextArgsReserved2 - int(unsafe.Offsetof(keymapTextArgsC{}.Reserved2))]struct{}
+	_ [int(unsafe.Offsetof(keymapTextArgsC{}.Reserved2)) - abiOffsetVivaKeymapTextArgsReserved2]struct{}
+	_ [abiSizeVivaMonoCellMetricsArgs - int(unsafe.Sizeof(monoCellMetricsArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(monoCellMetricsArgsC{})) - abiSizeVivaMonoCellMetricsArgs]struct{}
+	_ [abiOffsetVivaMonoCellMetricsArgsSize - int(unsafe.Offsetof(monoCellMetricsArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(monoCellMetricsArgsC{}.Size)) - abiOffsetVivaMonoCellMetricsArgsSize]struct{}
+	_ [abiOffsetVivaMonoCellMetricsArgsFontSize - int(unsafe.Offsetof(monoCellMetricsArgsC{}.FontSize))]struct{}
+	_ [int(unsafe.Offsetof(monoCellMetricsArgsC{}.FontSize)) - abiOffsetVivaMonoCellMetricsArgsFontSize]struct{}
+	_ [abiOffsetVivaMonoCellMetricsArgsWidth - int(unsafe.Offsetof(monoCellMetricsArgsC{}.Width))]struct{}
+	_ [int(unsafe.Offsetof(monoCellMetricsArgsC{}.Width)) - abiOffsetVivaMonoCellMetricsArgsWidth]struct{}
+	_ [abiOffsetVivaMonoCellMetricsArgsHeight - int(unsafe.Offsetof(monoCellMetricsArgsC{}.Height))]struct{}
+	_ [int(unsafe.Offsetof(monoCellMetricsArgsC{}.Height)) - abiOffsetVivaMonoCellMetricsArgsHeight]struct{}
+	_ [abiOffsetVivaMonoCellMetricsArgsMonoFace - int(unsafe.Offsetof(monoCellMetricsArgsC{}.MonoFace))]struct{}
+	_ [int(unsafe.Offsetof(monoCellMetricsArgsC{}.MonoFace)) - abiOffsetVivaMonoCellMetricsArgsMonoFace]struct{}
+	_ [abiOffsetVivaMonoCellMetricsArgsReserved - int(unsafe.Offsetof(monoCellMetricsArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(monoCellMetricsArgsC{}.Reserved)) - abiOffsetVivaMonoCellMetricsArgsReserved]struct{}
+	_ [abiSizeVivaGridRun - int(unsafe.Sizeof(gridRunC{}))]struct{}
+	_ [int(unsafe.Sizeof(gridRunC{})) - abiSizeVivaGridRun]struct{}
+	_ [abiOffsetVivaGridRunColumn - int(unsafe.Offsetof(gridRunC{}.Column))]struct{}
+	_ [int(unsafe.Offsetof(gridRunC{}.Column)) - abiOffsetVivaGridRunColumn]struct{}
+	_ [abiOffsetVivaGridRunBytes - int(unsafe.Offsetof(gridRunC{}.Bytes))]struct{}
+	_ [int(unsafe.Offsetof(gridRunC{}.Bytes)) - abiOffsetVivaGridRunBytes]struct{}
+	_ [abiOffsetVivaGridRunCells - int(unsafe.Offsetof(gridRunC{}.Cells))]struct{}
+	_ [int(unsafe.Offsetof(gridRunC{}.Cells)) - abiOffsetVivaGridRunCells]struct{}
+	_ [abiOffsetVivaGridRunFlags - int(unsafe.Offsetof(gridRunC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(gridRunC{}.Flags)) - abiOffsetVivaGridRunFlags]struct{}
+	_ [abiOffsetVivaGridRunColor - int(unsafe.Offsetof(gridRunC{}.Color))]struct{}
+	_ [int(unsafe.Offsetof(gridRunC{}.Color)) - abiOffsetVivaGridRunColor]struct{}
+	_ [abiOffsetVivaGridRunWeight - int(unsafe.Offsetof(gridRunC{}.Weight))]struct{}
+	_ [int(unsafe.Offsetof(gridRunC{}.Weight)) - abiOffsetVivaGridRunWeight]struct{}
+	_ [abiSizeVivaGridLine - int(unsafe.Sizeof(gridLineC{}))]struct{}
+	_ [int(unsafe.Sizeof(gridLineC{})) - abiSizeVivaGridLine]struct{}
+	_ [abiOffsetVivaGridLineItem - int(unsafe.Offsetof(gridLineC{}.Item))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.Item)) - abiOffsetVivaGridLineItem]struct{}
+	_ [abiOffsetVivaGridLineX - int(unsafe.Offsetof(gridLineC{}.X))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.X)) - abiOffsetVivaGridLineX]struct{}
+	_ [abiOffsetVivaGridLineY - int(unsafe.Offsetof(gridLineC{}.Y))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.Y)) - abiOffsetVivaGridLineY]struct{}
+	_ [abiOffsetVivaGridLineWidth - int(unsafe.Offsetof(gridLineC{}.Width))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.Width)) - abiOffsetVivaGridLineWidth]struct{}
+	_ [abiOffsetVivaGridLineHeight - int(unsafe.Offsetof(gridLineC{}.Height))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.Height)) - abiOffsetVivaGridLineHeight]struct{}
+	_ [abiOffsetVivaGridLineText - int(unsafe.Offsetof(gridLineC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.Text)) - abiOffsetVivaGridLineText]struct{}
+	_ [abiOffsetVivaGridLineRuns - int(unsafe.Offsetof(gridLineC{}.Runs))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.Runs)) - abiOffsetVivaGridLineRuns]struct{}
+	_ [abiOffsetVivaGridLineRunCount - int(unsafe.Offsetof(gridLineC{}.RunCount))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.RunCount)) - abiOffsetVivaGridLineRunCount]struct{}
+	_ [abiOffsetVivaGridLineReserved - int(unsafe.Offsetof(gridLineC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(gridLineC{}.Reserved)) - abiOffsetVivaGridLineReserved]struct{}
+	_ [abiSizeVivaPaintGridArgs - int(unsafe.Sizeof(paintGridArgsC{}))]struct{}
+	_ [int(unsafe.Sizeof(paintGridArgsC{})) - abiSizeVivaPaintGridArgs]struct{}
+	_ [abiOffsetVivaPaintGridArgsSize - int(unsafe.Offsetof(paintGridArgsC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(paintGridArgsC{}.Size)) - abiOffsetVivaPaintGridArgsSize]struct{}
+	_ [abiOffsetVivaPaintGridArgsLineCount - int(unsafe.Offsetof(paintGridArgsC{}.LineCount))]struct{}
+	_ [int(unsafe.Offsetof(paintGridArgsC{}.LineCount)) - abiOffsetVivaPaintGridArgsLineCount]struct{}
+	_ [abiOffsetVivaPaintGridArgsLines - int(unsafe.Offsetof(paintGridArgsC{}.Lines))]struct{}
+	_ [int(unsafe.Offsetof(paintGridArgsC{}.Lines)) - abiOffsetVivaPaintGridArgsLines]struct{}
+	_ [abiOffsetVivaPaintGridArgsFontSize - int(unsafe.Offsetof(paintGridArgsC{}.FontSize))]struct{}
+	_ [int(unsafe.Offsetof(paintGridArgsC{}.FontSize)) - abiOffsetVivaPaintGridArgsFontSize]struct{}
+	_ [abiOffsetVivaPaintGridArgsCellWidth - int(unsafe.Offsetof(paintGridArgsC{}.CellWidth))]struct{}
+	_ [int(unsafe.Offsetof(paintGridArgsC{}.CellWidth)) - abiOffsetVivaPaintGridArgsCellWidth]struct{}
+	_ [abiOffsetVivaPaintGridArgsMonoFace - int(unsafe.Offsetof(paintGridArgsC{}.MonoFace))]struct{}
+	_ [int(unsafe.Offsetof(paintGridArgsC{}.MonoFace)) - abiOffsetVivaPaintGridArgsMonoFace]struct{}
+	_ [abiOffsetVivaPaintGridArgsReserved - int(unsafe.Offsetof(paintGridArgsC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(paintGridArgsC{}.Reserved)) - abiOffsetVivaPaintGridArgsReserved]struct{}
 )

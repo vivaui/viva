@@ -99,6 +99,24 @@ func callKey(fn uintptr, owner, generation uint64, event *keyEventC, user uintpt
 	return int32(r1)
 }
 
+func callPointer(fn uintptr, owner, generation uint64, event *pointerEventC, user uintptr) int32 {
+	r1, _, _ := purego.SyscallN(fn, uintptr(owner), uintptr(generation), uintptr(unsafe.Pointer(event)), user)
+	return int32(r1)
+}
+
+func callScroll(fn uintptr, owner, generation uint64, event *scrollEventC, user uintptr) int32 {
+	r1, _, _ := purego.SyscallN(fn, uintptr(owner), uintptr(generation), uintptr(unsafe.Pointer(event)), user)
+	return int32(r1)
+}
+func callText(fn uintptr, owner, generation uint64, event *textEventC, state *textStateC, user uintptr) int32 {
+	r1, _, _ := purego.SyscallN(fn, uintptr(owner), uintptr(generation), uintptr(unsafe.Pointer(event)), uintptr(unsafe.Pointer(state)), user)
+	return int32(r1)
+}
+func callPaste(fn uintptr, owner, generation uint64, event *pasteEventC, user uintptr) int32 {
+	r1, _, _ := purego.SyscallN(fn, uintptr(owner), uintptr(generation), uintptr(unsafe.Pointer(event)), user)
+	return int32(r1)
+}
+
 func callFocus(fn uintptr, owner, generation uint64, event *focusEventC, user uintptr) {
 	purego.SyscallN(fn, uintptr(owner), uintptr(generation), uintptr(unsafe.Pointer(event)), user)
 }

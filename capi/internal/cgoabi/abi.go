@@ -63,6 +63,22 @@ func CallKey(fn uintptr, owner, generation uint64, event unsafe.Pointer, user ui
 	return int32(C.callKey(C.uintptr_t(fn), C.uint64_t(owner), C.uint64_t(generation), (*C.VivaKeyEvent)(event), C.uintptr_t(user)))
 }
 
+func CallPointer(fn uintptr, owner, generation uint64, event unsafe.Pointer, user uintptr) int32 {
+	return int32(C.callPointer(C.uintptr_t(fn), C.uint64_t(owner), C.uint64_t(generation), (*C.VivaPointerEvent)(event), C.uintptr_t(user)))
+}
+
+func CallScroll(fn uintptr, owner, generation uint64, event unsafe.Pointer, user uintptr) int32 {
+	return int32(C.callScroll(C.uintptr_t(fn), C.uint64_t(owner), C.uint64_t(generation), (*C.VivaScrollEvent)(event), C.uintptr_t(user)))
+}
+
+func CallText(fn uintptr, owner, generation uint64, event, state unsafe.Pointer, user uintptr) int32 {
+	return int32(C.callText(C.uintptr_t(fn), C.uint64_t(owner), C.uint64_t(generation), (*C.VivaTextEvent)(event), (*C.VivaTextState)(state), C.uintptr_t(user)))
+}
+
+func CallPaste(fn uintptr, owner, generation uint64, event unsafe.Pointer, user uintptr) int32 {
+	return int32(C.callPaste(C.uintptr_t(fn), C.uint64_t(owner), C.uint64_t(generation), (*C.VivaPasteEvent)(event), C.uintptr_t(user)))
+}
+
 func CallFocus(fn uintptr, owner, generation uint64, event unsafe.Pointer, user uintptr) {
 	C.callFocus(C.uintptr_t(fn), C.uint64_t(owner), C.uint64_t(generation), (*C.VivaFocusEvent)(event), C.uintptr_t(user))
 }

@@ -42,7 +42,7 @@ typedef struct Client {
     uint32_t scene;
     uint32_t probe; /* bit 0 wrong-phase declaration probe, bit 1 paint probes,
                        bit 2 malformed draw probes, bit 3 duplicate pending draw,
-                       bit 4 text and path command length limits */
+                       bit 4 text and path command length limits, bit 5 grid */
 
     uint64_t image;
     uint64_t saved_paint_ctx;
@@ -51,6 +51,7 @@ typedef struct Client {
     VivaStatus declare_probe_status;
     VivaStatus paint_probe[13];
     VivaStatus draw_probe[6];
+    int32_t grid_failure; /* first failing C assertion, by source line */
     uint32_t paint_calls;
     uint32_t paint_bad;
     uint32_t key_events;
@@ -120,6 +121,110 @@ static int32_t VIVA_CALL on_key(uint64_t owner, uint64_t generation, const VivaK
     return 0;
 }
 
+/* Check the agreed layout independently of capigen's own assertions. */
+_Static_assert(VIVA_OP_PAINT_GRID == 301u && VIVA_OP_MONO_CELL_SIZE == 284u, "paint opcodes");
+_Static_assert(sizeof(VivaGridRun) == 28 && offsetof(VivaGridRun, color) == 16 &&
+               offsetof(VivaGridRun, weight) == 24, "grid run layout");
+_Static_assert(sizeof(VivaGridLine) == 56 && offsetof(VivaGridLine, text) == 24 &&
+               offsetof(VivaGridLine, runs) == 40 && offsetof(VivaGridLine, run_count) == 48, "grid line layout");
+_Static_assert(offsetof(VivaPaintGridArgs, lines) == 8 && offsetof(VivaPaintGridArgs, cell_width) == 20, "grid prefix");
+_Static_assert(sizeof(VivaMonoCellArgs) == 16 && offsetof(VivaMonoCellArgs, size) == 0 &&
+               offsetof(VivaMonoCellArgs, mono_face) == 4 && offsetof(VivaMonoCellArgs, font_size) == 8 &&
+               offsetof(VivaMonoCellArgs, reserved) == 12, "opcode 284 input layout");
+_Static_assert(offsetof(VivaMonoCellMetricsArgs, font_size) == 4 && offsetof(VivaMonoCellMetricsArgs, width) == 8 &&
+               offsetof(VivaMonoCellMetricsArgs, height) == 12, "mono prefix");
+
+#define GRID_CHECK(test) do { if (!(test)) { if (!c->grid_failure) c->grid_failure = __LINE__; return VIVA_ERR_CALLBACK; } } while (0)
+
+static VivaStatus probe_grid(Client *c, VivaCtx ctx) {
+    VivaMonoCellMetricsArgs cell = {0};
+    VivaMonoCellSize out = {0};
+    /* The raw 284 input used by already compiled clients. */
+    VivaMonoCellArgs old = {16u, 0u, 15.0f, 0u};
+    VivaPaintGridArgs grid = {0};
+    VivaGridLine rows[2] = {0};
+    VivaGridRun runs[3] = {0};
+    char bytes[] = "->\xe7\x95\x8c";
+    char tail[] = "Z";
+    cell.size = sizeof cell;
+    cell.font_size = old.font_size;
+    GRID_CHECK(viva_mono_cell(c->call, ctx, &cell) == VIVA_OK && cell.width > 0 && cell.height > 0);
+    out.size = sizeof out;
+    GRID_CHECK(c->call(ctx, 284u, &old, &out) == VIVA_OK && cell.width == out.width && cell.height == out.height);
+    cell.font_size = float_bits(0x7fc00000u);
+    GRID_CHECK(viva_mono_cell(c->call, ctx, &cell) == VIVA_ERR_INVALID_ARG);
+    GRID_CHECK(cell.width == out.width && cell.height == out.height);
+    cell.size = 4u;
+    cell.font_size = old.font_size;
+    GRID_CHECK(viva_mono_cell(c->call, ctx, &cell) == VIVA_ERR_INVALID_ARG);
+
+    grid.size = sizeof grid;
+    grid.font_size = old.font_size;
+    grid.line_count = 2;
+    grid.lines = rows;
+    runs[0].bytes = runs[0].cells = 2;
+    runs[0].flags = VIVA_TEXT_RUN_ITALIC | VIVA_TEXT_RUN_LIGATURES;
+    runs[0].color = color_literal(12, 34, 56, 128);
+    runs[0].weight = 0.4f;
+    runs[1].column = 5;
+    runs[1].bytes = 3;
+    runs[1].cells = 2;
+    runs[1].flags = VIVA_TEXT_RUN_UNDERLINE | VIVA_TEXT_RUN_STRIKE;
+    runs[1].color = color_token(VIVA_COLOR_PRIMARY);
+    runs[2].bytes = runs[2].cells = 1;
+    runs[2].color = color_token(VIVA_COLOR_FOREGROUND);
+    rows[0].item = UINT64_C(0x123456789abcdef0);
+    rows[0].x = 3;
+    rows[0].y = 4;
+    rows[0].width = 12 * cell.width;
+    rows[0].height = cell.height;
+    rows[0].text = (VivaStr)SPAN(bytes);
+    rows[0].runs = runs;
+    rows[0].run_count = 2;
+    rows[1] = rows[0];
+    rows[1].item = 0;
+    rows[1].y += cell.height;
+    rows[1].text = (VivaStr)SPAN(tail);
+    rows[1].runs = &runs[2];
+    rows[1].run_count = 1;
+
+#define REJECT(status) GRID_CHECK(viva_paint_grid(c->call, ctx, &grid) == (status))
+    grid.size = 4; REJECT(VIVA_ERR_INVALID_ARG); grid.size = sizeof grid;
+    grid.lines = NULL; REJECT(VIVA_ERR_INVALID_ARG); grid.lines = rows;
+    grid.line_count = UINT32_MAX; REJECT(VIVA_ERR_LIMIT); grid.line_count = 2;
+    grid.cell_width = -1; REJECT(VIVA_ERR_INVALID_ARG); grid.cell_width = 0;
+    grid.mono_face = UINT32_MAX; REJECT(VIVA_ERR_INVALID_ARG); grid.mono_face = 0;
+    runs[0].bytes = 3; runs[1].bytes = 2; REJECT(VIVA_ERR_INVALID_ARG);
+    runs[0].bytes = 2; runs[1].bytes = 3;
+    runs[1].column = 1; REJECT(VIVA_ERR_INVALID_ARG); runs[1].column = 5;
+    /* Row zero is valid in every remaining probe. No prefix may be painted. */
+    rows[1].item = rows[0].item; REJECT(VIVA_ERR_INVALID_ARG); rows[1].item = 0;
+    rows[1].width = float_bits(0x7f800000u); REJECT(VIVA_ERR_INVALID_ARG); rows[1].width = rows[0].width;
+    rows[1].reserved = 1; REJECT(VIVA_ERR_INVALID_ARG); rows[1].reserved = 0;
+    rows[1].text.reserved = 1; REJECT(VIVA_ERR_INVALID_ARG); rows[1].text.reserved = 0;
+    rows[1].text.len = 65536; REJECT(VIVA_ERR_LIMIT); rows[1].text.len = 1;
+    rows[1].text.data = NULL; REJECT(VIVA_ERR_INVALID_ARG); rows[1].text.data = tail;
+    tail[0] = (char)0xff; REJECT(VIVA_ERR_INVALID_ARG); tail[0] = 'Z';
+    rows[1].run_count = VIVA_GRID_MAX_RUNS; REJECT(VIVA_ERR_LIMIT); rows[1].run_count = 1;
+    rows[1].runs = NULL; REJECT(VIVA_ERR_INVALID_ARG); rows[1].runs = &runs[2];
+    runs[2].flags = 16; REJECT(VIVA_ERR_INVALID_ARG); runs[2].flags = 0;
+    runs[2].color = color_token(UINT32_MAX); REJECT(VIVA_ERR_INVALID_ARG); runs[2].color = color_token(VIVA_COLOR_FOREGROUND);
+    runs[2].weight = 1.1f; REJECT(VIVA_ERR_INVALID_ARG); runs[2].weight = 0;
+    runs[2].column = UINT32_MAX; REJECT(VIVA_ERR_INVALID_ARG); runs[2].column = 0;
+    runs[2].cells = UINT32_MAX; REJECT(VIVA_ERR_INVALID_ARG); runs[2].cells = 1;
+    runs[2].bytes = UINT32_MAX; REJECT(VIVA_ERR_INVALID_ARG); runs[2].bytes = 1;
+    GRID_CHECK(viva_paint_grid(c->call, ctx, &grid) == VIVA_OK);
+    REJECT(VIVA_ERR_INVALID_ARG); /* same nonzero item twice in one callback */
+    grid.line_count = VIVA_GRID_MAX_LINES; REJECT(VIVA_ERR_LIMIT);
+#undef REJECT
+    /* The host cannot retain even the UTF-8 span or the run style array. */
+    memset(bytes, '!', sizeof bytes);
+    tail[0] = '!';
+    memset(runs, 0, sizeof runs);
+    memset(rows, 0, sizeof rows);
+    return VIVA_OK;
+}
+
 static VivaStatus VIVA_CALL on_paint(VivaCtx ctx, uint64_t owner, uint64_t generation,
                                      const VivaPaintInfo *info, void *user) {
     Client *c = (Client *)user;
@@ -140,6 +245,9 @@ static VivaStatus VIVA_CALL on_paint(VivaCtx ctx, uint64_t owner, uint64_t gener
     }
     c->paint_calls++;
     c->saved_paint_ctx = ctx;
+    if ((c->probe & 32u) != 0u) {
+        return probe_grid(c, ctx);
+    }
 
     if ((c->probe & 2u) != 0u) {
         /* Declaration ops called during paint, and malformed paint args. */
@@ -447,6 +555,14 @@ static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
         return VIVA_ERR_INVALID_ARG;
     }
     c->saved_decl_ctx = ctx;
+    if ((c->probe & 32u) != 0u) {
+        VivaMonoCellMetricsArgs cell = {0};
+        VivaPaintGridArgs grid = {0};
+        cell.size = sizeof cell;
+        grid.size = sizeof grid;
+        GRID_CHECK(viva_mono_cell(c->call, ctx, &cell) == VIVA_ERR_WRONG_PHASE);
+        GRID_CHECK(viva_paint_grid(c->call, ctx, &grid) == VIVA_ERR_WRONG_PHASE);
+    }
     if ((c->probe & 1u) != 0u) {
         r = paint_rect_args(0.0f, 0.0f, 10.0f, 10.0f, color_token(VIVA_COLOR_PRIMARY));
         c->declare_probe_status = viva_paint_rect(c->call, ctx, &r);
@@ -549,6 +665,7 @@ VIVA_PLUGIN_EXPORT int32_t VIVA_CALL viva_canvas_stat(void *instance, uint32_t w
     case 3: return (int32_t)c->key_events;
     case 4: return (int32_t)c->paint_bad;
     case 5: return c->image != 0u ? 1 : 0;
+    case 6: return c->grid_failure;
     default:
         if (which >= 16u && which < 29u) {
             return (int32_t)c->paint_probe[which - 16u];
@@ -577,6 +694,16 @@ VIVA_PLUGIN_EXPORT VivaStatus VIVA_CALL viva_canvas_stale_probe(void *instance, 
         return viva_slot(c->call, (VivaCtx)c->saved_paint_ctx);
     case 2:
         return viva_paint_rect(c->call, (VivaCtx)c->saved_decl_ctx, &r);
+    case 3: {
+        VivaPaintGridArgs grid = {0};
+        grid.size = sizeof grid;
+        return viva_paint_grid(c->call, c->saved_paint_ctx, &grid);
+    }
+    case 4: {
+        VivaMonoCellMetricsArgs cell = {0};
+        cell.size = sizeof cell;
+        return viva_mono_cell(c->call, c->saved_paint_ctx, &cell);
+    }
     default:
         return VIVA_ERR_INVALID_ARG;
     }

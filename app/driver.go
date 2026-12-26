@@ -1050,6 +1050,19 @@ func (driver *Driver) Compose(value string) error {
 	return driver.textEvent(platform.TextEvent{Kind: platform.TextSetMarked, Text: value, MarkedSelection: text.Range{Start: end, End: end}})
 }
 
+// CancelComposition cancels the input-method composition of the focused text
+// field, as an input method does when the user abandons it: the text and
+// selection the composition replaced are restored and nothing is committed.
+func (driver *Driver) CancelComposition() error {
+	if err := driver.Pump(); err != nil {
+		return err
+	}
+	if !driver.editing() {
+		return ErrNoTextInput
+	}
+	return driver.textEvent(platform.TextEvent{Kind: platform.TextCancelComposition})
+}
+
 // SelectText selects a rune range of the focused text field.
 func (driver *Driver) SelectText(start, end int) error {
 	if err := driver.Pump(); err != nil {
