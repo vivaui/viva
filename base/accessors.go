@@ -1339,6 +1339,10 @@ func (x *TreeState) GetNames() []MenuTypeaheadItem { return x.names }
 // GetPaint reads the paint of TreeState for the styled painting layer.
 func (x *TreeState) GetPaint() func(*DrawContext) { return x.paint }
 
+// GetPinning reports whether the row being declared is the pinned one: the
+// declaration a tree makes of a Header row at the top of its viewport.
+func (x *TreeState) GetPinning() bool { return x.list.pinning }
+
 // GetRowLabel reads the rowLabel of TreeState for the styled painting layer.
 func (x *TreeState) GetRowLabel() func(int) string { return x.rowLabel }
 
@@ -2188,8 +2192,8 @@ func NewPopoverDecl(spec PopoverSpec, anchor PopupAnchor, layer uint16) PopoverD
 func (x *SelectDecl) SetRects(v int32) { x.rects = v }
 
 // NewTreeRow makes a tree row declaration.
-func NewTreeRow(index, key int, node int32, gen uint32, item style.TreeItem) TreeRow {
-	return TreeRow{index: index, key: key, Node: node, gen: gen, item: item}
+func NewTreeRow(index, key int, node int32, gen uint32, item style.TreeItem, pinned bool) TreeRow {
+	return TreeRow{index: index, key: key, Node: node, gen: gen, item: item, Pinned: pinned}
 }
 
 // SetRectsCells writes the cell rectangle scratch of Widgets.

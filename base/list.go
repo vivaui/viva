@@ -49,7 +49,9 @@ type ListState struct {
 	Selection *Selection
 	// Header, when set, reports whether row i heads a section: the header of the
 	// section at the top of the list stays there while the rows of its section scroll
-	// under it, until the next header pushes it away. Give headers a Background, and
+	// under it, until the next header pushes it away. A Tree's sections are its
+	// subtrees, so a header there heads the rows deeper than it, and a row at its
+	// depth or shallower ends it. Give headers a Background, and
 	// keep them to display (a state kept in a header is declared twice while it is
 	// pinned). Headers are not chosen, focused, typed to or counted by the keys; they
 	// are found by looking back from the first row shown, so a list with a header
@@ -77,7 +79,8 @@ type ListState struct {
 	// two independent horizontal offsets.
 	RowWidth float32
 
-	heights       []float32 // the measured height of each row, zero when not measured
+	heights       []float32       // the measured height of each row, zero when not measured
+	treeDepth     func(i int) int // row i's depth in a tree, for its nested sections
 	tree          listTree
 	total         float64 // the sum of the measured heights
 	count         int     // how many rows are measured
@@ -343,9 +346,25 @@ func (s *ListState) sectionHeader(i int) int {
 	if s.Header == nil {
 		return -1
 	}
+	if s.treeDepth == nil {
+		for ; i >= 0; i-- {
+			if s.Header(i) {
+				return i
+			}
+		}
+		return -1
+	}
+	// A tree's header heads its subtree: the rows after it that are deeper than
+	// it, until a row at its depth or shallower. A row of a parent's own is a
+	// sibling of the child groups above it, not one of their rows.
+	above, seen := 0, false
 	for ; i >= 0; i-- {
-		if s.Header(i) {
+		depth := s.treeDepth(i)
+		if s.Header(i) && (!seen || depth < above) {
 			return i
+		}
+		if !seen || depth < above {
+			above, seen = depth, true
 		}
 	}
 	return -1
@@ -939,12 +958,15 @@ func (p *Page) ListArea(state *ListState, n int, horizontal bool, row func(i int
 			pin = h
 			hh := state.rowHeight(h)
 			for j := r0 + 1; j < last; j++ {
-				if state.Header(j) {
-					if gap := state.top(j) - offset; gap < hh {
-						pinTop = gap - hh
-					}
-					break
+				// Only a header of the pinned row's own level or above pushes it
+				// up: the headers of the sections nested in it scroll under it.
+				if !state.Header(j) || (state.treeDepth != nil && state.treeDepth(j) > state.treeDepth(h)) {
+					continue
 				}
+				if gap := state.top(j) - offset; gap < hh {
+					pinTop = gap - hh
+				}
+				break
 			}
 		}
 	}

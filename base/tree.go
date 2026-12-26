@@ -48,6 +48,18 @@ type TreeNode struct {
 // the row the keys are on; Changed reports a choice the user made. Selectable,
 // when set, leaves rows it refuses out of the choice (and Disabled rows with
 // it), while the rows stay navigable.
+//
+// With Header set, the rows it reports stay at the top of the tree while the rows
+// under them scroll past, as a List's section headers do: a group row stays while
+// its members scroll, until the next group row pushes it up. A tree's sections
+// nest: a header at depth d heads the rows deeper than it, so a group stays while
+// its own rows scroll and is pushed up by the next group at its depth or above,
+// not by the headers of the groups inside it. A pinned tree row is
+// still a row of the tree: a click on it is Chosen, its chevron Toggled, and the
+// keys reach it. Give the rows Header pins a RowBackground, so what scrolls under
+// them is hidden, and keep their content to display: a pinned row is declared
+// twice while it is pinned, once in its place and once at the top. A pinned row
+// is drawn with a hairline along its bottom edge.
 type TreeState struct {
 	ListState
 	route     *treeRoute
@@ -112,6 +124,10 @@ type TreeRow struct {
 	Node  int32  // the row element
 	gen   uint32 // the paint it was declared in
 	item  style.TreeItem
+	// Pinned marks the declaration of a row that stays at the top of the tree
+	// (TreeState.Header): the second declaration of a row whose own place is
+	// still on screen, or the only one when it has scrolled away.
+	Pinned bool
 }
 
 // TreeDrop is where a dragged row goes, relative to the row it is let go on.
@@ -233,6 +249,9 @@ func Tree(state *TreeState, n int, Label func(i int) string, Content func(i int)
 	// List does: its rows sit in the tree's own row scope.
 	state.ListState.list.f = c.f
 	state.ListState.list.rows = state.rows
+	if state.ListState.treeDepth == nil {
+		state.ListState.treeDepth = state.rowDepth
+	}
 	area := p.ListArea(&state.ListState, n, false, state.declare)
 	state.Scroll = c.f.Exts[c.f.Nodes[area.i].Ext].scrollState
 	state.rowLabel, state.Content = nil, nil // the model's functions: not kept past the paint
@@ -241,6 +260,11 @@ func Tree(state *TreeState, n int, Label func(i int) string, Content func(i int)
 			row := &state.declared[i]
 			item := row.item
 			if item.Disabled {
+				continue
+			}
+			// A pinned row is declared again at the top while its own place is
+			// still on screen: one press there is one choice.
+			if row.Pinned && state.declaredBefore(i, row.index) {
 				continue
 			}
 			if canvas.Clicked(item.ID) {
@@ -414,10 +438,13 @@ func (s *TreeState) DragOver(row *TreeRow, d *DrawContext) {
 	drag := &s.drag
 	r := d.Rect
 	// The tree's visible area, from a row painted in it: the rows start where the
-	// list does, less how far it is scrolled.
-	drag.View = Rect{X: r.X, Y: r.Y - (s.top(row.index) - s.scrollOffset()), Width: r.Width}
-	if s.Scroll != nil {
-		drag.View.Height = s.Scroll.Viewport
+	// list does, less how far it is scrolled. A pinned row is painted at the top
+	// rather than in its place, so it says nothing about where the rows start.
+	if !row.Pinned {
+		drag.View = Rect{X: r.X, Y: r.Y - (s.top(row.index) - s.scrollOffset()), Width: r.Width}
+		if s.Scroll != nil {
+			drag.View.Height = s.Scroll.Viewport
+		}
 	}
 	from := s.indexOf(drag.from)
 	if from >= 0 && drag.at.Y >= r.Y && drag.at.Y < r.Y+r.Height && from != row.index {
@@ -651,6 +678,31 @@ func (p *Page) TreeKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	return gfx.EventResult{}, false
 }
 
+// rowDepth is row i's depth in the tree's structure, for the sections Header
+// pins: a tree's headers head their subtrees.
+func (s *TreeState) rowDepth(i int) int {
+	if s.Node == nil {
+		return 0
+	}
+	return s.Node(i).Depth
+}
+
+// declaredBefore reports whether row index was declared before declaration i,
+// which a pinned row is while its own place is still on screen.
+func (s *TreeState) declaredBefore(i, index int) bool {
+	for j := 0; j < i; j++ {
+		if s.declared[j].index == index {
+			return true
+		}
+	}
+	return false
+}
+
+// PinnedRow is the row the last paint kept at the top of the tree, or -1 when
+// none was pinned. It is the row Header reported that had scrolled to or past the
+// top of the tree, the innermost one when groups nest.
+func (s *TreeState) PinnedRow() int { return s.list.pinnedRow }
+
 // reveal scrolls the tree so that row i shows; the repaint declares it, and the
 // focus goes to it there.
 func (s *TreeState) reveal(i int) {
@@ -659,9 +711,10 @@ func (s *TreeState) reveal(i int) {
 		return
 	}
 	top, bottom := s.top(i), s.top(i+1)
+	hh := s.pinnedHeightFor(i) // the pinned row covers the top of the tree
 	switch {
-	case top < scroll.Offset:
-		scroll.ScrollTo(top)
+	case top < scroll.Offset+hh:
+		scroll.ScrollTo(top - hh)
 	case bottom > scroll.Offset+scroll.Viewport:
 		scroll.ScrollTo(bottom - scroll.Viewport)
 	}
