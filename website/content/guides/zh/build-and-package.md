@@ -70,9 +70,20 @@ out = "build"
 min_system = "12.0"            # 程序针对的 macOS 版本；默认值与下限都是 12.0
 category = "public.app-category.productivity"
 entitlements = "app.entitlements"   # 可选：连同 hardened runtime 一起签进应用包
+
+[linux]
+comment = "Take notes"
+keywords = ["notes", "text"]
+
+[linux.locales.zh_CN]
+name = "笔记"
+comment = "记录笔记"
+keywords = ["笔记", "文本"]
 ```
 
 文件按严格模式解析。未知的表或键、重复项、类型错误的值，都会报出带行号的错误，所以拼写错误不会悄悄改变构建结果。`[mac.dmg]` 决定 `.dmg` 打开时的窗口样子：`background`（PNG，2x 图片标 144 dpi；其点数尺寸就是窗口尺寸）、`icon_size`，以及 `app_position` / `applications_position`（`[x, y]`，从窗口左上角到图标中心的点数）。不设置时镜像以 540×380 的窗口打开，底色为浅色，并画有从应用指向 Applications 的箭头。另外还有用于额外 `Info.plist` 字符串的 `[mac.info]`，以及供安装包使用的 `[windows]`（发布者、安装范围、网址）和 `[linux]`（菜单分类、说明、维护者、Debian 依赖、Arch 依赖、关键字）。
+
+要翻译 Linux 应用菜单，为每种语言或地区添加一个 `[linux.locales.<locale>]` 表。可以只翻译部分字段。默认名称 `name` 放在 `[app]` 中，翻译 `comment` 或 `keywords` 时要在 `[linux]` 中保留对应的默认值。译文只写入 `.desktop` 文件。
 
 ## 发布构建
 
