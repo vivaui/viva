@@ -701,6 +701,7 @@ type mdAtom struct {
 	w, space float32 // width, and the width of the blank that follows it
 	brk      bool    // a line break
 	glue     bool    // punctuation that may not start a line
+	trim     float32 // how much wider the atom may be with text on both sides
 }
 
 type mdFont struct {
@@ -1613,6 +1614,30 @@ func closesLine(r rune) bool {
 	return false
 }
 
+// trimsAtEdge reports whether r is full-width punctuation that shaping may set
+// half as wide at the start or the end of a run as inside one.
+func trimsAtEdge(r rune) bool {
+	switch {
+	case r >= 0x3001 && r <= 0x301F, r >= 0xFF01 && r <= 0xFF0F, r >= 0xFF1A && r <= 0xFF20,
+		r >= 0xFF3B && r <= 0xFF40, r >= 0xFF5B && r <= 0xFF65, r >= 0x2018 && r <= 0x201F, r == 0xB7:
+		return true
+	}
+	return false
+}
+
+// edgeTrim is the most by which text measured alone falls short of the same
+// text inside a longer run: half an em for each end that is punctuation.
+func edgeTrim(text string, size float32) float32 {
+	var trim float32
+	if r, _ := utf8.DecodeRuneInString(text); trimsAtEdge(r) {
+		trim += size / 2
+	}
+	if r, _ := utf8.DecodeLastRuneInString(text); trimsAtEdge(r) {
+		trim += size / 2
+	}
+	return trim
+}
+
 // atomize cuts the spans into the pieces a line may break between: words, single
 // ideographs, and the code that sits between blanks.
 func (l *mdLayout) atomize(spans []markdown.Span, t mdFont) {
@@ -1719,7 +1744,7 @@ func (l *mdLayout) atomize(spans []markdown.Span, t mdFont) {
 				atoms[len(atoms)-1].space = pending
 			}
 			pending = 0
-			var w float32
+			var w, trim float32
 			if mono {
 				pad := l.style.inlineCodePadX()
 				if deco != 0 {
@@ -1731,8 +1756,9 @@ func (l *mdLayout) atomize(spans []markdown.Span, t mdFont) {
 				if deco != 0 {
 					w += 2 * decoPad
 				}
+				trim = edgeTrim(text[i:j], size)
 			}
-			atoms = append(atoms, mdAtom{span: int32(si), lo: int32(i), hi: int32(j), w: w, glue: glue, deco: deco})
+			atoms = append(atoms, mdAtom{span: int32(si), lo: int32(i), hi: int32(j), w: w, glue: glue, deco: deco, trim: trim})
 			i = j
 		}
 	}
@@ -1763,6 +1789,11 @@ type mdLine struct {
 	// grew reports that the open piece took a second atom, so its width is a
 	// running sum that closePiece must settle.
 	grew bool
+	// trim is how much wider the open piece may be than its running width,
+	// from the punctuation it took since it was last measured. Without it the
+	// shortfall of a line full of punctuation outgrows the band around the edge
+	// in which the piece is measured, and the line runs past the column.
+	trim float32
 	// measured* remembers candidateWidth's complete-piece measurement so that
 	// place can commit the same fragment without measuring it again.
 	measuredSpan int32
@@ -1797,7 +1828,7 @@ func (l *mdLayout) inline(spans []markdown.Span, x, width, y float32, t mdFont, 
 		// Most atoms sit well inside the line. They fit without consulting the
 		// shaped width, which is what keeps filling a line from costing one
 		// shaping per atom.
-		if !a.glue && a.w <= m.width && m.x+a.w <= m.width-2*m.t.size {
+		if !a.glue && a.w <= m.width && m.x+a.w+m.trim+a.trim <= m.width-2*m.t.size {
 			m.place(a)
 			continue
 		}
@@ -1851,7 +1882,7 @@ func (m *mdLine) reset() {
 	m.pieceP, m.pieceB, m.pieceL, m.pieceI = len(v.pieces), len(v.boxes), len(v.links), len(v.images)
 	m.tall = 0
 	m.measuredSpan, m.measuredLo, m.measuredHi, m.measuredEnd = -1, 0, 0, 0
-	m.grew = false
+	m.grew, m.trim = false, 0
 }
 
 func (m *mdLine) spanWidth(sp markdown.Span, text string) float32 {
@@ -1907,7 +1938,7 @@ func (m *mdLine) candidateWidth(a mdAtom) float32 {
 		p := &m.l.v.pieces[m.piece]
 		// Either side of the edge is decided as well by the running width; only
 		// the band around it needs the shaped one.
-		if approx := m.x + a.w; approx <= m.width-2*m.t.size || approx >= m.width+2*m.t.size {
+		if approx := m.x + a.w; approx+m.trim+a.trim <= m.width-2*m.t.size || approx >= m.width+2*m.t.size {
 			m.measuredSpan = -1
 			return approx
 		}
@@ -1915,6 +1946,9 @@ func (m *mdLine) candidateWidth(a mdAtom) float32 {
 		m.measuredSpan, m.measuredLo, m.measuredHi, m.measuredEnd = a.span, m.lo, a.hi, end
 		return end
 	}
+	// The open piece ends here, so its width can be settled now: the atom starts
+	// where the piece is painted to end.
+	m.settlePiece()
 	m.measuredSpan = -1
 	return m.x + a.w
 }
@@ -1958,7 +1992,7 @@ func (m *mdLine) rewindForGlue(a mdAtom) bool {
 	m.piece, m.span, m.lo = len(v.pieces)-1, span, lo
 	m.x = prev.w
 	m.w = m.x
-	m.has = true
+	m.has, m.trim = true, edgeTrim(prev.text, prev.size)
 	return true
 }
 
@@ -2005,6 +2039,7 @@ func (m *mdLine) splitForGlue(a mdAtom) bool {
 			v.pieces = append(v.pieces, next)
 			m.piece, m.lo = len(v.pieces)-1, m.lo+int32(cut)
 			m.x, m.w, m.has = next.w, next.w, true
+			m.trim = edgeTrim(suffix, next.size)
 			return true
 		}
 	}
@@ -2082,7 +2117,7 @@ func (m *mdLine) place(a mdAtom) {
 		p.plainHi = base + int32(a.hi)
 		if m.measuredSpan == a.span && m.measuredLo == m.lo && m.measuredHi == a.hi {
 			p.w = m.measuredEnd - (p.x - m.x0)
-			m.grew = false
+			m.grew, m.trim = false, a.trim
 		} else {
 			// Growing the open piece costs no shaping: the cursor already holds
 			// what the piece covers, so its width is that plus the atom. Only
@@ -2090,6 +2125,7 @@ func (m *mdLine) place(a mdAtom) {
 			// settlePiece corrects that once, when the piece stops growing.
 			p.w = m.x - (p.x - m.x0) + a.w
 			m.grew = true
+			m.trim += a.trim
 		}
 		m.x = p.x - m.x0 + p.w
 		m.w = m.x
@@ -2127,7 +2163,7 @@ func (m *mdLine) place(a mdAtom) {
 		size: size, weight: weight, color: color, mono: mono, italic: sp.Style&markdown.Italic != 0, strike: sp.Style&markdown.Strike != 0, link: -1, deco: a.deco,
 	})
 	m.piece, m.span, m.lo = len(v.pieces)-1, a.span, a.lo
-	m.measuredSpan, m.grew = -1, false
+	m.measuredSpan, m.grew, m.trim = -1, false, a.trim
 	p := &v.pieces[m.piece]
 	m.x = p.x - m.x0 + p.w
 	m.w = m.x

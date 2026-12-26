@@ -985,6 +985,71 @@ func TestMarkdownReflowKeepsShapedTextInsideTheColumn(t *testing.T) {
 	}
 }
 
+// trimmingMarkdownCanvas measures a run as native shaping of Chinese text does:
+// a character is as wide as the size, and punctuation is half of that at the
+// end it faces, but full width inside a run. measured counts the runes shaped.
+func trimmingMarkdownCanvas(measured *int) *gfx.Canvas {
+	canvas := markdownCanvas()
+	canvas.SetMeasurer(func(value string, size, weight float32) float32 {
+		n := utf8.RuneCountInString(value)
+		*measured += n
+		w := float32(n) * size
+		if r, _ := utf8.DecodeRuneInString(value); r == '（' || r == '「' {
+			w -= size / 2
+		}
+		if r, _ := utf8.DecodeLastRuneInString(value); closesLine(r) {
+			w -= size / 2
+		}
+		return w
+	})
+	return canvas
+}
+
+func TestMarkdownLinesFullOfPunctuationStayInsideTheColumn(t *testing.T) {
+	const text = "权限、模型、终端、历史、归档、搜索，都（按源码）重做；「提问」、排队、回顾、通知，也一样。"
+	sources := map[string]string{
+		"one span":       strings.Repeat(text, 6),
+		"several spans":  strings.Repeat("权限、模型、终端、历史，**归档、搜索、提问、排队**；回顾、通知、", 6),
+		"code in a line": strings.Repeat("权限、模型、终端、历史、归档、搜索，`go`、回顾、通知。", 6),
+	}
+	for name, src := range sources {
+		t.Run(name, func(t *testing.T) {
+			var doc markdown.Document
+			doc.Parse(src)
+			want := strings.NewReplacer("**", "", "`", "").Replace(src)
+			measured := 0
+			canvas := trimmingMarkdownCanvas(&measured)
+			for width := float32(120); width <= 480; width += 7 {
+				var view MarkdownView
+				view.Layout(canvas, MarkdownStyle{Size: 12}, &doc, width)
+				for _, p := range view.pieces {
+					if p.x < 0 || p.x+p.w > width {
+						t.Errorf("at %v wide, piece %q is at %v..%v", width, p.text, p.x, p.x+p.w)
+					}
+				}
+				if got := view.SelectedText(base.TextRange{Focus: view.TextLen()}); got != want {
+					t.Errorf("at %v wide, rendered text = %q, want %q", width, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestMarkdownPunctuationIsNotMeasuredOncePerAtom(t *testing.T) {
+	// Room for the punctuation must not bring back shaping a growing line at
+	// every atom: a line is measured a few times whatever its length.
+	src := strings.Repeat("权限、模型、终端、历史、归档、搜索，", 40)
+	runes := utf8.RuneCountInString(src)
+	var doc markdown.Document
+	doc.Parse(src)
+	measured := 0
+	var view MarkdownView
+	view.Layout(trimmingMarkdownCanvas(&measured), MarkdownStyle{Size: 12}, &doc, 1200)
+	if limit := 10 * runes; measured > limit {
+		t.Errorf("laying out %d characters shaped %d, want at most %d", runes, measured, limit)
+	}
+}
+
 func TestLongTokensWrapByCompleteUTF8Characters(t *testing.T) {
 	const token = "超级长的不可分割地址docker.1panel.live超级长的不可分割地址"
 	var doc markdown.Document
