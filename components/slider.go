@@ -34,6 +34,7 @@ type SliderGeometry struct {
 // it is dragged) and a key into one with SliderKeyDown, and passes the result back.
 type Slider struct {
 	marks     []SliderMark
+	look      SliderStyle
 	canvas    *gfx.Canvas
 	theme     gfx.Theme
 	id        gfx.ID
@@ -46,6 +47,20 @@ type Slider struct {
 	step      float32
 	vertical  bool
 	disabled  bool
+}
+
+// SliderStyle overrides the track and thumb of a Slider.
+type SliderStyle = style.SliderStyle
+
+// Style sets the sizes and colors used by Paint, and the travel used by
+// ThumbBounds and ValueAt. A nil style keeps the theme's defaults.
+func (slider Slider) Style(look *SliderStyle) Slider {
+	if look == nil {
+		slider.look = SliderStyle{}
+	} else {
+		slider.look = *look
+	}
+	return slider
 }
 
 // SliderMark is a value marked on the track, with a word under it when it has a label.
@@ -147,13 +162,18 @@ func (slider Slider) Paint(label string) SliderGeometry {
 		return SliderGeometry{}
 	}
 	geometry := slider.geometry()
-	// The road is a 2 unit line in a pale gray, the bar over it the primary color; disabled, both
-	// are grays, the bar the darker.
 	trackColor := ProgressTrackColor(slider.theme)
 	activeColor := slider.theme.Primary
 	if slider.disabled {
 		trackColor = slider.theme.Muted
 		activeColor = ProgressTrackColor(slider.theme)
+	} else {
+		if slider.look.TrackColor != (gfx.Color{}) {
+			trackColor = slider.look.TrackColor
+		}
+		if slider.look.ActiveColor != (gfx.Color{}) {
+			activeColor = slider.look.ActiveColor
+		}
 	}
 	slider.canvas.Rounded(geometry.Track, geometry.Track.Height/2, trackColor)
 	activeRadius := geometry.Active.Height / 2
@@ -161,7 +181,7 @@ func (slider Slider) Paint(label string) SliderGeometry {
 		activeRadius = geometry.Active.Width / 2
 	}
 	slider.canvas.Rounded(geometry.Active, activeRadius, activeColor)
-	slider.paintMarks(geometry, trackColor)
+	slider.paintMarks(geometry, trackColor, activeColor)
 
 	for index := 0; index < slider.ThumbCount(); index++ {
 		_, id, thumbDisabled := slider.thumb(index)
@@ -170,7 +190,7 @@ func (slider Slider) Paint(label string) SliderGeometry {
 		hovered := enabled && slider.canvas.Hovered() == id
 		focused := enabled && slider.canvas.FocusVisible() == id
 		pressed := enabled && slider.canvas.Pressed() == id
-		// The thumb swells from 12 to 14 under the pointer or while it is held, with a pop that
+		// The thumb grows by two under the pointer or while held, with a pop that
 		// passes its size, and lifts on a shadow as it does.
 		swell := float32(0)
 		if hovered || pressed {
@@ -179,11 +199,7 @@ func (slider Slider) Paint(label string) SliderGeometry {
 		if !id.IsZero() {
 			swell = slider.canvas.Animate(id, sliderThumbSlot, swell, style.MotionFor(&slider.theme, style.CheckboxMotion))
 		}
-		scale := 1 + swell*(sliderThumbHot/sliderThumb-1)
-		shown := gfx.Rect{
-			X: thumb.X + thumb.Width*(1-scale)/2, Y: thumb.Y + thumb.Height*(1-scale)/2,
-			Width: thumb.Width * scale, Height: thumb.Height * scale,
-		}
+		shown := expand(thumb, swell)
 		if focused {
 			ring := slider.theme.Primary
 			ring.Alpha = 0.35
@@ -196,6 +212,13 @@ func (slider Slider) Paint(label string) SliderGeometry {
 		}
 		if slider.disabled || thumbDisabled {
 			thumbBorder = ProgressTrackColor(slider.theme)
+		} else {
+			if slider.look.ThumbColor != (gfx.Color{}) {
+				thumbFill = slider.look.ThumbColor
+			}
+			if slider.look.ThumbBorder != (gfx.Color{}) {
+				thumbBorder = slider.look.ThumbBorder
+			}
 		}
 		if swell > 0 {
 			slider.canvas.Shadow(shown, shown.Height/2, gfx.ShadowStyle{OffsetY: 2, Blur: 6}, gfx.Color{Alpha: 0.18 * min(swell, 1)})
@@ -220,16 +243,12 @@ func (slider Slider) Paint(label string) SliderGeometry {
 	return geometry
 }
 
-// sliderThumbSlot is the slot of a slider thumb's swell among those of its hit ID, and sliderThumbHot
-// the thumb's diameter while it swells.
-const (
-	sliderThumbSlot = 14
-	sliderThumbHot  = float32(14)
-)
+// sliderThumbSlot is the slot of a slider thumb's swell among those of its hit ID.
+const sliderThumbSlot = 14
 
 // paintMarks draws a dot on the track at each mark, light over the filled part and dark
 // over the rest, and the labels of the marks under the track.
-func (slider Slider) paintMarks(geometry SliderGeometry, trackColor gfx.Color) {
+func (slider Slider) paintMarks(geometry SliderGeometry, trackColor, activeColor gfx.Color) {
 	if len(slider.marks) == 0 {
 		return
 	}
@@ -247,10 +266,7 @@ func (slider Slider) paintMarks(geometry SliderGeometry, trackColor gfx.Color) {
 		fraction := slider.fraction(mark.Value)
 		ring := trackColor
 		if fraction <= end {
-			ring = slider.theme.Primary
-			if slider.disabled {
-				ring = ProgressTrackColor(slider.theme)
-			}
+			ring = activeColor
 		}
 		if slider.vertical {
 			y := origin + extent*(1-fraction)
@@ -260,8 +276,10 @@ func (slider Slider) paintMarks(geometry SliderGeometry, trackColor gfx.Color) {
 		x := origin + extent*fraction
 		paintBorderedWidth(slider.canvas, slider.theme, gfx.Rect{X: x - dot/2, Y: geometry.Track.Y + (geometry.Track.Height-dot)/2, Width: dot, Height: dot}, dot/2, 2, ring, inside)
 		if mark.Label != "" {
-			label := gfx.Rect{X: x - 48, Y: geometry.Bounds.Y + geometry.Bounds.Height + 2, Width: 96, Height: slider.theme.Metrics.FontSizeS + 6}
-			slider.canvas.LabelCenter(mark.Label, label, gfx.TextStyle{Size: slider.theme.Metrics.FontSizeS, Weight: gfx.WeightRegular, Color: rest})
+			text := gfx.TextStyle{Size: slider.theme.Metrics.FontSizeS, Weight: gfx.WeightRegular, Color: rest}
+			width := slider.canvas.TextWidthStyle(mark.Label, text)
+			label := gfx.Rect{X: x - width/2, Y: geometry.Bounds.Bottom() + 2, Width: max(96, width), Height: text.Size + 6}
+			slider.canvas.LabelAligned(mark.Label, label, text, gfx.AlignLeft)
 		}
 	}
 }
@@ -307,12 +325,12 @@ func (slider Slider) resolvedBounds() gfx.Rect {
 			bounds.Height = 160
 		}
 		if bounds.Width <= 0 {
-			bounds.Width = 16
+			bounds.Width = slider.look.Thickness()
 		}
 		return bounds
 	}
 	if bounds.Height <= 0 {
-		bounds.Height = 16
+		bounds.Height = slider.look.Thickness()
 	}
 	return bounds
 }
@@ -327,10 +345,21 @@ const (
 // trackBounds is the groove: the slider's whole length, as Vega's w-full track.
 func (slider Slider) trackBounds() gfx.Rect {
 	bounds := slider.resolvedBounds()
-	if slider.vertical {
-		return gfx.Rect{X: bounds.X + (bounds.Width-sliderTrack)/2, Y: bounds.Y, Width: sliderTrack, Height: bounds.Height}
+	thickness := sliderTrack
+	if slider.look.TrackHeight > 0 {
+		thickness = slider.look.TrackHeight
 	}
-	return gfx.Rect{X: bounds.X, Y: bounds.Y + (bounds.Height-sliderTrack)/2, Width: bounds.Width, Height: sliderTrack}
+	if slider.vertical {
+		return gfx.Rect{X: bounds.X + (bounds.Width-thickness)/2, Y: bounds.Y, Width: thickness, Height: bounds.Height}
+	}
+	return gfx.Rect{X: bounds.X, Y: bounds.Y + (bounds.Height-thickness)/2, Width: bounds.Width, Height: thickness}
+}
+
+func (slider Slider) thumbSize() float32 {
+	if slider.look.ThumbSize > 0 {
+		return slider.look.ThumbSize
+	}
+	return sliderThumb
 }
 
 // travel is the stretch of the slider's axis the thumb's center moves over: the
@@ -338,21 +367,23 @@ func (slider Slider) trackBounds() gfx.Rect {
 // sits inside the groove (Base UI's thumbAlignment="edge"). It is x and width
 // for a horizontal slider, y and height for a vertical one.
 func (slider Slider) travel() (origin, extent float32) {
-	track := slider.trackBounds()
+	bounds := slider.resolvedBounds()
+	size := slider.thumbSize()
 	if slider.vertical {
-		return track.Y + sliderThumb/2, max(track.Height-sliderThumb, 0)
+		return bounds.Y + size/2, max(bounds.Height-size, 0)
 	}
-	return track.X + sliderThumb/2, max(track.Width-sliderThumb, 0)
+	return bounds.X + size/2, max(bounds.Width-size, 0)
 }
 
 func (slider Slider) thumbBounds(value float32) gfx.Rect {
 	track := slider.trackBounds()
 	origin, extent := slider.travel()
 	fraction := slider.fraction(value)
+	size := slider.thumbSize()
 	if slider.vertical {
-		return gfx.Rect{X: track.X + (track.Width-sliderThumb)/2, Y: origin + extent*(1-fraction) - sliderThumb/2, Width: sliderThumb, Height: sliderThumb}
+		return gfx.Rect{X: track.X + (track.Width-size)/2, Y: origin + extent*(1-fraction) - size/2, Width: size, Height: size}
 	}
-	return gfx.Rect{X: origin + extent*fraction - sliderThumb/2, Y: track.Y + (track.Height-sliderThumb)/2, Width: sliderThumb, Height: sliderThumb}
+	return gfx.Rect{X: origin + extent*fraction - size/2, Y: track.Y + (track.Height-size)/2, Width: size, Height: size}
 }
 
 func (slider Slider) activeFractions() (float32, float32) {

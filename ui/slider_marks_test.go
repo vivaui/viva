@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/style"
 	"github.com/vivaui/viva/ui"
 )
@@ -76,11 +77,47 @@ func TestSliderWithMarksStillTakesThePointer(t *testing.T) {
 }
 
 func TestMarkedSliderRepaintsWithoutAllocating(t *testing.T) {
-	var s ui.SliderState
-	d := openPage(t, func() { ui.Slider(&s).Width(300).Marks(qualityMarks) })
+	var s, styled ui.SliderState
+	look := &ui.SliderStyle{ThumbSize: 24, ActiveColor: ui.RGB(45, 80, 135)}
+	d := openPage(t, func() {
+		ui.Slider(&s).Width(300).Marks(qualityMarks)
+		ui.Slider(&styled).Width(300).Marks(qualityMarks).SliderStyle(look).Opacity(0.75)
+	})
 	d.repaint()
 	d.repaint()
 	if allocs := testing.AllocsPerRun(100, d.repaint); allocs != 0 {
 		t.Fatalf("%v allocations a repaint", allocs)
+	}
+	if look.ActiveColor.Alpha != 1 {
+		t.Fatal("fading the slider changed the caller's style")
+	}
+}
+
+func TestStyledSliderDragsFromTheEdgeOfItsThumb(t *testing.T) {
+	s := ui.SliderState{Value: 25}
+	look := &ui.SliderStyle{ThumbSize: 24}
+	d := openPage(t, func() {
+		ui.Slider(&s).Width(224).Step(1).Marks(qualityMarks).SliderStyle(look).Label("Quality")
+	})
+	hit := d.hit("Quality")
+	if hit.Bounds.Height < 24 || hit.Role != gfx.RoleSlider || !hit.Focusable || hit.Range.Now != 25 {
+		t.Fatalf("styled slider hit = %+v", hit)
+	}
+	// At 25% the thumb is centered 12 + 50 from the start. Grab it 10 off center.
+	x, y := hit.Bounds.X+72, hit.Bounds.Y+12
+	if err := d.driver.Press(x, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if s.Value != 25 {
+		t.Fatalf("grabbing the thumb changed the value to %v", s.Value)
+	}
+	if err := d.driver.Move(x+50, y); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.driver.Release(x+50, y, gfx.PointerButtonPrimary); err != nil {
+		t.Fatal(err)
+	}
+	if s.Value != 50 || s.Dragging() {
+		t.Fatalf("dragged a quarter of the track: value=%v dragging=%v", s.Value, s.Dragging())
 	}
 }

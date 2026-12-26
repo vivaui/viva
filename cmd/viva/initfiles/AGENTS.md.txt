@@ -614,6 +614,9 @@ func (m *model) page() {
   or 160 in a row unless given a `Width`). A drag, a click on the track and the arrow keys all keep `Value` inside the range; the page
   routes the focused slider's keys, so no `Config.OnKey` is needed. `Changed()` is true in the one paint that delivers a user's change,
   so call it last in the chain. Do not draw a track from a `Slot` and `Progress` by hand.
+- Use `.SliderStyle(&m.look)` with a model-owned `ui.SliderStyle` to set `TrackHeight`, `ThumbSize`, `TrackColor`,
+  `ActiveColor`, `ThumbColor` and `ThumbBorder`. Zero fields keep the defaults. Horizontal `.Marks(m.marks)`
+  labels follow the thumb centers for the chosen size.
 
 ### Coordinates
 

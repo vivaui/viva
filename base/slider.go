@@ -4,14 +4,12 @@ import (
 	"strconv"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/style"
 )
 
-// sliderLength and sliderThickness are what a Slider is when it is given neither: the
-// slider is sliderThickness thick (room for the thumb to swell), the track is as long as the container is wide (or
-// sliderLength in a Row).
+// A slider fills its column and takes sliderLength in a row unless given a width.
 const (
 	sliderLength    = 160
-	sliderThickness = 16
 	sliderDefaultTo = 100
 )
 
@@ -71,6 +69,7 @@ func (s *SliderState) ValueText() string {
 
 type SliderDecl struct {
 	marks   []SliderMark
+	Style   *style.SliderStyle
 	state   *SliderState
 	settled bool // the pointer and the range have been dealt with in this frame
 	changed bool // the user changed the value in this frame
@@ -140,6 +139,15 @@ func (b Box) Marks(marks []SliderMark) Box {
 	return b
 }
 
+// SliderStyle sets the track and thumb sizes and colors of a Slider. Marks and
+// their labels follow the thumb's travel. Keep the style in the model, as for Marks.
+func (b Box) SliderStyle(look *style.SliderStyle) Box {
+	if n := b.N(); n.Kind == kindSlider {
+		WidgetsOf(b.f).sliders[n.Aux].Style = look
+	}
+	return b
+}
+
 // hasMarkLabels reports whether any mark has a word.
 func hasMarkLabels(marks []SliderMark) bool {
 	for _, mark := range marks {
@@ -185,11 +193,13 @@ func (b Box) Changed() bool {
 }
 
 func (f *Frame) MeasureSlider(n *Node) {
+	d := &WidgetsOf(f).sliders[n.Aux]
+	thickness := d.Style.Thickness()
 	if n.Natural > 0 {
-		n.Pref = [2]float32{sliderThickness, sliderLength}
+		n.Pref = [2]float32{thickness, sliderLength}
 	} else {
-		n.Pref = [2]float32{sliderLength, sliderThickness}
-		if hasMarkLabels(WidgetsOf(f).sliders[n.Aux].marks) {
+		n.Pref = [2]float32{sliderLength, thickness}
+		if hasMarkLabels(d.marks) {
 			n.Pref[1] += markLabelRoom
 		}
 	}

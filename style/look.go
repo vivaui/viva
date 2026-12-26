@@ -37,6 +37,23 @@ type SwitchLook struct {
 	Shadow gfx.ShadowLevel
 }
 
+// SliderStyle overrides the size and colors of a slider. Zero fields keep the
+// defaults. A disabled slider keeps the sizes and uses the theme's muted colors.
+type SliderStyle struct {
+	TrackHeight             float32   // thickness of the track in either orientation, normally 2
+	ThumbSize               float32   // diameter of the thumb at rest, normally 12
+	TrackColor, ActiveColor gfx.Color // the track and its filled part, including the marks
+	ThumbColor, ThumbBorder gfx.Color // the inside and the outline of the thumb
+}
+
+// Thickness is the room across the slider for its track and thumb, before labels.
+func (s *SliderStyle) Thickness() float32 {
+	if s == nil {
+		return 16
+	}
+	return max(16, s.ThumbSize, s.TrackHeight)
+}
+
 type CheckboxLook struct {
 	// Fill, Border and Mark are the colors of the box, its line and its check or dash.
 	// Over an opaque theme Fill and Border are flattened onto the page background, as
