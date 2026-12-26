@@ -123,9 +123,10 @@ type Store struct {
 	scratch []scene.ID
 	// deleted collects the instances a batch removes, and linking is the walk
 	// stack of the new nodes a batch links; both are reused like order.
-	deleted []int
-	linking []int
-	root    scene.ID
+	deleted  []int
+	linking  []int
+	inserted []uint32
+	root     scene.ID
 }
 
 // releaseScratch gives back the batch scratch a page that just shrank no longer
@@ -143,6 +144,9 @@ func (store *Store) releaseScratch() {
 	}
 	if oversized(cap(store.deleted), page) {
 		store.deleted = make([]int, 0, max(page, minScratch))
+	}
+	if oversized(cap(store.inserted), page) {
+		store.inserted = nil
 	}
 	if oversized(cap(store.linking), page) {
 		store.linking = make([]int, 0, max(page, minScratch))
@@ -180,14 +184,11 @@ func (store *Store) Apply(changes []scene.Change) (Update, error) {
 	// then runs from there to the end of the list, as a delete-only batch's.
 	shrunk := -1
 	before := len(store.rectangles)
-	// appended collects new shape nodes whose insertion may be a pure append
-	// after the last instance. If the chain holds, the store can append them
-	// without rebuilding (and re-uploading) the whole instance list.
-	var appended []scene.Change
-	// inserted indexes the changes that create a shape, in insertion order. A
-	// rebuild resolves their geometry from this batch instead of the rectangles
-	// the store already holds.
-	var inserted []uint32
+	// Keep only indices in dependency order. The append, splice and
+	// rebuild paths all read geometry from the original change batch.
+	inserted := store.inserted[:0]
+	rootShapes := true
+	var largestSlot uint32
 
 	// Deletes are applied before upserts. The scene relinks a deleted node's
 	// successor without reporting that successor, so an upsert of it (queued
@@ -205,6 +206,9 @@ func (store *Store) Apply(changes []scene.Change) (Update, error) {
 			}
 			structureChanged = true
 		case scene.OperationUpsert:
+			if slot, ok := change.ID.Slot(); ok {
+				largestSlot = max(largestSlot, slot)
+			}
 		default:
 			return Update{}, fmt.Errorf("render: unsupported operation %d", change.Operation)
 		}
@@ -212,6 +216,7 @@ func (store *Store) Apply(changes []scene.Change) (Update, error) {
 	if len(store.deleted) > 0 {
 		shrunk = store.compact()
 	}
+	store.ensureSlots(largestSlot)
 	oldCount := len(store.rectangles)
 	appendOnly := oldCount > 0
 
@@ -233,10 +238,11 @@ func (store *Store) Apply(changes []scene.Change) (Update, error) {
 		if !ok {
 			return Update{}, fmt.Errorf("render: invalid node ID %d", change.ID)
 		}
-		store.ensureSlots(slot)
 		store.instanceBySlot[slot] = unlinked | uint32(index)
 		fresh++
 	}
+	inserted = slices.Grow(inserted, fresh)
+	store.inserted = inserted
 	for index := 0; fresh > 0 && index < len(changes); index++ {
 		if store.unlinkedChange(changes, changes[index].ID) < 0 {
 			continue
@@ -273,8 +279,9 @@ func (store *Store) Apply(changes []scene.Change) (Update, error) {
 			structureChanged = true
 			if change.Kind == scene.KindGroup || change.Parent != store.root {
 				appendOnly = false
-			} else {
-				appended = append(appended, change)
+			}
+			if change.Kind != scene.KindGroup && change.Parent != store.root {
+				rootShapes = false
 			}
 		}
 		store.linking = stack
@@ -301,13 +308,15 @@ func (store *Store) Apply(changes []scene.Change) (Update, error) {
 	}
 
 	if structureChanged {
+		store.rectangles = slices.Grow(store.rectangles, len(inserted))
 		// The common structural change is an overlay or a row appended after
 		// everything already on screen. The scene inserts shapes directly under
 		// its root, so a chain of new shapes whose previous sibling is the old
 		// last instance is exactly a suffix of paint order.
-		if appendOnly && len(appended) > 0 {
+		if appendOnly && len(inserted) > 0 {
 			previous := store.rectangles[oldCount-1].ID
-			for _, change := range appended {
+			for _, index := range inserted {
+				change := changes[index]
 				if change.PreviousSibling != previous {
 					appendOnly = false
 					break
@@ -316,26 +325,28 @@ func (store *Store) Apply(changes []scene.Change) (Update, error) {
 			}
 		}
 		switch {
-		case appendOnly && len(appended) > 0:
-			for _, change := range appended {
+		case appendOnly && len(inserted) > 0:
+			for _, index := range inserted {
+				change := changes[index]
 				slot, _ := change.ID.Slot()
 				store.instanceBySlot[slot] = uint32(len(store.rectangles) + 1)
 				store.rectangles = append(store.rectangles, rectangleOf(change))
 			}
-			if last < oldCount+len(appended)-1 {
-				last = oldCount + len(appended) - 1
+			if last < oldCount+len(inserted)-1 {
+				last = oldCount + len(inserted) - 1
 			}
 			if first > oldCount {
 				first = oldCount
 			}
-		case len(appended) > 0 && len(appended) == len(inserted) && oldCount > 0:
+		case rootShapes && len(inserted) > 0 && oldCount > 0:
 			// Linking puts each new shape after its dependencies. A chain of
 			// root siblings in that order needs only one gap and one reindex.
 			// Resolve the next run against the updated slots: its anchor may
 			// have moved or been inserted by an earlier run.
-			for len(appended) > 0 {
+			pending := inserted
+			for len(pending) > 0 {
 				at := 0
-				if previous := appended[0].PreviousSibling; previous != 0 {
+				if previous := changes[pending[0]].PreviousSibling; previous != 0 {
 					slot, _ := previous.Slot()
 					instance := store.instanceIndex(slot, previous)
 					if instance < 0 {
@@ -347,23 +358,23 @@ func (store *Store) Apply(changes []scene.Change) (Update, error) {
 					at = instance + 1
 				}
 				run := 1
-				for run < len(appended) && appended[run].PreviousSibling == appended[run-1].ID {
+				for run < len(pending) && changes[pending[run]].PreviousSibling == changes[pending[run-1]].ID {
 					run++
 				}
 				end := len(store.rectangles)
-				store.rectangles = slices.Grow(store.rectangles, run)[:end+run]
+				store.rectangles = store.rectangles[:end+run]
 				copy(store.rectangles[at+run:], store.rectangles[at:end])
-				for offset, change := range appended[:run] {
-					store.rectangles[at+offset] = rectangleOf(change)
+				for offset, index := range pending[:run] {
+					store.rectangles[at+offset] = rectangleOf(changes[index])
 				}
 				store.reindexFrom(at)
 				first = min(first, at)
-				appended = appended[run:]
+				pending = pending[run:]
 			}
 			if last < len(store.rectangles)-1 {
 				last = len(store.rectangles) - 1
 			}
-		case len(appended) == 0 && len(inserted) == 0 && shrunk >= 0:
+		case len(inserted) == 0 && shrunk >= 0:
 			// Only deletes, alongside changes to shapes that stay.
 		default:
 			if err := store.rebuild(changes, inserted); err != nil {

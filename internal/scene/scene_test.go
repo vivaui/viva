@@ -269,3 +269,21 @@ func TestTriangleShadeIsPublishedChangeCheckedAndClearedByARectangle(t *testing.
 		t.Fatalf("a rectangle kept the triangle's shade: %+v", changes)
 	}
 }
+
+func TestStrokeCoverageReleasedAfterDelete(t *testing.T) {
+	g := New()
+	id, ok := g.AddTriangle(g.Root(), [3]Point{}, Color{Alpha: 1}, 0, Shade{}, &StrokeCoverage{EdgeMask: 1})
+	if !ok {
+		t.Fatal("triangle insertion failed")
+	}
+	changes := g.DrainChanges(nil)
+	if !g.Remove(id) || changes[len(changes)-1].Shape.Coverage == nil {
+		t.Fatal("published geometry must survive until the next drain")
+	}
+	g.DrainChanges(changes[:0])
+	for _, s := range g.shapeScratch[:cap(g.shapeScratch)] {
+		if s.Coverage != nil {
+			t.Fatal("a removed stroke is still retained")
+		}
+	}
+}

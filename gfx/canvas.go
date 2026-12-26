@@ -1315,6 +1315,7 @@ func (canvas *Canvas) trim(floor int) {
 	// A list cut short by Reset keeps what it held in its array: a picture no
 	// longer drawn, the labels of hits that are gone. Clear what this paint did
 	// not reach of what an earlier one did.
+	releaseTail(canvas.triangles, &canvas.tails.triangles)
 	releaseTail(canvas.images, &canvas.tails.images)
 	releaseTail(canvas.texts, &canvas.tails.texts)
 	releaseTail(canvas.hits, &canvas.tails.hits)

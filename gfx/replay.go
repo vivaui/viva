@@ -627,7 +627,7 @@ type previousPaint struct {
 
 // canvasTails is how long each pointer-holding list of a paint was when the
 // canvas last trimmed it: what lies past its length up to there is stale.
-type canvasTails struct{ images, texts, hits, hitTexts, nativeViews, hoverHints, cursorImageAts int }
+type canvasTails struct{ triangles, images, texts, hits, hitTexts, nativeViews, hoverHints, cursorImageAts int }
 
 // releaseTail clears items[len(items):*end], what an earlier paint held past this
 // one's length, and records this length. Everything past it was cleared before,

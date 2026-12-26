@@ -72,7 +72,7 @@ type Builder struct {
 	// back among the shapes.
 	clippedTextBefores  []uint32
 	clippedImageBefores []uint32
-	tails               struct{ labels, lastTexts, lastImages, clippedTexts, clippedImages int }
+	tails               struct{ clippedPaths, labels, lastTexts, lastImages, clippedTexts, clippedImages int }
 }
 
 // New returns a builder for the canvas's current primitives.
@@ -90,7 +90,7 @@ func New(canvas *gfx.Canvas) *Builder {
 func (builder *Builder) Build() (platform.Frame, error) {
 	builder.applyClipping()
 	builder.syncShapes()
-	builder.changes = builder.graph.DrainChanges(builder.changes[:0])
+	builder.drainChanges()
 	update, err := builder.renderer.Apply(builder.changes)
 	if err != nil {
 		// The scene has already absorbed this frame, so the failed batch will
@@ -179,6 +179,7 @@ func (builder *Builder) Trim() {
 	}
 	// Lists refilled from zero keep what an earlier frame put past their length:
 	// pictures and label strings of a page that shrank. Clear that first.
+	ReleaseTail(builder.clippedPaths, &builder.tails.clippedPaths)
 	ReleaseTail(builder.labels, &builder.tails.labels)
 	ReleaseTail(builder.lastTexts, &builder.tails.lastTexts)
 	ReleaseTail(builder.lastImages, &builder.tails.lastImages)
@@ -232,6 +233,14 @@ func TrimCapacity[T any](items []T) []T {
 	return next
 }
 
+// A change may point into an older scene geometry array. Release the
+// unused tail even on resync, when the old scene itself is gone.
+func (builder *Builder) drainChanges() {
+	end := len(builder.changes)
+	builder.changes = builder.graph.DrainChanges(builder.changes[:0])
+	ReleaseTail(builder.changes, &end)
+}
+
 // Resync discards the retained scene and render store and rebuilds both from
 // the current canvas, returning the full-rebuild update.
 func (builder *Builder) Resync() (render.Update, error) {
@@ -240,7 +249,7 @@ func (builder *Builder) Resync() (render.Update, error) {
 	builder.renderer = render.Store{}
 	builder.shapeIDs = builder.shapeIDs[:0]
 	builder.syncShapes()
-	builder.changes = builder.graph.DrainChanges(builder.changes[:0])
+	builder.drainChanges()
 	return builder.renderer.Apply(builder.changes)
 }
 
@@ -321,6 +330,16 @@ func (builder *Builder) applyClipping() {
 	images := builder.canvas.Images()
 	// Reserve once for the common unclipped case. Clipped lists can
 	// include an entire document even when only a few rows are visible.
+	if cap(builder.clippedPaths) == 0 && len(triangles) > 0 {
+		visible := 0
+		for i := range triangles {
+			if !triangles[i].HasClip {
+				visible++
+			}
+		}
+		builder.clippedPaths = slices.Grow(builder.clippedPaths, visible)
+		builder.order = slices.Grow(builder.order, visible)
+	}
 	if cap(builder.clippedTexts) == 0 && len(texts) != 0 {
 		visible := 0
 		for i := range texts {
@@ -669,9 +688,8 @@ func (builder *Builder) syncShapes() {
 		if at > 0 {
 			previous = builder.shapeIDs[at-1]
 		}
-		for range add {
-			builder.shapeIDs = append(builder.shapeIDs, 0)
-		}
+		builder.graph.Reserve(add)
+		builder.shapeIDs = slices.Grow(builder.shapeIDs, add)[:newCount]
 		copy(builder.shapeIDs[at+add:], builder.shapeIDs[at:oldCount])
 		for index := at; index < at+add; index++ {
 			previous = builder.insertShape(root, previous, builder.order[index])
