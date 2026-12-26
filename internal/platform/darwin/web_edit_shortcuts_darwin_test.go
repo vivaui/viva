@@ -16,6 +16,10 @@ func TestWebViewFileInput(t *testing.T) {
 	runWebFixture(t, "web_file_input")
 }
 
+func TestWebViewRoundedCut(t *testing.T) {
+	runWebFixture(t, "web_rounded_cut")
+}
+
 func runWebFixture(t *testing.T, name string) {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), name)
