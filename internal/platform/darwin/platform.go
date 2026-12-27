@@ -191,7 +191,6 @@ type runState struct {
 	visibilityHandler   platform.VisibilityHandler
 	fullscreenHandler   func(bool)
 	windowBorderColor   func() platform.Color
-	windowClearColor    platform.Color
 	transparency        platform.WindowTransparency
 	transparencyChanged func(bool)
 	lastBorderColor     platform.Color
@@ -457,13 +456,12 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 
 	state := &runState{application: application, onClosed: config.OnClosed, waker: config.Waker, closeHandler: config.OnCloseRequest, pressAt: config.PressAt,
 		frameHandler: config.OnFrameChange, minimizeHandler: config.OnMinimize, visibilityHandler: config.OnVisibility, fullscreenHandler: config.OnFullscreen,
-		windowBorderColor: config.WindowBorderColor, windowClearColor: config.ClearColor, customTitlebar: config.WindowMode == platform.WindowCustomTitlebar,
+		windowBorderColor: config.WindowBorderColor, customTitlebar: config.WindowMode == platform.WindowCustomTitlebar,
 		windowBlur: config.WindowBlur, onReopen: config.OnReopen, onActivate: config.OnActivate}
 	state.transparency = config.DynamicTransparency()
 	if state.transparency.Enabled() {
 		state.transparencyChanged = config.OnTransparentChange
 		config.ClearColor = state.transparency.Clear()
-		state.windowClearColor = config.ClearColor
 	}
 	state.pointerHandler = config.OnPointer
 	state.takeTextMenu = config.TakeTextMenu
