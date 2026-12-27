@@ -622,11 +622,16 @@ func paintTextarea(f *Frame, n *Node) {
 			layout.SetBoxWidth(n.Rect.Width)
 		}
 	}
+	theme := f.Palette
 	if n.Flags&FlagHasColor != 0 {
-		theme := f.Palette
 		theme.Foreground = n.Color
-		components.PaintTextareaContent(f.Surface, theme, n.Rect, f.ContentRect(n), snapshot)
-		return
 	}
-	components.PaintTextareaContent(f.Surface, f.Palette, n.Rect, f.ContentRect(n), snapshot)
+	components.PaintTextareaContent(f.Surface, theme, n.Rect, f.ContentRect(n), snapshot)
+	// The field may already have been rebound by another control. Only
+	// the layout captured at declaration owns this frame's wrapped rows.
+	if layout := snapshot.Layout; layout != nil && layout.Painted && !snapshot.Disabled {
+		if bar := layout.GetScrollbar(); bar != nil && bar.GetBars() && base.PaintScrollbars != nil {
+			base.PaintScrollbars(f, n, bar)
+		}
+	}
 }

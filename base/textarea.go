@@ -188,6 +188,7 @@ const (
 // The zero value is ready. It is not safe for concurrent use, and one layout
 // serves one textarea.
 type TextareaLayout struct {
+	bar      *ScrollState // allocated only when the box requests a scrollbar
 	canvas   *gfx.Canvas
 	text     string
 	Rows     []gfx.TextRow
@@ -227,13 +228,13 @@ type TextareaLayout struct {
 	CaretShown bool
 
 	// The caret the view last followed.
+	FollowedValid bool
 	followed      int
 	followedRow   int
-	FollowedValid bool
 
 	// A run of Up and Down keeps the column the caret began at.
-	goal       float32
 	goalCaret  int
+	goal       float32
 	goalActive bool
 	// A caret at the end of a wrapped row is also the start of the next; it is
 	// drawn at the end of the first when it got there by going to that end.
@@ -349,11 +350,14 @@ func (layout *TextareaLayout) ScrollBy(dy float32) {
 	layout.Scroll = layout.clampScroll(layout.Scroll + dy)
 }
 
-// Wheel scrolls the box by a wheel event over the text it last painted, as ScrollBy does, and
+// Wheel scrolls the box by a wheel event over its text or scrollbar, as ScrollBy does, and
 // reports whether the box moved. A wheel the box cannot move with (it is at the end the wheel
 // points to, or it shows all its rows) reports false, so the page scrolls instead.
 func (layout *TextareaLayout) Wheel(event gfx.ScrollEvent) bool {
 	content := layout.Content
+	if bar := layout.bar; bar != nil && bar.bars && bar.Max() > 0 {
+		content.Width = bar.ViewportWidth
+	}
 	if !layout.Painted || event.X < content.X || event.X >= content.X+content.Width ||
 		event.Y < content.Y || event.Y >= content.Y+content.Height {
 		return false

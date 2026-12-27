@@ -473,6 +473,15 @@ func SelectAllOnFocus() Option { return base.SelectAllOnFocus() }
 // ShowCount shows the rune count at the end of a text field; see base.ShowCount.
 func ShowCount() Option { return base.ShowCount() }
 
+// ShowScrollbar adds a draggable vertical bar to a TextArea while its rows
+// overflow. The wheel works over the bar as well as over the text.
+//
+//	ui.TextArea(&notes, "Notes", "", ui.ShowScrollbar()).Height(120)
+func ShowScrollbar() Option {
+	useScroll()
+	return base.ShowScrollbar()
+}
+
 func NewPage(config PageConfig) *Page {
 	useTooltip()
 	return base.NewPage(config)

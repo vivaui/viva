@@ -106,6 +106,10 @@ func (f *Frame) Textarea(snapshot TextareaSnapshot) Box {
 // InsetTop, InsetBottom and InsetRight still reserve room inside the padded rectangle. It
 // is one row tall plus its Pad and Border unless given a Height.
 func (f *Frame) TextareaBase(snapshot TextareaSnapshot) Box {
+	if layout := snapshot.Layout; layout != nil && layout.bar != nil {
+		// The option and wheel bounds belong to this declaration only.
+		layout.bar.bars, layout.bar.Content = false, 0
+	}
 	b := f.Box(kindTextarea)
 	n := &f.Nodes[b.i]
 	n.Aux = int32(len(WidgetsOf(f).textareas))
