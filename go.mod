@@ -11,4 +11,4 @@ require (
 	golang.org/x/text v0.44.0
 )
 
-require github.com/dsnet/compress v0.0.0-20171208185109-cc9eb1d7ad76 // indirect
+require github.com/dsnet/compress v0.0.0-20171208185109-cc9eb1d7ad76
