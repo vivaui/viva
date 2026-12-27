@@ -487,6 +487,9 @@ func (s *ListState) applyScrollRequest(f *Frame) bool {
 		return false
 	}
 	target, toEnd, ok := s.scrollTarget(kind, row, viewport, scroll)
+	if ok {
+		scroll.wheel = wheelGlide{}
+	}
 	if !ok || in.pendingFrame >= listScrollFrames {
 		s.clearScrollRequest()
 		return false
