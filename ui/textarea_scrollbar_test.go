@@ -100,3 +100,27 @@ func TestTextAreaScrollbarFollowsFieldState(t *testing.T) {
 		t.Fatal("a disabled field kept its draggable bar")
 	}
 }
+
+func TestTextAreaScrollbarIgnoresPlaceholder(t *testing.T) {
+	var notes ui.Field
+	long := strings.Repeat("line\n", 30)
+	d := openPage(t, func() {
+		ui.TextArea(&notes, "Notes", long, ui.ShowScrollbar()).Size(200, 100)
+	})
+	checkEmpty := func() {
+		t.Helper()
+		layout := notes.GetArea()
+		if d.has("Vertical scrollbar") || layout.Wheel(gfx.ScrollEvent{
+			X: layout.Content.X + 1, Y: layout.Content.Y + 1, DeltaY: 12, Precise: true,
+		}) || layout.Scroll != 0 {
+			t.Fatal("placeholder rows became scrollable")
+		}
+	}
+	checkEmpty()
+	notes.SetText(long)
+	d.repaint()
+	d.hit("Vertical scrollbar")
+	notes.SetText("")
+	d.repaint()
+	checkEmpty()
+}

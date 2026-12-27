@@ -213,8 +213,12 @@ func textareaPaintRows(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, val
 		// caret, the selection and the composition are read on them, and a secret
 		// has one selection to paint.
 		layout.Conceal(snapshot.Secure)
-		layout.FitStyle(canvas, value, metrics, bounds.Width, !snapshot.NoWrap)
-		rows.text = layout.RowsText()
+		// A placeholder paints its own rows but contributes no editable or
+		// scrollable content to the field.
+		layout.FitStyle(canvas, snapshot.LayoutText(), metrics, bounds.Width, !snapshot.NoWrap)
+		if !placeholderShown {
+			rows.text = layout.RowsText()
+		}
 		rowsOffsets(layout, &offsets)
 		layout.PrepareMono(offsets[0], snapshot.Mono && snapshot.PaintLine == nil)
 		if snapshot.Secure {
