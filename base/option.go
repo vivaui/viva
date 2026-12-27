@@ -8,6 +8,7 @@ type Option struct {
 	id        gfx.ID
 	maxRunes  int
 	count     bool
+	scrollbar bool // ShowScrollbar on a TextArea
 	plain     bool // WithoutEditMenu
 	selectAll bool // SelectAllOnFocus
 	groups    []SelectGroup
@@ -65,6 +66,10 @@ func SelectAllOnFocus() Option { return Option{selectAll: true} }
 //
 //	ui.TextField(&m.title, "Title", "", ui.MaxLength(80), ui.ShowCount())
 func ShowCount() Option { return Option{count: true} }
+
+// ShowScrollbar gives a TextArea a draggable vertical scrollbar when its
+// wrapped rows overflow. Dragging, the wheel and the caret share one offset.
+func ShowScrollbar() Option { return Option{scrollbar: true} }
 
 // selectAllOf reports whether opts ask a text field to select its whole value
 // when the keyboard enters it.

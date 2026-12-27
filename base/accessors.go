@@ -356,6 +356,9 @@ func (x *FieldAddons) GetEnd() InputGroupSlot { return x.end }
 // GetStart reads the start of FieldAddons for the styled painting layer.
 func (x *FieldAddons) GetStart() InputGroupSlot { return x.start }
 
+// GetScrollbar reads the optional bar of a TextareaLayout for the styled painting layer.
+func (x *TextareaLayout) GetScrollbar() *ScrollState { return x.bar }
+
 // GetArea reads the area of Field for the styled painting layer.
 func (x *Field) GetArea() *TextareaLayout { return x.area }
 
