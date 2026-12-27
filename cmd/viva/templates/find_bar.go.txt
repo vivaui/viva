@@ -5,9 +5,9 @@ import "github.com/vivaui/viva/gfx"
 // FindBarLabels are the accessible names and hints of the bar's controls, in the
 // application's language: icon buttons have no text of their own to be read.
 type FindBarLabels struct {
-	Previous, Next, Close                 string
-	MatchCase, WholeWord, Regexp          string
-	ToggleReplace, ReplaceOne, ReplaceAll string
+	Previous, Next, Close                         string
+	MatchCase, WholeWord, Regexp, FindInSelection string
+	ToggleReplace, ReplaceOne, ReplaceAll         string
 }
 
 // FindBarSnapshot is one caller-owned presentation of a find and replace bar. The
@@ -28,9 +28,14 @@ type FindBarSnapshot struct {
 	// The IDs of the bar's buttons. A zero ID leaves its button out.
 	PreviousID, NextID, CloseID                 gfx.ID
 	MatchCaseID, WholeWordID, RegexpID          gfx.ID
+	FindInSelectionID                           gfx.ID
 	ToggleReplaceID, ReplaceOneID, ReplaceAllID gfx.ID
 	// The options as the query is read.
 	MatchCase, WholeWord, Regexp bool
+	// FindInSelection restricts the search to the selection; Disabled leaves the
+	// toggle out of the keyboard order and dimmed when there is no selection.
+	FindInSelection         bool
+	FindInSelectionDisabled bool
 	// Status is the count the bar shows, such as "3 of 12" or "No results",
 	// already in the application's language.
 	Status string
@@ -56,12 +61,13 @@ type FindBarLayout struct {
 }
 
 const (
-	findBarPadding  = 6
-	findBarGap      = 4
-	findBarRowGap   = 4
-	findBarButton   = float32(24)
-	findBarMinField = float32(120)
-	findBarStatus   = float32(72)
+	findBarPadding   = 6
+	findBarGap       = 4
+	findBarRowGap    = 4
+	findBarButton    = float32(24)
+	findBarMinField  = float32(120)
+	findBarStatus    = float32(72)
+	findBarStatusPad = float32(12)
 )
 
 // FindBarHeight is how tall the bar is for the theme, with or without the
@@ -82,7 +88,8 @@ func FindBarMinWidth(snapshot FindBarSnapshot) float32 {
 	count := 0
 	for _, id := range [...]gfx.ID{
 		snapshot.PreviousID, snapshot.NextID, snapshot.CloseID,
-		snapshot.MatchCaseID, snapshot.WholeWordID, snapshot.RegexpID, snapshot.ToggleReplaceID,
+		snapshot.MatchCaseID, snapshot.WholeWordID, snapshot.RegexpID,
+		snapshot.FindInSelectionID, snapshot.ToggleReplaceID,
 	} {
 		if !id.IsZero() {
 			count++
@@ -114,7 +121,8 @@ func PaintFindBar(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, snapshot
 	y := bounds.Y + findBarPadding
 	muted := theme.MutedForeground
 
-	// The right edge, back to front: close, next, previous, count, options.
+	// The right edge, back to front: close, find in selection, next, previous,
+	// count, options.
 	x := right
 	place := func(width float32) gfx.Rect {
 		x -= width
@@ -126,6 +134,10 @@ func PaintFindBar(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, snapshot
 		rect := place(findBarButton)
 		button := BeginButton(canvas, theme, snapshot.CloseID, rect).WithIcon(crossIcon).IconXSmall()
 		button.Ghost(snapshot.Labels.Close)
+	}
+	if !snapshot.FindInSelectionID.IsZero() {
+		rect := place(findBarButton)
+		paintFindBarSelectionToggle(canvas, theme, snapshot.FindInSelectionID, rect, snapshot.FindInSelection, snapshot.FindInSelectionDisabled, snapshot.Labels.FindInSelection)
 	}
 	for _, step := range [...]struct {
 		id   gfx.ID
@@ -150,8 +162,14 @@ func PaintFindBar(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, snapshot
 	}
 	fixed := float32(options)*(findBarButton+findBarGap) + findBarMinField
 	statusWidth := float32(0)
-	if snapshot.Status != "" && x-left-fixed >= findBarStatus {
-		statusWidth = findBarStatus
+	if snapshot.Status != "" {
+		available := x - left - fixed
+		if available >= findBarStatus {
+			statusWidth = findBarStatus
+			if measured := canvas.TextWidthWeight(snapshot.Status, theme.Metrics.FontSizeS, gfx.WeightRegular); measured+findBarStatusPad > statusWidth {
+				statusWidth = min(measured+findBarStatusPad, available)
+			}
+		}
 	}
 	if statusWidth > 0 {
 		layout.Status = gfx.Rect{X: x - statusWidth + findBarGap, Y: y, Width: statusWidth - findBarGap, Height: row}
@@ -159,7 +177,11 @@ func PaintFindBar(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, snapshot
 		if snapshot.NoResults {
 			color = theme.Danger
 		}
-		canvas.LabelCenter(snapshot.Status, layout.Status, gfx.TextStyle{Size: theme.Metrics.FontSizeS, Color: color})
+		status := snapshot.Status
+		if width := layout.Status.Width; width > 0 && canvas.TextWidthWeight(status, theme.Metrics.FontSizeS, gfx.WeightRegular) > width {
+			status = findBarElide(canvas, status, theme.Metrics.FontSizeS, gfx.WeightRegular, width)
+		}
+		canvas.LabelCenter(status, layout.Status, gfx.TextStyle{Size: theme.Metrics.FontSizeS, Color: color})
 		x -= statusWidth
 	}
 	optionList := [...]struct {
@@ -319,6 +341,65 @@ func paintFindBarToggle(canvas *gfx.Canvas, theme gfx.Theme, toggle Toggle, capt
 	canvas.Rounded(bounds, radius, fill)
 	canvas.LabelCenter(caption, bounds, gfx.TextStyle{Size: theme.Metrics.FontSizeS, Weight: gfx.WeightMedium, Color: foreground, Mono: true})
 	canvas.HitWithOptions(toggle.id, bounds, name, gfx.HitOptions{Role: gfx.RoleButton, Hint: name, Checked: toggle.active, Selected: toggle.active})
+}
+
+// findInSelectionIcon marks the toggle that limits the search to the selected
+// text: the lines of a selection, as a code editor's find widget draws it.
+var findInSelectionIcon = gfx.Icon{ViewBox: 24, Stroke: 2, Cap: gfx.CapRound, Join: gfx.JoinRound, Commands: []gfx.PathCommand{
+	gfx.MoveTo(4, 7), gfx.LineTo(20, 7),
+	gfx.MoveTo(4, 12), gfx.LineTo(20, 12),
+	gfx.MoveTo(4, 17), gfx.LineTo(20, 17),
+}}
+
+// paintFindBarSelectionToggle paints the Find in Selection toggle: an icon
+// button with the same pressed fill as the option toggles, dimmed and inert
+// when there is no selection to search in.
+func paintFindBarSelectionToggle(canvas *gfx.Canvas, theme gfx.Theme, id gfx.ID, bounds gfx.Rect, active, disabled bool, name string) {
+	enabled := !disabled
+	hovered := enabled && canvas.Hovered() == id
+	focused := enabled && canvas.FocusVisible() == id
+	radius := theme.Metrics.RadiusControl
+	fill := theme.Background
+	fill.Alpha = 0
+	foreground := theme.MutedForeground
+	if disabled {
+		foreground = scaledAlpha(foreground, 0.45)
+	}
+	if active {
+		fill = theme.Accent
+		foreground = theme.AccentForeground
+	} else if hovered {
+		fill = theme.Muted
+		foreground = theme.Foreground
+	}
+	if focused {
+		canvas.Rounded(expand(bounds, 2), radius+2, scaledAlpha(theme.Ring, 0.50))
+	}
+	canvas.Rounded(bounds, radius, fill)
+	size := float32(14)
+	canvas.DrawIcon(findInSelectionIcon, gfx.Rect{
+		X: bounds.X + (bounds.Width-size)/2, Y: bounds.Y + (bounds.Height-size)/2, Width: size, Height: size,
+	}, foreground)
+	canvas.HitWithOptions(id, bounds, name, gfx.HitOptions{Role: gfx.RoleButton, Hint: name, Checked: active, Selected: active, Disabled: disabled})
+}
+
+// findBarElide shortens text to fit width for the count that gives way on a
+// narrow bar, ending it with an ellipsis.
+func findBarElide(canvas *gfx.Canvas, text string, size, weight, width float32) string {
+	if width <= 0 {
+		return ""
+	}
+	runes := []rune(text)
+	if len(runes) == 0 {
+		return ""
+	}
+	for cut := len(runes) - 1; cut > 0; cut-- {
+		candidate := string(runes[:cut]) + "…"
+		if canvas.TextWidthWeight(candidate, size, weight) <= width {
+			return candidate
+		}
+	}
+	return "…"
 }
 
 // FindBarCommand is a command a key asks of a find bar.
