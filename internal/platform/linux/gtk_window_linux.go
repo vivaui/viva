@@ -182,6 +182,24 @@ func (a *gtkApplication) OpenWindow(config platform.Config) (platform.Window, er
 	w.setMinimumSize()
 
 	w.area = g.drawingAreaNew()
+	// The Wayland content is normally a subsurface above GTK. Its alpha
+	// must reveal the desktop through the parent, including under GTK themes
+	// that would otherwise paint an opaque background.
+	w.config.Transparent = false
+	if config.Transparent && a.wayland && config.WindowMode == platform.WindowCustomTitlebar {
+		if visual := g.gdkScreenRGBAVisual(g.widgetGetScreen(w.toplevel)); visual != 0 {
+			g.windowSetVisual(w.toplevel, visual)
+			g.windowSetVisual(w.area, visual)
+			g.windowSetAppPaint(w.toplevel, 1)
+			w.config.Transparent = true
+			// Both the ARGB canvas and the Vulkan attachment store the
+			// clear color directly, before blending the scene over it.
+			clear := &w.config.ClearColor
+			clear.Red *= clear.Alpha
+			clear.Green *= clear.Alpha
+			clear.Blue *= clear.Alpha
+		}
+	}
 	g.widgetSetCanFocus(w.area, 0)
 	g.widgetSetEvents(w.area, gdkExposureMask|gdkPointerMotionMask|gdkButtonPressMask|gdkButtonReleaseMask|gdkEnterNotifyMask|gdkLeaveNotifyMask|gdkScrollMask|gdkSmoothScrollMask)
 	g.widgetAddEvents(w.toplevel, gdkKeyPressMask|gdkKeyReleaseMask|gdkFocusChangeMask|gdkStructureMask)
@@ -286,6 +304,9 @@ func (a *gtkApplication) OpenWindow(config platform.Config) (platform.Window, er
 		err := a.firstErr
 		w.destroy()
 		return nil, err
+	}
+	if config.Transparent && config.OnTransparentChange != nil {
+		config.OnTransparentChange(w.config.Transparent)
 	}
 	return w, nil
 }

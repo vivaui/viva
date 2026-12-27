@@ -48,6 +48,7 @@ func (s *waylandSurface) startRenderer() error {
 		rectangles, labels := s.w.text.initial()
 		s.gpu, err = vulkan.New(vulkan.Config{
 			HardwareOnly: !vulkanRenderingRequested(),
+			Transparent:  s.w.config.Transparent,
 			Surface:      source, Width: uint32(width), Height: uint32(height),
 			Scale: s.w.scale, Clear: s.w.config.ClearColor,
 			Rectangles: rectangles, Labels: labels, Rasterizer: newWindowRasterizer,

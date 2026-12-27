@@ -538,7 +538,7 @@ func (s *waylandSurface) resized(w *gtkWindow) {
 }
 
 // updateRegions sets where the pointer is the subsurface's: the whole content, except the strips GTK
-// keeps. No opaque region is declared although the content is opaque: a compositor that finds
+// keeps. No opaque region is declared even for opaque content: a compositor that finds
 // the window's own surface covered stops sending it frame callbacks, and GDK holds back the
 // pointer motion of the strips it handles until the next one.
 func (s *waylandSurface) updateRegions(w *gtkWindow, width, height int32) {

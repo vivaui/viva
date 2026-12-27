@@ -128,8 +128,8 @@ type Config struct {
 	// is how a window asks for per-pixel transparency at creation. Ask
 	// CapabilityTransparentWindow first; where it is missing the window is
 	// opaque and takes the default fill. On Linux the window must be a
-	// WindowCustomTitlebar one and a compositing manager must own the screen;
-	// OnTransparentChange says whether it did.
+	// WindowCustomTitlebar one. X11 also needs a compositing manager.
+	// OnTransparentChange reports whether transparency is active.
 	Transparent bool
 	// WindowTransparency selects per-pixel transparency at creation and after
 	// each requested paint, on the window thread. It takes precedence over
