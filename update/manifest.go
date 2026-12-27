@@ -15,13 +15,15 @@ const SchemaVersion = 1
 // Archive formats a feed may list. They are the archives `viva package`
 // makes: a macOS .app in a zip, a Windows NSIS installer, or a Linux
 // executable in a tar.gz. A Linux feed may also list a Debian package in
-// FormatDeb so an application that installs it with its own elevation can
-// download it; Install does not replace a .deb installation itself.
+// FormatDeb or an RPM package in FormatRPM so an application that installs
+// either with its own elevation can download it; Install does not replace a
+// .deb or .rpm installation itself.
 const (
 	FormatZIP   = "zip"
 	FormatNSIS  = "nsis"
 	FormatTarGz = "tar.gz"
 	FormatDeb   = "deb"
+	FormatRPM   = "rpm"
 )
 
 // Feed is one signed update document. latest.json holds exactly this value.
@@ -65,7 +67,7 @@ type Asset struct {
 	// or linux, and amd64, arm64 or loong64.
 	OS   string `json:"os"`
 	Arch string `json:"arch"`
-	// Format is FormatZIP, FormatNSIS, FormatTarGz or FormatDeb.
+	// Format is FormatZIP, FormatNSIS, FormatTarGz, FormatDeb or FormatRPM.
 	Format string `json:"format"`
 	// URL is the HTTPS address of the archive.
 	URL string `json:"url"`
@@ -132,8 +134,10 @@ func assetRank(goos, format string) int {
 		return 2
 	case format == FormatDeb:
 		return 3
+	case format == FormatRPM:
+		return 4
 	}
-	return 4
+	return 5
 }
 
 // validate refuses a document this package must not act on. Every error wraps
@@ -195,9 +199,9 @@ func (asset Asset) validate() error {
 		return fmt.Errorf("arch %q is not amd64, arm64 or loong64", asset.Arch)
 	}
 	switch asset.Format {
-	case FormatZIP, FormatNSIS, FormatTarGz, FormatDeb:
+	case FormatZIP, FormatNSIS, FormatTarGz, FormatDeb, FormatRPM:
 	default:
-		return fmt.Errorf("format %q is not zip, nsis, tar.gz or deb", asset.Format)
+		return fmt.Errorf("format %q is not zip, nsis, tar.gz, deb or rpm", asset.Format)
 	}
 	switch asset.OS {
 	case "darwin":
@@ -209,8 +213,8 @@ func (asset Asset) validate() error {
 			return fmt.Errorf("windows installs an nsis installer or a zip, not %q", asset.Format)
 		}
 	case "linux":
-		if asset.Format != FormatTarGz && asset.Format != FormatDeb {
-			return fmt.Errorf("linux installs a tar.gz or deb, not %q", asset.Format)
+		if asset.Format != FormatTarGz && asset.Format != FormatDeb && asset.Format != FormatRPM {
+			return fmt.Errorf("linux installs a tar.gz, deb or rpm, not %q", asset.Format)
 		}
 	}
 	if err := checkHTTPS(asset.URL); err != nil {
