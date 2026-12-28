@@ -20,7 +20,7 @@ var changes int
 func open(t *testing.T, n *inputnumber.InputNumber, value *float64) *headless.Session {
 	t.Helper()
 	changes = 0
-	page := ui.NewPage(ui.PageConfig{View: func() {
+	page := ui.NewPage(ui.PageConfig{CanvasMenus: true, View: func() {
 		ui.Column().Pad(16).Gap(8).Children(func() {
 			n.View("Port", value).Width(200)
 			if n.Changed() {
@@ -184,5 +184,60 @@ func TestReadOnlyTakesNoInput(t *testing.T) {
 	session.Keys("up")
 	if value != 3 {
 		t.Fatalf("value = %v after input on a read only field, want 3", value)
+	}
+}
+
+func TestNumberFieldEditMenu(t *testing.T) {
+	value := 22.0
+	n := inputnumber.New()
+	session := open(t, n, &value)
+	choose := func(label string) {
+		t.Helper()
+		if err := session.RightClickLabel("Port"); err != nil {
+			t.Fatal(err)
+		}
+		if err := session.ClickLabel(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := session.ClickLabel("Port"); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Keys("cmd+a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Type("031"); err != nil {
+		t.Fatal(err)
+	}
+	session.Driver().SetClipboard("42")
+	choose("Select All")
+	if value != 22 || shown(t, session) != "031" {
+		t.Fatalf("opening the edit menu committed the draft: value=%v text=%q", value, shown(t, session))
+	}
+	choose("Paste")
+	if err := session.Keys("enter"); err != nil {
+		t.Fatal(err)
+	}
+	if value != 42 {
+		t.Fatalf("value after Paste and Enter = %v, want 42", value)
+	}
+
+	n.ReadOnly()
+	if err := session.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	session.Driver().SetClipboard("")
+	choose("Select All")
+	choose("Copy")
+	if got := session.Driver().Clipboard(); got != "42" {
+		t.Fatalf("copied read-only value = %q, want 42", got)
+	}
+	if err := session.RightClickLabel("Port"); err != nil {
+		t.Fatal(err)
+	}
+	for _, label := range []string{"Cut", "Paste"} {
+		if item, ok := session.AccessByName(label); !ok || !item.Disabled {
+			t.Fatalf("want disabled %s on a read-only number, got %+v, %v", label, item, ok)
+		}
 	}
 }

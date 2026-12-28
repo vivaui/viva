@@ -22,6 +22,13 @@ func hasEditMenu(opts []Option) bool {
 	return true
 }
 
+// HasEditFocus reports whether the field or its edit menu has the keyboard.
+// A compound control that commits on blur can use it after declaring the field
+// so opening the menu does not replace the text or discard the selection.
+func (field *Field) HasEditFocus() bool {
+	return !field.ID.IsZero() && (field.focused || field.mount != nil && field.mount.editMenu && field.mount.menuActive)
+}
+
 // The field owns its edit-menu capability. The page declares overlays outside
 // cached content, using the field's retained identity and input geometry.
 func (p *Page) addEditMenu(b Box, field *Field, area bool) {
@@ -44,6 +51,7 @@ func (p *Page) declareEditMenus() {
 	}
 	labels = labels.WithDefaults()
 	for _, entry := range p.fields {
+		entry.menuActive = false
 		if entry.editMenu {
 			p.declareEditMenu(entry, labels)
 		}
@@ -69,6 +77,9 @@ func (p *Page) declareEditMenu(entry *fieldEntry, labels EditMenuLabels) {
 
 	field, id := entry.field, entry.ID
 	contextMenuTarget(Box{}, entry, 0, nil, func(menu *MenuItems) {
+		// Keep the edit session through the paint that returns focus after
+		// a menu action. Field declarations run before the menu is built.
+		entry.menuActive = true
 		editor := field.ensure()
 		// The item chosen acts on this field and leaves the keyboard on it, in the
 		// paint after the menu has closed: a menu in a Dialog gives the keyboard back

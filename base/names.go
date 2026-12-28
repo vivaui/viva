@@ -157,4 +157,5 @@ type fieldEntry struct {
 	cache                                      *fieldCache
 	layer                                      uint16
 	area, editMenu, readOnly, disabled, secure bool
+	menuActive                                 bool // the field's edit menu took focus in the last paint
 }
