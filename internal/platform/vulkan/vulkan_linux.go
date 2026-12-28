@@ -425,6 +425,7 @@ type Renderer struct {
 	// pixels, a scene is in logical pixels. Zero means 1.
 	scale                           float32
 	color                           platform.Color
+	transparent                     bool
 	rectangles                      []render.Rectangle
 	scene                           vulkanScene
 	text                            vulkanText
@@ -565,7 +566,9 @@ type Config struct {
 	// host can still choose another renderer. Recovery of an existing
 	// window can use any available presentation device.
 	HardwareOnly bool
-	Surface      SurfaceSource
+	// Transparent requires premultiplied alpha even without a frame margin.
+	Transparent bool
+	Surface     SurfaceSource
 	// Width and Height are the surface's size in device pixels; Scale is the
 	// display scale.
 	Width, Height uint32
@@ -590,7 +593,7 @@ func New(config Config) (*Renderer, error) {
 	if err != nil {
 		return nil, err
 	}
-	renderer := &Renderer{api: api, width: config.Width, height: config.Height, scale: config.Scale, color: config.Clear, source: config.Surface, newRasterizer: config.Rasterizer}
+	renderer := &Renderer{api: api, width: config.Width, height: config.Height, scale: config.Scale, color: config.Clear, transparent: config.Transparent, source: config.Surface, newRasterizer: config.Rasterizer}
 	renderer.frame.margin = config.FrameMargin
 	renderer.rectangles = append(renderer.rectangles, config.Rectangles...)
 	renderer.rectangleBatches = render.GroupBatches(renderer.rectangleBatches, renderer.rectangles)
@@ -718,10 +721,13 @@ func (renderer *Renderer) createSwapchain() (err error) {
 	}
 	composite := uint32(vkCompositeOpaque)
 	renderer.frame.alpha = false
-	if renderer.frame.active() && capabilities.CompositeAlpha&vkCompositePreMultiplied != 0 {
-		// The margin of a window frame is transparent: the scene draws
-		// premultiplied colors.
-		composite, renderer.frame.alpha = vkCompositePreMultiplied, true
+	if renderer.transparent && capabilities.CompositeAlpha&vkCompositePreMultiplied == 0 {
+		// Let the Wayland presenter fall back to ARGB shared memory.
+		return fmt.Errorf("vulkan: transparent surface requires premultiplied alpha")
+	}
+	if (renderer.transparent || renderer.frame.active()) && capabilities.CompositeAlpha&vkCompositePreMultiplied != 0 {
+		composite = vkCompositePreMultiplied
+		renderer.frame.alpha = renderer.frame.active()
 	} else if capabilities.CompositeAlpha&composite == 0 {
 		composite = capabilities.CompositeAlpha & -capabilities.CompositeAlpha
 	}
