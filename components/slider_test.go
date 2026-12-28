@@ -230,3 +230,26 @@ func TestRangeSliderKeyDownKeepsAndPushesNeighbours(t *testing.T) {
 		t.Fatalf("pushed down = %v, want [20 40 45]", values)
 	}
 }
+
+func TestStyledSliderWithoutTravel(t *testing.T) {
+	for _, vertical := range []bool{false, true} {
+		for _, length := range []float32{24, 18} {
+			bounds := gfx.Rect{X: 10, Y: 20, Width: length, Height: 24}
+			if vertical {
+				bounds.Width, bounds.Height = bounds.Height, bounds.Width
+			}
+			slider := BeginSlider(nil, gfx.LightTheme(), gfx.Item(78), bounds, 75).Style(&SliderStyle{ThumbSize: 24})
+			if vertical {
+				slider = slider.Vertical()
+			}
+			thumb := slider.ThumbBounds(0)
+			if thumb.Width != length || thumb.Height != length || thumb.X < bounds.X || thumb.Y < bounds.Y ||
+				thumb.Right() > bounds.Right() || thumb.Bottom() > bounds.Bottom() {
+				t.Errorf("thumb %+v should fit in %+v", thumb, bounds)
+			}
+			if got := slider.ValueAt(30); got != 75 {
+				t.Errorf("vertical=%v length=%v: value without travel = %v, want 75", vertical, length, got)
+			}
+		}
+	}
+}

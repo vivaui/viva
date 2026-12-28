@@ -86,6 +86,11 @@ func sliderPointer(f *Frame, n *Node, s *SliderState) {
 		if vertical {
 			middle, half = thumb.Y+thumb.Height/2, thumb.Height/2
 		}
+		// A thumb that spans the track can still take keyboard focus.
+		if vertical && thumb.Height >= s.GetArea().Height || !vertical && thumb.Width >= s.GetArea().Width {
+			f.Surface.Consume()
+			return
+		}
 		s.SetGrab(0)
 		if pointer >= middle-half && pointer <= middle+half {
 			s.SetGrab(pointer - middle) // taking the thumb does not make it jump

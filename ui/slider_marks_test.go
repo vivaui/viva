@@ -121,3 +121,34 @@ func TestStyledSliderDragsFromTheEdgeOfItsThumb(t *testing.T) {
 		t.Fatalf("dragged a quarter of the track: value=%v dragging=%v", s.Value, s.Dragging())
 	}
 }
+
+func TestStyledSliderCannotDragWithoutTravel(t *testing.T) {
+	for _, vertical := range []bool{false, true} {
+		for _, length := range []float32{24, 18} {
+			s := ui.SliderState{Value: 75}
+			look := &ui.SliderStyle{ThumbSize: 24}
+			changed := false
+			d := openPage(t, func() {
+				box := ui.Slider(&s).SliderStyle(look).Label("Quality")
+				if vertical {
+					box.Vertical().Height(length).Width(24)
+				} else {
+					box.Width(length).Height(24)
+				}
+				if box.Changed() {
+					changed = true
+				}
+			})
+			x, y := center(d.hit("Quality").Bounds)
+			if err := d.driver.Press(x, y, gfx.PointerButtonPrimary); err != nil {
+				t.Fatal(err)
+			}
+			if s.Dragging() || changed || s.Value != 75 {
+				t.Errorf("vertical=%v length=%v: press without travel set dragging=%v changed=%v value=%v", vertical, length, s.Dragging(), changed, s.Value)
+			}
+			if err := d.driver.Release(x, y, gfx.PointerButtonPrimary); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}

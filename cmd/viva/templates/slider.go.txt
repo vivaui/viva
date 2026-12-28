@@ -140,7 +140,15 @@ func (slider Slider) ThumbBounds(index int) gfx.Rect {
 // coordinate is x for horizontal and y for vertical sliders.
 func (slider Slider) ValueAt(position float32) float32 {
 	origin, extent := slider.travel()
-	if extent <= 0 || slider.maximum <= slider.minimum {
+	if slider.maximum <= slider.minimum {
+		return slider.minimum
+	}
+	if extent <= 0 {
+		// A pointer cannot choose a new value when the thumb fills the track.
+		// A multi-thumb slider has no single current value to return.
+		if len(slider.thumbs) == 0 {
+			return slider.snap(slider.value)
+		}
 		return slider.minimum
 	}
 	fraction := (position - origin) / extent
@@ -356,10 +364,15 @@ func (slider Slider) trackBounds() gfx.Rect {
 }
 
 func (slider Slider) thumbSize() float32 {
-	if slider.look.ThumbSize > 0 {
-		return slider.look.ThumbSize
+	size := slider.look.ThumbSize
+	if size <= 0 {
+		size = sliderThumb
 	}
-	return sliderThumb
+	bounds := slider.resolvedBounds()
+	if slider.vertical {
+		return min(size, bounds.Height)
+	}
+	return min(size, max(0, bounds.Width))
 }
 
 // travel is the stretch of the slider's axis the thumb's center moves over: the
