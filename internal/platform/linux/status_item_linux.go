@@ -501,6 +501,9 @@ func (services *desktopServices) AddStatusItem(config platform.StatusItemConfig)
 		services.dropStatusIfEmpty()
 		return nil, fmt.Errorf("%w: no StatusNotifier host", platform.ErrStatusAreaUnavailable)
 	}
+	// Remove may have run earlier in this callback. Release old bus names
+	// before reusing their stable IDs, keeping this connection for the new item.
+	notifier.releaseRemovedItems()
 	notifier.nextID++
 	item := &linuxStatusItem{
 		notifier: notifier, tooltip: config.Tooltip, icon: config.Icon, onClick: config.OnClick,
@@ -704,6 +707,11 @@ func (services *desktopServices) drainStatusRemovals() {
 	if notifier == nil {
 		return
 	}
+	notifier.releaseRemovedItems()
+	services.dropStatusIfEmpty()
+}
+
+func (notifier *statusNotifier) releaseRemovedItems() {
 	notifier.mu.Lock()
 	names := notifier.removals
 	notifier.removals = nil
@@ -716,7 +724,6 @@ func (services *desktopServices) drainStatusRemovals() {
 			delete(notifier.items, name)
 		}
 	}
-	services.dropStatusIfEmpty()
 }
 
 // handle answers one call made to an icon.

@@ -306,8 +306,8 @@ func TestStatusItemUsesStablePIDFreeID(t *testing.T) {
 		t.Fatalf("second Id = %q, want %q", secondID, want)
 	}
 
+	// Recreate in the same callback, before the queued removal is dispatched.
 	firstItem.Remove()
-	services.drainStatusRemovals()
 	readded, err := services.AddStatusItem(platform.StatusItemConfig{Icon: statusTestIcon()})
 	if err != nil {
 		t.Fatalf("AddStatusItem(readded): %v", err)
@@ -316,6 +316,16 @@ func TestStatusItemUsesStablePIDFreeID(t *testing.T) {
 		t.Fatalf("readded Id = %q, want %q", got, base)
 	}
 
+	if _, ok := services.status.items[firstItem.name]; ok {
+		t.Fatal("reused an Id while the old bus name was still registered")
+	}
+	services.drainStatusRemovals()
+	if got := readStatusItemID(t, services, conn, second.(*linuxStatusItem)); got != secondID {
+		t.Fatalf("surviving Id = %q, want %q", got, secondID)
+	}
+	if got := readStatusItemID(t, services, conn, readded.(*linuxStatusItem)); got != base {
+		t.Fatalf("replacement Id after drain = %q, want %q", got, base)
+	}
 	services.closeStatus()
 	restarted, err := services.AddStatusItem(platform.StatusItemConfig{Icon: statusTestIcon()})
 	if err != nil {
