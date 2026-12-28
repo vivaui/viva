@@ -182,24 +182,7 @@ func (a *gtkApplication) OpenWindow(config platform.Config) (platform.Window, er
 	w.setMinimumSize()
 
 	w.area = g.drawingAreaNew()
-	// The Wayland content is normally a subsurface above GTK. Its alpha
-	// must reveal the desktop through the parent, including under GTK themes
-	// that would otherwise paint an opaque background.
-	w.config.Transparent = false
-	if config.Transparent && a.wayland && config.WindowMode == platform.WindowCustomTitlebar {
-		if visual := g.gdkScreenRGBAVisual(g.widgetGetScreen(w.toplevel)); visual != 0 {
-			g.windowSetVisual(w.toplevel, visual)
-			g.windowSetVisual(w.area, visual)
-			g.windowSetAppPaint(w.toplevel, 1)
-			w.config.Transparent = true
-			// Both the ARGB canvas and the Vulkan attachment store the
-			// clear color directly, before blending the scene over it.
-			clear := &w.config.ClearColor
-			clear.Red *= clear.Alpha
-			clear.Green *= clear.Alpha
-			clear.Blue *= clear.Alpha
-		}
-	}
+	w.configureTransparency()
 	g.widgetSetCanFocus(w.area, 0)
 	g.widgetSetEvents(w.area, gdkExposureMask|gdkPointerMotionMask|gdkButtonPressMask|gdkButtonReleaseMask|gdkEnterNotifyMask|gdkLeaveNotifyMask|gdkScrollMask|gdkSmoothScrollMask)
 	g.widgetAddEvents(w.toplevel, gdkKeyPressMask|gdkKeyReleaseMask|gdkFocusChangeMask|gdkStructureMask)
@@ -309,6 +292,38 @@ func (a *gtkApplication) OpenWindow(config platform.Config) (platform.Window, er
 		config.OnTransparentChange(w.config.Transparent)
 	}
 	return w, nil
+}
+
+// GTK selects the display after the application has already requested
+// transparency. Only a custom-titlebar Wayland window can honor the request.
+func (w *gtkWindow) configureTransparency() {
+	if !w.config.Transparent {
+		return
+	}
+	g := w.g
+	var visual uintptr
+	if w.app.wayland && w.config.WindowMode == platform.WindowCustomTitlebar {
+		visual = g.gdkScreenRGBAVisual(g.widgetGetScreen(w.toplevel))
+	}
+	clear := &w.config.ClearColor
+	if visual == 0 {
+		w.config.Transparent = false
+		if *clear == (platform.Color{}) {
+			*clear = platform.DefaultClearColor()
+		} else {
+			clear.Alpha = 1
+		}
+		return
+	}
+	// Let the desktop show through the GTK parent of the content subsurface.
+	g.windowSetVisual(w.toplevel, visual)
+	g.windowSetVisual(w.area, visual)
+	g.windowSetAppPaint(w.toplevel, 1)
+	// Both the ARGB canvas and the Vulkan attachment store the clear
+	// color directly, before blending the scene over it.
+	clear.Red *= clear.Alpha
+	clear.Green *= clear.Alpha
+	clear.Blue *= clear.Alpha
 }
 
 func (w *gtkWindow) firstPaint() {

@@ -128,7 +128,7 @@ type Config struct {
 	// is how a window asks for per-pixel transparency at creation. Ask
 	// CapabilityTransparentWindow first; where it is missing the window is
 	// opaque and takes the default fill. On Linux the window must be a
-	// WindowCustomTitlebar one. X11 also needs a compositing manager.
+	// WindowCustomTitlebar one. X11 requires XCB and a compositing manager.
 	// OnTransparentChange reports whether transparency is active.
 	Transparent bool
 	// WindowTransparency selects per-pixel transparency at creation and after
@@ -426,7 +426,7 @@ func (config Config) normalize() (Config, error) {
 	}
 	color := config.ClearColor
 	if color == (Color{}) && config.WindowMode != windowPreview && !config.Transparent {
-		config.ClearColor = Color{Red: 0.055, Green: 0.065, Blue: 0.09, Alpha: 1}
+		config.ClearColor = Color(platform.DefaultClearColor())
 	} else if !validColor(color) {
 		return Config{}, fmt.Errorf("app: clear color components must be between 0 and 1")
 	}

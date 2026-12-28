@@ -72,3 +72,59 @@ func TestGTKNativeWaylandTransparent(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGTKTransparencyDisplaySelection(t *testing.T) {
+	half := platform.Color{Red: 1, Green: 0.5, Blue: 0.25, Alpha: 0.5}
+	opaque := half
+	opaque.Alpha = 1
+	for _, test := range []struct {
+		name            string
+		wayland         bool
+		mode            platform.WindowMode
+		visual          uintptr
+		request, active bool
+		clear, want     platform.Color
+	}{
+		{"wayland", true, platform.WindowCustomTitlebar, 7, true, true, half, platform.Color{Red: 0.5, Green: 0.25, Blue: 0.125, Alpha: 0.5}},
+		{"gtk-x11", false, platform.WindowCustomTitlebar, 7, true, false, platform.Color{}, platform.DefaultClearColor()},
+		{"no-rgba", true, platform.WindowCustomTitlebar, 0, true, false, half, opaque},
+		{"titled", true, platform.WindowTitled, 7, true, false, half, opaque},
+		{"preview", true, platform.WindowPreview, 7, false, false, platform.Color{}, platform.Color{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var parent, area, paintable uintptr
+			g := &gtkLibrary{
+				widgetGetScreen:     func(uintptr) uintptr { return 1 },
+				gdkScreenRGBAVisual: func(uintptr) uintptr { return test.visual },
+				windowSetVisual: func(widget, visual uintptr) {
+					switch widget {
+					case 1:
+						parent = visual
+					case 2:
+						area = visual
+					}
+				},
+				windowSetAppPaint: func(widget uintptr, enabled int32) {
+					if enabled == 1 {
+						paintable = widget
+					}
+				},
+			}
+			w := gtkWindow{
+				app: &gtkApplication{wayland: test.wayland}, g: g, toplevel: 1, area: 2,
+				config: platform.Config{WindowMode: test.mode, Transparent: test.request, ClearColor: test.clear},
+			}
+			w.configureTransparency()
+			if w.config.Transparent != test.active || w.config.ClearColor != test.want {
+				t.Fatalf("active=%t, clear=%+v, want %t, %+v", w.config.Transparent, w.config.ClearColor, test.active, test.want)
+			}
+			if test.active {
+				if parent != test.visual || area != test.visual || paintable != w.toplevel {
+					t.Fatal("both GTK surfaces need the RGBA visual and the parent must be app-painted")
+				}
+			} else if parent != 0 || area != 0 || paintable != 0 {
+				t.Fatal("changed GTK surfaces without an active transparency request")
+			}
+		})
+	}
+}
