@@ -558,6 +558,66 @@ extensions = ["note"]
 	}
 }
 
+func TestPackageLinuxSkipsPlatformDisabledDocumentTypes(t *testing.T) {
+	toml := linuxTOML[:strings.Index(linuxTOML, "[linux]")] + `
+[[app.file_types]]
+name = "Markdown document"
+extensions = ["md", "markdown"]
+mime = "text/markdown"
+uti = "net.daringfireball.markdown"
+platforms = ["darwin", "windows"]
+
+[linux]
+` + linuxTOML[strings.Index(linuxTOML, "[linux]")+len("[linux]\n"):]
+	dir := packageLinuxFixture(t, toml, 512)
+	output, err := runLinuxPackage(t, dir, "--format", "tar.gz,deb")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, output)
+	}
+	if strings.Contains(output, "  opens    ") {
+		t.Errorf("the report lists document types disabled on Linux:\n%s", output)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "build", "fixture-notes-2.0.1-linux-amd64.tar.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, _, contents := readTarGz(t, data)
+	root := "fixture-notes-2.0.1-linux-amd64/"
+	for _, name := range names {
+		if strings.HasSuffix(name, ".xml") {
+			t.Errorf("the Linux tarball installed a MIME package: %s", name)
+		}
+	}
+	desktop := string(contents[root+"fixture-notes.desktop"])
+	for _, unwanted := range []string{"MimeType=", "text/markdown", "application/x-dev-example-notes-md"} {
+		if strings.Contains(desktop, unwanted) {
+			t.Errorf("the desktop file claims %q:\n%s", unwanted, desktop)
+		}
+	}
+	if script := string(contents[root+"install.sh"]); strings.Contains(script, "file_types=yes") {
+		t.Errorf("install.sh still registers document types:\n%s", script)
+	}
+
+	deb, err := os.ReadFile(filepath.Join(dir, "build", "fixture-notes_2.0.1_amd64.deb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	members := arMembers(t, deb)
+	debNames, debHeaders, debContents := readTarGz(t, members["data.tar.gz"])
+	for _, name := range debNames {
+		if strings.Contains(name, "/usr/share/mime/packages/") {
+			t.Errorf("the deb installed a MIME package: %s", name)
+		}
+	}
+	debDesktop := debHeaders["./usr/share/applications/dev.example.notes.desktop"]
+	if debDesktop == nil {
+		t.Fatal("the deb is missing its desktop entry")
+	}
+	if strings.Contains(string(debContents["./usr/share/applications/dev.example.notes.desktop"]), "text/markdown") {
+		t.Error("the deb desktop entry claims text/markdown")
+	}
+}
+
 const linuxArchTOML = linuxTOML + `arch_depends = ["libxcb>=1.16", "cairo", "extra-lib"]
 `
 

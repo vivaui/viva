@@ -66,6 +66,20 @@ desktop MIME associations, and macOS adds the extensions and optional UTI to
 the bundle document types. The operating system still asks the user to choose a
 default; applications cannot silently replace Windows' per-user `UserChoice`.
 
+A type applies to every desktop target by default. `platforms` limits which
+packages register it, naming `"darwin"`, `"windows"` or `"linux"`; a package for
+a target left out omits the type from its desktop entry, MIME package and file
+globs. For example, this keeps a Markdown association on macOS and Windows
+without claiming Markdown files on Linux:
+
+```toml
+[[app.file_types]]
+name = "Markdown document"
+extensions = ["md", "markdown"]
+uti = "net.daringfireball.markdown"
+platforms = ["darwin", "windows"]
+```
+
 Call `Application.OnOpenFile` during startup to receive each document. macOS
 delivers open documents to the running application through AppKit. Windows and
 Linux start the program with paths as arguments, so an application that keeps a

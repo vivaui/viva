@@ -301,7 +301,7 @@ func packageLinux(request packageRequest) error {
 	default:
 		fmt.Fprintf(output, "  icon     %s\n", displayPath(iconPath))
 	}
-	reportOpening(output, loaded.App, true)
+	reportOpening(output, loaded.App, "linux", true)
 	for _, item := range artifacts {
 		if err := reportArchive(output, item.label, item.final); err != nil {
 			return err

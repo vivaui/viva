@@ -53,7 +53,8 @@ func commands() []command {
 				"tar.gz with an install script, a .deb (deb), an .rpm (rpm), a PKGBUILD (pkgbuild), or an AppImage\n" +
 				"(appimage; needs --appimage-runtime FILE, the type 2 runtime ELF from AppImage/type2-runtime). --program packages an executable you built\n" +
 				"(or signed) yourself instead of building one. [app] url_schemes and [[app.file_types]] (name, extensions,\n" +
-				"optional mime and macOS uti) register the links and documents the program opens with every format; on Windows and\n" +
+				"optional mime, platforms and macOS uti) register the links and documents the program opens; platforms limits\n" +
+				"which target packages register a type; on Windows and\n" +
 				"Linux they arrive as arguments of a new process (app/singleinstance hands them to the running copy).\n" +
 				"macOS signing and notarization are optional and off unless an identity is given: --sign-identity or\n" +
 				"$APPLE_SIGNING_IDENTITY (\"-\" signs ad hoc, for this Mac only), $APPLE_CERTIFICATE and\n" +
