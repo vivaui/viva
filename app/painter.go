@@ -149,6 +149,10 @@ type painter struct {
 	// controls draws the window buttons of a custom titlebar, on platforms where
 	// Viva does; it is nil otherwise.
 	controls *windowControls
+	// windowBorderColor is read on each paint to outline a custom-titlebar
+	// window on platforms where Viva draws the border (Linux).
+	windowBorderColor func() Color
+	maximized         bool
 	// edge is the window edge the pointer is over, for the resize cursor, on a
 	// window whose frame Viva draws (the system supplies the cursor elsewhere).
 	edge platform.WindowEdge
@@ -274,6 +278,8 @@ func newPainterWithClock(canvas *gfx.Canvas, config *Config, clock func() time.D
 	painter.customTitlebar = config.WindowMode == WindowCustomTitlebar
 	if painter.customTitlebar {
 		painter.titlebarStrip = (platform.Config{TitlebarHeight: config.TitlebarHeight}).TitlebarStrip()
+		painter.windowBorderColor = config.WindowBorderColor
+		painter.maximized = config.Maximized
 		if controlsDrawnByViva {
 			painter.controls = newWindowControls(config)
 		}
@@ -1559,6 +1565,9 @@ func (painter *painter) paintCanvas() {
 	painter.canvas.BeginFrame()
 	painter.painting = true
 	painter.paint(painter.canvas, painter.size)
+	if windowBorderDrawnByViva && painter.customTitlebar && !painter.fullscreen && !painter.windowMaximized() {
+		paintWindowBorder(painter.canvas, painter.size, painter.windowBorderColor, false, false)
+	}
 	if painter.controls != nil && !painter.fullscreen {
 		painter.controls.paint(painter.canvas, painter.size)
 	}
