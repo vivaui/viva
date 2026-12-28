@@ -7,6 +7,7 @@ package gfx
 import (
 	"math"
 
+	"github.com/vivaui/viva/internal/pixelgrid"
 	"github.com/vivaui/viva/internal/textmetrics"
 )
 
@@ -1667,7 +1668,7 @@ func SnapEdge(value, scale float32) float32 {
 	if scale <= 0 {
 		return value
 	}
-	return float32(math.Floor(float64(value)*float64(scale)+0.5)) / scale
+	return float32(pixelgrid.Edge(value, scale)) / scale
 }
 
 // SnapBorderWidth turns a logical-pixel thickness into whole device pixels at

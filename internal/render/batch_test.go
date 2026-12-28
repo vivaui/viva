@@ -1,8 +1,10 @@
 package render
 
 import (
+	"math"
 	"testing"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/scene"
 )
 
@@ -77,5 +79,35 @@ func TestScissorOfReportsNothingLeft(t *testing.T) {
 		if got, visible := ScissorOf(clip, 1, 100, 100); visible {
 			t.Fatalf("%s: scissor %+v is visible", name, got)
 		}
+	}
+}
+
+// At 125% the product of a logical edge and the scale can round up to
+// a half pixel in float32. A scissor one pixel past the fill then clips
+// an entire hairline, including the caret at the start of an empty field.
+func TestScissorSharesCanvasPixelEdges(t *testing.T) {
+	for _, scale := range []float32{1, 1.25, 1.5, 1.75, 2} {
+		var canvas gfx.Canvas
+		canvas.SetPixelScale(scale)
+		for _, edge := range []float32{854.8, 855.6, 856, 858} {
+			bounds := gfx.Rect{X: edge, Y: edge, Width: 12, Height: 8}
+			canvas.Reset()
+			canvas.Fill(bounds, gfx.Color{Alpha: 1})
+			fill := canvas.Rectangles()[0].Bounds
+			got, ok := ScissorOf(scene.Rect(bounds), scale, 2048, 2048)
+			device := func(x float32) int { return int(math.Round(float64(x) * float64(scale))) }
+			want := Scissor{Left: device(fill.X), Top: device(fill.Y), Right: device(fill.X + fill.Width), Bottom: device(fill.Y + fill.Height)}
+			if !ok || got != want {
+				t.Errorf("scale %g bounds %+v: scissor %+v, painted pixels %+v", scale, bounds, got, want)
+			}
+		}
+	}
+}
+
+func BenchmarkScissorOf(b *testing.B) {
+	clip := scene.Rect{X: 854.8, Y: 309.5, Width: 243, Height: 20}
+	b.ReportAllocs()
+	for b.Loop() {
+		ScissorOf(clip, 1.25, 1752, 1125)
 	}
 }
