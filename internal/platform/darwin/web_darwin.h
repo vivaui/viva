@@ -55,8 +55,8 @@ void viva_web_close(void *web);
 void viva_web_cancel_scheme_tasks(void *web);
 
 // viva_web_place puts the page at a place in the view's top-left logical pixels. The first
-// visible_count of the count rectangles (x, y, width, height each) are cut out of its picture, where
-// Viva's drawing shows through; all of them refuse the pointer, so Viva gets it.
+// visible_count of the count rectangles (x, y, width, height, radius each) are cut out of its
+// picture. All of them refuse the pointer over their full rectangular area.
 void viva_web_place(void *web, int shown, double x, double y, double width, double height,
                     const double *cuts, size_t visible_count, size_t count);
 
