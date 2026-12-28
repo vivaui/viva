@@ -726,7 +726,6 @@ func (state *runState) updateWindowTransparency(view unsafe.Pointer) bool {
 		return false
 	}
 	color := state.transparency.Clear()
-	state.windowClearColor = color
 	C.viva_view_set_clear_composition(view, C.double(color.Red), C.double(color.Green), C.double(color.Blue), C.double(color.Alpha))
 	if state.cpu != nil {
 		state.cpu.setClearColor(color)
@@ -810,15 +809,22 @@ func presentFrameOnce(state *runState, view unsafe.Pointer, frame Frame, syncRen
 	return nil
 }
 
+// windowBorder is the color of the inner stroke a custom-titlebar window draws
+// and whether it draws one. Only an explicit color asks for the stroke:
+// ClearColor is what the window clears to under the page, not the color of the
+// page's edge, and macOS already outlines the window itself.
+func (state *runState) windowBorder() (platform.Color, bool) {
+	if state.windowBorderColor == nil || state.fullscreen {
+		return platform.Color{}, false
+	}
+	return state.windowBorderColor(), true
+}
+
 func (state *runState) presentWindowBorderColor(view unsafe.Pointer) error {
 	if state == nil || !state.customTitlebar {
 		return nil
 	}
-	color := state.windowClearColor
-	if state.windowBorderColor != nil {
-		color = state.windowBorderColor()
-	}
-	visible := !state.fullscreen
+	color, visible := state.windowBorder()
 	if state.borderColorSet && color == state.lastBorderColor && visible == state.borderVisible {
 		return nil
 	}
