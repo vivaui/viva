@@ -2,8 +2,10 @@ package components
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/base"
@@ -2068,6 +2070,56 @@ func TestMarkdownCodeImageDrawsAFencedBlockAsAPicture(t *testing.T) {
 		t.Errorf("in a 60 column the diagram is %vx%v, want 60x30", got.w, got.h)
 	}
 	_ = doc
+}
+
+// A picture a layout no longer shows is the garbage collector's once the view
+// is laid out again: neither the image list nor the inline scratch the view
+// reuses keeps it, whether a fenced block drew it or an inline image did. The
+// inline image comes after words, so the shorter text laid out next does not
+// write over its place in the scratch.
+func TestMarkdownReleasesThePicturesALayoutNoLongerShows(t *testing.T) {
+	for _, tc := range []struct{ name, src string }{
+		{"fenced", "```mermaid\ngraph LR\n```\n"},
+		{"inline", "one two three four five six seven eight ![diagram](d.png)\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			released := make(chan struct{}, 1)
+			pixels := make([]byte, 64*64*4)
+			runtime.AddCleanup(&pixels[0], func(chan struct{}) { released <- struct{}{} }, released)
+			bitmap := gfx.Bitmap{Pix: pixels, Width: 64, Height: 64, Stride: 64 * 4, ID: 1}
+			pixels = nil
+			style := MarkdownStyle{Size: 12,
+				CodeImage: func(string, string) (gfx.Bitmap, float32, bool) { return bitmap, 1, true },
+				Image:     func(string) (gfx.Bitmap, bool) { return bitmap, true },
+			}
+			var doc markdown.Document
+			doc.Parse(tc.src)
+			view := &MarkdownView{}
+			view.Layout(markdownCanvas(), style, &doc, 300)
+			if len(view.images) != 1 {
+				t.Fatalf("images = %+v, want the picture laid out", view.images)
+			}
+			// The picture is gone from the document, and the hooks no longer
+			// hold it.
+			bitmap = gfx.Bitmap{}
+			doc.Parse("x\n")
+			view.Layout(markdownCanvas(), style, &doc, 300)
+			if len(view.images) != 0 {
+				t.Fatalf("images = %+v after the picture was removed", view.images)
+			}
+			for range 20 {
+				runtime.GC()
+				select {
+				case <-released:
+					runtime.KeepAlive(view)
+					return
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+			runtime.KeepAlive(view)
+			t.Fatal("the picture is still reachable from the view after a layout without it")
+		})
+	}
 }
 
 func TestMarkdownImagesInsideHeadingsListsQuotesAndTables(t *testing.T) {
