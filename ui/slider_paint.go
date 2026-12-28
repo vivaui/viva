@@ -13,7 +13,7 @@ func paintSlider(f *Frame, n *Node) {
 	area := n.Rect
 	if n.Natural <= 0 && hasLabelledMark(d.GetMarks()) {
 		// The words of the marks hang below the track, in the room measure gave them.
-		area.Height = min(area.Height, 16)
+		area.Height = min(area.Height, d.Style.Thickness())
 	}
 	s.SetArea(area)
 	if n.Flags&FlagThemed == 0 {
@@ -33,7 +33,16 @@ func paintSlider(f *Frame, n *Node) {
 		})
 		return
 	}
-	slider := components.BeginSlider(f.Surface, f.Palette, n.ID, area, s.Value).Range(s.GetMin(), s.GetMax()).Step(s.GetStep()).ValueText(s.ValueText()).Marks(d.GetMarks())
+	slider := components.BeginSlider(f.Surface, f.Palette, n.ID, area, s.Value).
+		Range(s.GetMin(), s.GetMax()).Step(s.GetStep()).ValueText(s.ValueText()).Marks(d.GetMarks())
+	if d.Style != nil {
+		look := *d.Style
+		look.TrackColor.Alpha *= f.Opacity
+		look.ActiveColor.Alpha *= f.Opacity
+		look.ThumbColor.Alpha *= f.Opacity
+		look.ThumbBorder.Alpha *= f.Opacity
+		slider = slider.Style(&look)
+	}
 	if n.Natural > 0 {
 		slider = slider.Vertical()
 	}
@@ -65,7 +74,8 @@ func sliderPointer(f *Frame, n *Node, s *SliderState) {
 	if vertical {
 		pointer = event.Y
 	}
-	track := components.BeginSlider(nil, f.Palette, n.ID, s.GetArea(), s.Value).Range(s.GetMin(), s.GetMax()).Step(s.GetStep())
+	track := components.BeginSlider(nil, f.Palette, n.ID, s.GetArea(), s.Value).
+		Range(s.GetMin(), s.GetMax()).Step(s.GetStep()).Style(base.WidgetsOf(f).GetSliders()[n.Aux].Style)
 	if vertical {
 		track = track.Vertical()
 	}
@@ -75,6 +85,11 @@ func sliderPointer(f *Frame, n *Node, s *SliderState) {
 		middle, half := thumb.X+thumb.Width/2, thumb.Width/2
 		if vertical {
 			middle, half = thumb.Y+thumb.Height/2, thumb.Height/2
+		}
+		// A thumb that spans the track can still take keyboard focus.
+		if vertical && thumb.Height >= s.GetArea().Height || !vertical && thumb.Width >= s.GetArea().Width {
+			f.Surface.Consume()
+			return
 		}
 		s.SetGrab(0)
 		if pointer >= middle-half && pointer <= middle+half {
