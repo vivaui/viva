@@ -130,6 +130,14 @@ func (f *Frame) Segmented(options []style.SegmentOption, selected gfx.ID) Box {
 	return b
 }
 
+// SegmentStyle sets the track and selection of a Choice or Segmented.
+func (b Box) SegmentStyle(look style.SegmentStyle) Box {
+	if n := b.N(); n.Kind == kindSegmented {
+		WidgetsOf(b.f).segmented[n.Aux].Style = look
+	}
+	return b
+}
+
 // Choice adds a segmented control choosing among labels, selected being the index of
 // the current one (negative for none). Its options are identified by scope.At(0),
 // scope.At(1), ...: declare a scope for it once (tree.Sub(page, tree.Name("theme"))),

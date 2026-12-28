@@ -56,6 +56,9 @@ type SelectGroup = base.SelectGroup
 // SliderMark is a value of a Slider's range marked on its track; see Box.Marks.
 type SliderMark = base.SliderMark
 
+// SegmentStyle sets the track and selection colors of a Choice.
+type SegmentStyle = style.SegmentStyle
+
 // SliderStyle overrides the track and thumb of a Slider. See Box.SliderStyle.
 type SliderStyle = style.SliderStyle
 

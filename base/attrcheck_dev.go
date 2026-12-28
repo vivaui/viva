@@ -373,7 +373,8 @@ func (f *Frame) checkWidgetAttributes(n *Node, name string) {
 		if n.Flags&flagSetBorder != 0 {
 			f.badAttribute(n, name, "Border", "this widget paints its own border")
 		}
-		if n.Flags&flagHasRadius != 0 {
+		// Segmented measures and paints with the element theme (OwnTheme).
+		if n.Kind != kindSegmented && n.Flags&flagHasRadius != 0 {
 			f.badAttribute(n, name, "Radius", "this widget paints its own corners")
 		}
 		if n.Flags&flagSetShadow != 0 {
@@ -385,7 +386,7 @@ func (f *Frame) checkWidgetAttributes(n *Node, name string) {
 	}
 	rejectType := func() {
 		f.checkTextAttributes(n, name, false, false, false, false, false)
-		if n.FontSet {
+		if n.Kind != kindSegmented && n.FontSet {
 			f.badAttribute(n, name, "FontSize", "this widget measures and styles its own text")
 		}
 		if n.WeightSet {

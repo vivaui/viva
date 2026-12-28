@@ -11,5 +11,6 @@ const (
 	FocusHorizontal     FocusAxis = iota + 1 // Left and Right
 	FocusVertical                            // Up and Down
 	FocusBoth                                // all four
+	focusRadio                               // arrows move and activate one radio option
 	dialogFooterButtons                      // horizontal arrows without coalescing Tab stops
 )

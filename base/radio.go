@@ -32,11 +32,6 @@ func radio[T comparable](ID gfx.ID, Value *T, option T, Label string) Box {
 	m := th.Metrics
 	b := c.f.RadioBase(ID, Label, *Value == option)
 	choose(b, Value, option)
-	// The arrow keys of a RadioGroup move the focus, and with it the choice: the
-	// focus is read, not the hover, which the halo below follows as it is painted.
-	if canvas := c.f.Surface; canvas != nil && canvas.FocusVisible() == ID && *Value != option {
-		*Value = option
-	}
 	chosen := *Value == option
 	disabled := c.f.Disabled(b.N())
 	look := style.RadioRecipe(&th, chosen, gfx.State{Disabled: disabled})
@@ -88,5 +83,5 @@ const radioDotSlot = 13
 //		ui.Radio(&m.plan, Yearly, "Yearly")
 //	})
 func RadioGroup() Box {
-	return Column().Gap(12).FocusGroup(FocusBoth)
+	return Column().Gap(12).focusGroup(focusRadio)
 }

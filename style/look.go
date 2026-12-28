@@ -99,3 +99,11 @@ type SegmentOption struct {
 	Label    string
 	Disabled bool
 }
+
+// SegmentStyle colors a choice's track and selected segment. Zero colors
+// keep the theme's fills. Borderless hides the outline and dividers, never
+// the keyboard focus ring.
+type SegmentStyle struct {
+	Track, Selected gfx.Color
+	Borderless      bool
+}

@@ -201,7 +201,7 @@ func paintInputGroup(f *Frame, v ControlView) {
 
 func paintSegmented(f *Frame, v ControlView) {
 	choice := base.WidgetsOf(f).GetSegmented()[v.Aux]
-	control := components.BeginSegmentedControl(f.Surface, f.Palette, v.Rect, choice.GetOptions(), choice.GetSelected())
+	control := components.BeginSegmentedControl(f.Surface, f.Palette, v.Rect, choice.GetOptions(), choice.GetSelected()).Style(choice.Style)
 	if v.Flags&FlagDisabled != 0 {
 		control = control.Disabled()
 	}
@@ -308,10 +308,8 @@ func measureToggleNode(f *Frame, n *Node) {
 }
 
 func measureSegmentedNode(f *Frame, n *Node) {
-	var width float32 = 8
-	for _, option := range base.WidgetsOf(f).GetSegmented()[n.Aux].GetOptions() {
-		width += f.Surface.TextWidthWeight(option.Label, f.Palette.Metrics.FontSizeM, gfx.WeightMedium) + 28
-	}
+	options := base.WidgetsOf(f).GetSegmented()[n.Aux].GetOptions()
+	width := components.SegmentedControlWidth(f.Surface, f.Palette, options)
 	n.Pref = [2]float32{width, f.Palette.Metrics.ControlHeight}
 }
 
