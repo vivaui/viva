@@ -5,7 +5,7 @@
 //
 // The update package applies patches on the user's machine, so this file is
 // deliberately the applier only: generation needs a suffix array and belongs
-// in the release command (cmd/viva), which uses go-bsdiff for it.
+// in the release command (cmd/viva), which does it in tools/patchgen.
 package bsdiff
 
 import (
