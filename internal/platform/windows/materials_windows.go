@@ -1,6 +1,7 @@
 package windows
 
 import (
+	"syscall"
 	"unsafe"
 
 	"github.com/vivaui/viva/internal/diag"
@@ -135,4 +136,28 @@ func (state *windowState) applyTransparent() {
 	if empty != 0 {
 		deleteObject.Call(empty)
 	}
+}
+
+var getClipBox = graphics.NewProc("GetClipBox")
+var patBlt = graphics.NewProc("PatBlt")
+
+// DirectComposition paints above the HWND's redirection bitmap. Windows can
+// copy old client pixels during a resize, including the initial maximize.
+// Keep the bitmap transparent even while a dynamic window is opaque: a later
+// alpha change doesn't invalidate the GDI background.
+func (state *windowState) eraseBackground(dc uintptr) uintptr {
+	if !state.renderer.usesComposition() || state.backdropWindowStyle()&wsExNoRedirectionBitmap != 0 {
+		return 1
+	}
+	var box rect
+	switch region, _, _ := syscall.SyscallN(getClipBox.Addr(), dc, uintptr(unsafe.Pointer(&box))); region {
+	case 0: // ERROR
+		return 0
+	case 1: // NULLREGION
+		return 1
+	}
+	// BLACKNESS zeros all four channels. The erase DC clips to the update region.
+	const blackness = 0x42
+	ok, _, _ := syscall.SyscallN(patBlt.Addr(), dc, uintptr(box.Left), uintptr(box.Top), uintptr(box.Right-box.Left), uintptr(box.Bottom-box.Top), blackness)
+	return ok
 }

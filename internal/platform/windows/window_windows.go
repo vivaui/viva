@@ -680,7 +680,7 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 		}
 		return 0
 	case wmErase:
-		return 1
+		return state.eraseBackground(first)
 	case wmApplyCursor:
 		if cursor := state.cursor.Load(); cursor != 0 {
 			setCursorNative.Call(cursor)

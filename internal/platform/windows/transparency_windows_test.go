@@ -1,6 +1,7 @@
 package windows
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/vivaui/viva/internal/platform"
@@ -176,5 +177,72 @@ func TestAllowClearTypeByTarget(t *testing.T) {
 	offscreen := &renderer{color: platform.Color{Alpha: 1}}
 	if !offscreen.allowClearType() {
 		t.Fatal("an opaque offscreen target did not allow ClearType")
+	}
+}
+
+// Windows can preserve the old client rectangle at a different position when
+// maximizing. A dynamic window must have a clean bitmap even before its first
+// transparent frame, and erasure must respect the update region.
+func TestEraseRedirectedBackground(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	bitmap, err := newTextBitmap(3, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bitmap.close()
+	if region, _, _ := graphics.NewProc("IntersectClipRect").Call(bitmap.dc, 1, 0, 2, 1); region < 2 {
+		t.Fatal("could not clip the erase DC")
+	}
+	for _, test := range []struct {
+		name     string
+		config   platform.Config
+		fallback bool
+		erase    bool
+	}{
+		{"static", platform.Config{Transparent: true}, false, true},
+		{"dynamic opaque", platform.Config{WindowTransparency: func() bool { return false }}, false, true},
+		{"ordinary", platform.Config{}, false, false},
+		{"preview", platform.Config{WindowMode: platform.WindowPreview, Transparent: true}, false, false},
+		{"fallback", platform.Config{Transparent: true}, true, false},
+	} {
+		state := windowState{config: test.config, transparency: test.config.DynamicTransparency()}
+		state.configureBackdropRenderer()
+		if test.fallback {
+			state.renderer.composition = false
+		}
+		for i := range bitmap.Pixels {
+			bitmap.Pixels[i] = 255
+		}
+		if state.eraseBackground(bitmap.dc) == 0 {
+			t.Fatalf("%s: erase failed", test.name)
+		}
+		gdiFlush.Call()
+		for i, got := range bitmap.Pixels {
+			want := byte(255)
+			if test.erase && i/4 == 1 {
+				want = 0
+			}
+			if got != want {
+				t.Fatalf("%s: BGRA byte %d = %d, want %d", test.name, i, got, want)
+			}
+		}
+	}
+}
+
+func BenchmarkEraseRedirectedBackground(b *testing.B) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	bitmap, err := newTextBitmap(960, 620)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer bitmap.close()
+	state := windowState{config: platform.Config{Transparent: true}}
+	state.configureBackdropRenderer()
+	b.ReportAllocs()
+	for b.Loop() {
+		state.eraseBackground(bitmap.dc)
+		gdiFlush.Call()
 	}
 }
