@@ -2,11 +2,10 @@
 // that appears beside the anchor the pointer rests on, stays open while the
 // pointer moves into it, and closes after the pointer leaves.
 //
-// It is a page control, not a canvas recipe. The anchor is an element the
-// caller already declared, the title, description and body are page children,
-// and the surface is painted by components.BeginHoverCard. The view keeps its
-// hover timing in page-owned state, so the declaration can be a fresh value on
-// every paint:
+// The anchor is an element the caller already declared. A page popup paints
+// the surface and holds the title, description and body as page children.
+// The view keeps its hover timing in page-owned state, so the declaration
+// can be a fresh value on every paint:
 //
 //	anchor := ui.Button("@viva-framework").Outline().Width(180)
 //	hovercard.View("@viva-framework", &hovercard.Card{
@@ -88,6 +87,15 @@ type Card struct {
 	// Body declares the card's content, as any container's children. It is nil
 	// for a card with only a heading.
 	Body func()
+	// Offset is the gap to the anchor, DefaultSideOffset when zero.
+	// AlignOffset shifts the card along the anchor from where Align put it,
+	// positive toward the end.
+	Offset, AlignOffset float32
+	// Fill, Border, Radius and Shadow override the card's surface. Each zero
+	// value keeps the corresponding default from components.PopupRecipe.
+	Fill, Border gfx.Color
+	Radius       float32
+	Shadow       gfx.ShadowLevel
 	// Open, when non-nil, is the caller's copy of the card's open state. View
 	// writes it when hover opens and closes the card, so an application that
 	// wants to read the state holds only this value. The hover timing stays in
@@ -143,8 +151,9 @@ type hoverState struct {
 	description string
 	body        func()
 	children    func()
-	paintCard   func(*ui.DrawContext)
-	card        *Card
+	saveBounds  func(*ui.DrawContext)
+	callerOpen  *bool
+	onChange    func(bool)
 	closeFn     func()
 }
 
@@ -166,10 +175,12 @@ func View(label string, card *Card) ui.Box {
 		// One declaimer for the life of this declaration: a warm paint reuses
 		// the same functions, as the other page views do.
 		state.children = func() { state.declareChildren() }
-		state.paintCard = func(d *ui.DrawContext) { state.paintSurface(d) }
+		state.saveBounds = func(d *ui.DrawContext) { state.contentRect = d.Rect }
 		state.closeFn = state.closeForSight
 	}
-	state.card = card
+	// The anchor watcher only needs these two bindings. Keeping the whole
+	// declaration here would allocate a fresh Card on every paint.
+	state.callerOpen, state.onChange = card.Open, card.OnOpenChange
 
 	anchorID := anchor.N().ID
 	contentID := ui.ID()
@@ -186,11 +197,11 @@ func View(label string, card *Card) ui.Box {
 	page := ui.CurrentPage()
 	pointerIn, pointer := page.GetPointerIn(), page.GetPointer()
 	onAnchor := canvas.Hovered() == anchorID || pointerIn && hoveredWithin(canvas, anchorID, pointer)
-	open := state.isOpen(card)
+	open := state.isOpen()
 	onContent := open && (canvas.Hovered() == contentID || pointerIn && contains(state.contentRect, pointer))
 	state.settle(canvas, card, canvas.Now(), onAnchor, onContent)
 
-	if !state.isOpen(card) {
+	if !state.isOpen() {
 		return anchor
 	}
 	ui.WatchAnchor(anchor, state.closeFn)
@@ -201,42 +212,38 @@ func View(label string, card *Card) ui.Box {
 // closeForSight closes the card when its anchor is scrolled wholly out of sight,
 // as the pointer leaving it closes it, reporting the change to the caller.
 func (state *hoverState) closeForSight() {
-	card := state.card
-	if card == nil {
-		return
-	}
 	state.pendingOpen, state.pendingClose = false, false
-	state.setOpen(card, false)
+	state.setOpen(false)
 	state.contentRect = gfx.Rect{}
 }
 
 // isOpen is the card's open state: the caller's when it owns one, else the
 // view's own.
-func (state *hoverState) isOpen(card *Card) bool {
-	if card.Open != nil {
-		return *card.Open
+func (state *hoverState) isOpen() bool {
+	if state.callerOpen != nil {
+		return *state.callerOpen
 	}
 	return state.open
 }
 
 // setOpen changes the open state and reports it to the caller.
-func (state *hoverState) setOpen(card *Card, open bool) {
-	if state.isOpen(card) == open {
+func (state *hoverState) setOpen(open bool) {
+	if state.isOpen() == open {
 		return
 	}
 	state.open = open
-	if card.Open != nil {
-		*card.Open = open
+	if state.callerOpen != nil {
+		*state.callerOpen = open
 	}
-	if card.OnOpenChange != nil {
-		card.OnOpenChange(open)
+	if state.onChange != nil {
+		state.onChange(open)
 	}
 }
 
 // settle advances the hover timing. A remaining wait asks the canvas for one
 // frame at the deadline and for nothing while idle.
 func (state *hoverState) settle(canvas *gfx.Canvas, card *Card, now time.Duration, onAnchor, onContent bool) {
-	open := state.isOpen(card)
+	open := state.isOpen()
 	if onAnchor || open && onContent {
 		state.pendingClose = false
 		if open {
@@ -251,7 +258,7 @@ func (state *hoverState) settle(canvas *gfx.Canvas, card *Card, now time.Duratio
 			return
 		}
 		state.pendingOpen = false
-		state.setOpen(card, true)
+		state.setOpen(true)
 		return
 	}
 	state.pendingOpen = false
@@ -267,7 +274,7 @@ func (state *hoverState) settle(canvas *gfx.Canvas, card *Card, now time.Duratio
 		return
 	}
 	state.pendingClose = false
-	state.setOpen(card, false)
+	state.setOpen(false)
 	state.contentRect = gfx.Rect{}
 }
 
@@ -285,12 +292,10 @@ func (card *Card) closeDelay() time.Duration {
 	return max(card.closeWait, 0)
 }
 
-// declare opens the page popup the card lives in. The popup places its children
-// from the caller's anchor; the card's surface is painted in the popup's place
-// by the component.
+// declare opens the page popup that places and paints the card.
 func (state *hoverState) declare(card *Card, label string, contentID gfx.ID, anchor ui.Box) {
 	frame := ui.CurrentFrame()
-	metrics := ui.PageTheme().Metrics
+	metrics := frame.Palette.Metrics
 	popup := frame.Popup()
 	align := ui.Center
 	switch card.align {
@@ -299,21 +304,41 @@ func (state *hoverState) declare(card *Card, label string, contentID gfx.ID, anc
 	case End:
 		align = ui.End
 	}
+	offset := card.Offset
+	if offset == 0 {
+		offset = DefaultSideOffset
+	}
 	switch card.side {
 	case Top:
-		popup.AboveBox(anchor, DefaultSideOffset, align)
+		popup.AboveBox(anchor, offset, align)
 	case Right:
-		popup.BesideBox(anchor, DefaultSideOffset, align)
+		popup.BesideBox(anchor, offset, align)
 	case Left:
-		popup.BesideLeftBox(anchor, DefaultSideOffset, align)
+		popup.BesideLeftBox(anchor, offset, align)
 	default:
-		popup.BelowBox(anchor, DefaultSideOffset, align)
+		popup.BelowBox(anchor, offset, align)
 	}
+	popup.N().PlaceShift = card.AlignOffset
 	width := card.width
 	if width <= 0 {
 		width = DefaultWidth
 	}
-	popup.Width(width).Pad(metrics.PadSurface).Gap(metrics.GapItem)
+	look := components.PopupRecipe(frame.Palette)
+	if card.Fill != (gfx.Color{}) {
+		look.Fill = card.Fill
+	}
+	if card.Border != (gfx.Color{}) {
+		look.Border = card.Border
+	}
+	if card.Radius > 0 {
+		look.Radius = card.Radius
+	}
+	if card.Shadow != gfx.ShadowNone {
+		look.Shadow = card.Shadow
+	}
+	// Stroke keeps the line inside the existing padding without changing the layout.
+	popup.Width(width).Pad(metrics.PadSurface).Gap(metrics.GapItem).
+		Background(look.Fill).Stroke(1, look.Border).Radius(look.Radius).Shadow(look.Shadow)
 	popup.Within(ui.PageBounds().Inset(gfx.All(surfaceMargin)))
 	name := label
 	if card.Title != "" {
@@ -321,27 +346,8 @@ func (state *hoverState) declare(card *Card, label string, contentID gfx.ID, anc
 	}
 	popup.HitWith(contentID, name, gfx.HitOptions{Role: gfx.RoleGroup, SkipFocus: true})
 	state.title, state.description, state.body = card.Title, card.Description, card.Body
-	popup.Draw(state.paintCard)
+	popup.Draw(state.saveBounds)
 	popup.Children(state.children)
-}
-
-// paintSurface paints the card surface through components.BeginHoverCard at the
-// popup's settled rectangle. A local viewport makes the component's placement
-// resolve to exactly that rectangle; the caller's anchor already placed the
-// popup, so only the component's surface paint is used here.
-func (state *hoverState) paintSurface(d *ui.DrawContext) {
-	state.contentRect = d.Rect
-	if d.Rect.Width <= 0 || d.Rect.Height <= 0 {
-		return
-	}
-	pad := float32(8)
-	viewport := gfx.Rect{
-		X: d.Rect.X - pad, Y: d.Rect.Y - pad,
-		Width: d.Rect.Width + 2*pad, Height: d.Rect.Height + 2*pad,
-	}
-	components.BeginHoverCard(d.Canvas, *d.Theme, viewport, gfx.Rect{X: viewport.X, Y: viewport.Y}, components.HoverCardOptions{
-		ContentSize: gfx.Size{Width: d.Rect.Width, Height: d.Rect.Height},
-	}).Paint("", "")
 }
 
 // declareChildren declares the card's content as page children, in the popup
