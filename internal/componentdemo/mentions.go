@@ -42,17 +42,15 @@ type mentionsDemo struct {
 	options []mentions.Option
 }
 
-var mentionsDemos = map[*State]*mentionsDemo{}
-
 func mentionsDemoFor(state *State) *mentionsDemo {
-	if demo := mentionsDemos[state]; demo != nil {
+	if demo := state.models().mentions; demo != nil {
 		return demo
 	}
 	demo := &mentionsDemo{m: mentions.New().FieldID(mentionsField), options: []mentions.Option{
 		{Label: "Ada", Detail: "Engineer"}, {Label: "Grace", Detail: "Admiral"}, {Label: "Alan", Detail: "Mathematician"},
 		{Label: "Linus", Detail: "Maintainer"}, {Label: "Margaret", Detail: "Director"},
 	}}
-	mentionsDemos[state] = demo
+	state.models().mentions = demo
 	return demo
 }
 

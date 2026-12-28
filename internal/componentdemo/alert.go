@@ -68,17 +68,15 @@ type alertDemo struct {
 	banner  *alert.Alert
 }
 
-var alertDemos = map[*State]*alertDemo{}
-
 func alertDemoFor(state *State) *alertDemo {
-	if demo := alertDemos[state]; demo != nil {
+	if demo := state.models().alert; demo != nil {
 		return demo
 	}
 	demo := &alertDemo{banner: alert.New()}
 	for i := range demo.notices {
 		demo.notices[i] = alert.New()
 	}
-	alertDemos[state] = demo
+	state.models().alert = demo
 	return demo
 }
 

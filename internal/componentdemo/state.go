@@ -99,6 +99,7 @@ func componentLess(left, right Component) bool {
 func Catalog() []Component { return catalog }
 
 type State struct {
+	example *exampleModels
 	// alertOpen is whether the alert dialog example is open: the bool a page
 	// gives ui.AlertDialog lives in the model, as an application's does.
 	alertOpen   bool

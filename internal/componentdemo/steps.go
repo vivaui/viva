@@ -49,10 +49,8 @@ type stepsDemo struct {
 	small         int
 }
 
-var stepsDemos = map[*State]*stepsDemo{}
-
 func stepsDemoFor(state *State) *stepsDemo {
-	if demo := stepsDemos[state]; demo != nil {
+	if demo := state.models().steps; demo != nil {
 		return demo
 	}
 	demo := &stepsDemo{current: 1, fail: 2, stages: []steps.Step{
@@ -60,7 +58,7 @@ func stepsDemoFor(state *State) *stepsDemo {
 		{Title: state.Text("资料", "Profile"), Description: state.Text("填写基本信息", "Tell us about you")},
 		{Title: state.Text("完成", "Done")},
 	}}
-	stepsDemos[state] = demo
+	state.models().steps = demo
 	return demo
 }
 

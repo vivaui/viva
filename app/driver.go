@@ -1435,6 +1435,9 @@ func (driver *Driver) Snapshot() Snapshot {
 		}
 		snapshot.TextWidths[index] = painter.canvas.TextWidthStyle(text.Value, text.Style)
 	}
+	if n := len(painter.frame.Rectangles()); n > 0 {
+		snapshot.Primitives = make([]Primitive, 0, n)
+	}
 	for _, rectangle := range painter.frame.Rectangles() {
 		primitive := Primitive{
 			Bounds: gfx.Rect{X: rectangle.Bounds.X, Y: rectangle.Bounds.Y, Width: rectangle.Bounds.Width, Height: rectangle.Bounds.Height},
@@ -1470,6 +1473,9 @@ func (driver *Driver) Snapshot() Snapshot {
 			}
 		}
 		snapshot.Primitives = append(snapshot.Primitives, primitive)
+	}
+	if n := len(painter.frame.Labels()); n > 0 {
+		snapshot.Labels = make([]Label, 0, n)
 	}
 	for _, label := range painter.frame.Labels() {
 		captured := Label{

@@ -669,34 +669,25 @@ func (t *listTree) Add(i int, dh float64, dk int32) {
 	}
 }
 
-// extend grows the tree to hold rows up to n, which arrive unmeasured at zero.
-// A Fenwick entry covers the range that ends at its own index, so an entry
-// beyond the old rows takes its value from the part of its range below them:
-// the tree as it stands already answers what that part holds. Entries that
-// cover only the new rows are zero, which is also what appending would give,
-// but the entries that straddle the old end would read as zero were they
-// merely appended, and a prefix across the boundary would lose every old row
-// below it.
+// extend allocates the rows in one step. Most new Fenwick entries
+// describe only new, unmeasured rows and start at zero. Only ancestors
+// of the last old row straddle the boundary, including on a large jump.
 func (t *listTree) extend(n int) {
-	old := len(t.sum) - 1 // the rows the tree holds; -1 before the first
+	old := len(t.sum) - 1
 	if n <= old {
 		return
 	}
-	if old < 0 {
-		t.sum = append(t.sum, 0)
-		t.known = append(t.known, 0)
-		old = 0
+	extra := n - old
+	t.sum = append(t.sum, make([]float64, extra)...)
+	t.known = append(t.known, make([]int32, extra)...)
+	if old <= 0 {
+		return
 	}
 	total, count := t.prefix(old)
-	for j := old + 1; j <= n; j++ {
-		var sum float64
-		var known int32
-		if low := j - j&-j; low < old {
-			below, measured := t.prefix(low)
-			sum, known = total-below, count-measured
-		}
-		t.sum = append(t.sum, sum)
-		t.known = append(t.known, known)
+	for j := old + (old & -old); j > 0 && j <= n; j += j & -j {
+		low := j - (j & -j)
+		below, measured := t.prefix(low)
+		t.sum[j], t.known[j] = total-below, count-measured
 	}
 }
 

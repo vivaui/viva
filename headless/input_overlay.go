@@ -22,37 +22,44 @@ const (
 	inputLayer uint16 = 1<<16 - 1
 )
 
-// inputMark is one input the session delivered: where a pointer press landed, or
-// what keys were typed, and when on the animation clock.
+// A script can send arbitrarily many events without advancing its clock.
+// Consecutive identical ripples share storage, but each still blends once.
 type inputMark struct {
 	at      time.Duration
-	pointer bool
 	x, y    float32
-	text    string
+	presses int
+}
+
+func (session *Session) expireInput(now time.Duration) {
+	// Animation time is monotonic, so only a prefix can have expired.
+	for len(session.marks) > 0 && now-session.marks[0].at >= rippleLife {
+		session.marks = session.marks[1:]
+	}
+	if now-session.keysAt >= keysLife {
+		session.keysText = ""
+	}
 }
 
 func (session *Session) markPointer(x, y float32) {
-	session.mark(inputMark{pointer: true, x: x, y: y})
+	now := session.driver.Now()
+	session.expireInput(now)
+	if n := len(session.marks); n != 0 {
+		last := &session.marks[n-1]
+		if last.at == now && last.x == x && last.y == y {
+			last.presses++
+			return
+		}
+	}
+	session.marks = append(session.marks, inputMark{at: now, x: x, y: y, presses: 1})
 }
 
 func (session *Session) markKeys(text string) {
 	if text != "" {
-		session.mark(inputMark{text: text})
+		// The overlay displays only the most recent non-empty key label.
+		session.keysAt = session.driver.Now()
+		session.expireInput(session.keysAt)
+		session.keysText = text
 	}
-}
-
-// mark remembers an input for the overlay of a recording. Marks too old for any
-// overlay to show are dropped as new ones arrive, so a long session keeps a few.
-func (session *Session) mark(mark inputMark) {
-	now := session.driver.Now()
-	mark.at = now
-	kept := session.marks[:0]
-	for _, old := range session.marks {
-		if now-old.at < keysLife {
-			kept = append(kept, old)
-		}
-	}
-	session.marks = append(kept, mark)
 }
 
 // drawInput adds the overlay of the inputs still on screen at the snapshot's
@@ -60,45 +67,38 @@ func (session *Session) mark(mark inputMark) {
 // application painted. The overlay is drawn by the same renderer as the window,
 // so it carries the platform's own text.
 func (session *Session) drawInput(snapshot app.Snapshot) app.Snapshot {
-	var chip *inputMark
+	session.expireInput(snapshot.Now)
 	for index := range session.marks {
 		mark := &session.marks[index]
 		age := snapshot.Now - mark.at
 		if age < 0 {
 			continue
 		}
-		if !mark.pointer {
-			if age < keysLife {
-				chip = mark
-			}
-			continue
-		}
-		if age >= rippleLife {
-			continue
-		}
 		progress := float32(age) / float32(rippleLife)
 		radius := 8 + 16*progress
-		snapshot.Primitives = append(snapshot.Primitives,
-			app.Primitive{
-				Bounds: gfx.Rect{X: mark.x - radius, Y: mark.y - radius, Width: 2 * radius, Height: 2 * radius},
-				Color:  gfx.Color{Red: 0.20, Green: 0.52, Blue: 1, Alpha: 0.45 * (1 - progress)},
-				Radius: radius, Layer: inputLayer,
-			},
-			app.Primitive{
-				Bounds: gfx.Rect{X: mark.x - 3, Y: mark.y - 3, Width: 6, Height: 6},
-				Color:  gfx.Color{Red: 0.20, Green: 0.52, Blue: 1, Alpha: 0.9 * (1 - progress)},
-				Radius: 3, Layer: inputLayer,
-			})
+		for range mark.presses {
+			snapshot.Primitives = append(snapshot.Primitives,
+				app.Primitive{
+					Bounds: gfx.Rect{X: mark.x - radius, Y: mark.y - radius, Width: 2 * radius, Height: 2 * radius},
+					Color:  gfx.Color{Red: 0.20, Green: 0.52, Blue: 1, Alpha: 0.45 * (1 - progress)},
+					Radius: radius, Layer: inputLayer,
+				},
+				app.Primitive{
+					Bounds: gfx.Rect{X: mark.x - 3, Y: mark.y - 3, Width: 6, Height: 6},
+					Color:  gfx.Color{Red: 0.20, Green: 0.52, Blue: 1, Alpha: 0.9 * (1 - progress)},
+					Radius: 3, Layer: inputLayer,
+				})
+		}
 	}
-	if chip == nil {
+	if session.keysText == "" || snapshot.Now < session.keysAt {
 		return snapshot
 	}
 	fade := float32(1)
-	if left := keysLife - (snapshot.Now - chip.at); left < keysFade {
+	if left := keysLife - (snapshot.Now - session.keysAt); left < keysFade {
 		fade = float32(left) / float32(keysFade)
 	}
 	const size, height, margin, pad = 15, 32, 24, 14
-	width := session.canvas.TextWidthWeight(chip.text, size, gfx.WeightMedium)
+	width := session.canvas.TextWidthWeight(session.keysText, size, gfx.WeightMedium)
 	box := gfx.Rect{Width: width + 2*pad, Height: height}
 	box.X = (float32(snapshot.Width) - box.Width) / 2
 	box.Y = float32(snapshot.Height) - margin - height
@@ -106,7 +106,7 @@ func (session *Session) drawInput(snapshot app.Snapshot) app.Snapshot {
 		Bounds: box, Color: gfx.Color{Red: 0.07, Green: 0.08, Blue: 0.10, Alpha: 0.9 * fade}, Radius: 8, Layer: inputLayer,
 	})
 	snapshot.Labels = append(snapshot.Labels, app.Label{
-		Value: chip.text, Bounds: gfx.Rect{X: box.X + pad, Y: box.Y + (height-size-4)/2, Width: width, Height: size + 4},
+		Value: session.keysText, Bounds: gfx.Rect{X: box.X + pad, Y: box.Y + (height-size-4)/2, Width: width, Height: size + 4},
 		FontSize: size, Weight: gfx.WeightMedium, Color: gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: fade}, Layer: inputLayer,
 		// The chip's background was just painted; put the words over it.
 		ShapesBefore: uint32(len(snapshot.Primitives)),

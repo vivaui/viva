@@ -111,10 +111,6 @@ type questionnaireDemo struct {
 	next   func()
 }
 
-// questionnaireDemos is keyed by State because the constrained demo model has
-// no field for this control; a State is painted on one thread at a time.
-var questionnaireDemos = map[*State]*questionnaireDemo{}
-
 func (state *State) initializeQuestionnaire() {
 	if state.exampleID == "single-choice" {
 		state.values[0] = 0
@@ -128,11 +124,11 @@ func (state *State) initializeQuestionnaire() {
 	demo.back = func() { state.values[1]-- }
 	demo.skip = func() { state.values[1]++ }
 	demo.next = func() { state.values[1]++ }
-	questionnaireDemos[state] = demo
+	state.models().questionnaire = demo
 }
 
 func questionnaireDemoFor(state *State) *questionnaireDemo {
-	if demo := questionnaireDemos[state]; demo != nil {
+	if demo := state.models().questionnaire; demo != nil {
 		return demo
 	}
 	demo := &questionnaireDemo{}
@@ -144,7 +140,7 @@ func questionnaireDemoFor(state *State) *questionnaireDemo {
 	demo.back = func() { state.values[1]-- }
 	demo.skip = func() { state.values[1]++ }
 	demo.next = func() { state.values[1]++ }
-	questionnaireDemos[state] = demo
+	state.models().questionnaire = demo
 	return demo
 }
 

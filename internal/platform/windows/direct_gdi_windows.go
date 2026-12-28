@@ -242,14 +242,13 @@ func (rasterizer *gdiGridRasterizer) drawPiece(bitmap *textBitmap, piece *gridPi
 // It reports false when a piece needs another font, or DirectWrite.
 func (rasterizer *gdiGridRasterizer) drawWhole(bitmap *textBitmap, pieces []gridPiece, light bool, pitch float32, baseline int) bool {
 	font := uintptr(0)
-	pass := 0
-	end := 0
+	first, end, origin := -1, 0, 0
 	for index := range pieces {
 		piece := &pieces[index]
 		if piece.font == 0 || isLight(piece.color) != light {
 			continue
 		}
-		if piece.text == "" || !printableASCII(piece.text) {
+		if piece.text == "" || !printableASCII(piece.text) || int(piece.run.Cells) != len(piece.text) || int(piece.run.Column) < end {
 			return false
 		}
 		if font == 0 {
@@ -257,10 +256,16 @@ func (rasterizer *gdiGridRasterizer) drawWhole(bitmap *textBitmap, pieces []grid
 		} else if piece.font != font {
 			return false
 		}
-		pass++
-		end = max(end, int(piece.run.Column+piece.run.Cells))
+		if first < 0 {
+			// The first visible run may start to the left of the texture.
+			// With no preceding character its offset cannot be an advance.
+			first = int(piece.run.Column)
+			origin = int(math.Floor(float64(piece.left) + 0.5))
+		}
+		end = int(piece.run.Column) + len(piece.text)
 	}
-	if pass == 0 || end <= 0 {
+	end -= first
+	if first < 0 || end <= 0 {
 		return false
 	}
 	if cap(rasterizer.text) < end {
@@ -280,14 +285,14 @@ func (rasterizer *gdiGridRasterizer) drawWhole(bitmap *textBitmap, pieces []grid
 	// cursor is where the advances written so far leave the string: each piece starts at
 	// the x drawPiece rounds its cell column to, and the gap cells before it take up the
 	// difference.
-	cursor := 0
+	cursor := origin
 	step := float64(pitch)
 	for index := range pieces {
 		piece := &pieces[index]
 		if piece.font == 0 || isLight(piece.color) != light {
 			continue
 		}
-		column := int(piece.run.Column)
+		column := int(piece.run.Column) - first
 		left := float64(piece.left)
 		start := int(math.Floor(left + 0.5))
 		if column > 0 {
@@ -311,7 +316,7 @@ func (rasterizer *gdiGridRasterizer) drawWhole(bitmap *textBitmap, pieces []grid
 	}
 	previous, _, _ := selectObject.Call(bitmap.dc, font)
 	defer selectObject.Call(bitmap.dc, previous)
-	drawn, _, _ := gdiExtTextOut.Call(bitmap.dc, 0, uintptr(int32(baseline)), 0, 0,
+	drawn, _, _ := gdiExtTextOut.Call(bitmap.dc, uintptr(int32(origin)), uintptr(int32(baseline)), 0, 0,
 		uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)), uintptr(unsafe.Pointer(&spacing[0])))
 	return drawn != 0
 }

@@ -43,10 +43,8 @@ type transferDemo struct {
 	items []transfer.Item
 }
 
-var transferDemos = map[*State]*transferDemo{}
-
 func transferDemoFor(state *State) *transferDemo {
-	if demo := transferDemos[state]; demo != nil {
+	if demo := state.models().transfer; demo != nil {
 		return demo
 	}
 	demo := &transferDemo{moves: transfer.New(), items: []transfer.Item{
@@ -54,7 +52,7 @@ func transferDemoFor(state *State) *transferDemo {
 		{Title: "db-replica", Target: true, Checked: true}, {Title: "staging", Disabled: true}, {Title: "bastion"},
 		{Title: "monitor"}, {Title: "cache-01"}, {Title: "cache-02"}, {Title: "queue"},
 	}}
-	transferDemos[state] = demo
+	state.models().transfer = demo
 	return demo
 }
 

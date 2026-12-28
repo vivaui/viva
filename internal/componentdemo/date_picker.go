@@ -47,10 +47,8 @@ type datePickerDemo struct {
 	a, b        time.Time
 }
 
-var datePickerDemos = map[*State]*datePickerDemo{}
-
 func datePickerDemoFor(state *State) *datePickerDemo {
-	if demo := datePickerDemos[state]; demo != nil {
+	if demo := state.models().datePicker; demo != nil {
 		return demo
 	}
 	// A fixed day keeps the previews the same whenever they are looked at.
@@ -71,7 +69,7 @@ func datePickerDemoFor(state *State) *datePickerDemo {
 		demo.due.Labels(labels)
 		demo.window.Labels(labels)
 	}
-	datePickerDemos[state] = demo
+	state.models().datePicker = demo
 	return demo
 }
 

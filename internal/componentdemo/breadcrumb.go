@@ -51,17 +51,15 @@ type breadcrumbDemo struct {
 	places []breadcrumb.Item
 }
 
-var breadcrumbDemos = map[*State]*breadcrumbDemo{}
-
 func breadcrumbDemoFor(state *State) *breadcrumbDemo {
-	if demo := breadcrumbDemos[state]; demo != nil {
+	if demo := state.models().breadcrumb; demo != nil {
 		return demo
 	}
 	demo := &breadcrumbDemo{path: breadcrumb.New(), path2: breadcrumb.New(), places: []breadcrumb.Item{
 		{Label: state.Text("工作区", "Workspace")}, {Label: state.Text("项目", "Projects")}, {Label: state.Text("组件", "Components")},
 		{Label: "Viva"}, {Label: state.Text("预览", "Preview")},
 	}}
-	breadcrumbDemos[state] = demo
+	state.models().breadcrumb = demo
 	return demo
 }
 

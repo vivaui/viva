@@ -32,6 +32,12 @@ func TestClipboardFilePromisesReachTheClipboardLazily(t *testing.T) {
 	done := make(chan clipboardOutcome, 1)
 	released := make(chan struct{}, 1)
 	state.application.Post(func() {
+		// An elevated window can use WM_DROPFILES without initializing OLE.
+		if status, _, _ := oleInitialize.Call(0); hresult(status) != nil {
+			done <- clipboardOutcome{err: fmt.Errorf("OleInitialize = %#x", status)}
+			return
+		}
+		defer oleUninitialize.Call()
 		opened := 0
 		file := platform.FilePromise{Name: "notes.txt", Size: 11, Open: func() (io.ReadCloser, error) {
 			opened++
@@ -95,10 +101,15 @@ func TestClipboardFilePromisesReachTheClipboardLazily(t *testing.T) {
 	// application to let go of the remote data behind it.
 	cleared := make(chan struct{})
 	state.application.Post(func() {
+		defer close(cleared)
+		if status, _, _ := oleInitialize.Call(0); hresult(status) != nil {
+			t.Errorf("OleInitialize = %#x", status)
+			return
+		}
+		defer oleUninitialize.Call()
 		if status, _, _ := oleSetClipboard.Call(0); hresult(status) != nil {
 			t.Errorf("OleSetClipboard(NULL) = %#x", status)
 		}
-		close(cleared)
 	})
 	<-cleared
 	select {

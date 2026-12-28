@@ -139,13 +139,7 @@ func (state *State) initializePagination() {
 // each paint allocates in each paint.
 var pagerSizes = []int{10, 20, 50}
 
-// pagerBound says whether the platform editor was bound to the example's jump field.
-var pagerBound = map[*State]bool{}
-
 var pagerField = tree.ID(paginationUI, "jump")
-
-// pagerDemos is the state of the page-assembled example, made once.
-var pagerDemos = map[*State]*pagination.State{}
 
 var paginationMode = tree.Sub(tree.Feature("pagination"), tree.Name("mode"))
 
@@ -178,14 +172,14 @@ func (state *State) paintPaginationControls() {
 }
 
 func (state *State) paintPager(canvas *gfx.Canvas, theme gfx.Theme, size gfx.Size) {
-	pager := pagerDemos[state]
+	pager := state.models().pager
 	if pager == nil {
 		pager = &pagination.State{PageSize: 20, Page: 6}
-		pagerDemos[state] = pager
+		state.models().pager = pager
 	}
-	if state.editing && state.editor != nil && !pagerBound[state] {
+	if state.editing && state.editor != nil && !state.models().pagerBound {
 		// The platform edits the jump field; the pager reads what is typed from the same editor.
-		pagerBound[state] = true
+		state.models().pagerBound = true
 		pager.Jumper().Bind(state.editor)
 	}
 	labels := pagination.Labels{

@@ -40,10 +40,8 @@ type imagePreviewDemo struct {
 	galleryPix [3]*gfx.Bitmap
 }
 
-var imagePreviewDemos = map[*State]*imagePreviewDemo{}
-
 func imagePreviewDemoFor(state *State) *imagePreviewDemo {
-	if demo := imagePreviewDemos[state]; demo != nil {
+	if demo := state.models().imagePreview; demo != nil {
 		return demo
 	}
 	demo := &imagePreviewDemo{preview: imagepreview.New()}
@@ -52,7 +50,7 @@ func imagePreviewDemoFor(state *State) *imagePreviewDemo {
 			demo.galleryPix[i] = galleryBitmap(uint64(i+2), [3]uint8{uint8(40 + i*70), uint8(90 + i*50), 150})
 		}
 	}
-	imagePreviewDemos[state] = demo
+	state.models().imagePreview = demo
 	return demo
 }
 

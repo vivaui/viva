@@ -79,11 +79,6 @@ const (
 	toggleGroupVertical
 )
 
-// toggleGroupDemos keeps each State's configured page controls: one demo per
-// example, or one per section for the overview. The groups live beside the State
-// rather than in it because State must stay comparable.
-var toggleGroupDemos = map[*State][]*toggleGroupDemo{}
-
 type toggleGroupDemo struct {
 	state    *State
 	kind     toggleGroupKind
@@ -107,7 +102,7 @@ func toggleGroupKinds(exampleID string) []toggleGroupKind {
 }
 
 func toggleGroupDemosFor(state *State) []*toggleGroupDemo {
-	if demos, ok := toggleGroupDemos[state]; ok {
+	if demos := state.models().toggleGroup; demos != nil {
 		return demos
 	}
 	kinds := toggleGroupKinds(state.exampleID)
@@ -131,7 +126,7 @@ func toggleGroupDemosFor(state *State) []*toggleGroupDemo {
 		}
 		demos[index] = demo
 	}
-	toggleGroupDemos[state] = demos
+	state.models().toggleGroup = demos
 	return demos
 }
 
@@ -142,7 +137,7 @@ func (demo *toggleGroupDemo) changed(index int, active bool) {
 	// A single-demo example keeps its selection in the State's bit set, as the
 	// tests and the caller-owned model expect; the overview keeps each section's
 	// selection in its own demo.
-	if len(toggleGroupDemos[demo.state]) != 1 {
+	if len(demo.state.models().toggleGroup) != 1 {
 		return
 	}
 	bit := uint64(1) << index
@@ -178,7 +173,7 @@ func (state *State) initializeToggleGroup() {
 }
 
 func (state *State) keyToggleGroup(event gfx.KeyEvent) gfx.EventResult {
-	for _, demo := range toggleGroupDemos[state] {
+	for _, demo := range state.models().toggleGroup {
 		if result := demo.group.Key(event); result.Handled {
 			return result
 		}

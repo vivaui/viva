@@ -175,13 +175,9 @@ type inputGroupDemo struct {
 	bound  bool
 }
 
-// inputGroupDemos is keyed by State because the constrained demo model has no
-// field for these controls; a State is painted on one thread at a time.
-var inputGroupDemos = map[*State]*inputGroupDemo{}
-
 func (state *State) initializeInputGroup() {
 	state.flags |= 1
-	inputGroupDemos[state] = newInputGroupDemo(state, state.exampleID)
+	state.models().inputGroup = newInputGroupDemo(state, state.exampleID)
 }
 
 func newInputGroupDemo(state *State, mode string) *inputGroupDemo {
@@ -227,11 +223,11 @@ func newInputGroupDemo(state *State, mode string) *inputGroupDemo {
 }
 
 func inputGroupDemoFor(state *State) *inputGroupDemo {
-	if demo := inputGroupDemos[state]; demo != nil {
+	if demo := state.models().inputGroup; demo != nil {
 		return demo
 	}
 	demo := newInputGroupDemo(state, state.exampleID)
-	inputGroupDemos[state] = demo
+	state.models().inputGroup = demo
 	return demo
 }
 
@@ -269,15 +265,13 @@ func inputGroupModeAt(value int32) string {
 	return inputGroupModes[index]
 }
 
-var inputGroupOverviews = map[*State]map[string]*inputGroupDemo{}
-
 // inputGroupOverviewDemo keeps one configured demo per mode, so switching the
 // overview never rebuilds a control or loses its text.
 func inputGroupOverviewDemo(state *State, mode string) *inputGroupDemo {
-	demos := inputGroupOverviews[state]
+	demos := state.models().inputGroupOverviews
 	if demos == nil {
 		demos = map[string]*inputGroupDemo{}
-		inputGroupOverviews[state] = demos
+		state.models().inputGroupOverviews = demos
 	}
 	if demo := demos[mode]; demo != nil {
 		return demo

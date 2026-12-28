@@ -85,6 +85,8 @@ func Claim(id string, args []string, allowForeground bool, handler func(Launch))
 			go instance.serve(handler)
 			return instance, true, nil
 		}
+		// Keep the observed socket identity valid through handoff and discard.
+		defer stale.close()
 		listenErr = attemptErr
 		sendErr := send(address, args, allowForeground)
 		if sendErr == nil {

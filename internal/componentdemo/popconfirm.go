@@ -46,14 +46,12 @@ type popconfirmDemo struct {
 	pc *popconfirm.Popconfirm
 }
 
-var popconfirmDemos = map[*State]*popconfirmDemo{}
-
 func popconfirmDemoFor(state *State) *popconfirmDemo {
-	if demo := popconfirmDemos[state]; demo != nil {
+	if demo := state.models().popconfirm; demo != nil {
 		return demo
 	}
 	demo := &popconfirmDemo{pc: popconfirm.New()}
-	popconfirmDemos[state] = demo
+	state.models().popconfirm = demo
 	return demo
 }
 

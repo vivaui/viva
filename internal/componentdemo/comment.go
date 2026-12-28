@@ -36,10 +36,8 @@ type commentDemo struct {
 	reply   func()
 }
 
-var commentDemos = map[*State]*commentDemo{}
-
 func commentDemoFor(state *State) *commentDemo {
-	if demo := commentDemos[state]; demo != nil {
+	if demo := state.models().comment; demo != nil {
 		return demo
 	}
 	demo := &commentDemo{state: state}
@@ -57,7 +55,7 @@ func commentDemoFor(state *State) *commentDemo {
 			Content: state.Text("同意，合并前再补一条测试就好。", "Agreed. One more test before it merges and it is good."),
 		}).FillWidth()
 	}
-	commentDemos[state] = demo
+	state.models().comment = demo
 	return demo
 }
 

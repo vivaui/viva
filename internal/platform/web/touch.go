@@ -41,7 +41,7 @@ func (p *painter) touchEvent(event gfx.PointerEvent) bool {
 // claimsDrag reports whether what is under a finger takes a moving finger as a
 // drag rather than letting it scroll: a slider, a split view's divider.
 func (p *painter) claimsDrag(x, y float32) bool {
-	region, ok, _ := p.focus.Router().PointerAt(x, y, false)
+	region, ok := p.focus.Router().HitTestRegion(x, y)
 	return ok && (region.Role == gfx.RoleSlider || region.Role == gfx.RoleSeparator)
 }
 

@@ -153,16 +153,12 @@ type attachmentDemo struct {
 	retryLabel                 string
 }
 
-// attachmentDemos is keyed by State because the constrained demo model has no
-// field for these controls; a State is painted on one thread at a time.
-var attachmentDemos = map[*State]*attachmentDemo{}
-
 var attachmentNames = [...]string{"release-notes.md", "cover.png", "report.pdf"}
 
 func (state *State) initializeAttachment() { attachmentDemoFor(state) }
 
 func attachmentDemoFor(state *State) *attachmentDemo {
-	if demo := attachmentDemos[state]; demo != nil {
+	if demo := state.models().attachment; demo != nil {
 		return demo
 	}
 	demo := &attachmentDemo{
@@ -181,7 +177,7 @@ func attachmentDemoFor(state *State) *attachmentDemo {
 	}
 	demo.retry = func() { state.flags = 0 }
 	demo.retryLabel = state.Text("重试", "Retry")
-	attachmentDemos[state] = demo
+	state.models().attachment = demo
 	return demo
 }
 

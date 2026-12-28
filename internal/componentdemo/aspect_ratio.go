@@ -57,16 +57,12 @@ type aspectRatioDemo struct {
 	box2 aspectratio.Box
 }
 
-// aspectRatioDemos is keyed by State because the constrained demo model has no
-// field for this example; a State is painted on one thread at a time.
-var aspectRatioDemos = map[*State]*aspectRatioDemo{}
-
 func aspectRatioDemoFor(state *State) *aspectRatioDemo {
-	if demo := aspectRatioDemos[state]; demo != nil {
+	if demo := state.models().aspectRatio; demo != nil {
 		return demo
 	}
 	demo := &aspectRatioDemo{box: *aspectratio.New()}
-	aspectRatioDemos[state] = demo
+	state.models().aspectRatio = demo
 	return demo
 }
 

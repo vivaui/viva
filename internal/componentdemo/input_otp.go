@@ -86,10 +86,6 @@ type inputOTPDemo struct {
 	bound bool
 }
 
-// inputOTPDemos is keyed by State because the constrained demo model has no
-// field for this control; a State is painted on one thread at a time.
-var inputOTPDemos = map[*State]*inputOTPDemo{}
-
 func (state *State) initializeInputOTP() {
 	if state.exampleID == "default" {
 		state.values[0] = int32(len(inputOTPInitial("default")))
@@ -104,11 +100,11 @@ func (state *State) initializeInputOTP() {
 		demo.view.Value("482901").Invalid().Focused().ActiveSlot(0).
 			Select(1, 3).Composition(3, 5)
 	}
-	inputOTPDemos[state] = demo
+	state.models().inputOTP = demo
 }
 
 func inputOTPDemoFor(state *State) *inputOTPDemo {
-	if demo := inputOTPDemos[state]; demo != nil {
+	if demo := state.models().inputOTP; demo != nil {
 		return demo
 	}
 	demo := &inputOTPDemo{
@@ -117,7 +113,7 @@ func inputOTPDemoFor(state *State) *inputOTPDemo {
 			Slots(inputOTPSlots).
 			GroupSize(3),
 	}
-	inputOTPDemos[state] = demo
+	state.models().inputOTP = demo
 	return demo
 }
 

@@ -50,10 +50,8 @@ type descriptionsDemo struct {
 	items []descriptions.Item
 }
 
-var descriptionsDemos = map[*State]*descriptionsDemo{}
-
 func descriptionsDemoFor(state *State) *descriptionsDemo {
-	if demo := descriptionsDemos[state]; demo != nil {
+	if demo := state.models().descriptions; demo != nil {
 		return demo
 	}
 	demo := &descriptionsDemo{items: []descriptions.Item{
@@ -64,7 +62,7 @@ func descriptionsDemoFor(state *State) *descriptionsDemo {
 		{Label: state.Text("跳板机", "Jump host"), Value: "bastion.example.com"},
 		{Label: state.Text("备注", "Notes"), Value: state.Text("夜间构建机，02:00 窗口内请勿重启。", "Nightly build agent. Do not reboot during the 02:00 window."), Span: 3},
 	}}
-	descriptionsDemos[state] = demo
+	state.models().descriptions = demo
 	return demo
 }
 

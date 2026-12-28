@@ -38,14 +38,14 @@ func TestSecondaryPressReachesOnlyDisabledControlsThatDeclareIt(t *testing.T) {
 	var focus Focus
 	focus.Sync(&canvas)
 	router := focus.Router()
-	if region, ok, _ := router.PointerAt(20, 20, true); !ok || region.Target != gfx.Item(2) {
-		t.Fatalf("secondary press on a declared disabled control = %v/%v, want item 2", region.Target, ok)
+	if region := router.PointerAt(20, 20, true); region.Target != gfx.Item(2) {
+		t.Fatalf("secondary press on a declared disabled control = %v, want item 2", region.Target)
 	}
-	if region, ok, _ := router.PointerAt(20, 20, false); !ok || region.Target != gfx.Item(1) {
-		t.Fatalf("primary press over a declared disabled control = %v/%v, want item 1", region.Target, ok)
+	if region := router.PointerAt(20, 20, false); region.Target != gfx.Item(1) {
+		t.Fatalf("primary press over a declared disabled control = %v, want item 1", region.Target)
 	}
-	if region, ok, _ := router.PointerAt(70, 20, true); !ok || region.Target != gfx.Item(1) {
-		t.Fatalf("secondary press over a disabled control without the declaration = %v/%v, want item 1", region.Target, ok)
+	if region := router.PointerAt(70, 20, true); region.Target != gfx.Item(1) {
+		t.Fatalf("secondary press over a disabled control without the declaration = %v, want item 1", region.Target)
 	}
 }
 

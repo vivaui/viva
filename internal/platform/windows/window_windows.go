@@ -362,6 +362,11 @@ func (application *windowsApplication) OpenWindow(config platform.Config) (platf
 	if err := state.initializeText(); err != nil {
 		return nil, err
 	}
+	// The live window owns its current frame. Do not pin the launch
+	// snapshot through the callbacks' configuration after a page switch.
+	state.config.Rectangles, state.config.TextLabels = nil, nil
+	state.config.Accessibility, state.config.NativeViews = nil, nil
+	state.config.TextInput = nil
 	title, err := syscall.UTF16PtrFromString(config.Title)
 	if err != nil {
 		state.closeText()

@@ -254,9 +254,15 @@ func TestInstallScript(t *testing.T) {
 	if out, err := exec.Command("sh", "-n", script).CombinedOutput(); err != nil {
 		t.Fatalf("sh -n: %v\n%s", err, out)
 	}
+	// Exercise the per-user default even in a root build container.
+	// The real root default is /usr/local and must never receive a fixture.
+	tools := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tools, "id"), []byte("#!/bin/sh\n[ \"$1\" = -u ] || exit 1\necho 1000\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
 	run := func(arguments ...string) (string, error) {
 		command := exec.Command("sh", append([]string{script}, arguments...)...)
-		command.Env = append(os.Environ(), "HOME="+extract)
+		command.Env = append(os.Environ(), "HOME="+extract, "PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 		out, err := command.CombinedOutput()
 		return string(out), err
 	}

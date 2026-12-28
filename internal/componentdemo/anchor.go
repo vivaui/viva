@@ -35,16 +35,14 @@ type anchorDemo struct {
 	active int
 }
 
-var anchorDemos = map[*State]*anchorDemo{}
-
 func anchorDemoFor(state *State) *anchorDemo {
-	if demo := anchorDemos[state]; demo != nil {
+	if demo := state.models().anchor; demo != nil {
 		return demo
 	}
 	demo := &anchorDemo{toc: anchor.New(), items: []anchor.Item{
 		{Title: "Overview"}, {Title: "Install"}, {Title: "From source", Level: 1}, {Title: "From a package", Level: 1}, {Title: "Usage"}, {Title: "License"},
 	}, active: 1}
-	anchorDemos[state] = demo
+	state.models().anchor = demo
 	return demo
 }
 

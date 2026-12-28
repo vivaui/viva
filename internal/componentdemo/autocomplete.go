@@ -43,14 +43,12 @@ type autocompleteDemo struct {
 	bound bool
 }
 
-var autocompleteDemos = map[*State]*autocompleteDemo{}
-
 func autocompleteDemoFor(state *State) *autocompleteDemo {
-	if demo := autocompleteDemos[state]; demo != nil {
+	if demo := state.models().autocomplete; demo != nil {
 		return demo
 	}
 	demo := &autocompleteDemo{a: autocomplete.New().FieldID(autocompleteField)}
-	autocompleteDemos[state] = demo
+	state.models().autocomplete = demo
 	return demo
 }
 

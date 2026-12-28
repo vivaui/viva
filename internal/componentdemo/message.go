@@ -126,21 +126,17 @@ type messageDemo struct {
 	action func()
 }
 
-// messageDemos is keyed by State because the constrained demo model has no
-// field for this example; a State is painted on one thread at a time.
-var messageDemos = map[*State]*messageDemo{}
-
 func (state *State) initializeMessage() {
 	messageDemoFor(state)
 }
 
 func messageDemoFor(state *State) *messageDemo {
-	if demo := messageDemos[state]; demo != nil {
+	if demo := state.models().message; demo != nil {
 		return demo
 	}
 	demo := &messageDemo{state: state}
 	demo.action = demo.actions
-	messageDemos[state] = demo
+	state.models().message = demo
 	return demo
 }
 

@@ -56,6 +56,11 @@ type textServices struct {
 	layoutGetUnknownGlyphs func(uintptr) int32
 	layoutGetCursorPos     func(uintptr, int32, *pangoRectangle, *pangoRectangle)
 	layoutIndexToPos       func(uintptr, int32, *pangoRectangle)
+	layoutGetIter          func(uintptr) uintptr
+	iterIndex              func(uintptr) int32
+	iterNextCluster        func(uintptr) int32
+	iterClusterExtents     func(uintptr, *pangoRectangle, *pangoRectangle)
+	iterFree               func(uintptr)
 	fontFromString         func(*byte) uintptr
 	// noFallback is the attribute list that turns Pango's font fallback off, for measuring
 	// a box drawing stroke in the face's own font; 0 when this Pango cannot make it.
@@ -168,6 +173,11 @@ func loadTextAPI() (*textServices, error) {
 	}
 	purego.RegisterLibFunc(&services.layoutGetCursorPos, services.pango, "pango_layout_get_cursor_pos")
 	purego.RegisterLibFunc(&services.layoutIndexToPos, services.pango, "pango_layout_index_to_pos")
+	purego.RegisterLibFunc(&services.layoutGetIter, services.pango, "pango_layout_get_iter")
+	purego.RegisterLibFunc(&services.iterIndex, services.pango, "pango_layout_iter_get_index")
+	purego.RegisterLibFunc(&services.iterNextCluster, services.pango, "pango_layout_iter_next_cluster")
+	purego.RegisterLibFunc(&services.iterClusterExtents, services.pango, "pango_layout_iter_get_cluster_extents")
+	purego.RegisterLibFunc(&services.iterFree, services.pango, "pango_layout_iter_free")
 	purego.RegisterLibFunc(&services.fontFromString, services.pango, "pango_font_description_from_string")
 	purego.RegisterLibFunc(&services.fontNew, services.pango, "pango_font_description_new")
 	purego.RegisterLibFunc(&services.fontFree, services.pango, "pango_font_description_free")

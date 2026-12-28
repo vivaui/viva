@@ -58,15 +58,13 @@ type resultDemo struct {
 	actions func()
 }
 
-var resultDemos = map[*State]*resultDemo{}
-
 func resultDemoFor(state *State) *resultDemo {
-	if demo := resultDemos[state]; demo != nil {
+	if demo := state.models().result; demo != nil {
 		return demo
 	}
 	demo := &resultDemo{}
 	demo.actions = func() { ui.Button(demo.label) }
-	resultDemos[state] = demo
+	state.models().result = demo
 	return demo
 }
 

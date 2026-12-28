@@ -56,17 +56,15 @@ type inputNumberDemo struct {
 	a, b, c              float64
 }
 
-var inputNumberDemos = map[*State]*inputNumberDemo{}
-
 func inputNumberDemoFor(state *State) *inputNumberDemo {
-	if demo := inputNumberDemos[state]; demo != nil {
+	if demo := state.models().inputNumber; demo != nil {
 		return demo
 	}
 	demo := &inputNumberDemo{
 		port: inputnumber.New().Min(1).Max(65535).FieldID(inputNumberField), opacity: inputnumber.New().Step(0.1).Min(0).Max(1).FieldID(inputNumberField), total: inputnumber.New().ReadOnly(),
 		a: 22, b: 0.5, c: 128,
 	}
-	inputNumberDemos[state] = demo
+	state.models().inputNumber = demo
 	return demo
 }
 

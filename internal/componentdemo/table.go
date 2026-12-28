@@ -240,13 +240,11 @@ type tableDemo struct {
 	caption       string
 }
 
-var tableDemos = map[*State]map[string]*tableDemo{}
-
 func tableDemoFor(state *State, mode string) *tableDemo {
-	demos := tableDemos[state]
+	demos := state.models().table
 	if demos == nil {
 		demos = map[string]*tableDemo{}
-		tableDemos[state] = demos
+		state.models().table = demos
 	}
 	if demo := demos[mode]; demo != nil {
 		return demo

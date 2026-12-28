@@ -313,10 +313,6 @@ type calendarDemo struct {
 	choices []calendar.Choice
 }
 
-// calendarDemos is keyed by State because the constrained demo model has no
-// field for these; a State is painted on one thread at a time.
-var calendarDemos = map[*State]*calendarDemo{}
-
 func (state *State) initializeCalendar() {
 	state.calendarDemo()
 	// The calendars open on this month with the day after tomorrow chosen, so
@@ -334,7 +330,7 @@ func (state *State) initializeCalendar() {
 }
 
 func (state *State) calendarDemo() *calendarDemo {
-	if demo := calendarDemos[state]; demo != nil {
+	if demo := state.models().calendar; demo != nil {
 		return demo
 	}
 	demo := &calendarDemo{}
@@ -351,7 +347,7 @@ func (state *State) calendarDemo() *calendarDemo {
 		state.calendarTurn(months, demo.count)
 		return gfx.EventResult{Handled: true}
 	}
-	calendarDemos[state] = demo
+	state.models().calendar = demo
 	return demo
 }
 

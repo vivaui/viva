@@ -551,15 +551,11 @@ func (painter *painter) pointerAtInside() bool {
 // updateHover resolves the pointer against the current routing regions. Press
 // capture and application pointer events are independent of this lookup.
 func (painter *painter) updateHover(inside, secondaryPress bool) bool {
-	var hit input.Region
-	var onSurface bool
+	var hit input.PointerHit
 	if inside {
-		hit, _, onSurface = painter.focus.Router().PointerAt(painter.pointerAt.X, painter.pointerAt.Y, secondaryPress)
+		hit = painter.focus.Router().PointerAt(painter.pointerAt.X, painter.pointerAt.Y, secondaryPress)
 	}
-	var disabled gfx.ID
-	if inside {
-		disabled = painter.focus.Router().DisabledAt(painter.pointerAt.X, painter.pointerAt.Y)
-	}
+	onSurface, disabled := hit.OnSurface, hit.HoveredDisabled
 	changed := painter.pointer.Hovered() != hit.Target || painter.pointer.HoveredRole() != hit.Role || painter.onSurface != onSurface ||
 		painter.pointer.HoveredDisabled() != disabled
 	painter.pointer.SetHovered(hit.Target)

@@ -157,25 +157,21 @@ type carouselDemo struct {
 	view2 carousel.State
 }
 
-// carouselDemos is keyed by State because the constrained demo model has no
-// field for this example; a State is painted on one thread at a time.
-var carouselDemos = map[*State]*carouselDemo{}
-
 func (state *State) initializeCarousel() {
 	demo := &carouselDemo{state: state}
 	demo.view.Draw = demo.draw
 	demo.view2.Draw = demo.draw
-	carouselDemos[state] = demo
+	state.models().carousel = demo
 }
 
 func carouselDemoFor(state *State) *carouselDemo {
-	if demo := carouselDemos[state]; demo != nil {
+	if demo := state.models().carousel; demo != nil {
 		return demo
 	}
 	demo := &carouselDemo{state: state}
 	demo.view.Draw = demo.draw
 	demo.view2.Draw = demo.draw
-	carouselDemos[state] = demo
+	state.models().carousel = demo
 	return demo
 }
 

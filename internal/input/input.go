@@ -223,60 +223,41 @@ func (router *Router) HitTestRegion(x float32, y float32) (Region, bool) {
 	return router.regions[index], true
 }
 
-// PointerAt is what a pointer move needs in one pass: the front-most region the
-// pointer is on, and whether it is on a surface that says so (see
-// Region.BlockSurface) rather than on a control. Both answers come from the same
-// search, so a move costs one scan of the regions, as HitTestRegion alone did.
-// A secondary press also finds a disabled region that declares
-// SecondaryWhenDisabled; the press that starts a context menu is the only one
-// that does.
-func (router *Router) PointerAt(x float32, y float32, secondaryPress bool) (Region, bool, bool) {
-	for index := len(router.regions) - 1; index >= 0; index-- {
-		region := router.regions[index]
-		if !contains(region.Bounds, x, y) {
-			continue
-		}
-		if region.Blocks {
-			// A surface is opaque: the point is on it and on nothing declared
-			// before it, so no control is under the pointer here.
-			if router.activeScope.IsZero() || region.Scope == router.activeScope {
-				return Region{}, false, region.BlockSurface
-			}
-			continue
-		}
-		if router.hitAvailable(region) || secondaryPress && router.secondaryAvailable(region) {
-			return region, true, false
-		}
-	}
-	return Region{}, false, false
+// PointerHit separates the event target from the frontmost disabled
+// control that may show a hint. A zero target never takes a press.
+type PointerHit struct {
+	Region
+	OnSurface       bool
+	HoveredDisabled Target
 }
 
-// DisabledAt is the disabled control the pointer rests on, or zero. It is the
-// front-most region under the point, and it counts only while no enabled
-// control or opaque surface lies in front of it, so it names what the user
-// sees under the pointer. A disabled control is never the hovered target
-// PointerAt returns; this is how the application learns of it to describe it.
-func (router *Router) DisabledAt(x float32, y float32) Target {
-	for index := len(router.regions) - 1; index >= 0; index-- {
-		region := router.regions[index]
-		if !contains(region.Bounds, x, y) {
+// PointerAt resolves both answers in one front-to-back walk. A label can
+// route a press but is transparent to the disabled-control hint. A disabled
+// region can show its own hint while routing a press to a control below.
+func (router *Router) PointerAt(x, y float32, secondaryPress bool) (hit PointerHit) {
+	for i := len(router.regions) - 1; i >= 0; i-- {
+		r := &router.regions[i]
+		if !contains(r.Bounds, x, y) || !router.scopeAvailable(*r) {
 			continue
 		}
-		if region.Blocks {
-			if router.activeScope.IsZero() || region.Scope == router.activeScope {
-				return Target{}
-			}
+		if r.Blocks {
+			hit.OnSurface = hit.Target.IsZero() && r.BlockSurface
+			return hit
+		}
+		if r.Target.IsZero() {
 			continue
 		}
-		if region.Label || region.Target.IsZero() || !router.scopeAvailable(region) {
-			continue
+		if r.Disabled && !r.Label && hit.HoveredDisabled.IsZero() {
+			hit.HoveredDisabled = r.Target
 		}
-		if region.Disabled {
-			return region.Target
+		if hit.Target.IsZero() && (!r.Disabled || secondaryPress && r.SecondaryWhenDisabled) {
+			hit.Region = *r
 		}
-		return Target{}
+		if !hit.Target.IsZero() && (!r.Label || !hit.HoveredDisabled.IsZero()) {
+			return hit
+		}
 	}
-	return Target{}
+	return hit
 }
 
 func (router *Router) scopeAvailable(region Region) bool {
@@ -709,13 +690,6 @@ func (router *Router) focusAvailable(target Target) bool {
 
 func (router *Router) hitAvailable(region Region) bool {
 	return !region.Target.IsZero() && !region.Disabled &&
-		(router.activeScope.IsZero() || region.Scope == router.activeScope)
-}
-
-// secondaryAvailable is hitAvailable for a secondary press: a disabled region
-// that declares SecondaryWhenDisabled is also a target of one.
-func (router *Router) secondaryAvailable(region Region) bool {
-	return region.Disabled && region.SecondaryWhenDisabled && !region.Target.IsZero() &&
 		(router.activeScope.IsZero() || region.Scope == router.activeScope)
 }
 

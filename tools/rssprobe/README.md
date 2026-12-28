@@ -35,7 +35,7 @@ build flags and the binary. The scenarios a resident-memory decision needs:
 On macOS run the binary from a terminal with the probe around it. On the Linux
 test machine, drive the window through `tools/testenv`'s API and keep rssprobe
 on the host side. On the Windows machine, run it through `tools/realwin`; the
-probe reads `tasklist` there, so no extra tools are needed.
+probe reads the working set through K32GetProcessMemoryInfo. CSV fields use -1 for unavailable samples. The final RSS is the last successful reading.
 
 ## Reading the numbers
 

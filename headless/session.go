@@ -52,6 +52,8 @@ type Session struct {
 	// marks are the inputs delivered lately enough for the overlay to show, and
 	// showInput says a recording is drawing them.
 	marks     []inputMark
+	keysAt    time.Duration
+	keysText  string
 	showInput bool
 }
 
@@ -270,7 +272,7 @@ func (session *Session) Rest() error {
 // Hit returns the front-most reachable region whose accessibility label is
 // exactly label, or failing that contains it (case-insensitively).
 func (session *Session) Hit(label string) (gfx.Hit, bool) {
-	hits := session.driver.Snapshot().Hits
+	hits := session.canvas.Hits()
 	for index := len(hits) - 1; index >= 0; index-- {
 		hit := hits[index]
 		if hit.Label == label && session.reachable(hit) {
@@ -309,7 +311,7 @@ func (session *Session) ClickLabel(label string) error {
 
 // Texts returns every text the application painted, in paint order.
 func (session *Session) Texts() []string {
-	painted := session.driver.Snapshot().Texts
+	painted := session.canvas.Texts()
 	values := make([]string, len(painted))
 	for index, value := range painted {
 		values[index] = value.Value
@@ -319,8 +321,8 @@ func (session *Session) Texts() []string {
 
 // HasText reports whether any painted text contains substring.
 func (session *Session) HasText(substring string) bool {
-	for _, value := range session.Texts() {
-		if strings.Contains(value, substring) {
+	for _, value := range session.canvas.Texts() {
+		if strings.Contains(value.Value, substring) {
 			return true
 		}
 	}
@@ -410,7 +412,7 @@ func (session *Session) CheckStrict() error {
 	if !session.options.Strict {
 		return nil
 	}
-	hits := session.driver.Snapshot().Hits
+	hits := session.canvas.Hits()
 	ids := map[gfx.ID]bool{}
 	labels := map[string]bool{}
 	for _, hit := range hits {
