@@ -438,12 +438,37 @@ type pendingRegistration struct {
 type linuxStatusItem struct {
 	notifier *statusNotifier
 	name     string
+	id       string
 	tooltip  string
 	icon     platform.StatusIcon
 	iconFile string
 	onClick  func(platform.StatusClick)
 	menu     *dbusmenu.Object // nil for an icon without a menu
 	removed  atomic.Bool
+}
+
+// nextItemID returns a stable, PID-free StatusNotifierItem Id for this process.
+// The StatusNotifierItem specification expects Id to stay consistent across
+// restarts so shells remember tray placement, while the D-Bus service name
+// carries the PID to stay unique on the session bus.
+func (notifier *statusNotifier) nextItemID() string {
+	base := notificationAppName()
+	for slot := 1; ; slot++ {
+		candidate := base
+		if slot > 1 {
+			candidate = fmt.Sprintf("%s-%d", base, slot)
+		}
+		taken := false
+		for _, item := range notifier.items {
+			if item.id == candidate {
+				taken = true
+				break
+			}
+		}
+		if !taken {
+			return candidate
+		}
+	}
 }
 
 // AddStatusItem registers an icon with the desktop's StatusNotifier host.
@@ -476,10 +501,14 @@ func (services *desktopServices) AddStatusItem(config platform.StatusItemConfig)
 		services.dropStatusIfEmpty()
 		return nil, fmt.Errorf("%w: no StatusNotifier host", platform.ErrStatusAreaUnavailable)
 	}
+	// Remove may have run earlier in this callback. Release old bus names
+	// before reusing their stable IDs, keeping this connection for the new item.
+	notifier.releaseRemovedItems()
 	notifier.nextID++
 	item := &linuxStatusItem{
 		notifier: notifier, tooltip: config.Tooltip, icon: config.Icon, onClick: config.OnClick,
 		name: fmt.Sprintf("org.kde.StatusNotifierItem-%d-%d", os.Getpid(), notifier.nextID),
+		id:   notifier.nextItemID(),
 	}
 	if config.Menu != nil {
 		item.menu = dbusmenu.New(config.Menu)
@@ -678,6 +707,11 @@ func (services *desktopServices) drainStatusRemovals() {
 	if notifier == nil {
 		return
 	}
+	notifier.releaseRemovedItems()
+	services.dropStatusIfEmpty()
+}
+
+func (notifier *statusNotifier) releaseRemovedItems() {
 	notifier.mu.Lock()
 	names := notifier.removals
 	notifier.removals = nil
@@ -690,7 +724,6 @@ func (services *desktopServices) drainStatusRemovals() {
 			delete(notifier.items, name)
 		}
 	}
-	services.dropStatusIfEmpty()
 }
 
 // handle answers one call made to an icon.
@@ -869,7 +902,7 @@ func (item *linuxStatusItem) writeProperty(e *dbus.Encoder, name string) bool {
 		e.String("ApplicationStatus")
 	case "Id":
 		e.Variant("s")
-		e.String(item.name)
+		e.String(item.id)
 	case "Title":
 		e.Variant("s")
 		e.String(item.tooltip)

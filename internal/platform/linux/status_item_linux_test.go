@@ -17,7 +17,7 @@ func testItem() *linuxStatusItem {
 	for index := 0; index < len(pixels); index += 4 {
 		copy(pixels[index:], []byte{10, 20, 30, 255})
 	}
-	return &linuxStatusItem{name: "org.kde.StatusNotifierItem-1-1", tooltip: "Sessions", icon: platform.StatusIcon{Size: 4, RGBA: pixels}}
+	return &linuxStatusItem{name: "org.kde.StatusNotifierItem-1-1", id: "test-app", tooltip: "Sessions", icon: platform.StatusIcon{Size: 4, RGBA: pixels}}
 }
 
 func TestStatusPreviewDisableWithoutLinuxHoverEvents(t *testing.T) {
