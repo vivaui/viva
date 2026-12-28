@@ -84,6 +84,47 @@ func TestEntryRejects(t *testing.T) {
 	}
 }
 
+func TestLocalizedDesktopEntry(t *testing.T) {
+	entry := Entry{
+		Name: "Notes", Comment: "Take notes", Keywords: []string{"text"}, Exec: "notes",
+		Locales: Locales{
+			"de_DE.UTF-8": {Name: "Notizen"},
+			"zh_CN":       {Name: "笔记", Comment: "写笔记", Keywords: []string{"文字", "a;b"}},
+			"fr":          {Comment: "Écrire\nune note"},
+			"sr@Latn":     {Name: `A\B`},
+		},
+	}
+	data, err := entry.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `Name[de_DE.UTF-8]=Notizen
+Comment[fr]=Écrire\nune note
+Name[sr@Latn]=A\\B
+Name[zh_CN]=笔记
+Comment[zh_CN]=写笔记
+Keywords[zh_CN]=文字;a\;b;
+`
+	if !strings.Contains(string(data), want) {
+		t.Errorf("localized keys in locale order:\n%s\nwant\n%s", data, want)
+	}
+}
+
+func TestLocalizedKeysRequireValidLocalesAndDefaults(t *testing.T) {
+	for _, locale := range []string{"", "zh-CN", "de]", "en]\nExec=other\nName[fr", "us@", "fra_FR."} {
+		entry := Entry{Name: "Notes", Exec: "notes", Locales: Locales{locale: {Name: "N"}}}
+		if _, err := entry.Bytes(); err == nil {
+			t.Errorf("accepted locale %q", locale)
+		}
+	}
+	for _, text := range []Localization{{Comment: "Bonjour"}, {Keywords: []string{"texte"}}, {Name: "bad\x01"}} {
+		entry := Entry{Name: "Notes", Exec: "notes", Locales: Locales{"fr": text}}
+		if _, err := entry.Bytes(); err == nil {
+			t.Errorf("accepted %+v", text)
+		}
+	}
+}
+
 func TestURLSchemesAddTheLinkFieldAndMimeTypes(t *testing.T) {
 	data, err := Entry{Name: "N", Exec: "n", URLSchemes: []string{"ssh", "telnet"}}.Bytes()
 	if err != nil {

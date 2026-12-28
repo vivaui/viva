@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/vivaui/viva/tools/desktopentry"
 )
 
 // LinuxCategories are the freedesktop.org main categories a menu entry can be
@@ -50,8 +52,22 @@ func (manifest *Manifest) validateLinux() error {
 	if linux.Category != "" && !slices.Contains(LinuxCategories, linux.Category) {
 		return fail("category", "%q is not a freedesktop main category; use one of: %s", linux.Category, strings.Join(LinuxCategories, ", "))
 	}
-	if hasControl(linux.Comment) {
-		return fail("comment", "must be a single line without control characters")
+	base := desktopentry.Localization{Name: manifest.App.Name, Comment: linux.Comment, Keywords: linux.Keywords}
+	if err := validateMenuText("linux", linux.Comment, linux.Keywords); err != nil {
+		return err
+	}
+	locales, err := linux.Locales.CheckedKeys(base)
+	if err != nil {
+		return fail("locales", "%v", err)
+	}
+	for _, locale := range locales {
+		text := linux.Locales[locale]
+		if hasControl(text.Name) {
+			return fmt.Errorf("[linux.locales.%s] name: must be a single line without control characters", locale)
+		}
+		if err := validateMenuText("linux.locales."+locale, text.Comment, text.Keywords); err != nil {
+			return err
+		}
 	}
 	if linux.Maintainer != "" && !maintainerPattern.MatchString(linux.Maintainer) {
 		return fail("maintainer", "%q must look like Name <name@example.com>", linux.Maintainer)
@@ -72,9 +88,16 @@ func (manifest *Manifest) validateLinux() error {
 			return fail("arch_depends", "%q is not an Arch dependency such as libxcb or libxcb>=1.16", dependency)
 		}
 	}
-	for _, keyword := range linux.Keywords {
+	return nil
+}
+
+func validateMenuText(table, comment string, keywords []string) error {
+	if hasControl(comment) {
+		return fmt.Errorf("[%s] comment: must be a single line without control characters", table)
+	}
+	for _, keyword := range keywords {
 		if keyword == "" || strings.Contains(keyword, ";") || hasControl(keyword) {
-			return fail("keywords", "%q must be non-empty and cannot contain ; or control characters", keyword)
+			return fmt.Errorf("[%s] keywords: %q must be non-empty and cannot contain ; or control characters", table, keyword)
 		}
 	}
 	return nil

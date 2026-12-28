@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vivaui/viva/tools/desktopentry"
 	"github.com/vivaui/viva/tools/linuxicon"
 	"github.com/vivaui/viva/tools/mimeinfo"
 )
@@ -98,6 +99,7 @@ func TestCheckRuntime(t *testing.T) {
 
 func TestEntriesLayout(t *testing.T) {
 	spec := sample()
+	spec.Locales = desktopentry.Locales{"zh_CN": {Name: "笔记"}}
 	entries, err := spec.Entries()
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +143,7 @@ func TestEntriesLayout(t *testing.T) {
 		t.Error("the root and usr/share desktop entries differ")
 	}
 	for _, want := range []string{
-		"Name=Fixture Notes\n", "Comment=Takes notes\n", "Exec=fixture-notes %U\n", "Icon=fixture-notes\n",
+		"Name=Fixture Notes\n", "Name[zh_CN]=笔记\n", "Comment=Takes notes\n", "Exec=fixture-notes %U\n", "Icon=fixture-notes\n",
 		"Categories=Development;\n", "Keywords=notes;text;\n", "Terminal=false\n",
 		"MimeType=application/x-fixture-notes-note;x-scheme-handler/notes;\n",
 	} {

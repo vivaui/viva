@@ -32,6 +32,13 @@ depends = ["libfoo1 (>= 1.2)"]
 keywords = ["notes", "text"]
 `
 
+const localizedLinuxTOML = linuxTOML + `
+[linux.locales.zh_CN]
+name = "笔记"
+comment = "记录笔记"
+keywords = ["笔记", "文本"]
+`
+
 func packageLinuxFixture(t *testing.T, toml string, iconSize int) string {
 	t.Helper()
 	dir := fixture(t, toml)
@@ -97,7 +104,7 @@ func arMembers(t *testing.T, data []byte) map[string][]byte {
 }
 
 func TestPackageLinuxMakesATarball(t *testing.T) {
-	dir := packageLinuxFixture(t, linuxTOML, 512)
+	dir := packageLinuxFixture(t, localizedLinuxTOML, 512)
 	output, err := runLinuxPackage(t, dir)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, output)
@@ -134,7 +141,11 @@ func TestPackageLinuxMakesATarball(t *testing.T) {
 		t.Error("the program is not an ELF executable")
 	}
 	desktop := string(contents[root+"fixture-notes.desktop"])
-	for _, want := range []string{"Name=Fixture Notes\n", "Comment=Takes notes\n", "Exec=fixture-notes\n", "Icon=fixture-notes\n", "Categories=Development;\n", "Keywords=notes;text;\n", "Terminal=false\n"} {
+	for _, want := range []string{
+		"Name=Fixture Notes\n", "Comment=Takes notes\n", "Exec=fixture-notes\n", "Icon=fixture-notes\n",
+		"Categories=Development;\n", "Keywords=notes;text;\n", "Terminal=false\n",
+		"Name[zh_CN]=笔记\n", "Comment[zh_CN]=记录笔记\n", "Keywords[zh_CN]=笔记;文本;\n",
+	} {
 		if !strings.Contains(desktop, want) {
 			t.Errorf("the desktop file lacks %q:\n%s", want, desktop)
 		}
@@ -145,7 +156,7 @@ func TestPackageLinuxMakesATarball(t *testing.T) {
 }
 
 func TestPackageLinuxMakesADeb(t *testing.T) {
-	dir := packageLinuxFixture(t, linuxTOML, 256)
+	dir := packageLinuxFixture(t, localizedLinuxTOML, 256)
 	output, err := runLinuxPackage(t, dir, "--format", "deb")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, output)
@@ -172,6 +183,9 @@ func TestPackageLinuxMakesADeb(t *testing.T) {
 		}
 	}
 	names, headers, contents := readTarGz(t, members["data.tar.gz"])
+	if desktop := contents["./usr/share/applications/dev.example.notes.desktop"]; !bytes.Contains(desktop, []byte("Comment[zh_CN]=记录笔记\n")) {
+		t.Errorf("missing localized desktop comment:\n%s", desktop)
+	}
 	if headers["./usr/bin/fixture-notes"] == nil || headers["./usr/bin/fixture-notes"].Mode != 0o755 {
 		t.Errorf("the program is missing or not executable: %v", names)
 	}

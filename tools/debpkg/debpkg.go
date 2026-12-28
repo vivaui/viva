@@ -50,6 +50,7 @@ type Package struct {
 	Description string
 	Category    string
 	Keywords    []string
+	Locales     desktopentry.Locales
 	// URLSchemes are the link schemes the application opens.
 	URLSchemes []string
 	// FileTypes are the document types the application opens.
@@ -136,7 +137,7 @@ func (pkg Package) check() error {
 func (pkg Package) DesktopEntry() ([]byte, error) {
 	entry := desktopentry.Entry{
 		Name: pkg.Name, Comment: pkg.Comment, Exec: pkg.Executable,
-		Categories: []string{pkg.Category}, Keywords: pkg.Keywords, StartupWMClass: pkg.Executable,
+		Categories: []string{pkg.Category}, Keywords: pkg.Keywords, Locales: pkg.Locales, StartupWMClass: pkg.Executable,
 		URLSchemes: pkg.URLSchemes, MimeTypes: mimeinfo.Types(pkg.FileTypes),
 	}
 	if len(pkg.Icons) > 0 {
