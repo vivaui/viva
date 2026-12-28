@@ -25,8 +25,15 @@ type SegmentedControl struct {
 	pressed  gfx.ID
 	focused  gfx.ID
 	disabled bool
+	look     style.SegmentStyle
 	// tabStop is the one segment Tab reaches; arrows move among the others.
 	tabStop gfx.ID
+}
+
+// Style overrides the colors of this control without changing its geometry.
+func (control SegmentedControl) Style(look style.SegmentStyle) SegmentedControl {
+	control.look = look
+	return control
 }
 
 // BeginSegmentedControl starts a segmented choice declaration. Each enabled,
@@ -72,16 +79,15 @@ func (control SegmentedControl) rovingTabStop() gfx.ID {
 	return gfx.ID{}
 }
 
-// SegmentedControlWidth is the narrowest width at which every option's label is
-// whole with the theme's control padding on both sides of it. The options are of
-// equal width, so it is the widest label's, times their number: a control given
-// less than this cuts its longest label.
+// SegmentedControlWidth gives each equal segment room for the widest label
+// and the theme padding. Short labels still get a square hit target at the
+// theme's control height.
 func SegmentedControlWidth(canvas *gfx.Canvas, theme gfx.Theme, options []SegmentOption) float32 {
 	var widest float32
 	for _, option := range options {
 		widest = max(widest, canvas.TextWidthWeight(option.Label, theme.Metrics.FontSizeM, gfx.WeightMedium))
 	}
-	return float32(len(options)) * (widest + 2*theme.Metrics.PadControlX)
+	return float32(len(options)) * max(theme.Metrics.ControlHeight, widest+2*theme.Metrics.PadControlX)
 }
 
 // SegmentedControlResult is what painting a segmented control reports back.
@@ -134,12 +140,21 @@ func (control SegmentedControl) Paint() SegmentedControlResult {
 	}
 	radius := metrics.RadiusControl
 
+	border := control.theme.Border
+	if control.look.Borderless {
+		border = gfx.Color{}
+	}
+	if control.look.Track.Alpha > 0 && !control.disabled {
+		control.theme.Muted = control.look.Track
+	}
 	trackFill := control.theme.Muted
 	if control.disabled {
 		trackFill = control.theme.CardElevated
 	}
-	if control.theme.Background.Alpha < 1 {
-		paintBordered(control.canvas, control.theme, control.bounds, radius, control.theme.Border, trackFill)
+	if control.look.Borderless {
+		control.canvas.Rounded(control.bounds, radius, trackFill)
+	} else if control.theme.Background.Alpha < 1 {
+		paintBordered(control.canvas, control.theme, control.bounds, radius, border, trackFill)
 	} else {
 		control.canvas.RoundedBorder(control.bounds, radius, 1, control.theme.Border, trackFill)
 	}
@@ -153,6 +168,9 @@ func (control SegmentedControl) Paint() SegmentedControlResult {
 	// Every option emits exactly one surface rectangle. Resting choices use the
 	// track color, so interaction changes colors without shifting scene nodes.
 	palette := newSegmentPalette(&control.theme, control.disabled)
+	if control.look.Selected.Alpha > 0 && !control.disabled {
+		palette.selected = control.look.Selected
+	}
 	for index, option := range control.options {
 		bounds := control.segmentBounds(index, count)
 		surface := segmentedControlInset(bounds, 2)
@@ -181,7 +199,7 @@ func (control SegmentedControl) Paint() SegmentedControlResult {
 	// Separators are always present in the command stream. Boundaries touching
 	// the selected pill become transparent, preserving both the visual capsule
 	// and retained command identity.
-	separatorColor := control.theme.Border
+	separatorColor := border
 	separatorTop := control.bounds.Y + control.bounds.Height*0.28
 	separatorHeight := control.bounds.Height * 0.44
 	for index := 1; index < len(control.options); index++ {
