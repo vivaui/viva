@@ -282,7 +282,10 @@ func (n *InputNumber) View(label string, value *float64) ui.Box {
 		if !n.fieldID.IsZero() {
 			options = n.fieldOpt[:]
 		}
-		field := ui.TextFieldBase(&n.field, label, n.hint, options...).Grow(1).MinHeight(height).
+		// Keep TextField's edit menu, including Copy on a read-only number.
+		// Only its surface belongs to the enclosing row.
+		field := ui.TextField(&n.field, label, n.hint, options...).Grow(1).MinHeight(height).
+			Background(gfx.Color{}).Border(0, gfx.Color{}).Shadow(gfx.ShadowNone).
 			PadSides(0, inset, 0, theme.Metrics.TextInsetX())
 		field.OnKey(n.keyFn)
 		if field.Submitted() {
@@ -297,7 +300,7 @@ func (n *InputNumber) View(label string, value *float64) ui.Box {
 		if step(n.increase, plusIcon, *value >= n.max) {
 			n.stepBy(1)
 		}
-		now := ui.Canvas().Focused() == n.field.ID && !n.field.ID.IsZero()
+		now := n.field.HasEditFocus()
 		if n.focused && !now {
 			n.commit()
 		} else if now {
