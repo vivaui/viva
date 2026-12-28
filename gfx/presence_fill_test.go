@@ -10,7 +10,14 @@ import (
 )
 
 func TestFadingPanelCoversEachControlPixelOnce(t *testing.T) {
+	testFadingPanel(t, 1)
+	testFadingPanel(t, 1.5)
+}
+
+func testFadingPanel(t *testing.T, scale float32) {
 	var c gfx.Canvas
+	c.SetPixelScale(scale)
+	px := func(x float32) int { return int(x*scale + 0.5) }
 	var now time.Duration
 	c.SetClock(func() time.Duration { return now })
 	white, blue := gfx.RGB(255, 255, 255), gfx.RGB(0, 0, 255)
@@ -31,7 +38,7 @@ func TestFadingPanelCoversEachControlPixelOnce(t *testing.T) {
 	}
 	draw(0, true)
 	var renderer raster.Rasterizer
-	pixels := raster.NewCanvas(100, 60)
+	pixels := raster.NewCanvas(px(100), px(60))
 	for _, at := range []int{50, 150} {
 		if at > 100 {
 			draw(100, true)
@@ -42,22 +49,29 @@ func TestFadingPanelCoversEachControlPixelOnce(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		renderer.Draw(pixels, raster.Params{}, frame.Rectangles, nil)
-		// The field and panel share a colour. A differently coloured control
-		// replaces the panel just as completely, including along its curved edge.
-		for _, p := range []struct {
-			x, y int
-			red  byte
-		}{{5, 15, 128}, {50, 15, 128}, {50, 42, 0}, {10, 32, 128}} {
-			off := p.y*pixels.Stride + p.x*4
-			if r, a := pixels.Pix[off+2], pixels.Pix[off+3]; r != p.red || a != 128 {
-				t.Errorf("%dms at (%d,%d): red %d, alpha %d, want red %d, alpha 128", at, p.x, p.y, r, a, p.red)
+		renderer.Draw(pixels, raster.Params{Scale: scale}, frame.Rectangles, nil)
+		check := func(x, y int, want [4]byte) {
+			t.Helper()
+			off := y*pixels.Stride + x*4
+			if got := [4]byte(pixels.Pix[off:]); got != want {
+				t.Errorf("scale %g, %dms at (%d,%d): BGRA %v, want %v", scale, at, x, y, got, want)
 			}
 		}
-		for y := 30; y < 54; y++ {
-			for x := 7; x < 93; x++ {
+		halfWhite, halfBlue := [4]byte{128, 128, 128, 128}, [4]byte{128, 0, 0, 128}
+		// At both scales the border is one device pixel wide.
+		check(px(5), px(15), halfWhite)
+		check(px(10), px(15), halfBlue)
+		check(px(10)+1, px(15), halfWhite)
+		check(px(50), px(15), halfWhite)
+		check(px(50), px(42), halfBlue)
+		check(px(10), px(32), halfWhite)
+		// Neither control may leave a seam on its curved edges.
+	seams:
+		for y := px(6); y < px(54); y++ {
+			for x := px(7); x < px(93); x++ {
 				if a := pixels.Pix[y*pixels.Stride+x*4+3]; a != 128 {
-					t.Fatalf("%dms: opacity seam at (%d,%d): alpha %d, want 128", at, x, y, a)
+					t.Errorf("scale %g, %dms: opacity seam at (%d,%d): alpha %d, want 128", scale, at, x, y, a)
+					break seams
 				}
 			}
 		}
