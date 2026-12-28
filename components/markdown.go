@@ -1632,7 +1632,9 @@ func edgeTrim(text string, size float32) float32 {
 	if r, _ := utf8.DecodeRuneInString(text); trimsAtEdge(r) {
 		trim += size / 2
 	}
-	if r, _ := utf8.DecodeLastRuneInString(text); trimsAtEdge(r) {
+	// The tokenizer also keeps closing marks outside the full-width ranges
+	// (such as an ellipsis) on the preceding atom. They can lose width too.
+	if r, _ := utf8.DecodeLastRuneInString(text); trimsAtEdge(r) || closesLine(r) {
 		trim += size / 2
 	}
 	return trim

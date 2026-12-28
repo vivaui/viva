@@ -1008,6 +1008,8 @@ func trimmingMarkdownCanvas(measured *int) *gfx.Canvas {
 func TestMarkdownLinesFullOfPunctuationStayInsideTheColumn(t *testing.T) {
 	const text = "权限、模型、终端、历史、归档、搜索，都（按源码）重做；「提问」、排队、回顾、通知，也一样。"
 	sources := map[string]string{
+		"ellipsis":       strings.Repeat("甲……", 6),
+		"ASCII closing":  strings.Repeat("甲!", 6),
 		"one span":       strings.Repeat(text, 6),
 		"several spans":  strings.Repeat("权限、模型、终端、历史，**归档、搜索、提问、排队**；回顾、通知、", 6),
 		"code in a line": strings.Repeat("权限、模型、终端、历史、归档、搜索，`go`、回顾、通知。", 6),
