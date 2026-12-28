@@ -118,6 +118,36 @@ func TestControlClaimsThePartsItPaintsUnderTheCallersNames(t *testing.T) {
 	}
 }
 
+// A key typed in a part that is a text field or a terminal is left to the text service:
+// neither the control's Key nor a bare Shortcut of the page may take it.
+func TestAPartThatIsAFieldKeepsWhatIsTypedInIt(t *testing.T) {
+	for _, test := range []struct {
+		role  gfx.Role
+		types bool
+	}{{gfx.RoleTextField, true}, {gfx.RoleTerminal, true}, {gfx.RoleButton, false}} {
+		p, canvas := identityPage()
+		var typed []string
+		handlers := Handlers{Role: gfx.RoleGroup, Key: func(event gfx.KeyEvent) gfx.EventResult {
+			typed = append(typed, event.Text)
+			return gfx.EventResult{Handled: true}
+		}}
+		paintIdentities(p, canvas, func() {
+			Control("View", &handlers).Size(40, 20).Draw(func(d *DrawContext) {
+				d.Canvas.HitWithOptions(handlers.Parts().At(3), d.Rect, "Part", gfx.HitOptions{Role: test.role})
+			})
+		})
+		part := handlers.Parts().At(3)
+		if got := p.typing(part); got != test.types {
+			t.Errorf("role %v: typing = %v", test.role, got)
+		}
+		result := p.onShortcut(gfx.KeyEvent{Text: "1", Target: part})
+		if result.Handled == test.types || (len(typed) == 0) != test.types {
+			t.Errorf("role %v: handled %v, the control got %q", test.role, result.Handled, typed)
+		}
+		p.Close()
+	}
+}
+
 func TestControlOwnerTransferInvalidatesTheFormerScope(t *testing.T) {
 	p, canvas := identityPage()
 	var handlers Handlers
