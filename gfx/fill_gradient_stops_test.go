@@ -215,3 +215,18 @@ func TestThemeWithOpacityFadesEveryColor(t *testing.T) {
 		t.Error("full opacity changed the theme")
 	}
 }
+func TestFillGradientRespectsClipRounded(t *testing.T) {
+	var canvas Canvas
+	canvas.ClipRounded(Rect{Width: 100, Height: 100}, 20)
+	canvas.FillGradient(Rect{Width: 100, Height: 100}, 0, 90, []GradientStop{Stop(0, gradientRed), Stop(0.5, gradientGreen), Stop(1, gradientBlue)})
+	points, _ := meshVertexColors(&canvas)
+	if len(points) == 0 {
+		t.Fatal("nothing painted")
+	}
+	for _, point := range points {
+		dx, dy := min(point.X, 100-point.X), min(point.Y, 100-point.Y)
+		if dx < 20 && dy < 20 && math.Hypot(float64(20-dx), float64(20-dy)) > 20.01 {
+			t.Fatalf("%+v lies outside the rounded clip corner", point)
+		}
+	}
+}
