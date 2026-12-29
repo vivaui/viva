@@ -498,3 +498,85 @@ func TestPresenceMovesAQuadLabel(t *testing.T) {
 		t.Fatalf("tint = %+v, want the caller's %+v (the fade is in the label colour)", texts[0].Tint, quad.Tint)
 	}
 }
+
+func TestPresenceFollowsCubicBezierMotion(t *testing.T) {
+	var canvas Canvas
+	frames := newTestFrames(&canvas)
+	motion := CubicBezierMotion(100*time.Millisecond, 0.3, 1.5, 0.3, 1)
+	curve := CubicBezier(0.3, 1.5, 0.3, 1)
+	presence := Presence{
+		Motion:   motion,
+		Fade:     true,
+		SlideIn:  Point{X: 100},
+		SlideOut: Point{X: 100},
+	}
+	step := func(at time.Duration, open bool) (x, alpha float32, ok bool) {
+		canvas.Reset()
+		frames.at(at, func() {
+			if open {
+				canvas.BeginPresence(Item(1), 0, presence, Point{})
+				canvas.Fill(Rect{Width: 20, Height: 20}, Color{Alpha: 1})
+				canvas.EndPresence()
+			}
+		})
+		if len(canvas.Rectangles()) == 0 {
+			return 0, 0, false
+		}
+		r := canvas.Rectangles()[0]
+		return r.Bounds.X, r.Color.Alpha, true
+	}
+
+	step(0, true)
+	// Mid-entrance with overshoot curve: progress > 1 slides slightly past 0,
+	// while alpha stays clamped to [0, 1].
+	x, alpha, ok := step(50*time.Millisecond, true)
+	progress := curve(0.5)
+	if !ok || progress <= 1 {
+		t.Fatalf("expected overshoot curve progress > 1 at 0.5, got %v (ok=%v)", progress, ok)
+	}
+	if wantX := 100 * (1 - progress); math.Abs(float64(x-wantX)) > 1e-4 {
+		t.Fatalf("entering slide x = %v, want %v", x, wantX)
+	}
+	if alpha != 1 {
+		t.Fatalf("entering overshoot alpha = %v, want clamped 1", alpha)
+	}
+	// Settle at end, then close at 100ms+... (first unseen frame starts leaving)
+	// and sample 30ms into the exit.
+	step(100*time.Millisecond, true)
+	step(130*time.Millisecond, false)
+	x, alpha, ok = step(140*time.Millisecond, false)
+	earlyExit := 1 - curve(0.1)
+	if !ok || earlyExit <= 0 || earlyExit >= 1 {
+		t.Fatalf("expected early exit progress in (0, 1), got %v (ok=%v)", earlyExit, ok)
+	}
+	if wantX := 100 * (1 - earlyExit); math.Abs(float64(x-wantX)) > 1e-4 {
+		t.Fatalf("early leaving slide x = %v, want %v", x, wantX)
+	}
+	if math.Abs(float64(alpha-earlyExit)) > 1e-4 {
+		t.Fatalf("early leaving alpha = %v, want %v", alpha, earlyExit)
+	}
+	x, alpha, ok = step(160*time.Millisecond, false)
+	exitProgress := 1 - curve(0.3)
+	if !ok {
+		t.Fatal("leaving overlay was not painted")
+	}
+	if wantX := 100 * (1 - exitProgress); math.Abs(float64(x-wantX)) > 1e-4 {
+		t.Fatalf("leaving slide x = %v, want %v", x, wantX)
+	}
+	if exitProgress >= 0 {
+		t.Fatalf("expected overshoot exit progress < 0 at 0.3, got %v", exitProgress)
+	}
+	if alpha != 0 {
+		t.Fatalf("leaving overshoot alpha = %v, want clamped 0", alpha)
+	}
+}
+
+func TestPresenceScaleFollowsBezierOvershoot(t *testing.T) {
+	p := Presence{Scale: 0.8, SlideIn: Point{X: 100}, Fade: true}
+	progress := CubicBezier(0.3, 1.5, 0.3, 1)(0.5)
+	tr := p.transform(Point{}, progress, false)
+	want := p.Scale + (1-p.Scale)*progress
+	if tr.scale != want {
+		t.Fatalf("progress=%v slide=%v alpha=%v scale=%v unclamped=%v", progress, tr.offset.X, tr.alpha, tr.scale, want)
+	}
+}

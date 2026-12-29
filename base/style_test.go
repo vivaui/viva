@@ -231,6 +231,41 @@ func TestTransitionFadesBetweenLooksAndSettles(t *testing.T) {
 	}
 }
 
+func TestTransitionWithCubicBezierMotionFollowsCurve(t *testing.T) {
+	canvas := testCanvas()
+	var view View
+	now := time.Duration(0)
+	canvas.SetClock(func() time.Duration { return now })
+	motion := gfx.CubicBezierMotion(100*time.Millisecond, 0.16, 1, 0.3, 1)
+	curve := gfx.CubicBezier(0.16, 1, 0.3, 1)
+	theme := gfx.LightTheme()
+	theme.Transition = motion
+	frame := func(at time.Duration, hovered bool) gfx.Color {
+		now = at
+		canvas.Reset()
+		var id gfx.ID
+		if hovered {
+			id = styleRow
+		}
+		canvas.SetInteraction(id, gfx.ID{}, gfx.ID{}, false)
+		canvas.BeginFrame()
+		var row Box
+		view.Draw(canvas, theme, gfx.Rect{Width: 300, Height: 100}, func(f *Frame) {
+			row = f.Row().Size(100, 40).Background(colorRest).Hit(styleRow, "row").
+				Hover(Look{}.Background(colorHover)).Transition()
+		})
+		canvas.EndFrame()
+		return fillOf(t, canvas, row)
+	}
+	frame(0, false)
+	frame(time.Second, true)
+	got := frame(time.Second+30*time.Millisecond, true)
+	want := colorRest.Mix(colorHover, curve(0.3))
+	if got.Red != want.Red || got.Green != want.Green || got.Blue != want.Blue || got.Alpha != want.Alpha {
+		t.Fatalf("transition color at 0.3 = %+v, want %+v", got, want)
+	}
+}
+
 func TestOpacityFadesAnElementAndWhatIsInsideIt(t *testing.T) {
 	canvas := testCanvas()
 	var view View

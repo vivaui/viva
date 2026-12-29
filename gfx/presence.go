@@ -173,11 +173,7 @@ func (canvas *Canvas) BeginPresence(id ID, slot uint8, presence Presence, pivot 
 		entry.seen = state.frame
 		entry.presence, entry.pivot = presence, pivot
 		if entry.to != 1 {
-			entry.from = entry.value(now)
-			entry.to = 1
-			entry.start = now
-			entry.duration = presence.Motion.Duration
-			entry.easing = presence.Motion.Easing
+			entry.retarget(now, 1, presence.Motion)
 		}
 		open.entry = index
 		canvas.noteTransition(transitionPresence, id, slot)
@@ -206,7 +202,7 @@ func (canvas *Canvas) EndPresence() {
 		state.animating = true
 		canvas.noteTime() // an overlay on its way in must be painted until it is there
 	}
-	if progress < 1 {
+	if progress != 1 {
 		entry.presence.apply(canvas, open, entry.pivot, progress, false)
 		state.recordHitMotions(canvas, open, entry.presence.transform(entry.pivot, progress, false).hitMotion())
 	}
@@ -217,7 +213,8 @@ func (canvas *Canvas) EndPresence() {
 func (presence Presence) transform(pivot Point, progress float32, leaving bool) presenceTransform {
 	transform := presenceTransform{pivot: pivot, scale: 1, alpha: 1}
 	if presence.Scale > 0 && presence.Scale != 1 {
-		transform.scale = Lerp(presence.Scale, 1, progress)
+		// Geometry follows the curve beyond its endpoints, just like the slide.
+		transform.scale = presence.Scale + (1-presence.Scale)*progress
 	}
 	slide := presence.SlideIn
 	if leaving {
@@ -225,7 +222,11 @@ func (presence Presence) transform(pivot Point, progress float32, leaving bool) 
 	}
 	transform.offset = Point{X: slide.X * (1 - progress), Y: slide.Y * (1 - progress)}
 	if presence.Fade {
-		transform.alpha = progress
+		if !(progress > 0) {
+			transform.alpha = 0
+		} else if progress < 1 {
+			transform.alpha = progress
+		}
 	}
 	return transform
 }
@@ -307,11 +308,7 @@ func (state *motionState) leave(canvas *Canvas) {
 				continue
 			}
 			if entry.to != 0 {
-				entry.from = entry.value(now)
-				entry.to = 0
-				entry.start = now
-				entry.duration = entry.presence.Motion.Duration
-				entry.easing = entry.presence.Motion.Easing
+				entry.retarget(now, 0, entry.presence.Motion)
 			}
 			if entry.settled(now) {
 				continue
@@ -776,7 +773,7 @@ func reverseTriangles(triangles []Triangle) {
 // is not worth one per frame, so a label moves with the overlay but keeps its size.
 func (presence Presence) apply(canvas *Canvas, open presenceOpen, pivot Point, progress float32, leaving bool) {
 	transform := presence.transform(pivot, progress, leaving)
-	if presence.Fade && progress < 1 {
+	if presence.Fade && transform.alpha < 1 {
 		vectorizePanel(canvas, open)
 		vectorizeBorderBackings(canvas, open.rectangles)
 	}

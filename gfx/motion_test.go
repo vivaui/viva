@@ -2,6 +2,7 @@ package gfx
 
 import (
 	"math"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -884,4 +885,196 @@ func BenchmarkSpringAnimate(b *testing.B) {
 			}
 		})
 	}
+}
+
+func typeContainsPointers(typ reflect.Type) bool {
+	switch typ.Kind() {
+	case reflect.Pointer, reflect.UnsafePointer, reflect.Slice, reflect.Map, reflect.Func, reflect.Chan, reflect.Interface, reflect.String:
+		return true
+	case reflect.Array:
+		return typeContainsPointers(typ.Elem())
+	case reflect.Struct:
+		for i := range typ.NumField() {
+			if typeContainsPointers(typ.Field(i).Type) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestMotionAndThemeRemainComparableAndPointerFree(t *testing.T) {
+	a := CubicBezierMotion(200*time.Millisecond, 0.2, 0.8, 0.2, 1)
+	b := CubicBezierMotion(200*time.Millisecond, 0.2, 0.8, 0.2, 1)
+	c := CubicBezierMotion(200*time.Millisecond, 0.3, 0.8, 0.2, 1)
+	if a != b {
+		t.Fatalf("identical CubicBezierMotions were not equal: %+v != %+v", a, b)
+	}
+	if a == c {
+		t.Fatalf("distinct CubicBezierMotions compared equal: %+v == %+v", a, c)
+	}
+	themeA := LightTheme()
+	themeA.Transition = a
+	themeB := LightTheme()
+	themeB.Transition = b
+	themeC := LightTheme()
+	themeC.Transition = c
+	if themeA != themeB {
+		t.Fatal("themes with identical CubicBezierMotion transitions did not compare equal")
+	}
+	if themeA == themeC {
+		t.Fatal("themes with different CubicBezierMotion transitions compared equal")
+	}
+	if typeContainsPointers(reflect.TypeOf(motionSlot{})) {
+		t.Fatal("motionSlot must remain pointer-free")
+	}
+	if typeContainsPointers(reflect.TypeOf(poseEntry{})) {
+		t.Fatal("poseEntry must remain pointer-free")
+	}
+}
+
+func TestCubicBezierMotionMatchesCubicBezier(t *testing.T) {
+	cases := []struct {
+		name           string
+		x1, y1, x2, y2 float32
+	}{
+		{"custom", 0.16, 1, 0.3, 1},
+		{"overshoot-above", 0.3, 1.4, 0.3, 1},
+		{"overshoot-below", 0.6, -0.4, 0.7, 1},
+		{"clamped-x", -0.5, 0.2, 1.5, 0.8},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var canvas Canvas
+			frames := newTestFrames(&canvas)
+			motion := CubicBezierMotion(100*time.Millisecond, tc.x1, tc.y1, tc.x2, tc.y2)
+			curve := CubicBezier(tc.x1, tc.y1, tc.x2, tc.y2)
+			frames.at(0, func() { canvas.Animate(Item(1), 0, 0, motion) })
+			frames.at(time.Second, func() { canvas.Animate(Item(1), 0, 1, motion) })
+			for step := 1; step < 20; step++ {
+				progress := float32(step) / 20
+				at := time.Second + time.Duration(step*5)*time.Millisecond
+				var got float32
+				frames.at(at, func() { got = canvas.Animate(Item(1), 0, 1, motion) })
+				want := curve(progress)
+				if math.Abs(float64(got-want)) > 1e-6 {
+					t.Fatalf("at %.2f: got %v, want %v", progress, got, want)
+				}
+			}
+			var end float32
+			frames.at(time.Second+100*time.Millisecond, func() { end = canvas.Animate(Item(1), 0, 1, motion) })
+			if end != 1 || canvas.Animating() {
+				t.Fatalf("end = %v animating=%v, want settled at 1", end, canvas.Animating())
+			}
+		})
+	}
+}
+
+func TestCubicBezierMotionGuardsNaNAndClampsX(t *testing.T) {
+	nan := float32(math.NaN())
+	m := CubicBezierMotion(100*time.Millisecond, nan, nan, nan, nan)
+	if m.Control != [4]float32{0, 0, 0, 0} {
+		t.Fatalf("NaN control points = %v, want zeroed", m.Control)
+	}
+	clamped := CubicBezierMotion(100*time.Millisecond, -2, -0.5, 3, 1.8)
+	if clamped.Control != [4]float32{0, -0.5, 1, 1.8} {
+		t.Fatalf("clamped control points = %v, want [0 -0.5 1 1.8]", clamped.Control)
+	}
+	var canvas Canvas
+	frames := newTestFrames(&canvas)
+	frames.at(0, func() { canvas.Animate(Item(1), 0, 0, m) })
+	frames.at(time.Second, func() { canvas.Animate(Item(1), 0, 1, m) })
+	var mid float32
+	frames.at(time.Second+50*time.Millisecond, func() { mid = canvas.Animate(Item(1), 0, 1, m) })
+	if math.IsNaN(float64(mid)) || mid < 0 || mid > 1 {
+		t.Fatalf("NaN-guarded bezier mid = %v", mid)
+	}
+	if EaseCubicBezier.At(nan) != 0 || EaseInOut.At(nan) != 0 || CubicBezier(0.4, 0, 0.2, 1)(nan) != 0 {
+		t.Fatal("NaN progress did not return 0")
+	}
+}
+
+func TestSpringTakesPrecedenceOverCubicBezier(t *testing.T) {
+	var springCanvas, bezierCanvas Canvas
+	springFrames := newTestFrames(&springCanvas)
+	bezierFrames := newTestFrames(&bezierCanvas)
+
+	springFirst := Motion{
+		Duration: 300 * time.Millisecond,
+		Easing:   EaseCubicBezier,
+		Control:  [4]float32{0, 0, 1, 1},
+		Spring:   true,
+		Bounce:   0.5,
+	}
+	pureSpring := SpringMotion(300*time.Millisecond, 0.5)
+
+	springFrames.at(0, func() { springCanvas.Animate(Item(1), 0, 0, springFirst) })
+	bezierFrames.at(0, func() { bezierCanvas.Animate(Item(1), 0, 0, pureSpring) })
+	springFrames.at(time.Second, func() { springCanvas.Animate(Item(1), 0, 1, springFirst) })
+	bezierFrames.at(time.Second, func() { bezierCanvas.Animate(Item(1), 0, 1, pureSpring) })
+
+	for step := 1; step <= 20; step++ {
+		at := time.Second + time.Duration(step*15)*time.Millisecond
+		var got, want float32
+		springFrames.at(at, func() { got = springCanvas.Animate(Item(1), 0, 1, springFirst) })
+		bezierFrames.at(at, func() { want = bezierCanvas.Animate(Item(1), 0, 1, pureSpring) })
+		if got != want {
+			t.Fatalf("at %v: got %v, want %v (Spring must take precedence over EaseCubicBezier)", at, got, want)
+		}
+	}
+}
+
+func TestWarmCubicBezierAnimateDoesNotAllocate(t *testing.T) {
+	var canvas Canvas
+	frames := newTestFrames(&canvas)
+	motion := CubicBezierMotion(150*time.Millisecond, 0.22, 1, 0.36, 1)
+	paint := func(target float32) {
+		for id := uint32(1); id <= 64; id++ {
+			canvas.Animate(Item(int(id)), 0, target, motion)
+		}
+	}
+	frames.at(0, func() { paint(0) })
+	now := time.Duration(0)
+	allocations := testing.AllocsPerRun(100, func() {
+		now += 8 * time.Millisecond
+		frames.at(now, func() { paint(float32(now / (150 * time.Millisecond) % 2)) })
+	})
+	if allocations != 0 {
+		t.Fatalf("warm CubicBezierMotion frames allocate %v times", allocations)
+	}
+}
+
+func BenchmarkAnimateCubicBezier64(b *testing.B) {
+	var canvas Canvas
+	frames := newTestFrames(&canvas)
+	motion := CubicBezierMotion(150*time.Millisecond, 0.4, 0, 0.2, 1)
+	frames.at(0, func() {
+		for id := uint32(1); id <= 64; id++ {
+			canvas.Animate(Item(int(id)), 0, 0, motion)
+		}
+	})
+	b.ReportAllocs()
+	b.ResetTimer()
+	for index := range b.N {
+		frames.now += 8 * time.Millisecond
+		target := float32(index & 1)
+		canvas.BeginFrame()
+		for id := uint32(1); id <= 64; id++ {
+			canvas.Animate(Item(int(id)), 0, target, motion)
+		}
+		canvas.EndFrame()
+	}
+}
+
+func BenchmarkEasingCubicBezier(b *testing.B) {
+	slot := motionSlot{
+		easing:  EaseCubicBezier,
+		control: [4]float32{0.4, 0, 0.2, 1},
+	}
+	b.ReportAllocs()
+	var sink float32
+	for index := range b.N {
+		sink += slot.factor(float32(index&1023) / 1024)
+	}
+	_ = sink
 }
