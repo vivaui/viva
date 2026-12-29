@@ -1,6 +1,9 @@
 package gfx
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 // Presence describes how one overlay enters and leaves: a dialog fading in and
 // out while it grows from 95% of its size, a menu sliding a few pixels from the
@@ -464,6 +467,14 @@ func (transform presenceTransform) color(color Color) Color {
 	return color
 }
 
+// Reconstruct RoundedBorder's inset at device precision. Subtracting
+// snapped coordinates can give a slightly different width on each axis.
+func (canvas *Canvas) borderPair(backing, fill Rectangle) bool {
+	width := canvas.roundToDevice(fill.Bounds.X - backing.Bounds.X)
+	return width > 0 && width <= hairline && backing.Layer == fill.Layer && backing.HasClip == fill.HasClip &&
+		backing.Bounds.Inset(All(width)) == fill.Bounds
+}
+
 // vectorizeBorderBackings turns the backing of every RoundedBorder painted
 // since first into a vector ring. A fade multiplies the opacity of each shape,
 // so a backing left under the fill would show through it for as long as the
@@ -473,16 +484,168 @@ func vectorizeBorderBackings(canvas *Canvas, first int) {
 	last := len(canvas.rectangles) - 1
 	for index := first; index < last; index++ {
 		backing, fill := canvas.rectangles[index], canvas.rectangles[index+1]
-		width := fill.Bounds.X - backing.Bounds.X
-		if width <= 0 || width > hairline || backing.Layer != fill.Layer || backing.HasClip != fill.HasClip ||
-			fill.Bounds.Y-backing.Bounds.Y != width ||
-			backing.Bounds.Width-fill.Bounds.Width != 2*width || backing.Bounds.Height-fill.Bounds.Height != 2*width {
+		if !canvas.borderPair(backing, fill) {
 			continue
 		}
-		appendRoundedBorderRing(canvas, backing, fill)
+		if backing.Color.Alpha > 0 {
+			appendRoundedBorderRing(canvas, backing, fill)
+		}
 		canvas.rectangles[index].Color = Color{}
 		index++
 	}
+}
+
+// A solid control inside a solid panel covers the panel. Fading both at the
+// same pixel would instead stack two partial opacities. Tile the panel and its
+// opaque insets so each pixel along a shared edge belongs to just one face.
+// Only disjoint, unclipped holes are valid input to earcut.
+func vectorizePanel(canvas *Canvas, open presenceOpen) {
+	rects := canvas.rectangles[open.rectangles:]
+	for len(rects) > 1 && (rects[0].Color.Alpha == 0 || canvas.borderPair(rects[0], rects[1])) {
+		rects = rects[1:]
+	}
+	if len(rects) < 2 || rects[0].Color.Alpha != 1 || canvas.ClipRadius() > 0 {
+		return
+	}
+	panel := rects[0]
+	if panel.HasClip && !contains(panel.ClipOf, panel.Bounds) {
+		return
+	}
+	// Bound the overlap checks and tessellation for a view with many small marks.
+	var indices [maxPanelFills + 1]int
+	var outlines [maxPanelFills + 1]panelOutline
+	outlines[0].outer = Clip{Bounds: panel.Bounds, Radius: panel.Radius}
+	n := 1
+next:
+	for i := 1; i < len(rects); i++ {
+		r := rects[i]
+		b := r.Bounds
+		if r.Layer != panel.Layer || r.Color.Alpha != 1 || b.Width <= 0 || b.Height <= 0 ||
+			b.X <= panel.Bounds.X || b.Y <= panel.Bounds.Y || b.Right() >= panel.Bounds.Right() || b.Bottom() >= panel.Bounds.Bottom() ||
+			outlines[0].outer.reachesRoundedCorner(b) || r.HasClip && !contains(r.ClipOf, b) {
+			continue
+		}
+		for _, o := range outlines[1:n] {
+			h := o.outer.Bounds
+			if h.Right() >= b.X && b.Right() >= h.X && h.Bottom() >= b.Y && b.Bottom() >= h.Y {
+				continue next
+			}
+		}
+		indices[n] = i
+		outlines[n] = panelOutline{outer: Clip{Bounds: b, Radius: r.Radius}}
+		if i+1 < len(rects) && canvas.borderPair(r, rects[i+1]) {
+			i++
+			fill := rects[i]
+			if fill.Color.Alpha != 1 || fill.HasClip && !contains(fill.ClipOf, fill.Bounds) {
+				continue
+			}
+			outlines[n].inner = Clip{Bounds: fill.Bounds, Radius: fill.Radius}
+		}
+		n++
+		if n == len(indices) {
+			break
+		}
+	}
+	if n == 1 {
+		return
+	}
+	faces := canvas.panelTriangles(outlines[:n])
+	if len(faces) == 0 {
+		return
+	}
+	insertTrianglesByOrder(canvas, open.triangles, len(faces), func(i int) Triangle {
+		face := faces[i]
+		r := rects[indices[face.fill]+int(face.inset)]
+		return Triangle{
+			Points: face.points, EdgeMask: face.edges, Color: r.Color, Layer: r.Layer,
+			ClipOf: r.ClipOf, HasClip: r.HasClip, Order: r.Order,
+		}
+	})
+	for i, index := range indices[:n] {
+		rects[index].Color = Color{}
+		if outlines[i].inner != (Clip{}) {
+			rects[index+1].Color = Color{}
+		}
+	}
+}
+
+// The outer contour cuts the hole in the panel. A bordered control has a
+// second contour separating its backing from the immediately following fill.
+type panelOutline struct {
+	outer, inner Clip
+}
+
+func (canvas *Canvas) panelTriangles(outlines []panelOutline) []ringTriangle {
+	for _, entry := range canvas.rings {
+		if slices.Equal(entry.outlines, outlines) {
+			return entry.triangles
+		}
+	}
+	faces := canvas.buildPanelTriangles(outlines)
+	if len(faces) > 0 {
+		canvas.cacheRing(ringCacheEntry{outlines: slices.Clone(outlines), triangles: faces})
+	}
+	return faces
+}
+
+func (canvas *Canvas) buildPanelTriangles(outlines []panelOutline) []ringTriangle {
+	// A border with a solid interior is itself a panel with one plain inset.
+	// Build these first because triangulation reuses the canvas scratch.
+	var borders [maxPanelFills + 1][]ringTriangle
+	for i, o := range outlines {
+		if o.inner != (Clip{}) {
+			borders[i] = canvas.buildPanelTriangles([]panelOutline{{outer: o.outer}, {outer: o.inner}})
+			if len(borders[i]) == 0 {
+				return nil
+			}
+		}
+	}
+	canvas.ringPoints, canvas.ringEnds = canvas.ringPoints[:0], canvas.ringEnds[:0]
+	for _, outline := range outlines {
+		canvas.ringPoints = appendRoundedRectContour(canvas.ringPoints, outline.outer.Bounds, outline.outer.Radius)
+		canvas.ringEnds = append(canvas.ringEnds, int32(len(canvas.ringPoints)))
+	}
+	canvas.triangulateRings()
+	s := &canvas.earcut
+	if len(s.triangles) == 0 || len(s.ends) != len(outlines) {
+		return nil
+	}
+	// An n-vertex convex inset takes n-2 triangles.
+	count := len(s.triangles) / 3
+	for i := 1; i < len(s.ends); i++ {
+		if borders[i] != nil {
+			count += len(borders[i])
+		} else {
+			count += int(s.ends[i]-s.ends[i-1]) - 2
+		}
+	}
+	if count > maxRingTriangles {
+		return nil
+	}
+	faces := make([]ringTriangle, 0, count)
+	outer := *s
+	outer.ends = outer.ends[:1]
+	for at := 0; at < len(s.triangles); at += 3 {
+		points, edges := outer.triangle(at)
+		faces = append(faces, ringTriangle{points: points, edges: edges})
+	}
+	for i := 1; i < len(s.ends); i++ {
+		if borders[i] != nil {
+			for _, face := range borders[i] {
+				// Both sides of the border meet another face. Feather only
+				// the outside of the parent panel.
+				face.edges = 0
+				face.inset, face.fill = face.fill, uint8(i)
+				faces = append(faces, face)
+			}
+			continue
+		}
+		points := s.points[s.ends[i-1]:s.ends[i]]
+		for k := 2; k < len(points); k++ {
+			faces = append(faces, ringTriangle{points: [3]Point{points[0], points[k-1], points[k]}, fill: uint8(i)})
+		}
+	}
+	return faces
 }
 
 // ringKey names one border ring's geometry: only the two rounded rectangles
@@ -492,20 +655,40 @@ type ringKey struct {
 	backingRadius, fillRadius float32
 }
 
-// ringCacheEntry keeps the triangles of one border ring. A fade vectorizes the
-// same geometry on every frame, so the ear clipping is done once instead.
+// A cached triangle holds only geometry. The paint supplies the colour,
+// clip and order of the panel (fill zero) or control. For a bordered control,
+// inset is 0 for the border and 1 for the following fill rectangle.
+type ringTriangle struct {
+	points             [3]Point
+	edges, fill, inset uint8
+}
+
+// A fade uses the same border or panel geometry on every frame.
 type ringCacheEntry struct {
 	key       ringKey
-	triangles []Triangle
+	outlines  []panelOutline
+	triangles []ringTriangle
 }
 
 // ringCacheCap bounds the retained rings; an overlay uses one or two, and a
 // page that cycles through many distinct borders must not keep them all.
-const ringCacheCap = 8
+const (
+	maxPanelFills    = 64
+	ringCacheCap     = 8
+	maxRingTriangles = 4096
+)
+
+func (canvas *Canvas) cacheRing(entry ringCacheEntry) {
+	if len(canvas.rings) >= ringCacheCap {
+		copy(canvas.rings, canvas.rings[1:])
+		canvas.rings = canvas.rings[:len(canvas.rings)-1]
+	}
+	canvas.rings = append(canvas.rings, entry)
+}
 
 func appendRoundedBorderRing(canvas *Canvas, backing, fill Rectangle) {
 	key := ringKey{backing: backing.Bounds, fill: fill.Bounds, backingRadius: backing.Radius, fillRadius: fill.Radius}
-	var cached []Triangle
+	var cached []ringTriangle
 	for index := range canvas.rings {
 		if canvas.rings[index].key == key {
 			cached = canvas.rings[index].triangles
@@ -517,7 +700,7 @@ func appendRoundedBorderRing(canvas *Canvas, backing, fill Rectangle) {
 	if cached != nil {
 		for _, triangle := range cached {
 			canvas.triangles = append(canvas.triangles, Triangle{
-				Points:  triangle.Points,
+				Points:  triangle.points,
 				Color:   backing.Color,
 				Layer:   backing.Layer,
 				ClipOf:  backing.ClipOf,
@@ -540,17 +723,13 @@ func appendRoundedBorderRing(canvas *Canvas, backing, fill Rectangle) {
 		// cleared: it is the same paint, so it shares that paint's order.
 		triangle.Order = backing.Order
 	}
-	if cached == nil && last-first > 0 && last-first <= 4096 {
-		entry := ringCacheEntry{key: key, triangles: make([]Triangle, last-first)}
+	if cached == nil && last-first > 0 && last-first <= maxRingTriangles {
+		entry := ringCacheEntry{key: key, triangles: make([]ringTriangle, last-first)}
 		for index := range entry.triangles {
 			triangle := canvas.triangles[first+index]
-			entry.triangles[index] = Triangle{Points: triangle.Points}
+			entry.triangles[index] = ringTriangle{points: triangle.Points}
 		}
-		if len(canvas.rings) >= ringCacheCap {
-			copy(canvas.rings, canvas.rings[1:])
-			canvas.rings = canvas.rings[:len(canvas.rings)-1]
-		}
-		canvas.rings = append(canvas.rings, entry)
+		canvas.cacheRing(entry)
 	}
 	if first == last {
 		return
@@ -597,21 +776,20 @@ func reverseTriangles(triangles []Triangle) {
 // is not worth one per frame, so a label moves with the overlay but keeps its size.
 func (presence Presence) apply(canvas *Canvas, open presenceOpen, pivot Point, progress float32, leaving bool) {
 	transform := presence.transform(pivot, progress, leaving)
-	transform.apply(canvas, open, presence.Fade, presence.Fade && progress < 1)
+	if presence.Fade && progress < 1 {
+		vectorizePanel(canvas, open)
+		vectorizeBorderBackings(canvas, open.rectangles)
+	}
+	transform.apply(canvas, open, presence.Fade)
 }
 
 // apply places and fades everything the canvas painted since open began. fade
-// multiplies every colour by the transform's alpha; vectorize turns rounded
-// border backings into rings first, which a fade that is not complete needs so
-// the backing does not show through the fill.
-func (transform presenceTransform) apply(canvas *Canvas, open presenceOpen, fade, vectorize bool) {
+// multiplies every colour by the transform's alpha.
+func (transform presenceTransform) apply(canvas *Canvas, open presenceOpen, fade bool) {
 	for index := open.hoverHints; index < len(canvas.hoverHints); index++ {
 		canvas.hoverHints[index].Bounds = transform.rect(canvas.hoverHints[index].Bounds)
 	}
 	moving := transform.scale != 1 || transform.offset != (Point{})
-	if vectorize {
-		vectorizeBorderBackings(canvas, open.rectangles)
-	}
 	if transform.turned() {
 		transform.turnRectangles(canvas, open)
 	}
@@ -774,27 +952,20 @@ func (transform presenceTransform) turnRectangles(canvas *Canvas, open presenceO
 	}
 	canvas.poseShapes = shapes
 	canvas.rectangles = canvas.rectangles[:open.rectangles]
-	insertTrianglesByOrder(canvas, open.triangles, shapes)
+	insertTrianglesByOrder(canvas, open.triangles, len(shapes), func(i int) Triangle { return shapes[i] })
 }
 
-// insertTrianglesByOrder merges shapes, which are in paint order, into the
-// triangles of the group from first on, so that the list stays in paint order.
-func insertTrianglesByOrder(canvas *Canvas, first int, shapes []Triangle) {
-	if len(shapes) == 0 {
-		return
-	}
-	existing := canvas.triangles[first:]
-	merged := canvas.poseMerge[:0]
-	left, right := 0, 0
-	for left < len(existing) || right < len(shapes) {
-		if right >= len(shapes) || (left < len(existing) && existing[left].Order < shapes[right].Order) {
-			merged = append(merged, existing[left])
-			left++
-		} else {
-			merged = append(merged, shapes[right])
-			right++
+// Merge the new faces in paint order, working backwards so no second copy
+// of the group is needed. Equal orders keep the new faces first.
+func insertTrianglesByOrder(canvas *Canvas, first, count int, face func(int) Triangle) {
+	end := len(canvas.triangles)
+	canvas.triangles = slices.Grow(canvas.triangles, count)[:end+count]
+	for i := count - 1; i >= 0; i-- {
+		t := face(i)
+		for end > first && canvas.triangles[end-1].Order >= t.Order {
+			end--
+			canvas.triangles[end+i+1] = canvas.triangles[end]
 		}
+		canvas.triangles[end+i] = t
 	}
-	canvas.poseMerge = merged
-	canvas.triangles = append(canvas.triangles[:first], merged...)
 }

@@ -422,6 +422,7 @@ func TestABorderInAFadingOverlayKeepsItsCornersAndLeavesItsInteriorToTheFill(t *
 
 func TestAFadingBorderRingKeepsItsClipAndPaintOrder(t *testing.T) {
 	var canvas Canvas
+	canvas.SetPixelScale(1.5) // a one-device-pixel inset is 2/3 of a point
 	frames := newTestFrames(&canvas)
 	clip := Rect{X: 1, Y: 2, Width: 90, Height: 30}
 	frames.at(0, func() {
@@ -433,7 +434,10 @@ func TestAFadingBorderRingKeepsItsClipAndPaintOrder(t *testing.T) {
 		canvas.EndPresence()
 	})
 	triangles := canvas.Triangles()
-	if len(triangles) < 2 || triangles[len(triangles)-1].Color.Blue != 1 {
+	if len(triangles) < 2 {
+		t.Fatal("the fading field lost its border ring at fractional scale")
+	}
+	if triangles[len(triangles)-1].Color.Blue != 1 {
 		t.Fatal("the border ring moved above a primitive painted after the field")
 	}
 	for _, triangle := range triangles[:len(triangles)-1] {
