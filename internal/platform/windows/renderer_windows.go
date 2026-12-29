@@ -67,20 +67,55 @@ type viewport struct{ X, Y, Width, Height, MinDepth, MaxDepth float32 }
 type scissorRect struct{ Left, Top, Right, Bottom int32 }
 
 // labelScissor is the part of the width by height target a label may paint:
-// all of it, or the label's clip, given in logical pixels, when a canvas clip
-// cuts it partway. visible is false when that clip leaves no pixel.
+// all of it, or the label's quad bounds and clip, given in logical pixels, when
+// warped or cut partway by a canvas clip. visible is false when nothing is left.
 func labelScissor(label platform.TextLabel, scale float32, width, height int) (rect scissorRect, visible bool) {
-	if !label.Clipped {
-		return scissorRect{Right: int32(width), Bottom: int32(height)}, true
+	left, top := int64(0), int64(0)
+	right, bottom := int64(width), int64(height)
+	if label.HasQuad {
+		minX, maxX := label.Quad[0].X, label.Quad[0].X
+		minY, maxY := label.Quad[0].Y, label.Quad[0].Y
+		for i := 1; i < 4; i++ {
+			minX = min(minX, label.Quad[i].X)
+			maxX = max(maxX, label.Quad[i].X)
+			minY = min(minY, label.Quad[i].Y)
+			maxY = max(maxY, label.Quad[i].Y)
+		}
+		left = max(int64(math.Floor(float64(minX*scale))), left)
+		top = max(int64(math.Floor(float64(minY*scale))), top)
+		right = min(int64(math.Ceil(float64(maxX*scale))), right)
+		bottom = min(int64(math.Ceil(float64(maxY*scale))), bottom)
 	}
-	left := max(int64(math.Floor(float64(label.Clip.X*scale))), 0)
-	top := max(int64(math.Floor(float64(label.Clip.Y*scale))), 0)
-	right := min(int64(math.Ceil(float64((label.Clip.X+label.Clip.Width)*scale))), int64(width))
-	bottom := min(int64(math.Ceil(float64((label.Clip.Y+label.Clip.Height)*scale))), int64(height))
+	if label.Clipped {
+		left = max(int64(math.Floor(float64(label.Clip.X*scale))), left)
+		top = max(int64(math.Floor(float64(label.Clip.Y*scale))), top)
+		right = min(int64(math.Ceil(float64((label.Clip.X+label.Clip.Width)*scale))), right)
+		bottom = min(int64(math.Ceil(float64((label.Clip.Y+label.Clip.Height)*scale))), bottom)
+	}
 	if right <= left || bottom <= top {
 		return scissorRect{}, false
 	}
 	return scissorRect{Left: int32(left), Top: int32(top), Right: int32(right), Bottom: int32(bottom)}, true
+}
+
+func quadArea2(first, second, third gfx.Point) float64 {
+	return (float64(second.X)-float64(first.X))*(float64(third.Y)-float64(first.Y)) -
+		(float64(second.Y)-float64(first.Y))*(float64(third.X)-float64(first.X))
+}
+
+// quadTextFrame packs a warped label's corners, UVs, tints, and diagonal
+// choice matching label_geometry.h:16-33 and gfx.Quad.
+func quadTextFrame(label platform.TextLabel) (mode uint32, quad [4][4]float32, tint [4][4]float32) {
+	mode = 2
+	if quadArea2(label.Quad[0], label.Quad[1], label.Quad[2])*quadArea2(label.Quad[1], label.Quad[3], label.Quad[2]) < 0 {
+		mode = 3
+	}
+	for i := range 4 {
+		quad[i] = [4]float32{label.Quad[i].X, label.Quad[i].Y, float32(i & 1), float32(i >> 1)}
+		c := label.Tint[i]
+		tint[i] = [4]float32{float32(c.Red), float32(c.Green), float32(c.Blue), float32(c.Alpha)}
+	}
+	return mode, quad, tint
 }
 
 type box struct{ Left, Top, Front, Right, Bottom, Back uint32 }
@@ -88,7 +123,9 @@ type frameConstants struct {
 	Width, Height  float32
 	InstanceOffset uint32
 	// TextMode is 0 for a label texture that is premultiplied color, 1 for one that
-	// holds the coverage of ClearType text per channel, blended with TextColor.
+	// holds the coverage of ClearType text per channel, blended with TextColor,
+	// 2 for a warped quad with diagonal (0,1,2)/(1,3,2), and 3 for a warped quad
+	// with flipped diagonal (0,1,3)/(0,3,2).
 	TextMode  uint32
 	Bounds    [4]float32
 	TextColor [4]float32
@@ -97,6 +134,10 @@ type frameConstants struct {
 	TextShape [4]float32
 	PixelSize float32
 	Padding   [3]float32
+	// TextQuad holds (pixelX, pixelY, u, v) for corners (TL, TR, BL, BR).
+	TextQuad [4][4]float32
+	// TextTint holds straight RGBA tint for corners (TL, TR, BL, BR).
+	TextTint [4][4]float32
 }
 
 type compositingBatchKind uint8
@@ -1015,18 +1056,18 @@ func (renderer *renderer) drawScene(width, height int, scale float32, clip sciss
 				}
 				frame.Bounds = label.quad(scale)
 				frame.TextShape = [4]float32{float32(label.label.Width), float32(label.label.Height), label.label.ImageRadius, label.label.ImageFade}
+				frame.TextMode = 0
 				if label.label.HasQuad {
 					// A warped label's quad is not its box: a rounded mask has no
-					// meaning on it.
+					// meaning on it, and ClearType LCD subpixel blending is disabled.
 					frame.TextShape[2] = 0
-				}
-				frame.TextMode = 0
-				if label.lcd {
+					frame.TextMode, frame.TextQuad, frame.TextTint = quadTextFrame(label.label)
+				} else if label.lcd {
 					frame.TextMode = 1
 					frame.TextColor = [4]float32{float32(label.label.Color.Red), float32(label.label.Color.Green), float32(label.label.Color.Blue), float32(label.label.Color.Alpha)}
 				}
 				comCall3(renderer.context, 8, 1, 1, uintptr(unsafe.Pointer(&label.view)))
-				if len(label.spans) == 0 {
+				if label.label.HasQuad || len(label.spans) == 0 {
 					if err := renderer.writeFrame(frame); err != nil {
 						return err
 					}

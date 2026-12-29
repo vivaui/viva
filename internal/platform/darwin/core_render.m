@@ -1453,8 +1453,8 @@ int viva_label_bitmap(
         if (layer == nil) {
             return 2;
         }
-        CGFloat pixelScale = MAX(1.0, ceil(scale));
-        CGFloat widthScale = [layer rasterWidthScale:scale];
+        // The CPU caller already sized the source bitmap at this scale.
+        // Metal's destination-dependent compression would shrink its ink twice.
         memset(pixels, 0, width * height * 4);
         CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
         CGContextRef context = CGBitmapContextCreate(
@@ -1466,12 +1466,11 @@ int viva_label_bitmap(
             [layer release];
             return 1;
         }
-        viva_prepare_text_context(context, pixelScale);
-        CGContextScaleCTM(context, widthScale / pixelScale, 1);
+        viva_prepare_text_context(context, scale);
         if (skip > 0) {
-            CGContextTranslateCTM(context, -(CGFloat)skip / widthScale, 0);
+            CGContextTranslateCTM(context, -(CGFloat)skip / scale, 0);
         }
-        [layer drawInContext:context pixelScale:pixelScale grid:NULL];
+        [layer drawInContext:context pixelScale:scale grid:NULL];
         CGContextRelease(context);
         [layer release];
         return 0;

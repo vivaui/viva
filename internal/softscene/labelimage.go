@@ -66,11 +66,12 @@ func rasterizeLabel(text Rasterizer, l platform.TextLabel, scale float32, canvas
 		}
 		return labelImage{pixels: platform.TightBitmap(l.Bitmap, width, height, l.BitmapStride), width: width, height: height}, true, nil
 	}
+	scale = platform.LabelRasterScale(&l, scale)
 	skip, width, height, wide, shown := textWindow(l, scale, canvasWidth, have)
 	if !shown {
 		return labelImage{}, false, nil
 	}
-	pixels, lcd, err := text.Rasterize(l, scale, skip, width, height, allowLCD, shift.buffer(width*height*4))
+	pixels, lcd, err := text.Rasterize(l, scale, skip, width, height, allowLCD && !l.HasQuad, shift.buffer(width*height*4))
 	if err != nil {
 		return labelImage{}, false, err
 	}
@@ -116,17 +117,51 @@ func placeLabel(l platform.TextLabel, scale float32, image labelImage, canvasWid
 		Image: len(l.Bitmap) > 0, Radius: l.ImageRadius, Fade: l.ImageFade,
 		ShapesBefore: l.ShapesBefore, LCD: image.lcd, Spans: image.spans,
 		Color: scene.Color{Red: float32(l.Color.Red), Green: float32(l.Color.Green), Blue: float32(l.Color.Blue), Alpha: float32(l.Color.Alpha)}}
-	if len(l.Bitmap) > 0 {
+	if len(l.Bitmap) > 0 && !l.HasQuad {
 		label.Width, label.Height = platform.DeviceExtent(l.X, l.Width, scale), platform.DeviceExtent(l.Y, l.Height, scale)
 		if label.Width != image.width || label.Height != image.height {
 			label.SourceWidth, label.SourceHeight = image.width, image.height
 		}
+	}
+	if l.HasQuad {
+		label.HasQuad = true
+		label.Radius = 0
+		label.LCD = false
+		label.Spans = nil
+		label.SourceWidth, label.SourceHeight = image.width, image.height
+		minX, maxX := l.Quad[0].X, l.Quad[0].X
+		minY, maxY := l.Quad[0].Y, l.Quad[0].Y
+		for i := range 4 {
+			point := l.Quad[i]
+			tint := l.Tint[i]
+			label.Quad[i] = scene.Point{X: point.X, Y: point.Y}
+			label.Tint[i] = scene.Color{Red: float32(tint.Red), Green: float32(tint.Green), Blue: float32(tint.Blue), Alpha: float32(tint.Alpha)}
+			minX = min(minX, point.X)
+			maxX = max(maxX, point.X)
+			minY = min(minY, point.Y)
+			maxY = max(maxY, point.Y)
+		}
+		left := max(int(math.Floor(float64(minX*scale))), 0)
+		top := max(int(math.Floor(float64(minY*scale))), 0)
+		right := min(int(math.Ceil(float64(maxX*scale))), canvasWidth)
+		bottom := min(int(math.Ceil(float64(maxY*scale))), canvasHeight)
+		if right <= left || bottom <= top {
+			return raster.Label{}, false
+		}
+		label.X, label.Y = left, top
+		label.Width, label.Height = right-left, bottom-top
 	}
 	if l.Clipped {
 		left := max(int(math.Floor(float64(l.Clip.X*scale))), 0)
 		top := max(int(math.Floor(float64(l.Clip.Y*scale))), 0)
 		right := min(int(math.Ceil(float64((l.Clip.X+l.Clip.Width)*scale))), canvasWidth)
 		bottom := min(int(math.Ceil(float64((l.Clip.Y+l.Clip.Height)*scale))), canvasHeight)
+		if l.HasQuad {
+			left = max(left, label.X)
+			top = max(top, label.Y)
+			right = min(right, label.X+label.Width)
+			bottom = min(bottom, label.Y+label.Height)
+		}
 		if right <= left || bottom <= top {
 			return raster.Label{}, false
 		}

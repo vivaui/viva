@@ -10,10 +10,13 @@ layout(push_constant) uniform Mask {
 
 layout(location = 0) in vec2 inUV;
 layout(location = 1) in vec2 inLocal;
+layout(location = 2) in vec4 inTint;
 layout(location = 0) out vec4 outColor;
 
 void main() {
     vec4 texel = texture(labelTexture, inUV);
+    // Both the texture and the tint are premultiplied before multiplication.
+    vec4 tint = vec4(inTint.rgb * inTint.a, inTint.a);
     float fade = clamp(1.0 - m.mask.w, 0.0, 1.0);
     float radius = min(m.mask.z, min(m.mask.x, m.mask.y) * 0.5);
     float coverage = 1.0;
@@ -26,5 +29,5 @@ void main() {
         float devicePixel = max(fwidth(inLocal.x), 1e-4);
         coverage = clamp(0.5 - distance / devicePixel, 0.0, 1.0);
     }
-    outColor = texel * (coverage * fade);
+    outColor = texel * tint * (coverage * fade);
 }
