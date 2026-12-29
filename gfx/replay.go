@@ -154,6 +154,11 @@ func (canvas *Canvas) Mark() Mark {
 // replayed is not declared, so a cache declares every part in such a paint.
 func (canvas *Canvas) Delivering() bool { return canvas.eventPass || canvas.hasPointer }
 
+// DeliveringClick reports whether this paint is the event pass of a click, whose
+// output is discarded and which a repaint always follows. It notes nothing, so
+// asking does not make the paint one that listens for clicks.
+func (canvas *Canvas) DeliveringClick() bool { return canvas.eventPass }
+
 // SpanSince is what the canvas painted since from, in this paint.
 func (canvas *Canvas) SpanSince(from Mark) Span { return Span{from: from, to: canvas.Mark()} }
 

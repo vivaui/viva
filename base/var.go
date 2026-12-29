@@ -131,9 +131,17 @@ func (core *varCore) owner() *Page {
 // has to paint again.
 func (core *varCore) touch() {
 	core.changed()
-	if p := core.owner(); p != nil && p.invalidator != nil {
+	if p := core.owner(); p != nil && p.invalidator != nil && !p.repaintFollows() {
 		p.invalidator.Invalidate()
 	}
+}
+
+// repaintFollows reports whether the page is being declared or painted for a
+// click: the pass a handler changes the application in, after which the runtime
+// repaints anyway. Asking for a frame there would paint the page once more.
+func (p *Page) repaintFollows() bool {
+	f := p.View.Frame
+	return p.drawing != 0 && f != nil && f.Surface != nil && f.Surface.DeliveringClick()
 }
 
 // readVar records that the scope being declared, or the derived value being
