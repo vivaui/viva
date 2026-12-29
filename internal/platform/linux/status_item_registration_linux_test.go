@@ -73,7 +73,7 @@ type polledStatusConnection struct{ fakeStatusConnection }
 
 func (*polledStatusConnection) FD() int { return 17 }
 
-func TestX11IgnoresStaleServiceDescriptor(t *testing.T) {
+func TestDesktopServicesIgnoreStaleX11Descriptor(t *testing.T) {
 	var application linuxApplication
 	const staleFD = 19
 	// No status item was ever installed. A stale input method event must
