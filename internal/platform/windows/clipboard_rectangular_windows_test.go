@@ -1,6 +1,7 @@
 package windows
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -437,5 +438,39 @@ func TestColumnClipboardNativeDiscardedMarkerIsNotGuessed(t *testing.T) {
 				t.Fatalf("marker = rectangular %v; want rectangular %v", rectangular, test.rectangular)
 			}
 		})
+	}
+}
+
+// An external producer can allocate an odd number of bytes for CF_UNICODETEXT.
+// Both a menu paste and a keyboard paste must stop at the UTF-16 terminator.
+func TestColumnClipboardNativePaddedUnicodeText(t *testing.T) {
+	state := columnClipboardWindow(t)
+	const want = "永中测试123"
+	units, err := syscall.UTF16FromString(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data []byte
+	for _, unit := range units {
+		data = binary.LittleEndian.AppendUint16(data, unit)
+	}
+	data = append(data, 0xff)
+	func() {
+		if err := openClipboardForWrite(state.window); err != nil {
+			t.Fatal(err)
+		}
+		defer closeClipboard.Call()
+		if ok, _, err := emptyClipboard.Call(); ok == 0 {
+			t.Fatal(err)
+		}
+		if err := setClipboardBlock(clipboardUnicodeText, data); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	if got, err := ClipboardText(); err != nil || got != want {
+		t.Errorf("menu read = %q, %v", got, err)
+	}
+	if got, column, err := ClipboardTextWithFormat(); err != nil || got != want || column {
+		t.Errorf("keyboard read = %q, column=%v, %v", got, column, err)
 	}
 }

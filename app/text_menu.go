@@ -142,8 +142,10 @@ func (painter *painter) clipboardEdit(action byte, read func() (string, error), 
 		return nil
 	}
 	event, changed, err := platform.TextClipboardEvent(input.ClipboardState(action), input.Secure, action, read, write)
+	// A failed clipboard transaction cancels the command without editing
+	// the selection. Only an error applying the edit belongs to the frame.
 	if err != nil || !changed {
-		return err
+		return nil
 	}
 	_, err = painter.applyTextEvent(event)
 	return err

@@ -164,7 +164,10 @@ func clipboardTextOpen() (string, error) {
 		return "", windowsCallError("read clipboard", callErr)
 	}
 	size, _, _ := globalSize.Call(handle)
-	if size == 0 || size > maxClipboardBytes || size%2 != 0 {
+	// GlobalSize bounds the allocation, not the text. CF_UNICODETEXT ends
+	// at the first UTF-16 NUL and may have an odd byte of padding. Only
+	// expose complete code units to UTF16ToString.
+	if size < 2 || size > maxClipboardBytes {
 		return "", fmt.Errorf("windows: invalid clipboard text size %d", size)
 	}
 	memory, _, callErr := globalLock.Call(handle)
@@ -173,11 +176,7 @@ func clipboardTextOpen() (string, error) {
 	}
 	defer globalUnlock.Call(handle)
 	values := unsafe.Slice((*uint16)(pointer(memory)), int(size/2))
-	end := 0
-	for end < len(values) && values[end] != 0 {
-		end++
-	}
-	return syscall.UTF16ToString(values[:end]), nil
+	return syscall.UTF16ToString(values), nil
 }
 
 var pngFormatOnce sync.Once

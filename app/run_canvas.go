@@ -60,7 +60,7 @@ func RunCanvas(config Config, canvas *gfx.Canvas) error {
 		return err
 	}
 	painter.setClipboardText = func(value string) { _ = nativeSetClipboardText(value) }
-	painter.clipboardReader = nativeClipboardText
+	painter.clipboardReader = readNativeMenuClipboard
 	painter.enableTextMenu(nativeTextMenus())
 	painter.setCursor = nativeSetCursor
 	painter.setCursorImage = nativeSetCursorImage
@@ -70,6 +70,15 @@ func RunCanvas(config Config, canvas *gfx.Canvas) error {
 	}
 	defer watchDesktopSettings(canvas, native.Waker)()
 	return runNative(native)
+}
+
+// Give a failed menu paste the same feedback as a keyboard paste.
+func readNativeMenuClipboard() (string, error) {
+	value, err := nativeClipboardText()
+	if err != nil {
+		_ = PlaySystemSound(SoundDefault)
+	}
+	return value, err
 }
 
 // frameChangeHandler adapts the application's frame callback to the platform's.
@@ -348,7 +357,7 @@ func prepareNativeWindow(config Config, canvas *gfx.Canvas) (platform.Config, *p
 		return platform.Config{}, nil, nil, err
 	}
 	painter.setClipboardText = func(value string) { _ = nativeSetClipboardText(value) }
-	painter.clipboardReader = nativeClipboardText
+	painter.clipboardReader = readNativeMenuClipboard
 	painter.enableTextMenu(nativeTextMenus())
 	painter.setCursor = nativeSetCursor
 	painter.setCursorImage = nativeSetCursorImage

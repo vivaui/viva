@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -9,7 +10,7 @@ import (
 
 // textMenuDriver is a window with one text field (and a button apart from it)
 // that asks for the system's text menu.
-func textMenuDriver(t *testing.T, editor *text.Editor, secure, handled bool, labels *TextMenuLabels) *Driver {
+func textMenuDriver(t testing.TB, editor *text.Editor, secure, handled bool, labels *TextMenuLabels) *Driver {
 	t.Helper()
 	config := Config{Title: "text menu", Width: 300, Height: 120, TextMenu: labels}
 	config.Paint = func(canvas *gfx.Canvas, _ gfx.Size) {
@@ -141,5 +142,57 @@ func TestTextMenuOpensOnlyWhereNobodyElseTookThePress(t *testing.T) {
 				t.Fatal("a text menu opened")
 			}
 		})
+	}
+}
+
+func TestTextMenuPasteReadFailurePreservesSelectionAndAllowsRetry(t *testing.T) {
+	editor := text.NewEditor("keep")
+	driver := textMenuDriver(t, editor, false, false, &TextMenuLabels{})
+	open := func() {
+		t.Helper()
+		if err := driver.Press(20, 20, gfx.PointerButtonSecondary); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open()
+	if err := driver.ChooseTextMenu(TextMenuSelectAll); err != nil {
+		t.Fatal(err)
+	}
+	before := editor.Selection()
+	read := driver.painter.clipboardReader
+	driver.painter.clipboardReader = func() (string, error) { return "", errors.New("clipboard busy") }
+	open()
+	if err := driver.ChooseTextMenu(TextMenuPaste); err != nil {
+		t.Fatalf("clipboard error escaped to the window: %v", err)
+	}
+	if editor.String() != "keep" || editor.Selection() != before || driver.Snapshot().Focused != gfx.Item(1) {
+		t.Fatalf("failed paste changed text, selection or focus: %q, %v, %v", editor.String(), editor.Selection(), driver.Snapshot().Focused)
+	}
+	driver.painter.clipboardReader = read
+	driver.SetClipboard("永中测试123")
+	open()
+	if err := driver.ChooseTextMenu(TextMenuPaste); err != nil || editor.String() != "永中测试123" {
+		t.Fatalf("retry = %q, %v", editor.String(), err)
+	}
+}
+
+func BenchmarkTextMenuPaste(b *testing.B) {
+	editor := text.NewEditor("replace")
+	driver := textMenuDriver(b, editor, false, false, &TextMenuLabels{})
+	driver.SetClipboard("永中测试123")
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := driver.Press(20, 20, gfx.PointerButtonSecondary); err != nil {
+			b.Fatal(err)
+		}
+		if err := driver.ChooseTextMenu(TextMenuSelectAll); err != nil {
+			b.Fatal(err)
+		}
+		if err := driver.Press(20, 20, gfx.PointerButtonSecondary); err != nil {
+			b.Fatal(err)
+		}
+		if err := driver.ChooseTextMenu(TextMenuPaste); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
