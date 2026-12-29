@@ -124,3 +124,57 @@ func TestSingleLabelColumnMatchesGeneralLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestFixedLabelRowMatchesFlexAcrossFrames(t *testing.T) {
+	var fast, general View
+	type geom struct {
+		rect      Rect
+		pref, raw [2]float32
+		basis     float32
+	}
+	for step := range 96 {
+		draw := func(view *View, force bool) ([]geom, []gfx.Text) {
+			canvas := testCanvas()
+			f := view.Begin(canvas, gfx.LightTheme(), Rect{X: float32(step/24) * 0.7, Y: 0.25, Width: 210, Height: 80})
+			r := f.Row().Height(31).Gap(float32(step/12%2) * 1.3)
+			r.Children(func() {
+				for i := range 5 + step%2 {
+					col := f.Column().Width(51.1).Shrink(0).PadSides(1, 2.5, 0, 3)
+					if force {
+						f.Extra(col.i)
+					}
+					if i == 2 {
+						col.Width(float32(step%6)*10.3).MaxWidth(43).PadSides(0.25, float32(step%3), 1.5, 4)
+					}
+					if i == 4 {
+						switch step % 12 {
+						case 8:
+							col.Shrink(1)
+						case 9:
+							col.Self(Baseline)
+						case 10:
+							col.Height(15)
+						case 11:
+							col.MarginSides(0, 1, 2, 3)
+						}
+					}
+					col.Children(func() { f.Text([]string{"small", "longer 文本"}[(step+i)%2]) })
+				}
+			})
+			f.End()
+			if r.N().fixedLabels != (!force && step%12 < 8) {
+				t.Fatalf("step %d, general %v: unexpected row path", step, force)
+			}
+			var boxes []geom
+			for _, n := range f.Nodes {
+				boxes = append(boxes, geom{n.Rect, n.Pref, n.Raw, n.Base})
+			}
+			return boxes, canvas.Texts()
+		}
+		a, x := draw(&fast, false)
+		b, y := draw(&general, true)
+		if !slices.Equal(a, b) || !slices.Equal(x, y) {
+			t.Fatalf("step %d: layout differs: %v vs %v", step, a, b)
+		}
+	}
+}

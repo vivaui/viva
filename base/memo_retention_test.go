@@ -13,7 +13,7 @@ func TestLastMemoUnmountReleasesItsPaintBuffers(t *testing.T) {
 			}
 		}
 		paintIdentities(p, canvas, view)
-		span := p.memoRoots.first.Span
+		span := *p.memoRoots.first.previousSpan()
 		if p.replayRetention == nil {
 			t.Fatal("the page did not own its replay retention")
 		}

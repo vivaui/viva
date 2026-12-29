@@ -553,6 +553,10 @@ func (f *Frame) paintText(n *Node) {
 	}
 	height := max(n.Pref[AxisY]-top-bottom, 0)
 	bounds := Rect{X: r.X, Y: r.Y + max((r.Height-height)/2, 0), Width: r.Width, Height: height}
+	if n.Ext == 0 && f.area == nil && n.TextDecor&textStrike == 0 && r.Width >= n.Natural {
+		f.Surface.LabelAligned(n.Text, bounds, style, alignment)
+		return
+	}
 	clipped := r.Width < n.Natural
 	if clipped {
 		f.Surface.Clip(r)

@@ -117,6 +117,13 @@ func Each[T comparable, K comparable](items []T, key func(T) K, row func(T)) {
 	if !reuse {
 		state.next = slices.Grow(state.next, len(items))
 	}
+	// Each eager row initially needs at least its own box and node.
+	// Reserve that lower bound once. Never size a lazy or already settled
+	// viewport to the length of its backing list.
+	if len(previous) == 0 && (area == nil || !area.lazy) {
+		f.Nodes = slices.Grow(f.Nodes, len(items))
+		p.memoBoxes = slices.Grow(p.memoBoxes, len(items))
+	}
 	if area != nil {
 		if reuse {
 			// The same keys in the same order keep the entire child list.
@@ -451,7 +458,7 @@ func (state *eachState[T, K]) declareLazy(p *Page, f *Frame, area *ScrollState, 
 				start := k
 				for k < end {
 					cell := quiet[k]
-					if cell == nil || cell.item != items[k] {
+					if cell == nil || cell.changed || cell.item != items[k] {
 						break
 					}
 					// Keep the same NaN propagation as max for invalid layouts.
@@ -475,8 +482,12 @@ func (state *eachState[T, K]) declareLazy(p *Page, f *Frame, area *ScrollState, 
 			// left it, far from view with nothing to copy.
 			width = max(width, cell.width)
 			r.epoch = p.epoch
-			if quiet != nil && !r.ownsState && r.touched == 0 && len(r.deps) == 0 && r.children.first == nil &&
+			if quiet != nil && !r.ownsState && r.touched == 0 && r.children.first == nil &&
 				len(r.keys)+len(r.intKeys)+len(r.names)+len(r.Bound)+len(r.States) == 0 {
+				// Direct subscriptions stay live. Once settledAway has
+				// checked dirtiness, a write wakes this cell in the gap
+				// scan even if it comes from an earlier row this frame.
+				cell.changed = false
 				quiet[k] = cell
 			} else if quiet != nil {
 				state.live = append(state.live, k)
@@ -569,7 +580,10 @@ func (state *eachState[T, K]) orderKeys(p *Page, items []T, key func(T) K) bool 
 	p.suspended++
 	for k, item := range items {
 		itemKey := key(item)
-		if inOrder && state.keys[k] != itemKey {
+		if inOrder {
+			if state.keys[k] == itemKey {
+				continue
+			}
 			inOrder = false
 		}
 		state.keys[k] = itemKey
@@ -596,7 +610,10 @@ type eachCell[T comparable, K comparable] struct {
 	height, width float32
 	measured      bool
 	laid          bool
+	changed       bool // a tracked input changed while the row was settled
 }
+
+func (cell *eachCell[T, K]) wake() { cell.changed = true }
 
 // release gives the row's number back when the row is retired.
 func (cell *eachCell[T, K]) release(p *Page) {
@@ -605,6 +622,7 @@ func (cell *eachCell[T, K]) release(p *Page) {
 
 // eachRow is what a row's cell is to the scope machinery, which is not typed.
 type eachRow interface {
+	wake()
 	release(p *Page)
 }
 

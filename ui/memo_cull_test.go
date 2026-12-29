@@ -196,3 +196,57 @@ func TestSettledEachAcquiresTrackedChildren(t *testing.T) {
 		t.Fatal("changed row missing after jump")
 	}
 }
+
+func TestSettledEachTracksDirectReadsThroughReorder(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	items := lazyItems(500)
+	values := make([]ui.Var[string], len(items))
+	calls := make([]int, len(items))
+	for i := range values {
+		values[i].Set(items[i].Label)
+	}
+	d := openPage(t, func() {
+		ui.Scroll().Size(300, 200).Children(func() {
+			ui.Each(items, lazyKey, func(it lazyItem) {
+				calls[it.ID]++
+				if it.ID == 0 && it.Label == "write" {
+					values[470].Set("written in row zero")
+				}
+				ui.Button(values[it.ID].Get()).Height(28)
+			})
+		})
+	})
+	for range 5 {
+		d.repaint()
+	}
+	clear(calls)
+	values[471].Set("first")
+	values[471].Set("last")
+	items[0].Label = "write"
+	d.repaint()
+	if calls[469] != 0 || calls[470] != 1 || calls[471] != 1 {
+		t.Fatalf("offscreen calls %v", calls[469:472])
+	}
+	items[0].Label = "done"
+	for range 4 {
+		d.repaint()
+	}
+	clear(calls)
+	values[470].Set("second wake")
+	d.repaint()
+	if calls[470] != 1 || calls[471] != 0 {
+		t.Fatalf("second wake %v", calls[470:472])
+	}
+	items[1], items[470] = items[470], items[1]
+	items[2], items[471] = items[471], items[2]
+	d.repaint()
+	if !d.has("second wake") || !d.has("last") {
+		t.Fatal("stale values after reorder")
+	}
+	values[471].Set("visible")
+	d.repaint()
+	if !d.has("visible") || d.has("last") {
+		t.Fatal("lost subscription on reorder")
+	}
+}

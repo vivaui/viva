@@ -130,7 +130,7 @@ func memo[T comparable](Value T, fn func(), horizontal bool) Box {
 // runScope keeps a scope's part, or declares it again. same says the inputs the
 // caller compares are what they were: a Memo's value, an Each row's item.
 func (p *Page) runScope(entry *memoEntry, at Place, f *Frame, same, horizontal bool, fn func()) Box {
-	previous, previousRect, valid := &entry.Span, entry.Rect, true
+	previous, previousRect, valid := entry.previousSpan(), entry.Rect, true
 	if entry.parent != nil {
 		span, rect, ok := p.memoSpan(entry)
 		previous, previousRect, valid = &span, rect, ok
@@ -383,11 +383,11 @@ type memoEntry struct {
 	// readChanged says a tracked value the scope itself read has changed since
 	// its last declaration. dirty also says that a scope it holds read one.
 	readChanged bool
-	Rect        Rect     // where it was
-	Span        gfx.Span // what it painted
-	held        bool     // one of its controls was hovered, pressed or focused
-	listens     bool     // it declared hit regions: a click or pointer event may be for it
-	disabled    bool     // the effective inherited disabled state of the last paint
+	Rect        Rect           // where it was
+	paint       *memoPaintSlot // only parts with paint need two display-list marks
+	held        bool           // one of its controls was hovered, pressed or focused
+	listens     bool           // it declared hit regions: a click or pointer event may be for it
+	disabled    bool           // the effective inherited disabled state of the last paint
 	// transitions are the animated scalars, one-shot gestures, poses and
 	// presences the part's widgets own: a copy keeps them alive (RetainTransitions).
 	transitions []gfx.TransitionRef
@@ -410,6 +410,46 @@ const (
 	scopeMemo uint8 = iota
 	scopeEach
 )
+
+// Only rows near the viewport have paint. Transfer a culled row's
+// storage to an incoming row, in either scroll direction. Unused slots
+// expire at the next declaration after one chance to reuse them.
+type memoPaintSlot struct {
+	span gfx.Span
+	next *memoPaintSlot
+}
+
+func (entry *memoEntry) previousSpan() *gfx.Span {
+	if entry.paint == nil {
+		return &gfx.Span{}
+	}
+	return &entry.paint.span
+}
+
+func (p *Page) releasePaint(entry *memoEntry) {
+	if slot := entry.paint; slot != nil {
+		slot.next = p.recycledPaint
+		p.recycledPaint = slot
+		entry.paint = nil
+	}
+}
+
+func (p *Page) recordPaint(entry *memoEntry, span gfx.Span) {
+	if entry.paint == nil {
+		switch {
+		case p.sparePaint != nil:
+			entry.paint = p.sparePaint
+			p.sparePaint = entry.paint.next
+		case p.recycledPaint != nil:
+			entry.paint = p.recycledPaint
+			p.recycledPaint = entry.paint.next
+		default:
+			entry.paint = &memoPaintSlot{}
+		}
+		entry.paint.next = nil
+	}
+	entry.paint.span = span
+}
 
 type memoOrigin struct {
 	span gfx.Span
@@ -647,7 +687,8 @@ func (p *Page) holdsInteraction(f *Frame, i int32, id gfx.ID) bool {
 func (p *Page) memoCulled(f *Frame, i int32) {
 	entry := p.memoBoxes[f.Nodes[i].memo-1].entry
 	entry.offscreen = true
-	entry.Span, entry.origin = gfx.Span{}, nil // what it holds has no span to rebase either
+	p.releasePaint(entry)
+	entry.origin = nil // what it holds has no span to rebase either
 	entry.Rect, entry.bounds, entry.painted, entry.stale = f.Nodes[i].Rect, f.bounds, true, false
 	entry.disabled = f.Disabled(&f.Nodes[i])
 	entry.themeEpoch, entry.Opacity, entry.tips = p.themeEpoch, f.Opacity, f.ellipsis
@@ -707,7 +748,7 @@ func (p *Page) memoPaint(f *Frame, i int32, before bool) bool {
 			p.retry = true
 			return true
 		}
-		previous, previousRect, valid := &entry.Span, entry.Rect, true
+		previous, previousRect, valid := entry.previousSpan(), entry.Rect, true
 		if entry.parent != nil {
 			span, rect, ok := p.memoSpan(entry)
 			previous, previousRect, valid = &span, rect, ok
@@ -743,7 +784,8 @@ func (p *Page) memoPaint(f *Frame, i int32, before bool) bool {
 			p.retry = true
 			return true
 		}
-		entry.Span, entry.Rect = span, rect
+		p.recordPaint(entry, span)
+		entry.Rect = rect
 		if !box.painted {
 			p.copied = append(p.copied, entry)
 		}
@@ -813,7 +855,7 @@ func (p *Page) memoPaint(f *Frame, i int32, before bool) bool {
 	if a := entry.area; a != nil {
 		a.markBefore, a.markAfter = box.before, canvas.Mark()
 	}
-	entry.Span = canvas.SpanSince(box.before)
+	p.recordPaint(entry, canvas.SpanSince(box.before))
 	entry.listens = len(canvas.HitsSince(box.before)) > 0 || entry.shortcuts != nil && entry.shortcuts.count != 0
 	entry.Rect, entry.bounds, entry.painted, entry.stale, entry.offscreen = rect, f.bounds, true, false, false
 	entry.disabled = f.Disabled(&f.Nodes[i])
@@ -830,7 +872,7 @@ func (p *Page) memoPaint(f *Frame, i int32, before bool) bool {
 		if entry.origin == nil {
 			entry.origin = &memoOrigin{}
 		}
-		entry.origin.span, entry.origin.rect = entry.Span, rect
+		entry.origin.span, entry.origin.rect = *entry.previousSpan(), rect
 	} else {
 		entry.origin = nil
 	}
@@ -845,7 +887,7 @@ func (p *Page) memoPaint(f *Frame, i int32, before bool) bool {
 	// A part of a TextSelectionArea is not compared: what the area paints for its
 	// texts, the hit regions and the selection over them, is not the part's.
 	if box.check != 0 && f.area == nil && !entry.held && !canvas.Delivering() && !canvas.Animating() &&
-		(entry.routes == nil || p.memoRoutesUnchanged(entry)) && p.memoDiffers(entry.Span, p.memoChecks[box.check-1], rect) {
+		(entry.routes == nil || p.memoRoutesUnchanged(entry)) && p.memoDiffers(*entry.previousSpan(), p.memoChecks[box.check-1], rect) {
 		panic("ui: MemoCheck: the part a Memo declared (" + p.tree.Text(entry.id) + ") differs from what it painted last time " +
 			"with the same value: the value does not cover something its function reads")
 	}
@@ -928,7 +970,7 @@ func (p *Page) memoSpan(entry *memoEntry) (gfx.Span, Rect, bool) {
 	parent := entry.parent
 	// An Each holds no span of its own: its rows keep theirs where they are.
 	if parent == nil || parent.detached || parent.kind == scopeEach {
-		return entry.Span, entry.Rect, true
+		return *entry.previousSpan(), entry.Rect, true
 	}
 	if parent.origin == nil {
 		return gfx.Span{}, Rect{}, false
@@ -941,10 +983,10 @@ func (p *Page) memoSpan(entry *memoEntry) (gfx.Span, Rect, bool) {
 	// what the parent did since. A part that painted nothing has no span to
 	// rebase, but its place is still the one its nested anchors follow.
 	moved := entry.Rect.Offset(rect.X-parent.origin.rect.X, rect.Y-parent.origin.rect.Y)
-	if entry.Span.Empty() {
+	if entry.previousSpan().Empty() {
 		return gfx.Span{}, moved, true
 	}
-	resolved, ok := p.ctx.f.Surface.RebaseSpan(entry.Span, parent.origin.span, span)
+	resolved, ok := p.ctx.f.Surface.RebaseSpan(*entry.previousSpan(), parent.origin.span, span)
 	return resolved, moved, ok
 }
 

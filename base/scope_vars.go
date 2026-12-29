@@ -36,6 +36,9 @@ func (entry *memoEntry) moved(core *varCore, index int) {
 
 func (entry *memoEntry) varChanged() {
 	entry.dirty, entry.readChanged = true, true
+	if row, ok := entry.cell.(eachRow); ok {
+		row.wake()
+	}
 	for parent := entry.parent; parent != nil; parent = parent.parent {
 		parent.dirty = true
 	}

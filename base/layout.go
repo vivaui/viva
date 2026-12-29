@@ -220,6 +220,9 @@ func (f *Frame) measureLeafIn(n *Node) {
 }
 
 func (f *Frame) measureContainer(n *Node, axis int) {
+	if axis == AxisY && n.fixedLabels && n.Size[axis].Kind == dimPx && n.Flags&flagScroll == 0 {
+		return // measureNode takes the explicit height, with no content extent to publish.
+	}
 	if n.Dir == grid {
 		f.measureGrid(n, axis)
 		return
@@ -308,6 +311,59 @@ func (n *Node) stretches(axis int) bool {
 	return false
 }
 
+// A row of fixed columns has no flex or baseline dependencies. Retain just
+// the last row's horizontal placements, never its nodes or text. A changed
+// column invalidates the suffix. Store the running offset separately from
+// the origin to match placeFlow's rounding even at fractional scales.
+type labelRowPlan struct {
+	start, gap float32
+	cols       []labelPlacement
+	used       bool
+}
+
+type labelPlacement struct {
+	width, left, right          float32
+	x, innerX, innerWidth, next float32
+}
+
+func (f *Frame) placeLabelRow(n *Node, start float32) bool {
+	plan := &f.scratch.rowPlan
+	if plan.start != start || plan.gap != n.Gap {
+		plan.start, plan.gap = start, n.Gap
+		plan.cols = plan.cols[:0]
+	}
+	var pos float32
+	i := 0
+	for c := n.First; c >= 0; c = f.Nodes[c].Next {
+		col := &f.Nodes[c]
+		if !col.singleLabel || col.Kind != kindContainer || col.Size[AxisX].Kind != dimPx ||
+			col.Size[AxisY].Kind != dimAuto || col.MinS[AxisY] != 0 || col.MaxS[AxisY] != 0 ||
+			col.Flags&(flagGrowSet|flagShrinkSet|flagBasis) != flagShrinkSet || col.Shrink != 0 ||
+			col.Margin != [4]float32{} {
+			return false // solveFlow and solveAcross replace any prefix already placed.
+		}
+		if a := col.alignOn(n); a != Auto && a != Stretch {
+			return false
+		}
+		width := col.Pref[AxisX]
+		left, right := col.Inset(AxisX)
+		if i == len(plan.cols) || plan.cols[i].width != width || plan.cols[i].left != left || plan.cols[i].right != right {
+			x := start + pos
+			plan.cols = append(plan.cols[:i], labelPlacement{width, left, right, x, x + left, max(width-left-right, 0), pos + (width + n.Gap)})
+		}
+		place := &plan.cols[i]
+		col.Base, col.Frozen, col.GrowNow, col.ShrinkNow = col.Raw[AxisX], false, 0, 0
+		col.Rect.X, col.Rect.Width = place.x, width
+		label := &f.Nodes[col.First]
+		label.Rect.X, label.Rect.Width = place.innerX, place.innerWidth
+		pos = place.next
+		i++
+	}
+	plan.cols = plan.cols[:i]
+	plan.used = true
+	return true
+}
+
 // solve sets the size and position along axis of the children of container i,
 // then of theirs. The container's own size and position on the axis are known.
 func (f *Frame) solve(i int32, axis int) {
@@ -321,6 +377,23 @@ func (f *Frame) solve(i int32, axis int) {
 	is, ie := n.Inset(axis)
 	start := *origin(&n.Rect, axis) + is
 	avail := max(*extent(&n.Rect, axis)-is-ie, 0)
+	if axis == AxisX && n.Dir == row && !n.splits && n.Justify <= Start && n.OutOfFlow&absChildren == 0 && f.Nodes[n.First].singleLabel {
+		n.fixedLabels = f.placeLabelRow(n, start)
+		if n.fixedLabels {
+			return
+		}
+	}
+	if axis == AxisY && n.fixedLabels {
+		for c := n.First; c >= 0; c = f.Nodes[c].Next {
+			col := &f.Nodes[c]
+			col.Rect.Y, col.Rect.Height = start, avail
+			top, _ := col.Inset(AxisY)
+			label := &f.Nodes[col.First]
+			label.Rect.Y, label.Rect.Height = start+top, label.Pref[AxisY]
+			label.Base = label.Raw[AxisY]
+		}
+		return
+	}
 	switch {
 	case n.Dir == grid:
 		f.solveGrid(n, axis, start, avail)

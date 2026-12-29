@@ -514,6 +514,8 @@ type Page struct {
 	labels              []string       // scratch for Choice's labels
 	memos               map[gfx.ID]*memoEntry
 	memoBoxes           []memoBox
+	sparePaint          *memoPaintSlot
+	recycledPaint       *memoPaintSlot
 	copied              []*memoEntry // the parts the last paint copied, in paint order
 	// declareShown says the pointer came over a part the last declaration
 	// copied: this one declares the parts near the view that take the pointer.
@@ -1205,6 +1207,7 @@ func (p *Page) Draw(Surface *gfx.Canvas, bounds Rect, View func()) {
 func (p *Page) clearPaintLists(Surface *gfx.Canvas) {
 	// A Memo's element names its box here until the page declares again: a paint
 	// that does not declare paints the same elements.
+	p.sparePaint, p.recycledPaint = p.recycledPaint, nil
 	clear(p.memoBoxes)
 	p.memoBoxes = p.memoBoxes[:0]
 	clear(p.copied)

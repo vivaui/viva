@@ -164,7 +164,7 @@ func (p *Page) reusable(Surface *gfx.Canvas, bounds Rect) bool {
 		// The parts the last paint copied: the ones it painted, which are near
 		// the clip, not every part the page keeps.
 		for _, entry := range p.copied {
-			for _, hit := range Surface.PreviousHits(entry.Span) {
+			for _, hit := range Surface.PreviousHits(*entry.previousSpan()) {
 				if hit.ID == hovered {
 					// A copied part has no elements to paint its hover with:
 					// the page is declared, and the parts near the view that

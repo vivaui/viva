@@ -128,11 +128,11 @@ func (r *dialogRoute) preparePart(f *Frame, kind int) {
 	part.entry = entry
 	p.retainMemo(entry)
 	canKeep := entry.active && !entry.invalid && !p.ctx.freshMemos && !p.holdsOpenComboList(entry) && !p.containsOpenCombo(entry) &&
-		p.memoHit(entry, true, &entry.Span)
+		p.memoHit(entry, true, entry.previousSpan())
 	check := p.checkingMemos() && canKeep && r.checkOnly
 	clear(part.previous)
 	part.previous = part.previous[:0]
-	oldSpan, oldRect := entry.Span, entry.Rect
+	oldSpan, oldRect := *entry.previousSpan(), entry.Rect
 	if check && entry.routes != nil {
 		part.previous = append(part.previous, entry.routes.declarations...)
 	}

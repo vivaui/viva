@@ -151,6 +151,7 @@ type Node struct {
 	AnchorRef            int32 // 1 + the index of the element a Popup hangs off, or 0 when it hangs off anchor
 	PlaceAlign           Align
 	baselineMeasured     bool
+	fixedLabels          bool    // row of non-flexing label columns
 	singleLabel          bool    // an unwrapped label stretched across its column
 	PlaceShift           float32 // moves a popup along its anchor from where Align put it
 	Baseline             float32 // distance from the top to the first line of text
@@ -602,6 +603,11 @@ func (f *Frame) trim() {
 	f.Ellipses = trimFlexCapacity(f.Ellipses)
 	f.Wraps = trimFlexCapacity(f.Wraps)
 	trimControls(f)
+	if !f.scratch.rowPlan.used {
+		f.scratch.rowPlan = labelRowPlan{}
+	} else {
+		f.scratch.rowPlan.cols = trimFlexCapacity(f.scratch.rowPlan.cols)
+	}
 	f.scratch.abs = trimFlexCapacity(f.scratch.abs)
 	f.scratch.sticky = trimFlexCapacity(f.scratch.sticky)
 	f.scratch.stuck = trimFlexCapacity(f.scratch.stuck)

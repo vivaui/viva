@@ -336,7 +336,13 @@ func (builder *Builder) patchPlainTexts() (changed, ok bool) {
 	}
 	for i := range texts {
 		a, b := &texts[i], &builder.lastTexts[i]
-		if sameText(a, b) {
+		if sameTextPlacement(a, b) {
+			if a.Value != b.Value {
+				builder.labels[i].Value = a.Value
+				builder.clippedTexts[i].Value = a.Value
+				b.Value = a.Value
+				changed = true
+			}
 			continue
 		}
 		if a.RunCount != 0 || !visibleText(a) {
@@ -448,24 +454,28 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 					builder.appendText(t)
 					continue
 				}
-				if !visibleText(t) {
-					continue
-				}
+				// The old slot is visible by construction. Matching placement
+				// includes the clip, warp, and font size, so a value-only edit
+				// cannot change its visibility or position among shapes.
 				j := len(builder.clippedTexts)
-				if j >= len(previous) || t.RunCount != 0 {
-					rebuild = true
-					builder.appendText(t)
-					continue
-				}
-				old := &previous[j]
 				before := uint32(len(builder.order))
-				if builder.lastTextBefores[j] != before || !sameTextPlacement(t, old) {
+				if j < len(previous) && builder.lastTextBefores[j] == before && sameTextPlacement(t, &previous[j]) {
+					if previous[j].Value != t.Value {
+						previous[j].Value = t.Value
+						builder.labels[j].Value = t.Value
+						changed = true
+					}
+				} else {
+					if !visibleText(t) {
+						continue
+					}
+					if j >= len(previous) || t.RunCount != 0 {
+						rebuild = true
+						builder.appendText(t)
+						continue
+					}
 					builder.labels[j] = builder.textLabel(*t, builder.lastFontGeneration, before, nil)
-					*old = *t
-					changed = true
-				} else if old.Value != t.Value {
-					old.Value = t.Value
-					builder.labels[j].Value = t.Value
+					previous[j] = *t
 					changed = true
 				}
 				builder.clippedTexts = previous[:j+1]
