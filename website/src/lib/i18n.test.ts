@@ -62,6 +62,14 @@ test('component groups follow the standard category order', () => {
   assert.deepEqual(componentGroups(catalog.pages, 'en').map(group => group.Label), ['Basic', 'Layout', 'Navigation', 'Forms', 'Data Display', 'Feedback', 'Overlays']);
 });
 
+test('categories of the releases still documented keep their translation', () => {
+  // The versioned build renders the catalog of v0.7.1 and before with this shell.
+  for (const category of ['Actions', 'Communication', 'Data', 'Date & Time', 'Disclosure', 'Display', 'Media', 'Overlay']) {
+    assert.match(categoryLabel('zh', category), /\p{Script=Han}/u);
+    assert.equal(categoryLabel('en', category), category);
+  }
+});
+
 test('every generated component, example, section and platform has both translations', () => {
   // Coverage lists the components package's source files; a page-layer control
   // (ui.List) has a page of its own without one.
