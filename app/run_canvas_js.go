@@ -49,7 +49,7 @@ func RunCanvas(config Config, canvas *gfx.Canvas) error {
 			Blue: float32(normalized.ClearColor.Blue), Alpha: float32(normalized.ClearColor.Alpha),
 		},
 		Paint: normalized.Paint, OnPointer: normalized.OnPointer, OnKey: normalized.OnKey,
-		OnShortcut: normalized.OnShortcut, OnScroll: normalized.OnScroll, OnModifierTap: normalized.OnModifierTap,
+		OnShortcut: normalized.OnShortcut, OnScroll: normalized.OnScroll, OnPinch: normalized.OnPinch, OnModifierTap: normalized.OnModifierTap,
 		OnFileDrop: normalized.OnFileDrop, ForwardWheel: normalized.ForwardWheel,
 		OnResize: normalized.OnResize, OnMinimize: normalized.OnMinimize,
 		OnFullscreen: normalized.OnFullscreen, OnCloseRequest: normalized.OnCloseRequest,

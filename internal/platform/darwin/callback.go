@@ -11,6 +11,7 @@ import "C"
 import (
 	"errors"
 	"fmt"
+	"math"
 	"runtime/cgo"
 	"time"
 	"unicode/utf8"
@@ -574,6 +575,84 @@ func vivaScrollEvent(handle C.uintptr_t, view unsafe.Pointer, deltaX C.double, d
 		state.err = err
 		C.viva_view_close(view)
 	}
+}
+
+// sanitizePinchEvent checks phase and guards Scale and Delta against non-finite
+// or non-positive values so a pinch handler never sees <= 0 scale.
+func sanitizePinchEvent(event gfx.PinchEvent) (gfx.PinchEvent, bool) {
+	const minPinchFactor = 1e-4
+	switch event.Phase {
+	case gfx.PinchBegin:
+		event.Scale = 1
+		event.Delta = 1
+		return event, true
+	case gfx.PinchChange:
+		if math.IsNaN(float64(event.Scale)) || math.IsInf(float64(event.Scale), 0) {
+			event.Scale = 1
+		} else if event.Scale < minPinchFactor {
+			event.Scale = minPinchFactor
+		}
+		if math.IsNaN(float64(event.Delta)) || math.IsInf(float64(event.Delta), 0) {
+			event.Delta = 1
+		} else if event.Delta < minPinchFactor {
+			event.Delta = minPinchFactor
+		}
+		return event, true
+	case gfx.PinchEnd:
+		if math.IsNaN(float64(event.Scale)) || math.IsInf(float64(event.Scale), 0) {
+			event.Scale = 1
+		} else if event.Scale < minPinchFactor {
+			event.Scale = minPinchFactor
+		}
+		event.Delta = 1
+		return event, true
+	default:
+		return gfx.PinchEvent{}, false
+	}
+}
+
+// deliverPinch gives the application a pinch event and presents the frame it
+// returns. A handler that panics or fails ends the window.
+func deliverPinch(state *runState, view unsafe.Pointer, event gfx.PinchEvent) {
+	if state == nil || state.closed || state.pinchHandler == nil {
+		return
+	}
+	sanitized, ok := sanitizePinchEvent(event)
+	if !ok {
+		return
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			platform.ReportFault("darwin: AppKit callback", recovered)
+			state.err = fmt.Errorf("darwin: pinch handler panicked: %v", recovered)
+			C.viva_view_close(view)
+		}
+	}()
+
+	frame, err := state.pinchHandler(sanitized.Phase, sanitized.X, sanitized.Y, sanitized.Scale, sanitized.Delta, input.Modifiers(sanitized.Modifiers))
+	if err == nil {
+		err = presentFrame(state, view, frame, true)
+	}
+	if err != nil {
+		state.err = err
+		C.viva_view_close(view)
+	}
+}
+
+//export vivaPinchEvent
+func vivaPinchEvent(handle C.uintptr_t, view unsafe.Pointer, phase C.int, scale C.double, delta C.double, x C.double, y C.double, modifiers C.int) {
+	state, ok := runStateFor(handle)
+	if !ok {
+		return
+	}
+	deliverPinch(state, view, gfx.PinchEvent{
+		Phase:     gfx.PinchPhase(phase),
+		Modifiers: gfx.Modifiers(input.Modifiers(modifiers)),
+		X:         float32(x),
+		Y:         float32(y),
+		Scale:     float32(scale),
+		Delta:     float32(delta),
+	})
 }
 
 //export vivaFileDropEvent

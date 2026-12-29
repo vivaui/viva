@@ -515,6 +515,11 @@ type Page struct {
 	hoverArea           gfx.ID           // the scroll area or self-scrolling table the pointer is on
 	hoverText           gfx.HoverHint    // the hint under the pointer at the last paint or pointer event; changes wake a page even when text has no pointer target
 	pointerDown         bool
+	pinchRoute          pinchRoute
+	pinchControl        gfx.ID
+	pinchHandlers       *Handlers
+	pinchTarget         gfx.ID
+	pinchLast           gfx.PinchEvent
 	selects             []*SelectState // the Selects of the last paint, which Wheel scrolls
 	labels              []string       // scratch for Choice's labels
 	memos               map[gfx.ID]*memoEntry
@@ -573,6 +578,7 @@ type Page struct {
 
 	baseText     window.TextInputProvider
 	baseScroll   func(gfx.ScrollEvent) gfx.EventResult
+	basePinch    func(gfx.PinchEvent) gfx.EventResult
 	baseKey      func(gfx.KeyEvent) gfx.EventResult
 	basePointer  func(gfx.PointerEvent) gfx.EventResult
 	baseShortcut func(gfx.KeyEvent) gfx.EventResult
@@ -990,6 +996,7 @@ type Host struct {
 	Paint      func(*gfx.Canvas, Size)
 	TextInput  window.TextInputProvider
 	OnScroll   func(gfx.ScrollEvent) gfx.EventResult
+	OnPinch    func(gfx.PinchEvent) gfx.EventResult
 	OnKey      func(gfx.KeyEvent) gfx.EventResult
 	OnShortcut func(gfx.KeyEvent) gfx.EventResult
 	OnPointer  func(gfx.PointerEvent) gfx.EventResult
@@ -1004,8 +1011,8 @@ type Host struct {
 }
 
 // Attach wires the page into a host: the page adopts or keeps the tree, paints
-// the view, answers text input, and routes scroll, keys, shortcuts and pointers
-// before handing what is left to the host's own callbacks.
+// the view, answers text input, and routes scroll, pinch, keys, shortcuts and
+// pointers before handing what is left to the host's own callbacks.
 func (p *Page) Attach(h *Host) {
 	p.clipboard, p.threadOf = h.Clipboard, h.ThreadID
 	h.Tree, h.Paint = p.tree, p.Paint
@@ -1014,6 +1021,7 @@ func (p *Page) Attach(h *Host) {
 	p.basePointer, h.OnPointer = h.OnPointer, p.onPointer
 	p.baseShortcut, h.OnShortcut = h.OnShortcut, p.onShortcut
 	p.baseScroll, h.OnScroll = h.OnScroll, p.Wheel
+	p.basePinch, h.OnPinch = h.OnPinch, p.onPinch
 	p.baseFileDrop, h.OnFileDrop = h.OnFileDrop, p.onFileDrop
 }
 
@@ -1369,6 +1377,11 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func()) {
 	}
 	p.measureLists()
 	p.sweep()
+	if p.pinchRoute == pinchRouteControl {
+		if h := p.control(p.pinchControl); h == nil || h != p.pinchHandlers {
+			p.dropPinch()
+		}
+	}
 	p.notePeaks()
 }
 
@@ -1805,6 +1818,141 @@ func (p *Page) Wheel(event gfx.ScrollEvent) gfx.EventResult {
 		return p.baseScroll(event)
 	}
 	return gfx.EventResult{}
+}
+
+type pinchRoute uint8
+
+const (
+	pinchRouteNone pinchRoute = iota
+	pinchRouteControl
+	pinchRouteHost
+	pinchRouteDropped
+)
+
+func (p *Page) clearPinch() {
+	p.pinchRoute = pinchRouteNone
+	p.pinchControl = gfx.ID{}
+	p.pinchHandlers = nil
+	p.pinchTarget = gfx.ID{}
+	p.pinchLast = gfx.PinchEvent{}
+}
+
+func (p *Page) dropPinch() {
+	p.clearPinch()
+	p.pinchRoute = pinchRouteDropped
+}
+
+// onPinch chooses the recipient of a pinch gesture at PinchBegin — either the
+// Control owning event.Target (direct, Parts or Claims) when its Pinch handler
+// returns Handled, or the host's OnPinch — and keeps delivering subsequent
+// PinchChange and PinchEnd events of that gesture to the same recipient. If the
+// recipient Control disappears mid-gesture, remaining phases of that gesture
+// are dropped without redirecting to another Control or to the host.
+func (p *Page) onPinch(event gfx.PinchEvent) gfx.EventResult {
+	switch event.Phase {
+	case gfx.PinchBegin:
+		var repaint, ran bool
+		switch p.pinchRoute {
+		case pinchRouteControl:
+			if prev := p.control(p.pinchControl); prev != nil && prev == p.pinchHandlers && prev.Pinch != nil {
+				end := p.pinchLast
+				end.Phase, end.Delta = gfx.PinchEnd, 1
+				repaint = prev.Pinch(end).Repaint
+				ran = true
+			}
+		case pinchRouteHost:
+			if p.basePinch != nil {
+				end := p.pinchLast
+				end.Phase, end.Delta = gfx.PinchEnd, 1
+				repaint = p.basePinch(end).Repaint
+				ran = true
+			}
+		}
+		p.clearPinch()
+		if controlID, h := p.controlEntryOf(event.Target); h != nil && h.Pinch != nil {
+			ran = true
+			result := h.Pinch(event)
+			if result.Handled {
+				p.pinchRoute = pinchRouteControl
+				p.pinchControl = controlID
+				p.pinchHandlers = h
+				p.pinchTarget = event.Target
+				p.pinchLast = event
+				result.Repaint = result.Repaint || repaint
+				p.inputs++
+				return result
+			}
+			repaint = repaint || result.Repaint
+		}
+		if p.basePinch != nil {
+			p.pinchRoute = pinchRouteHost
+			p.pinchTarget = event.Target
+			p.pinchLast = event
+			result := p.basePinch(event)
+			result.Repaint = result.Repaint || repaint
+			p.inputs++
+			return result
+		}
+		p.pinchRoute = pinchRouteDropped
+		if ran {
+			p.inputs++
+		}
+		return gfx.EventResult{Repaint: repaint}
+
+	case gfx.PinchChange:
+		switch p.pinchRoute {
+		case pinchRouteControl:
+			h := p.control(p.pinchControl)
+			if h == nil || h != p.pinchHandlers || h.Pinch == nil {
+				p.dropPinch()
+				return gfx.EventResult{}
+			}
+			event.Target = p.pinchTarget
+			p.pinchLast = event
+			result := h.Pinch(event)
+			p.inputs++
+			return result
+		case pinchRouteHost:
+			if p.basePinch == nil {
+				p.dropPinch()
+				return gfx.EventResult{}
+			}
+			event.Target = p.pinchTarget
+			p.pinchLast = event
+			result := p.basePinch(event)
+			p.inputs++
+			return result
+		default:
+			return gfx.EventResult{}
+		}
+
+	case gfx.PinchEnd:
+		route, controlID, handlers, target := p.pinchRoute, p.pinchControl, p.pinchHandlers, p.pinchTarget
+		p.clearPinch()
+		switch route {
+		case pinchRouteControl:
+			h := p.control(controlID)
+			if h == nil || h != handlers || h.Pinch == nil {
+				return gfx.EventResult{}
+			}
+			event.Target = target
+			result := h.Pinch(event)
+			p.inputs++
+			return result
+		case pinchRouteHost:
+			if p.basePinch == nil {
+				return gfx.EventResult{}
+			}
+			event.Target = target
+			result := p.basePinch(event)
+			p.inputs++
+			return result
+		default:
+			return gfx.EventResult{}
+		}
+	default:
+		return gfx.EventResult{}
+	}
 }
 
 // RouteWheel scrolls an open Select, a TextArea under the pointer, or the scroll

@@ -623,6 +623,18 @@ func (driver *Driver) Scroll(event gfx.ScrollEvent) error {
 	return err
 }
 
+// Pinch delivers a two-finger pinch gesture at a logical-pixel window point.
+// Target is resolved at PinchBegin and kept through PinchEnd; Viewport is
+// derived from the current frame, and the other fields are delivered as
+// supplied.
+func (driver *Driver) Pinch(event gfx.PinchEvent) error {
+	if err := driver.Pump(); err != nil {
+		return err
+	}
+	_, err := driver.painter.pinch(event.Phase, event.X, event.Y, event.Scale, event.Delta, input.Modifiers(event.Modifiers)|driver.heldModifiers())
+	return err
+}
+
 // Drop delivers a drag of files from the system: a hover (FileDropOver) at a
 // point, its end (FileDropLeave), or the drop with its paths. It reports whether
 // the hit under the point took the files.

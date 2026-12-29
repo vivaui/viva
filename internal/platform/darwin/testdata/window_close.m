@@ -41,6 +41,7 @@ int vivaApplicationReopenRequested(void) { return 0; }
 int vivaWindowReopenRequested(uintptr_t handle, void *view) { return 0; }
 int vivaFileDropEvent(uintptr_t handle, void *view, int phase, double x, double y, const char *paths, size_t length) { return 0; }
 void vivaScrollEvent(uintptr_t handle, void *view, double deltaX, double deltaY, double x, double y, int modifiers, int precise) {}
+void vivaPinchEvent(uintptr_t handle, void *view, int phase, double scale, double delta, double x, double y, int modifiers) {}
 void vivaCloseRequested(uintptr_t handle, void *view) {}
 void vivaFrameChanged(uintptr_t handle, void *view, double x, double y, double width, double height) {}
 void vivaWindowMinimized(uintptr_t handle, void *view, int minimized) {}

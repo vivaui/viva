@@ -27,6 +27,7 @@ type painter struct {
 	canvas        *gfx.Canvas
 	focus         interaction.Focus
 	pointer       interaction.Pointer
+	pinch         interaction.Pinch
 	width         float32
 	height        float32
 	clear         gfx.Color
@@ -207,15 +208,30 @@ func (p *painter) releaseKeys() bool {
 	return repaint
 }
 
-// focusLost releases the keys that were down when the page stops receiving the
-// keyboard: their releases will go to whatever has it now.
+// focusLost releases the keys that were down and ends any active pinch when
+// the page stops receiving focus.
 func (p *painter) focusLost() bool {
 	p.tap.Cancel()
-	if !p.releaseKeys() {
+	changed := p.releaseKeys()
+	if p.endPinch() {
+		changed = true
+	}
+	if !changed {
 		return false
 	}
 	p.repaint()
 	return true
+}
+
+func (p *painter) endPinch() bool {
+	p.touch.StopPinch()
+	end, ok := p.pinch.Cancel()
+	if !ok || p.config.OnPinch == nil {
+		return false
+	}
+	end.Viewport = gfx.Size{Width: p.width, Height: p.height}
+	response := p.config.OnPinch(end)
+	return p.applyEventResult(response) || response.Repaint
 }
 
 // noteKeyboardTarget records, after a paint, whether the held keys still have a
@@ -428,6 +444,46 @@ func (p *painter) scrollBy(event gfx.ScrollEvent) (handled, changed bool) {
 	}
 	changed = moved || focusChanged || response.Repaint
 	return response.Handled || response.Repaint || focusChanged, changed
+}
+
+// applyPinch gives a pinch to the application and reports whether the page is
+// to be painted again. The hit target is resolved once at PinchBegin and kept
+// through PinchEnd; an orphan PinchChange or PinchEnd is dropped.
+func (p *painter) applyPinch(phase gfx.PinchPhase, x, y, scale, delta float32, modifiers gfx.Modifiers) bool {
+	if p.config.OnPinch == nil {
+		return false
+	}
+	var target gfx.ID
+	var repaint bool
+	viewport := gfx.Size{Width: p.width, Height: p.height}
+	switch phase {
+	case gfx.PinchBegin:
+		if hit, ok := p.focus.Router().HitTest(x, y); ok {
+			target = hit
+		}
+		if prev, hadPrev := p.pinch.Begin(target, x, y, scale, modifiers); hadPrev {
+			prev.Viewport = viewport
+			prevResp := p.config.OnPinch(prev)
+			repaint = p.applyEventResult(prevResp) || prevResp.Repaint
+		}
+	case gfx.PinchChange:
+		var ok bool
+		if target, ok = p.pinch.Change(x, y, scale, modifiers); !ok {
+			return false
+		}
+	case gfx.PinchEnd:
+		var ok bool
+		if target, ok = p.pinch.End(); !ok {
+			return false
+		}
+	default:
+		return false
+	}
+	response := p.config.OnPinch(gfx.PinchEvent{
+		Phase: phase, Modifiers: modifiers, X: x, Y: y, Scale: scale, Delta: delta,
+		Viewport: viewport, Target: target,
+	})
+	return p.applyEventResult(response) || response.Repaint || repaint
 }
 
 func (p *painter) applyEventResult(result gfx.EventResult) bool {

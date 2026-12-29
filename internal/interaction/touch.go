@@ -46,7 +46,10 @@ const (
 
 // pinchMinDistance is the least the two fingers of a pinch may start apart, in logical
 // pixels: closer, the ratio of their distances is noise.
-const pinchMinDistance = 24
+const (
+	pinchMinDistance = 24
+	pinchMinFactor   = 1e-4
+)
 
 type touchPhase uint8
 
@@ -240,6 +243,15 @@ func (t *Touch) Cancel() TouchStep {
 // StopFling ends a fling, as a wheel or a touchpad taking over does.
 func (t *Touch) StopFling() { t.flinging = false }
 
+// StopPinch clears an in-flight two-finger pinch without emitting a step, for
+// when focus was lost or another pinch source took over and closed the gesture.
+func (t *Touch) StopPinch() {
+	if t.pinching {
+		t.pinching = false
+		t.phase = touchIdle
+	}
+}
+
 // Advance is what the finger's time brings at now: a still finger's press once
 // its tap timeout passed, its secondary press once it was held long enough, and
 // the next step of a fling.
@@ -272,12 +284,14 @@ func (t *Touch) pinchMove(id int32, x, y float32) TouchStep {
 		return TouchStep{}
 	}
 	distance := float32(math.Hypot(float64(t.pinchBX-t.pinchAX), float64(t.pinchBY-t.pinchAY)))
+	scale := max(distance/t.pinchStart, pinchMinFactor)
+	delta := float32(1)
+	if t.pinchLast > 0 {
+		delta = max(distance/t.pinchLast, pinchMinFactor)
+	}
 	step := TouchStep{
 		Pinch: PinchChange, PinchX: (t.pinchAX + t.pinchBX) / 2, PinchY: (t.pinchAY + t.pinchBY) / 2,
-		PinchScale: distance / t.pinchStart, PinchDelta: 1,
-	}
-	if t.pinchLast > 0 {
-		step.PinchDelta = distance / t.pinchLast
+		PinchScale: scale, PinchDelta: delta,
 	}
 	t.pinchLast = distance
 	return step
@@ -287,7 +301,7 @@ func (t *Touch) pinchMove(id int32, x, y float32) TouchStep {
 func (t *Touch) endPinch(step TouchStep) TouchStep {
 	scale := float32(1)
 	if t.pinchStart > 0 {
-		scale = t.pinchLast / t.pinchStart
+		scale = max(t.pinchLast/t.pinchStart, pinchMinFactor)
 	}
 	step.Pinch = PinchEnd
 	step.PinchX, step.PinchY = (t.pinchAX+t.pinchBX)/2, (t.pinchAY+t.pinchBY)/2

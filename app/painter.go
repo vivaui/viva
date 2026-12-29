@@ -110,6 +110,7 @@ type painter struct {
 	size        gfx.Size
 	focus       interaction.Focus
 	pointer     interaction.Pointer
+	pinchState  interaction.Pinch
 	frame       *framebuild.Builder
 	// accessibility is the payload the platform last received: each sync
 	// rewrites only the entries that changed, and publishes it when one did.
@@ -1044,11 +1045,22 @@ func (painter *painter) endPress() bool {
 	return true
 }
 
+func (painter *painter) endPinch() bool {
+	painter.touch.StopPinch()
+	end, ok := painter.pinchState.Cancel()
+	if !ok || painter.onPinch == nil {
+		return false
+	}
+	end.Viewport = painter.size
+	response := painter.onPinch(end)
+	return painter.applyEventResult(response) || response.Repaint
+}
+
 // focusLostHandler is what a window hands the platform for the loss of the
 // keyboard: it releases the keys that were down, since their releases will go
 // to whatever window has the keyboard now, and tells the application.
 func (painter *painter) focusLostHandler() platform.FocusLostHandler {
-	if painter.onKey == nil && painter.onModifierTap == nil && painter.onFocusLost == nil {
+	if painter.onKey == nil && painter.onModifierTap == nil && painter.onFocusLost == nil && painter.onPinch == nil {
 		return nil
 	}
 	return painter.focusLost
@@ -1096,6 +1108,9 @@ func (painter *painter) deactivate() (platform.Frame, error) {
 	if painter.endPress() {
 		repaint = true
 	}
+	if painter.endPinch() {
+		repaint = true
+	}
 	if painter.onDeactivate != nil {
 		response := painter.onDeactivate()
 		repaint = painter.applyEventResult(response) || response.Repaint || repaint
@@ -1118,6 +1133,9 @@ func (painter *painter) focusLost() (platform.Frame, error) {
 	// A window manager's grab (Alt+Tab, a compositor gesture) takes the
 	// pointer's release with the keyboard's, so a press it interrupts ends here.
 	if painter.endPress() {
+		repaint = true
+	}
+	if painter.endPinch() {
 		repaint = true
 	}
 	if painter.onFocusLost != nil {
@@ -1180,26 +1198,66 @@ func (painter *painter) scroll(event platform.ScrollEvent) (platform.Frame, erro
 	return painter.repaintAfterInput(frametrace.Scroll)
 }
 
-// applyScroll gives a scroll to the application, or scrolls the page itself when
-// the application leaves it, and reports whether anything changed that needs a
-// repaint.
+func (painter *painter) pinch(phase gfx.PinchPhase, x, y, scale, delta float32, modifiers input.Modifiers) (platform.Frame, error) {
+	if painter.onPinch == nil {
+		return platform.Frame{}, nil
+	}
+	if painter.trace != nil {
+		painter.trace.Event(frametrace.Scroll, "")
+	}
+	// A pinch handler reads the state the pointer's last move left.
+	painter.flushCapturedMove()
+	painter.tap.Cancel()
+	painter.touch.StopFling()
+	painter.touch.StopPinch()
+	if !painter.applyPinch(phase, x, y, scale, delta, modifiers) {
+		return platform.Frame{}, nil
+	}
+	return painter.repaintAfterInput(frametrace.Scroll)
+}
+
 // applyPinch gives the application a pinch and reports whether the page is to be painted
-// again. A pinch nobody listens to changes nothing.
+// again. The hit target is resolved once at PinchBegin and kept through PinchEnd; an
+// orphan PinchChange or PinchEnd without an active PinchBegin is dropped.
 func (painter *painter) applyPinch(phase gfx.PinchPhase, x, y, scale, delta float32, modifiers input.Modifiers) bool {
 	if painter.onPinch == nil {
 		return false
 	}
-	target := gfx.ID{}
-	if hit, ok := painter.focus.Router().HitTest(x, y); ok {
-		target = hit
+	var target gfx.ID
+	var repaint bool
+	switch phase {
+	case gfx.PinchBegin:
+		if hit, ok := painter.focus.Router().HitTest(x, y); ok {
+			target = hit
+		}
+		if prev, hadPrev := painter.pinchState.Begin(target, x, y, scale, gfx.Modifiers(modifiers)); hadPrev {
+			prev.Viewport = painter.size
+			prevResp := painter.onPinch(prev)
+			repaint = painter.applyEventResult(prevResp) || prevResp.Repaint
+		}
+	case gfx.PinchChange:
+		var ok bool
+		if target, ok = painter.pinchState.Change(x, y, scale, gfx.Modifiers(modifiers)); !ok {
+			return false
+		}
+	case gfx.PinchEnd:
+		var ok bool
+		if target, ok = painter.pinchState.End(); !ok {
+			return false
+		}
+	default:
+		return false
 	}
 	response := painter.onPinch(gfx.PinchEvent{
 		Phase: phase, Modifiers: gfx.Modifiers(modifiers), X: x, Y: y, Scale: scale, Delta: delta,
 		Viewport: painter.size, Target: target,
 	})
-	return painter.applyEventResult(response) || response.Repaint
+	return painter.applyEventResult(response) || response.Repaint || repaint
 }
 
+// applyScroll gives a scroll to the application, or scrolls the page itself when
+// the application leaves it, and reports whether anything changed that needs a
+// repaint.
 func (painter *painter) applyScroll(event platform.ScrollEvent) bool {
 	if event.DeltaY == 0 && event.DeltaX == 0 && event.Phase != gfx.ScrollPhaseEnd {
 		return false

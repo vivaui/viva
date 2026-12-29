@@ -40,6 +40,13 @@ type Handlers struct {
 	// Scroll receives the wheel over the control; what it leaves unhandled scrolls
 	// what the control is in.
 	Scroll func(gfx.ScrollEvent) gfx.EventResult
+	// Pinch receives two-finger pinch gestures that begin over the control (or a
+	// part of it, see Parts), keeping delivery to that control through PinchEnd,
+	// with Scale relative to the gesture start and Delta since the previous
+	// event. Returning Handled at PinchBegin claims the gesture so later phases
+	// do not reach the host's OnPinch; if the control unmounts mid-gesture,
+	// remaining phases of that gesture are dropped.
+	Pinch func(gfx.PinchEvent) gfx.EventResult
 	// Text gives the platform's text service the control's editor while it has the
 	// focus: typing, input methods composing at the caret (TextInput.Bounds places
 	// their window) and the clipboard. It is asked only for a control whose Role is
@@ -61,9 +68,10 @@ type Handlers struct {
 // Parts is the scope of the identities inside the control: Parts().At(i) names its
 // part i, a region the control declares in its Draw with Canvas.Hit or HitWithOptions
 // (a star of a rating, a close button on a tab, a node of a graph) and can ask about
-// with Canvas.Clicked. A key, a pointer event or the wheel aimed at a part goes to
-// the control's Key, Pointer or Scroll, with the part as the event's Target, which
-// ID.In(Parts()) turns back into i. It is empty until the control has been declared.
+// with Canvas.Clicked. A key, a pointer event, the wheel or a pinch aimed at a
+// part goes to the control's Key, Pointer, Scroll or Pinch, with the part as
+// the event's Target, which ID.In(Parts()) turns back into i. It is empty until
+// the control has been declared.
 //
 //	if i, ok := event.Target.In(m.stars.Parts()); ok { m.rating = i + 1 }
 func (h *Handlers) Parts() gfx.Scope { return h.parts }
@@ -226,6 +234,9 @@ func (p *Page) keepControlInOwner(id gfx.ID, h *Handlers, owner *identityOwner) 
 	if p.controls == nil {
 		p.controls = make(map[gfx.ID]controlEntry)
 	}
+	if p.pinchRoute == pinchRouteControl && p.pinchControl == id && p.pinchHandlers != h {
+		p.dropPinch()
+	}
 	p.controls[id] = controlEntry{ID: id, handlers: h, parts: h.parts, owner: owner, epoch: p.epoch, claimed: h.Claims != nil}
 	if h.Claims != nil && !entry.claimed {
 		p.claims = append(p.claims, id)
@@ -265,27 +276,33 @@ func (p *Page) control(ID gfx.ID) *Handlers {
 // controlOf is control for the control that owns id: the one named id, the one
 // id is a part of (see Handlers.Parts), or the one whose Handlers claim it.
 func (p *Page) controlOf(ID gfx.ID) *Handlers {
-	if h := p.control(ID); h != nil {
-		return h
+	_, h := p.controlEntryOf(ID)
+	return h
+}
+
+// controlEntryOf returns the owning control identity and Handlers for id.
+func (p *Page) controlEntryOf(ID gfx.ID) (gfx.ID, *Handlers) {
+	if ID.IsZero() {
+		return gfx.ID{}, nil
 	}
-	if ID.IsZero() || ID.Scope() == 0 {
-		return nil
+	if entry, ok := p.controls[ID]; ok && entry.owner.current(p.epoch) {
+		return entry.ID, entry.handlers
 	}
-	if p.tree == nil {
-		return nil
+	if ID.Scope() == 0 || p.tree == nil {
+		return gfx.ID{}, nil
 	}
 	// Parts is the direct child scope named by the control's own identity.
 	scope := ID.Scope()
 	id := p.tree.Parent(scope).ID(p.tree.ScopeName(scope))
 	if entry, ok := p.controls[id]; ok && entry.parts == scope && entry.owner.current(p.epoch) {
-		return entry.handlers
+		return entry.ID, entry.handlers
 	}
 	// A control that paints parts under the caller's own names claims them, in
 	// declaration order.
 	for _, claimed := range p.claims {
 		if entry, ok := p.controls[claimed]; ok && entry.owner.current(p.epoch) && entry.handlers.Claims(ID) {
-			return entry.handlers
+			return entry.ID, entry.handlers
 		}
 	}
-	return nil
+	return gfx.ID{}, nil
 }

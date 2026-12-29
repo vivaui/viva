@@ -103,3 +103,23 @@ func TestCancelEndsAPinch(t *testing.T) {
 		t.Fatalf("cancel of a pinch: %+v active=%v", step, touch.Active())
 	}
 }
+
+func TestStopPinchAndPositiveScaleFloor(t *testing.T) {
+	var touch Touch
+	now := time.Duration(0)
+	touch.Down(1, 100, 100, now, false)
+	touch.Down(2, 200, 100, now, false)
+	// Fingers collapsing onto the exact same point must keep Scale and Delta > 0.
+	collapsed := touch.Move(2, 100, 100, now)
+	if collapsed.Pinch != PinchChange || collapsed.PinchScale <= 0 || collapsed.PinchDelta <= 0 {
+		t.Fatalf("collapsed pinch = %+v, want positive scale and delta", collapsed)
+	}
+	// StopPinch clears active state silently so a subsequent single-finger touch starts fresh.
+	touch.StopPinch()
+	if touch.Active() {
+		t.Fatal("touch remained active after StopPinch")
+	}
+	if step := touch.Down(3, 40, 40, now+time.Second, false); !step.Wake {
+		t.Fatalf("touch after StopPinch was swallowed: %+v", step)
+	}
+}
