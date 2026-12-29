@@ -457,6 +457,18 @@ func (b Box) MonoFace(Face gfx.MonoFace) Box {
 	return b
 }
 
+// FontFace picks the proportional font family or stack ([gfx.FontFamily],
+// [gfx.FontStack]) a [Frame.Text], [Frame.Wrap] or [Frame.Paragraph] is drawn
+// in without changing the interface font; zero follows the interface font.
+// Unlike [Box.MonoFace], it does not enable fixed-pitch mode: if [Box.Mono] or
+// [Box.MonoFace] is also set, fixed-pitch mode wins and draws in [Node.Face].
+// Only Text, Wrap and Paragraph accept FontFace; other elements report it in
+// dev builds.
+func (b Box) FontFace(face gfx.FontFace) Box {
+	b.N().FontFace = face
+	return b
+}
+
 // Ellipsis keeps a Text to one line and ends it with an ellipsis when it does not
 // fit the width it gets, instead of clipping it. It is Paragraph(value, 1).
 // A page with EllipsisTooltips, or an EllipsisTooltip on the Text or around it,

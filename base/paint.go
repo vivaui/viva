@@ -495,10 +495,9 @@ func (f *Frame) paintText(n *Node) {
 	left, right := n.Inset(AxisX)
 	top, bottom := n.Inset(AxisY)
 	r := Rect{X: n.Rect.X + left, Y: n.Rect.Y + top, Width: max(n.Rect.Width-left-right, 0), Height: max(n.Rect.Height-top-bottom, 0)}
-	style := gfx.TextStyle{
-		Size: n.FontSize, Weight: n.Weight, Color: n.Color, Italic: n.TextDecor&textItalic != 0,
-		Mono: n.Flags&flagMono != 0, MonoFace: n.Face, Direction: n.TextDirection,
-	}
+	style := n.textStyle()
+	style.Color = n.Color
+	style.Direction = n.TextDirection
 	alignment := gfx.AlignStart
 	switch {
 	case n.Flags&flagTextCenter != 0:

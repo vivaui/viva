@@ -214,6 +214,9 @@ func (f *Frame) checkTextAttributes(n *Node, name string, mono, face, line, alig
 	if !face && n.Face != 0 {
 		f.badAttribute(n, name, "MonoFace", "MonoFace styles a Text or text field; this element paints no monospace text")
 	}
+	if n.FontFace != 0 {
+		f.badAttribute(n, name, "FontFace", "FontFace styles a Text, Wrap or Paragraph; this element paints no proportional text with a local face")
+	}
 	if !line && n.LineH > 0 {
 		f.badAttribute(n, name, "LineHeight", "LineHeight styles the text this element lays out; this element lays out no text")
 	}
