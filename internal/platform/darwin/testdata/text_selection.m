@@ -979,6 +979,21 @@ int main(void) {
         assert(rawCount == 1 && rawKeys[0] == VIVA_KEY_ENTER);
         view->recordEdits = NO;
 
+        // Paging candidates need not change the marked text. A fallback Tab
+        // command must not replace it, and focus traversal resumes afterwards.
+        [view resetText:@"zhong"];
+        [view enableKeyCallbacks];
+        view->recordEdits = YES;
+        view->fakeMarkedMode = 1;
+        [view beginComposition];
+        rawCount = 0;
+        [view keyDown:keyEvent(@"\t", 0)];
+        [view doCommandBySelector:@selector(insertTab:)];
+        assert(rawCount == 0 && view->editEvents == 0 && [view composing]);
+        [view endComposition];
+        [view keyDown:keyEvent(@"\t", 0)];
+        assert(rawCount == 1 && rawKeys[0] == VIVA_KEY_TAB);
+
         // An input method's explicit Escape cancellation is one distinct event.
         // A non-empty update, no update, an ordinary empty mark, Unmark and a
         // commit are not cancellation, and duplicate callbacks from the same

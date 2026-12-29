@@ -844,10 +844,9 @@ func (driver *Driver) Key(key gfx.Key, modifiers gfx.Modifiers) error {
 		modifiers&(gfx.ModifierControl|gfx.ModifierMeta) == 0 {
 		// While an input method composes, Return belongs to it: a native window
 		// hands the key to the input context, which commits the candidate instead
-		// of inserting a line break (see viva_text_input_should_interpret_key,
-		// where composing keeps every key but Tab and Escape). A headless window
-		// has no input context to ask, so it commits what the composition holds,
-		// which leaves the same text and no newline.
+		// of inserting a line break (see viva_text_input_should_interpret_key).
+		// A headless window has no input context to ask, so it commits what the
+		// composition holds, which leaves the same text and no newline.
 		return driver.textEvent(platform.TextEvent{Kind: platform.TextUnmark})
 	}
 	if modifiers == 0 && driver.enterRoutingKey(key) {

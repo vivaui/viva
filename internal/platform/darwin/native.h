@@ -674,8 +674,8 @@ int viva_text_input_caret_should_blink(
     int hide_native_overlays
 );
 // viva_text_input_should_interpret_key says whether a key goes to the text
-// system instead of the application. A composing input method owns Enter and
-// Escape; a single-line field keeps Tab's application routing.
+// system instead of the application. A composing input method owns Enter,
+// Escape and Tab. Outside composition Tab traverses application focus.
 int viva_text_input_should_interpret_key(int enabled, int multiline, int composing, int key);
 // viva_text_input_should_interpret_key_ex adds the Enter-routing policy: a field
 // that asked for it sends Return to the application as a raw key event while it
