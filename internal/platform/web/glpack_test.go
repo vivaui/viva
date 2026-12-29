@@ -165,3 +165,22 @@ func TestWebGLDeviceHeightMatchesBaselineAcrossAdjacentLogicalHeights(t *testing
 		}
 	}
 }
+
+func TestPackInstanceInsetShadow(t *testing.T) {
+	dst := make([]float32, 20)
+	packInstance(dst, render.Rectangle{
+		Kind:   scene.KindShadow,
+		Bounds: scene.Rect{X: 1, Y: 2, Width: 3, Height: 4},
+		Color:  scene.Color{Red: 0, Green: 0, Blue: 0, Alpha: 0.5},
+		Radius: 5,
+		Shadow: scene.Shadow{OffsetX: 6, OffsetY: 7, Blur: 0, Spread: 2, Inset: true},
+	})
+	want := make([]float32, 20)
+	want[0], want[1], want[2], want[3] = 1, 2, 3, 4
+	want[4], want[5], want[6], want[7] = 0, 0, 0, 0.5
+	want[8], want[9], want[10], want[11] = 5, 0, 0, 0
+	want[12], want[13], want[14], want[15] = 6, 7, 2, 1
+	if !reflect.DeepEqual(dst, want) {
+		t.Fatalf("packed inset shadow = %v, want %v", dst, want)
+	}
+}

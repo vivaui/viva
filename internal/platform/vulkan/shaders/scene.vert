@@ -110,18 +110,20 @@ void main() {
         triangleB = points[1];
         triangleC = points[2];
         triangleMask = edgeFlags + 1u + (bounded ? boundedTriangleFlag : 0u);
-    } else if (inStyle.z > 0.0) {
+    } else if (inStyle.z > 0.0 || inShade1.w > 0.5) {
         // A soft shadow: inBounds and inStyle.x are the rounded rectangle that
-        // casts it, inStyle.z its blur, inShade1 = (offset.x, offset.y, spread). The
-        // quad grows by the most the shadow reaches, and the local position stays
-        // measured from the casting rectangle's corner. Offset, spread and blur
-        // reach the fragment shader in the triangle varyings, which a rectangle
-        // has no use for.
-        float extent = inStyle.z + max(inShade1.z, 0.0) + max(max(inShade1.x, -inShade1.x), max(inShade1.y, -inShade1.y));
+        // casts it, inStyle.z its blur, inShade1 = (offset.x, offset.y, spread, inset).
+        // An outer quad grows by the most the shadow reaches; an inset shadow stays
+        // strictly inside the casting rectangle. Offset, spread, blur and inset
+        // reach the fragment shader in the triangle varyings, which a rectangle does not use.
+        float inset = inShade1.w > 0.5 ? 1.0 : 0.0;
+        float extent = inset > 0.5 ? 0.0 :
+            inStyle.z + max(inShade1.z, 0.0) + max(max(inShade1.x, -inShade1.x), max(inShade1.y, -inShade1.y));
         pixel = inBounds.xy - extent + corners[gl_VertexIndex] * (inBounds.zw + 2.0 * extent);
         localPixel = pixel - inBounds.xy;
         triangleA = inShade1.xy;
         triangleB = vec2(inShade1.z, inStyle.z);
+        triangleC = vec2(inset, 0.0);
     } else {
         pixel = inBounds.xy + corners[gl_VertexIndex] * inBounds.zw;
         localPixel = corners[gl_VertexIndex] * inBounds.zw;

@@ -580,7 +580,7 @@ func drawInstance(c *Canvas, area render.Scissor, rc *render.Rectangle, scale fl
 	case scene.KindTriangle:
 		drawTriangle(c, area, rc, scale)
 	case scene.KindShadow:
-		if rc.Shadow.Blur > 0 {
+		if rc.Shadow.Blur > 0 || rc.Shadow.Inset {
 			drawShadow(c, area, rc, scale)
 			return
 		}

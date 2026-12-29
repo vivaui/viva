@@ -127,6 +127,7 @@ func (runtime *runtime) drawShapes(instances []render.Rectangle, clipped bool, c
 				Style: gfx.ShadowStyle{
 					OffsetX: instance.Shadow.OffsetX, OffsetY: instance.Shadow.OffsetY,
 					Blur: instance.Shadow.Blur, Spread: instance.Shadow.Spread,
+					Inset: instance.Shadow.Inset,
 				},
 			}, runtime.dpr)
 			index++

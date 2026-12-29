@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	ProtocolVersion = 39
+	ProtocolVersion = 40
 	MaxFrameBytes   = 32 << 20
 	MaxStateBytes   = 8 << 20
 	maxItems        = 200_000
@@ -573,6 +573,7 @@ func encodeCanvas(value CanvasSnapshot) ([]byte, error) {
 		result.f32(shadow.Style.OffsetY)
 		result.f32(shadow.Style.Blur)
 		result.f32(shadow.Style.Spread)
+		result.bool(shadow.Style.Inset)
 		result.u16(shadow.Layer)
 		encodeRect(&result, shadow.ClipOf)
 		result.bool(shadow.HasClip)
@@ -744,7 +745,7 @@ func decodeCanvas(data []byte) (CanvasSnapshot, error) {
 	for index := range result.Shadows {
 		result.Shadows[index] = gfx.Shadow{
 			Bounds: decodeRect(&value), Radius: value.f32(), Color: decodeColor(&value),
-			Style: gfx.ShadowStyle{OffsetX: value.f32(), OffsetY: value.f32(), Blur: value.f32(), Spread: value.f32()},
+			Style: gfx.ShadowStyle{OffsetX: value.f32(), OffsetY: value.f32(), Blur: value.f32(), Spread: value.f32(), Inset: value.bool()},
 			Layer: value.u16(), ClipOf: decodeRect(&value), HasClip: value.bool(),
 			Order: value.u32(),
 		}

@@ -108,6 +108,10 @@ func drawRectangle(c *Canvas, area render.Scissor, rc *render.Rectangle, scale f
 // the spread and blurred over a band of the blur's width either side of its edge, with the
 // casting rectangle itself cut out.
 func drawShadow(c *Canvas, area render.Scissor, rc *render.Rectangle, scale float32) {
+	if rc.Shadow.Inset {
+		drawInsetShadow(c, area, rc, scale)
+		return
+	}
 	b, sh := rc.Bounds, rc.Shadow
 	box := intersect(area, shadowBox(rc, scale))
 	if empty(box) {
@@ -175,6 +179,56 @@ func drawShadow(c *Canvas, area render.Scissor, rc *render.Rectangle, scale floa
 			}
 		}
 		shade(to, box.Right)
+	}
+}
+
+// drawInsetShadow paints an inset soft shadow strictly inside the casting rounded
+// rectangle, darkening the region outside the cavity shrunk by Spread and shifted by
+// OffsetX/OffsetY. Blur == 0 is guarded by one device pixel so crisp inner shadows work.
+func drawInsetShadow(c *Canvas, area render.Scissor, rc *render.Rectangle, scale float32) {
+	b, sh := rc.Bounds, rc.Shadow
+	box := intersect(area, rectangleBox(b, scale))
+	if empty(box) {
+		return
+	}
+	ps := 1 / scale
+	col := rc.Color
+	halfW, halfH := b.Width*0.5, b.Height*0.5
+	rawHalfX, rawHalfY := halfW-sh.Spread, halfH-sh.Spread
+	collapsed := rawHalfX <= 0 || rawHalfY <= 0
+	var radius float32
+	if !collapsed && rc.Radius > 0 {
+		radius = min(max(rc.Radius-sh.Spread, 0), min(rawHalfX, rawHalfY))
+	}
+	hole := min(rc.Radius, min(halfW, halfH))
+	denom := max(2*sh.Blur, ps)
+	for y := box.Top; y < box.Bottom; y++ {
+		ly := (float32(y)+0.5)*ps - b.Y
+		sy := abs32(ly-halfH-sh.OffsetY) - rawHalfY + radius
+		hy := abs32(ly-halfH) - halfH + hole
+		i := y*c.Stride + box.Left*4
+		for x := box.Left; x < box.Right; x++ {
+			lx := (float32(x)+0.5)*ps - b.X
+			var alpha float32
+			if collapsed {
+				alpha = 1
+			} else {
+				sx := abs32(lx-halfW-sh.OffsetX) - rawHalfX + radius
+				d := sqrt32(max(sx, 0)*max(sx, 0)+max(sy, 0)*max(sy, 0)) + min(max(sx, sy), 0) - radius
+				t := clamp01(0.5 + d/denom)
+				alpha = t * t * (3 - 2*t)
+			}
+			if alpha > 0 {
+				hx := abs32(lx-halfW) - halfW + hole
+				inside := sqrt32(max(hx, 0)*max(hx, 0)+max(hy, 0)*max(hy, 0)) + min(max(hx, hy), 0) - hole
+				alpha *= clamp01(0.5 - inside/ps)
+				alpha *= col.Alpha
+				if alpha > 0 {
+					over(c.Pix, i, col.Red*alpha, col.Green*alpha, col.Blue*alpha, alpha)
+				}
+			}
+			i += 4
+		}
 	}
 }
 
@@ -360,7 +414,7 @@ func Box(rc *render.Rectangle, scale float32) render.Scissor {
 	case scene.KindTriangle:
 		return triangleBox(&rc.Points, scale)
 	case scene.KindShadow:
-		if rc.Shadow.Blur > 0 {
+		if rc.Shadow.Blur > 0 || rc.Shadow.Inset {
 			return shadowBox(rc, scale)
 		}
 	}

@@ -316,8 +316,13 @@ func (f *Frame) paintSurface(n *Node, surface Rect, style *resolved, extra *Extr
 	if style.shadow != gfx.ShadowNone {
 		canvas.ElevateFaded(surface, n.Radius, style.shadow, f.Opacity)
 	}
+	var hasInsetShadow bool
+	if extra.shadows != 0 {
+		hasInsetShadow = f.shadowSets[extra.shadows-1].hasInset
+		f.paintShadows(surface, n.Radius, extra, false)
+	}
 	switch {
-	case style.borderWidth > 0 && !style.dashed && !style.splitBorder && extra.gradient == 0 && f.Opacity >= 1 && background.Alpha >= 1:
+	case style.borderWidth > 0 && !style.dashed && !style.splitBorder && extra.gradient == 0 && !hasInsetShadow && f.Opacity >= 1 && background.Alpha >= 1:
 		canvas.RoundedBorder(surface, n.Radius, style.borderWidth, border, background)
 	default:
 		// RoundedBorder paints the border color as a solid backing under the fill, which a
@@ -334,6 +339,9 @@ func (f *Frame) paintSurface(n *Node, surface Rect, style *resolved, extra *Extr
 		}
 		if extra.gradient != 0 {
 			f.paintGradient(n, extra)
+		}
+		if hasInsetShadow {
+			f.paintShadows(surface, n.Radius, extra, true)
 		}
 		if style.borderWidth > 0 {
 			if style.dashed {

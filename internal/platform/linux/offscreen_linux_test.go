@@ -557,3 +557,92 @@ func TestOffscreenShadowFadesAwayOutsideItsCaster(t *testing.T) {
 		t.Errorf("shadow below (%d) is not deeper than above (%d) although it is offset downwards", level(100, 143), level(100, 57))
 	}
 }
+
+func TestOffscreenInsetShadowDarkensInsideAndCollapsesCavity(t *testing.T) {
+	white := render.Rectangle{Kind: scene.KindRectangle, Bounds: scene.Rect{Width: 200, Height: 200}, Color: scene.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}}
+	absDiff := func(a, b int) int {
+		if a > b {
+			return a - b
+		}
+		return b - a
+	}
+
+	t.Run("blurred inset", func(t *testing.T) {
+		pixels := rectanglesScene(t, 200, []render.Rectangle{
+			white,
+			{
+				Kind: scene.KindShadow, Bounds: scene.Rect{X: 60, Y: 60, Width: 80, Height: 80}, Radius: 8,
+				Color: scene.Color{Alpha: 0.6}, Shadow: scene.Shadow{OffsetY: 6, Blur: 12, Inset: true},
+			},
+		})
+		level := func(x, y int) int { _, g, _, _ := rgbaAt(pixels, x, y); return int(g) }
+		for _, pt := range [][2]int{{59, 100}, {140, 100}, {100, 59}, {100, 140}, {61, 61}} {
+			if got := level(pt[0], pt[1]); got != 255 {
+				t.Errorf("exterior pixel (%d,%d) = %d, want untouched 255", pt[0], pt[1], got)
+			}
+		}
+		topInner, center, bottomInner := level(100, 62), level(100, 100), level(100, 137)
+		if topInner >= 180 {
+			t.Errorf("top inner edge = %d, want a clearly darkened pixel", topInner)
+		}
+		if center != 255 {
+			t.Errorf("center cavity = %d, want untouched 255", center)
+		}
+		if topInner >= bottomInner {
+			t.Errorf("top inner edge (%d) is not darker than bottom inner edge (%d) for OffsetY=6", topInner, bottomInner)
+		}
+	})
+
+	t.Run("crisp zero blur inset", func(t *testing.T) {
+		pixels := rectanglesScene(t, 200, []render.Rectangle{
+			white,
+			{
+				Kind: scene.KindShadow, Bounds: scene.Rect{X: 60, Y: 60, Width: 80, Height: 80}, Radius: 0,
+				Color: scene.Color{Alpha: 0.5}, Shadow: scene.Shadow{Spread: 4, Blur: 0, Inset: true},
+			},
+		})
+		level := func(x, y int) int { _, g, _, _ := rgbaAt(pixels, x, y); return int(g) }
+		if got := level(59, 100); got != 255 {
+			t.Errorf("crisp inset exterior = %d, want 255", got)
+		}
+		if got := level(62, 100); got >= 180 {
+			t.Errorf("crisp inset inner band = %d, want clearly darkened", got)
+		}
+		if got := level(100, 100); got != 255 {
+			t.Errorf("crisp inset center = %d, want untouched 255", got)
+		}
+	})
+
+	for _, tc := range []struct {
+		name   string
+		shadow scene.Shadow
+	}{
+		{name: "collapsed cavity blurred odd height", shadow: scene.Shadow{Blur: 8, Spread: 11, Inset: true}},
+		{name: "collapsed cavity zero blur odd height", shadow: scene.Shadow{Blur: 0, Spread: 11, Inset: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pixels := rectanglesScene(t, 200, []render.Rectangle{
+				white,
+				{
+					Kind: scene.KindShadow, Bounds: scene.Rect{X: 40, Y: 40, Width: 60, Height: 21}, Radius: 6,
+					Color: scene.Color{Alpha: 0.5}, Shadow: tc.shadow,
+				},
+			})
+			level := func(x, y int) int { _, g, _, _ := rgbaAt(pixels, x, y); return int(g) }
+			for _, pt := range [][2]int{{39, 50}, {100, 50}, {70, 39}, {70, 61}, {40, 40}} {
+				if got := level(pt[0], pt[1]); got != 255 {
+					t.Errorf("exterior pixel (%d,%d) = %d, want untouched 255", pt[0], pt[1], got)
+				}
+			}
+			ref := level(70, 42)
+			if ref >= 180 {
+				t.Fatalf("interior reference pixel = %d, want darkened < 180", ref)
+			}
+			for _, y := range []int{49, 50, 51} {
+				if got := level(70, y); absDiff(got, ref) > 1 {
+					t.Fatalf("interior pixel (70,%d) = %d, want %d±1 (solid collapsed cavity)", y, got, ref)
+				}
+			}
+		})
+	}
+}

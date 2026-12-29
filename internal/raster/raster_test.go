@@ -218,6 +218,116 @@ func TestShadowIsDarkestNearItsEdgeAndHasTheCasterCutOut(t *testing.T) {
 	}
 }
 
+func TestInsetShadowDarkensInsideAndLeavesExteriorUntouched(t *testing.T) {
+	bounds := scene.Rect{X: 20, Y: 20, Width: 60, Height: 60}
+	if got := (scene.Shadow{OffsetY: 4, Blur: 10, Spread: 2, Inset: true}).Extent(); got != 0 {
+		t.Fatalf("inset shadow Extent = %g, want 0", got)
+	}
+	c := NewCanvas(100, 100)
+	var r Rasterizer
+	sh := render.Rectangle{
+		Kind: scene.KindShadow, Bounds: bounds, Radius: 6,
+		Color: scene.Color{Alpha: 0.6}, Shadow: scene.Shadow{OffsetY: 4, Blur: 10, Inset: true},
+	}
+	if box := Box(&sh, 1); box != (render.Scissor{Left: 20, Top: 20, Right: 80, Bottom: 80}) {
+		t.Fatalf("inset shadow Box = %+v, want casting rect bounds", box)
+	}
+	r.Draw(c, Params{Scale: 1, Clear: white}, []render.Rectangle{sh}, nil)
+	// Exterior pixels around all four edges and outside the rounded corner stay untouched white.
+	for _, pt := range [][2]int{{19, 50}, {80, 50}, {50, 19}, {50, 80}, {20, 20}} {
+		if got := at(c, pt[0], pt[1]); got != [4]byte{255, 255, 255, 255} {
+			t.Errorf("exterior pixel (%d,%d) = %v, want untouched white", pt[0], pt[1], got)
+		}
+	}
+	topEdge := at(c, 50, 22)[0]
+	center := at(c, 50, 50)[0]
+	bottomEdge := at(c, 50, 77)[0]
+	if !(topEdge < 200 && center == 255 && topEdge < bottomEdge) {
+		t.Fatalf("blurred inset shadow top=%d center=%d bottom=%d, want darkened top, untouched center, top darker than bottom", topEdge, center, bottomEdge)
+	}
+
+	// Crisp 0-blur inset shadow with Spread: 4 paints a 4px inner ring.
+	c2 := NewCanvas(100, 100)
+	crisp := render.Rectangle{
+		Kind: scene.KindShadow, Bounds: bounds, Radius: 0,
+		Color: scene.Color{Alpha: 0.5}, Shadow: scene.Shadow{Spread: 4, Blur: 0, Inset: true},
+	}
+	r.Draw(c2, Params{Scale: 1, Clear: white}, []render.Rectangle{crisp}, nil)
+	if got := at(c2, 19, 50)[0]; got != 255 {
+		t.Errorf("crisp inset exterior = %d, want 255", got)
+	}
+	if got := at(c2, 22, 50)[0]; got >= 180 {
+		t.Errorf("crisp inset inner band = %d, want clearly darkened", got)
+	}
+	if got := at(c2, 50, 50)[0]; got != 255 {
+		t.Errorf("crisp inset center = %d, want untouched 255", got)
+	}
+}
+
+func TestInsetShadowCollapsedCavityFillsInteriorSolidly(t *testing.T) {
+	absDiff := func(a, b byte) int {
+		if a > b {
+			return int(a - b)
+		}
+		return int(b - a)
+	}
+	cases := []struct {
+		name   string
+		bounds scene.Rect
+		shadow scene.Shadow
+	}{
+		{
+			name:   "blurred odd height",
+			bounds: scene.Rect{X: 20, Y: 20, Width: 60, Height: 21},
+			shadow: scene.Shadow{Blur: 8, Spread: 11, Inset: true},
+		},
+		{
+			name:   "zero blur odd height",
+			bounds: scene.Rect{X: 20, Y: 20, Width: 60, Height: 21},
+			shadow: scene.Shadow{Blur: 0, Spread: 11, Inset: true},
+		},
+		{
+			name:   "exact boundary even height",
+			bounds: scene.Rect{X: 20, Y: 20, Width: 60, Height: 20},
+			shadow: scene.Shadow{Blur: 8, Spread: 10, Inset: true},
+		},
+	}
+	var r Rasterizer
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := NewCanvas(100, 100)
+			sh := render.Rectangle{
+				Kind: scene.KindShadow, Bounds: tc.bounds, Radius: 6,
+				Color: scene.Color{Alpha: 0.5}, Shadow: tc.shadow,
+			}
+			r.Draw(c, Params{Scale: 1, Clear: white}, []render.Rectangle{sh}, nil)
+			top := int(tc.bounds.Y)
+			bottom := int(tc.bounds.Y + tc.bounds.Height)
+			left := int(tc.bounds.X)
+			right := int(tc.bounds.X + tc.bounds.Width)
+			midX := (left + right) / 2
+			midY := top + int(tc.bounds.Height)/2
+			for _, pt := range [][2]int{{left - 1, midY}, {right, midY}, {midX, top - 1}, {midX, bottom}, {left, top}} {
+				if got := at(c, pt[0], pt[1]); got != [4]byte{255, 255, 255, 255} {
+					t.Errorf("exterior pixel (%d,%d) = %v, want untouched white", pt[0], pt[1], got)
+				}
+			}
+			ref := at(c, midX, top+2)[0]
+			if ref >= 180 {
+				t.Fatalf("interior reference pixel = %d, want darkened < 180", ref)
+			}
+			for y := top + 2; y <= bottom-3; y++ {
+				for x := left + 8; x <= right-8; x++ {
+					got := at(c, x, y)[0]
+					if absDiff(got, ref) > 1 {
+						t.Fatalf("interior pixel (%d,%d) = %d, want %d±1 (solid collapsed cavity)", x, y, got, ref)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestLabelIsBlendedOverAndCutToItsClip(t *testing.T) {
 	c := NewCanvas(6, 4)
 	var r Rasterizer

@@ -640,6 +640,146 @@ func TestOffscreenShadowFadesAwayOutsideItsCaster(t *testing.T) {
 	}
 }
 
+// An inset shadow darkens only pixels strictly inside its casting rectangle,
+// favors the edge its offset pushes the cavity away from, and supports blur == 0.
+func TestOffscreenInsetShadowDarkensInsideAndClipsExterior(t *testing.T) {
+	offscreen, err := NewOffscreen(200, 200, 1, Color{Red: 1, Green: 1, Blue: 1, Alpha: 1})
+	if err != nil {
+		t.Skipf("no Metal device: %v", err)
+	}
+	defer offscreen.Close()
+	shadow := render.Rectangle{
+		Kind: scene.KindShadow, Bounds: scene.Rect{X: 60, Y: 60, Width: 80, Height: 80}, Radius: 8,
+		Color: scene.Color{Alpha: 0.6}, Shadow: scene.Shadow{OffsetY: 6, Blur: 12, Inset: true},
+	}
+	if err := offscreen.Set([]render.Rectangle{shadow}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	pixels, width, _, err := offscreen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	level := func(x, y int) int {
+		_, green, _, _ := pixelAt(pixels, width, x, y)
+		return int(green)
+	}
+	for _, pt := range [][2]int{{59, 100}, {140, 100}, {100, 59}, {100, 140}, {61, 61}} {
+		if got := level(pt[0], pt[1]); got != 255 {
+			t.Errorf("exterior pixel (%d,%d) = %d, want untouched 255", pt[0], pt[1], got)
+		}
+	}
+	topInner := level(100, 62)
+	center := level(100, 100)
+	bottomInner := level(100, 137)
+	if topInner >= 180 {
+		t.Errorf("top inner edge = %d, want a clearly darkened pixel", topInner)
+	}
+	if center != 255 {
+		t.Errorf("center cavity = %d, want untouched 255", center)
+	}
+	if topInner >= bottomInner {
+		t.Errorf("top inner edge (%d) is not darker than bottom inner edge (%d) for OffsetY=6", topInner, bottomInner)
+	}
+
+	// Verify crisp 0-blur inset shadow renders as an inner band, not a solid rect.
+	crisp := render.Rectangle{
+		Kind: scene.KindShadow, Bounds: scene.Rect{X: 60, Y: 60, Width: 80, Height: 80}, Radius: 0,
+		Color: scene.Color{Alpha: 0.5}, Shadow: scene.Shadow{Spread: 4, Blur: 0, Inset: true},
+	}
+	if err := offscreen.Set([]render.Rectangle{crisp}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	pixels, width, _, err = offscreen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := level(59, 100); got != 255 {
+		t.Errorf("crisp inset exterior = %d, want 255", got)
+	}
+	if got := level(62, 100); got >= 180 {
+		t.Errorf("crisp inset inner band = %d, want clearly darkened", got)
+	}
+	if got := level(100, 100); got != 255 {
+		t.Errorf("crisp inset center = %d, want untouched 255", got)
+	}
+}
+
+func TestOffscreenInsetShadowCollapsedCavityFillsInteriorSolidly(t *testing.T) {
+	offscreen, err := NewOffscreen(120, 100, 1, Color{Red: 1, Green: 1, Blue: 1, Alpha: 1})
+	if err != nil {
+		t.Skipf("no Metal device: %v", err)
+	}
+	defer offscreen.Close()
+	absDiff := func(a, b int) int {
+		if a > b {
+			return a - b
+		}
+		return b - a
+	}
+	cases := []struct {
+		name   string
+		bounds scene.Rect
+		shadow scene.Shadow
+	}{
+		{
+			name:   "blurred odd height",
+			bounds: scene.Rect{X: 20, Y: 20, Width: 60, Height: 21},
+			shadow: scene.Shadow{Blur: 8, Spread: 11, Inset: true},
+		},
+		{
+			name:   "zero blur odd height",
+			bounds: scene.Rect{X: 20, Y: 20, Width: 60, Height: 21},
+			shadow: scene.Shadow{Blur: 0, Spread: 11, Inset: true},
+		},
+		{
+			name:   "exact boundary even height",
+			bounds: scene.Rect{X: 20, Y: 20, Width: 60, Height: 20},
+			shadow: scene.Shadow{Blur: 8, Spread: 10, Inset: true},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sh := render.Rectangle{
+				Kind: scene.KindShadow, Bounds: tc.bounds, Radius: 6,
+				Color: scene.Color{Alpha: 0.5}, Shadow: tc.shadow,
+			}
+			if err := offscreen.Set([]render.Rectangle{sh}, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			pixels, width, _, err := offscreen.Render()
+			if err != nil {
+				t.Fatal(err)
+			}
+			level := func(x, y int) int {
+				_, green, _, _ := pixelAt(pixels, width, x, y)
+				return int(green)
+			}
+			top := int(tc.bounds.Y)
+			bottom := int(tc.bounds.Y + tc.bounds.Height)
+			left := int(tc.bounds.X)
+			right := int(tc.bounds.X + tc.bounds.Width)
+			midX := (left + right) / 2
+			midY := top + int(tc.bounds.Height)/2
+			for _, pt := range [][2]int{{left - 1, midY}, {right, midY}, {midX, top - 1}, {midX, bottom}, {left, top}} {
+				if got := level(pt[0], pt[1]); got != 255 {
+					t.Errorf("exterior pixel (%d,%d) = %d, want untouched 255", pt[0], pt[1], got)
+				}
+			}
+			ref := level(midX, top+2)
+			if ref >= 180 {
+				t.Fatalf("interior reference pixel = %d, want darkened < 180", ref)
+			}
+			for y := top + 2; y <= bottom-3; y++ {
+				for x := left + 8; x <= right-8; x++ {
+					if got := level(x, y); absDiff(got, ref) > 1 {
+						t.Fatalf("interior pixel (%d,%d) = %d, want %d±1 (solid collapsed cavity)", x, y, got, ref)
+					}
+				}
+			}
+		})
+	}
+}
+
 // The same screen with every ASCII run shaped for ligatures: the cost of
 // allowing substitutions on a full redraw.
 func BenchmarkRasterizeTerminalScreenLigatures(b *testing.B) {

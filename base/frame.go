@@ -229,6 +229,7 @@ type Extra struct {
 	posed         bool
 	glideID       gfx.ID           // the identity of a glided element that has no hit of its own, such as a list row
 	gradient      int32            // 1 + the index of the element's gradient in frame.gradients, or 0 for none
+	shadows       int32            // 1 + the index of the element's custom shadow list in frame.shadowSets, or 0 for none
 	States        int32            // 1 + the index of the element's Hover, Pressed and Focus looks in frame.states, or 0 for none
 	scrollState   *ScrollState     // the state a ScrollArea reports its extent to
 	maxPct        [2]float32       // MaxWidthPercent and MaxHeightPercent; zero is none
@@ -316,6 +317,8 @@ type Frame struct {
 	Gradients                       []gradient         // the gradients of the elements that have one
 	Stops                           []gfx.GradientStop // their stops, in the order declared
 	paintStops                      []gfx.GradientStop // the stops of the gradient being painted, faded
+	shadowSets                      []shadowSet        // the custom shadow lists of the elements that have one
+	shadowLayers                    []gfx.BoxShadow    // their layers, in the order declared
 	Opacity                         float32            // the product of the opacities of the elements being painted
 	ellipsis                        ellipsisState      // what the text being painted does with the tooltips of shortened text
 	ellipsisSet                     bool               // an element was given EllipsisTooltip or EllipsisTooltipOn: End works out each Popup's
@@ -438,6 +441,7 @@ func (View *View) Begin(Surface *gfx.Canvas, Palette Theme, bounds Rect) *Frame 
 	f.ellipsisSet = false
 	f.hidden = f.hidden[:0]
 	f.States, f.Gradients, f.Stops = f.States[:0], f.Gradients[:0], f.Stops[:0]
+	f.shadowSets, f.shadowLayers = f.shadowSets[:0], f.shadowLayers[:0]
 	clear(f.Draws) // a callback holds what it captured: not past the frame it was declared in
 	f.Draws = f.Draws[:0]
 	f.Opacity = 1
@@ -644,6 +648,8 @@ func (f *Frame) trim() {
 	f.popupFrom = trimFlexCapacity(f.popupFrom)
 	f.hidden = trimFlexCapacity(f.hidden)
 	f.Lines = trimFlexCapacity(f.Lines)
+	f.shadowSets = trimFlexCapacity(f.shadowSets)
+	f.shadowLayers = trimFlexCapacity(f.shadowLayers)
 	f.Ellipses = trimFlexCapacity(f.Ellipses)
 	f.Wraps = trimFlexCapacity(f.Wraps)
 	trimControls(f)

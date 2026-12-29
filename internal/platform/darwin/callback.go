@@ -1455,13 +1455,17 @@ func makeNativeRectangle(rectangle render.Rectangle) C.viva_rectangle {
 		corner_radius: C.float(rectangle.Radius),
 		reserved0:     C.float(rectangle.Layer),
 	}
-	if rectangle.Kind == scene.KindShadow && rectangle.Shadow.Blur > 0 {
+	if rectangle.Kind == scene.KindShadow && (rectangle.Shadow.Blur > 0 || rectangle.Shadow.Inset) {
 		// A shadow's casting rectangle takes the slot's bounds and radius; its blur
-		// is reserved1 and its offset and spread are shade1's first three values.
+		// is reserved1, its offset and spread are shade1's first three values, and
+		// shade1_alpha flags an inset shadow (1.0 vs 0.0).
 		native.reserved1 = C.float(rectangle.Shadow.Blur)
 		native.shade1_red = C.float(rectangle.Shadow.OffsetX)
 		native.shade1_green = C.float(rectangle.Shadow.OffsetY)
 		native.shade1_blue = C.float(rectangle.Shadow.Spread)
+		if rectangle.Shadow.Inset {
+			native.shade1_alpha = 1
+		}
 	}
 	return native
 }

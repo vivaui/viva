@@ -108,6 +108,12 @@ const (
 // ShadowLevel is an elevation, for Box.Shadow.
 type ShadowLevel = gfx.ShadowLevel
 
+// ShadowStyle configures one custom shadow layer, for Box.Shadows and Box.InsetShadow.
+type ShadowStyle = gfx.ShadowStyle
+
+// BoxShadow is one custom shadow layer, for Box.Shadows.
+type BoxShadow = gfx.BoxShadow
+
 const (
 	ShadowNone = gfx.ShadowNone
 	ShadowXS   = gfx.ShadowXS
