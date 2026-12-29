@@ -23,33 +23,34 @@ func deliverOpenFile(path string) {
 	deliverOpenFiles([]string{path})
 }
 
+// The bridge supplies a fresh slice of nonempty paths for each event. Deliver
+// one path at a time to a legacy handler: it may replace or remove itself.
+// A batch handler gets the entire remaining batch, including during replay.
 func deliverOpenFiles(paths []string) {
-	var batch []string
-	for _, path := range paths {
-		if path != "" {
-			batch = append(batch, path)
-		}
-	}
-	if len(batch) == 0 {
-		return
-	}
-	openFiles.Lock()
-	batchHandler := openFiles.batchHandler
-	handler := openFiles.handler
-	if batchHandler == nil && handler == nil {
-		if len(openFiles.pending) < maxPendingFiles {
-			openFiles.pending = append(openFiles.pending, batch)
+	for len(paths) != 0 {
+		openFiles.Lock()
+		batch, single := openFiles.batchHandler, openFiles.handler
+		if batch == nil && single == nil {
+			// The startup limit counts documents, not AppKit callbacks. Keep
+			// only the accepted prefix so a large batch is not retained.
+			remaining := maxPendingFiles
+			for _, pending := range openFiles.pending {
+				remaining -= len(pending)
+			}
+			if remaining > 0 {
+				keep := paths[:min(remaining, len(paths))]
+				openFiles.pending = append(openFiles.pending, append([]string(nil), keep...))
+			}
+			openFiles.Unlock()
+			return
 		}
 		openFiles.Unlock()
-		return
-	}
-	openFiles.Unlock()
-	if batchHandler != nil {
-		batchHandler(append([]string(nil), batch...))
-		return
-	}
-	for _, path := range batch {
-		handler(path)
+		if batch != nil {
+			batch(paths)
+			return
+		}
+		single(paths[0])
+		paths = paths[1:]
 	}
 }
 
@@ -65,12 +66,8 @@ func (application *nativeApplication) SetOpenFileHandler(handler func(string)) {
 		openFiles.pending = nil
 	}
 	openFiles.Unlock()
-	if handler != nil {
-		for _, batch := range pending {
-			for _, path := range batch {
-				handler(path)
-			}
-		}
+	for _, batch := range pending {
+		deliverOpenFiles(batch)
 	}
 }
 
@@ -86,9 +83,7 @@ func (application *nativeApplication) SetOpenFilesHandler(handler func([]string)
 		openFiles.pending = nil
 	}
 	openFiles.Unlock()
-	if handler != nil {
-		for _, batch := range pending {
-			handler(append([]string(nil), batch...))
-		}
+	for _, batch := range pending {
+		deliverOpenFiles(batch)
 	}
 }

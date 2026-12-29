@@ -95,7 +95,10 @@ func (application *Application) OnOpenFile(handler func(path string)) {
 // OnOpenFiles sets who receives each batch of documents the system opens the
 // application with, preserving the batch boundary when the user opens multiple
 // files or folders in one action. It is called on the event-loop thread, also
-// for batches that arrived while the application was starting.
+// for batches that arrived while the application was starting. On macOS this
+// handler takes precedence over OnOpenFile until removed with OnOpenFiles(nil).
+// A host supporting only OnOpenFile uses its single handler slot and delivers
+// one path per call.
 func (application *Application) OnOpenFiles(handler func(paths []string)) {
 	if application == nil || application.host == nil {
 		return
@@ -105,10 +108,13 @@ func (application *Application) OnOpenFiles(handler func(paths []string)) {
 		return
 	}
 	if host, ok := application.host.(openFileHost); ok {
-		if handler == nil {
-			host.SetOpenFileHandler(nil)
-			return
-		}
-		host.SetOpenFileHandler(func(path string) { handler([]string{path}) })
+		host.SetOpenFileHandler(singleDocumentHandler(handler))
 	}
+}
+
+func singleDocumentHandler(handler func([]string)) func(string) {
+	if handler == nil {
+		return nil
+	}
+	return func(path string) { handler([]string{path}) }
 }

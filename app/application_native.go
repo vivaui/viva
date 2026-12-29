@@ -324,7 +324,9 @@ func (host nativeHost) SetOpenFileHandler(handler func(string)) {
 func (host nativeHost) SetOpenFilesHandler(handler func([]string)) {
 	if native, ok := host.native.(interface{ SetOpenFilesHandler(func([]string)) }); ok {
 		native.SetOpenFilesHandler(handler)
+		return
 	}
+	host.SetOpenFileHandler(singleDocumentHandler(handler))
 }
 
 func (host nativeHost) SetQuitRequestHandler(handler func()) {

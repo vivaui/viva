@@ -52,3 +52,72 @@ func TestOpenFilesPreservesBatchBoundariesBeforeAndAfterHandler(t *testing.T) {
 		t.Fatalf("batches = %q, want %q", batches, want)
 	}
 }
+
+func TestOpenFilesRechecksHandlerAfterEachDocument(t *testing.T) {
+	app := &nativeApplication{}
+	defer app.SetOpenFileHandler(nil)
+	defer app.SetOpenFilesHandler(nil)
+	for _, pending := range []bool{false, true} {
+		var got []string
+		deliver := func() { deliverOpenFiles([]string{"/a", "/b", "/c", "/d"}) }
+		if pending {
+			deliver()
+		}
+		app.SetOpenFileHandler(func(path string) {
+			got = append(got, "first:"+path)
+			app.SetOpenFileHandler(func(path string) {
+				got = append(got, "second:"+path)
+				app.SetOpenFileHandler(nil)
+			})
+		})
+		if !pending {
+			deliver()
+		}
+		if want := []string{"first:/a", "second:/b"}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("pending=%t got %q, want %q", pending, got, want)
+		}
+		var batches [][]string
+		app.SetOpenFilesHandler(func(paths []string) { batches = append(batches, paths) })
+		if want := [][]string{{"/c", "/d"}}; !reflect.DeepEqual(batches, want) {
+			t.Fatalf("pending=%t resumed with %q, want %q", pending, batches, want)
+		}
+		app.SetOpenFilesHandler(nil)
+	}
+}
+
+func TestOpenFilesLimitCountsPendingPathsOnly(t *testing.T) {
+	app := &nativeApplication{}
+	defer app.SetOpenFilesHandler(nil)
+	paths := make([]string, maxPendingFiles+1)
+	for i := range paths {
+		paths[i] = "/file"
+	}
+	deliverOpenFiles(paths[:maxPendingFiles-1])
+	deliverOpenFiles([]string{"/last", "/over"})
+	deliverOpenFile("/ignored")
+	var batches [][]string
+	app.SetOpenFilesHandler(func(paths []string) { batches = append(batches, paths) })
+	deliverOpenFiles(paths)
+	if want := [][]string{paths[:maxPendingFiles-1], {"/last"}, paths}; !reflect.DeepEqual(batches, want) {
+		t.Fatalf("got %q, want %q", batches, want)
+	}
+}
+
+func TestOpenFilesUnregisterDuringReplay(t *testing.T) {
+	app := &nativeApplication{}
+	defer app.SetOpenFileHandler(nil)
+	defer app.SetOpenFilesHandler(nil)
+	deliverOpenFiles([]string{"/a", "/b"})
+	deliverOpenFiles([]string{"/c", "/d"})
+	var batches [][]string
+	var singles []string
+	app.SetOpenFilesHandler(func(paths []string) {
+		batches = append(batches, paths)
+		app.SetOpenFileHandler(func(path string) { singles = append(singles, path) })
+		app.SetOpenFilesHandler(nil)
+	})
+	deliverOpenFile("/e")
+	if !reflect.DeepEqual(batches, [][]string{{"/a", "/b"}}) || !reflect.DeepEqual(singles, []string{"/c", "/d", "/e"}) {
+		t.Fatalf("batches %q, singles %q", batches, singles)
+	}
+}

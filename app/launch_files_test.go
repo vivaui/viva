@@ -79,3 +79,27 @@ func TestNativeHostForwardsOpenedDocumentBatches(t *testing.T) {
 		t.Fatal("removing the batch handler did not clear it")
 	}
 }
+
+func TestOpenFilesOnSingleDocumentHosts(t *testing.T) {
+	check := func(t *testing.T, app *Application, callback *func(string)) {
+		t.Helper()
+		var got [][]string
+		app.OnOpenFiles(func(batch []string) { got = append(got, batch) })
+		if *callback == nil {
+			t.Fatal("single-file adapter did not register a callback")
+		}
+		(*callback)("/a")
+		(*callback)("/b")
+		if want := [][]string{{"/a"}, {"/b"}}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+		app.OnOpenFiles(nil)
+		if *callback != nil {
+			t.Fatal("single-file adapter retained callback after removal")
+		}
+	}
+	host := &openFilesHost{}
+	check(t, &Application{host: host}, &host.handler)
+	native := &openFilesPlatform{}
+	check(t, &Application{host: nativeHost{native: native}}, &native.handler)
+}

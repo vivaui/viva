@@ -110,3 +110,17 @@ func TestFileURLPathNeedsALocalFile(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenURLOrderForSingleDocumentHandler(t *testing.T) {
+	app := &nativeApplication{}
+	defer app.SetOpenFileHandler(nil)
+	defer app.SetOpenURLHandler(nil)
+	var got []string
+	record := func(s string) { got = append(got, s) }
+	app.SetOpenFileHandler(record)
+	app.SetOpenURLHandler(record)
+	routeOpenURLs([]string{"ssh://first", "file:///a", "ssh://second", "file:///b"})
+	if want := []string{"ssh://first", "/a", "ssh://second", "/b"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

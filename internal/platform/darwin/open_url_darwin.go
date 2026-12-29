@@ -49,11 +49,27 @@ func routeOpenURLs(texts []string) {
 	var links []string
 	for _, text := range texts {
 		if path, ok := fileURLPath(text); ok {
+			// Until the first batched document, preserve the order in which
+			// the single-file and link callbacks used to run. Either callback
+			// may change the file registration for the next document.
+			if len(files) == 0 {
+				openFiles.Lock()
+				single, batch := openFiles.handler, openFiles.batchHandler
+				openFiles.Unlock()
+				if single != nil && batch == nil {
+					single(path)
+					continue
+				}
+			}
 			files = append(files, path)
 			continue
 		}
 		if text != "" {
-			links = append(links, text)
+			if len(files) == 0 {
+				deliverOpenURL(text)
+			} else {
+				links = append(links, text)
+			}
 		}
 	}
 	if len(files) > 0 {
