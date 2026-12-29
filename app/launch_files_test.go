@@ -53,3 +53,29 @@ func TestNativeHostForwardsOpenedDocuments(t *testing.T) {
 		t.Fatalf("opened files = %q, want %q", got, want)
 	}
 }
+
+type openFilesBatchPlatform struct {
+	platform.Application
+	handler func([]string)
+}
+
+func (platform *openFilesBatchPlatform) SetOpenFilesHandler(handler func([]string)) {
+	platform.handler = handler
+}
+
+func TestNativeHostForwardsOpenedDocumentBatches(t *testing.T) {
+	native := &openFilesBatchPlatform{}
+	application := &Application{host: nativeHost{native: native}}
+	var batches [][]string
+	application.OnOpenFiles(func(paths []string) { batches = append(batches, paths) })
+	native.handler([]string{"/tmp/dir-a", "/tmp/dir-b"})
+	native.handler([]string{"/tmp/dir-c"})
+	want := [][]string{{"/tmp/dir-a", "/tmp/dir-b"}, {"/tmp/dir-c"}}
+	if !reflect.DeepEqual(batches, want) {
+		t.Fatalf("opened batches = %q, want %q", batches, want)
+	}
+	application.OnOpenFiles(nil)
+	if native.handler != nil {
+		t.Fatal("removing the batch handler did not clear it")
+	}
+}

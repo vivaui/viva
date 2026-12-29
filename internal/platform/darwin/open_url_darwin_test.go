@@ -27,7 +27,7 @@ func TestLinksThatArriveBeforeTheHandlerAreDeliveredWhenItIsSet(t *testing.T) {
 // a registered scheme still goes to the link handler.
 func TestFileURLsReachTheDocumentHandler(t *testing.T) {
 	openFiles.Lock()
-	openFiles.handler, openFiles.pending = nil, nil
+	openFiles.handler, openFiles.batchHandler, openFiles.pending = nil, nil, nil
 	openFiles.Unlock()
 	openURLs.Lock()
 	openURLs.handler, openURLs.pending = nil, nil
@@ -50,6 +50,43 @@ func TestFileURLsReachTheDocumentHandler(t *testing.T) {
 	}
 	if want := []string{"ssh://root@example.com:2222"}; !reflect.DeepEqual(links, want) {
 		t.Fatalf("links = %q, want %q", links, want)
+	}
+}
+
+func TestFileURLBatchReachesOpenFilesHandlerAsOneBatch(t *testing.T) {
+	openFiles.Lock()
+	openFiles.handler, openFiles.batchHandler, openFiles.pending = nil, nil, nil
+	openFiles.Unlock()
+	openURLs.Lock()
+	openURLs.handler, openURLs.pending = nil, nil
+	openURLs.Unlock()
+
+	application := &nativeApplication{}
+	var batches [][]string
+	var links []string
+	application.SetOpenFilesHandler(func(paths []string) { batches = append(batches, paths) })
+	application.SetOpenURLHandler(func(url string) { links = append(links, url) })
+	t.Cleanup(func() {
+		application.SetOpenFilesHandler(nil)
+		application.SetOpenURLHandler(nil)
+	})
+
+	routeOpenURLs([]string{
+		"file:///Users/me/dir%20a",
+		"file:///Users/me/dir%20b",
+		"ssh://root@example.com:2222",
+	})
+	routeOpenURLs([]string{"file:///Users/me/dir%20c"})
+
+	wantBatches := [][]string{
+		{"/Users/me/dir a", "/Users/me/dir b"},
+		{"/Users/me/dir c"},
+	}
+	if !reflect.DeepEqual(batches, wantBatches) {
+		t.Fatalf("batches = %q, want %q", batches, wantBatches)
+	}
+	if wantLinks := []string{"ssh://root@example.com:2222"}; !reflect.DeepEqual(links, wantLinks) {
+		t.Fatalf("links = %q, want %q", links, wantLinks)
 	}
 }
 

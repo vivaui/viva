@@ -13,7 +13,9 @@ static unsigned int raw_code;
 static int plain_key_calls;
 
 void vivaOpenURL(const char *url) {}
+void vivaOpenURLs(const char *urls, size_t length) {}
 void vivaOpenFile(const char *path) {}
+void vivaOpenFiles(const char *paths, size_t length) {}
 int vivaApplicationQuitRequested(void) { return 0; }
 int vivaApplicationReopenRequested(void) { return 0; }
 int vivaFileDropEvent(uintptr_t handle, void *view, int phase, double x, double y, const char *paths, size_t length) { return 0; }

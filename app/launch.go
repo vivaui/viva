@@ -49,6 +49,12 @@ type openFileHost interface {
 	SetOpenFileHandler(handler func(path string))
 }
 
+// openFileBatchHost is what a Host implements to receive batches of documents
+// the system opens the application with, preserving the system's batch boundary.
+type openFileBatchHost interface {
+	SetOpenFilesHandler(handler func(paths []string))
+}
+
 // OnOpenURL sets who receives a link the system opens the application with: one
 // whose scheme the application registered (viva.toml url_schemes). It is called
 // on the event-loop thread, also for links that arrived while the application
@@ -83,5 +89,26 @@ func (application *Application) OnOpenFile(handler func(path string)) {
 	}
 	if host, ok := application.host.(openFileHost); ok {
 		host.SetOpenFileHandler(handler)
+	}
+}
+
+// OnOpenFiles sets who receives each batch of documents the system opens the
+// application with, preserving the batch boundary when the user opens multiple
+// files or folders in one action. It is called on the event-loop thread, also
+// for batches that arrived while the application was starting.
+func (application *Application) OnOpenFiles(handler func(paths []string)) {
+	if application == nil || application.host == nil {
+		return
+	}
+	if host, ok := application.host.(openFileBatchHost); ok {
+		host.SetOpenFilesHandler(handler)
+		return
+	}
+	if host, ok := application.host.(openFileHost); ok {
+		if handler == nil {
+			host.SetOpenFileHandler(nil)
+			return
+		}
+		host.SetOpenFileHandler(func(path string) { handler([]string{path}) })
 	}
 }

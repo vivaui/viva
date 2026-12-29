@@ -411,7 +411,9 @@ extern int vivaShortcutEvent(
 // phase: 0 over, 1 leave, 2 drop. paths is the dropped paths joined by NUL, with
 // length bytes; the result is nonzero when the point takes files.
 extern void vivaOpenURL(const char *url);
+extern void vivaOpenURLs(const char *urls, size_t length);
 extern void vivaOpenFile(const char *path);
+extern void vivaOpenFiles(const char *paths, size_t length);
 extern int vivaApplicationQuitRequested(void);
 extern int vivaApplicationReopenRequested(void);
 extern int vivaFileDropEvent(
@@ -6280,14 +6282,31 @@ static void viva_reset_profile_counters(void) {
     return NO;
 }
 
-/* A link the system opened this application with (a registered URL scheme). */
+static NSMutableData *viva_join_nul_strings(NSArray<NSString *> *items) {
+    NSMutableData *joined = [NSMutableData data];
+    for (NSString *item in items) {
+        const char *text = item.UTF8String;
+        if (text != NULL && text[0] != '\0') {
+            [joined appendBytes:text length:strlen(text) + 1];
+        }
+    }
+    return joined;
+}
+
+/* A link the system opened this application with (a registered URL scheme).
+ * AppKit also delivers opened documents here as file URLs, in one batch. */
 - (void)application:(NSApplication *)application openURLs:(NSArray<NSURL *> *)urls {
     (void)application;
+    NSMutableArray<NSString *> *strings = [NSMutableArray arrayWithCapacity:urls.count];
     for (NSURL *url in urls) {
-        const char *text = url.absoluteString.UTF8String;
-        if (text != NULL) {
-            vivaOpenURL(text);
+        NSString *absolute = url.absoluteString;
+        if (absolute.length > 0) {
+            [strings addObject:absolute];
         }
+    }
+    NSMutableData *joined = viva_join_nul_strings(strings);
+    if (joined.length > 0) {
+        vivaOpenURLs((const char *)joined.bytes, joined.length);
     }
 }
 
@@ -6305,11 +6324,9 @@ static void viva_reset_profile_counters(void) {
 
 - (void)application:(NSApplication *)application openFiles:(NSArray<NSString *> *)filenames {
     (void)application;
-    for (NSString *path in filenames) {
-        const char *text = path.UTF8String;
-        if (text != NULL) {
-            vivaOpenFile(text);
-        }
+    NSMutableData *joined = viva_join_nul_strings(filenames);
+    if (joined.length > 0) {
+        vivaOpenFiles((const char *)joined.bytes, joined.length);
     }
     [NSApp replyToOpenOrPrint:NSApplicationDelegateReplySuccess];
 }
