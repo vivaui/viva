@@ -369,18 +369,7 @@ func RunApplication(start platform.ApplicationStart) error {
 				continue
 			}
 			if state == nil {
-				switch {
-				case application.loopWakeReady.Load() && int(descriptor.FD) == application.loopWake[0]:
-					application.drainLoopWake()
-				case application.inputMethod != nil && int(descriptor.FD) == application.inputMethod.FD():
-					application.serveInputMethod()
-				case application.desktop != nil && int(descriptor.FD) == application.desktop.conn.FD():
-					application.serveDesktop()
-				case application.atspi.fd() >= 0 && int(descriptor.FD) == application.atspi.fd():
-					application.serveAtspi()
-				default:
-					application.serveStatus()
-				}
+				application.serveDescriptor(int(descriptor.FD))
 				continue
 			}
 			for application.contains(state) {
@@ -411,6 +400,24 @@ func RunApplication(start platform.ApplicationStart) error {
 		}
 	}
 	return application.firstErr
+}
+
+// poll returns a snapshot. Expiring the input method or handling an earlier
+// event can remove a service before we reach its descriptor in that snapshot.
+// Only dispatch a ready descriptor to a service that still owns it.
+func (application *linuxApplication) serveDescriptor(fd int) {
+	switch {
+	case application.loopWakeReady.Load() && fd == application.loopWake[0]:
+		application.drainLoopWake()
+	case application.inputMethod != nil && fd == application.inputMethod.FD():
+		application.serveInputMethod()
+	case application.desktop != nil && fd == application.desktop.conn.FD():
+		application.serveDesktop()
+	case application.atspi.fd() >= 0 && fd == application.atspi.fd():
+		application.serveAtspi()
+	case application.status != nil && fd == application.status.conn.FD():
+		application.serveStatus()
+	}
 }
 
 func (application *linuxApplication) OpenWindow(config platform.Config) (platform.Window, error) {
