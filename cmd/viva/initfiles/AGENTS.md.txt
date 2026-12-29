@@ -316,6 +316,12 @@ func (m *model) page() {
   its function read changed; `ui.MemoOn(*item, func() { ... })` also compares a plain value, so pass the row (or a
   comparable key of what the function reads), not a counter you must remember to bump. Name either with `ui.Key` before
   it, or let it be named by its place.
+- Put a `ui.Memo` beside a long list, never around a whole `ui.Scroll` of many rows: a `Memo` paints everything inside
+  it, so the rows out of sight are painted too. A `ui.List` inside one is fine. A page of a few controls needs no `Memo`.
+- In a long `ui.Scroll`, give buttons and single-line texts a `Width` when the design has one: releases after v0.7.2
+  measure such a line only when it is drawn.
+- Use `crypto/*` for secrets (passwords, keys, tokens, signatures), not for a cache file name or an ordinary ID: it links a
+  32 MiB buffer that Windows charges to the process, and `hash/fnv`, `hash/crc32` or `math/rand/v2` do not.
 - Your own component is a function of the same shape: `func Card(title string, body func()) ui.Box`.
   Its own small state (whether it is open) is `open := ui.State[bool]("open")`, a `*bool` its handlers write and its
   controls bind (`ui.Switch(open, "Details")`); the application's state stays in the model.

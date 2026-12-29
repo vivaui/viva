@@ -62,6 +62,9 @@ Viva can only keep the idle cost at zero if the application does too.
 - **Do not allocate in `Paint`.** It runs on every repaint, and the framework's own steady-state paths are written to allocate as little as possible, close to nothing. Reuse buffers and keep per-frame work proportional to what changed.
 - **Keep callbacks short.** They run on the window thread. Do slow work on another goroutine and publish the result through `OnWake`.
 - **Link only what you use.** Optional subsystems live in their own packages and build tags, so an unused one adds no code to your binary.
+- **Put `ui.Memo` beside a long list, not around it.** A `Memo` paints everything inside it so that it can copy it later, including the rows of a `ui.Scroll` that are out of sight. With 10,000 rows, wrapping the whole `Scroll` took a click elsewhere on the page from 81 µs to 1,768 µs (headless driver, Linux amd64). Leave the rows to `ui.Each`. On a page of a few buttons a `Memo` costs more than it saves.
+- **Give repeated controls a width when you know it.** In releases after v0.7.2, a button or single-line text with a `Width` is measured only when it is drawn. Without one, the first frame needs the width of every label, including those far out of sight.
+- **Use `crypto` for secrets only.** Importing a package such as `crypto/sha256`, `crypto/md5` or `crypto/rand` links a 32 MiB buffer from Go's FIPS entropy source. In a Windows 11 VM it raised the private working set of a new executable's first run from about 11 to 43 MiB. A cache file name or an ordinary ID can use `hash/fnv`, `hash/crc32` or `math/rand/v2`; passwords, keys, tokens and signatures cannot. An application that uses TLS or SSH links it anyway. After v0.7.2 Viva no longer links it into every application.
 
 ## Text working sets
 
