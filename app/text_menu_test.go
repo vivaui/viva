@@ -196,3 +196,30 @@ func BenchmarkTextMenuPaste(b *testing.B) {
 		}
 	}
 }
+
+func TestDriverNoTextMenuAllocationOnMove(t *testing.T) {
+	d := textMenuDriver(t, text.NewEditor("field"), false, false, &TextMenuLabels{})
+	if err := d.Move(40, 70); err != nil {
+		t.Fatal(err)
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		if err := d.Move(40, 70); err != nil {
+			t.Fatal(err)
+		}
+	}); allocs != 0 {
+		t.Fatalf("move allocated %g times without a menu", allocs)
+	}
+	if err := d.Press(20, 20, gfx.PointerButtonSecondary); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Move(21, 20); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.TextMenu()) == 0 {
+		t.Fatal("a later move discarded the requested menu")
+	}
+	d.DismissTextMenu()
+	if d.TextMenu() != nil {
+		t.Fatal("dismissed menu remains open")
+	}
+}

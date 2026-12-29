@@ -392,7 +392,7 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 	if cap(builder.clippedPaths) == 0 && len(triangles) > 0 {
 		visible := 0
 		for i := range triangles {
-			if !triangles[i].HasClip {
+			if !triangles[i].HasClip && !transparentTriangle(&triangles[i]) {
 				visible++
 			}
 		}
@@ -415,29 +415,59 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 	// images before text.
 	ri, ti, si, xi, ii := 0, 0, 0, 0, 0
 	for ri < len(rectangles) || ti < len(triangles) || si < len(shadows) || xi < len(texts) || ii < len(images) {
-		kind, best := 0, ^uint32(0)
-		if ri < len(rectangles) && rectangles[ri].Order < best {
-			kind, best = 1, rectangles[ri].Order
+		// A sentinel outside the canvas order range also consumes a final MaxUint32 order.
+		kind, best := 0, uint64(1)<<32
+		if ti < len(triangles) && uint64(triangles[ti].Order) < best {
+			kind, best = 2, uint64(triangles[ti].Order)
 		}
-		if ti < len(triangles) && triangles[ti].Order < best {
-			kind, best = 2, triangles[ti].Order
+		if si < len(shadows) && uint64(shadows[si].Order) < best {
+			kind, best = 3, uint64(shadows[si].Order)
 		}
-		if si < len(shadows) && shadows[si].Order < best {
-			kind, best = 3, shadows[si].Order
+		if ii < len(images) && uint64(images[ii].Order) < best {
+			kind, best = 4, uint64(images[ii].Order)
 		}
-		if ii < len(images) && images[ii].Order < best {
-			kind, best = 4, images[ii].Order
+		// Rectangles win every tie. Consume a whole run up to the next
+		// primitive without comparing the same four heads for each edge.
+		if ri < len(rectangles) && uint64(rectangles[ri].Order) <= best {
+			limit := best
+			if xi < len(texts) {
+				limit = min(limit, uint64(texts[xi].Order))
+			}
+			for ri < len(rectangles) && uint64(rectangles[ri].Order) <= limit {
+				builder.appendRectangle(&rectangles[ri])
+				ri++
+			}
+			if ri < len(rectangles) {
+				best = min(best, uint64(rectangles[ri].Order))
+			}
 		}
-		if xi < len(texts) && texts[xi].Order < best {
+		if xi < len(texts) && uint64(texts[xi].Order) < best {
 			kind = 5
 		}
 		switch kind {
-		case 1:
-			builder.appendRectangle(rectangles[ri])
-			ri++
 		case 2:
-			builder.appendTriangle(triangles[ti])
-			ti++
+			// Adjacent faces of a tessellated path often share a paint
+			// order. Only rectangles win ties with triangles. Use an
+			// exclusive bound so even the last uint32 order is valid.
+			end := uint64(1) << 32
+			if ri < len(rectangles) {
+				end = uint64(rectangles[ri].Order)
+			}
+			if si < len(shadows) {
+				end = min(end, uint64(shadows[si].Order)+1)
+			}
+			if ii < len(images) {
+				end = min(end, uint64(images[ii].Order)+1)
+			}
+			if xi < len(texts) {
+				end = min(end, uint64(texts[xi].Order)+1)
+			}
+			for ti < len(triangles) && uint64(triangles[ti].Order) < end {
+				if !transparentTriangle(&triangles[ti]) {
+					builder.appendTriangle(&triangles[ti])
+				}
+				ti++
+			}
 		case 3:
 			builder.appendShadow(shadows[si])
 			si++
@@ -447,7 +477,7 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 		case 5:
 			// Consume the entire run before the next non-text primitive.
 			// A tie always belongs to that primitive.
-			for xi < len(texts) && texts[xi].Order < best {
+			for xi < len(texts) && uint64(texts[xi].Order) < best {
 				t := &texts[xi]
 				xi++
 				if !patch || rebuild {
@@ -609,31 +639,42 @@ func (builder *Builder) appendCellGlyphs(text gfx.Text) {
 		Triangles:  builder.strokes[:0],
 	}, text)
 	builder.blocks, builder.strokes = shapes.Rectangles, shapes.Triangles
-	for _, rectangle := range builder.blocks {
-		builder.appendRectangle(rectangle)
+	for i := range builder.blocks {
+		builder.appendRectangle(&builder.blocks[i])
 	}
-	for _, triangle := range builder.strokes {
-		builder.appendTriangle(triangle)
+	for i := range builder.strokes {
+		builder.appendTriangle(&builder.strokes[i])
 	}
 }
 
 // appendRectangle puts rectangle in the frame's order after cutting it to its clip, and drops it
 // when nothing of it is inside.
-func (builder *Builder) appendRectangle(rectangle gfx.Rectangle) {
+func (builder *Builder) appendRectangle(rectangle *gfx.Rectangle) {
+	cut := false
 	if rectangle.HasClip {
-		visible, cut := clipVisibility(rectangle.Bounds, rectangle.ClipOf)
+		var visible bool
+		visible, cut = clipVisibility(rectangle.Bounds, rectangle.ClipOf)
 		if !visible {
 			return
 		}
-		rectangle.HasClip = cut
 	}
-	builder.order = append(builder.order, shapeRef{index: int32(len(builder.clipped))})
-	builder.clipped = append(builder.clipped, rectangle)
+	index := len(builder.clipped)
+	builder.order = append(builder.order, shapeRef{index: int32(index)})
+	builder.clipped = append(builder.clipped, *rectangle)
+	builder.clipped[index].HasClip = cut
+}
+
+// A fade can take an already tessellated path to zero opacity. The
+// canvas keeps those faces for animation and replay, but no renderer
+// needs to retain them. A gradient can be visible at just one vertex.
+func transparentTriangle(t *gfx.Triangle) bool {
+	return t.Color.Alpha == 0 && (!t.Shaded || t.Shade[0].Alpha == 0 && t.Shade[1].Alpha == 0)
 }
 
 // appendTriangle is appendRectangle for the triangles a renderer feathers: their scissor keeps the
 // half device pixel the edge reaches past the silhouette.
-func (builder *Builder) appendTriangle(triangle gfx.Triangle) {
+func (builder *Builder) appendTriangle(triangle *gfx.Triangle) {
+	cut := false
 	if triangle.HasClip {
 		bounds := triangleBounds(triangle.Points)
 		if triangle.EdgeMask != 0 {
@@ -643,14 +684,16 @@ func (builder *Builder) appendTriangle(triangle gfx.Triangle) {
 			bounds.Width += 2 * half
 			bounds.Height += 2 * half
 		}
-		visible, cut := clipVisibility(bounds, triangle.ClipOf)
+		var visible bool
+		visible, cut = clipVisibility(bounds, triangle.ClipOf)
 		if !visible {
 			return
 		}
-		triangle.HasClip = cut
 	}
-	builder.order = append(builder.order, shapeRef{index: int32(len(builder.clippedPaths)), triangle: true})
-	builder.clippedPaths = append(builder.clippedPaths, triangle)
+	index := len(builder.clippedPaths)
+	builder.order = append(builder.order, shapeRef{index: int32(index), triangle: true})
+	builder.clippedPaths = append(builder.clippedPaths, *triangle)
+	builder.clippedPaths[index].HasClip = cut
 }
 
 // clipVisibility reports whether any of bounds lies inside clip and whether the

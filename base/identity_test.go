@@ -371,3 +371,30 @@ func TestMixedPositionalCountsSurviveNestedGrowth(t *testing.T) {
 		})
 	}
 }
+
+func TestGuardHistoryRotatesWithoutGrowingOnFirstRedraw(t *testing.T) {
+	p := &Page{epoch: 1}
+	p.ctx.f = &Frame{Surface: testCanvas()}
+	id := gfx.Item(1)
+	add := func(i int, label string) { p.Guard(Box{}, gfx.Item(i), label) }
+	add(1, "first")
+	s := p.record(id.Scope())
+	if cap(s.prev) == 0 {
+		t.Fatal("no history storage for the next paint")
+	}
+	p.epoch++
+	add(1, "second")
+	if len(s.prev) != 1 || s.prev[0] != "first" || s.labels[0] != "second" {
+		t.Fatal("labels aliased across generations")
+	}
+	add(2, "extra")
+	if s.prev[0] != "first" || s.labels[0] != "second" || s.labels[1] != "extra" || s.ids[1] != gfx.Item(2) {
+		t.Fatal("growth corrupted the other generation")
+	}
+	p.epoch++
+	add(1, "extra")
+	add(2, "second")
+	if s.prev[0] != "second" || s.prev[1] != "extra" || s.labels[0] != "extra" || s.labels[1] != "second" {
+		t.Fatal("moved labels lost after rotation")
+	}
+}

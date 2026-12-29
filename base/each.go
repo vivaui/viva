@@ -3,6 +3,7 @@ package base
 import (
 	"hash/maphash"
 	"slices"
+	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
 )
@@ -57,13 +58,13 @@ func Each[T comparable, K comparable](items []T, key func(T) K, row func(T)) {
 		panic("ui: the same place was declared as an Each and as another kind of scope; give one of them a Key of its own")
 	}
 	p.retainMemo(entry)
-	state, ok := entry.each.(*eachState[T, K])
+	state, ok := entry.cell.(*eachState[T, K])
 	if !ok {
-		if entry.each != nil {
+		if entry.cell != nil {
 			panic("ui: Each: the same Each was declared with another item or key type; give each kind of list a place or a Key of its own")
 		}
 		state = &eachState[T, K]{seed: maphash.MakeSeed()}
-		entry.each = state
+		entry.cell = state
 	}
 	p.beginIdentityOwner(&entry.identityOwner)
 	entry.reset()
@@ -111,17 +112,21 @@ func Each[T comparable, K comparable](items []T, key func(T) K, row func(T)) {
 		state.indexed = false
 		clear(state.quiet)
 		state.quiet = state.quiet[:0]
+		if area == nil || area.lazy || len(items) < cap(state.gaps.items)/4 {
+			state.gaps = gapIndex[T, K]{}
+		} else {
+			state.gaps.reset()
+		}
 	}
 	state.scrolled = area != nil
 	state.lazy = area != nil && area.lazy
 	if !reuse {
 		state.next = slices.Grow(state.next, len(items))
 	}
-	// Each eager row initially needs at least its own box and node.
-	// Reserve that lower bound once. Never size a lazy or already settled
-	// viewport to the length of its backing list.
+	// One memo box per row is certain. Node storage depends on the
+	// contents, so size it after observing the declaration, never from
+	// the backing length of a lazy or settled list.
 	if len(previous) == 0 && (area == nil || !area.lazy) {
-		f.Nodes = slices.Grow(f.Nodes, len(items))
 		p.memoBoxes = slices.Grow(p.memoBoxes, len(items))
 	}
 	if area != nil {
@@ -134,6 +139,7 @@ func Each[T comparable, K comparable](items []T, key func(T) K, row func(T)) {
 		state.finishEach(p, f, entry, previous, reuse)
 		return
 	}
+	sample := eagerSample(len(items), len(previous) == 0)
 	for index, item := range items {
 		p.suspended++
 		r := state.match(index)
@@ -149,9 +155,42 @@ func Each[T comparable, K comparable](items []T, key func(T) K, row func(T)) {
 		p.runScope(r, at, f, same, false, func() { row(item) })
 		cell.item = item
 		state.next = append(state.next, r)
+		if index+1 == sample || index == 1 && sample > 2 {
+			p.reserveRows(f, node, index+1, len(items))
+		}
 	}
 	finished = true
 	state.finishEach(p, f, entry, previous, false)
+}
+
+// Size a new eager list after its first pair of rows, then refine
+// the estimate once a quarter of the list has been declared. Neither
+// pass invokes a row callback for sizing.
+func eagerSample(n int, initial bool) int {
+	if !initial {
+		return 0
+	}
+	return (n + 3) / 4
+}
+
+func (p *Page) reserveRows(f *Frame, parent int32, built, total int) {
+	used := len(f.Nodes) - int(parent) - 1
+	perRow := used / built
+	if built == 2 {
+		// One container is certain. Budget a child only if both rows
+		// actually declared content. A large header cannot multiply its
+		// size by the length of the list.
+		first := &f.Nodes[parent+1]
+		perRow = 1
+		if first.First >= 0 && first.Next >= 0 && f.Nodes[first.Next].First >= 0 {
+			perRow++
+		}
+	}
+	more := (total - built) * perRow
+	f.Nodes = slices.Grow(f.Nodes, more)
+	// Each scope names its container by node index. Keep the matching
+	// identity array in step, even for a row with anonymous leaves.
+	p.Nodes = slices.Grow(p.Nodes, more)
 }
 
 // A lazy row is assigned its stable slot only when first declared.
@@ -259,15 +298,18 @@ func (state *eachState[T, K]) declareLazy(p *Page, f *Frame, area *ScrollState, 
 	if reuse && !area.lazy {
 		if f.Surface == nil || p.ctx.freshMemos || p.checkingMemos() || f.inTextSelectionArea() {
 			clear(state.quiet)
+			state.gaps.reset()
 		} else {
 			env := rowEnvironment{f.bounds, p.themeEpoch, f.Surface.PixelScale(), f.Surface.FontGeneration()}
 			if state.env != env {
 				state.indexed = false
 				clear(state.quiet)
+				state.gaps.reset()
 				state.env = env
 			}
 			state.quiet = slices.Grow(state.quiet[:0], n)[:n]
 			quiet = state.quiet
+			state.gaps.prepare(n)
 		}
 	}
 	observe := func(k int, r *memoEntry, cell *eachCell[T, K]) {
@@ -402,6 +444,7 @@ func (state *eachState[T, K]) declareLazy(p *Page, f *Frame, area *ScrollState, 
 		}
 		width = 0
 	}
+	sample := eagerSample(n, !area.lazy && len(state.rows) == 0)
 	declare := func(k int) {
 		room(k)
 		r := rows[k]
@@ -414,6 +457,9 @@ func (state *eachState[T, K]) declareLazy(p *Page, f *Frame, area *ScrollState, 
 		// A formerly quiet row can acquire identities again.
 		r.visited = p.epoch
 		cell := r.cell.(*eachCell[T, K])
+		if quiet != nil && quiet[k] != nil && len(r.deps) == 0 {
+			state.gaps.remove(k)
+		}
 		item := items[k]
 		same := cell.item == item
 		place := Place{Node: node, scope: s.keySub, Name: gfx.Index(int(cell.slot))}
@@ -425,10 +471,14 @@ func (state *eachState[T, K]) declareLazy(p *Page, f *Frame, area *ScrollState, 
 			// A callback may change font metrics within this declaration.
 			if state.env.fonts != f.Surface.FontGeneration() || state.env.scale != f.Surface.PixelScale() {
 				clear(quiet)
+				state.gaps.reset()
 				quiet = nil
 			}
 		}
 		at = k + 1
+		if at == sample || at == 2 && sample > 2 {
+			p.reserveRows(f, node, at, n)
+		}
 	}
 	lazy := area.lazy
 	held := state.held
@@ -457,13 +507,27 @@ func (state *eachState[T, K]) declareLazy(p *Page, f *Frame, area *ScrollState, 
 				}
 				start := k
 				for k < end {
+					// A complete block of unsubscribed rows can be compared
+					// without chasing a pointer to every row. A mismatch
+					// resumes the ordered scan before any callback runs.
+					if k%gapRows == 0 && k+gapRows <= end && len(state.gaps.blocks) != 0 {
+						block := state.gaps.blocks[k/gapRows]
+						// Fixed arrays preserve Go equality (including strings,
+						// interfaces and NaNs) and let the compiler compare
+						// machine words in bulk for integer and pointer items.
+						if block.ready == gapRows && *(*[gapRows]T)(items[k:]) == *(*[gapRows]T)(state.gaps.items[k:]) {
+							width = max(width, block.width)
+							k += gapRows
+							continue
+						}
+					}
 					cell := quiet[k]
 					if cell == nil || cell.changed || cell.item != items[k] {
 						break
 					}
 					// Keep the same NaN propagation as max for invalid layouts.
-					if cell.width > width || cell.width != cell.width {
-						width = cell.width
+					if !(cell.width <= width) {
+						width = max(width, cell.width)
 					}
 					k++
 				}
@@ -483,11 +547,14 @@ func (state *eachState[T, K]) declareLazy(p *Page, f *Frame, area *ScrollState, 
 			width = max(width, cell.width)
 			r.epoch = p.epoch
 			if quiet != nil && !r.ownsState && r.touched == 0 && r.children.first == nil &&
-				len(r.keys)+len(r.intKeys)+len(r.names)+len(r.Bound)+len(r.States) == 0 {
+				r.nameCount()+len(r.Bound)+len(r.States) == 0 {
 				// Direct subscriptions stay live. Once settledAway has
 				// checked dirtiness, a write wakes this cell in the gap
 				// scan even if it comes from an earlier row this frame.
 				cell.changed = false
+				if quiet[k] == nil && len(r.deps) == 0 {
+					state.gaps.add(k, cell.item, cell.width, quiet)
+				}
 				quiet[k] = cell
 			} else if quiet != nil {
 				state.live = append(state.live, k)
@@ -535,6 +602,17 @@ type rowEnvironment struct {
 	fonts  uint32
 }
 
+// eachIndex exposes the same set of unsettled rows to replay as to layout.
+// The index is usable only after a successful declaration. A panic may
+// leave live partially updated, and lazy rows keep their own lifetimes.
+type eachIndex interface {
+	replayRows() (rows []*memoEntry, live []int, indexed bool)
+}
+
+func (state *eachState[T, K]) replayRows() ([]*memoEntry, []int, bool) {
+	return state.rows, state.live, state.indexed && state.validKeys && !state.lazy
+}
+
 // eachState is what an Each keeps between paints: its rows in item order, and
 // a table that finds a row by its key without boxing the key.
 type eachState[T comparable, K comparable] struct {
@@ -560,11 +638,69 @@ type eachState[T comparable, K comparable] struct {
 	scrolled, lazy bool
 	live           []int
 	indexed        bool
-	// A settled leaf without tracked reads, owned identities, state, routes
-	// or children cannot be invalidated independently. Keep its cell until
-	// its item, key order or environment changes, or it is declared again.
+	// A settled leaf owns no identities, state, routes or children.
+	// A direct tracked read stays subscribed and wakes the cell on write.
 	quiet []*eachCell[T, K]
+	gaps  gapIndex[T, K]
 	env   rowEnvironment
+}
+
+// Keep the dense item snapshot bounded to small values. Large records,
+// subscribed leaves and incomplete blocks use the per-cell comparison.
+// Indexes never survive a change of order or measurement environment.
+const gapRows = 64
+
+type gapBlock struct {
+	ready int
+	width float32
+}
+type gapIndex[T, K comparable] struct {
+	items  []T
+	blocks []gapBlock
+}
+
+func (g *gapIndex[T, K]) reset() {
+	clear(g.items)
+	clear(g.blocks)
+	g.items = g.items[:0]
+	g.blocks = g.blocks[:0]
+}
+
+func (g *gapIndex[T, K]) prepare(n int) {
+	var zero T
+	if unsafe.Sizeof(zero) > 2*unsafe.Sizeof(uintptr(0)) || n < gapRows || len(g.items) == n {
+		return
+	}
+	g.items = slices.Grow(g.items[:0], n)[:n]
+	blocks := (n + gapRows - 1) / gapRows
+	g.blocks = slices.Grow(g.blocks[:0], blocks)[:blocks]
+}
+
+func (g *gapIndex[T, K]) remove(k int) {
+	if len(g.blocks) == 0 {
+		return
+	}
+	g.blocks[k/gapRows].ready--
+	var zero T
+	g.items[k] = zero
+}
+
+func (g *gapIndex[T, K]) add(k int, item T, w float32, cells []*eachCell[T, K]) {
+	if len(g.blocks) == 0 {
+		return
+	}
+	g.items[k] = item
+	block := &g.blocks[k/gapRows]
+	block.ready++
+	if block.ready == gapRows {
+		first := k / gapRows * gapRows
+		for i, c := range cells[first : first+gapRows] {
+			if first+i != k {
+				w = max(w, c.width)
+			}
+		}
+		block.width = w
+	}
 }
 
 // orderKeys takes the items' keys, and reports whether they are the rows' keys
@@ -576,25 +712,37 @@ func (state *eachState[T, K]) orderKeys(p *Page, items []T, key func(T) K) bool 
 	if len(items) < len(state.keys) {
 		clear(state.keys[len(items):])
 	}
-	state.keys = slices.Grow(state.keys[:0], len(items))[:len(items)]
+	keys := slices.Grow(state.keys[:0], len(items))[:len(items)]
+	state.keys = keys
 	p.suspended++
-	for k, item := range items {
-		itemKey := key(item)
-		if inOrder {
-			if state.keys[k] == itemKey {
-				continue
+	// Compare the stable prefix without rewriting keys. On the first
+	// mismatch record that key and collect the tail without calling the
+	// key function twice for any item.
+	k := 0
+	if inOrder {
+		for k < len(items) {
+			next := key(items[k])
+			if keys[k] != next {
+				inOrder = false
+				keys[k] = next
+				k++
+				break
 			}
-			inOrder = false
+			k++
 		}
-		state.keys[k] = itemKey
+	}
+	for ; k < len(items); k++ {
+		keys[k] = key(items[k])
 	}
 	p.suspended--
 	return inOrder
 }
 
+// The low hash bits select the initial bucket. A short tag from the
+// high bits filters candidates. The full key always decides equality.
 type eachSlot struct {
-	hash uint64
-	row  int32
+	tag uint32
+	row int32
 }
 
 // eachCell is a row's key and the item it was last declared with.
@@ -651,7 +799,7 @@ func (state *eachState[T, K]) put(table []eachSlot, hash uint64, row int) {
 	for table[i].row >= 0 {
 		i = (i + 1) & mask
 	}
-	table[i] = eachSlot{hash: hash, row: int32(row)}
+	table[i] = eachSlot{tag: uint32(hash >> 32), row: int32(row)}
 }
 
 // build makes the table for the rows as they now stand.
@@ -684,10 +832,10 @@ func (state *eachState[T, K]) match(index int) *memoEntry {
 	for i := hash & mask; ; i = (i + 1) & mask {
 		slot := &state.pass[i]
 		if slot.row < 0 {
-			*slot = eachSlot{hash: hash, row: int32(index)}
+			*slot = eachSlot{tag: uint32(hash >> 32), row: int32(index)}
 			return state.find(hash, key)
 		}
-		if slot.hash == hash && state.keys[slot.row] == key {
+		if slot.tag == uint32(hash>>32) && state.keys[slot.row] == key {
 			panic("ui: Each: two items have the same key; key rows by something unique")
 		}
 	}
@@ -704,7 +852,7 @@ func (state *eachState[T, K]) find(hash uint64, key K) *memoEntry {
 		if slot.row < 0 {
 			return nil
 		}
-		if slot.hash == hash {
+		if slot.tag == uint32(hash>>32) {
 			if r := state.rows[slot.row]; r.cell.(*eachCell[T, K]).key == key {
 				return r
 			}

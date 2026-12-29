@@ -149,7 +149,7 @@ func (canvas *Canvas) EndPose() {
 		return
 	}
 	if fade {
-		vectorizeBorderBackings(canvas, open.rectangles)
+		vectorizeBorderBackings(canvas, open.rectangles, nil)
 	}
 	transform.apply(canvas, open, fade)
 	// What is seen is what is hit: a press lands on the tab where it is drawn,

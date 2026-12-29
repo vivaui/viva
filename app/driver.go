@@ -388,7 +388,10 @@ func (driver *Driver) pointer(kind platform.PointerEventKind, x, y float32, butt
 	})
 	if err == nil && driver.painter.textMenuNative {
 		if request, ok := driver.painter.takeTextMenu(); ok {
-			driver.textMenu = &request
+			// Keep only an actual menu alive. Taking the address of the
+			// result variable makes even a move with no menu escape.
+			menu := request
+			driver.textMenu = &menu
 		}
 	}
 	return err

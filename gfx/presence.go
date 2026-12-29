@@ -3,6 +3,7 @@ package gfx
 import (
 	"math"
 	"slices"
+	"unsafe"
 )
 
 // Presence describes how one overlay enters and leaves: a dialog fading in and
@@ -193,6 +194,9 @@ func (canvas *Canvas) EndPresence() {
 		return
 	}
 	entry := &state.presences[open.entry]
+	if !entry.captured && len(state.sparePresences) != 0 {
+		entry.snapshot = state.takePresenceBuffers(canvas, open)
+	}
 	entry.snapshot.capture(canvas, open)
 	entry.captured = true
 	now := state.frameTime()
@@ -310,6 +314,7 @@ func (state *motionState) leave(canvas *Canvas) {
 				entry.retarget(now, 0, entry.presence.Motion)
 			}
 			if entry.settled(now) {
+				state.recyclePresence(entry.snapshot)
 				continue
 			}
 			state.animating = true
@@ -321,32 +326,107 @@ func (state *motionState) leave(canvas *Canvas) {
 	state.presences = kept
 }
 
+// A dialog normally has two independent transitions, its background and
+// its panel. Keep enough scratch for that pair, never a page-sized buffer.
+// Shrink and disabling animation release even these cleared arrays.
+const maxPresenceScratch = 8 << 10
+
+func presenceBytes[T any](items []T) int {
+	var elem T
+	return cap(items) * int(unsafe.Sizeof(elem))
+}
+
+func (s *presenceSnapshot) bytes() int {
+	return presenceBytes(s.rectangles) + presenceBytes(s.shadows) + presenceBytes(s.triangles) +
+		presenceBytes(s.images) + presenceBytes(s.texts) + presenceBytes(s.runs)
+}
+
+func (state *motionState) recyclePresence(s presenceSnapshot) {
+	if size := s.bytes(); size == 0 || size > maxPresenceScratch {
+		return
+	}
+	if len(state.sparePresences) == 2 {
+		// Replace the oldest so a pair of small overlays cannot permanently
+		// prevent another size or mix of primitives from being reused.
+		state.sparePresences = slices.Delete(state.sparePresences, 0, 1)
+	}
+	clear(s.rectangles)
+	s.rectangles = s.rectangles[:0]
+	clear(s.shadows)
+	s.shadows = s.shadows[:0]
+	clear(s.triangles)
+	s.triangles = s.triangles[:0]
+	clear(s.images)
+	s.images = s.images[:0]
+	clear(s.texts)
+	s.texts = s.texts[:0]
+	clear(s.runs)
+	s.runs = s.runs[:0]
+
+	state.sparePresences = append(state.sparePresences, s)
+}
+
+// Match by capacity, independent of overlay identity or the order in
+// which groups close. Reserve the larger buffers for a larger group.
+func (state *motionState) takePresenceBuffers(c *Canvas, open presenceOpen) presenceSnapshot {
+	best := -1
+	for i := range state.sparePresences {
+		s := &state.sparePresences[i]
+		if cap(s.rectangles) < len(c.rectangles)-open.rectangles ||
+			cap(s.shadows) < len(c.shadows)-open.shadows ||
+			cap(s.triangles) < len(c.triangles)-open.triangles ||
+			cap(s.images) < len(c.images)-open.images ||
+			cap(s.texts) < len(c.texts)-open.texts ||
+			cap(s.runs) < len(c.runs)-open.runs {
+			continue
+		}
+		if best < 0 || s.bytes() < state.sparePresences[best].bytes() {
+			best = i
+		}
+	}
+	if best < 0 {
+		return presenceSnapshot{}
+	}
+	got := state.sparePresences[best]
+	state.sparePresences = slices.Delete(state.sparePresences, best, best+1)
+	return got
+}
+
+// A shorter frame of an open overlay must not keep the old frame's
+// pixels, label strings or stroke coverage alive beyond its new length.
+func capturePresenceList[T any](dst, src []T) []T {
+	if len(src) < len(dst) {
+		clear(dst[len(src):])
+	}
+	return append(dst[:0], src...)
+}
+
 // capture copies what the group painted since open.
 func (snapshot *presenceSnapshot) capture(canvas *Canvas, open presenceOpen) {
-	snapshot.rectangles = append(snapshot.rectangles[:0], canvas.rectangles[open.rectangles:]...)
+	snapshot.rectangles = capturePresenceList(snapshot.rectangles, canvas.rectangles[open.rectangles:])
 	for index := range snapshot.rectangles {
 		snapshot.rectangles[index].Order -= open.order
 	}
-	snapshot.shadows = append(snapshot.shadows[:0], canvas.shadows[open.shadows:]...)
+	snapshot.shadows = capturePresenceList(snapshot.shadows, canvas.shadows[open.shadows:])
 	for index := range snapshot.shadows {
 		snapshot.shadows[index].Order -= open.order
 	}
-	snapshot.triangles = append(snapshot.triangles[:0], canvas.triangles[open.triangles:]...)
+	snapshot.triangles = capturePresenceList(snapshot.triangles, canvas.triangles[open.triangles:])
 	for index := range snapshot.triangles {
 		snapshot.triangles[index].Order -= open.order
 	}
-	snapshot.images = append(snapshot.images[:0], canvas.images[open.images:]...)
+	snapshot.images = capturePresenceList(snapshot.images, canvas.images[open.images:])
 	for index := range snapshot.images {
 		snapshot.images[index].Order -= open.order
 	}
-	snapshot.texts = append(snapshot.texts[:0], canvas.texts[open.texts:]...)
+	snapshot.texts = capturePresenceList(snapshot.texts, canvas.texts[open.texts:])
 	for index := range snapshot.texts {
 		snapshot.texts[index].Order -= open.order
 		if snapshot.texts[index].RunCount > 0 {
 			snapshot.texts[index].RunFirst -= int32(open.runs)
 		}
 	}
-	snapshot.runs = append(snapshot.runs[:0], canvas.runs[open.runs:]...)
+	snapshot.runs = capturePresenceList(snapshot.runs, canvas.runs[open.runs:])
 }
 
 // replay appends the snapshot to the canvas, moved and faded to progress.
@@ -415,13 +495,23 @@ func (transform presenceTransform) turn(angle float32) presenceTransform {
 	return transform
 }
 
-func (transform presenceTransform) point(point Point) Point {
-	if !transform.turned() {
-		return Point{
-			X: transform.pivot.X + (point.X-transform.pivot.X)*transform.scale + transform.offset.X,
-			Y: transform.pivot.Y + (point.Y-transform.pivot.Y)*transform.scale + transform.offset.Y,
-		}
+// Keep the scale-and-slide operation small enough to inline for every
+// vertex of an animated panel. Rotation is only needed for a turned pose.
+func (transform *presenceTransform) point(point Point) Point {
+	if transform.sin != 0 {
+		return transform.rotatedPoint(point)
 	}
+	return transform.scaledPoint(point)
+}
+
+func (transform *presenceTransform) scaledPoint(point Point) Point {
+	return Point{
+		X: transform.pivot.X + (point.X-transform.pivot.X)*transform.scale + transform.offset.X,
+		Y: transform.pivot.Y + (point.Y-transform.pivot.Y)*transform.scale + transform.offset.Y,
+	}
+}
+
+func (transform *presenceTransform) rotatedPoint(point Point) Point {
 	x, y := (point.X-transform.pivot.X)*transform.scale, (point.Y-transform.pivot.Y)*transform.scale
 	return Point{
 		X: transform.pivot.X + x*transform.cos - y*transform.sin + transform.offset.X,
@@ -476,7 +566,9 @@ func (canvas *Canvas) borderPair(backing, fill Rectangle) bool {
 // so a backing left under the fill would show through it for as long as the
 // overlay is not fully there. A ring keeps both rounded edges without painting
 // under the fill; at rest the cheaper pair of rounded rectangles is unchanged.
-func vectorizeBorderBackings(canvas *Canvas, first int) {
+// A non-nil placement writes the faces at their final scale and position.
+// Poses pass nil because they can rotate the completed geometry.
+func vectorizeBorderBackings(canvas *Canvas, first int, placement *presenceTransform) {
 	last := len(canvas.rectangles) - 1
 	for index := first; index < last; index++ {
 		backing, fill := canvas.rectangles[index], canvas.rectangles[index+1]
@@ -484,7 +576,7 @@ func vectorizeBorderBackings(canvas *Canvas, first int) {
 			continue
 		}
 		if backing.Color.Alpha > 0 {
-			appendRoundedBorderRing(canvas, backing, fill)
+			appendRoundedBorderRing(canvas, backing, fill, placement)
 		}
 		canvas.rectangles[index].Color = Color{}
 		index++
@@ -495,7 +587,7 @@ func vectorizeBorderBackings(canvas *Canvas, first int) {
 // same pixel would instead stack two partial opacities. Tile the panel and its
 // opaque insets so each pixel along a shared edge belongs to just one face.
 // Only disjoint, unclipped holes are valid input to earcut.
-func vectorizePanel(canvas *Canvas, open presenceOpen) {
+func vectorizePanel(canvas *Canvas, open presenceOpen, placement *presenceTransform) {
 	rects := canvas.rectangles[open.rectangles:]
 	for len(rects) > 1 && (rects[0].Color.Alpha == 0 || canvas.borderPair(rects[0], rects[1])) {
 		rects = rects[1:]
@@ -549,14 +641,26 @@ next:
 	if len(faces) == 0 {
 		return
 	}
-	insertTrianglesByOrder(canvas, open.triangles, len(faces), func(i int) Triangle {
-		face := faces[i]
-		r := rects[indices[face.fill]+int(face.inset)]
-		return Triangle{
-			Points: face.points, EdgeMask: face.edges, Color: r.Color, Layer: r.Layer,
-			ClipOf: r.ClipOf, HasClip: r.HasClip, Order: r.Order,
+	// A panel mesh is grouped by paint, including the border and the
+	// following inset of each control. Merge one complete group at a
+	// time so its paint and the movement of later faces are shared.
+	end := len(canvas.triangles)
+	canvas.triangles = slices.Grow(canvas.triangles, len(faces))[:end+len(faces)]
+	for len(faces) > 0 {
+		first := len(faces) - 1
+		last := &faces[first]
+		for first > 0 && faces[first-1].fill == last.fill && faces[first-1].inset == last.inset {
+			first--
 		}
-	})
+		r := &rects[indices[last.fill]+int(last.inset)]
+		at := end
+		for at > open.triangles && canvas.triangles[at-1].Order >= r.Order {
+			at--
+		}
+		copy(canvas.triangles[at+len(faces):], canvas.triangles[at:end])
+		writeRingFaces(canvas.triangles[at+first:at+len(faces)], faces[first:], r, placement)
+		end, faces = at, faces[:first]
+	}
 	for i, index := range indices[:n] {
 		rects[index].Color = Color{}
 		if outlines[i].inner != (Clip{}) {
@@ -682,7 +786,30 @@ func (canvas *Canvas) cacheRing(entry ringCacheEntry) {
 	canvas.rings = append(canvas.rings, entry)
 }
 
-func appendRoundedBorderRing(canvas *Canvas, backing, fill Rectangle) {
+func writeRingFaces(dst []Triangle, faces []ringTriangle, r *Rectangle, transform *presenceTransform) {
+	t := Triangle{Color: r.Color, Layer: r.Layer, ClipOf: r.ClipOf, HasClip: r.HasClip, Order: r.Order}
+	if transform != nil {
+		t.Color.Alpha *= transform.alpha
+		if t.HasClip {
+			t.ClipOf = transform.rect(t.ClipOf)
+		}
+		for i := range faces {
+			points := &faces[i].points
+			t.Points[0] = transform.scaledPoint(points[0])
+			t.Points[1] = transform.scaledPoint(points[1])
+			t.Points[2] = transform.scaledPoint(points[2])
+			t.EdgeMask = faces[i].edges
+			dst[i] = t
+		}
+		return
+	}
+	for i := range faces {
+		t.Points, t.EdgeMask = faces[i].points, faces[i].edges
+		dst[i] = t
+	}
+}
+
+func appendRoundedBorderRing(canvas *Canvas, backing, fill Rectangle, placement *presenceTransform) {
 	key := ringKey{backing: backing.Bounds, fill: fill.Bounds, backingRadius: backing.Radius, fillRadius: fill.Radius}
 	var cached []ringTriangle
 	for index := range canvas.rings {
@@ -694,22 +821,24 @@ func appendRoundedBorderRing(canvas *Canvas, backing, fill Rectangle) {
 
 	first := len(canvas.triangles)
 	if cached != nil {
-		for _, triangle := range cached {
-			canvas.triangles = append(canvas.triangles, Triangle{
-				Points:  triangle.points,
-				Color:   backing.Color,
-				Layer:   backing.Layer,
-				ClipOf:  backing.ClipOf,
-				HasClip: backing.HasClip,
-			})
+		// The backing precedes any later content of the control. Make
+		// a gap at that paint order once, then write the completed
+		// faces directly, without rotating a second copy of the ring.
+		at := first
+		for at > 0 && canvas.triangles[at-1].Order > backing.Order {
+			at--
 		}
-	} else {
-		canvas.ringPoints = appendRoundedRectContour(canvas.ringPoints[:0], backing.Bounds, backing.Radius)
-		canvas.ringEnds = append(canvas.ringEnds[:0], int32(len(canvas.ringPoints)))
-		canvas.ringPoints = appendRoundedRectContour(canvas.ringPoints, fill.Bounds, fill.Radius)
-		canvas.ringEnds = append(canvas.ringEnds, int32(len(canvas.ringPoints)))
-		canvas.earClipRings(backing.Color)
+		n := len(cached)
+		canvas.triangles = slices.Grow(canvas.triangles, n)[:first+n]
+		copy(canvas.triangles[at+n:], canvas.triangles[at:first])
+		writeRingFaces(canvas.triangles[at:at+n], cached, &backing, placement)
+		return
 	}
+	canvas.ringPoints = appendRoundedRectContour(canvas.ringPoints[:0], backing.Bounds, backing.Radius)
+	canvas.ringEnds = append(canvas.ringEnds[:0], int32(len(canvas.ringPoints)))
+	canvas.ringPoints = appendRoundedRectContour(canvas.ringPoints, fill.Bounds, fill.Radius)
+	canvas.ringEnds = append(canvas.ringEnds, int32(len(canvas.ringPoints)))
+	canvas.earClipRings(backing.Color)
 	last := len(canvas.triangles)
 	for index := first; index < last; index++ {
 		triangle := &canvas.triangles[index]
@@ -719,18 +848,20 @@ func appendRoundedBorderRing(canvas *Canvas, backing, fill Rectangle) {
 		// cleared: it is the same paint, so it shares that paint's order.
 		triangle.Order = backing.Order
 	}
-	if cached == nil && last-first > 0 && last-first <= maxRingTriangles {
+	if last-first > 0 && last-first <= maxRingTriangles {
 		entry := ringCacheEntry{key: key, triangles: make([]ringTriangle, last-first)}
 		for index := range entry.triangles {
 			triangle := canvas.triangles[first+index]
-			entry.triangles[index] = ringTriangle{points: triangle.Points}
+			entry.triangles[index] = ringTriangle{points: triangle.Points, edges: triangle.EdgeMask}
 		}
 		canvas.cacheRing(entry)
 	}
 	if first == last {
 		return
 	}
-
+	if placement != nil {
+		placement.placeTriangles(canvas.triangles[first:last], true)
+	}
 	at := 0
 	for at < first && canvas.triangles[at].Order <= backing.Order {
 		at++
@@ -773,8 +904,15 @@ func reverseTriangles(triangles []Triangle) {
 func (presence Presence) apply(canvas *Canvas, open presenceOpen, pivot Point, progress float32, leaving bool) {
 	transform := presence.transform(pivot, progress, leaving)
 	if presence.Fade && transform.alpha < 1 {
-		vectorizePanel(canvas, open)
-		vectorizeBorderBackings(canvas, open.rectangles)
+		if transform.scale == 0 {
+			transform.alpha = 0
+		}
+		// Place existing strokes first. The generated faces are written
+		// directly at the final position, with one clip per fill.
+		transform.placeTriangles(canvas.triangles[open.triangles:], true)
+		vectorizePanel(canvas, open, &transform)
+		vectorizeBorderBackings(canvas, open.rectangles, &transform)
+		open.triangles = len(canvas.triangles)
 	}
 	transform.apply(canvas, open, presence.Fade)
 }
@@ -823,26 +961,8 @@ func (transform presenceTransform) apply(canvas *Canvas, open presenceOpen, fade
 			shadow.ClipOf = transform.rect(shadow.ClipOf)
 		}
 	}
-	for index := open.triangles; index < len(canvas.triangles); index++ {
-		triangle := &canvas.triangles[index]
-		for corner := range triangle.Points {
-			triangle.Points[corner] = transform.point(triangle.Points[corner])
-		}
-		if triangle.Coverage != nil {
-			coverage := *triangle.Coverage
-			for corner := range coverage.Points {
-				coverage.Points[corner] = transform.point(coverage.Points[corner])
-			}
-			triangle.Coverage = &coverage
-		}
-		if fade {
-			triangle.Color = transform.color(triangle.Color)
-			triangle.Shade[0] = transform.color(triangle.Shade[0])
-			triangle.Shade[1] = transform.color(triangle.Shade[1])
-		}
-		if triangle.HasClip {
-			triangle.ClipOf = transform.rect(triangle.ClipOf)
-		}
+	if open.triangles < len(canvas.triangles) {
+		transform.placeTriangles(canvas.triangles[open.triangles:], fade)
 	}
 	for index := open.images; index < len(canvas.images); index++ {
 		image := &canvas.images[index]
@@ -967,5 +1087,35 @@ func insertTrianglesByOrder(canvas *Canvas, first, count int, face func(int) Tri
 			canvas.triangles[end+i+1] = canvas.triangles[end]
 		}
 		canvas.triangles[end+i] = t
+	}
+}
+
+func (transform *presenceTransform) placeTriangles(triangles []Triangle, fade bool) {
+	for index := range triangles {
+		triangle := &triangles[index]
+		if transform.turned() {
+			for corner := range triangle.Points {
+				triangle.Points[corner] = transform.rotatedPoint(triangle.Points[corner])
+			}
+		} else {
+			triangle.Points[0] = transform.scaledPoint(triangle.Points[0])
+			triangle.Points[1] = transform.scaledPoint(triangle.Points[1])
+			triangle.Points[2] = transform.scaledPoint(triangle.Points[2])
+		}
+		if triangle.Coverage != nil {
+			coverage := *triangle.Coverage
+			for corner := range coverage.Points {
+				coverage.Points[corner] = transform.point(coverage.Points[corner])
+			}
+			triangle.Coverage = &coverage
+		}
+		if fade {
+			triangle.Color.Alpha *= transform.alpha
+			triangle.Shade[0].Alpha *= transform.alpha
+			triangle.Shade[1].Alpha *= transform.alpha
+		}
+		if triangle.HasClip {
+			triangle.ClipOf = transform.rect(triangle.ClipOf)
+		}
 	}
 }

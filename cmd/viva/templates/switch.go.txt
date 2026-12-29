@@ -213,15 +213,14 @@ const (
 )
 
 // switchGeometry resolves the sizes of a switch: its track, its thumb and the gap between them.
-func (switchControl Switch) switchGeometry(canvas *gfx.Canvas, scale float32) (width, height, thumb, gap float32) {
-	small := switchControl.size == SwitchSizeSmall
+func switchGeometry(canvas *gfx.Canvas, scale, fontSize float32, small bool, kind SwitchType, text string) (width, height, thumb, gap float32) {
 	height = float32(24) * scale
 	thumb = switchThumb * scale
 	minWidth := float32(switchMinWidth)
 	if small {
 		height, thumb, minWidth = 16*scale, switchThumbSmall*scale, switchMinSmall
 	}
-	if switchControl.kind == SwitchTypeLine {
+	if kind == SwitchTypeLine {
 		thumb = switchLineThumb * scale
 		minWidth = switchMinWidthLine
 		if small {
@@ -231,14 +230,9 @@ func (switchControl Switch) switchGeometry(canvas *gfx.Canvas, scale float32) (w
 	} else {
 		gap = (height - thumb) / 2
 	}
-	text := switchControl.uncheckedText
-	if switchControl.checked {
-		text = switchControl.checkedText
-	}
 	width = minWidth * scale
 	if text != "" && canvas != nil {
-		size := switchControl.theme.Metrics.FontSizeS
-		width = max(width, (canvas.TextWidth(text, size)+switchTextEdge+switchTextOffset)*scale)
+		width = max(width, (canvas.TextWidth(text, fontSize)+switchTextEdge+switchTextOffset)*scale)
 	}
 	return width, height, thumb, gap
 }
@@ -247,16 +241,12 @@ func (switchControl Switch) switchGeometry(canvas *gfx.Canvas, scale float32) (w
 // kind's minimum, or wider where text, the one of the state the switch is in (empty for none),
 // needs the room. canvas measures the text and may be nil when there is none.
 func SwitchTrackExtent(canvas *gfx.Canvas, theme gfx.Theme, small bool, kind SwitchType, text string) (width, height float32) {
-	control := Switch{theme: theme, kind: kind, checked: true, checkedText: text}
-	if small {
-		control.size = SwitchSizeSmall
-	}
-	width, height, _, _ = control.switchGeometry(canvas, theme.Metrics.ControlHeight/32)
+	width, height, _, _ = switchGeometry(canvas, theme.Metrics.ControlHeight/32, theme.Metrics.FontSizeS, small, kind, text)
 	return width, height
 }
 
 // switchTrackRadius is the corner radius of the track.
-func (switchControl Switch) switchTrackRadius(height, scale float32) float32 {
+func (switchControl *Switch) switchTrackRadius(height, scale float32) float32 {
 	if switchControl.kind != SwitchTypeRound {
 		return height / 2
 	}
@@ -266,15 +256,52 @@ func (switchControl Switch) switchTrackRadius(height, scale float32) float32 {
 	return 4 * scale
 }
 
+// PaintSwitchContent renders a laid-out switch in one pass. A themed
+// control already has its track and thumb color from the enclosing frame.
+// The low-level builder and the frame share the same painter and hit logic.
+func PaintSwitchContent(canvas *gfx.Canvas, theme *gfx.Theme, bounds gfx.Rect, v *base.ControlView, loading bool, thumb gfx.Color) SwitchResult {
+	control := BeginSwitch(canvas, *theme, v.ID, bounds, v.Flags&base.FlagChecked != 0)
+	control.kind = v.SwitchKind
+	control.checkedText, control.uncheckedText = v.SwitchTexts[0], v.SwitchTexts[1]
+	control.checkedIcon, control.uncheckedIcon = v.SwitchIcons[0], v.SwitchIcons[1]
+	if v.Exact {
+		control.hitBounds = v.Rect
+	}
+	if v.HasHit {
+		control.cursor = v.Hit.Cursor
+	}
+	if v.Flags&base.FlagThemed != 0 {
+		control.unpaintedSurface, control.hasThumbColor, control.thumbColor = true, true, thumb
+	}
+	control.recipe = v.SwitchRecipe
+	if v.Flags&base.FlagSmall != 0 {
+		control.size = SwitchSizeSmall
+	}
+	control.invalid = v.Flags&base.FlagInvalid != 0
+	if v.Label != "" {
+		control.label = v.Label
+	}
+	control.disabled, control.loading = v.Disabled, loading
+	return control.paint()
+}
+
 // Paint draws the switch and declares its enlarged desktop hit region.
 func (switchControl Switch) Paint() SwitchResult {
+	return switchControl.paint()
+}
+
+func (switchControl *Switch) paint() SwitchResult {
 	result := SwitchResult{canvas: switchControl.canvas, id: switchControl.id, loading: switchControl.loading}
 	if switchControl.canvas == nil {
 		return result
 	}
 	canvas := switchControl.canvas
 	scale := switchControl.theme.Metrics.ControlHeight / 32
-	width, height, thumbSize, gap := switchControl.switchGeometry(canvas, scale)
+	text := switchControl.uncheckedText
+	if switchControl.checked {
+		text = switchControl.checkedText
+	}
+	width, height, thumbSize, gap := switchGeometry(canvas, scale, switchControl.theme.Metrics.FontSizeS, switchControl.size == SwitchSizeSmall, switchControl.kind, text)
 	if switchControl.bounds.Width <= 0 {
 		switchControl.bounds.Width = width
 	}
@@ -364,7 +391,7 @@ func (switchControl Switch) Paint() SwitchResult {
 
 // paintText draws the text of the state the switch is in, sliding it in from one side and the
 // other out as the thumb travels: the on text from the left, the off text toward the right.
-func (switchControl Switch) paintText(canvas *gfx.Canvas, bounds gfx.Rect, radius, progress float32, busy bool, scale float32) {
+func (switchControl *Switch) paintText(canvas *gfx.Canvas, bounds gfx.Rect, radius, progress float32, busy bool, scale float32) {
 	size := switchControl.theme.Metrics.FontSizeS
 	on, off := gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}, gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}
 	if switchControl.loading && !switchControl.disabled {
@@ -387,7 +414,7 @@ func (switchControl Switch) paintText(canvas *gfx.Canvas, bounds gfx.Rect, radiu
 
 // paintThumbMark draws what the thumb carries: the spinner while it is loading, else the icon of
 // the state it is in, in the primary color when on and a pale gray when off.
-func (switchControl Switch) paintThumbMark(canvas *gfx.Canvas, thumb gfx.Rect, progress float32, busy bool, scale float32) {
+func (switchControl *Switch) paintThumbMark(canvas *gfx.Canvas, thumb gfx.Rect, progress float32, busy bool, scale float32) {
 	icon := switchControl.uncheckedIcon
 	if switchControl.checked {
 		icon = switchControl.checkedIcon

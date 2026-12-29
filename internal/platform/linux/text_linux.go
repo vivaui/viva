@@ -41,6 +41,9 @@ type textServices struct {
 
 	fontMapGetDefault        func() uintptr
 	fontMapCreateContext     func(uintptr) uintptr
+	contextFontMap           func(uintptr) uintptr
+	fontMapNew               func() uintptr
+	appFonts                 uint64
 	layoutNew                func(uintptr) uintptr
 	layoutSetText            func(uintptr, *byte, int32)
 	layoutSetFont            func(uintptr, uintptr)
@@ -149,6 +152,8 @@ func loadTextAPI() (*textServices, error) {
 	}
 
 	purego.RegisterLibFunc(&services.fontMapGetDefault, services.pangoCairo, "pango_cairo_font_map_get_default")
+	purego.RegisterLibFunc(&services.fontMapNew, services.pangoCairo, "pango_cairo_font_map_new")
+	purego.RegisterLibFunc(&services.contextFontMap, services.pango, "pango_context_get_font_map")
 	purego.RegisterLibFunc(&services.fontMapCreateContext, services.pango, "pango_font_map_create_context")
 	purego.RegisterLibFunc(&services.layoutNew, services.pango, "pango_layout_new")
 	purego.RegisterLibFunc(&services.layoutSetText, services.pango, "pango_layout_set_text")
@@ -219,16 +224,24 @@ func loadTextAPI() (*textServices, error) {
 	return services, nil
 }
 
+type fontMapKind uint8
+
+const (
+	threadFontMap fontMapKind = iota
+	engineFontMap
+	scanFontMap
+)
+
 func newTextServices() (*textServices, error) {
-	return newTextServicesWithFontMap(false)
+	return newTextServicesWithFontMap(threadFontMap)
 }
 
 // 字体扫描使用独立的 FT2 字体映射，避免与界面共享 Cairo 的原生字体缓存。
 func newFontScanTextServices() (*textServices, error) {
-	return newTextServicesWithFontMap(true)
+	return newTextServicesWithFontMap(scanFontMap)
 }
 
-func newTextServicesWithFontMap(isolated bool) (*textServices, error) {
+func newTextServicesWithFontMap(kind fontMapKind) (*textServices, error) {
 	systemTextAPI.once.Do(func() {
 		systemTextAPI.api, systemTextAPI.err = loadTextAPI()
 	})
@@ -237,8 +250,13 @@ func newTextServicesWithFontMap(isolated bool) (*textServices, error) {
 	}
 	services := *systemTextAPI.api
 
+	// Read before construction so a concurrent change cannot be missed.
+	// Thread defaults may predate even the last registration.
+	if kind != threadFontMap {
+		services.appFonts = fontChanges.Load()
+	}
 	var fontMap uintptr
-	if isolated {
+	if kind == scanFontMap {
 		// Linux PangoCairo 依赖 PangoFT2；缺少该符号时由调用方退回 Fontconfig。
 		symbol, err := purego.Dlsym(services.pangoCairo, "pango_ft2_font_map_new")
 		if err != nil || symbol == 0 {
@@ -247,6 +265,10 @@ func newTextServicesWithFontMap(isolated bool) (*textServices, error) {
 		var fontMapNew func() uintptr
 		purego.RegisterFunc(&fontMapNew, symbol)
 		fontMap = fontMapNew()
+	} else if kind == engineFontMap {
+		// The process engine may be called on any thread. A renderer on
+		// the creating thread must not share its mutable Pango caches.
+		fontMap = services.fontMapNew()
 	} else {
 		fontMap = services.fontMapGetDefault()
 	}
@@ -255,7 +277,7 @@ func newTextServicesWithFontMap(isolated bool) (*textServices, error) {
 		return nil, fmt.Errorf("linux: system Pango font map is unavailable")
 	}
 	services.context = services.fontMapCreateContext(fontMap)
-	if isolated {
+	if kind != threadFontMap {
 		// context 持有自己的引用；无论创建是否成功，都释放构造器返回的引用。
 		services.objectUnref(fontMap)
 	}
@@ -316,6 +338,7 @@ func (services *textServices) useLanguage(language string) {
 // the antialiasing, hint style and subpixel order that are set, with hinted metrics, and the
 // fontconfig default for what is not.
 func (services *textServices) useFonts(settings fontSettings) {
+	services.syncAppFonts()
 	services.useLanguage(currentTextLanguage())
 	if services.hasAppliedFonts && services.appliedFonts == settings {
 		return
@@ -531,6 +554,9 @@ func (services *textServices) boxRule(description uintptr, value string) float32
 }
 
 func (services *textServices) measure(value string, size, weight float32) (text.Metrics, error) {
+	fontConfigMu.RLock()
+	defer fontConfigMu.RUnlock()
+	services.syncAppFonts()
 	return services.configureLayout(value, proportionalFamily, size, weight, false)
 }
 
@@ -544,6 +570,8 @@ func MeasureText(value string, size, weight float32) (text.Metrics, error) {
 }
 
 func MeasureMono(size float32, face gfx.MonoFace) (width, height float32, err error) {
+	fontConfigMu.RLock()
+	defer fontConfigMu.RUnlock()
 	services, err := newTextServices()
 	if err != nil {
 		return 0, 0, err
@@ -612,6 +640,8 @@ func (services *textServices) rasterize(label platform.TextLabel, scale float32,
 // columns, so every glyph keeps the phase it has in the whole line, and the columns
 // of services.spans are the window's.
 func (services *textServices) rasterizeWindow(label platform.TextLabel, scale float32, skip, width, height int, allowLCD bool, dst []byte) (pixels []byte, lcd bool, err error) {
+	fontConfigMu.RLock()
+	defer fontConfigMu.RUnlock()
 	label = validLabel(label)
 	settings := systemFonts()
 	services.spans = services.spans[:0]

@@ -178,3 +178,96 @@ func TestFixedLabelRowMatchesFlexAcrossFrames(t *testing.T) {
 		}
 	}
 }
+
+func TestFixedLabelPaintMatchesGeneralPath(t *testing.T) {
+	for step := range 32 {
+		draw := func(force bool) ([]gfx.Text, []gfx.Rectangle) {
+			var view View
+			canvas := testCanvas()
+			canvas.Clip(Rect{X: float32(step/8) * 58, Y: 2, Width: 108, Height: 27})
+			f := view.Begin(canvas, gfx.LightTheme(), Rect{Width: 400, Height: 80})
+			r := f.Row().Height(32)
+			r.Children(func() {
+				for col := range 7 {
+					b := f.Column().Width(54).Shrink(0).PadSides(0, 2, 0, 3)
+					if force {
+						f.Extra(b.i)
+					}
+					b.Children(func() {
+						text := f.Text([]string{"short", "مرحبا", "text that will be clipped", ""}[(col+step)%4])
+						if col == 3 {
+							switch step % 8 {
+							case 1:
+								b.Background(f.Palette.Primary)
+							case 2:
+								b.Clip()
+							case 3:
+								b.Disabled(true)
+							case 4:
+								text.Background(f.Palette.Primary)
+							case 5:
+								text.TextEnd().Italic()
+							case 6:
+								text.Color(f.Palette.Primary)
+							case 7:
+								text.Border(1, f.Palette.Foreground)
+							}
+						}
+					})
+				}
+			})
+			f.End()
+			if r.N().fixedLabels != (!force && step%8 != 7) {
+				t.Fatalf("step %d: unexpected layout path", step)
+			}
+			return canvas.Texts(), canvas.Rectangles()
+		}
+		a, b := draw(false)
+		x, y := draw(true)
+		if !slices.Equal(a, x) || !slices.Equal(b, y) {
+			t.Fatalf("step %d: label or decoration mismatch", step)
+		}
+	}
+}
+
+func TestFixedControlRowMatchesFlex(t *testing.T) {
+	type result struct {
+		row, leaf Rect
+		pref, raw [2]float32
+		basis     float32
+	}
+	for i := range 144 {
+		draw := func(force bool) (result, bool) {
+			var v View
+			c := testCanvas()
+			f := v.Begin(c, gfx.LightTheme(), Rect{X: 0.25, Y: -0.75, Width: float32(i + 6), Height: 100})
+			var leaf Box
+			parent := f.Row().PadSides(0.5, 2, 1, 2.75).MinWidth(11).MaxHeight(45)
+			if force {
+				f.Extra(parent.i)
+			}
+			parent.Children(func() {
+				leaf = f.Slot().Size(float32(i%30), float32(i%57)).MinWidth(7).MaxHeight(43)
+				switch i % 6 {
+				case 1:
+					leaf.Self(Center)
+				case 2:
+					leaf.Shrink(1)
+				case 3:
+					leaf.Grow(1)
+				case 4:
+					leaf.WidthPercent(50)
+				case 5:
+					leaf.Margin(3)
+				}
+			})
+			f.End()
+			return result{parent.Rect(), leaf.Rect(), parent.N().Pref, parent.N().Raw, leaf.N().Base}, parent.N().fixedLeaf
+		}
+		got, fast := draw(false)
+		want, _ := draw(true)
+		if got != want || fast != (i%6 == 0) {
+			t.Fatalf("step %d: fast %v, got %+v, want %+v", i, fast, got, want)
+		}
+	}
+}

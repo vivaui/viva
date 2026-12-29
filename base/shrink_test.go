@@ -121,3 +121,34 @@ func TestPageShrinksGuardHistoryWithoutRecyclingIdentity(t *testing.T) {
 		t.Fatal("stale guard on re-entry")
 	}
 }
+
+func TestQuietRepaintsCountTowardNextDeclarationShrink(t *testing.T) {
+	p, canvas := identityPage()
+	defer p.Close()
+	view := func() { Text("Visible") }
+	paintIdentities(p, canvas, view)
+	if !p.quiet {
+		t.Fatal("expected a quiet declaration")
+	}
+	large := make([]protoNode, len(p.Nodes), 4096)
+	copy(large, p.Nodes)
+	p.Nodes = large
+	p.peaks.nodes = cap(large)
+	for range shrinkWindow + 1 {
+		canvas.Reset()
+		canvas.BeginFrame()
+		canvas.SetHoverOnly(true)
+		if !p.paintKept(canvas, Rect{Width: 600, Height: 400}) {
+			t.Fatal("expected retained paint")
+		}
+		canvas.EndFrame()
+	}
+	if cap(p.Nodes) != cap(large) || p.quietPaints != shrinkWindow-1 {
+		t.Fatalf("premature shrink or lost paint count: capacity %d quiet %d", cap(p.Nodes), p.quietPaints)
+	}
+	canvas.SetHoverOnly(false)
+	paintIdentities(p, canvas, view)
+	if cap(p.Nodes) >= cap(large) || p.quietPaints != 0 {
+		t.Fatal("quiet repaints did not advance storage reclamation")
+	}
+}

@@ -133,6 +133,7 @@ func (p *Page) shrinkIfWasteful(Surface *gfx.Canvas) {
 		p.ctx.stateSeq = make(map[stateName]uint32, len(p.ctx.stateSeq))
 	}
 	p.memoBoxes = shrinkSlice(p.memoBoxes)
+	p.memoCaptures = shrinkSlice(p.memoCaptures)
 	p.memoChecks = shrinkSlice(p.memoChecks)
 	p.fields = shrinkSlice(p.fields)
 	p.listStates = shrinkSlice(p.listStates)

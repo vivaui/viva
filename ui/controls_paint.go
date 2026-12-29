@@ -167,42 +167,13 @@ func paintSwitch(f *Frame, v ControlView, n *Node) {
 	if v.Text != "" && !themed {
 		f.PaintCaptionView(v, bounds)
 	}
-	control := components.BeginSwitch(canvas, f.Palette, v.ID, bounds, v.Flags&FlagChecked != 0).
-		Type(v.SwitchKind).Text(v.SwitchTexts[0], v.SwitchTexts[1]).Icons(v.SwitchIcons[0], v.SwitchIcons[1])
-	if v.Exact {
-		control = control.HitBounds(v.Rect)
-	}
-	if v.HasHit {
-		control = control.Cursor(v.Hit.Cursor)
-	}
 	if themed {
-		control = control.UnpaintedSurface().ThumbColor(f.GetSwitchLook().Thumb)
+		v.Disabled = f.Disabled(n)
 	}
-	if recipe := v.SwitchRecipe; recipe != nil {
-		control = control.Recipe(recipe)
-	} else if f.GetStyles() != nil && f.GetStyles().Switch != nil {
-		control = control.Recipe(f.GetStyles().Switch)
+	if v.SwitchRecipe == nil && f.GetStyles() != nil {
+		v.SwitchRecipe = f.GetStyles().Switch
 	}
-	if v.Flags&FlagSmall != 0 {
-		control = control.Small()
-	}
-	if v.Flags&FlagInvalid != 0 {
-		control = control.Invalid()
-	}
-	if v.Label != "" {
-		control = control.Label(v.Label)
-	}
-	disabled := v.Disabled
-	if themed {
-		disabled = f.Disabled(n)
-	}
-	if disabled {
-		control = control.Disabled()
-	}
-	if n.Loading {
-		control = control.Loading()
-	}
-	control.Paint()
+	components.PaintSwitchContent(canvas, &f.Palette, bounds, &v, n.Loading, f.GetSwitchLook().Thumb)
 }
 
 func paintInputGroup(f *Frame, v ControlView) {
@@ -445,7 +416,8 @@ func measureButton(f *Frame, n *Node) [2]float32 {
 	if n.ButtonSize >= components.ButtonSizeIcon {
 		return [2]float32{height, height} // an icon button is as wide as it is tall
 	}
-	width := n.PadX() + f.Surface.TextWidthWeight(n.Label, fontSize, buttonWeight(n))
+	n.Natural = f.Surface.TextWidthWeight(n.Label, fontSize, buttonWeight(n))
+	width := n.PadX() + n.Natural
 	if icon := f.Exts[n.Ext].GetIcon(); icon.HasContent() || n.Loading {
 		width += style.ButtonIconExtent(height)
 		if n.Label != "" {
@@ -492,7 +464,12 @@ func paintButton(f *Frame, n *Node) {
 		// on the middle of unequal padding would move it off the edge it starts at.
 		area = room
 	}
-	need := f.Surface.TextWidthWeight(n.Label, fontSize, buttonWeight(n))
+	// The layout measured this exact line, including explicit size and
+	// weight. Only square icon buttons skipped the label measurement.
+	need := n.Natural
+	if iconOnly {
+		need = f.Surface.TextWidthWeight(n.Label, fontSize, buttonWeight(n))
+	}
 	if icon := extra.GetIcon(); icon.HasContent() || n.Loading {
 		need += style.ButtonIconExtent(n.Rect.Height)
 		if n.Label != "" {

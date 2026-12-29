@@ -4,7 +4,6 @@ package linux
 
 import (
 	"testing"
-	"unsafe"
 
 	"github.com/vivaui/viva/internal/platform"
 )
@@ -23,7 +22,6 @@ func TestWaylandUpdateRegionsCommitsAndFlushes(t *testing.T) {
 	type wlOp struct {
 		proxy  uintptr
 		opcode uint32
-		args   [4]wlArg
 	}
 	var ops []wlOp
 	var flushes int
@@ -35,14 +33,9 @@ func TestWaylandUpdateRegionsCommitsAndFlushes(t *testing.T) {
 			return 4
 		},
 		marshal: func(proxy uintptr, opcode uint32, iface uintptr, version uint32, flags uint32, args *wlArg) uintptr {
-			var op wlOp
-			op.proxy = proxy
-			op.opcode = opcode
-			if args != nil {
-				slice := unsafe.Slice(args, 4)
-				copy(op.args[:], slice)
-			}
-			ops = append(ops, op)
+			// The payload length varies by request. Only routing and ordering
+			// are observed here; the region geometry is checked below.
+			ops = append(ops, wlOp{proxy: proxy, opcode: opcode})
 			if proxy == proxyCompositor && opcode == 1 {
 				return proxyRegion
 			}

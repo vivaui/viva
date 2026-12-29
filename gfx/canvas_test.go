@@ -781,3 +781,35 @@ func TestButtonHitsMatchFullOptions(t *testing.T) {
 		t.Fatal("button hit semantics changed")
 	}
 }
+
+func TestClippedButtonMatchesGeneralHit(t *testing.T) {
+	id := Item(21)
+	for step := range 64 {
+		draw := func(fast bool) []Hit {
+			c := new(Canvas)
+			if step&1 != 0 {
+				c.SetInteraction(ID{}, ID{}, id, true)
+			}
+			c.PushLayer(3)
+			c.PushFocusScope(Item(5))
+			c.ClipScroll(Rect{X: 1, Y: 3, Width: 70, Height: 48}, 4)
+			if step&2 != 0 {
+				c.Clip(Rect{X: 5, Y: 7, Width: 38, Height: 40})
+			}
+			if step&4 != 0 {
+				c.PushOverlayClip(Rect{Width: 80, Height: 60})
+			}
+			r := Rect{X: 8, Y: float32(step/16) * 24, Width: 50, Height: 24}
+			label := step&8 != 0
+			if fast {
+				c.buttonHit(id, r, "Apply", false, label)
+			} else {
+				c.HitWithOptions(id, r, "Apply", HitOptions{Role: RoleButton, SkipFocus: label, label: label})
+			}
+			return c.Hits()
+		}
+		if a, b := draw(true), draw(false); !slices.Equal(a, b) {
+			t.Fatalf("case %d: got %+v want %+v", step, a, b)
+		}
+	}
+}

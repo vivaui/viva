@@ -496,6 +496,9 @@ type motionState struct {
 	// presences are the overlays that are open or still leaving, and open the
 	// groups the current paint pass has begun and not yet ended (presence.go).
 	presences []presenceEntry
+	// Only small, cleared buffers survive an exit. Shared by this canvas's
+	// overlays, with no reference to an overlay, texture or application.
+	sparePresences []presenceSnapshot
 	// poses are the elements with a Pose, and poseAt the cursor that finds them
 	// in paint order (pose.go).
 	poses  []poseEntry
@@ -626,6 +629,9 @@ func (state *motionState) sweep() {
 // static previews, and runtimes without a frame loop deterministic.
 func (canvas *Canvas) SetClock(clock func() time.Duration) {
 	canvas.motion.clock = clock
+	if clock == nil {
+		canvas.motion.sparePresences = nil
+	}
 }
 
 // BeginFrame opens one animated paint pass. Runtimes call it once before the
@@ -737,6 +743,9 @@ func (canvas *Canvas) Now() time.Duration {
 // the operating system's reduced-motion accessibility preference.
 func (canvas *Canvas) SetReduceMotion(reduce bool) {
 	canvas.motion.reduce = reduce
+	if reduce {
+		canvas.motion.sparePresences = nil
+	}
 }
 
 // SetWindowActive records whether the window the canvas paints is the active

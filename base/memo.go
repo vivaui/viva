@@ -11,7 +11,7 @@ func (p *Page) keepReplayRetention(canvas *gfx.Canvas) {
 	// itself when nothing changed, so it keeps the paint before the last one
 	// whatever it holds. A root that declares an overlay is not replayed, and
 	// keeps nothing for it.
-	if p.memoRoots.first != nil || p.detachedRoots != 0 || p.tracked || p.rootScope.routes != nil && !p.rootStateful {
+	if p.ctx.f != nil && p.ctx.f.scratch.keepOptions || p.memoRoots.first != nil || p.detachedRoots != 0 || p.tracked || p.rootScope.routes != nil && !p.rootStateful {
 		if p.replayRetention == nil {
 			p.replayRetention = canvas.RetainPrevious()
 		}
@@ -131,7 +131,7 @@ func memo[T comparable](Value T, fn func(), horizontal bool) Box {
 // caller compares are what they were: a Memo's value, an Each row's item.
 func (p *Page) runScope(entry *memoEntry, at Place, f *Frame, same, horizontal bool, fn func()) Box {
 	previous, previousRect, valid := entry.previousSpan(), entry.Rect, true
-	if entry.parent != nil {
+	if entry.nestedPaint() {
 		span, rect, ok := p.memoSpan(entry)
 		previous, previousRect, valid = &span, rect, ok
 	}
@@ -197,9 +197,11 @@ func (p *Page) runScope(entry *memoEntry, at Place, f *Frame, same, horizontal b
 	p.ctx.freshMemos = fresh || entry.stale
 	if f.Surface != nil {
 		observation := f.Surface.BeginTimeObservation()
+		pointer := f.Surface.PointerRegistrations()
 		b.Children(fn)
 		observed, transitions := f.Surface.EndTimeObservation(observation)
 		entry.temporal = observed
+		entry.pointer = pointer != f.Surface.PointerRegistrations()
 		// The canvas reuses what it hands back: the list is the scope's own.
 		entry.transitions = append(entry.transitions[:0], transitions...)
 	} else {
@@ -246,34 +248,38 @@ func (p *Page) runScope(entry *memoEntry, at Place, f *Frame, same, horizontal b
 
 func (p *Page) keepMemoRegistrations(entry *memoEntry) {
 	p.keepMemoShortcuts(entry)
-	if entry.listScope() != nil {
-		p.keepMemoLists(entry)
+	if entry.routes != nil {
+		if entry.listScope() != nil {
+			p.keepMemoLists(entry)
+		}
+		if entry.fieldScope() != nil {
+			p.keepMemoFields(entry)
+		}
+		if entry.numericScope() != nil {
+			p.keepMemoNumeric(entry)
+		}
+		if entry.rovingScope() != nil {
+			p.keepMemoRovers(entry)
+		}
+		if entry.fileDropScope() != nil {
+			p.keepMemoFileDrops(entry)
+		}
+		p.keepMemoDrags(entry, false)
+		p.keepMemoHostedDrags(entry)
+		p.keepMemoTrees(entry)
+		p.keepMemoForms(entry)
+		p.keepMemoFocusBindings(entry)
+		p.keepMemoEffects(entry)
+		p.keepMemoCombos(entry)
+		p.keepMemoTextSelections(entry)
+		p.keepMemoPickers(entry)
+		p.keepMemoSelects(entry)
 	}
-	if entry.fieldScope() != nil {
-		p.keepMemoFields(entry)
-	}
-	if entry.numericScope() != nil {
-		p.keepMemoNumeric(entry)
-	}
-	if entry.rovingScope() != nil {
-		p.keepMemoRovers(entry)
-	}
-	if entry.fileDropScope() != nil {
-		p.keepMemoFileDrops(entry)
-	}
-	p.keepMemoDrags(entry, false)
-	p.keepMemoHostedDrags(entry)
-	p.keepMemoTrees(entry)
-	p.keepMemoForms(entry)
-	p.keepMemoFocusBindings(entry)
-	p.keepMemoEffects(entry)
-	p.keepMemoCombos(entry)
-	p.keepMemoTextSelections(entry)
-	p.keepMemoPickers(entry)
-	p.keepMemoSelects(entry)
 	if entry.listens && p.ctx.f.Surface != nil {
 		p.ctx.f.Surface.Clicked(gfx.ID{})
-		p.ctx.f.Surface.PointerOn(gfx.ID{})
+		if entry.pointer {
+			p.ctx.f.Surface.PointerOn(gfx.ID{})
+		}
 	}
 }
 
@@ -343,7 +349,7 @@ type memoEntry struct {
 	identityOwner
 	// Keep the fields read on every settled row together, next to the
 	// identity validity flags. The paint payload is cold outside the viewport.
-	cell       any     // *memoCell[T] of the value the part was last declared with, or an Each row's *eachCell[T, K]
+	cell       any     // *memoCell[T], a row's *eachCell[T, K], or the list's *eachState[T, K] for scopeEach
 	epoch      uint32  // the declaration paint that last visited this Memo
 	themeEpoch uint32  // the page's theme when the part was last painted
 	scale      float32 // the canvas's pixel scale then
@@ -374,8 +380,6 @@ type memoEntry struct {
 	list       *memoList
 	prev, next *memoEntry
 	children   memoList
-	kind       uint8         // scopeMemo or scopeEach
-	each       any           // *eachState[T, K] of an Each
 	Opacity    float32       // the inherited opacity then
 	tips       ellipsisState // what the tooltips of shortened text did then
 	keptNode   int32         // the element that kept its place in the last paint that did not declare it
@@ -387,11 +391,13 @@ type memoEntry struct {
 	paint       *memoPaintSlot // only parts with paint need two display-list marks
 	held        bool           // one of its controls was hovered, pressed or focused
 	listens     bool           // it declared hit regions: a click or pointer event may be for it
+	pointer     bool           // pointer delivery may be required in this scope
 	disabled    bool           // the effective inherited disabled state of the last paint
+	detached    bool           // an independently declared overlay root, not a recorded paint span
+	kind        uint8          // scopeMemo or scopeEach
 	// transitions are the animated scalars, one-shot gestures, poses and
 	// presences the part's widgets own: a copy keeps them alive (RetainTransitions).
 	transitions []gfx.TransitionRef
-	detached    bool // an independently declared overlay root, not a recorded paint span
 	// page is the page the scope belongs to. dirty says a tracked value the part
 	// read has changed, or a scope it holds has to declare again. deps are the
 	// tracked values it read, and derivedCount how many derived values its
@@ -565,17 +571,41 @@ func (a *memoArea) clear() {
 
 // memoBox is a Memo's element of this paint.
 type memoBox struct {
-	entry  *memoEntry
-	before gfx.Mark
-	copy   bool
+	entry   *memoEntry
+	capture *memoCapture
+	copy    bool
 	// painted says the part's elements are in the frame, its declaration
 	// having declared it: a paint of that declaration again chooses, each
 	// time, to copy or paint it (keepsPainted), and the pointer may come over
 	// it without a declaration.
 	painted bool
 	check   int32 // 1 + the index of what MemoCheck compares with in Page.memoChecks, or 0
-	time    gfx.TimeObservation
-	parent  *memoEntry
+}
+
+// A declaration needs a box even for a row that never reaches the clip.
+// Only painted boxes need marks. Keep those stable for nested paints and
+// reuse them by paint order when the next declaration replaces the boxes.
+type memoCapture struct {
+	before        gfx.Mark
+	pointerBefore uint64
+	time          gfx.TimeObservation
+	parent        *memoEntry
+}
+
+func (p *Page) captureMemo(box *memoBox) *memoCapture {
+	if box.capture == nil {
+		i := len(p.memoCaptures)
+		if i < cap(p.memoCaptures) {
+			p.memoCaptures = p.memoCaptures[:i+1]
+		} else {
+			p.memoCaptures = append(p.memoCaptures, nil)
+		}
+		if p.memoCaptures[i] == nil {
+			p.memoCaptures[i] = new(memoCapture)
+		}
+		box.capture = p.memoCaptures[i]
+	}
+	return box.capture
 }
 
 // memoCheckOf is the last paint's span of a part MemoCheck declared again.
@@ -610,7 +640,10 @@ func (p *Page) memoHit(entry *memoEntry, same bool, span *gfx.Span) bool {
 	}
 	// A paint that delivers an event declares the parts the event is for, and
 	// copies the others: what a part's handlers read is the event's target.
-	if canvas.Delivering() && p.deliversTo(entry, span) {
+	// PreviousHits validates the span once for both event delivery
+	// and interaction. A nil slice also occurs on a paint with no hits.
+	hits := canvas.PreviousHits(*span)
+	if canvas.Delivering() && p.deliversTo(entry, hits) {
 		return false
 	}
 	if entry.routes != nil && !p.memoRoutesUnchanged(entry) {
@@ -618,7 +651,8 @@ func (p *Page) memoHit(entry *memoEntry, same bool, span *gfx.Span) bool {
 	}
 	hovered, pressed, focused, _ := canvas.Interaction() // the engine's own question, not the page's: not a read of the hover
 	if !hovered.IsZero() || !pressed.IsZero() || !focused.IsZero() {
-		for _, hit := range canvas.PreviousHits(*span) {
+		for i := range hits {
+			hit := &hits[i]
 			if !hit.ID.IsZero() && (hit.ID == hovered || hit.ID == pressed || hit.ID == focused) {
 				return false
 			}
@@ -627,7 +661,7 @@ func (p *Page) memoHit(entry *memoEntry, same bool, span *gfx.Span) bool {
 	// The clips the part paints under are opened as the page paints, after this:
 	// whether the copy fits under them is checked as it is made (memoPaint), and
 	// one that does not is declared in the paint taken again.
-	return canvas.Kept(*span) || span.Empty()
+	return hits != nil || canvas.Kept(*span) || span.Empty()
 }
 
 // settledAway reports whether a part that was far from view in the last paint,
@@ -713,8 +747,9 @@ func (p *Page) keepsPainted(f *Frame, i int32, entry *memoEntry) bool {
 		return false
 	}
 	if hovered, _, _, _ := canvas.Interaction(); !hovered.IsZero() {
-		for _, hit := range canvas.PreviousHits(span) {
-			if hit.ID == hovered {
+		hits := canvas.PreviousHits(span)
+		for j := range hits {
+			if hits[j].ID == hovered {
 				return false
 			}
 		}
@@ -749,7 +784,7 @@ func (p *Page) memoPaint(f *Frame, i int32, before bool) bool {
 			return true
 		}
 		previous, previousRect, valid := entry.previousSpan(), entry.Rect, true
-		if entry.parent != nil {
+		if entry.nestedPaint() {
 			span, rect, ok := p.memoSpan(entry)
 			previous, previousRect, valid = &span, rect, ok
 		}
@@ -791,7 +826,12 @@ func (p *Page) memoPaint(f *Frame, i int32, before bool) bool {
 		}
 		// The widgets of a copied part are not painted, so their transitions
 		// neither advance nor end: they stay where they are for the next change.
-		canvas.RetainTransitions(entry.transitions)
+		if len(entry.transitions) != 0 {
+			canvas.RetainTransitions(entry.transitions)
+		}
+		if entry.routes == nil {
+			return true
+		}
 		if entry.fieldScope() != nil {
 			p.replayFieldGeometry(entry, i, dx, dy)
 		}
@@ -838,9 +878,11 @@ func (p *Page) memoPaint(f *Frame, i int32, before bool) bool {
 				box.check = 0
 			}
 		}
-		box.before = canvas.Mark()
-		box.time = canvas.BeginTimeObservation()
-		box.parent = p.paintingMemo
+		capture := p.captureMemo(box)
+		capture.before = canvas.Mark()
+		capture.pointerBefore = canvas.PointerRegistrations()
+		capture.time = canvas.BeginTimeObservation()
+		capture.parent = p.paintingMemo
 		if scope := entry.scrollScope(); scope != nil {
 			scope.from = uint32(len(f.scrollRoutes))
 		}
@@ -848,15 +890,20 @@ func (p *Page) memoPaint(f *Frame, i int32, before bool) bool {
 		return false
 	}
 	f.boxStates = f.boxStates[:len(f.boxStates)-1]
-	observed, transitions := canvas.EndTimeObservation(box.time)
+	capture := box.capture
+	observed, transitions := canvas.EndTimeObservation(capture.time)
 	entry.temporal = observed || entry.temporal
 	entry.transitions = append(entry.transitions, transitions...)
-	p.paintingMemo = box.parent
+	p.paintingMemo = capture.parent
+	capture.parent = nil
 	if a := entry.area; a != nil {
-		a.markBefore, a.markAfter = box.before, canvas.Mark()
+		a.markBefore, a.markAfter = capture.before, canvas.Mark()
 	}
-	p.recordPaint(entry, canvas.SpanSince(box.before))
-	entry.listens = len(canvas.HitsSince(box.before)) > 0 || entry.shortcuts != nil && entry.shortcuts.count != 0
+	p.recordPaint(entry, canvas.SpanSince(capture.before))
+	// A click target alone does not require raw down/up passes. This
+	// comparison includes nested registrations, but excludes siblings.
+	entry.pointer = entry.pointer || capture.pointerBefore != canvas.PointerRegistrations()
+	entry.listens = len(canvas.HitsSince(capture.before)) > 0 || entry.shortcuts != nil && entry.shortcuts.count != 0
 	entry.Rect, entry.bounds, entry.painted, entry.stale, entry.offscreen = rect, f.bounds, true, false, false
 	entry.disabled = f.Disabled(&f.Nodes[i])
 	p.keepScrollRoutes(entry, rect)
@@ -879,7 +926,9 @@ func (p *Page) memoPaint(f *Frame, i int32, before bool) bool {
 	entry.themeEpoch, entry.Opacity, entry.tips = p.themeEpoch, f.Opacity, f.ellipsis
 	hovered, pressed, focused, _ := canvas.Interaction()
 	entry.held = false // what this paint holds: one held before and no longer is copied again
-	for _, hit := range canvas.HitsSince(box.before) {
+	hits := canvas.HitsSince(capture.before)
+	for j := range hits {
+		hit := &hits[j]
 		if !hit.ID.IsZero() && (hit.ID == hovered || hit.ID == pressed || hit.ID == focused) {
 			entry.held = true
 		}
@@ -964,12 +1013,18 @@ func replayStretch(canvas *gfx.Canvas, from, to gfx.Mark, dx, dy float32) bool {
 	return ok
 }
 
+// An Each and a detached root have no enclosing paint to rebase.
+func (entry *memoEntry) nestedPaint() bool {
+	parent := entry.parent
+	return parent != nil && !parent.detached && parent.kind != scopeEach
+}
+
 // Resolve a nested span only when that child is visited. A parent replay changes
 // neither its last full paint nor its children's spans relative to that paint.
 func (p *Page) memoSpan(entry *memoEntry) (gfx.Span, Rect, bool) {
 	parent := entry.parent
 	// An Each holds no span of its own: its rows keep theirs where they are.
-	if parent == nil || parent.detached || parent.kind == scopeEach {
+	if !entry.nestedPaint() {
 		return *entry.previousSpan(), entry.Rect, true
 	}
 	if parent.origin == nil {
@@ -994,13 +1049,14 @@ func (p *Page) memoSpan(entry *memoEntry) (gfx.Span, Rect, bool) {
 // the part: the click's target or the pointer's target is one of its hit
 // regions, or a shortcut of the part is the one that fired. A part the event is
 // not for reads nothing of it: its handlers see a paint with no event.
-func (p *Page) deliversTo(entry *memoEntry, span *gfx.Span) bool {
+func (p *Page) deliversTo(entry *memoEntry, hits []gfx.Hit) bool {
 	canvas := p.ctx.f.Surface
 	holds := func(id gfx.ID) bool {
 		if id.IsZero() {
 			return false
 		}
-		for _, hit := range canvas.PreviousHits(*span) {
+		for i := range hits {
+			hit := &hits[i]
 			if hit.ID == id {
 				return true
 			}

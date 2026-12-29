@@ -514,6 +514,7 @@ type Page struct {
 	labels              []string       // scratch for Choice's labels
 	memos               map[gfx.ID]*memoEntry
 	memoBoxes           []memoBox
+	memoCaptures        []*memoCapture
 	sparePaint          *memoPaintSlot
 	recycledPaint       *memoPaintSlot
 	copied              []*memoEntry // the parts the last paint copied, in paint order
@@ -818,6 +819,7 @@ func (p *Page) onKey(event gfx.KeyEvent) gfx.EventResult {
 }
 
 func (p *Page) onPointer(event gfx.PointerEvent) gfx.EventResult {
+	wasHere := p.pointerIn && p.pointer == (gfx.Point{X: event.X, Y: event.Y})
 	switch event.Kind {
 	case gfx.PointerDown:
 		p.pointerDown = true
@@ -851,10 +853,9 @@ func (p *Page) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	textChanged := !text.SameText(p.hoverText)
 	p.hoverText = text
 	var result gfx.EventResult
-	// Only the pointer moving over the page, with no handler taking it, leaves
-	// the page as it was declared (reuse.go): any other event, and any event a
-	// route or the application's own handler is given, counts as input.
-	taken := event.Kind != gfx.PointerMove
+	// Keep routed input distinct from a visual press. Even a handler
+	// returning an empty result can change what the view declares.
+	taken := false
 	if done, ok := p.dropPointer(event); ok {
 		result, taken = done, true
 	} else if done, ok := p.routePointerShortcut(event); ok {
@@ -868,7 +869,11 @@ func (p *Page) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	} else if p.basePointer != nil {
 		result, taken = p.basePointer(event), true
 	}
-	if taken {
+	if taken || event.Kind != gfx.PointerMove {
+		p.kept.visualPress = !taken && wasHere && !p.overlay && p.drag == nil && event.Kind == gfx.PointerDown &&
+			event.Button == gfx.PointerButtonPrimary && !event.Target.IsZero() &&
+			event.Target == p.kept.focused && event.Target == p.kept.hovered &&
+			!p.kept.listensPointer && p.liveField(event.Target) == nil
 		p.inputs++
 	}
 	result.Repaint = result.Repaint || entered || textChanged ||
@@ -1208,6 +1213,7 @@ func (p *Page) clearPaintLists(Surface *gfx.Canvas) {
 	// A Memo's element names its box here until the page declares again: a paint
 	// that does not declare paints the same elements.
 	p.sparePaint, p.recycledPaint = p.recycledPaint, nil
+	p.memoCaptures = p.memoCaptures[:0]
 	clear(p.memoBoxes)
 	p.memoBoxes = p.memoBoxes[:0]
 	clear(p.copied)
@@ -1283,6 +1289,7 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func()) {
 	if Surface != nil {
 		Surface.BeginDeclaration()
 	}
+	p.kept.readsPress = false
 	p.declaring = true
 	outer, outerDeclaring, outerPainting := currentPage, declaringCtx, paintingCtx
 	currentPage, declaringCtx, paintingCtx = p, &p.ctx, &p.ctx
@@ -1452,9 +1459,11 @@ func (p *Page) Name(Kind uint8) (at Place, named bool) {
 			if entry.owner != owner {
 				invalidateIdentityOwner(entry.owner)
 				if key.isText {
-					owner.keys = append(owner.keys, key)
+					records := owner.nameLists()
+					records.keys = append(records.keys, key)
 				} else {
-					owner.intKeys = append(owner.intKeys, intKey{Parent: scope, number: key.number})
+					records := owner.nameLists()
+					records.intKeys = append(records.intKeys, intKey{Parent: scope, number: key.number})
 				}
 			}
 			entry.owner = owner
@@ -1599,7 +1608,8 @@ func (p *Page) claim(ID gfx.ID, born uint32) {
 	}
 	if !ok || previous.owner != owner {
 		invalidateIdentityOwner(previous.owner)
-		owner.names = append(owner.names, ID)
+		records := owner.nameLists()
+		records.names = append(records.names, ID)
 	}
 	p.names[ID] = nameUse{seen: p.epoch, born: born, owner: owner}
 }
@@ -1617,10 +1627,29 @@ func (p *Page) Guard(b Box, ID gfx.ID, Label string) {
 	}
 	s := p.record(ID.Scope())
 	number := len(s.labels)
-	s.labels = append(s.labels, Label)
+	if cap(s.ids) == 0 {
+		// Most row scopes contain one button. Allocate its ID and both
+		// generations of label history together so the first redraw can
+		// rotate labels without a second allocation per row. Limit each
+		// slice to its own slot when another button appears.
+		first := new(struct {
+			current, previous [1]string
+			ids               [1]gfx.ID
+		})
+		s.labels, s.prev, s.ids = first.current[:0], first.previous[:0], first.ids[:0]
+	}
+	labels := s.labels
+	s.labels = append(labels, Label)
+	if number == 1 && cap(labels) == 1 {
+		// The other generation can still hold the shared allocation.
+		labels[0] = ""
+	}
 	s.ids = append(s.ids, ID)
-	focused := canvas.Focused() == ID
-	if !focused && canvas.Pressed() != ID {
+	// A repeated press of the focused button is already guarded. This
+	// engine check does not make the view depend on the pressed state.
+	_, pressed, focus, _ := canvas.Interaction()
+	focused := focus == ID
+	if !focused && pressed != ID {
 		return
 	}
 	var held *armedButton

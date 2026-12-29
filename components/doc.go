@@ -95,7 +95,8 @@
 //     single-select strip; `SegmentedControlKeyDown` wires arrow keys;
 //     `SegmentRecipe` is the look of one choice.
 //   - Switch: `BeginSwitch` paints the on/off track and knob; `SwitchRecipe`
-//     is its look as plain values.
+//     is its look as plain values. `PaintSwitchContent` paints a laid-out
+//     switch from the frame’s control state and registers its hit.
 //   - Checkbox: `BeginCheckbox` paints the checked/unchecked box and check
 //     mark; `CheckboxRecipe` is its look as plain values and
 //     `PaintCheckboxMark` draws its mark, `PaintCheckboxMarkScaled` mid-animation, for a box the application draws

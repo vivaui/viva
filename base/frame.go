@@ -143,8 +143,8 @@ type Node struct {
 	Content              float32   // the natural height of a Scroll's children
 	GridMin              float32   // the narrowest cell of a Grid; a Flow's LineGap, negative for Gap
 	Basis                float32   // Basis, when flagBasis is set
-	Aux                  int32     // index into the frame\'s table for an Input, InputGroup, Textarea or Segmented
-	Natural              float32   // the width of a Text on one line, before any size is applied; a Progress's fraction (negative: indeterminate)
+	Aux                  int32     // kind-specific table index; negative for a compact list option
+	Natural              float32   // the single-line width of a Text or button label, before any size is applied; a Progress's fraction (negative: indeterminate)
 	Ext                  int32     // index into frame.exts, or 0 for none (exts[0] is a zero value)
 	Place                placement // a Popup\'s position
 	Anchor               Rect
@@ -171,6 +171,7 @@ type Node struct {
 	TextDecor  uint8
 	Rect       Rect
 	Band       uint16 // the compositing band the subtree paints on (Overlay); zero is the page's
+	fixedLeaf  bool   // row contains one leaf with two fixed dimensions
 	FocusScope gfx.ID // the focus scope the subtree paints in, when it is not the page's
 	// memo is 1 + the index the element's cache has with whoever declared it
 	// (memoFn), or 0. It is on the element rather than in its Extra: every row
@@ -517,6 +518,7 @@ func (f *Frame) End() {
 // the same layout reads, so a page that keeps its declaration while only the
 // pointer moves paints it again (reuse.go).
 func (f *Frame) paint() {
+	f.scratch.button.valid = false
 	clear(f.scrollRoutes)
 	f.scrollRoutes = f.scrollRoutes[:0]
 	if f.page != nil {
@@ -563,6 +565,15 @@ func (f *Frame) paint() {
 // (Rect, Clicked, TabClicked and so on) stay valid.
 func (f *Frame) trim() {
 	f.scrollRoutes = trimFlexCapacity(f.scrollRoutes)
+	f.scratch.options = trimFlexCapacity(f.scratch.options)
+	for i := range f.scratch.optionPaints[:f.scratch.optionCount] {
+		// A culled list must not keep labels or a former canvas alive.
+		if cache := &f.scratch.optionPaints[i]; cache.gen != f.gen {
+			cache.discard()
+		}
+	}
+	clear(f.scratch.optionPaints[f.scratch.optionCount:])
+	f.scratch.optionPaints = trimFlexCapacity(f.scratch.optionPaints[:f.scratch.optionCount])
 	// Cache entries past the wrapped texts this frame declared belong to a
 	// larger page that is gone: they are cut off here and cleared below.
 	if f.wrapCursor < len(f.Wraps) {
@@ -878,6 +889,10 @@ func (f *Frame) Extra(i int32) *Extra {
 	if n.Ext == 0 {
 		n.Ext = int32(len(f.Exts))
 		f.Exts = append(f.Exts, Extra{})
+		if n.Kind == kindContainer && n.Aux < 0 {
+			f.Exts[n.Ext].hit = f.scratch.options[-n.Aux-1].hit()
+			n.Aux = 0
+		}
 	}
 	return &f.Exts[n.Ext]
 }

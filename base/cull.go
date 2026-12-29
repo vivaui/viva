@@ -70,6 +70,11 @@ func (f *Frame) prepareCull() {
 		f.cull = make([]cullBox, count, max(count, 2*cap(f.cull)))
 	}
 	f.cull = f.cull[:count]
+	var pressed, focused gfx.ID
+	if f.Surface != nil {
+		_, pressed, focused, _ = f.Surface.Interaction()
+	}
+	held := !pressed.IsZero() || !focused.IsZero()
 	for i := range f.Nodes {
 		n := &f.Nodes[i]
 		extra := &f.Exts[n.Ext]
@@ -77,25 +82,17 @@ func (f *Frame) prepareCull() {
 		if n.Ext != 0 {
 			reach += max(extra.hitOut[0], extra.hitOut[1], extra.hitOut[2], extra.hitOut[3])
 		}
-		f.cull[i] = cullBox{ink: inflated(n.Rect, reach), keep: paintKeeps(n, extra)}
+		keep := paintKeeps(n, extra)
+		// Focused and pressed controls keep their hits outside the clip,
+		// including a part of a compound control such as a tab.
+		if held && !keep {
+			keep = !n.ID.IsZero() && (n.ID == focused || n.ID == pressed) ||
+				namesParts(n.Kind) && (f.holdsPart(n, focused) || f.holdsPart(n, pressed))
+		}
+		f.cull[i] = cullBox{ink: inflated(n.Rect, reach), keep: keep}
 	}
 	for _, index := range f.Floats {
 		f.cull[index].keep = true
-	}
-	if f.Surface != nil {
-		// The control with the focus or a press is painted wherever it is: the
-		// runtime follows it through the hits a paint leaves.
-		_, pressed, focused, _ := f.Surface.Interaction()
-		if !pressed.IsZero() || !focused.IsZero() {
-			for i := range f.Nodes {
-				n := &f.Nodes[i]
-				if id := n.ID; !id.IsZero() && (id == focused || id == pressed) {
-					f.cull[i].keep = true
-				} else if namesParts(n.Kind) && (f.holdsPart(n, focused) || f.holdsPart(n, pressed)) {
-					f.cull[i].keep = true
-				}
-			}
-		}
 	}
 	for i := count - 1; i > 0; i-- {
 		parent := f.Nodes[i].Parent
@@ -121,7 +118,8 @@ func (f *Frame) prepareCull() {
 // whose ink follows one after the other along the container's axis.
 func (f *Frame) prepareRuns() {
 	f.childRuns, f.runChildren, f.runAlways = f.childRuns[:0], f.runChildren[:0], f.runAlways[:0]
-	if paintAll {
+	// A parent and its children need at least runMin+1 nodes.
+	if paintAll || len(f.Nodes) <= runMin {
 		return
 	}
 	for i := range f.Nodes {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -43,7 +44,16 @@ func TestSummaryUsesLastValidSample(t *testing.T) {
 	}
 }
 func TestResidentMemoryOfSelf(t *testing.T) {
-	if kb := residentKB(os.Getpid()); kb <= 0 {
+	kb := residentKB(os.Getpid())
+	if runtime.GOARCH == "wasm" {
+		// The WebAssembly host has no subprocess support for ps. Report
+		// the unavailable sentinel so it cannot be counted as a sample.
+		if kb != -1 {
+			t.Fatalf("unsupported working set = %d KB, want -1", kb)
+		}
+		return
+	}
+	if kb <= 0 {
 		t.Fatalf("working set = %d KB", kb)
 	}
 }

@@ -51,7 +51,15 @@ func (p *Page) hoverTextOn(surface *gfx.Canvas) gfx.HoverHint {
 }
 
 // PointerDown reports a held pointer button, including a press on plain text.
-func (p *Page) PointerDown() bool { return p != nil && p.pointerDown }
+func (p *Page) PointerDown() bool {
+	if p == nil {
+		return false
+	}
+	if p.declaring {
+		p.kept.readsPress = true
+	}
+	return p.pointerDown
+}
 
 // Tooltip names what the element does in a tip that appears beside it while the
 // pointer rests on it, and is its description for assistive technology: what an

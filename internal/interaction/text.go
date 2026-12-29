@@ -12,16 +12,16 @@ func TextInputHit(canvas *gfx.Canvas, focused gfx.ID) (gfx.Hit, int, bool) {
 	}
 	hits := canvas.Hits()
 	for index := range hits {
-		hit := hits[index]
+		hit := &hits[index]
 		if hit.ID != focused || hit.Disabled {
 			continue
 		}
 		if hit.Role == gfx.RoleTextField || hit.Role == gfx.RoleTerminal || hit.TypeAhead {
-			return hit, index, true
+			return *hit, index, true
 		}
 		if hit.Role == gfx.RoleCombobox {
-			if text, ok := canvas.HitText(&hit); ok && text.Bounds != (gfx.Rect{}) {
-				return hit, index, true
+			if text, ok := canvas.HitText(hit); ok && text.Bounds != (gfx.Rect{}) {
+				return *hit, index, true
 			}
 		}
 	}

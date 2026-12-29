@@ -81,16 +81,46 @@ func (f *Frame) measure(axis int) {
 	for i := len(f.Nodes) - 1; i >= 0; i-- {
 		n := &f.Nodes[i]
 		if axis == AxisX {
+			if i > 0 && n.Parent == int32(i-1) && n.Size[0].Kind == dimPx && n.Size[1].Kind == dimPx && f.measureFixedLeaf(int32(i), n, &f.Nodes[i-1]) {
+				i--
+				continue
+			}
 			if n.Kind == kindText && i > 0 && n.Parent == int32(i-1) && f.Nodes[i-1].Dir == column && f.measureLabelColumn(int32(i), n, &f.Nodes[i-1]) {
 				i--
 				continue
 			}
-		} else if n.singleLabel {
+		} else if n.singleLabel || n.fixedLeaf {
 			i-- // the column and its label were measured together
 			continue
 		}
 		f.measureNode(int32(i), axis)
 	}
+}
+
+// A fixed control alone in a row has neither flex nor width-dependent
+// height. Its own measurer still runs for text metrics and painting. Its
+// row still participates in the parent's normal two-axis layout.
+func (f *Frame) measureFixedLeaf(i int32, leaf, parent *Node) bool {
+	if parent.Kind != kindContainer || parent.Dir != row || parent.First != i || leaf.Next >= 0 ||
+		parent.Ext != 0 || leaf.Ext != 0 || leaf.First >= 0 || leaf.isContainer() || leaf.Kind == kindText ||
+		leaf.OutOfFlow != 0 || parent.OutOfFlow != 0 || parent.splits || parent.Justify > Start ||
+		leaf.Flags&(flagShrinkSet|flagGrowSet|flagBasis|flagScroll) != 0 || parent.Flags&flagScroll != 0 ||
+		parent.Concealed != 0 || leaf.Concealed != 0 || leaf.Margin != [4]float32{} ||
+		parent.Size != [2]Dimension{} || leaf.alignOn(parent) != Auto {
+		return false
+	}
+	f.measureLeaf(leaf)
+	for axis := range 2 {
+		v := leaf.Size[axis].Value
+		leaf.Raw[axis] = v
+		leaf.Pref[axis] = clamp(v, leaf.MinS[axis], leaf.MaxS[axis])
+		a, b := parent.Inset(axis)
+		size := max(leaf.Pref[axis], 0) + a + b
+		parent.Raw[axis] = size
+		parent.Pref[axis] = clamp(size, parent.MinS[axis], parent.MaxS[axis])
+	}
+	leaf.fixedLeaf, parent.fixedLeaf = true, true
+	return true
 }
 
 // A single line stretched across a column has no height dependency
@@ -414,7 +444,13 @@ func (f *Frame) solve(i int32, axis int) {
 		if child.First < 0 && child.OutOfFlow&absChildren == 0 {
 			continue
 		}
-		if child.singleLabel {
+		if child.fixedLeaf {
+			leaf := &f.Nodes[child.First]
+			a, _ := child.Inset(axis)
+			*origin(&leaf.Rect, axis) = *origin(&child.Rect, axis) + a
+			*extent(&leaf.Rect, axis) = leaf.Pref[axis]
+			leaf.Base = leaf.Raw[AxisX]
+		} else if child.singleLabel {
 			label := &f.Nodes[child.First]
 			a, b := child.Inset(axis)
 			if axis == AxisX {

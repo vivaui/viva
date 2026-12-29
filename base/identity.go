@@ -13,16 +13,35 @@ type identityOwner struct {
 	epoch, priorEpoch, previousSeen uint32
 	lastAlive                       uint32
 	touched                         int
-	reconcile                       bool
 	Bound                           []boundKey
-	names                           []gfx.ID
-	keys                            []keyKey
-	intKeys                         []intKey
+	named                           *identityNames
 	States                          []protoStateKey
 	routes                          *routeScope
 	visited, queued                 uint32
 	active                          bool
 	invalid                         bool
+	reconcile                       bool
+}
+
+// Ordinary positional rows have no caller keys or bound names.
+// Allocate these lists only when a name actually enters this scope.
+type identityNames struct {
+	names   []gfx.ID
+	keys    []keyKey
+	intKeys []intKey
+}
+
+func (o *identityOwner) nameLists() *identityNames {
+	if o.named == nil {
+		o.named = new(identityNames)
+	}
+	return o.named
+}
+func (o *identityOwner) nameCount() int {
+	if o.named == nil {
+		return 0
+	}
+	return len(o.named.keys) + len(o.named.intKeys) + len(o.named.names)
 }
 
 type identityWork struct {
@@ -170,7 +189,7 @@ func (p *Page) dropIdentity(item identityExpiry) {
 func (p *Page) finishIdentityOwner(owner *identityOwner) {
 	p.identityWork.owners++
 	if owner.active && !owner.reconcile && owner.touched ==
-		len(owner.keys)+len(owner.intKeys)+len(owner.Bound)+len(owner.names)+len(owner.States)+
+		owner.nameCount()+len(owner.Bound)+len(owner.States)+
 			owner.controlCount()+owner.scrollCount()+owner.listCount()+owner.fieldCount()+
 			owner.numericCount()+owner.rovingCount()+owner.focusGroupCount()+owner.fileDropCount()+
 			owner.dragCount()+owner.treeCount()+owner.tableCount()+owner.formCount()+
@@ -180,37 +199,39 @@ func (p *Page) finishIdentityOwner(owner *identityOwner) {
 		return
 	}
 	owner.reconcile = false
-	keys := owner.keys[:0]
-	for _, key := range owner.keys {
-		p.identityWork.keys++
-		entry, ok := p.keys[key]
-		if !ok || entry.owner != owner {
-			continue
+	if named := owner.named; named != nil {
+		keys := named.keys[:0]
+		for _, key := range named.keys {
+			p.identityWork.keys++
+			entry, ok := p.keys[key]
+			if !ok || entry.owner != owner {
+				continue
+			}
+			if owner.holds(p, entry.epoch) {
+				keys = append(keys, key)
+			} else {
+				delete(p.keys, key)
+				p.record(key.Parent).keys.give(entry.slot, p.epoch)
+			}
 		}
-		if owner.holds(p, entry.epoch) {
-			keys = append(keys, key)
-		} else {
-			delete(p.keys, key)
-			p.record(key.Parent).keys.give(entry.slot, p.epoch)
+		clear(named.keys[len(keys):])
+		named.keys = keys
+		intKeys := named.intKeys[:0]
+		for _, key := range named.intKeys {
+			p.identityWork.keys++
+			entry, ok := p.intKeys[key]
+			if !ok || entry.owner != owner {
+				continue
+			}
+			if owner.holds(p, entry.epoch) {
+				intKeys = append(intKeys, key)
+			} else {
+				delete(p.intKeys, key)
+				p.record(key.Parent).keys.give(entry.slot, p.epoch)
+			}
 		}
+		named.intKeys = intKeys
 	}
-	clear(owner.keys[len(keys):])
-	owner.keys = keys
-	intKeys := owner.intKeys[:0]
-	for _, key := range owner.intKeys {
-		p.identityWork.keys++
-		entry, ok := p.intKeys[key]
-		if !ok || entry.owner != owner {
-			continue
-		}
-		if owner.holds(p, entry.epoch) {
-			intKeys = append(intKeys, key)
-		} else {
-			delete(p.intKeys, key)
-			p.record(key.Parent).keys.give(entry.slot, p.epoch)
-		}
-	}
-	owner.intKeys = intKeys
 	bounds := owner.Bound[:0]
 	for _, key := range owner.Bound {
 		p.identityWork.bounds++
@@ -230,22 +251,27 @@ func (p *Page) finishIdentityOwner(owner *identityOwner) {
 	}
 	clear(owner.Bound[len(bounds):])
 	owner.Bound = bounds
-	names := owner.names[:0]
-	for _, id := range owner.names {
-		p.identityWork.names++
-		entry, ok := p.names[id]
-		if !ok || entry.owner != owner {
-			continue
+	if named := owner.named; named != nil {
+		names := named.names[:0]
+		for _, id := range named.names {
+			p.identityWork.names++
+			entry, ok := p.names[id]
+			if !ok || entry.owner != owner {
+				continue
+			}
+			if owner.holds(p, entry.seen) {
+				names = append(names, id)
+			} else {
+				entry.seen, entry.owner = p.identityEpoch(entry.seen, owner), nil
+				p.names[id] = entry
+				p.expireIdentity(identityExpiry{kind: expireName, name: id, seen: entry.seen})
+			}
 		}
-		if owner.holds(p, entry.seen) {
-			names = append(names, id)
-		} else {
-			entry.seen, entry.owner = p.identityEpoch(entry.seen, owner), nil
-			p.names[id] = entry
-			p.expireIdentity(identityExpiry{kind: expireName, name: id, seen: entry.seen})
+		named.names = names
+		if !owner.active && owner.nameCount() == 0 {
+			owner.named = nil
 		}
 	}
-	owner.names = names
 	states := owner.States[:0]
 	for _, key := range owner.States {
 		p.identityWork.states++

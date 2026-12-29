@@ -72,7 +72,7 @@ type textEngine struct {
 }
 
 func newTextEngine() (*textEngine, error) {
-	services, err := newTextServices()
+	services, err := newTextServicesWithFontMap(engineFontMap)
 	if err != nil {
 		return nil, err
 	}

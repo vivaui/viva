@@ -82,7 +82,9 @@ func (canvas *Canvas) Embed(child *Canvas, origin Point, mount Scope) {
 		return
 	}
 	canvas.listensForClicks = canvas.listensForClicks || child.listensForClicks
-	canvas.listensForPointer = canvas.listensForPointer || child.listensForPointer
+	if child.ListensForPointer() {
+		canvas.pointerRegistrations++
+	}
 	canvas.consumed = canvas.consumed || child.consumed
 	layer := canvas.currentLayer()
 	outer, hasOuter := canvas.clipSnapshot()

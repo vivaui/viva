@@ -985,15 +985,15 @@ type Canvas struct {
 	timeObserved                   bool
 	afterPaint                     []func()
 	// pointer is the pointer event the event pass is delivering; consumed records
-	// that a control took it; listensForPointer that the last paint asked.
+	// that a control took it; pointerRegistrations counts requests this paint.
 	pointer    PointerEvent
 	hasPointer bool
 	consumed   bool
 	// nativeTextMenu is whether the window shows the system's text menu.
-	nativeTextMenu      bool
-	listensForPointer   bool
-	initialFocusVisible bool
-	initialFocus        ID
+	nativeTextMenu       bool
+	pointerRegistrations uint64
+	initialFocusVisible  bool
+	initialFocus         ID
 	// focusRequest asks the runtime to focus one hit even without a trap, as a
 	// non-modal popover does. The runtime honors a given request once, so
 	// painting it every frame never pulls focus back after the user leaves.
@@ -1280,7 +1280,7 @@ func (canvas *Canvas) Reset() {
 	canvas.prevHovered = canvas.hovered
 	canvas.prevHoverFromLayout = canvas.hoverFromLayout
 	canvas.listensForClicks = false
-	canvas.listensForPointer = false
+	canvas.pointerRegistrations = 0
 }
 
 // Trim releases backing arrays whose capacity has outgrown their content.
@@ -1302,7 +1302,10 @@ func (canvas *Canvas) Trim() { canvas.trim(trimFloor) }
 // frame to the next (a resize, a page switch) does not give back an array to
 // grow it again in the next frame; Shrink is for when the page has said it
 // will not.
-func (canvas *Canvas) Shrink() { canvas.trim(shrinkFloor) }
+func (canvas *Canvas) Shrink() {
+	canvas.motion.sparePresences = nil
+	canvas.trim(shrinkFloor)
+}
 
 const (
 	// trimFloor is the capacity below which Trim keeps a list's array.
@@ -2076,12 +2079,18 @@ func (canvas *Canvas) HitWithLabel(id ID, bounds Rect, label string) {
 	canvas.buttonHit(id, bounds, label, false, false)
 }
 
-// buttonHit is the common button and its associated label. Only a clip
-// needs the scroll and focus-stop rules of the general options path.
+// buttonHit is the common button and its associated label. Only a fully
+// clipped button needs the scroll and focus-stop rules of the general options path.
 func (canvas *Canvas) buttonHit(id ID, bounds Rect, name string, disabled, label bool) {
-	if len(canvas.clips) != 0 {
-		canvas.HitWithOptions(id, bounds, name, HitOptions{Role: RoleButton, Disabled: disabled, SkipFocus: label, label: label})
-		return
+	if clip, clipped := canvas.clipSnapshot(); clipped {
+		inside := intersectCanvasRect(bounds, clip)
+		if inside.Width <= 0 || inside.Height <= 0 {
+			// Only a fully clipped control needs the scroll and focus-stop
+			// rules. Keep its original bounds for scrolledAway.
+			canvas.HitWithOptions(id, bounds, name, HitOptions{Role: RoleButton, Disabled: disabled, SkipFocus: label, label: label})
+			return
+		}
+		bounds = inside
 	}
 	canvas.hits = append(canvas.hits, Hit{ID: id, Bounds: bounds, Label: name, Scope: canvas.currentFocusScope(), Layer: canvas.currentLayer(), Role: RoleButton, Disabled: disabled, IsLabel: label, Focusable: !label && !disabled})
 }
@@ -2786,6 +2795,7 @@ func (canvas *Canvas) HoverCrossed() bool {
 
 // Pressed returns the hit ID currently held down, or the zero ID.
 func (canvas *Canvas) Pressed() ID {
+	canvas.noteVolatile()
 	return canvas.pressed
 }
 
@@ -3018,7 +3028,7 @@ func (canvas *Canvas) ClickInfo() (ClickInfo, bool) {
 // makes the pass unnecessary. Pointer moves that no press captured are not
 // delivered this way: hover is Hovered.
 func (canvas *Canvas) PointerOn(id ID) (PointerEvent, bool) {
-	canvas.listensForPointer = true
+	canvas.pointerRegistrations++
 	if !canvas.hasPointer || id.IsZero() || canvas.pointer.Target != id {
 		return PointerEvent{}, false
 	}
@@ -3027,7 +3037,7 @@ func (canvas *Canvas) PointerOn(id ID) (PointerEvent, bool) {
 
 // PointerIn is PointerOn for a whole list: the item number the event was aimed at.
 func (canvas *Canvas) PointerIn(list Scope) (int, PointerEvent, bool) {
-	canvas.listensForPointer = true
+	canvas.pointerRegistrations++
 	if !canvas.hasPointer {
 		return 0, PointerEvent{}, false
 	}
@@ -3062,7 +3072,9 @@ func (canvas *Canvas) Consume() {
 // It asks for the event pass only once a finger has touched the window (SetTouched), so a
 // window used with a mouse pays nothing for a control that reads touch.
 func (canvas *Canvas) PointerPass() (event PointerEvent, consumed, ok bool) {
-	canvas.listensForPointer = canvas.listensForPointer || canvas.touched
+	if canvas.touched {
+		canvas.pointerRegistrations++
+	}
 	if !canvas.hasPointer {
 		return PointerEvent{}, false, false
 	}
@@ -3073,9 +3085,14 @@ func (canvas *Canvas) PointerPass() (event PointerEvent, consumed, ok bool) {
 // touch event.
 func (canvas *Canvas) SetTouched() { canvas.touched = true }
 
+// PointerRegistrations counts requests for raw pointer delivery since Reset.
+// A retained subtree compares the count before and after its declaration
+// and paint so that it registers only the events it actually needed.
+func (canvas *Canvas) PointerRegistrations() uint64 { return canvas.pointerRegistrations }
+
 // ListensForPointer reports whether the last paint asked PointerOn or PointerIn:
 // whether a pointer event needs the event pass.
-func (canvas *Canvas) ListensForPointer() bool { return canvas.listensForPointer }
+func (canvas *Canvas) ListensForPointer() bool { return canvas.pointerRegistrations != 0 }
 
 // BeginPointerPass makes the next paint the event pass of a pointer event.
 func (canvas *Canvas) BeginPointerPass(event PointerEvent) {
@@ -3099,7 +3116,7 @@ func (canvas *Canvas) EndPointerPass() bool {
 // It does nothing, and reports false, when the last paint never asked PointerOn or
 // PointerIn.
 func (canvas *Canvas) DeliverPointer(event PointerEvent, size Size, paint func(*Canvas, Size)) bool {
-	if paint == nil || !canvas.listensForPointer {
+	if paint == nil || !canvas.ListensForPointer() {
 		return false
 	}
 	canvas.BeginPointerPass(event)

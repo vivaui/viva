@@ -451,7 +451,7 @@ func BenchmarkVectorizeRoundedBorderDuringFade(b *testing.B) {
 	var canvas Canvas
 	paint := func() {
 		canvas.RoundedBorder(Rect{Width: 320, Height: 36}, 6, 1, Color{Red: 1, Alpha: 1}, Color{Alpha: 1})
-		vectorizeBorderBackings(&canvas, 0)
+		vectorizeBorderBackings(&canvas, 0, nil)
 	}
 	paint()
 	b.ReportAllocs()
@@ -644,6 +644,157 @@ func TestBezierScaleKeepsGeometryAndAnchorsTogether(t *testing.T) {
 					t.Fatal("the panel did not recover at the end of the curve")
 				}
 			})
+		}
+	}
+}
+
+func TestCachedBorderRingMatchesInitialPaintOrder(t *testing.T) {
+	var c Canvas
+	var first []Triangle
+	for pass := 0; pass < 2; pass++ {
+		c.Reset()
+		c.BeginFrame()
+		c.appendTriangle(Point{}, Point{X: 2}, Point{Y: 2}, RGB(240, 0, 0))
+		at := len(c.Rectangles())
+		c.Clip(Rect{X: 1, Width: 76, Height: 27})
+		c.RoundedBorder(Rect{Width: 80, Height: 32}, 6, 1, RGB(80, 20, 2), RGB(200, 210, 220))
+		c.Unclip()
+		c.appendTriangle(Point{}, Point{X: 1}, Point{Y: 1}, RGB(1, 2, 3))
+		vectorizeBorderBackings(&c, at, nil)
+		c.EndFrame()
+		if len(c.triangles) < 3 {
+			t.Fatal("no ring")
+		}
+		if pass == 0 {
+			first = append(first, c.triangles...)
+			continue
+		}
+		if len(c.triangles) != len(first) {
+			t.Fatal("face count changed")
+		}
+		for i, v := range c.triangles {
+			if v != first[i] {
+				t.Fatalf("cached face %d changed: %+v vs %+v", i, v, first[i])
+			}
+		}
+	}
+}
+
+func TestPresenceSnapshotReleasesShortenedTail(t *testing.T) {
+	var c Canvas
+	var s presenceSnapshot
+	c.images = []Image{{}, {Bitmap: Bitmap{Pix: make([]byte, 64)}}}
+	c.texts = []Text{{Value: "kept"}, {Value: "discarded"}}
+	c.triangles = []Triangle{{}, {Coverage: &StrokeCoverage{}}}
+	s.capture(&c, presenceOpen{})
+	c.images = c.images[:1]
+	c.texts = c.texts[:1]
+	c.triangles = c.triangles[:1]
+	s.capture(&c, presenceOpen{})
+	if s.texts[0].Value != "kept" {
+		t.Fatal("lost retained text")
+	}
+	if s.images[:2][1].Bitmap.Pix != nil || s.texts[:2][1].Value != "" || s.triangles[:2][1].Coverage != nil {
+		t.Fatal("shorter overlay retained pixels, text or stroke coverage")
+	}
+}
+
+func TestPresenceRepeatedOpenAndExit(t *testing.T) {
+	var c Canvas
+	frames := newTestFrames(&c)
+	now := time.Duration(0)
+	cycle := func() {
+		c.Reset()
+		frames.at(now, func() { paintPanel(&c, Item(1)) })
+		c.Reset()
+		frames.at(now+time.Second, func() { paintPanel(&c, Item(1)) })
+		c.Reset()
+		frames.at(now+2*time.Second, func() {})
+		c.Reset()
+		frames.at(now+3*time.Second, func() {})
+		now += 4 * time.Second
+	}
+	cycle()
+	if allocs := testing.AllocsPerRun(100, cycle); allocs != 0 {
+		t.Fatalf("reopening a small panel allocated %g times", allocs)
+	}
+	if len(c.motion.presences) != 0 || c.Animating() || len(c.Texts()) != 0 || len(c.Hits()) != 0 {
+		t.Fatal("closed overlay remains active")
+	}
+}
+
+func TestPresenceScratchLifetime(t *testing.T) {
+	var c Canvas
+	state := &c.motion
+	s := presenceSnapshot{
+		images:    []Image{{Bitmap: Bitmap{Pix: make([]byte, 16)}}},
+		texts:     []Text{{Value: "old"}},
+		triangles: []Triangle{{Coverage: &StrokeCoverage{}}},
+	}
+	state.recyclePresence(s)
+	if s.images[0].Bitmap.Pix != nil || s.texts[0].Value != "" || s.triangles[0].Coverage != nil {
+		t.Fatal("recycled snapshot retained application data")
+	}
+	state.recyclePresence(presenceSnapshot{texts: make([]Text, 4)})
+	state.recyclePresence(presenceSnapshot{texts: make([]Text, 2)})
+	state.recyclePresence(presenceSnapshot{texts: make([]Text, maxPresenceScratch)})
+	if len(state.sparePresences) != 2 {
+		t.Fatal("scratch must be bounded to a pair")
+	}
+	c.texts = make([]Text, 1)
+	small := state.takePresenceBuffers(&c, presenceOpen{})
+	c.texts = make([]Text, 4)
+	large := state.takePresenceBuffers(&c, presenceOpen{})
+	if cap(small.texts) != 2 || cap(large.texts) != 4 || len(state.sparePresences) != 0 {
+		t.Fatal("reusing one overlay consumed another overlay's storage")
+	}
+	for _, release := range []func(){c.Shrink, func() { c.SetReduceMotion(true) }, func() { c.SetClock(nil) }} {
+		state.recyclePresence(large)
+		release()
+		if state.sparePresences != nil {
+			t.Fatal("disabled or idle canvas retained spare arrays")
+		}
+	}
+}
+
+// Compare placing generated faces during the merge with the ordinary
+// transform over a completed mesh, including the cold and cached paths.
+func TestPresenceMeshPlacementMatchesSeparateTransform(t *testing.T) {
+	for _, scale := range []float32{1, 1.5, 2} {
+		var direct, reference Canvas
+		for pass, progress := range []float32{0, .125, .5, .96, .375, -.25} {
+			p := Presence{Scale: .15, SlideIn: Point{X: 1.75, Y: -4.5}, SlideOut: Point{X: -8.25, Y: 3}, Fade: true}
+			pivot := Point{X: 30.75, Y: 21.5}
+			for _, c := range []*Canvas{&direct, &reference} {
+				c.SetPixelScale(scale)
+				c.Reset()
+				c.BeginFrame()
+				c.appendTriangle(Point{}, Point{X: 1}, Point{Y: 1}, RGB(4, 6, 8))
+				open := presenceOpen{triangles: len(c.triangles)}
+				c.Clip(Rect{X: -5, Y: -8, Width: 150, Height: 144})
+				c.RoundedBorder(Rect{Width: 110, Height: 98}, 8, 1, RGB(10, 20, 30), RGB(36, 46, 56))
+				c.AppendTriangle(Triangle{Points: [3]Point{{X: 20, Y: 23}, {X: 18, Y: 22}, {X: 21, Y: 20}}, Color: RGB(90, 91, 92), Shaded: true, Shade: [2]Color{RGB(128, 3, 7), RGB(34, 70, 100)}})
+				c.RoundedBorder(Rect{X: 12, Y: 10, Width: 76, Height: 24}, 5, 1, RGB(8, 8, 8), RGB(61, 91, 121))
+				c.appendTriangle(Point{}, Point{X: 1}, Point{Y: 1}, RGB(3, 4, 7))
+				c.Rounded(Rect{X: 14, Y: 40, Width: 72, Height: 36}, 6, RGB(18, 128, 27))
+				c.Unclip()
+				if c == &direct {
+					p.apply(c, open, pivot, progress, pass%2 == 1)
+				} else {
+					vectorizePanel(c, open, nil)
+					vectorizeBorderBackings(c, open.rectangles, nil)
+					p.transform(pivot, progress, pass%2 == 1).apply(c, open, true)
+				}
+				c.EndFrame()
+			}
+			if len(direct.triangles) < 10 || len(direct.triangles) != len(reference.triangles) {
+				t.Fatal("missing faces")
+			}
+			for i, got := range direct.triangles {
+				if got != reference.triangles[i] || i > 0 && got.Order < direct.triangles[i-1].Order {
+					t.Fatalf("scale %g pass %d face %d is misplaced or out of order", scale, pass, i)
+				}
+			}
 		}
 	}
 }
