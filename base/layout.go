@@ -254,9 +254,9 @@ func (f *Frame) measureLeafIn(n *Node) {
 			// mark none, as the canvas measures and draws it.
 			_, ch := f.Surface.MonoCellSize(n.FontSize, n.Face)
 			n.Pref = [2]float32{f.Surface.TextWidthStyle(n.Text, n.textStyle()), ch}
-		} else if n.TextDecor&textItalic != 0 || n.FontFace != 0 {
-			// An Italic or FontFace text is as wide as the styled face the canvas draws it in,
-			// so the box it is given and the glyphs in it agree.
+		} else if n.TextDecor&(textItalic|textTabularNums) != 0 || n.FontFace != 0 {
+			// An Italic, TabularNums or FontFace text is as wide as the styled face the
+			// canvas draws it in, so the box it is given and the glyphs in it agree.
 			n.Pref = [2]float32{f.Surface.TextWidthStyle(n.Text, n.textStyle()), n.leading()}
 		} else {
 			n.Pref = [2]float32{f.Surface.TextWidthWeight(n.Text, n.FontSize, n.Weight), n.leading()}
@@ -954,7 +954,7 @@ func (f *Frame) prefetchTextWidths(i int) {
 	var lines []gfx.TextWidthLine
 	for ; i >= 0; i-- {
 		n := &f.Nodes[i]
-		if n.Kind != kindText || n.Text == "" || n.Flags&flagMono != 0 || n.FontFace != 0 ||
+		if n.Kind != kindText || n.Text == "" || n.Flags&flagMono != 0 || n.FontFace != 0 || n.TextDecor&textTabularNums != 0 ||
 			n.Flags&flagWrap == 0 && n.Size[AxisX].Kind == dimPx {
 			continue // measured otherwise, or left to the paint
 		}
@@ -966,7 +966,7 @@ func (f *Frame) prefetchTextWidths(i int) {
 // naturalText is the width the single line of a Text needs.
 func (f *Frame) naturalText(n *Node) float32 {
 	if n.Unmeasured() {
-		if n.TextDecor&textItalic != 0 || n.FontFace != 0 {
+		if n.TextDecor&(textItalic|textTabularNums) != 0 || n.FontFace != 0 {
 			n.Natural = f.Surface.TextWidthStyle(n.Text, n.textStyle())
 		} else {
 			n.Natural = f.Surface.TextWidthWeight(n.Text, n.FontSize, n.Weight)

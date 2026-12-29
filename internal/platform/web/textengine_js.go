@@ -24,12 +24,13 @@ type domMeasurer struct {
 	font          string
 	rtl           bool
 
-	ruler      js.Value // hidden element, created on first use
-	node       js.Value // its text node
-	span       js.Value // reusable Range
-	rulerFont  string
-	rulerRTL   bool
-	rulerValue string
+	ruler        js.Value // hidden element, created on first use
+	node         js.Value // its text node
+	span         js.Value // reusable Range
+	rulerFont    string
+	rulerRTL     bool
+	rulerTabular bool
+	rulerValue   string
 
 	invalidate func()
 	listener   js.Func
@@ -175,6 +176,16 @@ func (measurer *domMeasurer) RectsFace(value string, style gfx.TextStyle, rtl bo
 	if font := cssFaceFont(style.Size, style.Weight, style.Italic, style.Face); font != measurer.rulerFont {
 		measurer.ruler.Get("style").Set("font", font)
 		measurer.rulerFont = font
+		// The CSS font shorthand also resets font-variant-numeric.
+		measurer.rulerTabular = false
+	}
+	if style.TabularNums != measurer.rulerTabular {
+		variant := "normal"
+		if style.TabularNums {
+			variant = "tabular-nums"
+		}
+		measurer.ruler.Get("style").Set("fontVariantNumeric", variant)
+		measurer.rulerTabular = style.TabularNums
 	}
 	if rtl != measurer.rulerRTL || measurer.rulerValue == "" {
 		direction := "ltr"

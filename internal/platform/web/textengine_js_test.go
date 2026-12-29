@@ -86,3 +86,18 @@ func BenchmarkBrowserHit(b *testing.B) {
 		dst = engine.Selection(dst[:0], value, 14, gfx.WeightRegular, 2, 12)
 	}
 }
+
+func TestTabularRulerAfterFontChange(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("requires a DOM")
+	}
+	m := domMeasurer{document: doc}
+	for _, size := range []float32{16, 20} {
+		m.RectsFace("123", gfx.TextStyle{Size: size, TabularNums: true}, false, nil, nil, nil)
+		if got := js.Global().Call("getComputedStyle", m.ruler).Get("fontVariantNumeric").String(); got != "tabular-nums" {
+			t.Errorf("size %v: %s", size, got)
+		}
+	}
+	m.ruler.Call("remove")
+}

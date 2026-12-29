@@ -77,6 +77,11 @@ func weightIndex(weight float32) int {
 	}
 }
 
+// tabularDigitAdvance holds Inter's uniform tabular numeral (tnum) advance per
+// weight (regular, medium, semibold, bold) in font units (matching digit '4',
+// the widest ASCII digit at each weight, scaled by 0.96).
+var tabularDigitAdvance = [4]uint16{1270, 1290, 1309, 1330}
+
 // Width is the advance width, in logical pixels, of one line of text at a font size
 // and weight. Characters in the reference tables (Basic Latin, Latin-1, Latin
 // Extended-A, B and Additional, Greek, Cyrillic, general punctuation, currency,
@@ -90,15 +95,30 @@ func Width(value string, size, weight float32) float32 {
 	return float32(units(value, weightIndex(weight))) * size / unitsPerEm
 }
 
+// WidthTabular is Width with OpenType tabular numerals (tnum): every ASCII digit
+// '0'–'9' advances by the uniform tabular width of the selected weight.
+func WidthTabular(value string, size, weight float32) float32 {
+	return float32(unitsIn(value, weightIndex(weight), true)) * size / unitsPerEm
+}
+
 func units(value string, weight int) int {
+	return unitsIn(value, weight, false)
+}
+
+func unitsIn(value string, weight int, tabular bool) int {
 	table := &advances[weight]
+	digit := int(tabularDigitAdvance[weight])
 	total := 0
 	joined := false
 	jamo := uint8(0) // the Hangul jamo kind of the previous rune
 	for i := 0; i < len(value); {
 		if c := value[i]; c < utf8.RuneSelf {
 			if c >= 0x20 && c < 0x7f {
-				total += int(table[c-0x20])
+				if tabular && c >= '0' && c <= '9' {
+					total += digit
+				} else {
+					total += int(table[c-0x20])
+				}
 			}
 			joined, jamo = false, 0
 			i++

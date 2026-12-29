@@ -171,7 +171,13 @@ type TextStyle struct {
 	Size   float32
 	Weight float32
 	Italic bool
-	Color  Color
+	// TabularNums enables OpenType tabular numerals (tnum) so digits share a uniform
+	// advance width and columns of numbers stay aligned. CoreText, DirectWrite, Pango
+	// and ReferenceTextEngine apply it natively. On Web, the DOM ruler sets
+	// font-variant-numeric: tabular-nums where supported, while Canvas 2D ctx.font
+	// does not apply OpenType tnum natively.
+	TabularNums bool
+	Color       Color
 	// Face selects a proportional family without changing the interface font.
 	// Mono lines use MonoFace instead.
 	Face FontFace
@@ -1207,15 +1213,18 @@ func (canvas *Canvas) TextWidthWeight(value string, size, weight float32) float3
 // shapes one (gfx.StyledTextEngine), and in the regular face otherwise. A style.Mono text is
 // every character on the cells of its face (MonoCellSize), as a Mono Label draws it, so its
 // width is the cell times the cells it covers: one for each character, two for a wide one
-// (East Asian Width F or W) and none for a combining mark. Only Size, Weight, Italic, Mono
-// Face and MonoFace of the style matter.
+// (East Asian Width F or W) and none for a combining mark. Only Size, Weight, Italic,
+// TabularNums, Mono, Face and MonoFace of the style matter.
 func (canvas *Canvas) TextWidthStyle(value string, style TextStyle) float32 {
 	if style.Mono {
 		return canvas.monoWidth(value, style)
 	}
-	if style.Face != 0 && canvas.measurer == nil {
+	if (style.Face != 0 || style.TabularNums) && canvas.measurer == nil {
 		if _, ok := canvas.engine.(FaceTextEngine); ok {
-			return canvas.cachedWidth(textWidthKey{value: value, size: style.Size, weight: style.Weight, face: style.Face, italic: style.Italic})
+			return canvas.cachedWidth(textWidthKey{value: value, size: style.Size, weight: style.Weight, face: style.Face, italic: style.Italic, tabular: style.TabularNums})
+		}
+		if style.TabularNums && canvas.engine == nil {
+			return textmetrics.WidthTabular(value, style.Size, style.Weight)
 		}
 	}
 	if !style.Italic || value == "" {
@@ -1849,9 +1858,12 @@ func (canvas *Canvas) TextCaretStyle(value string, style TextStyle, offset int) 
 	if style.Mono {
 		return canvas.monoWidth(value[:clampOffset(value, offset)], style)
 	}
-	if style.Face != 0 && canvas.measurer == nil {
+	if (style.Face != 0 || style.TabularNums) && canvas.measurer == nil {
 		if engine, ok := canvas.engine.(FaceTextEngine); ok {
 			return engine.CaretFace(value, style, clampOffset(value, offset))
+		}
+		if style.TabularNums && canvas.engine == nil {
+			return textmetrics.CaretTabular(value, style.Size, style.Weight, clampOffset(value, offset))
 		}
 	}
 	if !style.Italic {
@@ -1895,11 +1907,15 @@ func (canvas *Canvas) TextSelectionStyle(dst []TextSpan, value string, style Tex
 		}
 		return append(dst, TextSpan{X: canvas.monoWidth(value[:start], style), Width: canvas.monoWidth(value[start:end], style)})
 	}
-	if style.Face != 0 && canvas.measurer == nil {
+	if (style.Face != 0 || style.TabularNums) && canvas.measurer == nil {
 		if engine, ok := canvas.engine.(FaceTextEngine); ok {
 			start, end = clampOffset(value, start), clampOffset(value, end)
 			canvas.spans = engine.SelectionFace(canvas.spans[:0], value, style, min(start, end), max(start, end))
 			return append(dst, canvas.spans...)
+		}
+		if style.TabularNums && canvas.engine == nil {
+			start, end = clampOffset(value, start), clampOffset(value, end)
+			return referenceEngine{}.SelectionFace(dst, value, style, min(start, end), max(start, end))
 		}
 	}
 	if !style.Italic {
@@ -1954,8 +1970,12 @@ func (canvas *Canvas) TextHitAtStyle(value string, style TextStyle, x float32) T
 		if engine, ok := canvas.engine.(FaceTextEngine); ok {
 			return engine.HitFace(value, style, x)
 		}
+		if style.TabularNums && canvas.engine == nil {
+			hit := textmetrics.HitAtTabular(value, style.Size, style.Weight, x)
+			return TextHit{Offset: clampOffset(value, hit.Offset), X: hit.X}
+		}
 	}
-	if !style.Mono && !style.Italic {
+	if !style.Mono && !style.Italic && !style.TabularNums {
 		return canvas.TextHitAt(value, style.Size, style.Weight, x)
 	}
 	offset := canvas.TextOffsetAtStyle(value, style, x)
@@ -1968,9 +1988,12 @@ func (canvas *Canvas) TextOffsetAtStyle(value string, style TextStyle, x float32
 	if style.Mono {
 		return offsetAtByPrefix(value, x, func(prefix string) float32 { return canvas.monoWidth(prefix, style) })
 	}
-	if style.Face != 0 && canvas.measurer == nil {
+	if (style.Face != 0 || style.TabularNums) && canvas.measurer == nil {
 		if engine, ok := canvas.engine.(FaceTextEngine); ok {
 			return clampOffset(value, engine.HitFace(value, style, x).Offset)
+		}
+		if style.TabularNums && canvas.engine == nil {
+			return clampOffset(value, textmetrics.HitAtTabular(value, style.Size, style.Weight, x).Offset)
 		}
 	}
 	if !style.Italic {

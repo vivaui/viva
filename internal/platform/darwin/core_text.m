@@ -394,7 +394,9 @@ viva_text_line *viva_text_line_create_face(const unsigned char *utf8, size_t len
         if (string == NULL) {
             return NULL;
         }
-        CTFontRef font = viva_face_font_style(font_size, font_weight, italic != 0, face);
+        BOOL isItalic = (italic & VIVA_TEXT_STYLE_ITALIC) != 0;
+        BOOL isTabular = (italic & VIVA_TEXT_STYLE_TABULAR) != 0;
+        CTFontRef font = viva_face_font_style(font_size, font_weight, isItalic, isTabular, face);
         if (font == NULL) {
             CFRelease(string);
             return NULL;
@@ -430,7 +432,7 @@ viva_text_line *viva_text_line_create_face(const unsigned char *utf8, size_t len
         shaped->line = (void *)line;
         shaped->string = (void *)string;
         shaped->references = 1;
-        shaped->italic = italic != 0;
+        shaped->italic = isItalic ? 1 : 0;
         CFRelease(font);
         return shaped;
     }
@@ -619,9 +621,10 @@ viva_text_line *viva_shared_text_line_style(NSString *shown, CGFloat fontSize, C
     return vivaShapedLineStyle(bytes != nil ? (const unsigned char *)bytes.bytes : NULL, bytes != nil ? bytes.length : 0, fontSize, weight, italic ? 1 : 0);
 }
 
-viva_text_line *viva_shared_text_line_face(NSString *shown, CGFloat fontSize, CGFloat weight, BOOL italic, int face) {
+viva_text_line *viva_shared_text_line_face(NSString *shown, CGFloat fontSize, CGFloat weight, BOOL italic, BOOL tabular, int face) {
     NSData *bytes = [shown dataUsingEncoding:NSUTF8StringEncoding];
-    return vivaShapedLineFace(bytes != nil ? (const unsigned char *)bytes.bytes : NULL, bytes != nil ? bytes.length : 0, fontSize, weight, italic ? 1 : 0, face);
+    int style = (italic ? VIVA_TEXT_STYLE_ITALIC : 0) | (tabular ? VIVA_TEXT_STYLE_TABULAR : 0);
+    return vivaShapedLineFace(bytes != nil ? (const unsigned char *)bytes.bytes : NULL, bytes != nil ? bytes.length : 0, fontSize, weight, style, face);
 }
 
 // viva_draw_text_line draws the shaped line in one call, its origin at x on baseline, in
@@ -808,9 +811,33 @@ void viva_mono_face_traits(int face, NSString **family, BOOL *classic, NSArray<N
     }
 }
 
-CTFontRef viva_face_font_style(CGFloat size, CGFloat weight, BOOL italic, int face) {
+static CTFontRef viva_apply_tabular_nums(CTFontRef base, CGFloat size) {
+    if (base == NULL) {
+        return NULL;
+    }
+    NSDictionary *feature = @{
+        (id)kCTFontFeatureTypeIdentifierKey: @(kNumberSpacingType),
+        (id)kCTFontFeatureSelectorIdentifierKey: @(kMonospacedNumbersSelector),
+    };
+    CTFontDescriptorRef baseDesc = CTFontCopyFontDescriptor(base);
+    CTFontDescriptorRef desc = CTFontDescriptorCreateCopyWithAttributes(
+        baseDesc, (CFDictionaryRef)@{(id)kCTFontFeatureSettingsAttribute: @[feature]});
+    CFRelease(baseDesc);
+    CTFontRef copy = desc != NULL ? CTFontCreateCopyWithAttributes(base, size, NULL, desc) : NULL;
+    if (desc != NULL) {
+        CFRelease(desc);
+    }
+    if (copy != NULL) {
+        CFRelease(base);
+        return copy;
+    }
+    return base;
+}
+
+CTFontRef viva_face_font_style(CGFloat size, CGFloat weight, BOOL italic, BOOL tabular, int face) {
     if (face < 2) {
-        return viva_system_font_style(size, weight, italic);
+        CTFontRef base = viva_system_font_style(size, weight, italic);
+        return tabular ? viva_apply_tabular_nums(base, size) : base;
     }
     NSString *family = nil;
     BOOL classic = NO;
@@ -846,22 +873,25 @@ CTFontRef viva_face_font_style(CGFloat size, CGFloat weight, BOOL italic, int fa
             base = copy;
         }
     }
+    CTFontRef result = NULL;
     if (fallbacks.count == 0) {
-        return viva_interface_font(base);
+        result = viva_interface_font(base);
+    } else {
+        NSMutableArray<NSFontDescriptor *> *cascade = [NSMutableArray arrayWithCapacity:fallbacks.count];
+        for (NSString *name in fallbacks) {
+            [cascade addObject:[NSFontDescriptor fontDescriptorWithFontAttributes:@{NSFontFamilyAttribute: name}]];
+        }
+        NSArray *interfaceFallbacks = viva_interface_fallback_descriptors();
+        if (interfaceFallbacks != nil) {
+            [cascade addObjectsFromArray:interfaceFallbacks];
+        }
+        NSArray *languageCascade = viva_language_cascade(base);
+        if (languageCascade != nil) {
+            [cascade addObjectsFromArray:languageCascade];
+        }
+        result = viva_apply_cascade_font(base, cascade);
     }
-    NSMutableArray<NSFontDescriptor *> *cascade = [NSMutableArray arrayWithCapacity:fallbacks.count];
-    for (NSString *name in fallbacks) {
-        [cascade addObject:[NSFontDescriptor fontDescriptorWithFontAttributes:@{NSFontFamilyAttribute: name}]];
-    }
-    NSArray *interfaceFallbacks = viva_interface_fallback_descriptors();
-    if (interfaceFallbacks != nil) {
-        [cascade addObjectsFromArray:interfaceFallbacks];
-    }
-    NSArray *languageCascade = viva_language_cascade(base);
-    if (languageCascade != nil) {
-        [cascade addObjectsFromArray:languageCascade];
-    }
-    return viva_apply_cascade_font(base, cascade);
+    return tabular ? viva_apply_tabular_nums(result, size) : result;
 }
 
 // viva_mono_font_on_a_grid reports whether the font advances every printable ASCII
@@ -1543,7 +1573,7 @@ viva_editor_line viva_new_editor_line(NSString *shown, CGFloat fontSize, CGFloat
         line.grid = [shown copy];
         line.cell = cellWidth;
     } else {
-        line.shaped = viva_shared_text_line_face(shown, fontSize, fontWeight, NO, face);
+        line.shaped = viva_shared_text_line_face(shown, fontSize, fontWeight, NO, NO, face);
     }
     return line;
 }

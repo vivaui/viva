@@ -100,13 +100,14 @@ func (line *shapedLine) close() { release(&line.layout) }
 // textEngine is the gfx.TextEngine of Windows. Its methods may be called from any
 // goroutine, one at a time.
 type textEngine struct {
-	mu          sync.Mutex
-	services    textServices
-	fallback    uintptr
-	cache       *textcache.Cache[*shapedLine]
-	italicCache *textcache.Cache[*shapedLine]
-	hit         hitMetrics
-	ranges      [4]hitMetrics
+	mu                sync.Mutex
+	services          textServices
+	fallback          uintptr
+	tabularTypography uintptr
+	cache             *textcache.Cache[*shapedLine]
+	italicCache       *textcache.Cache[*shapedLine]
+	hit               hitMetrics
+	ranges            [4]hitMetrics
 	// scratch is reused while building caret tables. The Linux backend already
 	// follows this pattern. Keeping the Windows path allocation-free for the
 	// visible lines matters on CJK EOF editing, where the same rows are shaped
@@ -214,7 +215,7 @@ func (engine *textEngine) RasterizeText(value string, style gfx.TextStyle, scale
 		engine.raster = rasterizer
 	}
 	pixels, _, err := engine.raster.rasterize(platform.TextLabel{
-		Value: value, FontSize: style.Size, Weight: style.Weight, Italic: style.Italic, Face: style.Face,
+		Value: value, FontSize: style.Size, Weight: style.Weight, Italic: style.Italic, TabularNums: style.TabularNums, Face: style.Face,
 		Color: platform.Color{
 			Red: float64(style.Color.Red), Green: float64(style.Color.Green),
 			Blue: float64(style.Color.Blue), Alpha: float64(style.Color.Alpha),
@@ -429,10 +430,10 @@ func (engine *textEngine) line(value string, size, weight float32) (*shapedLine,
 }
 
 func (engine *textEngine) lineStyle(value string, size, weight float32, italic bool) (*shapedLine, error) {
-	return engine.lineFace(value, size, weight, italic, 0)
+	return engine.lineFace(value, size, weight, italic, false, 0)
 }
 
-func (engine *textEngine) lineFace(value string, size, weight float32, italic bool, face gfx.FontFace) (*shapedLine, error) {
+func (engine *textEngine) lineFace(value string, size, weight float32, italic, tabular bool, face gfx.FontFace) (*shapedLine, error) {
 	if size <= 0 || math.IsNaN(float64(size)) || math.IsInf(float64(size), 0) {
 		return nil, fmt.Errorf("windows: invalid font size")
 	}
@@ -443,11 +444,11 @@ func (engine *textEngine) lineFace(value string, size, weight float32, italic bo
 		}
 		cache = engine.italicCache
 	}
-	key := textcache.Key{Value: value, Size: size, Weight: weight, Face: uint16(face)}
+	key := textcache.Key{Value: value, Size: size, Weight: weight, Face: textcache.PackFace(uint16(face), tabular)}
 	if line, ok := cache.Get(key); ok {
 		return line, nil
 	}
-	line, err := engine.shapeFace(value, size, weight, italic, face)
+	line, err := engine.shapeFace(value, size, weight, italic, tabular, face)
 	if err != nil {
 		return nil, err
 	}
@@ -460,7 +461,7 @@ func (engine *textEngine) shape(value string, size, weight float32) (*shapedLine
 }
 
 func (engine *textEngine) shapeStyle(value string, size, weight float32, italic bool) (*shapedLine, error) {
-	return engine.shapeFace(value, size, weight, italic, 0)
+	return engine.shapeFace(value, size, weight, italic, false, 0)
 }
 
 func (engine *textEngine) fallbackFor(face gfx.FontFace) uintptr {
@@ -474,11 +475,29 @@ func (engine *textEngine) fallbackFor(face gfx.FontFace) uintptr {
 	return engine.fallback
 }
 
-func (engine *textEngine) shapeFace(value string, size, weight float32, italic bool, face gfx.FontFace) (*shapedLine, error) {
-	return engine.shapeFaceWithFallback(value, size, weight, italic, face, engine.fallbackFor(face))
+func (engine *textEngine) tabularNumsTypography() (uintptr, error) {
+	if engine.tabularTypography != 0 {
+		return engine.tabularTypography, nil
+	}
+	var typography uintptr
+	if err := hresult(comCall1(engine.services.write, writeFactoryCreateTypography, uintptr(unsafe.Pointer(&typography)))); err != nil {
+		return 0, fmt.Errorf("windows: create tabular typography: %w", err)
+	}
+	// DWRITE_FONT_FEATURE{nameTag: "tnum", parameter: 1} packs into one 64-bit register.
+	feature := uint64(openTypeTag("tnum")) | (uint64(1) << 32)
+	if err := hresult(comCall1(typography, writeTypographyAddFontFeature, uintptr(feature))); err != nil {
+		release(&typography)
+		return 0, fmt.Errorf("windows: enable tabular numerals: %w", err)
+	}
+	engine.tabularTypography = typography
+	return typography, nil
 }
 
-func (engine *textEngine) shapeFaceWithFallback(value string, size, weight float32, italic bool, face gfx.FontFace, fallback uintptr) (*shapedLine, error) {
+func (engine *textEngine) shapeFace(value string, size, weight float32, italic, tabular bool, face gfx.FontFace) (*shapedLine, error) {
+	return engine.shapeFaceWithFallback(value, size, weight, italic, tabular, face, engine.fallbackFor(face))
+}
+
+func (engine *textEngine) shapeFaceWithFallback(value string, size, weight float32, italic, tabular bool, face gfx.FontFace, fallback uintptr) (*shapedLine, error) {
 	units := utf16.Encode([]rune(value))
 	if len(units) == 0 {
 		return nil, fmt.Errorf("windows: empty line")
@@ -499,6 +518,18 @@ func (engine *textEngine) shapeFaceWithFallback(value string, size, weight float
 	var layout uintptr
 	if err := hresult(engine.services.createLayout(engine.services.write, &units[0], uint32(len(units)), format, 1<<20, 1<<20, &layout)); err != nil {
 		return nil, fmt.Errorf("windows: lay out text: %w", err)
+	}
+	if tabular {
+		typography, err := engine.tabularNumsTypography()
+		if err != nil {
+			release(&layout)
+			return nil, err
+		}
+		all := uint64(len(units)) << 32
+		if err := hresult(comCall2(layout, writeSetTypography, typography, uintptr(all))); err != nil {
+			release(&layout)
+			return nil, fmt.Errorf("windows: set tabular typography: %w", err)
+		}
 	}
 	if textmetrics.RightToLeft(value) {
 		// The paragraph reads right to left, so that the punctuation around a right-to-left
@@ -709,14 +740,14 @@ func (engine *textEngine) tablesOf(value string, size, weight float32) (*shapedL
 }
 
 func (engine *textEngine) tablesOfStyle(value string, size, weight float32, italic bool) (*shapedLine, bool) {
-	return engine.tablesOfFace(value, size, weight, italic, 0)
+	return engine.tablesOfFace(value, size, weight, italic, false, 0)
 }
 
-func (engine *textEngine) tablesOfFace(value string, size, weight float32, italic bool, face gfx.FontFace) (*shapedLine, bool) {
+func (engine *textEngine) tablesOfFace(value string, size, weight float32, italic, tabular bool, face gfx.FontFace) (*shapedLine, bool) {
 	if value == "" {
 		return nil, false
 	}
-	line, err := engine.lineFace(value, size, weight, italic, face)
+	line, err := engine.lineFace(value, size, weight, italic, tabular, face)
 	if err != nil || engine.ensureTables(line, value) != nil {
 		return nil, false
 	}
@@ -738,7 +769,7 @@ func (engine *textEngine) WidthFace(value string, style gfx.TextStyle) float32 {
 	}
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	line, err := engine.lineFace(value, style.Size, style.Weight, style.Italic, style.Face)
+	line, err := engine.lineFace(value, style.Size, style.Weight, style.Italic, style.TabularNums, style.Face)
 	if err != nil {
 		return 0
 	}
@@ -757,7 +788,7 @@ func (engine *textEngine) CaretStyle(value string, size, weight float32, italic 
 func (engine *textEngine) CaretFace(value string, style gfx.TextStyle, offset int) float32 {
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	line, ok := engine.tablesOfFace(value, style.Size, style.Weight, style.Italic, style.Face)
+	line, ok := engine.tablesOfFace(value, style.Size, style.Weight, style.Italic, style.TabularNums, style.Face)
 	if !ok {
 		return 0
 	}
@@ -777,7 +808,7 @@ func (engine *textEngine) SelectionStyle(dst []gfx.TextSpan, value string, size,
 func (engine *textEngine) SelectionFace(dst []gfx.TextSpan, value string, style gfx.TextStyle, start, end int) []gfx.TextSpan {
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	line, ok := engine.tablesOfFace(value, style.Size, style.Weight, style.Italic, style.Face)
+	line, ok := engine.tablesOfFace(value, style.Size, style.Weight, style.Italic, style.TabularNums, style.Face)
 	if !ok {
 		return dst
 	}
@@ -828,7 +859,7 @@ func (engine *textEngine) OffsetAtStyle(value string, size, weight float32, ital
 func (engine *textEngine) HitFace(value string, style gfx.TextStyle, x float32) gfx.TextHit {
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	line, ok := engine.tablesOfFace(value, style.Size, style.Weight, style.Italic, style.Face)
+	line, ok := engine.tablesOfFace(value, style.Size, style.Weight, style.Italic, style.TabularNums, style.Face)
 	if !ok {
 		return gfx.TextHit{}
 	}
@@ -878,7 +909,7 @@ func (engine *textEngine) Widths(widths []float32, values []string, size, weight
 				if values[i] == "" {
 					continue
 				}
-				if line, err := engine.shapeFaceWithFallback(values[i], size, weight, italic, 0, fallback); err == nil {
+				if line, err := engine.shapeFaceWithFallback(values[i], size, weight, italic, false, 0, fallback); err == nil {
 					widths[i] = line.width
 					line.close()
 				}
@@ -923,13 +954,13 @@ func (engine *textEngine) draw(value string, size, weight float32, paint func(*s
 }
 
 func (engine *textEngine) drawStyle(value string, size, weight float32, italic bool, paint func(*shapedLine) error) error {
-	return engine.drawFace(value, size, weight, italic, 0, paint)
+	return engine.drawFace(value, size, weight, italic, false, 0, paint)
 }
 
-func (engine *textEngine) drawFace(value string, size, weight float32, italic bool, face gfx.FontFace, paint func(*shapedLine) error) error {
+func (engine *textEngine) drawFace(value string, size, weight float32, italic, tabular bool, face gfx.FontFace, paint func(*shapedLine) error) error {
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	line, err := engine.lineFace(value, size, weight, italic, face)
+	line, err := engine.lineFace(value, size, weight, italic, tabular, face)
 	if err != nil {
 		return err
 	}

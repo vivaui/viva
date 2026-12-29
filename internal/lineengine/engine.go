@@ -159,7 +159,7 @@ func (engine *Engine) lineFace(value string, style gfx.TextStyle) *measuredLine 
 		}
 		lines = engine.italicLines
 	}
-	key := textcache.Key{Value: value, Size: style.Size, Weight: style.Weight, Face: uint16(style.Face)}
+	key := textcache.Key{Value: value, Size: style.Size, Weight: style.Weight, Face: textcache.PackFace(uint16(style.Face), style.TabularNums)}
 	if line, ok := lines.Get(key); ok {
 		return line
 	}

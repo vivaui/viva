@@ -42,6 +42,7 @@ type bidiLine struct {
 	glyphs   [2][]rune
 	para     bidi.Paragraph
 	weight   int
+	tabular  bool
 }
 
 var bidiPool = sync.Pool{New: func() any { return new(bidiLine) }}
@@ -54,12 +55,18 @@ func (b *bidiLine) release() {
 		b.pieces, b.runs, b.wordRuns, b.glyphs = nil, nil, nil, [2][]rune{}
 	}
 	b.para = bidi.Paragraph{}
+	b.tabular = false
 	bidiPool.Put(b)
 }
 
 // resolve fills b.runs for value as one line of its own paragraph.
 func (b *bidiLine) resolve(value string, weight int) {
+	b.resolveMode(value, weight, false)
+}
+
+func (b *bidiLine) resolveMode(value string, weight int, tabular bool) {
 	b.weight = weight
+	b.tabular = tabular
 	b.para = b.resolver.Resolve(value, bidi.Auto)
 	b.runs = b.resolver.LineRuns(b.para, 0, len(value), b.runs[:0])
 }
@@ -201,13 +208,22 @@ type Span struct{ X, Width float32 }
 // the right end of a right-to-left line at offset 0). Offsets inside a grapheme cluster
 // snap back to its start.
 func Caret(value string, size, weight float32, offset int) float32 {
+	return caretMode(value, size, weight, offset, false)
+}
+
+// CaretTabular is Caret with OpenType tabular numerals (tnum).
+func CaretTabular(value string, size, weight float32, offset int) float32 {
+	return caretMode(value, size, weight, offset, true)
+}
+
+func caretMode(value string, size, weight float32, offset int, tabular bool) float32 {
 	offset = max(0, min(offset, len(value)))
 	if !bidi.NeedsBidi(value) {
-		return Width(value[:snap(value, offset)], size, weight)
+		return float32(unitsIn(value[:snap(value, offset)], weightIndex(weight), tabular)) * size / unitsPerEm
 	}
 	table := weightIndex(weight)
 	b := bidiPool.Get().(*bidiLine)
-	b.resolve(value, table)
+	b.resolveMode(value, table, tabular)
 	units := b.edge(value, snap(value, offset))
 	b.release()
 	return float32(units) * size / unitsPerEm
@@ -239,16 +255,16 @@ func (b *bidiLine) edge(value string, offset int) int {
 		if run.Start == use.Start && run.End == use.End {
 			return x + b.runEdge(value, run, offset)
 		}
-		x += units(value[run.Start:run.End], b.weight)
+		x += unitsIn(value[run.Start:run.End], b.weight, b.tabular)
 	}
 	return x
 }
 
 func (b *bidiLine) runEdge(value string, run bidi.Run, offset int) int {
 	if run.Level&1 != 0 {
-		return units(value[offset:run.End], b.weight)
+		return unitsIn(value[offset:run.End], b.weight, b.tabular)
 	}
-	return units(value[run.Start:offset], b.weight)
+	return unitsIn(value[run.Start:offset], b.weight, b.tabular)
 }
 
 // runAt is the run that holds the character at byte offset (the runs are in visual order);
@@ -278,6 +294,15 @@ func (b *bidiLine) runAt(offset int) bidi.Run {
 // screen, in left to right order. A selection that crosses a change of direction is
 // drawn as several spans.
 func Selection(dst []Span, value string, size, weight float32, start, end int) []Span {
+	return selectionMode(dst, value, size, weight, start, end, false)
+}
+
+// SelectionTabular is Selection with OpenType tabular numerals (tnum).
+func SelectionTabular(dst []Span, value string, size, weight float32, start, end int) []Span {
+	return selectionMode(dst, value, size, weight, start, end, true)
+}
+
+func selectionMode(dst []Span, value string, size, weight float32, start, end int, tabular bool) []Span {
 	start, end = max(0, min(start, len(value))), max(0, min(end, len(value)))
 	if start > end {
 		start, end = end, start
@@ -287,12 +312,14 @@ func Selection(dst []Span, value string, size, weight float32, start, end int) [
 	}
 	start, end = snap(value, start), snap(value, end)
 	if !bidi.NeedsBidi(value) {
-		left := Width(value[:start], size, weight)
-		return append(dst, Span{X: left, Width: Width(value[start:end], size, weight)})
+		table := weightIndex(weight)
+		scale := size / unitsPerEm
+		left := float32(unitsIn(value[:start], table, tabular)) * scale
+		return append(dst, Span{X: left, Width: float32(unitsIn(value[start:end], table, tabular)) * scale})
 	}
 	table := weightIndex(weight)
 	b := bidiPool.Get().(*bidiLine)
-	b.resolve(value, table)
+	b.resolveMode(value, table, tabular)
 	scale := size / unitsPerEm
 	x := 0
 	for _, run := range b.runs {
@@ -300,18 +327,18 @@ func Selection(dst []Span, value string, size, weight float32, start, end int) [
 		if a < z {
 			var left int
 			if run.Level&1 == 0 {
-				left = x + units(value[run.Start:a], table)
+				left = x + unitsIn(value[run.Start:a], table, tabular)
 			} else {
-				left = x + units(value[z:run.End], table)
+				left = x + unitsIn(value[z:run.End], table, tabular)
 			}
-			span := Span{X: float32(left) * scale, Width: float32(units(value[a:z], table)) * scale}
+			span := Span{X: float32(left) * scale, Width: float32(unitsIn(value[a:z], table, tabular)) * scale}
 			if n := len(dst); n > 0 && absf(dst[n-1].X+dst[n-1].Width-span.X) < 0.001 {
 				dst[n-1].Width += span.Width
 			} else {
 				dst = append(dst, span)
 			}
 		}
-		x += units(value[run.Start:run.End], table)
+		x += unitsIn(value[run.Start:run.End], table, tabular)
 	}
 	b.release()
 	return dst
@@ -328,11 +355,21 @@ func absf(v float32) float32 {
 // logical pixels from the left end of the line, which a click at x puts the caret at.
 // Of two boundaries as near, the earlier.
 func OffsetAt(value string, size, weight float32, x float32) int {
+	return offsetAtMode(value, size, weight, x, false)
+}
+
+// OffsetAtTabular is OffsetAt with OpenType tabular numerals (tnum).
+func OffsetAtTabular(value string, size, weight float32, x float32) int {
+	return offsetAtMode(value, size, weight, x, true)
+}
+
+func offsetAtMode(value string, size, weight float32, x float32, tabular bool) int {
 	if !bidi.NeedsBidi(value) {
-		return NearestBoundary(value, x, func(offset int) float32 { return Width(value[:offset], size, weight) })
+		table := weightIndex(weight)
+		return NearestBoundary(value, x, func(offset int) float32 { return float32(unitsIn(value[:offset], table, tabular)) * size / unitsPerEm })
 	}
 	b := bidiPool.Get().(*bidiLine)
-	b.resolve(value, weightIndex(weight))
+	b.resolveMode(value, weightIndex(weight), tabular)
 	hit := b.nearestPrimary(value, size, x)
 	b.release()
 	return hit.Offset
@@ -348,22 +385,32 @@ type CaretHit struct {
 // HitAt places the caret within the directional run under x. This keeps the
 // two sides of a direction change distinct even when they share a visual edge.
 func HitAt(value string, size, weight float32, x float32) CaretHit {
+	return hitAtMode(value, size, weight, x, false)
+}
+
+// HitAtTabular is HitAt with OpenType tabular numerals (tnum).
+func HitAtTabular(value string, size, weight float32, x float32) CaretHit {
+	return hitAtMode(value, size, weight, x, true)
+}
+
+func hitAtMode(value string, size, weight float32, x float32, tabular bool) CaretHit {
 	if !bidi.NeedsBidi(value) {
-		caret := func(offset int) float32 { return Width(value[:offset], size, weight) }
+		table := weightIndex(weight)
+		caret := func(offset int) float32 { return float32(unitsIn(value[:offset], table, tabular)) * size / unitsPerEm }
 		offset := NearestBoundary(value, x, caret)
 		return CaretHit{Offset: offset, X: caret(offset)}
 	}
-	return hitBidi(value, size, weight, x)
+	return hitBidi(value, size, weight, x, tabular)
 }
 
-func hitBidi(value string, size, weight float32, x float32) CaretHit {
+func hitBidi(value string, size, weight float32, x float32, tabular bool) CaretHit {
 	table := weightIndex(weight)
 	b := bidiPool.Get().(*bidiLine)
-	b.resolve(value, table)
+	b.resolveMode(value, table, tabular)
 	px := func(at int) float32 { return float32(at) * size / unitsPerEm }
 	left := 0
 	for _, run := range b.runs {
-		width := units(value[run.Start:run.End], table)
+		width := unitsIn(value[run.Start:run.End], table, tabular)
 		// A click exactly on a run's edge belongs to the run whose right edge
 		// it is, and the first and last runs keep the line's own ends: without
 		// that a click on the leftmost or rightmost pixel falls through to the

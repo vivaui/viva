@@ -103,7 +103,7 @@ func labelPaintsChanged(previous, next platform.TextLabel) bool {
 		previous.HasQuad != next.HasQuad || previous.Quad != next.Quad || previous.Tint != next.Tint ||
 		previous.ImageRadius != next.ImageRadius || previous.ImageFade != next.ImageFade ||
 		previous.Baseline != next.Baseline || previous.CellWidth != next.CellWidth ||
-		previous.Mono != next.Mono || previous.MonoFace != next.MonoFace || previous.Face != next.Face
+		previous.Mono != next.Mono || previous.MonoFace != next.MonoFace || previous.Face != next.Face || previous.TabularNums != next.TabularNums
 }
 
 // labelOrderChanged reports whether the label slots that existed last frame

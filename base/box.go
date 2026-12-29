@@ -440,6 +440,11 @@ func (b Box) Italic() Box { b.N().TextDecor |= textItalic; return b }
 // glyphs only.
 func (b Box) Strike() Box { b.N().TextDecor |= textStrike; return b }
 
+// TabularNums draws a Text with OpenType tabular numerals (gfx.TextStyle.TabularNums)
+// so digits share a uniform advance width and numeric columns stay aligned.
+// Measurement and wrapping use the same tabular style as painting.
+func (b Box) TabularNums() Box { b.N().TextDecor |= textTabularNums; return b }
+
 // IconTransform draws the icon scaled, turned and moved from the box it was laid
 // out in, without moving the layout or the hit region: a row keeps its size and
 // its target while the glyph moves inside it. Components use it to play the
