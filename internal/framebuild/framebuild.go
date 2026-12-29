@@ -48,6 +48,12 @@ type Builder struct {
 	lastTextBefores  []uint32 // clippedTextBefores last sent
 	lastImageBefores []uint32 // clippedImageBefores last sent
 	stateBySlot      []instanceState
+	// built says that builtSerial and builtScale name the canvas's paint, and
+	// the display scale, the last frame was built from (see patchPaint).
+	built       bool
+	builtSerial uint32
+	builtScale  float32
+	fullBuilds  int // frames not patched, for tests
 	// layerShift is 1 while the frame has a backdrop, which takes platform layer
 	// zero; every canvas layer then travels one higher. It is 0 otherwise.
 	layerShift uint16
@@ -88,6 +94,42 @@ func New(canvas *gfx.Canvas) *Builder {
 // Build reconciles the canvas with the scene and the label list and returns the
 // resulting renderer frame.
 func (builder *Builder) Build() (platform.Frame, error) {
+	if texts, shapes, ok := builder.patchPaint(); ok {
+		frame, err := builder.patchedFrame(texts, shapes)
+		if err == nil {
+			return frame, nil
+		}
+	}
+	builder.built = false
+	builder.fullBuilds++
+	frame, err := builder.build()
+	if err == nil {
+		builder.built, builder.builtSerial, builder.builtScale = true, builder.canvas.PaintSerial(), builder.canvas.PixelScale()
+	}
+	return frame, err
+}
+
+// patchedFrame is the frame of a paint patchPaint wrote.
+func (builder *Builder) patchedFrame(texts, shapes bool) (platform.Frame, error) {
+	builder.builtSerial = builder.canvas.PaintSerial()
+	builder.drainChanges()
+	update, err := builder.renderer.Apply(builder.changes)
+	if err != nil {
+		return platform.Frame{}, err
+	}
+	if shapes {
+		if first, end := builder.stampState(); end > first && !update.Rebuild {
+			update = widenUpdate(update, first, end, len(builder.renderer.Rectangles()))
+		}
+	}
+	frame := platform.Frame{Update: update, Rectangles: builder.renderer.Rectangles()}
+	if texts {
+		frame.TextLabels = builder.labels
+	}
+	return frame, nil
+}
+
+func (builder *Builder) build() (platform.Frame, error) {
 	patched, simple := builder.patchPlainTexts()
 	rebuildLabels := false
 	if !simple {
