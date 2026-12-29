@@ -1,0 +1,35 @@
+name: ci retry
+
+# GitHub gives up on a job it finds no runner for after a quarter of an hour, and
+# macOS runners are often short: the run is then red without having tested
+# anything. This runs those jobs again, and only when nothing else went wrong.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    steps:
+      - name: run again the jobs that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          # "ci passed" fails because another job did; it is not a reason itself.
+          bad=$(gh api --paginate "$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs[]
+            | select(.name != "ci passed" and .conclusion != "success" and .conclusion != "skipped")
+            | [.name, .conclusion, (.steps | length), (.runner_id // 0)] | @tsv')
+          printf '%s\n' "$bad"
+          if [ -z "$bad" ] || printf '%s\n' "$bad" | awk -F'\t' '$2 != "cancelled" || $3 != 0 || $4 != 0 { found = 1 } END { exit !found }'; then
+            echo "a job ran and did not pass: nothing to retry"
+            exit 0
+          fi
+          gh api --method POST "$RUN/rerun-failed-jobs"
