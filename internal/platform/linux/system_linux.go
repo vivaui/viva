@@ -681,8 +681,8 @@ func SetCursorShape(shape uint8) error {
 		return hooks.setCursorShape(shape)
 	}
 	// Keep the font fallback aligned with all visible gfx cursor shapes,
-	// including Grabbing (10), used while panning images and dragging cards.
-	glyphs := [...]uint16{68, 152, 60, 34, 150, 108, 116, 134, 136, 88, 58}
+	// including Grab (10) and Grabbing (11), used while hovering and dragging.
+	glyphs := [...]uint16{68, 152, 60, 34, 150, 108, 116, 134, 136, 88, 58, 58}
 	if int(shape) >= len(glyphs) && shape != cursorHidden {
 		return fmt.Errorf("linux: invalid cursor %d", shape)
 	}
@@ -1379,8 +1379,8 @@ func (win *window) checkRequest(action string, cookie xcbVoidCookie) error {
 }
 
 // cursorHidden is the shape a surface that draws its own pointer asks for: app.CursorHidden,
-// after the eleven shapes of the cursor font and the theme.
-const cursorHidden uint8 = 11
+// after the twelve shapes of the cursor font and the theme.
+const cursorHidden uint8 = 12
 
 // applyHiddenCursor makes a fully transparent cursor: a 1x1 bitmap, cleared to zero, as both the
 // source and the mask of the cursor, so no pixel of the pointer shows. The contents of a new

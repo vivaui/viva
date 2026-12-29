@@ -11,22 +11,33 @@ import (
 	"github.com/vivaui/viva/text"
 )
 
-// A hit that asks for the grabbing cursor shows it while the pointer is over
-// it, end to end: HitOptions.Cursor through the painter into the driver the
-// same gesture carries to a real window's backend.
-func TestHeadlessGrabbingHitIsThePointer(t *testing.T) {
-	session, err := Open(app.Config{Title: "cursor", Width: 80, Height: 60, Paint: func(canvas *gfx.Canvas, size gfx.Size) {
-		canvas.HitWithOptions(gfx.Item(1), gfx.Rect{Width: 60, Height: 40}, "drag", gfx.HitOptions{Cursor: gfx.PointerCursorGrabbing})
-	}}, nil, Options{ReferenceText: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer session.Close()
-	if err := session.Move(30, 20); err != nil {
-		t.Fatal(err)
-	}
-	if cursor := session.Snapshot().Cursor; cursor != app.CursorGrabbing {
-		t.Fatalf("headless cursor = %v, want grabbing", cursor)
+// A hit that asks for the grab or grabbing cursor shows it while the pointer is
+// over it, end to end: HitOptions.Cursor through the painter into the driver
+// the same gesture carries to a real window's backend.
+func TestHeadlessGrabAndGrabbingHitsAreThePointer(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		hit  gfx.PointerCursor
+		want app.Cursor
+	}{
+		{"grab", gfx.PointerCursorGrab, app.CursorGrab},
+		{"grabbing", gfx.PointerCursorGrabbing, app.CursorGrabbing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session, err := Open(app.Config{Title: "cursor", Width: 80, Height: 60, Paint: func(canvas *gfx.Canvas, size gfx.Size) {
+				canvas.HitWithOptions(gfx.Item(1), gfx.Rect{Width: 60, Height: 40}, "drag", gfx.HitOptions{Cursor: tc.hit})
+			}}, nil, Options{ReferenceText: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer session.Close()
+			if err := session.Move(30, 20); err != nil {
+				t.Fatal(err)
+			}
+			if cursor := session.Snapshot().Cursor; cursor != tc.want {
+				t.Fatalf("headless cursor = %v, want %v", cursor, tc.want)
+			}
+		})
 	}
 }
 

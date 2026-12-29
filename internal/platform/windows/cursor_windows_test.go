@@ -21,28 +21,39 @@ func TestCursorShapesIncludeHidden(t *testing.T) {
 	}
 }
 
-// The closed-hand cursor this package draws itself is made once and shared, as
-// the stock cursors are: asking twice must not grow a second one.
-func TestGrabbingCursorIsMadeOnce(t *testing.T) {
-	first, err := grabbingCursorHandle()
-	if err != nil {
-		t.Fatal(err)
+// The open- and closed-hand cursors this package draws itself are made once
+// and shared, as the stock cursors are: asking twice must not grow a second one.
+func TestHandCursorsAreMadeOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		fetch func() (uintptr, error)
+		close func()
+	}{
+		{"grab", grabCursorHandle, closeGrabCursor},
+		{"grabbing", grabbingCursorHandle, closeGrabbingCursor},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			first, err := tc.fetch()
+			if err != nil {
+				t.Fatal(err)
+			}
+			second, err := tc.fetch()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first == 0 || first != second {
+				t.Fatalf("%s cursor handles = %d then %d, want one shared handle", tc.name, first, second)
+			}
+			// Closing destroys the handle; a later call makes a fresh one.
+			tc.close()
+			third, err := tc.fetch()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if third == 0 {
+				t.Fatalf("no %s cursor after the cached one was closed", tc.name)
+			}
+			tc.close()
+		})
 	}
-	second, err := grabbingCursorHandle()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first == 0 || first != second {
-		t.Fatalf("grabbing cursor handles = %d then %d, want one shared handle", first, second)
-	}
-	// closeGrabbingCursor destroys the handle; a later call makes a fresh one.
-	closeGrabbingCursor()
-	third, err := grabbingCursorHandle()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if third == 0 {
-		t.Fatal("no grabbing cursor after the cached one was closed")
-	}
-	closeGrabbingCursor()
 }

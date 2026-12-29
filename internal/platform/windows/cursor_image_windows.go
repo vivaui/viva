@@ -58,53 +58,117 @@ func retireCustomCursor(handle uintptr, image *gfx.CursorImage, scale float32) {
 	customCursors.image, customCursors.scale = image, scale
 }
 
-// grabbingCursorImage draws the closed-hand cursor that Win32 does not expose as
-// a stock shape. Its 16x16 alpha bitmap is built once, on the first request, and
-// the HCURSOR made of it is kept for the process: stock cursors are shared by
-// the system and never destroyed, so a preset recreated per request would leak
-// one per change.
-var grabbingCursor = struct {
+// cachedCursor holds a 16x16 alpha cursor that Win32 does not expose as a
+// stock shape. The HCURSOR is built once on first request and kept for the
+// process: stock cursors are shared by the system and never destroyed, so a
+// preset recreated per request would leak one per change.
+type cachedCursor struct {
 	sync.Mutex
 	built   bool
 	image   *gfx.CursorImage
 	handle  uintptr
 	failure error
-}{}
-
-func grabbingCursorHandle() (uintptr, error) {
-	grabbingCursor.Lock()
-	defer grabbingCursor.Unlock()
-	if !grabbingCursor.built {
-		grabbingCursor.built = true
-		grabbingCursor.image, grabbingCursor.handle, grabbingCursor.failure = nil, 0, nil
-		image, err := gfx.NewCursorImage(16, 16, 6, 3, 1, grabbingCursorPixels())
-		if err != nil {
-			grabbingCursor.failure = err
-		} else if handle, err := newCursorHandle(image, 1); err != nil {
-			grabbingCursor.failure = err
-		} else {
-			grabbingCursor.image, grabbingCursor.handle = image, handle
-		}
-	}
-	return grabbingCursor.handle, grabbingCursor.failure
+	hotX    int
+	hotY    int
+	pixels  func() []byte
 }
 
-// closeGrabbingCursor destroys the cached cursor as the process exits its last
-// window; the stock shapes need nothing. A later window makes a new one: the
-// cache is rebuilt rather than remembering a destroyed handle.
-func closeGrabbingCursor() {
-	grabbingCursor.Lock()
-	defer grabbingCursor.Unlock()
-	if handle := grabbingCursor.handle; handle != 0 {
-		grabbingCursor.handle = 0
+var (
+	grabCursor     = cachedCursor{hotX: 7, hotY: 6, pixels: grabCursorPixels}
+	grabbingCursor = cachedCursor{hotX: 6, hotY: 3, pixels: grabbingCursorPixels}
+)
+
+func grabCursorHandle() (uintptr, error)     { return grabCursor.cursorHandle() }
+func grabbingCursorHandle() (uintptr, error) { return grabbingCursor.cursorHandle() }
+
+// closeGrabCursor and closeGrabbingCursor destroy the cached cursors as the
+// process exits its last window; the stock shapes need nothing. A later window
+// makes a new one: the cache is rebuilt rather than remembering a destroyed
+// handle.
+func closeGrabCursor()     { grabCursor.close() }
+func closeGrabbingCursor() { grabbingCursor.close() }
+
+func (c *cachedCursor) cursorHandle() (uintptr, error) {
+	c.Lock()
+	defer c.Unlock()
+	if !c.built {
+		c.built = true
+		c.image, c.handle, c.failure = nil, 0, nil
+		image, err := gfx.NewCursorImage(16, 16, c.hotX, c.hotY, 1, c.pixels())
+		if err != nil {
+			c.failure = err
+		} else if handle, err := newCursorHandle(image, 1); err != nil {
+			c.failure = err
+		} else {
+			c.image, c.handle = image, handle
+		}
+	}
+	return c.handle, c.failure
+}
+
+func (c *cachedCursor) close() {
+	c.Lock()
+	defer c.Unlock()
+	if handle := c.handle; handle != 0 {
+		c.handle = 0
 		destroyIcon.Call(handle)
 	}
-	grabbingCursor.image, grabbingCursor.built, grabbingCursor.failure = nil, false, nil
+	c.image, c.built, c.failure = nil, false, nil
+}
+
+func outlineCursorPixels(inside func(x, y int) bool) []byte {
+	pixels := make([]byte, 16*16*4)
+	set := func(x, y int, shade byte) {
+		at := (y*16 + x) * 4
+		pixels[at], pixels[at+1], pixels[at+2], pixels[at+3] = shade, shade, shade, 255
+	}
+	for y := 16; y > 0; {
+		y--
+		for x := 16; x > 0; {
+			x--
+			if inside(x, y) {
+				set(x, y, 255)
+				continue
+			}
+			if inside(x-1, y) || inside(x+1, y) || inside(x, y-1) || inside(x, y+1) {
+				set(x, y, 0)
+			}
+		}
+	}
+	return pixels
+}
+
+func grabCursorPixels() []byte {
+	return outlineCursorPixels(func(x, y int) bool {
+		if x < 0 || x >= 16 || y < 0 || y >= 16 {
+			return false
+		}
+		switch {
+		case y == 1 && x == 7: // middle finger tip
+			return true
+		case y == 2 && (x == 5 || x == 7 || x == 9): // index, middle, ring fingers
+			return true
+		case y >= 3 && y <= 5 && (x == 5 || x == 7 || x == 9 || x == 11): // four open fingers
+			return true
+		case y == 6 && x >= 5 && x <= 11: // knuckles
+			return true
+		case y == 7 && (x == 3 || (x >= 5 && x <= 11)): // thumb tip and palm
+			return true
+		case y == 8 && x >= 3 && x <= 11: // thumb base and palm
+			return true
+		case y == 9 && x >= 4 && x <= 11:
+			return true
+		case y == 10 && x >= 5 && x <= 11:
+			return true
+		case y >= 11 && y <= 13 && x >= 6 && x <= 11: // wrist
+			return true
+		}
+		return false
+	})
 }
 
 func grabbingCursorPixels() []byte {
-	pixels := make([]byte, 16*16*4)
-	inside := func(x, y int) bool {
+	return outlineCursorPixels(func(x, y int) bool {
 		if x < 0 || x >= 16 || y < 0 || y >= 16 {
 			return false
 		}
@@ -125,25 +189,7 @@ func grabbingCursorPixels() []byte {
 			return true
 		}
 		return false
-	}
-	set := func(x, y int, shade byte) {
-		at := (y*16 + x) * 4
-		pixels[at], pixels[at+1], pixels[at+2], pixels[at+3] = shade, shade, shade, 255
-	}
-	for y := 16; y > 0; {
-		y--
-		for x := 16; x > 0; {
-			x--
-			if inside(x, y) {
-				set(x, y, 255)
-				continue
-			}
-			if inside(x-1, y) || inside(x+1, y) || inside(x, y-1) || inside(x, y+1) {
-				set(x, y, 0)
-			}
-		}
-	}
-	return pixels
+	})
 }
 
 // newCursorHandle makes an HCURSOR of the picture with its hotspot. A 32-bit cursor bitmap is

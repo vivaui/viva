@@ -490,6 +490,9 @@ const (
 	PointerCursorResizeNWSE
 	PointerCursorResizeNESW
 	PointerCursorNotAllowed
+	// PointerCursorGrab is the open hand shown while hovering over something
+	// that can be grabbed.
+	PointerCursorGrab
 	// PointerCursorGrabbing is the closed hand shown while dragging something
 	// that can be grabbed.
 	PointerCursorGrabbing

@@ -536,8 +536,9 @@ func (application *windowsApplication) closeAll() {
 		}
 		return true
 	})
-	// The one cursor this package made — the closed hand Win32 does not ship —
-	// is destroyed once no window can still be showing it.
+	// The cursors this package made — the open and closed hands Win32 does not
+	// ship — are destroyed once no window can still be showing them.
+	closeGrabCursor()
 	closeGrabbingCursor()
 }
 

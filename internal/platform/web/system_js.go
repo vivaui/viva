@@ -320,6 +320,7 @@ func cursorCSS(shape uint8) (string, error) {
 		"nwse-resize",
 		"nesw-resize",
 		"not-allowed",
+		"grab",
 		"grabbing",
 		"none",
 	}

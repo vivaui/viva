@@ -877,7 +877,10 @@ func cursorHandle(shape uint8) (uintptr, error) {
 	if shape == cursorHidden {
 		return hiddenCursor()
 	}
-	if shape == 10 { // app.CursorGrabbing, kept numeric so backend shape IDs stay thin.
+	if shape == 10 { // app.CursorGrab, kept numeric so backend shape IDs stay thin.
+		return grabCursorHandle()
+	}
+	if shape == 11 { // app.CursorGrabbing, kept numeric so backend shape IDs stay thin.
 		return grabbingCursorHandle()
 	}
 	identifiers := [...]uintptr{32512, 32513, 32649, 32515, 32514, 32644, 32645, 32642, 32643, 32648}
@@ -1140,7 +1143,7 @@ func notificationIcon(host uintptr) uintptr {
 }
 
 // cursorHidden is the shape a surface that draws its own pointer asks for.
-const cursorHidden uint8 = 11
+const cursorHidden uint8 = 12
 
 var createCursor = user.NewProc("CreateCursor")
 

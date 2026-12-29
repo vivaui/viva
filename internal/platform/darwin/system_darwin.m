@@ -801,8 +801,10 @@ static NSCursor *viva_cursor(uint8_t shape, NSString **error) {
         case 9:
             return NSCursor.operationNotAllowedCursor;
         case 10:
+            return NSCursor.openHandCursor;
+        case 11:
             return NSCursor.closedHandCursor;
-        case 11: {
+        case 12: {
             // A fully transparent cursor: a surface that draws its own pointer
             // (a remote desktop picture) uses it to keep the system pointer
             // out of the way. Its masks touch no pixel of the screen.

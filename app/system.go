@@ -39,6 +39,9 @@ const (
 	CursorResizeNWSE
 	CursorResizeNESW
 	CursorNotAllowed
+	// CursorGrab is the open hand shown while hovering over something that can
+	// be grabbed.
+	CursorGrab
 	// CursorGrabbing is the closed hand shown while dragging something.
 	CursorGrabbing
 	// CursorHidden removes the pointer: a surface that draws its own (a

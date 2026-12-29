@@ -430,7 +430,7 @@ func TestSetCursorShapeAppliesAndReleasesEveryFallbackGlyph(t *testing.T) {
 	activeWindow.Store(win)
 	t.Cleanup(func() { activeWindow.Store(nil) })
 
-	glyphs := []uint16{68, 152, 60, 34, 150, 108, 116, 134, 136, 88, 58}
+	glyphs := []uint16{68, 152, 60, 34, 150, 108, 116, 134, 136, 88, 58, 58}
 	if len(glyphs) != int(cursorHidden) {
 		t.Fatalf("%d fallback glyphs for %d visible shapes: a new shape needs a glyph", len(glyphs), cursorHidden)
 	}
@@ -453,7 +453,7 @@ func TestSetCursorShapeAppliesAndReleasesEveryFallbackGlyph(t *testing.T) {
 	}
 }
 
-// The hidden cursor is the twelfth shape, past the end of the cursor font's glyphs: it makes a
+// The hidden cursor is the thirteenth shape, past the end of the cursor font's glyphs: it makes a
 // cursor of a 1x1 bitmap that is cleared first, since a new pixmap has undefined contents, and
 // applies it in place of the one the window had.
 func TestSetCursorShapeHiddenClearsItsBitmapAndReplacesTheCursor(t *testing.T) {
@@ -570,7 +570,7 @@ func TestXCBSystemIntegrationSmoke(t *testing.T) {
 		t.Fatal("an active window already exists")
 	}
 	defer activeWindow.Store(nil)
-	for shape := uint8(0); shape < 10; shape++ {
+	for shape := uint8(0); shape < cursorHidden; shape++ {
 		if err := SetCursorShape(shape); err != nil {
 			t.Fatalf("cursor %d: %v", shape, err)
 		}
