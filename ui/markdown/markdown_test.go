@@ -1,9 +1,13 @@
 package markdown_test
 
 import (
+	"math"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
+	md "github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/markdown"
 	"github.com/vivaui/viva/window"
@@ -214,5 +218,398 @@ func BenchmarkMarkdownViewWarmPaint(b *testing.B) {
 	b.ResetTimer()
 	for b.Loop() {
 		drawPage(m.control, m.canvas, m.viewPage)
+	}
+}
+
+type faceEngine struct {
+	gfx.TextEngine
+	factor     float32
+	generation uint32
+}
+
+func (e *faceEngine) WidthFace(value string, style gfx.TextStyle) float32 {
+	factor := e.factor
+	if style.Face == 0 {
+		factor *= 0.5
+	}
+	return float32(utf8.RuneCountInString(value)) * style.Size * factor
+}
+func (e *faceEngine) CaretFace(value string, style gfx.TextStyle, offset int) float32 {
+	return e.WidthFace(value[:offset], style)
+}
+func (e *faceEngine) SelectionFace(dst []gfx.TextSpan, value string, style gfx.TextStyle, start, end int) []gfx.TextSpan {
+	return append(dst, gfx.TextSpan{X: e.CaretFace(value, style, start), Width: e.WidthFace(value[start:end], style)})
+}
+func (e *faceEngine) HitFace(value string, style gfx.TextStyle, x float32) gfx.TextHit {
+	for at := range value {
+		if next := e.CaretFace(value, style, at); next >= x {
+			return gfx.TextHit{Offset: at, X: next}
+		}
+	}
+	return gfx.TextHit{Offset: len(value), X: e.WidthFace(value, style)}
+}
+func (e *faceEngine) SetFontFamily(string)   {}
+func (e *faceEngine) FontGeneration() uint32 { return e.generation }
+
+func TestLayoutKeyRelayoutsOnFaceCodeSizeTabWidthHeadingAlignAndFontGeneration(t *testing.T) {
+	t.Run("Face", func(t *testing.T) {
+		m := new(model)
+		m.wire()
+		m.view.Source = "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron"
+		m.view.Style = markdown.Style{Size: 16, LineHeight: 24}
+		theme := gfx.LightTheme()
+		m.control = ui.NewPage(ui.PageConfig{View: m.viewPage, Theme: &theme})
+		engine := &faceEngine{TextEngine: gfx.ReferenceTextEngine(), factor: 0.8}
+		m.canvas = new(gfx.Canvas)
+		m.canvas.SetTextEngine(engine)
+
+		drawPage(m.control, m.canvas, m.viewPage)
+		beforeHeight := m.view.Height()
+
+		m.view.Style.Face = gfx.FontFamily("Test Serif")
+		drawPage(m.control, m.canvas, m.viewPage)
+		if m.view.Height() <= beforeHeight {
+			t.Fatalf("changing Style.Face did not trigger relayout: height %v <= %v", m.view.Height(), beforeHeight)
+		}
+		foundFace := false
+		for _, text := range m.canvas.Texts() {
+			if !text.Style.Mono && text.Style.Face == m.view.Style.Face {
+				foundFace = true
+				break
+			}
+		}
+		if !foundFace {
+			t.Fatal("painted text did not use updated Style.Face")
+		}
+	})
+
+	t.Run("CodeSize", func(t *testing.T) {
+		m := new(model)
+		m.wire()
+		m.view.Source = "```go\nfmt.Println(\"hello\")\n```"
+		m.view.Style = markdown.Style{Size: 13, LineHeight: 20}
+		theme := gfx.LightTheme()
+		m.control = ui.NewPage(ui.PageConfig{View: m.viewPage, Theme: &theme})
+		m.canvas = new(gfx.Canvas)
+
+		drawPage(m.control, m.canvas, m.viewPage)
+		beforeHeight := m.view.Height()
+
+		m.view.Style.CodeSize = 24
+		drawPage(m.control, m.canvas, m.viewPage)
+		if m.view.Height() <= beforeHeight {
+			t.Fatalf("changing Style.CodeSize did not trigger relayout: height %v <= %v", m.view.Height(), beforeHeight)
+		}
+		foundCode := false
+		for _, text := range m.canvas.Texts() {
+			if text.Style.Mono && text.Style.Size == 24 {
+				foundCode = true
+				break
+			}
+		}
+		if !foundCode {
+			t.Fatal("painted code did not use updated Style.CodeSize")
+		}
+	})
+
+	t.Run("TabWidth", func(t *testing.T) {
+		m := new(model)
+		m.wire()
+		m.view.Source = "```go\na\tb\n```"
+		m.view.Style = markdown.Style{Size: 13, LineHeight: 20, TabWidth: 2}
+		theme := gfx.LightTheme()
+		m.control = ui.NewPage(ui.PageConfig{View: m.viewPage, Theme: &theme})
+		m.canvas = new(gfx.Canvas)
+
+		hasCode := func(want string) bool {
+			for _, text := range m.canvas.Texts() {
+				if text.Style.Mono && text.Value == want {
+					return true
+				}
+			}
+			return false
+		}
+
+		drawPage(m.control, m.canvas, m.viewPage)
+		if !hasCode("a b") {
+			t.Fatal("initial TabWidth=2 did not render 2-cell tab")
+		}
+
+		m.view.Style.TabWidth = 8
+		drawPage(m.control, m.canvas, m.viewPage)
+		if !hasCode("a       b") {
+			t.Fatal("changing Style.TabWidth=8 did not trigger relayout")
+		}
+	})
+
+	t.Run("HeadingAlign", func(t *testing.T) {
+		m := new(model)
+		m.wire()
+		m.view.Source = "# Title"
+		m.view.Style = markdown.Style{Size: 14, LineHeight: 20, HeadingAlign: md.AlignLeft}
+		theme := gfx.LightTheme()
+		m.control = ui.NewPage(ui.PageConfig{View: m.viewPage, Theme: &theme})
+		m.canvas = new(gfx.Canvas)
+
+		titleX := func() float32 {
+			for _, text := range m.canvas.Texts() {
+				if strings.Contains(text.Value, "Title") {
+					return text.Bounds.X
+				}
+			}
+			t.Fatal("heading text not painted")
+			return 0
+		}
+
+		drawPage(m.control, m.canvas, m.viewPage)
+		leftX := titleX()
+
+		m.view.Style.HeadingAlign = md.AlignCenter
+		drawPage(m.control, m.canvas, m.viewPage)
+		centerX := titleX()
+		if math.Abs(float64(centerX-leftX)) < 20 {
+			t.Fatalf("changing Style.HeadingAlign did not trigger relayout: leftX=%v centerX=%v", leftX, centerX)
+		}
+	})
+
+	t.Run("FontGeneration", func(t *testing.T) {
+		m := new(model)
+		m.wire()
+		m.view.Source = "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron"
+		m.view.Style = markdown.Style{Size: 16, LineHeight: 24, Face: gfx.FontFamily("Test Serif")}
+		theme := gfx.LightTheme()
+		m.control = ui.NewPage(ui.PageConfig{View: m.viewPage, Theme: &theme})
+		engine := &faceEngine{TextEngine: gfx.ReferenceTextEngine(), factor: 0.4}
+		m.canvas = new(gfx.Canvas)
+		m.canvas.SetTextEngine(engine)
+
+		drawPage(m.control, m.canvas, m.viewPage)
+		beforeHeight := m.view.Height()
+
+		engine.factor = 1.0
+		engine.generation++
+		drawPage(m.control, m.canvas, m.viewPage)
+		if m.view.Height() <= beforeHeight {
+			t.Fatalf("bumping FontGeneration did not trigger relayout: height %v <= %v", m.view.Height(), beforeHeight)
+		}
+	})
+}
+
+func TestAutoHeightInColumnAndScroll(t *testing.T) {
+	longSource := strings.Repeat("Paragraph with enough words to wrap across multiple lines inside narrow containers.\n\n", 12)
+	theme := gfx.LightTheme()
+
+	t.Run("Column", func(t *testing.T) {
+		var view markdown.State
+		view.Source = longSource
+		view.Style = markdown.Style{Size: 13, LineHeight: 20}
+		view.AutoHeight = true
+		var after ui.Box
+		var page *ui.Page
+		declare := func() {
+			ui.Column().Fill().Gap(12).Children(func() {
+				markdown.View("Answer", &view)
+				after = ui.Text("After")
+			})
+		}
+		page = ui.NewPage(ui.PageConfig{View: declare, Theme: &theme})
+		canvas := new(gfx.Canvas)
+		drawAt := func(width float32) gfx.Hit {
+			canvas.Reset()
+			canvas.BeginFrame()
+			page.Draw(canvas, gfx.Rect{Width: width, Height: 400}, declare)
+			canvas.EndFrame()
+			hit, ok := hitLabelled(canvas, "Answer")
+			if !ok {
+				t.Fatal("auto-height markdown view painted no control named Answer")
+			}
+			return hit
+		}
+
+		wide := drawAt(480)
+		wantWide := view.Height()
+		if wantWide <= 0 || math.Abs(float64(wide.Bounds.Height-wantWide)) > 0.5 {
+			t.Fatalf("column wide height = %v, want %v", wide.Bounds.Height, wantWide)
+		}
+		if got, want := after.Rect().Y, wide.Bounds.Y+wide.Bounds.Height+12; math.Abs(float64(got-want)) > 0.5 {
+			t.Fatalf("sibling Y = %v, want %v after auto-height markdown", got, want)
+		}
+
+		// Narrowing the container re-measures and grows the intrinsic height.
+		narrow := drawAt(220)
+		wantNarrow := view.Height()
+		if wantNarrow <= wantWide || math.Abs(float64(narrow.Bounds.Height-wantNarrow)) > 0.5 {
+			t.Fatalf("narrowed column height = %v (laid out %v), want > %v", narrow.Bounds.Height, wantNarrow, wantWide)
+		}
+
+		// Changing Style.Size re-measures and updates the intrinsic height.
+		view.Style.Size = 20
+		view.Style.LineHeight = 30
+		larger := drawAt(220)
+		wantLarger := view.Height()
+		if wantLarger <= wantNarrow || math.Abs(float64(larger.Bounds.Height-wantLarger)) > 0.5 {
+			t.Fatalf("larger style height = %v (laid out %v), want > %v", larger.Bounds.Height, wantLarger, wantNarrow)
+		}
+
+		// Warm paint allocates nothing in AutoHeight mode.
+		if allocs := testing.AllocsPerRun(100, func() { drawAt(220) }); allocs != 0 {
+			t.Fatalf("auto-height column warm paint allocated %v times, want 0", allocs)
+		}
+	})
+
+	t.Run("Scroll", func(t *testing.T) {
+		var view markdown.State
+		view.Source = longSource
+		view.Style = markdown.Style{Size: 13, LineHeight: 20}
+		view.AutoHeight = true
+		var area, mdBox ui.Box
+		declare := func() {
+			area = ui.ScrollAt(0).Width(320).Height(180).Children(func() {
+				mdBox = markdown.View("Answer", &view)
+			})
+		}
+		page := ui.NewPage(ui.PageConfig{View: declare, Theme: &theme})
+		canvas := new(gfx.Canvas)
+		drawScroll := func() {
+			canvas.Reset()
+			canvas.BeginFrame()
+			page.Draw(canvas, gfx.Rect{Width: 480, Height: 360}, declare)
+			canvas.EndFrame()
+		}
+		drawScroll()
+
+		if _, ok := hitLabelled(canvas, "Answer"); !ok {
+			t.Fatal("auto-height markdown view inside scroll painted no control")
+		}
+		if math.Abs(float64(mdBox.Rect().Height-view.Height())) > 0.5 {
+			t.Fatalf("scroll child rect height = %v, want %v", mdBox.Rect().Height, view.Height())
+		}
+		scrollState := area.ScrollState()
+		if scrollState.Content < view.Height()-0.5 || scrollState.Max() <= 0 {
+			t.Fatalf("scroll content = %v (max %v), want >= %v with positive scroll range", scrollState.Content, scrollState.Max(), view.Height())
+		}
+
+		if allocs := testing.AllocsPerRun(100, drawScroll); allocs != 0 {
+			t.Fatalf("auto-height scroll warm paint allocated %v times, want 0", allocs)
+		}
+	})
+
+	t.Run("ZeroWidthAndInput", func(t *testing.T) {
+		m := new(model)
+		m.wire()
+		m.view.Source = source
+		m.view.Style = markdown.Style{Size: 13, LineHeight: 20}
+		m.view.AutoHeight = true
+		var mdBox ui.Box
+		declare := func() {
+			ui.Column().Fill().Children(func() {
+				mdBox = markdown.View("Answer", &m.view)
+			})
+		}
+		m.control = ui.NewPage(ui.PageConfig{View: declare, Theme: &theme})
+		m.canvas = new(gfx.Canvas)
+
+		// Zero width produces zero height without using stale layout height.
+		m.canvas.Reset()
+		m.canvas.BeginFrame()
+		m.control.Draw(m.canvas, gfx.Rect{Width: 0, Height: 360}, declare)
+		m.canvas.EndFrame()
+		if h := mdBox.Rect().Height; h != 0 {
+			t.Fatalf("zero-width auto-height = %v, want 0", h)
+		}
+
+		drawPage(m.control, m.canvas, declare)
+		link, ok := hitLabelled(m.canvas, "docs")
+		if !ok {
+			t.Fatal("auto-height mode painted no link hit")
+		}
+		if res := m.control.Pointer(gfx.PointerEvent{
+			Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, Target: link.ID,
+			X: link.Bounds.X + 1, Y: link.Bounds.Y + 1,
+		}); !res.Handled || !m.linkOK || m.link != 0 {
+			t.Fatalf("auto-height link pointer = %+v, linkOK=%v link=%d", res, m.linkOK, m.link)
+		}
+	})
+}
+
+func TestExplicitHeightAndFillPreserveOffsetBehavior(t *testing.T) {
+	longSource := "First line\n\n" + strings.Repeat("Middle line\n\n", 16) + "Last line\n"
+	theme := gfx.LightTheme()
+
+	for _, tc := range []struct {
+		name       string
+		autoHeight bool
+		fill       bool
+	}{
+		{name: "ExplicitHeight", autoHeight: false, fill: false},
+		{name: "Fill", autoHeight: false, fill: true},
+		{name: "ExplicitHeightWithAutoHeight", autoHeight: true, fill: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var view markdown.State
+			view.Source = longSource
+			view.Style = markdown.Style{Size: 13, LineHeight: 20}
+			view.AutoHeight = tc.autoHeight
+
+			declare := func() {
+				box := markdown.View("Answer", &view)
+				if tc.fill {
+					box.Fill()
+				} else {
+					box.FillWidth().Height(120)
+				}
+			}
+			page := ui.NewPage(ui.PageConfig{View: declare, Theme: &theme})
+			canvas := new(gfx.Canvas)
+			draw := func() {
+				canvas.Reset()
+				canvas.BeginFrame()
+				page.Draw(canvas, gfx.Rect{Width: 480, Height: 200}, declare)
+				canvas.EndFrame()
+			}
+
+			firstY := func() float32 {
+				for _, text := range canvas.Texts() {
+					if strings.Contains(text.Value, "First") {
+						return text.Bounds.Y
+					}
+				}
+				return float32(math.NaN())
+			}
+
+			draw()
+			hit, ok := hitLabelled(canvas, "Answer")
+			if !ok {
+				t.Fatal("markdown view painted no control")
+			}
+			wantH := float32(120)
+			if tc.fill {
+				wantH = 200
+			}
+			if hit.Bounds.Height != wantH {
+				t.Fatalf("control height = %v, want %v", hit.Bounds.Height, wantH)
+			}
+			if view.Height() <= wantH {
+				t.Fatalf("document height %v not taller than viewport %v", view.Height(), wantH)
+			}
+			y0 := firstY()
+			if math.IsNaN(float64(y0)) {
+				t.Fatal("first line not painted at Offset=0")
+			}
+
+			view.Offset = 40
+			draw()
+			if y1 := firstY(); !math.IsNaN(float64(y1)) {
+				if math.Abs(float64((y0-y1)-40)) > 0.5 {
+					t.Fatalf("Offset=40 shifted first line from %v to %v, want delta 40", y0, y1)
+				}
+			}
+			// Verify clipping: no painted text extends well past the viewport bottom.
+			for _, text := range canvas.Texts() {
+				if text.Bounds.Y >= hit.Bounds.Y+hit.Bounds.Height {
+					t.Fatalf("text %q painted below clipped bounds %+v at %+v", text.Value, hit.Bounds, text.Bounds)
+				}
+			}
+		})
 	}
 }
