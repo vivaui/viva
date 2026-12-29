@@ -142,7 +142,7 @@ func (canvas *Canvas) EndPose() {
 	}
 	transform := presenceTransform{
 		pivot: target.pivot, offset: Point{X: values[0], Y: values[1]},
-		scale: values[2], alpha: 1 - min(max(values[3], 0), 1), scaleText: true,
+		scale: max(0, values[2]), alpha: 1 - min(max(values[3], 0), 1), scaleText: true,
 	}.turn(values[4])
 	fade := values[3] > 0
 	if !fade && transform.scale == 1 && transform.offset == (Point{}) && !transform.turned() {
