@@ -580,3 +580,70 @@ func TestPresenceScaleFollowsBezierOvershoot(t *testing.T) {
 		t.Fatalf("progress=%v slide=%v alpha=%v scale=%v unclamped=%v", progress, tr.offset.X, tr.alpha, tr.scale, want)
 	}
 }
+
+func TestBezierScaleKeepsGeometryAndAnchorsTogether(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		from, y, want float32
+	}{
+		// With both x controls at 0.5, the midpoint is 0.125 + 0.75*y.
+		{"grow below zero", 0.1, -0.5, 0},
+		{"grow through zero", 0.2, -0.5, 0},
+		{"grow past target", 0.5, 1.5, 1.125},
+		{"shrink below zero", 6, 1.5, 0},
+		{"shrink past target", 2, 1.5, 0.75},
+		{"default scale", 0, -0.5, 1},
+	} {
+		for _, pose := range []bool{false, true} {
+			kind := "presence"
+			if pose {
+				kind = "pose"
+			}
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				var canvas Canvas
+				frames := newTestFrames(&canvas)
+				motion := CubicBezierMotion(100*time.Millisecond, 0.5, tc.y, 0.5, tc.y)
+				id := Item(1)
+				pivot := Point{X: 40, Y: 20}
+				bounds := Rect{Width: 80, Height: 40}
+				frame := func(at time.Duration, target float32) {
+					canvas.Reset()
+					frames.at(at, func() {
+						if pose {
+							canvas.BeginPose(id, 0, Pose{Scale: target}, motion, pivot)
+						} else {
+							canvas.BeginPresence(id, 0, Presence{Scale: tc.from, Motion: motion}, pivot)
+						}
+						canvas.Rounded(bounds, 4, Color{Alpha: 1})
+						canvas.Label("test", bounds, TextStyle{Size: 12, Color: Color{Alpha: 1}})
+						canvas.Hit(id, bounds)
+						if pose {
+							canvas.EndPose()
+						} else {
+							canvas.EndPresence()
+						}
+					})
+				}
+				if pose {
+					frame(0, tc.from)
+				}
+				frame(time.Second, 1)
+				frame(time.Second+50*time.Millisecond, 1)
+				want := Rect{X: pivot.X * (1 - tc.want), Y: pivot.Y * (1 - tc.want), Width: bounds.Width * tc.want, Height: bounds.Height * tc.want}
+				if r := canvas.Rectangles()[0]; r.Bounds != want || r.Radius != 4*tc.want {
+					t.Fatalf("painted bounds %v, radius %v, want %v, %v", r.Bounds, r.Radius, want, 4*tc.want)
+				}
+				if anchor, moving := canvas.HitPresenceRect(0, bounds); moving != (tc.want != 1) || moving && anchor != want {
+					t.Fatalf("native anchor %v, moving %v, want %v", anchor, moving, want)
+				}
+				if tc.want == 0 && canvas.Texts()[0].Style.Color.Alpha != 0 {
+					t.Fatal("a collapsed panel left a visible label")
+				}
+				frame(time.Second+100*time.Millisecond, 1)
+				if canvas.Rectangles()[0].Bounds != bounds || canvas.Animating() || canvas.Texts()[0].Style.Color.Alpha != 1 {
+					t.Fatal("the panel did not recover at the end of the curve")
+				}
+			})
+		}
+	}
+}

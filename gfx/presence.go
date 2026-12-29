@@ -58,10 +58,9 @@ type hitMotion struct {
 }
 
 func (transform presenceTransform) hitMotion() hitMotion {
+	// A zero declaration has already resolved to one. A sampled zero
+	// collapses the anchor to the pivot along with the painted panel.
 	scale := transform.scale
-	if scale == 0 {
-		scale = 1
-	}
 	return hitMotion{
 		scale: scale,
 		offset: Point{
@@ -213,8 +212,8 @@ func (canvas *Canvas) EndPresence() {
 func (presence Presence) transform(pivot Point, progress float32, leaving bool) presenceTransform {
 	transform := presenceTransform{pivot: pivot, scale: 1, alpha: 1}
 	if presence.Scale > 0 && presence.Scale != 1 {
-		// Geometry follows the curve beyond its endpoints, just like the slide.
-		transform.scale = presence.Scale + (1-presence.Scale)*progress
+		// Keep overshoot in either direction, stopping at an empty panel.
+		transform.scale = max(0, presence.Scale+(1-presence.Scale)*progress)
 	}
 	slide := presence.SlideIn
 	if leaving {
@@ -783,6 +782,10 @@ func (presence Presence) apply(canvas *Canvas, open presenceOpen, pivot Point, p
 // apply places and fades everything the canvas painted since open began. fade
 // multiplies every colour by the transform's alpha.
 func (transform presenceTransform) apply(canvas *Canvas, open presenceOpen, fade bool) {
+	// Labels can keep their original size even when the panel collapses.
+	if transform.scale == 0 {
+		transform.alpha, fade = 0, true
+	}
 	for index := open.hoverHints; index < len(canvas.hoverHints); index++ {
 		canvas.hoverHints[index].Bounds = transform.rect(canvas.hoverHints[index].Bounds)
 	}
