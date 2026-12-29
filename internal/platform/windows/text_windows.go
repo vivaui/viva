@@ -5,6 +5,7 @@ import (
 	"math"
 	"syscall"
 	"unicode"
+	"unicode/utf16"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -576,6 +577,17 @@ func (services *textServices) measureMonoIn(typeface, value string, size, weight
 	return services.measureWeightIn(typeface, value, size, services.monoWeight(weight))
 }
 
+// CreateTextLayout takes a count, so embedded NULs are part of the text.
+// Each UTF-8 byte needs at most one UTF-16 unit. Keep a non-nil pointer for
+// an empty layout too, without adding a terminator to the count.
+func layoutUnits(value string) []uint16 {
+	units := make([]uint16, 0, max(1, len(value)))
+	for _, r := range value {
+		units = utf16.AppendRune(units, r)
+	}
+	return units
+}
+
 // measureWeightIn lays value out in typeface at a DirectWrite weight and reports its
 // metrics.
 func (services *textServices) measureWeightIn(typeface, value string, size float32, weight uint32) (text.Metrics, error) {
@@ -587,12 +599,9 @@ func (services *textServices) measureWeightIn(typeface, value string, size float
 		return text.Metrics{}, err
 	}
 	defer release(&format)
-	units, err := syscall.UTF16FromString(value)
-	if err != nil {
-		return text.Metrics{}, err
-	}
+	units := layoutUnits(value)
 	var layout uintptr
-	status := services.createLayout(services.write, &units[0], uint32(len(units)-1), format, 1000000, 1000000, &layout)
+	status := services.createLayout(services.write, unsafe.SliceData(units), uint32(len(units)), format, 1000000, 1000000, &layout)
 	if err := hresult(status); err != nil {
 		return text.Metrics{}, err
 	}

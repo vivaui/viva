@@ -198,3 +198,43 @@ func TestGDIBatchKeepsPixels(t *testing.T) {
 		t.Fatalf("batched row differs from piecewise in %d bytes (max delta %d)", different, maxDelta)
 	}
 }
+
+// DirectWrite accepts counted strings. A zero inside a run must neither
+// terminate the text nor prevent the rest of the frame from being drawn.
+func TestGridEmbeddedNUL(t *testing.T) {
+	for _, tc := range []struct{ name, prefix string }{{"plain", "A"}, {"color", "😀"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			screen := newOffscreen(t, 200, 32, 1)
+			label := platform.TextLabel{Mono: true, Width: 200, Height: 32, CellWidth: 10, FontSize: 16, Color: platform.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}}
+			label.Value = tc.prefix + " WWWWWW"
+			renderScene(t, screen, nil, []platform.TextLabel{label})
+			label.Value = tc.prefix + "\x00WWWWWW"
+			pixels := renderScene(t, screen, nil, []platform.TextLabel{label})
+			for y := range 32 {
+				for x := 48; x < 200; x++ {
+					if isPainted(pixels, x, y) {
+						return
+					}
+				}
+			}
+			t.Fatal("no text after embedded NUL")
+		})
+	}
+}
+
+func TestGridEmbeddedNULMeasurements(t *testing.T) {
+	r := newTestRasterizer(t)
+	const value = "A\x00界😀Z"
+	if got := layoutUnits(value); len(got) != 6 || got[1] != 0 || got[5] != 'Z' {
+		t.Fatalf("UTF-16 units = %x", got)
+	}
+	family := monoFamily(gfx.MonoSystem)
+	for _, text := range []string{"", value} {
+		if _, err := r.services.measureMonoIn(family, text, 14, 0); err != nil {
+			t.Fatalf("measure %q: %v", text, err)
+		}
+	}
+	if _, err := r.measureInk(inkKey{family: family, size: 14, mono: 400, span: 64, text: value}); err != nil {
+		t.Fatal(err)
+	}
+}
