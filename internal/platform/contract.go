@@ -76,11 +76,13 @@ type Config struct {
 	// WindowBorderColor is read on the window thread with every frame and names
 	// the color of the border around a custom-titlebar window. Windows 11 uses
 	// its system border, which composites against what is behind the window;
-	// Windows 10 draws a one-device-pixel border and macOS a one-point border
-	// just inside the content edge. A color that matches the window's own edge
-	// makes either border continuous. Nil uses ClearColor on Windows and draws
-	// no border on macOS. A non-opaque color leaves the Windows system border
-	// and draws no inner border. Adapters without a border ignore it.
+	// Windows 10 draws a one-device-pixel border, macOS a one-point border, and
+	// Linux a canvas.BorderWidth(1) border (in package app) just inside the
+	// content edge while neither maximized nor fullscreen. A color that matches
+	// the window's own edge makes either border continuous. Nil uses ClearColor
+	// on Windows and draws no border on macOS or Linux. A non-opaque color
+	// leaves the Windows system border and draws no inner border. Adapters
+	// without a border ignore it.
 	WindowBorderColor func() Color
 	WindowMaterials
 	Rectangles    []render.Rectangle

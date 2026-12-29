@@ -101,15 +101,6 @@ func borderColorHandler(callback func() Color) func() platform.Color {
 	}
 }
 
-// maximizeHandler adapts the application's maximize callback to the platform's.
-// OpenWindow always installs one, so the runtime's own state stays current.
-func maximizeHandler(callback func(bool)) platform.MaximizeHandler {
-	if callback == nil {
-		return nil
-	}
-	return platform.MaximizeHandler(callback)
-}
-
 // traceVisibility reports the window's visibility changes in its frame trace
 // before handler, which may be nil; an untraced window gets handler itself.
 func traceVisibility(trace *frametrace.Window, handler platform.VisibilityHandler) platform.VisibilityHandler {
@@ -282,7 +273,7 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		OnFrameChange:    frameChangeHandler(normalized.OnFrameChange),
 		OnMinimize:       traceMinimize(painter.trace, minimizeHandler(normalized.OnMinimize)),
 		OnVisibility:     traceVisibility(painter.trace, gate.handler()),
-		OnMaximize:       maximizeHandler(normalized.OnMaximize),
+		OnMaximize:       painter.maximizeHandler(normalized.OnMaximize),
 		OnFullscreen:     painter.fullscreenHandler(normalized.OnFullscreen),
 		OnReopen:         normalized.onReopen,
 		OnPointer:        pointerHandler,
