@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 )
 
 // fontKey names a font by its content: the first 128 bits of its SHA-256 and the length. It is a
@@ -25,6 +26,13 @@ func keyOf(data []byte) fontKey {
 	key[16] = byte(len(data))
 	return key
 }
+
+// Generation tracks changes to the process font set across native registrars.
+// Publish only after the platform has added or removed a font, so enumerators
+// can invalidate their snapshots without opening a text engine.
+func Generation() uint64 { return generation.Load() }
+
+var generation atomic.Uint64
 
 // Registry registers font data with a platform engine that only opens files. The data is written
 // once under a name made of its digest, so the same font registered again is the same file, and
@@ -72,6 +80,7 @@ func (r *Registry) Register(data []byte, add func(path string) error, remove fun
 		r.entries = map[fontKey]*entry{}
 	}
 	r.entries[key] = &entry{path: path, family: family, holds: 1}
+	generation.Add(1)
 	return family, r.release(key, remove), nil
 }
 
@@ -90,6 +99,7 @@ func (r *Registry) release(key fontKey, remove func(path string)) func() {
 			}
 			delete(r.entries, key)
 			remove(existing.path)
+			generation.Add(1)
 		})
 	}
 }

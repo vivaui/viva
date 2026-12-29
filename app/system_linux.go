@@ -186,6 +186,9 @@ func nativeShowFatalError(title, message string) { linuxplatform.ShowFatalError(
 
 func nativeMonospaceFamilies() []string { return linuxplatform.MonospaceFamilies() }
 func nativeFontFamilies() []string      { return linuxplatform.FontFamilies() }
+func nativeFontFamilyInfos() []FontFamilyInfo {
+	return convertFontFamilyInfos(linuxplatform.FontFamilyInfos())
+}
 
 func nativeFontWeights(family string) []int { return linuxplatform.FontWeights(family) }
 func nativeMonoFaceWeights(face gfx.MonoFace) []int {

@@ -5,6 +5,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"sync"
 
 	webplatform "github.com/vivaui/viva/internal/platform/web"
 )
@@ -12,7 +13,12 @@ import (
 func asyncRegisterFont(data []byte, done func(string, func(), error)) error {
 	return webplatform.RegisterFontAsync(data, func(family string, unregister func(), err error) {
 		if err == nil {
-			done(family, unregister, nil)
+			// Web fonts are registered through the browser, outside fontfile.Registry.
+			RefreshFontFamilies()
+			done(family, sync.OnceFunc(func() {
+				unregister()
+				RefreshFontFamilies()
+			}), nil)
 			return
 		}
 		switch {

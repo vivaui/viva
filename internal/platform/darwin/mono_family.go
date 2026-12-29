@@ -15,6 +15,7 @@ import (
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/platform"
 )
 
 var (
@@ -101,6 +102,39 @@ func FontFamilies() []string {
 		return nil
 	}
 	return strings.Split(value, "\n")
+}
+
+// FontFamilyInfos lists every installed font family with objective OS-reported
+// traits (monospace, symbol/non-Latin, CJK), sorted.
+func FontFamilyInfos() []platform.FontFamilyInfo {
+	list := C.viva_list_font_family_infos()
+	if list == nil {
+		return nil
+	}
+	defer C.free(unsafe.Pointer(list))
+	value := C.GoString(list)
+	if value == "" {
+		return nil
+	}
+	lines := strings.Split(value, "\n")
+	infos := make([]platform.FontFamilyInfo, 0, len(lines))
+	for _, line := range lines {
+		flagText, name, ok := strings.Cut(line, "\t")
+		if !ok || name == "" {
+			continue
+		}
+		flags, err := strconv.Atoi(flagText)
+		if err != nil {
+			continue
+		}
+		infos = append(infos, platform.FontFamilyInfo{
+			Name:        name,
+			IsMonospace: flags&1 != 0,
+			IsSymbol:    flags&2 != 0,
+			SupportsCJK: flags&4 != 0,
+		})
+	}
+	return infos
 }
 
 // MonospaceFamilies lists the installed font families that draw on a character grid,

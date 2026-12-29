@@ -29,12 +29,26 @@ type newTextMetric struct {
 
 const (
 	defaultCharset = 1
+	// Win32 wingdi.h charset values used for conservative GDI fallback metadata.
+	symbolCharset      = 2
+	shiftJISCharset    = 128
+	hangeulCharset     = 129
+	gb2312Charset      = 134
+	chineseBig5Charset = 136
 	// tmpfFixedPitch is set for fonts that are NOT fixed-pitch: the name is a
 	// historical accident.
 	tmpfFixedPitch = 1
 	// vectorFonts excludes raster fonts, which cannot be scaled to a size.
 	rasterFontType = 1
 )
+
+type gdiFamilyEntry struct {
+	logFont      enumLogFont
+	isMono       bool
+	sawSymbol    bool
+	sawNonSymbol bool
+	supportsCJK  bool
+}
 
 var (
 	gdi                = systemDLL("gdi32.dll")
@@ -45,6 +59,7 @@ var (
 	// fontEnumMaybe holds the families the fixed-pitch flag does not vouch
 	// for, with one LOGFONT each to measure them by before leaving them out.
 	fontEnumMaybe       map[string]enumLogFont
+	fontEnumInfos       map[string]*gdiFamilyEntry
 	fontEnumCallbackPtr uintptr
 	fontEnumMono        bool
 )
@@ -70,6 +85,27 @@ func fontEnumCallback(logFont *enumLogFont, metric *newTextMetric, fontType uint
 	}
 	name := syscall.UTF16ToString(logFont.FaceName[:])
 	if name == "" || name[0] == '@' { // @-names are the vertical writing variants
+		return 1
+	}
+	if fontEnumInfos != nil {
+		entry, ok := fontEnumInfos[name]
+		if !ok {
+			entry = &gdiFamilyEntry{logFont: *logFont}
+			fontEnumInfos[name] = entry
+		}
+		if metric.PitchAndFamily&tmpfFixedPitch == 0 {
+			entry.isMono = true
+		}
+		switch logFont.CharSet {
+		case symbolCharset:
+			entry.sawSymbol = true
+		default:
+			entry.sawNonSymbol = true
+			switch logFont.CharSet {
+			case shiftJISCharset, hangeulCharset, gb2312Charset, chineseBig5Charset:
+				entry.supportsCJK = true
+			}
+		}
 		return 1
 	}
 	if mono && metric.PitchAndFamily&tmpfFixedPitch != 0 {
@@ -125,6 +161,15 @@ func MonospaceFamilies() []string { return fontFamilies(true) }
 // FontFamilies lists every installed font family, sorted.
 func FontFamilies() []string { return fontFamilies(false) }
 
+// FontFamilyInfos lists every installed font family with objective OS-reported
+// traits (monospace, symbol/non-Latin, CJK), sorted.
+func FontFamilyInfos() []platform.FontFamilyInfo {
+	if infos, ok := directFamilyInfos(); ok {
+		return infos
+	}
+	return gdiFamilyInfos()
+}
+
 // fontFamilies lists the installed families, only the fixed-pitch ones when
 // monospace is set. The names come from DirectWrite, whose families are the ones
 // every format and layout in this package resolves a name through: a list from
@@ -174,6 +219,44 @@ func gdiFamilies(mono bool) []string {
 	}
 	sort.Slice(names, func(i, j int) bool { return lowerASCII(names[i]) < lowerASCII(names[j]) })
 	return names
+}
+
+func gdiFamilyInfos() []platform.FontFamilyInfo {
+	fontEnumMu.Lock()
+	defer fontEnumMu.Unlock()
+	if fontEnumCallbackPtr == 0 {
+		fontEnumCallbackPtr = syscall.NewCallback(func(logFont *enumLogFont, metric *newTextMetric, fontType uint32, extra uintptr) uintptr {
+			return fontEnumCallback(logFont, metric, fontType, extra, fontEnumMono)
+		})
+	}
+	fontEnumMono = false
+	fontEnumFound = nil
+	fontEnumMaybe = nil
+	fontEnumInfos = make(map[string]*gdiFamilyEntry)
+	defer func() { fontEnumInfos = nil }()
+	dc, _, _ := getDC.Call(0)
+	if dc == 0 {
+		return nil
+	}
+	defer releaseDC.Call(0, dc)
+	var filter enumLogFont
+	filter.CharSet = defaultCharset
+	enumFontFamiliesEx.Call(dc, uintptr(unsafe.Pointer(&filter)), fontEnumCallbackPtr, 0, 0)
+	infos := make([]platform.FontFamilyInfo, 0, len(fontEnumInfos))
+	for name, entry := range fontEnumInfos {
+		isMono := entry.isMono
+		if !isMono {
+			isMono = fontMeasuresUniform(&entry.logFont)
+		}
+		infos = append(infos, platform.FontFamilyInfo{
+			Name:        name,
+			IsMonospace: isMono,
+			IsSymbol:    entry.sawSymbol && !entry.sawNonSymbol,
+			SupportsCJK: entry.supportsCJK,
+		})
+	}
+	sort.Slice(infos, func(i, j int) bool { return lowerASCII(infos[i].Name) < lowerASCII(infos[j].Name) })
+	return infos
 }
 
 func lowerASCII(value string) string {
