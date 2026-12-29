@@ -967,6 +967,54 @@ char *viva_list_font_families(void) {
     }
 }
 
+static BOOL viva_font_is_symbol(CTFontRef font) {
+    if (font == NULL) {
+        return NO;
+    }
+    CTFontSymbolicTraits traits = CTFontGetSymbolicTraits(font);
+    if ((traits & kCTFontClassMaskTrait) == kCTFontSymbolicClass) {
+        return YES;
+    }
+    static const UniChar latin[] = {'A', 'a', '0'};
+    CGGlyph glyphs[3] = {0};
+    if (!CTFontGetGlyphsForCharacters(font, latin, glyphs, 3)) {
+        return YES;
+    }
+    return glyphs[0] == 0 || glyphs[1] == 0 || glyphs[2] == 0;
+}
+
+char *viva_list_font_family_infos(void) {
+    @autoreleasepool {
+        NSMutableArray<NSString *> *names = [NSMutableArray array];
+        for (NSString *family in viva_font_family_names()) {
+            if ([family hasPrefix:@"."]) {
+                continue;
+            }
+            [names addObject:family];
+        }
+        [names sortUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+        NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithCapacity:names.count];
+        for (NSString *family in names) {
+            int flags = 0;
+            VivaFont *font = viva_font_in_family(family, 12, NO);
+            if (font != nil) {
+                CTFontRef ctFont = (CTFontRef)font;
+                if (viva_mono_font_on_a_grid(font)) {
+                    flags |= 1;
+                }
+                if (viva_font_is_symbol(ctFont)) {
+                    flags |= 2;
+                }
+                if (viva_mono_draws_han(ctFont)) {
+                    flags |= 4;
+                }
+            }
+            [lines addObject:[NSString stringWithFormat:@"%d\t%@", flags, family]];
+        }
+        return strdup([[lines componentsJoinedByString:@"\n"] UTF8String]);
+    }
+}
+
 char *viva_list_mono_families(void) {
     @autoreleasepool {
         NSMutableArray<NSString *> *names = [NSMutableArray array];

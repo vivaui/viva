@@ -12,7 +12,7 @@ import (
 func asyncRegisterFont(data []byte, done func(string, func(), error)) error {
 	return webplatform.RegisterFontAsync(data, func(family string, unregister func(), err error) {
 		if err == nil {
-			done(family, unregister, nil)
+			done(family, wrapFontUnregister(unregister), nil)
 			return
 		}
 		switch {
