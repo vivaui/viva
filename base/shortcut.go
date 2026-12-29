@@ -225,7 +225,7 @@ func (p *Page) shortcutCovers(entry *shortcutEntry, scope gfx.Scope) bool {
 }
 
 // typing reports whether the control named id takes typing: a text field, a
-// Combobox, or a Control that is a text field or a terminal.
+// Combobox, or a Control, or a part of one, that is a text field or a terminal.
 func (p *Page) typing(ID gfx.ID) bool {
 	if ID.IsZero() {
 		return false
@@ -240,8 +240,28 @@ func (p *Page) typing(ID gfx.ID) bool {
 			return true
 		}
 	}
-	h := p.control(ID)
-	return h != nil && (h.Role == gfx.RoleTextField || h.Role == gfx.RoleTerminal)
+	if h := p.control(ID); h != nil {
+		return typed(h.Role)
+	}
+	return p.controlOf(ID) != nil && p.partTypes(ID)
+}
+
+// typed reports whether what has the role takes typing as text.
+func typed(role gfx.Role) bool { return role == gfx.RoleTextField || role == gfx.RoleTerminal }
+
+// partTypes reports whether the part of a Control named ID takes typing. Only the last
+// paint knows what a part is: a Control that is a group may declare a text field in it.
+func (p *Page) partTypes(ID gfx.ID) bool {
+	if p.View.Frame == nil || p.View.Frame.Surface == nil {
+		return false
+	}
+	hits := p.View.Frame.Surface.Hits()
+	for index := range hits {
+		if hits[index].ID == ID && typed(hits[index].Role) {
+			return true
+		}
+	}
+	return false
 }
 
 // onShortcut is the Config's OnShortcut, where a window offers the chords of
@@ -274,7 +294,7 @@ func (p *Page) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 	}
 	if h := p.controlOf(event.Target); h != nil && h.Key != nil && event.Modifiers&^gfx.ModifierShift == 0 &&
-		event.Text != "" && h.Role != gfx.RoleTextField && h.Role != gfx.RoleTerminal {
+		event.Text != "" && !typed(h.Role) && !p.typing(event.Target) {
 		// A printable key reaches a window as a shortcut when nothing edits text; a
 		// control that takes keys has the one typed while it has the focus.
 		if result := h.Key(event); result.Handled {
