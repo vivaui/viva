@@ -275,7 +275,7 @@ func TestAVeryLongAddressIsNotMadeALink(t *testing.T) {
 	var d Document
 	d.Parse("http://" + strings.Repeat("a", 5000))
 	for _, span := range d.Spans(&d.Blocks[0]) {
-		if len(span.Link) > maxLink || !safeLink(span.Link) && span.Link != "" {
+		if len(span.Link) > maxLink || !SafeLink(span.Link) && span.Link != "" {
 			t.Fatalf("a link of %d bytes was kept", len(span.Link))
 		}
 	}
@@ -573,7 +573,7 @@ func FuzzParse(f *testing.F) {
 			}
 			last = b.End
 			for _, span := range d.Spans(b) {
-				if span.Link != "" && !safeLink(span.Link) {
+				if span.Link != "" && !SafeLink(span.Link) {
 					t.Fatalf("unsafe link %q kept", span.Link)
 				}
 			}
@@ -754,4 +754,117 @@ func spansText(spans []Span) string {
 		b.WriteString(s.Text)
 	}
 	return b.String()
+}
+
+func TestSafeLink(t *testing.T) {
+	for _, ok := range []string{"http://a.b", "HTTPS://A.B/c", "mailto:user@example.com"} {
+		if !SafeLink(ok) {
+			t.Errorf("SafeLink(%q) = false, want true", ok)
+		}
+	}
+	for _, bad := range []string{
+		"", "./rel.md", "#anchor", "app://open", "javascript:alert(1)",
+		"http://a b", "http://a\tb", "http://a\x7fb", "http://a\x00b",
+		"https://" + strings.Repeat("a", maxLink),
+	} {
+		if SafeLink(bad) {
+			t.Errorf("SafeLink(%q) = true, want false", bad)
+		}
+	}
+}
+
+func TestParseWithOptionsAllowLink(t *testing.T) {
+	src := "[rel](./guide.md) [hash](#intro) [app](note://42) [bad](javascript:x) [web](https://viva.dev)"
+	if got := parse(src); got != "P0 {rel}{ }{hash}{ }{app}{ }{bad}{ }{web -> https://viva.dev}\n" {
+		t.Fatalf("default Parse kept unexpected link: %q", got)
+	}
+
+	var d Document
+	d.ParseWithOptions(src, ParseOptions{
+		AllowLink: func(dest string) bool {
+			return SafeLink(dest) || strings.HasPrefix(dest, "./") || strings.HasPrefix(dest, "#") || strings.HasPrefix(dest, "note://")
+		},
+	})
+	spans := d.Spans(&d.Blocks[0])
+	want := map[string]string{
+		"rel":  "./guide.md",
+		"hash": "#intro",
+		"app":  "note://42",
+		"bad":  "",
+		"web":  "https://viva.dev",
+	}
+	for _, sp := range spans {
+		if exp, ok := want[sp.Text]; ok && sp.Link != exp {
+			t.Errorf("span %q link = %q, want %q", sp.Text, sp.Link, exp)
+		}
+	}
+
+	// Basic structural checks still run before AllowLink is called.
+	called := 0
+	permOpts := ParseOptions{
+		AllowLink: func(dest string) bool {
+			called++
+			return true
+		},
+	}
+	for _, invalid := range []string{
+		"[empty]()",
+		"[empty-angle](<>)",
+		"[ctrl](note://a\x01b)",
+		"[ctrl2](note://a\x1fb)",
+		"[del](note://a\x7fb)",
+		"[long](note://" + strings.Repeat("a", maxLink) + ")",
+	} {
+		called = 0
+		d.ParseWithOptions(invalid, permOpts)
+		if called != 0 {
+			t.Errorf("AllowLink was called for structurally invalid %q", invalid)
+		}
+		for _, sp := range d.Spans(&d.Blocks[0]) {
+			if sp.Link != "" {
+				t.Errorf("structurally invalid %q kept link %q", invalid, sp.Link)
+			}
+		}
+	}
+
+	// A custom AllowLink that rejects http:// also suppresses bare autolinks.
+	d.ParseWithOptions("see http://plain.example and note://ok", ParseOptions{
+		AllowLink: func(dest string) bool { return strings.HasPrefix(dest, "note://") },
+	})
+	for _, sp := range d.Spans(&d.Blocks[0]) {
+		if sp.Link != "" {
+			t.Errorf("unexpected autolink kept: %+v", sp)
+		}
+	}
+
+	// Switching between ParseWithOptions and Parse on a growing prefix does
+	// not reuse marks from the incompatible link policy.
+	prefix := "first [a](note://1)\n\nsecond"
+	d.ParseWithOptions(prefix, permOpts)
+	d.Parse(prefix + " [b](note://2)")
+	for _, b := range d.Blocks {
+		for _, sp := range d.Spans(&b) {
+			if sp.Link != "" {
+				t.Errorf("Parse after ParseWithOptions kept custom link %+v", sp)
+			}
+		}
+	}
+}
+
+func TestCustomLinkPolicyRevalidatesEveryBlock(t *testing.T) {
+	const src = "[first](note://42)\n\nsecond"
+	for _, next := range []string{src, src + " more"} {
+		var doc Document
+		allow := true
+		opts := ParseOptions{AllowLink: func(string) bool { return allow }}
+		doc.ParseWithOptions(src, opts)
+		if doc.Spans(&doc.Blocks[0])[0].Link == "" {
+			t.Fatal("missing initial link")
+		}
+		allow = false
+		doc.ParseWithOptions(next, opts)
+		if got := doc.Spans(&doc.Blocks[0])[0].Link; got != "" {
+			t.Errorf("stale link %q after policy change", got)
+		}
+	}
 }
