@@ -236,6 +236,7 @@ func newPainterWithClock(canvas *gfx.Canvas, config *Config, clock func() time.D
 	}
 	painter := &painter{
 		paint:           config.Paint,
+		maximized:       config.Maximized,
 		onPointer:       config.OnPointer,
 		onKey:           config.OnKey,
 		onDeactivate:    config.OnDeactivate,
@@ -279,7 +280,6 @@ func newPainterWithClock(canvas *gfx.Canvas, config *Config, clock func() time.D
 	if painter.customTitlebar {
 		painter.titlebarStrip = (platform.Config{TitlebarHeight: config.TitlebarHeight}).TitlebarStrip()
 		painter.windowBorderColor = config.WindowBorderColor
-		painter.maximized = config.Maximized
 		if controlsDrawnByViva {
 			painter.controls = newWindowControls(config)
 		}
@@ -1565,8 +1565,8 @@ func (painter *painter) paintCanvas() {
 	painter.canvas.BeginFrame()
 	painter.painting = true
 	painter.paint(painter.canvas, painter.size)
-	if windowBorderDrawnByViva && painter.customTitlebar && !painter.fullscreen && !painter.windowMaximized() {
-		paintWindowBorder(painter.canvas, painter.size, painter.windowBorderColor, false, false)
+	if windowBorderDrawnByViva && painter.customTitlebar && painter.windowBorderColor != nil {
+		paintWindowBorder(painter.canvas, painter.size, painter.windowBorderColor, painter.windowMaximized(), painter.fullscreen)
 	}
 	if painter.controls != nil && !painter.fullscreen {
 		painter.controls.paint(painter.canvas, painter.size)

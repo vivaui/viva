@@ -145,3 +145,30 @@ func TestPainterDrawsWindowBorderOnLinux(t *testing.T) {
 		t.Fatalf("actions.Maximized: got %d border rects, want 0", got)
 	}
 }
+
+func TestDriverWindowBorderFollowsMaximizeAndRestore(t *testing.T) {
+	for _, initial := range []bool{false, true} {
+		var canvas gfx.Canvas
+		driver, err := NewDriver(Config{
+			Width: 640, Height: 480, WindowMode: WindowCustomTitlebar,
+			Maximized:         initial,
+			WindowBorderColor: func() Color { return Color{Red: 1, Alpha: 1} },
+			Paint:             func(*gfx.Canvas, gfx.Size) {},
+		}, &canvas)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(driver.Close)
+		for _, maximized := range []bool{initial, !initial, initial} {
+			if err := driver.SetMaximized(maximized); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.Paint(); err != nil {
+				t.Fatal(err)
+			}
+			if visible := len(borderRects(&canvas)) > 0; visible == maximized {
+				t.Errorf("initially maximized=%t, maximized=%t, border visible=%t", initial, maximized, visible)
+			}
+		}
+	}
+}
