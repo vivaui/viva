@@ -254,6 +254,7 @@ type MarkdownView struct {
 	images      []mdImage
 	anchors     []MarkdownAnchor
 	atoms       []mdAtom
+	atomImages  bool // atoms has held an image since the last layout cleared it
 	numbers     []byte
 	tabs        []byte  // code lines with their tabs spread into blanks
 	tabBound    []int32 // where each byte of a spread code line came from
@@ -931,6 +932,17 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 		if v.pieces[i].plainLo >= 0 {
 			v.plainPieces = append(v.plainPieces, int32(i))
 		}
+	}
+	// The arrays are reused from layout to layout, so the bitmaps of images
+	// this layout no longer shows would stay reachable past their ends until
+	// a later layout wrote over them. atoms is scratch for one paragraph at a
+	// time and holds the inline images of the paragraphs it was used for;
+	// nothing reads it between layouts, and a paragraph of text is thousands
+	// of atoms, so it is cleared only when it held an image.
+	clear(v.images[len(v.images):cap(v.images)])
+	if v.atomImages {
+		clear(v.atoms[:cap(v.atoms)])
+		v.atomImages = false
 	}
 	v.height = y
 	return y
@@ -1695,6 +1707,7 @@ func (l *mdLayout) atomize(spans []markdown.Span, t mdFont) {
 				}
 				pending = 0
 				atoms = append(atoms, mdAtom{span: int32(si), image: true, w: w, h: h, bitmap: bitmap})
+				l.v.atomImages = true
 				continue
 			}
 		}
