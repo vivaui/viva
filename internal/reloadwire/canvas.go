@@ -93,7 +93,11 @@ func ApplyCanvas(canvas *gfx.Canvas, snapshot CanvasSnapshot) {
 			image := images[ii]
 			ii++
 			pushLayerAndClip(canvas, image.Layer, image.ClipOf, image.HasClip)
-			canvas.DrawBitmapRegion(image.Bitmap, image.Source, image.Bounds)
+			if image.Tinted {
+				canvas.DrawBitmapShadedTinted(image.Bitmap, image.Source, image.Bounds, image.Radius, image.Fade, image.Tint)
+			} else {
+				canvas.DrawBitmapShaded(image.Bitmap, image.Source, image.Bounds, image.Radius, image.Fade)
+			}
 			popLayerAndClip(canvas, image.Layer, image.HasClip)
 		case 5:
 			text := texts[xi]

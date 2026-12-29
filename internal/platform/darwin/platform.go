@@ -1038,6 +1038,12 @@ func makeNativeTextLabels(labels []TextLabel) (labelStaging, error) {
 				native[validCount].tint[corner*4+2] = C.float(tint.Blue)
 				native[validCount].tint[corner*4+3] = C.float(tint.Alpha)
 			}
+		} else if label.HasImageTint {
+			native[validCount].flags |= C.VIVA_LABEL_IMAGE_TINT
+			native[validCount].tint[0] = C.float(label.ImageTint.Red)
+			native[validCount].tint[1] = C.float(label.ImageTint.Green)
+			native[validCount].tint[2] = C.float(label.ImageTint.Blue)
+			native[validCount].tint[3] = C.float(label.ImageTint.Alpha)
 		}
 		validCount++
 	}

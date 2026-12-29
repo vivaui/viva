@@ -53,3 +53,30 @@ func TestImageLabelFadesByItsOpacity(t *testing.T) {
 		t.Errorf("half-faded image alpha = %d, want about 128", got)
 	}
 }
+
+func TestImageLabelAppliesPremultipliedTint(t *testing.T) {
+	check := func(name string, srcW, srcH int, fade float32, wantR, wantG, wantB, wantA byte) {
+		t.Helper()
+		canvas := NewCanvas(32, 32)
+		var drawer Rasterizer
+		drawer.Draw(canvas, Params{Scale: 1}, nil, []Label{{
+			Pix: coverageBitmap(), Stride: 16 * 4, Width: 16, Height: 16,
+			SourceWidth: srcW, SourceHeight: srcH, X: 8, Y: 8,
+			Image: true, Fade: fade,
+			Tinted: true, Tint: scene.Color{Red: 1, Green: 0, Blue: 0, Alpha: 0.5},
+		}})
+		off := 16*canvas.Stride + 16*4
+		gotB, gotG, gotR, gotA := canvas.Pix[off], canvas.Pix[off+1], canvas.Pix[off+2], canvas.Pix[off+3]
+		near := func(got, want byte) bool {
+			diff := int(got) - int(want)
+			return diff >= -2 && diff <= 2
+		}
+		if !near(gotR, wantR) || !near(gotG, wantG) || !near(gotB, wantB) || !near(gotA, wantA) {
+			t.Errorf("%s: BGRA = (%d,%d,%d,%d), want about (%d,%d,%d,%d)", name, gotB, gotG, gotR, gotA, wantB, wantG, wantR, wantA)
+		}
+	}
+	check("unscaled", 0, 0, 0, 128, 0, 0, 128)
+	check("unscaled+fade", 0, 0, 0.5, 64, 0, 0, 64)
+	check("scaled", 16, 16, 0, 128, 0, 0, 128)
+	check("scaled+fade", 16, 16, 0.5, 64, 0, 0, 64)
+}

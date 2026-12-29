@@ -22,6 +22,12 @@ type bitmapKey struct {
 	hash          uint64
 }
 
+// tintedBitmapKey identifies a cached RGB-tinted copy of a retained bitmap.
+type tintedBitmapKey struct {
+	bitmap  bitmapKey
+	r, g, b uint8
+}
+
 // render repaints the frame the painter built into the 2D context.
 func (runtime *runtime) render() {
 	clock := &runtime.clock
@@ -340,6 +346,40 @@ func (runtime *runtime) drawBitmapLabel(label platform.TextLabel) {
 		}
 		runtime.bitmaps[key] = canvas
 	}
+	if label.HasImageTint {
+		tint := label.ImageTint
+		tintAlpha := min(max(tint.Alpha, 0), 1)
+		if tintAlpha <= 0 || label.ImageFade >= 1 {
+			return
+		}
+		tr := min(max(tint.Red, 0), 1)
+		tg := min(max(tint.Green, 0), 1)
+		tb := min(max(tint.Blue, 0), 1)
+		if tr < 1 || tg < 1 || tb < 1 {
+			canvas = runtime.tintedBitmapCanvas(key, canvas, label.BitmapWidth, label.BitmapHeight, tr, tg, tb)
+			if canvas.IsUndefined() || canvas.IsNull() {
+				return
+			}
+		}
+		context := runtime.context
+		x, y := label.X+label.OriginX, label.Y+label.OriginY
+		needsRounded := label.ImageRadius > 0 && !label.HasQuad
+		effAlpha := tintAlpha * (1 - label.ImageFade)
+		needsAlpha := effAlpha < 1
+		if needsRounded || needsAlpha {
+			context.Call("save")
+			defer context.Call("restore")
+			if needsRounded {
+				clipRounded(context, gfx.Rect{X: x, Y: y, Width: label.Width, Height: label.Height}, label.ImageRadius)
+			}
+			if needsAlpha {
+				alpha := context.Get("globalAlpha").Float()
+				context.Set("globalAlpha", alpha*float64(effAlpha))
+			}
+		}
+		context.Call("drawImage", canvas, x, y, label.Width, label.Height)
+		return
+	}
 	context := runtime.context
 	x, y := label.X+label.OriginX, label.Y+label.OriginY
 	needsRounded := label.ImageRadius > 0 && !label.HasQuad
@@ -356,6 +396,49 @@ func (runtime *runtime) drawBitmapLabel(label platform.TextLabel) {
 		}
 	}
 	context.Call("drawImage", canvas, x, y, label.Width, label.Height)
+}
+
+// tintedBitmapCanvas returns a cached offscreen canvas holding source
+// multiplied by straight RGB (tr, tg, tb) while preserving the source alpha.
+// Alpha tinting and fade are applied via globalAlpha at draw time.
+func (runtime *runtime) tintedBitmapCanvas(base bitmapKey, source js.Value, width, height int, tr, tg, tb float32) js.Value {
+	tkey := tintedBitmapKey{
+		bitmap: base,
+		r:      uint8(tr*255 + 0.5),
+		g:      uint8(tg*255 + 0.5),
+		b:      uint8(tb*255 + 0.5),
+	}
+	if cached, ok := runtime.tintedBitmaps[tkey]; ok {
+		return cached
+	}
+	canvas := runtime.document.Call("createElement", "canvas")
+	canvas.Set("width", width)
+	canvas.Set("height", height)
+	context := canvas.Call("getContext", "2d")
+	if !context.Truthy() {
+		return js.Undefined()
+	}
+	// Canvas multiply blends the tint into transparent edges. Multiply
+	// straight channels once per cached tint and leave coverage alone.
+	image := source.Call("getContext", "2d").Call("getImageData", 0, 0, width, height)
+	bytes := image.Get("data")
+	rgba := make([]byte, width*height*4)
+	js.CopyBytesToGo(rgba, bytes)
+	for i := 0; i < len(rgba); i += 4 {
+		rgba[i] = byte((int(rgba[i])*int(tkey.r) + 127) / 255)
+		rgba[i+1] = byte((int(rgba[i+1])*int(tkey.g) + 127) / 255)
+		rgba[i+2] = byte((int(rgba[i+2])*int(tkey.b) + 127) / 255)
+	}
+	js.CopyBytesToJS(bytes, rgba)
+	context.Call("putImageData", image, 0, 0)
+	if runtime.tintedBitmaps == nil {
+		runtime.tintedBitmaps = make(map[tintedBitmapKey]js.Value)
+	}
+	if len(runtime.tintedBitmaps) > 64 {
+		runtime.tintedBitmaps = make(map[tintedBitmapKey]js.Value)
+	}
+	runtime.tintedBitmaps[tkey] = canvas
+	return canvas
 }
 
 // clipRounded clips the 2D context to a rounded rectangle: the same corners the

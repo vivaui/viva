@@ -854,6 +854,13 @@ func (textState *vulkanText) record(renderer *Renderer, command uintptr, extent 
 	renderer.api.cmdPushConstants(command, textState.pipelineLayout, vkShaderStageFragment, 48, uint32(unsafe.Sizeof(scratch.mask)), unsafe.Pointer(&scratch.mask[0]))
 	renderer.api.cmdBindDescriptorSets(command, vkPipelineBindPointGraphics, textState.pipelineLayout, 0, 1, &label.set, 0, nil)
 	if !label.lcd || textState.lcdPipeline == 0 {
+		if label.label.HasImageTint {
+			t := label.label.ImageTint
+			scratch.tint = [4]float32{t.Red, t.Green, t.Blue, t.Alpha}
+		} else {
+			scratch.tint = [4]float32{1, 1, 1, 1}
+		}
+		renderer.api.cmdPushConstants(command, textState.pipelineLayout, vkShaderStageFragment, 32, uint32(unsafe.Sizeof(scratch.tint)), unsafe.Pointer(&scratch.tint[0]))
 		renderer.api.cmdDraw(command, 6, 1, 0, 0)
 		return
 	}

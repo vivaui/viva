@@ -86,7 +86,12 @@ func TestRetainedBitmapChangesComposition(t *testing.T) {
 	}
 	defer s.Close()
 	s.Paint()
-	for _, change := range []func(){func() { l.ShapesBefore = 1 }, func() { l.ImageFade = .5 }, func() { l.ImageRadius = 2 }} {
+	for _, change := range []func(){
+		func() { l.ShapesBefore = 1 },
+		func() { l.ImageFade = .5 },
+		func() { l.ImageRadius = 2 },
+		func() { l.HasImageTint, l.ImageTint = true, gfx.Color{Red: 1, Green: 0, Blue: 0, Alpha: 0.5} },
+	} {
 		change()
 		if err := s.setLabels([]platform.TextLabel{l}); err != nil {
 			t.Fatal(err)

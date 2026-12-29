@@ -55,3 +55,18 @@ func BenchmarkWebGLGrid(b *testing.B) {
 		})
 	}
 }
+
+func TestCanvasTintKeepsTranslucentBlack(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("requires Canvas2D")
+	}
+	target := doc.Call("createElement", "canvas").Call("getContext", "2d")
+	r := runtime{document: doc, context: target}
+	r.drawBitmapLabel(platform.TextLabel{Bitmap: []byte{0, 0, 0, 128, 128, 128, 128, 128}, BitmapWidth: 2, BitmapHeight: 1, BitmapStride: 8, Width: 2, Height: 1, HasImageTint: true, ImageTint: gfx.Color{Red: 1, Alpha: 1}})
+	var pixels [8]byte
+	js.CopyBytesToGo(pixels[:], target.Call("getImageData", 0, 0, 2, 1).Get("data"))
+	if pixels != [8]byte{0, 0, 0, 128, 255, 0, 0, 128} {
+		t.Fatalf("tinted black and white: %v", pixels)
+	}
+}

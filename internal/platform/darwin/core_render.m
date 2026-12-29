@@ -347,7 +347,7 @@ uint64_t viva_label_content_hash(viva_text_label config) {
                       config.red, config.green, config.blue, config.alpha, config.cell_width,
                       viva_quantized_origin(config.origin_x), viva_quantized_origin(config.origin_y), config.baseline};
     hash = viva_hash_bytes(hash, values, sizeof(values));
-    uint32_t contentFlags = config.flags & ~VIVA_LABEL_CLIPPED;
+    uint32_t contentFlags = config.flags & ~(VIVA_LABEL_CLIPPED | VIVA_LABEL_IMAGE_TINT);
     hash = viva_hash_bytes(hash, &contentFlags, sizeof(contentFlags));
     hash = viva_hash_bytes(hash, &config.mono_face, sizeof(config.mono_face));
     hash = viva_hash_bytes(hash, &config.face, sizeof(config.face));
@@ -785,16 +785,25 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
     _quad[5] = config.y + config.height;
     _quad[6] = config.x + config.width;
     _quad[7] = config.y + config.height;
-    for (int index = 0; index < 16; index++) {
-        _tint[index] = 1;
+    // scene.metal premultiplies input.tint (rgb * a, a) before multiplying the
+    // premultiplied texel, so store straight RGB and fold image_fade into alpha.
+    float fade = 1 - config.image_fade;
+    if (fade < 0) {
+        fade = 0;
+    } else if (fade > 1) {
+        fade = 1;
     }
-    if (config.image_fade > 0) {
-        // Fade is draw-time: it scales the premultiplied tint, so the picture's
-        // texture is untouched.
-        float alpha = 1 - config.image_fade;
-        for (int index = 0; index < 16; index++) {
-            _tint[index] *= alpha;
-        }
+    BOOL hasImageTint = (config.flags & VIVA_LABEL_IMAGE_TINT) != 0;
+    float tr = hasImageTint ? config.tint[0] : 1;
+    float tg = hasImageTint ? config.tint[1] : 1;
+    float tb = hasImageTint ? config.tint[2] : 1;
+    float ta = hasImageTint ? config.tint[3] : 1;
+    float effA = ta * fade;
+    for (int corner = 0; corner < 4; corner++) {
+        _tint[corner*4] = tr;
+        _tint[corner*4+1] = tg;
+        _tint[corner*4+2] = tb;
+        _tint[corner*4+3] = effA;
     }
 }
 

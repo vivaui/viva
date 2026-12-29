@@ -158,6 +158,8 @@ enum {
     // The label draws a GPU texture a media engine decoded into, addressed by
     // texture_handle, rather than pixels or text.
     VIVA_LABEL_TEXTURE = 32,
+    // The label carries a straight RGBA image tint in tint[0..3] when quad is zero.
+    VIVA_LABEL_IMAGE_TINT = 128,
 };
 
 typedef struct {

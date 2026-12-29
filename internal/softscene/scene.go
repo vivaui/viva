@@ -431,6 +431,7 @@ func (s *Scene) setLabel(slot *softLabel, next platform.TextLabel, reuse *labelI
 	case !wasVisible && !slot.visible:
 	case redraw || wasVisible != slot.visible || slot.placed.X != previous.X || slot.placed.Y != previous.Y ||
 		order.crossed(previous.ShapesBefore, slot.placed.ShapesBefore) || slot.placed.Radius != previous.Radius || slot.placed.Fade != previous.Fade ||
+		slot.placed.Tinted != previous.Tinted || slot.placed.Tint != previous.Tint ||
 		slot.placed.Layer != previous.Layer || slot.placed.Clipped != previous.Clipped || slot.placed.Clip != previous.Clip:
 		if wasVisible {
 			s.addDamage(labelBox(&previous))
