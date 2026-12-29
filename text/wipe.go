@@ -20,6 +20,7 @@ func (editor *Editor) Wipe() {
 			clear(history[index].inserted)
 		}
 	}
+	clear(editor.deleteRun) // it may outlive the entry it backed
 	clear(editor.compositionOriginal)
 	pieces := editor.rollback.pieces[:cap(editor.rollback.pieces)]
 	for index := range pieces {

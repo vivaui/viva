@@ -1,6 +1,8 @@
 package text
 
 import (
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/internal/textmetrics"
@@ -657,5 +659,81 @@ func TestDeleteAtTheEdgeIsReportedOnlyWhenNothingIsRemoved(t *testing.T) {
 	editor.DeleteForward()
 	if len(edges) != 2 {
 		t.Fatalf("a delete that removed text was reported as an edge: %v", edges)
+	}
+}
+
+func TestLongBackspaceRunUndoesAndRedoesAsOneUnit(t *testing.T) {
+	const initial = "héllo wörld, 你好 🙂 abc"
+	editor := NewEditor(initial + initial)
+	for editor.Caret() > 3 {
+		editor.DeleteBackward()
+	}
+	if editor.String() != "hél" {
+		t.Fatalf("deleting left %q", editor.String())
+	}
+	if !editor.Undo() || editor.String() != initial+initial {
+		t.Fatalf("undo left %q", editor.String())
+	}
+	if !editor.Redo() || editor.String() != "hél" {
+		t.Fatalf("redo left %q", editor.String())
+	}
+	// A run after an unrelated edit is its own unit and leaves the first intact.
+	editor.Insert("XYZ")
+	editor.DeleteBackward()
+	editor.DeleteBackward()
+	for _, want := range []string{"hélXYZ", "hél", initial + initial} {
+		if !editor.Undo() || editor.String() != want {
+			t.Fatalf("undo left %q, want %q", editor.String(), want)
+		}
+	}
+}
+
+func TestBackspaceRunRetainsHistoryInAmortizedConstantSpace(t *testing.T) {
+	const runes = 4096
+	editor := NewEditor(strings.Repeat("x", runes))
+	editor.DeleteBackward()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range runes - 1 {
+		editor.DeleteBackward()
+	}
+	runtime.ReadMemStats(&after)
+	if perDelete := (after.TotalAlloc - before.TotalAlloc) / (runes - 1); perDelete > 64 {
+		t.Fatalf("each Backspace of a run allocated %d bytes; the run must not be copied per deletion", perDelete)
+	}
+	if !editor.Undo() || editor.String() != strings.Repeat("x", runes) {
+		t.Fatal("undo did not restore the deleted run")
+	}
+}
+
+func TestWipeClearsTheBackspaceRun(t *testing.T) {
+	editor := NewEditor("correct horse battery")
+	for range 10 {
+		editor.DeleteBackward()
+	}
+	run := editor.deleteRun
+	if len(run) == 0 {
+		t.Fatal("a run of Backspace kept no buffer")
+	}
+	// The entry the buffer backs may be dropped before it is.
+	editor.history = nil
+	editor.historyIndex = 0
+	editor.Wipe()
+	for _, r := range run {
+		if r != 0 {
+			t.Fatal("Wipe left deleted text in the backspace buffer")
+		}
+	}
+}
+
+func BenchmarkBackspaceRun(b *testing.B) {
+	const runes = 1000
+	text := strings.Repeat("x", runes)
+	b.ReportAllocs()
+	for b.Loop() {
+		editor := NewEditor(text)
+		for range runes {
+			editor.DeleteBackward()
+		}
 	}
 }

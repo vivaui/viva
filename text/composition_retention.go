@@ -54,7 +54,10 @@ func (editor *Editor) ownCompositionUnitText(edit *historyEdit) {
 	if labels != nil {
 		previousKey = lfLabelHistoryKey(edit)
 	}
-	if cap(edit.removed) != len(edit.removed) {
+	if editor.deleteRunHolds(edit.removed) {
+		editor.deleteRun = nil
+		edit.removed = ownRunes(edit.removed)
+	} else if cap(edit.removed) != len(edit.removed) {
 		edit.removed = ownRunes(edit.removed)
 	}
 	if cap(edit.inserted) != len(edit.inserted) {
