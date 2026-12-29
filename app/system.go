@@ -26,6 +26,8 @@ var (
 	ErrNoDriverResponse = errors.New("app: no driver response queued")
 )
 
+// Cursor selects a pointer shape. The headless cursor command reports these
+// numbers, so append new values and keep them in gfx.PointerCursor order.
 type Cursor uint8
 
 const (
@@ -39,9 +41,6 @@ const (
 	CursorResizeNWSE
 	CursorResizeNESW
 	CursorNotAllowed
-	// CursorGrab is the open hand shown while hovering over something that can
-	// be grabbed.
-	CursorGrab
 	// CursorGrabbing is the closed hand shown while dragging something.
 	CursorGrabbing
 	// CursorHidden removes the pointer: a surface that draws its own (a
@@ -50,6 +49,9 @@ const (
 	// CursorImage is a picture the application supplies; see SetCursorImage. SetCursor
 	// refuses it, since a shape alone does not say which picture.
 	CursorImage
+	// CursorGrab is the open hand shown while hovering over something that can
+	// be grabbed.
+	CursorGrab
 )
 
 type SystemSound uint8
@@ -170,7 +172,7 @@ func SetClipboardText(value string) error {
 }
 
 func SetCursor(cursor Cursor) error {
-	if cursor > CursorHidden {
+	if cursor == CursorImage || cursor > CursorGrab {
 		return fmt.Errorf("app: invalid cursor %d", cursor)
 	}
 	return nativeSetCursor(cursor)

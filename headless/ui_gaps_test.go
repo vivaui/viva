@@ -3,6 +3,7 @@
 package headless
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/app"
@@ -11,17 +12,17 @@ import (
 	"github.com/vivaui/viva/text"
 )
 
-// A hit that asks for the grab or grabbing cursor shows it while the pointer is
-// over it, end to end: HitOptions.Cursor through the painter into the driver
-// the same gesture carries to a real window's backend.
-func TestHeadlessGrabAndGrabbingHitsAreThePointer(t *testing.T) {
+// Serve exposes numeric shape IDs to scripts. Check the literal replies so
+// inserting a cursor cannot silently change the meaning of existing IDs.
+func TestHeadlessCursorShapeNumbers(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		hit  gfx.PointerCursor
-		want app.Cursor
+		want string
 	}{
-		{"grab", gfx.PointerCursorGrab, app.CursorGrab},
-		{"grabbing", gfx.PointerCursorGrabbing, app.CursorGrabbing},
+		{"grabbing", gfx.PointerCursorGrabbing, "ok shape=10\n"},
+		{"hidden", gfx.PointerCursorHidden, "ok shape=11\n"},
+		{"grab", gfx.PointerCursorGrab, "ok shape=13\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			session, err := Open(app.Config{Title: "cursor", Width: 80, Height: 60, Paint: func(canvas *gfx.Canvas, size gfx.Size) {
@@ -34,8 +35,12 @@ func TestHeadlessGrabAndGrabbingHitsAreThePointer(t *testing.T) {
 			if err := session.Move(30, 20); err != nil {
 				t.Fatal(err)
 			}
-			if cursor := session.Snapshot().Cursor; cursor != tc.want {
-				t.Fatalf("headless cursor = %v, want %v", cursor, tc.want)
+			var out strings.Builder
+			if err := Serve(session, strings.NewReader("cursor\n"), &out); err != nil {
+				t.Fatal(err)
+			}
+			if got := out.String(); got != tc.want {
+				t.Fatalf("cursor reply = %q, want %q", got, tc.want)
 			}
 		})
 	}

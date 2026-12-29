@@ -7,7 +7,7 @@ import "testing"
 // TestCursorShapesIncludeHidden asks for every named shape, including the
 // transparent one a surface that draws its own pointer asks for.
 func TestCursorShapesIncludeHidden(t *testing.T) {
-	for shape := uint8(0); shape <= cursorHidden; shape++ {
+	for _, shape := range [...]uint8{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, cursorHidden, 13} {
 		handle, err := cursorHandle(shape)
 		if err != nil {
 			t.Fatalf("shape %d: %v", shape, err)
@@ -17,7 +17,7 @@ func TestCursorShapesIncludeHidden(t *testing.T) {
 		}
 	}
 	if _, err := cursorHandle(cursorHidden + 1); err == nil {
-		t.Fatal("a shape past the last one was accepted")
+		t.Fatal("accepted a cursor image without a picture")
 	}
 }
 

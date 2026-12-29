@@ -69,7 +69,7 @@ type gtkWindow struct {
 	// been checked there yet.
 	originPending bool
 	// cursors are the GDK cursors made so far, by shape; cursorShape is the one in use plus one.
-	cursors     [len(cursorNames) + 1]uintptr // the last is the hidden one
+	cursors     [len(cursorNames)]uintptr
 	cursorShape uint8
 	// imageCursor is the GDK cursor made for cursorImage, the application picture in use, and
 	// imagePixels the bytes the surface it was made from read.

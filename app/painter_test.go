@@ -2,6 +2,7 @@ package app
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/components"
@@ -2929,6 +2930,12 @@ func TestSecondaryPressDistinguishesSurfacePaddingFromWindowBackground(t *testin
 }
 
 func TestCursorFromHitMapsEveryPointerCursor(t *testing.T) {
+	if CursorImage != 12 {
+		t.Fatalf("CursorImage = %d, want 12", CursorImage)
+	}
+	if err := SetCursor(CursorImage); err == nil || !strings.Contains(err.Error(), "invalid cursor") {
+		t.Fatalf("SetCursor(CursorImage) = %v, want invalid cursor", err)
+	}
 	cases := []struct {
 		hit  gfx.PointerCursor
 		want Cursor

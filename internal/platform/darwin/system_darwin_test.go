@@ -64,6 +64,9 @@ func TestAllowedExtensionsRejectsUnsupportedGlob(t *testing.T) {
 }
 
 func TestSetCursorRejectsUnknownShape(t *testing.T) {
+	if err := SetCursorShape(12); err == nil {
+		t.Fatal("accepted a cursor image without a picture")
+	}
 	if err := SetCursorShape(lastCursorShape + 1); err == nil {
 		t.Fatal("shape past lastCursorShape was accepted")
 	}

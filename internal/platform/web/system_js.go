@@ -320,11 +320,11 @@ func cursorCSS(shape uint8) (string, error) {
 		"nwse-resize",
 		"nesw-resize",
 		"not-allowed",
-		"grab",
 		"grabbing",
 		"none",
+		gfx.PointerCursorGrab: "grab",
 	}
-	if int(shape) >= len(values) {
+	if int(shape) >= len(values) || values[shape] == "" {
 		return "", fmt.Errorf("web: invalid cursor %d", shape)
 	}
 	return values[shape], nil
