@@ -63,11 +63,37 @@ func vivaShapedLineFace(utf8 *C.uchar, length C.size_t, size, weight C.double, i
 	return sharedTextEngine().retainedLineFace(value, float32(size), float32(weight), italic != 0, gfx.FontFace(face))
 }
 
+func splitNULStrings(raw []byte) []string {
+	var out []string
+	for len(raw) > 0 {
+		end := 0
+		for end < len(raw) && raw[end] != 0 {
+			end++
+		}
+		if end > 0 {
+			out = append(out, string(raw[:end]))
+		}
+		if end >= len(raw) {
+			break
+		}
+		raw = raw[end+1:]
+	}
+	return out
+}
+
 //export vivaOpenFile
 func vivaOpenFile(path *C.char) {
 	if path != nil {
 		deliverOpenFile(C.GoString(path))
 	}
+}
+
+//export vivaOpenFiles
+func vivaOpenFiles(paths *C.char, length C.size_t) {
+	if paths == nil || length == 0 {
+		return
+	}
+	deliverOpenFiles(splitNULStrings(C.GoBytes(unsafe.Pointer(paths), C.int(length))))
 }
 
 //export vivaPointerEvent
@@ -1471,6 +1497,14 @@ func vivaOpenURL(url *C.char) {
 	if url != nil {
 		routeOpenURL(C.GoString(url))
 	}
+}
+
+//export vivaOpenURLs
+func vivaOpenURLs(urls *C.char, length C.size_t) {
+	if urls == nil || length == 0 {
+		return
+	}
+	routeOpenURLs(splitNULStrings(C.GoBytes(unsafe.Pointer(urls), C.int(length))))
 }
 
 //export vivaApplicationQuitRequested

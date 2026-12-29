@@ -38,11 +38,46 @@ func deliverOpenURL(url string) {
 // the URL callback as a file URL, so file URLs become the paths the open-file
 // handler expects; only other schemes reach the link handler.
 func routeOpenURL(text string) {
-	if path, ok := fileURLPath(text); ok {
-		deliverOpenFile(path)
-		return
+	routeOpenURLs([]string{text})
+}
+
+// routeOpenURLs preserves the system's open batch when AppKit delivers multiple
+// file URLs in one application:openURLs: call, forwarding all local file paths
+// together as a single batch while sending non-file schemes to the URL handler.
+func routeOpenURLs(texts []string) {
+	var files []string
+	var links []string
+	for _, text := range texts {
+		if path, ok := fileURLPath(text); ok {
+			// Until the first batched document, preserve the order in which
+			// the single-file and link callbacks used to run. Either callback
+			// may change the file registration for the next document.
+			if len(files) == 0 {
+				openFiles.Lock()
+				single, batch := openFiles.handler, openFiles.batchHandler
+				openFiles.Unlock()
+				if single != nil && batch == nil {
+					single(path)
+					continue
+				}
+			}
+			files = append(files, path)
+			continue
+		}
+		if text != "" {
+			if len(files) == 0 {
+				deliverOpenURL(text)
+			} else {
+				links = append(links, text)
+			}
+		}
 	}
-	deliverOpenURL(text)
+	if len(files) > 0 {
+		deliverOpenFiles(files)
+	}
+	for _, link := range links {
+		deliverOpenURL(link)
+	}
 }
 
 // fileURLPath is the filesystem path a file URL names. A URL with a host other
