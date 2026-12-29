@@ -207,10 +207,10 @@ func vivaSystemAppearanceChanged() {
 // lastCursorShape is the highest shape number the native side knows. A number
 // beyond it is refused here, without a trip to the main thread, which the native
 // side would also refuse with the same words.
-const lastCursorShape = 11
+const lastCursorShape = uint8(gfx.PointerCursorGrab)
 
 func SetCursorShape(shape uint8) error {
-	if shape > lastCursorShape {
+	if shape == uint8(gfx.PointerCursorImage) || shape > lastCursorShape {
 		return fmt.Errorf("darwin: set cursor: invalid cursor shape %d", shape)
 	}
 	var nativeError *C.char

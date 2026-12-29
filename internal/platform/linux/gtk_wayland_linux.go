@@ -10,6 +10,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/input"
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/internal/platform/vulkan"
@@ -772,7 +773,20 @@ func (s *waylandSurface) present(w *gtkWindow) {
 }
 
 // wp_cursor_shape_device_v1.shape for the cursors the application asks for, in app.Cursor order.
-var cursorShapes = [...]uint32{1 /* default */, 9 /* text */, 4 /* pointer */, 8 /* crosshair */, 6 /* wait */, 26 /* ew-resize */, 27 /* ns-resize */, 29 /* nwse-resize */, 28 /* nesw-resize */, 15 /* not-allowed */, 5 /* grabbing */}
+var cursorShapes = [...]uint32{
+	gfx.PointerCursorDefault:          1,
+	gfx.PointerCursorText:             9,
+	gfx.PointerCursorHand:             4,
+	gfx.PointerCursorCrosshair:        8,
+	gfx.PointerCursorWait:             6,
+	gfx.PointerCursorResizeHorizontal: 26,
+	gfx.PointerCursorResizeVertical:   27,
+	gfx.PointerCursorResizeNWSE:       29,
+	gfx.PointerCursorResizeNESW:       28,
+	gfx.PointerCursorNotAllowed:       15,
+	gfx.PointerCursorGrabbing:         17,
+	gfx.PointerCursorGrab:             16,
+}
 
 // applyCursor shows the window's cursor on the subsurface, which GDK does not manage.
 func (s *waylandSurface) applyCursor() {
@@ -790,7 +804,7 @@ func (s *waylandSurface) applyCursor() {
 		session.c.flush(session.display)
 		return
 	}
-	if int(shape) >= len(cursorShapes) {
+	if int(shape) >= len(cursorShapes) || cursorShapes[shape] == 0 {
 		shape = 0
 	}
 	if session.cursorDevice == 0 {

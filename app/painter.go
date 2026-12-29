@@ -1810,6 +1810,8 @@ func cursorFromHit(cursor gfx.PointerCursor) Cursor {
 		return CursorResizeNESW
 	case gfx.PointerCursorNotAllowed:
 		return CursorNotAllowed
+	case gfx.PointerCursorGrab:
+		return CursorGrab
 	case gfx.PointerCursorGrabbing:
 		return CursorGrabbing
 	case gfx.PointerCursorHidden:

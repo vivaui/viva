@@ -8,9 +8,15 @@ import (
 )
 
 func TestCursorCSS(t *testing.T) {
-	want := [...]string{"default", "text", "pointer", "crosshair", "wait", "ew-resize", "ns-resize", "nwse-resize", "nesw-resize", "not-allowed", "grabbing", "none"}
+	want := [...]string{"default", "text", "pointer", "crosshair", "wait", "ew-resize", "ns-resize", "nwse-resize", "nesw-resize", "not-allowed", "grabbing", "none", 13: "grab"}
 	for shape, expected := range want {
 		actual, err := cursorCSS(uint8(shape))
+		if expected == "" {
+			if err == nil {
+				t.Fatalf("cursorCSS(%d) accepted a cursor image without a picture", shape)
+			}
+			continue
+		}
 		if err != nil || actual != expected {
 			t.Fatalf("cursorCSS(%d) = %q, %v; want %q", shape, actual, err, expected)
 		}

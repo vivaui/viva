@@ -6,6 +6,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/vivaui/viva/gfx"
 )
 
 // themedCursors loads cursors from the user's cursor theme through libxcb-cursor,
@@ -24,6 +25,13 @@ type themedCursors struct {
 var cursorNames = [...]string{
 	"left_ptr", "xterm", "hand2", "crosshair", "watch",
 	"sb_h_double_arrow", "sb_v_double_arrow", "size_fdiag", "size_bdiag", "crossed_circle", "grabbing",
+	gfx.PointerCursorGrab: "grab",
+}
+
+// Hidden and application pictures have no theme name. Only the former
+// can be selected by its shape alone.
+func validCursorShape(shape uint8) bool {
+	return shape == cursorHidden || int(shape) < len(cursorNames) && cursorNames[shape] != ""
 }
 
 // openThemedCursors returns nil when the library or the theme is not there.

@@ -800,6 +800,8 @@ static NSCursor *viva_cursor(uint8_t shape, NSString **error) {
             return nil;
         case 9:
             return NSCursor.operationNotAllowedCursor;
+        case 13:
+            return NSCursor.openHandCursor;
         case 10:
             return NSCursor.closedHandCursor;
         case 11: {

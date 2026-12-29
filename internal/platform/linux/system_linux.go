@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -680,10 +681,9 @@ func SetCursorShape(shape uint8) error {
 	if hooks := shellHooks.Load(); hooks != nil {
 		return hooks.setCursorShape(shape)
 	}
-	// Keep the font fallback aligned with all visible gfx cursor shapes,
-	// including Grabbing (10), used while panning images and dragging cards.
-	glyphs := [...]uint16{68, 152, 60, 34, 150, 108, 116, 134, 136, 88, 58}
-	if int(shape) >= len(glyphs) && shape != cursorHidden {
+	// The cursor font has only one hand for grab and grabbing.
+	glyphs := [len(cursorNames)]uint16{68, 152, 60, 34, 150, 108, 116, 134, 136, 88, 58, gfx.PointerCursorGrab: 58}
+	if !validCursorShape(shape) {
 		return fmt.Errorf("linux: invalid cursor %d", shape)
 	}
 	win := activeWindow.Load()
@@ -1378,9 +1378,8 @@ func (win *window) checkRequest(action string, cookie xcbVoidCookie) error {
 	return fmt.Errorf("linux: %s: X11 error %d for request %d.%d on resource %d", action, errorCode, majorCode, minorCode, resourceID)
 }
 
-// cursorHidden is the shape a surface that draws its own pointer asks for: app.CursorHidden,
-// after the eleven shapes of the cursor font and the theme.
-const cursorHidden uint8 = 11
+// cursorHidden is the shape a surface that draws its own pointer asks for.
+const cursorHidden = uint8(gfx.PointerCursorHidden)
 
 // applyHiddenCursor makes a fully transparent cursor: a 1x1 bitmap, cleared to zero, as both the
 // source and the mask of the cursor, so no pixel of the pointer shows. The contents of a new

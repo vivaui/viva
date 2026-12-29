@@ -3,6 +3,7 @@
 package headless
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/app"
@@ -11,22 +12,37 @@ import (
 	"github.com/vivaui/viva/text"
 )
 
-// A hit that asks for the grabbing cursor shows it while the pointer is over
-// it, end to end: HitOptions.Cursor through the painter into the driver the
-// same gesture carries to a real window's backend.
-func TestHeadlessGrabbingHitIsThePointer(t *testing.T) {
-	session, err := Open(app.Config{Title: "cursor", Width: 80, Height: 60, Paint: func(canvas *gfx.Canvas, size gfx.Size) {
-		canvas.HitWithOptions(gfx.Item(1), gfx.Rect{Width: 60, Height: 40}, "drag", gfx.HitOptions{Cursor: gfx.PointerCursorGrabbing})
-	}}, nil, Options{ReferenceText: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer session.Close()
-	if err := session.Move(30, 20); err != nil {
-		t.Fatal(err)
-	}
-	if cursor := session.Snapshot().Cursor; cursor != app.CursorGrabbing {
-		t.Fatalf("headless cursor = %v, want grabbing", cursor)
+// Serve exposes numeric shape IDs to scripts. Check the literal replies so
+// inserting a cursor cannot silently change the meaning of existing IDs.
+func TestHeadlessCursorShapeNumbers(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		hit  gfx.PointerCursor
+		want string
+	}{
+		{"grabbing", gfx.PointerCursorGrabbing, "ok shape=10\n"},
+		{"hidden", gfx.PointerCursorHidden, "ok shape=11\n"},
+		{"grab", gfx.PointerCursorGrab, "ok shape=13\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session, err := Open(app.Config{Title: "cursor", Width: 80, Height: 60, Paint: func(canvas *gfx.Canvas, size gfx.Size) {
+				canvas.HitWithOptions(gfx.Item(1), gfx.Rect{Width: 60, Height: 40}, "drag", gfx.HitOptions{Cursor: tc.hit})
+			}}, nil, Options{ReferenceText: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer session.Close()
+			if err := session.Move(30, 20); err != nil {
+				t.Fatal(err)
+			}
+			var out strings.Builder
+			if err := Serve(session, strings.NewReader("cursor\n"), &out); err != nil {
+				t.Fatal(err)
+			}
+			if got := out.String(); got != tc.want {
+				t.Fatalf("cursor reply = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

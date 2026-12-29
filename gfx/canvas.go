@@ -499,6 +499,9 @@ const (
 	// PointerCursorImage is the picture in HitOptions.CursorImage, as the
 	// system's own pointer; the arrow while that is nil.
 	PointerCursorImage
+	// PointerCursorGrab is the open hand shown while hovering over something
+	// that can be grabbed.
+	PointerCursorGrab
 )
 
 // TextSelection describes text selected in a custom terminal or read-only control.

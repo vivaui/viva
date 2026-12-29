@@ -64,9 +64,24 @@ func TestAllowedExtensionsRejectsUnsupportedGlob(t *testing.T) {
 }
 
 func TestSetCursorRejectsUnknownShape(t *testing.T) {
+	if err := SetCursorShape(12); err == nil {
+		t.Fatal("accepted a cursor image without a picture")
+	}
+	if err := SetCursorShape(lastCursorShape + 1); err == nil {
+		t.Fatal("shape past lastCursorShape was accepted")
+	}
 	if err := SetCursorShape(255); err == nil {
 		t.Fatal("unknown cursor shape was accepted")
 	}
+}
+
+func TestSetCursorGrabAndHiddenShapes(t *testing.T) {
+	for _, shape := range []uint8{10, 11, lastCursorShape} {
+		if err := SetCursorShape(shape); err != nil {
+			t.Fatalf("SetCursorShape(%d): %v", shape, err)
+		}
+	}
+	t.Cleanup(func() { _ = SetCursorShape(0) })
 }
 
 func TestSystemCStringRejectsNUL(t *testing.T) {
