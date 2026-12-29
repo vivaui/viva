@@ -577,10 +577,9 @@ func (painter *painter) updateHover(inside, secondaryPress bool) bool {
 // puts the caret there and a drag extends the selection from it; a Shift press
 // stretches the selection's fixed end to the click, from the caret when nothing
 // is selected. A finger's press places it in any field: the platform editor reads
-// the mouse only, and a phone has none. A finger held on a field selects the word
-// under it, as a phone's text field does. A press that has just moved the focus
-// into a one-line field is placed here
-// too (focusing): the platform editor was installed for the previous owner when the press
+// only mouse events. Holding a finger on a field selects the word under it.
+// A press that just focused a one-line field is handled here too (focusing).
+// The platform editor was installed for the previous owner when the press
 // arrived, so it never saw that press and the caret would stay where the field's value
 // left it. Later presses on the field, and their drags, are the platform editor's again.
 // It reports whether the selection changed.
@@ -1780,8 +1779,7 @@ func (painter *painter) applyCursor(next Cursor, image *gfx.CursorImage) error {
 			}
 		}
 	} else if painter.setCursor != nil {
-		// A target with no pointer to shape, a phone's, answers ErrUnsupported: there is
-		// nothing to show, and the window goes on.
+		// A backend without a cursor can decline the request.
 		if err := painter.setCursor(next); err != nil && !errors.Is(err, ErrUnsupported) {
 			return err
 		}

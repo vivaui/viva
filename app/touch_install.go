@@ -1,7 +1,7 @@
-//go:build !darwin || ios
+//go:build windows || (linux && !android) || (js && wasm)
 
 package app
 
-// Windows, Linux, the browser and phones report fingers: their windows read them
-// (touch.go). macOS has no touch screen, and a touchpad is a precise wheel there.
+// Windows, Linux and Web deliver touchscreen contacts. On macOS the
+// trackpad sends precise scroll events through the wheel path.
 func init() { installTouch() }

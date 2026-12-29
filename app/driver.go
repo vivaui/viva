@@ -513,8 +513,8 @@ func (driver *Driver) Cancel() error {
 }
 
 // TouchDown puts finger id on the screen at a point, TouchMove moves it and
-// TouchUp lifts it: the touches a phone or a touch screen reports. The runtime
-// reads them as it reads a finger in a window: a press waits for its tap
+// TouchUp lifts it. The runtime handles these events just like touchscreen
+// input in a window. A press waits for its tap
 // timeout, a finger that moves pans and flings, and one held still is a
 // secondary press. Advance moves the time a finger is held.
 func (driver *Driver) TouchDown(id int32, x, y float32) error {

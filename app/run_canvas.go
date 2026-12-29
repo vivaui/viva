@@ -3,7 +3,6 @@
 package app
 
 import (
-	"fmt"
 	"runtime"
 	"slices"
 	"sync"
@@ -30,9 +29,6 @@ func RunCanvas(config Config, canvas *gfx.Canvas) error {
 	}
 	if normalized.Watermark.Text != "" && !Supports(CapabilityWindowWatermark) {
 		reportUnsupportedWatermark()
-	}
-	if normalized.TextInput != nil && !nativeTextInputSupported {
-		return fmt.Errorf("%w: native text input", ErrUnsupported)
 	}
 	if runner == nil {
 		// A reload worker opens no window: it binds no Delivery and ends none.
@@ -333,9 +329,6 @@ func prepareNativeWindow(config Config, canvas *gfx.Canvas) (platform.Config, *p
 	normalized, err := config.normalize()
 	if err != nil {
 		return platform.Config{}, nil, nil, err
-	}
-	if normalized.TextInput != nil && !nativeTextInputSupported {
-		return platform.Config{}, nil, nil, fmt.Errorf("%w: native text input", ErrUnsupported)
 	}
 	if canvas == nil {
 		canvas = &gfx.Canvas{}

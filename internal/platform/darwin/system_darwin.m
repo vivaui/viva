@@ -1,5 +1,3 @@
-//go:build !ios
-
 #import <AppKit/AppKit.h>
 #import <CoreServices/CoreServices.h>
 #import <UserNotifications/UserNotifications.h>

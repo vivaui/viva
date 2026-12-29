@@ -1,5 +1,3 @@
-//go:build !ios
-
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 #include <math.h>

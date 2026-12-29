@@ -1,5 +1,3 @@
-//go:build linux && !android
-
 package linux
 
 // SetDockBadge does nothing: the desktops Viva runs on show a launcher icon,

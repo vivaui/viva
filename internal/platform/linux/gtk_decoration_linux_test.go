@@ -1,4 +1,4 @@
-//go:build linux && vivagtk && !android
+//go:build linux && vivagtk
 
 package linux
 

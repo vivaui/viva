@@ -1,4 +1,4 @@
-//go:build !windows && (!darwin || ios) && (!linux || android) && !(js && wasm)
+//go:build !windows && !darwin && !linux && !(js && wasm)
 
 package app
 

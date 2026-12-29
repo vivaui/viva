@@ -1,5 +1,3 @@
-//go:build !ios
-
 #include "watermark_darwin.h"
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>

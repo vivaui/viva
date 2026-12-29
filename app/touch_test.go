@@ -1,6 +1,7 @@
 package app
 
 import (
+	"runtime"
 	"testing"
 	"time"
 
@@ -8,9 +9,13 @@ import (
 	"github.com/vivaui/viva/internal/interaction"
 )
 
-// The touch runtime is tested on every platform, macOS included, where a
-// window does not install it.
-func init() { installTouch() }
+// Exercise the production registration on touchscreen platforms. Only
+// macOS needs the test to install a runtime that its windows never use.
+func init() {
+	if runtime.GOOS == "darwin" {
+		installTouch()
+	}
+}
 
 // touchFixture is a window with a button and a slider over a page that scrolls,
 // which records the clicks, presses and scrolls a finger causes.

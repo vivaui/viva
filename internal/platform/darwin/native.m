@@ -1,5 +1,3 @@
-//go:build !ios
-
 #import "core.h"
 #include <pthread.h>
 #include <stdlib.h>

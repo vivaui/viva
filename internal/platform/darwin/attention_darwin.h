@@ -1,5 +1,3 @@
-//go:build !ios
-
 #ifndef VIVA_ATTENTION_DARWIN_H
 #define VIVA_ATTENTION_DARWIN_H
 

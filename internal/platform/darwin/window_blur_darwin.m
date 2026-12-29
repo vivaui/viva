@@ -1,5 +1,3 @@
-//go:build !ios
-
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #include <math.h>

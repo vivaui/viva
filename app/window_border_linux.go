@@ -1,5 +1,3 @@
-//go:build linux && !android
-
 package app
 
 // windowBorderDrawnByViva is true on Linux, where custom-titlebar windows

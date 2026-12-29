@@ -1,5 +1,3 @@
-//go:build darwin && !ios
-
 package app
 
 // capabilityWindowBlur reports that Config.WindowBlur blurs what lies behind a

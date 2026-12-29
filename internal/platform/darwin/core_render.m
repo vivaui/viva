@@ -560,7 +560,7 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
     NSString *shown = [[NSString alloc] initWithBytes:bytes length:style.bytes encoding:NSUTF8StringEncoding];
     if (shown == nil) return shape;
     shape.length = (CFIndex)shown.length;
-    shape.line = viva_mono_fallback_line(shown, (VivaFont *)font, face, color);
+    shape.line = viva_mono_fallback_line(shown, (NSFont *)font, face, color);
     if (shape.line != NULL && shape.length > 0 && !(style.flags & VIVA_RUN_LIGATURES)) {
         shape.single = CFStringGetRangeOfComposedCharactersAtIndex((CFStringRef)shown, 0).length == shape.length;
     }
@@ -1121,7 +1121,7 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
     baseline -= ceil(_originY * pixelScale - 1e-4) / pixelScale;
     if (_mono) {
         // A fixed-pitch label is not proportional text: it keeps its own advances.
-        // The line carries the face's font (the VivaFont itself: looking it up again by
+        // The line carries the face's font (the NSFont itself: looking it up again by
         // name fails for the monospaced system font at a weight, whose name is private
         // to that instance, and CoreText answers with Times New Roman) and, for the
         // clusters no family of it draws, the installed fallback.
@@ -1182,7 +1182,7 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
             }
         }
         if (font == NULL) {
-            VivaFont *native = viva_mono_font(_fontSize, run->weight, _monoFace);
+            NSFont *native = viva_mono_font(_fontSize, run->weight, _monoFace);
             font = (CTFontRef)CFRetain(native);
             if (italic) {
                 CGAffineTransform slant = CGAffineTransformMake(1, 0, 0.2126, 1, 0, 0);

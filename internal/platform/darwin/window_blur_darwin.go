@@ -1,9 +1,7 @@
-//go:build darwin && !ios
-
 package darwin
 
 /*
-#cgo darwin,!ios LDFLAGS: -framework Cocoa -framework CoreGraphics
+#cgo darwin LDFLAGS: -framework Cocoa -framework CoreGraphics
 #include <stdlib.h>
 #include "native.h"
 */

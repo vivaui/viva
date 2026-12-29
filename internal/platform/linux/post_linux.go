@@ -1,5 +1,3 @@
-//go:build linux && !android
-
 package linux
 
 // Post runs fn on the event loop; it is safe from any goroutine.

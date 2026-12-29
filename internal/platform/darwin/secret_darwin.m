@@ -1,5 +1,3 @@
-//go:build !ios
-
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
 

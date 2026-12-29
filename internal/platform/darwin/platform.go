@@ -4,8 +4,7 @@
 package darwin
 
 /*
-#cgo darwin,!ios LDFLAGS: -framework Cocoa -framework CoreGraphics -framework CoreText -framework IOSurface -framework Metal -framework QuartzCore
-#cgo ios LDFLAGS: -framework Foundation -framework UIKit -framework CoreGraphics -framework CoreText -framework Metal -framework QuartzCore
+#cgo darwin LDFLAGS: -framework Cocoa -framework CoreGraphics -framework CoreText -framework IOSurface -framework Metal -framework QuartzCore
 #include <stdlib.h>
 #include "native.h"
 #include "web_darwin.h"

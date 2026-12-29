@@ -364,8 +364,7 @@ func (state *State) paintToolbar(canvas *gfx.Canvas, theme gfx.Theme, width floa
 	}
 	labelX := float32(148)
 	title := "Components"
-	// On a phone there is no room between the page arrows and the density and theme
-	// buttons for a breadcrumb; the page's own heading already names where you are.
+	// In narrow windows the page heading takes the place of the breadcrumb.
 	if titleWidth := width - labelX - 210; titleWidth >= 96 {
 		if state.page != 0 {
 			catalogButton := components.BeginButton(canvas, theme, hitPageCatalog, gfx.Rect{X: labelX, Y: top}).Small().SizeToFit("Components")
