@@ -5,6 +5,7 @@ package linux
 import (
 	"testing"
 	"time"
+	"unsafe"
 )
 
 func TestWaylandResizeSnapBackRecovery(t *testing.T) {
@@ -138,6 +139,68 @@ func TestWaylandResizeSnapBackRecovery(t *testing.T) {
 		}
 		if w.waylandResize.active {
 			t.Fatal("expired resize state should be cleared")
+		}
+	})
+
+	t.Run("newer real allocation before delayed snap-back clears ending state", func(t *testing.T) {
+		resizedTo = nil
+		queued = nil
+		app := &gtkApplication{g: g, wayland: true}
+		w := &gtkWindow{app: app, g: g, toplevel: 1, width: 900, height: 600, ratio: 1}
+
+		w.beginWaylandResize()
+		w.handleWaylandResizeAllocated(900, 710)
+		w.handleWaylandResizeAllocated(900, 720)
+		w.endWaylandResizeGrab()
+
+		// A real newer size arrives before the stale snap-back does.
+		if w.handleWaylandResizeAllocated(1100, 800) {
+			t.Fatal("newer real allocation must pass through")
+		}
+		if w.handleWaylandResizeAllocated(900, 710) {
+			t.Fatal("delayed snap-back after a newer real allocation must not be intercepted")
+		}
+		drain(app)
+		if len(resizedTo) != 0 {
+			t.Fatalf("no restore should be queued, got %v", resizedTo)
+		}
+	})
+
+	t.Run("no-op allocation at last size keeps ending state armed", func(t *testing.T) {
+		resizedTo = nil
+		queued = nil
+		app := &gtkApplication{g: g, wayland: true}
+		w := &gtkWindow{app: app, g: g, toplevel: 1, width: 900, height: 600, ratio: 1}
+
+		w.beginWaylandResize()
+		w.handleWaylandResizeAllocated(900, 710)
+		w.handleWaylandResizeAllocated(900, 720)
+		w.endWaylandResizeGrab()
+		if w.handleWaylandResizeAllocated(900, 720) {
+			t.Fatal("allocation at last size must not be intercepted")
+		}
+		if !w.handleWaylandResizeAllocated(900, 710) {
+			t.Fatal("expected snap-back after no-op allocation to be intercepted")
+		}
+		drain(app)
+		if len(resizedTo) != 1 || resizedTo[0] != [2]int32{900, 720} {
+			t.Fatalf("resizedTo = %v, want [[900 720]]", resizedTo)
+		}
+	})
+
+	t.Run("only ungrab crossing ends a resize drag", func(t *testing.T) {
+		app := &gtkApplication{g: g, wayland: true}
+		w := &gtkWindow{app: app, g: g, toplevel: 1, width: 900, height: 600, ratio: 1, area: 7}
+		w.beginWaylandResize()
+		e := gdkEventCrossing{Type: gdkEnterNotify, Mode: gdkCrossingGrab}
+		w.handleEvent(w.area, uintptr(unsafe.Pointer(&e)))
+		if w.waylandResize.ending {
+			t.Fatal("grab crossing must not end the resize drag")
+		}
+		e = gdkEventCrossing{Type: gdkEnterNotify, Mode: gdkCrossingUngrab}
+		w.handleEvent(w.area, uintptr(unsafe.Pointer(&e)))
+		if !w.waylandResize.ending {
+			t.Fatal("ungrab crossing should end the resize drag")
 		}
 	})
 

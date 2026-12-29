@@ -804,7 +804,14 @@ func (w *gtkWindow) handleWaylandResizeAllocated(width, height int32) bool {
 			})
 			return true
 		}
-		r.gen++
+		gen := r.gen + 1
+		if width != r.lastW || height != r.lastH {
+			// A real allocation arrived before any delayed snap-back: the
+			// drag is over, so later allocations must not be intercepted.
+			*r = waylandResizeState{gen: gen}
+			return false
+		}
+		r.gen = gen
 		return false
 	}
 	if width != r.lastW || height != r.lastH {
