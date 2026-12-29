@@ -50,3 +50,33 @@ func TestReleaseIdleHeapCollectsWhatIsWorthCollecting(t *testing.T) {
 		t.Fatal("the collector ran although the application turned it off")
 	}
 }
+
+// A window that keeps painting is left alone, and one that stopped is collected
+// once and then holds no timer.
+func TestIdleHeapWaitsForTheWindowToStopPainting(t *testing.T) {
+	defer debug.SetGCPercent(debug.SetGCPercent(1000))
+	debug.FreeOSMemory()
+	collections := func() uint32 {
+		var stats runtime.MemStats
+		runtime.ReadMemStats(&stats)
+		return stats.NumGC
+	}
+	idleTestHeap = make([]byte, 16<<20)
+	idleTestHeap = nil
+	before := collections()
+	var idle IdleHeap
+	for start := time.Now(); time.Since(start) < IdleTrimDelay+IdleTrimDelay/2; time.Sleep(50 * time.Millisecond) {
+		idle.Painted()
+	}
+	if got := collections(); got != before {
+		t.Fatalf("a window that was painting was collected %d times", got-before)
+	}
+	for deadline := time.Now().Add(3 * IdleTrimDelay); collections() == before; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("an idle window kept its garbage")
+		}
+	}
+	if idle.armed.Load() {
+		t.Error("an idle window still has a timer")
+	}
+}

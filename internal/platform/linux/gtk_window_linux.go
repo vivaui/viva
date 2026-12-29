@@ -16,6 +16,7 @@ import (
 // keyboard. A Wayland subsurface can present Vulkan or shared-memory buffers at
 // fractional scale. GTK drawing areas and native view cutouts use the CPU scene.
 type gtkWindow struct {
+	idle   platform.IdleHeap
 	app    *gtkApplication
 	g      *gtkLibrary
 	id     uintptr
@@ -583,6 +584,7 @@ func (w *gtkWindow) cleanup() {
 		return
 	}
 	w.closed = true
+	w.idle.Stop()
 	w.cancelFileDrag()
 	w.closeDecoration()
 	for _, v := range w.views {
@@ -910,6 +912,7 @@ func (w *gtkWindow) present(frame platform.Frame, err error) {
 		return
 	}
 	if dirty {
+		w.idle.Painted()
 		w.apply(merged)
 	}
 	if w.config.FramePresented != nil {

@@ -59,7 +59,7 @@ func newVulkanWindow(win *window, scale float32, clear platform.Color, rectangle
 	if err != nil {
 		return nil, err
 	}
-	return &vulkanWindow{renderer}, nil
+	return &vulkanWindow{renderer: renderer}, nil
 }
 
 // newWindowRasterizer makes the text services a Vulkan renderer draws glyphs with.
@@ -72,7 +72,18 @@ func newWindowRasterizer() (vulkan.TextRasterizer, error) {
 }
 
 // vulkanWindow adapts the Vulkan renderer to the window's seam (windowRenderer).
-type vulkanWindow struct{ renderer *vulkan.Renderer }
+type vulkanWindow struct {
+	renderer *vulkan.Renderer
+	// lastPresent is when it presented last, and trimDue says the garbage of
+	// that burst has not been looked at since.
+	lastPresent time.Time
+	trimDue     bool
+}
+
+func (window *vulkanWindow) presented(err error) error {
+	window.lastPresent, window.trimDue = time.Now(), true
+	return err
+}
 
 func (window *vulkanWindow) apply(frame platform.Frame) (bool, error) {
 	return window.renderer.Apply(frame)
@@ -80,8 +91,10 @@ func (window *vulkanWindow) apply(frame platform.Frame) (bool, error) {
 func (window *vulkanWindow) stage(frame platform.Frame) (bool, error) {
 	return window.renderer.Stage(frame)
 }
-func (window *vulkanWindow) present() error     { return window.renderer.Present() }
-func (window *vulkanWindow) presentFull() error { return window.renderer.PresentFull() }
+func (window *vulkanWindow) present() error { return window.presented(window.renderer.Present()) }
+func (window *vulkanWindow) presentFull() error {
+	return window.presented(window.renderer.PresentFull())
+}
 func (window *vulkanWindow) resize(width, height uint32) error {
 	return window.renderer.Resize(width, height)
 }
@@ -109,7 +122,13 @@ func (window *vulkanWindow) stats() rendererStats {
 func (window *vulkanWindow) close() { window.renderer.Close() }
 
 // The Vulkan renderer's buffers are the swapchain's, which the driver keeps;
-// it has nothing of its own to give back when idle or unmapped.
-func (window *vulkanWindow) trimDeadline() (time.Time, bool) { return time.Time{}, false }
-func (window *vulkanWindow) trimIdle()                       {}
-func (window *vulkanWindow) releaseUnmapped()                {}
+// it has nothing of its own to give back when idle or unmapped but the garbage
+// painting left on the Go heap.
+func (window *vulkanWindow) trimDeadline() (time.Time, bool) {
+	return window.lastPresent.Add(platform.IdleTrimDelay), window.trimDue
+}
+func (window *vulkanWindow) trimIdle() {
+	window.trimDue = false
+	platform.ReleaseIdleHeap()
+}
+func (window *vulkanWindow) releaseUnmapped() {}

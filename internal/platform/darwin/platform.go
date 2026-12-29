@@ -227,6 +227,7 @@ type runState struct {
 	// framePresented tells the runtime a frame it handed over is on the screen,
 	// so a present-paced frame clock asks for the next one only then.
 	framePresented    func()
+	idle              platform.IdleHeap
 	closeHandler      CloseRequestHandler
 	textHandler       TextHandler
 	textState         TextState
@@ -582,6 +583,7 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 		}
 	}
 	state.window = &nativeWindow{token: token, mode: config.WindowMode}
+	state.idle.Painted() // the frame the window opened with
 	if view := C.viva_application_window_view(token); view != nil {
 		if err := state.presentWindowBorderColor(view); err != nil {
 			C.viva_application_close_window(token)

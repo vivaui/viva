@@ -50,3 +50,49 @@ func ReleaseIdleHeap() {
 		releasingHeap.Store(false)
 	}()
 }
+
+// IdleHeap calls ReleaseIdleHeap once a window has not painted for
+// IdleTrimDelay, for a renderer that has no idle timer of its own. A burst of
+// painting arms one timer; an idle window has none. The zero value is ready.
+type IdleHeap struct {
+	painted atomic.Int64 // when the window painted last, since idleEpoch
+	armed   atomic.Bool
+	stopped atomic.Bool
+	timer   *time.Timer // written by Painted only, on the window's thread
+}
+
+var idleEpoch = time.Now()
+
+// Painted records that the window painted. It must run on the window's thread.
+func (idle *IdleHeap) Painted() {
+	idle.painted.Store(int64(time.Since(idleEpoch)))
+	if idle.stopped.Load() || !idle.armed.CompareAndSwap(false, true) {
+		return
+	}
+	if idle.timer == nil {
+		idle.timer = time.AfterFunc(IdleTrimDelay, idle.fire)
+		return
+	}
+	idle.timer.Reset(IdleTrimDelay)
+}
+
+func (idle *IdleHeap) fire() {
+	if idle.stopped.Load() {
+		return
+	}
+	painted := idle.painted.Load()
+	if rest := IdleTrimDelay - (time.Since(idleEpoch) - time.Duration(painted)); rest > 0 {
+		time.AfterFunc(rest, idle.fire)
+		return
+	}
+	idle.armed.Store(false)
+	if idle.painted.Load() != painted && idle.armed.CompareAndSwap(false, true) {
+		// It painted just now and found the timer still armed.
+		time.AfterFunc(IdleTrimDelay, idle.fire)
+		return
+	}
+	ReleaseIdleHeap()
+}
+
+// Stop ends it when the window closes.
+func (idle *IdleHeap) Stop() { idle.stopped.Store(true) }

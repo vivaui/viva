@@ -643,6 +643,7 @@ func vivaCloseRequested(handle C.uintptr_t, view unsafe.Pointer) {
 func vivaWindowClosed(handle C.uintptr_t) {
 	state := cgo.Handle(handle).Value().(*runState)
 	state.closed = true
+	state.idle.Stop()
 	if window := state.window; window != nil {
 		window.closed.Store(true)
 		window.finishDecoration(nil, fmt.Errorf("darwin: window closed before its decoration change completed"))
@@ -695,6 +696,9 @@ func presentFrame(state *runState, view unsafe.Pointer, frame Frame, syncRender 
 		// Before the frame, so the first translucent frame already carries the
 		// blur it was painted for.
 		state.applyWindowBlur()
+	}
+	if state != nil {
+		state.idle.Painted()
 	}
 	err := presentFrameOnce(state, view, frame, syncRender, compositionChanged)
 	if err == nil {
