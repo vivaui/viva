@@ -20,6 +20,10 @@ type TextSelectionState struct {
 	// order, as the last paint drew them; Offset is a byte offset in that text.
 	Selection TextSelection
 
+	// NoContextMenu suppresses the area's edit menu for both secondary
+	// presses and Shift+F10. Selection and copy shortcuts are unaffected.
+	NoContextMenu bool
+
 	id       gfx.ID
 	handlers Handlers
 	bound    *TextSelectionState // the state handlers were made for, so a copy of a state makes its own
@@ -188,7 +192,11 @@ func TextSelectionArea(state *TextSelectionState) Box {
 	}
 	state.page = p
 	p.keepTextSelection(state)
-	ContextMenuAt(b, &state.menuOpen, state.menuAt, state.menuBody)
+	if state.NoContextMenu {
+		state.menuOpen = false
+	} else {
+		ContextMenuAt(b, &state.menuOpen, state.menuAt, state.menuBody)
+	}
 	return b
 }
 
@@ -391,6 +399,10 @@ func (s *TextSelectionState) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	switch event.Kind {
 	case gfx.PointerDown:
 		if event.Button == gfx.PointerButtonSecondary {
+			if s.NoContextMenu {
+				// Do not pass the press to a surface underneath a preview.
+				return gfx.EventResult{Handled: true}
+			}
 			s.menuOpen, s.menuAt = true, at
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: s.id}
 		}
@@ -473,6 +485,9 @@ func (s *TextSelectionState) onKey(event gfx.KeyEvent) gfx.EventResult {
 	case gfx.KeyF10:
 		if event.Modifiers != gfx.ModifierShift || s.canvas == nil {
 			return gfx.EventResult{}
+		}
+		if s.NoContextMenu {
+			return gfx.EventResult{Handled: true}
 		}
 		if bounds, ok := s.canvas.HitBounds(s.id); ok {
 			s.menuOpen, s.menuAt = true, gfx.Point{X: bounds.X, Y: bounds.Y + bounds.Height}
