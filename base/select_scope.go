@@ -25,12 +25,14 @@ type selectInputs struct {
 	labels                           []string
 	disabled                         []bool
 	selected, first, visible, chosen int
+	layer                            uint16
 	open                             bool
 	listMaxWidth, listMaxHeight      float32
 }
 
 func (saved *selectInputs) capture(s *SelectState) {
 	saved.trigger, saved.selected, saved.first, saved.visible, saved.chosen = s.trigger, s.selected, s.First, s.Visible, s.chosen
+	saved.layer = s.layer
 	saved.open, saved.listMaxWidth, saved.listMaxHeight = s.Open, s.listMaxWidth, s.listMaxHeight
 	saved.labels = append(saved.labels[:0], s.labels...)
 	saved.disabled = append(saved.disabled[:0], s.disabled...)
@@ -39,6 +41,7 @@ func (saved *selectInputs) capture(s *SelectState) {
 func (s *SelectState) sameInputs(saved *selectInputs) bool {
 	return saved.open == s.Open && saved.first == s.First && saved.visible == s.Visible &&
 		saved.selected == s.selected && saved.chosen == s.chosen && saved.trigger == s.trigger &&
+		saved.layer == s.layer &&
 		saved.listMaxWidth == s.listMaxWidth && saved.listMaxHeight == s.listMaxHeight &&
 		slices.Equal(saved.labels, s.labels) && slices.Equal(saved.disabled, s.disabled)
 }

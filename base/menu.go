@@ -708,7 +708,14 @@ func (m *MenuItems) draw(d *DrawContext) {
 // whose label begins with the letters typed, and closes a Menu on Tab, from its
 // items or from its anchor; Shift+F10 on the target of a ContextMenu opens it.
 func (p *Page) MenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	trap := gfx.ID{}
+	if p.View.Frame != nil && p.View.Frame.Surface != nil {
+		trap = p.View.Frame.Surface.TrappedFocusScope()
+	}
 	for i, m := range p.menus {
+		if !trap.IsZero() && trap != m.root.scope.At(MenuFocus) {
+			continue
+		}
 		// The keys are the menu's from its items, from its anchor, and, for the
 		// last one opened, from nowhere: its focus trap takes the focus from the
 		// anchor as it opens, and the first arrow goes into it.
@@ -721,7 +728,12 @@ func (p *Page) MenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		_, inside := event.Target.In(m.scope)
 		// A context menu is modal: its arrows move through it from wherever the focus is,
 		// as a menu opened at a point of the window has no control of its own to be on.
-		last := i == len(p.menus)-1 && (event.Target.IsZero() || m.context)
+		// Focus placed on a non-modal overlay composited above the menu keeps its keys.
+		menuLayer := m.layer
+		if m.f != nil {
+			menuLayer = max(menuLayer, m.f.popupLayer)
+		}
+		last := i == len(p.menus)-1 && (event.Target.IsZero() || m.context && !p.targetAboveLayer(event.Target, menuLayer))
 		if !inside && !last && (event.Target != trigger || trigger.IsZero()) {
 			continue
 		}
@@ -776,6 +788,19 @@ func (p *Page) MenuKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	return gfx.EventResult{}, false
 }
 
+func (p *Page) targetAboveLayer(target gfx.ID, layer uint16) bool {
+	if target.IsZero() || p.View.Frame == nil || p.View.Frame.Surface == nil {
+		return false
+	}
+	hits := p.View.Frame.Surface.Hits()
+	for k := len(hits) - 1; k >= 0; k-- {
+		if hits[k].ID == target && !hits[k].IsLabel {
+			return hits[k].Layer > layer
+		}
+	}
+	return false
+}
+
 func (m *MenuItems) mnemonicMatch(text string, from gfx.ID) (gfx.ID, bool) {
 	r, size := utf8.DecodeRuneInString(text)
 	if r == utf8.RuneError || size != len(text) {
@@ -824,7 +849,14 @@ func (m *MenuItems) submenuKey(event gfx.KeyEvent, inside bool) (gfx.EventResult
 
 // menuAtWheel is the open Menu the wheel is over, without scrolling it.
 func (p *Page) menuAtWheel(event gfx.ScrollEvent) *MenuItems {
+	trap := gfx.ID{}
+	if p.View.Frame != nil && p.View.Frame.Surface != nil {
+		trap = p.View.Frame.Surface.TrappedFocusScope()
+	}
 	for _, m := range p.menus {
+		if !trap.IsZero() && trap != m.root.scope.At(MenuFocus) {
+			continue
+		}
 		if _, inside := event.Target.In(m.scope); inside {
 			return m
 		}

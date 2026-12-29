@@ -241,19 +241,47 @@ func (canvas *Canvas) Embed(child *Canvas, origin Point, mount Scope) {
 // keyboard for the whole host, such as the active pane of a split; a view that must
 // not take focus leaves its state on its own canvas. A value the child did not set
 // changes nothing on the host, so adopting a quiet view is a no-op.
+func saturatingAddLayer(base, offset uint16) uint16 {
+	if offset > ^uint16(0)-base {
+		return ^uint16(0)
+	}
+	return base + offset
+}
+
 func (canvas *Canvas) AdoptEmbedded(child *Canvas, mount Scope) {
 	if child == nil || child == canvas {
 		return
 	}
 	tree := canvas.Tree()
+	baseLayer := canvas.currentLayer()
+	baseLayerDepth := len(canvas.layers)
+	baseScopeDepth := len(canvas.focusScopes)
 	if scope := child.TrappedFocusScope(); !scope.IsZero() {
-		canvas.TrapFocus(tree.MountID(mount, scope))
+		layer := saturatingAddLayer(baseLayer, child.trapClaim.layer)
+		ld := baseLayerDepth + child.trapClaim.layerDepth
+		sd := baseScopeDepth + child.trapClaim.scopeDepth
+		if canvas.trapClaim.wins(layer, ld, sd) {
+			canvas.trappedScope = tree.MountID(mount, scope)
+			canvas.trapClaim.set(layer, ld, sd)
+		}
 	}
 	if focus := child.InitialFocus(); !focus.IsZero() {
-		canvas.SetInitialFocusWithVisibility(tree.MountID(mount, focus), child.InitialFocusVisible())
+		layer := saturatingAddLayer(baseLayer, child.initialClaim.layer)
+		ld := baseLayerDepth + child.initialClaim.layerDepth
+		sd := baseScopeDepth + child.initialClaim.scopeDepth
+		if canvas.initialClaim.wins(layer, ld, sd) {
+			canvas.initialFocus, canvas.initialFocusVisible = tree.MountID(mount, focus), child.InitialFocusVisible()
+			canvas.initialClaim.set(layer, ld, sd)
+		}
 	}
 	if target := child.EscapeTarget(); !target.IsZero() {
-		canvas.SetEscapeTarget(tree.MountID(mount, target))
+		layer := saturatingAddLayer(baseLayer, child.escapeClaim.layer)
+		ld := baseLayerDepth + child.escapeClaim.layerDepth
+		sd := baseScopeDepth + child.escapeClaim.scopeDepth
+		if canvas.escapeClaim.wins(layer, ld, sd) {
+			canvas.escapeTarget = tree.MountID(mount, target)
+			canvas.escapeClaim.set(layer, ld, sd)
+		}
 	}
 	if request := child.FocusRequest(); !request.IsZero() {
 		canvas.RequestFocus(tree.MountID(mount, request))

@@ -75,6 +75,7 @@ type Picker struct {
 	handlers  ui.Handlers
 	drawFn    func(*ui.DrawContext)
 	controlID gfx.ID
+	canvas    *gfx.Canvas
 }
 
 // New returns a picker for state.
@@ -104,6 +105,11 @@ func (p *Picker) View(spec Spec) ui.Box {
 }
 
 func (p *Picker) key(event gfx.KeyEvent) gfx.EventResult {
+	if event.Key == gfx.KeyEscape && p.State != nil && p.State.Open && p.canvas != nil {
+		if esc := p.canvas.EscapeTarget(); !esc.IsZero() && esc != p.spec.DismissID {
+			return gfx.EventResult{}
+		}
+	}
 	result := p.State.Menu.Key(event, p.State.Open)
 	if result.Opened {
 		p.State.Open = true
@@ -134,6 +140,7 @@ func (p *Picker) scroll(event gfx.ScrollEvent) gfx.EventResult {
 }
 
 func (p *Picker) draw(d *ui.DrawContext) {
+	p.canvas = d.Canvas
 	p.controlID = d.Node.ID
 	state := p.State
 	separator := p.spec.Separator

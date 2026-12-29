@@ -51,6 +51,13 @@ type DrawerOptions struct {
 	// sidebar runs under the traffic lights; the title and the close button
 	// begin under it, as far as the panel reaches into it. Zero is nothing.
 	HeaderInset float32
+	// NoBackdrop omits the full-viewport dimming scrim behind the panel.
+	NoBackdrop bool
+	// NoDismissOnOutside omits the full-viewport dismiss target behind the panel
+	// so presses outside the drawer pass through to the underlying page without
+	// triggering DismissID. Escape still routes to DismissID (or CloseID when
+	// DismissID is zero) unless [Drawer.Disabled] is set.
+	NoDismissOnOutside bool
 }
 
 func absFloat32(value float32) float32 {
@@ -126,15 +133,17 @@ func (drawer Drawer) Begin(title, description string) DrawerLayout {
 	var scratch overlayLines
 	layout, lines := drawer.layout(&scratch, description)
 	content := layout.Content
-	// The scrim fades as a swipe takes the panel toward its edge.
-	drawer.canvas.BeginPresence(key, overlayBackdropPart, scrimPresence(drawer.theme, drawerDuration, gfx.EaseSettle), centerOf(drawer.viewport))
-	scrim := overlayBackdrop(drawer.theme)
-	if extent := drawer.extent(content); drawer.options.Offset > 0 && extent > 0 {
-		scrim.Alpha *= max(1-drawer.options.Offset/extent, 0)
+	if !drawer.options.NoBackdrop {
+		// The scrim fades as a swipe takes the panel toward its edge.
+		drawer.canvas.BeginPresence(key, overlayBackdropPart, scrimPresence(drawer.theme, drawerDuration, gfx.EaseSettle), centerOf(drawer.viewport))
+		scrim := overlayBackdrop(drawer.theme)
+		if extent := drawer.extent(content); drawer.options.Offset > 0 && extent > 0 {
+			scrim.Alpha *= max(1-drawer.options.Offset/extent, 0)
+		}
+		drawer.canvas.Fill(drawer.viewport, scrim)
+		drawer.canvas.EndPresence()
 	}
-	drawer.canvas.Fill(drawer.viewport, scrim)
-	drawer.canvas.EndPresence()
-	if !drawer.options.DismissID.IsZero() {
+	if !drawer.options.DismissID.IsZero() && !drawer.options.NoDismissOnOutside {
 		drawer.canvas.HitWithOptions(drawer.options.DismissID, drawer.viewport, "Dismiss drawer", gfx.HitOptions{Role: gfx.RoleButton, Disabled: drawer.disabled, SkipFocus: true, Backdrop: true})
 	}
 	look := dialogRecipe(&drawer.theme)

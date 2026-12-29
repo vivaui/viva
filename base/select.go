@@ -28,6 +28,7 @@ type SelectState struct {
 	scope    gfx.Scope
 	selected int
 	Visible  int
+	layer    uint16
 	trigger  gfx.ID // the trigger's hit: the application's id when it named one
 	// chosen is 1 + the option a key chose, reported by the next Picked and
 	// cleared then; 0 when no key chose one.
@@ -458,6 +459,7 @@ func (f *Frame) SelectBase(scope gfx.Scope, state *SelectState, labels []string,
 	// The state keeps its own labels: the ones it is given belong to the paint.
 	state.labels = append(state.labels[:0], labels...)
 	state.scope, state.selected, state.Visible = scope, selected, d.Visible
+	state.layer = d.layer
 	if state.Open && len(labels) > 0 {
 		state.First = min(max(state.First, 0), len(labels)-d.Visible)
 		height := float32(selectPad + selectItem*d.Visible)
@@ -765,11 +767,18 @@ func (d *SelectDecl) pickIn() (int, bool) {
 // selectKey gives the keys of a focused trigger or an open option to its Select:
 // Enter, Space, the arrows and Home/End open and move its list, and Enter chooses.
 func (p *Page) selectKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	var esc gfx.ID
+	if event.Key == gfx.KeyEscape && p.View.Frame != nil && p.View.Frame.Surface != nil {
+		esc = p.View.Frame.Surface.EscapeTarget()
+	}
 	for _, state := range p.selects {
 		if state.scope == 0 {
 			continue
 		}
 		if _, ok := event.Target.In(state.scope); !ok {
+			continue
+		}
+		if event.Key == gfx.KeyEscape && state.Open && !esc.IsZero() && esc != state.scope.At(len(state.labels)+1) {
 			continue
 		}
 		result := state.Key(event)
@@ -783,6 +792,14 @@ func (p *Page) selectKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 
 // triggerID is the id the trigger paints: the application's when it named one.
 func (d *SelectDecl) TriggerID(count int) gfx.ID { return d.state.TriggerID(count) }
+
+// focusScope is the focus scope the open Select list claims while open.
+func (s *SelectState) focusScope() gfx.ID {
+	if s.scope == 0 || len(s.labels) == 0 {
+		return gfx.ID{}
+	}
+	return s.scope.At(len(s.labels) + 2)
+}
 
 // triggerID is the trigger's identity for the keys, which see no declaration. It is
 // a ui bridge, not application API.

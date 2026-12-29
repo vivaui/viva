@@ -13,6 +13,10 @@ type PopoverSpec struct {
 	// of a press outside the panel, of Escape and, unless KeepOpenOnAnchor, of a press
 	// on the anchor: Dismissed reports it.
 	Scope, DismissID gfx.ID
+	// Layer is the compositing layer of the popover surface. Zero chooses two
+	// above the surrounding widget or popup layer, matching [DialogSpec.Layer], so
+	// a Popover opened inside a Dialog or Drawer stays above it.
+	Layer uint16
 	// InitialFocusID, when set, takes the keyboard as the panel opens. It is asked
 	// once, as AutoFocus is, and not again while the panel stays open, so the user
 	// can move the focus inside it without the next paint pulling it back.
@@ -90,6 +94,81 @@ type PopoverDecl struct {
 
 func (d *PopoverDecl) AnchorBounds(f *Frame) Rect {
 	return (PopupAnchor{node: d.Anchor, retained: d.anchor}).bounds(f)
+}
+
+// HasModalOverlay reports whether the frame or its canvas has an active modal
+// focus trap, independent of the order in which floating overlays paint.
+func HasModalOverlay(f *Frame) bool {
+	if f == nil {
+		return false
+	}
+	if f.Surface != nil && !f.Surface.TrappedFocusScope().IsZero() {
+		return true
+	}
+	if w, _ := f.controls.(*Widgets); w != nil {
+		for _, i := range f.Floats {
+			n := &f.Nodes[i]
+			switch {
+			case n.Flags&flagDialog != 0:
+				d := &w.dialogs[n.Aux]
+				if !d.spec.Scope.IsZero() && n.Rect.Width > 0 && n.Rect.Height > 0 {
+					return true
+				}
+			case n.Flags&flagAlertDialog != 0:
+				d := &w.alertDialogs[n.Aux]
+				if !d.spec.Scope.IsZero() && n.Rect.Width > 0 && n.Rect.Height > 0 {
+					return true
+				}
+			case n.Flags&flagDrawer != 0:
+				d := &w.drawers[n.Aux]
+				bounds := d.viewport
+				if bounds.Width <= 0 || bounds.Height <= 0 {
+					bounds = n.Rect
+				}
+				if !d.spec.NonModal && !d.spec.scope.IsZero() && bounds.Width > 0 && bounds.Height > 0 {
+					return true
+				}
+			}
+		}
+		for i := range w.selects {
+			if w.selects[i].popup >= 0 && len(w.selects[i].labels) > 0 {
+				return true
+			}
+		}
+	}
+	if p := f.page; p != nil {
+		for _, m := range p.menus {
+			if m.open != nil && *m.open {
+				if _, h := m.Size(); h > 0 {
+					return true
+				}
+			}
+		}
+		for _, s := range p.combos {
+			if s.list.Open && !s.disabled {
+				return true
+			}
+		}
+		for _, r := range p.pickers {
+			s := r.state
+			if s == nil || !s.open || s.live {
+				continue
+			}
+			if s.placeNode >= 0 && int(s.placeNode) < len(f.Nodes) && f.Disabled(&f.Nodes[s.placeNode]) {
+				continue
+			}
+			if tr := s.triggerRect(f); tr.Width <= 0 || tr.Height <= 0 {
+				continue
+			}
+			return true
+		}
+		for _, s := range p.selects {
+			if s.Open && len(s.labels) > 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // popoverPart declares fn on the Popover's layer, as dialogPart does for a Dialog:

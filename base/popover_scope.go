@@ -114,7 +114,10 @@ func (r *popoverRoute) render(body func()) bool {
 	panel := c.f.retainedPopover(&r.anchor, r.spec)
 	p.SetScope(panel.i, r.scope)
 	r.panel = panel
-	layer := max(c.f.WidgetLayer(), c.f.GetPopupLayer()) + 2
+	layer := r.spec.Layer
+	if layer == 0 {
+		layer = max(c.f.WidgetLayer(), c.f.GetPopupLayer()) + 2
+	}
 	contents := func() { r.declareContents(body) }
 	if r.layer != 0 && r.layer != layer {
 		fresh := p.ctx.freshMemos

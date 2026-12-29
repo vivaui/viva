@@ -129,6 +129,7 @@ type painter struct {
 	publishedHits      []gfx.Hit
 	publishedFocus     gfx.ID
 	publishedTrap      gfx.ID
+	publishedTrapLayer uint16
 	publishedInitial   gfx.ID
 	publishedEscape    gfx.ID
 	publishedRequest   gfx.ID
@@ -2230,6 +2231,7 @@ func (painter *painter) regionStructuresUnchanged() bool {
 	}
 	if painter.focus.Focused() != painter.publishedFocus ||
 		painter.canvas.TrappedFocusScope() != painter.publishedTrap ||
+		painter.canvas.TrappedFocusLayer() != painter.publishedTrapLayer ||
 		painter.canvas.InitialFocus() != painter.publishedInitial ||
 		painter.canvas.EscapeTarget() != painter.publishedEscape ||
 		painter.canvas.FocusRequest() != painter.publishedRequest ||
@@ -2276,6 +2278,7 @@ func (painter *painter) structuresUnchanged() bool {
 	}
 	if painter.focus.Focused() != painter.publishedFocus ||
 		painter.canvas.TrappedFocusScope() != painter.publishedTrap ||
+		painter.canvas.TrappedFocusLayer() != painter.publishedTrapLayer ||
 		painter.canvas.InitialFocus() != painter.publishedInitial ||
 		painter.canvas.EscapeTarget() != painter.publishedEscape ||
 		painter.canvas.FocusRequest() != painter.publishedRequest ||
@@ -2363,7 +2366,7 @@ func (painter *painter) diffHits() *hitDiff {
 		// without changing the node count. A label gaining or losing words
 		// can change which of several labels supplies the accessible name.
 		diff.patchable = now.ID == was.ID && now.IsLabel == was.IsLabel &&
-			now.Scope == was.Scope && now.Presentational == was.Presentational &&
+			now.Scope == was.Scope && now.Layer == was.Layer && now.Presentational == was.Presentational &&
 			now.Block == was.Block && now.MovesWindow == was.MovesWindow &&
 			now.Backdrop == was.Backdrop && (!now.IsLabel || (now.Label == "") == (was.Label == ""))
 		if !diff.patchable {
@@ -2392,6 +2395,7 @@ func (painter *painter) recordHitStructures() {
 	painter.hitChanges.first, painter.hitChanges.end = 0, 0
 	painter.publishedFocus = painter.focus.Focused()
 	painter.publishedTrap = painter.canvas.TrappedFocusScope()
+	painter.publishedTrapLayer = painter.canvas.TrappedFocusLayer()
 	painter.publishedInitial = painter.canvas.InitialFocus()
 	painter.publishedEscape = painter.canvas.EscapeTarget()
 	painter.publishedRequest = painter.canvas.FocusRequest()
@@ -2470,7 +2474,7 @@ func (painter *painter) indexSemantics(hits []gfx.Hit) {
 	if cap(sources) == 0 {
 		sources = slices.Grow(sources, len(hits))
 	}
-	trap := painter.canvas.TrappedFocusScope()
+	trap := interaction.ResolveTrap(hits, painter.canvas.TrappedFocusScope(), painter.canvas.TrappedFocusLayer())
 	needsMap := false
 	for i := range hits {
 		h := &hits[i]
@@ -2488,7 +2492,7 @@ func (painter *painter) indexSemantics(hits []gfx.Hit) {
 			} else if i+1 == len(hits) || hits[i+1].ID != h.ID || hits[i+1].IsLabel {
 				needsMap = true
 			}
-		case h.Backdrop, !trap.IsZero() && h.Scope != trap:
+		case h.Backdrop, !trap.Allows(hits, i):
 		default:
 			source := semanticSource{control: i, label: -1}
 			if i > 0 {

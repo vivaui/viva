@@ -1273,7 +1273,7 @@ func (p *Page) ListWheelX(event gfx.ScrollEvent) (moved, only bool) {
 			continue
 		}
 		route := in.f.scrollRouteFor(in.Scroll)
-		if route == nil || !pointInRect(event.X, event.Y, route.visible) || panel >= 0 && route.root != panel {
+		if route == nil || !pointInRect(event.X, event.Y, route.visible) || panel >= 0 && route.root != panel || !in.f.rootAvailable(route.root) {
 			continue
 		}
 		viewport := s.scrollViewportWidth()

@@ -9,6 +9,40 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+func TestToastDoesNotStealEscapeFromOpenOverlay(t *testing.T) {
+	var canvas gfx.Canvas
+	viewport := gfx.Rect{Width: 1000, Height: 700}
+
+	dialog := BeginDialog(&canvas, gfx.LightTheme(), viewport, DialogOptions{
+		Layer: 12, Scope: gfx.Item(10), DismissID: gfx.Item(11), CloseID: gfx.Item(12),
+	})
+	dialog.Begin("Settings", "Edit settings.")
+	dialog.End()
+
+	PaintToast(&canvas, gfx.LightTheme(), viewport, ToastSnapshot{Title: "Saved"}, ToastOptions{
+		Layer: 65527, Scope: gfx.Item(20), DismissID: gfx.Item(21),
+	})
+	if got := canvas.EscapeTarget(); got != gfx.Item(11) {
+		t.Fatalf("PaintToast stole Escape from dialog: got %v, want 11", got)
+	}
+
+	PaintSonner(&canvas, gfx.LightTheme(), viewport, []SonnerToast{
+		{Snapshot: ToastSnapshot{Title: "Synced"}, Scope: gfx.Item(30), DismissID: gfx.Item(31)},
+	}, SonnerOptions{Layer: 65527})
+	if got := canvas.EscapeTarget(); got != gfx.Item(11) {
+		t.Fatalf("PaintSonner stole Escape from dialog: got %v, want 11", got)
+	}
+
+	// Standalone toast still claims Escape when no overlay is open.
+	canvas.Reset()
+	PaintToast(&canvas, gfx.LightTheme(), viewport, ToastSnapshot{Title: "Saved"}, ToastOptions{
+		Layer: 65527, Scope: gfx.Item(20), DismissID: gfx.Item(21),
+	})
+	if got := canvas.EscapeTarget(); got != gfx.Item(21) {
+		t.Fatalf("standalone toast Escape = %v, want 21", got)
+	}
+}
+
 func TestToastPaintsOnlyCallerSnapshot(t *testing.T) {
 	var canvas gfx.Canvas
 	viewport := gfx.Rect{Width: 1000, Height: 700}

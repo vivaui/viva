@@ -23,6 +23,7 @@ func drawerDeclComponent(spec *DrawerDecl, Surface *gfx.Canvas, Palette Theme, b
 		Layer: layer, Scope: spec.GetScope(), DismissID: spec.GetDismiss(), CloseID: spec.GetClose(),
 		Side: drawerSideComponent(spec.Side), ContentExtent: spec.Size, InitialFocusID: spec.InitialFocus,
 		HandleID: spec.GetHandle(), Offset: spec.GetOffset(), HeaderInset: titlebarHeight(Surface),
+		NoBackdrop: spec.NoBackdrop, NoDismissOnOutside: spec.NoDismissOnOutside,
 	})
 	if spec.Swipe {
 		drawer = drawer.WithHandle()
@@ -58,6 +59,7 @@ func drawerComponent(spec *DrawerDeclaration, surface *gfx.Canvas, palette Theme
 		Layer: layer, Scope: spec.GetScope(), DismissID: spec.GetDismiss(), CloseID: spec.GetClose(),
 		Side: drawerSideComponent(spec.Side), ContentExtent: spec.Size, InitialFocusID: spec.InitialFocus,
 		HandleID: spec.GetHandle(), Offset: spec.GetOffset(), HeaderInset: titlebarHeight(surface),
+		NoBackdrop: spec.NoBackdrop, NoDismissOnOutside: spec.NoDismissOnOutside,
 	})
 	if spec.Swipe {
 		drawer = drawer.WithHandle()

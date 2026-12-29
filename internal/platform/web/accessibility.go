@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/interaction"
 )
 
 const accessibilityIDPrefix = "viva-canvas-hit-"
@@ -41,8 +42,13 @@ type accessibilityDescription struct {
 	Sort            string
 }
 
-func describeAccessibility(destination []accessibilityDescription, hits []gfx.Hit, activeScope gfx.ID) []accessibilityDescription {
+func describeAccessibility(destination []accessibilityDescription, hits []gfx.Hit, activeScope gfx.ID, activeLayers ...uint16) []accessibilityDescription {
 	destination = destination[:0]
+	var activeLayer uint16
+	if len(activeLayers) > 0 {
+		activeLayer = activeLayers[0]
+	}
+	trap := interaction.ResolveTrap(hits, activeScope, activeLayer)
 	// A label is not a node of its own: its words name the control with its
 	// identity, as <label for> names an input. Collect them first so the control
 	// is described once, with that name, instead of being replaced by a label
@@ -60,7 +66,7 @@ func describeAccessibility(destination []accessibilityDescription, hits []gfx.Hi
 			names[label.ID] = label.Label
 		}
 	}
-	for _, hit := range hits {
+	for index, hit := range hits {
 		if hit.Block || hit.MovesWindow || hit.IsLabel || hit.Presentational {
 			continue // an occluder, a move region, a label of another node, or a pointer region
 		}
@@ -85,7 +91,7 @@ func describeAccessibility(destination []accessibilityDescription, hits []gfx.Hi
 			ReadOnly:  hit.ReadOnly,
 			Invalid:   hit.Invalid,
 			Secure:    hit.Secure,
-			Hidden:    !activeScope.IsZero() && hit.Scope != activeScope,
+			Hidden:    !trap.Allows(hits, index),
 
 			Expandable:  hit.Expandable,
 			Description: accessibilityDescribedBy(hit.Hint, hit.Description),

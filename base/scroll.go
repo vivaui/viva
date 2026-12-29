@@ -699,12 +699,6 @@ func (View *View) Wheel(event gfx.ScrollEvent) gfx.EventResult {
 // manual reports that the pointer is over a ScrollAt area, whose wheel is the
 // application's: the event comes back unhandled.
 func (f *Frame) wheelArea(panel int32, event gfx.ScrollEvent) (result gfx.EventResult, manual bool) {
-	// A focus trap covers the areas painted outside its scope: the pointer does not
-	// reach them, so neither does the wheel, however they lie under the pointer.
-	trap := gfx.ID{}
-	if f.Surface != nil {
-		trap = f.Surface.TrappedFocusScope()
-	}
 	if event.Phase == gfx.ScrollPhaseEnd {
 		// The finger lifted wherever it is now: whatever it held lets go.
 		result := gfx.EventResult{}
@@ -720,7 +714,7 @@ func (f *Frame) wheelArea(panel int32, event gfx.ScrollEvent) (result gfx.EventR
 	finger := event.Phase != gfx.ScrollPhaseWheel
 	for i := len(f.scrollRoutes) - 1; i >= 0; i-- {
 		route := &f.scrollRoutes[i]
-		if !trap.IsZero() && route.state.scope != trap {
+		if !f.rootAvailable(route.root) {
 			continue
 		}
 		if !pointInRect(event.X, event.Y, route.visible) || panel >= 0 && route.root != panel {
@@ -742,11 +736,10 @@ func (f *Frame) wheelArea(panel int32, event gfx.ScrollEvent) (result gfx.EventR
 		// page beneath it.
 		for i := len(f.scrollRoutes) - 1; i >= 0; i-- {
 			route := &f.scrollRoutes[i]
-			if route.manual || panel >= 0 && route.root != panel {
+			if route.manual || panel >= 0 && route.root != panel || !f.rootAvailable(route.root) {
 				continue
 			}
-			if s := route.state; s.Max() > 0 && pointInRect(event.X, event.Y, route.visible) &&
-				(trap.IsZero() || s.scope == trap) {
+			if s := route.state; s.Max() > 0 && pointInRect(event.X, event.Y, route.visible) {
 				return s.Wheel(event), false
 			}
 		}
@@ -755,31 +748,146 @@ func (f *Frame) wheelArea(panel int32, event gfx.ScrollEvent) (result gfx.EventR
 }
 
 // wheelPanel is the root of the panel under the pointer (x, y) that keeps the wheel
-// from the page painted beneath it, the last painted of them when several are: an
-// open Popover's panel, a Dialog, an AlertDialog or a Drawer. Dialogs and modal
-// drawers include their scrim; a non-modal drawer leaves the page beside its content
-// within reach. It is -1 when the pointer is over none. An application's Overlay
-// leaves the wheel to the application.
+// from the page painted beneath it, the highest-layered of them (breaking ties by
+// reverse declaration order, last declared first) when several are: an open
+// Popover's panel, a Dialog, an AlertDialog or a Drawer. Dialogs and modal drawers
+// include their scrim; a non-modal drawer leaves the page beside its content within
+// reach. It is -1 when the pointer is over none. An application's Overlay leaves
+// the wheel to the application.
 func (f *Frame) wheelPanel(x, y float32) int32 {
+	panel, _ := f.wheelPanelInfo(x, y)
+	return panel
+}
+
+func (f *Frame) wheelPanelInfo(x, y float32) (panel int32, layer uint16) {
+	best := int32(-1)
+	var bestLayer uint16
 	for k := len(f.Floats) - 1; k >= 0; k-- {
 		i := f.Floats[k]
 		n := &f.Nodes[i]
 		if n.Flags&(flagPopover|flagDialog|flagAlertDialog|flagDrawer) == 0 {
 			continue
 		}
+		if !f.rootAvailable(i) {
+			continue
+		}
 		r := n.Rect
-		if n.Flags&flagDrawer != 0 {
+		var l uint16
+		switch {
+		case n.Flags&flagDrawer != 0:
 			d := &WidgetsOf(f).drawers[n.Aux]
 			r = d.viewport
 			if d.spec.NonModal {
 				r = d.content
 			}
+			l = d.layer
+		case n.Flags&flagPopover != 0:
+			l = WidgetsOf(f).popovers[n.Aux].layer
+		case n.Flags&flagDialog != 0:
+			l = WidgetsOf(f).dialogs[n.Aux].layer
+		case n.Flags&flagAlertDialog != 0:
+			l = WidgetsOf(f).alertDialogs[n.Aux].layer
 		}
-		if pointInRect(x, y, r) {
-			return i
+		if pointInRect(x, y, r) && (best < 0 || l > bestLayer) {
+			best = i
+			bestLayer = l
 		}
 	}
-	return -1
+	return best, bestLayer
+}
+
+// rootScope returns the focus scope owned by a floating root element, or zero
+// when root is the page or carries no focus scope.
+func (f *Frame) rootScope(root int32) gfx.ID {
+	if root < 0 || int(root) >= len(f.Nodes) {
+		return gfx.ID{}
+	}
+	n := &f.Nodes[root]
+	if !n.FocusScope.IsZero() {
+		return n.FocusScope
+	}
+	w, _ := f.controls.(*Widgets)
+	if w == nil {
+		return gfx.ID{}
+	}
+	switch {
+	case n.Flags&flagDrawer != 0:
+		return w.drawers[n.Aux].spec.scope
+	case n.Flags&flagPopover != 0:
+		return w.popovers[n.Aux].spec.Scope
+	case n.Flags&flagDialog != 0:
+		return w.dialogs[n.Aux].spec.Scope
+	case n.Flags&flagAlertDialog != 0:
+		return w.alertDialogs[n.Aux].spec.Scope
+	}
+	for i := range w.selects {
+		if w.selects[i].popup == root && w.selects[i].state != nil {
+			return w.selects[i].state.focusScope()
+		}
+	}
+	return gfx.ID{}
+}
+
+func (f *Frame) rootLayer(root int32) uint16 {
+	if root < 0 || int(root) >= len(f.Nodes) {
+		return 0
+	}
+	n := &f.Nodes[root]
+	if w, _ := f.controls.(*Widgets); w != nil {
+		switch {
+		case n.Flags&flagDrawer != 0:
+			return w.drawers[n.Aux].layer
+		case n.Flags&flagPopover != 0:
+			return w.popovers[n.Aux].layer
+		case n.Flags&flagDialog != 0:
+			return w.dialogs[n.Aux].layer
+		case n.Flags&flagAlertDialog != 0:
+			return w.alertDialogs[n.Aux].layer
+		}
+		for i := range w.selects {
+			if w.selects[i].popup == root {
+				return w.selects[i].layer
+			}
+		}
+	}
+	return n.Band
+}
+
+// rootAvailable reports whether floating root (or the page root) is reachable
+// under the surface's active modal focus trap: either no trap is active, root
+// owns the trapped scope, root composites on a layer strictly above the trap,
+// or root composites on the same overlay layer after the trapped overlay.
+func (f *Frame) rootAvailable(root int32) bool {
+	if f == nil || f.Surface == nil {
+		return true
+	}
+	trap := f.Surface.TrappedFocusScope()
+	if trap.IsZero() {
+		return true
+	}
+	if f.rootScope(root) == trap {
+		return true
+	}
+	rl, tl := f.rootLayer(root), f.Surface.TrappedFocusLayer()
+	if rl != tl {
+		return rl > tl
+	}
+	return tl > 0 && f.panelCoversScope(root, trap)
+}
+
+func (f *Frame) floatContentRect(root int32) Rect {
+	if root < 0 || int(root) >= len(f.Nodes) {
+		return Rect{}
+	}
+	n := &f.Nodes[root]
+	if w, _ := f.controls.(*Widgets); w != nil && n.Flags&flagDrawer != 0 {
+		d := &w.drawers[n.Aux]
+		if d.spec.NonModal {
+			return d.content
+		}
+		return d.viewport
+	}
+	return n.Rect
 }
 
 // within says whether element i is declared inside panel, a root wheelPanel gave;

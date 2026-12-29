@@ -977,11 +977,7 @@ type Canvas struct {
 	scrollY                              float32
 	trappedScope                         ID
 	escapeTarget                         ID
-	// The focus-scope depth each overlay claim was made at. A claim from a
-	// deeper scope (a popup inside a dialog) wins over an outer one however
-	// late the outer overlay finishes painting; equal depths let the later
-	// claim win, which is painting order for sibling overlays.
-	trapDepth, escapeDepth, initialDepth int
+	trapClaim, escapeClaim, initialClaim overlayClaim
 	// clicked is the control whose click the event pass is delivering; listens
 	// records that the last paint asked about clicks at all.
 	clicked                     ID
@@ -1024,9 +1020,9 @@ type Canvas struct {
 	prevEscapeTarget        ID
 	prevInitialFocus        ID
 	prevInitialFocusVisible bool
-	prevTrapDepth           int
-	prevEscapeDepth         int
-	prevInitialDepth        int
+	prevTrapClaim           overlayClaim
+	prevEscapeClaim         overlayClaim
+	prevInitialClaim        overlayClaim
 	// previous is the previous paint's primitives, kept for Replay (see replay.go).
 	previous       previousPaint
 	tree           *Tree
@@ -1269,7 +1265,7 @@ func (canvas *Canvas) Reset() {
 	canvas.prevFocusReturns = append(canvas.prevFocusReturns[:0], canvas.focusReturns...)
 	canvas.prevTrappedScope, canvas.prevEscapeTarget, canvas.prevInitialFocus = canvas.trappedScope, canvas.escapeTarget, canvas.initialFocus
 	canvas.prevInitialFocusVisible = canvas.initialFocusVisible
-	canvas.prevTrapDepth, canvas.prevEscapeDepth, canvas.prevInitialDepth = canvas.trapDepth, canvas.escapeDepth, canvas.initialDepth
+	canvas.prevTrapClaim, canvas.prevEscapeClaim, canvas.prevInitialClaim = canvas.trapClaim, canvas.escapeClaim, canvas.initialClaim
 	canvas.motion.prevHitMotions = append(canvas.motion.prevHitMotions[:0], canvas.motion.hitMotions...)
 	canvas.focusScopes = canvas.focusScopes[:0]
 	canvas.layers = canvas.layers[:0]
@@ -1292,7 +1288,7 @@ func (canvas *Canvas) Reset() {
 	canvas.focusOnce = ID{}
 	canvas.focusRelease = ID{}
 	canvas.focusReturns = canvas.focusReturns[:0]
-	canvas.trapDepth, canvas.escapeDepth, canvas.initialDepth = -1, -1, -1
+	canvas.trapClaim, canvas.escapeClaim, canvas.initialClaim = overlayClaim{}, overlayClaim{}, overlayClaim{}
 	canvas.prevHovered = canvas.hovered
 	canvas.prevHoverFromLayout = canvas.hoverFromLayout
 	canvas.listensForClicks = false
@@ -2489,6 +2485,52 @@ func (canvas *Canvas) HitBounds(id ID) (bounds Rect, ok bool) {
 	return Rect{}, false
 }
 
+// overlayClaim tracks the compositing layer and nesting depths at which a modal
+// focus trap, Escape target or initial focus was claimed. Higher compositing
+// layers always win; on the same layer, a child painted inside a still-open
+// parent layer/scope keeps its claim when the enclosing parent finishes its End,
+// while a sibling overlay painted after the previous overlay popped wins.
+type overlayClaim struct {
+	claimed    bool
+	layer      uint16
+	layerDepth int
+	scopeDepth int
+	minLayer   int
+	minScope   int
+}
+
+func (c *overlayClaim) wins(layer uint16, layerDepth, scopeDepth int) bool {
+	if !c.claimed {
+		return true
+	}
+	if layer != c.layer {
+		return layer > c.layer
+	}
+	enclosingParent := c.minLayer == layerDepth && c.minScope == scopeDepth &&
+		(c.layerDepth > layerDepth || c.scopeDepth > scopeDepth)
+	return !enclosingParent
+}
+
+func (c *overlayClaim) set(layer uint16, layerDepth, scopeDepth int) {
+	*c = overlayClaim{
+		claimed: true, layer: layer,
+		layerDepth: layerDepth, scopeDepth: scopeDepth,
+		minLayer: layerDepth, minScope: scopeDepth,
+	}
+}
+
+func (c *overlayClaim) popLayer(depth int) {
+	if c.claimed && depth < c.minLayer {
+		c.minLayer = depth
+	}
+}
+
+func (c *overlayClaim) popScope(depth int) {
+	if c.claimed && depth < c.minScope {
+		c.minScope = depth
+	}
+}
+
 // KeepFocusRouting restores what the last paint declared of the keyboard's
 // routing, for a paint that replays it without running its painters: the
 // trapped scope, the Escape target, the initial focus and the scopes that
@@ -2496,9 +2538,9 @@ func (canvas *Canvas) HitBounds(id ID) (bounds Rect, ok bool) {
 // pass for a frame.
 func (canvas *Canvas) KeepFocusRouting() {
 	canvas.focusReturns = append(canvas.focusReturns, canvas.prevFocusReturns...)
-	canvas.trappedScope, canvas.trapDepth = canvas.prevTrappedScope, canvas.prevTrapDepth
-	canvas.escapeTarget, canvas.escapeDepth = canvas.prevEscapeTarget, canvas.prevEscapeDepth
-	canvas.initialFocus, canvas.initialDepth = canvas.prevInitialFocus, canvas.prevInitialDepth
+	canvas.trappedScope, canvas.trapClaim = canvas.prevTrappedScope, canvas.prevTrapClaim
+	canvas.escapeTarget, canvas.escapeClaim = canvas.prevEscapeTarget, canvas.prevEscapeClaim
+	canvas.initialFocus, canvas.initialClaim = canvas.prevInitialFocus, canvas.prevInitialClaim
 	canvas.initialFocusVisible = canvas.prevInitialFocusVisible
 }
 
@@ -2513,17 +2555,24 @@ func (canvas *Canvas) PushFocusScope(scope ID) {
 func (canvas *Canvas) PopFocusScope() {
 	if len(canvas.focusScopes) > 0 {
 		canvas.focusScopes = canvas.focusScopes[:len(canvas.focusScopes)-1]
+		n := len(canvas.focusScopes)
+		canvas.trapClaim.popScope(n)
+		canvas.escapeClaim.popScope(n)
+		canvas.initialClaim.popScope(n)
 	}
 }
 
-// TrapFocus restricts hit testing and keyboard traversal to scope. A scope
-// trapped from a deeper focus scope than the last one wins, so a popup painted
-// inside a dialog keeps the trap even though the dialog finishes painting after
-// it; two scopes at the same depth let the later one win, which is painting
-// order for sibling overlays.
+// TrapFocus restricts hit testing and keyboard traversal to scope. A claim from
+// a higher compositing layer wins so hit testing, focus, and Escape follow the
+// display order even when a lower-layer overlay nests deeper scopes; at the same
+// layer a deeper child popup keeps the trap when its enclosing dialog finishes
+// painting, and sibling overlays on the same layer let the later one win.
 func (canvas *Canvas) TrapFocus(scope ID) {
-	if depth := len(canvas.focusScopes); depth >= canvas.trapDepth {
-		canvas.trappedScope, canvas.trapDepth = scope, depth
+	layer := canvas.currentLayer()
+	layerDepth, scopeDepth := len(canvas.layers), len(canvas.focusScopes)
+	if canvas.trapClaim.wins(layer, layerDepth, scopeDepth) {
+		canvas.trappedScope = scope
+		canvas.trapClaim.set(layer, layerDepth, scopeDepth)
 	}
 }
 
@@ -2537,6 +2586,15 @@ func (canvas *Canvas) CurrentLayer() uint16 { return canvas.currentLayer() }
 // TrappedFocusScope returns the top-most active focus trap.
 func (canvas *Canvas) TrappedFocusScope() ID {
 	return canvas.trappedScope
+}
+
+// TrappedFocusLayer returns the compositing layer of the active focus trap, or
+// zero when no focus trap is active.
+func (canvas *Canvas) TrappedFocusLayer() uint16 {
+	if canvas.trappedScope.IsZero() {
+		return 0
+	}
+	return canvas.trapClaim.layer
 }
 
 // RequestFocus asks the runtime to focus id even when no focus trap is active,
@@ -2602,10 +2660,15 @@ func (canvas *Canvas) SetInitialFocus(id ID) {
 
 // SetInitialFocusWithVisibility also chooses whether to show the focus ring
 // when the scope gives id its initial focus. Later pointer and keyboard focus
-// follow their usual presentation.
+// follow their usual presentation. A claim from a higher compositing layer wins;
+// at the same layer a deeper focus scope wins, and equal layers and depths let
+// the later claim win.
 func (canvas *Canvas) SetInitialFocusWithVisibility(id ID, visible bool) {
-	if depth := len(canvas.focusScopes); depth >= canvas.initialDepth {
-		canvas.initialFocus, canvas.initialDepth, canvas.initialFocusVisible = id, depth, visible
+	layer := canvas.currentLayer()
+	layerDepth, scopeDepth := len(canvas.layers), len(canvas.focusScopes)
+	if canvas.initialClaim.wins(layer, layerDepth, scopeDepth) {
+		canvas.initialFocus, canvas.initialFocusVisible = id, visible
+		canvas.initialClaim.set(layer, layerDepth, scopeDepth)
 	}
 }
 
@@ -2618,11 +2681,15 @@ func (canvas *Canvas) InitialFocus() ID {
 }
 
 // SetEscapeTarget routes Escape to one explicit application-owned action ID.
-// The deepest claim wins, as TrapFocus does, so an open popup owns Escape even
-// when the dialog around it finishes painting later.
+// Claims follow TrapFocus order: a higher compositing layer wins; at the same
+// layer a deeper child claim wins when its enclosing dialog finishes painting
+// later, and sibling overlays on the same layer let the later claim win.
 func (canvas *Canvas) SetEscapeTarget(id ID) {
-	if depth := len(canvas.focusScopes); depth >= canvas.escapeDepth {
-		canvas.escapeTarget, canvas.escapeDepth = id, depth
+	layer := canvas.currentLayer()
+	layerDepth, scopeDepth := len(canvas.layers), len(canvas.focusScopes)
+	if canvas.escapeClaim.wins(layer, layerDepth, scopeDepth) {
+		canvas.escapeTarget = id
+		canvas.escapeClaim.set(layer, layerDepth, scopeDepth)
 	}
 }
 
@@ -2649,6 +2716,10 @@ func (canvas *Canvas) PushLayer(layer uint16) {
 func (canvas *Canvas) PopLayer() {
 	if len(canvas.layers) > 0 {
 		canvas.layers = canvas.layers[:len(canvas.layers)-1]
+		n := len(canvas.layers)
+		canvas.trapClaim.popLayer(n)
+		canvas.escapeClaim.popLayer(n)
+		canvas.initialClaim.popLayer(n)
 	}
 }
 

@@ -79,3 +79,53 @@ func TestDrawerSwipeDismissesOrSnaps(t *testing.T) {
 		t.Fatal("a fast throw did not dismiss")
 	}
 }
+
+func TestDrawerNoBackdropAndNoDismissOnOutside(t *testing.T) {
+	viewport := gfx.Rect{Width: 640, Height: 480}
+	var withScrim, noBackdrop, noOutside, disabled gfx.Canvas
+	BeginDrawer(&withScrim, gfx.LightTheme(), viewport, DrawerOptions{
+		Layer: 11, DismissID: gfx.Item(2), CloseID: gfx.Item(3), Side: DrawerRight, ContentExtent: 280,
+	}).Paint("Panel", "Body")
+	BeginDrawer(&noBackdrop, gfx.LightTheme(), viewport, DrawerOptions{
+		Layer: 11, DismissID: gfx.Item(2), CloseID: gfx.Item(3), Side: DrawerRight, ContentExtent: 280,
+		NoBackdrop: true,
+	}).Paint("Panel", "Body")
+	BeginDrawer(&noOutside, gfx.LightTheme(), viewport, DrawerOptions{
+		Layer: 11, DismissID: gfx.Item(2), CloseID: gfx.Item(3), Side: DrawerRight, ContentExtent: 280,
+		NoBackdrop: true, NoDismissOnOutside: true,
+	}).Paint("Panel", "Body")
+	BeginDrawer(&disabled, gfx.LightTheme(), viewport, DrawerOptions{
+		Layer: 11, DismissID: gfx.Item(2), CloseID: gfx.Item(3), Side: DrawerRight, ContentExtent: 280,
+		NoBackdrop: true, NoDismissOnOutside: true,
+	}).Disabled().Paint("Panel", "Body")
+
+	hasFullRect := func(c *gfx.Canvas) bool {
+		for _, r := range c.Rectangles() {
+			if r.Bounds == viewport {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasFullRect(&withScrim) {
+		t.Fatal("default drawer did not paint a full-viewport scrim")
+	}
+	if hasFullRect(&noBackdrop) {
+		t.Fatal("NoBackdrop drawer painted a full-viewport scrim")
+	}
+	if len(targets(&noBackdrop)) != 2 {
+		t.Fatalf("NoBackdrop alone should keep dismiss and close hits, got %d", len(targets(&noBackdrop)))
+	}
+	if len(targets(&noOutside)) != 1 || targets(&noOutside)[0].ID != gfx.Item(3) {
+		t.Fatalf("NoDismissOnOutside hits = %+v, want only close button", targets(&noOutside))
+	}
+	if len(blocks(&noOutside)) != 1 {
+		t.Fatalf("NoDismissOnOutside must keep panel hit block, got %d", len(blocks(&noOutside)))
+	}
+	if noOutside.EscapeTarget() != gfx.Item(2) {
+		t.Fatalf("NoDismissOnOutside escape target = %v, want DismissID", noOutside.EscapeTarget())
+	}
+	if !disabled.EscapeTarget().IsZero() || len(targets(&disabled)) != 1 || !targets(&disabled)[0].Disabled {
+		t.Fatalf("disabled NoDismissOnOutside state = escape:%v hits:%+v", disabled.EscapeTarget(), targets(&disabled))
+	}
+}

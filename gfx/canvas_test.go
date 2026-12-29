@@ -271,6 +271,160 @@ func TestTypedHitCapturesSemanticStateAndFocusScope(t *testing.T) {
 	}
 }
 
+func TestOverlayClaimsRespectLayerBeforeScopeDepth(t *testing.T) {
+	var canvas Canvas
+
+	// Higher layer declared before lower layer: higher layer wins.
+	canvas.PushLayer(30)
+	canvas.PushFocusScope(Item(1))
+	canvas.TrapFocus(Item(1))
+	canvas.SetInitialFocus(Item(11))
+	canvas.SetEscapeTarget(Item(21))
+	canvas.PopFocusScope()
+	canvas.PopLayer()
+
+	canvas.PushLayer(15)
+	canvas.PushFocusScope(Item(2))
+	canvas.TrapFocus(Item(2))
+	canvas.SetInitialFocus(Item(12))
+	canvas.SetEscapeTarget(Item(22))
+	canvas.PopFocusScope()
+	canvas.PopLayer()
+
+	if canvas.TrappedFocusScope() != Item(1) || canvas.InitialFocus() != Item(11) || canvas.EscapeTarget() != Item(21) {
+		t.Fatalf("reverse layers: trap=%v initial=%v escape=%v, want 1/11/21",
+			canvas.TrappedFocusScope(), canvas.InitialFocus(), canvas.EscapeTarget())
+	}
+
+	// Deeper focus scope on a lower layer must not steal claims from a higher layer.
+	canvas.PushLayer(16)
+	canvas.PushFocusScope(Item(100))
+	canvas.PushFocusScope(Item(101))
+	canvas.TrapFocus(Item(101))
+	canvas.SetInitialFocus(Item(111))
+	canvas.SetEscapeTarget(Item(121))
+	canvas.PopFocusScope()
+	canvas.PopFocusScope()
+	canvas.PopLayer()
+
+	if canvas.TrappedFocusScope() != Item(1) || canvas.InitialFocus() != Item(11) || canvas.EscapeTarget() != Item(21) {
+		t.Fatalf("lower-layer deeper scope stole claims: trap=%v initial=%v escape=%v, want 1/11/21",
+			canvas.TrappedFocusScope(), canvas.InitialFocus(), canvas.EscapeTarget())
+	}
+
+	// Equal layer, equal depth: later-declared overlay wins.
+	canvas.PushLayer(30)
+	canvas.PushFocusScope(Item(3))
+	canvas.TrapFocus(Item(3))
+	canvas.SetInitialFocus(Item(13))
+	canvas.SetEscapeTarget(Item(23))
+	canvas.PopFocusScope()
+	canvas.PopLayer()
+
+	if canvas.TrappedFocusScope() != Item(3) || canvas.InitialFocus() != Item(13) || canvas.EscapeTarget() != Item(23) {
+		t.Fatalf("equal layer: trap=%v initial=%v escape=%v, want 3/13/23",
+			canvas.TrappedFocusScope(), canvas.InitialFocus(), canvas.EscapeTarget())
+	}
+
+	// Higher layer declared after a deeper lower-layer claim wins.
+	canvas.Reset()
+	canvas.PushLayer(16)
+	canvas.PushFocusScope(Item(200))
+	canvas.PushFocusScope(Item(201))
+	canvas.TrapFocus(Item(201))
+	canvas.SetInitialFocus(Item(211))
+	canvas.SetEscapeTarget(Item(221))
+	canvas.PopFocusScope()
+	canvas.PopFocusScope()
+	canvas.PopLayer()
+
+	canvas.PushLayer(30)
+	canvas.PushFocusScope(Item(202))
+	canvas.TrapFocus(Item(202))
+	canvas.SetInitialFocus(Item(212))
+	canvas.SetEscapeTarget(Item(222))
+	canvas.PopFocusScope()
+	canvas.PopLayer()
+
+	if canvas.TrappedFocusScope() != Item(202) || canvas.InitialFocus() != Item(212) || canvas.EscapeTarget() != Item(222) {
+		t.Fatalf("higher layer after deeper lower layer: trap=%v initial=%v escape=%v, want 202/212/222",
+			canvas.TrappedFocusScope(), canvas.InitialFocus(), canvas.EscapeTarget())
+	}
+
+	// Same layer: deeper focus scope beats shallower scope even when outer ends later.
+	canvas.Reset()
+	canvas.PushLayer(15)
+	canvas.PushFocusScope(Item(300))
+	canvas.PushFocusScope(Item(301))
+	canvas.TrapFocus(Item(301))
+	canvas.SetInitialFocus(Item(311))
+	canvas.SetEscapeTarget(Item(321))
+	canvas.PopFocusScope()
+	canvas.TrapFocus(Item(300))
+	canvas.SetInitialFocus(Item(310))
+	canvas.SetEscapeTarget(Item(320))
+	canvas.PopFocusScope()
+	canvas.PopLayer()
+
+	if canvas.TrappedFocusScope() != Item(301) || canvas.InitialFocus() != Item(311) || canvas.EscapeTarget() != Item(321) {
+		t.Fatalf("same-layer deeper scope: trap=%v initial=%v escape=%v, want 301/311/321",
+			canvas.TrappedFocusScope(), canvas.InitialFocus(), canvas.EscapeTarget())
+	}
+}
+
+func TestKeepFocusRoutingPreservesOverlayLayer(t *testing.T) {
+	var canvas Canvas
+
+	canvas.PushLayer(30)
+	canvas.PushFocusScope(Item(1))
+	canvas.TrapFocus(Item(1))
+	canvas.SetInitialFocus(Item(11))
+	canvas.SetEscapeTarget(Item(21))
+	canvas.PopFocusScope()
+	canvas.PopLayer()
+
+	canvas.Reset()
+	canvas.KeepFocusRouting()
+
+	// A lower-layer claim after replay (even at a deeper scope) must not overwrite the replayed higher-layer claim.
+	canvas.PushLayer(15)
+	canvas.PushFocusScope(Item(2))
+	canvas.TrapFocus(Item(2))
+	canvas.SetInitialFocus(Item(12))
+	canvas.SetEscapeTarget(Item(22))
+	canvas.PopFocusScope()
+	canvas.PopLayer()
+
+	canvas.PushLayer(16)
+	canvas.PushFocusScope(Item(4))
+	canvas.PushFocusScope(Item(5))
+	canvas.TrapFocus(Item(5))
+	canvas.SetInitialFocus(Item(15))
+	canvas.SetEscapeTarget(Item(25))
+	canvas.PopFocusScope()
+	canvas.PopFocusScope()
+	canvas.PopLayer()
+
+	if canvas.TrappedFocusScope() != Item(1) || canvas.InitialFocus() != Item(11) || canvas.EscapeTarget() != Item(21) {
+		t.Fatalf("after KeepFocusRouting + lower layer: trap=%v initial=%v escape=%v, want 1/11/21",
+			canvas.TrappedFocusScope(), canvas.InitialFocus(), canvas.EscapeTarget())
+	}
+
+	// An equal-layer claim after replay still wins by painting order.
+	canvas.PushLayer(30)
+	canvas.PushFocusScope(Item(3))
+	canvas.TrapFocus(Item(3))
+	canvas.SetInitialFocus(Item(13))
+	canvas.SetEscapeTarget(Item(23))
+	canvas.PopFocusScope()
+	canvas.PopLayer()
+
+	if canvas.TrappedFocusScope() != Item(3) || canvas.InitialFocus() != Item(13) || canvas.EscapeTarget() != Item(23) {
+		t.Fatalf("after KeepFocusRouting + equal layer: trap=%v initial=%v escape=%v, want 3/13/23",
+			canvas.TrappedFocusScope(), canvas.InitialFocus(), canvas.EscapeTarget())
+	}
+}
+
 func TestTypedHitsAreFocusableByDefaultWithExplicitOptOut(t *testing.T) {
 	var canvas Canvas
 	canvas.HitWithOptions(Item(1), Rect{Width: 20, Height: 20}, "Link", HitOptions{Role: RoleLink})
@@ -811,5 +965,54 @@ func TestClippedButtonMatchesGeneralHit(t *testing.T) {
 		if a, b := draw(true), draw(false); !slices.Equal(a, b) {
 			t.Fatalf("case %d: got %+v want %+v", step, a, b)
 		}
+	}
+}
+
+func TestSameLayerScopelessSiblingBeatsEarlierModalWhileNestedChildWinsOverParent(t *testing.T) {
+	// 1. Sibling non-modal overlay (no PushFocusScope) painted after a modal
+	// overlay on the same layer wins EscapeTarget while the modal keeps TrapFocus.
+	var c Canvas
+	c.BeginFrame()
+	c.PushLayer(15)
+	c.PushFocusScope(Item(10))
+	c.TrapFocus(Item(10))
+	c.SetEscapeTarget(Item(11))
+	c.PopFocusScope()
+	c.PopLayer()
+
+	c.PushLayer(15)
+	c.SetEscapeTarget(Item(21))
+	c.PopLayer()
+	c.EndFrame()
+
+	if c.TrappedFocusScope() != Item(10) || c.TrappedFocusLayer() != 15 {
+		t.Fatalf("trap = %v@%d, want Item(10)@15", c.TrappedFocusScope(), c.TrappedFocusLayer())
+	}
+	if c.EscapeTarget() != Item(21) {
+		t.Fatalf("same-layer later sibling EscapeTarget = %v, want Item(21)", c.EscapeTarget())
+	}
+
+	// 2. Nested child popup inside a still-open parent dialog on the same layer
+	// keeps both TrapFocus and EscapeTarget when the parent finishes its End.
+	c.Reset()
+	c.BeginFrame()
+	c.PushLayer(15)
+	c.PushFocusScope(Item(10))
+	c.PushLayer(15)
+	c.PushFocusScope(Item(30))
+	c.TrapFocus(Item(30))
+	c.SetEscapeTarget(Item(31))
+	c.PopFocusScope()
+	c.PopLayer()
+	// Parent dialog End runs after child popped.
+	c.TrapFocus(Item(10))
+	c.SetEscapeTarget(Item(11))
+	c.PopFocusScope()
+	c.PopLayer()
+	c.EndFrame()
+
+	if c.TrappedFocusScope() != Item(30) || c.EscapeTarget() != Item(31) {
+		t.Fatalf("nested child lost claim to enclosing parent: trap=%v esc=%v, want 30/31",
+			c.TrappedFocusScope(), c.EscapeTarget())
 	}
 }

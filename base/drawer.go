@@ -22,11 +22,12 @@ const (
 // when zero; never more than the window), a description, NoClose to leave out the
 // close button, NonModal for a panel that does not hold the keyboard (Tab and the
 // page's shortcuts go on reaching the page behind it, whose focus it does not take;
-// a press beside it still closes it), the control that takes the keyboard as it
-// opens (the first of the body when zero; none for a NonModal one), and Swipe for a
-// handle at its inner edge that a drag toward the edge closes it by, as vaul's
-// drawer: thrown, or dragged past half its size, it closes; let go short of that, it
-// slides back.
+// by default a dimming scrim and outside-click dismiss still apply unless
+// NoBackdrop or NoDismissOnOutside is set), the control that takes the keyboard as
+// it opens (the first of the body when zero; none for a NonModal one), and Swipe
+// for a handle at its inner edge that a drag toward the edge closes it by, as
+// vaul's drawer: thrown, or dragged past half its size, it closes; let go short of
+// that, it slides back.
 type DrawerSpec struct {
 	Side         DrawerSide
 	Size         float32
@@ -35,6 +36,19 @@ type DrawerSpec struct {
 	NonModal     bool
 	InitialFocus gfx.ID
 	Swipe        bool
+	// Layer is the compositing layer of the drawer and its backdrop. Zero chooses
+	// one above the surrounding widget or popup layer when NonModal (so a
+	// page-level Popover sits above it) and two above for a modal drawer,
+	// matching [DialogSpec.Layer].
+	Layer uint16
+	// NoBackdrop omits the full-viewport dimming scrim behind the panel.
+	// Combine with NoDismissOnOutside for a floating NonModal drawer that leaves
+	// the page behind it clear and interactive.
+	NoBackdrop bool
+	// NoDismissOnOutside omits the full-viewport dismiss target behind the panel
+	// so presses outside the drawer reach the underlying page without closing it.
+	// Escape and the close button still dismiss unless Disabled is set.
+	NoDismissOnOutside bool
 	// Inset confines the drawer and its dismiss target to the window less these
 	// edges, as a page leaves a title strip or a status bar it does not own out
 	// of an overlay. Zero covers the whole window.
@@ -205,7 +219,15 @@ type drawerState struct {
 // header starts below the strip the window buttons cover (see
 // components.DrawerOptions.HeaderInset).
 func (f *Frame) Drawer(spec DrawerDeclaration, footer bool) Box {
-	layer := f.WidgetLayer() + 2
+	layer := spec.Layer
+	if layer == 0 {
+		baseLayer := max(f.WidgetLayer(), f.GetPopupLayer())
+		if spec.NonModal {
+			layer = baseLayer + 1
+		} else {
+			layer = baseLayer + 2
+		}
+	}
 	viewport := f.bounds.Inset(spec.Inset)
 	layout := spec.Boxes(f.Surface, f.Palette, viewport, layer)
 	body := layout.Body
