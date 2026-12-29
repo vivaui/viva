@@ -1736,16 +1736,23 @@ func (canvas *Canvas) LabelCenter(value string, bounds Rect, style TextStyle) {
 // UAX #9 at the font's own advances.
 func (canvas *Canvas) LabelAligned(value string, bounds Rect, style TextStyle, alignment Alignment) {
 	value, bounds.X = canvas.placeLabel(value, bounds, style, alignment)
-	text := Text{Value: value, Bounds: bounds, Style: style, Layer: canvas.currentLayer(), Order: canvas.nextOrder()}
-	if style.Mono && value != "" {
-		text.Baseline = canvas.MonoBaseline(style.Size, style.MonoFace, bounds.Height)
-		if cell, _ := canvas.MonoCellSize(style.Size, style.MonoFace); cell > 0 {
-			first := len(canvas.runs)
-			ligatures := MonoFamilyName(style.MonoFace) != ""
-			if runs, ok := appendMonoRuns(canvas.runs, value, style, ligatures); ok {
-				canvas.runs = runs
-				text.CellWidth, text.RunFirst, text.RunCount = cell, int32(first), int32(len(runs)-first)
-			}
+	layer, order := canvas.currentLayer(), canvas.nextOrder()
+	if !style.Mono || value == "" {
+		canvas.texts = append(canvas.texts, Text{})
+		text := &canvas.texts[len(canvas.texts)-1]
+		text.Value, text.Bounds, text.Style, text.Layer, text.Order = value, bounds, style, layer, order
+		text.ClipOf, text.HasClip = canvas.clipSnapshot()
+		return
+	}
+	text := Text{Value: value, Bounds: bounds, Style: style, Layer: layer, Order: order}
+
+	text.Baseline = canvas.MonoBaseline(style.Size, style.MonoFace, bounds.Height)
+	if cell, _ := canvas.MonoCellSize(style.Size, style.MonoFace); cell > 0 {
+		first := len(canvas.runs)
+		ligatures := MonoFamilyName(style.MonoFace) != ""
+		if runs, ok := appendMonoRuns(canvas.runs, value, style, ligatures); ok {
+			canvas.runs = runs
+			text.CellWidth, text.RunFirst, text.RunCount = cell, int32(first), int32(len(runs)-first)
 		}
 	}
 	text.ClipOf, text.HasClip = canvas.clipSnapshot()
@@ -2063,7 +2070,17 @@ func (canvas *Canvas) Hit(id ID, bounds Rect) {
 
 // HitWithLabel declares an interaction region with an accessibility name.
 func (canvas *Canvas) HitWithLabel(id ID, bounds Rect, label string) {
-	canvas.HitWithOptions(id, bounds, label, HitOptions{Role: RoleButton})
+	canvas.buttonHit(id, bounds, label, false, false)
+}
+
+// buttonHit is the common button and its associated label. Only a clip
+// needs the scroll and focus-stop rules of the general options path.
+func (canvas *Canvas) buttonHit(id ID, bounds Rect, name string, disabled, label bool) {
+	if len(canvas.clips) != 0 {
+		canvas.HitWithOptions(id, bounds, name, HitOptions{Role: RoleButton, Disabled: disabled, SkipFocus: label, label: label})
+		return
+	}
+	canvas.hits = append(canvas.hits, Hit{ID: id, Bounds: bounds, Label: name, Scope: canvas.currentFocusScope(), Layer: canvas.currentLayer(), Role: RoleButton, Disabled: disabled, IsLabel: label, Focusable: !label && !disabled})
 }
 
 // HitWithOptions declares an interaction region with typed semantic state.
@@ -2258,7 +2275,7 @@ func (canvas *Canvas) HitLabel(control ID, bounds Rect, text string, disabled bo
 	if control.IsZero() {
 		return
 	}
-	canvas.HitWithOptions(control, bounds, text, HitOptions{Role: RoleButton, Disabled: disabled, SkipFocus: true, label: true})
+	canvas.buttonHit(control, bounds, text, disabled, true)
 }
 
 // Container declares a semantic region that is not a control: a menu,

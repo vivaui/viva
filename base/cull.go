@@ -73,7 +73,10 @@ func (f *Frame) prepareCull() {
 	for i := range f.Nodes {
 		n := &f.Nodes[i]
 		extra := &f.Exts[n.Ext]
-		reach := cullReach + max(extra.hitOut[0], extra.hitOut[1], extra.hitOut[2], extra.hitOut[3])
+		reach := float32(cullReach)
+		if n.Ext != 0 {
+			reach += max(extra.hitOut[0], extra.hitOut[1], extra.hitOut[2], extra.hitOut[3])
+		}
 		f.cull[i] = cullBox{ink: inflated(n.Rect, reach), keep: paintKeeps(n, extra)}
 	}
 	for _, index := range f.Floats {
@@ -300,9 +303,9 @@ func sortSearch(n int, f func(int) bool) int {
 // paintKeeps reports whether painting element n does something besides drawing
 // that the page or the canvas reads after the paint.
 func paintKeeps(n *Node, extra *Extra) bool {
-	return extra.nativeView != 0 || extra.presenced || extra.posed || extra.glided ||
+	return n.Ext != 0 && (extra.nativeView != 0 || extra.presenced || extra.posed || extra.glided ||
 		extra.textArea != 0 || extra.focusGroup != 0 || extra.scrollState != nil ||
-		extra.picker != nil && extra.picker.open ||
+		extra.picker != nil && extra.picker.open) ||
 		n.Kind == KindTable || n.Flags&(flagDialog|flagAlertDialog|flagDrawer|flagPopover) != 0 ||
 		!n.FocusScope.IsZero() || n.Band != 0
 }

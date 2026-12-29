@@ -1810,7 +1810,14 @@ func (x *protoName) GetKindOf() uint8 { return x.kindOf }
 func (x *protoName) GetPart() string { return x.part }
 
 // GetCounts reads the counts of protoNode for the styled painting layer.
-func (x *protoNode) GetCounts() [pkKinds]uint32 { return x.counts }
+func (x *protoNode) GetCounts() [pkKinds]uint32 {
+	if x.counts != nil {
+		return *x.counts
+	}
+	var counts [pkKinds]uint32
+	counts[x.kind] = x.count
+	return counts
+}
 
 // GetNamed reads the named of protoNode for the styled painting layer.
 func (x *protoNode) GetNamed() bool { return x.named }

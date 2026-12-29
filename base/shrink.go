@@ -99,6 +99,7 @@ func (p *Page) shrinkIfWasteful(Surface *gfx.Canvas) {
 	if p.quietPaints++; p.quietPaints < shrinkWindow {
 		return
 	}
+	p.mixedCounts = shrinkSlice(p.mixedCounts)
 	wasteful := p.wasteful()
 	p.quietPaints, p.recent = 0, shrinkPeaks{}
 	if !wasteful {

@@ -541,3 +541,36 @@ func BenchmarkRows200MemoList(b *testing.B) {
 		mp.draw(view)
 	}
 }
+
+func TestSettledEachFollowsTextMetrics(t *testing.T) {
+	mp := newMemoPage()
+	engine := &fontGenerationEngine{TextEngine: gfx.ReferenceTextEngine(), generation: 1}
+	mp.Surface.SetTextEngine(engine)
+	items := lazyItems(400)
+	lastCalls := 0
+	view := func() {
+		ui.Scroll().Size(300, 200).Children(func() {
+			ui.Each(items, lazyKey, func(it lazyItem) {
+				if it.ID == 399 {
+					lastCalls++
+				}
+				ui.Text(it.Label).Height(30)
+			})
+		})
+	}
+	for _, change := range []func(){func() { engine.generation++ }, func() { mp.Surface.SetPixelScale(mp.Surface.PixelScale() + 1) }} {
+		for range 4 {
+			mp.draw(view)
+		}
+		lastCalls = 0
+		mp.draw(view)
+		if lastCalls != 0 {
+			t.Fatal("last row did not settle")
+		}
+		change()
+		mp.draw(view)
+		if lastCalls == 0 {
+			t.Fatal("old measurements survived a text metric change")
+		}
+	}
+}

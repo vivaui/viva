@@ -76,3 +76,42 @@ func BenchmarkTypeInLargeDocument(b *testing.B) {
 		})
 	}
 }
+
+// A mixed-script document with short lines: visual movement after an edit
+// only needs the line containing the caret.
+func BenchmarkEditAndMoveInBidiDocument(b *testing.B) {
+	editor := NewEditor(strings.Repeat("abcdefghij עברית\n", 48000))
+	at := editor.RuneCount()/2 + 4
+	b.ReportAllocs()
+	for b.Loop() {
+		editor.MoveTo(at, false)
+		editor.Insert("x")
+		editor.MoveLeft(false)
+		editor.DeleteForward()
+	}
+}
+
+func TestBidiMovementAfterSameLengthEdits(t *testing.T) {
+	prefix := strings.Repeat("abc\n", 2000)
+	e := NewEditor(prefix + "אבג xyz\nend")
+	at := len(prefix)
+	for _, v := range []string{"א", "ز", "ש"} {
+		e.ReplaceRange(Range{Start: at, End: at + 1}, v)
+		reference := NewEditor(prefix + v + "בג xyz\nend")
+		for i := at; i < at+7; i++ {
+			e.MoveTo(i, false)
+			reference.MoveTo(i, false)
+			e.MoveRight(false)
+			reference.MoveRight(false)
+			if e.Caret() != reference.Caret() {
+				t.Fatalf("right from %d: got %d want %d", i, e.Caret(), reference.Caret())
+			}
+		}
+		if e.textValid {
+			t.Fatal("caret motion flattened the document")
+		}
+		if e.runes.visualLine != v+"בג xyz" {
+			t.Fatal("stale line after equal-length edit", e.runes.visualLine)
+		}
+	}
+}

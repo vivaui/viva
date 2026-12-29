@@ -426,8 +426,10 @@ type Page struct {
 	threadOf      func() int64       // the host's ThreadID, which the window thread is checked by
 	drawing       int                // Draw is running: what reads a tracked value runs on the window thread
 
-	scopes              []*protoScope // by scope: Scopes are dense indexes into the Tree
-	Nodes               []protoNode   // each container of the frame, by node index
+	scopes              []*protoScope     // by scope: Scopes are dense indexes into the Tree
+	Nodes               []protoNode       // each container of the frame, by node index
+	mixedCounts         [][pkKinds]uint32 // scratch for containers naming more than one kind
+	nodeTail            int
 	keys                map[keyKey]keyEntry
 	intKeys             map[intKey]keyEntry
 	Bound               map[boundKey]protoBound
@@ -601,8 +603,12 @@ type protoNode struct {
 	parentScope gfx.Scope
 	Name        gfx.Name
 	scope       gfx.Scope
-	counts      [pkKinds]uint32
-	named       bool
+	// Most nodes name no children or just one kind of child. Only
+	// mixed scopes need an independent counter for every kind.
+	counts *[pkKinds]uint32
+	count  uint32
+	kind   uint8
+	named  bool
 }
 
 // place is where an element is named: in a container, by a name.
@@ -1269,6 +1275,7 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func()) {
 	f.styles = p.config.Styles
 	f.page = p
 	p.ctx.page, p.ctx.f, p.ctx.nextSet, p.ctx.freshMemos = p, f, false, false
+	p.mixedCounts = p.mixedCounts[:0]
 	p.Nodes = append(p.Nodes[:0], protoNode{scope: p.root, named: true, parentNode: -1}) // node 0, the root column
 	if Surface != nil {
 		Surface.BeginDeclaration()
@@ -1297,6 +1304,7 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func()) {
 		p.editMenusFn(p)
 	}
 	p.memoRoots.finish(p)
+	releaseTail(p.Nodes, &p.nodeTail)
 	p.finishShortcuts()
 	p.declaring = false
 	declaringCtx = outerDeclaring // the declaration is over: only painters run from here
@@ -1363,10 +1371,25 @@ func (p *Page) ID(at Place) gfx.ID {
 
 // setNode records element i as a container the page named at.
 func (p *Page) SetNode(i int32, at Place) {
-	for len(p.Nodes) <= int(i) {
+	// A tree interns (scope, name) for its lifetime. Reuse a resolved
+	// scope only for an exact match, never for a positional parent that
+	// may itself have moved. All declaration counters still start at zero.
+	var scope gfx.Scope
+	if at.scope != 0 && int(i) < cap(p.Nodes) {
+		old := &p.Nodes[:cap(p.Nodes)][i]
+		if old.parentScope == at.scope && old.Name == at.Name {
+			scope = old.scope
+		}
+	}
+	for len(p.Nodes) < int(i) {
 		p.Nodes = append(p.Nodes, protoNode{})
 	}
-	p.Nodes[i] = protoNode{parentNode: at.Node, parentScope: at.scope, Name: at.Name, named: true}
+	next := protoNode{parentNode: at.Node, parentScope: at.scope, Name: at.Name, named: true, scope: scope}
+	if len(p.Nodes) == int(i) {
+		p.Nodes = append(p.Nodes, next)
+	} else {
+		p.Nodes[i] = next
+	}
 }
 
 // setScope records element i as a container with a scope of its own.
@@ -1446,9 +1469,28 @@ func (p *Page) Name(Kind uint8) (at Place, named bool) {
 			return Place{Node: node, scope: scope, Name: p.tree.Name(c.Next.part)}, true
 		}
 	}
-	counts := &p.Nodes[node].counts
-	n := counts[Kind]
-	counts[Kind]++
+	if Kind >= pkKinds {
+		panic("ui: invalid positional element kind")
+	}
+	atNode := &p.Nodes[node]
+	var n uint32
+	switch {
+	case atNode.counts != nil:
+		n = atNode.counts[Kind]
+		atNode.counts[Kind]++
+	case atNode.count == 0:
+		atNode.kind, atNode.count = Kind, 1
+	case atNode.kind == Kind:
+		n = atNode.count
+		atNode.count++
+	default:
+		// Each node owns its counter block for this declaration. Growth
+		// leaves earlier blocks valid through their node pointers.
+		p.mixedCounts = append(p.mixedCounts, [pkKinds]uint32{})
+		atNode.counts = &p.mixedCounts[len(p.mixedCounts)-1]
+		atNode.counts[atNode.kind] = atNode.count
+		atNode.counts[Kind] = 1
+	}
 	return Place{Node: node, Name: gfx.Index(int(Kind)<<24 | int(n))}, false
 }
 

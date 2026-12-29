@@ -34,6 +34,9 @@ type runeStore struct {
 	// read is the leaf storeText read last.
 	read    int
 	scratch []byte
+	// One line for visual caret motion between an edit and the next full snapshot.
+	visualLine   string
+	visualOffset int
 }
 
 type storeLeaf struct {
@@ -360,6 +363,7 @@ func (text *storeText) runes(from, to int) int {
 
 // Replace makes runes [start, end) replacement.
 func (store *runeStore) Replace(start, end int, replacement []rune) {
+	store.visualLine = ""
 	encoded := store.scratch[:0]
 	for _, r := range replacement {
 		encoded = utf8.AppendRune(encoded, r)

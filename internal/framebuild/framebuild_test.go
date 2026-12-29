@@ -586,3 +586,187 @@ func TestPatchSeesRunOnlyChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestPlainPatchFallsBackAfterPartialChange(t *testing.T) {
+	var c gfx.Canvas
+	for i := range 4 {
+		c.Label("old", gfx.Rect{Y: float32(i) * 20, Width: 100, Height: 18}, gfx.TextStyle{Size: 12})
+	}
+	b := New(&c)
+	compare := func() {
+		t.Helper()
+		got, err := b.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh := New(&c)
+		want, err := fresh.Build()
+		if err != nil || !reflect.DeepEqual(got.TextLabels, want.TextLabels) || !reflect.DeepEqual(b.ClippedTexts(), fresh.ClippedTexts()) {
+			t.Fatalf("patch differs from full build: %v", err)
+		}
+		if again, err := b.Build(); err != nil || again.TextLabels != nil {
+			t.Fatal("unchanged frame republished", err)
+		}
+	}
+	compare()
+	labels := c.Texts()
+	labels[1].Value = "updated"
+	labels[3].HasClip = true
+	labels[3].ClipOf = gfx.Rect{Width: 1, Height: 1}
+	compare()
+	labels[3].HasClip = false
+	compare()
+	labels[0].Value = "first"
+	labels[2].Bounds.Width = 0
+	compare()
+	labels[2].Bounds.Width = 100
+	compare()
+	labels[3].Layer = 5
+	labels[1].Value = "last"
+	compare()
+}
+
+func TestPlainSnapshotSurvivesStructuralChange(t *testing.T) {
+	for _, kind := range []string{"shape", "image", "runs", "clipped"} {
+		t.Run(kind, func(t *testing.T) {
+			var c gfx.Canvas
+			b := New(&c)
+			r := gfx.Rect{Width: 80, Height: 20}
+			style := gfx.TextStyle{Size: 12}
+			for step := range 4 {
+				c.Reset()
+				c.Label(fmt.Sprint(step), r, style)
+				if step == 2 {
+					switch kind {
+					case "shape":
+						c.Rounded(r, 2, gfx.Color{Alpha: 1})
+					case "image":
+						c.DrawBitmap(opaqueBitmap(4, 1, 2, 2), r)
+					case "clipped":
+						c.Clip(gfx.Rect{X: 100, Width: 1, Height: 1})
+					}
+				}
+				if step == 2 && kind == "runs" {
+					c.LabelRuns("x", r, style, 7, []gfx.TextRun{{Bytes: 1, Cells: 1, Italic: true}})
+				} else {
+					c.Label("tail", r, style)
+				}
+				if step == 2 && kind == "clipped" {
+					c.Unclip()
+				}
+				got, err := b.Build()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if step == 0 {
+					b.MarkInitialBitmapUploads()
+				}
+				fresh := New(&c)
+				want, err := fresh.Build()
+				if err != nil || !reflect.DeepEqual(got.TextLabels, want.TextLabels) || !reflect.DeepEqual(b.ClippedTexts(), fresh.ClippedTexts()) {
+					t.Fatalf("step %d differs from fresh frame: %v", step, err)
+				}
+				b.Trim()
+				if next, err := b.Build(); err != nil || next.TextLabels != nil {
+					t.Fatalf("step %d republished: %v", step, err)
+				}
+			}
+		})
+	}
+}
+
+func TestClippedLabelRunsMatchFreshBuild(t *testing.T) {
+	var c gfx.Canvas
+	b := New(&c)
+	r := gfx.Rect{Width: 96, Height: 18}
+	for i := range 24 {
+		c.Reset()
+		c.Clip(gfx.Rect{Width: 90, Height: 60})
+		style := gfx.TextStyle{Size: 12, Color: gfx.Color{Alpha: 1}}
+		c.Fill(r, style.Color)
+		for j := range 5 {
+			if j == 2 {
+				c.Fill(r, style.Color)
+			}
+			rect := r
+			rect.Y = float32(18 * j)
+			if i%4 == 3 {
+				rect.X = 4
+			}
+			if i%7 == 6 {
+				style.Weight = 600
+			}
+			c.Label(fmt.Sprintf("%d-%d", i, j), rect, style)
+		}
+		c.Unclip()
+		got, err := b.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh, err := New(&c).Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got.TextLabels, fresh.TextLabels) || !reflect.DeepEqual(got.Rectangles, fresh.Rectangles) {
+			t.Fatalf("incremental build differs at step %d", i)
+		}
+		same, err := b.Build()
+		if err != nil || same.TextLabels != nil {
+			t.Fatalf("repeated frame at %d: %v", i, err)
+		}
+	}
+}
+
+func TestLabelPatchAfterVisibilityAndOrderChanges(t *testing.T) {
+	var c gfx.Canvas
+	b := New(&c)
+	r := gfx.Rect{Width: 48, Height: 18}
+	style := gfx.TextStyle{Size: 12, Color: gfx.Color{Alpha: 1}}
+	for step := range 72 {
+		c.Reset()
+		if step%3 == 0 {
+			c.Fill(r, style.Color)
+		}
+		c.Label(fmt.Sprint(step), r, style)
+		if step%3 != 0 {
+			c.Fill(r, style.Color)
+		}
+		if step%5 == 0 {
+			c.Clip(gfx.Rect{Y: 100, Width: 10, Height: 10})
+		}
+		c.Label("last", r, style)
+		if step%5 == 0 {
+			c.Unclip()
+		}
+		if step%6 == 0 {
+			c.LabelRuns("x", r, style, 7, []gfx.TextRun{{Bytes: 1, Cells: 1}})
+		}
+		if step%9 == 0 {
+			c.DrawBitmap(opaqueBitmap(1, 1, 4, 4), r)
+		}
+		if step%11 == 0 {
+			c.Reset()
+		}
+		got, err := b.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh := New(&c)
+		want, err := fresh.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.TextLabels) != len(want.TextLabels) || !reflect.DeepEqual(b.ClippedTexts(), fresh.ClippedTexts()) && len(b.ClippedTexts()) != 0 {
+			t.Fatalf("visibility mismatch at %d", step)
+		}
+		for j := range want.TextLabels {
+			if !reflect.DeepEqual(got.TextLabels[j], want.TextLabels[j]) {
+				t.Fatalf("slot %d differs at step %d", j, step)
+			}
+		}
+		if again, err := b.Build(); err != nil || again.TextLabels != nil {
+			t.Fatalf("unstable step %d: %v", step, err)
+		}
+		b.Trim()
+	}
+}

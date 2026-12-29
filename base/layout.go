@@ -79,8 +79,51 @@ func (n *Node) leading() float32 {
 func (f *Frame) measure(axis int) {
 	f.wrapCursor = 0
 	for i := len(f.Nodes) - 1; i >= 0; i-- {
+		n := &f.Nodes[i]
+		if axis == AxisX {
+			if n.Kind == kindText && i > 0 && n.Parent == int32(i-1) && f.Nodes[i-1].Dir == column && f.measureLabelColumn(int32(i), n, &f.Nodes[i-1]) {
+				i--
+				continue
+			}
+		} else if n.singleLabel {
+			i-- // the column and its label were measured together
+			continue
+		}
 		f.measureNode(int32(i), axis)
 	}
+}
+
+// A single line stretched across a column has no height dependency
+// on its assigned width. Resolve both preferred sizes on the first
+// visit. Keep the two nodes intact for inspection, painting and hits.
+func (f *Frame) measureLabelColumn(i int32, label, col *Node) bool {
+	if col.Kind != kindContainer || col.First != i || label.Next >= 0 ||
+		col.Ext != 0 || label.Ext != 0 || col.OutOfFlow != 0 || label.OutOfFlow != 0 ||
+		col.Flags&flagScroll != 0 || label.Flags&(flagWrap|flagBasis|flagGrowSet|flagShrinkSet|flagScroll) != 0 ||
+		label.First >= 0 || col.Justify > Start || col.Concealed != 0 || label.Concealed != 0 ||
+		label.Size != [2]Dimension{} || label.Margin != [4]float32{} ||
+		label.MinS != [2]float32{} || label.MaxS != [2]float32{} {
+		return false
+	}
+	if a := label.alignOn(col); a != Auto && a != Stretch {
+		return false
+	}
+	f.measureLeafIn(label)
+	label.Raw = label.Pref
+	label.Pref[0] = max(label.Pref[0], 0)
+	label.Pref[1] = max(label.Pref[1], 0)
+	for axis := range 2 {
+		v := col.Size[axis].Value
+		if col.Size[axis].Kind != dimPx {
+			start, end := col.Inset(axis)
+			v = label.Pref[axis] + start + end
+		}
+		col.Raw[axis] = v
+		col.Pref[axis] = clamp(v, col.MinS[axis], col.MaxS[axis])
+	}
+	label.singleLabel = true
+	col.singleLabel = true
+	return true
 }
 
 // measureNode gives element i the size its content wants along axis.
@@ -294,7 +337,22 @@ func (f *Frame) solve(i int32, axis int) {
 		f.solveAcross(n, n.First, -1, axis, start, avail)
 	}
 	for c := n.First; c >= 0; c = f.Nodes[c].Next {
-		if child := &f.Nodes[c]; child.First >= 0 || child.OutOfFlow&absChildren != 0 {
+		child := &f.Nodes[c]
+		if child.First < 0 && child.OutOfFlow&absChildren == 0 {
+			continue
+		}
+		if child.singleLabel {
+			label := &f.Nodes[child.First]
+			a, b := child.Inset(axis)
+			if axis == AxisX {
+				label.Rect.X = child.Rect.X + a
+				label.Rect.Width = max(child.Rect.Width-a-b, 0)
+			} else {
+				label.Rect.Y = child.Rect.Y + a
+				label.Base = label.Raw[AxisY]
+				label.Rect.Height = label.Pref[AxisY]
+			}
+		} else {
 			f.solve(c, axis)
 		}
 	}
@@ -459,6 +517,15 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 	}
 	scrolls := axis == AxisY && n.Flags&flagScroll != 0
 	if growSum == 0 && shrinkSum == 0 {
+		// A single fixed child at the start needs neither a second walk
+		// nor the sum of the sizes for justification.
+		if count == 1 && !scrolls && n.Justify != Center && n.Justify != End {
+			child := &f.Nodes[First]
+			ms, _ := child.marginOn(axis)
+			*extent(&child.Rect, axis) = clamp(child.Base, child.MinS[axis], f.maxOn(child, axis, avail))
+			*origin(&child.Rect, axis) = start + ms
+			return
+		}
 		// No child grows or shrinks: whatever room there is, each is its base
 		// size within its bounds, which is what sharing the room comes to.
 		var used float32

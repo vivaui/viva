@@ -107,6 +107,22 @@ func (f *Focus) Sync(canvas *gfx.Canvas) {
 	regions := f.router.RegionBuffer()
 	scope := canvas.TrappedFocusScope()
 	hits := canvas.Hits()
+	// A semantic container has no pointer region. Size both buffers from the
+	// actual population on first use. Subsequent frames can reuse the storage.
+	if len(hits) > 0 && cap(regions) == 0 && cap(f.scratch) == 0 {
+		nr, ids := 0, 0
+		for i := range hits {
+			h := &hits[i]
+			if !h.Container {
+				nr++
+			}
+			if !h.ID.IsZero() {
+				ids++
+			}
+		}
+		regions = slices.Grow(regions, nr)
+		f.scratch = slices.Grow(f.scratch[:0], ids)
+	}
 	for index := range hits {
 		hit := &hits[index]
 		if hit.Container {
@@ -290,7 +306,11 @@ func (f *Focus) Refresh() { f.refresh() }
 
 // Trim releases capacity left behind by a previous, much larger page.
 func (f *Focus) Trim() {
-	f.router.SetRegions(trimCapacity(f.router.Regions()))
+	// Publishing a frame with unchanged hits keeps the existing spatial index.
+	regions := f.router.Regions()
+	if trimmed := trimCapacity(regions); cap(trimmed) != cap(regions) {
+		f.router.SetRegions(trimmed)
+	}
 	f.painted = trimCapacity(f.painted)
 	f.scratch = trimCapacity(f.scratch)
 }

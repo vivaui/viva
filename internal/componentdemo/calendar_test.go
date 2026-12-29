@@ -1,6 +1,7 @@
 package componentdemo
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -134,5 +135,27 @@ func TestCalendarDoesNotChooseABlockedDay(t *testing.T) {
 	}
 	if blocked == 0 || state.values[1] != chosen {
 		t.Fatalf("%d blocked days, and the chosen day %d became %d", blocked, chosen, state.values[1])
+	}
+}
+
+func TestMonthGridsAreLazyAndShared(t *testing.T) {
+	table := newCalendarDates(time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC))
+	for i := range table.months {
+		if table.months[i].grid != nil {
+			t.Fatal("precomputed an unopened month")
+		}
+	}
+	for _, i := range []int{0, table.start, table.start + 24, len(table.months) - 1} {
+		want := newCalendarDateMonth(table.year+i/12, i%12+1)
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Go(func() {
+				got := table.grid(i)
+				if *got != want || got != table.grid(i) {
+					t.Errorf("month %d was not shared or had different cells", i)
+				}
+			})
+		}
+		wg.Wait()
 	}
 }

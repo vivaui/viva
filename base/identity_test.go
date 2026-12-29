@@ -342,3 +342,32 @@ func BenchmarkRetainedIdentityRows(b *testing.B) {
 		})
 	}
 }
+
+func TestMixedPositionalCountsSurviveNestedGrowth(t *testing.T) {
+	p, canvas := identityPage()
+	for _, n := range []int{1, 300, 0, 300, 1} {
+		paintIdentities(p, canvas, func() {
+			Column().Children(func() {
+				check := func(kind uint8, number int) {
+					at, named := p.Name(kind)
+					if named || at.Name != gfx.Index(int(kind)<<24|number) {
+						t.Fatalf("kind %d number %d got %v", kind, number, at.Name)
+					}
+				}
+				for i := range 300 {
+					check(pkButton, i)
+				}
+				check(pkField, 0)
+				for range n {
+					Row().Children(func() { check(pkField, 0); check(pkButton, 0); check(pkField, 1) })
+				}
+				check(pkField, 1)
+				check(pkButton, 300)
+				got := p.Nodes[p.current()].GetCounts()
+				if got[pkButton] != 301 || got[pkField] != 2 || got[pkContainer] != uint32(n) {
+					t.Fatalf("mixed counts %v", got)
+				}
+			})
+		})
+	}
+}

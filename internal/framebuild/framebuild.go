@@ -88,7 +88,12 @@ func New(canvas *gfx.Canvas) *Builder {
 // Build reconciles the canvas with the scene and the label list and returns the
 // resulting renderer frame.
 func (builder *Builder) Build() (platform.Frame, error) {
-	builder.applyClipping()
+	patched, simple := builder.patchPlainTexts()
+	rebuildLabels := false
+	if !simple {
+		changed, ok, rebuild := builder.applyClipping()
+		patched, simple, rebuildLabels = patched || changed, ok, rebuild
+	}
 	builder.syncShapes()
 	builder.drainChanges()
 	update, err := builder.renderer.Apply(builder.changes)
@@ -106,11 +111,19 @@ func (builder *Builder) Build() (platform.Frame, error) {
 	}
 
 	frame := platform.Frame{Update: update, Rectangles: builder.renderer.Rectangles()}
-	if changed, synced := builder.reconcileLabels(); !synced {
+	if simple {
+		if patched {
+			frame.TextLabels = builder.labels
+		}
+	} else if rebuildLabels {
 		builder.syncLabels()
 		builder.saveContent()
 		frame.TextLabels = builder.labels
-	} else if changed {
+	} else if changed, synced := builder.reconcileLabels(); !synced {
+		builder.syncLabels()
+		builder.saveContent()
+		frame.TextLabels = builder.labels
+	} else if changed || patched {
 		frame.TextLabels = builder.labels
 	}
 	return frame, nil
@@ -307,16 +320,56 @@ type shapeRef struct {
 	shadow   bool
 }
 
+// patchPlainTexts fuses clipping and reconciliation when the whole page
+// consists of visible labels with no runs. An unchanged label already
+// passed visibility checks. Compare every label because the canvas exposes
+// mutable slices. If a later label needs the general path, an earlier patch
+// still has to be published even if reconciliation finds no further changes.
+func (builder *Builder) patchPlainTexts() (changed, ok bool) {
+	c := builder.canvas
+	texts := c.Texts()
+	if len(texts) == 0 || len(c.Rectangles())+len(c.Triangles())+len(c.Shadows())+len(c.Images()) != 0 ||
+		len(builder.order) != 0 || len(builder.lastImages) != 0 || len(builder.lastRuns) != 0 ||
+		len(texts) != len(builder.lastTexts) || len(texts) != len(builder.clippedTexts) || len(texts) != len(builder.labels) ||
+		c.FontGeneration() != builder.lastFontGeneration {
+		return false, false
+	}
+	for i := range texts {
+		a, b := &texts[i], &builder.lastTexts[i]
+		if sameText(a, b) {
+			continue
+		}
+		if a.RunCount != 0 || !visibleText(a) {
+			return changed, false
+		}
+		builder.labels[i] = builder.textLabel(*a, builder.lastFontGeneration, 0, nil)
+		builder.clippedTexts[i] = *a
+		*b = *a
+		changed = true
+	}
+	return changed, true
+}
+
 // applyClipping drops every shape, image and text its canvas clip hides and
 // notes, on the others, whether the clip cuts them: a shape left with HasClip
 // set is drawn through a scissor rectangle by the renderer, which is how a
 // partial shape is cut, so no geometry is cut here. It also merges rectangles,
 // triangles, shadows, texts and images back into the order they were painted
 // in: each primitive carries the paint order the canvas gave it.
-func (builder *Builder) applyClipping() {
+func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 	builder.clipped = builder.clipped[:0]
 	builder.clippedPaths = builder.clippedPaths[:0]
 	builder.clippedSoft = builder.clippedSoft[:0]
+	// Plain labels have no external runs or image slots. Match their
+	// visible order during clipping, retaining just one copy of each.
+	previous := builder.clippedTexts
+	shared := len(previous) > 0 && len(builder.lastTexts) > 0 && &previous[0] == &builder.lastTexts[0]
+	patch := shared && len(previous) == len(builder.labels) && len(builder.lastImages) == 0 &&
+		len(builder.canvas.Images()) == 0 && len(builder.canvas.AllTextRuns()) == 0 &&
+		builder.layerShift == 0 && builder.lastFontGeneration == builder.canvas.FontGeneration()
+	if shared && !patch {
+		builder.clippedTexts = nil
+	}
 	builder.clippedTexts = builder.clippedTexts[:0]
 	builder.clippedImages = builder.clippedImages[:0]
 	builder.clippedTextBefores = builder.clippedTextBefores[:0]
@@ -386,10 +439,53 @@ func (builder *Builder) applyClipping() {
 			builder.appendImage(images[ii])
 			ii++
 		case 5:
-			builder.appendText(texts[xi])
-			xi++
+			// Consume the entire run before the next non-text primitive.
+			// A tie always belongs to that primitive.
+			for xi < len(texts) && texts[xi].Order < best {
+				t := &texts[xi]
+				xi++
+				if !patch || rebuild {
+					builder.appendText(t)
+					continue
+				}
+				if !visibleText(t) {
+					continue
+				}
+				j := len(builder.clippedTexts)
+				if j >= len(previous) || t.RunCount != 0 {
+					rebuild = true
+					builder.appendText(t)
+					continue
+				}
+				old := &previous[j]
+				before := uint32(len(builder.order))
+				if builder.lastTextBefores[j] != before || !sameTextPlacement(t, old) {
+					builder.labels[j] = builder.textLabel(*t, builder.lastFontGeneration, before, nil)
+					*old = *t
+					changed = true
+				} else if old.Value != t.Value {
+					old.Value = t.Value
+					builder.labels[j].Value = t.Value
+					changed = true
+				}
+				builder.clippedTexts = previous[:j+1]
+				builder.clippedTextBefores = append(builder.clippedTextBefores, before)
+			}
 		}
 	}
+	if patch {
+		if rebuild || len(builder.clippedTexts) != len(previous) {
+			// A late count or run mismatch needs a full label rebuild,
+			// including slots already patched in the shared snapshot.
+			builder.lastTexts = nil
+			return false, false, true
+		}
+		if changed {
+			copy(builder.lastTextBefores, builder.clippedTextBefores)
+		}
+		return changed, true, false
+	}
+	return false, false, false
 }
 
 // appendImage adds image to the frame's label list unless its clip hides it or
@@ -455,22 +551,24 @@ func (builder *Builder) appendImage(image gfx.Image) {
 	builder.clippedImageBefores = append(builder.clippedImageBefores, uint32(len(builder.order)))
 }
 
+func visibleText(text *gfx.Text) bool {
+	// A transient layout can squeeze a label to nothing. Native backends
+	// require positive extents and font sizes.
+	if RoundPixel(text.Bounds.Width) <= 0 || RoundPixel(text.Bounds.Height) <= 0 || text.Style.Size <= 0 {
+		return false
+	}
+	return !text.HasClip || textClipVisible(text)
+}
+
 // appendText adds text to the frame's label list and paints the cell glyph
 // geometry that belongs to it, unless the text paints nothing.
-func (builder *Builder) appendText(text gfx.Text) {
-	// A label with no area or no font size paints nothing, and the native label
-	// backends require positive values. Transient layouts (a closing drawer, a
-	// pane squeezed to nothing) can produce one; drop it here rather than failing
-	// the whole frame.
-	if RoundPixel(text.Bounds.Width) <= 0 || RoundPixel(text.Bounds.Height) <= 0 || text.Style.Size <= 0 {
+func (builder *Builder) appendText(text *gfx.Text) {
+	if !visibleText(text) {
 		return
 	}
-	if text.HasClip && !textClipVisible(text) {
-		return
-	}
-	builder.clippedTexts = append(builder.clippedTexts, text)
+	builder.clippedTexts = append(builder.clippedTexts, *text)
 	if text.RunCount > 0 {
-		builder.appendCellGlyphs(text)
+		builder.appendCellGlyphs(*text)
 	}
 	// The cell glyph geometry is part of the line: it is painted before the
 	// glyphs, so the label comes after the shapes just appended.
@@ -581,7 +679,7 @@ func quadBounds(points [4]gfx.Point) gfx.Rect {
 	return gfx.Rect{X: left, Y: top, Width: right - left, Height: bottom - top}
 }
 
-func textClipVisible(text gfx.Text) bool {
+func textClipVisible(text *gfx.Text) bool {
 	_, visible := intersectVisible(text.Bounds, text.ClipOf)
 	if text.HasQuad {
 		_, warped := intersectVisible(quadBounds(text.Quad), text.ClipOf)
@@ -1321,7 +1419,14 @@ func (builder *Builder) reconcileLabels() (changed, synced bool) {
 	if len(builder.clippedImages) == 0 && len(builder.lastRuns) == 0 && len(builder.labels) == len(left) {
 		for i := range left {
 			a, b := &left[i], &right[i]
-			if sameText(a, b) {
+			if sameTextPlacement(a, b) && a.RunCount == 0 {
+				// With fixed geometry and no runs the only derived field
+				// affected by a new string is the platform label's value.
+				if a.Value != b.Value {
+					builder.labels[i].Value = a.Value
+					b.Value = a.Value
+					changed = true
+				}
 				continue
 			}
 			if a.RunCount != 0 || b.RunCount != 0 {
@@ -1383,7 +1488,11 @@ func (builder *Builder) reconcileMixedLabels(left, right []gfx.Text) (changed, s
 }
 
 func sameText(a, b *gfx.Text) bool {
-	if a.Value != b.Value || a.Style != b.Style || a.Identity != b.Identity || a.Layer != b.Layer || a.Order != b.Order {
+	return a.Value == b.Value && sameTextPlacement(a, b)
+}
+
+func sameTextPlacement(a, b *gfx.Text) bool {
+	if a.Style != b.Style || a.Identity != b.Identity || a.Layer != b.Layer || a.Order != b.Order {
 		return false
 	}
 	if a.Bounds != b.Bounds || a.CellWidth != b.CellWidth || a.Baseline != b.Baseline || a.RunCount != b.RunCount {
@@ -1461,10 +1570,17 @@ func (builder *Builder) saveContent() {
 	builder.lastFontGeneration = builder.canvas.FontGeneration()
 	builder.lastImages = append(builder.lastImages[:0], builder.clippedImages...)
 	builder.lastLabelImage = append(builder.lastLabelImage[:0], builder.labelImage...)
-	builder.lastTexts = append(builder.lastTexts[:0], builder.clippedTexts...)
+	if len(builder.clippedTexts) > 0 && len(builder.canvas.Images()) == 0 && len(builder.canvas.AllTextRuns()) == 0 {
+		builder.lastTexts = builder.clippedTexts
+	} else {
+		builder.lastTexts = append(builder.lastTexts[:0], builder.clippedTexts...)
+	}
 	builder.lastTextBefores = append(builder.lastTextBefores[:0], builder.clippedTextBefores...)
 	builder.lastImageBefores = append(builder.lastImageBefores[:0], builder.clippedImageBefores...)
 	builder.lastRuns = builder.lastRuns[:0]
+	if len(builder.canvas.AllTextRuns()) == 0 {
+		return
+	}
 	for index := range builder.lastTexts {
 		text := &builder.lastTexts[index]
 		runs := builder.canvas.TextRuns(*text)

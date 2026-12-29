@@ -110,14 +110,32 @@ func frameSwitchLook(f *Frame, n *Node, Palette *Theme, state gfx.State, progres
 	return components.SwitchRecipe(*Palette, state, progress)
 }
 
-func paintCheckbox(f *Frame, v ControlView, n *Node) {
-	canvas := f.Surface
+func paintCheckbox(f *Frame, n *Node) {
 	bounds := checkboxSurfaceRect(f, n)
-	themed := v.Flags&FlagThemed != 0
-	if v.Text != "" && !themed {
+	if n.Flags&FlagThemed != 0 {
+		// The engine has already resolved the current state and painted the
+		// surface. Reusing that look also avoids running a second recipe.
+		label := n.Label
+		if label == "" {
+			label = "checkbox"
+		}
+		var target Rect
+		if f.Exts[n.Ext].GetHitExact() {
+			target = n.Rect
+		}
+		if bounds.Width <= 0 || bounds.Height <= 0 {
+			bounds.Width = components.CheckboxExtent(f.Palette)
+			bounds.Height = bounds.Width
+		}
+		state := gfx.State{Checked: n.Flags&FlagChecked != 0, Mixed: n.Flags&FlagMixed != 0, Invalid: n.Flags&FlagInvalid != 0, Disabled: f.Disabled(n)}
+		components.PaintCheckboxContent(f.Surface, &f.Palette, n.ID, bounds, target, label, state, f.GetCheckboxLook().Mark)
+		return
+	}
+	v := base.ViewOf(f, n)
+	if v.Text != "" {
 		f.PaintCaptionView(v, bounds)
 	}
-	checkbox := components.BeginCheckbox(canvas, f.Palette, v.ID, bounds, v.Flags&FlagChecked != 0)
+	checkbox := components.BeginCheckbox(f.Surface, f.Palette, v.ID, bounds, v.Flags&FlagChecked != 0)
 	if v.Exact {
 		checkbox = checkbox.HitBounds(v.Rect)
 	}
@@ -130,21 +148,13 @@ func paintCheckbox(f *Frame, v ControlView, n *Node) {
 	if v.Flags&FlagInvalid != 0 {
 		checkbox = checkbox.Invalid()
 	}
-	if themed {
-		// The engine painted the box from the recipe; the mark is the control's.
-		checkbox = checkbox.UnpaintedSurface().MarkColor(f.GetCheckboxLook().Mark)
-	} else if f.GetStyles() != nil && f.GetStyles().Checkbox != nil {
+	if f.GetStyles() != nil && f.GetStyles().Checkbox != nil {
 		checkbox = checkbox.Recipe(f.GetStyles().Checkbox)
 	}
 	if v.Label != "" {
 		checkbox = checkbox.Label(v.Label)
 	}
-	disabled := v.Disabled
-	if themed {
-		// The visual above already dims under a disabled ancestor; the hit must too.
-		disabled = f.Disabled(n)
-	}
-	if disabled {
+	if v.Disabled {
 		checkbox = checkbox.Disabled()
 	}
 	checkbox.Paint()

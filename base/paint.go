@@ -32,6 +32,38 @@ func (f *Frame) paintWithEllipsisTip(i int32) {
 
 func (f *Frame) paintElement(i int32) {
 	n := &f.Nodes[i]
+	// No surface, hooks, interactions or scope changes. Keep culling,
+	// text layout and child traversal shared with the full painter.
+	const layoutFlags = flagSetPad | flagGrowSet | flagShrinkSet | flagBasis | flagWrap | flagDisabled
+	const textFlags = layoutFlags | flagHasColor | flagTextCenter | flagMono
+	if (n.Kind == kindText || n.Kind == kindContainer) && n.Ext == 0 && n.memo == 0 &&
+		n.Background.Alpha == 0 && n.BorderWidth == 0 && n.Band == 0 && n.FocusScope.IsZero() &&
+		f.area == nil && (n.Parent < 0 || f.Nodes[n.Parent].Flags&flagDisabled == 0) {
+		if n.Kind == kindText && n.Flags&^textFlags == 0 && n.First < 0 && n.OutOfFlow&absChildren == 0 &&
+			f.Opacity == 1 && (!f.hasInherited || n.Flags&flagHasColor != 0) {
+			if !f.culled(i) {
+				f.paintText(n)
+			}
+			return
+		}
+		if n.Kind == kindContainer && n.Flags&^(layoutFlags|flagChildren) == 0 && controlPainters[kindContainer] == nil {
+			// With no surface or hooks the only ink belongs to the
+			// label. Test its clip once and keep its normal painter.
+			if n.singleLabel && n.Flags&flagDisabled == 0 {
+				f.paintElement(n.First)
+				return
+			}
+			if !f.culled(i) {
+				f.paintDescendants(i, n, f.Surface)
+			}
+			return
+		}
+	}
+	f.paintFullElement(i)
+}
+
+func (f *Frame) paintFullElement(i int32) {
+	n := &f.Nodes[i]
 	if extra := &f.Exts[n.Ext]; extra.menu != 0 && f.menuFn != nil && f.Surface != nil {
 		// A Menu's popup is painted whole under MemoCheck, whatever the cull says:
 		// what the check compares is all of it, the rows the menu draws and the
@@ -153,17 +185,31 @@ func (f *Frame) paintElement(i int32) {
 	}
 	// What the element is drawn with fades with it and with what it is inside; the
 	// controls inside it are painted with a theme faded the same way.
-	parentOpacity, parentTheme := f.Opacity, Theme{}
+	parentOpacity := f.Opacity
 	f.Opacity *= style.Opacity
 	if style.Opacity < 1 {
-		parentTheme = f.Palette // a theme is large: copied only for what is faded
-		f.Palette = f.Palette.WithOpacity(style.Opacity)
-		f.paletteEpoch++
+		f.paintFaded(i, n, surface, &style)
+	} else {
+		f.paintStyled(i, n, surface, &style)
 	}
+	f.Opacity = parentOpacity
+}
+
+// Keep the large palette snapshot off the recursive path for opaque elements.
+func (f *Frame) paintFaded(i int32, n *Node, surface Rect, style *resolved) {
+	palette := f.Palette
+	f.Palette = f.Palette.WithOpacity(style.Opacity)
+	f.paletteEpoch++
+	f.paintStyled(i, n, surface, style)
+	f.Palette = palette
+}
+
+func (f *Frame) paintStyled(i int32, n *Node, surface Rect, style *resolved) {
+	canvas, r, extra := f.Surface, n.Rect, &f.Exts[n.Ext]
 	if n.Flags&flagThemed != 0 && (n.Kind == kindCheckbox || n.Kind == kindSwitch) && n.Text != "" && f.captionFn != nil {
 		f.captionFn(f, n, surface)
 	}
-	f.paintRing(surface, n.Radius, &style) // outside the rectangle: before a Clip of the element's own
+	f.paintRing(surface, n.Radius, style) // outside the rectangle: before a Clip of the element's own
 	if n.Flags&flagClip != 0 {
 		// An element that clips and has a radius clips to its rounded shape, as overflow
 		// hidden does in CSS. A scroll area's clip is its view, which scrolls
@@ -264,11 +310,7 @@ func (f *Frame) paintElement(i int32) {
 	color := n.Color
 	n.Color = fade(style.Color, f.Opacity)
 	if n.HasOwnTheme() {
-		saved := f.Palette
-		f.Palette = f.OwnTheme(n)
-		f.paletteEpoch++
-		f.paintControl(n, r)
-		f.Palette = saved
+		f.paintThemedControl(n, r)
 	} else {
 		f.paintControl(n, r)
 	}
@@ -290,18 +332,7 @@ func (f *Frame) paintElement(i int32) {
 	if hooks.under != nil {
 		f.runDraw(n, hooks.under)
 	}
-	clipsBelow := 0
-	if run := f.runOf(i); run != nil && f.paintRun(run) {
-		// The children were found by place; none of them is sticky.
-	} else {
-		f.paintChildren(n, canvas, &clipsBelow)
-	}
-	for ; clipsBelow > 0; clipsBelow-- {
-		canvas.Unclip()
-	}
-	if n.OutOfFlow&absChildren != 0 {
-		f.paintAbsolute(i)
-	}
+	f.paintDescendants(i, n, canvas)
 	if hooks.over != nil {
 		f.runDraw(n, hooks.over)
 	}
@@ -325,10 +356,29 @@ func (f *Frame) paintElement(i int32) {
 		// The element's hit, which a container, a control or its Draw declared.
 		f.Surface.HintSince(hits, n.ID, extra.tooltip)
 	}
-	f.Opacity = parentOpacity
-	if style.Opacity < 1 {
-		f.Palette = parentTheme
+}
+
+func (f *Frame) paintDescendants(i int32, n *Node, canvas *gfx.Canvas) {
+	clipsBelow := 0
+	if run := f.runOf(i); run != nil && f.paintRun(run) {
+		// The children were found by place; none of them is sticky.
+	} else {
+		f.paintChildren(n, canvas, &clipsBelow)
 	}
+	for ; clipsBelow > 0; clipsBelow-- {
+		canvas.Unclip()
+	}
+	if n.OutOfFlow&absChildren != 0 {
+		f.paintAbsolute(i)
+	}
+}
+
+func (f *Frame) paintThemedControl(n *Node, r Rect) {
+	saved := f.Palette
+	f.Palette = f.OwnTheme(n)
+	f.paletteEpoch++
+	f.paintControl(n, r)
+	f.Palette = saved
 }
 
 // The control painters, by Kind: the engine paints text, icons, images and slots

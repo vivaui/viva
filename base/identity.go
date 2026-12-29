@@ -11,11 +11,8 @@ import (
 type identityOwner struct {
 	parent                          *identityOwner
 	epoch, priorEpoch, previousSeen uint32
-	visited, queued                 uint32
 	lastAlive                       uint32
 	touched                         int
-	active                          bool
-	invalid                         bool
 	reconcile                       bool
 	Bound                           []boundKey
 	names                           []gfx.ID
@@ -23,6 +20,9 @@ type identityOwner struct {
 	intKeys                         []intKey
 	States                          []protoStateKey
 	routes                          *routeScope
+	visited, queued                 uint32
+	active                          bool
+	invalid                         bool
 }
 
 type identityWork struct {

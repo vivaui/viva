@@ -151,6 +151,7 @@ type Node struct {
 	AnchorRef            int32 // 1 + the index of the element a Popup hangs off, or 0 when it hangs off anchor
 	PlaceAlign           Align
 	baselineMeasured     bool
+	singleLabel          bool    // an unwrapped label stretched across its column
 	PlaceShift           float32 // moves a popup along its anchor from where Align put it
 	Baseline             float32 // distance from the top to the first line of text
 
@@ -630,7 +631,9 @@ func (f *Frame) Add(k Kind) int32 {
 		p.ctx.nextSet = false
 		f.unusedName(p.ctx.nextAt, p.ctx.Next)
 	}
-	f.Nodes = append(f.Nodes, Node{Kind: k, Parent: f.Parent, First: -1, Last: -1, Next: -1, Items: Auto})
+	f.Nodes = append(f.Nodes, Node{})
+	n := &f.Nodes[index]
+	n.Kind, n.Parent, n.First, n.Last, n.Next, n.Items = k, f.Parent, -1, -1, -1, Auto
 	if f.Parent >= 0 {
 		parent := &f.Nodes[f.Parent]
 		if parent.Last < 0 {

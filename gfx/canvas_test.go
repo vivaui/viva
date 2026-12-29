@@ -2,6 +2,7 @@ package gfx
 
 import (
 	"math"
+	"slices"
 	"testing"
 )
 
@@ -744,5 +745,39 @@ func TestAControlAsTallAsTheListKeepsItsStop(t *testing.T) {
 	canvas.Unclip()
 	if hits := canvas.Hits(); len(hits) != 1 || !hits[0].Offscreen {
 		t.Fatalf("hits = %+v, want an offscreen stop", hits)
+	}
+}
+
+func TestButtonHitsMatchFullOptions(t *testing.T) {
+	var basic, full Canvas
+	for _, c := range []*Canvas{&basic, &full} {
+		c.PushFocusScope(Item(99))
+		c.PushLayer(7)
+	}
+	for i := range 3 {
+		if i == 1 {
+			for _, c := range []*Canvas{&basic, &full} {
+				c.Clip(Rect{Width: 8, Height: 8})
+			}
+		}
+		if i == 2 {
+			for _, c := range []*Canvas{&basic, &full} {
+				c.Unclip()
+			}
+		}
+		for _, id := range []ID{Item(1), {}} {
+			r := Rect{X: 3, Y: 2, Width: 10, Height: 10}
+			basic.HitWithLabel(id, r, "button")
+			full.HitWithOptions(id, r, "button", HitOptions{Role: RoleButton})
+			for _, disabled := range []bool{false, true} {
+				basic.HitLabel(id, r, "name", disabled)
+				if !id.IsZero() {
+					full.HitWithOptions(id, r, "name", HitOptions{Role: RoleButton, SkipFocus: true, label: true, Disabled: disabled})
+				}
+			}
+		}
+	}
+	if !slices.Equal(basic.Hits(), full.Hits()) {
+		t.Fatal("button hit semantics changed")
 	}
 }
