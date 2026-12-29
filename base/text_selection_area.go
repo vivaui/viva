@@ -246,6 +246,17 @@ func (s *TextSelectionState) Text() string {
 	return out.String()
 }
 
+// Active reports whether the pointer is over the area, a selection press
+// is held, or the edit menu is open. A transient parent can use it to stay
+// visible while the user is selecting text or choosing a menu item.
+func (s *TextSelectionState) Active(hovered gfx.ID) bool {
+	if s.id.IsZero() {
+		return false
+	}
+	_, text := s.partOf(hovered)
+	return s.pressed || s.menuOpen || hovered == s.id || text
+}
+
 // Clear drops the selection.
 func (s *TextSelectionState) Clear() {
 	s.Selection.Clear()
