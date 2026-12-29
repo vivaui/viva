@@ -419,7 +419,7 @@ func openXCB() (*xcbAPI, error) {
 		return nil, fmt.Errorf("linux: load libc: %w", err)
 	}
 	api := &xcbAPI{library: library, libc: libc}
-	api.xkb = openXKB()
+	api.xkb = openXKB(library)
 	purego.RegisterLibFunc(&api.connect, library, "xcb_connect")
 	purego.RegisterLibFunc(&api.disconnect, library, "xcb_disconnect")
 	purego.RegisterLibFunc(&api.connectionHasError, library, "xcb_connection_has_error")

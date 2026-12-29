@@ -39,6 +39,13 @@ func TestNegotiateXKB(t *testing.T) {
 			var requestedMajor, requestedMinor uint16
 			var errorMarker uint32
 			xkb := &xcbXKBAPI{
+				identity: 7,
+				extensionData: func(connection, identity uintptr) *xcbExtensionReply {
+					if connection != 0x1234 || identity != 7 {
+						t.Fatalf("extension lookup on connection %#x with identity %#x", connection, identity)
+					}
+					return &xcbExtensionReply{Present: 1}
+				},
 				useExtension: func(connection uintptr, major, minor uint16) xcbXKBUseExtensionCookie {
 					requestedConnection, requestedMajor, requestedMinor = connection, major, minor
 					return xcbXKBUseExtensionCookie{Sequence: 7}
@@ -77,13 +84,25 @@ func TestNegotiateXKBUnavailable(t *testing.T) {
 	}
 }
 
+func TestNegotiateXKBSkipsRequestsWithoutServerExtension(t *testing.T) {
+	for _, ext := range []*xcbExtensionReply{nil, {Present: 0}} {
+		api := &xcbAPI{xkb: &xcbXKBAPI{
+			extensionData: func(uintptr, uintptr) *xcbExtensionReply { return ext },
+			useExtension: func(uintptr, uint16, uint16) xcbXKBUseExtensionCookie {
+				t.Fatal("UseExtension would close the connection needed by the core keymap")
+				return xcbXKBUseExtensionCookie{}
+			},
+		}}
+		if api.negotiateXKB(0x1234) {
+			t.Fatal("negotiated XKB without server support")
+		}
+	}
+}
+
 func TestNegotiateXKBLiveConnection(t *testing.T) {
 	api, err := loadXCB()
 	if err != nil {
 		t.Fatal(err)
-	}
-	if api.xkb == nil {
-		t.Skip("optional libxcb-xkb is unavailable")
 	}
 	var screen int32
 	connection := api.connect(nil, &screen)
@@ -94,7 +113,15 @@ func TestNegotiateXKBLiveConnection(t *testing.T) {
 	if api.connectionHasError(connection) != 0 {
 		t.Skip("X server connection is unavailable")
 	}
-	if !api.negotiateXKB(connection) {
-		t.Skip("XKB extension is unavailable or refused protocol version 1.0")
+	negotiated := api.negotiateXKB(connection)
+	if code := api.connectionHasError(connection); code != 0 {
+		t.Fatalf("XCB connection failed during optional XKB negotiation: %d", code)
+	}
+	win := &window{api: api, connection: connection}
+	if err := win.reloadKeymap(); err != nil {
+		t.Fatalf("core keymap after XKB negotiation (supported=%t): %v", negotiated, err)
+	}
+	if !negotiated {
+		t.Log("core keymap is usable without XKB")
 	}
 }
