@@ -16,13 +16,18 @@ import (
 	"github.com/vivaui/viva/internal/render"
 )
 
-// On Wayland the window's content is a wl_subsurface of the GTK window's wl_surface, drawn at the
-// scale the compositor asks for (wp_fractional_scale_v1) and mapped to the window's logical size
-// with a wp_viewport, which GTK 3, with its integer scales, cannot do. GTK keeps the window, the
-// keyboard and the input method; the subsurface takes the pointer, through a wl_pointer of its own
-// on GDK's seat, except over the parts of the window the window manager's gestures need (the
-// title bar and the edges of a window whose frame Viva draws), which GTK keeps so that the press
-// that starts a move or a resize is one GDK saw and has a serial for.
+// On Wayland the window's content is rendered on a Viva-owned wl_subsurface (content) of the GTK
+// window's wl_surface, drawn at the scale the compositor asks for (wp_fractional_scale_v1) and
+// mapped to the window's logical size with a wp_viewport, which GTK 3, with its integer scales,
+// cannot do. A separate GDK-registered wl_subsurface (child) owns the pointer input region and
+// carries a tiny transparent buffer sized to stay divisible by integer buffer scales: GTK 3 still
+// calls wl_surface.set_buffer_scale on GDK windows when crossing outputs even with
+// use_custom_surface set, which would otherwise trigger a fatal protocol error when a fractional
+// or odd-sized buffer is committed from the main or Vulkan thread. GTK keeps the window, the
+// keyboard and the input method; the child subsurface takes the pointer, through a wl_pointer of
+// its own on GDK's seat, except over the parts of the window the window manager's gestures need
+// (the title bar and the edges of a window whose frame Viva draws), which GTK keeps so that the
+// press that starts a move or a resize is one GDK saw and has a serial for.
 
 // wlSession is what is shared by the windows of the process: the globals of the compositor and the
 // pointer.
@@ -331,26 +336,35 @@ func (s *wlSession) pointerFrame() {
 	s.focus.w.scrollAt(scroll)
 }
 
-// waylandSurface is one window's subsurface.
+// childBufferSide is divisible by integer buffer scales 1..6, 8, 10, and 12 so
+// GDK's wl_surface.set_buffer_scale on the input subsurface cannot fail size
+// validation when moving across mixed-DPI outputs.
+const childBufferSide = 120
+
+// waylandSurface manages the GDK-registered input subsurface (child) and the
+// Viva-owned rendering subsurface (content) for one window.
 type waylandSurface struct {
 	s  *wlSession
 	w  *gtkWindow
 	id uintptr
 
-	parent, child, sub, viewport, fractional uintptr
-	gdkWindow                                uintptr
-	scale120                                 uint32
-	offsetX, offsetY                         int32
-	viewportWidth, viewportHeight            int32
-	gpu                                      *vulkan.Renderer
-	frame                                    uintptr // outstanding wl_surface.frame callback
-	pending                                  bool
-	buffers                                  []*wlBuffer
-	deferred                                 bool
-	x, y                                     float64 // the pointer in the subsurface
-	cursor                                   uint8
-	haveCursor                               bool
-	regionWidth, regionHeight                int32
+	parent, child, sub, childViewport         uintptr
+	content, contentSub, viewport, fractional uintptr
+	gdkWindow                                 uintptr
+	childBuffer                               *wlBuffer
+	childReady, childAttached                 bool
+	scale120                                  uint32
+	offsetX, offsetY                          int32
+	viewportWidth, viewportHeight             int32
+	gpu                                       *vulkan.Renderer
+	frame                                     uintptr // outstanding wl_surface.frame callback
+	pending                                   bool
+	buffers                                   []*wlBuffer
+	deferred                                  bool
+	x, y                                      float64 // the pointer in the subsurface
+	cursor                                    uint8
+	haveCursor                                bool
+	regionWidth, regionHeight                 int32
 	// holes are the pages' places and the parts of them Viva covers, as the input region last
 	// took them (holeKey), for noticing a change; -1 marks a part Viva covers.
 	holes, holeKey []int32
@@ -423,13 +437,31 @@ func (s *waylandSurface) attach() error {
 	}
 	s.sub = c.create(session.subcompositor, 1, c.core["wl_subsurface"], 1, 0, wlArg(s.child), wlArg(s.parent))
 	c.request(s.sub, 5) // set_desync: the window's content is committed on its own
-	s.viewport = c.create(session.viewporter, 1, c.viewport, 1, 0, wlArg(s.child))
+	s.childViewport = c.create(session.viewporter, 1, c.viewport, 1, 0, wlArg(s.child))
+	s.content = c.create(session.compositor, 0, c.core["wl_surface"], c.version(session.compositor), 0)
+	if s.content == 0 {
+		c.destroy(s.childViewport, 0)
+		c.destroy(s.sub, 0)
+		s.childViewport, s.sub = 0, 0
+		w.g.widgetUnregisterWindow(w.area, s.gdkWindow)
+		w.g.gdkWindowDestroy(s.gdkWindow)
+		s.gdkWindow = 0
+		s.child, s.parent = 0, 0
+		return fmt.Errorf("linux: cannot create the Wayland content surface")
+	}
+	s.contentSub = c.create(session.subcompositor, 1, c.core["wl_subsurface"], 1, 0, wlArg(s.content), wlArg(s.parent))
+	c.request(s.contentSub, 5)                 // set_desync
+	c.request(s.contentSub, 2, wlArg(s.child)) // place_above: content renders over the transparent input surface
+	s.setEmptyInputRegion(s.content)
+	s.viewport = c.create(session.viewporter, 1, c.viewport, 1, 0, wlArg(s.content))
 	session.surfaces[s.child] = s
 	if session.fractionalManager != 0 {
-		s.fractional = c.create(session.fractionalManager, 1, c.fractional, 1, 0, wlArg(s.child))
+		s.fractional = c.create(session.fractionalManager, 1, c.fractional, 1, 0, wlArg(s.content))
 		c.addListener(s.fractional, wlLists.fractional, s.id)
 	}
 	s.viewportWidth, s.viewportHeight, s.regionWidth, s.regionHeight = 0, 0, 0, 0
+	s.childAttached = false
+	s.childReady = w.scene != nil
 	s.positioned(s.offsetX, s.offsetY)
 	s.resized(w)
 	if w.scene != nil {
@@ -446,6 +478,44 @@ func (s *waylandSurface) attach() error {
 	return nil
 }
 
+// setEmptyInputRegion keeps pointer picking on the GDK-registered input
+// subsurface sitting below the rendered content surface.
+func (s *waylandSurface) setEmptyInputRegion(surface uintptr) {
+	c := s.s.c
+	empty := c.create(s.s.compositor, 1, c.core["wl_region"], c.version(s.s.compositor), 0)
+	c.request(surface, 5, wlArg(empty)) // set_input_region
+	c.destroy(empty, 0)
+	c.request(surface, 6) // commit
+}
+
+// ensureChildBuffer attaches a tiny transparent buffer to the GDK input
+// subsurface so it stays mapped for pointer picking without sharing the
+// rendered surface with GDK's wl_surface.set_buffer_scale calls.
+func (s *waylandSurface) ensureChildBuffer() bool {
+	if s.child == 0 || !s.childReady || s.childAttached {
+		return false
+	}
+	if s.childBuffer == nil {
+		b := s.newBuffer(childBufferSide, childBufferSide)
+		if b == nil {
+			return false
+		}
+		b.static = true
+		s.childBuffer = b
+	}
+	c := s.s.c
+	b := s.childBuffer
+	b.busy = true
+	c.request(s.child, 1, wlArg(b.buffer), 0, 0) // attach
+	if c.version(s.child) >= 4 {
+		c.request(s.child, 9, 0, 0, wlArg(uint32(b.width)), wlArg(uint32(b.height))) // damage_buffer
+	} else {
+		c.request(s.child, 2, 0, 0, wlArg(uint32(max(s.viewportWidth, 1))), wlArg(uint32(max(s.viewportHeight, 1)))) // damage
+	}
+	s.childAttached = true
+	return true
+}
+
 func (s *waylandSurface) requestFrame(surface uintptr) {
 	c := s.s.c
 	s.frame = c.create(surface, 3, c.core["wl_callback"], 1, 0)
@@ -453,6 +523,11 @@ func (s *waylandSurface) requestFrame(surface uintptr) {
 }
 
 func (s *waylandSurface) firstWaylandFrame() {
+	s.childReady = true
+	if s.ensureChildBuffer() {
+		s.s.c.request(s.child, 6) // commit
+		s.s.c.flush(s.s.display)
+	}
 	if err := s.startRenderer(); err != nil {
 		s.w.app.fail(err)
 		return
@@ -474,6 +549,11 @@ func (s *waylandSurface) detach() {
 		b.destroy()
 	}
 	s.buffers = nil
+	if s.childBuffer != nil {
+		s.childBuffer.destroy()
+		s.childBuffer = nil
+	}
+	s.childReady, s.childAttached = false, false
 	delete(session.surfaces, s.child)
 	if session.focus == s {
 		session.focus = nil
@@ -482,12 +562,27 @@ func (s *waylandSurface) detach() {
 		c.destroy(s.fractional, 0)
 		s.fractional = 0
 	}
-	c.destroy(s.viewport, 0)
+	if s.viewport != 0 {
+		c.destroy(s.viewport, 0)
+		s.viewport = 0
+	}
+	if s.contentSub != 0 {
+		c.destroy(s.contentSub, 0)
+		s.contentSub = 0
+	}
+	if s.content != 0 {
+		c.destroy(s.content, 0)
+		s.content = 0
+	}
+	if s.childViewport != 0 {
+		c.destroy(s.childViewport, 0)
+		s.childViewport = 0
+	}
 	c.destroy(s.sub, 0)
 	s.w.g.widgetUnregisterWindow(s.w.area, s.gdkWindow)
 	s.w.g.gdkWindowDestroy(s.gdkWindow) // also destroys the borrowed wl_surface
 	s.gdkWindow = 0
-	s.viewport, s.sub, s.child, s.parent = 0, 0, 0, 0
+	s.sub, s.child, s.parent = 0, 0, 0
 	c.flush(session.display)
 }
 
@@ -503,6 +598,9 @@ func (s *waylandSurface) positioned(x, y int32) {
 	if s.child != 0 {
 		s.w.g.gdkWindowMoveResize(s.gdkWindow, x, y, max(int32(s.w.width+0.5), 1), max(int32(s.w.height+0.5), 1))
 		s.s.c.request(s.sub, 1, wlArg(uint32(x)), wlArg(uint32(y)))
+		if s.contentSub != 0 {
+			s.s.c.request(s.contentSub, 1, wlArg(uint32(x)), wlArg(uint32(y)))
+		}
 		s.w.g.widgetQueueDraw(s.w.toplevel)
 	}
 }
@@ -572,7 +670,14 @@ func (s *waylandSurface) updateRegions(w *gtkWindow, width, height int32) {
 	if width != s.viewportWidth || height != s.viewportHeight {
 		s.viewportWidth, s.viewportHeight = width, height
 		c.request(s.viewport, 2, wlArg(uint32(width)), wlArg(uint32(height)))
+		if s.content != 0 {
+			c.request(s.content, 6) // commit
+		}
+		if s.childViewport != 0 {
+			c.request(s.childViewport, 2, wlArg(uint32(width)), wlArg(uint32(height)))
+		}
 	}
+	s.ensureChildBuffer()
 	region := c.create(s.s.compositor, 1, c.core["wl_region"], c.version(s.s.compositor), 0)
 	gdkRegion := w.g.cairoRegionRect(&[4]int32{0, 0, width, height})
 	add := func(x, y, rectWidth, rectHeight int32) {
@@ -623,6 +728,7 @@ type wlBuffer struct {
 	width, height int
 	stride        int
 	busy, dead    bool
+	static        bool // immutable input-surface buffer; release must not re-present content
 	// pending is what changed in the canvas since the buffer was last filled.
 	pending raster.Region
 }
@@ -662,7 +768,7 @@ func (b *wlBuffer) released() {
 		b.free()
 		return
 	}
-	if b.s.deferred {
+	if !b.static && b.s.deferred {
 		b.s.deferred = false
 		b.s.present(b.s.w)
 	}
@@ -715,7 +821,7 @@ func (s *waylandSurface) present(w *gtkWindow) {
 		s.presentGPU()
 		return
 	}
-	if s.child == 0 || w.scene == nil {
+	if s.content == 0 || w.scene == nil {
 		return
 	}
 	canvas := w.scene.Canvas
@@ -745,16 +851,16 @@ func (s *waylandSurface) present(w *gtkWindow) {
 		}
 	}
 	b.pending.Reset()
-	if c.version(s.child) < 4 && (s.viewportWidth <= 0 || s.viewportHeight <= 0 || canvas.Width <= 0 || canvas.Height <= 0) {
+	if c.version(s.content) < 4 && (s.viewportWidth <= 0 || s.viewportHeight <= 0 || canvas.Width <= 0 || canvas.Height <= 0) {
 		// updateRegions sets the viewport and repeats the frame later. Until then, skip the frame: the
 		// buffer copied above is up to date, and the other buffers keep the damage still to be shown.
 		return
 	}
 	b.busy = true
-	c.request(s.child, 1, wlArg(b.buffer), 0, 0) // attach
+	c.request(s.content, 1, wlArg(b.buffer), 0, 0) // attach
 	for _, damage := range area.Rects() {
-		if c.version(s.child) >= 4 {
-			c.request(s.child, 9, wlArg(uint32(damage.Left)), wlArg(uint32(damage.Top)), wlArg(uint32(damage.Right-damage.Left)), wlArg(uint32(damage.Bottom-damage.Top))) // damage_buffer
+		if c.version(s.content) >= 4 {
+			c.request(s.content, 9, wlArg(uint32(damage.Left)), wlArg(uint32(damage.Top)), wlArg(uint32(damage.Right-damage.Left)), wlArg(uint32(damage.Bottom-damage.Top))) // damage_buffer
 		} else {
 			// GDK can create a v3 surface. Damage is then in logical surface coordinates,
 			// after the viewport has mapped the canvas to the window's size.
@@ -762,10 +868,10 @@ func (s *waylandSurface) present(w *gtkWindow) {
 			top := int32(math.Floor(float64(damage.Top) * float64(s.viewportHeight) / float64(canvas.Height)))
 			right := int32(math.Ceil(float64(damage.Right) * float64(s.viewportWidth) / float64(canvas.Width)))
 			bottom := int32(math.Ceil(float64(damage.Bottom) * float64(s.viewportHeight) / float64(canvas.Height)))
-			c.request(s.child, 2, wlArg(uint32(left)), wlArg(uint32(top)), wlArg(uint32(right-left)), wlArg(uint32(bottom-top))) // damage
+			c.request(s.content, 2, wlArg(uint32(left)), wlArg(uint32(top)), wlArg(uint32(right-left)), wlArg(uint32(bottom-top))) // damage
 		}
 	}
-	c.request(s.child, 6) // commit
+	c.request(s.content, 6) // commit
 	c.flush(s.s.display)
 	w.firstPaint()
 }

@@ -40,7 +40,7 @@ func (s *waylandSurface) startRenderer() error {
 	if softwareRenderingRequested() || (!vulkanRenderingRequested() && vulkan.DeviceIsSoftware()) {
 		return s.w.startCPU()
 	}
-	source, err := waylandSurfaceSource(s.s.display, s.child)
+	source, err := waylandSurfaceSource(s.s.display, s.content)
 	if err == nil {
 		width, height := s.w.deviceSize()
 		rectangles, labels := s.w.text.initial()
@@ -98,7 +98,7 @@ func (s *waylandSurface) presentGPU() {
 		err = s.gpu.Resize(uint32(width), uint32(height))
 	}
 	if err == nil {
-		s.requestFrame(s.child)
+		s.requestFrame(s.content)
 		err = s.gpu.Present()
 		if err == nil {
 			s.w.firstPaint()
