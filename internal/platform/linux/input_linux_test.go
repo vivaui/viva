@@ -87,7 +87,7 @@ func TestKeymapProducesUTF8TextWithShiftAndCapsLock(t *testing.T) {
 }
 
 func TestXCBModifiers(t *testing.T) {
-	state := uint16(xcbModShift | xcbModControl | xcbMod1 | xcbMod4 | 1<<8)
+	state := uint16(xcbModShift | xcbModControl | xcbMod1 | xcbMod4 | 1<<8 | 1<<xcbGroupShift | 1<<(xcbGroupShift+1))
 	want := input.ModifierShift | input.ModifierControl | input.ModifierAlt | input.ModifierMeta
 	if got := xcbModifiers(state); got != want {
 		t.Fatalf("modifiers = %08b, want %08b", got, want)

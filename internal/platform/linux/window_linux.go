@@ -1716,6 +1716,10 @@ func (application *linuxApplication) openWindow(config platform.Config) (*window
 		return nil, fmt.Errorf("linux: window of %dx%d at %gx is beyond the %d pixels X11 allows", config.Width, config.Height, scale, uint32(math.MaxUint16))
 	}
 	if config.OnKey != nil || config.OnShortcut != nil {
+		// An XKB-aware XCB client receives the effective keyboard group in core
+		// key-event state. If the optional XKB client library or server extension
+		// is unavailable, keep using core XCB behavior without guessing a group.
+		api.negotiateXKB(connection)
 		if err := win.reloadKeymap(); err != nil {
 			win.close()
 			return nil, err
