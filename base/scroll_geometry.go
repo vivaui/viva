@@ -29,6 +29,10 @@ type ScrollAreaLayout struct {
 	Inset float32
 	// MinThumb is the shortest a thumb gets; 0 keeps scrollAreaMinThumb.
 	MinThumb float32
+	// TrackInset insets the scrollbar tracks, thumbs and corner inward from all
+	// four edges of bounds, keeping them clear of floating bars. Negative and
+	// non-finite edges clamp to 0.
+	TrackInset gfx.Insets
 }
 
 // LayoutScrollArea computes the viewport, translated content, tracks, thumbs and
@@ -81,34 +85,47 @@ func LayoutScrollArea(bounds gfx.Rect, content gfx.Size, layout ScrollAreaLayout
 		MaxOffsetX: maximumX, MaxOffsetY: maximumY,
 	}
 
-	verticalExtent := bounds.Height
-	horizontalExtent := bounds.Width
+	trackInset := sanitizeInsets(layout.TrackInset)
+	trackLeft := bounds.X + trackInset.Left
+	trackTop := bounds.Y + trackInset.Top
+	trackRight := bounds.X + bounds.Width - trackInset.Right
+	trackBottom := bounds.Y + bounds.Height - trackInset.Bottom
+	availWidth := scrollAreaMax(trackRight-trackLeft, 0)
+	availHeight := scrollAreaMax(trackBottom-trackTop, 0)
+	vBarWidth := scrollAreaMin(barSize, availWidth)
+	hBarHeight := scrollAreaMin(barSize, availHeight)
+	vTrackX := trackRight - vBarWidth
+	hTrackY := trackBottom - hBarHeight
+	verticalStart := trackTop
+	verticalEnd := trackBottom
+	horizontalStart := trackLeft
+	horizontalEnd := trackRight
 	if hasHorizontal && hasVertical {
-		verticalExtent = scrollAreaMax(verticalExtent-barSize, 0)
-		horizontalExtent = scrollAreaMax(horizontalExtent-barSize, 0)
+		verticalEnd = hTrackY
+		horizontalEnd = vTrackX
 		geometry.Corner = gfx.Rect{
-			X:     bounds.X + bounds.Width - barSize,
-			Y:     bounds.Y + bounds.Height - barSize,
-			Width: barSize, Height: barSize,
+			X:     vTrackX,
+			Y:     hTrackY,
+			Width: vBarWidth, Height: hBarHeight,
 		}
 	}
 	if hasVertical {
 		geometry.VerticalTrack = gfx.Rect{
-			X: bounds.X + bounds.Width - barSize, Y: bounds.Y,
-			Width: barSize, Height: verticalExtent,
+			X: vTrackX, Y: verticalStart,
+			Width: vBarWidth, Height: scrollAreaMax(verticalEnd-verticalStart, 0),
 		}
 		geometry.VerticalThumb = scrollAreaThumb(geometry.VerticalTrack, true, viewport.Height, contentHeight, offsetY, maximumY, inset, minThumb)
 	}
 	if hasHorizontal {
-		trackX := bounds.X
+		trackX := horizontalStart
 		horizontalViewport := viewport.Width
 		if frozen > 0 {
-			trackX = bounds.X + frozen
+			trackX = scrollAreaMax(horizontalStart, bounds.X+frozen)
 			horizontalViewport = viewport.Width - frozen
 		}
 		geometry.HorizontalTrack = gfx.Rect{
-			X: trackX, Y: bounds.Y + bounds.Height - barSize,
-			Width: scrollAreaMax(horizontalExtent-(trackX-bounds.X), 0), Height: barSize,
+			X: trackX, Y: hTrackY,
+			Width: scrollAreaMax(horizontalEnd-trackX, 0), Height: hBarHeight,
 		}
 		geometry.HorizontalThumb = scrollAreaThumb(geometry.HorizontalTrack, false, horizontalViewport, contentWidth-frozen, offsetX, maximumX, inset, minThumb)
 	}
@@ -180,6 +197,15 @@ func scrollAreaFiniteNonNegative(value float32) float32 {
 		return 0
 	}
 	return value
+}
+
+func sanitizeInsets(insets gfx.Insets) gfx.Insets {
+	return gfx.Insets{
+		Top:    scrollAreaFiniteNonNegative(insets.Top),
+		Right:  scrollAreaFiniteNonNegative(insets.Right),
+		Bottom: scrollAreaFiniteNonNegative(insets.Bottom),
+		Left:   scrollAreaFiniteNonNegative(insets.Left),
+	}
 }
 
 func scrollAreaMin(left, right float32) float32 {

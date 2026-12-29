@@ -728,14 +728,15 @@ func (t *listTree) find(y, estimate float64, n int) int {
 }
 
 type listDecl struct {
-	state       *ListState
-	First       int
-	rows, until int32 // the List's rows in Page.listRows
-	pinned      int32 // the element of the pinned header, or -1
-	pinnedRow   int
-	anchor      int     // the row at the top of the viewport, or -1 when the list does not keep one
-	anchorAt    float32 // where the offset was chosen for the anchor to start, in content space
-	spacer      float32 // the height above the first row declared: where the list placed it
+	state        *ListState
+	First        int
+	rows, until  int32 // the List's rows in Page.listRows
+	pinned       int32 // the element of the pinned header, or -1
+	pinnedRow    int
+	anchor       int     // the row at the top of the viewport, or -1 when the list does not keep one
+	anchorAt     float32 // where the offset was chosen for the anchor to start, in content space
+	spacer       float32 // the height above the first row declared: where the list placed it
+	contentInset gfx.Insets
 }
 
 // listOverscan is how many rows a List declares beyond what is visible each way, so
@@ -877,7 +878,7 @@ func (p *Page) ListArea(state *ListState, n int, horizontal bool, row func(i int
 	// keeps to its end is what the paint before left it, as ScrollState.Pinned says.
 	// ScrollArea forgets whether it follows until that declaration, so it is kept here.
 	prev := c.f.Scrolls.get(id)
-	pinned, followed := prev.pinned(), prev.follow
+	pinned, followed, contentInset := prev.pinned(), prev.follow, prev.contentInset
 	area := c.f.ScrollArea(id)
 	p.SetNode(area.i, at)
 	in := &state.list
@@ -915,19 +916,20 @@ func (p *Page) ListArea(state *ListState, n int, horizontal bool, row func(i int
 	// applies them, so a label's native texture survives a fractional scroll.
 	offset := snapScroll(scroll.Offset)
 	topRow := state.rowAt(offset)
-	first := max(topRow-listOverscan, 0)
+	clipTop := max(offset-contentInset.Top, 0)
+	first := max(state.rowAt(clipTop)-listOverscan, 0)
 	anchor := -1
 	if in.n != 0 && !atEnd {
 		anchor = topRow
 	}
-	last := state.visibleEnd(first, offset+viewport)
+	last := state.visibleEnd(first, offset+viewport+contentInset.Bottom)
 	in.First, in.Last, in.laidOut = first, last-1, true
 	in.tab = state.tabRow()
 	scrollX := state.clampX(in.scrollX)
 	in.scrollX = scrollX
 	// The header of the section at the top, when its own place has scrolled away:
-	// pinned there, and pushed up by the next header as it arrives.
-	pin, pinTop := -1, float32(0)
+	// pinned below ContentInset.Top, and pushed up by the next header as it arrives.
+	pin, pinTop := -1, contentInset.Top
 	if state.Header != nil && in.n > 0 {
 		r0 := topRow
 		if h := state.sectionHeader(r0); h >= 0 && state.top(h) < offset-0.5 {
@@ -936,7 +938,7 @@ func (p *Page) ListArea(state *ListState, n int, horizontal bool, row func(i int
 			for j := r0 + 1; j < last; j++ {
 				if state.Header(j) {
 					if gap := state.top(j) - offset; gap < hh {
-						pinTop = gap - hh
+						pinTop = contentInset.Top + gap - hh
 					}
 					break
 				}
@@ -977,9 +979,9 @@ func (p *Page) ListArea(state *ListState, n int, horizontal bool, row func(i int
 			Part("pinned")
 			outer := Column().Absolute().Top(pinTop).Draw(in.block)
 			if state.RowWidth > 0 {
-				outer.Left(-scrollX).Width(max(state.RowWidth, in.View.Width))
+				outer.Left(contentInset.Left - scrollX).Width(max(state.RowWidth, max(in.View.Width-contentInset.Left-contentInset.Right, 0)))
 			} else {
-				outer.Left(0).Right(0)
+				outer.Left(contentInset.Left).Right(contentInset.Right)
 			}
 			outer.Children(func() {
 				Part("row")
@@ -993,7 +995,7 @@ func (p *Page) ListArea(state *ListState, n int, horizontal bool, row func(i int
 	})
 	in.pinned, in.pinnedRow = pinnedNode, pin
 	p.lists = append(p.lists, listDecl{state: state, First: first, rows: int32(start), until: int32(len(p.listRows)), pinned: pinnedNode, pinnedRow: pin,
-		anchor: anchor, anchorAt: state.top(max(anchor, 0)), spacer: state.top(first)})
+		anchor: anchor, anchorAt: state.top(max(anchor, 0)), spacer: state.top(first), contentInset: contentInset})
 	return area
 }
 
@@ -1313,6 +1315,11 @@ func (p *Page) measureLists() {
 		}
 		if list.pinned >= 0 {
 			list.state.measured(list.pinnedRow, rowSlotHeight(&p.ctx.f.Nodes[list.pinned]))
+		}
+		if list.state.list.Scroll != nil && list.state.list.Scroll.contentInset != list.contentInset {
+			// ContentInset is chained after List/Tree returns; retry so this
+			// paint declares rows and pins the header for the active inset.
+			p.retry = true
 		}
 		list.state.afterLayout() // the offset is the layout's now, not the request's
 	}

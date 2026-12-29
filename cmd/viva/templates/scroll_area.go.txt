@@ -39,6 +39,7 @@ type ScrollArea struct {
 	barsRevealed        bool
 	barWidth            float32
 	bar                 ScrollBarStyle
+	trackInset          gfx.Insets
 	frozen              float32
 	contentClipIsActive bool
 }
@@ -123,6 +124,14 @@ func (area ScrollArea) Bars(style ScrollBarStyle) ScrollArea {
 	return area
 }
 
+// TrackInset insets the scrollbar tracks, thumbs and corner inward from all
+// four edges of the scroll area without moving the viewport or content, keeping
+// them clear of floating bars. Negative and non-finite components clamp to 0.
+func (area ScrollArea) TrackInset(insets gfx.Insets) ScrollArea {
+	area.trackInset = insets
+	return area
+}
+
 // Frozen declares that the leading px of the content stays pinned at the
 // viewport's leading edge while the rest scrolls, as the frozen columns of a
 // table stay put. The pinned width leaves MaxOffsetX the value an unfrozen
@@ -169,7 +178,7 @@ func (area ScrollArea) Geometry() ScrollAreaGeometry {
 	return base.LayoutScrollArea(area.bounds, area.contentSize, base.ScrollAreaLayout{
 		OffsetX: area.offsetX, OffsetY: area.offsetY,
 		BarSize: area.barSize(), ReserveBars: area.reserveBars, Frozen: area.frozen,
-		Inset: area.bar.Inset, MinThumb: area.bar.MinThumb,
+		Inset: area.bar.Inset, MinThumb: area.bar.MinThumb, TrackInset: area.trackInset,
 	})
 }
 

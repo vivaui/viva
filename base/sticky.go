@@ -77,6 +77,11 @@ func (f *Frame) placeSticky(popups bool) {
 		if area.Flags&flagOutline == 0 {
 			held += area.BorderWidth
 		}
+		if area.Ext != 0 {
+			if s := f.Exts[area.Ext].scrollState; s != nil {
+				held += s.contentInset.Top
+			}
+		}
 		if n.Parent != scroll {
 			// The container's content ends above its bottom padding and border, and
 			// the element keeps its own bottom margin inside it.

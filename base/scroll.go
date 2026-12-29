@@ -75,6 +75,7 @@ type ScrollState struct {
 	dragging        bool           // a press on one of the area's scrollbars has the pointer
 	barSize         float32        // ScrollbarSize: the bars' thickness; zero is the hover default
 	barStyle        ScrollBarStyle // Bars: per-area bar geometry overrides
+	contentInset    gfx.Insets     // ContentInset: unobscured viewport padding for floating overlays
 	minContentWidth float32        // MinContentWidth: minimum width of a sideways area's content
 	// The bars' reveal: the offsets as of the last paint (a change lights the
 	// bars), and when they were last lit, so they linger for scrollbarLinger
@@ -616,8 +617,14 @@ func (s *ScrollState) BarGeometry(bounds Rect, barSize float32) ScrollAreaGeomet
 	if barSize <= 0 {
 		barSize = ScrollAreaBarSize
 	}
-	return LayoutScrollArea(bounds, gfx.Size{Width: s.ContentWidth, Height: s.Content}, ScrollAreaLayout{
+	content := gfx.Size{
+		// The last viewport already excludes padding, border and content insets.
+		Width:  bounds.Width + s.MaxX(),
+		Height: bounds.Height + s.Max(),
+	}
+	return LayoutScrollArea(bounds, content, ScrollAreaLayout{
 		OffsetX: s.OffsetX, OffsetY: s.Offset, BarSize: barSize,
+		TrackInset: s.contentInset,
 	})
 }
 
@@ -790,6 +797,7 @@ func (f *Frame) ScrollArea(ID gfx.ID) Box {
 	state.smoothWheel = false
 	state.ID, state.follow, state.sideways, state.bars, state.barSize = ID, false, false, false, 0
 	state.barStyle = ScrollBarStyle{}
+	state.contentInset = gfx.Insets{}
 	state.lazy = false
 	state.minContentWidth = 0
 	state.verticalID, state.horizontalID, state.verticalLabel, state.horizontalLabel = gfx.ID{}, gfx.ID{}, "", ""
@@ -940,6 +948,22 @@ func (b Box) Bars(style ScrollBarStyle) Box {
 	return b
 }
 
+// ContentInset reserves insets inside a ScrollArea for floating overlays such
+// as top or bottom bars while keeping the scroll clip at the full container.
+// Initial content placement, scroll range, scrollbar tracks, Sticky headers,
+// and focus reveal respect the unobscured viewport, composing on top of any
+// Pad on the scroll container. Negative and non-finite edges clamp to 0.
+// It panics on a box that is not a ScrollArea.
+func (b Box) ContentInset(insets gfx.Insets) Box {
+	b.N().markAttr(attrScroll)
+	s := b.areaState()
+	if s == nil {
+		panic("ui: ContentInset is for a scroll area: ui.Scroll().ContentInset(...)")
+	}
+	s.contentInset = sanitizeInsets(insets)
+	return b
+}
+
 // ScrollbarValues gives the values assistive technology reports for a ScrollArea's
 // bars, as components.ScrollArea's VerticalScrollbar and HorizontalScrollbar do: a
 // percentage, a row's name, or what the bar means. Empty keeps the default, which
@@ -993,7 +1017,7 @@ func (f *Frame) reportScrolls() {
 			continue
 		}
 		s := f.Exts[n.Ext].scrollState
-		is, ie := n.Inset(AxisY)
+		is, ie := f.scrollInset(n, AxisY)
 		s.Content, s.Viewport = n.Content, max(n.Rect.Height-is-ie, 0)
 		s.contentTop = n.Rect.Y + is - n.Scroll
 		if s.pinned() {
@@ -1002,7 +1026,7 @@ func (f *Frame) reportScrolls() {
 		} else {
 			s.Offset = min(max(s.Offset, 0), s.Max())
 		}
-		xs, xe := n.Inset(AxisX)
+		xs, xe := f.scrollInset(n, AxisX)
 		s.ViewportWidth = max(n.Rect.Width-xs-xe, 0)
 		if !s.sideways {
 			s.ContentWidth, s.OffsetX = s.ViewportWidth, 0

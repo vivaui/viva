@@ -47,6 +47,23 @@ func (n *Node) Inset(axis int) (start, end float32) {
 	return n.Pad[startEdge(axis)] + border, n.Pad[endEdge(axis)] + border
 }
 
+// scrollInset returns n's padding and border along axis plus any ScrollState
+// ContentInset on a scroll container.
+func (f *Frame) scrollInset(n *Node, axis int) (start, end float32) {
+	start, end = n.Inset(axis)
+	if n.Flags&flagScroll == 0 || n.Ext == 0 {
+		return start, end
+	}
+	s := f.Exts[n.Ext].scrollState
+	if s == nil {
+		return start, end
+	}
+	if axis == AxisX {
+		return start + s.contentInset.Left, end + s.contentInset.Right
+	}
+	return start + s.contentInset.Top, end + s.contentInset.Bottom
+}
+
 func (n *Node) marginOn(axis int) (start, end float32) {
 	return n.Margin[startEdge(axis)], n.Margin[endEdge(axis)]
 }
@@ -287,7 +304,7 @@ func (f *Frame) measureContainer(n *Node, axis int) {
 	if n.flows(axis) && count > 1 {
 		total += n.Gap * float32(count-1)
 	}
-	is, ie := n.Inset(axis)
+	is, ie := f.scrollInset(n, axis)
 	n.Pref[axis] = total + is + ie
 	if axis == AxisX && n.Ext != 0 && f.Exts[n.Ext].contained {
 		// A Container is as wide as it is placed, not as what it holds, so the
@@ -410,7 +427,7 @@ func (f *Frame) solve(i int32, axis int) {
 		}
 		return
 	}
-	is, ie := n.Inset(axis)
+	is, ie := f.scrollInset(n, axis)
 	start := *origin(&n.Rect, axis) + is
 	avail := max(*extent(&n.Rect, axis)-is-ie, 0)
 	if axis == AxisX && n.Dir == row && !n.splits && n.Justify <= Start && n.OutOfFlow&absChildren == 0 && f.Nodes[n.First].singleLabel {
@@ -874,7 +891,7 @@ func (f *Frame) measureBaseline(n *Node) {
 // solveAcross, so a centered child reports the row it will actually draw on.
 func (f *Frame) childBaseline(parent, child *Node) float32 {
 	f.measureBaseline(child)
-	inset, end := parent.Inset(AxisY)
+	inset, end := f.scrollInset(parent, AxisY)
 	baseline := inset + child.Margin[0] + child.Baseline
 	if parent.Dir != row && parent.Dir != flow {
 		return baseline
