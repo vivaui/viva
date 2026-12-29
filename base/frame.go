@@ -144,7 +144,7 @@ type Node struct {
 	GridMin              float32   // the narrowest cell of a Grid; a Flow's LineGap, negative for Gap
 	Basis                float32   // Basis, when flagBasis is set
 	Aux                  int32     // kind-specific table index; negative for a compact list option
-	Natural              float32   // the single-line width of a Text or button label, before any size is applied; a Progress's fraction (negative: indeterminate)
+	Natural              float32   // the single-line width of a Text or button label, before any size is applied, or unmeasured; a Progress's fraction (negative: indeterminate)
 	Ext                  int32     // index into frame.exts, or 0 for none (exts[0] is a zero value)
 	Place                placement // a Popup\'s position
 	Anchor               Rect

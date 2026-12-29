@@ -221,6 +221,12 @@ func SetControlMeasurer(kind Kind, measurer func(f *Frame, n *Node)) {
 func (f *Frame) measureLeafIn(n *Node) {
 	switch n.Kind {
 	case kindText:
+		if n.Flags&(flagWrap|flagMono) == 0 && n.LeaveUnmeasured() {
+			// Its width is the caller's. What the line needs matters only to
+			// the paint, which many rows of a long page never reach.
+			n.Pref = [2]float32{n.PadX(), n.leading() + n.PadY()}
+			return
+		}
 		if n.Flags&flagMono != 0 {
 			// A Mono text is as wide as its cells: a wide character takes two, a combining
 			// mark none, as the canvas measures and draws it.
@@ -881,4 +887,35 @@ func (f *Frame) childBaseline(parent, child *Node) float32 {
 	margin := avail - child.Margin[0] - child.Margin[2]
 	height := crossSize(child, AxisY, margin, align, f.maxOn(child, AxisY, margin))
 	return baseline + offset(align, margin-height)
+}
+
+// unmeasured is the Natural of a line whose width the caller fixed: layout has
+// no use for what the line itself needs, and the paint measures it when it is
+// first drawn. Measuring asks the platform's text engine, which for thousands of
+// rows out of sight is most of a page's first frame.
+const unmeasured = -1
+
+// LeaveUnmeasured leaves the element's line to the paint to measure, when the
+// caller gave the element its width, and reports whether it did.
+func (n *Node) LeaveUnmeasured() bool {
+	if n.Size[AxisX].Kind != dimPx {
+		return false
+	}
+	n.Natural = unmeasured
+	return true
+}
+
+// Unmeasured reports whether layout left the element's line unmeasured.
+func (n *Node) Unmeasured() bool { return n.Natural == unmeasured }
+
+// naturalText is the width the single line of a Text needs.
+func (f *Frame) naturalText(n *Node) float32 {
+	if n.Unmeasured() {
+		if n.TextDecor&textItalic != 0 || n.FontFace != 0 {
+			n.Natural = f.Surface.TextWidthStyle(n.Text, n.textStyle())
+		} else {
+			n.Natural = f.Surface.TextWidthWeight(n.Text, n.FontSize, n.Weight)
+		}
+	}
+	return n.Natural
 }

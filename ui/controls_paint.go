@@ -416,8 +416,11 @@ func measureButton(f *Frame, n *Node) [2]float32 {
 	if n.ButtonSize >= components.ButtonSizeIcon {
 		return [2]float32{height, height} // an icon button is as wide as it is tall
 	}
-	n.Natural = f.Surface.TextWidthWeight(n.Label, fontSize, buttonWeight(n))
-	width := n.PadX() + n.Natural
+	width := n.PadX()
+	if !n.LeaveUnmeasured() {
+		n.Natural = f.Surface.TextWidthWeight(n.Label, fontSize, buttonWeight(n))
+		width += n.Natural
+	}
 	if icon := f.Exts[n.Ext].GetIcon(); icon.HasContent() || n.Loading {
 		width += style.ButtonIconExtent(height)
 		if n.Label != "" {
@@ -465,11 +468,11 @@ func paintButton(f *Frame, n *Node) {
 		area = room
 	}
 	// The layout measured this exact line, including explicit size and
-	// weight. Only square icon buttons skipped the label measurement.
-	need := n.Natural
-	if iconOnly {
-		need = f.Surface.TextWidthWeight(n.Label, fontSize, buttonWeight(n))
+	// weight. Square icon buttons and those of a fixed width skipped it.
+	if iconOnly || n.Unmeasured() {
+		n.Natural = f.Surface.TextWidthWeight(n.Label, fontSize, buttonWeight(n))
 	}
+	need := n.Natural
 	if icon := extra.GetIcon(); icon.HasContent() || n.Loading {
 		need += style.ButtonIconExtent(n.Rect.Height)
 		if n.Label != "" {
