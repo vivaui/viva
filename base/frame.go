@@ -116,6 +116,7 @@ type Node struct {
 	FontSize, Weight     float32
 	LineH                float32 // 0 is the size plus seven
 	Face                 gfx.MonoFace
+	FontFace             gfx.FontFace      // proportional font face/stack for Text/Wrap/Paragraph; zero uses the interface font
 	TextDirection        gfx.TextDirection // the paragraph direction of a Text; zero takes it from the text
 	TextEnd              bool              // a Text aligned to the end of its direction
 	TextStart            bool              // a Button whose label starts at its content edge instead of being centered

@@ -471,7 +471,7 @@ func (m *model) page() {
 
 ### Text and icons
 
-- Text: `FontSize`, `Weight`, `Bold`, `Italic`, `Strike`, `Color`, `Highlight`, `Muted`, `Mono`, `MonoFace`, `TextCenter`, `TextEnd`, `TextDirection`, `LineHeight`;
+- Text: `FontSize`, `Weight`, `Bold`, `Italic`, `Strike`, `Color`, `Highlight`, `Muted`, `Mono`, `MonoFace`, `FontFace`, `TextCenter`, `TextEnd`, `TextDirection`, `LineHeight`;
   `Ellipsis()` keeps a Text to one line and ends it with … when it does not fit; `MaxLines(n)` lets a Text
   break into at most n lines (the last ends with …), `ui.Wrap(text)` into as many as the width needs. A
   paragraph its container does not stretch asks for its widest line, so a long URL or path runs out over the
@@ -489,7 +489,9 @@ func (m *model) page() {
   font and wraps it at that face's widths; a text is never slanted by a transform, so a font whose family has no
   italic face stays upright. `Strike()` draws a one-pixel line in the text's color through the middle of every line
   it breaks into, from its first glyph to its last, as Markdown does for ~~struck~~ text: it changes no width, so a
-  struck Text keeps the layout it had upright.
+  struck Text keeps the layout it had upright. `FontFace(face)` selects a local proportional font family or stack
+  (`gfx.FontFamily`, `gfx.FontStack`) for `Text`, `Wrap` and `Paragraph` without changing the interface font;
+  `Mono`/`MonoFace` wins when both are set.
 - Links inside prose (an address in a mail, a mention in a chat): keep the byte ranges as `[]ui.TextLink` (`ui.TextLink{From: a, To: b, Label: url}`) in
   the model and declare `t := ui.Wrap(body).Links(m.links)` (also on `Text` and `Paragraph`); then `if i, ok := t.LinkClicked(); ok {
   app.OpenURL(m.links[i].Label) }`. Each run is drawn in the primary color, underlined, takes the hand cursor, is a Tab stop
