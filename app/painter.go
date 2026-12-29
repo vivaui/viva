@@ -1254,9 +1254,15 @@ func (painter *painter) deliverClick(id gfx.ID, info gfx.ClickInfo) bool {
 	if !painter.canClick() {
 		return false
 	}
-	painter.canvas.BeginEventPass(id, info)
-	painter.paintCanvas()
-	painter.canvas.EndEventPass()
+	if painter.canvas.ClickNeedsOnlyDeclaration(id) {
+		painter.canvas.BeginClickDeclaration(id, info)
+		painter.paintCanvas()
+		painter.canvas.EndClickDeclaration()
+	} else {
+		painter.canvas.BeginEventPass(id, info)
+		painter.paintCanvas()
+		painter.canvas.EndEventPass()
+	}
 	painter.canvas.RunAfterPaint()
 	painter.focus.Carry(painter.canvas)
 	return true
@@ -1540,7 +1546,10 @@ func (painter *painter) paintCanvas() {
 		return
 	}
 	painter.enterTextFocus()
-	painter.canvas.Reset()
+	declaring := painter.canvas.DeclaringClick() // the last paint stays as it is
+	if !declaring {
+		painter.canvas.Reset()
+	}
 	if painter.scale > 0 {
 		painter.canvas.SetPixelScale(painter.scale)
 	}
@@ -1561,16 +1570,20 @@ func (painter *painter) paintCanvas() {
 	if painter.trace != nil {
 		started = time.Now()
 	}
-	painter.canvas.BeginFrame()
+	if !declaring {
+		painter.canvas.BeginFrame()
+	}
 	painter.painting = true
 	painter.paint(painter.canvas, painter.size)
-	if windowBorderDrawnByViva && painter.customTitlebar && painter.windowBorderColor != nil {
-		paintWindowBorder(painter.canvas, painter.size, painter.windowBorderColor, painter.windowMaximized(), painter.fullscreen)
+	if !declaring {
+		if windowBorderDrawnByViva && painter.customTitlebar && painter.windowBorderColor != nil {
+			paintWindowBorder(painter.canvas, painter.size, painter.windowBorderColor, painter.windowMaximized(), painter.fullscreen)
+		}
+		if painter.controls != nil && !painter.fullscreen {
+			painter.controls.paint(painter.canvas, painter.size)
+		}
+		painter.canvas.EndFrame()
 	}
-	if painter.controls != nil && !painter.fullscreen {
-		painter.controls.paint(painter.canvas, painter.size)
-	}
-	painter.canvas.EndFrame()
 	painter.painting = false
 	if reasons := painter.deferredReasons; reasons != 0 {
 		painter.deferredReasons = 0

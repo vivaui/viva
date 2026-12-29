@@ -29,6 +29,7 @@ import "slices"
 // opens an animated paint pass (end it with EndFrame before Embed).
 func (canvas *Canvas) BeginEmbedded(parent *Canvas, mount Scope) {
 	canvas.Reset()
+	parent.noteClickAsk(true) // what the view asks, it asks its own canvas
 	canvas.tree = parent.Tree()
 	canvas.iconCache = parent.icons()
 	// Position, clip and order are applied at replay. Siblings can share

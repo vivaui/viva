@@ -417,6 +417,7 @@ type Page struct {
 	window     bool        // the page paints a window of its own, and so asks the system for its look
 	stale      atomic.Bool // the system appearance changed since the theme was chosen
 	epoch      uint32
+	unswept    bool // the last declaration was a click's alone and swept nothing
 
 	effects       []effectState      // the Effects of the last paint, which their work belongs to
 	effectContext context.Context    // what their runs derive from; cancelled when the page closes
@@ -1048,6 +1049,10 @@ func (p *Page) Paint(Surface *gfx.Canvas, Size Size) {
 	if p.config.Background != nil {
 		background = *p.config.Background
 	}
+	if Surface.DeclaringClick() {
+		p.Draw(Surface, bounds, p.config.View)
+		return
+	}
 	Surface.Fill(bounds, background)
 	p.refreshDeriveds() // a derived value is current before the paint is judged
 	if !p.checkingMemos() && Surface.HoverOnly() && p.rootSkippable(Surface, bounds) &&
@@ -1323,6 +1328,19 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func()) {
 		p.kept.focusRequest = Surface.FocusRequest() // AutoFocus's, before the paint's own
 	}
 	p.kept.glides = p.glidingLists()
+	if Surface != nil && Surface.DeclaringClick() {
+		// The handlers have run. The repaint that follows lays out and paints.
+		f.endDeclaration()
+		if s := p.drag; s != nil && s.epoch != p.epoch {
+			s.Cancel()
+		}
+		clear(p.lists)
+		p.lists, p.listRows = p.lists[:0], p.listRows[:0]
+		p.containers, p.answers = p.containers[:0], p.answers[:0]
+		// Nothing is swept: what painting registers is not here to be seen.
+		p.unswept = true
+		return
+	}
 	f.End()
 	p.finishFieldPaint()
 	p.finishPickerPaint()

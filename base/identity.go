@@ -391,7 +391,20 @@ func (p *Page) sweepIdentities() {
 	if p.View.Frame != nil {
 		p.View.Frame.Scrolls.trim()
 	}
-	index := p.epoch % uint32(len(p.identityExpiry))
+	if p.unswept {
+		// The declaration before this one was a click's and swept nothing: what
+		// was due in it is due now, or a page that only gets clicks never drops it.
+		p.unswept = false
+		p.expireIdentities(p.epoch - 1)
+	}
+	p.expireIdentities(p.epoch)
+	p.trimBoundTexts()
+}
+
+// expireIdentities drops what was to be looked at in the declaration epoch and
+// has not been seen since.
+func (p *Page) expireIdentities(epoch uint32) {
+	index := epoch % uint32(len(p.identityExpiry))
 	bucket := p.identityExpiry[index]
 	kept := bucket[:0]
 	for _, item := range bucket {
@@ -408,7 +421,6 @@ func (p *Page) sweepIdentities() {
 	}
 	clear(bucket[len(kept):])
 	p.identityExpiry[index] = trimFlexCapacity(kept)
-	p.trimBoundTexts()
 }
 
 // closeOverlayRoots retires the roots overlays declared their contents on. They

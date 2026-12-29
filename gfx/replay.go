@@ -152,7 +152,10 @@ func (canvas *Canvas) Mark() Mark {
 // Delivering reports whether this paint is delivering a click or a pointer event
 // (an event pass), in which a declaration runs its handlers: a part that is
 // replayed is not declared, so a cache declares every part in such a paint.
-func (canvas *Canvas) Delivering() bool { return canvas.eventPass || canvas.hasPointer }
+func (canvas *Canvas) Delivering() bool {
+	canvas.noteClickAsk(true)
+	return canvas.eventPass || canvas.hasPointer
+}
 
 // DeliveringClick reports whether this paint is the event pass of a click, whose
 // output is discarded and which a repaint always follows. It notes nothing, so

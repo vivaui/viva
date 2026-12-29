@@ -461,10 +461,33 @@ func (f *Frame) End() {
 	if f.done {
 		return
 	}
+	f.settleBound()
+	f.done = true
+	f.layout()
+	f.paint()
+	f.trim()
+}
+
+// endDeclaration finishes a page that is declared for its handlers alone: bound
+// values are written, and nothing is laid out or painted. Work a handler
+// deferred may read where the page put its elements, so it is laid out then.
+func (f *Frame) endDeclaration() {
+	f.settleBound()
+	f.done = true
+	if f.Surface.HasAfterPaint() {
+		f.layout()
+	}
+	f.keepTails()
+}
+
+// settleBound writes the bound values nothing asked about while declaring.
+func (f *Frame) settleBound() {
 	if f.settleFn != nil && len(f.Binds) > 0 {
 		f.settleFn(f, -1)
 	}
-	f.done = true
+}
+
+func (f *Frame) layout() {
 	f.checkHits()
 	f.checkAttributes()
 	f.detachHidden()
@@ -509,8 +532,6 @@ func (f *Frame) End() {
 		f.page.finishLayoutAnchors(f)
 		f.page.holdGlidedRows()
 	}
-	f.paint()
-	f.trim()
 }
 
 // paint paints what the frame laid out. It reads the nodes, the layout and the
@@ -518,6 +539,11 @@ func (f *Frame) End() {
 // the same layout reads, so a page that keeps its declaration while only the
 // pointer moves paints it again (reuse.go).
 func (f *Frame) paint() {
+	if f.page != nil && f.page.window {
+		// The application's own drawing may handle a click where it is painted.
+		f.Surface.BeginPainters()
+		defer f.endPainters()
+	}
 	f.scratch.button.valid = false
 	clear(f.scrollRoutes)
 	f.scrollRoutes = f.scrollRoutes[:0]
@@ -922,4 +948,21 @@ func (f *Frame) checkHits() {
 	if f.page != nil {
 		f.page.bindLayoutAnchorScopes(f)
 	}
+}
+
+// keepTails counts what this declaration put in the reused slices with what the
+// last frame left there, so the frame that follows clears both.
+func (f *Frame) keepTails() {
+	t := &f.tails
+	t.nodes, t.exts, t.images = max(t.nodes, len(f.Nodes)), max(t.exts, len(f.Exts)), max(t.images, len(f.Images))
+	t.lines, t.addons, t.states = max(t.lines, len(f.Lines)), max(t.addons, len(f.addons)), max(t.states, len(f.States))
+	t.stops = max(t.stops, len(f.Stops))
+}
+
+// endPainters says whether a click needs this page painted, not only declared.
+// Each Memo is declared again while anything moves, and one that is declared
+// and not painted has nothing to copy in the repaint: it is painted then.
+func (f *Frame) endPainters() {
+	moving := f.Surface.Animating() && f.page.memoRoots.first != nil
+	f.Surface.EndPainters(moving || f.drawsApplication())
 }

@@ -65,15 +65,42 @@ func (d *DrawContext) DashedBorder(bounds Rect, Radius, width float32, Color Col
 // drawHooks is what Draw and DrawOver declared on one element.
 type drawHooks struct {
 	under, over func(*DrawContext)
+	// inert says that the engine's own hooks are the only ones, and that they
+	// neither handle a click nor keep what a click's handler reads.
+	inert bool
+}
+
+// drawsApplication reports whether any hook of the frame is the application's.
+func (f *Frame) drawsApplication() bool {
+	for i := range f.Draws {
+		if !f.Draws[i].inert {
+			return true
+		}
+	}
+	return false
+}
+
+// drawInert declares the engine's own hooks on the element (see drawHooks.inert).
+func (b Box) drawInert(under, over func(*DrawContext)) {
+	hooks := b.hooks()
+	hooks.under, hooks.over, hooks.inert = under, over, true
 }
 
 // Draw paints on the element with fn after its background, border and control, before
 // its children. Calling it again replaces the earlier callback.
-func (b Box) Draw(fn func(*DrawContext)) Box { b.hooks().under = fn; return b }
+func (b Box) Draw(fn func(*DrawContext)) Box {
+	hooks := b.hooks()
+	hooks.under, hooks.inert = fn, false
+	return b
+}
 
 // DrawOver paints on the element with fn after its children, and after the elements
 // placed out of the flow inside it.
-func (b Box) DrawOver(fn func(*DrawContext)) Box { b.hooks().over = fn; return b }
+func (b Box) DrawOver(fn func(*DrawContext)) Box {
+	hooks := b.hooks()
+	hooks.over, hooks.inert = fn, false
+	return b
+}
 
 func (b Box) hooks() *drawHooks {
 	b.N()

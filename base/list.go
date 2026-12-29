@@ -815,7 +815,11 @@ func List(state *ListState, n int, row func(ListRow)) Box {
 	area := p.ListArea(state, n, true, func(i int, Box Box) {
 		in.declareRow(state, i, Box, row)
 	})
-	area.Draw(in.paint)
+	var over func(*DrawContext)
+	if state.Reorder != nil {
+		over = in.over
+	}
+	area.drawInert(in.paint, over)
 	if state.Header == nil && state.Glide.Duration == 0 && state.Reorder == nil && c.f.memoDepth == 0 {
 		work := &c.f.scratch
 		if work.optionCount == len(work.optionPaints) {
@@ -823,9 +827,6 @@ func List(state *ListState, n int, row func(ListRow)) Box {
 		}
 		work.optionCount++
 		area.N().Aux = int32(work.optionCount)
-	}
-	if state.Reorder != nil {
-		area.DrawOver(in.over)
 	}
 	p.keepList(state)
 	if p.listRoute == nil {

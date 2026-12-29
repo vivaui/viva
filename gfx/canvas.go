@@ -977,6 +977,9 @@ type Canvas struct {
 	clicked                     ID
 	clickInfo                   ClickInfo
 	eventPass, listensForClicks bool
+	// See click_declare.go.
+	painters, clickDeclaration bool
+	clickAsks                  clickAsks
 	// declaring is set while a page declares (BeginDeclaration); volatile, when
 	// that declaration read the hover or the time (declaration.go). hoverOnly
 	// is what the runtime said of the coming paint (SetHoverOnly).
@@ -1280,6 +1283,7 @@ func (canvas *Canvas) Reset() {
 	canvas.prevHovered = canvas.hovered
 	canvas.prevHoverFromLayout = canvas.hoverFromLayout
 	canvas.listensForClicks = false
+	canvas.clickAsks, canvas.painters = clickAsksUnknown, false
 	canvas.pointerRegistrations = 0
 }
 
@@ -2885,6 +2889,9 @@ func (canvas *Canvas) Texts() []Text {
 // unnecessary, and the runtime skips it.
 func (canvas *Canvas) Clicked(id ID) bool {
 	canvas.listensForClicks = true
+	if canvas.painters {
+		canvas.noteClickAsk(!id.IsZero() && id == canvas.pressed)
+	}
 	return canvas.eventPass && !id.IsZero() && canvas.clicked == id
 }
 
@@ -2901,6 +2908,10 @@ func (canvas *Canvas) ClickedByKey(id ID) bool {
 // Clicked for a whole list at once, for the component that numbers its own rows.
 func (canvas *Canvas) ClickedIn(list Scope) (int, bool) {
 	canvas.listensForClicks = true
+	if canvas.painters {
+		_, pressed := canvas.pressed.In(list)
+		canvas.noteClickAsk(pressed)
+	}
 	if !canvas.eventPass {
 		return 0, false
 	}
@@ -2935,6 +2946,7 @@ func (canvas *Canvas) PointerTarget() ID {
 // event pass for the clicks that follow.
 func (canvas *Canvas) ClickTarget() (ID, bool) {
 	canvas.listensForClicks = true
+	canvas.noteClickAsk(true)
 	return canvas.clicked, canvas.eventPass
 }
 
@@ -3012,6 +3024,7 @@ func (canvas *Canvas) EndEventPass() {
 // outside the click's own target: a control asks it after Clicked(id).
 func (canvas *Canvas) ClickInfo() (ClickInfo, bool) {
 	canvas.listensForClicks = true
+	canvas.noteClickAsk(true)
 	return canvas.clickInfo, canvas.eventPass
 }
 
