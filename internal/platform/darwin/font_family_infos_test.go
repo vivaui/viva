@@ -3,7 +3,6 @@
 package darwin
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -21,7 +20,6 @@ func TestFontFamilyInfosMatchFamiliesAndClassifyTraits(t *testing.T) {
 	}
 
 	byName := make(map[string]platform.FontFamilyInfo, len(infos))
-	names := make([]string, len(infos))
 	for i, info := range infos {
 		if info.Name == "" {
 			t.Fatalf("entry %d has empty name", i)
@@ -29,14 +27,11 @@ func TestFontFamilyInfosMatchFamiliesAndClassifyTraits(t *testing.T) {
 		if _, dup := byName[info.Name]; dup {
 			t.Fatalf("duplicate family %q in FontFamilyInfos()", info.Name)
 		}
+		// Match the native localized order, which can differ from Go string order.
 		if info.Name != families[i] {
 			t.Fatalf("infos[%d].Name = %q, want %q matching FontFamilies()", i, info.Name, families[i])
 		}
 		byName[info.Name] = info
-		names[i] = info.Name
-	}
-	if !slices.IsSortedFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) }) {
-		t.Fatalf("FontFamilyInfos() is not sorted: %v", names)
 	}
 
 	for _, name := range []string{"Menlo", "Courier"} {

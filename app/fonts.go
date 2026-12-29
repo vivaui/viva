@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/fontfile"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -27,13 +28,14 @@ type FontFamilyInfo struct {
 }
 
 var (
-	fontFamilyCacheMu sync.Mutex
-	cachedFamilies    []string
-	familiesCached    bool
-	cachedMono        []string
-	monoCached        bool
-	cachedInfos       []FontFamilyInfo
-	infosCached       bool
+	fontFamilyCacheMu    sync.Mutex
+	fontFamilyGeneration uint64
+	cachedFamilies       []string
+	familiesCached       bool
+	cachedMono           []string
+	monoCached           bool
+	cachedInfos          []FontFamilyInfo
+	infosCached          bool
 
 	readFontFamilies      = nativeFontFamilies
 	readMonospaceFamilies = nativeMonospaceFamilies
@@ -58,17 +60,32 @@ func convertFontFamilyInfos(entries []platform.FontFamilyInfo) []FontFamilyInfo 
 
 // RefreshFontFamilies clears the cached results of [FontFamilies],
 // [MonospaceFamilies], and [FontFamilyInfos] so the next call to any of them
-// queries the system again. [RegisterFont] (and its unregister function) and
-// [RegisterFontAsync] call this automatically when a registration succeeds.
+// queries the system again. Changes to the registered font set invalidate
+// the cache automatically, including registrations made directly through
+// the platform text engine's [gfx.FontRegistrar].
 func RefreshFontFamilies() {
 	fontFamilyCacheMu.Lock()
+	resetFontFamiliesLocked(fontfile.Generation())
+	fontFamilyCacheMu.Unlock()
+}
+
+// Sample the generation before enumeration. If a font changes during a scan,
+// the next reader will discard that scan instead of treating it as current.
+func lockFontFamilies() {
+	fontFamilyCacheMu.Lock()
+	if generation := fontfile.Generation(); generation != fontFamilyGeneration {
+		resetFontFamiliesLocked(generation)
+	}
+}
+
+func resetFontFamiliesLocked(generation uint64) {
+	fontFamilyGeneration = generation
 	cachedFamilies = nil
 	familiesCached = false
 	cachedMono = nil
 	monoCached = false
 	cachedInfos = nil
 	infosCached = false
-	fontFamilyCacheMu.Unlock()
 }
 
 // MonospaceFamilies lists the fixed-pitch font families installed on this
@@ -84,13 +101,12 @@ func RefreshFontFamilies() {
 // The first call reads the list from the system (which can take a moment, since
 // a family is measured rather than taken at its word) and caches it; later
 // calls return a fresh copy of the cached slice so callers cannot mutate the
-// cache. Calling [RefreshFontFamilies], or a successful [RegisterFont] (and its
-// unregister function) or [RegisterFontAsync], invalidates the cache. The list
-// is empty where the platform cannot enumerate fonts (a browser, an unsupported
-// target), in which case [gfx.MonoSystem] and [gfx.MonoClassic] remain the
-// choices.
+// cache. [RefreshFontFamilies] and changes to the registered font set
+// invalidate the cache. The list is empty where the platform cannot enumerate
+// fonts (a browser, an unsupported target), in which case [gfx.MonoSystem]
+// and [gfx.MonoClassic] remain the choices.
 func MonospaceFamilies() []string {
-	fontFamilyCacheMu.Lock()
+	lockFontFamilies()
 	defer fontFamilyCacheMu.Unlock()
 	if !monoCached {
 		cachedMono = slices.Clone(readMonospaceFamilies())
@@ -115,12 +131,11 @@ func MonospaceFamilies() []string {
 //
 // The first call reads the list from the system (which can take tens of
 // milliseconds) and caches it; later calls return a fresh copy of the cached
-// slice so callers cannot mutate the cache. Calling [RefreshFontFamilies], or a
-// successful [RegisterFont] (and its unregister function) or
-// [RegisterFontAsync], invalidates the cache. The list is empty where the
+// slice so callers cannot mutate the cache. [RefreshFontFamilies] and changes
+// to the registered font set invalidate the cache. The list is empty where the
 // platform cannot enumerate fonts (a browser, an unsupported target).
 func FontFamilies() []string {
-	fontFamilyCacheMu.Lock()
+	lockFontFamilies()
 	defer fontFamilyCacheMu.Unlock()
 	if !familiesCached {
 		cachedFamilies = slices.Clone(readFontFamilies())
@@ -134,12 +149,12 @@ func FontFamilies() []string {
 // duplicates, matching [FontFamilies].
 //
 // The first call queries the system and caches the result; later calls return a
-// fresh copy of the cached slice so callers cannot mutate the cache. Calling
-// [RefreshFontFamilies], or a successful [RegisterFont] (and its unregister
-// function) or [RegisterFontAsync], invalidates the cache. It returns nil
-// where the platform cannot enumerate fonts (a browser, an unsupported target).
+// fresh copy of the cached slice so callers cannot mutate the cache.
+// [RefreshFontFamilies] and changes to the registered font set invalidate
+// the cache. It returns nil where the platform cannot enumerate fonts
+// (a browser, an unsupported target).
 func FontFamilyInfos() []FontFamilyInfo {
-	fontFamilyCacheMu.Lock()
+	lockFontFamilies()
 	defer fontFamilyCacheMu.Unlock()
 	if !infosCached {
 		cachedInfos = slices.Clone(readFontFamilyInfos())
@@ -158,9 +173,8 @@ func FontFamilyInfos() []FontFamilyInfo {
 //
 // Register before the font is asked for: a family looked up while it was missing is drawn in the
 // platform's stand-in until the next shaping. Text already shaped is forgotten, so the next paint
-// draws it in the new font. A successful registration, and the first call to its returned
-// unregister function, invalidate the cache behind [FontFamilies], [MonospaceFamilies], and
-// [FontFamilyInfos].
+// draws it in the new font. Adding a font or removing its last registration invalidates
+// the cache behind [FontFamilies], [MonospaceFamilies], and [FontFamilyInfos].
 //
 // It fails with [ErrUnsupported] where the platform cannot take a font at run time, and with an
 // error for data that is not a font or that the engine refuses. WOFF data is not read. The Web
@@ -171,24 +185,7 @@ func RegisterFont(data []byte) (family string, unregister func(), err error) {
 	if !ok {
 		return "", nil, fmt.Errorf("%w: registering fonts", ErrUnsupported)
 	}
-	family, unregister, err = registrar.RegisterFont(data)
-	if err != nil {
-		return "", nil, err
-	}
-	return family, wrapFontUnregister(unregister), nil
-}
-
-func wrapFontUnregister(unregister func()) func() {
-	RefreshFontFamilies()
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			if unregister != nil {
-				unregister()
-			}
-			RefreshFontFamilies()
-		})
-	}
+	return registrar.RegisterFont(data)
 }
 
 // maxInterfaceFamilyName bounds a family name; real ones are a few words long.

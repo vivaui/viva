@@ -55,10 +55,15 @@ func TestARegisteredFontIsAddedOnceAndRemovedWithItsLastHolder(t *testing.T) {
 	remove := func(path string) { removed = append(removed, path) }
 	data := fixture(t, "VivaTestGrid-Regular.ttf")
 
+	before := Generation()
 	family, first, err := registry.Register(data, add, remove)
 	if err != nil || family != "Viva Test Grid" {
 		t.Fatalf("register: %q, %v", family, err)
 	}
+	if Generation() == before {
+		t.Fatal("adding a font did not advance the generation")
+	}
+	addedAt := Generation()
 	if again, second, err := registry.Register(data, add, remove); err != nil || again != family {
 		t.Fatalf("register again: %q, %v", again, err)
 	} else {
@@ -67,7 +72,13 @@ func TestARegisteredFontIsAddedOnceAndRemovedWithItsLastHolder(t *testing.T) {
 		if len(removed) != 0 {
 			t.Fatalf("removed with a holder left: %v", removed)
 		}
+		if Generation() != addedAt {
+			t.Fatal("sharing a registration or removing a non-final holder advanced the generation")
+		}
 		second()
+		if Generation() == addedAt {
+			t.Fatal("removing the last holder did not advance the generation")
+		}
 	}
 	if len(added) != 1 || len(removed) != 1 || added[0] != removed[0] {
 		t.Fatalf("added %v, removed %v; want one of each, the same file", added, removed)
@@ -85,8 +96,12 @@ func TestAFontTheEngineRefusesIsNotKept(t *testing.T) {
 	var registry Registry
 	refuse := func(string) error { return os.ErrInvalid }
 	data := fixture(t, "VivaTestGrid-Regular.ttf")
+	before := Generation()
 	if _, _, err := registry.Register(data, refuse, func(string) {}); err == nil {
 		t.Fatal("a refused font was registered")
+	}
+	if Generation() != before {
+		t.Fatal("a refused registration advanced the generation")
 	}
 	added := 0
 	if _, _, err := registry.Register(data, func(string) error { added++; return nil }, func(string) {}); err != nil || added != 1 {
