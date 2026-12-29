@@ -61,6 +61,8 @@ func main() {
 
 应用自己命名、并且自己持有 editor 的字段写成 `ui.TextField(&m.searchField, label, placeholder, ui.WithID(id))`，其中 `m.searchField.Bind(&m.search)` 在创建模型时调用一次（`ui.Field` 和其他字段一样放在模型里）：id 是字段在页面 Tree 里的身份，窗口自己的 `TextInput` 路由、初始焦点和测试都用它定位，而 editor 就是应用自己读取和移动的那一个。`.NavigationKeys()` 把 Up、Down、PageUp、PageDown 交给应用而不是移动光标，用于方向键移动列表选择项的搜索框。`.OnKey(fn)` 给字段一个处理函数，在它持有键盘时接收按键，先于页面把它们路由到别处：返回 `Handled` 就是认领这个键，返回空的 `EventResult` 则把它留给页面，所以 Enter 仍然可以提交。会输入文字的键从不交给它，总是到达字段。`OnKey` 同时启用 `NavigationKeys`，因为字段要认领 Up 和 Down，这两个键必须先到达应用。
 
+多行输入框 `TextArea` 也支持 `.OnKey(fn)`。未被处理的方向键仍按可见行移动光标。回车默认换行，使用 `.EnterRouting(true)` 可将回车交给应用。输入法组字时仍由输入法处理。
+
 `ui.MaxLength(n)` 把 `TextField` 或 `TextArea` 限制在 n 个字符：超出的输入、粘贴和输入法组合内容会从末尾截掉，已有的更长文本不受影响。`ui.ShowCount()` 在 `TextField` 末尾显示已输入的字符数，设了上限时显示为“12/32”，它会占用 `Action` 的位置。两者和 `ui.WithID` 一样是固定参数之后的选项：`ui.TextField(&m.title, "Title", "", ui.MaxLength(80), ui.ShowCount())`。保存在模型里的 `*Field` 则用 `Field.Restrict(accept, maxRunes)`，它还能限制可输入的字符。
 
 `ui.SelectAllOnFocus()` 让键盘进入 `TextField` 时选中整段值：不论是把键盘放进字段的那次按下、Tab，还是初始焦点。选中发生在显示该字段的那一帧之前，所以紧接着的粘贴或键入会替换它；此后在字段里按下仍按位置落光标，拖选、Shift-click、双击和输入法组合仍是字段自己的处理。选项默认关闭，`TextArea` 忽略它。路径框就是它的典型调用方：`ui.TextField(&m.path, "Path", "", ui.SelectAllOnFocus())`。
