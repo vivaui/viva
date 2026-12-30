@@ -213,6 +213,7 @@ type Extra struct {
 	ring          Color   // Ring: a line around the outside of the element
 	ringWidth     float32 // its width; zero is none
 	borderDashed  bool
+	ClipInside    bool       // clips descendants to the inside edge of the surface
 	fade          float32    // 1 less the opacity, so that the zero value is opaque
 	glide         gfx.Motion // Glide: how the element slides to a place the layout moves it to
 	glided        bool

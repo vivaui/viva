@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -110,6 +111,10 @@ type textEngine struct {
 	// family is the family the interface's text is shaped in, "" for Segoe UI,
 	// the interface font Windows ships. Guarded by mu; a change forgets the cache.
 	family string
+	// fallbacks are explicit proportional fallback families searched before the
+	// system fallback. Guarded by mu.
+	fallbacks   []string
+	fallbackRev uint32
 	// generation moves whenever a line shapes differently from before (gfx.FontFamilyAware).
 	generation atomic.Uint32
 
@@ -133,6 +138,7 @@ func theTextEngine() (*textEngine, error) {
 }
 
 var _ gfx.FontFamilyAware = (*textEngine)(nil)
+var _ gfx.FontFallbackAware = (*textEngine)(nil)
 var _ gfx.TextLanguageAware = (*textEngine)(nil)
 var _ gfx.FontWeightAware = (*textEngine)(nil)
 var _ gfx.MonoWeightAware = (*textEngine)(nil)
@@ -227,6 +233,47 @@ func (engine *textEngine) SetFontFamily(family string) {
 	engine.cache.Clear()
 	if engine.italicCache != nil {
 		engine.italicCache.Clear()
+	}
+	engine.generation.Add(1)
+}
+
+func validFallbackFamily(raw string) string {
+	name := strings.TrimSpace(raw)
+	if name == "" || len(name) > 96 {
+		return ""
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || r == ',' {
+			return ""
+		}
+	}
+	return name
+}
+
+// SetFontFallbacks implements gfx.FontFallbackAware: explicit fallback families
+// searched after the interface family and before the system fallback chain.
+func (engine *textEngine) SetFontFallbacks(families ...string) {
+	clean := make([]string, 0, len(families))
+	for _, raw := range families {
+		name := validFallbackFamily(raw)
+		if name == "" || slices.Contains(clean, name) {
+			continue
+		}
+		clean = append(clean, name)
+	}
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	if slices.Equal(clean, engine.fallbacks) {
+		return
+	}
+	engine.fallbacks = clean
+	engine.fallbackRev++
+	engine.cache.Clear()
+	if engine.italicCache != nil {
+		engine.italicCache.Clear()
+	}
+	if len(clean) == 0 {
+		engine.fittedGrid.releaseInterfaceFallbacks()
 	}
 	engine.generation.Add(1)
 }
@@ -409,7 +456,22 @@ func (engine *textEngine) shapeStyle(value string, size, weight float32, italic 
 	return engine.shapeFace(value, size, weight, italic, 0)
 }
 
+func (engine *textEngine) fallbackFor(face gfx.FontFace) uintptr {
+	if len(gfx.FontFallbacks(face)) > 0 || len(engine.fallbacks) > 0 {
+		stack := &engine.fittedGrid
+		stack.engine, stack.services = engine, &engine.services
+		if selected := stack.fontFallbackWith(gfx.MonoFace(face), engine.fallbacks, engine.fallbackRev); selected != 0 {
+			return selected
+		}
+	}
+	return engine.fallback
+}
+
 func (engine *textEngine) shapeFace(value string, size, weight float32, italic bool, face gfx.FontFace) (*shapedLine, error) {
+	return engine.shapeFaceWithFallback(value, size, weight, italic, face, engine.fallbackFor(face))
+}
+
+func (engine *textEngine) shapeFaceWithFallback(value string, size, weight float32, italic bool, face gfx.FontFace, fallback uintptr) (*shapedLine, error) {
 	units := utf16.Encode([]rune(value))
 	if len(units) == 0 {
 		return nil, fmt.Errorf("windows: empty line")
@@ -426,14 +488,6 @@ func (engine *textEngine) shapeFace(value string, size, weight float32, italic b
 		return nil, err
 	}
 	defer release(&format)
-	fallback := engine.fallback
-	if len(gfx.FontFallbacks(face)) > 0 {
-		stack := &engine.fittedGrid
-		stack.engine, stack.services = engine, &engine.services
-		if selected := stack.fontFallback(gfx.MonoFace(face)); selected != 0 {
-			fallback = selected
-		}
-	}
 	setFontFallback(format, fallback)
 	var layout uintptr
 	if err := hresult(engine.services.createLayout(engine.services.write, &units[0], uint32(len(units)), format, 1<<20, 1<<20, &layout)); err != nil {
@@ -773,6 +827,7 @@ func (engine *textEngine) Widths(widths []float32, values []string, size, weight
 	}
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
+	fallback := engine.fallbackFor(0)
 	var next atomic.Int64
 	measure := func() {
 		for {
@@ -784,7 +839,7 @@ func (engine *textEngine) Widths(widths []float32, values []string, size, weight
 				if values[i] == "" {
 					continue
 				}
-				if line, err := engine.shapeFace(values[i], size, weight, italic, 0); err == nil {
+				if line, err := engine.shapeFaceWithFallback(values[i], size, weight, italic, 0, fallback); err == nil {
 					widths[i] = line.width
 					line.close()
 				}

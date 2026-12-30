@@ -320,11 +320,7 @@ int viva_text_set_mono_weights(int main, int bold) {
     return 0;
 }
 
-// viva_system_font is the proportional font that measurement, labels and the editor all
-// use (a retained CTFont). It is an NSFont, which is a CTFont already. With a family
-// named, its face of that family at the weight stands in for the system font; a family
-// the system does not have falls back to the system font, as AppKit does for a name.
-CTFontRef viva_system_font(CGFloat size, CGFloat weight) {
+static CTFontRef viva_system_font_base(CGFloat size, CGFloat weight) {
     int chosen = viva_chosen_interface_weight(weight);
     if (viva_interface_family[0] != '\0') {
         NSString *family = [NSString stringWithUTF8String:viva_interface_family];
@@ -344,28 +340,37 @@ CTFontRef viva_system_font(CGFloat size, CGFloat weight) {
                 named = [NSFont fontWithDescriptor:descriptor size:size];
             }
             if (named != nil) {
-                return viva_language_font((CTFontRef)CFRetain(named));
+                return (CTFontRef)CFRetain(named);
             }
         }
     }
     NSFont *font = [NSFont systemFontOfSize:size weight:(chosen > 0 ? viva_trait_weight(chosen) : weight)];
-    return font != nil ? viva_language_font((CTFontRef)CFRetain(font)) : NULL;
+    return font != nil ? (CTFontRef)CFRetain(font) : NULL;
+}
+
+// viva_system_font is the proportional font that measurement, labels and the editor all
+// use (a retained CTFont). It is an NSFont, which is a CTFont already. With a family
+// named, its face of that family at the weight stands in for the system font; a family
+// the system does not have falls back to the system font, as AppKit does for a name.
+CTFontRef viva_system_font(CGFloat size, CGFloat weight) {
+    return viva_interface_font(viva_system_font_base(size, weight));
 }
 
 CTFontRef viva_system_font_style(CGFloat size, CGFloat weight, BOOL italic) {
-    CTFontRef base = viva_system_font(size, weight);
-    if (!italic || base == NULL) {
-        return base;
+    CTFontRef base = viva_system_font_base(size, weight);
+    if (base == NULL) {
+        return NULL;
     }
-    // The family's own italic face when it has one. When it has none the base font is
-    // kept and the glyphs are slanted as they are drawn (viva_draw_text_line), the same
-    // slant the fallback fonts of a line get.
-    CTFontRef face = CTFontCreateCopyWithSymbolicTraits(base, size, NULL, kCTFontItalicTrait, kCTFontItalicTrait);
-    if (face == NULL) {
-        return base;
+    if (italic) {
+        // Resolve the italic face before attaching the cascade list so CoreText
+        // preserves explicit interface fallbacks on italic text runs.
+        CTFontRef face = CTFontCreateCopyWithSymbolicTraits(base, size, NULL, kCTFontItalicTrait, kCTFontItalicTrait);
+        if (face != NULL) {
+            CFRelease(base);
+            base = face;
+        }
     }
-    CFRelease(base);
-    return face;
+    return viva_interface_font(base);
 }
 
 void viva_text_set_family(const char *family) {
@@ -825,33 +830,14 @@ CTFontRef viva_face_font_style(CGFloat size, CGFloat weight, BOOL italic, int fa
             named = [NSFont fontWithDescriptor:descriptor size:size];
         }
         if (named != nil) {
-            base = viva_language_font((CTFontRef)CFRetain(named));
+            base = (CTFontRef)CFRetain(named);
         }
     }
     if (base == NULL) {
-        base = viva_system_font(size, weight);
+        base = viva_system_font_base(size, weight);
     }
     if (base == NULL) {
         return NULL;
-    }
-    if (fallbacks.count > 0) {
-        NSMutableArray<NSFontDescriptor *> *cascade = [NSMutableArray arrayWithCapacity:fallbacks.count];
-        for (NSString *name in fallbacks) {
-            [cascade addObject:[NSFontDescriptor fontDescriptorWithFontAttributes:@{NSFontFamilyAttribute: name}]];
-        }
-        NSArray *languageCascade = viva_language_cascade(base);
-        if (languageCascade != nil) {
-            [cascade addObjectsFromArray:languageCascade];
-        }
-        CTFontDescriptorRef descriptor = CTFontCopyFontDescriptor(base);
-        CTFontDescriptorRef stacked = CTFontDescriptorCreateCopyWithAttributes(descriptor, (CFDictionaryRef)@{NSFontCascadeListAttribute: cascade});
-        CTFontRef copy = CTFontCreateCopyWithAttributes(base, size, NULL, stacked);
-        CFRelease(stacked);
-        CFRelease(descriptor);
-        if (copy != NULL) {
-            CFRelease(base);
-            base = copy;
-        }
     }
     if (italic) {
         CTFontRef copy = CTFontCreateCopyWithSymbolicTraits(base, size, NULL, kCTFontItalicTrait, kCTFontItalicTrait);
@@ -860,7 +846,22 @@ CTFontRef viva_face_font_style(CGFloat size, CGFloat weight, BOOL italic, int fa
             base = copy;
         }
     }
-    return base;
+    if (fallbacks.count == 0) {
+        return viva_interface_font(base);
+    }
+    NSMutableArray<NSFontDescriptor *> *cascade = [NSMutableArray arrayWithCapacity:fallbacks.count];
+    for (NSString *name in fallbacks) {
+        [cascade addObject:[NSFontDescriptor fontDescriptorWithFontAttributes:@{NSFontFamilyAttribute: name}]];
+    }
+    NSArray *interfaceFallbacks = viva_interface_fallback_descriptors();
+    if (interfaceFallbacks != nil) {
+        [cascade addObjectsFromArray:interfaceFallbacks];
+    }
+    NSArray *languageCascade = viva_language_cascade(base);
+    if (languageCascade != nil) {
+        [cascade addObjectsFromArray:languageCascade];
+    }
+    return viva_apply_cascade_font(base, cascade);
 }
 
 // viva_mono_font_on_a_grid reports whether the font advances every printable ASCII

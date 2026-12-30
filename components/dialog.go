@@ -15,6 +15,8 @@ type DialogOptions struct {
 	Scope     gfx.ID
 	DismissID gfx.ID
 	CloseID   gfx.ID
+	// CloseLabel is the close button's accessible name. Empty uses "Close dialog".
+	CloseLabel string
 	// InitialFocusID is the hit that takes keyboard focus when the dialog
 	// opens. Leave it zero to keep focus where it was.
 	InitialFocusID gfx.ID
@@ -328,7 +330,11 @@ func (dialog Dialog) paintClose(bounds gfx.Rect) {
 	}
 	paintCross(dialog.canvas, bounds, 16, foreground)
 	if !dialog.options.CloseID.IsZero() {
-		dialog.canvas.HitWithOptions(dialog.options.CloseID, bounds, "Close dialog", gfx.HitOptions{
+		label := dialog.options.CloseLabel
+		if label == "" {
+			label = "Close dialog"
+		}
+		dialog.canvas.HitWithOptions(dialog.options.CloseID, bounds, label, gfx.HitOptions{
 			Role: gfx.RoleButton, Disabled: dialog.disabled,
 		})
 	}

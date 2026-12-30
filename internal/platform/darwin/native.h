@@ -722,6 +722,9 @@ void viva_text_set_family(const char *family);
 // default cascade list for that language, so a Traditional Chinese label gets the
 // Traditional Chinese fallback faces. It returns whether the language changed.
 int viva_text_set_language(const char *language);
+// viva_text_set_interface_fallbacks names explicit fallback families prepended
+// before the language/system cascade list for proportional interface fonts.
+int viva_text_set_interface_fallbacks(const char *const *names, int count);
 // viva_text_set_interface_weights names the OS/2 weights the interface's main and bold
 // text are drawn at (0 for the platform's own); it returns whether either changed.
 int viva_text_set_interface_weights(int main, int bold);

@@ -167,7 +167,9 @@ func (m *model) page() {
   every bar that does not set its own, and `.Bars(components.ScrollBarStyle{Size, HoverSize, Inset, MinThumb})` /
   `PageConfig.BarStyle` override bar geometry. `.ScrollbarIDs(vertical, horizontal)` names the two bars with your own
   identities (by default they are named under the area's), and `.ScrollbarLabels(vertical, horizontal)` names
-  them to assistive technology.
+  them to assistive technology. `.ContentInset(gfx.Insets{...})` reserves space for floating/translucent bars
+  inside the scroll area while keeping the full-container clip so scrolled content passes underneath them; the
+  scroll range, scrollbar tracks, sticky headers and focus reveal all respect the unobscured viewport.
   An area a paint does not declare forgets its offset (a closed dialog, another tab).
 
 ### Menus, dialogs and popups

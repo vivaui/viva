@@ -6,6 +6,10 @@ import (
 )
 
 func runNative(config platform.Config) error { return windows.Run(config) }
+
+// prepareNativeGraphics starts making the Direct3D device the window draws with
+// (windows.PrepareGraphics).
+func prepareNativeGraphics() (release func()) { return windows.PrepareGraphics() }
 func runNativeApplication(start platform.ApplicationStart) error {
 	return windows.RunApplication(start)
 }

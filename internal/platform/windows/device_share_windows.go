@@ -2,6 +2,7 @@ package windows
 
 import (
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/vivaui/viva/internal/platform"
@@ -44,11 +45,85 @@ func windowDriverSlot(driver uintptr) int {
 	return 0
 }
 
+// preparedDevice is the device PrepareGraphics makes ahead of the first window.
+// done closes when it has finished; holder then holds a reference to the shared
+// device, as a renderer would, until a window takes the device over or the
+// application lets it go.
+type preparedDevice struct {
+	done   chan struct{}
+	mu     sync.Mutex
+	holder *renderer
+}
+
+var prepared atomic.Pointer[preparedDevice]
+
+// PrepareGraphics starts making the Direct3D device the first window draws with,
+// on a goroutine that ends when the device is made, and returns the function
+// that lets the device go if no window took it. Making a device takes about
+// 30 ms on an integrated GPU, and a window cannot show before it has one: made
+// meanwhile, it is ready by the time the application has laid out its first
+// frame and created its window. The first window to want a device waits for it
+// and takes it over. One that could not be made changes nothing: the window
+// makes its own, as it would have. Only the first call prepares a device.
+func PrepareGraphics() (release func()) {
+	device := &preparedDevice{done: make(chan struct{})}
+	if !prepared.CompareAndSwap(nil, device) {
+		return func() {}
+	}
+	go func() {
+		defer close(device.done)
+		holder := new(renderer)
+		if hresult(holder.acquireSharedDevice(d3dDrivers(false)[0])) == nil {
+			device.mu.Lock()
+			device.holder = holder
+			device.mu.Unlock()
+		}
+	}()
+	return func() {
+		if holder := device.take(); holder != nil {
+			holder.releaseWindowDevice()
+		}
+	}
+}
+
+// take waits for the device to be made and hands over the reference that holds
+// it, once.
+func (device *preparedDevice) take() *renderer {
+	<-device.done
+	device.mu.Lock()
+	defer device.mu.Unlock()
+	holder := device.holder
+	device.holder = nil
+	return holder
+}
+
 // acquireWindowDevice gives the renderer its references to the shared device of
+// the driver, taking over the one PrepareGraphics made. The prepared reference
+// is let go after the renderer holds its own, so the device lives on with it;
+// when the renderer wanted another driver, the prepared device goes.
+func (renderer *renderer) acquireWindowDevice(driver uintptr) uintptr {
+	holder := takePreparedDevice()
+	status := renderer.acquireSharedDevice(driver)
+	if holder != nil {
+		holder.releaseWindowDevice()
+	}
+	return status
+}
+
+// takePreparedDevice hands over the reference PrepareGraphics holds, after
+// waiting for it to finish, or nil when it did not run or made no device.
+func takePreparedDevice() *renderer {
+	if device := prepared.Load(); device != nil {
+		return device.take()
+	}
+	return nil
+}
+
+// acquireSharedDevice gives the renderer its references to the shared device of
 // the driver, making the device when no window has one or the one it had was
 // lost. A lost device stays with the renderers still holding it until each of
 // them recovers and lets it go.
-func (renderer *renderer) acquireWindowDevice(driver uintptr) uintptr {
+func (renderer *renderer) acquireSharedDevice(driver uintptr) uintptr {
 	windowDevicesMu.Lock()
 	defer windowDevicesMu.Unlock()
 	shared := &windowDevices[windowDriverSlot(driver)]

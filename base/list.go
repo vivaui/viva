@@ -13,6 +13,11 @@ import (
 // it has laid out, from which it places the rows it has not, and the row the user
 // chose. Keep one per list in the model; the zero value is an empty list.
 type ListState struct {
+	// Passive virtualizes content whose rows are not choices, such as a
+	// transcript. Rows have no option role, focus stop, or selection of their
+	// own. Controls declared inside them keep their own input and semantics.
+	// Set this before first declaring the list.
+	Passive bool
 	// Key names row i, so a row keeps its focus and state as rows are inserted
 	// above it: an item's ID, unique among the rows and from 0 to 2^31-1, the item
 	// numbers gfx.Index names. Nil names a row by its index. Number the items rather
@@ -88,6 +93,7 @@ type ListState struct {
 // listInternals is the part of ListState the list keeps for itself.
 type listInternals struct {
 	n            int
+	passive      bool
 	scope        gfx.Scope // the list's place in the page
 	rows         gfx.Scope // the identities of its rows, rows.At(key)
 	choice       rowChoice // the row the keys are on, and the anchor of a Shift range
@@ -374,9 +380,9 @@ func (s *ListState) RowOffset(i int) float32 { return s.top(i) }
 // pointer event or to find among the hits. It is the zero ID before the list has
 // been declared, and for a row the list has not declared, so that Selected() can
 // be passed before anything is chosen. A TreeState has its own RowID, since its
-// rows are named in the tree's scope.
+// rows are named in the tree's scope. Passive rows have no ID.
 func (s *ListState) RowID(i int) gfx.ID {
-	if s.list.f == nil || s.list.rows.IsZero() || i < 0 || i >= s.list.n {
+	if s.Passive || s.list.f == nil || s.list.rows.IsZero() || i < 0 || i >= s.list.n {
 		return gfx.ID{}
 	}
 	return s.list.rows.At(s.key(i))
@@ -412,8 +418,15 @@ func (s *ListState) ScrollX() float32 { return s.clampX(s.list.scrollX) }
 // scroll.
 func (s *ListState) ScrollToX(x float32) { s.list.scrollX = s.clampX(x) }
 
+func (s *ListState) scrollViewportWidth() float32 {
+	if scroll := s.list.Scroll; scroll != nil {
+		return scroll.ViewportWidth
+	}
+	return 0
+}
+
 func (s *ListState) clampX(x float32) float32 {
-	return min(max(x, 0), max(s.RowWidth-s.list.View.Width, 0))
+	return min(max(x, 0), max(s.RowWidth-s.scrollViewportWidth(), 0))
 }
 
 // indexOf is the row a row identity names in the last paint, or -1.
@@ -728,14 +741,15 @@ func (t *listTree) find(y, estimate float64, n int) int {
 }
 
 type listDecl struct {
-	state       *ListState
-	First       int
-	rows, until int32 // the List's rows in Page.listRows
-	pinned      int32 // the element of the pinned header, or -1
-	pinnedRow   int
-	anchor      int     // the row at the top of the viewport, or -1 when the list does not keep one
-	anchorAt    float32 // where the offset was chosen for the anchor to start, in content space
-	spacer      float32 // the height above the first row declared: where the list placed it
+	state        *ListState
+	First        int
+	rows, until  int32 // the List's rows in Page.listRows
+	pinned       int32 // the element of the pinned header, or -1
+	pinnedRow    int
+	anchor       int     // the row at the top of the viewport, or -1 when the list does not keep one
+	anchorAt     float32 // where the offset was chosen for the anchor to start, in content space
+	spacer       float32 // the height above the first row declared: where the list placed it
+	contentInset gfx.Insets
 }
 
 // listOverscan is how many rows a List declares beyond what is visible each way, so
@@ -765,7 +779,7 @@ func (r ListRow) Current() bool { return r.state.Selected() == r.Index }
 
 // Focused reports whether the keyboard focus is visibly on the row.
 func (r ListRow) Focused() bool {
-	return r.Element.f.Surface != nil && r.Element.f.Surface.FocusVisible() == r.ID
+	return !r.ID.IsZero() && r.Element.f.Surface != nil && r.Element.f.Surface.FocusVisible() == r.ID
 }
 
 // List is a scrolling list of n rows of which it declares only the ones on screen:
@@ -795,7 +809,7 @@ func List(state *ListState, n int, row func(ListRow)) Box {
 
 	p := c.page
 	in := &state.list
-	in.n, in.f = n, c.f
+	in.n, in.f, in.passive = n, c.f, state.Passive
 	in.declared = in.declared[:0]
 	in.choice.clamp(n)
 	if in.changedAt != p.epoch {
@@ -811,16 +825,18 @@ func List(state *ListState, n int, row func(ListRow)) Box {
 	if scope != in.scope {
 		in.scope, in.rows = scope, p.tree.Sub(scope, gfx.Index(0))
 	}
-	state.reorderPointer(c.f.Surface)
+	if !state.Passive {
+		state.reorderPointer(c.f.Surface)
+	}
 	area := p.ListArea(state, n, true, func(i int, Box Box) {
 		in.declareRow(state, i, Box, row)
 	})
 	var over func(*DrawContext)
-	if state.Reorder != nil {
+	if !state.Passive && state.Reorder != nil {
 		over = in.over
 	}
 	area.drawInert(in.paint, over)
-	if state.Header == nil && state.Glide.Duration == 0 && state.Reorder == nil && c.f.memoDepth == 0 {
+	if !state.Passive && state.Header == nil && state.Glide.Duration == 0 && state.Reorder == nil && c.f.memoDepth == 0 {
 		work := &c.f.scratch
 		if work.optionCount == len(work.optionPaints) {
 			work.optionPaints = append(work.optionPaints, optionPaint{})
@@ -829,10 +845,10 @@ func List(state *ListState, n int, row func(ListRow)) Box {
 		area.N().Aux = int32(work.optionCount)
 	}
 	p.keepList(state)
-	if p.listRoute == nil {
+	if !state.Passive && p.listRoute == nil {
 		p.keyRoute, p.listRoute = (*Page).RouteKey, (*Page).ListKey
 	}
-	if p.typeRoute == nil {
+	if !state.Passive && p.typeRoute == nil {
 		p.typeRoute = (*Page).TypeKey
 	}
 	if state.RowWidth > 0 && p.wheelXRoute == nil {
@@ -877,7 +893,7 @@ func (p *Page) ListArea(state *ListState, n int, horizontal bool, row func(i int
 	// keeps to its end is what the paint before left it, as ScrollState.Pinned says.
 	// ScrollArea forgets whether it follows until that declaration, so it is kept here.
 	prev := c.f.Scrolls.get(id)
-	pinned, followed := prev.pinned(), prev.follow
+	pinned, followed, contentInset := prev.pinned(), prev.follow, prev.contentInset
 	area := c.f.ScrollArea(id)
 	p.SetNode(area.i, at)
 	in := &state.list
@@ -915,19 +931,22 @@ func (p *Page) ListArea(state *ListState, n int, horizontal bool, row func(i int
 	// applies them, so a label's native texture survives a fractional scroll.
 	offset := snapScroll(scroll.Offset)
 	topRow := state.rowAt(offset)
-	first := max(topRow-listOverscan, 0)
+	clipTop := max(offset-contentInset.Top, 0)
+	first := max(state.rowAt(clipTop)-listOverscan, 0)
 	anchor := -1
 	if in.n != 0 && !atEnd {
 		anchor = topRow
 	}
-	last := state.visibleEnd(first, offset+viewport)
+	last := state.visibleEnd(first, offset+viewport+contentInset.Bottom)
 	in.First, in.Last, in.laidOut = first, last-1, true
-	in.tab = state.tabRow()
+	if !in.passive {
+		in.tab = state.tabRow()
+	}
 	scrollX := state.clampX(in.scrollX)
 	in.scrollX = scrollX
 	// The header of the section at the top, when its own place has scrolled away:
-	// pinned there, and pushed up by the next header as it arrives.
-	pin, pinTop := -1, float32(0)
+	// pinned below ContentInset.Top, and pushed up by the next header as it arrives.
+	pin, pinTop := -1, contentInset.Top
 	if state.Header != nil && in.n > 0 {
 		r0 := topRow
 		if h := state.sectionHeader(r0); h >= 0 && state.top(h) < offset-0.5 {
@@ -936,7 +955,7 @@ func (p *Page) ListArea(state *ListState, n int, horizontal bool, row func(i int
 			for j := r0 + 1; j < last; j++ {
 				if state.Header(j) {
 					if gap := state.top(j) - offset; gap < hh {
-						pinTop = gap - hh
+						pinTop = contentInset.Top + gap - hh
 					}
 					break
 				}
@@ -977,9 +996,9 @@ func (p *Page) ListArea(state *ListState, n int, horizontal bool, row func(i int
 			Part("pinned")
 			outer := Column().Absolute().Top(pinTop).Draw(in.block)
 			if state.RowWidth > 0 {
-				outer.Left(-scrollX).Width(max(state.RowWidth, in.View.Width))
+				outer.Left(contentInset.Left - scrollX).Width(max(state.RowWidth, scroll.ViewportWidth))
 			} else {
-				outer.Left(0).Right(0)
+				outer.Left(contentInset.Left).Right(contentInset.Right)
 			}
 			outer.Children(func() {
 				Part("row")
@@ -993,7 +1012,7 @@ func (p *Page) ListArea(state *ListState, n int, horizontal bool, row func(i int
 	})
 	in.pinned, in.pinnedRow = pinnedNode, pin
 	p.lists = append(p.lists, listDecl{state: state, First: first, rows: int32(start), until: int32(len(p.listRows)), pinned: pinnedNode, pinnedRow: pin,
-		anchor: anchor, anchorAt: state.top(max(anchor, 0)), spacer: state.top(first)})
+		anchor: anchor, anchorAt: state.top(max(anchor, 0)), spacer: state.top(first), contentInset: contentInset})
 	return area
 }
 
@@ -1038,7 +1057,11 @@ func (s *ListState) tabRow() int {
 // label, and keeps where the area is for the drag and the width of the rows.
 func (in *listInternals) draw(d *DrawContext) {
 	in.View = d.Rect
-	d.Canvas.Container(d.Rect, gfx.RoleListBox, d.Label)
+	if !in.passive {
+		d.Canvas.Container(d.Rect, gfx.RoleListBox, d.Label)
+	} else if d.Label != "" {
+		d.Canvas.Container(d.Rect, gfx.RoleGroup, d.Label)
+	}
 }
 
 // rowName is row i's name for assistive technology: Name when it is set, else Label.
@@ -1077,6 +1100,12 @@ func (in *listInternals) declareRow(s *ListState, i int, Box Box, row func(ListR
 		if !in.pinning {
 			in.declared = append(in.declared, listDeclRow{index: i, key: key, Node: Box.i})
 		}
+		return
+	}
+	if in.passive {
+		Box.Children(func() {
+			row(ListRow{Index: i, Key: key, Element: Box, state: s})
+		})
 		return
 	}
 	id := in.rows.At(key)
@@ -1247,17 +1276,17 @@ func (p *Page) ListWheelX(event gfx.ScrollEvent) (moved, only bool) {
 		if route == nil || !pointInRect(event.X, event.Y, route.visible) || panel >= 0 && route.root != panel {
 			continue
 		}
-		room := s.RowWidth - route.bounds.Width
-		if room <= 0 {
+		viewport := s.scrollViewportWidth()
+		if s.RowWidth <= viewport {
 			continue
 		}
-		// A screen per notch is a screen of this list's width.
+		// A page step moves by the width left for the rows.
 		dx := step
 		if event.Pages != 0 {
-			dx = event.StepXIn(1, route.bounds.Width)
+			dx = event.StepXIn(1, viewport)
 		}
 		before := s.ScrollX()
-		in.scrollX = min(max(before+dx, 0), room)
+		s.ScrollToX(before + dx)
 		return in.scrollX != before, only
 	}
 	return false, false
@@ -1313,6 +1342,15 @@ func (p *Page) measureLists() {
 		}
 		if list.pinned >= 0 {
 			list.state.measured(list.pinnedRow, rowSlotHeight(&p.ctx.f.Nodes[list.pinned]))
+		}
+		if in.Scroll != nil && in.Scroll.contentInset != list.contentInset {
+			// ContentInset is chained after List/Tree returns; retry so this
+			// paint declares rows and pins the header for the active inset.
+			p.retry = true
+		}
+		if list.state.clampX(in.scrollX) != in.scrollX {
+			// The viewport widened after declaring the rows and their offset.
+			p.retry = true
 		}
 		list.state.afterLayout() // the offset is the layout's now, not the request's
 	}

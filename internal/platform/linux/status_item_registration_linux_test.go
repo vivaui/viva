@@ -69,6 +69,30 @@ func (conn *fakeStatusConnection) Emit(string, string, string, string, []byte) e
 func (conn *fakeStatusConnection) FD() int { return -1 }
 func (conn *fakeStatusConnection) Close()  { conn.closes++ }
 
+type polledStatusConnection struct{ fakeStatusConnection }
+
+func (*polledStatusConnection) FD() int { return 17 }
+
+func TestDesktopServicesIgnoreStaleX11Descriptor(t *testing.T) {
+	var application linuxApplication
+	const staleFD = 19
+	// No status item was ever installed. A stale input method event must
+	// not try to read a missing notifier.
+	application.serveDescriptor(staleFD)
+
+	conn := &polledStatusConnection{}
+	conn.incoming = []*dbus.Message{{Type: dbus.TypeSignal}}
+	application.status = &statusNotifier{conn: conn}
+	application.serveDescriptor(staleFD)
+	if len(conn.incoming) != 1 {
+		t.Fatal("stale descriptor consumed a pending status message")
+	}
+	application.serveDescriptor(conn.FD())
+	if len(conn.incoming) != 0 {
+		t.Fatal("ready status descriptor did not consume its message")
+	}
+}
+
 func statusTestIcon() platform.StatusIcon {
 	pixels := make([]byte, 4*4*4)
 	for index := 0; index < len(pixels); index += 4 {

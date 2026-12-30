@@ -76,6 +76,8 @@ func main() {
 
 `ui.Popover(anchor, &open, spec, body)` shows the panel `body` declares, hanging off `anchor`, while `open` is true, with shadcn's popover look. `spec` is a `ui.PopoverSpec`, whose zero value is the plain panel, for the side, the alignment, the width, the padding of its content and the margin it keeps from the window's edges (8 unless set) and `Instant` to open without the entrance motion, as a list appearing under the cursor as the user types. It opens below the anchor and flips above it when there is no room. Keep the trigger's `Box` (`actions := ui.Button(...)`) to anchor to it.
 
+For a divider that spans the panel, set `NoPadding: true` on `ui.PopoverSpec` or `components.PopoverOptions`. This removes the inset up to the border. By default, `Padding: 0` uses the theme's `PadSurface`.
+
 A press outside the panel or Escape sets `open` to false. The press then goes on to what is under the pointer, as a web popover's does, so one click on another button both closes the menu and presses that button. A press on the anchor only closes the panel, so a trigger that toggles `open` does not open it again in the same click. The focus goes back to where it was when the panel opened. `Popover` reports the paint that closed it; a panel that must stay open sets `open` back to true there.
 
 It fades in sliding a few pixels away from its anchor and fades out the same way, with the theme's motion (none when `Theme.Transition` is zero); what is leaving is only a picture and takes no press. A popover shows in its window: one that must reach beyond the window's edges is a [window of its own](/en/docs/windows/).
@@ -91,6 +93,8 @@ The example's test checks all of it: a press at the far corner closes the menu, 
 `ui.Modal(&open, title, spec, body, footer)` dims the window, paints a centered surface with the title and a close button, and keeps the keyboard while `open` is true. The title is required: it is the dialog's name for assistive technology. `body` declares the content and `footer` the buttons, which sit against the right edge in the order given; either may be nil, and the surface is as tall as the body needs. Escape, a press on the dim and the close button set `open` to false. The first control in the body takes the focus as the dialog opens (`ModalSpec.InitialFocus` names another), and the focus goes back to the control that opened it as it closes. `spec` is a `ui.ModalSpec`, whose zero value is the plain dialog, for a description, a size or no close button.
 
 `ui.Dialog(ui.DialogSpec{...})` is the application-named form of the same dialog: `Scope` is the focus scope, `DismissID` the identity the dim and Escape report, `CloseID` the corner button's, and `InitialFocusID` the control that takes the focus. `dialog.Header(fn)` declares controls in the title row, `Body` the content and `Footer` the buttons; `Dismissed()` is true in the paint that delivers one of those clicks.
+
+Set `ui.DialogSpec.CloseLabel` to give the × button a localized name for screen readers. The default is “Close dialog”. The icon stays the same.
 
 ## Selects and the rest
 

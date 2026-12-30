@@ -3,6 +3,7 @@ package linux
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -65,6 +66,9 @@ type textEngine struct {
 	// alias, which is the desktop's own interface font. Guarded by mu; a change
 	// forgets the cache.
 	family string
+	// fallbacks are explicit proportional fallback families appended after the
+	// interface family and before Pango/Fontconfig system fallbacks.
+	fallbacks []string
 	// generation moves whenever a line shapes differently from before (gfx.FontFamilyAware).
 	generation atomic.Uint32
 
@@ -104,6 +108,7 @@ var systemEngine struct {
 }
 
 var _ gfx.FontFamilyAware = (*textEngine)(nil)
+var _ gfx.FontFallbackAware = (*textEngine)(nil)
 var _ gfx.TextLanguageAware = (*textEngine)(nil)
 var _ gfx.FontWeightAware = (*textEngine)(nil)
 var _ gfx.MonoWeightAware = (*textEngine)(nil)
@@ -191,6 +196,46 @@ func (engine *textEngine) SetFontFamily(family string) {
 	engine.cache.Clear()
 	if engine.italicCache != nil {
 		engine.italicCache.Clear()
+	}
+	engine.generation.Add(1)
+}
+
+func validFallbackFamily(raw string) string {
+	name := strings.TrimSpace(raw)
+	if name == "" || len(name) > 96 {
+		return ""
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || r == ',' {
+			return ""
+		}
+	}
+	return name
+}
+
+// SetFontFallbacks implements gfx.FontFallbackAware: explicit fallback families
+// appended to the Pango family list after the interface family.
+func (engine *textEngine) SetFontFallbacks(families ...string) {
+	clean := make([]string, 0, len(families))
+	for _, raw := range families {
+		name := validFallbackFamily(raw)
+		if name == "" || slices.Contains(clean, name) {
+			continue
+		}
+		clean = append(clean, name)
+	}
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	if slices.Equal(clean, engine.fallbacks) {
+		return
+	}
+	engine.fallbacks = clean
+	engine.cache.Clear()
+	if engine.italicCache != nil {
+		engine.italicCache.Clear()
+	}
+	if engine.services.inkCache != nil {
+		clear(engine.services.inkCache)
 	}
 	engine.generation.Add(1)
 }
@@ -351,8 +396,14 @@ func (engine *textEngine) shapeFace(value string, size, weight float32, italic b
 	if family == "" {
 		family = proportionalFamily
 	}
-	for _, fallback := range gfx.FontFallbacks(face) {
+	faceFallbacks := gfx.FontFallbacks(face)
+	for _, fallback := range faceFallbacks {
 		family += "," + fallback
+	}
+	for _, fallback := range engine.fallbacks {
+		if !slices.Contains(faceFallbacks, fallback) {
+			family += "," + fallback
+		}
 	}
 	description, err := services.description(family, size, weight, italic)
 	if err != nil {

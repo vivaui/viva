@@ -65,6 +65,7 @@ type ScrollState struct {
 	trackPages      int
 	trackSeen       float32
 	lazy            bool           // Box.Lazy: an Each directly inside declares only the rows near the view
+	contentDragY    float32        // the last pointer Y while the content is held
 	contentTop      float32        // where the top of the content was at the last layout, in canvas coordinates
 	follow          bool           // Box.Follow: keep the area at its end while the user has not left it
 	detached        bool           // follow is set and the user scrolled up
@@ -73,8 +74,10 @@ type ScrollState struct {
 	bars            bool           // Box.Scrollbars: the area draws its own scrollbars
 	barsAlways      bool           // AlwaysScrollbars: they stay drawn at rest
 	dragging        bool           // a press on one of the area's scrollbars has the pointer
+	contentDragging bool           // a press on the viewport has the pointer
 	barSize         float32        // ScrollbarSize: the bars' thickness; zero is the hover default
 	barStyle        ScrollBarStyle // Bars: per-area bar geometry overrides
+	contentInset    gfx.Insets     // ContentInset: unobscured viewport padding for floating overlays
 	minContentWidth float32        // MinContentWidth: minimum width of a sideways area's content
 	// The bars' reveal: the offsets as of the last paint (a change lights the
 	// bars), and when they were last lit, so they linger for scrollbarLinger
@@ -259,9 +262,45 @@ func (s *ScrollState) Max() float32 { return max(s.Content-s.Viewport, 0) }
 // MaxX is how far a Sideways area can scroll left; zero for any other area.
 func (s *ScrollState) MaxX() float32 { return max(s.ContentWidth-s.ViewportWidth, 0) }
 
-// Dragging reports whether the pointer holds one of the area's bars: dragging its
-// thumb, or paging by holding its track.
-func (s *ScrollState) Dragging() bool { return s.dragging || s.track != 0 }
+// Dragging reports whether the pointer is holding the content or a scrollbar.
+func (s *ScrollState) Dragging() bool { return s.contentDragging || s.dragging || s.track != 0 }
+
+// ContentDragging reports whether a mouse press is holding the viewport.
+func (s *ScrollState) ContentDragging() bool { return s.contentDragging }
+
+// DragContent pans vertically when a primary mouse press lands on viewport.
+// Declare a stable hit behind the content, so text and controls can take their
+// own presses. Pass pointer events through while it is held, including release
+// and exit. Viva's window delivers captured moves to the original hit.
+func (s *ScrollState) DragContent(viewport gfx.ID, event gfx.PointerEvent) gfx.EventResult {
+	if event.Device != gfx.PointerMouse || viewport.IsZero() {
+		return gfx.EventResult{}
+	}
+	if s.contentDragging {
+		switch {
+		case event.Kind == gfx.PointerExit, event.Kind == gfx.PointerMove && !event.Captured:
+			s.contentDragging = false
+			return gfx.EventResult{Repaint: true}
+		case event.Target != viewport:
+			return gfx.EventResult{}
+		case event.Kind == gfx.PointerUp && event.Button == gfx.PointerButtonPrimary:
+			s.contentDragging = false
+			return gfx.EventResult{Handled: true, Repaint: true}
+		case event.Kind == gfx.PointerMove:
+			before := s.Offset
+			s.ScrollTo(min(max(before+(s.contentDragY-event.Y), 0), s.Max()))
+			s.contentDragY = event.Y
+			return gfx.EventResult{Handled: true, Repaint: before != s.Offset}
+		}
+	}
+	if event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonPrimary ||
+		event.Modifiers != 0 || event.Target != viewport || s.Max() <= 0 || s.dragging || s.track != 0 {
+		return gfx.EventResult{}
+	}
+	s.ScrollTo(s.Offset)
+	s.contentDragging, s.contentDragY = true, event.Y
+	return gfx.EventResult{Handled: true, Repaint: true, Focus: viewport}
+}
 
 // endTrack lets a held press on a bar's track go.
 func (s *ScrollState) endTrack() {
@@ -616,8 +655,14 @@ func (s *ScrollState) BarGeometry(bounds Rect, barSize float32) ScrollAreaGeomet
 	if barSize <= 0 {
 		barSize = ScrollAreaBarSize
 	}
-	return LayoutScrollArea(bounds, gfx.Size{Width: s.ContentWidth, Height: s.Content}, ScrollAreaLayout{
+	content := gfx.Size{
+		// The last viewport already excludes padding, border and content insets.
+		Width:  bounds.Width + s.MaxX(),
+		Height: bounds.Height + s.Max(),
+	}
+	return LayoutScrollArea(bounds, content, ScrollAreaLayout{
 		OffsetX: s.OffsetX, OffsetY: s.Offset, BarSize: barSize,
+		TrackInset: s.contentInset,
 	})
 }
 
@@ -790,6 +835,7 @@ func (f *Frame) ScrollArea(ID gfx.ID) Box {
 	state.smoothWheel = false
 	state.ID, state.follow, state.sideways, state.bars, state.barSize = ID, false, false, false, 0
 	state.barStyle = ScrollBarStyle{}
+	state.contentInset = gfx.Insets{}
 	state.lazy = false
 	state.minContentWidth = 0
 	state.verticalID, state.horizontalID, state.verticalLabel, state.horizontalLabel = gfx.ID{}, gfx.ID{}, "", ""
@@ -940,6 +986,22 @@ func (b Box) Bars(style ScrollBarStyle) Box {
 	return b
 }
 
+// ContentInset reserves insets inside a ScrollArea for floating overlays such
+// as top or bottom bars while keeping the scroll clip at the full container.
+// Initial content placement, scroll range, scrollbar tracks, Sticky headers,
+// and focus reveal respect the unobscured viewport, composing on top of any
+// Pad on the scroll container. Negative and non-finite edges clamp to 0.
+// It panics on a box that is not a ScrollArea.
+func (b Box) ContentInset(insets gfx.Insets) Box {
+	b.N().markAttr(attrScroll)
+	s := b.areaState()
+	if s == nil {
+		panic("ui: ContentInset is for a scroll area: ui.Scroll().ContentInset(...)")
+	}
+	s.contentInset = sanitizeInsets(insets)
+	return b
+}
+
 // ScrollbarValues gives the values assistive technology reports for a ScrollArea's
 // bars, as components.ScrollArea's VerticalScrollbar and HorizontalScrollbar do: a
 // percentage, a row's name, or what the bar means. Empty keeps the default, which
@@ -993,7 +1055,7 @@ func (f *Frame) reportScrolls() {
 			continue
 		}
 		s := f.Exts[n.Ext].scrollState
-		is, ie := n.Inset(AxisY)
+		is, ie := f.scrollInset(n, AxisY)
 		s.Content, s.Viewport = n.Content, max(n.Rect.Height-is-ie, 0)
 		s.contentTop = n.Rect.Y + is - n.Scroll
 		if s.pinned() {
@@ -1002,7 +1064,7 @@ func (f *Frame) reportScrolls() {
 		} else {
 			s.Offset = min(max(s.Offset, 0), s.Max())
 		}
-		xs, xe := n.Inset(AxisX)
+		xs, xe := f.scrollInset(n, AxisX)
 		s.ViewportWidth = max(n.Rect.Width-xs-xe, 0)
 		if !s.sideways {
 			s.ContentWidth, s.OffsetX = s.ViewportWidth, 0

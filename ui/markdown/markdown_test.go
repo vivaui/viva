@@ -613,3 +613,150 @@ func TestExplicitHeightAndFillPreserveOffsetBehavior(t *testing.T) {
 		})
 	}
 }
+
+func TestMarkdownViewPrebuiltDocument(t *testing.T) {
+	var doc1 md.Document
+	doc1.AppendParagraph(0, 0, []md.Span{
+		{Text: "See "},
+		{Text: "[[Alpha]]", Link: "note://alpha"},
+		{Text: " and "},
+		{Text: "#tag", Link: "#sec"},
+	})
+	var doc2 md.Document
+	doc2.AppendHeading(0, 2, []md.Span{{Text: "Second Doc"}})
+	doc2.AppendParagraph(0, 0, []md.Span{{Text: "Updated body"}})
+
+	m := new(model)
+	m.wire()
+	m.view.Source = "Fallback source"
+	m.view.Document = &doc1
+	m.view.Style = markdown.Style{Size: 13, LineHeight: 20}
+	theme := gfx.LightTheme()
+	m.control = ui.NewPage(ui.PageConfig{View: m.viewPage, Theme: &theme})
+	m.canvas = new(gfx.Canvas)
+
+	drawPage(m.control, m.canvas, m.viewPage)
+	if got := m.view.PlainText(); got != "See [[Alpha]] and #tag" {
+		t.Fatalf("PlainText = %q, want prebuilt doc1", got)
+	}
+	if m.view.LinkCount() != 2 || m.view.Link(0) != "note://alpha" || m.view.Link(1) != "#sec" {
+		t.Fatalf("links = %d (%q, %q)", m.view.LinkCount(), m.view.Link(0), m.view.Link(1))
+	}
+	linkHit, ok := hitLabelled(m.canvas, "[[Alpha]]")
+	if !ok || linkHit.Role != gfx.RoleLink {
+		t.Fatalf("link hit = %+v, %v", linkHit, ok)
+	}
+	if idx, ok := m.view.LinkIndex(linkHit.ID); !ok || idx != 0 {
+		t.Fatalf("LinkIndex = %d, %v; want 0, true", idx, ok)
+	}
+
+	// Warm paint with pre-built Document allocates nothing.
+	if allocs := testing.AllocsPerRun(50, func() { drawPage(m.control, m.canvas, m.viewPage) }); allocs != 0 {
+		t.Fatalf("warm paint with Document allocated %v times, want 0", allocs)
+	}
+
+	// Mutating Document in place and calling Relayout updates the view.
+	doc1.AppendParagraph(0, 0, []md.Span{{Text: "Appended line"}})
+	m.view.Relayout()
+	drawPage(m.control, m.canvas, m.viewPage)
+	if got := m.view.PlainText(); !strings.Contains(got, "Appended line") {
+		t.Fatalf("PlainText after Relayout = %q, want Appended line", got)
+	}
+
+	// Changing Document pointer triggers relayout.
+	m.view.Document = &doc2
+	drawPage(m.control, m.canvas, m.viewPage)
+	if got := m.view.PlainText(); got != "Second Doc\nUpdated body" {
+		t.Fatalf("PlainText after switching Document = %q", got)
+	}
+	if m.view.LinkCount() != 0 {
+		t.Fatalf("LinkCount after switching Document = %d, want 0", m.view.LinkCount())
+	}
+
+	// Switching Document back to nil falls back to Source.
+	m.view.Document = nil
+	drawPage(m.control, m.canvas, m.viewPage)
+	if got := m.view.PlainText(); got != "Fallback source" {
+		t.Fatalf("PlainText after clearing Document = %q, want Fallback source", got)
+	}
+}
+
+func TestMarkdownViewPrebuiltDocumentAutoHeight(t *testing.T) {
+	var doc md.Document
+	for range 8 {
+		doc.AppendParagraph(0, 0, []md.Span{{Text: "Prebuilt paragraph with enough words to wrap across multiple lines in a narrow container."}})
+	}
+	var view markdown.State
+	view.Document = &doc
+	view.Style = markdown.Style{Size: 13, LineHeight: 20}
+	view.AutoHeight = true
+	theme := gfx.LightTheme()
+	var after ui.Box
+	declare := func() {
+		ui.Column().Fill().Gap(10).Children(func() {
+			markdown.View("Doc", &view)
+			after = ui.Text("After")
+		})
+	}
+	page := ui.NewPage(ui.PageConfig{View: declare, Theme: &theme})
+	canvas := new(gfx.Canvas)
+	draw := func() {
+		canvas.Reset()
+		canvas.BeginFrame()
+		page.Draw(canvas, gfx.Rect{Width: 260, Height: 600}, declare)
+		canvas.EndFrame()
+	}
+	draw()
+	hit, ok := hitLabelled(canvas, "Doc")
+	if !ok {
+		t.Fatal("auto-height prebuilt doc painted no control")
+	}
+	if view.Height() <= 0 || math.Abs(float64(hit.Bounds.Height-view.Height())) > 0.5 {
+		t.Fatalf("height = %v, want %v", hit.Bounds.Height, view.Height())
+	}
+	if got, want := after.Rect().Y, hit.Bounds.Y+hit.Bounds.Height+10; math.Abs(float64(got-want)) > 0.5 {
+		t.Fatalf("sibling Y = %v, want %v", got, want)
+	}
+	if allocs := testing.AllocsPerRun(50, draw); allocs != 0 {
+		t.Fatalf("auto-height prebuilt document warm paint allocated %v times, want 0", allocs)
+	}
+}
+
+func TestMarkdownViewParseOptions(t *testing.T) {
+	m := new(model)
+	m.wire()
+	m.view.Source = "first [rel](./a.md)\n\nsecond [app](note://1)"
+	m.view.ParseOptions = md.ParseOptions{
+		AllowLink: func(dest string) bool { return strings.HasPrefix(dest, "./") },
+	}
+	m.view.Style = markdown.Style{Size: 13, LineHeight: 20}
+	theme := gfx.LightTheme()
+	m.control = ui.NewPage(ui.PageConfig{View: m.viewPage, Theme: &theme})
+	m.canvas = new(gfx.Canvas)
+
+	drawPage(m.control, m.canvas, m.viewPage)
+	if m.view.LinkCount() != 1 || m.view.Link(0) != "./a.md" {
+		t.Fatalf("links = %d (%q), want 1 (./a.md)", m.view.LinkCount(), m.view.Link(0))
+	}
+	if allocs := testing.AllocsPerRun(50, func() { drawPage(m.control, m.canvas, m.viewPage) }); allocs != 0 {
+		t.Fatalf("warm paint with ParseOptions allocated %v times, want 0", allocs)
+	}
+
+	// A prepared document's relayout must leave the Source parse invalidated.
+	var prepared md.Document
+	prepared.AppendParagraph(0, 0, []md.Span{{Text: "Prepared text"}})
+	m.view.Document = &prepared
+	drawPage(m.control, m.canvas, m.viewPage)
+
+	m.view.ParseOptions.AllowLink = func(dest string) bool { return strings.HasPrefix(dest, "note://") }
+	m.view.Relayout()
+	drawPage(m.control, m.canvas, m.viewPage)
+	if got := m.view.PlainText(); got != "Prepared text" {
+		t.Fatalf("PlainText before returning to Source = %q, want Prepared text", got)
+	}
+	m.view.Document = nil
+	drawPage(m.control, m.canvas, m.viewPage)
+	if m.view.LinkCount() != 1 || m.view.Link(0) != "note://1" {
+		t.Fatalf("links after Relayout = %d (%q), want 1 (note://1)", m.view.LinkCount(), m.view.Link(0))
+	}
+}

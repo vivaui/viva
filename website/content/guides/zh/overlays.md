@@ -76,6 +76,8 @@ func main() {
 
 `ui.Popover(anchor, &open, spec, body)` 在 `open` 为真时显示 `body` 声明的面板，挂在 `anchor` 上，外观与 shadcn 的 Popover 一致。`spec` 是 `ui.PopoverSpec`，零值就是普通面板，可以指定方向、对齐、宽度、内容内边距、与窗口边缘保持的边距（未设置时为 8），以及 `Instant`：无入场动画地打开，适合随用户输入在光标下出现的列表。它默认在锚点下方打开，下方放不下时翻到上方。要锚定到触发控件，就保留它的 `Box`（`actions := ui.Button(...)`）。
 
+要让分隔线一直延伸到面板边框，可以在 `ui.PopoverSpec` 或 `components.PopoverOptions` 中设置 `NoPadding: true` 去掉内边距。默认情况下，`Padding: 0` 仍使用主题的 `PadSurface`。
+
 在面板外按下或按 Escape 会把 `open` 设为 false。这次按下随后会传给指针下方的控件，与网页里的 popover 一致：一次点击另一个按钮，既关闭菜单，也按下那个按钮。在锚点上按下只会关闭面板，所以切换 `open` 的触发按钮不会在同一次点击里又把它打开。焦点回到面板打开前的位置。`Popover` 报告关闭它的那一遍绘制；必须保持打开的面板在那里把 `open` 改回 true。
 
 它按主题的动效淡入，同时从锚点方向滑入几个像素，关闭时以同样方式淡出（`Theme.Transition` 为零时没有动画）；正在离场的面板只是一张画面，不接收点击。弹出框显示在它所在的窗口里；需要超出窗口边缘的，用[独立的窗口](/zh/docs/windows/)。
@@ -91,6 +93,8 @@ func main() {
 `ui.Modal(&open, title, spec, body, footer)` 在 `open` 为真时把窗口变暗，画出居中的表面，带标题和关闭按钮，并占住键盘。标题是必填的：它是对话框给辅助技术的名字。`body` 声明正文，`footer` 声明按钮，按钮按给定顺序靠右排列；两者都可以为 nil，表面高度正好等于正文所需。Escape、点击变暗的背景和关闭按钮都会把 `open` 设为 false。对话框打开时，正文里的第一个控件获得焦点（`ModalSpec.InitialFocus` 可以指定另一个）；关闭时，焦点回到打开它的那个控件。`spec` 是 `ui.ModalSpec`，零值就是普通对话框，用来加描述、指定大小或去掉关闭按钮。
 
 `ui.Dialog(ui.DialogSpec{...})` 是同一个对话框由应用命名目标的形式：`Scope` 是焦点范围，`DismissID` 是背景和 Escape 报告的标识，`CloseID` 是右上角按钮的，`InitialFocusID` 是获得焦点的控件。`dialog.Header(fn)` 在标题行声明控件，`Body` 声明正文，`Footer` 声明按钮；`Dismissed()` 在递送其中任一点击的那一遍绘制里为真。
+
+设置 `ui.DialogSpec.CloseLabel` 可以让屏幕阅读器用应用的语言读出 × 按钮的名称，例如“关闭对话框”。留空时沿用“Close dialog”。按钮图标保持不变。
 
 ## 选择框及其他
 
