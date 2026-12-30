@@ -87,6 +87,11 @@ func callPaint(fn uintptr, ctx, owner, generation uint64, info *paintInfoC, user
 	return int32(r1)
 }
 
+func callPaintEx(fn uintptr, ctx, owner, generation uint64, info *paintInfoExC, user uintptr) int32 {
+	r1, _, _ := purego.SyscallN(fn, uintptr(ctx), uintptr(owner), uintptr(generation), uintptr(unsafe.Pointer(info)), user)
+	return int32(r1)
+}
+
 func callLayout(fn uintptr, ctx, owner, generation uint64, info *layoutInfoC, user uintptr) int32 {
 	// pluginLayout.invoke pins info until this synchronous call completes.
 	words := wordPool.Get().(*callWords)
@@ -95,6 +100,11 @@ func callLayout(fn uintptr, ctx, owner, generation uint64, info *layoutInfoC, us
 }
 
 func callKey(fn uintptr, owner, generation uint64, event *keyEventC, user uintptr) int32 {
+	r1, _, _ := purego.SyscallN(fn, uintptr(owner), uintptr(generation), uintptr(unsafe.Pointer(event)), user)
+	return int32(r1)
+}
+
+func callKeyEx(fn uintptr, owner, generation uint64, event *keyEventExC, user uintptr) int32 {
 	r1, _, _ := purego.SyscallN(fn, uintptr(owner), uintptr(generation), uintptr(unsafe.Pointer(event)), user)
 	return int32(r1)
 }

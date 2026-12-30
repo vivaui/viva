@@ -55,12 +55,20 @@ func CallPaint(fn uintptr, ctx, owner, generation uint64, info unsafe.Pointer, u
 	return int32(C.callPaint(C.uintptr_t(fn), C.VivaCtx(ctx), C.uint64_t(owner), C.uint64_t(generation), (*C.VivaPaintInfo)(info), C.uintptr_t(user)))
 }
 
+func CallPaintEx(fn uintptr, ctx, owner, generation uint64, info unsafe.Pointer, user uintptr) int32 {
+	return int32(C.callPaintEx(C.uintptr_t(fn), C.VivaCtx(ctx), C.uint64_t(owner), C.uint64_t(generation), (*C.VivaPaintInfoEx)(info), C.uintptr_t(user)))
+}
+
 func CallLayout(fn uintptr, ctx, owner, generation uint64, info unsafe.Pointer, user uintptr) int32 {
 	return int32(C.callLayout(C.uintptr_t(fn), C.VivaCtx(ctx), C.uint64_t(owner), C.uint64_t(generation), (*C.VivaLayoutInfo)(info), C.uintptr_t(user)))
 }
 
 func CallKey(fn uintptr, owner, generation uint64, event unsafe.Pointer, user uintptr) int32 {
 	return int32(C.callKey(C.uintptr_t(fn), C.uint64_t(owner), C.uint64_t(generation), (*C.VivaKeyEvent)(event), C.uintptr_t(user)))
+}
+
+func CallKeyEx(fn uintptr, owner, generation uint64, event unsafe.Pointer, user uintptr) int32 {
+	return int32(C.callKeyEx(C.uintptr_t(fn), C.uint64_t(owner), C.uint64_t(generation), (*C.VivaKeyEventEx)(event), C.uintptr_t(user)))
 }
 
 func CallPointer(fn uintptr, owner, generation uint64, event unsafe.Pointer, user uintptr) int32 {

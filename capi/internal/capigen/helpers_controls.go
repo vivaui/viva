@@ -14,6 +14,10 @@ static inline VivaStatus viva_control(VivaCall call, VivaCtx ctx, const VivaCont
     return call(ctx, VIVA_OP_CONTROL, control, state);
 }
 
+static inline VivaStatus viva_control_ex(VivaCall call, VivaCtx ctx, const VivaControlArgsEx *control, uint32_t *state) {
+    return call(ctx, VIVA_OP_CONTROL_EX, control, state);
+}
+
 static inline VivaStatus viva_text_field(VivaCall call, VivaCtx ctx, const VivaTextInputArgs *input, VivaInputState *state) {
     return call(ctx, VIVA_OP_TEXT_FIELD, input, state);
 }

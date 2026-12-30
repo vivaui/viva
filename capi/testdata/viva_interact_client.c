@@ -57,7 +57,7 @@ struct Client {
     int text_field, paste_field;
     char text_value[512];
     uint32_t text_value_len;
-    VivaStatus text_probe[3];
+    VivaStatus text_probe[4];
 
     VivaStatus paint_ext[16];
     VivaStatus clip_status[3];
@@ -280,9 +280,9 @@ static void VIVA_CALL on_focus(uint64_t owner, uint64_t generation, const VivaFo
     }
 }
 
-static int32_t VIVA_CALL on_key(uint64_t owner, uint64_t generation, const VivaKeyEvent *event, void *user) {
+static int32_t VIVA_CALL on_key(uint64_t owner, uint64_t generation, const VivaKeyEventEx *event, void *user) {
     Client *c = (Client *)user;
-    if (c == NULL || event == NULL || event->size != sizeof(VivaKeyEvent)) {
+    if (c == NULL || event == NULL || event->size != sizeof(VivaKeyEventEx)) {
         return 0;
     }
     key_events++;
@@ -596,11 +596,11 @@ static VivaStatus declare_control(Client *c, VivaCtx ctx, uint32_t key, uint32_t
                                   uint32_t state_slot) {
     VivaLayoutArgs l = control_layout();
     VivaFocusArgs f = { (uint32_t)sizeof(VivaFocusArgs), 0u, 0u, 0u, on_focus, NULL, c->owner, c->generation };
-    VivaControlArgs a;
+    VivaControlArgsEx a;
     VivaStatus st;
 
     memset(&a, 0, sizeof a);
-    a.size = (uint32_t)sizeof(VivaControlArgs);
+    a.size = (uint32_t)sizeof(VivaControlArgsEx);
     a.key = key;
     a.role = role;
     a.cursor = c->cursor;
@@ -626,7 +626,7 @@ static VivaStatus declare_control(Client *c, VivaCtx ctx, uint32_t key, uint32_t
     if (st != VIVA_OK) {
         return st;
     }
-    return viva_control(c->call, ctx, &a, &c->state[state_slot]);
+    return viva_control_ex(c->call, ctx, &a, &c->state[state_slot]);
 }
 
 /* Text measurement probes (probe bit 3): fills c->extra during the paint
@@ -800,7 +800,7 @@ static void probe_texture(Client *c, VivaCtx ctx) {
 }
 
 static VivaStatus VIVA_CALL on_paint(VivaCtx ctx, uint64_t owner, uint64_t generation,
-                                     const VivaPaintInfo *info, void *user) {
+                                     const VivaPaintInfoEx *info, void *user) {
     Client *c = (Client *)user;
     VivaMonoCellArgs mc;
     VivaMonoCellSize cs;
@@ -814,7 +814,7 @@ static VivaStatus VIVA_CALL on_paint(VivaCtx ctx, uint64_t owner, uint64_t gener
     VivaStr text = SPAN("ab\xE4\xB8\xAD");
     uint32_t i;
 
-    if (c == NULL || info == NULL || info->size != (uint32_t)sizeof(VivaPaintInfo)) {
+    if (c == NULL || info == NULL || info->size != (uint32_t)sizeof(VivaPaintInfoEx)) {
         return VIVA_ERR_INVALID_ARG;
     }
     if (owner != c->owner || generation != c->generation) {
@@ -951,8 +951,8 @@ static void probe_clipboard_image(Client *c, VivaCtx ctx) {
 static VivaStatus declare_paint_ext(Client *c, VivaCtx ctx) {
     VivaStr label = SPAN("Interact Paint");
     VivaLayoutArgs l;
-    VivaDrawArgs d;
-    VivaControlArgs a;
+    VivaDrawArgsEx d;
+    VivaControlArgsEx a;
     VivaStatus st;
     uint32_t state = 0u;
 
@@ -962,7 +962,7 @@ static VivaStatus declare_paint_ext(Client *c, VivaCtx ctx) {
     d.user = c;
     d.owner = c->owner;
     d.generation = c->generation;
-    st = viva_draw(c->call, ctx, &d);
+    st = viva_draw_ex(c->call, ctx, &d);
     if (st != VIVA_OK) {
         return st;
     }
@@ -988,13 +988,13 @@ static VivaStatus declare_paint_ext(Client *c, VivaCtx ctx) {
     a.scroll_user = c;
     a.owner = c->owner;
     a.generation = c->generation;
-    return viva_control(c->call, ctx, &a, &state);
+    return viva_control_ex(c->call, ctx, &a, &state);
 }
 
 static VivaStatus declare_text_control(Client *c, VivaCtx ctx, uint32_t key, uint32_t role, const VivaStr *label,
                                        float width, float height) {
     VivaLayoutArgs l;
-    VivaControlArgs a;
+    VivaControlArgsEx a;
     VivaStatus st;
     uint32_t state = 0u;
 
@@ -1024,7 +1024,7 @@ static VivaStatus declare_text_control(Client *c, VivaCtx ctx, uint32_t key, uin
     a.paste_user = editor;
     a.owner = c->owner;
     a.generation = c->generation;
-    return viva_control(c->call, ctx, &a, &state);
+    return viva_control_ex(c->call, ctx, &a, &state);
 }
 
 static VivaStatus VIVA_CALL terminal_child(VivaCtx ctx, void *user) {
@@ -1221,7 +1221,7 @@ static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
         return declare_paint_ext(c, ctx);
     }
     if (c->scene == 2u) {
-        VivaControlArgs bad;
+        VivaControlArgsEx bad;
         uint32_t unused = 0u;
         st = declare_text(c, ctx);
         if (st != VIVA_OK) {
@@ -1233,26 +1233,29 @@ static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
             bad.key = 33u;
             bad.role = VIVA_ROLE_BUTTON;
             bad.on_text = on_text;
-            bad.text_user = c;
+            bad.text_user = &c->editors[0];
             bad.owner = c->owner;
             bad.generation = c->generation;
-            c->text_probe[0] = viva_control(c->call, ctx, &bad, &unused);
+            c->text_probe[0] = viva_control_ex(c->call, ctx, &bad, &unused);
             bad.role = VIVA_ROLE_TERMINAL;
             bad.text_flags = 0x80000000u;
-            c->text_probe[1] = viva_control(c->call, ctx, &bad, &unused);
+            c->text_probe[1] = viva_control_ex(c->call, ctx, &bad, &unused);
             bad.text_flags = 0u;
             bad.reserved2 = 1u;
-            c->text_probe[2] = viva_control(c->call, ctx, &bad, &unused);
+            c->text_probe[2] = viva_control_ex(c->call, ctx, &bad, &unused);
+            bad.reserved2 = 0u;
+            bad.size = (uint32_t)sizeof(VivaControlArgs);
+            c->text_probe[3] = viva_control_ex(c->call, ctx, &bad, &unused);
         }
         return VIVA_OK;
     }
     if ((c->probe & 1u) != 0u) {
         VivaFocusArgs sf = { (uint32_t)sizeof(VivaFocusArgs), 0u, 0u, 0u, on_focus, c, c->owner,
                              c->generation - 1u };
-        VivaControlArgs sc;
+        VivaControlArgsEx sc;
         uint32_t unused = 0u;
         memset(&sc, 0, sizeof sc);
-        sc.size = (uint32_t)sizeof(VivaControlArgs);
+        sc.size = (uint32_t)sizeof(VivaControlArgsEx);
         sc.key = 99u;
         sc.role = VIVA_ROLE_BUTTON;
         sc.on_key = on_key;
@@ -1260,7 +1263,7 @@ static VivaStatus VIVA_CALL client_draw(VivaCtx ctx, void *instance) {
         sc.owner = c->owner;
         sc.generation = c->generation - 1u;
         c->stale_focus_status = viva_focus(c->call, ctx, &sf);
-        c->stale_control_status = viva_control(c->call, ctx, &sc, &unused);
+        c->stale_control_status = viva_control_ex(c->call, ctx, &sc, &unused);
     }
     if (c->scene == 0u) {
         st = declare_control(c, ctx, 11u, VIVA_ROLE_BUTTON, &label_a, 0u);
@@ -1429,6 +1432,7 @@ VIVA_PLUGIN_EXPORT int32_t VIVA_CALL viva_interact_text(void *instance, uint32_t
     case 31: return text_out_flags;
     case 32: return c->text_field;
     case 33: return c->paste_field;
+    case 34: return (int32_t)c->text_probe[3];
     default: return -1;
     }
 }

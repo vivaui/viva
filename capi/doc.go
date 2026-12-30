@@ -12,8 +12,12 @@
 // plugin that crashes takes the process with it. The host owns the shared
 // library mapping; this package never dlopens or unloads it.
 //
-// Development snapshots can share a build ID despite changes to structure
-// layouts. Rebuild the host and plugins together with the same header.
+// viva_control and viva_draw retain their original argument and callback
+// layouts. For pointer, scroll, text input and extended key events, use
+// viva_control_ex with VivaControlArgsEx and VivaKeyEventEx. For paint flags
+// and the frame timestamp use viva_draw_ex with VivaDrawArgsEx and
+// VivaPaintInfoEx. Use the matching callback type for each entry point.
+// Older hosts reject the new opcodes with VIVA_ERR_INVALID_ARG.
 //
 // The contract is the single header viva.h next to this file. A plugin exports
 // viva_plugin_open and is handed one function pointer, through which every

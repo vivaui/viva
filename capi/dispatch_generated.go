@@ -29,6 +29,7 @@ const (
 	opKey                = uint32(64)
 	opFocus              = uint32(65)
 	opControl            = uint32(66)
+	opControlEx          = uint32(302)
 	opAfter              = uint32(67)
 	opCancelAfter        = uint32(68)
 	opTooltip            = uint32(160)
@@ -42,6 +43,7 @@ const (
 	opDropTarget         = uint32(168)
 	opMemo               = uint32(224)
 	opDraw               = uint32(192)
+	opDrawEx             = uint32(303)
 	opTreeCreate         = uint32(256)
 	opTreeRelease        = uint32(257)
 	opTreeSetNodes       = uint32(258)
@@ -162,7 +164,9 @@ func dispatchThread(ctx uint64, op uint32, args, out unsafe.Pointer, callerThrea
 	case opFocus:
 		return apiFocus(ctx, args, callerThread)
 	case opControl:
-		return apiControl(ctx, args, out, callerThread)
+		return apiControl(ctx, args, out, callerThread, false)
+	case opControlEx:
+		return apiControl(ctx, args, out, callerThread, true)
 	case opAfter:
 		return apiAfter(args, out)
 	case opCancelAfter:
@@ -188,7 +192,9 @@ func dispatchThread(ctx uint64, op uint32, args, out unsafe.Pointer, callerThrea
 	case opMemo:
 		return apiMemo(ctx, args, callerThread)
 	case opDraw:
-		return apiDraw(ctx, args, callerThread)
+		return apiDraw(ctx, args, callerThread, false)
+	case opDrawEx:
+		return apiDraw(ctx, args, callerThread, true)
 	case opTreeCreate:
 		return apiTreeCreate(ctx, args, out, callerThread)
 	case opTreeRelease:

@@ -36,6 +36,7 @@ type focusNode struct {
 
 // keyNode is one control's keyboard callback.
 type keyNode struct {
+	extended   bool
 	key        uint32
 	callback   uintptr
 	user       uintptr
@@ -215,7 +216,7 @@ func roleFromC(value uint32) (gfx.Role, bool) {
 // role and label are exposed to accessibility, its keyboard callback receives
 // key codes, modifiers and text, and its hover/press/focus state is written to
 // out when the host gave one.
-func apiControl(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int32 {
+func apiControl(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64, extended bool) int32 {
 	s, code := lookupScope(ctx)
 	if code != statusOK {
 		stats.rejectedStale.Add(1)
@@ -236,44 +237,35 @@ func apiControl(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int
 		return statusInvalidArg
 	}
 	size := *(*uint32)(argsPtr)
-	if size < abiSizeVivaControlArgs || size > maxArgsSize || out == nil {
+	// The opcode selects the layout. A larger size alone never opts a
+	// legacy caller into a different callback signature.
+	if size > maxArgsSize || out == nil || size < abiSizeVivaControlArgs || (extended && size < abiSizeVivaControlArgsEx) {
 		stats.rejectedInvalid.Add(1)
 		return statusInvalidArg
 	}
-	key := *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsKey))
-	roleValue := *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsRole))
-	flags := *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsFlags))
-	if flags&^controlMaskAll != 0 {
+	var args controlArgsExC
+	var labelPtr unsafe.Pointer
+	if extended {
+		args = *(*controlArgsExC)(argsPtr)
+		labelPtr = *(*unsafe.Pointer)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsExLabel))
+	} else {
+		legacy := (*controlArgsC)(argsPtr)
+		args.Key, args.Role, args.Flags = legacy.Key, legacy.Role, legacy.Flags
+		args.Owner, args.Generation = legacy.Owner, legacy.Generation
+		args.OnKey, args.KeyUser = legacy.OnKey, legacy.KeyUser
+		labelPtr = *(*unsafe.Pointer)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsLabel))
+	}
+	key, flags, cursorValue, textFlags := args.Key, args.Flags, args.Cursor, args.TextFlags
+	role, ok := roleFromC(args.Role)
+	if !ok || flags&^controlMaskAll != 0 || cursorValue > cursorMax || args.Reserved != 0 || args.Reserved2 != 0 || textFlags&^controlTextMaskAll != 0 {
 		stats.rejectedInvalid.Add(1)
 		return statusInvalidArg
 	}
-	role, ok := roleFromC(roleValue)
-	if !ok {
-		stats.rejectedInvalid.Add(1)
-		return statusInvalidArg
-	}
-	cursorValue := *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsCursor))
-	if cursorValue > cursorMax {
-		stats.rejectedInvalid.Add(1)
-		return statusInvalidArg
-	}
-	if *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsReserved)) != 0 ||
-		*(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsReserved2)) != 0 {
-		stats.rejectedInvalid.Add(1)
-		return statusInvalidArg
-	}
-	textFlags := *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsTextFlags))
-	if textFlags&^controlTextMaskAll != 0 {
-		stats.rejectedInvalid.Add(1)
-		return statusInvalidArg
-	}
-	owner := *(*uint64)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsOwner))
-	generation := *(*uint64)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsGeneration))
+	owner, generation := args.Owner, args.Generation
 	if owner != s.inst.owner || generation != s.lifecycle {
 		stats.rejectedStale.Add(1)
 		return statusStaleCtx
 	}
-	labelPtr := *(*unsafe.Pointer)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsLabel))
 	label := ""
 	if labelPtr != nil {
 		label, code = readStr(labelPtr, s)
@@ -281,16 +273,11 @@ func apiControl(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int
 			return code
 		}
 	}
-	onKey := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsOnKey))
-	keyUser := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsKeyUser))
-	onPointer := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsOnPointer))
-	pointerUser := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsPointerUser))
-	onScroll := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsOnScroll))
-	scrollUser := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsScrollUser))
-	onText := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsOnText))
-	textUser := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsTextUser))
-	onPaste := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsOnPaste))
-	pasteUser := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaControlArgsPasteUser))
+	onKey, keyUser := args.OnKey, args.KeyUser
+	onPointer, pointerUser := args.OnPointer, args.PointerUser
+	onScroll, scrollUser := args.OnScroll, args.ScrollUser
+	onText, textUser := args.OnText, args.TextUser
+	onPaste, pasteUser := args.OnPaste, args.PasteUser
 	if (textFlags != 0 || onText != 0 || onPaste != 0) && role != gfx.RoleTextField && role != gfx.RoleTerminal {
 		// The platform text service is asked only for text fields and terminals.
 		stats.rejectedInvalid.Add(1)
@@ -301,6 +288,7 @@ func apiControl(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int
 		node := keyNode{
 			key:        key,
 			callback:   onKey,
+			extended:   extended,
 			user:       keyUser,
 			owner:      owner,
 			generation: generation,
@@ -411,32 +399,37 @@ func (i *Instance) invokeKey(node keyNode, event gfx.KeyEvent) gfx.EventResult {
 	if !i.isActive() || i.lifecycleGen.Load() != node.generation || i.owner != node.owner {
 		return gfx.EventResult{}
 	}
-	ev := new(keyEventC)
-	ev.Size = abiSizeVivaKeyEvent
-	ev.Key = uint32(event.Key)
-	ev.Modifiers = uint32(event.Modifiers)
-	if event.Repeat {
-		ev.Flags |= keyRepeat
-	}
-	if event.Release {
-		ev.Flags |= keyRelease
-	}
-	if event.AltGr {
-		ev.Flags |= keyAltGr
-	}
+	var text strC
 	if len(event.Text) > 0 {
-		ev.Text.Data = uintptr(unsafe.Pointer(unsafe.StringData(event.Text)))
-		ev.Text.Len = uint32(len(event.Text))
-	}
-	if len(event.Typed) > 0 {
-		ev.Typed.Data = uintptr(unsafe.Pointer(unsafe.StringData(event.Typed)))
-		ev.Typed.Len = uint32(len(event.Typed))
+		text.Data = uintptr(unsafe.Pointer(unsafe.StringData(event.Text)))
+		text.Len = uint32(len(event.Text))
 	}
 	var pins runtime.Pinner
-	pins.Pin(ev)
 	defer pins.Unpin()
 	stats.keyCallbacks.Add(1)
-	result := callKey(node.callback, node.owner, node.generation, ev, node.user)
+	var result int32
+	if node.extended {
+		ev := &keyEventExC{Size: abiSizeVivaKeyEventEx, Key: uint32(event.Key), Modifiers: uint32(event.Modifiers), Text: text}
+		if event.Repeat {
+			ev.Flags |= keyRepeat
+		}
+		if event.Release {
+			ev.Flags |= keyRelease
+		}
+		if event.AltGr {
+			ev.Flags |= keyAltGr
+		}
+		if len(event.Typed) > 0 {
+			ev.Typed.Data = uintptr(unsafe.Pointer(unsafe.StringData(event.Typed)))
+			ev.Typed.Len = uint32(len(event.Typed))
+		}
+		pins.Pin(ev)
+		result = callKeyEx(node.callback, node.owner, node.generation, ev, node.user)
+	} else {
+		ev := &keyEventC{Size: abiSizeVivaKeyEvent, Key: uint32(event.Key), Modifiers: uint32(event.Modifiers), Text: text}
+		pins.Pin(ev)
+		result = callKey(node.callback, node.owner, node.generation, ev, node.user)
+	}
 	runtime.KeepAlive(event.Text)
 	runtime.KeepAlive(event.Typed)
 	handled := result != 0

@@ -415,7 +415,7 @@ func renderHeader(spec abi.Spec, structs []layoutStruct, helpers string) []byte 
  *   - children(ctx, user) is called synchronously while the container is
  *     declared. When it returns, the host is back in the parent scope, even
  *     when it returned an error.
- *   - The paint callback registered with VIVA_OP_DRAW runs while the page
+ *   - The paint callback registered with VIVA_OP_DRAW or VIVA_OP_DRAW_EX runs while the page
  *     paints the element, with a paint context borrowed for that call only.
  *     Paint operations are valid only during a paint callback and declaration
  *     or paint operations called in the other phase fail with
@@ -483,6 +483,7 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
 
 #define VIVA_ABI_MAJOR 1u
 #define VIVA_ABI_MINOR 1u
+#define VIVA_BUILD_ID 1u
 
 /* The host ABI word passed to viva_plugin_open:
    major | minor << 16 | build id << 32 | features << 48. */
@@ -532,6 +533,7 @@ typedef VivaStatus (VIVA_CALL *VivaListRowCallback)(VivaCtx ctx, void *user, uin
    callbacks are bounded per slot (VIVA_ERR_LIMIT on overflow) and cancelled
    when the slot drains or stops. */
 typedef struct VivaKeyEvent VivaKeyEvent;
+typedef struct VivaKeyEventEx VivaKeyEventEx;
 typedef struct VivaFocusEvent VivaFocusEvent;
 typedef struct VivaEditEvent VivaEditEvent;
 typedef struct VivaDragEvent VivaDragEvent;
@@ -541,8 +543,10 @@ typedef struct VivaTextEvent VivaTextEvent;
 typedef struct VivaTextState VivaTextState;
 typedef struct VivaPasteEvent VivaPasteEvent;
 typedef struct VivaPaintInfo VivaPaintInfo;
+typedef struct VivaPaintInfoEx VivaPaintInfoEx;
 typedef struct VivaLayoutInfo VivaLayoutInfo;
 typedef int32_t (VIVA_CALL *VivaKeyCallback)(uint64_t owner, uint64_t generation, const VivaKeyEvent *event, void *user);
+typedef int32_t (VIVA_CALL *VivaKeyCallbackEx)(uint64_t owner, uint64_t generation, const VivaKeyEventEx *event, void *user);
 typedef void (VIVA_CALL *VivaFocusCallback)(uint64_t owner, uint64_t generation, const VivaFocusEvent *event, void *user);
 typedef void (VIVA_CALL *VivaEditCallback)(uint64_t owner, uint64_t generation, const VivaEditEvent *event, void *user);
 typedef void (VIVA_CALL *VivaDeferredCallback)(uint64_t owner, uint64_t generation, uint64_t token, void *user);
@@ -558,6 +562,8 @@ typedef int32_t (VIVA_CALL *VivaPasteCallback)(uint64_t owner, uint64_t generati
    paint operations reject it once it returns and reject any other phase. */
 typedef VivaStatus (VIVA_CALL *VivaPaintCallback)(VivaCtx ctx, uint64_t owner, uint64_t generation,
                                                    const VivaPaintInfo *info, void *user);
+typedef VivaStatus (VIVA_CALL *VivaPaintCallbackEx)(VivaCtx ctx, uint64_t owner, uint64_t generation,
+                                                   const VivaPaintInfoEx *info, void *user);
 
 /* Layout callbacks. ctx is a layout context valid only while the callback
    runs; info is filled by the host for the phase it names and the callback
@@ -569,6 +575,7 @@ typedef VivaStatus (VIVA_CALL *VivaLayoutCallback)(VivaCtx ctx, uint64_t owner, 
 `)
 	forwardDeclared := map[string]bool{
 		"VivaKeyEvent":     true,
+		"VivaKeyEventEx":   true,
 		"VivaFocusEvent":   true,
 		"VivaEditEvent":    true,
 		"VivaDragEvent":    true,
@@ -578,6 +585,7 @@ typedef VivaStatus (VIVA_CALL *VivaLayoutCallback)(VivaCtx ctx, uint64_t owner, 
 		"VivaTextState":    true,
 		"VivaPasteEvent":   true,
 		"VivaPaintInfo":    true,
+		"VivaPaintInfoEx":  true,
 		"VivaLayoutInfo":   true,
 	}
 	for _, s := range structs {

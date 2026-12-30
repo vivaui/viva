@@ -4,6 +4,10 @@ const paintHelpers = `static inline VivaStatus viva_draw(VivaCall call, VivaCtx 
     return call(ctx, VIVA_OP_DRAW, draw, NULL);
 }
 
+static inline VivaStatus viva_draw_ex(VivaCall call, VivaCtx ctx, const VivaDrawArgsEx *draw) {
+    return call(ctx, VIVA_OP_DRAW_EX, draw, NULL);
+}
+
 static inline VivaStatus viva_paint_rect(VivaCall call, VivaCtx ctx, const VivaPaintRectArgs *rect) {
     return call(ctx, VIVA_OP_PAINT_RECT, rect, NULL);
 }

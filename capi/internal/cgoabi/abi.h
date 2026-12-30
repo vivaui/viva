@@ -11,10 +11,14 @@ VivaStatus callLifecycle(uintptr_t fn, uintptr_t instance);
 VivaStatus callListRow(uintptr_t fn, VivaCtx ctx, uintptr_t user, uint32_t row, uint32_t key);
 VivaStatus callPaint(uintptr_t fn, VivaCtx ctx, uint64_t owner, uint64_t generation,
     const VivaPaintInfo *info, uintptr_t user);
+VivaStatus callPaintEx(uintptr_t fn, VivaCtx ctx, uint64_t owner, uint64_t generation,
+    const VivaPaintInfoEx *info, uintptr_t user);
 VivaStatus callLayout(uintptr_t fn, VivaCtx ctx, uint64_t owner, uint64_t generation,
     VivaLayoutInfo *info, uintptr_t user);
 int32_t callKey(uintptr_t fn, uint64_t owner, uint64_t generation,
     const VivaKeyEvent *event, uintptr_t user);
+int32_t callKeyEx(uintptr_t fn, uint64_t owner, uint64_t generation,
+    const VivaKeyEventEx *event, uintptr_t user);
 int32_t callPointer(uintptr_t fn, uint64_t owner, uint64_t generation,
     const VivaPointerEvent *event, uintptr_t user);
 int32_t callScroll(uintptr_t fn, uint64_t owner, uint64_t generation,

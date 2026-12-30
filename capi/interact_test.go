@@ -246,7 +246,7 @@ const (
 )
 
 // TestInteractPointerScrollCursorAndKeyFlags covers the extended input surface
-// of VIVA_OP_CONTROL and VIVA_OP_KEY: pointer phases with coordinates and
+// of VIVA_OP_CONTROL_EX and VIVA_OP_KEY: pointer phases with coordinates and
 // modifiers, wheel deltas and precise flags, the declared cursor shape and the
 // key repeat/release/AltGr flags with typed text.
 func TestInteractPointerScrollCursorAndKeyFlags(t *testing.T) {
@@ -436,6 +436,28 @@ func TestInteractPaintTexture(t *testing.T) {
 	}
 	if stats := capi.Stats(); stats.PaintTexture <= before {
 		t.Fatalf("paint texture counter did not advance: before=%d after=%d", before, stats.PaintTexture)
+	}
+}
+
+// Reading the timestamp from VivaPaintInfoEx must not schedule another paint.
+func TestInteractStaticPaintEx(t *testing.T) {
+	lib := openInteractLibrary(t)
+	slot := interactMount(t, lib)
+	instance := slot.InstancePointer()
+	if got := interactCall(t, lib, "viva_interact_set_scene", instance, 1, 0); got != 0 {
+		t.Fatal(capi.Status(got))
+	}
+	driver, _ := openInteractDriver(t, func() { ui.Column().Fill().Children(slot.View) })
+	for frame, want := range []int32{1, 2, 2} {
+		if frame == 1 {
+			slot.Invalidate()
+		}
+		if err := driver.Paint(); err != nil {
+			t.Fatal(err)
+		}
+		if got := interactCall(t, lib, "viva_interact_paint_ext", instance, 16, 0); got != want {
+			t.Fatalf("frame %d: paint callbacks = %d, want %d", frame, got, want)
+		}
 	}
 }
 
@@ -752,7 +774,7 @@ const (
 )
 
 // TestInteractTextInputIMEAndPaste covers the text-service protocol of
-// VIVA_OP_CONTROL: preedit (marked text), commit, explicit cancellation, a
+// VIVA_OP_CONTROL_EX: preedit (marked text), commit, explicit cancellation, a
 // normalized editing command, paste interception and a paste without text.
 func TestInteractTextInputIMEAndPaste(t *testing.T) {
 	lib := openInteractLibrary(t)
@@ -983,6 +1005,9 @@ func TestInteractTextInputIMEAndPaste(t *testing.T) {
 		t.Fatalf("Paint with text probe: %v", err)
 	}
 	invalid := int(capi.StatusInvalidArg)
+	if text(34) != invalid {
+		t.Fatalf("CONTROL_EX with legacy argument size: %s", capi.Status(text(34)))
+	}
 	if text(26) != invalid || text(27) != invalid || text(28) != invalid {
 		t.Fatalf("text probes: role=%s flags=%s reserved=%s, want all INVALID_ARG",
 			capi.Status(text(26)), capi.Status(text(27)), capi.Status(text(28)))

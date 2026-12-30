@@ -1,7 +1,7 @@
 package abi
 
 // textInput describes the native text-service protocol a control can opt into
-// with VivaControlArgs.on_text and on_paste: typing, input-method composition
+// with VivaControlArgsEx.on_text and on_paste: typing, input-method composition
 // (preedit, commit, cancel) and clipboard pastes, including pastes that carry
 // no text so a terminal can take an image instead.
 var textInput = Spec{

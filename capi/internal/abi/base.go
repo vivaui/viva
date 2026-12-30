@@ -1,11 +1,6 @@
 package abi
 
 var base = Spec{
-	// Keep the host and header on one layout revision. The host ABI word
-	// reserves 16 bits for this value. Bump it for incompatible changes.
-	Consts: []Const{
-		{Name: "VIVA_BUILD_ID", GoName: "buildID", Value: 1, Doc: "Rebuild host and plugins together with the same header when using development snapshots."},
-	},
 	Ops: []Op{
 		{
 			Name:      "Column",

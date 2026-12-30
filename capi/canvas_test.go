@@ -270,8 +270,7 @@ func TestCanvasMatchesGoReferenceAndPixels(t *testing.T) {
 	}
 }
 
-// Supplying the frame timestamp in VivaPaintInfo must not make a static
-// canvas time-dependent. Exercise the memoized View path, not slot.Draw.
+// The original draw callback keeps the memoized View path for static canvases.
 func TestCanvasStaticPaintMemo(t *testing.T) {
 	lib := openCanvasLibrary(t)
 	slot := mountCanvas(t, lib, 0)

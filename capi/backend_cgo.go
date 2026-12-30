@@ -48,12 +48,20 @@ func callPaint(fn uintptr, ctx, owner, generation uint64, info *paintInfoC, user
 	return cgoabi.CallPaint(fn, ctx, owner, generation, unsafe.Pointer(info), user)
 }
 
+func callPaintEx(fn uintptr, ctx, owner, generation uint64, info *paintInfoExC, user uintptr) int32 {
+	return cgoabi.CallPaintEx(fn, ctx, owner, generation, unsafe.Pointer(info), user)
+}
+
 func callLayout(fn uintptr, ctx, owner, generation uint64, info *layoutInfoC, user uintptr) int32 {
 	return cgoabi.CallLayout(fn, ctx, owner, generation, unsafe.Pointer(info), user)
 }
 
 func callKey(fn uintptr, owner, generation uint64, event *keyEventC, user uintptr) int32 {
 	return cgoabi.CallKey(fn, owner, generation, unsafe.Pointer(event), user)
+}
+
+func callKeyEx(fn uintptr, owner, generation uint64, event *keyEventExC, user uintptr) int32 {
+	return cgoabi.CallKeyEx(fn, owner, generation, unsafe.Pointer(event), user)
 }
 
 func callPointer(fn uintptr, owner, generation uint64, event *pointerEventC, user uintptr) int32 {

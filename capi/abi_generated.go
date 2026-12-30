@@ -8,7 +8,6 @@ import "unsafe"
 
 // Named constants from the whitelist.
 const (
-	buildID                                        = uint32(1)
 	layoutMaskWidth                                = uint32(1)
 	layoutMaskHeight                               = uint32(2)
 	layoutMaskMinWidth                             = uint32(4)
@@ -510,7 +509,25 @@ type drawArgsC struct {
 	Generation uint64
 }
 
+type drawArgsExC struct {
+	Size       uint32
+	Reserved   uint32
+	OnPaint    uintptr
+	User       uintptr
+	Owner      uint64
+	Generation uint64
+}
+
 type paintInfoC struct {
+	Size     uint32
+	State    uint32
+	Width    float32
+	Height   float32
+	Opacity  float32
+	Reserved uint32
+}
+
+type paintInfoExC struct {
 	Size    uint32
 	State   uint32
 	Width   float32
@@ -595,6 +612,18 @@ type focusArgsC struct {
 }
 
 type controlArgsC struct {
+	Size       uint32
+	Key        uint32
+	Role       uint32
+	Flags      uint32
+	Label      uintptr
+	OnKey      uintptr
+	KeyUser    uintptr
+	Owner      uint64
+	Generation uint64
+}
+
+type controlArgsExC struct {
 	Size        uint32
 	Key         uint32
 	Role        uint32
@@ -619,6 +648,14 @@ type controlArgsC struct {
 }
 
 type keyEventC struct {
+	Size      uint32
+	Key       uint32
+	Modifiers uint32
+	Reserved  uint32
+	Text      strC
+}
+
+type keyEventExC struct {
 	Size      uint32
 	Key       uint32
 	Modifiers uint32
@@ -1660,14 +1697,28 @@ const (
 	abiOffsetVivaDrawArgsUser                     = 16
 	abiOffsetVivaDrawArgsOwner                    = 24
 	abiOffsetVivaDrawArgsGeneration               = 32
-	abiSizeVivaPaintInfo                          = 32
+	abiSizeVivaDrawArgsEx                         = 40
+	abiOffsetVivaDrawArgsExSize                   = 0
+	abiOffsetVivaDrawArgsExReserved               = 4
+	abiOffsetVivaDrawArgsExOnPaint                = 8
+	abiOffsetVivaDrawArgsExUser                   = 16
+	abiOffsetVivaDrawArgsExOwner                  = 24
+	abiOffsetVivaDrawArgsExGeneration             = 32
+	abiSizeVivaPaintInfo                          = 24
 	abiOffsetVivaPaintInfoSize                    = 0
 	abiOffsetVivaPaintInfoState                   = 4
 	abiOffsetVivaPaintInfoWidth                   = 8
 	abiOffsetVivaPaintInfoHeight                  = 12
 	abiOffsetVivaPaintInfoOpacity                 = 16
-	abiOffsetVivaPaintInfoFlags                   = 20
-	abiOffsetVivaPaintInfoNowNs                   = 24
+	abiOffsetVivaPaintInfoReserved                = 20
+	abiSizeVivaPaintInfoEx                        = 32
+	abiOffsetVivaPaintInfoExSize                  = 0
+	abiOffsetVivaPaintInfoExState                 = 4
+	abiOffsetVivaPaintInfoExWidth                 = 8
+	abiOffsetVivaPaintInfoExHeight                = 12
+	abiOffsetVivaPaintInfoExOpacity               = 16
+	abiOffsetVivaPaintInfoExFlags                 = 20
+	abiOffsetVivaPaintInfoExNowNs                 = 24
 	abiSizeVivaPaintRectArgs                      = 32
 	abiOffsetVivaPaintRectArgsSize                = 0
 	abiOffsetVivaPaintRectArgsReserved            = 4
@@ -1730,35 +1781,51 @@ const (
 	abiOffsetVivaFocusArgsUser                    = 24
 	abiOffsetVivaFocusArgsOwner                   = 32
 	abiOffsetVivaFocusArgsGeneration              = 40
-	abiSizeVivaControlArgs                        = 136
+	abiSizeVivaControlArgs                        = 56
 	abiOffsetVivaControlArgsSize                  = 0
 	abiOffsetVivaControlArgsKey                   = 4
 	abiOffsetVivaControlArgsRole                  = 8
 	abiOffsetVivaControlArgsFlags                 = 12
-	abiOffsetVivaControlArgsCursor                = 16
-	abiOffsetVivaControlArgsReserved              = 20
-	abiOffsetVivaControlArgsLabel                 = 24
-	abiOffsetVivaControlArgsOnKey                 = 32
-	abiOffsetVivaControlArgsKeyUser               = 40
-	abiOffsetVivaControlArgsOnPointer             = 48
-	abiOffsetVivaControlArgsPointerUser           = 56
-	abiOffsetVivaControlArgsOnScroll              = 64
-	abiOffsetVivaControlArgsScrollUser            = 72
-	abiOffsetVivaControlArgsOwner                 = 80
-	abiOffsetVivaControlArgsGeneration            = 88
-	abiOffsetVivaControlArgsTextFlags             = 96
-	abiOffsetVivaControlArgsReserved2             = 100
-	abiOffsetVivaControlArgsOnText                = 104
-	abiOffsetVivaControlArgsTextUser              = 112
-	abiOffsetVivaControlArgsOnPaste               = 120
-	abiOffsetVivaControlArgsPasteUser             = 128
-	abiSizeVivaKeyEvent                           = 48
+	abiOffsetVivaControlArgsLabel                 = 16
+	abiOffsetVivaControlArgsOnKey                 = 24
+	abiOffsetVivaControlArgsKeyUser               = 32
+	abiOffsetVivaControlArgsOwner                 = 40
+	abiOffsetVivaControlArgsGeneration            = 48
+	abiSizeVivaControlArgsEx                      = 136
+	abiOffsetVivaControlArgsExSize                = 0
+	abiOffsetVivaControlArgsExKey                 = 4
+	abiOffsetVivaControlArgsExRole                = 8
+	abiOffsetVivaControlArgsExFlags               = 12
+	abiOffsetVivaControlArgsExCursor              = 16
+	abiOffsetVivaControlArgsExReserved            = 20
+	abiOffsetVivaControlArgsExLabel               = 24
+	abiOffsetVivaControlArgsExOnKey               = 32
+	abiOffsetVivaControlArgsExKeyUser             = 40
+	abiOffsetVivaControlArgsExOnPointer           = 48
+	abiOffsetVivaControlArgsExPointerUser         = 56
+	abiOffsetVivaControlArgsExOnScroll            = 64
+	abiOffsetVivaControlArgsExScrollUser          = 72
+	abiOffsetVivaControlArgsExOwner               = 80
+	abiOffsetVivaControlArgsExGeneration          = 88
+	abiOffsetVivaControlArgsExTextFlags           = 96
+	abiOffsetVivaControlArgsExReserved2           = 100
+	abiOffsetVivaControlArgsExOnText              = 104
+	abiOffsetVivaControlArgsExTextUser            = 112
+	abiOffsetVivaControlArgsExOnPaste             = 120
+	abiOffsetVivaControlArgsExPasteUser           = 128
+	abiSizeVivaKeyEvent                           = 32
 	abiOffsetVivaKeyEventSize                     = 0
 	abiOffsetVivaKeyEventKey                      = 4
 	abiOffsetVivaKeyEventModifiers                = 8
-	abiOffsetVivaKeyEventFlags                    = 12
+	abiOffsetVivaKeyEventReserved                 = 12
 	abiOffsetVivaKeyEventText                     = 16
-	abiOffsetVivaKeyEventTyped                    = 32
+	abiSizeVivaKeyEventEx                         = 48
+	abiOffsetVivaKeyEventExSize                   = 0
+	abiOffsetVivaKeyEventExKey                    = 4
+	abiOffsetVivaKeyEventExModifiers              = 8
+	abiOffsetVivaKeyEventExFlags                  = 12
+	abiOffsetVivaKeyEventExText                   = 16
+	abiOffsetVivaKeyEventExTyped                  = 32
 	abiSizeVivaFocusEvent                         = 16
 	abiOffsetVivaFocusEventSize                   = 0
 	abiOffsetVivaFocusEventKey                    = 4
@@ -2745,6 +2812,20 @@ var (
 	_ [int(unsafe.Offsetof(drawArgsC{}.Owner)) - abiOffsetVivaDrawArgsOwner]struct{}
 	_ [abiOffsetVivaDrawArgsGeneration - int(unsafe.Offsetof(drawArgsC{}.Generation))]struct{}
 	_ [int(unsafe.Offsetof(drawArgsC{}.Generation)) - abiOffsetVivaDrawArgsGeneration]struct{}
+	_ [abiSizeVivaDrawArgsEx - int(unsafe.Sizeof(drawArgsExC{}))]struct{}
+	_ [int(unsafe.Sizeof(drawArgsExC{})) - abiSizeVivaDrawArgsEx]struct{}
+	_ [abiOffsetVivaDrawArgsExSize - int(unsafe.Offsetof(drawArgsExC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(drawArgsExC{}.Size)) - abiOffsetVivaDrawArgsExSize]struct{}
+	_ [abiOffsetVivaDrawArgsExReserved - int(unsafe.Offsetof(drawArgsExC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(drawArgsExC{}.Reserved)) - abiOffsetVivaDrawArgsExReserved]struct{}
+	_ [abiOffsetVivaDrawArgsExOnPaint - int(unsafe.Offsetof(drawArgsExC{}.OnPaint))]struct{}
+	_ [int(unsafe.Offsetof(drawArgsExC{}.OnPaint)) - abiOffsetVivaDrawArgsExOnPaint]struct{}
+	_ [abiOffsetVivaDrawArgsExUser - int(unsafe.Offsetof(drawArgsExC{}.User))]struct{}
+	_ [int(unsafe.Offsetof(drawArgsExC{}.User)) - abiOffsetVivaDrawArgsExUser]struct{}
+	_ [abiOffsetVivaDrawArgsExOwner - int(unsafe.Offsetof(drawArgsExC{}.Owner))]struct{}
+	_ [int(unsafe.Offsetof(drawArgsExC{}.Owner)) - abiOffsetVivaDrawArgsExOwner]struct{}
+	_ [abiOffsetVivaDrawArgsExGeneration - int(unsafe.Offsetof(drawArgsExC{}.Generation))]struct{}
+	_ [int(unsafe.Offsetof(drawArgsExC{}.Generation)) - abiOffsetVivaDrawArgsExGeneration]struct{}
 	_ [abiSizeVivaPaintInfo - int(unsafe.Sizeof(paintInfoC{}))]struct{}
 	_ [int(unsafe.Sizeof(paintInfoC{})) - abiSizeVivaPaintInfo]struct{}
 	_ [abiOffsetVivaPaintInfoSize - int(unsafe.Offsetof(paintInfoC{}.Size))]struct{}
@@ -2757,10 +2838,24 @@ var (
 	_ [int(unsafe.Offsetof(paintInfoC{}.Height)) - abiOffsetVivaPaintInfoHeight]struct{}
 	_ [abiOffsetVivaPaintInfoOpacity - int(unsafe.Offsetof(paintInfoC{}.Opacity))]struct{}
 	_ [int(unsafe.Offsetof(paintInfoC{}.Opacity)) - abiOffsetVivaPaintInfoOpacity]struct{}
-	_ [abiOffsetVivaPaintInfoFlags - int(unsafe.Offsetof(paintInfoC{}.Flags))]struct{}
-	_ [int(unsafe.Offsetof(paintInfoC{}.Flags)) - abiOffsetVivaPaintInfoFlags]struct{}
-	_ [abiOffsetVivaPaintInfoNowNs - int(unsafe.Offsetof(paintInfoC{}.NowNs))]struct{}
-	_ [int(unsafe.Offsetof(paintInfoC{}.NowNs)) - abiOffsetVivaPaintInfoNowNs]struct{}
+	_ [abiOffsetVivaPaintInfoReserved - int(unsafe.Offsetof(paintInfoC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(paintInfoC{}.Reserved)) - abiOffsetVivaPaintInfoReserved]struct{}
+	_ [abiSizeVivaPaintInfoEx - int(unsafe.Sizeof(paintInfoExC{}))]struct{}
+	_ [int(unsafe.Sizeof(paintInfoExC{})) - abiSizeVivaPaintInfoEx]struct{}
+	_ [abiOffsetVivaPaintInfoExSize - int(unsafe.Offsetof(paintInfoExC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(paintInfoExC{}.Size)) - abiOffsetVivaPaintInfoExSize]struct{}
+	_ [abiOffsetVivaPaintInfoExState - int(unsafe.Offsetof(paintInfoExC{}.State))]struct{}
+	_ [int(unsafe.Offsetof(paintInfoExC{}.State)) - abiOffsetVivaPaintInfoExState]struct{}
+	_ [abiOffsetVivaPaintInfoExWidth - int(unsafe.Offsetof(paintInfoExC{}.Width))]struct{}
+	_ [int(unsafe.Offsetof(paintInfoExC{}.Width)) - abiOffsetVivaPaintInfoExWidth]struct{}
+	_ [abiOffsetVivaPaintInfoExHeight - int(unsafe.Offsetof(paintInfoExC{}.Height))]struct{}
+	_ [int(unsafe.Offsetof(paintInfoExC{}.Height)) - abiOffsetVivaPaintInfoExHeight]struct{}
+	_ [abiOffsetVivaPaintInfoExOpacity - int(unsafe.Offsetof(paintInfoExC{}.Opacity))]struct{}
+	_ [int(unsafe.Offsetof(paintInfoExC{}.Opacity)) - abiOffsetVivaPaintInfoExOpacity]struct{}
+	_ [abiOffsetVivaPaintInfoExFlags - int(unsafe.Offsetof(paintInfoExC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(paintInfoExC{}.Flags)) - abiOffsetVivaPaintInfoExFlags]struct{}
+	_ [abiOffsetVivaPaintInfoExNowNs - int(unsafe.Offsetof(paintInfoExC{}.NowNs))]struct{}
+	_ [int(unsafe.Offsetof(paintInfoExC{}.NowNs)) - abiOffsetVivaPaintInfoExNowNs]struct{}
 	_ [abiSizeVivaPaintRectArgs - int(unsafe.Sizeof(paintRectArgsC{}))]struct{}
 	_ [int(unsafe.Sizeof(paintRectArgsC{})) - abiSizeVivaPaintRectArgs]struct{}
 	_ [abiOffsetVivaPaintRectArgsSize - int(unsafe.Offsetof(paintRectArgsC{}.Size))]struct{}
@@ -2895,40 +2990,60 @@ var (
 	_ [int(unsafe.Offsetof(controlArgsC{}.Role)) - abiOffsetVivaControlArgsRole]struct{}
 	_ [abiOffsetVivaControlArgsFlags - int(unsafe.Offsetof(controlArgsC{}.Flags))]struct{}
 	_ [int(unsafe.Offsetof(controlArgsC{}.Flags)) - abiOffsetVivaControlArgsFlags]struct{}
-	_ [abiOffsetVivaControlArgsCursor - int(unsafe.Offsetof(controlArgsC{}.Cursor))]struct{}
-	_ [int(unsafe.Offsetof(controlArgsC{}.Cursor)) - abiOffsetVivaControlArgsCursor]struct{}
-	_ [abiOffsetVivaControlArgsReserved - int(unsafe.Offsetof(controlArgsC{}.Reserved))]struct{}
-	_ [int(unsafe.Offsetof(controlArgsC{}.Reserved)) - abiOffsetVivaControlArgsReserved]struct{}
 	_ [abiOffsetVivaControlArgsLabel - int(unsafe.Offsetof(controlArgsC{}.Label))]struct{}
 	_ [int(unsafe.Offsetof(controlArgsC{}.Label)) - abiOffsetVivaControlArgsLabel]struct{}
 	_ [abiOffsetVivaControlArgsOnKey - int(unsafe.Offsetof(controlArgsC{}.OnKey))]struct{}
 	_ [int(unsafe.Offsetof(controlArgsC{}.OnKey)) - abiOffsetVivaControlArgsOnKey]struct{}
 	_ [abiOffsetVivaControlArgsKeyUser - int(unsafe.Offsetof(controlArgsC{}.KeyUser))]struct{}
 	_ [int(unsafe.Offsetof(controlArgsC{}.KeyUser)) - abiOffsetVivaControlArgsKeyUser]struct{}
-	_ [abiOffsetVivaControlArgsOnPointer - int(unsafe.Offsetof(controlArgsC{}.OnPointer))]struct{}
-	_ [int(unsafe.Offsetof(controlArgsC{}.OnPointer)) - abiOffsetVivaControlArgsOnPointer]struct{}
-	_ [abiOffsetVivaControlArgsPointerUser - int(unsafe.Offsetof(controlArgsC{}.PointerUser))]struct{}
-	_ [int(unsafe.Offsetof(controlArgsC{}.PointerUser)) - abiOffsetVivaControlArgsPointerUser]struct{}
-	_ [abiOffsetVivaControlArgsOnScroll - int(unsafe.Offsetof(controlArgsC{}.OnScroll))]struct{}
-	_ [int(unsafe.Offsetof(controlArgsC{}.OnScroll)) - abiOffsetVivaControlArgsOnScroll]struct{}
-	_ [abiOffsetVivaControlArgsScrollUser - int(unsafe.Offsetof(controlArgsC{}.ScrollUser))]struct{}
-	_ [int(unsafe.Offsetof(controlArgsC{}.ScrollUser)) - abiOffsetVivaControlArgsScrollUser]struct{}
 	_ [abiOffsetVivaControlArgsOwner - int(unsafe.Offsetof(controlArgsC{}.Owner))]struct{}
 	_ [int(unsafe.Offsetof(controlArgsC{}.Owner)) - abiOffsetVivaControlArgsOwner]struct{}
 	_ [abiOffsetVivaControlArgsGeneration - int(unsafe.Offsetof(controlArgsC{}.Generation))]struct{}
 	_ [int(unsafe.Offsetof(controlArgsC{}.Generation)) - abiOffsetVivaControlArgsGeneration]struct{}
-	_ [abiOffsetVivaControlArgsTextFlags - int(unsafe.Offsetof(controlArgsC{}.TextFlags))]struct{}
-	_ [int(unsafe.Offsetof(controlArgsC{}.TextFlags)) - abiOffsetVivaControlArgsTextFlags]struct{}
-	_ [abiOffsetVivaControlArgsReserved2 - int(unsafe.Offsetof(controlArgsC{}.Reserved2))]struct{}
-	_ [int(unsafe.Offsetof(controlArgsC{}.Reserved2)) - abiOffsetVivaControlArgsReserved2]struct{}
-	_ [abiOffsetVivaControlArgsOnText - int(unsafe.Offsetof(controlArgsC{}.OnText))]struct{}
-	_ [int(unsafe.Offsetof(controlArgsC{}.OnText)) - abiOffsetVivaControlArgsOnText]struct{}
-	_ [abiOffsetVivaControlArgsTextUser - int(unsafe.Offsetof(controlArgsC{}.TextUser))]struct{}
-	_ [int(unsafe.Offsetof(controlArgsC{}.TextUser)) - abiOffsetVivaControlArgsTextUser]struct{}
-	_ [abiOffsetVivaControlArgsOnPaste - int(unsafe.Offsetof(controlArgsC{}.OnPaste))]struct{}
-	_ [int(unsafe.Offsetof(controlArgsC{}.OnPaste)) - abiOffsetVivaControlArgsOnPaste]struct{}
-	_ [abiOffsetVivaControlArgsPasteUser - int(unsafe.Offsetof(controlArgsC{}.PasteUser))]struct{}
-	_ [int(unsafe.Offsetof(controlArgsC{}.PasteUser)) - abiOffsetVivaControlArgsPasteUser]struct{}
+	_ [abiSizeVivaControlArgsEx - int(unsafe.Sizeof(controlArgsExC{}))]struct{}
+	_ [int(unsafe.Sizeof(controlArgsExC{})) - abiSizeVivaControlArgsEx]struct{}
+	_ [abiOffsetVivaControlArgsExSize - int(unsafe.Offsetof(controlArgsExC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.Size)) - abiOffsetVivaControlArgsExSize]struct{}
+	_ [abiOffsetVivaControlArgsExKey - int(unsafe.Offsetof(controlArgsExC{}.Key))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.Key)) - abiOffsetVivaControlArgsExKey]struct{}
+	_ [abiOffsetVivaControlArgsExRole - int(unsafe.Offsetof(controlArgsExC{}.Role))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.Role)) - abiOffsetVivaControlArgsExRole]struct{}
+	_ [abiOffsetVivaControlArgsExFlags - int(unsafe.Offsetof(controlArgsExC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.Flags)) - abiOffsetVivaControlArgsExFlags]struct{}
+	_ [abiOffsetVivaControlArgsExCursor - int(unsafe.Offsetof(controlArgsExC{}.Cursor))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.Cursor)) - abiOffsetVivaControlArgsExCursor]struct{}
+	_ [abiOffsetVivaControlArgsExReserved - int(unsafe.Offsetof(controlArgsExC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.Reserved)) - abiOffsetVivaControlArgsExReserved]struct{}
+	_ [abiOffsetVivaControlArgsExLabel - int(unsafe.Offsetof(controlArgsExC{}.Label))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.Label)) - abiOffsetVivaControlArgsExLabel]struct{}
+	_ [abiOffsetVivaControlArgsExOnKey - int(unsafe.Offsetof(controlArgsExC{}.OnKey))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.OnKey)) - abiOffsetVivaControlArgsExOnKey]struct{}
+	_ [abiOffsetVivaControlArgsExKeyUser - int(unsafe.Offsetof(controlArgsExC{}.KeyUser))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.KeyUser)) - abiOffsetVivaControlArgsExKeyUser]struct{}
+	_ [abiOffsetVivaControlArgsExOnPointer - int(unsafe.Offsetof(controlArgsExC{}.OnPointer))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.OnPointer)) - abiOffsetVivaControlArgsExOnPointer]struct{}
+	_ [abiOffsetVivaControlArgsExPointerUser - int(unsafe.Offsetof(controlArgsExC{}.PointerUser))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.PointerUser)) - abiOffsetVivaControlArgsExPointerUser]struct{}
+	_ [abiOffsetVivaControlArgsExOnScroll - int(unsafe.Offsetof(controlArgsExC{}.OnScroll))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.OnScroll)) - abiOffsetVivaControlArgsExOnScroll]struct{}
+	_ [abiOffsetVivaControlArgsExScrollUser - int(unsafe.Offsetof(controlArgsExC{}.ScrollUser))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.ScrollUser)) - abiOffsetVivaControlArgsExScrollUser]struct{}
+	_ [abiOffsetVivaControlArgsExOwner - int(unsafe.Offsetof(controlArgsExC{}.Owner))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.Owner)) - abiOffsetVivaControlArgsExOwner]struct{}
+	_ [abiOffsetVivaControlArgsExGeneration - int(unsafe.Offsetof(controlArgsExC{}.Generation))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.Generation)) - abiOffsetVivaControlArgsExGeneration]struct{}
+	_ [abiOffsetVivaControlArgsExTextFlags - int(unsafe.Offsetof(controlArgsExC{}.TextFlags))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.TextFlags)) - abiOffsetVivaControlArgsExTextFlags]struct{}
+	_ [abiOffsetVivaControlArgsExReserved2 - int(unsafe.Offsetof(controlArgsExC{}.Reserved2))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.Reserved2)) - abiOffsetVivaControlArgsExReserved2]struct{}
+	_ [abiOffsetVivaControlArgsExOnText - int(unsafe.Offsetof(controlArgsExC{}.OnText))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.OnText)) - abiOffsetVivaControlArgsExOnText]struct{}
+	_ [abiOffsetVivaControlArgsExTextUser - int(unsafe.Offsetof(controlArgsExC{}.TextUser))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.TextUser)) - abiOffsetVivaControlArgsExTextUser]struct{}
+	_ [abiOffsetVivaControlArgsExOnPaste - int(unsafe.Offsetof(controlArgsExC{}.OnPaste))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.OnPaste)) - abiOffsetVivaControlArgsExOnPaste]struct{}
+	_ [abiOffsetVivaControlArgsExPasteUser - int(unsafe.Offsetof(controlArgsExC{}.PasteUser))]struct{}
+	_ [int(unsafe.Offsetof(controlArgsExC{}.PasteUser)) - abiOffsetVivaControlArgsExPasteUser]struct{}
 	_ [abiSizeVivaKeyEvent - int(unsafe.Sizeof(keyEventC{}))]struct{}
 	_ [int(unsafe.Sizeof(keyEventC{})) - abiSizeVivaKeyEvent]struct{}
 	_ [abiOffsetVivaKeyEventSize - int(unsafe.Offsetof(keyEventC{}.Size))]struct{}
@@ -2937,12 +3052,24 @@ var (
 	_ [int(unsafe.Offsetof(keyEventC{}.Key)) - abiOffsetVivaKeyEventKey]struct{}
 	_ [abiOffsetVivaKeyEventModifiers - int(unsafe.Offsetof(keyEventC{}.Modifiers))]struct{}
 	_ [int(unsafe.Offsetof(keyEventC{}.Modifiers)) - abiOffsetVivaKeyEventModifiers]struct{}
-	_ [abiOffsetVivaKeyEventFlags - int(unsafe.Offsetof(keyEventC{}.Flags))]struct{}
-	_ [int(unsafe.Offsetof(keyEventC{}.Flags)) - abiOffsetVivaKeyEventFlags]struct{}
+	_ [abiOffsetVivaKeyEventReserved - int(unsafe.Offsetof(keyEventC{}.Reserved))]struct{}
+	_ [int(unsafe.Offsetof(keyEventC{}.Reserved)) - abiOffsetVivaKeyEventReserved]struct{}
 	_ [abiOffsetVivaKeyEventText - int(unsafe.Offsetof(keyEventC{}.Text))]struct{}
 	_ [int(unsafe.Offsetof(keyEventC{}.Text)) - abiOffsetVivaKeyEventText]struct{}
-	_ [abiOffsetVivaKeyEventTyped - int(unsafe.Offsetof(keyEventC{}.Typed))]struct{}
-	_ [int(unsafe.Offsetof(keyEventC{}.Typed)) - abiOffsetVivaKeyEventTyped]struct{}
+	_ [abiSizeVivaKeyEventEx - int(unsafe.Sizeof(keyEventExC{}))]struct{}
+	_ [int(unsafe.Sizeof(keyEventExC{})) - abiSizeVivaKeyEventEx]struct{}
+	_ [abiOffsetVivaKeyEventExSize - int(unsafe.Offsetof(keyEventExC{}.Size))]struct{}
+	_ [int(unsafe.Offsetof(keyEventExC{}.Size)) - abiOffsetVivaKeyEventExSize]struct{}
+	_ [abiOffsetVivaKeyEventExKey - int(unsafe.Offsetof(keyEventExC{}.Key))]struct{}
+	_ [int(unsafe.Offsetof(keyEventExC{}.Key)) - abiOffsetVivaKeyEventExKey]struct{}
+	_ [abiOffsetVivaKeyEventExModifiers - int(unsafe.Offsetof(keyEventExC{}.Modifiers))]struct{}
+	_ [int(unsafe.Offsetof(keyEventExC{}.Modifiers)) - abiOffsetVivaKeyEventExModifiers]struct{}
+	_ [abiOffsetVivaKeyEventExFlags - int(unsafe.Offsetof(keyEventExC{}.Flags))]struct{}
+	_ [int(unsafe.Offsetof(keyEventExC{}.Flags)) - abiOffsetVivaKeyEventExFlags]struct{}
+	_ [abiOffsetVivaKeyEventExText - int(unsafe.Offsetof(keyEventExC{}.Text))]struct{}
+	_ [int(unsafe.Offsetof(keyEventExC{}.Text)) - abiOffsetVivaKeyEventExText]struct{}
+	_ [abiOffsetVivaKeyEventExTyped - int(unsafe.Offsetof(keyEventExC{}.Typed))]struct{}
+	_ [int(unsafe.Offsetof(keyEventExC{}.Typed)) - abiOffsetVivaKeyEventExTyped]struct{}
 	_ [abiSizeVivaFocusEvent - int(unsafe.Sizeof(focusEventC{}))]struct{}
 	_ [int(unsafe.Sizeof(focusEventC{})) - abiSizeVivaFocusEvent]struct{}
 	_ [abiOffsetVivaFocusEventSize - int(unsafe.Offsetof(focusEventC{}.Size))]struct{}

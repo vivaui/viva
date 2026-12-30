@@ -18,6 +18,18 @@
 
 #define SPAN(literal) { (literal), (uint32_t)(sizeof(literal) - 1), 0u }
 
+/* Pin the pre-extension wire layout independently of the generated header. */
+_Static_assert(VIVA_OP_CONTROL == 66u && VIVA_OP_DRAW == 192u, "original opcodes");
+_Static_assert(sizeof(VivaControlArgs) == 56 && offsetof(VivaControlArgs, label) == 16 &&
+               offsetof(VivaControlArgs, on_key) == 24 && offsetof(VivaControlArgs, key_user) == 32 &&
+               offsetof(VivaControlArgs, owner) == 40 && offsetof(VivaControlArgs, generation) == 48,
+               "original control layout");
+_Static_assert(sizeof(VivaKeyEvent) == 32 && offsetof(VivaKeyEvent, reserved) == 12 &&
+               offsetof(VivaKeyEvent, text) == 16, "original key event layout");
+_Static_assert(sizeof(VivaDrawArgs) == 40 && offsetof(VivaDrawArgs, on_paint) == 8 &&
+               sizeof(VivaPaintInfo) == 24 && offsetof(VivaPaintInfo, reserved) == 20,
+               "original draw layout");
+
 /* A 4x4 RGBA PNG with four distinct colours, decoded by the host image
    resource and drawn by the paint callback. */
 static const unsigned char canvas_png[] = {
@@ -110,7 +122,7 @@ static VivaDrawArgs draw_args(Client *c) {
 
 static int32_t VIVA_CALL on_key(uint64_t owner, uint64_t generation, const VivaKeyEvent *event, void *user) {
     Client *c = (Client *)user;
-    if (c == NULL || event == NULL || event->size != sizeof(VivaKeyEvent)) {
+    if (c == NULL || event == NULL || event->size != sizeof(VivaKeyEvent) || event->reserved != 0u) {
         return 0;
     }
     if (owner != c->owner || generation != c->generation) {
@@ -237,7 +249,7 @@ static VivaStatus VIVA_CALL on_paint(VivaCtx ctx, uint64_t owner, uint64_t gener
     VivaPathCommand commands[7];
     VivaStr label;
 
-    if (c == NULL || info == NULL || info->size != (uint32_t)sizeof(VivaPaintInfo)) {
+    if (c == NULL || info == NULL || info->size != (uint32_t)sizeof(VivaPaintInfo) || info->reserved != 0u) {
         return VIVA_ERR_INVALID_ARG;
     }
     if (owner != c->owner || generation != c->generation || info->width != 220.0f || info->height != 140.0f) {

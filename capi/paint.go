@@ -28,6 +28,7 @@ const (
 // declared in a scope. It is copied into the element's Draw hook when that
 // element is declared, and retained only for the element's lifetime.
 type drawValues struct {
+	extended   bool
 	callback   uintptr
 	user       uintptr
 	owner      uint64
@@ -159,7 +160,7 @@ func rejectPaintInvalid(code int32) int32 {
 // apiDraw stores a paint callback for the next element declared in the current
 // scope. The callback is validated against the slot's owner and lifecycle
 // generation now and checked again each time the host invokes it.
-func apiDraw(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int32 {
+func apiDraw(ctx uint64, argsPtr unsafe.Pointer, callerThread int64, extended bool) int32 {
 	s, code := lookupScope(ctx)
 	if code != statusOK {
 		stats.rejectedStale.Add(1)
@@ -173,18 +174,24 @@ func apiDraw(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int32 {
 		return statusInvalidArg
 	}
 	size := *(*uint32)(argsPtr)
-	if size < abiSizeVivaDrawArgs || size > maxArgsSize {
+	if size < abiSizeVivaDrawArgs || size > maxArgsSize || (extended && size < abiSizeVivaDrawArgsEx) {
 		stats.rejectedInvalid.Add(1)
 		return statusInvalidArg
 	}
-	if *(*uint32)(unsafe.Add(argsPtr, abiOffsetVivaDrawArgsReserved)) != 0 {
+	// Both declarations carry the same fields, but their callbacks take
+	// different event types. Preserve the opcode through the deferred draw.
+	var args drawArgsC
+	if extended {
+		args = drawArgsC(*(*drawArgsExC)(argsPtr))
+	} else {
+		args = *(*drawArgsC)(argsPtr)
+	}
+	if args.Reserved != 0 {
 		stats.rejectedInvalid.Add(1)
 		return statusInvalidArg
 	}
-	callback := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaDrawArgsOnPaint))
-	user := *(*uintptr)(unsafe.Add(argsPtr, abiOffsetVivaDrawArgsUser))
-	owner := *(*uint64)(unsafe.Add(argsPtr, abiOffsetVivaDrawArgsOwner))
-	generation := *(*uint64)(unsafe.Add(argsPtr, abiOffsetVivaDrawArgsGeneration))
+	callback, user := args.OnPaint, args.User
+	owner, generation := args.Owner, args.Generation
 	if owner != s.inst.owner || generation != s.lifecycle {
 		stats.rejectedStale.Add(1)
 		return statusStaleCtx
@@ -197,7 +204,7 @@ func apiDraw(ctx uint64, argsPtr unsafe.Pointer, callerThread int64) int32 {
 		stats.rejectedInvalid.Add(1)
 		return statusInvalidArg
 	}
-	s.pendingDraw = drawValues{callback: callback, user: user, owner: owner, generation: generation}
+	s.pendingDraw = drawValues{extended: extended, callback: callback, user: user, owner: owner, generation: generation}
 	s.hasPendingDraw = true
 	stats.draw.Add(1)
 	return statusOK
@@ -269,30 +276,32 @@ func (i *Instance) invokeDraw(node drawValues, dc *ui.DrawContext) {
 	}
 	ctx := registerPaintScope(p)
 	defer unregisterPaintScope(p)
-	info := new(paintInfoC)
-	info.Size = abiSizeVivaPaintInfo
-	info.State = paintStateBits(dc.State)
-	info.Width = dc.Rect.Width
-	info.Height = dc.Rect.Height
-	info.Opacity = dc.Opacity
-	if dc.Canvas.HasClock() {
-		info.Flags |= paintFlagHasClock
-		// The timestamp is metadata. Only an explicit frame request or
-		// animation should make an otherwise static slot depend on time.
-		info.NowNs = int64(dc.Canvas.ClockSnapshot())
-	}
-	if dc.Canvas.ReduceMotion() {
-		info.Flags |= paintFlagReduceMotion
-	}
-	if themeIsDark(dc.Theme) {
-		info.Flags |= paintFlagDark
-	}
 	var pins runtime.Pinner
-	pins.Pin(info)
 	defer pins.Unpin()
 	stats.drawCallbacks.Add(1)
-	status := callPaint(node.callback, ctx, node.owner, node.generation, info, node.user)
-	runtime.KeepAlive(info)
+	state := paintStateBits(dc.State)
+	var status int32
+	if node.extended {
+		info := &paintInfoExC{Size: abiSizeVivaPaintInfoEx, State: state, Width: dc.Rect.Width, Height: dc.Rect.Height, Opacity: dc.Opacity}
+		if dc.Canvas.HasClock() {
+			info.Flags |= paintFlagHasClock
+			// The timestamp is metadata. Only an explicit frame request or
+			// animation should make an otherwise static slot depend on time.
+			info.NowNs = int64(dc.Canvas.ClockSnapshot())
+		}
+		if dc.Canvas.ReduceMotion() {
+			info.Flags |= paintFlagReduceMotion
+		}
+		if themeIsDark(dc.Theme) {
+			info.Flags |= paintFlagDark
+		}
+		pins.Pin(info)
+		status = callPaintEx(node.callback, ctx, node.owner, node.generation, info, node.user)
+	} else {
+		info := &paintInfoC{Size: abiSizeVivaPaintInfo, State: state, Width: dc.Rect.Width, Height: dc.Rect.Height, Opacity: dc.Opacity}
+		pins.Pin(info)
+		status = callPaint(node.callback, ctx, node.owner, node.generation, info, node.user)
+	}
 	for ; p.clips > 0; p.clips-- {
 		dc.Canvas.Unclip()
 	}

@@ -50,6 +50,11 @@ VivaStatus callPaint(uintptr_t fn, VivaCtx ctx, uint64_t owner, uint64_t generat
     return ((VivaPaintCallback)fn)(ctx, owner, generation, info, (void *)user);
 }
 
+VivaStatus callPaintEx(uintptr_t fn, VivaCtx ctx, uint64_t owner, uint64_t generation,
+    const VivaPaintInfoEx *info, uintptr_t user) {
+    return ((VivaPaintCallbackEx)fn)(ctx, owner, generation, info, (void *)user);
+}
+
 VivaStatus callLayout(uintptr_t fn, VivaCtx ctx, uint64_t owner, uint64_t generation,
     VivaLayoutInfo *info, uintptr_t user) {
     return ((VivaLayoutCallback)fn)(ctx, owner, generation, info, (void *)user);
@@ -58,6 +63,11 @@ VivaStatus callLayout(uintptr_t fn, VivaCtx ctx, uint64_t owner, uint64_t genera
 int32_t callKey(uintptr_t fn, uint64_t owner, uint64_t generation,
     const VivaKeyEvent *event, uintptr_t user) {
     return ((VivaKeyCallback)fn)(owner, generation, event, (void *)user);
+}
+
+int32_t callKeyEx(uintptr_t fn, uint64_t owner, uint64_t generation,
+    const VivaKeyEventEx *event, uintptr_t user) {
+    return ((VivaKeyCallbackEx)fn)(owner, generation, event, (void *)user);
 }
 
 int32_t callPointer(uintptr_t fn, uint64_t owner, uint64_t generation,
