@@ -8,7 +8,7 @@ import "unsafe"
 
 // Named constants from the whitelist.
 const (
-	buildID                                        = uint32(2)
+	buildID                                        = uint32(3)
 	layoutMaskWidth                                = uint32(1)
 	layoutMaskHeight                               = uint32(2)
 	layoutMaskMinWidth                             = uint32(4)
@@ -1350,7 +1350,9 @@ type pasteEventC struct {
 type textStateC struct {
 	Size             uint32
 	Flags            uint32
-	Value            strC
+	Buffer           uintptr
+	Len              uint32
+	Capacity         uint32
 	SelectionStart   uint32
 	SelectionEnd     uint32
 	CompositionStart uint32
@@ -2342,7 +2344,9 @@ const (
 	abiSizeVivaTextState                          = 48
 	abiOffsetVivaTextStateSize                    = 0
 	abiOffsetVivaTextStateFlags                   = 4
-	abiOffsetVivaTextStateValue                   = 8
+	abiOffsetVivaTextStateBuffer                  = 8
+	abiOffsetVivaTextStateLen                     = 16
+	abiOffsetVivaTextStateCapacity                = 20
 	abiOffsetVivaTextStateSelectionStart          = 24
 	abiOffsetVivaTextStateSelectionEnd            = 28
 	abiOffsetVivaTextStateCompositionStart        = 32
@@ -4109,8 +4113,12 @@ var (
 	_ [int(unsafe.Offsetof(textStateC{}.Size)) - abiOffsetVivaTextStateSize]struct{}
 	_ [abiOffsetVivaTextStateFlags - int(unsafe.Offsetof(textStateC{}.Flags))]struct{}
 	_ [int(unsafe.Offsetof(textStateC{}.Flags)) - abiOffsetVivaTextStateFlags]struct{}
-	_ [abiOffsetVivaTextStateValue - int(unsafe.Offsetof(textStateC{}.Value))]struct{}
-	_ [int(unsafe.Offsetof(textStateC{}.Value)) - abiOffsetVivaTextStateValue]struct{}
+	_ [abiOffsetVivaTextStateBuffer - int(unsafe.Offsetof(textStateC{}.Buffer))]struct{}
+	_ [int(unsafe.Offsetof(textStateC{}.Buffer)) - abiOffsetVivaTextStateBuffer]struct{}
+	_ [abiOffsetVivaTextStateLen - int(unsafe.Offsetof(textStateC{}.Len))]struct{}
+	_ [int(unsafe.Offsetof(textStateC{}.Len)) - abiOffsetVivaTextStateLen]struct{}
+	_ [abiOffsetVivaTextStateCapacity - int(unsafe.Offsetof(textStateC{}.Capacity))]struct{}
+	_ [int(unsafe.Offsetof(textStateC{}.Capacity)) - abiOffsetVivaTextStateCapacity]struct{}
 	_ [abiOffsetVivaTextStateSelectionStart - int(unsafe.Offsetof(textStateC{}.SelectionStart))]struct{}
 	_ [int(unsafe.Offsetof(textStateC{}.SelectionStart)) - abiOffsetVivaTextStateSelectionStart]struct{}
 	_ [abiOffsetVivaTextStateSelectionEnd - int(unsafe.Offsetof(textStateC{}.SelectionEnd))]struct{}

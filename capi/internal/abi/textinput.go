@@ -87,13 +87,15 @@ var textInput = Spec{
 		{
 			Name:      "VivaTextState",
 			GoName:    "textStateC",
-			Ownership: "value; on entry value is a host-owned borrowed snapshot valid for the callback, on return the callback may point value at its own bytes which the host copies before the callback returns",
-			Doc:       "The editor state passed to a VivaTextCallback: on entry the state the host holds, on return the state after the event. The callback updates it in place and returns 0 to accept the event, or leaves it unchanged and returns a nonzero status to refuse it.",
+			Ownership: "host-owned; copy any replacement text into buffer during the callback, never retain or replace the pointer",
+			Doc:       "Editor state in and out. Update buffer, len and rune ranges in place and return 0 to accept. Nonzero status, invalid UTF-8, excess length or unordered/out-of-bounds ranges leave the previous state intact. Clear the composition range when not composing.",
 			Size:      48,
 			Fields: []Field{
 				{Name: "size", CDecl: "uint32_t size", GoName: "Size", GoType: "uint32", Size: 4, Align: 4, Ownership: "host sets sizeof(VivaTextState)", Doc: "sizeof(VivaTextState)"},
 				{Name: "flags", CDecl: "uint32_t flags", GoName: "Flags", GoType: "uint32", Size: 4, Align: 4, Ownership: "value; VIVA_TEXT_STATE_* bits", Doc: "editor state flags"},
-				{Name: "value", CDecl: "VivaStr value", GoName: "Value", GoType: "strC", Size: 16, Align: 8, Ownership: "on entry host-owned borrowed snapshot; on return plugin-owned bytes the host copies before the callback returns", Doc: "editor text"},
+				{Name: "buffer", CDecl: "char *buffer", GoName: "Buffer", GoType: "uintptr", Size: 8, Align: 8, Ownership: "host-owned, valid only during the callback", Doc: "writable UTF-8 text, no terminator required"},
+				{Name: "len", CDecl: "uint32_t len", GoName: "Len", GoType: "uint32", Size: 4, Align: 4, Ownership: "in/out", Doc: "byte length, at most capacity"},
+				{Name: "capacity", CDecl: "uint32_t capacity", GoName: "Capacity", GoType: "uint32", Size: 4, Align: 4, Ownership: "host sets; do not change", Doc: "buffer size in bytes (64 KiB)"},
 				{Name: "selection_start", CDecl: "uint32_t selection_start", GoName: "SelectionStart", GoType: "uint32", Size: 4, Align: 4, Ownership: "value; rune index", Doc: "selection start"},
 				{Name: "selection_end", CDecl: "uint32_t selection_end", GoName: "SelectionEnd", GoType: "uint32", Size: 4, Align: 4, Ownership: "value; rune index", Doc: "selection end"},
 				{Name: "composition_start", CDecl: "uint32_t composition_start", GoName: "CompositionStart", GoType: "uint32", Size: 4, Align: 4, Ownership: "value; rune index, valid when VIVA_TEXT_STATE_COMPOSING is set", Doc: "composition start"},

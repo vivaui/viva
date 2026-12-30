@@ -337,16 +337,13 @@ func apiControl(ctx uint64, argsPtr, out unsafe.Pointer, callerThread int64) int
 		}
 	}
 	if onText != 0 || onPaste != 0 {
-		node := s.inst.textNodeFor(key)
-		node.callback = onText
-		node.user = textUser
-		node.paste = onPaste
-		node.pasteUser = pasteUser
-		node.flags = textFlags
-		node.owner = owner
-		node.generation = generation
 		inst := s.inst
-		handlers.Text = func(window.TextInputContext) *window.TextInput {
+		handlers.Text = func(ctx window.TextInputContext) *window.TextInput {
+			node := inst.textNodeFor(ctx.ID)
+			node.callback, node.user = onText, textUser
+			node.paste, node.pasteUser = onPaste, pasteUser
+			node.flags = textFlags
+			node.owner, node.generation = owner, generation
 			return node.input(inst)
 		}
 	}

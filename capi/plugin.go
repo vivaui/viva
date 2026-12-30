@@ -74,11 +74,10 @@ type Instance struct {
 	focusMu    sync.Mutex
 	focusNodes map[gfx.ID]focusNode
 
-	// textMu guards the text-service registrations of the controls declared in
-	// the last draw, keyed by control key. The UI thread writes them during
-	// View/Draw; Disable clears them from any thread.
+	// Text providers on the UI thread use the resolved ID, including parents.
+	// Disable clears the map from any thread.
 	textMu        sync.Mutex
-	textNodes     map[uint32]*textNode
+	textNodes     map[gfx.ID]*textNode
 	nextFocus     map[gfx.ID]focusNode
 	lastFocus     gfx.ID
 	lastFocusNode focusNode

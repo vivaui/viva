@@ -795,6 +795,9 @@ func TestInteractTextInputIMEAndPaste(t *testing.T) {
 	if err := driver.Compose("nihao"); err != nil {
 		t.Fatalf("Compose nihao: %v", err)
 	}
+	if text(32) != 0 {
+		t.Fatal("terminal preedit reached field user")
+	}
 	if text(0) != 1 || text(1) != capiTextEventSetMarked || text(4) != 5 || text(5) != 'n' {
 		t.Fatalf("preedit: events=%d kind=%d textlen=%d first=%d", text(0), text(1), text(4), text(5))
 	}
@@ -827,11 +830,25 @@ func TestInteractTextInputIMEAndPaste(t *testing.T) {
 		t.Fatalf("commit: events=%d kind=%d len=%d state_in=%d/%d",
 			text(0), text(1), text(4), text(19), text(20))
 	}
-	if text(24) != 6 || text(29) != 6 || text(30) != 6 {
-		t.Fatalf("commit state: value len=%d selection=%d..%d, want 6/6..6", text(24), text(29), text(30))
+	if text(24) != 6 || text(29) != 2 || text(30) != 2 {
+		t.Fatalf("commit state: value len=%d selection=%d..%d, want 6/2..2", text(24), text(29), text(30))
 	}
 	if text(31)&1 != 0 {
 		t.Fatalf("commit state flags = %#x, still composing", text(31))
+	}
+	for probe := 100; probe <= 107; probe++ {
+		if got := interactCall(t, lib, "viva_interact_set_probe", instance, uint64(probe), 0); got != 0 {
+			t.Fatal(got)
+		}
+		if err := driver.Type("x"); err != nil {
+			t.Fatal(err)
+		}
+		if editor := driver.Snapshot().Editor; editor == nil || editor.Value != "你好" || editor.Selection != [2]int{2, 2} || editor.Composing {
+			t.Fatalf("probe %d changed editor: %+v", probe, editor)
+		}
+	}
+	if got := interactCall(t, lib, "viva_interact_set_probe", instance, 0, 0); got != 0 {
+		t.Fatal(got)
 	}
 
 	// Explicit cancellation restores the empty value and clears composing.
@@ -909,6 +926,9 @@ func TestInteractTextInputIMEAndPaste(t *testing.T) {
 		t.Fatalf("no-text paste: offers=%d flags=%#x len=%d", text(15), text(16), text(17))
 	}
 
+	if text(33) != 0 {
+		t.Fatal("terminal paste reached field user")
+	}
 	// The text field takes normalized editing commands as text events.
 	fieldCenter := gfx.Point{X: hitField.Bounds.X + hitField.Bounds.Width/2, Y: hitField.Bounds.Y + hitField.Bounds.Height/2}
 	if err := driver.Click(fieldCenter.X, fieldCenter.Y); err != nil {
@@ -922,6 +942,35 @@ func TestInteractTextInputIMEAndPaste(t *testing.T) {
 	}
 	if text(1) != capiTextEventCommand || text(2) != capiTextCommandDeleteBackward {
 		t.Fatalf("command: kind=%d command=%d, want command/delete-backward", text(1), text(2))
+	}
+
+	if text(19) != 0 || text(32) != 1 {
+		t.Fatalf("field inherited terminal state: len=%d user=%d", text(19), text(32))
+	}
+	if err := driver.Compose("é"); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Type("好"); err != nil {
+		t.Fatal(err)
+	}
+	if text(19) != 2 || text(32) != 1 {
+		t.Fatal("field lost its preedit")
+	}
+	driver.SetClipboard("field")
+	if _, err := driver.ShortcutChord(gfx.ModifierMeta, 'v'); err != nil {
+		t.Fatal(err)
+	}
+	if text(33) != 1 {
+		t.Fatal("field paste reached terminal user")
+	}
+	if err := driver.Click(center.X, center.Y); err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Type("!"); err != nil {
+		t.Fatal(err)
+	}
+	if text(19) != 11 || text(20) != 'p' || text(32) != 0 {
+		t.Fatalf("terminal lost pasted text: len=%d user=%d", text(19), text(32))
 	}
 
 	// A text callback on a non-text role, an unknown text flag and a nonzero

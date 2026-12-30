@@ -111,8 +111,8 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
 #define VIVA_FEATURE_NATIVE_TEXTURES (1ull << 1)
 
 /* Layout masks, alignment values and other named constants. */
-/* Build 1 covered incompatible control, key and paint layouts. Rebuild both sides with this header. */
-#define VIVA_BUILD_ID 2u
+/* Build 3 requires a writable host buffer for VivaTextState. Rebuild both sides with this header. */
+#define VIVA_BUILD_ID 3u
 /* width in logical pixels */
 #define VIVA_LAYOUT_WIDTH 1u
 /* height in logical pixels */
@@ -2651,12 +2651,14 @@ struct VivaPasteEvent {
     uint32_t reserved; /* reserved; must be zero */
 };
 
-/* The editor state passed to a VivaTextCallback: on entry the state the host holds, on return the state after the event. The callback updates it in place and returns 0 to accept the event, or leaves it unchanged and returns a nonzero status to refuse it.
- * Ownership: value; on entry value is a host-owned borrowed snapshot valid for the callback, on return the callback may point value at its own bytes which the host copies before the callback returns */
+/* Editor state in and out. Update buffer, len and rune ranges in place and return 0 to accept. Nonzero status, invalid UTF-8, excess length or unordered/out-of-bounds ranges leave the previous state intact. Clear the composition range when not composing.
+ * Ownership: host-owned; copy any replacement text into buffer during the callback, never retain or replace the pointer */
 struct VivaTextState {
     uint32_t size; /* sizeof(VivaTextState); host sets sizeof(VivaTextState) */
     uint32_t flags; /* editor state flags; value; VIVA_TEXT_STATE_* bits */
-    VivaStr value; /* editor text; on entry host-owned borrowed snapshot; on return plugin-owned bytes the host copies before the callback returns */
+    char *buffer; /* writable UTF-8 text, no terminator required; host-owned, valid only during the callback */
+    uint32_t len; /* byte length, at most capacity; in/out */
+    uint32_t capacity; /* buffer size in bytes (64 KiB); host sets; do not change */
     uint32_t selection_start; /* selection start; value; rune index */
     uint32_t selection_end; /* selection end; value; rune index */
     uint32_t composition_start; /* composition start; value; rune index, valid when VIVA_TEXT_STATE_COMPOSING is set */
@@ -4194,7 +4196,9 @@ VIVA_STATIC_ASSERT(offsetof(VivaPasteEvent, reserved) == 24, "VivaPasteEvent.res
 VIVA_STATIC_ASSERT(sizeof(VivaTextState) == 48, "VivaTextState size");
 VIVA_STATIC_ASSERT(offsetof(VivaTextState, size) == 0, "VivaTextState.size");
 VIVA_STATIC_ASSERT(offsetof(VivaTextState, flags) == 4, "VivaTextState.flags");
-VIVA_STATIC_ASSERT(offsetof(VivaTextState, value) == 8, "VivaTextState.value");
+VIVA_STATIC_ASSERT(offsetof(VivaTextState, buffer) == 8, "VivaTextState.buffer");
+VIVA_STATIC_ASSERT(offsetof(VivaTextState, len) == 16, "VivaTextState.len");
+VIVA_STATIC_ASSERT(offsetof(VivaTextState, capacity) == 20, "VivaTextState.capacity");
 VIVA_STATIC_ASSERT(offsetof(VivaTextState, selection_start) == 24, "VivaTextState.selection_start");
 VIVA_STATIC_ASSERT(offsetof(VivaTextState, selection_end) == 28, "VivaTextState.selection_end");
 VIVA_STATIC_ASSERT(offsetof(VivaTextState, composition_start) == 32, "VivaTextState.composition_start");

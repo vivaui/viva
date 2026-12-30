@@ -27,6 +27,11 @@
 
 typedef struct Client Client;
 
+typedef struct TextUser {
+    Client *client;
+    int field;
+} TextUser;
+
 typedef struct DeferredUser {
     Client *client;
     uint32_t slot;
@@ -48,6 +53,8 @@ struct Client {
     uint32_t cursor;     /* VIVA_CURSOR_* for the declared controls */
 
     uint32_t paste_take; /* 1 = on_paste takes the paste */
+    TextUser editors[2];
+    int text_field, paste_field;
     char text_value[512];
     uint32_t text_value_len;
     VivaStatus text_probe[3];
@@ -348,12 +355,22 @@ static int32_t VIVA_CALL on_scroll(uint64_t owner, uint64_t generation, const Vi
     return c->key_mode != 0 ? 1 : 0;
 }
 
+static uint32_t rune_count(const char *data, uint32_t len) {
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < len; i++) {
+        if ((data[i] & 0xc0) != 0x80) n++;
+    }
+    return n;
+}
+
 static int32_t VIVA_CALL on_text(uint64_t owner, uint64_t generation, const VivaTextEvent *event,
                                  VivaTextState *state, void *user) {
-    Client *c = (Client *)user;
+    TextUser *editor = (TextUser *)user;
+    Client *c = editor->client;
+    c->text_field = editor->field;
     uint32_t kind;
-    const char *value = state != NULL ? state->value.data : NULL;
-    uint32_t value_len = state != NULL ? state->value.len : 0u;
+    const char *value = state != NULL ? state->buffer : NULL;
+    uint32_t value_len = state != NULL ? state->len : 0u;
     int composing;
 
     if (c == NULL || event == NULL || state == NULL || event->size != (uint32_t)sizeof(VivaTextEvent) ||
@@ -381,6 +398,9 @@ static int32_t VIVA_CALL on_text(uint64_t owner, uint64_t generation, const Viva
     text_last_repl_end = (int)event->replacement_end;
     text_in_len = (int)value_len;
     text_in_first = value_len > 0 ? (int)(unsigned char)value[0] : -1;
+    if (value_len > sizeof c->text_value) return VIVA_ERR_LIMIT;
+    if (value_len) memcpy(c->text_value, value, value_len);
+    c->text_value_len = value_len;
 
     kind = event->kind;
     composing = (state->flags & VIVA_TEXT_STATE_COMPOSING) != 0u;
@@ -390,17 +410,13 @@ static int32_t VIVA_CALL on_text(uint64_t owner, uint64_t generation, const Viva
             value_len = 0u;
         }
         if (value_len + event->text.len <= (uint32_t)sizeof c->text_value) {
-            if (value_len > 0u) {
-                memcpy(c->text_value, value, value_len);
-            }
             if (event->text.len > 0u) {
                 memcpy(c->text_value + value_len, event->text.data, event->text.len);
             }
             c->text_value_len = value_len + event->text.len;
         }
         state->flags &= ~(uint32_t)VIVA_TEXT_STATE_COMPOSING;
-        state->selection_start = c->text_value_len;
-        state->selection_end = c->text_value_len;
+        state->selection_start = state->selection_end = rune_count(c->text_value, c->text_value_len);
     } else if (kind == VIVA_TEXT_EVENT_SET_MARKED) {
         if (event->text.len <= (uint32_t)sizeof c->text_value) {
             if (event->text.len > 0u) {
@@ -410,7 +426,7 @@ static int32_t VIVA_CALL on_text(uint64_t owner, uint64_t generation, const Viva
         }
         state->flags |= VIVA_TEXT_STATE_COMPOSING;
         state->composition_start = 0u;
-        state->composition_end = event->text.len;
+        state->composition_end = rune_count(c->text_value, c->text_value_len);
         state->selection_start = event->marked_start;
         state->selection_end = event->marked_end;
     } else if (kind == VIVA_TEXT_EVENT_UNMARK) {
@@ -422,17 +438,30 @@ static int32_t VIVA_CALL on_text(uint64_t owner, uint64_t generation, const Viva
         state->selection_end = 0u;
     } else if (kind == VIVA_TEXT_EVENT_COMMAND && event->command == VIVA_TEXT_COMMAND_DELETE_BACKWARD) {
         if (c->text_value_len > 0u) {
-            c->text_value_len--;
+            do { c->text_value_len--; } while (c->text_value_len && (c->text_value[c->text_value_len] & 0xc0) == 0x80);
         }
-        state->selection_start = c->text_value_len;
-        state->selection_end = c->text_value_len;
+        state->selection_start = state->selection_end = rune_count(c->text_value, c->text_value_len);
     } else if (kind == VIVA_TEXT_EVENT_SET_SELECTION) {
         state->selection_start = event->selection_start;
         state->selection_end = event->selection_end;
     }
-    state->value.data = c->text_value;
-    state->value.len = c->text_value_len;
-    state->value.reserved = 0u;
+    if (!(state->flags & VIVA_TEXT_STATE_COMPOSING)) {
+        state->composition_start = state->composition_end = 0;
+    }
+    if (!state->buffer || state->capacity != 65536u) return VIVA_ERR_INVALID_ARG;
+    memcpy(state->buffer, c->text_value, c->text_value_len);
+    state->len = c->text_value_len;
+    /* Each malformed update must be rejected as a whole. */
+    switch (c->probe) {
+    case 100: state->len = state->capacity + 1; break;
+    case 101: state->buffer[0] = (char)0xff; break;
+    case 102: state->selection_end = state->len + 1; break;
+    case 103: state->selection_end = 0; break;
+    case 104: state->flags |= VIVA_TEXT_STATE_COMPOSING; state->composition_end = state->len + 1; break;
+    case 105: state->buffer = c->text_value; break;
+    case 106: state->flags |= VIVA_TEXT_STATE_COMPOSING; state->composition_start = 1; break;
+    case 107: state->selection_end = state->len; break;
+    }
     text_out_sel_start = (int)state->selection_start;
     text_out_sel_end = (int)state->selection_end;
     text_out_flags = (int)state->flags;
@@ -440,7 +469,9 @@ static int32_t VIVA_CALL on_text(uint64_t owner, uint64_t generation, const Viva
 }
 
 static int32_t VIVA_CALL on_paste(uint64_t owner, uint64_t generation, const VivaPasteEvent *event, void *user) {
-    Client *c = (Client *)user;
+    TextUser *editor = (TextUser *)user;
+    Client *c = editor->client;
+    c->paste_field = editor->field;
     if (c == NULL || event == NULL || event->size != (uint32_t)sizeof(VivaPasteEvent)) {
         paste_bad = 1;
         return 0;
@@ -985,24 +1016,35 @@ static VivaStatus declare_text_control(Client *c, VivaCtx ctx, uint32_t key, uin
         ? (VIVA_CONTROL_TEXT_KEY_RELEASES | VIVA_CONTROL_TEXT_ALT_SENDS_ESCAPE)
         : 0u;
     a.on_text = on_text;
-    a.text_user = c;
+    TextUser *editor = &c->editors[role == VIVA_ROLE_TEXTFIELD];
+    editor->client = c;
+    editor->field = role == VIVA_ROLE_TEXTFIELD;
+    a.text_user = editor;
     a.on_paste = on_paste;
-    a.paste_user = c;
+    a.paste_user = editor;
     a.owner = c->owner;
     a.generation = c->generation;
     return viva_control(c->call, ctx, &a, &state);
 }
 
-static VivaStatus declare_text(Client *c, VivaCtx ctx) {
+static VivaStatus VIVA_CALL terminal_child(VivaCtx ctx, void *user) {
     VivaStr label_term = SPAN("Interact Text");
+    return declare_text_control((Client *)user, ctx, 1u, VIVA_ROLE_TERMINAL, &label_term, 320.0f, 120.0f);
+}
+
+static VivaStatus VIVA_CALL field_child(VivaCtx ctx, void *user) {
     VivaStr label_field = SPAN("Interact Field");
+    return declare_text_control((Client *)user, ctx, 1u, VIVA_ROLE_TEXTFIELD, &label_field, 320.0f, 32.0f);
+}
+
+static VivaStatus declare_text(Client *c, VivaCtx ctx) {
     VivaStatus st;
 
-    st = declare_text_control(c, ctx, 31u, VIVA_ROLE_TERMINAL, &label_term, 320.0f, 120.0f);
+    st = viva_column(c->call, ctx, 31u, 0, 0, terminal_child, c);
     if (st != VIVA_OK) {
         return st;
     }
-    return declare_text_control(c, ctx, 32u, VIVA_ROLE_TEXTFIELD, &label_field, 320.0f, 32.0f);
+    return viva_column(c->call, ctx, 32u, 0, 0, field_child, c);
 }
 
 /* Keymap probes (probe bit 3): fills c->extra from the declaration phase. */
@@ -1385,6 +1427,8 @@ VIVA_PLUGIN_EXPORT int32_t VIVA_CALL viva_interact_text(void *instance, uint32_t
     case 29: return text_out_sel_start;
     case 30: return text_out_sel_end;
     case 31: return text_out_flags;
+    case 32: return c->text_field;
+    case 33: return c->paste_field;
     default: return -1;
     }
 }

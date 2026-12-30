@@ -4,7 +4,7 @@ var base = Spec{
 	// Keep the host and header on one layout revision. The host ABI word
 	// reserves 16 bits for this value. Bump it for incompatible changes.
 	Consts: []Const{
-		{Name: "VIVA_BUILD_ID", GoName: "buildID", Value: 2, Doc: "Build 1 covered incompatible control, key and paint layouts. Rebuild both sides with this header."},
+		{Name: "VIVA_BUILD_ID", GoName: "buildID", Value: 3, Doc: "Build 3 requires a writable host buffer for VivaTextState. Rebuild both sides with this header."},
 	},
 	Ops: []Op{
 		{

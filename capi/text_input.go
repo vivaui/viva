@@ -4,16 +4,18 @@ package capi
 
 import (
 	"runtime"
+	"sync"
+	"unicode/utf8"
 	"unsafe"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/window"
 )
 
 // textNode is one control's text-service registration. It lives in the
-// instance, keyed by the control key, because the editor state outlives a
+// instance, keyed by the full control ID, because the editor state outlives a
 // single declaration frame.
 type textNode struct {
-	key        uint32
 	callback   uintptr
 	user       uintptr
 	paste      uintptr
@@ -24,15 +26,15 @@ type textNode struct {
 	state      window.TextState
 }
 
-func (i *Instance) textNodeFor(key uint32) *textNode {
+func (i *Instance) textNodeFor(key gfx.ID) *textNode {
 	i.textMu.Lock()
 	defer i.textMu.Unlock()
 	if i.textNodes == nil {
-		i.textNodes = make(map[uint32]*textNode)
+		i.textNodes = make(map[gfx.ID]*textNode)
 	}
 	node := i.textNodes[key]
 	if node == nil {
-		node = &textNode{key: key}
+		node = new(textNode)
 		i.textNodes[key] = node
 	}
 	return node
@@ -152,6 +154,8 @@ func textCommandToC(command window.TextCommand) uint32 {
 	return 0
 }
 
+var textBuffers = sync.Pool{New: func() any { return new([maxTextBytes]byte) }}
+
 // applyTextEvent forwards one text-service event to the plugin's on_text
 // callback with the editor state in and out, and stores the accepted state.
 func (i *Instance) applyTextEvent(node *textNode, event window.TextEvent) (window.TextState, error) {
@@ -203,10 +207,11 @@ func (i *Instance) applyTextEvent(node *textNode, event window.TextEvent) (windo
 	if node.state.Redraw {
 		state.Flags |= textStateRedraw
 	}
-	if len(node.state.Value) > 0 {
-		state.Value.Data = uintptr(unsafe.Pointer(unsafe.StringData(node.state.Value)))
-		state.Value.Len = uint32(len(node.state.Value))
-	}
+	buffer := textBuffers.Get().(*[maxTextBytes]byte)
+	defer func() { clear(buffer[:]); textBuffers.Put(buffer) }()
+	state.Buffer = uintptr(unsafe.Pointer(buffer))
+	state.Capacity = maxTextBytes
+	state.Len = uint32(copy(buffer[:], node.state.Value))
 	state.SelectionStart = clampRangeIndex(node.state.Selection.Start)
 	state.SelectionEnd = clampRangeIndex(node.state.Selection.End)
 	state.CompositionStart = clampRangeIndex(node.state.Composition.Start)
@@ -215,14 +220,14 @@ func (i *Instance) applyTextEvent(node *textNode, event window.TextEvent) (windo
 	var pins runtime.Pinner
 	pins.Pin(ev)
 	pins.Pin(state)
+	pins.Pin(buffer)
 	defer pins.Unpin()
 	stats.textCallbacks.Add(1)
 	result := callText(node.callback, node.owner, node.generation, ev, state, node.user)
 	runtime.KeepAlive(event.Text)
-	runtime.KeepAlive(node.state.Value)
-	if result == 0 {
+	if result == 0 && validTextState(state, buffer) {
 		next := window.TextState{
-			Value:                readTextStateValue(state),
+			Value:                string(buffer[:state.Len]),
 			Selection:            window.TextRange{Start: int(state.SelectionStart), End: int(state.SelectionEnd)},
 			Composing:            state.Flags&textStateComposing != 0,
 			TentativeComposition: state.Flags&textStateTentative != 0,
@@ -244,22 +249,16 @@ func clampRangeIndex(v int) uint32 {
 	return uint32(v)
 }
 
-// readTextStateValue copies the state value the callback left in state.Value.
-// A callback that did not touch value leaves the host's borrowed snapshot in
-// place, so the bytes are copied before the call's pins are released.
-func readTextStateValue(state *textStateC) string {
-	base := unsafe.Pointer(state)
-	// Read the value field as a pointer, not through its uintptr slot, so the
-	// conversion stays visible to the garbage collector's checks.
-	data := *(*unsafe.Pointer)(unsafe.Add(base, abiOffsetVivaTextStateValue+abiOffsetVivaStrData))
-	n := int(*(*uint32)(unsafe.Add(base, abiOffsetVivaTextStateValue+abiOffsetVivaStrLen)))
-	if n == 0 || data == nil {
-		return ""
+// Never dereference a plugin-supplied pointer, even on a successful return.
+func validTextState(s *textStateC, buffer *[maxTextBytes]byte) bool {
+	if s.Size != abiSizeVivaTextState || s.Reserved != 0 || s.Flags&^textStateMaskAll != 0 ||
+		s.Buffer != uintptr(unsafe.Pointer(buffer)) || s.Capacity != maxTextBytes || s.Len > maxTextBytes || !utf8.Valid(buffer[:s.Len]) {
+		return false
 	}
-	if n > maxTextBytes {
-		n = maxTextBytes
-	}
-	return string(unsafe.Slice((*byte)(data), n))
+	runes := uint32(utf8.RuneCount(buffer[:s.Len]))
+	return s.SelectionStart <= s.SelectionEnd && s.SelectionEnd <= runes &&
+		s.CompositionStart <= s.CompositionEnd && s.CompositionEnd <= runes &&
+		(s.Flags&textStateComposing != 0 || s.CompositionEnd == 0)
 }
 
 // invokePaste offers a paste to the plugin before the editor takes it. A
