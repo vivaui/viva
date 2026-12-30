@@ -366,10 +366,16 @@ var ErrFullscreenUnsupported = errors.New("platform: fullscreen is unsupported")
 // no way to span outputs, and a window kind may have no fullscreen at all.
 var ErrFullscreenAllMonitorsUnsupported = errors.New("platform: fullscreen on all monitors is unsupported")
 
+// ErrMonitorUnavailable reports that a display ID is no longer present.
+var ErrMonitorUnavailable = errors.New("platform: monitor is unavailable")
+
 // Monitor is one display of the desktop, in device pixels of the virtual
 // screen: the primary display's top-left corner is the origin, so a display
 // left of or above it has a negative X or Y.
 type Monitor struct {
+	// ID identifies this display on the current computer. It can be saved
+	// across launches. An empty ID means the display cannot be targeted.
+	ID                  string
 	X, Y, Width, Height int
 	// Scale is the display's device pixels per logical pixel.
 	Scale float32

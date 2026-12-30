@@ -488,7 +488,8 @@ func execute(session *Session, line string) (reply string, quit bool) {
 		monitors := make([]app.Monitor, 0, len(values)/4)
 		for index := 0; index < len(values); index += 4 {
 			monitors = append(monitors, app.Monitor{
-				X: int(values[index]), Y: int(values[index+1]), Width: int(values[index+2]), Height: int(values[index+3]),
+				ID: fmt.Sprintf("headless:%d", index/4+1),
+				X:  int(values[index]), Y: int(values[index+1]), Width: int(values[index+2]), Height: int(values[index+3]),
 				Scale: float32(scale), Primary: index == 0,
 			})
 		}

@@ -56,7 +56,7 @@ func (driver *Driver) SetMonitors(monitors []Monitor) error {
 	driver.monitorMu.Lock()
 	driver.monitors = append(driver.monitors[:0], monitors...)
 	driver.monitorMu.Unlock()
-	if driver.fullscreen && driver.fullscreenSpan {
+	if driver.fullscreen && (driver.fullscreenSpan || driver.fullscreenDisplay != "") {
 		return driver.applyFullscreenFrame(driver.fullscreenBounds())
 	}
 	return nil
@@ -90,6 +90,17 @@ func (driver *Driver) fullscreenBounds() gfx.Rect {
 	if bounds.Width == 0 {
 		bounds = gfx.Rect{Width: 1920, Height: 1080}
 	}
+	scale := driver.displayScale()
+	if driver.fullscreenDisplay != "" {
+		for _, monitor := range driver.monitors {
+			if monitor.ID == driver.fullscreenDisplay {
+				return gfx.Rect{
+					X: float32(monitor.X) / scale, Y: float32(monitor.Y) / scale,
+					Width: float32(monitor.Width) / scale, Height: float32(monitor.Height) / scale,
+				}
+			}
+		}
+	}
 	if !driver.fullscreenSpan || len(driver.monitors) == 0 {
 		return bounds
 	}
@@ -98,7 +109,6 @@ func (driver *Driver) fullscreenBounds() gfx.Rect {
 		left, top = min(left, monitor.X), min(top, monitor.Y)
 		right, bottom = max(right, monitor.X+monitor.Width), max(bottom, monitor.Y+monitor.Height)
 	}
-	scale := driver.displayScale()
 	return gfx.Rect{
 		X: float32(left) / scale, Y: float32(top) / scale,
 		Width: float32(right-left) / scale, Height: float32(bottom-top) / scale,
@@ -108,16 +118,26 @@ func (driver *Driver) fullscreenBounds() gfx.Rect {
 // SetFullscreenAllMonitors is SetFullscreen with the window covering every
 // simulated monitor. Leaving is SetFullscreen(false).
 func (driver *Driver) SetFullscreenAllMonitors(fullscreen bool) error {
-	return driver.setFullscreen(fullscreen, fullscreen)
+	return driver.setFullscreen(fullscreen, fullscreen, "")
 }
 
 // SetFullscreen changes the simulated native state and restores the previous
 // content placement on exit. Like other Driver methods it is not concurrent.
 func (driver *Driver) SetFullscreen(fullscreen bool) error {
-	return driver.setFullscreen(fullscreen, false)
+	return driver.setFullscreen(fullscreen, false, "")
 }
 
-func (driver *Driver) setFullscreen(fullscreen, span bool) error {
+// SetFullscreenOnMonitor enters fullscreen on a simulated monitor by ID.
+func (driver *Driver) SetFullscreenOnMonitor(id string) error {
+	for _, monitor := range driver.monitors {
+		if id != "" && monitor.ID == id {
+			return driver.setFullscreen(true, false, id)
+		}
+	}
+	return ErrMonitorUnavailable
+}
+
+func (driver *Driver) setFullscreen(fullscreen, span bool, id string) error {
 	if driver.closed {
 		return fmt.Errorf("app: driver is closed")
 	}
@@ -125,22 +145,22 @@ func (driver *Driver) setFullscreen(fullscreen, span bool) error {
 		return err
 	}
 	driver.fullscreenTarget = fullscreen
-	driver.fullscreenSpanTarget = span
+	driver.fullscreenSpanTarget, driver.fullscreenDisplayTarget = span, id
 	if driver.fullscreenChanging {
 		return nil
 	}
 	driver.fullscreenChanging = true
 	defer func() { driver.fullscreenChanging = false }()
 	for driver.fullscreen != driver.fullscreenTarget {
-		driver.fullscreenSpan = driver.fullscreenSpanTarget
+		driver.fullscreenSpan, driver.fullscreenDisplay = driver.fullscreenSpanTarget, driver.fullscreenDisplayTarget
 		if err := driver.transitionFullscreen(driver.fullscreenTarget); err != nil {
 			return err
 		}
 	}
 	// A window already fullscreen changes between one monitor and all of them
 	// without leaving, and without replacing the placement restored on exit.
-	if driver.fullscreen && driver.fullscreenSpan != driver.fullscreenSpanTarget {
-		driver.fullscreenSpan = driver.fullscreenSpanTarget
+	if driver.fullscreen && (driver.fullscreenSpan != driver.fullscreenSpanTarget || driver.fullscreenDisplay != driver.fullscreenDisplayTarget) {
+		driver.fullscreenSpan, driver.fullscreenDisplay = driver.fullscreenSpanTarget, driver.fullscreenDisplayTarget
 		return driver.applyFullscreenFrame(driver.fullscreenBounds())
 	}
 	return nil

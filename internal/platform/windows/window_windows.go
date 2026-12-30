@@ -91,6 +91,7 @@ type windowState struct {
 	fullscreenChanging bool
 	// fullscreenSpan is whether the fullscreen window covers every monitor.
 	fullscreenSpan      bool
+	fullscreenDisplay   uintptr
 	fullscreenStyle     uint32
 	fullscreenPlacement windowPlacement
 	backdropState
@@ -589,7 +590,7 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 		state.beginSystemDrag(int(first))
 		return 0
 	case wmFullscreen:
-		state.setFullscreen(first != fullscreenOff, first == fullscreenAllMonitors)
+		state.setFullscreen(first != fullscreenOff, first == fullscreenAllMonitors, second)
 		return 0
 	case wmSetWatermark:
 		state.applyWatermark()
