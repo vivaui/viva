@@ -11,9 +11,9 @@
 //
 // A newline inside a paragraph is a line break, as it is in chat. Text that is
 // not closed (a "**" with no partner, a fence nobody ended yet) stays as typed,
-// so half a message that is still arriving reads sensibly. Links are kept only
-// when they point to http, https or mailto; any other destination is shown as
-// plain text. Inline HTML is interpreted: the tags a note preview asks for
+// so half a message that is still arriving reads sensibly. By default, links are
+// kept only when they point to http, https or mailto; ParseWithOptions accepts a
+// custom link predicate. Inline HTML is interpreted: the tags a note preview asks for
 // style, break or drop their content as htmlTags lists; any other tag keeps
 // its text and loses the tag itself. Footnotes and indented code are not
 // interpreted; an image is a Span whose Image is its destination.
@@ -58,7 +58,8 @@ type Span struct {
 	Text  string
 	Style Style
 	// Link is the destination when the text is a link, and empty otherwise.
-	// Only http, https and mailto destinations are ever set.
+	// Parse keeps only http, https and mailto destinations (see SafeLink);
+	// ParseWithOptions and the builder methods can record other targets.
 	Link string
 	// Image is the destination of an image (![alt](destination)) as written,
 	// whatever its scheme, and empty for text; Text is then the alt text. The
@@ -115,15 +116,25 @@ type Block struct {
 	labelLo, labelHi int32 // inline spans of a Labeled block's label column
 }
 
+// ParseOptions configures how Document.ParseWithOptions interprets Markdown.
+type ParseOptions struct {
+	// AllowLink, when non-nil, decides whether a parsed link destination dest
+	// is kept on Span.Link. Basic structural checks (non-empty, within the
+	// link length bound, and free of whitespace or control bytes) are still
+	// enforced before AllowLink is called. When nil, SafeLink is used.
+	AllowLink func(dest string) bool
+}
+
 // Document is a parsed text. The zero value is empty and ready for Parse.
 type Document struct {
 	Blocks []Block
 
-	spans []Span
-	cells []Cell
-	stack []int // marker indents of the open list levels
-	code  []byte
-	work  int // inline scanning left, see inline.go
+	spans     []Span
+	cells     []Cell
+	stack     []int // marker indents of the open list levels
+	code      []byte
+	work      int // inline scanning left, see inline.go
+	allowLink func(dest string) bool
 	// dropped is the raw-text element a line inside is still holding: script,
 	// style or template. Its content spans lines, so the state outlives one
 	// inline call.
@@ -169,6 +180,17 @@ type parseMark struct {
 // Source returns the text the last Parse read, and "" before the first one.
 func (d *Document) Source() string { return d.src }
 
+// IncrementalSource returns the source text when successive parses can reuse
+// completed blocks based on their source prefix. It returns an empty string
+// for built documents and after a parse with a custom link policy, whose
+// results may change even when the source prefix is identical.
+func (d *Document) IncrementalSource() string {
+	if d.parsed {
+		return d.src
+	}
+	return ""
+}
+
 // Spans returns the inline content of a Paragraph, Heading, Item or Labeled
 // block's value column. It is valid until the next call to Parse or Reset.
 func (d *Document) Spans(b *Block) []Span {
@@ -207,11 +229,19 @@ const (
 	maxNesting = 6
 )
 
-// Parse replaces the content of d with the blocks of src. When src begins with
-// the text the last Parse read, only the last block of that text is parsed
-// again: more text can extend the block that was open, and it cannot reach the
-// ones before it. The result is what parsing src from nothing gives.
+// Parse replaces the content of d with the blocks of src using the default
+// link policy (see SafeLink). When src begins with the text the last Parse
+// read, only the last block of that text is parsed again: more text can extend
+// the block that was open, and it cannot reach the ones before it. The result
+// is what parsing src from nothing gives.
 func (d *Document) Parse(src string) {
+	d.ParseWithOptions(src, ParseOptions{})
+}
+
+// ParseWithOptions replaces the content of d with the blocks of src using opts.
+// A custom AllowLink may depend on mutable state, so every call rechecks
+// the whole document. Only the default policy can reuse a parsed prefix.
+func (d *Document) ParseWithOptions(src string, opts ParseOptions) {
 	var (
 		code       bool // inside a fenced block
 		raw        bool // its text is a slice of src; otherwise it is collected in d.code
@@ -226,8 +256,9 @@ func (d *Document) Parse(src string) {
 		// paragraph or item just before it, with no blank line between. -1 if none.
 		open = -1
 	)
+
 	mark := parseMark{open: -1}
-	if d.parsed && len(src) >= len(d.src) && src[:len(d.src)] == d.src {
+	if d.parsed && opts.AllowLink == nil && len(src) >= len(d.src) && src[:len(d.src)] == d.src {
 		mark = d.mark
 		// The drop state rides with the mark: a longer text parses from the
 		// mark with what the lines before it were dropping.
@@ -237,6 +268,7 @@ func (d *Document) Parse(src string) {
 		// being dropped from the parse before it.
 		d.dropped, d.droppedAtMark = "", ""
 	}
+	d.allowLink = opts.AllowLink
 	d.Blocks = d.Blocks[:mark.blocks]
 	d.spans = d.spans[:mark.spans]
 	d.cells = d.cells[:mark.cells]
@@ -525,7 +557,8 @@ func (d *Document) Parse(src string) {
 	if code {
 		finishCode()
 	}
-	d.src, d.mark, d.parsed = src, mark, true
+	d.src, d.mark, d.parsed = src, mark, opts.AllowLink == nil
+	d.allowLink = nil
 	// The drop state stays what the document ends holding. A longer text
 	// parses from the mark and restores what the lines before the mark were
 	// dropping, not what this parse's last line dropped.

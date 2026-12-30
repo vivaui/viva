@@ -87,8 +87,19 @@ const (
 // methods to paint at the call site, and do not copy a State after View has
 // declared it.
 type State struct {
-	// Source is the Markdown text painted next. It is parsed when it changes.
+	// Source is the Markdown text painted next when Document is nil. It is parsed
+	// when it changes.
 	Source string
+	// Document, when non-nil, is laid out directly instead of parsing Source.
+	// Changing the Document pointer triggers a relayout; call [State.Relayout]
+	// after mutating a pre-built Document in place.
+	Document *markdown.Document
+	// ParseOptions configures link validation when Document is nil and Source is
+	// parsed. Because ParseOptions.AllowLink is a function value, changing it
+	// with the same Source cannot be observed by comparison, so call
+	// [State.Relayout] after changing ParseOptions.AllowLink, matching
+	// Style.DecorateSpan.
+	ParseOptions markdown.ParseOptions
 	// Style sizes the text. It is applied on the next layout; a change to Size,
 	// Face, CodeSize, TabWidth, LineHeight, HeadingAlign, FillTables, MonoFace,
 	// CodeInset, InlineCodePadX/Y or CodePadX/Y re-lays the document out. A change
@@ -139,6 +150,7 @@ type State struct {
 	prepared     bool
 	parsed       bool
 	parsedSource string
+	allowLink    bool
 	layout       layoutKey
 	laidOut      bool
 	dirty        bool
@@ -147,6 +159,7 @@ type State struct {
 // layoutKey is the input that decides the document's layout, apart from the
 // parsed source and the callbacks whose function values cannot be compared.
 type layoutKey struct {
+	doc                    *markdown.Document
 	width                  float32
 	size, codeSize         float32
 	line, inset            float32
@@ -226,10 +239,18 @@ func (m *State) Measure(canvas *gfx.Canvas, width float32) float32 {
 }
 
 // Relayout lays the document out again on the next paint even when the source,
-// the style's sizing fields and the width are unchanged. Call it after the
-// answer of Style.Image changes or after replacing Style.Highlight,
-// Style.Image or Style.DecorateSpan with a different function.
-func (m *State) Relayout() { m.dirty = true }
+// the Document pointer, the style's sizing fields and the width are unchanged.
+// Call it after mutating a pre-built Document in place, after the answer of
+// Style.Image changes, or after replacing Style.Highlight, Style.Image,
+// Style.DecorateSpan, or after the answer of ParseOptions.AllowLink changes.
+// Changes to the link policy invalidate the cached Source even when a
+// pre-built Document is currently displayed.
+func (m *State) Relayout() {
+	if m.allowLink || m.ParseOptions.AllowLink != nil {
+		m.parsed = false
+	}
+	m.dirty = true
+}
 
 // Height is the height of the document as last laid out, which may be larger
 // than the control; use it to clamp Offset.
@@ -334,21 +355,29 @@ func (m *State) draw(d *ui.DrawContext) {
 	})
 }
 
-// ensureLayout parses a new source and lays the document out when its source,
-// style or width changed. Both caches belong to the wrapper, so a repaint with
-// the same input does no parse, no measurement and no allocation.
+// ensureLayout parses a new source (when Document is nil) and lays the document
+// out when its source, Document pointer, style or width changed. Both caches
+// belong to the wrapper, so a repaint with the same input does no parse, no
+// measurement and no allocation.
 func (m *State) ensureLayout(canvas *gfx.Canvas, width float32) {
-	if !m.parsed || m.Source != m.parsedSource {
-		m.doc.Parse(m.Source)
-		m.parsedSource = m.Source
-		m.parsed = true
-		m.dirty = true
+	doc := m.Document
+	if doc == nil {
+		allowLink := m.ParseOptions.AllowLink != nil
+		if !m.parsed || m.Source != m.parsedSource || m.allowLink != allowLink {
+			m.doc.ParseWithOptions(m.Source, m.ParseOptions)
+			m.parsedSource = m.Source
+			m.parsed = true
+			m.allowLink = allowLink
+			m.dirty = true
+		}
+		doc = &m.doc
 	}
 	var fontGeneration uint32
 	if canvas != nil {
 		fontGeneration = canvas.FontGeneration()
 	}
 	key := layoutKey{
+		doc:   m.Document,
 		width: width, size: m.Style.Size, codeSize: m.Style.CodeSize,
 		line: m.Style.LineHeight, inset: m.Style.CodeInset,
 		inlinePadX: m.Style.InlineCodePadX, inlinePadY: m.Style.InlineCodePadY,
@@ -360,7 +389,7 @@ func (m *State) ensureLayout(canvas *gfx.Canvas, width float32) {
 		decorate: m.Style.DecorateSpan != nil,
 	}
 	if m.dirty || !m.laidOut || key != m.layout {
-		m.View.Layout(canvas, m.Style, &m.doc, width)
+		m.View.Layout(canvas, m.Style, doc, width)
 		m.layout = key
 		m.laidOut = true
 		m.dirty = false

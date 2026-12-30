@@ -154,15 +154,18 @@ type MarkdownCodeRun struct {
 	Class      MarkdownCodeClass
 }
 
-// MarkdownSpanDecoration is the inline badge MarkdownStyle.DecorateSpan returns
-// for a span. Fill is the badge background, Border its outline color when
-// BorderWidth is positive, and Radius its corner radius. PadX and PadY are the
-// padding around the span's text.
+// MarkdownSpanDecoration is the inline badge [MarkdownStyle].DecorateSpan
+// returns for a span. Fill is the badge background, Border its outline color
+// when BorderWidth is positive, Color overrides the span's text color when its
+// Alpha is positive, NoUnderline suppresses a link's hover underline, and
+// Radius is its corner radius. PadX and PadY are the padding around the span's
+// text.
 type MarkdownSpanDecoration struct {
-	Fill, Border gfx.Color
-	BorderWidth  float32
-	Radius       float32
-	PadX, PadY   float32
+	Fill, Border, Color gfx.Color
+	BorderWidth         float32
+	Radius              float32
+	PadX, PadY          float32
+	NoUnderline         bool
 }
 
 // MarkdownLook colors a MarkdownView.
@@ -283,7 +286,6 @@ type MarkdownView struct {
 type mdResume struct {
 	// The inputs of the layout that left it. A layout with other inputs starts
 	// over.
-	valid          bool
 	width          float32
 	size           float32
 	lineHeight     float32
@@ -413,7 +415,7 @@ func (m *mdMark) holds(doc *markdown.Document) bool {
 // the style, the width or the blocks up to a mark are not what they were.
 func (v *MarkdownView) resumeFor(canvas *gfx.Canvas, style MarkdownStyle, doc *markdown.Document, width float32) *mdMark {
 	r := &v.resume
-	if !r.valid || r.width != width || r.size != style.Size || r.lineHeight != style.LineHeight ||
+	if r.src == "" || r.width != width || r.size != style.Size || r.lineHeight != style.LineHeight ||
 		r.headingAlign != style.HeadingAlign || r.fillTables != style.FillTables || r.monoFace != style.MonoFace || r.codeInset != style.CodeInset ||
 		r.bodyFace != style.Face || r.codeSize != style.CodeSize || r.inlinePadX != style.InlineCodePadX || r.inlinePadY != style.InlineCodePadY ||
 		r.codePadX != style.CodePadX || r.codePadY != style.CodePadY || r.decorate != (style.DecorateSpan != nil) ||
@@ -421,15 +423,10 @@ func (v *MarkdownView) resumeFor(canvas *gfx.Canvas, style MarkdownStyle, doc *m
 		r.tabWidth != style.TabWidth || r.fontGeneration != canvas.FontGeneration() {
 		return nil
 	}
-	// A document built with Reset and the Append calls has no text to compare,
-	// and its Labeled runs size their label column over every block of the run,
-	// which a layout resumed part way into the run cannot see. It starts over.
-	if doc.Source() == "" {
-		return nil
-	}
-	// The text of the document only grew: every byte laid out is still there,
-	// so a block whose place in the text did not move is the same block.
-	if !strings.HasPrefix(doc.Source(), r.src) {
+	// Both documents must be reusable from source text alone. A custom link
+	// policy can alter links within an unchanged prefix, and builder calls
+	// supply blocks directly.
+	if !strings.HasPrefix(doc.IncrementalSource(), r.src) {
 		return nil
 	}
 	for _, m := range []*mdMark{&r.after, &r.code, &r.inline, &r.before} {
@@ -628,10 +625,11 @@ type mdCodeRun struct {
 }
 
 type mdDecoration struct {
-	fill, border gfx.Color
-	borderWidth  float32
-	radius       float32
-	padX, padY   float32
+	fill, border, color gfx.Color
+	borderWidth         float32
+	radius              float32
+	padX, padY          float32
+	noUnderline         bool
 }
 
 type mdPiece struct {
@@ -682,8 +680,9 @@ type mdLink struct {
 	x, y, w, h float32
 	// underline is where the hover underline sits below the link's top: at
 	// the baseline of a text link, at the bottom edge of an image link.
-	underline  float32
-	text, dest string
+	underline   float32
+	noUnderline bool
+	text, dest  string
 }
 
 // mdImage is an image laid out at x, y, w by h.
@@ -747,7 +746,8 @@ func (v *MarkdownView) Layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 // It returns what Layout returns for the same arguments. Call it only when the
 // text may have grown; anything else (a new width or style, a text that was
 // edited or replaced, a Highlight or Image callback that changed) belongs to
-// Layout, which starts over.
+// Layout, which starts over. Built documents and documents parsed with a
+// custom link policy also lay out from the beginning.
 func (v *MarkdownView) LayoutAppend(canvas *gfx.Canvas, style MarkdownStyle, doc *markdown.Document, width float32) float32 {
 	if style.Size <= 0 {
 		style.Size = 13
@@ -913,7 +913,6 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 	}
 	// What a later layout can resume from: after the last block, once the whole
 	// document is laid out.
-	v.resume.valid = true
 	v.resume.width, v.resume.size, v.resume.lineHeight = width, style.Size, style.LineHeight
 	v.resume.headingAlign, v.resume.fillTables, v.resume.monoFace, v.resume.codeInset = style.HeadingAlign, style.FillTables, style.MonoFace, style.CodeInset
 	v.resume.bodyFace, v.resume.codeSize, v.resume.fontGeneration = style.Face, style.CodeSize, canvas.FontGeneration()
@@ -922,7 +921,7 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 	v.resume.decorate = style.DecorateSpan != nil
 	v.resume.codeImage = style.CodeImage != nil
 	v.resume.tabWidth = style.TabWidth
-	v.resume.src = doc.Source()
+	v.resume.src = doc.IncrementalSource()
 	v.resume.after = mdMark{}
 	if laid {
 		prevIndex := len(doc.Blocks) - 1
@@ -1667,8 +1666,9 @@ func (l *mdLayout) atomize(spans []markdown.Span, t mdFont) {
 			}
 			if d, ok := l.style.DecorateSpan(*sp); ok {
 				l.v.decos = append(l.v.decos, mdDecoration{
-					fill: d.Fill, border: d.Border, borderWidth: d.BorderWidth,
-					radius: d.Radius, padX: d.PadX, padY: d.PadY,
+					fill: d.Fill, border: d.Border, color: d.Color,
+					borderWidth: d.BorderWidth, radius: d.Radius,
+					padX: d.PadX, padY: d.PadY, noUnderline: d.NoUnderline,
 				})
 				l.v.spanDecos[si] = int32(len(l.v.decos))
 			}
@@ -2230,9 +2230,10 @@ func (m *mdLine) closePiece() {
 		v.boxes = append(v.boxes, mdBox{kind: mdBoxInlineCode, x: p.x, y: p.y + (p.h-h)/2, w: p.w, h: h})
 	}
 	if sp.Link != "" {
+		noUnderline := p.deco != 0 && v.decos[p.deco-1].noUnderline
 		v.links = append(v.links, mdLink{
 			x: p.x + p.padX, y: p.y, w: p.w - 2*p.padX, h: p.h,
-			underline: p.h/2 + p.size*0.6, text: p.text, dest: sp.Link,
+			underline: p.h/2 + p.size*0.6, noUnderline: noUnderline, text: p.text, dest: sp.Link,
 		})
 		p.link = int32(len(v.links) - 1)
 	}
@@ -2430,6 +2431,11 @@ func (v *MarkdownView) Paint(canvas *gfx.Canvas, p MarkdownPaint) {
 		case mdColLink:
 			color = look.Link
 		}
+		if piece.deco > 0 && int(piece.deco) <= len(v.decos) {
+			if c := v.decos[piece.deco-1].color; c.Alpha > 0 {
+				color = c
+			}
+		}
 		if piece.runHi > piece.runLo {
 			v.scratch = v.scratch[:0]
 			column := int32(0)
@@ -2475,7 +2481,7 @@ func (v *MarkdownView) Paint(canvas *gfx.Canvas, p MarkdownPaint) {
 				}
 				id := p.Links.At(p.Base + index)
 				canvas.HitWithOptions(id, rect, link.text, gfx.HitOptions{Role: gfx.RoleLink})
-				if canvas.Hovered() == id {
+				if !link.noUnderline && canvas.Hovered() == id {
 					canvas.Fill(gfx.Rect{X: rect.X, Y: rect.Y + link.underline, Width: rect.Width, Height: 1}, look.Link)
 				}
 			}
