@@ -181,6 +181,9 @@ func (m *model) page() {
 ### Menus, dialogs and popups
 
 - `.Tooltip("Delete")` on a control is the tip shown while the pointer rests on it (and its description).
+- `.AccessibleName("Stop sending, 1 of 3 sent")` overrides the accessible name of
+  a button or other element with its own `Hit`, leaving its visible text (for
+  example, `1/3`) alone. An empty name uses the control's usual name.
 - A menu of actions off a button: `ui.Menu(more, &m.menu, func(menu *ui.MenuItems) { if menu.Item("Rename").Clicked() { ... } })`;
   `menu.Item("Rename").ID()` is the row's identity, for anchoring a part or context menu; `menu.Separator()`,
   `menu.Label("Group")`, `.Destructive()`, `.Disabled(x)`. Choosing an item closes it.
