@@ -462,6 +462,9 @@ func TestRemoteTextInput(t *testing.T) {
 
 	f.must(f.session.Keys("Cmd+Z"))
 	f.settle()
+	if editor := f.session.Snapshot().Editor; editor == nil || editor.Value == "abc你好" {
+		t.Fatalf("undo did not change the focused editor: %+v", editor)
+	}
 
 	f.click("Note")
 	f.settle()

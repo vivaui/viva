@@ -62,6 +62,10 @@ it and the host draws with it.
 
 - Neither side waits for a paint. A guest holds its next frame until the host has shown the last, so
   a hidden window paints nothing. What background goroutines post to it still runs, ten times a second.
+- Each connection has its own writer. `Window.Send` queues a copy; success means the message was
+  queued. The guest disconnects a slow host when a new message would exceed 64 waiting messages or
+  two maximum-sized packets in total (including the write in progress). Closing the transport must
+  interrupt blocked reads and writes.
 - The host waits only for the answer to a shortcut, 20 ms at most: it has to know whether to run its
   own command. Past that the chord counts as the guest's, and the next ones are not waited for until
   the guest answers again.
