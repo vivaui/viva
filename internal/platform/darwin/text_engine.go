@@ -70,6 +70,7 @@ func newTextEngine() *TextEngine {
 func SharedTextEngine() *TextEngine { return sharedTextEngine() }
 
 var _ gfx.FontFamilyAware = (*TextEngine)(nil)
+var _ gfx.FontFallbackAware = (*TextEngine)(nil)
 var _ gfx.TextLanguageAware = (*TextEngine)(nil)
 var _ gfx.FontWeightAware = (*TextEngine)(nil)
 var _ gfx.MonoWeightAware = (*TextEngine)(nil)
@@ -92,6 +93,51 @@ func (engine *TextEngine) SetFontFamily(family string) {
 	name := C.CString(family)
 	defer C.free(unsafe.Pointer(name))
 	C.viva_text_set_family(name)
+	engine.cache.Clear()
+	if engine.italicCache != nil {
+		engine.italicCache.Clear()
+	}
+	engine.generation.Add(1)
+}
+
+func validFallbackFamily(raw string) string {
+	name := strings.TrimSpace(raw)
+	if name == "" || len(name) > 96 {
+		return ""
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || r == ',' {
+			return ""
+		}
+	}
+	return name
+}
+
+// SetFontFallbacks implements gfx.FontFallbackAware: explicit fallback families
+// prepended before CoreText's language/system cascade list.
+func (engine *TextEngine) SetFontFallbacks(families ...string) {
+	engine.mutex.Lock()
+	defer engine.mutex.Unlock()
+	var cNames []*C.char
+	for _, raw := range families {
+		name := validFallbackFamily(raw)
+		if name == "" {
+			continue
+		}
+		cNames = append(cNames, C.CString(name))
+	}
+	defer func() {
+		for _, p := range cNames {
+			C.free(unsafe.Pointer(p))
+		}
+	}()
+	var ptr **C.char
+	if len(cNames) > 0 {
+		ptr = &cNames[0]
+	}
+	if C.viva_text_set_interface_fallbacks(ptr, C.int(len(cNames))) == 0 {
+		return
+	}
 	engine.cache.Clear()
 	if engine.italicCache != nil {
 		engine.italicCache.Clear()

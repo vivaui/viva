@@ -316,6 +316,9 @@ func familyMeasuresMono(services *textServices, family string) bool {
 
 // cStringAt reads the NUL-terminated string a C library returned.
 func cStringAt(start *byte) string {
+	if start == nil {
+		return ""
+	}
 	const limit = 256
 	var bytes []byte
 	for offset := uintptr(0); offset < limit; offset++ {

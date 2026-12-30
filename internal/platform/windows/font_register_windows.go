@@ -90,6 +90,9 @@ func (engine *textEngine) fontsChanged() {
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
 	engine.cache.Clear()
+	if engine.italicCache != nil {
+		engine.italicCache.Clear()
+	}
 	engine.generation.Add(1)
 }
 

@@ -214,6 +214,32 @@ func SetInterfaceFontFamily(family string) bool {
 	return SetInterfaceFont(family, 0, 0)
 }
 
+// SetInterfaceFontFallbacks names explicit fallback families (such as a bundled
+// emoji font registered via RegisterFont) searched after the interface family and
+// before the platform's own fallback chain for proportional text Viva draws.
+// Calling it with no families clears the explicit fallbacks. Invalid names
+// (empty, containing commas or control characters, or exceeding 96 bytes) are
+// ignored. It reports whether the platform's text engine supports interface font
+// fallbacks.
+func SetInterfaceFontFallbacks(families ...string) bool {
+	aware, ok := PlatformTextEngine().(gfx.FontFallbackAware)
+	if !ok {
+		return false
+	}
+	clean := make([]string, 0, len(families))
+	seen := make(map[string]bool, len(families))
+	for _, raw := range families {
+		name := interfaceFamilyName(raw)
+		if name == "" || strings.ContainsRune(name, ',') || seen[name] {
+			continue
+		}
+		seen[name] = true
+		clean = append(clean, name)
+	}
+	aware.SetFontFallbacks(clean...)
+	return true
+}
+
 // SetFontThickening draws the text Viva itself rasterizes — labels, text fields, the terminal
 // and its preedit — with a thicker stroke, and reports whether the platform has the choice.
 // macOS applies it with CoreText's font smoothing, which is what the system's own text looks
