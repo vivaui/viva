@@ -41,9 +41,11 @@ type FileFilter struct {
 }
 
 type OpenFileOptions struct {
-	Title         string
-	Filters       []FileFilter
-	AllowMultiple bool
+	Title string
+	// InitialDirectory is the starting folder. Empty uses the platform default.
+	InitialDirectory string
+	Filters          []FileFilter
+	AllowMultiple    bool
 }
 
 type OpenDirectoryOptions struct {
@@ -753,14 +755,23 @@ func SetCursorShape(shape uint8) error {
 	return nil
 }
 
-func OpenFiles(options OpenFileOptions) ([]string, bool, error) {
+func openFilePortalRequest(options OpenFileOptions, parent string) (portalFileRequest, error) {
 	filters, err := portalFilters(options.Filters)
+	if err != nil {
+		return portalFileRequest{}, err
+	}
+	return portalFileRequest{
+		method: "OpenFile", parent: parent, title: options.Title, multiple: options.AllowMultiple,
+		filters: filters, currentFolder: options.InitialDirectory,
+	}, nil
+}
+
+func OpenFiles(options OpenFileOptions) ([]string, bool, error) {
+	request, err := openFilePortalRequest(options, portalParent())
 	if err != nil {
 		return nil, false, err
 	}
-	paths, canceled, err := portalChoose(portalFileRequest{
-		method: "OpenFile", parent: portalParent(), title: options.Title, multiple: options.AllowMultiple, filters: filters,
-	})
+	paths, canceled, err := portalChoose(request)
 	if !errors.Is(err, errServiceMissing) {
 		return paths, canceled, err
 	}
@@ -1023,6 +1034,7 @@ func openDialogArguments(backend string, options OpenFileOptions) ([]string, str
 		if options.AllowMultiple {
 			arguments = append(arguments, "--multiple", "--separator="+dialogSeparator)
 		}
+		arguments = appendZenityInitialDirectory(arguments, options.InitialDirectory)
 		arguments = append(arguments, filter...)
 		separator := "\n"
 		if options.AllowMultiple {
@@ -1030,7 +1042,7 @@ func openDialogArguments(backend string, options OpenFileOptions) ([]string, str
 		}
 		return arguments, separator, nil
 	case "kdialog":
-		arguments := []string{"--getopenfilename", "", strings.Join(filter, "\n")}
+		arguments := []string{"--getopenfilename", options.InitialDirectory, strings.Join(filter, "\n")}
 		if options.AllowMultiple {
 			arguments = append(arguments, "--multiple", "--separate-output")
 		}
@@ -1053,10 +1065,7 @@ func openDirectoryDialogArguments(backend string, options OpenDirectoryOptions, 
 		if options.Title != "" {
 			arguments = append(arguments, "--title="+options.Title)
 		}
-		if options.InitialDirectory != "" {
-			arguments = append(arguments, "--filename="+strings.TrimRight(options.InitialDirectory, "/")+"/")
-		}
-		return arguments, nil
+		return appendZenityInitialDirectory(arguments, options.InitialDirectory), nil
 	case "kdialog":
 		arguments := []string{"--getexistingdirectory", options.InitialDirectory}
 		if options.Title != "" {
@@ -1066,6 +1075,13 @@ func openDirectoryDialogArguments(backend string, options OpenDirectoryOptions, 
 	default:
 		return nil, fmt.Errorf("linux: unknown file dialog backend %q", backend)
 	}
+}
+
+func appendZenityInitialDirectory(arguments []string, directory string) []string {
+	if directory == "" {
+		return arguments
+	}
+	return append(arguments, "--filename="+strings.TrimRight(directory, "/")+"/")
 }
 
 func saveDialogArguments(backend string, options SaveFileOptions) ([]string, error) {
