@@ -150,6 +150,28 @@ func carbonKeycode(key string) (C.uint32_t, bool) {
 		return C.kVK_Escape, true
 	case "TAB":
 		return C.kVK_Tab, true
+	case "`":
+		return C.kVK_ANSI_Grave, true
+	case "-":
+		return C.kVK_ANSI_Minus, true
+	case "=":
+		return C.kVK_ANSI_Equal, true
+	case "[":
+		return C.kVK_ANSI_LeftBracket, true
+	case "]":
+		return C.kVK_ANSI_RightBracket, true
+	case "\\":
+		return C.kVK_ANSI_Backslash, true
+	case ";":
+		return C.kVK_ANSI_Semicolon, true
+	case "'":
+		return C.kVK_ANSI_Quote, true
+	case ",":
+		return C.kVK_ANSI_Comma, true
+	case ".":
+		return C.kVK_ANSI_Period, true
+	case "/":
+		return C.kVK_ANSI_Slash, true
 	}
 	return 0, false
 }

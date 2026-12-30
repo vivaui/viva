@@ -78,6 +78,28 @@ func LookupGlobalShortcutKey(key string) (x11Symbol uint32, xdgName string, ok b
 		return 0xff1b, "Escape", true
 	case key == "TAB":
 		return 0xff09, "Tab", true
+	case key == "`":
+		return '`', "grave", true
+	case key == "-":
+		return '-', "minus", true
+	case key == "=":
+		return '=', "equal", true
+	case key == "[":
+		return '[', "bracketleft", true
+	case key == "]":
+		return ']', "bracketright", true
+	case key == "\\":
+		return '\\', "backslash", true
+	case key == ";":
+		return ';', "semicolon", true
+	case key == "'":
+		return '\'', "apostrophe", true
+	case key == ",":
+		return ',', "comma", true
+	case key == ".":
+		return '.', "period", true
+	case key == "/":
+		return '/', "slash", true
 	default:
 		return 0, "", false
 	}

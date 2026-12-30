@@ -54,6 +54,18 @@ func TestGlobalShortcutValidation(t *testing.T) {
 	}
 }
 
+func TestGlobalShortcutPunctuationKeys(t *testing.T) {
+	for _, key := range "`-=[]\\;',./" {
+		if _, err := normalizeGlobalShortcut(GlobalShortcut{Modifiers: gfx.ModifierMeta, Key: string(key)}); err != nil {
+			t.Errorf("%q: %v", key, err)
+		}
+	}
+	// The shifted character is Shift plus the key, not a key of its own.
+	if _, err := normalizeGlobalShortcut(GlobalShortcut{Modifiers: gfx.ModifierMeta, Key: "|"}); err == nil {
+		t.Error("shifted character accepted as a key")
+	}
+}
+
 func TestRegisterGlobalShortcutWithResultReportsBoundOnDriver(t *testing.T) {
 	d, err := NewDriver(Config{Width: 160, Height: 100}, nil)
 	if err != nil {

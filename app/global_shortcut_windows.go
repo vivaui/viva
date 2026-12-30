@@ -17,6 +17,13 @@ func nativeRegisterGlobalShortcutWithResult(s GlobalShortcut, pressed func(), co
 	return stop, err
 }
 
+// punctuationVirtualKeys are the VK_OEM codes at the US layout's positions.
+// Unlike letters and digits, these keys' codes are not their ASCII values.
+var punctuationVirtualKeys = map[string]uint32{
+	";": 0xba, "=": 0xbb, ",": 0xbc, "-": 0xbd, ".": 0xbe, "/": 0xbf,
+	"`": 0xc0, "[": 0xdb, "\\": 0xdc, "]": 0xdd, "'": 0xde,
+}
+
 func nativeRegisterGlobalShortcut(s GlobalShortcut, pressed func()) (func(), error) {
 	var modifiers uint32
 	if s.Modifiers&gfx.ModifierAlt != 0 {
@@ -32,7 +39,9 @@ func nativeRegisterGlobalShortcut(s GlobalShortcut, pressed func()) (func(), err
 		modifiers |= 8
 	}
 	key := uint32(0)
-	if len(s.Key) == 1 {
+	if virtualKey, ok := punctuationVirtualKeys[s.Key]; ok {
+		key = virtualKey
+	} else if len(s.Key) == 1 {
 		key = uint32(s.Key[0])
 	} else if s.Key[0] == 'F' {
 		n, _ := strconv.Atoi(s.Key[1:])

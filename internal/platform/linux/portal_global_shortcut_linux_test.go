@@ -33,6 +33,17 @@ func TestLookupGlobalShortcutKeyAndTrigger(t *testing.T) {
 		{"Ctrl+Tab", gfx.ModifierControl, "TAB", 0xff09, "Tab", "CTRL+Tab", true},
 		{"Alt+Escape", gfx.ModifierAlt, "ESCAPE", 0xff1b, "Escape", "ALT+Escape", true},
 		{"Ctrl+Alt+5", gfx.ModifierControl | gfx.ModifierAlt, "5", '5', "5", "CTRL+ALT+5", true},
+		{"Meta+`", gfx.ModifierMeta, "`", '`', "grave", "LOGO+grave", true},
+		{"Meta+-", gfx.ModifierMeta, "-", '-', "minus", "LOGO+minus", true},
+		{"Meta+=", gfx.ModifierMeta, "=", '=', "equal", "LOGO+equal", true},
+		{"Meta+[", gfx.ModifierMeta, "[", '[', "bracketleft", "LOGO+bracketleft", true},
+		{"Meta+]", gfx.ModifierMeta, "]", ']', "bracketright", "LOGO+bracketright", true},
+		{"Meta+\\", gfx.ModifierMeta, "\\", '\\', "backslash", "LOGO+backslash", true},
+		{"Meta+;", gfx.ModifierMeta, ";", ';', "semicolon", "LOGO+semicolon", true},
+		{"Meta+'", gfx.ModifierMeta, "'", '\'', "apostrophe", "LOGO+apostrophe", true},
+		{"Meta+,", gfx.ModifierMeta, ",", ',', "comma", "LOGO+comma", true},
+		{"Meta+.", gfx.ModifierMeta, ".", '.', "period", "LOGO+period", true},
+		{"Meta+/", gfx.ModifierMeta, "/", '/', "slash", "LOGO+slash", true},
 		{"unsupported key", gfx.ModifierControl, "HOME", 0, "", "", false},
 	}
 	for _, tc := range cases {

@@ -8,6 +8,18 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+func TestCarbonPunctuationKeycodes(t *testing.T) {
+	// The kVK_ANSI codes in HIToolbox/Events.h.
+	for key, want := range map[string]uint32{
+		"`": 0x32, "-": 0x1b, "=": 0x18, "[": 0x21, "]": 0x1e, "\\": 0x2a,
+		";": 0x29, "'": 0x27, ",": 0x2b, ".": 0x2f, "/": 0x2c,
+	} {
+		if code, ok := carbonKeycode(key); !ok || uint32(code) != want {
+			t.Errorf("carbonKeycode(%q) = %#x, %v, want %#x", key, uint32(code), ok, want)
+		}
+	}
+}
+
 func TestNativeCarbonGlobalShortcut(t *testing.T) {
 	if os.Getenv("VIVA_NATIVE_GLOBAL_SHORTCUT_TEST") != "1" {
 		t.Skip("requires a macOS desktop session")
