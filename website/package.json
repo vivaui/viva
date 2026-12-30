@@ -17,9 +17,9 @@
     "build:versions": "bash ../tools/build-website-versions"
   },
   "dependencies": {
-    "@astrojs/svelte": "9.0.1",
+    "@astrojs/svelte": "9.1.2",
     "@tailwindcss/vite": "4.3.3",
-    "astro": "7.3.8",
+    "astro": "7.4.7",
     "bits-ui": "2.19.5",
     "cn": "0.3.0",
     "svelte": "5.57.2",
@@ -31,5 +31,11 @@
     "@types/node": "^22.0.0",
     "svelte-check": "4.7.6",
     "typescript": "6.0.3"
+  },
+  "overrides": {
+    "svgo": {
+      "css-select": "7.0.0",
+      "css-what": "8.1.0"
+    }
   }
 }
