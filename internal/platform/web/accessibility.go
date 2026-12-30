@@ -50,7 +50,7 @@ func describeAccessibility(destination []accessibilityDescription, hits []gfx.Hi
 	var names map[gfx.ID]string
 	for index := range hits {
 		label := &hits[index]
-		if !label.IsLabel || label.ID.IsZero() {
+		if !label.IsLabel || label.ID.IsZero() || label.Label == "" {
 			continue
 		}
 		if names == nil {

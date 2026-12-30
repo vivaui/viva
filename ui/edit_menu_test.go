@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/vivaui/viva/app"
@@ -308,5 +309,116 @@ func TestReadOnlyFieldKeepsThePagesMenuBesideTheSystems(t *testing.T) {
 	}
 	if _, ok := d.menuItem("Copy"); !ok {
 		t.Fatal("a read-only field has no menu to copy from")
+	}
+}
+
+type deferredMenuClipboard struct {
+	testClipboard
+	read  func(string, error)
+	write func(error)
+	value string
+}
+
+func (c *deferredMenuClipboard) ClipboardText() (string, error) {
+	return "", errors.New("unexpected synchronous read")
+}
+
+func (c *deferredMenuClipboard) SetClipboardText(string) error {
+	return errors.New("unexpected synchronous write")
+}
+
+func (c *deferredMenuClipboard) ClipboardTextAsync(done func(string, error)) error {
+	c.read = done
+	return nil
+}
+
+func (c *deferredMenuClipboard) SetClipboardTextAsync(value string, done func(error)) error {
+	c.value, c.write = value, done
+	return nil
+}
+
+func TestAsyncEditorMenuRequiresTheOriginalEdit(t *testing.T) {
+	editor := text.NewEditor("hello world")
+	var field, other ui.Field
+	field.Bind(editor)
+	var clipboard deferredMenuClipboard
+	var clipboardError error
+	page := ui.NewPage(ui.PageConfig{
+		View: func() {
+			ui.Column().Pad(16).Gap(8).Children(func() {
+				ui.TextField(&field, "Name", "")
+				ui.TextField(&other, "Other", "")
+			})
+		},
+		OnClipboardError: func(err error) { clipboardError = err },
+	})
+	host := ui.Host{Clipboard: &clipboard}
+	page.Attach(&host)
+	driver, err := app.NewDriver(app.Config{
+		Width: 440, Height: 240, Paint: host.Paint, TextInput: host.TextInput,
+		OnKey: host.OnKey, OnPointer: host.OnPointer, OnShortcut: host.OnShortcut,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	d := &pageDriver{t: t, driver: driver}
+	selectName := func() {
+		editor.SetSelection(text.Range{End: 5})
+		d.secondaryClick("Name")
+	}
+	selectName()
+	d.click("Cut")
+	if clipboard.value != "hello" || clipboard.write == nil || editor.String() != "hello world" {
+		t.Fatal("cut modified the editor before the clipboard write")
+	}
+	denied := errors.New("clipboard denied")
+	clipboard.write(denied)
+	if editor.String() != "hello world" || !errors.Is(clipboardError, denied) {
+		t.Fatal("denied cut changed the editor or failed to report the error")
+	}
+	selectName()
+	d.click("Paste")
+	if clipboard.read == nil {
+		t.Fatal("paste did not start an asynchronous read")
+	}
+	editor.Paste("changed")
+	editor.Undo()
+	editor.SetSelection(text.Range{End: 5})
+	clipboard.read("stale", nil)
+	if editor.String() != "hello world" {
+		t.Fatalf("paste overwrote the restored selection: %q", editor.String())
+	}
+	selectName()
+	d.click("Paste")
+	editor.SetSelection(text.Range{Start: 5, End: 6})
+	editor.SetSelection(text.Range{End: 5})
+	clipboard.read("stale", nil)
+	if editor.String() != "hello world" {
+		t.Fatalf("paste overwrote after selection moved away and back: %q", editor.String())
+	}
+	selectName()
+	d.click("Paste")
+	d.click("Other")
+	clipboard.read("stale", nil)
+	if editor.String() != "hello world" {
+		t.Fatalf("paste overwrote after focus changed: %q", editor.String())
+	}
+	selectName()
+	d.click("Paste")
+	clipboard.read("a\nb", nil)
+	if editor.String() != "a b world" || d.Focused() != "Name" {
+		t.Fatalf("paste got %q and focus on %q", editor.String(), d.Focused())
+	}
+}
+
+func BenchmarkDeferredEditorMenuEdit(b *testing.B) {
+	editor := text.NewEditor("value")
+	b.ReportAllocs()
+	for b.Loop() {
+		edit := editor.BeginDeferredEdit()
+		if !edit.Take(editor) {
+			b.Fatal("edit ticket unexpectedly expired")
+		}
 	}
 }

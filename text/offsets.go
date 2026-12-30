@@ -8,6 +8,7 @@ import "strings"
 // copies only what changed from the store. An input method's many small edits
 // between two reads cost one rebuild, not one copy each.
 func (editor *Editor) spliceText(start, end int) {
+	editor.invalidateDeferredEdit()
 	head := editor.runes.ByteOffset(start)
 	tail := editor.runes.Bytes() - editor.runes.ByteOffset(end)
 	switch {

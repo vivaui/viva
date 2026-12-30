@@ -142,3 +142,12 @@ func TestDescribeAccessibilityNamesTheControlWithItsLabel(t *testing.T) {
 		t.Fatalf("control description = %+v", got[0])
 	}
 }
+
+func TestDescribeAccessibilityKeepsTheNameWithAnUnnamedLabel(t *testing.T) {
+	control := gfx.Hit{ID: gfx.Item(7), Role: gfx.RoleTextField, Label: "Source"}
+	anchor := gfx.Hit{ID: control.ID, IsLabel: true}
+	got := describeAccessibility(nil, []gfx.Hit{anchor, control}, gfx.ID{})
+	if len(got) != 1 || got[0].Label != "Source" {
+		t.Fatalf("an unnamed menu anchor replaced the accessible name: %+v", got)
+	}
+}
