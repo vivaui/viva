@@ -47,8 +47,8 @@ func TestGTKClipboardSensitiveWriteAndConditionalClear(t *testing.T) {
 		t.Fatalf("GTK without set_with_data = %v, want ErrUnsupported", err)
 	}
 
-	var setDataCount int32
-	clipboards.setWithData = func(clipboard, targets uintptr, count int32, get, clearFn, data uintptr) int32 {
+	var setDataCount uint32
+	clipboards.setWithData = func(clipboard, targets uintptr, count uint32, get, clearFn, data uintptr) int32 {
 		if clipboard != 17 || targets == 0 || get == 0 || clearFn == 0 {
 			t.Fatalf("unexpected set_with_data args: clipboard=%d targets=%d", clipboard, targets)
 		}
@@ -56,7 +56,7 @@ func TestGTKClipboardSensitiveWriteAndConditionalClear(t *testing.T) {
 		return 1
 	}
 	clipboards.selectionGet = func(uintptr) uintptr { return 1 }
-	clipboards.selectionSet = func(data, kind uintptr, format int32, bytes *byte, length int32) int32 { return 1 }
+	clipboards.selectionSet = func(data, kind uintptr, format int32, bytes *byte, length int32) {}
 	application.installHooks()
 	if !SupportsSensitiveClipboard() {
 		t.Fatal("GTK with set_with_data reports no sensitive clipboard support")

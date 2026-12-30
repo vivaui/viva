@@ -40,7 +40,7 @@ func TestGTKClipboardImageWriteReportsUnsupportedWithoutSetWithData(t *testing.T
 	}
 	imageWrites := 0
 	var gets []uintptr
-	clipboards.setWithData = func(clipboard, targets uintptr, count int32, get, clear, data uintptr) int32 {
+	clipboards.setWithData = func(clipboard, targets uintptr, count uint32, get, clear, data uintptr) int32 {
 		if clipboard != 17 || targets == 0 || count != 1 || get == 0 || clear == 0 {
 			t.Fatalf("unexpected set_with_data call: clipboard=%d targets=%d count=%d", clipboard, targets, count)
 		}
