@@ -4894,6 +4894,8 @@ static NSRect viva_screens_union(void) {
     int _windowMode;
     CGFloat _titlebarHeight;
     CGFloat _trafficLightScale;
+    BOOL _trafficLightsHidden;
+    BOOL _restoreTrafficLights;
     BOOL _placingTrafficLights;
     BOOL _trafficLightsPlacementPending;
     NSMutableArray<NSView *> *_titlebarWatched; /* views whose frame changes re-center the traffic lights */
@@ -4952,6 +4954,7 @@ static NSRect viva_screens_union(void) {
 - (int)setFullscreenAllMonitors;
 - (int)changeDecoration:(BOOL)decorated;
 - (void)setWindowTitle:(NSString *)title;
+- (void)setTrafficLightsHidden:(BOOL)hidden;
 - (BOOL)minimizeWindow;
 - (void)setDocumentPath:(NSString *)path edited:(BOOL)edited;
 - (void)setAlwaysOnTop:(BOOL)enabled;
@@ -5032,6 +5035,7 @@ static NSRect viva_screens_union(void) {
         _windowMode = windowMode;
         _titlebarHeight = config.titlebar_height > 0 ? config.titlebar_height : VIVA_DEFAULT_TITLEBAR_HEIGHT;
         _trafficLightScale = config.traffic_light_scale;
+        _trafficLightsHidden = config.hide_traffic_lights != 0;
         _closeInterceptEnabled = closeInterceptEnabled;
         _callbackHandle = callbackHandle;
         _hasAnchor = config.has_anchor != 0;
@@ -5388,6 +5392,12 @@ static NSRect viva_screens_union(void) {
     }
 }
 
+- (void)setTrafficLightsHidden:(BOOL)hidden {
+    _trafficLightsHidden = hidden;
+    _restoreTrafficLights = !hidden;
+    [self placeTrafficLights];
+}
+
 /* Centers the traffic lights in the app's titlebar strip and keeps them there.
  * AppKit moves the buttons back every time it lays the titlebar out (a resize,
  * becoming key, a theme change), and reports it as a frame change of the button
@@ -5402,6 +5412,13 @@ static NSRect viva_screens_union(void) {
     }
     _placingTrafficLights = YES;
     @try {
+        if ((_trafficLightsHidden || _restoreTrafficLights) && ![self isFullscreen]) {
+            for (int index = 0; index < 3; index++) {
+                NSButton *button = [_window standardWindowButton:viva_traffic_buttons[index]];
+                if (button.hidden != _trafficLightsHidden) button.hidden = _trafficLightsHidden;
+            }
+            _restoreTrafficLights = NO;
+        }
         viva_place_traffic_lights(_window, _titlebarHeight, _trafficLightScale);
     } @finally {
         _placingTrafficLights = NO;
@@ -5683,7 +5700,7 @@ static NSRect viva_screens_union(void) {
          * button back at the system's height without reporting the move as a
          * frame change, so keepTrafficLightsCentered never hears of it. */
         if (_windowMode == VIVA_WINDOW_CUSTOM_TITLEBAR) {
-            viva_place_traffic_lights(_window, _titlebarHeight, _trafficLightScale);
+            [self placeTrafficLights];
         }
     }
 }
@@ -7318,6 +7335,11 @@ void viva_view_close(void *view) {
     @autoreleasepool {
         [[(VivaMetalView *)view window] close];
     }
+}
+
+void viva_view_hide_traffic_lights(void *view, int hidden) {
+    VivaAppDelegate *delegate = (VivaAppDelegate *)[(NSView *)view window].delegate;
+    [delegate setTrafficLightsHidden:hidden != 0];
 }
 
 void viva_view_close_confirmed(void *view) {

@@ -96,6 +96,104 @@ func TestWindowButtonsSitAtTheTrailingEndOfTheStripAndAreAsTallAsIt(t *testing.T
 	}
 }
 
+func TestWindowChromeHidesAndRestoresControlsOverContent(t *testing.T) {
+	var chrome WindowChrome
+	fixture := newControlsFixture(t, func(config *Config) {
+		config.WindowChrome = func() WindowChrome { return chrome }
+		config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
+			canvas.HitWithLabel(gfx.Item(1), gfx.Rect{Width: size.Width, Height: size.Height}, "Content")
+			canvas.MoveRegion(gfx.Rect{X: 100, Y: 10, Width: 80, Height: 20})
+		}
+	})
+	p := fixture.painter
+	maxX := float32(600 - 2*WindowControlWidth + 10)
+	for _, hidden := range []bool{true, false} {
+		chrome = WindowChrome{HideControls: hidden, HideBorder: true}
+		if _, err := p.repaint(frametrace.Pointer); err != nil {
+			t.Fatal(err)
+		}
+		leading, trailing := fixture.canvas.TitlebarInsets()
+		if (leading+trailing == 0) != hidden || (fixture.canvas.TitlebarHeight() == 0) != hidden {
+			t.Fatalf("hidden=%t: insets %v, %v, height %v", hidden, leading, trailing, fixture.canvas.TitlebarHeight())
+		}
+		for button, id := range p.controls.ids {
+			_, hit := fixture.hit(button)
+			node := slices.ContainsFunc(p.accessibility, func(n platform.AccessibilityNode) bool { return n.ID == id })
+			if hit == hidden || node == hidden {
+				t.Fatalf("hidden=%t: button %d hit=%t, accessible=%t", hidden, button, hit, node)
+			}
+		}
+		if p.maxButtonAt(maxX, 18, 600, 36) == hidden || p.pressAt(120, 18) != platform.PressMove {
+			t.Fatalf("hidden=%t: wrong snap or move region", hidden)
+		}
+		fixture.click(t, maxX, 18)
+		fixture.click(t, 580, 18)
+	}
+	if fixture.toggles != 1 || fixture.shut != 1 || !slices.Equal(fixture.clicks, []gfx.ID{gfx.Item(1), gfx.Item(1)}) {
+		t.Fatalf("maximize=%d close=%d content=%v", fixture.toggles, fixture.shut, fixture.clicks)
+	}
+}
+
+func TestHiddenWindowControlsLeaveTopEdgeResizable(t *testing.T) {
+	hidden := false
+	fixture := newControlsFixture(t, func(config *Config) {
+		config.WindowChrome = func() WindowChrome { return WindowChrome{HideControls: hidden} }
+		config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
+			canvas.HitWithLabel(gfx.Item(1), gfx.Rect{Width: size.Width, Height: size.Height}, "Content")
+			canvas.HitWithOptions(gfx.Item(2), gfx.Rect{X: 100, Width: 40, Height: 20}, "Grip", gfx.HitOptions{TakesEdge: true})
+		}
+	})
+	p := fixture.painter
+	if _, err := p.pointerEvent(platform.PointerEvent{Kind: platform.PointerMove, X: 300, Y: 2}); err != nil {
+		t.Fatal(err)
+	}
+	for _, hidden = range []bool{true, false} {
+		if _, err := p.repaint(frametrace.Invalidate); err != nil {
+			t.Fatal(err)
+		}
+		if (p.pressAt(300, 2) == platform.PressClient) != hidden || (p.edge == platform.EdgeTop) != hidden {
+			t.Fatalf("hidden=%t: top press=%d, cursor edge=%d", hidden, p.pressAt(300, 2), p.edge)
+		}
+		if p.pressAt(300, platform.EdgeBorder) != platform.PressControl || p.pressAt(110, 2) != platform.PressControl {
+			t.Fatal("lost content away from the edge or a control that claims it")
+		}
+		p.maximized = true
+		p.trackEdge(true)
+		if p.pressAt(300, 2) != platform.PressControl || p.edge != platform.EdgeNone {
+			t.Fatal("a maximized window must leave the top edge to the content")
+		}
+		p.maximized = false
+	}
+}
+
+func TestWindowChromeCancelsAPressOnDisappearingButtons(t *testing.T) {
+	var chrome WindowChrome
+	fixture := newControlsFixture(t, func(config *Config) {
+		config.WindowChrome = func() WindowChrome { return chrome }
+	})
+	p := fixture.painter
+	event := platform.PointerEvent{Kind: platform.PointerDown, Button: gfx.PointerButtonPrimary, X: 580, Y: 18}
+	if _, err := p.pointerEvent(event); err != nil {
+		t.Fatal(err)
+	}
+	if !p.isWindowControl(p.pointer.PressTarget()) {
+		t.Fatal("expected an active press on the close button")
+	}
+	for _, hidden := range []bool{true, false} {
+		chrome.HideControls = hidden
+		if _, err := p.repaint(frametrace.Invalidate); err != nil {
+			t.Fatal(err)
+		}
+	}
+	event.Kind = platform.PointerUp
+	if _, err := p.pointerEvent(event); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.shut != 0 || len(fixture.clicks) != 0 {
+		t.Fatal("a cancelled press clicked after the controls reappeared")
+	}
+}
+
 func TestClickingAWindowButtonActsAndNeverReachesTheApplication(t *testing.T) {
 	fixture := newControlsFixture(t, nil)
 	fixture.click(t, 600-3*WindowControlWidth+20, 18)

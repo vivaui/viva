@@ -18,7 +18,9 @@ func TestPainterDrawsWindowBorderOnLinux(t *testing.T) {
 	}
 
 	current := Color{Red: 0.8, Green: 0.8, Blue: 0.82, Alpha: 1}
+	var chrome WindowChrome
 	config := Config{
+		WindowChrome:      func() WindowChrome { return chrome },
 		Width:             800,
 		Height:            600,
 		WindowMode:        WindowCustomTitlebar,
@@ -61,6 +63,18 @@ func TestPainterDrawsWindowBorderOnLinux(t *testing.T) {
 	if deviceHeight := rects[0].Bounds.Height * p.scale; math.Abs(float64(deviceHeight-2)) > 1e-3 {
 		t.Fatalf("windowed 200%% device height = %v, want 2", deviceHeight)
 	}
+
+	chrome.HideBorder = true
+	p.repaint(frametrace.Invalidate)
+	if len(borderRects(p.canvas)) != 0 || p.canvas.TitlebarHeight() != 36 {
+		t.Fatal("hiding just the border must leave the controls in place")
+	}
+	chrome = WindowChrome{HideControls: true}
+	p.repaint(frametrace.Invalidate)
+	if len(borderRects(p.canvas)) != 4 || p.canvas.TitlebarHeight() != 0 {
+		t.Fatal("hiding just the controls must leave the border in place")
+	}
+	chrome = WindowChrome{}
 
 	// Maximized hides border; unmaximize restores it.
 	maxHandler := p.maximizeHandler(nil)

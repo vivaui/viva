@@ -23,6 +23,12 @@ type Color struct {
 	Alpha float64
 }
 
+// WindowChrome is the custom titlebar visibility sampled for one frame.
+type WindowChrome struct {
+	HideControls bool
+	HideBorder   bool
+}
+
 // Config contains the data needed to create a native window.
 type Config struct {
 	Watermark Watermark
@@ -86,6 +92,8 @@ type Config struct {
 	// leaves the Windows system border and draws no inner border. Adapters
 	// without a border ignore it.
 	WindowBorderColor func() Color
+	// WindowChrome points to the painter's latest snapshot, read only on the window thread.
+	WindowChrome *WindowChrome
 	WindowMaterials
 	Rectangles    []render.Rectangle
 	TextLabels    []TextLabel

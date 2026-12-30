@@ -381,6 +381,7 @@ typedef struct {
     int window_mode;
     float titlebar_height;
     float traffic_light_scale;
+    int hide_traffic_lights;
     int close_intercept_enabled;
     uintptr_t callback_handle;
     // Where a panel opens: the screen rectangle of its status item, in the
@@ -507,6 +508,7 @@ int viva_view_update_rectangles(
  * renderer lost its resources; the scene must be sent again as a rebuild.
  * Returns 0 on success. */
 int viva_view_recover(void *view);
+void viva_view_hide_traffic_lights(void *view, int hidden);
 /* Sets the custom-titlebar edge color. Non-opaque colors hide the inner edge;
  * visible controls whether the edge is shown during fullscreen transitions. */
 int viva_view_set_window_border_color(

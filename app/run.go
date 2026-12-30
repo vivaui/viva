@@ -25,6 +25,12 @@ func Run(config Config) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
+	// Run has no painter, so the opening frame is the only snapshot.
+	var chrome *WindowChrome
+	if normalized.WindowMode == WindowCustomTitlebar && normalized.WindowChrome != nil {
+		initial := normalized.WindowChrome()
+		chrome = &initial
+	}
 	return runNative(platform.Config{
 		Watermark:           normalized.Watermark.platform(),
 		Title:               normalized.Title,
@@ -50,6 +56,7 @@ func Run(config Config) error {
 			Blue:  normalized.ClearColor.Blue,
 			Alpha: normalized.ClearColor.Alpha,
 		},
+		WindowChrome:          chrome,
 		WindowBorderColor:     borderColorHandler(normalized.WindowBorderColor),
 		D3D11LowMemoryUploads: normalized.D3D11LowMemoryUploads,
 	})

@@ -47,7 +47,9 @@ type painter struct {
 	// (WindowCustomTitlebar), so the window buttons cover part of it.
 	// titlebarStrip is that strip's height (Config.TitlebarHeight).
 	customTitlebar bool
+	chrome         WindowChrome
 	titlebarStrip  float32
+	windowChrome   func() WindowChrome
 	paint          func(canvas *gfx.Canvas, size gfx.Size)
 	onPointer      func(gfx.PointerEvent) gfx.EventResult
 	onKey          func(gfx.KeyEvent) gfx.EventResult
@@ -279,6 +281,7 @@ func newPainterWithClock(canvas *gfx.Canvas, config *Config, clock func() time.D
 	painter.customTitlebar = config.WindowMode == WindowCustomTitlebar
 	if painter.customTitlebar {
 		painter.titlebarStrip = (platform.Config{TitlebarHeight: config.TitlebarHeight}).TitlebarStrip()
+		painter.windowChrome = config.WindowChrome
 		painter.windowBorderColor = config.WindowBorderColor
 		if controlsDrawnByViva {
 			painter.controls = newWindowControls(config)
@@ -287,7 +290,7 @@ func newPainterWithClock(canvas *gfx.Canvas, config *Config, clock func() time.D
 	if _, err := painter.publish(); err != nil {
 		return nil, err
 	}
-	if config.Paint != nil {
+	if config.Paint != nil || painter.windowChrome != nil {
 		// Repaint once with the injected measurer so the initial frame and
 		// every later repaint agree on text widths; a pre-painted canvas from
 		// the caller would otherwise embed estimated widths.
@@ -325,13 +328,20 @@ func (painter *painter) pressAt(x, y float32) platform.PressKind {
 	if painter.fullscreen {
 		return platform.PressClient
 	}
-	return painter.focus.Router().PressAt(x, y)
+	kind := painter.focus.Router().PressAt(x, y)
+	if kind == platform.PressControl && painter.topResizeOverControl(x, y) {
+		return platform.PressClient
+	}
+	return kind
 }
 
 // maxButtonAt reports whether a window point, in logical pixels, is on the
 // maximize button Viva draws: the window controls know where their layout put
 // it, and a window without them has none.
 func (painter *painter) maxButtonAt(x, y, width, strip float32) bool {
+	if painter.controlsHidden() {
+		return false
+	}
 	if painter.controls == nil {
 		return platform.MaximizeButtonAt(x, y, width, strip)
 	}
@@ -784,7 +794,7 @@ func rangeIsSpace(value string, r text.Range) bool {
 
 // isWindowControl reports whether id is one of the window buttons Viva draws.
 func (painter *painter) isWindowControl(id gfx.ID) bool {
-	if painter.controls == nil || painter.fullscreen {
+	if painter.controls == nil || painter.controlsHidden() {
 		return false
 	}
 	_, ok := painter.controls.control(id)
@@ -1392,6 +1402,18 @@ func (painter *painter) repaint(reason frametrace.Reason) (platform.Frame, error
 	if painter.noteFrameStart != nil {
 		painter.noteFrameStart()
 	}
+	// Layout, hit testing and the native border share one snapshot, even if
+	// settling focus or hover takes another paint of the same frame.
+	if painter.windowChrome != nil {
+		next := painter.windowChrome()
+		if next != painter.chrome {
+			if next.HideControls && painter.isWindowControl(painter.pointer.PressTarget()) {
+				painter.pointer.Up()
+			}
+			painter.chrome = next
+			reason |= frametrace.Invalidate
+		}
+	}
 	painter.reasons = reason
 	painter.paintCanvas()
 	painter.settleInteraction()
@@ -1451,11 +1473,13 @@ func (painter *painter) repaintAfterInput(reason frametrace.Reason) (platform.Fr
 	return painter.repaint(reason)
 }
 
-// titlebarInsets is how much of the titlebar strip the page draws the window
-// buttons cover now: none for a window whose titlebar is the system's, and none
-// in full screen, where the buttons are not shown on the strip.
+func (painter *painter) controlsHidden() bool {
+	return painter.fullscreen || painter.chrome.HideControls
+}
+
+// titlebarInsets is how much of the page's strip the visible buttons cover.
 func (painter *painter) titlebarInsets() (leading, trailing float32) {
-	if !painter.customTitlebar || painter.fullscreen {
+	if !painter.customTitlebar || painter.controlsHidden() {
 		return 0, 0
 	}
 	leading, trailing = platformTitlebarInsets()
@@ -1467,11 +1491,9 @@ func (painter *painter) titlebarInsets() (leading, trailing float32) {
 	return leading, trailing
 }
 
-// titlebarHeight is the height of the titlebar strip the window buttons sit on
-// now: zero for a window whose titlebar is the system's, and zero in full screen,
-// where the buttons are not shown on the strip.
+// titlebarHeight is zero when the page need not leave room for buttons.
 func (painter *painter) titlebarHeight() float32 {
-	if !painter.customTitlebar || painter.fullscreen {
+	if !painter.customTitlebar || painter.controlsHidden() {
 		return 0
 	}
 	return painter.titlebarStrip
@@ -1576,10 +1598,10 @@ func (painter *painter) paintCanvas() {
 	painter.painting = true
 	painter.paint(painter.canvas, painter.size)
 	if !declaring {
-		if windowBorderDrawnByViva && painter.customTitlebar && painter.windowBorderColor != nil {
+		if windowBorderDrawnByViva && painter.customTitlebar && !painter.chrome.HideBorder && painter.windowBorderColor != nil {
 			paintWindowBorder(painter.canvas, painter.size, painter.windowBorderColor, painter.windowMaximized(), painter.fullscreen)
 		}
-		if painter.controls != nil && !painter.fullscreen {
+		if painter.controls != nil && !painter.controlsHidden() {
 			painter.controls.paint(painter.canvas, painter.size)
 		}
 		painter.canvas.EndFrame()

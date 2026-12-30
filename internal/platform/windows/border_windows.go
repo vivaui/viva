@@ -16,6 +16,8 @@ const (
 	dwmBorderColor = 34
 	// dwmColorDefault is DWMWA_COLOR_DEFAULT: the system's own border color.
 	dwmColorDefault = 0xFFFFFFFF
+	// DWMWA_COLOR_NONE suppresses the system border instead of resetting its color.
+	dwmColorNone = 0xFFFFFFFE
 	// borderColorBuild is the first Windows build whose DWM colors a window's
 	// border with DWMWA_BORDER_COLOR.
 	borderColorBuild = 22000
@@ -51,36 +53,33 @@ func windowBorderColorNative(build uint32, dwm bool) bool {
 // Older Windows builds have no system border color, so the renderer draws the
 // opaque edge one device pixel inside the content area, as macOS draws its
 // one-point edge. Material-backed windows and ones that name no opaque color
-// keep the system's border.
-func (state *windowState) applyBorderColor() {
+// keep the system's border unless explicitly hidden. Only changes to the
+// renderer's inner edge require an application repaint.
+func (state *windowState) applyBorderColor() bool {
 	if state.window == 0 {
-		return
+		return false
 	}
-	color, colored := windowBorder(state.config, state.customFrame(), state.backdropActive)
 	if !nativeWindowBorderColor() {
+		color, colored := windowBorder(state.config, state.customFrame(), state.backdropActive)
 		visible := colored && !state.fullscreen.Load() && !state.zoomed()
-		state.renderer.configureWindowBorder(color, visible)
-		return
+		return state.renderer.configureWindowBorder(color, visible)
 	}
-	value := uint32(dwmColorDefault)
-	if colored {
-		value = colorRef(color)
+	value, override := windowBorderColor(state.config, state.customFrame(), state.backdropActive)
+	if state.borderColored == override && (!override || state.borderColor == value) {
+		return false
 	}
-	if !colored && !state.borderColored {
-		return
+	status, _, _ := dwmSetWindowAttribute.Call(state.window, dwmBorderColor, uintptr(unsafe.Pointer(&value)), unsafe.Sizeof(value))
+	if status == 0 {
+		state.borderColored, state.borderColor = override, value
 	}
-	if state.borderColored == colored && state.borderColor == value {
-		return
-	}
-	state.borderColored, state.borderColor = colored, value
-	dwmSetWindowAttribute.Call(state.window, dwmBorderColor, uintptr(unsafe.Pointer(&value)), unsafe.Sizeof(value))
+	return false
 }
 
 // windowBorder is the color a window asks for its border to have, and whether
 // it asks for one at all: a custom-titlebar window that is not backed by a
 // material and whose edge color is opaque.
 func windowBorder(config platform.Config, customFrame, backdropActive bool) (platform.Color, bool) {
-	if !customFrame || backdropActive {
+	if !customFrame || backdropActive || (config.WindowChrome != nil && config.WindowChrome.HideBorder) {
 		return platform.Color{}, false
 	}
 	color := config.ClearColor
@@ -93,8 +92,11 @@ func windowBorder(config platform.Config, customFrame, backdropActive bool) (pla
 	return color, true
 }
 
-// windowBorderColor is windowBorder in the COLORREF DwmSetWindowAttribute takes.
+// windowBorderColor returns the DWM value and whether it overrides the default.
 func windowBorderColor(config platform.Config, customFrame, backdropActive bool) (uint32, bool) {
+	if customFrame && config.WindowChrome != nil && config.WindowChrome.HideBorder {
+		return dwmColorNone, true
+	}
 	color, colored := windowBorder(config, customFrame, backdropActive)
 	if !colored {
 		return dwmColorDefault, false
@@ -102,22 +104,22 @@ func windowBorderColor(config platform.Config, customFrame, backdropActive bool)
 	return colorRef(color), true
 }
 
-// configureWindowBorder sets the inner border drawn over the scene. It changes
-// only with the theme, window state or full screen, so a changed edge repaints
-// the whole window, whose outer row and column it occupies.
-func (renderer *renderer) configureWindowBorder(color platform.Color, visible bool) {
+// A change to the inner edge repaints the whole window, whose outer row and
+// column it occupies, even if the scene itself did not change.
+func (renderer *renderer) configureWindowBorder(color platform.Color, visible bool) bool {
 	var next [4]float32
 	if visible {
 		next = [4]float32{float32(color.Red), float32(color.Green), float32(color.Blue), float32(color.Alpha)}
 	}
 	if renderer.border.visible == visible && (!visible || renderer.border.color == next) {
-		return
+		return false
 	}
 	renderer.border.visible = visible
 	if visible {
 		renderer.border.color = next
 	}
 	renderer.markDamageAll()
+	return true
 }
 
 // ensureWindowBorderBuffer makes the small structured buffer the border's

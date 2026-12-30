@@ -2,15 +2,17 @@ package app
 
 import "github.com/vivaui/viva/internal/platform"
 
-// trackEdge follows which resize edge of a window with Viva-drawn controls the
-// pointer is over, and reports whether that changed. The top edge yields to any
-// control under the pointer, as it does when pressed; the sides and the bottom
-// yield only to a control that keeps the edge for itself (see
-// gfx.HitOptions.TakesEdge), as a scrollbar drawn to the frame does.
+// A page filling the hidden strip would otherwise take the entire top grip.
+// The native press and the resize cursor must agree on that exception.
+func (painter *painter) topResizeOverControl(x, y float32) bool {
+	return painter.chrome.HideControls && y < platform.EdgeBorder && !painter.maximized && !painter.takesEdgeAt(x, y)
+}
+
+// trackEdge reports whether the pointer moved to a different resize edge.
 func (painter *painter) trackEdge(inside bool) bool {
 	next := platform.EdgeNone
-	if painter.controls != nil && inside && !painter.controls.maximized() {
-		overControl := !painter.pointer.Hovered().IsZero()
+	if painter.controls != nil && inside && !painter.fullscreen && !painter.windowMaximized() {
+		overControl := !painter.pointer.Hovered().IsZero() && !painter.topResizeOverControl(painter.pointerAt.X, painter.pointerAt.Y)
 		// Only the sides and the bottom read the flag, so ask only near them:
 		// the walk costs O(regions) and this runs on every pointer move.
 		nearEdge := painter.pointerAt.X < platform.EdgeBorder ||

@@ -179,8 +179,7 @@ type windowState struct {
 	imeTarget                    text.Range
 	imeHasTarget                 bool
 	titlebarThemed, titlebarDark bool
-	// borderColored says the window's border was given an application color,
-	// and borderColor is that color; see applyBorderColor.
+	// borderColored records a DWM override, including DWMWA_COLOR_NONE.
 	borderColored bool
 	borderColor   uint32
 	web           *webHost
@@ -1479,7 +1478,7 @@ func (state *windowState) frameWithTextAndCancel(frame platform.Frame, err error
 	if err == nil {
 		transparencyChanged = state.applyTransparency()
 		state.applyBackdrop()
-		state.applyBorderColor()
+		borderChanged := state.applyBorderColor()
 		var dirty bool
 		frame, dirty, err = state.prepareFrameWithCancel(frame, nativeVisualChanged, cancelNative)
 		if err == errSupersededTextFrame {
@@ -1497,7 +1496,7 @@ func (state *windowState) frameWithTextAndCancel(frame platform.Frame, err error
 			err = state.applyFrame(frame)
 		}
 		if err == nil {
-			if dirty || transparencyChanged {
+			if dirty || transparencyChanged || borderChanged {
 				state.paintPending = true
 				invalidateRect.Call(state.window, 0, 0)
 			} else if !state.paintPending && !state.sizing && !state.resizePending {

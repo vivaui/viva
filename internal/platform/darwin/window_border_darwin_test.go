@@ -18,6 +18,14 @@ func TestWindowBorderNeedsAnExplicitColor(t *testing.T) {
 	if got, visible := state.windowBorder(); !visible || got != color {
 		t.Fatalf("window border = %v, visible %v; want %v, visible", got, visible, color)
 	}
+	state.windowChrome = &platform.WindowChrome{HideBorder: true}
+	if _, visible := state.windowBorder(); visible {
+		t.Fatal("the inner stroke remained visible with HideBorder")
+	}
+	state.windowChrome.HideBorder = false
+	if got, visible := state.windowBorder(); !visible || got != color {
+		t.Fatal("the inner stroke did not return")
+	}
 	state.fullscreen = true
 	if _, visible := state.windowBorder(); visible {
 		t.Fatal("a fullscreen window must draw no border")

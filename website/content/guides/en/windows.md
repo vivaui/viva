@@ -25,6 +25,8 @@ Every window has its own canvas, paint callback, focus, input state and close ha
 
 With a custom title bar the window buttons are the system's on macOS and are drawn by Viva on Windows and Linux. Either way they cover part of the strip, so ask `ui.TitlebarInsets()` how much and keep your own content clear of it. `Config.TitlebarHeight` sets the strip's height (where Viva puts its buttons and the traffic lights); the window moves from the row you mark `MovesWindow`, controls inside it keep their own clicks, and a menu or dialog open over it is dismissed by a click there, with the window moving once the pointer drags. `Config.WindowControls` styles the buttons Viva draws so they follow your theme.
 
+To hide the controls and border without going fullscreen, set `Config.WindowChrome` on a `WindowCustomTitlebar` window. For example, return `app.WindowChrome{HideControls: !showBar, HideBorder: true}` and request a repaint when `showBar` changes. Hidden buttons take no clicks or titlebar space. The resize edges and your move regions still work. The page decides whether to draw its own bar and how to bring it back. Return `app.WindowChrome{}` to restore the defaults.
+
 ## Fullscreen
 
 Call `window.SetFullscreen(true)` to enter native fullscreen and

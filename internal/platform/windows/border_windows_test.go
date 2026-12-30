@@ -3,6 +3,7 @@ package windows
 import (
 	"errors"
 	"image"
+	"runtime"
 	"testing"
 
 	"github.com/vivaui/viva/internal/platform"
@@ -72,6 +73,65 @@ func TestWindowBorderColorFollowsTheWindowEdge(t *testing.T) {
 				t.Fatalf("windowBorderColor = %#08x, %v; want %#08x, %v", color, colored, test.wantColor, test.wantColored)
 			}
 		})
+	}
+}
+
+func TestNativeWindowDecorationHiddenBorder(t *testing.T) {
+	chrome := platform.WindowChrome{HideBorder: true}
+	config := platform.Config{WindowChrome: &chrome, ClearColor: platform.Color{Red: 1, Alpha: 1}}
+	var renderer renderer
+	if !renderer.configureWindowBorder(config.ClearColor, true) {
+		t.Fatal("missing initial border repaint")
+	}
+	if !renderer.configureWindowBorder(windowBorder(config, true, false)) || renderer.border.visible {
+		t.Fatal("hiding the inner edge alone must trigger a repaint")
+	}
+	if renderer.configureWindowBorder(windowBorder(config, true, false)) {
+		t.Fatal("unchanged hidden border requested another repaint")
+	}
+	for _, backdrop := range []bool{false, true} {
+		if value, override := windowBorderColor(config, true, backdrop); !override || value != 0xfffffffe {
+			t.Fatalf("hidden DWM border = %#x, override=%t", value, override)
+		}
+	}
+	if value, override := windowBorderColor(config, false, false); override || value != dwmColorDefault {
+		t.Fatal("changed a system titlebar")
+	}
+	chrome.HideBorder = false
+	if !renderer.configureWindowBorder(windowBorder(config, true, false)) || !renderer.border.visible {
+		t.Fatal("failed to restore the renderer's border")
+	}
+	if value, override := windowBorderColor(config, true, true); override || value != dwmColorDefault {
+		t.Fatal("failed to restore the system color")
+	}
+	if value, override := windowBorderColor(config, true, false); !override || value != colorRef(config.ClearColor) {
+		t.Fatal("failed to restore the application color")
+	}
+}
+
+func TestNativeWindowDecorationBorderRoundTrip(t *testing.T) {
+	runtime.LockOSThread()
+	t.Cleanup(runtime.UnlockOSThread)
+	var chrome platform.WindowChrome
+	state := &windowState{window: staticWindow(t), config: platform.Config{
+		WindowMode: platform.WindowCustomTitlebar, WindowChrome: &chrome,
+		ClearColor: platform.Color{Blue: 1, Alpha: 1},
+	}}
+	for _, hidden := range []bool{false, true, false} {
+		chrome.HideBorder = hidden
+		repaint := state.applyBorderColor()
+		if nativeWindowBorderColor() {
+			want := colorRef(state.config.ClearColor)
+			if hidden {
+				want = dwmColorNone
+			}
+			// The cache only advances when DwmSetWindowAttribute succeeds.
+			if !state.borderColored || state.borderColor != want || repaint {
+				t.Fatalf("hidden=%t: DWM override=%t color=%#x repaint=%t", hidden, state.borderColored, state.borderColor, repaint)
+			}
+		} else if !repaint || state.renderer.border.visible == hidden {
+			t.Fatalf("hidden=%t: renderer visible=%t repaint=%t", hidden, state.renderer.border.visible, repaint)
+		}
 	}
 }
 

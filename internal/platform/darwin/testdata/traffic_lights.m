@@ -227,6 +227,20 @@ int main(void) {
         assertAligned(window, "after the title changed again");
         assert(fabs(NSWidth(scaledClose.frame) / NSWidth(scaledClose.bounds) - compactScale) < 0.01);
 
+        NSRect before = window.frame;
+        viva_view_hide_traffic_lights(window.contentView, 1);
+        [delegate setWindowTitle:@"Hidden controls"];
+        settle();
+        for (int i = 0; i < 3; i++) {
+            assert([window standardWindowButton:viva_traffic_buttons[i]].hidden);
+        }
+        viva_view_hide_traffic_lights(window.contentView, 0);
+        assertCenter(window, 18, "after revealing the controls");
+        for (int i = 0; i < 3; i++) {
+            assert(![window standardWindowButton:viva_traffic_buttons[i]].hidden);
+        }
+        assert(NSEqualRects(window.frame, before));
+
         [delegate setAlwaysOnTop:YES];
         assert(window.level == NSFloatingWindowLevel);
         [delegate setAlwaysOnTop:NO];
