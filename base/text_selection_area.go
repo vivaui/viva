@@ -307,7 +307,7 @@ func (s *TextSelectionState) followFocus(focused gfx.ID) {
 
 func (s *TextSelectionState) copy() {
 	if value := s.Text(); value != "" && s.page != nil && s.page.clipboard != nil {
-		_ = s.page.clipboard.SetClipboardText(value)
+		writeClipboardText(s.page.clipboard, value)
 	}
 }
 

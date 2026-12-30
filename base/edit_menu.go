@@ -3,6 +3,7 @@ package base
 import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"github.com/vivaui/viva/window"
 )
 
 // EditMenuLabels are the words of the menu a TextField or TextArea opens on a
@@ -94,30 +95,77 @@ func (p *Page) declareEditMenu(entry *fieldEntry, labels EditMenuLabels) {
 		editable := !readOnly && !composing
 		if !secure {
 			if menu.Item(labels.Cut).Keys(Primary, "x").Disabled(!selected || !editable).Clicked() && chosen() {
-				if p.clipboard.SetClipboardText(selectedText(editor, selection)) == nil {
-					editor.Paste("")
+				value := selectedText(editor, selection)
+				rev := editor.Revision()
+				applyCut := func() {
+					if p.closed || entry.disabled || entry.readOnly || entry.secure {
+						return
+					}
+					current := field.ensure()
+					if current != editor || current.Revision() != rev || current.SelectionCount() != 1 {
+						return
+					}
+					if _, composing := current.Composition(); composing {
+						return
+					}
+					current.Paste("")
+				}
+				if async, ok := p.clipboard.(window.AsyncClipboard); ok {
+					_ = async.SetClipboardTextAsync(value, func(err error) {
+						if err != nil {
+							return
+						}
+						applyCut()
+						p.wake()
+					})
+				} else if p.clipboard.SetClipboardText(value) == nil {
+					applyCut()
 				}
 			}
 			if menu.Item(labels.Copy).Keys(Primary, "c").Disabled(!selected).Clicked() && chosen() {
-				_ = p.clipboard.SetClipboardText(selectedText(editor, selection))
+				writeClipboardText(p.clipboard, selectedText(editor, selection))
 			}
 		}
 		if menu.Item(labels.Paste).Keys(Primary, "v").Disabled(!editable).Clicked() && chosen() {
-			value, err := p.clipboard.ClipboardText()
-			if err != nil {
-				value = ""
+			rev := editor.Revision()
+			applyPaste := func(value string) {
+				if p.closed || entry.disabled || entry.readOnly {
+					return
+				}
+				current := field.ensure()
+				if current != editor || current.Revision() != rev {
+					return
+				}
+				if _, composing := current.Composition(); composing {
+					return
+				}
+				folded := value
+				if !entry.area {
+					folded = text.SingleLine(value)
+				}
+				switch paste := p.fieldPaste(id); {
+				case value != "" && folded == "":
+					// None of the text is left on one line: there is nothing to paste.
+				case paste != nil && paste(folded):
+					// Box.OnPaste took it, as it takes a paste from the keyboard.
+				case folded != "":
+					current.Paste(folded)
+				}
 			}
-			folded := value
-			if !entry.area {
-				folded = text.SingleLine(value)
-			}
-			switch paste := p.fieldPaste(id); {
-			case value != "" && folded == "":
-				// None of the text is left on one line: there is nothing to paste.
-			case paste != nil && paste(folded):
-				// Box.OnPaste took it, as it takes a paste from the keyboard.
-			case folded != "":
-				editor.Paste(folded)
+			if async, ok := p.clipboard.(window.AsyncClipboard); ok {
+				_ = async.ClipboardTextAsync(func(value string, err error) {
+					if err != nil {
+						return
+					}
+					applyPaste(value)
+					p.wake()
+				})
+			} else {
+				value, err := p.clipboard.ClipboardText()
+				if err != nil {
+					value = ""
+				}
+				applyPaste(value)
 			}
 		}
 		menu.Separator()
@@ -125,6 +173,20 @@ func (p *Page) declareEditMenu(entry *fieldEntry, labels EditMenuLabels) {
 			editor.SetSelection(text.Range{Start: 0, End: editor.RuneCount()})
 		}
 	})
+}
+
+func (p *Page) wake() {
+	if p.invalidator != nil {
+		p.invalidator.Invalidate()
+	}
+}
+
+func writeClipboardText(clipboard window.Clipboard, value string) {
+	if async, ok := clipboard.(window.AsyncClipboard); ok {
+		_ = async.SetClipboardTextAsync(value, func(error) {})
+		return
+	}
+	_ = clipboard.SetClipboardText(value)
 }
 
 // selectedText is the text of selection, a range of runes of editor.

@@ -101,8 +101,13 @@ func (editor *Editor) editBlock(target Range, replacement []rune, anchor, caret 
 	before := editor.selectionState()
 	change := editor.replace(target, string(replacement), false)
 	editor.clearSecondary()
-	editor.anchor = clamp(anchor, 0, editor.runes.Len())
-	editor.caret = clamp(caret, 0, editor.runes.Len())
+	nextAnchor := clamp(anchor, 0, editor.runes.Len())
+	nextCaret := clamp(caret, 0, editor.runes.Len())
+	if editor.anchor != nextAnchor || editor.caret != nextCaret || editor.composing {
+		editor.revision++
+	}
+	editor.anchor = nextAnchor
+	editor.caret = nextCaret
 	editor.composing = false
 	editor.releaseCompositionHistory()
 	editor.record(change, before, editor.selectionState(), editSeparate)

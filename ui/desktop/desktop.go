@@ -57,7 +57,7 @@ func Configure(page *ui.Page, config app.Config) app.Config {
 	attached := ui.Host{
 		Tree: config.Tree, Paint: config.Paint, TextInput: config.TextInput,
 		OnScroll: config.OnScroll, OnKey: config.OnKey, OnShortcut: config.OnShortcut, OnPointer: config.OnPointer,
-		OnFileDrop: config.OnFileDrop, Clipboard: systemClipboard{}, ThreadID: app.ThreadID,
+		OnFileDrop: config.OnFileDrop, Clipboard: defaultClipboard(), ThreadID: app.ThreadID,
 	}
 	page.Attach(&attached)
 	config.Tree, config.Paint, config.TextInput = attached.Tree, attached.Paint, attached.TextInput
@@ -103,6 +103,22 @@ type systemClipboard struct{}
 func (systemClipboard) ClipboardText() (string, error)        { return app.ClipboardText() }
 func (systemClipboard) SetClipboardText(text string) error    { return app.SetClipboardText(text) }
 func (systemClipboard) SetPrimarySelection(text string) error { return app.SetPrimarySelection(text) }
+
+type systemAsyncClipboard struct{ systemClipboard }
+
+func (systemAsyncClipboard) ClipboardTextAsync(done func(string, error)) error {
+	return app.ClipboardTextAsync(done)
+}
+func (systemAsyncClipboard) SetClipboardTextAsync(text string, done func(error)) error {
+	return app.SetClipboardTextAsync(text, done)
+}
+
+func defaultClipboard() window.Clipboard {
+	if !app.Supports(app.CapabilityClipboardText) && app.Supports(app.CapabilityClipboardTextAsync) {
+		return systemAsyncClipboard{}
+	}
+	return systemClipboard{}
+}
 
 // systemAppearance is the platform's appearance, which a window page follows.
 func systemAppearance() window.Appearance { return app.SystemAppearance() }

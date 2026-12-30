@@ -5,6 +5,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/window"
 )
 
 // MenuLabels names the editor actions. Empty labels use English. The clipboard
@@ -99,13 +100,31 @@ func (m *Menu) declareRows(menu *ui.MenuItems) {
 	copyText := item(edit.Copy, "", "c", ui.Primary, selected)
 	if cut || copyText {
 		value := doc.String()[doc.ByteOffset(sel.Start):doc.ByteOffset(sel.End)]
-		if clipboard.SetClipboardText(value) == nil && cut {
+		if async, ok := clipboard.(window.AsyncClipboard); ok {
+			rev := doc.Revision()
+			_ = async.SetClipboardTextAsync(value, func(err error) {
+				if err != nil || !cut || m.document != doc || m.ReadOnly || doc.Revision() != rev || doc.SelectionCount() != 1 {
+					return
+				}
+				if _, composing := doc.Composition(); composing {
+					return
+				}
+				doc.Paste("")
+				reveal()
+			})
+		} else if clipboard.SetClipboardText(value) == nil && cut {
 			doc.Paste("")
 			reveal()
 		}
 	}
 	if item(edit.Paste, "", "v", ui.Primary, writable && clipboard != nil) {
-		if value, err := clipboard.ClipboardText(); err == nil && value != "" {
+		applyPaste := func(value string, rev uint64) {
+			if value == "" || m.document != doc || m.ReadOnly || doc.Revision() != rev || doc.SelectionCount() != 1 {
+				return
+			}
+			if _, composing := doc.Composition(); composing {
+				return
+			}
 			if m.FilterPaste != nil {
 				value = m.FilterPaste(value)
 			}
@@ -113,6 +132,17 @@ func (m *Menu) declareRows(menu *ui.MenuItems) {
 				doc.Paste(value)
 				reveal()
 			}
+		}
+		rev := doc.Revision()
+		if async, ok := clipboard.(window.AsyncClipboard); ok {
+			_ = async.ClipboardTextAsync(func(value string, err error) {
+				if err != nil {
+					return
+				}
+				applyPaste(value, rev)
+			})
+		} else if value, err := clipboard.ClipboardText(); err == nil {
+			applyPaste(value, rev)
 		}
 	}
 	if item(edit.SelectAll, "", "a", ui.Primary, !composing && doc.RuneCount() > 0) {

@@ -670,6 +670,7 @@ func (editor *Editor) applyCompositionUpdate(state *compositionState, event Comp
 	selected := normalizeRange(event.Selected, len(text))
 	editor.anchor = insertStart + selected.Start
 	editor.caret = insertStart + selected.End
+	editor.revision++
 	if state.unitStart >= 0 && state.unitStart < len(editor.history) {
 		// The merged tentative unit must restore the event's final Selected on
 		// Redo, not the transient caret left by the last scalar insertion.

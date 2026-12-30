@@ -128,7 +128,8 @@ type Editor struct {
 	textBase                         bool
 	keepPrefixBytes, keepSuffixBytes int
 
-	journal *editJournal
+	journal  *editJournal
+	revision uint64
 	// rollback is the composition planner's reading of the text before the
 	// tentative suffix, reused from event to event.
 	rollback rolledBackText
@@ -165,6 +166,16 @@ func (editor *Editor) start(initial string) {
 	editor.runes, editor.textValid = newRuneStore(initial)
 	editor.text = initial
 	editor.anchor, editor.caret = editor.runes.Len(), editor.runes.Len()
+	editor.revision++
+}
+
+// Revision returns a monotonically increasing counter incremented whenever
+// the editor's text, selection, caret, secondary selections, or composition
+// state changes. Asynchronous callers (such as Web clipboard reads and writes)
+// compare Revision before and after awaiting completion so intervening edits
+// invalidate the result even if undone back to the same text and selection.
+func (editor *Editor) Revision() uint64 {
+	return editor.revision
 }
 
 // String returns the current UTF-8 text. The conversion is cached until the
@@ -256,6 +267,7 @@ func (editor *Editor) SetSelection(selection Range) {
 	editor.sealTentativeHistory()
 	anchor := clamp(selection.Start, 0, editor.runes.Len())
 	caret := clamp(selection.End, 0, editor.runes.Len())
+	changed := editor.anchor != anchor || editor.caret != caret || editor.composing || len(editor.secondary) > 0
 	if editor.anchor != anchor || editor.caret != caret || editor.composing {
 		editor.BreakUndoGroup()
 	}
@@ -264,6 +276,9 @@ func (editor *Editor) SetSelection(selection Range) {
 	editor.clearSecondary()
 	editor.composing = false
 	editor.releaseCompositionHistory()
+	if changed {
+		editor.revision++
+	}
 }
 
 // MoveTo puts the caret at rune index, or with extend moves it there from where
@@ -274,6 +289,7 @@ func (editor *Editor) SetSelection(selection Range) {
 func (editor *Editor) MoveTo(index int, extend bool) {
 	editor.sealTentativeHistory()
 	editor.BreakUndoGroup()
+	beforeAnchor, beforeCaret, wasComposing, hadSecondary := editor.anchor, editor.caret, editor.composing, len(editor.secondary) > 0
 	index = clamp(index, 0, editor.runes.Len())
 	if extend {
 		editor.caret = index
@@ -283,6 +299,9 @@ func (editor *Editor) MoveTo(index int, extend bool) {
 	editor.clearSecondary()
 	editor.composing = false
 	editor.releaseCompositionHistory()
+	if editor.anchor != beforeAnchor || editor.caret != beforeCaret || wasComposing || hadSecondary {
+		editor.revision++
+	}
 }
 
 // Composition returns the active marked-text range.
@@ -379,17 +398,24 @@ func (editor *Editor) SetMarkedText(value string, selected Range) {
 		editor.releaseCompositionHistory()
 		return
 	}
+	prevComp, prevAnchor, prevCaret := editor.composition, editor.anchor, editor.caret
 	editor.composition = Range{Start: target.Start, End: target.Start + inserted}
 	editor.composing = true
 	selected = normalizeRange(selected, inserted)
 	editor.anchor = target.Start + selected.Start
 	editor.caret = target.Start + selected.End
+	if !wasComposing || editor.composition != prevComp || editor.anchor != prevAnchor || editor.caret != prevCaret {
+		editor.revision++
+	}
 	editor.record(change, before, editor.selectionState(), editComposition)
 }
 
 // Unmark commits the current marked text without changing it.
 func (editor *Editor) Unmark() {
 	editor.sealTentativeHistory()
+	if editor.composing {
+		editor.revision++
+	}
 	editor.composing = false
 	editor.releaseCompositionHistory()
 	editor.BreakUndoGroup()
@@ -440,6 +466,7 @@ func (editor *Editor) CancelComposition() bool {
 	editor.historyIndex = historyIndex
 	editor.historyRunes = historyRunes
 	editor.coalescing = coalescing
+	editor.revision++
 	return true
 }
 
@@ -582,6 +609,9 @@ func (editor *Editor) deleteSelectionOrComposition() bool {
 }
 
 func (editor *Editor) collapse(index int) {
+	if editor.anchor != index || editor.caret != index {
+		editor.revision++
+	}
 	editor.anchor = index
 	editor.caret = index
 	editor.clearSecondary()
@@ -801,8 +831,13 @@ func (editor *Editor) selectionState() editorSelection {
 }
 
 func (editor *Editor) restoreSelection(selection editorSelection) {
-	editor.anchor = clamp(selection.anchor, 0, editor.runes.Len())
-	editor.caret = clamp(selection.caret, 0, editor.runes.Len())
+	anchor := clamp(selection.anchor, 0, editor.runes.Len())
+	caret := clamp(selection.caret, 0, editor.runes.Len())
+	if editor.anchor != anchor || editor.caret != caret || editor.composing || len(editor.secondary) > 0 {
+		editor.revision++
+	}
+	editor.anchor = anchor
+	editor.caret = caret
 	editor.clearSecondary()
 	editor.composing = false
 	editor.releaseCompositionHistory()
@@ -1059,6 +1094,9 @@ func (editor *Editor) replaceExact(start, removed int, replacement []rune) {
 	}
 	editor.spliceText(start, end)
 	editor.runes.Replace(start, end, replacement)
+	if start < end || len(replacement) > 0 {
+		editor.revision++
+	}
 	editor.lastReplaceStart = start
 	editor.recordEdit(edit)
 	if lines != nil {

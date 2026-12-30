@@ -178,6 +178,9 @@ func (editor *Editor) installSelections(states []editorSelection, main int, brea
 	if changed && breakUndo {
 		editor.BreakUndoGroup()
 	}
+	if changed || editor.composing {
+		editor.revision++
+	}
 	editor.anchor, editor.caret = primary.anchor, primary.caret
 	editor.secondary = append(editor.secondary[:0], secondary...)
 	editor.composing = false
@@ -190,6 +193,7 @@ func (editor *Editor) clearSecondary() {
 	if len(editor.secondary) > 0 {
 		clear(editor.secondary)
 		editor.secondary = editor.secondary[:0]
+		editor.revision++
 	}
 }
 
