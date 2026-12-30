@@ -15,7 +15,7 @@ import (
 
 const wmQuit = 0x0012
 
-func registerSessionTestClass(t *testing.T, className string) (*uint16, uintptr, func()) {
+func registerSessionTestClass(t testing.TB, className string) (*uint16, uintptr, func()) {
 	t.Helper()
 	callbackOnce.Do(func() { callback = syscall.NewCallback(windowProc) })
 	name, err := syscall.UTF16PtrFromString(className)
@@ -37,7 +37,7 @@ func registerSessionTestClass(t *testing.T, className string) (*uint16, uintptr,
 	}
 }
 
-func openHiddenTestWindow(t *testing.T, application *windowsApplication, className *uint16, instance uintptr, config platform.Config) (*windowState, uintptr) {
+func openHiddenTestWindow(t testing.TB, application *windowsApplication, className *uint16, instance uintptr, config platform.Config) (*windowState, uintptr) {
 	t.Helper()
 	state := &windowState{
 		application: application,

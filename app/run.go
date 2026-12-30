@@ -29,6 +29,7 @@ func Run(config Config) error {
 		Watermark:           normalized.Watermark.platform(),
 		Title:               normalized.Title,
 		Class:               normalized.Class,
+		TaskbarRelaunchName: normalized.TaskbarRelaunchName,
 		Icon:                normalized.Icon.platform(),
 		Width:               normalized.Width,
 		Height:              normalized.Height,

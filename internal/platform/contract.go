@@ -31,6 +31,8 @@ type Config struct {
 	// windows of one application together under a launcher entry (the X11
 	// WM_CLASS). Empty means the executable's file name.
 	Class string
+	// TaskbarRelaunchName supplies the display name for Windows taskbar relaunch.
+	TaskbarRelaunchName string
 	// Icon is the application's picture where the desktop shows one for a
 	// window: the taskbar and Alt+Tab on Windows, the taskbar and the title
 	// bar on X11. Zero means none.
