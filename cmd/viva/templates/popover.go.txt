@@ -71,6 +71,9 @@ type PopoverOptions struct {
 	// Headerless starts the body at the surface's padding: a caller whose
 	// content names itself needs no title row above it.
 	Headerless bool
+	// NoPadding removes the panel's outer inset even when Padding is set.
+	// The gap between the header and the body stays at the theme's PadSurface.
+	NoPadding bool
 	// Padding insets the body from the surface edge. Zero uses the theme's
 	// PadSurface; a menu-like popover passes DropdownMenuPadding so its rows
 	// line up with the menus around it.
@@ -148,7 +151,9 @@ func (popover Popover) Begin(title, description string) PopoverLayout {
 	}
 	metrics := popover.theme.Metrics
 	padding := popover.options.Padding
-	if padding <= 0 {
+	if popover.options.NoPadding {
+		padding = 0
+	} else if padding <= 0 {
 		padding = metrics.PadSurface
 	}
 	var scratch overlayLines
@@ -159,7 +164,7 @@ func (popover Popover) Begin(title, description string) PopoverLayout {
 		lines = overlayWrap(popover.canvas, &scratch, description, metrics.FontSizeM, gfx.WeightRegular, width-2*padding)
 		headerHeight = popoverHeaderHeight(metrics, len(lines))
 	}
-	content, side := popover.contentBounds(width, headerHeight)
+	content, side := popover.contentBounds(width, headerHeight, padding)
 	if !popover.options.Instant {
 		popover.canvas.BeginPresence(overlayKey(popover.options.DismissID, popover.options.Scope), overlaySurfacePart,
 			popupPresence(popover.theme, overlayDuration, side), popupPivot(content, side, popover.anchor))
@@ -238,18 +243,13 @@ func (popover Popover) contentWidth() float32 {
 
 // contentBounds places the popover beside its anchor, on the opposite side when
 // the requested one has no room (see PlaceOverlay).
-func (popover Popover) contentBounds(width, headerHeight float32) (gfx.Rect, OverlaySide) {
-	metrics := popover.theme.Metrics
-	padding := popover.options.Padding
-	if padding <= 0 {
-		padding = metrics.PadSurface
-	}
+func (popover Popover) contentBounds(width, headerHeight, padding float32) (gfx.Rect, OverlaySide) {
 	height := popover.options.ContentSize.Height
 	if height <= 0 {
 		height = 2*padding + headerHeight
 		if popover.options.BodyHeight > 0 {
 			if headerHeight > 0 {
-				height += popoverBodyGap(metrics)
+				height += popoverBodyGap(popover.theme.Metrics)
 			}
 			height += popover.options.BodyHeight
 		}

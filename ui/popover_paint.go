@@ -60,7 +60,9 @@ func framePopover(f *Frame, Anchor base.PopupAnchor, spec PopoverSpec) Box {
 	}
 	b.N().PlaceShift = spec.AlignOffset
 	padding := spec.Padding
-	if padding <= 0 {
+	if spec.NoPadding {
+		padding = 0
+	} else if padding <= 0 {
 		padding = metrics.PadSurface
 	}
 	b.Width(width).Pad(padding).Gap(metrics.GapItem).

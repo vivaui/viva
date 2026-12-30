@@ -501,15 +501,15 @@ func popoverHeader(spec PopoverSpec) {
 	// The panel's gap is GapItem; a header is a surface padding above its body, as
 	// components.Popover has it.
 	gap := c.f.Palette.Metrics
-	padding := spec.Padding
-	if padding <= 0 {
-		padding = gap.PadSurface
+	bodyGap := spec.Padding
+	if spec.NoPadding || bodyGap <= 0 {
+		bodyGap = gap.PadSurface
 	}
 	weight := spec.TitleWeight
 	if weight == 0 {
 		weight = gfx.WeightMedium
 	}
-	Column().FillWidth().Gap(4).MarginBottom(padding - gap.GapItem).Children(func() {
+	Column().FillWidth().Gap(4).MarginBottom(bodyGap - gap.GapItem).Children(func() {
 		if spec.Title != "" {
 			Text(spec.Title).Weight(weight)
 		}

@@ -84,6 +84,16 @@ func TestPopoverPaddingOverridesTheSurfaceInset(t *testing.T) {
 	}
 }
 
+func TestPopoverNoPaddingFitsTheBodyEdgeToEdge(t *testing.T) {
+	var canvas gfx.Canvas
+	layout := BeginPopover(&canvas, gfx.LightTheme(), gfx.Rect{Width: 640, Height: 480}, gfx.Rect{X: 200, Y: 100, Width: 80, Height: 32}, PopoverOptions{
+		Headerless: true, NoPadding: true, BodyHeight: 50, ContentSize: gfx.Size{Width: 200},
+	}).Paint("", "")
+	if layout.Body != layout.Content || layout.Content.Width != 200 || layout.Content.Height != 50 {
+		t.Fatalf("body %+v should fill a 200 by 50 panel, got %+v", layout.Body, layout.Content)
+	}
+}
+
 // Instant only removes the entrance motion: the surface and its content keep
 // the same geometry.
 func TestPopoverInstantKeepsTheLayout(t *testing.T) {

@@ -53,14 +53,15 @@ func TestPopoverHeaderAndFixedBody(t *testing.T) {
 // it: the space between description and body follows the theme's PadSurface, not
 // the panel's item gap.
 func TestPopoverHeaderToBodyFollowsSurfacePadding(t *testing.T) {
-	gapFor := func(Pad float32) float32 {
+	gapFor := func(pad float32, spec ui.PopoverSpec) float32 {
 		theme := pageTheme
-		theme.Metrics.PadSurface = Pad
+		theme.Metrics.PadSurface = pad
+		spec.Width, spec.Title, spec.Description = 300, "Transfers", "Active transfers"
 		open := true
 		var body ui.Box
 		d := openPageWith(t, ui.PageConfig{Theme: &theme, View: func() {
 			more := ui.Button("More")
-			ui.Popover(more, &open, ui.PopoverSpec{Width: 300, Title: "Transfers", Description: "Active transfers"}, func() {
+			ui.Popover(more, &open, spec, func() {
 				body = ui.Column().FillWidth().Height(40).Children(func() { ui.Text("Body") })
 			})
 		}}, app.Config{})
@@ -75,8 +76,12 @@ func TestPopoverHeaderToBodyFollowsSurfacePadding(t *testing.T) {
 		}
 		return body.Rect().Y - (description.Bounds.Y + description.Bounds.Height)
 	}
-	if small, large := gapFor(16), gapFor(24); large-small < 7.5 || large-small > 8.5 {
+	small, large := gapFor(16, ui.PopoverSpec{}), gapFor(24, ui.PopoverSpec{})
+	if large-small < 7.5 || large-small > 8.5 {
 		t.Fatalf("raising PadSurface by 8 moved the body %v away from the description", large-small)
+	}
+	if flush := gapFor(16, ui.PopoverSpec{NoPadding: true, Padding: 4}); flush != small {
+		t.Fatalf("NoPadding changed the header-to-body gap from %v to %v", small, flush)
 	}
 }
 
@@ -164,6 +169,21 @@ func TestPopoverPaddingInsetsTheBody(t *testing.T) {
 	}
 	if tight, roomy := x(4), x(20); roomy != tight+16 {
 		t.Fatalf("a padding of 20 put the body at %v against %v at 4, want 16 further in", roomy, tight)
+	}
+}
+
+func TestPopoverNoPaddingFillsThePanel(t *testing.T) {
+	open := true
+	var body ui.Box
+	d := openPage(t, func() {
+		anchor := ui.Button("Anchor")
+		ui.Popover(anchor, &open, ui.PopoverSpec{Width: 200, Padding: 4, NoPadding: true, Instant: true}, func() {
+			body = ui.Column().FillWidth().Height(40)
+		})
+	})
+	// Only the panel's one-pixel border separates the body from the outside.
+	if got, want := body.Rect(), panel(t, d).Inset(gfx.All(1)); got != want {
+		t.Fatalf("body = %+v, want the full panel interior %+v", got, want)
 	}
 }
 
