@@ -8,6 +8,9 @@
 // so approximate frequency estimates cannot evict them before another main hit.
 // Admission tracking starts only when the resident budget is exceeded. Frequency
 // history is bounded and ages with requests, without background work.
+// Lines are bounded by their text as well as their number: what a backend keeps
+// for a line grows with its length, and typing in a long line shapes it whole
+// for every key.
 // Not safe for concurrent use; the owning engine serializes access.
 package textcache
 
@@ -16,6 +19,15 @@ import (
 	"math"
 	"math/bits"
 )
+
+// textBudget is how many bytes of text the cached lines may add up to. It is
+// above what a 4K screen full of small text shows, at two sizes when the display
+// is scaled, so a page's own lines stay warm.
+const textBudget = 256 << 10
+
+// textFloor is how many lines stay whatever their length, so a few enormous ones
+// in view are not shaped again for every frame.
+const textFloor = 16
 
 // Key names one shaped line.
 type Key struct {
@@ -58,6 +70,8 @@ type Cache[V any] struct {
 	hashTransform func(uint64) uint64
 	frequency     frequencySketch
 	admission     bool
+	// text and windowText are the bytes of text in all entries and in the window.
+	text, windowText int
 }
 
 type entry[V any] struct {
@@ -78,7 +92,8 @@ type queue struct {
 	length     int
 }
 
-// New returns a cache that keeps up to 2*limit entries. release, when not nil, is
+// New returns a cache that keeps up to 2*limit entries, fewer when their text is
+// long. release, when not nil, is
 // called once for each value the cache drops, so a native handle is freed with it.
 func New[V any](limit int, release func(V)) *Cache[V] {
 	limit = max(limit, 1)
@@ -165,6 +180,27 @@ func (cache *Cache[V]) Put(key Key, value V) {
 	}
 	cache.buckets[bucket] = index
 	cache.pushFront(&cache.window, index)
+	cache.text += len(identity.value)
+	cache.windowText += len(identity.value)
+	cache.fitText()
+}
+
+// fitText drops lines until their text is within its budget. The segment holding
+// more of it gives up its oldest line, so a run of long new lines does not flush
+// the short reused ones, and never the line just stored.
+func (cache *Cache[V]) fitText() {
+	for cache.text > textBudget && cache.Len() > textFloor {
+		switch {
+		case cache.window.length > 1 && cache.windowText >= cache.text-cache.windowText:
+			cache.evict(cache.window.tail)
+		case cache.main.length > 0:
+			cache.evict(cache.main.tail)
+		case cache.protected.length > 0:
+			cache.evict(cache.protected.tail)
+		default:
+			cache.evict(cache.window.tail)
+		}
+	}
 }
 
 // A hash narrows the search only. The full identity decides every hit,
@@ -223,14 +259,17 @@ func (cache *Cache[V]) touch(index int) {
 func (cache *Cache[V]) admit(index int) {
 	cache.remove(&cache.window, index)
 	cache.entries[index].window = false
+	cache.windowText -= len(cache.entries[index].text)
 	cache.pushFront(&cache.main, index)
 }
 
 func (cache *Cache[V]) evict(index int) {
 	stored := &cache.entries[index]
 	queue := &cache.main
+	cache.text -= len(stored.text)
 	if stored.window {
 		queue = &cache.window
+		cache.windowText -= len(stored.text)
 	} else if stored.protected {
 		queue = &cache.protected
 	}
@@ -241,7 +280,11 @@ func (cache *Cache[V]) evict(index int) {
 	}
 	*link = stored.collision
 	cache.drop(stored.value)
-	*stored = entry[V]{next: cache.free, text: stored.text[:0]}
+	text := stored.text[:0]
+	if cap(text) > 256 {
+		text = nil // an empty slot may stay empty
+	}
+	*stored = entry[V]{next: cache.free, text: text}
 	cache.free = index
 }
 
@@ -292,6 +335,7 @@ func (cache *Cache[V]) Clear() {
 	cache.window = queue{}
 	cache.main = queue{}
 	cache.protected = queue{}
+	cache.text, cache.windowText = 0, 0
 	cache.resetFree()
 	cache.frequency.clear()
 	cache.admission = false
