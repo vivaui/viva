@@ -5,12 +5,20 @@ package app
 import webplatform "github.com/vivaui/viva/internal/platform/web"
 
 func nativeClipboardTextAsync(done func(string, error)) error {
+	if value, err, handled := driverClipboardText(); handled {
+		done(value, err)
+		return nil
+	}
 	return webSystemError("read clipboard", webplatform.ClipboardTextAsync(func(value string, err error) {
 		done(value, webSystemError("read clipboard", err))
 	}))
 }
 
 func nativeSetClipboardTextAsync(value string, done func(error)) error {
+	if err, handled := driverSetClipboardText(value); handled {
+		done(err)
+		return nil
+	}
 	return webSystemError("write clipboard", webplatform.SetClipboardTextAsync(value, func(err error) {
 		done(webSystemError("write clipboard", err))
 	}))
