@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"runtime"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/vivaui/viva/internal/platform"
@@ -90,8 +91,13 @@ func TestWindowSwapChainDoesNotStretchStaleFrames(t *testing.T) {
 	}
 }
 
-// A burst of native sizes is laid out once at the next modal timer tick.
-func TestLiveResizeCoalescesLayoutBeforeExit(t *testing.T) {
+// A drag lays out the first size at once and at most once a refresh period
+// while sizes keep coming; the timer lays out the last one, and the end of the
+// drag what is still pending.
+func TestLiveResizeLaysOutOncePerRefreshPeriod(t *testing.T) {
+	now := time.Unix(1000, 0)
+	resizeClock = func() time.Time { return now }
+	defer func() { resizeClock = time.Now }()
 	for _, software := range []string{"0", "1"} {
 		t.Run("software="+software, func(t *testing.T) {
 			t.Setenv("VIVA_SOFTWARE_RENDERING", software)
@@ -122,47 +128,70 @@ func TestLiveResizeCoalescesLayoutBeforeExit(t *testing.T) {
 				if !state.sizingMove || state.resizeTimerInterval < 10 {
 					return fmt.Errorf("modal entry did not arm the resize timer")
 				}
+				if state.resizeFrame() <= 0 {
+					return fmt.Errorf("the drag has no refresh period to pace it")
+				}
 				before := resizes
 				for step := range 12 {
 					width, height := uintptr(700+step*11), uintptr(450+step*7)
 					if ok, _, err := setWindowPosition.Call(state.window, 0, 0, 0, width, height, 0x16); ok == 0 {
 						return err
 					}
-					if resizes != before {
-						return fmt.Errorf("drag step %d rendered: OnResize ran %d times during the drag", step, resizes-before)
+					if resizes != before+1 {
+						return fmt.Errorf("after drag step %d OnResize ran %d times, want once: the first size at once, the rest of the period waiting", step, resizes-before)
 					}
-					if state.renderer.width != 640 || state.renderer.height != 400 {
-						return fmt.Errorf("drag step %d resized the swap chain to %dx%d", step, state.renderer.width, state.renderer.height)
+					if step == 0 {
+						var client rect
+						getClientRect.Call(state.window, uintptr(unsafe.Pointer(&client)))
+						if state.renderer.bufferWidth != int(client.Right) || state.renderer.bufferHeight != int(client.Bottom) {
+							return fmt.Errorf("the drag presented a %dx%d chain for a %dx%d client", state.renderer.bufferWidth, state.renderer.bufferHeight, client.Right, client.Bottom)
+						}
 					}
 				}
 				presents := resizeTestPresentCount(t, state)
 				windowProc(state.window, wmTimer, resizeTimerID, 0)
-				if resizes != before+1 || resizeTestPresentCount(t, state) != presents+1 {
-					return fmt.Errorf("timer must lay out and present once before exit")
+				if resizes != before+2 || resizeTestPresentCount(t, state) != presents+1 {
+					return fmt.Errorf("the timer must lay out and present the waiting size once")
+				}
+				var client rect
+				getClientRect.Call(state.window, uintptr(unsafe.Pointer(&client)))
+				if laidOut != state.logicalSize(int(client.Right), int(client.Bottom)) {
+					return fmt.Errorf("the timer laid out %v, not the latest client size", laidOut)
 				}
 				windowProc(state.window, wmTimer, resizeTimerID, 0)
+				if resizes != before+2 {
+					return fmt.Errorf("a tick with no new size laid out again")
+				}
+				now = now.Add(state.resizeFrame())
+				if ok, _, err := setWindowPosition.Call(state.window, 0, 0, 0, 860, 560, 0x16); ok == 0 {
+					return err
+				}
+				if resizes != before+3 || resizeTestPresentCount(t, state) != presents+2 {
+					return fmt.Errorf("a size a refresh period after the last layout waited for the timer")
+				}
 				windowProc(state.window, wmExitSizeMove, 0, 0)
 				if state.sizingMove || state.resizeTimerInterval != 0 {
 					return fmt.Errorf("modal exit retained resize timer state")
 				}
-				if resizeTestPresentCount(t, state) != presents+1 {
-					return fmt.Errorf("clean tick or exit presented again")
+				if resizeTestPresentCount(t, state) != presents+2 {
+					return fmt.Errorf("a clean exit presented again")
 				}
-				var client rect
 				getClientRect.Call(state.window, uintptr(unsafe.Pointer(&client)))
 				if state.renderer.width != int(client.Right) || state.renderer.height != int(client.Bottom) {
 					return fmt.Errorf("after the drag the swap chain is %dx%d, client is %dx%d", state.renderer.width, state.renderer.height, client.Right, client.Bottom)
 				}
-				if resizes != before+1 || laidOut != state.logicalSize(int(client.Right), int(client.Bottom)) {
-					return fmt.Errorf("timer did not lay out the latest client size exactly once")
+				if resizes != before+3 || laidOut != state.logicalSize(int(client.Right), int(client.Bottom)) {
+					return fmt.Errorf("the drag did not end laid out at the latest client size")
 				}
 				windowProc(state.window, wmEnterSizeMove, 0, 0)
-				if ok, _, err := setWindowPosition.Call(state.window, 0, 0, 0, 900, 600, 0x16); ok == 0 {
-					return err
+				for _, width := range []uintptr{900, 940} {
+					if ok, _, err := setWindowPosition.Call(state.window, 0, 0, 0, width, 600, 0x16); ok == 0 {
+						return err
+					}
 				}
 				windowProc(state.window, wmExitSizeMove, 0, 0)
 				getClientRect.Call(state.window, uintptr(unsafe.Pointer(&client)))
-				if resizes != before+2 || resizeTestPresentCount(t, state) != presents+2 || laidOut != state.logicalSize(int(client.Right), int(client.Bottom)) {
+				if resizes != before+5 || resizeTestPresentCount(t, state) != presents+4 || laidOut != state.logicalSize(int(client.Right), int(client.Bottom)) {
 					return fmt.Errorf("exit failed to flush geometry pending before the next tick")
 				}
 				return nil
