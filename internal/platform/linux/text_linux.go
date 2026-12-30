@@ -82,6 +82,7 @@ type textServices struct {
 	fontNew             func() uintptr
 	fontFree            func(uintptr)
 	fontSetFamily       func(uintptr, *byte)
+	fontGetFamily       func(uintptr) *byte
 	fontSetAbsoluteSize func(uintptr, float64)
 	fontSetWeight       func(uintptr, int32)
 	fontSetStyle        func(uintptr, int32)
@@ -185,6 +186,7 @@ func loadTextAPI() (*textServices, error) {
 	purego.RegisterLibFunc(&services.fontNew, services.pango, "pango_font_description_new")
 	purego.RegisterLibFunc(&services.fontFree, services.pango, "pango_font_description_free")
 	purego.RegisterLibFunc(&services.fontSetFamily, services.pango, "pango_font_description_set_family")
+	purego.RegisterLibFunc(&services.fontGetFamily, services.pango, "pango_font_description_get_family")
 	purego.RegisterLibFunc(&services.fontSetAbsoluteSize, services.pango, "pango_font_description_set_absolute_size")
 	purego.RegisterLibFunc(&services.fontSetWeight, services.pango, "pango_font_description_set_weight")
 	purego.RegisterLibFunc(&services.fontSetStyle, services.pango, "pango_font_description_set_style")
@@ -431,12 +433,29 @@ func (services *textServices) description(family string, size, weight float32, i
 // descriptionAt is the Pango font description of family at an absolute size in device
 // pixels and an explicit OpenType weight.
 func (services *textServices) descriptionAt(family string, size float32, weight int32, italic bool) (uintptr, error) {
+	// Preserve the desktop's XSETTINGS font when interface fallbacks are appended
+	// to the generic proportional alias. When no concrete desktop family is set,
+	// Fontconfig resolves "sans" first and then searches the appended fallbacks.
 	var description uintptr
-	if family == proportionalFamily {
+	if family == proportionalFamily || strings.HasPrefix(family, proportionalFamily+",") {
 		if name := systemFonts().Family; name != "" {
 			nameBytes := cString(name)
 			description = services.fontFromString(&nameBytes[0])
 			runtime.KeepAlive(nameBytes)
+			if description != 0 && family != proportionalFamily {
+				suffix := strings.TrimPrefix(family, proportionalFamily)
+				base := proportionalFamily
+				if services.fontGetFamily != nil {
+					if ptr := services.fontGetFamily(description); ptr != nil {
+						if parsed := cStringAt(ptr); parsed != "" {
+							base = parsed
+						}
+					}
+				}
+				combined := cString(base + suffix)
+				services.fontSetFamily(description, &combined[0])
+				runtime.KeepAlive(combined)
+			}
 		}
 	}
 	if description == 0 {

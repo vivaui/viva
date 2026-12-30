@@ -60,3 +60,161 @@ func TestRegisteredFontDrawsFallbackCharacters(t *testing.T) {
 		t.Fatal("the fallback changed how the primary draws the characters it has")
 	}
 }
+
+func TestInterfaceFontFallbacksDrawRegisteredCharacters(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	engine, err := theTextEngine()
+	if err != nil {
+		t.Skipf("no DirectWrite: %v", err)
+	}
+	family, unregister, err := engine.RegisterFont(testIconsFont)
+	if err != nil {
+		t.Fatalf("register the test font: %v", err)
+	}
+	defer unregister()
+	defer engine.SetFontFallbacks()
+
+	style := gfx.TextStyle{Size: 20, Color: gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}}
+	boxed, err := engine.RasterizeText("\U0010FFFE", style, 1, 48, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := engine.RasterizeText(testIcon, style, 1, 48, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	genBefore := engine.FontGeneration()
+	engine.SetFontFallbacks(family)
+	if engine.FontGeneration() == genBefore {
+		t.Fatal("SetFontFallbacks did not advance FontGeneration")
+	}
+	after, err := engine.RasterizeText(testIcon, style, 1, 48, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(after.Pix, boxed.Pix) {
+		t.Fatal("proportional interface text with registered fallback still drew the missing-glyph box")
+	}
+	if bytes.Equal(after.Pix, before.Pix) {
+		t.Fatal("SetFontFallbacks changed no pixels for a character only in the registered fallback")
+	}
+
+	// Italic runs must also pick up the interface fallback and invalidate on clear/register.
+	italicStyle := gfx.TextStyle{Size: 20, Italic: true, Color: gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}}
+	italicWithFallback, err := engine.RasterizeText(testIcon, italicStyle, 1, 48, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(italicWithFallback.Pix, boxed.Pix) {
+		t.Fatal("italic proportional text with registered fallback drew the missing-glyph box")
+	}
+
+	// Clearing fallbacks restores default shaping and releases cached interface fallbacks.
+	engine.SetFontFallbacks()
+	cleared, err := engine.RasterizeText(testIcon, style, 1, 48, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(cleared.Pix, before.Pix) {
+		t.Fatal("clearing SetFontFallbacks did not restore prior pixels")
+	}
+	engine.mu.Lock()
+	for _, entry := range engine.fittedGrid.fallbacks {
+		if entry.fallbackRev > 0 {
+			engine.mu.Unlock()
+			t.Fatalf("cleared interface fallback leaked COM entry: %+v", entry)
+		}
+	}
+	engine.mu.Unlock()
+}
+
+func TestInterfaceFontFallbacksBeforeRegisterAndItalicCacheReset(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	engine, err := theTextEngine()
+	if err != nil {
+		t.Skipf("no DirectWrite: %v", err)
+	}
+	defer engine.SetFontFallbacks()
+
+	// Set the fallback chain first so warming the italic cache below populates
+	// the exact cache key that RegisterFont and unregister must invalidate.
+	const expectedFamily = "Viva Test Icons"
+	engine.SetFontFallbacks(expectedFamily)
+
+	italicStyle := gfx.TextStyle{Size: 20, Italic: true, Color: gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}}
+	boxed, err := engine.RasterizeText("\U0010FFFE", italicStyle, 1, 48, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := engine.RasterizeText(testIcon, italicStyle, 1, 48, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	family, unregister, err := engine.RegisterFont(testIconsFont)
+	if err != nil {
+		t.Fatalf("register the test font: %v", err)
+	}
+	unregistered := false
+	defer func() {
+		if !unregistered {
+			unregister()
+		}
+	}()
+	if family != expectedFamily {
+		t.Fatalf("registered test font family = %q, want %q", family, expectedFamily)
+	}
+
+	afterRegister, err := engine.RasterizeText(testIcon, italicStyle, 1, 48, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(afterRegister.Pix, boxed.Pix) || bytes.Equal(afterRegister.Pix, before.Pix) {
+		t.Fatal("RegisterFont did not invalidate italic cache or resolve registered fallback for the same cache key")
+	}
+
+	unregister()
+	unregistered = true
+
+	afterUnregister, err := engine.RasterizeText(testIcon, italicStyle, 1, 48, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(afterUnregister.Pix, afterRegister.Pix) {
+		t.Fatal("unregistering the fallback font did not invalidate italic cache for the same cache key")
+	}
+	if !bytes.Equal(afterUnregister.Pix, before.Pix) {
+		t.Fatal("unregistering the fallback font did not restore prior italic raster for the same cache key")
+	}
+}
+
+func TestInterfaceFontFallbacksBatchWidthsConcurrent(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	engine, err := theTextEngine()
+	if err != nil {
+		t.Skipf("no DirectWrite: %v", err)
+	}
+	family, unregister, err := engine.RegisterFont(testIconsFont)
+	if err != nil {
+		t.Fatalf("register the test font: %v", err)
+	}
+	defer unregister()
+	defer engine.SetFontFallbacks()
+	engine.SetFontFallbacks(family)
+
+	values := make([]string, 96)
+	for i := range values {
+		values[i] = testIcon
+	}
+	got := make([]float32, len(values))
+	engine.Widths(got, values, 20, 400, false)
+	want := engine.Width(testIcon, 20, 400)
+	for i, w := range got {
+		if w != want {
+			t.Fatalf("Widths[%d] = %v, want %v", i, w, want)
+		}
+	}
+}

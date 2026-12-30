@@ -193,12 +193,26 @@ type FontFamilyAware interface {
 	// when the system's own fonts changed under the engine, and, on an engine
 	// that has the weight's choice (FontThickener, FontWeightAware,
 	// MonoWeightAware), on every SetFontThickening, SetFontWeights or
-	// SetMonoWeights that changed it, and on the engine's SetTextLanguage
-	// (TextLanguageAware) when the language changes. What the canvas or a renderer remembers
+	// SetMonoWeights that changed it, on the engine's SetFontFallbacks
+	// (FontFallbackAware) when the fallback list changes, and on the engine's
+	// SetTextLanguage (TextLanguageAware) when the language changes. What the canvas or a renderer remembers
 	// of shaped text (a cut line, a rasterized label) is stale once it differs
 	// from the generation it was made at. Wrapping around is harmless: only
 	// equality is ever asked.
 	FontGeneration() uint32
+}
+
+// FontFallbackAware is an optional FontFamilyAware capability: an engine whose
+// proportional interface text can consult explicit fallback families (such as a
+// bundled emoji font registered with FontRegistrar.RegisterFont) before the
+// platform's own system fallbacks.
+type FontFallbackAware interface {
+	// SetFontFallbacks replaces the explicit fallback families searched after the
+	// interface family (and after any per-face FontStack fallbacks) and before the
+	// platform's own fallback chain. Passing no families restores the platform
+	// default. What was shaped with different fallbacks is forgotten and
+	// FontGeneration moves.
+	SetFontFallbacks(families ...string)
 }
 
 // TextLanguageAware is an optional FontFamilyAware capability: an engine whose text
