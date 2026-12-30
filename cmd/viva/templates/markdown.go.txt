@@ -170,12 +170,16 @@ type MarkdownSpanDecoration struct {
 
 // MarkdownLook colors a MarkdownView.
 type MarkdownLook struct {
-	Text           gfx.Color // body text, headings and code
+	Text           gfx.Color // body text and default foreground
 	Muted          gfx.Color // quotes, list markers
 	Link           gfx.Color
 	CodeFill       gfx.Color // behind a fenced block
 	InlineCodeFill gfx.Color // behind code inside a line
 	Line           gfx.Color // borders, rules and quote bars
+	// Heading, Strong and InlineCodeText override the surrounding text color
+	// when nontransparent. Inline code takes precedence over strong emphasis,
+	// then headings. Links always use Link.
+	Heading, Strong, InlineCodeText gfx.Color
 	// Code colors the classes of highlighted code, by class; a class left
 	// transparent is drawn in Text.
 	Code      [MarkdownCodeClasses]gfx.Color
@@ -610,12 +614,18 @@ const (
 	markdownMaxLines  = 20000 // the most lines one layout produces
 )
 
+// Keep overlapping roles on the piece so a transparent override can inherit
+// its enclosing color even when the look changes after layout.
 type mdColor uint8
 
+const mdColText mdColor = 0
+
 const (
-	mdColText mdColor = iota
-	mdColMuted
+	mdColMuted mdColor = 1 << iota
 	mdColLink
+	mdColHeading
+	mdColStrong
+	mdColInlineCode
 )
 
 // mdCodeRun is a stretch of a highlighted piece: how many bytes and cells.
@@ -948,6 +958,7 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 }
 
 func (l *mdLayout) heading(level int, t mdFont) mdFont {
+	t.color |= mdColHeading
 	scale := float32(1)
 	switch level {
 	case 1:
@@ -2156,6 +2167,7 @@ func (m *mdLine) place(a mdAtom) {
 		padX = l.v.decos[a.deco-1].padX
 	}
 	if mono {
+		color |= mdColInlineCode
 		size = l.style.codeSize(size)
 		if a.deco == 0 {
 			padX = l.style.inlineCodePadX()
@@ -2168,6 +2180,9 @@ func (m *mdLine) place(a mdAtom) {
 		if cell <= 0 {
 			cell = size * 0.6
 		}
+	}
+	if sp.Style&markdown.Bold != 0 {
+		color |= mdColStrong
 	}
 	if sp.Link != "" {
 		color = mdColLink
@@ -2425,11 +2440,17 @@ func (v *MarkdownView) Paint(canvas *gfx.Canvas, p MarkdownPaint) {
 			return
 		}
 		color := look.Text
-		switch piece.color {
-		case mdColMuted:
-			color = look.Muted
-		case mdColLink:
+		switch {
+		case piece.color == mdColLink:
 			color = look.Link
+		case piece.color&mdColInlineCode != 0 && look.InlineCodeText.Alpha > 0:
+			color = look.InlineCodeText
+		case piece.color&mdColStrong != 0 && look.Strong.Alpha > 0:
+			color = look.Strong
+		case piece.color&mdColHeading != 0 && look.Heading.Alpha > 0:
+			color = look.Heading
+		case piece.color&mdColMuted != 0:
+			color = look.Muted
 		}
 		if piece.deco > 0 && int(piece.deco) <= len(v.decos) {
 			if c := v.decos[piece.deco-1].color; c.Alpha > 0 {
