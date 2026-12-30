@@ -256,7 +256,7 @@ func (editor *Editor) SetSelection(selection Range) {
 	editor.sealTentativeHistory()
 	anchor := clamp(selection.Start, 0, editor.runes.Len())
 	caret := clamp(selection.End, 0, editor.runes.Len())
-	if editor.anchor != anchor || editor.caret != caret || editor.composing {
+	if editor.anchor != anchor || editor.caret != caret || editor.composing || len(editor.secondary) != 0 {
 		editor.BreakUndoGroup()
 	}
 	editor.anchor = anchor
@@ -713,7 +713,10 @@ func (editor *Editor) Redo() bool {
 // BreakUndoGroup keeps the next edit from merging with adjacent typing or
 // deletion. Movement, selection changes, paste and line breaks call it
 // automatically; applications may call it at another semantic boundary.
-func (editor *Editor) BreakUndoGroup() { editor.coalescing = 0 }
+func (editor *Editor) BreakUndoGroup() {
+	editor.coalescing = 0
+	editor.invalidateDeferredEdit()
+}
 
 func (editor *Editor) clearHistory(manual bool) {
 	if labels := editor.lfLabelState(); labels != nil && labels.mapping {

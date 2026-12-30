@@ -2,7 +2,6 @@ package linux
 
 import (
 	"fmt"
-	"net/url"
 	"runtime"
 	"strings"
 	"syscall"
@@ -30,14 +29,12 @@ type gtkClipboards struct {
 	clear      func(clipboard uintptr)
 	saveBuffer func(pixbuf uintptr, buffer *uintptr, size *uint64, kind *byte, keys, values uintptr, err *uintptr) int32
 	waitURIs   func(clipboard uintptr) uintptr
-	setURIs    func(clipboard, uris uintptr)
 	strfreev   func(list uintptr)
 	// The rich pair: set_with_data owns the clipboard until another copy and
 	// answers the requested target from the get callback.
-	setWithData   func(clipboard, targets uintptr, count int32, get, clear, data uintptr) int32
-	selectionData func(data uintptr) uintptr
-	selectionSet  func(data, kind uintptr, format int32, bytes *byte, length int32) int32
-	selectionGet  func(data uintptr) uintptr
+	setWithData  func(clipboard, targets uintptr, count uint32, get, clear, data uintptr) int32
+	selectionSet func(data, kind uintptr, format int32, bytes *byte, length int32)
+	selectionGet func(data uintptr) uintptr
 
 	clipboard, primary uintptr
 	display            uintptr
@@ -66,9 +63,6 @@ func (a *gtkApplication) clipboardAPI() (*gtkClipboards, error) {
 		if !g.lookup(&c.waitURIs, "gtk_clipboard_wait_for_uris") || !g.lookup(&c.strfreev, "g_strfreev") {
 			c.waitURIs, c.strfreev = nil, nil
 		}
-		if !g.lookup(&c.setURIs, "gtk_clipboard_set_uris") {
-			c.setURIs = nil
-		}
 		// Images need gdk-pixbuf, which GTK links but this program has not opened. Without it text
 		// still works.
 		if library, err := purego.Dlopen("libgdk_pixbuf-2.0.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL); err == nil {
@@ -80,10 +74,9 @@ func (a *gtkApplication) clipboardAPI() (*gtkClipboards, error) {
 		// The rich pair is optional as the file list is: an older GTK without
 		// gtk_clipboard_set_with_data still has plain text.
 		if !g.lookup(&c.setWithData, "gtk_clipboard_set_with_data") ||
-			!g.lookup(&c.selectionData, "gtk_selection_data_get_data") ||
 			!g.lookup(&c.selectionSet, "gtk_selection_data_set") ||
 			!g.lookup(&c.selectionGet, "gtk_selection_data_get_target") {
-			c.setWithData, c.selectionData, c.selectionSet, c.selectionGet = nil, nil, nil, nil
+			c.setWithData, c.selectionSet, c.selectionGet = nil, nil, nil
 		}
 		c.ok = true
 	}
@@ -282,20 +275,18 @@ func (a *gtkApplication) clipboardCallbacks(c *gtkClipboards) (getCb, clearCb ui
 	if a.clipboardGet != 0 {
 		return a.clipboardGet, a.clipboardClear
 	}
-	a.clipboardGet = purego.NewCallback(func(clipboard, selection, data uintptr) uintptr {
-		kind := c.selectionGet(data)
+	a.clipboardGet = purego.NewCallback(func(_ uintptr, selection uintptr, _ uint32, generation uintptr) {
+		if generation != a.clipboardGeneration {
+			return
+		}
+		kind := c.selectionGet(selection)
 		value, ok := a.clipboardBytes[kind]
 		if !ok {
-			return 0
+			return
 		}
-		if len(value) == 0 {
-			c.selectionSet(data, kind, 8, nil, 0)
-			return 0
-		}
-		c.selectionSet(data, kind, 8, &value[0], int32(len(value)))
-		return 0
+		c.selectionSet(selection, kind, 8, unsafe.SliceData(value), int32(len(value)))
 	})
-	a.clipboardClear = purego.NewCallback(func(clipboard, userData uintptr) uintptr {
+	a.clipboardClear = purego.NewCallback(func(_ uintptr, userData uintptr) {
 		// A clear from an older copy arrives after the bytes of the new one are in
 		// place; only the current copy's clear may drop them.
 		if userData == a.clipboardGeneration {
@@ -304,7 +295,6 @@ func (a *gtkApplication) clipboardCallbacks(c *gtkClipboards) (getCb, clearCb ui
 			}
 			a.clipboardBytes = nil
 		}
-		return 0
 	})
 	return a.clipboardGet, a.clipboardClear
 }
@@ -345,7 +335,7 @@ func (a *gtkApplication) writeSensitiveText(value string) (uintptr, error) {
 	}
 	generation := a.clipboardGeneration
 	get, clearFn := a.clipboardCallbacks(c)
-	if c.setWithData(c.clipboard, uintptr(unsafe.Pointer(&targets[0])), int32(len(targets)), get, clearFn, generation) == 0 {
+	if c.setWithData(c.clipboard, uintptr(unsafe.Pointer(&targets[0])), uint32(len(targets)), get, clearFn, generation) == 0 {
 		a.dropClipboardBytes()
 		return 0, fmt.Errorf("linux: gtk_clipboard_set_with_data failed")
 	}
@@ -467,25 +457,51 @@ func (a *gtkApplication) readFiles() ([]string, error) {
 	return paths, nil
 }
 
-// writeFiles makes the clipboard hold paths as URIs. GTK serves the list for
-// as long as it owns the clipboard; the call copies the strings.
+// writeFiles offers both formats read by Linux file managers, with the file
+// names for text-only readers. GTK copies the target names during registration
+// and asks for the clipboard bytes on demand.
 func (a *gtkApplication) writeFiles(paths []string) error {
 	c, err := a.clipboardAPI()
 	if err != nil {
 		return err
 	}
-	if c.setURIs == nil {
+	if c.setWithData == nil {
 		return ErrUnsupported
 	}
-	a.dropClipboardBytes()
-	encoded := make([][]byte, len(paths))
-	pointers := make([]uintptr, len(paths)+1)
-	for index, path := range paths {
-		encoded[index] = cString((&url.URL{Scheme: "file", Path: path}).String())
-		pointers[index] = uintptr(unsafe.Pointer(&encoded[index][0]))
+	uriName := cString("text/uri-list")
+	gnomeName := cString("x-special/gnome-copied-files")
+	utf8Name := cString("UTF8_STRING")
+	textName := cString("text/plain;charset=utf-8")
+	uriAtom := c.atomIntern(&uriName[0], 0)
+	gnomeAtom := c.atomIntern(&gnomeName[0], 0)
+	utf8Atom := c.atomIntern(&utf8Name[0], 0)
+	textAtom := c.atomIntern(&textName[0], 0)
+	targets := [4]gtkTargetEntry{
+		{target: uintptr(unsafe.Pointer(&uriName[0]))},
+		{target: uintptr(unsafe.Pointer(&gnomeName[0]))},
+		{target: uintptr(unsafe.Pointer(&utf8Name[0]))},
+		{target: uintptr(unsafe.Pointer(&textName[0]))},
 	}
-	c.setURIs(c.clipboard, uintptr(unsafe.Pointer(&pointers[0])))
-	runtime.KeepAlive(encoded)
+	get, release := a.clipboardCallbacks(c)
+	// GTK can clear the previous owner during registration. Leave its bytes
+	// available until GTK accepts the replacement.
+	generation := a.clipboardGeneration + 1
+	ok := c.setWithData(c.clipboard, uintptr(unsafe.Pointer(&targets[0])), uint32(len(targets)), get, release, generation)
+	runtime.KeepAlive(uriName)
+	runtime.KeepAlive(gnomeName)
+	runtime.KeepAlive(utf8Name)
+	runtime.KeepAlive(textName)
+	if ok == 0 {
+		return fmt.Errorf("linux: gtk_clipboard_set_with_data failed for files")
+	}
+	a.dropClipboardBytes()
+	text := []byte(clipboardFileNames(paths))
+	a.clipboardBytes = map[uintptr][]byte{
+		uriAtom:   platform.FileURIList(paths),
+		gnomeAtom: platform.GnomeCopiedFiles(paths),
+		utf8Atom:  text,
+		textAtom:  text,
+	}
 	return nil
 }
 
