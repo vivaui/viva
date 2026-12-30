@@ -26,6 +26,8 @@ type DialogSpec struct {
 	// the close button's, and Escape's target when there is no DismissID.
 	// InitialFocusID takes focus when the dialog opens.
 	Scope, DismissID, CloseID, InitialFocusID gfx.ID
+	// CloseLabel is the close button's accessible name. Empty uses "Close dialog".
+	CloseLabel string
 	// NoClose leaves out the close button in the corner.
 	NoClose bool
 	// Header is the title's metrics; zero keeps the overlay dialog's.
