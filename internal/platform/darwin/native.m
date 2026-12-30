@@ -814,6 +814,79 @@ int viva_text_input_should_interpret_key_ex(int enabled, int multiline, int comp
     return key != VIVA_KEY_ENTER || multiline != 0 || composing != 0;
 }
 
+// viva_text_input_direct_command maps an editing key on a non-terminal field
+// with the host input method off straight to a text command (0 if none), so
+// Backspace and the other editing keys keep working without calling
+// interpretKeyEvent:, which would consult the input context.
+static int viva_text_input_direct_command(int enabled, int multiline, int enter_routing, int modifiers, int key) {
+    if (enabled == 0) {
+        return 0;
+    }
+    int shift = (modifiers & VIVA_MODIFIER_SHIFT) != 0;
+    int base = modifiers & ~VIVA_MODIFIER_SHIFT;
+    // Return is the same in every modifier set: a line break with Shift,
+    // Option or Control (or any combination), otherwise a newline; a
+    // single-line field or one routing Return keeps it for the application.
+    if (key == VIVA_KEY_ENTER) {
+        if (multiline == 0 || enter_routing != 0) {
+            return 0;
+        }
+        if ((modifiers & (VIVA_MODIFIER_SHIFT | VIVA_MODIFIER_ALT | VIVA_MODIFIER_CONTROL)) != 0) {
+            return VIVA_TEXT_INSERT_LINE_BREAK;
+        }
+        return VIVA_TEXT_INSERT_NEWLINE;
+    }
+    if (base == VIVA_MODIFIER_ALT) {
+        switch (key) {
+            case VIVA_KEY_LEFT:
+                return shift ? VIVA_TEXT_MOVE_WORD_LEFT_AND_MODIFY_SELECTION : VIVA_TEXT_MOVE_WORD_LEFT;
+            case VIVA_KEY_RIGHT:
+                return shift ? VIVA_TEXT_MOVE_WORD_RIGHT_AND_MODIFY_SELECTION : VIVA_TEXT_MOVE_WORD_RIGHT;
+            case VIVA_KEY_BACKSPACE:
+                return shift ? 0 : VIVA_TEXT_DELETE_WORD_BACKWARD;
+            case VIVA_KEY_DELETE:
+                return shift ? 0 : VIVA_TEXT_DELETE_WORD_FORWARD;
+            default:
+                return 0;
+        }
+    }
+    if (base == VIVA_MODIFIER_META) {
+        switch (key) {
+            case VIVA_KEY_LEFT:
+                return shift ? VIVA_TEXT_MOVE_LINE_START_AND_MODIFY_SELECTION : VIVA_TEXT_MOVE_LINE_START;
+            case VIVA_KEY_RIGHT:
+                return shift ? VIVA_TEXT_MOVE_LINE_END_AND_MODIFY_SELECTION : VIVA_TEXT_MOVE_LINE_END;
+            case VIVA_KEY_UP:
+                return shift ? VIVA_TEXT_MOVE_DOCUMENT_START_AND_MODIFY_SELECTION : VIVA_TEXT_MOVE_DOCUMENT_START;
+            case VIVA_KEY_DOWN:
+                return shift ? VIVA_TEXT_MOVE_DOCUMENT_END_AND_MODIFY_SELECTION : VIVA_TEXT_MOVE_DOCUMENT_END;
+            case VIVA_KEY_BACKSPACE:
+                return shift ? 0 : VIVA_TEXT_DELETE_TO_LINE_START;
+            default:
+                return 0;
+        }
+    }
+    if (base != 0) {
+        return 0;
+    }
+    switch (key) {
+        case VIVA_KEY_BACKSPACE:
+            return VIVA_TEXT_DELETE_BACKWARD;
+        case VIVA_KEY_DELETE:
+            return VIVA_TEXT_DELETE_FORWARD;
+        case VIVA_KEY_LEFT:
+            return shift ? VIVA_TEXT_MOVE_LEFT_AND_MODIFY_SELECTION : VIVA_TEXT_MOVE_LEFT;
+        case VIVA_KEY_RIGHT:
+            return shift ? VIVA_TEXT_MOVE_RIGHT_AND_MODIFY_SELECTION : VIVA_TEXT_MOVE_RIGHT;
+        case VIVA_KEY_HOME:
+            return shift ? VIVA_TEXT_MOVE_DOCUMENT_START_AND_MODIFY_SELECTION : VIVA_TEXT_MOVE_DOCUMENT_START;
+        case VIVA_KEY_END:
+            return shift ? VIVA_TEXT_MOVE_DOCUMENT_END_AND_MODIFY_SELECTION : VIVA_TEXT_MOVE_DOCUMENT_END;
+        default:
+            return 0;
+    }
+}
+
 static BOOL viva_test_pointer_enabled(void) {
     const char *value = getenv("VIVA_TEST_POINTER_DOWN");
     return value != NULL && value[0] == '1' && value[1] == '\0';
@@ -2443,10 +2516,33 @@ static int viva_navigation_command(SEL selector) {
     if (key == 0 && characters.length > 0) {
         key = viva_terminal_key_code([characters characterAtIndex:0]);
     }
+    int mods = viva_modifier_flags(event.modifierFlags);
+    // DisableIME keeps the host input method off the keys. A terminal that
+    // asked for it also takes named keys raw, while any other field (a masked
+    // secure field, for example) still gets its editing keys as text commands
+    // without consulting the input context.
+    if (_textDisableIME && !_textTerminal &&
+        !viva_text_input_row_key_is_raw(_textInputEnabled && _textPlaced, _hasMarkedText, key, command) &&
+        !viva_text_input_navigation_key_is_raw(_textInputEnabled && _textNavigationKeys, _hasMarkedText, key)) {
+        int directKey = characters.length == 0 ? 0 : viva_terminal_key_code([characters characterAtIndex:0]);
+        if (directKey == 0) {
+            directKey = key;
+        }
+        int directCommand = viva_text_input_direct_command(
+            _textInputEnabled, _textInputMultiline, _textEnterRouting && mods == 0, mods, directKey);
+        if (directCommand != 0) {
+            [self emitTextKind:VIVA_TEXT_COMMAND_EVENT
+                          text:@""
+                 selectedRange:NSMakeRange(0, 0)
+               replacementRange:NSMakeRange(NSNotFound, 0)
+                       command:directCommand];
+            return;
+        }
+    }
     if (!_textDisableIME &&
         !viva_text_input_row_key_is_raw(_textInputEnabled && _textPlaced, _hasMarkedText, key, command) &&
         !viva_text_input_navigation_key_is_raw(_textInputEnabled && _textNavigationKeys, _hasMarkedText, key) &&
-        viva_text_input_should_interpret_key_ex(_textInputEnabled, _textInputMultiline, _hasMarkedText, _textEnterRouting && viva_modifier_flags(event.modifierFlags) == 0, key)) {
+        viva_text_input_should_interpret_key_ex(_textInputEnabled, _textInputMultiline, _hasMarkedText, _textEnterRouting && mods == 0, key)) {
         [self interpretKeyEvent:event];
         return;
     }
