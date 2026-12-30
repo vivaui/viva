@@ -76,6 +76,8 @@ func main() {
 
 `ui.Popover(anchor, &open, spec, body)` shows the panel `body` declares, hanging off `anchor`, while `open` is true, with shadcn's popover look. `spec` is a `ui.PopoverSpec`, whose zero value is the plain panel, for the side, the alignment, the width, the padding of its content and the margin it keeps from the window's edges (8 unless set) and `Instant` to open without the entrance motion, as a list appearing under the cursor as the user types. It opens below the anchor and flips above it when there is no room. Keep the trigger's `Box` (`actions := ui.Button(...)`) to anchor to it.
 
+For a divider that spans the panel, set `NoPadding: true` on `ui.PopoverSpec` or `components.PopoverOptions`. This removes the inset up to the border. By default, `Padding: 0` uses the theme's `PadSurface`.
+
 A press outside the panel or Escape sets `open` to false. The press then goes on to what is under the pointer, as a web popover's does, so one click on another button both closes the menu and presses that button. A press on the anchor only closes the panel, so a trigger that toggles `open` does not open it again in the same click. The focus goes back to where it was when the panel opened. `Popover` reports the paint that closed it; a panel that must stay open sets `open` back to true there.
 
 It fades in sliding a few pixels away from its anchor and fades out the same way, with the theme's motion (none when `Theme.Transition` is zero); what is leaving is only a picture and takes no press. A popover shows in its window: one that must reach beyond the window's edges is a [window of its own](/en/docs/windows/).

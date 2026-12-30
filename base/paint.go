@@ -457,8 +457,12 @@ func (f *Frame) paintBoxContents(i int32, n *Node, r Rect, style *resolved, extr
 	if disableContents {
 		contentsMark = canvas.Mark()
 	}
-	clipContents := (n.Kind == kindButton || n.Kind == kindBadge || n.Kind == kindToggle || n.Kind == kindSelect) && n.Flags&flagChildren != 0
-	if clipContents {
+	clipControl := (n.Kind == kindButton || n.Kind == kindBadge || n.Kind == kindToggle || n.Kind == kindSelect) && n.Flags&flagChildren != 0
+	if extra.ClipInside {
+		border := canvas.BorderWidth(style.borderWidth)
+		clip := canvas.SnapBox(r, n.Radius).Inset(gfx.All(border))
+		canvas.ClipRounded(clip, max(n.Radius-border, 0))
+	} else if clipControl {
 		canvas.Clip(f.ContentRect(n))
 	}
 	var hooks drawHooks
@@ -472,7 +476,7 @@ func (f *Frame) paintBoxContents(i int32, n *Node, r Rect, style *resolved, extr
 	if hooks.over != nil {
 		f.runDraw(n, hooks.over)
 	}
-	if clipContents {
+	if extra.ClipInside || clipControl {
 		canvas.Unclip()
 	}
 	if disableContents {
