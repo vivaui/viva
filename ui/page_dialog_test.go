@@ -48,6 +48,42 @@ func TestPageDialogKeepsItsExplicitTargets(t *testing.T) {
 	}
 }
 
+func TestPageDialogCloseAccessibleName(t *testing.T) {
+	closeID := gfx.Item(902)
+	open := true
+	label := ""
+	d := openPage(t, func() {
+		if open {
+			dialog := ui.Dialog(ui.DialogSpec{
+				Title: "Settings", Scope: gfx.Item(900), CloseID: closeID, CloseLabel: label,
+			})
+			if dialog.Dismissed() {
+				open = false
+			}
+		}
+	})
+	checkClose := func(want string) {
+		t.Helper()
+		for _, node := range d.driver.Accessibility() {
+			if node.ID == closeID {
+				if node.Label != want || node.Role != gfx.RoleButton || !node.Focusable {
+					t.Fatalf("close = %+v, want a focusable button named %q", node, want)
+				}
+				return
+			}
+		}
+		t.Fatal("close button missing from accessibility tree")
+	}
+	checkClose("Close dialog")
+	label = "关闭对话框"
+	d.repaint()
+	checkClose(label)
+	handled, err := d.driver.PerformAccess(app.AccessRequest{Node: closeID, Action: app.AccessPress})
+	if err != nil || !handled || open {
+		t.Fatalf("press close: handled=%v open=%v err=%v", handled, open, err)
+	}
+}
+
 func hasText(d *pageDriver, Value string) bool {
 	for _, text := range d.driver.Snapshot().Texts {
 		if text.Value == Value {

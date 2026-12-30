@@ -68,19 +68,20 @@ func frameDialog(f *Frame, spec DialogSpec) Box {
 // body and footer inside the layer and focus scope it opens, then its modal bookkeeping.
 func paintDialog(f *Frame, n *Node) {
 	d := &base.WidgetsOf(f).GetDialogs()[n.Aux]
+	spec := d.GetSpec()
 	surface := f.Nodes[n.First].Rect
 	dialog := components.BeginDialog(f.Surface, f.Palette, n.Rect, components.DialogOptions{
-		Layer: d.GetLayer(), Scope: d.GetSpec().Scope, DismissID: d.GetSpec().DismissID, CloseID: d.GetSpec().CloseID,
-		InitialFocusID: d.GetSpec().InitialFocusID, ContentSize: Size{Width: surface.Width, Height: surface.Height},
-		Header: d.GetSpec().Header,
+		Layer: d.GetLayer(), Scope: spec.Scope, DismissID: spec.DismissID, CloseID: spec.CloseID,
+		CloseLabel: spec.CloseLabel, InitialFocusID: spec.InitialFocusID,
+		ContentSize: Size{Width: surface.Width, Height: surface.Height}, Header: spec.Header,
 	})
-	if d.GetSpec().NoClose {
+	if spec.NoClose {
 		dialog = dialog.WithoutCloseButton()
 	}
 	if n.Flags&FlagDisabled != 0 {
 		dialog = dialog.Disabled()
 	}
-	dialog.Begin(d.GetSpec().Title, d.GetSpec().Description)
+	dialog.Begin(spec.Title, spec.Description)
 	savedLayer := base.WidgetsOf(f).GetLayer()
 	base.WidgetsOf(f).SetLayer(d.GetLayer())
 	for c := n.First; c >= 0; c = f.Nodes[c].Next {

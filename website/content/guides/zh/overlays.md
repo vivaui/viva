@@ -92,6 +92,8 @@ func main() {
 
 `ui.Dialog(ui.DialogSpec{...})` 是同一个对话框由应用命名目标的形式：`Scope` 是焦点范围，`DismissID` 是背景和 Escape 报告的标识，`CloseID` 是右上角按钮的，`InitialFocusID` 是获得焦点的控件。`dialog.Header(fn)` 在标题行声明控件，`Body` 声明正文，`Footer` 声明按钮；`Dismissed()` 在递送其中任一点击的那一遍绘制里为真。
 
+设置 `ui.DialogSpec.CloseLabel` 可以让屏幕阅读器用应用的语言读出 × 按钮的名称，例如“关闭对话框”。留空时沿用“Close dialog”。按钮图标保持不变。
+
 ## 选择框及其他
 
 `ui.Select(&m.size, sizes, nil)` 是下拉列表：模型里放一个 `ui.SelectState` 和它自己的 scope，列表在触发器下方展开（放不下时在上方），画在所有东西之上；在`.DisabledOptions(flags)` 接收调用方持有的 `[]bool`，下标与选项一一对应：为 true 的选项显示为暗淡，不响应点击和焦点，并被首字母跳转跳过；`.XSmall()` 给出更矮的触发器。对话框里它在对话框上方展开。工具提示和其他非模态面板是不声明关闭标识的弹出层，所以它们不困住焦点，也不吞掉外部点击。Combobox、命令面板、菜单栏和导航菜单遵循同样的图层、范围和关闭约定；[组件目录](/zh/ui/dialog/)为每一个都提供了可运行的示例，[API 参考](/zh/api/components/)列出了全部选项。
