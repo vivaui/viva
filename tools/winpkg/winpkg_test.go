@@ -595,6 +595,24 @@ func TestRunningCheckFailsSafelyAndIsRepeatedBeforeReplacement(t *testing.T) {
 			t.Errorf("failed process query does not report unknown: %q", failure)
 		}
 	}
+	fallback := strings.Index(detect, "${If} $0 == 2")
+	rmStart := strings.Index(detect, "rstrtmgr::RmStartSession")
+	rmRegister := strings.Index(detect, "rstrtmgr::RmRegisterResources")
+	rmGetList := strings.Index(detect, "rstrtmgr::RmGetList")
+	rmEnd := strings.Index(detect, "rstrtmgr::RmEndSession")
+	if fallback < 0 || rmStart < fallback || rmRegister < rmStart || rmGetList < rmRegister || rmEnd < rmGetList {
+		t.Fatalf("IsAppRunning must fall back to Restart Manager when Toolhelp32 cannot determine the state:\n%s", detect)
+	}
+	for _, want := range []string{
+		`${If} $5 == 234`,
+		`${ElseIf} $5 == 0`,
+		`${If} $6 != 0`,
+		`&w${NSIS_MAX_STRLEN} "$INSTDIR\${APP_EXE}"`,
+	} {
+		if !strings.Contains(detect[fallback:], want) {
+			t.Errorf("Restart Manager fallback lacks %q:\n%s", want, detect[fallback:])
+		}
+	}
 	wait := functionBody(t, script, "Function ${un}WaitForAppClosed")
 	if !strings.Contains(wait, `${If} $0 == 2`) || !strings.Contains(wait, `$(CHECK_APP_FAILED)`) ||
 		!strings.Contains(wait, "SetErrorLevel 1\n    Abort") {
