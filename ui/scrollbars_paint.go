@@ -14,6 +14,7 @@ func paintScrollbars(f *Frame, n *Node, s *ScrollState) {
 	bounds := n.Rect
 	var layout *base.TextareaLayout
 	var content gfx.Size
+	var trackInset gfx.Insets
 	if n.Kind == KindTextarea {
 		layout = base.WidgetsOf(f).GetTextareas()[n.Aux].Layout
 		// Use the row viewport, including its right padding for the
@@ -29,6 +30,11 @@ func paintScrollbars(f *Frame, n *Node, s *ScrollState) {
 	} else {
 		xs, xe := n.Inset(AxisX)
 		ys, ye := n.Inset(AxisY)
+		trackInset = s.GetContentInset()
+		xs += trackInset.Left
+		xe += trackInset.Right
+		ys += trackInset.Top
+		ye += trackInset.Bottom
 		content = gfx.Size{Width: s.ContentWidth + xs + xe, Height: s.Content + ys + ye}
 	}
 	parts := f.Surface.Tree().Sub(s.ID.Scope(), s.ID.Name())
@@ -114,6 +120,7 @@ func paintScrollbars(f *Frame, n *Node, s *ScrollState) {
 		Offset(s.OffsetX, s.Offset).
 		Bars(barStyle).
 		ScrollbarSize(size).
+		TrackInset(trackInset).
 		HoverScrollbars(revealed > 0.001).
 		VerticalScrollbar(vertical, verticalLabel, s.GetVerticalValue()).
 		HorizontalScrollbar(horizontal, horizontalLabel, s.GetHorizontalValue())

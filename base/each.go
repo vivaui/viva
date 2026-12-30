@@ -429,8 +429,8 @@ func (state *eachState[T, K]) declareLazy(p *Page, f *Frame, area *ScrollState, 
 	if viewport <= 0 {
 		viewport = f.bounds.Height
 	}
-	low := area.Offset - state.top - viewport
-	high := area.Offset - state.top + 2*viewport
+	low := area.Offset - state.top - viewport - area.contentInset.Top
+	high := area.Offset - state.top + 2*viewport + area.contentInset.Bottom
 	first := sortSearch(n, func(k int) bool { return starts[k+1] > low })
 	last := first + sortSearch(n-first, func(k int) bool { return starts[first+k] >= high })
 	at := 0           // the first row not yet declared or given room

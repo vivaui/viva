@@ -991,6 +991,9 @@ func (x *ScrollState) GetBarSize() float32 { return x.barSize }
 // GetBarStyle reads the barStyle of ScrollState for the styled painting layer.
 func (x *ScrollState) GetBarStyle() ScrollBarStyle { return x.barStyle }
 
+// GetContentInset reads the contentInset of ScrollState for the styled painting layer.
+func (x *ScrollState) GetContentInset() gfx.Insets { return x.contentInset }
+
 // GetBars reads the bars of ScrollState for the styled painting layer.
 func (x *ScrollState) GetBars() bool { return x.bars }
 
