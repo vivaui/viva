@@ -109,6 +109,17 @@ func TestNotificationIconCarriesABalloonWithoutShowingATrayEntry(t *testing.T) {
 	}
 }
 
+func TestTitleOnlyNotificationKeepsItsBalloon(t *testing.T) {
+	// An empty szInfo would withdraw the balloon: the title has to become its text.
+	data := notificationIconData(42, 7, "wx-arm · omp: Complete", "")
+	if got := syscall.UTF16ToString(data.Info[:]); got != "wx-arm · omp: Complete" {
+		t.Fatalf("balloon text = %q", got)
+	}
+	if got := syscall.UTF16ToString(data.InfoTitle[:]); got != "" {
+		t.Fatalf("balloon title = %q", got)
+	}
+}
+
 func TestHRESULT(t *testing.T) {
 	if hresult(0) != nil || hresult(1) != nil || hresult(0x7fffffff) != nil {
 		t.Fatal("successful HRESULT rejected")

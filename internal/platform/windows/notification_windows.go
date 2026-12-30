@@ -110,12 +110,6 @@ func showNotification(application *windowsApplication, title, body string, activ
 	}
 	interactiveNotifications.entries[id] = interactiveNotification{host: host, activate: activate}
 	interactiveNotifications.Unlock()
-	// NIF_INFO with an empty body withdraws a balloon. Preserve title-only
-	// requests as body text rather than accidentally asking the Shell to remove it.
-	if body == "" {
-		body = title
-		title = ""
-	}
 	data := notificationIconData(host, icon, title, body)
 	data.ID = id
 	data.Flags |= notifyMessage
