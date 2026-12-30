@@ -42,7 +42,7 @@ type PopoverSpec struct {
 	// anchor is sized, and keep lined up when its window changes. Width is what the
 	// panel keeps until the anchor has a width of its own.
 	MatchAnchorWidth bool
-	// NoPadding removes the panel's outer inset even when Padding is set.
+	// NoPadding lets content reach the inside of the panel border even when Padding is set.
 	// The gap between the header and the body stays at the theme's PadSurface.
 	NoPadding bool
 	// Padding insets the panel's content from its surface, the theme's PadSurface

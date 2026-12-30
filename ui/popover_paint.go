@@ -67,6 +67,9 @@ func framePopover(f *Frame, Anchor base.PopupAnchor, spec PopoverSpec) Box {
 	}
 	b.Width(width).Pad(padding).Gap(metrics.GapItem).
 		Background(look.Fill).Border(1, look.Border).Radius(look.Radius).Shadow(look.Shadow)
+	if spec.NoPadding {
+		f.Extra(b.GetI()).ClipInside = true
+	}
 	if spec.MatchAnchorWidth {
 		b.MatchAnchorWidth()
 	}
@@ -95,6 +98,7 @@ func paintPopover(f *Frame, i int32, n *Node) {
 	spec := d.SpecPtr()
 	canvas := f.Surface
 	layer := d.GetLayer()
+	canvas.PushOverlayClip(f.GetBounds())
 	canvas.PushLayer(layer)
 	canvas.PushFocusScope(spec.Scope)
 	// A panel opened inside a trap, such as a dialog's, lies outside that trap's
@@ -143,4 +147,5 @@ func paintPopover(f *Frame, i int32, n *Node) {
 	}
 	canvas.PopFocusScope()
 	canvas.PopLayer()
+	canvas.PopOverlayClip()
 }

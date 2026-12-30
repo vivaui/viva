@@ -215,7 +215,7 @@ func TestPopoverBodySelectOpensAbovePanel(t *testing.T) {
 	size := "S"
 	d := openPage(t, func() {
 		more := ui.Button("More")
-		ui.Popover(more, &open, ui.PopoverSpec{Width: 240, Title: "Panel"}, func() {
+		ui.Popover(more, &open, ui.PopoverSpec{Width: 240, Title: "Panel", NoPadding: true}, func() {
 			ui.Select(&size, []string{"S", "M", "L"}, nil).Placeholder("Size")
 		})
 	})

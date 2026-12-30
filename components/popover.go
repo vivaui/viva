@@ -71,7 +71,7 @@ type PopoverOptions struct {
 	// Headerless starts the body at the surface's padding: a caller whose
 	// content names itself needs no title row above it.
 	Headerless bool
-	// NoPadding removes the panel's outer inset even when Padding is set.
+	// NoPadding lets content reach the inside of the panel border even when Padding is set.
 	// The gap between the header and the body stays at the theme's PadSurface.
 	NoPadding bool
 	// Padding insets the body from the surface edge. Zero uses the theme's
@@ -132,6 +132,7 @@ func (popover Popover) Begin(title, description string) PopoverLayout {
 	if popover.disabled || popover.canvas == nil || popover.viewport.Width <= 0 || popover.viewport.Height <= 0 {
 		return PopoverLayout{}
 	}
+	popover.canvas.PushOverlayClip(popover.viewport)
 	popover.canvas.PushLayer(popover.options.Layer)
 	if !popover.options.Scope.IsZero() {
 		popover.canvas.PushFocusScope(popover.options.Scope)
@@ -152,7 +153,7 @@ func (popover Popover) Begin(title, description string) PopoverLayout {
 	metrics := popover.theme.Metrics
 	padding := popover.options.Padding
 	if popover.options.NoPadding {
-		padding = 0
+		padding = popover.canvas.BorderWidth(1)
 	} else if padding <= 0 {
 		padding = metrics.PadSurface
 	}
@@ -169,12 +170,19 @@ func (popover Popover) Begin(title, description string) PopoverLayout {
 		popover.canvas.BeginPresence(overlayKey(popover.options.DismissID, popover.options.Scope), overlaySurfacePart,
 			popupPresence(popover.theme, overlayDuration, side), popupPivot(content, side, popover.anchor))
 	}
-	paintPanel(popover.canvas, content, popoverRecipe(&popover.theme)) // shadow-md
+	look := popoverRecipe(&popover.theme)
+	paintPanel(popover.canvas, content, look)
 	// The popup is inside the popover: a press on its padding or header must not
 	// reach the trigger or the page underneath. Controls the caller paints into
 	// the body follow and take their own presses.
 	popover.canvas.Block(content)
 	inner := content.Inset(gfx.All(padding))
+	if popover.options.NoPadding {
+		// Let custom painting reach the fill while leaving the snapped border and
+		// the outside shadow intact. Floating children use their own overlay clip.
+		clip := popover.canvas.SnapBox(content, look.Radius).Inset(gfx.All(padding))
+		popover.canvas.ClipRounded(clip, max(look.Radius-padding, 0))
+	}
 	lineHeight := overlayLineHeight(metrics)
 	if !popover.options.Headerless {
 		titleWeight := popover.options.TitleWeight
@@ -220,6 +228,9 @@ func (popover Popover) End() {
 	if popover.disabled || popover.canvas == nil || popover.viewport.Width <= 0 || popover.viewport.Height <= 0 {
 		return
 	}
+	if popover.options.NoPadding {
+		popover.canvas.Unclip()
+	}
 	if !popover.options.Instant {
 		popover.canvas.EndPresence()
 	}
@@ -232,6 +243,7 @@ func (popover Popover) End() {
 		popover.canvas.PopFocusScope()
 	}
 	popover.canvas.PopLayer()
+	popover.canvas.PopOverlayClip()
 }
 
 func (popover Popover) contentWidth() float32 {
