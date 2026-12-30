@@ -1,6 +1,9 @@
 package gfx
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // The canvas needs the width of every laid-out line, while the native engine
 // only needs to retain the much larger shaped lines it draws and edits.
@@ -13,6 +16,9 @@ type textWidths struct {
 	free         uint32 // index + 1, zero for none
 	bytes        int
 	stamp, fonts uint32
+	// misses counts the widths asked of the engine since BeginLayout or the
+	// last PrefetchTextWidths.
+	misses int
 }
 
 type textWidthKey struct {
@@ -57,6 +63,7 @@ func (canvas *Canvas) cachedWidth(key textWidthKey) float32 {
 	default:
 		width = canvas.engine.Width(key.value, key.size, key.weight)
 	}
+	w.misses++
 	if !(width > 0) || key != key || len(w.widths) >= maxTextWidths || len(key.value) > maxWidthBytes-w.bytes {
 		return width
 	}
@@ -67,6 +74,115 @@ func (canvas *Canvas) cachedWidth(key textWidthKey) float32 {
 	w.bytes += len(key.value)
 	w.insert(key, textWidth{width: width, stamp: w.stamp})
 	return width
+}
+
+// store keeps the width of key as cachedWidth does, within the table's bounds.
+// A width of zero, an engine's answer for what it cannot measure, is not kept.
+func (w *textWidths) store(key textWidthKey, width float32) {
+	if !(width > 0) || key != key || len(w.widths) >= maxTextWidths || len(key.value) > maxWidthBytes-w.bytes {
+		return
+	}
+	if w.widths == nil {
+		w.widths = make(map[textWidthKey]uint32)
+	}
+	key.value = strings.Clone(key.value)
+	w.bytes += len(key.value)
+	w.insert(key, textWidth{width: width, stamp: w.stamp})
+}
+
+// BatchWidthEngine is a TextEngine that measures many lines in one call faster
+// than in a call each: Windows shapes them on several threads.
+type BatchWidthEngine interface {
+	// Widths sets widths[i] to the width Width gives values[i], or WidthStyle
+	// for an italic style: zero for a line it cannot measure.
+	Widths(widths []float32, values []string, size, weight float32, italic bool)
+}
+
+// TextWidthLine is a line PrefetchTextWidths measures, in the style
+// TextWidthWeight, or TextWidthStyle for an italic line, measures it in.
+type TextWidthLine struct {
+	Value        string
+	Size, Weight float32
+	Italic       bool
+}
+
+// prefetchFloor is the fewest new lines of one style worth measuring together:
+// fewer are left to the calls that need them, which measure them as fast.
+const prefetchFloor = 64
+
+// TextWidthMisses is how many widths the canvas has asked its text engine for
+// since BeginLayout or the last PrefetchTextWidths: the lines a layout met that
+// the canvas had not measured.
+func (canvas *Canvas) TextWidthMisses() int {
+	if canvas.widths == nil {
+		return 0
+	}
+	return canvas.widths.misses
+}
+
+// PrefetchTextWidths measures together the lines the canvas has not measured,
+// so that the calls a layout then makes for them find their widths. It measures
+// only on an engine that measures many lines at once (BatchWidthEngine) and only
+// as many lines of one style as are worth it, leaving the rest to those calls:
+// the widths it keeps are the ones they would have measured.
+func (canvas *Canvas) PrefetchTextWidths(lines []TextWidthLine) {
+	if canvas.widths != nil {
+		canvas.widths.misses = 0
+	}
+	batch, ok := canvas.engine.(BatchWidthEngine)
+	if !ok || canvas.measurer != nil || len(lines) < prefetchFloor {
+		return
+	}
+	if canvas.widths == nil {
+		canvas.widths = new(textWidths)
+	}
+	w := canvas.widths
+	if fonts := canvas.FontGeneration(); fonts != w.fonts {
+		*w = textWidths{fonts: fonts}
+	}
+	_, styled := canvas.engine.(StyledTextEngine)
+	type group struct {
+		style  textWidthKey // without a value
+		values []string
+	}
+	var groups []group
+	seen := make(map[textWidthKey]struct{}, len(lines))
+	for _, line := range lines {
+		// An italic line is measured upright where the engine has no italic face,
+		// as TextWidthStyle measures it.
+		key := textWidthKey{value: line.Value, size: line.Size, weight: line.Weight, italic: line.Italic && styled}
+		if key.value == "" || key != key {
+			continue
+		}
+		if _, ok := w.widths[key]; ok {
+			continue
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		style := key
+		style.value = ""
+		at := slices.IndexFunc(groups, func(g group) bool { return g.style == style })
+		if at < 0 {
+			groups = append(groups, group{style: style})
+			at = len(groups) - 1
+		}
+		groups[at].values = append(groups[at].values, key.value)
+	}
+	var widths []float32
+	for _, g := range groups {
+		if len(g.values) < prefetchFloor {
+			continue
+		}
+		widths = slices.Grow(widths[:0], len(g.values))[:len(g.values)]
+		batch.Widths(widths, g.values, g.style.size, g.style.weight, g.style.italic)
+		for i, value := range g.values {
+			key := g.style
+			key.value = value
+			w.store(key, widths[i])
+		}
+	}
 }
 
 func (w *textWidths) insert(key textWidthKey, measurement textWidth) {
@@ -89,6 +205,7 @@ func (canvas *Canvas) BeginLayout() {
 	if w == nil {
 		return
 	}
+	w.misses = 0
 	w.stamp++
 	if w.stamp%textWidthAge != 0 {
 		return

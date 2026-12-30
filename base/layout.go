@@ -78,6 +78,7 @@ func (n *Node) leading() float32 {
 // first and needs no recursion.
 func (f *Frame) measure(axis int) {
 	f.wrapCursor = 0
+	f.prefetched = f.Surface == nil
 	for i := len(f.Nodes) - 1; i >= 0; i-- {
 		n := &f.Nodes[i]
 		if axis == AxisX {
@@ -138,6 +139,7 @@ func (f *Frame) measureLabelColumn(i int32, label, col *Node) bool {
 	if a := label.alignOn(col); a != Auto && a != Stretch {
 		return false
 	}
+	f.prefetchBefore(i)
 	f.measureLeafIn(label)
 	label.Raw = label.Pref
 	label.Pref[0] = max(label.Pref[0], 0)
@@ -161,6 +163,9 @@ func (f *Frame) measureNode(i int32, axis int) {
 	{
 		n := &f.Nodes[i]
 		if axis == AxisX && !n.isContainer() {
+			if n.Kind == kindText {
+				f.prefetchBefore(i)
+			}
 			f.measureLeaf(n)
 		}
 		if n.Kind == kindText && n.Flags&flagWrap != 0 && axis == AxisY {
@@ -907,6 +912,39 @@ func (n *Node) LeaveUnmeasured() bool {
 
 // Unmeasured reports whether layout left the element's line unmeasured.
 func (n *Node) Unmeasured() bool { return n.Natural == unmeasured }
+
+// prefetchMisses is how many lines a layout measures one at a time before it
+// hands the canvas the rest of the page's to measure together. A layout that
+// meets that many lines the canvas has not seen is a long page's first, or one
+// whose rows all changed, and is likely to meet many more; an engine that
+// measures many lines at once (gfx.BatchWidthEngine) is several times faster at
+// them. A page the canvas has measured meets none and pays nothing.
+const prefetchMisses = 64
+
+// prefetchBefore measures together the lines of the texts at and before index
+// i, which measure reaches next, once the layout has met prefetchMisses lines
+// the canvas had not measured.
+func (f *Frame) prefetchBefore(i int32) {
+	if !f.prefetched && f.Surface.TextWidthMisses() >= prefetchMisses {
+		f.prefetched = true
+		f.prefetchTextWidths(int(i))
+	}
+}
+
+// prefetchTextWidths hands the canvas the lines of the texts at and before
+// index i as measureLeafIn would ask for them.
+func (f *Frame) prefetchTextWidths(i int) {
+	var lines []gfx.TextWidthLine
+	for ; i >= 0; i-- {
+		n := &f.Nodes[i]
+		if n.Kind != kindText || n.Text == "" || n.Flags&flagMono != 0 || n.FontFace != 0 ||
+			n.Flags&flagWrap == 0 && n.Size[AxisX].Kind == dimPx {
+			continue // measured otherwise, or left to the paint
+		}
+		lines = append(lines, gfx.TextWidthLine{Value: n.Text, Size: n.FontSize, Weight: n.Weight, Italic: n.TextDecor&textItalic != 0})
+	}
+	f.Surface.PrefetchTextWidths(lines)
+}
 
 // naturalText is the width the single line of a Text needs.
 func (f *Frame) naturalText(n *Node) float32 {

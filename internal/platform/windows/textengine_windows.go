@@ -3,6 +3,7 @@ package windows
 import (
 	"fmt"
 	"math"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -139,6 +140,7 @@ var _ gfx.TextRasterizer = (*textEngine)(nil)
 var _ gfx.MonoCellEngine = (*textEngine)(nil)
 var _ gfx.FittedMonoCaretEngine = (*textEngine)(nil)
 var _ gfx.FaceTextEngine = (*textEngine)(nil)
+var _ gfx.BatchWidthEngine = (*textEngine)(nil)
 
 func (engine *textEngine) FittedMonoCarets(dst []gfx.FittedMonoCaret, value string, style gfx.TextStyle, span float32) ([]gfx.FittedMonoCaret, bool) {
 	if value == "" || style.Italic || !utf8.ValidString(value) || !platform.ValidFontSize(style.Size) || !platform.ValidFontSize(span) {
@@ -748,6 +750,54 @@ func (engine *textEngine) HitFace(value string, style gfx.TextStyle, x float32) 
 		best = len(value)
 	}
 	return gfx.TextHit{Offset: best, X: tables.caret[best]}
+}
+
+// widthBlock is how many lines a measuring thread takes at a time, and the
+// fewest worth a thread of their own.
+const widthBlock = 32
+
+// maxWidthThreads bounds the threads Widths shapes on. Past eight DirectWrite
+// shaped no faster (13th-generation Core i5, 16 threads).
+const maxWidthThreads = 8
+
+// Widths implements gfx.BatchWidthEngine. DirectWrite's factory may be used
+// from any thread, so the lines are shaped on up to maxWidthThreads goroutines,
+// each as Width shapes it, and all of them have ended when Widths returns. The
+// shaped lines are not cached: of the thousands of new lines a page measures at
+// once, it draws a few. The engine stays locked throughout, so no setting a
+// line is shaped with changes under it.
+func (engine *textEngine) Widths(widths []float32, values []string, size, weight float32, italic bool) {
+	clear(widths[:len(values)])
+	if size <= 0 || math.IsNaN(float64(size)) || math.IsInf(float64(size), 0) {
+		return // what lineFace refuses
+	}
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	var next atomic.Int64
+	measure := func() {
+		for {
+			from := int(next.Add(widthBlock)) - widthBlock
+			if from >= len(values) {
+				return
+			}
+			for i := from; i < min(from+widthBlock, len(values)); i++ {
+				if values[i] == "" {
+					continue
+				}
+				if line, err := engine.shapeFace(values[i], size, weight, italic, 0); err == nil {
+					widths[i] = line.width
+					line.close()
+				}
+			}
+		}
+	}
+	threads := min(runtime.GOMAXPROCS(0), maxWidthThreads, (len(values)+widthBlock-1)/widthBlock)
+	var group sync.WaitGroup
+	for range threads - 1 {
+		group.Go(measure)
+	}
+	measure()
+	group.Wait()
 }
 
 // metrics are the text.Metrics of a line: the measure behind MeasureText.

@@ -365,6 +365,9 @@ type Frame struct {
 	Ellipses       []gfx.EllipsisCache // the cut-off ends of wrapped texts, kept between frames
 	Wraps          []wrapCache         // the full line sets of wrapped texts, kept between frames
 	wrapCursor     int
+	// prefetched says this measure has handed the canvas its lines to measure
+	// together, or has no canvas to (see prefetchBefore).
+	prefetched bool
 	// tails is how long each reused slice that holds pointers was when the last
 	// frame ended: what lies past its length up to there is the last frame's,
 	// cleared by releaseTail so a page that shrank does not keep it reachable.

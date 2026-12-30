@@ -222,3 +222,70 @@ func BenchmarkStyledWidthLayout(b *testing.B) {
 		b.Fatalf("shaped %d lines", e.styledWidths)
 	}
 }
+
+// batchEngine is the reference engine measuring many lines at once, counting both kinds of call.
+type batchEngine struct {
+	countingEngine
+	batches, batched int
+}
+
+func (e *batchEngine) Widths(widths []float32, values []string, size, weight float32, italic bool) {
+	e.batches++
+	e.batched += len(values)
+	for i, value := range values {
+		widths[i] = e.referenceEngine.Width(value, size, weight)
+	}
+}
+
+// Lines measured together are each measured once and then answered as if
+// measured one by one; what the canvas knows, repeats and a style with too few
+// new lines to be worth it are left out.
+func TestPrefetchedWidthsAreTheOnesALayoutAsksFor(t *testing.T) {
+	engine := &batchEngine{}
+	var canvas Canvas
+	canvas.SetTextEngine(engine)
+	canvas.BeginLayout()
+	canvas.TextWidthWeight("Row 0", 13, WeightRegular)
+	var lines []TextWidthLine
+	for i := range 300 {
+		lines = append(lines, TextWidthLine{Value: "Row " + strconv.Itoa(i%200), Size: 13, Weight: WeightRegular})
+	}
+	for i := range prefetchFloor - 1 {
+		lines = append(lines, TextWidthLine{Value: "Bold " + strconv.Itoa(i), Size: 13, Weight: WeightBold})
+	}
+	if canvas.TextWidthMisses() != 1 {
+		t.Fatalf("one line measured, %d misses counted", canvas.TextWidthMisses())
+	}
+	canvas.PrefetchTextWidths(lines)
+	if engine.batches != 1 || engine.batched != 199 {
+		t.Fatalf("%d batches of %d lines, want 1 of the 199 new regular lines", engine.batches, engine.batched)
+	}
+	if canvas.TextWidthMisses() != 0 {
+		t.Fatal("measuring together left misses counted")
+	}
+	single := engine.widths
+	for _, line := range lines[:300] {
+		if got, want := canvas.TextWidthWeight(line.Value, line.Size, line.Weight), engine.referenceEngine.Width(line.Value, line.Size, line.Weight); got != want {
+			t.Fatalf("%q measures %v, the engine says %v", line.Value, got, want)
+		}
+	}
+	if engine.widths != single {
+		t.Fatalf("%d prefetched lines were measured again", engine.widths-single)
+	}
+}
+
+// A canvas whose measurer stands in for the engine measures nothing ahead.
+func TestPrefetchLeavesAMeasurerAlone(t *testing.T) {
+	engine := &batchEngine{}
+	var canvas Canvas
+	canvas.SetTextEngine(engine)
+	canvas.SetMeasurer(func(value string, size, weight float32) float32 { return 1 })
+	lines := make([]TextWidthLine, 2*prefetchFloor)
+	for i := range lines {
+		lines[i] = TextWidthLine{Value: strconv.Itoa(i), Size: 13}
+	}
+	canvas.PrefetchTextWidths(lines)
+	if engine.batches != 0 {
+		t.Fatal("lines were measured ahead past the canvas's measurer")
+	}
+}
