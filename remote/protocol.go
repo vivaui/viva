@@ -271,6 +271,15 @@ func (reply *Reply) Err() error {
 // WriteMessage writes one message in a single call to writer and returns scratch, grown,
 // for the next one.
 func WriteMessage(writer io.Writer, scratch []byte, kind Kind, parts ...[]byte) ([]byte, error) {
+	packet, err := encodeMessage(scratch, kind, parts...)
+	if err != nil {
+		return scratch, err
+	}
+	_, err = writer.Write(packet)
+	return KeepBuffer(packet), err
+}
+
+func encodeMessage(scratch []byte, kind Kind, parts ...[]byte) ([]byte, error) {
 	size := 1
 	for _, part := range parts {
 		size += len(part)
@@ -278,13 +287,15 @@ func WriteMessage(writer io.Writer, scratch []byte, kind Kind, parts ...[]byte) 
 	if size > maxMessage {
 		return scratch, fmt.Errorf("%w: %d bytes", ErrMessage, size)
 	}
+	if cap(scratch) < size+4 {
+		scratch = make([]byte, 0, size+4)
+	}
 	scratch = binary.LittleEndian.AppendUint32(scratch[:0], uint32(size))
 	scratch = append(scratch, byte(kind))
 	for _, part := range parts {
 		scratch = append(scratch, part...)
 	}
-	_, err := writer.Write(scratch)
-	return KeepBuffer(scratch), err
+	return scratch, nil
 }
 
 // ReadMessage reads one message into buffer, growing it, and returns its payload, which

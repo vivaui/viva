@@ -23,9 +23,13 @@ type Window struct {
 	conn  io.ReadWriteCloser
 	open  func(*app.Application, *Window) error
 
-	writeMu sync.Mutex
-	scratch []byte
-	woken   atomic.Bool
+	writeMu  sync.Mutex
+	out      chan []byte
+	queued   int
+	closing  bool
+	stopped  chan struct{}
+	stopOnce sync.Once
+	woken    atomic.Bool
 	// lost says that the host is gone; the guest's mutex guards it.
 	lost bool
 
@@ -68,7 +72,8 @@ func (window *Window) Size() gfx.Size { return window.config.Window }
 // OnMessage makes receive take the data the host application sends to this window.
 func (window *Window) OnMessage(receive func(data []byte)) { window.receive = receive }
 
-// Send gives data to the host application. It is safe from any goroutine.
+// Send queues a copy for the host application. It is safe from any goroutine.
+// A host that falls behind the queue limit is disconnected.
 func (window *Window) Send(data []byte) error { return window.write(KindApplication, data) }
 
 // Close, Hide, Show and Frame implement app.WindowControl.
@@ -100,7 +105,6 @@ func (window *Window) read() {
 		case guest.inbox <- next:
 			return true
 		case <-guest.done:
-			_ = window.conn.Close()
 			return false
 		}
 	}
@@ -118,16 +122,66 @@ func (window *Window) read() {
 			return
 		}
 	}
+	window.stop()
 	guest.cancel(window)
 	deliver(message{window: window, kind: kindLost})
+}
+
+func (window *Window) stop() {
+	window.stopOnce.Do(func() { close(window.stopped) })
+}
+
+// Only this goroutine touches the connection's write side. A packet owns its
+// bytes until Write returns; the encoder can reuse the canvas immediately.
+func (window *Window) sendLoop() {
+	defer window.stop()
+	for {
+		select {
+		case <-window.stopped:
+			return
+		case packet := <-window.out:
+			n, err := window.conn.Write(packet)
+			if err != nil || n != len(packet) || Kind(packet[4]) == KindClosed {
+				return
+			}
+			window.writeMu.Lock()
+			window.queued -= len(packet)
+			window.writeMu.Unlock()
+		}
+	}
 }
 
 func (window *Window) write(kind Kind, parts ...[]byte) error {
 	window.writeMu.Lock()
 	defer window.writeMu.Unlock()
-	var err error
-	window.scratch, err = WriteMessage(window.conn, window.scratch, kind, parts...)
-	return err
+	if window.closing {
+		return io.ErrClosedPipe
+	}
+	select {
+	case <-window.stopped:
+		return io.ErrClosedPipe
+	default:
+	}
+	packet, err := encodeMessage(nil, kind, parts...)
+	if err != nil {
+		return err
+	}
+	// Leave room for a maximum-sized asset and its frame, including headers.
+	if window.queued+len(packet) <= 2*(maxMessage+4) {
+		select {
+		case window.out <- packet:
+			window.queued += len(packet)
+			if kind == KindClosed {
+				window.closing = true
+				// Give the final reason a bounded chance to reach the peer.
+				time.AfterFunc(time.Second, window.stop)
+			}
+			return nil
+		default:
+		}
+	}
+	window.stop()
+	return io.ErrClosedPipe
 }
 
 func (window *Window) writeJSON(kind Kind, value any) error {
@@ -345,6 +399,8 @@ func (window *Window) publish() error {
 	window.paint = gfx.AppendRegions(window.paint[:0], canvas)
 	window.assets, window.paint = window.encoder.Encode(canvas, window.assets[:0], window.paint)
 	if len(window.assets) > 0 {
+		// The paint stream refers to bitmap IDs, not their pixel versions.
+		unchanged = false
 		err := window.write(KindAssets, window.assets)
 		window.assets = KeepBuffer(window.assets)
 		if err != nil {
@@ -435,7 +491,6 @@ func (window *Window) finish(err error) {
 		closed.Error = err.Error()
 	}
 	_ = window.writeJSON(KindClosed, closed) // the host may be gone already
-	_ = window.conn.Close()
 	if window.closed != nil {
 		window.closed()
 	}

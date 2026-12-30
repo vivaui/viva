@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -152,7 +151,15 @@ func runGuest(address string) error {
 		}
 		guest.Show(conn, func(application *app.Application, window *remote.Window) error {
 			var view func()
+			var invalidator app.Invalidator
 			switch name {
+			case "bitmap":
+				pixel := byte(1)
+				window.OnMessage(func([]byte) { pixel++; invalidator.Invalidate() })
+				view = func() {
+					ui.Image(gfx.Bitmap{ID: 1, Version: uint32(pixel), Width: 1, Height: 1, Stride: 4,
+						Pix: []byte{pixel, 0, 0, 255}}).Fill()
+				}
 			case "sample", "region":
 				s := newSample()
 				if name == "region" {
@@ -167,7 +174,7 @@ func runGuest(address string) error {
 			default:
 				return fmt.Errorf("no page named %s", name)
 			}
-			_, err := application.OpenWindow(desktop.Configure(ui.NewPage(ui.PageConfig{View: view}), app.Config{Title: "Guest " + name, Width: 1, Height: 1}), nil)
+			_, err := application.OpenWindow(desktop.Configure(ui.NewPage(ui.PageConfig{View: view, Invalidator: &invalidator}), app.Config{Title: "Guest " + name, Width: 1, Height: 1, Invalidator: &invalidator}), nil)
 			return err
 		})
 	}
@@ -421,19 +428,25 @@ func TestRemotePageLooksLikeALocalOne(t *testing.T) {
 	})
 }
 
-// command is the chord of a menu command on this platform.
-func command(key string) string {
-	if runtime.GOOS == "darwin" {
-		return "Cmd+" + key
+func TestRemoteBitmapVersion(t *testing.T) {
+	f := open(t, 64, 64, "bitmap")[0]
+	for _, want := range []byte{1, 2} {
+		if want == 2 {
+			f.view.Send([]byte("update"))
+		}
+		f.settle()
+		images := f.session.Snapshot().Images
+		if len(images) != 1 || !bytes.Equal(images[0].Bitmap.Pix, []byte{want, 0, 0, 255}) {
+			t.Fatalf("host images = %+v, want red channel %d", images, want)
+		}
 	}
-	return "Ctrl+" + key
 }
 
 func TestRemoteTextInput(t *testing.T) {
 	f := open(t, 520, 640, "sample")[0]
 	f.click("Name")
 	f.settle()
-	f.must(f.session.Keys(command("A")))
+	f.must(f.session.Keys("Cmd+A"))
 	f.must(f.session.Type("abc"))
 	f.expect("Typed: abc")
 
@@ -447,7 +460,7 @@ func TestRemoteTextInput(t *testing.T) {
 	f.must(f.session.Type("你好"))
 	f.expect("Typed: abc你好")
 
-	f.must(f.session.Keys(command("Z")))
+	f.must(f.session.Keys("Cmd+Z"))
 	f.settle()
 
 	f.click("Note")

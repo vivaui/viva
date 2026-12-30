@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -104,6 +105,95 @@ func TestErrorsKeepTheirIdentity(t *testing.T) {
 	}
 	if got := travel(nil); got != nil {
 		t.Errorf("success arrived as %v", got)
+	}
+}
+
+type observedConn struct {
+	net.Conn
+	closed chan struct{}
+}
+
+func (c observedConn) Close() error {
+	err := c.Conn.Close()
+	close(c.closed)
+	return err
+}
+
+func TestBlockedFrameDoesNotStopOtherWindows(t *testing.T) {
+	guest := NewGuest()
+	done := make(chan error, 1)
+	go func() { done <- guest.Run(func(*app.Application) error { return nil }) }()
+	defer guest.Quit()
+	connect := func() (net.Conn, <-chan struct{}) {
+		host, conn := net.Pipe()
+		closed := make(chan struct{})
+		t.Cleanup(func() { host.Close() })
+		host.SetDeadline(time.Now().Add(3 * time.Second))
+		guest.Show(observedConn{conn, closed}, func(a *app.Application, w *Window) error {
+			_, err := a.OpenWindow(app.Config{Title: "test", Width: 10, Height: 10, Paint: func(*gfx.Canvas, gfx.Size) {}}, nil)
+			return err
+		})
+		if k, _, _, err := ReadMessage(host, nil); err != nil || k != KindHello {
+			t.Fatalf("hello: %v %v", k, err)
+		}
+		data, _ := json.Marshal(Configure{Protocol: Protocol, Window: gfx.Size{Width: 10, Height: 10}, Scale: 1})
+		if _, err := WriteMessage(host, nil, KindConfigure, data); err != nil {
+			t.Fatal(err)
+		}
+		return host, closed
+	}
+	a, closed := connect()
+	// Consume just the prefix: the writer is now inside the first frame.
+	var prefix [1]byte
+	if _, err := a.Read(prefix[:]); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := connect()
+	if _, err := WriteMessage(b, nil, KindPing, binary.LittleEndian.AppendUint64(nil, 1)); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		k, _, _, err := ReadMessage(b, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if k == KindPong {
+			break
+		}
+	}
+	guest.Quit()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Run blocked on shutdown")
+	}
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("blocked connection survived shutdown")
+	}
+}
+
+func TestFullQueueDisconnectsSlowHost(t *testing.T) {
+	w := &Window{out: make(chan []byte, 1), stopped: make(chan struct{})}
+	data := []byte("a")
+	if err := w.Send(data); err != nil {
+		t.Fatal(err)
+	}
+	data[0] = 'b'
+	if err := w.Send(data); err == nil {
+		t.Fatal("full queue accepted another message")
+	}
+	select {
+	case <-w.stopped:
+	default:
+		t.Fatal("slow host still connected")
+	}
+	if got := <-w.out; string(got[5:]) != "a" {
+		t.Fatalf("queued bytes changed: %q", got)
 	}
 }
 

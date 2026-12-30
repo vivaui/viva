@@ -104,10 +104,21 @@ func (guest *Guest) Run(start func(*app.Application) error) error {
 
 // Show opens a window shown through conn, which the guest owns from now on. open runs on
 // the windows' thread once the host has said how large the window is, and opens exactly
-// one window with application.OpenWindow. An error of open reaches the host as the reason
+// one window with application.OpenWindow. Close must interrupt pending reads and writes.
+// An error of open reaches the host as the reason
 // the window ended. Show is safe from any goroutine, also before Run.
 func (guest *Guest) Show(conn io.ReadWriteCloser, open func(application *app.Application, window *Window) error) {
-	go (&Window{guest: guest, conn: conn, open: open}).read()
+	w := &Window{guest: guest, conn: conn, open: open, out: make(chan []byte, 64), stopped: make(chan struct{})}
+	go w.sendLoop()
+	go w.read()
+	go func() {
+		select {
+		case <-guest.done:
+			w.stop()
+		case <-w.stopped:
+		}
+		_ = conn.Close() // also interrupts a blocked Hello before attach
+	}()
 }
 
 // Quit implements app.Host: it closes every window and ends Run.
