@@ -412,8 +412,15 @@ func (s *ListState) ScrollX() float32 { return s.clampX(s.list.scrollX) }
 // scroll.
 func (s *ListState) ScrollToX(x float32) { s.list.scrollX = s.clampX(x) }
 
+func (s *ListState) scrollViewportWidth() float32 {
+	if scroll := s.list.Scroll; scroll != nil {
+		return scroll.ViewportWidth
+	}
+	return 0
+}
+
 func (s *ListState) clampX(x float32) float32 {
-	return min(max(x, 0), max(s.RowWidth-s.list.View.Width, 0))
+	return min(max(x, 0), max(s.RowWidth-s.scrollViewportWidth(), 0))
 }
 
 // indexOf is the row a row identity names in the last paint, or -1.
@@ -979,7 +986,7 @@ func (p *Page) ListArea(state *ListState, n int, horizontal bool, row func(i int
 			Part("pinned")
 			outer := Column().Absolute().Top(pinTop).Draw(in.block)
 			if state.RowWidth > 0 {
-				outer.Left(contentInset.Left - scrollX).Width(max(state.RowWidth, max(in.View.Width-contentInset.Left-contentInset.Right, 0)))
+				outer.Left(contentInset.Left - scrollX).Width(max(state.RowWidth, scroll.ViewportWidth))
 			} else {
 				outer.Left(contentInset.Left).Right(contentInset.Right)
 			}
@@ -1249,17 +1256,17 @@ func (p *Page) ListWheelX(event gfx.ScrollEvent) (moved, only bool) {
 		if route == nil || !pointInRect(event.X, event.Y, route.visible) || panel >= 0 && route.root != panel {
 			continue
 		}
-		room := s.RowWidth - route.bounds.Width
-		if room <= 0 {
+		viewport := s.scrollViewportWidth()
+		if s.RowWidth <= viewport {
 			continue
 		}
-		// A screen per notch is a screen of this list's width.
+		// A page step moves by the width left for the rows.
 		dx := step
 		if event.Pages != 0 {
-			dx = event.StepXIn(1, route.bounds.Width)
+			dx = event.StepXIn(1, viewport)
 		}
 		before := s.ScrollX()
-		in.scrollX = min(max(before+dx, 0), room)
+		s.ScrollToX(before + dx)
 		return in.scrollX != before, only
 	}
 	return false, false
@@ -1316,9 +1323,13 @@ func (p *Page) measureLists() {
 		if list.pinned >= 0 {
 			list.state.measured(list.pinnedRow, rowSlotHeight(&p.ctx.f.Nodes[list.pinned]))
 		}
-		if list.state.list.Scroll != nil && list.state.list.Scroll.contentInset != list.contentInset {
+		if in.Scroll != nil && in.Scroll.contentInset != list.contentInset {
 			// ContentInset is chained after List/Tree returns; retry so this
 			// paint declares rows and pins the header for the active inset.
+			p.retry = true
+		}
+		if list.state.clampX(in.scrollX) != in.scrollX {
+			// The viewport widened after declaring the rows and their offset.
 			p.retry = true
 		}
 		list.state.afterLayout() // the offset is the layout's now, not the request's

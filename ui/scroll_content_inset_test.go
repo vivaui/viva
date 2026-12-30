@@ -384,6 +384,44 @@ func TestListContentInsetCoversFullClipAndPinsSectionHeaders(t *testing.T) {
 	}
 }
 
+func TestListRowWidthScrollsWithinContentInset(t *testing.T) {
+	var list ui.ListState
+	list.RowWidth = 300
+	var area, firstRow ui.Box
+	rightInset := float32(60)
+	d := openPage(t, func() {
+		area = ui.List(&list, 20, func(row ui.ListRow) {
+			row.Element.Height(20)
+			if row.Index == 0 {
+				firstRow = row.Element
+			}
+		}).Size(300, 200).ContentInset(gfx.Insets{Right: rightInset})
+	})
+	wantOffset := func(want float32) {
+		t.Helper()
+		if got := list.ScrollX(); got != want {
+			t.Fatalf("horizontal offset = %v, want %v", got, want)
+		}
+		if got, want := firstRow.Rect().Right(), area.Rect().Right()-want; got != want {
+			t.Fatalf("first row ends at %v, want %v", got, want)
+		}
+	}
+
+	d.wheel(area.Rect(), 25, 0, 0)
+	wantOffset(25)
+	list.ScrollToX(100)
+	d.repaint()
+	wantOffset(60)
+	d.wheel(area.Rect(), -100, 0, 0)
+	wantOffset(0)
+	d.wheel(area.Rect(), 0, 100, gfx.ModifierShift)
+	wantOffset(60)
+
+	rightInset = 0
+	d.repaint()
+	wantOffset(0)
+}
+
 func TestTreeContentInsetCoversFullClip(t *testing.T) {
 	const totalRows = 30
 	const rowH = float32(20)
