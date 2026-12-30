@@ -1551,6 +1551,48 @@ func BenchmarkMarkdownImageLayout(b *testing.B) {
 	}
 }
 
+func TestMarkdownTextColorsCanChangeWithoutRelayout(t *testing.T) {
+	const src = "## Title **emphasis** `nested`\n\nbody **bold** `inline` [**link**](https://example.com)\n\n" +
+		"> quote **quoted**\n\n```\nfenced\n```"
+	view, _ := layoutMarkdown(t, src, 500, MarkdownStyle{Size: 12})
+	look := MarkdownLookFor(gfx.DarkTheme())
+	check := func(want map[string]gfx.Color) {
+		t.Helper()
+		var canvas gfx.Canvas
+		view.Paint(&canvas, MarkdownPaint{Look: look})
+		for _, label := range canvas.Texts() {
+			color, ok := want[label.Value]
+			if !ok {
+				continue
+			}
+			if label.Style.Color != color {
+				t.Errorf("%q color = %v, want %v", label.Value, label.Style.Color, color)
+			}
+			for _, run := range canvas.TextRuns(label) {
+				if run.Color != color {
+					t.Errorf("%q run color = %v, want %v", label.Value, run.Color, color)
+				}
+			}
+			delete(want, label.Value)
+		}
+		if len(want) != 0 {
+			t.Errorf("missing labels: %v", want)
+		}
+	}
+	check(map[string]gfx.Color{
+		"Title": look.Text, "bold": look.Text, "inline": look.Text, "quoted": look.Muted,
+	})
+	look.Heading = gfx.Color{Red: 1, Alpha: 1}
+	check(map[string]gfx.Color{"Title": look.Heading, "emphasis": look.Heading, "nested": look.Heading})
+	look.Strong = gfx.Color{Green: 1, Alpha: 1}
+	look.InlineCodeText = gfx.Color{Blue: 1, Alpha: 1}
+	check(map[string]gfx.Color{
+		"Title": look.Heading, "emphasis": look.Strong, "nested": look.InlineCodeText,
+		"body": look.Text, "bold": look.Strong, "inline": look.InlineCodeText, "link": look.Link,
+		"quote": look.Muted, "quoted": look.Strong, "fenced": look.Text,
+	})
+}
+
 func TestHighlightedCodeIsDrawnInColoredRunsThatKeepTheText(t *testing.T) {
 	// A toy highlighter: every "#" to the end of the line is a comment, and the
 	// quoted words are strings.
