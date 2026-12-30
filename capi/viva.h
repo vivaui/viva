@@ -111,8 +111,8 @@ typedef uint64_t VivaCtx; /* opaque context borrowed only during its callback */
 #define VIVA_FEATURE_NATIVE_TEXTURES (1ull << 1)
 
 /* Layout masks, alignment values and other named constants. */
-/* Build 3 requires a writable host buffer for VivaTextState. Rebuild both sides with this header. */
-#define VIVA_BUILD_ID 3u
+/* Rebuild host and plugins together with the same header when using development snapshots. */
+#define VIVA_BUILD_ID 1u
 /* width in logical pixels */
 #define VIVA_LAYOUT_WIDTH 1u
 /* height in logical pixels */

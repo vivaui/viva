@@ -12,10 +12,8 @@
 // plugin that crashes takes the process with it. The host owns the shared
 // library mapping; this package never dlopens or unloads it.
 //
-// Build 1 identified two incompatible sets of VivaControlArgs, VivaKeyEvent
-// and VivaPaintInfo layouts. Build 2 passed a read-only snapshot where build
-// 3 provides a writable text buffer. Both older builds are rejected at open.
-// Rebuild the host and plugins together; do not relabel an older binary.
+// Development snapshots can share a build ID despite changes to structure
+// layouts. Rebuild the host and plugins together with the same header.
 //
 // The contract is the single header viva.h next to this file. A plugin exports
 // viva_plugin_open and is handed one function pointer, through which every
