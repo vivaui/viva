@@ -962,8 +962,9 @@ func (builder *Builder) syncLabels() {
 		}
 	}
 	for ii, ti := 0, 0; ii < len(images) || ti < len(texts); {
-		for ii < len(images) && images[ii].Backdrop {
+		if ii < len(images) && images[ii].Backdrop {
 			ii++
+			continue
 		}
 		if ti >= len(texts) || (ii < len(images) && images[ii].Order <= texts[ti].Order) {
 			builder.appendImageLabel(ii, builder.clippedImageBefores[ii])

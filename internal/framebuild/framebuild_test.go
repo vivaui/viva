@@ -19,6 +19,16 @@ func opaqueBitmap(id uint64, version uint32, width, height int) gfx.Bitmap {
 	return gfx.Bitmap{Pix: pixels, Width: width, Height: height, Stride: width * 4, ID: id, Version: version}
 }
 
+func TestBackdropWithoutTextOrOtherImages(t *testing.T) {
+	var canvas gfx.Canvas
+	bounds := gfx.Rect{Width: 4, Height: 4}
+	canvas.DrawBackdrop(opaqueBitmap(7, 1, 4, 4), bounds, bounds)
+	frame, err := New(&canvas).Build()
+	if err != nil || len(frame.TextLabels) != 1 || frame.TextLabels[0].BitmapID != 7 {
+		t.Fatalf("backdrop-only frame: labels=%+v err=%v", frame.TextLabels, err)
+	}
+}
+
 func platformColor(color gfx.Color) platform.Color {
 	return platform.Color{
 		Red: float64(color.Red), Green: float64(color.Green),
