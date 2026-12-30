@@ -65,6 +65,7 @@ type ScrollState struct {
 	trackPages      int
 	trackSeen       float32
 	lazy            bool           // Box.Lazy: an Each directly inside declares only the rows near the view
+	contentDragY    float32        // the last pointer Y while the content is held
 	contentTop      float32        // where the top of the content was at the last layout, in canvas coordinates
 	follow          bool           // Box.Follow: keep the area at its end while the user has not left it
 	detached        bool           // follow is set and the user scrolled up
@@ -73,6 +74,7 @@ type ScrollState struct {
 	bars            bool           // Box.Scrollbars: the area draws its own scrollbars
 	barsAlways      bool           // AlwaysScrollbars: they stay drawn at rest
 	dragging        bool           // a press on one of the area's scrollbars has the pointer
+	contentDragging bool           // a press on the viewport has the pointer
 	barSize         float32        // ScrollbarSize: the bars' thickness; zero is the hover default
 	barStyle        ScrollBarStyle // Bars: per-area bar geometry overrides
 	contentInset    gfx.Insets     // ContentInset: unobscured viewport padding for floating overlays
@@ -260,9 +262,45 @@ func (s *ScrollState) Max() float32 { return max(s.Content-s.Viewport, 0) }
 // MaxX is how far a Sideways area can scroll left; zero for any other area.
 func (s *ScrollState) MaxX() float32 { return max(s.ContentWidth-s.ViewportWidth, 0) }
 
-// Dragging reports whether the pointer holds one of the area's bars: dragging its
-// thumb, or paging by holding its track.
-func (s *ScrollState) Dragging() bool { return s.dragging || s.track != 0 }
+// Dragging reports whether the pointer is holding the content or a scrollbar.
+func (s *ScrollState) Dragging() bool { return s.contentDragging || s.dragging || s.track != 0 }
+
+// ContentDragging reports whether a mouse press is holding the viewport.
+func (s *ScrollState) ContentDragging() bool { return s.contentDragging }
+
+// DragContent pans vertically when a primary mouse press lands on viewport.
+// Declare a stable hit behind the content, so text and controls can take their
+// own presses. Pass pointer events through while it is held, including release
+// and exit. Viva's window delivers captured moves to the original hit.
+func (s *ScrollState) DragContent(viewport gfx.ID, event gfx.PointerEvent) gfx.EventResult {
+	if event.Device != gfx.PointerMouse || viewport.IsZero() {
+		return gfx.EventResult{}
+	}
+	if s.contentDragging {
+		switch {
+		case event.Kind == gfx.PointerExit, event.Kind == gfx.PointerMove && !event.Captured:
+			s.contentDragging = false
+			return gfx.EventResult{Repaint: true}
+		case event.Target != viewport:
+			return gfx.EventResult{}
+		case event.Kind == gfx.PointerUp && event.Button == gfx.PointerButtonPrimary:
+			s.contentDragging = false
+			return gfx.EventResult{Handled: true, Repaint: true}
+		case event.Kind == gfx.PointerMove:
+			before := s.Offset
+			s.ScrollTo(min(max(before+(s.contentDragY-event.Y), 0), s.Max()))
+			s.contentDragY = event.Y
+			return gfx.EventResult{Handled: true, Repaint: before != s.Offset}
+		}
+	}
+	if event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonPrimary ||
+		event.Modifiers != 0 || event.Target != viewport || s.Max() <= 0 || s.dragging || s.track != 0 {
+		return gfx.EventResult{}
+	}
+	s.ScrollTo(s.Offset)
+	s.contentDragging, s.contentDragY = true, event.Y
+	return gfx.EventResult{Handled: true, Repaint: true, Focus: viewport}
+}
 
 // endTrack lets a held press on a bar's track go.
 func (s *ScrollState) endTrack() {
