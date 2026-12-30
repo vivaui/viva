@@ -436,12 +436,12 @@ func fnvBytes(data []byte) uint64 {
 // clip, left to right, narrower and no taller than the box) is drawn directly;
 // any other line is clipped to its box inside its own saved state.
 func (runtime *runtime) drawText(text gfx.Text) {
-	runtime.drawTextContext(runtime.context, text)
+	runtime.drawTextContext(runtime.context, text, runtime.dpr)
 }
 
 // drawTextContext is drawText into an explicit 2D context, which the WebGL2
 // renderer uses to rasterize a label texture.
-func (runtime *runtime) drawTextContext(context js.Value, text gfx.Text) {
+func (runtime *runtime) drawTextContext(context js.Value, text gfx.Text, scale float32) {
 	context.Call("save")
 	defer context.Call("restore")
 	context.Set("textBaseline", "alphabetic")
@@ -453,7 +453,10 @@ func (runtime *runtime) drawTextContext(context js.Value, text gfx.Text) {
 	}
 	var style textStyleState
 	metrics := runtime.metrics.baseline(text.Style.Size, text.Style.Face)
-	baseline := runtime.canvas.LabelBaseline(gfx.Rect{Height: text.Bounds.Height}, gfx.TextStyle{Size: text.Style.Size})
+	if scale <= 0 {
+		scale = runtime.canvas.PixelScale()
+	}
+	baseline := labelBaselineLogical(text.Bounds.Height, text.Style.Size, scale)
 	if text.Style.Mono {
 		baseline = text.Baseline
 		if baseline <= 0 {

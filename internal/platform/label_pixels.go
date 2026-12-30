@@ -7,11 +7,9 @@ import "math"
 // scale. A label texture holds one texel per device pixel, so drawing it anywhere but
 // on a whole device pixel makes the sampler blend neighbouring texels: at 125% or
 // 150% that is most labels, and it blurs the text. Rounding the layout position
-// moves the text by at most half a device pixel; the small epsilon keeps float32
-// baseline offsets (e.g. a device row divided by 1.5 or 1.75) from dipping just
-// under a half-pixel boundary and dropping a row.
+// moves the text by at most half a device pixel.
 func DevicePosition(logical, origin, scale float32) int {
-	return int(math.Floor((float64(logical)+float64(origin))*float64(scale) + 0.5 + 5e-4))
+	return int(math.Floor(float64(logical+origin)*float64(scale) + 0.5))
 }
 
 // DeviceExtent is the width in whole device pixels of the span from logical to

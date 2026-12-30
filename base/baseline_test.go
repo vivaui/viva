@@ -109,19 +109,24 @@ func TestBaselineAlignmentMixesMonoAndProportionalText(t *testing.T) {
 
 // End-to-end layout -> framebuild -> platform device-pixel check: mixed integer
 // and half-point font sizes in a Baseline row must land on the exact same
-// physical baseline pixel across fractional scales, and Center-aligned 0.5pt
-// neighbors (such as 11pt and 11.5pt at 150% DPI) must not jump by 2 device px.
+// physical baseline pixel across fractional scales (including starts right on
+// the half-pixel rounding boundary such as 0.333 at 150%), and Center-aligned
+// 0.5pt neighbors (such as 11pt and 11.5pt at 150% DPI) must not jump by 2 px.
 func TestFractionalDPIBaselineAndCenterAlignment(t *testing.T) {
 	renderedRow := func(label platform.TextLabel, scale float32) int {
 		rows := int(math.Ceil(float64(label.Height * scale)))
 		return platform.DevicePosition(label.Y, label.OriginY, scale) + platform.TextBaseline(label, rows, scale)
 	}
+	padTops := []float32{
+		0, 0.332, 0.333, 0.3333, 0.3333333, 0.3334, 0.334,
+		0.5, 0.666, 0.667, 2, 4.5, 7, 10, 14, 100.333, 600.333, 2048.333,
+	}
 	for _, scale := range []float32{1, 1.25, 1.5, 1.75, 2} {
-		for _, padTop := range []float32{0, 2, 4.5, 7, 10, 14, 100.5, 600} {
+		for _, padTop := range padTops {
 			canvas := testCanvas()
 			canvas.SetPixelScale(scale)
 			var view View
-			view.Draw(canvas, gfx.LightTheme(), gfx.Rect{Width: 400, Height: 800}, func(f *Frame) {
+			view.Draw(canvas, gfx.LightTheme(), gfx.Rect{Width: 400, Height: 2400}, func(f *Frame) {
 				f.Column().PadTop(padTop).Children(func() {
 					f.Row().Items(Baseline).Children(func() {
 						f.Text("极高").FontSize(11)
@@ -151,7 +156,7 @@ func TestFractionalDPIBaselineAndCenterAlignment(t *testing.T) {
 			// texture/origin rounding must not amplify that into a 2px jump.
 			canvas.Reset()
 			canvas.SetPixelScale(scale)
-			view.Draw(canvas, gfx.LightTheme(), gfx.Rect{Width: 400, Height: 800}, func(f *Frame) {
+			view.Draw(canvas, gfx.LightTheme(), gfx.Rect{Width: 400, Height: 2400}, func(f *Frame) {
 				f.Column().PadTop(padTop).Children(func() {
 					f.Row().Height(26).Items(Center).Children(func() {
 						f.Text("极高").FontSize(11)

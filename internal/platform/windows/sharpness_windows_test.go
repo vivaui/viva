@@ -188,14 +188,19 @@ func TestHalfPointSizesKeepConsistentBaselineAt150Percent(t *testing.T) {
 		return b0, b1, b2
 	}
 
-	// Baseline alignment: 11pt baseline row is 19/1.5, 11.5pt is 20/1.5 -> 11pt sits 1/1.5 below 11.5pt.
+	// Baseline alignment with snapped common baseline across both clean and
+	// half-pixel boundary starts (such as 0.333 at 150%): all three labels
+	// must land on the exact same physical row.
 	var canvas gfx.Canvas
 	canvas.SetPixelScale(scale)
 	lb11 := canvas.LabelBaseline(gfx.Rect{Height: 18}, gfx.TextStyle{Size: 11})
 	lb115 := canvas.LabelBaseline(gfx.Rect{Height: 18.5}, gfx.TextStyle{Size: 11.5})
-	b0, b1, b2 := measureRenderedBottoms(8+(lb115-lb11), 8)
-	if b0 != b1 || b0 != b2 {
-		t.Errorf("150%% Baseline rendered bottoms = (%d, %d, %d), want all equal", b0, b1, b2)
+	for _, start := range []float32{0.333, 8} {
+		snapped := float32(int(float64(start+lb115)*float64(scale)+0.5)) / scale
+		b0, b1, b2 := measureRenderedBottoms(snapped-lb11, snapped-lb115)
+		if b0 != b1 || b0 != b2 {
+			t.Errorf("150%% Baseline start=%v rendered bottoms = (%d, %d, %d), want all equal", start, b0, b1, b2)
+		}
 	}
 
 	// Center alignment in a 26px row starting at y=4 (y11=8.0, y115=7.75):
