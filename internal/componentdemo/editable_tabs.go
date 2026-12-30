@@ -49,10 +49,8 @@ type editableTabsDemo struct {
 	serial int
 }
 
-var editableTabsDemos = map[*State]*editableTabsDemo{}
-
 func editableTabsDemoFor(state *State) *editableTabsDemo {
-	if demo := editableTabsDemos[state]; demo != nil {
+	if demo := state.models().editableTabs; demo != nil {
 		return demo
 	}
 	demo := &editableTabsDemo{strip: editabletabs.New(), active: 1, serial: 3, tabs: []editabletabs.Tab{
@@ -62,7 +60,7 @@ func editableTabsDemoFor(state *State) *editableTabsDemo {
 		demo.tabs = append(demo.tabs, editabletabs.Tab{Title: "bastion"}, editabletabs.Tab{Title: "monitor"}, editabletabs.Tab{Title: "cache-01"}, editabletabs.Tab{Title: "queue"})
 		demo.active = 6
 	}
-	editableTabsDemos[state] = demo
+	state.models().editableTabs = demo
 	return demo
 }
 

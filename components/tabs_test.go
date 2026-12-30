@@ -235,3 +235,24 @@ func TestTableRowAtReportsOnlyItsOwnRow(t *testing.T) {
 		t.Fatalf("event pass on row 1 clicked %v, want [1]", got)
 	}
 }
+
+func TestTabsPreferVisibleFocusThenEnabledSelectionThenFirst(t *testing.T) {
+	var canvas gfx.Canvas
+	options := []TabOption{{ID: gfx.Item(1), Disabled: true}, {ID: gfx.Item(2)}, {ID: gfx.Item(3)}, {ID: gfx.Item(4)}}
+	for _, test := range []struct {
+		focus, selected, want gfx.ID
+		ring                  bool
+	}{
+		{gfx.Item(4), gfx.Item(3), gfx.Item(4), true},
+		{gfx.Item(4), gfx.Item(3), gfx.Item(3), false},
+		{gfx.Item(1), gfx.Item(3), gfx.Item(3), true},
+		{gfx.Item(1), gfx.Item(1), gfx.Item(2), true},
+		{gfx.Item(9), gfx.Item(9), gfx.Item(2), true},
+	} {
+		canvas.SetInteraction(gfx.ID{}, gfx.ID{}, test.focus, test.ring)
+		tabs := BeginTabs(&canvas, gfx.LightTheme(), gfx.Rect{Width: 300}, options, test.selected)
+		if tabs.tabStop != test.want {
+			t.Fatalf("tab stop %v, want %v for %+v", tabs.tabStop, test.want, test)
+		}
+	}
+}

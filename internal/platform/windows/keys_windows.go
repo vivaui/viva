@@ -1,6 +1,7 @@
 package windows
 
 import (
+	"syscall"
 	"unicode"
 	"unicode/utf16"
 	"unsafe"
@@ -350,15 +351,20 @@ func (state *windowState) focusLost() {
 // win32ControlState is the console control-key-state bitset of a key message.
 // It names left and right modifiers and the lock toggles exactly, which the
 // normalized input.Modifiers cannot carry.
-func win32ControlState(second uintptr) uint16 {
+func win32ControlState(second uintptr, keys *[256]byte) uint16 {
 	var state uint16
 	down := func(vk uintptr) bool {
-		value, _, _ := getKeyState.Call(vk)
-		return value&0x8000 != 0
+		if keys == nil {
+			return keyIsDown(vk)
+		}
+		return keys[vk]&0x80 != 0
 	}
 	toggled := func(vk uintptr) bool {
-		value, _, _ := getKeyState.Call(vk)
-		return value&1 != 0
+		if keys == nil {
+			value, _, _ := getKeyState.Call(vk)
+			return value&1 != 0
+		}
+		return keys[vk]&1 != 0
 	}
 	if down(0xa5) { // VK_RMENU
 		state |= 0x0001
@@ -407,19 +413,22 @@ func win32KeyRecord(first, second uintptr, unicode, repeat uint16, altGr bool) g
 	if repeat == 0 {
 		repeat = 1
 	}
-	if unicode == 0 && !(altGr && printableKey(first)) {
-		// Named keys and control chords are dispatched at WM_KEYDOWN, before
-		// WM_CHAR. ConPTY still needs their character (CR for Enter, for
-		// example), including on release. Preserve characters supplied by
-		// WM_CHAR and translate the others without consuming a pending dead key.
-		var keys [256]byte
-		if ok, _, _ := getKeyboardState.Call(uintptr(unsafe.Pointer(&keys[0]))); ok != 0 {
+	// Snapshot the thread's keyboard once. Read the control bits before
+	// consoleKeyCharacter removes Alt for character translation.
+	var keys [256]byte
+	var control uint16
+	if ok, _, _ := syscall.SyscallN(getKeyboardState.Addr(), uintptr(unsafe.Pointer(&keys[0]))); ok != 0 {
+		control = win32ControlState(second, &keys)
+		if unicode == 0 && !(altGr && printableKey(first)) {
 			unicode = consoleKeyCharacter(first, scan, &keys)
 		}
+	} else {
+		// Keep the individual GetKeyState lookups as a fallback.
+		control = win32ControlState(second, nil)
 	}
 	return gfx.Win32Key{
 		VirtualKey: uint16(first), ScanCode: scan, Unicode: unicode,
-		ControlState: win32ControlState(second), Repeat: repeat,
+		ControlState: control, Repeat: repeat,
 	}
 }
 
@@ -437,8 +446,8 @@ func consoleKeyCharacter(vk uintptr, scan uint16, keys *[256]byte) uint16 {
 		keys[vkMenu], keys[vkLeftMenu], keys[vkRightMenu] = 0, 0, 0
 	}
 	var typed [8]uint16
-	layout, _, _ := getKeyboardLayout.Call(0)
-	count, _, _ := toUnicodeEx.Call(vk, uintptr(scan), uintptr(unsafe.Pointer(&keys[0])),
+	layout, _, _ := syscall.SyscallN(getKeyboardLayout.Addr(), 0)
+	count, _, _ := syscall.SyscallN(toUnicodeEx.Addr(), vk, uintptr(scan), uintptr(unsafe.Pointer(&keys[0])),
 		uintptr(unsafe.Pointer(&typed[0])), uintptr(len(typed)), toUnicodeKeepState, layout)
 	if int32(count) == 1 {
 		return typed[0]

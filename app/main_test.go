@@ -1,4 +1,4 @@
-//go:build !darwin || ios || !vivahead
+//go:build !darwin || !vivahead
 
 package app
 

@@ -54,6 +54,7 @@ type Widgets struct {
 
 // segmented is what a Segmented control is painted from.
 type segmented struct {
+	Style    style.SegmentStyle
 	options  []style.SegmentOption
 	selected gfx.ID
 }

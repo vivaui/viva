@@ -15,6 +15,7 @@ func TestAttributesThatDoNothingAreNotCheckedInRelease(t *testing.T) {
 	var view View
 	view.Draw(styleCanvas(gfx.ID{}, gfx.ID{}, gfx.ID{}, false), gfx.LightTheme(), gfx.Rect{Width: 400, Height: 300}, func(f *Frame) {
 		f.Stack().Gap(4)
+		f.Column().FontFace(gfx.FontFace(1))
 		f.Row().Hover(Look{}.Background(colorHover))
 		f.Checkbox(gfx.Item(1), true).Pad(4)
 	})

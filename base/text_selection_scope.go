@@ -170,6 +170,9 @@ func (p *Page) finishTextSelectionOwner(owner *identityOwner) {
 }
 
 func (f *Frame) inTextSelectionArea() bool {
+	if len(f.textAreas) == 0 {
+		return false
+	}
 	for node := f.Parent; node >= 0; node = f.Nodes[node].Parent {
 		if ext := f.Nodes[node].Ext; ext != 0 && f.Exts[ext].textArea != 0 {
 			return true

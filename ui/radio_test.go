@@ -49,3 +49,37 @@ func TestRadioWithIDKeepsTheApplicationsIdentity(t *testing.T) {
 		t.Fatalf("Up chose ungroup=%v with the focus on %q", ungroup, d.Focused())
 	}
 }
+
+// A setting may reject an edit or defer it until a confirmation dialog
+// closes. A paint with focus still on the attempted choice is not a retry.
+func TestRadioGroupActivatesOnlyOnInput(t *testing.T) {
+	choice := "second"
+	changes := 0
+	d := openPage(t, func() {
+		ui.Column().Children(func() {
+			ui.Button("before")
+			ui.RadioGroup().Children(func() {
+				for _, name := range []string{"first", "second", "third"} {
+					ui.Key(name)
+					if ui.Radio(&choice, name, name).Changed() {
+						changes++
+					}
+				}
+			})
+		})
+	})
+	d.click("before")
+	d.key(gfx.KeyTab)
+	if d.Focused() != "second" || choice != "second" || changes != 0 {
+		t.Fatalf("Tab: focused %q, choice %q, %d changes", d.Focused(), choice, changes)
+	}
+	d.key(gfx.KeyDown)
+	if choice != "third" || changes != 1 {
+		t.Fatalf("Down: choice %q, %d changes", choice, changes)
+	}
+	choice = "second"
+	d.repaint()
+	if choice != "second" || changes != 1 {
+		t.Fatalf("repaint repeated rejected choice %q, %d changes", choice, changes)
+	}
+}

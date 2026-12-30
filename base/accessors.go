@@ -356,6 +356,9 @@ func (x *FieldAddons) GetEnd() InputGroupSlot { return x.end }
 // GetStart reads the start of FieldAddons for the styled painting layer.
 func (x *FieldAddons) GetStart() InputGroupSlot { return x.start }
 
+// GetScrollbar reads the optional bar of a TextareaLayout for the styled painting layer.
+func (x *TextareaLayout) GetScrollbar() *ScrollState { return x.bar }
+
 // GetArea reads the area of Field for the styled painting layer.
 func (x *Field) GetArea() *TextareaLayout { return x.area }
 
@@ -765,7 +768,7 @@ func (x *Page) GetFocusFields() map[any]any { return x.focusFields }
 func (x *Page) GetFocusPaint() []focusState { return x.focusPaint }
 
 // GetFresh reads the fresh of Page for the styled painting layer.
-func (x *Page) GetFresh() slotPool { return x.fresh }
+func (x *Page) GetFresh() slotPool { return x.fresh.snapshot() }
 
 // GetFreshAt reads the freshAt of Page for the styled painting layer.
 func (x *Page) GetFreshAt() gfx.Scope { return x.freshAt }
@@ -1708,7 +1711,12 @@ func (x *listTree) GetKnown() []int32 { return x.known }
 func (x *listTree) GetSum() []float64 { return x.sum }
 
 // GetBefore reads the before of memoBox for the styled painting layer.
-func (x *memoBox) GetBefore() gfx.Mark { return x.before }
+func (x *memoBox) GetBefore() gfx.Mark {
+	if x.capture == nil {
+		return gfx.Mark{}
+	}
+	return x.capture.before
+}
 
 // GetCheck reads the check of memoBox for the styled painting layer.
 func (x *memoBox) GetCheck() int32 { return x.check }
@@ -1726,7 +1734,12 @@ func (x *memoCheckOf) GetAt() Rect { return x.at }
 func (x *memoEntry) GetBounds() Rect { return x.bounds }
 
 // GetCell reads the cell of memoEntry for the styled painting layer.
-func (x *memoEntry) GetCell() any { return x.cell }
+func (x *memoEntry) GetCell() any {
+	if x.kind == scopeEach {
+		return nil
+	}
+	return x.cell
+}
 
 // GetEpoch reads the epoch of memoEntry for the styled painting layer.
 func (x *memoEntry) GetEpoch() uint32 { return x.epoch }
@@ -1738,10 +1751,20 @@ func (x *memoEntry) GetFonts() uint32 { return x.fonts }
 func (x *memoEntry) GetHeld() bool { return x.held }
 
 // GetIntKeys reads the intKeys of memoEntry for the styled painting layer.
-func (x *memoEntry) GetIntKeys() []intKey { return x.intKeys }
+func (x *memoEntry) GetIntKeys() []intKey {
+	if x.named == nil {
+		return nil
+	}
+	return x.named.intKeys
+}
 
 // GetKeys reads the keys of memoEntry for the styled painting layer.
-func (x *memoEntry) GetKeys() []keyKey { return x.keys }
+func (x *memoEntry) GetKeys() []keyKey {
+	if x.named == nil {
+		return nil
+	}
+	return x.named.keys
+}
 
 // GetListens reads the listens of memoEntry for the styled painting layer.
 func (x *memoEntry) GetListens() bool { return x.listens }
@@ -1756,7 +1779,12 @@ func (x *memoEntry) GetMemos() []*memoEntry {
 }
 
 // GetNames reads the names of memoEntry for the styled painting layer.
-func (x *memoEntry) GetNames() []gfx.ID { return x.names }
+func (x *memoEntry) GetNames() []gfx.ID {
+	if x.named == nil {
+		return nil
+	}
+	return x.named.names
+}
 
 // GetPainted reads the painted of memoEntry for the styled painting layer.
 func (x *memoEntry) GetPainted() bool { return x.painted }
@@ -1807,7 +1835,14 @@ func (x *protoName) GetKindOf() uint8 { return x.kindOf }
 func (x *protoName) GetPart() string { return x.part }
 
 // GetCounts reads the counts of protoNode for the styled painting layer.
-func (x *protoNode) GetCounts() [pkKinds]uint32 { return x.counts }
+func (x *protoNode) GetCounts() [pkKinds]uint32 {
+	if x.counts != nil {
+		return *x.counts
+	}
+	var counts [pkKinds]uint32
+	counts[x.kind] = x.count
+	return counts
+}
 
 // GetNamed reads the named of protoNode for the styled painting layer.
 func (x *protoNode) GetNamed() bool { return x.named }
@@ -1828,7 +1863,7 @@ func (x *protoScope) GetEpoch() uint32 { return x.epoch }
 func (x *protoScope) GetKeySub() gfx.Scope { return x.keySub }
 
 // GetKeys reads the keys of protoScope for the styled painting layer.
-func (x *protoScope) GetKeys() slotPool { return x.keys }
+func (x *protoScope) GetKeys() slotPool { return x.keys.snapshot() }
 
 // GetLabels reads the labels of protoScope for the styled painting layer.
 func (x *protoScope) GetLabels() []string { return x.labels }
@@ -1921,7 +1956,12 @@ func (x *shortcutEntry) GetRows() gfx.Scope { return x.rows }
 func (x *shortcutEntry) GetScope() gfx.Scope { return x.scope }
 
 // GetFree reads the free of slotPool for the styled painting layer.
-func (x *slotPool) GetFree() []freeSlot { return x.free[x.head:] }
+func (x *slotPool) GetFree() []freeSlot {
+	if x.queue == nil {
+		return nil
+	}
+	return x.queue.free[x.queue.head:]
+}
 
 // GetAnimated reads the animated of stateLooks for the styled painting layer.
 func (x *stateLooks) GetAnimated() bool { return x.animated }

@@ -165,6 +165,9 @@ func nativeShowFatalError(title, message string) { darwinplatform.ShowFatalError
 
 func nativeMonospaceFamilies() []string { return darwinplatform.MonospaceFamilies() }
 func nativeFontFamilies() []string      { return darwinplatform.FontFamilies() }
+func nativeFontFamilyInfos() []FontFamilyInfo {
+	return convertFontFamilyInfos(darwinplatform.FontFamilyInfos())
+}
 
 func nativeFontWeights(family string) []int { return darwinplatform.FontWeights(family) }
 func nativeMonoFaceWeights(face gfx.MonoFace) []int {

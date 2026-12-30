@@ -7,6 +7,7 @@ package gfx
 import (
 	"math"
 
+	"github.com/vivaui/viva/internal/pixelgrid"
 	"github.com/vivaui/viva/internal/textmetrics"
 )
 
@@ -498,6 +499,9 @@ const (
 	// PointerCursorImage is the picture in HitOptions.CursorImage, as the
 	// system's own pointer; the arrow while that is nil.
 	PointerCursorImage
+	// PointerCursorGrab is the open hand shown while hovering over something
+	// that can be grabbed.
+	PointerCursorGrab
 )
 
 // TextSelection describes text selected in a custom terminal or read-only control.
@@ -906,11 +910,10 @@ type Canvas struct {
 	strokeSideB []Point
 	strokeRing  []Point
 	ringPoints  []Point
-	// poseShapes, posePoints and poseMerge are the scratch of turning a posed
+	// poseShapes and posePoints are the scratch of turning a posed
 	// group's rectangles into vector shapes (presence.go).
 	poseShapes      []Triangle
 	posePoints      []Point
-	poseMerge       []Triangle
 	ringEnds        []int32
 	earcut          earcutScratch
 	rings           []ringCacheEntry
@@ -974,6 +977,9 @@ type Canvas struct {
 	clicked                     ID
 	clickInfo                   ClickInfo
 	eventPass, listensForClicks bool
+	// See click_declare.go.
+	painters, clickDeclaration bool
+	clickAsks                  clickAsks
 	// declaring is set while a page declares (BeginDeclaration); volatile, when
 	// that declaration read the hover or the time (declaration.go). hoverOnly
 	// is what the runtime said of the coming paint (SetHoverOnly).
@@ -982,15 +988,15 @@ type Canvas struct {
 	timeObserved                   bool
 	afterPaint                     []func()
 	// pointer is the pointer event the event pass is delivering; consumed records
-	// that a control took it; listensForPointer that the last paint asked.
+	// that a control took it; pointerRegistrations counts requests this paint.
 	pointer    PointerEvent
 	hasPointer bool
 	consumed   bool
 	// nativeTextMenu is whether the window shows the system's text menu.
-	nativeTextMenu      bool
-	listensForPointer   bool
-	initialFocusVisible bool
-	initialFocus        ID
+	nativeTextMenu       bool
+	pointerRegistrations uint64
+	initialFocusVisible  bool
+	initialFocus         ID
 	// focusRequest asks the runtime to focus one hit even without a trap, as a
 	// non-modal popover does. The runtime honors a given request once, so
 	// painting it every frame never pulls focus back after the user leaves.
@@ -1277,7 +1283,8 @@ func (canvas *Canvas) Reset() {
 	canvas.prevHovered = canvas.hovered
 	canvas.prevHoverFromLayout = canvas.hoverFromLayout
 	canvas.listensForClicks = false
-	canvas.listensForPointer = false
+	canvas.clickAsks, canvas.painters = clickAsksUnknown, false
+	canvas.pointerRegistrations = 0
 }
 
 // Trim releases backing arrays whose capacity has outgrown their content.
@@ -1299,7 +1306,10 @@ func (canvas *Canvas) Trim() { canvas.trim(trimFloor) }
 // frame to the next (a resize, a page switch) does not give back an array to
 // grow it again in the next frame; Shrink is for when the page has said it
 // will not.
-func (canvas *Canvas) Shrink() { canvas.trim(shrinkFloor) }
+func (canvas *Canvas) Shrink() {
+	canvas.motion.sparePresences = nil
+	canvas.trim(shrinkFloor)
+}
 
 const (
 	// trimFloor is the capacity below which Trim keeps a list's array.
@@ -1315,6 +1325,7 @@ func (canvas *Canvas) trim(floor int) {
 	// A list cut short by Reset keeps what it held in its array: a picture no
 	// longer drawn, the labels of hits that are gone. Clear what this paint did
 	// not reach of what an earlier one did.
+	releaseTail(canvas.triangles, &canvas.tails.triangles)
 	releaseTail(canvas.images, &canvas.tails.images)
 	releaseTail(canvas.texts, &canvas.tails.texts)
 	releaseTail(canvas.hits, &canvas.tails.hits)
@@ -1356,7 +1367,6 @@ func (canvas *Canvas) trim(floor int) {
 	canvas.ringPoints = trimCapacity(canvas.ringPoints, floor)
 	canvas.poseShapes = trimCapacity(canvas.poseShapes, floor)
 	canvas.posePoints = trimCapacity(canvas.posePoints, floor)
-	canvas.poseMerge = trimCapacity(canvas.poseMerge, floor)
 	canvas.ringEnds = trimCapacity(canvas.ringEnds, floor)
 	canvas.parentScratch = trimCapacity(canvas.parentScratch, floor)
 	canvas.consumedScratch = trimCapacity(canvas.consumedScratch, floor)
@@ -1666,7 +1676,7 @@ func SnapEdge(value, scale float32) float32 {
 	if scale <= 0 {
 		return value
 	}
-	return float32(math.Floor(float64(value)*float64(scale)+0.5)) / scale
+	return float32(pixelgrid.Edge(value, scale)) / scale
 }
 
 // SnapBorderWidth turns a logical-pixel thickness into whole device pixels at
@@ -1736,16 +1746,23 @@ func (canvas *Canvas) LabelCenter(value string, bounds Rect, style TextStyle) {
 // UAX #9 at the font's own advances.
 func (canvas *Canvas) LabelAligned(value string, bounds Rect, style TextStyle, alignment Alignment) {
 	value, bounds.X = canvas.placeLabel(value, bounds, style, alignment)
-	text := Text{Value: value, Bounds: bounds, Style: style, Layer: canvas.currentLayer(), Order: canvas.nextOrder()}
-	if style.Mono && value != "" {
-		text.Baseline = canvas.MonoBaseline(style.Size, style.MonoFace, bounds.Height)
-		if cell, _ := canvas.MonoCellSize(style.Size, style.MonoFace); cell > 0 {
-			first := len(canvas.runs)
-			ligatures := MonoFamilyName(style.MonoFace) != ""
-			if runs, ok := appendMonoRuns(canvas.runs, value, style, ligatures); ok {
-				canvas.runs = runs
-				text.CellWidth, text.RunFirst, text.RunCount = cell, int32(first), int32(len(runs)-first)
-			}
+	layer, order := canvas.currentLayer(), canvas.nextOrder()
+	if !style.Mono || value == "" {
+		canvas.texts = append(canvas.texts, Text{})
+		text := &canvas.texts[len(canvas.texts)-1]
+		text.Value, text.Bounds, text.Style, text.Layer, text.Order = value, bounds, style, layer, order
+		text.ClipOf, text.HasClip = canvas.clipSnapshot()
+		return
+	}
+	text := Text{Value: value, Bounds: bounds, Style: style, Layer: layer, Order: order}
+
+	text.Baseline = canvas.MonoBaseline(style.Size, style.MonoFace, bounds.Height)
+	if cell, _ := canvas.MonoCellSize(style.Size, style.MonoFace); cell > 0 {
+		first := len(canvas.runs)
+		ligatures := MonoFamilyName(style.MonoFace) != ""
+		if runs, ok := appendMonoRuns(canvas.runs, value, style, ligatures); ok {
+			canvas.runs = runs
+			text.CellWidth, text.RunFirst, text.RunCount = cell, int32(first), int32(len(runs)-first)
 		}
 	}
 	text.ClipOf, text.HasClip = canvas.clipSnapshot()
@@ -2063,7 +2080,23 @@ func (canvas *Canvas) Hit(id ID, bounds Rect) {
 
 // HitWithLabel declares an interaction region with an accessibility name.
 func (canvas *Canvas) HitWithLabel(id ID, bounds Rect, label string) {
-	canvas.HitWithOptions(id, bounds, label, HitOptions{Role: RoleButton})
+	canvas.buttonHit(id, bounds, label, false, false)
+}
+
+// buttonHit is the common button and its associated label. Only a fully
+// clipped button needs the scroll and focus-stop rules of the general options path.
+func (canvas *Canvas) buttonHit(id ID, bounds Rect, name string, disabled, label bool) {
+	if clip, clipped := canvas.clipSnapshot(); clipped {
+		inside := intersectCanvasRect(bounds, clip)
+		if inside.Width <= 0 || inside.Height <= 0 {
+			// Only a fully clipped control needs the scroll and focus-stop
+			// rules. Keep its original bounds for scrolledAway.
+			canvas.HitWithOptions(id, bounds, name, HitOptions{Role: RoleButton, Disabled: disabled, SkipFocus: label, label: label})
+			return
+		}
+		bounds = inside
+	}
+	canvas.hits = append(canvas.hits, Hit{ID: id, Bounds: bounds, Label: name, Scope: canvas.currentFocusScope(), Layer: canvas.currentLayer(), Role: RoleButton, Disabled: disabled, IsLabel: label, Focusable: !label && !disabled})
 }
 
 // HitWithOptions declares an interaction region with typed semantic state.
@@ -2258,7 +2291,7 @@ func (canvas *Canvas) HitLabel(control ID, bounds Rect, text string, disabled bo
 	if control.IsZero() {
 		return
 	}
-	canvas.HitWithOptions(control, bounds, text, HitOptions{Role: RoleButton, Disabled: disabled, SkipFocus: true, label: true})
+	canvas.buttonHit(control, bounds, text, disabled, true)
 }
 
 // Container declares a semantic region that is not a control: a menu,
@@ -2766,6 +2799,7 @@ func (canvas *Canvas) HoverCrossed() bool {
 
 // Pressed returns the hit ID currently held down, or the zero ID.
 func (canvas *Canvas) Pressed() ID {
+	canvas.noteVolatile()
 	return canvas.pressed
 }
 
@@ -2855,6 +2889,9 @@ func (canvas *Canvas) Texts() []Text {
 // unnecessary, and the runtime skips it.
 func (canvas *Canvas) Clicked(id ID) bool {
 	canvas.listensForClicks = true
+	if canvas.painters {
+		canvas.noteClickAsk(!id.IsZero() && id == canvas.pressed)
+	}
 	return canvas.eventPass && !id.IsZero() && canvas.clicked == id
 }
 
@@ -2871,6 +2908,10 @@ func (canvas *Canvas) ClickedByKey(id ID) bool {
 // Clicked for a whole list at once, for the component that numbers its own rows.
 func (canvas *Canvas) ClickedIn(list Scope) (int, bool) {
 	canvas.listensForClicks = true
+	if canvas.painters {
+		_, pressed := canvas.pressed.In(list)
+		canvas.noteClickAsk(pressed)
+	}
 	if !canvas.eventPass {
 		return 0, false
 	}
@@ -2905,6 +2946,7 @@ func (canvas *Canvas) PointerTarget() ID {
 // event pass for the clicks that follow.
 func (canvas *Canvas) ClickTarget() (ID, bool) {
 	canvas.listensForClicks = true
+	canvas.noteClickAsk(true)
 	return canvas.clicked, canvas.eventPass
 }
 
@@ -2982,6 +3024,7 @@ func (canvas *Canvas) EndEventPass() {
 // outside the click's own target: a control asks it after Clicked(id).
 func (canvas *Canvas) ClickInfo() (ClickInfo, bool) {
 	canvas.listensForClicks = true
+	canvas.noteClickAsk(true)
 	return canvas.clickInfo, canvas.eventPass
 }
 
@@ -2998,7 +3041,7 @@ func (canvas *Canvas) ClickInfo() (ClickInfo, bool) {
 // makes the pass unnecessary. Pointer moves that no press captured are not
 // delivered this way: hover is Hovered.
 func (canvas *Canvas) PointerOn(id ID) (PointerEvent, bool) {
-	canvas.listensForPointer = true
+	canvas.pointerRegistrations++
 	if !canvas.hasPointer || id.IsZero() || canvas.pointer.Target != id {
 		return PointerEvent{}, false
 	}
@@ -3007,7 +3050,7 @@ func (canvas *Canvas) PointerOn(id ID) (PointerEvent, bool) {
 
 // PointerIn is PointerOn for a whole list: the item number the event was aimed at.
 func (canvas *Canvas) PointerIn(list Scope) (int, PointerEvent, bool) {
-	canvas.listensForPointer = true
+	canvas.pointerRegistrations++
 	if !canvas.hasPointer {
 		return 0, PointerEvent{}, false
 	}
@@ -3042,7 +3085,9 @@ func (canvas *Canvas) Consume() {
 // It asks for the event pass only once a finger has touched the window (SetTouched), so a
 // window used with a mouse pays nothing for a control that reads touch.
 func (canvas *Canvas) PointerPass() (event PointerEvent, consumed, ok bool) {
-	canvas.listensForPointer = canvas.listensForPointer || canvas.touched
+	if canvas.touched {
+		canvas.pointerRegistrations++
+	}
 	if !canvas.hasPointer {
 		return PointerEvent{}, false, false
 	}
@@ -3053,9 +3098,14 @@ func (canvas *Canvas) PointerPass() (event PointerEvent, consumed, ok bool) {
 // touch event.
 func (canvas *Canvas) SetTouched() { canvas.touched = true }
 
+// PointerRegistrations counts requests for raw pointer delivery since Reset.
+// A retained subtree compares the count before and after its declaration
+// and paint so that it registers only the events it actually needed.
+func (canvas *Canvas) PointerRegistrations() uint64 { return canvas.pointerRegistrations }
+
 // ListensForPointer reports whether the last paint asked PointerOn or PointerIn:
 // whether a pointer event needs the event pass.
-func (canvas *Canvas) ListensForPointer() bool { return canvas.listensForPointer }
+func (canvas *Canvas) ListensForPointer() bool { return canvas.pointerRegistrations != 0 }
 
 // BeginPointerPass makes the next paint the event pass of a pointer event.
 func (canvas *Canvas) BeginPointerPass(event PointerEvent) {
@@ -3079,7 +3129,7 @@ func (canvas *Canvas) EndPointerPass() bool {
 // It does nothing, and reports false, when the last paint never asked PointerOn or
 // PointerIn.
 func (canvas *Canvas) DeliverPointer(event PointerEvent, size Size, paint func(*Canvas, Size)) bool {
-	if paint == nil || !canvas.listensForPointer {
+	if paint == nil || !canvas.ListensForPointer() {
 		return false
 	}
 	canvas.BeginPointerPass(event)

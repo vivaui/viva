@@ -366,3 +366,68 @@ func TestWarmRotatedPoseDoesNotAllocate(t *testing.T) {
 		t.Fatalf("warm rotated frames allocate %v times", allocations)
 	}
 }
+
+func TestPoseFollowsCubicBezierMotion(t *testing.T) {
+	var canvas Canvas
+	frames := newTestFrames(&canvas)
+	motion := CubicBezierMotion(100*time.Millisecond, 0.16, 1, 0.3, 1)
+	curve := CubicBezier(0.16, 1, 0.3, 1)
+	x := func(at time.Duration, pose Pose) float32 {
+		canvas.Reset()
+		frames.at(at, func() { paintPosed(&canvas, Item(1), pose, motion) })
+		return canvas.Rectangles()[0].Bounds.X
+	}
+	x(0, Pose{})
+	x(time.Second, Pose{Offset: Point{X: 100}})
+	for step := 1; step < 10; step++ {
+		at := time.Second + time.Duration(step*10)*time.Millisecond
+		got := x(at, Pose{Offset: Point{X: 100}})
+		want := 100 * curve(float32(step)/10)
+		if math.Abs(float64(got-want)) > 1e-4 {
+			t.Fatalf("at step %d: x=%v, want %v", step, got, want)
+		}
+	}
+	if end := x(time.Second+100*time.Millisecond, Pose{Offset: Point{X: 100}}); end != 100 || canvas.Animating() {
+		t.Fatalf("end x=%v animating=%v", end, canvas.Animating())
+	}
+}
+
+func TestGlideFollowsCubicBezierMotion(t *testing.T) {
+	var canvas Canvas
+	frames := newTestFrames(&canvas)
+	motion := CubicBezierMotion(100*time.Millisecond, 0.22, 1, 0.36, 1)
+	curve := CubicBezier(0.22, 1, 0.36, 1)
+	x := func(at time.Duration, target float32) float32 {
+		canvas.Reset()
+		var got float32
+		frames.at(at, func() { got = paintGlided(&canvas, Item(1), target, motion) })
+		return got
+	}
+	x(0, 0)
+	x(time.Second, 100)
+	got := x(time.Second+30*time.Millisecond, 100)
+	want := 100 * curve(0.3)
+	if math.Abs(float64(got-want)) > 1e-4 {
+		t.Fatalf("glide at 0.3 = %v, want %v", got, want)
+	}
+}
+
+func TestWarmCubicBezierPoseDoesNotAllocate(t *testing.T) {
+	var canvas Canvas
+	frames := newTestFrames(&canvas)
+	motion := CubicBezierMotion(200*time.Millisecond, 0.22, 1, 0.36, 1)
+	paint := func(target float32) {
+		canvas.Reset()
+		for id := 1; id <= 32; id++ {
+			paintPosed(&canvas, Item(id), Pose{Offset: Point{X: target}}, motion)
+		}
+	}
+	frames.at(0, func() { paint(0) })
+	now := time.Duration(0)
+	if allocations := testing.AllocsPerRun(100, func() {
+		now += 8 * time.Millisecond
+		frames.at(now, func() { paint(float32(now / (200 * time.Millisecond) % 2 * 30)) })
+	}); allocations != 0 {
+		t.Fatalf("warm CubicBezierMotion posed frames allocate %v times", allocations)
+	}
+}

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -24,7 +26,51 @@ func TestHeapTraceReadsLiveFromGCLine(t *testing.T) {
 func TestHeapTraceIgnoresOtherLines(t *testing.T) {
 	trace := newHeapTrace(strings.NewReader("hello world\nno gc here\n"))
 	trace.read()
-	if got := trace.live(); got != 0 {
-		t.Fatalf("heap live = %v without a gc line, want 0", got)
+	if got := trace.live(); got != -1 {
+		t.Fatalf("heap live = %v without a gc line, want -1", got)
+	}
+}
+
+func TestSummaryUsesLastValidSample(t *testing.T) {
+	var out strings.Builder
+	trace := newHeapTrace(nil)
+	trace.line("gc 1 @0.1s: 3->4->0 MB")
+	if !summarize(&out, "", []rssSample{{rssKB: 900}, {rssKB: 100}, {rssKB: 200}, {rssKB: -1}}, trace) ||
+		!strings.Contains(out.String(), "min 100 KB, median 200 KB, max 900 KB, final 200 KB") || !strings.Contains(out.String(), "heap live 0.0 MB") {
+		t.Fatal(out.String())
+	}
+	if summarize(&out, "", []rssSample{{rssKB: -1}}, trace) {
+		t.Fatal("accepted unavailable RSS")
+	}
+}
+func TestResidentMemoryOfSelf(t *testing.T) {
+	kb := residentKB(os.Getpid())
+	if runtime.GOARCH == "wasm" {
+		// The WebAssembly host has no subprocess support for ps. Report
+		// the unavailable sentinel so it cannot be counted as a sample.
+		if kb != -1 {
+			t.Fatalf("unsupported working set = %d KB, want -1", kb)
+		}
+		return
+	}
+	if kb <= 0 {
+		t.Fatalf("working set = %d KB", kb)
+	}
+}
+func TestHeapTraceConcurrentSampling(t *testing.T) {
+	trace := newHeapTrace(nil)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 1000 {
+			trace.line("gc 4 @1s: 3->4->2 MB")
+		}
+	}()
+	for range 1000 {
+		_ = trace.live()
+	}
+	<-done
+	if trace.live() != 2 {
+		t.Fatal(trace.live())
 	}
 }

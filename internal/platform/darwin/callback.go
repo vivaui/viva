@@ -63,11 +63,37 @@ func vivaShapedLineFace(utf8 *C.uchar, length C.size_t, size, weight C.double, i
 	return sharedTextEngine().retainedLineFace(value, float32(size), float32(weight), italic != 0, gfx.FontFace(face))
 }
 
+func splitNULStrings(raw []byte) []string {
+	var out []string
+	for len(raw) > 0 {
+		end := 0
+		for end < len(raw) && raw[end] != 0 {
+			end++
+		}
+		if end > 0 {
+			out = append(out, string(raw[:end]))
+		}
+		if end >= len(raw) {
+			break
+		}
+		raw = raw[end+1:]
+	}
+	return out
+}
+
 //export vivaOpenFile
 func vivaOpenFile(path *C.char) {
 	if path != nil {
 		deliverOpenFile(C.GoString(path))
 	}
+}
+
+//export vivaOpenFiles
+func vivaOpenFiles(paths *C.char, length C.size_t) {
+	if paths == nil || length == 0 {
+		return
+	}
+	deliverOpenFiles(splitNULStrings(C.GoBytes(unsafe.Pointer(paths), C.int(length))))
 }
 
 //export vivaPointerEvent
@@ -617,6 +643,7 @@ func vivaCloseRequested(handle C.uintptr_t, view unsafe.Pointer) {
 func vivaWindowClosed(handle C.uintptr_t) {
 	state := cgo.Handle(handle).Value().(*runState)
 	state.closed = true
+	state.idle.Stop()
 	if window := state.window; window != nil {
 		window.closed.Store(true)
 		window.finishDecoration(nil, fmt.Errorf("darwin: window closed before its decoration change completed"))
@@ -669,6 +696,9 @@ func presentFrame(state *runState, view unsafe.Pointer, frame Frame, syncRender 
 		// Before the frame, so the first translucent frame already carries the
 		// blur it was painted for.
 		state.applyWindowBlur()
+	}
+	if state != nil {
+		state.idle.Painted()
 	}
 	err := presentFrameOnce(state, view, frame, syncRender, compositionChanged)
 	if err == nil {
@@ -726,7 +756,6 @@ func (state *runState) updateWindowTransparency(view unsafe.Pointer) bool {
 		return false
 	}
 	color := state.transparency.Clear()
-	state.windowClearColor = color
 	C.viva_view_set_clear_composition(view, C.double(color.Red), C.double(color.Green), C.double(color.Blue), C.double(color.Alpha))
 	if state.cpu != nil {
 		state.cpu.setClearColor(color)
@@ -810,15 +839,22 @@ func presentFrameOnce(state *runState, view unsafe.Pointer, frame Frame, syncRen
 	return nil
 }
 
+// windowBorder is the color of the inner stroke a custom-titlebar window draws
+// and whether it draws one. Only an explicit color asks for the stroke:
+// ClearColor is what the window clears to under the page, not the color of the
+// page's edge, and macOS already outlines the window itself.
+func (state *runState) windowBorder() (platform.Color, bool) {
+	if state.windowBorderColor == nil || state.fullscreen {
+		return platform.Color{}, false
+	}
+	return state.windowBorderColor(), true
+}
+
 func (state *runState) presentWindowBorderColor(view unsafe.Pointer) error {
 	if state == nil || !state.customTitlebar {
 		return nil
 	}
-	color := state.windowClearColor
-	if state.windowBorderColor != nil {
-		color = state.windowBorderColor()
-	}
-	visible := !state.fullscreen
+	color, visible := state.windowBorder()
 	if state.borderColorSet && color == state.lastBorderColor && visible == state.borderVisible {
 		return nil
 	}
@@ -1465,6 +1501,14 @@ func vivaOpenURL(url *C.char) {
 	if url != nil {
 		routeOpenURL(C.GoString(url))
 	}
+}
+
+//export vivaOpenURLs
+func vivaOpenURLs(urls *C.char, length C.size_t) {
+	if urls == nil || length == 0 {
+		return
+	}
+	routeOpenURLs(splitNULStrings(C.GoBytes(unsafe.Pointer(urls), C.int(length))))
 }
 
 //export vivaApplicationQuitRequested

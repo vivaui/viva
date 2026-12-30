@@ -320,6 +320,15 @@ func TestLabelPictureCacheBoundsIdleMemoryAndPinsBorrowers(t *testing.T) {
 			t.Fatal("off-frame memory exceeded its bound")
 		}
 	}
+	// A counter's numbers are a few hundred pixels each: the textures cost more.
+	for index := range 2000 {
+		picture := &labelPicture{key: labelPictureKey{value: fmt.Sprint("n", index)}, width: 30, height: 12}
+		cache.store(picture)
+		picture.release()
+	}
+	if len(cache.entries) > labelPictureIdleBudget/labelPictureOverhead+1 {
+		t.Fatalf("%d small pictures were kept", len(cache.entries))
+	}
 	if cache.entries[labelPictureKey{value: "0"}] != nil {
 		t.Fatal("memory pressure did not evict the least recent idle picture")
 	}

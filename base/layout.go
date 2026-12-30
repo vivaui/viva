@@ -79,8 +79,81 @@ func (n *Node) leading() float32 {
 func (f *Frame) measure(axis int) {
 	f.wrapCursor = 0
 	for i := len(f.Nodes) - 1; i >= 0; i-- {
+		n := &f.Nodes[i]
+		if axis == AxisX {
+			if i > 0 && n.Parent == int32(i-1) && n.Size[0].Kind == dimPx && n.Size[1].Kind == dimPx && f.measureFixedLeaf(int32(i), n, &f.Nodes[i-1]) {
+				i--
+				continue
+			}
+			if n.Kind == kindText && i > 0 && n.Parent == int32(i-1) && f.Nodes[i-1].Dir == column && f.measureLabelColumn(int32(i), n, &f.Nodes[i-1]) {
+				i--
+				continue
+			}
+		} else if n.singleLabel || n.fixedLeaf {
+			i-- // the column and its label were measured together
+			continue
+		}
 		f.measureNode(int32(i), axis)
 	}
+}
+
+// A fixed control alone in a row has neither flex nor width-dependent
+// height. Its own measurer still runs for text metrics and painting. Its
+// row still participates in the parent's normal two-axis layout.
+func (f *Frame) measureFixedLeaf(i int32, leaf, parent *Node) bool {
+	if parent.Kind != kindContainer || parent.Dir != row || parent.First != i || leaf.Next >= 0 ||
+		parent.Ext != 0 || leaf.Ext != 0 || leaf.First >= 0 || leaf.isContainer() || leaf.Kind == kindText ||
+		leaf.OutOfFlow != 0 || parent.OutOfFlow != 0 || parent.splits || parent.Justify > Start ||
+		leaf.Flags&(flagShrinkSet|flagGrowSet|flagBasis|flagScroll) != 0 || parent.Flags&flagScroll != 0 ||
+		parent.Concealed != 0 || leaf.Concealed != 0 || leaf.Margin != [4]float32{} ||
+		parent.Size != [2]Dimension{} || leaf.alignOn(parent) != Auto {
+		return false
+	}
+	f.measureLeaf(leaf)
+	for axis := range 2 {
+		v := leaf.Size[axis].Value
+		leaf.Raw[axis] = v
+		leaf.Pref[axis] = clamp(v, leaf.MinS[axis], leaf.MaxS[axis])
+		a, b := parent.Inset(axis)
+		size := max(leaf.Pref[axis], 0) + a + b
+		parent.Raw[axis] = size
+		parent.Pref[axis] = clamp(size, parent.MinS[axis], parent.MaxS[axis])
+	}
+	leaf.fixedLeaf, parent.fixedLeaf = true, true
+	return true
+}
+
+// A single line stretched across a column has no height dependency
+// on its assigned width. Resolve both preferred sizes on the first
+// visit. Keep the two nodes intact for inspection, painting and hits.
+func (f *Frame) measureLabelColumn(i int32, label, col *Node) bool {
+	if col.Kind != kindContainer || col.First != i || label.Next >= 0 ||
+		col.Ext != 0 || label.Ext != 0 || col.OutOfFlow != 0 || label.OutOfFlow != 0 ||
+		col.Flags&flagScroll != 0 || label.Flags&(flagWrap|flagBasis|flagGrowSet|flagShrinkSet|flagScroll) != 0 ||
+		label.First >= 0 || col.Justify > Start || col.Concealed != 0 || label.Concealed != 0 ||
+		label.Size != [2]Dimension{} || label.Margin != [4]float32{} ||
+		label.MinS != [2]float32{} || label.MaxS != [2]float32{} {
+		return false
+	}
+	if a := label.alignOn(col); a != Auto && a != Stretch {
+		return false
+	}
+	f.measureLeafIn(label)
+	label.Raw = label.Pref
+	label.Pref[0] = max(label.Pref[0], 0)
+	label.Pref[1] = max(label.Pref[1], 0)
+	for axis := range 2 {
+		v := col.Size[axis].Value
+		if col.Size[axis].Kind != dimPx {
+			start, end := col.Inset(axis)
+			v = label.Pref[axis] + start + end
+		}
+		col.Raw[axis] = v
+		col.Pref[axis] = clamp(v, col.MinS[axis], col.MaxS[axis])
+	}
+	label.singleLabel = true
+	col.singleLabel = true
+	return true
 }
 
 // measureNode gives element i the size its content wants along axis.
@@ -148,14 +221,20 @@ func SetControlMeasurer(kind Kind, measurer func(f *Frame, n *Node)) {
 func (f *Frame) measureLeafIn(n *Node) {
 	switch n.Kind {
 	case kindText:
+		if n.Flags&(flagWrap|flagMono) == 0 && n.LeaveUnmeasured() {
+			// Its width is the caller's. What the line needs matters only to
+			// the paint, which many rows of a long page never reach.
+			n.Pref = [2]float32{n.PadX(), n.leading() + n.PadY()}
+			return
+		}
 		if n.Flags&flagMono != 0 {
 			// A Mono text is as wide as its cells: a wide character takes two, a combining
 			// mark none, as the canvas measures and draws it.
 			_, ch := f.Surface.MonoCellSize(n.FontSize, n.Face)
 			n.Pref = [2]float32{f.Surface.TextWidthStyle(n.Text, n.textStyle()), ch}
-		} else if n.TextDecor&textItalic != 0 {
-			// An Italic text is as wide as the italic face the canvas draws it in, so the
-			// box it is given and the glyphs in it agree.
+		} else if n.TextDecor&textItalic != 0 || n.FontFace != 0 {
+			// An Italic or FontFace text is as wide as the styled face the canvas draws it in,
+			// so the box it is given and the glyphs in it agree.
 			n.Pref = [2]float32{f.Surface.TextWidthStyle(n.Text, n.textStyle()), n.leading()}
 		} else {
 			n.Pref = [2]float32{f.Surface.TextWidthWeight(n.Text, n.FontSize, n.Weight), n.leading()}
@@ -177,6 +256,9 @@ func (f *Frame) measureLeafIn(n *Node) {
 }
 
 func (f *Frame) measureContainer(n *Node, axis int) {
+	if axis == AxisY && n.fixedLabels && n.Size[axis].Kind == dimPx && n.Flags&flagScroll == 0 {
+		return // measureNode takes the explicit height, with no content extent to publish.
+	}
 	if n.Dir == grid {
 		f.measureGrid(n, axis)
 		return
@@ -265,6 +347,59 @@ func (n *Node) stretches(axis int) bool {
 	return false
 }
 
+// A row of fixed columns has no flex or baseline dependencies. Retain just
+// the last row's horizontal placements, never its nodes or text. A changed
+// column invalidates the suffix. Store the running offset separately from
+// the origin to match placeFlow's rounding even at fractional scales.
+type labelRowPlan struct {
+	start, gap float32
+	cols       []labelPlacement
+	used       bool
+}
+
+type labelPlacement struct {
+	width, left, right          float32
+	x, innerX, innerWidth, next float32
+}
+
+func (f *Frame) placeLabelRow(n *Node, start float32) bool {
+	plan := &f.scratch.rowPlan
+	if plan.start != start || plan.gap != n.Gap {
+		plan.start, plan.gap = start, n.Gap
+		plan.cols = plan.cols[:0]
+	}
+	var pos float32
+	i := 0
+	for c := n.First; c >= 0; c = f.Nodes[c].Next {
+		col := &f.Nodes[c]
+		if !col.singleLabel || col.Kind != kindContainer || col.Size[AxisX].Kind != dimPx ||
+			col.Size[AxisY].Kind != dimAuto || col.MinS[AxisY] != 0 || col.MaxS[AxisY] != 0 ||
+			col.Flags&(flagGrowSet|flagShrinkSet|flagBasis) != flagShrinkSet || col.Shrink != 0 ||
+			col.Margin != [4]float32{} {
+			return false // solveFlow and solveAcross replace any prefix already placed.
+		}
+		if a := col.alignOn(n); a != Auto && a != Stretch {
+			return false
+		}
+		width := col.Pref[AxisX]
+		left, right := col.Inset(AxisX)
+		if i == len(plan.cols) || plan.cols[i].width != width || plan.cols[i].left != left || plan.cols[i].right != right {
+			x := start + pos
+			plan.cols = append(plan.cols[:i], labelPlacement{width, left, right, x, x + left, max(width-left-right, 0), pos + (width + n.Gap)})
+		}
+		place := &plan.cols[i]
+		col.Base, col.Frozen, col.GrowNow, col.ShrinkNow = col.Raw[AxisX], false, 0, 0
+		col.Rect.X, col.Rect.Width = place.x, width
+		label := &f.Nodes[col.First]
+		label.Rect.X, label.Rect.Width = place.innerX, place.innerWidth
+		pos = place.next
+		i++
+	}
+	plan.cols = plan.cols[:i]
+	plan.used = true
+	return true
+}
+
 // solve sets the size and position along axis of the children of container i,
 // then of theirs. The container's own size and position on the axis are known.
 func (f *Frame) solve(i int32, axis int) {
@@ -278,6 +413,23 @@ func (f *Frame) solve(i int32, axis int) {
 	is, ie := n.Inset(axis)
 	start := *origin(&n.Rect, axis) + is
 	avail := max(*extent(&n.Rect, axis)-is-ie, 0)
+	if axis == AxisX && n.Dir == row && !n.splits && n.Justify <= Start && n.OutOfFlow&absChildren == 0 && f.Nodes[n.First].singleLabel {
+		n.fixedLabels = f.placeLabelRow(n, start)
+		if n.fixedLabels {
+			return
+		}
+	}
+	if axis == AxisY && n.fixedLabels {
+		for c := n.First; c >= 0; c = f.Nodes[c].Next {
+			col := &f.Nodes[c]
+			col.Rect.Y, col.Rect.Height = start, avail
+			top, _ := col.Inset(AxisY)
+			label := &f.Nodes[col.First]
+			label.Rect.Y, label.Rect.Height = start+top, label.Pref[AxisY]
+			label.Base = label.Raw[AxisY]
+		}
+		return
+	}
 	switch {
 	case n.Dir == grid:
 		f.solveGrid(n, axis, start, avail)
@@ -294,7 +446,28 @@ func (f *Frame) solve(i int32, axis int) {
 		f.solveAcross(n, n.First, -1, axis, start, avail)
 	}
 	for c := n.First; c >= 0; c = f.Nodes[c].Next {
-		if child := &f.Nodes[c]; child.First >= 0 || child.OutOfFlow&absChildren != 0 {
+		child := &f.Nodes[c]
+		if child.First < 0 && child.OutOfFlow&absChildren == 0 {
+			continue
+		}
+		if child.fixedLeaf {
+			leaf := &f.Nodes[child.First]
+			a, _ := child.Inset(axis)
+			*origin(&leaf.Rect, axis) = *origin(&child.Rect, axis) + a
+			*extent(&leaf.Rect, axis) = leaf.Pref[axis]
+			leaf.Base = leaf.Raw[AxisX]
+		} else if child.singleLabel {
+			label := &f.Nodes[child.First]
+			a, b := child.Inset(axis)
+			if axis == AxisX {
+				label.Rect.X = child.Rect.X + a
+				label.Rect.Width = max(child.Rect.Width-a-b, 0)
+			} else {
+				label.Rect.Y = child.Rect.Y + a
+				label.Base = label.Raw[AxisY]
+				label.Rect.Height = label.Pref[AxisY]
+			}
+		} else {
 			f.solve(c, axis)
 		}
 	}
@@ -459,6 +632,15 @@ func (f *Frame) solveFlow(n *Node, First, stop int32, axis int, start, avail flo
 	}
 	scrolls := axis == AxisY && n.Flags&flagScroll != 0
 	if growSum == 0 && shrinkSum == 0 {
+		// A single fixed child at the start needs neither a second walk
+		// nor the sum of the sizes for justification.
+		if count == 1 && !scrolls && n.Justify != Center && n.Justify != End {
+			child := &f.Nodes[First]
+			ms, _ := child.marginOn(axis)
+			*extent(&child.Rect, axis) = clamp(child.Base, child.MinS[axis], f.maxOn(child, axis, avail))
+			*origin(&child.Rect, axis) = start + ms
+			return
+		}
 		// No child grows or shrinks: whatever room there is, each is its base
 		// size within its bounds, which is what sharing the room comes to.
 		var used float32
@@ -705,4 +887,35 @@ func (f *Frame) childBaseline(parent, child *Node) float32 {
 	margin := avail - child.Margin[0] - child.Margin[2]
 	height := crossSize(child, AxisY, margin, align, f.maxOn(child, AxisY, margin))
 	return baseline + offset(align, margin-height)
+}
+
+// unmeasured is the Natural of a line whose width the caller fixed: layout has
+// no use for what the line itself needs, and the paint measures it when it is
+// first drawn. Measuring asks the platform's text engine, which for thousands of
+// rows out of sight is most of a page's first frame.
+const unmeasured = -1
+
+// LeaveUnmeasured leaves the element's line to the paint to measure, when the
+// caller gave the element its width, and reports whether it did.
+func (n *Node) LeaveUnmeasured() bool {
+	if n.Size[AxisX].Kind != dimPx {
+		return false
+	}
+	n.Natural = unmeasured
+	return true
+}
+
+// Unmeasured reports whether layout left the element's line unmeasured.
+func (n *Node) Unmeasured() bool { return n.Natural == unmeasured }
+
+// naturalText is the width the single line of a Text needs.
+func (f *Frame) naturalText(n *Node) float32 {
+	if n.Unmeasured() {
+		if n.TextDecor&textItalic != 0 || n.FontFace != 0 {
+			n.Natural = f.Surface.TextWidthStyle(n.Text, n.textStyle())
+		} else {
+			n.Natural = f.Surface.TextWidthWeight(n.Text, n.FontSize, n.Weight)
+		}
+	}
+	return n.Natural
 }

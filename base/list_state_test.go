@@ -50,3 +50,24 @@ func TestListResizeKeepsTheTreeConsistent(t *testing.T) {
 		t.Fatalf("the walk left %d rows", len(state.heights))
 	}
 }
+
+func TestListPrefixAfterBulkGrowthAndRegrowth(t *testing.T) {
+	var s ListState
+	for _, n := range []int{7, 65537, 31, 32, 80, 0, 8193, 256, 4000} {
+		s.resize(n)
+		for i := 1; i < n; i += 37 {
+			s.measured(i, float32(11+i%19))
+		}
+		var total float64
+		var count int32
+		for i, h := range s.heights {
+			if h != 0 {
+				total += float64(h)
+				count++
+			}
+			if sum, known := s.tree.prefix(i + 1); sum != total || known != count {
+				t.Fatalf("size %d, prefix %d = %v/%d, want %v/%d", n, i+1, sum, known, total, count)
+			}
+		}
+	}
+}

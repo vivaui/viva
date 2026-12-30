@@ -12,6 +12,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -164,7 +165,10 @@ func clipboardTextOpen() (string, error) {
 		return "", windowsCallError("read clipboard", callErr)
 	}
 	size, _, _ := globalSize.Call(handle)
-	if size == 0 || size > maxClipboardBytes || size%2 != 0 {
+	// GlobalSize bounds the allocation, not the text. CF_UNICODETEXT ends
+	// at the first UTF-16 NUL and may have an odd byte of padding. Only
+	// expose complete code units to UTF16ToString.
+	if size < 2 || size > maxClipboardBytes {
 		return "", fmt.Errorf("windows: invalid clipboard text size %d", size)
 	}
 	memory, _, callErr := globalLock.Call(handle)
@@ -173,11 +177,7 @@ func clipboardTextOpen() (string, error) {
 	}
 	defer globalUnlock.Call(handle)
 	values := unsafe.Slice((*uint16)(pointer(memory)), int(size/2))
-	end := 0
-	for end < len(values) && values[end] != 0 {
-		end++
-	}
-	return syscall.UTF16ToString(values[:end]), nil
+	return syscall.UTF16ToString(values), nil
 }
 
 var pngFormatOnce sync.Once
@@ -878,7 +878,10 @@ func cursorHandle(shape uint8) (uintptr, error) {
 	if shape == cursorHidden {
 		return hiddenCursor()
 	}
-	if shape == 10 { // app.CursorGrabbing, kept numeric so backend shape IDs stay thin.
+	if shape == uint8(gfx.PointerCursorGrab) {
+		return grabCursorHandle()
+	}
+	if shape == uint8(gfx.PointerCursorGrabbing) {
 		return grabbingCursorHandle()
 	}
 	identifiers := [...]uintptr{32512, 32513, 32649, 32515, 32514, 32644, 32645, 32642, 32643, 32648}
@@ -1141,7 +1144,7 @@ func notificationIcon(host uintptr) uintptr {
 }
 
 // cursorHidden is the shape a surface that draws its own pointer asks for.
-const cursorHidden uint8 = 11
+const cursorHidden = uint8(gfx.PointerCursorHidden)
 
 var createCursor = user.NewProc("CreateCursor")
 

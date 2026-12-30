@@ -29,10 +29,8 @@ type indicatorDemo struct {
 	row   func()
 }
 
-var indicatorDemos = map[*State]*indicatorDemo{}
-
 func indicatorDemoFor(state *State) *indicatorDemo {
-	if demo := indicatorDemos[state]; demo != nil {
+	if demo := state.models().indicator; demo != nil {
 		return demo
 	}
 	demo := &indicatorDemo{state: state}
@@ -45,7 +43,7 @@ func indicatorDemoFor(state *State) *indicatorDemo {
 		indicator.View(state.Text("更新", "Updates"), indicator.Spec{Count: 1, Dot: true}, demo.kids[2])
 		indicator.View(state.Text("完成", "Done"), indicator.Spec{Count: 3, Status: ui.StatusSuccess}, demo.kids[3])
 	}
-	indicatorDemos[state] = demo
+	state.models().indicator = demo
 	return demo
 }
 

@@ -1,5 +1,3 @@
-//go:build !android
-
 package linux
 
 import (
@@ -256,4 +254,16 @@ func BenchmarkEngine(b *testing.B) {
 			engine.Caret(distinct[index%len(distinct)], 14, 0, 12)
 		}
 	})
+}
+
+func TestSelectionIncludesEveryGlyphInFallbackCluster(t *testing.T) {
+	engine := newTestEngine(t)
+	for _, cluster := range []string{"👍🏽", "👩‍👩‍👦", "a\u0301"} {
+		value := cluster + " ok"
+		spans := engine.Selection(nil, value, 14, 0, 0, len(cluster))
+		end := engine.Caret(value, 14, 0, len(cluster))
+		if len(spans) != 1 || spans[0].X != 0 || math.Abs(float64(spans[0].Width-end)) > .01 {
+			t.Errorf("%q spans = %v, caret at %g", cluster, spans, end)
+		}
+	}
 }

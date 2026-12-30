@@ -3,6 +3,7 @@ package gfx
 import (
 	"math"
 	"slices"
+	"unsafe"
 )
 
 // Painting an icon means flattening its curves and triangulating its strokes and
@@ -19,6 +20,15 @@ import (
 // iconCacheLimit bounds the cache: when it is full it starts over, so an
 // application that paints many sizes cannot grow it without end.
 const iconCacheLimit = 512
+
+// Limit mesh storage as well as the number of keys. A complex path can
+// contribute thousands of triangles to a single entry. Use the same per-
+// generation byte budget as bitmap icons, accounting for spare capacity.
+const (
+	iconMeshBytes     = iconBitmapCacheBytes
+	maxIconTriangles  = iconMeshBytes / int(unsafe.Sizeof(iconTriangle{}))
+	maxPaintTriangles = iconMeshBytes / int(unsafe.Sizeof(Triangle{}))
+)
 
 type iconKey struct {
 	commands *PathCommand
@@ -46,17 +56,16 @@ type iconTriangle struct {
 }
 
 type iconCache struct {
-	entries map[iconKey][]iconTriangle
+	entries   map[iconKey][]iconTriangle
+	triangles int
 }
 
 // iconPaintKey identifies the material and canvas state of one icon.
-// Position and paint order can change without changing the material.
+// Position, clipping and paint order can change without changing the material.
 type iconPaintKey struct {
-	icon    iconKey
-	tint    Color
-	layer   uint16
-	clip    Rect
-	hasClip bool
+	icon  iconKey
+	tint  Color
+	layer uint16
 }
 
 // Keep the first placement ready for a bulk copy. Moving icons use the
@@ -70,8 +79,9 @@ type iconPaint struct {
 }
 
 type iconPaintCache struct {
-	entries  map[iconPaintKey]iconPaint
-	previous map[iconPaintKey]iconPaint
+	entries   map[iconPaintKey]iconPaint
+	previous  map[iconPaintKey]iconPaint
+	triangles int
 }
 
 const iconPaintCacheLimit = 512
@@ -96,15 +106,17 @@ func (cache *iconPaintCache) get(key iconPaintKey) (iconPaint, bool) {
 	return triangles, true
 }
 
-func (cache *iconPaintCache) put(key iconPaintKey, triangles iconPaint) {
+func (cache *iconPaintCache) put(key iconPaintKey, paint iconPaint) {
 	if cache.entries == nil {
 		cache.entries = make(map[iconPaintKey]iconPaint, 64)
 	}
-	if len(cache.entries) >= iconPaintCacheLimit {
+	if len(cache.entries) >= iconPaintCacheLimit || cache.triangles+cap(paint.triangles) > maxPaintTriangles {
+		cache.triangles = 0
 		cache.previous = cache.entries
 		cache.entries = make(map[iconPaintKey]iconPaint, 64)
 	}
-	cache.entries[key] = triangles
+	cache.entries[key] = paint
+	cache.triangles += cap(paint.triangles)
 }
 
 func (canvas *Canvas) icons() *iconCache {
@@ -137,12 +149,19 @@ func (canvas *Canvas) drawIconCached(icon Icon, fit float32, origin Point, tint 
 	// them once.
 	layer := canvas.currentLayer()
 	clip, hasClip := canvas.clipSnapshot()
-	paintKey := iconPaintKey{icon: key, tint: tint, layer: layer, clip: clip, hasClip: hasClip}
+	paintKey := iconPaintKey{icon: key, tint: tint, layer: layer}
 	paints := canvas.iconPaints()
 	if cached, ok := paints.get(paintKey); ok {
 		start := len(canvas.triangles)
 		canvas.triangles = append(canvas.triangles, cached.triangles...)
 		placed := canvas.triangles[start:]
+		// Every triangle in a paint has the same clip. Patch only the frame
+		// copy when a resize or scroll changed it since the first placement.
+		if len(placed) != 0 && (placed[0].HasClip != hasClip || placed[0].ClipOf != clip) {
+			for i := range placed {
+				placed[i].ClipOf, placed[i].HasClip = clip, hasClip
+			}
+		}
 		if cached.origin != origin {
 			for i := range placed {
 				points := &placed[i].Points
@@ -163,14 +182,10 @@ func (canvas *Canvas) drawIconCached(icon Icon, fit float32, origin Point, tint 
 		canvas.order += uint32(len(placed))
 		return
 	}
-	cache := canvas.icons()
-	triangles, ok := cache.entries[key]
-	if !ok {
-		triangles = canvas.tessellateIcon(icon, fit, tint)
-		if cache.entries == nil || len(cache.entries) >= iconCacheLimit {
-			cache.entries = make(map[iconKey][]iconTriangle, 64)
-		}
-		cache.entries[key] = triangles
+	triangles := canvas.trianglesFor(key, icon, fit, tint)
+	if len(triangles) > maxPaintTriangles {
+		canvas.drawIconTrianglesPlaced(triangles, icon, tint, stillPlacement(origin), nil)
+		return
 	}
 	// Layered icons can drop invisible triangles. Keep those entries
 	// relative because indices need no longer match the original geometry.
@@ -232,10 +247,15 @@ func (canvas *Canvas) trianglesFor(key iconKey, icon Icon, fit float32, tint Col
 		return triangles
 	}
 	triangles := canvas.tessellateIcon(icon, fit, tint)
-	if cache.entries == nil || len(cache.entries) >= iconCacheLimit {
+	if cap(triangles) > maxIconTriangles {
+		return triangles
+	}
+	if cache.entries == nil || len(cache.entries) >= iconCacheLimit || cache.triangles+cap(triangles) > maxIconTriangles {
+		cache.triangles = 0
 		cache.entries = make(map[iconKey][]iconTriangle, 64)
 	}
 	cache.entries[key] = triangles
+	cache.triangles += cap(triangles)
 	return triangles
 }
 

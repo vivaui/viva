@@ -3,7 +3,7 @@ title: Input Number
 description: Numeric input with step buttons and arrow keys, with a range and decimals.
 ---
 
-An input number keeps a number with a known range: the side buttons step it, the arrows step it, and PageUp/PageDown move by ten steps. The value belongs to the page; the control clamps and formats it.
+Use the minus and plus buttons inside the right edge of the field or the Up and Down keys to change the value by one step. PageUp and PageDown move by ten steps. The page owns the value and the control clamps and formats it.
 
 ## Ranged
 

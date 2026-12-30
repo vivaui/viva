@@ -1,5 +1,3 @@
-//go:build !ios
-
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 #include <math.h>
@@ -9,6 +7,44 @@
 
 static CGFloat viva_border_component(double value) {
     return fmin(1, fmax(0, value));
+}
+
+/* The radius of the window mask the content view is clipped to. A border
+ * drawn with a smaller radius sits outside that mask at the corners and is
+ * cut away there; macOS 26 and later use a larger, style-dependent radius. */
+static CGFloat viva_window_border_corner_radius(NSView *nativeView) {
+    NSWindow *window = nativeView.window;
+    if (window == nil) {
+        return VIVA_WINDOW_BORDER_CORNER_RADIUS;
+    }
+#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
+    if (@available(macOS 27.0, *)) {
+        NSView *container = window.contentView;
+        NSViewCornerRadii *radii = container.effectiveCornerRadii;
+        if (radii == nil && container.superview != nil) {
+            radii = container.superview.effectiveCornerRadii;
+        }
+        if (radii != nil) {
+            CGFloat radius = fmax(fmax(radii.topLeft, radii.topRight), fmax(radii.bottomLeft, radii.bottomRight));
+            if (isfinite(radius) && radius >= 0) {
+                return radius;
+            }
+        }
+    }
+#endif
+    /* Before macOS 27 AppKit has no public corner radius accessor;
+     * -[NSWindow _cornerRadius] is what its corner mask is built from. */
+    SEL selector = NSSelectorFromString(@"_cornerRadius");
+    if ([window respondsToSelector:selector]) {
+        CGFloat (*read)(id, SEL) = (CGFloat (*)(id, SEL))[window methodForSelector:selector];
+        if (read != NULL) {
+            CGFloat radius = read(window, selector);
+            if (isfinite(radius) && radius > 0) {
+                return radius;
+            }
+        }
+    }
+    return VIVA_WINDOW_BORDER_CORNER_RADIUS;
 }
 
 int viva_view_set_window_border_color(void *view, double red, double green, double blue,
@@ -43,7 +79,7 @@ int viva_view_set_window_border_color(void *view, double red, double green, doub
 
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    layer.cornerRadius = VIVA_WINDOW_BORDER_CORNER_RADIUS;
+    layer.cornerRadius = viva_window_border_corner_radius(nativeView);
     layer.borderColor = color;
     layer.borderWidth = visible && components[3] >= 1 ? 1 : 0;
     [CATransaction commit];

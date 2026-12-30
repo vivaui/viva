@@ -1,5 +1,3 @@
-//go:build darwin && !ios
-
 // Package mainpump lets a test binary serve the main dispatch queue.
 //
 // The platform package hops to the main thread with dispatch_sync, which a Go test

@@ -206,3 +206,20 @@ func TestKeptScopeThatLostARouteKeepsWhatIsStillItsOwn(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkTextAreaOnKey(b *testing.B) {
+	p, canvas := identityPage()
+	var field Field
+	paintIdentities(p, canvas, func() {
+		TextArea(&field, "Draft", "").OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+			return gfx.EventResult{Handled: event.Key == gfx.KeyUp}
+		})
+	})
+	event := gfx.KeyEvent{Target: field.ID, Key: gfx.KeyUp}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, ok := p.RouteKey(event); !ok {
+			b.Fatal("key was not routed")
+		}
+	}
+}

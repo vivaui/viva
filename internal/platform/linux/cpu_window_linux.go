@@ -1,5 +1,3 @@
-//go:build !android
-
 package linux
 
 import (
@@ -349,6 +347,7 @@ func (renderer *cpuWindowRenderer) trimIdle() {
 	renderer.scene.Trim()
 	renderer.shm.release(renderer.win)
 	renderer.scratch, renderer.trimDue = nil, false
+	platform.ReleaseIdleHeap()
 }
 
 // releaseUnmapped gives back every picture the next full present makes again,

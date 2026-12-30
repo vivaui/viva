@@ -181,7 +181,7 @@ func (session *Session) evaluate(arguments []string) error {
 			return fmt.Errorf("expect named takes no arguments")
 		}
 		var unnamed []string
-		for _, c := range session.controls(snapshot) {
+		for _, c := range session.controls(snapshot.Hits, snapshot.Tree) {
 			if c.interactive() && strings.TrimSpace(c.label) == "" {
 				unnamed = append(unnamed, roleName(c.hit.Role)+" "+c.id)
 			}

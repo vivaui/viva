@@ -6,8 +6,44 @@ package desktopentry
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"regexp"
+	"slices"
 	"strings"
 )
+
+// Localization translates any subset of the menu text for one locale.
+type Localization struct {
+	Name     string
+	Comment  string
+	Keywords []string
+}
+
+// Locales maps desktop locale names such as zh_CN and sr@Latn to menu text.
+type Locales map[string]Localization
+
+// The locale goes into a key, where value escaping cannot protect it.
+var localePattern = regexp.MustCompile(`^(C|POSIX|[a-z]{2,3})(_([A-Z]{2}|[0-9]{3}))?(\.[a-zA-Z0-9][a-zA-Z0-9_-]*)?(@[a-zA-Z0-9][a-zA-Z0-9_-]*)?$`)
+
+// CheckedKeys returns the locales in reproducible order and checks that every
+// localized key has the unqualified value required by the desktop entry spec.
+func (locales Locales) CheckedKeys(defaults Localization) ([]string, error) {
+	keys := slices.Sorted(maps.Keys(locales))
+	for _, key := range keys {
+		text := locales[key]
+		switch {
+		case !localePattern.MatchString(key):
+			return nil, fmt.Errorf("invalid desktop locale %q", key)
+		case text.Name != "" && defaults.Name == "":
+			return nil, fmt.Errorf("name for %q requires a default name", key)
+		case text.Comment != "" && defaults.Comment == "":
+			return nil, fmt.Errorf("comment for %q requires a default comment", key)
+		case len(text.Keywords) > 0 && len(defaults.Keywords) == 0:
+			return nil, fmt.Errorf("keywords for %q require default keywords", key)
+		}
+	}
+	return keys, nil
+}
 
 // Entry is an application's menu entry.
 type Entry struct {
@@ -20,6 +56,7 @@ type Entry struct {
 	Icon       string
 	Categories []string
 	Keywords   []string
+	Locales    Locales
 	// StartupWMClass is the window class the desktop matches windows to the
 	// entry with; empty leaves it out.
 	StartupWMClass string
@@ -56,6 +93,10 @@ func (entry Entry) Bytes() ([]byte, error) {
 	if entry.Name == "" || entry.Exec == "" {
 		return nil, errors.New("desktopentry: a menu entry needs a name and a command")
 	}
+	locales, err := entry.Locales.CheckedKeys(Localization{Name: entry.Name, Comment: entry.Comment, Keywords: entry.Keywords})
+	if err != nil {
+		return nil, fmt.Errorf("desktopentry: %w", err)
+	}
 	var builder strings.Builder
 	builder.WriteString("[Desktop Entry]\nType=Application\nVersion=1.0\n")
 	var failure error
@@ -81,6 +122,12 @@ func (entry Entry) Bytes() ([]byte, error) {
 	builder.WriteString("Terminal=false\n")
 	write("Categories", EscapeList(entry.Categories))
 	write("Keywords", EscapeList(entry.Keywords))
+	for _, locale := range locales {
+		text := entry.Locales[locale]
+		write("Name["+locale+"]", Escape(text.Name))
+		write("Comment["+locale+"]", Escape(text.Comment))
+		write("Keywords["+locale+"]", EscapeList(text.Keywords))
+	}
 	write("StartupWMClass", Escape(entry.StartupWMClass))
 	if types := append(append([]string(nil), entry.MimeTypes...), schemeHandlers(entry.URLSchemes)...); len(types) > 0 {
 		write("MimeType", EscapeList(types))

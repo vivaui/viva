@@ -155,15 +155,15 @@ func TestDisabledAtNamesOnlyWhatLiesInFront(t *testing.T) {
 		{"enabled only", 80, 80, gfx.ID{}},
 		{"outside", 200, 200, gfx.ID{}},
 	} {
-		if got := router.DisabledAt(test.x, test.y); got != test.want {
+		if got := router.PointerAt(test.x, test.y, false).HoveredDisabled; got != test.want {
 			t.Errorf("%s: DisabledAt = %v, want %v", test.name, got, test.want)
 		}
-		if got, _, _ := router.PointerAt(test.x, test.y, false); got.Disabled {
+		if got := router.PointerAt(test.x, test.y, false); got.Disabled {
 			t.Errorf("%s: PointerAt returned a disabled region", test.name)
 		}
 	}
-	if allocs := testing.AllocsPerRun(100, func() { router.DisabledAt(10, 10) }); allocs != 0 {
-		t.Fatalf("DisabledAt allocates %v times per call", allocs)
+	if allocs := testing.AllocsPerRun(100, func() { router.PointerAt(10, 10, false) }); allocs != 0 {
+		t.Fatalf("PointerAt allocates %v times per call", allocs)
 	}
 }
 
@@ -360,18 +360,18 @@ func TestBlockSurfaceReportsThePointerButTakesNoPress(t *testing.T) {
 
 	// Over the panel's padding the surface reports itself, and a press still
 	// reaches nothing.
-	if _, ok, onSurface := router.PointerAt(70, 70, false); !onSurface || ok {
+	if hit := router.PointerAt(70, 70, false); !hit.OnSurface || !hit.Target.IsZero() {
 		t.Fatal("the panel's padding did not report its surface")
 	}
 	if target, ok := router.HitTest(70, 70); ok {
 		t.Fatalf("panel padding = %d, %v; the press must reach nothing", target, ok)
 	}
 	// Over a control on the panel it is the control's place, not the surface's.
-	if _, _, onSurface := router.PointerAt(40, 40, false); onSurface {
+	if hit := router.PointerAt(40, 40, false); hit.OnSurface {
 		t.Fatal("a control on the panel reported the surface instead of itself")
 	}
 	// Outside the panel there is no surface at all, only the dismiss backdrop.
-	if _, _, onSurface := router.PointerAt(5, 5, false); onSurface {
+	if hit := router.PointerAt(5, 5, false); hit.OnSurface {
 		t.Fatal("the dismiss backdrop reported itself as a surface")
 	}
 }
@@ -575,11 +575,11 @@ func TestATouchNearASmallControlPressesIt(t *testing.T) {
 		{Target: gfx.Item(2), Bounds: Rect{X: 100, Y: 100, Width: 20, Height: 20}}, // a small control
 	})
 	x, y := router.TouchPoint(100+20+8, 110, 44) // 8 px right of the control: within its reach
-	if region, ok, _ := router.PointerAt(x, y, false); !ok || region.Target != gfx.Item(2) {
+	if region := router.PointerAt(x, y, false); region.Target != gfx.Item(2) {
 		t.Fatalf("a touch next to the control pressed %v, want the control", region.Target)
 	}
 	x, y = router.TouchPoint(100+20+30, 110, 44) // out of its reach
-	if region, _, _ := router.PointerAt(x, y, false); region.Target != gfx.Item(1) {
+	if region := router.PointerAt(x, y, false); region.Target != gfx.Item(1) {
 		t.Fatalf("a touch far from the control pressed %v, want the panel", region.Target)
 	}
 }
@@ -614,5 +614,33 @@ func TestTouchPointDoesNotAllocate(t *testing.T) {
 	})
 	if allocs := testing.AllocsPerRun(100, func() { router.TouchPoint(128, 110, 44) }); allocs != 0 {
 		t.Fatalf("TouchPoint allocates %v times per call", allocs)
+	}
+}
+
+func TestPointerHitKeepsRoutingSeparateFromHint(t *testing.T) {
+	var r Router
+	bounds := Rect{Width: 20, Height: 20}
+	underlying := Region{Bounds: bounds, Target: gfx.Item(1)}
+	disabled := Region{Bounds: bounds, Target: gfx.Item(2), Disabled: true, SecondaryWhenDisabled: true}
+	label := Region{Bounds: bounds, Target: gfx.Item(3), Label: true}
+	surface := Region{Bounds: bounds, Blocks: true, BlockSurface: true}
+	for _, tc := range []struct {
+		regions      []Region
+		secondary    bool
+		target, hint Target
+		surface      bool
+	}{
+		{[]Region{underlying, disabled}, false, underlying.Target, disabled.Target, false},
+		{[]Region{underlying, disabled}, true, disabled.Target, disabled.Target, false},
+		{[]Region{disabled, label}, false, label.Target, disabled.Target, false},
+		{[]Region{disabled, surface, label}, false, label.Target, Target{}, false},
+		{[]Region{underlying, surface, disabled}, false, Target{}, disabled.Target, true},
+		{[]Region{disabled, underlying}, false, underlying.Target, Target{}, false},
+	} {
+		r.SetRegions(tc.regions)
+		got := r.PointerAt(5, 5, tc.secondary)
+		if got.Target != tc.target || got.HoveredDisabled != tc.hint || got.OnSurface != tc.surface {
+			t.Fatalf("regions %+v, secondary %v: %+v", tc.regions, tc.secondary, got)
+		}
 	}
 }

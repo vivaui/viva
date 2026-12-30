@@ -34,6 +34,7 @@ If you are in a checkout of Viva itself, its `AGENTS.md` is the authority and ov
 - Declaring components and layout must not allocate per paint. State that is expensive to compute (shaped text, line breaks) is cached by whoever owns it and invalidated explicitly.
 - Never number hit targets by hand. Identities are names in a `gfx.Tree`; the page makes them for its elements.
 - Do not add a dependency to the code that ships in the app without measuring its stripped binary size, startup and idle memory.
+- Do not import a `crypto/*` package for something that is not a secret, such as a cache file name or an ordinary ID: use `hash/fnv`, `hash/crc32` or `math/rand/v2`. `crypto/sha256`, `crypto/md5`, `crypto/rand` and the like link a 32 MiB buffer that Windows charges to the process. Passwords, keys, tokens, signatures and anything an attacker could gain from guessing still use `crypto`.
 - Do not claim "zero allocation", "fast" or "light" without a reproducible measurement.
 
 ## 3. How a screen is written
@@ -71,6 +72,8 @@ func (m *model) page() {
 - A table is `ui.Table(&m.table, ui.TableSpec{Columns, Source})`, where each `ui.TableColumn` has a `Title`, `Width`, `Alignment` and `Sortable`; the data is a `ui.TableRows` (`[][]string`) or your own `Len() int` / `Cell(row, col int) string`. `RowClicked()`, `HeaderClicked()`, `SortBy` (ascending, descending, unsorted), `Select`, `Changed()`; `TableState.Selection` (multi-select, as a List's) and `TableSpec.Checkboxes` (a checkbox column showing that Selection).
 - A tree is `ui.Tree(&m.tree, n, label, content)` with a `TreeState.Node` per visible row; `Toggled()` and `Chosen()` report the user's action; a branch whose children are being fetched sets `TreeNode.Loading` (a spinner in place of its chevron); `CanDrop` + `Dropped()` for drag and drop. `RowID(i)` is a row's identity; a part of a row is `ui.Text(name).LabelFor(m.tree.RowID(i))`.
 - A list's rows are `ui.Each(items, key, row)`: each row is kept while its item compares equal and no tracked value it read changed; in a long scrolled list put it straight in `ui.Scroll().Lazy()`, which declares only the rows near the view. Do not make a long list a loop of `ui.Memo` rows: the loop still runs for every row. A part that rarely changes is `ui.Memo(fn)`, declared again when a tracked value (`Var`) it read changes; `ui.MemoOn(*row, fn)` also compares a plain value. Name either with a `Key` before it, or let it be named by its place.
+- `ui.Memo` goes around a part beside the list, never around a whole `ui.Scroll` of many rows: a `Memo` paints everything inside it, so the rows out of sight are painted too. A `ui.List` inside a `Memo` is fine, since it declares only the rows on screen. A page of a few controls needs no `Memo`; keeping one costs more than it saves there.
+- In a long `ui.Scroll`, give buttons and single-line texts a `Width` when the design has one. In releases after v0.7.2, a line whose width is given is measured only when it is drawn, so rows out of sight ask the text engine for nothing.
 - Scrolling: `area := ui.Scroll().Grow(1)`; `area.ScrollState()` has `Offset`, `Content`, `Viewport`, `Max()`, `AtEnd()`, `Pinned()`, `ScrollTo`, `ScrollToEnd`; `.Follow(true)` keeps a log or chat at its end; `.Sideways()` and `.Scrollbars()` add horizontal movement and bars.
 
 ### Dialogs, menus and popups

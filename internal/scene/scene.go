@@ -1,5 +1,7 @@
 package scene
 
+import "slices"
+
 // ID is a stable, generational scene-node identity.
 type ID uint64
 
@@ -147,6 +149,15 @@ type Scene struct {
 	scratch      []ID
 	shapeScratch []Shape
 	root         ID
+}
+
+// Reserve grows the slot and change arrays once for a batch of new
+// children, reusing reclaimed slots first. No identity or link changes.
+func (scene *Scene) Reserve(children int) {
+	if extra := children - len(scene.free); extra > 0 {
+		scene.nodes = slices.Grow(scene.nodes, extra)
+	}
+	scene.dirty = slices.Grow(scene.dirty, children)
 }
 
 // New creates a scene with one root group.
@@ -407,6 +418,7 @@ func (scene *Scene) detach(current *node) {
 
 // DrainChanges appends coalesced incremental changes to destination.
 func (scene *Scene) DrainChanges(destination []Change) []Change {
+	destination = slices.Grow(destination, len(scene.dirty))
 	shapeCount := 0
 	for _, id := range scene.dirty {
 		_, current, ok := scene.node(id)
@@ -417,6 +429,11 @@ func (scene *Scene) DrainChanges(destination []Change) []Change {
 	if cap(scene.shapeScratch) < shapeCount {
 		scene.shapeScratch = make([]Shape, 0, shapeCount)
 	} else {
+		// A clipped stroke retains its coverage through a pointer. Only
+		// entries overwritten by this drain may skip clearing.
+		if shapeCount < len(scene.shapeScratch) {
+			clear(scene.shapeScratch[shapeCount:])
+		}
 		scene.shapeScratch = scene.shapeScratch[:0]
 	}
 	for _, id := range scene.dirty {

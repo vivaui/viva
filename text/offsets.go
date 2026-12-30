@@ -34,6 +34,7 @@ func (editor *Editor) rebuildText() {
 	} else {
 		editor.text = editor.runes.String()
 	}
+	editor.runes.visualLine = ""
 	editor.textValid, editor.textBase = true, false
 }
 

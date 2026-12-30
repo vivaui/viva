@@ -214,6 +214,9 @@ func (f *Frame) checkTextAttributes(n *Node, name string, mono, face, line, alig
 	if !face && n.Face != 0 {
 		f.badAttribute(n, name, "MonoFace", "MonoFace styles a Text or text field; this element paints no monospace text")
 	}
+	if n.FontFace != 0 {
+		f.badAttribute(n, name, "FontFace", "FontFace styles a Text, Wrap or Paragraph; this element paints no proportional text with a local face")
+	}
 	if !line && n.LineH > 0 {
 		f.badAttribute(n, name, "LineHeight", "LineHeight styles the text this element lays out; this element lays out no text")
 	}
@@ -373,7 +376,8 @@ func (f *Frame) checkWidgetAttributes(n *Node, name string) {
 		if n.Flags&flagSetBorder != 0 {
 			f.badAttribute(n, name, "Border", "this widget paints its own border")
 		}
-		if n.Flags&flagHasRadius != 0 {
+		// Segmented measures and paints with the element theme (OwnTheme).
+		if n.Kind != kindSegmented && n.Flags&flagHasRadius != 0 {
 			f.badAttribute(n, name, "Radius", "this widget paints its own corners")
 		}
 		if n.Flags&flagSetShadow != 0 {
@@ -385,7 +389,7 @@ func (f *Frame) checkWidgetAttributes(n *Node, name string) {
 	}
 	rejectType := func() {
 		f.checkTextAttributes(n, name, false, false, false, false, false)
-		if n.FontSet {
+		if n.Kind != kindSegmented && n.FontSet {
 			f.badAttribute(n, name, "FontSize", "this widget measures and styles its own text")
 		}
 		if n.WeightSet {

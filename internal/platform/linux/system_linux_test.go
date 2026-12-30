@@ -1,5 +1,3 @@
-//go:build !android
-
 package linux
 
 import (
@@ -430,11 +428,14 @@ func TestSetCursorShapeAppliesAndReleasesEveryFallbackGlyph(t *testing.T) {
 	activeWindow.Store(win)
 	t.Cleanup(func() { activeWindow.Store(nil) })
 
-	glyphs := []uint16{68, 152, 60, 34, 150, 108, 116, 134, 136, 88, 58}
-	if len(glyphs) != int(cursorHidden) {
-		t.Fatalf("%d fallback glyphs for %d visible shapes: a new shape needs a glyph", len(glyphs), cursorHidden)
-	}
+	glyphs := [len(cursorNames)]uint16{68, 152, 60, 34, 150, 108, 116, 134, 136, 88, 58, 13: 58}
 	for shape, glyph := range glyphs {
+		if cursorNames[shape] == "" {
+			continue
+		}
+		if glyph == 0 {
+			t.Fatalf("missing fallback glyph for %q", cursorNames[shape])
+		}
 		nextID, fontName, sourceGlyph, maskGlyph = 40, "", 0, 0
 		cursorValue, freed, requests = 0, nil, 0
 		win.cursor = 9
@@ -453,9 +454,24 @@ func TestSetCursorShapeAppliesAndReleasesEveryFallbackGlyph(t *testing.T) {
 	}
 }
 
-// The hidden cursor is the twelfth shape, past the end of the cursor font's glyphs: it makes a
-// cursor of a 1x1 bitmap that is cleared first, since a new pixmap has undefined contents, and
-// applies it in place of the one the window had.
+func TestHandCursorShapes(t *testing.T) {
+	for _, tc := range []struct {
+		shape   uint8
+		name    string
+		wayland uint32
+	}{
+		{10, "grabbing", 17},
+		{11, "none", 0},
+		{13, "grab", 16},
+	} {
+		if !validCursorShape(tc.shape) || gdkCursorName(tc.shape) != tc.name || cursorShapes[tc.shape] != tc.wayland {
+			t.Errorf("shape %d: want %s, Wayland %d", tc.shape, tc.name, tc.wayland)
+		}
+	}
+}
+
+// The hidden cursor makes a 1x1 bitmap that is cleared first, since a new pixmap has
+// undefined contents, and applies it in place of the one the window had.
 func TestSetCursorShapeHiddenClearsItsBitmapAndReplacesTheCursor(t *testing.T) {
 	var nextID uint32 = 40
 	var calls []string
@@ -537,7 +553,7 @@ func TestSetCursorShapeHiddenClearsItsBitmapAndReplacesTheCursor(t *testing.T) {
 		t.Fatalf("applied %d, retained %d, freed %v: the previous cursor must be replaced", cursorValue, win.cursor, freed)
 	}
 	if err := SetCursorShape(uint8(cursorHidden) + 1); err == nil {
-		t.Fatal("a shape past the hidden one was accepted")
+		t.Fatal("accepted a cursor image without a picture")
 	}
 }
 
@@ -570,7 +586,10 @@ func TestXCBSystemIntegrationSmoke(t *testing.T) {
 		t.Fatal("an active window already exists")
 	}
 	defer activeWindow.Store(nil)
-	for shape := uint8(0); shape < 10; shape++ {
+	for shape := uint8(0); int(shape) < len(cursorNames); shape++ {
+		if cursorNames[shape] == "" {
+			continue
+		}
 		if err := SetCursorShape(shape); err != nil {
 			t.Fatalf("cursor %d: %v", shape, err)
 		}

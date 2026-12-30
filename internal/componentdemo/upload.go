@@ -50,10 +50,8 @@ type uploadDemo struct {
 	items []upload.Item
 }
 
-var uploadDemos = map[*State]*uploadDemo{}
-
 func uploadDemoFor(state *State) *uploadDemo {
-	if demo := uploadDemos[state]; demo != nil {
+	if demo := state.models().upload; demo != nil {
 		return demo
 	}
 	demo := &uploadDemo{up: upload.New(), items: []upload.Item{
@@ -61,7 +59,7 @@ func uploadDemoFor(state *State) *uploadDemo {
 		{Name: "product-demo.mov", Size: 42 << 20, Status: upload.Uploading, Progress: 0.64},
 		{Name: "backup.tar.gz", Size: 1 << 30, Status: upload.Failed, Error: state.Text("网络中断", "Connection lost")},
 	}}
-	uploadDemos[state] = demo
+	state.models().upload = demo
 	return demo
 }
 

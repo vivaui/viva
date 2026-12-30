@@ -21,17 +21,15 @@ type sliderMarksDemo struct {
 	marks []ui.SliderMark
 }
 
-var sliderMarksDemos = map[*State]*sliderMarksDemo{}
-
 func sliderMarksDemoFor(state *State) *sliderMarksDemo {
-	if demo := sliderMarksDemos[state]; demo != nil {
+	if demo := state.models().sliderMarks; demo != nil {
 		return demo
 	}
 	demo := &sliderMarksDemo{marks: []ui.SliderMark{
 		{Value: 0, Label: state.Text("低", "Low")}, {Value: 25}, {Value: 50, Label: state.Text("中", "Medium")}, {Value: 75},
 		{Value: 100, Label: state.Text("高", "High")},
 	}}
-	sliderMarksDemos[state] = demo
+	state.models().sliderMarks = demo
 	return demo
 }
 

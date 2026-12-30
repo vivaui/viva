@@ -2,6 +2,7 @@ package componentdemo
 
 import (
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/vivaui/viva/components"
@@ -172,7 +173,7 @@ var calendarNames = struct {
 	modes: [4][2]string{{"单日", "Single"}, {"范围", "Range"}, {"禁用", "Disabled"}, {"多月", "Multiple"}},
 }
 
-// The demo's calendars read one date table, made once when the package loads:
+// The demo's calendars read one date table, filling months as they are shown:
 // two pages of twenty years from ten years before the year the demo opens in,
 // which is the range the month navigation and the year view stop at. The
 // months start on Monday.
@@ -195,7 +196,10 @@ type calendarDateTable struct {
 	year   int // the first of the years
 	start  int // the month the demo opened on, counted from year
 	years  [calendarYears]string
-	months [calendarYears * 12]calendarDateMonth
+	months [calendarYears * 12]struct {
+		once sync.Once
+		grid *calendarDateMonth
+	}
 }
 
 // calendarDateMonth is one month of the grid.
@@ -213,10 +217,18 @@ func newCalendarDates(now time.Time) *calendarDateTable {
 	for index := range table.years {
 		table.years[index] = strconv.Itoa(table.year + index)
 	}
-	for index := range table.months {
-		table.months[index] = newCalendarDateMonth(table.year+index/12, index%12+1)
-	}
 	return table
+}
+
+// grid shares immutable month data across the gallery's examples and windows.
+// A cold start only needs the year labels and the navigation limits.
+func (table *calendarDateTable) grid(at int) *calendarDateMonth {
+	m := &table.months[at]
+	m.once.Do(func() {
+		grid := newCalendarDateMonth(table.year+at/12, at%12+1)
+		m.grid = &grid
+	})
+	return m.grid
 }
 
 // calendarDayNumber is the day of the civil date, counted from the Unix epoch,
@@ -313,10 +325,6 @@ type calendarDemo struct {
 	choices []calendar.Choice
 }
 
-// calendarDemos is keyed by State because the constrained demo model has no
-// field for these; a State is painted on one thread at a time.
-var calendarDemos = map[*State]*calendarDemo{}
-
 func (state *State) initializeCalendar() {
 	state.calendarDemo()
 	// The calendars open on this month with the day after tomorrow chosen, so
@@ -334,7 +342,7 @@ func (state *State) initializeCalendar() {
 }
 
 func (state *State) calendarDemo() *calendarDemo {
-	if demo := calendarDemos[state]; demo != nil {
+	if demo := state.models().calendar; demo != nil {
 		return demo
 	}
 	demo := &calendarDemo{}
@@ -351,7 +359,7 @@ func (state *State) calendarDemo() *calendarDemo {
 		state.calendarTurn(months, demo.count)
 		return gfx.EventResult{Handled: true}
 	}
-	calendarDemos[state] = demo
+	state.models().calendar = demo
 	return demo
 }
 
@@ -436,7 +444,7 @@ func (state *State) calendarDays(demo *calendarDemo, shown, count, language int,
 	table, today := calendarDates, calendarToday()
 	days, numbers, lengths := demo.days[:0], demo.numbers[:0], demo.lengths[:0]
 	for offset := range count {
-		cells := &table.months[min(shown+offset, len(table.months)-1)]
+		cells := table.grid(min(shown+offset, len(table.months)-1))
 		lengths = append(lengths, len(days))
 		for cell := range cells.weeks * 7 {
 			day := cells.days[cell]
@@ -470,7 +478,7 @@ func (state *State) calendarDays(demo *calendarDemo, shown, count, language int,
 	months := demo.months[:0]
 	for offset := range count {
 		at := min(shown+offset, len(table.months)-1)
-		cells := &table.months[at]
+		cells := table.grid(at)
 		month := calendar.Month{Title: cells.title[language], Days: days[lengths[offset]:lengths[offset+1]]}
 		if count > 1 {
 			// Side by side, each month names its year on the line below.

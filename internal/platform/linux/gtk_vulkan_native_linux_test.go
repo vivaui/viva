@@ -1,5 +1,3 @@
-//go:build linux && !android
-
 package linux
 
 import (
@@ -47,6 +45,12 @@ func TestGTKNativeWaylandVulkan(t *testing.T) {
 						a.fail(fmt.Errorf("first swapchain presented before the initial configure"))
 						return
 					}
+					// Simulate GDK calling wl_surface.set_buffer_scale(2) on the input
+					// subsurface when entering a fractional-scaled output, before the
+					// rendered surface switches to 1.25x (1750x1125, odd height).
+					s.s.c.request(s.child, 8, 2) // set_buffer_scale(2)
+					s.s.c.request(s.child, 6)    // commit
+					s.s.c.flush(s.s.display)
 					s.preferredScale(150)
 				case 1:
 					width, height := w.deviceSize()
@@ -55,7 +59,7 @@ func TestGTKNativeWaylandVulkan(t *testing.T) {
 						return
 					}
 					w.hide()
-					if s.gpu != nil || s.child != 0 {
+					if s.gpu != nil || s.child != 0 || s.content != 0 {
 						a.fail(fmt.Errorf("Vulkan surface survived unmap"))
 						return
 					}

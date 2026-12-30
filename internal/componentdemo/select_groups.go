@@ -26,10 +26,8 @@ type selectGroupsDemo struct {
 	host   string
 }
 
-var selectGroupsDemos = map[*State]*selectGroupsDemo{}
-
 func selectGroupsDemoFor(state *State) *selectGroupsDemo {
-	if demo := selectGroupsDemos[state]; demo != nil {
+	if demo := state.models().selectGroups; demo != nil {
 		return demo
 	}
 	demo := &selectGroupsDemo{
@@ -37,7 +35,7 @@ func selectGroupsDemoFor(state *State) *selectGroupsDemo {
 		groups: []ui.SelectGroup{{Label: state.Text("最近", "Recent"), From: 0}, {Label: state.Text("全部主机", "All hosts"), From: 2}},
 		host:   "staging",
 	}
-	selectGroupsDemos[state] = demo
+	state.models().selectGroups = demo
 	return demo
 }
 

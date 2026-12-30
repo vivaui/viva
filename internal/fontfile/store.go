@@ -2,29 +2,41 @@ package fontfile
 
 import (
 	"bytes"
-	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 )
 
-// fontKey names a font by its content: the first 128 bits of its SHA-256 and the length. It is a
-// name, not a guarantee, so a file found under it is used only when it holds exactly the same
-// bytes. SHA-256 rather than a byte-at-a-time hash because the platforms' instructions for it hash
-// a font family of a few dozen megabytes in milliseconds, which an application registering its
-// fonts before its first paint waits for.
-type fontKey [17]byte
+// fontKey names a font by its content: two checksums of it and its length. It is a name, not a
+// guarantee, so a file found under it is used only when it holds exactly the same bytes. The
+// checksums are the two the platforms have instructions for, which read a font family of a few
+// dozen megabytes in milliseconds: an application registering its fonts before its first paint
+// waits for them. No package of crypto is used, since any of them links a 32 MiB buffer (see
+// TestApplicationsDoNotLinkTheEntropyBuffer).
+type fontKey [16]byte
+
+var castagnoli = crc32.MakeTable(crc32.Castagnoli)
 
 func keyOf(data []byte) fontKey {
-	sum := sha256.Sum256(data)
 	var key fontKey
-	copy(key[:16], sum[:16])
-	key[16] = byte(len(data))
+	binary.BigEndian.PutUint32(key[0:], crc32.ChecksumIEEE(data))
+	binary.BigEndian.PutUint32(key[4:], crc32.Checksum(data, castagnoli))
+	binary.BigEndian.PutUint64(key[8:], uint64(len(data)))
 	return key
 }
+
+// Generation tracks changes to the process font set across native registrars.
+// Publish only after the platform has added or removed a font, so enumerators
+// can invalidate their snapshots without opening a text engine.
+func Generation() uint64 { return generation.Load() }
+
+var generation atomic.Uint64
 
 // Registry registers font data with a platform engine that only opens files. The data is written
 // once under a name made of its digest, so the same font registered again is the same file, and
@@ -72,6 +84,7 @@ func (r *Registry) Register(data []byte, add func(path string) error, remove fun
 		r.entries = map[fontKey]*entry{}
 	}
 	r.entries[key] = &entry{path: path, family: family, holds: 1}
+	generation.Add(1)
 	return family, r.release(key, remove), nil
 }
 
@@ -90,6 +103,7 @@ func (r *Registry) release(key fontKey, remove func(path string)) func() {
 			}
 			delete(r.entries, key)
 			remove(existing.path)
+			generation.Add(1)
 		})
 	}
 }

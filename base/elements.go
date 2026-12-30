@@ -419,6 +419,16 @@ func TextArea[T TextValue](Value T, Label, placeholder string, opts ...Option) B
 	maxRunes, count := limitsOf(opts)
 	field.limit(maxRunes)
 	b := c.f.FieldArea(field, id, Label, placeholder)
+	for _, o := range opts {
+		if o.scrollbar {
+			if field.area.bar == nil {
+				field.area.bar = new(ScrollState)
+			}
+			bar := field.area.bar
+			bar.ID, bar.bars, bar.barsAlways = id, true, true
+			break
+		}
+	}
 	if count {
 		WidgetsOf(c.f).textareas[b.N().Aux].Count = field.countText()
 	}

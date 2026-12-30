@@ -1,9 +1,9 @@
 package render
 
 import (
-	"math"
 	"slices"
 
+	"github.com/vivaui/viva/internal/pixelgrid"
 	"github.com/vivaui/viva/internal/scene"
 )
 
@@ -62,15 +62,21 @@ type Scissor struct {
 // to the width x height target; visible is false when nothing of it is left.
 func ScissorOf(clip scene.Rect, scale float32, width, height int) (scissor Scissor, visible bool) {
 	scissor = Scissor{
-		Left:   nearestPixel(clip.X*scale, width),
-		Top:    nearestPixel(clip.Y*scale, height),
-		Right:  nearestPixel((clip.X+clip.Width)*scale, width),
-		Bottom: nearestPixel((clip.Y+clip.Height)*scale, height),
+		Left:   nearestPixel(clip.X, scale, width),
+		Top:    nearestPixel(clip.Y, scale, height),
+		Right:  nearestPixel(clip.X+clip.Width, scale, width),
+		Bottom: nearestPixel(clip.Y+clip.Height, scale, height),
 	}
 	return scissor, scissor.Right > scissor.Left && scissor.Bottom > scissor.Top
 }
 
-func nearestPixel(value float32, limit int) int {
-	pixel := math.Floor(float64(value) + 0.5)
-	return int(min(max(pixel, 0), float64(limit)))
+func nearestPixel(value, scale float32, limit int) int {
+	pixel := pixelgrid.Edge(value, scale)
+	if pixel <= 0 {
+		return 0
+	}
+	if pixel >= float64(limit) {
+		return limit
+	}
+	return int(pixel)
 }

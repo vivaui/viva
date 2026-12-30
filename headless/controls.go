@@ -31,9 +31,9 @@ type control struct {
 // controls lists what the frame declares, back to front: every interactive region and every
 // container region (a heading, a status area), without the opaque blocks, window-drag areas and
 // label helpers that are no controls. A label declared for a control names it.
-func (session *Session) controls(snapshot app.Snapshot) []control {
+func (session *Session) controls(hits []gfx.Hit, tree *gfx.Tree) []control {
 	names := make(map[gfx.ID]string)
-	for _, hit := range snapshot.Hits {
+	for _, hit := range hits {
 		if hit.IsLabel && !hit.ID.IsZero() {
 			if _, taken := names[hit.ID]; !taken {
 				names[hit.ID] = hit.Label
@@ -41,11 +41,11 @@ func (session *Session) controls(snapshot app.Snapshot) []control {
 		}
 	}
 	var found []control
-	for _, hit := range snapshot.Hits {
+	for _, hit := range hits {
 		if hit.Block || hit.MovesWindow || hit.IsLabel || hit.ID.IsZero() && !hit.Container {
 			continue
 		}
-		c := control{hit: hit, label: hit.Label, id: snapshot.Tree.Text(hit.ID)}
+		c := control{hit: hit, label: hit.Label, id: tree.Text(hit.ID)}
 		if name, ok := names[hit.ID]; ok {
 			c.label = name
 		}
@@ -126,7 +126,7 @@ func (session *Session) Tree(filter string) []string {
 	snapshot := session.Snapshot()
 	filter = strings.ToLower(filter)
 	var lines []string
-	for _, c := range session.controls(snapshot) {
+	for _, c := range session.controls(snapshot.Hits, snapshot.Tree) {
 		line := c.describe(snapshot.Focused)
 		if filter == "" || strings.Contains(strings.ToLower(roleName(c.hit.Role)+" "+c.id+" "+c.label+" "+c.hit.Value), filter) {
 			lines = append(lines, line)
@@ -188,7 +188,7 @@ func (s selector) matches(c control, exact bool) bool {
 // matching returns every control the selector names, back to front, covered ones included.
 func (session *Session) matching(snapshot app.Snapshot, s selector) []control {
 	var found []control
-	for _, c := range session.controls(snapshot) {
+	for _, c := range session.controls(snapshot.Hits, snapshot.Tree) {
 		if s.matches(c, false) {
 			found = append(found, c)
 		}
@@ -209,8 +209,7 @@ func (session *Session) Locate(text string) (gfx.Hit, error) {
 		}
 		return gfx.Hit{}, session.noControl(text)
 	}
-	snapshot := session.Snapshot()
-	all := session.controls(snapshot)
+	all := session.controls(session.canvas.Hits(), session.canvas.Tree())
 	for _, exact := range []bool{true, false} {
 		for index := len(all) - 1; index >= 0; index-- {
 			if s.matches(all[index], exact) && !all[index].covered && !all[index].hit.Container {
@@ -234,7 +233,7 @@ func (session *Session) LocateNode(text string) (gfx.Hit, error) {
 	if err != nil {
 		return gfx.Hit{}, err
 	}
-	all := session.controls(session.Snapshot())
+	all := session.controls(session.canvas.Hits(), session.canvas.Tree())
 	for _, exact := range []bool{true, false} {
 		for index := len(all) - 1; index >= 0; index-- {
 			if s.matches(all[index], exact) && !all[index].hit.Container {
@@ -250,9 +249,8 @@ func (session *Session) LocateNode(text string) (gfx.Hit, error) {
 
 // noControl is the error for a selector nothing answers to, with what the frame does offer.
 func (session *Session) noControl(text string) error {
-	snapshot := session.Snapshot()
 	var offered []string
-	for _, c := range session.controls(snapshot) {
+	for _, c := range session.controls(session.canvas.Hits(), session.canvas.Tree()) {
 		if !c.interactive() || c.covered {
 			continue
 		}

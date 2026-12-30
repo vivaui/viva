@@ -319,6 +319,16 @@ func (host nativeHost) SetOpenFileHandler(handler func(string)) {
 	}
 }
 
+// SetOpenFilesHandler passes the batch handler to adapters whose system
+// delivers document batches to the running program.
+func (host nativeHost) SetOpenFilesHandler(handler func([]string)) {
+	if native, ok := host.native.(interface{ SetOpenFilesHandler(func([]string)) }); ok {
+		native.SetOpenFilesHandler(handler)
+		return
+	}
+	host.SetOpenFileHandler(singleDocumentHandler(handler))
+}
+
 func (host nativeHost) SetQuitRequestHandler(handler func()) {
 	if native, ok := host.native.(interface{ SetQuitRequestHandler(func()) }); ok {
 		native.SetQuitRequestHandler(handler)

@@ -31,10 +31,10 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -73,7 +73,8 @@ func run(args []string) error {
 		return err
 	}
 	heap := newHeapTrace(trace)
-	go heap.read()
+	drained := make(chan struct{})
+	go func() { defer close(drained); heap.read() }()
 
 	samples := sample(command.Process.Pid, heap, *settle, *duration, *interval)
 	if err := command.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
@@ -81,20 +82,23 @@ func run(args []string) error {
 	}
 	command.Wait()
 	traceErr.Close()
+	<-drained
 
 	if *out != "" {
-		if err := writeCSV(*out, samples, heap); err != nil {
+		if err := writeCSV(*out, samples); err != nil {
 			return err
 		}
 	}
-	summarize(*label, samples, heap)
+	if !summarize(os.Stdout, *label, samples, heap) {
+		return errors.New("no valid resident memory samples")
+	}
 	return nil
 }
 
 type rssSample struct {
 	at    time.Duration
 	rssKB int64
-	heap  float64 // heap live in MB, or the last known value; 0 before the first GC
+	heap  float64 // heap live in MB, or the last known value; -1 before the first GC
 }
 
 func sample(pid int, heap *heapTrace, settle, duration, interval time.Duration) []rssSample {
@@ -116,48 +120,15 @@ func sample(pid int, heap *heapTrace, settle, duration, interval time.Duration) 
 	}
 }
 
-// residentKB reports the process's resident set size in kilobytes, or -1 when
-// the platform query fails or the process is gone.
-func residentKB(pid int) int64 {
-	switch runtime.GOOS {
-	case "darwin", "linux":
-		out, err := exec.Command("ps", "-o", "rss=", "-p", strconv.Itoa(pid)).Output()
-		if err != nil {
-			return -1
-		}
-		kb, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
-		if err != nil {
-			return -1
-		}
-		return kb
-	case "windows":
-		// tasklist quotes fields and formats memory as "12,345 K".
-		out, err := exec.Command("tasklist", "/FI", "PID eq "+strconv.Itoa(pid), "/FO", "CSV", "/NH").Output()
-		if err != nil {
-			return -1
-		}
-		fields := strings.Split(strings.TrimSpace(string(out)), "\",\"")
-		if len(fields) < 5 || !strings.HasSuffix(fields[4], " K") {
-			return -1
-		}
-		kb, err := strconv.ParseInt(strings.ReplaceAll(strings.TrimSuffix(fields[4], " K"), ",", ""), 10, 64)
-		if err != nil {
-			return -1
-		}
-		return kb
-	}
-	return -1
-}
-
 // summarize prints the numbers a report keeps: resident memory at its steadiest
 // and at its worst, and the heap the program actually lives on.
-func summarize(label string, samples []rssSample, heap *heapTrace) {
+func summarize(out io.Writer, label string, samples []rssSample, heap *heapTrace) bool {
 	if label != "" {
-		fmt.Printf("label %s\n", label)
+		fmt.Fprintf(out, "label %s\n", label)
 	}
 	if len(samples) == 0 {
-		fmt.Println("no samples")
-		return
+		fmt.Fprintln(out, "no samples")
+		return false
 	}
 	rss := make([]int64, 0, len(samples))
 	for _, at := range samples {
@@ -165,36 +136,39 @@ func summarize(label string, samples []rssSample, heap *heapTrace) {
 			rss = append(rss, at.rssKB)
 		}
 	}
-	sort.Slice(rss, func(i, j int) bool { return rss[i] < rss[j] })
-	fmt.Printf("samples %d over %s\n", len(samples), samples[len(samples)-1].at.Round(time.Second))
+
+	fmt.Fprintf(out, "samples %d/%d valid over %s\n", len(rss), len(samples), samples[len(samples)-1].at.Round(time.Second))
 	if len(rss) > 0 {
-		fmt.Printf("rss min %d KB, median %d KB, max %d KB, final %d KB\n",
-			rss[0], rss[len(rss)/2], rss[len(rss)-1], rss[len(rss)-1])
+		final := rss[len(rss)-1]
+		sort.Slice(rss, func(i, j int) bool { return rss[i] < rss[j] })
+		fmt.Fprintf(out, "rss min %d KB, median %d KB, max %d KB, final %d KB\n",
+			rss[0], rss[len(rss)/2], rss[len(rss)-1], final)
 	} else {
-		fmt.Println("rss unavailable")
+		fmt.Fprintln(out, "rss unavailable")
 	}
-	if mb := heap.live(); mb > 0 {
-		fmt.Printf("heap live %.1f MB\n", mb)
+	if mb := heap.live(); mb >= 0 {
+		fmt.Fprintf(out, "heap live %.1f MB\n", mb)
 	} else {
-		fmt.Println("heap live unknown: the child has not run a GC")
-		fmt.Println("  (a settled idle window may never allocate one; the burst and")
-		fmt.Println("   close scenarios do, and the figure appears from their first GC)")
+		fmt.Fprintln(out, "heap live unknown: the child has not run a GC")
+		fmt.Fprintln(out, "  (a settled idle window may never allocate one; the burst and")
+		fmt.Fprintln(out, "   close scenarios do, and the figure appears from their first GC)")
 	}
+	return len(rss) > 0
 }
 
-func writeCSV(path string, samples []rssSample, heap *heapTrace) error {
+func writeCSV(path string, samples []rssSample) error {
 	var b strings.Builder
 	b.WriteString("seconds,rss_kb,heap_live_mb\n")
 	for _, at := range samples {
-		fmt.Fprintf(&b, "%.1f,%d,%.1f\n", at.at.Seconds(), at.rssKB, at.heap)
+		fmt.Fprintf(&b, "%.6f,%d,%.1f\n", at.at.Seconds(), at.rssKB, at.heap)
 	}
 	return os.WriteFile(path, []byte(b.String()), 0o644)
 }
 
 // heapTrace keeps the last heap-live figure out of a stream of GC trace lines.
 type heapTrace struct {
-	source io.Reader
-	liveMB float64
+	source      io.Reader
+	livePlusOne atomic.Uint64 // zero until the first GC, which may itself report 0 MB
 }
 
 func newHeapTrace(reader io.Reader) *heapTrace {
@@ -240,13 +214,13 @@ func (trace *heapTrace) line(text string) {
 	if match == nil {
 		return
 	}
-	if mb, err := strconv.ParseFloat(match[3], 64); err == nil {
-		trace.liveMB = mb
+	if mb, err := strconv.ParseUint(match[3], 10, 63); err == nil {
+		trace.livePlusOne.Store(mb + 1)
 	}
 }
 
 // live reports the most recent heap-live figure. Between the child's GCs the
 // last figure stands: the sampler copies it into each sample it takes.
 func (trace *heapTrace) live() float64 {
-	return trace.liveMB
+	return float64(trace.livePlusOne.Load()) - 1
 }

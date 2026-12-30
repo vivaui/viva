@@ -776,19 +776,15 @@ func (p *painter) endPress(event gfx.PointerEvent) bool {
 // pointerStep is one pass of a pointer event through hit testing, the press
 // state, the application and the controls' event pass.
 func (p *painter) pointerStep(event gfx.PointerEvent) (result gfx.EventResult, focusChanged, placed bool) {
-	p.pointer.SetHovered(gfx.ID{})
-	p.pointer.SetHoveredRole(gfx.Role(0))
-	p.pointer.SetHoveredDisabled(gfx.ID{})
-	p.onSurface = false
+	var hit input.PointerHit
 	if event.Kind != gfx.PointerExit {
-		p.pointer.SetHoveredDisabled(p.focus.Router().DisabledAt(event.X, event.Y))
 		secondaryPress := event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary
-		if target, ok, onSurface := p.focus.Router().PointerAt(event.X, event.Y, secondaryPress); ok || onSurface {
-			p.pointer.SetHovered(target.Target)
-			p.pointer.SetHoveredRole(target.Role)
-			p.onSurface = onSurface
-		}
+		hit = p.focus.Router().PointerAt(event.X, event.Y, secondaryPress)
 	}
+	p.pointer.SetHovered(hit.Target)
+	p.pointer.SetHoveredRole(hit.Role)
+	p.pointer.SetHoveredDisabled(hit.HoveredDisabled)
+	p.onSurface = hit.OnSurface
 	if event.Kind == gfx.PointerDown {
 		p.pointer.Down(event.Button)
 		p.focus.PointerDown(event.X, event.Y, p.pointer.Hovered())

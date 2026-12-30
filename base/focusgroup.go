@@ -47,13 +47,17 @@ import (
 // focus moves reads Box.State().Focused while it declares each member, as a
 // roving strip does; it needs no Page-internal rover.
 func (b Box) FocusGroup(axis FocusAxis) Box {
+	if axis != FocusHorizontal && axis != FocusVertical && axis != FocusBoth {
+		panic("ui: FocusGroup needs FocusHorizontal, FocusVertical or FocusBoth")
+	}
+	return b.focusGroup(axis)
+}
+
+func (b Box) focusGroup(axis FocusAxis) Box {
 	b.N()
 	p := b.f.page
 	if p == nil {
 		panic("ui: FocusGroup is for a container of a page")
-	}
-	if axis != FocusHorizontal && axis != FocusVertical && axis != FocusBoth {
-		panic("ui: FocusGroup needs FocusHorizontal, FocusVertical or FocusBoth")
 	}
 	b.f.Extra(b.i).focusGroup = axis
 	b.f.groupFn = (*Frame).endFocusGroup
@@ -110,6 +114,16 @@ func (f *Frame) endFocusGroup(i int32, axis FocusAxis, from gfx.Mark) {
 	if previous := p.groupStops[key]; previous != nil {
 		last = previous.ID
 	}
+	if axis == focusRadio {
+		// Tab enters at the checked option even if a previous edit was
+		// rejected. OneTabStop still honors focus inside the group.
+		for _, hit := range canvas.HitsSince(from) {
+			if hit.Role == gfx.RoleRadio && hit.Checked && !hit.Disabled {
+				last = hit.ID
+				break
+			}
+		}
+	}
 	start := len(p.groupIDs)
 	stop, ids := canvas.OneTabStop(from, last, p.groupIDs)
 	p.groupIDs = ids
@@ -147,7 +161,7 @@ func (p *Page) groupKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 				if next < 0 || next >= len(members) {
 					panic("ui: FocusOrder returned an index outside its group")
 				}
-				return gfx.EventResult{Handled: true, Repaint: true, Focus: members[next], FocusVisible: true}, true
+				return g.move(members[at], members[next]), true
 			}
 		}
 		horizontal, vertical := g.axis != FocusVertical, g.axis != FocusHorizontal
@@ -180,7 +194,17 @@ func (p *Page) groupKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 		default:
 			return gfx.EventResult{}, false
 		}
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: members[next], FocusVisible: true}, true
+		return g.move(members[at], members[next]), true
 	}
 	return gfx.EventResult{}, false
+}
+
+// Radio groups, like segmented choices, activate once on an arrow move.
+// Merely showing keyboard focus must never write the binding during paint.
+func (g focusGroup) move(from, to gfx.ID) gfx.EventResult {
+	result := gfx.EventResult{Handled: true, Repaint: true, Focus: to, FocusVisible: true}
+	if g.axis == focusRadio && from != to {
+		result.Activate = to
+	}
+	return result
 }

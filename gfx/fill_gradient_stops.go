@@ -148,18 +148,45 @@ func (canvas *Canvas) appendGradientPiece(piece gradientPolygon, axis gradientAx
 		}
 	}
 	clip, clipped := canvas.clipSnapshot()
-	piece.emitTriangles(func(points [3]Point, edges uint8) {
+	rounded, hasRounded := canvas.roundedClip()
+	layer := canvas.currentLayer()
+	emit := func(points [3]Point, edges uint8, colors [3]Color) {
 		triangle := Triangle{
-			Points: points, EdgeMask: edges, Layer: canvas.currentLayer(),
+			Points: points, EdgeMask: edges, Layer: layer,
 			ClipOf: clip, HasClip: clipped, Order: canvas.nextOrder(),
 		}
-		triangle.Color = colorAt(points[0])
-		shade := [2]Color{colorAt(points[1]), colorAt(points[2])}
-		if shade[0] != triangle.Color || shade[1] != triangle.Color {
-			triangle.Shaded, triangle.Shade = true, shade
+		triangle.Color = colors[0]
+		if colors[1] != colors[0] || colors[2] != colors[0] {
+			triangle.Shaded, triangle.Shade = true, [2]Color{colors[1], colors[2]}
 		}
 		if triangle.visible() {
 			canvas.triangles = append(canvas.triangles, triangle)
 		}
+	}
+	piece.emitTriangles(func(points [3]Point, edges uint8) {
+		colors := [3]Color{colorAt(points[0]), colorAt(points[1]), colorAt(points[2])}
+		if hasRounded {
+			box := Rect{X: min(points[0].X, points[1].X, points[2].X), Y: min(points[0].Y, points[1].Y, points[2].Y)}
+			box.Width = max(points[0].X, points[1].X, points[2].X) - box.X
+			box.Height = max(points[0].Y, points[1].Y, points[2].Y) - box.Y
+			if rounded.reachesRoundedCorner(box) {
+				shape := roundedShape(rounded.Bounds, rounded.Radius)
+				shape.eachTriangle(points, edges, func(piecePoints [3]Point, pieceEdges uint8, weights [3][3]float32) {
+					var pieceColors [3]Color
+					for i := range pieceColors {
+						w := weights[i]
+						pieceColors[i] = Color{
+							Red:   w[0]*colors[0].Red + w[1]*colors[1].Red + w[2]*colors[2].Red,
+							Green: w[0]*colors[0].Green + w[1]*colors[1].Green + w[2]*colors[2].Green,
+							Blue:  w[0]*colors[0].Blue + w[1]*colors[1].Blue + w[2]*colors[2].Blue,
+							Alpha: w[0]*colors[0].Alpha + w[1]*colors[1].Alpha + w[2]*colors[2].Alpha,
+						}
+					}
+					emit(piecePoints, pieceEdges, pieceColors)
+				})
+				return
+			}
+		}
+		emit(points, edges, colors)
 	})
 }

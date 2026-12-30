@@ -1,4 +1,4 @@
-//go:build (darwin || windows || linux) && !ios
+//go:build darwin || windows || linux
 
 package main
 

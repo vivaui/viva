@@ -28,8 +28,7 @@ const (
 	SidebarFixed
 )
 
-// SidebarOptions contains caller-owned desktop state. Mobile sheet behavior is
-// intentionally outside this native desktop recipe.
+// SidebarOptions contains caller-owned sidebar state.
 type SidebarOptions struct {
 	Side        SidebarSide
 	Variant     SidebarVariant

@@ -1,5 +1,3 @@
-//go:build linux && !android
-
 package linux
 
 import (
@@ -46,11 +44,14 @@ func spanTestWindow(infos []randrMonitorInfo, x, y int16, sent *[]sentMessage) *
 		getMonitors: func(uintptr, uint32, uint8) xcbVoidCookie { return xcbVoidCookie{} },
 		monitorsRep: func(uintptr, xcbVoidCookie, *unsafe.Pointer) *randrMonitorsReply { return &randrMonitorsReply{} },
 		iterator: func(*randrMonitorsReply) randrMonitorIterator {
-			return randrMonitorIterator{Data: &infos[0], Rem: int32(len(infos))}
+			return randrMonitorIterator{Data: unsafe.SliceData(infos), Rem: int32(len(infos))}
 		},
 		next: func(iterator *randrMonitorIterator) {
 			iterator.Rem--
-			iterator.Data = (*randrMonitorInfo)(unsafe.Add(unsafe.Pointer(iterator.Data), unsafe.Sizeof(randrMonitorInfo{})))
+			iterator.Data = nil
+			if iterator.Rem > 0 {
+				iterator.Data = &infos[len(infos)-int(iterator.Rem)]
+			}
 		},
 	}
 	screen := &xcbScreen{Root: 1, WidthPixels: 1920, HeightPixels: 1080}

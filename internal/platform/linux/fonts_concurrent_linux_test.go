@@ -1,5 +1,3 @@
-//go:build !android
-
 package linux
 
 import (
@@ -141,5 +139,87 @@ func TestMonospaceFamiliesConcurrentWithFontRegistration(t *testing.T) {
 	workers.Wait()
 	if registerErr != nil {
 		t.Fatalf("register the test font: %v", registerErr)
+	}
+}
+
+func TestFontChangeInvalidatesEngineMapAcrossThreads(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	engine, err := newTextEngine()
+	if err != nil {
+		t.Skipf("Pango unavailable: %v", err)
+	}
+	defer engine.close()
+	want := engine.services.contextFontMap(engine.services.context)
+	if want == engine.services.fontMapGetDefault() {
+		t.Fatal("engine shares the renderer's thread-local map")
+	}
+	var notified uintptr
+	app := fontConfigApp{configChanged: func(m uintptr) { notified = m }}
+	done := make(chan error, 1)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		done <- engine.changeFonts(&app, func() error { return nil })
+	}()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if notified == 0 || notified != want {
+		t.Fatalf("notified map %x, engine uses %x", notified, want)
+	}
+}
+
+func TestLiveRendererObservesFontChangesOnAnotherThread(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	services, err := newTextServices()
+	if err != nil {
+		t.Skipf("Pango unavailable: %v", err)
+	}
+	defer services.close()
+	// Warm the renderer before adding a font. One glyph has a known
+	// advance with the test font and a different one with the fallback.
+	width := func() float32 {
+		m, err := services.configureMonoText(testIcon, "Viva Test Icons", 20, 400, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.Width
+	}
+	before := width()
+	registered := make(chan error, 1)
+	remove := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		defer close(done)
+		engine, err := newTextEngine()
+		if err != nil {
+			registered <- err
+			return
+		}
+		defer engine.close()
+		_, unregister, err := engine.RegisterFont(testIconsFont)
+		registered <- err
+		if err != nil {
+			return
+		}
+		<-remove
+		unregister()
+	}()
+	if err := <-registered; err != nil {
+		t.Fatal(err)
+	}
+	during := func() float32 {
+		defer func() { close(remove); <-done }()
+		services.useFonts(systemFonts())
+		return width()
+	}()
+	services.useFonts(systemFonts())
+	after := width()
+	if during == before || after != before {
+		t.Fatalf("renderer widths before %v during %v after %v", before, during, after)
 	}
 }

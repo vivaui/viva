@@ -1,5 +1,3 @@
-//go:build linux && !android
-
 package linux
 
 import (
@@ -530,7 +528,7 @@ func (a *gtkApplication) readImage() ([]byte, error) {
 
 // cursorNames are in GDK's cursor-name terms the theme names of the cursors (cursor_linux.go).
 func (a *gtkApplication) setCursor(shape uint8) error {
-	if shape != cursorHidden && int(shape) >= len(cursorNames) {
+	if !validCursorShape(shape) {
 		return fmt.Errorf("linux: invalid cursor %d", shape)
 	}
 	window := a.active

@@ -1,8 +1,10 @@
 package components
 
 import (
+	"reflect"
 	"testing"
 
+	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -200,5 +202,57 @@ func TestSwitchLoadingIsBusyButNotDisabled(t *testing.T) {
 	hit := canvas.Hits()[0]
 	if hit.Disabled || !hit.SkipTab || result.Clicked() || len(canvas.Triangles()) == 0 {
 		t.Fatalf("loading switch hit = %+v, spinner triangles %d", hit, len(canvas.Triangles()))
+	}
+}
+
+func TestSwitchContentMatchesBuilder(t *testing.T) {
+	theme := gfx.DarkTheme()
+	id := gfx.Item(7)
+	bounds := gfx.Rect{X: 18, Y: 7, Width: 75, Height: 28}
+	target := gfx.Rect{Width: 110, Height: 45}
+	for _, kind := range []SwitchType{SwitchTypeCircle, SwitchTypeLine, SwitchTypeRound} {
+		for flags := range 64 {
+			var direct, fluent gfx.Canvas
+			direct.SetInteraction(id, gfx.ID{}, id, true)
+			fluent.SetInteraction(id, gfx.ID{}, id, true)
+			direct.BeginFrame()
+			fluent.BeginFrame()
+			checked, loading := flags&1 != 0, flags&2 != 0
+			v := base.ControlView{ID: id, Rect: target, Label: "Power", HasHit: true, Exact: true, SwitchKind: kind, SwitchTexts: [2]string{"on", "off"}}
+			v.Hit.Cursor = gfx.PointerCursorHand
+			build := BeginSwitch(&fluent, theme, id, bounds, checked).Type(kind).Text("on", "off").Label(v.Label).Cursor(v.Hit.Cursor).HitBounds(target)
+			if checked {
+				v.Flags |= base.FlagChecked
+			}
+			if loading {
+				build = build.Loading()
+			}
+			if flags&4 != 0 {
+				v.Disabled = true
+				build = build.Disabled()
+			}
+			if flags&8 != 0 {
+				v.Flags |= base.FlagThemed
+				build = build.UnpaintedSurface().ThumbColor(theme.Danger)
+			}
+			if flags&16 != 0 {
+				v.Flags |= base.FlagSmall | base.FlagInvalid
+				build = build.Small().Invalid()
+			}
+			if flags&32 != 0 {
+				v.SwitchRecipe = func(th gfx.Theme, state gfx.State, progress float32) SwitchLook {
+					look := SwitchRecipe(th, state, progress)
+					look.Thumb, look.Track = th.Success, th.Selection
+					return look
+				}
+				build = build.Recipe(v.SwitchRecipe)
+			}
+			a, b := PaintSwitchContent(&direct, &theme, bounds, &v, loading, theme.Danger), build.Paint()
+			direct.EndFrame()
+			fluent.EndFrame()
+			if a.Thumb != b.Thumb || a.Clicked() != b.Clicked() || !reflect.DeepEqual(direct.Hits(), fluent.Hits()) || !reflect.DeepEqual(direct.Rectangles(), fluent.Rectangles()) || !reflect.DeepEqual(direct.Texts(), fluent.Texts()) || !reflect.DeepEqual(direct.Triangles(), fluent.Triangles()) || !reflect.DeepEqual(direct.Shadows(), fluent.Shadows()) {
+				t.Fatalf("switch kind %d flags %d differs from builder", kind, flags)
+			}
+		}
 	}
 }

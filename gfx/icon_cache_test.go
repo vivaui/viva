@@ -975,3 +975,58 @@ func TestAPartStretchesAboutItsAnchor(t *testing.T) {
 		sameTriangles(t, got[index], rest[index])
 	}
 }
+
+func TestIconPaintReplaysCurrentClip(t *testing.T) {
+	for _, icon := range []Icon{testStrokeIcon, testLayeredIcon, testWideIcon} {
+		var canvas Canvas
+		tint := Color{Red: 0.4, Alpha: 0.75}
+		for i := range 64 {
+			canvas.Reset()
+			if i%3 != 1 {
+				canvas.Clip(Rect{Width: float32(40 + i), Height: 80})
+			}
+			if i%3 == 2 {
+				canvas.Clip(Rect{X: 1, Y: 1, Width: 160, Height: 48})
+			}
+			bounds := Rect{X: float32(i % 5), Y: 5, Width: 24, Height: 24}
+			canvas.DrawIcon(icon, bounds, tint)
+			clip, ok := canvas.ClipBounds()
+			for _, tr := range canvas.Triangles() {
+				if tr.HasClip != ok || tr.ClipOf != clip {
+					t.Fatalf("paint %d retained a stale clip", i)
+				}
+			}
+		}
+		if len(canvas.iconPaints().entries) != 1 || len(canvas.iconPaints().previous) != 0 {
+			t.Fatal("clip changes duplicated the materialized mesh")
+		}
+	}
+}
+
+func BenchmarkDrawIconChangingClip(b *testing.B) {
+	var c Canvas
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		c.Reset()
+		c.Clip(Rect{Width: float32(i + 32), Height: 64})
+		c.DrawIcon(testStrokeIcon, Rect{Width: 16, Height: 16}, Color{Alpha: 1})
+	}
+}
+
+// Multiple tints reuse the geometry but each owns a full set of painted
+// triangles. Two generations must stay bounded even with a few large icons.
+func TestIconPaintBoundsMeshStorage(t *testing.T) {
+	var cache iconPaintCache
+	for i := range 8 {
+		cache.put(iconPaintKey{layer: uint16(i)}, iconPaint{triangles: make([]Triangle, 1, maxPaintTriangles/2+1)})
+	}
+	for _, generation := range []map[iconPaintKey]iconPaint{cache.entries, cache.previous} {
+		retained := 0
+		for _, paint := range generation {
+			retained += cap(paint.triangles)
+		}
+		if retained > maxPaintTriangles {
+			t.Fatal("paint cache retained oversized backing arrays")
+		}
+	}
+}

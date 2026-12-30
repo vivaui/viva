@@ -1,4 +1,4 @@
-//go:build darwin && !ios
+//go:build darwin
 
 // This subprocess exercises the real Cocoa/Go bridge and exits without input.
 package main

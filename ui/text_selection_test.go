@@ -541,3 +541,71 @@ func TestTextSelectionAreaShiftPressAfterAWordExtendsByWords(t *testing.T) {
 		t.Fatalf("a Shift press after a double press copied %q", got)
 	}
 }
+
+func TestTextSelectionAreaTransientParent(t *testing.T) {
+	var empty ui.TextSelectionState
+	if empty.Active(gfx.ID{}) {
+		t.Fatal("unbound area is active")
+	}
+	s := openSelectable(t, func() { ui.Text("host info") })
+	fx, fy := s.start("host info")
+	tx, ty := s.end("host info")
+	s.must(s.driver.Move(fx, fy))
+	s.must(s.driver.Paint())
+	if !s.area.Active(s.canvas.Hovered()) {
+		t.Fatal("text hover lost")
+	}
+	s.must(s.driver.Press(fx, fy, gfx.PointerButtonPrimary))
+	s.must(s.driver.Move(tx, ty))
+	if !s.area.Active(gfx.ID{}) {
+		t.Fatal("lost press outside area")
+	}
+	s.must(s.driver.Release(tx, ty, gfx.PointerButtonPrimary))
+	if s.area.Active(gfx.ID{}) {
+		t.Fatal("selection alone kept the parent open")
+	}
+	s.must(s.driver.ClickButton(fx+4, fy, gfx.PointerButtonSecondary))
+	s.must(s.driver.Paint())
+	if !s.area.Active(gfx.ID{}) {
+		t.Fatal("lost menu")
+	}
+	item := s.text("Copy")
+	s.must(s.driver.Click(item.X+item.Width/2, item.Y+item.Height/2))
+	s.must(s.driver.Paint())
+	if s.driver.Clipboard() != "host info" || s.area.Active(gfx.ID{}) {
+		t.Fatalf("clipboard %q, active %v", s.driver.Clipboard(), s.area.Active(gfx.ID{}))
+	}
+}
+
+func TestTextSelectionAreaWithoutContextMenu(t *testing.T) {
+	s := openSelectable(t, func() { ui.Text("host info") })
+	s.area.NoContextMenu = true
+	s.must(s.driver.Paint())
+	fx, fy := s.start("host info")
+	tx, ty := s.end("host info")
+	s.drag(fx, fy, tx, ty)
+	check := func() {
+		t.Helper()
+		s.must(s.driver.Paint())
+		if s.area.Active(gfx.ID{}) {
+			t.Fatal("unexpected menu activity")
+		}
+		for _, text := range s.driver.Snapshot().Texts {
+			if text.Value == "Copy" || text.Value == "Select All" {
+				t.Fatal("unexpected edit menu")
+			}
+		}
+		if got := s.copied(); got != "host info" {
+			t.Fatalf("copied %q", got)
+		}
+	}
+	s.must(s.driver.ClickButton(fx+4, fy, gfx.PointerButtonSecondary))
+	check()
+	s.must(s.driver.Key(gfx.KeyF10, gfx.ModifierShift))
+	check()
+	s.area.NoContextMenu = false
+	s.must(s.driver.Paint())
+	s.must(s.driver.ClickButton(fx+4, fy, gfx.PointerButtonSecondary))
+	s.must(s.driver.Paint())
+	s.text("Copy")
+}

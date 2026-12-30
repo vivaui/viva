@@ -145,10 +145,6 @@ type messageScrollerDemo struct {
 	view  messagescroller.State
 }
 
-// messageScrollerDemos is keyed by State because the constrained demo model has
-// no field for this example; a State is painted on one thread at a time.
-var messageScrollerDemos = map[*State]*messageScrollerDemo{}
-
 func (state *State) initializeMessageScroller() {
 	messageScrollerDemoFor(state)
 	if state.exampleID == "end" {
@@ -159,14 +155,14 @@ func (state *State) initializeMessageScroller() {
 }
 
 func messageScrollerDemoFor(state *State) *messageScrollerDemo {
-	if demo := messageScrollerDemos[state]; demo != nil {
+	if demo := state.models().messageScroller; demo != nil {
 		return demo
 	}
 	demo := &messageScrollerDemo{state: state}
 	demo.view.Content = demo.content
 	demo.view.OnScroll = demo.scroll
 	demo.view.OnJump = demo.jump
-	messageScrollerDemos[state] = demo
+	state.models().messageScroller = demo
 	return demo
 }
 

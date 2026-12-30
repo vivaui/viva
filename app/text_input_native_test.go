@@ -1,4 +1,4 @@
-//go:build linux && !android
+//go:build darwin || windows || linux
 
 package app
 
@@ -8,7 +8,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
-func TestLinuxAcceptsNativeTextInputConfiguration(t *testing.T) {
+func TestDesktopAcceptsNativeTextInputConfiguration(t *testing.T) {
 	runner = func(Config, *gfx.Canvas) error { return nil }
 	defer func() { runner = nil }()
 	err := RunCanvas(Config{

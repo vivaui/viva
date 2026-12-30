@@ -62,7 +62,6 @@ type Driver struct {
 	// as a window manager would.
 	origin            gfx.Point
 	minimized         bool
-	maximized         bool
 	fullscreen        bool
 	fullscreenRestore gfx.Rect
 	fullscreenMonitor gfx.Rect
@@ -154,7 +153,7 @@ func newDriver(config Config, canvas *gfx.Canvas, hosted bool, onWake func()) (*
 		canvas = &gfx.Canvas{}
 	}
 	driver := &Driver{config: normalized, canvas: canvas, hosted: hosted, onWake: onWake, wakeSent: make(chan struct{}, 1),
-		origin: normalized.originPoint(), maximized: normalized.Maximized, wakeFn: normalized.wakeFunc()}
+		origin: normalized.originPoint(), wakeFn: normalized.wakeFunc()}
 	driver.frame = gfx.Rect{X: driver.origin.X, Y: driver.origin.Y, Width: float32(normalized.Width), Height: float32(normalized.Height)}
 
 	liveDrivers.Acquire()
@@ -412,7 +411,10 @@ func (driver *Driver) pointer(kind platform.PointerEventKind, x, y float32, butt
 	})
 	if err == nil && driver.painter.textMenuNative {
 		if request, ok := driver.painter.takeTextMenu(); ok {
-			driver.textMenu = &request
+			// Keep only an actual menu alive. Taking the address of the
+			// result variable makes even a move with no menu escape.
+			menu := request
+			driver.textMenu = &menu
 		}
 	}
 	return err
@@ -489,10 +491,10 @@ func (driver *Driver) SetMaximized(maximized bool) error {
 	if err := driver.Pump(); err != nil {
 		return err
 	}
-	if driver.maximized == maximized {
+	if driver.painter.maximized == maximized {
 		return nil
 	}
-	driver.maximized = maximized
+	driver.painter.maximized = maximized
 	if driver.config.OnMaximize != nil {
 		driver.config.OnMaximize(maximized)
 	}
@@ -501,7 +503,7 @@ func (driver *Driver) SetMaximized(maximized bool) error {
 
 // Maximized reports whether the window is maximized: the state it opened in, then
 // what SetMaximized last reported.
-func (driver *Driver) Maximized() bool { return driver.maximized }
+func (driver *Driver) Maximized() bool { return driver.painter != nil && driver.painter.maximized }
 
 // HitTest returns the front-most enabled interaction target at a logical-pixel
 // point. It applies the same focus-scope and blocking-region rules as pointer
@@ -537,8 +539,8 @@ func (driver *Driver) Cancel() error {
 }
 
 // TouchDown puts finger id on the screen at a point, TouchMove moves it and
-// TouchUp lifts it: the touches a phone or a touch screen reports. The runtime
-// reads them as it reads a finger in a window: a press waits for its tap
+// TouchUp lifts it. The runtime handles these events just like touchscreen
+// input in a window. A press waits for its tap
 // timeout, a finger that moves pans and flings, and one held still is a
 // secondary press. Advance moves the time a finger is held.
 func (driver *Driver) TouchDown(id int32, x, y float32) error {
@@ -867,10 +869,9 @@ func (driver *Driver) Key(key gfx.Key, modifiers gfx.Modifiers) error {
 		modifiers&(gfx.ModifierControl|gfx.ModifierMeta) == 0 {
 		// While an input method composes, Return belongs to it: a native window
 		// hands the key to the input context, which commits the candidate instead
-		// of inserting a line break (see viva_text_input_should_interpret_key,
-		// where composing keeps every key but Tab and Escape). A headless window
-		// has no input context to ask, so it commits what the composition holds,
-		// which leaves the same text and no newline.
+		// of inserting a line break (see viva_text_input_should_interpret_key).
+		// A headless window has no input context to ask, so it commits what the
+		// composition holds, which leaves the same text and no newline.
 		return driver.textEvent(platform.TextEvent{Kind: platform.TextUnmark})
 	}
 	if modifiers == 0 && driver.enterRoutingKey(key) {
@@ -1458,6 +1459,9 @@ func (driver *Driver) Snapshot() Snapshot {
 		}
 		snapshot.TextWidths[index] = painter.canvas.TextWidthStyle(text.Value, text.Style)
 	}
+	if n := len(painter.frame.Rectangles()); n > 0 {
+		snapshot.Primitives = make([]Primitive, 0, n)
+	}
 	for _, rectangle := range painter.frame.Rectangles() {
 		primitive := Primitive{
 			Bounds: gfx.Rect{X: rectangle.Bounds.X, Y: rectangle.Bounds.Y, Width: rectangle.Bounds.Width, Height: rectangle.Bounds.Height},
@@ -1493,6 +1497,9 @@ func (driver *Driver) Snapshot() Snapshot {
 			}
 		}
 		snapshot.Primitives = append(snapshot.Primitives, primitive)
+	}
+	if n := len(painter.frame.Labels()); n > 0 {
+		snapshot.Labels = make([]Label, 0, n)
 	}
 	for _, label := range painter.frame.Labels() {
 		captured := Label{

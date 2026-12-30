@@ -17,6 +17,8 @@ type wrapCache struct {
 	mono      bool
 	italic    bool
 	Face      gfx.MonoFace
+	FontFace  gfx.FontFace
+	fonts     uint32
 	width     float32
 	MaxLines  int
 	Lines     []string
@@ -46,11 +48,15 @@ func (f *Frame) wrapText(dst []string, n *Node) []string {
 	mono := n.Flags&flagMono != 0
 	italic := n.TextDecor&textItalic != 0
 	face := gfx.MonoFace(0)
+	var fontFace gfx.FontFace
 	if mono {
 		face = n.Face
+	} else {
+		fontFace = n.FontFace
 	}
-	if wrapped.filled && wrapped.Text == n.Text && wrapped.Size == n.FontSize && wrapped.Weight == n.Weight &&
-		wrapped.mono == mono && wrapped.italic == italic && wrapped.Face == face &&
+	fonts := f.Surface.FontGeneration()
+	if wrapped.filled && wrapped.fonts == fonts && wrapped.Text == n.Text && wrapped.Size == n.FontSize && wrapped.Weight == n.Weight &&
+		wrapped.mono == mono && wrapped.italic == italic && wrapped.Face == face && wrapped.FontFace == fontFace &&
 		wrapped.width == width && wrapped.MaxLines == maxLines {
 		if wrapped.truncated {
 			n.TextDecor |= textTruncated
@@ -63,17 +69,29 @@ func (f *Frame) wrapText(dst []string, n *Node) []string {
 	if wrapped.truncated {
 		n.TextDecor |= textTruncated
 	}
-	wrapped.Text, wrapped.Size, wrapped.Weight, wrapped.mono, wrapped.italic, wrapped.Face = n.Text, n.FontSize, n.Weight, mono, italic, face
-	wrapped.width, wrapped.MaxLines = width, maxLines
+	wrapped.Text, wrapped.Size, wrapped.Weight, wrapped.mono, wrapped.italic, wrapped.Face, wrapped.FontFace = n.Text, n.FontSize, n.Weight, mono, italic, face, fontFace
+	wrapped.width, wrapped.MaxLines, wrapped.fonts = width, maxLines, fonts
 	wrapped.Lines = append(wrapped.Lines[:0], dst[start:]...)
 	wrapped.filled = true
 	return dst
 }
 
-// textStyle is the style a Text's width depends on: its size, weight, slant and,
-// when it is Mono, its face.
+// textStyle is the style a Text's width depends on: its size, weight, slant,
+// fixed-pitch face when Mono is set, and proportional FontFace otherwise.
 func (n *Node) textStyle() gfx.TextStyle {
-	return gfx.TextStyle{Size: n.FontSize, Weight: n.Weight, Italic: n.TextDecor&textItalic != 0, Mono: n.Flags&flagMono != 0, MonoFace: n.Face}
+	mono := n.Flags&flagMono != 0
+	var fontFace gfx.FontFace
+	if !mono {
+		fontFace = n.FontFace
+	}
+	return gfx.TextStyle{
+		Size:     n.FontSize,
+		Weight:   n.Weight,
+		Italic:   n.TextDecor&textItalic != 0,
+		Face:     fontFace,
+		Mono:     mono,
+		MonoFace: n.Face,
+	}
 }
 
 // Wrap adds text that breaks into as many lines as the width it is given needs,

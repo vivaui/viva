@@ -157,6 +157,15 @@ func (state *State) TextEditor(id gfx.ID) (*text.Editor, bool) {
 	return state.live[slot].demo.Editor(local)
 }
 
+// Close releases the embedded pages, including when returning to the catalog.
+func (state *State) Close() {
+	for i := range state.live {
+		state.live[i].demo.Close()
+	}
+	state.live = nil
+	state.page = 0
+}
+
 // openPage shows the catalog (0) or a component from its top, with fresh
 // example state. Revisiting the current page keeps its state and scroll.
 func (state *State) openPage(page int) {
@@ -164,10 +173,10 @@ func (state *State) openPage(page int) {
 	if page == state.page && (page == 0 || len(state.live) > 0) {
 		return
 	}
+	state.Close()
 	state.page = page
 	state.viewScroll = 0
 	state.thumbDragging = false
-	state.live = state.live[:0]
 	if page == 0 {
 		return
 	}
@@ -355,8 +364,7 @@ func (state *State) paintToolbar(canvas *gfx.Canvas, theme gfx.Theme, width floa
 	}
 	labelX := float32(148)
 	title := "Components"
-	// On a phone there is no room between the page arrows and the density and theme
-	// buttons for a breadcrumb; the page's own heading already names where you are.
+	// In narrow windows the page heading takes the place of the breadcrumb.
 	if titleWidth := width - labelX - 210; titleWidth >= 96 {
 		if state.page != 0 {
 			catalogButton := components.BeginButton(canvas, theme, hitPageCatalog, gfx.Rect{X: labelX, Y: top}).Small().SizeToFit("Components")

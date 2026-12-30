@@ -1,9 +1,8 @@
-//go:build darwin || windows || (linux && !android && !vivagtk)
+//go:build darwin || windows || linux
 
 package app
 
 // capabilityTransparentWindow reports that this build can composite a window
-// over the desktop: Metal layers on macOS, DirectComposition on Windows, and an
-// ARGB frame window on the X11 shell of Linux, where OnTransparentChange says
-// whether a compositing manager is there. The GTK shell does not draw one.
+// over the desktop: Metal layers on macOS, DirectComposition on Windows, and
+// alpha surfaces on Wayland and composited X11 desktops.
 const capabilityTransparentWindow = CapabilityTransparentWindow

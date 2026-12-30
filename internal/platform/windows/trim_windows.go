@@ -68,4 +68,5 @@ func (state *windowState) handleTrimTimer() {
 	killTimer.Call(state.window, trimTimerID)
 	state.trimArmed = false
 	state.renderer.trim()
+	platform.ReleaseIdleHeap()
 }

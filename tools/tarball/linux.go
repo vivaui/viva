@@ -26,6 +26,7 @@ type Linux struct {
 	Comment  string
 	Category string
 	Keywords []string
+	Locales  desktopentry.Locales
 	// URLSchemes are the link schemes the application opens.
 	URLSchemes []string
 	// FileTypes are the document types the application opens.
@@ -69,7 +70,7 @@ func (spec Linux) check() error {
 func (spec Linux) DesktopEntry() ([]byte, error) {
 	entry := desktopentry.Entry{
 		Name: spec.Name, Comment: spec.Comment, Exec: spec.Executable,
-		Categories: []string{spec.Category}, Keywords: spec.Keywords, StartupWMClass: spec.Executable,
+		Categories: []string{spec.Category}, Keywords: spec.Keywords, Locales: spec.Locales, StartupWMClass: spec.Executable,
 		URLSchemes: spec.URLSchemes, MimeTypes: mimeinfo.Types(spec.FileTypes),
 	}
 	if len(spec.Icon) > 0 {

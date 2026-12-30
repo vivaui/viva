@@ -85,7 +85,9 @@ viva_text_line *vivaShapedLineStyle(const unsigned char *utf8, size_t length, do
 viva_text_line *vivaShapedLineFace(const unsigned char *utf8, size_t length, double size, double weight, int italic, int face) { return viva_text_line_create_face(utf8, length, size, weight, italic, face); }
 int vivaShortcutEvent(uintptr_t handle, void *view, int key, int modifiers, int repeat, const unsigned char *utf8, size_t utf8Length) { return 0; }
 void vivaOpenURL(const char *url) {}
+void vivaOpenURLs(const char *urls, size_t length) {}
 void vivaOpenFile(const char *path) {}
+void vivaOpenFiles(const char *paths, size_t length) {}
 int vivaApplicationQuitRequested(void) { return 0; }
 int vivaApplicationReopenRequested(void) { return 0; }
 int vivaFileDropEvent(uintptr_t handle, void *view, int phase, double x, double y, const char *paths, size_t length) { return 0; }
@@ -979,6 +981,21 @@ int main(void) {
         assert(rawCount == 1 && rawKeys[0] == VIVA_KEY_ENTER);
         view->recordEdits = NO;
 
+        // Paging candidates need not change the marked text. A fallback Tab
+        // command must not replace it, and focus traversal resumes afterwards.
+        [view resetText:@"zhong"];
+        [view enableKeyCallbacks];
+        view->recordEdits = YES;
+        view->fakeMarkedMode = 1;
+        [view beginComposition];
+        rawCount = 0;
+        [view keyDown:keyEvent(@"\t", 0)];
+        [view doCommandBySelector:@selector(insertTab:)];
+        assert(rawCount == 0 && view->editEvents == 0 && [view composing]);
+        [view endComposition];
+        [view keyDown:keyEvent(@"\t", 0)];
+        assert(rawCount == 1 && rawKeys[0] == VIVA_KEY_TAB);
+
         // An input method's explicit Escape cancellation is one distinct event.
         // A non-empty update, no update, an ordinary empty mark, Unmark and a
         // commit are not cancellation, and duplicate callbacks from the same
@@ -1185,8 +1202,16 @@ int main(void) {
         assert(![view performKeyEquivalent:keyEvent(@"\t", NSEventModifierFlagShift)]);
         assert(![view performKeyEquivalent:keyEvent(@"\t", NSEventModifierFlagCommand)]);
         assert(![view performKeyEquivalent:keyEvent(@"\t", NSEventModifierFlagControl | NSEventModifierFlagCommand)]);
-        assert(![view performKeyEquivalent:keyEvent(@"a", NSEventModifierFlagControl)]);
-        assert(rawCount == 2);
+        // A Control chord is claimed before AppKit can match a main-menu key
+        // equivalent: the application gets it as a shortcut event first, and
+        // the terminal receives what the application declines.
+        assert([view performKeyEquivalent:controlC]);
+        assert(rawCount == 3 && rawKeys[2] == 0 && rawModifiers[2] == VIVA_MODIFIER_CONTROL &&
+            strcmp(rawText[2], "c") == 0);
+        // A Command chord still goes through AppKit's menus (Toggle Full Screen).
+        assert(![view performKeyEquivalent:keyEvent(@"f",
+            NSEventModifierFlagControl | NSEventModifierFlagCommand)]);
+        assert(rawCount == 3);
         rawCount = 0;
         [view beginComposition];
         assert(![view performKeyEquivalent:keyEvent(@"\t", NSEventModifierFlagControl)] && rawCount == 0);

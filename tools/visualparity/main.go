@@ -1,4 +1,4 @@
-//go:build (darwin || windows || linux) && !ios
+//go:build darwin || windows || linux
 
 // Command visualparity measures how alike Viva looks on macOS, Windows and Linux.
 //

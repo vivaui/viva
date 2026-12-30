@@ -2,14 +2,95 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/fontfile"
+	"github.com/vivaui/viva/internal/platform"
 )
+
+// FontFamilyInfo describes an installed font family using objective traits
+// reported by the operating system.
+type FontFamilyInfo struct {
+	// Name is the family name accepted by [SetInterfaceFontFamily] and [gfx.MonoFamily].
+	Name string
+	// IsMonospace reports whether the family draws printable ASCII on a fixed-pitch
+	// grid or declares itself monospaced, matching [MonospaceFamilies].
+	IsMonospace bool
+	// IsSymbol reports whether the family is classified as a symbol or icon font,
+	// or lacks basic ASCII Latin glyphs.
+	IsSymbol bool
+	// SupportsCJK reports whether the family provides glyphs for common CJK
+	// ideographs (U+4E2D, U+5B57, U+8A9E).
+	SupportsCJK bool
+}
+
+var (
+	fontFamilyCacheMu    sync.Mutex
+	fontFamilyGeneration uint64
+	cachedFamilies       []string
+	familiesCached       bool
+	cachedMono           []string
+	monoCached           bool
+	cachedInfos          []FontFamilyInfo
+	infosCached          bool
+
+	readFontFamilies      = nativeFontFamilies
+	readMonospaceFamilies = nativeMonospaceFamilies
+	readFontFamilyInfos   = nativeFontFamilyInfos
+)
+
+func convertFontFamilyInfos(entries []platform.FontFamilyInfo) []FontFamilyInfo {
+	if len(entries) == 0 {
+		return nil
+	}
+	infos := make([]FontFamilyInfo, len(entries))
+	for i, entry := range entries {
+		infos[i] = FontFamilyInfo{
+			Name:        entry.Name,
+			IsMonospace: entry.IsMonospace,
+			IsSymbol:    entry.IsSymbol,
+			SupportsCJK: entry.SupportsCJK,
+		}
+	}
+	return infos
+}
+
+// RefreshFontFamilies clears the cached results of [FontFamilies],
+// [MonospaceFamilies], and [FontFamilyInfos] so the next call to any of them
+// queries the system again. Changes to the registered font set invalidate
+// the cache automatically, including registrations made directly through
+// the platform text engine's [gfx.FontRegistrar].
+func RefreshFontFamilies() {
+	fontFamilyCacheMu.Lock()
+	resetFontFamiliesLocked(fontfile.Generation())
+	fontFamilyCacheMu.Unlock()
+}
+
+// Sample the generation before enumeration. If a font changes during a scan,
+// the next reader will discard that scan instead of treating it as current.
+func lockFontFamilies() {
+	fontFamilyCacheMu.Lock()
+	if generation := fontfile.Generation(); generation != fontFamilyGeneration {
+		resetFontFamiliesLocked(generation)
+	}
+}
+
+func resetFontFamiliesLocked(generation uint64) {
+	fontFamilyGeneration = generation
+	cachedFamilies = nil
+	familiesCached = false
+	cachedMono = nil
+	monoCached = false
+	cachedInfos = nil
+	infosCached = false
+}
 
 // MonospaceFamilies lists the fixed-pitch font families installed on this
 // system, sorted and without duplicates. An application offers them to the user
-// and gives the chosen one to gfx.MonoFamily to draw terminal text in it.
+// and gives the chosen one to [gfx.MonoFamily] to draw terminal text in it.
 //
 // What counts as monospace follows the platform. macOS, Windows and Linux
 // measure each family and offer every one whose printable ASCII characters
@@ -17,47 +98,88 @@ import (
 // fixed-pitch flag; Linux without Pango, and the other platforms, list what the
 // system declares fixed-pitch.
 //
-// The list is read from the system on every call and takes a moment, since a
-// family is measured rather than taken at its word, so it is for a settings
-// page, not for painting. It is empty where the platform cannot enumerate fonts
-// (a browser, an unsupported target), in which case gfx.MonoSystem and
-// gfx.MonoClassic remain the choices.
-func MonospaceFamilies() []string { return nativeMonospaceFamilies() }
+// The first call reads the list from the system (which can take a moment, since
+// a family is measured rather than taken at its word) and caches it; later
+// calls return a fresh copy of the cached slice so callers cannot mutate the
+// cache. [RefreshFontFamilies] and changes to the registered font set
+// invalidate the cache. The list is empty where the platform cannot enumerate
+// fonts (a browser, an unsupported target), in which case [gfx.MonoSystem]
+// and [gfx.MonoClassic] remain the choices.
+func MonospaceFamilies() []string {
+	lockFontFamilies()
+	defer fontFamilyCacheMu.Unlock()
+	if !monoCached {
+		cachedMono = slices.Clone(readMonospaceFamilies())
+		monoCached = true
+	}
+	return slices.Clone(cachedMono)
+}
 
 // FontFamilies lists the font families installed on this system, sorted and
 // without duplicates — every family, not only the fixed-pitch ones an
 // application gives its terminal. An application offers them for the interface's
-// own text and gives the chosen one to SetInterfaceFontFamily.
+// own text and gives the chosen one to [SetInterfaceFontFamily].
 //
 // The list is what the system reports, symbol and icon families included
-// (Wingdings, Apple Symbols): no platform marks them in a way all three agree
-// on, so a picker that wants only families fit for reading prose chooses which
-// to leave out. Every name is one the platform's own text engine resolves: on
-// Windows the families come from DirectWrite, not from GDI's typeface names,
-// which name a family's styles ("Maple Mono Light") and draw in the fallback
-// font when a text format is made from them. A style of a family is chosen by
-// the family's name and the weight the text is drawn at, not by a name of its
-// own. The list is read from the system on every call and can take tens of
-// milliseconds, so it is for a settings page, not for painting. It is empty
-// where the platform cannot enumerate fonts (a browser, an unsupported target).
-func FontFamilies() []string { return nativeFontFamilies() }
+// (Wingdings, Apple Symbols): use [FontFamilyInfos] when a picker wants the
+// objective traits reported by the operating system (monospace, symbol, CJK).
+// Every name is one the platform's own text engine resolves: on Windows the
+// families come from DirectWrite, not from GDI's typeface names, which name a
+// family's styles ("Maple Mono Light") and draw in the fallback font when a
+// text format is made from them. A style of a family is chosen by the family's
+// name and the weight the text is drawn at, not by a name of its own.
+//
+// The first call reads the list from the system (which can take tens of
+// milliseconds) and caches it; later calls return a fresh copy of the cached
+// slice so callers cannot mutate the cache. [RefreshFontFamilies] and changes
+// to the registered font set invalidate the cache. The list is empty where the
+// platform cannot enumerate fonts (a browser, an unsupported target).
+func FontFamilies() []string {
+	lockFontFamilies()
+	defer fontFamilyCacheMu.Unlock()
+	if !familiesCached {
+		cachedFamilies = slices.Clone(readFontFamilies())
+		familiesCached = true
+	}
+	return slices.Clone(cachedFamilies)
+}
+
+// FontFamilyInfos lists the font families installed on this system together with
+// objective OS-reported metadata ([FontFamilyInfo]), sorted and without
+// duplicates, matching [FontFamilies].
+//
+// The first call queries the system and caches the result; later calls return a
+// fresh copy of the cached slice so callers cannot mutate the cache.
+// [RefreshFontFamilies] and changes to the registered font set invalidate
+// the cache. It returns nil where the platform cannot enumerate fonts
+// (a browser, an unsupported target).
+func FontFamilyInfos() []FontFamilyInfo {
+	lockFontFamilies()
+	defer fontFamilyCacheMu.Unlock()
+	if !infosCached {
+		cachedInfos = slices.Clone(readFontFamilyInfos())
+		infosCached = true
+	}
+	return slices.Clone(cachedInfos)
+}
 
 // RegisterFont makes the TrueType or OpenType font in data (a .ttf, .otf or .ttc, as an
 // application embeds with //go:embed) available to this process, without installing it in the
-// user's font library, and returns the family it names, ready for gfx.MonoFamily,
-// gfx.MonoStack and SetInterfaceFontFamily, and a function that takes the registration away
+// user's font library, and returns the family it names, ready for [gfx.MonoFamily],
+// [gfx.MonoStack] and [SetInterfaceFontFamily], and a function that takes the registration away
 // again. A collection registers every font in it and names the first one's family; the weights
 // and styles of a family are separate files, each registered. Registering the same data again
 // shares the registration, which ends with the last unregister.
 //
 // Register before the font is asked for: a family looked up while it was missing is drawn in the
 // platform's stand-in until the next shaping. Text already shaped is forgotten, so the next paint
-// draws it in the new font.
+// draws it in the new font. Adding a font or removing its last registration invalidates
+// the cache behind [FontFamilies], [MonospaceFamilies], and [FontFamilyInfos].
 //
-// It fails with ErrUnsupported where the platform cannot take a font at run time, and with an
+// It fails with [ErrUnsupported] where the platform cannot take a font at run time, and with an
 // error for data that is not a font or that the engine refuses. WOFF data is not read. The Web
-// target returns ErrUnsupported because FontFace loading is asynchronous; use RegisterFontAsync
-// there.
+// target returns [ErrUnsupported] because FontFace loading is asynchronous; use
+// [RegisterFontAsync] there.
 func RegisterFont(data []byte) (family string, unregister func(), err error) {
 	registrar, ok := PlatformTextEngine().(gfx.FontRegistrar)
 	if !ok {

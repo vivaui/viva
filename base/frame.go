@@ -116,6 +116,7 @@ type Node struct {
 	FontSize, Weight     float32
 	LineH                float32 // 0 is the size plus seven
 	Face                 gfx.MonoFace
+	FontFace             gfx.FontFace      // proportional font face/stack for Text/Wrap/Paragraph; zero uses the interface font
 	TextDirection        gfx.TextDirection // the paragraph direction of a Text; zero takes it from the text
 	TextEnd              bool              // a Text aligned to the end of its direction
 	TextStart            bool              // a Button whose label starts at its content edge instead of being centered
@@ -142,8 +143,8 @@ type Node struct {
 	Content              float32   // the natural height of a Scroll's children
 	GridMin              float32   // the narrowest cell of a Grid; a Flow's LineGap, negative for Gap
 	Basis                float32   // Basis, when flagBasis is set
-	Aux                  int32     // index into the frame\'s table for an Input, InputGroup, Textarea or Segmented
-	Natural              float32   // the width of a Text on one line, before any size is applied; a Progress's fraction (negative: indeterminate)
+	Aux                  int32     // kind-specific table index; negative for a compact list option
+	Natural              float32   // the single-line width of a Text or button label, before any size is applied, or unmeasured; a Progress's fraction (negative: indeterminate)
 	Ext                  int32     // index into frame.exts, or 0 for none (exts[0] is a zero value)
 	Place                placement // a Popup\'s position
 	Anchor               Rect
@@ -151,6 +152,8 @@ type Node struct {
 	AnchorRef            int32 // 1 + the index of the element a Popup hangs off, or 0 when it hangs off anchor
 	PlaceAlign           Align
 	baselineMeasured     bool
+	fixedLabels          bool    // row of non-flexing label columns
+	singleLabel          bool    // an unwrapped label stretched across its column
 	PlaceShift           float32 // moves a popup along its anchor from where Align put it
 	Baseline             float32 // distance from the top to the first line of text
 
@@ -168,6 +171,7 @@ type Node struct {
 	TextDecor  uint8
 	Rect       Rect
 	Band       uint16 // the compositing band the subtree paints on (Overlay); zero is the page's
+	fixedLeaf  bool   // row contains one leaf with two fixed dimensions
 	FocusScope gfx.ID // the focus scope the subtree paints in, when it is not the page's
 	// memo is 1 + the index the element's cache has with whoever declared it
 	// (memoFn), or 0. It is on the element rather than in its Extra: every row
@@ -457,10 +461,33 @@ func (f *Frame) End() {
 	if f.done {
 		return
 	}
+	f.settleBound()
+	f.done = true
+	f.layout()
+	f.paint()
+	f.trim()
+}
+
+// endDeclaration finishes a page that is declared for its handlers alone: bound
+// values are written, and nothing is laid out or painted. Work a handler
+// deferred may read where the page put its elements, so it is laid out then.
+func (f *Frame) endDeclaration() {
+	f.settleBound()
+	f.done = true
+	if f.Surface.HasAfterPaint() {
+		f.layout()
+	}
+	f.keepTails()
+}
+
+// settleBound writes the bound values nothing asked about while declaring.
+func (f *Frame) settleBound() {
 	if f.settleFn != nil && len(f.Binds) > 0 {
 		f.settleFn(f, -1)
 	}
-	f.done = true
+}
+
+func (f *Frame) layout() {
 	f.checkHits()
 	f.checkAttributes()
 	f.detachHidden()
@@ -505,8 +532,6 @@ func (f *Frame) End() {
 		f.page.finishLayoutAnchors(f)
 		f.page.holdGlidedRows()
 	}
-	f.paint()
-	f.trim()
 }
 
 // paint paints what the frame laid out. It reads the nodes, the layout and the
@@ -514,6 +539,12 @@ func (f *Frame) End() {
 // the same layout reads, so a page that keeps its declaration while only the
 // pointer moves paints it again (reuse.go).
 func (f *Frame) paint() {
+	if f.page != nil && f.page.window {
+		// The application's own drawing may handle a click where it is painted.
+		f.Surface.BeginPainters()
+		defer f.endPainters()
+	}
+	f.scratch.button.valid = false
 	clear(f.scrollRoutes)
 	f.scrollRoutes = f.scrollRoutes[:0]
 	if f.page != nil {
@@ -560,6 +591,15 @@ func (f *Frame) paint() {
 // (Rect, Clicked, TabClicked and so on) stay valid.
 func (f *Frame) trim() {
 	f.scrollRoutes = trimFlexCapacity(f.scrollRoutes)
+	f.scratch.options = trimFlexCapacity(f.scratch.options)
+	for i := range f.scratch.optionPaints[:f.scratch.optionCount] {
+		// A culled list must not keep labels or a former canvas alive.
+		if cache := &f.scratch.optionPaints[i]; cache.gen != f.gen {
+			cache.discard()
+		}
+	}
+	clear(f.scratch.optionPaints[f.scratch.optionCount:])
+	f.scratch.optionPaints = trimFlexCapacity(f.scratch.optionPaints[:f.scratch.optionCount])
 	// Cache entries past the wrapped texts this frame declared belong to a
 	// larger page that is gone: they are cut off here and cleared below.
 	if f.wrapCursor < len(f.Wraps) {
@@ -601,6 +641,11 @@ func (f *Frame) trim() {
 	f.Ellipses = trimFlexCapacity(f.Ellipses)
 	f.Wraps = trimFlexCapacity(f.Wraps)
 	trimControls(f)
+	if !f.scratch.rowPlan.used {
+		f.scratch.rowPlan = labelRowPlan{}
+	} else {
+		f.scratch.rowPlan.cols = trimFlexCapacity(f.scratch.rowPlan.cols)
+	}
 	f.scratch.abs = trimFlexCapacity(f.scratch.abs)
 	f.scratch.sticky = trimFlexCapacity(f.scratch.sticky)
 	f.scratch.stuck = trimFlexCapacity(f.scratch.stuck)
@@ -630,7 +675,9 @@ func (f *Frame) Add(k Kind) int32 {
 		p.ctx.nextSet = false
 		f.unusedName(p.ctx.nextAt, p.ctx.Next)
 	}
-	f.Nodes = append(f.Nodes, Node{Kind: k, Parent: f.Parent, First: -1, Last: -1, Next: -1, Items: Auto})
+	f.Nodes = append(f.Nodes, Node{})
+	n := &f.Nodes[index]
+	n.Kind, n.Parent, n.First, n.Last, n.Next, n.Items = k, f.Parent, -1, -1, -1, Auto
 	if f.Parent >= 0 {
 		parent := &f.Nodes[f.Parent]
 		if parent.Last < 0 {
@@ -868,6 +915,10 @@ func (f *Frame) Extra(i int32) *Extra {
 	if n.Ext == 0 {
 		n.Ext = int32(len(f.Exts))
 		f.Exts = append(f.Exts, Extra{})
+		if n.Kind == kindContainer && n.Aux < 0 {
+			f.Exts[n.Ext].hit = f.scratch.options[-n.Aux-1].hit()
+			n.Aux = 0
+		}
 	}
 	return &f.Exts[n.Ext]
 }
@@ -897,4 +948,21 @@ func (f *Frame) checkHits() {
 	if f.page != nil {
 		f.page.bindLayoutAnchorScopes(f)
 	}
+}
+
+// keepTails counts what this declaration put in the reused slices with what the
+// last frame left there, so the frame that follows clears both.
+func (f *Frame) keepTails() {
+	t := &f.tails
+	t.nodes, t.exts, t.images = max(t.nodes, len(f.Nodes)), max(t.exts, len(f.Exts)), max(t.images, len(f.Images))
+	t.lines, t.addons, t.states = max(t.lines, len(f.Lines)), max(t.addons, len(f.addons)), max(t.states, len(f.States))
+	t.stops = max(t.stops, len(f.Stops))
+}
+
+// endPainters says whether a click needs this page painted, not only declared.
+// Each Memo is declared again while anything moves, and one that is declared
+// and not painted has nothing to copy in the repaint: it is painted then.
+func (f *Frame) endPainters() {
+	moving := f.Surface.Animating() && f.page.memoRoots.first != nil
+	f.Surface.EndPainters(moving || f.drawsApplication())
 }

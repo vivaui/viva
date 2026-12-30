@@ -1,5 +1,3 @@
-//go:build linux && !android
-
 package linux
 
 import (
@@ -77,7 +75,12 @@ func (w *gtkWindow) handleEvent(widget, event uintptr) uintptr {
 	}
 	if w.wl != nil && w.wl.gdkWindow != 0 && *(*uintptr)(unsafe.Add(unsafePointer(event), 8)) == w.wl.gdkWindow {
 		switch eventType(event) {
-		case gdkMotionNotify, gdkEnterNotify, gdkLeaveNotify, gdkButtonPress, gdkButtonRelease, gdk2ButtonPress, gdk3ButtonPress, gdkScroll:
+		case gdkEnterNotify:
+			if (*gdkEventCrossing)(unsafePointer(event)).Mode == gdkCrossingUngrab {
+				w.endWaylandResizeGrab()
+			}
+			return 1
+		case gdkMotionNotify, gdkLeaveNotify, gdkButtonPress, gdkButtonRelease, gdk2ButtonPress, gdk3ButtonPress, gdkScroll:
 			return 1 // Viva's wl_pointer delivers this surface's pointer events.
 		}
 	}
@@ -89,6 +92,9 @@ func (w *gtkWindow) handleEvent(widget, event uintptr) uintptr {
 		return 1
 	case gdkEnterNotify:
 		e := (*gdkEventCrossing)(unsafePointer(event))
+		if e.Mode == gdkCrossingUngrab {
+			w.endWaylandResizeGrab()
+		}
 		if e.Mode != gdkCrossingGrab && e.Mode != gdkCrossingUngrab {
 			dx, dy := w.eventOffset(widget)
 			w.pointerMove(e.X+dx, e.Y+dy, e.XRoot, e.YRoot, e.State, e.Time)
@@ -101,6 +107,9 @@ func (w *gtkWindow) handleEvent(widget, event uintptr) uintptr {
 		}
 		return 0
 	case gdkButtonPress, gdkButtonRelease:
+		if eventType(event) == gdkButtonRelease {
+			w.endWaylandResizeGrab()
+		}
 		dx, dy := w.eventOffset(widget)
 		return w.pointerButton((*gdkEventButton)(unsafePointer(event)), dx, dy)
 	case gdk2ButtonPress, gdk3ButtonPress:
@@ -373,6 +382,7 @@ func (w *gtkWindow) frameDrag(e *gdkEventButton, x, y float32) bool {
 		// the sides and the bottom yield only to a control that keeps the edge
 		// for itself, such as a scrollbar drawn to the frame.
 		if edge := platform.EdgeAt(x, y, w.width, w.height, press == platform.PressControl, takesEdge); edge != platform.EdgeNone {
+			w.beginWaylandResize()
 			w.g.windowBeginResize(w.toplevel, gdkEdge(edge), 1, int32(e.XRoot), int32(e.YRoot), e.Time)
 			return true
 		}

@@ -102,16 +102,12 @@ type skeletonDemo struct {
 	opacity                    [4]skeleton.State
 }
 
-// skeletonDemos is keyed by State because the constrained demo model has no
-// field for this example; a State is painted on one thread at a time.
-var skeletonDemos = map[*State]*skeletonDemo{}
-
 func skeletonDemoFor(state *State) *skeletonDemo {
-	if demo := skeletonDemos[state]; demo != nil {
+	if demo := state.models().skeleton; demo != nil {
 		return demo
 	}
 	demo := new(skeletonDemo)
-	skeletonDemos[state] = demo
+	state.models().skeleton = demo
 	return demo
 }
 

@@ -209,10 +209,8 @@ type treeDemo struct {
 	height   float32
 }
 
-var treeDemos = map[*State]*treeDemo{}
-
 func treeDemoFor(state *State) *treeDemo {
-	if demo := treeDemos[state]; demo != nil {
+	if demo := state.models().tree; demo != nil {
 		return demo
 	}
 	demo := &treeDemo{
@@ -227,7 +225,7 @@ func treeDemoFor(state *State) *treeDemo {
 	demo.label = demo.nameOf
 	demo.content = demo.paintContent
 	demo.state.Node = demo.node
-	treeDemos[state] = demo
+	state.models().tree = demo
 	return demo
 }
 

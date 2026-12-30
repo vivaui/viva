@@ -133,8 +133,10 @@ func TestFeedRefusesAFormatTheOperatingSystemDoesNotInstall(t *testing.T) {
 	}{
 		{"darwin nsis", "darwin", func(feed *Feed) { feed.Latest.Assets[0].Format = FormatNSIS }},
 		{"darwin deb", "darwin", func(feed *Feed) { feed.Latest.Assets[0].Format = FormatDeb }},
+		{"darwin rpm", "darwin", func(feed *Feed) { feed.Latest.Assets[0].Format = FormatRPM }},
 		{"windows tar", "windows", func(feed *Feed) { feed.Latest.Assets[1].Format = FormatTarGz }},
 		{"windows deb", "windows", func(feed *Feed) { feed.Latest.Assets[1].Format = FormatDeb }},
+		{"windows rpm", "windows", func(feed *Feed) { feed.Latest.Assets[1].Format = FormatRPM }},
 		{"linux zip", "linux", func(feed *Feed) { feed.Latest.Assets[3].Format = FormatZIP }},
 	}
 	for _, test := range tests {
@@ -148,14 +150,22 @@ func TestFeedRefusesAFormatTheOperatingSystemDoesNotInstall(t *testing.T) {
 	}
 }
 
-func TestFeedAcceptsADebianPackageBesideTheLinuxArchive(t *testing.T) {
+func TestFeedAcceptsLinuxPackagesBesideTheArchive(t *testing.T) {
 	feed := validFeed()
-	feed.Latest.Assets = append(feed.Latest.Assets, Asset{
-		OS: "linux", Arch: "arm64", Format: FormatDeb,
-		URL: "https://example.com/app-1.4.2-linux-arm64.deb", Size: 2048, SHA256: testDigest("deb"),
-	})
+	for _, extra := range []Asset{
+		{
+			OS: "linux", Arch: "arm64", Format: FormatDeb,
+			URL: "https://example.com/app-1.4.2-linux-arm64.deb", Size: 2048, SHA256: testDigest("deb"),
+		},
+		{
+			OS: "linux", Arch: "arm64", Format: FormatRPM,
+			URL: "https://example.com/app-1.4.2-1.aarch64.rpm", Size: 2048, SHA256: testDigest("rpm"),
+		},
+	} {
+		feed.Latest.Assets = append(feed.Latest.Assets, extra)
+	}
 	if err := feed.validate(); err != nil {
-		t.Fatalf("valid feed with a Debian package: %v", err)
+		t.Fatalf("valid feed with Linux packages: %v", err)
 	}
 	asset, err := feed.Asset("linux", "arm64")
 	if err != nil {
@@ -164,13 +174,20 @@ func TestFeedAcceptsADebianPackageBesideTheLinuxArchive(t *testing.T) {
 	if asset.Format != FormatTarGz {
 		t.Errorf("chose %q, want %q", asset.Format, FormatTarGz)
 	}
-	only := Feed{Latest: Release{Assets: []Asset{feed.Latest.Assets[len(feed.Latest.Assets)-1]}}}
-	asset, err = only.Asset("linux", "arm64")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if asset.Format != FormatDeb {
-		t.Errorf("chose %q, want %q", asset.Format, FormatDeb)
+	for _, want := range []string{FormatDeb, FormatRPM} {
+		var only []Asset
+		for _, candidate := range feed.Latest.Assets {
+			if candidate.OS == "linux" && candidate.Arch == "arm64" && candidate.Format == want {
+				only = append(only, candidate)
+			}
+		}
+		asset, err = (Feed{Latest: Release{Assets: only}}).Asset("linux", "arm64")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if asset.Format != want {
+			t.Errorf("chose %q, want %q", asset.Format, want)
+		}
 	}
 }
 

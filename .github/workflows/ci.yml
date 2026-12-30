@@ -447,6 +447,14 @@ jobs:
           sh capi/test.sh
           go test -tags vivahead ./capi/ -count=1
 
+      # Release sizes on every change, reported in the job summary to watch
+      # across changes; benchmarks/size.sh judges no size against a fixed limit.
+      # It is a step here and not a job of its own because macOS runners are
+      # scarce: a second job doubled the chance that one was never given a runner.
+      - name: release sizes
+        if: ${{ !cancelled() }}
+        run: ./benchmarks/size.sh
+
 
 
   windows-materials:
@@ -583,12 +591,8 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: git worktree add --detach ../base "$BASE_SHA"
-      - name: benchmark base
-        run: VIVA_ROOT=../base ./benchmarks/ci.sh /tmp/base.txt
-      - name: benchmark candidate
-        run: ./benchmarks/ci.sh /tmp/head.txt
-      - name: compare
-        run: go run ./tools/perfhistory compare -require-base -threshold 0.20 -min-ns 100 /tmp/base.txt < /tmp/head.txt
+      - name: compare the benchmarks with the base
+        run: .github/scripts/compare-benchmarks.sh ../base
 
   # The tests that make real disk images with hdiutil. The disk image service of a
   # shared macOS runner fails now and then whatever the code does (busy, not
@@ -617,7 +621,7 @@ jobs:
   passed:
     name: ci passed
     if: always()
-    needs: [changes, lint, dev-attributes, cross-vet, linux-video, web, web-browser, test, darwin, disk-image, windows-materials, windows-arm64-text, benchmarks, size]
+    needs: [changes, lint, dev-attributes, cross-vet, linux-video, web, web-browser, test, darwin, disk-image, windows-materials, windows-arm64-text, benchmarks]
     runs-on: ubuntu-latest
     steps:
       - name: every job this change needed passed
@@ -631,18 +635,3 @@ jobs:
                 ;;
             esac
           done
-
-  # Release sizes on every change, reported in the job summary to watch across
-  # changes; benchmarks/size.sh judges no size against a fixed limit.
-  size:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: release sizes
-        run: ./benchmarks/size.sh

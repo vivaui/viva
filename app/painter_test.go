@@ -2,6 +2,7 @@ package app
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/components"
@@ -2925,6 +2926,45 @@ func TestSecondaryPressDistinguishesSurfacePaddingFromWindowBackground(t *testin
 		if down.X != tc.x || down.OnSurface != tc.surface || down.Target != tc.target {
 			t.Fatalf("at %g: %+v", tc.x, down)
 		}
+	}
+}
+
+func TestCursorFromHitMapsEveryPointerCursor(t *testing.T) {
+	if CursorImage != 12 {
+		t.Fatalf("CursorImage = %d, want 12", CursorImage)
+	}
+	if err := SetCursor(CursorImage); err == nil || !strings.Contains(err.Error(), "invalid cursor") {
+		t.Fatalf("SetCursor(CursorImage) = %v, want invalid cursor", err)
+	}
+	cases := []struct {
+		hit  gfx.PointerCursor
+		want Cursor
+	}{
+		{gfx.PointerCursorDefault, CursorArrow},
+		{gfx.PointerCursorText, CursorText},
+		{gfx.PointerCursorHand, CursorHand},
+		{gfx.PointerCursorCrosshair, CursorCrosshair},
+		{gfx.PointerCursorWait, CursorWait},
+		{gfx.PointerCursorResizeHorizontal, CursorResizeHorizontal},
+		{gfx.PointerCursorResizeVertical, CursorResizeVertical},
+		{gfx.PointerCursorResizeNWSE, CursorResizeNWSE},
+		{gfx.PointerCursorResizeNESW, CursorResizeNESW},
+		{gfx.PointerCursorNotAllowed, CursorNotAllowed},
+		{gfx.PointerCursorGrab, CursorGrab},
+		{gfx.PointerCursorGrabbing, CursorGrabbing},
+		{gfx.PointerCursorHidden, CursorHidden},
+		{gfx.PointerCursorImage, CursorImage},
+	}
+	for _, tc := range cases {
+		if got := cursorFromHit(tc.hit); got != tc.want {
+			t.Fatalf("cursorFromHit(%d) = %d, want %d", tc.hit, got, tc.want)
+		}
+		if uint8(tc.hit) != uint8(tc.want) {
+			t.Fatalf("PointerCursor(%d) != Cursor(%d)", tc.hit, tc.want)
+		}
+	}
+	if got := cursorFromHit(gfx.PointerCursor(255)); got != CursorArrow {
+		t.Fatalf("cursorFromHit(255) = %d, want CursorArrow", got)
 	}
 }
 

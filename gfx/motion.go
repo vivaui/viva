@@ -31,6 +31,9 @@ const (
 	// EaseOvershoot is cubic-bezier(0.3, 1.3, 0.3, 1): it passes its target by a few
 	// percent and settles back, the pop of a check mark or a radio dot appearing.
 	EaseOvershoot
+	// EaseCubicBezier evaluates the custom cubic-bezier(x1, y1, x2, y2) curve
+	// stored in Motion.Control.
+	EaseCubicBezier
 )
 
 // Motion is one timed state change. A zero Duration is an instant change, so
@@ -44,12 +47,27 @@ type Motion struct {
 	// it takes to arrive (the period of its oscillation).
 	Duration time.Duration
 	Easing   Easing
+	// Control holds the inner control points {x1, y1, x2, y2} of a custom CSS
+	// cubic-bezier curve when Easing is EaseCubicBezier.
+	Control [4]float32
 	// Spring replaces Easing with a spring of Bounce.
 	Spring bool
 	// Bounce runs from 0, a spring that arrives without overshooting, toward 1,
 	// a wide wobble. It is the parameter SwiftUI and CSS-in-motion libraries
 	// give a spring, and is clamped to [0, 0.95]. Ignored unless Spring is set.
 	Bounce float32
+}
+
+// CubicBezierMotion returns a timed transition whose curve is CSS
+// cubic-bezier(x1, y1, x2, y2). x1 and x2 are clamped to [0, 1] (with NaN
+// treated as 0); y1 and y2 are left free for overshoot or hold, matching
+// CubicBezier.
+func CubicBezierMotion(duration time.Duration, x1, y1, x2, y2 float32) Motion {
+	return Motion{
+		Duration: duration,
+		Easing:   EaseCubicBezier,
+		Control:  sanitizeBezierControl([4]float32{x1, y1, x2, y2}),
+	}
 }
 
 // SpringMotion returns a spring that takes about duration to arrive and
@@ -113,9 +131,10 @@ func (curve bezier) solve(progress float64) float64 {
 }
 
 // At maps linear progress in [0, 1] onto the eased curve. Inputs outside the
-// range clamp to the exact end points.
+// range clamp to the exact end points. EaseCubicBezier requires Motion.Control,
+// so calling At on it directly falls back to linear.
 func (easing Easing) At(progress float32) float32 {
-	if progress <= 0 {
+	if !(progress > 0) {
 		return 0
 	}
 	if progress >= 1 {
@@ -140,6 +159,39 @@ func (easing Easing) At(progress float32) float32 {
 	return progress
 }
 
+func clampBezierX(x float32) float32 {
+	if math.IsNaN(float64(x)) {
+		return 0
+	}
+	return min(max(x, 0), 1)
+}
+
+func guardBezierY(y float32) float32 {
+	if math.IsNaN(float64(y)) {
+		return 0
+	}
+	return y
+}
+
+func sanitizeBezierControl(control [4]float32) [4]float32 {
+	return [4]float32{
+		clampBezierX(control[0]),
+		guardBezierY(control[1]),
+		clampBezierX(control[2]),
+		guardBezierY(control[3]),
+	}
+}
+
+func bezierFromControl(control [4]float32) bezier {
+	control = sanitizeBezierControl(control)
+	return bezier{
+		x1: float64(control[0]),
+		y1: float64(control[1]),
+		x2: float64(control[2]),
+		y2: float64(control[3]),
+	}
+}
+
 // Curve maps linear progress in [0, 1] onto eased progress. It is the timing of
 // one segment of a motion a component runs itself: a keyframed animation whose
 // segments are eased differently is not one Easing, so it asks Animate for
@@ -151,13 +203,10 @@ type Curve func(progress float32) float32
 // result stays a function of time; y is free, which is how a curve overshoots
 // or holds. Progress outside [0, 1] returns the exact end points.
 func CubicBezier(x1, y1, x2, y2 float32) Curve {
-	curve := bezier{
-		x1: float64(min(max(x1, 0), 1)), y1: float64(y1),
-		x2: float64(min(max(x2, 0), 1)), y2: float64(y2),
-	}
+	curve := bezierFromControl([4]float32{x1, y1, x2, y2})
 	return func(progress float32) float32 {
 		switch {
-		case progress <= 0:
+		case !(progress > 0):
 			return 0
 		case progress >= 1:
 			return 1
@@ -270,6 +319,7 @@ type motionSlot struct {
 	start    time.Duration
 	duration time.Duration
 	easing   Easing
+	control  [4]float32
 	// A spring segment is solved exactly from its start: offset is from-to at
 	// the start, speed the velocity then (value units per second), omega the
 	// natural frequency (rad/s) and zeta the damping ratio. The solution is a
@@ -317,7 +367,20 @@ func (slot *motionSlot) value(now time.Duration) float32 {
 	}
 	progress := float32(float64(elapsed) / float64(slot.duration))
 	// Not Lerp: its factor is clamped, and an overshooting curve goes past 1 on purpose.
-	return slot.from + (slot.to-slot.from)*slot.easing.At(progress)
+	return slot.from + (slot.to-slot.from)*slot.factor(progress)
+}
+
+func (slot *motionSlot) factor(progress float32) float32 {
+	if slot.easing == EaseCubicBezier {
+		if !(progress > 0) {
+			return 0
+		}
+		if progress >= 1 {
+			return 1
+		}
+		return float32(bezierFromControl(slot.control).solve(float64(progress)))
+	}
+	return slot.easing.At(progress)
 }
 
 // Springs are at rest within these distances of the target, in value units and
@@ -398,6 +461,11 @@ func (slot *motionSlot) rebase(now time.Duration, shift, target float32, motion 
 	from, speed := slot.value(now)+shift, slot.velocity(now)
 	slot.from, slot.to, slot.start, slot.duration = from, target, now, motion.Duration
 	slot.easing, slot.spring, slot.speed, slot.carry = motion.Easing, motion.Spring, 0, 0
+	if !motion.Spring && motion.Easing == EaseCubicBezier {
+		slot.control = sanitizeBezierControl(motion.Control)
+	} else {
+		slot.control = [4]float32{}
+	}
 	if motion.Spring {
 		bounce := float64(min(max(motion.Bounce, 0), 0.95))
 		slot.omega = 2 * math.Pi / motion.Duration.Seconds()
@@ -428,6 +496,9 @@ type motionState struct {
 	// presences are the overlays that are open or still leaving, and open the
 	// groups the current paint pass has begun and not yet ended (presence.go).
 	presences []presenceEntry
+	// Only small, cleared buffers survive an exit. Shared by this canvas's
+	// overlays, with no reference to an overlay, texture or application.
+	sparePresences []presenceSnapshot
 	// poses are the elements with a Pose, and poseAt the cursor that finds them
 	// in paint order (pose.go).
 	poses  []poseEntry
@@ -558,6 +629,9 @@ func (state *motionState) sweep() {
 // static previews, and runtimes without a frame loop deterministic.
 func (canvas *Canvas) SetClock(clock func() time.Duration) {
 	canvas.motion.clock = clock
+	if clock == nil {
+		canvas.motion.sparePresences = nil
+	}
 }
 
 // BeginFrame opens one animated paint pass. Runtimes call it once before the
@@ -669,6 +743,9 @@ func (canvas *Canvas) Now() time.Duration {
 // the operating system's reduced-motion accessibility preference.
 func (canvas *Canvas) SetReduceMotion(reduce bool) {
 	canvas.motion.reduce = reduce
+	if reduce {
+		canvas.motion.sparePresences = nil
+	}
 }
 
 // SetWindowActive records whether the window the canvas paints is the active

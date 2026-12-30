@@ -1,5 +1,7 @@
 package gfx
 
+import "slices"
+
 // A page often hosts views that were written to own a whole canvas: a session
 // page painted in every pane of a workspace, a component demo that paints from
 // (0, 0), a plugin pane, a preview. Embed places such a view inside a page
@@ -27,8 +29,12 @@ package gfx
 // opens an animated paint pass (end it with EndFrame before Embed).
 func (canvas *Canvas) BeginEmbedded(parent *Canvas, mount Scope) {
 	canvas.Reset()
+	parent.noteClickAsk(true) // what the view asks, it asks its own canvas
 	canvas.tree = parent.Tree()
 	canvas.iconCache = parent.icons()
+	// Position, clip and order are applied at replay. Siblings can share
+	// the host's bounded material cache as well as its geometry cache.
+	canvas.iconPaintCache = parent.iconPaints()
 	tree := canvas.tree
 	canvas.hovered, _ = tree.Local(mount, parent.hovered)
 	canvas.hoverFromLayout = parent.hoverFromLayout
@@ -77,13 +83,16 @@ func (canvas *Canvas) Embed(child *Canvas, origin Point, mount Scope) {
 		return
 	}
 	canvas.listensForClicks = canvas.listensForClicks || child.listensForClicks
-	canvas.listensForPointer = canvas.listensForPointer || child.listensForPointer
+	if child.ListensForPointer() {
+		canvas.pointerRegistrations++
+	}
 	canvas.consumed = canvas.consumed || child.consumed
 	layer := canvas.currentLayer()
 	outer, hasOuter := canvas.clipSnapshot()
 	orderBase := canvas.order
 	runsBefore := int32(len(canvas.runs))
 
+	canvas.rectangles = slices.Grow(canvas.rectangles, len(child.rectangles))
 	for _, rectangle := range child.rectangles {
 		rectangle.Bounds = translateRect(rectangle.Bounds, origin)
 		rectangle.Layer += layer
@@ -91,6 +100,7 @@ func (canvas *Canvas) Embed(child *Canvas, origin Point, mount Scope) {
 		rectangle.ClipOf, rectangle.HasClip = embedClip(rectangle.ClipOf, rectangle.HasClip, origin, outer, hasOuter)
 		canvas.rectangles = append(canvas.rectangles, rectangle)
 	}
+	canvas.triangles = slices.Grow(canvas.triangles, len(child.triangles))
 	for _, triangle := range child.triangles {
 		for index := range triangle.Points {
 			triangle.Points[index].X += origin.X
@@ -106,6 +116,7 @@ func (canvas *Canvas) Embed(child *Canvas, origin Point, mount Scope) {
 		triangle.ClipOf, triangle.HasClip = embedClip(triangle.ClipOf, triangle.HasClip, origin, outer, hasOuter)
 		canvas.triangles = append(canvas.triangles, triangle)
 	}
+	canvas.shadows = slices.Grow(canvas.shadows, len(child.shadows))
 	for _, shadow := range child.shadows {
 		shadow.Bounds = translateRect(shadow.Bounds, origin)
 		shadow.Layer += layer
@@ -119,6 +130,7 @@ func (canvas *Canvas) Embed(child *Canvas, origin Point, mount Scope) {
 	if canvas.pixelScale > 0 {
 		deviceOrigin = Point{X: canvas.roundToDevice(origin.X), Y: canvas.roundToDevice(origin.Y)}
 	}
+	canvas.images = slices.Grow(canvas.images, len(child.images))
 	for _, image := range child.images {
 		if image.DevicePixels {
 			image.Bounds = translateRect(image.Bounds, deviceOrigin)
@@ -130,12 +142,14 @@ func (canvas *Canvas) Embed(child *Canvas, origin Point, mount Scope) {
 		image.ClipOf, image.HasClip = embedClip(image.ClipOf, image.HasClip, origin, outer, hasOuter)
 		canvas.images = append(canvas.images, image)
 	}
+	canvas.nativeViews = slices.Grow(canvas.nativeViews, len(child.nativeViews))
 	for _, view := range child.nativeViews {
 		view.Bounds = translateRect(view.Bounds, origin)
 		view.Layer += layer
 		view.ClipOf, view.HasClip = embedClip(view.ClipOf, view.HasClip, origin, outer, hasOuter)
 		canvas.nativeViews = append(canvas.nativeViews, view)
 	}
+	canvas.texts = slices.Grow(canvas.texts, len(child.texts))
 	for _, text := range child.texts {
 		text.Bounds = translateRect(text.Bounds, origin)
 		if text.HasQuad {

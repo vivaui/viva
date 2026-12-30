@@ -1,4 +1,4 @@
-//go:build darwin || windows || (linux && (vivagtk || android))
+//go:build darwin || windows || (linux && vivagtk)
 
 package app
 

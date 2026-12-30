@@ -60,15 +60,13 @@ type emptyDemo struct {
 	actions func()
 }
 
-var emptyDemos = map[*State]*emptyDemo{}
-
 func emptyDemoFor(state *State) *emptyDemo {
-	if demo := emptyDemos[state]; demo != nil {
+	if demo := state.models().empty; demo != nil {
 		return demo
 	}
 	demo := &emptyDemo{}
 	demo.actions = func() { ui.Button(state.Text("创建项目", "Create project")) }
-	emptyDemos[state] = demo
+	state.models().empty = demo
 	return demo
 }
 

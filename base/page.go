@@ -417,6 +417,7 @@ type Page struct {
 	window     bool        // the page paints a window of its own, and so asks the system for its look
 	stale      atomic.Bool // the system appearance changed since the theme was chosen
 	epoch      uint32
+	unswept    bool // the last declaration was a click's alone and swept nothing
 
 	effects       []effectState      // the Effects of the last paint, which their work belongs to
 	effectContext context.Context    // what their runs derive from; cancelled when the page closes
@@ -426,8 +427,10 @@ type Page struct {
 	threadOf      func() int64       // the host's ThreadID, which the window thread is checked by
 	drawing       int                // Draw is running: what reads a tracked value runs on the window thread
 
-	scopes              []*protoScope // by scope: Scopes are dense indexes into the Tree
-	Nodes               []protoNode   // each container of the frame, by node index
+	scopes              []*protoScope     // by scope: Scopes are dense indexes into the Tree
+	Nodes               []protoNode       // each container of the frame, by node index
+	mixedCounts         [][pkKinds]uint32 // scratch for containers naming more than one kind
+	nodeTail            int
 	keys                map[keyKey]keyEntry
 	intKeys             map[intKey]keyEntry
 	Bound               map[boundKey]protoBound
@@ -512,6 +515,9 @@ type Page struct {
 	labels              []string       // scratch for Choice's labels
 	memos               map[gfx.ID]*memoEntry
 	memoBoxes           []memoBox
+	memoCaptures        []*memoCapture
+	sparePaint          *memoPaintSlot
+	recycledPaint       *memoPaintSlot
 	copied              []*memoEntry // the parts the last paint copied, in paint order
 	// declareShown says the pointer came over a part the last declaration
 	// copied: this one declares the parts near the view that take the pointer.
@@ -601,8 +607,12 @@ type protoNode struct {
 	parentScope gfx.Scope
 	Name        gfx.Name
 	scope       gfx.Scope
-	counts      [pkKinds]uint32
-	named       bool
+	// Most nodes name no children or just one kind of child. Only
+	// mixed scopes need an independent counter for every kind.
+	counts *[pkKinds]uint32
+	count  uint32
+	kind   uint8
+	named  bool
 }
 
 // place is where an element is named: in a container, by a name.
@@ -810,6 +820,7 @@ func (p *Page) onKey(event gfx.KeyEvent) gfx.EventResult {
 }
 
 func (p *Page) onPointer(event gfx.PointerEvent) gfx.EventResult {
+	wasHere := p.pointerIn && p.pointer == (gfx.Point{X: event.X, Y: event.Y})
 	switch event.Kind {
 	case gfx.PointerDown:
 		p.pointerDown = true
@@ -843,10 +854,9 @@ func (p *Page) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	textChanged := !text.SameText(p.hoverText)
 	p.hoverText = text
 	var result gfx.EventResult
-	// Only the pointer moving over the page, with no handler taking it, leaves
-	// the page as it was declared (reuse.go): any other event, and any event a
-	// route or the application's own handler is given, counts as input.
-	taken := event.Kind != gfx.PointerMove
+	// Keep routed input distinct from a visual press. Even a handler
+	// returning an empty result can change what the view declares.
+	taken := false
 	if done, ok := p.dropPointer(event); ok {
 		result, taken = done, true
 	} else if done, ok := p.routePointerShortcut(event); ok {
@@ -860,7 +870,11 @@ func (p *Page) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	} else if p.basePointer != nil {
 		result, taken = p.basePointer(event), true
 	}
-	if taken {
+	if taken || event.Kind != gfx.PointerMove {
+		p.kept.visualPress = !taken && wasHere && !p.overlay && p.drag == nil && event.Kind == gfx.PointerDown &&
+			event.Button == gfx.PointerButtonPrimary && !event.Target.IsZero() &&
+			event.Target == p.kept.focused && event.Target == p.kept.hovered &&
+			!p.kept.listensPointer && p.liveField(event.Target) == nil
 		p.inputs++
 	}
 	result.Repaint = result.Repaint || entered || textChanged ||
@@ -1035,6 +1049,10 @@ func (p *Page) Paint(Surface *gfx.Canvas, Size Size) {
 	if p.config.Background != nil {
 		background = *p.config.Background
 	}
+	if Surface.DeclaringClick() {
+		p.Draw(Surface, bounds, p.config.View)
+		return
+	}
 	Surface.Fill(bounds, background)
 	p.refreshDeriveds() // a derived value is current before the paint is judged
 	if !p.checkingMemos() && Surface.HoverOnly() && p.rootSkippable(Surface, bounds) &&
@@ -1199,6 +1217,8 @@ func (p *Page) Draw(Surface *gfx.Canvas, bounds Rect, View func()) {
 func (p *Page) clearPaintLists(Surface *gfx.Canvas) {
 	// A Memo's element names its box here until the page declares again: a paint
 	// that does not declare paints the same elements.
+	p.sparePaint, p.recycledPaint = p.recycledPaint, nil
+	p.memoCaptures = p.memoCaptures[:0]
 	clear(p.memoBoxes)
 	p.memoBoxes = p.memoBoxes[:0]
 	clear(p.copied)
@@ -1269,10 +1289,12 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func()) {
 	f.styles = p.config.Styles
 	f.page = p
 	p.ctx.page, p.ctx.f, p.ctx.nextSet, p.ctx.freshMemos = p, f, false, false
+	p.mixedCounts = p.mixedCounts[:0]
 	p.Nodes = append(p.Nodes[:0], protoNode{scope: p.root, named: true, parentNode: -1}) // node 0, the root column
 	if Surface != nil {
 		Surface.BeginDeclaration()
 	}
+	p.kept.readsPress = false
 	p.declaring = true
 	outer, outerDeclaring, outerPainting := currentPage, declaringCtx, paintingCtx
 	currentPage, declaringCtx, paintingCtx = p, &p.ctx, &p.ctx
@@ -1297,6 +1319,7 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func()) {
 		p.editMenusFn(p)
 	}
 	p.memoRoots.finish(p)
+	releaseTail(p.Nodes, &p.nodeTail)
 	p.finishShortcuts()
 	p.declaring = false
 	declaringCtx = outerDeclaring // the declaration is over: only painters run from here
@@ -1305,6 +1328,19 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func()) {
 		p.kept.focusRequest = Surface.FocusRequest() // AutoFocus's, before the paint's own
 	}
 	p.kept.glides = p.glidingLists()
+	if Surface != nil && Surface.DeclaringClick() {
+		// The handlers have run. The repaint that follows lays out and paints.
+		f.endDeclaration()
+		if s := p.drag; s != nil && s.epoch != p.epoch {
+			s.Cancel()
+		}
+		clear(p.lists)
+		p.lists, p.listRows = p.lists[:0], p.listRows[:0]
+		p.containers, p.answers = p.containers[:0], p.answers[:0]
+		// Nothing is swept: what painting registers is not here to be seen.
+		p.unswept = true
+		return
+	}
 	f.End()
 	p.finishFieldPaint()
 	p.finishPickerPaint()
@@ -1363,10 +1399,25 @@ func (p *Page) ID(at Place) gfx.ID {
 
 // setNode records element i as a container the page named at.
 func (p *Page) SetNode(i int32, at Place) {
-	for len(p.Nodes) <= int(i) {
+	// A tree interns (scope, name) for its lifetime. Reuse a resolved
+	// scope only for an exact match, never for a positional parent that
+	// may itself have moved. All declaration counters still start at zero.
+	var scope gfx.Scope
+	if at.scope != 0 && int(i) < cap(p.Nodes) {
+		old := &p.Nodes[:cap(p.Nodes)][i]
+		if old.parentScope == at.scope && old.Name == at.Name {
+			scope = old.scope
+		}
+	}
+	for len(p.Nodes) < int(i) {
 		p.Nodes = append(p.Nodes, protoNode{})
 	}
-	p.Nodes[i] = protoNode{parentNode: at.Node, parentScope: at.scope, Name: at.Name, named: true}
+	next := protoNode{parentNode: at.Node, parentScope: at.scope, Name: at.Name, named: true, scope: scope}
+	if len(p.Nodes) == int(i) {
+		p.Nodes = append(p.Nodes, next)
+	} else {
+		p.Nodes[i] = next
+	}
 }
 
 // setScope records element i as a container with a scope of its own.
@@ -1426,9 +1477,11 @@ func (p *Page) Name(Kind uint8) (at Place, named bool) {
 			if entry.owner != owner {
 				invalidateIdentityOwner(entry.owner)
 				if key.isText {
-					owner.keys = append(owner.keys, key)
+					records := owner.nameLists()
+					records.keys = append(records.keys, key)
 				} else {
-					owner.intKeys = append(owner.intKeys, intKey{Parent: scope, number: key.number})
+					records := owner.nameLists()
+					records.intKeys = append(records.intKeys, intKey{Parent: scope, number: key.number})
 				}
 			}
 			entry.owner = owner
@@ -1446,9 +1499,28 @@ func (p *Page) Name(Kind uint8) (at Place, named bool) {
 			return Place{Node: node, scope: scope, Name: p.tree.Name(c.Next.part)}, true
 		}
 	}
-	counts := &p.Nodes[node].counts
-	n := counts[Kind]
-	counts[Kind]++
+	if Kind >= pkKinds {
+		panic("ui: invalid positional element kind")
+	}
+	atNode := &p.Nodes[node]
+	var n uint32
+	switch {
+	case atNode.counts != nil:
+		n = atNode.counts[Kind]
+		atNode.counts[Kind]++
+	case atNode.count == 0:
+		atNode.kind, atNode.count = Kind, 1
+	case atNode.kind == Kind:
+		n = atNode.count
+		atNode.count++
+	default:
+		// Each node owns its counter block for this declaration. Growth
+		// leaves earlier blocks valid through their node pointers.
+		p.mixedCounts = append(p.mixedCounts, [pkKinds]uint32{})
+		atNode.counts = &p.mixedCounts[len(p.mixedCounts)-1]
+		atNode.counts[atNode.kind] = atNode.count
+		atNode.counts[Kind] = 1
+	}
 	return Place{Node: node, Name: gfx.Index(int(Kind)<<24 | int(n))}, false
 }
 
@@ -1554,7 +1626,8 @@ func (p *Page) claim(ID gfx.ID, born uint32) {
 	}
 	if !ok || previous.owner != owner {
 		invalidateIdentityOwner(previous.owner)
-		owner.names = append(owner.names, ID)
+		records := owner.nameLists()
+		records.names = append(records.names, ID)
 	}
 	p.names[ID] = nameUse{seen: p.epoch, born: born, owner: owner}
 }
@@ -1572,10 +1645,29 @@ func (p *Page) Guard(b Box, ID gfx.ID, Label string) {
 	}
 	s := p.record(ID.Scope())
 	number := len(s.labels)
-	s.labels = append(s.labels, Label)
+	if cap(s.ids) == 0 {
+		// Most row scopes contain one button. Allocate its ID and both
+		// generations of label history together so the first redraw can
+		// rotate labels without a second allocation per row. Limit each
+		// slice to its own slot when another button appears.
+		first := new(struct {
+			current, previous [1]string
+			ids               [1]gfx.ID
+		})
+		s.labels, s.prev, s.ids = first.current[:0], first.previous[:0], first.ids[:0]
+	}
+	labels := s.labels
+	s.labels = append(labels, Label)
+	if number == 1 && cap(labels) == 1 {
+		// The other generation can still hold the shared allocation.
+		labels[0] = ""
+	}
 	s.ids = append(s.ids, ID)
-	focused := canvas.Focused() == ID
-	if !focused && canvas.Pressed() != ID {
+	// A repeated press of the focused button is already guarded. This
+	// engine check does not make the view depend on the pressed state.
+	_, pressed, focus, _ := canvas.Interaction()
+	focused := focus == ID
+	if !focused && pressed != ID {
 		return
 	}
 	var held *armedButton

@@ -21,7 +21,7 @@ func CursorForTarget(canvas *gfx.Canvas, hovered, pressTarget gfx.ID, at gfx.Poi
 		if hit.ID != target || hit.Disabled || hit.IsLabel {
 			continue
 		}
-		if hit.Cursor < gfx.PointerCursorDefault || hit.Cursor > gfx.PointerCursorImage {
+		if hit.Cursor > gfx.PointerCursorGrab {
 			return gfx.PointerCursorDefault, nil
 		}
 		picture := hit.CursorImage

@@ -96,6 +96,13 @@ func socketPathIn(dir, id string) (string, error) {
 
 type staleClaim struct {
 	info os.FileInfo
+	pin  *os.File
+}
+
+func (claim staleClaim) close() {
+	if claim.pin != nil {
+		_ = claim.pin.Close()
+	}
 }
 
 func lockPathFor(address string) string {
@@ -141,8 +148,8 @@ func listen(address string) (net.Listener, func(), staleClaim, error) {
 
 	listener, err := net.Listen("unix", address)
 	if err != nil {
-		info, _ := os.Lstat(address)
-		return nil, nil, staleClaim{info: info}, err
+		stale, _ := observeSocket(address)
+		return nil, nil, stale, err
 	}
 	if ul, ok := listener.(*net.UnixListener); ok {
 		ul.SetUnlinkOnClose(false)
@@ -152,17 +159,18 @@ func listen(address string) (net.Listener, func(), staleClaim, error) {
 		_ = os.Remove(address)
 		return nil, nil, staleClaim{}, err
 	}
-	info, err := os.Lstat(address)
+	owner, err := observeSocket(address)
 	if err != nil {
 		_ = listener.Close()
 		_ = os.Remove(address)
 		return nil, nil, staleClaim{}, err
 	}
 	release := func() {
+		defer owner.close()
 		lf, lockErr := lockClaimFile(lockPath)
 		_ = listener.Close()
 		if lockErr == nil {
-			if cur, statErr := os.Lstat(address); statErr == nil && os.SameFile(cur, info) {
+			if cur, statErr := os.Lstat(address); statErr == nil && os.SameFile(cur, owner.info) {
 				_ = os.Remove(address)
 			}
 			unlockClaimFile(lf)

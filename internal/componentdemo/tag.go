@@ -67,14 +67,12 @@ type tagDemo struct {
 	production bool
 }
 
-var tagDemos = map[*State]*tagDemo{}
-
 func tagDemoFor(state *State) *tagDemo {
-	if demo := tagDemos[state]; demo != nil {
+	if demo := state.models().tag; demo != nil {
 		return demo
 	}
 	demo := &tagDemo{names: []string{"build-01", "db-primary", "staging", "bastion"}, production: true}
-	tagDemos[state] = demo
+	state.models().tag = demo
 	return demo
 }
 

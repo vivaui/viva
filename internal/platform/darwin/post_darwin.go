@@ -1,5 +1,3 @@
-// Portable: macOS and iOS
-
 package darwin
 
 /*

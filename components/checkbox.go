@@ -150,7 +150,6 @@ func (checkbox Checkbox) Paint() CheckboxResult {
 	if checkbox.canvas == nil {
 		return result
 	}
-	scale := checkbox.theme.Metrics.ControlHeight / 32
 	if !checkbox.explicitBounds || checkbox.bounds.Width <= 0 || checkbox.bounds.Height <= 0 {
 		checkbox.bounds.Width = CheckboxExtent(checkbox.theme)
 		checkbox.bounds.Height = checkbox.bounds.Width
@@ -181,35 +180,56 @@ func (checkbox Checkbox) Paint() CheckboxResult {
 		}
 		paintBorderedWidth(checkbox.canvas, checkbox.theme, checkbox.bounds, look.Radius, max(look.BorderWidth, 1), look.Border, look.Fill)
 	}
+	paintCheckboxContent(checkbox.canvas, &checkbox.theme, checkbox.id, checkbox.bounds, checkbox.hitBounds, checkbox.label, state, look)
+	return result
+}
+
+// PaintCheckboxContent paints the animated mark and registers the semantic
+// target for a checkbox whose surface has already been painted. A zero target
+// uses the normal enlarged desktop hit area.
+func PaintCheckboxContent(canvas *gfx.Canvas, theme *gfx.Theme, id gfx.ID, bounds, target gfx.Rect, label string, state gfx.State, mark gfx.Color) {
+	// Keep the standard alignment of UnpaintedSurface().MarkColor(mark)
+	// even when the enclosing surface has a custom radius.
+	if canvas == nil || theme == nil {
+		return
+	}
+	paintCheckboxContent(canvas, theme, id, bounds, target, label, state, CheckboxLook{Mark: mark, Radius: checkboxRadius(theme)})
+}
+
+func checkboxRadius(theme *gfx.Theme) float32 { return 4 * (theme.Metrics.ControlHeight / 32) }
+
+func paintCheckboxContent(canvas *gfx.Canvas, theme *gfx.Theme, id gfx.ID, bounds, target gfx.Rect, label string, state gfx.State, look CheckboxLook) {
 	// The check and the dash pop in and out rather than switching: each is animated on
 	// its own, so going from mixed to checked trades one for the other.
 	check, dash := float32(0), float32(0)
-	if checkbox.indeterminate {
+	if state.Mixed {
 		dash = 1
-	} else if checkbox.checked {
+	} else if state.Checked {
 		check = 1
 	}
-	if !checkbox.id.IsZero() {
-		motion := style.MotionFor(&checkbox.theme, checkboxMotion)
-		check = checkbox.canvas.Animate(checkbox.id, checkboxCheckSlot, check, motion)
-		dash = checkbox.canvas.Animate(checkbox.id, checkboxDashSlot, dash, motion)
+	if !id.IsZero() {
+		motion := style.MotionFor(theme, checkboxMotion)
+		check = canvas.Animate(id, checkboxCheckSlot, check, motion)
+		dash = canvas.Animate(id, checkboxDashSlot, dash, motion)
 	}
-	PaintCheckboxMarkScaled(checkbox.canvas, checkbox.canvas.SnapBox(checkbox.bounds, look.Radius), check, dash, look.Mark)
-	if !checkbox.id.IsZero() {
+	if dash > 0 || check > 0 {
+		PaintCheckboxMarkScaled(canvas, canvas.SnapBox(bounds, look.Radius), check, dash, look.Mark)
+	}
+	if !id.IsZero() {
+		scale := theme.Metrics.ControlHeight / 32
 		hitBounds := gfx.Rect{
-			X: checkbox.bounds.X - 12*scale, Y: checkbox.bounds.Y - 8*scale,
-			Width: checkbox.bounds.Width + 24*scale, Height: checkbox.bounds.Height + 16*scale,
+			X: bounds.X - 12*scale, Y: bounds.Y - 8*scale,
+			Width: bounds.Width + 24*scale, Height: bounds.Height + 16*scale,
 		}
-		if checkbox.hitBounds.Width > 0 && checkbox.hitBounds.Height > 0 {
-			hitBounds = checkbox.hitBounds
+		if target.Width > 0 && target.Height > 0 {
+			hitBounds = target
 		}
-		checkbox.canvas.HitWithOptions(checkbox.id, hitBounds, checkbox.label, gfx.HitOptions{
-			Role: gfx.RoleCheckbox, Disabled: checkbox.disabled,
-			Checked: checkbox.checked && !checkbox.indeterminate, Mixed: checkbox.indeterminate,
-			Invalid: checkbox.invalid,
+		canvas.HitWithOptions(id, hitBounds, label, gfx.HitOptions{
+			Role: gfx.RoleCheckbox, Disabled: state.Disabled,
+			Checked: state.Checked && !state.Mixed, Mixed: state.Mixed,
+			Invalid: state.Invalid,
 		})
 	}
-	return result
 }
 
 // The check is a vector, not a character. A ✓ set in a font is whatever the system's
@@ -248,7 +268,7 @@ func checkboxRecipe(theme *gfx.Theme, state gfx.State) CheckboxLook {
 	on := state.Checked || state.Mixed
 	look := CheckboxLook{
 		Fill: theme.Background, Border: theme.Input, Mark: theme.PrimaryForeground,
-		Radius: 4 * scale, BorderWidth: 2 * scale,
+		Radius: checkboxRadius(theme), BorderWidth: 2 * scale,
 	}
 	if isDark(theme) {
 		look.Fill = scaledAlpha(theme.Input, 0.30)

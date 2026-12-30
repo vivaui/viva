@@ -1,5 +1,3 @@
-//go:build linux && !android
-
 package linux
 
 import (
@@ -18,6 +16,7 @@ import (
 // keyboard. A Wayland subsurface can present Vulkan or shared-memory buffers at
 // fractional scale. GTK drawing areas and native view cutouts use the CPU scene.
 type gtkWindow struct {
+	idle   platform.IdleHeap
 	app    *gtkApplication
 	g      *gtkLibrary
 	id     uintptr
@@ -69,7 +68,7 @@ type gtkWindow struct {
 	// been checked there yet.
 	originPending bool
 	// cursors are the GDK cursors made so far, by shape; cursorShape is the one in use plus one.
-	cursors     [len(cursorNames) + 1]uintptr // the last is the hidden one
+	cursors     [len(cursorNames)]uintptr
 	cursorShape uint8
 	// imageCursor is the GDK cursor made for cursorImage, the application picture in use, and
 	// imagePixels the bytes the surface it was made from read.
@@ -81,8 +80,9 @@ type gtkWindow struct {
 	destroying      bool
 	closed          bool
 
-	pointer gtkPointer
-	keys    gtkKeys
+	pointer       gtkPointer
+	waylandResize waylandResizeState
+	keys          gtkKeys
 	// lastPress is the newest pointer press, which an interactive move or
 	// resize the application asks for starts from.
 	lastPressRootX, lastPressRootY float64
@@ -182,6 +182,7 @@ func (a *gtkApplication) OpenWindow(config platform.Config) (platform.Window, er
 	w.setMinimumSize()
 
 	w.area = g.drawingAreaNew()
+	w.configureTransparency()
 	g.widgetSetCanFocus(w.area, 0)
 	g.widgetSetEvents(w.area, gdkExposureMask|gdkPointerMotionMask|gdkButtonPressMask|gdkButtonReleaseMask|gdkEnterNotifyMask|gdkLeaveNotifyMask|gdkScrollMask|gdkSmoothScrollMask)
 	g.widgetAddEvents(w.toplevel, gdkKeyPressMask|gdkKeyReleaseMask|gdkFocusChangeMask|gdkStructureMask)
@@ -226,6 +227,8 @@ func (a *gtkApplication) OpenWindow(config platform.Config) (platform.Window, er
 		g.connect(w.area, "drag-drop", cb.dragDrop, data)
 		g.connect(w.area, "drag-data-received", cb.dragData, data)
 	}
+	g.connect(w.area, "drag-data-get", cb.sourceDataGet, data)
+	g.connect(w.area, "drag-end", cb.sourceDragEnd, data)
 	g.connect(w.toplevel, "delete-event", cb.deleteEvent, data)
 	g.connect(w.toplevel, "destroy", cb.destroy, data)
 	g.connect(w.toplevel, "map", cb.mapped, data)
@@ -285,7 +288,42 @@ func (a *gtkApplication) OpenWindow(config platform.Config) (platform.Window, er
 		w.destroy()
 		return nil, err
 	}
+	if config.Transparent && config.OnTransparentChange != nil {
+		config.OnTransparentChange(w.config.Transparent)
+	}
 	return w, nil
+}
+
+// GTK selects the display after the application has already requested
+// transparency. Only a custom-titlebar Wayland window can honor the request.
+func (w *gtkWindow) configureTransparency() {
+	if !w.config.Transparent {
+		return
+	}
+	g := w.g
+	var visual uintptr
+	if w.app.wayland && w.config.WindowMode == platform.WindowCustomTitlebar {
+		visual = g.gdkScreenRGBAVisual(g.widgetGetScreen(w.toplevel))
+	}
+	clear := &w.config.ClearColor
+	if visual == 0 {
+		w.config.Transparent = false
+		if *clear == (platform.Color{}) {
+			*clear = platform.DefaultClearColor()
+		} else {
+			clear.Alpha = 1
+		}
+		return
+	}
+	// Let the desktop show through the GTK parent of the content subsurface.
+	g.windowSetVisual(w.toplevel, visual)
+	g.windowSetVisual(w.area, visual)
+	g.windowSetAppPaint(w.toplevel, 1)
+	// Both the ARGB canvas and the Vulkan attachment store the clear
+	// color directly, before blending the scene over it.
+	clear.Red *= clear.Alpha
+	clear.Green *= clear.Alpha
+	clear.Blue *= clear.Alpha
 }
 
 func (w *gtkWindow) firstPaint() {
@@ -546,6 +584,8 @@ func (w *gtkWindow) cleanup() {
 		return
 	}
 	w.closed = true
+	w.idle.Stop()
+	w.cancelFileDrag()
 	w.closeDecoration()
 	for _, v := range w.views {
 		v.release()
@@ -677,12 +717,50 @@ func (w *gtkWindow) setMinimumSize() {
 	w.g.windowSetGeometry(w.toplevel, 0, &geometry, gdkHintMinSize)
 }
 
+type waylandResizeState struct {
+	active       bool
+	ending       bool
+	endedAt      time.Time
+	prevW, prevH int32
+	lastW, lastH int32
+	gen          uint64
+}
+
+// beginWaylandResize tracks an interactive Wayland edge resize so a stale
+// configure(0, 0) snap-back from GTK 3 on pointer release can be reverted.
+func (w *gtkWindow) beginWaylandResize() {
+	if !w.app.wayland {
+		return
+	}
+	curW := int32(math.Round(float64(w.width * w.ratio)))
+	curH := int32(math.Round(float64(w.height * w.ratio)))
+	w.waylandResize = waylandResizeState{
+		active: true,
+		prevW:  curW,
+		prevH:  curH,
+		lastW:  curW,
+		lastH:  curH,
+		gen:    w.waylandResize.gen + 1,
+	}
+}
+
+func (w *gtkWindow) endWaylandResizeGrab() {
+	if !w.waylandResize.active || w.waylandResize.ending {
+		return
+	}
+	w.waylandResize.ending = true
+	w.waylandResize.endedAt = time.Now()
+}
+
 // allocated is the drawing area getting a size: the window was shown, resized or rescaled.
 func (w *gtkWindow) allocated(widget uintptr, x, y, width, height int32) {
 	if w.closed || width <= 0 || height <= 0 {
 		return
 	}
 	w.syncFullscreen()
+	if w.handleWaylandResizeAllocated(width, height) {
+		return
+	}
 	logicalWidth, logicalHeight := float32(width)/w.ratio, float32(height)/w.ratio
 	if w.wl != nil {
 		w.wl.positioned(x, y)
@@ -693,6 +771,55 @@ func (w *gtkWindow) allocated(widget uintptr, x, y, width, height int32) {
 	w.allocated0 = true
 	w.width, w.height = logicalWidth, logicalHeight
 	w.resize()
+}
+
+// handleWaylandResizeAllocated tracks sizes during an interactive Wayland
+// resize drag and recovers from GTK 3's one-configure-behind snap-back when
+// a compositor sends xdg_toplevel.configure(0, 0, [ACTIVATED]) on release.
+// Recovery is scoped strictly to the active drag, and any newer allocation
+// invalidates a previously queued restore.
+func (w *gtkWindow) handleWaylandResizeAllocated(width, height int32) bool {
+	r := &w.waylandResize
+	if !r.active {
+		r.gen++
+		return false
+	}
+	if w.maximized || w.fullscreen.Load() {
+		*r = waylandResizeState{gen: r.gen + 1}
+		return false
+	}
+	if r.ending {
+		if time.Since(r.endedAt) > 250*time.Millisecond {
+			*r = waylandResizeState{gen: r.gen + 1}
+			return false
+		}
+		if width == r.prevW && height == r.prevH && (width != r.lastW || height != r.lastH) {
+			targetW, targetH := r.lastW, r.lastH
+			gen := r.gen + 1
+			*r = waylandResizeState{gen: gen}
+			w.app.enqueue(func() {
+				if !w.closed && !w.maximized && !w.fullscreen.Load() && w.waylandResize.gen == gen {
+					w.g.windowResize(w.toplevel, targetW, targetH)
+				}
+			})
+			return true
+		}
+		gen := r.gen + 1
+		if width != r.lastW || height != r.lastH {
+			// A real allocation arrived before any delayed snap-back: the
+			// drag is over, so later allocations must not be intercepted.
+			*r = waylandResizeState{gen: gen}
+			return false
+		}
+		r.gen = gen
+		return false
+	}
+	if width != r.lastW || height != r.lastH {
+		r.prevW, r.prevH = r.lastW, r.lastH
+		r.lastW, r.lastH = width, height
+		r.gen++
+	}
+	return false
 }
 
 func (w *gtkWindow) startCPU() error {
@@ -785,6 +912,7 @@ func (w *gtkWindow) present(frame platform.Frame, err error) {
 		return
 	}
 	if dirty {
+		w.idle.Painted()
 		w.apply(merged)
 	}
 	if w.config.FramePresented != nil {

@@ -1238,8 +1238,7 @@ func TestDriverShowsAHitsCursorImageAndRestoresTheArrow(t *testing.T) {
 	}
 }
 
-// A target with no pointer to shape, a phone, goes on when a control asks for a pointer
-// shape: holding a text field used to end the window there.
+// Requesting a cursor on a backend without one must leave the window open.
 func TestAnUnsupportedCursorDoesNotEndTheWindow(t *testing.T) {
 	config := Config{Title: "no pointer", Width: 100, Height: 100}
 	config.Paint = func(canvas *gfx.Canvas, _ gfx.Size) {

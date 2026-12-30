@@ -1,5 +1,3 @@
-//go:build !ios
-
 #include "attention_darwin.h"
 
 #import <Cocoa/Cocoa.h>

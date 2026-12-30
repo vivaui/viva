@@ -2,8 +2,10 @@ package components
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/base"
@@ -982,6 +984,73 @@ func TestMarkdownReflowKeepsShapedTextInsideTheColumn(t *testing.T) {
 		if got, want := view.SelectedText(base.TextRange{Focus: view.TextLen()}), "端口绑定在 127.0.0.1，外部访问仍要从宿主机转发。"; got != want {
 			t.Errorf("at %v wide, rendered text = %q, want %q", width, got, want)
 		}
+	}
+}
+
+// trimmingMarkdownCanvas measures a run as native shaping of Chinese text does:
+// a character is as wide as the size, and punctuation is half of that at the
+// end it faces, but full width inside a run. measured counts the runes shaped.
+func trimmingMarkdownCanvas(measured *int) *gfx.Canvas {
+	canvas := markdownCanvas()
+	canvas.SetMeasurer(func(value string, size, weight float32) float32 {
+		n := utf8.RuneCountInString(value)
+		*measured += n
+		w := float32(n) * size
+		if r, _ := utf8.DecodeRuneInString(value); r == '（' || r == '「' {
+			w -= size / 2
+		}
+		if r, _ := utf8.DecodeLastRuneInString(value); closesLine(r) {
+			w -= size / 2
+		}
+		return w
+	})
+	return canvas
+}
+
+func TestMarkdownLinesFullOfPunctuationStayInsideTheColumn(t *testing.T) {
+	const text = "权限、模型、终端、历史、归档、搜索，都（按源码）重做；「提问」、排队、回顾、通知，也一样。"
+	sources := map[string]string{
+		"ellipsis":       strings.Repeat("甲……", 6),
+		"ASCII closing":  strings.Repeat("甲!", 6),
+		"one span":       strings.Repeat(text, 6),
+		"several spans":  strings.Repeat("权限、模型、终端、历史，**归档、搜索、提问、排队**；回顾、通知、", 6),
+		"code in a line": strings.Repeat("权限、模型、终端、历史、归档、搜索，`go`、回顾、通知。", 6),
+	}
+	for name, src := range sources {
+		t.Run(name, func(t *testing.T) {
+			var doc markdown.Document
+			doc.Parse(src)
+			want := strings.NewReplacer("**", "", "`", "").Replace(src)
+			measured := 0
+			canvas := trimmingMarkdownCanvas(&measured)
+			for width := float32(120); width <= 480; width += 7 {
+				var view MarkdownView
+				view.Layout(canvas, MarkdownStyle{Size: 12}, &doc, width)
+				for _, p := range view.pieces {
+					if p.x < 0 || p.x+p.w > width {
+						t.Errorf("at %v wide, piece %q is at %v..%v", width, p.text, p.x, p.x+p.w)
+					}
+				}
+				if got := view.SelectedText(base.TextRange{Focus: view.TextLen()}); got != want {
+					t.Errorf("at %v wide, rendered text = %q, want %q", width, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestMarkdownPunctuationIsNotMeasuredOncePerAtom(t *testing.T) {
+	// Room for the punctuation must not bring back shaping a growing line at
+	// every atom: a line is measured a few times whatever its length.
+	src := strings.Repeat("权限、模型、终端、历史、归档、搜索，", 40)
+	runes := utf8.RuneCountInString(src)
+	var doc markdown.Document
+	doc.Parse(src)
+	measured := 0
+	var view MarkdownView
+	view.Layout(trimmingMarkdownCanvas(&measured), MarkdownStyle{Size: 12}, &doc, 1200)
+	if limit := 10 * runes; measured > limit {
+		t.Errorf("laying out %d characters shaped %d, want at most %d", runes, measured, limit)
 	}
 }
 
@@ -2068,6 +2137,56 @@ func TestMarkdownCodeImageDrawsAFencedBlockAsAPicture(t *testing.T) {
 		t.Errorf("in a 60 column the diagram is %vx%v, want 60x30", got.w, got.h)
 	}
 	_ = doc
+}
+
+// A picture a layout no longer shows is the garbage collector's once the view
+// is laid out again: neither the image list nor the inline scratch the view
+// reuses keeps it, whether a fenced block drew it or an inline image did. The
+// inline image comes after words, so the shorter text laid out next does not
+// write over its place in the scratch.
+func TestMarkdownReleasesThePicturesALayoutNoLongerShows(t *testing.T) {
+	for _, tc := range []struct{ name, src string }{
+		{"fenced", "```mermaid\ngraph LR\n```\n"},
+		{"inline", "one two three four five six seven eight ![diagram](d.png)\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			released := make(chan struct{}, 1)
+			pixels := make([]byte, 64*64*4)
+			runtime.AddCleanup(&pixels[0], func(chan struct{}) { released <- struct{}{} }, released)
+			bitmap := gfx.Bitmap{Pix: pixels, Width: 64, Height: 64, Stride: 64 * 4, ID: 1}
+			pixels = nil
+			style := MarkdownStyle{Size: 12,
+				CodeImage: func(string, string) (gfx.Bitmap, float32, bool) { return bitmap, 1, true },
+				Image:     func(string) (gfx.Bitmap, bool) { return bitmap, true },
+			}
+			var doc markdown.Document
+			doc.Parse(tc.src)
+			view := &MarkdownView{}
+			view.Layout(markdownCanvas(), style, &doc, 300)
+			if len(view.images) != 1 {
+				t.Fatalf("images = %+v, want the picture laid out", view.images)
+			}
+			// The picture is gone from the document, and the hooks no longer
+			// hold it.
+			bitmap = gfx.Bitmap{}
+			doc.Parse("x\n")
+			view.Layout(markdownCanvas(), style, &doc, 300)
+			if len(view.images) != 0 {
+				t.Fatalf("images = %+v after the picture was removed", view.images)
+			}
+			for range 20 {
+				runtime.GC()
+				select {
+				case <-released:
+					runtime.KeepAlive(view)
+					return
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+			runtime.KeepAlive(view)
+			t.Fatal("the picture is still reachable from the view after a layout without it")
+		})
+	}
 }
 
 func TestMarkdownImagesInsideHeadingsListsQuotesAndTables(t *testing.T) {

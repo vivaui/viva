@@ -78,10 +78,8 @@ type cardDemo struct {
 	body   func()
 }
 
-var cardDemos = map[*State]*cardDemo{}
-
 func cardDemoFor(state *State) *cardDemo {
-	if demo := cardDemos[state]; demo != nil {
+	if demo := state.models().card; demo != nil {
 		return demo
 	}
 	demo := &cardDemo{}
@@ -90,7 +88,7 @@ func cardDemoFor(state *State) *cardDemo {
 		ui.Text("0").FontSize(28).Bold()
 		ui.Text("idle GPU submissions").FontSize(demo.theme.Metrics.FontSizeS).Muted()
 	}
-	cardDemos[state] = demo
+	state.models().card = demo
 	return demo
 }
 

@@ -51,14 +51,12 @@ type inputTagDemo struct {
 	bound bool
 }
 
-var inputTagDemos = map[*State]*inputTagDemo{}
-
 func inputTagDemoFor(state *State) *inputTagDemo {
-	if demo := inputTagDemos[state]; demo != nil {
+	if demo := state.models().inputTag; demo != nil {
 		return demo
 	}
 	demo := &inputTagDemo{t: inputtag.New().FieldID(inputTagField), tags: []string{"build-01", "db-primary"}}
-	inputTagDemos[state] = demo
+	state.models().inputTag = demo
 	return demo
 }
 

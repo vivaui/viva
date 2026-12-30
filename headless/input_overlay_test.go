@@ -159,3 +159,41 @@ func TestProtocolRecordTakesInputAfterTheFramesPerSecond(t *testing.T) {
 		t.Fatalf("an unknown option was answered with %q", lines[2])
 	}
 }
+
+func TestInputAtFrozenTimeRetainsBlendingAndLatestKeys(t *testing.T) {
+	s, err := Open(stillApp(), nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.markKeys("old")
+	s.markPointer(60, 35)
+	s.markPointer(60, 35)
+	s.markKeys("new")
+	s.markPointer(80, 45)
+	frame := s.drawInput(app.Snapshot{})
+	if len(frame.Primitives) != 7 || len(frame.Labels) != 1 || frame.Labels[0].Value != "new" ||
+		frame.Primitives[0].Bounds != frame.Primitives[2].Bounds || frame.Primitives[0].Bounds == frame.Primitives[4].Bounds {
+		t.Fatal("lost a ripple, changed paint order or showed stale keys")
+	}
+	for range 100000 {
+		s.markPointer(80, 45)
+	}
+	if len(s.marks) != 2 || s.marks[1].presses != 100001 {
+		t.Fatalf("stored %d ripple groups", len(s.marks))
+	}
+	if err := s.Wait(rippleLife); err != nil {
+		t.Fatal(err)
+	}
+	frame = s.drawInput(s.Snapshot())
+	if len(s.marks) != 0 || len(frame.Labels) != 1 || frame.Labels[0].Value != "new" {
+		t.Fatal("ripple and key lifetimes were conflated")
+	}
+	if err := s.Wait(keysLife); err != nil {
+		t.Fatal(err)
+	}
+	s.markPointer(80, 45)
+	if s.keysText != "" || len(s.marks) != 1 {
+		t.Fatal("expired inputs were retained")
+	}
+}

@@ -1,6 +1,7 @@
 package text
 
 import (
+	"strings"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/internal/bidi"
@@ -39,7 +40,21 @@ func (editor *Editor) visualStep(caret, direction int) (int, bool) {
 	}
 	lineStart, lineEnd := editor.runes.LineStart(caret), editor.runes.LineEnd(caret)
 	lineOffset := editor.runes.ByteOffset(lineStart)
-	line := editor.String()[lineOffset:editor.runes.ByteOffset(lineEnd)]
+	lineLimit := editor.runes.ByteOffset(lineEnd)
+	var line string
+	if editor.textValid || lineLimit-lineOffset == editor.runes.Bytes() {
+		line = editor.String()[lineOffset:lineLimit]
+	} else if editor.runes.visualOffset == lineOffset && len(editor.runes.visualLine) == lineLimit-lineOffset {
+		line = editor.runes.visualLine
+	} else {
+		// A movement after typing must not rebuild an immutable snapshot
+		// of the whole document just to resolve one line.
+		var b strings.Builder
+		b.Grow(lineLimit - lineOffset)
+		editor.runes.WriteBytes(&b, lineOffset, lineLimit)
+		line = b.String()
+		editor.runes.visualOffset, editor.runes.visualLine = lineOffset, line
+	}
 	if !bidi.NeedsBidi(line) {
 		return 0, false
 	}

@@ -57,6 +57,13 @@ type hitMetrics struct {
 	IsText, Trimmed  int32
 }
 
+// clusterMetrics is DWRITE_CLUSTER_METRICS.
+type clusterMetrics struct {
+	Width  float32
+	Length uint16 // in UTF-16 units
+	Flags  uint16
+}
+
 // shapedLine is a line DirectWrite has laid out.
 type shapedLine struct {
 	layout uintptr
@@ -493,6 +500,11 @@ func (engine *textEngine) ensureTables(line *shapedLine, value string) error {
 	}
 	unitAt[n], byteAt[unit] = int32(unit), int32(n)
 
+	if !tables.bidi && line.clusterTables(tables, byteAt) {
+		line.tables = tables
+		return nil
+	}
+
 	for start := 0; start < n; {
 		position := uint32(unitAt[start])
 		var x, y float32
@@ -550,6 +562,43 @@ func (engine *textEngine) ensureTables(line *shapedLine, value string) error {
 	}
 	line.tables = tables
 	return nil
+}
+
+// clusterTables fills the tables of a left-to-right line from its clusters'
+// advances, which DirectWrite hands over in one call. Asking for the caret of each
+// cluster instead has it walk the line from the start every time, 30 ms for a line
+// of ten thousand characters. It reports false when the clusters do not add up to
+// the line, with the tables partly written.
+func (line *shapedLine) clusterTables(tables *lineTables, byteAt []int32) bool {
+	units := len(byteAt) - 1
+	clusters := make([]clusterMetrics, units)
+	var count uint32
+	if err := hresult(comCall3(line.layout, writeGetClusterMetrics, uintptr(unsafe.Pointer(&clusters[0])), uintptr(units), uintptr(unsafe.Pointer(&count)))); err != nil || int(count) > units {
+		return false
+	}
+	unit, x := 0, float64(0)
+	for _, cluster := range clusters[:count] {
+		next := unit + int(cluster.Length)
+		if next <= unit || next > units {
+			return false
+		}
+		start, end := byteAt[unit], byteAt[next]
+		if end <= start {
+			return false // it splits a surrogate pair
+		}
+		for at := start; at < end; at++ {
+			tables.cluster[at] = start
+		}
+		tables.next[start] = end
+		tables.caret[start] = float32(x)
+		x += float64(cluster.Width)
+		tables.boxLeft[start] = tables.caret[start]
+		tables.boxWidth[start] = float32(x) - tables.caret[start]
+		unit = next
+	}
+	last := byteAt[units]
+	tables.cluster[last], tables.caret[last] = last, float32(x)
+	return unit == units
 }
 
 func nextRuneStart(value string, from int) int {

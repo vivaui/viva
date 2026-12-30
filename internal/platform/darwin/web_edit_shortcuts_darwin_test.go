@@ -1,5 +1,3 @@
-//go:build darwin && !ios
-
 package darwin
 
 import (
@@ -14,6 +12,10 @@ func TestWebViewEditShortcutsReachFocusedPage(t *testing.T) {
 
 func TestWebViewFileInput(t *testing.T) {
 	runWebFixture(t, "web_file_input")
+}
+
+func TestWebViewRoundedCut(t *testing.T) {
+	runWebFixture(t, "web_rounded_cut")
 }
 
 func runWebFixture(t *testing.T, name string) {

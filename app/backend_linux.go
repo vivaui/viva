@@ -20,7 +20,8 @@ func runNativeApplication(start platform.ApplicationStart) error {
 
 func windowShellCapabilities() Capability {
 	if linuxplatform.UsingWayland() {
-		return 0
+		// Wayland composites per-pixel alpha but has no standard blur protocol.
+		return capabilityFileDrag | capabilityTransparentWindow
 	}
 	return capabilityFileDrag | capabilityTransparentWindow | capabilityWindowBlur | capabilityWindowBlurRadius
 }

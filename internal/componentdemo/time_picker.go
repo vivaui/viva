@@ -36,10 +36,8 @@ type timePickerDemo struct {
 	a, b         timepicker.Value
 }
 
-var timePickerDemos = map[*State]*timePickerDemo{}
-
 func timePickerDemoFor(state *State) *timePickerDemo {
-	if demo := timePickerDemos[state]; demo != nil {
+	if demo := state.models().timePicker; demo != nil {
 		return demo
 	}
 	demo := &timePickerDemo{
@@ -52,7 +50,7 @@ func timePickerDemoFor(state *State) *timePickerDemo {
 		demo.basic.Units("时", "分", "秒")
 		demo.exact.Units("时", "分", "秒")
 	}
-	timePickerDemos[state] = demo
+	state.models().timePicker = demo
 	return demo
 }
 

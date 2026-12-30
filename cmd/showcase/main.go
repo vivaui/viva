@@ -7,7 +7,6 @@ import (
 	"log"
 
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/gallery"
 )
 
@@ -15,7 +14,7 @@ func main() {
 	showcase := gallery.New()
 	showcase.EnableTextEditing()
 	theme := showcase.Theme()
-	var canvas gfx.Canvas
+	defer showcase.Close()
 	var nativeInput app.TextInput
 	resolveTextInput := func(context app.TextInputContext) *app.TextInput {
 		editor, ok := showcase.TextEditor(context.ID)
@@ -26,7 +25,7 @@ func main() {
 		nativeInput = app.TextInput{Editor: editor}
 		return &nativeInput
 	}
-	showcase.Paint(&canvas, gfx.Size{Width: gallery.DefaultWidth, Height: gallery.DefaultHeight})
+
 	if err := app.RunCanvas(app.Config{
 		Title:  "Viva · component gallery",
 		Width:  gallery.DefaultWidth,
@@ -58,7 +57,7 @@ func main() {
 				return nil
 			},
 		},
-	}, &canvas); err != nil {
+	}, nil); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -58,3 +58,34 @@ func TestTextFieldOnKeyNeedsATextField(t *testing.T) {
 		ui.Column().OnKey(func(gfx.KeyEvent) gfx.EventResult { return gfx.EventResult{} })
 	})
 }
+
+func TestTextAreaOnKeyPreservesEditing(t *testing.T) {
+	var field ui.Field
+	var claimed int
+	routeEnter := false
+	d := openPage(t, func() {
+		ui.TextArea(&field, "Draft", "").Height(120).EnterRouting(routeEnter).OnKey(func(event gfx.KeyEvent) gfx.EventResult {
+			if event.Key == gfx.KeyUp || event.Key == gfx.KeyEnter {
+				claimed++
+				return gfx.EventResult{Handled: true}
+			}
+			return gfx.EventResult{}
+		})
+	})
+	d.click("Draft")
+	d.typeText("a")
+	d.key(gfx.KeyEnter)
+	d.typeText("b")
+	d.key(gfx.KeyUp)
+	if field.Text() != "a\nb" || claimed != 1 || field.GetEditor().Caret() != 3 {
+		t.Fatalf("claimed Up: %q, caret %d, claimed %d", field.Text(), field.GetEditor().Caret(), claimed)
+	}
+	field.Select(1, 1)
+	routeEnter = true
+	d.repaint()
+	d.key(gfx.KeyDown)
+	d.key(gfx.KeyEnter)
+	if field.GetEditor().Caret() != 3 || field.Text() != "a\nb" || claimed != 2 {
+		t.Fatalf("unclaimed Down and routed Enter: %q, caret %d, claimed %d", field.Text(), field.GetEditor().Caret(), claimed)
+	}
+}

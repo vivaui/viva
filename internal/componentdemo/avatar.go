@@ -162,14 +162,10 @@ type avatarDemo struct {
 	group                                 *avatar.Group
 }
 
-// avatarDemos is keyed by State because the constrained demo model has no field
-// for these controls; a State is painted on one thread at a time.
-var avatarDemos = map[*State]*avatarDemo{}
-
 func (state *State) initializeAvatar() { avatarDemoFor(state) }
 
 func avatarDemoFor(state *State) *avatarDemo {
-	if demo := avatarDemos[state]; demo != nil {
+	if demo := state.models().avatar; demo != nil {
 		return demo
 	}
 	demo := &avatarDemo{
@@ -180,7 +176,7 @@ func avatarDemoFor(state *State) *avatarDemo {
 		photo:    avatar.New(),
 		group:    avatar.NewGroup(),
 	}
-	avatarDemos[state] = demo
+	state.models().avatar = demo
 	return demo
 }
 

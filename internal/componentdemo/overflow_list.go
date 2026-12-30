@@ -32,10 +32,8 @@ type overflowListDemo struct {
 	items []overflowlist.Item
 }
 
-var overflowListDemos = map[*State]*overflowListDemo{}
-
 func overflowListDemoFor(state *State) *overflowListDemo {
-	if demo := overflowListDemos[state]; demo != nil {
+	if demo := state.models().overflowList; demo != nil {
 		return demo
 	}
 	demo := &overflowListDemo{rows: [3]*overflowlist.OverflowList{overflowlist.New(), overflowlist.New(), overflowlist.New()}}
@@ -43,7 +41,7 @@ func overflowListDemoFor(state *State) *overflowListDemo {
 	for i, name := range [...]string{"Upload", "New file", "New folder", "Refresh", "Follow", "Download", "Delete"} {
 		demo.items = append(demo.items, overflowlist.Item{Label: name, Icon: icons[i], Disabled: name == "Delete"})
 	}
-	overflowListDemos[state] = demo
+	state.models().overflowList = demo
 	return demo
 }
 

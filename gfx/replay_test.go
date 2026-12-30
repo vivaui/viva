@@ -713,3 +713,88 @@ func TestReplayKeepsTheTextOfAHitAfterOthers(t *testing.T) {
 	}
 	t.Fatal("the replayed hit is missing")
 }
+
+func TestReplayPlainRowsPreservesMarks(t *testing.T) {
+	var canvas Canvas
+	canvas.KeepPrevious(true)
+	bounds := Rect{X: 1, Y: 2, Width: 80, Height: 27}
+	start := func(prefix bool) Mark {
+		canvas.Reset()
+		canvas.BeginFrame()
+		canvas.Clip(Rect{Width: 120, Height: 90})
+		canvas.PushLayer(2)
+		canvas.PushFocusScope(Item(70))
+		if prefix {
+			canvas.Fill(bounds, RGB(1, 2, 3))
+			canvas.HitWithLabel(Item(4), bounds, "prefix")
+		} else {
+			canvas.Label("prefix", bounds, TextStyle{Size: 12})
+		}
+		return canvas.Mark()
+	}
+	finish := func() { canvas.PopFocusScope(); canvas.PopLayer(); canvas.Unclip(); canvas.EndFrame() }
+	first := start(false)
+	canvas.Fill(bounds, RGB(10, 20, 30))
+	canvas.order += 3
+	canvas.Label("replay", bounds, TextStyle{Size: 13})
+	canvas.HitWithLabel(Item(7), bounds, "row")
+	part := canvas.SpanSince(first)
+	finish()
+	for i := range 5 {
+		prefix := i%2 == 0
+		from := start(prefix)
+		if from.order != part.from.order {
+			t.Fatal("test requires matching paint order")
+		}
+		next, ok := canvas.Replay(part)
+		if !ok || next.from != from || next.to != canvas.Mark() || next.to.order-next.from.order != part.to.order-part.from.order {
+			t.Fatal("incorrect origin or end of a copied row")
+		}
+		if canvas.Texts()[from.texts].Value != "replay" || canvas.Hits()[from.hits].ID != Item(7) || canvas.Rectangles()[from.rectangles].Color != RGB(10, 20, 30) {
+			t.Fatal("row copied at wrong offset")
+		}
+		canvas.Fill(bounds, RGB(5, 5, 5))
+		if canvas.Rectangles()[next.to.rectangles].Order <= canvas.Texts()[from.texts].Order {
+			t.Fatal("paint order did not advance")
+		}
+		finish()
+		part = next
+	}
+}
+
+func BenchmarkReplayPlainRows(b *testing.B) {
+	var c Canvas
+	c.KeepPrevious(true)
+	c.Reset()
+	c.BeginFrame()
+	var rows [32]Span
+	for i := range rows {
+		r := Rect{Y: float32(i * 32), Width: 160, Height: 32}
+		start := c.Mark()
+		c.Fill(r, RGB(1, 2, 3))
+		c.Label("item", r, TextStyle{Size: 13})
+		c.HitWithLabel(Item(i+1), r, "item")
+		rows[i] = c.SpanSince(start)
+	}
+	c.EndFrame()
+	for pass := 0; pass < 2; pass++ {
+		n := 1
+		if pass == 1 {
+			b.ReportAllocs()
+			b.ResetTimer()
+			n = b.N
+		}
+		for range n {
+			c.Reset()
+			c.BeginFrame()
+			for i := range rows {
+				next, ok := c.Replay(rows[i])
+				if !ok {
+					b.Fatal("lost row")
+				}
+				rows[i] = next
+			}
+			c.EndFrame()
+		}
+	}
+}

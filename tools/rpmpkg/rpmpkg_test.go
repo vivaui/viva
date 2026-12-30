@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/tools/debpkg"
+	"github.com/vivaui/viva/tools/desktopentry"
 	"github.com/vivaui/viva/tools/tarball"
 )
 
@@ -69,13 +70,18 @@ func TestLeadMagicAndNEVR(t *testing.T) {
 }
 
 func TestCPIONamesAndTrailer(t *testing.T) {
-	files := installedFiles(sample().mustFiles(t))
+	pkg := sample()
+	pkg.App.Locales = desktopentry.Locales{"fr": {Comment: "Une application de test"}}
+	files := installedFiles(pkg.mustFiles(t))
 	archive := cpioArchive(files, 0)
 	if !bytes.HasPrefix(archive, []byte("070701")) {
 		t.Fatalf("payload does not start with a newc header: %q", archive[:6])
 	}
 	if !bytes.Contains(archive, []byte("./usr/bin/lithe_desktop\x00")) {
 		t.Fatal("payload does not name the program ./usr/bin/lithe_desktop")
+	}
+	if !bytes.Contains(archive, []byte("Comment[fr]=Une application de test\n")) {
+		t.Fatal("payload is missing the localized desktop comment")
 	}
 	if !bytes.Contains(archive, []byte("TRAILER!!!\x00")) {
 		t.Fatal("payload has no TRAILER!!! entry")

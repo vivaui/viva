@@ -149,6 +149,10 @@ type painter struct {
 	// controls draws the window buttons of a custom titlebar, on platforms where
 	// Viva does; it is nil otherwise.
 	controls *windowControls
+	// windowBorderColor is read on each paint to outline a custom-titlebar
+	// window on platforms where Viva draws the border (Linux).
+	windowBorderColor func() Color
+	maximized         bool
 	// edge is the window edge the pointer is over, for the resize cursor, on a
 	// window whose frame Viva draws (the system supplies the cursor elsewhere).
 	edge platform.WindowEdge
@@ -232,6 +236,7 @@ func newPainterWithClock(canvas *gfx.Canvas, config *Config, clock func() time.D
 	}
 	painter := &painter{
 		paint:           config.Paint,
+		maximized:       config.Maximized,
 		onPointer:       config.OnPointer,
 		onKey:           config.OnKey,
 		onDeactivate:    config.OnDeactivate,
@@ -274,6 +279,7 @@ func newPainterWithClock(canvas *gfx.Canvas, config *Config, clock func() time.D
 	painter.customTitlebar = config.WindowMode == WindowCustomTitlebar
 	if painter.customTitlebar {
 		painter.titlebarStrip = (platform.Config{TitlebarHeight: config.TitlebarHeight}).TitlebarStrip()
+		painter.windowBorderColor = config.WindowBorderColor
 		if controlsDrawnByViva {
 			painter.controls = newWindowControls(config)
 		}
@@ -551,15 +557,11 @@ func (painter *painter) pointerAtInside() bool {
 // updateHover resolves the pointer against the current routing regions. Press
 // capture and application pointer events are independent of this lookup.
 func (painter *painter) updateHover(inside, secondaryPress bool) bool {
-	var hit input.Region
-	var onSurface bool
+	var hit input.PointerHit
 	if inside {
-		hit, _, onSurface = painter.focus.Router().PointerAt(painter.pointerAt.X, painter.pointerAt.Y, secondaryPress)
+		hit = painter.focus.Router().PointerAt(painter.pointerAt.X, painter.pointerAt.Y, secondaryPress)
 	}
-	var disabled gfx.ID
-	if inside {
-		disabled = painter.focus.Router().DisabledAt(painter.pointerAt.X, painter.pointerAt.Y)
-	}
+	onSurface, disabled := hit.OnSurface, hit.HoveredDisabled
 	changed := painter.pointer.Hovered() != hit.Target || painter.pointer.HoveredRole() != hit.Role || painter.onSurface != onSurface ||
 		painter.pointer.HoveredDisabled() != disabled
 	painter.pointer.SetHovered(hit.Target)
@@ -575,10 +577,9 @@ func (painter *painter) updateHover(inside, secondaryPress bool) bool {
 // puts the caret there and a drag extends the selection from it; a Shift press
 // stretches the selection's fixed end to the click, from the caret when nothing
 // is selected. A finger's press places it in any field: the platform editor reads
-// the mouse only, and a phone has none. A finger held on a field selects the word
-// under it, as a phone's text field does. A press that has just moved the focus
-// into a one-line field is placed here
-// too (focusing): the platform editor was installed for the previous owner when the press
+// only mouse events. Holding a finger on a field selects the word under it.
+// A press that just focused a one-line field is handled here too (focusing).
+// The platform editor was installed for the previous owner when the press
 // arrived, so it never saw that press and the caret would stay where the field's value
 // left it. Later presses on the field, and their drags, are the platform editor's again.
 // It reports whether the selection changed.
@@ -1253,9 +1254,15 @@ func (painter *painter) deliverClick(id gfx.ID, info gfx.ClickInfo) bool {
 	if !painter.canClick() {
 		return false
 	}
-	painter.canvas.BeginEventPass(id, info)
-	painter.paintCanvas()
-	painter.canvas.EndEventPass()
+	if painter.canvas.ClickNeedsOnlyDeclaration(id) {
+		painter.canvas.BeginClickDeclaration(id, info)
+		painter.paintCanvas()
+		painter.canvas.EndClickDeclaration()
+	} else {
+		painter.canvas.BeginEventPass(id, info)
+		painter.paintCanvas()
+		painter.canvas.EndEventPass()
+	}
 	painter.canvas.RunAfterPaint()
 	painter.focus.Carry(painter.canvas)
 	return true
@@ -1539,7 +1546,10 @@ func (painter *painter) paintCanvas() {
 		return
 	}
 	painter.enterTextFocus()
-	painter.canvas.Reset()
+	declaring := painter.canvas.DeclaringClick() // the last paint stays as it is
+	if !declaring {
+		painter.canvas.Reset()
+	}
 	if painter.scale > 0 {
 		painter.canvas.SetPixelScale(painter.scale)
 	}
@@ -1560,13 +1570,20 @@ func (painter *painter) paintCanvas() {
 	if painter.trace != nil {
 		started = time.Now()
 	}
-	painter.canvas.BeginFrame()
+	if !declaring {
+		painter.canvas.BeginFrame()
+	}
 	painter.painting = true
 	painter.paint(painter.canvas, painter.size)
-	if painter.controls != nil && !painter.fullscreen {
-		painter.controls.paint(painter.canvas, painter.size)
+	if !declaring {
+		if windowBorderDrawnByViva && painter.customTitlebar && painter.windowBorderColor != nil {
+			paintWindowBorder(painter.canvas, painter.size, painter.windowBorderColor, painter.windowMaximized(), painter.fullscreen)
+		}
+		if painter.controls != nil && !painter.fullscreen {
+			painter.controls.paint(painter.canvas, painter.size)
+		}
+		painter.canvas.EndFrame()
 	}
-	painter.canvas.EndFrame()
 	painter.painting = false
 	if reasons := painter.deferredReasons; reasons != 0 {
 		painter.deferredReasons = 0
@@ -1775,8 +1792,7 @@ func (painter *painter) applyCursor(next Cursor, image *gfx.CursorImage) error {
 			}
 		}
 	} else if painter.setCursor != nil {
-		// A target with no pointer to shape, a phone's, answers ErrUnsupported: there is
-		// nothing to show, and the window goes on.
+		// A backend without a cursor can decline the request.
 		if err := painter.setCursor(next); err != nil && !errors.Is(err, ErrUnsupported) {
 			return err
 		}
@@ -1805,6 +1821,8 @@ func cursorFromHit(cursor gfx.PointerCursor) Cursor {
 		return CursorResizeNESW
 	case gfx.PointerCursorNotAllowed:
 		return CursorNotAllowed
+	case gfx.PointerCursorGrab:
+		return CursorGrab
 	case gfx.PointerCursorGrabbing:
 		return CursorGrabbing
 	case gfx.PointerCursorHidden:

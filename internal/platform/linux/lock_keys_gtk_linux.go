@@ -1,5 +1,3 @@
-//go:build linux && !android
-
 package linux
 
 // noteLockKeys records the lock keys in effect in the state of a GDK event.

@@ -97,10 +97,10 @@ func TestIconOnlyTabKeepsItsAccessibleName(t *testing.T) {
 		t.Fatalf("icon-only tabs lost their hover descriptions: %+v", hits)
 	}
 	canvas.Reset()
-	BeginTabs(&canvas, theme, gfx.Rect{}, nil, gfx.ID{}).Fit()
+	strip := BeginTabs(&canvas, theme, gfx.Rect{}, options, gfx.ID{}).Fit()
 	for index, option := range options {
 		width := tabsTriggerPad*2 + theme.Metrics.FontSizeM
-		if got := (Tabs{canvas: &canvas, theme: theme, options: options, fit: true}).contentWidth(option) + tabsTriggerPad*2; got != width {
+		if got := strip.contentWidth(option) + tabsTriggerPad*2; got != width {
 			t.Fatalf("tab %d icon-only Fit width=%v want %v", index, got, width)
 		}
 	}

@@ -265,3 +265,38 @@ func BenchmarkSurfaceDrawPixels(b *testing.B) {
 		surface.DrawPixels(&canvas, Point{X: 10, Y: 20})
 	}
 }
+
+func TestSurfaceDropsOversizedAndUnusedTiles(t *testing.T) {
+	var surface Surface
+	surface.Resize(3840, 2160)
+	for _, size := range [][2]int{{1920, 1080}, {800, 600}, {0, 0}} {
+		w, h := size[0], size[1]
+		surface.Resize(w, h)
+		var retained int
+		for i, tile := range surface.tiles[:cap(surface.tiles)] {
+			if i >= len(surface.tiles) && tile.pix != nil {
+				t.Fatal("offscreen tile still owns pixels")
+			}
+			retained += cap(tile.pix)
+		}
+		if retained > 2*w*h*4 {
+			t.Fatalf("%dx%d retains %d bytes", w, h, retained)
+		}
+		if w > 0 {
+			surface.Update(w-1, h-1, 1, 1, patch(1, 1, 1, 2, 3), 4)
+			if got := pixelAt(t, &surface, w-1, h-1); got != [4]byte{1, 2, 3, 255} {
+				t.Fatalf("last tile lost an update: %v", got)
+			}
+		}
+	}
+}
+
+func BenchmarkSurfaceResizeNearby(b *testing.B) {
+	var s Surface
+	s.Resize(1920, 1080)
+	b.ReportAllocs()
+	for b.Loop() {
+		s.Resize(1919, 1079)
+		s.Resize(1920, 1080)
+	}
+}

@@ -422,6 +422,7 @@ func TestABorderInAFadingOverlayKeepsItsCornersAndLeavesItsInteriorToTheFill(t *
 
 func TestAFadingBorderRingKeepsItsClipAndPaintOrder(t *testing.T) {
 	var canvas Canvas
+	canvas.SetPixelScale(1.5) // a one-device-pixel inset is 2/3 of a point
 	frames := newTestFrames(&canvas)
 	clip := Rect{X: 1, Y: 2, Width: 90, Height: 30}
 	frames.at(0, func() {
@@ -433,7 +434,10 @@ func TestAFadingBorderRingKeepsItsClipAndPaintOrder(t *testing.T) {
 		canvas.EndPresence()
 	})
 	triangles := canvas.Triangles()
-	if len(triangles) < 2 || triangles[len(triangles)-1].Color.Blue != 1 {
+	if len(triangles) < 2 {
+		t.Fatal("the fading field lost its border ring at fractional scale")
+	}
+	if triangles[len(triangles)-1].Color.Blue != 1 {
 		t.Fatal("the border ring moved above a primitive painted after the field")
 	}
 	for _, triangle := range triangles[:len(triangles)-1] {
@@ -447,7 +451,7 @@ func BenchmarkVectorizeRoundedBorderDuringFade(b *testing.B) {
 	var canvas Canvas
 	paint := func() {
 		canvas.RoundedBorder(Rect{Width: 320, Height: 36}, 6, 1, Color{Red: 1, Alpha: 1}, Color{Alpha: 1})
-		vectorizeBorderBackings(&canvas, 0)
+		vectorizeBorderBackings(&canvas, 0, nil)
 	}
 	paint()
 	b.ReportAllocs()
@@ -492,5 +496,305 @@ func TestPresenceMovesAQuadLabel(t *testing.T) {
 	}
 	if texts[0].Tint != quad.Tint {
 		t.Fatalf("tint = %+v, want the caller's %+v (the fade is in the label colour)", texts[0].Tint, quad.Tint)
+	}
+}
+
+func TestPresenceFollowsCubicBezierMotion(t *testing.T) {
+	var canvas Canvas
+	frames := newTestFrames(&canvas)
+	motion := CubicBezierMotion(100*time.Millisecond, 0.3, 1.5, 0.3, 1)
+	curve := CubicBezier(0.3, 1.5, 0.3, 1)
+	presence := Presence{
+		Motion:   motion,
+		Fade:     true,
+		SlideIn:  Point{X: 100},
+		SlideOut: Point{X: 100},
+	}
+	step := func(at time.Duration, open bool) (x, alpha float32, ok bool) {
+		canvas.Reset()
+		frames.at(at, func() {
+			if open {
+				canvas.BeginPresence(Item(1), 0, presence, Point{})
+				canvas.Fill(Rect{Width: 20, Height: 20}, Color{Alpha: 1})
+				canvas.EndPresence()
+			}
+		})
+		if len(canvas.Rectangles()) == 0 {
+			return 0, 0, false
+		}
+		r := canvas.Rectangles()[0]
+		return r.Bounds.X, r.Color.Alpha, true
+	}
+
+	step(0, true)
+	// Mid-entrance with overshoot curve: progress > 1 slides slightly past 0,
+	// while alpha stays clamped to [0, 1].
+	x, alpha, ok := step(50*time.Millisecond, true)
+	progress := curve(0.5)
+	if !ok || progress <= 1 {
+		t.Fatalf("expected overshoot curve progress > 1 at 0.5, got %v (ok=%v)", progress, ok)
+	}
+	if wantX := 100 * (1 - progress); math.Abs(float64(x-wantX)) > 1e-4 {
+		t.Fatalf("entering slide x = %v, want %v", x, wantX)
+	}
+	if alpha != 1 {
+		t.Fatalf("entering overshoot alpha = %v, want clamped 1", alpha)
+	}
+	// Settle at end, then close at 100ms+... (first unseen frame starts leaving)
+	// and sample 30ms into the exit.
+	step(100*time.Millisecond, true)
+	step(130*time.Millisecond, false)
+	x, alpha, ok = step(140*time.Millisecond, false)
+	earlyExit := 1 - curve(0.1)
+	if !ok || earlyExit <= 0 || earlyExit >= 1 {
+		t.Fatalf("expected early exit progress in (0, 1), got %v (ok=%v)", earlyExit, ok)
+	}
+	if wantX := 100 * (1 - earlyExit); math.Abs(float64(x-wantX)) > 1e-4 {
+		t.Fatalf("early leaving slide x = %v, want %v", x, wantX)
+	}
+	if math.Abs(float64(alpha-earlyExit)) > 1e-4 {
+		t.Fatalf("early leaving alpha = %v, want %v", alpha, earlyExit)
+	}
+	x, alpha, ok = step(160*time.Millisecond, false)
+	exitProgress := 1 - curve(0.3)
+	if !ok {
+		t.Fatal("leaving overlay was not painted")
+	}
+	if wantX := 100 * (1 - exitProgress); math.Abs(float64(x-wantX)) > 1e-4 {
+		t.Fatalf("leaving slide x = %v, want %v", x, wantX)
+	}
+	if exitProgress >= 0 {
+		t.Fatalf("expected overshoot exit progress < 0 at 0.3, got %v", exitProgress)
+	}
+	if alpha != 0 {
+		t.Fatalf("leaving overshoot alpha = %v, want clamped 0", alpha)
+	}
+}
+
+func TestPresenceScaleFollowsBezierOvershoot(t *testing.T) {
+	p := Presence{Scale: 0.8, SlideIn: Point{X: 100}, Fade: true}
+	progress := CubicBezier(0.3, 1.5, 0.3, 1)(0.5)
+	tr := p.transform(Point{}, progress, false)
+	want := p.Scale + (1-p.Scale)*progress
+	if tr.scale != want {
+		t.Fatalf("progress=%v slide=%v alpha=%v scale=%v unclamped=%v", progress, tr.offset.X, tr.alpha, tr.scale, want)
+	}
+}
+
+func TestBezierScaleKeepsGeometryAndAnchorsTogether(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		from, y, want float32
+	}{
+		// With both x controls at 0.5, the midpoint is 0.125 + 0.75*y.
+		{"grow below zero", 0.1, -0.5, 0},
+		{"grow through zero", 0.2, -0.5, 0},
+		{"grow past target", 0.5, 1.5, 1.125},
+		{"shrink below zero", 6, 1.5, 0},
+		{"shrink past target", 2, 1.5, 0.75},
+		{"default scale", 0, -0.5, 1},
+	} {
+		for _, pose := range []bool{false, true} {
+			kind := "presence"
+			if pose {
+				kind = "pose"
+			}
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				var canvas Canvas
+				frames := newTestFrames(&canvas)
+				motion := CubicBezierMotion(100*time.Millisecond, 0.5, tc.y, 0.5, tc.y)
+				id := Item(1)
+				pivot := Point{X: 40, Y: 20}
+				bounds := Rect{Width: 80, Height: 40}
+				frame := func(at time.Duration, target float32) {
+					canvas.Reset()
+					frames.at(at, func() {
+						if pose {
+							canvas.BeginPose(id, 0, Pose{Scale: target}, motion, pivot)
+						} else {
+							canvas.BeginPresence(id, 0, Presence{Scale: tc.from, Motion: motion}, pivot)
+						}
+						canvas.Rounded(bounds, 4, Color{Alpha: 1})
+						canvas.Label("test", bounds, TextStyle{Size: 12, Color: Color{Alpha: 1}})
+						canvas.Hit(id, bounds)
+						if pose {
+							canvas.EndPose()
+						} else {
+							canvas.EndPresence()
+						}
+					})
+				}
+				if pose {
+					frame(0, tc.from)
+				}
+				frame(time.Second, 1)
+				frame(time.Second+50*time.Millisecond, 1)
+				want := Rect{X: pivot.X * (1 - tc.want), Y: pivot.Y * (1 - tc.want), Width: bounds.Width * tc.want, Height: bounds.Height * tc.want}
+				if r := canvas.Rectangles()[0]; r.Bounds != want || r.Radius != 4*tc.want {
+					t.Fatalf("painted bounds %v, radius %v, want %v, %v", r.Bounds, r.Radius, want, 4*tc.want)
+				}
+				if anchor, moving := canvas.HitPresenceRect(0, bounds); moving != (tc.want != 1) || moving && anchor != want {
+					t.Fatalf("native anchor %v, moving %v, want %v", anchor, moving, want)
+				}
+				if tc.want == 0 && canvas.Texts()[0].Style.Color.Alpha != 0 {
+					t.Fatal("a collapsed panel left a visible label")
+				}
+				frame(time.Second+100*time.Millisecond, 1)
+				if canvas.Rectangles()[0].Bounds != bounds || canvas.Animating() || canvas.Texts()[0].Style.Color.Alpha != 1 {
+					t.Fatal("the panel did not recover at the end of the curve")
+				}
+			})
+		}
+	}
+}
+
+func TestCachedBorderRingMatchesInitialPaintOrder(t *testing.T) {
+	var c Canvas
+	var first []Triangle
+	for pass := 0; pass < 2; pass++ {
+		c.Reset()
+		c.BeginFrame()
+		c.appendTriangle(Point{}, Point{X: 2}, Point{Y: 2}, RGB(240, 0, 0))
+		at := len(c.Rectangles())
+		c.Clip(Rect{X: 1, Width: 76, Height: 27})
+		c.RoundedBorder(Rect{Width: 80, Height: 32}, 6, 1, RGB(80, 20, 2), RGB(200, 210, 220))
+		c.Unclip()
+		c.appendTriangle(Point{}, Point{X: 1}, Point{Y: 1}, RGB(1, 2, 3))
+		vectorizeBorderBackings(&c, at, nil)
+		c.EndFrame()
+		if len(c.triangles) < 3 {
+			t.Fatal("no ring")
+		}
+		if pass == 0 {
+			first = append(first, c.triangles...)
+			continue
+		}
+		if len(c.triangles) != len(first) {
+			t.Fatal("face count changed")
+		}
+		for i, v := range c.triangles {
+			if v != first[i] {
+				t.Fatalf("cached face %d changed: %+v vs %+v", i, v, first[i])
+			}
+		}
+	}
+}
+
+func TestPresenceSnapshotReleasesShortenedTail(t *testing.T) {
+	var c Canvas
+	var s presenceSnapshot
+	c.images = []Image{{}, {Bitmap: Bitmap{Pix: make([]byte, 64)}}}
+	c.texts = []Text{{Value: "kept"}, {Value: "discarded"}}
+	c.triangles = []Triangle{{}, {Coverage: &StrokeCoverage{}}}
+	s.capture(&c, presenceOpen{})
+	c.images = c.images[:1]
+	c.texts = c.texts[:1]
+	c.triangles = c.triangles[:1]
+	s.capture(&c, presenceOpen{})
+	if s.texts[0].Value != "kept" {
+		t.Fatal("lost retained text")
+	}
+	if s.images[:2][1].Bitmap.Pix != nil || s.texts[:2][1].Value != "" || s.triangles[:2][1].Coverage != nil {
+		t.Fatal("shorter overlay retained pixels, text or stroke coverage")
+	}
+}
+
+func TestPresenceRepeatedOpenAndExit(t *testing.T) {
+	var c Canvas
+	frames := newTestFrames(&c)
+	now := time.Duration(0)
+	cycle := func() {
+		c.Reset()
+		frames.at(now, func() { paintPanel(&c, Item(1)) })
+		c.Reset()
+		frames.at(now+time.Second, func() { paintPanel(&c, Item(1)) })
+		c.Reset()
+		frames.at(now+2*time.Second, func() {})
+		c.Reset()
+		frames.at(now+3*time.Second, func() {})
+		now += 4 * time.Second
+	}
+	cycle()
+	if allocs := testing.AllocsPerRun(100, cycle); allocs != 0 {
+		t.Fatalf("reopening a small panel allocated %g times", allocs)
+	}
+	if len(c.motion.presences) != 0 || c.Animating() || len(c.Texts()) != 0 || len(c.Hits()) != 0 {
+		t.Fatal("closed overlay remains active")
+	}
+}
+
+func TestPresenceScratchLifetime(t *testing.T) {
+	var c Canvas
+	state := &c.motion
+	s := presenceSnapshot{
+		images:    []Image{{Bitmap: Bitmap{Pix: make([]byte, 16)}}},
+		texts:     []Text{{Value: "old"}},
+		triangles: []Triangle{{Coverage: &StrokeCoverage{}}},
+	}
+	state.recyclePresence(s)
+	if s.images[0].Bitmap.Pix != nil || s.texts[0].Value != "" || s.triangles[0].Coverage != nil {
+		t.Fatal("recycled snapshot retained application data")
+	}
+	state.recyclePresence(presenceSnapshot{texts: make([]Text, 4)})
+	state.recyclePresence(presenceSnapshot{texts: make([]Text, 2)})
+	state.recyclePresence(presenceSnapshot{texts: make([]Text, maxPresenceScratch)})
+	if len(state.sparePresences) != 2 {
+		t.Fatal("scratch must be bounded to a pair")
+	}
+	c.texts = make([]Text, 1)
+	small := state.takePresenceBuffers(&c, presenceOpen{})
+	c.texts = make([]Text, 4)
+	large := state.takePresenceBuffers(&c, presenceOpen{})
+	if cap(small.texts) != 2 || cap(large.texts) != 4 || len(state.sparePresences) != 0 {
+		t.Fatal("reusing one overlay consumed another overlay's storage")
+	}
+	for _, release := range []func(){c.Shrink, func() { c.SetReduceMotion(true) }, func() { c.SetClock(nil) }} {
+		state.recyclePresence(large)
+		release()
+		if state.sparePresences != nil {
+			t.Fatal("disabled or idle canvas retained spare arrays")
+		}
+	}
+}
+
+// Compare placing generated faces during the merge with the ordinary
+// transform over a completed mesh, including the cold and cached paths.
+func TestPresenceMeshPlacementMatchesSeparateTransform(t *testing.T) {
+	for _, scale := range []float32{1, 1.5, 2} {
+		var direct, reference Canvas
+		for pass, progress := range []float32{0, .125, .5, .96, .375, -.25} {
+			p := Presence{Scale: .15, SlideIn: Point{X: 1.75, Y: -4.5}, SlideOut: Point{X: -8.25, Y: 3}, Fade: true}
+			pivot := Point{X: 30.75, Y: 21.5}
+			for _, c := range []*Canvas{&direct, &reference} {
+				c.SetPixelScale(scale)
+				c.Reset()
+				c.BeginFrame()
+				c.appendTriangle(Point{}, Point{X: 1}, Point{Y: 1}, RGB(4, 6, 8))
+				open := presenceOpen{triangles: len(c.triangles)}
+				c.Clip(Rect{X: -5, Y: -8, Width: 150, Height: 144})
+				c.RoundedBorder(Rect{Width: 110, Height: 98}, 8, 1, RGB(10, 20, 30), RGB(36, 46, 56))
+				c.AppendTriangle(Triangle{Points: [3]Point{{X: 20, Y: 23}, {X: 18, Y: 22}, {X: 21, Y: 20}}, Color: RGB(90, 91, 92), Shaded: true, Shade: [2]Color{RGB(128, 3, 7), RGB(34, 70, 100)}})
+				c.RoundedBorder(Rect{X: 12, Y: 10, Width: 76, Height: 24}, 5, 1, RGB(8, 8, 8), RGB(61, 91, 121))
+				c.appendTriangle(Point{}, Point{X: 1}, Point{Y: 1}, RGB(3, 4, 7))
+				c.Rounded(Rect{X: 14, Y: 40, Width: 72, Height: 36}, 6, RGB(18, 128, 27))
+				c.Unclip()
+				if c == &direct {
+					p.apply(c, open, pivot, progress, pass%2 == 1)
+				} else {
+					vectorizePanel(c, open, nil)
+					vectorizeBorderBackings(c, open.rectangles, nil)
+					p.transform(pivot, progress, pass%2 == 1).apply(c, open, true)
+				}
+				c.EndFrame()
+			}
+			if len(direct.triangles) < 10 || len(direct.triangles) != len(reference.triangles) {
+				t.Fatal("missing faces")
+			}
+			for i, got := range direct.triangles {
+				if got != reference.triangles[i] || i > 0 && got.Order < direct.triangles[i-1].Order {
+					t.Fatalf("scale %g pass %d face %d is misplaced or out of order", scale, pass, i)
+				}
+			}
+		}
 	}
 }

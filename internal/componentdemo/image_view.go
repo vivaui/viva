@@ -63,18 +63,14 @@ type imageViewDemo struct {
 	dragging bool
 }
 
-// imageViewDemos is keyed by State because the constrained demo model has no
-// field for this example; a State is painted on one thread at a time.
-var imageViewDemos = map[*State]*imageViewDemo{}
-
 func imageViewDemoFor(state *State) *imageViewDemo {
-	if demo := imageViewDemos[state]; demo != nil {
+	if demo := state.models().imageView; demo != nil {
 		return demo
 	}
 	demo := &imageViewDemo{state: state, zoom: 2, pan: gfx.Point{X: 18, Y: -12}}
 	demo.view.Pointer = demo.pointer
 	demo.view.Scroll = demo.scroll
-	imageViewDemos[state] = demo
+	state.models().imageView = demo
 	return demo
 }
 

@@ -289,6 +289,12 @@ func TestPartialClearColourMatchesTheClearValue(t *testing.T) {
 	}
 
 	renderer.color = platform.Color{Red: 1}
+	// Composition premultiplies the transparent clear to zero. A plain
+	// target preserves RGB even at alpha zero, which the shader cannot do.
+	if got, ok := renderer.clearInstanceColor(); !ok || got != [4]float32{} {
+		t.Fatalf("transparent composition clear = %v, %v", got, ok)
+	}
+	renderer.composition = false
 	if _, ok := renderer.clearInstanceColor(); ok {
 		t.Fatal("a clear colour with colour but no alpha cannot be written by the shader")
 	}

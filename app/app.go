@@ -128,8 +128,8 @@ type Config struct {
 	// is how a window asks for per-pixel transparency at creation. Ask
 	// CapabilityTransparentWindow first; where it is missing the window is
 	// opaque and takes the default fill. On Linux the window must be a
-	// WindowCustomTitlebar one and a compositing manager must own the screen;
-	// OnTransparentChange says whether it did.
+	// WindowCustomTitlebar one. X11 requires XCB and a compositing manager.
+	// OnTransparentChange reports whether transparency is active.
 	Transparent bool
 	// WindowTransparency selects per-pixel transparency at creation and after
 	// each requested paint, on the window thread. It takes precedence over
@@ -150,10 +150,13 @@ type Config struct {
 	OnTransparentChange func(active bool)
 	// WindowBorderColor is read on the window thread at every paint. Windows 11
 	// uses it for the system border around a custom-titlebar window; Windows 10
-	// draws a one-device-pixel border and macOS a one-point border just inside
-	// the content edge. Nil uses ClearColor. A transparent color leaves the
-	// system's border on Windows 11 and draws no border on Windows 10 or macOS.
-	// Other platforms ignore it.
+	// draws a one-device-pixel border, macOS a one-point border, and Linux a
+	// canvas.BorderWidth(1) border (one device pixel at 100%-150%, two at 200%)
+	// just inside the content edge while neither maximized nor fullscreen. Nil
+	// uses ClearColor on Windows and draws no border on macOS or Linux. A
+	// transparent or non-opaque color leaves the system's border on Windows 11
+	// and draws no inner border on Windows 10, macOS or Linux. Other platforms
+	// ignore it.
 	WindowBorderColor func() Color
 	// WindowBackdrop is read on the window thread after each paint. Windows
 	// 11 22H2+ supports all materials; Windows 10 1809 through 11 21H2 supports
@@ -430,7 +433,7 @@ func (config Config) normalize() (Config, error) {
 	}
 	color := config.ClearColor
 	if color == (Color{}) && config.WindowMode != windowPreview && !config.Transparent {
-		config.ClearColor = Color{Red: 0.055, Green: 0.065, Blue: 0.09, Alpha: 1}
+		config.ClearColor = Color(platform.DefaultClearColor())
 	} else if !validColor(color) {
 		return Config{}, fmt.Errorf("app: clear color components must be between 0 and 1")
 	}

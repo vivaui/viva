@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,7 +37,7 @@ func (a *testApp) config() app.Config {
 		ClearColor: app.Color{Red: 0.1, Green: 0.1, Blue: 0.12, Alpha: 1},
 		Paint: func(canvas *gfx.Canvas, size gfx.Size) {
 			canvas.Fill(gfx.Rect{Width: size.Width, Height: size.Height}, theme.Background)
-			if components.BeginButton(canvas, theme, gfx.Item(1), gfx.Rect{X: 16, Y: 16, Width: 120, Height: 32}).Default("Add").Clicked() {
+			if components.BeginButton(canvas, theme, gfx.Item(1), gfx.Rect{X: 16, Y: 16, Width: 120, Height: 32}).Primary("Add").Clicked() {
 				a.clicks++
 			}
 			canvas.Label("Clicks: "+string(rune('0'+a.clicks)), gfx.Rect{X: 160, Y: 22, Width: 100, Height: 20},
@@ -269,14 +270,16 @@ func TestScreenshotsAreRealPixelsAndDeterministic(t *testing.T) {
 	if first.Bounds().Dx() != 320*defaultScale || first.Bounds().Dy() != 160*defaultScale {
 		t.Fatalf("size = %v, want 320x160 at the default scale of %d", first.Bounds(), defaultScale)
 	}
-	// The background is the dark theme's, and the primary button is its
-	// blue: 25,60,184 comes straight out of the Metal pipeline.
+	// Sample the opaque interior, away from the caption and the rounded corners.
 	corner, button := first.Bounds().Max.Sub(image.Pt(40, 20)), image.Pt(30*defaultScale, 30*defaultScale)
 	if r, g, b, _ := first.At(corner.X, corner.Y).RGBA(); r>>8 > 40 || g>>8 > 40 || b>>8 > 40 {
 		t.Errorf("background is not dark: %v", first.At(corner.X, corner.Y))
 	}
-	if r, g, b, _ := first.At(button.X, button.Y).RGBA(); r>>8 != 25 || g>>8 != 60 || b>>8 != 184 {
-		t.Errorf("the primary button fill = %v, want the theme's blue 25,60,184", first.At(button.X, button.Y))
+	primary := gfx.DarkTheme().Primary
+	channel := func(v float32) uint8 { return uint8(v*255 + 0.5) }
+	want := color.RGBA{R: channel(primary.Red), G: channel(primary.Green), B: channel(primary.Blue), A: 255}
+	if got := first.RGBAAt(button.X, button.Y); got != want {
+		t.Errorf("the primary button fill = %v, want %v", got, want)
 	}
 	again, err := session.Image()
 	if err != nil {

@@ -1,5 +1,3 @@
-//go:build !ios
-
 #import "core.h"
 #include <pthread.h>
 #include <stdlib.h>
@@ -411,7 +409,9 @@ extern int vivaShortcutEvent(
 // phase: 0 over, 1 leave, 2 drop. paths is the dropped paths joined by NUL, with
 // length bytes; the result is nonzero when the point takes files.
 extern void vivaOpenURL(const char *url);
+extern void vivaOpenURLs(const char *urls, size_t length);
 extern void vivaOpenFile(const char *path);
+extern void vivaOpenFiles(const char *paths, size_t length);
 extern int vivaApplicationQuitRequested(void);
 extern int vivaApplicationReopenRequested(void);
 extern int vivaFileDropEvent(
@@ -794,7 +794,7 @@ int viva_text_input_should_interpret_key(int enabled, int multiline, int composi
 }
 
 int viva_text_input_should_interpret_key_ex(int enabled, int multiline, int composing, int enter_routing, int key) {
-    if (enabled == 0 || key == VIVA_KEY_TAB || (key == VIVA_KEY_ESCAPE && composing == 0)) {
+    if (enabled == 0 || (composing == 0 && (key == VIVA_KEY_TAB || key == VIVA_KEY_ESCAPE))) {
         return 0;
     }
     // The function keys belong to the application, as they do on Windows and
@@ -2538,6 +2538,16 @@ static int viva_navigation_command(SEL selector) {
     if (first != nil && first != self &&
         [first isKindOfClass:[NSView class]] && [(NSView *)first isDescendantOf:self]) {
         return [super performKeyEquivalent:event];
+    }
+    if (_textInputEnabled && _textTerminal && _keyEventsEnabled && _callbackHandle != 0 && !_hasMarkedText &&
+        (modifiers & NSEventModifierFlagControl) != 0 && (modifiers & NSEventModifierFlagCommand) == 0) {
+        // AppKit asks the main menu for key equivalents before keyDown. In a
+        // terminal, a Control chord belongs to the application's shortcut
+        // handler and then the terminal: a menu entry rebound to Control+C,
+        // for example, must not run Copy over the shell's interrupt. keyDown
+        // offers the shortcut and sends what it declines as a raw terminal key.
+        [self keyDown:event];
+        return YES;
     }
     if (_textInputEnabled && _textTerminal && modifiers == NSEventModifierFlagCommand) {
         // A terminal has no selection to edit yet; only paste is meant here.
@@ -4468,6 +4478,10 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
         BOOL lineBreak = ([self returnKeyModifierFlags] & (NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagControl)) != 0;
         command = lineBreak ? VIVA_TEXT_INSERT_LINE_BREAK : VIVA_TEXT_INSERT_NEWLINE;
     } else if (selector == @selector(insertTab:)) {
+        // If the input method declines Tab, do not replace a pending candidate.
+        if (_hasMarkedText) {
+            return;
+        }
         command = VIVA_TEXT_INSERT_TAB;
     } else if (selector == @selector(selectAll:)) {
         [self selectAll:nil];
@@ -6270,14 +6284,31 @@ static void viva_reset_profile_counters(void) {
     return NO;
 }
 
-/* A link the system opened this application with (a registered URL scheme). */
+static NSMutableData *viva_join_nul_strings(NSArray<NSString *> *items) {
+    NSMutableData *joined = [NSMutableData data];
+    for (NSString *item in items) {
+        const char *text = item.UTF8String;
+        if (text != NULL && text[0] != '\0') {
+            [joined appendBytes:text length:strlen(text) + 1];
+        }
+    }
+    return joined;
+}
+
+/* A link the system opened this application with (a registered URL scheme).
+ * AppKit also delivers opened documents here as file URLs, in one batch. */
 - (void)application:(NSApplication *)application openURLs:(NSArray<NSURL *> *)urls {
     (void)application;
+    NSMutableArray<NSString *> *strings = [NSMutableArray arrayWithCapacity:urls.count];
     for (NSURL *url in urls) {
-        const char *text = url.absoluteString.UTF8String;
-        if (text != NULL) {
-            vivaOpenURL(text);
+        NSString *absolute = url.absoluteString;
+        if (absolute.length > 0) {
+            [strings addObject:absolute];
         }
+    }
+    NSMutableData *joined = viva_join_nul_strings(strings);
+    if (joined.length > 0) {
+        vivaOpenURLs((const char *)joined.bytes, joined.length);
     }
 }
 
@@ -6295,11 +6326,9 @@ static void viva_reset_profile_counters(void) {
 
 - (void)application:(NSApplication *)application openFiles:(NSArray<NSString *> *)filenames {
     (void)application;
-    for (NSString *path in filenames) {
-        const char *text = path.UTF8String;
-        if (text != NULL) {
-            vivaOpenFile(text);
-        }
+    NSMutableData *joined = viva_join_nul_strings(filenames);
+    if (joined.length > 0) {
+        vivaOpenFiles((const char *)joined.bytes, joined.length);
     }
     [NSApp replyToOpenOrPrint:NSApplicationDelegateReplySuccess];
 }

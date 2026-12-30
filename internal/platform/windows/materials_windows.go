@@ -1,6 +1,7 @@
 package windows
 
 import (
+	"syscall"
 	"unsafe"
 
 	"github.com/vivaui/viva/internal/diag"
@@ -24,21 +25,29 @@ func (state *windowState) backdropWindowStyle() uintptr {
 	if state.config.WindowMode == platform.WindowPreview {
 		return wsExNoRedirectionBitmap
 	}
-	if state.config.WindowBackdrop != nil && nativeBackdropAPI() != backdropUnavailable {
-		return wsExNoRedirectionBitmap
-	}
 	// A transparent window is composed by DirectComposition from a premultiplied
 	// swap chain, which is what lets the clear color's alpha reach the desktop.
-	// Dynamic transparency keeps that surface for the window's lifetime so the
-	// clear color can switch between opaque and transparent without reopening it.
+	// Dynamic transparency keeps that composition for the window's lifetime so
+	// the clear color can switch between opaque and transparent without
+	// reopening it. The window keeps its DWM redirection surface either way:
+	// applyTransparent turns the opaque sheet off, and without this style DWM
+	// composes the frame into the surface, so GDI capture such as BitBlt (and
+	// OBS's default window capture for classes outside its WGC list) reads the
+	// picture instead of black.
 	if state.config.Transparent || state.transparency.Enabled() {
+		return 0
+	}
+	// A native material is drawn by DWM behind the window, where an opaque
+	// redirection surface would cover it.
+	if state.config.WindowBackdrop != nil && nativeBackdropAPI() != backdropUnavailable {
 		return wsExNoRedirectionBitmap
 	}
 	return 0
 }
 
 func (state *windowState) configureBackdropRenderer() {
-	state.renderer.composition = state.backdropWindowStyle() != 0
+	state.renderer.composition = state.backdropWindowStyle() != 0 ||
+		state.config.Transparent || state.transparency.Enabled()
 }
 
 func (state *windowState) activeBackdrop() bool { return state.backdropActive }
@@ -127,4 +136,28 @@ func (state *windowState) applyTransparent() {
 	if empty != 0 {
 		deleteObject.Call(empty)
 	}
+}
+
+var getClipBox = graphics.NewProc("GetClipBox")
+var patBlt = graphics.NewProc("PatBlt")
+
+// DirectComposition paints above the HWND's redirection bitmap. Windows can
+// copy old client pixels during a resize, including the initial maximize.
+// Keep the bitmap transparent even while a dynamic window is opaque: a later
+// alpha change doesn't invalidate the GDI background.
+func (state *windowState) eraseBackground(dc uintptr) uintptr {
+	if !state.renderer.usesComposition() || state.backdropWindowStyle()&wsExNoRedirectionBitmap != 0 {
+		return 1
+	}
+	var box rect
+	switch region, _, _ := syscall.SyscallN(getClipBox.Addr(), dc, uintptr(unsafe.Pointer(&box))); region {
+	case 0: // ERROR
+		return 0
+	case 1: // NULLREGION
+		return 1
+	}
+	// BLACKNESS zeros all four channels. The erase DC clips to the update region.
+	const blackness = 0x42
+	ok, _, _ := syscall.SyscallN(patBlt.Addr(), dc, uintptr(box.Left), uintptr(box.Top), uintptr(box.Right-box.Left), uintptr(box.Bottom-box.Top), blackness)
+	return ok
 }

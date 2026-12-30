@@ -1,5 +1,3 @@
-//go:build !ios
-
 #import <CFNetwork/CFNetwork.h>
 
 #include <pthread.h>

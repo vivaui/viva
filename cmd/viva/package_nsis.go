@@ -157,7 +157,7 @@ func packageWindows(request packageRequest) error {
 		}
 	}
 	if request.wants("nsis") {
-		reportOpening(output, loaded.App, true)
+		reportOpening(output, loaded.App, "windows", true)
 	}
 	for index := 0; index < len(written); index += 2 {
 		if err := reportArchive(output, written[index], written[index+1]); err != nil {

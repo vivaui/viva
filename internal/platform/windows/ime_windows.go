@@ -594,37 +594,22 @@ func (state *windowState) prepareFrameWithCancel(frame platform.Frame, nativeVis
 			return platform.Frame{}, false, err
 		}
 	}
-	// The native text overlay owns storage sized to the old base. A shrink
-	// would have to resize it while the editor's rows are merged; rebuild the
-	// merged frame instead, which is rare and correct.
-	if frame.Update.Shrink && !frame.Update.Rebuild {
-		frame.Update = render.Update{Count: len(frame.Rectangles), Rebuild: true}
-	}
+	// A change in the base count moves the editor overlay. Keep the common
+	// prefix and replace the suffix including the overlay in its new place.
 	oldBaseRectangles := state.baseRectangleCount
 	oldBaseLabels := state.baseTextLabelCount
-	baseRectangles := state.textRectangles[:oldBaseRectangles]
 	baseLabels := state.textLabels[:oldBaseLabels]
-	partialRectangles := false
-
-	if !frame.Update.Empty() {
-		if frame.Update.First < 0 || frame.Update.Count < 0 || frame.Update.First > len(frame.Rectangles) || frame.Update.Count > len(frame.Rectangles)-frame.Update.First {
+	update := frame.Update
+	n := oldBaseRectangles
+	if !update.Empty() {
+		n = len(frame.Rectangles)
+		if update.First < 0 || update.Count < 0 || update.First > n || update.Count > n-update.First {
 			return platform.Frame{}, false, fmt.Errorf("windows: invalid canvas rectangle update")
 		}
-		if frame.Update.Rebuild {
-			baseRectangles = frame.Rectangles
-		} else if len(frame.Rectangles) > oldBaseRectangles {
-			// The scene appended instances below the native text overlay. The
-			// overlay keeps its own retained storage, so take the new base and
-			// let the structure-changed path below rebuild the merged list.
-			if frame.Update.First > oldBaseRectangles || frame.Update.First+frame.Update.Count != len(frame.Rectangles) {
-				return platform.Frame{}, false, fmt.Errorf("windows: canvas rectangle count grew outside a suffix update")
+		if !update.Rebuild && n != oldBaseRectangles {
+			if update.First > oldBaseRectangles || update.First+update.Count != n || update.Shrink != (n < oldBaseRectangles) {
+				return platform.Frame{}, false, fmt.Errorf("windows: canvas count changed outside a suffix update")
 			}
-			baseRectangles = frame.Rectangles
-		} else {
-			if len(frame.Rectangles) != oldBaseRectangles {
-				return platform.Frame{}, false, fmt.Errorf("windows: canvas rectangle count shrank without rebuild")
-			}
-			partialRectangles = true
 		}
 	}
 	if frame.TextLabels != nil {
@@ -638,10 +623,7 @@ func (state *windowState) prepareFrameWithCancel(frame platform.Frame, nativeVis
 	if frame.TextInput.Changed && !inputChanged {
 		return platform.Frame{}, false, errSupersededTextFrame
 	}
-	if partialRectangles {
-		copy(state.textRectangles[frame.Update.First:frame.Update.First+frame.Update.Count], frame.Rectangles[frame.Update.First:frame.Update.First+frame.Update.Count])
-	}
-	state.baseRectangleCount = len(baseRectangles)
+	state.baseRectangleCount = n
 	state.baseTextLabelCount = len(baseLabels)
 	extraRectangles, extraLabels := 0, 0
 	if state.textEnabled {
@@ -650,8 +632,11 @@ func (state *windowState) prepareFrameWithCancel(frame platform.Frame, nativeVis
 	rectangleStructureChanged := inputStructureChanged || frame.Update.Rebuild || oldBaseRectangles != state.baseRectangleCount
 	labelStructureChanged := inputStructureChanged || oldBaseLabels != state.baseTextLabelCount
 	state.resizeTextStorage(state.baseRectangleCount+extraRectangles, state.baseTextLabelCount+extraLabels)
-	if rectangleStructureChanged {
-		copy(state.textRectangles[:state.baseRectangleCount], baseRectangles)
+	if update.Rebuild {
+		copy(state.textRectangles[:n], frame.Rectangles)
+	} else if !update.Empty() {
+		end := update.First + update.Count
+		copy(state.textRectangles[update.First:end], frame.Rectangles[update.First:end])
 	}
 	if frame.TextLabels != nil || labelStructureChanged {
 		copy(state.textLabels[:state.baseTextLabelCount], baseLabels)
@@ -665,8 +650,10 @@ func (state *windowState) prepareFrameWithCancel(frame platform.Frame, nativeVis
 	}
 
 	merged := platform.Frame{Accessibility: frame.Accessibility}
-	if rectangleStructureChanged {
+	if inputStructureChanged || update.Rebuild {
 		merged.Update = render.Update{Count: len(state.textRectangles), Rebuild: true}
+	} else if n != oldBaseRectangles {
+		merged.Update = render.Update{First: update.First, Count: len(state.textRectangles) - update.First, Shrink: n < oldBaseRectangles}
 	} else {
 		merged.Update = frame.Update
 		if state.textEnabled && (nativeVisualChanged || inputChanged) {
@@ -676,7 +663,9 @@ func (state *windowState) prepareFrameWithCancel(frame platform.Frame, nativeVis
 	if !merged.Update.Empty() {
 		merged.Rectangles = state.textRectangles
 	}
-	if frame.TextLabels != nil || labelStructureChanged || state.textEnabled && (nativeVisualChanged || inputChanged) {
+	// The overlay label orders itself after the last rectangle. Its position
+	// changes even if the text and the input selection stayed the same.
+	if frame.TextLabels != nil || labelStructureChanged || state.textEnabled && (nativeVisualChanged || inputChanged || n != oldBaseRectangles) {
 		merged.TextLabels = state.textLabels
 	}
 	dirty := !merged.Update.Empty() || merged.TextLabels != nil

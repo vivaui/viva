@@ -39,17 +39,15 @@ type rateDemo struct {
 	a, b, c               float32
 }
 
-var rateDemos = map[*State]*rateDemo{}
-
 func rateDemoFor(state *State) *rateDemo {
-	if demo := rateDemos[state]; demo != nil {
+	if demo := state.models().rate; demo != nil {
 		return demo
 	}
 	demo := &rateDemo{
 		basic: rate.New(), half: rate.New().AllowHalf().Size(28), readOnly: rate.New().ReadOnly().Count(10).Size(16),
 		a: 3, b: 3.5, c: 8,
 	}
-	rateDemos[state] = demo
+	state.models().rate = demo
 	return demo
 }
 

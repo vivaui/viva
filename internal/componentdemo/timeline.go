@@ -42,10 +42,8 @@ type timelineDemo struct {
 	pending string
 }
 
-var timelineDemos = map[*State]*timelineDemo{}
-
 func timelineDemoFor(state *State) *timelineDemo {
-	if demo := timelineDemos[state]; demo != nil {
+	if demo := state.models().timeline; demo != nil {
 		return demo
 	}
 	demo := &timelineDemo{pending: state.Text("等待复核", "Waiting for review"), events: []timeline.Item{
@@ -54,7 +52,7 @@ func timelineDemoFor(state *State) *timelineDemo {
 		{Title: state.Text("重启失败", "Restart failed"), Description: "exit status 1", Label: "09:44", Tone: timeline.Danger},
 		{Title: state.Text("已回滚", "Rolled back"), Label: "09:45", Tone: timeline.Muted},
 	}}
-	timelineDemos[state] = demo
+	state.models().timeline = demo
 	return demo
 }
 

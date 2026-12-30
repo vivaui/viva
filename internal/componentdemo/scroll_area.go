@@ -80,14 +80,12 @@ type scrollAreaDemo struct {
 	bounds   gfx.Rect
 }
 
-var scrollAreaDemos = map[*State]*scrollAreaDemo{}
-
 func scrollAreaDemoFor(state *State) *scrollAreaDemo {
-	if demo := scrollAreaDemos[state]; demo != nil {
+	if demo := state.models().scrollArea; demo != nil {
 		return demo
 	}
 	demo := &scrollAreaDemo{}
-	scrollAreaDemos[state] = demo
+	state.models().scrollArea = demo
 	return demo
 }
 

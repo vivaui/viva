@@ -1,10 +1,9 @@
-//go:build !android
-
 package linux
 
 import (
 	"fmt"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -73,7 +72,7 @@ type textEngine struct {
 }
 
 func newTextEngine() (*textEngine, error) {
-	services, err := newTextServices()
+	services, err := newTextServicesWithFontMap(engineFontMap)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +127,11 @@ func (engine *textEngine) FittedMonoCarets(dst []gfx.FittedMonoCaret, value stri
 	}
 	fit := float64(span) / float64(metrics.Width) / pangoScale
 	var trailing float32
-	for at := 0; at < len(value); at = grapheme.Next(value, at) {
+	base := len(dst)
+	multi := false
+	for at := 0; at < len(value); {
+		next := grapheme.Next(value, at)
+		multi = multi || multipleRunes(value[at:next])
 		services.layoutIndexToPos(services.layout, int32(at), &engine.cell)
 		leading := float32(float64(engine.cell.X) * fit)
 		if at == 0 {
@@ -137,8 +140,24 @@ func (engine *textEngine) FittedMonoCarets(dst []gfx.FittedMonoCaret, value stri
 		dst = append(dst, gfx.FittedMonoCaret{Offset: at, Leading: leading, Trailing: trailing})
 		// A Pango cell's width is signed: a RTL cluster ends to the left.
 		trailing = float32(float64(engine.cell.X+engine.cell.Width) * fit)
+		at = next
 	}
-	return append(dst, gfx.FittedMonoCaret{Offset: len(value), Leading: trailing, Trailing: trailing}), true
+	dst = append(dst, gfx.FittedMonoCaret{Offset: len(value), Leading: trailing, Trailing: trailing})
+	if multi {
+		cells := dst[base:]
+		engine.extraGlyphs(services.layout, value, func(at int, r pangoRectangle) {
+			i := sort.Search(len(cells), func(i int) bool { return cells[i].Offset >= at })
+			if i == 0 || i >= len(cells) || cells[i].Offset == at {
+				return
+			}
+			edge := clusterEdges{cells[i-1].Leading, cells[i].Trailing}
+			edge.include(r, fit)
+			cells[i-1].Leading, cells[i].Trailing = edge.leading, edge.trailing
+		})
+		dst[base].Trailing = dst[base].Leading
+		dst[len(dst)-1].Leading = dst[len(dst)-1].Trailing
+	}
+	return dst, true
 }
 
 // RasterizeText implements gfx.TextRasterizer using the same Pango shaped line
@@ -359,6 +378,47 @@ func (engine *textEngine) shapeFace(value string, size, weight float32, italic b
 	}, nil
 }
 
+func multipleRunes(value string) bool {
+	if len(value) <= 1 {
+		return false
+	}
+	_, n := utf8.DecodeRuneInString(value)
+	return n < len(value)
+}
+
+// Font fallback can split one grapheme across several shaping clusters.
+// index_to_pos then covers only part of its advance. Read the additional
+// logical rectangles from the actual layout, in either visual direction.
+func (engine *textEngine) extraGlyphs(layout uintptr, value string, visit func(int, pangoRectangle)) {
+	s := engine.services
+	iter := s.layoutGetIter(layout)
+	if iter == 0 {
+		return
+	}
+	defer s.iterFree(iter)
+	for {
+		at := int(s.iterIndex(iter))
+		if at > 0 && at < len(value) && !grapheme.Boundary(value, at) {
+			s.iterClusterExtents(iter, nil, &engine.cell)
+			visit(at, engine.cell)
+		}
+		if s.iterNextCluster(iter) == 0 {
+			return
+		}
+	}
+}
+
+func (edge *clusterEdges) include(r pangoRectangle, scale float64) {
+	left, right := edge.bounds()
+	left = min(left, float32(float64(r.X)*scale))
+	right = max(right, float32(float64(r.X+r.Width)*scale))
+	if edge.leading > edge.trailing {
+		edge.leading, edge.trailing = right, left
+	} else {
+		edge.leading, edge.trailing = left, right
+	}
+}
+
 // tablesLocked reads the carets and the extents of the characters of value from its layout.
 func (engine *textEngine) tablesLocked(line *shapedLine, value string) {
 	if line.hasTables {
@@ -374,6 +434,7 @@ func (engine *textEngine) tablesLocked(line *shapedLine, value string) {
 	line.carets = line.carets[:0]
 	line.edges = line.edges[:0]
 	line.hasRTL = false
+	multi := false
 	for index, offset := range line.offsets {
 		engine.strong = pangoRectangle{}
 		engine.weak = pangoRectangle{}
@@ -382,12 +443,19 @@ func (engine *textEngine) tablesLocked(line *shapedLine, value string) {
 		if index == clusters {
 			break
 		}
+		multi = multi || multipleRunes(value[offset:line.offsets[index+1]])
 		engine.cell = pangoRectangle{}
 		services.layoutIndexToPos(line.layout, offset, &engine.cell)
 		line.hasRTL = line.hasRTL || engine.cell.Width < 0
 		line.edges = append(line.edges, clusterEdges{
 			leading:  float32(engine.cell.X) / pangoScale,
 			trailing: float32(engine.cell.X+engine.cell.Width) / pangoScale,
+		})
+	}
+	if multi {
+		engine.extraGlyphs(line.layout, value, func(at int, r pangoRectangle) {
+			i := line.boundary(at)
+			line.edges[i].include(r, 1.0/pangoScale)
 		})
 	}
 	line.hasTables = true

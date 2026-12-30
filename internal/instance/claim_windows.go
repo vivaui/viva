@@ -78,6 +78,8 @@ var (
 
 type staleClaim struct{}
 
+func (staleClaim) close() {}
+
 // claimAddress is the pipe the claim lives at. The pipe namespace is
 // machine-wide, not per user like the Unix claim directory, so the name carries
 // a digest of the user's SID: two users running the same application must not

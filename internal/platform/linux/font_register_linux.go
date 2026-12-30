@@ -1,5 +1,3 @@
-//go:build linux && !android
-
 package linux
 
 import (
@@ -7,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ebitengine/purego"
 
@@ -99,8 +98,35 @@ func (engine *textEngine) changeFonts(app *fontConfigApp, edit func() error) err
 	if err := edit(); err != nil {
 		return err
 	}
-	app.configChanged(engine.services.fontMapGetDefault())
+	// PangoCairo defaults are thread-local. Registration and removal can
+	// run on a different thread from the one that created this context.
+	// Invalidate the map the context actually uses while it is locked.
+	app.configChanged(engine.services.contextFontMap(engine.services.context))
+	engine.services.appFonts = fontChanges.Add(1)
+	clear(engine.services.inkCache)
 	engine.cache.Clear()
+	if engine.italicCache != nil {
+		engine.italicCache.Clear()
+	}
 	engine.generation.Add(1)
 	return nil
+}
+
+// Existing renderers refresh their own thread's map on the next use. A
+// renderer created after a registration may also inherit a stale default
+// map from its thread. Never call into those maps from the registering thread.
+var fontChanges atomic.Uint64
+
+func (services *textServices) syncAppFonts() {
+	generation := fontChanges.Load()
+	if services.appFonts == generation {
+		return
+	}
+	app, err := loadFontConfigApp()
+	if err != nil {
+		return
+	}
+	app.configChanged(services.contextFontMap(services.context))
+	clear(services.inkCache)
+	services.appFonts = generation
 }

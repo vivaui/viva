@@ -223,10 +223,8 @@ type buttonGroupOverviewDemo struct {
 	base     int
 }
 
-var buttonGroupOverviews = map[*State][]*buttonGroupOverviewDemo{}
-
 func buttonGroupOverviewFor(state *State) []*buttonGroupOverviewDemo {
-	if demos, ok := buttonGroupOverviews[state]; ok {
+	if demos := state.models().buttonGroupOverviews; demos != nil {
 		return demos
 	}
 	sections := []buttonGroupSection{buttonGroupHorizontal, buttonGroupVerticalSection, buttonGroupDisabledSection, buttonGroupVariantsSection}
@@ -236,7 +234,7 @@ func buttonGroupOverviewFor(state *State) []*buttonGroupOverviewDemo {
 		demo.group.OnClick(func(item int, _ gfx.ID) { demo.selected = item })
 		demos[index] = demo
 	}
-	buttonGroupOverviews[state] = demos
+	state.models().buttonGroupOverviews = demos
 	return demos
 }
 

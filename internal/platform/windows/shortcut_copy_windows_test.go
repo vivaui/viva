@@ -11,6 +11,7 @@ func TestWMCopyRoutesToShortcut(t *testing.T) {
 	const testWindow uintptr = 0x51a001
 	var got []platform.KeyEvent
 	state := &windowState{
+		ready: true,
 		config: platform.Config{
 			OnShortcut: func(event platform.KeyEvent) (platform.Frame, bool, error) {
 				got = append(got, event)
@@ -33,6 +34,7 @@ func TestQueuedKeyDownClearsShortcutOfferedBeforeWindowProc(t *testing.T) {
 	const testWindow uintptr = 0x51a002
 	shortcuts := 0
 	state := &windowState{
+		ready: true,
 		config: platform.Config{
 			OnShortcut: func(event platform.KeyEvent) (platform.Frame, bool, error) {
 				shortcuts++
@@ -46,6 +48,9 @@ func TestQueuedKeyDownClearsShortcutOfferedBeforeWindowProc(t *testing.T) {
 	if handled := offerQueuedShortcut(&message{Window: testWindow, Kind: wmKeyDown, First: 'C'}); handled {
 		t.Fatal("unmodified queued key was unexpectedly handled as a shortcut")
 	}
+	if shortcuts != 1 {
+		t.Fatalf("queued shortcut calls = %d, want 1", shortcuts)
+	}
 	if !state.shortcutOffered {
 		t.Fatal("offerQueuedShortcut did not mark shortcutOffered for the paired windowProc")
 	}
@@ -53,8 +58,8 @@ func TestQueuedKeyDownClearsShortcutOfferedBeforeWindowProc(t *testing.T) {
 	if state.shortcutOffered {
 		t.Fatal("windowProc did not clear shortcutOffered")
 	}
-	if shortcuts != 0 {
-		t.Fatalf("shortcuts = %d, want 0", shortcuts)
+	if shortcuts != 1 {
+		t.Fatalf("shortcut calls after windowProc = %d, want 1", shortcuts)
 	}
 }
 
@@ -72,6 +77,7 @@ func TestSentPrintableKeyDownOffersShortcutToTerminal(t *testing.T) {
 			var events []platform.KeyEvent
 			shortcuts := 0
 			state := &windowState{
+				ready:       true,
 				textEnabled: true,
 				textInput:   platform.TextInput{Terminal: true, KeyReleases: true},
 				config: platform.Config{
@@ -125,9 +131,11 @@ func TestQueuedTerminalShortcutIsNotOfferedAgainInWindowProc(t *testing.T) {
 	const window uintptr = 0x51a020
 	shortcuts := 0
 	state := &windowState{
+		ready:       true,
 		textEnabled: true,
 		textInput:   platform.TextInput{Terminal: true, KeyReleases: true},
 		config: platform.Config{
+			OnKey: func(platform.KeyEvent) (platform.Frame, error) { return platform.Frame{}, nil },
 			OnShortcut: func(platform.KeyEvent) (platform.Frame, bool, error) {
 				shortcuts++
 				return platform.Frame{}, false, nil

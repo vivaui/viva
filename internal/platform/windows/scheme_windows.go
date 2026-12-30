@@ -4,7 +4,6 @@ package windows
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -200,8 +199,26 @@ func fallbackAppID(exe string) string {
 	if token == "" {
 		token = "app"
 	}
-	sum := sha256.Sum256([]byte(strings.ToLower(clean)))
+	sum, err := systemSHA256([]byte(strings.ToLower(clean)))
+	if err != nil {
+		return ""
+	}
 	return "viva." + token + "." + hex.EncodeToString(sum[:4])
+}
+
+var cryptHashCertificate = crypt32.NewProc("CryptHashCertificate")
+
+// systemSHA256 is the SHA-256 of data, from the system: crypto/sha256 links a
+// 32 MiB buffer into every application. CryptHashCertificate hashes any bytes.
+func systemSHA256(data []byte) (sum [32]byte, err error) {
+	const calgSHA256 = 0x800c
+	size := uint32(len(sum))
+	result, _, failure := cryptHashCertificate.Call(0, calgSHA256, 0, uintptr(unsafe.Pointer(unsafe.SliceData(data))),
+		uintptr(len(data)), uintptr(unsafe.Pointer(&sum)), uintptr(unsafe.Pointer(&size)))
+	if result == 0 || size != uint32(len(sum)) {
+		return sum, fmt.Errorf("windows: hash with SHA-256: %w", failure)
+	}
+	return sum, nil
 }
 
 func (m schemeManager) effectiveAppName(exe string) string {

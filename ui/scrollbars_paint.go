@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 )
@@ -10,9 +11,26 @@ import (
 // drag on them. The bars measure the area with its padding: the content and the
 // viewport each with the area's insets, so the thumb travels the area's Max and MaxX.
 func paintScrollbars(f *Frame, n *Node, s *ScrollState) {
-	xs, xe := n.Inset(AxisX)
-	ys, ye := n.Inset(AxisY)
-	content := gfx.Size{Width: s.ContentWidth + xs + xe, Height: s.Content + ys + ye}
+	bounds := n.Rect
+	var layout *base.TextareaLayout
+	var content gfx.Size
+	if n.Kind == KindTextarea {
+		layout = base.WidgetsOf(f).GetTextareas()[n.Aux].Layout
+		// Use the row viewport, including its right padding for the
+		// scrollbar, keeping the count and any addons out of the track.
+		bounds = layout.Content
+		inner := f.ContentRect(n)
+		bounds.Width += max(0, n.Rect.X+n.Rect.Width-n.BorderWidth-(inner.X+inner.Width))
+		content.Height = float32(len(layout.Rows)) * layout.LineHeight
+		s.Content, s.Viewport, s.ViewportWidth, s.Offset = content.Height, bounds.Height, bounds.Width, layout.Scroll
+		if s.Max() == 0 {
+			return
+		}
+	} else {
+		xs, xe := n.Inset(AxisX)
+		ys, ye := n.Inset(AxisY)
+		content = gfx.Size{Width: s.ContentWidth + xs + xe, Height: s.Content + ys + ye}
+	}
 	parts := f.Surface.Tree().Sub(s.ID.Scope(), s.ID.Name())
 	vertical, horizontal := parts.At(0), parts.At(1)
 	if !s.GetVerticalID().IsZero() {
@@ -73,7 +91,7 @@ func paintScrollbars(f *Frame, n *Node, s *ScrollState) {
 		}
 		target := float32(0)
 		switch {
-		case s.GetBarsAlways() || s.GetDragging() || f.GetPage().PointerOver(n.Rect):
+		case s.GetBarsAlways() || s.GetDragging() || f.GetPage().PointerOver(bounds):
 			target = 1
 		case s.GetBarLit():
 			if remaining := ScrollbarLinger - (f.Surface.Now() - s.GetBarSince()); remaining > 0 {
@@ -92,7 +110,7 @@ func paintScrollbars(f *Frame, n *Node, s *ScrollState) {
 		theme.Border.Alpha *= revealed
 		theme.MutedForeground.Alpha *= revealed
 	}
-	area := components.BeginScrollArea(f.Surface, theme, n.Rect, content).
+	area := components.BeginScrollArea(f.Surface, theme, bounds, content).
 		Offset(s.OffsetX, s.Offset).
 		Bars(barStyle).
 		ScrollbarSize(size).
@@ -102,6 +120,9 @@ func paintScrollbars(f *Frame, n *Node, s *ScrollState) {
 	geometry := area.Geometry()
 	if geometry.MaxOffsetY > 0 {
 		f.DragScrollbar(s, vertical, geometry, AxisY)
+		if layout != nil {
+			layout.ScrollBy(s.Offset - layout.Scroll)
+		}
 	}
 	if geometry.MaxOffsetX > 0 {
 		f.DragScrollbar(s, horizontal, geometry, AxisX)

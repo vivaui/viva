@@ -586,3 +586,350 @@ func TestPatchSeesRunOnlyChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestPlainPatchFallsBackAfterPartialChange(t *testing.T) {
+	var c gfx.Canvas
+	for i := range 4 {
+		c.Label("old", gfx.Rect{Y: float32(i) * 20, Width: 100, Height: 18}, gfx.TextStyle{Size: 12})
+	}
+	b := New(&c)
+	compare := func() {
+		t.Helper()
+		got, err := b.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh := New(&c)
+		want, err := fresh.Build()
+		if err != nil || !reflect.DeepEqual(got.TextLabels, want.TextLabels) || !reflect.DeepEqual(b.ClippedTexts(), fresh.ClippedTexts()) {
+			t.Fatalf("patch differs from full build: %v", err)
+		}
+		if again, err := b.Build(); err != nil || again.TextLabels != nil {
+			t.Fatal("unchanged frame republished", err)
+		}
+	}
+	compare()
+	labels := c.Texts()
+	labels[1].Value = "updated"
+	labels[3].HasClip = true
+	labels[3].ClipOf = gfx.Rect{Width: 1, Height: 1}
+	compare()
+	labels[3].HasClip = false
+	compare()
+	labels[0].Value = "first"
+	labels[2].Bounds.Width = 0
+	compare()
+	labels[2].Bounds.Width = 100
+	compare()
+	labels[3].Layer = 5
+	labels[1].Value = "last"
+	compare()
+}
+
+func TestPlainSnapshotSurvivesStructuralChange(t *testing.T) {
+	for _, kind := range []string{"shape", "image", "runs", "clipped"} {
+		t.Run(kind, func(t *testing.T) {
+			var c gfx.Canvas
+			b := New(&c)
+			r := gfx.Rect{Width: 80, Height: 20}
+			style := gfx.TextStyle{Size: 12}
+			for step := range 4 {
+				c.Reset()
+				c.Label(fmt.Sprint(step), r, style)
+				if step == 2 {
+					switch kind {
+					case "shape":
+						c.Rounded(r, 2, gfx.Color{Alpha: 1})
+					case "image":
+						c.DrawBitmap(opaqueBitmap(4, 1, 2, 2), r)
+					case "clipped":
+						c.Clip(gfx.Rect{X: 100, Width: 1, Height: 1})
+					}
+				}
+				if step == 2 && kind == "runs" {
+					c.LabelRuns("x", r, style, 7, []gfx.TextRun{{Bytes: 1, Cells: 1, Italic: true}})
+				} else {
+					c.Label("tail", r, style)
+				}
+				if step == 2 && kind == "clipped" {
+					c.Unclip()
+				}
+				got, err := b.Build()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if step == 0 {
+					b.MarkInitialBitmapUploads()
+				}
+				fresh := New(&c)
+				want, err := fresh.Build()
+				if err != nil || !reflect.DeepEqual(got.TextLabels, want.TextLabels) || !reflect.DeepEqual(b.ClippedTexts(), fresh.ClippedTexts()) {
+					t.Fatalf("step %d differs from fresh frame: %v", step, err)
+				}
+				b.Trim()
+				if next, err := b.Build(); err != nil || next.TextLabels != nil {
+					t.Fatalf("step %d republished: %v", step, err)
+				}
+			}
+		})
+	}
+}
+
+func TestClippedLabelRunsMatchFreshBuild(t *testing.T) {
+	var c gfx.Canvas
+	b := New(&c)
+	r := gfx.Rect{Width: 96, Height: 18}
+	for i := range 24 {
+		c.Reset()
+		c.Clip(gfx.Rect{Width: 90, Height: 60})
+		style := gfx.TextStyle{Size: 12, Color: gfx.Color{Alpha: 1}}
+		c.Fill(r, style.Color)
+		for j := range 5 {
+			if j == 2 {
+				c.Fill(r, style.Color)
+			}
+			rect := r
+			rect.Y = float32(18 * j)
+			if i%4 == 3 {
+				rect.X = 4
+			}
+			if i%7 == 6 {
+				style.Weight = 600
+			}
+			c.Label(fmt.Sprintf("%d-%d", i, j), rect, style)
+		}
+		c.Unclip()
+		got, err := b.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh, err := New(&c).Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got.TextLabels, fresh.TextLabels) || !reflect.DeepEqual(got.Rectangles, fresh.Rectangles) {
+			t.Fatalf("incremental build differs at step %d", i)
+		}
+		same, err := b.Build()
+		if err != nil || same.TextLabels != nil {
+			t.Fatalf("repeated frame at %d: %v", i, err)
+		}
+	}
+}
+
+func TestLabelPatchAfterVisibilityAndOrderChanges(t *testing.T) {
+	var c gfx.Canvas
+	b := New(&c)
+	r := gfx.Rect{Width: 48, Height: 18}
+	style := gfx.TextStyle{Size: 12, Color: gfx.Color{Alpha: 1}}
+	for step := range 72 {
+		c.Reset()
+		if step%3 == 0 {
+			c.Fill(r, style.Color)
+		}
+		c.Label(fmt.Sprint(step), r, style)
+		if step%3 != 0 {
+			c.Fill(r, style.Color)
+		}
+		if step%5 == 0 {
+			c.Clip(gfx.Rect{Y: 100, Width: 10, Height: 10})
+		}
+		c.Label("last", r, style)
+		if step%5 == 0 {
+			c.Unclip()
+		}
+		if step%6 == 0 {
+			c.LabelRuns("x", r, style, 7, []gfx.TextRun{{Bytes: 1, Cells: 1}})
+		}
+		if step%9 == 0 {
+			c.DrawBitmap(opaqueBitmap(1, 1, 4, 4), r)
+		}
+		if step%11 == 0 {
+			c.Reset()
+		}
+		got, err := b.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh := New(&c)
+		want, err := fresh.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.TextLabels) != len(want.TextLabels) || !reflect.DeepEqual(b.ClippedTexts(), fresh.ClippedTexts()) && len(b.ClippedTexts()) != 0 {
+			t.Fatalf("visibility mismatch at %d", step)
+		}
+		for j := range want.TextLabels {
+			if !reflect.DeepEqual(got.TextLabels[j], want.TextLabels[j]) {
+				t.Fatalf("slot %d differs at step %d", j, step)
+			}
+		}
+		if again, err := b.Build(); err != nil || again.TextLabels != nil {
+			t.Fatalf("unstable step %d: %v", step, err)
+		}
+		b.Trim()
+	}
+}
+
+func TestTransparentFacesPreserveGradientAndLabelOrder(t *testing.T) {
+	var c gfx.Canvas
+	b := New(&c)
+	rect := gfx.Rect{Width: 90, Height: 36}
+	white := gfx.RGB(255, 255, 255)
+	for _, alpha := range []float32{1, 0, 0, 0.5, 1} {
+		c.Reset()
+		c.BeginFrame()
+		face := gfx.Triangle{Points: [3]gfx.Point{{}, {X: 20}, {Y: 16}}, Color: white}
+		c.AppendTriangle(face)
+		c.Label("one", rect, gfx.TextStyle{Size: 12, Color: white})
+		c.AppendTriangle(face)
+		face.Shaded = true
+		face.Shade[1] = white
+		c.AppendTriangle(face)
+		c.Label("two", rect, gfx.TextStyle{Size: 12, Color: white})
+		c.EndFrame()
+		// Opacity changes after tessellation when a presence fades.
+		c.Triangles()[0].Color.Alpha = alpha
+		c.Triangles()[1].Color.Alpha = alpha
+		c.Triangles()[2].Color.Alpha = 0
+		frame, err := b.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := 1
+		if alpha == 0 {
+			want = 0
+		}
+		labels := b.Labels()
+		if len(c.Triangles()) != 3 || len(frame.Rectangles) != 2*want+1 || len(labels) != 2 || int(labels[0].ShapesBefore) != want || int(labels[1].ShapesBefore) != 2*want+1 {
+			t.Fatalf("alpha %g produced %d shapes and labels %+v", alpha, len(frame.Rectangles), labels)
+		}
+		if b.ClippedTriangles()[2*want].Shade[1] != white {
+			t.Fatal("lost the last visible gradient stop")
+		}
+	}
+}
+
+func TestRectangleRunsRespectPaintOrderAndClip(t *testing.T) {
+	var c gfx.Canvas
+	b := New(&c)
+	r := gfx.Rect{Width: 36, Height: 18}
+	white := gfx.RGB(255, 255, 255)
+	label := func(value string) { c.Label(value, r, gfx.TextStyle{Size: 11, Color: white}) }
+	for count := range 32 {
+		c.Reset()
+		c.BeginFrame()
+		label("start")
+		c.Clip(gfx.Rect{Width: 99, Height: 44})
+		for range count {
+			c.Fill(r, white)
+		}
+		c.Unclip()
+		c.AppendTriangle(gfx.Triangle{Points: [3]gfx.Point{{}, {X: 8}, {Y: 8}}, Color: white})
+		c.Shadow(r, 2, gfx.ShadowStyle{Blur: 2}, white)
+		c.DrawBitmap(opaqueBitmap(7, 1, 4, 4), r)
+		label("middle")
+		c.Fill(r, white)
+		c.Clip(gfx.Rect{Width: 12, Height: 9})
+		c.Fill(r, white)
+		c.Unclip()
+		label("last")
+		c.EndFrame()
+		// Equal order is possible for a vectorized border and its backing.
+		order := c.Triangles()[0].Order
+		c.Shadows()[0].Order = order
+		c.Images()[0].Order = order
+		c.Texts()[1].Order = order
+		if count != 0 {
+			c.Rectangles()[count-1].Order = order
+		}
+		for pass := range 2 {
+			frame, err := b.Build()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(frame.Rectangles) != count+4 || frame.Rectangles[count].Kind != scene.KindTriangle || frame.Rectangles[count+1].Kind != scene.KindShadow {
+				t.Fatalf("bad shape order for %d rectangles", count)
+			}
+			labels := b.Labels()
+			if len(labels) != 4 || labels[0].ShapesBefore != 0 || labels[1].ShapesBefore != uint32(count+2) || len(labels[1].Bitmap) == 0 || labels[2].Value != "middle" || labels[2].ShapesBefore != uint32(count+2) || labels[3].ShapesBefore != uint32(count+4) {
+				t.Fatalf("bad label order for %d rectangles", count)
+			}
+			if count != 0 && (!c.Rectangles()[0].HasClip || b.ClippedRectangles()[0].HasClip) {
+				t.Fatal("clip lost from source or not elided in output")
+			}
+			if !b.ClippedRectangles()[count+1].HasClip {
+				t.Fatal("partial clip elided")
+			}
+			if pass == 1 && len(frame.TextLabels) != 0 {
+				t.Fatal("unchanged labels published twice")
+			}
+		}
+	}
+}
+
+func TestLastCanvasOrderIsNotAnEmptyStream(t *testing.T) {
+	var c gfx.Canvas
+	white := gfx.RGB(255, 255, 255)
+	r := gfx.Rect{Width: 32, Height: 16}
+	c.Fill(r, white)
+	c.AppendTriangle(gfx.Triangle{Points: [3]gfx.Point{{}, {X: 8}, {Y: 8}}, Color: white})
+	c.Shadow(r, 1, gfx.ShadowStyle{Blur: 1}, white)
+	c.DrawBitmap(opaqueBitmap(4, 1, 4, 4), r)
+	c.Label("end", r, gfx.TextStyle{Size: 11, Color: white})
+	const last = ^uint32(0)
+	c.Rectangles()[0].Order = last
+	c.Shadows()[0].Order = last
+	c.Triangles()[0].Order = last
+	c.Images()[0].Order = last
+	c.Texts()[0].Order = last
+	b := New(&c)
+	frame, err := b.Build()
+	if err != nil || len(frame.Rectangles) != 3 || len(frame.TextLabels) != 2 || frame.TextLabels[1].Value != "end" || frame.TextLabels[1].ShapesBefore != 3 {
+		t.Fatalf("incomplete frame at maximum order: %v", err)
+	}
+}
+
+func TestTriangleRunsRespectPaintOrderAndClip(t *testing.T) {
+	var c gfx.Canvas
+	b := New(&c)
+	r := gfx.Rect{Width: 36, Height: 18}
+	white := gfx.RGB(255, 255, 255)
+	face := gfx.Triangle{Points: [3]gfx.Point{{}, {X: 12}, {Y: 12}}, Color: white}
+	c.Clip(r)
+	for range 4 {
+		c.AppendTriangle(face)
+	}
+	c.Unclip()
+	c.Fill(r, white)
+	c.Clip(gfx.Rect{Width: 8, Height: 8})
+	c.AppendTriangle(face)
+	c.Unclip()
+	c.Shadow(r, 1, gfx.ShadowStyle{Blur: 1}, white)
+	c.Label("middle", r, gfx.TextStyle{Size: 11, Color: white})
+	c.AppendTriangle(face)
+	c.DrawBitmap(opaqueBitmap(2, 1, 4, 4), r)
+	c.AppendTriangle(face)
+	c.Triangles()[1].Color.Alpha = 0
+	c.Rectangles()[0].Order = c.Triangles()[4].Order
+	c.Shadows()[0].Order = c.Triangles()[4].Order
+	c.Texts()[0].Order = c.Triangles()[4].Order
+	c.Images()[0].Order = c.Triangles()[5].Order
+	for range 2 {
+		frame, err := b.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		shapes := frame.Rectangles
+		if len(shapes) != 8 || shapes[3].Kind == scene.KindTriangle || shapes[4].Kind != scene.KindTriangle || shapes[5].Kind != scene.KindShadow || shapes[7].Kind != scene.KindTriangle {
+			t.Fatal("triangle run crossed a rectangle or shadow")
+		}
+		labels := b.Labels()
+		if len(labels) != 2 || labels[0].ShapesBefore != 6 || labels[1].ShapesBefore != 7 {
+			t.Fatal("triangle run crossed a label or bitmap")
+		}
+		if !c.Triangles()[0].HasClip || b.ClippedTriangles()[0].HasClip || !b.ClippedTriangles()[3].HasClip {
+			t.Fatal("incorrect clip on source or output")
+		}
+	}
+}

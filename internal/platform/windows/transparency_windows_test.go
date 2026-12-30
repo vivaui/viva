@@ -1,6 +1,7 @@
 package windows
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/vivaui/viva/internal/platform"
@@ -16,8 +17,11 @@ func TestDynamicWindowTransparencyNeedsComposition(t *testing.T) {
 	}
 	state := &windowState{window: 1, config: config}
 	state.transparency = config.DynamicTransparency()
-	if !state.transparency.Enabled() || state.backdropWindowStyle() != wsExNoRedirectionBitmap {
-		t.Fatal("a dynamic transparency window did not opt into composition at creation")
+	if !state.transparency.Enabled() {
+		t.Fatal("a dynamic transparency window did not enable dynamic transparency")
+	}
+	if style := state.backdropWindowStyle(); style&wsExNoRedirectionBitmap != 0 {
+		t.Fatalf("a dynamic transparency window dropped its redirection surface: style %#x", style)
 	}
 	state.configureBackdropRenderer()
 	if !state.renderer.usesComposition() {
@@ -26,6 +30,33 @@ func TestDynamicWindowTransparencyNeedsComposition(t *testing.T) {
 	config.WindowMode = platform.WindowPanel
 	if (&windowState{window: 1, config: config}).backdropWindowStyle() != 0 {
 		t.Fatal("a panel accepted dynamic transparency")
+	}
+}
+
+// OBS captures windows outside its WGC list with BitBlt, which reads only the
+// DWM redirection surface: a material window that also shows the desktop
+// through must keep that surface while staying composed.
+func TestDynamicTransparencyWithMaterialKeepsRedirectionSurface(t *testing.T) {
+	config := platform.Config{
+		WindowMode: platform.WindowCustomTitlebar,
+		WindowMaterials: platform.WindowMaterials{
+			WindowBackdrop: func() platform.BackdropStyle {
+				return platform.BackdropStyle{Kind: platform.BackdropMica}
+			},
+		},
+		WindowTransparency: func() bool { return false },
+	}
+	state := &windowState{window: 1, config: config}
+	state.transparency = config.DynamicTransparency()
+	if !state.transparency.Enabled() {
+		t.Fatal("dynamic transparency was not enabled")
+	}
+	if style := state.backdropWindowStyle(); style&wsExNoRedirectionBitmap != 0 {
+		t.Fatalf("a material with dynamic transparency dropped its redirection surface: style %#x", style)
+	}
+	state.configureBackdropRenderer()
+	if !state.renderer.usesComposition() {
+		t.Fatal("a material with dynamic transparency did not select the composition renderer")
 	}
 }
 
@@ -146,5 +177,72 @@ func TestAllowClearTypeByTarget(t *testing.T) {
 	offscreen := &renderer{color: platform.Color{Alpha: 1}}
 	if !offscreen.allowClearType() {
 		t.Fatal("an opaque offscreen target did not allow ClearType")
+	}
+}
+
+// Windows can preserve the old client rectangle at a different position when
+// maximizing. A dynamic window must have a clean bitmap even before its first
+// transparent frame, and erasure must respect the update region.
+func TestEraseRedirectedBackground(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	bitmap, err := newTextBitmap(3, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bitmap.close()
+	if region, _, _ := graphics.NewProc("IntersectClipRect").Call(bitmap.dc, 1, 0, 2, 1); region < 2 {
+		t.Fatal("could not clip the erase DC")
+	}
+	for _, test := range []struct {
+		name     string
+		config   platform.Config
+		fallback bool
+		erase    bool
+	}{
+		{"static", platform.Config{Transparent: true}, false, true},
+		{"dynamic opaque", platform.Config{WindowTransparency: func() bool { return false }}, false, true},
+		{"ordinary", platform.Config{}, false, false},
+		{"preview", platform.Config{WindowMode: platform.WindowPreview, Transparent: true}, false, false},
+		{"fallback", platform.Config{Transparent: true}, true, false},
+	} {
+		state := windowState{config: test.config, transparency: test.config.DynamicTransparency()}
+		state.configureBackdropRenderer()
+		if test.fallback {
+			state.renderer.composition = false
+		}
+		for i := range bitmap.Pixels {
+			bitmap.Pixels[i] = 255
+		}
+		if state.eraseBackground(bitmap.dc) == 0 {
+			t.Fatalf("%s: erase failed", test.name)
+		}
+		gdiFlush.Call()
+		for i, got := range bitmap.Pixels {
+			want := byte(255)
+			if test.erase && i/4 == 1 {
+				want = 0
+			}
+			if got != want {
+				t.Fatalf("%s: BGRA byte %d = %d, want %d", test.name, i, got, want)
+			}
+		}
+	}
+}
+
+func BenchmarkEraseRedirectedBackground(b *testing.B) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	bitmap, err := newTextBitmap(960, 620)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer bitmap.close()
+	state := windowState{config: platform.Config{Transparent: true}}
+	state.configureBackdropRenderer()
+	b.ReportAllocs()
+	for b.Loop() {
+		state.eraseBackground(bitmap.dc)
+		gdiFlush.Call()
 	}
 }

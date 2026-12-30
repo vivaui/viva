@@ -71,10 +71,8 @@ type collapsibleDemo struct {
 	lines  [3]string
 }
 
-var collapsibleDemos = map[*State]*collapsibleDemo{}
-
 func collapsibleDemoFor(state *State) *collapsibleDemo {
-	if demo := collapsibleDemos[state]; demo != nil {
+	if demo := state.models().collapsible; demo != nil {
 		return demo
 	}
 	demo := &collapsibleDemo{
@@ -85,7 +83,7 @@ func collapsibleDemoFor(state *State) *collapsibleDemo {
 			"viva-linux-amd64       3.9 MiB",
 		},
 	}
-	collapsibleDemos[state] = demo
+	state.models().collapsible = demo
 	return demo
 }
 

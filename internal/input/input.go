@@ -1,6 +1,8 @@
 package input
 
 import (
+	"sync/atomic"
+
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -139,6 +141,8 @@ type Result struct {
 // event objects.
 type Router struct {
 	regions     []Region
+	blocks      []regionBlock
+	scans       uint32
 	focused     Target
 	focusedSlot uint32
 	activeScope gfx.ID
@@ -174,6 +178,11 @@ func (router *Router) AddFooterButton(row, button gfx.ID) {
 // must not change the slice afterwards.
 func (router *Router) SetRegions(regions []Region) {
 	router.regions = regions
+	router.scans = 0
+	router.blocks = router.blocks[:0]
+	if cap(router.blocks) > 64 && cap(router.blocks)*regionBlockSize > 4*len(regions) {
+		router.blocks = nil
+	}
 	if router.focused.IsZero() {
 		router.focusedSlot = 0
 		return
@@ -204,6 +213,76 @@ func (router *Router) Regions() []Region {
 	return router.regions
 }
 
+// Consecutive regions tend to occupy the same row or panel. Keep paint
+// order intact and reject whole groups which cannot contain the point.
+// Store the far edges directly: reconstructing them from a union's width
+// could round them inward. Invalid rectangles cannot enlarge a group.
+const regionBlockSize = 64
+
+type regionBlock struct{ left, top, right, bottom float32 }
+
+func (router *Router) indexRegions() {
+	end, _ := router.front()
+	for start := 0; start < end; start += regionBlockSize {
+		var b regionBlock
+		empty := true
+		for i := start; i < start+regionBlockSize; i++ {
+			r := router.regions[i].Bounds
+			right, bottom := r.X+r.Width, r.Y+r.Height
+			if !(r.X < right && r.Y < bottom) {
+				continue
+			}
+			if empty {
+				b = regionBlock{r.X, r.Y, right, bottom}
+				empty = false
+				continue
+			}
+			b.left = min(b.left, r.X)
+			b.top = min(b.top, r.Y)
+			b.right = max(b.right, right)
+			b.bottom = max(b.bottom, bottom)
+		}
+		router.blocks = append(router.blocks, b)
+	}
+}
+
+// Scan the frontmost partial group directly. In particular, a backdrop
+// or a topmost button answers without a lookup or any index maintenance.
+func (router *Router) front() (int, int) {
+	n := len(router.regions)
+	if n < 8*regionBlockSize {
+		return 0, n
+	}
+	return (n - 1) &^ (regionBlockSize - 1), n
+}
+
+// A new layout queried once is cheaper to scan. Only index a large
+// layout after several queries have reached beyond the frontmost group.
+func (router *Router) candidates(end int, x, y float32) (int, int) {
+	if end == 0 {
+		return 0, 0
+	}
+	// SetRegions has exclusive ownership. Concurrent readers of a stable
+	// layout keep scanning until one reader publishes the finished index.
+	const building, ready = 4, 5
+	if n := atomic.LoadUint32(&router.scans); n != ready {
+		if n >= building || !atomic.CompareAndSwapUint32(&router.scans, n, n+1) || n+1 < building {
+			return 0, end
+		}
+		router.indexRegions()
+		atomic.StoreUint32(&router.scans, ready)
+	}
+	for end > 0 {
+		k := (end - 1) / regionBlockSize
+		b := &router.blocks[k]
+		if x >= b.left && y >= b.top && x < b.right && y < b.bottom {
+			return k * regionBlockSize, end
+		}
+		end = k * regionBlockSize
+	}
+	return 0, 0
+}
+
 // HitTest returns the front-most enabled target containing the point.
 func (router *Router) HitTest(x float32, y float32) (Target, bool) {
 	index, ok := router.hitTestIndex(x, y)
@@ -223,60 +302,43 @@ func (router *Router) HitTestRegion(x float32, y float32) (Region, bool) {
 	return router.regions[index], true
 }
 
-// PointerAt is what a pointer move needs in one pass: the front-most region the
-// pointer is on, and whether it is on a surface that says so (see
-// Region.BlockSurface) rather than on a control. Both answers come from the same
-// search, so a move costs one scan of the regions, as HitTestRegion alone did.
-// A secondary press also finds a disabled region that declares
-// SecondaryWhenDisabled; the press that starts a context menu is the only one
-// that does.
-func (router *Router) PointerAt(x float32, y float32, secondaryPress bool) (Region, bool, bool) {
-	for index := len(router.regions) - 1; index >= 0; index-- {
-		region := router.regions[index]
-		if !contains(region.Bounds, x, y) {
-			continue
-		}
-		if region.Blocks {
-			// A surface is opaque: the point is on it and on nothing declared
-			// before it, so no control is under the pointer here.
-			if router.activeScope.IsZero() || region.Scope == router.activeScope {
-				return Region{}, false, region.BlockSurface
-			}
-			continue
-		}
-		if router.hitAvailable(region) || secondaryPress && router.secondaryAvailable(region) {
-			return region, true, false
-		}
-	}
-	return Region{}, false, false
+// PointerHit separates the event target from the frontmost disabled
+// control that may show a hint. A zero target never takes a press.
+type PointerHit struct {
+	Region
+	OnSurface       bool
+	HoveredDisabled Target
 }
 
-// DisabledAt is the disabled control the pointer rests on, or zero. It is the
-// front-most region under the point, and it counts only while no enabled
-// control or opaque surface lies in front of it, so it names what the user
-// sees under the pointer. A disabled control is never the hovered target
-// PointerAt returns; this is how the application learns of it to describe it.
-func (router *Router) DisabledAt(x float32, y float32) Target {
-	for index := len(router.regions) - 1; index >= 0; index-- {
-		region := router.regions[index]
-		if !contains(region.Bounds, x, y) {
-			continue
-		}
-		if region.Blocks {
-			if router.activeScope.IsZero() || region.Scope == router.activeScope {
-				return Target{}
+// PointerAt resolves both answers in one front-to-back walk. A label can
+// route a press but is transparent to the disabled-control hint. A disabled
+// region can show its own hint while routing a press to a control below.
+func (router *Router) PointerAt(x, y float32, secondaryPress bool) (hit PointerHit) {
+	for low, high := router.front(); high > 0; low, high = router.candidates(low, x, y) {
+		for i := high - 1; i >= low; i-- {
+			r := &router.regions[i]
+			if !contains(r.Bounds, x, y) || !router.scopeAvailable(*r) {
+				continue
 			}
-			continue
+			if r.Blocks {
+				hit.OnSurface = hit.Target.IsZero() && r.BlockSurface
+				return hit
+			}
+			if r.Target.IsZero() {
+				continue
+			}
+			if r.Disabled && !r.Label && hit.HoveredDisabled.IsZero() {
+				hit.HoveredDisabled = r.Target
+			}
+			if hit.Target.IsZero() && (!r.Disabled || secondaryPress && r.SecondaryWhenDisabled) {
+				hit.Region = *r
+			}
+			if !hit.Target.IsZero() && (!r.Label || !hit.HoveredDisabled.IsZero()) {
+				return hit
+			}
 		}
-		if region.Label || region.Target.IsZero() || !router.scopeAvailable(region) {
-			continue
-		}
-		if region.Disabled {
-			return region.Target
-		}
-		return Target{}
 	}
-	return Target{}
+	return hit
 }
 
 func (router *Router) scopeAvailable(region Region) bool {
@@ -402,27 +464,29 @@ type pressTarget struct {
 // control is granted and the control a press lands on from drifting apart.
 func (router *Router) resolvePress(x float32, y float32) pressTarget {
 	backdrop := false
-	for index := len(router.regions) - 1; index >= 0; index-- {
-		region := router.regions[index]
-		if !contains(region.Bounds, x, y) {
-			continue
-		}
-		switch {
-		case region.MovesWindow:
-			if backdrop {
-				return pressTarget{kind: PressMoveOnDrag, region: region}
+	for low, high := router.front(); high > 0; low, high = router.candidates(low, x, y) {
+		for index := high - 1; index >= low; index-- {
+			region := router.regions[index]
+			if !contains(region.Bounds, x, y) {
+				continue
 			}
-			return pressTarget{kind: PressMove, region: region}
-		case region.Blocks:
-			if router.activeScope.IsZero() || region.Scope == router.activeScope {
-				return pressTarget{kind: PressClient, region: region}
+			switch {
+			case region.MovesWindow:
+				if backdrop {
+					return pressTarget{kind: PressMoveOnDrag, region: region}
+				}
+				return pressTarget{kind: PressMove, region: region}
+			case region.Blocks:
+				if router.activeScope.IsZero() || region.Scope == router.activeScope {
+					return pressTarget{kind: PressClient, region: region}
+				}
+			case region.Backdrop:
+				if router.hitAvailable(region) {
+					backdrop = true
+				}
+			case router.hitAvailable(region):
+				return pressTarget{kind: PressControl, region: region}
 			}
-		case region.Backdrop:
-			if router.hitAvailable(region) {
-				backdrop = true
-			}
-		case router.hitAvailable(region):
-			return pressTarget{kind: PressControl, region: region}
 		}
 	}
 	return pressTarget{}
@@ -453,19 +517,21 @@ func (router *Router) PassesPrimary(x float32, y float32) bool {
 }
 
 func (router *Router) hitTestIndex(x float32, y float32) (int, bool) {
-	for index := len(router.regions) - 1; index >= 0; index-- {
-		region := router.regions[index]
-		if !contains(region.Bounds, x, y) {
-			continue
-		}
-		if region.Blocks {
-			if router.activeScope.IsZero() || region.Scope == router.activeScope {
-				return 0, false
+	for low, high := router.front(); high > 0; low, high = router.candidates(low, x, y) {
+		for index := high - 1; index >= low; index-- {
+			region := router.regions[index]
+			if !contains(region.Bounds, x, y) {
+				continue
 			}
-			continue
-		}
-		if router.hitAvailable(region) {
-			return index, true
+			if region.Blocks {
+				if router.activeScope.IsZero() || region.Scope == router.activeScope {
+					return 0, false
+				}
+				continue
+			}
+			if router.hitAvailable(region) {
+				return index, true
+			}
 		}
 	}
 	return 0, false
@@ -709,13 +775,6 @@ func (router *Router) focusAvailable(target Target) bool {
 
 func (router *Router) hitAvailable(region Region) bool {
 	return !region.Target.IsZero() && !region.Disabled &&
-		(router.activeScope.IsZero() || region.Scope == router.activeScope)
-}
-
-// secondaryAvailable is hitAvailable for a secondary press: a disabled region
-// that declares SecondaryWhenDisabled is also a target of one.
-func (router *Router) secondaryAvailable(region Region) bool {
-	return region.Disabled && region.SecondaryWhenDisabled && !region.Target.IsZero() &&
 		(router.activeScope.IsZero() || region.Scope == router.activeScope)
 }
 

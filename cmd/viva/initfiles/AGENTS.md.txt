@@ -151,7 +151,11 @@ func (m *model) page() {
   columns and nested lists each scroll alone. `.Follow(true)` keeps a log or chat at its end until the user scrolls
   up (and again when they scroll back down; `.Follow(m.autoScroll)` makes it a switch); `Following()` says whether it is
   attached to the end now, `Prepend(delta)` keeps the reader's rows in place when content above changes, and `Pinned()` says the next
-  layout puts it at its end before `Offset` has caught up. `.Sideways()` scrolls left and right too (`OffsetX`,
+  layout puts it at its end before `Offset` has caught up.
+  Use `.SmoothWheel()` on a scroll area, list or tree to ease vertical mouse wheel steps.
+  Precise scrolling, keyboard navigation and scrollbar dragging stay direct. The offset used for
+  layout and hit testing follows the displayed rows. Reduced motion skips the transition.
+  `.Sideways()` scrolls left and right too (`OffsetX`,
   `ContentWidth`, `ViewportWidth`, `MaxX()` and `ScrollToX(px)`). `.MinContentWidth(px)` sets a minimum content width
   inside a sideways area's padding, even when it has no children: use it on a sideways List to keep its separate
   column headers scrollable when the list is empty; wider children still set the width. Do not combine a List's
@@ -313,6 +317,12 @@ func (m *model) page() {
   its function read changed; `ui.MemoOn(*item, func() { ... })` also compares a plain value, so pass the row (or a
   comparable key of what the function reads), not a counter you must remember to bump. Name either with `ui.Key` before
   it, or let it be named by its place.
+- Put a `ui.Memo` beside a long list, never around a whole `ui.Scroll` of many rows: a `Memo` paints everything inside
+  it, so the rows out of sight are painted too. A `ui.List` inside one is fine. A page of a few controls needs no `Memo`.
+- In a long `ui.Scroll`, give buttons and single-line texts a `Width` when the design has one: releases after v0.7.2
+  measure such a line only when it is drawn.
+- Use `crypto/*` for secrets (passwords, keys, tokens, signatures), not for a cache file name or an ordinary ID: it links a
+  32 MiB buffer that Windows charges to the process, and `hash/fnv`, `hash/crc32` or `math/rand/v2` do not.
 - Your own component is a function of the same shape: `func Card(title string, body func()) ui.Box`.
   Its own small state (whether it is open) is `open := ui.State[bool]("open")`, a `*bool` its handlers write and its
   controls bind (`ui.Switch(open, "Details")`); the application's state stays in the model.
@@ -468,7 +478,7 @@ func (m *model) page() {
 
 ### Text and icons
 
-- Text: `FontSize`, `Weight`, `Bold`, `Italic`, `Strike`, `Color`, `Highlight`, `Muted`, `Mono`, `MonoFace`, `TextCenter`, `TextEnd`, `TextDirection`, `LineHeight`;
+- Text: `FontSize`, `Weight`, `Bold`, `Italic`, `Strike`, `Color`, `Highlight`, `Muted`, `Mono`, `MonoFace`, `FontFace`, `TextCenter`, `TextEnd`, `TextDirection`, `LineHeight`;
   `Ellipsis()` keeps a Text to one line and ends it with … when it does not fit; `MaxLines(n)` lets a Text
   break into at most n lines (the last ends with …), `ui.Wrap(text)` into as many as the width needs. A
   paragraph its container does not stretch asks for its widest line, so a long URL or path runs out over the
@@ -486,7 +496,9 @@ func (m *model) page() {
   font and wraps it at that face's widths; a text is never slanted by a transform, so a font whose family has no
   italic face stays upright. `Strike()` draws a one-pixel line in the text's color through the middle of every line
   it breaks into, from its first glyph to its last, as Markdown does for ~~struck~~ text: it changes no width, so a
-  struck Text keeps the layout it had upright.
+  struck Text keeps the layout it had upright. `FontFace(face)` selects a local proportional font family or stack
+  (`gfx.FontFamily`, `gfx.FontStack`) for `Text`, `Wrap` and `Paragraph` without changing the interface font;
+  `Mono`/`MonoFace` wins when both are set.
 - Links inside prose (an address in a mail, a mention in a chat): keep the byte ranges as `[]ui.TextLink` (`ui.TextLink{From: a, To: b, Label: url}`) in
   the model and declare `t := ui.Wrap(body).Links(m.links)` (also on `Text` and `Paragraph`); then `if i, ok := t.LinkClicked(); ok {
   app.OpenURL(m.links[i].Label) }`. Each run is drawn in the primary color, underlined, takes the hand cursor, is a Tab stop
@@ -615,6 +627,9 @@ func (m *model) page() {
   or 160 in a row unless given a `Width`). A drag, a click on the track and the arrow keys all keep `Value` inside the range; the page
   routes the focused slider's keys, so no `Config.OnKey` is needed. `Changed()` is true in the one paint that delivers a user's change,
   so call it last in the chain. Do not draw a track from a `Slot` and `Progress` by hand.
+- Use `.SliderStyle(&m.look)` with a model-owned `ui.SliderStyle` to set `TrackHeight`, `ThumbSize`, `TrackColor`,
+  `ActiveColor`, `ThumbColor` and `ThumbBorder`. Zero fields keep the defaults. Horizontal `.Marks(m.marks)`
+  labels follow the thumb centers for the chosen size.
 
 ### Coordinates
 

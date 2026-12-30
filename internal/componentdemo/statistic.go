@@ -25,14 +25,12 @@ m.latency.View(statistic.Spec{Title: "Latency", Value: m.ms, Precision: 1, Suffi
 
 type statisticDemo struct{ sessions, latency, errors, missing *statistic.Statistic }
 
-var statisticDemos = map[*State]*statisticDemo{}
-
 func statisticDemoFor(state *State) *statisticDemo {
-	if demo := statisticDemos[state]; demo != nil {
+	if demo := state.models().statistic; demo != nil {
 		return demo
 	}
 	demo := &statisticDemo{statistic.New(), statistic.New(), statistic.New(), statistic.New()}
-	statisticDemos[state] = demo
+	state.models().statistic = demo
 	return demo
 }
 

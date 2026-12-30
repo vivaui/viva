@@ -6,12 +6,7 @@
 #ifndef VIVA_INTERNAL_PLATFORM_DARWIN_CORE_H
 #define VIVA_INTERNAL_PLATFORM_DARWIN_CORE_H
 
-#include <TargetConditionals.h>
-#if TARGET_OS_OSX
 #import <Cocoa/Cocoa.h>
-#else
-#import <UIKit/UIKit.h>
-#endif
 #include <dlfcn.h>
 #import <CoreText/CoreText.h>
 #import <IOSurface/IOSurface.h>
@@ -22,26 +17,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#if TARGET_OS_OSX
-typedef NSFont VivaFont;
-typedef NSFontDescriptor VivaFontDescriptor;
-typedef NSColor VivaColor;
-#define VivaFontFamilyAttribute NSFontFamilyAttribute
-#define VivaFontTraitsAttribute NSFontTraitsAttribute
-#define VivaFontWeightTrait NSFontWeightTrait
-#define VivaFontCascadeListAttribute NSFontCascadeListAttribute
-#define VivaFontBoldTrait NSFontBoldTrait
-#else
-typedef UIFont VivaFont;
-typedef UIFontDescriptor VivaFontDescriptor;
-typedef UIColor VivaColor;
-#define VivaFontFamilyAttribute UIFontDescriptorFamilyAttribute
-#define VivaFontTraitsAttribute UIFontDescriptorTraitsAttribute
-#define VivaFontWeightTrait UIFontWeightTrait
-#define VivaFontCascadeListAttribute UIFontDescriptorCascadeListAttribute
-#define VivaFontBoldTrait UIFontDescriptorTraitBold
-#endif
 
 #include "native.h"
 #include "label_geometry.h"
@@ -164,8 +139,8 @@ typedef struct {
 // VivaRenderer draws the scene of one surface into a CAMetalLayer: the rectangle
 // instances, the label layers and the native editor's texture, in the order the
 // composite plan gives. The surface owns its layer and its events; the renderer
-// owns what is drawn into it, so the AppKit view, the UIKit view and the
-// offscreen target share one implementation of it.
+// owns what is drawn into it, so the AppKit view and the offscreen target
+// share one renderer.
 @interface VivaRenderer : NSObject {
     CAMetalLayer *_layer;
     id<MTLCommandQueue> _commandQueue;
@@ -248,7 +223,7 @@ extern void *viva_shader_library_bytes;
 extern size_t viva_shader_library_length;
 int viva_remember_shader_library(const unsigned char *bytes, size_t length);
 
-BOOL viva_color_srgb(VivaColor *color, CGFloat rgba[4]);
+BOOL viva_color_srgb(NSColor *color, CGFloat rgba[4]);
 
 
 extern uint64_t viva_gpu_submission_count;
@@ -281,13 +256,13 @@ size_t viva_text_spans(viva_editor_line line, NSRange range, BOOL terminal, doub
 NSUInteger viva_text_index_at(viva_editor_line line, NSString *shown, CGFloat x, BOOL terminal);
 NSObject *viva_mono_family_lock(void);
 void viva_mono_face_traits(int face, NSString **family, BOOL *classic, NSArray<NSString *> **fallbacks);
-BOOL viva_mono_font_on_a_grid(VivaFont *font);
-VivaFont *viva_mono_base_font(CGFloat size, CGFloat weight, NSString *family, BOOL classic);
-VivaFont *viva_mono_font_primary(CGFloat size, CGFloat weight, int face);
-VivaFont *viva_mono_font(CGFloat size, CGFloat weight, int face);
+BOOL viva_mono_font_on_a_grid(NSFont *font);
+NSFont *viva_mono_base_font(CGFloat size, CGFloat weight, NSString *family, BOOL classic);
+NSFont *viva_mono_font_primary(CGFloat size, CGFloat weight, int face);
+NSFont *viva_mono_font(CGFloat size, CGFloat weight, int face);
 NSObject *viva_mono_fallback_lock(void);
-VivaFont *viva_mono_family_font(NSString *family, CGFloat size, CGFloat weight);
-VivaFont *viva_mono_replacement_font(NSString *family, CGFloat size, BOOL bold);
+NSFont *viva_mono_family_font(NSString *family, CGFloat size, CGFloat weight);
+NSFont *viva_mono_replacement_font(NSString *family, CGFloat size, BOOL bold);
 BOOL viva_mono_font_covers(CTFontRef font, NSString *value);
 BOOL viva_mono_draws_han(CTFontRef font);
 int viva_mono_private_use(CTFontRef font);
@@ -299,12 +274,12 @@ NSString *viva_mono_face_fallback(NSString *cluster, int face);
 NSString *viva_mono_fallback_family(NSString *cluster);
 BOOL viva_mono_is_last_resort_name(CFStringRef name);
 BOOL viva_mono_font_is_last_resort(CTFontRef font);
-CTLineRef viva_mono_fallback_line(NSString *value, VivaFont *base, int face, CGColorRef color);
+CTLineRef viva_mono_fallback_line(NSString *value, NSFont *base, int face, CGColorRef color);
 CGFloat viva_fitted_mono_origin(CTLineRef line, CFIndex length);
 void viva_prepare_text_context(CGContextRef context, CGFloat scale);
 void viva_draw_terminal_preedit(
     CGContextRef context, NSString *shown, CGFloat fontSize, int monoFace,
-    VivaColor *color, CGFloat cellWidth, CGFloat baseline
+    NSColor *color, CGFloat cellWidth, CGFloat baseline
 );
 viva_editor_line viva_new_editor_line(NSString *shown, CGFloat fontSize, CGFloat fontWeight, BOOL terminal, CGFloat cellWidth, int face);
 CGFloat viva_editor_alignment_inset(viva_editor_line line, CGFloat width, int alignment, BOOL terminal);
@@ -321,7 +296,7 @@ int viva_text_input_bitmap(
     NSString *shown,
     CGFloat fontSize,
     CGFloat fontWeight,
-    VivaColor *color,
+    NSColor *color,
     CGSize frameSize,
     NSRange selectedRange,
     BOOL hasMarked,
@@ -344,7 +319,7 @@ id<MTLTexture> viva_text_input_texture(
     NSString *shown,
     CGFloat fontSize,
     CGFloat fontWeight,
-    VivaColor *color,
+    NSColor *color,
     CGSize frameSize,
     NSRange selectedRange,
     BOOL hasMarked,

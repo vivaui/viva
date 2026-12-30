@@ -6,6 +6,17 @@ import (
 	"github.com/vivaui/viva/style"
 )
 
+// A tab declaration is a value. Keep only the tokens the list and
+// triggers read, so fluent modifiers do not copy the entire palette.
+type tabsTheme struct {
+	Background, Foreground, Muted, Input, Ring gfx.Color
+	Metrics                                    gfx.Metrics
+}
+
+func tabPalette(t *gfx.Theme) tabsTheme {
+	return tabsTheme{Background: t.Background, Foreground: t.Foreground, Muted: t.Muted, Input: t.Input, Ring: t.Ring, Metrics: t.Metrics}
+}
+
 // Tabs paints a compact Base UI-style tab list. The active tab and associated
 // panel remain application state. Canvas activation supports Enter and Space.
 type Tabs struct {
@@ -14,7 +25,7 @@ type Tabs struct {
 	list      gfx.Scope
 	labels    []string
 	canvas    *gfx.Canvas
-	theme     gfx.Theme
+	theme     tabsTheme
 	bounds    gfx.Rect
 	options   []TabOption
 	selected  gfx.ID
@@ -111,7 +122,7 @@ func (tabs Tabs) Vertical() Tabs {
 
 // BeginTabs starts a tab-list declaration.
 func BeginTabs(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, options []TabOption, selected gfx.ID) Tabs {
-	tabs := Tabs{canvas: canvas, theme: theme, bounds: bounds, options: options, selected: selected}
+	tabs := Tabs{canvas: canvas, theme: tabPalette(&theme), bounds: bounds, options: options, selected: selected}
 	tabs.tabStop = tabs.rovingTabStop()
 	return tabs
 }
@@ -125,48 +136,55 @@ func BeginTabs(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, options []T
 //		current = index
 //	}
 func BeginTabList(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, list gfx.Scope, labels []string, selected int) Tabs {
-	tabs := Tabs{canvas: canvas, theme: theme, bounds: bounds, list: list, labels: labels, selected: list.At(selected)}
+	tabs := Tabs{canvas: canvas, theme: tabPalette(&theme), bounds: bounds, list: list, labels: labels, selected: list.At(selected)}
 	tabs.tabStop = tabs.rovingTabStop()
 	return tabs
 }
 
 // rovingTabStop keeps one tab in the Tab order: the focused one, else the
 // selected one, else the first enabled one.
-func (tabs Tabs) rovingTabStop() gfx.ID {
-	enabled := func(option TabOption) bool {
-		return !tabs.disabled && !option.Disabled && !option.ID.IsZero()
+func (tabs *Tabs) rovingTabStop() gfx.ID {
+	if tabs.disabled {
+		return gfx.ID{}
 	}
-	focus := gfx.ID{}
+	var focus, fallback gfx.ID
 	if tabs.canvas != nil {
 		focus = tabs.canvas.FocusVisible()
 	}
-	for index := 0; index < tabs.count(); index++ {
-		if option := tabs.option(index); option.ID == focus && enabled(option) {
-			return focus
+	// A focused tab can follow the selected tab. Keep the best enabled
+	// fallback as we walk, without building icon and label payloads.
+	for index := range tabs.count() {
+		var id gfx.ID
+		if !tabs.list.IsZero() {
+			id = tabs.list.At(index)
+		} else {
+			if tabs.options[index].Disabled {
+				continue
+			}
+			id = tabs.options[index].ID
+		}
+		if id.IsZero() {
+			continue
+		}
+		if id == focus {
+			return id
+		}
+		if id == tabs.selected || fallback.IsZero() {
+			fallback = id
 		}
 	}
-	for index := 0; index < tabs.count(); index++ {
-		if option := tabs.option(index); option.ID == tabs.selected && enabled(option) {
-			return tabs.selected
-		}
-	}
-	for index := 0; index < tabs.count(); index++ {
-		if option := tabs.option(index); enabled(option) {
-			return option.ID
-		}
-	}
-	return gfx.ID{}
+	return fallback
 }
 
 // count is how many tabs there are, and option the nth of them.
-func (tabs Tabs) count() int {
+func (tabs *Tabs) count() int {
 	if !tabs.list.IsZero() {
 		return len(tabs.labels)
 	}
 	return len(tabs.options)
 }
 
-func (tabs Tabs) option(index int) TabOption {
+func (tabs *Tabs) option(index int) TabOption {
 	if !tabs.list.IsZero() {
 		return TabOption{ID: tabs.list.At(index), Label: tabs.labels[index]}
 	}
@@ -212,7 +230,7 @@ const (
 
 // resolvedPaint is the strip's style with the theme defaults filled in and the
 // caller's overrides applied.
-func (tabs Tabs) resolvedPaint() tabsPaint {
+func (tabs *Tabs) resolvedPaint() tabsPaint {
 	metrics := tabs.theme.Metrics
 	defHeight, defPadding, defTriggerHeight, defTriggerPad, defLineGap, defFont, defWeight := style.TabsGeometry(metrics)
 	p := tabsPaint{
@@ -379,7 +397,7 @@ func (tabs Tabs) Paint() TabsResult {
 
 // triggerBounds returns the index-th trigger inside the list's padded interior.
 // cursor is the distance already used along the row in Fit mode.
-func (tabs Tabs) triggerBounds(inner gfx.Rect, index int, count, cursor float32) gfx.Rect {
+func (tabs *Tabs) triggerBounds(inner gfx.Rect, index int, count, cursor float32) gfx.Rect {
 	if tabs.paint.fontSize == 0 {
 		tabs.paint = tabs.resolvedPaint()
 	}
@@ -396,7 +414,7 @@ func (tabs Tabs) triggerBounds(inner gfx.Rect, index int, count, cursor float32)
 	return gfx.Rect{X: inner.X + float32(index)*(width+gap), Y: inner.Y, Width: width, Height: inner.Height}
 }
 
-func (tabs Tabs) itemGap() float32 {
+func (tabs *Tabs) itemGap() float32 {
 	if tabs.paint.fontSize == 0 {
 		tabs.paint = tabs.resolvedPaint()
 	}
@@ -409,16 +427,18 @@ func (tabs Tabs) itemGap() float32 {
 	return 0
 }
 
-func (tabs Tabs) contentWidth(option TabOption) float32 {
-	if tabs.paint.fontSize == 0 {
-		tabs.paint = tabs.resolvedPaint()
+func (tabs *Tabs) contentWidth(option TabOption) float32 {
+	size, weight := tabs.paint.fontSize, tabs.paint.weight
+	if size == 0 {
+		paint := tabs.resolvedPaint()
+		size, weight = paint.fontSize, paint.weight
 	}
 	width := float32(0)
 	if !option.IconOnly {
-		width = tabs.canvas.TextWidthWeight(option.Label, tabs.paint.fontSize, tabs.paint.weight)
+		width = tabs.canvas.TextWidthWeight(option.Label, size, weight)
 	}
 	if option.Icon.HasContent() {
-		width += tabs.paint.fontSize
+		width += size
 		if option.Label != "" && !option.IconOnly {
 			width += 6
 		}
@@ -426,7 +446,7 @@ func (tabs Tabs) contentWidth(option TabOption) float32 {
 	return width
 }
 
-func (tabs Tabs) paintContent(option TabOption, trigger gfx.Rect, style gfx.TextStyle) {
+func (tabs *Tabs) paintContent(option TabOption, trigger gfx.Rect, style gfx.TextStyle) {
 	if tabs.paint.fontSize == 0 {
 		tabs.paint = tabs.resolvedPaint()
 	}
@@ -500,12 +520,13 @@ type TabTriggerLook struct {
 // of state are read; a Disabled tab ignores the pointer and the keyboard and is dimmed. A pure
 // function, the one definition the strip is painted from.
 func TabTriggerRecipe(theme gfx.Theme, variant TabsVariant, state gfx.State) TabTriggerLook {
-	return tabTriggerRecipe(&theme, variant, state)
+	palette := tabPalette(&theme)
+	return tabTriggerRecipe(&palette, variant, state)
 }
 
 // tabTriggerRecipe is the recipe for a theme that is not to be copied: the controls paint every frame,
 // and a Theme is large.
-func tabTriggerRecipe(theme *gfx.Theme, variant TabsVariant, state gfx.State) TabTriggerLook {
+func tabTriggerRecipe(theme *tabsTheme, variant TabsVariant, state gfx.State) TabTriggerLook {
 	radius := theme.Metrics.RadiusControl
 	look := TabTriggerLook{Radius: radius}
 	look.Fill = theme.Background

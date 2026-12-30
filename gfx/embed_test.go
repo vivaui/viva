@@ -1,6 +1,7 @@
 package gfx
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -448,5 +449,29 @@ func TestDoubleClickIsEverySecondPress(t *testing.T) {
 		if got := (PointerEvent{Kind: PointerDown, ClickCount: count}).DoubleClick(); got != want {
 			t.Errorf("press %d: DoubleClick = %t, want %t", count, got, want)
 		}
+	}
+}
+
+func TestEmbeddedIconReplayAcrossHosts(t *testing.T) {
+	var child, a, b Canvas
+	draw := func(host *Canvas, x float32) {
+		child.BeginEmbedded(host, testMount(host, 1))
+		child.Clip(Rect{X: x, Width: 16, Height: 24})
+		child.DrawIcon(testStrokeIcon, Rect{X: x, Width: 24, Height: 24}, Color{Alpha: 1})
+		child.Unclip()
+		child.EndFrame()
+		if child.iconPaintCache != host.iconPaintCache {
+			t.Fatal("view kept a private or stale paint cache")
+		}
+	}
+	draw(&a, 1)
+	draw(&a, 4.5)
+	draw(&b, 8)
+	draw(&a, 9.5)
+	var fresh Canvas
+	fresh.Clip(Rect{X: 9.5, Width: 16, Height: 24})
+	fresh.DrawIcon(testStrokeIcon, Rect{X: 9.5, Width: 24, Height: 24}, Color{Alpha: 1})
+	if len(child.triangles) == 0 || !slices.Equal(child.triangles, fresh.triangles) {
+		t.Fatal("replay changed triangles or inherited a previous clip")
 	}
 }

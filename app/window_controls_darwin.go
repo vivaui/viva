@@ -1,5 +1,3 @@
-//go:build darwin && !ios
-
 package app
 
 // controlsDrawnByViva is false on macOS: the system draws the traffic lights.

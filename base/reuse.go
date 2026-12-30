@@ -17,7 +17,9 @@ import "github.com/vivaui/viva/gfx"
 //     the wheel, a drop, a press, or a move a route or the application took;
 //   - the declaration read neither the hover nor the time, had no animated value
 //     in flight and asked for no frame (gfx.Canvas.EndDeclaration);
-//   - the focus, the pressed control, the size, the theme, the display's scale
+//   - an unhandled primary press on the already focused and hovered control
+//     may also repaint the same declaration if it never read the press;
+//   - the focus, the size, the theme, the display's scale
 //     and the fonts are what they were;
 //   - no part a Memo copies holds the control now under the pointer: the copy
 //     shows it as it looked when it was painted;
@@ -49,6 +51,8 @@ type keptDeclaration struct {
 	focusVisible   bool
 	listensClicks  bool
 	listensPointer bool
+	visualPress    bool // the only new input may be a press that no handler took
+	readsPress     bool // Page.PointerDown was read by the declaration
 	// focusRequest is the persistent request the declaration made (AutoFocus):
 	// the runtime honors one once while it is made every paint, and takes a paint
 	// without it for the element having gone, so a paint that does not declare
@@ -68,6 +72,7 @@ func (p *Page) keep(Surface *gfx.Canvas, bounds Rect) {
 		k.ok = false
 		return
 	}
+	k.visualPress = false
 	k.ok = !declareEveryPaint && !k.volatile && !k.glides && p.View.Frame != nil && p.View.Frame.done
 	k.bounds, k.theme, k.inputs = bounds, p.themeEpoch, p.inputs
 	k.scale, k.fonts = Surface.PixelScale(), Surface.FontGeneration()
@@ -132,6 +137,14 @@ func (p *Page) paintKept(Surface *gfx.Canvas, bounds Rect) bool {
 		}
 	}
 	p.keepReplayRetention(Surface)
+	// Repainting a quiet declaration still shows the same working set.
+	// Count it toward the current window, but only move backing arrays
+	// after a full declaration, when no retained paint is using them.
+	if p.quiet && p.quietPaints < shrinkWindow-1 && !Surface.Delivering() && !Surface.Animating() {
+		if _, pending := Surface.NextFrame(); !pending {
+			p.quietPaints++
+		}
+	}
 	p.kept.reused++
 	return true
 }
@@ -147,7 +160,7 @@ func (p *Page) reusable(Surface *gfx.Canvas, bounds Rect) bool {
 		return false
 	}
 	p.currentTheme()
-	if bounds != k.bounds || p.themeEpoch != k.theme || p.inputs != k.inputs ||
+	if bounds != k.bounds || p.themeEpoch != k.theme ||
 		Surface.PixelScale() != k.scale || Surface.FontGeneration() != k.fonts {
 		return false
 	}
@@ -157,15 +170,24 @@ func (p *Page) reusable(Surface *gfx.Canvas, bounds Rect) bool {
 		}
 	}
 	hovered, pressed, focused, focusVisible := Surface.Interaction()
-	if pressed != k.pressed || focused != k.focused || focusVisible != k.focusVisible {
+	if p.inputs != k.inputs || pressed != k.pressed {
+		// The focus and press must cover exactly the same retained nodes.
+		// A delivery, drag, new focus, coalesced input or release redeclares.
+		if !k.visualPress || k.readsPress || p.inputs != k.inputs+1 || !k.pressed.IsZero() ||
+			pressed.IsZero() || pressed != k.focused || hovered != pressed {
+			return false
+		}
+	}
+	if focused != k.focused || focusVisible != k.focusVisible {
 		return false
 	}
 	if !hovered.IsZero() {
 		// The parts the last paint copied: the ones it painted, which are near
 		// the clip, not every part the page keeps.
 		for _, entry := range p.copied {
-			for _, hit := range Surface.PreviousHits(entry.Span) {
-				if hit.ID == hovered {
+			hits := Surface.PreviousHits(*entry.previousSpan())
+			for j := range hits {
+				if hits[j].ID == hovered {
 					// A copied part has no elements to paint its hover with:
 					// the page is declared, and the parts near the view that
 					// take the pointer with it, so the hovers after it find
@@ -251,6 +273,18 @@ func (p *Page) scopesUnchanged() bool {
 func (p *Page) scopeUnchanged(entry *memoEntry) bool {
 	if entry.dirty || entry.invalid || entry.stale || entry.temporal || !p.memoRoutesUnchanged(entry) {
 		return false
+	}
+	// Settled leaves have no routes or children to query. Writes to a
+	// tracked leaf mark the Each and its ancestors dirty before this walk.
+	if entry.kind == scopeEach && entry.cell != nil {
+		if rows, live, indexed := entry.cell.(eachIndex).replayRows(); indexed {
+			for _, k := range live {
+				if !p.scopeUnchanged(rows[k]) {
+					return false
+				}
+			}
+			return true
+		}
 	}
 	for child := entry.children.first; child != nil; child = child.next {
 		if !p.scopeUnchanged(child) {

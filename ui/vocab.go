@@ -18,9 +18,9 @@ type Breakpoint = base.Breakpoint
 
 // The window size classes, by the page's width in logical pixels.
 const (
-	Compact    = base.Compact    // from 0: phones held upright
-	Medium     = base.Medium     // from 600: phones on their side, tablets held upright, narrow windows
-	Expanded   = base.Expanded   // from 840: tablets on their side, most desktop windows
+	Compact    = base.Compact    // from 0: compact windows
+	Medium     = base.Medium     // from 600: narrow windows
+	Expanded   = base.Expanded   // from 840: most desktop windows
 	Large      = base.Large      // from 1200: large desktop windows
 	ExtraLarge = base.ExtraLarge // from 1600: wide screens
 )
@@ -55,6 +55,12 @@ type SelectGroup = base.SelectGroup
 
 // SliderMark is a value of a Slider's range marked on its track; see Box.Marks.
 type SliderMark = base.SliderMark
+
+// SegmentStyle sets the track and selection colors of a Choice.
+type SegmentStyle = style.SegmentStyle
+
+// SliderStyle overrides the track and thumb of a Slider. See Box.SliderStyle.
+type SliderStyle = style.SliderStyle
 
 // Option is a setting a control takes after its fixed arguments, as WithID.
 type Option = base.Option

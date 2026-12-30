@@ -93,14 +93,12 @@ var (
 	resizableHandle = tree.ID(resizableUI, "handle")
 )
 
-var resizableDemos = map[*State]*resizableDemo{}
-
 type resizableDemo struct {
 	state ui.SplitterState
 }
 
 func resizableDemoFor(state *State) *resizableDemo {
-	if demo := resizableDemos[state]; demo != nil {
+	if demo := state.models().resizable; demo != nil {
 		return demo
 	}
 	demo := &resizableDemo{}
@@ -109,7 +107,7 @@ func resizableDemoFor(state *State) *resizableDemo {
 	} else {
 		demo.state.Pos = 260
 	}
-	resizableDemos[state] = demo
+	state.models().resizable = demo
 	return demo
 }
 

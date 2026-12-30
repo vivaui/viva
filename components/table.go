@@ -389,7 +389,7 @@ func (table *Table) paintRow(id gfx.ID, cells []string, state TableRowState, kin
 			value = cells[index]
 		}
 		inset, endInset := float32(0), float32(0)
-		if column.Alignment == TableAlignLeft {
+		if column.Alignment == TableAlignLeft && (column.Inset != 0 || column.EndInset != 0) {
 			inset = min(max(column.Inset, 0), max(cellBounds.Width-pad*2, 0))
 			endInset = min(max(column.EndInset, 0), max(cellBounds.Width-pad*2-inset, 0))
 		}

@@ -46,9 +46,11 @@ type ScrollState struct {
 	// end. The content is drawn overscroll(pull) away from its end, giving like rubber.
 	// touching says a finger holds the content, so pull stays; otherwise it springs back
 	// to zero, from pullAt on.
-	pull     float32
-	touching bool
-	pullAt   time.Duration
+	pull        float32
+	touching    bool
+	pullAt      time.Duration
+	wheel       wheelGlide
+	smoothWheel bool
 
 	ID   gfx.ID  // the area's identity, which its scrollbars are named under
 	grab float32 // where along the thumb being dragged the pointer holds it
@@ -278,10 +280,11 @@ func (s *ScrollState) Pinned() bool { return s.pinned() }
 // ScrollToEnd scrolls to the end of the content in the next layout, even if that grows
 // in the same frame (add the message, then call it). With Follow set it also makes the
 // area follow the end again.
-func (s *ScrollState) ScrollToEnd() { s.toEnd, s.detached = true, false }
+func (s *ScrollState) ScrollToEnd() { s.wheel = wheelGlide{}; s.toEnd, s.detached = true, false }
 
 // ScrollTo scrolls to offset pixels from the top, kept in range by the next layout.
 func (s *ScrollState) ScrollTo(offset float32) {
+	s.wheel = wheelGlide{}
 	s.toEnd = false
 	s.Offset = max(offset, 0)
 	s.settle()
@@ -304,6 +307,7 @@ func (s *ScrollState) Prepend(delta float32) {
 	if delta == 0 {
 		return
 	}
+	s.wheel = wheelGlide{}
 	s.Offset = max(s.Offset+delta, 0)
 }
 
@@ -332,7 +336,7 @@ func (s *ScrollState) pinned() bool { return s.toEnd || s.follow && !s.detached 
 
 // canScroll says whether a wheel that moves the area by dx and dy would move it.
 func (s *ScrollState) canScroll(dx, dy float32) bool {
-	return dy > 0 && s.Offset < s.Max()-0.01 || dy < 0 && s.Offset > 0.01 ||
+	return s.wheel.active && dy != 0 || dy > 0 && s.Offset < s.Max()-0.01 || dy < 0 && s.Offset > 0.01 ||
 		dx > 0 && s.OffsetX < s.MaxX()-0.01 || dx < 0 && s.OffsetX > 0.01
 }
 
@@ -374,16 +378,81 @@ func wheelStep(delta float32, precise bool) float32 {
 // with several areas gives view.Wheel instead, which finds the one under the pointer.
 func (s *ScrollState) Wheel(event gfx.ScrollEvent) gfx.EventResult {
 	if event.Phase != gfx.ScrollPhaseWheel {
+		s.wheel = wheelGlide{}
 		return s.touchScroll(event)
 	}
 	s.pull, s.touching = 0, false
 	dx, dy := s.wheelSteps(event)
 	before, beforeX := s.Offset, s.OffsetX
+	if s.smoothWheel && !event.Precise && dy != 0 && dx == 0 && !s.Dragging() {
+		target := before
+		if s.wheel.active && s.Offset == s.wheel.offset && (s.wheel.to-before)*dy > 0 {
+			target = s.wheel.to
+		}
+		target = min(max(target+dy, 0), s.Max())
+		s.toEnd = false
+		if s.follow {
+			s.detached = target != before || !s.AtEnd()
+		}
+		prev := s.wheel
+		s.wheel = wheelGlide{active: target != before, from: before, offset: before, to: target}
+		// A burst may retarget every frame. Continue from the last sample
+		// instead of continually deferring the start to the following frame.
+		if prev.active && prev.running && prev.offset == before {
+			s.wheel.running, s.wheel.started, s.wheel.last = true, prev.last, prev.last
+		}
+		return gfx.EventResult{Handled: true, Repaint: s.wheel.active}
+	}
+	s.wheel = wheelGlide{}
 	s.Offset = min(max(before+dy, 0), s.Max())
 	s.OffsetX = min(max(beforeX+dx, 0), s.MaxX())
 	s.toEnd = false
 	s.settle()
 	return gfx.EventResult{Handled: true, Repaint: s.Offset != before || s.OffsetX != beforeX}
+}
+
+type wheelGlide struct {
+	from, to, offset float32
+	started, last    time.Duration
+	active, running  bool
+}
+
+const wheelDuration = 120 * time.Millisecond
+
+// SmoothWheel eases vertical mouse-wheel steps on this scroll area, list
+// or tree. Precise input and programmatic positioning remain direct.
+func (b Box) SmoothWheel() Box {
+	s := b.ScrollState()
+	c := b.f.Surface
+	s.smoothWheel = c != nil && c.HasClock() && !c.ReduceMotion() && c.WindowActive() && c.Pressed().IsZero()
+	return b
+}
+
+func (s *ScrollState) advanceWheel(c *gfx.Canvas) {
+	w := &s.wheel
+	if !s.smoothWheel || w.offset != s.Offset || s.Dragging() || (w.running && c != nil && !c.Pressed().IsZero()) {
+		*w = wheelGlide{}
+		return
+	}
+	w.to = min(w.to, s.Max())
+	if c == nil || !c.HasClock() || c.ReduceMotion() || !c.WindowActive() || !c.Pressed().IsZero() || s.Offset == w.to {
+		s.ScrollTo(w.to)
+		return
+	}
+	now := c.Now()
+	if !w.running {
+		w.started, w.running = now, true
+	}
+	w.last = now
+	elapsed := now - w.started
+	if elapsed >= wheelDuration {
+		s.ScrollTo(w.to)
+		return
+	}
+	progress := gfx.EaseOut.At(float32(max(0, elapsed)) / float32(wheelDuration))
+	w.offset = w.from + (w.to-w.from)*progress
+	s.Offset = w.offset
+	c.RequestFrame()
 }
 
 // overscrollGive is how much of a finger's motion past an end the content follows at
@@ -529,6 +598,7 @@ func (s *ScrollState) Key(event gfx.KeyEvent, step float32) gfx.EventResult {
 	default:
 		return gfx.EventResult{}
 	}
+	s.wheel = wheelGlide{}
 	s.Offset = min(max(s.Offset, 0), s.Max())
 	s.OffsetX = min(max(s.OffsetX, 0), s.MaxX())
 	s.toEnd = false
@@ -712,6 +782,12 @@ func (f *Frame) ScrollArea(ID gfx.ID) Box {
 		panic("ui: ScrollArea needs an identity, for example f.ScrollArea(listID) with listID = tree.ID(page, \"list\")")
 	}
 	state := f.Scrolls.declare(f.page, ID)
+	// Resolve before a virtual list chooses its rows. Layout, hits and
+	// scrollbars must all see the same offset during a transition.
+	if state.wheel.active {
+		state.advanceWheel(f.Surface)
+	}
+	state.smoothWheel = false
 	state.ID, state.follow, state.sideways, state.bars, state.barSize = ID, false, false, false, 0
 	state.barStyle = ScrollBarStyle{}
 	state.lazy = false

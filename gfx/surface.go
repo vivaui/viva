@@ -62,7 +62,7 @@ func (surface *Surface) Resize(width, height int) {
 	}
 	surface.width, surface.height, surface.edge = width, height, edge
 	if width == 0 {
-		surface.columns, surface.rows, surface.tiles = 0, 0, surface.tiles[:0]
+		surface.columns, surface.rows, surface.tiles = 0, 0, nil
 		return
 	}
 	surface.columns, surface.rows = (width+edge-1)/edge, (height+edge-1)/edge
@@ -72,6 +72,10 @@ func (surface *Surface) Resize(width, height int) {
 	surface.base = surfaceIDSpace + surfaceIDs.Add(uint64(count)) - uint64(count)
 	if cap(surface.tiles) < count {
 		surface.tiles = make([]surfaceTile, count)
+	} else if count < len(surface.tiles) {
+		// The backing array outlives this resize. Drop pixels of tiles no
+		// longer covered even when the next picture reuses the tile table.
+		clear(surface.tiles[count:])
 	}
 	surface.tiles = surface.tiles[:count]
 	for index := range surface.tiles {
@@ -80,7 +84,9 @@ func (surface *Surface) Resize(width, height int) {
 		tile.width = min(edge, width-column*edge)
 		tile.height = min(edge, height-row*edge)
 		size := tile.width * tile.height * 4
-		if cap(tile.pix) < size {
+		// A smaller tile edge can leave the tile count unchanged. Retain
+		// room for nearby sizes, but never a whole larger class of tiles.
+		if cap(tile.pix) < size || cap(tile.pix) > 2*size {
 			tile.pix = make([]byte, size)
 		}
 		tile.pix = tile.pix[:size]

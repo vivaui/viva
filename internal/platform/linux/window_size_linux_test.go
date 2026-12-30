@@ -1,9 +1,8 @@
-//go:build !android
-
 package linux
 
 import (
 	"encoding/binary"
+	"math/bits"
 	"testing"
 	"unsafe"
 
@@ -107,7 +106,10 @@ func TestSetSizeCommandKeepsNotificationCornerPinned(t *testing.T) {
 			},
 			configureWindow: func(_ uintptr, _ uint32, mask uint16, values *uint32) xcbVoidCookie {
 				gotMask = mask
-				copy(got[:], unsafe.Slice(values, 4))
+				// XCB sends one value per mask bit. An anchored resize
+				// supplies only width and height.
+				got = [4]uint32{}
+				copy(got[:], unsafe.Slice(values, bits.OnesCount16(mask)))
 				return xcbVoidCookie{}
 			},
 			flush: func(uintptr) int32 { return 1 },
@@ -138,5 +140,8 @@ func TestSetSizeCommandKeepsNotificationCornerPinned(t *testing.T) {
 	}
 	if want := uint16(xcbConfigWindowWidth | xcbConfigWindowHeight); gotMask != want {
 		t.Fatalf("anchored configure mask = %#x, want size only", gotMask)
+	}
+	if got != [4]uint32{200, 150} {
+		t.Fatalf("anchored resize values = %v, want size only", got)
 	}
 }

@@ -2,7 +2,7 @@
 // installed .app bundle on macOS, the executable a Linux tar.gz installs, or
 // the directory the Windows portable zip holds.
 //
-// It is a release tool: it imports the bsdiff encoder, which needs a suffix
+// It is a release tool: it holds the bsdiff encoder, which needs a suffix
 // array and the whole payload in memory. The update package, which runs in the
 // user's application, only applies patches.
 package patchgen
@@ -23,7 +23,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gabstv/go-bsdiff/pkg/bsdiff"
 	"github.com/vivaui/viva/update"
 )
 
@@ -105,7 +104,7 @@ func Write(request Request) (update.PatchManifest, error) {
 		case existed && bytes.Equal(old.data, file.data):
 			entry.Op = "same"
 		case existed:
-			patch, err := bsdiff.Bytes(old.data, file.data)
+			patch, err := diff(old.data, file.data)
 			if err != nil {
 				return update.PatchManifest{}, fmt.Errorf("patchgen: diffing %s: %w", name, err)
 			}

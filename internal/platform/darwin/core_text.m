@@ -11,26 +11,15 @@ NSRange viva_clamp_range(NSRange range, NSUInteger length) {
     return NSMakeRange(start, MIN(range.length, remaining));
 }
 
-// The few places the platforms' font and color classes differ. Everything else here
-// is CoreText and CoreGraphics, which are the same on macOS and iOS.
-#if TARGET_OS_OSX
-static NSArray<NSString *> *viva_font_family_names(void) {
-    return [[NSFontManager sharedFontManager] availableFontFamilies];
-}
-
 // viva_font_in_family is the face of an installed family nearest regular (or bold), or nil.
-static VivaFont *viva_font_in_family(NSString *family, CGFloat size, BOOL bold) {
+static NSFont *viva_font_in_family(NSString *family, CGFloat size, BOOL bold) {
     return [[NSFontManager sharedFontManager] fontWithFamily:family
                                                       traits:(bold ? NSBoldFontMask : 0)
                                                       weight:5
                                                         size:size];
 }
 
-static VivaFont *viva_font_user_fixed_pitch(CGFloat size) {
-    return [NSFont userFixedPitchFontOfSize:size];
-}
-
-BOOL viva_color_srgb(VivaColor *color, CGFloat rgba[4]) {
+BOOL viva_color_srgb(NSColor *color, CGFloat rgba[4]) {
     NSColor *converted = [color colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
     rgba[0] = converted.redComponent;
     rgba[1] = converted.greenComponent;
@@ -38,41 +27,6 @@ BOOL viva_color_srgb(VivaColor *color, CGFloat rgba[4]) {
     rgba[3] = converted.alphaComponent;
     return converted != nil;
 }
-#else
-static NSArray<NSString *> *viva_font_family_names(void) {
-    return [UIFont familyNames];
-}
-
-static VivaFont *viva_font_in_family(NSString *family, CGFloat size, BOOL bold) {
-    // UIFont answers a family it does not have with the system font, so ask first.
-    if (![[UIFont familyNames] containsObject:family]) {
-        return nil;
-    }
-    UIFontDescriptor *descriptor = [UIFontDescriptor fontDescriptorWithFontAttributes:@{UIFontDescriptorFamilyAttribute: family}];
-    if (bold) {
-        UIFontDescriptor *heavier = [descriptor fontDescriptorWithSymbolicTraits:UIFontDescriptorTraitBold];
-        if (heavier != nil) {
-            descriptor = heavier;
-        }
-    }
-    return [UIFont fontWithDescriptor:descriptor size:size];
-}
-
-static VivaFont *viva_font_user_fixed_pitch(CGFloat size) {
-    VivaFont *menlo = [UIFont fontWithName:@"Menlo-Regular" size:size];
-    return menlo != nil ? menlo : [UIFont monospacedSystemFontOfSize:size weight:UIFontWeightRegular];
-}
-
-BOOL viva_color_srgb(VivaColor *color, CGFloat rgba[4]) {
-    CGFloat red = 0, green = 0, blue = 0, alpha = 0;
-    BOOL resolved = [color getRed:&red green:&green blue:&blue alpha:&alpha];
-    rgba[0] = red;
-    rgba[1] = green;
-    rgba[2] = blue;
-    rgba[3] = alpha;
-    return resolved;
-}
-#endif
 
 // A line of proportional text is shaped once by CoreText, in the system font with its font
 // fallback, and everything that needs a position asks that line: the width
@@ -154,7 +108,7 @@ static BOOL viva_font_os2_weight(CTFontRef font, int *weight) {
 
 // viva_language_font_autoreleased is viva_language_font for a font the caller holds
 // as an autoreleased reference.
-static VivaFont *viva_language_font_autoreleased(VivaFont *font) {
+static NSFont *viva_language_font_autoreleased(NSFont *font) {
     if (font == nil) {
         return nil;
     }
@@ -162,10 +116,9 @@ static VivaFont *viva_language_font_autoreleased(VivaFont *font) {
     if (copy == NULL) {
         return font;
     }
-    return [(VivaFont *)copy autorelease];
+    return [(NSFont *)copy autorelease];
 }
 
-#if TARGET_OS_OSX
 static NSObject *viva_font_face_lock(void) {
     static NSObject *lock;
     static dispatch_once_t once;
@@ -257,12 +210,12 @@ static NSString *viva_family_face_name(NSString *family, int weight) {
 }
 
 // viva_retained_family_font resolves family's face nearest weight at size, or nil.
-static VivaFont *viva_retained_family_font(NSString *family, CGFloat size, int weight) {
+static NSFont *viva_retained_family_font(NSString *family, CGFloat size, int weight) {
     NSString *name = viva_family_face_name(family, weight);
     if (name == nil) {
         return nil;
     }
-    return [VivaFont fontWithName:name size:size];
+    return [NSFont fontWithName:name size:size];
 }
 
 // viva_font_weights_string lists family's upright weights, ascending, one per line.
@@ -303,12 +256,6 @@ static char *viva_font_weights_string(NSString *family) {
     }
     return strdup(text.UTF8String);
 }
-#else
-void viva_forget_font_faces(void) {}
-static NSString *viva_family_face_name(NSString *family, int weight) { return nil; }
-static VivaFont *viva_retained_family_font(NSString *family, CGFloat size, int weight) { return nil; }
-static char *viva_font_weights_string(NSString *family) { return NULL; }
-#endif
 
 char *viva_font_weights(const char *family) {
     if (family == NULL || family[0] == '\0') {
@@ -326,7 +273,7 @@ char *viva_font_weights(const char *family) {
 char *viva_builtin_mono_weights(int classic) {
     @autoreleasepool {
         if (classic) {
-            VivaFont *fixed = viva_font_user_fixed_pitch(12);
+            NSFont *fixed = [NSFont userFixedPitchFontOfSize:12];
             NSString *family = fixed.familyName;
             if (family != nil) {
                 return viva_font_weights_string(family);
@@ -340,7 +287,7 @@ char *viva_builtin_mono_weights(int classic) {
         NSMutableString *text = [NSMutableString string];
         for (size_t index = 0; index < sizeof(candidates) / sizeof(candidates[0]); index++) {
             int weight = candidates[index];
-            VivaFont *font = [VivaFont monospacedSystemFontOfSize:12 weight:viva_trait_weight(weight)];
+            NSFont *font = [NSFont monospacedSystemFontOfSize:12 weight:viva_trait_weight(weight)];
             NSString *name = font.fontName;
             if (font == nil || name == nil || [faces containsObject:name]) {
                 continue;
@@ -374,7 +321,7 @@ int viva_text_set_mono_weights(int main, int bold) {
 }
 
 // viva_system_font is the proportional font that measurement, labels and the editor all
-// use (a retained CTFont). It is an VivaFont, which is a CTFont already. With a family
+// use (a retained CTFont). It is an NSFont, which is a CTFont already. With a family
 // named, its face of that family at the weight stands in for the system font; a family
 // the system does not have falls back to the system font, as AppKit does for a name.
 CTFontRef viva_system_font(CGFloat size, CGFloat weight) {
@@ -382,7 +329,7 @@ CTFontRef viva_system_font(CGFloat size, CGFloat weight) {
     if (viva_interface_family[0] != '\0') {
         NSString *family = [NSString stringWithUTF8String:viva_interface_family];
         if (family != nil) {
-            VivaFont *named = nil;
+            NSFont *named = nil;
             if (chosen > 0) {
                 named = viva_retained_family_font(family, size, chosen);
             } else {
@@ -390,18 +337,18 @@ CTFontRef viva_system_font(CGFloat size, CGFloat weight) {
                 // family's regular, medium, semibold and bold faces are told apart as they are
                 // in the system font; the nearest face the family has stands in for one it
                 // lacks. NSFontManager's weight is a 0-15 table that cannot say medium.
-                VivaFontDescriptor *descriptor = [VivaFontDescriptor fontDescriptorWithFontAttributes:@{
-                    VivaFontFamilyAttribute: family,
-                    VivaFontTraitsAttribute: @{VivaFontWeightTrait: @(weight)},
+                NSFontDescriptor *descriptor = [NSFontDescriptor fontDescriptorWithFontAttributes:@{
+                    NSFontFamilyAttribute: family,
+                    NSFontTraitsAttribute: @{NSFontWeightTrait: @(weight)},
                 }];
-                named = [VivaFont fontWithDescriptor:descriptor size:size];
+                named = [NSFont fontWithDescriptor:descriptor size:size];
             }
             if (named != nil) {
                 return viva_language_font((CTFontRef)CFRetain(named));
             }
         }
     }
-    VivaFont *font = [VivaFont systemFontOfSize:size weight:(chosen > 0 ? viva_trait_weight(chosen) : weight)];
+    NSFont *font = [NSFont systemFontOfSize:size weight:(chosen > 0 ? viva_trait_weight(chosen) : weight)];
     return font != nil ? viva_language_font((CTFontRef)CFRetain(font)) : NULL;
 }
 
@@ -867,15 +814,15 @@ CTFontRef viva_face_font_style(CGFloat size, CGFloat weight, BOOL italic, int fa
     CTFontRef base = NULL;
     int chosen = viva_chosen_interface_weight(weight);
     if (family != nil) {
-        VivaFont *named = nil;
+        NSFont *named = nil;
         if (chosen > 0) {
             named = viva_retained_family_font(family, size, chosen);
         } else {
-            VivaFontDescriptor *descriptor = [VivaFontDescriptor fontDescriptorWithFontAttributes:@{
-                VivaFontFamilyAttribute: family,
-                VivaFontTraitsAttribute: @{VivaFontWeightTrait: @(weight)},
+            NSFontDescriptor *descriptor = [NSFontDescriptor fontDescriptorWithFontAttributes:@{
+                NSFontFamilyAttribute: family,
+                NSFontTraitsAttribute: @{NSFontWeightTrait: @(weight)},
             }];
-            named = [VivaFont fontWithDescriptor:descriptor size:size];
+            named = [NSFont fontWithDescriptor:descriptor size:size];
         }
         if (named != nil) {
             base = viva_language_font((CTFontRef)CFRetain(named));
@@ -888,16 +835,16 @@ CTFontRef viva_face_font_style(CGFloat size, CGFloat weight, BOOL italic, int fa
         return NULL;
     }
     if (fallbacks.count > 0) {
-        NSMutableArray<VivaFontDescriptor *> *cascade = [NSMutableArray arrayWithCapacity:fallbacks.count];
+        NSMutableArray<NSFontDescriptor *> *cascade = [NSMutableArray arrayWithCapacity:fallbacks.count];
         for (NSString *name in fallbacks) {
-            [cascade addObject:[VivaFontDescriptor fontDescriptorWithFontAttributes:@{VivaFontFamilyAttribute: name}]];
+            [cascade addObject:[NSFontDescriptor fontDescriptorWithFontAttributes:@{NSFontFamilyAttribute: name}]];
         }
         NSArray *languageCascade = viva_language_cascade(base);
         if (languageCascade != nil) {
             [cascade addObjectsFromArray:languageCascade];
         }
         CTFontDescriptorRef descriptor = CTFontCopyFontDescriptor(base);
-        CTFontDescriptorRef stacked = CTFontDescriptorCreateCopyWithAttributes(descriptor, (CFDictionaryRef)@{VivaFontCascadeListAttribute: cascade});
+        CTFontDescriptorRef stacked = CTFontDescriptorCreateCopyWithAttributes(descriptor, (CFDictionaryRef)@{NSFontCascadeListAttribute: cascade});
         CTFontRef copy = CTFontCreateCopyWithAttributes(base, size, NULL, stacked);
         CFRelease(stacked);
         CFRelease(descriptor);
@@ -925,7 +872,7 @@ CTFontRef viva_face_font_style(CGFloat size, CGFloat weight, BOOL italic, int fa
 // compared with a percent of the cell to spare, because a grid font still rounds a
 // glyph by a hair (Roboto Mono for Powerline gives '-' 7.207 where its cell is
 // 7.201) while a proportional font's differ by a fraction of the cell.
-BOOL viva_mono_font_on_a_grid(VivaFont *font) {
+BOOL viva_mono_font_on_a_grid(NSFont *font) {
     if ((CTFontGetSymbolicTraits((CTFontRef)font) & kCTFontTraitMonoSpace) != 0) {
         return YES;
     }
@@ -956,7 +903,7 @@ BOOL viva_mono_font_on_a_grid(VivaFont *font) {
 char *viva_list_font_families(void) {
     @autoreleasepool {
         NSMutableArray<NSString *> *names = [NSMutableArray array];
-        for (NSString *family in viva_font_family_names()) {
+        for (NSString *family in [[NSFontManager sharedFontManager] availableFontFamilies]) {
             if ([family hasPrefix:@"."]) {
                 continue;
             }
@@ -967,14 +914,62 @@ char *viva_list_font_families(void) {
     }
 }
 
-char *viva_list_mono_families(void) {
+static BOOL viva_font_is_symbol(CTFontRef font) {
+    if (font == NULL) {
+        return NO;
+    }
+    CTFontSymbolicTraits traits = CTFontGetSymbolicTraits(font);
+    if ((traits & kCTFontClassMaskTrait) == kCTFontSymbolicClass) {
+        return YES;
+    }
+    static const UniChar latin[] = {'A', 'a', '0'};
+    CGGlyph glyphs[3] = {0};
+    if (!CTFontGetGlyphsForCharacters(font, latin, glyphs, 3)) {
+        return YES;
+    }
+    return glyphs[0] == 0 || glyphs[1] == 0 || glyphs[2] == 0;
+}
+
+char *viva_list_font_family_infos(void) {
     @autoreleasepool {
         NSMutableArray<NSString *> *names = [NSMutableArray array];
-        for (NSString *family in viva_font_family_names()) {
+        for (NSString *family in [[NSFontManager sharedFontManager] availableFontFamilies]) {
             if ([family hasPrefix:@"."]) {
                 continue;
             }
-            VivaFont *font = viva_font_in_family(family, 12, NO);
+            [names addObject:family];
+        }
+        [names sortUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+        NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithCapacity:names.count];
+        for (NSString *family in names) {
+            int flags = 0;
+            NSFont *font = viva_font_in_family(family, 12, NO);
+            if (font != nil) {
+                CTFontRef ctFont = (CTFontRef)font;
+                if (viva_mono_font_on_a_grid(font)) {
+                    flags |= 1;
+                }
+                if (viva_font_is_symbol(ctFont)) {
+                    flags |= 2;
+                }
+                if (viva_mono_draws_han(ctFont)) {
+                    flags |= 4;
+                }
+            }
+            [lines addObject:[NSString stringWithFormat:@"%d\t%@", flags, family]];
+        }
+        return strdup([[lines componentsJoinedByString:@"\n"] UTF8String]);
+    }
+}
+
+char *viva_list_mono_families(void) {
+    @autoreleasepool {
+        NSMutableArray<NSString *> *names = [NSMutableArray array];
+        for (NSString *family in [[NSFontManager sharedFontManager] availableFontFamilies]) {
+            if ([family hasPrefix:@"."]) {
+                continue;
+            }
+            NSFont *font = viva_font_in_family(family, 12, NO);
             if (font != nil && viva_mono_font_on_a_grid(font)) {
                 [names addObject:family];
             }
@@ -985,10 +980,10 @@ char *viva_list_mono_families(void) {
 }
 
 // viva_mono_base_font is the primary font of a face, without its fallbacks.
-VivaFont *viva_mono_base_font(CGFloat size, CGFloat weight, NSString *family, BOOL classic) {
+NSFont *viva_mono_base_font(CGFloat size, CGFloat weight, NSString *family, BOOL classic) {
     int chosen = viva_chosen_mono_weight(weight);
     if (family != nil) {
-        VivaFont *named = chosen > 0 ? viva_retained_family_font(family, size, chosen) : nil;
+        NSFont *named = chosen > 0 ? viva_retained_family_font(family, size, chosen) : nil;
         if (named == nil) {
             named = viva_font_in_family(family, size, weight >= 0.34);
         }
@@ -998,27 +993,27 @@ VivaFont *viva_mono_base_font(CGFloat size, CGFloat weight, NSString *family, BO
     }
     if (classic) {
         if (chosen > 0) {
-            VivaFont *fixed = viva_font_user_fixed_pitch(size);
+            NSFont *fixed = [NSFont userFixedPitchFontOfSize:size];
             if (fixed != nil && fixed.familyName != nil) {
-                VivaFont *named = viva_retained_family_font(fixed.familyName, size, chosen);
+                NSFont *named = viva_retained_family_font(fixed.familyName, size, chosen);
                 if (named != nil) {
                     return named;
                 }
             }
         }
-        VivaFont *classicFont = viva_font_user_fixed_pitch(size);
+        NSFont *classicFont = [NSFont userFixedPitchFontOfSize:size];
         if (classicFont != nil) {
             return classicFont;
         }
     }
-    VivaFont *font = chosen > 0
-        ? [VivaFont monospacedSystemFontOfSize:size weight:viva_trait_weight(chosen)]
-        : [VivaFont monospacedSystemFontOfSize:size weight:weight];
-    return font != nil ? font : viva_font_user_fixed_pitch(size);
+    NSFont *font = chosen > 0
+        ? [NSFont monospacedSystemFontOfSize:size weight:viva_trait_weight(chosen)]
+        : [NSFont monospacedSystemFontOfSize:size weight:weight];
+    return font != nil ? font : [NSFont userFixedPitchFontOfSize:size];
 }
 
 // viva_mono_font_primary is the primary font of a face alone, the one the cell is measured in.
-VivaFont *viva_mono_font_primary(CGFloat size, CGFloat weight, int face) {
+NSFont *viva_mono_font_primary(CGFloat size, CGFloat weight, int face) {
     NSString *family = nil;
     BOOL classic = NO;
     NSArray<NSString *> *fallbacks = nil;
@@ -1031,25 +1026,25 @@ VivaFont *viva_mono_font_primary(CGFloat size, CGFloat weight, int face) {
 // tries them in order, before its own choice, for every character the primary has no
 // glyph for. A family that is not installed is skipped. The cell is the primary's: the
 // fallbacks never take part in the metrics, and every glyph is placed on the grid.
-VivaFont *viva_mono_font(CGFloat size, CGFloat weight, int face) {
+NSFont *viva_mono_font(CGFloat size, CGFloat weight, int face) {
     NSString *family = nil;
     BOOL classic = NO;
     NSArray<NSString *> *fallbacks = nil;
     viva_mono_face_traits(face, &family, &classic, &fallbacks);
-    VivaFont *base = viva_language_font_autoreleased(viva_mono_base_font(size, weight, family, classic));
+    NSFont *base = viva_language_font_autoreleased(viva_mono_base_font(size, weight, family, classic));
     if (base == nil || fallbacks.count == 0) {
         return base;
     }
-    NSMutableArray<VivaFontDescriptor *> *cascade = [NSMutableArray arrayWithCapacity:fallbacks.count];
+    NSMutableArray<NSFontDescriptor *> *cascade = [NSMutableArray arrayWithCapacity:fallbacks.count];
     for (NSString *name in fallbacks) {
-        [cascade addObject:[VivaFontDescriptor fontDescriptorWithFontAttributes:@{VivaFontFamilyAttribute: name}]];
+        [cascade addObject:[NSFontDescriptor fontDescriptorWithFontAttributes:@{NSFontFamilyAttribute: name}]];
     }
     NSArray *languageCascade = viva_language_cascade((CTFontRef)base);
     if (languageCascade != nil) {
         [cascade addObjectsFromArray:languageCascade];
     }
-    VivaFontDescriptor *descriptor = [base.fontDescriptor fontDescriptorByAddingAttributes:@{VivaFontCascadeListAttribute: cascade}];
-    VivaFont *stacked = [VivaFont fontWithDescriptor:descriptor size:size];
+    NSFontDescriptor *descriptor = [base.fontDescriptor fontDescriptorByAddingAttributes:@{NSFontCascadeListAttribute: cascade}];
+    NSFont *stacked = [NSFont fontWithDescriptor:descriptor size:size];
     return stacked != nil ? stacked : base;
 }
 
@@ -1091,10 +1086,10 @@ NSObject *viva_mono_fallback_lock(void) {
 }
 
 // viva_mono_family_font resolves an installed family at a size and weight, or nil.
-VivaFont *viva_mono_family_font(NSString *family, CGFloat size, CGFloat weight) {
+NSFont *viva_mono_family_font(NSString *family, CGFloat size, CGFloat weight) {
     int chosen = viva_chosen_mono_weight(weight);
     if (chosen > 0) {
-        VivaFont *named = viva_retained_family_font(family, size, chosen);
+        NSFont *named = viva_retained_family_font(family, size, chosen);
         if (named != nil) {
             return named;
         }
@@ -1112,7 +1107,7 @@ typedef struct {
     NSString *family;
     CGFloat size;
     BOOL bold;
-    VivaFont *font;
+    NSFont *font;
 } viva_mono_replacement;
 
 static viva_mono_replacement viva_mono_replacements[VIVA_MONO_REPLACEMENT_CACHE];
@@ -1134,7 +1129,7 @@ static void viva_mono_forget_replacement_cache(void) {
     }
 }
 
-VivaFont *viva_mono_replacement_font(NSString *family, CGFloat size, BOOL bold) {
+NSFont *viva_mono_replacement_font(NSString *family, CGFloat size, BOOL bold) {
     @synchronized(viva_mono_fallback_lock()) {
         for (int index = 0; index < viva_mono_replacement_count; index++) {
             viva_mono_replacement *entry = &viva_mono_replacements[index];
@@ -1143,7 +1138,7 @@ VivaFont *viva_mono_replacement_font(NSString *family, CGFloat size, BOOL bold) 
             }
         }
     }
-    VivaFont *font = viva_mono_family_font(family, size, bold ? 1 : 0);
+    NSFont *font = viva_mono_family_font(family, size, bold ? 1 : 0);
     if (font == nil) {
         return nil;
     }
@@ -1235,7 +1230,7 @@ viva_mono_family_traits viva_mono_family_traits_of(NSString *family) {
             return traits;
         }
     }
-    VivaFont *font = viva_mono_family_font(family, 12, 0);
+    NSFont *font = viva_mono_family_font(family, 12, 0);
     if (font != nil) {
         traits.onGrid = viva_mono_font_on_a_grid(font);
         traits.includesHan = viva_mono_draws_han((CTFontRef)font);
@@ -1307,7 +1302,7 @@ NSString *viva_mono_find_family(NSString *cluster) {
             }
             continue;
         }
-        VivaFont *font = viva_mono_family_font(family, 12, 0);
+        NSFont *font = viva_mono_family_font(family, 12, 0);
         if (font == nil || !viva_mono_font_covers((CTFontRef)font, cluster)) {
             CFRelease(family);
             continue;
@@ -1334,7 +1329,7 @@ NSString *viva_mono_face_fallback(NSString *cluster, int face) {
     NSArray<NSString *> *fallbacks = nil;
     viva_mono_face_traits(face, &family, &classic, &fallbacks);
     for (NSString *candidate in fallbacks) {
-        VivaFont *font = viva_mono_family_font(candidate, 12, 0);
+        NSFont *font = viva_mono_family_font(candidate, 12, 0);
         if (font != nil && viva_mono_font_covers((CTFontRef)font, cluster)) {
             return candidate;
         }
@@ -1399,12 +1394,12 @@ BOOL viva_mono_font_is_last_resort(CTFontRef font) {
 // size and boldness. A line with nothing to replace is shaped once, as before; one with
 // a replacement is shaped again with the fallback fonts in place, so every glyph sits
 // where the grid says. The line is +1: the caller releases it.
-CTLineRef viva_mono_fallback_line(NSString *value, VivaFont *base, int face, CGColorRef color) {
+CTLineRef viva_mono_fallback_line(NSString *value, NSFont *base, int face, CGColorRef color) {
     if (base == nil || value.length == 0) {
         return NULL;
     }
     CGFloat size = base.pointSize;
-    BOOL bold = (base.fontDescriptor.symbolicTraits & VivaFontBoldTrait) != 0;
+    BOOL bold = (base.fontDescriptor.symbolicTraits & NSFontBoldTrait) != 0;
     CFIndex length = (CFIndex)value.length;
     CFMutableAttributedStringRef attributed = CFAttributedStringCreateMutable(kCFAllocatorDefault, 0);
     if (attributed == NULL) {
@@ -1442,7 +1437,7 @@ CTLineRef viva_mono_fallback_line(NSString *value, VivaFont *base, int face, CGC
             if (family == nil) {
                 family = viva_mono_fallback_family(text);
             }
-            VivaFont *fallback = family != nil ? viva_mono_replacement_font(family, size, bold) : nil;
+            NSFont *fallback = family != nil ? viva_mono_replacement_font(family, size, bold) : nil;
             if (fallback != nil) {
                 CFAttributedStringSetAttribute(attributed,
                                                CFRangeMake((CFIndex)cluster.location, (CFIndex)cluster.length),
@@ -1505,10 +1500,10 @@ void viva_prepare_text_context(CGContextRef context, CGFloat scale) {
 // look the same, and the text does not move when it is committed to the grid.
 void viva_draw_terminal_preedit(
     CGContextRef context, NSString *shown, CGFloat fontSize, int monoFace,
-    VivaColor *color, CGFloat cellWidth, CGFloat baseline
+    NSColor *color, CGFloat cellWidth, CGFloat baseline
 ) {
     // The face's font, with the installed fallback for what no family of it draws.
-    VivaFont *font = viva_mono_font(fontSize, 0, monoFace);
+    NSFont *font = viva_mono_font(fontSize, 0, monoFace);
     NSUInteger column = 0;
     for (NSUInteger at = 0; at < shown.length;) {
         int cells = 0;
@@ -1634,7 +1629,7 @@ int viva_text_input_bitmap(
     NSString *shown,
     CGFloat fontSize,
     CGFloat fontWeight,
-    VivaColor *color,
+    NSColor *color,
     CGSize frameSize,
     NSRange selectedRange,
     BOOL hasMarked,
@@ -1703,7 +1698,7 @@ int viva_text_input_bitmap(
         // Sit on the same row as the terminal's own text, whatever the composed
         // characters' fallback fonts measure. The primary font alone stands in for the
         // ascent and descent of the caret and selection, the fallbacks never taking part.
-        VivaFont *primary = viva_mono_font_primary(fontSize, 0, monoFace);
+        NSFont *primary = viva_mono_font_primary(fontSize, 0, monoFace);
         CTFontRef gridFont = primary != nil ? (CTFontRef)CFRetain(primary) : NULL;
         ascent = gridFont != NULL ? CTFontGetAscent(gridFont) : 0;
         descent = gridFont != NULL ? CTFontGetDescent(gridFont) : 0;
@@ -1782,7 +1777,7 @@ id<MTLTexture> viva_text_input_texture(
     NSString *shown,
     CGFloat fontSize,
     CGFloat fontWeight,
-    VivaColor *color,
+    NSColor *color,
     CGSize frameSize,
     NSRange selectedRange,
     BOOL hasMarked,
@@ -1897,7 +1892,7 @@ int viva_measure_mono(double font_size, int mono_face, double *advance, double *
     }
     @autoreleasepool {
         // The cell is the primary font's, whatever the face's fallbacks hold.
-        VivaFont *native = viva_mono_font_primary(font_size, 0, mono_face);
+        NSFont *native = viva_mono_font_primary(font_size, 0, mono_face);
         if (native == nil) {
             return 2;
         }

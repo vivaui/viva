@@ -38,10 +38,8 @@ type tourDemo struct {
 	steps []tour.Step
 }
 
-var tourDemos = map[*State]*tourDemo{}
-
 func tourDemoFor(state *State) *tourDemo {
-	if demo := tourDemos[state]; demo != nil {
+	if demo := state.models().tour; demo != nil {
 		return demo
 	}
 	demo := &tourDemo{t: tour.New(), steps: []tour.Step{
@@ -49,7 +47,7 @@ func tourDemoFor(state *State) *tourDemo {
 		{Title: state.Text("同步", "Sync"), Description: state.Text("把文件发送到远程主机。", "Sends the file to the remote host.")},
 		{Title: state.Text("完成", "All set"), Description: state.Text("随时可以重新开始引导。", "You can start the tour again at any time.")},
 	}}
-	tourDemos[state] = demo
+	state.models().tour = demo
 	return demo
 }
 

@@ -1,5 +1,3 @@
-//go:build !android
-
 package linux
 
 import (
@@ -59,7 +57,8 @@ func TestSetPositionCommandUsesLogicalContentOrigin(t *testing.T) {
 }
 
 func TestPositionCoordinatesAccountForWMFrameExtents(t *testing.T) {
-	gotX, gotY := positionCoordinates(200, -40, 1.5, int(windowframe.Margin(1.5)), [4]uint32{5, 7, 30, 9})
+	const margin = 3
+	gotX, gotY := positionCoordinates(200, -40, 1.5, margin, [4]uint32{5, 7, 30, 9})
 	if gotX != 292 || gotY != -93 {
 		t.Fatalf("position = %d,%d, want content origin after frame offsets at 292,-93", gotX, gotY)
 	}

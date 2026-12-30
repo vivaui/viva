@@ -342,3 +342,59 @@ func BenchmarkRetainedIdentityRows(b *testing.B) {
 		})
 	}
 }
+
+func TestMixedPositionalCountsSurviveNestedGrowth(t *testing.T) {
+	p, canvas := identityPage()
+	for _, n := range []int{1, 300, 0, 300, 1} {
+		paintIdentities(p, canvas, func() {
+			Column().Children(func() {
+				check := func(kind uint8, number int) {
+					at, named := p.Name(kind)
+					if named || at.Name != gfx.Index(int(kind)<<24|number) {
+						t.Fatalf("kind %d number %d got %v", kind, number, at.Name)
+					}
+				}
+				for i := range 300 {
+					check(pkButton, i)
+				}
+				check(pkField, 0)
+				for range n {
+					Row().Children(func() { check(pkField, 0); check(pkButton, 0); check(pkField, 1) })
+				}
+				check(pkField, 1)
+				check(pkButton, 300)
+				got := p.Nodes[p.current()].GetCounts()
+				if got[pkButton] != 301 || got[pkField] != 2 || got[pkContainer] != uint32(n) {
+					t.Fatalf("mixed counts %v", got)
+				}
+			})
+		})
+	}
+}
+
+func TestGuardHistoryRotatesWithoutGrowingOnFirstRedraw(t *testing.T) {
+	p := &Page{epoch: 1}
+	p.ctx.f = &Frame{Surface: testCanvas()}
+	id := gfx.Item(1)
+	add := func(i int, label string) { p.Guard(Box{}, gfx.Item(i), label) }
+	add(1, "first")
+	s := p.record(id.Scope())
+	if cap(s.prev) == 0 {
+		t.Fatal("no history storage for the next paint")
+	}
+	p.epoch++
+	add(1, "second")
+	if len(s.prev) != 1 || s.prev[0] != "first" || s.labels[0] != "second" {
+		t.Fatal("labels aliased across generations")
+	}
+	add(2, "extra")
+	if s.prev[0] != "first" || s.labels[0] != "second" || s.labels[1] != "extra" || s.ids[1] != gfx.Item(2) {
+		t.Fatal("growth corrupted the other generation")
+	}
+	p.epoch++
+	add(1, "extra")
+	add(2, "second")
+	if s.prev[0] != "second" || s.prev[1] != "extra" || s.labels[0] != "extra" || s.labels[1] != "second" {
+		t.Fatal("moved labels lost after rotation")
+	}
+}

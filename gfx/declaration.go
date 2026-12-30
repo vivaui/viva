@@ -7,9 +7,9 @@ package gfx
 // notes those reads while a declaration is open, so a page that made none may be
 // painted again from its last declaration (see HoverOnly).
 //
-// The focused, pressed and keyboard-focus controls are not noted: they change
-// only with keys and presses, which a page declares again for, and a page that
-// paints from its last declaration checks they are what they were.
+// A press can repaint the previous declaration when focus stays put. Reading
+// Pressed, like reading Hovered, makes the declaration depend on input.
+// Focus and keyboard-focus changes always require a new declaration.
 
 // BeginDeclaration opens a page's declaration: until EndDeclaration, the reads
 // that make it depend on the pointer's hover or on time are noted.

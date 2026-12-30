@@ -11,12 +11,11 @@ import (
 // nearest Container's.
 type Breakpoint uint32
 
-// The window size classes (Material 3's window size classes), named by the
-// devices they fit; each begins at its width in logical pixels.
+// Window size classes follow the Material 3 width thresholds in logical pixels.
 const (
-	Compact    Breakpoint = 0    // phones held upright
-	Medium     Breakpoint = 600  // phones on their side, tablets held upright, narrow windows
-	Expanded   Breakpoint = 840  // tablets on their side, most desktop windows
+	Compact    Breakpoint = 0    // compact windows
+	Medium     Breakpoint = 600  // narrow windows
+	Expanded   Breakpoint = 840  // most desktop windows
 	Large      Breakpoint = 1200 // large desktop windows
 	ExtraLarge Breakpoint = 1600 // wide screens
 )
@@ -55,8 +54,7 @@ func (c *declCtx) atLeast(bp Breakpoint) bool { return c.page.reaches(bp, c.f.Pa
 // From applies change to the element when it is at least as wide as bp: the
 // page, for a window size class, or the nearest Container around the element,
 // for Width. Declare the narrowest form first and widen it with From, smallest
-// breakpoint first, as mobile-first styles do; change uses the Box's own
-// methods.
+// breakpoint first. Apply changes with the Box's own methods.
 //
 //	ui.Column().Gap(8).From(ui.Medium, func(b ui.Box) { b.Row().Gap(16) })
 func (b Box) From(bp Breakpoint, change func(Box)) Box {

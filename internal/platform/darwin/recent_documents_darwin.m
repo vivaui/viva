@@ -1,5 +1,3 @@
-//go:build !ios
-
 #import <Cocoa/Cocoa.h>
 #include "recent_documents_darwin.h"
 

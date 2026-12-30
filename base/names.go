@@ -21,6 +21,12 @@ const slotQuarantine = 2
 // thousands of rows stays linear.
 type slotPool struct {
 	Next uint32
+	// Most scopes never release a key. Keep the quarantine queue off
+	// their allocation until the first release.
+	queue *slotQueue
+}
+
+type slotQueue struct {
 	free []freeSlot
 	head int
 	// unsorted marks a release of this paint that came after a higher number of
@@ -29,23 +35,33 @@ type slotPool struct {
 	unsorted bool
 }
 
+// Accessors return the pool as a value. Preserve the queue bounds of
+// that value even when a later declaration takes or releases a slot.
+func (pool slotPool) snapshot() slotPool {
+	if pool.queue != nil {
+		q := *pool.queue
+		pool.queue = &q
+	}
+	return pool
+}
+
 type freeSlot struct{ slot, at uint32 }
 
 func (pool *slotPool) take(epoch uint32) uint32 {
-	if pool.head < len(pool.free) {
-		if pool.unsorted {
-			slices.SortFunc(pool.free[pool.head:], func(a, b freeSlot) int {
+	if q := pool.queue; q != nil && q.head < len(q.free) {
+		if q.unsorted {
+			slices.SortFunc(q.free[q.head:], func(a, b freeSlot) int {
 				if c := cmp.Compare(a.at, b.at); c != 0 {
 					return c
 				}
 				return cmp.Compare(a.slot, b.slot)
 			})
-			pool.unsorted = false
+			q.unsorted = false
 		}
-		if front := pool.free[pool.head]; epoch-front.at >= slotQuarantine {
-			pool.head++
-			if pool.head == len(pool.free) {
-				pool.free, pool.head = pool.free[:0], 0
+		if front := q.free[q.head]; epoch-front.at >= slotQuarantine {
+			q.head++
+			if q.head == len(q.free) {
+				q.free, q.head = q.free[:0], 0
 			}
 			return front.slot
 		}
@@ -56,18 +72,22 @@ func (pool *slotPool) take(epoch uint32) uint32 {
 }
 
 func (pool *slotPool) give(slot, epoch uint32) {
-	if pool.head > 0 && pool.head >= len(pool.free)-pool.head {
+	if pool.queue == nil {
+		pool.queue = new(slotQueue)
+	}
+	q := pool.queue
+	if q.head > 0 && q.head >= len(q.free)-q.head {
 		// More taken than waiting: move the waiting ones down so the queue
 		// reuses its array, at a cost the takes already paid for.
-		n := copy(pool.free, pool.free[pool.head:])
-		pool.free, pool.head = pool.free[:n], 0
+		n := copy(q.free, q.free[q.head:])
+		q.free, q.head = q.free[:n], 0
 	}
-	if last := len(pool.free) - 1; last >= pool.head {
-		if prev := pool.free[last]; prev.at == epoch && prev.slot > slot {
-			pool.unsorted = true
+	if last := len(q.free) - 1; last >= q.head {
+		if prev := q.free[last]; prev.at == epoch && prev.slot > slot {
+			q.unsorted = true
 		}
 	}
-	pool.free = append(pool.free, freeSlot{slot: slot, at: epoch})
+	q.free = append(q.free, freeSlot{slot: slot, at: epoch})
 }
 
 // keyKey is one row of Key or KeyIndex: its parent scope and its key.
@@ -157,4 +177,5 @@ type fieldEntry struct {
 	cache                                      *fieldCache
 	layer                                      uint16
 	area, editMenu, readOnly, disabled, secure bool
+	menuActive                                 bool // the field's edit menu took focus in the last paint
 }

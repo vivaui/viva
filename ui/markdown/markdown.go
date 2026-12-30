@@ -90,11 +90,11 @@ type State struct {
 	// Source is the Markdown text painted next. It is parsed when it changes.
 	Source string
 	// Style sizes the text. It is applied on the next layout; a change to Size,
-	// LineHeight, FillTables, MonoFace, CodeInset, InlineCodePadX/Y or CodePadX/Y
-	// re-lays the document out. A change to Highlight, Image, CodeImage
-	// or DecorateSpan
-	// cannot be observed by comparison, so call Relayout after replacing any of
-	// them when the source and width stay the same.
+	// Face, CodeSize, TabWidth, LineHeight, HeadingAlign, FillTables, MonoFace,
+	// CodeInset, InlineCodePadX/Y or CodePadX/Y re-lays the document out. A change
+	// to Highlight, Image, CodeImage or DecorateSpan cannot be observed by
+	// comparison, so call Relayout after replacing any of them when the source
+	// and width stay the same.
 	Style Style
 	// Look colors the text. The zero value derives the look from the page's
 	// theme with components.MarkdownLookFor.
@@ -109,6 +109,12 @@ type State struct {
 	// is painted Offset pixels above the control's top and clipped to the
 	// control.
 	Offset float32
+	// AutoHeight sizes the view vertically to its laid-out document height at
+	// the width the page gives it, so a document placed in a column or scroll
+	// area takes its own height without an explicit Height. When false, the
+	// caller sizes the control (Height, Fill or the page's flow) and scrolls
+	// inside it with Offset.
+	AutoHeight bool
 
 	// Cursor sets the pointer cursor over the document body, not its links.
 	Cursor gfx.PointerCursor
@@ -129,6 +135,7 @@ type State struct {
 	doc          markdown.Document
 	handlers     ui.Handlers
 	drawFn       func(*ui.DrawContext)
+	auto         autoLayout
 	prepared     bool
 	parsed       bool
 	parsedSource string
@@ -141,19 +148,25 @@ type State struct {
 // parsed source and the callbacks whose function values cannot be compared.
 type layoutKey struct {
 	width                  float32
-	size, line, inset      float32
+	size, codeSize         float32
+	line, inset            float32
 	inlinePadX, inlinePadY float32
 	codePadX, codePadY     float32
+	tabWidth               int
+	headingAlign           markdown.Align
 	fillTables             bool
+	bodyFace               gfx.FontFace
 	face                   gfx.MonoFace
+	fontGeneration         uint32
 	highlight, imageSet    bool
 	codeImage              bool
 	decorate               bool
 }
 
-// View declares the Markdown document. Give it a height: the control lays the
-// document out to the width it is given, clips what does not fit, and leaves
-// the height to the caller (Height, Fill or the page's flow). label names the
+// View declares the Markdown document. By default the caller gives the control
+// a height (Height, Fill or the page's flow) and scrolls inside it with Offset.
+// When [State.AutoHeight] is true, the view sizes itself vertically to its
+// laid-out document height at the width the page gives it. label names the
 // control for assistive technology.
 func View(label string, state *State) ui.Box {
 	if state == nil {
@@ -161,7 +174,45 @@ func View(label string, state *State) ui.Box {
 	}
 	state.prepare()
 	state.handlers.Cursor = state.Cursor
+	if state.AutoHeight {
+		state.auto.state = state
+		return ui.CustomLayout(&state.auto).FillWidth().Children(func() {
+			ui.Control(label, &state.handlers).Draw(state.drawFn)
+		})
+	}
 	return ui.Control(label, &state.handlers).Draw(state.drawFn)
+}
+
+// autoLayout sizes an AutoHeight view to the document's height at the width
+// the page gives it.
+type autoLayout struct {
+	state *State
+}
+
+func (l *autoLayout) MeasureWidth(*ui.LayoutContext) float32 { return 0 }
+
+func (l *autoLayout) PlaceWidth(ctx *ui.LayoutContext, bounds ui.Rect) {
+	if bounds.Width > 0 {
+		l.state.ensureLayout(ctx.Frame.Canvas(), bounds.Width)
+	}
+	if ctx.Count() > 0 {
+		ctx.SetX(0, bounds.X)
+		ctx.SetWidth(0, bounds.Width)
+	}
+}
+
+func (l *autoLayout) MeasureHeight(ctx *ui.LayoutContext) float32 {
+	if ctx.ContentWidth() <= 0 {
+		return 0
+	}
+	return l.state.Height()
+}
+
+func (l *autoLayout) PlaceHeight(ctx *ui.LayoutContext, bounds ui.Rect) {
+	if ctx.Count() > 0 {
+		ctx.SetY(0, bounds.Y)
+		ctx.SetHeight(0, bounds.Height)
+	}
 }
 
 // Measure lays out the document without painting it and returns its height.
@@ -227,6 +278,7 @@ func (m *State) prepare() {
 		return
 	}
 	m.prepared = true
+	m.auto.state = m
 	m.handlers.Pointer = m.pointer
 	m.handlers.Key = m.key
 	m.handlers.Scroll = m.scroll
@@ -292,12 +344,19 @@ func (m *State) ensureLayout(canvas *gfx.Canvas, width float32) {
 		m.parsed = true
 		m.dirty = true
 	}
+	var fontGeneration uint32
+	if canvas != nil {
+		fontGeneration = canvas.FontGeneration()
+	}
 	key := layoutKey{
-		width: width, size: m.Style.Size, line: m.Style.LineHeight,
-		inset: m.Style.CodeInset, inlinePadX: m.Style.InlineCodePadX, inlinePadY: m.Style.InlineCodePadY,
+		width: width, size: m.Style.Size, codeSize: m.Style.CodeSize,
+		line: m.Style.LineHeight, inset: m.Style.CodeInset,
+		inlinePadX: m.Style.InlineCodePadX, inlinePadY: m.Style.InlineCodePadY,
 		codePadX: m.Style.CodePadX, codePadY: m.Style.CodePadY,
-		fillTables: m.Style.FillTables, face: m.Style.MonoFace,
-		highlight: m.Style.Highlight != nil, imageSet: m.Style.Image != nil, codeImage: m.Style.CodeImage != nil,
+		tabWidth: m.Style.TabWidth, headingAlign: m.Style.HeadingAlign,
+		fillTables: m.Style.FillTables, bodyFace: m.Style.Face, face: m.Style.MonoFace,
+		fontGeneration: fontGeneration,
+		highlight:      m.Style.Highlight != nil, imageSet: m.Style.Image != nil, codeImage: m.Style.CodeImage != nil,
 		decorate: m.Style.DecorateSpan != nil,
 	}
 	if m.dirty || !m.laidOut || key != m.layout {

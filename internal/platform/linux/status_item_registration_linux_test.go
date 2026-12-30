@@ -1,9 +1,9 @@
-//go:build !android
-
 package linux
 
 import (
 	"errors"
+	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -247,5 +247,89 @@ func TestStatusItemNeedsAStatusArea(t *testing.T) {
 	}
 	if conn.closes == 0 {
 		t.Fatal("the bus connection stayed open without a host")
+	}
+}
+
+func readStatusItemID(t *testing.T, services *desktopServices, conn *fakeStatusConnection, item *linuxStatusItem) string {
+	t.Helper()
+	var body dbus.Encoder
+	body.String(itemInterface)
+	body.String("Id")
+	conn.incoming = []*dbus.Message{{
+		Type: dbus.TypeCall, Serial: 42, Destination: item.name,
+		Path: itemPath, Interface: propsInterface, Member: "Get", Signature: "ss", Body: body.Bytes(),
+	}}
+	services.serveStatus()
+	if conn.last == nil || conn.last.ReplySerial != 42 || conn.last.Signature != "v" {
+		t.Fatalf("Id reply = %+v", conn.last)
+	}
+	d := dbus.NewDecoder(conn.last.Body)
+	if sig := d.Signature(); sig != "s" {
+		t.Fatalf("Id variant signature = %q, want %q", sig, "s")
+	}
+	id := d.String()
+	if d.Err() != nil || !d.Done() {
+		t.Fatalf("Id did not decode cleanly: %v", d.Err())
+	}
+	return id
+}
+
+func TestStatusItemUsesStablePIDFreeID(t *testing.T) {
+	services, conn := statusTestServices(t, watcherNames[0])
+	base := notificationAppName()
+	pid := strconv.Itoa(os.Getpid())
+
+	first, err := services.AddStatusItem(platform.StatusItemConfig{Icon: statusTestIcon()})
+	if err != nil {
+		t.Fatalf("AddStatusItem(first): %v", err)
+	}
+	firstItem := first.(*linuxStatusItem)
+	firstID := readStatusItemID(t, services, conn, firstItem)
+	if firstID != base {
+		t.Fatalf("first Id = %q, want %q", firstID, base)
+	}
+	if firstID == firstItem.name || strings.Contains(firstID, pid) {
+		t.Fatalf("first Id %q unexpectedly depends on bus name %q / PID %s", firstID, firstItem.name, pid)
+	}
+	if !strings.Contains(firstItem.name, pid) {
+		t.Fatalf("bus name %q should still include PID %s", firstItem.name, pid)
+	}
+
+	second, err := services.AddStatusItem(platform.StatusItemConfig{Icon: statusTestIcon()})
+	if err != nil {
+		t.Fatalf("AddStatusItem(second): %v", err)
+	}
+	secondID := readStatusItemID(t, services, conn, second.(*linuxStatusItem))
+	if want := base + "-2"; secondID != want {
+		t.Fatalf("second Id = %q, want %q", secondID, want)
+	}
+
+	// Recreate in the same callback, before the queued removal is dispatched.
+	firstItem.Remove()
+	readded, err := services.AddStatusItem(platform.StatusItemConfig{Icon: statusTestIcon()})
+	if err != nil {
+		t.Fatalf("AddStatusItem(readded): %v", err)
+	}
+	if got := readStatusItemID(t, services, conn, readded.(*linuxStatusItem)); got != base {
+		t.Fatalf("readded Id = %q, want %q", got, base)
+	}
+
+	if _, ok := services.status.items[firstItem.name]; ok {
+		t.Fatal("reused an Id while the old bus name was still registered")
+	}
+	services.drainStatusRemovals()
+	if got := readStatusItemID(t, services, conn, second.(*linuxStatusItem)); got != secondID {
+		t.Fatalf("surviving Id = %q, want %q", got, secondID)
+	}
+	if got := readStatusItemID(t, services, conn, readded.(*linuxStatusItem)); got != base {
+		t.Fatalf("replacement Id after drain = %q, want %q", got, base)
+	}
+	services.closeStatus()
+	restarted, err := services.AddStatusItem(platform.StatusItemConfig{Icon: statusTestIcon()})
+	if err != nil {
+		t.Fatalf("AddStatusItem(restarted): %v", err)
+	}
+	if got := readStatusItemID(t, services, conn, restarted.(*linuxStatusItem)); got != base {
+		t.Fatalf("restarted Id = %q, want %q", got, base)
 	}
 }

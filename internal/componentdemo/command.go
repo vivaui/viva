@@ -146,10 +146,6 @@ type commandDemo struct {
 	command command.State
 }
 
-// commandDemos is keyed by State because the constrained demo model has no
-// field for this example; a State is painted on one thread at a time.
-var commandDemos = map[*State]*commandDemo{}
-
 func (state *State) initializeCommand() {
 	demo := &commandDemo{}
 	if state.exampleID == "dialog" {
@@ -159,15 +155,15 @@ func (state *State) initializeCommand() {
 	// The selection is the wrapper's; the test reads it back through the demo's
 	// shared value slot.
 	demo.command.Select = func(index int) { state.values[0] = int32(index) }
-	commandDemos[state] = demo
+	state.models().command = demo
 }
 
 func commandDemoFor(state *State) *commandDemo {
-	if demo := commandDemos[state]; demo != nil {
+	if demo := state.models().command; demo != nil {
 		return demo
 	}
 	demo := &commandDemo{}
-	commandDemos[state] = demo
+	state.models().command = demo
 	return demo
 }
 

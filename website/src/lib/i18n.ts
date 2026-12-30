@@ -81,10 +81,18 @@ const categories: Record<string, string> = {
   Basic: '基础', Layout: '布局', Navigation: '导航', Forms: '表单',
   'Data Display': '数据展示', Feedback: '反馈', Overlays: '浮层',
 };
-const categoryOrder = Object.keys(categories);
+// Releases up to v0.7.1 grouped their catalog otherwise, and this shell builds
+// their pages too (tools/build-website-versions). Keep a category here for as
+// long as a documented release has it.
+const releasedCategories: Record<string, string> = {
+  Actions: '操作', Communication: '沟通', Data: '数据', 'Date & Time': '日期与时间',
+  Disclosure: '展开收起', Display: '展示', Media: '媒体', Overlay: '浮层',
+};
+const categoryLabels: Record<string, string> = { ...categories, ...releasedCategories };
+const categoryOrder = Object.keys(categoryLabels);
 export function categoryLabel(locale: Locale, value: string): string {
-  if (!categories[value]) throw new Error(`Missing category translation: ${value}`);
-  return locale === 'zh' ? categories[value] : value;
+  if (!categoryLabels[value]) throw new Error(`Missing category translation: ${value}`);
+  return locale === 'zh' ? categoryLabels[value] : value;
 }
 
 export function componentGroups<T extends Nav>(pages: T[], locale: Locale): { Category: string; Label: string; Pages: T[] }[] {
