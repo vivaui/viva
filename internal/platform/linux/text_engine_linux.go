@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/bidi"
 	"github.com/vivaui/viva/internal/grapheme"
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/internal/textcache"
@@ -73,6 +74,7 @@ type textEngine struct {
 	generation atomic.Uint32
 
 	strong, weak, cell pangoRectangle
+	clusters           []pangoCluster // scratch for clusterTablesLocked
 }
 
 func newTextEngine() (*textEngine, error) {
@@ -475,12 +477,111 @@ func (engine *textEngine) tablesLocked(line *shapedLine, value string) {
 	if line.hasTables {
 		return
 	}
-	services := engine.services
 	line.offsets = append(line.offsets[:0], 0)
 	for at := 0; at < len(value); {
 		at = grapheme.Next(value, at)
 		line.offsets = append(line.offsets, int32(at))
 	}
+	if !engine.clusterTablesLocked(line, value) {
+		engine.searchTablesLocked(line, value)
+	}
+	line.hasTables = true
+}
+
+// pangoCluster is a cluster of a layout as its iterator walks it: where its text
+// starts, and the x and width of its logical extents, in Pango units.
+type pangoCluster struct{ start, x, width int32 }
+
+// clusterTablesLocked fills the tables of a left-to-right line from one walk over
+// its clusters. Asking Pango for the caret and the extents of each character
+// instead walks the line from its start every time: typing in a line of a hundred
+// thousand characters took all of the time. A character that shares a cluster
+// with another, as the letters of a ligature do, is asked for on its own, as
+// Pango divides the cluster between them. It reports false for a line it leaves
+// to searchTablesLocked: one with right-to-left text, or invalid UTF-8, which the
+// layout holds replaced.
+func (engine *textEngine) clusterTablesLocked(line *shapedLine, value string) bool {
+	if value == "" || !utf8.ValidString(value) || bidi.NeedsBidi(value) {
+		return false
+	}
+	services := engine.services
+	iter := services.layoutGetIter(line.layout)
+	if iter == 0 {
+		return false
+	}
+	clusters := engine.clusters[:0]
+	for {
+		services.iterClusterExtents(iter, nil, &engine.cell)
+		start := services.iterIndex(iter)
+		if len(clusters) > 0 && start <= clusters[len(clusters)-1].start {
+			services.iterFree(iter)
+			return false // not in logical order
+		}
+		clusters = append(clusters, pangoCluster{start: start, x: engine.cell.X, width: engine.cell.Width})
+		if services.iterNextCluster(iter) == 0 {
+			break
+		}
+	}
+	services.iterFree(iter)
+	if cap(clusters) <= 1<<12 {
+		engine.clusters = clusters // a huge line's scratch is not kept
+	}
+	if clusters[0].start != 0 {
+		return false
+	}
+	line.carets, line.edges, line.hasRTL = line.carets[:0], line.edges[:0], false
+	next := 0 // the first cluster at or after the character's start
+	characters := len(line.offsets) - 1
+	for index := range characters {
+		start, end := line.offsets[index], line.offsets[index+1]
+		for next < len(clusters) && clusters[next].start < start {
+			next++
+		}
+		last := next // past the clusters that start inside the character
+		for last < len(clusters) && clusters[last].start < end {
+			last++
+		}
+		after := int32(len(value)) // where the clusters inside the character end
+		if last < len(clusters) {
+			after = clusters[last].start
+		}
+		if next < len(clusters) && clusters[next].start == start && after == end {
+			// The character is whole clusters: its caret is where the first starts.
+			first, final := clusters[next], clusters[last-1]
+			line.carets = append(line.carets, float32(first.x)/pangoScale)
+			line.edges = append(line.edges, clusterEdges{
+				leading:  float32(first.x) / pangoScale,
+				trailing: float32(final.x+final.width) / pangoScale,
+			})
+			continue
+		}
+		engine.strong, engine.weak = pangoRectangle{}, pangoRectangle{}
+		services.layoutGetCursorPos(line.layout, start, &engine.strong, &engine.weak)
+		line.carets = append(line.carets, float32(engine.strong.X)/pangoScale)
+		engine.cell = pangoRectangle{}
+		services.layoutIndexToPos(line.layout, start, &engine.cell)
+		edge := clusterEdges{
+			leading:  float32(engine.cell.X) / pangoScale,
+			trailing: float32(engine.cell.X+engine.cell.Width) / pangoScale,
+		}
+		if multipleRunes(value[start:end]) {
+			for _, inside := range clusters[next:last] {
+				if inside.start > start {
+					edge.include(pangoRectangle{X: inside.x, Width: inside.width}, 1.0/pangoScale)
+				}
+			}
+		}
+		line.edges = append(line.edges, edge)
+	}
+	final := clusters[len(clusters)-1]
+	line.carets = append(line.carets, float32(final.x+final.width)/pangoScale)
+	return true
+}
+
+// searchTablesLocked fills the tables by asking Pango for the caret and the
+// extents of each character, which handles every direction.
+func (engine *textEngine) searchTablesLocked(line *shapedLine, value string) {
+	services := engine.services
 	clusters := len(line.offsets) - 1
 	line.carets = line.carets[:0]
 	line.edges = line.edges[:0]
@@ -509,7 +610,6 @@ func (engine *textEngine) tablesLocked(line *shapedLine, value string) {
 			line.edges[i].include(r, 1.0/pangoScale)
 		})
 	}
-	line.hasTables = true
 }
 
 // shaped is the line of value at the logical size, with its tables, or nil when Pango
