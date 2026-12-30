@@ -42,13 +42,15 @@ type mdTableRowSpan struct {
 // mdBlockSpan indexes one top-level block of the laid-out document. Blocks are
 // strictly disjoint and monotonically ordered by y.
 type mdBlockSpan struct {
+	block                  int32 // original index in Document.Blocks
 	kind                   markdown.Kind
 	y, bottom              float32
 	rowLo, rowHi           int32
 	tableRowLo, tableRowHi int32
 	cellLo, cellHi         int32
 	blockBox               int32 // mdBoxCode or mdBoxLine, or -1
-	markerPiece            int32 // Item bullet/number piece, or -1
+	markerPiece            int32 // Item bullet/number or heading prefix piece, or -1
+	suffixPiece            int32 // Heading folded badge piece, or -1
 }
 
 // AllocatedBytes reports a conservative estimate of the heap bytes retained by
@@ -62,6 +64,7 @@ func (v *MarkdownView) AllocatedBytes() int {
 		cap(v.boxes)*int(unsafe.Sizeof(mdBox{})) +
 		cap(v.links)*int(unsafe.Sizeof(mdLink{})) +
 		cap(v.codes)*int(unsafe.Sizeof(MarkdownCode{})) +
+		cap(v.headings)*int(unsafe.Sizeof(MarkdownHeading{})) +
 		cap(v.images)*int(unsafe.Sizeof(mdImage{})) +
 		cap(v.anchors)*int(unsafe.Sizeof(MarkdownAnchor{})) +
 		cap(v.atoms)*int(unsafe.Sizeof(mdAtom{})) +
@@ -82,12 +85,29 @@ func (v *MarkdownView) AllocatedBytes() int {
 }
 
 // BlockAnchorTop returns the laid-out vertical top coordinate of top-level
-// block index, or (0, false) if index is out of range.
+// document block index, or (0, false) if index is hidden or out of range.
 func (v *MarkdownView) BlockAnchorTop(index int) (float32, bool) {
-	if index < 0 || index >= len(v.blockSpans) {
-		return 0, false
+	top, _, ok := v.BlockAnchorBounds(index)
+	return top, ok
+}
+
+// BlockAnchorBounds returns the laid-out vertical top and bottom coordinates of
+// top-level document block index, or (0, 0, false) if index is hidden or out of range.
+func (v *MarkdownView) BlockAnchorBounds(index int) (top, bottom float32, ok bool) {
+	if index < 0 || len(v.blockSpans) == 0 {
+		return 0, 0, false
 	}
-	return v.blockSpans[index].y, true
+	want := int32(index)
+	if index < len(v.blockSpans) && v.blockSpans[index].block == want {
+		s := v.blockSpans[index]
+		return s.y, s.bottom, true
+	}
+	i := sort.Search(len(v.blockSpans), func(k int) bool { return v.blockSpans[k].block >= want })
+	if i < len(v.blockSpans) && v.blockSpans[i].block == want {
+		s := v.blockSpans[i]
+		return s.y, s.bottom, true
+	}
+	return 0, 0, false
 }
 
 func (v *MarkdownView) visibleBlockRange(clipped bool, clipTop, clipBottom float32) (int, int) {
