@@ -242,8 +242,15 @@ func (m *State) Measure(canvas *gfx.Canvas, width float32) float32 {
 // the Document pointer, the style's sizing fields and the width are unchanged.
 // Call it after mutating a pre-built Document in place, after the answer of
 // Style.Image changes, or after replacing Style.Highlight, Style.Image,
-// Style.DecorateSpan or ParseOptions.AllowLink with a different function.
-func (m *State) Relayout() { m.dirty = true }
+// Style.DecorateSpan, or after the answer of ParseOptions.AllowLink changes.
+// Changes to the link policy invalidate the cached Source even when a
+// pre-built Document is currently displayed.
+func (m *State) Relayout() {
+	if m.allowLink || m.ParseOptions.AllowLink != nil {
+		m.parsed = false
+	}
+	m.dirty = true
+}
 
 // Height is the height of the document as last laid out, which may be larger
 // than the control; use it to clamp Offset.
@@ -355,13 +362,6 @@ func (m *State) draw(d *ui.DrawContext) {
 func (m *State) ensureLayout(canvas *gfx.Canvas, width float32) {
 	doc := m.Document
 	if doc == nil {
-		if m.dirty {
-			// Relayout may follow a ParseOptions.AllowLink change on the same
-			// Source; Reset drops any incremental parse mark so the whole
-			// source is re-parsed under the current options.
-			m.doc.Reset()
-			m.parsed = false
-		}
 		allowLink := m.ParseOptions.AllowLink != nil
 		if !m.parsed || m.Source != m.parsedSource || m.allowLink != allowLink {
 			m.doc.ParseWithOptions(m.Source, m.ParseOptions)

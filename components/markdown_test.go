@@ -2398,6 +2398,39 @@ func TestLayoutAppendStartsOverForABuiltDocument(t *testing.T) {
 	}
 }
 
+func TestLayoutAppendRespectsLinkPolicyChanges(t *testing.T) {
+	const source = "[First](https://example.com/first)\n\nSecond paragraph.\n"
+	const target = "https://example.com/first"
+	deny := markdown.ParseOptions{AllowLink: func(string) bool { return false }}
+	allow := markdown.ParseOptions{AllowLink: func(string) bool { return true }}
+	for _, tt := range []struct {
+		name          string
+		before, after markdown.ParseOptions
+		want          int
+	}{
+		{"custom to custom", allow, deny, 0},
+		{"default to custom", markdown.ParseOptions{}, deny, 0},
+		{"custom to default", deny, markdown.ParseOptions{}, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			canvas := markdownCanvas()
+			style := MarkdownStyle{Size: 12}
+			var doc markdown.Document
+			var view MarkdownView
+			doc.ParseWithOptions(source, tt.before)
+			view.Layout(canvas, style, &doc, 300)
+			doc.ParseWithOptions(source+"\nThird paragraph.", tt.after)
+			view.LayoutAppend(canvas, style, &doc, 300)
+			if got := view.LinkCount(); got != tt.want {
+				t.Fatalf("link count after appending = %d, want %d", got, tt.want)
+			}
+			if tt.want != 0 && view.Link(0) != target {
+				t.Fatalf("link after appending = %q, want %q", view.Link(0), target)
+			}
+		})
+	}
+}
+
 func BenchmarkLayoutAppendGrown(b *testing.B) {
 	src := "# Title\n\nSome **bold** text with `code` and a [link](https://example.com) in it.\n\n```go\n" +
 		strings.Repeat("func renderFrame(canvas *gfx.Canvas, size gfx.Size) error { return nil }\n", 400) + "```\n"

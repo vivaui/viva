@@ -742,9 +742,19 @@ func TestMarkdownViewParseOptions(t *testing.T) {
 		t.Fatalf("warm paint with ParseOptions allocated %v times, want 0", allocs)
 	}
 
-	// Replacing AllowLink with the same Source and calling Relayout re-parses all blocks.
+	// A prepared document's relayout must leave the Source parse invalidated.
+	var prepared md.Document
+	prepared.AppendParagraph(0, 0, []md.Span{{Text: "Prepared text"}})
+	m.view.Document = &prepared
+	drawPage(m.control, m.canvas, m.viewPage)
+
 	m.view.ParseOptions.AllowLink = func(dest string) bool { return strings.HasPrefix(dest, "note://") }
 	m.view.Relayout()
+	drawPage(m.control, m.canvas, m.viewPage)
+	if got := m.view.PlainText(); got != "Prepared text" {
+		t.Fatalf("PlainText before returning to Source = %q, want Prepared text", got)
+	}
+	m.view.Document = nil
 	drawPage(m.control, m.canvas, m.viewPage)
 	if m.view.LinkCount() != 1 || m.view.Link(0) != "note://1" {
 		t.Fatalf("links after Relayout = %d (%q), want 1 (note://1)", m.view.LinkCount(), m.view.Link(0))

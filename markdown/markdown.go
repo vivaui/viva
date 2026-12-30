@@ -180,6 +180,17 @@ type parseMark struct {
 // Source returns the text the last Parse read, and "" before the first one.
 func (d *Document) Source() string { return d.src }
 
+// IncrementalSource returns the source text when successive parses can reuse
+// completed blocks based on their source prefix. It returns an empty string
+// for built documents and after a parse with a custom link policy, whose
+// results may change even when the source prefix is identical.
+func (d *Document) IncrementalSource() string {
+	if d.parsed {
+		return d.src
+	}
+	return ""
+}
+
 // Spans returns the inline content of a Paragraph, Heading, Item or Labeled
 // block's value column. It is valid until the next call to Parse or Reset.
 func (d *Document) Spans(b *Block) []Span {
