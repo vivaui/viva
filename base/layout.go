@@ -505,7 +505,7 @@ func (f *Frame) solveAcross(n *Node, First, stop int32, axis int, start, avail f
 		ms, me := child.marginOn(axis)
 		if align == Baseline && axis == AxisY && (n.Dir == row || n.Dir == flow) {
 			*extent(&child.Rect, axis) = clamp(child.Pref[axis], child.MinS[axis], f.maxOn(child, axis, avail))
-			*origin(&child.Rect, axis) = start + line - child.Baseline
+			*origin(&child.Rect, axis) = start + (line - child.Baseline)
 			continue
 		}
 		size := crossSize(child, axis, avail-ms-me, align, f.maxOn(child, axis, avail-ms-me))

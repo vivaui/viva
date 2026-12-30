@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"math"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -218,6 +219,36 @@ func TestWideTextLabelWindowFollowsTheViewportAndTheClip(t *testing.T) {
 		skip, width, wide, ok := WideTextLabelWindow(c.label, scale, c.full, c.height, viewport, c.haveSkip, c.haveWidth)
 		if skip != c.skip || width != c.width || wide != c.wide || ok != c.ok {
 			t.Errorf("%s: window = %d, %d, %v, %v; want %d, %d, %v, %v", c.name, skip, width, wide, ok, c.skip, c.width, c.wide, c.ok)
+		}
+	}
+}
+
+// Baseline-aligned siblings compute Y = start + (line - baseline) in float32.
+// Across fractional scales and tall viewports, DevicePosition must not drop a
+// device pixel at half-pixel boundaries and split the row's baseline.
+func TestDevicePositionKeepsBaselineAlignedSiblingsOnOneRow(t *testing.T) {
+	sizes := []float32{10, 10.5, 11, 11.5, 12, 12.5, 13, 14, 16, 20}
+	for _, scale := range []float32{1, 1.25, 1.5, 1.75, 2} {
+		for _, s1 := range sizes {
+			for _, s2 := range sizes {
+				h1, h2 := s1+7, s2+7
+				b1 := LabelBaseline(int(math.Ceil(float64(h1*scale))), float64(s1)*float64(scale))
+				b2 := LabelBaseline(int(math.Ceil(float64(h2*scale))), float64(s2)*float64(scale))
+				lb1, lb2 := float32(b1)/scale, float32(b2)/scale
+				line := max(lb1, lb2)
+				for k := range 400 {
+					start := float32(k) * 5.5 // spans 0..2194.5 logical px including half steps
+					y1 := start + (line - lb1)
+					y2 := start + (line - lb2)
+					r1 := float32(math.Floor(float64(y1) + 0.5))
+					r2 := float32(math.Floor(float64(y2) + 0.5))
+					row1 := DevicePosition(r1, y1-r1, scale) + b1
+					row2 := DevicePosition(r2, y2-r2, scale) + b2
+					if row1 != row2 {
+						t.Fatalf("scale %v start %v sizes %v/%v: baseline rows %d vs %d", scale, start, s1, s2, row1, row2)
+					}
+				}
+			}
 		}
 	}
 }

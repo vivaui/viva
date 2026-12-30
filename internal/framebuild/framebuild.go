@@ -1079,9 +1079,10 @@ const overhangCells = 1
 // textLabel converts a visible text accepted by appendText to a platform label.
 func (builder *Builder) textLabel(label gfx.Text, fontGeneration uint32, shapesBefore uint32, reuse []gfx.TextRun) platform.TextLabel {
 	width := RoundPixel(label.Bounds.Width)
-	height := RoundPixel(label.Bounds.Height)
-	// Integer logical-pixel bounds keep the texture exactly one texel per
-	// physical pixel so linear sampling stays crisp on scaled displays.
+	// Keep the exact logical height: gfx.Canvas.LabelBaseline and every backend
+	// size the texture from Ceil(Height * scale), so rounding a fractional line
+	// height (e.g. 18.5 for 11.5pt) to an integer logical pixel would add an
+	// extra device row and shift the rendered baseline off layout's row.
 	x, originX := RoundPosition(label.Bounds.X), RoundingRemainder(label.Bounds.X)
 	grid := label.Style.Mono && label.RunCount > 0 && label.CellWidth > 0
 	// A grid line's picture is widened by overhangCells on both sides, and its
@@ -1101,7 +1102,7 @@ func (builder *Builder) textLabel(label gfx.Text, fontGeneration uint32, shapesB
 		Value:    label.Value,
 		Identity: label.Identity,
 		X:        float32(x), Y: float32(RoundPosition(label.Bounds.Y)),
-		Width: float32(width), Height: float32(height),
+		Width: float32(width), Height: label.Bounds.Height,
 		OriginX: originX, OriginY: RoundingRemainder(label.Bounds.Y),
 		FontSize: label.Style.Size, Weight: label.Style.Weight, Italic: label.Style.Italic, Face: label.Style.Face,
 		Color: platform.Color{
