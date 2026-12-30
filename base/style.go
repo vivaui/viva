@@ -187,13 +187,17 @@ func (b Box) RequestFocus() Box {
 	if id.IsZero() {
 		panic("ui: RequestFocus needs an element with an identity")
 	}
+	b.requestFocusOnce(id)
+	return b
+}
+
+func (b Box) requestFocusOnce(id gfx.ID) {
 	if b.f.Surface != nil {
 		b.f.Surface.RequestFocusOnce(id)
 	}
 	if p := b.f.page; p != nil {
 		p.noteOnceFocus(id)
 	}
-	return b
 }
 
 // Focused is how the element looks while the keyboard has it, however it got there: a click
