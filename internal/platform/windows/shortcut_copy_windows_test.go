@@ -1,7 +1,9 @@
 package windows
 
 import (
+	"runtime"
 	"testing"
+	"unsafe"
 
 	"github.com/vivaui/viva/internal/input"
 	"github.com/vivaui/viva/internal/platform"
@@ -63,6 +65,25 @@ func TestQueuedKeyDownClearsShortcutOfferedBeforeWindowProc(t *testing.T) {
 	}
 }
 
+// releaseAllKeys makes the test's thread see every key up until the test ends,
+// locking the test to that thread, whatever the desktop holds: an Alt the
+// desktop still read as held made a plain key read as a terminal's Alt chord.
+func releaseAllKeys(t *testing.T) {
+	t.Helper()
+	runtime.LockOSThread()
+	var original, released [256]byte
+	getKeyboardState.Call(uintptr(unsafe.Pointer(&original[0])))
+	setState := user.NewProc("SetKeyboardState")
+	if ok, _, err := setState.Call(uintptr(unsafe.Pointer(&released[0]))); ok == 0 {
+		runtime.UnlockOSThread()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		setState.Call(uintptr(unsafe.Pointer(&original[0])))
+		runtime.UnlockOSThread()
+	})
+}
+
 func TestSentPrintableKeyDownOffersShortcutToTerminal(t *testing.T) {
 	for _, handled := range []bool{true, false} {
 		name := "unhandled"
@@ -70,6 +91,7 @@ func TestSentPrintableKeyDownOffersShortcutToTerminal(t *testing.T) {
 			name = "handled"
 		}
 		t.Run(name, func(t *testing.T) {
+			releaseAllKeys(t) // on the subtest's own thread
 			window := uintptr(0x51a010)
 			if handled {
 				window++
@@ -128,6 +150,7 @@ func TestSentPrintableKeyDownOffersShortcutToTerminal(t *testing.T) {
 }
 
 func TestQueuedTerminalShortcutIsNotOfferedAgainInWindowProc(t *testing.T) {
+	releaseAllKeys(t)
 	const window uintptr = 0x51a020
 	shortcuts := 0
 	state := &windowState{

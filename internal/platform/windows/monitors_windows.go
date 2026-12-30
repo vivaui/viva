@@ -1,8 +1,11 @@
 package windows
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -20,6 +23,60 @@ const (
 )
 
 var enumDisplayMonitors = user.NewProc("EnumDisplayMonitors")
+var enumDisplayDevices = user.NewProc("EnumDisplayDevicesW")
+
+type monitorInfoEx struct {
+	monitorInfo
+	Device [32]uint16
+}
+
+type displayDevice struct {
+	Size        uint32
+	Name        [32]uint16
+	Description [128]uint16
+	StateFlags  uint32
+	ID, Key     [128]uint16
+}
+
+func readMonitorInfo(handle uintptr) (monitorInfoEx, error) {
+	info := monitorInfoEx{monitorInfo: monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfoEx{}))}}
+	if ok, _, err := getMonitorInfo.Call(handle, uintptr(unsafe.Pointer(&info))); ok == 0 {
+		return monitorInfoEx{}, fmt.Errorf("windows: read monitor: %w", err)
+	}
+	return info, nil
+}
+
+// monitorID uses the monitor device interface rather than the current GDI
+// display number or desktop coordinates, which change with display topology.
+func monitorID(deviceName *[32]uint16) string {
+	const getDeviceInterfaceName = 1
+	device := displayDevice{Size: uint32(unsafe.Sizeof(displayDevice{}))}
+	ok, _, _ := enumDisplayDevices.Call(uintptr(unsafe.Pointer(deviceName)), 0,
+		uintptr(unsafe.Pointer(&device)), getDeviceInterfaceName)
+	if ok == 0 || device.ID[0] == 0 {
+		return ""
+	}
+	// Applications can persist the ID without storing the device interface path.
+	sum := sha256.Sum256([]byte(strings.ToLower(syscall.UTF16ToString(device.ID[:]))))
+	return "windows:" + hex.EncodeToString(sum[:])
+}
+
+func findMonitor(id string) (uintptr, error) {
+	if id == "" {
+		return 0, platform.ErrMonitorUnavailable
+	}
+	handles, err := enumerateMonitorHandles()
+	if err != nil {
+		return 0, err
+	}
+	for _, handle := range handles {
+		info, err := readMonitorInfo(handle)
+		if err == nil && monitorID(&info.Device) == id {
+			return handle, nil
+		}
+	}
+	return 0, platform.ErrMonitorUnavailable
+}
 
 // enumeration holds the monitors one EnumDisplayMonitors call reports. The
 // callback is created once, because a Go callback cannot be freed, so a call
@@ -55,9 +112,9 @@ func listMonitors() ([]platform.Monitor, error) {
 	}
 	monitors := make([]platform.Monitor, 0, len(handles))
 	for _, handle := range handles {
-		info := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
-		if ok, _, err := getMonitorInfo.Call(handle, uintptr(unsafe.Pointer(&info))); ok == 0 {
-			return nil, fmt.Errorf("windows: read monitor: %w", err)
+		info, err := readMonitorInfo(handle)
+		if err != nil {
+			return nil, err
 		}
 		scale := float32(1)
 		if monitorEffectiveDPI.Find() == nil {
@@ -67,7 +124,8 @@ func listMonitors() ([]platform.Monitor, error) {
 			}
 		}
 		monitors = append(monitors, platform.Monitor{
-			X: int(info.Monitor.Left), Y: int(info.Monitor.Top),
+			ID: monitorID(&info.Device),
+			X:  int(info.Monitor.Left), Y: int(info.Monitor.Top),
 			Width: int(info.Monitor.Right - info.Monitor.Left), Height: int(info.Monitor.Bottom - info.Monitor.Top),
 			Scale: scale, Primary: info.Flags&monitorInfoPrimary != 0,
 		})

@@ -745,6 +745,7 @@ func (d *SelectDecl) pickIn() (int, bool) {
 	switch {
 	case index < count:
 		d.state.Open = false
+		canvas.RequestFocusOnce(d.state.TriggerID(count))
 		return d.optionOf(index), true
 	case index == count: // the trigger, when it is the page's own
 		d.state.Open = !d.state.Open

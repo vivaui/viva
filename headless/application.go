@@ -4,6 +4,7 @@ package headless
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,11 +19,16 @@ import (
 	"github.com/vivaui/viva/internal/platform"
 )
 
+type fullscreenRequest struct {
+	on, span bool
+	monitor  string
+}
+
 type applicationWindow struct {
 	minimizeRequest   atomic.Bool
 	document          app.DocumentIdentity
 	fullscreen        atomic.Bool
-	fullscreenRequest atomic.Int32
+	fullscreenRequest atomic.Pointer[fullscreenRequest]
 	// sizeRequest is the content size SetSize queued for the loop, or nil.
 	sizeRequest  atomic.Pointer[[2]int32]
 	invalidator  *app.Invalidator
@@ -117,12 +123,18 @@ func (application *applicationSession) OpenWindow(config app.Config, canvas *gfx
 				panic(err)
 			}
 		}
-		if request := entry.fullscreenRequest.Swap(0); request != 0 {
+		if request := entry.fullscreenRequest.Swap(nil); request != nil {
 			var err error
-			if request == 3 {
+			switch {
+			case request.monitor != "":
+				err = entry.session.driver.SetFullscreenOnMonitor(request.monitor)
+				if errors.Is(err, app.ErrMonitorUnavailable) {
+					err = entry.session.driver.SetFullscreen(true)
+				}
+			case request.span:
 				err = entry.session.driver.SetFullscreenAllMonitors(true)
-			} else {
-				err = entry.session.driver.SetFullscreen(request == 2)
+			default:
+				err = entry.session.driver.SetFullscreen(request.on)
 			}
 			if err != nil {
 				panic(err)
@@ -192,30 +204,36 @@ func (window *headlessWindow) SetSize(width, height int) error {
 }
 
 func (window *headlessWindow) SetFullscreen(fullscreen bool) error {
-	request := int32(1)
-	if fullscreen {
-		request = 2
-	}
-	return window.requestFullscreen(request)
+	return window.requestFullscreen(fullscreenRequest{on: fullscreen})
 }
 
 // SetFullscreenAllMonitors queues fullscreen over every simulated monitor; false
 // is SetFullscreen(false).
 func (window *headlessWindow) SetFullscreenAllMonitors(fullscreen bool) error {
-	if !fullscreen {
-		return window.SetFullscreen(false)
-	}
-	return window.requestFullscreen(3)
+	return window.requestFullscreen(fullscreenRequest{on: fullscreen, span: fullscreen})
 }
 
-func (window *headlessWindow) requestFullscreen(request int32) error {
+func (window *headlessWindow) SetFullscreenOnMonitor(id string) error {
+	monitors, err := window.Monitors()
+	if err != nil {
+		return err
+	}
+	for _, monitor := range monitors {
+		if id != "" && monitor.ID == id {
+			return window.requestFullscreen(fullscreenRequest{on: true, monitor: id})
+		}
+	}
+	return platform.ErrMonitorUnavailable
+}
+
+func (window *headlessWindow) requestFullscreen(request fullscreenRequest) error {
 	window.application.mu.Lock()
 	entry := window.application.windows[window.id]
 	window.application.mu.Unlock()
 	if entry == nil {
 		return fmt.Errorf("headless: window is closed")
 	}
-	entry.fullscreenRequest.Store(request)
+	entry.fullscreenRequest.Store(&request)
 	entry.invalidator.Invalidate()
 	return nil
 }

@@ -62,6 +62,11 @@ type Config struct {
 	// the taskbar shows the application's icon. Empty means the executable's file
 	// name, which is what viva package writes into the entry.
 	Class string
+	// TaskbarRelaunchName gives the Windows taskbar a stable display name and
+	// makes it relaunch the current executable without arguments. Set this with
+	// Class for an app that can run without a registered shell shortcut. Empty
+	// leaves relaunching to the shell. Other platforms ignore it.
+	TaskbarRelaunchName string
 	// Icon is the application's picture where the desktop shows one for a window:
 	// the taskbar and Alt+Tab on Windows, the taskbar and title bar on X11. A
 	// packaged application has its icon in its bundle, installer or launcher

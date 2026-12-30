@@ -54,13 +54,16 @@ func (state *windowState) applyIcon() {
 // title bar and the big one for the taskbar button and Alt+Tab. Windows asks
 // the window for these; the executable has no icon resource of its own.
 func (state *windowState) setIcons(icon platform.WindowIcon) {
-	if !icon.Valid() {
-		return
+	valid := icon.Valid()
+	var resourcePath string
+	if valid {
+		resourcePath = icon.ResourcePath
 	}
-	if icon.ResourcePath != "" {
-		if err := state.setTaskbarIcon(icon.ResourcePath); err != nil {
-			log.Printf("viva: update taskbar icon: %v", err)
-		}
+	if err := state.setTaskbarProperties(resourcePath); err != nil {
+		log.Printf("viva: update taskbar properties: %v", err)
+	}
+	if !valid {
+		return
 	}
 	for kind, metric := range [...]uintptr{smSmallIconWidth, smIconWidth} {
 		size, _, _ := getSystemMetrics.Call(metric)

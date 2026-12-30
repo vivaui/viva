@@ -91,6 +91,7 @@ type windowState struct {
 	fullscreenChanging bool
 	// fullscreenSpan is whether the fullscreen window covers every monitor.
 	fullscreenSpan      bool
+	fullscreenDisplay   uintptr
 	fullscreenStyle     uint32
 	fullscreenPlacement windowPlacement
 	backdropState
@@ -170,7 +171,7 @@ type windowState struct {
 	pendingKey                   pendingKey
 	deadKey                      bool
 	icons                        [2]uintptr
-	taskbarIconSet               bool
+	taskbarPropertiesSet         uint8
 	drop                         *dropTarget
 	wheel                        wheelSettings
 	devices                      platform.DeviceRecovery
@@ -589,7 +590,7 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 		state.beginSystemDrag(int(first))
 		return 0
 	case wmFullscreen:
-		state.setFullscreen(first != fullscreenOff, first == fullscreenAllMonitors)
+		state.setFullscreen(first != fullscreenOff, first == fullscreenAllMonitors, second)
 		return 0
 	case wmSetWatermark:
 		state.applyWatermark()
@@ -1573,7 +1574,7 @@ func (state *windowState) destroyed(window uintptr) {
 		state.config.Waker.Unbind()
 	}
 	state.destroyIcons()
-	state.clearTaskbarIcon()
+	state.clearTaskbarProperties()
 	removeNotificationIcon(window)
 	release()
 	if state.application.firstErr == nil && state.err != nil {
