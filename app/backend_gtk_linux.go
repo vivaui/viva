@@ -8,6 +8,11 @@ import (
 )
 
 func runNative(config platform.Config) error { return linuxplatform.RunGTK(config) }
+
+// prepareNativeGraphics prepares nothing here: the window makes its graphics
+// device when it opens.
+func prepareNativeGraphics() (release func()) { return func() {} }
+
 func runNativeApplication(start platform.ApplicationStart) error {
 	return linuxplatform.RunGTKApplication(start)
 }

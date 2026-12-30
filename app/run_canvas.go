@@ -49,6 +49,9 @@ func RunCanvas(config Config, canvas *gfx.Canvas) error {
 	if err := checkNativeApplicationThread(); err != nil {
 		return err
 	}
+	// The window opens once the first frame is laid out: what its graphics
+	// need is made meanwhile.
+	defer prepareNativeGraphics()()
 	canvas.SetReduceMotion(nativeReduceMotion())
 	canvas.SetTextEngine(nativeTextEngine())
 	painter, err := newPainter(canvas, &normalized)
