@@ -8,6 +8,17 @@ import (
 	"github.com/vivaui/viva/internal/scene"
 )
 
+func TestStoreGroupsNeedNoShapeIndices(t *testing.T) {
+	graph := scene.New()
+	var store Store
+	if _, err := store.Apply(graph.DrainChanges(nil)); err != nil {
+		t.Fatal(err)
+	}
+	if got := cap(store.inserted); got != 0 {
+		t.Fatalf("empty scene reserved %d shape indices", got)
+	}
+}
+
 func TestStorePreservesTreePaintOrder(t *testing.T) {
 	graph := scene.New()
 	firstGroup, _ := graph.AddGroup(graph.Root())

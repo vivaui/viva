@@ -229,7 +229,7 @@ func (store *Store) Apply(changes []scene.Change) (Update, error) {
 	// is marked first and each is linked after the new nodes it names. Parents
 	// and previous siblings form a tree and lists, so the walk ends; a batch
 	// that names a cycle is rejected.
-	fresh := 0
+	fresh, freshShapes := 0, 0
 	for index, change := range changes {
 		if change.Operation != scene.OperationUpsert || store.exists(change.ID) {
 			continue
@@ -240,8 +240,11 @@ func (store *Store) Apply(changes []scene.Change) (Update, error) {
 		}
 		store.instanceBySlot[slot] = unlinked | uint32(index)
 		fresh++
+		if change.Kind != scene.KindGroup {
+			freshShapes++
+		}
 	}
-	inserted = slices.Grow(inserted, fresh)
+	inserted = slices.Grow(inserted, freshShapes)
 	store.inserted = inserted
 	for index := 0; fresh > 0 && index < len(changes); index++ {
 		if store.unlinkedChange(changes, changes[index].ID) < 0 {
