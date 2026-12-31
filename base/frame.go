@@ -200,7 +200,9 @@ const (
 // hit options of an interactive container, an icon, the border's color, the
 // shadow's level, the ring, and the indexes of its gradient and state looks.
 type Extra struct {
-	hit           gfx.HitOptions
+	hit            gfx.HitOptions
+	accessibleName string
+
 	icon          gfx.Icon
 	iconTransform gfx.IconTransform                                          // moves the icon inside its box without moving the box
 	buttonRecipe  func(gfx.Theme, style.Variant, gfx.State) style.ButtonLook // ButtonRecipe: this button's own look

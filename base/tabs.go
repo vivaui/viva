@@ -102,6 +102,21 @@ func (b Box) Vertical() Box {
 	return b
 }
 
+// RequestSelectedTabFocus asks to focus the active tab of this strip once.
+// Declare it in response to an action, like RequestFocus. If the strip is
+// disabled or has no active tab, it leaves focus alone.
+func (b Box) RequestSelectedTabFocus() Box {
+	n := b.N()
+	if n.Kind != kindTabs || b.f.Disabled(n) {
+		return b
+	}
+	t := &WidgetsOf(b.f).tabs[n.Aux]
+	if t.selected >= 0 && t.selected < len(t.labels) {
+		b.requestFocusOnce(t.scope.At(t.selected))
+	}
+	return b
+}
+
 // TabClicked reports which tab of a Tabs strip this paint is delivering a click on.
 func (b Box) TabClicked() (int, bool) {
 	n := b.N()

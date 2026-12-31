@@ -70,9 +70,11 @@ type FileFilter struct {
 }
 
 type OpenFileOptions struct {
-	Title         string
-	Filters       []FileFilter
-	AllowMultiple bool
+	Title string
+	// InitialDirectory is the starting folder. Empty uses the platform default.
+	InitialDirectory string
+	Filters          []FileFilter
+	AllowMultiple    bool
 	// ShowHiddenFiles offers normally hidden files for selection. Only the
 	// macOS panel hides them by default; the other targets leave this to the
 	// desktop.

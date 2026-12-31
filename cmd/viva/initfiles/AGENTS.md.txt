@@ -181,6 +181,9 @@ func (m *model) page() {
 ### Menus, dialogs and popups
 
 - `.Tooltip("Delete")` on a control is the tip shown while the pointer rests on it (and its description).
+- `.AccessibleName("Stop sending, 1 of 3 sent")` overrides the accessible name of
+  a button or other element with its own `Hit`, leaving its visible text (for
+  example, `1/3`) alone. An empty name uses the control's usual name.
 - A menu of actions off a button: `ui.Menu(more, &m.menu, func(menu *ui.MenuItems) { if menu.Item("Rename").Clicked() { ... } })`;
   `menu.Item("Rename").ID()` is the row's identity, for anchoring a part or context menu; `menu.Separator()`,
   `menu.Label("Group")`, `.Destructive()`, `.Disabled(x)`. Choosing an item closes it.
@@ -591,6 +594,8 @@ func (m *model) page() {
   ordinary `switch m.tab`. `Fit()` sizes horizontal tabs to their labels. `Line()` is the underlined variant (it draws 5 px under the strip), `Vertical()` stacks the tabs,
   and `TabIcons(func(i int) gfx.Icon)` puts an icon before each label without a second constructor. A strip too narrow for
   its labels adds `TabIconOnly()`: it paints the icons alone and keeps each label as the tab's accessible name and hint.
+  Use `RequestSelectedTabFocus()` when another action selects a tab and should hand keyboard focus to it. The request
+  applies once. A disabled strip or a strip without a selection leaves focus alone.
   `Choice`, `Tabs` and `Select` write the value in the declaration, so disable them with an `if`, not a chained
   `.Disabled`: `if !m.locked { if ui.Tabs(&m.tab, tabs, nil).Changed() { ... } }`. `Tabs` and `Select` also honor a
   chained `.Disabled` for input; `Choice` ignores it, so never rely on it there.

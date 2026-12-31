@@ -55,6 +55,21 @@ func BenchmarkPageButtons(b *testing.B) {
 	}
 }
 
+func BenchmarkPageButtonsWithAccessibleNames(b *testing.B) {
+	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
+	view := func() {
+		ui.Column().Children(func() {
+			for range 100 {
+				ui.Button("1/3").AccessibleName("Stop sending, 1 of 3 sent").Small()
+			}
+		})
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		drawPage(page, canvas, view)
+	}
+}
+
 // A steady page of buttons allocates nothing, whatever a button is made of.
 func TestPageOfButtonsAllocatesNothing(t *testing.T) {
 	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()

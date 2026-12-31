@@ -726,3 +726,22 @@ func TestOpenDirectoryInitialDirectory(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenFileInitialDirectory(t *testing.T) {
+	const directory = "/tmp/My projects"
+	for _, backend := range []string{"zenity", "kdialog"} {
+		t.Run(backend, func(t *testing.T) {
+			got, _, err := openDialogArguments(backend, OpenFileOptions{InitialDirectory: directory})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"--getopenfilename", directory, ""}
+			if backend == "zenity" {
+				want = []string{"--file-selection", "--filename=" + directory + "/"}
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("arguments = %#v, want %#v", got, want)
+			}
+		})
+	}
+}

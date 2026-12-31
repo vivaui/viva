@@ -136,6 +136,84 @@ func TestPageStylesDressTabs(t *testing.T) {
 	}
 }
 
+func TestTabsRequestSelectedTabFocus(t *testing.T) {
+	first, second := 0, 0
+	pending := false
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Gap(8).Children(func() {
+			if ui.Button("Open keys").Clicked() {
+				ui.After(func() {
+					second = 1
+					pending = true
+				})
+			}
+			ui.Tabs(&first, tabsChoices, tabsLabel).Vertical().Height(108)
+			tabs := ui.Tabs(&second, tabsChoices, tabsLabel).Vertical().Height(108)
+			if pending {
+				pending = false
+				tabs.RequestSelectedTabFocus()
+			}
+			ui.Button("Other")
+		})
+	})
+	d.click("Open keys")
+	if got := d.Focused(); got != "Keys" {
+		t.Fatalf("focus = %q, want Keys", got)
+	}
+	d.key(gfx.KeyDown)
+	if first != 0 || second != 2 {
+		t.Fatalf("Down changed the tab strips to %d and %d, want 0 and 2", first, second)
+	}
+	d.click("Other")
+	if got := d.Focused(); got != "Other" {
+		t.Fatalf("focus after leaving the tab strip = %q, want Other", got)
+	}
+}
+
+func TestTabsRequestSelectedTabFocusWithoutAnAvailableTab(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		selected int
+		disabled bool
+	}{
+		{name: "no active tab", selected: -1},
+		{name: "disabled strip", selected: 0, disabled: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := openPage(t, func() {
+				ui.Column().Pad(16).Gap(8).Children(func() {
+					tabs := ui.Tabs(&tc.selected, tabsChoices, tabsLabel)
+					if tc.disabled {
+						tabs.Disabled(true)
+					}
+					if ui.Button("Request focus").Clicked() {
+						tabs.RequestSelectedTabFocus()
+					}
+				})
+			})
+			d.click("Request focus")
+			if got := d.Focused(); got != "Request focus" {
+				t.Fatalf("focus = %q, want it to stay on the button", got)
+			}
+		})
+	}
+}
+
+func BenchmarkPageTabsRequestSelectedTabFocus(b *testing.B) {
+	selected := 1
+	page, canvas := ui.NewPage(ui.PageConfig{Theme: &pageTheme}), benchCanvas()
+	declare := func() {
+		ui.Tabs(&selected, tabsChoices, tabsLabel).RequestSelectedTabFocus()
+	}
+	for range 3 {
+		drawPage(page, canvas, declare)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		drawPage(page, canvas, declare)
+	}
+}
+
 var tabsState = 0
 
 // A steady page of tab strips allocates nothing.
