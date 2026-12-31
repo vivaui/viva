@@ -32,6 +32,7 @@ type sheet struct {
 	moved   [][2]int
 	fills   [][3]int
 	menu    []cell // what the context menu was opened on, each time
+	request bool   // the next paint gives the grid the keyboard
 }
 
 func openSheet(t *testing.T) *sheet {
@@ -102,6 +103,10 @@ func (s *sheet) view() {
 				s.grid.Edit(cell{Row: s.rows - 1})
 			},
 		}).FillWidth().Basis(0).Grow(1)
+		if s.request {
+			s.request = false
+			s.grid.RequestFocus()
+		}
 		ui.TextField(&s.after, "After", "")
 	})
 }
@@ -631,5 +636,16 @@ func TestTSV(t *testing.T) {
 	block := [][]string{{"plain", "tab\there"}, {`"quoted"`, "line\nbreak"}, {`{"k": 1}`, ""}}
 	if got := datagrid.ParseTSV(datagrid.FormatTSV(block)); !reflect.DeepEqual(got, block) {
 		t.Errorf("a block came back as %q", got)
+	}
+}
+
+func TestRequestFocusGivesTheGridTheKeyboard(t *testing.T) {
+	s := openSheet(t)
+	s.grid.Selection.Select(cell{Row: 1, Column: 1})
+	s.request = true
+	s.must(s.driver.Paint())
+	s.must(s.driver.Key(gfx.KeyDown, 0))
+	if at := s.grid.Selection.Focus(); at != (cell{Row: 2, Column: 1}) {
+		t.Errorf("Down goes to %v", at)
 	}
 }

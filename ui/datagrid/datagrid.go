@@ -1105,5 +1105,9 @@ func edgeVelocity(at, from, to float32) float32 {
 // lost the keyboard.
 func (g *State) Finish() { g.finish(true) }
 
+// RequestFocus gives the grid the keyboard, such as after a dialog about its rows. Call it
+// while painting, once the grid was declared.
+func (g *State) RequestFocus() { ui.Canvas().RequestFocus(g.id) }
+
 // Bounds is where the last paint put the grid, header included.
 func (g *State) Bounds() gfx.Rect { return g.bounds }
