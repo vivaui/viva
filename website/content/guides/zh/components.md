@@ -25,11 +25,13 @@ components.BeginButton(canvas, theme, hitSave, bounds).Outline("Save")
 
 重功能或有状态的页面控件放在 `ui/<能力名>` 的独立包里。用到才 import；包本身就是按需付费的边界。
 
-- 编辑器与可视化：`ui/codeeditor`、`ui/textview`、`ui/chart`、`ui/markdown`、`ui/image`、`ui/video`、`ui/calendar`、`ui/carousel`、`ui/columnresize`、`ui/reordergrid`
+- 编辑器与可视化：`ui/codeeditor`、`ui/textview`、`ui/chart`、`ui/markdown`、`ui/image`、`ui/video`、`ui/calendar`、`ui/carousel`、`ui/columnresize`、`ui/reordergrid`、`ui/datagrid`
 - 导航与浮层：`ui/command`、`ui/menubar`、`ui/navigationmenu`、`ui/sidebar`、`ui/hovercard`
 - 数据与输入：`ui/avatar`、`ui/avatareditor`、`ui/attachment`、`ui/metriccard`、`ui/marker`、`ui/skeleton`、`ui/aspectratio`、`ui/questionnaire`、`ui/messagescroller`、`ui/message`、`ui/inputgroup`、`ui/inputotp`、`ui/multiselect`、`ui/hierarchypicker`、`ui/buttongroup`、`ui/togglegroup`、`ui/steps`、`ui/descriptions`、`ui/timeline`、`ui/rate`、`ui/inputnumber`、`ui/datepicker`、`ui/timepicker`、`ui/transfer`、`ui/alert`、`ui/tag`、`ui/breadcrumb`、`ui/card`、`ui/empty`、`ui/result`、`ui/pagination`、`ui/editabletabs`、`ui/popconfirm`、`ui/divider`、`ui/typography`, `ui/validate`, `ui/upload`, `ui/anchor`, `ui/comment`, `ui/imagepreview`, `ui/mentions`, `ui/tour`, `ui/overflowlist`, `ui/overflowtext`, `ui/statistic`, `ui/inputtag`, `ui/autocomplete`, `ui/indicator`
 
 `ui/textview` 用来显示可选择、可复制的只读文本，例如日志和进程输出。在 model 中保留 `textview.View`，调用 `m.output.Declare(textview.Spec{Source: lines, Scroll: true})`；`textview.Strings` 可以把字符串切片适配成数据源。调用方拥有文本、样式和动作，视图负责选择与绘制，不带编辑或撤销模型。
+
+`ui/datagrid` 是单元格表格，用户可以像在电子表格里那样框选、复制、粘贴和就地编辑。在 model 中保留 `datagrid.State`，调用 `m.grid.Declare(datagrid.Spec{...})`。数据、哪些单元格可编辑、编辑和粘贴的结果都由调用方决定。按行选择的列表用 `ui.Table`。
 
 包名是能力名，没有 `view` 后缀；状态类型按角色命名，不重复包名：`calendar.State`、`message.Row`、`attachment.Card`。局部变量避让包名（`cal`、`msg`、`pic`）；model 字段可以保留领域名词（`m.calendar`），因为选择器不会遮蔽包。
 

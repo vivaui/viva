@@ -299,6 +299,41 @@ func (p *Page) WriteClipboardText(value string) error {
 	return err
 }
 
+// ReadClipboardText gives done the clipboard's text, from the current user
+// gesture: at once, or later on the page thread where the host reads it
+// asynchronously, and the page then paints again. A failure is returned or
+// delivered through PageConfig.OnClipboardError, and done is not called.
+func (p *Page) ReadClipboardText(done func(string)) error {
+	if p.clipboard == nil {
+		return ErrNoClipboard
+	}
+	if clipboard, ok := p.clipboard.(window.AsyncClipboard); ok {
+		err := clipboard.ClipboardTextAsync(func(value string, err error) {
+			if p.closed {
+				return
+			}
+			if err != nil {
+				p.clipboardFailed(err)
+				return
+			}
+			done(value)
+			p.rootScope.dirty = true
+			p.wakeClipboardEdit()
+		})
+		if err != nil {
+			p.clipboardFailed(err)
+		}
+		return err
+	}
+	value, err := p.clipboard.ClipboardText()
+	if err != nil {
+		p.clipboardFailed(err)
+		return err
+	}
+	done(value)
+	return nil
+}
+
 // selectedText is the text of selection, a range of runes of editor.
 func selectedText(editor *text.Editor, selection text.Range) string {
 	return editor.String()[editor.ByteOffset(selection.Start):editor.ByteOffset(selection.End)]

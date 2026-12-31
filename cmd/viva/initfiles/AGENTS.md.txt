@@ -256,7 +256,7 @@ func (m *model) page() {
   (`m.calendar`) because a selector never shadows a package.
 - Windows: `ui/desktop` shows a page in a window of the platform (`desktop.Run`, `desktop.OpenWindow`, `desktop.Configure`, `desktop.Application`, `desktop.OpenFiles`); it is the one page package that links the platform runtime, so a page, a component and their tests import `ui` alone.
 - Editors and visuals: `ui/codeeditor`, `ui/textview`, `ui/chart`, `ui/markdown`, `ui/image`, `ui/video`, `ui/calendar`, `ui/carousel`,
-  `ui/columnresize`, `ui/reordergrid`. Navigation and overlays: `ui/command`, `ui/menubar`, `ui/navigationmenu`,
+  `ui/columnresize`, `ui/reordergrid`, `ui/datagrid`. Navigation and overlays: `ui/command`, `ui/menubar`, `ui/navigationmenu`,
   `ui/sidebar`, `ui/hovercard`. Data and inputs: `ui/avatar`, `ui/avatareditor`, `ui/attachment`, `ui/metriccard`,
   `ui/marker`, `ui/skeleton`, `ui/aspectratio`, `ui/questionnaire`, `ui/messagescroller`, `ui/message`,
   `ui/inputgroup`, `ui/inputotp`, `ui/multiselect`, `ui/hierarchypicker`, `ui/buttongroup`, `ui/togglegroup`,
@@ -265,6 +265,9 @@ func (m *model) page() {
 - For read-only selectable output, keep a `textview.View` in the model and call
   `m.output.Declare(textview.Spec{Source: lines, Scroll: true})`. The caller owns the
   lines, spans and actions; `ui/textview` owns selection and drawing without an editing model.
+- For cells the user selects as a block, copies, pastes and edits in place, keep a `datagrid.State` in the model and
+  call `m.grid.Declare(datagrid.Spec{...})`. The caller owns the values and what an edit does; for a list of rows use
+  `ui.Table`.
 - Some packages expose `pkg.View(label, &state)` (`calendar.View`, `markdown.View`); others a method on the state
   (`avatar.New().View(label)`, `questionnaire.New().View(label)`). `go doc github.com/vivaui/viva/ui/<package>`
   shows which.
