@@ -46,6 +46,10 @@ type Driver struct {
 	config   Config
 	canvas   *gfx.Canvas
 	painter  *painter
+	// hosted says the window's input and system calls are real (see HostedDriver).
+	hosted bool
+	// onWake, when set, is told of every wake besides Wakes.
+	onWake func()
 	// wakeFn is what a redraw runs before it paints: the Delivery's drain and
 	// OnWake, and whether application code ran.
 	wakeFn func() bool
@@ -137,6 +141,10 @@ type Driver struct {
 // window's thread until Close, which must be called on it: it is locked to its
 // thread meanwhile, as Run locks the thread of a window.
 func NewDriver(config Config, canvas *gfx.Canvas) (*Driver, error) {
+	return newDriver(config, canvas, false, nil)
+}
+
+func newDriver(config Config, canvas *gfx.Canvas, hosted bool, onWake func()) (*Driver, error) {
 	normalized, err := config.normalize()
 	if err != nil {
 		return nil, err
@@ -146,7 +154,7 @@ func NewDriver(config Config, canvas *gfx.Canvas) (*Driver, error) {
 	if canvas == nil {
 		canvas = &gfx.Canvas{}
 	}
-	driver := &Driver{config: normalized, canvas: canvas, wakeSent: make(chan struct{}, 1),
+	driver := &Driver{config: normalized, canvas: canvas, hosted: hosted, onWake: onWake, wakeSent: make(chan struct{}, 1),
 		origin: normalized.originPoint(), wakeFn: normalized.wakeFunc()}
 	driver.frame = gfx.Rect{X: driver.origin.X, Y: driver.origin.Y, Width: float32(normalized.Width), Height: float32(normalized.Height)}
 
@@ -185,13 +193,19 @@ func NewDriver(config Config, canvas *gfx.Canvas) (*Driver, error) {
 		driver.Close()
 		return nil, err
 	}
-	driver.painter.setClipboardText = func(value string) {
-		driver.SetClipboard(value)
+	if hosted {
+		driver.painter.setClipboardText = func(value string) { _ = SetClipboardText(value) }
+		driver.painter.clipboardReader = ClipboardText
+		driver.painter.enableTextMenu(false)
+	} else {
+		driver.painter.setClipboardText = func(value string) {
+			driver.SetClipboard(value)
+		}
+		driver.painter.clipboardReader = func() (string, error) { return driver.clipboard, nil }
+		// The driver stands for a platform with the system's text menu, so a test
+		// sees what an application asking for one gets; it shows the menu itself.
+		driver.painter.enableTextMenu(true)
 	}
-	driver.painter.clipboardReader = func() (string, error) { return driver.clipboard, nil }
-	// The driver stands for a platform with the system's text menu, so a test
-	// sees what an application asking for one gets; it shows the menu itself.
-	driver.painter.enableTextMenu(true)
 	driver.painter.setCursor = func(Cursor) error { return nil }
 	driver.painter.setCursorImage = func(*gfx.CursorImage) error { return nil }
 	driver.painter.scheduleFrame = func(delay time.Duration, reason frametrace.Reason) {
@@ -203,9 +217,11 @@ func NewDriver(config Config, canvas *gfx.Canvas) (*Driver, error) {
 		driver.frameReasons |= reason
 	}
 	driver.painter.scheduleIfAnimating()
-	if err := driver.registerSystem(); err != nil {
-		driver.Close()
-		return nil, err
+	if !hosted {
+		if err := driver.registerSystem(); err != nil {
+			driver.Close()
+			return nil, err
+		}
 	}
 	built = true
 	// A window that opens maximized reports it like one maximized later, so an
@@ -281,6 +297,9 @@ func (driver *Driver) requestWake() {
 	case driver.wakeSent <- struct{}{}:
 	default:
 	}
+	if driver.onWake != nil {
+		driver.onWake()
+	}
 }
 
 // Wakes receives a value whenever a background goroutine asked for a repaint
@@ -291,14 +310,18 @@ func (driver *Driver) Wakes() <-chan struct{} { return driver.wakeSent }
 // its next loop turn: OnWake runs, then the application repaints. Every input
 // method pumps first, so state published by another goroutine is visible to the
 // event that follows.
-func (driver *Driver) Pump() error {
+func (driver *Driver) Pump() error { return driver.pump(0) }
+
+// A due frame and a pending wake share one paint. Keep both reasons so a
+// timer cannot reuse the last declaration over an application update.
+func (driver *Driver) pump(reasons frametrace.Reason) error {
 	driver.activateSystem()
-	if !driver.wake.Swap(false) {
+	if driver.wake.Swap(false) {
+		if invalidator := driver.config.Invalidator; invalidator != nil {
+			reasons |= invalidator.waker.Redrawing()
+		}
+	} else if reasons == 0 {
 		return nil
-	}
-	var reasons frametrace.Reason
-	if invalidator := driver.config.Invalidator; invalidator != nil {
-		reasons = invalidator.waker.Redrawing()
 	}
 	return driver.redraw(reasons)
 }

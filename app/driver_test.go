@@ -714,6 +714,48 @@ func TestDriverPaintsADelayedFrameRequestAtItsOwnCadence(t *testing.T) {
 	}
 }
 
+// A timer alone can reuse the page's last declaration. An application update
+// that arrives on the same tick must be visible in that one paint.
+func TestHostedDriverTickMergesInvalidationWithDueFrame(t *testing.T) {
+	var invalidator Invalidator
+	driver, err := NewHostedDriver(Config{Title: "pulse", Width: 100, Height: 50,
+		Invalidator: &invalidator,
+		Paint: func(canvas *gfx.Canvas, size gfx.Size) {
+			canvas.RequestFrameIn(100 * time.Millisecond)
+		}}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+
+	tick := func(invalidate bool) {
+		t.Helper()
+		due, ok := driver.NextFrame()
+		if !ok {
+			t.Fatal("no pulse scheduled")
+		}
+		if invalidate {
+			invalidator.Invalidate()
+		}
+		before := driver.Paints()
+		if err := driver.Tick(due); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := driver.Canvas().HoverOnly(), !invalidate; got != want {
+			t.Fatalf("at %s with invalidate=%t: HoverOnly = %t, want %t", due, invalidate, got, want)
+		}
+		if err := driver.Tick(due); err != nil {
+			t.Fatal(err)
+		}
+		if got := driver.Paints() - before; got != 1 {
+			t.Fatalf("at %s with invalidate=%t: got %d paints, want one", due, invalidate, got)
+		}
+	}
+	tick(false)
+	tick(true)
+	tick(false)
+}
+
 // A frame the application asked for later reaches OnWake before it paints, as
 // the window's timer does, so state that waits on the clock can advance.
 func TestDriverRunsOnWakeBeforeADelayedFrame(t *testing.T) {
