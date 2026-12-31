@@ -308,7 +308,7 @@ func (store *Store) Apply(changes []scene.Change) (Update, error) {
 	}
 
 	if structureChanged {
-		store.rectangles = slices.Grow(store.rectangles, len(inserted))
+		store.rectangles = scene.GrowShapes(store.rectangles, len(inserted))
 		// The common structural change is an overlay or a row appended after
 		// everything already on screen. The scene inserts shapes directly under
 		// its root, so a chain of new shapes whose previous sibling is the old
@@ -781,7 +781,7 @@ func (store *Store) ensureSlots(slot uint32) {
 	if required <= len(store.nodes) {
 		return
 	}
-	store.nodes = append(store.nodes, make([]node, required-len(store.nodes))...)
+	store.nodes = scene.GrowShapes(store.nodes, required-len(store.nodes))[:required]
 	store.instanceBySlot = append(store.instanceBySlot, make([]uint32, required-len(store.instanceBySlot))...)
 }
 

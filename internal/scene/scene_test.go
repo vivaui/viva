@@ -2,6 +2,22 @@ package scene
 
 import "testing"
 
+func TestReserveReusesNodesForSmallAdditionsAfterPageGrowth(t *testing.T) {
+	graph := NewWithCapacity(129)
+	for _, count := range []int{128, 1920} {
+		graph.Reserve(count)
+		for range count {
+			graph.AddRectangle(graph.Root(), Rect{}, Color{})
+		}
+		graph.DrainChanges(nil)
+	}
+	first := &graph.nodes[0]
+	graph.Reserve(96)
+	if &graph.nodes[0] != first {
+		t.Fatal("reserving a small overlay copied the entire scene")
+	}
+}
+
 func TestSceneCoalescesLocalizedUpdates(t *testing.T) {
 	graph := New()
 	rectangle, ok := graph.AddRectangle(graph.Root(), Rect{Width: 20, Height: 10}, Color{Alpha: 1})
