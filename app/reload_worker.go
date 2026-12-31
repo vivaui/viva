@@ -25,6 +25,9 @@ func runReloadWorker(config Config, canvas *gfx.Canvas) error {
 }
 
 func newReloadWorkerConfig(config Config, canvas *gfx.Canvas) reloadwire.WorkerConfig {
+	// The worker positions text before the host draws it, so both must
+	// measure with the platform's font engine.
+	canvas.SetTextEngine(nativeTextEngine())
 	worker := reloadwire.WorkerConfig{
 		Window: reloadwire.WindowConfig{
 			Title: config.Title, Width: config.Width, Height: config.Height,
