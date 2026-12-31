@@ -28,6 +28,8 @@ type DialogOptions struct {
 	// applies. The header depends on whether Begin is given a description.
 	FitBody    bool
 	BodyHeight float32
+	// Top is how far the dialog is from the top of the viewport. Zero centers it.
+	Top float32
 	// Backdrop is the scrim over the page, the theme's when zero.
 	Backdrop gfx.Color
 	// ButtonSize sizes the footer's buttons, and the footer with them. The zero
@@ -301,7 +303,7 @@ func (dialog Dialog) contentWidth() float32 {
 	return max(min(width, dialog.viewport.Width-32), 0)
 }
 
-// contentBounds centers the dialog. With FitBody its height is the padding
+// contentBounds centers the dialog, or hangs it at Top. With FitBody its height is the padding
 // around it, the header, the footer, BodyHeight, and the gaps Layout leaves
 // between header, body and footer.
 func (dialog Dialog) contentBounds(width, headerHeight float32) gfx.Rect {
@@ -314,6 +316,12 @@ func (dialog Dialog) contentBounds(width, headerHeight float32) gfx.Rect {
 	}
 	if height <= 0 {
 		height = 192
+	}
+	if top := dialog.options.Top; top > 0 {
+		return gfx.Rect{
+			X: dialog.viewport.X + (dialog.viewport.Width-width)/2, Y: dialog.viewport.Y + top,
+			Width: width, Height: max(min(height, dialog.viewport.Height-top-16), 0),
+		}
 	}
 	height = max(min(height, dialog.viewport.Height-32), 0)
 	return gfx.Rect{

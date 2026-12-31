@@ -549,6 +549,10 @@ func (state *linuxTextInput) key(event platform.KeyEvent) (platform.Frame, bool,
 		frame, err := state.textEvent(clipboard)
 		return frame, true, err
 	}
+	// Control with Alt edits nothing: the chord is a shortcut of the application.
+	if chord := input.ModifierControl | input.ModifierAlt; event.Modifiers&chord == chord {
+		return platform.Frame{}, false, nil
+	}
 	// A component that places its own text moves by visual rows, so it keeps Home and End.
 	if !state.input.Placed || event.Key != input.KeyHome && event.Key != input.KeyEnd {
 		if command, ok := platform.TextEditingCommand(event); ok {

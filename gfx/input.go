@@ -246,6 +246,13 @@ type ModifierTapEvent struct {
 	Target ID
 }
 
+// ModifierReleaseEvent reports a modifier key that went up, whatever was pressed while it
+// was down. Key names the physical key, and Modifiers what is still held.
+type ModifierReleaseEvent struct {
+	Key       Key
+	Modifiers Modifiers
+}
+
 // PinchPhase is where two fingers are in a pinch.
 type PinchPhase uint8
 

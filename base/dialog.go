@@ -12,6 +12,10 @@ type DialogSpec struct {
 	// Width is the surface's width, 448 when zero (kept 32 pixels inside the frame).
 	// Height is its height; zero fits the body.
 	Width, Height float32
+	// Top is how far the surface is from the top of the frame, which keeps it in
+	// place while its height changes, as a command palette wants it. Zero centers
+	// the surface.
+	Top float32
 	// BodyHeight is the height of a body the application paints rather than
 	// declares, such as a form whose own scrolling area sizes it; zero fits the
 	// body to the children declared in it. A dialog given a BodyHeight is as

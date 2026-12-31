@@ -3,6 +3,7 @@
 package app
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -124,5 +125,32 @@ func TestModifierTapNeedsTheCallback(t *testing.T) {
 	}
 	if err := driver.KeyUp(gfx.KeyShiftLeft, ""); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestModifierReleaseIsReportedAfterAChord(t *testing.T) {
+	var released []gfx.ModifierReleaseEvent
+	driver, err := NewDriver(Config{
+		Width: 320, Height: 180, Paint: func(*gfx.Canvas, gfx.Size) {},
+		OnModifierRelease: func(event gfx.ModifierReleaseEvent) gfx.EventResult {
+			released = append(released, event)
+			return gfx.EventResult{Repaint: true}
+		},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	for _, step := range []error{
+		driver.KeyDown(gfx.KeyControlLeft, ""), driver.KeyDown(gfx.KeyShiftLeft, ""), driver.Key(gfx.KeyTab, 0),
+		driver.KeyUp(gfx.KeyShiftLeft, ""), driver.KeyUp(gfx.KeyControlLeft, ""),
+	} {
+		if step != nil {
+			t.Fatal(step)
+		}
+	}
+	want := []gfx.ModifierReleaseEvent{{Key: gfx.KeyShiftLeft, Modifiers: gfx.ModifierControl}, {Key: gfx.KeyControlLeft}}
+	if !slices.Equal(released, want) {
+		t.Fatalf("released = %+v, want %+v", released, want)
 	}
 }
