@@ -1,5 +1,6 @@
 ---
 import BaseLayout from './BaseLayout.astro';
+import Icon from '../components/Icon.svelte';
 import { siteText } from '../lib/site';
 import { componentsPath, type Locale } from '../lib/i18n';
 import { apiPath, docsPath, homePath, showcasePath, type Heading, type NavGroup, type Section } from '../lib/routes';
@@ -47,21 +48,49 @@ const breadcrumb = {
 <BaseLayout {locale} {title} {summary} {section} {alternates} schema={[breadcrumb, ...schema]}>
   <div class="docs-grid docs-grid-guide">
     <aside class="sidebar">
-      <div class="sidebar-shell"><nav class="sidebar-panel guide-navigation" aria-label={navigation[0]?.heading}>
-        {navigation.map(group => <div class="component-group">
-          <p class="component-group-title">{group.heading}</p>
-          <ul class="component-list">{group.links.map(link => <li><a class="nav-link" href={link.href} aria-current={link.current ? 'page' : undefined}><span>{link.label}</span>{link.current && <span class="nav-active-mark" aria-hidden="true"></span>}</a></li>)}</ul>
-        </div>)}
-      </nav></div>
+      <div class="sidebar-shell">
+        <details class="guide-disclosure" open>
+          <summary class="mobile-nav-toggle">
+            <span>{section === 'api' ? text.apiPackages : text.footerGuides}</span>
+            <Icon name="chevron" />
+          </summary>
+          <nav class="sidebar-panel guide-navigation" aria-label={section === 'api' ? text.apiPackages : text.footerGuides}>
+            {navigation.map(group => <div class="component-group">
+              <p class="component-group-title">{group.heading}</p>
+              <ul class="component-list">{group.links.map(link => <li><a class="nav-link" href={link.href} aria-current={link.current ? 'page' : undefined}><span>{link.label}</span>{link.current && <span class="nav-active-mark" aria-hidden="true"></span>}</a></li>)}</ul>
+            </div>)}
+          </nav>
+        </details>
+      </div>
     </aside>
     <main class="main-content" id="main-content" tabindex="-1"><slot /></main>
     <aside class="on-this-page">{outline.length > 0 && <nav aria-label={text.onThisPage}><p class="toc-heading">{text.onThisPage}</p>{outline.map(heading => <a class:list={{ 'toc-example': heading.depth === 3 }} href={`#${heading.slug}`}>{heading.text}</a>)}</nav>}</aside>
   </div>
 </BaseLayout>
 
-<script is:inline>
-  // Bring the current page into view in a long list without moving the page itself.
-  const panel = document.querySelector('.guide-navigation');
-  const current = panel && panel.querySelector('[aria-current]');
-  if (panel && current) panel.scrollTop = Math.max(0, current.offsetTop - panel.clientHeight / 2);
+<script>
+  const compact = matchMedia('(max-width: 800px)');
+
+  function syncGuideNavigation() {
+    const disclosure = document.querySelector<HTMLDetailsElement>('.guide-disclosure');
+    if (!disclosure) return;
+    disclosure.open = !compact.matches;
+
+    const panel = disclosure.querySelector<HTMLElement>('.guide-navigation');
+    const current = panel?.querySelector<HTMLElement>('[aria-current]');
+    if (disclosure.open && panel && current) {
+      panel.scrollTop = Math.max(0, current.offsetTop - panel.clientHeight / 2);
+    }
+  }
+
+  compact.addEventListener('change', syncGuideNavigation);
+  document.addEventListener('astro:page-load', syncGuideNavigation);
+  document.addEventListener('keydown', event => {
+    if (!compact.matches || event.isComposing || event.key !== 'Escape' || !(event.target instanceof HTMLElement)) return;
+    const disclosure = event.target.closest<HTMLDetailsElement>('.guide-disclosure[open]');
+    if (disclosure) {
+      disclosure.open = false;
+      disclosure.querySelector<HTMLElement>('summary')?.focus();
+    }
+  });
 </script>

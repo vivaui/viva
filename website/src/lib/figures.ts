@@ -1,4 +1,4 @@
-// Every number on the home page. Each one is quoted from a checked-in report on a
+// Figures cited on the home page and performance guide. Each comes from a checked-in report on a
 // named machine, and figures.test.ts fails if the quoted text is no longer in that
 // report, so the page cannot keep claiming a number the repository stopped saying.
 export interface Figure {
@@ -21,29 +21,13 @@ export const figures: Figure[] = [
   { id: 'firstFrame', document: 'benchmarks/m0-darwin-arm64.md', evidence: '123.075–373.643 ms', miss: false },
 ];
 
-// The home page shows figures in tiles; a tile may quote more than one figure.
-export interface Tile {
-  id: string;
-  figures: string[];
-  miss: boolean;
-  // Whether the tile belongs on the home page. Startup and footprint stay in the
-  // performance guide, next to the report and its method, because they are
-  // context figures rather than headline claims: the landing page carries the
-  // four figures that are best in class.
-  homepage: boolean;
-}
-
-export const tiles: Tile[] = [
-  { id: 'binary', figures: ['binary'], miss: true, homepage: false },
-  { id: 'idle', figures: ['idle'], miss: false, homepage: true },
-  { id: 'scene', figures: ['unchanged', 'update'], miss: false, homepage: true },
-  { id: 'showcase', figures: ['showcase'], miss: true, homepage: false },
-  { id: 'footprint', figures: ['footprint'], miss: false, homepage: false },
-  { id: 'firstFrame', figures: ['firstFrame'], miss: false, homepage: false },
-];
-
-// The tiles a reader meets on the landing page.
-export const homepageTiles = tiles.filter(tile => tile.homepage);
+// Keep the headline values beside the reports they summarize. The tests check
+// the rounding against each report and exclude misses from the home page.
+export const homepageFigures = [
+  { id: 'idle', value: '0' },
+  { id: 'unchanged', value: '2.0' },
+  { id: 'update', value: '12.4' },
+] as const;
 
 export const figureIDs = figures.map(figure => figure.id);
 export function figure(id: string): Figure {

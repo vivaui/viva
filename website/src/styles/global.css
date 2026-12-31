@@ -8,8 +8,8 @@
 @custom-variant data-active (&[data-state='active']);
 
 @theme inline {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --font-sans: var(--viva-sans);
+  --font-mono: var(--viva-mono);
   --color-background: var(--viva-background);
   --color-foreground: var(--viva-text);
   --color-primary: var(--viva-text);
@@ -23,7 +23,7 @@
   --color-destructive: var(--viva-error);
   --color-border: var(--viva-border);
   --color-input: var(--viva-strong-border);
-  --color-ring: var(--viva-muted);
+  --color-ring: var(--viva-accent);
   --radius-sm: calc(var(--viva-radius) - 4px);
   --radius-md: calc(var(--viva-radius) - 2px);
   --radius-lg: var(--viva-radius);

@@ -21,9 +21,6 @@ function walk(value: unknown, visit: (text: string) => void) {
 test('site and home dictionaries have the same keys in both languages', () => {
   assert.deepEqual(Object.keys(site.zh).sort(), Object.keys(site.en).sort());
   assert.deepEqual(Object.keys(home.zh).sort(), Object.keys(home.en).sort());
-  assert.equal(home.zh.principles.length, home.en.principles.length);
-  assert.equal(home.zh.platforms.length, home.en.platforms.length);
-  assert.deepEqual(home.zh.platforms.map(entry => entry.name), home.en.platforms.map(entry => entry.name));
 });
 
 test('showcase cases exist in both languages with the same links and facts', () => {
@@ -50,7 +47,7 @@ test('English chrome has no Chinese prose and Chinese chrome is Chinese', () => 
   walk(site.en, text => assert.doesNotMatch(text, han, text));
   walk(home.en, text => assert.doesNotMatch(text, han, text));
   for (const key of ['docsSummary', 'apiSummary'] as const) assert.match(site.zh[key], han);
-  for (const key of ['title', 'summary', 'heading', 'lead', 'measuredIntro'] as const) assert.match(home.zh[key], han);
+  for (const key of ['title', 'summary', 'heading', 'lead', 'measuredHeading'] as const) assert.match(home.zh[key], han);
 });
 
 test('every guide exists in both languages with the same shape', () => {

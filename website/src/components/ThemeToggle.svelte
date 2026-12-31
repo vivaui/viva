@@ -27,7 +27,6 @@
   }
 </script>
 
-<Button variant="ghost" size="sm" class="theme-toggle" onclick={toggle} aria-label={text.darkTheme} aria-pressed={theme === 'dark'} disabled={!mounted}>
+<Button variant="ghost" size="sm" class="theme-toggle" onclick={toggle} aria-label={text.darkTheme} title={theme === 'light' ? text.dark : text.light} aria-pressed={theme === 'dark'} disabled={!mounted}>
   <Icon name={theme === 'light' ? 'moon' : 'sun'} />
-  <span class="theme-label">{theme === 'light' ? text.dark : text.light}</span>
 </Button>

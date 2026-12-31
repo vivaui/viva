@@ -1,3 +1,4 @@
+import { homepageFigures } from './src/lib/figures.ts';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import test from 'node:test';
@@ -132,18 +133,17 @@ for (const locale of ['zh', 'en']) {
     const html = readPage(`${locale}/`);
     assert.ok(html.includes(`<html lang="${lang(locale)}"`));
     for (const language of ['zh', 'en']) assert.ok(html.includes(`href="/${language}/"`));
-    // The stripped size and the byte count live in home.ts; the page must show the
-    // value it declares instead of a number typed a second time here.
-    const strippedSizes = [...readFileSync(new URL('./src/lib/home.ts', import.meta.url), 'utf8').matchAll(/binary: \{ label: '[^']*', value: '([^']+)'/g)].map(match => match[1]);
-    assert.ok(strippedSizes.length > 0, 'the home page declares no stripped size');
-    assert.ok(strippedSizes.some(size => html.includes(`<dd>${size}</dd>`)), 'the stripped size is missing');
+    for (const { value } of homepageFigures) {
+      assert.ok(html.includes(`<dd>${value}<small>`), `missing headline measurement ${value}`);
+    }
     for (const text of ['macOS', 'Windows', 'Linux']) assert.ok(html.includes(text), `missing ${text}`);
-    assert.ok(html.includes(`href="/${locale}/docs/getting-started/"`));
-    // The count is derived from the catalog, so a hardcoded number or a missing
-    // stat fails here instead of drifting.
-    assert.ok(html.includes(`<dd>${catalog.pages.length}</dd>`), 'the component count is missing');
-    // The figures that have not reached their report's target live in the
-    // performance guide; the landing page still has to lead a reader to them.
+    for (const slug of ['docs/getting-started', 'docs/platforms', 'docs/programming-model', 'components', 'api', 'showcase']) {
+      assert.ok(html.includes(`href="/${locale}/${slug}/"`), `missing link to ${slug}`);
+    }
+    assert.ok(html.includes('go get github.com/vivaui/viva'), 'no installation command');
+    assert.match(html, /<img[^>]+motty-hero\.[^>]+alt="[^"]+"/, 'no Motty application screenshot');
+    assert.ok(html.includes(`href="/${locale}/showcase/#motty"`), 'no link to the Motty case');
+    assert.ok(html.includes('href="https://github.com/t8y2/motty"'), 'no Motty source link');
     assert.ok(html.includes(`href="/${locale}/docs/performance/"`), 'no link to the measurements that are not on the page');
     assert.ok(!html.includes('26.3–26.8 MiB'), 'a performance-guide figure is on the landing page');
     assert.equal([...html.matchAll(/<h1[ >]/g)].length, 1);
@@ -380,8 +380,8 @@ test('the showcase names every application it presents', () => {
 });
 
 test('the home page defines the product in its body text, not only in metadata', () => {
-  assert.ok(readPage('en/').includes('is a Go framework for native desktop applications'), 'the English lead never defines Viva');
-  assert.ok(readPage('zh/').includes('是面向原生桌面应用的 Go 框架'), 'the Chinese lead never defines Viva');
+  assert.ok(readPage('en/').includes('is an open-source Go framework that uses system windows'), 'the English lead never defines Viva');
+  assert.ok(readPage('zh/').includes('Viva 是开源 Go 桌面框架'), 'the Chinese lead never defines Viva');
 });
 
 test('every page opts out of Cloudflare email obfuscation around its body', () => {

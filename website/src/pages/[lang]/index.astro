@@ -1,38 +1,54 @@
 ---
 import type { GetStaticPaths } from 'astro';
+import { Code } from 'astro:components';
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import markOnly from '../../assets/viva-mark-only.svg?url';
-import Icon from '../../components/Icon.svelte';
+import Preview from '../../components/Preview.svelte';
+import commandEnLight from '../../assets/home-command-en-light.webp';
+import commandEnDark from '../../assets/home-command-en-dark.webp';
+import commandZhLight from '../../assets/home-command-zh-light.webp';
+import commandZhDark from '../../assets/home-command-zh-dark.webp';
+import commandEnLightCompact from '../../assets/home-command-en-light-compact.webp';
+import commandEnDarkCompact from '../../assets/home-command-en-dark-compact.webp';
+import commandZhLightCompact from '../../assets/home-command-zh-light-compact.webp';
+import commandZhDarkCompact from '../../assets/home-command-zh-dark-compact.webp';
 import { readCatalog } from '../../lib/catalog';
-import { locales, isLocale, componentPath, type Locale } from '../../lib/i18n';
+import featuredImage from '../../assets/showcase/motty-hero.webp';
+import '../../styles/home.css';
+import { locales, isLocale, localizePage, componentPath, componentsPath, type Locale } from '../../lib/i18n';
 import { homeText } from '../../lib/home';
-import { homepageTiles } from '../../lib/figures';
-import { homePath, docsPath } from '../../lib/routes';
+import { homepageFigures } from '../../lib/figures';
+import { showcaseText } from '../../lib/showcase';
+import { apiPath, homePath, docsPath, showcasePath } from '../../lib/routes';
 
 export const getStaticPaths = (() => locales.map(lang => ({ params: { lang } }))) satisfies GetStaticPaths;
 const locale = Astro.params.lang;
 if (!isLocale(locale)) throw new Error('Unsupported locale');
 const text = homeText(locale);
-// Counted from the generated catalog, so the landing page cannot drift from the
-// component index it links to.
-const componentCount = readCatalog().pages.length;
-// The headline is one localised string; the decorated words are split out so a
-// doodle can sit behind them without touching the copy or hard-coding offsets.
-type Piece = { text: string; mark: 'word' | 'key' | null };
-const decorated = (heading: string): Piece[] => {
-  const marks = [text.headingMark, text.headingKey].filter(Boolean).map(mark => mark.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  if (marks.length === 0) return [{ text: heading, mark: null }];
-  return heading.split(new RegExp(`(${marks.join('|')})`)).filter(part => part !== '').map(part => ({
-    text: part,
-    mark: part === text.headingMark ? 'word' : part === text.headingKey ? 'key' : null,
-  }));
+const featured = showcaseText(locale).cases.find(entry => entry.slug === 'motty');
+if (!featured) throw new Error('The home page requires the Motty showcase entry');
+const start = docsPath(locale, 'getting-started');
+const showcase = showcasePath(locale);
+const platforms = ['macOS', 'Windows', 'Linux'];
+const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-contrast' } as const;
+const command = readCatalog().pages.find(page => page.ID === 'command');
+const example = command && localizePage(command, locale).Examples.find(demo => demo.ID === 'default');
+const usage = (locale === 'zh' ? example?.PageSnippetZh : undefined) || example?.PageSnippet;
+const source = usage && (usage.match(/^m\.command\.Clear\(\)[\s\S]*/m)?.[0] || usage);
+const commandPoster = {
+  light: (locale === 'zh' ? commandZhLight : commandEnLight).src,
+  dark: (locale === 'zh' ? commandZhDark : commandEnDark).src,
+  compact: {
+    light: (locale === 'zh' ? commandZhLightCompact : commandEnLightCompact).src,
+    dark: (locale === 'zh' ? commandZhDarkCompact : commandEnDarkCompact).src,
+  },
+  alt: text.exampleAlt,
+  launch: text.runExample,
 };
-const headingPieces = decorated(text.heading);
-// The lead names the product once; it is marked up so the emphasis is in the
-// copy, not in a hard-coded offset.
-const leadSplit = text.lead.split('Viva');
-const [leadBefore, ...leadRest] = leadSplit;
-const leadAfter = leadRest.join('Viva');
+const resources = [
+  { ...text.resources.programmingModel, href: docsPath(locale, 'programming-model') },
+  { ...text.resources.components, href: componentsPath(locale) },
+  { ...text.resources.api, href: apiPath(locale) },
+];
 const alternates = Object.fromEntries(locales.map(language => [language, homePath(language)])) as Record<Locale, string>;
 // The landing page is the product's identity: what it is, which category it
 // belongs to, what it runs on and where its source lives. No softwareVersion:
@@ -60,61 +76,86 @@ const software = {
 
 <BaseLayout {locale} title={text.title} summary={text.summary} section="home" {alternates} schema={[software]}>
   <main class="home" id="main-content" tabindex="-1">
-    <section class="home-hero">
-      <div class="home-hero-copy">
-        <p class="home-eyebrow">{text.eyebrow}</p>
-        <h1>
-          {headingPieces.map(piece => piece.mark === 'word'
-            ? <span class="hero-mark">{piece.text}<svg class="hero-mark-ring" viewBox="0 0 120 48" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M8,30 C6,14 30,6 62,5 C94,4 114,12 114,24 C114,36 92,44 60,44 C28,44 9,37 8,28 C7.6,24 10,20 15,16.5" /><path d="M14,35 C10,20 34,10 63,9 C92,8 110,16 109,25" /></svg></span>
-            : piece.mark === 'key' ? <span class="hero-key">{piece.text}</span>
-            : piece.text)}
-        </h1>
-        <p class="home-lead">
-          {leadSplit.length > 1
-            ? <>{leadBefore}<strong class="home-lead-brand">Viva</strong>{leadAfter}</>
-            : text.lead}
-        </p>
-        <div class="home-actions">
-          <a class="home-button home-button-primary" href={docsPath(locale, 'getting-started')}>{text.start}<Icon name="arrow" size={14} /></a>
-          <a class="home-button" href={componentPath(locale)}>{text.browse}</a>
+    <section class="home-hero" aria-labelledby="home-title">
+      <div class="home-inner home-intro">
+        <h1 id="home-title">{text.heading.split('\n').map((line, index) => <>{index > 0 && ' '}<span>{line}</span></>)}</h1>
+        <div class="home-intro-copy">
+          <p class="home-lead">{text.lead}</p>
+          <div class="home-get-started">
+            <a class="home-start-link" href={start}>{text.start} <span aria-hidden="true">→</span></a>
+            {command && example && source && <a class="home-try-link" href="#home-live-preview">{text.tryComponents} <span aria-hidden="true">↓</span></a>}
+          </div>
+          <div class="home-install-command">
+            <pre><code>go get github.com/vivaui/viva</code></pre>
+          </div>
+          <a class="home-platforms" href={docsPath(locale, 'platforms')} aria-label={text.platformsLink}>
+            {platforms.map((platform, index) => <>{index > 0 && <span aria-hidden="true">/</span>}<span>{platform}</span></>)}
+            <span aria-hidden="true">↗</span>
+          </a>
         </div>
       </div>
-      <div class="home-hero-art" aria-hidden="true">
-        <img src={markOnly} alt="" />
-      </div>
-      <dl class="home-stats">
-        {text.heroStats.map(stat => <div><dt>{stat.label}</dt><dd>{stat.value}</dd></div>)}
-        <div><dt>{text.componentCountLabel}</dt><dd>{componentCount}</dd></div>
-      </dl>
     </section>
 
-    <section class="home-section" aria-labelledby="principles">
+    <section class="home-inner home-showcase" id="home-showcase" aria-labelledby="home-showcase-title">
       <div class="home-section-head">
-        <h2 id="principles">{text.principlesHeading}</h2>
+        <h2 id="home-showcase-title">{text.showcaseHeading}</h2>
+        <a class="home-link" href={showcase}>{text.allApplications} <span aria-hidden="true">↗</span></a>
       </div>
-      <div class="home-grid">{text.principles.map(card => <article class="home-card"><h3>{card.title}</h3><p>{card.text}</p></article>)}</div>
+      <figure class="home-case">
+        <figcaption>
+          <h3>{featured.name}</h3>
+          <p>{text.featuredDescription}</p>
+          <a class="home-link" href={featured.schema.codeRepository}>{text.viewSource} <span aria-hidden="true">↗</span></a>
+        </figcaption>
+        <a class="home-case-media" href={`${showcase}#${featured.slug}`} aria-label={text.featuredCase}>
+          <img src={featuredImage.src} width={featuredImage.width} height={featuredImage.height} alt={featured.heroAlt} fetchpriority="high" />
+        </a>
+      </figure>
     </section>
 
-    <section class="home-section" aria-labelledby="measured">
-      <div class="home-section-head">
-        <h2 id="measured">{text.measuredHeading}</h2>
-        <a class="home-section-link" href={docsPath(locale, 'performance')}>{text.measuredLink} <span aria-hidden="true">→</span></a>
+    {command && example && source && (
+      <section class="home-inner home-live-preview" id="home-live-preview" aria-labelledby="home-live-title">
+        <div class="home-live-intro">
+          <h2 id="home-live-title">{text.tryComponents}</h2>
+          <p>{text.resources.components.description}</p>
+          <a class="home-link" href={componentsPath(locale)}>{text.resources.components.title} <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="home-demo">
+          <div class="home-demo-stage">
+            <Preview {locale} componentID={command.ID} title={text.exampleHeading} {example} revision={command.Revision} height={example.Height} poster={commandPoster} client:load />
+          </div>
+          <div class="home-demo-footer">
+            <p class="home-demo-runtime">{text.exampleRuntime}</p>
+            <details class="home-demo-source">
+              <summary>{text.exampleSource} <span class="home-source-chevron" aria-hidden="true"></span></summary>
+              <div class="home-source">
+                <Code code={source} lang="go" {themes} defaultColor={false} />
+                <a class="home-link" href={componentPath(locale, command.ID)}>{text.exampleDocs} <span aria-hidden="true">↗</span></a>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+    )}
+
+    <section class="home-inner home-performance" aria-labelledby="home-performance">
+      <div>
+        <h2 id="home-performance">{text.measuredHeading}</h2>
+        <a class="home-link" href={docsPath(locale, 'performance')}>{text.measuredLink} <span aria-hidden="true">↗</span></a>
       </div>
-      <p class="home-section-intro">{text.measuredIntro}</p>
-      <dl class="home-measures">{homepageTiles.map(entry => {
-        const measure = text.measures[entry.id as keyof typeof text.measures];
-        return <div class="home-measure"><dt>{measure.label}</dt><dd><strong>{measure.value}</strong><span>{measure.detail}</span></dd></div>;
+      <dl class="home-measures">{homepageFigures.map(({ id, value }) => {
+        const { label, unit } = text.measures[id];
+        return <div><dt>{label}</dt><dd>{value}<small>{unit}</small></dd></div>;
       })}</dl>
     </section>
 
-    <section class="home-section" aria-labelledby="platforms">
-      <div class="home-section-head">
-        <h2 id="platforms">{text.platformsHeading}</h2>
-        <a class="home-section-link" href={docsPath(locale, 'platforms')}>{text.platformsLink} <span aria-hidden="true">→</span></a>
-      </div>
-      <div class="home-grid">{text.platforms.map(platform => <article class="home-card"><h3>{platform.name}</h3><p class="home-stack">{platform.stack}</p><p>{platform.detail}</p></article>)}</div>
-      <p class="home-footnote">{text.platformsWebNote}</p>
-    </section>
-
+    <nav class="home-inner home-resources" aria-label={text.resourcesHeading}>
+      {resources.map(resource => (
+        <a href={resource.href}>
+          <span class="home-resource-title">{resource.title}<span aria-hidden="true">→</span></span>
+          <p>{resource.description}</p>
+        </a>
+      ))}
+    </nav>
   </main>
 </BaseLayout>

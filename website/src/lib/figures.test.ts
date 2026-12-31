@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { figures, homepageTiles, tiles } from './figures.ts';
+import { figure, figures, homepageFigures } from './figures.ts';
 import { home } from './home.ts';
 
 const docs = new URL('../../../docs/', import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, docs), 'utf8');
 
-test('every number on the home page is still stated by the report it quotes', () => {
+test('every tracked measurement is still stated by the report it quotes', () => {
   for (const figure of figures) {
     assert.ok(read(figure.document).includes(figure.evidence), `${figure.document} no longer contains "${figure.evidence}"`);
   }
@@ -22,26 +22,18 @@ test('a figure that the report calls a miss is shown as one, and nothing else is
   }
 });
 
-test('every figure appears in exactly one tile, and tiles agree with their figures', () => {
-  const used = tiles.flatMap(tile => tile.figures);
-  assert.deepEqual([...used].sort(), figures.map(figure => figure.id).sort());
-  for (const tile of tiles) {
-    for (const id of tile.figures) assert.equal(figures.find(figure => figure.id === id)?.miss, tile.miss);
+test('each headline measurement agrees with its report and has localized copy', () => {
+  const ids = homepageFigures.map(entry => entry.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const { id, value } of homepageFigures) {
+    const report = figure(id);
+    assert.ok(!report.miss, `${id} is a miss and belongs in the performance guide`);
+    const decimals = value.split('.')[1]?.length ?? 0;
+    assert.equal(Number.parseFloat(report.evidence).toFixed(decimals), value);
   }
-});
-
-test('both languages describe exactly the tiles the page shows', () => {
   for (const locale of ['zh', 'en'] as const) {
-    assert.deepEqual(Object.keys(home[locale].measures).sort(), tiles.map(tile => tile.id).sort());
-    for (const measure of Object.values(home[locale].measures)) {
-      assert.ok(measure.label.trim() && measure.value.trim() && measure.detail.trim());
-    }
-  }
-});
-
-test('the landing page shows no figure its report calls a miss', () => {
-  for (const tile of homepageTiles) {
-    assert.ok(!tile.miss, `${tile.id} is a miss and belongs in the performance guide, not the landing page`);
+    assert.deepEqual(Object.keys(home[locale].measures).sort(), [...ids].sort());
+    assert.ok(Object.values(home[locale].measures).every(measure => measure.label.trim()));
   }
 });
 

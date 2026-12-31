@@ -6,8 +6,9 @@
   import { Button } from '$lib/components/ui/button';
   import Icon from './Icon.svelte';
 
-  let { componentID, title, example, revision, locale, height }: {
+  let { componentID, title, example, revision, locale, height, poster }: {
     componentID: string; title: string; example: Demo; revision: string; locale: Locale; height?: number;
+    poster?: { light: string; dark: string; compact: Record<Theme, string>; alt: string; launch: string };
   } = $props();
   let measuredHeight = $state<number | null>(null);
   // A declared height is the stage floor: the example reserves room for the
@@ -41,13 +42,13 @@
   onMount(() => {
     theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
     mounted = true;
-    const observer = new IntersectionObserver(entries => {
+    const observer = poster ? null : new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) {
         activated = true;
-        observer.disconnect();
+        observer?.disconnect();
       }
     }, { rootMargin: '200px' });
-    if (container) observer.observe(container);
+    if (container) observer?.observe(container);
     const receiveTheme = (event: Event) => {
       const next = (event as CustomEvent<{ theme: Theme }>).detail?.theme;
       if (next === 'dark' || next === 'light') theme = next;
@@ -83,7 +84,7 @@
     document.addEventListener('click', closeMenus);
     document.addEventListener('keydown', closeOnEscape);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       window.removeEventListener('viva-theme-change', receiveTheme);
       window.removeEventListener('message', receiveMessage);
       document.removeEventListener('click', closeMenus);
@@ -121,6 +122,12 @@
 
   const sizeName = (value: string) => ({ xsmall: 'XSmall', small: 'Small', medium: 'Medium', large: 'Large' } as Record<string, string>)[value] ?? value;
 
+  function runFromPoster(event: MouseEvent) {
+    if (activated || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    activated = true;
+  }
+
   function reset() {
     activated = true;
     resetVersion += 1;
@@ -133,8 +140,10 @@
 
 <div class="example-demo" bind:this={container}>
   <div class="example-toolbar">
-    <div class="window-dots" aria-hidden="true"><span class="window-dot window-dot-close"></span><span class="window-dot window-dot-min"></span><span class="window-dot window-dot-max"></span></div>
-    <span class="window-title">{example.ID === 'overview' ? title : example.Title}</span>
+    {#if !poster}
+      <div class="window-dots" aria-hidden="true"><span class="window-dot window-dot-close"></span><span class="window-dot window-dot-min"></span><span class="window-dot window-dot-max"></span></div>
+    {/if}
+    <span class="window-title">{poster || example.ID === 'overview' ? title : example.Title}</span>
     <div class="window-actions">
       {#if knobs}
         <div class="preview-options">
@@ -157,13 +166,24 @@
           </details>
         </div>
       {/if}
-      <button type="button" class="window-action" onclick={reset} disabled={!mounted} aria-label={`${text.resetExample}: ${example.Title}`} title={text.reset}><Icon name="reset" size={14} /></button>
-      <a class="window-action" href={path} target="_blank" rel="noopener noreferrer" aria-label={`${text.openPreview}: ${example.Title}`} title={text.openPreview}><Icon name="arrow" size={14} /></a>
+      {#if !poster || activated}
+        <button type="button" class="window-action" onclick={reset} disabled={!mounted} aria-label={`${text.resetExample}: ${example.Title}`} title={text.reset}><Icon name="reset" size={14} /></button>
+      {/if}
+      {#if poster}
+        <a class="preview-launch" href={path} target="_blank" rel="noopener noreferrer" onclick={runFromPoster}>{activated ? text.openPreview : poster.launch}</a>
+      {:else}
+        <a class="window-action" href={path} target="_blank" rel="noopener noreferrer" aria-label={`${text.openPreview}: ${example.Title}`} title={text.openPreview}><Icon name="arrow" size={14} /></a>
+      {/if}
     </div>
   </div>
   <div class="preview-canvas" style={`height:${canvasHeight}px`} data-state={loadState} aria-label={`${example.Title} ${text.preview}`} aria-busy={mounted && activated && loadState === 'loading'}>
     <div class="preview-mount" bind:this={frameMount}></div>
-    {#if loadState === 'loading'}
+    {#if poster && !activated}
+      <picture class="preview-poster">
+        <source media="(max-width: 550px)" srcset={poster.compact[theme]} width="300" height="270" />
+        <img src={poster[theme]} alt={poster.alt} width="490" height="270" />
+      </picture>
+    {:else if loadState === 'loading'}
       <div class="preview-overlay"><p>{!mounted ? text.noJS : activated ? text.starting : text.waiting}</p></div>
     {:else if loadState === 'error'}
       <div class="preview-overlay preview-error"><Icon name="warning" size={24} /><strong>{text.unavailable}</strong><p>{message ? `${text.runtimeError} ${message}` : text.timeout}</p><Button variant="outline" onclick={reset}>{text.retry}</Button></div>

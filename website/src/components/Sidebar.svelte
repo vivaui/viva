@@ -102,9 +102,12 @@
 <svelte:window onkeydown={shortcut} />
 
 <div class="sidebar-shell component-sidebar" class:enhanced={mounted}>
-  <Button variant="ghost" class="mobile-nav-toggle hidden max-[800px]:flex" bind:ref={toggle} onclick={() => { open = !open; }} onkeydown={escape} aria-expanded={open} aria-controls="sidebar-panel" disabled={!mounted}>
-    <span><Icon name={open ? 'close' : 'menu'} /> {text.browse}</span>
-    {#if current}<span class="muted">{componentLabel(locale, current.ID, current.Title)}</span>{/if}
+  <Button variant="ghost" class="mobile-nav-toggle hidden max-[800px]:flex h-auto min-h-[54px] justify-between gap-3 px-0" bind:ref={toggle} onclick={() => { open = !open; }} onkeydown={escape} aria-expanded={open} aria-controls="sidebar-panel" disabled={!mounted}>
+    <span>{text.browse}</span>
+    <span class="mobile-nav-end">
+      {#if current}<span class="mobile-nav-current">{componentLabel(locale, current.ID, current.Title)}</span>{/if}
+      <Icon name="chevron" />
+    </span>
   </Button>
   <div class="sidebar-panel" id="sidebar-panel" class:open>
     <div class="sidebar-head">

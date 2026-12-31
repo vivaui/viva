@@ -174,7 +174,7 @@ export default defineConfig({
   prefetch: { prefetchAll: true, defaultStrategy: 'hover' },
   publicDir: resolve(process.cwd(), process.env.VIVA_DOCS_DATA || '../build/docs-data', 'public'),
   outDir: process.env.SITE_OUT_DIR || '../build/docs-site',
-  markdown: { shikiConfig: { themes: { light: 'github-light', dark: 'github-dark' }, defaultColor: false } },
+  markdown: { shikiConfig: { themes: { light: 'github-light-high-contrast', dark: 'github-dark-high-contrast' }, defaultColor: false } },
   integrations: [svelte(), siteFiles()],
   devToolbar: { enabled: false },
   vite: {
