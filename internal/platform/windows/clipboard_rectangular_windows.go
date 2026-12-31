@@ -36,7 +36,8 @@ func rectangularClipboardFormats() (uintptr, uintptr, error) {
 
 // SetClipboardRectangularText writes Unicode text and both Scintilla column markers.
 func SetClipboardRectangularText(value string) error {
-	return setClipboardText(value, true)
+	_, err := setClipboardText(value, true)
+	return err
 }
 
 // ClipboardTextWithFormat reads text and its markers while the clipboard is open.

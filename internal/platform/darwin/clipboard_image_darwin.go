@@ -51,13 +51,21 @@ func putPrivatePasteboardImage(name string, png []byte, asTIFF bool) error {
 // a PNG within platform.MaxClipboardImageBytes and one AppKit reads into a
 // picture; anything else is an error and the pasteboard is left as it was.
 func SetClipboardImage(png []byte) error {
+	_, err := SetClipboardImageWithSequence(png)
+	return err
+}
+
+// SetClipboardImageWithSequence puts png on the general pasteboard and returns
+// its changeCount-derived sequence read inside the same main-thread block.
+func SetClipboardImageWithSequence(png []byte) (uint32, error) {
 	if err := platform.CheckClipboardPNG(png); err != nil {
-		return err
+		return 0, err
 	}
-	if C.viva_system_pasteboard_put_image_flavours(nil, (*C.uint8_t)(unsafe.Pointer(&png[0])), C.size_t(len(png))) != 0 {
-		return fmt.Errorf("darwin: put image on the clipboard failed")
+	var sequence C.uint32_t
+	if C.viva_system_pasteboard_put_image_flavours(nil, (*C.uint8_t)(unsafe.Pointer(&png[0])), C.size_t(len(png)), &sequence) != 0 {
+		return 0, fmt.Errorf("darwin: put image on the clipboard failed")
 	}
-	return nil
+	return uint32(sequence), nil
 }
 
 func privatePasteboardFiles(name string) ([]string, error) {

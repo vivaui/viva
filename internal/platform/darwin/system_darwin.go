@@ -87,16 +87,24 @@ func vivaSystemClipboardChanged() {
 }
 
 func SetClipboardText(value string) error {
+	_, err := SetClipboardTextWithSequence(value)
+	return err
+}
+
+// SetClipboardTextWithSequence writes value to the general pasteboard and
+// returns its changeCount-derived sequence read inside the same main-thread block.
+func SetClipboardTextWithSequence(value string) (uint32, error) {
 	nativeValue, err := systemCString("clipboard text", value)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer C.free(unsafe.Pointer(nativeValue))
+	var sequence C.uint32_t
 	var nativeError *C.char
-	if C.viva_system_set_clipboard_text(nativeValue, &nativeError) != 0 {
-		return systemError("set clipboard", nativeError)
+	if C.viva_system_set_clipboard_text(nativeValue, &sequence, &nativeError) != 0 {
+		return 0, systemError("set clipboard", nativeError)
 	}
-	return nil
+	return uint32(sequence), nil
 }
 
 // HasClipboardImage reports whether the general pasteboard holds public.png or

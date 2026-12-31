@@ -164,13 +164,21 @@ func ClipboardText() (string, error) {
 func OnClipboardChange(notify func()) error { return nativeOnClipboardChange(notify) }
 
 func SetClipboardText(value string) error {
+	_, err := SetClipboardTextWithSequence(value)
+	return err
+}
+
+// SetClipboardTextWithSequence replaces the system clipboard with value and
+// returns the clipboard sequence number recorded while the native clipboard
+// write still held the clipboard lock (or zero when unavailable or on error).
+func SetClipboardTextWithSequence(value string) (uint32, error) {
 	if strings.IndexByte(value, 0) >= 0 {
-		return fmt.Errorf("app: clipboard text contains NUL")
+		return 0, fmt.Errorf("app: clipboard text contains NUL")
 	}
-	if err, handled := driverSetClipboardText(value); handled {
-		return err
+	if sequence, err, handled := driverSetClipboardTextWithSequence(value); handled {
+		return sequence, err
 	}
-	return nativeSetClipboardText(value)
+	return nativeSetClipboardTextWithSequence(value)
 }
 
 func SetCursor(cursor Cursor) error {

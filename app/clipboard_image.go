@@ -72,14 +72,22 @@ func RequestClipboardImage(done func(png []byte, err error)) {
 // Web target writes through a Promise and returns ErrAsyncRequired;
 // SetClipboardImageAsync writes there.
 func SetClipboardImage(png []byte) error {
+	_, err := SetClipboardImageWithSequence(png)
+	return err
+}
+
+// SetClipboardImageWithSequence replaces the system clipboard with png and
+// returns the clipboard sequence number recorded while the native clipboard
+// write still held the clipboard lock (or zero when unavailable or on error).
+func SetClipboardImageWithSequence(png []byte) (uint32, error) {
 	if len(png) == 0 {
-		return fmt.Errorf("app: no image to put on the clipboard")
+		return 0, fmt.Errorf("app: no image to put on the clipboard")
 	}
 	if err := platform.CheckClipboardPNG(png); err != nil {
-		return err
+		return 0, err
 	}
-	if err, handled := driverSetClipboardImage(png); handled {
-		return err
+	if sequence, err, handled := driverSetClipboardImageWithSequence(png); handled {
+		return sequence, err
 	}
-	return nativeSetClipboardImage(png)
+	return nativeSetClipboardImageWithSequence(png)
 }
