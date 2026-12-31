@@ -64,6 +64,9 @@ type Package struct {
 	Program []byte
 	// Icons are the hicolor sizes, from linuxicon.Render; none for no icon.
 	Icons []linuxicon.Rendition
+	// Extra are the files the program loads, such as a native library, with paths
+	// relative to /usr/lib/<Executable>.
+	Extra []tarball.File
 }
 
 var (
@@ -228,6 +231,10 @@ func (pkg Package) Files() ([]tarball.File, error) {
 			Path: fmt.Sprintf("usr/share/icons/hicolor/%dx%d/apps/%s.png", icon.Pixels, icon.Pixels, pkg.Executable),
 			Data: icon.PNG, Mode: 0o644,
 		})
+	}
+	for _, file := range pkg.Extra {
+		file.Path = "usr/lib/" + pkg.Executable + "/" + file.Path
+		files = append(files, file)
 	}
 	return files, nil
 }

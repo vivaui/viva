@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -26,6 +27,36 @@ type Options struct {
 	Executable string
 	// Icon is an optional .png (square, at least MinIconPixels) or .icns file.
 	Icon string
+	// Extra are the files the program loads or reads: a native library, data.
+	Extra []ExtraFile
+}
+
+// ExtraFile is a file on disk and its path under Contents, which starts with
+// Frameworks/ for a library and with Resources/ for anything else.
+type ExtraFile struct {
+	Source      string
+	Destination string
+}
+
+// add copies the file into the bundle.
+func (file ExtraFile) add(contents string) error {
+	folder, name, _ := strings.Cut(file.Destination, "/")
+	if folder != "Frameworks" && folder != "Resources" || name == "" || path.Clean(file.Destination) != file.Destination || file.Destination == "Resources/"+IconFileName {
+		return fmt.Errorf("appbundle: %q must be a path in Frameworks or Resources", file.Destination)
+	}
+	data, err := os.ReadFile(file.Source)
+	if err != nil {
+		return fmt.Errorf("appbundle: reading %s: %w", file.Destination, err)
+	}
+	target := filepath.Join(contents, filepath.FromSlash(file.Destination))
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	mode := fs.FileMode(0o644)
+	if folder == "Frameworks" {
+		mode = 0o755
+	}
+	return os.WriteFile(target, data, mode)
 }
 
 // Result reports what was built.
@@ -98,6 +129,12 @@ func Assemble(options Options) (Result, error) {
 			return Result{}, err
 		}
 		if err := os.WriteFile(filepath.Join(contents, "Resources", IconFileName), icon, 0o644); err != nil {
+			return Result{}, err
+		}
+	}
+
+	for _, file := range options.Extra {
+		if err := file.add(contents); err != nil {
 			return Result{}, err
 		}
 	}

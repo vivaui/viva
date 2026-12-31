@@ -22,6 +22,7 @@ import (
 	"github.com/vivaui/viva/tools/linuxicon"
 	"github.com/vivaui/viva/tools/mimeinfo"
 	"github.com/vivaui/viva/tools/squashfs"
+	"github.com/vivaui/viva/tools/tarball"
 )
 
 // Spec describes the application to bundle.
@@ -47,6 +48,9 @@ type Spec struct {
 	// Icons are the rendered PNG sizes of the application icon, smallest
 	// first; at least one is required, and the largest becomes the root icon.
 	Icons []linuxicon.Rendition
+	// Extra are the files the program loads, such as a native library, with paths
+	// relative to usr/lib/<Executable> in the image.
+	Extra []tarball.File
 	// Modified is the modification time of every entry in the image.
 	Modified time.Time
 }
@@ -171,6 +175,9 @@ func (spec Spec) Entries() ([]squashfs.Entry, error) {
 			Path: fmt.Sprintf("usr/share/icons/hicolor/%dx%d/apps/%s.png", icon.Pixels, icon.Pixels, spec.Executable),
 			Mode: 0o644, Data: icon.PNG,
 		})
+	}
+	for _, file := range spec.Extra {
+		entries = append(entries, squashfs.Entry{Path: "usr/lib/" + spec.Executable + "/" + file.Path, Mode: uint32(file.Mode), Data: file.Data})
 	}
 	if len(spec.FileTypes) > 0 {
 		types, err := mimeinfo.Package(spec.FileTypes)

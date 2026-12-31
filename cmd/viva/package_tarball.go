@@ -109,6 +109,10 @@ func packageLinux(request packageRequest) error {
 			return err
 		}
 	}
+	extras, err := extraFiles(request.fileArgs, loaded)
+	if err != nil {
+		return err
+	}
 	// Name checks that do not need the build.
 	debName := ""
 	if request.wants("deb") {
@@ -139,6 +143,18 @@ func packageLinux(request packageRequest) error {
 	program, err := os.ReadFile(request.program)
 	if err != nil {
 		return err
+	}
+
+	files := make([]tarball.File, len(extras))
+	for i, file := range extras {
+		data, err := os.ReadFile(file.Source)
+		if err != nil {
+			return err
+		}
+		files[i] = tarball.File{Path: file.Destination, Data: data, Mode: 0o644}
+		if info, err := os.Stat(file.Source); err == nil && info.Mode()&0o111 != 0 {
+			files[i].Mode = 0o755
+		}
 	}
 
 	category := loaded.Linux.LinuxCategory()
@@ -191,7 +207,7 @@ func packageLinux(request packageRequest) error {
 		spec := tarball.Linux{
 			Executable: plan.executable, Name: loaded.App.Name, Version: loaded.App.Version, Arch: plan.arch,
 			Comment: loaded.Linux.Comment, Category: category, Keywords: loaded.Linux.Keywords, Locales: loaded.Linux.Locales,
-			URLSchemes: loaded.App.URLSchemes, FileTypes: linuxFileTypes(loaded.App.FileTypes), Program: program,
+			URLSchemes: loaded.App.URLSchemes, FileTypes: linuxFileTypes(loaded.App.FileTypes), Program: program, Extra: files,
 		}
 		if largest.Pixels > 0 {
 			spec.Icon, spec.IconPixels = largest.PNG, largest.Pixels
@@ -204,6 +220,7 @@ func packageLinux(request packageRequest) error {
 	}
 	if request.wants("deb") {
 		spec := linuxApplication(plan, program, category, icons)
+		spec.Extra = files
 		spec.Depends = debDepends(loaded.Linux.Depends)
 		spec.Recommends = debRecommends(loaded.Linux.Depends)
 		if debName, err = spec.FileName(); err != nil {
@@ -219,6 +236,7 @@ func packageLinux(request packageRequest) error {
 			Requires:   linuxRPMRuntimeDepends,
 			Recommends: linuxRPMRuntimeRecommends,
 		}
+		spec.App.Extra = files
 		rpmName, err := spec.FileName()
 		if err != nil {
 			return err
@@ -232,7 +250,7 @@ func packageLinux(request packageRequest) error {
 			Executable: plan.executable, Name: loaded.App.Name, Version: loaded.App.Version, Arch: plan.arch,
 			Comment: loaded.Linux.Comment, Category: category, Keywords: loaded.Linux.Keywords, Locales: loaded.Linux.Locales,
 			URLSchemes: loaded.App.URLSchemes, FileTypes: linuxFileTypes(loaded.App.FileTypes),
-			Program: program, Icons: icons, Modified: tarball.SourceDate(),
+			Program: program, Icons: icons, Extra: files, Modified: tarball.SourceDate(),
 		}
 		appimageName, err := spec.FileName()
 		if err != nil {

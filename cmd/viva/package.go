@@ -37,7 +37,7 @@ type packageRequest struct {
 	output      io.Writer
 	errorOutput io.Writer
 	// fileArgs are --file SRC=DEST values, resolved against the manifest when
-	// the Windows packages are made.
+	// the packages are made (see extraFiles).
 	fileArgs []string
 	// pkgbuildURL is --pkgbuild-url: where makepkg downloads the tar.gz from.
 	// Empty means the archive is beside the PKGBUILD.
@@ -75,7 +75,7 @@ func runPackage(arguments []string, output, errorOutput io.Writer) error {
 	flags.StringVar(&pkgbuildURL, "pkgbuild-url", "", "linux pkgbuild: where makepkg downloads the tar.gz from (default: beside the PKGBUILD)")
 	flags.StringVar(&appimageRuntime, "appimage-runtime", "", "linux appimage: the AppImage type 2 runtime ELF to prepend (from AppImage/type2-runtime)")
 	flags.BoolVar(&makeZip, "zip", false, "same as adding zip to --format")
-	flags.Func("file", "windows: ship SRC beside the program as DEST (repeatable, SRC=DEST; DEST is relative)", func(value string) error {
+	flags.Func("file", "ship SRC with the program as DEST (repeatable, SRC=DEST): beside it on windows, in Contents (Frameworks/... or Resources/...) on darwin, in lib/<executable> on linux", func(value string) error {
 		source, destination, ok := strings.Cut(value, "=")
 		if !ok || source == "" || destination == "" {
 			return errors.New("expected SRC=DEST")
@@ -103,10 +103,6 @@ func runPackage(arguments []string, output, errorOutput io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if len(extraFiles) > 0 && shared.target != "windows" {
-		return errors.New("--file is for Windows packages only")
-	}
-
 	plan, err := newPlan(shared, "")
 	if err != nil {
 		return err

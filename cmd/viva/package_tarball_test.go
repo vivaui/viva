@@ -203,6 +203,56 @@ func TestPackageLinuxMakesADeb(t *testing.T) {
 	}
 }
 
+func TestPackageLinuxShipsExtraFiles(t *testing.T) {
+	dir := packageLinuxFixture(t, linuxTOML, 256)
+	if err := os.WriteFile(filepath.Join(dir, "libcore.so"), []byte("\x7fELF core"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	output, err := runLinuxPackage(t, dir, "--format", "deb,tar.gz", "--file", "libcore.so=native/libcore.so")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, output)
+	}
+	read := func(name string) []byte {
+		data, err := os.ReadFile(filepath.Join(dir, "build", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	_, headers, contents := readTarGz(t, arMembers(t, read("fixture-notes_2.0.1_amd64.deb"))["data.tar.gz"])
+	if name := "./usr/lib/fixture-notes/native/libcore.so"; string(contents[name]) != "\x7fELF core" || headers[name].Mode != 0o755 {
+		t.Errorf("the deb does not install %s", name)
+	}
+
+	// The archive's script puts the file where the deb does, and takes it away again.
+	unpacked := t.TempDir()
+	archive := filepath.Join(dir, "build", "fixture-notes-2.0.1-linux-amd64.tar.gz")
+	if output, err := exec.Command("tar", "-xzf", archive, "-C", unpacked).CombinedOutput(); err != nil {
+		t.Skipf("tar: %v\n%s", err, output)
+	}
+	prefix := t.TempDir()
+	library := filepath.Join(prefix, "lib", "fixture-notes")
+	if err := os.MkdirAll(library, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(library, "libold.so"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(unpacked, "fixture-notes-2.0.1-linux-amd64", "install.sh")
+	for _, action := range []string{"install", "uninstall"} {
+		if output, err := exec.Command("sh", script, action, "--prefix", prefix).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", action, err, output)
+		}
+		_, err := os.Stat(filepath.Join(library, "native", "libcore.so"))
+		if installed := err == nil; installed != (action == "install") {
+			t.Errorf("after %s the file is there: %v", action, installed)
+		}
+		if _, err := os.Stat(filepath.Join(library, "libold.so")); err == nil {
+			t.Errorf("after %s a file of the version before is there", action)
+		}
+	}
+}
+
 func TestPackageLinuxBothFormatsAreReproducible(t *testing.T) {
 	dir := packageLinuxFixture(t, linuxTOML, 300)
 	pack := func() (tarball, deb []byte) {
