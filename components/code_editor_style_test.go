@@ -34,6 +34,16 @@ func TestCodeEditorStyleReplacesTheThemesLook(t *testing.T) {
 	}
 }
 
+func TestCodeEditorFlushStaysInALowBox(t *testing.T) {
+	fixture := newCodeFixture("one")
+	fixture.bounds.Height = 16
+	fixture.snapshot.Style = &CodeEditorStyle{Flush: true, LineHeight: 16, Background: gfx.RGB(9, 8, 8)}
+	fixture.paint()
+	if box := fixture.fills(gfx.RGB(9, 8, 8)); len(box) != 1 || box[0] != fixture.bounds {
+		t.Errorf("the editor fills %+v, want only its box %+v", box, fixture.bounds)
+	}
+}
+
 func TestCodeEditorStyleScrollsPastTheEnd(t *testing.T) {
 	fixture := newCodeFixture("one\ntwo\nthree")
 	fixture.snapshot.Style = &CodeEditorStyle{Flush: true, LineHeight: 20, ScrollPastEnd: true}
