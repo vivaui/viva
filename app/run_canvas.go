@@ -27,6 +27,9 @@ func RunCanvas(config Config, canvas *gfx.Canvas) error {
 	if err != nil {
 		return err
 	}
+	// RunCanvas returns no Window to call Show on, so a hidden start would
+	// never reach the screen; StartHidden is for Application.OpenWindow.
+	normalized.StartHidden = false
 	if normalized.Watermark.Text != "" && !Supports(CapabilityWindowWatermark) {
 		reportUnsupportedWatermark()
 	}
@@ -260,6 +263,7 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		MinWidth:            normalized.MinWidth, MinHeight: normalized.MinHeight,
 		Origin: normalized.originPoint(), HasOrigin: normalized.Origin != nil,
 		Maximized:           normalized.Maximized,
+		StartHidden:         normalized.StartHidden,
 		WindowMode:          platform.WindowMode(normalized.WindowMode),
 		WindowMaterials:     normalized.windowMaterials(),
 		Transparent:         normalized.Transparent,
