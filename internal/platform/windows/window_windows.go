@@ -114,8 +114,12 @@ type windowState struct {
 	trimArmed          bool      // the idle timer that trims driver memory is running
 	lastPresent        time.Time // when the window last presented a frame
 	// hiddenByShow is set while ShowWindow has the window hidden; shownVisible is the last
-	// visibility reported to OnVisibility, with ok set once one has been.
+	// visibility reported to OnVisibility, with ok set once one has been. A window opened
+	// with StartHidden begins with hiddenByShow set, as if ShowWindow had hidden it.
 	hiddenByShow, shownVisible, shownKnown bool
+	// startMaximized is set when StartHidden withheld the SW_SHOWMAXIMIZED that
+	// opens a Maximized window: the first Show applies it instead.
+	startMaximized                         bool
 	maximized                              bool
 	lastFrame                              gfx.Rect
 	scale                                  float32
@@ -505,6 +509,16 @@ func (application *windowsApplication) OpenWindow(config platform.Config) (platf
 		state.paintPending = true
 		showWindow.Call(state.window, swShowNoActivate)
 		invalidateRect.Call(state.window, 0, 0)
+	} else if config.StartHidden {
+		// CreateWindowEx made the window hidden and nothing has shown it. Leave
+		// it that way: a launch at login opens its window in the status area
+		// without flashing a window or taking the foreground first. No
+		// WM_SHOWWINDOW comes for a window never shown, so record what
+		// ShowWindow would have reported; the visibility report holds the
+		// painter's wakes back until Show puts the window on screen.
+		state.hiddenByShow = true
+		state.startMaximized = config.Maximized
+		state.reportVisibility()
 	} else if config.Maximized {
 		showWindow.Call(state.window, swShowMaximized)
 		setForegroundWindow.Call(state.window)
@@ -662,6 +676,14 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 	case wmShowWindow:
 		if state.config.WindowMode == platform.WindowNotification {
 			showWindow.Call(window, swShowNoActivate)
+			return 0
+		}
+		if state.startMaximized {
+			// The first Show of a maximized StartHidden window opens it the way
+			// OpenWindow opens a Maximized one that was shown at creation.
+			state.startMaximized = false
+			showWindow.Call(window, swShowMaximized)
+			setForegroundWindow.Call(window)
 			return 0
 		}
 		showOrRaise(window)

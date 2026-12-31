@@ -542,6 +542,10 @@ jobs:
       # what the taskbar previews.
       - name: Minimized windows keep their visible frame
         run: go test ./internal/platform/windows -run '^TestMinimizedPaintKeepsTheVisibleSwapChain$' -count=1 -v
+      # Config.StartHidden is a Windows-only window opening case: the window
+      # must stay off screen and out of the foreground until Show.
+      - name: Start hidden windows stay off screen until shown
+        run: go test ./internal/platform/windows ./app ./headless -run '^TestStartHidden' -count=1 -v
 
   # Cross-vet does not exercise the Windows ARM64 calling convention.
   windows-arm64-text:
