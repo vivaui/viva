@@ -56,3 +56,19 @@ func TestThickeningLCDChannels(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+
+func TestFontThickeningIsOptIn(t *testing.T) {
+	engine, err := newTextEngine()
+	if err != nil {
+		t.Skipf("Pango unavailable: %v", err)
+	}
+	defer engine.close()
+	if engine.thicken.Load() {
+		t.Fatal("font thickening should start disabled")
+	}
+	generation := engine.FontGeneration()
+	engine.SetFontThickening(false)
+	if engine.FontGeneration() != generation {
+		t.Fatal("disabling the default should not invalidate labels")
+	}
+}

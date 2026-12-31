@@ -2,15 +2,17 @@
 
 package linux
 
-// 仅更新字形位图，保留 Pango 的字宽、基线和光标位置。
+// SetFontThickening invalidates glyph images while preserving Pango's advances,
+// baselines and caret positions. The Linux engine starts with thickening off.
 func (engine *textEngine) SetFontThickening(on bool) {
 	if engine.thicken.Swap(on) != on {
 		engine.generation.Add(1)
 	}
 }
 
-// 增加抗锯齿边缘的覆盖率，保留全透明和全覆盖像素。
-// 灰度表面为预乘 BGRA，LCD 表面为独立的三通道掩码。
+// thickenCoverage boosts antialiased edges while keeping zero and full coverage
+// unchanged. Grayscale surfaces store premultiplied BGRA, so all four channels
+// use the same alpha-based factor. LCD masks store independent RGB coverages.
 func thickenCoverage(pixels []byte, lcd bool) {
 	for len(pixels) >= 4 {
 		p := pixels[:4]
