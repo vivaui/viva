@@ -45,6 +45,16 @@ type MarkdownStyle struct {
 	// CodeInset keeps this much of the right side of every code block free of
 	// text: room for a button the application paints over the block.
 	CodeInset float32
+	// HeadingBlock customizes a heading block by its document block index.
+	// Layout again after changing an option. Disables incremental LayoutAppend.
+	HeadingBlock func(int) MarkdownHeadingStyle
+	// BlockHidden reports whether a document block should be skipped during layout
+	// (for example, blocks inside a folded section). Skipped blocks keep their
+	// original Document.Blocks indices for HeadingBlock and BlockAnchorTop.
+	// Return consistent visibility throughout the layout, including its
+	// measurement passes. Layout again after changing visibility.
+	// Disables incremental LayoutAppend.
+	BlockHidden func(int) bool
 	// DecorateSpan, when set, is asked for each inline span while laying out.
 	// A decoration with ok true draws the span as an inline badge: its box
 	// takes PadX on both sides (changing wrapping) and PadY above and below
@@ -203,6 +213,26 @@ func MarkdownLookFor(theme gfx.Theme) MarkdownLook {
 	}
 }
 
+// MarkdownHeadingStyle customizes one heading block drawn by MarkdownView.
+type MarkdownHeadingStyle struct {
+	// Prefix is drawn before the heading text as non-copyable decoration (e.g. "1.2").
+	Prefix string
+	// LeftInset reserves horizontal space on the left of the heading for a host
+	// fold toggle button.
+	LeftInset float32
+	// FoldedBadge is an optional non-copyable suffix drawn after a folded heading
+	// (e.g. "…").
+	FoldedBadge string
+}
+
+// MarkdownHeading records the laid-out position of a visible heading block.
+type MarkdownHeading struct {
+	Block      int      // index in Document.Blocks
+	Level      int      // heading level (1 to 6)
+	Bounds     gfx.Rect // relative to the origin the document is painted at
+	LineHeight float32  // first line height for vertical alignment of host buttons
+}
+
 // MarkdownCode is a fenced code block of a laid-out document: where it is, so
 // the application can put a copy button on it, and what it holds.
 type MarkdownCode struct {
@@ -258,6 +288,7 @@ type MarkdownView struct {
 	spanDecos   []int32
 	links       []mdLink
 	codes       []MarkdownCode
+	headings    []MarkdownHeading
 	images      []mdImage
 	anchors     []MarkdownAnchor
 	atoms       []mdAtom
@@ -340,12 +371,12 @@ type mdMark struct {
 	rowLo       int32
 	markerPiece int32
 
-	pieces, boxes, links, codes, images, anchors int
-	decos                                        int
-	numbers, runs, tabs, tabBound, plain         int
-	blockSpans, rowSpans, cellSpans, tableRows   int
-	bars                                         [markdownMaxQuote + 1]int32
-	quoteBars                                    [markdownMaxQuote]int
+	pieces, boxes, links, codes, headings, images, anchors int
+	decos                                                  int
+	numbers, runs, tabs, tabBound, plain                   int
+	blockSpans, rowSpans, cellSpans, tableRows             int
+	bars                                                   [markdownMaxQuote + 1]int32
+	quoteBars                                              [markdownMaxQuote]int
 }
 
 // mark records the state of a layout at the block it resumes at.
@@ -353,8 +384,9 @@ func (v *MarkdownView) mark(doc *markdown.Document, block, prev int, y float32, 
 	m := mdMark{
 		set: true, block: block, prev: prev, y: y, lines: lines, start: -1, end: -1,
 		pieces: len(v.pieces), boxes: len(v.boxes), links: len(v.links), codes: len(v.codes),
-		decos:  len(v.decos),
-		images: len(v.images), anchors: len(v.anchors), numbers: len(v.numbers), runs: len(v.runs),
+		headings: len(v.headings),
+		decos:    len(v.decos),
+		images:   len(v.images), anchors: len(v.anchors), numbers: len(v.numbers), runs: len(v.runs),
 		tabs: len(v.tabs), tabBound: len(v.tabBound), plain: len(v.plain),
 		blockSpans: len(v.blockSpans), rowSpans: len(v.rowSpans), cellSpans: len(v.cellSpans),
 		tableRows: len(v.tableRows), bars: v.bars,
@@ -373,7 +405,7 @@ func (v *MarkdownView) mark(doc *markdown.Document, block, prev int, y float32, 
 
 // restore cuts the view's arrays back to what a mark recorded.
 func (v *MarkdownView) restore(m *mdMark) {
-	v.pieces, v.boxes, v.links, v.codes, v.decos = v.pieces[:m.pieces], v.boxes[:m.boxes], v.links[:m.links], v.codes[:m.codes], v.decos[:m.decos]
+	v.pieces, v.boxes, v.links, v.codes, v.headings, v.decos = v.pieces[:m.pieces], v.boxes[:m.boxes], v.links[:m.links], v.codes[:m.codes], v.headings[:m.headings], v.decos[:m.decos]
 	v.images, v.anchors, v.numbers, v.runs = v.images[:m.images], v.anchors[:m.anchors], v.numbers[:m.numbers], v.runs[:m.runs]
 	v.tabs, v.tabBound, v.plain = v.tabs[:m.tabs], v.tabBound[:m.tabBound], v.plain[:m.plain]
 	v.blockSpans, v.rowSpans, v.cellSpans = v.blockSpans[:m.blockSpans], v.rowSpans[:m.rowSpans], v.cellSpans[:m.cellSpans]
@@ -419,7 +451,7 @@ func (m *mdMark) holds(doc *markdown.Document) bool {
 // the style, the width or the blocks up to a mark are not what they were.
 func (v *MarkdownView) resumeFor(canvas *gfx.Canvas, style MarkdownStyle, doc *markdown.Document, width float32) *mdMark {
 	r := &v.resume
-	if r.src == "" || r.width != width || r.size != style.Size || r.lineHeight != style.LineHeight ||
+	if r.src == "" || style.HeadingBlock != nil || style.BlockHidden != nil || r.width != width || r.size != style.Size || r.lineHeight != style.LineHeight ||
 		r.headingAlign != style.HeadingAlign || r.fillTables != style.FillTables || r.monoFace != style.MonoFace || r.codeInset != style.CodeInset ||
 		r.bodyFace != style.Face || r.codeSize != style.CodeSize || r.inlinePadX != style.InlineCodePadX || r.inlinePadY != style.InlineCodePadY ||
 		r.codePadX != style.CodePadX || r.codePadY != style.CodePadY || r.decorate != (style.DecorateSpan != nil) ||
@@ -586,6 +618,9 @@ func (v *MarkdownView) codeDisplayRange(piece *mdPiece, start, end int) (int, in
 
 // Codes lists the fenced code blocks, in reading order.
 func (v *MarkdownView) Codes() []MarkdownCode { return v.codes }
+
+// Headings lists the laid-out visible heading blocks, in reading order.
+func (v *MarkdownView) Headings() []MarkdownHeading { return v.headings }
 
 // LinkCount is how many link fragments the document has: a link that wraps onto
 // two lines is two fragments.
@@ -778,6 +813,7 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 	width = max(width, 40)
 	if from == nil {
 		v.images = v.images[:0]
+		v.headings = v.headings[:0]
 		v.pieces, v.boxes, v.links, v.codes, v.decos, v.anchors, v.numbers, v.runs, v.tabs, v.tabBound, v.plain, v.spanBase = v.pieces[:0], v.boxes[:0], v.links[:0], v.codes[:0], v.decos[:0], v.anchors[:0], v.numbers[:0], v.runs[:0], v.tabs[:0], v.tabBound[:0], v.plain[:0], v.spanBase[:0]
 		v.blockSpans, v.rowSpans, v.cellSpans, v.tableRows, v.plainPieces = v.blockSpans[:0], v.rowSpans[:0], v.cellSpans[:0], v.tableRows[:0], v.plainPieces[:0]
 		for qi := range v.quoteBarIdx {
@@ -834,6 +870,9 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 			laid = false
 			break
 		}
+		if style.BlockHidden != nil && style.BlockHidden(index) {
+			continue
+		}
 		b := &doc.Blocks[index]
 		l.lastBlock = index == last
 		if l.lastBlock {
@@ -848,7 +887,7 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 			t.color = mdColMuted
 		}
 		l.blockBreak()
-		blkSpan := mdBlockSpan{kind: b.Kind, y: top, blockBox: -1, markerPiece: -1}
+		blkSpan := mdBlockSpan{block: int32(index), kind: b.Kind, y: top, blockBox: -1, markerPiece: -1, suffixPiece: -1}
 		l.top, l.rowLo, l.markerPiece, l.spanOffset = top, int32(len(v.rowSpans)), -1, 0
 		switch b.Kind {
 		case markdown.Paragraph:
@@ -861,10 +900,57 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 			y = l.inline(doc.Spans(b), x0+indent, w-indent, y, t, markdown.AlignLeft)
 			blkSpan.rowHi = int32(len(v.rowSpans))
 		case markdown.Heading:
+			ht := l.heading(b.Level, t)
+			var hopt MarkdownHeadingStyle
+			if style.HeadingBlock != nil {
+				hopt = style.HeadingBlock(index)
+			}
+			leftInset := max(hopt.LeftInset, 0)
+			hx := x0 + leftInset
+			hw := max(w-leftInset, 20)
+			if hopt.Prefix != "" {
+				pStyle := gfx.TextStyle{Size: ht.size, Weight: ht.weight, Face: l.style.Face}
+				pw := l.canvas.TextWidthStyle(hopt.Prefix, pStyle)
+				gap := l.canvas.TextWidthStyle(" ", pStyle)
+				if pw+gap < hw-20 {
+					blkSpan.markerPiece = int32(len(v.pieces))
+					l.markerPiece = blkSpan.markerPiece
+					v.pieces = append(v.pieces, mdPiece{
+						plainLo: -1, plainHi: -1,
+						text: hopt.Prefix, x: hx, y: top, w: pw + 2, h: ht.line,
+						size: ht.size, weight: ht.weight, color: mdColMuted, link: -1,
+					})
+					hx += pw + gap
+					hw = max(hw-(pw+gap), 20)
+				}
+			}
 			blkSpan.rowLo = int32(len(v.rowSpans))
 			l.appendSpans(doc.Spans(b))
-			y = l.inline(doc.Spans(b), x0, w, y, l.heading(b.Level, t), style.HeadingAlign)
+			y = l.inline(doc.Spans(b), hx, hw, y, ht, style.HeadingAlign)
 			blkSpan.rowHi = int32(len(v.rowSpans))
+			if hopt.FoldedBadge != "" && blkSpan.rowHi > blkSpan.rowLo {
+				lastRow := &v.rowSpans[blkSpan.rowHi-1]
+				endX := hx
+				for _, piece := range v.pieces[lastRow.pieceLo:lastRow.pieceHi] {
+					endX = max(endX, piece.x+piece.w)
+				}
+				for _, image := range v.images[lastRow.imageLo:lastRow.imageHi] {
+					endX = max(endX, image.x+image.w)
+				}
+				bSize := max(ht.size*0.85, 10)
+				bStyle := gfx.TextStyle{Size: bSize, Weight: gfx.WeightMedium, Face: l.style.Face}
+				bw := l.canvas.TextWidthStyle(hopt.FoldedBadge, bStyle)
+				bx := min(endX+6, x0+w-bw)
+				if bx >= endX+2 {
+					blkSpan.suffixPiece = int32(len(v.pieces))
+					v.pieces = append(v.pieces, mdPiece{
+						plainLo: -1, plainHi: -1,
+						text: hopt.FoldedBadge, x: bx, y: lastRow.y, w: bw + 2, h: lastRow.bottom - lastRow.y,
+						size: bSize, weight: gfx.WeightMedium, color: mdColMuted, link: -1,
+					})
+				}
+			}
+			v.recordHeading(&blkSpan, b.Level, x0, w, y, ht.line)
 		case markdown.Item:
 			indent := float32(b.Level)*markdownListStep + markdownMarkerW
 			blkSpan.markerPiece = int32(len(v.pieces))
@@ -903,8 +989,10 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 				maxLabel := float32(0)
 				end := index
 				for end < len(doc.Blocks) && doc.Blocks[end].Kind == markdown.Labeled && doc.Blocks[end].Quote == b.Quote {
-					if ls := doc.LabelSpans(&doc.Blocks[end]); len(ls) > 0 {
-						maxLabel = max(maxLabel, l.natural(ls, labelFont))
+					if style.BlockHidden == nil || end == index || !style.BlockHidden(end) {
+						if spans := doc.LabelSpans(&doc.Blocks[end]); len(spans) > 0 {
+							maxLabel = max(maxLabel, l.natural(spans, labelFont))
+						}
 					}
 					end++
 				}
@@ -931,7 +1019,11 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 	v.resume.decorate = style.DecorateSpan != nil
 	v.resume.codeImage = style.CodeImage != nil
 	v.resume.tabWidth = style.TabWidth
-	v.resume.src = doc.IncrementalSource()
+	if style.HeadingBlock == nil && style.BlockHidden == nil {
+		v.resume.src = doc.IncrementalSource()
+	} else {
+		v.resume.src = ""
+	}
 	v.resume.after = mdMark{}
 	if laid {
 		prevIndex := len(doc.Blocks) - 1
@@ -1248,7 +1340,7 @@ func (l *mdLayout) resumeInline(m *mdMark, body mdFont) float32 {
 	}
 	spans := doc.Spans(b)[m.span:]
 	l.top, l.rowLo, l.markerPiece, l.spanOffset = m.top, m.rowLo, m.markerPiece, m.span
-	blkSpan := mdBlockSpan{kind: b.Kind, y: m.top, blockBox: -1, markerPiece: m.markerPiece, rowLo: m.rowLo}
+	blkSpan := mdBlockSpan{block: int32(m.block), kind: b.Kind, y: m.top, blockBox: -1, markerPiece: m.markerPiece, suffixPiece: -1, rowLo: m.rowLo}
 	y := m.y
 	switch b.Kind {
 	case markdown.Paragraph:
@@ -1259,8 +1351,11 @@ func (l *mdLayout) resumeInline(m *mdMark, body mdFont) float32 {
 		l.appendSpans(spans)
 		y = l.inline(spans, x0+indent, w-indent, y, t, markdown.AlignLeft)
 	case markdown.Heading:
+		ht := l.heading(b.Level, t)
 		l.appendSpans(spans)
-		y = l.inline(spans, x0, w, y, l.heading(b.Level, t), l.style.HeadingAlign)
+		y = l.inline(spans, x0, w, y, ht, l.style.HeadingAlign)
+		blkSpan.rowHi = int32(len(v.rowSpans))
+		v.recordHeading(&blkSpan, b.Level, x0, w, y, ht.line)
 	case markdown.Item:
 		indent := float32(b.Level)*markdownListStep + markdownMarkerW
 		l.appendSpans(spans)
@@ -1275,6 +1370,21 @@ func (l *mdLayout) resumeInline(m *mdMark, body mdFont) float32 {
 	return y
 }
 
+// recordHeading exports the laid-out first row's height. A heading without
+// a row still has the height of its font.
+func (v *MarkdownView) recordHeading(block *mdBlockSpan, level int, x, width, bottom, lineHeight float32) {
+	if block.rowLo < block.rowHi {
+		row := v.rowSpans[block.rowLo]
+		lineHeight = row.bottom - row.y
+	}
+	v.headings = append(v.headings, MarkdownHeading{
+		Block:      int(block.block),
+		Level:      level,
+		Bounds:     gfx.Rect{X: x, Y: block.y, Width: width, Height: max(bottom-block.y, lineHeight)},
+		LineHeight: lineHeight,
+	})
+}
+
 // resumeCode lays out what is left of the Code block a mark stopped inside and
 // records the block itself, as the loop does for a block it lays out whole.
 func (l *mdLayout) resumeCode(m *mdMark, body mdFont) float32 {
@@ -1286,7 +1396,7 @@ func (l *mdLayout) resumeCode(m *mdMark, body mdFont) float32 {
 	if b.Quote > 0 {
 		t.color = mdColMuted
 	}
-	blkSpan := mdBlockSpan{kind: b.Kind, y: m.top, blockBox: -1, markerPiece: -1, rowLo: m.rowLo}
+	blkSpan := mdBlockSpan{block: int32(m.block), kind: b.Kind, y: m.top, blockBox: -1, markerPiece: -1, suffixPiece: -1, rowLo: m.rowLo}
 	l.top, l.rowLo = m.top, m.rowLo
 	y := l.code(b, x0, w, m.y, m.at, m.top, m.codeLines)
 	blkSpan.rowHi = int32(len(v.rowSpans))
@@ -2483,6 +2593,9 @@ func (v *MarkdownView) Paint(canvas *gfx.Canvas, p MarkdownPaint) {
 	for bi := firstBlk; bi < lastBlk; bi++ {
 		if mp := v.blockSpans[bi].markerPiece; mp >= 0 {
 			paintPiece(&v.pieces[mp])
+		}
+		if sp := v.blockSpans[bi].suffixPiece; sp >= 0 {
+			paintPiece(&v.pieces[sp])
 		}
 	}
 	v.visitVisibleRows(firstBlk, lastBlk, clipped, clipTop, clipBottom, func(row *mdRowSpan) {
