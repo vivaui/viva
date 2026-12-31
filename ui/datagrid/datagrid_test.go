@@ -24,8 +24,10 @@ type sheet struct {
 	columns []datagrid.Column
 	rows    int
 	edits   map[cell]string
-	commits []datagrid.Range
+	commits []datagrid.Area
 	after   ui.Field
+	deleted []int
+	pressed [2]int
 }
 
 func openSheet(t *testing.T) *sheet {
@@ -57,19 +59,31 @@ func (s *sheet) view() {
 		s.grid.Declare(datagrid.Spec{
 			Label: "Sheet", Columns: s.columns, Rows: s.rows, Text: s.text,
 			Editable: func(c cell) bool { return c.Column != 7 },
-			Commit: func(r datagrid.Range, value string) {
-				s.commits = append(s.commits, r)
-				s.fill(r, value)
+			Commit: func(area datagrid.Area, value string) {
+				s.commits = append(s.commits, area)
+				s.fill(area, value)
 			},
-			Paste: func(r datagrid.Range, value string) {
+			Paste: func(area datagrid.Area, value string) {
+				from := area[0].From
 				for i, row := range datagrid.ParseTSV(value) {
 					for j, field := range row {
-						s.edits[cell{Row: r.From.Row + i, Column: r.From.Column + j}] = field
+						s.edits[cell{Row: from.Row + i, Column: from.Column + j}] = field
 					}
 				}
 			},
-			Clear:  func(r datagrid.Range) { s.fill(r, "") },
-			Revert: func(c cell) { delete(s.edits, c) },
+			Clear:       func(area datagrid.Area) { s.fill(area, "") },
+			Revert:      func(c cell) { delete(s.edits, c) },
+			DeleteRows:  func(rows []int) { s.deleted = rows },
+			Resize:      func(column int, width float32) { s.columns[column].Width = max(width, 60) },
+			Fit:         func(column int) { s.columns[column].Width = 75 },
+			PressButton: func(column, button int, _ gfx.Rect) { s.pressed = [2]int{column, button} },
+			Choices: func(c cell) []string {
+				if c.Column != 6 {
+					return nil
+				}
+				return []string{"none", "some"}
+			},
+			Choose: func(c cell, choice int) { s.edits[c] = fmt.Sprint("choice ", choice) },
 			Below: func() {
 				s.rows++
 				s.grid.Edit(cell{Row: s.rows - 1})
@@ -79,12 +93,11 @@ func (s *sheet) view() {
 	})
 }
 
-func (s *sheet) fill(r datagrid.Range, value string) {
-	for row := r.From.Row; row <= r.To.Row; row++ {
-		for column := r.From.Column; column <= r.To.Column; column++ {
-			s.edits[cell{Row: row, Column: column}] = value
-		}
-	}
+func (s *sheet) fill(area datagrid.Area, value string) {
+	area.Each(func(c cell) bool {
+		s.edits[c] = value
+		return true
+	})
 }
 
 func (s *sheet) must(err error) {
@@ -305,6 +318,159 @@ func TestDoubleClickEdits(t *testing.T) {
 	s.must(s.driver.Type("double"))
 	s.key(0, gfx.KeyEnter)
 	s.holds(map[cell]string{{Row: 2, Column: 2}: "double"})
+}
+
+// press clicks at a point of the window with a modifier held, or none.
+func (s *sheet) press(modifier gfx.Modifiers, x, y float32) {
+	s.t.Helper()
+	held := map[gfx.Modifiers]gfx.Key{gfx.ModifierShift: gfx.KeyShiftLeft, gfx.ModifierControl: gfx.KeyControlLeft, gfx.ModifierMeta: gfx.KeyMetaLeft}[modifier]
+	if modifier != 0 {
+		s.must(s.driver.KeyDown(held, ""))
+	}
+	s.must(s.driver.Click(x, y))
+	if modifier != 0 {
+		s.must(s.driver.KeyUp(held, ""))
+	}
+	s.must(s.driver.Paint())
+}
+
+// clickLabel clicks the control with a label.
+func (s *sheet) clickLabel(label string) {
+	s.t.Helper()
+	for _, hit := range s.driver.Snapshot().Hits {
+		if hit.Label == label {
+			s.press(0, hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2)
+			return
+		}
+	}
+	s.t.Fatalf("no control labelled %q", label)
+}
+
+// area is what is selected, as a list of "row,column-row,column".
+func (s *sheet) area(want ...string) {
+	s.t.Helper()
+	var got []string
+	for _, r := range s.grid.Selection.Area() {
+		got = append(got, fmt.Sprintf("%d,%d-%d,%d", r.From.Row, r.From.Column, r.To.Row, r.To.Column))
+	}
+	if !reflect.DeepEqual(got, want) {
+		s.t.Fatalf("selected %v, want %v", got, want)
+	}
+}
+
+// The heading of a column is at the top of the window and that of a row at its left.
+func column(i int) (float32, float32) { return 48 + 100*float32(i) + 20, 10 }
+func row(i int) (float32, float32)    { return 20, 30 + 26*float32(i) + 13 }
+
+func TestHeadingsSelectRowsAndColumns(t *testing.T) {
+	s := openSheet(t)
+	pressRow := func(modifiers gfx.Modifiers, i int) { x, y := row(i); s.press(modifiers, x, y) }
+	pressColumn := func(modifiers gfx.Modifiers, i int) { x, y := column(i); s.press(modifiers, x, y) }
+
+	pressRow(0, 1)
+	pressRow(keymap.Primary, 3)
+	s.area("1,0-1,7", "3,0-3,7")
+	pressRow(gfx.ModifierShift, 5)
+	s.area("3,0-5,7")
+	pressRow(keymap.Primary, 4)
+	s.area("3,0-3,7", "5,0-5,7")
+	if _, ok := s.grid.Selection.Range(); ok {
+		t.Fatal("rows are a range")
+	}
+	s.key(0, gfx.KeyDown, gfx.KeyEnter) // neither moves nor edits
+	s.area("3,0-3,7", "5,0-5,7")
+	s.key(0, gfx.KeyDelete)
+	if !reflect.DeepEqual(s.deleted, []int{3, 5}) || len(s.edits) != 0 {
+		t.Fatalf("Delete asked for rows %v and left %v", s.deleted, s.edits)
+	}
+
+	pressColumn(0, 1)
+	pressColumn(keymap.Primary, 3)
+	s.area("0,1-39,1", "0,3-39,3")
+	pressColumn(gfx.ModifierShift, 2)
+	s.area("0,1-39,3")
+	s.rows = 2
+	s.must(s.driver.Paint())
+	s.chord('c')
+	if got, want := s.driver.Clipboard(), "r0c1\tr0c2\tr0c3\nr1c1\tr1c2\tr1c3"; got != want {
+		t.Fatalf("copied %q, want %q", got, want)
+	}
+
+	x, y := row(0)
+	s.must(s.driver.Press(x, y, gfx.PointerButtonPrimary))
+	x, y = row(1)
+	s.must(s.driver.Move(x, y))
+	s.must(s.driver.Release(x, y, gfx.PointerButtonPrimary))
+	s.area("0,0-1,7")
+	s.press(0, 20, 10)
+	s.selects(0, 0, 1, 7)
+}
+
+func TestPrimaryClickPicksCells(t *testing.T) {
+	s := openSheet(t)
+	pick := func(modifiers gfx.Modifiers, c cell) { x, y := s.at(c); s.press(modifiers, x, y) }
+	pick(0, cell{Row: 1, Column: 1})
+	pick(gfx.ModifierShift, cell{Row: 1, Column: 2})
+	pick(keymap.Primary, cell{Row: 1, Column: 1})
+	pick(keymap.Primary, cell{Row: 3, Column: 3})
+	s.area("1,2-1,2", "3,3-3,3")
+	s.driver.SetClipboard("before")
+	s.chord('c') // no table of values can be made of them
+	if s.driver.Clipboard() != "before" {
+		t.Fatalf("copied %q", s.driver.Clipboard())
+	}
+	s.key(0, gfx.KeyEnter)
+	if _, editing := s.grid.Editing(); editing {
+		t.Fatal("cells picked apart are edited as one")
+	}
+	s.key(0, gfx.KeyDelete)
+	s.holds(map[cell]string{{Row: 1, Column: 2}: "", {Row: 3, Column: 3}: ""})
+	pick(gfx.ModifierShift, cell{Row: 4, Column: 2})
+	s.selects(3, 2, 4, 3)
+}
+
+func TestHeaderResizesFitsAndPresses(t *testing.T) {
+	s := openSheet(t)
+	s.columns[0].Buttons = []datagrid.HeaderButton{{Icon: &gfx.Icon{ViewBox: 24}, Label: "Sort"}, {Icon: &gfx.Icon{ViewBox: 24}, Label: "Filter"}}
+	s.pressed = [2]int{-1, -1}
+	s.must(s.driver.Paint())
+	const edge = 48 + 100 - 4
+	s.must(s.driver.Press(edge, 10, gfx.PointerButtonPrimary))
+	s.must(s.driver.Move(edge+35, 10))
+	s.must(s.driver.Release(edge+35, 10, gfx.PointerButtonPrimary))
+	if got := s.columns[0].Width; got != 135 {
+		t.Fatalf("the column is %v wide, want 135", got)
+	}
+	s.must(s.driver.Paint())
+	s.must(s.driver.PressCount(edge+35, 10, gfx.PointerButtonPrimary, 2))
+	s.must(s.driver.Release(edge+35, 10, gfx.PointerButtonPrimary))
+	if got := s.columns[0].Width; got != 75 {
+		t.Fatalf("the column was fitted to %v, want 75", got)
+	}
+	s.must(s.driver.Paint())
+	s.clickLabel("Filter")
+	if s.pressed != [2]int{0, 1} || len(s.grid.Selection.Area()) != 0 {
+		t.Fatalf("pressed %v and selected %v", s.pressed, s.grid.Selection.Area())
+	}
+}
+
+func TestChoicesOpenAListInsteadOfAnEditor(t *testing.T) {
+	s := openSheet(t)
+	at := cell{Row: 1, Column: 6}
+	s.click(cell{Row: 1, Column: 0})
+	s.key(0, gfx.KeyEnd, gfx.KeyLeft, gfx.KeyEnter)
+	if _, editing := s.grid.Editing(); editing {
+		t.Fatal("a cell with choices opened an editor")
+	}
+	s.clickLabel("some")
+	s.holds(map[cell]string{at: "choice 1"})
+	s.key(0, gfx.KeyEnter)
+	s.key(0, gfx.KeyDown, gfx.KeyEnter)
+	if s.edits[at] != "choice 0" {
+		t.Fatalf("the keyboard chose %q", s.edits[at])
+	}
+	s.key(0, gfx.KeyLeft) // the grid has the keyboard again
+	s.selects(1, 5, 1, 5)
 }
 
 func TestTSV(t *testing.T) {
