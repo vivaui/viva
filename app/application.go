@@ -333,10 +333,9 @@ func (application *Application) OpenWindow(config Config, canvas *gfx.Canvas) (*
 	if application == nil || application.host == nil {
 		return nil, errors.New("app: application is not running")
 	}
+	config.StartHidden = startsHidden(config)
 	window := &Window{onShow: config.OnShow}
-	if startsHidden(config) {
-		window.hidden.Store(true)
-	}
+	window.hidden.Store(config.StartHidden)
 	config.attachDelivery()
 	application.mu.Lock()
 	if application.windows == nil {

@@ -117,19 +117,24 @@ func TestStartHiddenWindowStaysOffScreenUntilShown(t *testing.T) {
 
 // A window opened with both StartHidden and Maximized opens zoomed on its
 // first Show, as a window opened with Maximized does at creation, and reports
-// the state through OnMaximize then.
+// the state through OnMaximize and OnVisibility then.
 func TestStartHiddenMaximizedWindowOpensZoomedOnFirstShow(t *testing.T) {
 	var mu sync.Mutex
-	var maximizes []bool
+	var maximizes, visibility []bool
 	record := func(maximized bool) {
 		mu.Lock()
 		maximizes = append(maximizes, maximized)
 		mu.Unlock()
 	}
-	reported := func() []bool {
+	recordVisibility := func(visible bool) {
+		mu.Lock()
+		visibility = append(visibility, visible)
+		mu.Unlock()
+	}
+	reported := func() (maximized, visible []bool) {
 		mu.Lock()
 		defer mu.Unlock()
-		return append([]bool(nil), maximizes...)
+		return append([]bool(nil), maximizes...), append([]bool(nil), visibility...)
 	}
 	ready := make(chan *nativeWindow, 1)
 	done := make(chan error, 1)
@@ -143,7 +148,8 @@ func TestStartHiddenMaximizedWindowOpensZoomedOnFirstShow(t *testing.T) {
 				OnResize: func(platform.Size) (platform.Frame, error) {
 					return platform.Frame{Update: render.Update{Rebuild: true}}, nil
 				},
-				OnMaximize: record,
+				OnMaximize:   record,
+				OnVisibility: recordVisibility,
 			})
 			if err != nil {
 				return err
@@ -169,26 +175,32 @@ func TestStartHiddenMaximizedWindowOpensZoomedOnFirstShow(t *testing.T) {
 		state, _, _ := isZoomed.Call(hwnd)
 		return state != 0
 	}
+	t.Cleanup(func() {
+		window.Close()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("the window did not close")
+		}
+	})
+	if maximized, visible := reported(); len(maximized) != 0 || len(visible) != 1 || visible[0] {
+		t.Fatalf("before first Show: OnMaximize=%v OnVisibility=%v, want [] [false]", maximized, visible)
+	}
 	window.Show()
 	deadline := time.Now().Add(3 * time.Second)
-	for !(zoomed() && len(reported()) > 0) {
+	for {
+		maximized, visible := reported()
+		shown, _, _ := decorationIsVisible.Call(hwnd)
+		if shown != 0 && zoomed() && len(maximized) == 1 && maximized[0] && len(visible) == 2 && !visible[0] && visible[1] {
+			break
+		}
 		if time.Now().After(deadline) {
-			window.Close()
-			<-done
-			t.Fatalf("first Show did not open the window maximized: zoomed=%t OnMaximize=%v", zoomed(), reported())
+			t.Fatalf("after first Show: visible=%t zoomed=%t OnMaximize=%v OnVisibility=%v, want true true [true] [false true]",
+				shown != 0, zoomed(), maximized, visible)
 		}
 		time.Sleep(10 * time.Millisecond)
-	}
-	window.Close()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the window did not close")
-	}
-	if got := reported(); len(got) != 1 || !got[0] {
-		t.Fatalf("OnMaximize reports = %v, want [true]", got)
 	}
 }

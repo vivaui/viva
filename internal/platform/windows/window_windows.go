@@ -23,7 +23,6 @@ const (
 	wmDestroy          = 2
 	wmMove             = 3
 	wmSize             = 5
-	wmShowWindowEvent  = 0x0018 // WM_SHOWWINDOW: the window is being shown or hidden
 	wmKillFocus        = 8
 	wmSetFocus         = 7
 	wmPaint            = 15
@@ -33,6 +32,7 @@ const (
 	wmErase            = 20
 	wmSetCursor        = 32
 	wmGetObject        = 61
+	wmWindowPosChanged = 0x0047
 	wmNCCreate         = 129
 	wmDisplayChange    = 126
 	wmNCHitTest        = 132
@@ -70,6 +70,8 @@ const (
 	wmRedraw           = 32771
 	wmSetSize          = 0x8052
 	wsOverlappedWindow = 0x00cf0000
+	swpShow            = 0x0040
+	swpHide            = 0x0080
 )
 
 const (
@@ -512,10 +514,9 @@ func (application *windowsApplication) OpenWindow(config platform.Config) (platf
 	} else if config.StartHidden {
 		// CreateWindowEx made the window hidden and nothing has shown it. Leave
 		// it that way: a launch at login opens its window in the status area
-		// without flashing a window or taking the foreground first. No
-		// WM_SHOWWINDOW comes for a window never shown, so record what
-		// ShowWindow would have reported; the visibility report holds the
-		// painter's wakes back until Show puts the window on screen.
+		// without flashing a window or taking the foreground first. Report
+		// the initial hidden state so the painter holds its wakes back until
+		// the position change that makes the window visible.
 		state.hiddenByShow = true
 		state.startMaximized = config.Maximized
 		state.reportVisibility()
@@ -928,12 +929,13 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 			state.web.moved()
 		}
 		return 0
-	case wmShowWindowEvent:
-		// wParam is whether the window is being shown; lParam says why, and zero is a call to
-		// ShowWindow. The other reasons (an owner minimizing or restoring) leave the window's
-		// own state, which wmSize follows.
-		if second == 0 {
-			state.hiddenByShow = first == 0
+	case wmWindowPosChanged:
+		// The position flags report visibility even when ShowWindow maximizes
+		// a hidden window without sending WM_SHOWWINDOW. DefWindowProc below
+		// still delivers WM_MOVE and WM_SIZE, which handle the size and minimize.
+		flags := (*windowPosition)(pointer(second)).Flags
+		if flags&(swpShow|swpHide) != 0 {
+			state.hiddenByShow = flags&swpHide != 0
 			if err := state.syncWatermark(); err != nil {
 				platform.ReportFault("window watermark", err)
 			}

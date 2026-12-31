@@ -19,24 +19,50 @@ func TestStartHiddenWindowIsListedHiddenUntilShown(t *testing.T) {
 	t.Cleanup(host.closeAll)
 	app.UseApplicationRunner(func(start func(app.Host) error) error { return start(host) })
 	t.Cleanup(func() { app.UseApplicationRunner(nil) })
-	var main *app.Window
+	var window *app.Window
+	var events []string
 	if err := app.RunApplication(func(application *app.Application) error {
+		if _, err := application.OpenWindow(app.Config{Title: "main", Width: 200, Height: 100}, nil); err != nil {
+			return err
+		}
 		var err error
-		main, err = application.OpenWindow(app.Config{Title: "main", Width: 200, Height: 100, StartHidden: true}, nil)
+		window, err = application.OpenWindow(app.Config{
+			Title: "secondary", Width: 160, Height: 80, StartHidden: true, Maximized: true,
+			OnShow: func() {
+				if window.Maximized() {
+					t.Error("the window became maximized before OnShow")
+				}
+				events = append(events, "show")
+			},
+			OnMaximize: func(maximized bool) {
+				if !maximized {
+					t.Error("the window reported a restore instead of maximization")
+				}
+				events = append(events, "maximize")
+			},
+		}, nil)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !main.Hidden() {
-		t.Fatal("StartHidden window did not begin hidden")
+
+	if !window.Hidden() || window.Maximized() || len(events) != 0 {
+		t.Fatalf("before Show: hidden=%t maximized=%t events=%v, want true false []", window.Hidden(), window.Maximized(), events)
 	}
-	text := run(t, host, "windows\n")
-	if !strings.Contains(text, `id=1 active=true panel=false hidden=true title="main"`) {
-		t.Fatalf("StartHidden window not reported hidden:\n%s", text)
+	text := run(t, host, "windows\nsize\n")
+	if !strings.Contains(text, `id=2 active=false panel=false hidden=true title="secondary"`) || !strings.Contains(text, "ok 200x100") {
+		t.Fatalf("the hidden window took the main window's command target:\n%s", text)
 	}
-	main.Show()
-	text = run(t, host, "windows\n")
-	if !strings.Contains(text, "hidden=false") {
-		t.Fatalf("shown window still hidden:\n%s", text)
+
+	window.Show()
+	if err := host.windows[2].session.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if window.Hidden() || !window.Maximized() || strings.Join(events, " ") != "show maximize" {
+		t.Fatalf("after Show: hidden=%t maximized=%t events=%v, want false true [show maximize]", window.Hidden(), window.Maximized(), events)
+	}
+	text = run(t, host, "windows\nsize\n")
+	if !strings.Contains(text, `id=2 active=true panel=false hidden=false title="secondary"`) || !strings.Contains(text, "ok 160x80") {
+		t.Fatalf("Show did not select the secondary window:\n%s", text)
 	}
 }

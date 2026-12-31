@@ -13,6 +13,11 @@ type guid struct {
 }
 type point struct{ X, Y int32 }
 type rect struct{ Left, Top, Right, Bottom int32 }
+type windowPosition struct {
+	Window, InsertAfter uintptr
+	X, Y, Width, Height int32
+	Flags               uint32
+}
 type message struct {
 	Window        uintptr
 	Kind          uint32
