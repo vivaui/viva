@@ -15,8 +15,9 @@ import (
 // measureText, which is what fillText draws. The extent of each grapheme cluster comes
 // from a DOM Range over a hidden element in the same font and direction: the browser's
 // own shaping, ligature carets and bidirectional order, which measureText cannot give.
-// Both set their font only when it changes, and the Range is only used the first time a
-// caret, selection or click asks about a line.
+// Canvas 2D cannot request OpenType tnum through ctx.font, so the ruler also uses
+// the font's default numerals. Both set their font only when it changes, and a
+// line uses the Range the first time it needs a caret, selection or hit test.
 type domMeasurer struct {
 	document      js.Value
 	context       js.Value // Canvas 2D context of an off-screen canvas

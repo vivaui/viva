@@ -966,6 +966,9 @@ func makeNativeTextLabels(labels []TextLabel) (labelStaging, error) {
 		if label.Italic && !label.Mono && len(label.Runs) == 0 {
 			flags |= C.VIVA_LABEL_ITALIC
 		}
+		if label.TabularNums && !label.Mono && len(label.Runs) == 0 {
+			flags |= C.VIVA_LABEL_TABULAR
+		}
 		if label.Clipped {
 			flags |= C.VIVA_LABEL_CLIPPED
 		}

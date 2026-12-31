@@ -573,14 +573,15 @@ type TextLabel struct {
 	// rounds to whole logical pixels): within half a pixel either way. A backend that
 	// places glyphs at device-pixel positions, as the platform's own text does, draws
 	// the text OriginX, OriginY from the label's top left; the others ignore them.
-	OriginX  float32
-	OriginY  float32
-	FontSize float32
-	Weight   float32
-	Italic   bool
-	Face     gfx.FontFace
-	Color    Color
-	Layer    uint16
+	OriginX     float32
+	OriginY     float32
+	FontSize    float32
+	Weight      float32
+	Italic      bool
+	TabularNums bool
+	Face        gfx.FontFace
+	Color       Color
+	Layer       uint16
 	// ShapesBefore is how many shape instances the frame painted before this
 	// label. Shapes and labels are kept apart for batching; a renderer merges
 	// them back into paint order at this index, splitting a shape batch a label

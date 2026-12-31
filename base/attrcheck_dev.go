@@ -211,6 +211,9 @@ func (f *Frame) checkTextAttributes(n *Node, name string, mono, face, line, alig
 	if n.TextDecor&textStrike != 0 {
 		f.badAttribute(n, name, "Strike", "Strike styles a Text; this element draws no struck-through text")
 	}
+	if n.TextDecor&textTabularNums != 0 {
+		f.badAttribute(n, name, "TabularNums", "TabularNums styles a Text; this element lays out no tabular numerals")
+	}
 	if !face && n.Face != 0 {
 		f.badAttribute(n, name, "MonoFace", "MonoFace styles a Text or text field; this element paints no monospace text")
 	}

@@ -1275,6 +1275,7 @@ type Label struct {
 	FontSize         float32
 	Weight           float32
 	Italic           bool
+	TabularNums      bool
 	Face             gfx.FontFace
 	Color            gfx.Color
 	Layer            uint16
@@ -1488,7 +1489,7 @@ func (driver *Driver) Snapshot() Snapshot {
 			Bounds:   gfx.Rect{X: label.X, Y: label.Y, Width: label.Width, Height: label.Height},
 			Identity: label.Identity,
 			OriginX:  label.OriginX, OriginY: label.OriginY,
-			FontSize: label.FontSize, Weight: label.Weight, Italic: label.Italic,
+			FontSize: label.FontSize, Weight: label.Weight, Italic: label.Italic, TabularNums: label.TabularNums,
 			Color: gfx.Color{Red: float32(label.Color.Red), Green: float32(label.Color.Green), Blue: float32(label.Color.Blue), Alpha: float32(label.Color.Alpha)},
 			Layer: label.Layer, ShapesBefore: label.ShapesBefore, FontGeneration: label.FontGeneration, Face: label.Face,
 			Mono: label.Mono, MonoFace: label.MonoFace, CellWidth: label.CellWidth, Baseline: label.Baseline, Runs: append([]gfx.TextRun(nil), label.Runs...),

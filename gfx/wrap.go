@@ -92,15 +92,15 @@ func (canvas *Canvas) WrapLinesStyle(dst []string, value string, style TextStyle
 	return lines
 }
 
-// lineFont keeps the size, weight, slant and applicable face of a TextStyle.
+// lineFont keeps the size, weight, slant, numeral style and applicable face of a TextStyle.
 type lineFont struct {
-	size, weight float32
-	italic, mono bool
-	face         uint16
+	size, weight          float32
+	italic, tabular, mono bool
+	face                  uint16
 }
 
 func fontOf(style TextStyle) lineFont {
-	font := lineFont{size: style.Size, weight: style.Weight, italic: style.Italic, mono: style.Mono}
+	font := lineFont{size: style.Size, weight: style.Weight, italic: style.Italic, tabular: style.TabularNums, mono: style.Mono}
 	if style.Mono {
 		font.face = uint16(style.MonoFace)
 	} else {
@@ -112,10 +112,10 @@ func fontOf(style TextStyle) lineFont {
 // widthIn is how wide value is in font, as TextWidthStyle measures it; a plain font is
 // measured as TextWidthWeight measures it.
 func (canvas *Canvas) widthIn(value string, font lineFont) float32 {
-	if !font.mono && !font.italic && font.face == 0 {
+	if !font.mono && !font.italic && !font.tabular && font.face == 0 {
 		return canvas.TextWidthWeight(value, font.size, font.weight)
 	}
-	return canvas.TextWidthStyle(value, TextStyle{Size: font.size, Weight: font.weight, Italic: font.italic, Mono: font.mono, Face: FontFace(font.face), MonoFace: MonoFace(font.face)})
+	return canvas.TextWidthStyle(value, TextStyle{Size: font.size, Weight: font.weight, Italic: font.italic, TabularNums: font.tabular, Mono: font.mono, Face: FontFace(font.face), MonoFace: MonoFace(font.face)})
 }
 
 // wrapLines is WrapLinesStyle in font.
@@ -216,7 +216,7 @@ func (canvas *Canvas) cutLine(line string, font lineFont, width float32, middle 
 	// The face and the Mono and Italic flags go in too, so a Mono and a proportional
 	// line of the same text do not evict each other either, and the middle cut has a
 	// flag of its own so an end cut and a middle cut of one line keep apart.
-	style := uint32(font.face) << 3
+	style := uint32(font.face) << 4
 	if font.mono {
 		style |= 1
 	}
@@ -225,6 +225,9 @@ func (canvas *Canvas) cutLine(line string, font lineFont, width float32, middle 
 	}
 	if middle {
 		style |= 4
+	}
+	if font.tabular {
+		style |= 8
 	}
 	for _, bits := range [4]uint32{math.Float32bits(width), math.Float32bits(font.size), math.Float32bits(font.weight), style} {
 		for shift := uint(0); shift < 32; shift += 8 {
@@ -308,6 +311,9 @@ type referenceMeasure struct{}
 func (referenceMeasure) widthIn(value string, font lineFont) float32 {
 	if font.mono {
 		return float32(monoTextCells(value)) * (font.size * textmetrics.MonoAdvance)
+	}
+	if font.tabular {
+		return textmetrics.WidthTabular(value, font.size, font.weight)
 	}
 	return textmetrics.Width(value, font.size, font.weight)
 }

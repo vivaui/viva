@@ -212,16 +212,17 @@ func contains(outer, inner gfx.Rect, slack float32) bool {
 // pieceKey names a line of text apart from its color: the pieces a line is drawn
 // in, each clipped to its run, share one.
 type pieceKey struct {
-	value  string
-	bounds gfx.Rect
-	size   float32
-	weight float32
-	italic bool
-	layer  uint16
+	value   string
+	bounds  gfx.Rect
+	size    float32
+	weight  float32
+	italic  bool
+	tabular bool
+	layer   uint16
 }
 
 func pieceKeyOf(text gfx.Text) pieceKey {
-	return pieceKey{text.Value, text.Bounds, text.Style.Size, text.Style.Weight, text.Style.Italic, text.Layer}
+	return pieceKey{text.Value, text.Bounds, text.Style.Size, text.Style.Weight, text.Style.Italic, text.Style.TabularNums, text.Layer}
 }
 
 // pieces is what one line's clipped drawings cover across it.

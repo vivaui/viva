@@ -601,6 +601,7 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
         _fontSize = config.font_size;
         _fontWeight = config.font_weight;
         _italic = (config.flags & VIVA_LABEL_ITALIC) != 0;
+        _tabular = (config.flags & VIVA_LABEL_TABULAR) != 0;
         _red = config.red;
         _green = config.green;
         _blue = config.blue;
@@ -701,7 +702,8 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
     if (_fontSize != config.font_size || _fontWeight != config.font_weight || _fontGeneration != config.font_generation || _face != config.face) {
         return NO;
     }
-    if (_italic != ((config.flags & VIVA_LABEL_ITALIC) != 0)) {
+    if (_italic != ((config.flags & VIVA_LABEL_ITALIC) != 0) ||
+        _tabular != ((config.flags & VIVA_LABEL_TABULAR) != 0)) {
         return NO;
     }
     if (_originX != viva_quantized_origin(config.origin_x) || _originY != viva_quantized_origin(config.origin_y)) {
@@ -1153,7 +1155,7 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
             CFRelease(line);
         }
     } else {
-        viva_text_line *shaped = viva_shared_text_line_face(value, _fontSize, _fontWeight, _italic, _face);
+        viva_text_line *shaped = viva_shared_text_line_face(value, _fontSize, _fontWeight, _italic, _tabular, _face);
         if (shaped != NULL) {
             viva_draw_text_line(context, shaped, foreground, _originX, baseline);
             viva_text_line_release(shaped);

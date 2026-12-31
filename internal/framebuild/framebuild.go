@@ -1105,7 +1105,7 @@ func (builder *Builder) textLabel(label gfx.Text, fontGeneration uint32, shapesB
 		X:        float32(x), Y: float32(RoundPosition(label.Bounds.Y)),
 		Width: float32(width), Height: label.Bounds.Height,
 		OriginX: originX, OriginY: RoundingRemainder(label.Bounds.Y),
-		FontSize: label.Style.Size, Weight: label.Style.Weight, Italic: label.Style.Italic, Face: label.Style.Face,
+		FontSize: label.Style.Size, Weight: label.Style.Weight, Italic: label.Style.Italic, TabularNums: label.Style.TabularNums, Face: label.Style.Face,
 		Color: platform.Color{
 			Red: float64(label.Style.Color.Red), Green: float64(label.Style.Color.Green),
 			Blue: float64(label.Style.Color.Blue), Alpha: float64(label.Style.Color.Alpha),
