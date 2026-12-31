@@ -105,7 +105,7 @@ func (application *applicationSession) OpenWindow(config app.Config, canvas *gfx
 	if err != nil {
 		return nil, err
 	}
-	entry := &applicationWindow{icon: config.Icon, watermark: watermark}
+	entry := &applicationWindow{icon: config.Icon, watermark: watermark, hidden: startsHidden(config)}
 	if config.Invalidator == nil {
 		config.Invalidator = &app.Invalidator{}
 	}
@@ -164,6 +164,20 @@ func (application *applicationSession) OpenWindow(config app.Config, canvas *gfx
 	}
 	application.mu.Unlock()
 	return &headlessWindow{application: application, id: id}, nil
+}
+
+// startsHidden reports whether a window opened with config begins off screen,
+// as the app runtime decides Config.StartHidden and Window.Hidden: the build
+// must honor it and the mode must be one that opens on its own.
+func startsHidden(config app.Config) bool {
+	if !config.StartHidden || !app.Supports(app.CapabilityWindowStartHidden) {
+		return false
+	}
+	switch config.WindowMode {
+	case app.WindowPanel, app.WindowNotification:
+		return false
+	}
+	return true
 }
 
 // headlessWindow is the app.WindowControl of one headless window.

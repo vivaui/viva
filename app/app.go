@@ -104,8 +104,17 @@ type Config struct {
 	// and Linux, while keeping Width, Height and Origin as its restored floating
 	// bounds. Opening maximized reports it through OnMaximize, like maximizing
 	// later does. Ignored on macOS, web, and WindowPanel.
-	Maximized  bool
-	WindowMode WindowMode
+	Maximized bool
+	// StartHidden opens the window off screen, as Hide takes it there: it is
+	// not shown, has no taskbar button, and takes no foreground until Show puts
+	// it on screen. Window.Hidden reports true until then, Hide does nothing,
+	// and the first Show runs OnShow. It is for an application started at login
+	// that lives in the status area. Windows honors it (see
+	// CapabilityWindowStartHidden); other platforms open the window shown. It
+	// is ignored for WindowPanel and WindowNotification, and by Run and
+	// RunCanvas, which return no Window to call Show on.
+	StartHidden bool
+	WindowMode  WindowMode
 	// TitlebarHeight is the height in logical pixels of the strip the
 	// application paints under a custom titlebar's traffic lights, where the
 	// window buttons Viva draws sit and on macOS the traffic lights are centered.
@@ -446,6 +455,7 @@ func (config Config) normalize() (Config, error) {
 	if !Supports(CapabilityTransparentWindow) {
 		config.Transparent = false
 	}
+	config.StartHidden = startsHidden(config)
 	color := config.ClearColor
 	if color == (Color{}) && config.WindowMode != windowPreview && !config.Transparent {
 		config.ClearColor = Color(platform.DefaultClearColor())
@@ -454,6 +464,21 @@ func (config Config) normalize() (Config, error) {
 	}
 
 	return config, nil
+}
+
+// startsHidden reports whether a window opened with config stays off screen
+// until Show: Config.StartHidden where the build honors it, for a window mode
+// that is not shown on its own. Window.Hidden and the platform adapter must
+// agree on this, so both ask here.
+func startsHidden(config Config) bool {
+	if !config.StartHidden || !Supports(CapabilityWindowStartHidden) {
+		return false
+	}
+	switch config.WindowMode {
+	case WindowPanel, WindowNotification, windowPreview:
+		return false
+	}
+	return true
 }
 
 func validColor(color Color) bool {

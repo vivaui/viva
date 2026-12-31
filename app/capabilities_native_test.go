@@ -23,4 +23,7 @@ func TestDesktopCapabilitiesKeepSynchronousIntegrations(t *testing.T) {
 	if Supports(CapabilitySchemeSettings) != (runtime.GOOS == "windows") {
 		t.Fatalf("CapabilitySchemeSettings = %t on %s", Supports(CapabilitySchemeSettings), runtime.GOOS)
 	}
+	if Supports(CapabilityWindowStartHidden) != (runtime.GOOS == "windows") {
+		t.Fatalf("CapabilityWindowStartHidden = %t on %s", Supports(CapabilityWindowStartHidden), runtime.GOOS)
+	}
 }

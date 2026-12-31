@@ -55,8 +55,14 @@ type Config struct {
 	// Maximized asks the window manager to open the window maximized on
 	// platforms that support maximization, keeping Width, Height and Origin as
 	// its restored floating bounds.
-	Maximized  bool
-	WindowMode WindowMode
+	Maximized bool
+	// StartHidden opens an ordinary window off screen: it is never shown, takes
+	// no foreground and reports itself invisible through OnVisibility until
+	// Show puts it on screen. Maximized still applies when the first Show opens
+	// it. It has no effect on WindowPanel, WindowNotification or WindowPreview.
+	// Only Windows honors it; other platforms ignore it.
+	StartHidden bool
+	WindowMode  WindowMode
 	// TitlebarHeight is the height in logical pixels of the strip a custom
 	// titlebar leaves for the application. Zero means DefaultTitlebarHeight.
 	TitlebarHeight    float32

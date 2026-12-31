@@ -191,7 +191,8 @@ func (window *Window) Hide() {
 
 // Show puts the window back on the screen in front of the others and brings
 // the application forward. Showing a window already on screen raises it. A
-// window that Hide took off the screen runs Config.OnShow first.
+// window that Hide took off the screen, or that Config.StartHidden opened off
+// screen, runs Config.OnShow first.
 func (window *Window) Show() {
 	if window == nil || window.closed.Load() {
 		return
@@ -218,8 +219,9 @@ func (window *Window) Frame() (gfx.Rect, bool) {
 	return window.control.Frame()
 }
 
-// Hidden reports whether Hide took the window off the screen and Show has not
-// put it back. A macOS Dock reopen also goes through Show.
+// Hidden reports whether the window is off screen: Hide took it there, or
+// Config.StartHidden opened it there, and Show has not put it back. A macOS
+// Dock reopen also goes through Show.
 func (window *Window) Hidden() bool {
 	return window != nil && window.hidden.Load()
 }
@@ -325,12 +327,16 @@ type Application struct {
 	deliveryClosed      bool
 }
 
-// OpenWindow creates and presents one independent retained window.
+// OpenWindow creates one independent retained window and presents it, unless
+// Config.StartHidden opens it off screen until Show.
 func (application *Application) OpenWindow(config Config, canvas *gfx.Canvas) (*Window, error) {
 	if application == nil || application.host == nil {
 		return nil, errors.New("app: application is not running")
 	}
 	window := &Window{onShow: config.OnShow}
+	if startsHidden(config) {
+		window.hidden.Store(true)
+	}
 	config.attachDelivery()
 	application.mu.Lock()
 	if application.windows == nil {

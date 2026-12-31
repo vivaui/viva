@@ -102,6 +102,10 @@ const (
 	// settings page for choosing a custom URL scheme's default application. Only
 	// Windows offers one.
 	CapabilitySchemeSettings
+	// CapabilityWindowStartHidden means Config.StartHidden keeps a new ordinary
+	// window off screen, with no taskbar button and no foreground, until
+	// Window.Show puts it on screen. Only Windows honors it.
+	CapabilityWindowStartHidden
 )
 
 // Capabilities is a set of platform integrations.
