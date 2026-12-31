@@ -63,6 +63,51 @@ func TestResampleBGRARefusesToEnlarge(t *testing.T) {
 	}
 }
 
+// Resampling into a caller's buffer writes there, keeps the result the same
+// as a fresh resample, and copies a bitmap that already has the wanted size.
+func TestResampleBGRAIntoReusesItsBuffer(t *testing.T) {
+	source := make([]byte, 8*6*4)
+	for index := range source {
+		source[index] = byte(index * 37)
+	}
+	want := ResampleBGRA(source, 8*4, 8, 6, 5, 4)
+	buffer := make([]byte, 8*6*4+12)
+	got := ResampleBGRAInto(buffer, source, 8*4, 8, 6, 5, 4)
+	if len(got) != len(want) || &got[0] != &buffer[0] {
+		t.Fatalf("resampling into a buffer returned %d bytes, want %d at the buffer", len(got), len(want))
+	}
+	for index := range want {
+		if got[index] != want[index] {
+			t.Fatalf("byte %d is %d, want %d", index, got[index], want[index])
+		}
+	}
+	for index := range source {
+		source[index] = 255 - source[index]
+	}
+	again := ResampleBGRAInto(got, source, 8*4, 8, 6, 5, 4)
+	if &again[0] != &buffer[0] {
+		t.Fatal("a second resample allocated another buffer")
+	}
+	fresh := ResampleBGRA(source, 8*4, 8, 6, 5, 4)
+	for index := range fresh {
+		if again[index] != fresh[index] {
+			t.Fatalf("redrawn byte %d is %d, want %d", index, again[index], fresh[index])
+		}
+	}
+	same := ResampleBGRAInto(buffer, source, 8*4, 8, 6, 8, 6)
+	if len(same) != len(source) || &same[0] != &buffer[0] {
+		t.Fatal("resampling at the same size did not use the buffer")
+	}
+	for index := range source {
+		if same[index] != source[index] {
+			t.Fatalf("same-size byte %d is %d, want %d", index, same[index], source[index])
+		}
+	}
+	if ResampleBGRAInto(buffer, source, 8*4, 8, 6, 9, 6) != nil {
+		t.Error("an enlarged resample into a buffer returned pixels")
+	}
+}
+
 // A clip that cuts the left of a label skips the columns it cuts, so the texture is
 // the visible width; one that does not reaches the label keeps the whole texture.
 func TestLabelWindowSkipsTheColumnsTheClipCuts(t *testing.T) {

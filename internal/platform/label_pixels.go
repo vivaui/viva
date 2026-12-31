@@ -164,77 +164,135 @@ func LabelWindow(origin, full, left, right int) (skip, width int, ok bool) {
 // destination larger than the source in either direction is not supported: the
 // result is nil, and the sampler enlarges such a bitmap.
 func ResampleBGRA(pixels []byte, stride, srcWidth, srcHeight, width, height int) []byte {
+	return ResampleBGRAInto(nil, pixels, stride, srcWidth, srcHeight, width, height)
+}
+
+// ResampleBGRAInto is ResampleBGRA storing the result in dst when dst has room
+// for width*height*4 bytes, so redrawing a picture at a size it already had
+// reuses its output buffer. dst must not overlap pixels. A nil or short dst is
+// replaced by a new slice. It returns nil for the inputs ResampleBGRA refuses.
+//
+// The area weights are exact integers over the common denominator
+// srcWidth*srcHeight rather than floats, which keeps the rounding of a pixel
+// equal to a uniform input's value, and the horizontal pass keeps only the
+// source rows one destination row reads instead of the whole picture: a
+// 256x256 tile resampled to 176x176 needs a few kilobytes of scratch rather
+// than megabytes.
+func ResampleBGRAInto(dst, pixels []byte, stride, srcWidth, srcHeight, width, height int) []byte {
 	if width <= 0 || height <= 0 || width > srcWidth || height > srcHeight || stride < srcWidth*4 ||
 		len(pixels) < (srcHeight-1)*stride+srcWidth*4 {
 		return nil
 	}
-	// Horizontal pass into float rows, then vertical: the filter is separable.
-	horizontal := make([]float32, width*4*srcHeight)
-	weights := areaWeights(srcWidth, width)
-	for row := range srcHeight {
-		line := pixels[row*stride : row*stride+srcWidth*4]
-		out := horizontal[row*width*4 : (row+1)*width*4]
-		for column := range width {
-			span := weights[column]
-			var sum [4]float32
-			for source := span.first; source <= span.last; source++ {
-				weight := span.weight(source)
-				base := source * 4
-				sum[0] += float32(line[base]) * weight
-				sum[1] += float32(line[base+1]) * weight
-				sum[2] += float32(line[base+2]) * weight
-				sum[3] += float32(line[base+3]) * weight
-			}
-			copy(out[column*4:], sum[:])
+	need := width * height * 4
+	if cap(dst) < need {
+		dst = make([]byte, need)
+	}
+	dst = dst[:need]
+	if width == srcWidth && height == srcHeight {
+		for row := range height {
+			copy(dst[row*width*4:(row+1)*width*4], pixels[row*stride:row*stride+width*4])
+		}
+		return dst
+	}
+	columns := areaSpans(srcWidth, width)
+	rows := areaSpans(srcHeight, height)
+	maxRows := 0
+	for _, span := range rows {
+		if count := int(span.last-span.first) + 1; count > maxRows {
+			maxRows = count
 		}
 	}
-	result := make([]byte, width*height*4)
-	rows := areaWeights(srcHeight, height)
-	for row := range height {
-		span := rows[row]
-		out := result[row*width*4 : (row+1)*width*4]
-		for index := range width * 4 {
-			var sum float32
-			for source := span.first; source <= span.last; source++ {
-				sum += horizontal[source*width*4+index] * span.weight(source)
-			}
-			out[index] = byte(min(max(sum+0.5, 0), 255))
+	rowWidth := width * 4
+	arena := make([]int32, maxRows*rowWidth)
+	// ring holds the horizontally resampled source rows the current destination
+	// row reads, which are consecutive, so each source row is computed once.
+	ring := make([][]int32, maxRows)
+	for index := range ring {
+		ring[index] = arena[index*rowWidth : (index+1)*rowWidth]
+	}
+	accumulator := make([]int64, rowWidth)
+	accumulate := func(source int, weight int64) {
+		row := ring[source%maxRows][:rowWidth]
+		for i := 0; i < rowWidth; i += 4 {
+			accumulator[i] += int64(row[i]) * weight
+			accumulator[i+1] += int64(row[i+1]) * weight
+			accumulator[i+2] += int64(row[i+2]) * weight
+			accumulator[i+3] += int64(row[i+3]) * weight
 		}
 	}
-	return result
-}
-
-// areaSpan is the run of source pixels a destination pixel covers: whole pixels in
-// between and a fraction of the first and last. Weights sum to one.
-type areaSpan struct {
-	first, last int
-	head, tail  float32 // the share of the first and of the last source pixel
-	scale       float32 // 1 over the number of source pixels one destination pixel covers
-}
-
-func (span areaSpan) weight(source int) float32 {
-	switch source {
-	case span.first:
-		return span.head * span.scale
-	case span.last:
-		return span.tail * span.scale
-	}
-	return span.scale
-}
-
-func areaWeights(source, destination int) []areaSpan {
-	ratio := float64(source) / float64(destination)
-	spans := make([]areaSpan, destination)
-	for index := range spans {
-		start, end := float64(index)*ratio, float64(index+1)*ratio
-		first, last := int(math.Floor(start)), int(math.Ceil(end))-1
-		last = min(max(last, first), source-1)
-		span := areaSpan{first: first, last: last, scale: float32(1 / ratio)}
+	computed := -1
+	total := uint64(srcWidth) * uint64(srcHeight)
+	reciprocal := (uint64(1) << 48) / total
+	const half = uint64(1) << 47
+	for y := range height {
+		span := rows[y]
+		first, last := int(span.first), int(span.last)
+		for computed < last {
+			computed++
+			compute := ring[computed%maxRows]
+			line := pixels[computed*stride:]
+			for x := range columns {
+				column := columns[x]
+				offset := x * 4
+				start, end := int(column.first)*4, int(column.last)*4
+				head, tail := column.head, column.tail
+				b := int32(line[start])*head + int32(line[end])*tail
+				g := int32(line[start+1])*head + int32(line[end+1])*tail
+				r := int32(line[start+2])*head + int32(line[end+2])*tail
+				a := int32(line[start+3])*head + int32(line[end+3])*tail
+				for source, full := int(column.first)+1, column.full; source < int(column.last); source++ {
+					at := source * 4
+					b += int32(line[at]) * full
+					g += int32(line[at+1]) * full
+					r += int32(line[at+2]) * full
+					a += int32(line[at+3]) * full
+				}
+				compute[offset], compute[offset+1], compute[offset+2], compute[offset+3] = b, g, r, a
+			}
+		}
+		clear(accumulator)
 		if first == last {
-			span.head = float32(end - start)
+			accumulate(first, int64(span.head))
 		} else {
-			span.head = float32(float64(first+1) - start)
-			span.tail = float32(end - float64(last))
+			accumulate(first, int64(span.head))
+			for source := first + 1; source < last; source++ {
+				accumulate(source, int64(span.full))
+			}
+			accumulate(last, int64(span.tail))
+		}
+		out := dst[y*rowWidth : (y+1)*rowWidth]
+		for i := 0; i < rowWidth; i += 4 {
+			out[i] = byte((uint64(accumulator[i])*reciprocal + half) >> 48)
+			out[i+1] = byte((uint64(accumulator[i+1])*reciprocal + half) >> 48)
+			out[i+2] = byte((uint64(accumulator[i+2])*reciprocal + half) >> 48)
+			out[i+3] = byte((uint64(accumulator[i+3])*reciprocal + half) >> 48)
+		}
+	}
+	return dst
+}
+
+// areaSpan is the run of source pixels one destination pixel covers, as integer
+// weights: whole source pixels in between weigh full (= destination), and the
+// first and last weigh the part of the destination pixel that overlaps them.
+// The weights of a span sum to the source width.
+type areaSpan struct {
+	first, last int32
+	head, tail  int32
+	full        int32
+}
+
+func areaSpans(source, destination int) []areaSpan {
+	spans := make([]areaSpan, destination)
+	full := int32(destination)
+	for index := range spans {
+		start, end := index*source, (index+1)*source
+		first, last := start/destination, (end-1)/destination
+		span := areaSpan{first: int32(first), last: int32(last), full: full}
+		if first == last {
+			span.head, span.tail = int32(source), 0
+		} else {
+			span.head = int32((first+1)*destination - start)
+			span.tail = int32(end - last*destination)
 		}
 		spans[index] = span
 	}
