@@ -54,9 +54,11 @@ type FileFilter struct {
 }
 
 type OpenFileOptions struct {
-	Title         string
-	Filters       []FileFilter
-	AllowMultiple bool
+	Title string
+	// InitialDirectory is the starting folder. Empty uses the platform default.
+	InitialDirectory string
+	Filters          []FileFilter
+	AllowMultiple    bool
 }
 
 type OpenDirectoryOptions struct {
@@ -526,6 +528,9 @@ func OpenFiles(options OpenFileOptions) ([]string, bool, error) {
 			flags |= allowMultiSelect
 		}
 		if err := configureFileDialog(dialog, options.Title, options.Filters, flags, 0); err != nil {
+			return err
+		}
+		if err := setFileDialogDirectory(dialog, options.InitialDirectory); err != nil {
 			return err
 		}
 		status := uint32(comCall1(dialog, 3, dialogOwner()))

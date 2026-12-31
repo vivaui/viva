@@ -1,7 +1,6 @@
 package windows
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"sort"
@@ -57,7 +56,11 @@ func monitorID(deviceName *[32]uint16) string {
 		return ""
 	}
 	// Applications can persist the ID without storing the device interface path.
-	sum := sha256.Sum256([]byte(strings.ToLower(syscall.UTF16ToString(device.ID[:]))))
+	// The system hashes it, as crypto/sha256 would link its entropy buffer.
+	sum, err := systemSHA256([]byte(strings.ToLower(syscall.UTF16ToString(device.ID[:]))))
+	if err != nil {
+		return ""
+	}
 	return "windows:" + hex.EncodeToString(sum[:])
 }
 

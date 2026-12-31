@@ -56,9 +56,13 @@ func TestASettingChangedSignalNamesTheSettingAndItsValue(t *testing.T) {
 }
 
 func TestTheFileChooserRequestCarriesTheOptionsTheCallerAskedFor(t *testing.T) {
-	request := portalFileRequest{
-		method: "OpenFile", parent: "x11:2a", title: "Pick", multiple: true,
-		filters: []portalFilter{{name: "Images", patterns: []string{"*.png", "*.jpg"}}, {name: "All", patterns: []string{"*"}}},
+	const directory = "/tmp/上传 files"
+	request, err := openFilePortalRequest(OpenFileOptions{
+		Title: "Pick", InitialDirectory: directory, AllowMultiple: true,
+		Filters: []FileFilter{{Name: "Images", Pattern: "*.png;*.jpg"}, {Name: "All", Pattern: "*"}},
+	}, "x11:2a")
+	if err != nil {
+		t.Fatal(err)
 	}
 	decoder := dbus.NewDecoder(encodeFileRequest(request, "tok"))
 	if parent, title := decoder.String(), decoder.String(); parent != "x11:2a" || title != "Pick" {
@@ -78,6 +82,18 @@ func TestTheFileChooserRequestCarriesTheOptionsTheCallerAskedFor(t *testing.T) {
 		case "multiple", "modal":
 			if signature != "b" || !decoder.Bool() {
 				t.Fatalf("%s is wrong", key)
+			}
+		case "current_folder":
+			if signature != "ay" {
+				t.Fatalf("current_folder signature %q", signature)
+			}
+			folderEnd := decoder.ArrayLength(1)
+			var folder []byte
+			for decoder.Pos() < folderEnd && decoder.Err() == nil {
+				folder = append(folder, decoder.Byte())
+			}
+			if string(folder) != directory+"\x00" {
+				t.Fatalf("current_folder = %q, want %q", folder, directory+"\x00")
 			}
 		case "filters":
 			if signature != "a(sa(us))" {
@@ -109,7 +125,7 @@ func TestTheFileChooserRequestCarriesTheOptionsTheCallerAskedFor(t *testing.T) {
 	if decoder.Err() != nil || !decoder.Done() {
 		t.Fatalf("decoder: %v, done %v", decoder.Err(), decoder.Done())
 	}
-	for _, key := range []string{"handle_token", "modal", "multiple", "filters"} {
+	for _, key := range []string{"handle_token", "modal", "multiple", "filters", "current_folder"} {
 		if !seen[key] {
 			t.Errorf("option %s is missing", key)
 		}
@@ -195,5 +211,25 @@ func TestOnlyAMissingNameMeansThereIsNoPortal(t *testing.T) {
 	}
 	if !busServiceMissing(missing) || !busServiceMissing(oldPortal) || busServiceMissing(noKey) {
 		t.Error("busServiceMissing is wrong")
+	}
+}
+
+func BenchmarkOpenFilePortalRequest(b *testing.B) {
+	for _, directory := range []string{"", "/tmp/上传 files"} {
+		name := "default"
+		if directory != "" {
+			name = "initial directory"
+		}
+		b.Run(name, func(b *testing.B) {
+			options := OpenFileOptions{Title: "Pick", InitialDirectory: directory, AllowMultiple: true}
+			b.ReportAllocs()
+			for b.Loop() {
+				request, err := openFilePortalRequest(options, "x11:2a")
+				if err != nil {
+					b.Fatal(err)
+				}
+				encodeFileRequest(request, "tok")
+			}
+		})
 	}
 }

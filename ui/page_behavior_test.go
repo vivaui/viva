@@ -106,6 +106,51 @@ func TestFocusedButtonWithChangingLabelKeepsClicking(t *testing.T) {
 	}
 }
 
+func TestButtonAccessibleNameKeepsVisibleTextAndKeyboardAction(t *testing.T) {
+	const progress = "1/3"
+	const stopName = "Stop sending, 1 of 3 sent"
+	var ids gfx.Tree
+	id := ids.ID(ids.Feature("test-controls"), "progress-stop")
+	name := stopName
+	clicks := 0
+	d := openPageWith(t, ui.PageConfig{Tree: &ids, View: func() {
+		ui.Column().Children(func() {
+			if ui.Button(progress).AccessibleName(name).Hit(id, progress).Clicked() {
+				clicks++
+			}
+		})
+	}}, app.Config{})
+
+	snapshot := d.driver.Snapshot()
+	if len(snapshot.Texts) != 1 || snapshot.Texts[0].Value != progress {
+		t.Fatalf("painted text = %+v, want %q", snapshot.Texts, progress)
+	}
+	checkName := func(want string) {
+		t.Helper()
+		for _, node := range d.driver.Accessibility() {
+			if node.ID == id && node.Role == gfx.RoleButton && node.Label == want && node.Focusable {
+				return
+			}
+		}
+		t.Fatalf("accessibility tree has no focusable button %q: %+v", want, d.driver.Accessibility())
+	}
+	checkName(stopName)
+	d.key(gfx.KeyTab)
+	if got := d.Focused(); got != stopName {
+		t.Fatalf("Tab focused %q, want %q", got, stopName)
+	}
+	name = ""
+	d.repaint()
+	checkName(progress)
+	if got := d.Focused(); got != progress {
+		t.Fatalf("focus after clearing the name = %q, want %q", got, progress)
+	}
+	d.key(gfx.KeyEnter)
+	if clicks != 1 {
+		t.Fatalf("Enter activated the button %d times, want 1", clicks)
+	}
+}
+
 func TestDuplicateKeyPanics(t *testing.T) {
 	defer func() {
 		if recover() == nil {

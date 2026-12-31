@@ -39,7 +39,7 @@ func NewOffscreenWithConfig(config platform.Config, scale float64) (*Offscreen, 
 	}
 	offscreen := &Offscreen{width: width, height: height, scale: scale}
 	offscreen.renderer.color = config.ClearColor
-	offscreen.renderer.lowMemoryUploads = config.D3D11LowMemoryUploads
+	offscreen.renderer.lowMemoryUploads = !config.D3D11LegacyUploads
 	levels := [...]uint32{0xb000}
 	var status uintptr
 	for _, driver := range d3dDrivers(false) {
