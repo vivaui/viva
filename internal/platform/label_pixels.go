@@ -46,6 +46,22 @@ func LabelTextureFits(width, height int) bool {
 	return width > 0 && height > 0 && width <= LabelTextureLimit && height <= LabelTextureLimit && width*height <= LabelTexturePixels
 }
 
+// LabelRasterScale keeps a warped text label's entire source in one texture.
+// Its UVs span the full layout, including blank margins. Cropping to the
+// untransformed viewport would map the wrong glyphs onto the quad.
+func LabelRasterScale(label *TextLabel, scale float32) float32 {
+	if !label.HasQuad || len(label.Bitmap) > 0 {
+		return scale
+	}
+	height := int(math.Ceil(float64(label.Height * scale)))
+	limit := LabelTextureWidth(height)
+	if limit > 0 && label.Width*scale > float32(limit) {
+		// Round down so ceil(width*scale) cannot require a second texture.
+		return math.Nextafter32(float32(limit)/label.Width, 0)
+	}
+	return scale
+}
+
 // LabelVisibleColumns is the part of a label full device pixels wide, drawn at device
 // column origin, that the device columns from left to right show: the columns from
 // first to last, counted from the label's left edge. ok is false when they show none.
@@ -107,7 +123,7 @@ func WideTextLabelWindow(label TextLabel, scale float32, full, height, viewport,
 	if viewport > 0 {
 		right = min(right, viewport)
 	}
-	if label.Clipped {
+	if label.Clipped && !label.HasQuad {
 		left = max(left, int(math.Floor(float64(label.Clip.X*scale))))
 		right = min(right, int(math.Ceil(float64((label.Clip.X+label.Clip.Width)*scale))))
 	}

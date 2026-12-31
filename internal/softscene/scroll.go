@@ -97,10 +97,31 @@ func (m scroll) valid(s *Scene) bool {
 			translated(overlap(labelBox(prev), src), m.dy) != b {
 			return false
 		}
+		if prev.HasQuad != next.HasQuad || next.HasQuad && !sameQuadAfterScroll(prev, next, s.Scale, m.dy) {
+			return false
+		}
 		old = old[1:]
 	}
 	for i := range old {
 		if overlap(labelBox(&old[i]), src) != (render.Scissor{}) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameQuadAfterScroll compares the sampling and tint of the two pictures.
+// A matching box and texture do not show whether its corners moved together.
+func sameQuadAfterScroll(previous, next *raster.Label, scale float32, dy int) bool {
+	if previous.Tint != next.Tint || previous.SourceWidth != next.SourceWidth ||
+		previous.SourceHeight != next.SourceHeight || previous.Stride != next.Stride {
+		return false
+	}
+	for i, point := range previous.Quad {
+		corner := next.Quad[i]
+		// The quad rasterizer converts logical coordinates to device pixels
+		// in float64. Copy only when those positions differ by exactly dy.
+		if point.X != corner.X || float64(point.Y)*float64(scale)+float64(dy) != float64(corner.Y)*float64(scale) {
 			return false
 		}
 	}

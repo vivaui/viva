@@ -6,6 +6,18 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+func TestLabelRasterScalePreservesQuadSource(t *testing.T) {
+	l := TextLabel{Width: 20000, Height: 24, HasQuad: true}
+	scale := LabelRasterScale(&l, 2)
+	if width := l.Width * scale; width > LabelTextureLimit || width < LabelTextureLimit-1 {
+		t.Fatalf("source width %v", width)
+	}
+	l.HasQuad = false
+	if got := LabelRasterScale(&l, 2); got != 2 {
+		t.Fatalf("ordinary label scale %v", got)
+	}
+}
+
 // A layout position half a device pixel either way snaps to the nearest pixel, and
 // the remainder the painter took off is part of it.
 func TestDevicePositionUsesTheLayoutOrigin(t *testing.T) {

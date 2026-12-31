@@ -460,16 +460,17 @@ type Renderer struct {
 // these during the call, so one set in the renderer serves every call. A renderer is used
 // from one thread, and the commands that share a field never nest.
 type vulkanScratch struct {
-	clear       vkClearValue
-	begin       vkCommandBufferBeginInfo
-	renderBegin vkRenderPassBeginInfo
-	viewport    vkViewport
-	scissor     vkRect2D
-	cut         vkRect2D
-	offset      uint64
-	sceneFrame  [6]float32
-	textFrame   [8]float32
-	tint        [4]float32
+	clear        vkClearValue
+	begin        vkCommandBufferBeginInfo
+	renderBegin  vkRenderPassBeginInfo
+	viewport     vkViewport
+	scissor      vkRect2D
+	cut          vkRect2D
+	offset       uint64
+	vertexBuffer uintptr
+	sceneFrame   [6]float32
+	textFrame    [8]float32
+	tint         [4]float32
 	// mask is (label width, label height, corner radius, fade) for an image
 	// label's rounded corners and opacity, pushed with the text constants.
 	mask      [4]float32
@@ -902,6 +903,9 @@ func (renderer *Renderer) recordImage(index uint32, extent vkExtent2D) error {
 		renderer.frame.upload(renderer, extent.Width, extent.Height)
 	}
 	scratch.contentX, scratch.contentY = contentX, contentY
+	if err := renderer.text.beginRecord(renderer); err != nil {
+		return err
+	}
 	{
 		command := renderer.commands[index]
 		scratch.begin = vkCommandBufferBeginInfo{SType: vkStructureCommandBeginInfo}
