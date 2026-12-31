@@ -11,8 +11,8 @@ import (
 // Its caret also shows at the end of a selection, and the current line is not marked
 // while there is one.
 type CodeEditorStyle struct {
-	// Flush lets the editor fill its box as a pane does: no border, and no space
-	// above the first row and below the last.
+	// Flush lets the editor fill its box as a pane does, however low that is: no
+	// border, and no space above the first row and below the last.
 	Flush bool
 	// LineHeight is the height of a row; zero is one and a half times FontSize.
 	LineHeight float32

@@ -331,7 +331,7 @@ const (
 // Paint paints the editor in bounds, whose height is at least 64, and returns
 // the bounds it used.
 func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, snapshot CodeEditorSnapshot) gfx.Rect {
-	if bounds.Height < codeEditorMinRows {
+	if bounds.Height < codeEditorMinRows && (snapshot.Style == nil || !snapshot.Style.Flush) {
 		bounds.Height = codeEditorMinRows
 	}
 	editor.painted, editor.caretShown = false, false
