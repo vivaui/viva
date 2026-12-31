@@ -15,6 +15,8 @@ import markstackHeroEn from '../../../assets/showcase/markstack-hero-en.webp';
 import vivapadHero from '../../../assets/showcase/vivapad-hero.webp';
 import litheHeroZh from '../../../assets/showcase/lithe-hero-zh.webp';
 import litheHeroEn from '../../../assets/showcase/lithe-hero-en.webp';
+import memodockHeroZh from '../../../assets/showcase/memodock-hero-zh.webp';
+import memodockHeroEn from '../../../assets/showcase/memodock-hero-en.webp';
 
 export const getStaticPaths = (() => locales.map(lang => ({ params: { lang } }))) satisfies GetStaticPaths;
 const locale = Astro.params.lang;
@@ -32,6 +34,7 @@ const heroFor = (slug: string, lang: Locale) => {
   if (slug === 'markstack') return lang === 'en' ? markstackHeroEn : markstackHeroZh;
   if (slug === 'vivapad') return vivapadHero;
   if (slug === 'lithe') return lang === 'en' ? litheHeroEn : litheHeroZh;
+  if (slug === 'memodock') return lang === 'en' ? memodockHeroEn : memodockHeroZh;
   throw new Error(`No screenshot for showcase case: ${slug}`);
 };
 
