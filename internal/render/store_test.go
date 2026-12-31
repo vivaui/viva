@@ -398,6 +398,32 @@ func TestStoreKeepsPlaceWhenAShapeChangesKind(t *testing.T) {
 	}
 }
 
+func TestStoreReusesPageForSmallOverlay(t *testing.T) {
+	graph := scene.New()
+	var store Store
+	appendBatch := func(count int) Update {
+		t.Helper()
+		graph.Reserve(count)
+		for range count {
+			graph.AddRectangle(graph.Root(), scene.Rect{}, scene.Color{Alpha: 1})
+		}
+		update, err := store.Apply(graph.DrainChanges(nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return update
+	}
+	appendBatch(128)
+	appendBatch(1920)
+	first, root := &store.Rectangles()[0], &store.nodes[0]
+	if got := appendBatch(96); got != (Update{First: 2048, Count: 96}) {
+		t.Fatalf("overlay update = %+v", got)
+	}
+	if &store.Rectangles()[0] != first || &store.nodes[0] != root {
+		t.Fatal("adding a small overlay copied the entire render store")
+	}
+}
+
 func TestStoreAppendsTailWithoutRebuild(t *testing.T) {
 	graph := scene.NewWithCapacity(10_001)
 	for index := 0; index < 10000; index++ {

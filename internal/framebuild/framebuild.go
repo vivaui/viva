@@ -429,18 +429,6 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 	shadows := builder.canvas.Shadows()
 	texts := builder.canvas.Texts()
 	images := builder.canvas.Images()
-	// Reserve once for the common unclipped case. Clipped lists can
-	// include an entire document even when only a few rows are visible.
-	if cap(builder.clippedPaths) == 0 && len(triangles) > 0 {
-		visible := 0
-		for i := range triangles {
-			if !triangles[i].HasClip && !transparentTriangle(&triangles[i]) {
-				visible++
-			}
-		}
-		builder.clippedPaths = slices.Grow(builder.clippedPaths, visible)
-		builder.order = slices.Grow(builder.order, visible)
-	}
 	if cap(builder.clippedTexts) == 0 && len(texts) != 0 {
 		visible := 0
 		for i := range texts {
@@ -506,7 +494,7 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 			}
 			for ti < len(triangles) && uint64(triangles[ti].Order) < end {
 				if !transparentTriangle(&triangles[ti]) {
-					builder.appendTriangle(&triangles[ti])
+					builder.appendTriangle(&triangles[ti], triangles[ti+1:])
 				}
 				ti++
 			}
@@ -685,7 +673,7 @@ func (builder *Builder) appendCellGlyphs(text gfx.Text) {
 		builder.appendRectangle(&builder.blocks[i])
 	}
 	for i := range builder.strokes {
-		builder.appendTriangle(&builder.strokes[i])
+		builder.appendTriangle(&builder.strokes[i], nil)
 	}
 }
 
@@ -713,26 +701,48 @@ func transparentTriangle(t *gfx.Triangle) bool {
 	return t.Color.Alpha == 0 && (!t.Shaded || t.Shade[0].Alpha == 0 && t.Shade[1].Alpha == 0)
 }
 
-// appendTriangle is appendRectangle for the triangles a renderer feathers: their scissor keeps the
-// half device pixel the edge reaches past the silhouette.
-func (builder *Builder) appendTriangle(triangle *gfx.Triangle) {
-	cut := false
-	if triangle.HasClip {
-		bounds := triangleBounds(triangle.Points)
-		if triangle.EdgeMask != 0 {
-			half := 0.5 / builder.canvas.PixelScale()
-			bounds.X -= half
-			bounds.Y -= half
-			bounds.Width += 2 * half
-			bounds.Height += 2 * half
+// Reserve the current face and the visible part of the remaining canvas.
+// A clipped list can submit an entire document on every repaint.
+func (builder *Builder) reserveTriangles(triangles []gfx.Triangle) {
+	visible := 1
+	for i := range triangles {
+		if transparentTriangle(&triangles[i]) {
+			continue
 		}
-		var visible bool
-		visible, cut = clipVisibility(bounds, triangle.ClipOf)
-		if !visible {
-			return
+		if ok, _ := builder.triangleVisibility(&triangles[i]); ok {
+			visible++
 		}
 	}
+	builder.clippedPaths = scene.GrowShapes(builder.clippedPaths, visible)
+	builder.order = slices.Grow(builder.order, visible)
+}
+
+// The scissor keeps the half device pixel a feathered edge reaches
+// past the silhouette.
+func (builder *Builder) triangleVisibility(triangle *gfx.Triangle) (visible, cut bool) {
+	if !triangle.HasClip {
+		return true, false
+	}
+	bounds := triangleBounds(triangle.Points)
+	if triangle.EdgeMask != 0 {
+		half := 0.5 / builder.canvas.PixelScale()
+		bounds.X -= half
+		bounds.Y -= half
+		bounds.Width += 2 * half
+		bounds.Height += 2 * half
+	}
+	return clipVisibility(bounds, triangle.ClipOf)
+}
+
+func (builder *Builder) appendTriangle(triangle *gfx.Triangle, remaining []gfx.Triangle) {
+	visible, cut := builder.triangleVisibility(triangle)
+	if !visible {
+		return
+	}
 	index := len(builder.clippedPaths)
+	if index == cap(builder.clippedPaths) && len(remaining) >= index {
+		builder.reserveTriangles(remaining)
+	}
 	builder.order = append(builder.order, shapeRef{index: int32(index), triangle: true})
 	builder.clippedPaths = append(builder.clippedPaths, *triangle)
 	builder.clippedPaths[index].HasClip = cut

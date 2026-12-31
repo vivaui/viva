@@ -151,11 +151,24 @@ type Scene struct {
 	root         ID
 }
 
+// GrowShapes reserves a batch in a retained shape array. A jump past twice
+// the current capacity would leave virtually no room for the next row or
+// overlay. Leave up to 1/16 extra on these jumps only, bounded even for a
+// huge document. Keep the initial frame (at most a root) sized as before.
+func GrowShapes[T any](items []T, extra int) []T {
+	const maxSpareShapes = 256
+	needed := len(items) + extra
+	if cap(items) > 1 && needed > 2*cap(items) {
+		extra += min(needed/16, maxSpareShapes)
+	}
+	return slices.Grow(items, extra)
+}
+
 // Reserve grows the slot and change arrays once for a batch of new
 // children, reusing reclaimed slots first. No identity or link changes.
 func (scene *Scene) Reserve(children int) {
 	if extra := children - len(scene.free); extra > 0 {
-		scene.nodes = slices.Grow(scene.nodes, extra)
+		scene.nodes = GrowShapes(scene.nodes, extra)
 	}
 	scene.dirty = slices.Grow(scene.dirty, children)
 }
