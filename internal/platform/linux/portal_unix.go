@@ -345,49 +345,13 @@ func requestHandle(uniqueName, token string) string {
 
 var requestCounter atomic.Uint32
 
-// portalChoose shows the portal's file chooser and waits for the user. canceled is true
-// when the user dismissed it. An error wrapping errServiceMissing means no dialog was
-// shown and the caller may use another way.
-func portalChoose(request portalFileRequest) (paths []string, canceled bool, err error) {
-	paths, _, canceled, err = portalChooseWithChoices(request)
-	return paths, canceled, err
-}
-
-// Older FileChooser implementations drop current_folder from OpenFile. Use a
-// desktop helper when it can honor the hint and provide the requested selection.
-func preferNativeOpenDialog(conn portalCaller, request portalFileRequest) bool {
-	if request.method != "OpenFile" || request.currentFolder == "" {
-		return false
-	}
-	// Keep using the portal in a sandbox or when portal use was requested.
-	if _, err := os.Stat("/.flatpak-info"); !errors.Is(err, os.ErrNotExist) {
-		return false
-	}
-	if os.Getenv("SNAP") != "" || os.Getenv("GTK_USE_PORTAL") == "1" {
-		return false
-	}
-	backend, _, err := fileDialogBackend()
-	if err != nil || backend == "kdialog" && request.directory && request.multiple {
-		return false
-	}
-	var args dbus.Encoder
-	args.String(portalChooser)
-	args.String("version")
-	reply, err := conn.Call(portalName, portalPath, "org.freedesktop.DBus.Properties", "Get", "ss", args.Bytes())
-	if err != nil {
-		return false
-	}
-	version := readPortalNumber(reply.Args())
-	return version.kind == 'u' && version.number > 0 && version.number < 4
-}
-
-func portalChooseWithChoices(request portalFileRequest) (paths []string, choices map[string]string, canceled bool, err error) {
+func portalChooseWithChoices(request portalFileRequest, preferNative func(portalCaller, portalFileRequest) bool) (paths []string, choices map[string]string, canceled bool, err error) {
 	conn, err := dbus.DialSession()
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("%w: %v", errServiceMissing, err)
 	}
 	defer conn.Close()
-	if preferNativeOpenDialog(conn, request) {
+	if preferNative != nil && preferNative(conn, request) {
 		return nil, nil, false, fmt.Errorf("%w: the OpenFile portal does not support a starting folder", errServiceMissing)
 	}
 	token := fmt.Sprintf("viva%d_%d", os.Getpid(), requestCounter.Add(1))

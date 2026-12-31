@@ -75,6 +75,31 @@ func TestReloadWorkerConfigForwardsInputHandlers(t *testing.T) {
 	}
 }
 
+func TestReloadWorkerCentersLabelsWithNativeMetrics(t *testing.T) {
+	engine := nativeTextEngine()
+	if engine == nil {
+		t.Skip("native text engine unavailable")
+	}
+	config := Config{
+		Paint: func(canvas *gfx.Canvas, _ gfx.Size) {
+			canvas.LabelCenter("State: 1", gfx.Rect{X: 12, Width: 160, Height: 32}, gfx.TextStyle{
+				Size: 14, Weight: 500, Color: gfx.RGB(255, 255, 255),
+			})
+		},
+	}
+
+	native := &gfx.Canvas{}
+	native.SetTextEngine(engine)
+	config.Paint(native, gfx.Size{})
+	want := native.Texts()[0].Bounds.X
+
+	worker := newReloadWorkerConfig(config, &gfx.Canvas{})
+	worker.Paint(worker.Canvas, gfx.Size{})
+	if got := worker.Canvas.Texts()[0].Bounds.X; got != want {
+		t.Fatalf("reload label origin = %v, want native origin %v", got, want)
+	}
+}
+
 // A development host opens the window, so the custom titlebar's height has to
 // reach it from the worker's configuration, rounded to a whole pixel.
 func TestReloadWorkerCarriesTheTitlebarHeightToTheHost(t *testing.T) {
