@@ -1354,6 +1354,67 @@ int main(void) {
         view->recordingContext = nil;
         [method release];
 
+        // A non-terminal field with DisableIME set (such as a masked Secure
+        // field) still emits editing commands like Backspace directly without
+        // activating or consulting the host input method.
+        {
+            RecordingInputContext *context = [[RecordingInputContext alloc] init];
+            view->recordingContext = context;
+            [view resetText:@"secret"];
+            [view setTerminal:NO];
+            [view setKeyReleases:NO];
+            [view setDisableIME:YES];
+            [view enableKeyCallbacks];
+            view->recordEdits = YES;
+            NSUInteger beforeEdits = view->editEvents;
+            rawCount = 0;
+            rawEventCount = 0;
+            view->lastKind = 0;
+            view->lastCommand = 0;
+            [view keyDown:keyEvent(@"\x7f", 0)];
+            assert(view->editEvents == beforeEdits + 1);
+            assert(view->lastKind == VIVA_TEXT_COMMAND_EVENT);
+            assert(view->lastCommand == VIVA_TEXT_DELETE_BACKWARD);
+            assert(rawCount == 0 && rawEventCount == 0);
+            assert(context->handles == 0);
+            view->lastKind = 0;
+            view->lastCommand = 0;
+            [view keyDown:keyEvent(@"\x08", 0)];
+            assert(view->editEvents == beforeEdits + 2);
+            assert(view->lastKind == VIVA_TEXT_COMMAND_EVENT);
+            assert(view->lastCommand == VIVA_TEXT_DELETE_BACKWARD);
+            assert(rawCount == 0 && rawEventCount == 0);
+            assert(context->handles == 0);
+            NSUInteger beforeInsert = view->editEvents;
+            [view keyDown:keyEvent(@"z", 0)];
+            assert(view->editEvents == beforeInsert + 1);
+            assert(view->lastKind == VIVA_TEXT_INSERT);
+            assert(rawCount == 0 && rawEventCount == 0);
+            assert(context->handles == 0);
+            // Option+Backspace deletes a word backward without consulting the IME.
+            view->lastKind = 0;
+            view->lastCommand = 0;
+            [view keyDown:keyEvent(@"\x7f", NSEventModifierFlagOption)];
+            assert(view->lastKind == VIVA_TEXT_COMMAND_EVENT);
+            assert(view->lastCommand == VIVA_TEXT_DELETE_WORD_BACKWARD);
+            assert(rawCount == 0 && rawEventCount == 0);
+            assert(context->handles == 0);
+            // Forward delete (Fn+Delete) emits delete forward without consulting the IME.
+            unichar forwardDelete = NSDeleteFunctionKey;
+            NSString *forwardDeleteStr = [NSString stringWithCharacters:&forwardDelete length:1];
+            view->lastKind = 0;
+            view->lastCommand = 0;
+            [view keyDown:keyEvent(forwardDeleteStr, 0)];
+            assert(view->lastKind == VIVA_TEXT_COMMAND_EVENT);
+            assert(view->lastCommand == VIVA_TEXT_DELETE_FORWARD);
+            assert(rawCount == 0 && rawEventCount == 0);
+            assert(context->handles == 0);
+            [view setDisableIME:NO];
+            view->recordEdits = NO;
+            view->recordingContext = nil;
+            [context release];
+        }
+
         // No composition session opens for such a surface, and one that does not
         // ask for that still activates the input context.
         {

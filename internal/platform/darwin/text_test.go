@@ -9,6 +9,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/input"
+	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/text"
 )
 
@@ -354,6 +355,52 @@ func TestNativeEnterRoutingSendsReturnToTheApplication(t *testing.T) {
 	// Composing: the input method keeps Return even with enterRouting on.
 	if !nativeTextInputShouldInterpretKeyEx(true, true, true, true, int(input.KeyEnter)) {
 		t.Fatal("EnterRouting took Return from an input method that is composing")
+	}
+}
+
+// A non-terminal field with DisableIME set (such as a masked Secure input)
+// maps editing keys directly to text commands so Backspace, Delete, arrows,
+// Home and End still work without invoking AppKit's input context.
+func TestNativeDisableIMEKeepsEditingKeysOnNonTerminalFields(t *testing.T) {
+	cases := []struct {
+		name         string
+		multiline    bool
+		enterRouting bool
+		mods         int
+		key          input.Key
+		want         int
+	}{
+		{"backspace", false, false, 0, input.KeyBackspace, 1},
+		{"delete", false, false, 0, input.KeyDelete, 2},
+		{"left", false, false, 0, input.KeyLeft, 3},
+		{"right", false, false, 0, input.KeyRight, 4},
+		{"shift-left", false, false, int(input.ModifierShift), input.KeyLeft, 5},
+		{"shift-right", false, false, int(input.ModifierShift), input.KeyRight, 6},
+		{"option-backspace", false, false, int(input.ModifierAlt), input.KeyBackspace, int(platform.TextDeleteWordBackward)},
+		{"option-delete", false, false, int(input.ModifierAlt), input.KeyDelete, int(platform.TextDeleteWordForward)},
+		{"command-backspace", false, false, int(input.ModifierMeta), input.KeyBackspace, int(platform.TextDeleteToLineStart)},
+		{"command-delete", false, false, int(input.ModifierMeta), input.KeyDelete, 0},
+		{"option-left", false, false, int(input.ModifierAlt), input.KeyLeft, int(platform.TextMoveWordLeft)},
+		{"option-shift-right", false, false, int(input.ModifierAlt | input.ModifierShift), input.KeyRight, int(platform.TextMoveWordRightAndModifySelection)},
+		{"command-left", false, false, int(input.ModifierMeta), input.KeyLeft, int(platform.TextMoveLineStart)},
+		{"command-right", false, false, int(input.ModifierMeta), input.KeyRight, int(platform.TextMoveLineEnd)},
+		{"home", false, false, 0, input.KeyHome, int(platform.TextMoveDocumentStart)},
+		{"end", false, false, 0, input.KeyEnd, int(platform.TextMoveDocumentEnd)},
+		{"tab", false, false, 0, input.KeyTab, 0},
+		{"escape", false, false, 0, input.KeyEscape, 0},
+		{"single-line-enter", false, false, 0, input.KeyEnter, 0},
+		{"multiline-enter", true, false, 0, input.KeyEnter, 7},
+		{"multiline-shift-enter", true, false, int(input.ModifierShift), input.KeyEnter, 9},
+		{"multiline-enter-routed", true, true, 0, input.KeyEnter, 0},
+		{"f1", false, false, 0, input.KeyF1, 0},
+	}
+	for _, tc := range cases {
+		if got := nativeTextInputDirectCommand(true, tc.multiline, tc.enterRouting, tc.mods, int(tc.key)); got != tc.want {
+			t.Errorf("%s: got %d, want %d", tc.name, got, tc.want)
+		}
+	}
+	if got := nativeTextInputDirectCommand(false, false, false, 0, int(input.KeyBackspace)); got != 0 {
+		t.Fatalf("disabled editor mapped Backspace to %d", got)
 	}
 }
 
