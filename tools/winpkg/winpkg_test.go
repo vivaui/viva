@@ -595,6 +595,31 @@ func TestRunningCheckFailsSafelyAndIsRepeatedBeforeReplacement(t *testing.T) {
 			t.Errorf("failed process query does not report unknown: %q", failure)
 		}
 	}
+	fallback := strings.Index(detect, "${If} $0 == 2")
+	rmStart := strings.Index(detect, "rstrtmgr::RmStartSession")
+	rmRegister := strings.Index(detect, "rstrtmgr::RmRegisterResources")
+	rmGetList := strings.Index(detect, "rstrtmgr::RmGetList")
+	rmEnd := strings.Index(detect, "rstrtmgr::RmEndSession")
+	if fallback < 0 || rmStart < fallback || rmRegister < rmStart || rmGetList < rmRegister || rmEnd < rmGetList {
+		t.Fatalf("IsAppRunning must fall back to Restart Manager when Toolhelp32 cannot determine the state:\n%s", detect)
+	}
+	for _, want := range []string{
+		`&w${NSIS_MAX_STRLEN} "$INSTDIR\${APP_EXE}"`,
+		`RmGetList(i r1, *i r6r6, *i r7r7, p 0, *i r8r8)`,
+		`RmGetList(i r1, *i r6r6, *i r7r7, p r9, *i r8r8)`,
+		`kernel32::GlobalAlloc(i 0x0040, i R1) p.r9`,
+		`kernel32::OpenProcess(i 0x1000, i 0, i R3) p.R4`,
+		`kernel32::QueryFullProcessImageNameW(p R4, i 0, t .R6, *i R5R5) i.R7`,
+		`${If} $R6 == "$INSTDIR\${APP_EXE}"`,
+		`kernel32::GlobalFree(p r9)`,
+	} {
+		if !strings.Contains(detect[fallback:], want) {
+			t.Errorf("Restart Manager fallback lacks %q:\n%s", want, detect[fallback:])
+		}
+	}
+	if strings.Contains(detect[fallback:], "${If} $5 == 234\n              ; ERROR_MORE_DATA") {
+		t.Errorf("Restart Manager fallback must not treat ERROR_MORE_DATA alone as a running app:\n%s", detect[fallback:])
+	}
 	wait := functionBody(t, script, "Function ${un}WaitForAppClosed")
 	if !strings.Contains(wait, `${If} $0 == 2`) || !strings.Contains(wait, `$(CHECK_APP_FAILED)`) ||
 		!strings.Contains(wait, "SetErrorLevel 1\n    Abort") {
