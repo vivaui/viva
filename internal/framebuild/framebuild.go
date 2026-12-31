@@ -444,6 +444,8 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 	// order, cell glyphs share their line's) shapes come before images and
 	// images before text.
 	ri, ti, si, xi, ii := 0, 0, 0, 0, 0
+	var triangleScratch [8]triangleRun
+	var triangleRuns []triangleRun
 	for ri < len(rectangles) || ti < len(triangles) || si < len(shadows) || xi < len(texts) || ii < len(images) {
 		// A sentinel outside the canvas order range also consumes a final MaxUint32 order.
 		kind, best := 0, uint64(1)<<32
@@ -492,11 +494,39 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 			if xi < len(texts) {
 				end = min(end, uint64(texts[xi].Order)+1)
 			}
-			for ti < len(triangles) && uint64(triangles[ti].Order) < end {
-				if !transparentTriangle(&triangles[ti]) {
-					builder.appendTriangle(&triangles[ti], triangles[ti+1:])
+			if len(triangleRuns) != 0 {
+				for len(triangleRuns) != 0 {
+					run := triangleRuns[0]
+					for ti < run.end && uint64(triangles[ti].Order) < end {
+						builder.appendVisibleTriangle(&triangles[ti], run.cut)
+						ti++
+					}
+					if ti < run.end {
+						break
+					}
+					triangleRuns = triangleRuns[1:]
+					ti = nextVisibleTriangle(triangleRuns, len(triangles))
 				}
+				break
+			}
+			for ti < len(triangles) && uint64(triangles[ti].Order) < end {
+				triangle := &triangles[ti]
 				ti++
+				if transparentTriangle(triangle) {
+					continue
+				}
+				visible, cut := builder.triangleVisibility(triangle)
+				if !visible {
+					continue
+				}
+				index := len(builder.clippedPaths)
+				if index == cap(builder.clippedPaths) && len(triangles)-ti >= index {
+					triangleRuns = builder.reserveTriangles(triangles, ti, triangleScratch[:0])
+					builder.appendVisibleTriangle(triangle, cut)
+					ti = nextVisibleTriangle(triangleRuns, len(triangles))
+					break
+				}
+				builder.appendVisibleTriangle(triangle, cut)
 			}
 		case 3:
 			builder.appendShadow(shadows[si])
@@ -673,7 +703,10 @@ func (builder *Builder) appendCellGlyphs(text gfx.Text) {
 		builder.appendRectangle(&builder.blocks[i])
 	}
 	for i := range builder.strokes {
-		builder.appendTriangle(&builder.strokes[i], nil)
+		triangle := &builder.strokes[i]
+		if visible, cut := builder.triangleVisibility(triangle); visible {
+			builder.appendVisibleTriangle(triangle, cut)
+		}
 	}
 }
 
@@ -701,20 +734,42 @@ func transparentTriangle(t *gfx.Triangle) bool {
 	return t.Color.Alpha == 0 && (!t.Shaded || t.Shade[0].Alpha == 0 && t.Shade[1].Alpha == 0)
 }
 
-// Reserve the current face and the visible part of the remaining canvas.
-// A clipped list can submit an entire document on every repaint.
-func (builder *Builder) reserveTriangles(triangles []gfx.Triangle) {
+// A triangleRun is a contiguous span of visible faces with the same scissor
+// decision. Long runs need one record, and invisible spans need none.
+type triangleRun struct {
+	first, end int
+	cut        bool
+}
+
+func nextVisibleTriangle(runs []triangleRun, end int) int {
+	if len(runs) != 0 {
+		return runs[0].first
+	}
+	return end
+}
+
+// Reserve the current face and the visible part of the remaining canvas. Keep
+// the runs for the paint-order merge so clipping is evaluated only once per
+// face, even when interleaved cell glyphs grow the buffer again.
+func (builder *Builder) reserveTriangles(triangles []gfx.Triangle, start int, runs []triangleRun) []triangleRun {
 	visible := 1
-	for i := range triangles {
+	for i := start; i < len(triangles); i++ {
 		if transparentTriangle(&triangles[i]) {
 			continue
 		}
-		if ok, _ := builder.triangleVisibility(&triangles[i]); ok {
+		if ok, cut := builder.triangleVisibility(&triangles[i]); ok {
 			visible++
+			last := len(runs) - 1
+			if last >= 0 && runs[last].end == i && runs[last].cut == cut {
+				runs[last].end++
+			} else {
+				runs = append(runs, triangleRun{first: i, end: i + 1, cut: cut})
+			}
 		}
 	}
 	builder.clippedPaths = scene.GrowShapes(builder.clippedPaths, visible)
 	builder.order = slices.Grow(builder.order, visible)
+	return runs
 }
 
 // The scissor keeps the half device pixel a feathered edge reaches
@@ -734,15 +789,8 @@ func (builder *Builder) triangleVisibility(triangle *gfx.Triangle) (visible, cut
 	return clipVisibility(bounds, triangle.ClipOf)
 }
 
-func (builder *Builder) appendTriangle(triangle *gfx.Triangle, remaining []gfx.Triangle) {
-	visible, cut := builder.triangleVisibility(triangle)
-	if !visible {
-		return
-	}
+func (builder *Builder) appendVisibleTriangle(triangle *gfx.Triangle, cut bool) {
 	index := len(builder.clippedPaths)
-	if index == cap(builder.clippedPaths) && len(remaining) >= index {
-		builder.reserveTriangles(remaining)
-	}
 	builder.order = append(builder.order, shapeRef{index: int32(index), triangle: true})
 	builder.clippedPaths = append(builder.clippedPaths, *triangle)
 	builder.clippedPaths[index].HasClip = cut

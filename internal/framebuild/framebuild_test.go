@@ -945,6 +945,45 @@ func TestTriangleRunsRespectPaintOrderAndClip(t *testing.T) {
 	}
 }
 
+func TestTriangleReservationKeepsFeatherAtClipEdgeInPaintOrder(t *testing.T) {
+	var canvas gfx.Canvas
+	canvas.SetPixelScale(1)
+	builder := New(&canvas)
+	white := gfx.RGB(255, 255, 255)
+	canvas.Clip(gfx.Rect{Width: 10, Height: 4})
+	paint := func(x float32, edges uint8) {
+		canvas.AppendTriangle(gfx.Triangle{
+			Points:   [3]gfx.Point{{X: x, Y: 1}, {X: x + 1, Y: 1}, {X: x, Y: 2}},
+			Color:    white,
+			EdgeMask: edges,
+		})
+	}
+	paint(1, 0)
+	paint(10.25, 0) // Outside without feathering.
+	paint(10.25, 7) // Only the feathered edge is inside the clip.
+	canvas.Label("middle", gfx.Rect{Width: 9, Height: 4}, gfx.TextStyle{Size: 11, Color: white})
+	paint(10.25, 7)
+	paint(2, 0)
+	canvas.Unclip()
+
+	frame, err := builder.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	faces := builder.ClippedTriangles()
+	if len(faces) != 4 || len(frame.Rectangles) != 4 {
+		t.Fatalf("kept %d triangles and drew %d shapes, want four of each", len(faces), len(frame.Rectangles))
+	}
+	for i, wantX := range []float32{1, 10.25, 10.25, 2} {
+		if wantCut := i == 1 || i == 2; faces[i].Points[0].X != wantX || faces[i].HasClip != wantCut {
+			t.Fatalf("triangle %d has x=%g and scissor=%v, want x=%g and scissor=%v", i, faces[i].Points[0].X, faces[i].HasClip, wantX, wantCut)
+		}
+	}
+	if len(frame.TextLabels) != 1 || frame.TextLabels[0].ShapesBefore != 2 {
+		t.Fatalf("label moved in paint order: %+v", frame.TextLabels)
+	}
+}
+
 // Fractional line heights (such as 18.5 for 11.5pt text) must reach the
 // backends intact so Ceil(Height * scale) and platform.TextBaseline agree with
 // gfx.Canvas.LabelBaseline at every display scale.

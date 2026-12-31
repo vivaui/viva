@@ -119,3 +119,39 @@ func TestLargeFrameReleasesOldGeometryOnTrim(t *testing.T) {
 		t.Fatalf("steady frame was rebuilt after trim: %+v, %v", again.Update, err)
 	}
 }
+
+// BenchmarkClippedFrameRevealsOneTriangle measures clipping when a full retained
+// buffer has to make room for one more visible triangle on a large canvas.
+func BenchmarkClippedFrameRevealsOneTriangle(b *testing.B) {
+	const offscreen = 100_000
+	var canvas gfx.Canvas
+	builder := New(&canvas)
+	paint := func(visible int) {
+		canvas.Reset()
+		canvas.Clip(gfx.Rect{Width: 2*float32(visible) - 0.5, Height: 4})
+		for i := range visible + offscreen {
+			x := 2 * float32(i)
+			canvas.AppendTriangle(gfx.Triangle{
+				Points:   [3]gfx.Point{{X: x, Y: 1}, {X: x + 1, Y: 1}, {X: x, Y: 2}},
+				Color:    gfx.Color{Alpha: 1},
+				EdgeMask: 7,
+			})
+		}
+		canvas.Unclip()
+	}
+	paint(512)
+	builder.applyClipping()
+	previousPaths, previousOrder := builder.clippedPaths, builder.order
+	visible := cap(previousPaths) + 1
+	paint(visible)
+
+	b.ReportAllocs()
+	for b.Loop() {
+		// Restore the full buffer so every iteration measures the overflow.
+		builder.clippedPaths, builder.order = previousPaths, previousOrder
+		builder.applyClipping()
+	}
+	if got := len(builder.ClippedTriangles()); got != visible {
+		b.Fatalf("kept %d triangles, want %d", got, visible)
+	}
+}
