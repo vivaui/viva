@@ -28,6 +28,7 @@ package datepicker
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/vivaui/viva/gfx"
@@ -40,6 +41,9 @@ type Labels struct {
 	Months [12]string
 	// Weekdays are the short names of the days of the week, Sunday first.
 	Weekdays [7]string
+	// Title is what a month is called above its days, with {month} and {year} where they
+	// go; "{month} {year}" when it is empty.
+	Title string
 	// Previous and Next name the buttons that move to the month before and after.
 	Previous, Next string
 }
@@ -138,7 +142,9 @@ func (d *DatePicker) Layout(layout string) *DatePicker {
 
 // Labels gives the words of the month and its buttons in another language.
 func (d *DatePicker) Labels(labels Labels) *DatePicker {
-	d.labels, d.titleText, d.shownText = labels, "", ""
+	if labels != d.labels {
+		d.labels, d.titleText, d.shownText = labels, "", ""
+	}
 	return d
 }
 
@@ -331,7 +337,11 @@ func (d *DatePicker) View(label string, value *time.Time) ui.Box {
 func (d *DatePicker) month(label string) {
 	if !monthStart(d.cursor).Equal(d.titleMonth) || d.titleText == "" {
 		d.titleMonth = monthStart(d.cursor)
-		d.titleText = d.labels.Months[d.cursor.Month()-1] + " " + strconv.Itoa(d.cursor.Year())
+		title := d.labels.Title
+		if title == "" {
+			title = "{month} {year}"
+		}
+		d.titleText = strings.NewReplacer("{month}", d.labels.Months[d.cursor.Month()-1], "{year}", strconv.Itoa(d.cursor.Year())).Replace(title)
 	}
 	ui.Column().Gap(4).Children(func() {
 		ui.Row().Items(ui.Center).Children(func() {
