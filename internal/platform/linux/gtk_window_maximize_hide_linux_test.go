@@ -106,3 +106,120 @@ func TestGTKHideAndShowDoesNotMaximizeNormalWindow(t *testing.T) {
 		t.Fatalf("calls = %v, want %v", calls, wantCalls)
 	}
 }
+
+func TestGTKX11HideAndShowIgnoresSynthesizedUnwithdrawMaximize(t *testing.T) {
+	var maximizeEvents []bool
+	visible := int32(1)
+	g := &gtkLibrary{
+		widgetHide:      func(uintptr) { visible = 0 },
+		widgetIsVisible: func(uintptr) int32 { return visible },
+		windowMaximize:  func(uintptr) {},
+		widgetShowAll:   func(uintptr) { visible = 1 },
+	}
+	w := &gtkWindow{
+		app:       &gtkApplication{g: g, wayland: false},
+		g:         g,
+		toplevel:  17,
+		maximized: true,
+		config: platform.Config{
+			OnMaximize: func(maximized bool) { maximizeEvents = append(maximizeEvents, maximized) },
+		},
+	}
+
+	w.hide()
+	w.stateChanged(&gdkEventWindowState{
+		Changed: gdkWindowStateWithdrawn | gdkWindowStateMaximized,
+		New:     gdkWindowStateWithdrawn,
+	})
+	w.show()
+
+	// On GNOME/X11, the first event clearing WITHDRAWN already carries a
+	// synthesized MAXIMIZED bit before the WM's _NET_WM_STATE updates arrive.
+	w.stateChanged(&gdkEventWindowState{
+		Changed: gdkWindowStateWithdrawn | gdkWindowStateMaximized,
+		New:     gdkWindowStateMaximized,
+	})
+	if !w.maximized || len(maximizeEvents) != 0 || !w.maximizePending {
+		t.Fatalf("after synthesized unwithdraw: maximized=%t events=%v pending=%t, want true, no events, pending",
+			w.maximized, maximizeEvents, w.maximizePending)
+	}
+
+	// Transient WM clear right after the synthesized unwithdraw must be suppressed.
+	w.stateChanged(&gdkEventWindowState{
+		Changed: gdkWindowStateMaximized,
+		New:     0,
+	})
+	if !w.maximized || len(maximizeEvents) != 0 || !w.maximizePending {
+		t.Fatalf("after transient WM clear: maximized=%t events=%v pending=%t, want true, no events, pending",
+			w.maximized, maximizeEvents, w.maximizePending)
+	}
+
+	// Real post-map WM confirmation clears the pending guard.
+	w.stateChanged(&gdkEventWindowState{
+		Changed: gdkWindowStateMaximized,
+		New:     gdkWindowStateMaximized,
+	})
+	if !w.maximized || len(maximizeEvents) != 0 || w.maximizePending {
+		t.Fatalf("after WM confirm: maximized=%t events=%v pending=%t, want true, no events, not pending",
+			w.maximized, maximizeEvents, w.maximizePending)
+	}
+
+	// Subsequent user/desktop unmaximize is honored.
+	w.stateChanged(&gdkEventWindowState{
+		Changed: gdkWindowStateMaximized,
+		New:     0,
+	})
+	if w.maximized || !slices.Equal(maximizeEvents, []bool{false}) {
+		t.Fatalf("after desktop unmaximize: maximized=%t events=%v, want false and [false]",
+			w.maximized, maximizeEvents)
+	}
+}
+
+func TestGTKWaylandHideAndShowAllowsDesktopUnmaximizeWhenMaximizedSurvives(t *testing.T) {
+	var maximizeEvents []bool
+	visible := int32(1)
+	g := &gtkLibrary{
+		widgetHide:      func(uintptr) { visible = 0 },
+		widgetIsVisible: func(uintptr) int32 { return visible },
+		windowMaximize:  func(uintptr) {},
+		widgetShowAll:   func(uintptr) { visible = 1 },
+	}
+	w := &gtkWindow{
+		app:       &gtkApplication{g: g, wayland: true},
+		g:         g,
+		toplevel:  17,
+		maximized: true,
+		config: platform.Config{
+			OnMaximize: func(maximized bool) { maximizeEvents = append(maximizeEvents, maximized) },
+		},
+	}
+
+	w.hide()
+	// On Wayland, MAXIMIZED can survive withdrawal in GDK's state mask.
+	w.stateChanged(&gdkEventWindowState{
+		Changed: gdkWindowStateWithdrawn,
+		New:     gdkWindowStateWithdrawn | gdkWindowStateMaximized,
+	})
+	w.show()
+
+	// Unwithdrawing with MAXIMIZED still set releases the guard even though GDK
+	// emits no separate Changed: MAXIMIZED confirmation event.
+	w.stateChanged(&gdkEventWindowState{
+		Changed: gdkWindowStateWithdrawn,
+		New:     gdkWindowStateMaximized,
+	})
+	if !w.maximized || len(maximizeEvents) != 0 || w.maximizePending {
+		t.Fatalf("after unwithdraw with MAXIMIZED set: maximized=%t events=%v pending=%t, want true, no events, not pending",
+			w.maximized, maximizeEvents, w.maximizePending)
+	}
+
+	// Next real desktop unmaximize must not be discarded.
+	w.stateChanged(&gdkEventWindowState{
+		Changed: gdkWindowStateMaximized,
+		New:     0,
+	})
+	if w.maximized || !slices.Equal(maximizeEvents, []bool{false}) {
+		t.Fatalf("after desktop unmaximize: maximized=%t events=%v, want false and [false]",
+			w.maximized, maximizeEvents)
+	}
+}
