@@ -25,10 +25,13 @@ window thread; use thread-safe Window methods or store an event and call an
 Invalidator. On macOS, register and release bindings on the main thread or
 while the main event loop is running.
 
-Keys are ASCII letters/digits, F1–F24, Space, Enter, Escape or Tab; at least one
-modifier is required. Windows reserves F12 for debuggers and reports an error.
+Keys are ASCII letters/digits, F1–F24, Space, Enter, Escape, Tab or one of the
+punctuation keys `` ` - = [ ] \ ; ' , . / ``, named by its unshifted character; at
+least one modifier is required. Windows uses US key positions for punctuation,
+and reserves F12 for debuggers and reports an error.
 Conflicts are returned to the caller, so it can retain the previous setting.
-macOS supports F1–F20 and uses ANSI key positions for letters and digits.
+macOS supports F1–F20 and uses ANSI key positions for letters, digits and
+punctuation.
 Linux resolves keycodes at registration using the current X keyboard map and
 uses the usual X11 Alt (Mod1) and Super (Mod4) masks. Native Wayland and other
 backends return `app.ErrUnsupported`. XWayland cannot provide desktop-wide

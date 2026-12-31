@@ -35,7 +35,7 @@ func RegisterGlobalShortcut(modifiers gfx.Modifiers, symbol uint32, pressed func
 	}
 	key := shortcutKeycode(&w.keymap, symbol)
 	if key == 0 {
-		return nil, fmt.Errorf("linux: global shortcut key is absent from the X keyboard map")
+		return nil, fmt.Errorf("linux: global shortcut key is absent from the X keyboard map at a supported level")
 	}
 	var grab func(uintptr, uint8, uint32, uint16, uint8, uint8, uint8) xcbVoidCookie
 	var ungrab func(uintptr, uint8, uint32, uint16) xcbVoidCookie
@@ -126,8 +126,22 @@ func shortcutModifierMask(modifiers gfx.Modifiers) (mask uint16) {
 }
 
 func shortcutKeycode(keymap *xcbKeymap, symbol uint32) uint8 {
+	// A punctuation key names its unshifted character. Grabbing a shifted or
+	// AltGr symbol's keycode with the caller's mask would bind a different key.
+	unshifted := false
+	switch symbol {
+	case '`', '-', '=', '[', ']', '\\', ';', '\'', ',', '.', '/':
+		unshifted = true
+	}
 	for code := int(keymap.first); code <= int(keymap.last); code++ {
 		keys := keymap.symbols(uint8(code))
+		if unshifted {
+			if pickKeysym(keys, 0, false, false, false, false) == symbol ||
+				pickKeysym(keys, 1, false, false, false, false) == symbol {
+				return uint8(code)
+			}
+			continue
+		}
 		for _, value := range keys {
 			if value == symbol {
 				return uint8(code)

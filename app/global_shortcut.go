@@ -54,7 +54,8 @@ func normalizeGlobalShortcut(s GlobalShortcut) (GlobalShortcut, error) {
 		}
 	}
 	switch s.Key {
-	case "SPACE", "ENTER", "ESCAPE", "TAB":
+	case "SPACE", "ENTER", "ESCAPE", "TAB",
+		"`", "-", "=", "[", "]", "\\", ";", "'", ",", ".", "/":
 		return s, nil
 	}
 	return s, fmt.Errorf("app: unsupported global shortcut key %q", s.Key)
