@@ -1,6 +1,9 @@
 package windows
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestTextTableScratchReusesNormalLinesAndDropsOversizedBuffers(t *testing.T) {
 	engine := &textEngine{}
@@ -29,5 +32,17 @@ func TestTextTableScratchReusesNormalLinesAndDropsOversizedBuffers(t *testing.T)
 	}
 	if cap(engine.clusterScratch) > retainedTextTableScratch {
 		t.Fatalf("oversized cluster scratch was retained at cap %d", cap(engine.clusterScratch))
+	}
+}
+
+func TestTextTableScratchClearsSurrogateInterior(t *testing.T) {
+	var engine textEngine
+	engine.caretOffsets("abcd")
+	byteAt, unitAt := engine.caretOffsets("a😀z")
+	if want := []int32{0, 1, 0, 5, 6}; !slices.Equal(byteAt, want) {
+		t.Fatalf("UTF-16 to byte map = %v, want %v", byteAt, want)
+	}
+	if unitAt[0] != 0 || unitAt[1] != 1 || unitAt[5] != 3 || unitAt[6] != 4 {
+		t.Fatalf("byte to UTF-16 map at rune boundaries = %v", unitAt)
 	}
 }

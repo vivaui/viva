@@ -544,24 +544,8 @@ func (engine *textEngine) ensureTables(line *shapedLine, value string) error {
 		boxWidth: make([]float32, n+1),
 		bidi:     bidi.NeedsBidi(value),
 	}
-	// The byte offset of every UTF-16 unit, and back: DirectWrite counts in UTF-16.
-	units := 0
-	for _, r := range value {
-		units += utf16.RuneLen(r)
-	}
-	byteAt := engine.scratchInt32(&engine.byteScratch, units+1)
-	unitAt := engine.scratchInt32(&engine.unitScratch, n+1)
-	unit := 0
-	for at, r := range value {
-		unitAt[at] = int32(unit)
-		byteAt[unit] = int32(at)
-		width := utf16.RuneLen(r)
-		if width < 1 {
-			width = 1
-		}
-		unit += width
-	}
-	unitAt[n], byteAt[unit] = int32(unit), int32(n)
+	byteAt, unitAt := engine.caretOffsets(value)
+	units := len(byteAt) - 1
 
 	if !tables.bidi && engine.clusterTables(line, tables, byteAt) {
 		line.tables = tables
@@ -627,7 +611,33 @@ func (engine *textEngine) ensureTables(line *shapedLine, value string) error {
 	return nil
 }
 
-const retainedTextTableScratch = 1 << 20
+func (engine *textEngine) caretOffsets(value string) (byteAt, unitAt []int32) {
+	// The byte offset of every UTF-16 unit, and back: DirectWrite counts in UTF-16.
+	n, units := len(value), 0
+	for _, r := range value {
+		units += utf16.RuneLen(r)
+	}
+	byteAt = engine.scratchInt32(&engine.byteScratch, units+1)
+	unitAt = engine.scratchInt32(&engine.unitScratch, n+1)
+	unit := 0
+	for at, r := range value {
+		unitAt[at] = int32(unit)
+		byteAt[unit] = int32(at)
+		width := utf16.RuneLen(r)
+		if width == 2 {
+			// A native boundary inside a surrogate pair must still be
+			// rejected when the buffer held a shorter-width rune last time.
+			byteAt[unit+1] = 0
+		}
+		unit += width
+	}
+	unitAt[n], byteAt[unit] = int32(unit), int32(n)
+	return byteAt, unitAt
+}
+
+// Bound the singleton's two int32 buffers and cluster buffer to 256 KiB
+// in total. This still reuses scratch for the 10,200-character caret benchmark.
+const retainedTextTableScratch = 16 * 1024
 
 func (engine *textEngine) scratchInt32(slot *[]int32, length int) []int32 {
 	if length > retainedTextTableScratch {
