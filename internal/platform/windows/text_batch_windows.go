@@ -217,6 +217,9 @@ func (batch *labelBatch) draw(renderer *renderer, items []labelBatchItem, pack b
 		} else {
 			coverageOfPixelsIn(pixels, scratch, item.x, item.y, item.width, item.height, item.drawLight)
 		}
+		if rasterizer.engine.thicken.Load() {
+			platform.ThickenCoverage(pixels, item.lcd, &item.label.label)
+		}
 		item.label.lcd = item.lcd
 		item.label.spans = item.label.spans[:0]
 		if err := renderer.uploadLabel(item.label, pixels, item.scale, item.skip, item.width, item.height); err != nil {

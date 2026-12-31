@@ -125,6 +125,7 @@ type textEngine struct {
 	fallbackRev uint32
 	// generation moves whenever a line shapes differently from before (gfx.FontFamilyAware).
 	generation atomic.Uint32
+	thicken    atomic.Bool
 
 	rasterMu sync.Mutex
 	raster   *directRasterizer

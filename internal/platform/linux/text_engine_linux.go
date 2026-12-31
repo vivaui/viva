@@ -72,6 +72,7 @@ type textEngine struct {
 	fallbacks []string
 	// generation moves whenever a line shapes differently from before (gfx.FontFamilyAware).
 	generation atomic.Uint32
+	thicken    atomic.Bool
 
 	strong, weak, cell pangoRectangle
 	clusters           []pangoCluster // scratch for clusterTablesLocked

@@ -788,6 +788,9 @@ func (services *textServices) draw(label platform.TextLabel, scale float32, skip
 	}
 	services.surfaceFlush(surface)
 	runtime.KeepAlive(pixels)
+	if engine := sharedTextEngine(); engine != nil && engine.thicken.Load() && platform.ThickenCoverage(pixels, lcd, &label) {
+		return pixels, nil
+	}
 	if lcd {
 		for index := 0; index+3 < len(pixels); index += 4 {
 			pixels[index+3] = byte((uint32(pixels[index+2])*77 + uint32(pixels[index+1])*151 + uint32(pixels[index])*28 + 128) >> 8)
