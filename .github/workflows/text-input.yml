@@ -239,7 +239,7 @@ jobs:
         run: go test ./internal/platform/windows -run 'TestAPlainSpaceIsOneCharacter|TestATerminalGetsEditingKeysAndChordsAsRawKeys' -v -count=1
       - name: Windows fixed-pitch text
         if: runner.os == 'Windows'
-        run: go test ./internal/platform/windows -run '^TestFixedPitchTrailingSpacesDoNotStretchText$' -v -count=1
+        run: go test ./internal/platform/windows -run '^(TestFixedPitchTrailingSpacesDoNotStretchText|TestClusterTablesMatchHitTesting|TestTextTableScratch.*)$' -bench '^BenchmarkLongLineCarets$' -benchmem -v -count=1
       - name: Windows window placement
         if: runner.os == 'Windows'
         run: go test ./internal/platform/windows -run 'TestPlacedFrame' -v -count=1

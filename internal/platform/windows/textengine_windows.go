@@ -107,7 +107,14 @@ type textEngine struct {
 	italicCache *textcache.Cache[*shapedLine]
 	hit         hitMetrics
 	ranges      [4]hitMetrics
-	fittedGrid  directRasterizer // format and fallback cache; no rendering targets
+	// scratch is reused while building caret tables. The Linux backend already
+	// follows this pattern. Keeping the Windows path allocation-free for the
+	// visible lines matters on CJK EOF editing, where the same rows are shaped
+	// after every caret move.
+	clusterScratch []clusterMetrics
+	byteScratch    []int32
+	unitScratch    []int32
+	fittedGrid     directRasterizer // format and fallback cache; no rendering targets
 	// family is the family the interface's text is shaped in, "" for Segoe UI,
 	// the interface font Windows ships. Guarded by mu; a change forgets the cache.
 	family string
@@ -537,26 +544,10 @@ func (engine *textEngine) ensureTables(line *shapedLine, value string) error {
 		boxWidth: make([]float32, n+1),
 		bidi:     bidi.NeedsBidi(value),
 	}
-	// The byte offset of every UTF-16 unit, and back: DirectWrite counts in UTF-16.
-	units := 0
-	for _, r := range value {
-		units += utf16.RuneLen(r)
-	}
-	byteAt := make([]int32, units+1)
-	unitAt := make([]int32, n+1)
-	unit := 0
-	for at, r := range value {
-		unitAt[at] = int32(unit)
-		byteAt[unit] = int32(at)
-		width := utf16.RuneLen(r)
-		if width < 1 {
-			width = 1
-		}
-		unit += width
-	}
-	unitAt[n], byteAt[unit] = int32(unit), int32(n)
+	byteAt, unitAt := engine.caretOffsets(value)
+	units := len(byteAt) - 1
 
-	if !tables.bidi && line.clusterTables(tables, byteAt) {
+	if !tables.bidi && engine.clusterTables(line, tables, byteAt) {
 		line.tables = tables
 		return nil
 	}
@@ -620,14 +611,52 @@ func (engine *textEngine) ensureTables(line *shapedLine, value string) error {
 	return nil
 }
 
+func (engine *textEngine) caretOffsets(value string) (byteAt, unitAt []int32) {
+	// The byte offset of every UTF-16 unit, and back: DirectWrite counts in UTF-16.
+	n, units := len(value), 0
+	for _, r := range value {
+		units += utf16.RuneLen(r)
+	}
+	byteAt = engine.scratchInt32(&engine.byteScratch, units+1)
+	unitAt = engine.scratchInt32(&engine.unitScratch, n+1)
+	unit := 0
+	for at, r := range value {
+		unitAt[at] = int32(unit)
+		byteAt[unit] = int32(at)
+		width := utf16.RuneLen(r)
+		if width == 2 {
+			// A native boundary inside a surrogate pair must still be
+			// rejected when the buffer held a shorter-width rune last time.
+			byteAt[unit+1] = 0
+		}
+		unit += width
+	}
+	unitAt[n], byteAt[unit] = int32(unit), int32(n)
+	return byteAt, unitAt
+}
+
+// Bound the singleton's two int32 buffers and cluster buffer to 256 KiB
+// in total. This still reuses scratch for the 10,200-character caret benchmark.
+const retainedTextTableScratch = 16 * 1024
+
+func (engine *textEngine) scratchInt32(slot *[]int32, length int) []int32 {
+	if length > retainedTextTableScratch {
+		return make([]int32, length)
+	}
+	if cap(*slot) < length {
+		*slot = make([]int32, length)
+	}
+	return (*slot)[:length]
+}
+
 // clusterTables fills the tables of a left-to-right line from its clusters'
 // advances, which DirectWrite hands over in one call. Asking for the caret of each
 // cluster instead has it walk the line from the start every time, 30 ms for a line
 // of ten thousand characters. It reports false when the clusters do not add up to
 // the line, with the tables partly written.
-func (line *shapedLine) clusterTables(tables *lineTables, byteAt []int32) bool {
+func (engine *textEngine) clusterTables(line *shapedLine, tables *lineTables, byteAt []int32) bool {
 	units := len(byteAt) - 1
-	clusters := make([]clusterMetrics, units)
+	clusters := engine.scratchClusterMetrics(units)
 	var count uint32
 	if err := hresult(comCall3(line.layout, writeGetClusterMetrics, uintptr(unsafe.Pointer(&clusters[0])), uintptr(units), uintptr(unsafe.Pointer(&count)))); err != nil || int(count) > units {
 		return false
@@ -655,6 +684,16 @@ func (line *shapedLine) clusterTables(tables *lineTables, byteAt []int32) bool {
 	last := byteAt[units]
 	tables.cluster[last], tables.caret[last] = last, float32(x)
 	return unit == units
+}
+
+func (engine *textEngine) scratchClusterMetrics(length int) []clusterMetrics {
+	if length > retainedTextTableScratch {
+		return make([]clusterMetrics, length)
+	}
+	if cap(engine.clusterScratch) < length {
+		engine.clusterScratch = make([]clusterMetrics, length)
+	}
+	return engine.clusterScratch[:length]
 }
 
 func nextRuneStart(value string, from int) int {
