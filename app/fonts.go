@@ -245,8 +245,9 @@ func SetInterfaceFontFallbacks(families ...string) bool {
 // macOS applies it with CoreText's font smoothing, which is what the system's own text looks
 // like. The process starts at the weight the platform's own text has — on macOS the user's
 // font smoothing, elsewhere the font's own outlines — and this call is the application's
-// explicit choice from then on, as a terminal with a font-thicken option makes. Windows and
-// Linux rasterize text their own way with no such knob, and a browser's page follows its
+// explicit choice from then on, as a terminal with a font-thicken option makes. Linux increases
+// the coverage of antialiased edges on opaque single-color labels. Windows
+// has no such knob, and a browser's page follows its
 // document, so their engines do not offer it: the call reports false and draws what it drew
 // before.
 //
