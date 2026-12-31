@@ -13,3 +13,11 @@ type Clipboard interface {
 	// one (X11, Wayland), which a middle click pastes; elsewhere it does nothing.
 	SetPrimarySelection(text string) error
 }
+
+// AsyncClipboard is an optional clipboard capability for page hosts.
+// Start the operation in the user gesture. A start error means done is not
+// called. The host delivers completion on the page thread, outside paint.
+type AsyncClipboard interface {
+	ClipboardTextAsync(done func(string, error)) error
+	SetClipboardTextAsync(value string, done func(error)) error
+}

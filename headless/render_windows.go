@@ -13,11 +13,11 @@ import (
 // renderer keeps one Direct3D offscreen renderer, recreated when the frame's
 // size, scale or clear color changes.
 type renderer struct {
-	offscreen        *windows.Offscreen
-	width, height    int
-	scale            float64
-	clear            app.Color
-	lowMemoryUploads bool
+	offscreen     *windows.Offscreen
+	width, height int
+	scale         float64
+	clear         app.Color
+	legacyUploads bool
 }
 
 // rendererAvailable says whether this build can draw screenshots.
@@ -32,7 +32,7 @@ const defaultScale = 2
 const rendererAvailable = true
 
 func newRenderer(config app.Config) *renderer {
-	return &renderer{lowMemoryUploads: config.D3D11LowMemoryUploads}
+	return &renderer{legacyUploads: config.D3D11LegacyUploads}
 }
 
 func (r *renderer) close() {
@@ -47,8 +47,8 @@ func (r *renderer) render(snapshot app.Snapshot, scale float64) (*image.RGBA, er
 		r.close()
 		offscreen, err := windows.NewOffscreenWithConfig(platform.Config{
 			Width: snapshot.Width, Height: snapshot.Height,
-			ClearColor:            platform.Color{Red: snapshot.Clear.Red, Green: snapshot.Clear.Green, Blue: snapshot.Clear.Blue, Alpha: snapshot.Clear.Alpha},
-			D3D11LowMemoryUploads: r.lowMemoryUploads,
+			ClearColor:         platform.Color{Red: snapshot.Clear.Red, Green: snapshot.Clear.Green, Blue: snapshot.Clear.Blue, Alpha: snapshot.Clear.Alpha},
+			D3D11LegacyUploads: r.legacyUploads,
 		}, scale)
 		if err != nil {
 			return nil, err

@@ -1,8 +1,11 @@
 package base
 
 import (
+	"errors"
+
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"github.com/vivaui/viva/window"
 )
 
 // EditMenuLabels are the words of the menu a TextField or TextArea opens on a
@@ -77,54 +80,223 @@ func (p *Page) declareEditMenu(entry *fieldEntry, labels EditMenuLabels) {
 
 	field, id := entry.field, entry.ID
 	contextMenuTarget(Box{}, entry, 0, nil, func(menu *MenuItems) {
-		// Keep the edit session through the paint that returns focus after
-		// a menu action. Field declarations run before the menu is built.
 		entry.menuActive = true
-		editor := field.ensure()
-		// The item chosen acts on this field and leaves the keyboard on it, in the
-		// paint after the menu has closed: a menu in a Dialog gives the keyboard back
-		// to where it was only while the menu's own scope still traps it.
-		chosen := func() bool {
-			p.editFocus = id
-			return true
-		}
-		selection := editor.Selection()
-		_, composing := editor.Composition()
-		selected := selection.Start != selection.End && editor.SelectionCount() == 1 && !composing
-		editable := !readOnly && !composing
-		if !secure {
-			if menu.Item(labels.Cut).Keys(Primary, "x").Disabled(!selected || !editable).Clicked() && chosen() {
-				if p.clipboard.SetClipboardText(selectedText(editor, selection)) == nil {
-					editor.Paste("")
+		p.editorMenuRows(menu, labels, id, field.ensure(), true, EditorMenuOptions{
+			Resolve: func() *text.Editor {
+				if live := p.liveField(id); live == entry && live.field == field &&
+					live.editMenu && live.readOnly == readOnly && live.secure == secure && !live.disabled {
+					return field.editor
 				}
-			}
-			if menu.Item(labels.Copy).Keys(Primary, "c").Disabled(!selected).Clicked() && chosen() {
-				_ = p.clipboard.SetClipboardText(selectedText(editor, selection))
-			}
-		}
-		if menu.Item(labels.Paste).Keys(Primary, "v").Disabled(!editable).Clicked() && chosen() {
-			value, err := p.clipboard.ClipboardText()
-			if err != nil {
-				value = ""
-			}
-			folded := value
-			if !entry.area {
-				folded = text.SingleLine(value)
-			}
-			switch paste := p.fieldPaste(id); {
-			case value != "" && folded == "":
-				// None of the text is left on one line: there is nothing to paste.
-			case paste != nil && paste(folded):
-				// Box.OnPaste took it, as it takes a paste from the keyboard.
-			case folded != "":
-				editor.Paste(folded)
-			}
-		}
-		menu.Separator()
-		if menu.Item(labels.SelectAll).Keys(Primary, "a").Disabled(editor.RuneCount() == 0 || composing).Clicked() && chosen() {
-			editor.SetSelection(text.Range{Start: 0, End: editor.RuneCount()})
+				return nil
+			},
+			ReadOnly: readOnly, Secure: secure, SingleLine: !entry.area,
+			Paste: func(value string) bool {
+				paste := p.fieldPaste(id)
+				return paste != nil && paste(value)
+			},
+		})
+	})
+}
+
+// EditorMenuOptions connects the standard menu to a caller-drawn text surface.
+// Resolve must return the editor that currently owns the target, or nil when
+// the target is inactive. Changed reports an accepted edit or selection.
+type EditorMenuOptions struct {
+	Resolve                      func() *text.Editor
+	Changed                      func()
+	Paste                        func(string) bool
+	ReadOnly, Secure, SingleLine bool
+}
+
+// EditorMenu attaches the standard edit menu to a caller-drawn text surface.
+// A host with a native editing menu keeps that menu for writable surfaces.
+func EditorMenu(target Box, options EditorMenuOptions) {
+	c := current()
+	page, canvas := c.page, c.f.Surface
+	if options.Resolve == nil || page.clipboard == nil || canvas == nil ||
+		(canvas.NativeTextMenu() && !options.ReadOnly) {
+		return
+	}
+	id := target.N().ID
+	var labels EditMenuLabels
+	if page.config.EditMenu != nil {
+		labels = *page.config.EditMenu
+	}
+	labels = labels.WithDefaults()
+	ContextMenu(target, func(menu *MenuItems) {
+		if editor := options.Resolve(); editor != nil {
+			page.editorMenuRows(menu, labels, id, editor, false, options)
 		}
 	})
+}
+
+// EditorMenuItems adds the standard clipboard and selection rows to a richer
+// editor context menu. The caller supplies the same target it used for the menu.
+func EditorMenuItems(menu *MenuItems, id gfx.ID, options EditorMenuOptions) {
+	page := current().page
+	if options.Resolve == nil {
+		return
+	}
+	if editor := options.Resolve(); editor != nil {
+		var labels EditMenuLabels
+		if page.config.EditMenu != nil {
+			labels = *page.config.EditMenu
+		}
+		page.editorMenuRows(menu, labels.WithDefaults(), id, editor, false, options)
+	}
+}
+
+func (p *Page) editorMenuRows(menu *MenuItems, labels EditMenuLabels, id gfx.ID, editor *text.Editor, multiPaste bool, options EditorMenuOptions) {
+	selection := editor.Selection()
+	_, composing := editor.Composition()
+	single := editor.SelectionCount() == 1 && !composing
+	selected := selection.Start != selection.End && single && p.clipboard != nil
+	if !options.Secure {
+		if menu.Item(labels.Cut).Keys(Primary, "x").Disabled(!selected || options.ReadOnly).Clicked() {
+			p.editFocus = id
+			p.editMenuCut(id, editor, options, selectedText(editor, selection))
+		}
+		if menu.Item(labels.Copy).Keys(Primary, "c").Disabled(!selected).Clicked() {
+			p.editFocus = id
+			p.WriteClipboardText(selectedText(editor, selection))
+		}
+	}
+	if menu.Item(labels.Paste).Keys(Primary, "v").Disabled(composing || !single && !multiPaste || options.ReadOnly || p.clipboard == nil).Clicked() {
+		p.editFocus = id
+		p.editMenuPaste(id, editor, options)
+	}
+	menu.Separator()
+	if menu.Item(labels.SelectAll).Keys(Primary, "a").Disabled(editor.RuneCount() == 0 || composing).Clicked() {
+		p.editFocus = id
+		editor.SetSelection(text.Range{End: editor.RuneCount()})
+		if options.Changed != nil {
+			options.Changed()
+		}
+	}
+}
+
+func (p *Page) editMenuCut(id gfx.ID, editor *text.Editor, options EditorMenuOptions, value string) {
+	apply := func() {
+		editor.Paste("")
+		if options.Changed != nil {
+			options.Changed()
+		}
+	}
+	if clipboard, ok := p.clipboard.(window.AsyncClipboard); ok {
+		edit := p.beginClipboardEdit(id, editor)
+		if err := clipboard.SetClipboardTextAsync(value, func(err error) {
+			if p.finishClipboardEdit(err, edit, options.Resolve) {
+				apply()
+				p.wakeClipboardEdit()
+			}
+		}); err != nil {
+			p.finishClipboardEdit(err, edit, options.Resolve)
+		}
+	} else if err := p.clipboard.SetClipboardText(value); err != nil {
+		p.clipboardFailed(err)
+	} else {
+		apply()
+	}
+}
+
+func (p *Page) editMenuPaste(id gfx.ID, editor *text.Editor, options EditorMenuOptions) {
+	apply := func(value string) {
+		folded := value
+		if options.SingleLine {
+			folded = text.SingleLine(value)
+		}
+		if value != "" && folded == "" {
+			return
+		}
+		if options.Paste != nil && options.Paste(folded) {
+			return
+		}
+		if folded != "" {
+			editor.Paste(folded)
+			if options.Changed != nil {
+				options.Changed()
+			}
+		}
+	}
+	if clipboard, ok := p.clipboard.(window.AsyncClipboard); ok {
+		edit := p.beginClipboardEdit(id, editor)
+		if err := clipboard.ClipboardTextAsync(func(value string, err error) {
+			if p.finishClipboardEdit(err, edit, options.Resolve) {
+				apply(value)
+				p.wakeClipboardEdit()
+			}
+		}); err != nil {
+			p.finishClipboardEdit(err, edit, options.Resolve)
+		}
+	} else if value, err := p.clipboard.ClipboardText(); err != nil {
+		p.clipboardFailed(err)
+	} else {
+		apply(value)
+	}
+}
+
+type pendingClipboardEdit struct {
+	id   gfx.ID
+	edit text.DeferredEdit
+}
+
+func (p *Page) beginClipboardEdit(id gfx.ID, editor *text.Editor) *pendingClipboardEdit {
+	next := &pendingClipboardEdit{id: id, edit: editor.BeginDeferredEdit()}
+	p.clipboardEdit = next
+	return next
+}
+
+func (p *Page) finishClipboardEdit(err error, pending *pendingClipboardEdit, resolve func() *text.Editor) bool {
+	if p.closed || p.clipboardEdit != pending {
+		return false
+	}
+	p.clipboardEdit = nil
+	if err != nil {
+		p.clipboardFailed(err)
+		return false
+	}
+	if p.View.Frame == nil || p.View.Frame.Surface == nil ||
+		p.View.Frame.Surface.Focused() != pending.id && p.editFocus != pending.id {
+		return false
+	}
+	return pending.edit.Take(resolve())
+}
+
+func (p *Page) wakeClipboardEdit() {
+	if p.invalidator != nil {
+		p.invalidator.Invalidate()
+	}
+}
+
+func (p *Page) clipboardFailed(err error) {
+	if !p.closed && p.config.OnClipboardError != nil {
+		p.config.OnClipboardError(err)
+	}
+}
+
+// ErrNoClipboard is returned for a page without a text clipboard.
+var ErrNoClipboard = errors.New("ui: the page's host offers no clipboard")
+
+// WriteClipboardText starts writing text from the current user gesture.
+// A delayed failure is delivered through PageConfig.OnClipboardError.
+func (p *Page) WriteClipboardText(value string) error {
+	if p.clipboard == nil {
+		return ErrNoClipboard
+	}
+	var err error
+	if clipboard, ok := p.clipboard.(window.AsyncClipboard); ok {
+		err = clipboard.SetClipboardTextAsync(value, func(err error) {
+			if err != nil {
+				p.clipboardFailed(err)
+			}
+		})
+	} else {
+		err = p.clipboard.SetClipboardText(value)
+	}
+	if err != nil {
+		p.clipboardFailed(err)
+	}
+	return err
 }
 
 // selectedText is the text of selection, a range of runes of editor.

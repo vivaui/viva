@@ -7,6 +7,6 @@ require (
 	github.com/vivaui/viva v0.0.0
 )
 
-require golang.org/x/image v0.23.0 // indirect
+require golang.org/x/image v0.49.0 // indirect
 
 replace github.com/vivaui/viva => ../..

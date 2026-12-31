@@ -1111,3 +1111,18 @@ func TestAccessibilitySetNumberPressesTheSlidersOwnKeys(t *testing.T) {
 		t.Fatalf("keys = %v, want End", keys)
 	}
 }
+
+func TestClipboardChordBelongsToTheBrowserTextEditor(t *testing.T) {
+	for _, primary := range []gfx.Modifiers{gfx.ModifierControl, gfx.ModifierMeta} {
+		for _, key := range []string{"c", "x", "v"} {
+			if !clipboardTextChord(key, primary, primary) ||
+				clipboardTextChord(key, primary|gfx.ModifierAlt, primary) ||
+				clipboardTextChord(key, 0, primary) {
+				t.Fatalf("wrong ownership of %v+%s", primary, key)
+			}
+		}
+		if clipboardTextChord("f", primary, primary) {
+			t.Fatal("clipboard handling intercepted Find")
+		}
+	}
+}

@@ -311,15 +311,13 @@ func (v *View) Declare(spec Spec) ui.Box {
 	}
 	if control.Shortcut(ui.Primary, "c") && v.Has() {
 		text, copy := v.Text(), spec.Copy
-		clipboard := ui.CurrentPage().Clipboard()
+		page := ui.CurrentPage()
 		ui.After(func() {
 			if copy != nil {
 				copy(text)
 				return
 			}
-			if clipboard != nil {
-				_ = clipboard.SetClipboardText(text)
-			}
+			_ = page.WriteClipboardText(text)
 		})
 	}
 	if control.Shortcut(ui.Primary, "a") {

@@ -154,11 +154,12 @@ func TestSelectOpensChoosesAndClosesThroughItsClicks(t *testing.T) {
 			})
 		})
 	}
-	click := func(index int) {
+	click := func(index int) gfx.ID {
 		canvas := testCanvas()
 		canvas.BeginEventPass(selScope.At(index), gfx.ClickInfo{})
 		draw(canvas)
 		canvas.EndEventPass()
+		return canvas.FocusOnce()
 	}
 	click(3) // the trigger
 	if !state.Open {
@@ -180,7 +181,9 @@ func TestSelectOpensChoosesAndClosesThroughItsClicks(t *testing.T) {
 	if items != 3 || dismiss != 1 {
 		t.Errorf("an open list declares %d options and %d dismiss targets, want 3 and 1", items, dismiss)
 	}
-	click(2)
+	if focus := click(2); focus != selScope.At(3) {
+		t.Fatalf("choosing an option left focus at %v, want the trigger", focus)
+	}
 	if state.Open || selected != 2 {
 		t.Errorf("choosing the third option left open=%v selected=%d", state.Open, selected)
 	}

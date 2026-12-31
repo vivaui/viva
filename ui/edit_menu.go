@@ -1,9 +1,8 @@
 package ui
 
 import (
-	"errors"
-
 	"github.com/vivaui/viva/base"
+	"github.com/vivaui/viva/gfx"
 )
 
 // EditMenuLabels are the words of the Cut, Copy, Paste and Select All menu every
@@ -20,18 +19,29 @@ func useEditMenu() { useMenu() }
 
 // ErrNoClipboard is what SetClipboardText reports for a page whose host offers no
 // clipboard.
-var ErrNoClipboard = errors.New("ui: the page's host offers no clipboard")
+var ErrNoClipboard = base.ErrNoClipboard
 
 // SetClipboardText puts text on the system clipboard, for a button that copies a
 // value (a fingerprint, a command): call it where the press is read. It returns the
-// platform's error when the clipboard cannot be written, and ErrNoClipboard for a
-// page whose host offers none.
+// platform's start error, or ErrNoClipboard when the host offers none. A delayed
+// failure is delivered through PageConfig.OnClipboardError.
 //
 //	if ui.Button("Copy").Clicked() { _ = ui.SetClipboardText(m.fingerprint) }
 func SetClipboardText(text string) error {
-	clipboard := CurrentPage().Clipboard()
-	if clipboard == nil {
-		return ErrNoClipboard
-	}
-	return clipboard.SetClipboardText(text)
+	return CurrentPage().WriteClipboardText(text)
+}
+
+// EditorMenuOptions connects the standard edit menu to a custom text surface.
+type EditorMenuOptions = base.EditorMenuOptions
+
+// EditorMenu attaches the standard edit menu to a custom text surface.
+func EditorMenu(target Box, options EditorMenuOptions) {
+	useEditMenu()
+	base.EditorMenu(target, options)
+}
+
+// EditorMenuItems adds the standard clipboard and selection rows to a richer
+// context menu for the specified editor target.
+func EditorMenuItems(menu *MenuItems, id gfx.ID, options EditorMenuOptions) {
+	base.EditorMenuItems(menu, id, options)
 }

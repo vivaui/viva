@@ -397,6 +397,37 @@ func (d *Document) findEmphasisEnd(s string, i, n int, c byte) int {
 	return -1
 }
 
+// linkTitleEnd finds the link's own closing parenthesis in the bounded
+// window charged by findLink. A title may contain a ')' or end with one.
+func linkTitleEnd(window string) int {
+	title := strings.TrimLeft(window, " \t")
+	if title == "" {
+		return -1
+	}
+	end := title[0]
+	switch end {
+	case '(':
+		end = ')'
+	case '"', '\'':
+	default:
+		return strings.IndexByte(window, ')')
+	}
+	for i := 1; i < len(title); i++ {
+		if title[i] == '\\' {
+			i++
+			continue
+		}
+		if title[i] == end {
+			rest := strings.TrimLeft(title[i+1:], " \t")
+			if len(rest) > 0 && rest[0] == ')' {
+				return len(window) - len(rest)
+			}
+			return -1
+		}
+	}
+	return -1
+}
+
 // findLink recognizes [label](destination) at s[i]. It returns where the label
 // ends (the index of "]"), the destination, and where the whole link ends; end
 // is -1 when s[i:] is not a link.
@@ -453,7 +484,7 @@ func (d *Document) findLink(s string, i int) (labelEnd int, dest string, end int
 		if !d.spend(len(window)) {
 			return 0, "", -1
 		}
-		close := strings.IndexByte(window, ')')
+		close := linkTitleEnd(window)
 		if close < 0 {
 			return 0, "", -1
 		}

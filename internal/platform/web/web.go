@@ -19,6 +19,7 @@ import (
 	"github.com/vivaui/viva/internal/lineengine"
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/internal/render"
+	"github.com/vivaui/viva/keymap"
 )
 
 // Config describes the browser deployment.
@@ -792,7 +793,12 @@ func (runtime *runtime) bindEvents() {
 		runtime.painter.tap.Cancel()
 		shortcut := strings.ToLower(keyName)
 		enter := keyName == "Enter"
-		if runtime.config.OnShortcut != nil && !composing &&
+		// Let the browser dispatch copy, cut and paste to its focused text
+		// editor. Preventing the key here would suppress those events entirely.
+		textClipboard := runtime.a11y.text.activeElement(event.Get("target")) &&
+			!runtime.painter.textInputID.IsZero() && !runtime.painter.textInput.Terminal &&
+			clipboardTextChord(shortcut, modifiers, keymap.Primary)
+		if runtime.config.OnShortcut != nil && !composing && !textClipboard &&
 			(!enter || modifiers&(gfx.ModifierControl|gfx.ModifierMeta) != 0) && (enter || utf8.RuneCountInString(shortcut) == 1) {
 			chord := gfx.KeyEvent{Modifiers: modifiers, Repeat: repeat, Text: shortcut}
 			if enter {

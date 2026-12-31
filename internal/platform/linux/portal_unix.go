@@ -345,20 +345,15 @@ func requestHandle(uniqueName, token string) string {
 
 var requestCounter atomic.Uint32
 
-// portalChoose shows the portal's file chooser and waits for the user. canceled is true
-// when the user dismissed it. An error wrapping errServiceMissing means no dialog was
-// shown and the caller may use another way.
-func portalChoose(request portalFileRequest) (paths []string, canceled bool, err error) {
-	paths, _, canceled, err = portalChooseWithChoices(request)
-	return paths, canceled, err
-}
-
-func portalChooseWithChoices(request portalFileRequest) (paths []string, choices map[string]string, canceled bool, err error) {
+func portalChooseWithChoices(request portalFileRequest, preferNative func(portalCaller, portalFileRequest) bool) (paths []string, choices map[string]string, canceled bool, err error) {
 	conn, err := dbus.DialSession()
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("%w: %v", errServiceMissing, err)
 	}
 	defer conn.Close()
+	if preferNative != nil && preferNative(conn, request) {
+		return nil, nil, false, fmt.Errorf("%w: the OpenFile portal does not support a starting folder", errServiceMissing)
+	}
 	token := fmt.Sprintf("viva%d_%d", os.Getpid(), requestCounter.Add(1))
 	handle := requestHandle(conn.UniqueName(), token)
 	if err := addMatch(conn, "type='signal',interface='"+portalRequest+"',member='Response',path='"+handle+"'"); err != nil {

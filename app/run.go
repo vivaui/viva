@@ -29,6 +29,7 @@ func Run(config Config) error {
 		Watermark:           normalized.Watermark.platform(),
 		Title:               normalized.Title,
 		Class:               normalized.Class,
+		TaskbarRelaunchName: normalized.TaskbarRelaunchName,
 		Icon:                normalized.Icon.platform(),
 		Width:               normalized.Width,
 		Height:              normalized.Height,
@@ -49,7 +50,7 @@ func Run(config Config) error {
 			Blue:  normalized.ClearColor.Blue,
 			Alpha: normalized.ClearColor.Alpha,
 		},
-		WindowBorderColor:     borderColorHandler(normalized.WindowBorderColor),
-		D3D11LowMemoryUploads: normalized.D3D11LowMemoryUploads,
+		WindowBorderColor:  borderColorHandler(normalized.WindowBorderColor),
+		D3D11LegacyUploads: normalized.D3D11LegacyUploads,
 	})
 }

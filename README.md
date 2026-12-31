@@ -94,7 +94,7 @@ when there is none. `viva init` writes a runnable project — a window, a headle
 test that drives it, `viva.toml`, and an `AGENTS.md` that teaches coding
 assistants the programming model. `viva build` produces the release program and
 `viva package` the installer. Prebuilt archives are on every
-[release](https://github.com/vivaui/viva/releases); the current one is `v0.7.1`.
+[release](https://github.com/vivaui/viva/releases); the current one is `v0.7.3`.
 
 Requirements: Go 1.26+ (fetched when missing). macOS needs the Xcode
 command-line tools. Linux needs Pango and Cairo, plus GTK 3 for native Wayland

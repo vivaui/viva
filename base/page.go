@@ -396,6 +396,8 @@ type PageConfig struct {
 	// secondary press, as Theme points at the colors: the application changes them
 	// when its language does. Nil, and a label left empty, are English.
 	EditMenu *EditMenuLabels
+	// OnClipboardError handles a failed clipboard action from a page menu.
+	OnClipboardError func(error)
 	// CanvasMenus keeps the menu of a TextField or TextArea the page's own, drawn
 	// in the window, where the platform would show the system's.
 	CanvasMenus bool
@@ -418,6 +420,8 @@ type Page struct {
 	stale      atomic.Bool // the system appearance changed since the theme was chosen
 	epoch      uint32
 	unswept    bool // the last declaration was a click's alone and swept nothing
+
+	clipboardEdit *pendingClipboardEdit
 
 	effects       []effectState      // the Effects of the last paint, which their work belongs to
 	effectContext context.Context    // what their runs derive from; cancelled when the page closes
@@ -804,6 +808,9 @@ func (p *Page) routePointer(event gfx.PointerEvent) (gfx.EventResult, bool) {
 // then base's. A full-window page has nothing behind its overlays, so they do
 // not take keys here.
 func (p *Page) onKey(event gfx.KeyEvent) gfx.EventResult {
+	if !event.Release && (event.Key == gfx.KeyTab || event.Key == gfx.KeyEscape) {
+		p.clipboardEdit = nil
+	}
 	p.inputs++
 	if result, ok := p.cancelDrag(event); ok {
 		return result
@@ -823,6 +830,7 @@ func (p *Page) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	wasHere := p.pointerIn && p.pointer == (gfx.Point{X: event.X, Y: event.Y})
 	switch event.Kind {
 	case gfx.PointerDown:
+		p.clipboardEdit = nil
 		p.pointerDown = true
 	case gfx.PointerUp, gfx.PointerExit:
 		p.pointerDown = false
@@ -1094,6 +1102,9 @@ func (p *Page) Draw(Surface *gfx.Canvas, bounds Rect, View func()) {
 		// A page drawn inside another page's paint (Slot.Draw) is hosted by it.
 		if p.clipboard == nil {
 			p.clipboard = currentPage.clipboard
+			if p.invalidator == nil {
+				p.invalidator = currentPage.invalidator
+			}
 		}
 		if p.threadOf == nil {
 			p.threadOf = currentPage.threadOf

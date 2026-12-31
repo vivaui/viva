@@ -79,7 +79,8 @@ func nativeOpenFiles(options OpenFileOptions) ([]string, error) {
 		filters[index] = linuxplatform.FileFilter{Name: filter.Name, Pattern: filter.Pattern}
 	}
 	paths, canceled, err := linuxplatform.OpenFiles(linuxplatform.OpenFileOptions{
-		Title: options.Title, Filters: filters, AllowMultiple: options.AllowMultiple,
+		Title: options.Title, InitialDirectory: options.InitialDirectory,
+		Filters: filters, AllowMultiple: options.AllowMultiple,
 	})
 	if canceled {
 		return nil, ErrCanceled

@@ -108,6 +108,34 @@ func TestDriverInterceptsClipboardAndOpenURL(t *testing.T) {
 	}
 }
 
+func TestDriverInterceptsAsyncTextClipboard(t *testing.T) {
+	driver, err := NewDriver(Config{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer driver.Close()
+
+	driver.SetClipboard("previous")
+	var read string
+	if err := ClipboardTextAsync(func(value string, err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		read = value
+	}); err != nil || read != "previous" {
+		t.Fatalf("read = %q, start error = %v", read, err)
+	}
+	wrote := false
+	if err := SetClipboardTextAsync("updated", func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		wrote = true
+	}); err != nil || !wrote || driver.Clipboard() != "updated" {
+		t.Fatalf("write callback = %t, clipboard = %q, start error = %v", wrote, driver.Clipboard(), err)
+	}
+}
+
 func TestDriverKeepsSecretsInMemoryAndNeverAsksTheSystem(t *testing.T) {
 	driver, err := NewDriver(Config{}, nil)
 	if err != nil {

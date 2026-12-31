@@ -65,12 +65,14 @@ type Driver struct {
 	monitors          []Monitor
 	// fullscreenSpan is whether the fullscreen window covers every monitor;
 	// fullscreenSpanTarget is what the request in progress asks for.
-	fullscreenSpan       bool
-	fullscreenSpanTarget bool
-	fullscreenChanging   bool
-	fullscreenTarget     bool
-	frameMu              sync.Mutex
-	frame                gfx.Rect
+	fullscreenSpan          bool
+	fullscreenSpanTarget    bool
+	fullscreenDisplay       string
+	fullscreenDisplayTarget string
+	fullscreenChanging      bool
+	fullscreenTarget        bool
+	frameMu                 sync.Mutex
+	frame                   gfx.Rect
 
 	now       time.Duration
 	animating bool

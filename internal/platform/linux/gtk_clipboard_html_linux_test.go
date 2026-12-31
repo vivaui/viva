@@ -36,7 +36,7 @@ func TestGTKClipboardHTMLWriteReportsUnsupportedWithoutSetWithData(t *testing.T)
 		t.Fatalf("optional rich support broke text writes: error=%v writes=%d", err, textWrites)
 	}
 	htmlWrites := 0
-	clipboards.setWithData = func(clipboard, targets uintptr, count int32, get, clear, data uintptr) int32 {
+	clipboards.setWithData = func(clipboard, targets uintptr, count uint32, get, clear, data uintptr) int32 {
 		if clipboard != 17 || targets == 0 || count != 2 || get == 0 || clear == 0 {
 			t.Fatalf("unexpected set_with_data call: clipboard=%d targets=%d count=%d", clipboard, targets, count)
 		}
@@ -44,7 +44,7 @@ func TestGTKClipboardHTMLWriteReportsUnsupportedWithoutSetWithData(t *testing.T)
 		return 1
 	}
 	clipboards.selectionGet = func(uintptr) uintptr { return 1 }
-	clipboards.selectionSet = func(data, kind uintptr, format int32, bytes *byte, length int32) int32 { return 1 }
+	clipboards.selectionSet = func(data, kind uintptr, format int32, bytes *byte, length int32) {}
 	if err := SetClipboardHTML("<b>bold</b>", "bold"); err != nil || htmlWrites != 1 {
 		t.Fatalf("GTK with rich writes returned error=%v writes=%d", err, htmlWrites)
 	}

@@ -11,10 +11,11 @@ as `7fbfb134`, with the same source tree as `32156655`).
 All values are per-build medians. Each interval is calculated per launch before
 taking its median.
 
-To select the optimized path for a new Windows window, set
-`config.D3D11LowMemoryUploads = true` on its `app.Config` before opening it.
-The default (`false`) uses D3D11's `UpdateSubresource`. Each window keeps
-its choice through device recovery. Hardware and WARP both support the option.
+The benchmark compared D3D11's `UpdateSubresource` with the reusable upload
+buffer and mapped writes. Viva now uses the latter by default. A Windows
+window can select `UpdateSubresource` by setting
+`config.D3D11LegacyUploads = true` before opening. Each window keeps the
+requested policy through device recovery.
 
 | Timing, 16 pairs | Main | Optimized |
 | --- | ---: | ---: |

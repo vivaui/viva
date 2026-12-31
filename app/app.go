@@ -62,6 +62,11 @@ type Config struct {
 	// the taskbar shows the application's icon. Empty means the executable's file
 	// name, which is what viva package writes into the entry.
 	Class string
+	// TaskbarRelaunchName gives the Windows taskbar a stable display name and
+	// makes it relaunch the current executable without arguments. Set this with
+	// Class for an app that can run without a registered shell shortcut. Empty
+	// leaves relaunching to the shell. Other platforms ignore it.
+	TaskbarRelaunchName string
 	// Icon is the application's picture where the desktop shows one for a window:
 	// the taskbar and Alt+Tab on Windows, the taskbar and title bar on X11. A
 	// packaged application has its icon in its bundle, installer or launcher
@@ -116,12 +121,12 @@ type Config struct {
 	// Without one, a WindowPanel is centered on the screen.
 	Anchor     StatusAnchor
 	ClearColor Color
-	// D3D11LowMemoryUploads uses a reusable upload buffer for rectangles and
-	// maps drawing constants and mutable label textures. This can reduce the
-	// private working set on some Windows graphics drivers. The default uses
-	// UpdateSubresource. Windows reads this option when the window opens.
-	// Other platforms ignore it.
-	D3D11LowMemoryUploads bool
+	// D3D11LegacyUploads uses UpdateSubresource for rectangles, drawing
+	// constants and mutable label textures. The default uses a reusable
+	// upload buffer and mapped writes to reduce driver memory overhead.
+	// Windows reads this option when opening the window. Other platforms
+	// ignore it.
+	D3D11LegacyUploads bool
 	// Transparent composites the window over the desktop: the part of the canvas
 	// left at ClearColor's alpha shows what is behind the window. It makes a
 	// ClearColor of zero mean fully transparent instead of the default fill, and

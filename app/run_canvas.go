@@ -256,7 +256,8 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		TextInput:    painter.initialTextInput(),
 		TakeTextMenu: painter.textMenuTaker(),
 		Title:        normalized.Title, Class: normalized.Class, Icon: normalized.Icon.platform(), Width: normalized.Width, Height: normalized.Height,
-		MinWidth: normalized.MinWidth, MinHeight: normalized.MinHeight,
+		TaskbarRelaunchName: normalized.TaskbarRelaunchName,
+		MinWidth:            normalized.MinWidth, MinHeight: normalized.MinHeight,
 		Origin: normalized.originPoint(), HasOrigin: normalized.Origin != nil,
 		Maximized:           normalized.Maximized,
 		WindowMode:          platform.WindowMode(normalized.WindowMode),
@@ -308,7 +309,7 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		OnClosed:         traceClosed(painter.trace, normalized.OnClosed),
 		DynamicTextInput: normalized.TextInput != nil,
 
-		D3D11LowMemoryUploads: normalized.D3D11LowMemoryUploads,
+		D3D11LegacyUploads: normalized.D3D11LegacyUploads,
 	}
 	if normalized.TextInput != nil {
 		config.ReadOnlyTextFocused = func() bool {

@@ -125,6 +125,9 @@ func (m *model) page() {
   &m.chosen` (a `ui.Selection`, held by `m.list.Key`) to let the user choose several: Primary-click toggles, Shift extends, Primary+A
   chooses all. `m.list.ScrollTo(row, ui.ListCenter)`, `ScrollIntoView`, `ScrollToEnd`, `Visible()` and `AtEnd()` move and read it; a
   row it has not measured is placed from the rows it has, so a scroll request settles over the few paints it asks for itself.
+  For rows that are not choices, a chat transcript or a log, set `m.list.Passive = true` before the list is first
+  declared: the rows get no option role, focus stop or selection (and `RowID` is zero), while controls inside them
+  keep their own input and semantics.
   `box.ClickModifiers()` and `box.DoubleClicked()` read how a click on any element came. Do not number rows or keep a selected
   index of your own. `row.Element` is a Row, so an icon, a name and a size lie side by side. `m.list.Header = func(i int) bool`
   makes some rows section headings: the heading of the section at the top stays there until the next pushes it away (give it a
@@ -145,7 +148,10 @@ func (m *model) page() {
 - To read or move a page's scroll area: `area := ui.Scroll().Grow(1)` then `area.ScrollState()` has `Offset`,
   `Content`, `Viewport`, `Max()`, `AtEnd()`, `Pinned()`, `Dragging()`, `ScrollTo(px)`, `ScrollToEnd()` and
   `Key(event, step)` for a pane the page gives the keyboard (also for the area a `ui.List` or `ui.Tree` returns);
-  ask for it in each paint and do not keep the pointer. `BarGeometry(bounds, barSize)` is the tracks and thumb for a
+  ask for it in each paint and do not keep the pointer. `DragContent(viewportID, event)` lets a mouse press on the
+  viewport pan it up and down, the way a transcript is grabbed: declare a stable hit behind the content and pass it
+  the page's pointer events, the release and the exit included; presses on text and controls inside stay theirs.
+  `ContentDragging()` says the content is held, and `Dragging()` includes it. `BarGeometry(bounds, barSize)` is the tracks and thumb for a
   scrollbar the page paints itself; `.ScrollbarValues(vertical, horizontal)` is the value assistive technology reads for them. The page gives the
   wheel to the area under the pointer (the innermost, or the next one out when that is at its end), so side-by-side
   columns and nested lists each scroll alone. `.Follow(true)` keeps a log or chat at its end until the user scrolls
@@ -175,6 +181,9 @@ func (m *model) page() {
 ### Menus, dialogs and popups
 
 - `.Tooltip("Delete")` on a control is the tip shown while the pointer rests on it (and its description).
+- `.AccessibleName("Stop sending, 1 of 3 sent")` overrides the accessible name of
+  a button or other element with its own `Hit`, leaving its visible text (for
+  example, `1/3`) alone. An empty name uses the control's usual name.
 - A menu of actions off a button: `ui.Menu(more, &m.menu, func(menu *ui.MenuItems) { if menu.Item("Rename").Clicked() { ... } })`;
   `menu.Item("Rename").ID()` is the row's identity, for anchoring a part or context menu; `menu.Separator()`,
   `menu.Label("Group")`, `.Destructive()`, `.Disabled(x)`. Choosing an item closes it.
@@ -585,6 +594,8 @@ func (m *model) page() {
   ordinary `switch m.tab`. `Fit()` sizes horizontal tabs to their labels. `Line()` is the underlined variant (it draws 5 px under the strip), `Vertical()` stacks the tabs,
   and `TabIcons(func(i int) gfx.Icon)` puts an icon before each label without a second constructor. A strip too narrow for
   its labels adds `TabIconOnly()`: it paints the icons alone and keeps each label as the tab's accessible name and hint.
+  Use `RequestSelectedTabFocus()` when another action selects a tab and should hand keyboard focus to it. The request
+  applies once. A disabled strip or a strip without a selection leaves focus alone.
   `Choice`, `Tabs` and `Select` write the value in the declaration, so disable them with an `if`, not a chained
   `.Disabled`: `if !m.locked { if ui.Tabs(&m.tab, tabs, nil).Changed() { ... } }`. `Tabs` and `Select` also honor a
   chained `.Disabled` for input; `Choice` ignores it, so never rely on it there.

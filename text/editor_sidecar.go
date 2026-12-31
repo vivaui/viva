@@ -5,9 +5,10 @@ import "unsafe"
 // The opt-in capabilities share one journal slot; ordinary byte/line/save
 // clients allocate neither this header nor any capability state.
 type editorSidecar struct {
-	history     *historyJournal
-	composition *compositionState
-	undoValue   *undoValueState
+	history      *historyJournal
+	composition  *compositionState
+	undoValue    *undoValueState
+	deferredEdit *byte
 }
 
 const editorSidecarRunes = int((unsafe.Sizeof(editorSidecar{}) + unsafe.Sizeof(rune(0)) - 1) / unsafe.Sizeof(rune(0)))
@@ -37,7 +38,7 @@ func (journal *editJournal) setCompositionState(state *compositionState) {
 	if state == nil {
 		if journal.optional != nil {
 			journal.optional.composition = nil
-			if journal.optional.history == nil && journal.optional.undoValue == nil {
+			if journal.optional.history == nil && journal.optional.undoValue == nil && journal.optional.deferredEdit == nil {
 				journal.optional = nil
 			}
 		}

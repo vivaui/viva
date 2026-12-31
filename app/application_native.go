@@ -180,6 +180,14 @@ func (window resultWindow) Monitors() ([]platform.Monitor, error) {
 	return control.Monitors()
 }
 
+func (window resultWindow) SetFullscreenOnMonitor(id string) error {
+	control, ok := window.WindowControl.(fullscreenMonitorControl)
+	if !ok {
+		return platform.ErrFullscreenUnsupported
+	}
+	return control.SetFullscreenOnMonitor(id)
+}
+
 func (window resultWindow) SetFullscreenAllMonitors(fullscreen bool) error {
 	control, ok := window.WindowControl.(monitorControl)
 	if !ok {
