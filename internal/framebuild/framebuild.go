@@ -69,6 +69,7 @@ type Builder struct {
 	clippedPaths  []gfx.Triangle
 	clippedSoft   []gfx.Shadow
 	order         []shapeRef      // clipped, clippedPaths and clippedSoft interleaved in paint order
+	triangleRuns  []triangleRun   // scratch for clipped triangle visibility runs
 	blocks        []gfx.Rectangle // scratch for appendCellGlyphs
 	strokes       []gfx.Triangle  // scratch for appendCellGlyphs
 	clippedTexts  []gfx.Text
@@ -252,6 +253,7 @@ func (builder *Builder) Trim() {
 	builder.clippedPaths = TrimCapacity(builder.clippedPaths)
 	builder.clippedSoft = TrimCapacity(builder.clippedSoft)
 	builder.order = TrimCapacity(builder.order)
+	builder.triangleRuns = TrimCapacity(builder.triangleRuns)
 	builder.blocks = TrimCapacity(builder.blocks)
 	builder.strokes = TrimCapacity(builder.strokes)
 	builder.clippedTexts = TrimCapacity(builder.clippedTexts)
@@ -444,8 +446,8 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 	// order, cell glyphs share their line's) shapes come before images and
 	// images before text.
 	ri, ti, si, xi, ii := 0, 0, 0, 0, 0
-	var triangleScratch [8]triangleRun
-	var triangleRuns []triangleRun
+	triangleRuns := builder.triangleRuns[:0]
+	runIndex := 0
 	for ri < len(rectangles) || ti < len(triangles) || si < len(shadows) || xi < len(texts) || ii < len(images) {
 		// A sentinel outside the canvas order range also consumes a final MaxUint32 order.
 		kind, best := 0, uint64(1)<<32
@@ -494,9 +496,9 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 			if xi < len(texts) {
 				end = min(end, uint64(texts[xi].Order)+1)
 			}
-			if len(triangleRuns) != 0 {
-				for len(triangleRuns) != 0 {
-					run := triangleRuns[0]
+			if runIndex < len(triangleRuns) {
+				for runIndex < len(triangleRuns) {
+					run := triangleRuns[runIndex]
 					for ti < run.end && uint64(triangles[ti].Order) < end {
 						builder.appendVisibleTriangle(&triangles[ti], run.cut)
 						ti++
@@ -504,8 +506,8 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 					if ti < run.end {
 						break
 					}
-					triangleRuns = triangleRuns[1:]
-					ti = nextVisibleTriangle(triangleRuns, len(triangles))
+					runIndex++
+					ti = nextVisibleTriangle(triangleRuns, runIndex, len(triangles))
 				}
 				break
 			}
@@ -521,9 +523,9 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 				}
 				index := len(builder.clippedPaths)
 				if index == cap(builder.clippedPaths) && len(triangles)-ti >= index {
-					triangleRuns = builder.reserveTriangles(triangles, ti, triangleScratch[:0])
+					triangleRuns = builder.reserveTriangles(triangles, ti, triangleRuns)
 					builder.appendVisibleTriangle(triangle, cut)
-					ti = nextVisibleTriangle(triangleRuns, len(triangles))
+					ti = nextVisibleTriangle(triangleRuns, runIndex, len(triangles))
 					break
 				}
 				builder.appendVisibleTriangle(triangle, cut)
@@ -573,6 +575,7 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 			}
 		}
 	}
+	builder.triangleRuns = triangleRuns[:0]
 	if patch {
 		if rebuild || len(builder.clippedTexts) != len(previous) {
 			// A late count or run mismatch needs a full label rebuild,
@@ -741,9 +744,9 @@ type triangleRun struct {
 	cut        bool
 }
 
-func nextVisibleTriangle(runs []triangleRun, end int) int {
-	if len(runs) != 0 {
-		return runs[0].first
+func nextVisibleTriangle(runs []triangleRun, index, end int) int {
+	if index < len(runs) {
+		return runs[index].first
 	}
 	return end
 }
