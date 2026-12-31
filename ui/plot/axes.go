@@ -15,6 +15,8 @@ type frame struct {
 	places []float64 // every X there is, in order
 	band   float32   // the room of a category, or of the nearest two times
 	every  int       // category that is named under the axis
+	left   float32   // the room for the labels of the values
+	text   float32   // the size of the labels
 }
 
 // The room for the axes and the legend.
@@ -29,7 +31,6 @@ func (f *frame) fit(canvas *gfx.Canvas, spec *Spec, hidden []bool, bounds gfx.Re
 	if spec.Values {
 		top += roomValues
 	}
-	f.plot = gfx.Rect{X: bounds.X + roomLeft, Y: bounds.Y + top, Width: max(bounds.Width-roomLeft-roomRight, 1), Height: max(bounds.Height-top-roomBottom, 1)}
 	f.places = f.places[:0]
 	low, high, first, last := math.Inf(1), math.Inf(-1), math.Inf(1), math.Inf(-1)
 	for i := range spec.Series {
@@ -50,13 +51,25 @@ func (f *frame) fit(canvas *gfx.Canvas, spec *Spec, hidden []bool, bounds gfx.Re
 	slices.Sort(f.places)
 	f.places = slices.Compact(f.places)
 	f.up = valueScale(low, high, spec.Log)
+	right, bottom := float32(roomRight), float32(roomBottom)
+	f.left, f.text = roomLeft, axisSize
+	if spec.Compact {
+		f.left, f.text, right, bottom = 0, 10, 20, 24
+		for _, label := range f.up.labels {
+			f.left = max(f.left, canvas.TextWidth(label, f.text)+8)
+		}
+		if len(spec.Series) > 0 {
+			top += 8 // under the legend
+		}
+	}
+	f.plot = gfx.Rect{X: bounds.X + f.left, Y: bounds.Y + top, Width: max(bounds.Width-f.left-right, 1), Height: max(bounds.Height-top-bottom, 1)}
 	if !spec.Time {
 		count := max(len(spec.Categories), 1)
 		f.across = scale{low: -0.5, high: float64(count) - 0.5}
 		f.band = f.plot.Width / float32(count)
 		widest := float32(0)
 		for i := 0; i < len(spec.Categories); i += 1 + len(spec.Categories)/40 {
-			widest = max(widest, canvas.TextWidth(spec.Categories[i], axisSize))
+			widest = max(widest, canvas.TextWidth(spec.Categories[i], f.text))
 		}
 		f.every = 1 + int(widest*1.3/f.band)
 		return
@@ -100,12 +113,12 @@ func (f *frame) nearest(at gfx.Point) float64 {
 }
 
 func (f *frame) paintAxes(canvas *gfx.Canvas, spec *Spec) {
-	style, r := gfx.TextStyle{Size: axisSize, Color: spec.Axis}, f.plot
+	style, r := gfx.TextStyle{Size: f.text, Color: spec.Axis}, f.plot
 	bottom := r.Y + r.Height
 	for i, tick := range f.up.ticks {
 		y := f.y(tick)
 		canvas.Fill(gfx.Rect{X: r.X, Y: y - 0.5, Width: r.Width, Height: 1}, spec.Line)
-		canvas.LabelAligned(f.up.labels[i], gfx.Rect{X: r.X - roomLeft, Y: y - 9, Width: roomLeft - 8, Height: 16}, style, gfx.AlignEnd)
+		canvas.LabelAligned(f.up.labels[i], gfx.Rect{X: r.X - f.left, Y: y - 9, Width: f.left - 8, Height: 16}, style, gfx.AlignEnd)
 	}
 	axis := bottom
 	if f.up.low < 0 && f.up.high >= 0 { // the axis is where zero is
