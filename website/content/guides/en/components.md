@@ -25,13 +25,17 @@ A theme is a value, `gfx.LightTheme()` or `gfx.DarkTheme()`. Switching appearanc
 
 A page control for a heavy or stateful component lives in its own package under `ui/<capability>`. Import it only when the page uses it; the package is the pay-for-use boundary.
 
-- Editors and visuals: `ui/codeeditor`, `ui/textview`, `ui/chart`, `ui/markdown`, `ui/image`, `ui/video`, `ui/calendar`, `ui/carousel`, `ui/columnresize`, `ui/reordergrid`, `ui/datagrid`
+- Editors and visuals: `ui/codeeditor`, `ui/textview`, `ui/chart`, `ui/markdown`, `ui/image`, `ui/video`, `ui/calendar`, `ui/carousel`, `ui/columnresize`, `ui/reordergrid`, `ui/datagrid`, `ui/diagram`, `ui/plot`
 - Navigation and overlays: `ui/command`, `ui/menubar`, `ui/navigationmenu`, `ui/sidebar`, `ui/hovercard`
 - Data and inputs: `ui/avatar`, `ui/avatareditor`, `ui/attachment`, `ui/metriccard`, `ui/marker`, `ui/skeleton`, `ui/aspectratio`, `ui/questionnaire`, `ui/messagescroller`, `ui/message`, `ui/inputgroup`, `ui/inputotp`, `ui/multiselect`, `ui/hierarchypicker`, `ui/buttongroup`, `ui/togglegroup`, `ui/steps`, `ui/descriptions`, `ui/timeline`, `ui/rate`, `ui/inputnumber`, `ui/datepicker`, `ui/timepicker`, `ui/transfer`, `ui/alert`, `ui/tag`, `ui/breadcrumb`, `ui/card`, `ui/empty`, `ui/result`, `ui/pagination`, `ui/editabletabs`, `ui/popconfirm`, `ui/divider`, `ui/typography`, `ui/validate`, `ui/upload`, `ui/anchor`, `ui/comment`, `ui/imagepreview`, `ui/mentions`, `ui/tour`, `ui/overflowlist`, `ui/overflowtext`, `ui/statistic`, `ui/inputtag`, `ui/autocomplete`, `ui/indicator`, `ui/steps`, `ui/descriptions`, `ui/timeline`, `ui/rate`, `ui/inputnumber`, `ui/datepicker`, `ui/timepicker`, `ui/transfer`
 
 `ui/textview` displays read-only text that the user can select and copy, such as logs and process output. Keep a `textview.View` in the model and call `m.output.Declare(textview.Spec{Source: lines, Scroll: true})`; `textview.Strings` adapts a string slice. The caller owns the lines, styles and actions. The view owns selection and drawing without an editing or undo model.
 
 `ui/datagrid` is a grid of cells the user selects as a block, copies, pastes and edits in place, as in a spreadsheet. Keep a `datagrid.State` in the model and call `m.grid.Declare(datagrid.Spec{...})`. The caller owns the values, which cells can be edited and what an edit or a paste does. For a list of rows, use `ui.Table`.
+
+`ui/diagram` shows boxes joined by lines, such as a query plan, on a surface that scrolls, zooms and moves with a drag. Keep a `diagram.Diagram` in the model and call its `View(diagram.Spec{...})` method. The caller places the boxes and declares what is in them; the package owns the zoom, the scrolling, the lines and the box that is chosen.
+
+`ui/plot` draws measured values as lines, bars or a pie: each series has points of its own, over categories or over time, and the values can be shown by their magnitude. Use it for data whose shape is not known beforehand, such as the rows of a query; `ui/chart` stays the area and bar charts of the design system. Keep a `plot.Plot` in the model and call its `View(plot.Spec{...})` method. The caller owns the values; the package owns the axes, the legend, what is hovered and the series that are hidden.
 
 The package name is the capability, never a `view` suffix, and its state type is named by role: `calendar.State`, `message.Row`, `attachment.Card`. Keep locals out of the package name (`cal`, `msg`, `pic`); a model field may keep the noun (`m.calendar`) because a selector never shadows a package.
 
