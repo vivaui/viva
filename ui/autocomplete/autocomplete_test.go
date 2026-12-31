@@ -164,3 +164,45 @@ func TestEscapeClosesUntilTheTextChanges(t *testing.T) {
 		t.Fatal("typing did not bring the list back")
 	}
 }
+
+func TestTheFieldOfADialogKeepsTheKeyboard(t *testing.T) {
+	m, shown := &model{a: autocomplete.New()}, true
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Modal(&shown, "Connect", ui.ModalSpec{}, func() {
+			m.a.View(&m.field, "Host", "", autocomplete.Spec{Options: hosts}).FillWidth()
+		}, func() { ui.Button("Save") })
+	}})
+	app, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 600, Height: 500, Invalidator: new(app.Invalidator)}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
+	d := driver{t, app}
+	d.click("Host")
+	d.typ("b")
+	d.typ("ui")
+	if got := m.field.GetEditor().String(); got != "bui" || !d.listed("build-01") {
+		t.Fatalf("the field has %q after the list opened", got)
+	}
+	d.key(gfx.KeyDown)
+	d.key(gfx.KeyEnter)
+	if got := m.field.GetEditor().String(); got != "build-01" {
+		t.Fatalf("the keys leave the field at %q", got)
+	}
+	d.typ("x")
+	d.key(gfx.KeyBackspace)
+	d.key(gfx.KeyBackspace)
+	d.click("build-02")
+	if got := m.field.GetEditor().String(); got != "build-02" {
+		t.Fatalf("a press leaves the field at %q", got)
+	}
+	d.key(gfx.KeyBackspace)
+	d.key(gfx.KeyEscape)
+	if d.listed("build-01") || !shown {
+		t.Fatal("Escape is for the list before it is for the dialog")
+	}
+	d.key(gfx.KeyEscape)
+	if shown {
+		t.Fatal("the second Escape did not reach the dialog")
+	}
+}
