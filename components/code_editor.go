@@ -244,8 +244,7 @@ type CodeEditor struct {
 	lineCount int
 	// deadShown counts the entries of shown no row points at any more, left by
 	// refits; a full layout clears them once they are half of it.
-	deadShown   int
-	scratchRows []codeRow
+	deadShown int
 	// rawIndents is each line's own indentation, -1 when blank, which indents
 	// resolves blank lines from.
 	rawIndents     []int
@@ -327,7 +326,8 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 		return bounds
 	}
 	focused := !snapshot.Disabled && (snapshot.Focused || !snapshot.ID.IsZero() && canvas.Focused() == snapshot.ID)
-	if editor.text != snapshot.Value {
+	edit := editor.editFor(snapshot.Value)
+	if edit.changed {
 		editor.caretBlink.Rest()
 	}
 	showCaret := focused && snapshot.ShowCaret && snapshot.SelectionStart == snapshot.SelectionEnd
@@ -391,10 +391,7 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 	}
 	numberLane := float32(0)
 	if snapshot.LineNumbers {
-		lines := editor.lineCount
-		if !editor.fitted || editor.text != value {
-			lines = strings.Count(value, "\n") + 1
-		}
+		lines := edit.lines
 		if snapshot.Gutter != nil {
 			numberLane = float32(decimalDigits(lines))*cellWidth + 2*lineNumberPadding
 		} else {
@@ -438,7 +435,7 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 	if showWrapSymbol {
 		cols--
 	}
-	editor.fitWithRepresentations(value, cols, snapshot.Wrap, tabWidth, snapshot.FoldedLines, snapshot.Representations)
+	editor.fitEdit(value, cols, snapshot.Wrap, tabWidth, snapshot.FoldedLines, snapshot.Representations, edit)
 	if snapshot.ShowIndentGuides {
 		editor.measureIndents()
 	}
@@ -1081,8 +1078,13 @@ func (paint *codePaint) row(index int, y float32) {
 
 	shown := editor.rowText(row)
 	highlight := paint.lineRuns(row)
-	paint.representationBlobs(row, y, left, highlight)
+	if row.shown >= 0 {
+		paint.representationBlobs(row, y, left, highlight)
+	}
+	source := paint.value[rowStart:rowEnd]
+	skipBytes, skipCells := row.skipColumns(source, paint.firstColumn)
 	spec := gridRunSpec{
+		skipBytes: skipBytes, skipCells: skipCells,
 		tabWidth: editor.tabWidth, firstColumn: paint.firstColumn, lastColumn: paint.lastColumn,
 		representations: editor.reps, representationColor: paint.invisibleColor,
 		foreground: paint.foreground, background: paint.background, disabled: editor.disabled,
@@ -1091,7 +1093,7 @@ func (paint *codePaint) row(index int, y float32) {
 		selectionRanges: paint.selectionRanges, selectionBase: rowStart,
 		selectionForeground: paint.selectionForeground, selectionBackground: paint.selectionBackground,
 	}
-	runs, from, to, startColumn, endColumn := gridRuns(editor.runs[:0], paint.value[rowStart:rowEnd], &spec)
+	runs, from, to, startColumn, endColumn := gridRuns(editor.runs[:0], source, &spec)
 	editor.runs = runs
 	if len(runs) > 0 {
 		bounds := gfx.Rect{
@@ -1101,7 +1103,7 @@ func (paint *codePaint) row(index int, y float32) {
 		canvas.LabelRuns(shown[from:to], bounds, gfx.TextStyle{Size: paint.size, Color: paint.foreground, Mono: true, MonoFace: paint.face}, paint.cellWidth, runs)
 	}
 	if paint.showWhitespace {
-		paint.whitespace(row, y, left)
+		paint.whitespace(row, y, left, skipBytes, skipCells)
 	}
 	if paint.showEOL && paint.endsWithLineBreak(index, rowEnd) {
 		if rowStart == rowEnd && editor.shaping != nil && editor.shaping.direction == gfx.DirectionRTL {
@@ -1286,9 +1288,8 @@ func (paint *codePaint) representationBlobs(row codeRow, y, left float32, highli
 	}
 }
 
-func (paint *codePaint) whitespace(row codeRow, y, left float32) {
-	column := 0
-	for at := int(row.start); at < int(row.end); {
+func (paint *codePaint) whitespace(row codeRow, y, left float32, skipBytes, column int) {
+	for at := int(row.start) + skipBytes; at < int(row.end); {
 		if column > paint.lastColumn {
 			// Columns only grow along the row, so what remains is off screen. A
 			// minified line is one row of megabytes, and walking all of it would
@@ -1365,8 +1366,8 @@ func (paint *codePaint) lineRuns(row codeRow) []CodeEditorRun {
 		return nil
 	}
 	start := int(row.lineStart)
-	end := len(paint.value)
-	if newline := strings.IndexByte(paint.value[start:], '\n'); newline >= 0 {
+	end := min(len(paint.value), start+CodeEditorMaxHighlightedLine+1)
+	if newline := strings.IndexByte(paint.value[start:end], '\n'); newline >= 0 {
 		end = start + newline
 	}
 	line := paint.value[start:end]
