@@ -155,3 +155,32 @@ func BenchmarkClippedFrameRevealsOneTriangle(b *testing.B) {
 		b.Fatalf("kept %d triangles, want %d", got, visible)
 	}
 }
+
+// BenchmarkTriangleRunReservation keeps the clipped visibility runs above the
+// inline scratch size. Once warmed, a repeated reservation should reuse the
+// Builder's scratch instead of allocating a run list for every clipped frame.
+func BenchmarkTriangleRunReservation(b *testing.B) {
+	const count = 64
+	var canvas gfx.Canvas
+	builder := New(&canvas)
+	triangles := make([]gfx.Triangle, count)
+	for index := range triangles {
+		triangles[index] = gfx.Triangle{
+			Points:  [3]gfx.Point{{X: float32(index * 2), Y: 1}, {X: float32(index*2 + 1), Y: 1}, {X: float32(index * 2), Y: 2}},
+			Color:   gfx.Color{Alpha: 1},
+			HasClip: true,
+			ClipOf:  gfx.Rect{X: float32(index * 2), Y: 0, Width: 1, Height: 2},
+		}
+		if index%2 != 0 {
+			triangles[index].ClipOf.X += 2
+		}
+	}
+	builder.clippedPaths = make([]gfx.Triangle, 0, count)
+	builder.order = make([]shapeRef, 0, count)
+	var scratch [inlineTriangleRuns]triangleRun
+	builder.reserveTriangles(triangles, 0, scratch[:])
+	b.ReportAllocs()
+	for b.Loop() {
+		builder.reserveTriangles(triangles, 0, scratch[:])
+	}
+}
