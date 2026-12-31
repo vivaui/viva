@@ -844,6 +844,11 @@ func notificationIconData(host, icon uintptr, title, body string) notifyIconData
 		BalloonIcon: icon,
 	}
 	copyUTF16(data.Tip[:], title)
+	// NIF_INFO with an empty szInfo withdraws a balloon instead of showing one,
+	// so a title-only notification is shown as the balloon's text.
+	if body == "" {
+		title, body = "", title
+	}
 	copyUTF16(data.InfoTitle[:], title)
 	copyUTF16(data.Info[:], body)
 	return data
