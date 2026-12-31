@@ -10,7 +10,7 @@ import (
 
 func TestReloadKeepsTheWindowsUploadMode(t *testing.T) {
 	host := supervisor{window: reloadwire.WindowConfig{D3D11LowMemoryUploads: true}}
-	if !host.hostConfig().D3D11LowMemoryUploads {
+	if host.hostConfig().D3D11LegacyUploads {
 		t.Fatal("the host dropped the window's upload mode")
 	}
 	if err := compatibleWindow(host.window, host.window); err != nil {
@@ -18,6 +18,11 @@ func TestReloadKeepsTheWindowsUploadMode(t *testing.T) {
 	}
 	next := host.window
 	next.D3D11LowMemoryUploads = false
+	host.window = next
+	if !host.hostConfig().D3D11LegacyUploads {
+		t.Fatal("the host dropped the request for legacy uploads")
+	}
+	host.window.D3D11LowMemoryUploads = true
 	if err := compatibleWindow(host.window, next); (err != nil) != (runtime.GOOS == "windows") {
 		t.Errorf("changing the D3D11 upload mode on %s: %v", runtime.GOOS, err)
 	}
