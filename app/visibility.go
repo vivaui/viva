@@ -27,6 +27,14 @@ func (gate *visibilityGate) changed(visible bool) {
 	}
 }
 
+// reveal clears a stale hidden state when window activation or active user
+// input proves the window is visible, waking a missed frame if one was skipped.
+func (gate *visibilityGate) reveal() {
+	if gate != nil && gate.hidden {
+		gate.changed(true)
+	}
+}
+
 // skipPaint reports whether this wake's paint should be skipped, remembering that it was.
 func (gate *visibilityGate) skipPaint() bool {
 	if gate.hidden {

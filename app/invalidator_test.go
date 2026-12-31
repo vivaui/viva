@@ -109,4 +109,23 @@ func TestAWindowNobodyCanSeeRunsOnWakeButDoesNotPaintUntilItShows(t *testing.T) 
 	if posted != 1 {
 		t.Fatalf("showing a window that missed nothing posted a wake (%d)", posted)
 	}
+
+	gate.changed(false)
+	if _, err := handler(); err != nil {
+		t.Fatal(err)
+	}
+	gate.reveal()
+	if posted != 2 {
+		t.Fatalf("revealing a hidden window that missed a frame posted %d wakes, want 2", posted)
+	}
+	if _, err := handler(); err != nil {
+		t.Fatal(err)
+	}
+	if paints != 2 {
+		t.Fatalf("paints after reveal = %d, want 2", paints)
+	}
+	gate.reveal()
+	if posted != 2 {
+		t.Fatalf("revealing an already visible window posted a wake (%d)", posted)
+	}
 }
