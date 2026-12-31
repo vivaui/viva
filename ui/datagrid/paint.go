@@ -163,6 +163,7 @@ func (g *State) paintRows(c *gfx.Canvas) {
 		c.Unclip()
 	}
 	g.paintOutlines(c)
+	g.paintFill(c)
 	g.paintFrozenEdge(c, body.Y, min(g.rowTop(g.spec.Rows), body.Height))
 	c.Unclip()
 }
@@ -320,6 +321,31 @@ func (g *State) paintOutlines(c *gfx.Canvas) {
 		}
 	}
 	c.Unclip()
+}
+
+// paintFill draws the fill handle, and a dashed frame around the rows a drag of it reaches.
+func (g *State) paintFill(c *gfx.Canvas) {
+	const handle, over = 10, 4 // it hangs over the corner of its cell
+	cell, ok := g.fillable()
+	if !ok {
+		return
+	}
+	s, body := &g.style, g.body
+	r := g.rectOf(cell)
+	left := max(r.X, body.X+g.fixed(cell.Column))
+	right, bottom := r.X+r.Width, r.Y+r.Height
+	if right <= left || right > body.X+body.Width || bottom <= body.Y || bottom > body.Y+body.Height {
+		return
+	}
+	if g.filling && g.filled > cell.Row {
+		area := gfx.Rect{X: left, Y: bottom, Width: right - left, Height: float32(g.filled-cell.Row) * s.RowHeight}
+		c.Fill(area, faded(s.Outline, 0.1))
+		c.DashedRoundedOutline(area, 0, 1, s.Outline)
+	}
+	corner := gfx.Rect{X: right + over - handle, Y: bottom - over, Width: handle, Height: handle}
+	c.Fill(corner, s.Background)
+	c.Fill(gfx.Rect{X: corner.X + 1, Y: corner.Y + 1, Width: handle - 2, Height: handle - 2}, s.Outline)
+	c.HitWithOptions(g.headingID(len(g.spec.Columns), fillPart), corner, "Fill down", gfx.HitOptions{Cursor: gfx.PointerCursorCrosshair, SkipTab: true})
 }
 
 type fitKey struct {

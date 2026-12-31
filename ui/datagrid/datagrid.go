@@ -159,6 +159,11 @@ type Spec struct {
 	Paste func(Area, string)
 	// Clear empties cells, for Delete, Backspace and a cut.
 	Clear func(Area)
+	// Fill is a drag of the handle at the lower right corner of the selection, from the
+	// last selected cell down to a row. The handle is there while cells of one column are
+	// selected and FillFrom allows it for the last of them.
+	FillFrom func(Cell) bool
+	Fill     func(from Cell, to int)
 	// DeleteRows is Delete and Backspace on rows selected by their headings; nil
 	// clears their cells.
 	DeleteRows func(rows []int)
@@ -219,6 +224,12 @@ type State struct {
 	stepAt            time.Duration
 	hover             Cell
 	hovering          bool
+
+	// filling is a drag of the fill handle of a cell, and filled the last row it reaches,
+	// which is the cell's own while it reaches none.
+	filling  bool
+	fillFrom Cell
+	filled   int
 
 	menuAt   Cell // what the context menu was opened on
 	headMenu bool // it is open, on the heading of a column
@@ -641,6 +652,10 @@ func (g *State) onKey(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	took := gfx.EventResult{Handled: true, Repaint: true}
+	if g.filling && event.Key == gfx.KeyEscape {
+		g.filling = false
+		return took
+	}
 	shift := event.Modifiers&gfx.ModifierShift != 0
 	primary := event.Modifiers&ui.Primary != 0
 	plain := event.Modifiers&^gfx.ModifierShift == 0
@@ -840,6 +855,10 @@ func (g *State) onPointer(event gfx.PointerEvent) gfx.EventResult {
 		}
 		return took
 	case gfx.PointerMove:
+		if g.filling {
+			g.filled = g.fillAt(at)
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 		if g.resizing {
 			g.spec.Resize(g.resized, g.from+at.X-g.press.X)
 			return gfx.EventResult{Handled: true, Repaint: true}
@@ -861,6 +880,13 @@ func (g *State) onPointer(event gfx.PointerEvent) gfx.EventResult {
 		g.extendToPointer()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	case gfx.PointerUp:
+		if g.filling {
+			g.filling = false
+			if to := g.fillAt(at); to > g.fillFrom.Row && g.spec.Fill != nil {
+				g.spec.Fill(g.fillFrom, to)
+			}
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 		if g.resizing {
 			g.resizing = false
 			return gfx.EventResult{Handled: true, Repaint: true}
@@ -884,7 +910,8 @@ func (g *State) onPointer(event gfx.PointerEvent) gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: true}
 	case gfx.PointerExit:
 		// A press the system took away never gets its release.
-		changed := g.hovering || g.pressed || g.resizing || g.held
+		changed := g.hovering || g.pressed || g.resizing || g.held || g.filling
+		g.filling = false
 		g.hovering, g.pressed, g.dragging, g.resizing, g.held, g.carrying = false, false, false, false, false, false
 		return gfx.EventResult{Repaint: changed}
 	}
@@ -898,7 +925,26 @@ const (
 	headingParts = 8
 	edgePart     = 1
 	buttonPart   = 2
+	fillPart     = headingParts - 1 // of those after the last column
 )
+
+// fillable is the cell that has the fill handle.
+func (g *State) fillable() (Cell, bool) {
+	selected, ok := g.Selection.Range()
+	if !ok || g.spec.FillFrom == nil || g.editing || g.choosing || g.dragging || selected.Columns() > 1 || !g.spec.FillFrom(selected.To) {
+		return Cell{}, false
+	}
+	return selected.To, true
+}
+
+// fillAt is the row a drag of the fill handle reaches at a point: its own outside the cells
+// and while the pointer has not left it.
+func (g *State) fillAt(at gfx.Point) int {
+	if cell, ok := g.cellAt(at, false); ok && at.Y > g.press.Y+3 {
+		return max(cell.Row, g.fillFrom.Row)
+	}
+	return g.fillFrom.Row
+}
 
 func (g *State) headingID(column, part int) gfx.ID {
 	return g.input.Parts().At(column*headingParts + part)
@@ -915,6 +961,10 @@ func (g *State) pressHeader(event gfx.PointerEvent) bool {
 	}
 	part, _ := event.Target.In(g.input.Parts())
 	column, part := part/headingParts, part%headingParts
+	if cell, ok := g.fillable(); ok && column == len(g.spec.Columns) && part == fillPart {
+		g.filling, g.fillFrom, g.filled, g.press = true, cell, cell.Row, gfx.Point{X: event.X, Y: event.Y}
+		return true
+	}
 	if column >= len(g.spec.Columns) {
 		return false
 	}
