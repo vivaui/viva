@@ -83,6 +83,11 @@ type Spec struct {
 	// Back declares what is behind the lines and the boxes, such as frames around some of
 	// them, in lengths multiplied by zoom. It takes no presses.
 	Back func(zoom float32)
+	// Grips are places behind the boxes that are dragged as well, such as the heads of the
+	// frames in Back. MoveGrip takes one to where it is dragged, and MovedGrip is the end.
+	Grips     []Node
+	MoveGrip  func(grip int, to gfx.Point)
+	MovedGrip func(grip int)
 	// Open is a double click on a box.
 	Open func(node int)
 	// ChosenColor is that of a line under the pointer and of the chosen one, and BadgeFill
@@ -106,18 +111,23 @@ type Diagram struct {
 	// one, the boxes that take the pointer, and a drag of one of them.
 	id           gfx.ID // of the surface
 	edge, over   int
-	boxes        []*box
-	grabbed      int
+	boxes, grips []*box
+	grabbed      *box
 	moving       bool
 	grab, placed gfx.Point
 	pressed      gfx.Point // where a press on the surface was
 	origin       gfx.Point // of the surface, in the window
+	// routes are the ways of the lines between the boxes as they were in routed.
+	routes [][]gfx.Point
+	routed Spec
+	chart  overview
 }
 
 // box takes the pointer for one of the boxes.
 type box struct {
 	ui.Handlers
 	node int
+	grip bool // it is one of Spec.Grips
 }
 
 // Reset forgets the choice and shows the whole diagram, as for a new one.
