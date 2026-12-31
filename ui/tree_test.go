@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -791,5 +792,25 @@ func TestTreeHighlightPaintsTheWholeRow(t *testing.T) {
 	}
 	if err := d.driver.Click(band.X+2, middle); err != nil || m.opened != "var" || m.folders[1].open {
 		t.Fatalf("a press before the chevron chose %q, %v", m.opened, err)
+	}
+}
+
+// A branch without a disclosure starts where its row does, and the keys that open and
+// close it still do.
+func TestTreeWithoutADisclosure(t *testing.T) {
+	m := newTreeModel([]folder{{Name: "etc", files: []string{"hosts"}}})
+	m.state.Disclosure = &components.TreeDisclosure{Hidden: true}
+	d := openPage(t, m.page)
+	if row := d.hit("etc").Bounds; row.X != 8 {
+		t.Fatalf("the row starts at %v, not where the tree does", row.X)
+	}
+	d.click("etc")
+	d.key(gfx.KeyRight)
+	if !m.folders[0].open || !d.has("hosts") {
+		t.Fatal("Right did not open the branch")
+	}
+	d.key(gfx.KeyLeft)
+	if m.folders[0].open {
+		t.Fatal("Left did not close the branch")
 	}
 }
