@@ -210,7 +210,15 @@ func (g *State) paintHeading(c *gfx.Canvas, row int, y float32, look RowLook, ma
 	if look.HeadingBold {
 		style.Weight = gfx.WeightSemibold
 	}
-	c.LabelCenter(text, gfx.Rect{X: r.X, Y: y, Width: r.Width - 1, Height: r.Height}, style)
+	if look.HeadingNote == "" {
+		c.LabelCenter(text, gfx.Rect{X: r.X, Y: y, Width: r.Width - 1, Height: r.Height}, style)
+		return
+	}
+	line, small := s.FontSize+3, s.SubtitleSize*1.2
+	top := y + (r.Height-line-small)/2
+	g.label(c, text, gfx.Rect{X: r.X + headerPad, Y: top, Width: r.Width - 1 - 2*headerPad, Height: line}, style, false, false)
+	style.Size, style.Weight, style.Color = s.SubtitleSize, gfx.WeightRegular, look.HeadingNoteColor
+	g.label(c, look.HeadingNote, gfx.Rect{X: r.X + headerPad, Y: top + line, Width: r.Width - 1 - 2*headerPad, Height: small}, style, false, false)
 }
 
 func (g *State) paintCell(c *gfx.Canvas, cell Cell, y float32, row RowLook, whole bool) {
@@ -410,7 +418,11 @@ func (g *State) paintHeader(c *gfx.Canvas, r gfx.Rect) {
 	line := s.FontSize + 3
 	corner := gfx.Rect{X: r.X, Y: r.Y + headerTop, Width: s.HeadingWidth - 1, Height: line + 4}
 	c.HitWithOptions(g.cornerID(), gfx.Rect{X: r.X, Y: r.Y, Width: s.HeadingWidth, Height: s.HeaderHeight}, "Select all", gfx.HitOptions{SkipTab: true})
-	c.LabelCenter("#", corner, gfx.TextStyle{Face: s.Face, Size: s.FontSize, Weight: gfx.WeightSemibold, Color: s.Muted})
+	title := g.spec.Corner
+	if title == "" {
+		title = "#"
+	}
+	c.LabelCenter(title, corner, gfx.TextStyle{Face: s.Face, Size: s.FontSize, Weight: gfx.WeightSemibold, Color: s.Muted})
 	c.Fill(gfx.Rect{X: r.X + s.HeadingWidth - 1, Y: r.Y, Width: 1, Height: s.HeaderHeight}, s.Line)
 	c.Fill(gfx.Rect{X: r.X, Y: r.Y + s.HeaderHeight - 1, Width: r.Width, Height: 1}, s.Line)
 	c.Unclip()

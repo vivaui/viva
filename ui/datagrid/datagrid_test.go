@@ -28,6 +28,7 @@ type sheet struct {
 	after   ui.Field
 	deleted []int
 	pressed [2]int
+	menu    []cell // what the context menu was opened on, each time
 }
 
 func openSheet(t *testing.T) *sheet {
@@ -77,6 +78,12 @@ func (s *sheet) view() {
 			Resize:      func(column int, width float32) { s.columns[column].Width = max(width, 60) },
 			Fit:         func(column int) { s.columns[column].Width = 75 },
 			PressButton: func(column, button int, _ gfx.Rect) { s.pressed = [2]int{column, button} },
+			Menu: func(menu *ui.MenuItems) {
+				if last := len(s.menu) - 1; last < 0 || s.menu[last] != s.grid.MenuCell() {
+					s.menu = append(s.menu, s.grid.MenuCell())
+				}
+				menu.Item("Entry")
+			},
 			Choices: func(c cell) []string {
 				if c.Column != 6 {
 					return nil
@@ -404,6 +411,42 @@ func TestHeadingsSelectRowsAndColumns(t *testing.T) {
 	s.area("0,0-1,7")
 	s.press(0, 20, 10)
 	s.selects(0, 0, 1, 7)
+}
+
+func TestTheMenuIsForWhatWasPressed(t *testing.T) {
+	s := openSheet(t)
+	open := func(x, y float32) {
+		s.must(s.driver.Press(x, y, gfx.PointerButtonSecondary))
+		s.must(s.driver.Release(x, y, gfx.PointerButtonSecondary))
+		s.must(s.driver.Paint())
+		s.key(0, gfx.KeyEscape)
+	}
+	x, y := s.at(cell{Row: 2, Column: 1})
+	open(x, y)
+	s.selects(2, 1, 2, 1)
+	x, y = row(3)
+	open(x, y)
+	s.area("3,0-3,7")
+	x, y = column(2)
+	open(x, y)
+	s.area("0,2-39,2")
+	if want := []cell{{Row: 2, Column: 1}, {Row: 3, Column: -1}, {Row: -1, Column: 2}}; !reflect.DeepEqual(s.menu, want) {
+		t.Fatalf("the menu was for %v, want %v", s.menu, want)
+	}
+}
+
+func TestRevealColumnLeavesTheRowsWhereTheyAre(t *testing.T) {
+	s := openSheet(t)
+	s.grid.Reveal(cell{Row: 30})
+	top := s.grid.Scroll.Offset
+	s.grid.RevealColumn(7)
+	s.must(s.driver.Paint())
+	if s.grid.Scroll.Offset != top || top == 0 {
+		t.Fatalf("the rows moved from %v to %v", top, s.grid.Scroll.Offset)
+	}
+	if _, ok := s.grid.CellRect(cell{Row: 30, Column: 7}); !ok {
+		t.Fatal("the column is not on screen")
+	}
 }
 
 func TestPrimaryClickPicksCells(t *testing.T) {

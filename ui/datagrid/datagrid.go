@@ -77,6 +77,10 @@ type RowLook struct {
 	HeadingFill  gfx.Color
 	HeadingColor gfx.Color
 	HeadingBold  bool
+	// HeadingNote is a smaller line under the heading, which then begins at its left
+	// edge: a row that is a field and not a record has a name and a type.
+	HeadingNote      string
+	HeadingNoteColor gfx.Color
 	// Strike rules through the text of the row, for one that is to be deleted.
 	Strike bool
 	// Opacity lets the row fade into the background; zero is a solid row.
@@ -119,6 +123,8 @@ type Spec struct {
 	Label   string
 	Columns []Column
 	Rows    int
+	// Corner is the text over the rows' headings; empty is "#".
+	Corner string
 	// Text is the text a cell shows. It is asked only for the cells on screen,
 	// and for those a copy takes when Copy is nil.
 	Text func(Cell) string
@@ -167,8 +173,9 @@ type Spec struct {
 	Fit    func(column int)
 	// PressButton is a press on a button of a heading, which was painted at rect.
 	PressButton func(column, button int, rect gfx.Rect)
-	// Menu is the context menu of the cells. A secondary press outside the
-	// selection selects the cell, or the row by its heading, first.
+	// Menu is the context menu of the cells and the headings. A secondary press outside
+	// the selection selects the cell, or the row or column by its heading, first;
+	// State.MenuCell tells what was pressed.
 	Menu func(*ui.MenuItems)
 }
 
@@ -203,6 +210,9 @@ type State struct {
 	hover             Cell
 	hovering          bool
 
+	menuAt   Cell // what the context menu was opened on
+	headMenu bool // it is open, on the heading of a column
+
 	// resizing is a drag of the right edge of a column that was from wide.
 	resizing bool
 	resized  int
@@ -235,6 +245,10 @@ func (g *State) Edit(cell Cell) { g.asked, g.asking = cell, true }
 
 // Editing is the cell being edited, and false when none is.
 func (g *State) Editing() (Cell, bool) { return g.editAt, g.editing }
+
+// MenuCell is what the context menu was opened on. The heading of a row is in column
+// -1, and the heading of a column in row -1.
+func (g *State) MenuCell() Cell { return g.menuAt }
 
 // EditedText is the text in the editor.
 func (g *State) EditedText() string { return g.field.Text() }
@@ -270,21 +284,28 @@ func (g *State) rowTop(row int) float32 {
 
 // Reveal scrolls as little as it takes to show the whole of a cell.
 func (g *State) Reveal(cell Cell) {
-	g.measure()
-	if cell.Column < 0 || cell.Column+1 >= len(g.lefts) {
+	if g.measure(); cell.Column < 0 || cell.Column+1 >= len(g.lefts) {
 		return
 	}
-	left, right := g.lefts[cell.Column], g.lefts[cell.Column+1]
-	if left < g.Scroll.OffsetX+g.style.HeadingWidth {
-		g.Scroll.ScrollToX(left - g.style.HeadingWidth)
-	} else if right > g.Scroll.OffsetX+g.Scroll.ViewportWidth {
-		g.Scroll.ScrollToX(right - g.Scroll.ViewportWidth)
-	}
+	g.RevealColumn(cell.Column)
 	top := float32(cell.Row) * g.style.RowHeight
 	if top < g.Scroll.Offset {
 		g.scrollTo(top)
 	} else if bottom := top + g.style.RowHeight; bottom > g.Scroll.Offset+g.Scroll.Viewport {
 		g.scrollTo(bottom - g.Scroll.Viewport)
+	}
+}
+
+// RevealColumn scrolls as little as it takes to show the whole of a column.
+func (g *State) RevealColumn(column int) {
+	if g.measure(); column < 0 || column+1 >= len(g.lefts) {
+		return
+	}
+	left, right := g.lefts[column], g.lefts[column+1]
+	if left < g.Scroll.OffsetX+g.style.HeadingWidth {
+		g.Scroll.ScrollToX(left - g.style.HeadingWidth)
+	} else if right > g.Scroll.OffsetX+g.Scroll.ViewportWidth {
+		g.Scroll.ScrollToX(right - g.Scroll.ViewportWidth)
 	}
 }
 
@@ -341,6 +362,9 @@ func (g *State) Declare(spec Spec) ui.Box {
 	})
 	if spec.Menu != nil {
 		ui.ContextMenu(control, spec.Menu)
+		// The headings of the columns are parts of their own, which a press on does not
+		// reach the menu of the cells from.
+		ui.MenuAt(&g.headMenu, gfx.Rect{X: g.press.X, Y: g.press.Y}, spec.Menu)
 	}
 	g.declareShortcuts(control)
 	return outer
@@ -708,6 +732,10 @@ func (g *State) onPointer(event gfx.PointerEvent) gfx.EventResult {
 			g.finish(true)
 			if event.Target == g.id {
 				g.selectForMenu(at)
+			} else if part, ok := event.Target.In(g.input.Parts()); ok && part/headingParts < len(g.spec.Columns) {
+				g.selectColumnForMenu(part / headingParts)
+				g.headMenu, g.press = g.spec.Menu != nil, at
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: g.id}
 			}
 			return gfx.EventResult{Repaint: true, Focus: g.id}
 		default:
@@ -833,11 +861,21 @@ func (g *State) pressHeader(event gfx.PointerEvent) bool {
 // selected already.
 func (g *State) selectForMenu(at gfx.Point) {
 	if row, ok := g.headingAt(at, false); ok {
+		g.menuAt = Cell{Row: row, Column: -1}
 		if !g.Selection.rows[row] {
 			g.Selection.SelectRows(row)
 		}
-	} else if cell, ok := g.cellAt(at, false); ok && !g.Selection.Contains(cell) {
-		g.Selection.Select(cell)
+	} else if cell, ok := g.cellAt(at, false); ok {
+		if g.menuAt = cell; !g.Selection.Contains(cell) {
+			g.Selection.Select(cell)
+		}
+	}
+}
+
+func (g *State) selectColumnForMenu(column int) {
+	g.menuAt = Cell{Row: -1, Column: column}
+	if !g.Selection.columns[column] {
+		g.Selection.SelectColumn(column, false, false)
 	}
 }
 
