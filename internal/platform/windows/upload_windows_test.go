@@ -21,7 +21,7 @@ func TestWindowUploadModeIsIndependent(t *testing.T) {
 		for _, lowMemory := range []bool{true, false} {
 			window, err := application.OpenWindow(platform.Config{
 				Title: "Upload test", Width: 64, Height: 64, WindowMode: platform.WindowNotification,
-				ClearColor: black, D3D11LowMemoryUploads: lowMemory,
+				ClearColor: black, D3D11LegacyUploads: !lowMemory,
 			})
 			if err != nil {
 				return err
@@ -38,7 +38,7 @@ func TestWindowUploadModeIsIndependent(t *testing.T) {
 				return err
 			}
 			if got := drawn.upload != 0; got != lowMemory {
-				t.Errorf("window with D3D11LowMemoryUploads=%t has dedicated upload buffer = %t", lowMemory, got)
+				t.Errorf("window with D3D11LegacyUploads=%t has dedicated upload buffer = %t", !lowMemory, got)
 			}
 		}
 		return nil
@@ -54,8 +54,8 @@ func TestUploadsPreserveOtherInstancesAndBitmapRows(t *testing.T) {
 		lowMemory  bool
 		usage, cpu uint32
 	}{
-		{"default", false, 0, 0},
-		{"low-memory", true, dynamicUsage, cpuWriteAccess},
+		{"legacy", false, 0, 0},
+		{"default", true, dynamicUsage, cpuWriteAccess},
 	} {
 		t.Run(option.name, func(t *testing.T) {
 			screen := newUploadTestScreen(t, 48, 24, option.lowMemory)
@@ -142,10 +142,10 @@ func TestLowMemoryUploadsFallBackToDefaultResources(t *testing.T) {
 	}
 }
 
-func newUploadTestScreen(t *testing.T, width, height int, lowMemory bool) *Offscreen {
+func newUploadTestScreen(t testing.TB, width, height int, lowMemory bool) *Offscreen {
 	t.Helper()
 	screen, err := NewOffscreenWithConfig(platform.Config{
-		Width: width, Height: height, ClearColor: black, D3D11LowMemoryUploads: lowMemory,
+		Width: width, Height: height, ClearColor: black, D3D11LegacyUploads: !lowMemory,
 	}, 1)
 	if errors.Is(err, platform.ErrNoGraphics) {
 		t.Skip(err)
@@ -155,6 +155,62 @@ func newUploadTestScreen(t *testing.T, width, height int, lowMemory bool) *Offsc
 	}
 	t.Cleanup(screen.Close)
 	return screen
+}
+
+// BenchmarkD3D11UploadModes submits a changing scene with mutable text
+// textures, without the GPU readback performed by Offscreen.Image.
+func BenchmarkD3D11UploadModes(b *testing.B) {
+	for _, mode := range []struct {
+		name      string
+		lowMemory bool
+	}{
+		{"legacy", false},
+		{"default", true},
+	} {
+		b.Run(mode.name, func(b *testing.B) {
+			const width, height = 960, 640
+			screen := newUploadTestScreen(b, width, height, mode.lowMemory)
+			rectangles := make([]render.Rectangle, 1200)
+			for index := range rectangles {
+				rectangles[index] = render.Rectangle{
+					Bounds: scene.Rect{X: float32(index%60) * 16, Y: float32(index/60) * 16, Width: 14, Height: 14},
+					Color:  scene.Color{Red: 1, Alpha: 1},
+				}
+			}
+			bitmaps := [2][16 * 8 * 4]byte{}
+			for index := range bitmaps[0] {
+				bitmaps[0][index] = 255
+				if index%4 >= 2 {
+					bitmaps[1][index] = 255
+				}
+			}
+			labels := make([]platform.TextLabel, 32)
+			for index := range labels {
+				labels[index] = platform.TextLabel{
+					X: float32(index%16) * 60, Y: 350 + float32(index/16)*16, Width: 16, Height: 8,
+					BitmapWidth: 16, BitmapHeight: 8, BitmapStride: 16 * 4,
+				}
+			}
+			b.ReportAllocs()
+			frame := 0
+			for b.Loop() {
+				frame++
+				for index := range rectangles {
+					rectangles[index].Color.Green = float32(frame % 2)
+				}
+				for index := range labels {
+					labels[index].Bitmap = bitmaps[frame%2][:]
+					labels[index].BitmapID = uint64(frame)*uint64(len(labels)) + uint64(index)
+				}
+				if err := screen.Set(rectangles, labels); err != nil {
+					b.Fatal(err)
+				}
+				if err := screen.renderer.draw(width, height, 1); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
 }
 
 func checkPartialSceneUpload(t *testing.T, screen *Offscreen) {

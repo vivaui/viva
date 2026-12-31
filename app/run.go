@@ -50,7 +50,7 @@ func Run(config Config) error {
 			Blue:  normalized.ClearColor.Blue,
 			Alpha: normalized.ClearColor.Alpha,
 		},
-		WindowBorderColor:     borderColorHandler(normalized.WindowBorderColor),
-		D3D11LowMemoryUploads: normalized.D3D11LowMemoryUploads,
+		WindowBorderColor:  borderColorHandler(normalized.WindowBorderColor),
+		D3D11LegacyUploads: normalized.D3D11LegacyUploads,
 	})
 }
