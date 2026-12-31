@@ -163,6 +163,8 @@ ui.FocusBind(ui.TextField(&m.query, "Search", ""), &m.focus, focusSearch)
 
 `OnModifierTap` 收到单独按下又松开的修饰键：期间没有任何其他按键、输入文本、指针按下或滚动，窗口也一直持有键盘。除了要求整个键盘的终端，`OnKey` 看不到单独的修饰键，所以应用要靠它实现“连按两次 Shift”这类手势。Viva 只上报每一次点按，第二次由应用自己计时，框架内部没有定时器。设置它只会让窗口把修饰键的按下和松开报告给运行时，其他都不变：输入法仍然能看到单独的 Shift，`OnKey` 仍然收不到修饰键事件。要求整个键盘的终端仍会收到修饰键本身。headless 测试里对修饰键调用 `Session.KeyDown` 和 `Session.KeyUp` 会产生点按。
 
+`OnModifierRelease` 收到每一次修饰键松开，包括按住它时又按过其他键的情况。应用靠它结束“按住修饰键期间”才存在的界面，例如用 Ctrl+Tab 逐个选择标签页、松开 Ctrl 时切换过去的列表。窗口失去键盘时收到的是 `OnFocusLost`，不会有松开事件。
+
 ## 滚动
 
 `ui.List` 和 `ui.Scroll` 自己保存偏移量，所以滚轮交给指针下方的滚动区域，页面不需要偏移字段，也不需要 `OnScroll` 处理函数；示例里的滚轮就是列表的。`ListState.ScrollTo`、`ScrollIntoView`、`ScrollToEnd`、`Visible` 和 `AtEnd` 移动和读取列表，`ui.Scroll` 则在同一遍绘制里通过 `ScrollState()` 报告同样的信息。目标行还没被量过时，列表按它已经量过的行的高度来放这一行，所以 `ScrollTo` 和 `ScrollToEnd` 会花上几遍绘制来量目标附近的那些行：列表自己请求这几遍绘制，并在偏移量不再移动、或者别的东西移动了列表时放弃这个请求。页面滚动的内容会被裁剪；自绘的绘制代码用 `Canvas.Clip` 裁剪自己的内容，避免画到邻居上，被裁掉的命中区域也不再响应。

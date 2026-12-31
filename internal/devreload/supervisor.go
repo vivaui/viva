@@ -52,6 +52,9 @@ func (value *supervisor) hostConfig() app.Config {
 	if value.window.HasModifierTap {
 		config.OnModifierTap = value.modifierTap
 	}
+	if value.window.HasModifierRelease {
+		config.OnModifierRelease = value.modifierRelease
+	}
 	return config
 }
 
@@ -191,6 +194,22 @@ func (value *supervisor) modifierTap(event gfx.ModifierTapEvent) gfx.EventResult
 	cancel()
 	if err != nil {
 		value.reportErrorLocked(fmt.Errorf("modifier tap worker: %w", err))
+		return gfx.EventResult{}
+	}
+	return result
+}
+
+func (value *supervisor) modifierRelease(event gfx.ModifierReleaseEvent) gfx.EventResult {
+	value.mu.Lock()
+	defer value.mu.Unlock()
+	if value.active == nil || !value.active.config.HasModifierRelease {
+		return gfx.EventResult{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	result, err := value.active.client.ModifierRelease(ctx, event)
+	cancel()
+	if err != nil {
+		value.reportErrorLocked(fmt.Errorf("modifier release worker: %w", err))
 		return gfx.EventResult{}
 	}
 	return result

@@ -59,7 +59,10 @@ type painter struct {
 	onScroll        func(gfx.ScrollEvent) gfx.EventResult
 	onPinch         func(gfx.PinchEvent) gfx.EventResult
 	// onModifierTap and tap recognize a modifier pressed and released on its own.
-	onModifierTap func(gfx.ModifierTapEvent) gfx.EventResult
+	onModifierTap     func(gfx.ModifierTapEvent) gfx.EventResult
+	onModifierRelease func(gfx.ModifierReleaseEvent) gfx.EventResult
+	// modifierKeys are the modifiers that went down, by code: a release has no more.
+	modifierKeys map[uint32]gfx.Key
 	// onFocusLost hears that the window lost the keyboard (Config.OnFocusLost).
 	onFocusLost func() gfx.EventResult
 	tap         input.ModifierTap
@@ -235,26 +238,27 @@ func newPainterWithClock(canvas *gfx.Canvas, config *Config, clock func() time.D
 		canvas.SetTree(config.Tree)
 	}
 	painter := &painter{
-		paint:           config.Paint,
-		maximized:       config.Maximized,
-		onPointer:       config.OnPointer,
-		onKey:           config.OnKey,
-		onDeactivate:    config.OnDeactivate,
-		onShortcut:      config.OnShortcut,
-		captureMenuKeys: config.CaptureMenuKeys,
-		onScroll:        config.OnScroll,
-		onPinch:         config.OnPinch,
-		onModifierTap:   config.OnModifierTap,
-		onFocusLost:     config.OnFocusLost,
-		onFileDrop:      config.OnFileDrop,
-		onResize:        config.OnResize,
-		textInput:       config.TextInput,
-		textMenu:        config.TextMenu,
-		canvas:          canvas,
-		size:            gfx.Size{Width: float32(config.Width), Height: float32(config.Height)},
-		frame:           framebuild.New(canvas),
-		accessibility:   make([]platform.AccessibilityNode, 0, len(canvas.Hits())+1),
-		trace:           frametrace.NewStderrWindow(),
+		paint:             config.Paint,
+		maximized:         config.Maximized,
+		onPointer:         config.OnPointer,
+		onKey:             config.OnKey,
+		onDeactivate:      config.OnDeactivate,
+		onShortcut:        config.OnShortcut,
+		captureMenuKeys:   config.CaptureMenuKeys,
+		onScroll:          config.OnScroll,
+		onPinch:           config.OnPinch,
+		onModifierTap:     config.OnModifierTap,
+		onModifierRelease: config.OnModifierRelease,
+		onFocusLost:       config.OnFocusLost,
+		onFileDrop:        config.OnFileDrop,
+		onResize:          config.OnResize,
+		textInput:         config.TextInput,
+		textMenu:          config.TextMenu,
+		canvas:            canvas,
+		size:              gfx.Size{Width: float32(config.Width), Height: float32(config.Height)},
+		frame:             framebuild.New(canvas),
+		accessibility:     make([]platform.AccessibilityNode, 0, len(canvas.Hits())+1),
+		trace:             frametrace.NewStderrWindow(),
 	}
 	painter.onTextEvent = painter.applyTextEvent
 	if painter.trace != nil {
@@ -886,6 +890,12 @@ func (painter *painter) key(event platform.KeyEvent) (platform.Frame, error) {
 			painter.tap.Cancel()
 		}
 	}
+	if modifier && painter.onModifierRelease != nil {
+		if painter.modifierKeys == nil {
+			painter.modifierKeys = map[uint32]gfx.Key{}
+		}
+		painter.modifierKeys[event.Code] = gfx.Key(event.Key)
+	}
 	if modifier && !painter.keysWanted() {
 		return platform.Frame{}, nil
 	}
@@ -961,15 +971,20 @@ func (painter *painter) afterKeyResponse(response gfx.EventResult) (platform.Fra
 // identity the press had. A release of anything else, such as the end of a key
 // an input method consumed, is dropped.
 func (painter *painter) keyRelease(event platform.KeyEvent) (platform.Frame, error) {
-	tapRepaint := false
+	modifierRepaint := false
 	if painter.onModifierTap != nil {
 		if key, ok := painter.tap.Release(event.Code); ok {
 			response := painter.onModifierTap(gfx.ModifierTapEvent{Key: gfx.Key(key), Target: painter.focus.Focused()})
-			tapRepaint = painter.applyEventResult(response) || response.Repaint
+			modifierRepaint = painter.applyEventResult(response) || response.Repaint
 		}
 	}
+	if key, ok := painter.modifierKeys[event.Code]; ok {
+		delete(painter.modifierKeys, event.Code)
+		response := painter.onModifierRelease(gfx.ModifierReleaseEvent{Key: key, Modifiers: gfx.Modifiers(event.Modifiers)})
+		modifierRepaint = painter.applyEventResult(response) || response.Repaint || modifierRepaint
+	}
 	frame, painted, err := painter.releaseHeldKey(event)
-	if err != nil || painted || !tapRepaint {
+	if err != nil || painted || !modifierRepaint {
 		return frame, err
 	}
 	return painter.repaint(frametrace.Key)
@@ -1038,7 +1053,7 @@ func (painter *painter) endPress() bool {
 // keyboard: it releases the keys that were down, since their releases will go
 // to whatever window has the keyboard now, and tells the application.
 func (painter *painter) focusLostHandler() platform.FocusLostHandler {
-	if painter.onKey == nil && painter.onModifierTap == nil && painter.onFocusLost == nil {
+	if painter.onKey == nil && painter.onModifierTap == nil && painter.onModifierRelease == nil && painter.onFocusLost == nil {
 		return nil
 	}
 	return painter.focusLost

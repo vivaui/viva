@@ -42,6 +42,8 @@ type Config struct {
 	// OnModifierTap receives a modifier key pressed and released on its own
 	// (see gfx.ModifierTapEvent).
 	OnModifierTap func(event gfx.ModifierTapEvent) gfx.EventResult
+	// OnModifierRelease receives every modifier key that goes up.
+	OnModifierRelease func(event gfx.ModifierReleaseEvent) gfx.EventResult
 	// OnResize runs after the viewport size changes and before the repaint it
 	// causes. It is not called for the initial viewport size.
 	OnResize func(size gfx.Size)
@@ -741,8 +743,9 @@ func (runtime *runtime) bindEvents() {
 				changed = runtime.painter.keyUp(key, code)
 			}
 		}
-		if _, ok := webModifierKey(codeName); ok && runtime.painter.modifierUp(code) {
-			changed = true
+		if key, ok := webModifierKey(codeName); ok {
+			changed = runtime.painter.modifierUp(code) || changed
+			changed = runtime.painter.modifierReleased(key, webEventModifiers(event)) || changed
 		}
 		if changed {
 			runtime.requestFrame()

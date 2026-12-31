@@ -639,3 +639,19 @@ func TestIMEAltGrUsesTheSpanishMappingInsteadOfTheEnginesBaseSymbol(t *testing.T
 		t.Fatalf("declined composition key = %q", got)
 	}
 }
+
+// Control with Alt and an arrow is a shortcut, as one that goes back is, and not a move of
+// the caret, which Control alone makes.
+func TestFieldLeavesControlAltToTheApplication(t *testing.T) {
+	harness := newIMEHarness(t)
+	harness.editor.Insert("one two")
+	for _, key := range []input.Key{input.KeyLeft, input.KeyRight, input.KeyDelete, input.KeyBackspace} {
+		_, handled, err := harness.input.key(platform.KeyEvent{Key: key, Modifiers: input.ModifierControl | input.ModifierAlt})
+		if handled || err != nil {
+			t.Errorf("the field took key %v: %v", key, err)
+		}
+	}
+	if _, handled, err := harness.input.key(platform.KeyEvent{Key: input.KeyLeft, Modifiers: input.ModifierControl}); !handled || err != nil {
+		t.Errorf("the field left Control+Left: %v", err)
+	}
+}

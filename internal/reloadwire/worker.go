@@ -20,20 +20,21 @@ const (
 )
 
 type WorkerConfig struct {
-	lastSize     gfx.Size // the size of the last paint request, for the event pass
-	textState    workerTextState
-	Window       WindowConfig
-	Canvas       *gfx.Canvas
-	Paint        func(*gfx.Canvas, gfx.Size)
-	TextInput    window.TextInputProvider
-	Pointer      func(gfx.PointerEvent) gfx.EventResult
-	Key          func(gfx.KeyEvent) gfx.EventResult
-	Shortcut     func(gfx.KeyEvent) gfx.EventResult
-	Scroll       func(gfx.ScrollEvent) gfx.EventResult
-	ModifierTap  func(gfx.ModifierTapEvent) gfx.EventResult
-	CloseRequest func(func())
-	Snapshot     func() ([]StateSlot, error)
-	Restore      func([]StateSlot) error
+	lastSize        gfx.Size // the size of the last paint request, for the event pass
+	textState       workerTextState
+	Window          WindowConfig
+	Canvas          *gfx.Canvas
+	Paint           func(*gfx.Canvas, gfx.Size)
+	TextInput       window.TextInputProvider
+	Pointer         func(gfx.PointerEvent) gfx.EventResult
+	Key             func(gfx.KeyEvent) gfx.EventResult
+	Shortcut        func(gfx.KeyEvent) gfx.EventResult
+	Scroll          func(gfx.ScrollEvent) gfx.EventResult
+	ModifierTap     func(gfx.ModifierTapEvent) gfx.EventResult
+	ModifierRelease func(gfx.ModifierReleaseEvent) gfx.EventResult
+	CloseRequest    func(func())
+	Snapshot        func() ([]StateSlot, error)
+	Restore         func([]StateSlot) error
 }
 
 func Enabled() bool {
@@ -215,6 +216,16 @@ func handleRequest(config *WorkerConfig, canvas *gfx.Canvas, base CanvasSnapshot
 		result := gfx.EventResult{}
 		if config.ModifierTap != nil {
 			result = config.ModifierTap(event)
+		}
+		return encodeEventResult(result), nil, false
+	case messageModifierRelease:
+		event, err := decodeModifierReleaseEvent(request.payload)
+		if err != nil {
+			return nil, err, false
+		}
+		result := gfx.EventResult{}
+		if config.ModifierRelease != nil {
+			result = config.ModifierRelease(event)
 		}
 		return encodeEventResult(result), nil, false
 	case messageTextInput:
