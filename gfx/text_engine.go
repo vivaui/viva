@@ -340,6 +340,41 @@ func (referenceEngine) HitAt(value string, size, weight, x float32) TextHit {
 	return TextHit(textmetrics.HitAt(value, size, weight, x))
 }
 
+func (referenceEngine) WidthFace(value string, style TextStyle) float32 {
+	if style.TabularNums {
+		return textmetrics.WidthTabular(value, style.Size, style.Weight)
+	}
+	return textmetrics.Width(value, style.Size, style.Weight)
+}
+
+func (referenceEngine) CaretFace(value string, style TextStyle, offset int) float32 {
+	if style.TabularNums {
+		return textmetrics.CaretTabular(value, style.Size, style.Weight, offset)
+	}
+	return textmetrics.Caret(value, style.Size, style.Weight, offset)
+}
+
+func (referenceEngine) SelectionFace(dst []TextSpan, value string, style TextStyle, start, end int) []TextSpan {
+	var spans [8]textmetrics.Span
+	var found []textmetrics.Span
+	if style.TabularNums {
+		found = textmetrics.SelectionTabular(spans[:0], value, style.Size, style.Weight, start, end)
+	} else {
+		found = textmetrics.Selection(spans[:0], value, style.Size, style.Weight, start, end)
+	}
+	for _, span := range found {
+		dst = append(dst, TextSpan{X: span.X, Width: span.Width})
+	}
+	return dst
+}
+
+func (referenceEngine) HitFace(value string, style TextStyle, x float32) TextHit {
+	if style.TabularNums {
+		return TextHit(textmetrics.HitAtTabular(value, style.Size, style.Weight, x))
+	}
+	return TextHit(textmetrics.HitAt(value, style.Size, style.Weight, x))
+}
+
 // offsetAtByPrefix is the character boundary of value whose prefix width is nearest to
 // x: OffsetAt for a measurer that only knows widths. Boundaries are those of grapheme
 // clusters, so a click never lands between a letter and its marks.

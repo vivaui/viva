@@ -346,3 +346,75 @@ func TestScrollRecyclesRetiredRows(t *testing.T) {
 		t.Fatalf("steady scroll reallocated retired rows: %v allocations", n)
 	}
 }
+
+func TestScrollReusesOnlyEquivalentQuadPictures(t *testing.T) {
+	white := platform.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}
+	red := platform.Color{Red: 1, Alpha: 1}
+	green := platform.Color{Green: 1, Alpha: 1}
+	tests := []struct {
+		name       string
+		changeQuad func(*platform.TextLabel)
+		wantReuse  bool
+	}{
+		{name: "whole-pixel translation", wantReuse: true},
+		{name: "tint changed", changeQuad: func(label *platform.TextLabel) {
+			label.Tint = [4]platform.Color{green, green, green, green}
+		}},
+		{name: "shape changed within the same bounds", changeQuad: func(label *platform.TextLabel) {
+			label.Quad[0].Y += 4
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			row := platform.TextLabel{
+				Identity: gfx.TextIdentity{Owner: 1, Item: 1},
+				Value:    "row", X: 10, Y: 18, Width: 106, Height: 42, FontSize: 14, Color: white,
+			}
+			outside := platform.TextLabel{Value: "other", Y: 140, Width: 10, Height: 10, FontSize: 8, Color: white}
+			warped := platform.TextLabel{
+				Value: "quad", Width: 28, Height: 20, FontSize: 14, Color: white, Layer: 1, HasQuad: true,
+				Quad: [4]gfx.Point{{X: 20, Y: 26}, {X: 98, Y: 22}, {X: 30, Y: 55}, {X: 104, Y: 51}},
+				Tint: [4]platform.Color{red, red, red, red},
+			}
+			const width, height, scale, shift = 160, 120, 1.25, 8
+			clearColor := scene.Color{Alpha: 1}
+			incremental, err := New(&trackingText{}, width, height, scale, clearColor, nil, []platform.TextLabel{row, outside, warped})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer incremental.Close()
+			incremental.Paint()
+
+			row.Y += shift
+			for i := range warped.Quad {
+				warped.Quad[i].Y += shift
+			}
+			if test.changeQuad != nil {
+				test.changeQuad(&warped)
+			}
+			// A moved, identified row seeds the scroll. The quad has no
+			// identity and stays in the same slot, but overlaps the copy.
+			labels := []platform.TextLabel{outside, row, warped}
+			if _, err := incremental.Apply(platform.Frame{TextLabels: labels}); err != nil {
+				t.Fatal(err)
+			}
+			if incremental.shift == nil || incremental.shift.move.dy != shift*scale {
+				t.Fatal("expected scroll candidate from the moved row")
+			}
+			if reuse := incremental.shift.move.valid(incremental); reuse != test.wantReuse {
+				t.Errorf("using copied pixels = %t, want %t", reuse, test.wantReuse)
+			}
+			incremental.Paint()
+
+			fresh, err := New(&trackingText{}, width, height, scale, clearColor, nil, labels)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer fresh.Close()
+			fresh.Paint()
+			if !bytes.Equal(incremental.Canvas.Pix, fresh.Canvas.Pix) {
+				t.Fatal("scrolled quad differs from a fresh paint")
+			}
+		})
+	}
+}

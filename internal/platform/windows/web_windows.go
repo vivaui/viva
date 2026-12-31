@@ -35,7 +35,6 @@ const (
 	wsClipSibs     = 0x04000000
 	wsClipKids     = 0x02000000
 	swpNoActive    = 0x0010
-	swpShow        = 0x0040
 	rgnDiff        = 4
 	rgnOr          = 2
 )

@@ -948,3 +948,12 @@ func TestCreateSwapchainRejectsEmptyAndDamagedSurfaceFormatCounts(t *testing.T) 
 		})
 	}
 }
+
+func TestTabularDigitTextureIdentity(t *testing.T) {
+	a := platform.TextLabel{Value: "1118", Width: 120, Height: 30, FontSize: 16}
+	b := a
+	b.TabularNums = true
+	if textureKey(a) == textureKey(b) || !textureContentChanged(a, b) {
+		t.Fatal("Vulkan retained the old digits when TabularNums changed")
+	}
+}

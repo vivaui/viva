@@ -22,12 +22,6 @@ type bitmapKey struct {
 	hash          uint64
 }
 
-// tintedBitmapKey identifies a cached RGB-tinted copy of a retained bitmap.
-type tintedBitmapKey struct {
-	bitmap  bitmapKey
-	r, g, b uint8
-}
-
 // render repaints the frame the painter built into the 2D context.
 func (runtime *runtime) render() {
 	clock := &runtime.clock
@@ -356,9 +350,15 @@ func (runtime *runtime) drawBitmapLabel(label platform.TextLabel) {
 		tg := min(max(tint.Green, 0), 1)
 		tb := min(max(tint.Blue, 0), 1)
 		if tr < 1 || tg < 1 || tb < 1 {
-			canvas = runtime.tintedBitmapCanvas(key, canvas, label.BitmapWidth, label.BitmapHeight, tr, tg, tb)
-			if canvas.IsUndefined() || canvas.IsNull() {
+			var temporary bool
+			canvas, temporary = runtime.tintedBitmaps.canvas(runtime.document, key, canvas, tr, tg, tb)
+			if !canvas.Truthy() {
 				return
+			}
+			if temporary {
+				// drawImage consumes the pixels before returning. Release the
+				// oversized backing store while keeping the scratch canvas.
+				defer canvas.Set("width", 0)
 			}
 		}
 		context := runtime.context
@@ -396,49 +396,6 @@ func (runtime *runtime) drawBitmapLabel(label platform.TextLabel) {
 		}
 	}
 	context.Call("drawImage", canvas, x, y, label.Width, label.Height)
-}
-
-// tintedBitmapCanvas returns a cached offscreen canvas holding source
-// multiplied by straight RGB (tr, tg, tb) while preserving the source alpha.
-// Alpha tinting and fade are applied via globalAlpha at draw time.
-func (runtime *runtime) tintedBitmapCanvas(base bitmapKey, source js.Value, width, height int, tr, tg, tb float32) js.Value {
-	tkey := tintedBitmapKey{
-		bitmap: base,
-		r:      uint8(tr*255 + 0.5),
-		g:      uint8(tg*255 + 0.5),
-		b:      uint8(tb*255 + 0.5),
-	}
-	if cached, ok := runtime.tintedBitmaps[tkey]; ok {
-		return cached
-	}
-	canvas := runtime.document.Call("createElement", "canvas")
-	canvas.Set("width", width)
-	canvas.Set("height", height)
-	context := canvas.Call("getContext", "2d")
-	if !context.Truthy() {
-		return js.Undefined()
-	}
-	// Canvas multiply blends the tint into transparent edges. Multiply
-	// straight channels once per cached tint and leave coverage alone.
-	image := source.Call("getContext", "2d").Call("getImageData", 0, 0, width, height)
-	bytes := image.Get("data")
-	rgba := make([]byte, width*height*4)
-	js.CopyBytesToGo(rgba, bytes)
-	for i := 0; i < len(rgba); i += 4 {
-		rgba[i] = byte((int(rgba[i])*int(tkey.r) + 127) / 255)
-		rgba[i+1] = byte((int(rgba[i+1])*int(tkey.g) + 127) / 255)
-		rgba[i+2] = byte((int(rgba[i+2])*int(tkey.b) + 127) / 255)
-	}
-	js.CopyBytesToJS(bytes, rgba)
-	context.Call("putImageData", image, 0, 0)
-	if runtime.tintedBitmaps == nil {
-		runtime.tintedBitmaps = make(map[tintedBitmapKey]js.Value)
-	}
-	if len(runtime.tintedBitmaps) > 64 {
-		runtime.tintedBitmaps = make(map[tintedBitmapKey]js.Value)
-	}
-	runtime.tintedBitmaps[tkey] = canvas
-	return canvas
 }
 
 // clipRounded clips the 2D context to a rounded rectangle: the same corners the
@@ -519,12 +476,12 @@ func fnvBytes(data []byte) uint64 {
 // clip, left to right, narrower and no taller than the box) is drawn directly;
 // any other line is clipped to its box inside its own saved state.
 func (runtime *runtime) drawText(text gfx.Text) {
-	runtime.drawTextContext(runtime.context, text)
+	runtime.drawTextContext(runtime.context, text, runtime.dpr)
 }
 
 // drawTextContext is drawText into an explicit 2D context, which the WebGL2
 // renderer uses to rasterize a label texture.
-func (runtime *runtime) drawTextContext(context js.Value, text gfx.Text) {
+func (runtime *runtime) drawTextContext(context js.Value, text gfx.Text, scale float32) {
 	context.Call("save")
 	defer context.Call("restore")
 	context.Set("textBaseline", "alphabetic")
@@ -536,7 +493,10 @@ func (runtime *runtime) drawTextContext(context js.Value, text gfx.Text) {
 	}
 	var style textStyleState
 	metrics := runtime.metrics.baseline(text.Style.Size, text.Style.Face)
-	baseline := runtime.canvas.LabelBaseline(gfx.Rect{Height: text.Bounds.Height}, gfx.TextStyle{Size: text.Style.Size})
+	if scale <= 0 {
+		scale = runtime.canvas.PixelScale()
+	}
+	baseline := labelBaselineLogical(text.Bounds.Height, text.Style.Size, scale)
 	if text.Style.Mono {
 		baseline = text.Baseline
 		if baseline <= 0 {

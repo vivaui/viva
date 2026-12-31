@@ -63,7 +63,7 @@ func wrapRow(measure lineMeasure, value string, from int, font lineFont, width f
 		return TextRow{Start: from, End: end}, next
 	}
 	line := value[from:end]
-	if _, estimate := measure.(referenceMeasure); estimate && !font.mono {
+	if _, estimate := measure.(referenceMeasure); estimate && !font.mono && !font.tabular {
 		if n, ok := textmetrics.FitWords(line, font.size, font.weight, width); ok {
 			if n < len(line) {
 				next = from + n

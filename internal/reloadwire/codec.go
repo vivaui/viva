@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	ProtocolVersion = 38
+	ProtocolVersion = 39
 	MaxFrameBytes   = 32 << 20
 	MaxStateBytes   = 8 << 20
 	maxItems        = 200_000
@@ -617,6 +617,7 @@ func encodeCanvas(value CanvasSnapshot) ([]byte, error) {
 		result.f32(text.Style.Size)
 		result.f32(text.Style.Weight)
 		result.bool(text.Style.Italic)
+		result.bool(text.Style.TabularNums)
 		encodeFontFace(&result, text.Style.Face)
 		encodeColor(&result, text.Style.Color)
 		result.bool(text.Style.Mono)
@@ -790,7 +791,7 @@ func decodeCanvas(data []byte) (CanvasSnapshot, error) {
 	for index := range result.Texts {
 		text := gfx.Text{
 			Value: value.string(), Bounds: decodeRect(&value),
-			Style: gfx.TextStyle{Size: value.f32(), Weight: value.f32(), Italic: value.bool(), Face: decodeFontFace(&value), Color: decodeColor(&value)},
+			Style: gfx.TextStyle{Size: value.f32(), Weight: value.f32(), Italic: value.bool(), TabularNums: value.bool(), Face: decodeFontFace(&value), Color: decodeColor(&value)},
 		}
 		text.Style.Mono = value.bool()
 		text.Style.MonoFace = gfx.MonoFace(value.u16())

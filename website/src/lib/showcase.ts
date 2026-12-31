@@ -67,9 +67,19 @@ const lithe = {
   downloadUrl: 'https://github.com/1lck/Lithe-IDEA/releases',
 } satisfies ShowcaseSchema;
 
+const memodock = {
+  url: 'https://memodockai.com/',
+  applicationCategory: 'ProductivityApplication',
+  applicationSubCategory: 'AI conversation and memory manager',
+  operatingSystem: 'macOS, Windows',
+  license: 'https://www.apache.org/licenses/LICENSE-2.0',
+  codeRepository: 'https://github.com/Evvvvvvvan/MemoDock',
+  downloadUrl: 'https://github.com/Evvvvvvvan/MemoDock/releases',
+} satisfies ShowcaseSchema;
+
 const english: ShowcaseText = {
   title: 'Showcase',
-  summary: 'Desktop apps built with Viva include Motty for SSH, Tinglan for music, GoIM for LAN messaging, Reva for API testing, MarkStack for Markdown, VivaPad for text and logs, and the Lithe IDE.',
+  summary: 'Desktop apps built with Viva include Motty for SSH, Tinglan for music, GoIM for LAN messaging, Reva for API testing, MarkStack for Markdown, VivaPad for text and logs, the Lithe IDE, and MemoDock for AI chat history and memory.',
   fullSize: 'Full size',
   cases: [
     {
@@ -232,12 +242,31 @@ const english: ShowcaseText = {
       heroCaption: 'Lithe on macOS; the interface is shown in Chinese.',
       schema: lithe,
     },
+    {
+      slug: 'memodock',
+      name: 'MemoDock',
+      tagline: 'Switch AIs. Keep your chats and memories.',
+      summary: 'MemoDock saves your chats on your computer. Pick up a conversation with another AI, or bring just the preferences you’ve shared and the decisions you’ve made.',
+      facts: [
+        { label: 'Built with', value: 'Go · Viva' },
+        { label: 'Licence', value: 'Apache-2.0' },
+        { label: 'Platforms', value: 'macOS · Windows' },
+      ],
+      links: [
+        { label: 'Website', href: memodock.url, primary: true },
+        { label: 'GitHub', href: memodock.codeRepository },
+        { label: 'Download', href: memodock.downloadUrl },
+      ],
+      heroAlt: 'Four preferences selected from Claude, DeepSeek and Gemini chats, with a handoff showing the source of each preference on the right.',
+      heroCaption: 'A sample project on macOS with four preferences from three AI assistants.',
+      schema: memodock,
+    },
   ],
 };
 
 const chinese: ShowcaseText = {
   title: '案例',
-  summary: '用 Viva 构建的桌面应用，涵盖 SSH 工作台 Motty、音乐播放器听澜、局域网通信工具 GoIM、API 客户端 Reva、Markdown 编辑器墨栈（MarkStack）、文本编辑器 VivaPad 和原生 IDE Lithe。',
+  summary: '用 Viva 构建的桌面应用，涵盖 SSH 工作台 Motty、音乐播放器听澜、局域网通信工具 GoIM、API 客户端 Reva、Markdown 编辑器墨栈（MarkStack）、文本编辑器 VivaPad、原生 IDE Lithe 和本地AI记忆库MemoDock（记忆坞）。',
   fullSize: '查看原图',
   cases: [
     {
@@ -399,6 +428,25 @@ const chinese: ShowcaseText = {
       heroAlt: 'Lithe 的工作台：左侧项目树，中间代码编辑器，底部 Git 历史和右侧的 Agent 面板。',
       heroCaption: 'macOS 上的 Lithe，界面为中文。',
       schema: lithe,
+    },
+    {
+      slug: 'memodock',
+      name: 'MemoDock',
+      tagline: '换个AI，记忆和对话跟着你走。',
+      summary: '记忆坞把散落在不同AI里的对话保存在本机。你可以带上整段对话接着聊，也可以只带走反复交代过的偏好和已经定好的方案。',
+      facts: [
+        { label: '基于', value: 'Go · Viva' },
+        { label: '许可证', value: 'Apache-2.0' },
+        { label: '平台', value: 'macOS · Windows' },
+      ],
+      links: [
+        { label: '访问官网', href: memodock.url, primary: true },
+        { label: 'GitHub源码', href: memodock.codeRepository },
+        { label: '下载', href: memodock.downloadUrl },
+      ],
+      heroAlt: '记忆坞中间勾选了来自Claude、DeepSeek和Gemini的四条偏好，右侧交接稿标出了每条偏好的出处。',
+      heroCaption: 'macOS上的示例项目，四条偏好来自三个AI。',
+      schema: memodock,
     },
   ],
 };

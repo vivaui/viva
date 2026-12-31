@@ -190,7 +190,7 @@ func (batch *labelBatch) draw(renderer *renderer, items []labelBatchItem, pack b
 		item := &items[index]
 		target.setColor(item.foreground)
 		target.pushClipRect(item.x, item.y, item.x+item.width, item.y+item.height)
-		drawErr = rasterizer.engine.drawFace(item.label.label.Value, item.label.label.FontSize*item.scale, item.label.label.Weight, item.label.label.Italic, item.label.label.Face, func(line *shapedLine) error {
+		drawErr = rasterizer.engine.drawFace(item.label.label.Value, item.label.label.FontSize*item.scale, item.label.label.Weight, item.label.label.Italic, item.label.label.TabularNums, item.label.label.Face, func(line *shapedLine) error {
 			target.draw(float32(item.x)-line.left-float32(item.skip), float32(item.y)+item.baseline-line.ascent, line.layout, options)
 			return nil
 		})
@@ -251,7 +251,7 @@ func (renderer *renderer) prepareLabels(scale float32, viewport int) error {
 			continue
 		}
 		label := &renderer.labels[index]
-		if label.label.Width <= 0 || label.label.Height <= 0 || label.label.Value == "" ||
+		if label.label.HasQuad || label.label.Width <= 0 || label.label.Height <= 0 || label.label.Value == "" ||
 			len(label.label.Bitmap) > 0 {
 			continue
 		}

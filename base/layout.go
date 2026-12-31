@@ -254,9 +254,9 @@ func (f *Frame) measureLeafIn(n *Node) {
 			// mark none, as the canvas measures and draws it.
 			_, ch := f.Surface.MonoCellSize(n.FontSize, n.Face)
 			n.Pref = [2]float32{f.Surface.TextWidthStyle(n.Text, n.textStyle()), ch}
-		} else if n.TextDecor&textItalic != 0 || n.FontFace != 0 {
-			// An Italic or FontFace text is as wide as the styled face the canvas draws it in,
-			// so the box it is given and the glyphs in it agree.
+		} else if n.TextDecor&(textItalic|textTabularNums) != 0 || n.FontFace != 0 {
+			// An Italic, TabularNums or FontFace text is as wide as the styled face the
+			// canvas draws it in, so the box it is given and the glyphs in it agree.
 			n.Pref = [2]float32{f.Surface.TextWidthStyle(n.Text, n.textStyle()), n.leading()}
 		} else {
 			n.Pref = [2]float32{f.Surface.TextWidthWeight(n.Text, n.FontSize, n.Weight), n.leading()}
@@ -512,14 +512,29 @@ func (f *Frame) solveAcross(n *Node, First, stop int32, axis int, start, avail f
 		}
 	}
 	var line float32 // the baseline children are lined up on, from the top
+	hasBaseline := false
 	if axis == AxisY && (n.Dir == row || n.Dir == flow) {
 		for c := First; c != stop; c = f.Nodes[c].Next {
 			child := &f.Nodes[c]
 			if child.alignOn(n) == Baseline {
 				f.measureBaseline(child)
 				line = max(line, child.Margin[0]+child.Baseline)
+				hasBaseline = true
 			}
 		}
+	}
+	baselineY := start + line
+	if hasBaseline {
+		scale := float64(1)
+		if f.Surface != nil {
+			if s := float64(f.Surface.PixelScale()); s > 0 {
+				scale = s
+			}
+		}
+		// Snap the shared baseline once to a whole device row so each label
+		// placed at baselineY - child.Baseline lands on a whole device pixel
+		// and never splits across a half-pixel rounding boundary.
+		baselineY = float32(math.Floor((float64(start)+float64(line))*scale+0.5) / scale)
 	}
 	for c := First; c != stop; c = f.Nodes[c].Next {
 		child := &f.Nodes[c]
@@ -527,7 +542,7 @@ func (f *Frame) solveAcross(n *Node, First, stop int32, axis int, start, avail f
 		ms, me := child.marginOn(axis)
 		if align == Baseline && axis == AxisY && (n.Dir == row || n.Dir == flow) {
 			*extent(&child.Rect, axis) = clamp(child.Pref[axis], child.MinS[axis], f.maxOn(child, axis, avail))
-			*origin(&child.Rect, axis) = start + line - child.Baseline
+			*origin(&child.Rect, axis) = baselineY - child.Baseline
 			continue
 		}
 		size := crossSize(child, axis, avail-ms-me, align, f.maxOn(child, axis, avail-ms-me))
@@ -954,7 +969,7 @@ func (f *Frame) prefetchTextWidths(i int) {
 	var lines []gfx.TextWidthLine
 	for ; i >= 0; i-- {
 		n := &f.Nodes[i]
-		if n.Kind != kindText || n.Text == "" || n.Flags&flagMono != 0 || n.FontFace != 0 ||
+		if n.Kind != kindText || n.Text == "" || n.Flags&flagMono != 0 || n.FontFace != 0 || n.TextDecor&textTabularNums != 0 ||
 			n.Flags&flagWrap == 0 && n.Size[AxisX].Kind == dimPx {
 			continue // measured otherwise, or left to the paint
 		}
@@ -966,7 +981,7 @@ func (f *Frame) prefetchTextWidths(i int) {
 // naturalText is the width the single line of a Text needs.
 func (f *Frame) naturalText(n *Node) float32 {
 	if n.Unmeasured() {
-		if n.TextDecor&textItalic != 0 || n.FontFace != 0 {
+		if n.TextDecor&(textItalic|textTabularNums) != 0 || n.FontFace != 0 {
 			n.Natural = f.Surface.TextWidthStyle(n.Text, n.textStyle())
 		} else {
 			n.Natural = f.Surface.TextWidthWeight(n.Text, n.FontSize, n.Weight)

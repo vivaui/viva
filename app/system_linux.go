@@ -33,6 +33,10 @@ func nativeSetClipboardText(value string) error {
 	return linuxSystemError(linuxplatform.SetClipboardText(value))
 }
 
+func nativeSetClipboardTextWithSequence(value string) (uint32, error) {
+	return 0, linuxSystemError(linuxplatform.SetClipboardText(value))
+}
+
 func nativeHasClipboardImage() bool { return linuxplatform.HasClipboardImage() }
 
 func nativeClipboardFiles() ([]string, error) {
@@ -63,6 +67,10 @@ func nativeClipboardImagePNG() ([]byte, error) {
 
 func nativeSetClipboardImage(png []byte) error {
 	return linuxSystemError(linuxplatform.SetClipboardImage(png))
+}
+
+func nativeSetClipboardImageWithSequence(png []byte) (uint32, error) {
+	return 0, linuxSystemError(linuxplatform.SetClipboardImage(png))
 }
 
 func nativeSetCursor(cursor Cursor) error {

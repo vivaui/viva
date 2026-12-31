@@ -65,11 +65,14 @@ type textServices struct {
 	fontFromString         func(*byte) uintptr
 	// noFallback is the attribute list that turns Pango's font fallback off, for measuring
 	// a box drawing stroke in the face's own font; 0 when this Pango cannot make it.
-	noFallback      uintptr
-	attrListNew     func() uintptr
-	attrListUnref   func(uintptr)
-	attrListInsert  func(uintptr, uintptr)
-	attrFallbackNew func(int32) uintptr
+	noFallback uintptr
+	// tabularAttrs enables OpenType tabular numerals (tnum=1); 0 when Pango predates 1.38.
+	tabularAttrs        uintptr
+	attrListNew         func() uintptr
+	attrListUnref       func(uintptr)
+	attrListInsert      func(uintptr, uintptr)
+	attrFallbackNew     func(int32) uintptr
+	attrFontFeaturesNew func(*byte) uintptr
 	// contextSetRoundGlyphs is pango_context_set_round_glyph_positions (Pango 1.44); nil
 	// before it.
 	contextSetRoundGlyphs func(uintptr, int32)
@@ -172,6 +175,10 @@ func loadTextAPI() (*textServices, error) {
 	purego.RegisterLibFunc(&services.attrListInsert, services.pango, "pango_attr_list_insert")
 	purego.RegisterLibFunc(&services.attrFallbackNew, services.pango, "pango_attr_fallback_new")
 	services.noFallback = services.fallbackOff()
+	if symbol, err := purego.Dlsym(services.pango, "pango_attr_font_features_new"); err == nil && symbol != 0 {
+		purego.RegisterLibFunc(&services.attrFontFeaturesNew, services.pango, "pango_attr_font_features_new")
+		services.tabularAttrs = services.fontFeaturesAttrs("tnum=1")
+	}
 	if symbol, err := purego.Dlsym(services.pango, "pango_context_set_round_glyph_positions"); err == nil && symbol != 0 {
 		purego.RegisterLibFunc(&services.contextSetRoundGlyphs, services.pango, "pango_context_set_round_glyph_positions")
 	}
@@ -369,6 +376,10 @@ func (services *textServices) close() {
 }
 
 func (services *textServices) closeLibraries() {
+	if services.tabularAttrs != 0 && services.attrListUnref != nil {
+		services.attrListUnref(services.tabularAttrs)
+		services.tabularAttrs = 0
+	}
 	if services.noFallback != 0 && services.attrListUnref != nil {
 		services.attrListUnref(services.noFallback)
 		services.noFallback = 0
@@ -389,6 +400,27 @@ func (services *textServices) fallbackOff() uintptr {
 		return 0
 	}
 	attribute := services.attrFallbackNew(0) // false: no fallback
+	if attribute == 0 {
+		services.attrListUnref(list)
+		return 0
+	}
+	services.attrListInsert(list, attribute) // the list takes the attribute
+	return list
+}
+
+// fontFeaturesAttrs builds a reusable PangoAttrList applying OpenType feature
+// settings (such as "tnum=1"); 0 when Pango cannot create it.
+func (services *textServices) fontFeaturesAttrs(features string) uintptr {
+	if services.attrFontFeaturesNew == nil {
+		return 0
+	}
+	list := services.attrListNew()
+	if list == 0 {
+		return 0
+	}
+	name := cString(features)
+	attribute := services.attrFontFeaturesNew(&name[0])
+	runtime.KeepAlive(name)
 	if attribute == 0 {
 		services.attrListUnref(list)
 		return 0
@@ -772,7 +804,7 @@ func (services *textServices) drawLine(context uintptr, label platform.TextLabel
 	}
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	line, err := engine.lineFaceLocked(label.Value, label.FontSize*scale, label.Weight, label.Italic, label.Face)
+	line, err := engine.lineFaceLocked(label.Value, label.FontSize*scale, label.Weight, label.Italic, label.TabularNums, label.Face)
 	if err != nil {
 		return err
 	}

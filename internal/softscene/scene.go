@@ -331,9 +331,9 @@ func (s *Scene) shiftedPictures(labels []platform.TextLabel) []labelImage {
 			}
 			pictures = s.shift.pictures[:len(labels)]
 		}
-		if j, ok := s.shift.index[next.Identity]; ok && !labelContentChanged(s.labels[j].label, *next) {
+		if j, ok := s.shift.index[next.Identity]; ok && !labelContentChanged(s.labels[j].label, *next) && !(next.HasQuad && s.labels[j].image.lcd) && s.labels[j].label.HasQuad == next.HasQuad {
 			pictures[i] = s.labels[j].image
-			if canMove && s.labels[j].visible {
+			if canMove && s.labels[j].visible && !next.HasQuad && !s.labels[j].label.HasQuad {
 				placed, visible := placeLabel(*next, s.Scale, pictures[i], s.Canvas.Width, s.Canvas.Height)
 				if visible {
 					s.shift.move.include(s.labels[j].placed, placed, s.Canvas.Bounds())
@@ -397,7 +397,7 @@ func (s *Scene) setOrderedLabels(labels []platform.TextLabel, order *shapeOrder)
 func (s *Scene) setLabel(slot *softLabel, next platform.TextLabel, reuse *labelImage, order *shapeOrder) error {
 	previous := slot.placed
 	wasVisible := slot.visible
-	redraw := !slot.hasImage || slot.imageScale != s.Scale || labelContentChanged(slot.label, next) || (len(next.Bitmap) > 0 && bitmapShownChanged(slot.label, next, s.Scale))
+	redraw := !slot.hasImage || slot.imageScale != s.Scale || labelContentChanged(slot.label, next) || slot.label.HasQuad != next.HasQuad || (next.HasQuad && slot.image.lcd) || (len(next.Bitmap) > 0 && bitmapShownChanged(slot.label, next, s.Scale))
 	var have labelImage
 	if !redraw && slot.image.wide {
 		// A line wider than a texture holds is drawn again when its picture, a window of
@@ -430,8 +430,9 @@ func (s *Scene) setLabel(slot *softLabel, next platform.TextLabel, reuse *labelI
 	switch {
 	case !wasVisible && !slot.visible:
 	case redraw || wasVisible != slot.visible || slot.placed.X != previous.X || slot.placed.Y != previous.Y ||
+		slot.placed.HasQuad != previous.HasQuad || slot.placed.Quad != previous.Quad || slot.placed.Tint != previous.Tint ||
 		order.crossed(previous.ShapesBefore, slot.placed.ShapesBefore) || slot.placed.Radius != previous.Radius || slot.placed.Fade != previous.Fade ||
-		slot.placed.Tinted != previous.Tinted || slot.placed.Tint != previous.Tint ||
+		slot.placed.HasImageTint != previous.HasImageTint || slot.placed.ImageTint != previous.ImageTint ||
 		slot.placed.Layer != previous.Layer || slot.placed.Clipped != previous.Clipped || slot.placed.Clip != previous.Clip:
 		if wasVisible {
 			s.addDamage(labelBox(&previous))
@@ -459,7 +460,7 @@ func LabelBox(l *raster.Label) render.Scissor { return labelBox(l) }
 // Where a label is and how it is clipped are not in it: scrolling text costs no
 // layout.
 func labelContentChanged(previous, next platform.TextLabel) bool {
-	return previous.Value != next.Value || previous.Width != next.Width || previous.Height != next.Height || previous.FontSize != next.FontSize || previous.Italic != next.Italic || previous.Face != next.Face ||
+	return previous.Value != next.Value || previous.Width != next.Width || previous.Height != next.Height || previous.FontSize != next.FontSize || previous.Italic != next.Italic || previous.TabularNums != next.TabularNums || previous.Face != next.Face ||
 		previous.Weight != next.Weight || previous.Color != next.Color || previous.FontGeneration != next.FontGeneration || previous.Mono != next.Mono || previous.MonoFace != next.MonoFace || previous.CellWidth != next.CellWidth ||
 		previous.Baseline != next.Baseline ||
 		!platform.SameTextRuns(previous.Runs, next.Runs) || previous.BitmapID != next.BitmapID || previous.BitmapVersion != next.BitmapVersion ||

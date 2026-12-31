@@ -55,8 +55,14 @@ type Config struct {
 	// Maximized asks the window manager to open the window maximized on
 	// platforms that support maximization, keeping Width, Height and Origin as
 	// its restored floating bounds.
-	Maximized  bool
-	WindowMode WindowMode
+	Maximized bool
+	// StartHidden opens an ordinary window off screen: it is never shown, takes
+	// no foreground and reports itself invisible through OnVisibility until
+	// Show puts it on screen. Maximized still applies when the first Show opens
+	// it. It has no effect on WindowPanel, WindowNotification or WindowPreview.
+	// Only Windows honors it; other platforms ignore it.
+	StartHidden bool
+	WindowMode  WindowMode
 	// TitlebarHeight is the height in logical pixels of the strip a custom
 	// titlebar leaves for the application. Zero means DefaultTitlebarHeight.
 	TitlebarHeight    float32
@@ -567,14 +573,15 @@ type TextLabel struct {
 	// rounds to whole logical pixels): within half a pixel either way. A backend that
 	// places glyphs at device-pixel positions, as the platform's own text does, draws
 	// the text OriginX, OriginY from the label's top left; the others ignore them.
-	OriginX  float32
-	OriginY  float32
-	FontSize float32
-	Weight   float32
-	Italic   bool
-	Face     gfx.FontFace
-	Color    Color
-	Layer    uint16
+	OriginX     float32
+	OriginY     float32
+	FontSize    float32
+	Weight      float32
+	Italic      bool
+	TabularNums bool
+	Face        gfx.FontFace
+	Color       Color
+	Layer       uint16
 	// ShapesBefore is how many shape instances the frame painted before this
 	// label. Shapes and labels are kept apart for batching; a renderer merges
 	// them back into paint order at this index, splitting a shape batch a label

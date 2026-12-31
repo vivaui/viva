@@ -1,8 +1,12 @@
 // textMode is 0 when the label texture is premultiplied color, 1 when it holds the coverage
-// of ClearType text in its three color channels, to be blended with textColor per channel.
+// of ClearType text in its three color channels, to be blended with textColor per channel,
+// 2 when drawing a warped LabelQuad with diagonal (0,1,2)/(1,3,2), and 3 when drawing a
+// warped LabelQuad with flipped diagonal (0,1,3)/(0,3,2).
 // textShape is the label's box size and its image corner radius and fade:
 // xy = size, z = radius, w = fade (1-opacity).
-cbuffer Frame : register(b0) { float2 viewport; uint instanceOffset; uint textMode; float4 textBounds; float4 textColor; float4 textShape; float pixelSize; float3 framePadding; };
+// textQuad holds four (pixelX, pixelY, u, v) corners in (TL, TR, BL, BR) order;
+// textTint holds their straight RGBA corner tints.
+cbuffer Frame : register(b0) { float2 viewport; uint instanceOffset; uint textMode; float4 textBounds; float4 textColor; float4 textShape; float pixelSize; float3 framePadding; float4 textQuad[4]; float4 textTint[4]; };
 // shade1 and shade2 are a triangle's colors at its second and third corner; color is the first's.
 struct Rectangle { float4 bounds; float4 color; float4 style; float4 shade1; float4 shade2; };
 StructuredBuffer<Rectangle> rectangles : register(t0);
@@ -279,9 +283,20 @@ float4 rectangleFragment(Vertex input) : SV_Target {
 }
 Vertex textVertex(uint vertex : SV_VertexID) {
     Vertex output = (Vertex)0;
+    if (textMode >= 2) {
+        const uint orderA[6] = {0, 1, 2, 1, 3, 2};
+        const uint orderB[6] = {0, 1, 3, 0, 3, 2};
+        uint index = (textMode == 3) ? orderB[vertex] : orderA[vertex];
+        float4 q = textQuad[index];
+        output.position = float4(q.xy/viewport*float2(2,-2)+float2(-1,1),0,1);
+        output.uv = q.zw;
+        output.color = textTint[index];
+        return output;
+    }
     float2 pixel = textBounds.xy+corner(vertex)*textBounds.zw;
     output.position = float4(pixel/viewport*float2(2,-2)+float2(-1,1),0,1);
     output.uv = corner(vertex);
+    output.color = float4(1,1,1,1);
     output.local = corner(vertex)*textBounds.zw;
     output.size = textShape.xy;
     output.radius = textShape.z;
@@ -292,6 +307,17 @@ Vertex textVertex(uint vertex : SV_VertexID) {
 struct TextTarget { float4 color : SV_Target0; float4 mask : SV_Target1; };
 TextTarget textFragment(Vertex input) {
     float4 texel = labelTexture.Sample(labelSampler,input.uv);
+    float opacity = saturate(1 - textShape.w);
+    TextTarget output;
+    if (textMode >= 2) {
+        // Both the texture and the tint are premultiplied; warped labels ignore
+        // corner radius and blend through the same dual-source path.
+        float4 tint = float4(input.color.rgb * input.color.a, input.color.a);
+        float4 sample = texel * tint * opacity;
+        output.color = sample;
+        output.mask = sample.aaaa;
+        return output;
+    }
     // An image label cuts its picture's rounded corners and fades the whole
     // picture; ordinary text has a zero radius and fade and keeps the fast path.
     float radius = min(input.radius, min(input.size.x,input.size.y)*0.5);
@@ -301,8 +327,7 @@ TextTarget textFragment(Vertex input) {
         float distance = length(max(distanceVector,0))+min(max(distanceVector.x,distanceVector.y),0)-radius;
         rounded = saturate(0.5 - distance / pixelSize);
     }
-    float opacity = saturate(1 - textShape.w) * rounded;
-    TextTarget output;
+    opacity *= rounded;
     if (textMode == 1) {
         float3 coverage = texel.rgb * textColor.a * opacity;
         output.color = float4(textColor.rgb * coverage, texel.a * textColor.a * opacity);

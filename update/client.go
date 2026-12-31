@@ -272,6 +272,10 @@ func signatureURLFor(feedURL string) (string, error) {
 		return "", fmt.Errorf("update: %w", err)
 	}
 	parsed.Path += ".sig"
+	// An escaped path such as a%2Fb is only kept while RawPath still matches Path.
+	if parsed.RawPath != "" {
+		parsed.RawPath += ".sig"
+	}
 	return parsed.String(), nil
 }
 

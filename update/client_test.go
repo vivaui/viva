@@ -289,6 +289,18 @@ func TestSignatureURLKeepsTheQuery(t *testing.T) {
 	}
 }
 
+// Object stores address a file with its slashes escaped, and unescaping them
+// asks for a different object.
+func TestSignatureURLKeepsAnEscapedPath(t *testing.T) {
+	got, err := signatureURLFor("https://example.com/v0/b/app/o/stable%2Flatest.json?alt=media")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "https://example.com/v0/b/app/o/stable%2Flatest.json.sig?alt=media"; got != want {
+		t.Errorf("signatureURLFor = %q, want %q", got, want)
+	}
+}
+
 func TestCheckRefusesAnExpiredFeed(t *testing.T) {
 	feed := validFeed()
 	feed.Latest.Version = "2.0.0"

@@ -83,8 +83,8 @@ func bilinear(topLeft, topRight, bottomLeft, bottomRight gfx.Point, u, v float32
 // warpLabelCanvas rasterizes the label once, in its own device-pixel canvas,
 // and retains it for later warped frames.
 func (runtime *runtime) warpLabelCanvas(label platform.TextLabel) (js.Value, int, int) {
-	width := int(math.Ceil(float64(label.Width) * float64(runtime.dpr)))
-	height := int(math.Ceil(float64(label.Height) * float64(runtime.dpr)))
+	width := labelDeviceExtent(label.Width, runtime.dpr)
+	height := labelDeviceExtent(label.Height, runtime.dpr)
 	if width <= 0 || height <= 0 || width > 16384 || height > 16384 || width*height > 16*1024*1024 {
 		return js.Undefined(), 0, 0
 	}
@@ -133,7 +133,7 @@ func (runtime *runtime) warpLabelCanvas(label platform.TextLabel) (js.Value, int
 					Color: platformColor(label.Color), Mono: label.Mono, MonoFace: label.MonoFace,
 				},
 				Baseline: label.Baseline,
-			})
+			}, runtime.dpr)
 		}
 	}
 	if runtime.warps == nil {

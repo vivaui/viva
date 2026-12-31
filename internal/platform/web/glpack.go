@@ -8,6 +8,25 @@ import (
 	"github.com/vivaui/viva/internal/scene"
 )
 
+// labelDeviceExtent rounds a logical label extent up to whole device pixels
+// using the same float32 product as gfx.Canvas.LabelBaseline and the native
+// renderers, so texture dimensions, cache keys and baseline rows always agree
+// on adjacent fractional logical heights.
+func labelDeviceExtent(extent, scale float32) int {
+	return int(math.Ceil(float64(extent * scale)))
+}
+
+// labelBaselineLogical is the proportional baseline offset from the top of a
+// label box, in logical pixels, derived from labelDeviceExtent so WebGL's
+// texture cache key (deviceH) and rasterized baseline stay locked together.
+func labelBaselineLogical(height, size, scale float32) float32 {
+	if scale <= 0 {
+		scale = 1
+	}
+	rows := labelDeviceExtent(height, scale)
+	return float32(platform.LabelBaseline(rows, float64(size)*float64(scale))) / scale
+}
+
 // labelDeviceGeometry is where a label's texture lands on the device pixel grid
 // and how large it is, both in device pixels. A GPU sampler reads one texel per
 // device pixel: a label drawn between device pixels makes the sampler blend
@@ -17,14 +36,14 @@ import (
 // an image takes the whole device pixels its logical bounds cover.
 func labelDeviceGeometry(label platform.TextLabel, scale float32) (x, y, width, height int) {
 	if label.HasQuad {
-		return 0, 0, int(math.Ceil(float64(label.Width) * float64(scale))), int(math.Ceil(float64(label.Height) * float64(scale)))
+		return 0, 0, labelDeviceExtent(label.Width, scale), labelDeviceExtent(label.Height, scale)
 	}
 	if len(label.Bitmap) > 0 {
 		return platform.DevicePosition(label.X, 0, scale), platform.DevicePosition(label.Y, 0, scale),
 			platform.DeviceExtent(label.X, label.Width, scale), platform.DeviceExtent(label.Y, label.Height, scale)
 	}
 	return platform.DevicePosition(label.X, label.OriginX, scale), platform.DevicePosition(label.Y, label.OriginY, scale),
-		int(math.Ceil(float64(label.Width) * float64(scale))), int(math.Ceil(float64(label.Height) * float64(scale)))
+		labelDeviceExtent(label.Width, scale), labelDeviceExtent(label.Height, scale)
 }
 
 // tileRanges splits a label's device-pixel width into horizontal texture

@@ -64,6 +64,21 @@ func labelDamageBox(label *platform.TextLabel, scale float32, width, height int)
 	}
 	var box render.Scissor
 	switch {
+	case label.HasQuad:
+		minX, maxX := label.Quad[0].X, label.Quad[0].X
+		minY, maxY := label.Quad[0].Y, label.Quad[0].Y
+		for i := 1; i < 4; i++ {
+			minX = min(minX, label.Quad[i].X)
+			maxX = max(maxX, label.Quad[i].X)
+			minY = min(minY, label.Quad[i].Y)
+			maxY = max(maxY, label.Quad[i].Y)
+		}
+		box = render.Scissor{
+			Left:   int(math.Floor(float64(minX * scale))),
+			Top:    int(math.Floor(float64(minY * scale))),
+			Right:  int(math.Ceil(float64(maxX * scale))),
+			Bottom: int(math.Ceil(float64(maxY * scale))),
+		}
 	case label.TextureID != 0 || len(label.Bitmap) > 0:
 		x, y := platform.DevicePosition(label.X, 0, scale), platform.DevicePosition(label.Y, 0, scale)
 		box = render.Scissor{Left: x, Top: y, Right: x + platform.DeviceExtent(label.X, label.Width, scale), Bottom: y + platform.DeviceExtent(label.Y, label.Height, scale)}
@@ -104,7 +119,7 @@ func labelPaintsChanged(previous, next platform.TextLabel) bool {
 		previous.ImageRadius != next.ImageRadius || previous.ImageFade != next.ImageFade ||
 		previous.HasImageTint != next.HasImageTint || previous.ImageTint != next.ImageTint ||
 		previous.Baseline != next.Baseline || previous.CellWidth != next.CellWidth ||
-		previous.Mono != next.Mono || previous.MonoFace != next.MonoFace || previous.Face != next.Face
+		previous.Mono != next.Mono || previous.MonoFace != next.MonoFace || previous.Face != next.Face || previous.TabularNums != next.TabularNums
 }
 
 // labelOrderChanged reports whether the label slots that existed last frame

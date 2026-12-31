@@ -60,7 +60,9 @@ func vivaShapedLineFace(utf8 *C.uchar, length C.size_t, size, weight C.double, i
 	if length > 0 {
 		value = unsafe.String((*byte)(unsafe.Pointer(utf8)), int(length))
 	}
-	return sharedTextEngine().retainedLineFace(value, float32(size), float32(weight), italic != 0, gfx.FontFace(face))
+	isItalic := italic&C.VIVA_TEXT_STYLE_ITALIC != 0
+	isTabular := italic&C.VIVA_TEXT_STYLE_TABULAR != 0
+	return sharedTextEngine().retainedLineFace(value, float32(size), float32(weight), isItalic, isTabular, gfx.FontFace(face))
 }
 
 func splitNULStrings(raw []byte) []string {

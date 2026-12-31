@@ -1,9 +1,12 @@
 package base
 
 import (
+	"math"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/framebuild"
+	"github.com/vivaui/viva/internal/platform"
 )
 
 // A Button's label is drawn on the same baseline row as a Text, so Baseline
@@ -101,6 +104,85 @@ func TestBaselineAlignmentMixesMonoAndProportionalText(t *testing.T) {
 	want := canvas.LabelBaseline(prose.Rect(), gfx.TextStyle{Size: 20})
 	if d := got - want; d > 0.01 || d < -0.01 {
 		t.Errorf("the mono line stands at %v, the prose at %v: rows differ by %v", got, want, d)
+	}
+}
+
+// End-to-end layout -> framebuild -> platform device-pixel check: mixed integer
+// and half-point font sizes in a Baseline row must land on the exact same
+// physical baseline pixel across fractional scales (including starts right on
+// the half-pixel rounding boundary such as 0.333 at 150%), and Center-aligned
+// 0.5pt neighbors (such as 11pt and 11.5pt at 150% DPI) must not jump by 2 px.
+func TestFractionalDPIBaselineAndCenterAlignment(t *testing.T) {
+	renderedRow := func(label platform.TextLabel, scale float32) int {
+		rows := int(math.Ceil(float64(label.Height * scale)))
+		return platform.DevicePosition(label.Y, label.OriginY, scale) + platform.TextBaseline(label, rows, scale)
+	}
+	padTops := []float32{
+		0, 0.332, 0.333, 0.3333, 0.3333333, 0.3334, 0.334,
+		0.5, 0.666, 0.667, 2, 4.5, 7, 10, 14, 100.333, 600.333, 2048.333,
+	}
+	for _, scale := range []float32{1, 1.25, 1.5, 1.75, 2} {
+		for _, padTop := range padTops {
+			canvas := testCanvas()
+			canvas.SetPixelScale(scale)
+			var view View
+			view.Draw(canvas, gfx.LightTheme(), gfx.Rect{Width: 400, Height: 2400}, func(f *Frame) {
+				f.Column().PadTop(padTop).Children(func() {
+					f.Row().Items(Baseline).Children(func() {
+						f.Text("极高").FontSize(11)
+						f.Text("88%").FontSize(11.5)
+						f.Text("54m").FontSize(11)
+						f.Text("12.5").FontSize(12.5)
+					})
+				})
+			})
+			builder := framebuild.New(canvas)
+			if _, err := builder.Build(); err != nil {
+				t.Fatalf("scale %v padTop %v Build: %v", scale, padTop, err)
+			}
+			labels := builder.Labels()
+			if len(labels) != 4 {
+				t.Fatalf("scale %v padTop %v: labels = %d, want 4", scale, padTop, len(labels))
+			}
+			first := renderedRow(labels[0], scale)
+			for i := 1; i < len(labels); i++ {
+				if got := renderedRow(labels[i], scale); got != first {
+					t.Errorf("Baseline scale %v padTop %v: label %d (%q, %vpt) row %d != label 0 row %d",
+						scale, padTop, i, labels[i].Value, labels[i].FontSize, got, first)
+				}
+			}
+
+			// In Items(Center), 11pt and 11.5pt differ by <= 0.38px optically;
+			// texture/origin rounding must not amplify that into a 2px jump.
+			canvas.Reset()
+			canvas.SetPixelScale(scale)
+			view.Draw(canvas, gfx.LightTheme(), gfx.Rect{Width: 400, Height: 2400}, func(f *Frame) {
+				f.Column().PadTop(padTop).Children(func() {
+					f.Row().Height(26).Items(Center).Children(func() {
+						f.Text("极高").FontSize(11)
+						f.Text("88%").FontSize(11.5)
+						f.Text("54m").FontSize(11)
+					})
+				})
+			})
+			centerBuilder := framebuild.New(canvas)
+			if _, err := centerBuilder.Build(); err != nil {
+				t.Fatalf("Center scale %v padTop %v Build: %v", scale, padTop, err)
+			}
+			centerLabels := centerBuilder.Labels()
+			if len(centerLabels) != 3 {
+				t.Fatalf("Center labels = %d, want 3", len(centerLabels))
+			}
+			r0 := renderedRow(centerLabels[0], scale)
+			r1 := renderedRow(centerLabels[1], scale)
+			r2 := renderedRow(centerLabels[2], scale)
+			if r0 != r2 {
+				t.Errorf("Center scale %v padTop %v: equal 11pt neighbors rows %d vs %d", scale, padTop, r0, r2)
+			}
+			if diff := r1 - r0; diff > 1 || diff < -1 {
+				t.Errorf("Center scale %v padTop %v: 11pt (%d) vs 11.5pt (%d) jumped by %d device px", scale, padTop, r0, r1, diff)
+			}
+		}
 	}
 }
 

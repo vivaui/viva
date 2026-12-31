@@ -23,7 +23,6 @@ const (
 	wmDestroy          = 2
 	wmMove             = 3
 	wmSize             = 5
-	wmShowWindowEvent  = 0x0018 // WM_SHOWWINDOW: the window is being shown or hidden
 	wmKillFocus        = 8
 	wmSetFocus         = 7
 	wmPaint            = 15
@@ -33,6 +32,7 @@ const (
 	wmErase            = 20
 	wmSetCursor        = 32
 	wmGetObject        = 61
+	wmWindowPosChanged = 0x0047
 	wmNCCreate         = 129
 	wmDisplayChange    = 126
 	wmNCHitTest        = 132
@@ -70,6 +70,8 @@ const (
 	wmRedraw           = 32771
 	wmSetSize          = 0x8052
 	wsOverlappedWindow = 0x00cf0000
+	swpShow            = 0x0040
+	swpHide            = 0x0080
 )
 
 const (
@@ -114,8 +116,12 @@ type windowState struct {
 	trimArmed          bool      // the idle timer that trims driver memory is running
 	lastPresent        time.Time // when the window last presented a frame
 	// hiddenByShow is set while ShowWindow has the window hidden; shownVisible is the last
-	// visibility reported to OnVisibility, with ok set once one has been.
+	// visibility reported to OnVisibility, with ok set once one has been. A window opened
+	// with StartHidden begins with hiddenByShow set, as if ShowWindow had hidden it.
 	hiddenByShow, shownVisible, shownKnown bool
+	// startMaximized is set when StartHidden withheld the SW_SHOWMAXIMIZED that
+	// opens a Maximized window: the first Show applies it instead.
+	startMaximized                         bool
 	maximized                              bool
 	lastFrame                              gfx.Rect
 	scale                                  float32
@@ -505,6 +511,15 @@ func (application *windowsApplication) OpenWindow(config platform.Config) (platf
 		state.paintPending = true
 		showWindow.Call(state.window, swShowNoActivate)
 		invalidateRect.Call(state.window, 0, 0)
+	} else if config.StartHidden {
+		// CreateWindowEx made the window hidden and nothing has shown it. Leave
+		// it that way: a launch at login opens its window in the status area
+		// without flashing a window or taking the foreground first. Report
+		// the initial hidden state so the painter holds its wakes back until
+		// the position change that makes the window visible.
+		state.hiddenByShow = true
+		state.startMaximized = config.Maximized
+		state.reportVisibility()
 	} else if config.Maximized {
 		showWindow.Call(state.window, swShowMaximized)
 		setForegroundWindow.Call(state.window)
@@ -662,6 +677,14 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 	case wmShowWindow:
 		if state.config.WindowMode == platform.WindowNotification {
 			showWindow.Call(window, swShowNoActivate)
+			return 0
+		}
+		if state.startMaximized {
+			// The first Show of a maximized StartHidden window opens it the way
+			// OpenWindow opens a Maximized one that was shown at creation.
+			state.startMaximized = false
+			showWindow.Call(window, swShowMaximized)
+			setForegroundWindow.Call(window)
 			return 0
 		}
 		showOrRaise(window)
@@ -906,12 +929,13 @@ func windowProc(window, kind, first, second uintptr) (result uintptr) {
 			state.web.moved()
 		}
 		return 0
-	case wmShowWindowEvent:
-		// wParam is whether the window is being shown; lParam says why, and zero is a call to
-		// ShowWindow. The other reasons (an owner minimizing or restoring) leave the window's
-		// own state, which wmSize follows.
-		if second == 0 {
-			state.hiddenByShow = first == 0
+	case wmWindowPosChanged:
+		// The position flags report visibility even when ShowWindow maximizes
+		// a hidden window without sending WM_SHOWWINDOW. DefWindowProc below
+		// still delivers WM_MOVE and WM_SIZE, which handle the size and minimize.
+		flags := (*windowPosition)(pointer(second)).Flags
+		if flags&(swpShow|swpHide) != 0 {
+			state.hiddenByShow = flags&swpHide != 0
 			if err := state.syncWatermark(); err != nil {
 				platform.ReportFault("window watermark", err)
 			}

@@ -11,7 +11,7 @@ typedef struct {
 
 uint32_t viva_system_pasteboard_sequence(const char *pasteboard);
 int viva_system_clipboard_text(char **text, char **error_message);
-int viva_system_set_clipboard_text(const char *text, char **error_message);
+int viva_system_set_clipboard_text(const char *text, uint32_t *sequence, char **error_message);
 // Clipboard images. A NULL pasteboard name is the general pasteboard (main
 // thread); a name selects a private one, which the tests use.
 int viva_system_clipboard_has_image(const char *pasteboard);
@@ -24,7 +24,7 @@ int viva_system_pasteboard_put_image(const char *pasteboard, const uint8_t *png,
 // public.tiff conversion, the pair a copy leaves for readers that know only one
 // of them; NULL is the general pasteboard (main thread). Status: 0 written,
 // -1 the bytes are not a picture AppKit can convert.
-int viva_system_pasteboard_put_image_flavours(const char *pasteboard, const uint8_t *png, size_t length);
+int viva_system_pasteboard_put_image_flavours(const char *pasteboard, const uint8_t *png, size_t length, uint32_t *sequence);
 // Copied files. A NULL pasteboard name is the general pasteboard (main thread).
 // Status: 0 paths returned in *paths (free with viva_system_free_string_array),
 // 1 no files, -1 failure with *error_message. At most max paths are returned.

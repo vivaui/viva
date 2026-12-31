@@ -150,6 +150,11 @@ enum {
 };
 
 enum {
+    VIVA_TEXT_STYLE_ITALIC = 1,
+    VIVA_TEXT_STYLE_TABULAR = 2,
+};
+
+enum {
     VIVA_LABEL_MONO = 1,
     VIVA_LABEL_BITMAP = 2,
     // The label may only paint inside clip_x/clip_y/clip_width/clip_height.
@@ -158,6 +163,7 @@ enum {
     // The label draws a GPU texture a media engine decoded into, addressed by
     // texture_handle, rather than pixels or text.
     VIVA_LABEL_TEXTURE = 32,
+    VIVA_LABEL_TABULAR = 64,
     // The label carries a straight RGBA image tint in tint[0..3] when quad is zero.
     VIVA_LABEL_IMAGE_TINT = 128,
 };

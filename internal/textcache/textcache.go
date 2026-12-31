@@ -29,17 +29,30 @@ const textBudget = 256 << 10
 // in view are not shaped again for every frame.
 const textFloor = 16
 
+// FaceTabular marks OpenType tabular numerals (tnum) in Key.Face.
+// Packing it into Face keeps Key and cacheKey at four fields so Go's SSA
+// scalar-replaces both in Cache.Get without stack copies.
+const FaceTabular uint32 = 1 << 16
+
+// PackFace combines a 16-bit font face and the tabular-numerals flag into Key.Face.
+func PackFace(face uint16, tabular bool) uint32 {
+	if tabular {
+		return uint32(face) | FaceTabular
+	}
+	return uint32(face)
+}
+
 // Key names one shaped line.
 type Key struct {
 	Value        string
 	Size, Weight float32
-	Face         uint16
+	Face         uint32
 }
 
 type cacheKey struct {
 	value        string
 	size, weight uint32
-	face         uint16
+	face         uint32
 }
 
 func (key Key) identity() cacheKey {
@@ -77,7 +90,7 @@ type Cache[V any] struct {
 type entry[V any] struct {
 	text         []byte
 	size, weight uint32
-	face         uint16
+	face         uint32
 	collision    int
 	value        V
 	hash         uint64

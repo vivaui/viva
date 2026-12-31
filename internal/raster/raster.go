@@ -41,10 +41,17 @@ type Label struct {
 	Image  bool
 	Radius float32
 	Fade   float32
-	// Tint, when Tinted is true, multiplies an image label's premultiplied
-	// pixels by a straight RGBA color at draw time.
-	Tint   scene.Color
-	Tinted bool
+	// HasQuad draws the label into Quad (top-left, top-right, bottom-left,
+	// bottom-right, in logical pixels) instead of its axis-aligned box, with
+	// Tint interpolated across each triangle and multiplied into the
+	// premultiplied pixels. Warped labels are never LCD-tinted and ignore Radius.
+	HasQuad bool
+	Quad    [4]scene.Point
+	Tint    [4]scene.Color
+	// ImageTint multiplies an image label's premultiplied pixels by a straight
+	// RGBA color when HasImageTint is true.
+	ImageTint    scene.Color
+	HasImageTint bool
 }
 
 // Span is a range of device columns [From, To) of an LCD label's picture that
@@ -151,7 +158,7 @@ func (r *Rasterizer) drawArea(c *Canvas, damage render.Scissor, clear scene.Colo
 		}
 		for bi < batchEnd || li < labelEnd {
 			if li < labelEnd && (bi >= batchEnd || int(labels[r.order[li]].ShapesBefore) <= cursor) {
-				drawLabel(c, damage, &labels[r.order[li]])
+				drawLabel(c, damage, &labels[r.order[li]], scale)
 				li++
 				continue
 			}
@@ -209,7 +216,11 @@ func (c *Canvas) clearRegion(s render.Scissor, color scene.Color) {
 	}
 }
 
-func drawLabel(c *Canvas, damage render.Scissor, l *Label) {
+func drawLabel(c *Canvas, damage render.Scissor, l *Label, scale float32) {
+	if l.HasQuad {
+		drawQuadLabel(c, damage, l, scale)
+		return
+	}
 	if l.Width <= 0 || l.Height <= 0 {
 		return
 	}
@@ -220,7 +231,7 @@ func drawLabel(c *Canvas, damage render.Scissor, l *Label) {
 	if empty(area) {
 		return
 	}
-	if l.Image && (l.Fade >= 1 || (l.Tinted && l.Tint.Alpha <= 0)) {
+	if l.Image && (l.Fade >= 1 || (l.HasImageTint && l.ImageTint.Alpha <= 0)) {
 		return
 	}
 	if l.SourceWidth > 0 {
@@ -250,6 +261,167 @@ func drawLabel(c *Canvas, damage render.Scissor, l *Label) {
 	}
 }
 
+// drawQuadLabel warps a premultiplied label into l.Quad using the same
+// corner order (TL, TR, BL, BR) and diagonal selection rule as
+// label_geometry.h and gfx.Quad, with bilinear sampling and per-corner tint.
+func drawQuadLabel(c *Canvas, damage render.Scissor, l *Label, scale float32) {
+	if l.Image && l.Fade >= 1 {
+		return
+	}
+	srcW, srcH := l.SourceWidth, l.SourceHeight
+	if srcW <= 0 || srcH <= 0 {
+		srcW, srcH = l.Width, l.Height
+	}
+	if srcW <= 0 || srcH <= 0 || l.Stride/4 < srcW || len(l.Pix) < srcW*4 ||
+		srcH-1 > (len(l.Pix)-srcW*4)/l.Stride {
+		return
+	}
+	minX, maxX := l.Quad[0].X, l.Quad[0].X
+	minY, maxY := l.Quad[0].Y, l.Quad[0].Y
+	for i := 1; i < 4; i++ {
+		minX = min(minX, l.Quad[i].X)
+		maxX = max(maxX, l.Quad[i].X)
+		minY = min(minY, l.Quad[i].Y)
+		maxY = max(maxY, l.Quad[i].Y)
+	}
+	s := float64(scale)
+	area := intersect(damage, render.Scissor{
+		Left:   int(math.Floor(float64(minX) * s)),
+		Top:    int(math.Floor(float64(minY) * s)),
+		Right:  int(math.Ceil(float64(maxX) * s)),
+		Bottom: int(math.Ceil(float64(maxY) * s)),
+	})
+	if l.Clipped {
+		area = intersect(area, l.Clip)
+	}
+	if empty(area) {
+		return
+	}
+	var px, py [4]float64
+	for i := range 4 {
+		px[i] = float64(l.Quad[i].X) * s
+		py[i] = float64(l.Quad[i].Y) * s
+	}
+	firstArea := (px[1]-px[0])*(py[2]-py[0]) - (py[1]-py[0])*(px[2]-px[0])
+	secondArea := (px[3]-px[1])*(py[2]-py[1]) - (py[3]-py[1])*(px[2]-px[1])
+	tris := [2][3]int{{0, 1, 2}, {1, 3, 2}}
+	if firstArea*secondArea < 0 {
+		tris = [2][3]int{{0, 1, 3}, {0, 3, 2}}
+	}
+	fade := float32(1)
+	if l.Image && l.Fade > 0 {
+		fade = clamp01(1 - l.Fade)
+	}
+	const inv = 1.0 / 255
+	for _, tri := range tris {
+		i0, i1, i2 := tri[0], tri[1], tri[2]
+		ax, ay := px[i0], py[i0]
+		bx, by := px[i1], py[i1]
+		cx, cy := px[i2], py[i2]
+		area2 := (bx-ax)*(cy-ay) - (by-ay)*(cx-ax)
+		if area2 == 0 {
+			continue
+		}
+		sign := 1.0
+		if area2 < 0 {
+			sign = -1.0
+		}
+		invArea2 := 1.0 / area2
+		tMinX := min(ax, min(bx, cx))
+		tMaxX := max(ax, max(bx, cx))
+		tMinY := min(ay, min(by, cy))
+		tMaxY := max(ay, max(by, cy))
+		box := intersect(area, render.Scissor{
+			Left:   int(math.Floor(tMinX)),
+			Top:    int(math.Floor(tMinY)),
+			Right:  int(math.Ceil(tMaxX)),
+			Bottom: int(math.Ceil(tMaxY)),
+		})
+		if empty(box) {
+			continue
+		}
+		u0, v0 := float64(i0&1), float64(i0>>1)
+		u1, v1 := float64(i1&1), float64(i1>>1)
+		u2, v2 := float64(i2&1), float64(i2>>1)
+		t0, t1, t2 := l.Tint[i0], l.Tint[i1], l.Tint[i2]
+		for y := box.Top; y < box.Bottom; y++ {
+			sy := float64(y) + 0.5
+			di := y*c.Stride + box.Left*4
+			for x := box.Left; x < box.Right; x++ {
+				sx := float64(x) + 0.5
+				if quadEdgeInside(ax, ay, bx, by, sx, sy, sign) &&
+					quadEdgeInside(bx, by, cx, cy, sx, sy, sign) &&
+					quadEdgeInside(cx, cy, ax, ay, sx, sy, sign) {
+					w0 := ((bx-sx)*(cy-sy) - (by-sy)*(cx-sx)) * invArea2
+					w1 := ((cx-sx)*(ay-sy) - (cy-sy)*(ax-sx)) * invArea2
+					w2 := 1 - w0 - w1
+					u := min(max(w0*u0+w1*u1+w2*u2, 0), 1)
+					v := min(max(w0*v0+w1*v1+w2*v2, 0), 1)
+					tx := min(max(u*float64(srcW)-0.5, 0), float64(srcW-1))
+					ty := min(max(v*float64(srcH)-0.5, 0), float64(srcH-1))
+					x0 := int(tx)
+					y0 := int(ty)
+					x1 := min(x0+1, srcW-1)
+					y1 := min(y0+1, srcH-1)
+					fx := float32(tx - float64(x0))
+					fy := float32(ty - float64(y0))
+					row0 := y0 * l.Stride
+					row1 := y1 * l.Stride
+					p00 := l.Pix[row0+x0*4:]
+					p10 := l.Pix[row0+x1*4:]
+					p01 := l.Pix[row1+x0*4:]
+					p11 := l.Pix[row1+x1*4:]
+					topB := float32(p00[0])*(1-fx) + float32(p10[0])*fx
+					topG := float32(p00[1])*(1-fx) + float32(p10[1])*fx
+					topR := float32(p00[2])*(1-fx) + float32(p10[2])*fx
+					topA := float32(p00[3])*(1-fx) + float32(p10[3])*fx
+					botB := float32(p01[0])*(1-fx) + float32(p11[0])*fx
+					botG := float32(p01[1])*(1-fx) + float32(p11[1])*fx
+					botR := float32(p01[2])*(1-fx) + float32(p11[2])*fx
+					botA := float32(p01[3])*(1-fx) + float32(p11[3])*fx
+					texB := (topB*(1-fy) + botB*fy) * inv
+					texG := (topG*(1-fy) + botG*fy) * inv
+					texR := (topR*(1-fy) + botR*fy) * inv
+					texA := (topA*(1-fy) + botA*fy) * inv
+					fw0, fw1, fw2 := float32(w0), float32(w1), float32(w2)
+					tr := clamp01(fw0*t0.Red + fw1*t1.Red + fw2*t2.Red)
+					tg := clamp01(fw0*t0.Green + fw1*t1.Green + fw2*t2.Green)
+					tb := clamp01(fw0*t0.Blue + fw1*t1.Blue + fw2*t2.Blue)
+					ta := clamp01(fw0*t0.Alpha + fw1*t1.Alpha + fw2*t2.Alpha)
+					pa := ta * fade
+					pr, pg, pb := tr*pa, tg*pa, tb*pa
+					sr, sg, sb, sa := texR*pr, texG*pg, texB*pb, texA*pa
+					if sa > 0 || sr > 0 || sg > 0 || sb > 0 {
+						over(c.Pix, di, sr, sg, sb, sa)
+					}
+				}
+				di += 4
+			}
+		}
+	}
+}
+
+// quadEdgeInside applies the top-left fill rule with ordered endpoints so a
+// shared interior diagonal assigns every pixel center to exactly one triangle.
+func quadEdgeInside(ax, ay, bx, by, px, py, sign float64) bool {
+	dir := sign
+	if ax > bx || (ax == bx && ay > by) {
+		ax, ay, bx, by = bx, by, ax, ay
+		dir = -dir
+	}
+	ex, ey := bx-ax, by-ay
+	side := dir * (ex*(py-ay) - ey*(px-ax))
+	if side > 0 {
+		return true
+	}
+	if side < 0 {
+		return false
+	}
+	ex *= dir
+	ey *= dir
+	return ey < 0 || (ey == 0 && ex > 0)
+}
+
 func drawScaledBitmap(canvas *Canvas, area render.Scissor, label *Label) {
 	width, height := label.SourceWidth, label.SourceHeight
 	if height <= 0 || label.Stride/4 < width || len(label.Pix) < width*4 ||
@@ -257,8 +429,8 @@ func drawScaledBitmap(canvas *Canvas, area render.Scissor, label *Label) {
 		return
 	}
 	tr, tg, tb, ta := float32(1), float32(1), float32(1), float32(1)
-	if label.Image && label.Tinted {
-		tr, tg, tb, ta = label.Tint.Red, label.Tint.Green, label.Tint.Blue, label.Tint.Alpha
+	if label.Image && label.HasImageTint {
+		tr, tg, tb, ta = label.ImageTint.Red, label.ImageTint.Green, label.ImageTint.Blue, label.ImageTint.Alpha
 	}
 	ratioX, ratioY := float64(width)/float64(label.Width), float64(height)/float64(label.Height)
 	for y := area.Top; y < area.Bottom; y++ {
@@ -291,9 +463,9 @@ func drawScaledBitmap(canvas *Canvas, area render.Scissor, label *Label) {
 func drawPremultipliedLabel(c *Canvas, area render.Scissor, l *Label) {
 	const inv = 1.0 / 255
 	tr, tg, tb, ta := float32(1), float32(1), float32(1), float32(1)
-	tinted := l.Image && l.Tinted
+	tinted := l.Image && l.HasImageTint
 	if tinted {
-		tr, tg, tb, ta = l.Tint.Red, l.Tint.Green, l.Tint.Blue, l.Tint.Alpha
+		tr, tg, tb, ta = l.ImageTint.Red, l.ImageTint.Green, l.ImageTint.Blue, l.ImageTint.Alpha
 	}
 	for y := area.Top; y < area.Bottom; y++ {
 		src := l.Pix[(y-l.Y)*l.Stride+(area.Left-l.X)*4:]

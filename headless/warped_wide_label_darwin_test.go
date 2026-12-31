@@ -14,6 +14,14 @@ import (
 )
 
 func TestScreenshotDrawsBothEndsOfCompressedWideQuad(t *testing.T) {
+	t.Run("default", checkCompressedWideQuad)
+	t.Run("cpu", func(t *testing.T) {
+		t.Setenv("VIVA_SOFTWARE_RENDERING", "1")
+		checkCompressedWideQuad(t)
+	})
+}
+
+func checkCompressedWideQuad(t *testing.T) {
 	white := gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}
 	line := strings.Repeat("M", 500) + strings.Repeat(" ", 2000) + strings.Repeat("8", 500)
 	var width float32

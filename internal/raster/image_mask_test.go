@@ -63,7 +63,7 @@ func TestImageLabelAppliesPremultipliedTint(t *testing.T) {
 			Pix: coverageBitmap(), Stride: 16 * 4, Width: 16, Height: 16,
 			SourceWidth: srcW, SourceHeight: srcH, X: 8, Y: 8,
 			Image: true, Fade: fade,
-			Tinted: true, Tint: scene.Color{Red: 1, Green: 0, Blue: 0, Alpha: 0.5},
+			HasImageTint: true, ImageTint: scene.Color{Red: 1, Green: 0, Blue: 0, Alpha: 0.5},
 		}})
 		off := 16*canvas.Stride + 16*4
 		gotB, gotG, gotR, gotA := canvas.Pix[off], canvas.Pix[off+1], canvas.Pix[off+2], canvas.Pix[off+3]

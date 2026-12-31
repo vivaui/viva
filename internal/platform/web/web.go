@@ -100,7 +100,7 @@ type runtime struct {
 	planOrder     []int
 	triangles     []gfx.Triangle
 	bitmaps       map[bitmapKey]js.Value
-	tintedBitmaps map[tintedBitmapKey]js.Value
+	tintedBitmaps bitmapTints
 	warps         map[warpKey]js.Value
 	warpTint      js.Value
 	warpCtx       js.Value

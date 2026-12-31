@@ -23,7 +23,7 @@ type labelPictureKey struct {
 	face                                                  gfx.FontFace
 	width, height, skip, baseline                         int
 	fontGeneration, nativeGeneration, renderingGeneration uint32
-	italic, allowLCD                                      bool
+	italic, tabular, allowLCD                             bool
 }
 
 type labelPicture struct {
@@ -116,16 +116,17 @@ func (cache *labelPictureCache) store(picture *labelPicture) {
 
 func (renderer *renderer) pictureKey(label *labelTexture, scale float32, skip, width, height int) (labelPictureKey, bool) {
 	value := label.label
-	if renderer.noLabelPictures || value.Value == "" || value.Mono || len(value.Runs) != 0 || len(value.Bitmap) != 0 {
+	// Picture caching crops transparent margins, but quad UVs need the full source.
+	if renderer.noLabelPictures || value.HasQuad || value.Value == "" || value.Mono || len(value.Runs) != 0 || len(value.Bitmap) != 0 {
 		return labelPictureKey{}, false
 	}
 	key := labelPictureKey{
 		value: value.Value, color: value.Color,
-		size: value.FontSize * scale, weight: value.Weight, face: value.Face, italic: value.Italic, scale: scale,
+		size: value.FontSize * scale, weight: value.Weight, face: value.Face, italic: value.Italic, tabular: value.TabularNums, scale: scale,
 		width: width, height: height, skip: skip, baseline: platform.TextBaseline(value, height, scale),
 		fontGeneration: value.FontGeneration, nativeGeneration: sharedEngine.FontGeneration(),
 		renderingGeneration: renderer.textGeneration,
-		allowLCD:            renderer.allowClearType(),
+		allowLCD:            renderer.allowClearType() && !value.HasQuad,
 	}
 	return key, key == key
 }
@@ -150,7 +151,7 @@ func (renderer *renderer) pictureHasCompleteInk(label *labelTexture, scale float
 	}
 	complete := false
 	value := label.label
-	err := rasterizer.engine.drawFace(value.Value, value.FontSize*scale, value.Weight, value.Italic, value.Face, func(line *shapedLine) error {
+	err := rasterizer.engine.drawFace(value.Value, value.FontSize*scale, value.Weight, value.Italic, value.TabularNums, value.Face, func(line *shapedLine) error {
 		var overhang [4]float32
 		if err := hresult(comCall1(line.layout, writeGetOverhangMetrics, uintptr(unsafe.Pointer(&overhang[0])))); err != nil {
 			return err

@@ -26,6 +26,7 @@ type textWidthKey struct {
 	size, weight float32
 	face         FontFace
 	italic       bool
+	tabular      bool
 }
 
 type textWidth struct {
@@ -56,8 +57,8 @@ func (canvas *Canvas) cachedWidth(key textWidthKey) float32 {
 	}
 	var width float32
 	switch {
-	case key.face != 0:
-		width = canvas.engine.(FaceTextEngine).WidthFace(key.value, TextStyle{Face: key.face, Size: key.size, Weight: key.weight, Italic: key.italic})
+	case key.face != 0 || key.tabular:
+		width = canvas.engine.(FaceTextEngine).WidthFace(key.value, TextStyle{Face: key.face, Size: key.size, Weight: key.weight, Italic: key.italic, TabularNums: key.tabular})
 	case key.italic:
 		width = canvas.engine.(StyledTextEngine).WidthStyle(key.value, key.size, key.weight, true)
 	default:
