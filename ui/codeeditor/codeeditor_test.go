@@ -5,6 +5,7 @@ import (
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/interaction"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/codeeditor"
@@ -400,5 +401,20 @@ func BenchmarkFindBarViewWarmPaint(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		drawPage(page, canvas, m.findPage)
+	}
+}
+
+// A press in the editor is placed by the runtime, on the text region of the component
+// and not on the control around it.
+func TestTheTextServiceFindsTheRowsOfTheEditor(t *testing.T) {
+	m := &model{editor: *codeeditor.New(text.NewEditor(source))}
+	page := ui.NewPage(ui.PageConfig{View: m.editorPage, Theme: testTheme()})
+	canvas := new(gfx.Canvas)
+	drawPage(page, canvas, m.editorPage)
+	hit, _ := hitLabelled(canvas, "Source")
+	field, _, ok := interaction.TextInputHit(canvas, hit.ID)
+	geometry, _ := canvas.HitText(&field)
+	if !ok || geometry.Placement == nil {
+		t.Fatalf("text field found %v with placement %v", ok, geometry.Placement)
 	}
 }

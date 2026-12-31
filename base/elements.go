@@ -324,6 +324,18 @@ func Splitter(state *SplitterState) Box {
 	return b
 }
 
+// SplitterBase is Splitter without a look: drawn by you with Draw, everything else the
+// same. SplitterThickness is the room it takes.
+//
+//	ui.SplitterBase(&m.split).SplitterThickness(3).Draw(m.paintDivider)
+func SplitterBase(state *SplitterState) Box {
+	c := current()
+
+	b := c.f.SplitterBase(c.page.boundID(pkSplitter, unsafe.Pointer(state)), state)
+	c.page.splits(state)
+	return b
+}
+
 // Table is a Table; its Rows and Header scopes are made from state when spec leaves
 // them zero. It is a whole control as declared: the page gives it the keys that
 // move its selection (TableState.Key) and Primary+A, a click on a row selects

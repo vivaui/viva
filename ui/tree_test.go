@@ -768,3 +768,28 @@ func BenchmarkTreeGlide(b *testing.B) {
 		g.draw(at)
 	}
 }
+
+// A sidebar's rows are bands of its own look: Highlight takes the place of the
+// tree's fills, and a row with a chevron is hovered and pressed from the space
+// before the chevron, and hovered from the chevron.
+func TestTreeHighlightPaintsTheWholeRow(t *testing.T) {
+	m := newTreeModel([]folder{{Name: "etc", files: []string{"hosts"}}, {Name: "var"}})
+	bands, looks := map[int]ui.Rect{}, map[int]ui.TreeHighlight{}
+	m.state.Inset = 6
+	m.state.Highlight = func(_ *gfx.Canvas, row ui.Rect, i int, look ui.TreeHighlight) { bands[i], looks[i] = row, look }
+	d := openPage(t, m.page)
+	band := bands[1]
+	if name := d.hit("var").Bounds; band.X+6+20 != name.X || band.X+band.Width != name.X+name.Width {
+		t.Fatalf("var is pressed over %v in the row %v, want all of it after the inset chevron", name, band)
+	}
+	middle := band.Y + band.Height/2
+	if err := d.driver.Move(band.X+2, middle); err != nil || !looks[1].Hovered || looks[0].Hovered {
+		t.Fatalf("before the chevron of var the rows look like %v, %v", looks, err)
+	}
+	if err := d.driver.Move(band.X+16, middle); err != nil || !looks[1].Hovered {
+		t.Fatalf("on the chevron of var the rows look like %v, %v", looks, err)
+	}
+	if err := d.driver.Click(band.X+2, middle); err != nil || m.opened != "var" || m.folders[1].open {
+		t.Fatalf("a press before the chevron chose %q, %v", m.opened, err)
+	}
+}

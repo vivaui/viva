@@ -693,7 +693,7 @@ func (paint *codePaint) shapedText(row codeRow, value string, bounds gfx.Rect, c
 				}
 				inSelection = selection < len(paint.selectionRanges) && paint.selectionRanges[selection].Start < to
 			}
-			if inSelection {
+			if inSelection && paint.selectionForeground.Alpha > 0 {
 				color = paint.selectionForeground
 			}
 		}

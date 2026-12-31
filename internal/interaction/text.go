@@ -11,6 +11,16 @@ func TextInputHit(canvas *gfx.Canvas, focused gfx.ID) (gfx.Hit, int, bool) {
 		return gfx.Hit{}, -1, false
 	}
 	hits := canvas.Hits()
+	// A control that paints its text itself declares the region of the text over its own
+	// hit, under the same identity. That region is the one that can place a caret.
+	for index := len(hits) - 1; index >= 0; index-- {
+		hit := &hits[index]
+		if hit.ID == focused && !hit.Disabled && (hit.Role == gfx.RoleTextField || hit.Role == gfx.RoleTerminal) {
+			if text, ok := canvas.HitText(hit); ok && text.Placement != nil {
+				return *hit, index, true
+			}
+		}
+	}
 	for index := range hits {
 		hit := &hits[index]
 		if hit.ID != focused || hit.Disabled {

@@ -47,6 +47,7 @@ var docPrimaryEntries = map[string][]string{
 	"typography.go":         {"Typography"},
 
 	"code_editor_decorations.go": {"CodeEditor"},
+	"code_editor_style.go":       {"CodeEditor"},
 	"dock.go":                    {"Dock", "DockDropAt", "DockPreview"},
 }
 

@@ -92,3 +92,41 @@ func hasText(d *pageDriver, Value string) bool {
 	}
 	return false
 }
+
+// A Bare dialog leaves its whole surface to the body and still closes by Escape and by
+// the application's own close button.
+func TestABareDialogGivesItsSurfaceToTheBody(t *testing.T) {
+	scope, dismissID, closeID := gfx.Item(910), gfx.Item(911), gfx.Item(912)
+	open := true
+	var body gfx.Rect
+	d := openPage(t, func() {
+		if !open {
+			return
+		}
+		dialog := ui.Dialog(ui.DialogSpec{Title: "Connection", Bare: true, Backdrop: gfx.RGBA(0, 0, 0, 0.25), Width: 300, Height: 200, Scope: scope, DismissID: dismissID, CloseID: closeID})
+		dialog.Body(func() {
+			ui.Column().Fill().Draw(func(c *ui.DrawContext) { body = c.Rect }).Children(func() {
+				ui.Button("Done").Hit(closeID, "Done")
+			})
+		})
+		if dialog.Dismissed() {
+			open = false
+		}
+	})
+	if body.Width != 300 || body.Height != 200 {
+		t.Fatalf("the body is %v, want the whole 300 by 200 surface", body)
+	}
+	if hasText(d, "Connection") {
+		t.Fatal("the title is painted")
+	}
+	d.key(gfx.KeyEscape)
+	if open {
+		t.Fatal("Escape did not close the dialog")
+	}
+	open = true
+	d.driver.Paint()
+	d.click("Done")
+	if open {
+		t.Fatal("the application's close button did not close the dialog")
+	}
+}

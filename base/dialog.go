@@ -28,8 +28,15 @@ type DialogSpec struct {
 	Scope, DismissID, CloseID, InitialFocusID gfx.ID
 	// CloseLabel is the close button's accessible name. Empty uses "Close dialog".
 	CloseLabel string
+	// Backdrop is the scrim over the page behind the dialog, the theme's when zero.
+	Backdrop Color
 	// NoClose leaves out the close button in the corner.
 	NoClose bool
+	// Bare gives the whole surface to Body, for a dialog of the application's own
+	// design: Viva paints the scrim and the surface and keeps the focus inside, and
+	// leaves out the title, the padding, the close button and the footer. Declare a
+	// close button with CloseID.
+	Bare bool
 	// Header is the title's metrics; zero keeps the overlay dialog's.
 	// components.AlertDialogHeader gives a confirmation the alert dialog's.
 	Header DialogHeader

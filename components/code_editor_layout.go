@@ -597,6 +597,28 @@ func (editor *CodeEditor) CaretBounds() (gfx.Rect, bool) {
 	return editor.caretRect, editor.painted && editor.caretShown
 }
 
+// OffsetBounds is where the last paint placed byte offset of the text it showed, as a
+// rectangle without width that is one row tall, in window coordinates and also when it
+// is scrolled out of view. An overlay that belongs to a word is placed from it. It is
+// false before the first paint.
+func (editor *CodeEditor) OffsetBounds(offset int) (gfx.Rect, bool) {
+	if !editor.painted || !editor.fitted || len(editor.rows) == 0 {
+		return gfx.Rect{}, false
+	}
+	offset = textareaBoundary(editor.text, offset)
+	index := editor.rowOf(offset)
+	row := editor.rows[index]
+	x, shaped := editor.shapedCaretX(row, offset)
+	if !shaped {
+		x = float32(editor.columnOf(row, offset)) * editor.cellWidth
+	}
+	return gfx.Rect{
+		X:      editor.content.X + x - editor.scrollX,
+		Y:      editor.content.Y + float32(index)*editor.lineHeight - editor.scrollY,
+		Height: editor.lineHeight,
+	}, true
+}
+
 func (editor *CodeEditor) setUpstream(offset int, upstream bool) {
 	editor.upstream, editor.upstreamCaret = upstream, offset
 }
@@ -741,7 +763,11 @@ func (editor *CodeEditor) clampScrollX(scroll float32) float32 {
 
 // maxScrollY is how far the text is taller than the box.
 func (editor *CodeEditor) maxScrollY() float32 {
-	return max(0, float32(len(editor.rows))*editor.lineHeight-editor.content.Height)
+	height := float32(len(editor.rows)) * editor.lineHeight
+	if editor.pastEnd {
+		return height - editor.lineHeight
+	}
+	return max(0, height-editor.content.Height)
 }
 
 // maxScrollX is how far the text is wider than the box. Wrapped text has no
@@ -1081,7 +1107,7 @@ func gridRuns(dst []gfx.TextRun, line string, spec *gridRunSpec) (runs []gfx.Tex
 				}
 				selected = selection < len(spec.selectionRanges) && spec.selectionRanges[selection].Start <= absolute
 			}
-			if selected {
+			if selected && spec.selectionForeground.Alpha > 0 {
 				color = spec.selectionForeground
 			}
 			if represented && representation.Blob {

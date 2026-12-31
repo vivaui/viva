@@ -39,6 +39,10 @@ func frameDialog(f *Frame, spec DialogSpec) Box {
 	// leaves between them.
 	above := geometry.Body.Y - (geometry.Header.Y + geometry.Header.Height)
 	below := geometry.Footer.Y - (geometry.Body.Y + geometry.Body.Height)
+	if spec.Bare {
+		padding, above, below = 0, 0, 0
+		geometry.Header.Height, geometry.Footer.Height = 0, 0
+	}
 
 	root := f.Popup().At(0, 0).Fill()
 	r := root.N()
@@ -73,10 +77,13 @@ func paintDialog(f *Frame, n *Node) {
 	dialog := components.BeginDialog(f.Surface, f.Palette, n.Rect, components.DialogOptions{
 		Layer: d.GetLayer(), Scope: spec.Scope, DismissID: spec.DismissID, CloseID: spec.CloseID,
 		CloseLabel: spec.CloseLabel, InitialFocusID: spec.InitialFocusID,
-		ContentSize: Size{Width: surface.Width, Height: surface.Height}, Header: spec.Header,
+		ContentSize: Size{Width: surface.Width, Height: surface.Height}, Header: spec.Header, Backdrop: spec.Backdrop,
 	})
-	if spec.NoClose {
+	if spec.NoClose || spec.Bare {
 		dialog = dialog.WithoutCloseButton()
+	}
+	if spec.Bare {
+		spec.Title, spec.Description = "", ""
 	}
 	if n.Flags&FlagDisabled != 0 {
 		dialog = dialog.Disabled()

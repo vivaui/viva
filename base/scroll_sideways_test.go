@@ -326,3 +326,30 @@ func BenchmarkTenSidewaysAreas(b *testing.B) {
 		})
 	}
 }
+
+// A WheelSideways strip takes the ordinary wheel across and, at its end, leaves it to
+// the page around it.
+func TestWheelSidewaysTurnsTheVerticalWheel(t *testing.T) {
+	var view View
+	strip, page := tree.ID(page, "strip"), tree.ID(page, "page")
+	draw := func() {
+		f := view.Begin(testCanvas(), gfx.LightTheme(), gfx.Rect{Width: 200, Height: 100})
+		f.Column().Fill().Children(func() {
+			f.ScrollArea(page).Grow(1).Children(func() {
+				f.ScrollArea(strip).Height(30).WheelSideways().Children(func() {
+					f.Slot().Width(300).Height(30)
+				})
+				f.Slot().Height(300)
+			})
+		})
+		f.End()
+	}
+	draw()
+	for _, step := range []struct{ delta, x, y float32 }{{60, 60, 0}, {60, 100, 0}, {60, 100, 60}} {
+		view.Wheel(gfx.ScrollEvent{X: 10, Y: 15, DeltaY: step.delta, Precise: true})
+		if x, y := view.ScrollState(strip).OffsetX, view.ScrollState(page).Offset; x != step.x || y != step.y {
+			t.Fatalf("a wheel of %v left the strip at %v and the page at %v, want %v and %v", step.delta, x, y, step.x, step.y)
+		}
+		draw()
+	}
+}

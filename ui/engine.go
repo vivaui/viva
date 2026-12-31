@@ -170,6 +170,8 @@ type Var[T any] = base.Var[T]
 type Computed[T comparable] = base.Computed[T]
 type TooltipSide = base.TooltipSide
 type TreeDrop = base.TreeDrop
+
+type TreeHighlight = base.TreeHighlight
 type TreeMove = base.TreeMove
 type TreeNode = base.TreeNode
 type TreeRow = base.TreeRow

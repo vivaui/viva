@@ -36,7 +36,7 @@ type menuDeclaration struct {
 type menuAtCheck struct {
 	rows               []menuRowValue
 	side               menuSide
-	rowSize            float32
+	rowSize, fontSize  float32
 	widthMin, widthMax float32
 	unpainted, shown   bool
 }
@@ -254,7 +254,7 @@ func (r *menuDeclaration) checkRows(menu *MenuItems, compare bool) {
 	}
 	check := r.check
 	differs := len(check.rows) != len(menu.Items) || check.side != menu.side ||
-		check.rowSize != menu.rowSize || check.widthMin != menu.widthMin ||
+		check.rowSize != menu.rowSize || check.fontSize != menu.fontSize || check.widthMin != menu.widthMin ||
 		check.widthMax != menu.widthMax || check.unpainted != menu.unpainted
 	if compare && check.shown && !differs {
 		for i := range menu.Items {
@@ -273,7 +273,7 @@ func (r *menuDeclaration) checkRows(menu *MenuItems, compare bool) {
 		check.rows = append(check.rows, menuRowInputs(&menu.Items[i]))
 	}
 	check.rows = trimFlexCapacity(check.rows)
-	check.side, check.rowSize = menu.side, menu.rowSize
+	check.side, check.rowSize, check.fontSize = menu.side, menu.rowSize, menu.fontSize
 	check.widthMin, check.widthMax = menu.widthMin, menu.widthMax
 	check.unpainted, check.shown = menu.unpainted, true
 }

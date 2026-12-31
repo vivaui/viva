@@ -1076,6 +1076,20 @@ func (canvas *Canvas) MonoCellSize(size float32, face MonoFace) (width, height f
 	return width, height
 }
 
+// MonoAdvance is the advance of face at size before MonoCellSize makes it a whole number
+// of device pixels: the pitch of text that is set as a line of proportional text is, for
+// an editor that has to break and measure lines as another program does.
+func (canvas *Canvas) MonoAdvance(size float32, face MonoFace) float32 {
+	if size <= 0 {
+		return 0
+	}
+	if !validMonoFace(face) {
+		face = MonoSystem
+	}
+	canvas.monoCell(size, face)
+	return canvas.cellSizes.advance(size, face, canvas.pixelScale, canvas.FontGeneration())
+}
+
 // MonoBaseline is the row of a fixed-pitch line, counted from the top of a label height
 // tall, on which its glyphs stand: the face's cell centered in the label, on the font's
 // own baseline (MonoCellMetrics.CellBaseline). A label the height of one cell, as a
@@ -1132,16 +1146,18 @@ func (canvas *Canvas) monoCell(size float32, face MonoFace) (width, height, base
 	// A font's own cell is whole already (MonoCellMetrics.CellHeight); the reference cell
 	// and a measurer's answer are rounded up, as they always were.
 	height = float32(int32(height + 0.999))
+	advance := width
 	if canvas.pixelScale > 0 {
 		width = float32(math.Max(math.Floor(float64(width)*float64(canvas.pixelScale)+0.5), 1)) / canvas.pixelScale
 	}
-	canvas.cellSizes.put(cellSizeMemo{size: size, width: width, height: height, baseline: baseline, rule: rule, heavy: heavy, face: face, scale: canvas.pixelScale, generation: generation})
+	canvas.cellSizes.put(cellSizeMemo{size: size, advance: advance, width: width, height: height, baseline: baseline, rule: rule, heavy: heavy, face: face, scale: canvas.pixelScale, generation: generation})
 	return width, height, baseline, rule, heavy
 }
 
 // cellSizeMemo is one remembered MonoCellSize answer.
 type cellSizeMemo struct {
 	size, width, height, baseline, rule, heavy float32
+	advance                                    float32 // width before it was made whole
 	face                                       MonoFace
 	scale                                      float32 // the canvas's pixel scale the width was made whole for
 	generation                                 uint32  // the font generation it was measured in
@@ -1165,6 +1181,17 @@ func (memos *cellSizeMemos) find(size float32, face MonoFace, scale float32, gen
 		}
 	}
 	return 0, 0, 0, 0, 0, false
+}
+
+// advance is the unrounded width of a cell that was just measured or found.
+func (memos *cellSizeMemos) advance(size float32, face MonoFace, scale float32, generation uint32) float32 {
+	for i := range memos.entries {
+		memo := &memos.entries[i]
+		if memo.filled && memo.size == size && memo.face == face && memo.scale == scale && memo.generation == generation {
+			return memo.advance
+		}
+	}
+	return 0
 }
 
 func (memos *cellSizeMemos) put(memo cellSizeMemo) {

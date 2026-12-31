@@ -153,6 +153,11 @@ func ContextMenuAt(target Box, open *bool, at gfx.Point, body func(*MenuItems)) 
 
 func (m *MenuItems) RowHeight(height float32) { m.rowSize = height }
 
+// FontSize sets the size of the rows' text, the theme's body size when it is not
+// called. Like RowHeight it holds for the menus opened from this one, too. Call it in
+// the body, before the rows.
+func (m *MenuItems) FontSize(size float32) { m.fontSize = size }
+
 func contextMenu(target Box, Bound gfx.Scope, opened *menuOrigin, body func(*MenuItems)) {
 	c := current()
 
@@ -336,7 +341,7 @@ type MenuItems struct {
 	context            bool // a ContextMenu: its own look, and Tab does not close it
 	shown              bool // a ContextMenu opened from its target
 	at                 Rect // where a ContextMenu opened
-	rowSize            float32
+	rowSize, fontSize  float32
 	side               menuSide // the edge of the anchor a Menu opens on
 	placeAlign         Align    // how the menu's edges line up with the anchor's across that side
 	widthMin, widthMax float32  // the least and greatest surface width; zero keeps the default
@@ -512,7 +517,8 @@ func (m *MenuItems) Sub(Label string, body func(*MenuItems)) MenuItem {
 	p := m.page
 	child := stateIn[MenuItems](p, p.tree.Sub(m.scope, gfx.Index(item.i)), "sub")
 	child.page, child.f, child.open, child.Anchor = p, m.f, m.open, -1
-	child.scope, child.root, child.Parent, child.context, child.rowSize = p.tree.Sub(m.scope, gfx.Index(item.i)), m.root, m, m.context, m.rowSize
+	child.scope, child.root, child.Parent, child.context = p.tree.Sub(m.scope, gfx.Index(item.i)), m.root, m, m.context
+	child.rowSize, child.fontSize = m.rowSize, m.fontSize
 	child.fresh()
 	if m.focusSub {
 		m.focusSub, child.focusFirst = false, true

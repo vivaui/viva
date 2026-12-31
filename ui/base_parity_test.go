@@ -110,6 +110,23 @@ func TestStyledControlsDeclareWhatTheirBasesDeclare(t *testing.T) {
 		}
 	})
 
+	t.Run("splitter", func(t *testing.T) {
+		split := func(divider func(*ui.SplitterState) ui.Box) func() {
+			state := ui.SplitterState{Pos: 100}
+			return func() {
+				ui.Row().Fill().Children(func() {
+					ui.Column().Width(state.Pos)
+					divider(&state).SplitterThickness(3).Label("Resize panes")
+					ui.Column().Grow(1)
+				})
+			}
+		}
+		styled, base := declared(t, page(split(ui.Splitter))), declared(t, page(split(ui.SplitterBase)))
+		if fmt.Sprint(styled) != fmt.Sprint(base) {
+			t.Fatalf("the control and its Base declare different semantics\n  styled: %+v\n  base:   %+v", styled, base)
+		}
+	})
+
 	for _, state := range []struct {
 		Name     string
 		open     bool

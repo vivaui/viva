@@ -28,6 +28,8 @@ type DialogOptions struct {
 	// applies. The header depends on whether Begin is given a description.
 	FitBody    bool
 	BodyHeight float32
+	// Backdrop is the scrim over the page, the theme's when zero.
+	Backdrop gfx.Color
 	// ButtonSize sizes the footer's buttons, and the footer with them. The zero
 	// value is ButtonSizeMedium; ButtonSizeSmall makes them as tall as a field.
 	ButtonSize ButtonSize
@@ -207,7 +209,11 @@ func (dialog Dialog) Begin(title, description string) DialogLayout {
 	}
 
 	key := overlayKey(dialog.options.DismissID, dialog.options.CloseID, dialog.options.Scope)
-	beginScrim(dialog.canvas, dialog.theme, key, scrimPresence(dialog.theme, overlayDuration, gfx.EaseCSS), dialog.viewport)
+	backdrop := dialog.options.Backdrop
+	if backdrop == (gfx.Color{}) {
+		backdrop = overlayBackdrop(dialog.theme)
+	}
+	paintScrim(dialog.canvas, key, scrimPresence(dialog.theme, overlayDuration, gfx.EaseCSS), dialog.viewport, backdrop)
 	if !dialog.options.DismissID.IsZero() {
 		dialog.canvas.HitWithOptions(dialog.options.DismissID, dialog.viewport, "Dismiss dialog", gfx.HitOptions{
 			Role: gfx.RoleButton, Disabled: dialog.disabled, SkipFocus: true, Backdrop: true,
@@ -493,8 +499,12 @@ func centerOf(bounds gfx.Rect) gfx.Point {
 // beginScrim paints the scrim behind a modal overlay as its own group, so it
 // fades while the surface in front of it grows.
 func beginScrim(canvas *gfx.Canvas, theme gfx.Theme, key gfx.ID, presence gfx.Presence, viewport gfx.Rect) {
+	paintScrim(canvas, key, presence, viewport, overlayBackdrop(theme))
+}
+
+func paintScrim(canvas *gfx.Canvas, key gfx.ID, presence gfx.Presence, viewport gfx.Rect, backdrop gfx.Color) {
 	canvas.BeginPresence(key, overlayBackdropPart, presence, centerOf(viewport))
-	canvas.Fill(viewport, overlayBackdrop(theme))
+	canvas.Fill(viewport, backdrop)
 	canvas.EndPresence()
 }
 
