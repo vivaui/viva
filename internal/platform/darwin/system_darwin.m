@@ -221,8 +221,9 @@ int viva_system_clipboard_text(char **text, char **error_message) {
     return 0;
 }
 
-int viva_system_set_clipboard_text(const char *text, char **error_message) {
+int viva_system_set_clipboard_text(const char *text, uint32_t *sequence, char **error_message) {
     __block int status = 0;
+    __block uint32_t written_sequence = 0;
     __block char *failure = NULL;
     viva_on_main_sync(^{
         @autoreleasepool {
@@ -233,11 +234,14 @@ int viva_system_set_clipboard_text(const char *text, char **error_message) {
                 return;
             }
             NSPasteboard *pasteboard = NSPasteboard.generalPasteboard;
-            [pasteboard clearContents];
+            // Capture the count when taking ownership, before another app can replace the data.
+            NSInteger count = [pasteboard clearContents];
             if (![pasteboard setString:value forType:NSPasteboardTypeString]) {
                 failure = viva_copy_utf8(@"AppKit refused clipboard text");
                 status = -1;
+                return;
             }
+            written_sequence = (uint32_t)count + 1;
         }
     });
     if (status != 0) {
@@ -246,6 +250,8 @@ int viva_system_set_clipboard_text(const char *text, char **error_message) {
         } else {
             free(failure);
         }
+    } else if (sequence != NULL) {
+        *sequence = written_sequence;
     }
     return status;
 }
@@ -624,8 +630,9 @@ int viva_system_pasteboard_put_image(const char *pasteboard, const uint8_t *png,
 // public.tiff conversion, the pair an image copy leaves: a reader that knows PNG
 // takes the original bytes, and an application that asks only for TIFF (Mail,
 // TextEdit, Notes) still pastes the picture.
-int viva_system_pasteboard_put_image_flavours(const char *pasteboard, const uint8_t *png, size_t length) {
+int viva_system_pasteboard_put_image_flavours(const char *pasteboard, const uint8_t *png, size_t length, uint32_t *sequence) {
     __block char *failure = NULL;
+    __block uint32_t written_sequence = 0;
     dispatch_block_t operation = ^{
         @autoreleasepool {
             NSData *bytes = [NSData dataWithBytes:png length:length];
@@ -636,7 +643,7 @@ int viva_system_pasteboard_put_image_flavours(const char *pasteboard, const uint
                 return;
             }
             NSPasteboard *board = viva_pasteboard_named(pasteboard);
-            [board clearContents];
+            NSInteger count = [board clearContents];
             if (![board setData:bytes forType:NSPasteboardTypePNG]) {
                 failure = viva_copy_utf8(@"AppKit refused clipboard PNG");
                 return;
@@ -644,6 +651,7 @@ int viva_system_pasteboard_put_image_flavours(const char *pasteboard, const uint
             // The conversion is the flavour older readers ask for; the PNG stays
             // the original, so a refusal here only costs that compatibility.
             [board setData:tiff forType:NSPasteboardTypeTIFF];
+            written_sequence = (uint32_t)count + 1;
         }
     };
     if (pasteboard == NULL) {
@@ -654,6 +662,9 @@ int viva_system_pasteboard_put_image_flavours(const char *pasteboard, const uint
     if (failure != NULL) {
         free(failure);
         return -1;
+    }
+    if (sequence != NULL) {
+        *sequence = written_sequence;
     }
     return 0;
 }

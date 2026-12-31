@@ -13,9 +13,11 @@ func nativeTextEngine() gfx.TextEngine                           { return nil }
 func nativePreferredLanguages() []string                         { return languagesFromEnvironment(os.Getenv) }
 func nativeClipboardText() (string, error)                       { return "", ErrUnsupported }
 func nativeSetClipboardText(string) error                        { return ErrUnsupported }
+func nativeSetClipboardTextWithSequence(string) (uint32, error)  { return 0, ErrUnsupported }
 func nativeHasClipboardImage() bool                              { return false }
 func nativeClipboardImagePNG() ([]byte, error)                   { return nil, ErrUnsupported }
 func nativeSetClipboardImage([]byte) error                       { return ErrUnsupported }
+func nativeSetClipboardImageWithSequence([]byte) (uint32, error) { return 0, ErrUnsupported }
 func nativeClipboardFiles() ([]string, error)                    { return nil, ErrUnsupported }
 func nativeSetClipboardFiles([]string) error                     { return ErrUnsupported }
 func nativeSetClipboardFilePromises([]FilePromise, func()) error { return ErrUnsupported }

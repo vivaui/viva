@@ -526,7 +526,7 @@ jobs:
       - name: Native Windows clipboard transactions
         env:
           VIVA_WINDOWS_CLIPBOARD: '1'
-        run: go test ./internal/platform/windows -run '^TestColumnClipboardNative' -count=1 -v -timeout=2m
+        run: go test ./internal/platform/windows -run '^Test(ColumnClipboardNative|SetClipboardWithSequenceMatchesRealClipboard$)' -count=1 -v -timeout=2m
       - name: Native Direct2D text origins, hidden labels and font fallback
         run: go test ./internal/platform/windows -run '^Test(DirectTextLayoutOriginByValue|HiddenNativeEditorDoesNotDrawColorEmoji|TextEngineRasterizesProportionalText|RegisteredFontDrawsFallbackCharacters|ProportionalFacesPassNativeShapingContract|ProportionalFacesHaveSeparateRetainedPictures|TextInputOverlayFollowsTheShapedLine)$' -count=1 -v
       - name: Promised file drag
