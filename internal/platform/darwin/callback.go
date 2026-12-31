@@ -313,7 +313,7 @@ func vivaWindowFullscreen(handle C.uintptr_t, view unsafe.Pointer, fullscreen C.
 		}
 	}()
 	state.fullscreen = fullscreen != 0
-	if err := state.presentWindowBorderColor(view); err != nil {
+	if err := state.presentWindowChrome(view); err != nil {
 		state.err = err
 		C.viva_view_close(view)
 		return
@@ -793,7 +793,7 @@ func (state *runState) recoverResources(view unsafe.Pointer, cause error) error 
 }
 
 func presentFrameOnce(state *runState, view unsafe.Pointer, frame Frame, syncRender, compositionChanged bool) error {
-	if err := state.presentWindowBorderColor(view); err != nil {
+	if err := state.presentWindowChrome(view); err != nil {
 		return err
 	}
 	if state != nil && state.cpu != nil {
@@ -844,15 +844,19 @@ func presentFrameOnce(state *runState, view unsafe.Pointer, frame Frame, syncRen
 // ClearColor is what the window clears to under the page, not the color of the
 // page's edge, and macOS already outlines the window itself.
 func (state *runState) windowBorder() (platform.Color, bool) {
-	if state.windowBorderColor == nil || state.fullscreen {
+	if state.windowBorderColor == nil || state.fullscreen || (state.windowChrome != nil && state.windowChrome.HideBorder) {
 		return platform.Color{}, false
 	}
 	return state.windowBorderColor(), true
 }
 
-func (state *runState) presentWindowBorderColor(view unsafe.Pointer) error {
+func (state *runState) presentWindowChrome(view unsafe.Pointer) error {
 	if state == nil || !state.customTitlebar {
 		return nil
+	}
+	if chrome := state.windowChrome; chrome != nil && state.trafficLightsHidden != chrome.HideControls {
+		state.trafficLightsHidden = chrome.HideControls
+		C.viva_view_hide_traffic_lights(view, C.int(boolInt(chrome.HideControls)))
 	}
 	color, visible := state.windowBorder()
 	if state.borderColorSet && color == state.lastBorderColor && visible == state.borderVisible {

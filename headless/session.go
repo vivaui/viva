@@ -451,7 +451,7 @@ func (session *Session) Image() (*image.RGBA, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !session.driver.Fullscreen() {
+	if !session.driver.Fullscreen() && !snapshot.WindowChrome.HideControls {
 		drawWindowChrome(picture, session.config, session.options.Scale)
 	}
 	return picture, nil

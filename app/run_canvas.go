@@ -317,6 +317,9 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 			return !context.ID.IsZero() && context.ReadOnly
 		}
 	}
+	if painter.windowChrome != nil {
+		config.WindowChrome = &painter.chrome
+	}
 	config.WindowBorderColor = borderColorHandler(normalized.WindowBorderColor)
 	return config, frames
 }

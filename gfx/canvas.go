@@ -2760,8 +2760,8 @@ func (canvas *Canvas) SetPointerOnSurface(on bool) {
 
 // TitlebarInsets is how much of the titlebar strip a page draws itself the
 // window buttons cover: leading at its start, trailing at its end, in logical
-// pixels. Both are zero for a window whose titlebar is the system's and for one
-// in full screen. A page keeps the strip's own content clear of them.
+// pixels. Both are zero for a system titlebar, in full screen or when the
+// buttons are hidden. A page keeps the strip's own content clear of them.
 func (canvas *Canvas) TitlebarInsets() (leading, trailing float32) {
 	return canvas.titlebarLeading, canvas.titlebarTrailing
 }
@@ -2773,10 +2773,9 @@ func (canvas *Canvas) SetTitlebarInsets(leading, trailing float32) {
 }
 
 // TitlebarHeight is the height in logical pixels of the strip the window buttons
-// cover the ends of: the custom titlebar's own height, zero for a window whose
-// titlebar is the system's and for one in full screen, where the buttons are not
-// shown. An overlay that anchors to the window's top edge starts under it, as a
-// sheet attaches below the titlebar.
+// cover the ends of: the custom titlebar's own height, zero for a system
+// titlebar, in full screen or when the buttons are hidden. An overlay that
+// anchors to the window's top edge starts under it.
 func (canvas *Canvas) TitlebarHeight() float32 {
 	return canvas.titlebarHeight
 }

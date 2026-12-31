@@ -25,6 +25,8 @@ group: guides
 
 使用自定义标题栏时，窗口按钮在 macOS 上由系统绘制，在 Windows 和 Linux 上由 Viva 绘制。无论哪种，它们都会盖住条带的一部分，所以用 `ui.TitlebarInsets()` 询问盖住多少，让自己的内容避开。`Config.TitlebarHeight` 设置条带高度（Viva 放置自绘按钮和 macOS 红绿灯的位置）；窗口从你标记了 `MovesWindow` 的那一行移动，行内的控件仍然接收自己的点击，行上方打开的菜单或对话框会被那里的点击关闭，指针拖动后窗口才移动。`Config.WindowControls` 给 Viva 绘制的按钮定样式，使它们跟随你的主题。
 
+自定义标题栏窗口不必进入全屏也能隐藏按钮和边框。让 `Config.WindowChrome` 返回 `app.WindowChrome{HideControls: !showBar, HideBorder: true}`，在 `showBar` 变化时请求重绘。隐藏的按钮不拦截点击，也不占用标题栏空间。窗口边缘仍可缩放，页面声明的拖动区域仍能移动窗口。是否绘制应用自己的顶栏、如何再次唤出，由页面决定。返回 `app.WindowChrome{}` 恢复默认外观。
+
 ## 全屏
 
 调用 `window.SetFullscreen(true)` 进入原生全屏，调用 `window.SetFullscreen(false)` 退出。这个调用可以从任意 goroutine 发起；返回 nil 表示请求已被接受，并不表示原生动画已经结束。不支持全屏的宿主会返回一个包装了 `app.ErrUnsupported` 的错误。

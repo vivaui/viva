@@ -54,6 +54,13 @@ const (
 	WindowNotification WindowMode = WindowMode(platform.WindowNotification)
 )
 
+// WindowChrome controls the decorations of a WindowCustomTitlebar window.
+// HideControls hides the window buttons (including macOS traffic lights) and
+// makes the canvas's titlebar height and insets zero. HideBorder hides Viva's
+// inner stroke or the Windows system border, not system shadows or rounding.
+// The two flags are independent; the zero value keeps both defaults.
+type WindowChrome = platform.WindowChrome
+
 // Config describes the initial native window.
 type Config struct {
 	Title string
@@ -117,6 +124,13 @@ type Config struct {
 	// change. Nil, or a zero field, takes a color that suits ClearColor. Use
 	// TitlebarInsets to keep your own content clear of the buttons.
 	WindowControls func() WindowControlsStyle
+	// WindowChrome is sampled on the window thread before each repaint of a
+	// WindowCustomTitlebar window opened with RunCanvas or Application.OpenWindow.
+	// Request a repaint after changing its result. Run samples it once on startup.
+	// It does not change window bounds, move regions or fullscreen state. With
+	// controls hidden the top edge stays resizable over content unless a hit
+	// claims the edge. Nil keeps the usual controls and border.
+	WindowChrome func() WindowChrome
 	// Anchor places a WindowPanel or WindowNotification beside a status item.
 	// Without one, a WindowPanel is centered on the screen.
 	Anchor     StatusAnchor
@@ -153,8 +167,8 @@ type Config struct {
 	// then paints as if it were opaque. It runs on the window thread; update
 	// paint state without blocking, and schedule a repaint.
 	OnTransparentChange func(active bool)
-	// WindowBorderColor is read on the window thread at every paint. Windows 11
-	// uses it for the system border around a custom-titlebar window; Windows 10
+	// WindowBorderColor is read on the window thread when painting a visible
+	// border. Windows 11 uses it for the custom titlebar's system border; Windows 10
 	// draws a one-device-pixel border, macOS a one-point border, and Linux a
 	// canvas.BorderWidth(1) border (one device pixel at 100%-150%, two at 200%)
 	// just inside the content edge while neither maximized nor fullscreen. Nil

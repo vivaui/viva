@@ -45,6 +45,39 @@ func TestWindowChromeTrafficLights(t *testing.T) {
 	}
 }
 
+func TestWindowChromeUsesLastPaintedTrafficLights(t *testing.T) {
+	if !rendererAvailable {
+		t.Skip("screenshots need the offscreen renderer (-tags vivahead)")
+	}
+	hidden := true
+	session, err := Open(app.Config{
+		Width: 200, Height: 120, WindowMode: app.WindowCustomTitlebar,
+		WindowChrome: func() app.WindowChrome { return app.WindowChrome{HideControls: hidden} },
+		ClearColor:   app.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1},
+	}, nil, Options{Scale: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	hidden = false // no repaint yet
+	for _, visible := range []bool{false, true} {
+		if visible {
+			if err := session.Driver().Paint(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		picture, err := session.Image()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, light := range windowLightChecks() {
+			if light.isColour(pixelAt(picture, light.centerX, 14)) != visible {
+				t.Errorf("%s light: want visible=%t", light.name, visible)
+			}
+		}
+	}
+}
+
 // TestWindowChromeOnlyInCustomTitlebar checks that a titled window's screenshot
 // keeps its top-left corner: the system titlebar holds the lights there, outside
 // the content a screenshot covers.

@@ -9,6 +9,45 @@ import (
 	"github.com/vivaui/viva/internal/frametrace"
 )
 
+func TestWindowChromeUsesOneSnapshotForLayoutAndNativeFrame(t *testing.T) {
+	var next WindowChrome
+	var reads int
+	config := Config{Width: 600, Height: 300, WindowMode: WindowCustomTitlebar,
+		WindowChrome: func() WindowChrome { reads++; return next },
+		Paint:        func(*gfx.Canvas, gfx.Size) {},
+	}
+	next = WindowChrome{HideControls: true, HideBorder: true}
+	p := newTestPainter(t, &gfx.Canvas{}, config)
+	native, frames := nativeWindowConfig(&config, p)
+	defer frames.stop()
+	if native.WindowChrome == nil || *native.WindowChrome != next || p.canvas.TitlebarHeight() != 0 || reads != 1 {
+		t.Fatalf("initial chrome=%+v height=%v reads=%d", native.WindowChrome, p.canvas.TitlebarHeight(), reads)
+	}
+	next = WindowChrome{}
+	if !native.WindowChrome.HideBorder || !native.WindowChrome.HideControls {
+		t.Fatal("a preference change must not alter the last painted frame")
+	}
+	native.OnFullscreen(true)
+	if _, err := native.OnRedraw(); err != nil {
+		t.Fatal(err)
+	}
+	if p.canvas.TitlebarHeight() != 0 {
+		t.Fatal("controls appeared in fullscreen")
+	}
+	native.OnFullscreen(false)
+	if _, err := native.OnRedraw(); err != nil {
+		t.Fatal(err)
+	}
+	if *native.WindowChrome != next || p.canvas.TitlebarHeight() == 0 || reads != 3 {
+		t.Fatalf("restored chrome=%+v height=%v reads=%d", native.WindowChrome, p.canvas.TitlebarHeight(), reads)
+	}
+	config.WindowMode = WindowTitled
+	newTestPainter(t, &gfx.Canvas{}, config)
+	if reads != 3 {
+		t.Fatal("a system titlebar sampled custom chrome")
+	}
+}
+
 // The page reads how much of its titlebar strip the window buttons cover from
 // the window it paints: the platform's buttons in a custom titlebar, nothing in
 // full screen, where they leave the strip, and nothing under a system titlebar.
