@@ -55,6 +55,9 @@ type Spec struct {
 	Smooth, Step bool
 	// Markers marks each point of a line. A point on its own is always marked.
 	Markers bool
+	// Compact is for a small chart: the legend is above it, the text is smaller, and the
+	// axes take only the room their labels need.
+	Compact bool
 	// Values writes the values at the points, where there is room.
 	Values bool
 	// Colors are for the series, or for the slices, in turn; Palette when empty.
@@ -174,6 +177,15 @@ const (
 	keyHeight = 14
 )
 
+// legendSizes are the text of the legend, the width of a sign, the radius of its ring and
+// the gap between names.
+func (s *Spec) legendSizes() (text, key, ring, gap float32) {
+	if s.Compact {
+		return 11, 13, 3.8, 10
+	}
+	return axisSize, keyWidth, 5.5, 8
+}
+
 func (p *Plot) paint(d *ui.DrawContext) {
 	bounds := d.Rect
 	// A pointer that leaves the window gives no event.
@@ -205,9 +217,11 @@ func (p *Plot) paint(d *ui.DrawContext) {
 	p.paintTip(d, bounds)
 }
 
-// paintLegend lists the names under the plot, in as many lines as they take.
+// paintLegend lists the names under the plot, or over a compact one, in as many lines as
+// they take.
 func (p *Plot) paintLegend(canvas *gfx.Canvas, bounds gfx.Rect) {
-	const gap, lead, lineHeight = 8, 5, keyHeight + 8
+	const lead, lineHeight = 5, keyHeight + 8
+	textSize, keyWidth, ring, gap := p.spec.legendSizes()
 	type item struct {
 		at    gfx.Rect
 		index int
@@ -215,7 +229,7 @@ func (p *Plot) paintLegend(canvas *gfx.Canvas, bounds gfx.Rect) {
 	var lines [][]item
 	var widths []float32
 	for i, name := range p.names {
-		width := keyWidth + lead + canvas.TextWidth(name, axisSize)
+		width := keyWidth + lead + canvas.TextWidth(name, textSize)
 		last := len(lines) - 1
 		if last < 0 || widths[last]+gap+width > bounds.Width-10 {
 			lines, widths = append(lines, nil), append(widths, -gap)
@@ -228,6 +242,9 @@ func (p *Plot) paintLegend(canvas *gfx.Canvas, bounds gfx.Rect) {
 	most := max(int(bounds.Height/3)/lineHeight, 1) // the plot keeps the rest
 	lines = lines[:min(len(lines), most)]
 	top := bounds.Y + bounds.Height - 5 - float32(len(lines))*lineHeight + 8
+	if p.spec.Compact && p.spec.Kind != Pie {
+		top = bounds.Y + 1
+	}
 	p.below = top
 	for n, line := range lines {
 		left := bounds.X + (bounds.Width-widths[n])/2
@@ -242,11 +259,11 @@ func (p *Plot) paintLegend(canvas *gfx.Canvas, bounds gfx.Rect) {
 			key := gfx.Rect{X: r.X, Y: r.Y, Width: keyWidth, Height: keyHeight}
 			if p.spec.Kind == Lines {
 				canvas.Fill(gfx.Rect{X: key.X, Y: key.Y + keyHeight/2 - 1, Width: keyWidth, Height: 2}, color)
-				p.paintRing(canvas, gfx.Point{X: key.X + keyWidth/2, Y: key.Y + keyHeight/2}, 5.5, color)
+				p.paintRing(canvas, gfx.Point{X: key.X + keyWidth/2, Y: key.Y + keyHeight/2}, ring, color)
 			} else {
 				canvas.Rounded(key, 4, color)
 			}
-			canvas.Label(p.names[item.index], gfx.Rect{X: r.X + keyWidth + lead, Y: r.Y - 1, Width: r.Width, Height: keyHeight + 2}, gfx.TextStyle{Size: axisSize, Color: text})
+			canvas.Label(p.names[item.index], gfx.Rect{X: r.X + keyWidth + lead, Y: r.Y - 1, Width: r.Width, Height: keyHeight + 2}, gfx.TextStyle{Size: textSize, Color: text})
 		}
 	}
 }

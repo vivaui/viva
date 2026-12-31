@@ -177,3 +177,19 @@ func TestEveryKindOfPlotIsPainted(t *testing.T) {
 		}
 	}
 }
+
+func TestACompactPlotGivesTheRoomToTheValues(t *testing.T) {
+	spec := Spec{Label: "Load", Kind: Lines, Categories: []string{"a", "b"}, Series: []Series{{Name: "north", Points: []Point{{0, 1}, {1, 3}}}}}
+	bounds := gfx.Rect{Width: 400, Height: 160}
+	var canvas gfx.Canvas
+	var usual, compact frame
+	usual.fit(&canvas, &spec, []bool{false}, bounds)
+	spec.Compact = true
+	compact.fit(&canvas, &spec, []bool{false}, bounds)
+	if compact.plot.X >= usual.plot.X || compact.plot.Width <= usual.plot.Width || compact.plot.Height <= usual.plot.Height {
+		t.Errorf("compact is %v, usual %v", compact.plot, usual.plot)
+	}
+	if compact.plot.Y < bounds.Y+keyHeight {
+		t.Errorf("the plot at %v is under the legend", compact.plot.Y)
+	}
+}
