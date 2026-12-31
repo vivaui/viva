@@ -443,7 +443,11 @@ func (f *Frame) paintBoxContents(i int32, n *Node, r Rect, style *resolved, extr
 			// unavailable says so to assistive technology and leaves the Tab order,
 			// as the control with a look does.
 			options.Disabled = options.Disabled || f.Disabled(n)
-			canvas.HitWithOptions(n.ID, hit, n.Label, options)
+			name := n.Label
+			if extra.accessibleName != "" {
+				name = extra.accessibleName
+			}
+			canvas.HitWithOptions(n.ID, hit, name, options)
 		}
 	}
 

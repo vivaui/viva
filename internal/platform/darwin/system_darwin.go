@@ -29,10 +29,12 @@ type FileFilter struct {
 }
 
 type OpenFileOptions struct {
-	Title           string
-	Filters         []FileFilter
-	AllowMultiple   bool
-	ShowHiddenFiles bool
+	Title string
+	// InitialDirectory is the starting folder. Empty uses the platform default.
+	InitialDirectory string
+	Filters          []FileFilter
+	AllowMultiple    bool
+	ShowHiddenFiles  bool
 }
 
 type OpenDirectoryOptions struct {
@@ -238,6 +240,11 @@ func OpenFiles(options OpenFileOptions) ([]string, bool, error) {
 		return nil, false, err
 	}
 	defer C.free(unsafe.Pointer(title))
+	directory, err := systemCString("initial directory", options.InitialDirectory)
+	if err != nil {
+		return nil, false, err
+	}
+	defer C.free(unsafe.Pointer(directory))
 	extensions, err := allowedExtensions(options.Filters)
 	if err != nil {
 		return nil, false, err
@@ -251,7 +258,7 @@ func OpenFiles(options OpenFileOptions) ([]string, bool, error) {
 	var nativeError *C.char
 	status := C.viva_system_open_files(
 		title,
-		nil,
+		directory,
 		nativeStringPointer(nativeExtensions),
 		C.size_t(len(nativeExtensions)),
 		C.int(systemBoolInt(options.AllowMultiple)),

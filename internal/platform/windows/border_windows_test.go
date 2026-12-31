@@ -157,7 +157,7 @@ func TestNativeWindowBorderColorNeedsWindows11(t *testing.T) {
 
 func newBorderScreen(t *testing.T, width, height int, scale float64, clear platform.Color, lowMemory bool) *Offscreen {
 	t.Helper()
-	screen, err := NewOffscreenWithConfig(platform.Config{Width: width, Height: height, ClearColor: clear, D3D11LowMemoryUploads: lowMemory}, scale)
+	screen, err := NewOffscreenWithConfig(platform.Config{Width: width, Height: height, ClearColor: clear, D3D11LegacyUploads: !lowMemory}, scale)
 	if errors.Is(err, platform.ErrNoGraphics) {
 		t.Skip(err)
 	}

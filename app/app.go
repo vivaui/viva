@@ -125,7 +125,8 @@ type Config struct {
 	// TitlebarInsets to keep your own content clear of the buttons.
 	WindowControls func() WindowControlsStyle
 	// WindowChrome is sampled on the window thread before each repaint of a
-	// WindowCustomTitlebar window. Request a repaint after changing its result.
+	// WindowCustomTitlebar window opened with RunCanvas or Application.OpenWindow.
+	// Request a repaint after changing its result. Run samples it once on startup.
 	// It does not change window bounds, move regions or fullscreen state. With
 	// controls hidden the top edge stays resizable over content unless a hit
 	// claims the edge. Nil keeps the usual controls and border.
@@ -134,12 +135,12 @@ type Config struct {
 	// Without one, a WindowPanel is centered on the screen.
 	Anchor     StatusAnchor
 	ClearColor Color
-	// D3D11LowMemoryUploads uses a reusable upload buffer for rectangles and
-	// maps drawing constants and mutable label textures. This can reduce the
-	// private working set on some Windows graphics drivers. The default uses
-	// UpdateSubresource. Windows reads this option when the window opens.
-	// Other platforms ignore it.
-	D3D11LowMemoryUploads bool
+	// D3D11LegacyUploads uses UpdateSubresource for rectangles, drawing
+	// constants and mutable label textures. The default uses a reusable
+	// upload buffer and mapped writes to reduce driver memory overhead.
+	// Windows reads this option when opening the window. Other platforms
+	// ignore it.
+	D3D11LegacyUploads bool
 	// Transparent composites the window over the desktop: the part of the canvas
 	// left at ClearColor's alpha shows what is behind the window. It makes a
 	// ClearColor of zero mean fully transparent instead of the default fill, and
