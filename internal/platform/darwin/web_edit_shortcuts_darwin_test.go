@@ -14,6 +14,10 @@ func TestWebViewFileInput(t *testing.T) {
 	runWebFixture(t, "web_file_input")
 }
 
+func TestWebViewInspectorViewport(t *testing.T) {
+	runWebFixture(t, "web_inspector_viewport")
+}
+
 func TestWebViewRoundedCut(t *testing.T) {
 	runWebFixture(t, "web_rounded_cut")
 }
