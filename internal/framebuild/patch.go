@@ -93,10 +93,10 @@ func (builder *Builder) patchTexts(texts []gfx.Text) (changed, ok bool) {
 		if labels < len(builder.clippedTexts) {
 			last := &builder.clippedTexts[labels]
 			if sameTextPlacement(t, last) {
-				if last.Value != t.Value {
+				if !sameLabelStorage(last.Value, t.Value) {
+					changed = changed || last.Value != t.Value
 					last.Value = t.Value
 					builder.labels[labels].Value = t.Value
-					changed = true
 				}
 				labels++
 				continue

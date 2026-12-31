@@ -7,6 +7,8 @@ package framebuild
 import (
 	"math"
 	"slices"
+	"strings"
+	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/platform"
@@ -364,6 +366,12 @@ type shapeRef struct {
 	shadow   bool
 }
 
+// A label can be a short slice of a document. Even an unchanged line
+// must follow the current snapshot, without triggering a new upload.
+func sameLabelStorage(a, b string) bool {
+	return len(a) == len(b) && unsafe.StringData(a) == unsafe.StringData(b)
+}
+
 // patchPlainTexts fuses clipping and reconciliation when the whole page
 // consists of visible labels with no runs. An unchanged label already
 // passed visibility checks. Compare every label because the canvas exposes
@@ -381,11 +389,11 @@ func (builder *Builder) patchPlainTexts() (changed, ok bool) {
 	for i := range texts {
 		a, b := &texts[i], &builder.lastTexts[i]
 		if sameTextPlacement(a, b) {
-			if a.Value != b.Value {
+			if !sameLabelStorage(a.Value, b.Value) {
+				changed = changed || a.Value != b.Value
 				builder.labels[i].Value = a.Value
 				builder.clippedTexts[i].Value = a.Value
 				b.Value = a.Value
-				changed = true
 			}
 			continue
 		}
@@ -553,10 +561,10 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 				j := len(builder.clippedTexts)
 				before := uint32(len(builder.order))
 				if j < len(previous) && builder.lastTextBefores[j] == before && sameTextPlacement(t, &previous[j]) {
-					if previous[j].Value != t.Value {
+					if !sameLabelStorage(previous[j].Value, t.Value) {
+						changed = changed || previous[j].Value != t.Value
 						previous[j].Value = t.Value
 						builder.labels[j].Value = t.Value
-						changed = true
 					}
 				} else {
 					if !visibleText(t) {
@@ -1293,6 +1301,8 @@ func (memo *cellReplaceMemo) store(key cellReplaceKey, replaced cellReplaced) {
 		}
 		clear(memo.current)
 	}
+	// Memo entries outlive the frame that supplied this substring.
+	key.value = strings.Clone(key.value)
 	memo.current[key] = replaced
 }
 
@@ -1595,10 +1605,10 @@ func (builder *Builder) reconcileLabels() (changed, synced bool) {
 			if sameTextPlacement(a, b) && a.RunCount == 0 {
 				// With fixed geometry and no runs the only derived field
 				// affected by a new string is the platform label's value.
-				if a.Value != b.Value {
-					builder.labels[i].Value = a.Value
+				if !sameLabelStorage(a.Value, b.Value) {
+					changed = changed || a.Value != b.Value
 					b.Value = a.Value
-					changed = true
+					builder.labels[i].Value = a.Value
 				}
 				continue
 			}
@@ -1644,6 +1654,12 @@ func (builder *Builder) reconcileMixedLabels(left, right []gfx.Text) (changed, s
 			*b = *a
 			b.RunFirst = first
 			changed = true
+		} else if !sameLabelStorage(a.Value, b.Value) {
+			// A grid label may contain spaces in place of cell glyphs.
+			if sameLabelStorage(builder.labels[slot].Value, b.Value) {
+				builder.labels[slot].Value = a.Value
+			}
+			b.Value = a.Value
 		}
 		slot++
 	}
