@@ -30,6 +30,7 @@ type sheet struct {
 	pressed [2]int
 	frozen  int
 	moved   [][2]int
+	fills   [][3]int
 	menu    []cell // what the context menu was opened on, each time
 }
 
@@ -93,7 +94,9 @@ func (s *sheet) view() {
 				}
 				return []string{"none", "some"}
 			},
-			Choose: func(c cell, choice int) { s.edits[c] = fmt.Sprint("choice ", choice) },
+			FillFrom: func(c cell) bool { return c.Column == 2 },
+			Fill:     func(from cell, to int) { s.fills = append(s.fills, [3]int{from.Row, from.Column, to}) },
+			Choose:   func(c cell, choice int) { s.edits[c] = fmt.Sprint("choice ", choice) },
 			Below: func() {
 				s.rows++
 				s.grid.Edit(cell{Row: s.rows - 1})
@@ -561,6 +564,35 @@ func TestDraggingAHeadingMovesTheColumn(t *testing.T) {
 	want := [][2]int{{0, 1}, {2, 0}, {2, 1}}
 	if !reflect.DeepEqual(s.moved, want) {
 		t.Fatalf("moved %v, want %v", s.moved, want)
+	}
+}
+
+func TestTheFillHandleReachesDownOneColumn(t *testing.T) {
+	s := openSheet(t)
+	drag := func(from, to cell, escape bool) {
+		t.Helper()
+		r, _ := s.grid.CellRect(from)
+		x, y := r.X+r.Width-1, r.Y+r.Height+1
+		s.must(s.driver.Press(x, y, gfx.PointerButtonPrimary))
+		_, end := s.at(to)
+		s.must(s.driver.Move(x, end))
+		s.must(s.driver.Paint())
+		if escape {
+			s.key(0, gfx.KeyEscape)
+		}
+		s.must(s.driver.Release(x, end, gfx.PointerButtonPrimary))
+		s.must(s.driver.Paint())
+	}
+	s.click(cell{Row: 1, Column: 2})
+	drag(cell{Row: 1, Column: 2}, cell{Row: 4, Column: 2}, false)
+	s.selects(1, 2, 1, 2)                                         // the spec decides what to select then
+	drag(cell{Row: 1, Column: 2}, cell{Row: 1, Column: 2}, false) // it was only clicked
+	drag(cell{Row: 1, Column: 2}, cell{Row: 0, Column: 2}, false) // there is no filling up
+	drag(cell{Row: 1, Column: 2}, cell{Row: 3, Column: 2}, true)
+	s.key(gfx.ModifierShift, gfx.KeyDown)
+	drag(cell{Row: 2, Column: 2}, cell{Row: 3, Column: 2}, false) // from the last of several
+	if want := [][3]int{{1, 2, 4}, {2, 2, 3}}; !reflect.DeepEqual(s.fills, want) {
+		t.Fatalf("filled %v, want %v", s.fills, want)
 	}
 }
 
