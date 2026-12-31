@@ -1309,6 +1309,8 @@ type Label struct {
 	// image and how much of it is transparent.
 	ImageRadius  float32
 	ImageFade    float32
+	ImageTint    gfx.Color
+	HasImageTint bool
 	BitmapUpload bool
 	// Quad, while HasQuad, is where the label's picture lands: four corners in
 	// logical pixels with the colour multiplied into each, as gfx.Canvas.LabelQuad
@@ -1497,6 +1499,7 @@ func (driver *Driver) Snapshot() Snapshot {
 			BitmapWidth: label.BitmapWidth, BitmapHeight: label.BitmapHeight, BitmapStride: label.BitmapStride,
 			BitmapID: label.BitmapID, BitmapVersion: label.BitmapVersion,
 			ImageRadius: label.ImageRadius, ImageFade: label.ImageFade,
+			ImageTint: label.ImageTint, HasImageTint: label.HasImageTint,
 			BitmapUpload: label.BitmapUpload,
 			Quad:         label.Quad, HasQuad: label.HasQuad,
 		}

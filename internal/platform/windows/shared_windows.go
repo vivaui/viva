@@ -240,6 +240,11 @@ func (renderer *renderer) drawSharedTexture(label *labelTexture, scale float32, 
 	if l.HasQuad {
 		frame.TextShape[2] = 0
 		frame.TextMode, frame.TextQuad, frame.TextTint = quadTextFrame(l)
+	} else if l.HasImageTint {
+		t := l.ImageTint
+		frame.TextColor = [4]float32{t.Red, t.Green, t.Blue, t.Alpha}
+	} else {
+		frame.TextColor = [4]float32{1, 1, 1, 1}
 	}
 	if err := renderer.writeFrame(frame); err != nil {
 		return err

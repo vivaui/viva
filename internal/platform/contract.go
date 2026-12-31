@@ -624,6 +624,11 @@ type TextLabel struct {
 	// it is transparent (1-opacity); zero is the plain square, opaque image.
 	ImageRadius float32
 	ImageFade   float32
+	// ImageTint, when HasImageTint is true, multiplies an image label's
+	// premultiplied pixels by a straight RGBA color at draw time without
+	// rebuilding or re-uploading its texture.
+	ImageTint    gfx.Color
+	HasImageTint bool
 	// BitmapUpload is true only when Bitmap content must cross a native
 	// boundary. A false bitmap label references the matching retained texture.
 	BitmapUpload bool

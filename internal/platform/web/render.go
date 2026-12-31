@@ -340,6 +340,46 @@ func (runtime *runtime) drawBitmapLabel(label platform.TextLabel) {
 		}
 		runtime.bitmaps[key] = canvas
 	}
+	if label.HasImageTint {
+		tint := label.ImageTint
+		tintAlpha := min(max(tint.Alpha, 0), 1)
+		if tintAlpha <= 0 || label.ImageFade >= 1 {
+			return
+		}
+		tr := min(max(tint.Red, 0), 1)
+		tg := min(max(tint.Green, 0), 1)
+		tb := min(max(tint.Blue, 0), 1)
+		if tr < 1 || tg < 1 || tb < 1 {
+			var temporary bool
+			canvas, temporary = runtime.tintedBitmaps.canvas(runtime.document, key, canvas, tr, tg, tb)
+			if !canvas.Truthy() {
+				return
+			}
+			if temporary {
+				// drawImage consumes the pixels before returning. Release the
+				// oversized backing store while keeping the scratch canvas.
+				defer canvas.Set("width", 0)
+			}
+		}
+		context := runtime.context
+		x, y := label.X+label.OriginX, label.Y+label.OriginY
+		needsRounded := label.ImageRadius > 0 && !label.HasQuad
+		effAlpha := tintAlpha * (1 - label.ImageFade)
+		needsAlpha := effAlpha < 1
+		if needsRounded || needsAlpha {
+			context.Call("save")
+			defer context.Call("restore")
+			if needsRounded {
+				clipRounded(context, gfx.Rect{X: x, Y: y, Width: label.Width, Height: label.Height}, label.ImageRadius)
+			}
+			if needsAlpha {
+				alpha := context.Get("globalAlpha").Float()
+				context.Set("globalAlpha", alpha*float64(effAlpha))
+			}
+		}
+		context.Call("drawImage", canvas, x, y, label.Width, label.Height)
+		return
+	}
 	context := runtime.context
 	x, y := label.X+label.OriginX, label.Y+label.OriginY
 	needsRounded := label.ImageRadius > 0 && !label.HasQuad

@@ -74,40 +74,41 @@ type Config struct {
 }
 
 type runtime struct {
-	config     Config
-	canvas     *gfx.Canvas
-	painter    *painter
-	document   js.Value
-	window     js.Value
-	focusRoot  js.Value
-	surface    js.Value
-	context    js.Value
-	gl         *glRenderer
-	renderer   string
-	a11y       *accessibilityMirror
-	dpr        float32
-	pending    bool
-	nextPaint  bool
-	frameTimer int
-	timerFunc  js.Func
-	metrics    *textMetrics
-	measurer   *domMeasurer
-	clock      frameClock
-	paths      pathCache
-	batches    []render.Batch
-	labelOrder []render.LabelOrder
-	plan       []render.PlanOp
-	planOrder  []int
-	triangles  []gfx.Triangle
-	bitmaps    map[bitmapKey]js.Value
-	warps      map[warpKey]js.Value
-	warpTint   js.Value
-	warpCtx    js.Value
-	sized      bool
-	hidden     bool
-	missed     bool
-	fullscreen bool
-	closed     bool
+	config        Config
+	canvas        *gfx.Canvas
+	painter       *painter
+	document      js.Value
+	window        js.Value
+	focusRoot     js.Value
+	surface       js.Value
+	context       js.Value
+	gl            *glRenderer
+	renderer      string
+	a11y          *accessibilityMirror
+	dpr           float32
+	pending       bool
+	nextPaint     bool
+	frameTimer    int
+	timerFunc     js.Func
+	metrics       *textMetrics
+	measurer      *domMeasurer
+	clock         frameClock
+	paths         pathCache
+	batches       []render.Batch
+	labelOrder    []render.LabelOrder
+	plan          []render.PlanOp
+	planOrder     []int
+	triangles     []gfx.Triangle
+	bitmaps       map[bitmapKey]js.Value
+	tintedBitmaps bitmapTints
+	warps         map[warpKey]js.Value
+	warpTint      js.Value
+	warpCtx       js.Value
+	sized         bool
+	hidden        bool
+	missed        bool
+	fullscreen    bool
+	closed        bool
 	// clicks counts successive presses the way UI Events does: a pointer
 	// event's own detail is 0 in browsers, so the runtime cannot read the
 	// count from it.

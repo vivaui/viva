@@ -1065,6 +1065,11 @@ func (renderer *renderer) drawScene(width, height int, scale float32, clip sciss
 				} else if label.lcd {
 					frame.TextMode = 1
 					frame.TextColor = [4]float32{float32(label.label.Color.Red), float32(label.label.Color.Green), float32(label.label.Color.Blue), float32(label.label.Color.Alpha)}
+				} else if label.label.HasImageTint {
+					t := label.label.ImageTint
+					frame.TextColor = [4]float32{t.Red, t.Green, t.Blue, t.Alpha}
+				} else {
+					frame.TextColor = [4]float32{1, 1, 1, 1}
 				}
 				comCall3(renderer.context, 8, 1, 1, uintptr(unsafe.Pointer(&label.view)))
 				if label.label.HasQuad || len(label.spans) == 0 {

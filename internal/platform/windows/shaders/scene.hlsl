@@ -333,8 +333,9 @@ TextTarget textFragment(Vertex input) {
         output.color = float4(textColor.rgb * coverage, texel.a * textColor.a * opacity);
         output.mask = float4(coverage, texel.a * textColor.a * opacity);
     } else {
-        output.color = texel * opacity;
-        output.mask = texel.aaaa * opacity;
+        float effA = textColor.a * opacity;
+        output.color = float4(texel.rgb * textColor.rgb * effA, texel.a * effA);
+        output.mask = texel.aaaa * effA;
     }
     return output;
 }

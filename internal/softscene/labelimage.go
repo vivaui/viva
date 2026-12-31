@@ -115,6 +115,8 @@ func placeLabel(l platform.TextLabel, scale float32, image labelImage, canvasWid
 	}
 	label = raster.Label{Pix: image.pixels, Stride: image.width * 4, Width: image.width, Height: image.height, X: x, Y: y, Layer: l.Layer,
 		Image: len(l.Bitmap) > 0, Radius: l.ImageRadius, Fade: l.ImageFade,
+		ImageTint:    scene.Color{Red: l.ImageTint.Red, Green: l.ImageTint.Green, Blue: l.ImageTint.Blue, Alpha: l.ImageTint.Alpha},
+		HasImageTint: l.HasImageTint,
 		ShapesBefore: l.ShapesBefore, LCD: image.lcd, Spans: image.spans,
 		Color: scene.Color{Red: float32(l.Color.Red), Green: float32(l.Color.Green), Blue: float32(l.Color.Blue), Alpha: float32(l.Color.Alpha)}}
 	if len(l.Bitmap) > 0 && !l.HasQuad {

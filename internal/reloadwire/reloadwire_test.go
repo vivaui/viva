@@ -34,9 +34,9 @@ func TestCanvasCodecPreservesRetainedOutput(t *testing.T) {
 		Color:  gfx.Color{Alpha: 1}, Shaded: true,
 		Shade: [2]gfx.Color{{Green: 1, Alpha: 1}, {Blue: 1, Alpha: 1}},
 	})
-	canvas.DrawBitmapRegion(gfx.Bitmap{
+	canvas.DrawBitmapShadedTinted(gfx.Bitmap{
 		Pix: []byte{0, 0, 255, 255, 0, 255, 0, 255}, Width: 2, Height: 1, Stride: 8, ID: 55, Version: 2,
-	}, gfx.Rect{X: 1, Width: 1, Height: 1}, gfx.Rect{X: 10, Y: 10, Width: 20, Height: 10})
+	}, gfx.Rect{X: 1, Width: 1, Height: 1}, gfx.Rect{X: 10, Y: 10, Width: 20, Height: 10}, 2, 0.25, gfx.Color{Red: 1, Alpha: 0.5})
 	face := gfx.FontStack(gfx.FontFamily("Wire Prose"), "Wire CJK")
 	canvas.Label("reload", gfx.Rect{X: 5, Y: 6, Width: 50, Height: 14}, gfx.TextStyle{Size: 12, Weight: 600, Italic: true, Face: face, Color: gfx.Color{Alpha: 1}})
 	canvas.LabelQuad("warped", gfx.Rect{X: 12, Y: 20, Width: 48, Height: 16}, gfx.Quad{

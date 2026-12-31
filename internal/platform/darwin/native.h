@@ -164,6 +164,8 @@ enum {
     // texture_handle, rather than pixels or text.
     VIVA_LABEL_TEXTURE = 32,
     VIVA_LABEL_TABULAR = 64,
+    // The label carries a straight RGBA image tint in tint[0..3] when quad is zero.
+    VIVA_LABEL_IMAGE_TINT = 128,
 };
 
 typedef struct {

@@ -3,6 +3,7 @@ package linux
 import (
 	"testing"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -38,5 +39,42 @@ func TestOffscreenRoundsAndFadesAnImage(t *testing.T) {
 	fadedRed, _, _, _ := rgbaAt(faded, 10, 10)
 	if fadedRed >= red || fadedRed == 0 {
 		t.Errorf("faded image red = %d, want about half of %d", fadedRed, red)
+	}
+}
+
+func TestOffscreenChangesImageTintAlongsideQuad(t *testing.T) {
+	offscreen := newTestOffscreen(t, 44, 20)
+	labels := imageShadedLabel(0, 0.5)
+	labels[0].HasImageTint = true
+
+	quad := labels[0]
+	quad.BitmapID = 2
+	quad.HasImageTint = false
+	quad.HasQuad = true
+	quad.X = 24
+	quad.Width = 18
+	quad.Quad = [4]gfx.Point{{X: 24, Y: 2}, {X: 40, Y: 2}, {X: 26, Y: 18}, {X: 42, Y: 18}}
+	for i := range quad.Tint {
+		quad.Tint[i] = platform.Color{Green: 1, Alpha: 0.5}
+	}
+	labels = append(labels, quad)
+
+	for i, tint := range []gfx.Color{{Red: 1, Alpha: 0.5}, {Blue: 1, Alpha: 0.5}} {
+		labels[0].ImageTint = tint
+		pixels := renderScene(t, offscreen, nil, labels)
+		sample := pixels.RGBAAt(10, 10)
+		if i == 0 {
+			if sample.R < 63 || sample.R > 65 || sample.G != 0 || sample.B != 0 {
+				t.Errorf("red tint with fade = %v, want (64, 0, 0)", sample)
+			}
+		} else if sample.R != 0 || sample.G != 0 || sample.B < 63 || sample.B > 65 {
+			t.Errorf("blue tint on the cached bitmap = %v, want (0, 0, 64)", sample)
+		}
+		sample = pixels.RGBAAt(33, 10)
+		if sample.R != 0 || sample.G < 63 || sample.G > 65 || sample.B != 0 {
+			t.Errorf("quad tint in frame %d = %v, want (0, 64, 0)", i, sample)
+		}
+		labels[0].BitmapUpload = false
+		labels[1].BitmapUpload = false
 	}
 }

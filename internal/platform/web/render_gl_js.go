@@ -423,8 +423,15 @@ func (renderer *glRenderer) labelTile(label platform.TextLabel, originX, originY
 	if len(label.Runs) == 0 && len(label.Bitmap) == 0 && label.BitmapID == 0 {
 		alpha = float32(label.Color.Alpha)
 	}
-	for index := range tile.tints {
-		tile.tints[index] = [4]float32{1, 1, 1, alpha}
+	if label.HasImageTint {
+		t := label.ImageTint
+		for index := range tile.tints {
+			tile.tints[index] = [4]float32{t.Red, t.Green, t.Blue, t.Alpha}
+		}
+	} else {
+		for index := range tile.tints {
+			tile.tints[index] = [4]float32{1, 1, 1, alpha}
+		}
 	}
 	if label.HasQuad {
 		u0 := float32(left) / float32(deviceWidth)

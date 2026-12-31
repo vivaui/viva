@@ -366,6 +366,11 @@ type Image struct {
 	// convention as Extra.fade: zero draws it fully opaque. It is a draw-time
 	// value: changing it does not rebuild the image's texture.
 	Fade float32
+	// Tint, when Tinted is true, multiplies the image's pixels by a straight
+	// RGBA color on the GPU (or in the software rasterizer) without modifying
+	// or re-uploading the bitmap bytes. It is a draw-time value like Fade.
+	Tint   Color
+	Tinted bool
 	// DevicePixels marks an image whose Bounds and Source are whole device pixels
 	// and whole bitmap pixels, drawn one bitmap pixel to one device pixel. The
 	// painter keeps it so, at a fractional display scale too, instead of rounding
@@ -1420,6 +1425,26 @@ func (canvas *Canvas) DrawBitmapRegion(bitmap Bitmap, source, bounds Rect) {
 // corners rounded to radius and faded by fade (1-opacity); zero keeps the plain
 // square, opaque image DrawBitmapRegion draws.
 func (canvas *Canvas) DrawBitmapShaded(bitmap Bitmap, source, bounds Rect, radius, fade float32) {
+	canvas.drawBitmap(bitmap, source, bounds, radius, fade, Color{}, false)
+}
+
+// DrawBitmapTinted appends a complete bitmap draw multiplied by the straight
+// RGBA color tint. Invalid or empty bitmaps are ignored. Pixels are sampled
+// linearly into bounds and tinted on the GPU without re-multiplying or
+// re-uploading pixel bytes.
+func (canvas *Canvas) DrawBitmapTinted(bitmap Bitmap, bounds Rect, tint Color) {
+	canvas.DrawBitmapShadedTinted(bitmap, Rect{Width: float32(bitmap.Width), Height: float32(bitmap.Height)}, bounds, 0, 0, tint)
+}
+
+// DrawBitmapShadedTinted appends a source region of bitmap sampled into bounds
+// with its corners rounded to radius, faded by fade (1-opacity), and multiplied
+// by the straight RGBA color tint. Zero radius, zero fade, and opaque white
+// tint match DrawBitmapRegion.
+func (canvas *Canvas) DrawBitmapShadedTinted(bitmap Bitmap, source, bounds Rect, radius, fade float32, tint Color) {
+	canvas.drawBitmap(bitmap, source, bounds, radius, fade, tint, true)
+}
+
+func (canvas *Canvas) drawBitmap(bitmap Bitmap, source, bounds Rect, radius, fade float32, tint Color, tinted bool) {
 	if bitmap.Width <= 0 || bitmap.Height <= 0 || bitmap.Stride < bitmap.Width*4 || bounds.Width <= 0 || bounds.Height <= 0 {
 		return
 	}
@@ -1440,6 +1465,8 @@ func (canvas *Canvas) DrawBitmapShaded(bitmap Bitmap, source, bounds Rect, radiu
 		Bounds: bounds,
 		Radius: max(radius, 0),
 		Fade:   min(max(fade, 0), 1),
+		Tint:   tint,
+		Tinted: tinted,
 		Layer:  canvas.currentLayer(),
 		Order:  canvas.nextOrder(),
 	}

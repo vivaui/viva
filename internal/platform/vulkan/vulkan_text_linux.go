@@ -82,10 +82,15 @@ func writeLabelVertices(dst *[vkLabelVertices]vulkanLabelVertex, label platform.
 		return
 	}
 	x0, y0, x1, y1 := box[0], box[1], box[0]+box[2], box[1]+box[3]
-	corners[0] = vulkanLabelVertex{Pixel: [2]float32{x0, y0}, UV: [2]float32{0, 0}, Tint: [4]float32{1, 1, 1, 1}}
-	corners[1] = vulkanLabelVertex{Pixel: [2]float32{x1, y0}, UV: [2]float32{1, 0}, Tint: [4]float32{1, 1, 1, 1}}
-	corners[2] = vulkanLabelVertex{Pixel: [2]float32{x0, y1}, UV: [2]float32{0, 1}, Tint: [4]float32{1, 1, 1, 1}}
-	corners[3] = vulkanLabelVertex{Pixel: [2]float32{x1, y1}, UV: [2]float32{1, 1}, Tint: [4]float32{1, 1, 1, 1}}
+	tint := [4]float32{1, 1, 1, 1}
+	if label.HasImageTint {
+		color := label.ImageTint
+		tint = [4]float32{color.Red, color.Green, color.Blue, color.Alpha}
+	}
+	corners[0] = vulkanLabelVertex{Pixel: [2]float32{x0, y0}, UV: [2]float32{0, 0}, Tint: tint}
+	corners[1] = vulkanLabelVertex{Pixel: [2]float32{x1, y0}, UV: [2]float32{1, 0}, Tint: tint}
+	corners[2] = vulkanLabelVertex{Pixel: [2]float32{x0, y1}, UV: [2]float32{0, 1}, Tint: tint}
+	corners[3] = vulkanLabelVertex{Pixel: [2]float32{x1, y1}, UV: [2]float32{1, 1}, Tint: tint}
 	for index, corner := range [vkLabelVertices]int{0, 1, 2, 1, 3, 2} {
 		dst[index] = corners[corner]
 	}
