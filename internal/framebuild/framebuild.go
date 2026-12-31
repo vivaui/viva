@@ -446,7 +446,8 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 	// order, cell glyphs share their line's) shapes come before images and
 	// images before text.
 	ri, ti, si, xi, ii := 0, 0, 0, 0, 0
-	triangleRuns := builder.triangleRuns[:0]
+	var triangleScratch [inlineTriangleRuns]triangleRun
+	var triangleRuns []triangleRun
 	runIndex := 0
 	for ri < len(rectangles) || ti < len(triangles) || si < len(shadows) || xi < len(texts) || ii < len(images) {
 		// A sentinel outside the canvas order range also consumes a final MaxUint32 order.
@@ -523,7 +524,7 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 				}
 				index := len(builder.clippedPaths)
 				if index == cap(builder.clippedPaths) && len(triangles)-ti >= index {
-					triangleRuns = builder.reserveTriangles(triangles, ti, triangleRuns)
+					triangleRuns = builder.reserveTriangles(triangles, ti, triangleScratch[:])
 					builder.appendVisibleTriangle(triangle, cut)
 					ti = nextVisibleTriangle(triangleRuns, runIndex, len(triangles))
 					break
@@ -575,7 +576,6 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 			}
 		}
 	}
-	builder.triangleRuns = triangleRuns[:0]
 	if patch {
 		if rebuild || len(builder.clippedTexts) != len(previous) {
 			// A late count or run mismatch needs a full label rebuild,
@@ -751,10 +751,15 @@ func nextVisibleTriangle(runs []triangleRun, index, end int) int {
 	return end
 }
 
+const inlineTriangleRuns = 8
+
 // Reserve the current face and the visible part of the remaining canvas. Keep
 // the runs for the paint-order merge so clipping is evaluated only once per
-// face, even when interleaved cell glyphs grow the buffer again.
-func (builder *Builder) reserveTriangles(triangles []gfx.Triangle, start int, runs []triangleRun) []triangleRun {
+// face, even when interleaved cell glyphs grow the buffer again. Most faces
+// form only a few runs. Keep those on the stack and reuse a Builder buffer
+// when the visible runs exceed the inline capacity.
+func (builder *Builder) reserveTriangles(triangles []gfx.Triangle, start int, inline []triangleRun) []triangleRun {
+	runs := inline[:0]
 	visible := 1
 	for i := start; i < len(triangles); i++ {
 		if transparentTriangle(&triangles[i]) {
@@ -765,9 +770,18 @@ func (builder *Builder) reserveTriangles(triangles []gfx.Triangle, start int, ru
 			last := len(runs) - 1
 			if last >= 0 && runs[last].end == i && runs[last].cut == cut {
 				runs[last].end++
-			} else {
-				runs = append(runs, triangleRun{first: i, end: i + 1, cut: cut})
+				continue
 			}
+			run := triangleRun{first: i, end: i + 1, cut: cut}
+			if len(runs) < len(inline) {
+				runs = append(runs, run)
+				continue
+			}
+			if len(runs) == len(inline) {
+				builder.triangleRuns = append(slices.Grow(builder.triangleRuns[:0], len(runs)+1), runs...)
+			}
+			builder.triangleRuns = append(builder.triangleRuns, run)
+			runs = builder.triangleRuns
 		}
 	}
 	builder.clippedPaths = scene.GrowShapes(builder.clippedPaths, visible)

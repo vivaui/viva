@@ -177,12 +177,10 @@ func BenchmarkTriangleRunReservation(b *testing.B) {
 	}
 	builder.clippedPaths = make([]gfx.Triangle, 0, count)
 	builder.order = make([]shapeRef, 0, count)
-	builder.triangleRuns = make([]triangleRun, 0, 8)
-	builder.triangleRuns = builder.reserveTriangles(triangles, 0, builder.triangleRuns)
-	builder.triangleRuns = builder.triangleRuns[:0]
+	var scratch [inlineTriangleRuns]triangleRun
+	builder.reserveTriangles(triangles, 0, scratch[:])
 	b.ReportAllocs()
 	for b.Loop() {
-		builder.triangleRuns = builder.triangleRuns[:0]
-		builder.triangleRuns = builder.reserveTriangles(triangles, 0, builder.triangleRuns)
+		builder.reserveTriangles(triangles, 0, scratch[:])
 	}
 }

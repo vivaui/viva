@@ -115,12 +115,7 @@ type textEngine struct {
 	clusterScratch []clusterMetrics
 	byteScratch    []int32
 	unitScratch    []int32
-	// Most visible rows are short. Keep their caret tables in the engine's
-	// cache-hot storage and reserve the retained slices for longer rows.
-	byteInline    [256]int32
-	unitInline    [256]int32
-	clusterInline [256]clusterMetrics
-	fittedGrid    directRasterizer // format and fallback cache; no rendering targets
+	fittedGrid     directRasterizer // format and fallback cache; no rendering targets
 	// family is the family the interface's text is shaped in, "" for Segoe UI,
 	// the interface font Windows ships. Guarded by mu; a change forgets the cache.
 	family string
@@ -653,8 +648,8 @@ func (engine *textEngine) caretOffsets(value string) (byteAt, unitAt []int32) {
 	for _, r := range value {
 		units += utf16.RuneLen(r)
 	}
-	byteAt = engine.scratchInt32(&engine.byteScratch, engine.byteInline[:], units+1)
-	unitAt = engine.scratchInt32(&engine.unitScratch, engine.unitInline[:], n+1)
+	byteAt = engine.scratchInt32(&engine.byteScratch, units+1)
+	unitAt = engine.scratchInt32(&engine.unitScratch, n+1)
 	unit := 0
 	for at, r := range value {
 		unitAt[at] = int32(unit)
@@ -675,10 +670,7 @@ func (engine *textEngine) caretOffsets(value string) (byteAt, unitAt []int32) {
 // in total. This still reuses scratch for the 10,200-character caret benchmark.
 const retainedTextTableScratch = 16 * 1024
 
-func (engine *textEngine) scratchInt32(slot *[]int32, inline []int32, length int) []int32 {
-	if length <= len(inline) {
-		return inline[:length]
-	}
+func (engine *textEngine) scratchInt32(slot *[]int32, length int) []int32 {
 	if length > retainedTextTableScratch {
 		return make([]int32, length)
 	}
@@ -726,9 +718,6 @@ func (engine *textEngine) clusterTables(line *shapedLine, tables *lineTables, by
 }
 
 func (engine *textEngine) scratchClusterMetrics(length int) []clusterMetrics {
-	if length <= len(engine.clusterInline) {
-		return engine.clusterInline[:length]
-	}
 	if length > retainedTextTableScratch {
 		return make([]clusterMetrics, length)
 	}
