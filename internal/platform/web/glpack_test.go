@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/internal/render"
 	"github.com/vivaui/viva/internal/scene"
@@ -37,8 +38,8 @@ func TestLabelDeviceGeometryLandsOnWholeDevicePixels(t *testing.T) {
 				scale, drawnX, drawnY, label.X+label.OriginX, label.Y+label.OriginY)
 		}
 		// The texture covers every device pixel the logical extent touches,
-		// rounded up to a whole texel.
-		for _, check := range [][2]float64{{float64(width), float64(label.Width) * float64(scale)}, {float64(height), float64(label.Height) * float64(scale)}} {
+		// rounded up to a whole texel with the same float32 product as Canvas.LabelBaseline.
+		for _, check := range [][2]float64{{float64(width), float64(label.Width * scale)}, {float64(height), float64(label.Height * scale)}} {
 			if check[0] < check[1] || check[0]-check[1] >= 1 {
 				t.Fatalf("scale %v: texture extent %v does not round up %v to whole pixels", scale, check[0], check[1])
 			}
@@ -119,5 +120,48 @@ func TestPackInstanceShadow(t *testing.T) {
 	want[12], want[13], want[14], want[15] = 6, 7, 9, 0
 	if !reflect.DeepEqual(dst, want) {
 		t.Fatalf("packed shadow = %v, want %v", dst, want)
+	}
+}
+
+// WebGL caches label textures by device height (labelDeviceExtent). Adjacent
+// fractional logical heights near an integer device-row boundary must compute
+// identical device heights in labelDeviceGeometry, cache keys, drawTextContext
+// and gfx.Canvas.LabelBaseline so a cache hit never shifts the baseline by 1px.
+func TestWebGLDeviceHeightMatchesBaselineAcrossAdjacentLogicalHeights(t *testing.T) {
+	for _, scale := range []float32{1, 1.25, 1.5, 1.75, 2} {
+		var canvas gfx.Canvas
+		canvas.SetPixelScale(scale)
+		for _, size := range []float32{11, 11.5, 12, 12.5} {
+			// Sweep adjacent float32 logical heights around an integer device row
+			// (e.g. 28 / 1.5 = 18.666666..18.666670 at 150% scale).
+			targetRows := int(math.Ceil(float64((size + 7) * scale)))
+			boundary := float32(targetRows) / scale
+			heights := []float32{
+				size + 7,
+				math.Nextafter32(boundary, 0),
+				boundary,
+				math.Nextafter32(boundary, boundary+1),
+				math.Nextafter32(math.Nextafter32(boundary, boundary+1), boundary+2),
+			}
+			baselineByDeviceH := make(map[int]float32)
+			for _, h := range heights {
+				_, _, _, deviceH := labelDeviceGeometry(platform.TextLabel{Width: 40, Height: h, FontSize: size}, scale)
+				wantH := labelDeviceExtent(h, scale)
+				if deviceH != wantH {
+					t.Fatalf("scale %v size %v height %v: labelDeviceGeometry height = %d, want %d", scale, size, h, deviceH, wantH)
+				}
+				gotBaseline := labelBaselineLogical(h, size, scale)
+				canvasBaseline := canvas.LabelBaseline(gfx.Rect{Height: h}, gfx.TextStyle{Size: size})
+				if gotBaseline != canvasBaseline {
+					t.Fatalf("scale %v size %v height %v (deviceH=%d): WebGL baseline %v != Canvas.LabelBaseline %v",
+						scale, size, h, deviceH, gotBaseline, canvasBaseline)
+				}
+				if prev, ok := baselineByDeviceH[deviceH]; ok && prev != gotBaseline {
+					t.Fatalf("scale %v size %v height %v: same deviceH=%d produced baselines %v and %v",
+						scale, size, h, deviceH, prev, gotBaseline)
+				}
+				baselineByDeviceH[deviceH] = gotBaseline
+			}
+		}
 	}
 }

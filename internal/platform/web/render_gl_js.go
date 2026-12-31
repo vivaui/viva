@@ -592,7 +592,7 @@ func (renderer *glRenderer) rasterizeTile(label platform.TextLabel, deviceWidth,
 				Color: opaqueColor(label.Color), Mono: label.Mono, MonoFace: label.MonoFace,
 			},
 			Baseline: label.Baseline,
-		})
+		}, renderer.scale)
 	}
 	return canvas
 }
@@ -617,8 +617,8 @@ func (renderer *glRenderer) key(label platform.TextLabel) textKey {
 	// overlay fading in or out reuses one texture instead of rasterizing a new
 	// one for every alpha step.
 	key.color.Alpha = 1
-	key.deviceW = int(math.Ceil(float64(label.Width) * float64(renderer.scale)))
-	key.deviceH = int(math.Ceil(float64(label.Height) * float64(renderer.scale)))
+	key.deviceW = labelDeviceExtent(label.Width, renderer.scale)
+	key.deviceH = labelDeviceExtent(label.Height, renderer.scale)
 	key.runs = hashRuns(label.Runs)
 	return key
 }

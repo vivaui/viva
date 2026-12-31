@@ -582,6 +582,7 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
 - (BOOL)rebuildWithDevice:(id<MTLDevice>)device scale:(CGFloat)scale viewport:(CGSize)viewport grid:(VivaGridCache *)grid;
 - (void)drawRunsInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale grid:(VivaGridCache *)grid;
 - (void)drawInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale grid:(VivaGridCache *)grid;
+- (void)syncTextQuadHeight;
 @end
 
 @implementation VivaTextLayer
@@ -796,6 +797,23 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
             _tint[index] *= alpha;
         }
     }
+    [self syncTextQuadHeight];
+}
+
+// syncTextQuadHeight keeps a non-warped text quad as tall as its rasterized
+// texture in logical points so fractional line heights (e.g. 18.5 at 1x) keep
+// a 1:1 texel-to-pixel mapping, matching the other GPU backends.
+- (void)syncTextQuadHeight {
+    if (_hasQuad || _bitmap != nil || _shared || _texture == nil || _lastScale <= 0) {
+        return;
+    }
+    CGFloat pixelScale = ceil(_lastScale);
+    if (pixelScale <= 0) {
+        return;
+    }
+    float bottom = (float)(_frame.origin.y + (CGFloat)_texture.height / pixelScale);
+    _quad[5] = bottom;
+    _quad[7] = bottom;
 }
 
 // updateSharedFromConfig takes the latest surface of a shared-texture label:
@@ -842,6 +860,7 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
 
 - (void)updateFrame:(CGRect)frame {
     _frame = frame;
+    [self syncTextQuadHeight];
 }
 
 - (BOOL)forceTextureRebuildWithDevice:(id<MTLDevice>)device scale:(CGFloat)scale viewport:(CGSize)viewport {
@@ -940,6 +959,7 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
     if (_texture != nil && (_bitmap != nil
             ? !viva_bitmap_extent_stale(_textureWidth, wantWidth) && !viva_bitmap_extent_stale(_textureHeight, wantHeight)
             : _lastScale == scale)) {
+        [self syncTextQuadHeight];
         return YES;
     }
     if (_bitmap != nil) {
@@ -1087,6 +1107,7 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
     _windowLeft = windowLeft;
     _windowRight = windowRight;
     _windowPixelScale = widthScale;
+    [self syncTextQuadHeight];
     return YES;
 }
 
