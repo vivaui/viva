@@ -146,3 +146,42 @@ func TestMarkdownBlockHiddenDisablesStaleIncrementalResume(t *testing.T) {
 		t.Fatalf("plain text missing previously hidden paragraph: %q", string(view.plain))
 	}
 }
+
+func TestMarkdownHeadingGeometryIncludesInlineImage(t *testing.T) {
+	view, _ := layoutMarkdown(t, "# ![diagram](diagram.png)", 400, MarkdownStyle{
+		Size: 13,
+		Image: func(string) (gfx.Bitmap, bool) {
+			const width, height = 80, 64
+			return gfx.Bitmap{Width: width, Height: height, Stride: width * 4, Pix: make([]byte, width*height*4)}, true
+		},
+		HeadingBlock: func(int) MarkdownHeadingStyle { return MarkdownHeadingStyle{FoldedBadge: "…"} },
+	})
+	if len(view.images) != 1 || len(view.headings) != 1 {
+		t.Fatalf("images = %d, headings = %d", len(view.images), len(view.headings))
+	}
+	image := view.images[0]
+	if height := view.headings[0].LineHeight; height != image.h+4 {
+		t.Errorf("first row height = %g, want %g", height, image.h+4)
+	}
+	suffix := view.blockSpans[0].suffixPiece
+	if suffix < 0 || view.pieces[suffix].x <= image.x+image.w {
+		t.Fatal("folded badge is missing or overlaps the heading image")
+	}
+}
+
+func TestMarkdownHiddenLabeledBlockDoesNotFetchItsLabel(t *testing.T) {
+	var doc markdown.Document
+	doc.AppendLabeled(0, []markdown.Span{{Text: "Visible"}}, []markdown.Span{{Text: "value"}})
+	doc.AppendLabeled(0, []markdown.Span{{Text: "hidden", Image: "hidden.png"}}, []markdown.Span{{Text: "hidden"}})
+	var view MarkdownView
+	view.Layout(markdownCanvas(), MarkdownStyle{
+		BlockHidden: func(index int) bool { return index == 1 },
+		Image: func(destination string) (gfx.Bitmap, bool) {
+			t.Errorf("hidden label requested image %q", destination)
+			return gfx.Bitmap{}, false
+		},
+	}, &doc, 400)
+	if _, ok := view.BlockAnchorTop(0); !ok {
+		t.Fatal("visible row did not lay out")
+	}
+}

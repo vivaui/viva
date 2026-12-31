@@ -103,9 +103,9 @@ type State struct {
 	// Style sizes the text. It is applied on the next layout; a change to Size,
 	// Face, CodeSize, TabWidth, LineHeight, HeadingAlign, FillTables, MonoFace,
 	// CodeInset, InlineCodePadX/Y or CodePadX/Y re-lays the document out. A change
-	// to Highlight, Image, CodeImage or DecorateSpan cannot be observed by
-	// comparison, so call Relayout after replacing any of them when the source
-	// and width stay the same.
+	// between nil and non-nil HeadingBlock or BlockHidden also re-lays it out.
+	// Call Relayout after replacing an active layout callback or changing its
+	// result while the source and width stay the same.
 	Style Style
 	// Look colors the text. The zero value derives the look from the page's
 	// theme with components.MarkdownLookFor.
@@ -159,21 +159,22 @@ type State struct {
 // layoutKey is the input that decides the document's layout, apart from the
 // parsed source and the callbacks whose function values cannot be compared.
 type layoutKey struct {
-	doc                    *markdown.Document
-	width                  float32
-	size, codeSize         float32
-	line, inset            float32
-	inlinePadX, inlinePadY float32
-	codePadX, codePadY     float32
-	tabWidth               int
-	headingAlign           markdown.Align
-	fillTables             bool
-	bodyFace               gfx.FontFace
-	face                   gfx.MonoFace
-	fontGeneration         uint32
-	highlight, imageSet    bool
-	codeImage              bool
-	decorate               bool
+	doc                       *markdown.Document
+	width                     float32
+	size, codeSize            float32
+	line, inset               float32
+	inlinePadX, inlinePadY    float32
+	codePadX, codePadY        float32
+	tabWidth                  int
+	headingAlign              markdown.Align
+	fillTables                bool
+	bodyFace                  gfx.FontFace
+	face                      gfx.MonoFace
+	fontGeneration            uint32
+	highlight, imageSet       bool
+	codeImage                 bool
+	decorate                  bool
+	headingBlock, blockHidden bool
 }
 
 // View declares the Markdown document. By default the caller gives the control
@@ -240,9 +241,9 @@ func (m *State) Measure(canvas *gfx.Canvas, width float32) float32 {
 
 // Relayout lays the document out again on the next paint even when the source,
 // the Document pointer, the style's sizing fields and the width are unchanged.
-// Call it after mutating a pre-built Document in place, after the answer of
-// Style.Image changes, or after replacing Style.Highlight, Style.Image,
-// Style.DecorateSpan, or after the answer of ParseOptions.AllowLink changes.
+// Call it after mutating a pre-built Document in place, replacing an active
+// Style callback or changing its answer (including HeadingBlock and BlockHidden),
+// or changing the answer of ParseOptions.AllowLink.
 // Changes to the link policy invalidate the cached Source even when a
 // pre-built Document is currently displayed.
 func (m *State) Relayout() {
@@ -386,7 +387,8 @@ func (m *State) ensureLayout(canvas *gfx.Canvas, width float32) {
 		fillTables: m.Style.FillTables, bodyFace: m.Style.Face, face: m.Style.MonoFace,
 		fontGeneration: fontGeneration,
 		highlight:      m.Style.Highlight != nil, imageSet: m.Style.Image != nil, codeImage: m.Style.CodeImage != nil,
-		decorate: m.Style.DecorateSpan != nil,
+		decorate:     m.Style.DecorateSpan != nil,
+		headingBlock: m.Style.HeadingBlock != nil, blockHidden: m.Style.BlockHidden != nil,
 	}
 	if m.dirty || !m.laidOut || key != m.layout {
 		m.View.Layout(canvas, m.Style, doc, width)

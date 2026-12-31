@@ -6,6 +6,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	md "github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
@@ -758,5 +759,33 @@ func TestMarkdownViewParseOptions(t *testing.T) {
 	drawPage(m.control, m.canvas, m.viewPage)
 	if m.view.LinkCount() != 1 || m.view.Link(0) != "note://1" {
 		t.Fatalf("links after Relayout = %d (%q), want 1 (note://1)", m.view.LinkCount(), m.view.Link(0))
+	}
+}
+
+func TestMarkdownViewRelayoutsWhenHeadingAndVisibilityCallbacksAreInstalled(t *testing.T) {
+	state := markdown.State{Source: "# Heading\n\nBody"}
+	canvas := new(gfx.Canvas)
+	state.Measure(canvas, 400)
+	if _, ok := state.View.BlockAnchorTop(1); !ok {
+		t.Fatal("body missing before fold")
+	}
+	state.Style.BlockHidden = func(index int) bool { return index == 1 }
+	state.Measure(canvas, 400)
+	if _, ok := state.View.BlockAnchorTop(1); ok {
+		t.Fatal("body is still laid out after installing BlockHidden")
+	}
+	state.Style.BlockHidden = nil
+	state.Measure(canvas, 400)
+	if _, ok := state.View.BlockAnchorTop(1); !ok {
+		t.Fatal("body did not return after clearing BlockHidden")
+	}
+	calls := 0
+	state.Style.HeadingBlock = func(int) components.MarkdownHeadingStyle {
+		calls++
+		return components.MarkdownHeadingStyle{Prefix: "1"}
+	}
+	state.Measure(canvas, 400)
+	if calls != 1 {
+		t.Fatalf("heading callback called %d times after installation, want once", calls)
 	}
 }

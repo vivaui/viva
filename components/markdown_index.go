@@ -94,7 +94,7 @@ func (v *MarkdownView) BlockAnchorTop(index int) (float32, bool) {
 // BlockAnchorBounds returns the laid-out vertical top and bottom coordinates of
 // top-level document block index, or (0, 0, false) if index is hidden or out of range.
 func (v *MarkdownView) BlockAnchorBounds(index int) (top, bottom float32, ok bool) {
-	if index < 0 || len(v.blockSpans) == 0 {
+	if index < 0 || len(v.blockSpans) == 0 || index > int(v.blockSpans[len(v.blockSpans)-1].block) {
 		return 0, 0, false
 	}
 	want := int32(index)
