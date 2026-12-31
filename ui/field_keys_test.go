@@ -89,3 +89,51 @@ func TestTextAreaOnKeyPreservesEditing(t *testing.T) {
 		t.Fatalf("unclaimed Down and routed Enter: %q, caret %d, claimed %d", field.Text(), field.GetEditor().Caret(), claimed)
 	}
 }
+
+// PaintLine draws the value of a single-line field in place of its label, and is left
+// out for the placeholder and for a password.
+func TestTextFieldPaintLine(t *testing.T) {
+	var query ui.Field
+	var painted []string
+	query.PaintLine = func(canvas *gfx.Canvas, value string, bounds gfx.Rect, style gfx.TextStyle) {
+		painted = append(painted, value)
+		canvas.Label(value, bounds, style)
+	}
+	d := openPage(t, func() { ui.TextField(&query, "Search", "Type here") })
+	d.click("Search")
+	if len(painted) > 0 {
+		t.Fatalf("the painter was given %q for an empty field", painted)
+	}
+	d.typeText("ab")
+	if len(painted) == 0 || painted[len(painted)-1] != "ab" {
+		t.Fatalf("the painter was given %q, want the value", painted)
+	}
+	painted, query.Secure = nil, true
+	d.typeText("c")
+	if len(painted) > 0 {
+		t.Fatalf("the painter was given the password %q", painted)
+	}
+}
+
+// A value longer than its field shows its start until the field has the keyboard, and
+// follows the caret from then on.
+func TestTextFieldRestsAtItsStart(t *testing.T) {
+	var long, other ui.Field
+	long.SetText("the quick brown fox jumps over the lazy dog")
+	var left float32
+	long.PaintLine = func(canvas *gfx.Canvas, value string, bounds gfx.Rect, style gfx.TextStyle) { left = bounds.X }
+	d := openPage(t, func() {
+		ui.TextField(&long, "Long", "").Width(80)
+		ui.TextField(&other, "Other", "").Width(80)
+	})
+	start := left
+	d.click("Long")
+	d.key(gfx.KeyEnd)
+	if left >= start {
+		t.Fatalf("the line starts at %v with the caret at its end, want it left of %v", left, start)
+	}
+	d.click("Other")
+	if left != start {
+		t.Fatalf("the line starts at %v without the keyboard, want %v", left, start)
+	}
+}

@@ -181,7 +181,7 @@ func inputPaintLine(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, value,
 	// A value longer than the field is moved left so its caret stays in view, as a
 	// native single-line field scrolls it. Only a field that paints its own line needs
 	// this: the platform editor scrolls the line it paints for its own caret.
-	scroll := inputFollowScroll(canvas, bounds, value, textStyle, snapshot, placeholderShown)
+	scroll := inputFollowScroll(canvas, bounds, value, textStyle, snapshot, focused, placeholderShown)
 	line := bounds
 	line.X -= scroll
 	// The caret, selection and composition share the glyphs' origin and follow
@@ -223,7 +223,11 @@ func inputPaintLine(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, value,
 	// with the caret, on the same offset the caret and selection take.
 	lineTop, lineHeight := inputLineBox(bounds, fontSize)
 	glyphs := inputLineFrame(bounds, origin, lineTop, lineHeight)
-	canvas.LabelAligned(value, glyphs, style, gfx.AlignLeft)
+	if snapshot.PaintLine != nil && !snapshot.Secure && !placeholderShown {
+		snapshot.PaintLine(canvas, value, glyphs, style)
+	} else {
+		canvas.LabelAligned(value, glyphs, style, gfx.AlignLeft)
+	}
 	for _, selection := range selections {
 		if selection.Width <= 0 {
 			continue
@@ -255,9 +259,14 @@ func inputPaintLine(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, value,
 // left to keep the caret in view, and asks the field's InputScroll to work it out.
 // A field that leaves the line to the platform editor keeps it where it is: that
 // editor scrolls its own caret, and moving the glyphs under it would put the two out
-// of step.
-func inputFollowScroll(canvas *gfx.Canvas, bounds gfx.Rect, value string, style gfx.TextStyle, snapshot InputSnapshot, placeholderShown bool) float32 {
+// of step. A field without the keyboard shows the start of its value, as a native one
+// does: nobody is looking for its caret.
+func inputFollowScroll(canvas *gfx.Canvas, bounds gfx.Rect, value string, style gfx.TextStyle, snapshot InputSnapshot, focused, placeholderShown bool) float32 {
 	if snapshot.Scroll == nil || !inputSelfPainted(snapshot) || placeholderShown || bounds.Width <= 0 {
+		return 0
+	}
+	if !focused {
+		snapshot.Scroll.Rest()
 		return 0
 	}
 	caret := inputBoundary(value, snapshot.Caret)

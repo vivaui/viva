@@ -68,4 +68,10 @@ type InputSnapshot struct {
 	// scrolls the line for its own caret. Nil leaves the line where it is, which is where
 	// a value that fits stays.
 	Scroll *InputScroll
+	// PaintLine draws the value in place of the ordinary label, in the rectangle and style
+	// the label would have: runs of different colors, which must be as wide as the plain
+	// text for the caret to be where it is. It needs a field whose text the component
+	// paints (see HideEditorText and InputTextStyle.Mono). It is not called for a Secure
+	// field, for the placeholder, or for the glyphs repainted on a selection.
+	PaintLine func(*gfx.Canvas, string, gfx.Rect, gfx.TextStyle)
 }

@@ -59,11 +59,11 @@ type Field struct {
 	// Alignment: gfx.AlignCenter for a value centred in it, gfx.AlignRight (or
 	// AlignEnd) for one against its end. The zero value starts the text.
 	Alignment gfx.Alignment
-	// PaintLine paints one row of a FieldArea instead of the ordinary label, so a
-	// textarea can be syntax-highlighted in place: the callback receives the
-	// row's text, the rectangle it occupies and the style it would be drawn in,
-	// and draws the row itself (runs of different colors). A nil callback paints
-	// the row as plain text.
+	// PaintLine paints the value of a field, or one row of a FieldArea, instead of the
+	// ordinary label, so it can be syntax-highlighted in place: the callback receives
+	// the row's text, the rectangle it occupies and the style it would be drawn in,
+	// and draws the row itself (runs of different colors, as wide as the plain text).
+	// A nil callback paints the row as plain text.
 	//
 	// The row is drawn before the selection and the caret, which the field paints
 	// itself, so a highlighted row keeps the caret and the selection on top of it.
@@ -451,6 +451,7 @@ func (field *Field) Snapshot(f *Frame, ID gfx.ID, Label, placeholder string) Inp
 		SelectAllOnFocus: field.selectAllOnFocus,
 		Blink:            &field.blink,
 		Scroll:           &field.scroll,
+		PaintLine:        field.PaintLine,
 	}
 	// Where the caret, the selection and the composition are: what a field that paints them
 	// itself needs, and what the platform's own presentation of them does without.
