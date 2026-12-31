@@ -1,0 +1,255 @@
+package diagram
+
+import (
+	"math"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+)
+
+func far(a, b gfx.Point) float32 {
+	return float32(math.Hypot(float64(a.X-b.X), float64(a.Y-b.Y)))
+}
+
+// inView reports whether part of a box is on screen, or is not known to be off it.
+func (d *Diagram) inView(r gfx.Rect) bool {
+	zoom, s := d.Zoom(), d.scroll
+	if s == nil || s.Viewport <= 0 {
+		return true
+	}
+	return (r.X+r.Width)*zoom >= s.OffsetX && r.X*zoom <= s.OffsetX+s.ViewportWidth &&
+		(r.Y+r.Height)*zoom >= s.Offset && r.Y*zoom <= s.Offset+s.Viewport
+}
+
+// declareBoxes declares the boxes in view, the chosen one over the others.
+func (d *Diagram) declareBoxes() {
+	last := -1
+	for i, node := range d.spec.Nodes {
+		if i+1 == d.chosen {
+			last = i
+		} else if d.inView(node.Bounds) {
+			d.declareFree(i, node.Bounds)
+		}
+	}
+	if last >= 0 { // it may be dragged out of view, and keeps the pointer then
+		d.declareFree(last, d.spec.Nodes[last].Bounds)
+	}
+}
+
+// declareFree declares a box that can be dragged.
+func (d *Diagram) declareFree(node int, r gfx.Rect) {
+	for len(d.boxes) <= node {
+		b := &box{node: len(d.boxes)}
+		b.Handlers = ui.Handlers{Role: gfx.RoleButton, Scroll: d.wheel}
+		b.Pointer = func(event gfx.PointerEvent) gfx.EventResult { return d.dragBox(b.node, event) }
+		b.Key = func(event gfx.KeyEvent) gfx.EventResult {
+			if event.Release || event.Key != gfx.KeyEnter && event.Key != gfx.KeySpace {
+				return gfx.EventResult{}
+			}
+			d.Choose(b.node)
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		d.boxes = append(d.boxes, b)
+	}
+	spec, zoom := d.spec, d.Zoom()
+	take := d.boxes[node]
+	if take.Cursor = gfx.PointerCursorDefault; spec.Move != nil {
+		if take.Cursor = gfx.PointerCursorGrab; d.moving && d.grabbed == node+1 {
+			take.Cursor = gfx.PointerCursorGrabbing
+		}
+	}
+	ui.KeyInt(node)
+	frame := ui.Stack().Absolute().Left(r.X*zoom).Top(r.Y*zoom).Size(r.Width*zoom, r.Height*zoom)
+	if spec.Node != nil {
+		spec.Node(node, zoom, frame)
+	}
+	frame.Children(func() {
+		ui.Control(spec.Nodes[node].Label, &take.Handlers).Absolute().Inset(0)
+		spec.Content(node, zoom)
+	})
+}
+
+func (d *Diagram) dragBox(node int, event gfx.PointerEvent) gfx.EventResult {
+	at := gfx.Point{X: event.X, Y: event.Y}
+	took := gfx.EventResult{Handled: true, Repaint: true}
+	switch {
+	case event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary:
+		if d.Choose(node); event.DoubleClick() && d.spec.Open != nil {
+			d.spec.Open(node)
+			return took
+		}
+		d.grabbed, d.moving, d.grab = node+1, false, at
+		d.placed = gfx.Point{X: d.spec.Nodes[node].Bounds.X, Y: d.spec.Nodes[node].Bounds.Y}
+	case event.Kind == gfx.PointerMove && d.grabbed == node+1 && d.spec.Move != nil:
+		// A click that shook moves nothing.
+		if d.moving = d.moving || far(at, d.grab) >= 4; d.moving {
+			zoom := d.Zoom()
+			d.spec.Move(node, gfx.Point{X: max(d.placed.X+(at.X-d.grab.X)/zoom, 0), Y: max(d.placed.Y+(at.Y-d.grab.Y)/zoom, 0)})
+		}
+	case event.Kind == gfx.PointerUp && d.grabbed == node+1:
+		if d.grabbed = 0; d.moving && d.spec.Moved != nil {
+			d.spec.Moved(node)
+		}
+		d.moving = false
+	case event.Kind == gfx.PointerExit && d.grabbed > 0:
+		d.grabbed, d.moving = 0, false
+	case event.Kind == gfx.PointerMove && d.over > 0:
+		d.over = 0
+		return gfx.EventResult{Repaint: true}
+	default:
+		return gfx.EventResult{}
+	}
+	return took
+}
+
+// wheel zooms around the pointer. With Shift, and in a diagram that is not free, it scrolls.
+func (d *Diagram) wheel(event gfx.ScrollEvent) gfx.EventResult {
+	if !d.spec.Free || event.Modifiers&gfx.ModifierShift != 0 || event.DeltaY == 0 {
+		return gfx.EventResult{}
+	}
+	d.zoomAt(d.Zoom()*float32(math.Pow(2, float64(-event.DeltaY)*0.002)), gfx.Point{X: event.X, Y: event.Y})
+	return gfx.EventResult{Handled: true, Repaint: true}
+}
+
+// The room between a box and the first turn of a line, when it has to go around, and how
+// far apart the turns of lines beside each other are.
+const (
+	stub = 28
+	lane = 7
+)
+
+// Route is the way of the line at a place in edges between free boxes, at a zoom of one: it
+// leaves and enters at the sides that face each other, or on the right of both boxes when
+// they are above each other.
+func Route(nodes []Node, edges []Edge, at int) []gfx.Point {
+	edge := edges[at]
+	from, to := nodes[edge.From].Bounds, nodes[edge.To].Bounds
+	middle := func(r gfx.Rect, below float32) float32 {
+		if below <= 0 || below >= r.Height {
+			below = r.Height / 2
+		}
+		return r.Y + below
+	}
+	start, end := gfx.Point{X: from.X + from.Width, Y: middle(from, edge.FromAt)}, gfx.Point{X: to.X, Y: middle(to, edge.ToAt)}
+	// Lines that turn between the same columns of boxes are kept apart.
+	shift := float32(at%5-2) * lane
+	var turn float32
+	switch {
+	case to.X >= start.X+stub:
+		// The turn is just before the box it goes to, where the others of its column leave
+		// room: halfway there may be another box.
+		turn = end.X - min((end.X-start.X)/2, stub+2*lane) + min(max(shift, -stub/3), stub/3)
+	case to.X+to.Width+stub <= from.X:
+		start.X, end.X = from.X, to.X+to.Width
+		turn = end.X + min((start.X-end.X)/2, stub+2*lane) + min(max(shift, -stub/3), stub/3)
+	default:
+		end.X = to.X + to.Width
+		turn = max(start.X, end.X) + stub + float32(at%5)*lane
+	}
+	if start.Y == end.Y && edge.From != edge.To && (turn-start.X)*(end.X-turn) > 0 {
+		return []gfx.Point{start, end}
+	}
+	return []gfx.Point{start, {X: turn, Y: start.Y}, {X: turn, Y: end.Y}, end}
+}
+
+// Along is the point at a share of a line's length, from 0 at its start to 1.
+func Along(points []gfx.Point, share float32) gfx.Point {
+	length := float32(0)
+	for i := 1; i < len(points); i++ {
+		length += far(points[i], points[i-1])
+	}
+	left := length * share
+	for i := 1; i < len(points); i++ {
+		step := far(points[i], points[i-1])
+		if left <= step && step > 0 {
+			part := left / step
+			return gfx.Point{X: points[i-1].X + (points[i].X-points[i-1].X)*part, Y: points[i-1].Y + (points[i].Y-points[i-1].Y)*part}
+		}
+		left -= step
+	}
+	return points[len(points)-1]
+}
+
+// near is how far from the pointer a line is taken for the one under it, in pixels.
+const near = 8
+
+// edgeAt is the line under a point of the window, counted from one, or zero.
+func (d *Diagram) edgeAt(at gfx.Point) int {
+	zoom := d.Zoom()
+	x, y := (at.X-d.origin.X)/zoom, (at.Y-d.origin.Y)/zoom
+	found, least := 0, near/zoom
+	for i := range d.spec.Edges {
+		points := Route(d.spec.Nodes, d.spec.Edges, i)
+		for j := 1; j < len(points); j++ { // each part runs along an axis
+			a, b := points[j-1], points[j]
+			dx := max(min(a.X, b.X)-x, x-max(a.X, b.X), 0)
+			dy := max(min(a.Y, b.Y)-y, y-max(a.Y, b.Y), 0)
+			if distance := max(dx, dy); distance < least {
+				found, least = i+1, distance
+			}
+		}
+	}
+	return found
+}
+
+// The shares of a line at which Start and End are written.
+const startShare, endShare = 0.18, 0.82
+
+func (d *Diagram) drawFree(context *ui.DrawContext) {
+	spec, zoom, origin := d.spec, d.Zoom(), context.Rect
+	if context.Canvas.Hovered() != d.id { // it went on to something over the surface
+		d.over = 0
+	}
+	draw := func(i int) {
+		edge := spec.Edges[i]
+		points := Route(spec.Nodes, spec.Edges, i)
+		color, width := edge.Color, edge.Width
+		if color == (gfx.Color{}) {
+			color = spec.EdgeColor
+		}
+		marked := i+1 == d.edge || i+1 == d.over
+		if marked {
+			color, width = spec.ChosenColor, width*2
+		}
+		commands := make([]gfx.PathCommand, len(points))
+		for j, point := range points {
+			if commands[j] = gfx.LineTo(point.X*zoom, point.Y*zoom); j == 0 {
+				commands[j] = gfx.MoveTo(point.X*zoom, point.Y*zoom)
+			}
+		}
+		context.Canvas.DrawPath(gfx.NewPath(origin.Width, origin.Height, commands...), origin,
+			gfx.PathStyle{Stroke: color, StrokeWidth: max(width*zoom, 1), Dashed: edge.Dashed, Join: gfx.JoinRound})
+		if zoom < 0.4 {
+			return // the texts could not be read
+		}
+		style := gfx.TextStyle{Size: labelSize * zoom, Color: spec.LabelColor, Mono: true, Weight: gfx.WeightSemibold}
+		if marked {
+			style.Color = spec.ChosenColor
+		}
+		for _, badge := range []struct {
+			text  string
+			share float32
+		}{{edge.Start, startShare}, {edge.End, endShare}} {
+			if badge.text == "" {
+				continue
+			}
+			at := Along(points, badge.share)
+			width, height := float32(6+7*len([]rune(badge.text)))*zoom+4*zoom, 15*zoom
+			box := gfx.Rect{X: origin.X + at.X*zoom - width/2, Y: origin.Y + at.Y*zoom - height/2, Width: width, Height: height}
+			context.Canvas.Rounded(box, 4*zoom, spec.BadgeFill)
+			context.Canvas.RoundedOutline(box, 4*zoom, 1, style.Color.WithAlpha(style.Color.Alpha*0.4))
+			context.Canvas.LabelCenter(badge.text, box, style)
+		}
+	}
+	last := []int{}
+	for i := range spec.Edges {
+		if i+1 == d.edge || i+1 == d.over {
+			last = append(last, i)
+			continue
+		}
+		draw(i)
+	}
+	for _, i := range last { // over the others
+		draw(i)
+	}
+}
