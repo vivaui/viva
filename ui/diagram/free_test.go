@@ -15,11 +15,12 @@ type tables struct {
 	driver         *app.Driver
 	nodes          []diagram.Node
 	moved, doubled []int
+	grip           gfx.Rect
 }
 
 func openTables(t *testing.T) *tables {
 	t.Helper()
-	m := &tables{nodes: []diagram.Node{
+	m := &tables{grip: gfx.Rect{X: 20, Y: 260, Width: 200, Height: 30}, nodes: []diagram.Node{
 		{Bounds: gfx.Rect{X: 20, Y: 20, Width: 100, Height: 80}, Label: "orders"},
 		{Bounds: gfx.Rect{X: 300, Y: 160, Width: 100, Height: 80}, Label: "people"},
 		{Bounds: gfx.Rect{X: 2000, Y: 20, Width: 100, Height: 80}, Label: "far"},
@@ -27,12 +28,15 @@ func openTables(t *testing.T) *tables {
 	page := ui.NewPage(ui.PageConfig{View: func() {
 		m.View(diagram.Spec{
 			Label: "Tables", Margin: 20, Free: true, MinZoom: 0.05, MaxZoom: 2, Nodes: m.nodes,
-			Edges:   []diagram.Edge{{From: 0, To: 1, Width: 2, Start: "N", End: "1", Dashed: true}, {From: 1, To: 1, Width: 2, FromAt: 20, ToAt: 60}},
-			Content: func(node int, zoom float32) { ui.Text(m.nodes[node].Label).FontSize(12 * zoom) },
-			Move:    func(node int, to gfx.Point) { m.nodes[node].Bounds.X, m.nodes[node].Bounds.Y = to.X, to.Y },
-			Moved:   func(node int) { m.moved = append(m.moved, node) },
-			Open:    func(node int) { m.doubled = append(m.doubled, node) },
-		}).Fill()
+			Edges:    []diagram.Edge{{From: 0, To: 1, Width: 2, Start: "N", End: "1", Dashed: true}, {From: 1, To: 1, Width: 2, FromAt: 20, ToAt: 60}},
+			Content:  func(node int, zoom float32) { ui.Text(m.nodes[node].Label).FontSize(12 * zoom) },
+			Grips:    []diagram.Node{{Bounds: m.grip, Label: "grip"}},
+			MoveGrip: func(_ int, to gfx.Point) { m.grip.X, m.grip.Y = to.X, to.Y },
+			Move:     func(node int, to gfx.Point) { m.nodes[node].Bounds.X, m.nodes[node].Bounds.Y = to.X, to.Y },
+			Moved:    func(node int) { m.moved = append(m.moved, node) },
+			Open:     func(node int) { m.doubled = append(m.doubled, node) },
+		}).Basis(0).Grow(1).FillWidth()
+		m.Overview("Overview", diagram.OverviewColors{Node: gfx.RGB(200, 200, 200), Shade: gfx.RGBA(0, 0, 0, 0.2)}).Size(200, 100)
 	}})
 	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 600, Height: 400}), nil)
 	if err != nil {
@@ -84,7 +88,7 @@ func TestALineIsChosenAndDropped(t *testing.T) {
 	if edge, ok := m.ChosenEdge(); !ok || edge != 0 {
 		t.Fatalf("line %d is chosen, %v", edge, ok)
 	}
-	if err := m.driver.Click(500, 350); err != nil {
+	if err := m.driver.Click(500, 280); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := m.ChosenEdge(); ok {
@@ -142,5 +146,48 @@ func TestLayoutRunsLinesToTheRight(t *testing.T) {
 	}
 	if places[3].Y <= places[0].Y || places[5].Y <= places[4].Y {
 		t.Errorf("the boxes without lines are not below in rows: %v", places)
+	}
+}
+
+func TestAGripIsDragged(t *testing.T) {
+	m := openTables(t)
+	m.drag(t, 60, 270, 90, 250)
+	if m.grip.X != 50 || m.grip.Y != 240 || len(m.moved) > 0 {
+		t.Fatalf("the grip is at %+v, %v were moved", m.grip, m.moved)
+	}
+	if _, ok := m.Chosen(); ok {
+		t.Fatal("a grip was chosen")
+	}
+}
+
+func TestAPressOnTheOverviewMovesTheView(t *testing.T) {
+	m := openTables(t)
+	at := bounds(t, m.driver, "Overview")
+	if err := m.driver.Click(at.X+at.Width-4, at.Y+at.Height/2); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, m.driver)
+	bounds(t, m.driver, "far") // it is in view now
+}
+
+func TestLinesGoAroundWhatIsBetween(t *testing.T) {
+	box := func(x, y float32) diagram.Node {
+		return diagram.Node{Bounds: gfx.Rect{X: x, Y: y, Width: 100, Height: 100}}
+	}
+	nodes := []diagram.Node{box(0, 0), box(200, 0), box(400, 0), box(200, 160)}
+	points := diagram.Route(nodes, []diagram.Edge{{From: 0, To: 2}}, 0)
+	for i := 1; i < len(points); i++ {
+		a, b := points[i-1], points[i]
+		if a.X != b.X && a.Y != b.Y {
+			t.Fatalf("the line is not along the axes: %v", points)
+		}
+		for _, r := range []gfx.Rect{nodes[1].Bounds, nodes[3].Bounds} {
+			if max(a.X, b.X) > r.X && min(a.X, b.X) < r.X+r.Width && max(a.Y, b.Y) > r.Y && min(a.Y, b.Y) < r.Y+r.Height {
+				t.Fatalf("the line runs through a box: %v", points)
+			}
+		}
+	}
+	if len(points) != 6 || points[2].Y >= 160 {
+		t.Fatalf("it takes a detour: %v", points)
 	}
 }
