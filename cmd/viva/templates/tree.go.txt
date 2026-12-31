@@ -78,6 +78,9 @@ func (tree Tree) Disclosure(style TreeDisclosure) Tree {
 // disclosureSlot is the width of the column before a branch's content: the requested
 // slot, or the 24 points Viva's own chevrons take.
 func (tree *Tree) disclosureSlot() float32 {
+	if tree.disclosure.Hidden {
+		return 0
+	}
 	if tree.disclosure.Slot > 0 {
 		return tree.disclosure.Slot
 	}
@@ -158,6 +161,9 @@ func (tree *Tree) Item(item TreeItem) TreeRow {
 		tree.canvas.HitLabel(item.ID, gfx.Rect{X: row.X, Y: row.Y, Width: leading - row.X, Height: row.Height}, "", item.Disabled)
 	}
 	disclosure := gfx.Rect{X: leading, Y: row.Y + (row.Height-20)/2, Width: 20, Height: 20}
+	if tree.disclosure.Hidden {
+		disclosure.Width = 0
+	}
 	contentX := leading
 	if item.Branch {
 		contentX += tree.disclosureSlot()
@@ -168,11 +174,11 @@ func (tree *Tree) Item(item TreeItem) TreeRow {
 		if item.Disabled {
 			color.Alpha *= 0.50
 		}
-		if item.Loading {
+		if item.Loading && !tree.disclosure.Hidden {
 			spinner := tree.theme
 			spinner.Foreground = color
 			PaintSpinner(tree.canvas, spinner, disclosure, SpinnerPhase(item.Phase))
-		} else {
+		} else if !tree.disclosure.Hidden {
 			tree.paintDisclosure(disclosure, item.Expanded, color)
 		}
 		if !item.DisclosureID.IsZero() && !item.Loading {

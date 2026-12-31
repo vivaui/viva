@@ -30,7 +30,9 @@ func treeStateRow(s *TreeState, i int, rowBox Box) {
 	left := s.Inset + float32(item.Depth)*s.IndentValue(theme)
 	if node.Branch {
 		slot := float32(24) // the chevron, as components.Tree places it
-		if s.Disclosure != nil && s.Disclosure.Slot > 0 {
+		if s.Disclosure != nil && s.Disclosure.Hidden {
+			slot = 0
+		} else if s.Disclosure != nil && s.Disclosure.Slot > 0 {
 			slot = s.Disclosure.Slot
 		}
 		left += slot

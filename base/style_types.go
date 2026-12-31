@@ -42,11 +42,14 @@ type HoverIntent struct {
 
 // TreeDisclosure replaces the chevrons a tree draws for its branches: the icon of a
 // closed and of an open branch, their size, and the width of the column they occupy
-// before the row's content.
+// before the row's content. Hidden draws none and gives the column up, for rows that show
+// in their content whether they are open, as a folder does by its icon. Left and Right
+// still open and close such a branch.
 type TreeDisclosure struct {
 	Collapsed, Expanded gfx.Icon
 	Size                float32
 	Slot                float32
+	Hidden              bool
 }
 
 // ScrollBarStyle overrides the geometry of a scroll area's bars. Zero fields keep
