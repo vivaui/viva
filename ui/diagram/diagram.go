@@ -11,6 +11,10 @@
 // A line leaves the middle of a box's right side and turns once on its way to the
 // left side of the next. Lengths in Nodes and Edges are at a zoom of one.
 //
+// Spec.Free is for boxes that the user arranges, such as the tables of a database: Move
+// takes a drag of a box, the lines leave the sides that face each other and can be chosen
+// too, and the wheel zooms. Layout places such boxes at first.
+//
 // It is a separate package so an application that does not import it pays nothing for
 // it. Keep a Diagram in the model and do not copy it after it has been declared.
 package diagram
@@ -39,6 +43,15 @@ type Edge struct {
 	Width    float32
 	// Label is written over the end of the line. It may be empty.
 	Label string
+
+	// FromAt and ToAt are how far below the top of its box the line starts and ends, such
+	// as at a row of a table; the middle of the side when zero.
+	FromAt, ToAt float32
+	// Color is that of the line instead of Spec.EdgeColor, and Dashed breaks it.
+	Color  gfx.Color
+	Dashed bool
+	// Start and End are written on the line near its ends, on Spec.BadgeFill.
+	Start, End string
 }
 
 // Spec declares a diagram.
@@ -57,6 +70,24 @@ type Spec struct {
 	GridColor, EdgeColor, LabelColor gfx.Color
 	// Node, when set, gives a box its look. It has the size and place already.
 	Node func(node int, zoom float32, box ui.Box)
+
+	// Free is a diagram whose boxes the user places. A press beside them drops the choice,
+	// and only what is in view is declared.
+	Free bool
+	// MinZoom and MaxZoom are other limits than the constants of the package.
+	MinZoom, MaxZoom float32
+	// Move takes a box to where it is dragged, and Moved is the end of the drag. The boxes
+	// stay in their places without Move.
+	Move  func(node int, to gfx.Point)
+	Moved func(node int)
+	// Back declares what is behind the lines and the boxes, such as frames around some of
+	// them, in lengths multiplied by zoom. It takes no presses.
+	Back func(zoom float32)
+	// Open is a double click on a box.
+	Open func(node int)
+	// ChosenColor is that of a line under the pointer and of the chosen one, and BadgeFill
+	// is behind the texts on lines.
+	ChosenColor, BadgeFill gfx.Color
 }
 
 // Diagram is the zoom, the place and the choice of a diagram.
@@ -70,10 +101,27 @@ type Diagram struct {
 	holding bool
 	spec    *Spec
 	draw    func(*ui.DrawContext)
+
+	// The rest is for Spec.Free: a line that is chosen or under the pointer, counted from
+	// one, the boxes that take the pointer, and a drag of one of them.
+	id           gfx.ID // of the surface
+	edge, over   int
+	boxes        []*box
+	grabbed      int
+	moving       bool
+	grab, placed gfx.Point
+	pressed      gfx.Point // where a press on the surface was
+	origin       gfx.Point // of the surface, in the window
+}
+
+// box takes the pointer for one of the boxes.
+type box struct {
+	ui.Handlers
+	node int
 }
 
 // Reset forgets the choice and shows the whole diagram, as for a new one.
-func (d *Diagram) Reset() { d.chosen, d.fit = 0, true }
+func (d *Diagram) Reset() { d.chosen, d.edge, d.fit = 0, 0, true }
 
 // Fit zooms so that the whole diagram is in view, but no closer than most.
 func (d *Diagram) Fit() { d.fit = true }
@@ -90,13 +138,69 @@ func (d *Diagram) Zoom() float32 {
 }
 
 // ZoomBy zooms in by step, or out when it is negative.
-func (d *Diagram) ZoomBy(step float32) { d.zoom = min(max(d.Zoom()+step, MinZoom), MaxZoom) }
+func (d *Diagram) ZoomBy(step float32) { d.zoom = d.limited(d.Zoom() + step) }
+
+// ZoomTo changes the zoom and keeps the middle of the view where it is.
+func (d *Diagram) ZoomTo(zoom float32) {
+	if d.scroll == nil {
+		d.zoom = d.limited(zoom)
+		return
+	}
+	d.zoomAt(zoom, gfx.Point{X: d.origin.X + d.scroll.OffsetX + d.scroll.ViewportWidth/2, Y: d.origin.Y + d.scroll.Offset + d.scroll.Viewport/2})
+}
+
+// zoomAt zooms around a point of the window.
+func (d *Diagram) zoomAt(zoom float32, at gfx.Point) {
+	before := d.Zoom()
+	d.zoom = d.limited(zoom)
+	if d.scroll == nil {
+		return
+	}
+	x, y := at.X-d.origin.X, at.Y-d.origin.Y
+	d.scroll.ScrollToX(max(d.scroll.OffsetX+x*(d.zoom/before-1), 0))
+	d.scroll.ScrollTo(max(d.scroll.Offset+y*(d.zoom/before-1), 0))
+}
+
+func (d *Diagram) limits() (least, most float32) {
+	least, most = MinZoom, MaxZoom
+	if d.spec != nil && d.spec.MinZoom > 0 {
+		least = d.spec.MinZoom
+	}
+	if d.spec != nil && d.spec.MaxZoom > 0 {
+		most = d.spec.MaxZoom
+	}
+	return least, most
+}
+
+func (d *Diagram) limited(zoom float32) float32 {
+	least, most := d.limits()
+	return min(max(zoom, least), most)
+}
 
 // Chosen is the box the user chose, and false when none is.
 func (d *Diagram) Chosen() (node int, ok bool) { return d.chosen - 1, d.chosen > 0 }
 
 // Choose chooses a box.
-func (d *Diagram) Choose(node int) { d.chosen = node + 1 }
+func (d *Diagram) Choose(node int) { d.chosen, d.edge = node+1, 0 }
+
+// ChosenEdge is the line the user chose, and false when none is.
+func (d *Diagram) ChosenEdge() (edge int, ok bool) { return d.edge - 1, d.edge > 0 }
+
+// ChooseEdge chooses a line.
+func (d *Diagram) ChooseEdge(edge int) { d.chosen, d.edge = 0, edge+1 }
+
+// Unchoose drops the choice of a box or a line.
+func (d *Diagram) Unchoose() { d.chosen, d.edge = 0, 0 }
+
+// Reveal scrolls a box to the middle of the view.
+func (d *Diagram) Reveal(node int) {
+	if d.spec == nil || d.scroll == nil || node >= len(d.spec.Nodes) {
+		return
+	}
+	r, zoom := d.spec.Nodes[node].Bounds, d.Zoom()
+	d.scroll.ScrollToX(max((r.X+r.Width/2)*zoom-d.scroll.ViewportWidth/2, 0))
+	d.scroll.ScrollTo(max((r.Y+r.Height/2)*zoom-d.scroll.Viewport/2, 0))
+}
 
 // size is how much room the boxes and the margin take at a zoom of one.
 func (s *Spec) size() gfx.Size {
@@ -119,10 +223,14 @@ func (d *Diagram) View(spec Spec) ui.Box {
 	}
 	spec.GridColor = or(spec.GridColor, theme.Border)
 	spec.EdgeColor, spec.LabelColor = or(spec.EdgeColor, theme.MutedForeground), or(spec.LabelColor, theme.MutedForeground)
+	spec.ChosenColor, spec.BadgeFill = or(spec.ChosenColor, theme.Primary), or(spec.BadgeFill, theme.Background)
 	d.spec = &spec
 	if d.draw == nil {
 		d.draw = d.drawEdges
-		d.surface = ui.Handlers{Pointer: d.drag, Cursor: gfx.PointerCursorGrab}
+		d.surface = ui.Handlers{Pointer: d.drag, Scroll: d.wheel, Cursor: gfx.PointerCursorGrab}
+	}
+	if d.edge > len(spec.Edges) || d.over > len(spec.Edges) {
+		d.edge, d.over = 0, 0
 	}
 	size := spec.size()
 	d.takeFit(size)
@@ -134,12 +242,24 @@ func (d *Diagram) View(spec Spec) ui.Box {
 			surface := ui.Stack().Size(size.Width*zoom, size.Height*zoom).Shrink(0)
 			surface.MinWidth(d.scroll.ViewportWidth).MinHeight(d.scroll.Viewport)
 			surface.Children(func() {
+				if spec.Back != nil {
+					ui.Stack().Absolute().Inset(0).Children(func() { spec.Back(zoom) })
+				}
 				cursor := gfx.PointerCursorGrab
 				if d.holding {
 					cursor = gfx.PointerCursorGrabbing
+				} else if d.over > 0 {
+					cursor = gfx.PointerCursorHand
 				}
 				d.surface.Cursor = cursor
+				ui.Part("surface")
+				d.id = ui.ID()
+				ui.Part("surface")
 				ui.Control(spec.Label, &d.surface).Absolute().Inset(0).TabStop(false).Draw(d.draw)
+				if spec.Free {
+					d.declareBoxes()
+					return
+				}
 				for i, node := range spec.Nodes {
 					ui.KeyInt(i)
 					r := node.Bounds
@@ -166,7 +286,7 @@ func (d *Diagram) takeFit(size gfx.Size) {
 		return
 	}
 	d.fit = false
-	d.zoom = min(max(min(d.scroll.ViewportWidth/size.Width, d.scroll.Viewport/size.Height, mostFit), MinZoom), MaxZoom)
+	d.zoom = d.limited(min(d.scroll.ViewportWidth/size.Width, d.scroll.Viewport/size.Height, mostFit))
 	d.scroll.ScrollTo(0)
 	d.scroll.ScrollToX(0)
 }
@@ -176,13 +296,23 @@ func (d *Diagram) drag(event gfx.PointerEvent) gfx.EventResult {
 	at := gfx.Point{X: event.X, Y: event.Y}
 	switch {
 	case event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary:
-		d.holding, d.held = true, at
+		d.holding, d.held, d.pressed = true, at, at
 	case event.Kind == gfx.PointerMove && d.holding:
 		d.scroll.ScrollTo(min(d.scroll.Offset+d.held.Y-at.Y, d.scroll.Max()))
 		d.scroll.ScrollToX(min(d.scroll.OffsetX+d.held.X-at.X, d.scroll.MaxX()))
 		d.held = at
 	case event.Kind == gfx.PointerUp && d.holding:
-		d.holding = false
+		if d.holding = false; d.spec.Free && far(at, d.pressed) < 4 {
+			d.chosen, d.edge = 0, d.edgeAt(at)
+		}
+	case event.Kind == gfx.PointerMove && d.spec.Free:
+		before := d.over
+		d.over = d.edgeAt(at)
+		return gfx.EventResult{Repaint: d.over != before}
+	case event.Kind == gfx.PointerExit:
+		changed := d.holding || d.over > 0
+		d.holding, d.over = false, 0
+		return gfx.EventResult{Repaint: changed}
 	default:
 		return gfx.EventResult{}
 	}
@@ -206,6 +336,11 @@ const labelSize = 10
 
 func (d *Diagram) drawEdges(context *ui.DrawContext) {
 	spec, zoom, origin := d.spec, d.Zoom(), context.Rect
+	d.origin = gfx.Point{X: origin.X, Y: origin.Y}
+	if spec.Free {
+		d.drawFree(context)
+		return
+	}
 	for _, edge := range spec.Edges {
 		from, to := spec.Nodes[edge.From].Bounds, spec.Nodes[edge.To].Bounds
 		start := gfx.Point{X: (from.X + from.Width) * zoom, Y: (from.Y + from.Height/2) * zoom}
