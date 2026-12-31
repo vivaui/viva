@@ -56,7 +56,7 @@ func SetClipboardImage(png []byte) error {
 }
 
 // SetClipboardImageWithSequence puts png on the general pasteboard and returns
-// its changeCount-derived sequence read inside the same main-thread block.
+// the sequence from taking ownership of the pasteboard for that write.
 func SetClipboardImageWithSequence(png []byte) (uint32, error) {
 	if err := platform.CheckClipboardPNG(png); err != nil {
 		return 0, err

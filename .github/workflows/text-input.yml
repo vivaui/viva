@@ -104,7 +104,7 @@ jobs:
         run: |
           git rev-parse HEAD
           go version
-          go test ./internal/platform/windows -run '^TestColumnClipboardNative' -count=1 -v -timeout=90s
+          go test ./internal/platform/windows -run '^Test(ColumnClipboardNative|SetClipboardWithSequenceMatchesRealClipboard$)' -count=1 -v -timeout=90s
       - name: Linux native probe dependencies
         if: runner.os == 'Linux'
         run: |

@@ -364,7 +364,7 @@ func SetClipboardText(value string) error {
 }
 
 // SetClipboardTextWithSequence writes value to the clipboard and returns the
-// sequence number read before CloseClipboard releases the clipboard lock.
+// sequence identifying that write, or zero if it cannot be determined.
 func SetClipboardTextWithSequence(value string) (uint32, error) {
 	return setClipboardText(value, false)
 }

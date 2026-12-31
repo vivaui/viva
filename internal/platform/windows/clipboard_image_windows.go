@@ -34,7 +34,7 @@ func SetClipboardImage(png []byte) error {
 }
 
 // SetClipboardImageWithSequence writes png to the clipboard and returns the
-// sequence number read before CloseClipboard releases the clipboard lock.
+// sequence identifying that write, or zero if it cannot be determined.
 func SetClipboardImageWithSequence(png []byte) (uint32, error) {
 	if err := platform.CheckClipboardPNG(png); err != nil {
 		return 0, err

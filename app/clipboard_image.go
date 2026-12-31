@@ -77,8 +77,8 @@ func SetClipboardImage(png []byte) error {
 }
 
 // SetClipboardImageWithSequence replaces the system clipboard with png and
-// returns the clipboard sequence number recorded while the native clipboard
-// write still held the clipboard lock (or zero when unavailable or on error).
+// returns the sequence identifying that write, or zero if it cannot be
+// determined or the write failed. Compare nonzero values with ClipboardSequence.
 func SetClipboardImageWithSequence(png []byte) (uint32, error) {
 	if len(png) == 0 {
 		return 0, fmt.Errorf("app: no image to put on the clipboard")

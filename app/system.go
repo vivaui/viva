@@ -169,8 +169,8 @@ func SetClipboardText(value string) error {
 }
 
 // SetClipboardTextWithSequence replaces the system clipboard with value and
-// returns the clipboard sequence number recorded while the native clipboard
-// write still held the clipboard lock (or zero when unavailable or on error).
+// returns the sequence identifying that write, or zero if it cannot be
+// determined or the write failed. Compare nonzero values with ClipboardSequence.
 func SetClipboardTextWithSequence(value string) (uint32, error) {
 	if strings.IndexByte(value, 0) >= 0 {
 		return 0, fmt.Errorf("app: clipboard text contains NUL")

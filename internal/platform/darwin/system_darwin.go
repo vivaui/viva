@@ -92,7 +92,7 @@ func SetClipboardText(value string) error {
 }
 
 // SetClipboardTextWithSequence writes value to the general pasteboard and
-// returns its changeCount-derived sequence read inside the same main-thread block.
+// returns the sequence from taking ownership of the pasteboard for that write.
 func SetClipboardTextWithSequence(value string) (uint32, error) {
 	nativeValue, err := systemCString("clipboard text", value)
 	if err != nil {

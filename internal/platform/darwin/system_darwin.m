@@ -234,13 +234,14 @@ int viva_system_set_clipboard_text(const char *text, uint32_t *sequence, char **
                 return;
             }
             NSPasteboard *pasteboard = NSPasteboard.generalPasteboard;
-            [pasteboard clearContents];
+            // Capture the count when taking ownership, before another app can replace the data.
+            NSInteger count = [pasteboard clearContents];
             if (![pasteboard setString:value forType:NSPasteboardTypeString]) {
                 failure = viva_copy_utf8(@"AppKit refused clipboard text");
                 status = -1;
                 return;
             }
-            written_sequence = (uint32_t)pasteboard.changeCount + 1;
+            written_sequence = (uint32_t)count + 1;
         }
     });
     if (status != 0) {
@@ -642,7 +643,7 @@ int viva_system_pasteboard_put_image_flavours(const char *pasteboard, const uint
                 return;
             }
             NSPasteboard *board = viva_pasteboard_named(pasteboard);
-            [board clearContents];
+            NSInteger count = [board clearContents];
             if (![board setData:bytes forType:NSPasteboardTypePNG]) {
                 failure = viva_copy_utf8(@"AppKit refused clipboard PNG");
                 return;
@@ -650,7 +651,7 @@ int viva_system_pasteboard_put_image_flavours(const char *pasteboard, const uint
             // The conversion is the flavour older readers ask for; the PNG stays
             // the original, so a refusal here only costs that compatibility.
             [board setData:tiff forType:NSPasteboardTypeTIFF];
-            written_sequence = (uint32_t)board.changeCount + 1;
+            written_sequence = (uint32_t)count + 1;
         }
     };
     if (pasteboard == NULL) {
