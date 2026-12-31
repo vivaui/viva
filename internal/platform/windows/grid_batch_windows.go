@@ -236,6 +236,9 @@ func (batch *gridBatch) flush(renderer *renderer) error {
 				pixels[pixel+3] = luminance(pixels[pixel+2], pixels[pixel+1], pixels[pixel])
 			}
 		}
+		if rasterizer.engine.thicken.Load() {
+			platform.ThickenCoverage(pixels, true, &item.label.label)
+		}
 		item.label.lcd = true
 		item.label.spans = item.label.spans[:0]
 		pieces := batch.pieces[item.pieceStart : item.pieceStart+item.pieceCount]

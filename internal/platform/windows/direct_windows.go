@@ -308,18 +308,22 @@ func (rasterizer *directRasterizer) rasterize(label platform.TextLabel, scale fl
 	if label.Color.Alpha <= 0 && len(label.Runs) == 0 {
 		return pixels, false, nil
 	}
-	if label.Mono || len(label.Runs) > 0 {
-		if allowLCD && !platform.ColorGlyphs(label.Value) {
-			return pixels, true, rasterizer.gridLCD(pixels, label, scale, width, height, skip)
-		}
-		return pixels, false, rasterizer.grid(pixels, label, scale, width, height, skip)
-	}
 	lcd = allowLCD && !platform.ColorGlyphs(label.Value)
-	baseline := float32(platform.TextBaseline(label, height, scale))
-	// The line is the one layout used for its width, at the device size.
-	err = rasterizer.engine.drawFace(label.Value, size, label.Weight, label.Italic, label.TabularNums, label.Face, func(line *shapedLine) error {
-		return rasterizer.wholeLine(pixels, line, label, width, height, baseline, lcd, skip)
-	})
+	switch {
+	case !label.Mono && len(label.Runs) == 0:
+		baseline := float32(platform.TextBaseline(label, height, scale))
+		// The line is the one layout used for its width, at the device size.
+		err = rasterizer.engine.drawFace(label.Value, size, label.Weight, label.Italic, label.TabularNums, label.Face, func(line *shapedLine) error {
+			return rasterizer.wholeLine(pixels, line, label, width, height, baseline, lcd, skip)
+		})
+	case lcd:
+		err = rasterizer.gridLCD(pixels, label, scale, width, height, skip)
+	default:
+		err = rasterizer.grid(pixels, label, scale, width, height, skip)
+	}
+	if err == nil && rasterizer.engine.thicken.Load() {
+		platform.ThickenCoverage(pixels, lcd, &label)
+	}
 	if err != nil {
 		return nil, false, err
 	}

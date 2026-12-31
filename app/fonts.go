@@ -246,8 +246,8 @@ func SetInterfaceFontFallbacks(families ...string) bool {
 // like. The process starts at the weight the platform's own text has — on macOS the user's
 // font smoothing, elsewhere the font's own outlines — and this call is the application's
 // explicit choice from then on, as a terminal with a font-thicken option makes.
-// On Linux, thickening is off by default. Enabling it increases edge coverage on
-// opaque single-color labels without changing layout. Windows and browser engines
+// On Linux and Windows, thickening is off by default. Enabling it increases edge
+// coverage on opaque single-color labels without changing layout. Browser engines
 // do not offer this option, so the call returns false and leaves rendering unchanged.
 //
 // The weight is the process's and shows on the next paint: shaped lines are kept, but the

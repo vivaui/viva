@@ -5,6 +5,8 @@ package linux
 import (
 	"bytes"
 	"testing"
+
+	"github.com/vivaui/viva/internal/platform"
 )
 
 func TestFontThickeningRepaintsWithoutChangingLayout(t *testing.T) {
@@ -51,7 +53,8 @@ func TestFontThickeningRepaintsWithoutChangingLayout(t *testing.T) {
 
 func TestThickeningLCDChannels(t *testing.T) {
 	p := []byte{0, 128, 255, 0}
-	thickenCoverage(p, true)
+	label := interfaceFontLabel(0)
+	platform.ThickenCoverage(p, true, &label)
 	if p[0] != 0 || p[1] <= 128 || p[2] != 255 {
 		t.Fatal(p)
 	}
