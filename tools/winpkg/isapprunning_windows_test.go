@@ -180,17 +180,29 @@ func TestIsAppRunningRestartManagerFallback(t *testing.T) {
 	stopDenied := startProbe(t, deniedExe, "deny")
 	defer stopDenied()
 
-	if got := runGeneratedIsAppRunning(t, makensis, fnBody, deniedDir); got != "1" {
-		t.Fatalf("protected running copy: IsAppRunning = %q, want \"1\"", got)
+	if got := runGeneratedIsAppRunning(t, makensis, fnBody, deniedDir); got != "2" {
+		t.Fatalf("protected running copy with unverifiable identity: IsAppRunning = %q, want \"2\"", got)
 	}
 	if got := runGeneratedIsAppRunning(t, makensis, fnBody, otherDir); got != "0" {
 		t.Fatalf("unrelated directory while protected copy runs elsewhere: IsAppRunning = %q, want \"0\"", got)
 	}
 
+	// An unrelated process holding the idle executable open must not be
+	// reported as the target app running (which would trigger force shutdown).
+	holder, err := os.Open(otherExe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := runGeneratedIsAppRunning(t, makensis, fnBody, otherDir); got != "0" {
+		_ = holder.Close()
+		t.Fatalf("idle executable held open by unrelated process: IsAppRunning = %q, want \"0\"", got)
+	}
+	defer holder.Close()
+
 	stopOther := startProbe(t, otherExe, "normal")
 	defer stopOther()
 
 	if got := runGeneratedIsAppRunning(t, makensis, fnBody, otherDir); got != "1" {
-		t.Fatalf("normal running copy while protected copy runs elsewhere: IsAppRunning = %q, want \"1\"", got)
+		t.Fatalf("normal running copy while unrelated process holds it open and protected copy runs elsewhere: IsAppRunning = %q, want \"1\"", got)
 	}
 }
