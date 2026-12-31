@@ -39,7 +39,57 @@ const (
 	vkCommandOneTimeSubmit                   = 1
 	vkCommandPoolResetCommandBuffer          = 2
 	vkMaximumTextLabels                      = 2048
+	vkVertexInputRateVertex                  = 0
+	vkFormatRG32Float                        = 103
+	vkLabelVertexBytes                       = 32
+	vkLabelVertices                          = 6
 )
+
+type vulkanLabelVertex struct {
+	Pixel [2]float32
+	UV    [2]float32
+	Tint  [4]float32
+}
+
+func quadArea2(first, second, third gfx.Point) float64 {
+	return (float64(second.X)-float64(first.X))*(float64(third.Y)-float64(first.Y)) -
+		(float64(second.Y)-float64(first.Y))*(float64(third.X)-float64(first.X))
+}
+
+// labelVertexOrder selects the diagonal of a (TL, TR, BL, BR) quad matching
+// label_geometry.h:16-33 and gfx.Quad.
+func labelVertexOrder(quad [4]gfx.Point) [vkLabelVertices]int {
+	if quadArea2(quad[0], quad[1], quad[2])*quadArea2(quad[1], quad[3], quad[2]) < 0 {
+		return [vkLabelVertices]int{0, 1, 3, 0, 3, 2}
+	}
+	return [vkLabelVertices]int{0, 1, 2, 1, 3, 2}
+}
+
+func writeLabelVertices(dst *[vkLabelVertices]vulkanLabelVertex, label platform.TextLabel, box [4]float32) {
+	var corners [4]vulkanLabelVertex
+	if label.HasQuad {
+		for index := range 4 {
+			tint := label.Tint[index]
+			corners[index] = vulkanLabelVertex{
+				Pixel: [2]float32{label.Quad[index].X, label.Quad[index].Y},
+				UV:    [2]float32{float32(index & 1), float32(index >> 1)},
+				Tint:  [4]float32{float32(tint.Red), float32(tint.Green), float32(tint.Blue), float32(tint.Alpha)},
+			}
+		}
+		for index, corner := range labelVertexOrder(label.Quad) {
+			dst[index] = corners[corner]
+		}
+		return
+	}
+	x0, y0, x1, y1 := box[0], box[1], box[0]+box[2], box[1]+box[3]
+	corners[0] = vulkanLabelVertex{Pixel: [2]float32{x0, y0}, UV: [2]float32{0, 0}, Tint: [4]float32{1, 1, 1, 1}}
+	corners[1] = vulkanLabelVertex{Pixel: [2]float32{x1, y0}, UV: [2]float32{1, 0}, Tint: [4]float32{1, 1, 1, 1}}
+	corners[2] = vulkanLabelVertex{Pixel: [2]float32{x0, y1}, UV: [2]float32{0, 1}, Tint: [4]float32{1, 1, 1, 1}}
+	corners[3] = vulkanLabelVertex{Pixel: [2]float32{x1, y1}, UV: [2]float32{1, 1}, Tint: [4]float32{1, 1, 1, 1}}
+	for index, corner := range [vkLabelVertices]int{0, 1, 2, 1, 3, 2} {
+		dst[index] = corners[corner]
+	}
+}
 
 type vkExtent3D struct{ Width, Height, Depth uint32 }
 type vkImageCreateInfo struct {
@@ -199,26 +249,31 @@ type vulkanText struct {
 	reordered   []vulkanLabelTexture
 	// generation counts the uploads that replaced label textures: commands that
 	// bind the old ones are stale once it moves.
-	generation uint64
-	staging    textStaging
-	images     imagePool
+	generation     uint64
+	staging        textStaging
+	images         imagePool
+	vertexBuffer   uintptr
+	vertexMemory   uintptr
+	vertexMapped   unsafe.Pointer
+	vertexCapacity int
+	vertexCursor   int
 }
 
 type vulkanTextureKey struct {
-	value                       string
-	width, height               float32
-	fontSize, weight, cellWidth float32
-	baseline                    float32
-	color                       platform.Color
-	fontGeneration              uint32
-	monoFace                    gfx.MonoFace
-	face                        gfx.FontFace
-	italic, mono, tabular       bool
-	content                     uint64
-	bitmap                      *byte
-	bitmapLength                int
-	bitmapID                    uint64
-	bitmapVersion               uint32
+	value                          string
+	width, height                  float32
+	fontSize, weight, cellWidth    float32
+	baseline                       float32
+	color                          platform.Color
+	fontGeneration                 uint32
+	monoFace                       gfx.MonoFace
+	face                           gfx.FontFace
+	italic, mono, hasQuad, tabular bool
+	content                        uint64
+	bitmap                         *byte
+	bitmapLength                   int
+	bitmapID                       uint64
+	bitmapVersion                  uint32
 }
 
 var vulkanTextRunSeed = maphash.MakeSeed()
@@ -230,7 +285,7 @@ func textureKey(label platform.TextLabel) vulkanTextureKey {
 		value: label.Value, width: label.Width, height: label.Height,
 		fontSize: label.FontSize, weight: label.Weight, cellWidth: label.CellWidth, baseline: label.Baseline,
 		color: label.Color, fontGeneration: label.FontGeneration, monoFace: label.MonoFace, face: label.Face,
-		italic: label.Italic, mono: label.Mono, tabular: label.TabularNums,
+		italic: label.Italic, mono: label.Mono, hasQuad: label.HasQuad, tabular: label.TabularNums,
 		bitmapLength: len(label.Bitmap), bitmapID: label.BitmapID, bitmapVersion: label.BitmapVersion,
 	}
 	// Keep the key small enough for inline map storage. The final comparison
@@ -324,7 +379,16 @@ func (textState *vulkanText) createPipeline(renderer *Renderer) (err error) {
 		{SType: vkStructurePipelineShaderStageCreateInfo, Stage: vkShaderStageVertex, Module: vertex, Name: &entry[0]},
 		{SType: vkStructurePipelineShaderStageCreateInfo, Stage: vkShaderStageFragment, Module: fragment, Name: &entry[0]},
 	}
-	vertexInput := vkPipelineVertexInputStateCreateInfo{SType: vkStructurePipelineVertexInputStateCreateInfo}
+	binding := vkVertexInputBindingDescription{Stride: vkLabelVertexBytes, InputRate: vkVertexInputRateVertex}
+	attributes := [3]vkVertexInputAttributeDescription{
+		{Location: 0, Format: vkFormatRG32Float, Offset: 0},
+		{Location: 1, Format: vkFormatRG32Float, Offset: 8},
+		{Location: 2, Format: vkFormatRGBA32Float, Offset: 16},
+	}
+	vertexInput := vkPipelineVertexInputStateCreateInfo{
+		SType: vkStructurePipelineVertexInputStateCreateInfo, BindingCount: 1, Bindings: &binding,
+		AttributeCount: uint32(len(attributes)), Attributes: &attributes[0],
+	}
 	assembly := vkPipelineInputAssemblyStateCreateInfo{SType: vkStructurePipelineInputAssemblyStateCreateInfo, Topology: vkPrimitiveTriangleList}
 	viewport := vkPipelineViewportStateCreateInfo{SType: vkStructurePipelineViewportStateCreateInfo, ViewportCount: 1, ScissorCount: 1}
 	raster := vkPipelineRasterizationStateCreateInfo{SType: vkStructurePipelineRasterizationStateCreateInfo, PolygonMode: vkPolygonFill, CullMode: vkCullNone, FrontFace: vkFrontFaceCounterClockwise, LineWidth: 1}
@@ -415,7 +479,7 @@ func bitmapTextureStale(label *vulkanLabelTexture, scale float32) bool {
 }
 
 func NeededLabelWidth(label platform.TextLabel) (float32, bool) {
-	if len(label.Bitmap) > 0 {
+	if label.HasQuad || len(label.Bitmap) > 0 {
 		return 0, false
 	}
 	if label.Value == "" {
@@ -445,7 +509,7 @@ func NeededLabelWidth(label platform.TextLabel) (float32, bool) {
 func textureContentChanged(previous, next platform.TextLabel) bool {
 	if previous.Value != next.Value || previous.FontSize != next.FontSize ||
 		previous.Weight != next.Weight || previous.Italic != next.Italic || previous.TabularNums != next.TabularNums || previous.Face != next.Face || previous.Color != next.Color || previous.FontGeneration != next.FontGeneration || previous.Mono != next.Mono || previous.MonoFace != next.MonoFace || previous.CellWidth != next.CellWidth ||
-		previous.Baseline != next.Baseline ||
+		previous.Baseline != next.Baseline || previous.HasQuad != next.HasQuad ||
 		!platform.SameTextRuns(previous.Runs, next.Runs) || previous.BitmapID != next.BitmapID || previous.BitmapVersion != next.BitmapVersion ||
 		previous.BitmapWidth != next.BitmapWidth || previous.BitmapHeight != next.BitmapHeight || previous.BitmapStride != next.BitmapStride ||
 		!platform.SameBitmapBytes(previous.Bitmap, next.Bitmap) {
@@ -596,7 +660,7 @@ func (label *vulkanLabelTexture) needsUpload(scale float32, viewport int) bool {
 	if l.Value == "" && len(l.Bitmap) == 0 || l.Width <= 0 || l.Height <= 0 {
 		return false
 	}
-	if label.scale != scale || label.view == 0 && !label.dropped {
+	if label.scale != scale || label.view == 0 && !label.dropped || (l.HasQuad && label.lcd) {
 		return true
 	}
 	if len(l.Bitmap) > 0 {
@@ -620,6 +684,7 @@ func (label *vulkanLabelTexture) needsUpload(scale float32, viewport int) bool {
 // is false when it is not drawn: none of a wide line can be seen, or no texture holds
 // the label.
 func (label *vulkanLabelTexture) window(scale float32, viewport int) (skip, width, height int, wide, ok bool) {
+	scale = platform.LabelRasterScale(&label.label, scale)
 	height = int(math.Ceil(float64(label.label.Height * scale)))
 	full := LabelRasterWidth(label.label, scale, height)
 	haveSkip, haveWidth := 0, 0
@@ -707,8 +772,8 @@ func (textState *vulkanText) upload(renderer *Renderer, scale float32, viewport 
 			}
 			var err error
 			// ClearType-style blending needs an opaque target: a window or an offscreen
-			// image cleared opaque.
-			pixels, lcd, err = textState.services.Rasterize(label.label, scale, skip, width, height, renderer.dualSource && textState.lcdPipeline != 0 && renderer.color.Alpha >= 1)
+			// image cleared opaque. Warped labels cannot use RGB subpixel layout.
+			pixels, lcd, err = textState.services.Rasterize(label.label, platform.LabelRasterScale(&label.label, scale), skip, width, height, renderer.dualSource && textState.lcdPipeline != 0 && renderer.color.Alpha >= 1 && !label.label.HasQuad)
 			if err != nil {
 				return fmt.Errorf("vulkan: rasterize label %d: %w", index, err)
 			}
@@ -820,6 +885,74 @@ func (label *vulkanLabelTexture) createImage(renderer *Renderer, textState *vulk
 	return nil
 }
 
+func (textState *vulkanText) beginRecord(renderer *Renderer) error {
+	textState.vertexCursor = 0
+	if len(textState.labels) == 0 || renderer == nil || renderer.device == 0 || renderer.api == nil || renderer.api.createBuffer == nil {
+		return nil
+	}
+	return textState.ensureVertexBuffer(renderer, len(textState.labels))
+}
+
+func (textState *vulkanText) ensureVertexBuffer(renderer *Renderer, labelCount int) error {
+	if labelCount <= 0 {
+		return nil
+	}
+	if labelCount <= textState.vertexCapacity && textState.vertexBuffer != 0 {
+		return nil
+	}
+	capacity := max(64, textState.vertexCapacity*2, labelCount)
+	if capacity > int(^uint32(0))/(vkLabelVertices*vkLabelVertexBytes) {
+		return fmt.Errorf("vulkan: text vertex buffer exceeds device limit")
+	}
+	textState.closeVertexBuffer(renderer)
+	size := uint64(capacity) * vkLabelVertices * vkLabelVertexBytes
+	info := vkBufferCreateInfo{
+		SType: vkStructureBufferCreateInfo, Size: size,
+		Usage: vkBufferUsageVertex, SharingMode: vkSharingExclusive,
+	}
+	if err := vkCheck(renderer.api.createBuffer(renderer.device, &info, nil, &textState.vertexBuffer), "create text vertex buffer"); err != nil {
+		return err
+	}
+	var requirements vkMemoryRequirements
+	renderer.api.getBufferMemoryRequirements(renderer.device, textState.vertexBuffer, &requirements)
+	memoryType, ok := renderer.memoryType(requirements.MemoryTypeBits, vkMemoryHostVisible|vkMemoryHostCoherent)
+	if !ok {
+		textState.closeVertexBuffer(renderer)
+		return fmt.Errorf("vulkan: Vulkan device has no coherent host-visible memory for text vertices")
+	}
+	allocation := vkMemoryAllocateInfo{SType: vkStructureMemoryAllocateInfo, AllocationSize: requirements.Size, MemoryTypeIndex: memoryType}
+	if err := vkCheck(renderer.api.allocateMemory(renderer.device, &allocation, nil, &textState.vertexMemory), "allocate text vertex memory"); err != nil {
+		textState.closeVertexBuffer(renderer)
+		return err
+	}
+	if err := vkCheck(renderer.api.bindBufferMemory(renderer.device, textState.vertexBuffer, textState.vertexMemory, 0), "bind text vertex memory"); err != nil {
+		textState.closeVertexBuffer(renderer)
+		return err
+	}
+	if err := vkCheck(renderer.api.mapMemory(renderer.device, textState.vertexMemory, 0, requirements.Size, 0, &textState.vertexMapped), "map text vertex memory"); err != nil {
+		textState.closeVertexBuffer(renderer)
+		return err
+	}
+	textState.vertexCapacity = capacity
+	return nil
+}
+
+func (textState *vulkanText) closeVertexBuffer(renderer *Renderer) {
+	if renderer != nil && renderer.api != nil && renderer.device != 0 {
+		if textState.vertexMapped != nil {
+			renderer.api.unmapMemory(renderer.device, textState.vertexMemory)
+		}
+		if textState.vertexBuffer != 0 {
+			renderer.api.destroyBuffer(renderer.device, textState.vertexBuffer, nil)
+		}
+		if textState.vertexMemory != 0 {
+			renderer.api.freeMemory(renderer.device, textState.vertexMemory, nil)
+		}
+	}
+	textState.vertexBuffer, textState.vertexMemory, textState.vertexMapped = 0, 0, nil
+	textState.vertexCapacity, textState.vertexCursor = 0, 0
+}
+
 func (textState *vulkanText) record(renderer *Renderer, command uintptr, extent vkExtent2D, index int) {
 	if index < 0 || index >= len(textState.labels) {
 		return
@@ -828,8 +961,12 @@ func (textState *vulkanText) record(renderer *Renderer, command uintptr, extent 
 	if label.view == 0 || label.set == 0 || label.label.Value == "" && len(label.label.Bitmap) == 0 || label.label.Width <= 0 || label.label.Height <= 0 {
 		return
 	}
+	if textState.vertexBuffer == 0 || textState.vertexMapped == nil || textState.vertexCursor >= textState.vertexCapacity {
+		return
+	}
+	useLCD := !label.label.HasQuad && label.lcd && textState.lcdPipeline != 0
 	pipeline := textState.pipeline
-	if label.lcd && textState.lcdPipeline != 0 {
+	if useLCD {
 		pipeline = textState.lcdPipeline
 	}
 	scratch := &renderer.scratch
@@ -848,13 +985,24 @@ func (textState *vulkanText) record(renderer *Renderer, command uintptr, extent 
 	renderer.api.cmdSetViewport(command, 0, 1, &scratch.viewport)
 	renderer.api.cmdSetScissor(command, 0, 1, &scratch.scissor)
 	quad := label.quad(scale)
+	slot := textState.vertexCursor
+	textState.vertexCursor++
+	vertices := (*[vkLabelVertices]vulkanLabelVertex)(unsafe.Add(textState.vertexMapped, uintptr(slot*vkLabelVertices*vkLabelVertexBytes)))
+	writeLabelVertices(vertices, label.label, quad)
+	scratch.vertexBuffer = textState.vertexBuffer
+	scratch.offset = uint64(slot * vkLabelVertices * vkLabelVertexBytes)
+	renderer.api.cmdBindVertexBuffers(command, 0, 1, &scratch.vertexBuffer, &scratch.offset)
 	scratch.textFrame = [8]float32{float32(extent.Width) / scale, float32(extent.Height) / scale, quad[0], quad[1], quad[2], quad[3]}
 	renderer.api.cmdPushConstants(command, textState.pipelineLayout, vkShaderStageVertex, 0, uint32(unsafe.Sizeof(scratch.textFrame)), unsafe.Pointer(&scratch.textFrame[0]))
-	scratch.mask = [4]float32{float32(label.label.Width), float32(label.label.Height), label.label.ImageRadius, label.label.ImageFade}
+	radius := label.label.ImageRadius
+	if label.label.HasQuad {
+		radius = 0
+	}
+	scratch.mask = [4]float32{float32(label.label.Width), float32(label.label.Height), radius, label.label.ImageFade}
 	renderer.api.cmdPushConstants(command, textState.pipelineLayout, vkShaderStageFragment, 48, uint32(unsafe.Sizeof(scratch.mask)), unsafe.Pointer(&scratch.mask[0]))
 	renderer.api.cmdBindDescriptorSets(command, vkPipelineBindPointGraphics, textState.pipelineLayout, 0, 1, &label.set, 0, nil)
-	if !label.lcd || textState.lcdPipeline == 0 {
-		renderer.api.cmdDraw(command, 6, 1, 0, 0)
+	if !useLCD {
+		renderer.api.cmdDraw(command, vkLabelVertices, 1, 0, 0)
 		return
 	}
 	scratch.tint = [4]float32{float32(label.label.Color.Red), float32(label.label.Color.Green), float32(label.label.Color.Blue), float32(label.label.Color.Alpha)}
@@ -915,13 +1063,27 @@ func labelScissor(label platform.TextLabel, scale float32, extent vkExtent2D) (s
 	right, bottom := int64(extent.Width), int64(extent.Height)
 	// The clip is in logical pixels; the label's glyphs are partial coverage at
 	// its edge, so the scissor takes every device pixel the clip touches.
+	if label.HasQuad {
+		minX, maxX := label.Quad[0].X, label.Quad[0].X
+		minY, maxY := label.Quad[0].Y, label.Quad[0].Y
+		for i := 1; i < 4; i++ {
+			minX = min(minX, label.Quad[i].X)
+			maxX = max(maxX, label.Quad[i].X)
+			minY = min(minY, label.Quad[i].Y)
+			maxY = max(maxY, label.Quad[i].Y)
+		}
+		left = max(int64(math.Floor(float64(minX*scale))), left)
+		top = max(int64(math.Floor(float64(minY*scale))), top)
+		right = min(int64(math.Ceil(float64(maxX*scale))), right)
+		bottom = min(int64(math.Ceil(float64(maxY*scale))), bottom)
+	}
 	if label.Clipped {
 		left = max(int64(math.Floor(float64(label.Clip.X*scale))), left)
 		top = max(int64(math.Floor(float64(label.Clip.Y*scale))), top)
 		right = min(int64(math.Ceil(float64((label.Clip.X+label.Clip.Width)*scale))), right)
 		bottom = min(int64(math.Ceil(float64((label.Clip.Y+label.Clip.Height)*scale))), bottom)
 	}
-	if len(label.Runs) > 0 && len(label.Bitmap) == 0 {
+	if !label.HasQuad && len(label.Runs) > 0 && len(label.Bitmap) == 0 {
 		// Grid textures reserve columns beyond the visible row. Match the edge
 		// of the exact-width texture, including its whole-pixel placement.
 		x := int64(platform.DevicePosition(label.X, label.OriginX, scale))
@@ -976,6 +1138,7 @@ func (textState *vulkanText) destroyPipeline(renderer *Renderer) {
 
 func (textState *vulkanText) close(renderer *Renderer) {
 	textState.destroyPipeline(renderer)
+	textState.closeVertexBuffer(renderer)
 	textState.staging.close(renderer)
 	for index := range textState.labels {
 		textState.labels[index].closeImage(renderer)
@@ -1006,6 +1169,7 @@ func (textState *vulkanText) close(renderer *Renderer) {
 // the next time the textures are made.
 func (textState *vulkanText) release(renderer *Renderer) {
 	textState.destroyPipeline(renderer)
+	textState.closeVertexBuffer(renderer)
 	textState.staging.close(renderer)
 	for index := range textState.labels {
 		textState.labels[index].closeImage(renderer)

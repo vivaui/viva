@@ -237,6 +237,10 @@ func (renderer *renderer) drawSharedTexture(label *labelTexture, scale float32, 
 	frame.Bounds = [4]float32{float32(x) / scale, float32(y) / scale, float32(w) / scale, float32(h) / scale}
 	frame.TextShape = [4]float32{l.Width, l.Height, l.ImageRadius, l.ImageFade}
 	frame.TextMode = 0
+	if l.HasQuad {
+		frame.TextShape[2] = 0
+		frame.TextMode, frame.TextQuad, frame.TextTint = quadTextFrame(l)
+	}
 	if err := renderer.writeFrame(frame); err != nil {
 		return err
 	}

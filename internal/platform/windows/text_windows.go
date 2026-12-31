@@ -275,6 +275,7 @@ func (label *labelTexture) window(scale float32, viewport int) (skip, width int,
 	if label.label.Color.Alpha <= 0 && len(label.label.Bitmap) == 0 && len(label.label.Runs) == 0 {
 		return 0, 0, false
 	}
+	scale = platform.LabelRasterScale(&label.label, scale)
 	full := int(math.Ceil(float64(label.label.Width * scale)))
 	if label.label.Mono && len(label.label.Runs) > 0 {
 		full = min(full, gridInkWidth(label.label.Runs, label.label.CellWidth, scale))
@@ -292,7 +293,7 @@ func (label *labelTexture) window(scale float32, viewport int) (skip, width int,
 			return skip, width, ok
 		}
 	}
-	if !label.label.Clipped || label.label.Mono || len(label.label.Runs) > 0 {
+	if !label.label.Clipped || label.label.HasQuad || label.label.Mono || len(label.label.Runs) > 0 {
 		return 0, full, full > 0
 	}
 	x, _ := label.pixelOrigin(scale)
@@ -324,7 +325,7 @@ func gridInkWidth(runs []gfx.TextRun, cellWidth, scale float32) int {
 }
 
 func (label *labelTexture) update(next platform.TextLabel) {
-	if labelContentChanged(label.label, next) {
+	if labelContentChanged(label.label, next) || label.label.HasQuad != next.HasQuad || (next.HasQuad && label.label.Width != next.Width) {
 		label.stale = true
 	}
 	// The runs belong to the caller's frame; keep a copy for the next comparison.
@@ -400,7 +401,8 @@ func (renderer *renderer) rasterize(label *labelTexture, scale float32, viewport
 		return nil
 	}
 	skip, width, ok := label.window(scale, viewport)
-	height := int(math.Ceil(float64(label.label.Height * scale)))
+	rasterScale := platform.LabelRasterScale(&label.label, scale)
+	height := int(math.Ceil(float64(label.label.Height * rasterScale)))
 	if ok && len(label.label.Bitmap) > 0 {
 		width, height = platform.BitmapTextureExtent(label.label, scale)
 	}
@@ -423,8 +425,9 @@ func (renderer *renderer) rasterize(label *labelTexture, scale float32, viewport
 			return err
 		}
 		// ClearType blends per channel with what is under the text: a window's back
-		// buffer is opaque unless it is composed over a native material.
-		pixels, label.lcd, err = rasterizer.rasterize(label.label, scale, width, height, renderer.allowClearType(), skip)
+		// buffer is opaque unless it is composed over a native material. Warped
+		// labels cannot use RGB subpixel layout, so always rasterize grayscale.
+		pixels, label.lcd, err = rasterizer.rasterize(label.label, rasterScale, width, height, renderer.allowClearType() && !label.label.HasQuad, skip)
 		if err != nil {
 			return err
 		}

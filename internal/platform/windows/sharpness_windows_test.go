@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/internal/framebuild"
 	"github.com/vivaui/viva/internal/platform"
 )
 
@@ -141,5 +142,74 @@ func TestScaleOverrideSnapsToQuartersAndNeverShrinks(t *testing.T) {
 		if _, ok := scaleOverride(value); ok {
 			t.Errorf("VIVA_SCALE=%q was accepted", value)
 		}
+	}
+}
+
+// bottomInkRow returns the lowest device row with visible ink in [x0, x1).
+func bottomInkRow(pixels *image.RGBA, x0, x1 int) int {
+	bottom := -1
+	for y := 0; y < pixels.Bounds().Dy(); y++ {
+		for x := x0; x < x1; x++ {
+			c := pixels.RGBAAt(x, y)
+			if int(c.R)+int(c.G)+int(c.B) > 90 {
+				if y > bottom {
+					bottom = y
+				}
+			}
+		}
+	}
+	return bottom
+}
+
+// At 150% DPI, rendering 11pt (height 18) next to 11.5pt (height 18.5) through
+// framebuild must keep their inked baselines aligned in Baseline mode and avoid
+// a 2px jump in Center mode.
+func TestHalfPointSizesKeepConsistentBaselineAt150Percent(t *testing.T) {
+	const scale = 1.5
+	white := gfx.Color{Red: 1, Green: 1, Blue: 1, Alpha: 1}
+	measureRenderedBottoms := func(y11, y115 float32) (b0, b1, b2 int) {
+		var canvas gfx.Canvas
+		canvas.SetPixelScale(scale)
+		canvas.Label("HH", gfx.Rect{X: 8, Y: y11, Width: 32, Height: 18}, gfx.TextStyle{Size: 11, Color: white})
+		canvas.Label("HH", gfx.Rect{X: 48, Y: y115, Width: 32, Height: 18.5}, gfx.TextStyle{Size: 11.5, Color: white})
+		canvas.Label("HH", gfx.Rect{X: 88, Y: y11, Width: 32, Height: 18}, gfx.TextStyle{Size: 11, Color: white})
+		builder := framebuild.New(&canvas)
+		if _, err := builder.Build(); err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+		offscreen := newOffscreen(t, 140, 48, scale)
+		pixels := renderScene(t, offscreen, nil, builder.Labels())
+		b0 = bottomInkRow(pixels, 10, 60)
+		b1 = bottomInkRow(pixels, 70, 120)
+		b2 = bottomInkRow(pixels, 130, 180)
+		if b0 < 0 || b1 < 0 || b2 < 0 {
+			t.Fatalf("missing inked glyphs: b0=%d b1=%d b2=%d", b0, b1, b2)
+		}
+		return b0, b1, b2
+	}
+
+	// Baseline alignment with snapped common baseline across both clean and
+	// half-pixel boundary starts (such as 0.333 at 150%): all three labels
+	// must land on the exact same physical row.
+	var canvas gfx.Canvas
+	canvas.SetPixelScale(scale)
+	lb11 := canvas.LabelBaseline(gfx.Rect{Height: 18}, gfx.TextStyle{Size: 11})
+	lb115 := canvas.LabelBaseline(gfx.Rect{Height: 18.5}, gfx.TextStyle{Size: 11.5})
+	for _, start := range []float32{0.333, 8} {
+		snapped := float32(int(float64(start+lb115)*float64(scale)+0.5)) / scale
+		b0, b1, b2 := measureRenderedBottoms(snapped-lb11, snapped-lb115)
+		if b0 != b1 || b0 != b2 {
+			t.Errorf("150%% Baseline start=%v rendered bottoms = (%d, %d, %d), want all equal", start, b0, b1, b2)
+		}
+	}
+
+	// Center alignment in a 26px row starting at y=4 (y11=8.0, y115=7.75):
+	// previously jumped by 2px (RoundPixel(18.5)=19 -> rows=29 -> baseline=21 vs 19).
+	c0, c1, c2 := measureRenderedBottoms(8, 7.75)
+	if c0 != c2 {
+		t.Errorf("150%% Center equal 11pt bottoms = %d vs %d", c0, c2)
+	}
+	if diff := c1 - c0; diff > 1 || diff < -1 {
+		t.Errorf("150%% Center 11pt (%d) vs 11.5pt (%d) jumped by %d physical px", c0, c1, diff)
 	}
 }

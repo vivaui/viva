@@ -3,6 +3,7 @@
 package web
 
 import (
+	"math"
 	"syscall/js"
 	"testing"
 
@@ -87,17 +88,28 @@ func BenchmarkBrowserHit(b *testing.B) {
 	}
 }
 
-func TestTabularRulerAfterFontChange(t *testing.T) {
+func TestTabularNumsUsesDefaultBrowserNumerals(t *testing.T) {
 	doc := js.Global().Get("document")
 	if !doc.Truthy() {
 		t.Skip("requires a DOM")
 	}
-	m := domMeasurer{document: doc}
-	for _, size := range []float32{16, 20} {
-		m.RectsFace("123", gfx.TextStyle{Size: size, TabularNums: true}, false, nil, nil, nil)
-		if got := js.Global().Call("getComputedStyle", m.ruler).Get("fontVariantNumeric").String(); got != "tabular-nums" {
-			t.Errorf("size %v: %s", size, got)
-		}
+	measurer := newDOMMeasurer(doc)
+	engine := lineengine.New(measurer)
+	const value = "11111"
+	style := gfx.TextStyle{Size: 36, TabularNums: true}
+	width := engine.WidthFace(value, style)
+	caret := engine.CaretFace(value, style, len(value))
+	selection := engine.SelectionFace(nil, value, style, 0, len(value))
+	defer measurer.ruler.Call("remove")
+
+	if got := js.Global().Call("getComputedStyle", measurer.ruler).Get("fontVariantNumeric").String(); got != "normal" {
+		t.Errorf("ruler numeral style = %q, want normal", got)
 	}
-	m.ruler.Call("remove")
+	if width <= 0 || math.Abs(float64(caret-width)) > 0.5 || len(selection) != 1 || math.Abs(float64(selection[0].Width-width)) > 0.5 {
+		t.Fatalf("tabular width=%v caret=%v selection=%v, want one consistent line", width, caret, selection)
+	}
+	style.TabularNums = false
+	if plain := engine.WidthFace(value, style); width != plain {
+		t.Errorf("tabular width = %v, default width = %v", width, plain)
+	}
 }

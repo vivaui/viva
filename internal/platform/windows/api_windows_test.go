@@ -50,7 +50,7 @@ func TestNativeStructureABI(t *testing.T) {
 		{"DWRITE_LINE_METRICS", unsafe.Sizeof(lineMetrics{}), 24},
 		{"DWRITE_TEXT_METRICS", unsafe.Sizeof(textMetrics{}), 36},
 		{"rectangle shader instance", unsafe.Sizeof(rectangleInstance{}), rectangleInstanceBytes},
-		{"frame shader constants", unsafe.Sizeof(frameConstants{}), 80},
+		{"frame shader constants", unsafe.Sizeof(frameConstants{}), 208},
 		{"DEVMODEW", unsafe.Sizeof(displayMode{}), 220},
 	} {
 		if layout.size != layout.want {
@@ -75,6 +75,8 @@ func TestNativeStructureABI(t *testing.T) {
 		{"textColor", unsafe.Offsetof(frameConstants{}.TextColor), 32},
 		{"textShape", unsafe.Offsetof(frameConstants{}.TextShape), 48},
 		{"pixelSize", unsafe.Offsetof(frameConstants{}.PixelSize), 64},
+		{"textQuad", unsafe.Offsetof(frameConstants{}.TextQuad), 80},
+		{"textTint", unsafe.Offsetof(frameConstants{}.TextTint), 144},
 	} {
 		if field.offset != field.want {
 			t.Errorf("frame shader %s offset = %d, want %d", field.name, field.offset, field.want)

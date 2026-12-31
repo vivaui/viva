@@ -173,9 +173,8 @@ type TextStyle struct {
 	Italic bool
 	// TabularNums enables OpenType tabular numerals (tnum) so digits share a uniform
 	// advance width and columns of numbers stay aligned. CoreText, DirectWrite, Pango
-	// and ReferenceTextEngine apply it natively. On Web, the DOM ruler sets
-	// font-variant-numeric: tabular-nums where supported, while Canvas 2D ctx.font
-	// does not apply OpenType tnum natively.
+	// and ReferenceTextEngine support it. Web uses the font's default numeral style
+	// for drawing, measurement, and editing geometry.
 	TabularNums bool
 	Color       Color
 	// Face selects a proportional family without changing the interface font.

@@ -116,7 +116,8 @@ func (cache *labelPictureCache) store(picture *labelPicture) {
 
 func (renderer *renderer) pictureKey(label *labelTexture, scale float32, skip, width, height int) (labelPictureKey, bool) {
 	value := label.label
-	if renderer.noLabelPictures || value.Value == "" || value.Mono || len(value.Runs) != 0 || len(value.Bitmap) != 0 {
+	// Picture caching crops transparent margins, but quad UVs need the full source.
+	if renderer.noLabelPictures || value.HasQuad || value.Value == "" || value.Mono || len(value.Runs) != 0 || len(value.Bitmap) != 0 {
 		return labelPictureKey{}, false
 	}
 	key := labelPictureKey{
@@ -125,7 +126,7 @@ func (renderer *renderer) pictureKey(label *labelTexture, scale float32, skip, w
 		width: width, height: height, skip: skip, baseline: platform.TextBaseline(value, height, scale),
 		fontGeneration: value.FontGeneration, nativeGeneration: sharedEngine.FontGeneration(),
 		renderingGeneration: renderer.textGeneration,
-		allowLCD:            renderer.allowClearType(),
+		allowLCD:            renderer.allowClearType() && !value.HasQuad,
 	}
 	return key, key == key
 }

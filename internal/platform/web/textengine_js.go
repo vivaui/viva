@@ -15,8 +15,9 @@ import (
 // measureText, which is what fillText draws. The extent of each grapheme cluster comes
 // from a DOM Range over a hidden element in the same font and direction: the browser's
 // own shaping, ligature carets and bidirectional order, which measureText cannot give.
-// Both set their font only when it changes, and the Range is only used the first time a
-// caret, selection or click asks about a line.
+// Canvas 2D cannot request OpenType tnum through ctx.font, so the ruler also uses
+// the font's default numerals. Both set their font only when it changes, and a
+// line uses the Range the first time it needs a caret, selection or hit test.
 type domMeasurer struct {
 	document      js.Value
 	context       js.Value // Canvas 2D context of an off-screen canvas
@@ -24,13 +25,12 @@ type domMeasurer struct {
 	font          string
 	rtl           bool
 
-	ruler        js.Value // hidden element, created on first use
-	node         js.Value // its text node
-	span         js.Value // reusable Range
-	rulerFont    string
-	rulerRTL     bool
-	rulerTabular bool
-	rulerValue   string
+	ruler      js.Value // hidden element, created on first use
+	node       js.Value // its text node
+	span       js.Value // reusable Range
+	rulerFont  string
+	rulerRTL   bool
+	rulerValue string
 
 	invalidate func()
 	listener   js.Func
@@ -176,16 +176,6 @@ func (measurer *domMeasurer) RectsFace(value string, style gfx.TextStyle, rtl bo
 	if font := cssFaceFont(style.Size, style.Weight, style.Italic, style.Face); font != measurer.rulerFont {
 		measurer.ruler.Get("style").Set("font", font)
 		measurer.rulerFont = font
-		// The CSS font shorthand also resets font-variant-numeric.
-		measurer.rulerTabular = false
-	}
-	if style.TabularNums != measurer.rulerTabular {
-		variant := "normal"
-		if style.TabularNums {
-			variant = "tabular-nums"
-		}
-		measurer.ruler.Get("style").Set("fontVariantNumeric", variant)
-		measurer.rulerTabular = style.TabularNums
 	}
 	if rtl != measurer.rulerRTL || measurer.rulerValue == "" {
 		direction := "ltr"

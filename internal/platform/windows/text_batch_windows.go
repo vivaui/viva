@@ -251,7 +251,7 @@ func (renderer *renderer) prepareLabels(scale float32, viewport int) error {
 			continue
 		}
 		label := &renderer.labels[index]
-		if label.label.Width <= 0 || label.label.Height <= 0 || label.label.Value == "" ||
+		if label.label.HasQuad || label.label.Width <= 0 || label.label.Height <= 0 || label.label.Value == "" ||
 			len(label.label.Bitmap) > 0 {
 			continue
 		}

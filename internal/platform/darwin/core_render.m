@@ -582,6 +582,7 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
 - (BOOL)rebuildWithDevice:(id<MTLDevice>)device scale:(CGFloat)scale viewport:(CGSize)viewport grid:(VivaGridCache *)grid;
 - (void)drawRunsInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale grid:(VivaGridCache *)grid;
 - (void)drawInContext:(CGContextRef)context pixelScale:(CGFloat)pixelScale grid:(VivaGridCache *)grid;
+- (void)syncTextQuadHeight;
 @end
 
 @implementation VivaTextLayer
@@ -798,6 +799,23 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
             _tint[index] *= alpha;
         }
     }
+    [self syncTextQuadHeight];
+}
+
+// syncTextQuadHeight keeps a non-warped text quad as tall as its rasterized
+// texture in logical points so fractional line heights (e.g. 18.5 at 1x) keep
+// a 1:1 texel-to-pixel mapping, matching the other GPU backends.
+- (void)syncTextQuadHeight {
+    if (_hasQuad || _bitmap != nil || _shared || _texture == nil || _lastScale <= 0) {
+        return;
+    }
+    CGFloat pixelScale = ceil(_lastScale);
+    if (pixelScale <= 0) {
+        return;
+    }
+    float bottom = (float)(_frame.origin.y + (CGFloat)_texture.height / pixelScale);
+    _quad[5] = bottom;
+    _quad[7] = bottom;
 }
 
 // updateSharedFromConfig takes the latest surface of a shared-texture label:
@@ -844,6 +862,7 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
 
 - (void)updateFrame:(CGRect)frame {
     _frame = frame;
+    [self syncTextQuadHeight];
 }
 
 - (BOOL)forceTextureRebuildWithDevice:(id<MTLDevice>)device scale:(CGFloat)scale viewport:(CGSize)viewport {
@@ -942,6 +961,7 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
     if (_texture != nil && (_bitmap != nil
             ? !viva_bitmap_extent_stale(_textureWidth, wantWidth) && !viva_bitmap_extent_stale(_textureHeight, wantHeight)
             : _lastScale == scale)) {
+        [self syncTextQuadHeight];
         return YES;
     }
     if (_bitmap != nil) {
@@ -1089,6 +1109,7 @@ static VivaGridShape viva_grid_shape(VivaGridCache *cache, const unsigned char *
     _windowLeft = windowLeft;
     _windowRight = windowRight;
     _windowPixelScale = widthScale;
+    [self syncTextQuadHeight];
     return YES;
 }
 
@@ -1455,8 +1476,8 @@ int viva_label_bitmap(
         if (layer == nil) {
             return 2;
         }
-        CGFloat pixelScale = MAX(1.0, ceil(scale));
-        CGFloat widthScale = [layer rasterWidthScale:scale];
+        // The CPU caller already sized the source bitmap at this scale.
+        // Metal's destination-dependent compression would shrink its ink twice.
         memset(pixels, 0, width * height * 4);
         CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
         CGContextRef context = CGBitmapContextCreate(
@@ -1468,12 +1489,11 @@ int viva_label_bitmap(
             [layer release];
             return 1;
         }
-        viva_prepare_text_context(context, pixelScale);
-        CGContextScaleCTM(context, widthScale / pixelScale, 1);
+        viva_prepare_text_context(context, scale);
         if (skip > 0) {
-            CGContextTranslateCTM(context, -(CGFloat)skip / widthScale, 0);
+            CGContextTranslateCTM(context, -(CGFloat)skip / scale, 0);
         }
-        [layer drawInContext:context pixelScale:pixelScale grid:NULL];
+        [layer drawInContext:context pixelScale:scale grid:NULL];
         CGContextRelease(context);
         [layer release];
         return 0;

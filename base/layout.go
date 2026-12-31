@@ -512,14 +512,29 @@ func (f *Frame) solveAcross(n *Node, First, stop int32, axis int, start, avail f
 		}
 	}
 	var line float32 // the baseline children are lined up on, from the top
+	hasBaseline := false
 	if axis == AxisY && (n.Dir == row || n.Dir == flow) {
 		for c := First; c != stop; c = f.Nodes[c].Next {
 			child := &f.Nodes[c]
 			if child.alignOn(n) == Baseline {
 				f.measureBaseline(child)
 				line = max(line, child.Margin[0]+child.Baseline)
+				hasBaseline = true
 			}
 		}
+	}
+	baselineY := start + line
+	if hasBaseline {
+		scale := float64(1)
+		if f.Surface != nil {
+			if s := float64(f.Surface.PixelScale()); s > 0 {
+				scale = s
+			}
+		}
+		// Snap the shared baseline once to a whole device row so each label
+		// placed at baselineY - child.Baseline lands on a whole device pixel
+		// and never splits across a half-pixel rounding boundary.
+		baselineY = float32(math.Floor((float64(start)+float64(line))*scale+0.5) / scale)
 	}
 	for c := First; c != stop; c = f.Nodes[c].Next {
 		child := &f.Nodes[c]
@@ -527,7 +542,7 @@ func (f *Frame) solveAcross(n *Node, First, stop int32, axis int, start, avail f
 		ms, me := child.marginOn(axis)
 		if align == Baseline && axis == AxisY && (n.Dir == row || n.Dir == flow) {
 			*extent(&child.Rect, axis) = clamp(child.Pref[axis], child.MinS[axis], f.maxOn(child, axis, avail))
-			*origin(&child.Rect, axis) = start + line - child.Baseline
+			*origin(&child.Rect, axis) = baselineY - child.Baseline
 			continue
 		}
 		size := crossSize(child, axis, avail-ms-me, align, f.maxOn(child, axis, avail-ms-me))

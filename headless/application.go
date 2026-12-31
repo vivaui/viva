@@ -26,21 +26,23 @@ type fullscreenRequest struct {
 
 type applicationWindow struct {
 	minimizeRequest   atomic.Bool
+	maximizeOnShow    atomic.Bool
 	document          app.DocumentIdentity
 	fullscreen        atomic.Bool
 	fullscreenRequest atomic.Pointer[fullscreenRequest]
 	// sizeRequest is the content size SetSize queued for the loop, or nil.
-	sizeRequest  atomic.Pointer[[2]int32]
-	invalidator  *app.Invalidator
-	id           uint64
-	title        string
-	icon         app.WindowIcon
-	watermark    platform.Watermark
-	panel        bool
-	notification bool
-	hidden       bool
-	session      *Session
-	closed       func()
+	sizeRequest    atomic.Pointer[[2]int32]
+	invalidator    *app.Invalidator
+	id             uint64
+	title          string
+	icon           app.WindowIcon
+	watermark      platform.Watermark
+	panel          bool
+	notification   bool
+	hidden         bool
+	startMaximized bool
+	session        *Session
+	closed         func()
 	// closeRequest is the application's OnCloseRequest, if it set one.
 	closeRequest func(allow func())
 }
@@ -105,7 +107,13 @@ func (application *applicationSession) OpenWindow(config app.Config, canvas *gfx
 	if err != nil {
 		return nil, err
 	}
-	entry := &applicationWindow{icon: config.Icon, watermark: watermark}
+	entry := &applicationWindow{
+		icon: config.Icon, watermark: watermark, hidden: config.StartHidden,
+		startMaximized: config.StartHidden && config.Maximized,
+	}
+	if entry.startMaximized {
+		config.Maximized = false
+	}
 	if config.Invalidator == nil {
 		config.Invalidator = &app.Invalidator{}
 	}
@@ -118,6 +126,11 @@ func (application *applicationSession) OpenWindow(config app.Config, canvas *gfx
 		}
 	}
 	config.OnWake = func() {
+		if entry.maximizeOnShow.Swap(false) {
+			if err := entry.session.driver.SetMaximized(true); err != nil {
+				panic(err)
+			}
+		}
 		if entry.minimizeRequest.Swap(false) {
 			if err := entry.session.driver.SetMinimized(true); err != nil {
 				panic(err)
@@ -159,7 +172,9 @@ func (application *applicationSession) OpenWindow(config app.Config, canvas *gfx
 	entry.id, entry.title, entry.panel, entry.session, entry.closed, entry.closeRequest = id, config.Title, config.WindowMode == app.WindowPanel, session, closed, config.OnCloseRequest
 	entry.notification = config.WindowMode == app.WindowNotification
 	application.windows[id] = entry
-	if !entry.notification || application.active == 0 {
+	// Keep an existing command target when an off-screen window opens.
+	// With one window, the protocol can still inspect it while hidden.
+	if application.active == 0 || (!entry.notification && !entry.hidden) {
 		application.active = id
 	}
 	application.mu.Unlock()
@@ -323,12 +338,22 @@ func (window *headlessWindow) Fullscreen() bool {
 
 func (application *applicationSession) setHidden(id uint64, hidden bool) {
 	application.mu.Lock()
-	defer application.mu.Unlock()
-	if window := application.windows[id]; window != nil {
+	window := application.windows[id]
+	var wake *app.Invalidator
+	if window != nil {
 		window.hidden = hidden
 		if !hidden && !window.notification {
 			application.active = id
+			if window.startMaximized {
+				window.startMaximized = false
+				window.maximizeOnShow.Store(true)
+				wake = window.invalidator
+			}
 		}
+	}
+	application.mu.Unlock()
+	if wake != nil {
+		wake.Invalidate()
 	}
 }
 
