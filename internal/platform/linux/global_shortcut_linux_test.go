@@ -9,6 +9,30 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+func TestGlobalShortcutUsesUnshiftedPunctuation(t *testing.T) {
+	// The French AZERTY semicolon key has period at level two. A second
+	// group can offer period unshifted, and AltGr brackets are not base keys.
+	keymap := &xcbKeymap{
+		first: 8, last: 9, perKeycode: 8,
+		keysyms: []uint32{
+			';', '.', 0, 0, '[', 0, 0, 0,
+			':', '/', '.', '>', 0, 0, 0, 0,
+		},
+	}
+	for _, tc := range []struct {
+		symbol uint32
+		want   uint8
+	}{{';', 8}, {'.', 9}, {'/', 0}, {'[', 0}} {
+		if got := shortcutKeycode(keymap, tc.symbol); got != tc.want {
+			t.Errorf("keycode for %q = %d, want %d", rune(tc.symbol), got, tc.want)
+		}
+	}
+	keymap.keysyms[10] = 0
+	if got := shortcutKeycode(keymap, '.'); got != 0 {
+		t.Fatalf("shifted-only period resolved to keycode %d", got)
+	}
+}
+
 func TestGlobalShortcutRepeatPairsDoNotRetrigger(t *testing.T) {
 	var state shortcutKeyState
 	if !state.event(xcbKeyPress, 1) || state.event(xcbKeyPress, 2) {
