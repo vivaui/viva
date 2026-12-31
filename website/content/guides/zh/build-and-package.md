@@ -126,7 +126,7 @@ macOS 上 `viva package` 可以替你签名和公证。只有给了身份才签�
 
 | 变量 | 含义 |
 | --- | --- |
-| `APPLE_SIGNING_IDENTITY` | 用来签名的身份（`Developer ID Application: …` 或其哈希）；`-` 表示 ad hoc 签名，只有构建它的这台 Mac 认。`--sign-identity` 可覆盖 |
+| `APPLE_SIGNING_IDENTITY` | 用来签名的身份（`Developer ID Application: …` 或其哈希）；`-` 表示 ad hoc 签名，只有构建它的这台 Mac 认（用 `--file` 带动态库时不启用 hardened runtime，否则它会拒绝加载该库）。`--sign-identity` 可覆盖 |
 | `APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD` | base64 的 `.p12`，导入到它自己的临时钥匙串，给 CI 机器用；没指定身份时就用其中的身份 |
 | `APPLE_NOTARY_PROFILE` | 由 `xcrun notarytool store-credentials` 创建的配置 |
 | `APPLE_API_KEY`、`APPLE_API_KEY_ID`、`APPLE_API_ISSUER` | App Store Connect API 密钥（`.p8` 的路径） |

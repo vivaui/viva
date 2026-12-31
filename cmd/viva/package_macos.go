@@ -94,6 +94,7 @@ func packageDarwin(request packageRequest) error {
 		// The code inside a bundle is signed before the bundle, whose signature covers it.
 		for _, file := range files {
 			if strings.HasPrefix(file.Destination, "Frameworks/") {
+				signing.libraries = true
 				if err := signing.signPath(runSigningTool, filepath.Join(result.Path, "Contents", file.Destination), false); err != nil {
 					return err
 				}

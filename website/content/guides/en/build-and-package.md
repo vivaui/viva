@@ -126,7 +126,7 @@ On macOS `viva package` can sign and notarize for you. It signs only when an ide
 
 | Variable | Meaning |
 | --- | --- |
-| `APPLE_SIGNING_IDENTITY` | the identity to sign with (`Developer ID Application: …` or its hash); `-` signs ad hoc, which only the Mac that made it accepts. `--sign-identity` overrides it |
+| `APPLE_SIGNING_IDENTITY` | the identity to sign with (`Developer ID Application: …` or its hash); `-` signs ad hoc, which only the Mac that made it accepts (without the hardened runtime when `--file` ships a library, which that runtime would refuse). `--sign-identity` overrides it |
 | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD` | a base64 `.p12` imported into a temporary keychain of its own, for a CI machine; its identity is used if none is named |
 | `APPLE_NOTARY_PROFILE` | a profile made by `xcrun notarytool store-credentials` |
 | `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | an App Store Connect API key (path to the `.p8`) |
