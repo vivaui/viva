@@ -114,6 +114,10 @@ type Style struct {
 	SelectedRow, Reached, Marker gfx.Color
 	// Heading is the surface of the rows' headings; zero is Background.
 	Heading gfx.Color
+	// FrozenEdge is the line after the frozen columns.
+	FrozenEdge gfx.Color
+	// FrozenHeader is behind the titles of the frozen columns; Header if not set.
+	FrozenHeader gfx.Color
 }
 
 // Spec is what a grid shows and what it asks of the application, given again in
@@ -123,6 +127,9 @@ type Spec struct {
 	Label   string
 	Columns []Column
 	Rows    int
+	// Frozen is how many of the first columns stay beside the headings of the rows while
+	// the others scroll. They all scroll when there would be no room for the rest.
+	Frozen int
 	// Corner is the text over the rows' headings; empty is "#".
 	Corner string
 	// Text is the text a cell shows. It is asked only for the cells on screen,
@@ -171,6 +178,9 @@ type Spec struct {
 	// click on it. Without Resize the widths are fixed.
 	Resize func(column int, width float32)
 	Fit    func(column int)
+	// Move is a drag of a column's heading: the column from is to be where to is. Without
+	// it the columns stay in their places.
+	Move func(from, to int)
 	// PressButton is a press on a button of a heading, which was painted at rect.
 	PressButton func(column, button int, rect gfx.Rect)
 	// Menu is the context menu of the cells and the headings. A secondary press outside
@@ -218,13 +228,18 @@ type State struct {
 	resized  int
 	from     float32
 
+	// carried is a column whose heading is held, and carrying whether it has moved.
+	held     bool
+	carrying bool
+	carried  int
+
 	field   ui.Field
 	editing bool
 	edited  Area // what Commit is given
 	editAt  Cell // the cell the editor covers
 	typed   bool // the edit began by typing, which replaced the value
 	focus   bool // the next declaration gives the editor the keyboard
-	held    bool // the editor has had the keyboard
+	typing  bool // the editor has had the keyboard
 	asked   Cell // the cell Edit asked for, while asking
 	asking  bool
 	// choices are what the cell at editAt can be set to while a list of them is open.
@@ -260,19 +275,57 @@ func (g *State) CellRect(cell Cell) (gfx.Rect, bool) {
 		return gfx.Rect{}, false
 	}
 	r := g.rectOf(cell)
-	if r.X+r.Width <= g.body.X+g.style.HeadingWidth || r.X >= g.body.X+g.body.Width ||
+	if r.X+r.Width <= g.body.X+g.fixed(cell.Column) || r.X >= g.body.X+g.body.Width ||
 		r.Y+r.Height <= g.body.Y || r.Y >= g.body.Y+g.body.Height {
 		return gfx.Rect{}, false
 	}
 	return r, true
 }
 
-func (g *State) rectOf(cell Cell) gfx.Rect {
-	left := g.lefts[cell.Column]
+// HeadingRect is where the heading of a column is, in window coordinates.
+func (g *State) HeadingRect(column int) gfx.Rect {
 	return gfx.Rect{
-		X: g.body.X + left - g.Scroll.OffsetX, Y: g.body.Y + g.rowTop(cell.Row),
-		Width: g.lefts[cell.Column+1] - left, Height: g.style.RowHeight,
+		X: g.columnX(column), Y: g.bounds.Y,
+		Width: g.lefts[column+1] - g.lefts[column], Height: g.style.HeaderHeight,
 	}
+}
+
+func (g *State) rectOf(cell Cell) gfx.Rect {
+	return gfx.Rect{
+		X: g.columnX(cell.Column), Y: g.body.Y + g.rowTop(cell.Row),
+		Width: g.lefts[cell.Column+1] - g.lefts[cell.Column], Height: g.style.RowHeight,
+	}
+}
+
+// frozen is how many columns do not scroll: those of the spec, unless they would leave
+// no room for the others.
+func (g *State) frozen() int {
+	count := min(max(g.spec.Frozen, 0), len(g.spec.Columns))
+	if count > 0 && g.lefts[count] > g.Scroll.ViewportWidth-minScrolled && g.Scroll.ViewportWidth > 0 {
+		return 0
+	}
+	return count
+}
+
+// minScrolled is the least room for the columns that scroll.
+const minScrolled = 60
+
+// fixed is what covers a column from the left of the grid: the headings, and for one that
+// scrolls the frozen columns too.
+func (g *State) fixed(column int) float32 {
+	if frozen := g.frozen(); column >= frozen {
+		return g.lefts[frozen]
+	}
+	return g.style.HeadingWidth
+}
+
+// columnX is where a column starts in window coordinates.
+func (g *State) columnX(column int) float32 {
+	x := g.body.X + g.lefts[column]
+	if column >= g.frozen() {
+		x -= g.Scroll.OffsetX
+	}
+	return x
 }
 
 // rowTop is a row's top from the top of the body. It is worked out in float64:
@@ -301,9 +354,12 @@ func (g *State) RevealColumn(column int) {
 	if g.measure(); column < 0 || column+1 >= len(g.lefts) {
 		return
 	}
+	if column < g.frozen() {
+		return
+	}
 	left, right := g.lefts[column], g.lefts[column+1]
-	if left < g.Scroll.OffsetX+g.style.HeadingWidth {
-		g.Scroll.ScrollToX(left - g.style.HeadingWidth)
+	if fixed := g.fixed(column); left < g.Scroll.OffsetX+fixed {
+		g.Scroll.ScrollToX(left - fixed)
 	} else if right > g.Scroll.OffsetX+g.Scroll.ViewportWidth {
 		g.Scroll.ScrollToX(right - g.Scroll.ViewportWidth)
 	}
@@ -457,7 +513,7 @@ func (g *State) begin(cell Cell, target Area, value string, typed bool) {
 		}
 	}
 	g.editing, g.editAt, g.edited, g.typed = true, cell, target, typed
-	g.focus, g.held = true, false
+	g.focus, g.typing = true, false
 	g.field.SetText(value)
 	editor := g.field.GetEditor()
 	end := editor.RuneCount()
@@ -505,7 +561,7 @@ func (g *State) finish(keep bool) {
 	if !g.editing {
 		return
 	}
-	g.editing, g.focus, g.held = false, false, false
+	g.editing, g.focus, g.typing = false, false, false
 	if keep {
 		g.spec.Commit(g.edited, g.field.Text())
 	}
@@ -518,7 +574,7 @@ func (g *State) declareEditor() {
 		return
 	}
 	cell := g.rectOf(g.editAt)
-	left, header := g.style.HeadingWidth, g.style.HeaderHeight
+	left, header := g.fixed(g.editAt.Column), g.style.HeaderHeight
 	ui.Stack().Absolute().Left(left).Top(header).Width(g.body.Width - left).Height(g.body.Height).Clip().Children(func() {
 		line, fill := g.style.EditLine, g.style.Background
 		if g.typed {
@@ -537,8 +593,8 @@ func (g *State) declareEditor() {
 		}
 	})
 	if g.field.HasEditFocus() {
-		g.held = true
-	} else if g.held {
+		g.typing = true
+	} else if g.typing {
 		// This paint delivers no event, so the edit is applied here, and the next
 		// one declares the page with it.
 		g.finish(true)
@@ -549,7 +605,7 @@ func (g *State) declareEditor() {
 // declareChoices frames the cell and lists what it can be set to under it.
 func (g *State) declareChoices() {
 	cell := g.rectOf(g.editAt)
-	left, header := g.style.HeadingWidth, g.style.HeaderHeight
+	left, header := g.fixed(g.editAt.Column), g.style.HeaderHeight
 	ui.Stack().Absolute().Left(left).Top(header).Width(g.body.Width - left).Height(g.body.Height).Clip().Children(func() {
 		ui.Column().Absolute().Left(cell.X-g.body.X-left).Top(cell.Y-g.body.Y).Width(cell.Width).Height(cell.Height).
 			Border(2, g.style.EditLine)
@@ -701,16 +757,26 @@ func (g *State) cellAt(at gfx.Point, clamped bool) (Cell, bool) {
 	if !clamped && (at.X < left || at.X >= right || at.Y < top || at.Y >= bottom) {
 		return Cell{}, false
 	}
-	x := min(max(at.X, left), right-1) - g.body.X + g.Scroll.OffsetX
 	y := float64(min(max(at.Y, top), bottom-1)-g.body.Y) + float64(g.Scroll.Offset)
-	cell := Cell{Row: int(y / float64(g.style.RowHeight)), Column: 0}
-	for cell.Column < columns && x >= g.lefts[cell.Column+1] {
-		cell.Column++
-	}
+	cell := Cell{Row: int(y / float64(g.style.RowHeight)), Column: g.columnAt(at.X)}
 	if !clamped && (cell.Row >= g.spec.Rows || cell.Column >= columns) {
 		return Cell{}, false
 	}
 	return Cell{min(cell.Row, g.spec.Rows-1), min(cell.Column, columns-1)}, true
+}
+
+// columnAt is the column under x, the nearest one for a point beside the columns, and the
+// number of columns for one after the last of them.
+func (g *State) columnAt(x float32) int {
+	x = min(max(x-g.body.X, g.style.HeadingWidth), g.body.Width-1)
+	if x >= g.lefts[g.frozen()] {
+		x += g.Scroll.OffsetX
+	}
+	column := 0
+	for column < len(g.spec.Columns) && x >= g.lefts[column+1] {
+		column++
+	}
+	return column
 }
 
 // headingAt is the row whose heading is under a point; clamped takes the nearest one
@@ -778,6 +844,11 @@ func (g *State) onPointer(event gfx.PointerEvent) gfx.EventResult {
 			g.spec.Resize(g.resized, g.from+at.X-g.press.X)
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
+		if g.held {
+			g.pointer = at
+			g.carrying = g.carrying || max(at.X-g.press.X, g.press.X-at.X) >= dragDistance
+			return gfx.EventResult{Handled: true, Repaint: g.carrying}
+		}
 		if !g.pressed {
 			return gfx.EventResult{Repaint: g.hoverAt(at)}
 		}
@@ -794,6 +865,14 @@ func (g *State) onPointer(event gfx.PointerEvent) gfx.EventResult {
 			g.resizing = false
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
+		if g.held {
+			g.pointer = at
+			if to := g.dropAt(); g.carrying && to != g.carried {
+				g.spec.Move(g.carried, to)
+			}
+			g.held, g.carrying = false, false
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 		if !g.pressed {
 			return gfx.EventResult{}
 		}
@@ -805,8 +884,8 @@ func (g *State) onPointer(event gfx.PointerEvent) gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: true}
 	case gfx.PointerExit:
 		// A press the system took away never gets its release.
-		changed := g.hovering || g.pressed || g.resizing
-		g.hovering, g.pressed, g.dragging, g.resizing = false, false, false, false
+		changed := g.hovering || g.pressed || g.resizing || g.held
+		g.hovering, g.pressed, g.dragging, g.resizing, g.held, g.carrying = false, false, false, false, false, false
 		return gfx.EventResult{Repaint: changed}
 	}
 	return gfx.EventResult{}
@@ -842,6 +921,10 @@ func (g *State) pressHeader(event gfx.PointerEvent) bool {
 	switch part {
 	case 0:
 		g.Selection.SelectColumn(column, event.Modifiers&ui.Primary != 0, event.Modifiers&gfx.ModifierShift != 0)
+		if g.spec.Move != nil && event.Modifiers == 0 {
+			at := gfx.Point{X: event.X, Y: event.Y}
+			g.held, g.carrying, g.carried, g.press, g.pointer = true, false, column, at, at
+		}
 	case edgePart:
 		if !event.DoubleClick() {
 			g.resizing, g.resized = true, column
@@ -855,6 +938,20 @@ func (g *State) pressHeader(event gfx.PointerEvent) bool {
 		}
 	}
 	return true
+}
+
+// dropAt is the place the carried column gets when it is let go: that of the column under
+// the pointer once the pointer is past its middle, else the place just before it.
+func (g *State) dropAt() int {
+	at := min(g.columnAt(g.pointer.X), len(g.spec.Columns)-1)
+	middle := g.columnX(at) + (g.lefts[at+1]-g.lefts[at])/2
+	switch {
+	case at > g.carried && g.pointer.X < middle:
+		at--
+	case at < g.carried && g.pointer.X > middle:
+		at++
+	}
+	return at
 }
 
 // selectForMenu selects what a context menu opened at a point is for, unless it is
@@ -910,15 +1007,20 @@ const (
 // dragScroll scrolls while a drag holds the pointer near an edge, faster the
 // nearer it is, and takes the selection along.
 func (g *State) dragScroll(canvas *gfx.Canvas) {
-	if !g.dragging {
+	if !g.dragging && !g.carrying {
 		g.stepAt = 0
 		return
 	}
-	vx := edgeVelocity(g.pointer.X, g.body.X, g.body.X+g.body.Width)
-	if g.byRow {
+	vx := edgeVelocity(g.pointer.X, g.body.X+g.lefts[g.frozen()]-g.style.HeadingWidth, g.body.X+g.body.Width)
+	vy := edgeVelocity(g.pointer.Y, g.body.Y, g.body.Y+g.body.Height)
+	if vx < 0 && g.press.X < g.body.X+g.lefts[g.frozen()] {
+		vx = 0 // a drag within the frozen columns scrolls nothing
+	}
+	if g.carrying {
+		vy = 0
+	} else if g.byRow {
 		vx = 0
 	}
-	vy := edgeVelocity(g.pointer.Y, g.body.Y, g.body.Y+g.body.Height)
 	x := min(max(g.Scroll.OffsetX+vx, 0), g.Scroll.MaxX())
 	y := min(max(g.Scroll.Offset+vy, 0), g.Scroll.Max())
 	if (vx == 0 || x == g.Scroll.OffsetX) && (vy == 0 || y == g.Scroll.Offset) {
@@ -930,7 +1032,9 @@ func (g *State) dragScroll(canvas *gfx.Canvas) {
 		seconds := float32(min(now-g.stepAt, 50*time.Millisecond).Seconds())
 		g.Scroll.ScrollToX(min(max(g.Scroll.OffsetX+vx*seconds, 0), g.Scroll.MaxX()))
 		g.scrollTo(g.Scroll.Offset + vy*seconds)
-		g.extendToPointer()
+		if g.dragging {
+			g.extendToPointer()
+		}
 	}
 	g.stepAt = now
 	canvas.RequestFrame()

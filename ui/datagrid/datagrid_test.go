@@ -28,6 +28,8 @@ type sheet struct {
 	after   ui.Field
 	deleted []int
 	pressed [2]int
+	frozen  int
+	moved   [][2]int
 	menu    []cell // what the context menu was opened on, each time
 }
 
@@ -58,7 +60,8 @@ func (s *sheet) text(c cell) string {
 func (s *sheet) view() {
 	ui.Column().Fill().Children(func() {
 		s.grid.Declare(datagrid.Spec{
-			Label: "Sheet", Columns: s.columns, Rows: s.rows, Text: s.text,
+			Label: "Sheet", Columns: s.columns, Rows: s.rows, Text: s.text, Frozen: s.frozen,
+			Move:     func(from, to int) { s.moved = append(s.moved, [2]int{from, to}) },
 			Editable: func(c cell) bool { return c.Column != 7 },
 			Commit: func(area datagrid.Area, value string) {
 				s.commits = append(s.commits, area)
@@ -494,6 +497,70 @@ func TestHeaderResizesFitsAndPresses(t *testing.T) {
 	s.clickLabel("Filter")
 	if s.pressed != [2]int{0, 1} || len(s.grid.Selection.Area()) != 0 {
 		t.Fatalf("pressed %v and selected %v", s.pressed, s.grid.Selection.Area())
+	}
+}
+
+func TestFrozenColumnsStayWhileTheOthersScroll(t *testing.T) {
+	s := openSheet(t)
+	s.frozen = 2
+	s.must(s.driver.Paint())
+	first, _ := s.grid.CellRect(cell{Column: 1})
+	s.click(cell{Row: 1, Column: 1})
+	s.key(0, gfx.KeyEnd)
+	s.selects(1, 7, 1, 7)
+	if s.grid.Scroll.OffsetX == 0 {
+		t.Fatal("the grid did not scroll")
+	}
+	if now, ok := s.grid.CellRect(cell{Column: 1}); !ok || now != first {
+		t.Fatalf("the frozen column is at %v, was at %v", now, first)
+	}
+	if _, ok := s.grid.CellRect(cell{Column: 2}); ok {
+		t.Fatal("a column under the frozen ones counts as on screen")
+	}
+	s.click(cell{Row: 2, Column: 1})
+	s.selects(2, 1, 2, 1)
+	// The next column is brought out from under the frozen ones.
+	s.key(0, gfx.KeyRight)
+	s.selects(2, 2, 2, 2)
+	if r, ok := s.grid.CellRect(cell{Row: 2, Column: 2}); !ok || r.X < first.X+first.Width {
+		t.Fatalf("column 2 is at %v, under the frozen ones", r)
+	}
+	// No room is left for the others: they all scroll.
+	s.frozen = 8
+	s.grid.RevealColumn(7)
+	s.must(s.driver.Paint())
+	if _, ok := s.grid.CellRect(cell{Column: 0}); ok {
+		t.Fatal("eight frozen columns cover a window for four")
+	}
+}
+
+func TestDraggingAHeadingMovesTheColumn(t *testing.T) {
+	s := openSheet(t)
+	drag := func(from int, to float32) {
+		t.Helper()
+		r, ok := s.grid.CellRect(cell{Column: from})
+		if !ok {
+			t.Fatalf("column %d is not on screen", from)
+		}
+		x, y := r.X+20, r.Y-10
+		s.must(s.driver.Press(x, y, gfx.PointerButtonPrimary))
+		s.must(s.driver.Move(to, y))
+		s.must(s.driver.Paint())
+		s.must(s.driver.Release(to, y, gfx.PointerButtonPrimary))
+		s.must(s.driver.Paint())
+	}
+	left := func(column int) float32 {
+		r, _ := s.grid.CellRect(cell{Column: column})
+		return r.X
+	}
+	drag(0, left(0)+24) // a click that shook
+	drag(0, left(1)+30) // not past the middle of the next one
+	drag(0, left(1)+70) // past it
+	drag(2, left(0)+30) // to the front
+	drag(2, left(0)+70) // to just after the first
+	want := [][2]int{{0, 1}, {2, 0}, {2, 1}}
+	if !reflect.DeepEqual(s.moved, want) {
+		t.Fatalf("moved %v, want %v", s.moved, want)
 	}
 }
 

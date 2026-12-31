@@ -55,6 +55,8 @@ func (s Style) resolve(theme *ui.Theme) Style {
 	color(&s.Reached, s.Selected)
 	color(&s.Marker, theme.Primary)
 	color(&s.Heading, s.Background)
+	color(&s.FrozenEdge, theme.MutedForeground)
+	color(&s.FrozenHeader, s.Header)
 	return s
 }
 
@@ -97,8 +99,9 @@ func (g *State) paintRows(c *gfx.Canvas) {
 	}
 	first := int(g.Scroll.Offset / s.RowHeight)
 	end := min(int(math.Ceil(float64((g.Scroll.Offset+body.Height)/s.RowHeight))), g.spec.Rows)
-	from, to := 0, columns
-	for from < columns-1 && g.lefts[from+1]-g.Scroll.OffsetX <= s.HeadingWidth {
+	frozen := g.frozen()
+	from, to := frozen, columns
+	for from < columns-1 && g.lefts[from+1]-g.Scroll.OffsetX <= g.lefts[frozen] {
 		from++
 	}
 	for to > from+1 && g.lefts[to-1]-g.Scroll.OffsetX >= body.Width {
@@ -112,7 +115,7 @@ func (g *State) paintRows(c *gfx.Canvas) {
 		any, reaches = false, true
 	}
 	// A row ends with the last column.
-	width := min(body.Width, g.lefts[columns]-g.Scroll.OffsetX)
+	width := min(body.Width, g.end())
 	c.Clip(body)
 	for row := first; row < end; row++ {
 		y := body.Y + g.rowTop(row)
@@ -147,15 +150,46 @@ func (g *State) paintRows(c *gfx.Canvas) {
 		c.Fill(surface, s.Background)
 		c.Fill(surface, faded(fill, look.Opacity))
 		g.paintHeading(c, row, y, look, mark)
-		c.Clip(gfx.Rect{X: body.X + s.HeadingWidth, Y: body.Y, Width: max(body.Width-s.HeadingWidth, 0), Height: body.Height})
+		c.Clip(g.region(frozen, body))
 		for column := from; column < to; column++ {
+			g.paintCell(c, Cell{row, column}, y, look, mark == selectedRow)
+		}
+		c.Unclip()
+		c.Clip(gfx.Rect{X: body.X + s.HeadingWidth, Y: body.Y, Width: max(body.Width-s.HeadingWidth, 0), Height: body.Height})
+		for column := range frozen {
 			g.paintCell(c, Cell{row, column}, y, look, mark == selectedRow)
 		}
 		c.Fill(gfx.Rect{X: body.X + s.HeadingWidth, Y: y + s.RowHeight - 1, Width: width - s.HeadingWidth, Height: 1}, s.Line)
 		c.Unclip()
 	}
 	g.paintOutlines(c)
+	g.paintFrozenEdge(c, body.Y, min(g.rowTop(g.spec.Rows), body.Height))
 	c.Unclip()
+}
+
+// end is where the last column ends, from the left of the grid.
+func (g *State) end() float32 {
+	columns := len(g.spec.Columns)
+	if g.frozen() == columns {
+		return g.lefts[columns]
+	}
+	return max(g.lefts[columns]-g.Scroll.OffsetX, g.lefts[g.frozen()])
+}
+
+// region is the part of area where a column is seen.
+func (g *State) region(column int, area gfx.Rect) gfx.Rect {
+	left := g.style.HeadingWidth
+	if frozen := g.frozen(); column >= frozen {
+		left = g.lefts[frozen]
+	}
+	return gfx.Rect{X: g.body.X + left, Y: area.Y, Width: max(g.body.Width-left, 0), Height: area.Height}
+}
+
+// paintFrozenEdge rules the frozen columns off from those that scroll.
+func (g *State) paintFrozenEdge(c *gfx.Canvas, y, height float32) {
+	if frozen := g.frozen(); frozen > 0 && height > 0 {
+		c.Fill(gfx.Rect{X: g.body.X + g.lefts[frozen] - 2, Y: y, Width: 2, Height: height}, g.style.FrozenEdge)
+	}
 }
 
 // rowMark is what the selection makes of a row.
@@ -224,8 +258,7 @@ func (g *State) paintHeading(c *gfx.Canvas, row int, y float32, look RowLook, ma
 func (g *State) paintCell(c *gfx.Canvas, cell Cell, y float32, row RowLook, whole bool) {
 	s := &g.style
 	selected := !whole && g.Selection.Contains(cell)
-	left := g.lefts[cell.Column]
-	r := gfx.Rect{X: g.body.X + left - g.Scroll.OffsetX, Y: y, Width: g.lefts[cell.Column+1] - left, Height: s.RowHeight}
+	r := gfx.Rect{X: g.columnX(cell.Column), Y: y, Width: g.lefts[cell.Column+1] - g.lefts[cell.Column], Height: s.RowHeight}
 	var look Look
 	if g.spec.Look != nil {
 		look = g.spec.Look(cell)
@@ -264,14 +297,21 @@ func (g *State) paintOutlines(c *gfx.Canvas) {
 	c.Clip(cells)
 	for _, selected := range g.Selection.Area() {
 		from, to := g.rectOf(selected.From), g.rectOf(selected.To)
-		r := gfx.Rect{X: from.X, Y: from.Y, Width: to.X + to.Width - from.X, Height: to.Y + to.Height - from.Y}
+		// A block from a frozen column to one scrolled under them ends where they do.
+		right := to.X + to.Width
+		if frozen := g.frozen(); selected.From.Column < frozen && selected.To.Column >= frozen {
+			right = max(right, body.X+g.lefts[frozen])
+		}
+		r := gfx.Rect{X: from.X, Y: from.Y, Width: right - from.X, Height: to.Y + to.Height - from.Y}
 		// A side that is scrolled away is drawn at the edge, so the block still reads closed.
-		x0, x1 := max(r.X, cells.X), min(r.X+r.Width, cells.X+cells.Width)
+		x0, x1 := max(from.X, body.X+g.fixed(selected.From.Column)), min(right, cells.X+cells.Width)
 		y0, y1 := max(r.Y, cells.Y), min(r.Y+r.Height, cells.Y+cells.Height)
 		if selected.Cells() == 1 {
 			r.Width--
 			if x1 > x0 && y1 > y0 {
+				c.Clip(g.region(selected.From.Column, cells))
 				c.RoundedOutline(r, 0, 1, s.Outline)
+				c.Unclip()
 			}
 		} else if x1-x0 >= 2 && y1-y0 >= 2 {
 			line := s.Outline
@@ -393,7 +433,7 @@ const (
 
 // buttonRect is where a button of a column's heading is painted.
 func (g *State) buttonRect(column, button int) gfx.Rect {
-	left := g.body.X + g.lefts[column+1] - g.Scroll.OffsetX - 1 - headerPad
+	left := g.columnX(column) + g.lefts[column+1] - g.lefts[column] - 1 - headerPad
 	left -= float32(len(g.spec.Columns[column].Buttons)-button)*(buttonSize+headerGap) - headerGap
 	line := g.style.FontSize + 3
 	return gfx.Rect{X: left, Y: g.body.Y - g.style.HeaderHeight + headerTop + (line-buttonSize)/2, Width: buttonSize, Height: buttonSize}
@@ -403,18 +443,20 @@ func (g *State) paintHeader(c *gfx.Canvas, r gfx.Rect) {
 	s := &g.style
 	header := gfx.Rect{X: r.X, Y: r.Y, Width: r.Width, Height: s.HeaderHeight}
 	c.Clip(header)
-	width := min(g.body.Width, g.lefts[len(g.spec.Columns)]-g.Scroll.OffsetX)
+	width := min(g.body.Width, g.end())
 	c.Fill(gfx.Rect{X: r.X, Y: r.Y, Width: width, Height: s.HeaderHeight}, s.Header)
-	columns := gfx.Rect{X: r.X + s.HeadingWidth, Y: r.Y, Width: max(g.body.Width-s.HeadingWidth, 0), Height: s.HeaderHeight}
-	c.Clip(columns)
 	for i := range g.spec.Columns {
-		cell := gfx.Rect{X: r.X + g.lefts[i] - g.Scroll.OffsetX, Y: r.Y, Width: g.lefts[i+1] - g.lefts[i], Height: s.HeaderHeight}
-		if cell.X+cell.Width <= columns.X || cell.X >= columns.X+columns.Width {
+		shown := g.region(i, header)
+		cell := gfx.Rect{X: g.columnX(i), Y: r.Y, Width: g.lefts[i+1] - g.lefts[i], Height: s.HeaderHeight}
+		if cell.X+cell.Width <= shown.X || cell.X >= shown.X+shown.Width {
 			continue
 		}
+		c.Clip(shown)
 		g.paintColumn(c, i, cell)
+		c.Unclip()
 	}
-	c.Unclip()
+	g.paintFrozenEdge(c, header.Y, header.Height)
+	g.paintDrop(c, header)
 	line := s.FontSize + 3
 	corner := gfx.Rect{X: r.X, Y: r.Y + headerTop, Width: s.HeadingWidth - 1, Height: line + 4}
 	c.HitWithOptions(g.cornerID(), gfx.Rect{X: r.X, Y: r.Y, Width: s.HeadingWidth, Height: s.HeaderHeight}, "Select all", gfx.HitOptions{SkipTab: true})
@@ -428,11 +470,33 @@ func (g *State) paintHeader(c *gfx.Canvas, r gfx.Rect) {
 	c.Unclip()
 }
 
+// paintDrop marks where the carried column would go.
+func (g *State) paintDrop(c *gfx.Canvas, header gfx.Rect) {
+	if !g.carrying {
+		return
+	}
+	to := g.dropAt()
+	x := g.columnX(to)
+	if to > g.carried {
+		x += g.lefts[to+1] - g.lefts[to]
+	}
+	c.Clip(g.region(to, header))
+	if to != g.carried {
+		c.Fill(gfx.Rect{X: x - 2, Y: header.Y, Width: 3, Height: header.Height}, g.style.Marker)
+	}
+	c.Unclip()
+}
+
 func (g *State) paintColumn(c *gfx.Canvas, index int, cell gfx.Rect) {
 	s, column := &g.style, &g.spec.Columns[index]
 	id, edge := g.headingID(index, 0), g.headingID(index, edgePart)
 	c.HitWithOptions(id, cell, column.Title, gfx.HitOptions{Role: gfx.RoleColumnHeader, Hint: column.Hint, SkipTab: true})
-	if g.Selection.columns[index] {
+	if index < g.frozen() {
+		c.Fill(cell, s.FrozenHeader)
+	}
+	if g.carrying && g.carried == index {
+		c.Fill(cell, s.HeaderHover)
+	} else if g.Selection.columns[index] {
 		c.Fill(cell, s.Selected)
 	} else if c.StateOf(id).Hovered {
 		c.Fill(cell, s.HeaderHover)
