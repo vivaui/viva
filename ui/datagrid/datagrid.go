@@ -192,10 +192,21 @@ type Spec struct {
 	Move func(from, to int)
 	// PressButton is a press on a button of a heading, which was painted at rect.
 	PressButton func(column, button int, rect gfx.Rect)
+	// CellButton is a button at the right of the cell under the pointer, such as one that
+	// shows the whole value; nil is none.
+	CellButton *CellButton
 	// Menu is the context menu of the cells and the headings. A secondary press outside
 	// the selection selects the cell, or the row or column by its heading, first;
 	// State.MenuCell tells what was pressed.
 	Menu func(*ui.MenuItems)
+}
+
+// CellButton is an action on one cell.
+type CellButton struct {
+	Icon  *gfx.Icon
+	Label string
+	// Press is called for the cell the button is in.
+	Press func(Cell)
 }
 
 // State is the state of one grid: its selection, its scroll position and the edit
@@ -930,6 +941,7 @@ const (
 	edgePart     = 1
 	buttonPart   = 2
 	fillPart     = headingParts - 1 // of those after the last column
+	cellPart     = headingParts - 2 // of those too
 )
 
 // fillable is the cell that has the fill handle.
@@ -967,6 +979,12 @@ func (g *State) pressHeader(event gfx.PointerEvent) bool {
 	column, part := part/headingParts, part%headingParts
 	if cell, ok := g.fillable(); ok && column == len(g.spec.Columns) && part == fillPart {
 		g.filling, g.fillFrom, g.filled, g.press = true, cell, cell.Row, gfx.Point{X: event.X, Y: event.Y}
+		return true
+	}
+	if column == len(g.spec.Columns) && part == cellPart {
+		if button := g.spec.CellButton; button != nil && g.hovering {
+			button.Press(g.hover)
+		}
 		return true
 	}
 	if column >= len(g.spec.Columns) {
