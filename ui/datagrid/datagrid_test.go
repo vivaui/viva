@@ -3,6 +3,7 @@ package datagrid_test
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/vivaui/viva/app"
@@ -33,6 +34,7 @@ type sheet struct {
 	fills   [][3]int
 	menu    []cell // what the context menu was opened on, each time
 	request bool   // the next paint gives the grid the keyboard
+	button  *datagrid.CellButton
 }
 
 func openSheet(t *testing.T) *sheet {
@@ -62,7 +64,7 @@ func (s *sheet) text(c cell) string {
 func (s *sheet) view() {
 	ui.Column().Fill().Children(func() {
 		s.grid.Declare(datagrid.Spec{
-			Label: "Sheet", Columns: s.columns, Rows: s.rows, Text: s.text, Frozen: s.frozen,
+			Label: "Sheet", Columns: s.columns, Rows: s.rows, Text: s.text, Frozen: s.frozen, CellButton: s.button,
 			Move:     func(from, to int) { s.moved = append(s.moved, [2]int{from, to}) },
 			Editable: func(c cell) bool { return c.Column != 7 },
 			Commit: func(area datagrid.Area, value string) {
@@ -647,5 +649,22 @@ func TestRequestFocusGivesTheGridTheKeyboard(t *testing.T) {
 	s.must(s.driver.Key(gfx.KeyDown, 0))
 	if at := s.grid.Selection.Focus(); at != (cell{Row: 2, Column: 1}) {
 		t.Errorf("Down goes to %v", at)
+	}
+}
+
+func TestTheButtonOfACellActsOnTheOneUnderThePointer(t *testing.T) {
+	s := openSheet(t)
+	var pressed []cell
+	s.button = &datagrid.CellButton{Icon: &gfx.Icon{}, Label: "Details", Press: func(at cell) { pressed = append(pressed, at) }}
+	s.must(s.driver.Paint())
+	if slices.ContainsFunc(s.driver.Snapshot().Hits, func(hit gfx.Hit) bool { return hit.Label == "Details" }) {
+		t.Fatal("the button is there without a pointer")
+	}
+	at := cell{Row: 1, Column: 1}
+	s.must(s.driver.Move(s.at(at)))
+	s.must(s.driver.Paint())
+	s.clickLabel("Details")
+	if !reflect.DeepEqual(pressed, []cell{at}) {
+		t.Errorf("pressed %v", pressed)
 	}
 }
