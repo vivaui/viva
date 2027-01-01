@@ -17,6 +17,7 @@ type frame struct {
 	every  int       // category that is named under the axis
 	left   float32   // the room for the labels of the values
 	text   float32   // the size of the labels
+	legend float32   // the height of the legend
 }
 
 // The room for the axes and the legend.
@@ -61,6 +62,12 @@ func (f *frame) fit(canvas *gfx.Canvas, spec *Spec, hidden []bool, bounds gfx.Re
 		if len(spec.Series) > 0 {
 			top += 8 // under the legend
 		}
+	}
+	more := max(f.legend-legendLine, 0) // than the one line there is room for
+	if spec.Compact {
+		top += more
+	} else {
+		bottom += more
 	}
 	f.plot = gfx.Rect{X: bounds.X + f.left, Y: bounds.Y + top, Width: max(bounds.Width-f.left-right, 1), Height: max(bounds.Height-top-bottom, 1)}
 	if !spec.Time {

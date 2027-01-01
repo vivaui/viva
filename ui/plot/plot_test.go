@@ -192,4 +192,12 @@ func TestACompactPlotGivesTheRoomToTheValues(t *testing.T) {
 	if compact.plot.Y < bounds.Y+keyHeight {
 		t.Errorf("the plot at %v is under the legend", compact.plot.Y)
 	}
+	for name, f := range map[string]*frame{"compact": &compact, "usual": &usual} {
+		one := f.plot
+		spec.Compact, f.legend = name == "compact", 3*legendLine
+		f.fit(&canvas, &spec, []bool{false}, bounds)
+		if f.plot.Height != one.Height-2*legendLine {
+			t.Errorf("a legend of three lines leaves a %s plot %v of %v", name, f.plot.Height, one.Height)
+		}
+	}
 }
