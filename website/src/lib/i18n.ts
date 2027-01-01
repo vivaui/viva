@@ -223,6 +223,8 @@ const chineseComponentNames: Record<string, string> = {
   'editable-tabs': '可编辑标签页',
   steps: '步骤条',
   popconfirm: '气泡确认框',
+  // Older release catalogs still render this page with the current shell.
+  'icon-hover': '图标悬停',
 };
 
 export function componentName(locale: Locale, id: string, fallback: string): string {
@@ -254,6 +256,10 @@ const englishComponents: Record<string, { summary: string; examples: Record<stri
   } },
   'toggle-group': { summary: 'Stable groups with single or multiple selection.', examples: {
     overview: ['Overview', 'Single, multiple and vertical disabled groups in one window.'],
+  } },
+  // Older release catalogs still include this component page.
+  'icon-hover': { summary: 'A gesture played once after a dwell, without moving layout or hits.', examples: {
+    overview: ['Overview', 'The glyph lifts and settles after the pointer rests on it.'],
   } },
   toggle: { summary: 'Compact two-state actions whose active bits the caller keeps.', examples: {
     overview: ['Overview', 'Format bits, sizes, validation and disabled states in one window.'],
