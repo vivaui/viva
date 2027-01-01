@@ -256,6 +256,9 @@ func (g *State) paintHeading(c *gfx.Canvas, row int, y float32, look RowLook, ma
 	g.label(c, look.HeadingNote, gfx.Rect{X: r.X + headerPad, Y: top + line, Width: r.Width - 1 - 2*headerPad, Height: small}, style, false, false)
 }
 
+// markLine is how wide the frame of a marked cell or heading is.
+const markLine = 2
+
 func (g *State) paintCell(c *gfx.Canvas, cell Cell, y float32, row RowLook, whole bool) {
 	s := &g.style
 	selected := !whole && g.Selection.Contains(cell)
@@ -274,6 +277,9 @@ func (g *State) paintCell(c *gfx.Canvas, cell Cell, y float32, row RowLook, whol
 		c.Fill(r, look.Fill)
 	case g.hovering && g.hover == cell && !g.pressed:
 		c.Fill(r, s.Hover)
+	}
+	if look.Outline.Alpha > 0 {
+		c.RoundedOutline(gfx.Rect{X: r.X, Y: r.Y, Width: r.Width - 1, Height: r.Height}, 0, markLine, look.Outline)
 	}
 	if !((g.editing || g.choosing) && g.editAt == cell) || g.choosing {
 		style := gfx.TextStyle{Face: s.Face, Size: s.FontSize, Weight: gfx.WeightRegular, Color: s.Text, Italic: look.Italic}
@@ -526,6 +532,11 @@ func (g *State) paintColumn(c *gfx.Canvas, index int, cell gfx.Rect) {
 		c.Fill(cell, s.Selected)
 	} else if c.StateOf(id).Hovered {
 		c.Fill(cell, s.HeaderHover)
+	} else if column.Fill.Alpha > 0 {
+		c.Fill(cell, column.Fill)
+	}
+	if column.Outline.Alpha > 0 {
+		c.RoundedOutline(gfx.Rect{X: cell.X, Y: cell.Y, Width: cell.Width - 1, Height: cell.Height}, 0, markLine, column.Outline)
 	}
 	line := s.FontSize + 3
 	x, right := cell.X+headerPad, cell.X+cell.Width-1-headerPad
