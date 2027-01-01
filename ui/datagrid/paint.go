@@ -278,6 +278,10 @@ func (g *State) paintCell(c *gfx.Canvas, cell Cell, y float32, row RowLook, whol
 	case g.hovering && g.hover == cell && !g.pressed:
 		c.Fill(r, s.Hover)
 	}
+	button := g.spec.CellButton
+	if !g.hovering || g.hover != cell || g.pressed || g.filling || (g.editing || g.choosing) && g.editAt == cell {
+		button = nil
+	}
 	if look.Outline.Alpha > 0 {
 		c.RoundedOutline(gfx.Rect{X: r.X, Y: r.Y, Width: r.Width - 1, Height: r.Height}, 0, markLine, look.Outline)
 	}
@@ -288,9 +292,32 @@ func (g *State) paintCell(c *gfx.Canvas, cell Cell, y float32, row RowLook, whol
 		}
 		style.Color = faded(style.Color, row.Opacity)
 		inner := gfx.Rect{X: r.X + s.CellPadding, Y: r.Y, Width: r.Width - 2*s.CellPadding, Height: r.Height}
+		if button != nil && g.spec.Columns[cell.Column].Right {
+			inner.Width -= cellButtonSize + headerGap // the end of a number stays in sight
+		}
 		g.label(c, g.spec.Text(cell), inner, style, g.spec.Columns[cell.Column].Right, row.Strike)
 	}
 	c.Fill(gfx.Rect{X: r.X + r.Width - 1, Y: y, Width: 1, Height: r.Height}, s.Line)
+	if button != nil {
+		g.paintCellButton(c, button, r)
+	}
+}
+
+const cellButtonSize, cellButtonInset = 20, 7
+
+func (g *State) paintCellButton(c *gfx.Canvas, button *CellButton, cell gfx.Rect) {
+	s := &g.style
+	r := gfx.Rect{X: cell.X + cell.Width - cellButtonInset - cellButtonSize, Y: cell.Y + (cell.Height-cellButtonSize)/2, Width: cellButtonSize, Height: cellButtonSize}
+	id := g.headingID(len(g.spec.Columns), cellPart)
+	c.HitWithOptions(id, r, button.Label, gfx.HitOptions{Role: gfx.RoleButton, SkipTab: true})
+	fill, ink := s.Background, s.Muted
+	if c.StateOf(id).Hovered {
+		fill, ink = s.Hover, s.Text
+	}
+	c.Rounded(r, 6, fill)
+	c.RoundedOutline(r, 6, 1, s.Line)
+	inset := float32(cellButtonSize-headerIcon) / 2
+	c.DrawIcon(*button.Icon, gfx.Rect{X: r.X + inset, Y: r.Y + inset, Width: headerIcon, Height: headerIcon}, ink)
 }
 
 // paintOutlines rules the selection off: a hairline around a cell on its own, a
