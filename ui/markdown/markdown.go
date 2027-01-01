@@ -15,10 +15,11 @@
 // paint with the same source, style and width therefore allocates nothing: the
 // parse and layout caches live in the wrapper beside the caller's model.
 //
-// The caller owns the selection, the scroll offset and the view. Fill
-// State.Selection to highlight text, set State.Offset to scroll, and read
-// State.SelectedText, State.OffsetAt and State.CaretAt to build a
-// selection gesture. Links are hit regions of the control itself: an event
+// The caller owns the selection, the scroll offset and the view. Set
+// State.Selectable to let the user select and copy the text, or fill
+// State.Selection to highlight text and read State.SelectedText,
+// State.OffsetAt and State.CaretAt to build a gesture of your own. Set
+// State.Offset to scroll. Links are hit regions of the control itself: an event
 // whose target is not the control can be turned back into a link number with
 // State.LinkIndex, and the destination with State.Link.
 //
@@ -116,6 +117,14 @@ type State struct {
 	// Selection is highlighted behind its text. It is clamped to the rendered
 	// text when it is painted.
 	Selection Selection
+	// Selectable lets the user select the rendered text, across its paragraphs,
+	// lists and tables, and copy it: a drag selects, a double press a word and a
+	// triple press a line, and Shift with a press extends. Primary+C copies,
+	// Primary+A selects all, Escape drops the selection, and a secondary press
+	// opens the page's Copy and Select All menu. The selection is kept in
+	// Selection and dropped when another control takes the keyboard. Pointer and
+	// Key come first: what they leave unhandled is for the selection.
+	Selectable bool
 	// Offset is the caller-owned vertical scroll offset in pixels. The document
 	// is painted Offset pixels above the control's top and clipped to the
 	// control.
@@ -143,6 +152,7 @@ type State struct {
 	// text context.
 	Text func(window.TextInputContext) *window.TextInput
 
+	selecting    selecting
 	doc          markdown.Document
 	handlers     ui.Handlers
 	drawFn       func(*ui.DrawContext)
@@ -187,13 +197,22 @@ func View(label string, state *State) ui.Box {
 	}
 	state.prepare()
 	state.handlers.Cursor = state.Cursor
+	if state.Selectable && state.Cursor == 0 {
+		state.handlers.Cursor = gfx.PointerCursorText
+	}
 	if state.AutoHeight {
 		state.auto.state = state
-		return ui.CustomLayout(&state.auto).FillWidth().Children(func() {
-			ui.Control(label, &state.handlers).Draw(state.drawFn)
-		})
+		return ui.CustomLayout(&state.auto).FillWidth().Children(func() { state.declare(label) })
 	}
-	return ui.Control(label, &state.handlers).Draw(state.drawFn)
+	return state.declare(label)
+}
+
+func (m *State) declare(label string) ui.Box {
+	box := ui.Control(label, &m.handlers).Draw(m.drawFn)
+	if m.Selectable {
+		m.follow(box)
+	}
+	return box
 }
 
 // autoLayout sizes an AutoHeight view to the document's height at the width
@@ -300,6 +319,7 @@ func (m *State) prepare() {
 	}
 	m.prepared = true
 	m.auto.state = m
+	m.prepareSelecting()
 	m.handlers.Pointer = m.pointer
 	m.handlers.Key = m.key
 	m.handlers.Scroll = m.scroll
@@ -308,17 +328,27 @@ func (m *State) prepare() {
 }
 
 func (m *State) pointer(event gfx.PointerEvent) gfx.EventResult {
-	if m.Pointer == nil {
-		return gfx.EventResult{}
+	if m.Pointer != nil {
+		if result := m.Pointer(event); result.Handled || !m.Selectable {
+			return result
+		}
 	}
-	return m.Pointer(event)
+	if m.Selectable {
+		return m.selectWith(event)
+	}
+	return gfx.EventResult{}
 }
 
 func (m *State) key(event gfx.KeyEvent) gfx.EventResult {
-	if m.Key == nil {
-		return gfx.EventResult{}
+	if m.Key != nil {
+		if result := m.Key(event); result.Handled || !m.Selectable {
+			return result
+		}
 	}
-	return m.Key(event)
+	if m.Selectable {
+		return m.selectionKey(event)
+	}
+	return gfx.EventResult{}
 }
 
 func (m *State) scroll(event gfx.ScrollEvent) gfx.EventResult {

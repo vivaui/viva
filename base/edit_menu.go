@@ -46,13 +46,20 @@ func (p *Page) addEditMenu(b Box, field *Field, area bool) {
 	}
 }
 
-// declareEditMenus declares the edit menus of the fields of the paint.
-func (p *Page) declareEditMenus() {
+// EditMenuLabels are the words of the page's edit menus, PageConfig.EditMenu with
+// the English ones for what it leaves out, for a control that opens a menu of its
+// own on text the user can copy.
+func (p *Page) EditMenuLabels() EditMenuLabels {
 	var labels EditMenuLabels
-	if p.config.EditMenu != nil {
+	if p != nil && p.config.EditMenu != nil {
 		labels = *p.config.EditMenu
 	}
-	labels = labels.WithDefaults()
+	return labels.WithDefaults()
+}
+
+// declareEditMenus declares the edit menus of the fields of the paint.
+func (p *Page) declareEditMenus() {
+	labels := p.EditMenuLabels()
 	for _, entry := range p.fields {
 		entry.menuActive = false
 		if entry.editMenu {
@@ -118,11 +125,7 @@ func EditorMenu(target Box, options EditorMenuOptions) {
 		return
 	}
 	id := target.N().ID
-	var labels EditMenuLabels
-	if page.config.EditMenu != nil {
-		labels = *page.config.EditMenu
-	}
-	labels = labels.WithDefaults()
+	labels := page.EditMenuLabels()
 	ContextMenu(target, func(menu *MenuItems) {
 		if editor := options.Resolve(); editor != nil {
 			page.editorMenuRows(menu, labels, id, editor, false, options)
@@ -138,11 +141,7 @@ func EditorMenuItems(menu *MenuItems, id gfx.ID, options EditorMenuOptions) {
 		return
 	}
 	if editor := options.Resolve(); editor != nil {
-		var labels EditMenuLabels
-		if page.config.EditMenu != nil {
-			labels = *page.config.EditMenu
-		}
-		page.editorMenuRows(menu, labels.WithDefaults(), id, editor, false, options)
+		page.editorMenuRows(menu, page.EditMenuLabels(), id, editor, false, options)
 	}
 }
 
