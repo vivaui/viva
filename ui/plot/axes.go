@@ -52,6 +52,11 @@ func (f *frame) fit(canvas *gfx.Canvas, spec *Spec, hidden []bool, bounds gfx.Re
 	slices.Sort(f.places)
 	f.places = slices.Compact(f.places)
 	f.up = valueScale(low, high, spec.Log)
+	if spec.Format != nil {
+		for i, tick := range f.up.ticks {
+			f.up.labels[i] = spec.Format(tick)
+		}
+	}
 	right, bottom := float32(roomRight), float32(roomBottom)
 	f.left, f.text = roomLeft, axisSize
 	if spec.Compact {

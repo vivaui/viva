@@ -60,6 +60,9 @@ type Spec struct {
 	Compact bool
 	// Values writes the values at the points, where there is room.
 	Values bool
+	// Format writes the values along the axis and beside the pointer, such as sizes with
+	// their unit. They are FormatValue when nil.
+	Format func(value float64) string
 	// Colors are for the series, or for the slices, in turn; Palette when empty.
 	Colors []gfx.Color
 	// Text and Axis are the colors of the legend and the axes; the theme's when zero.

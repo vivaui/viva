@@ -240,7 +240,11 @@ func (p *Plot) paintTip(d *ui.DrawContext, bounds gfx.Rect) {
 	p.shown(func(i int, series *Series) {
 		for _, point := range series.Points {
 			if point.X == p.at && !math.IsNaN(point.Y) {
-				rows = append(rows, tipRow{p.spec.color(i), series.Name, FormatValue(point.Y)})
+				format := p.spec.Format
+				if format == nil {
+					format = FormatValue
+				}
+				rows = append(rows, tipRow{p.spec.color(i), series.Name, format(point.Y)})
 			}
 		}
 	})
