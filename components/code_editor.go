@@ -2,6 +2,7 @@ package components
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -66,6 +67,9 @@ type CodeEditorGutterMarker struct {
 // inclusive. Ranges are sorted by Header and do not overlap; the header stays visible.
 type CodeEditorFoldRange struct {
 	Header, LastLine int
+	// EndLine is the line that the block ends on, which can stay visible below the folded
+	// ones. It gets a second marker when a CodeEditorFoldState has EndIDs.
+	EndLine int
 }
 
 // CodeEditorFoldMarker adds a disclosure button to a visible logical line.
@@ -77,7 +81,9 @@ type CodeEditorFoldMarker struct {
 	ID            gfx.ID
 	PlaceholderID gfx.ID
 	Collapsed     bool
-	Label         string
+	// End marks the line that an expanded block ends on, with a chevron that points up.
+	End   bool
+	Label string
 }
 
 // CodeEditorMaxHighlightedLine is the longest line, in bytes, that is handed to
@@ -778,6 +784,8 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 			if marker.Collapsed {
 				icon = chevronRightIcon
 				label = "Expand fold"
+			} else if marker.End {
+				icon = chevronUpIcon
 			}
 			if marker.Label != "" {
 				label = marker.Label
@@ -1608,6 +1616,10 @@ func (editor *CodeEditor) measureIndents() {
 // It tracks collapsed headers as lines are inserted or deleted above them and
 // caches parsed fold ranges until the document text actually changes.
 type CodeEditorFoldState struct {
+	// EndID, when set, has Snapshot mark the last line of an expanded block too. It is
+	// called with the block's header line.
+	EndID func(header int) gfx.ID
+
 	text      string
 	synced    bool
 	ranges    []CodeEditorFoldRange
@@ -1777,6 +1789,23 @@ func (state *CodeEditorFoldState) SetCollapsed(line int, collapsed bool) bool {
 	return true
 }
 
+// Ranges are the foldable blocks of the text given to Sync, in the order of their headers.
+func (state *CodeEditorFoldState) Ranges() []CodeEditorFoldRange { return state.ranges }
+
+// FoldAll collapses every block.
+func (state *CodeEditorFoldState) FoldAll() bool {
+	if len(state.collapsed) == len(state.ranges) {
+		return false
+	}
+	if state.collapsed == nil {
+		state.collapsed = make(map[int]bool, len(state.ranges))
+	}
+	for _, r := range state.ranges {
+		state.collapsed[r.Header] = true
+	}
+	return true
+}
+
 // UnfoldAll expands every collapsed block.
 func (state *CodeEditorFoldState) UnfoldAll() bool {
 	if len(state.collapsed) == 0 {
@@ -1854,5 +1883,26 @@ func (state *CodeEditorFoldState) Snapshot(
 			coveredUntil = r.LastLine
 		}
 	}
+	if state.EndID != nil {
+		state.markEnds(collapseLabel)
+	}
 	return state.foldedBuf, state.markerBuf
+}
+
+// markEnds adds the markers of the lines that expanded blocks end on, where no block starts.
+// Of several blocks that end on a line the outermost counts.
+func (state *CodeEditorFoldState) markEnds(label string) {
+	taken := make(map[int]bool, 2*len(state.ranges))
+	for _, marker := range state.markerBuf {
+		taken[marker.Line] = true
+	}
+	for _, r := range state.ranges {
+		line := max(r.EndLine, r.LastLine)
+		if state.collapsed[r.Header] || taken[line] {
+			continue
+		}
+		taken[line] = true
+		state.markerBuf = append(state.markerBuf, CodeEditorFoldMarker{Line: line, ID: state.EndID(r.Header), End: true, Label: label})
+	}
+	slices.SortStableFunc(state.markerBuf, func(a, b CodeEditorFoldMarker) int { return a.Line - b.Line })
 }

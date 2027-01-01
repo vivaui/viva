@@ -2,6 +2,7 @@ package components
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -254,5 +255,32 @@ func TestCodeEditorFoldStateFollowsEditsAboveAndCachesParse(t *testing.T) {
 	state.Sync("header = 0\n"+v0, parse)
 	if state.IsCollapsed(0) || !state.IsCollapsed(1) {
 		t.Fatal("expected line 0 fold to shift to line 1 after prepending a line")
+	}
+}
+
+func TestCodeEditorFoldStateMarksWhereBlocksEnd(t *testing.T) {
+	var state CodeEditorFoldState
+	id := func(line int) gfx.ID { return gfx.ID{} }
+	state.EndID = id
+	state.Sync("a\nb\nc\nd\ne\nf", func(string) []CodeEditorFoldRange {
+		return []CodeEditorFoldRange{{Header: 0, LastLine: 1, EndLine: 2}, {Header: 3, LastLine: 5}, {Header: 4, LastLine: 5}}
+	})
+	_, markers := state.Snapshot("fold", "unfold", id, id)
+	var got []int
+	for _, marker := range markers {
+		line := marker.Line
+		if marker.End {
+			line = -line
+		}
+		got = append(got, line)
+	}
+	if want := []int{0, -2, 3, 4, -5}; !slices.Equal(got, want) {
+		t.Fatalf("markers %v, want %v", got, want)
+	}
+	if !state.FoldAll() || state.FoldAll() {
+		t.Fatal("FoldAll reports whether it changed anything")
+	}
+	if folded, markers := state.Snapshot("fold", "unfold", id, id); len(folded) != 2 || len(markers) != 3 {
+		t.Fatalf("folded %v with %d markers", folded, len(markers))
 	}
 }
