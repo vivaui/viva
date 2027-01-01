@@ -190,7 +190,6 @@ const chineseComponentNames: Record<string, string> = {
   'column-resize': '列宽调整',
   'reorder-grid': '排序网格',
   'reorder-list': '排序列表',
-  'icon-hover': '图标悬停',
   'chart-area': '面积图',
   'chart-bar': '柱状图',
   'chart-downsample': '图表降采样',
@@ -258,9 +257,6 @@ const englishComponents: Record<string, { summary: string; examples: Record<stri
   } },
   toggle: { summary: 'Compact two-state actions whose active bits the caller keeps.', examples: {
     overview: ['Overview', 'Format bits, sizes, validation and disabled states in one window.'],
-  } },
-  'icon-hover': { summary: 'A gesture played once after a dwell, without moving layout or hits.', examples: {
-    overview: ['Overview', 'The glyph lifts and settles after the pointer rests on it.'],
   } },
   button: { summary: 'Button variants, modifiers, sizes, icons, loading and disabled states.', examples: {
     overview: ['Overview', 'Every variant, modifier, icon, size, loading and disabled state in one window.'],

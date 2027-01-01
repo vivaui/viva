@@ -76,7 +76,6 @@ var pageSource = map[string]string{
 	"breadcrumb":        "ui/breadcrumb/breadcrumb.go",
 	"button-group":      "ui/buttongroup/buttongroup.go",
 	"command":           "ui/command/command.go",
-	"icon-hover":        "base/icon_motion.go",
 	"image-view":        "ui/image/image.go",
 	"input-group":       "ui/inputgroup/inputgroup.go",
 	"input-otp":         "ui/inputotp/inputotp.go",

@@ -124,6 +124,17 @@ func main() {
 
 `PointerEvent.Button` 区分主按钮和次按钮。`ClickCount` 为相隔很近的同一按钮连续按下编号，单击是 1，双击的第二次是 2。`HitOptions.Cursor` 设置命中区域被悬停或拖动时的指针形状（`ui.Splitter` 已经在用 `PointerCursorResizeHorizontal`）。需要多个交互区域的自绘控件通过 `ui.Handlers` 声明它们。
 
+## 悬停图标
+
+`components.IconHover`（页面上的 `ui.BindIconHover`）给图标加一段一次性的悬停手势：指针在命中区域上停留 `Dwell` 之后，图标上浮再归位，`Span` 是上浮动画的时长。它只移动图标本身，文字标签、布局和命中区域都不动，上浮过程中的点击仍落在图标上；指针离开也不会中断已经开始的手势。
+
+```go
+icon := ui.ID()
+ui.Icon(m.moreIcon).Size(24, 24).Hit(icon, "更多操作").
+    BindIconHover(ui.BindIconHover(&m.iconHover, icon).
+        Dwell(130 * time.Millisecond).Span(180 * time.Millisecond))
+```
+
 ## 键盘与焦点
 
 页面把按键路由给持有焦点的控件。`ui.List` 自己使用它们：上和下移动选择，Home 和 End 到第一行和最后一行，Page Up 和 Page Down 按一屏移动，Enter 或双击由 `ListState.Submitted()` 报告，输入 `ListState.Label` 给出的名字的开头会跳到那一行（`ListState.NoTypeahead` 则把打出来的按键留给页面）。菜单打开时自己拿走方向键和 Escape，文本框自己拿走编辑键，都不需要处理函数。`ui.List` 返回的 box 上的 `Shortcut` 覆盖列表的行，所以某一行持有焦点时 `list.Shortcut(0, "delete")` 会生效。TextField 的 `.OnKey` 处理函数认领它被输入时该拿走的按键；没有认领的键回到页面，而输入的文字总是到达字段。

@@ -113,7 +113,6 @@ type State struct {
 	// switches the Options panel in a preview can set.
 	knobs     buttonKnobs
 	button    buttonState
-	iconHover components.IconHover
 	checkbox  checkboxState
 	switches  switchState
 	// editor is the Go-owned text behind the example's editable field once a
