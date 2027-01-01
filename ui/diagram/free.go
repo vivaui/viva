@@ -235,8 +235,12 @@ func clear(nodes []Node, points []gfx.Point) bool {
 // route is Route, worked out again only after a box or a line has changed.
 func (d *Diagram) route(at int) []gfx.Point {
 	same := func(a, b Node) bool { return a.Bounds == b.Bounds }
-	if !slices.EqualFunc(d.routed.Nodes, d.spec.Nodes, same) || !slices.Equal(d.routed.Edges, d.spec.Edges) {
-		d.routed = Spec{Nodes: slices.Clone(d.spec.Nodes), Edges: slices.Clone(d.spec.Edges)}
+	if !slices.EqualFunc(d.routed.Nodes, d.spec.Nodes, same) || d.routed.Straight != d.spec.Straight || !slices.Equal(d.routed.Edges, d.spec.Edges) {
+		d.routed = Spec{Straight: d.spec.Straight, Nodes: slices.Clone(d.spec.Nodes), Edges: slices.Clone(d.spec.Edges)}
+		if d.spec.Straight {
+			d.routes = StraightRoutes(d.spec.Nodes, d.spec.Edges)
+			return d.routes[at]
+		}
 		d.routes = make([][]gfx.Point, len(d.spec.Edges))
 		for i := range d.routes {
 			d.routes[i] = Route(d.spec.Nodes, d.spec.Edges, i)
@@ -275,6 +279,12 @@ func (d *Diagram) edgeAt(at gfx.Point) int {
 		points := d.route(i)
 		for j := 1; j < len(points); j++ { // each part runs along an axis
 			a, b := points[j-1], points[j]
+			if d.spec.Straight {
+				if distance := beside(gfx.Point{X: x, Y: y}, a, b); distance < least {
+					found, least = i+1, distance
+				}
+				continue
+			}
 			dx := max(min(a.X, b.X)-x, x-max(a.X, b.X), 0)
 			dy := max(min(a.Y, b.Y)-y, y-max(a.Y, b.Y), 0)
 			if distance := max(dx, dy); distance < least {
@@ -303,6 +313,12 @@ func (d *Diagram) drawFree(context *ui.DrawContext) {
 		marked := i+1 == d.edge || i+1 == d.over
 		if marked {
 			color, width = spec.ChosenColor, width*2
+		}
+		if spec.Straight {
+			if d.seen(points) {
+				d.drawStraight(context, points, edge, color, width, marked)
+			}
+			return
 		}
 		commands := make([]gfx.PathCommand, len(points))
 		for j, point := range points {
