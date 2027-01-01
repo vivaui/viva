@@ -91,6 +91,29 @@ func TestRegisterGlobalShortcutWithResultReportsBoundOnDriver(t *testing.T) {
 	}
 }
 
+func TestGlobalShortcutDriverIgnoresAppIDForBindingIdentity(t *testing.T) {
+	d, err := NewDriver(Config{Width: 160, Height: 100}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	calls := 0
+	s := GlobalShortcut{Modifiers: gfx.ModifierControl | gfx.ModifierAlt, Key: "m", AppID: "dev.example.app"}
+	stop, err := RegisterGlobalShortcut(s, func() { calls++ })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	plain := GlobalShortcut{Modifiers: s.Modifiers, Key: s.Key}
+	if duplicate, err := RegisterGlobalShortcut(plain, func() {}); err == nil {
+		duplicate()
+		t.Fatal("binding registered twice with different AppID")
+	}
+	if ok, err := d.PressGlobalShortcut(plain); !ok || err != nil || calls != 1 {
+		t.Fatalf("press without AppID: ok=%v err=%v calls=%d", ok, err, calls)
+	}
+}
+
 func BenchmarkDriverGlobalShortcutRegistration(b *testing.B) {
 	d, err := NewDriver(Config{Width: 160, Height: 100}, nil)
 	if err != nil {

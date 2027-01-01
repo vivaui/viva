@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -89,21 +90,31 @@ func TestPortalCreateSessionResponseParsing(t *testing.T) {
 type fakeGlobalShortcutPortal struct {
 	conn             net.Conn
 	reader           *bufio.Reader
+	requireAppID     bool
+	acceptAppID      string
+	registerErrName  string
+	registerErrText  string
 	createErrName    string
+	createErrText    string
 	createRespCode   uint32
 	bindErrName      string
 	bindRespCode     uint32
 	bindTriggerDesc  string
 	holdBindResponse bool
 
-	mu            sync.Mutex
-	serial        uint32
-	sessionPath   string
-	boundID       string
-	boundTrigger  string
-	bindReceived  chan struct{}
-	requestClosed chan struct{}
-	sessionClosed chan struct{}
+	mu                          sync.Mutex
+	serial                      uint32
+	registeredAppID             string
+	appIDLocked                 bool
+	registerCalls               []string
+	sawPortalCallBeforeRegister bool
+	sessionPath                 string
+	boundID                     string
+	boundTrigger                string
+	bindReceived                chan struct{}
+	requestClosed               chan struct{}
+	sessionClosed               chan struct{}
+	closed                      chan struct{}
 }
 
 func newFakeGlobalShortcutPortal(conn net.Conn) *fakeGlobalShortcutPortal {
@@ -113,6 +124,7 @@ func newFakeGlobalShortcutPortal(conn net.Conn) *fakeGlobalShortcutPortal {
 		bindReceived:  make(chan struct{}),
 		requestClosed: make(chan struct{}),
 		sessionClosed: make(chan struct{}),
+		closed:        make(chan struct{}),
 	}
 }
 
@@ -239,6 +251,7 @@ func (f *fakeGlobalShortcutPortal) run() {
 		return
 	}
 
+	defer close(f.closed)
 	var bindOnce, reqCloseOnce, sessCloseOnce sync.Once
 	for {
 		msg, err := f.readMsg()
@@ -254,10 +267,59 @@ func (f *fakeGlobalShortcutPortal) run() {
 		case msg.Interface == dbusName && msg.Member == "AddMatch":
 			_ = f.writeMsg(dbus.TypeReturn, msg.Serial, "", "", "", "", "", nil)
 
-		case msg.Interface == portalGlobalShortcuts && msg.Member == "CreateSession":
-			if f.createErrName != "" {
+		case msg.Interface == portalRegistry && msg.Member == "Register":
+			d := dbus.NewDecoder(msg.Body)
+			appID := d.String()
+			_ = readStringMap(d)
+			f.mu.Lock()
+			f.registerCalls = append(f.registerCalls, appID)
+			locked := f.appIDLocked
+			f.mu.Unlock()
+			if locked {
 				var b dbus.Encoder
-				b.String("not available")
+				b.String("Could not register app ID: Connection already associated with an application ID")
+				_ = f.writeMsg(dbus.TypeError, msg.Serial, "", "", "", "org.freedesktop.portal.Error.Failed", "s", b.Bytes())
+				continue
+			}
+			if f.registerErrName != "" {
+				var b dbus.Encoder
+				b.String(f.registerErrText)
+				_ = f.writeMsg(dbus.TypeError, msg.Serial, "", "", "", f.registerErrName, "s", b.Bytes())
+				continue
+			}
+			if f.acceptAppID != "" && appID != f.acceptAppID {
+				var b dbus.Encoder
+				b.String("Could not register app ID: App info not found for '" + appID + "'")
+				_ = f.writeMsg(dbus.TypeError, msg.Serial, "", "", "", "org.freedesktop.portal.Error.Failed", "s", b.Bytes())
+				continue
+			}
+			f.mu.Lock()
+			f.registeredAppID = appID
+			f.appIDLocked = true
+			f.mu.Unlock()
+			_ = f.writeMsg(dbus.TypeReturn, msg.Serial, "", "", "", "", "", nil)
+
+		case msg.Interface == portalGlobalShortcuts && msg.Member == "CreateSession":
+			f.mu.Lock()
+			if len(f.registerCalls) == 0 {
+				f.sawPortalCallBeforeRegister = true
+			}
+			hasAppID := f.registeredAppID != ""
+			f.appIDLocked = true
+			f.mu.Unlock()
+			if f.requireAppID && !hasAppID {
+				var b dbus.Encoder
+				b.String("An app id is required")
+				_ = f.writeMsg(dbus.TypeError, msg.Serial, "", "", "", portalErrorNotAllowed, "s", b.Bytes())
+				continue
+			}
+			if f.createErrName != "" {
+				text := f.createErrText
+				if text == "" {
+					text = "not available"
+				}
+				var b dbus.Encoder
+				b.String(text)
 				_ = f.writeMsg(dbus.TypeError, msg.Serial, "", "", "", f.createErrName, "s", b.Bytes())
 				continue
 			}
@@ -391,7 +453,7 @@ func TestPortalGlobalShortcutEndToEndOverUnixSocket(t *testing.T) {
 
 	pressed := make(chan struct{}, 2)
 	results := make(chan PortalGlobalShortcutResult, 1)
-	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", func() {
+	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", "dev.example.app", func() {
 		pressed <- struct{}{}
 	}, func(res PortalGlobalShortcutResult) {
 		results <- res
@@ -451,7 +513,7 @@ func TestPortalGlobalShortcutBindCanceledResponse(t *testing.T) {
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
 
 	results := make(chan PortalGlobalShortcutResult, 1)
-	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", func() {}, func(res PortalGlobalShortcutResult) {
+	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", "dev.example.app", func() {}, func(res PortalGlobalShortcutResult) {
 		results <- res
 	})
 	if err != nil {
@@ -476,7 +538,7 @@ func TestPortalGlobalShortcutBindFailedResponse(t *testing.T) {
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
 
 	results := make(chan PortalGlobalShortcutResult, 1)
-	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", func() {}, func(res PortalGlobalShortcutResult) {
+	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", "dev.example.app", func() {}, func(res PortalGlobalShortcutResult) {
 		results <- res
 	})
 	if err != nil {
@@ -501,7 +563,7 @@ func TestPortalGlobalShortcutBindDBusError(t *testing.T) {
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
 
 	results := make(chan PortalGlobalShortcutResult, 1)
-	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", func() {}, func(res PortalGlobalShortcutResult) {
+	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", "dev.example.app", func() {}, func(res PortalGlobalShortcutResult) {
 		results <- res
 	})
 	if err != nil {
@@ -512,8 +574,8 @@ func TestPortalGlobalShortcutBindDBusError(t *testing.T) {
 	select {
 	case res := <-results:
 		var dbusErr *dbus.Error
-		if res.Status != PortalGlobalShortcutFailed || !errors.As(res.Err, &dbusErr) || dbusErr.Name != "org.freedesktop.portal.Error.NotAllowed" {
-			t.Fatalf("completion = %+v, want Failed with dbus.Error NotAllowed", res)
+		if res.Status != PortalGlobalShortcutFailed || !errors.Is(res.Err, ErrGlobalShortcutPermissionDenied) || !errors.As(res.Err, &dbusErr) || dbusErr.Name != "org.freedesktop.portal.Error.NotAllowed" {
+			t.Fatalf("completion = %+v, want Failed with ErrGlobalShortcutPermissionDenied and dbus.Error NotAllowed", res)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for BindShortcuts D-Bus error result")
@@ -526,7 +588,7 @@ func TestPortalGlobalShortcutCreateSessionFailedIsNotUnsupported(t *testing.T) {
 	})
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
 
-	_, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", func() {}, nil)
+	_, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", "dev.example.app", func() {}, nil)
 	if err == nil {
 		t.Fatal("expected error for non-zero CreateSession response")
 	}
@@ -541,7 +603,7 @@ func TestPortalGlobalShortcutReturnsUnsupportedWhenPortalMissing(t *testing.T) {
 	})
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
 
-	_, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", func() {}, nil)
+	_, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", "dev.example.app", func() {}, nil)
 	if !errors.Is(err, ErrGlobalShortcutUnsupported) {
 		t.Fatalf("err = %v, want ErrGlobalShortcutUnsupported", err)
 	}
@@ -553,7 +615,7 @@ func TestPortalGlobalShortcutStopCancelsPendingBind(t *testing.T) {
 	})
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
 
-	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", func() {}, nil)
+	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", "dev.example.app", func() {}, nil)
 	if err != nil {
 		t.Fatalf("RegisterPortalGlobalShortcut failed: %v", err)
 	}
@@ -578,6 +640,298 @@ func TestPortalGlobalShortcutStopCancelsPendingBind(t *testing.T) {
 	}
 }
 
+func startMultiConnFakePortalSocket(t *testing.T, configure func(index int, s *fakeGlobalShortcutPortal)) (string, func() []*fakeGlobalShortcutPortal) {
+	t.Helper()
+	sock := filepath.Join(t.TempDir(), "bus")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatalf("listen unix: %v", err)
+	}
+	var mu sync.Mutex
+	var servers []*fakeGlobalShortcutPortal
+	var wg sync.WaitGroup
+	t.Cleanup(func() {
+		_ = ln.Close()
+		wg.Wait()
+	})
+	go func() {
+		for index := 0; ; index++ {
+			conn, acceptErr := ln.Accept()
+			if acceptErr != nil {
+				return
+			}
+			srv := newFakeGlobalShortcutPortal(conn)
+			if configure != nil {
+				configure(index, srv)
+			}
+			mu.Lock()
+			servers = append(servers, srv)
+			mu.Unlock()
+			wg.Add(1)
+			go func(c net.Conn, s *fakeGlobalShortcutPortal) {
+				defer wg.Done()
+				defer c.Close()
+				s.run()
+			}(conn, srv)
+		}
+	}()
+	return "unix:path=" + sock, func() []*fakeGlobalShortcutPortal {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]*fakeGlobalShortcutPortal(nil), servers...)
+	}
+}
+
+func TestPortalGlobalShortcutRegisterEncoding(t *testing.T) {
+	body := encodeRegisterApp("motty")
+	d := dbus.NewDecoder(body)
+	if got := d.String(); got != "motty" {
+		t.Fatalf("appID = %q, want %q", got, "motty")
+	}
+	if opts := readStringMap(d); len(opts) != 0 {
+		t.Fatalf("options = %v, want empty map", opts)
+	}
+	if err := d.Err(); err != nil || !d.Done() {
+		t.Fatalf("decoder err=%v done=%v", err, d.Done())
+	}
+}
+
+func TestPortalGlobalShortcutRegistersDesktopAppIDWhenDifferentFromExecutable(t *testing.T) {
+	const wantAppID = "dev.example.desktop-app"
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+	if exeBase := filepath.Base(exe); exeBase == wantAppID {
+		t.Fatalf("test fixture requires desktop app ID %q to differ from executable %q", wantAppID, exeBase)
+	}
+	addr, getServers := startMultiConnFakePortalSocket(t, func(_ int, s *fakeGlobalShortcutPortal) {
+		s.requireAppID = true
+		s.acceptAppID = wantAppID
+	})
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+
+	pressed := make(chan struct{}, 1)
+	results := make(chan PortalGlobalShortcutResult, 1)
+	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", "  "+wantAppID+"  ", func() {
+		pressed <- struct{}{}
+	}, func(res PortalGlobalShortcutResult) {
+		results <- res
+	})
+	if err != nil {
+		t.Fatalf("RegisterPortalGlobalShortcut failed: %v", err)
+	}
+
+	servers := getServers()
+	if len(servers) != 2 {
+		stop()
+		t.Fatalf("connection count = %d, want 2", len(servers))
+	}
+	first, second := servers[0], servers[1]
+	select {
+	case <-first.closed:
+	case <-time.After(2 * time.Second):
+		stop()
+		t.Fatal("first connection was not closed after NotAllowed retry")
+	}
+	select {
+	case res := <-results:
+		if res.Status != PortalGlobalShortcutBound || res.Err != nil {
+			stop()
+			t.Fatalf("completion = %+v, want Bound", res)
+		}
+	case <-time.After(2 * time.Second):
+		stop()
+		t.Fatal("timed out waiting for BindShortcuts completion")
+	}
+
+	first.mu.Lock()
+	firstReg := append([]string(nil), first.registerCalls...)
+	first.mu.Unlock()
+	second.mu.Lock()
+	secondReg := append([]string(nil), second.registerCalls...)
+	sawBefore := second.sawPortalCallBeforeRegister
+	second.mu.Unlock()
+
+	if len(firstReg) != 0 {
+		stop()
+		t.Fatalf("first connection unexpectedly called Register: %v", firstReg)
+	}
+	if len(secondReg) != 1 || secondReg[0] != wantAppID || sawBefore {
+		stop()
+		t.Fatalf("second connection Register=%v sawPortalCallBeforeRegister=%v, want [%q] before CreateSession", secondReg, sawBefore, wantAppID)
+	}
+
+	if err := second.emitActivated(portalShortcutID); err != nil {
+		stop()
+		t.Fatalf("emitActivated: %v", err)
+	}
+	select {
+	case <-pressed:
+	case <-time.After(2 * time.Second):
+		stop()
+		t.Fatal("timed out waiting for Activated callback on registered connection")
+	}
+
+	stop()
+	select {
+	case <-second.sessionClosed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected Session.Close on stop")
+	}
+}
+
+func TestPortalGlobalShortcutSkipsRegistryWithoutValidAppID(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		appID string
+	}{
+		{"empty", ""},
+		{"whitespace", "   "},
+		{"slash", "dev/example.app"},
+		{"backslash", `dev\example.app`},
+		{"control", "dev.example\napp"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			addr, getServers := startMultiConnFakePortalSocket(t, func(_ int, s *fakeGlobalShortcutPortal) {
+				s.requireAppID = true
+			})
+			t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+
+			_, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", tc.appID, func() {}, nil)
+			if !errors.Is(err, ErrGlobalShortcutPermissionDenied) {
+				t.Fatalf("err = %v, want ErrGlobalShortcutPermissionDenied", err)
+			}
+			servers := getServers()
+			if len(servers) != 1 {
+				t.Fatalf("connection count = %d, want 1 (must not fall back to executable basename)", len(servers))
+			}
+			servers[0].mu.Lock()
+			regCalls := append([]string(nil), servers[0].registerCalls...)
+			servers[0].mu.Unlock()
+			if len(regCalls) != 0 {
+				t.Fatalf("unexpected Registry.Register calls: %v", regCalls)
+			}
+			select {
+			case <-servers[0].closed:
+			case <-time.After(2 * time.Second):
+				t.Fatal("connection was not closed")
+			}
+		})
+	}
+}
+
+func TestPortalGlobalShortcutDoesNotCallRegistryWhenCreateSessionSucceeds(t *testing.T) {
+	addr, getServers := startMultiConnFakePortalSocket(t, nil)
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+
+	stop, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", "dev.example.app", func() {}, nil)
+	if err != nil {
+		t.Fatalf("RegisterPortalGlobalShortcut failed: %v", err)
+	}
+	defer stop()
+
+	servers := getServers()
+	if len(servers) != 1 {
+		t.Fatalf("connection count = %d, want 1", len(servers))
+	}
+	servers[0].mu.Lock()
+	regCalls := append([]string(nil), servers[0].registerCalls...)
+	servers[0].mu.Unlock()
+	if len(regCalls) != 0 {
+		t.Fatalf("Registry.Register must not be called when CreateSession already succeeds: %v", regCalls)
+	}
+}
+
+func TestPortalGlobalShortcutRegistryMissingReturnsPermissionDenied(t *testing.T) {
+	addr, getServers := startMultiConnFakePortalSocket(t, func(index int, s *fakeGlobalShortcutPortal) {
+		s.requireAppID = true
+		if index == 1 {
+			s.registerErrName = "org.freedesktop.DBus.Error.UnknownInterface"
+			s.registerErrText = "No such interface"
+		}
+	})
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+
+	_, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", "dev.example.app", func() {}, nil)
+	if err == nil {
+		t.Fatal("expected error when Registry interface is missing")
+	}
+	if !errors.Is(err, ErrGlobalShortcutPermissionDenied) {
+		t.Fatalf("err = %v, want ErrGlobalShortcutPermissionDenied", err)
+	}
+	if errors.Is(err, ErrGlobalShortcutUnsupported) {
+		t.Fatalf("err = %v must not be mapped to ErrGlobalShortcutUnsupported", err)
+	}
+	var dbusErr *dbus.Error
+	if !errors.As(err, &dbusErr) || dbusErr.Name != portalErrorNotAllowed {
+		t.Fatalf("err = %v, want wrapped dbus.Error %s", err, portalErrorNotAllowed)
+	}
+	servers := getServers()
+	if len(servers) != 2 {
+		t.Fatalf("connection count = %d, want 2", len(servers))
+	}
+	for i, s := range servers {
+		select {
+		case <-s.closed:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("connection %d was not closed", i)
+		}
+	}
+}
+
+func TestPortalGlobalShortcutRegistryFailureReturnsPermissionDenied(t *testing.T) {
+	const wantAppID = "dev.example.missing"
+	addr, getServers := startMultiConnFakePortalSocket(t, func(_ int, s *fakeGlobalShortcutPortal) {
+		s.requireAppID = true
+		s.acceptAppID = "other.desktop.id"
+	})
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+
+	_, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", wantAppID, func() {}, nil)
+	if !errors.Is(err, ErrGlobalShortcutPermissionDenied) {
+		t.Fatalf("err = %v, want ErrGlobalShortcutPermissionDenied", err)
+	}
+	if !strings.Contains(err.Error(), wantAppID) {
+		t.Fatalf("err = %q, want attempted app ID %q in diagnostics", err.Error(), wantAppID)
+	}
+	servers := getServers()
+	if len(servers) != 2 {
+		t.Fatalf("connection count = %d, want 2", len(servers))
+	}
+	for i, s := range servers {
+		select {
+		case <-s.closed:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("connection %d was not closed", i)
+		}
+	}
+}
+
+func TestPortalGlobalShortcutRetryStillNotAllowedStopsAfterOneRetry(t *testing.T) {
+	addr, getServers := startMultiConnFakePortalSocket(t, func(_ int, s *fakeGlobalShortcutPortal) {
+		s.createErrName = portalErrorNotAllowed
+		s.createErrText = "denied by policy"
+	})
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+
+	_, err := RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", "dev.example.app", func() {}, nil)
+	if !errors.Is(err, ErrGlobalShortcutPermissionDenied) {
+		t.Fatalf("err = %v, want ErrGlobalShortcutPermissionDenied", err)
+	}
+	servers := getServers()
+	if len(servers) != 2 {
+		t.Fatalf("connection count = %d, want exactly 2 (one retry)", len(servers))
+	}
+	for i, s := range servers {
+		select {
+		case <-s.closed:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("connection %d was not closed", i)
+		}
+	}
+}
+
 func TestPortalGlobalShortcutStopFromCallbackDoesNotDeadlock(t *testing.T) {
 	addr, srvCh := startFakePortalSocket(t, nil)
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
@@ -586,7 +940,7 @@ func TestPortalGlobalShortcutStopFromCallbackDoesNotDeadlock(t *testing.T) {
 	ready := make(chan struct{})
 	stoppedInCallback := make(chan struct{})
 	var err error
-	stop, err = RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", func() {
+	stop, err = RegisterPortalGlobalShortcut(gfx.ModifierControl|gfx.ModifierAlt, "m", "dev.example.app", func() {
 		<-ready
 		stop()
 		close(stoppedInCallback)

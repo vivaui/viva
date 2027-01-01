@@ -13,6 +13,12 @@ import (
 type GlobalShortcut struct {
 	Modifiers gfx.Modifiers
 	Key       string
+	// AppID is the optional desktop application ID (the basename of the
+	// application's .desktop file without the .desktop suffix, for example
+	// "dev.example.app"). On Linux/Wayland, when the XDG Desktop Portal rejects
+	// an unsandboxed caller with NotAllowed, Viva registers this exact ID via
+	// org.freedesktop.host.portal.Registry before retrying CreateSession.
+	AppID string
 }
 
 // GlobalShortcutStatus describes the registration outcome of a system-wide
@@ -41,6 +47,7 @@ type GlobalShortcutResult struct {
 
 func normalizeGlobalShortcut(s GlobalShortcut) (GlobalShortcut, error) {
 	s.Key = strings.ToUpper(strings.TrimSpace(s.Key))
+	s.AppID = strings.TrimSpace(s.AppID)
 	if s.Modifiers == 0 || s.Modifiers & ^(gfx.ModifierControl|gfx.ModifierAlt|gfx.ModifierShift|gfx.ModifierMeta) != 0 {
 		return s, fmt.Errorf("app: global shortcut requires valid modifiers")
 	}
