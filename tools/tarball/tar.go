@@ -34,13 +34,15 @@ func SourceDate() time.Time {
 	return defaultDate
 }
 
-// File is one regular file of an archive.
+// File is a regular file or a symbolic link in an archive.
 type File struct {
 	// Path is slash-separated and relative, such as usr/bin/app.
 	Path string
 	Data []byte
 	// Mode is the permission bits: 0o755 for a program, 0o644 otherwise.
 	Mode int64
+	// Linkname is a relative symbolic link target. A link has no Data.
+	Linkname string
 }
 
 // WriteTar writes files as an uncompressed tar archive. Every file and every
@@ -56,6 +58,12 @@ func WriteTar(output io.Writer, files []File, root string, modified time.Time) e
 	for _, file := range files {
 		if err := checkPath(file.Path); err != nil {
 			return err
+		}
+		if file.Linkname != "" {
+			target := path.Clean(path.Join(path.Dir(file.Path), file.Linkname))
+			if len(file.Data) != 0 || path.IsAbs(file.Linkname) || target == ".." || strings.HasPrefix(target, "../") {
+				return fmt.Errorf("tarball: invalid link %q to %q", file.Path, file.Linkname)
+			}
 		}
 		if seen[file.Path] {
 			return fmt.Errorf("tarball: %s appears twice", file.Path)
@@ -107,7 +115,12 @@ func WriteTar(output io.Writer, files []File, root string, modified time.Time) e
 			}
 			continue
 		}
-		if err := writer.WriteHeader(header(prefix+item.name, item.file.Mode, int64(len(item.file.Data)), tar.TypeReg)); err != nil {
+		h := header(prefix+item.name, item.file.Mode, int64(len(item.file.Data)), tar.TypeReg)
+		if item.file.Linkname != "" {
+			h.Typeflag = tar.TypeSymlink
+			h.Linkname = item.file.Linkname
+		}
+		if err := writer.WriteHeader(h); err != nil {
 			return err
 		}
 		if _, err := writer.Write(item.file.Data); err != nil {

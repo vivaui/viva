@@ -189,6 +189,11 @@ Qt X11 Extras and XCB development files. Run
 Build the application with `-tags vivagtk`. To opt a package into the fallback,
 install the adapter beside its executable as `<executable>.qtwebengine.so`.
 For example, an executable named `myapp` uses `myapp.qtwebengine.so`.
+For a Debian package, `viva package --target linux --format deb --qt-webengine-adapter FILE`
+places both in the application's private library directory and keeps its command
+on the usual `/usr/bin` path. The packager adds `vivagtk` when it builds the
+executable. With `--program`, build it with `-tags vivagtk` beforehand.
+
 Viva checks WebKitGTK when the first page opens and falls back to the bundled
 adapter if WebKitGTK is unavailable. For development and testing, set
 `VIVA_QT_WEBENGINE_ADAPTER` to an absolute adapter path to select Qt on X11.

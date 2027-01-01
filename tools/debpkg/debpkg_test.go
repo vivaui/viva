@@ -14,6 +14,7 @@ import (
 
 	"github.com/vivaui/viva/tools/linuxicon"
 	"github.com/vivaui/viva/tools/mimeinfo"
+	"github.com/vivaui/viva/tools/tarball"
 )
 
 func sample() Package {
@@ -323,5 +324,27 @@ func TestFileTypes(t *testing.T) {
 	}
 	if types := string(contents["./usr/share/mime/packages/dev.example.notes.xml"]); !strings.Contains(types, `<mime-type type="text/markdown">`) {
 		t.Errorf("mime package:\n%s", types)
+	}
+}
+
+func TestDebInstallsProgramCompanionsBesideTheRealExecutable(t *testing.T) {
+	pkg := sample()
+	adapter := []byte("private adapter")
+	pkg.Companions = []tarball.File{{Path: "fixture-notes.qtwebengine.so", Data: adapter, Mode: 0o644}}
+	members := parseAr(t, build(t, pkg))
+	_, headers, contents := untar(t, members[2].data)
+	link := headers["./usr/bin/fixture-notes"]
+	if link == nil || link.Typeflag != tar.TypeSymlink || link.Linkname != "../lib/fixture-notes/fixture-notes" {
+		t.Fatalf("wrong executable link: %+v", link)
+	}
+	if !bytes.Equal(contents["./usr/lib/fixture-notes/fixture-notes"], pkg.Program) ||
+		!bytes.Equal(contents["./usr/lib/fixture-notes/fixture-notes.qtwebengine.so"], adapter) {
+		t.Fatal("the executable and its companion are not in the package's private directory")
+	}
+	_, _, control := untar(t, members[1].data)
+	sums := string(control["./md5sums"])
+	if strings.Contains(sums, "usr/bin/fixture-notes") ||
+		!strings.Contains(sums, "usr/lib/fixture-notes/fixture-notes.qtwebengine.so") {
+		t.Fatalf("wrong package checksums: %s", sums)
 	}
 }

@@ -29,7 +29,7 @@ import (
 
 // Package describes one application package.
 type Package struct {
-	// Executable is the program's file name in /usr/bin. The package is named
+	// Executable is the program's command name in /usr/bin. The package is named
 	// after it (see PackageName).
 	Executable string
 	// ID is the reverse-DNS application identifier; the menu entry is
@@ -62,6 +62,9 @@ type Package struct {
 	Recommends []string
 	// Program is the executable's bytes.
 	Program []byte
+	// Companions are regular files installed next to the real executable in
+	// the package's private directory. Their paths are simple file names.
+	Companions []tarball.File
 	// Icons are the hicolor sizes, from linuxicon.Render; none for no icon.
 	Icons []linuxicon.Rendition
 }
@@ -212,10 +215,26 @@ func (pkg Package) Files() ([]tarball.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	files := []tarball.File{
-		{Path: "usr/bin/" + pkg.Executable, Data: pkg.Program, Mode: 0o755},
-		{Path: "usr/share/applications/" + pkg.ID + ".desktop", Data: desktop, Mode: 0o644},
+	program := tarball.File{Path: "usr/bin/" + pkg.Executable, Data: pkg.Program, Mode: 0o755}
+	files := []tarball.File{{Path: "usr/share/applications/" + pkg.ID + ".desktop", Data: desktop, Mode: 0o644}}
+	if len(pkg.Companions) != 0 {
+		name, err := PackageName(pkg.Executable)
+		if err != nil {
+			return nil, err
+		}
+		home := "usr/lib/" + name + "/"
+		files = append(files, tarball.File{Path: program.Path, Linkname: "../lib/" + name + "/" + pkg.Executable, Mode: 0o777})
+		program.Path = home + pkg.Executable
+		for _, file := range pkg.Companions {
+			if file.Path == "" || file.Path == "." || file.Path == ".." || file.Path == pkg.Executable ||
+				strings.ContainsAny(file.Path, "/\\\x00") || file.Linkname != "" {
+				return nil, fmt.Errorf("debpkg: invalid companion file %q", file.Path)
+			}
+			file.Path = home + file.Path
+			files = append(files, file)
+		}
 	}
+	files = append(files, program)
 	if len(pkg.FileTypes) > 0 {
 		types, err := mimeinfo.Package(pkg.FileTypes)
 		if err != nil {
@@ -238,6 +257,9 @@ func MD5Sums(files []tarball.File) []byte {
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Path < sorted[j].Path })
 	var builder strings.Builder
 	for _, file := range sorted {
+		if file.Linkname != "" {
+			continue
+		}
 		sum := md5.Sum(file.Data)
 		builder.WriteString(hex.EncodeToString(sum[:]) + "  " + file.Path + "\n")
 	}

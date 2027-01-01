@@ -67,7 +67,8 @@ func commands() []command {
 				"that signs {file} in place, for keys in a token or a signing service. A program given with --program\n" +
 				"is used as it is. --no-sign skips all signing. Unsigned, macOS blocks a downloaded bundle and Windows\n" +
 				"SmartScreen warns about the installer; Linux packages are not signed. On Windows, --file SRC=DEST\n" +
-				"(repeatable) ships SRC beside the program at the relative DEST, in both the installer and the zip.",
+				"(repeatable) ships SRC beside the program at the relative DEST, in both the installer and the zip.\n" +
+				"On Linux, --format deb --qt-webengine-adapter FILE includes the optional, prebuilt adapter.",
 			run: func(arguments []string, output, errorOutput io.Writer) error {
 				return runPackage(arguments, output, errorOutput)
 			}},

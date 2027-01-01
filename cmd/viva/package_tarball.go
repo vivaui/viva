@@ -133,6 +133,19 @@ func packageLinux(request packageRequest) error {
 		}
 	}
 
+	var qtAdapter []byte
+	if request.qtWebEngineAdapter != "" {
+		qtAdapter, err = readQtWebEngineAdapter(request.qtWebEngineAdapter, plan.arch)
+		if err != nil {
+			return err
+		}
+		if request.prebuilt {
+			if err := checkQtWebEngineProgram(request.program, plan.arch); err != nil {
+				return err
+			}
+		}
+	}
+
 	if err := request.build(); err != nil {
 		return err
 	}
@@ -206,6 +219,9 @@ func packageLinux(request packageRequest) error {
 		spec := linuxApplication(plan, program, category, icons)
 		spec.Depends = debDepends(loaded.Linux.Depends)
 		spec.Recommends = debRecommends(loaded.Linux.Depends)
+		if qtAdapter != nil {
+			spec.Companions = []tarball.File{{Path: plan.executable + ".qtwebengine.so", Data: qtAdapter, Mode: 0o644}}
+		}
 		if debName, err = spec.FileName(); err != nil {
 			return err
 		}

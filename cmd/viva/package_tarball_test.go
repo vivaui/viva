@@ -763,3 +763,17 @@ func TestPackageLinuxPrerelease(t *testing.T) {
 		}
 	}
 }
+
+func TestLinuxDebRejectsAnInvalidQtWebEngineAdapter(t *testing.T) {
+	dir := packageLinuxFixture(t, linuxTOML, 128)
+	file := filepath.Join(dir, "adapter.so")
+	if err := os.WriteFile(file, []byte("not ELF"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runLinuxPackage(t, dir, "--format", "deb", "--qt-webengine-adapter", file); err == nil || !strings.Contains(err.Error(), "adapter ELF") {
+		t.Fatalf("wrong invalid adapter error: %v", err)
+	}
+	if _, err := runLinuxPackage(t, dir, "--format", "deb,rpm", "--qt-webengine-adapter", file); err == nil || !strings.Contains(err.Error(), "--format deb") {
+		t.Fatalf("wrong mixed package formats error: %v", err)
+	}
+}
