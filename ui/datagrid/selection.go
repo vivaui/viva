@@ -98,6 +98,9 @@ func (s *Selection) Range() (Range, bool) {
 func (s *Selection) Rows() []int    { return slices.Sorted(maps.Keys(s.rows)) }
 func (s *Selection) Columns() []int { return slices.Sorted(maps.Keys(s.columns)) }
 
+// HasRows reports whether rows are selected by their headings.
+func (s *Selection) HasRows() bool { return len(s.rows) > 0 }
+
 // Area is the selected cells, however they were selected.
 func (s *Selection) Area() Area {
 	switch {
