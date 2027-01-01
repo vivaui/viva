@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -459,6 +460,23 @@ func TestAPartitionReachesThePlatformFoldedToLowerCase(t *testing.T) {
 // A page that names no partition asks the platform for nothing it did not ask for before, down to
 // every field of the configuration: a field added later that such a page leaves at its zero value
 // must stay there, or the store of every page in the application changes with it.
+// What a page reads of its own address starts with what PageURL says, whatever the system.
+func TestPageURLNamesTheAddressAPageHas(t *testing.T) {
+	scheme := &WebScheme{Name: "test-app"}
+	address := "test-app://host/a/index.html?b#c"
+	got := scheme.PageURL(address)
+	if runtime.GOOS == "windows" {
+		if !strings.HasPrefix(got, "https://") || !strings.HasSuffix(got, "/a/index.html?b#c") {
+			t.Fatalf("PageURL = %q", got)
+		}
+	} else if got != address {
+		t.Fatalf("PageURL = %q, want %q", got, address)
+	}
+	if got := scheme.PageURL("https://example.com/"); got != "https://example.com/" {
+		t.Fatalf("an address of another scheme became %q", got)
+	}
+}
+
 func TestAPageWithoutAPartitionAsksForNoStore(t *testing.T) {
 	var opened platform.WebViewConfig
 	host := &WebHost{native: &platform.WebHost{Open: func(config platform.WebViewConfig) (platform.WebView, error) {

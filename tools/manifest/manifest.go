@@ -197,6 +197,9 @@ type Linux struct {
 	Homepage string
 	// Depends are the .deb's dependencies, as in Debian's Depends field.
 	Depends []string
+	// Recommends are packages that an optional part of the application needs, as in
+	// Debian's Recommends field. apt installs them unless it is told not to.
+	Recommends []string
 	// ArchDepends are the Arch packages the PKGBUILD depends on. They are
 	// written separately because Debian and Arch name the same library
 	// differently, and a Debian name in an Arch package cannot be resolved.
@@ -305,6 +308,7 @@ type document struct {
 		Maintainer  string   `toml:"maintainer"`
 		Homepage    string   `toml:"homepage"`
 		Depends     []string `toml:"depends"`
+		Recommends  []string `toml:"recommends"`
 		ArchDepends []string `toml:"arch_depends"`
 		Keywords    []string `toml:"keywords"`
 
@@ -321,7 +325,7 @@ var knownKeys = map[string][]string{
 	"mac":            {"category", "copyright", "dmg", "entitlements", "info", "min_system"},
 	"mac.dmg":        {"app_position", "applications_position", "background", "icon_size"},
 	"windows":        {"publisher", "scope", "url"},
-	"linux":          {"arch_depends", "category", "comment", "depends", "homepage", "keywords", "locales", "maintainer"},
+	"linux":          {"arch_depends", "category", "comment", "depends", "homepage", "keywords", "locales", "maintainer", "recommends"},
 	"linux.locales":  {"comment", "keywords", "name"},
 }
 
@@ -371,7 +375,7 @@ func Parse(name, dir, source string) (*Manifest, error) {
 	manifest.Windows = Windows{Publisher: doc.Windows.Publisher, Scope: doc.Windows.Scope, URL: doc.Windows.URL}
 	manifest.Linux = Linux{
 		Category: doc.Linux.Category, Comment: doc.Linux.Comment, Maintainer: doc.Linux.Maintainer,
-		Homepage: doc.Linux.Homepage, Depends: doc.Linux.Depends, ArchDepends: doc.Linux.ArchDepends,
+		Homepage: doc.Linux.Homepage, Depends: doc.Linux.Depends, Recommends: doc.Linux.Recommends, ArchDepends: doc.Linux.ArchDepends,
 		Keywords: doc.Linux.Keywords, Locales: doc.Linux.Locales,
 	}
 	sort.Slice(manifest.Mac.Info, func(i, j int) bool { return manifest.Mac.Info[i].Key < manifest.Mac.Info[j].Key })

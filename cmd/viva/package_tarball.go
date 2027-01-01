@@ -222,7 +222,7 @@ func packageLinux(request packageRequest) error {
 		spec := linuxApplication(plan, program, category, icons)
 		spec.Extra = files
 		spec.Depends = debDepends(loaded.Linux.Depends)
-		spec.Recommends = debRecommends(loaded.Linux.Depends)
+		spec.Recommends = append(debRecommends(loaded.Linux.Depends), loaded.Linux.Recommends...)
 		if debName, err = spec.FileName(); err != nil {
 			return err
 		}

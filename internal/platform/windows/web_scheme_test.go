@@ -19,7 +19,7 @@ func TestWebSchemeAddressesRoundTrip(t *testing.T) {
 		"test-app://" + strings.Repeat("a", 63) + "." + strings.Repeat("b", 63) + "/ui/index.html",
 	} {
 		t.Run(address, func(t *testing.T) {
-			mapped := mapWebSchemeAddress("test-app", address)
+			mapped := WebSchemeURL("test-app", address)
 			parsed, err := url.Parse(mapped)
 			if err != nil {
 				t.Fatal(err)
@@ -52,7 +52,7 @@ func TestWebSchemeResourcePathsDecodeOnce(t *testing.T) {
 		{"/", ""},
 	} {
 		t.Run(test.path, func(t *testing.T) {
-			mapped := mapWebSchemeAddress("test-app", "test-app://dev.test.plugin"+test.path)
+			mapped := WebSchemeURL("test-app", "test-app://dev.test.plugin"+test.path)
 			if got, ok := webSchemeResourcePath("test-app", mapped); !ok || got != test.want {
 				t.Fatalf("resource path = %q, %v; want %q, true", got, ok, test.want)
 			}
@@ -61,7 +61,7 @@ func TestWebSchemeResourcePathsDecodeOnce(t *testing.T) {
 }
 
 func TestWebSchemeLeavesForeignAndMalformedAddressesAlone(t *testing.T) {
-	mapped := mapWebSchemeAddress("test-app", "test-app://dev.test.plugin/ui/index.html")
+	mapped := WebSchemeURL("test-app", "test-app://dev.test.plugin/ui/index.html")
 	for _, address := range []string{
 		"https://example.com/ui/index.html",
 		"https://test-app.viva-app.invalid/dev.test.plugin/ui/index.html",
@@ -76,7 +76,7 @@ func TestWebSchemeLeavesForeignAndMalformedAddressesAlone(t *testing.T) {
 		"about:blank",
 	} {
 		t.Run(address, func(t *testing.T) {
-			if got := mapWebSchemeAddress("test-app", address); got != address {
+			if got := WebSchemeURL("test-app", address); got != address {
 				t.Errorf("mapped foreign or malformed address to %q", got)
 			}
 			if got := appWebSchemeAddress("test-app", address); got != address {

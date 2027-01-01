@@ -29,9 +29,9 @@ func webSchemeHost(scheme, authority string) string {
 	return host.String()
 }
 
-// mapWebSchemeAddress translates only this page's custom scheme. A host per authority keeps
+// WebSchemeURL is the address under which a page has one of its custom scheme. It translates only this page's custom scheme. A host per authority keeps
 // both root-relative resources and the browser's same-origin checks meaningful.
-func mapWebSchemeAddress(scheme, address string) string {
+func WebSchemeURL(scheme, address string) string {
 	parsed, err := url.Parse(address)
 	if err != nil || parsed.Opaque != "" || !strings.EqualFold(parsed.Scheme, scheme) || scheme == "" {
 		return address
