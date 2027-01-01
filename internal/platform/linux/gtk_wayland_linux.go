@@ -250,6 +250,7 @@ func (s *wlSession) pointerEnter(serial uint32, surface uintptr, x, y float64) {
 		return
 	}
 	s.focus, s.enterSerial = target, serial
+	target.w.passPages()
 	target.x, target.y = x, y
 	target.applyCursor()
 	target.w.pointerMoveAt(float32(x), float32(y), s.modifierState())
@@ -259,6 +260,7 @@ func (s *wlSession) pointerLeave(surface uintptr) {
 	if s.focus != nil && s.focus.child == surface {
 		focus := s.focus
 		s.focus = nil
+		focus.w.passPages()
 		focus.w.pointerExit()
 	}
 }

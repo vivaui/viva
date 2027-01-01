@@ -897,6 +897,25 @@ func (v *gtkWebView) place(at viewPlace, found bool) {
 	if !v.shown {
 		g.widgetShow(v.widget)
 		v.shown = true
+		v.w.passPages()
+	}
+}
+
+// passPages has GDK look through the pages while the pointer is over what Viva draws above them on
+// Wayland. GDK has the pages on top in its own order of the windows, so they would get the pointer
+// and, with a press, the keyboard too.
+func (w *gtkWindow) passPages() {
+	if w.wl == nil {
+		return
+	}
+	pass := int32(0)
+	if w.wl.s.focus == w.wl {
+		pass = 1
+	}
+	for _, v := range w.views {
+		if window := w.g.widgetGetWindow(v.widget); window != 0 && v.shown {
+			w.g.gdkWindowPass(window, pass)
+		}
 	}
 }
 

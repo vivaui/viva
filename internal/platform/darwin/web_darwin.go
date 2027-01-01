@@ -110,7 +110,8 @@ func (w *webState) open(config platform.WebViewConfig) (platform.WebView, error)
 		direct = 1
 	}
 	if w.run.closed || w.token == nil {
-		return nil, platform.ErrWebViewUnsupported
+		// The first frame is painted while the window is being made.
+		return nil, fmt.Errorf("%w: it has closed, or WebHost.OnReady has not run yet", platform.ErrWebViewUnsupported)
 	}
 	if w.pages[config.ID] != nil {
 		return nil, fmt.Errorf("darwin: a web view with id %d is already open", config.ID)

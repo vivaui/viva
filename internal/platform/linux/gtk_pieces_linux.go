@@ -8,7 +8,7 @@ import (
 // draws over a page cannot be in it. Each such part is a piece instead: a drawing area of its own
 // over the page, in a window of the display server's own (GDK composes its own windows by what
 // covers what and would let the page hide the piece), showing the same canvas at the same place.
-// Pieces are opaque; the translucent edge of a shadow over a page is not blended with the page.
+// What is translucent in a piece is drawn over the page's picture as of that moment.
 
 // gtkPiece is one such window.
 type gtkPiece struct {
@@ -139,6 +139,19 @@ func (p *gtkPiece) hide(w *gtkWindow) {
 	if p.shown {
 		w.g.widgetHide(p.widget)
 		p.shown = false
+	}
+}
+
+// drawPages draws the pages as they are in the content, whose place x and y is the origin of cr.
+func (w *gtkWindow) drawPages(cr uintptr, x, y float64) {
+	g := w.g
+	for _, v := range w.views {
+		if v.shown {
+			g.cairoSave(cr)
+			g.cairoTranslate(cr, float64(v.at.x)-x, float64(v.at.y)-y)
+			g.widgetDraw(v.widget, cr)
+			g.cairoRestore(cr)
+		}
 	}
 }
 

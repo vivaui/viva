@@ -986,12 +986,15 @@ func (w *gtkWindow) draw(widget, cr uintptr) {
 	g.cairoSurfaceDirty(surface)
 	// A piece shows its part of the canvas.
 	originX, originY := w.eventOffset(widget)
-	g.cairoSetSource(cr, surface, -originX, -originY)
 	if widget != w.area {
 		// A piece is a window of the display server's own, whose surface SRC does not treat as
-		// the window's picture.
+		// the window's picture. It keeps what it showed before, so the pages are drawn again under
+		// what can be seen through, as the shade behind a dialog.
+		w.drawPages(cr, originX, originY)
+		g.cairoSetSource(cr, surface, -originX, -originY)
 		g.cairoSetOperator(cr, cairoOperatorOver)
 	} else {
+		g.cairoSetSource(cr, surface, 0, 0)
 		g.cairoSetOperator(cr, cairoOperatorSrc)
 	}
 	g.cairoPaint(cr)
