@@ -66,6 +66,7 @@ type ScrollState struct {
 	trackSeen       float32
 	lazy            bool           // Box.Lazy: an Each directly inside declares only the rows near the view
 	contentDragY    float32        // the last pointer Y while the content is held
+	top             float32        // where the area itself was then, less its padding
 	contentTop      float32        // where the top of the content was at the last layout, in canvas coordinates
 	follow          bool           // Box.Follow: keep the area at its end while the user has not left it
 	detached        bool           // follow is set and the user scrolled up
@@ -1075,7 +1076,8 @@ func (f *Frame) reportScrolls() {
 		s := f.Exts[n.Ext].scrollState
 		is, ie := f.scrollInset(n, AxisY)
 		s.Content, s.Viewport = n.Content, max(n.Rect.Height-is-ie, 0)
-		s.contentTop = n.Rect.Y + is - n.Scroll
+		s.top = n.Rect.Y + is
+		s.contentTop = s.top - n.Scroll
 		if s.pinned() {
 			s.Offset = s.Max()
 			s.toEnd = false
