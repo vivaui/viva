@@ -995,3 +995,25 @@ func BenchmarkCodeDiffRelayoutOnEdit(b *testing.B) {
 		diff.Paint(canvas, theme, gfx.Rect{Width: 900, Height: 600}, snapshot)
 	}
 }
+
+func TestCodeDiffTintsChangedLinesInTheirOwnColor(t *testing.T) {
+	added, removed, changed := gfx.RGB(1, 2, 3), gfx.RGB(4, 5, 6), gfx.RGB(7, 8, 9)
+	signs := func(changedColor gfx.Color) map[gfx.Color]bool {
+		diff, canvas, snapshot := codeDiffFixture("same\nold value\ngone\n", "same\nnew value\n")
+		snapshot.AddedColor, snapshot.RemovedColor, snapshot.ChangedColor = added, removed, changedColor
+		diff.Paint(canvas, gfx.LightTheme(), gfx.Rect{Width: 640, Height: 180}, snapshot)
+		found := map[gfx.Color]bool{}
+		for _, command := range canvas.Texts() {
+			if command.Value == "+" || command.Value == "−" {
+				found[command.Style.Color] = true
+			}
+		}
+		return found
+	}
+	if found := signs(gfx.Color{}); !found[added] || !found[removed] {
+		t.Fatalf("each side should keep its color: %v", found)
+	}
+	if found := signs(changed); !found[changed] || !found[removed] || found[added] {
+		t.Fatalf("a changed line should have its own color, one that is gone not: %v", found)
+	}
+}
