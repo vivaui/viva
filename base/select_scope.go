@@ -118,6 +118,15 @@ func (p *Page) selectsOutOfSight() bool {
 // once the Box methods that follow their declaration have had their say.
 func (p *Page) finishSelectOptions() {
 	for _, s := range p.selects {
+		if s.entering {
+			s.entering = false
+			// Only now are the disabled options known. The list traps the focus, so
+			// without this its keys would reach nobody.
+			if at := s.enter(); at >= 0 && s.Open && p.ctx.f.Surface != nil {
+				s.reveal(at)
+				p.ctx.f.Surface.RequestFocusOnce(s.scope.At(at))
+			}
+		}
 		if r := s.route; r != nil && r.declared == p.epoch && r.saved != nil {
 			r.saved.capture(s)
 		}
