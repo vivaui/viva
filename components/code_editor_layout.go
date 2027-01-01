@@ -622,6 +622,20 @@ func (editor *CodeEditor) OffsetWithVirtualAt(point gfx.Point) (offset, virtualC
 	return offset, virtualCells, true
 }
 
+// BookmarkLineAt is the zero-based logical line beside a window point in the
+// bookmark lane of the last paint; false anywhere else.
+func (editor *CodeEditor) BookmarkLineAt(point gfx.Point) (line int, ok bool) {
+	if !editor.painted || !editor.fitted || editor.bookmarkWidth <= 0 || editor.lineHeight <= 0 ||
+		point.X < editor.bookmarkX || point.X >= editor.bookmarkX+editor.bookmarkWidth || point.Y < editor.content.Y {
+		return 0, false
+	}
+	index := int((point.Y - editor.content.Y + editor.scrollY) / editor.lineHeight)
+	if index < 0 || index >= len(editor.rows) {
+		return 0, false
+	}
+	return int(editor.rows[index].line), true
+}
+
 // CaretBounds is where the caret was placed, with its requested width, in window
 // coordinates; false while it is scrolled out of view. It implements
 // gfx.TextPlacement.

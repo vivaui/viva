@@ -93,3 +93,19 @@ func TestHintsMoveWithTheTextWhenOnlyALineChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestTheBookmarkLaneTellsItsLines(t *testing.T) {
+	var editor CodeEditor
+	editor.fitWithRepresentations("a\nb\nc", 80, false, 4, nil, nil)
+	editor.painted, editor.content, editor.lineHeight = true, gfx.Rect{X: 50, Y: 10, Width: 200, Height: 100}, 20
+	editor.bookmarkX, editor.bookmarkWidth = 20, 14
+	for point, want := range map[gfx.Point]int{{X: 25, Y: 10}: 0, {X: 33, Y: 55}: 2, {X: 34, Y: 15}: -1, {X: 25, Y: 75}: -1, {X: 25, Y: 5}: -1} {
+		line, ok := editor.BookmarkLineAt(point)
+		if !ok {
+			line = -1
+		}
+		if line != want {
+			t.Errorf("%v is on line %d, want %d", point, line, want)
+		}
+	}
+}
