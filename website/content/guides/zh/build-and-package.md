@@ -134,6 +134,52 @@ macOS 上 `viva package` 可以替你签名和公证。只有给了身份才签�
 
 Windows 上，配置了证书就会用 Authenticode 给程序和安装程序签名，同样只从环境变量读取：`WINDOWS_CERTIFICATE_FILE`（`.pfx` 文件）或 `WINDOWS_CERTIFICATE`（同一个文件的 base64），配合 `WINDOWS_CERTIFICATE_PASSWORD`，以及 `WINDOWS_TIMESTAMP_URL`（RFC 3161 时间戳服务，默认 DigiCert）。签名由 `osslsigncode` 完成，它在任何系统上都能运行（`brew install osslsigncode`、`apt install osslsigncode`），Windows 上也可以用 `signtool`。密钥放在硬件令牌或云服务（例如 Azure Trusted Signing）里的证书无法成为文件：用 `--sign-command`（或 `WINDOWS_SIGN_COMMAND`）给一条原地给 `{file}` 签名的命令，例如 `--sign-command 'mysigner --file "{file}"'`。命令按空格拆成词（双引号用来成组），不经过 shell 直接运行。用 `--program` 提供的程序按原样使用，无论签没签；围绕它构建的安装程序仍会被签名。`--no-sign` 跳过全部。Linux 的包不签名。Apple 芯片上 Homebrew 版的 `makensis` 会崩溃，所以请在 Linux 或 Windows 上构建 Windows 安装程序。
 
+### Windows 7 x64 便携包
+
+使用包含 [Windows 7 兼容改动](https://github.com/vivaui/viva/commit/6db0e0fe750d7e4006015565744eee84a626dc0b) 的 Viva。目标机器须安装 Windows 7 SP1 x64 和 [平台更新 KB2670838](https://www.microsoft.com/en-us/download/details.aspx?id=36805)。当前官方 Go 不支持 Windows 7，这个构建用 [XTLS 补丁](https://github.com/XTLS/go-win7)。
+
+在已安装官方 Go 1.26.12 的 Linux CI 上运行下列脚本。示例锁定 Go 1.26.12 和已验证的补丁版本，应用的 `go.mod` 须能使用这个 Go 版本。升级 Go 时同时核对补丁和两个校验值。
+
+```bash
+set -euo pipefail
+sdk_dir=$(mktemp -d)
+bootstrap_go=$(GOTOOLCHAIN=local go env GOROOT)
+
+(
+  cd "$sdk_dir"
+  curl -fsSL https://go.dev/dl/go1.26.12.src.tar.gz -o go.tar.gz
+  curl -fsSL https://raw.githubusercontent.com/XTLS/go-win7/29851253ae4d399e627e8dbf25db392b3c2706af/go-1-26.diff -o win7.diff
+  sha256sum -c <<'SHA256'
+7ba849c2d7d0c485c79be44670a3693106e6c16adb373d8d50f92f5bd1003c01  go.tar.gz
+006ac13e78c90de189da26edecb088d1a4a6a94f55f39a601ce796328bc29e9c  win7.diff
+SHA256
+  tar -xzf go.tar.gz
+  git -C go apply "$PWD/win7.diff"
+  cd go/src
+  unset GOROOT GOOS GOARCH
+  GOTOOLCHAIN=local GOROOT_BOOTSTRAP="$bootstrap_go" ./make.bash
+)
+
+VIVA_GO="$sdk_dir/go/bin/go" GOTOOLCHAIN=local \
+  viva package --target windows --arch amd64 --format zip -o build/win7
+```
+
+`VIVA_GO` 只对最后一条打包命令生效。发布时给这个 ZIP 加上 `-win7` 后缀，和普通 Windows ZIP 一起提供下载。用户解压后运行内附的 EXE 即可。在 Win7 上验收应用自己的功能和依赖。
+
+### 银河麒麟与统信 UOS 桌面版
+
+给使用 DEB 的桌面版本打包时，先在目标机运行 `dpkg --print-architecture` 确认架构，再构建对应的 `.deb`。同时发布多个架构时可以用这个循环。
+
+```sh
+for arch in amd64 arm64 loong64; do
+  viva package --target linux --arch "$arch" --format deb -o build/deb || exit
+done
+```
+
+需要系统库时，在 `viva.toml` 的 `[linux] depends` 中声明 Viva 默认依赖之外的包。可用 `dpkg-deb -f <包文件> Architecture Depends` 核对包头，再在对应版本的桌面上验证依赖、安装和启动。Viva Gallery 的 amd64 包已在银河麒麟 V10 SP1 和统信 UOS 桌面专业版 20 上通过安装模拟和解包启动。
+
+龙芯机型要同时核对包架构名和 ABI。`--arch loong64` 生成 `Architecture: loong64`，使用上游 Go 的 LoongArch LP64D ABI。包架构名不同或使用旧 ABI 的发行版要按其厂商工具链和打包规范构建。应用商店上架还需遵循厂商的打包和签名规范。
+
 ## 热重载
 
 ```sh

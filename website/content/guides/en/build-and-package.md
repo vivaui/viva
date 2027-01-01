@@ -134,6 +134,52 @@ The bundle is signed with the hardened runtime and a secure timestamp (and `[mac
 
 On Windows the program and the installer are signed with Authenticode when a certificate is configured, again only from the environment: `WINDOWS_CERTIFICATE_FILE` (a `.pfx`) or `WINDOWS_CERTIFICATE` (the same, base64) with `WINDOWS_CERTIFICATE_PASSWORD`, and `WINDOWS_TIMESTAMP_URL` (an RFC 3161 server, DigiCert's by default). The signing is done by `osslsigncode`, which runs on any host (`brew install osslsigncode`, `apt install osslsigncode`), or by `signtool` on Windows. A certificate whose key stays in a hardware token or a cloud service, such as Azure Trusted Signing, cannot be a file: give `--sign-command` (or `WINDOWS_SIGN_COMMAND`) a command that signs `{file}` in place, for example `--sign-command 'mysigner --file "{file}"'`. It is split into words at blanks (double quotes group) and run without a shell. A program you supply with `--program` is used as it is, signed or not; the installer built around it is still signed. `--no-sign` skips all of it. Linux packages are not signed. The Homebrew build of `makensis` on Apple silicon crashes, so build Windows installers on Linux or Windows.
 
+### Windows 7 x64 portable ZIP
+
+Use a version of Viva that includes the [Windows 7 compatibility changes](https://github.com/vivaui/viva/commit/6db0e0fe750d7e4006015565744eee84a626dc0b). The target needs Windows 7 SP1 x64 and the [KB2670838 Platform Update](https://www.microsoft.com/en-us/download/details.aspx?id=36805). Current official Go releases leave Windows 7 unsupported, so this build uses the [XTLS patch](https://github.com/XTLS/go-win7).
+
+Run this on a Linux CI runner with official Go 1.26.12 installed. This example pins Go 1.26.12 and a tested patch revision. Your application's `go.mod` must work with that Go version. Review the patch and update both checksums when changing Go versions.
+
+```bash
+set -euo pipefail
+sdk_dir=$(mktemp -d)
+bootstrap_go=$(GOTOOLCHAIN=local go env GOROOT)
+
+(
+  cd "$sdk_dir"
+  curl -fsSL https://go.dev/dl/go1.26.12.src.tar.gz -o go.tar.gz
+  curl -fsSL https://raw.githubusercontent.com/XTLS/go-win7/29851253ae4d399e627e8dbf25db392b3c2706af/go-1-26.diff -o win7.diff
+  sha256sum -c <<'SHA256'
+7ba849c2d7d0c485c79be44670a3693106e6c16adb373d8d50f92f5bd1003c01  go.tar.gz
+006ac13e78c90de189da26edecb088d1a4a6a94f55f39a601ce796328bc29e9c  win7.diff
+SHA256
+  tar -xzf go.tar.gz
+  git -C go apply "$PWD/win7.diff"
+  cd go/src
+  unset GOROOT GOOS GOARCH
+  GOTOOLCHAIN=local GOROOT_BOOTSTRAP="$bootstrap_go" ./make.bash
+)
+
+VIVA_GO="$sdk_dir/go/bin/go" GOTOOLCHAIN=local \
+  viva package --target windows --arch amd64 --format zip -o build/win7
+```
+
+`VIVA_GO` applies to the final packaging command. Give this archive a `-win7` suffix when publishing it alongside the regular Windows ZIP. Users extract it and run the included executable. Verify your own application's features and dependencies on Windows 7.
+
+### Kylin Desktop and UnionTech UOS
+
+For desktop editions that use Debian packages, run `dpkg --print-architecture` on the target first, then build the matching `.deb`. Use this loop when shipping several architectures.
+
+```sh
+for arch in amd64 arm64 loong64; do
+  viva package --target linux --arch "$arch" --format deb -o build/deb || exit
+done
+```
+
+Declare any application-specific system dependencies in `[linux] depends` in `viva.toml`. Use `dpkg-deb -f <package-file> Architecture Depends` to inspect the package metadata, then verify dependencies, installation and startup on the target desktop version. The amd64 Viva Gallery package passed a simulated install and launched from its extracted files on Kylin V10 SP1 and UOS Desktop 20 Professional.
+
+On LoongArch, check the package architecture name and the ABI. `--arch loong64` writes `Architecture: loong64` and uses upstream Go's LoongArch LP64D ABI. For a distribution with a different package architecture name or an older ABI, use its vendor toolchain and packaging specification. Store submission also follows the vendor's packaging and signing requirements.
+
 ## Hot reload
 
 ```sh
