@@ -665,6 +665,7 @@ func (w *gtkWindow) openWebView(c platform.WebViewConfig) (platform.WebView, err
 	g.widgetSetHAlign(v.widget, 1)
 	g.widgetSetVAlign(v.widget, 1)
 	g.overlayAdd(w.overlay, v.widget)
+	g.overlayReorder(w.overlay, v.widget, 0) // below the pieces there are, which show what is over the pages
 	g.connect(v.widget, "load-changed", cb.webLoad, v.handle)
 	g.connect(v.widget, "load-failed", cb.webFailed, v.handle)
 	if k.processTerminated {

@@ -116,6 +116,7 @@ type gtkLibrary struct {
 	eventBoxNew         func() uintptr
 	eventBoxVisible     func(box uintptr, visible int32)
 	overlayAdd          func(overlay, widget uintptr)
+	overlayReorder      func(overlay, widget uintptr, position int32)
 	widgetSetHAlign     func(widget uintptr, align int32)
 	widgetSetVAlign     func(widget uintptr, align int32)
 	widgetDraw          func(widget, cr uintptr)
@@ -445,6 +446,7 @@ func (g *gtkLibrary) bindAll() {
 	b(&g.eventBoxNew, "gtk_event_box_new")
 	b(&g.eventBoxVisible, "gtk_event_box_set_visible_window")
 	b(&g.overlayAdd, "gtk_overlay_add_overlay")
+	b(&g.overlayReorder, "gtk_overlay_reorder_overlay")
 	b(&g.widgetSetHAlign, "gtk_widget_set_halign")
 	b(&g.widgetSetVAlign, "gtk_widget_set_valign")
 	b(&g.widgetDraw, "gtk_widget_draw")
