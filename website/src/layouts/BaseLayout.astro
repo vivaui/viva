@@ -154,23 +154,16 @@ const structuredData = JSON.stringify({ '@context': 'https://schema.org', '@grap
           <span class="footer-wordmark"><img src={markOnly} alt="" aria-hidden="true" />viva</span>
           <p>{text.footerTagline}</p>
         </div>
-        <nav class="footer-column" aria-label={text.navDocs}>
-          <h2>{text.navDocs}</h2>
-          <ul>
-            <li><a href={docsPath(locale, 'getting-started')}>{text.footerStart}</a></li>
-            <li><a href={componentsPath(locale)}>{text.footerCatalog}</a></li>
-            <li><a href={docsPath(locale)}>{text.footerGuides}</a></li>
-            <li><a href={apiPath(locale)}>{text.footerApi}</a></li>
-          </ul>
-        </nav>
-        <nav class="footer-column" aria-label={text.footerResources}>
-          <h2>{text.footerResources}</h2>
-          <ul>
-            <li><a href="https://github.com/vivaui/viva" target="_blank" rel="noopener noreferrer">{text.footerRepo}</a></li>
-            <li><a href={docsPath(locale, 'coding-agents')}>{text.footerAgents}</a></li>
-            <li><a href={docsPath(locale, 'platforms')}>{text.footerPlatforms}</a></li>
-            <li><a href="https://github.com/vivaui/viva/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">{text.footerLicense}</a></li>
-          </ul>
+        <nav class="footer-links" aria-label={text.footerResources}>
+          <a href={docsPath(locale, 'getting-started')}>{text.footerStart}</a>
+          <a href={componentsPath(locale)}>{text.footerCatalog}</a>
+          <a href={docsPath(locale)}>{text.footerGuides}</a>
+          <a href={apiPath(locale)}>{text.footerApi}</a>
+          <a href={showcasePath(locale)}>{text.navShowcase}</a>
+          <a href={docsPath(locale, 'coding-agents')}>{text.footerAgents}</a>
+          <a href={docsPath(locale, 'platforms')}>{text.footerPlatforms}</a>
+          <a href="https://github.com/vivaui/viva" target="_blank" rel="noopener noreferrer">{text.footerRepo}</a>
+          <a href="https://github.com/vivaui/viva/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">{text.footerLicense}</a>
         </nav>
       </div>
       <div class="footer-bottom">
@@ -179,5 +172,48 @@ const structuredData = JSON.stringify({ '@context': 'https://schema.org', '@grap
       </div>
     </footer>
     <Fragment set:html="<!--/email_off-->" />
+    <script>
+      // The table of contents marks the section being read: the last heading
+      // that crossed under the header owns the marker on the rail.
+      let releaseToc: (() => void) | undefined;
+
+      function syncToc() {
+        releaseToc?.();
+        releaseToc = undefined;
+        const list = document.querySelector<HTMLElement>('.on-this-page .toc-list');
+        if (!list) return;
+        const links = [...list.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')];
+        const targets = links.map(link => document.getElementById(decodeURIComponent(link.hash.slice(1))));
+        if (!links.length) return;
+        const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--viva-header-height')) || 54;
+        const threshold = header + 32;
+        let scheduled = false;
+        const update = () => {
+          scheduled = false;
+          let active = 0;
+          targets.forEach((target, index) => {
+            if (target && target.getBoundingClientRect().top <= threshold) active = index;
+          });
+          if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) active = targets.length - 1;
+          links.forEach((link, index) => {
+            if (index === active) link.setAttribute('aria-current', 'location');
+            else link.removeAttribute('aria-current');
+          });
+        };
+        const onScroll = () => {
+          if (scheduled) return;
+          scheduled = true;
+          requestAnimationFrame(update);
+        };
+        const controller = new AbortController();
+        window.addEventListener('scroll', onScroll, { passive: true, signal: controller.signal });
+        window.addEventListener('resize', onScroll, { signal: controller.signal });
+        releaseToc = () => controller.abort();
+        update();
+      }
+
+      document.addEventListener('astro:page-load', syncToc);
+      if (document.readyState === 'complete') syncToc();
+    </script>
   </body>
 </html>

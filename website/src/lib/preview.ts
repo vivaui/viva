@@ -1,4 +1,4 @@
-import type { Nav, PreviewState, PreviewUpdate, Theme } from './types.ts';
+import type { PreviewState, PreviewUpdate, Theme } from './types.ts';
 import { withBase } from './base.ts';
 
 export const previewTimeout = 60_000;
@@ -18,14 +18,6 @@ export function previewPath(component: string, example: string, theme: Theme, re
     if (knobs.loading) parameters.set('loading', '1');
   }
   return withBase(`/preview/index.html?${parameters.toString()}`);
-}
-
-export function filterNavigation(items: Nav[], query: string): Nav[] {
-  const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  return items.filter((item) => {
-    const searchable = `${item.ID} ${item.Title} ${item.Category}`.toLocaleLowerCase();
-    return words.every((word) => searchable.includes(word));
-  });
 }
 
 export interface PreviewWheel {
