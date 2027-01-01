@@ -92,7 +92,13 @@ func launchAgent(entry Entry) []byte {
 	for _, arg := range entry.Args {
 		text("\t\t", arg)
 	}
-	buffer.WriteString("\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>ProcessType</key>\n\t<string>Interactive</string>\n</dict>\n</plist>\n")
+	buffer.WriteString("\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>ProcessType</key>\n\t<string>Interactive</string>\n")
+	if entry.Restart {
+		// An exit with success is meant: launchd starts only a failed program again,
+		// and not more often than twice a minute.
+		buffer.WriteString("\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>ThrottleInterval</key>\n\t<integer>30</integer>\n")
+	}
+	buffer.WriteString("</dict>\n</plist>\n")
 	return buffer.Bytes()
 }
 

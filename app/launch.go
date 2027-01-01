@@ -2,6 +2,8 @@ package app
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/vivaui/viva/internal/autostart"
 )
@@ -20,6 +22,10 @@ type Autostart struct {
 	Name string
 	// Args are passed to the program at login, for instance to start hidden.
 	Args []string
+	// Restart has the system start the program again when it ends in failure,
+	// for one that has to keep running in the background. Only macOS can: on
+	// Linux and Windows it is started at login and no more.
+	Restart bool
 }
 
 // SetAutostart turns starting this program at login on or off for the current
@@ -27,11 +33,32 @@ type Autostart struct {
 // Windows. Nothing runs until the next login. It records the path of the
 // running executable, so a program that moves must call it again.
 func SetAutostart(entry Autostart, enabled bool) error {
-	executable, err := os.Executable()
+	executable, err := ExecutablePath()
 	if err != nil {
 		return err
 	}
-	return autostart.Set(autostart.Entry{ID: entry.ID, Name: entry.Name, Executable: executable, Args: entry.Args}, enabled)
+	return autostart.Set(autostart.Entry{ID: entry.ID, Name: entry.Name, Executable: executable, Args: entry.Args, Restart: entry.Restart}, enabled)
+}
+
+// ExecutablePath is the file that starts this program again: os.Executable,
+// except in an AppImage, whose program is on a mount that goes away with the
+// process, so that it is the image itself.
+func ExecutablePath() (string, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return startedFrom(executable, os.Getenv("APPIMAGE"), os.Getenv("APPDIR")), nil
+}
+
+// startedFrom is image when executable is inside the AppImage mounted at mount.
+// A program that another AppImage started inherits the variables, but is not
+// inside its mount.
+func startedFrom(executable, image, mount string) string {
+	if image != "" && mount != "" && strings.HasPrefix(executable, filepath.Clean(mount)+string(filepath.Separator)) {
+		return image
+	}
+	return executable
 }
 
 // AutostartEnabled reports whether an entry with the id is installed.
