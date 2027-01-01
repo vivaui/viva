@@ -23,6 +23,10 @@ type labelImage struct {
 	wide  bool
 	lcd   bool
 	spans []raster.Span
+	// resampled marks pixels as ResampleBGRA's own output, which a later
+	// redraw of the same label at the same size may overwrite and reuse, as
+	// the scene never aliases it with the bitmap it came from.
+	resampled bool
 }
 
 // textWindow is the part of a text label drawn into its picture at scale on a
@@ -62,7 +66,12 @@ func rasterizeLabel(text Rasterizer, l platform.TextLabel, scale float32, canvas
 		case shownWidth <= 0 || shownHeight <= 0:
 			return labelImage{}, false, nil
 		case shownWidth <= width && shownHeight <= height && (shownWidth < width || shownHeight < height):
-			return labelImage{pixels: platform.ResampleBGRA(l.Bitmap, l.BitmapStride, width, height, shownWidth, shownHeight), width: shownWidth, height: shownHeight}, true, nil
+			var reuse []byte
+			if have.resampled && have.width == shownWidth && have.height == shownHeight {
+				reuse = have.pixels
+			}
+			pixels := platform.ResampleBGRAInto(reuse, l.Bitmap, l.BitmapStride, width, height, shownWidth, shownHeight)
+			return labelImage{pixels: pixels, width: shownWidth, height: shownHeight, resampled: true}, true, nil
 		}
 		return labelImage{pixels: platform.TightBitmap(l.Bitmap, width, height, l.BitmapStride), width: width, height: height}, true, nil
 	}

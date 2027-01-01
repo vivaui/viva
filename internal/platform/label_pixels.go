@@ -1,6 +1,9 @@
 package platform
 
-import "math"
+import (
+	"math"
+	"math/bits"
+)
 
 // DevicePosition is where, in whole device pixels, a label whose layout position is
 // logical (the painter's rounded X plus the OriginX it took off) starts at a display
@@ -164,79 +167,133 @@ func LabelWindow(origin, full, left, right int) (skip, width int, ok bool) {
 // destination larger than the source in either direction is not supported: the
 // result is nil, and the sampler enlarges such a bitmap.
 func ResampleBGRA(pixels []byte, stride, srcWidth, srcHeight, width, height int) []byte {
-	if width <= 0 || height <= 0 || width > srcWidth || height > srcHeight || stride < srcWidth*4 ||
-		len(pixels) < (srcHeight-1)*stride+srcWidth*4 {
+	return ResampleBGRAInto(nil, pixels, stride, srcWidth, srcHeight, width, height)
+}
+
+// ResampleBGRAInto is ResampleBGRA storing the result in dst when dst has room
+// for width*height*4 bytes, so redrawing a picture at a size it already had
+// reuses its output buffer. dst must not overlap pixels. A nil or short dst is
+// replaced by a new slice. It returns nil for the inputs ResampleBGRA refuses.
+//
+// The area weights are exact integers over the common denominator
+// srcWidth*srcHeight. The horizontal pass retains only the source row shared
+// across a destination row boundary, so scratch space is bounded by the
+// destination dimensions even when the source is much taller.
+func ResampleBGRAInto(dst, pixels []byte, stride, srcWidth, srcHeight, width, height int) []byte {
+	if width <= 0 || height <= 0 || width > srcWidth || height > srcHeight || srcWidth > stride/4 || srcWidth > len(pixels)/4 ||
+		srcHeight-1 > (len(pixels)-srcWidth*4)/stride {
 		return nil
 	}
-	// Horizontal pass into float rows, then vertical: the filter is separable.
-	horizontal := make([]float32, width*4*srcHeight)
-	weights := areaWeights(srcWidth, width)
-	for row := range srcHeight {
-		line := pixels[row*stride : row*stride+srcWidth*4]
-		out := horizontal[row*width*4 : (row+1)*width*4]
-		for column := range width {
-			span := weights[column]
-			var sum [4]float32
-			for source := span.first; source <= span.last; source++ {
-				weight := span.weight(source)
-				base := source * 4
-				sum[0] += float32(line[base]) * weight
-				sum[1] += float32(line[base+1]) * weight
-				sum[2] += float32(line[base+2]) * weight
-				sum[3] += float32(line[base+3]) * weight
+	total := uint64(srcWidth) * uint64(srcHeight)
+	// Each accumulator holds at most 255*total, plus half the area to round.
+	if total > math.MaxUint64/256 {
+		return nil
+	}
+	need := width * height * 4
+	if cap(dst) < need {
+		dst = make([]byte, need)
+	}
+	dst = dst[:need]
+	if width == srcWidth && height == srcHeight {
+		for row := range height {
+			copy(dst[row*width*4:(row+1)*width*4], pixels[row*stride:row*stride+width*4])
+		}
+		return dst
+	}
+
+	columns, rows := areaSpans(srcWidth, width), areaSpans(srcHeight, height)
+	rowWidth := width * 4
+	scratch := make([]uint64, 2*rowWidth)
+	horizontal, sums := scratch[:rowWidth], scratch[rowWidth:]
+	cachedRow := -1
+	half, fullRow := total/2, uint64(height)
+	reciprocal := uint64(math.MaxUint64) / total
+	for y, span := range rows {
+		clear(sums)
+		for source := span.first; source <= span.last; source++ {
+			if source != cachedRow {
+				resampleBGRARow(horizontal, pixels[source*stride:], columns, uint64(width))
+				cachedRow = source
 			}
-			copy(out[column*4:], sum[:])
+			weight := fullRow
+			switch source {
+			case span.first:
+				weight = span.head
+			case span.last:
+				weight = span.tail
+			}
+			for i, value := range horizontal {
+				sums[i] += value * weight
+			}
+		}
+		out := dst[y*rowWidth : (y+1)*rowWidth]
+		for i, sum := range sums {
+			rounded := sum + half
+			// The truncated reciprocal gives the exact quotient or one less:
+			// its error is at most one unit in 2^64, and rounded is smaller
+			// than 2^64. The remainder corrects exact-half rounding as well.
+			quotient, _ := bits.Mul64(rounded, reciprocal)
+			if rounded-quotient*total >= total {
+				quotient++
+			}
+			out[i] = byte(quotient)
 		}
 	}
-	result := make([]byte, width*height*4)
-	rows := areaWeights(srcHeight, height)
-	for row := range height {
-		span := rows[row]
-		out := result[row*width*4 : (row+1)*width*4]
-		for index := range width * 4 {
-			var sum float32
-			for source := span.first; source <= span.last; source++ {
-				sum += horizontal[source*width*4+index] * span.weight(source)
-			}
-			out[index] = byte(min(max(sum+0.5, 0), 255))
-		}
-	}
-	return result
+	return dst
 }
 
-// areaSpan is the run of source pixels a destination pixel covers: whole pixels in
-// between and a fraction of the first and last. Weights sum to one.
+// resampleBGRARow sums each destination pixel's horizontally weighted channels.
+func resampleBGRARow(out []uint64, line []byte, columns []areaSpan, full uint64) {
+	for x, span := range columns {
+		start, end := span.first*4, span.last*4
+		head, tail := span.head, span.tail
+		b := uint64(line[start])*head + uint64(line[end])*tail
+		g := uint64(line[start+1])*head + uint64(line[end+1])*tail
+		r := uint64(line[start+2])*head + uint64(line[end+2])*tail
+		a := uint64(line[start+3])*head + uint64(line[end+3])*tail
+		for source := span.first + 1; source < span.last; source++ {
+			at := source * 4
+			b += uint64(line[at]) * full
+			g += uint64(line[at+1]) * full
+			r += uint64(line[at+2]) * full
+			a += uint64(line[at+3]) * full
+		}
+		at := x * 4
+		out[at], out[at+1], out[at+2], out[at+3] = b, g, r, a
+	}
+}
+
+// areaSpan is the inclusive run of source pixels one destination pixel covers.
+// An interior pixel weighs destination; head and tail weigh the fractional
+// overlap at the ends. For a single source pixel only head is used.
 type areaSpan struct {
 	first, last int
-	head, tail  float32 // the share of the first and of the last source pixel
-	scale       float32 // 1 over the number of source pixels one destination pixel covers
+	head, tail  uint64
 }
 
-func (span areaSpan) weight(source int) float32 {
-	switch source {
-	case span.first:
-		return span.head * span.scale
-	case span.last:
-		return span.tail * span.scale
-	}
-	return span.scale
-}
-
-func areaWeights(source, destination int) []areaSpan {
-	ratio := float64(source) / float64(destination)
+func areaSpans(source, destination int) []areaSpan {
 	spans := make([]areaSpan, destination)
+	step, fraction := source/destination, source%destination
+	first, left := 0, 0
 	for index := range spans {
-		start, end := float64(index)*ratio, float64(index+1)*ratio
-		first, last := int(math.Floor(start)), int(math.Ceil(end))-1
-		last = min(max(last, first), source-1)
-		span := areaSpan{first: first, last: last, scale: float32(1 / ratio)}
-		if first == last {
-			span.head = float32(end - start)
-		} else {
-			span.head = float32(float64(first+1) - start)
-			span.tail = float32(end - float64(last))
+		// Carry the fractional part to the next span instead of multiplying
+		// index by source, which can overflow even for a valid long bitmap.
+		end, right := first+step, left+fraction
+		if right >= destination {
+			end++
+			right -= destination
 		}
-		spans[index] = span
+		last, tail := end, right
+		if tail == 0 {
+			last--
+			tail = destination
+		}
+		head := destination - left
+		if first == last {
+			head, tail = source, 0
+		}
+		spans[index] = areaSpan{first: first, last: last, head: uint64(head), tail: uint64(tail)}
+		first, left = end, right
 	}
 	return spans
 }

@@ -467,9 +467,33 @@ func drawPremultipliedLabel(c *Canvas, area render.Scissor, l *Label) {
 	if tinted {
 		tr, tg, tb, ta = l.ImageTint.Red, l.ImageTint.Green, l.ImageTint.Blue, l.ImageTint.Alpha
 	}
+	// plain marks a label whose image mask is 1 at every pixel: a non-image
+	// label, or a square image with no fade or tint. Skipping the per-pixel
+	// mask is what lets a screen of image tiles (a remote desktop, a video
+	// frame) blend at copying speed.
+	plain := !l.Image || (l.Radius <= 0 && l.Fade == 0 && !l.HasImageTint)
 	for y := area.Top; y < area.Bottom; y++ {
 		src := l.Pix[(y-l.Y)*l.Stride+(area.Left-l.X)*4:]
 		di := y*c.Stride + area.Left*4
+		if plain {
+			for x := area.Left; x < area.Right; x++ {
+				sb, sg, sr, a := src[0], src[1], src[2], src[3]
+				switch a {
+				case 0:
+				case 255:
+					c.Pix[di], c.Pix[di+1], c.Pix[di+2], c.Pix[di+3] = sb, sg, sr, 255
+				default:
+					k := 1 - float32(a)*inv
+					c.Pix[di] = unorm8(float32(sb)*inv + float32(c.Pix[di])*inv*k)
+					c.Pix[di+1] = unorm8(float32(sg)*inv + float32(c.Pix[di+1])*inv*k)
+					c.Pix[di+2] = unorm8(float32(sr)*inv + float32(c.Pix[di+2])*inv*k)
+					c.Pix[di+3] = unorm8(float32(a)*inv + float32(c.Pix[di+3])*inv*k)
+				}
+				src = src[4:]
+				di += 4
+			}
+			continue
+		}
 		for x := area.Left; x < area.Right; x++ {
 			sb, sg, sr, a := src[0], src[1], src[2], src[3]
 			if l.Image {

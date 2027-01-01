@@ -406,6 +406,11 @@ func (s *Scene) setLabel(slot *softLabel, next platform.TextLabel, reuse *labelI
 		skip, width, _, _, ok := textWindow(next, s.Scale, s.Canvas.Width, have)
 		redraw = !ok || skip != have.skip || width != have.width
 	}
+	if reuse == nil && redraw && len(next.Bitmap) > 0 && slot.hasImage && slot.imageScale == s.Scale && slot.image.resampled {
+		// A scaled image redrawn at the same size writes into its own old
+		// picture instead of allocating a new one every frame.
+		have = slot.image
+	}
 	if reuse != nil {
 		slot.image, slot.imageScale, slot.hasImage = *reuse, s.Scale, true
 	} else if redraw {

@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -60,6 +61,51 @@ func TestResampleBGRAAveragesTheAreaUnderEachPixel(t *testing.T) {
 func TestResampleBGRARefusesToEnlarge(t *testing.T) {
 	if ResampleBGRA(make([]byte, 16), 8, 2, 2, 3, 2) != nil {
 		t.Error("enlarging a bitmap returned pixels")
+	}
+}
+
+// Resampling into a caller's buffer writes there, keeps the result the same
+// as a fresh resample, and copies a bitmap that already has the wanted size.
+func TestResampleBGRAIntoReusesItsBuffer(t *testing.T) {
+	source := make([]byte, 8*6*4)
+	for index := range source {
+		source[index] = byte(index * 37)
+	}
+	want := ResampleBGRA(source, 8*4, 8, 6, 5, 4)
+	buffer := make([]byte, 8*6*4+12)
+	got := ResampleBGRAInto(buffer, source, 8*4, 8, 6, 5, 4)
+	if len(got) != len(want) || &got[0] != &buffer[0] {
+		t.Fatalf("resampling into a buffer returned %d bytes, want %d at the buffer", len(got), len(want))
+	}
+	for index := range want {
+		if got[index] != want[index] {
+			t.Fatalf("byte %d is %d, want %d", index, got[index], want[index])
+		}
+	}
+	for index := range source {
+		source[index] = 255 - source[index]
+	}
+	again := ResampleBGRAInto(got, source, 8*4, 8, 6, 5, 4)
+	if &again[0] != &buffer[0] {
+		t.Fatal("a second resample allocated another buffer")
+	}
+	fresh := ResampleBGRA(source, 8*4, 8, 6, 5, 4)
+	for index := range fresh {
+		if again[index] != fresh[index] {
+			t.Fatalf("redrawn byte %d is %d, want %d", index, again[index], fresh[index])
+		}
+	}
+	same := ResampleBGRAInto(buffer, source, 8*4, 8, 6, 8, 6)
+	if len(same) != len(source) || &same[0] != &buffer[0] {
+		t.Fatal("resampling at the same size did not use the buffer")
+	}
+	for index := range source {
+		if same[index] != source[index] {
+			t.Fatalf("same-size byte %d is %d, want %d", index, same[index], source[index])
+		}
+	}
+	if ResampleBGRAInto(buffer, source, 8*4, 8, 6, 9, 6) != nil {
+		t.Error("an enlarged resample into a buffer returned pixels")
 	}
 }
 
@@ -231,5 +277,41 @@ func TestWideTextLabelWindowFollowsTheViewportAndTheClip(t *testing.T) {
 		if skip != c.skip || width != c.width || wide != c.wide || ok != c.ok {
 			t.Errorf("%s: window = %d, %d, %v, %v; want %d, %d, %v, %v", c.name, skip, width, wide, ok, c.skip, c.width, c.wide, c.ok)
 		}
+	}
+}
+
+func TestResampleBGRAKeepsOpaquePixelsAtExtremeShrink(t *testing.T) {
+	const width, outWidth = 8_500_000, 1024
+	pixel := []byte{228, 246, 254, 255}
+	source := bytes.Repeat(pixel, width)
+	got := ResampleBGRA(source, width*4, width, 1, outWidth, 1)
+	if len(got) != outWidth*4 {
+		t.Fatalf("resampled width = %d, want %d", len(got)/4, outWidth)
+	}
+	for i := 0; i < len(got); i += 4 {
+		if !bytes.Equal(got[i:i+4], pixel) {
+			t.Fatalf("pixel %d = %v, want %v", i/4, got[i:i+4], pixel)
+		}
+	}
+}
+
+func TestResampleBGRARoundsHalfUpWithPaddedRows(t *testing.T) {
+	// Three black pixels and three opaque pixels one level brighter.
+	source := []byte{
+		0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255,
+		1, 1, 1, 255, 1, 1, 1, 255, 1, 1, 1, 255,
+	}
+	got := ResampleBGRA(source, 16, 3, 2, 1, 1)
+	if want := []byte{1, 1, 1, 255}; !bytes.Equal(got, want) {
+		t.Fatalf("resampled pixel = %v, want %v", got, want)
+	}
+}
+
+func TestResampleBGRASharesTheRowAtAFractionalBoundary(t *testing.T) {
+	// The middle source row contributes a third of each output row.
+	source := []byte{30, 30, 30, 255, 90, 90, 90, 255, 150, 150, 150, 255}
+	got := ResampleBGRA(source, 4, 1, 3, 1, 2)
+	if want := []byte{50, 50, 50, 255, 130, 130, 130, 255}; !bytes.Equal(got, want) {
+		t.Fatalf("resampled rows = %v, want %v", got, want)
 	}
 }
