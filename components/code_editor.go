@@ -180,6 +180,11 @@ type CodeEditorSnapshot struct {
 	LineNumbers bool
 	// MarkerGutter reserves the marker lane even when no markers are present.
 	MarkerGutter bool
+	// Bookmarks are the zero-based logical lines that BookmarkIcon marks in the
+	// bookmark lane of Gutter, sorted and unique. BookmarkLineAt tells which line
+	// of the lane a press is on, which is how an application toggles them.
+	Bookmarks    []int
+	BookmarkIcon *gfx.Icon
 	// GutterMarkers paint in a lane before the line numbers, or on their own.
 	GutterMarkers []CodeEditorGutterMarker
 	// FoldGutter reserves a separate lane before the marker and line-number lanes.
@@ -264,11 +269,13 @@ type CodeEditor struct {
 	// inlays are the hints the rows were laid out with, and wanted those of the
 	// next layout.
 	inlays, wanted []CodeEditorInlay
-	foldInput      []CodeEditorFoldRange
-	folds          []CodeEditorFoldRange
-	shown          []string
-	widest         int
-	lineCount      int
+	// where the last paint put the bookmark lane
+	bookmarkX, bookmarkWidth float32
+	foldInput                []CodeEditorFoldRange
+	folds                    []CodeEditorFoldRange
+	shown                    []string
+	widest                   int
+	lineCount                int
 	// deadShown counts the entries of shown no row points at any more, left by
 	// refits; a full layout clears them once they are half of it.
 	deadShown   int
@@ -466,6 +473,7 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 		bookmarkX = markerX + markerLane
 		numberX = bookmarkX + bookmarkLane
 	}
+	editor.bookmarkX, editor.bookmarkWidth = bookmarkX, bookmarkLane
 	barWidth, barHeight, barSize := float32(0), float32(0), float32(codeEditorBarSize)
 	if style.Bars.Size > 0 {
 		barSize = style.Bars.Size
@@ -667,6 +675,12 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 			if markerIndex < len(snapshot.GutterMarkers) && snapshot.GutterMarkers[markerIndex].Line == int(row.line) {
 				paint.gutterMarker(snapshot.GutterMarkers[markerIndex], gfx.Rect{X: markerX, Y: y, Width: markerLane, Height: lineHeight})
 				markerIndex++
+			}
+		}
+		if bookmarkLane > 0 && snapshot.BookmarkIcon != nil && editor.firstOfLine(index) {
+			if _, marked := slices.BinarySearch(snapshot.Bookmarks, int(row.line)); marked {
+				side := min(bookmarkLane, lineHeight)
+				canvas.DrawIcon(*snapshot.BookmarkIcon, gfx.Rect{X: bookmarkX + (bookmarkLane-side)/2, Y: y + (lineHeight-side)/2, Width: side, Height: side}, paint.foreground)
 			}
 		}
 		if snapshot.LineNumbers && editor.firstOfLine(index) {
