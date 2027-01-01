@@ -16,6 +16,10 @@ type (
 	TextSelectionResult = base.TextSelectionResult
 )
 
+// SelectionScroll scrolls the area around a control while a drag that selects in it holds
+// the pointer outside; see base.SelectionScroll.
+type SelectionScroll = base.SelectionScroll
+
 // TextSelectionArea declares a column whose texts the user can select and copy;
 // see base.TextSelectionArea.
 //

@@ -3,6 +3,7 @@ package markdown_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -233,6 +234,49 @@ func TestViewThatIsNotSelectableTakesNoPress(t *testing.T) {
 	s.drag("first", "second")
 	if got := s.view.SelectedText(); got != "" {
 		t.Errorf("%q is selected", got)
+	}
+}
+
+// A drag held below the scrolling area the view is in scrolls it, and the selection goes on
+// into what comes up.
+func TestSelectableDragScrollsTheAreaAroundIt(t *testing.T) {
+	s := &selectableView{t: t}
+	s.view.Source, s.view.Selectable, s.view.AutoHeight = strings.Repeat("A paragraph.\n\n", 60)+"The end.", true, true
+	s.view.Style = markdown.Style{Size: 13, LineHeight: 20}
+	var area *ui.ScrollState
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		box := ui.Scroll().Height(200).FillWidth()
+		box.Children(func() { markdown.View("Answer", &s.view).FillWidth() })
+		area = box.ScrollState()
+	}})
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 480, Height: 480}), nil)
+	s.must(err)
+	t.Cleanup(driver.Close)
+	s.driver = driver
+	s.must(driver.Paint())
+	x, y := s.before("paragraph")
+	s.must(driver.Press(x, y, gfx.PointerButtonPrimary))
+	s.must(driver.Move(x, 150))
+	for range 5 {
+		s.must(driver.Advance(50 * time.Millisecond))
+	}
+	if area.Offset != 0 {
+		t.Fatalf("scrolled to %v with the pointer inside", area.Offset)
+	}
+	s.must(driver.Move(x+40, 300))
+	for range 200 {
+		s.must(driver.Advance(50 * time.Millisecond))
+	}
+	if got := s.view.SelectedText(); area.Offset < area.Max() || !strings.HasPrefix(got, "paragraph.") || !strings.Contains(got, "The") {
+		t.Errorf("at %v of %v with %d bytes selected", area.Offset, area.Max(), len(got))
+	}
+	s.must(driver.Move(x, -40))
+	for range 200 {
+		s.must(driver.Advance(50 * time.Millisecond))
+	}
+	s.must(driver.Release(x, -40, gfx.PointerButtonPrimary))
+	if got := s.view.SelectedText(); area.Offset != 0 || len(got) > 3 {
+		t.Errorf("at %v with %q selected after going back", area.Offset, got)
 	}
 }
 

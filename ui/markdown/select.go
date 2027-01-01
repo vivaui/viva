@@ -8,6 +8,8 @@ import (
 // selecting is the gesture of a Selectable view.
 type selecting struct {
 	run      ui.TextSelection
+	last     gfx.PointerEvent // of the drag
+	scroll   ui.SelectionScroll
 	id       gfx.ID // of the control, once the pointer was on it
 	focused  bool   // it had the keyboard in the last paint
 	menuOpen bool
@@ -47,6 +49,12 @@ func (m *State) follow(box ui.Box) {
 		m.ClearSelection()
 	}
 	s.menuWas = s.menuOpen
+	if s.run.Dragging() {
+		// What the last step scrolled under the pointer is in the last paint.
+		s.scroll.Step(s.last.Y, m.lineHeight())
+		s.last.Kind = gfx.PointerMove
+		m.selectWith(s.last)
+	}
 	if box.Shortcut(ui.Primary, "c") {
 		m.copySelection()
 	}
@@ -98,6 +106,7 @@ func (m *State) selectWith(event gfx.PointerEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: s.id}
 		}
 	}
+	s.last = event
 	done := s.run.PointerWithText(event, s.at, s.text)
 	if !done.Handled {
 		return gfx.EventResult{}
@@ -108,6 +117,14 @@ func (m *State) selectWith(event gfx.PointerEvent) gfx.EventResult {
 		result.Focus = s.id
 	}
 	return result
+}
+
+// lineHeight is how far a drag past the edge scrolls at a time.
+func (m *State) lineHeight() float32 {
+	if m.Style.LineHeight > 0 {
+		return m.Style.LineHeight
+	}
+	return 20
 }
 
 // selectionKey handles the keys of a Selectable view that are not shortcuts.
