@@ -1,6 +1,7 @@
 /build/
 /dist/
 /packages/
+/examples/**/.DS_Store
 *.dxvk-cache
 /website/node_modules/
 /website/.astro/

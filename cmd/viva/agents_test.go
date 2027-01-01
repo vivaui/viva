@@ -111,8 +111,14 @@ func exportedTopLevel(dir string) (map[string]bool, error) {
 
 func TestAgentDocsLinksResolve(t *testing.T) {
 	link := regexp.MustCompile(`\]\(([^)]+)\)`)
+	repoLink := regexp.MustCompile(`https://github\.com/vivaui/viva/(?:blob|tree)/main/([^#\s<>)]+)`)
 	for _, document := range agentDocuments {
 		text := readDocument(t, document)
+		for _, match := range repoLink.FindAllStringSubmatch(text, -1) {
+			if _, err := os.Stat(filepath.Join("../..", filepath.FromSlash(match[1]))); err != nil {
+				t.Errorf("%s links %q, which does not exist", document, match[0])
+			}
+		}
 		dir := filepath.Dir(document)
 		for _, match := range link.FindAllStringSubmatch(text, -1) {
 			target := strings.TrimSpace(match[1])

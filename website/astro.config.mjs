@@ -132,7 +132,7 @@ const siteFiles = () => ({
         '## Agent skill',
         '',
         `- [building-with-viva skill](${loc('skills/building-with-viva/SKILL.md')}): the briefing an agent loads before changing a Viva application.`,
-        `- [Recipe cheat sheet](${loc('skills/building-with-viva/recipes.md')}): which finished example to start from.`,
+        `- [Component and example index](${loc('skills/building-with-viva/recipes.md')}): built-in controls and runnable programs.`,
         '',
         '## Optional',
         '',
