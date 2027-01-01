@@ -46,6 +46,8 @@ type Column struct {
 	Buttons []HeaderButton
 	// Hint is what a tooltip over the heading shows.
 	Hint string
+	// Fill and Outline mark the heading, such as one that a search has found.
+	Fill, Outline gfx.Color
 }
 
 // HeaderButton is a small button in a column's heading: to sort by it, to filter it.
@@ -65,6 +67,8 @@ type Look struct {
 	// Fill is painted over the row's surface, and SelectedFill instead of the
 	// grid's selection when the cell is selected: a changed cell shows both.
 	Fill, SelectedFill gfx.Color
+	// Outline is a frame inside the cell, such as around the match a search is at.
+	Outline gfx.Color
 }
 
 // RowLook is how one row and its heading differ from the grid's own.
