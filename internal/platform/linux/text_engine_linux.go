@@ -125,6 +125,7 @@ func (engine *textEngine) FittedMonoCarets(dst []gfx.FittedMonoCaret, value stri
 	if value == "" || style.Italic || !platform.ValidFontSize(span) || !utf8.ValidString(value) {
 		return dst, false
 	}
+	_ = systemMonoFamily()
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
 	services := engine.services
@@ -310,6 +311,7 @@ func (engine *textEngine) SetMonoWeights(main, bold int) {
 // MonoCell implements gfx.MonoCellEngine: the cell of the face's own font, which is the
 // cell a terminal is laid out on and stands on.
 func (engine *textEngine) MonoCell(size float32, face gfx.MonoFace) gfx.MonoCellMetrics {
+	_ = systemMonoFamily()
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
 	metrics, err := engine.services.configureMonoLayout(monoFamily(face), size)
