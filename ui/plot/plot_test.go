@@ -178,6 +178,22 @@ func TestEveryKindOfPlotIsPainted(t *testing.T) {
 	}
 }
 
+func TestValuesAreWrittenAsTheCallerWants(t *testing.T) {
+	var asked []float64
+	format := func(value float64) string { asked = append(asked, value); return "much" }
+	spec := Spec{Label: "p", Kind: Lines, Categories: []string{"a"}, Format: format, Series: []Series{{Name: "one", Points: []Point{{0, 0.6091368}}}}}
+	var p Plot
+	driver := open(t, &p, &spec)
+	if !slices.Contains(asked, 0) || p.frame.up.labels[0] != "much" {
+		t.Errorf("the axis has %q", p.frame.up.labels)
+	}
+	must(t, driver.Move(200, 100))
+	must(t, driver.Paint())
+	if !slices.Contains(asked, 0.6091368) {
+		t.Error("what the pointer shows is written in another way")
+	}
+}
+
 func TestACompactPlotGivesTheRoomToTheValues(t *testing.T) {
 	spec := Spec{Label: "Load", Kind: Lines, Categories: []string{"a", "b"}, Series: []Series{{Name: "north", Points: []Point{{0, 1}, {1, 3}}}}}
 	bounds := gfx.Rect{Width: 400, Height: 160}
