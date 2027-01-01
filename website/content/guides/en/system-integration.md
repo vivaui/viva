@@ -1,7 +1,7 @@
 ---
 title: System integration
 summary: Clipboard, file dialogs, notifications, secrets and the rest of the operating system, and how failures are reported.
-order: 11
+order: 17
 group: guides
 ---
 

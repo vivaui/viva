@@ -34,33 +34,41 @@ type xcbGetImageReply struct {
 // another client sees it.
 func readWindowPixels(t *testing.T, win *window, x, y int16, width, height uint16) []byte {
 	t.Helper()
-	var getImage func(uintptr, uint8, uint32, int16, int16, uint16, uint16, uint32) xcbGetImageCookie
-	purego.RegisterLibFunc(&getImage, win.api.library, "xcb_get_image")
-	var getImageReply func(uintptr, xcbGetImageCookie, *unsafe.Pointer) *xcbGetImageReply
-	purego.RegisterLibFunc(&getImageReply, win.api.library, "xcb_get_image_reply")
-	var imageData func(*xcbGetImageReply) *byte
-	purego.RegisterLibFunc(&imageData, win.api.library, "xcb_get_image_data")
-	var dataLength func(*xcbGetImageReply) int32
-	purego.RegisterLibFunc(&dataLength, win.api.library, "xcb_get_image_data_length")
-
-	cookie := getImage(win.connection, xcbImageFormatZPixmap, win.id, x, y, width, height, ^uint32(0))
-	var nativeError unsafe.Pointer
-	reply := getImageReply(win.connection, cookie, &nativeError)
-	if nativeError != nil {
-		win.api.free(nativeError)
-	}
-	if reply == nil {
+	pixels, depth := readX11Pixels(win.api, win.connection, win.id, x, y, width, height)
+	if pixels == nil {
 		t.Fatal("the X server returned no image")
 	}
-	defer win.api.free(unsafe.Pointer(reply))
-	if reply.Depth != win.depth {
-		t.Fatalf("image depth %d, window depth %d", reply.Depth, win.depth)
+	if depth != win.depth {
+		t.Fatalf("image depth %d, window depth %d", depth, win.depth)
 	}
+	if want := int(width) * int(height) * 4; len(pixels) < want {
+		t.Fatalf("image has %d bytes, want at least %d", len(pixels), want)
+	}
+	return pixels
+}
+
+func readX11Pixels(api *xcbAPI, connection uintptr, drawable uint32, x, y int16, width, height uint16) ([]byte, uint8) {
+	var getImage func(uintptr, uint8, uint32, int16, int16, uint16, uint16, uint32) xcbGetImageCookie
+	purego.RegisterLibFunc(&getImage, api.library, "xcb_get_image")
+	var getImageReply func(uintptr, xcbGetImageCookie, *unsafe.Pointer) *xcbGetImageReply
+	purego.RegisterLibFunc(&getImageReply, api.library, "xcb_get_image_reply")
+	var imageData func(*xcbGetImageReply) *byte
+	purego.RegisterLibFunc(&imageData, api.library, "xcb_get_image_data")
+	var dataLength func(*xcbGetImageReply) int32
+	purego.RegisterLibFunc(&dataLength, api.library, "xcb_get_image_data_length")
+
+	cookie := getImage(connection, xcbImageFormatZPixmap, drawable, x, y, width, height, ^uint32(0))
+	var nativeError unsafe.Pointer
+	reply := getImageReply(connection, cookie, &nativeError)
+	if nativeError != nil {
+		api.free(nativeError)
+	}
+	if reply == nil {
+		return nil, 0
+	}
+	defer api.free(unsafe.Pointer(reply))
 	length := int(dataLength(reply))
-	if want := int(width) * int(height) * 4; length < want {
-		t.Fatalf("image has %d bytes, want at least %d", length, want)
-	}
-	return append([]byte(nil), unsafe.Slice(imageData(reply), length)...)
+	return append([]byte(nil), unsafe.Slice(imageData(reply), length)...), reply.Depth
 }
 
 // With the CPU renderer forced, a window still opens and shows what the scene

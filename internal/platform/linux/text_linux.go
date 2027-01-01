@@ -621,6 +621,7 @@ func MeasureText(value string, size, weight float32) (text.Metrics, error) {
 }
 
 func MeasureMono(size float32, face gfx.MonoFace) (width, height float32, err error) {
+	_ = systemMonoFamily()
 	fontConfigMu.RLock()
 	defer fontConfigMu.RUnlock()
 	services, err := newTextServices()
@@ -634,6 +635,12 @@ func MeasureMono(size float32, face gfx.MonoFace) (width, height float32, err er
 	}
 	return metrics.Width, metrics.Height, nil
 }
+
+// systemMonoFamily is the installed family fontconfig picks for its generic
+// "monospace" alias, resolved once per process. Text paths call monoFamily while
+// holding fontConfigMu or textEngine.mu, so they resolve it before taking the
+// lock: font registration takes both locks in the other order.
+var systemMonoFamily = sync.OnceValue(func() string { return fontconfigFamily("monospace") })
 
 // monoFamily is the Pango family list of a face: its primary font, then the
 // families that draw what the primary lacks, in the order the application gave,
@@ -656,6 +663,16 @@ func monoFamily(face gfx.MonoFace) string {
 	case name == "":
 		if gfx.MonoIsClassic(face) {
 			name = "DejaVu Sans Mono"
+		} else {
+			// Fontconfig ranks the generic alias below any concrete family in the
+			// same list, so "monospace,<fallback>" drew the fallback as the
+			// primary of a System stack and changed the stack's cell. Naming the
+			// family the alias resolves to keeps the System face's own primary in
+			// front of the fallbacks.
+			name = systemMonoFamily()
+			if name == "" {
+				name = "monospace"
+			}
 		}
 	}
 	list := name
@@ -691,6 +708,7 @@ func (services *textServices) rasterize(label platform.TextLabel, scale float32,
 // columns, so every glyph keeps the phase it has in the whole line, and the columns
 // of services.spans are the window's.
 func (services *textServices) rasterizeWindow(label platform.TextLabel, scale float32, skip, width, height int, allowLCD bool, dst []byte) (pixels []byte, lcd bool, err error) {
+	_ = systemMonoFamily()
 	fontConfigMu.RLock()
 	defer fontConfigMu.RUnlock()
 	label = validLabel(label)

@@ -1,30 +1,32 @@
 # Test environment
 
-`tools/testenv` wraps a shared Linux machine used for real-window and platform
-tests. It runs what cross-compiling and `go vet` cannot: a real window, a real
-event loop, and a real desktop.
+`tools/testenv` wraps shared Linux desktops used for real-window and platform
+tests. Each target runs the same harness on its own desktop session.
 
-It lives on a local network and the control API has no authentication, so
-anything that can reach it can run commands as its user. Use it for throwaway
-work only, and never put credentials, keys, or personal files on it.
+The desktops live on a local network and their control APIs have no
+authentication. Use them for throwaway work and keep credentials, keys and
+personal files out of the test environments.
 
-Its address, port and password are deliberately not in this repository. Put
-them in `tools/testenv/local.sh`, which git ignores; `tools/testenv/env.sh`
-sources it.
+Set each target's control API URL in `tools/testenv/local.sh`, which git ignores.
+The scripts source that file and use the configured URL directly. Keep the
+corresponding noVNC and VNC addresses there for manual desktop checks.
 
 Windows is not part of this harness. Run the Windows build on a real Windows
 machine and record what was not automated.
 
-## Machine
+## Targets
 
-| | Linux |
-| --- | --- |
-| System | Ubuntu 22.04.3 x86_64 desktop VM, GNOME on X, 1920x1080, `DISPLAY=:0` (set by `VIVA_LINUX_DISPLAY`) |
-| Graphics | no discrete GPU; software Vulkan (lavapipe) is installed |
-| Audio | PulseAudio with an `auto_null` sink; ALSA's `default` PCM plays there |
-| API | `${VIVA_LINUX_ENV}` |
-| Watch the screen | a web desktop at the port beside the API (no password), and a native VNC port on the other side; `local.sh` records both |
-| User | an ordinary desktop user with sudo (`user`, password in `local.sh`) |
+| Target | Desktop | API URL variable |
+| --- | --- | --- |
+| `linux` | Default Linux desktop | `VIVA_LINUX_ENV` |
+| `kylin` | Kylin Desktop V10 SP1 (2503), UKUI/X11, x86_64 | `VIVA_KYLIN_ENV` |
+| `uos` | UnionTech UOS Desktop 20 Professional (1070), DDE/X11, x86_64 | `VIVA_UOS_ENV` |
+
+Each prefix (`VIVA_LINUX`, `VIVA_KYLIN`, `VIVA_UOS`) accepts the same settings.
+`_GOARCH` defaults to `amd64`, `_DISPLAY` to `:0`, and `_RUNTIME_DIR` to
+`/run/user/1000`. Set `_XAUTHORITY` when the desktop uses an X authorization
+file. For the Kylin and UOS sessions, set it to `/home/user/.Xauthority`, set
+`_XMODIFIERS` to `@im=fcitx` and set `_GTK_IM_MODULE` to `fcitx`.
 
 ## HTTP API
 
@@ -38,41 +40,33 @@ Calls are synchronous and cut off after about a minute. Start long work in the
 background and read its log. Disk changes persist until the environment is
 recreated.
 
-The machine has no Go. Cross-compile with `GOOS=linux` and `CGO_ENABLED=0`,
-upload, then run.
+Cross-compile on the build machine with `GOOS=linux` and `CGO_ENABLED=0`, then
+upload and run on the desktop. Use the target's `_GOARCH` for the build.
 
 ## Commands
 
 ```sh
-tools/testenv/exec.sh linux 'command'                  # run a command
-tools/testenv/upload.sh linux LOCAL REMOTE
-tools/testenv/screenshot.sh linux out.png
-tools/testenv/go-test.sh linux ./internal/pkg [flags]  # cross-compile tests, run them there
+tools/testenv/exec.sh kylin 'command'
+tools/testenv/upload.sh uos LOCAL REMOTE
+tools/testenv/screenshot.sh uos out.png
+tools/testenv/go-test.sh kylin ./internal/pkg [flags]  # cross-compile tests, run them there
 ```
 
-Set `VIVA_LINUX_ENV` when calling `tools/conformance/run.sh` or
-`tools/visualparity/run_all.sh`, or put the export in `tools/testenv/local.sh`
-(ignored by git); see `tools/testenv/env.sh`.
+`tools/visualparity/run_all.sh` uses the default `linux` target and
+`VIVA_LINUX_ENV`.
 
 ## Linux notes
 
-- GUI programs need `DISPLAY=$VIVA_LINUX_DISPLAY` (currently `:0`) and
-  `XDG_RUNTIME_DIR=$VIVA_LINUX_RUNTIME_DIR`. The current machine needs no X
-  authority file; `VIVA_LINUX_XAUTHORITY` is empty. An older Xvnc machine used
-  `:1` and `/home/user/.Xauthority`; both scripts read the variables so neither
-  is hard-coded.
-- The session bus is `/run/user/1000/bus`. The conformance script falls back to
-  the desktop shell's environment (`gnome-shell` or `plasmashell`) if the socket
-  is absent.
-- Software Vulkan is the system's lavapipe (the ICD is in
-  `/usr/share/vulkan/icd.d`). The private `/tmp/viva-vulkan` copy remains a
-  fallback for machines without it.
-- `xdotool` and `vulkaninfo` are not installed on the current machine.
-- Many threads in a Viva process there are lavapipe's pool, not Viva's.
+- `go-test.sh` and `tools/conformance/run.sh` inject the configured desktop
+  settings and use the session bus socket in the selected runtime directory.
+  `exec.sh` runs the given command with the API service's environment.
+- Vulkan drivers vary by desktop. The private `/tmp/viva-vulkan` copy is used
+  when present on amd64. Set `VIVA_SOFTWARE_RENDERING=1` in the remote process
+  to exercise the CPU renderer explicitly.
 
 ## Platform conformance
 
-`tools/conformance/run.sh all` builds `cmd/viva-conformance` and runs it on this
-Mac and the Linux container. The scenarios and the checks that still need eyes
-are documented in [`docs/conformance.md`](../../docs/conformance.md). Windows
-conformance is run by hand on a real Windows machine.
+`tools/conformance/run.sh kylin` and `tools/conformance/run.sh uos` build and run
+`cmd/viva-conformance` on the named desktop. `all` runs the Mac and default
+`linux` targets. See [`docs/conformance.md`](../../docs/conformance.md) for the
+scenarios and manual checks.

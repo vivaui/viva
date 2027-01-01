@@ -178,3 +178,48 @@ func TestSteadyDistantChangesAllocateNothing(t *testing.T) {
 		t.Fatalf("%g allocations per frame, want 0", allocs)
 	}
 }
+
+// A bitmap drawn smaller than it is stored is resampled once and, when it
+// changes at the same size, resampled into the same picture instead of a new
+// one, and the repaint shows the new pixels.
+func TestRedrawnScaledBitmapReusesItsPicture(t *testing.T) {
+	pixels := make([]byte, 16*16*4)
+	for index := range pixels {
+		pixels[index] = byte(index * 13)
+	}
+	label := platform.TextLabel{
+		X: 4, Y: 4, Width: 8, Height: 8,
+		Bitmap: pixels, BitmapWidth: 16, BitmapHeight: 16, BitmapStride: 16 * 4,
+		BitmapID: 7, BitmapVersion: 1,
+	}
+	s, err := New(noText{}, 40, 40, 1, scene.Color{Alpha: 1}, nil, []platform.TextLabel{label})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Paint()
+	first := s.labels[0].image.pixels
+	if len(first) != 8*8*4 {
+		t.Fatalf("the scaled picture is %d bytes, want %d", len(first), 8*8*4)
+	}
+	for index := range pixels {
+		pixels[index] = 255 - pixels[index]
+	}
+	next := label
+	next.BitmapVersion = 2
+	if _, err := s.Apply(platform.Frame{TextLabels: []platform.TextLabel{next}}); err != nil {
+		t.Fatal(err)
+	}
+	second := s.labels[0].image.pixels
+	if len(second) == 0 || &second[0] != &first[0] {
+		t.Fatal("redrawing the scaled bitmap allocated a new picture")
+	}
+	s.Paint()
+	fresh, err := New(noText{}, 40, 40, 1, scene.Color{Alpha: 1}, nil, []platform.TextLabel{next})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh.Paint()
+	if !bytes.Equal(s.Canvas.Pix, fresh.Canvas.Pix) {
+		t.Fatal("the repainted canvas differs from one painted from the new pixels")
+	}
+}

@@ -1,7 +1,7 @@
 ---
 title: 系统集成
 summary: 剪贴板、文件对话框、通知、密钥等操作系统能力，以及失败时如何报告。
-order: 11
+order: 17
 group: guides
 ---
 

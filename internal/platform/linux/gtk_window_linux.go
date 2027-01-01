@@ -91,7 +91,7 @@ type gtkWindow struct {
 
 	// The web pages (gtk_web_linux.go): their places as the application gave them, brought to
 	// whole widget units, and who has the keyboard.
-	views      []*gtkWebView
+	views      []gtkNativeView
 	viewRects  []platform.NativeView
 	snapped    []platform.NativeView
 	places     []viewPlace

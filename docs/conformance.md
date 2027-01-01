@@ -7,14 +7,17 @@ FAIL or SKIP for each.
 
 ```sh
 tools/conformance/run.sh mac        # this Mac
-tools/conformance/run.sh linux      # the Linux test container
+tools/conformance/run.sh linux      # default Linux desktop
+tools/conformance/run.sh kylin      # Kylin UKUI/X11 desktop
+tools/conformance/run.sh uos        # UOS DDE/X11 desktop
 tools/conformance/run.sh all
 VIVA_CONFORMANCE=1 go test ./cmd/viva-conformance   # on the machine you are on
 ```
 
-The container is a machine you provide; set `VIVA_LINUX_ENV` (see
-`tools/testenv/env.sh`). The program opens real windows, so it needs a desktop
-session. Windows conformance runs by hand on a real Windows machine:
+Configure the Linux desktops in `tools/testenv/local.sh`, as described in the
+[test environment guide](../tools/testenv/README.md). The program opens real
+windows, so it needs a desktop session. Windows
+conformance runs by hand on a real Windows machine:
 cross-compile `cmd/viva-conformance`, copy the binary there, and run it in the
 desktop session.
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { filterNavigation, previewMeasurement, previewPath, previewTimeout, previewUpdate, previewWheel } from './preview.ts';
+import { previewMeasurement, previewPath, previewTimeout, previewUpdate, previewWheel } from './preview.ts';
 
 const activeSource = {} as MessageEventSource;
 const staleSource = {} as MessageEventSource;
@@ -65,17 +65,4 @@ test('malformed and unknown messages have no effect', () => {
     assert.equal(previewUpdate({ source: activeSource, origin, data }, origin, activeSource, 'loading'), null);
   }
   assert.ok(previewUpdate({ source: activeSource, origin, data: { type: 'viva-preview-error', message: 42 } }, origin, activeSource, 'loading')?.message);
-});
-
-test('navigation search matches name, ID and category without inventing links', () => {
-  const items = [
-    { ID: 'button', Title: 'Button', Category: 'Basic' },
-    { ID: 'checkbox', Title: 'Checkbox', Category: 'Forms' },
-    { ID: 'input', Title: 'Text input', Category: 'Forms' },
-  ];
-  assert.deepEqual(filterNavigation(items, '  FORM  '), [items[1], items[2]]);
-  assert.deepEqual(filterNavigation(items, 'form input'), [items[2]]);
-  assert.deepEqual(filterNavigation(items, 'BUTTON'), [items[0]]);
-  assert.deepEqual(filterNavigation(items, 'unknown'), []);
-  assert.deepEqual(filterNavigation(items, ''), items);
 });

@@ -2,6 +2,7 @@ package linux
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -307,6 +308,12 @@ type gtkPendingDownload struct {
 }
 
 // gtkWebView is one page.
+type gtkNativeView interface {
+	viewID() uint32
+	place(viewPlace, bool)
+	release()
+}
+
 type gtkWebView struct {
 	w       *gtkWindow
 	k       *webKit
@@ -596,14 +603,28 @@ func (w *gtkWindow) openWebView(c platform.WebViewConfig) (platform.WebView, err
 		return nil, platform.ErrWebViewUnsupported
 	}
 	for _, v := range w.views {
-		if v.id == c.ID {
+		if v.viewID() == c.ID {
 			return nil, fmt.Errorf("linux: a web view with id %d is already open", c.ID)
+		}
+	}
+	if !w.app.wayland {
+		if path := os.Getenv("VIVA_QT_WEBENGINE_ADAPTER"); w.app.qtWeb != nil || path != "" {
+			return w.openQtWebView(c, path)
 		}
 	}
 	g := w.g
 	webQuirks()
 	k, err := loadWebKit(g)
 	if err != nil {
+		if !w.app.wayland {
+			if path := bundledQtWebAdapter(); path != "" {
+				view, qtErr := w.openQtWebView(c, path)
+				if qtErr == nil {
+					return view, nil
+				}
+				return nil, errors.Join(err, qtErr)
+			}
+		}
 		return nil, err
 	}
 	if c.Partition != "" && c.Proxy != "" {
@@ -833,16 +854,22 @@ func (v *gtkWebView) Close() {
 	}
 	w := v.w
 	v.release()
+	w.removeWebView(v)
+	w.g.widgetDestroy(v.widget)
+	w.layoutViews()
+}
+
+func (v *gtkWebView) viewID() uint32 { return v.id }
+
+func (w *gtkWindow) removeWebView(view gtkNativeView) {
 	views := w.views[:0]
 	for _, other := range w.views {
-		if other != v {
+		if other != view {
 			views = append(views, other)
 		}
 	}
 	clear(w.views[len(views):])
 	w.views = views
-	w.g.widgetDestroy(v.widget)
-	w.layoutViews()
 }
 
 // release forgets the page; its widget goes with the window or with Close.
@@ -1289,7 +1316,7 @@ func (w *gtkWindow) layoutViews() {
 	for _, v := range w.views {
 		at, found := viewPlace{}, false
 		for i := range w.snapped {
-			if w.snapped[i].ID == v.id {
+			if w.snapped[i].ID == v.viewID() {
 				at, found = w.places[i], true
 				break
 			}
@@ -1344,6 +1371,12 @@ func (w *gtkWindow) setNativeKeys(on bool) {
 // takeKeys gives the keyboard back to Viva, as a press in Viva's content does.
 func (w *gtkWindow) takeKeys() {
 	if w.webFocus != 0 {
+		for _, view := range w.views {
+			if qt, ok := view.(*qtWebView); ok && qt.widget == w.webFocus {
+				qt.bridge.action(qt.handle, qtBlur)
+				break
+			}
+		}
 		w.g.windowSetFocus(w.toplevel, 0)
 	}
 }

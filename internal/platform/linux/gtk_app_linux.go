@@ -35,7 +35,9 @@ type gtkApplication struct {
 	started  bool
 	stopping bool
 
-	mainRunning bool
+	quitMain func()
+	class    string
+	qtWeb    *qtWebBridge
 	// mainThread is the thread that runs the loop, which is where GTK may be called.
 	mainThread int
 	// active is the window the keyboard or the pointer was last in.
@@ -131,12 +133,24 @@ func runGTK(g *gtkLibrary, waylandReady bool, start platform.ApplicationStart) e
 	}
 	g.gdkEventHandlerSet(callbacks().gdkEvent, 0, 0)
 	if len(application.windows) > 0 && !application.stopping {
-		application.mainRunning = true
-		g.main()
-		application.mainRunning = false
+		application.runMain()
 	}
 	application.destroyAll()
 	return application.firstErr
+}
+
+func (a *gtkApplication) runMain() {
+	defer func() { a.quitMain = nil }()
+	if a.qtWeb == nil {
+		a.quitMain = a.g.mainQuit
+		a.g.main()
+	}
+	if a.qtWeb != nil && !a.stopping {
+		// Qt's dispatcher delivers X11 events and drives GTK's sources on the
+		// same GLib context. An application that opens no page keeps GTK's loop.
+		a.quitMain = a.qtWeb.quit
+		a.qtWeb.run()
+	}
 }
 
 // The first window supplies the application identity. Automatic builds have
@@ -150,6 +164,7 @@ func (a *gtkApplication) initialize(class string) error {
 			class = filepath.Base(executable)
 		}
 	}
+	a.class = class
 	if class != "" {
 		name := cString(class)
 		a.g.setPrgname(&name[0])
@@ -214,8 +229,8 @@ func (a *gtkApplication) fail(err error) {
 func (a *gtkApplication) stop() {
 	if !a.stopping {
 		a.stopping = true
-		if a.mainRunning {
-			a.g.mainQuit()
+		if a.quitMain != nil {
+			a.quitMain()
 		}
 	}
 }

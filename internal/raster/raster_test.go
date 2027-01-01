@@ -235,6 +235,42 @@ func TestLabelIsBlendedOverAndCutToItsClip(t *testing.T) {
 	}
 }
 
+func TestImageLabelWithTintAppliesTintWithoutRadiusOrFade(t *testing.T) {
+	img := make([]byte, 2*2*4)
+	for i := 0; i < len(img); i += 4 {
+		img[i], img[i+1], img[i+2], img[i+3] = 255, 255, 255, 255
+	}
+	// A square, unfaded image with a tint must not take the untinted fast path.
+	c := NewCanvas(4, 4)
+	var r Rasterizer
+	tinted := Label{
+		Pix: img, Stride: 8, Width: 2, Height: 2, X: 1, Y: 1,
+		Image: true, HasImageTint: true, ImageTint: scene.Color{Red: 1, Alpha: 0.5},
+	}
+	r.Draw(c, Params{Scale: 1, Clear: white}, nil, []Label{tinted})
+	if got := at(c, 1, 1); got != [4]byte{127, 127, 255, 255} {
+		t.Fatalf("half-red tinted image pixel = %v, want [127 127 255 255]", got)
+	}
+
+	c2 := NewCanvas(4, 4)
+	solid := Label{
+		Pix: img, Stride: 8, Width: 2, Height: 2, X: 1, Y: 1,
+		Image: true, HasImageTint: true, ImageTint: scene.Color{Red: 1, Alpha: 1},
+	}
+	r.Draw(c2, Params{Scale: 1, Clear: white}, nil, []Label{solid})
+	if got := at(c2, 1, 1); got != [4]byte{0, 0, 255, 255} {
+		t.Fatalf("solid-red tinted image pixel = %v, want [0 0 255 255]", got)
+	}
+
+	// Without tint, radius, or fade, the fast path copies opaque pixels intact.
+	c3 := NewCanvas(4, 4)
+	plain := Label{Pix: img, Stride: 8, Width: 2, Height: 2, X: 1, Y: 1, Image: true}
+	r.Draw(c3, Params{Scale: 1, Clear: scene.Color{Alpha: 1}}, nil, []Label{plain})
+	if got := at(c3, 1, 1); got != [4]byte{255, 255, 255, 255} {
+		t.Fatalf("plain opaque image pixel = %v, want [255 255 255 255]", got)
+	}
+}
+
 // The diagonal below passes exactly through pixel centers, where only the top-left rule decides which
 // triangle owns the pixel.
 func TestSharedEdgeThroughPixelCentersIsOwnedByOneTriangle(t *testing.T) {

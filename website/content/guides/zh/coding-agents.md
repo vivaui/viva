@@ -6,7 +6,7 @@ group: start
 skill: building-with-viva
 ---
 
-Viva 自己绘制界面，只在被请求时重绘，也没有布局缓存，所以按网页或保留式工具包的写法来写，产出的代码会被评审拒绝。`building-with-viva` skill 是一份简短的说明，Claude Code、Codex 这类 AI 编程助手在改动 Viva 应用之前加载它。它是两个 Markdown 文件，没有需要运行的代码：一份说明和一份配方速查。
+Viva 自己绘制界面，只在被请求时重绘，也没有布局缓存，所以按网页或保留式工具包的写法来写，产出的代码会被评审拒绝。`building-with-viva` skill 是一份简短的说明，Claude Code、Codex 这类 AI 编程助手在改动 Viva 应用之前加载它。其中包含说明和组件与示例索引，都是 Markdown 文件。
 
 ## skill 涵盖什么
 

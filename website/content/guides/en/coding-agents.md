@@ -6,7 +6,7 @@ group: start
 skill: building-with-viva
 ---
 
-Viva draws its own interface, repaints only on request and has no layout cache, so an agent that writes it like a web or retained-mode toolkit produces code that review rejects. The `building-with-viva` skill is a short briefing that an agent loads before it touches a Viva application. It is two Markdown files with no code to run: the briefing and a recipe cheat sheet.
+Viva draws its own interface, repaints only on request and has no layout cache, so an agent that writes it like a web or retained-mode toolkit produces code that review rejects. The `building-with-viva` skill is a short briefing that an agent loads before it touches a Viva application. It includes the briefing and a component and example index, both in Markdown.
 
 ## What the skill covers
 

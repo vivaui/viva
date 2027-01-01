@@ -45,6 +45,8 @@ type packageRequest struct {
 	// appimageRuntime is --appimage-runtime: the AppImage type 2 runtime ELF
 	// prepended to the SquashFS image.
 	appimageRuntime string
+	// qtWebEngineAdapter is a prebuilt Qt WebEngine adapter for a Linux .deb.
+	qtWebEngineAdapter string
 }
 
 // build makes the program, unless --program supplied one.
@@ -66,7 +68,7 @@ func runPackage(arguments []string, output, errorOutput io.Writer) error {
 	var makeZip bool
 	var sign signingOptions
 	var extraFiles []string
-	var pkgbuildURL, appimageRuntime string
+	var pkgbuildURL, appimageRuntime, qtWebEngineAdapter string
 	flags.StringVar(&requested, "o", "", "where to write: the .app for darwin, the output directory otherwise; default is [build] out")
 	flags.StringVar(&requested, "out", "", "same as -o")
 	flags.StringVar(&formatList, "format", "", "comma-separated formats: darwin app, zip, dmg; windows nsis, zip; linux tar.gz, deb, pkgbuild, rpm, appimage")
@@ -74,6 +76,7 @@ func runPackage(arguments []string, output, errorOutput io.Writer) error {
 	flags.StringVar(&program, "program", "", "package this already built executable instead of building one (it must be for --target and --arch)")
 	flags.StringVar(&pkgbuildURL, "pkgbuild-url", "", "linux pkgbuild: where makepkg downloads the tar.gz from (default: beside the PKGBUILD)")
 	flags.StringVar(&appimageRuntime, "appimage-runtime", "", "linux appimage: the AppImage type 2 runtime ELF to prepend (from AppImage/type2-runtime)")
+	flags.StringVar(&qtWebEngineAdapter, "qt-webengine-adapter", "", "Linux deb: include a Qt WebEngine adapter for the target architecture")
 	flags.BoolVar(&makeZip, "zip", false, "same as adding zip to --format")
 	flags.Func("file", "windows: ship SRC beside the program as DEST (repeatable, SRC=DEST; DEST is relative)", func(value string) error {
 		source, destination, ok := strings.Cut(value, "=")
@@ -106,10 +109,16 @@ func runPackage(arguments []string, output, errorOutput io.Writer) error {
 	if len(extraFiles) > 0 && shared.target != "windows" {
 		return errors.New("--file is for Windows packages only")
 	}
+	if qtWebEngineAdapter != "" && (shared.target != "linux" || len(formats) != 1 || formats[0] != "deb") {
+		return errors.New("--qt-webengine-adapter requires --target linux --format deb")
+	}
 
 	plan, err := newPlan(shared, "")
 	if err != nil {
 		return err
+	}
+	if qtWebEngineAdapter != "" && program == "" && !contains(plan.tags, "vivagtk") {
+		plan.tags = append(plan.tags, "vivagtk")
 	}
 	if appVersion != "" {
 		if err := manifest.ValidateAppVersion(appVersion); err != nil {
@@ -128,7 +137,8 @@ func runPackage(arguments []string, output, errorOutput io.Writer) error {
 	defer os.RemoveAll(scratch)
 	request := packageRequest{
 		plan: plan, formats: formats, out: requested, sign: sign, fileArgs: extraFiles, pkgbuildURL: pkgbuildURL, appimageRuntime: appimageRuntime,
-		program: filepath.Join(scratch, plan.executable), output: output, errorOutput: errorOutput,
+		qtWebEngineAdapter: qtWebEngineAdapter,
+		program:            filepath.Join(scratch, plan.executable), output: output, errorOutput: errorOutput,
 	}
 	if program != "" {
 		if request.program, err = filepath.Abs(program); err != nil {

@@ -1,0 +1,16 @@
+---
+import { siteText } from '../lib/site';
+import type { Locale } from '../lib/i18n';
+
+interface Link { href: string; label: string }
+interface Props { locale: Locale; previous?: Link; next?: Link }
+const { locale, previous, next } = Astro.props;
+const text = siteText(locale);
+---
+
+{(previous || next) && (
+  <nav class="doc-pager" aria-label={text.pagerLabel}>
+    {previous && <a class="doc-pager-link" href={previous.href}><span class="doc-pager-label">{text.previous}</span><span class="doc-pager-title">{previous.label}</span></a>}
+    {next && <a class="doc-pager-link doc-pager-next" href={next.href}><span class="doc-pager-label">{text.next}</span><span class="doc-pager-title">{next.label}</span></a>}
+  </nav>
+)}

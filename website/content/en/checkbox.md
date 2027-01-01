@@ -5,6 +5,8 @@ description: A caller-owned choice that can stand alone or in a group.
 
 A checkbox is an explicit, revisitable choice. The caller keeps the value; the control only draws it and reports clicks. Use it when the choice is independent of its neighbours, and a radio group when exactly one option must win.
 
+To draw your own checkbox, use [`ui.CheckboxBase`](../../docs/custom-components/#customize-other-controls).
+
 ## Single
 
 One checkbox is enough for a consent or a preference that applies on its own.
