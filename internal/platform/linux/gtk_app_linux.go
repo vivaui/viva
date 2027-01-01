@@ -333,7 +333,7 @@ func typeNameOf(g *gtkLibrary, object uintptr) string {
 // frees a callback and allows a fixed number, so a window must not make its own. The window a call
 // is for travels in the data pointer, as its id.
 type gtkCallbacks struct {
-	task, descriptor, settings, dragMotion, dragLeave, dragDrop, dragData, sourceDataGet, sourceDragEnd, gdkEvent, event, capturePress, draw, allocate, destroy, deleteEvent, mapped, unmapped, commit, preeditStart, preedit, preeditEnd, surrounding, deleteSurrounding, retireIME, releaseIME, redraw, webMessage, webLoad, webFailed, webProcessTerminated, webScheme, webDecide, webCreate, webDownload, webDestination, webDownloadFailed, webDownloadFinished uintptr
+	task, descriptor, settings, dragMotion, dragLeave, dragDrop, dragData, sourceDataGet, sourceDragEnd, gdkEvent, event, capturePress, draw, allocate, destroy, deleteEvent, mapped, unmapped, commit, preeditStart, preedit, preeditEnd, surrounding, deleteSurrounding, retireIME, releaseIME, redraw, webMessage, webLoad, webFailed, webProcessTerminated, webScheme, webDecide, webCreate, webDownload, webDestination, webDownloadFailed, webDownloadFinished, childPlace uintptr
 }
 
 var (
@@ -344,6 +344,13 @@ var (
 func callbacks() *gtkCallbacks {
 	callbackOnce.Do(func() {
 		callbackSet = gtkCallbacks{
+			// gboolean get-child-position(GtkOverlay *, GtkWidget *child, GdkRectangle *allocation, gpointer).
+			childPlace: purego.NewCallback(func(overlay, child, allocation, id uintptr) uintptr {
+				if w := gtkWindowByID(id); w != nil && w.childPlace(child, allocation) {
+					return 1
+				}
+				return 0
+			}),
 			// gboolean (*GSourceFunc)(gpointer): return FALSE to remove the source.
 			task: purego.NewCallback(func(id uintptr) uintptr {
 				if a := gtkRunning.Load(); a != nil {

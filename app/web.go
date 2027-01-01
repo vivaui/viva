@@ -365,7 +365,7 @@ func partitionName(name string) (string, error) {
 	return strings.ToLower(name), nil
 }
 
-// Open opens a page. It fails with ErrUnsupported when the platform cannot host pages or the system
+// Open opens a page, from OnReady on: a window can paint before it. It fails with ErrUnsupported when the platform cannot host pages or the system
 // has no web engine installed.
 func (host *WebHost) Open(config WebViewConfig) (*WebView, error) {
 	if strings.IndexFunc(config.UserAgentSuffix, func(r rune) bool { return r < 0x20 || r > 0x7e }) >= 0 {
@@ -380,7 +380,7 @@ func (host *WebHost) Open(config WebViewConfig) (*WebView, error) {
 	}
 
 	if host == nil || host.native == nil || host.native.Open == nil {
-		return nil, fmt.Errorf("%w: web views", ErrUnsupported)
+		return nil, fmt.Errorf("%w: web views: this window cannot host them, or WebHost.OnReady has not run yet", ErrUnsupported)
 	}
 	if config.Proxy != "" && config.Proxy != WebProxyDirect && !loopbackAddress(config.Proxy) {
 		return nil, fmt.Errorf("app: web view proxy %q is not a loopback host:port", config.Proxy)

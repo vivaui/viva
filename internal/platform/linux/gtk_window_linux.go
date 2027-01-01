@@ -190,6 +190,7 @@ func (a *gtkApplication) OpenWindow(config platform.Config) (platform.Window, er
 		w.overlay = g.overlayNew()
 		g.containerAdd(w.overlay, w.area)
 		g.containerAdd(w.toplevel, w.overlay)
+		g.connect(w.overlay, "get-child-position", callbacks().childPlace, w.id)
 		config.Web.Open = w.openWebView
 		w.config.Web = config.Web
 	} else {

@@ -900,6 +900,22 @@ func (v *gtkWebView) place(at viewPlace, found bool) {
 	}
 }
 
+// childPlace gives a page exactly the rectangle it was placed in. Left to itself, GtkOverlay gives a
+// widget at least its natural size, which for a page is that of its document: a page that was once
+// wide would stay so, over what Viva draws beside it. Other widgets have no natural size and are
+// placed by GTK.
+func (w *gtkWindow) childPlace(child, allocation uintptr) bool {
+	for _, view := range webViews {
+		if view.w == w && view.widget == child {
+			at := view.at
+			// The margins that place it are a part of what GTK allocates.
+			*(*viewPlace)(unsafePointer(allocation)) = viewPlace{0, 0, at.x + max(at.width, 1), at.y + max(at.height, 1)}
+			return true
+		}
+	}
+	return false
+}
+
 // message is the page posting text to the application; result is a WebKitJavascriptResult.
 func (v *gtkWebView) message(result uintptr) {
 	if v.closed || v.config.OnMessage == nil || result == 0 {
