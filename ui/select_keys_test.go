@@ -102,3 +102,49 @@ func TestSelectWithIDNamesTheTrigger(t *testing.T) {
 		t.Fatalf("chose %q", size)
 	}
 }
+
+// A list opened with the pointer takes the keys too: it starts on the chosen option, or
+// on the first that can be chosen.
+func TestSelectOpenedWithThePointerTakesTheKeys(t *testing.T) {
+	for _, test := range []struct{ size, focused, down string }{{"", "S", "M"}, {"M", "M", "L"}} {
+		size := test.size
+		d := openPage(t, func() {
+			ui.Column().Pad(16).Children(func() {
+				ui.Select(&size, []string{"S", "M", "L"}, nil).Label("Size")
+			})
+		})
+		d.click("Size")
+		if got := d.Focused(); got != test.focused {
+			t.Errorf("%q: the press opened the list on %q, want %q", test.size, got, test.focused)
+		}
+		d.key(gfx.KeyDown)
+		if got := d.Focused(); got != test.down {
+			t.Errorf("%q: Down focused %q, want %q", test.size, got, test.down)
+		}
+		d.key(gfx.KeyEnter)
+		if size != test.down || d.has("S") {
+			t.Errorf("%q: Enter chose %q, list open: %v", test.size, size, d.has("S"))
+		}
+		if got := d.Focused(); got != "Size" {
+			t.Errorf("%q: the focus went to %q, want the trigger", test.size, got)
+		}
+	}
+}
+
+// The focus does not go to an option that cannot be chosen.
+func TestSelectOpenedWithThePointerSkipsDisabledOptions(t *testing.T) {
+	size := "S"
+	d := openPage(t, func() {
+		ui.Column().Pad(16).Children(func() {
+			ui.Select(&size, []string{"S", "M", "L"}, nil).Label("Size").DisabledOptions([]bool{true, false, false})
+		})
+	})
+	d.click("Size")
+	if got := d.Focused(); got != "M" {
+		t.Errorf("the press opened the list on %q, want the first option that can be chosen", got)
+	}
+	d.key(gfx.KeyEscape)
+	if size != "S" || d.has("M") || d.Focused() != "Size" {
+		t.Errorf("Escape: value %q, list open: %v, focus on %q", size, d.has("M"), d.Focused())
+	}
+}
