@@ -198,6 +198,8 @@ func (p *Plot) paint(d *ui.DrawContext) {
 		p.paintSliceTip(d, bounds)
 		return
 	}
+	lines, _ := p.legendLines(d.Canvas, bounds)
+	p.frame.legend = float32(len(lines)) * legendLine
 	p.frame.fit(d.Canvas, &p.spec, p.hidden, bounds)
 	if p.over {
 		p.at = p.frame.nearest(p.pointer)
@@ -217,31 +219,41 @@ func (p *Plot) paint(d *ui.DrawContext) {
 	p.paintTip(d, bounds)
 }
 
-// paintLegend lists the names under the plot, or over a compact one, in as many lines as
-// they take.
-func (p *Plot) paintLegend(canvas *gfx.Canvas, bounds gfx.Rect) {
-	const lead, lineHeight = 5, keyHeight + 8
-	textSize, keyWidth, ring, gap := p.spec.legendSizes()
-	type item struct {
-		at    gfx.Rect
-		index int
-	}
-	var lines [][]item
-	var widths []float32
+const (
+	legendLine = keyHeight + 8 // the height of a line of the legend
+	legendLead = 5             // between a sign and its name
+)
+
+// legendItem is a name in a line of the legend. Its place is that from the start of the line.
+type legendItem struct {
+	at    gfx.Rect
+	index int
+}
+
+// legendLines are the names in as many lines as they take, and the widths of these. What
+// would take more than a third of the plot is left out.
+func (p *Plot) legendLines(canvas *gfx.Canvas, bounds gfx.Rect) (lines [][]legendItem, widths []float32) {
+	textSize, keyWidth, _, gap := p.spec.legendSizes()
 	for i, name := range p.names {
-		width := keyWidth + lead + canvas.TextWidth(name, textSize)
+		width := keyWidth + legendLead + canvas.TextWidth(name, textSize)
 		last := len(lines) - 1
 		if last < 0 || widths[last]+gap+width > bounds.Width-10 {
 			lines, widths = append(lines, nil), append(widths, -gap)
 			last++
 		}
-		lines[last] = append(lines[last], item{gfx.Rect{X: widths[last] + gap, Width: width, Height: keyHeight}, i})
+		lines[last] = append(lines[last], legendItem{gfx.Rect{X: widths[last] + gap, Width: width, Height: keyHeight}, i})
 		widths[last] += gap + width
 	}
+	most := max(int(bounds.Height/3)/legendLine, 1)
+	return lines[:min(len(lines), most)], widths
+}
+
+// paintLegend lists the names under the plot, or over a compact one.
+func (p *Plot) paintLegend(canvas *gfx.Canvas, bounds gfx.Rect) {
+	textSize, keyWidth, ring, _ := p.spec.legendSizes()
+	lines, widths := p.legendLines(canvas, bounds)
 	p.legend = append(p.legend[:0], make([]gfx.Rect, len(p.names))...)
-	most := max(int(bounds.Height/3)/lineHeight, 1) // the plot keeps the rest
-	lines = lines[:min(len(lines), most)]
-	top := bounds.Y + bounds.Height - 5 - float32(len(lines))*lineHeight + 8
+	top := bounds.Y + bounds.Height - 5 - float32(len(lines))*legendLine + 8
 	if p.spec.Compact && p.spec.Kind != Pie {
 		top = bounds.Y + 1
 	}
@@ -250,7 +262,7 @@ func (p *Plot) paintLegend(canvas *gfx.Canvas, bounds gfx.Rect) {
 		left := bounds.X + (bounds.Width-widths[n])/2
 		for _, item := range line {
 			r := item.at
-			r.X, r.Y = r.X+left, top+float32(n)*lineHeight
+			r.X, r.Y = r.X+left, top+float32(n)*legendLine
 			p.legend[item.index] = r
 			color, text := p.spec.color(item.index), p.spec.Text
 			if p.hidden[item.index] {
@@ -263,7 +275,7 @@ func (p *Plot) paintLegend(canvas *gfx.Canvas, bounds gfx.Rect) {
 			} else {
 				canvas.Rounded(key, 4, color)
 			}
-			canvas.Label(p.names[item.index], gfx.Rect{X: r.X + keyWidth + lead, Y: r.Y - 1, Width: r.Width, Height: keyHeight + 2}, gfx.TextStyle{Size: textSize, Color: text})
+			canvas.Label(p.names[item.index], gfx.Rect{X: r.X + keyWidth + legendLead, Y: r.Y - 1, Width: r.Width, Height: keyHeight + 2}, gfx.TextStyle{Size: textSize, Color: text})
 		}
 	}
 }
