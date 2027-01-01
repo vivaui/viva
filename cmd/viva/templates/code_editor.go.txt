@@ -129,6 +129,9 @@ type CodeEditorSnapshot struct {
 	// Representations change display widths and labels, never source byte offsets.
 	// The caller keeps the sorted slice immutable until Paint returns.
 	Representations []CodeRepresentation
+	// Inlays are hints shown inside the text. The caller keeps the sorted slice
+	// immutable until Paint returns.
+	Inlays []CodeEditorInlay
 	// Placeholder is shown, dim, while Value is empty.
 	Placeholder string
 	Disabled    bool
@@ -250,19 +253,22 @@ type CodeEditorSnapshot struct {
 // serves one editor.
 type CodeEditor struct {
 	// The rows of text, for the geometry they were laid out at.
-	text      string
-	cols      int
-	wrap      bool
-	tabWidth  int
-	fitted    bool
-	rows      []codeRow
-	indents   []int
-	reps      []CodeRepresentation
-	foldInput []CodeEditorFoldRange
-	folds     []CodeEditorFoldRange
-	shown     []string
-	widest    int
-	lineCount int
+	text     string
+	cols     int
+	wrap     bool
+	tabWidth int
+	fitted   bool
+	rows     []codeRow
+	indents  []int
+	reps     []CodeRepresentation
+	// inlays are the hints the rows were laid out with, and wanted those of the
+	// next layout.
+	inlays, wanted []CodeEditorInlay
+	foldInput      []CodeEditorFoldRange
+	folds          []CodeEditorFoldRange
+	shown          []string
+	widest         int
+	lineCount      int
 	// deadShown counts the entries of shown no row points at any more, left by
 	// refits; a full layout clears them once they are half of it.
 	deadShown   int
@@ -480,6 +486,7 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 	if showWrapSymbol {
 		cols--
 	}
+	editor.wanted = snapshot.Inlays
 	editor.fitWithRepresentations(value, cols, snapshot.Wrap, tabWidth, snapshot.FoldedLines, snapshot.Representations)
 	if snapshot.ShowIndentGuides {
 		editor.measureIndents()
@@ -1200,6 +1207,7 @@ func (paint *codePaint) row(index int, y float32) {
 	shown := editor.rowText(row)
 	highlight := paint.lineRuns(row)
 	paint.representationBlobs(row, y, left, highlight)
+	paint.inlayBacks(row, y, left)
 	spec := gridRunSpec{
 		tabWidth: editor.tabWidth, firstColumn: paint.firstColumn, lastColumn: paint.lastColumn,
 		representations: editor.reps, representationColor: paint.invisibleColor,
@@ -1208,6 +1216,7 @@ func (paint *codePaint) row(index int, y float32) {
 		selectionStart: paint.selectionStart - rowStart, selectionEnd: paint.selectionEnd - rowStart,
 		selectionRanges: paint.selectionRanges, selectionBase: rowStart,
 		selectionForeground: paint.selectionForeground, selectionBackground: paint.selectionBackground,
+		inlays: editor.inlays, inlayColor: paint.invisibleColor,
 	}
 	runs, from, to, startColumn, endColumn := gridRuns(editor.runs[:0], paint.value[rowStart:rowEnd], &spec)
 	editor.runs = runs
@@ -1366,7 +1375,10 @@ func (paint *codePaint) representationBlobs(row codeRow, y, left float32, highli
 		return
 	}
 	column, highlightIndex := 0, 0
+	inlays := inlaysFrom(editor.inlays, int(row.start))
 	for at := int(row.start); at < int(row.end); {
+		_, hint := inlays.at(at)
+		column += hint
 		if column > paint.lastColumn {
 			break
 		}
@@ -1406,7 +1418,10 @@ func (paint *codePaint) representationBlobs(row codeRow, y, left float32, highli
 
 func (paint *codePaint) whitespace(row codeRow, y, left float32) {
 	column := 0
+	inlays := inlaysFrom(paint.editor.inlays, int(row.start))
 	for at := int(row.start); at < int(row.end); {
+		_, hint := inlays.at(at)
+		column += hint
 		if column > paint.lastColumn {
 			// Columns only grow along the row, so what remains is off screen. A
 			// minified line is one row of megabytes, and walking all of it would
