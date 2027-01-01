@@ -33,8 +33,11 @@ type CodeDiffSnapshot struct {
 	Value    string
 	Language string
 	// Highlight colors the changed rows, as for a CodeEditor.
-	Highlight    func(language, line string, dst []CodeEditorRun) []CodeEditorRun
-	AddedColor   gfx.Color
+	Highlight  func(language, line string, dst []CodeEditorRun) []CodeEditorRun
+	AddedColor gfx.Color
+	// ChangedColor is for lines that both sides have, but differently. Without one each side
+	// keeps its own color.
+	ChangedColor gfx.Color
 	RemovedColor gfx.Color
 	// FontSize is the size of the code, in logical pixels; zero takes the theme's.
 	FontSize float32
@@ -445,6 +448,9 @@ func (diff *CodeDiff) paintRowSide(canvas *gfx.Canvas, rowBounds, pane gfx.Rect,
 			color = diff.snapshot.AddedColor
 			sign = "+"
 		}
+		if kind == CodeDiffChanged && diff.snapshot.ChangedColor != (gfx.Color{}) {
+			color = diff.snapshot.ChangedColor
+		}
 		if color == (gfx.Color{}) {
 			if left {
 				color = diff.theme.Danger
@@ -543,6 +549,9 @@ func (diff *CodeDiff) paintInline(canvas *gfx.Canvas, row int, value string, lef
 		if !left {
 			start, end = change.RightStart, change.RightEnd
 			color = diff.snapshot.AddedColor
+		}
+		if diff.snapshot.ChangedColor != (gfx.Color{}) {
+			color = diff.snapshot.ChangedColor
 		}
 		if start >= end || end > len(value) {
 			continue
