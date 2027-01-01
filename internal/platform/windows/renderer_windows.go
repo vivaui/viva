@@ -231,8 +231,8 @@ type renderer struct {
 	// and borderInstances their CPU copy.
 	borderBuffer, borderView uintptr
 	borderInstances          [windowBorderEdges]rectangleInstance
-	// dirtyRects is scratch for the dirty rectangles Present1 hands the system;
-	// dirtyRectsDisabled remembers that Present1 refused them.
+	// dirtyRects is scratch for Present1. dirtyRectsDisabled means the chain
+	// only accepts whole frames or has rejected dirty rectangles.
 	dirtyRects                                     []scissorRect
 	dirtyRectsDisabled                             bool
 	submissions, rebuilds, partials, labelRebuilds uint64
@@ -373,9 +373,13 @@ func (renderer *renderer) createDeviceAndResources(software bool) error {
 	return fmt.Errorf("create D3D11 device and swap chain with available drivers: %w: %w", platform.ErrNoGraphics, failure)
 }
 
-// createWindowSwapChain keeps the previous frame at its native size between
-// live resize ticks. DXGI fills newly exposed pixels with the renderer background.
+// createWindowSwapChain uses the HWND presentation model supported by the OS.
 func (renderer *renderer) createWindowSwapChain() error {
+	if nativeWindowsRelease().usesBltSwapChain() {
+		return renderer.createBltSwapChain()
+	}
+	// The flip chain keeps the previous frame at its native size between live
+	// resize ticks. DXGI fills newly exposed pixels with the renderer background.
 	var factory uintptr
 	status, _, _ := createDXGIFactory.Call(uintptr(unsafe.Pointer(&factory2IID)), uintptr(unsafe.Pointer(&factory)))
 	if err := hresult(status); err != nil {
@@ -745,7 +749,7 @@ func (renderer *renderer) present(width, height int, scale float32) error {
 }
 
 // presentWithSync presents with a DXGI sync interval. Modal resize ticks use 0
-// because the timer already paces them. HWND chains use DXGI_SCALING_NONE;
+// because the timer already paces them. Flip HWND chains use DXGI_SCALING_NONE;
 // composition chains retain the DXGI-required STRETCH mode without a visual scale.
 func (renderer *renderer) presentWithSync(width, height int, scale float32, sync uintptr) error {
 	if width <= 0 || height <= 0 {
@@ -774,11 +778,6 @@ func (renderer *renderer) presentWithSync(width, height int, scale float32, sync
 	}
 	renderer.width, renderer.height = width, height
 	for {
-		if renderer.dirtyRectsDisabled {
-			// Present1 refused dirty rectangles: every present from now on is
-			// whole-frame, so each draw must paint the whole target again.
-			renderer.markDamageAll()
-		}
 		if err := renderer.draw(width, height, scale); err != nil {
 			return err
 		}

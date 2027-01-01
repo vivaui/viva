@@ -68,7 +68,17 @@ var (
 		return user.User.Sid.Copy()
 	}
 	currentUserSID = func() (*windows.SID, error) {
-		user, err := windows.GetCurrentProcessToken().GetTokenUser()
+		token := windows.GetCurrentProcessToken()
+		if usesLegacyPipe() {
+			// The current process token pseudo-handle requires Windows 8.
+			var owned windows.Token
+			if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY, &owned); err != nil {
+				return nil, fmt.Errorf("instance: cannot open current process token: %w", err)
+			}
+			defer owned.Close()
+			token = owned
+		}
+		user, err := token.GetTokenUser()
 		if err != nil {
 			return nil, fmt.Errorf("instance: cannot read current process user: %w", err)
 		}
@@ -99,6 +109,10 @@ func claimAddress(id string) (string, error) {
 // listen takes the pipe name. It fails while another copy's pipe has it, which
 // is what makes the first process the one that runs.
 func listen(address string) (net.Listener, func(), staleClaim, error) {
+	if usesLegacyPipe() {
+		listener, err := listenLegacyPipe(address)
+		return listener, nil, staleClaim{}, err
+	}
 	listener, err := winio.ListenPipe(address, nil)
 	if err != nil {
 		return nil, nil, staleClaim{}, err

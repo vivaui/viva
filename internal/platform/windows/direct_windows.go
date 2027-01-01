@@ -72,12 +72,13 @@ type d2dRenderTargetProperties struct {
 // into the corner of it.
 type directTarget struct {
 	directTextCall
-	target, brush uintptr
-	scratch       *textBitmap
-	width, height int                                        // of the scratch bitmap
-	clip          struct{ Left, Top, Right, Bottom float32 } // the rectangle pushClip hands Direct2D, kept here so that it is not allocated
-	color         d2dColor                                   // what setColor hands Direct2D, kept for the same reason
-	matrix        d2dMatrix                                  // what setTransform hands Direct2D
+	textOptionsMask uint32
+	target, brush   uintptr
+	scratch         *textBitmap
+	width, height   int                                        // of the scratch bitmap
+	clip            struct{ Left, Top, Right, Bottom float32 } // the rectangle pushClip hands Direct2D, kept here so that it is not allocated
+	color           d2dColor                                   // what setColor hands Direct2D, kept for the same reason
+	matrix          d2dMatrix                                  // what setTransform hands Direct2D
 }
 
 // d2dMatrix is D2D1_MATRIX_3X2_F: x' = M11*x + M21*y + DX, y' = M12*x + M22*y + DY.
@@ -96,7 +97,12 @@ func newDirectTarget(factory uintptr, alphaMode uint32) (*directTarget, error) {
 		return nil, fmt.Errorf("windows: create Direct2D target: %w", err)
 	}
 	white := d2dColor{R: 1, G: 1, B: 1, A: 1}
-	direct := &directTarget{target: target}
+	options := ^uint32(0)
+	// Downlevel Direct2D rejects ENABLE_COLOR_FONT at EndDraw.
+	if !nativeWindowsRelease().supportsColorFonts() {
+		options &^= d2dEnableColorFont
+	}
+	direct := &directTarget{target: target, textOptionsMask: options}
 	if err := hresult(comCall3(target, d2dCreateSolidColorBrush, uintptr(unsafe.Pointer(&white)), 0, uintptr(unsafe.Pointer(&direct.brush)))); err != nil {
 		direct.close()
 		return nil, fmt.Errorf("windows: create Direct2D brush: %w", err)
@@ -165,7 +171,7 @@ func (target *directTarget) popClip() {
 }
 
 func (target *directTarget) draw(x, y float32, layout uintptr, options uint32) {
-	target.drawTextLayout(x, y, layout, options)
+	target.drawTextLayout(x, y, layout, options&target.textOptionsMask)
 }
 
 func (target *directTarget) end() error {

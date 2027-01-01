@@ -46,8 +46,9 @@ func TestResizePresentsTheNewSizeBeforeReturning(t *testing.T) {
 	}
 }
 
-// Old pixels keep their native size; newly exposed pixels use the clear color.
-func TestWindowSwapChainDoesNotStretchStaleFrames(t *testing.T) {
+// The legacy chain discards its buffer; a flip chain keeps the prior frame at
+// native size and fills newly exposed pixels with the window clear color.
+func TestWindowSwapChainUsesNativePresentation(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	err := RunApplication(func(application platform.Application) error {
@@ -61,6 +62,17 @@ func TestWindowSwapChainDoesNotStretchStaleFrames(t *testing.T) {
 		}
 		defer opened.Close()
 		state := opened.(*nativeWindow).state
+		if nativeWindowsRelease().usesBltSwapChain() {
+			var description bltSwapChainDesc
+			// IDXGISwapChain::GetDesc.
+			if err := hresult(comCall1(state.renderer.swap, 12, uintptr(unsafe.Pointer(&description)))); err != nil {
+				return err
+			}
+			if description.SwapEffect != 0 || description.Windowed == 0 || description.Window != state.window {
+				t.Fatalf("expected a windowed discard chain for the client, got %+v", description)
+			}
+			return nil
+		}
 		var description swapChainDesc1
 		// IDXGISwapChain1::GetDesc1.
 		if err := hresult(comCall1(state.renderer.swap, 18, uintptr(unsafe.Pointer(&description)))); err != nil {

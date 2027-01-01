@@ -34,6 +34,8 @@ func (renderer *renderer) describeDevice() {
 		}
 		if renderer.usesComposition() {
 			present = "direct-composition"
+		} else if nativeWindowsRelease().usesBltSwapChain() {
+			present = "window-blt"
 		}
 		attrs := []diag.Attr{
 			diag.String("driver", driver),
@@ -66,13 +68,11 @@ type adapterDesc struct {
 // adapterName is the adapter the device draws with, as DXGI names it: a display
 // driver by its model, or "Microsoft Basic Render Driver" for WARP.
 func (renderer *renderer) adapterName() (string, bool) {
-	var device, adapter uintptr
-	if renderer.device == 0 || hresult(comCall2(renderer.device, 0, uintptr(unsafe.Pointer(&dxgiDeviceIID)), uintptr(unsafe.Pointer(&device)))) != nil {
+	if renderer.device == 0 {
 		return "", false
 	}
-	defer release(&device)
-	// IDXGIDevice::GetAdapter, IDXGIAdapter::GetDesc.
-	if hresult(comCall1(device, 7, uintptr(unsafe.Pointer(&adapter)))) != nil {
+	adapter, err := renderer.dxgiAdapter()
+	if err != nil {
 		return "", false
 	}
 	defer release(&adapter)
@@ -81,6 +81,20 @@ func (renderer *renderer) adapterName() (string, bool) {
 		return "", false
 	}
 	return syscall.UTF16ToString(desc.Description[:]), true
+}
+
+// dxgiAdapter returns an owned reference to this device's DXGI adapter.
+func (renderer *renderer) dxgiAdapter() (uintptr, error) {
+	var device uintptr
+	if err := hresult(comCall2(renderer.device, 0, uintptr(unsafe.Pointer(&dxgiDeviceIID)), uintptr(unsafe.Pointer(&device)))); err != nil {
+		return 0, fmt.Errorf("query DXGI device: %w", err)
+	}
+	defer release(&device)
+	var adapter uintptr
+	if err := hresult(comCall1(device, 7, uintptr(unsafe.Pointer(&adapter)))); err != nil { // IDXGIDevice::GetAdapter
+		return 0, fmt.Errorf("get DXGI adapter: %w", err)
+	}
+	return adapter, nil
 }
 
 // deviceLost reports whether the renderer's device is gone. It asks the device

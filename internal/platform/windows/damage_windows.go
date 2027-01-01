@@ -169,7 +169,7 @@ func (renderer *renderer) addRasterizingLabelDamage(scale float32, width, height
 
 // takeDamage returns the region the next draw paints and clears the pending
 // damage. The whole target is painted after a size, scale or resource change,
-// or when no damage was recorded for a frame that still has to present.
+// or when the swap chain needs a whole frame for a non-empty update.
 func (renderer *renderer) takeDamage(width, height int, scale float32) (raster.Region, bool) {
 	bounds := render.Scissor{Right: width, Bottom: height}
 	clear := renderer.clearTargetColor()
@@ -187,6 +187,9 @@ func (renderer *renderer) takeDamage(width, height int, scale float32) (raster.R
 	renderer.drawnWidth, renderer.drawnHeight, renderer.drawnScale, renderer.drawnClear = width, height, scale, clear
 	if damage.Empty() {
 		return damage, false
+	}
+	if renderer.dirtyRectsDisabled {
+		damage.Set(bounds)
 	}
 	return damage, true
 }

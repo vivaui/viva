@@ -321,6 +321,26 @@ func TestPresentPlanOnlyPresentsWhatWasPainted(t *testing.T) {
 	}
 }
 
+func TestWholeFrameSwapChainSkipsUndamagedFrames(t *testing.T) {
+	renderer := renderer{width: 200, height: 100, dirtyRectsDisabled: true}
+	whole := render.Scissor{Right: 200, Bottom: 100}
+	if damage, changed := renderer.takeDamage(200, 100, 1); !changed || len(damage.Rects()) != 1 || damage.Rects()[0] != whole {
+		t.Fatalf("first frame damage = %v, changed = %v", damage.Rects(), changed)
+	}
+	if damage, changed := renderer.takeDamage(200, 100, 1); changed {
+		t.Fatalf("unchanged frame paints %v", damage.Rects())
+	}
+	renderer.damage.Add(render.Scissor{Left: 10, Top: 10, Right: 20, Bottom: 30})
+	damage, changed := renderer.takeDamage(200, 100, 1)
+	renderer.presentDamage = damage
+	if !changed || renderer.presentPlan() != presentFull {
+		t.Fatalf("changed frame should repaint before whole-buffer Present, damage = %v", damage.Rects())
+	}
+	if damage, changed := renderer.takeDamage(200, 100, 1); changed {
+		t.Fatalf("consumed damage still paints %v", damage.Rects())
+	}
+}
+
 func TestPresentParametersLayout(t *testing.T) {
 	if unsafe.Sizeof(uintptr(0)) != 8 {
 		t.Skip("presentParameters is laid out for 64-bit Windows")

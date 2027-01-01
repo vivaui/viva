@@ -9,8 +9,6 @@ import (
 
 const dwmSystemBackdropType = 38
 
-var rtlGetVersion = systemDLL("ntdll.dll").NewProc("RtlGetVersion")
-
 func windowBackdropSupported() bool {
 	return nativeBackdropAPI() == backdropSystem
 }
@@ -32,27 +30,6 @@ func selectBackdropAPI(build uint32, system, accent bool) backdropAPI {
 	}
 	return backdropUnavailable
 }
-
-// windowsBuild is the operating system's build number, or zero when it cannot
-// be read.
-var windowsBuild = sync.OnceValue(func() uint32 {
-	// OSVERSIONINFOEXW; RtlGetVersion does not depend on an app manifest.
-	var version struct {
-		Size, Major, Minor, Build, Platform           uint32
-		ServicePack                                   [128]uint16
-		ServicePackMajor, ServicePackMinor, SuiteMask uint16
-		ProductType, Reserved                         byte
-	}
-	version.Size = uint32(unsafe.Sizeof(version))
-	if rtlGetVersion.Find() != nil {
-		return 0
-	}
-	status, _, _ := rtlGetVersion.Call(uintptr(unsafe.Pointer(&version)))
-	if status != 0 || version.Major < 10 {
-		return 0
-	}
-	return version.Build
-})
 
 // The OS build and exported functions cannot change during this process.
 var nativeBackdropAPI = sync.OnceValue(func() backdropAPI {
