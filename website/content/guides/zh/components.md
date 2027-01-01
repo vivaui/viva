@@ -21,6 +21,8 @@ components.BeginButton(canvas, theme, hitSave, bounds).Outline("Save")
 
 `Begin*` 是样式层的构造器，不是第二套页面 API。页面控件用 `ui.*`、`ui.*Base` 和 `ui.Control` 声明；`components` 包里的 `Begin*` 用于 `Draw` 内部、纯测量或 `viva add` 复制出的源码。“零 Begin”不是目标：边界是页面行为不再手拼，而不是绘制构造器消失。`ui/multiselect`、`ui/hierarchypicker` 这类可复用的重型复合控件走 opt-in 包。
 
+想用 `ui.ButtonBase` 做一个自定外观的按钮，见[自定义组件](../custom-components/)里的可运行示例。
+
 ## 可选页面包
 
 重功能或有状态的页面控件放在 `ui/<能力名>` 的独立包里。用到才 import；包本身就是按需付费的边界。

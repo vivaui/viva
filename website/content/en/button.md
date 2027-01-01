@@ -5,6 +5,8 @@ description: A control that triggers one action, with variants, modifiers, sizes
 
 The button is the primary action control. Pick a variant by the priority of the action, then add a modifier or a size when the surface needs it.
 
+To give a button your own appearance, start with [`ui.ButtonBase`](../../docs/custom-components/).
+
 ## Variants
 
 `Default` is the ordinary action in a form or a dialog footer. `Primary` marks the one action the screen exists for; keep it to one per view. `Secondary` is the quieter filled button beside a primary one. `Danger`, `Warning`, `Success` and `Info` carry meaning; reach for them when the outcome is the point. `Ghost` and `Link` stay for toolbars and navigation, `Text` for an inline action that reads as part of a sentence.

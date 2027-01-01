@@ -5,6 +5,8 @@ description: 触发单个动作的控件，提供变体、修饰器、尺寸、�
 
 按钮是最主要的操作控件。先按动作的优先级选变体，再按表面需要叠加修饰器或尺寸。
 
+要自己绘制按钮外观，可以从 [`ui.ButtonBase`](../../docs/custom-components/) 开始。
+
 ## 变体
 
 `Default` 是表单或对话框底部的普通动作。`Primary` 标明当前界面存在的那一个动作，每屏只保留一个。`Secondary` 是主操作旁更安静的有填充按钮。`Danger`、`Warning`、`Success`、`Info` 承载语义：结果本身是重点时才用。`Ghost` 与 `Link` 留给工具栏和导航，`Text` 用于读起来像句子一部分的行内动作。

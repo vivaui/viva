@@ -5,6 +5,8 @@ description: Single-value and range sliders whose values the caller keeps.
 
 A slider picks a number by position instead of typing it. The value — or, for a range, both thumbs — is the page's state; dragging, the arrow keys and clicking the track all report the change, and the page formats the labels.
 
+To draw your own single-value slider, use [`ui.SliderBase`](../../docs/custom-components/#customize-other-controls).
+
 ## Volume
 
 ```go
