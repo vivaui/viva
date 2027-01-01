@@ -13,7 +13,8 @@
 //
 // Spec.Free is for boxes that the user arranges, such as the tables of a database: Move
 // takes a drag of a box, the lines leave the sides that face each other and can be chosen
-// too, and the wheel zooms. Layout places such boxes at first.
+// too, and the wheel zooms. Layout places such boxes at first. Spec.Straight makes it a graph
+// of round boxes with arrows between them, which Spread places.
 //
 // It is a separate package so an application that does not import it pays nothing for
 // it. Keep a Diagram in the model and do not copy it after it has been declared.
@@ -41,7 +42,8 @@ type Node struct {
 type Edge struct {
 	From, To int
 	Width    float32
-	// Label is written over the end of the line. It may be empty.
+	// Label is written over the end of the line, or in its middle with Spec.Straight. It may be
+	// empty.
 	Label string
 
 	// FromAt and ToAt are how far below the top of its box the line starts and ends, such
@@ -74,6 +76,10 @@ type Spec struct {
 	// Free is a diagram whose boxes the user places. A press beside them drops the choice,
 	// and only what is in view is declared.
 	Free bool
+	// Straight is for a Free diagram of round boxes, such as a graph: the lines run straight
+	// from rim to rim and end in an arrow, and Edge.Label is in their middle. Spread places
+	// such boxes at first.
+	Straight bool
 	// MinZoom and MaxZoom are other limits than the constants of the package.
 	MinZoom, MaxZoom float32
 	// Move takes a box to where it is dragged, and Moved is the end of the drag. The boxes
