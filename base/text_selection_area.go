@@ -328,11 +328,7 @@ func (s *TextSelectionState) publish() {
 // menu is the body of the area's context menu: the page's words for Copy and
 // Select All, which act on the area.
 func (s *TextSelectionState) menu(menu *MenuItems) {
-	var labels EditMenuLabels
-	if s.page != nil && s.page.config.EditMenu != nil {
-		labels = *s.page.config.EditMenu
-	}
-	labels = labels.WithDefaults()
+	labels := s.page.EditMenuLabels()
 	// The item chosen acts on the area and gives it the keyboard back, as a field's
 	// edit menu does.
 	if menu.Item(labels.Copy).Keys(Primary, "c").Disabled(!s.Has()).Clicked() {
