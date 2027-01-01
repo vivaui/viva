@@ -32,6 +32,7 @@ type SelectState struct {
 	// chosen is 1 + the option a key chose, reported by the next Picked and
 	// cleared then; 0 when no key chose one.
 	chosen   int
+	entering bool    // a press opened the list, which takes the focus once it is declared
 	wheel    float32 // the part of a row a trackpad has scrolled so far
 	typed    [16]byte
 	typedLen int
@@ -732,10 +733,7 @@ func (d *SelectDecl) pickIn() (int, bool) {
 	canvas := d.Surface
 	count := len(d.labels)
 	if trigger := d.state.trigger; !trigger.IsZero() && canvas.Clicked(trigger) {
-		d.state.Open = !d.state.Open
-		if d.state.Open {
-			d.state.First = min(max(d.selected-d.Visible/2, 0), max(count-d.Visible, 0))
-		}
+		d.toggle(count)
 		return 0, false
 	}
 	index, ok := canvas.ClickedIn(d.scope)
@@ -748,10 +746,7 @@ func (d *SelectDecl) pickIn() (int, bool) {
 		canvas.RequestFocusOnce(d.state.TriggerID(count))
 		return d.optionOf(index), true
 	case index == count: // the trigger, when it is the page's own
-		d.state.Open = !d.state.Open
-		if d.state.Open {
-			d.state.First = min(max(d.selected-d.Visible/2, 0), max(count-d.Visible, 0))
-		}
+		d.toggle(count)
 	case index == count+1: // a press outside, or Escape
 		d.state.Open = false
 	case index == count+3:
@@ -760,6 +755,24 @@ func (d *SelectDecl) pickIn() (int, bool) {
 		d.state.First = min(d.state.First+max(d.Visible-1, 1), max(count-d.Visible, 0))
 	}
 	return 0, false
+}
+
+// toggle opens or closes the list for a press on the trigger.
+func (d *SelectDecl) toggle(count int) {
+	d.state.Open = !d.state.Open
+	d.state.entering = d.state.Open
+	if d.state.Open {
+		d.state.First = min(max(d.selected-d.Visible/2, 0), max(count-d.Visible, 0))
+	}
+}
+
+// enter is the option that takes the focus as a press opens the list: the chosen one, or
+// the first that can be chosen, and -1 without one.
+func (s *SelectState) enter() int {
+	if s.selected >= 0 && s.selected < len(s.labels) && !OptionDisabled(s.disabled, s.selected) {
+		return s.selected
+	}
+	return s.firstEnabled()
 }
 
 // selectKey gives the keys of a focused trigger or an open option to its Select:
