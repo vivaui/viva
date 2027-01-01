@@ -187,7 +187,8 @@ Build it against the target SDK with Qt WebEngine Widgets, Qt WebChannel,
 Qt X11 Extras and XCB development files. Run
 `cmake -S tools/qtwebengine -B build/qtwebengine` and `cmake --build build/qtwebengine`.
 Build the application with `-tags vivagtk`. To opt a package into the fallback,
-install `libviva-qtwebengine.so` beside the application executable.
+install the adapter beside its executable as `<executable>.qtwebengine.so`.
+For example, an executable named `myapp` uses `myapp.qtwebengine.so`.
 Viva checks WebKitGTK when the first page opens and falls back to the bundled
 adapter if WebKitGTK is unavailable. For development and testing, set
 `VIVA_QT_WEBENGINE_ADAPTER` to an absolute adapter path to select Qt on X11.

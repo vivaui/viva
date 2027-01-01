@@ -99,14 +99,14 @@ func openQtWebBridge(path string) (*qtWebBridge, error) {
 	return bridge, nil
 }
 
-// A package opts into the fallback by installing the adapter beside its
-// executable. Do not search the working directory or system library paths.
+// An application opts into the fallback by installing its named adapter
+// beside the executable. Other applications can share the same directory.
 func bundledQtWebAdapter() string {
 	executable, err := os.Executable()
 	if err != nil {
 		return ""
 	}
-	path := filepath.Join(filepath.Dir(executable), "libviva-qtwebengine.so")
+	path := executable + ".qtwebengine.so"
 	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
 		return path
 	}

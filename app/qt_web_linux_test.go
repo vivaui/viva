@@ -68,6 +68,9 @@ func TestQtWebEngineRoundTrip(t *testing.T) {
 			},
 		})
 		if result != nil {
+			if expected == "none" && errors.Is(result, app.ErrUnsupported) {
+				result = nil
+			}
 			window.Close()
 		}
 	}
@@ -89,7 +92,7 @@ func TestQtWebEngineRoundTrip(t *testing.T) {
 	if deadline != nil {
 		deadline.Stop()
 	}
-	if err != nil || result != nil || !received {
+	if err != nil || result != nil || received != (expected != "none") {
 		t.Fatalf("%s round trip: application=%v page=%v reply=%t", expected, err, result, received)
 	}
 	libraries, err := os.ReadFile("/proc/self/maps")
