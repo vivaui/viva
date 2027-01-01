@@ -32,9 +32,8 @@ type gtkLibrary struct {
 	objectRef             func(object uintptr) uintptr
 	setPrgname            func(name *byte)
 	typeName              func(gtype uintptr) uintptr
-	slistFree             func(list uintptr)
 	attrListUnref         func(list uintptr)
-	attrListGetAttributes func(list uintptr) uintptr
+	attrListFilter        func(list, filter uintptr, data *pangoClauseRange) uintptr
 	unixFDAdd             func(fd int32, condition uint32, function, data uintptr) uint32
 
 	// GTK: application and windows.
@@ -364,9 +363,8 @@ func (g *gtkLibrary) bindAll() {
 	b(&g.objectRef, "g_object_ref")
 	b(&g.setPrgname, "g_set_prgname")
 	b(&g.typeName, "g_type_name")
-	b(&g.slistFree, "g_slist_free")
 	b(&g.attrListUnref, "pango_attr_list_unref")
-	b(&g.attrListGetAttributes, "pango_attr_list_get_attributes")
+	b(&g.attrListFilter, "pango_attr_list_filter")
 	b(&g.unixFDAdd, "g_unix_fd_add")
 
 	b(&g.initCheck, "gtk_init_check")

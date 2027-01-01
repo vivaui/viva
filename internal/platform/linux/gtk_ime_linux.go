@@ -1,9 +1,11 @@
 package linux
 
 import (
+	"sync"
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/ebitengine/purego"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/text"
@@ -510,19 +512,35 @@ func (ime *gtkIME) preeditChanged() {
 	ime.apply(event)
 }
 
-// Pango attribute types the input method marks the clause it is converting with.
-const (
-	pangoAttrBackground = 10
-	pangoAttrUnderline  = 11
-)
+const pangoAttrBackground = 10
+
+type pangoClauseRange struct{ start, end uint32 }
+
+var pangoClauseFilter = sync.OnceValue(func() uintptr {
+	return purego.NewCallback(func(attribute uintptr, result *pangoClauseRange) int32 {
+		if result.start == result.end {
+			kind := *(*uint32)(unsafePointer(*(*uintptr)(unsafePointer(attribute))))
+			start := *(*uint32)(unsafe.Add(unsafePointer(attribute), 8))
+			end := *(*uint32)(unsafe.Add(unsafePointer(attribute), 12))
+			if kind == pangoAttrBackground && start < end {
+				*result = pangoClauseRange{start, end}
+			}
+		}
+		// Inspect the original attributes without removing or copying them.
+		return 0
+	})
+})
 
 // clause is the part of the preedit the input method shows as selected: the clause being
 // converted, which it marks with a background attribute (or, in some modules, a stronger
 // underline). The underline an input method puts under the whole preedit is what marked text is
 // already drawn with.
 func (ime *gtkIME) clause(attrs uintptr, value string) (text.Range, bool) {
-	list := ime.g.attrListGetAttributes(attrs)
-	defer ime.g.slistFree(list)
+	var clause pangoClauseRange
+	ime.g.attrListFilter(attrs, pangoClauseFilter(), &clause)
+	if clause.start == clause.end {
+		return text.Range{}, false
+	}
 	offsets := make([]int, 0, len(value)+1)
 	for index := range value {
 		offsets = append(offsets, index)
@@ -536,16 +554,7 @@ func (ime *gtkIME) clause(attrs uintptr, value string) (text.Range, bool) {
 		}
 		return len(offsets) - 1
 	}
-	for node := list; node != 0; node = *(*uintptr)(unsafe.Add(unsafePointer(node), 8)) {
-		attribute := *(*uintptr)(unsafePointer(node))
-		kind := *(*uint32)(unsafePointer(*(*uintptr)(unsafePointer(attribute))))
-		start := *(*uint32)(unsafe.Add(unsafePointer(attribute), 8))
-		end := *(*uint32)(unsafe.Add(unsafePointer(attribute), 12))
-		if kind == pangoAttrBackground && end > start {
-			return text.Range{Start: runeOf(start), End: runeOf(end)}, true
-		}
-	}
-	return text.Range{}, false
+	return text.Range{Start: runeOf(clause.start), End: runeOf(clause.end)}, true
 }
 
 // apply runs one text event through the field and presents the result.
