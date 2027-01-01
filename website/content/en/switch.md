@@ -5,6 +5,8 @@ description: A controlled setting with a bounded transition.
 
 A switch changes a setting that takes effect immediately; the caller owns the value and the transition runs on the frame clock. Use a switch for "on from now on", and a checkbox for "include this in what I am about to submit".
 
+To draw your own track and thumb, use [`ui.SwitchBase`](../../docs/custom-components/#customize-other-controls).
+
 ## Controlled
 
 The value is a plain bool the page keeps. Clicking flips it; nothing else does.

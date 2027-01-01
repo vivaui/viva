@@ -113,7 +113,6 @@ ui.Table(&m.table, ui.TableSpec{
 	"breadcrumb":        `m.path.View("Location", breadcrumb.Spec{Items: m.places, Max: 4})`,
 	"button-group":      `m.buttonGroup.View("Text alignment").FillWidth()`,
 	"command":           `command.View("Command", &m.command).FillWidth().Height(220)`,
-	"icon-hover":        `id := ui.ID(); ui.Icon(m.moreIcon).Size(24, 24).Hit(id, "More actions").BindIconHover(ui.BindIconHover(&m.iconHover, id))`,
 	"image-view":        `image.View("Fit preview", &m.picture).FillWidth().Height(240)`,
 	"input-group":       `m.group.View("Project domain")`,
 	"input-otp":         `m.otp.View("Verification code")`,

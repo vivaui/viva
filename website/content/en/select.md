@@ -5,6 +5,8 @@ description: A native menu whose value and open state belong to the application.
 
 A select picks one value from a short list. The trigger keeps the current value visible; the menu opens over the page. Both the value and the open state are the caller's, so a page can restore a selection or close the menu when it moves on.
 
+To draw your own trigger and options, use [`ui.SelectBase`](../../docs/custom-components/#customize-other-controls).
+
 ## Choose a value
 
 Pass a pointer to the caller's string and the list to choose from. The label stays above the trigger and the placeholder shows while nothing is chosen.

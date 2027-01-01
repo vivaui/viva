@@ -3,7 +3,7 @@
   import Icon from './Icon.svelte';
   import type { Locale } from '../lib/i18n';
 
-  type Entry = { title: string; sub: string; href: string; kind: 'component' | 'guide' | 'api' };
+  type Entry = { title: string; sub: string; href: string; kind: 'component' | 'guide' | 'api'; keywords?: string };
 
   let { locale, labels }: {
     locale: Locale;
@@ -26,15 +26,15 @@
   ]);
 
   // Ranked: a title that starts with the query, then one that contains it, then a
-  // match in the subtitle or category. Ties keep the shorter title, which is the
-  // more general entry.
+  // match in the subtitle, category or hidden keywords. Ties keep the shorter
+  // title, which is the more general entry.
   const matches = $derived.by(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return [] as Entry[];
     return entries
       .map(entry => {
         const title = entry.title.toLowerCase();
-        const sub = `${entry.sub} ${entry.kind}`.toLowerCase();
+        const sub = `${entry.sub} ${entry.keywords ?? ''} ${entry.kind}`.toLowerCase();
         const rank = title.startsWith(needle) ? 0 : title.includes(needle) ? 1 : sub.includes(needle) ? 2 : -1;
         return { entry, rank };
       })

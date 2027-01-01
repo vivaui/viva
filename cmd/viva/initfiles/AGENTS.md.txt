@@ -470,7 +470,7 @@ func (m *model) page() {
   child follow its row's state: a pencil that shows on hover is
   `ui.Icon(edit).Opacity(0).StateFrom(row).Hover(ui.Look{}.Opacity(1))`. The row's state takes in what it holds (the
   pencil stays while the pointer is on it); `row.StateWithin()` gives that state to a declaration.
-- Finished, themed examples to copy (settings row, list row with a hover action, avatar, badge, stat card, gradient hero, icon button, empty state): <https://github.com/vivaui/viva/tree/main/examples/recipes>, with guidance in <https://github.com/vivaui/viva/blob/main/docs/skills/building-with-viva/recipes.md>.
+- Use the [component catalog](https://vivaui.dev/en/components/) for controls such as avatars, badges, icon buttons, metric cards and empty states.
 - Icons move inside their box, not the box: `ui.Icon(glyph).IconTransform(gfx.IconTransform{Rotate: radians, Scale: 0.9, Offset: gfx.Point{X: 2, Y: 0}})`
   turns and scales the glyph about the center of its box and moves it after that, while the row keeps its place, its
   size and its hit region. The zero `gfx.IconTransform` is the still icon, and a paint that passes one costs nothing.
@@ -863,25 +863,10 @@ comment above `Serve` in `headless/control.go`; do not copy it into your own doc
 
 ## Examples
 
-The complete programs under `examples/guides` are compiled and tested; read the nearest one
-before composing from scratch:
-
-- `hello` — the smallest window and a click.
-- `layout` — rows, columns, growth, padding and alignment.
-- `textfield` — a bound field, typing, Enter and focus.
-- `input` — pointer, keyboard, a list with a context menu and a splitter.
-- `overlay` — a modal, a popover and a drawer.
-- `theming` — light and dark themes and theme tokens.
-- `table` — a fixed header, sortable columns, a selected row and a scrolling body.
-- `windows` — a custom title bar and a second window.
-- `drawing` — slots, a canvas and custom painting.
-- `page` — a filter, a scrolling list of hosts and a progress bar, written as a page.
-- `background` — a `ui.Effect` and a goroutine that reports through an `Invalidator`.
-- `webview` — the system web engine in a slot.
-
-The finished components (settings row, list row, avatar, badge, stat card, hero, icon button,
-empty state, dimmable section) are under
-<https://github.com/vivaui/viva/tree/main/examples/recipes>, with `recipes.md` beside the skill.
+Use the [component and example index](https://vivaui.dev/skills/building-with-viva/recipes.md)
+to find the closest runnable program or built-in control. The examples in
+[examples/guides](https://github.com/vivaui/viva/tree/main/examples/guides) come from the guides
+and are compiled by `go test ./examples/...`. Check `go doc` in your project for your installed version.
 
 ## Rules
 

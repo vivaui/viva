@@ -68,7 +68,11 @@ or coverage page and work without JavaScript. The URL is the language authority;
 there is no hidden browser-language redirect or server session.
 
 Navigation, example titles/descriptions, guidance and interaction feedback are
-localized. API names, shell commands, actual Go source and labels
+localized. The sidebar lists components under their English names, the names
+used in code, API docs and source paths; Chinese pages show the Chinese name
+beside the English title in page headings, the catalog index and search
+results, and search matches either name in either language.
+API names, shell commands, actual Go source and labels
 drawn by the Go demo are intentionally unchanged. The first deeply documented
 components use hand-written English copy; every additional source-owned recipe
 receives bounded generic English guidance and explicit Chinese verification text,
@@ -100,9 +104,9 @@ dark mode. Copy reports success or failure and
 never executes a command. Source text is generated code, rendered as escaped
 text (or build-time Shiki output), never assembled with untrusted HTML.
 
-Search uses `/` or Ctrl/Command+K. Arrow keys move through filtered navigation.
-Escape clears search or closes the mobile
-navigation disclosure. There is no keyboard trap. Themes are stored locally;
+Search opens from the header with Ctrl/Command+K; arrow keys move through its
+results. Escape closes the search dialog or the mobile navigation disclosure.
+There is no keyboard trap. Themes are stored locally;
 storage denial leaves the toggle functional. Without JavaScript, documentation,
 navigation, production source, coverage and native commands remain readable, but
 interactive controls and WASM previews require JavaScript.

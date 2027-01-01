@@ -1,4 +1,5 @@
 import { homepageFigures } from './src/lib/figures.ts';
+import { componentLabel, componentName } from './src/lib/i18n.ts';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import test from 'node:test';
@@ -45,6 +46,11 @@ for (const locale of ['zh', 'en']) {
     assert.ok(index.entries.some(entry => entry.kind === 'component' && entry.href === `/${locale}/ui/button/`), 'no Button component');
     assert.ok(index.entries.some(entry => entry.kind === 'guide' && entry.href === `/${locale}/docs/getting-started/`), 'no getting-started guide');
     for (const entry of index.entries) assert.match(entry.href, /^\/[a-z]{2}\//, `bad href ${entry.href}`);
+    const button = catalog.pages.find(page => page.ID === 'button');
+    const buttonEntry = index.entries.find(entry => entry.kind === 'component' && entry.href === `/${locale}/ui/button/`);
+    assert.equal(buttonEntry.title, componentLabel(locale, button.ID, button.Title));
+    assert.match(buttonEntry.keywords, /button/i, 'search cannot find the English name');
+    assert.match(buttonEntry.keywords, /按钮/, 'search cannot find the Chinese name');
   });
 
   test(`${locale} header links the showcase and marks it current on its own page`, () => {
@@ -165,6 +171,7 @@ for (const locale of ['zh', 'en']) {
       assert.ok(html.includes(`<html lang="${lang(locale)}"`));
       for (const language of ['zh', 'en']) assert.ok(html.includes(`href="/${language}/docs/${slug}/"`), `${slug}: no ${language} switch`);
       assert.equal([...html.matchAll(/<h1[ >]/g)].length, 1, `${slug}: one h1`);
+      assert.ok(html.includes('class="doc-pager"'), `${slug}: no previous/next pager`);
     }
   });
 
@@ -248,10 +255,15 @@ for (const locale of ['zh', 'en']) {
         }
       }
       if (overview) assert.ok(html.includes('id="component-overview"'));
+      // The page heading leads with the English component name the sidebar
+      // lists; a Chinese page sits its Chinese name beside it.
+      assert.ok(html.includes(`<h1>${page.Title}`), `${page.ID} heading`);
+      if (locale === 'zh') assert.ok(html.includes(`<span class="title-zh">${componentName('zh', page.ID, page.Title)}</span>`), `${page.ID} Chinese heading`);
       // Every component page must present at least one live window: a
       // hand-written page keeps its overview, a generated one keeps its
       // example previews.
       assert.ok(html.includes('class="example-demo"'), `${page.ID} shows no preview window`);
+      assert.ok(html.includes('class="doc-pager"'), `${page.ID} has no previous/next pager`);
       const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(match => match[1]);
       assert.equal(new Set(ids).size, ids.length);
       for (const match of html.matchAll(/href="(\/[^"?#]+)"/g)) {
@@ -272,7 +284,19 @@ for (const locale of ['zh', 'en']) {
     assert.ok(html.includes('class="component-category-title"'));
     assert.ok(html.includes(locale === 'zh' ? '按钮' : 'Button'));
     assert.ok(html.includes(locale === 'zh' ? '表单' : 'Forms'));
+    // The sidebar lists the English component names used in code in both
+    // languages; the index adds the Chinese name on Chinese pages.
+    const indexLabels = new Map([...html.matchAll(/<a class="component-index-link" href="([^"]+)">([\s\S]*?)<\/a>/g)]
+      .map(match => [match[1], [...match[2].matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map(span => span[1])]));
     const navigation = html.match(/<nav id="component-navigation"[\s\S]*?<\/nav>/)?.[0] ?? '';
+    const navLabels = [...navigation.matchAll(/class="nav-link-label">([^<]*)<\/span>/g)].map(match => match[1]);
+    for (const page of catalog.pages) {
+      const expected = locale === 'zh' ? [page.Title, componentName('zh', page.ID, page.Title)] : [page.Title];
+      assert.deepEqual(indexLabels.get(`/${locale}/ui/${page.ID}/`), expected, `index label for ${page.ID}`);
+      assert.ok(navLabels.includes(page.Title), `sidebar label for ${page.ID}`);
+    }
+    assert.equal(indexLabels.size, catalog.pages.length);
+    assert.equal(navLabels.length, catalog.pages.length);
     assert.equal([...navigation.matchAll(/class="component-group"/g)].length, new Set(catalog.pages.map(page => page.Category)).size);
     assert.ok(navigation.includes('class="component-group-title"'));
     assert.equal([...navigation.matchAll(/class="nav-link"/g)].length, catalog.pages.length);

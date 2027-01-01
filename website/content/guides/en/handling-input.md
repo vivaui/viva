@@ -124,6 +124,17 @@ A click is handled where the control is declared: `ui.Button("Save").Clicked()`,
 
 `PointerEvent.Button` tells primary from secondary presses. `ClickCount` numbers presses of one button close together, 1 for a lone press and 2 for the second press of a double click. `HitOptions.Cursor` sets the pointer shape while a hit is hovered or dragged (`ui.Splitter` already uses `PointerCursorResizeHorizontal`). A control of your own that needs several interactive parts declares them through `ui.Handlers`.
 
+## Hover icons
+
+`components.IconHover` (`ui.BindIconHover` on a page) gives an icon a one-shot hover gesture: once the pointer has rested on the hit for `Dwell`, the glyph lifts and settles over `Span`. Only the glyph moves; its text label, layout and hit region stay put, so a click during the lift still lands on the icon, and the pointer leaving does not interrupt a gesture already playing.
+
+```go
+icon := ui.ID()
+ui.Icon(m.moreIcon).Size(24, 24).Hit(icon, "More actions").
+    BindIconHover(ui.BindIconHover(&m.iconHover, icon).
+        Dwell(130 * time.Millisecond).Span(180 * time.Millisecond))
+```
+
 ## Keyboard and focus
 
 The page routes keys to the control with the focus. A `ui.List` uses them itself: Up and Down move the choice, Home and End go to the first and last row, Page Up and Down by a screen, Enter or a double click is `ListState.Submitted()`, and typing the start of a name given by `ListState.Label` moves to that row, unless `ListState.NoTypeahead` leaves typed keys to the page. A menu takes the arrows and Escape while it is open, and a text field takes the editing keys, all without a handler. A `Shortcut` on the box `ui.List` returns covers the list's rows, so `list.Shortcut(0, "delete")` acts while a row has the focus. A TextField's `.OnKey` handler claims the keys its field should take while it is being typed in; anything it leaves unhandled goes back to the page, and typing always reaches the field.

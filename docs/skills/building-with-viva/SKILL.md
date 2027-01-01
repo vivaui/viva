@@ -9,7 +9,7 @@ Viva is a Go-first, GPU-native desktop framework. It draws its own UI: there is 
 
 ## 0. The loop
 
-1. **Find the closest existing code.** `go doc github.com/vivaui/viva/ui` lists every element; `go doc github.com/vivaui/viva/ui.Button` shows one with its comment. The example nearest the task is under `examples/guides`: `hello` (smallest window), `layout`, `textfield`, `input` (list, context menu, splitter), `overlay` (modal, popover, drawer), `theming`, `windows` (custom title bar, second window), `drawing`, `page` (filter, list, progress), `background` (effects), `webview`.
+1. **Find the closest existing code.** Use the [component catalog](https://vivaui.dev/en/components/) for a control and the [example index](https://vivaui.dev/skills/building-with-viva/recipes.md) for a complete page. Run `go doc github.com/vivaui/viva/ui.Button` in the application to check the API in its installed version.
 2. **Write the page** in `main.go`. Keep state in the model; handle a click where its control is declared.
 3. **Fix it before running it.** `gofmt -w . && go vet ./... && viva vet`. `viva vet` reports page mistakes that compile: an unkeyed `Button` in a loop, a `ui.Box` kept past its paint, a `ui.Memo` whose value misses a field its function reads.
 4. **Check behaviour and the picture.** `go test ./... -count=1`, then the headless build with `layout`, `tree` and `expect` (section 5).
@@ -39,7 +39,7 @@ If you are in a checkout of Viva itself, its `AGENTS.md` is the authority and ov
 
 ## 3. How a screen is written
 
-A page is `func (m *model) page()`, opened with `desktop.Run(config, ui.PageConfig{View: m.page})` or `ui.NewPage(ui.PageConfig{View: m.page}).Config(base)`. It runs again on every redraw, declares what is on screen with value types, and keeps no layout cache. State lives in the model; a click changes it where the control is declared.
+A page is `func (m *model) page()`, opened with `desktop.Run(config, ui.PageConfig{View: m.page})`. If the application already hosts the window, wire the page with `desktop.Configure(ui.NewPage(ui.PageConfig{View: m.page}), config)`. The page declares what is on screen with value types on every redraw. State lives in the model, and a click changes it where the control is declared.
 
 ```go
 type model struct {
@@ -123,8 +123,7 @@ Take, do not invent:
 
 - Colors and space come from the theme: `theme.Card`, `theme.MutedForeground`, `theme.Border`, radii from `theme.Metrics`, lengths in multiples of 4.
 - Hover, pressed and focus are looks (`Hover`, `Pressed`, `Focus`, `Transition`), not hand-read canvas state.
-- [`examples/recipes`](https://github.com/vivaui/viva/tree/main/examples/recipes) holds nine finished components (settings row, list row, avatar, badge, stat card, hero, icon button, empty state, dimmable section), each tested in both themes. Copy the nearest one and change it.
-- [`recipes.md`](https://vivaui.dev/skills/building-with-viva/recipes.md) says which one to start from and what to avoid.
+- Start with the catalog's built-in controls. For a control that needs its own look, read the [custom button example](https://github.com/vivaui/viva/tree/main/examples/guides/customcomponents).
 - Components are source-distributed, typed Go, one file per component: read the file rather than looking for a hidden style engine.
 
 A component is a function of the page: `func Name() ui.Box`, declared where it is used. `ui.ID()` names a custom control by its place (or the Key or `ui.Part("word")` before it). A component does not reach a lower layout engine and does not declare a `gfx.Tree`.
@@ -140,7 +139,7 @@ A component is a function of the page: `func Name() ui.Box`, declared where it i
 
 Do not open a real window unless the user agrees; it interrupts them and depends on which display it lands on. Use these in order of cost.
 
-1. **A Go test with `app.Driver`.** `driver, err := app.NewDriver(ui.NewPage(ui.PageConfig{View: m.page}).Config(base), nil)` runs the real painter, router and focus rules. Drive it with `Click`, `Key`, `Type`, `Scroll`, `Resize`, `Advance`, and read `driver.Snapshot()` for the labels, hit regions and focus. Find controls by their accessible name (`Hit.Label`), not by pixel. See `examples/guides/hello/main_test.go`.
+1. **A Go test with `app.Driver`.** Create a page with `ui.NewPage(ui.PageConfig{View: m.page})` and pass `desktop.Configure(page, config)` to `app.NewDriver`. It runs the real painter, router and focus rules. Drive it with `Click`, `Key`, `Type`, `Scroll`, `Resize` and `Advance`, and read `driver.Snapshot()` for labels, hit regions and focus. Find controls by accessible name (`Hit.Label`). See [the counter test](https://github.com/vivaui/viva/blob/main/examples/guides/hello/main_test.go).
 2. **The headless line protocol.** Import `github.com/vivaui/viva/headless/auto` from a file guarded by `//go:build vivahead`, build with `-tags vivahead`, and start the program with `VIVA_HEADLESS=1` and a throwaway `HOME`. It reads one command per line: `click "Label"`, `type`, `key`, `waitfor`, `shot`, `texts`, `layout`, `tree`, `focus`, `expect`, and `access` for what a screen reader asks of a control. Each reply ends in `ok` or `error`. The full command list is the comment above `Serve` in [`headless/control.go`](https://github.com/vivaui/viva/blob/main/headless/control.go); do not copy it elsewhere.
 3. **Read the frame.**
    - `layout` lists text that is clipped, spills or overlaps.
