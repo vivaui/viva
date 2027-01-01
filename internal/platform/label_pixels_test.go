@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
@@ -276,5 +277,41 @@ func TestWideTextLabelWindowFollowsTheViewportAndTheClip(t *testing.T) {
 		if skip != c.skip || width != c.width || wide != c.wide || ok != c.ok {
 			t.Errorf("%s: window = %d, %d, %v, %v; want %d, %d, %v, %v", c.name, skip, width, wide, ok, c.skip, c.width, c.wide, c.ok)
 		}
+	}
+}
+
+func TestResampleBGRAKeepsOpaquePixelsAtExtremeShrink(t *testing.T) {
+	const width, outWidth = 8_500_000, 1024
+	pixel := []byte{228, 246, 254, 255}
+	source := bytes.Repeat(pixel, width)
+	got := ResampleBGRA(source, width*4, width, 1, outWidth, 1)
+	if len(got) != outWidth*4 {
+		t.Fatalf("resampled width = %d, want %d", len(got)/4, outWidth)
+	}
+	for i := 0; i < len(got); i += 4 {
+		if !bytes.Equal(got[i:i+4], pixel) {
+			t.Fatalf("pixel %d = %v, want %v", i/4, got[i:i+4], pixel)
+		}
+	}
+}
+
+func TestResampleBGRARoundsHalfUpWithPaddedRows(t *testing.T) {
+	// Three black pixels and three opaque pixels one level brighter.
+	source := []byte{
+		0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255,
+		1, 1, 1, 255, 1, 1, 1, 255, 1, 1, 1, 255,
+	}
+	got := ResampleBGRA(source, 16, 3, 2, 1, 1)
+	if want := []byte{1, 1, 1, 255}; !bytes.Equal(got, want) {
+		t.Fatalf("resampled pixel = %v, want %v", got, want)
+	}
+}
+
+func TestResampleBGRASharesTheRowAtAFractionalBoundary(t *testing.T) {
+	// The middle source row contributes a third of each output row.
+	source := []byte{30, 30, 30, 255, 90, 90, 90, 255, 150, 150, 150, 255}
+	got := ResampleBGRA(source, 4, 1, 3, 1, 2)
+	if want := []byte{50, 50, 50, 255, 130, 130, 130, 255}; !bytes.Equal(got, want) {
+		t.Fatalf("resampled rows = %v, want %v", got, want)
 	}
 }
