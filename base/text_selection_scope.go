@@ -28,8 +28,8 @@ func (s *TextSelectionState) inputs() textSelectionInputs {
 	if s.canvas != nil {
 		inputs.focused = s.canvas.Focused()
 	}
-	if s.scroll != nil {
-		inputs.scroll = s.scroll.Offset
+	if s.scroll.area != nil {
+		inputs.scroll = s.scroll.area.Offset
 	}
 	return inputs
 }
@@ -87,7 +87,7 @@ func (p *Page) recordTextSelections(routes []*textSelectionRoute) {
 func (p *Page) keepMemoTextSelections(memo *memoEntry) {
 	if scope := memo.textSelectionScope(); scope != nil {
 		for _, r := range scope.routes {
-			r.state.canvas, r.state.page, r.state.scrollNode = p.ctx.f.Surface, p, -1
+			r.state.canvas, r.state.page = p.ctx.f.Surface, p
 		}
 		p.recordTextSelections(scope.routes)
 	}
@@ -124,11 +124,6 @@ func (p *Page) replayTextSelectionGeometry(memo *memoEntry, dx, dy float32) {
 			for i := range s.lines {
 				s.lines[i].bounds = s.lines[i].bounds.Offset(dx, dy)
 			}
-			if s.scroll != nil {
-				if route := p.View.Frame.scrollRouteFor(s.scroll); route != nil {
-					s.scrollRect = route.bounds
-				}
-			}
 		}
 	}
 }
@@ -148,8 +143,7 @@ func (p *Page) finishTextSelectionOwner(owner *identityOwner) {
 			owned = append(owned, r)
 		} else {
 			if s := r.state; s.route == r {
-				s.route, s.canvas, s.page, s.scroll = nil, nil, nil, nil
-				s.scrollNode = -1
+				s.route, s.canvas, s.page, s.scroll.area = nil, nil, nil, nil
 				s.pressed, s.moved, s.menuOpen, s.menuWas, s.focused = false, false, false, false, false
 				// The slices are given up, not zeroed: a state copied by value
 				// shares them with the copy that holds the texts now.

@@ -3,7 +3,6 @@ package base
 import (
 	"math"
 	"strings"
-	"time"
 	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
@@ -50,10 +49,7 @@ type TextSelectionState struct {
 	menuAt   gfx.Point
 	primary  string // what the area last made the primary selection
 
-	scroll     *ScrollState // the area the area scrolls in, which a drag past its edge scrolls
-	scrollNode int32        // its element, whose rectangle the last paint gave it
-	scrollRect Rect
-	stepAt     time.Duration
+	scroll SelectionScroll
 }
 
 // selectableText is one text of an area as a paint drew it.
@@ -168,15 +164,8 @@ func TextSelectionArea(state *TextSelectionState) Box {
 	}
 	state.menuWas = state.menuOpen
 
-	state.scroll, state.scrollNode = nil, -1
-	for i := c.f.Parent; i >= 0; i = c.f.Nodes[i].Parent {
-		if n := &c.f.Nodes[i]; n.Ext != 0 && c.f.Exts[n.Ext].scrollState != nil {
-			state.scroll, state.scrollNode = c.f.Exts[n.Ext].scrollState, i
-			break
-		}
-	}
-	if canvas != nil {
-		state.dragScroll(canvas)
+	if state.scroll.find(c.f); state.pressed && state.moved {
+		state.scroll.step(c.f.Surface, state.pointer.Y, state.lineHeight())
 	}
 
 	b := p.container(c.f.Column())
@@ -341,37 +330,6 @@ func (s *TextSelectionState) menu(menu *MenuItems) {
 		s.page.editFocus = s.id
 	}
 }
-
-// dragScroll scrolls the area the selection is dragged out of, a step of lines
-// every 50 ms that grows with the distance past its edge, as a text view does. It
-// asks for the frames of the steps only while a drag holds the pointer outside.
-func (s *TextSelectionState) dragScroll(canvas *gfx.Canvas) {
-	if !s.pressed || !s.moved || s.scroll == nil {
-		return
-	}
-	top, bottom := s.scrollRect.Y, s.scrollRect.Y+s.scrollRect.Height
-	var distance float32
-	switch {
-	case s.pointer.Y < top:
-		distance = s.pointer.Y - top
-	case s.pointer.Y > bottom:
-		distance = s.pointer.Y - bottom
-	default:
-		return
-	}
-	line := s.lineHeight()
-	if now := canvas.Now(); now-s.stepAt >= textDragStep {
-		s.stepAt = now
-		lines := min(1+float32(math.Abs(float64(distance)))/line, 8)
-		if distance < 0 {
-			lines = -lines
-		}
-		s.scroll.ScrollTo(min(max(s.scroll.Offset+float32(int(lines))*line, 0), s.scroll.Max()))
-	}
-	canvas.RequestFrameIn(textDragStep)
-}
-
-const textDragStep = 50 * time.Millisecond
 
 // lineHeight is the height of a line of the area's first text, which a drag past
 // the edge scrolls by.
@@ -637,9 +595,6 @@ func (s *TextSelectionState) pointIn(i int, at gfx.Point) TextPoint {
 // beginTextArea starts collecting the texts of an area as its element is painted.
 func (f *Frame) beginTextArea(s *TextSelectionState) {
 	s.texts, s.lines, s.parent = s.texts[:0], s.lines[:0], -1
-	if s.scrollNode >= 0 && int(s.scrollNode) < len(f.Nodes) {
-		s.scrollRect = f.Nodes[s.scrollNode].Rect
-	}
 }
 
 // endTextArea keeps the selection inside the texts the paint drew, and follows a
