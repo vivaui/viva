@@ -134,7 +134,9 @@ func (s *Scene) addDamage(box render.Scissor) {
 }
 
 // Apply takes a frame into the scene and reports whether anything on the canvas
-// changed.
+// changed. Nil TextLabels keeps the previous labels, including their text for a
+// later font or scale change. The frame builder detaches that text from the
+// source document before publishing it.
 func (s *Scene) Apply(frame platform.Frame) (bool, error) {
 	if frame.Update.Empty() && frame.TextLabels == nil && frame.NativeViews == nil {
 		return false, nil

@@ -94,9 +94,7 @@ func (builder *Builder) patchTexts(texts []gfx.Text) (changed, ok bool) {
 			last := &builder.clippedTexts[labels]
 			if sameTextPlacement(t, last) {
 				if !sameLabelStorage(last.Value, t.Value) {
-					changed = changed || last.Value != t.Value
-					last.Value = t.Value
-					builder.labels[labels].Value = t.Value
+					changed = builder.patchValue(labels, last, t.Value) || changed
 				}
 				labels++
 				continue
@@ -108,7 +106,7 @@ func (builder *Builder) patchTexts(texts []gfx.Text) (changed, ok bool) {
 		if labels == len(builder.clippedTexts) || builder.clippedTexts[labels].Order != t.Order {
 			return changed, false
 		}
-		builder.labels[labels] = builder.textLabel(*t, builder.lastFontGeneration, builder.lastTextBefores[labels], nil)
+		builder.labels[labels] = builder.textLabel(*t, builder.lastTextBefores[labels], builder.labels[labels].Value, nil)
 		builder.clippedTexts[labels] = *t
 		changed = true
 		labels++
