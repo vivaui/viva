@@ -1,6 +1,9 @@
 package text
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestSelectionsStartAsThePrimaryAndAreOrdered(t *testing.T) {
 	editor := NewEditor("abcdef")
@@ -202,5 +205,23 @@ func TestSelectionsIntoReusesItsScratch(t *testing.T) {
 	}
 	if len(dst) != 2 {
 		t.Fatalf("selections = %+v", dst)
+	}
+}
+
+func TestMoveSelectionsMovesEveryCaret(t *testing.T) {
+	editor := NewEditor("one two six")
+	next := func(at int) int { return at + 1 }
+	editor.SetSelections([]Range{{Start: 0, End: 3}, {Start: 7, End: 4}, {Start: 9, End: 9}}, 1)
+	editor.MoveSelections(1, true, next)
+	if got := fmt.Sprint(editor.Selections(), editor.Caret(), editor.SecondaryCaretsInto(nil)); got != "[{0 4} {5 7} {9 10}] 5 [4 10]" {
+		t.Errorf("extended: %s", got)
+	}
+	editor.MoveSelections(1, false, next)
+	if got := fmt.Sprint(editor.Selections()); got != "[{4 4} {7 7} {10 10}]" {
+		t.Errorf("a step to the right ends the selections there: %s", got)
+	}
+	editor.MoveSelections(0, false, func(int) int { return 2 })
+	if got := fmt.Sprint(editor.Selections()); got != "[{2 2}]" {
+		t.Errorf("carets that meet are one: %s", got)
 	}
 }

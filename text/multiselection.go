@@ -155,6 +155,44 @@ func (editor *Editor) SetSelections(selections []Range, main int) bool {
 	return true
 }
 
+// MoveSelections moves the caret of every selection to where to puts it, in rune
+// indices, and with extend keeps the other end of each where it is. Selections that
+// meet merge. direction tells a step to the left (-1) or right (1) from other
+// movements (0): without extend such a step ends a selection that has text at that
+// side of it instead of moving on. It ends active composition.
+func (editor *Editor) MoveSelections(direction int, extend bool, to func(caret int) int) {
+	states, main := orderedSelections(editor)
+	length := editor.runes.Len()
+	for index, selection := range states {
+		switch {
+		case !extend && direction < 0 && selection.anchor != selection.caret:
+			selection.caret = selection.from()
+		case !extend && direction > 0 && selection.anchor != selection.caret:
+			selection.caret = selection.to()
+		default:
+			selection.caret = clamp(to(selection.caret), 0, length)
+		}
+		if !extend {
+			selection.anchor = selection.caret
+		}
+		states[index] = selection
+	}
+	editor.sealTentativeHistory()
+	merged, mergedMain := normalizeSelections(states, main)
+	editor.installSelections(merged, mergedMain, true)
+}
+
+// SecondaryCaretsInto copies the byte offsets of the carets of the secondary
+// selections into dst, ordered, and returns the result: what a view paints beside
+// the caret of the primary selection.
+func (editor *Editor) SecondaryCaretsInto(dst []int) []int {
+	dst = dst[:0]
+	for _, selection := range editor.secondary {
+		dst = append(dst, editor.ByteOffset(selection.caret))
+	}
+	return dst
+}
+
 // selectionStates is the whole selection set, primary first, as the editor
 // keeps it: ordered and disjoint.
 func (editor *Editor) selectionStates() []editorSelection {

@@ -53,7 +53,7 @@ func New(document *text.Editor) *Editor {
 // Snapshot is the presentation painted next; the wrapper sets its ID and Label.
 type Editor struct {
 	// Document, when set, is the application's text model. The wrapper copies
-	// its value, caret, selection and composition into Snapshot at every paint;
+	// its value, carets, selections and composition into Snapshot at every paint;
 	// the application still owns the text, undo and editing commands.
 	Document *text.Editor
 	// Code is the caller-owned code editor view.
@@ -75,6 +75,9 @@ type Editor struct {
 
 	handlers ui.Handlers
 	drawFn   func(*ui.DrawContext)
+	spans    []text.Span
+	carets   []int
+	extra    []components.CodeEditorCaret
 	wired    bool
 }
 
@@ -153,6 +156,15 @@ func (e *Editor) draw(d *ui.DrawContext) {
 		selection := e.Document.Selection()
 		snapshot.SelectionStart = e.Document.ByteOffset(selection.Start)
 		snapshot.SelectionEnd = e.Document.ByteOffset(selection.End)
+		if e.Document.SelectionCount() > 1 {
+			e.spans = e.Document.SelectionSpansInto(e.spans)
+			e.carets = e.Document.SecondaryCaretsInto(e.carets)
+			e.extra = e.extra[:0]
+			for _, caret := range e.carets {
+				e.extra = append(e.extra, components.CodeEditorCaret{Offset: caret})
+			}
+			snapshot.SelectionRanges, snapshot.ExtraCarets = e.spans, e.extra
+		}
 		snapshot.CompositionStart, snapshot.CompositionEnd = 0, 0
 		if composition, ok := e.Document.Composition(); ok {
 			snapshot.CompositionStart = e.Document.ByteOffset(composition.Start)
