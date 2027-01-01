@@ -77,3 +77,15 @@ func TestTheEntryShowsItsNameAndFallsBackToTheID(t *testing.T) {
 		t.Fatalf("plain entry:\n%s", plain)
 	}
 }
+
+func TestALaunchAgentStartsAFailedProgramAgainWhenAsked(t *testing.T) {
+	entry := Entry{ID: "dev.test.app", Executable: "/bin/app"}
+	if plist := string(launchAgent(entry)); strings.Contains(plist, "KeepAlive") {
+		t.Errorf("unasked: %s", plist)
+	}
+	entry.Restart = true
+	plist := string(launchAgent(entry))
+	if !strings.Contains(plist, "<key>KeepAlive</key>") || !strings.Contains(plist, "<key>SuccessfulExit</key>\n\t\t<false/>") {
+		t.Errorf("asked: %s", plist)
+	}
+}
