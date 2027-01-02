@@ -108,3 +108,29 @@ func TestSplitterDragUpdatesSyncedPaneOnRepaint(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A SplitterBase moves as a Splitter does, and the application draws it where it is.
+func TestSplitterBaseIsDrawnByThePage(t *testing.T) {
+	split := ui.SplitterState{Pos: 200}
+	drawn := 0
+	d := openPage(t, func() {
+		ui.Row().Fill().Children(func() {
+			ui.Column().Width(split.Pos)
+			ui.SplitterBase(&split).Mins(80, 80).SplitterThickness(3).Label("Resize panes").Draw(func(c *ui.DrawContext) {
+				drawn++
+				if c.Rect.X != split.Pos || c.Rect.Width != 3 {
+					t.Errorf("the divider is at %v, want 3 wide at %v", c.Rect, split.Pos)
+				}
+			})
+			ui.Column().Grow(1)
+		})
+	})
+	if drawn == 0 {
+		t.Fatal("Draw never ran")
+	}
+	d.click("Resize panes")
+	d.key(gfx.KeyRight)
+	if split.Pos != 216 {
+		t.Fatalf("Right moved the divider to %v, want 216", split.Pos)
+	}
+}

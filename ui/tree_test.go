@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -766,5 +767,50 @@ func BenchmarkTreeGlide(b *testing.B) {
 	for b.Loop() {
 		at += time.Second
 		g.draw(at)
+	}
+}
+
+// A sidebar's rows are bands of its own look: Highlight takes the place of the
+// tree's fills, and a row with a chevron is hovered and pressed from the space
+// before the chevron, and hovered from the chevron.
+func TestTreeHighlightPaintsTheWholeRow(t *testing.T) {
+	m := newTreeModel([]folder{{Name: "etc", files: []string{"hosts"}}, {Name: "var"}})
+	bands, looks := map[int]ui.Rect{}, map[int]ui.TreeHighlight{}
+	m.state.Inset = 6
+	m.state.Highlight = func(_ *gfx.Canvas, row ui.Rect, i int, look ui.TreeHighlight) { bands[i], looks[i] = row, look }
+	d := openPage(t, m.page)
+	band := bands[1]
+	if name := d.hit("var").Bounds; band.X+6+20 != name.X || band.X+band.Width != name.X+name.Width {
+		t.Fatalf("var is pressed over %v in the row %v, want all of it after the inset chevron", name, band)
+	}
+	middle := band.Y + band.Height/2
+	if err := d.driver.Move(band.X+2, middle); err != nil || !looks[1].Hovered || looks[0].Hovered {
+		t.Fatalf("before the chevron of var the rows look like %v, %v", looks, err)
+	}
+	if err := d.driver.Move(band.X+16, middle); err != nil || !looks[1].Hovered {
+		t.Fatalf("on the chevron of var the rows look like %v, %v", looks, err)
+	}
+	if err := d.driver.Click(band.X+2, middle); err != nil || m.opened != "var" || m.folders[1].open {
+		t.Fatalf("a press before the chevron chose %q, %v", m.opened, err)
+	}
+}
+
+// A branch without a disclosure starts where its row does, and the keys that open and
+// close it still do.
+func TestTreeWithoutADisclosure(t *testing.T) {
+	m := newTreeModel([]folder{{Name: "etc", files: []string{"hosts"}}})
+	m.state.Disclosure = &components.TreeDisclosure{Hidden: true}
+	d := openPage(t, m.page)
+	if row := d.hit("etc").Bounds; row.X != 8 {
+		t.Fatalf("the row starts at %v, not where the tree does", row.X)
+	}
+	d.click("etc")
+	d.key(gfx.KeyRight)
+	if !m.folders[0].open || !d.has("hosts") {
+		t.Fatal("Right did not open the branch")
+	}
+	d.key(gfx.KeyLeft)
+	if m.folders[0].open {
+		t.Fatal("Left did not close the branch")
 	}
 }

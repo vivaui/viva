@@ -172,7 +172,7 @@ func (editor *CodeEditor) fitWithFolds(value string, cols int, wrap bool, tabWid
 
 func (editor *CodeEditor) fitWithRepresentations(value string, cols int, wrap bool, tabWidth int, folds []CodeEditorFoldRange, reps []CodeRepresentation) {
 	if editor.fitted && editor.cols == cols && editor.wrap == wrap && editor.tabWidth == tabWidth && slices.Equal(editor.foldInput, folds) && slices.Equal(editor.reps, reps) {
-		if editor.text == value || editor.refit(value) {
+		if editor.text == value && slices.Equal(editor.inlays, editor.wanted) || editor.text != value && editor.refit(value) {
 			return
 		}
 	}
@@ -187,6 +187,7 @@ func (editor *CodeEditor) fitWithRepresentations(value string, cols int, wrap bo
 	editor.fitted, editor.cols, editor.wrap, editor.tabWidth, editor.text = true, cols, wrap, tabWidth, value
 	editor.foldInput = append(editor.foldInput[:0], folds...)
 	editor.reps = append(editor.reps[:0], reps...)
+	editor.inlays = append(editor.inlays[:0], editor.wanted...)
 	editor.folds = editor.folds[:0]
 	editor.rows = editor.rows[:0]
 	editor.indents, editor.rawIndents = nil, editor.rawIndents[:0]
@@ -257,6 +258,10 @@ func (editor *CodeEditor) refit(value string) bool {
 	}
 	delta := len(value) - len(old)
 	newTo := oldTo + delta
+	if !inlaysKept(editor.inlays, editor.wanted, from, oldTo, delta) {
+		return false
+	}
+	editor.inlays = append(editor.inlays[:0], editor.wanted...)
 
 	first, _ := slices.BinarySearchFunc(editor.rows, int32(from), func(row codeRow, at int32) int { return cmp.Compare(row.lineStart, at) })
 	last, _ := slices.BinarySearchFunc(editor.rows, int32(oldTo), func(row codeRow, at int32) int { return cmp.Compare(row.lineStart, at+1) })
@@ -370,6 +375,7 @@ func (editor *CodeEditor) SoftWrapOffsets(dst []int) []int {
 		// Lay the wrapped view out with the same folds: a hidden line has no rows,
 		// so its breaks must not be reported to a caller that turns visible soft
 		// wraps into line breaks.
+		editor.wrapScratch.wanted = editor.inlays
 		editor.wrapScratch.fitWithRepresentations(editor.text, editor.cols, true, editor.tabWidth, editor.foldInput, editor.reps)
 		rows = editor.wrapScratch.rows
 	}
@@ -390,10 +396,13 @@ func (editor *CodeEditor) appendLine(value string, start, end, line int) {
 		return
 	}
 	rowStart, column := start, 0
+	inlays := inlaysFrom(editor.inlays, start)
 	wordStart, wordColumn := -1, 0
 	previousSpace := false
 	for at := start; at < end; {
-		next, width := editor.gridCluster(value[:end], at, column)
+		_, hint := inlays.at(at)
+		next, width := editor.gridCluster(value[:end], at, column+hint)
+		width += hint
 		space := value[at] == ' ' || value[at] == '\t'
 		if !space && previousSpace {
 			wordStart, wordColumn = at, column
@@ -424,7 +433,10 @@ func (editor *CodeEditor) appendLine(value string, start, end, line int) {
 // from lays it out.
 func (editor *CodeEditor) columnBetween(value string, from, to int) int {
 	column := 0
+	inlays := inlaysFrom(editor.inlays, from)
 	for at := from; at < to; {
+		_, hint := inlays.at(at)
+		column += hint
 		r, size := decodeAt(value, at)
 		column += displayCells(r, column, editor.tabWidth, editor.reps)
 		at += size
@@ -434,11 +446,21 @@ func (editor *CodeEditor) columnBetween(value string, from, to int) int {
 
 func (editor *CodeEditor) addRow(value string, start, end, lineStart, line, cells int) {
 	row := codeRow{start: int32(start), end: int32(end), lineStart: int32(lineStart), line: int32(line), cells: int32(cells), shown: -1}
-	if strings.IndexByte(value[start:end], '\t') >= 0 || len(editor.reps) > 0 {
+	if strings.IndexByte(value[start:end], '\t') >= 0 || len(editor.reps) > 0 || editor.hasInlays(start, end) {
 		var expanded strings.Builder
 		column, segmentStart := 0, start
 		replaced := false
+		inlays := inlaysFrom(editor.inlays, start)
 		for at := start; at < end; {
+			if label, hint := inlays.at(at); hint > 0 {
+				if !replaced {
+					expanded.Grow(cells + 4)
+					replaced = true
+				}
+				expanded.WriteString(value[segmentStart:at])
+				expanded.WriteString(label + " ")
+				segmentStart, column = at, column+hint
+			}
 			r, size := decodeAt(value, at)
 			width := displayCells(r, column, editor.tabWidth, editor.reps)
 			representation, represented := representationOf(editor.reps, r)
@@ -522,10 +544,17 @@ func (walker *columnWalker) column(offset int) int {
 		walker.at, walker.cells = int(walker.row.start), 0
 	}
 	target := min(offset, int(walker.row.end))
+	inlays := inlaysFrom(walker.editor.inlays, walker.at)
 	for walker.at < target {
+		_, hint := inlays.at(walker.at)
 		r, size := decodeAt(walker.editor.text, walker.at)
-		walker.cells += displayCells(r, walker.cells, walker.editor.tabWidth, walker.editor.reps)
+		walker.cells += hint + displayCells(r, walker.cells+hint, walker.editor.tabWidth, walker.editor.reps)
 		walker.at += size
+	}
+	// The hint at the offset is before a caret there.
+	if walker.at < int(walker.row.end) {
+		_, hint := inlays.at(walker.at)
+		return walker.cells + hint
 	}
 	return walker.cells
 }
@@ -535,7 +564,10 @@ func (walker *columnWalker) column(offset int) int {
 func (editor *CodeEditor) offsetAtColumn(row codeRow, x float32) int {
 	column := 0
 	value := editor.text[:row.end]
+	inlays := inlaysFrom(editor.inlays, int(row.start))
 	for at := int(row.start); at < len(value); {
+		_, hint := inlays.at(at)
+		column += hint // a press on a hint is one before what it is for
 		next, width := at+1, 0
 		if r := value[at]; r < utf8.RuneSelf && (next == len(value) || value[next] < utf8.RuneSelf) {
 			width = displayCells(rune(r), column, editor.tabWidth, editor.reps)
@@ -590,11 +622,47 @@ func (editor *CodeEditor) OffsetWithVirtualAt(point gfx.Point) (offset, virtualC
 	return offset, virtualCells, true
 }
 
+// BookmarkLineAt is the zero-based logical line beside a window point in the
+// bookmark lane of the last paint; false anywhere else.
+func (editor *CodeEditor) BookmarkLineAt(point gfx.Point) (line int, ok bool) {
+	if !editor.painted || !editor.fitted || editor.bookmarkWidth <= 0 || editor.lineHeight <= 0 ||
+		point.X < editor.bookmarkX || point.X >= editor.bookmarkX+editor.bookmarkWidth || point.Y < editor.content.Y {
+		return 0, false
+	}
+	index := int((point.Y - editor.content.Y + editor.scrollY) / editor.lineHeight)
+	if index < 0 || index >= len(editor.rows) {
+		return 0, false
+	}
+	return int(editor.rows[index].line), true
+}
+
 // CaretBounds is where the caret was placed, with its requested width, in window
 // coordinates; false while it is scrolled out of view. It implements
 // gfx.TextPlacement.
 func (editor *CodeEditor) CaretBounds() (gfx.Rect, bool) {
 	return editor.caretRect, editor.painted && editor.caretShown
+}
+
+// OffsetBounds is where the last paint placed byte offset of the text it showed, as a
+// rectangle without width that is one row tall, in window coordinates and also when it
+// is scrolled out of view. An overlay that belongs to a word is placed from it. It is
+// false before the first paint.
+func (editor *CodeEditor) OffsetBounds(offset int) (gfx.Rect, bool) {
+	if !editor.painted || !editor.fitted || len(editor.rows) == 0 {
+		return gfx.Rect{}, false
+	}
+	offset = textareaBoundary(editor.text, offset)
+	index := editor.rowOf(offset)
+	row := editor.rows[index]
+	x, shaped := editor.shapedCaretX(row, offset)
+	if !shaped {
+		x = float32(editor.columnOf(row, offset)) * editor.cellWidth
+	}
+	return gfx.Rect{
+		X:      editor.content.X + x - editor.scrollX,
+		Y:      editor.content.Y + float32(index)*editor.lineHeight - editor.scrollY,
+		Height: editor.lineHeight,
+	}, true
 }
 
 func (editor *CodeEditor) setUpstream(offset int, upstream bool) {
@@ -741,7 +809,11 @@ func (editor *CodeEditor) clampScrollX(scroll float32) float32 {
 
 // maxScrollY is how far the text is taller than the box.
 func (editor *CodeEditor) maxScrollY() float32 {
-	return max(0, float32(len(editor.rows))*editor.lineHeight-editor.content.Height)
+	height := float32(len(editor.rows)) * editor.lineHeight
+	if editor.pastEnd {
+		return height - editor.lineHeight
+	}
+	return max(0, height-editor.content.Height)
 }
 
 // maxScrollX is how far the text is wider than the box. Wrapped text has no
@@ -1011,6 +1083,10 @@ type gridRunSpec struct {
 	selectionBase                int
 	selectionForeground          gfx.Color
 	selectionBackground          gfx.Color
+	// inlays are the hints, by the offsets of the highlighted line from
+	// selectionBase, which is where line starts.
+	inlays     []CodeEditorInlay
+	inlayColor gfx.Color
 }
 
 // gridRuns builds the grid runs that draw the part of line in the columns
@@ -1030,7 +1106,21 @@ func gridRuns(dst []gfx.TextRun, line string, spec *gridRunSpec) (runs []gfx.Tex
 	included, ascii := true, false
 	var last gfx.Color
 	var lastItalic bool
+	inlays := inlaysFrom(spec.inlays, spec.selectionBase)
 	for at := 0; at < len(line); {
+		if label, hint := inlays.at(spec.selectionBase + at); hint > 0 {
+			if column >= spec.lastColumn {
+				break
+			}
+			if column+hint > spec.firstColumn {
+				if from < 0 {
+					from, startColumn = offset, column
+				}
+				dst = appendInlayRuns(dst, label, column-startColumn, spec.inlayColor)
+				to, endColumn, ascii = offset+len(label)+1, column+hint, false
+			}
+			column, offset = column+hint, offset+len(label)+1
+		}
 		r, size := decodeAt(line, at)
 		representation, represented := representationOf(spec.representations, r)
 		width := displayCellsFor(r, column, spec.tabWidth, representation, represented)
@@ -1081,7 +1171,7 @@ func gridRuns(dst []gfx.TextRun, line string, spec *gridRunSpec) (runs []gfx.Tex
 				}
 				selected = selection < len(spec.selectionRanges) && spec.selectionRanges[selection].Start <= absolute
 			}
-			if selected {
+			if selected && spec.selectionForeground.Alpha > 0 {
 				color = spec.selectionForeground
 			}
 			if represented && representation.Blob {
@@ -1134,4 +1224,91 @@ func cleanHighlight(line string, runs []CodeEditorRun) []CodeEditorRun {
 		previous = last
 	}
 	return kept
+}
+
+// CodeEditorInlay is a hint that is shown inside the text without being part of it,
+// such as the name of a parameter before its argument. Label is drawn before the byte
+// at Offset; the caret there is after it. Entries in a snapshot must be sorted by
+// Offset, with one per offset. A Label has no line breaks and no tabs.
+type CodeEditorInlay struct {
+	Offset int
+	Label  string
+}
+
+// inlayCells is how many cells a hint takes: its label and a cell between it and what
+// follows.
+func inlayCells(label string) int {
+	cells := 1
+	for _, r := range label {
+		cells += text.CellWidth(r)
+	}
+	return cells
+}
+
+// inlayWalker finds the hints at increasing offsets.
+type inlayWalker []CodeEditorInlay
+
+func inlaysFrom(inlays []CodeEditorInlay, offset int) inlayWalker {
+	return inlays[sort.Search(len(inlays), func(i int) bool { return inlays[i].Offset >= offset }):]
+}
+
+// at is the label of the hint at offset and how many cells it takes; none takes none.
+func (w *inlayWalker) at(offset int) (label string, cells int) {
+	for len(*w) > 0 && (*w)[0].Offset < offset {
+		*w = (*w)[1:]
+	}
+	if len(*w) == 0 || (*w)[0].Offset != offset {
+		return "", 0
+	}
+	return (*w)[0].Label, inlayCells((*w)[0].Label)
+}
+
+// hasInlays reports whether there is a hint in the bytes [start, end).
+func (editor *CodeEditor) hasInlays(start, end int) bool {
+	rest := inlaysFrom(editor.inlays, start)
+	return len(rest) > 0 && rest[0].Offset < end
+}
+
+// inlaysKept reports whether the hints outside an edit are the ones there were, moved
+// with the text: the edit replaced old bytes between from and to, and added delta.
+func inlaysKept(old, next []CodeEditorInlay, from, to, delta int) bool {
+	before := len(old) - len(inlaysFrom(old, from))
+	if len(next) < before || !slices.Equal(old[:before], next[:before]) {
+		return false
+	}
+	after, moved := inlaysFrom(old, to+1), inlaysFrom(next, to+delta+1)
+	return slices.EqualFunc(after, moved, func(a, b CodeEditorInlay) bool { return a.Offset+delta == b.Offset && a.Label == b.Label })
+}
+
+// appendInlayRuns appends the runs that draw a hint, one for each of its characters
+// and the cell after them, beginning at column.
+func appendInlayRuns(dst []gfx.TextRun, label string, column int, color gfx.Color) []gfx.TextRun {
+	for _, r := range label + " " {
+		cells := text.CellWidth(r)
+		dst = append(dst, gfx.TextRun{Column: int32(column), Bytes: int32(utf8.RuneLen(r)), Cells: int32(cells), Color: color})
+		column += cells
+	}
+	return dst
+}
+
+// inlayBacks paints what is behind the hints of a row.
+func (paint *codePaint) inlayBacks(row codeRow, y, left float32) {
+	editor := paint.editor
+	walker := columnWalker{editor: editor, row: row, at: int(row.start)}
+	for _, inlay := range inlaysFrom(editor.inlays, int(row.start)) {
+		if inlay.Offset >= int(row.end) {
+			break
+		}
+		cells := inlayCells(inlay.Label)
+		column := walker.column(inlay.Offset) - cells
+		if column > paint.lastColumn {
+			break
+		}
+		fill := paint.invisibleColor
+		fill.Alpha *= 0.18
+		paint.canvas.Rounded(gfx.Rect{
+			X: left + float32(column)*paint.cellWidth - 2, Y: y + paint.textTop,
+			Width: float32(cells-1)*paint.cellWidth + 4, Height: paint.cellHeight,
+		}, 3, fill)
+	}
 }

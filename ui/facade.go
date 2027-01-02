@@ -287,6 +287,9 @@ func RangeSlider(state *RangeSliderState) Box {
 
 func Splitter(state *SplitterState) Box { useSplitter(); return base.Splitter(state) }
 
+// SplitterBase is Splitter without a look, drawn by the application.
+func SplitterBase(state *SplitterState) Box { useSplitter(); return base.SplitterBase(state) }
+
 func SplitButton(spec SplitButtonSpec) Box { useSplitButton(); return base.SplitButton(spec) }
 
 func Pagination(Items []PaginationItem) Box { usePagination(); return base.Pagination(Items) }

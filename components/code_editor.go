@@ -1,6 +1,8 @@
 package components
 
 import (
+	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -24,6 +26,8 @@ type CodeEditorRun struct {
 type CodeEditorMarkLayer struct {
 	Spans []text.Span
 	Color gfx.Color
+	// Outline, when set, is drawn around each range inside its fill.
+	Outline gfx.Color
 }
 
 // CodeEditorCaret paints a secondary caret at a byte offset, optionally beyond a line end.
@@ -49,12 +53,23 @@ type CodeEditorGutterMarker struct {
 	ID    gfx.ID
 	Color gfx.Color
 	Label string
+	// Icon replaces the dot, on a disc of Background. HoverColor and
+	// HoverBackground, when set, show that a marker with an ID can be pressed.
+	Icon                                    *gfx.Icon
+	Background, HoverColor, HoverBackground gfx.Color
+	// Badge, when set, is a small disc at the corner of an Icon with BadgeIcon in
+	// white: how the last run of the line ended.
+	Badge     gfx.Color
+	BadgeIcon *gfx.Icon
 }
 
 // CodeEditorFoldRange hides logical lines after Header through LastLine,
 // inclusive. Ranges are sorted by Header and do not overlap; the header stays visible.
 type CodeEditorFoldRange struct {
 	Header, LastLine int
+	// EndLine is the line that the block ends on, which can stay visible below the folded
+	// ones. It gets a second marker when a CodeEditorFoldState has EndIDs.
+	EndLine int
 }
 
 // CodeEditorFoldMarker adds a disclosure button to a visible logical line.
@@ -66,7 +81,9 @@ type CodeEditorFoldMarker struct {
 	ID            gfx.ID
 	PlaceholderID gfx.ID
 	Collapsed     bool
-	Label         string
+	// End marks the line that an expanded block ends on, with a chevron that points up.
+	End   bool
+	Label string
 }
 
 // CodeEditorMaxHighlightedLine is the longest line, in bytes, that is handed to
@@ -112,6 +129,9 @@ type CodeEditorSnapshot struct {
 	// Representations change display widths and labels, never source byte offsets.
 	// The caller keeps the sorted slice immutable until Paint returns.
 	Representations []CodeRepresentation
+	// Inlays are hints shown inside the text. The caller keeps the sorted slice
+	// immutable until Paint returns.
+	Inlays []CodeEditorInlay
 	// Placeholder is shown, dim, while Value is empty.
 	Placeholder string
 	Disabled    bool
@@ -160,6 +180,11 @@ type CodeEditorSnapshot struct {
 	LineNumbers bool
 	// MarkerGutter reserves the marker lane even when no markers are present.
 	MarkerGutter bool
+	// Bookmarks are the zero-based logical lines that BookmarkIcon marks in the
+	// bookmark lane of Gutter, sorted and unique. BookmarkLineAt tells which line
+	// of the lane a press is on, which is how an application toggles them.
+	Bookmarks    []int
+	BookmarkIcon *gfx.Icon
 	// GutterMarkers paint in a lane before the line numbers, or on their own.
 	GutterMarkers []CodeEditorGutterMarker
 	// FoldGutter reserves a separate lane before the marker and line-number lanes.
@@ -212,6 +237,10 @@ type CodeEditorSnapshot struct {
 	// component's formulas; a non-nil value uses its widths as given, and its
 	// Inset also replaces the theme's text inset.
 	Gutter *CodeEditorGutter
+	// Style replaces the theme's look of the editor when non-nil.
+	Style *CodeEditorStyle
+	// Frames outline ranges of lines over the text.
+	Frames []CodeEditorFrame
 	// Decorations supplies optional gutter bars and byte indicators. Set it to
 	// *CodeEditorDecorations, or nil to keep default drawing.
 	Decorations CodeEditorDecoration
@@ -229,19 +258,24 @@ type CodeEditorSnapshot struct {
 // serves one editor.
 type CodeEditor struct {
 	// The rows of text, for the geometry they were laid out at.
-	text      string
-	cols      int
-	wrap      bool
-	tabWidth  int
-	fitted    bool
-	rows      []codeRow
-	indents   []int
-	reps      []CodeRepresentation
-	foldInput []CodeEditorFoldRange
-	folds     []CodeEditorFoldRange
-	shown     []string
-	widest    int
-	lineCount int
+	text     string
+	cols     int
+	wrap     bool
+	tabWidth int
+	fitted   bool
+	rows     []codeRow
+	indents  []int
+	reps     []CodeRepresentation
+	// inlays are the hints the rows were laid out with, and wanted those of the
+	// next layout.
+	inlays, wanted []CodeEditorInlay
+	// where the last paint put the bookmark lane
+	bookmarkX, bookmarkWidth float32
+	foldInput                []CodeEditorFoldRange
+	folds                    []CodeEditorFoldRange
+	shown                    []string
+	widest                   int
+	lineCount                int
 	// deadShown counts the entries of shown no row points at any more, left by
 	// refits; a full layout clears them once they are half of it.
 	deadShown   int
@@ -262,6 +296,7 @@ type CodeEditor struct {
 	caretShown bool
 	caretBlink CaretBlink
 	disabled   bool
+	pastEnd    bool
 
 	// The caret the view last followed.
 	followed      int
@@ -315,7 +350,7 @@ const (
 // Paint paints the editor in bounds, whose height is at least 64, and returns
 // the bounds it used.
 func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.Rect, snapshot CodeEditorSnapshot) gfx.Rect {
-	if bounds.Height < codeEditorMinRows {
+	if bounds.Height < codeEditorMinRows && (snapshot.Style == nil || !snapshot.Style.Flush) {
 		bounds.Height = codeEditorMinRows
 	}
 	editor.painted, editor.caretShown = false, false
@@ -330,13 +365,24 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 	if editor.text != snapshot.Value {
 		editor.caretBlink.Rest()
 	}
-	showCaret := focused && snapshot.ShowCaret && snapshot.SelectionStart == snapshot.SelectionEnd
+	showCaret := focused && snapshot.ShowCaret && (snapshot.SelectionStart == snapshot.SelectionEnd || snapshot.Style != nil)
 	if showCaret && !snapshot.ReadOnly {
 		showCaret = editor.caretBlink.Lit(canvas, snapshot.Caret)
 	} else {
 		editor.caretBlink.Rest()
 	}
-	paintTextEntrySurface(canvas, &theme, bounds, gfx.State{Focused: focused, Disabled: snapshot.Disabled})
+	var style CodeEditorStyle
+	if snapshot.Style != nil {
+		style = *snapshot.Style
+	}
+	padY := float32(codeEditorPadY)
+	if style.Flush {
+		padY = 0
+		canvas.Fill(bounds, colorOr(style.Background, theme.Background))
+	} else {
+		paintTextEntrySurface(canvas, &theme, bounds, gfx.State{Focused: focused, Disabled: snapshot.Disabled})
+	}
+	editor.pastEnd = style.ScrollPastEnd
 
 	size := snapshot.FontSize
 	if size <= 0 {
@@ -346,7 +392,13 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 	if cellWidth <= 0 || cellHeight <= 0 {
 		return bounds
 	}
+	if style.NaturalPitch {
+		cellWidth = canvas.MonoAdvance(size, snapshot.MonoFace)
+	}
 	lineHeight := max(cellHeight, float32(int(size*1.5+0.5)))
+	if style.LineHeight > 0 {
+		lineHeight = max(cellHeight, style.LineHeight)
+	}
 	tabWidth := snapshot.TabWidth
 	switch {
 	case tabWidth <= 0:
@@ -421,28 +473,44 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 		bookmarkX = markerX + markerLane
 		numberX = bookmarkX + bookmarkLane
 	}
-	barWidth, barHeight := float32(0), float32(0)
+	editor.bookmarkX, editor.bookmarkWidth = bookmarkX, bookmarkLane
+	barWidth, barHeight, barSize := float32(0), float32(0), float32(codeEditorBarSize)
+	if style.Bars.Size > 0 {
+		barSize = style.Bars.Size
+	}
 	if !snapshot.ScrollbarID.IsZero() {
-		barWidth = codeEditorBarSize
+		barWidth = barSize
 	}
 	if !snapshot.Wrap && !snapshot.HorizontalScrollbarID.IsZero() {
-		barHeight = codeEditorBarSize
+		barHeight = barSize
 	}
 	content := gfx.Rect{
-		X: bounds.X + inset + gutter, Y: bounds.Y + codeEditorPadY,
-		Width:  max(0, bounds.Width-2*inset-gutter-barWidth),
-		Height: max(0, bounds.Height-2*codeEditorPadY-barHeight),
+		X: bounds.X + inset + gutter + style.TextInset, Y: bounds.Y + padY,
+		Width:  max(0, bounds.Width-2*inset-gutter-style.TextInset-barWidth),
+		Height: max(0, bounds.Height-2*padY-barHeight),
 	}
 	cols := max(1, int(content.Width/cellWidth))
 	showWrapSymbol := snapshot.Wrap && snapshot.ShowWrapSymbol && cols > 1
 	if showWrapSymbol {
 		cols--
 	}
+	editor.wanted = snapshot.Inlays
 	editor.fitWithRepresentations(value, cols, snapshot.Wrap, tabWidth, snapshot.FoldedLines, snapshot.Representations)
 	if snapshot.ShowIndentGuides {
 		editor.measureIndents()
 	}
 	editor.content, editor.cellWidth, editor.lineHeight = content, cellWidth, lineHeight
+	if style.Flush && !snapshot.Wrap {
+		// A bar takes room only while there is something to scroll.
+		if editor.maxScrollX() == 0 {
+			content.Height, barHeight = content.Height+barHeight, 0
+			editor.content = content
+		}
+		if editor.maxScrollY() == 0 {
+			content.Width, barWidth = content.Width+barWidth, 0
+			editor.content = content
+		}
+	}
 	editor.configureShaping(canvas, snapshot, size, cellWidth)
 
 	placeholder := value == ""
@@ -495,11 +563,14 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 	}
 	editor.painted = true
 
-	foreground := theme.Foreground
+	foreground := colorOr(style.Foreground, theme.Foreground)
 	if snapshot.Disabled {
 		foreground.Alpha *= 0.5
 	}
 	selectionBackground, selectionForeground := selectionColors(theme)
+	if style.Selection.Alpha > 0 {
+		selectionBackground, selectionForeground = style.Selection, gfx.Color{}
+	}
 	if snapshot.Disabled {
 		selectionBackground.Alpha *= 0.5
 		selectionForeground.Alpha *= 0.5
@@ -520,8 +591,18 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 		firstColumn: int(editor.scrollX / cellWidth), marks: snapshot.Marks, current: snapshot.CurrentMark,
 		markLayers:     snapshot.MarkLayers,
 		showWhitespace: snapshot.ShowWhitespace, showIndentGuides: snapshot.ShowIndentGuides, showEOL: snapshot.ShowEOL, showWrapSymbol: showWrapSymbol, eolLabel: snapshot.EOLLabel, eolLabels: snapshot.EOLLabels,
-		invisibleColor: snapshot.InvisibleColor,
-		deferOverlays:  hasIndicators,
+		invisibleColor:  snapshot.InvisibleColor,
+		deferOverlays:   hasIndicators,
+		lineNumberColor: colorOr(style.LineNumber, theme.MutedForeground), currentNumberColor: colorOr(style.CurrentLineNumber, theme.Foreground),
+		matchColor: colorOr(style.Match, codeMatchColor), currentMatchColor: colorOr(style.CurrentMatch, codeCurrentColor),
+		bracketColor: style.Bracket, fullCaret: style.LineHeight > 0,
+		textTop: (lineHeight - cellHeight) / 2, boxTop: (lineHeight - cellHeight) / 2,
+	}
+	if style.LineHeight > 0 {
+		// A browser keeps the text box of a row on whole pixels and rounds the ascent to
+		// the nearest one, where the cell rounds it up.
+		paint.boxTop = float32(math.Floor(float64(paint.boxTop)))
+		paint.textTop = paint.boxTop - 1
 	}
 	if paint.invisibleColor.Alpha == 0 {
 		paint.invisibleColor = theme.MutedForeground
@@ -535,7 +616,11 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 	editor.runLine = -1
 
 	firstRow := int(editor.scrollY / lineHeight)
-	inner := gfx.Rect{X: bounds.X + 1, Y: content.Y, Width: content.X + content.Width - bounds.X - 1, Height: content.Height}
+	border := float32(1)
+	if style.Flush {
+		border = 0
+	}
+	inner := gfx.Rect{X: bounds.X + border, Y: content.Y, Width: content.X + content.Width - bounds.X - border, Height: content.Height}
 	if decorationWidth > 0 {
 		// An oversized reserved lane may move content beyond this editor; its
 		// visible clip must still stop before a neighboring pane.
@@ -570,8 +655,11 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 		}
 		row := editor.rows[index]
 		if int(row.line) == currentLine {
-			tint := theme.Foreground
-			tint.Alpha *= 0.05
+			tint := style.CurrentLine
+			if tint.Alpha == 0 {
+				tint = theme.Foreground
+				tint.Alpha *= 0.05
+			}
 			if decorationWidth > 0 {
 				canvas.Fill(gfx.Rect{X: inner.X, Y: y, Width: max(0, laneStart-inner.X), Height: lineHeight}, tint)
 				x := laneStart + decorationWidth
@@ -585,22 +673,31 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 				markerIndex++
 			}
 			if markerIndex < len(snapshot.GutterMarkers) && snapshot.GutterMarkers[markerIndex].Line == int(row.line) {
-				dot := lineHeight * 0.4
-				color := snapshot.GutterMarkers[markerIndex].Color
-				if snapshot.Disabled {
-					color.Alpha *= 0.5
-				}
-				canvas.Rounded(gfx.Rect{X: markerX + (markerLane-dot)/2, Y: y + (lineHeight-dot)/2, Width: dot, Height: dot}, dot/2, color)
+				paint.gutterMarker(snapshot.GutterMarkers[markerIndex], gfx.Rect{X: markerX, Y: y, Width: markerLane, Height: lineHeight})
 				markerIndex++
 			}
 		}
+		if bookmarkLane > 0 && snapshot.BookmarkIcon != nil && editor.firstOfLine(index) {
+			if _, marked := slices.BinarySearch(snapshot.Bookmarks, int(row.line)); marked {
+				side := min(bookmarkLane, lineHeight)
+				canvas.DrawIcon(*snapshot.BookmarkIcon, gfx.Rect{X: bookmarkX + (bookmarkLane-side)/2, Y: y + (lineHeight-side)/2, Width: side, Height: side}, paint.foreground)
+			}
+		}
 		if snapshot.LineNumbers && editor.firstOfLine(index) {
-			paint.lineNumber(row, y, numberX, numberLane, int(row.line) == int(editor.rows[caretRow].line))
+			paint.lineNumber(row, y, numberX, numberLane, int(row.line) == int(editor.rows[caretRow].line) && (snapshot.Style == nil || currentLine >= 0))
 		}
 	}
 	if decorationWidth > 0 {
 		decorationPaint := codeDecorationPaint{canvas: canvas, editor: editor, size: size, cellWidth: cellWidth, lineHeight: lineHeight, face: snapshot.MonoFace}
 		snapshot.Decorations.codeEditorGutter(decorationPaint, gfx.Rect{X: laneStart, Y: content.Y, Width: decorationWidth, Height: content.Height}, firstRow)
+	}
+	if style.GutterBorder.Alpha > 0 {
+		canvas.Fill(gfx.Rect{X: content.X - style.TextInset, Y: content.Y, Width: 1, Height: content.Height}, style.GutterBorder)
+	}
+	if len(snapshot.Frames) > 0 {
+		canvas.Clip(gfx.Rect{X: content.X - 2, Y: content.Y, Width: content.Width + 2, Height: content.Height})
+		paint.frames(snapshot.Frames)
+		canvas.Unclip()
 	}
 	canvas.Clip(gfx.Rect{X: content.X, Y: content.Y, Width: content.Width, Height: content.Height})
 	paint.markCursor = paint.firstMark(firstRow)
@@ -708,6 +805,8 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 			if marker.Collapsed {
 				icon = chevronRightIcon
 				label = "Expand fold"
+			} else if marker.End {
+				icon = chevronUpIcon
 			}
 			if marker.Label != "" {
 				label = marker.Label
@@ -762,23 +861,49 @@ func (editor *CodeEditor) Paint(canvas *gfx.Canvas, theme gfx.Theme, bounds gfx.
 		}
 		canvas.Unclip()
 	}
-	if !snapshot.ScrollbarID.IsZero() {
-		area := BeginScrollArea(canvas, theme, gfx.Rect{X: bounds.X + bounds.Width - codeEditorBarSize - 1, Y: content.Y, Width: 10, Height: content.Height},
-			gfx.Size{Width: 10, Height: float32(len(editor.rows)) * lineHeight}).Offset(0, editor.scrollY).VerticalScrollbar(snapshot.ScrollbarID, snapshot.Label, "")
-		if snapshot.Disabled {
-			area = area.Disabled()
-		}
-		editor.barV = area.EndContent()
+	bars := codeBars{canvas: canvas, theme: theme, style: style, label: snapshot.Label, disabled: snapshot.Disabled}
+	if barWidth > 0 {
+		lane := gfx.Rect{X: bounds.X + bounds.Width - barSize - border, Y: content.Y, Width: barSize - 2*border, Height: content.Height}
+		editor.barV = bars.vertical(snapshot.ScrollbarID, lane, content.Height+editor.maxScrollY(), editor.scrollY)
 	}
 	if barHeight > 0 {
-		area := BeginScrollArea(canvas, theme, gfx.Rect{X: content.X, Y: bounds.Y + bounds.Height - codeEditorBarSize - 1, Width: content.Width, Height: 10},
-			gfx.Size{Width: float32(editor.widest+1) * cellWidth, Height: 10}).Offset(editor.scrollX, 0).HorizontalScrollbar(snapshot.HorizontalScrollbarID, snapshot.Label, "")
-		if snapshot.Disabled {
-			area = area.Disabled()
-		}
-		editor.barH = area.EndContent()
+		lane := gfx.Rect{X: content.X, Y: bounds.Y + bounds.Height - barSize - border, Width: content.Width, Height: barSize - 2*border}
+		editor.barH = bars.horizontal(snapshot.HorizontalScrollbarID, lane, content.Width+editor.maxScrollX(), editor.scrollX)
 	}
 	return bounds
+}
+
+// codeBars paints the scrollbars of an editor in the lanes beside its text.
+type codeBars struct {
+	canvas   *gfx.Canvas
+	theme    gfx.Theme
+	style    CodeEditorStyle
+	label    string
+	disabled bool
+}
+
+func (bars *codeBars) vertical(id gfx.ID, lane gfx.Rect, height, offset float32) ScrollAreaGeometry {
+	area := bars.area(lane, gfx.Size{Width: lane.Width, Height: height}).Offset(0, offset)
+	area = area.VerticalScrollbar(id, bars.label, "")
+	return area.EndContent()
+}
+
+func (bars *codeBars) horizontal(id gfx.ID, lane gfx.Rect, width, offset float32) ScrollAreaGeometry {
+	area := bars.area(lane, gfx.Size{Width: width, Height: lane.Height}).Offset(offset, 0)
+	area = area.HorizontalScrollbar(id, bars.label, "")
+	return area.EndContent()
+}
+
+func (bars *codeBars) area(lane gfx.Rect, content gfx.Size) ScrollArea {
+	bars.theme.Border = colorOr(bars.style.Thumb, bars.theme.Border) // what a bar at rest is painted in
+	area := BeginScrollArea(bars.canvas, bars.theme, lane, content)
+	if bars.style.Bars.Size > 0 {
+		area = area.Bars(bars.style.Bars)
+	}
+	if bars.disabled {
+		area = area.Disabled()
+	}
+	return area
 }
 
 func editorCaretWidth(width float32) float32 {
@@ -872,6 +997,11 @@ type codePaint struct {
 	eolLabels                               []string
 	invisibleColor                          gfx.Color
 	deferOverlays                           bool
+	lineNumberColor, currentNumberColor     gfx.Color
+	bracketColor                            gfx.Color
+	matchColor, currentMatchColor           gfx.Color
+	fullCaret                               bool
+	textTop, boxTop                         float32 // from the top of a row to its glyphs' cells and to what surrounds them
 }
 
 // firstMark is the index of the first mark that may reach the row at index.
@@ -894,15 +1024,15 @@ func (paint *codePaint) firstMark(index int) int {
 
 func (paint *codePaint) lineNumber(row codeRow, y, left, gutter float32, current bool) {
 	number := paint.editor.numbers.text(int(row.line))
-	color := paint.muted
+	color := paint.lineNumberColor
 	if current {
-		color = paint.emphasis
+		color = paint.currentNumberColor
 	}
 	if paint.editor.disabled {
 		color.Alpha *= 0.5
 	}
 	width := float32(len(number)) * paint.cellWidth
-	bounds := gfx.Rect{X: left + gutter - paint.lineNumberPadding - width, Y: y + (paint.lineHeight-paint.cellHeight)/2, Width: width, Height: paint.cellHeight}
+	bounds := gfx.Rect{X: left + gutter - paint.lineNumberPadding - width, Y: y + paint.textTop, Width: width, Height: paint.cellHeight}
 	runs := [1]gfx.TextRun{{Column: 0, Bytes: int32(len(number)), Cells: int32(len(number)), Color: color}}
 	paint.canvas.LabelRuns(number, bounds, gfx.TextStyle{Size: paint.size, Color: color, Mono: true, MonoFace: paint.face}, paint.cellWidth, runs[:])
 }
@@ -1025,6 +1155,9 @@ func (paint *codePaint) row(index int, y float32) {
 			start, end := max(mark.Start, rowStart), min(mark.End, rowEnd)
 			if end > start {
 				fill(&walker, start, end, 0, layer.Color)
+				if layer.Outline.Alpha > 0 {
+					paint.outline(&walker, start, end, left, y, layer.Outline)
+				}
 			}
 		}
 	}
@@ -1037,18 +1170,24 @@ func (paint *codePaint) row(index int, y float32) {
 		if end <= start {
 			continue
 		}
-		color := codeMatchColor
+		color := paint.matchColor
 		if mark == paint.current {
-			color = codeCurrentColor
+			color = paint.currentMatchColor
 		}
 		fill(&marks, start, end, 0, color)
 	}
 	if paint.bracketsOK {
-		outline := paint.emphasis
-		outline.Alpha *= 0.22
+		outline := paint.bracketColor
+		if outline.Alpha == 0 {
+			outline = paint.emphasis
+			outline.Alpha *= 0.22
+		}
 		for _, at := range paint.brackets {
 			if at >= rowStart && at < rowEnd {
 				fill(&marks, at, at+1, 0, outline)
+				if paint.bracketColor.Alpha > 0 {
+					paint.outline(&marks, at, at+1, left, y, paint.foreground)
+				}
 			}
 		}
 	}
@@ -1082,6 +1221,7 @@ func (paint *codePaint) row(index int, y float32) {
 	shown := editor.rowText(row)
 	highlight := paint.lineRuns(row)
 	paint.representationBlobs(row, y, left, highlight)
+	paint.inlayBacks(row, y, left)
 	spec := gridRunSpec{
 		tabWidth: editor.tabWidth, firstColumn: paint.firstColumn, lastColumn: paint.lastColumn,
 		representations: editor.reps, representationColor: paint.invisibleColor,
@@ -1090,12 +1230,13 @@ func (paint *codePaint) row(index int, y float32) {
 		selectionStart: paint.selectionStart - rowStart, selectionEnd: paint.selectionEnd - rowStart,
 		selectionRanges: paint.selectionRanges, selectionBase: rowStart,
 		selectionForeground: paint.selectionForeground, selectionBackground: paint.selectionBackground,
+		inlays: editor.inlays, inlayColor: paint.invisibleColor,
 	}
 	runs, from, to, startColumn, endColumn := gridRuns(editor.runs[:0], paint.value[rowStart:rowEnd], &spec)
 	editor.runs = runs
 	if len(runs) > 0 {
 		bounds := gfx.Rect{
-			X: left + float32(startColumn)*paint.cellWidth, Y: y + (paint.lineHeight-paint.cellHeight)/2,
+			X: left + float32(startColumn)*paint.cellWidth, Y: y + paint.textTop,
 			Width: float32(max(endColumn-startColumn, 1)) * paint.cellWidth, Height: paint.cellHeight,
 		}
 		canvas.LabelRuns(shown[from:to], bounds, gfx.TextStyle{Size: paint.size, Color: paint.foreground, Mono: true, MonoFace: paint.face}, paint.cellWidth, runs)
@@ -1154,7 +1295,7 @@ func (paint *codePaint) foldBadge(row codeRow, y, left float32) {
 	paint.canvas.Rounded(badge, 3, bg)
 	textBounds := gfx.Rect{
 		X:      badge.X + max(0, (badge.Width-paint.cellWidth*3)/2),
-		Y:      y + (paint.lineHeight-paint.cellHeight)/2,
+		Y:      y + paint.textTop,
 		Width:  paint.cellWidth * 3,
 		Height: paint.cellHeight,
 	}
@@ -1166,7 +1307,7 @@ func (paint *codePaint) wrapSymbol(y float32) {
 	content := paint.editor.content
 	paint.canvas.Label("↪", gfx.Rect{
 		X:     content.X + content.Width - paint.cellWidth,
-		Y:     y + (paint.lineHeight-paint.cellHeight)/2,
+		Y:     y + paint.textTop,
 		Width: paint.cellWidth, Height: paint.cellHeight,
 	}, gfx.TextStyle{Size: paint.size * 0.75, Color: paint.invisibleColor, Mono: true, MonoFace: paint.face})
 }
@@ -1200,7 +1341,7 @@ func (paint *codePaint) overlays(index int, y float32) {
 		if x >= editor.content.X-1 && x <= editor.content.X+editor.content.Width {
 			editor.caretRect, editor.caretShown = gfx.Rect{X: x, Y: y, Width: paint.caretWidth, Height: paint.lineHeight}, true
 			if paint.showCaret {
-				canvas.Fill(gfx.Rect{X: x, Y: y + (paint.lineHeight-paint.cellHeight)/2, Width: paint.caretWidth, Height: paint.cellHeight}, paint.caretColor)
+				canvas.Fill(paint.caretBar(x, y), paint.caretColor)
 			}
 		}
 	}
@@ -1214,7 +1355,7 @@ func (paint *codePaint) overlays(index int, y float32) {
 			x = left + extra.x
 		}
 		if paint.showCaret && editor.content.Width > 0 && x >= editor.content.X-1 && x <= editor.content.X+editor.content.Width {
-			canvas.Fill(gfx.Rect{X: x, Y: y + (paint.lineHeight-paint.cellHeight)/2, Width: paint.caretWidth, Height: paint.cellHeight}, paint.caretColor)
+			canvas.Fill(paint.caretBar(x, y), paint.caretColor)
 		}
 		paint.caretCursor++
 	}
@@ -1248,7 +1389,10 @@ func (paint *codePaint) representationBlobs(row codeRow, y, left float32, highli
 		return
 	}
 	column, highlightIndex := 0, 0
+	inlays := inlaysFrom(editor.inlays, int(row.start))
 	for at := int(row.start); at < int(row.end); {
+		_, hint := inlays.at(at)
+		column += hint
 		if column > paint.lastColumn {
 			break
 		}
@@ -1272,12 +1416,12 @@ func (paint *codePaint) representationBlobs(row codeRow, y, left float32, highli
 				index := sort.Search(len(paint.selectionRanges), func(index int) bool { return paint.selectionRanges[index].End > at })
 				selected = index < len(paint.selectionRanges) && paint.selectionRanges[index].Start <= at
 			}
-			if selected {
+			if selected && paint.selectionForeground.Alpha > 0 {
 				color = paint.selectionForeground
 			}
 			paint.canvas.Rounded(gfx.Rect{
 				X:     left + float32(column)*paint.cellWidth + 1,
-				Y:     y + (paint.lineHeight-paint.cellHeight)/2 + 1,
+				Y:     y + paint.textTop + 1,
 				Width: max(1, float32(width)*paint.cellWidth-2), Height: max(1, paint.cellHeight-2),
 			}, 2, color)
 		}
@@ -1288,7 +1432,10 @@ func (paint *codePaint) representationBlobs(row codeRow, y, left float32, highli
 
 func (paint *codePaint) whitespace(row codeRow, y, left float32) {
 	column := 0
+	inlays := inlaysFrom(paint.editor.inlays, int(row.start))
 	for at := int(row.start); at < int(row.end); {
+		_, hint := inlays.at(at)
+		column += hint
 		if column > paint.lastColumn {
 			// Columns only grow along the row, so what remains is off screen. A
 			// minified line is one row of megabytes, and walking all of it would
@@ -1345,7 +1492,7 @@ func (paint *codePaint) lineEnding(row codeRow, y, edge float32, rtl bool) {
 	}
 	paint.canvas.Label(label, gfx.Rect{
 		X:      x,
-		Y:      y + (paint.lineHeight-paint.cellHeight)/2,
+		Y:      y + paint.textTop,
 		Width:  width,
 		Height: paint.cellHeight,
 	}, gfx.TextStyle{Size: paint.size * 0.75, Color: paint.invisibleColor, Mono: true, MonoFace: paint.face})
@@ -1498,6 +1645,10 @@ func (editor *CodeEditor) measureIndents() {
 // It tracks collapsed headers as lines are inserted or deleted above them and
 // caches parsed fold ranges until the document text actually changes.
 type CodeEditorFoldState struct {
+	// EndID, when set, has Snapshot mark the last line of an expanded block too. It is
+	// called with the block's header line.
+	EndID func(header int) gfx.ID
+
 	text      string
 	synced    bool
 	ranges    []CodeEditorFoldRange
@@ -1667,6 +1818,23 @@ func (state *CodeEditorFoldState) SetCollapsed(line int, collapsed bool) bool {
 	return true
 }
 
+// Ranges are the foldable blocks of the text given to Sync, in the order of their headers.
+func (state *CodeEditorFoldState) Ranges() []CodeEditorFoldRange { return state.ranges }
+
+// FoldAll collapses every block.
+func (state *CodeEditorFoldState) FoldAll() bool {
+	if len(state.collapsed) == len(state.ranges) {
+		return false
+	}
+	if state.collapsed == nil {
+		state.collapsed = make(map[int]bool, len(state.ranges))
+	}
+	for _, r := range state.ranges {
+		state.collapsed[r.Header] = true
+	}
+	return true
+}
+
 // UnfoldAll expands every collapsed block.
 func (state *CodeEditorFoldState) UnfoldAll() bool {
 	if len(state.collapsed) == 0 {
@@ -1744,5 +1912,26 @@ func (state *CodeEditorFoldState) Snapshot(
 			coveredUntil = r.LastLine
 		}
 	}
+	if state.EndID != nil {
+		state.markEnds(collapseLabel)
+	}
 	return state.foldedBuf, state.markerBuf
+}
+
+// markEnds adds the markers of the lines that expanded blocks end on, where no block starts.
+// Of several blocks that end on a line the outermost counts.
+func (state *CodeEditorFoldState) markEnds(label string) {
+	taken := make(map[int]bool, 2*len(state.ranges))
+	for _, marker := range state.markerBuf {
+		taken[marker.Line] = true
+	}
+	for _, r := range state.ranges {
+		line := max(r.EndLine, r.LastLine)
+		if state.collapsed[r.Header] || taken[line] {
+			continue
+		}
+		taken[line] = true
+		state.markerBuf = append(state.markerBuf, CodeEditorFoldMarker{Line: line, ID: state.EndID(r.Header), End: true, Label: label})
+	}
+	slices.SortStableFunc(state.markerBuf, func(a, b CodeEditorFoldMarker) int { return a.Line - b.Line })
 }

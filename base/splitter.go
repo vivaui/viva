@@ -135,6 +135,7 @@ type SplitDecl struct {
 	// thickness is the room the divider takes in the layout; zero is the
 	// default strip. The pointer's strip is never narrower than that default.
 	thickness float32
+	bare      bool // a SplitterBase: the application paints the divider
 }
 
 // Splitter adds a draggable divider between two siblings of a Row (a vertical bar,
@@ -167,6 +168,15 @@ func (f *Frame) Splitter(ID gfx.ID, state *SplitterState) Box {
 	WidgetsOf(f).splits = append(WidgetsOf(f).splits, SplitDecl{state: state, First: first, minFirst: splitterMin, minSecond: splitterMin})
 	state.adopt()
 	state.ID = ID
+	return b
+}
+
+// SplitterBase is Splitter without a look: the divider is dragged, focused and moved by
+// the keyboard as Splitter's is and takes the room SplitterThickness gives it, but
+// paints nothing. Draw paints it, from the State it is given.
+func (f *Frame) SplitterBase(ID gfx.ID, state *SplitterState) Box {
+	b := f.Splitter(ID, state)
+	WidgetsOf(f).splits[b.N().Aux].bare = true
 	return b
 }
 
@@ -382,36 +392,12 @@ func (f *Frame) PaintSplitter(n *Node) {
 		}
 	}
 
-	theme := f.Palette
-	pressed := !disabled && canvas.Pressed() == n.ID
-	hovered := !disabled && canvas.Hovered() == n.ID
-	line, thickness := theme.Border, float32(1)
-	switch {
-	case pressed:
-		line, thickness = theme.Primary, 3
-	case hovered:
-		line, thickness = theme.Ring, 3
-	}
-	if disabled {
-		line.Alpha *= 0.50
-	}
-	var bar Rect
 	cursor := gfx.PointerCursorResizeVertical
 	if row {
-		bar = Rect{X: r.X + (r.Width-thickness)/2, Y: r.Y, Width: thickness, Height: r.Height}
 		cursor = gfx.PointerCursorResizeHorizontal
-	} else {
-		bar = Rect{X: r.X, Y: r.Y + (r.Height-thickness)/2, Width: r.Width, Height: thickness}
 	}
-	if !disabled && canvas.FocusVisible() == n.ID {
-		ring := theme.Ring
-		ring.Alpha *= 0.5
-		canvas.Rounded(Rect{X: bar.X - 1, Y: bar.Y - 1, Width: bar.Width + 2, Height: bar.Height + 2}, 2, ring)
-	}
-	if thickness > 1 {
-		canvas.Rounded(bar, 1, line)
-	} else {
-		canvas.Fill(bar, line)
+	if !d.bare {
+		f.paintSplitterLine(n, row, disabled)
 	}
 	label := n.Label
 	if label == "" {
@@ -444,4 +430,38 @@ func (f *Frame) PaintSplitter(n *Node) {
 		options.Cursor = 0
 	}
 	canvas.HitWithOptions(n.ID, hit, label, options)
+}
+
+// paintSplitterLine paints the divider of a Splitter that is not a SplitterBase.
+func (f *Frame) paintSplitterLine(n *Node, row, disabled bool) {
+	canvas, r := f.Surface, n.Rect
+	theme := f.Palette
+	pressed := !disabled && canvas.Pressed() == n.ID
+	hovered := !disabled && canvas.Hovered() == n.ID
+	line, thickness := theme.Border, float32(1)
+	switch {
+	case pressed:
+		line, thickness = theme.Primary, 3
+	case hovered:
+		line, thickness = theme.Ring, 3
+	}
+	if disabled {
+		line.Alpha *= 0.50
+	}
+	var bar Rect
+	if row {
+		bar = Rect{X: r.X + (r.Width-thickness)/2, Y: r.Y, Width: thickness, Height: r.Height}
+	} else {
+		bar = Rect{X: r.X, Y: r.Y + (r.Height-thickness)/2, Width: r.Width, Height: thickness}
+	}
+	if !disabled && canvas.FocusVisible() == n.ID {
+		ring := theme.Ring
+		ring.Alpha *= 0.5
+		canvas.Rounded(Rect{X: bar.X - 1, Y: bar.Y - 1, Width: bar.Width + 2, Height: bar.Height + 2}, 2, ring)
+	}
+	if thickness > 1 {
+		canvas.Rounded(bar, 1, line)
+	} else {
+		canvas.Fill(bar, line)
+	}
 }

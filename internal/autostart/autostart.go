@@ -24,6 +24,9 @@ type Entry struct {
 	// Executable is the absolute path of the program.
 	Executable string
 	Args       []string
+	// Restart has the system start the program again when it fails, where it
+	// can: a launch agent does, an autostart entry and a Run value do not.
+	Restart bool
 }
 
 func (entry Entry) validate() error {

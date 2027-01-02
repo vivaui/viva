@@ -719,7 +719,7 @@ func (driver *Driver) KeyDown(key gfx.Key, character string) error {
 	if !driver.HoldsKeys() {
 		switch {
 		case key.IsModifier():
-			if driver.painter.onModifierTap == nil {
+			if driver.painter.onModifierTap == nil && driver.painter.onModifierRelease == nil {
 				return nil
 			}
 			// A window reports a lone modifier to the runtime when the application
@@ -772,7 +772,7 @@ func (driver *Driver) KeyUp(key gfx.Key, character string) error {
 		delete(driver.menuKeys, code)
 		return nil
 	}
-	if !driver.HoldsKeys() && !(key.IsModifier() && driver.painter.onModifierTap != nil) {
+	if !driver.HoldsKeys() && !(key.IsModifier() && (driver.painter.onModifierTap != nil || driver.painter.onModifierRelease != nil)) {
 		return nil
 	}
 	_, err := driver.painter.key(platform.KeyEvent{

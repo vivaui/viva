@@ -615,6 +615,9 @@ func (x *MenuItems) GetRoot() *MenuItems { return x.root }
 // GetRowSize reads the rowSize of MenuItems for the styled painting layer.
 func (x *MenuItems) GetRowSize() float32 { return x.rowSize }
 
+// GetFontSize reads the fontSize of MenuItems for the styled painting layer.
+func (x *MenuItems) GetFontSize() float32 { return x.fontSize }
+
 // GetScope reads the scope of MenuItems for the styled painting layer.
 func (x *MenuItems) GetScope() gfx.Scope { return x.scope }
 

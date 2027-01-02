@@ -73,3 +73,13 @@ func TestTreeDisclosureDefaultsToTheChevronColumn(t *testing.T) {
 		t.Fatalf("content X = %v, want the 24 point chevron column", branch.Content.X)
 	}
 }
+
+func TestTreeDisclosureCanBeHidden(t *testing.T) {
+	var canvas gfx.Canvas
+	tree := BeginTree(&canvas, gfx.LightTheme(), gfx.Rect{Width: 320, Height: 240}).RowHeight(24).Indent(20)
+	tree = tree.Disclosure(TreeDisclosure{Hidden: true})
+	branch := tree.Item(TreeItem{ID: gfx.Item(1), DisclosureID: gfx.Item(2), Label: "src", Branch: true, Depth: 1})
+	if branch.Content.X != 20 || len(canvas.Triangles()) > 0 {
+		t.Fatalf("content X = %v with %d triangles, want the indent alone", branch.Content.X, len(canvas.Triangles()))
+	}
+}

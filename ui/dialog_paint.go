@@ -39,15 +39,27 @@ func frameDialog(f *Frame, spec DialogSpec) Box {
 	// leaves between them.
 	above := geometry.Body.Y - (geometry.Header.Y + geometry.Header.Height)
 	below := geometry.Footer.Y - (geometry.Body.Y + geometry.Body.Height)
+	if spec.Bare {
+		padding, above, below = 0, 0, 0
+		geometry.Header.Height, geometry.Footer.Height = 0, 0
+	}
 
 	root := f.Popup().At(0, 0).Fill()
 	r := root.N()
 	r.Dir = base.DirectionStack
+	if spec.Top > 0 {
+		r.Dir = base.DirectionColumn
+	}
 	r.Flags |= FlagDialog
 	r.Aux = int32(len(base.WidgetsOf(f).GetDialogs()))
 	d := base.NewDialogDecl(spec, layer)
 	root.Children(func() {
-		surface := f.Column().Width(width).MaxWidth(max(f.GetBounds().Width-32, 1)).MaxHeight(max(f.GetBounds().Height-32, 1)).Self(Center).Pad(padding)
+		surface := f.Column().Width(width).MaxWidth(max(f.GetBounds().Width-32, 1)).Self(Center).Pad(padding)
+		if spec.Top > 0 {
+			surface.MarginTop(spec.Top).MaxHeight(max(f.GetBounds().Height-spec.Top-16, 1))
+		} else {
+			surface.MaxHeight(max(f.GetBounds().Height-32, 1))
+		}
 		switch {
 		case spec.Height > 0:
 			surface.Height(spec.Height)
@@ -73,10 +85,13 @@ func paintDialog(f *Frame, n *Node) {
 	dialog := components.BeginDialog(f.Surface, f.Palette, n.Rect, components.DialogOptions{
 		Layer: d.GetLayer(), Scope: spec.Scope, DismissID: spec.DismissID, CloseID: spec.CloseID,
 		CloseLabel: spec.CloseLabel, InitialFocusID: spec.InitialFocusID,
-		ContentSize: Size{Width: surface.Width, Height: surface.Height}, Header: spec.Header,
+		ContentSize: Size{Width: surface.Width, Height: surface.Height}, Header: spec.Header, Backdrop: spec.Backdrop, Top: spec.Top,
 	})
-	if spec.NoClose {
+	if spec.NoClose || spec.Bare {
 		dialog = dialog.WithoutCloseButton()
+	}
+	if spec.Bare {
+		spec.Title, spec.Description = "", ""
 	}
 	if n.Flags&FlagDisabled != 0 {
 		dialog = dialog.Disabled()

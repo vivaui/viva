@@ -41,3 +41,30 @@ func TestDropdownMenuTakesTheRowHeight(t *testing.T) {
 		t.Fatalf("rows are %v apart, want 24", got)
 	}
 }
+
+// FontSize sets the text of a menu's rows and of the menus opened from it, whatever the
+// theme's body size is.
+func TestMenuFontSizeReachesItsSubmenus(t *testing.T) {
+	d := openPage(t, func() {
+		target := ui.Row().Size(100, 40).Hit(ui.ID(), "Target")
+		ui.ContextMenu(target, func(items *ui.MenuItems) {
+			items.FontSize(11)
+			items.Item("Rename")
+			items.Sub("More", func(items *ui.MenuItems) { items.Item("Duplicate") })
+		})
+	})
+	d.secondaryClick("Target")
+	d.click("More")
+	found := 0
+	for _, text := range d.driver.Snapshot().Texts {
+		if text.Value == "Rename" || text.Value == "Duplicate" {
+			found++
+			if text.Style.Size != 11 {
+				t.Errorf("%s is %v high, want 11", text.Value, text.Style.Size)
+			}
+		}
+	}
+	if found != 2 {
+		t.Fatalf("found %d of the two rows", found)
+	}
+}

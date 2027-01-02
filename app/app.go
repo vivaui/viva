@@ -245,6 +245,12 @@ type Config struct {
 	// text input and input methods behave as before. Handled and Repaint apply
 	// as for OnKey.
 	OnModifierTap func(event gfx.ModifierTapEvent) gfx.EventResult
+	// OnModifierRelease receives every modifier key that goes up, also one that
+	// was held for other keys, which OnModifierTap leaves out. It is how an
+	// application ends what lasts while a modifier is held, such as a list of
+	// tabs that Ctrl+Tab steps through. A window that loses the keyboard hears
+	// of no release (see OnFocusLost). Otherwise it is as OnModifierTap.
+	OnModifierRelease func(event gfx.ModifierReleaseEvent) gfx.EventResult
 	// OnFocusLost is called when the window loses the keyboard to another window
 	// or application, after the keys that were down are released. It is how an
 	// application saves or hides what only makes sense while it has the user's

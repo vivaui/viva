@@ -39,6 +39,7 @@ const (
 	messageTextEvent
 	messageTextCopy
 	messageTextPaste
+	messageModifierRelease
 	messageError = 0x7fff
 	responseFlag = 0x8000
 )
@@ -53,21 +54,22 @@ type WindowConfig struct {
 	// TitlebarHeight is Config.TitlebarHeight rounded to whole logical pixels.
 	TitlebarHeight uint16
 	// TrafficLightScale is Config.TrafficLightScale, or zero for the system size.
-	TrafficLightScale float32
-	ClearRed          float64
-	ClearGreen        float64
-	ClearBlue         float64
-	ClearAlpha        float64
-	HasClick          bool
-	HasPointer        bool
-	HasKey            bool
-	HasShortcut       bool
-	HasScroll         bool
-	HasModifierTap    bool
-	HasTextInput      bool
-	HasClose          bool
-	HasSnapshot       bool
-	HasRestore        bool
+	TrafficLightScale  float32
+	ClearRed           float64
+	ClearGreen         float64
+	ClearBlue          float64
+	ClearAlpha         float64
+	HasClick           bool
+	HasPointer         bool
+	HasKey             bool
+	HasShortcut        bool
+	HasScroll          bool
+	HasModifierTap     bool
+	HasModifierRelease bool
+	HasTextInput       bool
+	HasClose           bool
+	HasSnapshot        bool
+	HasRestore         bool
 
 	D3D11LowMemoryUploads bool
 }
@@ -347,6 +349,7 @@ func encodeWindowConfig(result *encoder, value WindowConfig) {
 	result.bool(value.HasShortcut)
 	result.bool(value.HasScroll)
 	result.bool(value.HasModifierTap)
+	result.bool(value.HasModifierRelease)
 	result.bool(value.HasTextInput)
 	result.bool(value.HasClose)
 	result.bool(value.HasSnapshot)
@@ -360,7 +363,7 @@ func decodeWindowConfig(value *decoder) WindowConfig {
 		MinWidth: int(value.u32()), MinHeight: int(value.u32()), WindowMode: value.u8(), TitlebarHeight: value.u16(),
 		TrafficLightScale: value.f32(),
 		ClearRed:          value.f64(), ClearGreen: value.f64(), ClearBlue: value.f64(), ClearAlpha: value.f64(),
-		HasClick: value.bool(), HasPointer: value.bool(), HasKey: value.bool(), HasShortcut: value.bool(), HasScroll: value.bool(), HasModifierTap: value.bool(),
+		HasClick: value.bool(), HasPointer: value.bool(), HasKey: value.bool(), HasShortcut: value.bool(), HasScroll: value.bool(), HasModifierTap: value.bool(), HasModifierRelease: value.bool(),
 		HasTextInput: value.bool(), HasClose: value.bool(), HasSnapshot: value.bool(), HasRestore: value.bool(),
 		D3D11LowMemoryUploads: value.bool(),
 	}
@@ -497,6 +500,25 @@ func decodeModifierTapEvent(data []byte) (gfx.ModifierTapEvent, error) {
 	}
 	if !result.Key.IsModifier() {
 		return gfx.ModifierTapEvent{}, fmt.Errorf("invalid reload modifier tap key %d", result.Key)
+	}
+	return result, nil
+}
+
+func encodeModifierReleaseEvent(value gfx.ModifierReleaseEvent) []byte {
+	var result encoder
+	result.u8(uint8(value.Key))
+	result.u8(uint8(value.Modifiers))
+	return result.data
+}
+
+func decodeModifierReleaseEvent(data []byte) (gfx.ModifierReleaseEvent, error) {
+	value := decoder{data: data}
+	result := gfx.ModifierReleaseEvent{Key: gfx.Key(value.u8()), Modifiers: gfx.Modifiers(value.u8())}
+	if err := value.finish(); err != nil {
+		return gfx.ModifierReleaseEvent{}, err
+	}
+	if !result.Key.IsModifier() {
+		return gfx.ModifierReleaseEvent{}, fmt.Errorf("invalid reload modifier release key %d", result.Key)
 	}
 	return result, nil
 }

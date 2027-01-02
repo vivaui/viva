@@ -100,15 +100,23 @@ func paintPopover(f *Frame, i int32, n *Node) {
 	layer := d.GetLayer()
 	canvas.PushOverlayClip(f.GetBounds())
 	canvas.PushLayer(layer)
-	canvas.PushFocusScope(spec.Scope)
-	// A panel opened inside a trap, such as a dialog's, lies outside that trap's
-	// scope: it takes the trap itself while it is open, as a Select's list does,
-	// or the dialog's controls would take the presses aimed at the panel. On a
-	// page with no trap it stays the non-modal panel it is.
-	if !canvas.TrappedFocusScope().IsZero() {
-		canvas.TrapFocus(spec.Scope)
+	trap := canvas.TrappedFocusScope()
+	if spec.NoDismiss && !trap.IsZero() {
+		// The panel goes with a control that keeps the keyboard, as the list under an
+		// Autocomplete does. It joins the trap that control is in: with one of its own,
+		// the keyboard would leave the control as the panel opens.
+		canvas.PushFocusScope(trap)
+	} else {
+		canvas.PushFocusScope(spec.Scope)
+		// A panel opened inside a trap, such as a dialog's, lies outside that trap's
+		// scope: it takes the trap itself while it is open, as a Select's list does,
+		// or the dialog's controls would take the presses aimed at the panel. On a
+		// page with no trap it stays the non-modal panel it is.
+		if !trap.IsZero() {
+			canvas.TrapFocus(spec.Scope)
+		}
+		canvas.ReturnFocus(spec.Scope)
 	}
-	canvas.ReturnFocus(spec.Scope)
 	if !spec.InitialFocusID.IsZero() && !base.WidgetsOf(f).PopoverAsked(PopoverFocusAskFor(spec)) {
 		// As AutoFocus is: the keyboard is asked for as the panel opens, not on
 		// every paint, so moving the focus inside the panel stays where the user

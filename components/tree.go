@@ -27,6 +27,9 @@ type Tree struct {
 	// selectedForeground is the selected row's disclosure ink; zero is the
 	// theme's MutedForeground.
 	selectedForeground gfx.Color
+	inset              float32
+	highlight          func(canvas *gfx.Canvas, row gfx.Rect, i int, look base.TreeHighlight)
+	index              int // the row the next Item is, for highlight
 }
 
 // TreeRow is the geometry reserved for caller-owned row content.
@@ -75,6 +78,9 @@ func (tree Tree) Disclosure(style TreeDisclosure) Tree {
 // disclosureSlot is the width of the column before a branch's content: the requested
 // slot, or the 24 points Viva's own chevrons take.
 func (tree *Tree) disclosureSlot() float32 {
+	if tree.disclosure.Hidden {
+		return 0
+	}
 	if tree.disclosure.Slot > 0 {
 		return tree.disclosure.Slot
 	}
@@ -97,6 +103,19 @@ func (tree Tree) SelectedForeground(color gfx.Color) Tree {
 	return tree
 }
 
+// Inset is the space before the disclosure of the first level.
+func (tree Tree) Inset(width float32) Tree {
+	tree.inset = width
+	return tree
+}
+
+// Highlight paints the state of each row in place of the tree's own fills and ring.
+// The rows are numbered from first.
+func (tree Tree) Highlight(first int, paint func(canvas *gfx.Canvas, row gfx.Rect, i int, look base.TreeHighlight)) Tree {
+	tree.index, tree.highlight = first, paint
+	return tree
+}
+
 // Item paints one visible row and returns its caller-owned content area. The
 // component never walks children or allocates a backing model.
 func (tree *Tree) Item(item TreeItem) TreeRow {
@@ -108,30 +127,43 @@ func (tree *Tree) Item(item TreeItem) TreeRow {
 	tree.cursorY += tree.rowHeight
 
 	enabled := !item.Disabled && !item.ID.IsZero()
-	hovered := enabled && tree.canvas.Hovered() == item.ID
+	pointed := tree.canvas.Hovered()
+	hovered := enabled && (pointed == item.ID || item.Branch && !item.DisclosureID.IsZero() && pointed == item.DisclosureID)
 	focused := enabled && !item.Dragging && tree.canvas.FocusVisible() == item.ID
 	radius := tree.theme.Metrics.RadiusControl
 	if item.Background.Alpha > 0 {
 		tree.canvas.Fill(row, item.Background)
 	}
-	if item.Selected || hovered {
-		background := tree.theme.Muted
-		if item.Selected {
-			background = tree.theme.Accent
-			if tree.selected != (gfx.Color{}) {
-				background = tree.selected
+	if tree.highlight != nil {
+		tree.highlight(tree.canvas, row, tree.index, base.TreeHighlight{Selected: item.Selected, Hovered: hovered, Focused: focused})
+		tree.index++
+	} else {
+		if item.Selected || hovered {
+			background := tree.theme.Muted
+			if item.Selected {
+				background = tree.theme.Accent
+				if tree.selected != (gfx.Color{}) {
+					background = tree.selected
+				}
 			}
+			tree.canvas.Rounded(row, radius, background)
 		}
-		tree.canvas.Rounded(row, radius, background)
-	}
-	if focused {
-		ring := tree.theme.Ring
-		ring.Alpha *= 0.50
-		tree.canvas.Rounded(treeExpand(row, 2), radius+2, ring)
+		if focused {
+			ring := tree.theme.Ring
+			ring.Alpha *= 0.50
+			tree.canvas.Rounded(treeExpand(row, 2), radius+2, ring)
+		}
 	}
 
-	leading := row.X + float32(depth)*tree.indent
+	leading := row.X + tree.inset + float32(depth)*tree.indent
+	if item.Branch && leading > row.X && !item.ID.IsZero() {
+		// The space before the disclosure is the row's too.
+		tree.canvas.HitLabel(item.ID, gfx.Rect{X: row.X, Y: row.Y, Width: leading - row.X, Height: row.Height}, "", item.Disabled)
+	}
 	disclosure := gfx.Rect{X: leading, Y: row.Y + (row.Height-20)/2, Width: 20, Height: 20}
+	if tree.disclosure.Hidden {
+		disclosure.Width = 0
+	}
 	contentX := leading
 	if item.Branch {
 		contentX += tree.disclosureSlot()
@@ -142,11 +174,11 @@ func (tree *Tree) Item(item TreeItem) TreeRow {
 		if item.Disabled {
 			color.Alpha *= 0.50
 		}
-		if item.Loading {
+		if item.Loading && !tree.disclosure.Hidden {
 			spinner := tree.theme
 			spinner.Foreground = color
 			PaintSpinner(tree.canvas, spinner, disclosure, SpinnerPhase(item.Phase))
-		} else {
+		} else if !tree.disclosure.Hidden {
 			tree.paintDisclosure(disclosure, item.Expanded, color)
 		}
 		if !item.DisclosureID.IsZero() && !item.Loading {

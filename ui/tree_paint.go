@@ -27,10 +27,12 @@ func treeStateRow(s *TreeState, i int, rowBox Box) {
 		item.Background = s.RowBackground(i)
 	}
 	theme := &f.Palette
-	left := float32(item.Depth) * s.IndentValue(theme)
+	left := s.Inset + float32(item.Depth)*s.IndentValue(theme)
 	if node.Branch {
 		slot := float32(24) // the chevron, as components.Tree places it
-		if s.Disclosure != nil && s.Disclosure.Slot > 0 {
+		if s.Disclosure != nil && s.Disclosure.Hidden {
+			slot = 0
+		} else if s.Disclosure != nil && s.Disclosure.Slot > 0 {
 			slot = s.Disclosure.Slot
 		}
 		left += slot
@@ -56,9 +58,12 @@ func treeStateDraw(s *TreeState, d *DrawContext) {
 		if row.GetGen() != d.Frame.GetGen() || &d.Frame.Nodes[row.Node] != d.Node {
 			continue
 		}
-		tree := components.BeginTree(d.Canvas, *d.Theme, d.Rect).RowHeight(d.Rect.Height).Indent(s.IndentValue(d.Theme)).SelectedColor(s.SelectedColor).SelectedForeground(s.SelectedForeground)
+		tree := components.BeginTree(d.Canvas, *d.Theme, d.Rect).RowHeight(d.Rect.Height).Indent(s.IndentValue(d.Theme)).SelectedColor(s.SelectedColor).SelectedForeground(s.SelectedForeground).Inset(s.Inset)
 		if s.Disclosure != nil {
 			tree = tree.Disclosure(*s.Disclosure)
+		}
+		if s.Highlight != nil {
+			tree = tree.Highlight(row.GetIndex(), s.Highlight)
 		}
 		item := row.GetItem()
 		if item.Loading {

@@ -25,6 +25,8 @@ func TestSupervisorForwardsInputEventsAndResults(t *testing.T) {
 	scrollResult := gfx.EventResult{Blur: true, Repaint: true}
 	wantTap := gfx.ModifierTapEvent{Key: gfx.KeyControlLeft, Target: gfx.Item(5)}
 	tapResult := gfx.EventResult{Handled: true}
+	wantRelease := gfx.ModifierReleaseEvent{Key: gfx.KeyControlRight, Modifiers: gfx.ModifierShift}
+	var gotRelease gfx.ModifierReleaseEvent
 	var gotTap gfx.ModifierTapEvent
 	var gotPointer gfx.PointerEvent
 	var gotKey gfx.KeyEvent
@@ -32,12 +34,13 @@ func TestSupervisorForwardsInputEventsAndResults(t *testing.T) {
 	var gotScroll gfx.ScrollEvent
 
 	worker, shutdown := startInputWorker(t, reloadwire.WorkerConfig{
-		Window:      reloadwire.WindowConfig{Title: "input", Width: 200, Height: 100, HasPointer: true, HasKey: true, HasShortcut: true, HasScroll: true, HasModifierTap: true},
-		Pointer:     func(event gfx.PointerEvent) gfx.EventResult { gotPointer = event; return pointerResult },
-		Key:         func(event gfx.KeyEvent) gfx.EventResult { gotKey = event; return keyResult },
-		Shortcut:    func(event gfx.KeyEvent) gfx.EventResult { gotShortcut = event; return shortcutResult },
-		Scroll:      func(event gfx.ScrollEvent) gfx.EventResult { gotScroll = event; return scrollResult },
-		ModifierTap: func(event gfx.ModifierTapEvent) gfx.EventResult { gotTap = event; return tapResult },
+		Window:          reloadwire.WindowConfig{Title: "input", Width: 200, Height: 100, HasPointer: true, HasKey: true, HasShortcut: true, HasScroll: true, HasModifierTap: true, HasModifierRelease: true},
+		Pointer:         func(event gfx.PointerEvent) gfx.EventResult { gotPointer = event; return pointerResult },
+		Key:             func(event gfx.KeyEvent) gfx.EventResult { gotKey = event; return keyResult },
+		Shortcut:        func(event gfx.KeyEvent) gfx.EventResult { gotShortcut = event; return shortcutResult },
+		Scroll:          func(event gfx.ScrollEvent) gfx.EventResult { gotScroll = event; return scrollResult },
+		ModifierTap:     func(event gfx.ModifierTapEvent) gfx.EventResult { gotTap = event; return tapResult },
+		ModifierRelease: func(event gfx.ModifierReleaseEvent) gfx.EventResult { gotRelease = event; return tapResult },
 	})
 	defer shutdown()
 	supervisor := newSupervisor(worker, reloadwire.PaintRequest{}, reloadwire.CanvasSnapshot{}, io.Discard)
@@ -57,6 +60,9 @@ func TestSupervisorForwardsInputEventsAndResults(t *testing.T) {
 	}
 	if got := config.OnModifierTap(wantTap); got != tapResult || gotTap != wantTap {
 		t.Fatalf("modifier tap = %+v / %+v, want %+v / %+v", got, gotTap, tapResult, wantTap)
+	}
+	if got := config.OnModifierRelease(wantRelease); got != tapResult || gotRelease != wantRelease {
+		t.Fatalf("modifier release = %+v / %+v, want %+v / %+v", got, gotRelease, tapResult, wantRelease)
 	}
 	if gotPointer != wantPointer || gotKey != wantKey || gotShortcut != wantShortcut || gotScroll != wantScroll {
 		t.Fatalf("worker events = (%+v, %+v, %+v, %+v)", gotPointer, gotKey, gotShortcut, gotScroll)

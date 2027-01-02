@@ -244,6 +244,20 @@ func (p *painter) modifierDown(key input.Key, code uint32, modifiers gfx.Modifie
 	}
 }
 
+// modifierReleased reports a modifier that went up, tap or not, and whether
+// rendering state changed.
+func (p *painter) modifierReleased(key input.Key, held gfx.Modifiers) bool {
+	if p.config.OnModifierRelease == nil {
+		return false
+	}
+	response := p.config.OnModifierRelease(gfx.ModifierReleaseEvent{Key: key, Modifiers: held})
+	if p.applyEventResult(response) || response.Repaint {
+		p.repaint()
+		return true
+	}
+	return false
+}
+
 // modifierUp reports the tap of a modifier that went up while it was still a
 // candidate, and whether rendering state changed.
 func (p *painter) modifierUp(code uint32) bool {

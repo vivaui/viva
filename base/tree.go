@@ -66,6 +66,13 @@ type TreeState struct {
 	// so consecutive rows with the same tint form a continuous band. Zero paints
 	// nothing.
 	RowBackground func(i int) gfx.Color
+	// Highlight paints what is under a row's content while it is selected, hovered
+	// or has the keyboard, in place of the tree's rounded fills and focus ring: a
+	// sidebar whose rows are square bands with a bar at the edge of the selected one.
+	// It is called for every row painted. Nil keeps the tree's own look.
+	Highlight func(canvas *gfx.Canvas, row Rect, i int, look TreeHighlight)
+	// Inset is the space before the disclosure of the first level.
+	Inset float32
 	// DisplayDepth maps a row's Depth to the level the tree indents it by, when
 	// the application compresses deep rows to keep their names in view. Depth
 	// stays the tree's structure, which keyboard movement, typeahead and drops
@@ -104,6 +111,13 @@ type TreeState struct {
 	// customKeys leaves the arrow, Home, End and Page keys to the application
 	// (TreeKeys(false)); it is reset by each declaration.
 	customKeys bool
+}
+
+// TreeHighlight is the state of a row a Tree's Highlight paints. A row is hovered
+// while the pointer is on its disclosure too, and Focused only while the keyboard
+// focus is to be shown.
+type TreeHighlight struct {
+	Selected, Hovered, Focused bool
 }
 
 type TreeRow struct {

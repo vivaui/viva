@@ -66,6 +66,8 @@ const (
 	CodeEditorPointBelow
 	// CodeEditorPointAbove paints a downward-pointing triangle above an empty span.
 	CodeEditorPointAbove
+	// CodeEditorSquiggle paints a wavy line below a nonempty span, as for a mistake.
+	CodeEditorSquiggle
 )
 
 // CodeEditorIndicatorLayer paints sorted disjoint UTF-8 byte ranges of Value.
@@ -173,11 +175,15 @@ func (paint *codeDecorationPaint) gutterBar(bounds gfx.Rect, bar CodeEditorGutte
 	}
 }
 
+func (style CodeEditorIndicatorStyle) point() bool {
+	return style == CodeEditorPointBelow || style == CodeEditorPointAbove
+}
+
 func validIndicatorLayer(value string, layer CodeEditorIndicatorLayer) bool {
-	if layer.Style > CodeEditorPointAbove {
+	if layer.Style > CodeEditorSquiggle {
 		return false
 	}
-	point := layer.Style != CodeEditorUnderline
+	point := layer.Style.point()
 	lastStart, lastEnd := -1, -1
 	for _, span := range layer.Spans {
 		if span.Start < 0 || span.End < span.Start || span.End > len(value) ||
@@ -211,7 +217,7 @@ func (paint *codeDecorationPaint) indicatorLayers(layers []CodeEditorIndicatorLa
 			continue
 		}
 		color := decorationColor(layer.Color, editor.disabled)
-		point := layer.Style != CodeEditorUnderline
+		point := layer.Style.point()
 		for index := firstRow; index < len(editor.rows); index++ {
 			y := editor.content.Y + float32(index)*paint.lineHeight - editor.scrollY
 			if y >= editor.content.Y+editor.content.Height {
@@ -256,13 +262,28 @@ func (paint *codeDecorationPaint) indicatorLayers(layers []CodeEditorIndicatorLa
 				if len(carets) != 0 {
 					visual = codeShapedSpans(visual, carets, a-start, b-start)
 					for _, part := range visual {
-						paint.indicatorUnderline(left+part.X, left+part.X+part.Width, y, color)
+						paint.indicatorLine(left+part.X, left+part.X+part.Width, y, color, layer.Style)
 					}
 				} else {
-					paint.indicatorUnderline(left+float32(walker.column(a))*paint.cellWidth, left+float32(walker.column(b))*paint.cellWidth, y, color)
+					paint.indicatorLine(left+float32(walker.column(a))*paint.cellWidth, left+float32(walker.column(b))*paint.cellWidth, y, color, layer.Style)
 				}
 			}
 		}
+	}
+}
+
+func (paint *codeDecorationPaint) indicatorLine(left, right, y float32, color gfx.Color, style CodeEditorIndicatorStyle) {
+	if style != CodeEditorSquiggle {
+		paint.indicatorUnderline(left, right, y, color)
+		return
+	}
+	// A wave in steps of a pixel, with a crest every four.
+	content := paint.editor.content
+	left, right = float32(math.Floor(float64(max(left, content.X)))), min(right, content.X+content.Width)
+	bottom := float32(math.Floor(float64(y + paint.lineHeight - 1)))
+	for x := left; x < right; x++ {
+		rise := [...]float32{0, 1, 2, 1}[int(x-left)%4]
+		paint.canvas.Fill(gfx.Rect{X: x, Y: bottom - rise, Width: 1, Height: 1.4}, color)
 	}
 }
 

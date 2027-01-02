@@ -161,16 +161,18 @@ func TestGroupAddons(t *testing.T) {
 	}
 }
 
-// A value wider than the group scrolls its line, as a standalone field does.
+// A value wider than the group scrolls its line to the caret once the field has the
+// keyboard, as a standalone field does.
 func TestGroupScrollsALongFieldValue(t *testing.T) {
 	long := strings.Repeat("x", 80)
 	var field ui.Field
 	field.SetText(long)
 	var group inputgroup.Group
 	group = *inputgroup.New(&field)
-	_, canvas := open(t, func() {
-		group.View("Long value").FillWidth()
-	})
+	view := func() { group.View("Long value").FillWidth() }
+	page, canvas := open(t, view)
+	canvas.SetInteraction(gfx.ID{}, gfx.ID{}, hit(t, canvas, "Long value").ID, false)
+	draw(page, canvas, view)
 	for _, text := range canvas.Texts() {
 		if text.Value != long {
 			continue

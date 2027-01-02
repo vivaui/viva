@@ -220,7 +220,7 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 	if normalized.Paint != nil || normalized.OnPointer != nil || normalized.TextInput != nil {
 		pointerHandler = painter.pointerEvent
 	}
-	if normalized.Paint != nil || normalized.OnKey != nil || normalized.OnModifierTap != nil || normalized.TextInput != nil {
+	if normalized.Paint != nil || normalized.OnKey != nil || normalized.OnModifierTap != nil || normalized.OnModifierRelease != nil || normalized.TextInput != nil {
 		keyHandler = painter.key
 	}
 	if normalized.Paint != nil || normalized.OnScroll != nil {
@@ -290,7 +290,7 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		EdgeClaimAt:      painter.takesEdgeAt,
 		MaxButtonAt:      painter.maxButtonAt,
 		OnKey:            keyHandler,
-		ModifierTaps:     normalized.OnModifierTap != nil,
+		ModifierTaps:     normalized.OnModifierTap != nil || normalized.OnModifierRelease != nil,
 		OnShortcut:       painter.shortcutHandler(normalized),
 		CaptureMenuKeys:  normalized.CaptureMenuKeys,
 		OnAccessibility:  painter.accessibilityHandler(normalized),

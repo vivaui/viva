@@ -28,6 +28,10 @@ type DialogOptions struct {
 	// applies. The header depends on whether Begin is given a description.
 	FitBody    bool
 	BodyHeight float32
+	// Top is how far the dialog is from the top of the viewport. Zero centers it.
+	Top float32
+	// Backdrop is the scrim over the page, the theme's when zero.
+	Backdrop gfx.Color
 	// ButtonSize sizes the footer's buttons, and the footer with them. The zero
 	// value is ButtonSizeMedium; ButtonSizeSmall makes them as tall as a field.
 	ButtonSize ButtonSize
@@ -207,7 +211,11 @@ func (dialog Dialog) Begin(title, description string) DialogLayout {
 	}
 
 	key := overlayKey(dialog.options.DismissID, dialog.options.CloseID, dialog.options.Scope)
-	beginScrim(dialog.canvas, dialog.theme, key, scrimPresence(dialog.theme, overlayDuration, gfx.EaseCSS), dialog.viewport)
+	backdrop := dialog.options.Backdrop
+	if backdrop == (gfx.Color{}) {
+		backdrop = overlayBackdrop(dialog.theme)
+	}
+	paintScrim(dialog.canvas, key, scrimPresence(dialog.theme, overlayDuration, gfx.EaseCSS), dialog.viewport, backdrop)
 	if !dialog.options.DismissID.IsZero() {
 		dialog.canvas.HitWithOptions(dialog.options.DismissID, dialog.viewport, "Dismiss dialog", gfx.HitOptions{
 			Role: gfx.RoleButton, Disabled: dialog.disabled, SkipFocus: true, Backdrop: true,
@@ -295,7 +303,7 @@ func (dialog Dialog) contentWidth() float32 {
 	return max(min(width, dialog.viewport.Width-32), 0)
 }
 
-// contentBounds centers the dialog. With FitBody its height is the padding
+// contentBounds centers the dialog, or hangs it at Top. With FitBody its height is the padding
 // around it, the header, the footer, BodyHeight, and the gaps Layout leaves
 // between header, body and footer.
 func (dialog Dialog) contentBounds(width, headerHeight float32) gfx.Rect {
@@ -308,6 +316,12 @@ func (dialog Dialog) contentBounds(width, headerHeight float32) gfx.Rect {
 	}
 	if height <= 0 {
 		height = 192
+	}
+	if top := dialog.options.Top; top > 0 {
+		return gfx.Rect{
+			X: dialog.viewport.X + (dialog.viewport.Width-width)/2, Y: dialog.viewport.Y + top,
+			Width: width, Height: max(min(height, dialog.viewport.Height-top-16), 0),
+		}
 	}
 	height = max(min(height, dialog.viewport.Height-32), 0)
 	return gfx.Rect{
@@ -493,8 +507,12 @@ func centerOf(bounds gfx.Rect) gfx.Point {
 // beginScrim paints the scrim behind a modal overlay as its own group, so it
 // fades while the surface in front of it grows.
 func beginScrim(canvas *gfx.Canvas, theme gfx.Theme, key gfx.ID, presence gfx.Presence, viewport gfx.Rect) {
+	paintScrim(canvas, key, presence, viewport, overlayBackdrop(theme))
+}
+
+func paintScrim(canvas *gfx.Canvas, key gfx.ID, presence gfx.Presence, viewport gfx.Rect, backdrop gfx.Color) {
 	canvas.BeginPresence(key, overlayBackdropPart, presence, centerOf(viewport))
-	canvas.Fill(viewport, overlayBackdrop(theme))
+	canvas.Fill(viewport, backdrop)
 	canvas.EndPresence()
 }
 

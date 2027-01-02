@@ -7,6 +7,16 @@ import (
 	"github.com/vivaui/viva/keymap"
 )
 
+// menuTheme is the theme a menu is measured and painted with: the page's, with the
+// text size the menu asked for.
+func menuTheme(m *MenuItems) Theme {
+	theme := m.GetF().Palette
+	if size := m.GetFontSize(); size > 0 {
+		theme = theme.WithFontSize(size)
+	}
+	return theme
+}
+
 // rowExtent is how tall row i is, as size and the page rows' placement both need.
 func rowExtent(m *MenuItems, i int) float32 {
 	row := &m.Items[i]
@@ -21,9 +31,9 @@ func rowExtent(m *MenuItems, i int) float32 {
 	// Both branches size a row by GetRowSize, which RowHeight sets: a dropdown of
 	// the application's own is asked for the same rows the context menu gets.
 	if m.GetContext() {
-		return components.ContextMenuItemHeight(m.GetF().Palette, contextItem(menuItemRow(m, i, false)), m.GetRowSize())
+		return components.ContextMenuItemHeight(menuTheme(m), contextItem(menuItemRow(m, i, false)), m.GetRowSize())
 	}
-	return components.DropdownMenuItemHeightFor(m.GetF().Palette, menuItemRow(m, i, false), m.GetRowSize())
+	return components.DropdownMenuItemHeightFor(menuTheme(m), menuItemRow(m, i, false), m.GetRowSize())
 }
 
 // paintContent calls a content row's painter over its row, inside the menu's clip.
@@ -42,6 +52,10 @@ func paintContent(m *MenuItems, Surface *gfx.Canvas, Palette gfx.Theme, row *Men
 // its row, a layer over.
 func paintAt(m *MenuItems, Surface *gfx.Canvas, Palette *Theme, bounds Rect, layer uint16) {
 	f, scope := m.GetF(), m.GetScope()
+	if m.GetFontSize() > 0 {
+		theme := menuTheme(m)
+		Palette = &theme
+	}
 	m.Scroll.BarID = scope.At(MenuBar)
 	// A submenu is in its root's focus scope, which keeps the keyboard in the chain
 	// and lets the pointer reach every menu of it; Escape and a press outside are
@@ -164,8 +178,7 @@ func contextItem(item components.DropdownMenuItem) components.ContextMenuItem {
 
 // size is the menu's: as wide as its widest row and as tall as its rows.
 func menuSize(m *MenuItems) (width, height float32) {
-	f := m.GetF()
-	theme := &f.Palette
+	f, theme := m.GetF(), menuTheme(m)
 	width, height = m.MinWidth(), 2*base.DropdownMenuPadding
 	inset := hasIconRow(m)
 	for i := range m.Items {
@@ -177,12 +190,12 @@ func menuSize(m *MenuItems) (width, height float32) {
 			row := menuItemRow(m, i, inset)
 			if m.GetContext() {
 				if f.Surface != nil {
-					width = max(width, components.ContextMenuItemWidth(f.Surface, *theme, contextItem(row)))
+					width = max(width, components.ContextMenuItemWidth(f.Surface, theme, contextItem(row)))
 				}
 				continue
 			}
 			if f.Surface != nil {
-				width = max(width, components.DropdownMenuItemWidth(f.Surface, *theme, row))
+				width = max(width, components.DropdownMenuItemWidth(f.Surface, theme, row))
 			}
 		}
 	}
@@ -215,7 +228,7 @@ func hasIcon(icon gfx.Icon) bool { return icon.HasContent() }
 func menuItemRow(m *MenuItems, i int, inset bool) components.DropdownMenuItem {
 	row := &m.Items[i]
 	item := components.DropdownMenuItem{ID: m.GetScope().At(MenuRowsPart + i), Label: row.Label, Mnemonic: row.GetMnemonic(), Description: row.GetDescription(), Disabled: row.GetDisabled(), Icon: row.GetIcon(), TrailingWidth: row.GetTrailingWidth()}
-	item.Inset = inset && !hasIcon(item.Icon)
+	item.Inset = inset && !hasIcon(item.Icon) && !row.GetFlush()
 	if row.GetDestructive() {
 		item.Variant = components.DropdownMenuItemDestructive
 	}

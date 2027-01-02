@@ -66,11 +66,13 @@ type ScrollState struct {
 	trackSeen       float32
 	lazy            bool           // Box.Lazy: an Each directly inside declares only the rows near the view
 	contentDragY    float32        // the last pointer Y while the content is held
+	top             float32        // where the area itself was then, less its padding
 	contentTop      float32        // where the top of the content was at the last layout, in canvas coordinates
 	follow          bool           // Box.Follow: keep the area at its end while the user has not left it
 	detached        bool           // follow is set and the user scrolled up
 	toEnd           bool           // ScrollToEnd was called and no layout has honored it yet
 	sideways        bool           // Box.Sideways: the area scrolls left and right too
+	wheelSideways   bool           // Box.WheelSideways: the vertical wheel moves it left and right
 	bars            bool           // Box.Scrollbars: the area draws its own scrollbars
 	barsAlways      bool           // AlwaysScrollbars: they stay drawn at rest
 	dragging        bool           // a press on one of the area's scrollbars has the pointer
@@ -380,21 +382,27 @@ func (s *ScrollState) canScroll(dx, dy float32) bool {
 }
 
 // wheelSteps is how far a scroll event moves the area, right and down. A Sideways area
-// takes the wheel with Shift held, and no horizontal delta, as a horizontal wheel.
+// takes the wheel with Shift held, and no horizontal delta, as a horizontal wheel, and
+// one declared WheelSideways takes every vertical delta that way.
 func (s *ScrollState) wheelSteps(event gfx.ScrollEvent) (dx, dy float32) {
 	if event.Pages != 0 {
 		// The system asks for whole screens: the area moves one of its own, not
 		// one of the window's, which the event's delta is measured in.
-		if s.sideways && event.DeltaX == 0 && event.Modifiers&gfx.ModifierShift != 0 {
+		if s.sideways && event.DeltaX == 0 && s.turnsWheel(event) {
 			return event.StepYIn(1, s.ViewportWidth), 0
 		}
 		return event.StepXIn(1, s.ViewportWidth), event.StepYIn(1, s.Viewport)
 	}
 	dx, dy = event.DeltaX, event.DeltaY
-	if s.sideways && dx == 0 && event.Modifiers&gfx.ModifierShift != 0 {
+	if s.sideways && dx == 0 && s.turnsWheel(event) {
 		dx, dy = dy, 0
 	}
 	return wheelStep(dx, event.Precise), wheelStep(dy, event.Precise)
+}
+
+// turnsWheel reports whether a vertical wheel moves the area sideways.
+func (s *ScrollState) turnsWheel(event gfx.ScrollEvent) bool {
+	return s.wheelSideways || event.Modifiers&gfx.ModifierShift != 0
 }
 
 // wheelStep is how far a wheel delta scrolls: a mouse wheel notch moves at least a
@@ -833,7 +841,7 @@ func (f *Frame) ScrollArea(ID gfx.ID) Box {
 		state.advanceWheel(f.Surface)
 	}
 	state.smoothWheel = false
-	state.ID, state.follow, state.sideways, state.bars, state.barSize = ID, false, false, false, 0
+	state.ID, state.follow, state.sideways, state.wheelSideways, state.bars, state.barSize = ID, false, false, false, false, 0
 	state.barStyle = ScrollBarStyle{}
 	state.contentInset = gfx.Insets{}
 	state.lazy = false
@@ -896,6 +904,17 @@ func (b Box) Sideways() Box {
 	b.N().markAttr(attrScroll)
 	if s := b.areaState(); s != nil {
 		s.sideways = true
+	}
+	return b
+}
+
+// WheelSideways makes a scroll area Sideways and has an ordinary vertical wheel move it
+// left and right, as a strip of tabs or thumbnails that has nothing above or below it
+// scrolls. At either end the wheel goes on to what the area is in.
+func (b Box) WheelSideways() Box {
+	b.Sideways()
+	if s := b.areaState(); s != nil {
+		s.wheelSideways = true
 	}
 	return b
 }
@@ -1057,7 +1076,8 @@ func (f *Frame) reportScrolls() {
 		s := f.Exts[n.Ext].scrollState
 		is, ie := f.scrollInset(n, AxisY)
 		s.Content, s.Viewport = n.Content, max(n.Rect.Height-is-ie, 0)
-		s.contentTop = n.Rect.Y + is - n.Scroll
+		s.top = n.Rect.Y + is
+		s.contentTop = s.top - n.Scroll
 		if s.pinned() {
 			s.Offset = s.Max()
 			s.toEnd = false

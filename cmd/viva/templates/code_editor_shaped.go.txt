@@ -129,6 +129,9 @@ func (editor *CodeEditor) trimShapedRows() {
 func (editor *CodeEditor) measureShapedRow(row codeRow) codeShapedRow {
 	s := editor.shaping
 	source := editor.text[row.start:row.end]
+	if editor.hasInlays(int(row.start), int(row.end)) {
+		return codeShapedRow{} // hints are laid out on the grid
+	}
 	// The representation table applies only to rows that contain one of its
 	// characters. Tab expansion alone can still be mapped to source graphemes.
 	if row.shown >= 0 && len(editor.reps) != 0 {
@@ -693,7 +696,7 @@ func (paint *codePaint) shapedText(row codeRow, value string, bounds gfx.Rect, c
 				}
 				inSelection = selection < len(paint.selectionRanges) && paint.selectionRanges[selection].Start < to
 			}
-			if inSelection {
+			if inSelection && paint.selectionForeground.Alpha > 0 {
 				color = paint.selectionForeground
 			}
 		}

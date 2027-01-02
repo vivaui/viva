@@ -64,6 +64,7 @@ type ListRow = base.ListRow
 type TextLink = base.TextLink
 type ListState = base.ListState
 type Look = base.Look
+type MenuEntry = base.MenuEntry
 type MenuItem = base.MenuItem
 type MenuItemParts = base.MenuItemParts
 type MenuItems = base.MenuItems
@@ -170,6 +171,8 @@ type Var[T any] = base.Var[T]
 type Computed[T comparable] = base.Computed[T]
 type TooltipSide = base.TooltipSide
 type TreeDrop = base.TreeDrop
+
+type TreeHighlight = base.TreeHighlight
 type TreeMove = base.TreeMove
 type TreeNode = base.TreeNode
 type TreeRow = base.TreeRow

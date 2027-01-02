@@ -188,6 +188,14 @@ func (client *Client) ModifierTap(ctx context.Context, event gfx.ModifierTapEven
 	return decodeEventResult(payload)
 }
 
+func (client *Client) ModifierRelease(ctx context.Context, event gfx.ModifierReleaseEvent) (gfx.EventResult, error) {
+	payload, err := client.request(ctx, messageModifierRelease, encodeModifierReleaseEvent(event))
+	if err != nil {
+		return gfx.EventResult{}, err
+	}
+	return decodeEventResult(payload)
+}
+
 func (client *Client) TextInput(ctx context.Context, context window.TextInputContext) (TextInputSnapshot, error) {
 	payload, err := client.request(ctx, messageTextInput, encodeTextInputContext(context))
 	if err != nil {
