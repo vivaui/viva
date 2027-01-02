@@ -35,6 +35,11 @@ type gtkClipboards struct {
 	setWithData  func(clipboard, targets uintptr, count uint32, get, clear, data uintptr) int32
 	selectionSet func(data, kind uintptr, format int32, bytes *byte, length int32)
 	selectionGet func(data uintptr) uintptr
+	// Reading a target GTK has no call of its own for, such as text/html.
+	waitContents    func(clipboard, target uintptr) uintptr
+	selectionData   func(data uintptr) uintptr
+	selectionLength func(data uintptr) int32
+	selectionFree   func(data uintptr)
 
 	clipboard, primary uintptr
 	display            uintptr
@@ -77,6 +82,12 @@ func (a *gtkApplication) clipboardAPI() (*gtkClipboards, error) {
 			!g.lookup(&c.selectionSet, "gtk_selection_data_set") ||
 			!g.lookup(&c.selectionGet, "gtk_selection_data_get_target") {
 			c.setWithData, c.selectionSet, c.selectionGet = nil, nil, nil
+		}
+		if !g.lookup(&c.waitContents, "gtk_clipboard_wait_for_contents") ||
+			!g.lookup(&c.selectionData, "gtk_selection_data_get_data") ||
+			!g.lookup(&c.selectionLength, "gtk_selection_data_get_length") ||
+			!g.lookup(&c.selectionFree, "gtk_selection_data_free") {
+			c.waitContents, c.selectionData, c.selectionLength, c.selectionFree = nil, nil, nil, nil
 		}
 		c.ok = true
 	}
@@ -130,6 +141,12 @@ func (a *gtkApplication) installHooks() {
 		setClipboardText: func(value string) (err error) {
 			if e := a.onMain(func() { err = a.writeText(false, value) }); e != nil {
 				return e
+			}
+			return
+		},
+		clipboardHTML: func() (html string, err error) {
+			if e := a.onMain(func() { html, err = a.readHTML() }); e != nil {
+				return "", e
 			}
 			return
 		},
@@ -229,6 +246,30 @@ func (a *gtkApplication) readText(primary bool) (string, error) {
 	}
 	defer a.g.gFree(text)
 	return goString(text), nil
+}
+
+func (a *gtkApplication) readHTML() (string, error) {
+	c, err := a.clipboardAPI()
+	if err != nil {
+		return "", err
+	}
+	if c.waitContents == nil {
+		return "", ErrUnsupported
+	}
+	name := cString("text/html")
+	contents := c.waitContents(c.clipboard, c.atomIntern(&name[0], 0))
+	if contents == 0 {
+		return "", nil
+	}
+	defer c.selectionFree(contents)
+	data, length := c.selectionData(contents), int(c.selectionLength(contents))
+	if data == 0 || length <= 0 {
+		return "", nil
+	}
+	if length > maxClipboardBytes {
+		return "", fmt.Errorf("linux: clipboard html exceeds 64 MiB")
+	}
+	return platform.ClipboardHTMLText(unsafe.Slice((*byte)(unsafePointer(data)), length)), nil
 }
 
 func (a *gtkApplication) writeText(primary bool, value string) error {

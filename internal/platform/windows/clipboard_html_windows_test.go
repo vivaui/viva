@@ -84,11 +84,18 @@ func TestSetClipboardHTMLRoundTrip(t *testing.T) {
 		t.Fatalf("the CF_HTML block does not carry the html: %q", block)
 	}
 
+	if got, err := ClipboardHTML(); err != nil || got != html {
+		t.Fatalf("rich flavour = %q, %v, want %q", got, err, html)
+	}
+
 	// Another copy replaces the pair, as every write clears the clipboard.
 	if err := SetClipboardText("plain again"); err != nil {
 		t.Fatal(err)
 	}
 	if available, _, _ := clipboardFormatAvailable.Call(registeredHTMLFormat()); available != 0 {
 		t.Fatal("a plain copy left a rich flavour behind")
+	}
+	if got, err := ClipboardHTML(); err != nil || got != "" {
+		t.Fatalf("after a plain copy: html = %q, %v", got, err)
 	}
 }

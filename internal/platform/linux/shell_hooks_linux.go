@@ -17,6 +17,7 @@ type desktopHooks struct {
 	clipboardText             func() (string, error)
 	setClipboardText          func(string) error
 	setSensitiveClipboardText func(string) (func() (bool, error), error)
+	clipboardHTML             func() (string, error)
 	setClipboardHTML          func(html, alt string) error
 	hasClipboardImage         func() bool
 	clipboardImagePNG         func() ([]byte, error)
