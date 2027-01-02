@@ -42,12 +42,21 @@ type Column struct {
 	// Icon marks the column before its title, in IconColor.
 	Icon      *gfx.Icon
 	IconColor gfx.Color
+	// Marks are icons before the buttons that tell what holds for the column, such
+	// as a filter in effect. A press on one is a press on the heading.
+	Marks []HeaderMark
 	// Buttons are at the end of the title line; Spec.PressButton hears of a press.
 	Buttons []HeaderButton
 	// Hint is what a tooltip over the heading shows.
 	Hint string
 	// Fill and Outline mark the heading, such as one that a search has found.
 	Fill, Outline gfx.Color
+}
+
+// HeaderMark is an icon in a column's heading, in a color of its own.
+type HeaderMark struct {
+	Icon  *gfx.Icon
+	Color gfx.Color
 }
 
 // HeaderButton is a small button in a column's heading: to sort by it, to filter it.
