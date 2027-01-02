@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
+
+	"github.com/vivaui/viva/internal/platform"
 )
 
 // SetClipboardHTML writes html as the clipboard's registered "HTML Format"
@@ -42,6 +45,47 @@ func SetClipboardHTML(html, alt string) error {
 		return err
 	}
 	return registeredSetClipboardHTML(block)
+}
+
+// ClipboardHTML reads the fragment of the clipboard's "HTML Format", "" when it
+// holds none.
+func ClipboardHTML() (string, error) {
+	format := registeredHTMLFormat()
+	if format == 0 {
+		return "", fmt.Errorf("windows: register clipboard format failed")
+	}
+	lockClipboardThread()
+	defer unlockClipboardThread()
+	if available, _, _ := clipboardFormatAvailable.Call(format); available == 0 {
+		return "", nil
+	}
+	// Another program may hold the clipboard for a moment while it writes.
+	var opened uintptr
+	var callErr error
+	for attempt := 0; attempt < 5; attempt++ {
+		if opened, _, callErr = openClipboard.Call(0); opened != 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if opened == 0 {
+		return "", windowsCallError("open clipboard", callErr)
+	}
+	defer closeClipboard.Call()
+	handle, _, callErr := clipboardData.Call(format)
+	if handle == 0 {
+		return "", windowsCallError("read clipboard html", callErr)
+	}
+	size, _, _ := globalSize.Call(handle)
+	if size == 0 || size > maxClipboardBytes {
+		return "", fmt.Errorf("windows: invalid clipboard html size %d", size)
+	}
+	memory, _, callErr := globalLock.Call(handle)
+	if memory == 0 {
+		return "", windowsCallError("lock clipboard html", callErr)
+	}
+	defer globalUnlock.Call(handle)
+	return platform.CFHTMLFragment(unsafe.Slice((*byte)(pointer(memory)), int(size))), nil
 }
 
 // registeredSetClipboardHTML puts the CF_HTML block of a rich copy on the open

@@ -27,6 +27,7 @@ type codeShaping struct {
 	tabWidth   int
 	wrap       bool
 	rows       map[int32]codeShapedRow
+	shifted    []int32
 	rowBytes   int
 	rowLimit   int
 	caretRow   int32
@@ -79,6 +80,44 @@ func (editor *CodeEditor) configureShaping(canvas *gfx.Canvas, snapshot CodeEdit
 	}
 	if s.hitValid && s.hit.Offset != snapshot.Caret {
 		s.hitValid = false
+	}
+}
+
+// refit keeps rows outside the edited logical lines. A wrap may depend on
+// direction controls elsewhere in its paragraph, so drop that whole paragraph.
+// A row label can be a substring of the previous document. Rebind plain
+// substrings to the new snapshot so a single visible row cannot pin it.
+func (s *codeShaping) refit(value string, from, oldTo int) {
+	delta := int32(len(value) - len(s.value))
+	s.value = value
+	s.hitValid = false
+	s.paragraphs = [2]codeShapedParagraph{{start: -1}, {start: -1}}
+	s.shifted = s.shifted[:0]
+	for at, row := range s.rows {
+		if int(at) >= from && int(at) <= oldTo {
+			delete(s.rows, at)
+			s.rowBytes -= row.bytes
+			continue
+		}
+		next := at
+		if int(at) > oldTo && delta != 0 {
+			next += delta
+			s.shifted = append(s.shifted, at)
+		}
+		if n := len(row.value); n != 0 && n <= len(value)-int(next) && value[next:int(next)+n] == row.value {
+			row.value = value[next : int(next)+n]
+			s.rows[at] = row
+		}
+	}
+	// Move from the far end on insertion, from the near end on deletion.
+	// The new offsets can coincide with another cached row's old key.
+	slices.Sort(s.shifted)
+	if delta > 0 {
+		slices.Reverse(s.shifted)
+	}
+	for _, at := range s.shifted {
+		s.rows[at+delta] = s.rows[at]
+		delete(s.rows, at)
 	}
 }
 

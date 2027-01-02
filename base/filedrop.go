@@ -32,6 +32,7 @@ type FileDropState struct {
 	node     int32
 	declared bool
 	over     bool
+	x, y     float32
 	files    []gfx.FileDropFile
 	paths    []string
 }
@@ -58,6 +59,9 @@ func (b Box) DropFiles(state *FileDropState) Box {
 
 // Over reports whether files dragged from the system are over the area.
 func (s *FileDropState) Over() bool { return s.over }
+
+// Position is the point of the page the last drop landed on.
+func (s *FileDropState) Position() (x, y float32) { return s.x, s.y }
 
 // Dropped returns the files dropped on the area, and their paths where the
 // platform has them, and forgets them: it returns nothing until the next drop.
@@ -125,6 +129,7 @@ func (p *Page) onFileDrop(event gfx.FileDropEvent) gfx.EventResult {
 		result.Handled = true
 		if event.Phase == gfx.FileDropDrop {
 			taken.files, taken.paths = event.Files, event.Paths
+			taken.x, taken.y = event.X, event.Y
 			result.Repaint = true
 		}
 		return result

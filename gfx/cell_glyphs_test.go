@@ -232,6 +232,28 @@ func TestReplaceCellGlyphs(t *testing.T) {
 	}
 }
 
+// Ordinary rows need no geometry, even on a cold font cache. A glyph at the
+// end of a mixed row must still be placed at its original column.
+func TestCellGlyphGeometrySkipsPlainRowMetrics(t *testing.T) {
+	var canvas Canvas
+	plain := blockLine(&canvas, "status 中文 👋", 8, Color{Alpha: 1})
+	mixed := blockLine(&canvas, "ab█", 8, Color{Alpha: 1})
+	calls := 0
+	canvas.SetCellMeasurer(func(float32, MonoFace) (float32, float32) {
+		calls++
+		return 8, 19
+	})
+	scratch := CellGlyphShapes{Rectangles: []Rectangle{{Layer: 1}}}
+	got := canvas.CellGlyphGeometry(scratch, plain)
+	if calls != 0 || len(got.Rectangles) != 1 || got.Rectangles[0].Layer != 1 || len(got.Triangles) != 0 {
+		t.Fatalf("plain line measured %d times or changed existing shapes: %+v", calls, got)
+	}
+	got = canvas.CellGlyphGeometry(got, mixed)
+	if calls == 0 || len(got.Rectangles) != 2 || got.Rectangles[1].Bounds.X != 19 {
+		t.Fatalf("missing or misplaced trailing block: %+v", got)
+	}
+}
+
 func TestFittedBidiRunKeepsCellGlyphsInShapedText(t *testing.T) {
 	value := "aאב█"
 	run := TextRun{Bytes: int32(len(value)), Cells: 4, Ligatures: true, Color: Color{Alpha: 1}}

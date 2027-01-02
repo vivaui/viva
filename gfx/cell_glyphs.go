@@ -406,6 +406,11 @@ func (canvas *Canvas) CellGlyphGeometry(dst CellGlyphShapes, text Text) CellGlyp
 	if text.CellWidth <= 0 || text.Bounds.Width <= 0 || text.Bounds.Height <= 0 {
 		return dst
 	}
+	// Most grid rows contain only font glyphs. Check before measuring the
+	// face or visiting every run to build geometry that would be empty.
+	if text.RunCount == 0 || !hasCellGlyph(text.Value) {
+		return dst
+	}
 	line := canvas.cellLine(text)
 	canvas.eachCellGlyph(text, func(column, cells int32, r rune, color Color) {
 		at, metrics := line.cellAt(column, cells)

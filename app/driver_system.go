@@ -107,6 +107,14 @@ func driverClipboardText() (string, error, bool) {
 	return system.driver.clipboard, nil, true
 }
 
+func driverClipboardHTML() (string, error, bool) {
+	system := activeDriverSystem.Load()
+	if system == nil {
+		return "", nil, false
+	}
+	return system.clipboardHTML, nil, true
+}
+
 func driverSetClipboardText(value string) (error, bool) {
 	_, err, handled := driverSetClipboardTextWithSequence(value)
 	return err, handled
