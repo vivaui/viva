@@ -14,6 +14,10 @@ static inline VivaStatus viva_control(VivaCall call, VivaCtx ctx, const VivaCont
     return call(ctx, VIVA_OP_CONTROL, control, state);
 }
 
+static inline VivaStatus viva_control_ex(VivaCall call, VivaCtx ctx, const VivaControlArgsEx *control, uint32_t *state) {
+    return call(ctx, VIVA_OP_CONTROL_EX, control, state);
+}
+
 static inline VivaStatus viva_text_field(VivaCall call, VivaCtx ctx, const VivaTextInputArgs *input, VivaInputState *state) {
     return call(ctx, VIVA_OP_TEXT_FIELD, input, state);
 }
@@ -48,6 +52,10 @@ static inline VivaStatus viva_clipboard_set(VivaCall call, VivaCtx ctx, const Vi
 
 static inline VivaStatus viva_clipboard_get(VivaCall call, VivaCtx ctx, const VivaClipboardArgs *clip, VivaClipboardText *out) {
     return call(ctx, VIVA_OP_CLIPBOARD_GET, clip, out);
+}
+
+static inline VivaStatus viva_clipboard_image(VivaCall call, VivaCtx ctx, const VivaClipboardImageArgs *clip, VivaClipboardImage *out) {
+    return call(ctx, VIVA_OP_CLIPBOARD_IMAGE, clip, out);
 }
 
 `

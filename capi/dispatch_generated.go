@@ -29,6 +29,7 @@ const (
 	opKey                = uint32(64)
 	opFocus              = uint32(65)
 	opControl            = uint32(66)
+	opControlEx          = uint32(302)
 	opAfter              = uint32(67)
 	opCancelAfter        = uint32(68)
 	opTooltip            = uint32(160)
@@ -42,6 +43,7 @@ const (
 	opDropTarget         = uint32(168)
 	opMemo               = uint32(224)
 	opDraw               = uint32(192)
+	opDrawEx             = uint32(303)
 	opTreeCreate         = uint32(256)
 	opTreeRelease        = uint32(257)
 	opTreeSetNodes       = uint32(258)
@@ -89,6 +91,27 @@ const (
 	opTableFocus         = uint32(278)
 	opTableChosen        = uint32(279)
 	opMarkdown           = uint32(280)
+	opPaintClip          = uint32(281)
+	opPaintUnclip        = uint32(282)
+	opPaintTextRuns      = uint32(283)
+	opMonoCellSize       = uint32(284)
+	opRequestFrameIn     = uint32(285)
+	opTheme              = uint32(286)
+	opPaintTexture       = uint32(300)
+	opClipboardImage     = uint32(287)
+	opTextWidth          = uint32(288)
+	opTextCaret          = uint32(289)
+	opTextHit            = uint32(290)
+	opTextSelection      = uint32(291)
+	opTextWrap           = uint32(292)
+	opKeymapFromKey      = uint32(293)
+	opKeymapFromPointer  = uint32(294)
+	opKeymapParse        = uint32(295)
+	opKeymapValid        = uint32(296)
+	opKeymapLabel        = uint32(297)
+	opKeymapName         = uint32(298)
+	opKeymapKeycaps      = uint32(299)
+	opPaintGrid          = uint32(301)
 )
 
 // dispatchThread is the one entry a plugin calls for everything it declares. Both
@@ -141,7 +164,9 @@ func dispatchThread(ctx uint64, op uint32, args, out unsafe.Pointer, callerThrea
 	case opFocus:
 		return apiFocus(ctx, args, callerThread)
 	case opControl:
-		return apiControl(ctx, args, out, callerThread)
+		return apiControl(ctx, args, out, callerThread, false)
+	case opControlEx:
+		return apiControl(ctx, args, out, callerThread, true)
 	case opAfter:
 		return apiAfter(args, out)
 	case opCancelAfter:
@@ -167,7 +192,9 @@ func dispatchThread(ctx uint64, op uint32, args, out unsafe.Pointer, callerThrea
 	case opMemo:
 		return apiMemo(ctx, args, callerThread)
 	case opDraw:
-		return apiDraw(ctx, args, callerThread)
+		return apiDraw(ctx, args, callerThread, false)
+	case opDrawEx:
+		return apiDraw(ctx, args, callerThread, true)
 	case opTreeCreate:
 		return apiTreeCreate(ctx, args, out, callerThread)
 	case opTreeRelease:
@@ -262,6 +289,48 @@ func dispatchThread(ctx uint64, op uint32, args, out unsafe.Pointer, callerThrea
 		return apiTableChosen(ctx, args, out, callerThread)
 	case opMarkdown:
 		return apiMarkdown(ctx, args, out, callerThread)
+	case opPaintClip:
+		return apiPaintClip(ctx, args, callerThread)
+	case opPaintUnclip:
+		return apiPaintUnclip(ctx, args, callerThread)
+	case opPaintTextRuns:
+		return apiPaintTextRuns(ctx, args, callerThread)
+	case opMonoCellSize:
+		return apiMonoCellSize(ctx, args, out, callerThread)
+	case opRequestFrameIn:
+		return apiRequestFrameIn(ctx, args, callerThread)
+	case opTheme:
+		return apiTheme(ctx, args, out, callerThread)
+	case opPaintTexture:
+		return apiPaintTexture(ctx, args, callerThread)
+	case opClipboardImage:
+		return apiClipboardImage(ctx, args, out, callerThread)
+	case opTextWidth:
+		return apiTextWidth(ctx, args, out, callerThread)
+	case opTextCaret:
+		return apiTextCaret(ctx, args, out, callerThread)
+	case opTextHit:
+		return apiTextHit(ctx, args, out, callerThread)
+	case opTextSelection:
+		return apiTextSelection(ctx, args, out, callerThread)
+	case opTextWrap:
+		return apiTextWrap(ctx, args, out, callerThread)
+	case opKeymapFromKey:
+		return apiKeymapFromKey(ctx, args, out, callerThread)
+	case opKeymapFromPointer:
+		return apiKeymapFromPointer(ctx, args, out, callerThread)
+	case opKeymapParse:
+		return apiKeymapParse(ctx, args, out, callerThread)
+	case opKeymapValid:
+		return apiKeymapValid(ctx, args, out, callerThread)
+	case opKeymapLabel:
+		return apiKeymapLabel(ctx, args, out, callerThread)
+	case opKeymapName:
+		return apiKeymapName(ctx, args, out, callerThread)
+	case opKeymapKeycaps:
+		return apiKeymapKeycaps(ctx, args, out, callerThread)
+	case opPaintGrid:
+		return apiPaintGrid(ctx, args, callerThread)
 	default:
 		stats.rejectedInvalid.Add(1)
 		return statusInvalidArg

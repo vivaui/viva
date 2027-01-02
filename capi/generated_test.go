@@ -127,7 +127,7 @@ func TestIncompatiblePluginBuildRejected(t *testing.T) {
 		{name: "minor", major: 1, minor: 2, build: 1, size: 48, want: "ABI minor"},
 		{name: "build id", major: 1, minor: 1, build: 2, size: 48, want: "build id"},
 		{name: "truncated table", major: 1, minor: 1, build: 1, size: 40, want: "plugin table is 40 bytes"},
-		{name: "feature", major: 1, minor: 1, build: 1, size: 48, features: 1 << 1, want: "host features"},
+		{name: "feature", major: 1, minor: 1, build: 1, size: 48, features: 1 << 3, want: "host features"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			resetPluginHeader(t)

@@ -112,6 +112,12 @@ var Whitelist = assemble(
 	layoutChildren,
 	table,
 	markdownSpec,
+	pointer,
+	paintExt,
+	textInput,
+	textMeasure,
+	keymap,
+	paintGrid,
 )
 
 func assemble(modules ...Spec) Spec {
