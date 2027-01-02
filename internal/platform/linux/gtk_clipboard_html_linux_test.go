@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"syscall"
 	"testing"
+	"unsafe"
 )
 
 // The rich pair is an optional GTK capability, like the file list: without
@@ -51,4 +52,43 @@ func TestGTKClipboardHTMLWriteReportsUnsupportedWithoutSetWithData(t *testing.T)
 	if err := SetClipboardText("hello again"); err != nil || textWrites != 2 {
 		t.Fatalf("rich writes broke text writes: error=%v writes=%d", err, textWrites)
 	}
+}
+
+func TestGTKClipboardHTMLRead(t *testing.T) {
+	runtime.LockOSThread()
+	t.Cleanup(runtime.UnlockOSThread)
+	previousClipboards, previousHooks := clipboards, shellHooks.Load()
+	t.Cleanup(func() {
+		clipboards = previousClipboards
+		shellHooks.Store(previousHooks)
+	})
+	target := ""
+	clipboards = gtkClipboards{ok: true, clipboard: 17, atomIntern: func(name *byte, _ int32) uintptr {
+		target = goString(uintptr(unsafe.Pointer(name)))
+		return 5
+	}}
+	application := &gtkApplication{mainThread: syscall.Gettid()}
+	application.installHooks()
+	if _, err := ClipboardHTML(); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("GTK without contents reads returned %v, want ErrUnsupported", err)
+	}
+	page := []byte("<b>加粗</b>\x00")
+	contents, freed := uintptr(0), 0
+	clipboards.waitContents = func(clipboard, atom uintptr) uintptr {
+		if clipboard != 17 || atom != 5 || target != "text/html" {
+			t.Fatalf("asked clipboard %d for %q", clipboard, target)
+		}
+		return contents
+	}
+	clipboards.selectionData = func(uintptr) uintptr { return uintptr(unsafe.Pointer(&page[0])) }
+	clipboards.selectionLength = func(uintptr) int32 { return int32(len(page)) }
+	clipboards.selectionFree = func(uintptr) { freed++ }
+	if html, err := ClipboardHTML(); err != nil || html != "" || freed != 0 {
+		t.Fatalf("a clipboard without html gave %q, %v, freed %d", html, err, freed)
+	}
+	contents = 9
+	if html, err := ClipboardHTML(); err != nil || html != "<b>加粗</b>" || freed != 1 {
+		t.Fatalf("html = %q, %v, freed %d", html, err, freed)
+	}
+	runtime.KeepAlive(page)
 }

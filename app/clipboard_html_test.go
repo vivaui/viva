@@ -22,6 +22,9 @@ func TestDriverSetClipboardHoldsBothFlavours(t *testing.T) {
 	if err := SetClipboardHTML(html, alt); err != nil {
 		t.Fatal(err)
 	}
+	if got, err := ClipboardHTML(); err != nil || got != html {
+		t.Fatalf("read %q, %v; want %q", got, err, html)
+	}
 	if got := driver.ClipboardHTML(); got != html {
 		t.Fatalf("driver html = %q, want %q", got, html)
 	}

@@ -35,3 +35,16 @@ func SetClipboardHTML(html, alt string) error {
 	}
 	return nativeSetClipboardHTML(html, alt)
 }
+
+// ClipboardHTML is the rich flavour of what the system clipboard holds, "" when
+// it holds none: the flavour SetClipboardHTML writes, as another application
+// left it. It is that application's markup, a whole document or a fragment with
+// whatever styles and scripts it carries, so treat it as untrusted input and
+// fall back to ClipboardText when it has nothing of use. The Web target cannot
+// answer a synchronous read and returns ErrAsyncRequired.
+func ClipboardHTML() (string, error) {
+	if value, err, handled := driverClipboardHTML(); handled {
+		return value, err
+	}
+	return nativeClipboardHTML()
+}

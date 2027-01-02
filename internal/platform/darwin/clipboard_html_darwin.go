@@ -42,12 +42,20 @@ func putPrivatePasteboardHTML(name, html, alt string) error {
 	return putPasteboardHTML(cName, html, alt)
 }
 
+// ClipboardHTML reads public.html from the general pasteboard, "" when it holds
+// none.
+func ClipboardHTML() (string, error) { return pasteboardHTML(nil) }
+
 func privatePasteboardHTML(name string) (string, error) {
 	cName := C.CString(name)
 	defer C.free(unsafe.Pointer(cName))
+	return pasteboardHTML(cName)
+}
+
+func pasteboardHTML(name *C.char) (string, error) {
 	var value *C.char
 	var nativeError *C.char
-	if C.viva_system_pasteboard_html(cName, &value, &nativeError) != 0 {
+	if C.viva_system_pasteboard_html(name, &value, &nativeError) != 0 {
 		return "", systemError("read pasteboard html", nativeError)
 	}
 	defer C.viva_system_free(unsafe.Pointer(value))
