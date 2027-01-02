@@ -41,7 +41,15 @@ type Label struct {
 	Image  bool
 	Radius float32
 	Fade   float32
+	// Turned marks a picture of SourceWidth by SourceHeight pixels drawn into the
+	// parallelogram of Turn. X, Y, Width and Height are then the box around it.
+	Turned bool
+	Turn   Turn
 }
+
+// Turn is where a turned picture lands, in device pixels: its top left corner from
+// the corner of the label's box, and its top and left edges from there.
+type Turn struct{ X, Y, AcrossX, AcrossY, DownX, DownY float32 }
 
 // Span is a range of device columns [From, To) of an LCD label's picture that
 // is text of one color. Its coverage is the same for every color, so one
@@ -219,6 +227,10 @@ func drawLabel(c *Canvas, damage render.Scissor, l *Label) {
 	if l.Image && l.Fade >= 1 {
 		return
 	}
+	if l.Turned {
+		drawTurnedLabel(c, area, l)
+		return
+	}
 	if l.SourceWidth > 0 {
 		drawScaledBitmap(c, area, l)
 		return
@@ -274,6 +286,44 @@ func drawScaledBitmap(canvas *Canvas, area render.Scissor, label *Label) {
 				sample[channel] = (top*(1-weightY) + bottom*weightY) * (1.0 / 255)
 			}
 			over(canvas.Pix, y*canvas.Stride+x*4, sample[2]*mask, sample[1]*mask, sample[0]*mask, sample[3]*mask)
+		}
+	}
+}
+
+// drawTurnedLabel composites a premultiplied picture into a parallelogram, each
+// pixel of it from the four of the picture that are around where it falls.
+func drawTurnedLabel(c *Canvas, area render.Scissor, l *Label) {
+	width, height, t := l.SourceWidth, l.SourceHeight, l.Turn
+	det := float64(t.AcrossX*t.DownY - t.AcrossY*t.DownX)
+	if det == 0 || width <= 0 || height <= 0 || l.Stride < width*4 || len(l.Pix) < (height-1)*l.Stride+width*4 {
+		return
+	}
+	// Around the picture there is nothing.
+	at := func(x, y, channel int) float32 {
+		if x < 0 || y < 0 || x >= width || y >= height {
+			return 0
+		}
+		return float32(l.Pix[y*l.Stride+x*4+channel])
+	}
+	for y := area.Top; y < area.Bottom; y++ {
+		for x := area.Left; x < area.Right; x++ {
+			px, py := float64(x-l.X)+0.5-float64(t.X), float64(y-l.Y)+0.5-float64(t.Y)
+			u := (px*float64(t.DownY) - py*float64(t.DownX)) / det * float64(width)
+			v := (py*float64(t.AcrossX) - px*float64(t.AcrossY)) / det * float64(height)
+			if u <= -0.5 || v <= -0.5 || u >= float64(width)+0.5 || v >= float64(height)+0.5 {
+				continue
+			}
+			left, upper := int(math.Floor(u-0.5)), int(math.Floor(v-0.5))
+			wx, wy := float32(u-0.5-float64(left)), float32(v-0.5-float64(upper))
+			var sample [4]float32
+			for channel := range sample {
+				top := at(left, upper, channel)*(1-wx) + at(left+1, upper, channel)*wx
+				bottom := at(left, upper+1, channel)*(1-wx) + at(left+1, upper+1, channel)*wx
+				sample[channel] = (top*(1-wy) + bottom*wy) * (1.0 / 255)
+			}
+			if sample[3] > 0 {
+				over(c.Pix, y*c.Stride+x*4, sample[2], sample[1], sample[0], sample[3])
+			}
 		}
 	}
 }

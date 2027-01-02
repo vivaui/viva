@@ -256,3 +256,9 @@ func ValidFontSize(size float32) bool {
 
 // MaxDisplayScale is the largest display scale a window or a scene is drawn at.
 const MaxDisplayScale = 8.0
+
+// Turned reports whether a line of text is drawn into a quad that is not level: one
+// that was turned, such as a label along a sloping line.
+func (label TextLabel) Turned() bool {
+	return label.HasQuad && len(label.Bitmap) == 0 && label.Quad[0].Y != label.Quad[1].Y
+}
