@@ -37,6 +37,13 @@ func nativeSetClipboardTextWithSequence(value string) (uint32, error) {
 	return 0, webSystemError("set clipboard", webplatform.SetClipboardText(value))
 }
 
+func nativeSetClipboardTextIfSequence(value string, _ uint32) (uint32, bool, error) {
+	if err := webSystemError("set clipboard", webplatform.SetClipboardText(value)); err != nil {
+		return 0, false, err
+	}
+	return 0, true, nil
+}
+
 func nativeHasClipboardImage() bool { return false }
 
 func nativeClipboardFiles() ([]string, error) { return nil, ErrUnsupported }
@@ -55,6 +62,13 @@ func nativeSetClipboardImage(png []byte) error {
 
 func nativeSetClipboardImageWithSequence(png []byte) (uint32, error) {
 	return 0, webSystemError("write clipboard image", webplatform.SetClipboardImage(png))
+}
+
+func nativeSetClipboardImageIfSequence(png []byte, _ uint32) (uint32, bool, error) {
+	if err := webSystemError("write clipboard image", webplatform.SetClipboardImage(png)); err != nil {
+		return 0, false, err
+	}
+	return 0, true, nil
 }
 
 func nativeStartFileDrag(paths []string, allowed FileDragEffect) error {

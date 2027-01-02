@@ -36,7 +36,7 @@ func rectangularClipboardFormats() (uintptr, uintptr, error) {
 
 // SetClipboardRectangularText writes Unicode text and both Scintilla column markers.
 func SetClipboardRectangularText(value string) error {
-	_, err := setClipboardText(value, true)
+	_, _, err := setClipboardText(value, true, 0)
 	return err
 }
 

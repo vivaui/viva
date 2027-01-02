@@ -94,17 +94,29 @@ func SetClipboardText(value string) error {
 // SetClipboardTextWithSequence writes value to the general pasteboard and
 // returns the sequence from taking ownership of the pasteboard for that write.
 func SetClipboardTextWithSequence(value string) (uint32, error) {
+	sequence, _, err := SetClipboardTextIfSequence(value, 0)
+	return sequence, err
+}
+
+// SetClipboardTextIfSequence writes value to the general pasteboard only when
+// expected is zero or matches the pasteboard sequence inside the same
+// main-thread block.
+func SetClipboardTextIfSequence(value string, expected uint32) (uint32, bool, error) {
 	nativeValue, err := systemCString("clipboard text", value)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer C.free(unsafe.Pointer(nativeValue))
 	var sequence C.uint32_t
 	var nativeError *C.char
-	if C.viva_system_set_clipboard_text(nativeValue, &sequence, &nativeError) != 0 {
-		return 0, systemError("set clipboard", nativeError)
+	switch C.viva_system_set_clipboard_text(nativeValue, C.uint32_t(expected), &sequence, &nativeError) {
+	case 0:
+		return uint32(sequence), true, nil
+	case 1:
+		return 0, false, nil
+	default:
+		return 0, false, systemError("set clipboard", nativeError)
 	}
-	return uint32(sequence), nil
 }
 
 // HasClipboardImage reports whether the general pasteboard holds public.png or

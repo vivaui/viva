@@ -172,13 +172,22 @@ func SetClipboardText(value string) error {
 // returns the sequence identifying that write, or zero if it cannot be
 // determined or the write failed. Compare nonzero values with ClipboardSequence.
 func SetClipboardTextWithSequence(value string) (uint32, error) {
+	sequence, _, err := SetClipboardTextIfSequence(value, 0)
+	return sequence, err
+}
+
+// SetClipboardTextIfSequence replaces the system clipboard with value only when
+// expected is zero or matches the native clipboard sequence inside the
+// clipboard transaction. It returns the sequence identifying that write (or
+// zero if unavailable or on error) and whether the write was applied.
+func SetClipboardTextIfSequence(value string, expected uint32) (uint32, bool, error) {
 	if strings.IndexByte(value, 0) >= 0 {
-		return 0, fmt.Errorf("app: clipboard text contains NUL")
+		return 0, false, fmt.Errorf("app: clipboard text contains NUL")
 	}
-	if sequence, err, handled := driverSetClipboardTextWithSequence(value); handled {
-		return sequence, err
+	if sequence, wrote, err, handled := driverSetClipboardTextIfSequence(value, expected); handled {
+		return sequence, wrote, err
 	}
-	return nativeSetClipboardTextWithSequence(value)
+	return nativeSetClipboardTextIfSequence(value, expected)
 }
 
 func SetCursor(cursor Cursor) error {

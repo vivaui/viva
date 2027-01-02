@@ -22,6 +22,10 @@ func nativeSetClipboardImageWithSequence(png []byte) (uint32, error) {
 	return darwinplatform.SetClipboardImageWithSequence(png)
 }
 
+func nativeSetClipboardImageIfSequence(png []byte, expected uint32) (uint32, bool, error) {
+	return darwinplatform.SetClipboardImageIfSequence(png, expected)
+}
+
 func nativeClipboardFiles() ([]string, error) { return darwinplatform.ClipboardFiles() }
 
 func nativeSetClipboardFiles(paths []string) error { return darwinplatform.SetClipboardFiles(paths) }
@@ -55,6 +59,10 @@ func nativeSetClipboardText(value string) error {
 
 func nativeSetClipboardTextWithSequence(value string) (uint32, error) {
 	return darwinplatform.SetClipboardTextWithSequence(value)
+}
+
+func nativeSetClipboardTextIfSequence(value string, expected uint32) (uint32, bool, error) {
+	return darwinplatform.SetClipboardTextIfSequence(value, expected)
 }
 
 func nativeSetCursor(cursor Cursor) error {

@@ -80,14 +80,23 @@ func SetClipboardImage(png []byte) error {
 // returns the sequence identifying that write, or zero if it cannot be
 // determined or the write failed. Compare nonzero values with ClipboardSequence.
 func SetClipboardImageWithSequence(png []byte) (uint32, error) {
+	sequence, _, err := SetClipboardImageIfSequence(png, 0)
+	return sequence, err
+}
+
+// SetClipboardImageIfSequence replaces the system clipboard with png only when
+// expected is zero or matches the native clipboard sequence inside the
+// clipboard transaction. It returns the sequence identifying that write (or
+// zero if unavailable or on error) and whether the write was applied.
+func SetClipboardImageIfSequence(png []byte, expected uint32) (uint32, bool, error) {
 	if len(png) == 0 {
-		return 0, fmt.Errorf("app: no image to put on the clipboard")
+		return 0, false, fmt.Errorf("app: no image to put on the clipboard")
 	}
 	if err := platform.CheckClipboardPNG(png); err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	if sequence, err, handled := driverSetClipboardImageWithSequence(png); handled {
-		return sequence, err
+	if sequence, wrote, err, handled := driverSetClipboardImageIfSequence(png, expected); handled {
+		return sequence, wrote, err
 	}
-	return nativeSetClipboardImageWithSequence(png)
+	return nativeSetClipboardImageIfSequence(png, expected)
 }

@@ -58,14 +58,26 @@ func SetClipboardImage(png []byte) error {
 // SetClipboardImageWithSequence puts png on the general pasteboard and returns
 // the sequence from taking ownership of the pasteboard for that write.
 func SetClipboardImageWithSequence(png []byte) (uint32, error) {
+	sequence, _, err := SetClipboardImageIfSequence(png, 0)
+	return sequence, err
+}
+
+// SetClipboardImageIfSequence puts png on the general pasteboard only when
+// expected is zero or matches the pasteboard sequence inside the same
+// main-thread block.
+func SetClipboardImageIfSequence(png []byte, expected uint32) (uint32, bool, error) {
 	if err := platform.CheckClipboardPNG(png); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	var sequence C.uint32_t
-	if C.viva_system_pasteboard_put_image_flavours(nil, (*C.uint8_t)(unsafe.Pointer(&png[0])), C.size_t(len(png)), &sequence) != 0 {
-		return 0, fmt.Errorf("darwin: put image on the clipboard failed")
+	switch C.viva_system_pasteboard_put_image_flavours(nil, (*C.uint8_t)(unsafe.Pointer(&png[0])), C.size_t(len(png)), C.uint32_t(expected), &sequence) {
+	case 0:
+		return uint32(sequence), true, nil
+	case 1:
+		return 0, false, nil
+	default:
+		return 0, false, fmt.Errorf("darwin: put image on the clipboard failed")
 	}
-	return uint32(sequence), nil
 }
 
 func privatePasteboardFiles(name string) ([]string, error) {
