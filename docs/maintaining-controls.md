@@ -48,7 +48,7 @@ copied source. See `private/docs/decisions/0085-begin-stays-in-components.md`.
 
 Opt-in page packages live under `ui/<name>` (`ui/codeeditor`, `ui/textview`, `ui/chart`,
 `ui/calendar`, `ui/carousel`, `ui/markdown`, `ui/columnresize`,
-`ui/avatareditor`, `ui/reordergrid`, `ui/avatar`, `ui/attachment`,
+`ui/avatareditor`, `ui/reordergrid`, `ui/datagrid`, `ui/avatar`, `ui/attachment`,
 `ui/message`, `ui/messagescroller`, `ui/command`, `ui/menubar`,
 `ui/navigationmenu`, `ui/hovercard`, `ui/image`, `ui/video`, `ui/aspectratio`,
 `ui/skeleton`, `ui/inputgroup`, `ui/inputotp`, `ui/questionnaire`,
@@ -67,6 +67,12 @@ See `private/docs/decisions/0086-opt-in-page-views.md`.
 in the model and call its `Declare(textview.Spec{Source: lines, ...})` method.
 The caller owns the lines, spans and actions; the package owns selection, layout
 and input, without a text editor or undo model.
+
+`ui/datagrid` is the grid of cells a user selects, copies, pastes and edits in
+place; `ui.Table` stays the list of rows. Keep a `datagrid.State` in the model and
+call its `Declare(datagrid.Spec{...})` method. The caller owns the values, which
+cells can be edited and what an edit or a paste does; the package owns the
+selection, the keys, the editor and the clipboard.
 
 ### Naming and types
 
