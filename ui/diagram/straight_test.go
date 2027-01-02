@@ -101,3 +101,34 @@ func TestStraightLinesAreChosen(t *testing.T) {
 		t.Errorf("a click beside the line chose %d", edge)
 	}
 }
+
+func TestLabelsTurnWithTheirLines(t *testing.T) {
+	// From the lower right to the upper left: the label rises to the right of its line, and
+	// is not upside down.
+	nodes := []diagram.Node{{Bounds: gfx.Rect{X: 320, Y: 220, Width: 40, Height: 40}, Label: "a"}, {Bounds: gfx.Rect{X: 20, Y: 20, Width: 40, Height: 40}, Label: "b"}}
+	var d diagram.Diagram
+	var turned []gfx.Text
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().Fill().DrawOver(func(context *ui.DrawContext) { turned = context.Canvas.Texts() }).Children(func() {
+			d.View(diagram.Spec{Label: "Graph", Margin: 20, Free: true, Straight: true, TurnLabels: true, Nodes: nodes,
+				Edges: []diagram.Edge{{From: 0, To: 1, Width: 2, Label: "KNOWS"}}, Content: func(int, float32) {}}).Fill()
+		})
+	}})
+	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 600, Height: 400}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	paint(t, driver)
+	for _, text := range turned {
+		if text.Value != "KNOWS" {
+			continue
+		}
+		top := gfx.Point{X: text.Quad[1].X - text.Quad[0].X, Y: text.Quad[1].Y - text.Quad[0].Y}
+		if !text.HasQuad || top.X <= 0 || math.Abs(float64(top.Y/top.X)-2.0/3) > 0.05 {
+			t.Errorf("the label is not along its line: %v", text.Quad)
+		}
+		return
+	}
+	t.Fatalf("no label among %d texts", len(turned))
+}

@@ -148,8 +148,27 @@ func (d *Diagram) drawStraight(context *ui.DrawContext, points []gfx.Point, edge
 	at := Along(points, 0.5)
 	half, height := context.Canvas.TextWidthStyle(edge.Label, style)/2+2*zoom, 14*zoom
 	box := gfx.Rect{X: origin.X + at.X*zoom - half, Y: origin.Y + at.Y*zoom - height/2, Width: 2 * half, Height: height}
+	if d.spec.TurnLabels {
+		middle := gfx.Point{X: box.X + box.Width/2, Y: box.Y + box.Height/2}
+		context.Canvas.BeginPose(gfx.ID{}, 0, gfx.Pose{Rotate: Slope(points)}, gfx.Motion{}, middle)
+		defer context.Canvas.EndPose()
+	}
 	context.Canvas.Rounded(box, 2*zoom, d.spec.BadgeFill.WithAlpha(d.spec.BadgeFill.Alpha*0.88))
 	context.Canvas.LabelCenter(edge.Label, box, style)
+}
+
+// Slope is the angle of a line in its middle, clockwise in radians, turned over where a
+// text along it would stand on its head: that of a label with Spec.TurnLabels.
+func Slope(points []gfx.Point) float32 {
+	a, b := Along(points, 0.45), Along(points, 0.55)
+	angle := math.Atan2(float64(b.Y-a.Y), float64(b.X-a.X))
+	switch {
+	case angle > math.Pi/2:
+		angle -= math.Pi
+	case angle < -math.Pi/2:
+		angle += math.Pi
+	}
+	return float32(angle)
 }
 
 // Spread places round boxes as if they pushed each other away and lines pulled them together,

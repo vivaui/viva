@@ -96,7 +96,7 @@ func rasterizeLabel(text Rasterizer, l platform.TextLabel, scale float32, canvas
 // clip takes every device pixel it touches. ok is false when the label draws
 // nothing.
 func PrepareLabel(text Rasterizer, l platform.TextLabel, scale float32, canvasWidth, canvasHeight int, allowLCD bool) (label raster.Label, ok bool, err error) {
-	image, ok, err := rasterizeLabel(text, l, scale, canvasWidth, labelImage{}, allowLCD, nil)
+	image, ok, err := rasterizeLabel(text, l, scale, canvasWidth, labelImage{}, allowLCD && !l.Turned(), nil)
 	if err != nil || !ok {
 		return raster.Label{}, false, err
 	}
@@ -122,6 +122,9 @@ func placeLabel(l platform.TextLabel, scale float32, image labelImage, canvasWid
 			label.SourceWidth, label.SourceHeight = image.width, image.height
 		}
 	}
+	if l.Turned() {
+		turnLabel(&label, l, scale, image)
+	}
 	if l.Clipped {
 		left := max(int(math.Floor(float64(l.Clip.X*scale))), 0)
 		top := max(int(math.Floor(float64(l.Clip.Y*scale))), 0)
@@ -133,4 +136,24 @@ func placeLabel(l platform.TextLabel, scale float32, image labelImage, canvasWid
 		label.Clipped, label.Clip = true, render.Scissor{Left: left, Top: top, Right: right, Bottom: bottom}
 	}
 	return label, true
+}
+
+// turnLabel places the picture of a turned line in its quad. The picture is a
+// little larger than the line, by what rounding it to whole pixels added.
+func turnLabel(label *raster.Label, l platform.TextLabel, scale float32, image labelImage) {
+	q := l.Quad
+	x, y := q[0].X*scale, q[0].Y*scale
+	wide, high := float32(image.width)/l.Width, float32(image.height)/l.Height
+	turn := raster.Turn{
+		AcrossX: (q[1].X - q[0].X) * wide, AcrossY: (q[1].Y - q[0].Y) * wide,
+		DownX: (q[2].X - q[0].X) * high, DownY: (q[2].Y - q[0].Y) * high,
+	}
+	left := int(math.Floor(float64(x + min(0, turn.AcrossX) + min(0, turn.DownX))))
+	top := int(math.Floor(float64(y + min(0, turn.AcrossY) + min(0, turn.DownY))))
+	right := int(math.Ceil(float64(x + max(0, turn.AcrossX) + max(0, turn.DownX))))
+	bottom := int(math.Ceil(float64(y + max(0, turn.AcrossY) + max(0, turn.DownY))))
+	turn.X, turn.Y = x-float32(left), y-float32(top)
+	label.X, label.Y, label.Width, label.Height = left, top, right-left, bottom-top
+	label.SourceWidth, label.SourceHeight = image.width, image.height
+	label.Turned, label.Turn = true, turn
 }

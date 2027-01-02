@@ -80,6 +80,9 @@ type Spec struct {
 	// from rim to rim and end in an arrow, and Edge.Label is in their middle. Spread places
 	// such boxes at first.
 	Straight bool
+	// TurnLabels writes the labels of a Straight diagram along their lines, upright side
+	// up, instead of level.
+	TurnLabels bool
 	// MinZoom and MaxZoom are other limits than the constants of the package.
 	MinZoom, MaxZoom float32
 	// Move takes a box to where it is dragged, and Moved is the end of the drag. The boxes
