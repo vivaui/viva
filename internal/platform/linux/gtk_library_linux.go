@@ -20,21 +20,21 @@ type gtkLibrary struct {
 	err       error
 
 	// GLib and GObject.
-	signalConnect         func(instance uintptr, signal *byte, handler, data, destroy uintptr, flags int32) uint64
-	signalDisc            func(instance uintptr, id uint64)
-	idleAdd               func(function, data uintptr) uint32
-	idleAddFull           func(priority int32, function, data, destroy uintptr) uint32
-	sourceFind            func(context uintptr, id uint32) uintptr
-	timeoutAdd            func(interval uint32, function, data uintptr) uint32
-	sourceRemove          func(id uint32) int32
-	gFree                 func(pointer uintptr)
-	objectUnref           func(object uintptr)
-	objectRef             func(object uintptr) uintptr
-	setPrgname            func(name *byte)
-	typeName              func(gtype uintptr) uintptr
-	attrListUnref         func(list uintptr)
-	attrListFilter        func(list, filter uintptr, data *pangoClauseRange) uintptr
-	unixFDAdd             func(fd int32, condition uint32, function, data uintptr) uint32
+	signalConnect  func(instance uintptr, signal *byte, handler, data, destroy uintptr, flags int32) uint64
+	signalDisc     func(instance uintptr, id uint64)
+	idleAdd        func(function, data uintptr) uint32
+	idleAddFull    func(priority int32, function, data, destroy uintptr) uint32
+	sourceFind     func(context uintptr, id uint32) uintptr
+	timeoutAdd     func(interval uint32, function, data uintptr) uint32
+	sourceRemove   func(id uint32) int32
+	gFree          func(pointer uintptr)
+	objectUnref    func(object uintptr)
+	objectRef      func(object uintptr) uintptr
+	setPrgname     func(name *byte)
+	typeName       func(gtype uintptr) uintptr
+	attrListUnref  func(list uintptr)
+	attrListFilter func(list, filter uintptr, data *pangoClauseRange) uintptr
+	unixFDAdd      func(fd int32, condition uint32, function, data uintptr) uint32
 
 	// GTK: application and windows.
 	initCheck            func(argc *int32, argv uintptr) int32

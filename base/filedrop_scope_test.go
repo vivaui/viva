@@ -89,6 +89,9 @@ func TestMemoFileDropRestoresWithParentAndRetiresWithoutLosingPayload(t *testing
 	if len(paths) != 1 || paths[0] != "pending" {
 		t.Fatal("retiring the route discarded a delivered application payload")
 	}
+	if x, y := state.Position(); x != r.X+1 || y != r.Y+1 {
+		t.Fatalf("the drop landed at %v, %v", x, y)
+	}
 	if _, paths := state.Dropped(); len(paths) != 0 {
 		t.Fatal("a payload was delivered more than once")
 	}
