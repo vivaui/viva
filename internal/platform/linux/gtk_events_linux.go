@@ -65,6 +65,7 @@ const (
 
 // Window states of GdkEventWindowState.
 const (
+	gdkWindowStateWithdrawn  = 1 << 0
 	gdkWindowStateIconified  = 1 << 1
 	gdkWindowStateMaximized  = 1 << 2
 	gdkWindowStateFullscreen = 1 << 4

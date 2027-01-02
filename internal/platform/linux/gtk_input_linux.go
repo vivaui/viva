@@ -406,6 +406,7 @@ func (w *gtkWindow) frameDrag(e *gdkEventButton, x, y float32) bool {
 }
 
 func (w *gtkWindow) actionToggleMaximize() {
+	w.maximizePending = false
 	if w.g.windowIsMaximized(w.toplevel) != 0 {
 		w.g.windowUnmaximize(w.toplevel)
 	} else {
@@ -519,8 +520,26 @@ func (w *gtkWindow) stateChanged(e *gdkEventWindowState) {
 			}
 		}
 	}
-	if e.Changed&gdkWindowStateMaximized != 0 {
+	unwithdrawn := e.Changed&gdkWindowStateWithdrawn != 0 && e.New&gdkWindowStateWithdrawn == 0
+	if w.maximizePending && unwithdrawn && !w.hidden && w.app.wayland && e.New&gdkWindowStateMaximized != 0 {
+		// On Wayland, GDK can keep GDK_WINDOW_STATE_MAXIMIZED across withdrawal
+		// and only emits window-state-event when state bits change. Release the
+		// guard once the window is unwithdrawn with MAXIMIZED set so a subsequent
+		// desktop unmaximize is not discarded when no separate confirm arrives.
+		w.maximizePending = false
+	}
+	if e.Changed&gdkWindowStateMaximized != 0 && !w.hidden {
 		maximized := e.New&gdkWindowStateMaximized != 0
+		if w.maximizePending {
+			// On X11, the initial event clearing WITHDRAWN already carries a
+			// synthesized MAXIMIZED bit before the WM's _NET_WM_STATE updates
+			// arrive. Keep the guard active until a post-map event confirms it.
+			if !unwithdrawn && maximized == w.maximizeTarget {
+				w.maximizePending = false
+			} else {
+				maximized = w.maximizeTarget
+			}
+		}
 		changed := maximized != w.maximized
 		w.maximized = maximized
 		w.regionsDirty = true
