@@ -48,7 +48,7 @@ copied source. See `private/docs/decisions/0085-begin-stays-in-components.md`.
 
 Opt-in page packages live under `ui/<name>` (`ui/codeeditor`, `ui/textview`, `ui/chart`,
 `ui/calendar`, `ui/carousel`, `ui/markdown`, `ui/columnresize`,
-`ui/avatareditor`, `ui/reordergrid`, `ui/datagrid`, `ui/avatar`, `ui/attachment`,
+`ui/avatareditor`, `ui/reordergrid`, `ui/datagrid`, `ui/diagram`, `ui/plot`, `ui/avatar`, `ui/attachment`,
 `ui/message`, `ui/messagescroller`, `ui/command`, `ui/menubar`,
 `ui/navigationmenu`, `ui/hovercard`, `ui/image`, `ui/video`, `ui/aspectratio`,
 `ui/skeleton`, `ui/inputgroup`, `ui/inputotp`, `ui/questionnaire`,
@@ -73,6 +73,19 @@ place; `ui.Table` stays the list of rows. Keep a `datagrid.State` in the model a
 call its `Declare(datagrid.Spec{...})` method. The caller owns the values, which
 cells can be edited and what an edit or a paste does; the package owns the
 selection, the keys, the editor and the clipboard.
+
+`ui/diagram` shows boxes joined by lines, such as a query plan, on a surface that
+scrolls, zooms and moves with a drag. Keep a `diagram.Diagram` in the model and call
+its `View(diagram.Spec{...})` method. The caller places the boxes and declares what is
+in them; the package owns the zoom, the scrolling, the lines and the box that is
+chosen.
+
+`ui/plot` draws measured values as lines, bars or a pie: each series has points of its
+own, over categories or over time, and the values can be shown by their magnitude. Use
+it for data whose shape is not known beforehand, such as the rows of a query; `ui/chart`
+stays the area and bar charts of the design system. Keep a `plot.Plot` in the model and
+call its `View(plot.Spec{...})` method. The caller owns the values; the package owns the
+axes, the legend, what is hovered and the series that are hidden.
 
 ### Naming and types
 

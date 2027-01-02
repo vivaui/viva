@@ -100,9 +100,11 @@ func (canvas *Canvas) FillQuad(quad Quad) {
 // a full-width texture. A quad line has no fixed-pitch grid runs;
 // TextStyle.Mono still selects the fixed-pitch face.
 //
-// The macOS backend warps the line into the quad. A backend that cannot draw
-// text into a general quad paints the line axis-aligned in Bounds: the whole
-// line is still drawn, only its placement is not warped. FillQuad is triangles
+// The macOS backend warps the line into the quad. The Linux backends turn it into
+// the parallelogram of the quad's top and left edges when the top edge is not
+// level, and ignore the tints. A backend that cannot draw text into a quad paints
+// the line axis-aligned in Bounds: the whole line is still drawn, only its
+// placement is not warped. FillQuad is triangles
 // and draws on every backend.
 func (canvas *Canvas) LabelQuad(value string, bounds Rect, quad Quad, style TextStyle) {
 	canvas.LabelQuadAligned(value, bounds, quad, style, AlignStart)

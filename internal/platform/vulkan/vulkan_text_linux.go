@@ -445,7 +445,7 @@ func NeededLabelWidth(label platform.TextLabel) (float32, bool) {
 func textureContentChanged(previous, next platform.TextLabel) bool {
 	if previous.Value != next.Value || previous.FontSize != next.FontSize ||
 		previous.Weight != next.Weight || previous.Italic != next.Italic || previous.Face != next.Face || previous.Color != next.Color || previous.FontGeneration != next.FontGeneration || previous.Mono != next.Mono || previous.MonoFace != next.MonoFace || previous.CellWidth != next.CellWidth ||
-		previous.Baseline != next.Baseline ||
+		previous.Baseline != next.Baseline || previous.Turned() != next.Turned() ||
 		!platform.SameTextRuns(previous.Runs, next.Runs) || previous.BitmapID != next.BitmapID || previous.BitmapVersion != next.BitmapVersion ||
 		previous.BitmapWidth != next.BitmapWidth || previous.BitmapHeight != next.BitmapHeight || previous.BitmapStride != next.BitmapStride ||
 		!platform.SameBitmapBytes(previous.Bitmap, next.Bitmap) {
@@ -708,7 +708,7 @@ func (textState *vulkanText) upload(renderer *Renderer, scale float32, viewport 
 			var err error
 			// ClearType-style blending needs an opaque target: a window or an offscreen
 			// image cleared opaque.
-			pixels, lcd, err = textState.services.Rasterize(label.label, scale, skip, width, height, renderer.dualSource && textState.lcdPipeline != 0 && renderer.color.Alpha >= 1)
+			pixels, lcd, err = textState.services.Rasterize(label.label, scale, skip, width, height, renderer.dualSource && textState.lcdPipeline != 0 && renderer.color.Alpha >= 1 && !label.label.Turned())
 			if err != nil {
 				return fmt.Errorf("vulkan: rasterize label %d: %w", index, err)
 			}
@@ -847,8 +847,8 @@ func (textState *vulkanText) record(renderer *Renderer, command uintptr, extent 
 	scratch.scissor = scissor
 	renderer.api.cmdSetViewport(command, 0, 1, &scratch.viewport)
 	renderer.api.cmdSetScissor(command, 0, 1, &scratch.scissor)
-	quad := label.quad(scale)
-	scratch.textFrame = [8]float32{float32(extent.Width) / scale, float32(extent.Height) / scale, quad[0], quad[1], quad[2], quad[3]}
+	frame := label.frame(scale)
+	scratch.textFrame = [8]float32{float32(extent.Width) / scale, float32(extent.Height) / scale, frame[0], frame[1], frame[2], frame[3], frame[4], frame[5]}
 	renderer.api.cmdPushConstants(command, textState.pipelineLayout, vkShaderStageVertex, 0, uint32(unsafe.Sizeof(scratch.textFrame)), unsafe.Pointer(&scratch.textFrame[0]))
 	scratch.mask = [4]float32{float32(label.label.Width), float32(label.label.Height), label.label.ImageRadius, label.label.ImageFade}
 	renderer.api.cmdPushConstants(command, textState.pipelineLayout, vkShaderStageFragment, 48, uint32(unsafe.Sizeof(scratch.mask)), unsafe.Pointer(&scratch.mask[0]))
@@ -897,6 +897,21 @@ func (label *vulkanLabelTexture) quad(scale float32) [4]float32 {
 	return [4]float32{float32(x) / scale, float32(y) / scale, float32(width) / scale, float32(height) / scale}
 }
 
+// frame is the parallelogram the label's texture is drawn into, in logical pixels: its
+// top left corner, its top edge and its left edge. It is the level box of quad but for
+// a turned line, whose texture is a little larger than the line, by what rounding it to
+// whole pixels added.
+func (label *vulkanLabelTexture) frame(scale float32) [6]float32 {
+	l := label.label
+	if !l.Turned() {
+		quad := label.quad(scale)
+		return [6]float32{quad[0], quad[1], quad[2], 0, 0, quad[3]}
+	}
+	q := l.Quad
+	wide, high := float32(label.width)/(l.Width*scale), float32(label.height)/(l.Height*scale)
+	return [6]float32{q[0].X, q[0].Y, (q[1].X - q[0].X) * wide, (q[1].Y - q[0].Y) * wide, (q[2].X - q[0].X) * high, (q[2].Y - q[0].Y) * high}
+}
+
 // pixelOrigin is the device pixel the label's texture starts at.
 func (label *vulkanLabelTexture) pixelOrigin(scale float32) (x, y int) {
 	l := label.label
@@ -921,7 +936,7 @@ func labelScissor(label platform.TextLabel, scale float32, extent vkExtent2D) (s
 		right = min(int64(math.Ceil(float64((label.Clip.X+label.Clip.Width)*scale))), right)
 		bottom = min(int64(math.Ceil(float64((label.Clip.Y+label.Clip.Height)*scale))), bottom)
 	}
-	if len(label.Runs) > 0 && len(label.Bitmap) == 0 {
+	if len(label.Runs) > 0 && len(label.Bitmap) == 0 && !label.Turned() {
 		// Grid textures reserve columns beyond the visible row. Match the edge
 		// of the exact-width texture, including its whole-pixel placement.
 		x := int64(platform.DevicePosition(label.X, label.OriginX, scale))
