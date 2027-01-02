@@ -580,6 +580,14 @@ func (g *State) paintColumn(c *gfx.Canvas, index int, cell gfx.Rect) {
 		}
 		g.paintButton(c, g.headingID(index, buttonPart+i), &column.Buttons[i], r)
 	}
+	// A mark takes the place of a button, and no presses.
+	for i := len(column.Marks) - 1; i >= 0; i-- {
+		mark := column.Marks[i]
+		end -= buttonSize
+		inset := (buttonSize - headerIcon) / 2
+		c.DrawIcon(*mark.Icon, gfx.Rect{X: end + inset, Y: y + (line-headerIcon)/2, Width: headerIcon, Height: headerIcon}, mark.Color)
+		end -= headerGap
+	}
 	title := gfx.TextStyle{Face: s.Face, Size: s.FontSize, Weight: gfx.WeightSemibold, Color: s.Text}
 	g.label(c, column.Title, gfx.Rect{X: x, Y: y, Width: max(end-x, 0), Height: line}, title, false, false)
 	y += line
