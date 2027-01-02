@@ -249,6 +249,34 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		// something was waiting for.
 		appRedrawHandler = wakeHandler(waker, gate, normalized.wakeFunc(), painter.repaint, frames, trace, frametrace.Invalidate)
 	}
+	activateHandler := painter.activateHandler(normalized.OnActivate)
+	if gate != nil {
+		baseActivate := activateHandler
+		activateHandler = func() {
+			gate.reveal()
+			baseActivate()
+		}
+		if pointerHandler != nil {
+			pointerHandler = func(event platform.PointerEvent) (platform.Frame, error) {
+				if event.Kind != platform.PointerExit && event.Kind != platform.PointerCancel {
+					gate.reveal()
+				}
+				return painter.pointerEvent(event)
+			}
+		}
+		if scrollHandler != nil {
+			scrollHandler = func(event platform.ScrollEvent) (platform.Frame, error) {
+				gate.reveal()
+				return painter.scroll(event)
+			}
+		}
+		if keyHandler != nil {
+			keyHandler = func(event platform.KeyEvent) (platform.Frame, error) {
+				gate.reveal()
+				return painter.key(event)
+			}
+		}
+	}
 	var closeHandler platform.CloseRequestHandler
 	if normalized.OnCloseRequest != nil {
 		closeHandler = platform.CloseRequestHandler(normalized.OnCloseRequest)
@@ -299,7 +327,7 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		CaptureMenuKeys:  normalized.CaptureMenuKeys,
 		OnAccessibility:  painter.accessibilityHandler(normalized),
 		OnFocusLost:      painter.focusLostHandler(),
-		OnActivate:       painter.activateHandler(normalized.OnActivate),
+		OnActivate:       activateHandler,
 		OnDeactivate:     painter.deactivateHandler(),
 		OnScroll:         scrollHandler,
 		OnFileDrop:       dropHandler,

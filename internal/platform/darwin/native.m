@@ -1497,6 +1497,10 @@ static NSString *viva_single_line_paste(NSString *value) {
     // window and input) thread for up to a second.
     BOOL _drawableRequestPending;
     BOOL _drawableSizeDirty;
+    BOOL _drawableStalled;
+    NSUInteger _drawableFailures;
+    uint64_t _drawableBackoffSince;
+    double _drawableBackoffMs;
     BOOL _reportedFirstFrame;
     BOOL _profileEnabled;
     NSCursor *_cursor;
@@ -3091,6 +3095,10 @@ static void viva_set_secure_event_input(BOOL on) {
     _drawDeferred = NO;
     _drawableRequestPending = NO;
     _drawableSizeDirty = NO;
+    _drawableStalled = NO;
+    _drawableFailures = 0;
+    _drawableBackoffSince = 0;
+    _drawableBackoffMs = 0;
     [self cancelDrawRetry];
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(drawableTrimTimerFired) object:nil];
     _drawableTrimArmed = NO;
@@ -3312,7 +3320,11 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
     if (window == nil || !window.isVisible || window.isMiniaturized) {
         return NO;
     }
-    return window.screen != nil && [window isOnActiveSpace];
+    if (window.screen == nil) {
+        return NO;
+    }
+    return [window isOnActiveSpace] || window.isKeyWindow ||
+           (window.occlusionState & NSWindowOcclusionStateVisible) != 0;
 }
 
 // cpuTrimTimerFired runs once after a burst of frames. It waits out the rest
@@ -3446,6 +3458,13 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
         NSWindow *window = self.window;
         if (!wait && window != nil) {
             if (!viva_window_paint_visible(window)) {
+                // The scene is already in the renderer; remember that it did
+                // not reach a drawable so -renderDeferredIfNeeded presents it
+                // once the window becomes paint-visible again.
+                _drawDeferred = YES;
+                return;
+            }
+            if ([self deferForDrawableBackoff]) {
                 return;
             }
             if ((window.occlusionState & NSWindowOcclusionStateVisible) == 0) {
@@ -3456,6 +3475,8 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
                 [self requestCoveredDrawable];
                 return;
             }
+        } else if (!wait && [self deferForDrawableBackoff]) {
+            return;
         }
         if (!wait && _framesInFlight >= VIVA_FRAMES_IN_FLIGHT_MAX) {
             // Both of the layer's spare drawables are on their way to the screen.
@@ -3475,15 +3496,21 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
             if (stalled >= VIVA_PRESENT_STALL_MS) {
                 if (stalled < VIVA_FRAME_IN_FLIGHT_LIMIT_MS) {
                     _redrawAfterPresent = YES;
-                    _drawDeferred = YES;
+                    [self deferDrawAfter:(VIVA_FRAME_IN_FLIGHT_LIMIT_MS - stalled) / 1000.0];
                     return;
                 }
-                // A frame that has not been presented for seconds was dropped: the
-                // graphics device failed, or the window server threw it away. Draw
-                // again rather than hold every later frame back; the wait the guard
-                // exists to avoid then costs one frame, once.
+                // Frames un-presented for seconds were dropped or the display
+                // stopped taking drawables. Probe off the window thread so a
+                // wedged layer cannot block input for a second per paint.
                 _framesInFlight = 0;
+                _drawableStalled = YES;
+                [self requestCoveredDrawable];
+                return;
             }
+        }
+        if (!wait && _drawableStalled) {
+            [self requestCoveredDrawable];
+            return;
         }
 
         BOOL probe = viva_input_probe_enabled();
@@ -3503,10 +3530,9 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
         if (drawable == nil) {
             // Nothing can draw the scene now. A window that is hidden or on a
             // space that is not showing is drawn when it becomes visible
-            // (-renderDeferredIfNeeded); a visible one gets a retry, because no
-            // later frame may be asked for and the window would otherwise stay
-            // a frame behind.
-            [self deferDrawAfter:VIVA_FRAME_IN_FLIGHT_LIMIT_MS / 1000.0];
+            // (-renderDeferredIfNeeded); a visible one backs off and retries
+            // off the window thread until presentation recovers.
+            [self deferDrawAfter:[self recordDrawableFailure]];
             return;
         }
         [self renderWithDrawable:drawable wait:wait probe:probe];
@@ -3526,7 +3552,7 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
     CAMetalLayer *layer = _metalLayer;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
         @autoreleasepool {
-            id<CAMetalDrawable> drawable = [layer nextDrawable];
+            id<CAMetalDrawable> drawable = [self nextLayerDrawable:layer];
             dispatch_async(dispatch_get_main_queue(), ^{
                 _drawableRequestPending = NO;
                 if (_drawableSizeDirty) {
@@ -3536,13 +3562,14 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
                     return;
                 }
                 NSWindow *window = self.window;
-                if (!viva_window_paint_visible(window)) {
+                if (window != nil && !viva_window_paint_visible(window)) {
                     // Hidden, minimized or on another space while the request
                     // waited: the visibility change draws the scene later.
                     return;
                 }
                 if (drawable == nil) {
-                    [self deferDrawAfter:VIVA_FRAME_IN_FLIGHT_LIMIT_MS / 1000.0];
+                    [self cancelDrawRetry];
+                    [self deferDrawAfter:[self recordDrawableFailure]];
                     return;
                 }
                 CGSize size = layer.drawableSize;
@@ -3602,6 +3629,8 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
         [self deferDrawAfter:VIVA_FRAME_IN_FLIGHT_LIMIT_MS / 1000.0];
         return;
     }
+    _drawableFailures = 0;
+    _drawableBackoffMs = 0;
     _drawDeferred = NO;
     _redrawAfterPresent = NO;
     [self cancelDrawRetry];
@@ -3669,10 +3698,11 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
         return;
     }
     NSWindow *window = self.window;
-    if (!viva_window_paint_visible(window)) {
+    if (window != nil && !viva_window_paint_visible(window)) {
         return;
     }
-    if ((window.occlusionState & NSWindowOcclusionStateVisible) == 0) {
+    _drawableBackoffMs = 0;
+    if (window != nil && (window.occlusionState & NSWindowOcclusionStateVisible) == 0) {
         // While the window is covered, a frame's presentation does not pace
         // the next attempt: -renderWaitingForSchedule: asks the layer only for
         // a drawable it has free, so the scene is drawn as soon as one is.
@@ -3687,6 +3717,7 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
             return;
         }
         _framesInFlight = 0;
+        _drawableStalled = YES;
     }
     [self render];
 }
@@ -3703,8 +3734,10 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
     if (!viva_window_paint_visible(window)) {
         return;
     }
+    _drawableBackoffMs = 0;
+    [self cancelDrawRetry];
     [self render];
-    if (_drawDeferred) {
+    if (_drawDeferred && !_drawableRequestPending) {
         // Still no drawable, or a frame the window server never presented is
         // in flight. Keep a retry so the deferred scene is not left behind;
         // this path runs once per visibility change, not per frame.
@@ -3727,13 +3760,43 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
     }
 }
 
+- (NSTimeInterval)recordDrawableFailure {
+    _drawableStalled = YES;
+    NSUInteger shift = _drawableFailures < 3 ? _drawableFailures : 3;
+    double delayMs = (double)VIVA_PRESENT_STALL_MS * (double)(1U << shift);
+    if (delayMs > (double)VIVA_FRAME_IN_FLIGHT_LIMIT_MS) {
+        delayMs = (double)VIVA_FRAME_IN_FLIGHT_LIMIT_MS;
+    }
+    _drawableFailures++;
+    _drawableBackoffSince = mach_continuous_time();
+    _drawableBackoffMs = delayMs;
+    return delayMs / 1000.0;
+}
+
+- (BOOL)deferForDrawableBackoff {
+    if (_drawableBackoffMs <= 0) {
+        return NO;
+    }
+    double elapsed = viva_elapsed_milliseconds(_drawableBackoffSince, mach_continuous_time());
+    if (elapsed >= _drawableBackoffMs) {
+        _drawableBackoffMs = 0;
+        return NO;
+    }
+    [self deferDrawAfter:(_drawableBackoffMs - elapsed) / 1000.0];
+    return YES;
+}
+
+- (id<CAMetalDrawable>)nextLayerDrawable:(CAMetalLayer *)layer {
+    return [layer nextDrawable];
+}
+
 /* takeDrawable asks the layer for the next drawable. A frame drawn while an
  * earlier one is still on its way to the screen is part of a burst (scrolling,
  * an animation), which the layer paces with a third drawable; an idle window
  * keeps two, and the trim gives the third back once the burst is over. */
 - (id<CAMetalDrawable>)takeDrawable {
     [self prepareDrawable];
-    return [_metalLayer nextDrawable];
+    return [self nextLayerDrawable:_metalLayer];
 }
 
 /* drawableTrimTimerFired runs once after a burst. It waits out the rest of the
@@ -3770,6 +3833,9 @@ static BOOL viva_window_paint_visible(NSWindow *window) {
             }
             _framesInFlight = MAX(_framesInFlight - 1, 0);
             _frameInFlightSince = mach_continuous_time();
+            _drawableStalled = NO;
+            _drawableFailures = 0;
+            _drawableBackoffMs = 0;
             if (_redrawAfterPresent) {
                 _redrawAfterPresent = NO;
                 // setNeedsDisplay is not honored without drawRect, so drawing
@@ -4994,6 +5060,7 @@ static NSRect viva_screens_union(void) {
     BOOL _restoreTrafficLights;
     BOOL _placingTrafficLights;
     BOOL _trafficLightsPlacementPending;
+    BOOL _spaceVisibilityPending;
     NSMutableArray<NSView *> *_titlebarWatched; /* views whose frame changes re-center the traffic lights */
     BOOL _fullscreenTarget;
     BOOL _fullscreenTransition;
@@ -5202,8 +5269,15 @@ static NSRect viva_screens_union(void) {
     _window.delegate = self;
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(screenParametersChanged:)
                                                  name:NSApplicationDidChangeScreenParametersNotification object:nil];
-    [[[NSWorkspace sharedWorkspace] notificationCenter] addObserver:self selector:@selector(activeSpaceChanged:)
-                                                              name:NSWorkspaceActiveSpaceDidChangeNotification object:nil];
+    NSNotificationCenter *workspaceCenter = [[NSWorkspace sharedWorkspace] notificationCenter];
+    [workspaceCenter addObserver:self selector:@selector(activeSpaceChanged:)
+                            name:NSWorkspaceActiveSpaceDidChangeNotification object:nil];
+    [workspaceCenter addObserver:self selector:@selector(workspaceDidWake:)
+                            name:NSWorkspaceDidWakeNotification object:nil];
+    [workspaceCenter addObserver:self selector:@selector(workspaceDidWake:)
+                            name:NSWorkspaceScreensDidWakeNotification object:nil];
+    [workspaceCenter addObserver:self selector:@selector(workspaceDidWake:)
+                            name:NSWorkspaceSessionDidBecomeActiveNotification object:nil];
     _window.releasedWhenClosed = NO;
     if (_windowMode != VIVA_WINDOW_PANEL && _windowMode != VIVA_WINDOW_PREVIEW && _windowMode != VIVA_WINDOW_NOTIFICATION) {
         _window.collectionBehavior |= NSWindowCollectionBehaviorFullScreenPrimary;
@@ -5599,6 +5673,7 @@ static NSRect viva_screens_union(void) {
 - (void)windowDidChangeScreen:(NSNotification *)notification {
     (void)notification;
     [self updateMinimumSize];
+    [self reportPaintVisibility];
 }
 
 - (void)windowDidChangeScreenProfile:(NSNotification *)notification {
@@ -5614,15 +5689,31 @@ static NSRect viva_screens_union(void) {
     if (_spanning) {
         [_window setFrame:viva_screens_union() display:YES];
     }
+    [self reportPaintVisibility];
 }
 
 /* Switching Spaces does not change a covered window's occlusion state, so
  * windowDidChangeOcclusionState does not fire for it. Re-evaluate the window's
  * paint visibility here: a window left on a space that is no longer showing
- * must stop painting. */
+ * must stop painting. Re-check once on the next run-loop turn in case AppKit
+ * updates isOnActiveSpace after delivering the workspace notification. */
 - (void)activeSpaceChanged:(NSNotification *)notification {
     (void)notification;
-    [self windowDidChangeOcclusionState:notification];
+    [self reportPaintVisibility];
+    if (_spaceVisibilityPending || !_running || _callbackHandle == 0) {
+        return;
+    }
+    _spaceVisibilityPending = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        _spaceVisibilityPending = NO;
+        if (_running && _callbackHandle != 0) {
+            [self reportPaintVisibility];
+        }
+    });
+}
+
+- (void)workspaceDidWake:(NSNotification *)notification {
+    [self activeSpaceChanged:notification];
 }
 
 /* Reports the content rectangle on screen after a move or a resize. The frame is
@@ -5643,6 +5734,11 @@ static NSRect viva_screens_union(void) {
 - (void)windowDidMove:(NSNotification *)notification {
     (void)notification;
     [self reportFrameChange];
+}
+
+- (void)windowDidBecomeKey:(NSNotification *)notification {
+    (void)notification;
+    [self reportPaintVisibility];
 }
 
 - (void)windowDidMiniaturize:(NSNotification *)notification {
@@ -6074,6 +6170,7 @@ static NSRect viva_screens_union(void) {
         [self setFullscreen:NO];
     }
     [_window orderOut:nil];
+    [self reportPaintVisibility];
 }
 
 - (void)showWindow {
@@ -6082,6 +6179,7 @@ static NSRect viva_screens_union(void) {
     }
     if (_windowMode == VIVA_WINDOW_NOTIFICATION) {
         [_window orderFrontRegardless];
+        [self reportPaintVisibility];
         return;
     }
     if (_window.isMiniaturized) {
