@@ -345,6 +345,7 @@ type MarkdownView struct {
 	cellSpans   []mdCellSpan
 	tableRows   []mdTableRowSpan
 	tableEdges  []float32 // the column edges of each table, one more than its columns
+	rowOverhang mdRowOverhang
 	quoteBarIdx [markdownMaxQuote][]int32
 	plainPieces []int32
 	measure     *gfx.Canvas
@@ -426,6 +427,7 @@ type mdMark struct {
 	blockSpans, rowSpans, cellSpans, tableRows, tableEdges int
 	bars                                                   [markdownMaxQuote + 1]int32
 	quoteBars                                              [markdownMaxQuote]int
+	rowOverhang                                            mdRowOverhang
 }
 
 // mark records the state of a layout at the block it resumes at.
@@ -438,7 +440,7 @@ func (v *MarkdownView) mark(doc *markdown.Document, block, prev int, y float32, 
 		images:   len(v.images), anchors: len(v.anchors), numbers: len(v.numbers), runs: len(v.runs),
 		tabs: len(v.tabs), tabBound: len(v.tabBound), plain: len(v.plain),
 		blockSpans: len(v.blockSpans), rowSpans: len(v.rowSpans), cellSpans: len(v.cellSpans),
-		tableRows: len(v.tableRows), tableEdges: len(v.tableEdges), bars: v.bars,
+		tableRows: len(v.tableRows), tableEdges: len(v.tableEdges), bars: v.bars, rowOverhang: v.rowOverhang,
 	}
 	for level := range v.quoteBarIdx {
 		m.quoteBars[level] = len(v.quoteBarIdx[level])
@@ -459,7 +461,7 @@ func (v *MarkdownView) restore(m *mdMark) {
 	v.tabs, v.tabBound, v.plain = v.tabs[:m.tabs], v.tabBound[:m.tabBound], v.plain[:m.plain]
 	v.blockSpans, v.rowSpans, v.cellSpans = v.blockSpans[:m.blockSpans], v.rowSpans[:m.rowSpans], v.cellSpans[:m.cellSpans]
 	v.tableRows, v.tableEdges = v.tableRows[:m.tableRows], v.tableEdges[:m.tableEdges]
-	v.bars = m.bars
+	v.bars, v.rowOverhang = m.bars, m.rowOverhang
 	for level := range v.quoteBarIdx {
 		v.quoteBarIdx[level] = v.quoteBarIdx[level][:m.quoteBars[level]]
 	}
@@ -820,6 +822,7 @@ type mdLink struct {
 type mdImage struct {
 	bitmap     gfx.Bitmap
 	x, y, w, h float32
+	link       int32 // 1 + the index of the image link, or 0
 	onBaseline bool
 }
 
@@ -912,6 +915,7 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 			v.quoteBarIdx[qi] = v.quoteBarIdx[qi][:0]
 		}
 		v.bars = [markdownMaxQuote + 1]int32{}
+		v.rowOverhang = mdRowOverhang{}
 		v.resume.before, v.resume.code, v.resume.inline = mdMark{}, mdMark{}, mdMark{}
 	} else {
 		v.restore(from)
@@ -2409,10 +2413,12 @@ func (m *mdLine) place(a mdAtom) {
 			m.above = max(m.above, m.y-y)
 			m.below = max(m.below, y+a.h-m.y-m.t.line)
 		}
-		v.images = append(v.images, mdImage{bitmap: a.bitmap, x: x, y: y, w: a.w, h: a.h, onBaseline: a.onBaseline})
+		image := mdImage{bitmap: a.bitmap, x: x, y: y, w: a.w, h: a.h, onBaseline: a.onBaseline}
 		if sp.Link != "" {
 			v.links = append(v.links, mdLink{x: x, y: y, w: a.w, h: a.h, underline: a.h - 1, text: sp.Text, dest: sp.Link})
+			image.link = int32(len(v.links))
 		}
+		v.images = append(v.images, image)
 		m.x += a.w
 		m.w = m.x
 		m.x += a.space
@@ -2602,12 +2608,24 @@ func (m *mdLine) endLine() {
 			v.links[i].y += m.above
 		}
 		for i := m.pieceI; i < len(v.images); i++ {
-			if v.images[i].onBaseline {
-				v.images[i].y += m.above
+			image := &v.images[i]
+			if image.onBaseline {
+				image.y += m.above
+			}
+			if image.link != 0 {
+				v.links[image.link-1].y = image.y
 			}
 		}
 	}
 	m.y += max(m.above+m.t.line+m.below, m.tall+4)
+	for _, box := range v.boxes[m.pieceB:] {
+		v.rowOverhang.include(lineTop, m.y, box.y, box.h)
+	}
+	if m.l.style.DecorateSpan != nil || m.l.style.CodeSize > 0 {
+		for _, piece := range v.pieces[m.pieceP:] {
+			v.rowOverhang.include(lineTop, m.y, piece.y, piece.h)
+		}
+	}
 	v.rowSpans = append(v.rowSpans, mdRowSpan{
 		y: lineTop, bottom: m.y,
 		pieceLo: int32(m.pieceP), pieceHi: int32(len(v.pieces)),
@@ -2636,7 +2654,11 @@ func (v *MarkdownView) Paint(canvas *gfx.Canvas, p MarkdownPaint) {
 		})
 		defer canvas.Unclip()
 	}
-	firstBlk, lastBlk := v.visibleBlockRange(clipped, clipTop, clipBottom)
+	// A decoration can paint outside its row without changing the layout. Widen
+	// the indexed search, then test each primitive against the original clip.
+	rowClipTop := clipTop - v.rowOverhang.below
+	rowClipBottom := clipBottom + v.rowOverhang.above
+	firstBlk, lastBlk := v.visibleBlockRange(clipped, rowClipTop, rowClipBottom)
 
 	paintBox := func(box mdBox) {
 		rect := gfx.Rect{X: p.X + box.x, Y: p.Y + box.y, Width: box.w, Height: box.h}
@@ -2697,14 +2719,14 @@ func (v *MarkdownView) Paint(canvas *gfx.Canvas, p MarkdownPaint) {
 			}
 		}
 	}
-	v.visitVisibleRows(firstBlk, lastBlk, clipped, clipTop, clipBottom, func(row *mdRowSpan) {
+	v.visitVisibleRows(firstBlk, lastBlk, clipped, rowClipTop, rowClipBottom, func(row *mdRowSpan) {
 		for k := row.boxLo; k < row.boxHi; k++ {
 			paintBox(v.boxes[k])
 		}
 	})
 
 	// Pass 2: images.
-	v.visitVisibleRows(firstBlk, lastBlk, clipped, clipTop, clipBottom, func(row *mdRowSpan) {
+	v.visitVisibleRows(firstBlk, lastBlk, clipped, rowClipTop, rowClipBottom, func(row *mdRowSpan) {
 		for k := row.imageLo; k < row.imageHi; k++ {
 			image := &v.images[k]
 			rect := gfx.Rect{X: p.X + image.x, Y: p.Y + image.y, Width: image.w, Height: image.h}
@@ -2717,7 +2739,7 @@ func (v *MarkdownView) Paint(canvas *gfx.Canvas, p MarkdownPaint) {
 	// Pass 3: selection highlights.
 	start, end := p.Selection.Range(v.plain)
 	if start < end && look.Selection.Alpha > 0 {
-		v.visitVisibleRows(firstBlk, lastBlk, clipped, clipTop, clipBottom, func(row *mdRowSpan) {
+		v.visitVisibleRows(firstBlk, lastBlk, clipped, rowClipTop, rowClipBottom, func(row *mdRowSpan) {
 			for index := row.pieceLo; index < row.pieceHi; index++ {
 				piece := &v.pieces[index]
 				if piece.plainLo < 0 {
@@ -2810,7 +2832,7 @@ func (v *MarkdownView) Paint(canvas *gfx.Canvas, p MarkdownPaint) {
 			paintPiece(&v.pieces[sp])
 		}
 	}
-	v.visitVisibleRows(firstBlk, lastBlk, clipped, clipTop, clipBottom, func(row *mdRowSpan) {
+	v.visitVisibleRows(firstBlk, lastBlk, clipped, rowClipTop, rowClipBottom, func(row *mdRowSpan) {
 		for index := row.pieceLo; index < row.pieceHi; index++ {
 			paintPiece(&v.pieces[index])
 		}
@@ -2818,7 +2840,7 @@ func (v *MarkdownView) Paint(canvas *gfx.Canvas, p MarkdownPaint) {
 
 	// Pass 5: clickable link hits & hover underlines.
 	if !p.Links.IsZero() {
-		v.visitVisibleRows(firstBlk, lastBlk, clipped, clipTop, clipBottom, func(row *mdRowSpan) {
+		v.visitVisibleRows(firstBlk, lastBlk, clipped, rowClipTop, rowClipBottom, func(row *mdRowSpan) {
 			for index := int(row.linkLo); index < int(row.linkHi); index++ {
 				link := &v.links[index]
 				rect := gfx.Rect{X: p.X + link.x, Y: p.Y + link.y, Width: link.w, Height: link.h}

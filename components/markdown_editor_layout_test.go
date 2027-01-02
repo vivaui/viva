@@ -270,3 +270,98 @@ func TestMarkdownImageAlign(t *testing.T) {
 		t.Fatalf("a line with text moved to %v", mixed.pieces[0].x)
 	}
 }
+func TestMarkdownMixedImagesKeepLinksAndUnderlinesOnTheImages(t *testing.T) {
+	const text = "[![photo](photo.png)](https://example.com/photo) [![formula](formula.png)](https://example.com/formula)"
+	style := MarkdownStyle{
+		Size: 16, LineHeight: 24,
+		Image: func(name string) (gfx.Bitmap, bool) {
+			const width = 16
+			height := 14
+			if name == "formula.png" {
+				height = 60
+			}
+			return gfx.Bitmap{Width: width, Height: height, Stride: width * 4, Pix: make([]byte, width*height*4)}, true
+		},
+		ImageDescent: func(name string) (float32, bool) { return 8, name == "formula.png" },
+	}
+	view, _ := layoutEditorMarkdown(t, style, text, 400)
+	paint := MarkdownPaint{X: 10, Y: 10, Links: gfx.Scope(9), Look: MarkdownLookFor(gfx.LightTheme())}
+	for i, destination := range []string{"https://example.com/photo", "https://example.com/formula"} {
+		var canvas gfx.Canvas
+		canvas.SetInteraction(paint.Links.At(i), gfx.ID{}, gfx.ID{}, false)
+		view.Paint(&canvas, paint)
+		hits, images := canvas.Hits(), canvas.Images()
+		if len(hits) != 2 || len(images) != 2 || view.Link(i) != destination {
+			t.Fatalf("expected two linked images, got %d hits and %d images", len(hits), len(images))
+		}
+		if hit, image := hits[i].Bounds, images[i].Bounds; hit != image {
+			t.Fatalf("%s hit at %v, want image bounds %v", destination, hit, image)
+		}
+		image := images[i].Bounds
+		want := gfx.Rect{X: image.X, Y: image.Bottom() - 1, Width: image.Width, Height: 1}
+		if got := canvas.Rectangles(); len(got) != 1 || got[0].Bounds != want {
+			t.Fatalf("%s underline = %v, want an underline at %v", destination, got, want)
+		}
+	}
+}
+
+func TestMarkdownDecorationPaintsPastTableBounds(t *testing.T) {
+	for _, test := range []struct {
+		name, content string
+		raise         float32
+	}{
+		{"above", "| **mark** | value |\n| --- | --- |\n| body | text |", 24},
+		{"below", "| header | value |\n| --- | --- |\n| **mark** | text |", -24},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fill := gfx.RGB(160, 95, 12)
+			style := MarkdownStyle{
+				Size: 16, LineHeight: 24,
+				DecorateSpan: func(span markdown.Span) (MarkdownSpanDecoration, bool) {
+					return MarkdownSpanDecoration{Fill: fill, Raise: test.raise, Size: 14, PadY: 2}, span.Style&markdown.Bold != 0
+				},
+			}
+			view, height := layoutEditorMarkdown(t, style, test.content, 400)
+			style.DecorateSpan = nil
+			if _, plainHeight := layoutEditorMarkdown(t, style, test.content, 400); height != plainHeight {
+				t.Fatalf("decoration changed the table height from %v to %v", plainHeight, height)
+			}
+			origin := float32(40)
+			clipY := origin - 7
+			if test.raise < 0 {
+				clipY = origin + height + 4
+			}
+			var canvas gfx.Canvas
+			view.Paint(&canvas, MarkdownPaint{Y: origin, Clip: gfx.Rect{Y: clipY, Width: 400, Height: 3}})
+			for _, rectangle := range canvas.Rectangles() {
+				if rectangle.Color == fill {
+					return
+				}
+			}
+			t.Fatalf("decoration is missing in clip above or below the nominal table: y=%v", clipY)
+		})
+	}
+}
+
+func TestMarkdownOffsetAtFindsRaisedAndLoweredTextAcrossRows(t *testing.T) {
+	for _, raise := range []float32{34, -34} {
+		style := MarkdownStyle{
+			Size: 16, LineHeight: 24,
+			DecorateSpan: func(span markdown.Span) (MarkdownSpanDecoration, bool) {
+				return MarkdownSpanDecoration{Size: 14, Raise: raise}, span.Style&markdown.Bold != 0
+			},
+		}
+		view, height := layoutEditorMarkdown(t, style, "short\n\nanother row with a **wide marking** a tail\n\nlast row", 400)
+		view.Paint(new(gfx.Canvas), MarkdownPaint{})
+		for y := float32(0); y <= height; y += 2 {
+			for x := float32(0); x <= 300; x += 2 {
+				point := gfx.Point{X: x, Y: y}
+				got, ok := view.OffsetAt(point)
+				want, wantOK := linearOffsetAtReference(view, point)
+				if got != want || ok != wantOK {
+					t.Fatalf("raise %v: OffsetAt(%v) = (%d, %v), want linear (%d, %v)", raise, point, got, ok, want, wantOK)
+				}
+			}
+		}
+	}
+}
