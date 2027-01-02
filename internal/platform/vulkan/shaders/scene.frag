@@ -62,19 +62,35 @@ vec4 shadowColor(float pixel) {
     vec2 offset = inTriangleA;
     float spread = inTriangleB.x;
     float blur = inTriangleB.y;
-    vec2 halfSize = max(inSize * 0.5 + spread, vec2(0.0));
-    float radius = inRadius > 0.0 ? clamp(inRadius + spread, 0.0, min(halfSize.x, halfSize.y)) : 0.0;
-    float distance = roundedBoxDistance(inLocal - inSize * 0.5 - offset, halfSize, radius);
-    float t = clamp(0.5 - distance / (2.0 * blur), 0.0, 1.0);
-    float alpha = t * t * (3.0 - 2.0 * t);
+    bool inset = inTriangleC.x > 0.5;
     float hole = min(inRadius, min(inSize.x, inSize.y) * 0.5);
     float inside = roundedBoxDistance(inLocal - inSize * 0.5, inSize * 0.5, hole);
-    alpha *= 1.0 - clamp(0.5 - inside / pixel, 0.0, 1.0);
+    float alpha;
+    if (inset) {
+        vec2 rawHalf = inSize * 0.5 - spread;
+        if (rawHalf.x <= 0.0 || rawHalf.y <= 0.0) {
+            alpha = 1.0;
+        } else {
+            float radius = inRadius > 0.0 ? clamp(inRadius - spread, 0.0, min(rawHalf.x, rawHalf.y)) : 0.0;
+            float distance = roundedBoxDistance(inLocal - inSize * 0.5 - offset, rawHalf, radius);
+            float t = clamp(0.5 + distance / max(2.0 * blur, pixel), 0.0, 1.0);
+            alpha = t * t * (3.0 - 2.0 * t);
+        }
+        alpha *= clamp(0.5 - inside / pixel, 0.0, 1.0);
+    } else {
+        vec2 halfSize = max(inSize * 0.5 + spread, vec2(0.0));
+        float radius = inRadius > 0.0 ? clamp(inRadius + spread, 0.0, min(halfSize.x, halfSize.y)) : 0.0;
+        float distance = roundedBoxDistance(inLocal - inSize * 0.5 - offset, halfSize, radius);
+        float t = clamp(0.5 - distance / (2.0 * blur), 0.0, 1.0);
+        alpha = t * t * (3.0 - 2.0 * t);
+        alpha *= 1.0 - clamp(0.5 - inside / pixel, 0.0, 1.0);
+    }
     alpha *= inColor.a;
     return vec4(inColor.rgb * alpha, alpha);
 }
 
 void main() {
+    float shapePixel = devicePixel(inLocal);
     if (inTriangleMask > 0) {
         // Winding-independent coverage: the signed distance to the nearest
         // outer mesh edge is feathered over one device pixel, the same band the
@@ -174,8 +190,8 @@ void main() {
         outColor = vec4(shade.rgb * alpha, alpha);
         return;
     }
-    if (inTriangleB.y > 0.0) {
-        outColor = shadowColor(devicePixel(inLocal));
+    if (inTriangleB.y > 0.0 || inTriangleC.x > 0.5) {
+        outColor = shadowColor(shapePixel);
         return;
     }
     float radius = min(inRadius, min(inSize.x, inSize.y) * 0.5);
@@ -183,7 +199,7 @@ void main() {
     if (radius > 0.0) {
         vec2 distanceVector = abs(inLocal - inSize * 0.5) - inSize * 0.5 + radius;
         float distance = length(max(distanceVector, vec2(0.0))) + min(max(distanceVector.x, distanceVector.y), 0.0) - radius;
-        coverage = clamp(0.5 - distance / devicePixel(inLocal), 0.0, 1.0);
+        coverage = clamp(0.5 - distance / shapePixel, 0.0, 1.0);
     }
     float alpha = inColor.a * coverage;
     outColor = vec4(inColor.rgb * alpha, alpha);

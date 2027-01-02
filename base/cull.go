@@ -80,6 +80,9 @@ func (f *Frame) prepareCull() {
 		extra := &f.Exts[n.Ext]
 		reach := float32(cullReach)
 		if n.Ext != 0 {
+			if extra.shadows != 0 {
+				reach = max(reach, f.shadowSets[extra.shadows-1].maxExtent)
+			}
 			reach += max(extra.hitOut[0], extra.hitOut[1], extra.hitOut[2], extra.hitOut[3])
 		}
 		keep := paintKeeps(n, extra)

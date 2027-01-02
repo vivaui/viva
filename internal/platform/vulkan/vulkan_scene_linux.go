@@ -278,11 +278,15 @@ func makeVulkanRectangleInstance(rectangle render.Rectangle) vulkanRectangleInst
 		instance.Style = [4]float32{rectangle.Points[2].X, float32(rectangle.Layer), rectangle.Points[2].Y, marker}
 		instance.Shade1, instance.Shade2 = shade1, shade2
 	}
-	if rectangle.Kind == scene.KindShadow && rectangle.Shadow.Blur > 0 {
+	if rectangle.Kind == scene.KindShadow && (rectangle.Shadow.Blur > 0 || rectangle.Shadow.Inset) {
 		// The casting rectangle keeps the slot's bounds and radius; the blur is the
-		// third style value and the offset and spread the first three shade1 values.
+		// third style value and shade1 holds offset, spread and inset (1.0 vs 0.0).
+		var inset float32
+		if rectangle.Shadow.Inset {
+			inset = 1
+		}
 		instance.Style[2] = rectangle.Shadow.Blur
-		instance.Shade1 = [4]float32{rectangle.Shadow.OffsetX, rectangle.Shadow.OffsetY, rectangle.Shadow.Spread}
+		instance.Shade1 = [4]float32{rectangle.Shadow.OffsetX, rectangle.Shadow.OffsetY, rectangle.Shadow.Spread, inset}
 	}
 	return instance
 }

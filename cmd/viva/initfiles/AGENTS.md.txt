@@ -455,7 +455,9 @@ func (m *model) page() {
 
 ### Look, effects and states
 
-- Look: `Background`, `Radius`, `Border(width, color)`, `Shadow(gfx.ShadowMD)` (a drop shadow under the fill; `ShadowXS` to `ShadowLG`), `Clip`. A circle (an avatar, a dot) is a
+- Look: `Background`, `Radius`, `Border(width, color)`, `Shadow(gfx.ShadowMD)` (a drop shadow under the fill; `ShadowXS` to `ShadowLG`),
+  `Shadows(layers...)` (custom multi-layer `gfx.BoxShadow` list; outer layers paint before the fill, `Inset: true` layers paint after the fill and gradient and before the border and children),
+  `InsetShadow(style, color)` (appends one inset shadow layer), `Clip`. A circle (an avatar, a dot) is a
   square box with `Radius(size/2)` and `Center()`: `ui.Row().Size(32, 32).Radius(16).Background(theme.Primary).Center().Children(func() { ui.Text("AB") })`.
 - Effects, all typed and checked by the compiler (there is no class string): `Ring(3, theme.Ring)` draws a line around the
   outside without taking room (a focus ring); `Opacity(0.5)` fades the element and everything in it (it is still laid out

@@ -29,6 +29,7 @@ func TestCanvasCodecPreservesRetainedOutput(t *testing.T) {
 	})
 	canvas.Elevate(gfx.Rect{X: 1, Y: 2, Width: 80, Height: 30}, 6, gfx.ShadowMD)
 	canvas.Rounded(gfx.Rect{X: 1, Y: 2, Width: 80, Height: 30}, 6, gfx.Color{Red: 0.2, Green: 0.3, Blue: 0.4, Alpha: 1})
+	canvas.Shadow(gfx.Rect{X: 1, Y: 2, Width: 80, Height: 30}, 6, gfx.ShadowStyle{OffsetY: 2, Blur: 4, Spread: 1, Inset: true}, gfx.Color{Alpha: 0.25})
 	canvas.AppendTriangle(gfx.Triangle{
 		Points: [3]gfx.Point{{X: 1, Y: 1}, {X: 9, Y: 2}, {X: 3, Y: 8}},
 		Color:  gfx.Color{Alpha: 1}, Shaded: true,

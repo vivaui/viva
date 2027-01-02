@@ -72,17 +72,23 @@ type Shade struct {
 // Shadow places and softens a KindShadow node, in logical pixels, like one
 // layer of a CSS box-shadow: the shadow is the casting rectangle moved by
 // OffsetX and OffsetY, grown by Spread on every side (shrunk when negative) and
-// blurred over a Blur-wide band either side of its edge.
+// blurred over a Blur-wide band either side of its edge. When Inset is true, the
+// shadow stays strictly inside the casting rectangle and shrinks the unshadowed
+// cavity by Spread.
 type Shadow struct {
 	OffsetX float32
 	OffsetY float32
 	Blur    float32
 	Spread  float32
+	Inset   bool
 }
 
 // Extent is how far a shadow reaches beyond the rectangle that casts it, in
 // every direction: the most the quad a renderer draws it in has to grow.
 func (shadow Shadow) Extent() float32 {
+	if shadow.Inset {
+		return 0
+	}
 	return shadow.Blur + max(shadow.Spread, 0) + max(abs32(shadow.OffsetX), abs32(shadow.OffsetY))
 }
 

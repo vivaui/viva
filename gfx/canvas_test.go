@@ -491,8 +491,16 @@ func TestShadowsThatPaintNothingAreNotRecorded(t *testing.T) {
 	canvas.Shadow(Rect{Width: 20, Height: 20}, 4, ShadowStyle{OffsetY: 2}, Color{Alpha: 1})
 	canvas.Shadow(Rect{Width: 20, Height: 20}, 4, ShadowStyle{Blur: 4}, Color{})
 	canvas.Shadow(Rect{Width: 0, Height: 20}, 4, ShadowStyle{Blur: 4}, Color{Alpha: 1})
+	canvas.Shadow(Rect{Width: 20, Height: 20}, 4, ShadowStyle{Inset: true}, Color{Alpha: 1})
 	if got := len(canvas.Shadows()); got != 0 {
 		t.Fatalf("recorded %d shadows that paint nothing", got)
+	}
+	if got := (ShadowStyle{OffsetX: 4, OffsetY: 5, Blur: 8, Spread: 2, Inset: true}).Extent(); got != 0 {
+		t.Fatalf("inset shadow Extent = %g, want 0", got)
+	}
+	canvas.Shadow(Rect{Width: 20, Height: 20}, 4, ShadowStyle{Spread: 2, Inset: true}, Color{Alpha: 0.5})
+	if got := len(canvas.Shadows()); got != 1 || !canvas.Shadows()[0].Style.Inset {
+		t.Fatalf("zero-blur inset shadow with spread not recorded: %+v", canvas.Shadows())
 	}
 }
 

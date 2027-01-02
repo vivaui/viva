@@ -127,19 +127,21 @@ vertex VertexOutput viva_rectangle_vertex(
         triB = points[1];
         triC = points[2];
         triangleMask = (edgeFlags + 1u) | (bounded ? boundedTriangleFlag : 0u);
-    } else if (instance.style.z > 0.0) {
+    } else if (instance.style.z > 0.0 || instance.shade1.w > 0.5) {
         // Shadow slots: bounds and style.x are the rounded rectangle that casts
-        // the shadow, style.z its blur, shade1 = (offset.x, offset.y, spread). The
-        // quad grows by the most the shadow reaches; local stays measured from the
-        // casting rectangle's corner, so it runs negative on the quad's near side.
-        // The offset, spread and blur travel to the fragment in triA and triB,
-        // which a rectangle has no use for.
-        float extent = instance.style.z + max(instance.shade1.z, 0.0) +
+        // the shadow, style.z its blur, shade1 = (offset.x, offset.y, spread, inset).
+        // An outer quad grows by the most the shadow reaches; an inset shadow stays
+        // strictly inside the casting rectangle. Offset, spread, blur and inset
+        // travel to the fragment in triA, triB and triC, which a rectangle does not use.
+        float inset = instance.shade1.w > 0.5 ? 1.0 : 0.0;
+        float extent = inset > 0.5 ? 0.0 :
+            instance.style.z + max(instance.shade1.z, 0.0) +
             max(max(instance.shade1.x, -instance.shade1.x), max(instance.shade1.y, -instance.shade1.y));
         pixel = instance.bounds.xy - extent + corners[vertexID] * (instance.bounds.zw + 2.0 * extent);
         localPixel = pixel - instance.bounds.xy;
         triA = instance.shade1.xy;
         triB = float2(instance.shade1.z, instance.style.z);
+        triC = float2(inset, 0.0);
     } else {
         pixel = instance.bounds.xy + corners[vertexID] * instance.bounds.zw;
         localPixel = corners[vertexID] * instance.bounds.zw;
@@ -193,22 +195,36 @@ static float roundedBoxDistance(float2 p, float2 halfSize, float radius) {
 // blur / 2 (the CSS box-shadow blur) to within a few percent. The casting
 // rectangle itself is cut out, so a translucent surface drawn over the shadow is
 // not darkened by it.
-static float4 shadowColor(VertexOutput input) {
+static float4 shadowColor(VertexOutput input, float pixel) {
     float2 offset = input.triA;
     float spread = input.triB.x;
     float blur = input.triB.y;
+    bool inset = input.triC.x > 0.5;
+    float hole = min(input.radius, min(input.size.x, input.size.y) * 0.5);
+    float inside = roundedBoxDistance(input.localPosition - input.size * 0.5, input.size * 0.5, hole);
+    if (inset) {
+        float2 rawHalf = input.size * 0.5 - spread;
+        float alpha = 1.0;
+        if (rawHalf.x > 0.0 && rawHalf.y > 0.0) {
+            float radius = input.radius > 0.0 ? clamp(input.radius - spread, 0.0, min(rawHalf.x, rawHalf.y)) : 0.0;
+            float distance = roundedBoxDistance(input.localPosition - input.size * 0.5 - offset, rawHalf, radius);
+            float t = saturate(0.5 + distance / max(2.0 * blur, pixel));
+            alpha = t * t * (3.0 - 2.0 * t);
+        }
+        alpha *= saturate(0.5 - inside / pixel);
+        return float4(input.color.rgb, input.color.a * alpha);
+    }
     float2 halfSize = max(input.size * 0.5 + spread, 0.0);
     float radius = input.radius > 0.0 ? clamp(input.radius + spread, 0.0, min(halfSize.x, halfSize.y)) : 0.0;
     float distance = roundedBoxDistance(input.localPosition - input.size * 0.5 - offset, halfSize, radius);
     float t = saturate(0.5 - distance / (2.0 * blur));
     float alpha = t * t * (3.0 - 2.0 * t);
-    float hole = min(input.radius, min(input.size.x, input.size.y) * 0.5);
-    float inside = roundedBoxDistance(input.localPosition - input.size * 0.5, input.size * 0.5, hole);
-    alpha *= 1.0 - saturate(0.5 - inside / devicePixel(input.localPosition));
+    alpha *= 1.0 - saturate(0.5 - inside / pixel);
     return float4(input.color.rgb, input.color.a * alpha);
 }
 
 fragment float4 viva_rectangle_fragment(VertexOutput input [[stage_in]]) {
+    float shapePixel = devicePixel(input.localPosition);
     if (input.triangleMask > 0) {
         // Winding-independent coverage: the signed distance to the nearest
         // outer mesh edge is feathered over one device pixel, the same band
@@ -298,8 +314,8 @@ fragment float4 viva_rectangle_fragment(VertexOutput input [[stage_in]]) {
         float4 shade = saturate(input.color);
         return float4(shade.rgb, shade.a * coverage);
     }
-    if (input.triB.y > 0.0) {
-        return shadowColor(input);
+    if (input.triB.y > 0.0 || input.triC.x > 0.5) {
+        return shadowColor(input, shapePixel);
     }
     float radius = min(input.radius, min(input.size.x, input.size.y) * 0.5);
     if (radius <= 0.0) {
@@ -309,7 +325,7 @@ fragment float4 viva_rectangle_fragment(VertexOutput input [[stage_in]]) {
     float2 inner = input.size * 0.5 - radius;
     float2 distanceVector = abs(centered) - inner;
     float distance = length(max(distanceVector, 0.0)) + min(max(distanceVector.x, distanceVector.y), 0.0) - radius;
-    float coverage = saturate(0.5 - distance / devicePixel(input.localPosition));
+    float coverage = saturate(0.5 - distance / shapePixel);
     return float4(input.color.rgb, input.color.a * coverage);
 }
 

@@ -92,10 +92,14 @@ func packInstance(dst []float32, instance render.Rectangle) {
 		copy(dst[12:16], shade1[:])
 		copy(dst[16:20], shade2[:])
 	case scene.KindShadow:
+		var inset float32
+		if instance.Shadow.Inset {
+			inset = 1
+		}
 		dst[0], dst[1], dst[2], dst[3] = instance.Bounds.X, instance.Bounds.Y, instance.Bounds.Width, instance.Bounds.Height
 		dst[8], dst[9], dst[10], dst[11] = instance.Radius, 0, instance.Shadow.Blur, 0
 		setColor(4, instance.Color)
-		dst[12], dst[13], dst[14], dst[15] = instance.Shadow.OffsetX, instance.Shadow.OffsetY, instance.Shadow.Spread, 0
+		dst[12], dst[13], dst[14], dst[15] = instance.Shadow.OffsetX, instance.Shadow.OffsetY, instance.Shadow.Spread, inset
 	default:
 		dst[0], dst[1], dst[2], dst[3] = instance.Bounds.X, instance.Bounds.Y, instance.Bounds.Width, instance.Bounds.Height
 		dst[8] = instance.Radius

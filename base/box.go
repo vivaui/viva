@@ -356,12 +356,93 @@ func (b Box) Dashed() Box {
 	return b
 }
 
+// shadowSet is a custom shadow list of an element: shadowLayers[first:first+count] of the frame.
+type shadowSet struct {
+	first, count int32
+	hasInset     bool
+	maxExtent    float32
+}
+
 // Shadow casts the shadow of that level of the elevation scale (gfx.ShadowXS to
 // gfx.ShadowLG) around the element's rounded rectangle, under its fill.
 func (b Box) Shadow(level gfx.ShadowLevel) Box {
 	b.f.Extra(b.i).shadow = level
 	b.N().Flags |= flagSetShadow
 	return b
+}
+
+// Shadows replaces the element's custom shadow layers. Outer shadows (!Inset)
+// paint before the element's fill; inset shadows (Inset) paint after its fill
+// and gradient and before its children and border.
+func (b Box) Shadows(layers ...gfx.BoxShadow) Box {
+	n := b.N()
+	if len(layers) == 0 {
+		if n.Ext != 0 {
+			b.f.Exts[n.Ext].shadows = 0
+		}
+		return b
+	}
+	f := b.f
+	set := shadowSet{first: int32(len(f.shadowLayers)), count: int32(len(layers))}
+	for _, layer := range layers {
+		if layer.Style.Inset {
+			set.hasInset = true
+		} else if extent := layer.Style.Extent(); extent > set.maxExtent {
+			set.maxExtent = extent
+		}
+	}
+	f.shadowLayers = append(f.shadowLayers, layers...)
+	f.shadowSets = append(f.shadowSets, set)
+	f.Extra(b.i).shadows = int32(len(f.shadowSets))
+	b.N().Flags |= flagSetShadow
+	return b
+}
+
+// InsetShadow adds an inset shadow layer clipped strictly inside the element's
+// rounded rectangle, painted after its fill and gradient and before its children
+// and border.
+func (b Box) InsetShadow(style gfx.ShadowStyle, color gfx.Color) Box {
+	style.Inset = true
+	b.N()
+	f := b.f
+	extra := f.Extra(b.i)
+	layer := gfx.BoxShadow{Style: style, Color: color}
+	if extra.shadows == 0 {
+		return b.Shadows(layer)
+	}
+	idx := extra.shadows - 1
+	if idx == int32(len(f.shadowSets)-1) && f.shadowSets[idx].first+f.shadowSets[idx].count == int32(len(f.shadowLayers)) {
+		f.shadowLayers = append(f.shadowLayers, layer)
+		f.shadowSets[idx].count++
+		f.shadowSets[idx].hasInset = true
+		b.N().Flags |= flagSetShadow
+		return b
+	}
+	prev := f.shadowSets[idx]
+	first := int32(len(f.shadowLayers))
+	f.shadowLayers = append(f.shadowLayers, f.shadowLayers[prev.first:prev.first+prev.count]...)
+	f.shadowLayers = append(f.shadowLayers, layer)
+	f.shadowSets = append(f.shadowSets, shadowSet{
+		first:     first,
+		count:     prev.count + 1,
+		hasInset:  true,
+		maxExtent: prev.maxExtent,
+	})
+	extra.shadows = int32(len(f.shadowSets))
+	b.N().Flags |= flagSetShadow
+	return b
+}
+
+// paintShadows emits either the outer (!inset) or inset layers of extra.shadows.
+func (f *Frame) paintShadows(bounds Rect, radius float32, extra *Extra, inset bool) {
+	set := f.shadowSets[extra.shadows-1]
+	layers := f.shadowLayers[set.first : set.first+set.count]
+	for _, layer := range layers {
+		if layer.Style.Inset != inset {
+			continue
+		}
+		f.Surface.Shadow(bounds, radius, layer.Style, fade(layer.Color, f.Opacity))
+	}
 }
 
 // Clip keeps what is drawn inside the element to its rectangle.

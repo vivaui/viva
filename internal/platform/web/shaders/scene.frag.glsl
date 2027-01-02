@@ -59,19 +59,35 @@ vec4 shadowColor(float pixel) {
     vec2 offset = vTriangleA;
     float spread = vTriangleB.x;
     float blur = vTriangleB.y;
-    vec2 halfSize = max(vSize * 0.5 + spread, vec2(0.0));
-    float radius = vRadius > 0.0 ? clamp(vRadius + spread, 0.0, min(halfSize.x, halfSize.y)) : 0.0;
-    float distance = roundedBoxDistance(vLocal - vSize * 0.5 - offset, halfSize, radius);
-    float t = clamp(0.5 - distance / (2.0 * blur), 0.0, 1.0);
-    float alpha = t * t * (3.0 - 2.0 * t);
+    bool inset = vTriangleC.x > 0.5;
     float hole = min(vRadius, min(vSize.x, vSize.y) * 0.5);
     float inside = roundedBoxDistance(vLocal - vSize * 0.5, vSize * 0.5, hole);
-    alpha *= 1.0 - clamp(0.5 - inside / pixel, 0.0, 1.0);
+    float alpha;
+    if (inset) {
+        vec2 rawHalf = vSize * 0.5 - spread;
+        if (rawHalf.x <= 0.0 || rawHalf.y <= 0.0) {
+            alpha = 1.0;
+        } else {
+            float radius = vRadius > 0.0 ? clamp(vRadius - spread, 0.0, min(rawHalf.x, rawHalf.y)) : 0.0;
+            float distance = roundedBoxDistance(vLocal - vSize * 0.5 - offset, rawHalf, radius);
+            float t = clamp(0.5 + distance / max(2.0 * blur, pixel), 0.0, 1.0);
+            alpha = t * t * (3.0 - 2.0 * t);
+        }
+        alpha *= clamp(0.5 - inside / pixel, 0.0, 1.0);
+    } else {
+        vec2 halfSize = max(vSize * 0.5 + spread, vec2(0.0));
+        float radius = vRadius > 0.0 ? clamp(vRadius + spread, 0.0, min(halfSize.x, halfSize.y)) : 0.0;
+        float distance = roundedBoxDistance(vLocal - vSize * 0.5 - offset, halfSize, radius);
+        float t = clamp(0.5 - distance / (2.0 * blur), 0.0, 1.0);
+        alpha = t * t * (3.0 - 2.0 * t);
+        alpha *= 1.0 - clamp(0.5 - inside / pixel, 0.0, 1.0);
+    }
     alpha *= vColor.a;
     return vec4(vColor.rgb * alpha, alpha);
 }
 
 void main() {
+    float shapePixel = devicePixel(vLocal);
     // WebGL's gl_FragCoord starts at the bottom-left; Viva's device space at
     // the top-left of the target.
     vec2 device = vec2(gl_FragCoord.x, uTargetPixels.y - gl_FragCoord.y) - uOrigin;
@@ -170,8 +186,8 @@ void main() {
         outColor = vec4(shade.rgb * alpha, alpha);
         return;
     }
-    if (vTriangleB.y > 0.0) {
-        outColor = shadowColor(devicePixel(vLocal));
+    if (vTriangleB.y > 0.0 || vTriangleC.x > 0.5) {
+        outColor = shadowColor(shapePixel);
         return;
     }
     float radius = min(vRadius, min(vSize.x, vSize.y) * 0.5);
@@ -179,7 +195,7 @@ void main() {
     if (radius > 0.0) {
         vec2 distanceVector = abs(vLocal - vSize * 0.5) - vSize * 0.5 + radius;
         float distance = length(max(distanceVector, vec2(0.0))) + min(max(distanceVector.x, distanceVector.y), 0.0) - radius;
-        coverage = clamp(0.5 - distance / devicePixel(vLocal), 0.0, 1.0);
+        coverage = clamp(0.5 - distance / shapePixel, 0.0, 1.0);
     }
     float alpha = vColor.a * coverage;
     outColor = vec4(vColor.rgb * alpha, alpha);

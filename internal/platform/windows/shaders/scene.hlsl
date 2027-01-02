@@ -108,17 +108,20 @@ Vertex rectangleVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
         triB = points[1];
         triC = points[2];
         triangleMask = edgeFlags + 1 + (bounded ? boundedTriangleFlag : 0);
-    } else if (rectangle.style.z > 0) {
+    } else if (rectangle.style.z > 0 || rectangle.shade1.w > 0.5) {
         // A soft shadow: bounds and style.x are the rounded rectangle that casts it,
-        // style.z its blur, shade1 = (offset.x, offset.y, spread). The quad grows by
-        // the most the shadow reaches, and local stays measured from the casting
-        // rectangle's corner. Offset, spread and blur reach the pixel shader in triA
-        // and triB, which a rectangle has no use for.
-        float extent = rectangle.style.z + max(rectangle.shade1.z, 0) + max(max(rectangle.shade1.x, -rectangle.shade1.x), max(rectangle.shade1.y, -rectangle.shade1.y));
+        // style.z its blur, shade1 = (offset.x, offset.y, spread, inset). An outer
+        // quad grows by the most the shadow reaches; an inset shadow stays strictly
+        // inside the casting rectangle. Offset, spread, blur and inset reach the
+        // pixel shader in triA, triB and triC, which a rectangle does not use.
+        float inset = rectangle.shade1.w > 0.5 ? 1.0 : 0.0;
+        float extent = inset > 0.5 ? 0.0 :
+            rectangle.style.z + max(rectangle.shade1.z, 0) + max(max(rectangle.shade1.x, -rectangle.shade1.x), max(rectangle.shade1.y, -rectangle.shade1.y));
         pixel = rectangle.bounds.xy - extent + corner(vertex) * (rectangle.bounds.zw + 2 * extent);
         local = pixel - rectangle.bounds.xy;
         triA = rectangle.shade1.xy;
         triB = float2(rectangle.shade1.z, rectangle.style.z);
+        triC = float2(inset, 0);
     } else {
         pixel = rectangle.bounds.xy + corner(vertex) * rectangle.bounds.zw;
         local = corner(vertex) * rectangle.bounds.zw;
@@ -160,14 +163,29 @@ float4 shadowColor(Vertex input, float pixel) {
     float2 offset = input.triA;
     float spread = input.triB.x;
     float blur = input.triB.y;
-    float2 halfSize = max(input.size * 0.5 + spread, 0);
-    float radius = input.radius > 0 ? clamp(input.radius + spread, 0, min(halfSize.x, halfSize.y)) : 0;
-    float distance = roundedBoxDistance(input.local - input.size * 0.5 - offset, halfSize, radius);
-    float t = saturate(0.5 - distance / (2 * blur));
-    float alpha = t * t * (3 - 2 * t);
+    bool inset = input.triC.x > 0.5;
     float hole = min(input.radius, min(input.size.x, input.size.y) * 0.5);
     float inside = roundedBoxDistance(input.local - input.size * 0.5, input.size * 0.5, hole);
-    alpha *= 1 - saturate(0.5 - inside / pixel);
+    float alpha;
+    if (inset) {
+        float2 rawHalf = input.size * 0.5 - spread;
+        if (rawHalf.x <= 0 || rawHalf.y <= 0) {
+            alpha = 1;
+        } else {
+            float radius = input.radius > 0 ? clamp(input.radius - spread, 0, min(rawHalf.x, rawHalf.y)) : 0;
+            float distance = roundedBoxDistance(input.local - input.size * 0.5 - offset, rawHalf, radius);
+            float t = saturate(0.5 + distance / max(2 * blur, pixel));
+            alpha = t * t * (3 - 2 * t);
+        }
+        alpha *= saturate(0.5 - inside / pixel);
+    } else {
+        float2 halfSize = max(input.size * 0.5 + spread, 0);
+        float radius = input.radius > 0 ? clamp(input.radius + spread, 0, min(halfSize.x, halfSize.y)) : 0;
+        float distance = roundedBoxDistance(input.local - input.size * 0.5 - offset, halfSize, radius);
+        float t = saturate(0.5 - distance / (2 * blur));
+        alpha = t * t * (3 - 2 * t);
+        alpha *= 1 - saturate(0.5 - inside / pixel);
+    }
     alpha *= input.color.a;
     return float4(input.color.rgb * alpha, alpha);
 }
@@ -268,7 +286,7 @@ float4 rectangleFragment(Vertex input) : SV_Target {
         float4 shade = saturate(input.color);
         return float4(shade.rgb*coverage*shade.a, shade.a*coverage);
     }
-    if (input.triB.y > 0) {
+    if (input.triB.y > 0 || input.triC.x > 0.5) {
         return shadowColor(input, shapePixel);
     }
     float radius = min(input.radius, min(input.size.x,input.size.y)*0.5);

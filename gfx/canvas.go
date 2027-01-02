@@ -55,24 +55,33 @@ type Rectangle struct {
 	Order uint32
 }
 
-// ShadowStyle is one soft drop-shadow layer, the arguments of a CSS box-shadow: the
+// ShadowStyle is one soft shadow layer, the arguments of a CSS box-shadow: the
 // shadow is the casting rectangle moved by OffsetX and OffsetY, grown by Spread
 // on every side (shrunk when negative), and blurred over a Blur-wide band either
-// side of its edge.
+// side of its edge. When Inset is true, the shadow is painted inside the casting
+// rectangle, shrinking its unshadowed cavity by Spread instead of expanding outward.
 type ShadowStyle struct {
 	OffsetX float32
 	OffsetY float32
 	Blur    float32
 	Spread  float32
+	Inset   bool
 }
 
 // Extent is how far the shadow reaches beyond the rectangle that casts it, in
-// every direction.
+// every direction. An inset shadow stays strictly inside its casting rectangle,
+// so its extent is zero.
 func (style ShadowStyle) Extent() float32 {
-	if style.Blur <= 0 {
+	if style.Inset || style.Blur <= 0 {
 		return 0
 	}
 	return style.Blur + max(style.Spread, 0) + max(style.OffsetX, -style.OffsetX, style.OffsetY, -style.OffsetY)
+}
+
+// BoxShadow is one custom shadow layer for a Box, pairing a ShadowStyle with its Color.
+type BoxShadow struct {
+	Style ShadowStyle
+	Color Color
 }
 
 // Shadow is one soft shadow primitive: the shadow that the rounded rectangle
@@ -1555,13 +1564,19 @@ func (canvas *Canvas) appendRectangle(bounds Rect, color Color, radius float32) 
 	canvas.rectangles = append(canvas.rectangles, rectangle)
 }
 
-// Shadow appends one soft shadow layer cast by the rounded rectangle bounds. Draw
-// it before the surface it belongs to: the rectangle itself is cut out of the
-// shadow, so only the part that falls outside it is painted, and a shadow
-// without Blur paints nothing. The shadow reaches style.Extent beyond bounds, and
+// Shadow appends one soft shadow layer cast by the rounded rectangle bounds. For
+// an outer shadow, draw it before the surface it belongs to: the rectangle itself
+// is cut out of the shadow, so only the part that falls outside it is painted,
+// and an outer shadow without Blur paints nothing. For an inset shadow
+// (style.Inset), draw it after the surface's fill and before its border and
+// children: it is clipped strictly inside bounds, and Blur may be zero when
+// Spread or Offset is nonzero. The shadow reaches style.Extent beyond bounds, and
 // the canvas clip cuts it like any other shape.
 func (canvas *Canvas) Shadow(bounds Rect, radius float32, style ShadowStyle, color Color) {
-	if style.Blur <= 0 || color.Alpha <= 0 || bounds.Width <= 0 || bounds.Height <= 0 {
+	if style.Blur < 0 || (!style.Inset && style.Blur <= 0) || color.Alpha <= 0 || bounds.Width <= 0 || bounds.Height <= 0 {
+		return
+	}
+	if style.Inset && style.Blur == 0 && style.Spread <= 0 && style.OffsetX == 0 && style.OffsetY == 0 {
 		return
 	}
 	if canvas.pixelScale > 0 {

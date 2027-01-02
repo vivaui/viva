@@ -229,7 +229,7 @@ func (r *dialogRoute) finishDeclaration() {
 	r.node, r.attrs = *n, true
 	if n.Ext != 0 {
 		extra := &p.View.Frame.Exts[n.Ext]
-		if extra.bind != 0 || n.memo != 0 || extra.gradient != 0 || extra.States != 0 ||
+		if extra.bind != 0 || n.memo != 0 || extra.gradient != 0 || extra.shadows != 0 || extra.States != 0 ||
 			extra.Draws != 0 || extra.addons != 0 || extra.highlight != 0 || extra.links != 0 || extra.textArea != 0 {
 			panic("ui: a frame-local decoration on a Dialog in a Memo is not yet retained")
 		}

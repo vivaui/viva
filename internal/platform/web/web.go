@@ -1386,6 +1386,49 @@ const shadowFar = 100000
 // canvas transform, so they are scaled by scale.
 func drawShadow(context js.Value, shadow gfx.Shadow, scale float32) {
 	style := shadow.Style
+	if style.Inset {
+		context.Call("save")
+		if shadow.HasClip {
+			clipRect(context, shadow.ClipOf)
+		}
+		traceRoundedRect(context, shadow.Bounds, shadow.Radius)
+		context.Call("clip")
+		inner := gfx.Rect{
+			X:      shadow.Bounds.X + style.Spread,
+			Y:      shadow.Bounds.Y + style.Spread,
+			Width:  shadow.Bounds.Width - 2*style.Spread,
+			Height: shadow.Bounds.Height - 2*style.Spread,
+		}
+		if inner.Width <= 0 || inner.Height <= 0 {
+			context.Set("fillStyle", cssColor(shadow.Color))
+			context.Call("fill")
+			context.Call("restore")
+			return
+		}
+		pad := style.Blur + max(-style.Spread, 0) + max(style.OffsetX, -style.OffsetX, style.OffsetY, -style.OffsetY) + 2
+		outer := gfx.Rect{
+			X:      shadow.Bounds.X - pad - shadowFar,
+			Y:      shadow.Bounds.Y - pad,
+			Width:  shadow.Bounds.Width + 2*pad,
+			Height: shadow.Bounds.Height + 2*pad,
+		}
+		inner.X -= shadowFar
+		radius := float32(0)
+		if shadow.Radius > 0 {
+			radius = max(shadow.Radius-style.Spread, 0)
+		}
+		context.Set("shadowColor", cssColor(shadow.Color))
+		context.Set("shadowBlur", style.Blur*scale)
+		context.Set("shadowOffsetX", (style.OffsetX+shadowFar)*scale)
+		context.Set("shadowOffsetY", style.OffsetY*scale)
+		context.Set("fillStyle", "#000")
+		context.Call("beginPath")
+		context.Call("rect", outer.X, outer.Y, outer.Width, outer.Height)
+		appendRoundedRect(context, inner, radius)
+		context.Call("fill", "evenodd")
+		context.Call("restore")
+		return
+	}
 	extent := style.Extent()
 	context.Call("save")
 	if shadow.HasClip {
