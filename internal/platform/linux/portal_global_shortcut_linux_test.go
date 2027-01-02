@@ -471,8 +471,8 @@ func TestPortalGlobalShortcutEndToEndOverUnixSocket(t *testing.T) {
 
 	select {
 	case res := <-results:
-		if res.Status != PortalGlobalShortcutBound || res.Err != nil || res.Trigger != "Ctrl+Shift+M" {
-			t.Fatalf("completion = %+v, want Bound with Trigger=%q", res, "Ctrl+Shift+M")
+		if res.Status != PortalGlobalShortcutBound || res.Err != nil || res.Trigger != "Ctrl+Shift+M" || res.TriggerUnset {
+			t.Fatalf("completion = %+v, want Bound with Trigger=%q and TriggerUnset=false", res, "Ctrl+Shift+M")
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for BindShortcuts completion result")
@@ -736,9 +736,9 @@ func TestPortalGlobalShortcutRegistersDesktopAppIDWhenDifferentFromExecutable(t 
 	}
 	select {
 	case res := <-results:
-		if res.Status != PortalGlobalShortcutBound || res.Err != nil {
+		if res.Status != PortalGlobalShortcutBound || res.Err != nil || !res.TriggerUnset {
 			stop()
-			t.Fatalf("completion = %+v, want Bound", res)
+			t.Fatalf("completion = %+v, want Bound with TriggerUnset=true", res)
 		}
 	case <-time.After(2 * time.Second):
 		stop()

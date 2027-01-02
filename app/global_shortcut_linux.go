@@ -36,9 +36,10 @@ func nativeRegisterGlobalShortcutWithResult(s GlobalShortcut, pressed func(), co
 		if completed != nil {
 			onPortalResult = func(res linuxplatform.PortalGlobalShortcutResult) {
 				completed(GlobalShortcutResult{
-					Status:  mapPortalGlobalShortcutStatus(res.Status),
-					Trigger: res.Trigger,
-					Err:     mapPortalGlobalShortcutError(res.Err),
+					Status:       mapPortalGlobalShortcutStatus(res.Status),
+					Trigger:      res.Trigger,
+					TriggerUnset: res.TriggerUnset,
+					Err:          mapPortalGlobalShortcutError(res.Err),
 				})
 			}
 		}

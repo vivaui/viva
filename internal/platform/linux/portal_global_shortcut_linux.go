@@ -55,9 +55,10 @@ const (
 // returned in the portal's bound shortcuts list (which may reflect a user
 // remap in the portal dialog).
 type PortalGlobalShortcutResult struct {
-	Status  PortalGlobalShortcutStatus
-	Trigger string
-	Err     error
+	Status       PortalGlobalShortcutStatus
+	Trigger      string
+	TriggerUnset bool
+	Err          error
 }
 
 // LookupGlobalShortcutKey maps a normalized app.GlobalShortcut key name to both
@@ -422,8 +423,9 @@ func runPortalShortcutLoop(
 					switch code {
 					case 0:
 						reportResult(PortalGlobalShortcutResult{
-							Status:  PortalGlobalShortcutBound,
-							Trigger: boundTrigger,
+							Status:       PortalGlobalShortcutBound,
+							Trigger:      boundTrigger,
+							TriggerUnset: strings.TrimSpace(boundTrigger) == "",
 						})
 					case 1:
 						reportResult(PortalGlobalShortcutResult{

@@ -42,7 +42,12 @@ const (
 type GlobalShortcutResult struct {
 	Status  GlobalShortcutStatus
 	Trigger string
-	Err     error
+	// TriggerUnset reports that an XDG Desktop Portal backend (such as
+	// Hyprland) accepted BindShortcuts without assigning a key binding.
+	// Synchronous backends (Windows, macOS, X11, including X11 fallback on
+	// ambiguous Linux sessions) leave this false even when Trigger is empty.
+	TriggerUnset bool
+	Err          error
 }
 
 func normalizeGlobalShortcut(s GlobalShortcut) (GlobalShortcut, error) {
