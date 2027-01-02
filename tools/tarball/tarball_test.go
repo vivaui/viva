@@ -368,7 +368,32 @@ func TestFileTypesAreInstalledAndRemoved(t *testing.T) {
 		t.Errorf("installed mime package: %v\n%s", err, data)
 	}
 	run("uninstall", "--prefix", shellPath(prefix))
-	if _, err := os.Stat(types); err == nil {
-		t.Error("uninstall left the mime package")
+	if _, err := os.Stat(types); !os.IsNotExist(err) {
+		t.Fatalf("uninstall left the mime package: %v", err)
+	}
+
+	run("--prefix", shellPath(prefix))
+	otherMIME := filepath.Join(filepath.Dir(types), "other-app.xml")
+	if err := os.WriteFile(otherMIME, []byte("<mime-info/>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	spec.FileTypes = nil
+	_, upgraded := readTar(t, build(t, spec))
+	for _, name := range []string{"install.sh", "fixture-notes.desktop"} {
+		file := "fixture-notes-2.0.1-linux-amd64/" + name
+		if err := os.WriteFile(filepath.Join(root, name), upgraded[file], 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	run("--prefix", shellPath(prefix))
+	if _, err := os.Stat(types); !os.IsNotExist(err) {
+		t.Errorf("upgrade left the obsolete MIME package: %v", err)
+	}
+	if _, err := os.Stat(otherMIME); err != nil {
+		t.Errorf("upgrade touched another app's MIME package: %v", err)
+	}
+	if data, err := os.ReadFile(installed); err != nil || strings.Contains(string(data), "text/markdown") {
+		t.Errorf("upgraded desktop entry: %v\n%s", err, data)
 	}
 }

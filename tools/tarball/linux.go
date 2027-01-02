@@ -237,12 +237,21 @@ bin=$prefix/bin
 applications=$prefix/share/applications
 icon_directory=$prefix/share/icons/hicolor/${icon_size}x${icon_size}/apps
 mime_root=$prefix/share/mime
+mime_package=$mime_root/packages/$app.xml
+mime_changed=
+
+remove_mime_package() {
+	if [ -e "$mime_package" ] || [ -L "$mime_package" ]; then
+		rm -f "$mime_package"
+		mime_changed=1
+	fi
+}
 
 refresh() {
 	if command -v update-desktop-database >/dev/null 2>&1; then
 		update-desktop-database -q "$applications" 2>/dev/null || true
 	fi
-	if [ -n "$file_types" ] && command -v update-mime-database >/dev/null 2>&1; then
+	if [ -n "$mime_changed" ] && command -v update-mime-database >/dev/null 2>&1; then
 		update-mime-database "$mime_root" 2>/dev/null || true
 	fi
 	if [ -n "$icon_size" ] && command -v gtk-update-icon-cache >/dev/null 2>&1 && [ -d "$prefix/share/icons/hicolor" ]; then
@@ -252,16 +261,16 @@ refresh() {
 
 if [ "$action" = uninstall ]; then
 	rm -f "$bin/$app" "$applications/$app.desktop"
-	if [ -n "$file_types" ]; then
-		rm -f "$mime_root/packages/$app.xml"
-		rmdir "$mime_root/packages" 2>/dev/null || true
-	fi
+	remove_mime_package
 	if [ -n "$icon_size" ]; then
 		rm -f "$icon_directory/$app.png"
 		# Take away the size directories the install made, if nothing else is in them.
 		rmdir "$icon_directory" "${icon_directory%/apps}" 2>/dev/null || true
 	fi
 	refresh
+	if [ -n "$mime_changed" ]; then
+		rmdir "$mime_root/packages" 2>/dev/null || true
+	fi
 	echo "removed $app from $prefix"
 	exit 0
 fi
@@ -286,8 +295,11 @@ chmod 644 "$applications/.$app.desktop.new"
 mv -f "$applications/.$app.desktop.new" "$applications/$app.desktop"
 if [ -n "$file_types" ]; then
 	mkdir -p "$mime_root/packages"
-	cp "$here/$app.mime.xml" "$mime_root/packages/$app.xml"
-	chmod 644 "$mime_root/packages/$app.xml"
+	cp "$here/$app.mime.xml" "$mime_package"
+	chmod 644 "$mime_package"
+	mime_changed=1
+else
+	remove_mime_package
 fi
 refresh
 
