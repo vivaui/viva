@@ -85,6 +85,7 @@ type ColorPickerState struct {
 	placeOffset   Rect
 	fieldOffset   Rect
 	closedBySight bool
+	surface       *gfx.Canvas
 }
 
 // Open reports whether the picker's panel is open.
@@ -266,6 +267,7 @@ func (f *Frame) PaintColorPicker(n *Node) {
 	d := &f.drawContext
 	*d = DrawContext{Canvas: f.Surface, Theme: &f.Palette, Rect: n.Rect, Label: n.Label}
 	s := extra.picker
+	s.surface = f.Surface
 	// Where the trigger lies in its Memo, for a paint that keeps the Memo and
 	// has to place the panel or check its anchor from the element that kept the
 	// part's place.
@@ -333,6 +335,11 @@ func (s *ColorPickerState) pointer(event gfx.PointerEvent) gfx.EventResult {
 func (s *ColorPickerState) key(event gfx.KeyEvent) gfx.EventResult {
 	if !s.open || event.Release {
 		return gfx.EventResult{}
+	}
+	if event.Key == gfx.KeyEscape && s.surface != nil {
+		if esc := s.surface.EscapeTarget(); !esc.IsZero() && esc != s.handlers.parts.At(7) {
+			return gfx.EventResult{}
+		}
 	}
 	hex := s.handlers.parts.At(3)
 	if event.Key == gfx.KeyEscape || event.Key == gfx.KeyEnter && event.Target == hex && event.Modifiers == 0 {

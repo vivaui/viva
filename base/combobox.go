@@ -353,8 +353,15 @@ func (b Box) Created() (string, bool) {
 // comboKey gives the keys of a Combobox's field to its list: the arrows, Enter,
 // Escape, Tab and Backspace on an empty search.
 func (p *Page) ComboKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
+	var esc gfx.ID
+	if event.Key == gfx.KeyEscape && p.View.Frame != nil && p.View.Frame.Surface != nil {
+		esc = p.View.Frame.Surface.EscapeTarget()
+	}
 	for _, s := range p.combos {
 		if event.Target != s.ids.input {
+			continue
+		}
+		if event.Key == gfx.KeyEscape && s.list.Open && !esc.IsZero() && esc != s.ids.dismiss {
 			continue
 		}
 		if result := s.list.Key(event); result.Handled || result.Repaint {
@@ -377,7 +384,14 @@ func (p *Page) ComboText(ID gfx.ID) *window.TextInput {
 
 // comboAtWheel is the open Combobox list the wheel is over, without scrolling it.
 func (p *Page) comboAtWheel(event gfx.ScrollEvent) *ComboState {
+	trap := gfx.ID{}
+	if p.View.Frame != nil && p.View.Frame.Surface != nil {
+		trap = p.View.Frame.Surface.TrappedFocusScope()
+	}
 	for _, s := range p.combos {
+		if !trap.IsZero() && trap != s.ids.focus {
+			continue
+		}
 		if _, inside := event.Target.In(s.ids.options); inside && s.list.Open {
 			return s
 		}

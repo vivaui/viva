@@ -210,15 +210,15 @@ func PaintToast(canvas *gfx.Canvas, theme gfx.Theme, viewport gfx.Rect, snapshot
 	}
 	posed := pose != (gfx.Pose{})
 	layout := ToastLayout{Bounds: bounds}
+	if !options.DismissID.IsZero() {
+		// A toast may still be shown while a dialog or menu is open. Claim
+		// Escape at the outer layer and depth so the overlay the user is
+		// working in keeps it; a focused toast is not modelled here.
+		canvas.SetEscapeTarget(options.DismissID)
+	}
 	canvas.PushLayer(options.Layer)
 	if posed {
 		canvas.BeginPose(options.DismissID, 0, pose, theme.Transition, pivot)
-	}
-	if !options.DismissID.IsZero() {
-		// A toast may still be shown while a dialog or menu is open. Claim
-		// Escape at the outer depth so the overlay the user is working in keeps
-		// it; a focused toast is not modelled here.
-		canvas.SetEscapeTarget(options.DismissID)
 	}
 	if !options.Scope.IsZero() {
 		canvas.PushFocusScope(options.Scope)

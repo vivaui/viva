@@ -240,9 +240,12 @@ func (controls *windowControls) paint(canvas *gfx.Canvas, size gfx.Size) {
 	controls.identify(canvas.Tree())
 
 	canvas.PushLayer(windowControlsLayer)
-	// Under a modal dialog the buttons join its focus scope, or the dialog would
-	// shut them out; they are not part of its keyboard order.
-	trapped := canvas.TrappedFocusScope()
+	// Window controls sit on windowControlsLayer above ordinary modal traps; join
+	// the trapped scope only when a modal itself occupies the ceiling layer.
+	var trapped gfx.ID
+	if canvas.TrappedFocusLayer() == windowControlsLayer {
+		trapped = canvas.TrappedFocusScope()
+	}
 	if !trapped.IsZero() {
 		canvas.PushFocusScope(trapped)
 	}

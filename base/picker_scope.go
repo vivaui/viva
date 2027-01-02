@@ -177,6 +177,7 @@ func (p *Page) finishPickerOwner(owner *identityOwner) {
 			owned = append(owned, r)
 		} else {
 			r.state.route = nil
+			r.state.surface = nil
 			r.owner, r.page = nil, nil
 		}
 	}

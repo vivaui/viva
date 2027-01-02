@@ -52,6 +52,7 @@ type Picker struct {
 	handlers ui.Handlers
 	drawFn   func(*ui.DrawContext)
 	input    window.TextInput
+	canvas   *gfx.Canvas
 }
 
 // New returns a picker for state.
@@ -94,6 +95,11 @@ func (p *Picker) Wheel(event gfx.ScrollEvent) bool {
 }
 
 func (p *Picker) key(event gfx.KeyEvent) gfx.EventResult {
+	if event.Key == gfx.KeyEscape && p.State != nil && p.State.Open && p.canvas != nil {
+		if esc := p.canvas.EscapeTarget(); !esc.IsZero() && esc != p.handlers.Parts().At(1) {
+			return gfx.EventResult{}
+		}
+	}
 	return p.State.Key(event)
 }
 
@@ -113,6 +119,7 @@ func (p *Picker) text(window.TextInputContext) *window.TextInput {
 }
 
 func (p *Picker) draw(d *ui.DrawContext) {
+	p.canvas = d.Canvas
 	parts := p.handlers.Parts()
 	if parts.IsZero() {
 		return

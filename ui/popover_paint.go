@@ -82,7 +82,10 @@ func framePopover(f *Frame, Anchor base.PopupAnchor, spec PopoverSpec) Box {
 	// The panel's layer is decided here, as a Dialog's is: its header and body are
 	// declared on it, so a Select, Combobox or Menu in the panel opens above the
 	// panel instead of under it.
-	layer := max(f.WidgetLayer(), f.GetPopupLayer()) + 2
+	layer := spec.Layer
+	if layer == 0 {
+		layer = max(f.WidgetLayer(), f.GetPopupLayer()) + 2
+	}
 	n := b.N()
 	n.Flags |= FlagPopover
 	f.SetPaintPopoverFn(paintPopover)
@@ -101,11 +104,12 @@ func paintPopover(f *Frame, i int32, n *Node) {
 	canvas.PushOverlayClip(f.GetBounds())
 	canvas.PushLayer(layer)
 	canvas.PushFocusScope(spec.Scope)
-	// A panel opened inside a trap, such as a dialog's, lies outside that trap's
-	// scope: it takes the trap itself while it is open, as a Select's list does,
-	// or the dialog's controls would take the presses aimed at the panel. On a
-	// page with no trap it stays the non-modal panel it is.
-	if !canvas.TrappedFocusScope().IsZero() {
+	// A panel opened while a modal overlay is active lies outside that modal's
+	// focus scope: it claims the trap on its own layer while open so presses,
+	// focus, and wheel follow the same layer order as display regardless of
+	// declaration order. A popover below a higher modal loses the claim; on a
+	// page with no modal overlay it stays non-modal.
+	if !spec.Scope.IsZero() && base.HasModalOverlay(f) {
 		canvas.TrapFocus(spec.Scope)
 	}
 	canvas.ReturnFocus(spec.Scope)

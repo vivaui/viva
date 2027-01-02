@@ -426,6 +426,37 @@ func TestWindowButtonsStayUsableUnderAModalDialog(t *testing.T) {
 	}
 }
 
+func TestHigherLayerNonModalOverlayStaysClickableWithCustomTitlebarControlsAndLowerModal(t *testing.T) {
+	modalScope, modalBtn, topNonModalBtn := gfx.Item(9), gfx.Item(10), gfx.Item(30)
+	fixture := newControlsFixture(t, func(config *Config) {
+		paint := config.Paint
+		config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
+			paint(canvas, size)
+			// Layer 15 modal overlay.
+			canvas.PushLayer(15)
+			canvas.PushFocusScope(modalScope)
+			canvas.Block(gfx.Rect{Y: 36, Width: size.Width, Height: size.Height - 36})
+			canvas.HitWithLabel(modalBtn, gfx.Rect{X: 200, Y: 100, Width: 100, Height: 30}, "ModalOK")
+			canvas.TrapFocus(modalScope)
+			canvas.PopFocusScope()
+			canvas.PopLayer()
+			// Layer 30 non-modal overlay covering ModalOK.
+			canvas.PushLayer(30)
+			canvas.Block(gfx.Rect{X: 180, Y: 80, Width: 180, Height: 120})
+			canvas.HitWithLabel(topNonModalBtn, gfx.Rect{X: 200, Y: 100, Width: 100, Height: 30}, "TopAction")
+			canvas.PopLayer()
+		}
+	})
+	fixture.click(t, 600-WindowControlWidth+20, 18)
+	if fixture.shut != 1 {
+		t.Fatal("window close button stopped working")
+	}
+	fixture.click(t, 250, 110)
+	if !slices.Equal(fixture.clicks, []gfx.ID{topNonModalBtn}) {
+		t.Fatalf("overlapping layer-30 non-modal button was blocked by windowControlsLayer: clicks=%v", fixture.clicks)
+	}
+}
+
 func TestWindowButtonsDoNothingUntilTheAdapterFillsItsActions(t *testing.T) {
 	fixture := newControlsFixture(t, nil)
 	*fixture.painter.controls.actions = platform.WindowActions{}

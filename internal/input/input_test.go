@@ -644,3 +644,55 @@ func TestPointerHitKeepsRoutingSeparateFromHint(t *testing.T) {
 		}
 	}
 }
+
+func TestHigherLayerNonModalSurfaceOccludesAndHitsAboveActiveScope(t *testing.T) {
+	var r Router
+	pageBtn := gfx.Item(1)
+	modalScope := gfx.Item(10)
+	modalBtn := gfx.Item(11)
+	nonModalBtn := gfx.Item(31)
+
+	// Regions ordered back-to-front by layer (0 -> 15 -> 30).
+	r.SetRegions([]Region{
+		{Target: pageBtn, Bounds: Rect{Width: 300, Height: 300}, Layer: 0, Focusable: true},
+		{Blocks: true, Bounds: Rect{X: 100, Width: 200, Height: 300}, Scope: modalScope, Layer: 15},
+		{Target: modalBtn, Bounds: Rect{X: 140, Y: 60, Width: 100, Height: 36}, Scope: modalScope, Layer: 15, Focusable: true},
+		{Blocks: true, Bounds: Rect{X: 120, Width: 180, Height: 300}, Layer: 30},
+		{Target: nonModalBtn, Bounds: Rect{X: 140, Y: 60, Width: 100, Height: 36}, Layer: 30, Focusable: true},
+	})
+	r.SetActiveScopeLayer(modalScope, 15, modalBtn)
+
+	// Overlapping button on layer-30 non-modal hits nonModalBtn, never modalBtn underneath.
+	if got, ok := r.HitTest(160, 75); !ok || got != nonModalBtn {
+		t.Fatalf("HitTest over overlapping button = %v/%v, want %v/true", got, ok, nonModalBtn)
+	}
+	if hit := r.PointerAt(160, 75, false); hit.Target != nonModalBtn {
+		t.Fatalf("PointerAt over overlapping button = %+v, want %v", hit, nonModalBtn)
+	}
+	// Blank area of layer-30 non-modal panel directly over modalBtn (if button were wider) or over modal panel blocks presses.
+	if got, ok := r.HitTest(130, 75); ok {
+		t.Fatalf("HitTest on layer-30 opaque panel hit %v, want blocked", got)
+	}
+	// Uncovered region of layer-15 modal still routes to modalScope, while layer-0 page stays blocked.
+	if got, ok := r.HitTest(20, 20); ok {
+		t.Fatalf("HitTest on layer-0 page behind modal hit %v, want blocked", got)
+	}
+	// Tab traversal stays trapped inside modalScope instead of escaping to layer-30 non-modal or toasts.
+	if res := r.KeyDown(KeyEvent{Key: KeyTab}); res.Target != modalBtn {
+		t.Fatalf("Tab escaped active modal scope to %v, want %v", res.Target, modalBtn)
+	}
+	// Same-layer non-modal surface painted AFTER modalScope on layer 15 wins HitTest,
+	// whereas one painted BEFORE modalScope on layer 15 stays occluded by the modal trap.
+	earlySameBtn, lateSameBtn := gfx.Item(14), gfx.Item(16)
+	r.SetRegions([]Region{
+		{Target: earlySameBtn, Bounds: Rect{X: 10, Y: 60, Width: 80, Height: 36}, Layer: 15, Focusable: true},
+		{Target: modalBtn, Bounds: Rect{X: 140, Y: 60, Width: 100, Height: 36}, Scope: modalScope, Layer: 15, Focusable: true},
+		{Target: lateSameBtn, Bounds: Rect{X: 140, Y: 60, Width: 100, Height: 36}, Layer: 15, Focusable: true},
+	})
+	if got, ok := r.HitTest(30, 75); ok {
+		t.Fatalf("same-layer surface painted before modal hit %v, want blocked", got)
+	}
+	if got, ok := r.HitTest(160, 75); !ok || got != lateSameBtn {
+		t.Fatalf("same-layer surface painted after modal = %v/%v, want %v/true", got, ok, lateSameBtn)
+	}
+}

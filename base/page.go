@@ -1839,16 +1839,119 @@ func (p *Page) RouteOverlayWheel(event gfx.ScrollEvent) (gfx.EventResult, bool) 
 	return result, result.Handled || result.Repaint
 }
 
+// wheelSelect picks the topmost open Select that owns wheel input given the
+// panel under the pointer. An open Select follows the same focus-trap and
+// layer ordering as clicks and Escape: a higher-layered panel above it wins,
+// and an active focus trap owned by another overlay excludes it.
+func (p *Page) wheelSelect(panel int32, panelLayer uint16) *SelectState {
+	f := p.View.Frame
+	trap := gfx.ID{}
+	if f != nil && f.Surface != nil {
+		trap = f.Surface.TrappedFocusScope()
+	}
+	var best *SelectState
+	var bestLayer uint16
+	for _, state := range p.selects {
+		if !state.Open {
+			continue
+		}
+		if !trap.IsZero() && state.focusScope() != trap {
+			continue
+		}
+		if panel >= 0 {
+			if panelLayer > state.layer {
+				continue
+			}
+			if panelLayer == state.layer && f != nil && f.panelCoversScope(panel, state.focusScope()) {
+				continue
+			}
+		}
+		if best == nil || state.layer >= bestLayer {
+			best = state
+			bestLayer = state.layer
+		}
+	}
+	return best
+}
+
+func (f *Frame) panelCoversScope(panel int32, scope gfx.ID) bool {
+	if scope.IsZero() || panel < 0 {
+		return false
+	}
+	scopeFloat, panelFloat := -1, -1
+	for k, idx := range f.Floats {
+		if idx == panel {
+			panelFloat = k
+		}
+		if f.rootScope(idx) == scope {
+			scopeFloat = k
+		}
+	}
+	if scopeFloat >= 0 {
+		return panelFloat > scopeFloat
+	}
+	if f.Surface == nil {
+		return false
+	}
+	r := f.floatContentRect(panel)
+	hits := f.Surface.Hits()
+	lastTrap, panelHit := -1, -1
+	for idx := range hits {
+		h := &hits[idx]
+		if h.Scope == scope {
+			lastTrap = idx
+		} else if h.Block && h.Bounds == r {
+			panelHit = idx
+		}
+	}
+	return lastTrap >= 0 && panelHit > lastTrap
+}
+
+func (p *Page) pickerWheelLayer(x, y float32) (uint16, bool) {
+	f := p.View.Frame
+	var trap gfx.ID
+	var trapLayer uint16
+	if f != nil && f.Surface != nil {
+		trap = f.Surface.TrappedFocusScope()
+		trapLayer = f.Surface.TrappedFocusLayer()
+	}
+	var best uint16
+	found := false
+	for _, r := range p.pickers {
+		s := r.state
+		if s == nil || !s.open || !pointInRect(x, y, s.layout.Content) {
+			continue
+		}
+		if !trap.IsZero() {
+			pickerScope := gfx.ID{}
+			if !s.live {
+				pickerScope = s.handlers.parts.At(6)
+			}
+			if pickerScope != trap && s.layer <= trapLayer {
+				continue
+			}
+		}
+		if !found || s.layer >= best {
+			best = s.layer
+			found = true
+		}
+	}
+	return best, found
+}
+
 // overlayOwnsWheel reports whether an open overlay owns the wheel event. It
 // inspects the overlays without moving any of them, so RouteOverlayWheel can
 // route the event once through routeWheel.
 func (p *Page) overlayOwnsWheel(event gfx.ScrollEvent) bool {
-	for _, state := range p.selects {
-		if state.Open {
-			return true
-		}
+	panel := int32(-1)
+	var panelLayer uint16
+	if f := p.View.Frame; f != nil {
+		panel, panelLayer = f.wheelPanelInfo(event.X, event.Y)
 	}
-	if f := p.View.Frame; f != nil && f.wheelPanel(event.X, event.Y) >= 0 {
+	if _, ok := p.pickerWheelLayer(event.X, event.Y); ok {
+		return true
+	}
+	if p.wheelSelect(panel, panelLayer) != nil || panel >= 0 {
 		return true
 	}
 	return p.menuAtWheel(event) != nil || p.comboAtWheel(event) != nil
@@ -1860,15 +1963,18 @@ func (p *Page) routeWheel(event gfx.ScrollEvent) gfx.EventResult {
 			return result
 		}
 	}
-	for _, state := range p.selects {
-		if state.Open {
-			return state.Wheel(event)
-		}
-	}
 	f := p.View.Frame
 	panel := int32(-1)
+	var panelLayer uint16
 	if f != nil {
-		panel = f.wheelPanel(event.X, event.Y)
+		panel, panelLayer = f.wheelPanelInfo(event.X, event.Y)
+	}
+	pickerLayer, overPicker := p.pickerWheelLayer(event.X, event.Y)
+	if state := p.wheelSelect(panel, panelLayer); state != nil && (!overPicker || state.layer >= pickerLayer) {
+		return state.Wheel(event)
+	}
+	if overPicker && (panel < 0 || pickerLayer > panelLayer) {
+		return gfx.EventResult{Handled: true}
 	}
 	// A TextArea under the pointer scrolls its own rows first; at its end the wheel goes on
 	// to the page, as in a browser.
@@ -1877,10 +1983,16 @@ func (p *Page) routeWheel(event gfx.ScrollEvent) gfx.EventResult {
 			continue
 		}
 		inside := false
+		root := int32(-1)
 		if cache := entry.cache; cache != nil {
+			root = cache.root
 			inside = pointInRect(event.X, event.Y, cache.visible) && (panel < 0 || cache.root == panel)
 		} else if f != nil && entry.box >= 0 {
+			root = f.rootOf(entry.box)
 			inside = f.within(entry.box, panel) && f.ContainsPoint(int(entry.box), event.X, event.Y)
+		}
+		if inside && f != nil && !f.rootAvailable(root) {
+			continue
 		}
 		if inside && entry.field.area.Wheel(event) {
 			return gfx.EventResult{Handled: true, Repaint: true}
@@ -1909,6 +2021,9 @@ func (p *Page) routeWheel(event gfx.ScrollEvent) gfx.EventResult {
 	for i := len(p.tables) - 1; i >= 0; i-- {
 		route := &p.tables[i]
 		if !route.Scrolls && !route.sideways || !pointInRect(event.X, event.Y, route.bounds) || panel >= 0 && route.root != panel {
+			continue
+		}
+		if f != nil && !f.rootAvailable(route.root) {
 			continue
 		}
 		state := &route.state.Scroll

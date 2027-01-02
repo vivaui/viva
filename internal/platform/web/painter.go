@@ -313,7 +313,7 @@ func (p *painter) fileDrop(phase gfx.FileDropPhase, x, y float32, files []platfo
 // target, and a control behind an open modal is hidden from assistive
 // technology.
 func (p *painter) accessibleHit(id gfx.ID) (gfx.Hit, bool) {
-	return interaction.Control(p.canvas.Hits(), p.focus.Router().ActiveScope(), id)
+	return interaction.Control(p.canvas.Hits(), p.focus.Router().ActiveScope(), p.focus.Router().ActiveLayer(), id)
 }
 
 // accessibilityFocus gives a control the keyboard, as a Tab onto it would.
@@ -535,7 +535,7 @@ func (p *painter) repaint() {
 		}
 		p.builder.Trim()
 	}
-	p.accessibility = describeAccessibility(p.accessibility[:0], p.canvas.Hits(), p.focus.Router().ActiveScope())
+	p.accessibility = describeAccessibility(p.accessibility[:0], p.canvas.Hits(), p.focus.Router().ActiveScope(), p.focus.Router().ActiveLayer())
 	p.syncTextInput()
 	p.syncCursor()
 	p.dirty = true

@@ -140,12 +140,15 @@ type Result struct {
 // Router retains hit regions and keyboard focus independently from platform
 // event objects.
 type Router struct {
-	regions     []Region
-	blocks      []regionBlock
-	scans       uint32
-	focused     Target
-	focusedSlot uint32
-	activeScope gfx.ID
+	regions            []Region
+	blocks             []regionBlock
+	scans              uint32
+	focused            Target
+	focusedSlot        uint32
+	activeScope        gfx.ID
+	activeLayer        uint16
+	effectiveTrapLayer uint16
+	activeTailSlot     uint32
 	// activeInitial is the initial target announced with the active scope, to
 	// tell a dialog that replaces another in the same scope from one that is
 	// merely announced again.
@@ -183,6 +186,7 @@ func (router *Router) SetRegions(regions []Region) {
 	if cap(router.blocks) > 64 && cap(router.blocks)*regionBlockSize > 4*len(regions) {
 		router.blocks = nil
 	}
+	router.updateEffectiveTrapLayer()
 	if router.focused.IsZero() {
 		router.focusedSlot = 0
 		return
@@ -191,13 +195,13 @@ func (router *Router) SetRegions(regions []Region) {
 	// while that one still holds it, so Tab goes on from there instead of
 	// starting over from the target's first region.
 	if slot := router.focusedSlot; slot > 0 && int(slot) <= len(regions) {
-		if region := regions[slot-1]; region.Target == router.focused && router.focusAvailableRegion(region) {
+		if region := regions[slot-1]; region.Target == router.focused && router.focusAvailableRegion(int(slot-1), region) {
 			return
 		}
 	}
 	router.focusedSlot = 0
 	for index, region := range router.regions {
-		if region.Target == router.focused && router.focusAvailableRegion(region) {
+		if region.Target == router.focused && router.focusAvailableRegion(index, region) {
 			router.focusedSlot = uint32(index + 1)
 			break
 		}
@@ -317,7 +321,7 @@ func (router *Router) PointerAt(x, y float32, secondaryPress bool) (hit PointerH
 	for low, high := router.front(); high > 0; low, high = router.candidates(low, x, y) {
 		for i := high - 1; i >= low; i-- {
 			r := &router.regions[i]
-			if !contains(r.Bounds, x, y) || !router.scopeAvailable(*r) {
+			if !contains(r.Bounds, x, y) || !router.regionAvailable(i, *r) {
 				continue
 			}
 			if r.Blocks {
@@ -341,8 +345,44 @@ func (router *Router) PointerAt(x, y float32, secondaryPress bool) (hit PointerH
 	return hit
 }
 
-func (router *Router) scopeAvailable(region Region) bool {
-	return router.activeScope.IsZero() || region.Scope == router.activeScope
+func (router *Router) updateEffectiveTrapLayer() {
+	if router.activeScope.IsZero() {
+		router.effectiveTrapLayer = 0
+		router.activeTailSlot = 0
+		return
+	}
+	layer := router.activeLayer
+	if layer == 0 {
+		for index := len(router.regions) - 1; index >= 0; index-- {
+			if router.regions[index].Scope == router.activeScope {
+				layer = router.regions[index].Layer
+				break
+			}
+		}
+	}
+	var tail uint32
+	for index := len(router.regions) - 1; index >= 0; index-- {
+		r := &router.regions[index]
+		if r.Layer < layer {
+			break
+		}
+		if r.Scope == router.activeScope && r.Layer == layer {
+			tail = uint32(index + 1)
+			break
+		}
+	}
+	router.effectiveTrapLayer = layer
+	router.activeTailSlot = tail
+}
+
+func (router *Router) regionAvailable(index int, region Region) bool {
+	if router.activeScope.IsZero() || region.Scope == router.activeScope {
+		return true
+	}
+	if region.Layer != router.effectiveTrapLayer {
+		return region.Layer > router.effectiveTrapLayer
+	}
+	return router.effectiveTrapLayer > 0 && router.activeTailSlot > 0 && index >= int(router.activeTailSlot)
 }
 
 // TouchPoint is where a finger that touched at x, y presses. A fingertip is about 44
@@ -361,13 +401,13 @@ func (router *Router) TouchPoint(x, y, minSize float32) (float32, float32) {
 			continue
 		}
 		if region.Blocks {
-			if router.activeScope.IsZero() || region.Scope == router.activeScope {
+			if router.regionAvailable(index, region) {
 				floor = index
 				break
 			}
 			continue
 		}
-		if router.hitAvailable(region) {
+		if router.hitAvailable(index, region) {
 			if !region.Backdrop && needsReach(region.Bounds, minSize) {
 				return x, y // on a small control: that is what the finger chose
 			}
@@ -378,7 +418,7 @@ func (router *Router) TouchPoint(x, y, minSize float32) (float32, float32) {
 	best, bestDistance := -1, float32(0)
 	for index := len(router.regions) - 1; index > floor; index-- {
 		region := router.regions[index]
-		if region.Blocks || region.Backdrop || region.Label || region.MovesWindow || !router.hitAvailable(region) ||
+		if region.Blocks || region.Backdrop || region.Label || region.MovesWindow || !router.hitAvailable(index, region) ||
 			!needsReach(region.Bounds, minSize) {
 			continue
 		}
@@ -477,14 +517,14 @@ func (router *Router) resolvePress(x float32, y float32) pressTarget {
 				}
 				return pressTarget{kind: PressMove, region: region}
 			case region.Blocks:
-				if router.activeScope.IsZero() || region.Scope == router.activeScope {
+				if router.regionAvailable(index, region) {
 					return pressTarget{kind: PressClient, region: region}
 				}
 			case region.Backdrop:
-				if router.hitAvailable(region) {
+				if router.hitAvailable(index, region) {
 					backdrop = true
 				}
-			case router.hitAvailable(region):
+			case router.hitAvailable(index, region):
 				return pressTarget{kind: PressControl, region: region}
 			}
 		}
@@ -524,12 +564,12 @@ func (router *Router) hitTestIndex(x float32, y float32) (int, bool) {
 				continue
 			}
 			if region.Blocks {
-				if router.activeScope.IsZero() || region.Scope == router.activeScope {
+				if router.regionAvailable(index, region) {
 					return 0, false
 				}
 				continue
 			}
-			if router.hitAvailable(region) {
+			if router.hitAvailable(index, region) {
 				return index, true
 			}
 		}
@@ -552,7 +592,7 @@ func (router *Router) PointerDown(x float32, y float32) Result {
 		result.FocusChanged = true
 	} else if region.Label && router.focused != target {
 		for own, candidate := range router.regions {
-			if candidate.Target == target && !candidate.Label && router.focusAvailableRegion(candidate) {
+			if candidate.Target == target && !candidate.Label && router.focusAvailableRegion(own, candidate) {
 				router.focused = target
 				router.focusedSlot = uint32(own + 1)
 				result.FocusChanged = true
@@ -623,7 +663,7 @@ func (router *Router) Focus(target Target) bool {
 		return false
 	}
 	for index, region := range router.regions {
-		if region.Target == target && router.focusAvailableRegion(region) {
+		if region.Target == target && router.focusAvailableRegion(index, region) {
 			router.focused = target
 			router.focusedSlot = uint32(index + 1)
 			return true
@@ -632,16 +672,26 @@ func (router *Router) Focus(target Target) bool {
 	return false
 }
 
-// SetActiveScope restricts pointer and keyboard routing to one focus scope.
-// Closing the outermost scope restores the previously focused target when it
-// remains available in the replacement region set. When a scope opens,
+// SetActiveScope restricts pointer and keyboard routing to one focus scope on
+// layer zero (or the layer of that scope's regions).
+func (router *Router) SetActiveScope(scope gfx.ID, initial Target) bool {
+	return router.SetActiveScopeLayer(scope, 0, initial)
+}
+
+// SetActiveScopeLayer restricts pointer and keyboard routing to one focus scope
+// at layer. Regions composited strictly in front of the active scope remain
+// reachable. Closing the outermost scope restores the previously focused target
+// when it remains available in the replacement region set. When a scope opens,
 // initial (if nonzero and focusable inside the scope) takes focus; announcing
 // the scope that is already active never moves focus, except that a different
 // nonzero initial target means another dialog has taken the scope's place and
 // it takes focus as if the scope had just opened. It reports whether the
 // focused target changed.
-func (router *Router) SetActiveScope(scope gfx.ID, initial Target) bool {
-	if scope == router.activeScope {
+func (router *Router) SetActiveScopeLayer(scope gfx.ID, layer uint16, initial Target) bool {
+	if scope.IsZero() {
+		layer = 0
+	}
+	if scope == router.activeScope && layer == router.activeLayer {
 		if scope.IsZero() || initial.IsZero() || initial == router.activeInitial {
 			return false
 		}
@@ -650,12 +700,26 @@ func (router *Router) SetActiveScope(scope gfx.ID, initial Target) bool {
 		router.focusAvailable(initial)
 		return before != router.focused
 	}
-	router.activeInitial = initial
 	before := router.focused
+	sameScope := scope == router.activeScope
 	if router.activeScope.IsZero() && !scope.IsZero() {
 		router.returnFocus = router.focused
 	}
 	router.activeScope = scope
+	router.activeLayer = layer
+	router.updateEffectiveTrapLayer()
+	if sameScope {
+		if !router.focused.IsZero() && !router.focusStillAvailable() {
+			router.focused = gfx.ID{}
+			router.focusedSlot = 0
+		}
+		if !scope.IsZero() && !initial.IsZero() && initial != router.activeInitial {
+			router.activeInitial = initial
+			router.focusAvailable(initial)
+		}
+		return before != router.focused
+	}
+	router.activeInitial = initial
 	if scope.IsZero() {
 		target := router.returnFocus
 		router.returnFocus = gfx.ID{}
@@ -674,9 +738,24 @@ func (router *Router) SetActiveScope(scope gfx.ID, initial Target) bool {
 	return before != router.focused
 }
 
+func (router *Router) focusStillAvailable() bool {
+	if slot := router.focusedSlot; slot > 0 && int(slot) <= len(router.regions) {
+		if region := router.regions[slot-1]; region.Target == router.focused && router.focusAvailableRegion(int(slot-1), region) {
+			return true
+		}
+	}
+	router.focusedSlot = 0
+	return router.focusAvailable(router.focused)
+}
+
 // ActiveScope returns the current focus trap, or zero.
 func (router *Router) ActiveScope() gfx.ID {
 	return router.activeScope
+}
+
+// ActiveLayer returns the compositing layer of the current focus trap, or zero.
+func (router *Router) ActiveLayer() uint16 {
+	return router.activeLayer
 }
 
 // Blur clears keyboard focus.
@@ -749,7 +828,7 @@ func (router *Router) moveFocus(reverse bool) Result {
 		if region.SkipTab {
 			continue
 		}
-		if router.focusAvailableRegion(region) {
+		if router.tabAvailableRegion(region) {
 			changed := router.focused != region.Target
 			router.focused = region.Target
 			router.focusedSlot = uint32(index + 1)
@@ -764,7 +843,7 @@ func (router *Router) focusAvailable(target Target) bool {
 		return false
 	}
 	for index, region := range router.regions {
-		if region.Target == target && router.focusAvailableRegion(region) {
+		if region.Target == target && router.focusAvailableRegion(index, region) {
 			router.focused = target
 			router.focusedSlot = uint32(index + 1)
 			return true
@@ -773,12 +852,21 @@ func (router *Router) focusAvailable(target Target) bool {
 	return false
 }
 
-func (router *Router) hitAvailable(region Region) bool {
-	return !region.Target.IsZero() && !region.Disabled &&
-		(router.activeScope.IsZero() || region.Scope == router.activeScope)
+func (router *Router) hitAvailable(index int, region Region) bool {
+	return !region.Target.IsZero() && !region.Disabled && router.regionAvailable(index, region)
 }
 
-func (router *Router) focusAvailableRegion(region Region) bool {
+func (router *Router) focusAvailableRegion(index int, region Region) bool {
+	if !region.Focusable || region.Target.IsZero() {
+		return false
+	}
+	if region.Disabled && !region.FocusableDisabled {
+		return false
+	}
+	return router.regionAvailable(index, region)
+}
+
+func (router *Router) tabAvailableRegion(region Region) bool {
 	if !region.Focusable || region.Target.IsZero() {
 		return false
 	}

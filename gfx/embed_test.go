@@ -396,6 +396,52 @@ func TestAdoptEmbeddedConsumesExplicitFocusOnce(t *testing.T) {
 	}
 }
 
+func TestAdoptEmbeddedPreservesOverlayLayerOrder(t *testing.T) {
+	// Higher-layer host overlay beats lower-layer embedded modal.
+	var page, child Canvas
+	mount := testMount(&page, 1)
+	tree := page.Tree()
+
+	page.PushLayer(30)
+	page.PushFocusScope(Item(10))
+	page.TrapFocus(Item(10))
+	page.SetInitialFocus(Item(11))
+	page.SetEscapeTarget(Item(12))
+	page.PopFocusScope()
+	page.PopLayer()
+
+	child.PushLayer(15)
+	child.PushFocusScope(Item(20))
+	child.PushFocusScope(Item(21))
+	child.TrapFocus(Item(21))
+	child.SetInitialFocus(Item(22))
+	child.SetEscapeTarget(Item(23))
+	child.PopFocusScope()
+	child.PopFocusScope()
+	child.PopLayer()
+
+	page.PushLayer(5)
+	page.AdoptEmbedded(&child, mount) // effective layer 20 < host layer 30
+	page.PopLayer()
+
+	if page.TrappedFocusScope() != Item(10) || page.InitialFocus() != Item(11) || page.EscapeTarget() != Item(12) {
+		t.Fatalf("lower-layer embedded modal overrode host: trap=%v initial=%v escape=%v, want 10/11/12",
+			page.TrappedFocusScope(), page.InitialFocus(), page.EscapeTarget())
+	}
+
+	// Higher-layer embedded modal (offset by host's current layer) beats lower-layer host modal.
+	page.PushLayer(20)
+	page.AdoptEmbedded(&child, mount) // effective layer 35 > host layer 30
+	page.PopLayer()
+
+	if page.TrappedFocusScope() != tree.MountID(mount, Item(21)) ||
+		page.InitialFocus() != tree.MountID(mount, Item(22)) ||
+		page.EscapeTarget() != tree.MountID(mount, Item(23)) {
+		t.Fatalf("higher-layer embedded modal did not win: trap=%v initial=%v escape=%v",
+			page.TrappedFocusScope(), page.InitialFocus(), page.EscapeTarget())
+	}
+}
+
 func TestEmbedTranslatesShadowsAndTheirPaintOrder(t *testing.T) {
 	var child, page Canvas
 	page.Fill(Rect{Width: 10, Height: 10}, Color{Alpha: 1})

@@ -55,8 +55,8 @@ func runRouterOperations(t testing.TB, data []byte) {
 		}
 		if target, focused := router.Focused(); focused {
 			ok := false
-			for _, region := range router.Regions() {
-				if region.Target == target && router.focusAvailableRegion(region) {
+			for index, region := range router.Regions() {
+				if region.Target == target && router.focusAvailableRegion(index, region) {
 					ok = true
 				}
 			}

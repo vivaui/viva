@@ -106,6 +106,7 @@ func (f *Focus) Sync(canvas *gfx.Canvas) {
 	before := f.focused
 	regions := f.router.RegionBuffer()
 	scope := canvas.TrappedFocusScope()
+	trapLayer := canvas.TrappedFocusLayer()
 	hits := canvas.Hits()
 	// A semantic container has no pointer region. Size both buffers from the
 	// actual population on first use. Subsequent frames can reuse the storage.
@@ -162,7 +163,7 @@ func (f *Focus) Sync(canvas *gfx.Canvas) {
 	f.syncReturns(canvas.FocusReturns(), before)
 	initial := canvas.InitialFocus()
 	newScope := scope != f.router.ActiveScope()
-	placed := f.router.SetActiveScope(scope, input.Target(initial))
+	placed := f.router.SetActiveScopeLayer(scope, trapLayer, input.Target(initial))
 	f.applyAutofocus(hits)
 	request := canvas.FocusRequest()
 	once := canvas.TakeFocusOnce()

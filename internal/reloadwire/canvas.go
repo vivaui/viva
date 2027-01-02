@@ -162,7 +162,22 @@ func ApplyCanvas(canvas *gfx.Canvas, snapshot CanvasSnapshot) {
 			canvas.PopLayer()
 		}
 	}
-	canvas.TrapFocus(snapshot.TrappedScope)
+	if !snapshot.TrappedScope.IsZero() {
+		var trapLayer uint16
+		for index := range snapshot.Hits {
+			h := &snapshot.Hits[index]
+			if !h.Container && h.Scope == snapshot.TrappedScope && h.Layer != ^uint16(0) && h.Layer > trapLayer {
+				trapLayer = h.Layer
+			}
+		}
+		if trapLayer != 0 {
+			canvas.PushLayer(trapLayer)
+		}
+		canvas.TrapFocus(snapshot.TrappedScope)
+		if trapLayer != 0 {
+			canvas.PopLayer()
+		}
+	}
 	canvas.SetEscapeTarget(snapshot.EscapeTarget)
 	canvas.SetInitialFocusWithVisibility(snapshot.InitialFocus, snapshot.InitialFocusVisible)
 	if snapshot.Animating {
