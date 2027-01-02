@@ -56,6 +56,7 @@ func (editor *Editor) Follow(value string) bool {
 	// changed span can have been normalized by conversion to runes.
 	if utf8.ValidString(inserted) {
 		editor.text, editor.textValid, editor.textBase = value, true, false
+		editor.textAppend = nil
 	}
 	return true
 }

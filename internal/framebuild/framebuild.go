@@ -7,6 +7,8 @@ package framebuild
 import (
 	"math"
 	"slices"
+	"strings"
+	"unsafe"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/internal/platform"
@@ -30,6 +32,7 @@ type Builder struct {
 	resyncs   int        // times the renderer had to be rebuilt after a failed batch
 	shapeIDs  []scene.ID // one scene node per entry of order, in paint order
 	labels    []platform.TextLabel
+	labelText labelTextMemo
 	lastTexts []gfx.Text
 	lastRuns  []gfx.TextRun // the runs lastTexts refer to, copied out of the application's memory
 	// lastFontGeneration is the canvas's font generation at the labels last sent: text
@@ -88,12 +91,15 @@ func New(canvas *gfx.Canvas) *Builder {
 		canvas:   canvas,
 		graph:    scene.NewWithCapacity(len(canvas.Rectangles()) + len(canvas.Triangles()) + len(canvas.Shadows()) + 1),
 		shapeIDs: make([]scene.ID, 0, len(canvas.Rectangles())+len(canvas.Triangles())+len(canvas.Shadows())),
-		labels:   make([]platform.TextLabel, 0, len(canvas.Texts())+len(canvas.Images())+1),
+		// syncLabels knows the visible count. Start empty, but keep a non-nil
+		// list so removing the last label clears the renderer.
+		labels: []platform.TextLabel{},
 	}
 }
 
 // Build reconciles the canvas with the scene and the label list and returns the
-// resulting renderer frame.
+// resulting renderer frame. Renderers can retain a label's Value across
+// frames without holding on to the document that supplied it.
 func (builder *Builder) Build() (platform.Frame, error) {
 	if texts, shapes, ok := builder.patchPaint(); ok {
 		frame, err := builder.patchedFrame(texts, shapes)
@@ -229,9 +235,10 @@ func (builder *Builder) Trim() {
 		if _, err := builder.Resync(); err == nil {
 			builder.stateBySlot = nil
 		}
-		// A page the scene rebuilt wholesale shows other lines; its memoized
-		// replacements are stale retention.
+		// A page the scene rebuilt wholesale shows other lines. Drop its
+		// memoized label text and glyph replacements.
 		builder.cellReplace.reset()
+		builder.labelText = labelTextMemo{}
 	}
 	// Lists refilled from zero keep what an earlier frame put past their length:
 	// pictures and label strings of a page that shrank. Clear that first.
@@ -364,6 +371,85 @@ type shapeRef struct {
 	shadow   bool
 }
 
+// The source of an unchanged line may have moved to a new document snapshot.
+func sameLabelStorage(a, b string) bool {
+	return len(a) == len(b) && unsafe.StringData(a) == unsafe.StringData(b)
+}
+
+// Bound the extra text kept for reuse, including pages of very long rows.
+const (
+	labelTextBytes   = 64 << 10
+	labelTextEntries = 256
+)
+
+// labelTextMemo shares immutable text among repeated controls and rows that
+// move to another slot while scrolling. Neither keys nor values may point
+// into the caller's document.
+type labelTextMemo struct {
+	last  string // keep the most recent copy outside the map for repeated labels
+	rows  map[string]string
+	bytes int
+	block strings.Builder
+}
+
+func (m *labelTextMemo) own(value string) string {
+	if value == "" {
+		return ""
+	}
+	if len(value) > labelTextBytes {
+		return strings.Clone(value)
+	}
+	if value == m.last {
+		return m.last
+	}
+	if owned := m.rows[value]; owned != "" {
+		return owned
+	}
+	if m.bytes+len(value) > labelTextBytes || len(m.rows)+1 >= labelTextEntries {
+		clear(m.rows)
+		m.block.Reset()
+		m.last, m.bytes = "", 0
+	}
+	if m.last != "" {
+		if m.rows == nil {
+			m.rows = make(map[string]string)
+		}
+		m.rows[m.last] = m.last
+	}
+	m.last = m.copyText(value)
+	m.bytes += len(value)
+	return m.last
+}
+
+// Pack short rows into small, append-only blocks. A published string never
+// changes, and keeping just one row cannot pin a whole page. A lone label
+// needs only its own bytes.
+func (m *labelTextMemo) copyText(value string) string {
+	const blockSize = 1024
+	if m.last == "" || len(value) > blockSize/2 {
+		return strings.Clone(value)
+	}
+	if m.block.Cap()-m.block.Len() < len(value) {
+		m.block.Reset()
+		m.block.Grow(blockSize)
+	}
+	start := m.block.Len()
+	m.block.WriteString(value)
+	return m.block.String()[start:]
+}
+
+// patchValue follows the canvas snapshot even when the text is equal. A
+// renderer may keep a label across any number of frames with no label update,
+// so only the source tracks that snapshot. The renderer owns just the text.
+func (builder *Builder) patchValue(index int, last *gfx.Text, value string) bool {
+	changed := last.Value != value
+	last.Value = value
+	if changed {
+		builder.labels[index].Value = builder.labelText.own(value)
+	}
+	return changed
+}
+
 // patchPlainTexts fuses clipping and reconciliation when the whole page
 // consists of visible labels with no runs. An unchanged label already
 // passed visibility checks. Compare every label because the canvas exposes
@@ -381,18 +467,16 @@ func (builder *Builder) patchPlainTexts() (changed, ok bool) {
 	for i := range texts {
 		a, b := &texts[i], &builder.lastTexts[i]
 		if sameTextPlacement(a, b) {
-			if a.Value != b.Value {
-				builder.labels[i].Value = a.Value
+			if !sameLabelStorage(a.Value, b.Value) {
+				changed = builder.patchValue(i, b, a.Value) || changed
 				builder.clippedTexts[i].Value = a.Value
-				b.Value = a.Value
-				changed = true
 			}
 			continue
 		}
 		if a.RunCount != 0 || !visibleText(a) {
 			return changed, false
 		}
-		builder.labels[i] = builder.textLabel(*a, builder.lastFontGeneration, 0, nil)
+		builder.labels[i] = builder.textLabel(*a, 0, builder.labels[i].Value, nil)
 		builder.clippedTexts[i] = *a
 		*b = *a
 		changed = true
@@ -553,10 +637,8 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 				j := len(builder.clippedTexts)
 				before := uint32(len(builder.order))
 				if j < len(previous) && builder.lastTextBefores[j] == before && sameTextPlacement(t, &previous[j]) {
-					if previous[j].Value != t.Value {
-						previous[j].Value = t.Value
-						builder.labels[j].Value = t.Value
-						changed = true
+					if !sameLabelStorage(previous[j].Value, t.Value) {
+						changed = builder.patchValue(j, &previous[j], t.Value) || changed
 					}
 				} else {
 					if !visibleText(t) {
@@ -567,7 +649,7 @@ func (builder *Builder) applyClipping() (changed, synced, rebuild bool) {
 						builder.appendText(t)
 						continue
 					}
-					builder.labels[j] = builder.textLabel(*t, builder.lastFontGeneration, before, nil)
+					builder.labels[j] = builder.textLabel(*t, before, builder.labels[j].Value, nil)
 					previous[j] = *t
 					changed = true
 				}
@@ -1017,12 +1099,12 @@ func (builder *Builder) setRectangle(id scene.ID, rectangle gfx.Rectangle) {
 // in the previous frame showed, so a picture made of many bitmaps (see
 // gfx.Surface) stages just the ones that changed.
 func (builder *Builder) syncLabels() {
+	previous := builder.labels
 	builder.labels = builder.labels[:0]
 	builder.labelImage = builder.labelImage[:0]
 	builder.labelRuns = builder.labelRuns[:0]
 	images := builder.clippedImages
 	texts := builder.clippedTexts
-	fontGeneration := builder.canvas.FontGeneration()
 	n := len(images) + len(texts)
 	builder.labels = slices.Grow(builder.labels, n)
 	builder.labelImage = slices.Grow(builder.labelImage, n)
@@ -1046,7 +1128,11 @@ func (builder *Builder) syncLabels() {
 			ii++
 			continue
 		}
-		builder.labels = append(builder.labels, builder.textLabel(texts[ti], fontGeneration, builder.clippedTextBefores[ti], nil))
+		var value string
+		if slot := len(builder.labels); slot < len(previous) {
+			value = previous[slot].Value
+		}
+		builder.labels = append(builder.labels, builder.textLabel(texts[ti], builder.clippedTextBefores[ti], value, nil))
 		builder.labelImage = append(builder.labelImage, -1)
 		ti++
 	}
@@ -1154,7 +1240,7 @@ func (builder *Builder) bitmapUpload(image gfx.Image, index int) bool {
 const overhangCells = 1
 
 // textLabel converts a visible text accepted by appendText to a platform label.
-func (builder *Builder) textLabel(label gfx.Text, fontGeneration uint32, shapesBefore uint32, reuse []gfx.TextRun) platform.TextLabel {
+func (builder *Builder) textLabel(label gfx.Text, shapesBefore uint32, previous string, reuse []gfx.TextRun) platform.TextLabel {
 	width := RoundPixel(label.Bounds.Width)
 	// Keep the exact logical height: gfx.Canvas.LabelBaseline and every backend
 	// size the texture from Ceil(Height * scale), so rounding a fractional line
@@ -1192,7 +1278,7 @@ func (builder *Builder) textLabel(label gfx.Text, fontGeneration uint32, shapesB
 	}
 	if !label.Style.Mono && label.RunCount == 0 {
 		// Only text in the interface font follows its generation.
-		entry.FontGeneration = fontGeneration
+		entry.FontGeneration = builder.canvas.FontGeneration()
 	}
 	if label.RunCount > 0 {
 		// The font does not draw the cell glyphs; appendCellGlyphs did.
@@ -1213,6 +1299,13 @@ func (builder *Builder) textLabel(label gfx.Text, fontGeneration uint32, shapesB
 			}
 		}
 		entry.Runs = reuse
+	}
+	// Detach the visible text before a renderer can retain it. Moving or
+	// restyling a label keeps its copy. Substituted glyphs already own theirs.
+	if entry.Value == previous {
+		entry.Value = previous
+	} else if sameLabelStorage(entry.Value, label.Value) {
+		entry.Value = builder.labelText.own(entry.Value)
 	}
 	if label.HasClip {
 		cut := label
@@ -1293,6 +1386,8 @@ func (memo *cellReplaceMemo) store(key cellReplaceKey, replaced cellReplaced) {
 		}
 		clear(memo.current)
 	}
+	// Memo entries outlive the frame that supplied this substring.
+	key.value = strings.Clone(key.value)
 	memo.current[key] = replaced
 }
 
@@ -1595,17 +1690,15 @@ func (builder *Builder) reconcileLabels() (changed, synced bool) {
 			if sameTextPlacement(a, b) && a.RunCount == 0 {
 				// With fixed geometry and no runs the only derived field
 				// affected by a new string is the platform label's value.
-				if a.Value != b.Value {
-					builder.labels[i].Value = a.Value
-					b.Value = a.Value
-					changed = true
+				if !sameLabelStorage(a.Value, b.Value) {
+					changed = builder.patchValue(i, b, a.Value) || changed
 				}
 				continue
 			}
 			if a.RunCount != 0 || b.RunCount != 0 {
 				return false, false
 			}
-			builder.labels[i] = builder.textLabel(*a, builder.lastFontGeneration, builder.clippedTextBefores[i], nil)
+			builder.labels[i] = builder.textLabel(*a, builder.clippedTextBefores[i], builder.labels[i].Value, nil)
 			*b = *a
 			changed = true
 		}
@@ -1638,12 +1731,14 @@ func (builder *Builder) reconcileMixedLabels(left, right []gfx.Text) (changed, s
 			return false, false
 		}
 		if !same {
-			builder.labels[slot] = builder.textLabel(*a, builder.lastFontGeneration, builder.clippedTextBefores[index], builder.labels[slot].Runs)
+			builder.labels[slot] = builder.textLabel(*a, builder.clippedTextBefores[index], builder.labels[slot].Value, builder.labels[slot].Runs)
 			copy(previous, current)
 			first := b.RunFirst
 			*b = *a
 			b.RunFirst = first
 			changed = true
+		} else if !sameLabelStorage(a.Value, b.Value) {
+			b.Value = a.Value
 		}
 		slot++
 	}

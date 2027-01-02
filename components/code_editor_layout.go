@@ -1,7 +1,6 @@
 package components
 
 import (
-	"cmp"
 	"slices"
 	"sort"
 	"strconv"
@@ -24,7 +23,25 @@ type codeRow struct {
 	lineStart  int32 // where the logical line starts
 	line       int32 // the logical line's index, from zero
 	cells      int32 // how many cells the row spans, with tabs expanded
-	shown      int32 // index into CodeEditor.shown of the row's text with its tabs expanded, or -1
+	shown      int32 // index of expanded text, -1 for source text, or codePlainRow
+}
+
+// Each source byte on a plain row is exactly one cell. Record the proof in
+// the existing display index so long rows can be scrolled and hit in place.
+const codePlainRow int32 = -2
+
+func plainCodeBytes(value string) bool {
+	for i := 0; i < len(value); i++ {
+		if value[i] < ' ' || value[i] >= 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func (editor *CodeEditor) addPlainRow(start, end, line int) {
+	editor.rows = append(editor.rows, codeRow{start: int32(start), end: int32(end), lineStart: int32(start), line: int32(line), cells: int32(end - start), shown: codePlainRow})
+	editor.widest = max(editor.widest, end-start)
 }
 
 // codeCells is how many cells r takes at column (a tab fills to the next stop).
@@ -102,6 +119,9 @@ func resolveIndents(levels, raw []int, from, to int) {
 }
 
 func representationOf(reps []CodeRepresentation, character rune) (CodeRepresentation, bool) {
+	if len(reps) == 0 {
+		return CodeRepresentation{}, false
+	}
 	index := sort.Search(len(reps), func(index int) bool { return reps[index].Character >= character })
 	if index < len(reps) && reps[index].Character == character {
 		return reps[index], true
@@ -170,9 +190,37 @@ func (editor *CodeEditor) fitWithFolds(value string, cols int, wrap bool, tabWid
 	editor.fitWithRepresentations(value, cols, wrap, tabWidth, folds, nil)
 }
 
+// The gutter needs a line count before it knows the wrap width. Share
+// this diff with layout so the two agree without counting the entire text.
+type codeEdit struct {
+	prefix, suffix, lines int
+	changed               bool
+}
+
+func (editor *CodeEditor) editFor(value string) codeEdit {
+	if !editor.fitted || len(value) > 1<<30 {
+		if len(value) > 1<<30 {
+			value = ""
+		}
+		return codeEdit{lines: strings.Count(value, "\n") + 1, changed: true}
+	}
+	old := editor.text
+	if old == value {
+		return codeEdit{lines: editor.lineCount}
+	}
+	prefix := commonPrefix(old, value)
+	suffix := commonSuffix(old[prefix:], value[prefix:])
+	lines := editor.lineCount + strings.Count(value[prefix:len(value)-suffix], "\n") - strings.Count(old[prefix:len(old)-suffix], "\n")
+	return codeEdit{prefix: prefix, suffix: suffix, lines: lines, changed: true}
+}
+
 func (editor *CodeEditor) fitWithRepresentations(value string, cols int, wrap bool, tabWidth int, folds []CodeEditorFoldRange, reps []CodeRepresentation) {
+	editor.fitEdit(value, cols, wrap, tabWidth, folds, reps, editor.editFor(value))
+}
+
+func (editor *CodeEditor) fitEdit(value string, cols int, wrap bool, tabWidth int, folds []CodeEditorFoldRange, reps []CodeRepresentation, edit codeEdit) {
 	if editor.fitted && editor.cols == cols && editor.wrap == wrap && editor.tabWidth == tabWidth && slices.Equal(editor.foldInput, folds) && slices.Equal(editor.reps, reps) {
-		if editor.text == value || editor.refit(value) {
+		if !edit.changed || editor.refit(value, edit) {
 			return
 		}
 	}
@@ -190,6 +238,7 @@ func (editor *CodeEditor) fitWithRepresentations(value string, cols int, wrap bo
 	editor.folds = editor.folds[:0]
 	editor.rows = editor.rows[:0]
 	editor.indents, editor.rawIndents = nil, editor.rawIndents[:0]
+	clear(editor.shown)
 	editor.shown = editor.shown[:0]
 	editor.deadShown = 0
 	editor.widest = 0
@@ -198,7 +247,7 @@ func (editor *CodeEditor) fitWithRepresentations(value string, cols int, wrap bo
 		value = ""
 		editor.text = ""
 	}
-	logicalLines := strings.Count(value, "\n") + 1
+	logicalLines := edit.lines
 	lastFoldEnd := -1
 	for _, fold := range folds {
 		if fold.Header < 0 || fold.Header <= lastFoldEnd || fold.LastLine <= fold.Header || fold.LastLine >= logicalLines {
@@ -207,6 +256,13 @@ func (editor *CodeEditor) fitWithRepresentations(value string, cols int, wrap bo
 		editor.folds = append(editor.folds, fold)
 		lastFoldEnd = fold.LastLine
 	}
+	// Reserve one row per visible line and one for refitting an inline edit.
+	// An unfolded, unwrapped document needs no geometric growth.
+	visible := logicalLines
+	for _, fold := range editor.folds {
+		visible -= fold.LastLine - fold.Header
+	}
+	editor.rows = slices.Grow(editor.rows, visible+1)
 	line, foldIndex := 0, 0
 	for start := 0; ; line++ {
 		end := len(value)
@@ -237,81 +293,145 @@ func (editor *CodeEditor) fitWithRepresentations(value string, cols int, wrap bo
 	editor.runLine = -1
 }
 
+// Without wraps, tabs or substitutions, cell widths add independently.
+// Keep the untouched parts of the row even for a multi-byte edit. A text
+// diff may end inside a rune, in which case widen it to whole runes first.
+func (editor *CodeEditor) spliceRow(row codeRow, old, value string, prefix, suffix int) bool {
+	end := len(old) - suffix
+	if editor.wrap || row.shown >= 0 || end > int(row.end) {
+		return false
+	}
+	delta := len(value) - len(old)
+	// A deletion can turn a previously visible CR into part of CRLF.
+	if to := int(row.end) + delta; to > int(row.start) && to < len(value) && value[to-1] == '\r' && value[to] == '\n' {
+		return false
+	}
+	if row.shown == codePlainRow && plainCodeBytes(value[prefix:end+delta]) {
+		editor.addPlainRow(int(row.start), int(row.end)+delta, int(row.line))
+		return true
+	}
+	for prefix > int(row.start) && (prefix < len(old) && !utf8.RuneStart(old[prefix]) || prefix < len(value) && !utf8.RuneStart(value[prefix])) {
+		prefix--
+	}
+	for end < int(row.end) && !utf8.RuneStart(old[end]) {
+		end++
+	}
+	cells := int(row.cells)
+	for _, r := range value[prefix : end+delta] {
+		if r == '\n' || r == '\r' || r == '\t' {
+			return false
+		}
+		if _, ok := representationOf(editor.reps, r); ok {
+			return false
+		}
+		cells += codeCells(r, 0, 1)
+	}
+	for _, r := range old[prefix:end] {
+		cells -= codeCells(r, 0, 1)
+	}
+	row.end += int32(delta)
+	row.cells, row.shown = int32(cells), -1
+	editor.rows = append(editor.rows, row)
+	editor.widest = max(editor.widest, cells)
+	return true
+}
+
 // refit lays out again only the logical lines an edit touched, when the text is
 // all that changed: the rows before them stand, and the rows after them move by
 // the bytes and lines the edit added. It reports false when the text needs a full
 // layout instead.
-func (editor *CodeEditor) refit(value string) bool {
+func (editor *CodeEditor) refit(value string, edit codeEdit) bool {
 	old := editor.text
-	if len(editor.folds) > 0 || len(value) > 1<<30 || editor.deadShown > 64 && editor.deadShown > len(editor.shown)/2 {
+	if len(editor.foldInput) > 0 || len(value) > 1<<30 || editor.deadShown > 64 && editor.deadShown > len(editor.shown)/2 {
 		return false
 	}
-	prefix := commonPrefix(old, value)
-	suffix := commonSuffix(old[prefix:], value[prefix:])
-	// The edit replaced old[prefix:len(old)-suffix]; the lines holding it are laid
-	// out again whole, from the start of the first to the line break after the last.
-	from := strings.LastIndexByte(old[:prefix], '\n') + 1
+	prefix, suffix := edit.prefix, edit.suffix
+	// Locate the touched logical lines in the old layout. Searching the
+	// text backwards for a newline would walk all of a minified line.
+	pastLine := func(offset int) int {
+		return sort.Search(len(editor.rows), func(i int) bool { return int(editor.rows[i].lineStart) > offset })
+	}
+	first := pastLine(prefix) - 1
+	from := int(editor.rows[first].lineStart)
+	if editor.wrap {
+		first = pastLine(from - 1)
+	}
+	last := pastLine(len(old) - suffix)
 	oldTo := len(old)
-	if newline := strings.IndexByte(old[len(old)-suffix:], '\n'); newline >= 0 {
-		oldTo = len(old) - suffix + newline
+	if last < len(editor.rows) {
+		oldTo = int(editor.rows[last].lineStart) - 1
 	}
 	delta := len(value) - len(old)
 	newTo := oldTo + delta
-
-	first, _ := slices.BinarySearchFunc(editor.rows, int32(from), func(row codeRow, at int32) int { return cmp.Compare(row.lineStart, at) })
-	last, _ := slices.BinarySearchFunc(editor.rows, int32(oldTo), func(row codeRow, at int32) int { return cmp.Compare(row.lineStart, at+1) })
-	// Every logical line has a row, so the first row from the line's start is it.
 	line := int(editor.rows[first].line)
+	oldLastLine := int(editor.rows[last-1].line)
 	lostWidest := false
 	for _, row := range editor.rows[first:last] {
 		lostWidest = lostWidest || int(row.cells) == editor.widest
 		if row.shown >= 0 {
+			editor.shown[row.shown] = ""
 			editor.deadShown++
 		}
 	}
-	lines := strings.Count(value[from:newTo], "\n") - strings.Count(old[from:oldTo], "\n")
 
+	if editor.shaping != nil {
+		editor.shaping.refit(value, from, oldTo)
+	}
 	// The new lines are laid out after the rows, then moved into place.
 	editor.text = value
 	tail := len(editor.rows)
-	for start := from; ; line++ {
-		end := newTo
-		if newline := strings.IndexByte(value[start:newTo], '\n'); newline >= 0 {
-			end = start + newline
+	if last != first+1 || !editor.spliceRow(editor.rows[first], old, value, prefix, suffix) {
+		for start := from; ; line++ {
+			end := newTo
+			if newline := strings.IndexByte(value[start:newTo], '\n'); newline >= 0 {
+				end = start + newline
+			}
+			rowEnd := end
+			if end < len(value) && end > start && value[end-1] == '\r' {
+				rowEnd--
+			}
+			editor.appendLine(value, start, rowEnd, line)
+			if end >= newTo {
+				break
+			}
+			start = end + 1
 		}
-		rowEnd := end
-		if end < len(value) && end > start && value[end-1] == '\r' {
-			rowEnd--
-		}
-		editor.appendLine(value, start, rowEnd, line)
-		if end >= newTo {
-			break
-		}
-		start = end + 1
 	}
+	lines := edit.lines - editor.lineCount
 	made := len(editor.rows) - tail
-	editor.rows = slices.Grow(editor.rows, made)
-	editor.scratchRows = append(editor.scratchRows[:0], editor.rows[tail:]...)
-	editor.rows = slices.Replace(editor.rows[:tail], first, last, editor.scratchRows...)
-	for index := first + made; index < len(editor.rows); index++ {
-		row := &editor.rows[index]
-		row.start += int32(delta)
-		row.end += int32(delta)
-		row.lineStart += int32(delta)
-		row.line += int32(lines)
-	}
+	// Replace handles overlapping slices, including the new rows at the end.
+	editor.rows = slices.Replace(editor.rows[:tail], first, last, editor.rows[tail:]...)
+	// If the edit removed the widest row, fold the suffix's width scan
+	// into the pass that shifts its offsets.
+	after := first + made
+	widest := editor.widest
 	if lostWidest {
-		editor.widest = 0
-		for _, row := range editor.rows {
-			editor.widest = max(editor.widest, int(row.cells))
+		widest = 0
+		for _, row := range editor.rows[:after] {
+			widest = max(widest, int(row.cells))
 		}
 	}
-	editor.lineCount += lines
+	if delta != 0 || lines != 0 {
+		for index := after; index < len(editor.rows); index++ {
+			row := &editor.rows[index]
+			row.start += int32(delta)
+			row.end += int32(delta)
+			row.lineStart += int32(delta)
+			row.line += int32(lines)
+			widest = max(widest, int(row.cells))
+		}
+	} else if lostWidest {
+		for _, row := range editor.rows[after:] {
+			widest = max(widest, int(row.cells))
+		}
+	}
+	editor.widest = widest
+	editor.lineCount = edit.lines
 	if editor.indents != nil {
 		// The indentation of the edited lines is measured again, and blank lines
 		// next to them, which take it from the nearest text lines, resolved again.
 		firstLine := int(editor.rows[first].line)
-		oldEnd := firstLine + strings.Count(old[from:oldTo], "\n") + 1
+		oldEnd := oldLastLine + 1
 		editor.scratchIndents = appendRawIndents(editor.scratchIndents[:0], value[from:newTo], editor.tabWidth, editor.reps)
 		editor.rawIndents = slices.Replace(editor.rawIndents, firstLine, oldEnd, editor.scratchIndents...)
 		editor.indents = slices.Replace(editor.indents, firstLine, oldEnd, editor.scratchIndents...)
@@ -332,6 +452,9 @@ func (editor *CodeEditor) refit(value string) bool {
 func commonPrefix(a, b string) int {
 	const block = 1024
 	n, at := min(len(a), len(b)), 0
+	if a[:n] == b[:n] {
+		return n
+	}
 	for at+block <= n && a[at:at+block] == b[at:at+block] {
 		at += block
 	}
@@ -386,6 +509,10 @@ func (editor *CodeEditor) SoftWrapOffsets(dst []int) []int {
 // the spaces that end a row hang past its right edge instead of wrapping.
 func (editor *CodeEditor) appendLine(value string, start, end, line int) {
 	if !editor.wrap {
+		if len(editor.reps) == 0 && plainCodeBytes(value[start:end]) {
+			editor.addPlainRow(start, end, line)
+			return
+		}
 		editor.addRow(value, start, end, start, line, editor.columnBetween(value, start, end))
 		return
 	}
@@ -440,8 +567,8 @@ func (editor *CodeEditor) addRow(value string, start, end, lineStart, line, cell
 		replaced := false
 		for at := start; at < end; {
 			r, size := decodeAt(value, at)
-			width := displayCells(r, column, editor.tabWidth, editor.reps)
 			representation, represented := representationOf(editor.reps, r)
+			width := displayCellsFor(r, column, editor.tabWidth, representation, represented)
 			if represented || r == '\t' {
 				if !replaced {
 					expanded.Grow(cells + 4)
@@ -518,6 +645,12 @@ type columnWalker struct {
 }
 
 func (walker *columnWalker) column(offset int) int {
+	if offset >= int(walker.row.end) {
+		return int(walker.row.cells)
+	}
+	if walker.row.shown == codePlainRow {
+		return max(0, min(offset, int(walker.row.end))-int(walker.row.start))
+	}
 	if offset < walker.at {
 		walker.at, walker.cells = int(walker.row.start), 0
 	}
@@ -533,6 +666,10 @@ func (walker *columnWalker) column(offset int) int {
 // offsetAtColumn is the byte offset on row whose boundary is nearest to x, a
 // distance in cells from the start of the row.
 func (editor *CodeEditor) offsetAtColumn(row codeRow, x float32) int {
+	if row.shown == codePlainRow {
+		// Use the same float32 midpoint comparisons even past 2^24 columns.
+		return int(row.start) + sort.Search(int(row.cells), func(i int) bool { return x < float32(i)+0.5 })
+	}
 	column := 0
 	value := editor.text[:row.end]
 	for at := int(row.start); at < len(value); {
@@ -875,6 +1012,9 @@ func (editor *CodeEditor) OffsetAtY(y float32) (int, bool) {
 	index := int(position)
 	row := editor.rows[index]
 	target := int((position - float32(index)) * float32(row.cells))
+	if row.shown == codePlainRow {
+		return int(row.start) + min(target, int(row.cells)), true
+	}
 	column := 0
 	for at := int(row.start); at < int(row.end); {
 		r, size := decodeAt(editor.text, at)
@@ -983,16 +1123,42 @@ func gridExpand(line string, tabWidth int) string {
 // startsWithMark reports whether the character at offset, before end, is a
 // combining mark.
 func startsWithMark(value string, offset, end int) bool {
-	if offset >= end {
+	if offset >= end || value[offset] < utf8.RuneSelf {
 		return false
 	}
 	r, _ := decodeAt(value, offset)
 	return codeCells(r, 0, 1) == 0
 }
 
+// skipColumns finds a source boundary near the left edge of the viewport.
+// On unexpanded rows the byte offset is also the displayed offset. Walk
+// backwards from the known width when that edge is nearer, leaving a cell
+// for whitespace markers and any combining marks on the clipped boundary.
+func (row codeRow) skipColumns(line string, first int) (offset, column int) {
+	if row.shown >= 0 || first <= 1 {
+		return 0, 0
+	}
+	if row.shown == codePlainRow {
+		skip := min(first-1, len(line))
+		return skip, skip
+	}
+	// The full walk retains leading zero-width marks even when scrolled.
+	if first <= int(row.cells)/2 || startsWithMark(line, 0, len(line)) {
+		return 0, 0
+	}
+	offset, column = len(line), int(row.cells)
+	for offset > 0 && column >= first {
+		r, n := utf8.DecodeLastRuneInString(line[:offset])
+		column -= codeCells(r, 0, 1)
+		offset -= n
+	}
+	return offset, column
+}
+
 // gridRunSpec says how gridRuns colors and windows a line. Offsets are bytes of
 // the line.
 type gridRunSpec struct {
+	skipBytes, skipCells    int
 	tabWidth                int
 	representations         []CodeRepresentation
 	representationColor     gfx.Color
@@ -1025,12 +1191,12 @@ func gridRuns(dst []gfx.TextRun, line string, spec *gridRunSpec) (runs []gfx.Tex
 	if len(spec.selectionRanges) > 0 {
 		selection = sort.Search(len(spec.selectionRanges), func(i int) bool { return spec.selectionRanges[i].End > spec.selectionBase })
 	}
-	column, offset := 0, 0
+	column, offset := spec.skipCells, spec.skipBytes
 	from = -1
 	included, ascii := true, false
 	var last gfx.Color
 	var lastItalic bool
-	for at := 0; at < len(line); {
+	for at := offset; at < len(line); {
 		r, size := decodeAt(line, at)
 		representation, represented := representationOf(spec.representations, r)
 		width := displayCellsFor(r, column, spec.tabWidth, representation, represented)

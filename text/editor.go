@@ -1,6 +1,8 @@
 package text
 
 import (
+	"strings"
+
 	"github.com/vivaui/viva/internal/bidi"
 	"github.com/vivaui/viva/internal/grapheme"
 )
@@ -121,6 +123,9 @@ type Editor struct {
 	// frame does not allocate; every mutation of runes clears textValid.
 	text      string
 	textValid bool
+	// A builder may extend an immutable snapshot only at its unpublished end.
+	// Nil until a reader asks for the result of an append.
+	textAppend *strings.Builder
 	// textBase says text is the value as it was before the edits since, and
 	// that its first keepPrefixBytes and last keepSuffixBytes bytes are still
 	// the value's: String then rebuilds only what lies between, once, however
