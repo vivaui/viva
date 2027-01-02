@@ -23,6 +23,10 @@ func nativeSetClipboardImageWithSequence(png []byte) (uint32, error) {
 	return windowsplatform.SetClipboardImageWithSequence(png)
 }
 
+func nativeSetClipboardImageIfSequence(png []byte, expected uint32) (uint32, bool, error) {
+	return windowsplatform.SetClipboardImageIfSequence(png, expected)
+}
+
 func nativeClipboardFiles() ([]string, error) { return windowsplatform.ClipboardFiles() }
 
 func nativeSetClipboardFiles(paths []string) error { return windowsplatform.SetClipboardFiles(paths) }
@@ -52,6 +56,10 @@ func nativeSetClipboardText(value string) error {
 
 func nativeSetClipboardTextWithSequence(value string) (uint32, error) {
 	return windowsplatform.SetClipboardTextWithSequence(value)
+}
+
+func nativeSetClipboardTextIfSequence(value string, expected uint32) (uint32, bool, error) {
+	return windowsplatform.SetClipboardTextIfSequence(value, expected)
 }
 
 func nativeOnClipboardChange(notify func()) error {

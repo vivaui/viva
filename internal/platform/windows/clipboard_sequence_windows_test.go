@@ -12,7 +12,7 @@ import (
 // owner window the returned sequence matches GetClipboardSequenceNumber after
 // CloseClipboard synthesizes legacy formats, and advances on each write.
 func TestSetClipboardWithSequenceMatchesRealClipboard(t *testing.T) {
-	_ = columnClipboardWindow(t)
+	state := columnClipboardWindow(t)
 	before := ClipboardSequence()
 	textSeq, err := SetClipboardTextWithSequence("viva-sequence-test")
 	if err != nil {
@@ -46,5 +46,24 @@ func TestSetClipboardWithSequenceMatchesRealClipboard(t *testing.T) {
 	}
 	if ownerlessSeq != 0 {
 		t.Fatalf("ownerlessSeq = %d, want 0 when CloseClipboard moves sequence without an owner window", ownerlessSeq)
+	}
+
+	active.Store(state)
+	cur := ClipboardSequence()
+	if seq, wrote, err := SetClipboardTextIfSequence("stale-text", cur-1); err != nil || wrote || seq != 0 {
+		t.Fatalf("stale text write = (%d, %v, %v), want (0, false, nil)", seq, wrote, err)
+	}
+	if got, err := ClipboardText(); err != nil || got != "viva-ownerless-test" {
+		t.Fatalf("stale text write overwrote clipboard: got %q, err=%v", got, err)
+	}
+	if seq, wrote, err := SetClipboardTextIfSequence("fresh-text", cur); err != nil || !wrote || seq == 0 || seq != ClipboardSequence() {
+		t.Fatalf("matching text write = (%d, %v, %v), current=%d", seq, wrote, err, ClipboardSequence())
+	}
+	cur = ClipboardSequence()
+	if seq, wrote, err := SetClipboardImageIfSequence(encoded.Bytes(), cur-1); err != nil || wrote || seq != 0 {
+		t.Fatalf("stale image write = (%d, %v, %v), want (0, false, nil)", seq, wrote, err)
+	}
+	if got, err := ClipboardText(); err != nil || got != "fresh-text" {
+		t.Fatalf("stale image write overwrote clipboard: got %q, err=%v", got, err)
 	}
 }

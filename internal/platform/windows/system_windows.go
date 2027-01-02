@@ -366,13 +366,20 @@ func SetClipboardText(value string) error {
 // SetClipboardTextWithSequence writes value to the clipboard and returns the
 // sequence identifying that write, or zero if it cannot be determined.
 func SetClipboardTextWithSequence(value string) (uint32, error) {
-	return setClipboardText(value, false)
+	sequence, _, err := SetClipboardTextIfSequence(value, 0)
+	return sequence, err
 }
 
-func setClipboardText(value string, rectangular bool) (uint32, error) {
+// SetClipboardTextIfSequence writes value to the clipboard only when expected
+// is zero or matches GetClipboardSequenceNumber inside OpenClipboard.
+func SetClipboardTextIfSequence(value string, expected uint32) (uint32, bool, error) {
+	return setClipboardText(value, false, expected)
+}
+
+func setClipboardText(value string, rectangular bool, expected uint32) (uint32, bool, error) {
 	encoded, err := syscall.UTF16FromString(value)
 	if err != nil {
-		return 0, fmt.Errorf("windows: encode clipboard text: %w", err)
+		return 0, false, fmt.Errorf("windows: encode clipboard text: %w", err)
 	}
 	lockClipboardThread()
 	defer unlockClipboardThread()
@@ -380,11 +387,11 @@ func setClipboardText(value string, rectangular bool) (uint32, error) {
 	if rectangular {
 		columnFormat, borlandFormat, err = rectangularClipboardFormats()
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		columnMarker, err = allocateColumnClipboardMarker(0)
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		defer func() {
 			if columnMarker != 0 {
@@ -393,7 +400,7 @@ func setClipboardText(value string, rectangular bool) (uint32, error) {
 		}()
 		borlandMarker, err = allocateColumnClipboardMarker(0x02)
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		defer func() {
 			if borlandMarker != 0 {
@@ -404,7 +411,7 @@ func setClipboardText(value string, rectangular bool) (uint32, error) {
 	bytes := uintptr(len(encoded) * 2)
 	handle, _, callErr := globalAlloc.Call(globalMoveable|globalZeroInit, bytes)
 	if handle == 0 {
-		return 0, windowsCallError("allocate clipboard text", callErr)
+		return 0, false, windowsCallError("allocate clipboard text", callErr)
 	}
 	transferred := false
 	defer func() {
@@ -414,13 +421,13 @@ func setClipboardText(value string, rectangular bool) (uint32, error) {
 	}()
 	memory, _, callErr := globalLock.Call(handle)
 	if memory == 0 {
-		return 0, windowsCallError("lock clipboard text", callErr)
+		return 0, false, windowsCallError("lock clipboard text", callErr)
 	}
 	copy(unsafe.Slice((*uint16)(pointer(memory)), len(encoded)), encoded)
 	globalUnlock.Call(handle)
 	owner := activeOwnerWindow()
 	if opened, _, callErr := openClipboard.Call(owner); opened == 0 {
-		return 0, windowsCallError("open clipboard", callErr)
+		return 0, false, windowsCallError("open clipboard", callErr)
 	}
 	closed := false
 	defer func() {
@@ -428,25 +435,28 @@ func setClipboardText(value string, rectangular bool) (uint32, error) {
 			closeClipboard.Call()
 		}
 	}()
+	if expected != 0 && clipboardSequence() != expected {
+		return 0, false, nil
+	}
 	if emptied, _, callErr := emptyClipboard.Call(); emptied == 0 {
-		return 0, windowsCallError("empty clipboard", callErr)
+		return 0, false, windowsCallError("empty clipboard", callErr)
 	}
 	if result, _, callErr := setClipboardData.Call(clipboardUnicodeText, handle); result == 0 {
-		return 0, windowsCallError("write clipboard", callErr)
+		return 0, false, windowsCallError("write clipboard", callErr)
 	}
 	transferred = true
 	if rectangular {
 		if result, _, err := setClipboardData.Call(columnFormat, columnMarker); result == 0 {
-			return 0, windowsCallError("write column clipboard marker", err)
+			return 0, false, windowsCallError("write column clipboard marker", err)
 		}
 		columnMarker = 0
 		if result, _, err := setClipboardData.Call(borlandFormat, borlandMarker); result == 0 {
-			return 0, windowsCallError("write Borland clipboard marker", err)
+			return 0, false, windowsCallError("write Borland clipboard marker", err)
 		}
 		borlandMarker = 0
 	}
 	closed = true
-	return closeClipboardAndSequence(owner), nil
+	return closeClipboardAndSequence(owner), true, nil
 }
 
 // closeClipboardAndSequence closes the clipboard and returns the sequence

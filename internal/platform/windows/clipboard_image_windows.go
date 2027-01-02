@@ -36,18 +36,25 @@ func SetClipboardImage(png []byte) error {
 // SetClipboardImageWithSequence writes png to the clipboard and returns the
 // sequence identifying that write, or zero if it cannot be determined.
 func SetClipboardImageWithSequence(png []byte) (uint32, error) {
+	sequence, _, err := SetClipboardImageIfSequence(png, 0)
+	return sequence, err
+}
+
+// SetClipboardImageIfSequence writes png to the clipboard only when expected
+// is zero or matches GetClipboardSequenceNumber inside OpenClipboard.
+func SetClipboardImageIfSequence(png []byte, expected uint32) (uint32, bool, error) {
 	if err := platform.CheckClipboardPNG(png); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	dib, err := platform.PNGToDIB(png)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	lockClipboardThread()
 	defer unlockClipboardThread()
 	owner := activeOwnerWindow()
 	if err := openClipboardForWrite(owner); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	closed := false
 	defer func() {
@@ -55,11 +62,14 @@ func SetClipboardImageWithSequence(png []byte) (uint32, error) {
 			closeClipboard.Call()
 		}
 	}()
+	if expected != 0 && clipboardSequence() != expected {
+		return 0, false, nil
+	}
 	if emptied, _, callErr := emptyClipboard.Call(); emptied == 0 {
-		return 0, windowsCallError("empty clipboard", callErr)
+		return 0, false, windowsCallError("empty clipboard", callErr)
 	}
 	if err := setClipboardBlock(clipboardDIB, dib); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	// A clipboard that already holds the bitmap is still a picture without the
 	// encoded copy, so a failed registration is not a failed copy; it costs only
@@ -68,7 +78,7 @@ func SetClipboardImageWithSequence(png []byte) (uint32, error) {
 		_ = setClipboardBlock(format, png)
 	}
 	closed = true
-	return closeClipboardAndSequence(owner), nil
+	return closeClipboardAndSequence(owner), true, nil
 }
 
 // openClipboardForWrite opens the clipboard with owner as the window it is held

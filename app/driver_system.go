@@ -121,12 +121,21 @@ func driverSetClipboardText(value string) (error, bool) {
 }
 
 func driverSetClipboardTextWithSequence(value string) (uint32, error, bool) {
+	sequence, _, err, handled := driverSetClipboardTextIfSequence(value, 0)
+	return sequence, err, handled
+}
+
+func driverSetClipboardTextIfSequence(value string, expected uint32) (uint32, bool, error, bool) {
 	system := activeDriverSystem.Load()
 	if system == nil {
-		return 0, nil, false
+		return 0, false, nil, false
+	}
+	current := uint32(system.driver.clipboardGeneration) + 1
+	if expected != 0 && current != expected {
+		return 0, false, nil, true
 	}
 	system.driver.SetClipboard(value)
-	return uint32(system.driver.clipboardGeneration) + 1, nil, true
+	return uint32(system.driver.clipboardGeneration) + 1, true, nil, true
 }
 
 func driverSetSensitiveClipboardText(value string) (func() (bool, error), error, bool) {
@@ -202,14 +211,23 @@ func driverSetClipboardImage(png []byte) (error, bool) {
 }
 
 func driverSetClipboardImageWithSequence(png []byte) (uint32, error, bool) {
+	sequence, _, err, handled := driverSetClipboardImageIfSequence(png, 0)
+	return sequence, err, handled
+}
+
+func driverSetClipboardImageIfSequence(png []byte, expected uint32) (uint32, bool, error, bool) {
 	system := activeDriverSystem.Load()
 	if system == nil {
-		return 0, nil, false
+		return 0, false, nil, false
+	}
+	current := uint32(system.driver.clipboardGeneration) + 1
+	if expected != 0 && current != expected {
+		return 0, false, nil, true
 	}
 	if err := system.driver.SetClipboardImage(png); err != nil {
-		return 0, err, true
+		return 0, false, err, true
 	}
-	return uint32(system.driver.clipboardGeneration) + 1, nil, true
+	return uint32(system.driver.clipboardGeneration) + 1, true, nil, true
 }
 
 // driverStartFileDrag answers a drag of files out of a driver-backed run: the

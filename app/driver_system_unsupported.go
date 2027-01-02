@@ -12,6 +12,10 @@ func driverSetClipboardText(string) (error, bool) { return nil, false }
 
 func driverSetClipboardTextWithSequence(string) (uint32, error, bool) { return 0, nil, false }
 
+func driverSetClipboardTextIfSequence(string, uint32) (uint32, bool, error, bool) {
+	return 0, false, nil, false
+}
+
 func driverSetSensitiveClipboardText(string) (func() (bool, error), error, bool) {
 	return nil, nil, false
 }
@@ -33,6 +37,10 @@ func driverSetClipboardFiles([]string) (error, bool) { return nil, false }
 func driverSetClipboardImage([]byte) (error, bool) { return nil, false }
 
 func driverSetClipboardImageWithSequence([]byte) (uint32, error, bool) { return 0, nil, false }
+
+func driverSetClipboardImageIfSequence([]byte, uint32) (uint32, bool, error, bool) {
+	return 0, false, nil, false
+}
 
 func driverStartFileDrag([]string, platform.DragEffect) (error, bool) {
 	return nil, false
