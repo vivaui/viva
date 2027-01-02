@@ -14,6 +14,17 @@ import (
 // and CaretAt query these flat reusable indices in O(log N + visible) time
 // without steady-state allocations.
 
+// mdRowOverhang bounds how far inline paint can extend from the nominal rows,
+// which remain ordered by layout even when the painted content overlaps.
+type mdRowOverhang struct {
+	above, below float32
+}
+
+func (o *mdRowOverhang) include(rowTop, rowBottom, y, height float32) {
+	o.above = max(o.above, rowTop-y)
+	o.below = max(o.below, y+height-rowBottom)
+}
+
 // mdRowSpan indexes one laid-out visual line of a block, table cell, or
 // Labeled column. Ranges refer to contiguous slices of MarkdownView's backing
 // arrays in exact emission order.
@@ -47,6 +58,7 @@ type mdBlockSpan struct {
 	y, bottom              float32
 	rowLo, rowHi           int32
 	tableRowLo, tableRowHi int32
+	edgeLo, edgeHi         int32 // the table's column edges, in View.tableEdges
 	cellLo, cellHi         int32
 	blockBox               int32 // mdBoxCode or mdBoxLine, or -1
 	markerPiece            int32 // Item bullet/number or heading prefix piece, or -1
@@ -77,6 +89,7 @@ func (v *MarkdownView) AllocatedBytes() int {
 		cap(v.rowSpans)*int(unsafe.Sizeof(mdRowSpan{})) +
 		cap(v.cellSpans)*int(unsafe.Sizeof(mdCellSpan{})) +
 		cap(v.tableRows)*int(unsafe.Sizeof(mdTableRowSpan{})) +
+		cap(v.tableEdges)*int(unsafe.Sizeof(float32(0))) +
 		cap(v.plainPieces)*int(unsafe.Sizeof(int32(0)))
 	for i := range v.quoteBarIdx {
 		total += cap(v.quoteBarIdx[i]) * int(unsafe.Sizeof(int32(0)))
@@ -210,15 +223,16 @@ func (v *MarkdownView) visitVisibleRows(firstBlk, lastBlk int, clipped bool, cli
 }
 
 // offsetAtIndexed locates the rendered byte offset nearest (x, y) in local
-// coordinates using the hierarchical spatial index. Because every block, table
-// row, and visual row strictly encloses its pieces vertically, widening outward
-// by increasing vertical distance and pruning once minDy*1_000_000 > bestScore
-// produces the exact same result as a full linear scan over v.pieces.
+// coordinates using the hierarchical spatial index. The vertical distance to
+// a block or row, extended by the largest overhang, bounds the distance to its
+// text. Pruning once minDy*1_000_000 > bestScore preserves the linear result.
 func (v *MarkdownView) offsetAtIndexed(x, y float32) (int, bool) {
 	if len(v.blockSpans) == 0 {
 		return 0, false
 	}
 	best, bestScore := -1, float32(0)
+	overhang := v.rowOverhang
+	firstGapPiece, firstGapOffset := len(v.pieces), 0
 
 	prevPlainPiece := func(pi int32) *mdPiece {
 		for j := pi - 1; j >= 0; j-- {
@@ -240,13 +254,19 @@ func (v *MarkdownView) offsetAtIndexed(x, y float32) (int, bool) {
 			if prev == nil && y >= piece.y && y <= piece.y+piece.h {
 				prev = prevPlainPiece(pi)
 			}
-			if prev != nil && prev.y == piece.y && prev.plainHi < piece.plainLo && y >= piece.y && y <= piece.y+piece.h {
+			if int(pi) < firstGapPiece && prev != nil && prev.y == piece.y && prev.plainHi < piece.plainLo && y >= piece.y && y <= piece.y+piece.h {
 				start := prev.x + v.caretAdvance(prev, int(prev.plainHi-prev.plainLo))
 				end := piece.x + v.caretAdvance(piece, 0)
 				if end > start && x >= start && x <= end {
 					gap := int(piece.plainLo - prev.plainHi)
 					position := int(float32(gap)*(x-start)/(end-start) + 0.5)
-					return gfx.GraphemeStart(unsafe.String(unsafe.SliceData(v.plain), len(v.plain)), int(prev.plainHi)+min(max(position, 0), gap)), true
+					offset := gfx.GraphemeStart(unsafe.String(unsafe.SliceData(v.plain), len(v.plain)), int(prev.plainHi)+min(max(position, 0), gap))
+					if overhang == (mdRowOverhang{}) {
+						return offset, true
+					}
+					// Overlapping rows can both hold a gap at this point.
+					// Keep the first one in reading order.
+					firstGapPiece, firstGapOffset = int(pi), offset
 				}
 			}
 			previous = piece
@@ -270,6 +290,8 @@ func (v *MarkdownView) offsetAtIndexed(x, y float32) (int, bool) {
 	}
 
 	spanDist := func(top, bottom float32) float32 {
+		top -= overhang.above
+		bottom += overhang.below
 		if y < top {
 			return top - y
 		}
@@ -412,6 +434,9 @@ func (v *MarkdownView) offsetAtIndexed(x, y float32) (int, bool) {
 		}
 	}
 
+	if firstGapPiece < len(v.pieces) {
+		return firstGapOffset, true
+	}
 	if best < 0 {
 		return 0, false
 	}
