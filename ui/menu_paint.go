@@ -228,7 +228,7 @@ func hasIcon(icon gfx.Icon) bool { return icon.HasContent() }
 func menuItemRow(m *MenuItems, i int, inset bool) components.DropdownMenuItem {
 	row := &m.Items[i]
 	item := components.DropdownMenuItem{ID: m.GetScope().At(MenuRowsPart + i), Label: row.Label, Mnemonic: row.GetMnemonic(), Description: row.GetDescription(), Disabled: row.GetDisabled(), Icon: row.GetIcon(), TrailingWidth: row.GetTrailingWidth()}
-	item.Inset = inset && !hasIcon(item.Icon)
+	item.Inset = inset && !hasIcon(item.Icon) && !row.GetFlush()
 	if row.GetDestructive() {
 		item.Variant = components.DropdownMenuItemDestructive
 	}

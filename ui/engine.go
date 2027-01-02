@@ -64,6 +64,7 @@ type ListRow = base.ListRow
 type TextLink = base.TextLink
 type ListState = base.ListState
 type Look = base.Look
+type MenuEntry = base.MenuEntry
 type MenuItem = base.MenuItem
 type MenuItemParts = base.MenuItemParts
 type MenuItems = base.MenuItems

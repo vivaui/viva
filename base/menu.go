@@ -346,6 +346,8 @@ type MenuItems struct {
 	placeAlign         Align    // how the menu's edges line up with the anchor's across that side
 	widthMin, widthMax float32  // the least and greatest surface width; zero keeps the default
 
+	probing *menuProbe // set for a menu that only records its rows, for Arrange
+
 	// A submenu's menu, and the menu of the one open in it: root is the Menu or
 	// ContextMenu the chain hangs off, itself for that one, and parent the menu its
 	// row is in, nil for the root.
@@ -473,6 +475,7 @@ type MenuRow struct {
 	destructive   bool
 	disabled      bool
 	submenu       bool // the row opens a submenu
+	flush         bool // a row without an icon keeps no room for one
 	trailingWidth float32
 	trailing      func(Surface *gfx.Canvas, bounds gfx.Rect, Palette gfx.Theme)
 	height        float32                                                       // a content row's height
@@ -508,6 +511,10 @@ func (m *MenuItems) Item(Label string) MenuItem {
 func (m *MenuItems) Sub(Label string, body func(*MenuItems)) MenuItem {
 	item := m.Item(Label)
 	m.Items[item.i].submenu = true
+	if m.probing != nil {
+		m.probeSub(item.i, body)
+		return item
+	}
 	if canvas := m.f.Surface; canvas != nil && canvas.Clicked(m.scope.At(MenuRowsPart+item.i)) {
 		m.sub, m.subMenu = item.i, nil // a click opens it, as the pointer resting there does
 	}
@@ -615,6 +622,13 @@ func (item MenuItem) Trailing(width float32, paint func(Surface *gfx.Canvas, bou
 	return item
 }
 
+// Flush starts the label of an item without an icon where the icons of the other rows
+// start, instead of in line with their labels: a row that is about the menu itself.
+func (item MenuItem) Flush() MenuItem {
+	item.menu.Items[item.i].flush = true
+	return item
+}
+
 // Destructive paints the item in the destructive color: an action that deletes.
 func (item MenuItem) Destructive() MenuItem {
 	item.menu.Items[item.i].destructive = true
@@ -689,6 +703,13 @@ func (item MenuItem) ID() gfx.ID { return item.menu.scope.At(MenuRowsPart + item
 // or Enter, and closes the menu then.
 func (item MenuItem) Clicked() bool {
 	m := item.menu
+	if m.probing != nil {
+		if !m.probedChoice(item.i) {
+			return false
+		}
+		*m.probing.closes = true
+		return true
+	}
 	canvas := m.f.Surface
 	if canvas == nil || m.Items[item.i].disabled || m.Items[item.i].submenu || !canvas.Clicked(m.scope.At(MenuRowsPart+item.i)) {
 		return false
@@ -701,6 +722,9 @@ func (item MenuItem) Clicked() bool {
 // several checkboxes can be changed before it is dismissed.
 func (item MenuItem) Toggled() bool {
 	m := item.menu
+	if m.probing != nil {
+		return m.probedChoice(item.i)
+	}
 	canvas := m.f.Surface
 	return canvas != nil && !m.Items[item.i].disabled && !m.Items[item.i].submenu && canvas.Clicked(m.scope.At(MenuRowsPart+item.i))
 }
@@ -1036,3 +1060,6 @@ func (m *MenuItems) declarePageRows(width, height float32) {
 		y += m.rowExtent(i)
 	}
 }
+
+// GetFlush reports whether the row keeps no room for an icon it does not have.
+func (r *MenuRow) GetFlush() bool { return r.flush }
