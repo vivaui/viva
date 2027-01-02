@@ -48,6 +48,10 @@ func frameDialog(f *Frame, spec DialogSpec) Box {
 	d := base.NewDialogDecl(spec, layer)
 	root.Children(func() {
 		surface := f.Column().Width(width).MaxWidth(max(f.GetBounds().Width-32, 1)).MaxHeight(max(f.GetBounds().Height-32, 1)).Self(Center).Pad(padding)
+		if spec.Draggable {
+			drag := f.DialogDrag(&d)
+			surface.MarginLeft(drag.Offset.X).MarginRight(-drag.Offset.X).MarginTop(drag.Offset.Y).MarginBottom(-drag.Offset.Y)
+		}
 		switch {
 		case spec.Height > 0:
 			surface.Height(spec.Height)
@@ -70,11 +74,18 @@ func paintDialog(f *Frame, n *Node) {
 	d := &base.WidgetsOf(f).GetDialogs()[n.Aux]
 	spec := d.GetSpec()
 	surface := f.Nodes[n.First].Rect
-	dialog := components.BeginDialog(f.Surface, f.Palette, n.Rect, components.DialogOptions{
+	options := components.DialogOptions{
 		Layer: d.GetLayer(), Scope: spec.Scope, DismissID: spec.DismissID, CloseID: spec.CloseID,
 		CloseLabel: spec.CloseLabel, InitialFocusID: spec.InitialFocusID,
 		ContentSize: Size{Width: surface.Width, Height: surface.Height}, Header: spec.Header,
-	})
+	}
+	if spec.Draggable {
+		drag := f.UpdateDialogDrag(d, n.Rect, Size{Width: surface.Width, Height: surface.Height})
+		options.DragID = drag.ID
+		options.Offset = drag.Offset
+		options.Dragging = drag.Dragging
+	}
+	dialog := components.BeginDialog(f.Surface, f.Palette, n.Rect, options)
 	if spec.NoClose {
 		dialog = dialog.WithoutCloseButton()
 	}

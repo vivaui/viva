@@ -461,6 +461,7 @@ type Page struct {
 	dialogRoutes        map[gfx.ID]*dialogRoute
 	dialogPeak          int
 	dialogPending       []*dialogRoute
+	dialogDrags         map[gfx.ID]*dialogDrag
 	menuDeclarations    map[gfx.Scope]*menuDeclaration
 	menuDeclarationPeak int
 	layoutAnchors       []*layoutAnchor
@@ -835,6 +836,7 @@ func (p *Page) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	case gfx.PointerUp, gfx.PointerExit:
 		p.pointerDown = false
 	}
+	dragCancelled := false
 	switch event.Kind {
 	case gfx.PointerMove, gfx.PointerDown, gfx.PointerUp:
 		p.pointer, p.pointerIn = gfx.Point{X: event.X, Y: event.Y}, true
@@ -845,6 +847,7 @@ func (p *Page) onPointer(event gfx.PointerEvent) gfx.EventResult {
 		for _, s := range p.listStates {
 			s.list.drag.reset()
 		}
+		dragCancelled = p.cancelDialogDrags()
 	}
 	// A bar is revealed by the pointer being over its area, and an area with no
 	// hit regions of its own would otherwise move no hover and never repaint to
@@ -867,6 +870,10 @@ func (p *Page) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	taken := false
 	if done, ok := p.dropPointer(event); ok {
 		result, taken = done, true
+	} else if (event.Kind == gfx.PointerMove || event.Kind == gfx.PointerUp) && p.activeDialogDrag() != nil {
+		if dragged, ok := p.dialogDragPointer(event); ok {
+			result, taken = dragged, true
+		}
 	} else if done, ok := p.routePointerShortcut(event); ok {
 		result, taken = done, true
 	} else if p.pointerRoute != nil {
@@ -878,6 +885,11 @@ func (p *Page) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	} else if p.basePointer != nil {
 		result, taken = p.basePointer(event), true
 	}
+	if !result.Handled && event.Kind == gfx.PointerDown {
+		if dragged, ok := p.dialogDragPointer(event); ok {
+			result, taken = dragged, true
+		}
+	}
 	if taken || event.Kind != gfx.PointerMove {
 		p.kept.visualPress = !taken && wasHere && !p.overlay && p.drag == nil && event.Kind == gfx.PointerDown &&
 			event.Button == gfx.PointerButtonPrimary && !event.Target.IsZero() &&
@@ -885,7 +897,7 @@ func (p *Page) onPointer(event gfx.PointerEvent) gfx.EventResult {
 			!p.kept.listensPointer && p.liveField(event.Target) == nil
 		p.inputs++
 	}
-	result.Repaint = result.Repaint || entered || textChanged ||
+	result.Repaint = result.Repaint || dragCancelled || entered || textChanged ||
 		text.Text != "" && (event.Kind == gfx.PointerDown || event.Kind == gfx.PointerUp)
 	return result
 }
@@ -1312,6 +1324,9 @@ func (p *Page) paintOnce(Surface *gfx.Canvas, bounds Rect, View func()) {
 	defer func() { currentPage, declaringCtx, paintingCtx = outer, outerDeclaring, outerPainting }()
 	View()
 	p.finishDialogDeclarations()
+	if Surface == nil || !Surface.DeclaringClick() {
+		p.finishDialogDrags()
+	}
 	p.finishFieldOptions()
 	p.finishComboOptions()
 	p.finishTextSelectionOptions()
