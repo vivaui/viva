@@ -1,6 +1,7 @@
 package components
 
 import (
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -29,6 +30,12 @@ type MarkdownStyle struct {
 	// HeadingAlign aligns every visual line of a heading, wrapped ones included.
 	// The zero value is markdown.AlignLeft.
 	HeadingAlign markdown.Align
+	// TextAlign aligns every visual line of a paragraph, as HeadingAlign does
+	// for a heading. List items, table cells and labeled blocks keep their own.
+	TextAlign markdown.Align
+	// ImageAlign, when set, aligns the lines that hold nothing but images in
+	// place of TextAlign.
+	ImageAlign markdown.Align
 	// FillTables expands pipe tables to the available column width when their
 	// cells' natural widths leave room to spare.
 	FillTables bool
@@ -42,6 +49,12 @@ type MarkdownStyle struct {
 	// CodePadX and CodePadY are the padding inside a fenced code block. Zero
 	// keeps the defaults: 10 across and 8 down.
 	CodePadX, CodePadY float32
+	// CodeLineHeight is the distance between the lines of a fenced code block.
+	// Zero, or less than the fixed-pitch font needs, keeps the font's own.
+	CodeLineHeight float32
+	// CellPadX and CellPadY are the padding inside a table cell. Zero keeps the
+	// defaults: 8 across and 5 down.
+	CellPadX, CellPadY float32
 	// CodeInset keeps this much of the right side of every code block free of
 	// text: room for a button the application paints over the block.
 	CodeInset float32
@@ -64,7 +77,7 @@ type MarkdownStyle struct {
 	DecorateSpan func(span markdown.Span) (MarkdownSpanDecoration, bool)
 	// Highlight, when set, is asked for the colored stretches of every line of a
 	// fenced block: language is the block's info string ("bash", "go", ""), line
-	// one line of its code. It appends to dst the runs it wants colored, in
+	// one line of its code as written, tabs included. It appends to dst the runs it wants colored, in
 	// order, not overlapping, on character boundaries, and returns dst; whatever
 	// it leaves out is plain code. It sees one line at a time, so a comment or
 	// string that runs over several lines is only colored where the lexer can
@@ -86,6 +99,12 @@ type MarkdownStyle struct {
 	// document's text, for search and copy, while an image itself has no caret or
 	// selection highlight.
 	Image func(destination string) (gfx.Bitmap, bool)
+	// ImageDescent, when set, is asked for every image Image has a bitmap for:
+	// how far the picture reaches below the baseline of the text around it, as a
+	// formula or an inline symbol does. An ok true stands the image on that
+	// baseline instead of at the top of its line, and a line grows by what an
+	// image needs above or below its text. Call Relayout after an answer changed.
+	ImageDescent func(destination string) (descent float32, ok bool)
 	// CodeImage, when set, is asked for a picture of every fenced block, with the
 	// block's info string as language ("mermaid", "go", "") and its code. An ok
 	// true lays the block out as the bitmap instead of its code: scale is the
@@ -139,6 +158,20 @@ func (style MarkdownStyle) codePadY() float32 {
 	return markdownCodePadY
 }
 
+func (style MarkdownStyle) cellPadX() float32 {
+	if style.CellPadX > 0 {
+		return style.CellPadX
+	}
+	return markdownCellPadX
+}
+
+func (style MarkdownStyle) cellPadY() float32 {
+	if style.CellPadY > 0 {
+		return style.CellPadY
+	}
+	return markdownCellPadY
+}
+
 // MarkdownCodeClass says what a stretch of code is, which MarkdownLook.Code turns
 // into a color. The zero class is plain code.
 type MarkdownCodeClass uint8
@@ -169,12 +202,21 @@ type MarkdownCodeRun struct {
 // when BorderWidth is positive, Color overrides the span's text color when its
 // Alpha is positive, NoUnderline suppresses a link's hover underline, and
 // Radius is its corner radius. PadX and PadY are the padding around the span's
-// text.
+// text. Lead is room left free in front of the whole span, for an icon the
+// application draws there.
+//
+// Size, when positive, is the size of the span's text instead of the size of the
+// text around it; the box is then 1.5 times Size tall, plus PadY on both sides,
+// instead of as tall as the line. Raise moves the text and its box up by that
+// much, and down when negative: a superscript is a smaller Size with a Raise.
+// Neither changes the height of the line.
 type MarkdownSpanDecoration struct {
 	Fill, Border, Color gfx.Color
 	BorderWidth         float32
 	Radius              float32
 	PadX, PadY          float32
+	Lead                float32
+	Size, Raise         float32
 	NoUnderline         bool
 }
 
@@ -302,6 +344,7 @@ type MarkdownView struct {
 	rowSpans    []mdRowSpan
 	cellSpans   []mdCellSpan
 	tableRows   []mdTableRowSpan
+	tableEdges  []float32 // the column edges of each table, one more than its columns
 	quoteBarIdx [markdownMaxQuote][]int32
 	plainPieces []int32
 	measure     *gfx.Canvas
@@ -325,6 +368,8 @@ type mdResume struct {
 	size           float32
 	lineHeight     float32
 	headingAlign   markdown.Align
+	textAlign      markdown.Align
+	imageAlign     markdown.Align
 	fillTables     bool
 	monoFace       gfx.MonoFace
 	bodyFace       gfx.FontFace
@@ -333,6 +378,10 @@ type mdResume struct {
 	inlinePadY     float32
 	codePadX       float32
 	codePadY       float32
+	codeLine       float32
+	cellPadX       float32
+	cellPadY       float32
+	imageDescent   bool
 	decorate       bool
 	codeImage      bool
 	tabWidth       int
@@ -374,7 +423,7 @@ type mdMark struct {
 	pieces, boxes, links, codes, headings, images, anchors int
 	decos                                                  int
 	numbers, runs, tabs, tabBound, plain                   int
-	blockSpans, rowSpans, cellSpans, tableRows             int
+	blockSpans, rowSpans, cellSpans, tableRows, tableEdges int
 	bars                                                   [markdownMaxQuote + 1]int32
 	quoteBars                                              [markdownMaxQuote]int
 }
@@ -389,7 +438,7 @@ func (v *MarkdownView) mark(doc *markdown.Document, block, prev int, y float32, 
 		images:   len(v.images), anchors: len(v.anchors), numbers: len(v.numbers), runs: len(v.runs),
 		tabs: len(v.tabs), tabBound: len(v.tabBound), plain: len(v.plain),
 		blockSpans: len(v.blockSpans), rowSpans: len(v.rowSpans), cellSpans: len(v.cellSpans),
-		tableRows: len(v.tableRows), bars: v.bars,
+		tableRows: len(v.tableRows), tableEdges: len(v.tableEdges), bars: v.bars,
 	}
 	for level := range v.quoteBarIdx {
 		m.quoteBars[level] = len(v.quoteBarIdx[level])
@@ -409,7 +458,7 @@ func (v *MarkdownView) restore(m *mdMark) {
 	v.images, v.anchors, v.numbers, v.runs = v.images[:m.images], v.anchors[:m.anchors], v.numbers[:m.numbers], v.runs[:m.runs]
 	v.tabs, v.tabBound, v.plain = v.tabs[:m.tabs], v.tabBound[:m.tabBound], v.plain[:m.plain]
 	v.blockSpans, v.rowSpans, v.cellSpans = v.blockSpans[:m.blockSpans], v.rowSpans[:m.rowSpans], v.cellSpans[:m.cellSpans]
-	v.tableRows = v.tableRows[:m.tableRows]
+	v.tableRows, v.tableEdges = v.tableRows[:m.tableRows], v.tableEdges[:m.tableEdges]
 	v.bars = m.bars
 	for level := range v.quoteBarIdx {
 		v.quoteBarIdx[level] = v.quoteBarIdx[level][:m.quoteBars[level]]
@@ -454,7 +503,8 @@ func (v *MarkdownView) resumeFor(canvas *gfx.Canvas, style MarkdownStyle, doc *m
 	if r.src == "" || style.HeadingBlock != nil || style.BlockHidden != nil || r.width != width || r.size != style.Size || r.lineHeight != style.LineHeight ||
 		r.headingAlign != style.HeadingAlign || r.fillTables != style.FillTables || r.monoFace != style.MonoFace || r.codeInset != style.CodeInset ||
 		r.bodyFace != style.Face || r.codeSize != style.CodeSize || r.inlinePadX != style.InlineCodePadX || r.inlinePadY != style.InlineCodePadY ||
-		r.codePadX != style.CodePadX || r.codePadY != style.CodePadY || r.decorate != (style.DecorateSpan != nil) ||
+		r.codePadX != style.CodePadX || r.codePadY != style.CodePadY || r.codeLine != style.CodeLineHeight ||
+		r.textAlign != style.TextAlign || r.imageAlign != style.ImageAlign || r.cellPadX != style.CellPadX || r.cellPadY != style.CellPadY || r.imageDescent != (style.ImageDescent != nil) || r.decorate != (style.DecorateSpan != nil) ||
 		r.codeImage != (style.CodeImage != nil) ||
 		r.tabWidth != style.TabWidth || r.fontGeneration != canvas.FontGeneration() {
 		return nil
@@ -622,6 +672,40 @@ func (v *MarkdownView) Codes() []MarkdownCode { return v.codes }
 // Headings lists the laid-out visible heading blocks, in reading order.
 func (v *MarkdownView) Headings() []MarkdownHeading { return v.headings }
 
+// MarkdownTable is where a laid-out table's cells are, so an application can draw
+// its own grid and shading or put controls on a row or a column.
+type MarkdownTable struct {
+	Bounds gfx.Rect // relative to the origin the document is painted at
+	// Columns holds the left edge of every column, then the right edge of the
+	// last one. Rows holds the top of every row, the header first, then the
+	// bottom of the last one.
+	Columns, Rows []float32
+}
+
+// Table reports the geometry of the table that is block block of the document.
+// It reuses the slices of into. ok is false when the block is not a table this
+// view laid out.
+func (v *MarkdownView) Table(block int, into MarkdownTable) (table MarkdownTable, ok bool) {
+	i := sort.Search(len(v.blockSpans), func(i int) bool { return int(v.blockSpans[i].block) >= block })
+	if i >= len(v.blockSpans) || int(v.blockSpans[i].block) != block {
+		return into, false
+	}
+	span := &v.blockSpans[i]
+	rows := v.tableRows[span.tableRowLo:span.tableRowHi]
+	edges := v.tableEdges[span.edgeLo:span.edgeHi]
+	if span.kind != markdown.Table || len(rows) == 0 || len(edges) == 0 {
+		return into, false
+	}
+	into.Columns, into.Rows = append(into.Columns[:0], edges...), into.Rows[:0]
+	for i := range rows {
+		into.Rows = append(into.Rows, rows[i].y)
+	}
+	bottom := rows[len(rows)-1].bottom
+	into.Rows = append(into.Rows, bottom)
+	into.Bounds = gfx.Rect{X: edges[0], Y: rows[0].y, Width: edges[len(edges)-1] - edges[0], Height: bottom - rows[0].y}
+	return into, true
+}
+
 // LinkCount is how many link fragments the document has: a link that wraps onto
 // two lines is two fragments.
 func (v *MarkdownView) LinkCount() int { return len(v.links) }
@@ -674,6 +758,8 @@ type mdDecoration struct {
 	borderWidth         float32
 	radius              float32
 	padX, padY          float32
+	lead                float32
+	size, raise         float32
 	noUnderline         bool
 }
 
@@ -734,19 +820,25 @@ type mdLink struct {
 type mdImage struct {
 	bitmap     gfx.Bitmap
 	x, y, w, h float32
+	onBaseline bool
 }
 
 type mdAtom struct {
 	span, lo, hi int32
 	deco         int32 // 1 + the index of View.decos of the badge around the span, or 0
 	// image marks an image's atom: w by h of bitmap.
-	image    bool
-	h        float32
-	bitmap   gfx.Bitmap
-	w, space float32 // width, and the width of the blank that follows it
-	brk      bool    // a line break
-	glue     bool    // punctuation that may not start a line
-	trim     float32 // how much wider the atom may be with text on both sides
+	image  bool
+	h      float32
+	bitmap gfx.Bitmap
+	// onBaseline stands the image on the text's baseline, reaching descent
+	// below it.
+	onBaseline bool
+	descent    float32
+	w, space   float32 // width, and the width of the blank that follows it
+	lead       float32 // the part of w left free in front
+	brk        bool    // a line break
+	glue       bool    // punctuation that may not start a line
+	trim       float32 // how much wider the atom may be with text on both sides
 }
 
 type mdFont struct {
@@ -815,7 +907,7 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 		v.images = v.images[:0]
 		v.headings = v.headings[:0]
 		v.pieces, v.boxes, v.links, v.codes, v.decos, v.anchors, v.numbers, v.runs, v.tabs, v.tabBound, v.plain, v.spanBase = v.pieces[:0], v.boxes[:0], v.links[:0], v.codes[:0], v.decos[:0], v.anchors[:0], v.numbers[:0], v.runs[:0], v.tabs[:0], v.tabBound[:0], v.plain[:0], v.spanBase[:0]
-		v.blockSpans, v.rowSpans, v.cellSpans, v.tableRows, v.plainPieces = v.blockSpans[:0], v.rowSpans[:0], v.cellSpans[:0], v.tableRows[:0], v.plainPieces[:0]
+		v.blockSpans, v.rowSpans, v.cellSpans, v.tableRows, v.tableEdges, v.plainPieces = v.blockSpans[:0], v.rowSpans[:0], v.cellSpans[:0], v.tableRows[:0], v.tableEdges[:0], v.plainPieces[:0]
 		for qi := range v.quoteBarIdx {
 			v.quoteBarIdx[qi] = v.quoteBarIdx[qi][:0]
 		}
@@ -897,7 +989,7 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 			}
 			blkSpan.rowLo = int32(len(v.rowSpans))
 			l.appendSpans(doc.Spans(b))
-			y = l.inline(doc.Spans(b), x0+indent, w-indent, y, t, markdown.AlignLeft)
+			y = l.inline(doc.Spans(b), x0+indent, w-indent, y, t, style.TextAlign)
 			blkSpan.rowHi = int32(len(v.rowSpans))
 		case markdown.Heading:
 			ht := l.heading(b.Level, t)
@@ -979,9 +1071,9 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 			v.boxes = append(v.boxes, mdBox{kind: mdBoxLine, x: x0, y: y + 6, w: w, h: 1})
 			y += 13
 		case markdown.Table:
-			blkSpan.tableRowLo = int32(len(v.tableRows))
+			blkSpan.tableRowLo, blkSpan.edgeLo = int32(len(v.tableRows)), int32(len(v.tableEdges))
 			y = l.table(b, x0, w, y, t)
-			blkSpan.tableRowHi = int32(len(v.tableRows))
+			blkSpan.tableRowHi, blkSpan.edgeHi = int32(len(v.tableRows)), int32(len(v.tableEdges))
 		case markdown.Labeled:
 			if index >= labeledEnd {
 				labelFont := t
@@ -1016,6 +1108,9 @@ func (v *MarkdownView) layout(canvas *gfx.Canvas, style MarkdownStyle, doc *mark
 	v.resume.bodyFace, v.resume.codeSize, v.resume.fontGeneration = style.Face, style.CodeSize, canvas.FontGeneration()
 	v.resume.inlinePadX, v.resume.inlinePadY = style.InlineCodePadX, style.InlineCodePadY
 	v.resume.codePadX, v.resume.codePadY = style.CodePadX, style.CodePadY
+	v.resume.codeLine, v.resume.textAlign, v.resume.imageAlign = style.CodeLineHeight, style.TextAlign, style.ImageAlign
+	v.resume.cellPadX, v.resume.cellPadY = style.CellPadX, style.CellPadY
+	v.resume.imageDescent = style.ImageDescent != nil
 	v.resume.decorate = style.DecorateSpan != nil
 	v.resume.codeImage = style.CodeImage != nil
 	v.resume.tabWidth = style.TabWidth
@@ -1198,6 +1293,7 @@ func (l *mdLayout) code(b *markdown.Block, x, width, y float32, from int, top fl
 	if cell <= 0 {
 		cell = size * 0.6
 	}
+	height = max(height, style.CodeLineHeight)
 	cols := max(int((width-2*style.codePadX()-style.CodeInset)/cell), 4)
 	at := from
 	text := b.Text[from:]
@@ -1209,8 +1305,8 @@ func (l *mdLayout) code(b *markdown.Block, x, width, y float32, from int, top fl
 		line, bound := v.spreadTabs(source)
 		var marked []MarkdownCodeRun
 		if style.Highlight != nil && len(line) <= 4000 {
-			v.hl = style.Highlight(b.Info, line, v.hl[:0])
-			marked = v.hl
+			v.hl = style.Highlight(b.Info, source, v.hl[:0])
+			marked = spreadCodeRuns(v.hl, bound)
 		}
 		column := 0
 		for start := 0; ; {
@@ -1349,7 +1445,7 @@ func (l *mdLayout) resumeInline(m *mdMark, body mdFont) float32 {
 			indent = float32(b.Level-1)*markdownListStep + markdownMarkerW
 		}
 		l.appendSpans(spans)
-		y = l.inline(spans, x0+indent, w-indent, y, t, markdown.AlignLeft)
+		y = l.inline(spans, x0+indent, w-indent, y, t, l.style.TextAlign)
 	case markdown.Heading:
 		ht := l.heading(b.Level, t)
 		l.appendSpans(spans)
@@ -1420,6 +1516,26 @@ func markdownTabWidth(width int) int {
 		return 4
 	}
 	return min(width, 16)
+}
+
+// spreadCodeRuns moves runs over a source line onto the line spreadTabs made of
+// it. Runs are in order, so one pass over bound places them all.
+func spreadCodeRuns(runs []MarkdownCodeRun, bound []int32) []MarkdownCodeRun {
+	if bound == nil {
+		return runs
+	}
+	at := 0
+	place := func(source int) int {
+		for at < len(bound)-1 && int(bound[at]) < source {
+			at++
+		}
+		return at
+	}
+	for i := range runs {
+		runs[i].Start = place(runs[i].Start)
+		runs[i].End = place(runs[i].End)
+	}
+	return runs
 }
 
 func (v *MarkdownView) spreadTabs(line string) (string, []int32) {
@@ -1603,10 +1719,11 @@ func (l *mdLayout) table(b *markdown.Block, x, width, y float32, t mdFont) float
 	if columns < 1 || len(cells) < columns {
 		return y
 	}
+	padX, padY := l.style.cellPadX(), l.style.cellPadY()
 	rows := len(cells) / columns
 	var natural, widths [24]float32
 	for c := 0; c < columns; c++ {
-		natural[c] = 2 * markdownCellPadX
+		natural[c] = 2 * padX
 	}
 	head := t
 	head.weight = gfx.WeightSemibold
@@ -1616,7 +1733,7 @@ func (l *mdLayout) table(b *markdown.Block, x, width, y float32, t mdFont) float
 			style = head
 		}
 		c := i % columns
-		natural[c] = max(natural[c], l.natural(doc.CellSpans(cell), style)+2*markdownCellPadX)
+		natural[c] = max(natural[c], l.natural(doc.CellSpans(cell), style)+2*padX)
 	}
 	var total float32
 	for c := 0; c < columns; c++ {
@@ -1650,13 +1767,18 @@ func (l *mdLayout) table(b *markdown.Block, x, width, y float32, t mdFont) float
 		}
 		for c := 0; c < columns; c++ {
 			if !fixed[c] {
-				widths[c] = max(remaining/float32(free), 4*markdownCellPadX)
+				widths[c] = max(remaining/float32(free), 4*padX)
 			}
 		}
 	}
 	var tableW float32
 	for c := 0; c < columns; c++ {
 		tableW += widths[c]
+	}
+	v.tableEdges = append(v.tableEdges, x)
+	for c, edge := 0, x; c < columns; c++ {
+		edge += widths[c]
+		v.tableEdges = append(v.tableEdges, edge)
 	}
 	for r := 0; r < rows; r++ {
 		if l.lines >= markdownMaxLines {
@@ -1667,7 +1789,7 @@ func (l *mdLayout) table(b *markdown.Block, x, width, y float32, t mdFont) float
 			v.plain = append(v.plain, '\n')
 		}
 		rowTop := y
-		rowBottom := y + 2*markdownCellPadY + t.line
+		rowBottom := y + 2*padY + t.line
 		cellLo := int32(len(v.cellSpans))
 		cx := x
 		for c := 0; c < columns; c++ {
@@ -1681,9 +1803,9 @@ func (l *mdLayout) table(b *markdown.Block, x, width, y float32, t mdFont) float
 			}
 			cRowLo := int32(len(v.rowSpans))
 			l.appendSpans(doc.CellSpans(cell))
-			end := l.inline(doc.CellSpans(cell), cx+markdownCellPadX, widths[c]-2*markdownCellPadX, rowTop+markdownCellPadY, style, cell.Align)
+			end := l.inline(doc.CellSpans(cell), cx+padX, widths[c]-2*padX, rowTop+padY, style, cell.Align)
 			v.cellSpans = append(v.cellSpans, mdCellSpan{rowLo: cRowLo, rowHi: int32(len(v.rowSpans))})
-			rowBottom = max(rowBottom, end+markdownCellPadY)
+			rowBottom = max(rowBottom, end+padY)
 			cx += widths[c]
 		}
 		y = rowBottom
@@ -1782,14 +1904,20 @@ func (l *mdLayout) atomize(spans []markdown.Span, t mdFont) {
 		}
 		for si := range spans {
 			sp := &spans[si]
-			if sp.Text == markdown.Newline || (sp.Image != "" && l.style.Image != nil) {
+			if sp.Text == markdown.Newline {
 				continue
+			}
+			// An image without a bitmap is shown as its alternate text.
+			if sp.Image != "" && l.style.Image != nil {
+				if bitmap, ok := l.style.Image(sp.Image); ok && bitmap.Width > 0 && bitmap.Height > 0 {
+					continue
+				}
 			}
 			if d, ok := l.style.DecorateSpan(*sp); ok {
 				l.v.decos = append(l.v.decos, mdDecoration{
 					fill: d.Fill, border: d.Border, color: d.Color,
 					borderWidth: d.BorderWidth, radius: d.Radius,
-					padX: d.PadX, padY: d.PadY, noUnderline: d.NoUnderline,
+					padX: d.PadX, padY: d.PadY, lead: max(d.Lead, 0), size: d.Size, raise: d.Raise, noUnderline: d.NoUnderline,
 				})
 				l.v.spanDecos[si] = int32(len(l.v.decos))
 			}
@@ -1808,9 +1936,9 @@ func (l *mdLayout) atomize(spans []markdown.Span, t mdFont) {
 		if l.style.DecorateSpan != nil {
 			deco = l.v.spanDecos[si]
 		}
-		var decoPad float32
+		var decoPad, lead float32
 		if deco != 0 {
-			decoPad = l.v.decos[deco-1].padX
+			decoPad, lead = l.v.decos[deco-1].padX, l.v.decos[deco-1].lead
 		}
 		if sp.Text == markdown.Newline {
 			atoms = append(atoms, mdAtom{span: int32(si), brk: true})
@@ -1827,7 +1955,12 @@ func (l *mdLayout) atomize(spans []markdown.Span, t mdFont) {
 					atoms[len(atoms)-1].space = pending
 				}
 				pending = 0
-				atoms = append(atoms, mdAtom{span: int32(si), image: true, w: w, h: h, bitmap: bitmap})
+				atom := mdAtom{span: int32(si), image: true, w: w, h: h, bitmap: bitmap}
+				if l.style.ImageDescent != nil {
+					atom.descent, atom.onBaseline = l.style.ImageDescent(sp.Image)
+					atom.descent *= w / float32(bitmap.Width)
+				}
+				atoms = append(atoms, atom)
 				l.v.atomImages = true
 				continue
 			}
@@ -1838,12 +1971,19 @@ func (l *mdLayout) atomize(spans []markdown.Span, t mdFont) {
 		if mono {
 			size = monoSize
 		}
+		monoCell := cell
+		if deco != 0 && l.v.decos[deco-1].size > 0 {
+			size = l.v.decos[deco-1].size
+			if mono {
+				monoCell, _ = l.canvas.MonoCellSize(size, l.style.MonoFace)
+			}
+		}
 		text := sp.Text
 		for i := 0; i < len(text); {
 			r, n := utf8.DecodeRuneInString(text[i:])
 			if r == ' ' || r == '\t' {
 				if mono {
-					pending += cell
+					pending += monoCell
 				} else if italic {
 					pending = italicSpace
 				} else {
@@ -1886,7 +2026,7 @@ func (l *mdLayout) atomize(spans []markdown.Span, t mdFont) {
 				if deco != 0 {
 					pad = decoPad
 				}
-				w = float32(monoCells(text[i:j]))*cell + 2*pad
+				w = float32(monoCells(text[i:j]))*monoCell + 2*pad
 			} else {
 				w = l.canvas.TextWidthStyle(text[i:j], gfx.TextStyle{Size: size, Weight: weight, Italic: italic, Face: l.style.Face})
 				if deco != 0 {
@@ -1894,7 +2034,8 @@ func (l *mdLayout) atomize(spans []markdown.Span, t mdFont) {
 				}
 				trim = edgeTrim(text[i:j], size)
 			}
-			atoms = append(atoms, mdAtom{span: int32(si), lo: int32(i), hi: int32(j), w: w, glue: glue, deco: deco, trim: trim})
+			atoms = append(atoms, mdAtom{span: int32(si), lo: int32(i), hi: int32(j), w: w + lead, lead: lead, glue: glue, deco: deco, trim: trim})
+			lead = 0
 			i = j
 		}
 	}
@@ -1916,12 +2057,17 @@ type mdLine struct {
 	piece  int // the open piece, or -1
 	lo     int32
 	span   int32
-	pieceP int // first piece, box, link and image of the line, for alignment
+	lead   float32 // the room in front of the open piece
+	pieceP int     // first piece, box, link and image of the line, for alignment
 	pieceB int
 	pieceL int
 	pieceI int
 	// tall is the height of the tallest image on the line.
 	tall float32
+	// above and below are how far the images that stand on the baseline reach
+	// over the top of the line's text and under its bottom, and baseline is
+	// where the text's is, from the top of the line.
+	above, below, baseline float32
 	// grew reports that the open piece took a second atom, so its width is a
 	// running sum that closePiece must settle.
 	grew bool
@@ -1947,6 +2093,9 @@ func (l *mdLayout) inline(spans []markdown.Span, x, width, y float32, t mdFont, 
 	l.atomize(spans, t)
 	l.column = 0
 	m := mdLine{l: l, spans: spans, t: t, align: align, x0: x, width: width, y: y, piece: -1}
+	if l.style.ImageDescent != nil {
+		m.baseline = l.canvas.LabelBaseline(gfx.Rect{Height: t.line}, gfx.TextStyle{Size: t.size, Face: l.style.Face})
+	}
 	m.reset()
 	for _, a := range l.v.atoms {
 		if l.lines >= markdownMaxLines {
@@ -2016,22 +2165,43 @@ func (m *mdLine) reset() {
 	v := m.l.v
 	m.x, m.w, m.has, m.piece = 0, 0, false, -1
 	m.pieceP, m.pieceB, m.pieceL, m.pieceI = len(v.pieces), len(v.boxes), len(v.links), len(v.images)
-	m.tall = 0
+	m.tall, m.above, m.below = 0, 0, 0
 	m.measuredSpan, m.measuredLo, m.measuredHi, m.measuredEnd = -1, 0, 0, 0
 	m.grew, m.trim = false, 0
 }
 
-func (m *mdLine) spanWidth(sp markdown.Span, text string) float32 {
+// decoSize is the text size decoration deco gives its span, or 0.
+func (m *mdLine) decoSize(deco int32) float32 {
+	if deco == 0 {
+		return 0
+	}
+	return max(m.l.v.decos[deco-1].size, 0)
+}
+
+func (m *mdLine) spanWidth(sp markdown.Span, deco int32, text string) float32 {
 	size, weight := m.t.size, spanWeight(m.t.weight, sp.Style)
+	sized := m.decoSize(deco)
+	if sized > 0 {
+		size = sized
+	}
 	if sp.Style&markdown.Mono == 0 {
 		return m.l.canvas.TextWidthStyle(text, gfx.TextStyle{Size: size, Weight: weight, Italic: sp.Style&markdown.Italic != 0, Face: m.l.style.Face})
 	}
-	size = m.l.style.codeSize(size)
+	if sized <= 0 {
+		size = m.l.style.codeSize(size)
+	}
 	cell, _ := m.l.canvas.MonoCellSize(size, m.l.style.MonoFace)
 	if cell <= 0 {
 		cell = size * 0.6
 	}
 	return float32(monoCells(text)) * cell
+}
+
+func (m *mdLine) raise(deco int32) float32 {
+	if deco == 0 {
+		return 0
+	}
+	return m.l.v.decos[deco-1].raise
 }
 
 func (m *mdLine) spanPad(sp markdown.Span, deco int32) float32 {
@@ -2059,7 +2229,7 @@ func (m *mdLine) exactWidth(a mdAtom) float32 {
 		return 0
 	}
 	sp := m.spans[a.span]
-	return m.spanWidth(sp, sp.Text[a.lo:a.hi]) + 2*m.spanPad(sp, a.deco)
+	return m.spanWidth(sp, a.deco, sp.Text[a.lo:a.hi]) + 2*m.spanPad(sp, a.deco) + a.lead
 }
 
 // candidateWidth is where atom a would end if it continued the current line.
@@ -2078,7 +2248,7 @@ func (m *mdLine) candidateWidth(a mdAtom) float32 {
 			m.measuredSpan = -1
 			return approx
 		}
-		end := p.x - m.x0 + m.spanWidth(sp, sp.Text[m.lo:a.hi]) + 2*p.padX
+		end := p.x - m.x0 + m.spanWidth(sp, a.deco, sp.Text[m.lo:a.hi]) + 2*p.padX
 		m.measuredSpan, m.measuredLo, m.measuredHi, m.measuredEnd = a.span, m.lo, a.hi, end
 		return end
 	}
@@ -2097,10 +2267,11 @@ func (m *mdLine) joinedWidth(a mdAtom, prefix string) float32 {
 		p := &m.l.v.pieces[m.piece]
 		// prefix is a suffix ending at a.lo, so measure the original text in place.
 		start := a.lo - int32(len(prefix))
-		return m.spanWidth(sp, sp.Text[start:a.hi]) + 2*p.padX
+		return m.spanWidth(sp, a.deco, sp.Text[start:a.hi]) + 2*p.padX
 	}
 	prefixSpan := m.spans[m.span]
-	return m.spanWidth(prefixSpan, prefix) + 2*m.spanPad(prefixSpan, m.spanDeco(int(m.span))) + m.exactWidth(a)
+	prefixDeco := m.spanDeco(int(m.span))
+	return m.spanWidth(prefixSpan, prefixDeco, prefix) + 2*m.spanPad(prefixSpan, prefixDeco) + m.exactWidth(a)
 }
 
 // rewindForGlue moves the open piece and the punctuation after it to a new
@@ -2113,8 +2284,8 @@ func (m *mdLine) rewindForGlue(a mdAtom) bool {
 	m.settlePiece()
 	v := m.l.v
 	prev := v.pieces[m.piece]
-	start := prev.x - m.x0
-	if start <= 0 || m.joinedWidth(a, prev.text) > m.width {
+	start, lead := prev.x-m.x0-m.lead, m.lead
+	if start <= 0 || m.joinedWidth(a, prev.text)+lead > m.width {
 		return false
 	}
 	span, lo := m.span, m.lo
@@ -2123,10 +2294,10 @@ func (m *mdLine) rewindForGlue(a mdAtom) bool {
 	m.x, m.w = start, start
 	m.measuredSpan = -1
 	m.endLine()
-	prev.x, prev.y = m.x0, m.y
+	prev.x, prev.y = m.x0+lead, m.y-m.raise(prev.deco)
 	v.pieces = append(v.pieces, prev)
-	m.piece, m.span, m.lo = len(v.pieces)-1, span, lo
-	m.x = prev.w
+	m.piece, m.span, m.lo, m.lead = len(v.pieces)-1, span, lo, lead
+	m.x = lead + prev.w
 	m.w = m.x
 	m.has, m.trim = true, edgeTrim(prev.text, prev.size)
 	return true
@@ -2160,7 +2331,7 @@ func (m *mdLine) splitForGlue(a mdAtom) bool {
 			p := &v.pieces[m.piece]
 			p.text = prefix
 			p.plainHi = p.plainLo + int32(len(prefix))
-			p.w = m.spanWidth(sp, prefix) + 2*p.padX
+			p.w = m.spanWidth(sp, p.deco, prefix) + 2*p.padX
 			m.x = p.x - m.x0 + p.w
 			m.w = m.x
 			m.closePiece()
@@ -2170,10 +2341,10 @@ func (m *mdLine) splitForGlue(a mdAtom) bool {
 			next.text = suffix
 			next.plainLo = prev.plainLo + int32(len(prefix))
 			next.plainHi = prev.plainHi
-			next.x, next.y = m.x0, m.y
-			next.w = m.spanWidth(sp, suffix) + 2*next.padX
+			next.x, next.y = m.x0, m.y-m.raise(next.deco)
+			next.w = m.spanWidth(sp, next.deco, suffix) + 2*next.padX
 			v.pieces = append(v.pieces, next)
-			m.piece, m.lo = len(v.pieces)-1, m.lo+int32(cut)
+			m.piece, m.lo, m.lead = len(v.pieces)-1, m.lo+int32(cut), 0
 			m.x, m.w, m.has = next.w, next.w, true
 			m.trim = edgeTrim(suffix, next.size)
 			return true
@@ -2200,7 +2371,7 @@ func (m *mdLine) split(a mdAtom) mdAtom {
 			if mid <= lo {
 				break
 			}
-			if m.spanWidth(sp, text[:mid])+2*pad <= m.width {
+			if m.spanWidth(sp, a.deco, text[:mid])+2*pad+a.lead <= m.width {
 				lo = mid
 			} else {
 				hi = mid
@@ -2213,11 +2384,12 @@ func (m *mdLine) split(a mdAtom) mdAtom {
 		}
 		chunk := a
 		chunk.hi = a.lo + int32(lo)
-		chunk.w, chunk.space = m.spanWidth(sp, text[:lo])+2*pad, 0
+		chunk.w, chunk.space = m.spanWidth(sp, a.deco, text[:lo])+2*pad+a.lead, 0
 		m.place(chunk)
 		m.endLine()
 		a.lo += int32(lo)
-		a.w = m.spanWidth(sp, sp.Text[a.lo:a.hi]) + 2*pad
+		a.lead = 0
+		a.w = m.spanWidth(sp, a.deco, sp.Text[a.lo:a.hi]) + 2*pad
 	}
 	return a
 }
@@ -2231,16 +2403,23 @@ func (m *mdLine) place(a mdAtom) {
 	mono := sp.Style&markdown.Mono != 0
 	if a.image {
 		m.closePiece()
-		x := m.x0 + m.x
-		v.images = append(v.images, mdImage{bitmap: a.bitmap, x: x, y: m.y, w: a.w, h: a.h})
+		x, y := m.x0+m.x, m.y
+		if a.onBaseline {
+			y += m.baseline + a.descent - a.h
+			m.above = max(m.above, m.y-y)
+			m.below = max(m.below, y+a.h-m.y-m.t.line)
+		}
+		v.images = append(v.images, mdImage{bitmap: a.bitmap, x: x, y: y, w: a.w, h: a.h, onBaseline: a.onBaseline})
 		if sp.Link != "" {
-			v.links = append(v.links, mdLink{x: x, y: m.y, w: a.w, h: a.h, underline: a.h - 1, text: sp.Text, dest: sp.Link})
+			v.links = append(v.links, mdLink{x: x, y: y, w: a.w, h: a.h, underline: a.h - 1, text: sp.Text, dest: sp.Link})
 		}
 		m.x += a.w
 		m.w = m.x
 		m.x += a.space
 		m.has = true
-		m.tall = max(m.tall, a.h)
+		if !a.onBaseline {
+			m.tall = max(m.tall, a.h)
+		}
 		return
 	}
 	if a.hi <= a.lo {
@@ -2276,9 +2455,15 @@ func (m *mdLine) place(a mdAtom) {
 	if a.deco != 0 {
 		padX = l.v.decos[a.deco-1].padX
 	}
+	sized := m.decoSize(a.deco)
+	if sized > 0 {
+		size = sized
+	}
 	if mono {
 		color |= mdColInlineCode
-		size = l.style.codeSize(size)
+		if sized <= 0 {
+			size = l.style.codeSize(size)
+		}
 		if a.deco == 0 {
 			padX = l.style.inlineCodePadX()
 		}
@@ -2299,10 +2484,10 @@ func (m *mdLine) place(a mdAtom) {
 	}
 	v.pieces = append(v.pieces, mdPiece{
 		plainLo: base + int32(a.lo), plainHi: base + int32(a.hi), cell: cell, padX: padX,
-		text: sp.Text[a.lo:a.hi], x: m.x0 + m.x, y: m.y, w: a.w, h: height,
+		text: sp.Text[a.lo:a.hi], x: m.x0 + m.x + a.lead, y: m.y - m.raise(a.deco), w: a.w - a.lead, h: height,
 		size: size, weight: weight, color: color, mono: mono, italic: sp.Style&markdown.Italic != 0, strike: sp.Style&markdown.Strike != 0, link: -1, deco: a.deco,
 	})
-	m.piece, m.span, m.lo = len(v.pieces)-1, a.span, a.lo
+	m.piece, m.span, m.lo, m.lead = len(v.pieces)-1, a.span, a.lo, a.lead
 	m.measuredSpan, m.grew, m.trim = -1, false, a.trim
 	p := &v.pieces[m.piece]
 	m.x = p.x - m.x0 + p.w
@@ -2321,7 +2506,7 @@ func (m *mdLine) settlePiece() {
 	v := m.l.v
 	p := &v.pieces[m.piece]
 	sp := m.spans[m.span]
-	exact := m.spanWidth(sp, p.text) + 2*p.padX
+	exact := m.spanWidth(sp, p.deco, p.text) + 2*p.padX
 	m.grew = false
 	if delta := exact - p.w; delta != 0 {
 		p.w = exact
@@ -2349,6 +2534,9 @@ func (m *mdLine) closePiece() {
 	if p.deco != 0 {
 		deco := v.decos[p.deco-1]
 		h := p.h + 2*deco.padY
+		if deco.size > 0 {
+			h = deco.size*1.5 + 2*deco.padY
+		}
 		v.boxes = append(v.boxes, mdBox{kind: mdBoxSpanDeco, x: p.x, y: p.y + (p.h-h)/2, w: p.w, h: h, deco: p.deco})
 	} else if p.mono {
 		h := p.size + 2*m.l.style.inlineCodePadY(p.size)
@@ -2372,9 +2560,13 @@ func (m *mdLine) endLine() {
 	}
 	m.closePiece()
 	v := m.l.v
-	if m.align != markdown.AlignLeft {
+	align := m.align
+	if m.l.style.ImageAlign != markdown.AlignLeft && m.pieceP == len(v.pieces) && m.pieceI < len(v.images) {
+		align = m.l.style.ImageAlign
+	}
+	if align != markdown.AlignLeft {
 		shift := m.width - m.w
-		if m.align == markdown.AlignCenter {
+		if align == markdown.AlignCenter {
 			shift /= 2
 		}
 		if shift > 0 {
@@ -2395,7 +2587,27 @@ func (m *mdLine) endLine() {
 	// A line with an image is as tall as the tallest image, with the text along its
 	// top and a little air below the pixels so that stacked images do not touch.
 	lineTop := m.y
-	m.y += max(m.t.line, m.tall+4)
+	if m.above > 0 {
+		// An image reaches over the text, which moves down to make room.
+		if marker := m.l.markerPiece; marker >= 0 && len(v.rowSpans) == int(m.l.rowLo) {
+			v.pieces[marker].y += m.above // the list marker of this first line
+		}
+		for i := m.pieceP; i < len(v.pieces); i++ {
+			v.pieces[i].y += m.above
+		}
+		for i := m.pieceB; i < len(v.boxes); i++ {
+			v.boxes[i].y += m.above
+		}
+		for i := m.pieceL; i < len(v.links); i++ {
+			v.links[i].y += m.above
+		}
+		for i := m.pieceI; i < len(v.images); i++ {
+			if v.images[i].onBaseline {
+				v.images[i].y += m.above
+			}
+		}
+	}
+	m.y += max(m.above+m.t.line+m.below, m.tall+4)
 	v.rowSpans = append(v.rowSpans, mdRowSpan{
 		y: lineTop, bottom: m.y,
 		pieceLo: int32(m.pieceP), pieceHi: int32(len(v.pieces)),

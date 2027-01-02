@@ -47,6 +47,7 @@ type mdBlockSpan struct {
 	y, bottom              float32
 	rowLo, rowHi           int32
 	tableRowLo, tableRowHi int32
+	edgeLo, edgeHi         int32 // the table's column edges, in View.tableEdges
 	cellLo, cellHi         int32
 	blockBox               int32 // mdBoxCode or mdBoxLine, or -1
 	markerPiece            int32 // Item bullet/number or heading prefix piece, or -1
@@ -77,6 +78,7 @@ func (v *MarkdownView) AllocatedBytes() int {
 		cap(v.rowSpans)*int(unsafe.Sizeof(mdRowSpan{})) +
 		cap(v.cellSpans)*int(unsafe.Sizeof(mdCellSpan{})) +
 		cap(v.tableRows)*int(unsafe.Sizeof(mdTableRowSpan{})) +
+		cap(v.tableEdges)*int(unsafe.Sizeof(float32(0))) +
 		cap(v.plainPieces)*int(unsafe.Sizeof(int32(0)))
 	for i := range v.quoteBarIdx {
 		total += cap(v.quoteBarIdx[i]) * int(unsafe.Sizeof(int32(0)))
