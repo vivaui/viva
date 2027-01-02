@@ -56,11 +56,14 @@ type xcbVisualIterator struct {
 	Index     int32
 }
 
-// frameMode is VIVA_LINUX_FRAME. "off" never draws a frame. "on" draws it where the
-// desktop composites, even if the window manager does not read
-// _GTK_FRAME_EXTENTS. "force" draws it without asking, for tests. Anything else
-// is automatic: where the desktop composites, the window manager reads
-// _GTK_FRAME_EXTENTS, and the graphics device is a GPU.
+// frameMode is VIVA_LINUX_FRAME. "off" never draws a frame. "alpha" gives the
+// window an ARGB alpha surface without a drawn frame margin, shadow or rounded
+// corners (for transparent overlays such as desktop pets); it still requires a
+// compositing desktop. "on" draws the frame where the desktop composites, even
+// if the window manager does not read _GTK_FRAME_EXTENTS. "force" draws it
+// without asking, for tests. Anything else is automatic: where the desktop
+// composites, the window manager reads _GTK_FRAME_EXTENTS, and the graphics
+// device is a GPU.
 func frameMode() string { return os.Getenv("VIVA_LINUX_FRAME") }
 
 // argbVisual finds the 32-bit TrueColor visual with the usual alpha-red-green-blue
@@ -114,6 +117,14 @@ func (win *window) wantsFrame(screenIndex int32) (visual uint32, ok bool) {
 	mode := frameMode()
 	if mode == "off" {
 		return 0, false
+	}
+	if mode == "alpha" {
+		// Transparency needs a compositing manager, but no frame margin,
+		// shadow, rounded corners or _GTK_FRAME_EXTENTS support.
+		if !win.compositing(screenIndex) {
+			return 0, false
+		}
+		return win.argbVisual()
 	}
 	if mode != "force" {
 		if !win.compositing(screenIndex) {
@@ -255,7 +266,7 @@ func (win *window) shiftPointer(kind uint8, event unsafe.Pointer) {
 // window manager grants.
 func (state *linuxWindowState) syncMargin() (bool, error) {
 	win := state.win
-	if !win.frameWanted {
+	if !win.frameWanted || win.framelessAlpha {
 		return false, nil
 	}
 	margin := uint32(0)

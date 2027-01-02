@@ -159,9 +159,10 @@ type window struct {
 	// Viva draws, in device pixels: 0 for any other, and for such a window while
 	// it is maximized. frameWanted says the window has a drawn frame at all
 	// (window_frame.go).
-	margin      uint32
-	frameWanted bool
-	colormap    uint32
+	margin          uint32
+	frameWanted     bool
+	framelessAlpha  bool // ARGB alpha surface without a drawn CSD margin/shadow/rounded corners
+	colormap        uint32
 	// shapeRectangles and shapeLibrary set the input region (window_margin_linux.go).
 	shapeRectangles func(uintptr, uint8, uint8, uint8, uint32, int16, int16, uint32, unsafe.Pointer) xcbVoidCookie
 	shapeLibrary    uintptr
@@ -1710,10 +1711,16 @@ func (application *linuxApplication) openWindow(config platform.Config) (*window
 	if config.WindowMode == platform.WindowCustomTitlebar {
 		// The application draws the frame of this window, and on a desktop that
 		// composites it draws the shadow and the round corners too, in a margin.
+		// VIVA_LINUX_FRAME=alpha decouples the ARGB alpha surface from that drawn
+		// frame: the window stays transparent with zero margin and no shadow.
 		if visual, framed := win.wantsFrame(screenIndex); framed {
 			frameVisual, win.frameWanted = visual, true
-			win.margin = windowframe.Margin(scale)
-			win.width, win.height = win.width+2*win.margin, win.height+2*win.margin
+			if frameMode() == "alpha" {
+				win.framelessAlpha = true
+			} else {
+				win.margin = windowframe.Margin(scale)
+				win.width, win.height = win.width+2*win.margin, win.height+2*win.margin
+			}
 		}
 	}
 	if win.width > math.MaxUint16 || win.height > math.MaxUint16 {
