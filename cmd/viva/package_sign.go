@@ -33,6 +33,8 @@ import (
 
 // macSigning is what a package run was asked to sign and notarize.
 type macSigning struct {
+	// libraries says that the bundle has code in Frameworks.
+	libraries    bool
 	identity     string
 	keychain     string // keychain holding the identity, or empty for the search list
 	entitlements string
@@ -247,7 +249,9 @@ func firstIdentity(listing string) string {
 }
 
 // signPath signs a bundle (with the hardened runtime and entitlements) or a disk
-// image (plainly) in place.
+// image or a library (plainly) in place. The hardened runtime loads only libraries of
+// the program's team, and an ad hoc signature names none: a bundle that has libraries
+// is then signed without it, or it would not start.
 func (signing macSigning) signPath(run toolRunner, path string, bundle bool) error {
 	arguments := []string{"--force"}
 	if signing.adHoc() {
@@ -256,7 +260,9 @@ func (signing macSigning) signPath(run toolRunner, path string, bundle bool) err
 		arguments = append(arguments, "--timestamp")
 	}
 	if bundle {
-		arguments = append(arguments, "--options", "runtime")
+		if !signing.adHoc() || !signing.libraries {
+			arguments = append(arguments, "--options", "runtime")
+		}
 		if signing.entitlements != "" {
 			arguments = append(arguments, "--entitlements", signing.entitlements)
 		}

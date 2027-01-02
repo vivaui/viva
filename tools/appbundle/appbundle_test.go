@@ -274,6 +274,30 @@ func TestAssembleBuildsTheBundleLayout(t *testing.T) {
 	}
 }
 
+func TestAssembleAddsExtraFiles(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "libcore.dylib")
+	if err := os.WriteFile(source, []byte("core"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	options := Options{Dest: filepath.Join(dir, "Sample.app"), Info: sampleInfo(), Executable: fakeProgram(t, dir),
+		Extra: []ExtraFile{{Source: source, Destination: "Frameworks/libcore.dylib"}, {Source: source, Destination: "Resources/data/core"}}}
+	if _, err := Assemble(options); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range options.Extra {
+		if data, err := os.ReadFile(filepath.Join(options.Dest, "Contents", file.Destination)); err != nil || string(data) != "core" {
+			t.Errorf("%s: %q, %v", file.Destination, data, err)
+		}
+	}
+	for _, destination := range []string{"MacOS/libcore.dylib", "Info.plist", "Frameworks/../Info.plist", "Resources/" + IconFileName} {
+		options.Extra = []ExtraFile{{Source: source, Destination: destination}}
+		if _, err := Assemble(options); err == nil {
+			t.Errorf("a file at %s was accepted", destination)
+		}
+	}
+}
+
 func TestAssembleWithoutAnIcon(t *testing.T) {
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "Plain.app")

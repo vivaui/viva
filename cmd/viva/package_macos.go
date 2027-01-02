@@ -31,6 +31,15 @@ func packageDarwin(request packageRequest) error {
 		}
 	}
 
+	extras, err := extraFiles(request.fileArgs, loaded)
+	if err != nil {
+		return err
+	}
+	files := make([]appbundle.ExtraFile, len(extras))
+	for i, file := range extras {
+		files[i] = appbundle.ExtraFile(file)
+	}
+
 	signing, cleanup, err := prepareSigning(request, loaded)
 	if err != nil {
 		return err
@@ -49,7 +58,7 @@ func packageDarwin(request packageRequest) error {
 	}
 
 	result, err := appbundle.Assemble(appbundle.Options{
-		Dest: dest, Executable: request.program, Icon: icon,
+		Dest: dest, Executable: request.program, Icon: icon, Extra: files,
 		Info: appbundle.Info{
 			Name: loaded.App.Name, ID: loaded.App.ID, Version: loaded.App.Version, Executable: plan.executable,
 			MinSystem: loaded.Mac.MinSystem, Category: loaded.Mac.Category, Copyright: loaded.Mac.Copyright,
@@ -82,6 +91,15 @@ func packageDarwin(request packageRequest) error {
 	reportOpening(output, loaded.App, "darwin", false)
 
 	if signing.signs() {
+		// The code inside a bundle is signed before the bundle, whose signature covers it.
+		for _, file := range files {
+			if strings.HasPrefix(file.Destination, "Frameworks/") {
+				signing.libraries = true
+				if err := signing.signPath(runSigningTool, filepath.Join(result.Path, "Contents", file.Destination), false); err != nil {
+					return err
+				}
+			}
+		}
 		if err := signing.signPath(runSigningTool, result.Path, true); err != nil {
 			return err
 		}

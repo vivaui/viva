@@ -116,8 +116,10 @@ type gtkLibrary struct {
 	eventBoxNew         func() uintptr
 	eventBoxVisible     func(box uintptr, visible int32)
 	overlayAdd          func(overlay, widget uintptr)
+	overlayReorder      func(overlay, widget uintptr, position int32)
 	widgetSetHAlign     func(widget uintptr, align int32)
 	widgetSetVAlign     func(widget uintptr, align int32)
+	widgetDraw          func(widget, cr uintptr)
 	widgetSetMarginX    func(widget uintptr, margin int32)
 	widgetSetMarginY    func(widget uintptr, margin int32)
 	errorFree           func(err uintptr)
@@ -194,6 +196,7 @@ type gtkLibrary struct {
 	gdkWindowRootOrigin  func(window uintptr, x, y *int32)
 	gdkWindowInputShape  func(window, region uintptr, dx, dy int32)
 	gdkWindowNative      func(window uintptr)
+	gdkWindowPass        func(window uintptr, pass int32)
 	gdkWindowScale       func(window uintptr) int32
 	gdkWindowState       func(window uintptr) uint32
 	gdkWindowSetOpaque   func(window, region uintptr)
@@ -238,6 +241,7 @@ type gtkLibrary struct {
 	cairoFill           func(cr uintptr)
 	cairoPaint          func(cr uintptr)
 	cairoSave           func(cr uintptr)
+	cairoTranslate      func(cr uintptr, x, y float64)
 	cairoRestore        func(cr uintptr)
 	cairoClipExtents    func(cr uintptr, x1, y1, x2, y2 *float64)
 	cairoRegionRect     func(rect *[4]int32) uintptr
@@ -442,8 +446,10 @@ func (g *gtkLibrary) bindAll() {
 	b(&g.eventBoxNew, "gtk_event_box_new")
 	b(&g.eventBoxVisible, "gtk_event_box_set_visible_window")
 	b(&g.overlayAdd, "gtk_overlay_add_overlay")
+	b(&g.overlayReorder, "gtk_overlay_reorder_overlay")
 	b(&g.widgetSetHAlign, "gtk_widget_set_halign")
 	b(&g.widgetSetVAlign, "gtk_widget_set_valign")
+	b(&g.widgetDraw, "gtk_widget_draw")
 	b(&g.widgetSetMarginX, "gtk_widget_set_margin_start")
 	b(&g.widgetSetMarginY, "gtk_widget_set_margin_top")
 	b(&g.errorFree, "g_error_free")
@@ -516,6 +522,7 @@ func (g *gtkLibrary) bindAll() {
 	b(&g.gdkWindowRootOrigin, "gdk_window_get_root_origin")
 	b(&g.gdkWindowInputShape, "gdk_window_input_shape_combine_region")
 	b(&g.gdkWindowNative, "gdk_window_ensure_native")
+	b(&g.gdkWindowPass, "gdk_window_set_pass_through")
 	b(&g.gdkWindowScale, "gdk_window_get_scale_factor")
 	b(&g.gdkWindowState, "gdk_window_get_state")
 	b(&g.gdkWindowSetOpaque, "gdk_window_set_opaque_region")
@@ -556,6 +563,7 @@ func (g *gtkLibrary) bindAll() {
 	b(&g.cairoFill, "cairo_fill")
 	b(&g.cairoPaint, "cairo_paint")
 	b(&g.cairoSave, "cairo_save")
+	b(&g.cairoTranslate, "cairo_translate")
 	b(&g.cairoRestore, "cairo_restore")
 	b(&g.cairoClipExtents, "cairo_clip_extents")
 	b(&g.cairoRegionRect, "cairo_region_create_rectangle")

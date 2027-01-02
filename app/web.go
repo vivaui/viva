@@ -197,6 +197,12 @@ type WebScheme struct {
 	ServeAsync func(request WebRequest, respond func(WebResponse))
 }
 
+// PageURL is url, an address of the scheme, as the page itself has it. It is url everywhere but on
+// Windows, where WebView2 loads the page from a virtual https host in the scheme's place. What the
+// application gives to WebView and what its callbacks get is always the scheme's own address; this is
+// for what the page reads, such as the sources of a Content-Security-Policy.
+func (scheme *WebScheme) PageURL(url string) string { return nativeWebSchemeURL(scheme.Name, url) }
+
 // WebRequest is one request for a resource of a custom scheme.
 type WebRequest struct {
 	// Path is the path after the host, without a query, as Serve receives it.
@@ -359,7 +365,7 @@ func partitionName(name string) (string, error) {
 	return strings.ToLower(name), nil
 }
 
-// Open opens a page. It fails with ErrUnsupported when the platform cannot host pages or the system
+// Open opens a page, from OnReady on: a window can paint before it. It fails with ErrUnsupported when the platform cannot host pages or the system
 // has no web engine installed.
 func (host *WebHost) Open(config WebViewConfig) (*WebView, error) {
 	if strings.IndexFunc(config.UserAgentSuffix, func(r rune) bool { return r < 0x20 || r > 0x7e }) >= 0 {
@@ -374,7 +380,7 @@ func (host *WebHost) Open(config WebViewConfig) (*WebView, error) {
 	}
 
 	if host == nil || host.native == nil || host.native.Open == nil {
-		return nil, fmt.Errorf("%w: web views", ErrUnsupported)
+		return nil, fmt.Errorf("%w: web views: this window cannot host them, or WebHost.OnReady has not run yet", ErrUnsupported)
 	}
 	if config.Proxy != "" && config.Proxy != WebProxyDirect && !loopbackAddress(config.Proxy) {
 		return nil, fmt.Errorf("app: web view proxy %q is not a loopback host:port", config.Proxy)

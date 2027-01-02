@@ -763,7 +763,7 @@ func webHostProc(window, kind, first, second uintptr) uintptr {
 // mapAddress turns an address in the page's scheme into the one it is served at.
 func (page *windowsWeb) mapAddress(address string) string {
 	if scheme := page.config.Scheme; scheme != nil {
-		return mapWebSchemeAddress(scheme.Name, address)
+		return WebSchemeURL(scheme.Name, address)
 	}
 	return address
 }

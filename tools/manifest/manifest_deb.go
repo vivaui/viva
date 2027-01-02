@@ -78,9 +78,14 @@ func (manifest *Manifest) validateLinux() error {
 			return fail("homepage", "%q must be an http or https address", linux.Homepage)
 		}
 	}
-	for _, dependency := range linux.Depends {
-		if !dependsPattern.MatchString(dependency) || strings.TrimSpace(dependency) != dependency {
-			return fail("depends", "%q is not a Debian dependency such as libfoo1 (>= 1.2)", dependency)
+	for _, list := range []struct {
+		key   string
+		names []string
+	}{{"depends", linux.Depends}, {"recommends", linux.Recommends}} {
+		for _, dependency := range list.names {
+			if !dependsPattern.MatchString(dependency) || strings.TrimSpace(dependency) != dependency {
+				return fail(list.key, "%q is not a Debian dependency such as libfoo1 (>= 1.2)", dependency)
+			}
 		}
 	}
 	for _, dependency := range linux.ArchDepends {

@@ -33,9 +33,6 @@ func packageWindows(request packageRequest) error {
 	if err != nil {
 		return err
 	}
-	if err := winpkg.CheckExtraFiles(extras); err != nil {
-		return err
-	}
 
 	// The icon is read before the build: a bad one should not cost a build.
 	var iconData []byte
@@ -193,5 +190,5 @@ func extraFiles(args []string, loaded *manifest.Manifest) ([]winpkg.ExtraFile, e
 		}
 		files = append(files, winpkg.ExtraFile{Source: path, Destination: destination})
 	}
-	return files, nil
+	return files, winpkg.CheckExtraFiles(files)
 }

@@ -116,7 +116,9 @@ viva package --program ./notes-signed           # 打包你自己构建或签名
 | Windows | NSIS 安装程序（需要 `makensis`），或 `.zip` |
 | Linux | 带安装脚本的 `tar.gz`、`.deb`，或 Arch 二进制包用的 `PKGBUILD` 与 `.SRCINFO` |
 
-`PKGBUILD` 把程序装到 `/opt/<name>-bin`，链接到 `/usr/bin`，并安装菜单项、图标和文档类型；它不构建任何东西，所以写它不需要 Arch 机器。它的源是那个 `tar.gz`：默认 makepkg 在 `PKGBUILD` 旁边找它，`--pkgbuild-url` 则给出已发布归档的地址（写成 `tar.gz::<url>`，保留文件名）。每个架构写到各自的目录，因为一个目录只有一个 `PKGBUILD`。除 Viva 默认声明的 GTK 3、XCB、Pango、Cairo 和 fontconfig 包之外，应用还需要别的库时，用 `[linux] arch_depends` 列出。`.deb` 和 RPM 会推荐光标主题库和 Vulkan 加载库——前者让光标跟随桌面的主题和大小，后者提供 GPU 加速；PKGBUILD 把它们列为 optdepends，按需安装。
+`PKGBUILD` 把程序装到 `/opt/<name>-bin`，链接到 `/usr/bin`，并安装菜单项、图标和文档类型；它不构建任何东西，所以写它不需要 Arch 机器。它的源是那个 `tar.gz`：默认 makepkg 在 `PKGBUILD` 旁边找它，`--pkgbuild-url` 则给出已发布归档的地址（写成 `tar.gz::<url>`，保留文件名）。每个架构写到各自的目录，因为一个目录只有一个 `PKGBUILD`。`[linux] recommends` 把应用可选功能需要的 Debian 包加入 `.deb` 的 Recommends。除 Viva 默认声明的 GTK 3、XCB、Pango、Cairo 和 fontconfig 包之外，应用还需要别的库时，用 `[linux] arch_depends` 列出。`.deb` 和 RPM 会推荐光标主题库和 Vulkan 加载库——前者让光标跟随桌面的主题和大小，后者提供 GPU 加速；PKGBUILD 把它们列为 optdepends，按需安装。
+
+程序运行时要加载的动态库或数据文件用 `--file SRC=DEST` 放进安装包，可以重复。Windows 上 `DEST` 是程序旁边的路径。macOS 上是 `Contents` 里的路径：动态库用 `Frameworks/libname.dylib`，会随 bundle 一起签名，其他文件用 `Resources/...`。Linux 上是 `lib/<executable>` 里的路径，与放程序的 `bin` 相邻（`/usr/bin/notes` 对应 `/usr/lib/notes`）；在解压后的 `tar.gz` 和 Arch 的 `/opt` 里，这个 `lib` 就在程序旁边。
 
 **签名是可选的。** 什么都不配置就什么都不签：macOS 会阻止下载的应用包，Windows SmartScreen 会对安装程序给出警告。`--program` 的存在就是为了让你自己先构建、签名，再打包这个确定的可执行文件。
 
@@ -124,7 +126,7 @@ macOS 上 `viva package` 可以替你签名和公证。只有给了身份才签�
 
 | 变量 | 含义 |
 | --- | --- |
-| `APPLE_SIGNING_IDENTITY` | 用来签名的身份（`Developer ID Application: …` 或其哈希）；`-` 表示 ad hoc 签名，只有构建它的这台 Mac 认。`--sign-identity` 可覆盖 |
+| `APPLE_SIGNING_IDENTITY` | 用来签名的身份（`Developer ID Application: …` 或其哈希）；`-` 表示 ad hoc 签名，只有构建它的这台 Mac 认（用 `--file` 带动态库时不启用 hardened runtime，否则它会拒绝加载该库）。`--sign-identity` 可覆盖 |
 | `APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD` | base64 的 `.p12`，导入到它自己的临时钥匙串，给 CI 机器用；没指定身份时就用其中的身份 |
 | `APPLE_NOTARY_PROFILE` | 由 `xcrun notarytool store-credentials` 创建的配置 |
 | `APPLE_API_KEY`、`APPLE_API_KEY_ID`、`APPLE_API_ISSUER` | App Store Connect API 密钥（`.p8` 的路径） |

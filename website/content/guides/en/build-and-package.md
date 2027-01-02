@@ -116,7 +116,9 @@ viva package --program ./notes-signed           # package an executable you buil
 | Windows | NSIS installer (needs `makensis`), or `.zip` |
 | Linux | `tar.gz` with an install script, `.deb`, or a `PKGBUILD` with its `.SRCINFO` for an Arch binary package |
 
-A `PKGBUILD` installs the program under `/opt/<name>-bin`, links it into `/usr/bin`, and installs the menu entry, icon and document types; it never builds anything, so it needs no Arch machine to write. The `tar.gz` is its source: by default makepkg looks for it beside the `PKGBUILD`, and `--pkgbuild-url` gives the address of the released archive instead (the `tar.gz::<url>` form, so the file keeps its name). Write each architecture into its own directory, as `PKGBUILD` is one file per directory. Set `[linux] arch_depends` for libraries the application needs beyond the GTK 3, XCB, Pango, Cairo and fontconfig packages Viva lists by default. The `.deb` and RPM recommend the cursor theme library and the Vulkan loader — pointers that follow the desktop's cursor theme and size, and GPU acceleration — and the PKGBUILD lists them as optdepends, installed on request.
+A `PKGBUILD` installs the program under `/opt/<name>-bin`, links it into `/usr/bin`, and installs the menu entry, icon and document types; it never builds anything, so it needs no Arch machine to write. The `tar.gz` is its source: by default makepkg looks for it beside the `PKGBUILD`, and `--pkgbuild-url` gives the address of the released archive instead (the `tar.gz::<url>` form, so the file keeps its name). Write each architecture into its own directory, as `PKGBUILD` is one file per directory. `[linux] recommends` adds Debian packages that an optional part of the application needs to the `.deb`'s Recommends. Set `[linux] arch_depends` for libraries the application needs beyond the GTK 3, XCB, Pango, Cairo and fontconfig packages Viva lists by default. The `.deb` and RPM recommend the cursor theme library and the Vulkan loader — pointers that follow the desktop's cursor theme and size, and GPU acceleration — and the PKGBUILD lists them as optdepends, installed on request.
+
+A library or data file the program loads at run time goes into the packages with `--file SRC=DEST`, as often as needed. `DEST` is a path beside the program on Windows. On macOS it is a path in `Contents`: `Frameworks/libname.dylib` for a library, which is signed with the bundle, or `Resources/...` for anything else. On Linux it is a path in `lib/<executable>`, a neighbor of the `bin` that holds the program (`/usr/lib/notes` for `/usr/bin/notes`); in the unpacked `tar.gz` and in `/opt` on Arch that `lib` is beside the program.
 
 **Signing is optional.** With nothing configured nothing is signed: macOS blocks a downloaded bundle and Windows SmartScreen warns about the installer. `--program` exists so you can build, sign, and then package that exact executable yourself.
 
@@ -124,7 +126,7 @@ On macOS `viva package` can sign and notarize for you. It signs only when an ide
 
 | Variable | Meaning |
 | --- | --- |
-| `APPLE_SIGNING_IDENTITY` | the identity to sign with (`Developer ID Application: …` or its hash); `-` signs ad hoc, which only the Mac that made it accepts. `--sign-identity` overrides it |
+| `APPLE_SIGNING_IDENTITY` | the identity to sign with (`Developer ID Application: …` or its hash); `-` signs ad hoc, which only the Mac that made it accepts (without the hardened runtime when `--file` ships a library, which that runtime would refuse). `--sign-identity` overrides it |
 | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD` | a base64 `.p12` imported into a temporary keychain of its own, for a CI machine; its identity is used if none is named |
 | `APPLE_NOTARY_PROFILE` | a profile made by `xcrun notarytool store-credentials` |
 | `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | an App Store Connect API key (path to the `.p8`) |

@@ -665,6 +665,7 @@ func (w *gtkWindow) openWebView(c platform.WebViewConfig) (platform.WebView, err
 	g.widgetSetHAlign(v.widget, 1)
 	g.widgetSetVAlign(v.widget, 1)
 	g.overlayAdd(w.overlay, v.widget)
+	g.overlayReorder(w.overlay, v.widget, 0) // below the pieces there are, which show what is over the pages
 	g.connect(v.widget, "load-changed", cb.webLoad, v.handle)
 	g.connect(v.widget, "load-failed", cb.webFailed, v.handle)
 	if k.processTerminated {
@@ -897,7 +898,42 @@ func (v *gtkWebView) place(at viewPlace, found bool) {
 	if !v.shown {
 		g.widgetShow(v.widget)
 		v.shown = true
+		v.w.passPages()
 	}
+}
+
+// passPages has GDK look through the pages while the pointer is over what Viva draws above them on
+// Wayland. GDK has the pages on top in its own order of the windows, so they would get the pointer
+// and, with a press, the keyboard too.
+func (w *gtkWindow) passPages() {
+	if w.wl == nil {
+		return
+	}
+	pass := int32(0)
+	if w.wl.s.focus == w.wl {
+		pass = 1
+	}
+	for _, v := range w.views {
+		if window := w.g.widgetGetWindow(v.widget); window != 0 && v.shown {
+			w.g.gdkWindowPass(window, pass)
+		}
+	}
+}
+
+// childPlace gives a page exactly the rectangle it was placed in. Left to itself, GtkOverlay gives a
+// widget at least its natural size, which for a page is that of its document: a page that was once
+// wide would stay so, over what Viva draws beside it. Other widgets have no natural size and are
+// placed by GTK.
+func (w *gtkWindow) childPlace(child, allocation uintptr) bool {
+	for _, view := range webViews {
+		if view.w == w && view.widget == child {
+			at := view.at
+			// The margins that place it are a part of what GTK allocates.
+			*(*viewPlace)(unsafePointer(allocation)) = viewPlace{0, 0, at.x + max(at.width, 1), at.y + max(at.height, 1)}
+			return true
+		}
+	}
+	return false
 }
 
 // message is the page posting text to the application; result is a WebKitJavascriptResult.

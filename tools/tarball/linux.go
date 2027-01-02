@@ -37,6 +37,10 @@ type Linux struct {
 	// allows); empty for an application without an icon.
 	Icon       []byte
 	IconPixels int
+	// Extra are the files the program loads, such as a native library, with paths
+	// relative to lib/<Executable>: under the archive's directory while it is only
+	// unpacked, and under the prefix once it is installed.
+	Extra []File
 }
 
 var executablePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
@@ -104,6 +108,10 @@ func (spec Linux) Write(output io.Writer) error {
 		}
 		files = append(files, File{Path: spec.Executable + ".mime.xml", Data: types, Mode: 0o644})
 	}
+	for _, file := range spec.Extra {
+		file.Path = "lib/" + spec.Executable + "/" + file.Path
+		files = append(files, file)
+	}
 	var archive bytes.Buffer
 	if err := WriteTar(&archive, files, spec.Directory(), SourceDate()); err != nil {
 		return err
@@ -156,16 +164,19 @@ func (spec Linux) script() string {
 	if field := desktopentry.ExecField(len(spec.FileTypes) > 0, len(spec.URLSchemes) > 0); field != "" {
 		link = " " + field
 	}
-	types := ""
+	types, extra := "", ""
 	if len(spec.FileTypes) > 0 {
 		types = "yes"
 	}
-	return strings.NewReplacer("@APP@", spec.Executable, "@SIZE@", size, "@LINK@", link, "@TYPES@", types).Replace(installScript)
+	if len(spec.Extra) > 0 {
+		extra = "yes"
+	}
+	return strings.NewReplacer("@APP@", spec.Executable, "@SIZE@", size, "@LINK@", link, "@TYPES@", types, "@EXTRA@", extra).Replace(installScript)
 }
 
 // installScript is the template of install.sh; @APP@ is the executable,
-// @SIZE@ the icon's pixel size, or empty without an icon, and @TYPES@ is "yes"
-// when the archive carries document types.
+// @SIZE@ the icon's pixel size, or empty without an icon, @TYPES@ is "yes"
+// when the archive carries document types, and @EXTRA@ when it has a lib directory.
 const installScript = `#!/bin/sh
 # Installs or removes @APP@. Run ./install.sh --help for the options.
 set -eu
@@ -173,6 +184,7 @@ set -eu
 app=@APP@
 icon_size=@SIZE@
 file_types=@TYPES@
+extra_files=@EXTRA@
 here=$(cd "$(dirname "$0")" && pwd)
 
 usage() {
@@ -234,6 +246,7 @@ esac
 prefix=${prefix%/}
 
 bin=$prefix/bin
+library=$prefix/lib/$app
 applications=$prefix/share/applications
 icon_directory=$prefix/share/icons/hicolor/${icon_size}x${icon_size}/apps
 mime_root=$prefix/share/mime
@@ -252,6 +265,9 @@ refresh() {
 
 if [ "$action" = uninstall ]; then
 	rm -f "$bin/$app" "$applications/$app.desktop"
+	if [ -n "$extra_files" ]; then
+		rm -rf "$library"
+	fi
 	if [ -n "$file_types" ]; then
 		rm -f "$mime_root/packages/$app.xml"
 		rmdir "$mime_root/packages" 2>/dev/null || true
@@ -269,6 +285,14 @@ fi
 [ -f "$here/$app" ] || fail "$here/$app is missing; run this script from the unpacked archive"
 
 mkdir -p "$bin" "$applications"
+if [ -n "$extra_files" ]; then
+	# Replaced as a whole, so that no file of another version stays.
+	mkdir -p "$prefix/lib"
+	rm -rf "$library.new"
+	cp -R "$here/lib/$app" "$library.new"
+	rm -rf "$library"
+	mv "$library.new" "$library"
+fi
 # Copy beside the target and rename, so replacing a running program works.
 cp "$here/$app" "$bin/.$app.new"
 chmod 755 "$bin/.$app.new"

@@ -29,6 +29,7 @@ comment = "Takes notes"
 maintainer = "Ann Lee <ann@example.com>"
 homepage = "https://example.com/notes"
 depends = ["libfoo1 (>= 1.2)"]
+recommends = ["libbar1"]
 keywords = ["notes", "text"]
 `
 
@@ -176,7 +177,7 @@ func TestPackageLinuxMakesADeb(t *testing.T) {
 	text := string(control["./control"])
 	for _, want := range []string{
 		"Package: fixture-notes\n", "Version: 2.0.1\n", "Architecture: amd64\n", "Maintainer: Ann Lee <ann@example.com>\n",
-		"Depends: libxcb1, libcairo2, libfontconfig1, libpango-1.0-0, libpangocairo-1.0-0, libglib2.0-0, libgtk-3-0t64 | libgtk-3-0, libfoo1 (>= 1.2)\n", "Recommends: libxcb-cursor0, libvulkan1\n", "Homepage: https://example.com/notes\n", "Description: Takes notes\n",
+		"Depends: libxcb1, libcairo2, libfontconfig1, libpango-1.0-0, libpangocairo-1.0-0, libglib2.0-0, libgtk-3-0t64 | libgtk-3-0, libfoo1 (>= 1.2)\n", "Recommends: libxcb-cursor0, libvulkan1, libbar1\n", "Homepage: https://example.com/notes\n", "Description: Takes notes\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("control lacks %q:\n%s", want, text)
@@ -199,6 +200,56 @@ func TestPackageLinuxMakesADeb(t *testing.T) {
 	} {
 		if headers[name] == nil {
 			t.Errorf("%s is missing", name)
+		}
+	}
+}
+
+func TestPackageLinuxShipsExtraFiles(t *testing.T) {
+	dir := packageLinuxFixture(t, linuxTOML, 256)
+	if err := os.WriteFile(filepath.Join(dir, "libcore.so"), []byte("\x7fELF core"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	output, err := runLinuxPackage(t, dir, "--format", "deb,tar.gz", "--file", "libcore.so=native/libcore.so")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, output)
+	}
+	read := func(name string) []byte {
+		data, err := os.ReadFile(filepath.Join(dir, "build", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	_, headers, contents := readTarGz(t, arMembers(t, read("fixture-notes_2.0.1_amd64.deb"))["data.tar.gz"])
+	if name := "./usr/lib/fixture-notes/native/libcore.so"; string(contents[name]) != "\x7fELF core" || headers[name].Mode != 0o755 {
+		t.Errorf("the deb does not install %s", name)
+	}
+
+	// The archive's script puts the file where the deb does, and takes it away again.
+	unpacked := t.TempDir()
+	archive := filepath.Join(dir, "build", "fixture-notes-2.0.1-linux-amd64.tar.gz")
+	if output, err := exec.Command("tar", "-xzf", archive, "-C", unpacked).CombinedOutput(); err != nil {
+		t.Skipf("tar: %v\n%s", err, output)
+	}
+	prefix := t.TempDir()
+	library := filepath.Join(prefix, "lib", "fixture-notes")
+	if err := os.MkdirAll(library, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(library, "libold.so"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(unpacked, "fixture-notes-2.0.1-linux-amd64", "install.sh")
+	for _, action := range []string{"install", "uninstall"} {
+		if output, err := exec.Command("sh", script, action, "--prefix", prefix).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", action, err, output)
+		}
+		_, err := os.Stat(filepath.Join(library, "native", "libcore.so"))
+		if installed := err == nil; installed != (action == "install") {
+			t.Errorf("after %s the file is there: %v", action, installed)
+		}
+		if _, err := os.Stat(filepath.Join(library, "libold.so")); err == nil {
+			t.Errorf("after %s a file of the version before is there", action)
 		}
 	}
 }

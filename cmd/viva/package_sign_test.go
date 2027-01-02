@@ -380,3 +380,30 @@ func TestStaplerRetriesALostConnectionButNotARefusal(t *testing.T) {
 		t.Fatalf("retries are not bounded: err=%v calls=%d", err, calls)
 	}
 }
+
+// An ad hoc signature has no team, and the hardened runtime refuses a library of another
+// team or of none.
+func TestSignPathLeavesTheHardenedRuntimeOutForLibrariesWithoutATeam(t *testing.T) {
+	for _, test := range []struct {
+		signing  macSigning
+		hardened bool
+	}{
+		{macSigning{identity: "-"}, true},
+		{macSigning{identity: "-", libraries: true}, false},
+		{macSigning{identity: "Developer ID Application: Example (TEAM1234)", libraries: true}, true},
+	} {
+		var command string
+		run := func(name string, arguments ...string) (string, error) {
+			if command == "" {
+				command = name + " " + strings.Join(arguments, " ")
+			}
+			return "", nil
+		}
+		if err := test.signing.signPath(run, "Notes.app", true); err != nil {
+			t.Fatal(err)
+		}
+		if hardened := strings.Contains(command, "--options runtime"); hardened != test.hardened {
+			t.Errorf("%+v: %s", test.signing, command)
+		}
+	}
+}
