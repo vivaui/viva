@@ -421,7 +421,8 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 
 	var shaderMemory unsafe.Pointer
 	var rectangleMemory, clipMemory unsafe.Pointer
-	needsShaderLibrary := needsSceneShader(config)
+	mode := config.Renderer.Resolve()
+	needsShaderLibrary := mode != platform.RendererCPU && needsSceneShader(config)
 	if needsShaderLibrary {
 		shaderMemory = C.CBytes(sceneShaderLibrary)
 		defer C.free(shaderMemory)
@@ -516,6 +517,8 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 		config.Waker.Bind(func() { C.viva_request_redraw(C.uintptr_t(state.callbackHandle)) })
 	}
 	token := C.viva_application_open_window(C.viva_window_config{
+		force_cpu:                 C.int(boolInt(mode == platform.RendererCPU)),
+		require_gpu:               C.int(boolInt(mode == platform.RendererGPU)),
 		title:                     title,
 		watermark:                 nativeWatermark(config.Watermark, watermarkText, watermarkFamily),
 		width:                     C.int(config.Width),
@@ -632,7 +635,7 @@ func nativeStatusError(status C.int) error {
 	case 0:
 		return nil
 	case 1:
-		return fmt.Errorf("darwin: Metal is unavailable")
+		return fmt.Errorf("darwin: Metal is unavailable: %w", platform.ErrNoGraphics)
 	case 2:
 		return fmt.Errorf("darwin: failed to create Metal command queue")
 	case 3:

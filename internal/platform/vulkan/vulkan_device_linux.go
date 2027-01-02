@@ -111,10 +111,13 @@ func (device *vulkanDevice) markLost() {
 }
 
 // open makes a device a renderer owns, with no surface to present to.
-func (device *vulkanDevice) open() error {
+func (device *vulkanDevice) open(hardwareOnly bool) error {
 	err := device.createInstance(nil)
 	if err == nil {
 		err = device.selectPhysical(0)
+		if err == nil && hardwareOnly && device.software {
+			err = fmt.Errorf("vulkan: only a software device is available: %w", platform.ErrNoGraphics)
+		}
 	}
 	if err == nil {
 		err = device.createLogical(nil)

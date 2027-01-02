@@ -1,6 +1,7 @@
 package linux
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"runtime"
@@ -280,9 +281,23 @@ func TestCPUWindowLargeTransfers(t *testing.T) {
 	waitExpose(t, state)
 	r := state.renderer.(*cpuWindowRenderer)
 	t.Logf("shared=%v", r.shm != nil)
+	shared := r.sharedCanvas
+	if r.shm != nil && (shared == nil || &shared.Pix[0] != &r.shm.pixels[0]) {
+		t.Fatal("MIT-SHM retained a separate, copied output canvas")
+	}
 	for i := range 4 {
 		if i == 1 {
+			before := readWindowPixels(t, state.win, 40, 40, 1, 1)
 			r.trimIdle()
+			if r.sharedCanvas != shared || shared != nil && shared.Pix == nil {
+				t.Fatal("the idle trim released the shared mapping")
+			}
+			if after := readWindowPixels(t, state.win, 40, 40, 1, 1); !bytes.Equal(before, after) {
+				t.Fatalf("the displayed image changed during idle trim: %v -> %v", before, after)
+			}
+			if shared != nil && r.margin == 0 {
+				t.Logf("reclaimed idle canvas=%v", shared.Pix[40*shared.Stride+40*4+3] == 0)
+			}
 		}
 		if i == 2 && r.shm != nil {
 			// Trigger a real BadShmSeg while retaining the valid mapping
@@ -297,11 +312,65 @@ func TestCPUWindowLargeTransfers(t *testing.T) {
 		if err := r.present(); err != nil {
 			t.Fatal(err)
 		}
-		if i >= 2 && (!r.noSHM || r.shm != nil) {
+		if i >= 2 && (!r.noSHM || r.shm != nil || r.sharedCanvas != nil) {
 			t.Fatal("failed shared image still in use")
 		}
 		if p := readWindowPixels(t, state.win, 720-1, 560-1, 1, 1); p[2] != byte(i%2*255) {
 			t.Fatalf("stale pixels on transfer %d: %v", i, p)
+		}
+	}
+}
+
+func TestCPUWindowResizeStorage(t *testing.T) {
+	if testing.Short() || os.Getenv("VIVA_LINUX_XCB_SMOKE") == "" {
+		t.Skip("requires an X11 display")
+	}
+	t.Setenv("VIVA_SOFTWARE_RENDERING", "1")
+	a := &linuxApplication{}
+	defer a.closeAll()
+	c, err := a.OpenWindow(platform.Config{Title: "Viva CPU resize", Width: 800, Height: 600, WindowMode: platform.WindowTitled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := c.(*nativeWindow).state
+	waitExpose(t, state)
+	r := state.renderer.(*cpuWindowRenderer)
+	shared := r.sharedCanvas != nil
+	t.Logf("shared=%v, margin=%d", shared, r.margin)
+	if shared && r.margin == 0 {
+		id := r.shm.id
+		if n := testing.AllocsPerRun(10, func() {
+			for _, w := range [...]uint32{799, 800} {
+				if err := r.resize(w, 600); err != nil {
+					t.Fatal(err)
+				}
+				if r.sharedCanvas != r.scene.Canvas || r.shm.id != id || r.sharedCanvas.Stride != 4*int(w) || len(r.sharedCanvas.Pix) != int(w)*600*4 {
+					t.Fatal("nearby resize replaced or detached the shared image")
+				}
+			}
+		}); n != 0 {
+			t.Fatalf("nearby resize allocated %v times", n)
+		}
+	}
+	// Keep the test drawable large and vary the upload stride inside it.
+	for i, size := range [][2]uint32{{799, 599}, {160, 120}, {800, 600}, {384, 280}, {797, 598}} {
+		w, h := size[0], size[1]
+		r.scene.Clear = scene.Color{Red: float32((i + 1) % 2), Alpha: 1}
+		if err := r.resize(w, h); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.present(); err != nil {
+			t.Fatal(err)
+		}
+		if (r.sharedCanvas != nil) != (shared && w*h*4 >= cpuSharedImageMin) {
+			t.Fatalf("wrong canvas storage for %dx%d", w, h)
+		}
+		if r.sharedCanvas == nil && r.shm != nil && r.shm.pixels != nil {
+			t.Fatal("kept oversized mapping")
+		}
+		p := readWindowPixels(t, state.win, int16(w)-int16(r.margin)-20, int16(h)-int16(r.margin)-20, 1, 1)
+		if p[2] != byte((i+1)%2*255) {
+			t.Fatalf("stale pixels after resize to %dx%d: %v", w, h, p)
 		}
 	}
 }

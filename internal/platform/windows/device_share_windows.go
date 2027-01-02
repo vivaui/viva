@@ -65,7 +65,7 @@ var prepared atomic.Pointer[preparedDevice]
 // frame and created its window. The first window to want a device waits for it
 // and takes it over. One that could not be made changes nothing: the window
 // makes its own, as it would have. Only the first call prepares a device.
-func PrepareGraphics() (release func()) {
+func PrepareGraphics(mode platform.Renderer) (release func()) {
 	device := &preparedDevice{done: make(chan struct{})}
 	if !prepared.CompareAndSwap(nil, device) {
 		return func() {}
@@ -73,7 +73,7 @@ func PrepareGraphics() (release func()) {
 	go func() {
 		defer close(device.done)
 		holder := new(renderer)
-		if hresult(holder.acquireSharedDevice(d3dDrivers(false)[0])) == nil {
+		if hresult(holder.acquireSharedDevice(d3dDrivers(mode.Resolve(), false)[0])) == nil {
 			device.mu.Lock()
 			device.holder = holder
 			device.mu.Unlock()

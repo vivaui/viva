@@ -127,7 +127,12 @@ func (r *Rasterizer) drawArea(c *Canvas, damage render.Scissor, clear scene.Colo
 	if empty(damage) {
 		return
 	}
-	c.clearRegion(damage, clear)
+	// When an opaque rectangle establishes every pixel, clearing the previous
+	// image would only write those pixels twice. Earlier layers and holes
+	// are still drawn in order, but get covered before the damage is shown.
+	if len(r.batches) == 0 || !coversDamage(&rects[r.batches[0].First], damage, scale, c.Width, c.Height) {
+		c.clearRegion(damage, clear)
+	}
 	bi, li, hi := 0, 0, 0
 	holes := r.holes
 	for bi < len(r.batches) || li < len(r.order) || hi < len(holes) {
@@ -205,15 +210,28 @@ func (r *Rasterizer) drawArea(c *Canvas, damage render.Scissor, clear scene.Colo
 	}
 }
 
+// coversDamage is the overwrite performed by drawRectangle for an opaque,
+// square-cornered rectangle. A clip or pixel-center edge can leave part of the
+// old image visible, in which case the normal clear is required.
+func coversDamage(rectangle *render.Rectangle, damage render.Scissor, scale float32, width, height int) bool {
+	if rectangle.Kind != scene.KindRectangle || rectangle.Radius > 0 || !(rectangle.Color.Alpha >= 1) ||
+		!(rectangle.Bounds.Width > 0 && rectangle.Bounds.Height > 0) {
+		return false
+	}
+	box := rectangleBox(rectangle.Bounds, scale)
+	if rectangle.Clipped {
+		clip, visible := render.ScissorOf(rectangle.Clip, scale, width, height)
+		if !visible {
+			return false
+		}
+		box = intersect(box, clip)
+	}
+	return intersect(box, damage) == damage
+}
+
 func (c *Canvas) clearRegion(s render.Scissor, color scene.Color) {
 	px := [4]byte{unorm8(color.Blue), unorm8(color.Green), unorm8(color.Red), unorm8(color.Alpha)}
-	row := c.Pix[s.Top*c.Stride+s.Left*4 : s.Top*c.Stride+s.Right*4]
-	for i := 0; i < len(row); i += 4 {
-		copy(row[i:i+4], px[:])
-	}
-	for y := s.Top + 1; y < s.Bottom; y++ {
-		copy(c.Pix[y*c.Stride+s.Left*4:], row)
-	}
+	c.replacePixels(s, px)
 }
 
 func drawLabel(c *Canvas, damage render.Scissor, l *Label, scale float32) {
@@ -483,11 +501,11 @@ func drawPremultipliedLabel(c *Canvas, area render.Scissor, l *Label) {
 				case 255:
 					c.Pix[di], c.Pix[di+1], c.Pix[di+2], c.Pix[di+3] = sb, sg, sr, 255
 				default:
-					k := 1 - float32(a)*inv
-					c.Pix[di] = unorm8(float32(sb)*inv + float32(c.Pix[di])*inv*k)
-					c.Pix[di+1] = unorm8(float32(sg)*inv + float32(c.Pix[di+1])*inv*k)
-					c.Pix[di+2] = unorm8(float32(sr)*inv + float32(c.Pix[di+2])*inv*k)
-					c.Pix[di+3] = unorm8(float32(a)*inv + float32(c.Pix[di+3])*inv*k)
+					keep := 255 - uint32(a)
+					c.Pix[di] = overChannel(sb, c.Pix[di], keep)
+					c.Pix[di+1] = overChannel(sg, c.Pix[di+1], keep)
+					c.Pix[di+2] = overChannel(sr, c.Pix[di+2], keep)
+					c.Pix[di+3] = overChannel(a, c.Pix[di+3], keep)
 				}
 				src = src[4:]
 				di += 4
@@ -514,16 +532,23 @@ func drawPremultipliedLabel(c *Canvas, area render.Scissor, l *Label) {
 			case 255:
 				c.Pix[di], c.Pix[di+1], c.Pix[di+2], c.Pix[di+3] = sb, sg, sr, 255
 			default:
-				k := 1 - float32(a)*inv
-				c.Pix[di] = unorm8(float32(sb)*inv + float32(c.Pix[di])*inv*k)
-				c.Pix[di+1] = unorm8(float32(sg)*inv + float32(c.Pix[di+1])*inv*k)
-				c.Pix[di+2] = unorm8(float32(sr)*inv + float32(c.Pix[di+2])*inv*k)
-				c.Pix[di+3] = unorm8(float32(a)*inv + float32(c.Pix[di+3])*inv*k)
+				keep := 255 - uint32(a)
+				c.Pix[di] = overChannel(sb, c.Pix[di], keep)
+				c.Pix[di+1] = overChannel(sg, c.Pix[di+1], keep)
+				c.Pix[di+2] = overChannel(sr, c.Pix[di+2], keep)
+				c.Pix[di+3] = overChannel(a, c.Pix[di+3], keep)
 			}
 			src = src[4:]
 			di += 4
 		}
 	}
+}
+
+// overChannel blends an already quantized premultiplied channel. The
+// destination term rounds to the nearest byte, with the same saturation as
+// the normalized blend when an input channel exceeds its source alpha.
+func overChannel(source, destination byte, keep uint32) byte {
+	return byte(min(255, uint32(source)+(uint32(destination)*keep+127)/255))
 }
 
 // imageMask is how much of device pixel (x, y) an image label draws: its rounded
@@ -596,4 +621,14 @@ func drawInstance(c *Canvas, area render.Scissor, rc *render.Rectangle, scale fl
 func pixelSpan(lo, hi, scale float32) (first, last int) {
 	snap := func(v float32) float64 { return math.Floor(float64(v)*float64(scale)*256+0.5) / 256 }
 	return int(math.Ceil(snap(lo) - 0.5)), int(math.Ceil(snap(hi) - 0.5))
+}
+
+// SolidPixel reports the opaque BGRA pixel a rectangle writes everywhere
+// on the canvas, including clipping and pixel-center edge rounding.
+func SolidPixel(rc *render.Rectangle, canvas *Canvas, scale float32) (uint32, bool) {
+	if !coversDamage(rc, canvas.Bounds(), scale, canvas.Width, canvas.Height) {
+		return 0, false
+	}
+	c := rc.Color
+	return 0xff000000 | uint32(unorm8(c.Red))<<16 | uint32(unorm8(c.Green))<<8 | uint32(unorm8(c.Blue)), true
 }

@@ -19,7 +19,7 @@ import (
 func BenchmarkRendererChangedFrame(benchmark *testing.B) {
 	for _, count := range []int{1, 100, 1000} {
 		benchmark.Run(fmt.Sprintf("rectangles=%d", count), func(benchmark *testing.B) {
-			offscreen, err := NewOffscreen(800, 600, 1, platform.Color{Alpha: 1}, newSolidRasterizer)
+			offscreen, err := NewOffscreen(800, 600, 1, platform.Color{Alpha: 1}, newSolidRasterizer, false)
 			if errors.Is(err, platform.ErrNoGraphics) {
 				benchmark.Skipf("no Vulkan device: %v", err)
 			}

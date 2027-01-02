@@ -7,7 +7,9 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-// xImageSegment is one window's optional MIT-SHM 1.2 transfer buffer.
+const cpuSharedImageMin = 8 * cpuImageStrip
+
+// xImageSegment is one window's optional MIT-SHM 1.2 image.
 // Checked puts fence the server's read before the next write. Failure at
 // any step sends the same damage by regular PutImage on this connection.
 type xImageSegment struct {
@@ -92,12 +94,18 @@ func (seg *xImageSegment) release(win *window) {
 	seg.pixels = nil
 }
 
+// discardPixels punches holes in the backing memfd without changing its
+// size or address. The next paint faults in zeroed pages in its damaged area.
+func (seg *xImageSegment) discardPixels() bool {
+	return syscall.Madvise(seg.pixels, syscall.MADV_REMOVE) == nil
+}
+
 func (seg *xImageSegment) resize(win *window, need int) bool {
 	if len(seg.pixels) >= need && len(seg.pixels) <= 4*need {
 		return true
 	}
 	seg.release(win)
-	// Round growth during live resize. The idle trim drops the entire mapping.
+	// Round growth to keep the same attachment over nearby sizes.
 	const block = 1 << 20
 	size := (need + block - 1) & -block
 	name := []byte("viva-x11\x00")
@@ -124,9 +132,10 @@ func (seg *xImageSegment) resize(win *window, need int) bool {
 	return true
 }
 
-func (r *cpuWindowRenderer) sharedImage(need int) []byte {
-	// A short upload doesn't justify the round trip of a checked put.
-	if need < 8*cpuImageStrip || r.noSHM {
+func (r *cpuWindowRenderer) mapSharedImage(need int) []byte {
+	// Short uploads do not justify the round trip of a checked put.
+	if need < cpuSharedImageMin {
+		r.shm.release(r.win)
 		return nil
 	}
 	if r.shm == nil {
@@ -136,7 +145,47 @@ func (r *cpuWindowRenderer) sharedImage(need int) []byte {
 		r.disableSHM()
 		return nil
 	}
-	return r.shm.pixels[:need]
+	return r.shm.pixels[:need:need]
+}
+
+// prepareSharedCanvas makes the image X11 reads the destination of painting
+// or frame composition. The first frame draws it completely, so no pixels
+// need to be copied from the old canvas.
+func (r *cpuWindowRenderer) prepareSharedCanvas() {
+	if r.sharedCanvas != nil || r.noSHM {
+		return
+	}
+	canvas := r.scene.Canvas
+	if r.margin > 0 {
+		canvas = r.out
+	}
+	if canvas == nil || canvas.Width < 1 || canvas.Height < 1 ||
+		canvas.Width > 0xffff || canvas.Height > 0xffff {
+		return
+	}
+	stride := canvas.Width * 4
+	pixels := r.mapSharedImage(stride * canvas.Height)
+	if pixels == nil {
+		return
+	}
+	canvas.Pix, canvas.Stride = pixels, stride
+	r.sharedCanvas = canvas
+	r.scene.DamageAll()
+	r.full = true
+}
+
+// unbindCanvas drops the Go view before the segment is resized or
+// detached. A checked upload has already fenced the last server read.
+func (r *cpuWindowRenderer) unbindCanvas() {
+	if r.sharedCanvas != nil {
+		r.sharedCanvas.Release()
+		r.sharedCanvas = nil
+	}
+}
+
+func (r *cpuWindowRenderer) releaseSharedCanvas() {
+	r.unbindCanvas()
+	r.shm.release(r.win)
 }
 
 func (r *cpuWindowRenderer) disableSHM() {

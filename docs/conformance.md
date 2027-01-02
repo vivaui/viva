@@ -154,6 +154,32 @@ tested with `-tags vivagtk`: its contracts and the GTK input-method path run und
 X11 in CI, and its Wayland-only paths — the subsurface, the seat and the input
 regions — run in the text-input workflow against a nested weston compositor.
 
+## Selecting a desktop renderer
+
+Set the renderer on each window's `app.Config`. Its page, controls and drawing
+commands work unchanged with either backend.
+
+```go
+config := app.Config{Title: "Viewer", Renderer: app.RendererCPU}
+```
+
+| Selection | Behavior |
+| --- | --- |
+| `app.RendererAuto` (default) | Use the platform's existing choice and allow its software fallback. |
+| `app.RendererGPU` | Require a hardware device. A software Vulkan device or WARP cannot satisfy this request. |
+| `app.RendererCPU` | Use the CPU rasterizer on Linux and macOS, or Direct3D WARP on Windows. |
+
+Explicit choices override the software and Vulkan environment switches below.
+They also apply to desktop headless screenshots. Linux headless Auto retains
+its existing support for software Vulkan. The policy covers Viva's scene,
+independently of the desktop compositor, native child views or video decoding.
+
+Use `errors.Is(err, app.ErrNoGraphics)` to detect unavailable hardware.
+An explicit GPU request also fails on CPU-only GTK drawing areas. On Wayland
+surface creation can report failure through the application loop after mapping.
+On Windows repeated device loss stops a hardware-only window at the point
+where Auto would try WARP.
+
 ## Machines without a GPU
 
 Windows falls back to WARP, Direct3D's software device. Set

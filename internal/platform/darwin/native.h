@@ -387,6 +387,8 @@ typedef struct {
     int redraw_events_enabled;
     int dynamic_text_input;
     int window_mode;
+    int force_cpu;
+    int require_gpu;
     float titlebar_height;
     float traffic_light_scale;
     int hide_traffic_lights;

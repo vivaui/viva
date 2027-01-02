@@ -418,3 +418,169 @@ func TestScrollReusesOnlyEquivalentQuadPictures(t *testing.T) {
 		})
 	}
 }
+
+func TestScrollRepaintsDamageWhenLocalPixelsWereDiscarded(t *testing.T) {
+	const width, height = 320, 260
+	background := render.Rectangle{
+		Kind:   scene.KindRectangle,
+		Bounds: scene.Rect{Width: width, Height: height},
+		Color:  scene.Color{Green: .7, Alpha: 1},
+	}
+	rects := []render.Rectangle{background}
+	s, err := New(new(rowRasterizer), width, height, 1, scene.Color{}, rects, scrollingLabels(0, 8))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Paint()
+	shown := bytes.Clone(s.Canvas.Pix)
+	clear(s.Canvas.Pix)
+	s.DiscardPixels()
+	for step, first := range []int{2, 3, 1} {
+		labels := scrollingLabels(first, 8)
+		if _, err := s.Apply(platform.Frame{TextLabels: labels}); err != nil {
+			t.Fatal(err)
+		}
+		if s.shift == nil || s.shift.move.dy == 0 || !s.shift.move.valid(s) {
+			t.Fatal("expected a safe translation")
+		}
+		if s.canCopy(s.shift.move) != (step != 0) {
+			t.Fatalf("unexpected scroll source validity at step %d", step)
+		}
+		boxes := s.Paint()
+		if len(boxes) == 1 && boxes[0] == s.Canvas.Bounds() {
+			t.Fatal("recovering a dirty region repainted the whole canvas")
+		}
+		for _, box := range boxes {
+			for row := box.Top; row < box.Bottom; row++ {
+				start := row*s.Canvas.Stride + box.Left*4
+				end := row*s.Canvas.Stride + box.Right*4
+				copy(shown[start:end], s.Canvas.Pix[start:end])
+			}
+		}
+		fresh, err := New(new(rowRasterizer), width, height, 1, scene.Color{}, rects, labels)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh.Paint()
+		if !bytes.Equal(shown, fresh.Canvas.Pix) {
+			t.Fatalf("scroll to %d after reclaim differs from a fresh frame", first)
+		}
+	}
+}
+
+func TestScrollAfterPaintingOnlyForeground(t *testing.T) {
+	rows := func(first int) []platform.TextLabel {
+		ls := scrollingLabels(first, 8)
+		for i := range ls {
+			ls[i].ShapesBefore = 1
+			ls[i].X = 31
+			ls[i].Y += 18
+		}
+		return ls
+	}
+	bg := render.Rectangle{Kind: scene.KindRectangle, Bounds: scene.Rect{Width: 400, Height: 300}, Color: scene.Color{Blue: 1, Alpha: 1}}
+	s, err := NewDeferred(new(rowRasterizer), 400, 300, 1, scene.Color{}, []render.Rectangle{bg}, rows(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if s.Canvas.Pix != nil {
+		t.Fatal("allocated a temporary canvas")
+	}
+	s.Canvas.Resize(400, 300)
+	_, fg, ok := s.SolidSurround()
+	if !ok {
+		t.Fatal("expected a solid surround")
+	}
+	s.DiscardPixels()
+	s.Damage.Set(fg)
+	s.Paint()
+	if s.missing.Empty() {
+		t.Fatal("exterior pixels are absent")
+	}
+	if _, err = s.Apply(platform.Frame{TextLabels: rows(1)}); err != nil {
+		t.Fatal(err)
+	}
+	if s.shift == nil || s.shift.move.dy == 0 || !s.shift.move.valid(s) || !s.canCopy(s.shift.move) {
+		t.Fatal("the painted foreground should supply the scroll")
+	}
+	s.Paint()
+	s.DamageAll()
+	s.Paint()
+	if !s.missing.Empty() {
+		t.Fatal("full repaint left missing pixels")
+	}
+}
+
+func TestChangingTextReusesOnlyRetiredStorage(t *testing.T) {
+	rows := scrollingLabels(1, 2)
+	rows[0].Identity = gfx.TextIdentity{}
+	s, err := New(new(rowRasterizer), 128, 64, 1, scene.Color{}, nil, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.Paint()
+	initial := &s.labels[0].image.pixels[0]
+	change := func(value string) {
+		rows[0].Value = value
+		if _, err := s.Apply(platform.Frame{TextLabels: rows}); err != nil {
+			t.Fatal(err)
+		}
+		s.Paint()
+	}
+	change("B")
+	if &s.labels[0].image.pixels[0] == initial {
+		t.Fatal("overwrote the last presented picture")
+	}
+	change("C")
+	if &s.labels[0].image.pixels[0] != initial {
+		t.Fatal("did not reuse the retired picture")
+	}
+	if n := testing.AllocsPerRun(30, func() { change("D"); change("C") }); n != 0 {
+		t.Fatalf("steady changes allocated %v times", n)
+	}
+	// Move an identified picture to a hidden slot while changing its previous
+	// position. The next update must not draw into that borrowed picture.
+	hidden := rows[1]
+	hidden.Y = 128
+	rows[1] = scrollingLabels(9, 1)[0]
+	rows = append(rows, hidden, hidden)
+	change("E")
+	for _, p := range s.shift.spare {
+		if len(p) > 0 && &p[0] == &s.labels[2].image.pixels[0] {
+			t.Fatal("recycled a hidden picture")
+		}
+	}
+	change("F")
+	for _, i := range []int{2, 3} {
+		if s.labels[i].image.pixels[0] != '2' {
+			t.Fatal("changed a hidden or shared picture")
+		}
+	}
+	s.Trim()
+	for _, p := range s.shift.spare {
+		if p != nil {
+			t.Fatal("idle retained a spare")
+		}
+	}
+}
+
+func BenchmarkChangingText(b *testing.B) {
+	rows := scrollingLabels(1, 1)
+	rows[0].Identity = gfx.TextIdentity{}
+	s, err := New(new(rowRasterizer), 128, 64, 1, scene.Color{}, nil, rows)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer s.Close()
+	s.Paint()
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		rows[0].Value = []string{"Counter 001", "Counter 002"}[i%2]
+		if _, err := s.Apply(platform.Frame{TextLabels: rows}); err != nil {
+			b.Fatal(err)
+		}
+		s.Paint()
+	}
+}

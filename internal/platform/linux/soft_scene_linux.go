@@ -15,7 +15,7 @@ type softScene = softscene.Scene
 // newSoftScene makes a scene for a canvas of the given device size. rectangles
 // and labels are the window's first content.
 func newSoftScene(services *textServices, width, height int, scale float32, clear platform.Color, rectangles []render.Rectangle, labels []platform.TextLabel) (*softScene, error) {
-	return softscene.New(linuxTextRasterizer{services}, width, height, scale,
+	return softscene.NewDeferred(linuxTextRasterizer{services}, width, height, scale,
 		scene.Color{Red: float32(clear.Red), Green: float32(clear.Green), Blue: float32(clear.Blue), Alpha: float32(clear.Alpha)},
 		rectangles, labels)
 }

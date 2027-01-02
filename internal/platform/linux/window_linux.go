@@ -24,6 +24,7 @@ import (
 )
 
 type window struct {
+	rendererMode      platform.Renderer
 	preview           bool
 	fullscreen        atomic.Bool
 	topmost           atomic.Bool
@@ -307,6 +308,8 @@ func RunApplication(start platform.ApplicationStart) error {
 	application := &linuxApplication{}
 	application.openLoopWake()
 	defer application.closeLoopWake()
+	var waiter loopWait
+	defer waiter.close()
 	defer stopClipboardWatch()
 	defer application.closeStatus()
 	defer application.atspiClose()
@@ -343,7 +346,7 @@ func RunApplication(start platform.ApplicationStart) error {
 				timeout = 0
 			}
 		}
-		if result := application.windows[0].win.api.poll(&fds[0], uintptr(len(fds)), timeout); result < 0 {
+		if !waiter.wait(fds, timeout) && application.windows[0].win.api.poll(&fds[0], uintptr(len(fds)), timeout) < 0 {
 			// A signal that reaches the thread while it sleeps ends the wait
 			// early without anything being wrong: wait again.
 			if errno := *application.windows[0].win.api.errnoLocation(); errno == errnoINTR {
@@ -1682,7 +1685,7 @@ func (application *linuxApplication) openWindow(config platform.Config) (*window
 		api.disconnect(connection)
 		return nil, fmt.Errorf("linux: X server has no screen")
 	}
-	win := &window{api: api, connection: connection, screen: iterator.Data, application: application, windowBlur: config.WindowBlur}
+	win := &window{rendererMode: config.Renderer.Resolve(), api: api, connection: connection, screen: iterator.Data, application: application, windowBlur: config.WindowBlur}
 	// The scale decides the window's size in device pixels. Where the window
 	// will be is not known yet; the requested origin is the best guess of which
 	// monitor, and the first ConfigureNotify corrects it.

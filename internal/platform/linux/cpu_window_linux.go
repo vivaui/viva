@@ -1,6 +1,7 @@
 package linux
 
 import (
+	"bytes"
 	"fmt"
 	"math"
 	"time"
@@ -48,16 +49,17 @@ type cpuWindowRenderer struct {
 	cornerShadow [4][]byte
 	// full says the next present composes the whole window again.
 	full bool
-	// shm is an optional local transfer buffer. noSHM stops further
-	// attempts on a connection that cannot use shared images.
-	shm   *xImageSegment
-	noSHM bool
+	// shm shares the retained output image with the server when possible.
+	// noSHM stops attempts on a connection that cannot use shared images.
+	shm          *xImageSegment
+	sharedCanvas *raster.Canvas
+	noSHM        bool
 	// scratch is where a damaged rectangle narrower than the canvas is packed
-	// row by row, because PutImage takes a rectangle without a stride. It is
-	// given back once the window has been idle for platform.IdleTrimDelay:
-	// lastPacked is when it was last used, and trimDue says it is still held.
+	// row by row, because PutImage takes a rectangle without a stride.
+	// lastUpload paces the idle trim of this buffer, the scene's spare pictures,
+	// and a shared canvas whose image the X server has already copied.
 	scratch    []byte
-	lastPacked time.Time
+	lastUpload time.Time
 	trimDue    bool
 	// checked is set after the first request was checked with the server, so a
 	// wrong depth or drawable fails once with the server's reason instead of
@@ -72,7 +74,7 @@ func newCPUWindowRenderer(win *window, scale float32, clear platform.Color, rect
 	if win.width == 0 || win.height == 0 || win.width > math.MaxUint16 || win.height > math.MaxUint16 {
 		return nil, fmt.Errorf("linux: invalid CPU window size %dx%d", win.width, win.height)
 	}
-	services, err := newTextServices()
+	services, err := newLabelTextServices()
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +95,7 @@ func newCPUWindowRenderer(win *window, scale float32, clear platform.Color, rect
 		margin: win.margin, width: win.width, height: win.height, scale: max(scale, 1), full: true,
 	}
 	if renderer.margin > 0 {
-		renderer.out = raster.NewCanvas(int(win.width), int(win.height))
+		renderer.out = &raster.Canvas{Width: int(win.width), Height: int(win.height)}
 	}
 	return renderer, nil
 }
@@ -111,6 +113,12 @@ func (renderer *cpuWindowRenderer) stage(frame platform.Frame) (bool, error) {
 }
 
 func (renderer *cpuWindowRenderer) present() error {
+	if renderer.full || renderer.scene.Pending() {
+		renderer.prepareSharedCanvas()
+		if done, err := renderer.presentSurround(); done || err != nil {
+			return err
+		}
+	}
 	damage := renderer.scene.Paint()
 	if renderer.margin == 0 {
 		if len(damage) == 0 {
@@ -278,6 +286,10 @@ func (renderer *cpuWindowRenderer) maskCorner(index int, area render.Scissor) {
 // large local transfers. Ordinary PutImage sends bounded strips and needs a
 // packing buffer only for rectangles narrower than the canvas.
 func (renderer *cpuWindowRenderer) push(canvas *raster.Canvas, damage render.Scissor) error {
+	return renderer.upload(canvas, damage, false)
+}
+
+func (renderer *cpuWindowRenderer) upload(canvas *raster.Canvas, damage render.Scissor, fence bool) error {
 	left, top := max(damage.Left, 0), max(damage.Top, 0)
 	right, bottom := min(damage.Right, canvas.Width), min(damage.Bottom, canvas.Height)
 	if right <= left || bottom <= top {
@@ -288,35 +300,34 @@ func (renderer *cpuWindowRenderer) push(canvas *raster.Canvas, damage render.Sci
 		return fmt.Errorf("linux: window image at %d,%d is beyond the X11 coordinate range", left, top)
 	}
 	need := width * rows * 4
-	pixels := renderer.sharedImage(need)
-	shared := pixels != nil
-	if !shared && left == 0 && width == canvas.Width {
-		pixels = canvas.Pix[top*canvas.Stride : (top+rows)*canvas.Stride]
-	} else {
-		if !shared {
-			if cap(renderer.scratch) < need {
-				renderer.scratch = make([]byte, need)
-			}
-			pixels = renderer.scratch[:need]
-		}
-		renderer.lastPacked, renderer.trimDue = time.Now(), true
-		if width == canvas.Width {
-			copy(pixels, canvas.Pix[top*canvas.Stride:])
-		} else {
-			for row := range rows {
-				from := (top+row)*canvas.Stride + left*4
-				copy(pixels[row*width*4:], canvas.Pix[from:from+width*4])
-			}
-		}
-	}
-	if shared {
+	if canvas == renderer.sharedCanvas && (fence || need >= cpuSharedImageMin) {
 		win := renderer.win
-		cookie := renderer.shm.put(win.connection, win.id, renderer.gc, uint16(width), uint16(rows), 0, 0, uint16(width), uint16(rows), int16(left), int16(top), renderer.depth, xcbImageFormatZPixmap, 0, renderer.shm.id, 0)
-		if err := win.checkRequest("put shared image", cookie); err == nil {
+		cookie := renderer.shm.put(win.connection, win.id, renderer.gc,
+			uint16(canvas.Width), uint16(canvas.Height), uint16(left), uint16(top),
+			uint16(width), uint16(rows), int16(left), int16(top), renderer.depth,
+			xcbImageFormatZPixmap, 0, renderer.shm.id, 0)
+		if err := win.checkRequest("put shared canvas", cookie); err == nil {
+			renderer.lastUpload, renderer.trimDue = time.Now(), true
 			return nil
 		}
-		// Keep the mapping alive through the ordinary retry below.
-		defer renderer.disableSHM()
+		// Keep the last image when the connection can no longer use MIT-SHM.
+		canvas.Pix = bytes.Clone(canvas.Pix)
+		renderer.sharedCanvas = nil
+		renderer.disableSHM()
+	}
+	var pixels []byte
+	if left == 0 && width == canvas.Width {
+		pixels = canvas.Pix[top*canvas.Stride : (top+rows)*canvas.Stride]
+	} else {
+		if cap(renderer.scratch) < need {
+			renderer.scratch = make([]byte, need)
+		}
+		pixels = renderer.scratch[:need]
+		renderer.lastUpload, renderer.trimDue = time.Now(), true
+		for row := range rows {
+			from := (top+row)*canvas.Stride + left*4
+			copy(pixels[row*width*4:], canvas.Pix[from:from+width*4])
+		}
 	}
 	stripRows := max(cpuImageStrip/(width*4), 1)
 	for row := 0; row < rows; row += stripRows {
@@ -335,17 +346,21 @@ func (renderer *cpuWindowRenderer) push(canvas *raster.Canvas, damage render.Sci
 	return nil
 }
 
-// trimDeadline is when the idle window gives back its packing buffer, if it
-// holds one. The event loop sleeps no longer than this, once.
+// trimDeadline is when the idle window can give back its temporary pixels.
+// The event loop sleeps no longer than this, once.
 func (renderer *cpuWindowRenderer) trimDeadline() (time.Time, bool) {
-	return renderer.lastPacked.Add(platform.IdleTrimDelay), renderer.trimDue
+	return renderer.lastUpload.Add(platform.IdleTrimDelay), renderer.trimDue
 }
 
-// trimIdle gives back the packing buffer, which only a present uses: the next
-// narrow rectangle makes it again.
+// trimIdle gives back temporary pixels. An unframed shared canvas is also
+// reclaimable after the checked upload copied it to the server's drawable.
 func (renderer *cpuWindowRenderer) trimIdle() {
 	renderer.scene.Trim()
-	renderer.shm.release(renderer.win)
+	if renderer.sharedCanvas == nil {
+		renderer.shm.release(renderer.win)
+	} else if renderer.margin == 0 && renderer.shm.discardPixels() {
+		renderer.scene.DiscardPixels()
+	}
 	renderer.scratch, renderer.trimDue = nil, false
 	platform.ReleaseIdleHeap()
 }
@@ -357,6 +372,7 @@ func (renderer *cpuWindowRenderer) trimIdle() {
 // before then is a full one too. The label pictures stay, since drawing the
 // text again costs more than keeping it.
 func (renderer *cpuWindowRenderer) releaseUnmapped() {
+	renderer.releaseSharedCanvas()
 	renderer.scene.Release()
 	if renderer.out != nil {
 		renderer.out.Release()
@@ -366,13 +382,29 @@ func (renderer *cpuWindowRenderer) releaseUnmapped() {
 	renderer.full = true
 }
 
+// prepareResize detaches the old view before changing the stride. When a
+// small window grows past the shared-image threshold, avoid growing its Go
+// buffer just to replace it with a mapping on the same frame.
+func (renderer *cpuWindowRenderer) prepareResize(width, height, margin uint32) {
+	renderer.unbindCanvas()
+	if renderer.noSHM || uint64(width)*uint64(height) < cpuSharedImageMin/4 {
+		return
+	}
+	if margin == 0 {
+		renderer.scene.Canvas.Release()
+	} else if renderer.out != nil {
+		renderer.out.Release()
+	}
+}
+
 func (renderer *cpuWindowRenderer) resize(width, height uint32) error {
 	if width == 0 || height == 0 {
 		return nil
 	}
-	if width == renderer.width && height == renderer.height && !renderer.full {
+	if width == renderer.width && height == renderer.height {
 		return nil
 	}
+	renderer.prepareResize(width, height, renderer.margin)
 	renderer.width, renderer.height = width, height
 	contentWidth, contentHeight := windowframe.ContentSize(width, renderer.margin), windowframe.ContentSize(height, renderer.margin)
 	if int(contentWidth) != renderer.scene.Canvas.Width || int(contentHeight) != renderer.scene.Canvas.Height {
@@ -382,12 +414,16 @@ func (renderer *cpuWindowRenderer) resize(width, height uint32) error {
 	}
 	if renderer.margin > 0 {
 		if renderer.out == nil {
-			renderer.out = raster.NewCanvas(int(width), int(height))
+			renderer.out = &raster.Canvas{}
+		}
+		if renderer.out.Pix == nil {
+			renderer.out.Width, renderer.out.Height = int(width), int(height)
 		} else {
 			renderer.out.Resize(int(width), int(height))
 		}
 	}
 	renderer.full = true
+	renderer.prepareSharedCanvas()
 	return nil
 }
 
@@ -406,6 +442,7 @@ func (renderer *cpuWindowRenderer) setFrameMargin(margin uint32) error {
 	if margin == renderer.margin {
 		return nil
 	}
+	renderer.prepareResize(renderer.width, renderer.height, margin)
 	renderer.margin = margin
 	contentWidth, contentHeight := windowframe.ContentSize(renderer.width, margin), windowframe.ContentSize(renderer.height, margin)
 	if int(contentWidth) != renderer.scene.Canvas.Width || int(contentHeight) != renderer.scene.Canvas.Height {
@@ -417,7 +454,7 @@ func (renderer *cpuWindowRenderer) setFrameMargin(margin uint32) error {
 	case margin == 0:
 		renderer.out = nil
 	case renderer.out == nil:
-		renderer.out = raster.NewCanvas(int(renderer.width), int(renderer.height))
+		renderer.out = &raster.Canvas{Width: int(renderer.width), Height: int(renderer.height)}
 	}
 	renderer.full = true
 	return nil
@@ -453,6 +490,7 @@ func (renderer *cpuWindowRenderer) stats() rendererStats {
 }
 
 func (renderer *cpuWindowRenderer) close() {
+	renderer.releaseSharedCanvas()
 	renderer.disableSHM()
 	if renderer.scene != nil {
 		renderer.scene.Close()
@@ -484,4 +522,52 @@ func clampBox(box windowframe.Box, canvas *raster.Canvas) windowframe.Box {
 
 func intersectDamage(a, b render.Scissor) render.Scissor {
 	return render.Scissor{Left: max(a.Left, b.Left), Top: max(a.Top, b.Top), Right: min(a.Right, b.Right), Bottom: min(a.Bottom, b.Bottom)}
+}
+
+// presentSurround sends solid exterior strips as a single X11 fill. Never
+// cover the foreground, even transiently. Check both requests after the
+// image fence and repaint normally if the server rejected either.
+func (r *cpuWindowRenderer) presentSurround() (bool, error) {
+	w := r.win
+	if r.margin != 0 || r.depth != 24 || r.sharedCanvas == nil || r.width > math.MaxInt16 || r.height > math.MaxInt16 || w.api.changeGC == nil {
+		return false, nil
+	}
+	pixel, fg, ok := r.scene.SolidSurround()
+	if !ok {
+		return false, nil
+	}
+	var strips [4]xcbRectangle
+	n := 0
+	add := func(x, y, x2, y2 int) {
+		if x2 > x && y2 > y {
+			strips[n] = xcbRectangle{X: int16(x), Y: int16(y), Width: uint16(x2 - x), Height: uint16(y2 - y)}
+			n++
+		}
+	}
+	add(0, 0, int(r.width), fg.Top)
+	add(0, fg.Bottom, int(r.width), int(r.height))
+	add(0, fg.Top, fg.Left, fg.Bottom)
+	add(fg.Right, fg.Top, int(r.width), fg.Bottom)
+	r.scene.DiscardPixels()
+	r.scene.Damage.Set(fg)
+	r.scene.Paint()
+	const foreground = 1 << 2
+	change := w.api.changeGC(w.connection, r.gc, foreground, &pixel)
+	fill := w.api.polyFillRectangle(w.connection, w.id, r.gc, uint32(n), &strips[0])
+	err := r.upload(r.scene.Canvas, fg, true)
+	fillErr := w.checkRequest("fill window surround", fill)
+	changeErr := w.checkRequest("set window surround", change)
+	if err != nil || changeErr != nil || fillErr != nil {
+		r.scene.DamageAll()
+		return false, err
+	}
+	r.presents++
+	if r.full {
+		r.rebuilds++
+		r.full = false
+	} else {
+		r.partials++
+	}
+	w.api.flush(w.connection)
+	return true, nil
 }

@@ -123,7 +123,7 @@ func (win *window) wantsFrame(screenIndex int32) (visual uint32, ok bool) {
 		// alpha window: Mesa before 23 drew nothing into one. The CPU renderer
 		// composites in software, so the drawn frame is kept for it. "on" asks
 		// for it anyway.
-		if mode != "on" && vulkanRenderingRequested() && vulkan.DeviceIsSoftware() {
+		if mode != "on" && allowSoftwareVulkan(win.rendererMode) && vulkan.DeviceIsSoftware() {
 			return 0, false
 		}
 		// The margin is only invisible to a window manager that reads

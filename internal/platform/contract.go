@@ -31,6 +31,7 @@ type WindowChrome struct {
 
 // Config contains the data needed to create a native window.
 type Config struct {
+	Renderer  Renderer
 	Watermark Watermark
 	Title     string
 	// Class names the application to the desktop environment where it keeps

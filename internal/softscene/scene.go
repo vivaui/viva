@@ -59,9 +59,10 @@ type Scene struct {
 	// Clear is the color the canvas is cleared to before it is painted.
 	Clear scene.Color
 
-	Rects  []render.Rectangle
-	labels []softLabel
-	shift  *labelShift
+	Rects      []render.Rectangle
+	labels     []softLabel
+	shift      *labelShift
+	retireText bool
 	// Views are the places native views fill; holes are the same in device pixels.
 	Views []platform.NativeView
 	// overlay is a picture drawn after the frame's own content in its layer: a
@@ -75,6 +76,9 @@ type Scene struct {
 	Damage raster.Region
 	// painted is what the last Paint drew, which it returns.
 	painted raster.Region
+	// missing conservatively covers local pixels that the presenter
+	// retained but the canvas no longer has. An empty region is normal.
+	missing raster.Region
 	// rectangleDamage matches the rectangles of a suffix update by ID so a shape
 	// that only moved to another slot does not damage its pixels.
 	rectangleDamage raster.RectangleDamage
@@ -97,12 +101,23 @@ type softLabel struct {
 // New makes a scene for a canvas of the given device size. rectangles and labels
 // are the window's first content.
 func New(text Rasterizer, width, height int, scale float32, clear scene.Color, rectangles []render.Rectangle, labels []platform.TextLabel) (*Scene, error) {
+	s, err := NewDeferred(text, width, height, scale, clear, rectangles, labels)
+	if err != nil {
+		return nil, err
+	}
+	s.Canvas.Resize(width, height)
+	return s, nil
+}
+
+// NewDeferred leaves storage to the presenter until the first Paint.
+// If the presenter supplies no pixels, Paint allocates the usual canvas.
+func NewDeferred(text Rasterizer, width, height int, scale float32, clear scene.Color, rectangles []render.Rectangle, labels []platform.TextLabel) (*Scene, error) {
 	if width < 1 || height < 1 {
 		return nil, fmt.Errorf("softscene: invalid canvas size %dx%d", width, height)
 	}
 	s := &Scene{
 		text:   text,
-		Canvas: raster.NewCanvas(width, height),
+		Canvas: &raster.Canvas{Width: width, Height: height, Stride: width * 4},
 		Scale:  max(scale, 1),
 		Clear:  clear,
 	}
@@ -320,7 +335,10 @@ func (s *Scene) shiftedPictures(labels []platform.TextLabel) []labelImage {
 		}
 		if pictures == nil {
 			if s.shift == nil {
-				s.shift = &labelShift{index: make(map[gfx.TextIdentity]int, len(s.labels))}
+				s.shift = &labelShift{}
+			}
+			if s.shift.index == nil {
+				s.shift.index = make(map[gfx.TextIdentity]int, len(s.labels))
 			}
 			for j := range s.labels {
 				old := &s.labels[j]
@@ -420,6 +438,11 @@ func (s *Scene) setLabel(slot *softLabel, next platform.TextLabel, reuse *labelI
 		if err != nil {
 			return err
 		}
+		// Wait until the complete update is known before reusing the old
+		// picture. Another slot can still borrow it by identity.
+		if wasVisible && !previous.Image && len(next.Bitmap) == 0 && ok {
+			s.retireText = true
+		}
 		slot.image, slot.imageScale, slot.hasImage = image, s.Scale, ok
 		if !ok {
 			slot.image = labelImage{}
@@ -492,7 +515,14 @@ func (s *Scene) Resize(width, height int) error {
 	if width == s.Canvas.Width && height == s.Canvas.Height {
 		return nil
 	}
-	s.Canvas.Resize(width, height)
+	if s.Canvas.Pix == nil {
+		// Keep a released or externally backed canvas unallocated until
+		// its presenter has chosen the backing store for the new size.
+		*s.Canvas = raster.Canvas{Width: width, Height: height, Stride: 4 * width}
+	} else {
+		s.Canvas.Resize(width, height)
+	}
+	s.missing.Reset()
 	return s.replace()
 }
 
@@ -623,14 +653,31 @@ func (s *Scene) Paint() []render.Scissor {
 	s.painted = s.Damage
 	damage := s.painted.Rects()
 	var rest [4 * raster.RegionRects]render.Scissor
+	var repaired raster.Region
 	if s.shift != nil && s.shift.move.dy != 0 {
 		move := s.shift.move
 		s.cancelMove()
 		if move.valid(s) {
-			s.recycleRows()
-			damage = move.move(s.Canvas, damage, rest[:0])
+			s.retireText = true
+			if s.canCopy(move) {
+				damage = move.move(s.Canvas, damage, rest[:0])
+			} else {
+				// Restore the entire scrolling band, including any gaps
+				// between short lines. A reverse scroll can then read it.
+				// The presenter still only needs the original damage.
+				repaired = s.painted
+				repaired.Add(move.band())
+				damage = repaired.Rects()
+			}
 		}
 	}
+	if s.retireText && len(s.drawn) > 0 {
+		if s.shift == nil {
+			s.shift = &labelShift{}
+		}
+		s.recycleRows()
+	}
+	s.retireText = false
 	s.Damage.Reset()
 	previous := s.drawn
 	s.drawn = s.drawn[:0]
@@ -654,7 +701,22 @@ func (s *Scene) Paint() []render.Scissor {
 		s.drawn[last] = raster.Label{}
 		s.drawn = s.drawn[:last]
 	}
-	return s.painted.Rects()
+	painted := s.painted.Rects()
+	if !s.missing.Empty() {
+		if repaired.Empty() {
+			s.missing.Subtract(&s.painted)
+		} else {
+			s.missing.Subtract(&repaired)
+		}
+	}
+	return painted
+}
+
+// DiscardPixels records that the canvas contents were reclaimed while the
+// presenter still has the current image. The next update can redraw its
+// damage from the scene. Only fully restored sources may feed a scroll.
+func (s *Scene) DiscardPixels() {
+	s.missing.Set(s.Canvas.Bounds())
 }
 
 // Release gives back the canvas's pixels while nothing shows them, as when the
@@ -668,3 +730,48 @@ func (s *Scene) Release() {
 
 // Close releases the pictures.
 func (s *Scene) Close() { *s = Scene{} }
+
+// SolidSurround splits a full repaint into a solid exterior and a conservative
+// foreground bound. It only inspects the scene. A presenter taking this path
+// must mark the canvas discarded before painting the smaller region, since
+// the exterior will be written only to the destination.
+func (s *Scene) SolidSurround() (uint32, render.Scissor, bool) {
+	bounds := s.Canvas.Bounds()
+	if s.Canvas.Pix == nil || len(s.Rects) == 0 || len(s.Views) != 0 || s.hasOverlay ||
+		(s.shift != nil && s.shift.move.dy != 0) || len(s.Damage.Rects()) != 1 || s.Damage.Rects()[0] != bounds {
+		return 0, render.Scissor{}, false
+	}
+	// Only use a bottom-layer background. Later layers may be interleaved
+	// with labels or holes. Include every label even if it is covered.
+	var color uint32
+	end := -1
+	for i := range s.Rects {
+		r := &s.Rects[i]
+		if r.Layer != 0 {
+			break
+		}
+		if pixel, ok := raster.SolidPixel(r, s.Canvas, s.Scale); ok {
+			color, end = pixel, i
+		}
+	}
+	if end < 0 {
+		return 0, render.Scissor{}, false
+	}
+	var fg raster.Region
+	for i := end + 1; i < len(s.Rects); i++ {
+		fg.Add(raster.Box(&s.Rects[i], s.Scale))
+	}
+	for i := range s.labels {
+		l := &s.labels[i]
+		if !l.visible {
+			continue
+		}
+		if l.placed.HasQuad {
+			return 0, render.Scissor{}, false
+		}
+		fg.Add(labelBox(&l.placed))
+	}
+	fg.Set(fg.Bounds())
+	fg.Limit(bounds)
+	return color, fg.Bounds(), !fg.Empty() && fg.Bounds() != bounds
+}

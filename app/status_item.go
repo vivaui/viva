@@ -14,7 +14,8 @@ import (
 // is fine without one: keep its windows closable instead of hiding them.
 var ErrNoStatusArea = platform.ErrStatusAreaUnavailable
 
-// ErrNoGraphics is what opening a window returns, wrapped with what to install, on a
+// ErrNoGraphics reports unavailable graphics, including a missing hardware
+// device with RendererGPU. With RendererAuto it can occur on a
 // machine that has no graphics driver and no CPU fallback that can draw: Windows
 // without even the software Direct3D device, or Linux when the CPU rasterizer cannot
 // start. Linux without a usable Vulkan driver draws the window on the CPU instead.

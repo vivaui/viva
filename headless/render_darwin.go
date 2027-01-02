@@ -5,7 +5,6 @@ package headless
 import (
 	"errors"
 	"image"
-	"os"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/internal/platform"
@@ -21,13 +20,10 @@ type offscreen interface {
 	Close()
 }
 
-// softwareRenderingRequested says the caller asked for the CPU renderer even
-// where a GPU exists, as VIVA_SOFTWARE_RENDERING=1 asks of a window.
-func softwareRenderingRequested() bool { return os.Getenv("VIVA_SOFTWARE_RENDERING") == "1" }
-
 // renderer keeps one Metal offscreen renderer, recreated when the frame's
 // size, scale or clear color changes.
 type renderer struct {
+	mode          platform.Renderer
 	offscreen     offscreen
 	width, height int
 	scale         float64
@@ -45,7 +41,9 @@ const defaultScale = 2
 
 const rendererAvailable = true
 
-func newRenderer(app.Config) *renderer { return &renderer{} }
+func newRenderer(config app.Config) *renderer {
+	return &renderer{mode: platform.Renderer(config.Renderer).Resolve()}
+}
 
 func (r *renderer) close() {
 	if r.offscreen != nil {
@@ -59,12 +57,12 @@ func (r *renderer) render(snapshot app.Snapshot, scale float64) (*image.RGBA, er
 		r.close()
 		clear := platform.Color{Red: snapshot.Clear.Red, Green: snapshot.Clear.Green, Blue: snapshot.Clear.Blue, Alpha: snapshot.Clear.Alpha}
 		var target offscreen
-		if !softwareRenderingRequested() {
+		if r.mode != platform.RendererCPU {
 			gpu, err := darwin.NewOffscreen(snapshot.Width, snapshot.Height, scale, clear)
 			switch {
 			case err == nil:
 				target = gpu
-			case errors.Is(err, platform.ErrNoGraphics):
+			case r.mode != platform.RendererGPU && errors.Is(err, platform.ErrNoGraphics):
 				// No Metal device: the CPU renderer draws the screenshot.
 			default:
 				return nil, err

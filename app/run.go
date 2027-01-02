@@ -58,6 +58,7 @@ func Run(config Config) error {
 		},
 		WindowChrome:       chrome,
 		WindowBorderColor:  borderColorHandler(normalized.WindowBorderColor),
+		Renderer:           platform.Renderer(normalized.Renderer),
 		D3D11LegacyUploads: normalized.D3D11LegacyUploads,
 	})
 }

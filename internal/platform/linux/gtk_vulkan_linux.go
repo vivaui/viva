@@ -5,6 +5,7 @@ import (
 	"unsafe"
 
 	"github.com/vivaui/viva/internal/diag"
+	"github.com/vivaui/viva/internal/platform"
 	"github.com/vivaui/viva/internal/platform/vulkan"
 )
 
@@ -37,7 +38,8 @@ func waylandSurfaceSource(display, child uintptr) (vulkan.SurfaceSource, error) 
 }
 
 func (s *waylandSurface) startRenderer() error {
-	if softwareRenderingRequested() || (!vulkanRenderingRequested() && vulkan.DeviceIsSoftware()) {
+	mode := s.w.config.Renderer
+	if mode == platform.RendererCPU || (mode == platform.RendererAuto && !vulkanRenderingRequested() && vulkan.DeviceIsSoftware()) {
 		return s.w.startCPU()
 	}
 	source, err := waylandSurfaceSource(s.s.display, s.content)
@@ -45,7 +47,7 @@ func (s *waylandSurface) startRenderer() error {
 		width, height := s.w.deviceSize()
 		rectangles, labels := s.w.text.initial()
 		s.gpu, err = vulkan.New(vulkan.Config{
-			HardwareOnly: !vulkanRenderingRequested(),
+			HardwareOnly: !allowSoftwareVulkan(mode),
 			Transparent:  s.w.config.Transparent,
 			Surface:      source, Width: uint32(width), Height: uint32(height),
 			Scale: s.w.scale, Clear: s.w.config.ClearColor,
@@ -72,6 +74,9 @@ func (s *waylandSurface) closeGPU() {
 
 func (s *waylandSurface) useCPU(reason error) error {
 	s.closeGPU()
+	if s.w.config.Renderer == platform.RendererGPU {
+		return reason
+	}
 	if err := s.w.startCPU(); err != nil {
 		return errors.Join(reason, err)
 	}

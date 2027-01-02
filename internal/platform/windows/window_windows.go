@@ -461,6 +461,7 @@ func (application *windowsApplication) OpenWindow(config platform.Config) (platf
 		// The desktop cannot show through an ordinary window: keep it opaque.
 		state.config.ClearColor = state.transparency.Opaque()
 	}
+	state.renderer.mode = config.Renderer.Resolve()
 	state.renderer.lowMemoryUploads = !config.D3D11LegacyUploads
 	if err := state.renderer.initialize(state.window, state.config.ClearColor); err != nil {
 		destroyWindow.Call(state.window)

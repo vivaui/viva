@@ -16,7 +16,7 @@ func runNative(config platform.Config) error {
 
 // prepareNativeGraphics prepares nothing here: the window makes its graphics
 // device when it opens.
-func prepareNativeGraphics() (release func()) { return func() {} }
+func prepareNativeGraphics(mode platform.Renderer) (release func()) { return func() {} }
 
 func runNativeApplication(start platform.ApplicationStart) error {
 	return linuxplatform.RunDesktop(start)

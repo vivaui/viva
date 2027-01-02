@@ -5,7 +5,6 @@ package headless
 import (
 	"errors"
 	"image"
-	"os"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/internal/platform"
@@ -21,14 +20,11 @@ type offscreen interface {
 	Close()
 }
 
-// softwareRenderingRequested says the caller asked for the CPU renderer even
-// where a Vulkan driver exists, as VIVA_SOFTWARE_RENDERING=1 asks of a window.
-func softwareRenderingRequested() bool { return os.Getenv("VIVA_SOFTWARE_RENDERING") == "1" }
-
 // renderer keeps one offscreen renderer, recreated when the frame's size, scale or clear color
 // changes. It draws with Vulkan when there is a driver and with the CPU when there is none or
 // VIVA_SOFTWARE_RENDERING asks for it.
 type renderer struct {
+	mode          platform.Renderer
 	offscreen     offscreen
 	width, height int
 	scale         float64
@@ -46,7 +42,9 @@ const defaultScale = 2
 
 const rendererAvailable = true
 
-func newRenderer(app.Config) *renderer { return &renderer{} }
+func newRenderer(config app.Config) *renderer {
+	return &renderer{mode: platform.Renderer(config.Renderer).Resolve()}
+}
 
 func (r *renderer) close() {
 	if r.offscreen != nil {
@@ -61,11 +59,11 @@ func (r *renderer) render(snapshot app.Snapshot, scale float64) (*image.RGBA, er
 		clear := platform.Color{Red: snapshot.Clear.Red, Green: snapshot.Clear.Green, Blue: snapshot.Clear.Blue, Alpha: snapshot.Clear.Alpha}
 		var target offscreen
 		var graphicsErr error
-		if !softwareRenderingRequested() {
-			gpu, err := linux.NewOffscreen(snapshot.Width, snapshot.Height, scale, clear)
+		if r.mode != platform.RendererCPU {
+			gpu, err := linux.NewOffscreenWithConfig(platform.Config{Width: snapshot.Width, Height: snapshot.Height, ClearColor: clear, Renderer: r.mode}, scale)
 			if err == nil {
 				target = gpu
-			} else if errors.Is(err, platform.ErrNoGraphics) {
+			} else if r.mode != platform.RendererGPU && errors.Is(err, platform.ErrNoGraphics) {
 				graphicsErr = err
 			} else {
 				return nil, err

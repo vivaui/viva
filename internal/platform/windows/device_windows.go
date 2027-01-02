@@ -126,6 +126,11 @@ func (renderer *renderer) recover(software bool) error {
 // relied on and not one that was reset once.
 func (state *windowState) recoverDevice(cause error) error {
 	plan := state.devices.Next(time.Now())
+	// The third consecutive loss normally switches to WARP. A strict
+	// hardware request must stop here instead of retrying a failing GPU.
+	if plan == platform.RecoverSoftware && state.renderer.mode == platform.RendererGPU {
+		return fmt.Errorf("windows: repeated GPU loss and software fallback disabled: %w: %w", platform.ErrNoGraphics, cause)
+	}
 	if plan == platform.RecoverGiveUp {
 		if diag.Enabled(diag.Error) {
 			diag.Report(diag.Error, "render", "device-lost", "the graphics device was lost again and again",
@@ -142,7 +147,7 @@ func (state *windowState) recoverDevice(cause error) error {
 	}
 	if diag.Enabled(diag.Warn) {
 		diag.Report(diag.Warn, "render", "device-recovered", "the graphics device was lost and made again",
-			diag.Bool("software", plan == platform.RecoverSoftware))
+			diag.Bool("software", state.renderer.software))
 	}
 	state.refreshBackdrop()
 	return nil

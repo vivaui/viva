@@ -23,6 +23,19 @@ type Color struct {
 	Alpha float64
 }
 
+// Renderer selects how a desktop window draws its scene.
+type Renderer uint8
+
+const (
+	// RendererAuto uses the platform default, allowing software fallback.
+	RendererAuto Renderer = Renderer(platform.RendererAuto)
+	// RendererGPU requires hardware acceleration. Missing hardware is an
+	// error even when a software device can implement the same graphics API.
+	RendererGPU Renderer = Renderer(platform.RendererGPU)
+	// RendererCPU uses software drawing (WARP on Windows).
+	RendererCPU Renderer = Renderer(platform.RendererCPU)
+)
+
 // WindowMode selects native window chrome.
 type WindowMode uint8
 
@@ -63,7 +76,10 @@ type WindowChrome = platform.WindowChrome
 
 // Config describes the initial native window.
 type Config struct {
-	Title string
+	// Renderer applies to this window and its headless screenshots.
+	// Explicit selections override the rendering environment variables.
+	Renderer Renderer
+	Title    string
 	// Class is the name a Linux desktop uses to match the window to its launcher
 	// entry (the X11 WM_CLASS, which a .desktop file names in StartupWMClass), so
 	// the taskbar shows the application's icon. Empty means the executable's file
@@ -425,6 +441,11 @@ type StateSlot struct {
 }
 
 func (config Config) normalize() (Config, error) {
+	switch config.Renderer {
+	case RendererAuto, RendererCPU, RendererGPU:
+	default:
+		return Config{}, fmt.Errorf("app: invalid renderer %d", config.Renderer)
+	}
 	watermark, err := config.Watermark.normalized()
 	if err != nil {
 		return Config{}, err

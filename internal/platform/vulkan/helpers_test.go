@@ -42,7 +42,7 @@ func newTestOffscreen(t *testing.T, width, height int) *Offscreen {
 // newScaledOffscreen is newTestOffscreen at a display scale.
 func newScaledOffscreen(t *testing.T, width, height int, scale float64) *Offscreen {
 	t.Helper()
-	offscreen, err := NewOffscreen(width, height, scale, platform.Color{Alpha: 1}, newSolidRasterizer)
+	offscreen, err := NewOffscreen(width, height, scale, platform.Color{Alpha: 1}, newSolidRasterizer, false)
 	if errors.Is(err, platform.ErrNoGraphics) {
 		t.Skipf("no Vulkan device: %v", err)
 	}

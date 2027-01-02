@@ -6521,13 +6521,10 @@ void *viva_application_open_window(viva_window_config config) {
         id<MTLRenderPipelineState> rectanglePipeline = nil;
         id<MTLRenderPipelineState> textPipeline = nil;
         id<MTLBuffer> rectangleBuffer = nil;
-        /* VIVA_SOFTWARE_RENDERING=1 asks for the CPU renderer on a machine with a
-         * device too, as it does on Linux: the window opens without Metal. */
-        const char *rendering = getenv("VIVA_SOFTWARE_RENDERING");
-        int resourceStatus = rendering != NULL && strcmp(rendering, "1") == 0
+        int resourceStatus = config.force_cpu
             ? 1
             : viva_make_scene_resources(&config, &device, &commandQueue, &rectanglePipeline, &textPipeline, &rectangleBuffer);
-        if (resourceStatus == 1) {
+        if (resourceStatus == 1 && !config.require_gpu) {
             /* No Metal device: the window is drawn by the CPU renderer the Go
              * side runs, and the view presents its canvas (see VivaMetalView's
              * _cpuMode). Every other failure still ends the window. */

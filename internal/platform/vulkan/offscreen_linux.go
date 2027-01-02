@@ -46,7 +46,7 @@ type vulkanOffscreen struct {
 // ceil(width*scale) by ceil(height*scale)), cleared to clear before each render.
 // It fails with platform.ErrNoGraphics when the machine has no Vulkan driver.
 // rasterizer makes what draws the glyphs of the labels.
-func NewOffscreen(width, height int, scale float64, clear platform.Color, rasterizer NewTextRasterizer) (*Offscreen, error) {
+func NewOffscreen(width, height int, scale float64, clear platform.Color, rasterizer NewTextRasterizer, hardwareOnly bool) (*Offscreen, error) {
 	if width < 1 || height < 1 || width > platform.MaxOffscreenSize || height > platform.MaxOffscreenSize || math.IsNaN(scale) || scale < 1 || scale > maxScale {
 		return nil, fmt.Errorf("vulkan: invalid offscreen size %dx%d at %gx", width, height, scale)
 	}
@@ -59,7 +59,7 @@ func NewOffscreen(width, height int, scale float64, clear platform.Color, raster
 		return nil, err
 	}
 	renderer := &Renderer{api: api, width: uint32(deviceWidth), height: uint32(deviceHeight), scale: float32(scale), color: clear, newRasterizer: rasterizer}
-	if err := renderer.initializeOffscreen(); err != nil {
+	if err := renderer.initializeOffscreen(hardwareOnly); err != nil {
 		renderer.Close()
 		return nil, err
 	}
@@ -123,9 +123,9 @@ func (offscreen *Offscreen) Close() {
 	}
 }
 
-func (renderer *Renderer) initializeOffscreen() error {
+func (renderer *Renderer) initializeOffscreen(hardwareOnly bool) error {
 	device := vulkanDevice{api: renderer.api}
-	if err := device.open(); err != nil {
+	if err := device.open(hardwareOnly); err != nil {
 		return err
 	}
 	renderer.adopt(&device)

@@ -251,6 +251,21 @@ func newFontScanTextServices() (*textServices, error) {
 }
 
 func newTextServicesWithFontMap(kind fontMapKind) (*textServices, error) {
+	services, err := newLabelTextServices()
+	if err != nil {
+		return nil, err
+	}
+	if err := services.initContext(kind); err != nil {
+		return nil, err
+	}
+	services.useFonts(systemFonts())
+	return services, nil
+}
+
+// newLabelTextServices shares the native API. A regular proportional label
+// paints with the process text engine's layout. Grid and styled runs create
+// the renderer's private context on the first label that needs it.
+func newLabelTextServices() (*textServices, error) {
 	systemTextAPI.once.Do(func() {
 		systemTextAPI.api, systemTextAPI.err = loadTextAPI()
 	})
@@ -258,7 +273,10 @@ func newTextServicesWithFontMap(kind fontMapKind) (*textServices, error) {
 		return nil, systemTextAPI.err
 	}
 	services := *systemTextAPI.api
+	return &services, nil
+}
 
+func (services *textServices) initContext(kind fontMapKind) error {
 	// Read before construction so a concurrent change cannot be missed.
 	// Thread defaults may predate even the last registration.
 	if kind != threadFontMap {
@@ -269,7 +287,7 @@ func newTextServicesWithFontMap(kind fontMapKind) (*textServices, error) {
 		// Linux PangoCairo 依赖 PangoFT2；缺少该符号时由调用方退回 Fontconfig。
 		symbol, err := purego.Dlsym(services.pangoCairo, "pango_ft2_font_map_new")
 		if err != nil || symbol == 0 {
-			return nil, fmt.Errorf("linux: isolated Pango font map is unavailable")
+			return fmt.Errorf("linux: isolated Pango font map is unavailable")
 		}
 		var fontMapNew func() uintptr
 		purego.RegisterFunc(&fontMapNew, symbol)
@@ -283,7 +301,7 @@ func newTextServicesWithFontMap(kind fontMapKind) (*textServices, error) {
 	}
 	if fontMap == 0 {
 		services.close()
-		return nil, fmt.Errorf("linux: system Pango font map is unavailable")
+		return fmt.Errorf("linux: system Pango font map is unavailable")
 	}
 	services.context = services.fontMapCreateContext(fontMap)
 	if kind != threadFontMap {
@@ -292,20 +310,19 @@ func newTextServicesWithFontMap(kind fontMapKind) (*textServices, error) {
 	}
 	if services.context == 0 {
 		services.close()
-		return nil, fmt.Errorf("linux: create Pango font context")
+		return fmt.Errorf("linux: create Pango font context")
 	}
 	services.layout = services.layoutNew(services.context)
 	if services.layout == 0 {
 		services.close()
-		return nil, fmt.Errorf("linux: create Pango text layout")
+		return fmt.Errorf("linux: create Pango text layout")
 	}
 	services.layoutSetSingleParagraph(services.layout, 1)
 	services.hintMetrics = textHintMetrics
 	if services.contextSetRoundGlyphs != nil {
 		services.contextSetRoundGlyphs(services.context, 0)
 	}
-	services.useFonts(systemFonts())
-	return &services, nil
+	return nil
 }
 
 // activeTextLanguage is the BCP 47 tag the application named for the text it draws,
@@ -722,7 +739,14 @@ func (services *textServices) rasterizeWindow(label platform.TextLabel, scale fl
 	if !lcd {
 		settings = settings.grayscale()
 	}
-	services.useFonts(settings)
+	if label.Mono || len(label.Runs) != 0 {
+		if services.context == 0 {
+			if err := services.initContext(threadFontMap); err != nil {
+				return nil, false, err
+			}
+		}
+		services.useFonts(settings)
+	}
 	pixels, err = services.draw(label, scale, skip, width, height, lcd, dst)
 	return pixels, lcd && err == nil, err
 }

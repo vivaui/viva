@@ -137,3 +137,27 @@ func area(box render.Scissor) int {
 func unionBox(a, b render.Scissor) render.Scissor {
 	return render.Scissor{Left: min(a.Left, b.Left), Top: min(a.Top, b.Top), Right: max(a.Right, b.Right), Bottom: max(a.Bottom, b.Bottom)}
 }
+
+// Subtract removes restored pixels from a region of missing pixels. Add
+// may conservatively merge pieces when space runs out. This can require
+// another repaint, but can never mark absent pixels as safe to read.
+func (r *Region) Subtract(restored *Region) {
+	for _, cut := range restored.Rects() {
+		if r.Empty() {
+			return
+		}
+		var left Region
+		for _, box := range r.Rects() {
+			b := intersect(box, cut)
+			if empty(b) {
+				left.Add(box)
+				continue
+			}
+			left.Add(render.Scissor{Left: box.Left, Top: box.Top, Right: box.Right, Bottom: b.Top})
+			left.Add(render.Scissor{Left: box.Left, Top: b.Bottom, Right: box.Right, Bottom: box.Bottom})
+			left.Add(render.Scissor{Left: box.Left, Top: b.Top, Right: b.Left, Bottom: b.Bottom})
+			left.Add(render.Scissor{Left: b.Right, Top: b.Top, Right: box.Right, Bottom: b.Bottom})
+		}
+		*r = left
+	}
+}

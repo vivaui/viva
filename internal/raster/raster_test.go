@@ -1,6 +1,7 @@
 package raster
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/vivaui/viva/internal/render"
@@ -316,5 +317,48 @@ func TestAHoleInALayerWithNothingElseStillErases(t *testing.T) {
 	r.Draw(c, Params{Scale: 1, Clear: white, Holes: []Hole{hole}}, []render.Rectangle{rect(0, 0, 4, 4, red)}, nil)
 	if at(c, 1, 1) != ([4]byte{}) || at(c, 3, 3) == ([4]byte{}) {
 		t.Fatalf("hole pixels %v and %v", at(c, 1, 1), at(c, 3, 3))
+	}
+}
+
+func TestOpaqueBackgroundKeepsClippedDamageEquivalent(t *testing.T) {
+	damage := render.Scissor{Left: 2, Top: 1, Right: 14, Bottom: 8}
+	rects := []render.Rectangle{
+		{Kind: scene.KindRectangle, Bounds: scene.Rect{Width: 16, Height: 10}, Color: scene.Color{Green: .5, Alpha: 1}},
+		{Kind: scene.KindRectangle, Bounds: scene.Rect{X: 6, Y: 3, Width: 4, Height: 3}, Color: scene.Color{Red: 1, Alpha: .3}, Radius: 1},
+	}
+	p := Params{Scale: 1, Damage: []render.Scissor{damage}, Clear: scene.Color{Blue: .7, Alpha: 1}}
+	for _, clipped := range []bool{false, true} {
+		rects[0].Clipped = clipped
+		rects[0].Clip = scene.Rect{X: 5, Y: 0, Width: 10, Height: 10}
+		previous := NewCanvas(16, 10)
+		for index := range previous.Pix {
+			previous.Pix[index] = 0xb7
+		}
+		reference := NewCanvas(16, 10)
+		copy(reference.Pix, previous.Pix)
+		// A shape outside the damage forces the ordinary clear, with identical
+		// paint order and colors in the damaged region.
+		uncovered := append([]render.Rectangle{{Kind: scene.KindRectangle, Bounds: scene.Rect{Width: 1, Height: 1}}}, rects...)
+		var r Rasterizer
+		r.Draw(previous, p, rects, nil)
+		r.Draw(reference, p, uncovered, nil)
+		if !bytes.Equal(previous.Pix, reference.Pix) {
+			t.Fatalf("clipped=%v: overwriting the base changed the pixels", clipped)
+		}
+	}
+}
+
+func TestQuantizedBlendMatchesNormalizedRounding(t *testing.T) {
+	const inv = 1.0 / 255
+	for a := range 256 {
+		for d := range 256 {
+			for _, source := range []int{0, a / 2, a, 255} {
+				keep := 1 - float32(a)*inv
+				want := unorm8(float32(source)*inv + float32(d)*inv*keep)
+				if got := overChannel(byte(source), byte(d), uint32(255-a)); got != want {
+					t.Fatalf("source=%d destination=%d alpha=%d got %d, want %d", source, d, a, got, want)
+				}
+			}
+		}
 	}
 }

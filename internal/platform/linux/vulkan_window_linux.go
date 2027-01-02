@@ -52,7 +52,7 @@ func newVulkanWindow(win *window, scale float32, clear platform.Color, rectangle
 		return nil, err
 	}
 	renderer, err := vulkan.New(vulkan.Config{
-		HardwareOnly: !vulkanRenderingRequested(),
+		HardwareOnly: !allowSoftwareVulkan(win.rendererMode),
 		Surface:      source, Width: win.width, Height: win.height, Scale: scale, Clear: clear,
 		Rectangles: rectangles, Labels: labels, FrameMargin: win.margin, Rasterizer: newWindowRasterizer,
 	})

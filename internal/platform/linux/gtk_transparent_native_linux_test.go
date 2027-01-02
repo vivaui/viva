@@ -37,7 +37,7 @@ func TestGTKNativeWaylandTransparent(t *testing.T) {
 		var check func()
 		check = func() {
 			if w.firstFrame {
-				if vulkanRenderingRequested() && !softwareRenderingRequested() {
+				if allowSoftwareVulkan(platform.RendererAuto.Resolve()) {
 					if w.wl == nil || w.wl.gpu == nil {
 						a.fail(fmt.Errorf("no Vulkan presenter for transparent window"))
 						return

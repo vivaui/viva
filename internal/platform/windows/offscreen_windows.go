@@ -42,7 +42,7 @@ func NewOffscreenWithConfig(config platform.Config, scale float64) (*Offscreen, 
 	offscreen.renderer.lowMemoryUploads = !config.D3D11LegacyUploads
 	levels := [...]uint32{0xb000}
 	var status uintptr
-	for _, driver := range d3dDrivers(false) {
+	for _, driver := range d3dDrivers(config.Renderer.Resolve(), false) {
 		status, _, _ = createPlainDevice.Call(0, driver, 0, 0x20, uintptr(unsafe.Pointer(&levels[0])), 1, 7, uintptr(unsafe.Pointer(&offscreen.renderer.device)), 0, uintptr(unsafe.Pointer(&offscreen.renderer.context)))
 		if hresult(status) == nil {
 			offscreen.renderer.software = driver == 5

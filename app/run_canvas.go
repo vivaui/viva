@@ -54,7 +54,7 @@ func RunCanvas(config Config, canvas *gfx.Canvas) error {
 	}
 	// The window opens once the first frame is laid out: what its graphics
 	// need is made meanwhile.
-	defer prepareNativeGraphics()()
+	defer prepareNativeGraphics(platform.Renderer(normalized.Renderer))()
 	canvas.SetReduceMotion(nativeReduceMotion())
 	canvas.SetTextEngine(nativeTextEngine())
 	painter, err := newPainter(canvas, &normalized)
@@ -313,6 +313,7 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		OnClosed:         traceClosed(painter.trace, normalized.OnClosed),
 		DynamicTextInput: normalized.TextInput != nil,
 
+		Renderer:           platform.Renderer(normalized.Renderer),
 		D3D11LegacyUploads: normalized.D3D11LegacyUploads,
 	}
 	if normalized.TextInput != nil {

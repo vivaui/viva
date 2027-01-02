@@ -94,14 +94,7 @@ func (c *Canvas) fill(s render.Scissor, r, g, b, a float32) {
 	}
 	if a >= 1 {
 		px := [4]byte{unorm8(b), unorm8(g), unorm8(r), 255}
-		first := c.Pix[s.Top*c.Stride+s.Left*4:]
-		row := first[:(s.Right-s.Left)*4]
-		for i := 0; i < len(row); i += 4 {
-			copy(row[i:i+4], px[:])
-		}
-		for y := s.Top + 1; y < s.Bottom; y++ {
-			copy(c.Pix[y*c.Stride+s.Left*4:], row)
-		}
+		c.replacePixels(s, px)
 		return
 	}
 	// A constant source has only 256 possible results per channel.
@@ -127,5 +120,34 @@ func (c *Canvas) fill(s render.Scissor, r, g, b, a float32) {
 			over(c.Pix, i, r, g, b, a)
 			i += 4
 		}
+	}
+}
+
+// replacePixels overwrites a nonempty rectangle. Wide, tightly packed fills
+// can write the entire span at once instead of copying from the first row.
+func (c *Canvas) replacePixels(s render.Scissor, px [4]byte) {
+	if s.Left == 0 && s.Right*4 == c.Stride {
+		repeatPixel(c.Pix[s.Top*c.Stride:s.Bottom*c.Stride], px)
+		return
+	}
+	left, right := s.Left*4, s.Right*4
+	at := s.Top * c.Stride
+	row := c.Pix[at+left : at+right]
+	repeatPixel(row, px)
+	for y := s.Top + 1; y < s.Bottom; y++ {
+		copy(c.Pix[y*c.Stride+left:y*c.Stride+right], row)
+	}
+}
+
+func repeatPixel(pixels []byte, px [4]byte) {
+	if px == ([4]byte{}) {
+		clear(pixels)
+		return
+	}
+	if fillPixelSpan(pixels, px) {
+		return
+	}
+	for filled := copy(pixels, px[:]); filled < len(pixels); {
+		filled += copy(pixels[filled:], pixels[:filled])
 	}
 }

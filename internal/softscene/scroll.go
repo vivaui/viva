@@ -45,13 +45,29 @@ func (m *scroll) include(old, next raster.Label, bounds render.Scissor) {
 	m.dst = render.Scissor{Left: min(m.dst.Left, b.Left), Top: min(m.dst.Top, b.Top), Right: max(m.dst.Right, b.Right), Bottom: max(m.dst.Bottom, b.Bottom)}
 }
 
-// A fixed background can be copied with the text if its coverage is
-// invariant along y. Reject decorations, selection and cursor intersections.
-func (m scroll) valid(s *Scene) bool {
+func (s *Scene) canCopy(m scroll) bool {
+	src := translated(m.dst, -m.dy)
+	for _, box := range s.missing.Rects() {
+		if overlap(src, box) != (render.Scissor{}) {
+			return false
+		}
+	}
+	return true
+}
+
+func (m scroll) band() render.Scissor {
 	src := translated(m.dst, -m.dy)
 	band := m.dst
 	band.Top = min(src.Top, m.dst.Top)
 	band.Bottom = max(src.Bottom, m.dst.Bottom)
+	return band
+}
+
+// A fixed background can be copied with the text if its coverage is
+// invariant along y. Reject decorations, selection and cursor intersections.
+func (m scroll) valid(s *Scene) bool {
+	src := translated(m.dst, -m.dy)
+	band := m.band()
 	for i := range s.Rects {
 		r := &s.Rects[i]
 		box := raster.Box(r, s.Scale)

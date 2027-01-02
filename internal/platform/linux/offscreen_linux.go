@@ -16,5 +16,11 @@ type Offscreen = vulkan.Offscreen
 // services drawing the glyphs. It fails with platform.ErrNoGraphics when the
 // machine has no Vulkan driver.
 func NewOffscreen(width, height int, scale float64, clear platform.Color) (*Offscreen, error) {
-	return vulkan.NewOffscreen(width, height, scale, clear, newWindowRasterizer)
+	return NewOffscreenWithConfig(platform.Config{Width: width, Height: height, ClearColor: clear}, scale)
+}
+
+// NewOffscreenWithConfig applies a GPU requirement to the physical device
+// chosen for the screenshot, independently of any window surface.
+func NewOffscreenWithConfig(config platform.Config, scale float64) (*Offscreen, error) {
+	return vulkan.NewOffscreen(config.Width, config.Height, scale, config.ClearColor, newWindowRasterizer, config.Renderer == platform.RendererGPU)
 }

@@ -40,7 +40,7 @@ func (renderer *renderer) createCompositionDevice(software bool) error {
 		return fmt.Errorf("DirectComposition is unavailable")
 	}
 	var status uintptr
-	for _, driver := range d3dDrivers(software) {
+	for _, driver := range d3dDrivers(renderer.mode, software) {
 		if status = renderer.acquireWindowDevice(driver); hresult(status) == nil {
 			break
 		}

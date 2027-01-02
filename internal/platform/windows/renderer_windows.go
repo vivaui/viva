@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"slices"
 	"unsafe"
 
@@ -170,6 +169,7 @@ func rectangleScissor(batch compositingBatch, scale float32, width, height int) 
 }
 
 type renderer struct {
+	mode        platform.Renderer
 	drawScratch drawScratch // what draw hands Direct3D by address
 	compositionState
 	// software says the device is WARP, Microsoft's software rasterizer, rather
@@ -333,8 +333,11 @@ func (renderer *renderer) initialize(window uintptr, color platform.Color) error
 
 // Keep offscreen, composition, ordinary windows and recovery on the same
 // driver policy. A forced software run must never touch the hardware device.
-func d3dDrivers(software bool) []uintptr {
-	if software || os.Getenv("VIVA_SOFTWARE_RENDERING") == "1" {
+func d3dDrivers(mode platform.Renderer, software bool) []uintptr {
+	if mode == platform.RendererGPU {
+		return []uintptr{1}
+	}
+	if mode == platform.RendererCPU || software {
 		return []uintptr{5}
 	}
 	return []uintptr{1, 5} // D3D_DRIVER_TYPE_HARDWARE, then WARP
@@ -349,7 +352,7 @@ func (renderer *renderer) createDeviceAndResources(software bool) error {
 	}
 	var status uintptr
 	var failure error
-	for _, driver := range d3dDrivers(software) {
+	for _, driver := range d3dDrivers(renderer.mode, software) {
 		status = renderer.acquireWindowDevice(driver)
 		if err := hresult(status); err != nil {
 			failure = err

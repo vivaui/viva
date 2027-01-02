@@ -115,6 +115,7 @@ func (a *gtkApplication) OpenWindow(config platform.Config) (platform.Window, er
 	if err := a.initialize(config.Class); err != nil {
 		return nil, err
 	}
+	config.Renderer = config.Renderer.Resolve()
 	g := a.g
 	a.nextID++
 	w := &gtkWindow{app: a, g: g, id: a.nextID, config: config, profileStart: started}
@@ -823,6 +824,9 @@ func (w *gtkWindow) handleWaylandResizeAllocated(width, height int32) bool {
 }
 
 func (w *gtkWindow) startCPU() error {
+	if w.config.Renderer == platform.RendererGPU {
+		return fmt.Errorf("linux: this GTK surface requires software rendering: %w", platform.ErrNoGraphics)
+	}
 	services, err := newTextServices()
 	if err != nil {
 		return err

@@ -2,6 +2,7 @@ package linux
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"sync/atomic"
 	"time"
@@ -56,9 +57,10 @@ type rendererStats struct {
 	partials uint64
 }
 
-// softwareRenderingRequested says the application asked for the CPU renderer,
-// as VIVA_SOFTWARE_RENDERING=1 asks for WARP on Windows.
-func softwareRenderingRequested() bool { return os.Getenv("VIVA_SOFTWARE_RENDERING") == "1" }
+// A diagnostic software Vulkan device is only allowed in Auto mode.
+func allowSoftwareVulkan(mode platform.Renderer) bool {
+	return mode == platform.RendererAuto && vulkanRenderingRequested()
+}
 
 // vulkanRenderingRequested keeps the software Vulkan device that the CPU
 // renderer would otherwise replace, for comparing the two paths on one machine.
@@ -99,17 +101,20 @@ func newWindowPainter(win *window, scale float32, clear platform.Color, rectangl
 	}
 	// The small drag surface needs reliable per-pixel alpha even on older
 	// Mesa drivers. It is painted once; moving it does not repaint its pixels.
-	if win.preview || softwareRenderingRequested() {
+	if win.preview && win.rendererMode == platform.RendererGPU {
+		return nil, fmt.Errorf("linux: the drag preview requires software rendering: %w", platform.ErrNoGraphics)
+	}
+	if win.preview || win.rendererMode == platform.RendererCPU {
 		return cpu()
 	}
-	if cpuRendererPreferred.Load() && !vulkanRenderingRequested() {
+	if win.rendererMode == platform.RendererAuto && cpuRendererPreferred.Load() && !vulkanRenderingRequested() {
 		return cpu()
 	}
 	vulkan, err := newVulkanWindow(win, scale, clear, rectangles, labels)
 	if err == nil {
 		return vulkan, nil
 	}
-	if !errors.Is(err, platform.ErrNoGraphics) {
+	if win.rendererMode == platform.RendererGPU || !errors.Is(err, platform.ErrNoGraphics) {
 		return nil, err
 	}
 	cpuRendererPreferred.Store(true)

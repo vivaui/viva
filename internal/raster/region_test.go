@@ -83,3 +83,34 @@ func TestRegionLimitFallsBackToTheWholeCanvas(t *testing.T) {
 		t.Fatalf("two corners clipped to the canvas cover %d pixels (%+v), want 200", got, small.Rects())
 	}
 }
+
+func TestRegionSubtractKeepsEveryUnrestoredPixel(t *testing.T) {
+	const n = 32
+	var missing, restored Region
+	missing.Set(render.Scissor{Right: n, Bottom: n})
+	var valid [n][n]bool
+	rng := rand.New(rand.NewSource(17))
+	for i := range 100 {
+		x, y := rng.Intn(n), rng.Intn(n)
+		cut := render.Scissor{Left: x, Top: y, Right: x + 1 + rng.Intn(6), Bottom: y + 1 + rng.Intn(6)}
+		if i == 0 {
+			cut = render.Scissor{Left: 10, Top: 12, Right: 15, Bottom: 21}
+		}
+		restored.Set(cut)
+		missing.Subtract(&restored)
+		for y := range n {
+			for x := range n {
+				valid[y][x] = valid[y][x] || covers(&restored, x, y) != 0
+				count := covers(&missing, x, y)
+				if count > 1 || !valid[y][x] && count == 0 || i == 0 && valid[y][x] && count != 0 {
+					t.Fatalf("step %d, pixel (%d, %d) restored=%v, coverage=%d", i, x, y, valid[y][x], count)
+				}
+			}
+		}
+	}
+	restored.Set(render.Scissor{Right: n, Bottom: n})
+	missing.Subtract(&restored)
+	if !missing.Empty() {
+		t.Fatal("whole redraw left missing pixels")
+	}
+}
