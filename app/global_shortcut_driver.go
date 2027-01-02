@@ -8,6 +8,7 @@ import (
 )
 
 func driverRegisterGlobalShortcut(s GlobalShortcut, pressed func()) (func(), error, bool) {
+	s.AppID = ""
 	system := activeDriverSystem.Load()
 	if system == nil {
 		if nonNativeSystemUsed.Load() {
@@ -51,6 +52,7 @@ func (driver *Driver) PressGlobalShortcut(s GlobalShortcut) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	s.AppID = ""
 	driver.activateSystem()
 	driver.system.globalMu.Lock()
 	var pressed func()

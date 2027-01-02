@@ -36,13 +36,14 @@ func nativeRegisterGlobalShortcutWithResult(s GlobalShortcut, pressed func(), co
 		if completed != nil {
 			onPortalResult = func(res linuxplatform.PortalGlobalShortcutResult) {
 				completed(GlobalShortcutResult{
-					Status:  mapPortalGlobalShortcutStatus(res.Status),
-					Trigger: res.Trigger,
-					Err:     res.Err,
+					Status:       mapPortalGlobalShortcutStatus(res.Status),
+					Trigger:      res.Trigger,
+					TriggerUnset: res.TriggerUnset,
+					Err:          mapPortalGlobalShortcutError(res.Err),
 				})
 			}
 		}
-		stop, err := linuxplatform.RegisterPortalGlobalShortcut(s.Modifiers, xdgKey, pressed, onPortalResult)
+		stop, err := linuxplatform.RegisterPortalGlobalShortcut(s.Modifiers, xdgKey, s.AppID, pressed, onPortalResult)
 		if err == nil {
 			return stop, nil
 		}
@@ -52,7 +53,7 @@ func nativeRegisterGlobalShortcutWithResult(s GlobalShortcut, pressed func(), co
 			}
 			// Ambiguous session with no portal: fall back to X11 XCB below.
 		} else {
-			return nil, err
+			return nil, mapPortalGlobalShortcutError(err)
 		}
 	}
 
@@ -61,6 +62,13 @@ func nativeRegisterGlobalShortcutWithResult(s GlobalShortcut, pressed func(), co
 		completed(GlobalShortcutResult{Status: GlobalShortcutBound})
 	}
 	return stop, err
+}
+
+func mapPortalGlobalShortcutError(err error) error {
+	if errors.Is(err, linuxplatform.ErrGlobalShortcutPermissionDenied) {
+		return fmt.Errorf("%w: %v", ErrPermissionDenied, err)
+	}
+	return err
 }
 
 func mapPortalGlobalShortcutStatus(status linuxplatform.PortalGlobalShortcutStatus) GlobalShortcutStatus {

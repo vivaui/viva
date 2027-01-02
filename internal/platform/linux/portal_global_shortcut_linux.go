@@ -16,9 +16,11 @@ import (
 )
 
 const (
+	portalRegistry             = "org.freedesktop.host.portal.Registry"
 	portalGlobalShortcuts      = "org.freedesktop.portal.GlobalShortcuts"
 	portalSession              = "org.freedesktop.portal.Session"
 	portalSessions             = portalPath + "/session/"
+	portalErrorNotAllowed      = "org.freedesktop.portal.Error.NotAllowed"
 	portalShortcutID           = "global-shortcut"
 	portalShortcutDescription  = "Global shortcut"
 	portalShortcutSetupTimeout = 2 * time.Second
@@ -27,6 +29,11 @@ const (
 // ErrGlobalShortcutUnsupported reports that the current desktop session does
 // not provide a session bus or the XDG GlobalShortcuts portal.
 var ErrGlobalShortcutUnsupported = errServiceMissing
+
+// ErrGlobalShortcutPermissionDenied reports that the desktop portal denied
+// global shortcut registration (for example because an unsandboxed process has
+// no resolved application ID matching a desktop entry).
+var ErrGlobalShortcutPermissionDenied = errors.New("linux: global shortcut permission denied")
 
 // ErrGlobalShortcutCanceled reports that the user dismissed or rejected the
 // desktop portal's shortcut request.
@@ -48,9 +55,10 @@ const (
 // returned in the portal's bound shortcuts list (which may reflect a user
 // remap in the portal dialog).
 type PortalGlobalShortcutResult struct {
-	Status  PortalGlobalShortcutStatus
-	Trigger string
-	Err     error
+	Status       PortalGlobalShortcutStatus
+	Trigger      string
+	TriggerUnset bool
+	Err          error
 }
 
 // LookupGlobalShortcutKey maps a normalized app.GlobalShortcut key name to both
@@ -124,20 +132,77 @@ func LookupGlobalShortcutKey(key string) (x11Symbol uint32, xdgName string, ok b
 //
 // The returned stop is idempotent and safe to call from inside pressed or
 // completed (an in-flight callback may finish after stop returns).
-func RegisterPortalGlobalShortcut(modifiers gfx.Modifiers, xdgKey string, pressed func(), completed func(PortalGlobalShortcutResult)) (func(), error) {
+func RegisterPortalGlobalShortcut(modifiers gfx.Modifiers, xdgKey, appID string, pressed func(), completed func(PortalGlobalShortcutResult)) (func(), error) {
+	return registerPortalGlobalShortcutWithDial(dbus.DialSession, modifiers, xdgKey, appID, pressed, completed)
+}
+
+func registerPortalGlobalShortcutWithDial(dial func() (*dbus.Conn, error), modifiers gfx.Modifiers, xdgKey, appID string, pressed func(), completed func(PortalGlobalShortcutResult)) (func(), error) {
 	if pressed == nil {
 		return nil, errors.New("linux: global shortcut callback is nil")
 	}
-	conn, err := dbus.DialSession()
+	conn, err := dial()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrGlobalShortcutUnsupported, err)
 	}
 	stop, err := registerPortalGlobalShortcutOnConn(conn, modifiers, xdgKey, pressed, completed)
-	if err != nil {
-		conn.Close()
+	if err == nil {
+		return stop, nil
+	}
+	conn.Close()
+	if !errors.Is(err, ErrGlobalShortcutPermissionDenied) {
 		return nil, err
 	}
+	appID = normalizePortalAppID(appID)
+	if appID == "" {
+		return nil, err
+	}
+	// CreateSession already bound conn's sender to an empty app ID inside
+	// xdg-desktop-portal, so host registration must happen on a fresh
+	// connection before any org.freedesktop.portal call.
+	retryConn, dialErr := dial()
+	if dialErr != nil {
+		return nil, fmt.Errorf("%w (app registry dial failed: %v)", err, dialErr)
+	}
+	if regErr := registerPortalAppID(retryConn, appID); regErr != nil {
+		retryConn.Close()
+		return nil, fmt.Errorf("%w (app registry %q: %v)", err, appID, regErr)
+	}
+	stop, retryErr := registerPortalGlobalShortcutOnConn(retryConn, modifiers, xdgKey, pressed, completed)
+	if retryErr != nil {
+		retryConn.Close()
+		return nil, retryErr
+	}
 	return stop, nil
+}
+
+// normalizePortalAppID returns the trimmed desktop application ID if it is
+// safe to send to org.freedesktop.host.portal.Registry.Register, or "".
+// It intentionally does not fall back to the executable basename, because an
+// unrelated <exe>.desktop file could claim the shortcut or miss the real ID.
+func normalizePortalAppID(appID string) string {
+	appID = strings.TrimSpace(appID)
+	if appID == "" || strings.ContainsAny(appID, `/\`) {
+		return ""
+	}
+	for _, r := range appID {
+		if r < ' ' || r == 0x7f {
+			return ""
+		}
+	}
+	return appID
+}
+
+func registerPortalAppID(conn portalCaller, appID string) error {
+	_, err := conn.Call(portalName, portalPath, portalRegistry, "Register", "sa{sv}", encodeRegisterApp(appID))
+	return err
+}
+
+func encodeRegisterApp(appID string) []byte {
+	var encoder dbus.Encoder
+	encoder.String(appID)
+	options := encoder.BeginArray(8)
+	encoder.EndArray(options)
+	return encoder.Bytes()
 }
 
 func registerPortalGlobalShortcutOnConn(conn *dbus.Conn, modifiers gfx.Modifiers, xdgKey string, pressed func(), completed func(PortalGlobalShortcutResult)) (func(), error) {
@@ -181,6 +246,9 @@ func registerPortalGlobalShortcutOnConn(conn *dbus.Conn, modifiers gfx.Modifiers
 	if err != nil {
 		if busServiceMissing(err) || isPortalNotSupportedError(err) {
 			return nil, fmt.Errorf("%w: %v", ErrGlobalShortcutUnsupported, err)
+		}
+		if isPortalNotAllowedError(err) {
+			return nil, fmt.Errorf("%w: %w", ErrGlobalShortcutPermissionDenied, err)
 		}
 		return nil, fmt.Errorf("linux: global shortcuts portal CreateSession: %w", err)
 	}
@@ -331,9 +399,13 @@ func runPortalShortcutLoop(
 					if message.Signature == "s" {
 						text = message.Args().String()
 					}
+					err := error(&dbus.Error{Name: message.ErrorName, Text: text})
+					if isPortalNotAllowedError(err) {
+						err = fmt.Errorf("%w: %w", ErrGlobalShortcutPermissionDenied, err)
+					}
 					reportResult(PortalGlobalShortcutResult{
 						Status: PortalGlobalShortcutFailed,
-						Err:    &dbus.Error{Name: message.ErrorName, Text: text},
+						Err:    err,
 					})
 					return
 				}
@@ -351,8 +423,9 @@ func runPortalShortcutLoop(
 					switch code {
 					case 0:
 						reportResult(PortalGlobalShortcutResult{
-							Status:  PortalGlobalShortcutBound,
-							Trigger: boundTrigger,
+							Status:       PortalGlobalShortcutBound,
+							Trigger:      boundTrigger,
+							TriggerUnset: strings.TrimSpace(boundTrigger) == "",
 						})
 					case 1:
 						reportResult(PortalGlobalShortcutResult{
@@ -462,6 +535,14 @@ func isPortalNotSupportedError(err error) bool {
 		return false
 	}
 	return failure.Name == "org.freedesktop.DBus.Error.NotSupported"
+}
+
+func isPortalNotAllowedError(err error) bool {
+	var failure *dbus.Error
+	if !errors.As(err, &failure) {
+		return false
+	}
+	return failure.Name == portalErrorNotAllowed
 }
 
 func sessionHandle(uniqueName, token string) string {
