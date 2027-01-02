@@ -34,6 +34,13 @@ type DialogOptions struct {
 	// Header is the title's metrics: zero keeps the overlay title, AlertDialogHeader
 	// gives a confirmation the alert dialog's larger one.
 	Header DialogHeader
+	// DragID, when non-zero, makes the title bar a non-focusable drag target
+	// that moves the surface by Offset, clamped inside the viewport margin.
+	DragID gfx.ID
+	// Offset shifts the centered dialog surface when DragID is set.
+	Offset gfx.Point
+	// Dragging shows the grabbing cursor on the title bar while a drag is active.
+	Dragging bool
 }
 
 // AlertDialogHeader is the header a confirmation takes from components.AlertDialog:
@@ -171,6 +178,11 @@ func (dialog Dialog) layout(scratch *overlayLines, description string) (DialogLa
 	header := dialog.options.Header.Resolve(metrics)
 	headerHeight := header.Height(metrics, len(lines))
 	content := dialog.contentBounds(width, headerHeight)
+	if !dialog.options.DragID.IsZero() {
+		clamped := base.ClampDialogOffset(dialog.viewport, gfx.Size{Width: content.Width, Height: content.Height}, dialog.options.Offset)
+		content.X += clamped.X
+		content.Y += clamped.Y
+	}
 	inner := content.Inset(gfx.All(padding))
 	footerHeight := dialogFooterHeight(metrics, dialog.options.ButtonSize)
 	bodyY := inner.Y + headerHeight + metrics.GapItem*dialogGapsAboveBody
@@ -223,6 +235,26 @@ func (dialog Dialog) Begin(title, description string) DialogLayout {
 	// The surface is opaque to pointers: pressing its padding must not reach the
 	// dismiss target behind it.
 	dialog.canvas.Block(content)
+	if !dialog.options.DragID.IsZero() && !dialog.disabled {
+		dragWidth := content.Width
+		if !dialog.hideClose {
+			dragWidth = max(layout.Close.X-content.X, 0)
+		}
+		dragRect := gfx.Rect{
+			X:      content.X,
+			Y:      content.Y,
+			Width:  dragWidth,
+			Height: (layout.Header.Y - content.Y) + layout.Header.Height,
+		}
+		cursor := gfx.PointerCursorGrab
+		if dialog.options.Dragging {
+			cursor = gfx.PointerCursorGrabbing
+		}
+		dialog.canvas.HitWithOptions(dialog.options.DragID, dragRect, title, gfx.HitOptions{
+			SkipFocus: true,
+			Cursor:    cursor,
+		})
+	}
 	header := dialog.options.Header.Resolve(metrics)
 
 	dialog.canvas.Label(title, gfx.Rect{X: inner.X, Y: inner.Y, Width: inner.Width, Height: header.TitleHeight}, gfx.TextStyle{
