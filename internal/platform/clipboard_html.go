@@ -46,18 +46,20 @@ func ClipboardHTMLText(data []byte) string {
 // StartFragment and EndFragment name, or the whole document when a writer left
 // them out or got them wrong. It returns "" for a block without a header.
 func CFHTMLFragment(block []byte) string {
+	// The header ends where the document starts, and ends at the latest at
+	// the first tag.
+	header := block
+	if tag := bytes.IndexByte(header, '<'); tag >= 0 {
+		header = header[:tag]
+	}
 	field := func(name string) int {
-		// The header ends where the document starts, and ends at the latest at
-		// the first tag.
-		header := block
-		if tag := bytes.IndexByte(header, '<'); tag >= 0 {
-			header = header[:tag]
-		}
 		_, value, ok := bytes.Cut(header, []byte(name+":"))
 		if !ok {
 			return -1
 		}
-		value, _, _ = bytes.Cut(value, []byte("\n"))
+		if end := bytes.IndexAny(value, "\r\n"); end >= 0 {
+			value = value[:end]
+		}
 		n, err := strconv.Atoi(string(bytes.TrimSpace(value)))
 		if err != nil {
 			return -1
