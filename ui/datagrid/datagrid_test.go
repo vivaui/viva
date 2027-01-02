@@ -354,6 +354,25 @@ func (s *sheet) press(modifier gfx.Modifiers, x, y float32) {
 	s.must(s.driver.Paint())
 }
 
+func TestAMarkInAHeadingTakesNoPresses(t *testing.T) {
+	s := openSheet(t)
+	s.columns[0].Marks = []datagrid.HeaderMark{{Icon: &gfx.Icon{ViewBox: 24}}}
+	s.columns[0].Buttons = []datagrid.HeaderButton{{Icon: &gfx.Icon{ViewBox: 24}, Label: "Sort"}}
+	s.pressed = [2]int{-1, -1}
+	s.must(s.driver.Paint())
+	var sort gfx.Rect
+	for _, hit := range s.driver.Snapshot().Hits {
+		if hit.Label == "Sort" {
+			sort = hit.Bounds
+		}
+	}
+	// The mark is where a button would be before this one.
+	s.press(0, sort.X-12, sort.Y+sort.Height/2)
+	if s.pressed != [2]int{-1, -1} || len(s.grid.Selection.Columns()) != 1 {
+		t.Fatalf("pressed %v and selected %v", s.pressed, s.grid.Selection.Columns())
+	}
+}
+
 // clickLabel clicks the control with a label.
 func (s *sheet) clickLabel(label string) {
 	s.t.Helper()
