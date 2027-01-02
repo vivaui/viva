@@ -24,16 +24,39 @@ func (editor *Editor) spliceText(start, end int) {
 // rebuildText makes text the value again: from the cached text's kept ends and the
 // store's bytes between them when it has them, else from the whole store.
 func (editor *Editor) rebuildText() {
-	if editor.textBase {
-		head, tail := editor.keepPrefixBytes, editor.keepSuffixBytes
+	head, tail, size := editor.keepPrefixBytes, editor.keepSuffixBytes, editor.runes.Bytes()
+	switch {
+	case !editor.textBase:
+		editor.text = editor.runes.String()
+		editor.textAppend = nil
+	case head == len(editor.text) && tail == 0:
+		// Builder.String promises an immutable prefix. Never grow an existing
+		// builder beyond its capacity: its normal growth would reserve space
+		// proportional to the document for just one more keystroke.
+		b := editor.textAppend
+		if b == nil {
+			b = new(strings.Builder)
+			editor.textAppend = b
+		}
+		if b.Len() != head || b.Cap() < size {
+			b.Reset()
+			b.Grow(size + min(size/8, leafBytes))
+			b.WriteString(editor.text)
+		}
+		editor.runes.WriteBytes(b, head, size)
+		editor.text = b.String()
+	case head == size && editor.textAppend != nil && size >= editor.textAppend.Len()/2:
+		// Backspace can shorten the view, never the published backing bytes.
+		// A subsequent append will see the length mismatch and start afresh.
+		editor.text = editor.text[:size]
+	default:
+		editor.textAppend = nil
 		var builder strings.Builder
-		builder.Grow(editor.runes.Bytes())
+		builder.Grow(size)
 		builder.WriteString(editor.text[:head])
-		editor.runes.WriteBytes(&builder, head, editor.runes.Bytes()-tail)
+		editor.runes.WriteBytes(&builder, head, size-tail)
 		builder.WriteString(editor.text[len(editor.text)-tail:])
 		editor.text = builder.String()
-	} else {
-		editor.text = editor.runes.String()
 	}
 	editor.runes.visualLine = ""
 	editor.textValid, editor.textBase = true, false

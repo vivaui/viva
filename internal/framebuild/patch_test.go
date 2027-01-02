@@ -151,6 +151,11 @@ func TestPatchedFrameIsTheFrameBuiltInFull(t *testing.T) {
 			if len(screen.labels) != len(full.labels) || len(full.labels) != 0 && !reflect.DeepEqual(screen.labels, full.labels) {
 				t.Fatalf("seed %d step %d: a changed label was not sent", seed, step)
 			}
+			for i, source := range patching.clippedTexts {
+				if source.Value != "" && sameLabelStorage(screen.labels[i].Value, source.Value) {
+					t.Fatalf("seed %d step %d: retained label %d aliases its source", seed, step, i)
+				}
+			}
 			patching.Trim()
 			full.Trim()
 		}
