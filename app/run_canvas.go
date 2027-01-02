@@ -229,6 +229,10 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 	if normalized.Paint != nil || normalized.OnScroll != nil {
 		scrollHandler = painter.scroll
 	}
+	var pinchHandler platform.PinchHandler
+	if normalized.OnPinch != nil {
+		pinchHandler = painter.pinch
+	}
 	var dropHandler platform.FileDropHandler
 	if normalized.OnFileDrop != nil {
 		dropHandler = painter.fileDrop
@@ -302,6 +306,7 @@ func nativeWindowConfig(normalized *Config, painter *painter) (platform.Config, 
 		OnActivate:       painter.activateHandler(normalized.OnActivate),
 		OnDeactivate:     painter.deactivateHandler(),
 		OnScroll:         scrollHandler,
+		OnPinch:          pinchHandler,
 		OnFileDrop:       dropHandler,
 		OnRedraw:         redrawHandler,
 		OnTextRedraw:     textRedraw,

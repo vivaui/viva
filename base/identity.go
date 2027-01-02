@@ -300,6 +300,9 @@ func (p *Page) finishIdentityOwner(owner *identityOwner) {
 			if owner.holds(p, entry.epoch) {
 				controls = append(controls, id)
 			} else {
+				if p.pinchRoute == pinchRouteControl && p.pinchControl == id {
+					p.dropPinch()
+				}
 				delete(p.controls, id)
 				if entry.claimed {
 					p.claims = slices.DeleteFunc(p.claims, func(claimed gfx.ID) bool { return claimed == id })
@@ -516,6 +519,7 @@ func (p *Page) closeIdentities() {
 	p.layoutAnchors = nil
 	p.popupAnchors, p.anchorNames = nil, nil
 	p.popupAnchorPeak, p.anchorNamePeak = 0, 0
+	p.clearPinch()
 	p.trimFocusFields()
 	if p.View.Frame != nil {
 		p.View.Frame.Scrolls.close()

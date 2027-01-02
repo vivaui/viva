@@ -70,3 +70,35 @@ func TestBrowserTouchTapsPansAndPresses(t *testing.T) {
 		t.Fatalf("lifting the held finger left %d clicks, want 2", clicks)
 	}
 }
+
+func TestBrowserTwoFingerTouchPinchForwardsToOnPinch(t *testing.T) {
+	var canvas gfx.Canvas
+	var events []gfx.PinchEvent
+	config := Config{
+		Paint: func(canvas *gfx.Canvas, _ gfx.Size) {
+			canvas.HitWithOptions(gfx.Item(2), gfx.Rect{Width: 400, Height: 400}, "Canvas", gfx.HitOptions{Role: gfx.RoleGroup})
+		},
+		OnPinch: func(event gfx.PinchEvent) gfx.EventResult {
+			events = append(events, event)
+			return gfx.EventResult{Handled: true, Repaint: true}
+		},
+	}
+	painter := newPainter(&canvas, &config)
+	painter.width, painter.height = 400, 400
+	painter.repaint()
+	touch := func(id int32, kind gfx.PointerEventKind, x, y float32) {
+		painter.pointerEvent(gfx.PointerEvent{Kind: kind, Button: gfx.PointerButtonPrimary, X: x, Y: y, Device: gfx.PointerTouch, PointerID: id})
+	}
+
+	touch(1, gfx.PointerDown, 100, 200)
+	touch(2, gfx.PointerDown, 200, 200)
+	touch(2, gfx.PointerMove, 300, 200)
+	touch(2, gfx.PointerUp, 300, 200)
+	touch(1, gfx.PointerUp, 100, 200)
+	if len(events) != 3 || events[0].Phase != gfx.PinchBegin || events[1].Phase != gfx.PinchChange || events[2].Phase != gfx.PinchEnd {
+		t.Fatalf("events = %+v, want begin, change and end", events)
+	}
+	if events[1].Scale != 2 || events[1].Delta != 2 || events[1].Target != gfx.Item(2) {
+		t.Fatalf("change event = %+v, want scale 2, delta 2, target 2", events[1])
+	}
+}

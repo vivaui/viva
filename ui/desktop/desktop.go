@@ -20,7 +20,7 @@ import (
 )
 
 // Configure returns config with the page's Tree, Paint, TextInput, OnScroll,
-// OnKey, OnShortcut, OnPointer and OnFileDrop:
+// OnPinch, OnKey, OnShortcut, OnPointer and OnFileDrop:
 //
 //   - Tree: config's is adopted when the page was given none; a different one panics.
 //   - Paint paints the page's view over the whole window.
@@ -28,6 +28,8 @@ import (
 //     focused field (a terminal of the application's, say).
 //   - OnScroll scrolls an open Select, then the page's scroll areas, and gives
 //     what they leave to config's.
+//   - OnPinch gives a Control's Pinch handler the gesture over it, and falls
+//     back to config's when unhandled.
 //   - OnKey, OnShortcut and OnPointer give a DragState its drag, a Shortcut its
 //     chord and a Control its own events, then config's the rest.
 //   - OnFileDrop gives files dragged from the system to the FileDropState area
@@ -56,12 +58,12 @@ func Configure(page *ui.Page, config app.Config) app.Config {
 	}
 	attached := ui.Host{
 		Tree: config.Tree, Paint: config.Paint, TextInput: config.TextInput,
-		OnScroll: config.OnScroll, OnKey: config.OnKey, OnShortcut: config.OnShortcut, OnPointer: config.OnPointer,
+		OnScroll: config.OnScroll, OnPinch: config.OnPinch, OnKey: config.OnKey, OnShortcut: config.OnShortcut, OnPointer: config.OnPointer,
 		OnFileDrop: config.OnFileDrop, Clipboard: systemClipboard{}, ThreadID: app.ThreadID,
 	}
 	page.Attach(&attached)
 	config.Tree, config.Paint, config.TextInput = attached.Tree, attached.Paint, attached.TextInput
-	config.OnScroll, config.OnKey, config.OnShortcut, config.OnPointer = attached.OnScroll, attached.OnKey, attached.OnShortcut, attached.OnPointer
+	config.OnScroll, config.OnPinch, config.OnKey, config.OnShortcut, config.OnPointer = attached.OnScroll, attached.OnPinch, attached.OnKey, attached.OnShortcut, attached.OnPointer
 	config.OnFileDrop = attached.OnFileDrop
 	invalidator := windowInvalidator(page.GetConfig().Invalidator, config.Invalidator)
 	config.Invalidator = invalidator

@@ -84,6 +84,13 @@ func (p *painter) carryTouch(step interaction.TouchStep) bool {
 		}
 		changed = changed || moved
 	}
+	if step.Pinch != interaction.PinchNone {
+		phase := gfx.PinchPhase(step.Pinch)
+		if p.applyPinch(phase, step.PinchX, step.PinchY, step.PinchScale, step.PinchDelta, t.modifiers) && !t.advancing {
+			p.repaint()
+			changed = true
+		}
+	}
 	if step.Wake && p.scheduleFrame != nil {
 		p.scheduleFrame(step.WakeAfter)
 	}

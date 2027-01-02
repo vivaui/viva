@@ -42,6 +42,7 @@ type KeyHandler = platform.KeyHandler
 type ShortcutHandler = platform.ShortcutHandler
 type ScrollEvent = platform.ScrollEvent
 type ScrollHandler = platform.ScrollHandler
+type PinchHandler = platform.PinchHandler
 type FileDropEvent = platform.FileDropEvent
 type FileDropHandler = platform.FileDropHandler
 type FileDropPhase = platform.FileDropPhase
@@ -218,6 +219,7 @@ type runState struct {
 	nodes           []platform.AccessibilityNode
 	shortcutHandler ShortcutHandler
 	scrollHandler   ScrollHandler
+	pinchHandler    PinchHandler
 	dropHandler     FileDropHandler
 	redrawHandler   platform.RedrawHandler
 	// textRedrawHandler repaints after a native text event, without running the
@@ -478,6 +480,7 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 	state.accessibility, state.nodes = config.OnAccessibility, config.Accessibility
 	state.shortcutHandler = config.OnShortcut
 	state.scrollHandler = config.OnScroll
+	state.pinchHandler = config.OnPinch
 	state.dropHandler = config.OnFileDrop
 	state.redrawHandler = config.OnRedraw
 	state.textRedrawHandler = config.TextRedraw()
@@ -545,6 +548,7 @@ func (application *nativeApplication) OpenWindow(config Config) (platform.Window
 		key_events_enabled:        C.int(boolInt(config.OnKey != nil || config.OnShortcut != nil || config.ModifierTaps)),
 		modifier_taps_enabled:     C.int(boolInt(config.ModifierTaps)),
 		scroll_events_enabled:     C.int(boolInt(config.OnScroll != nil)),
+		pinch_events_enabled:      C.int(boolInt(config.OnPinch != nil)),
 		file_drop_enabled:         C.int(boolInt(config.OnFileDrop != nil)),
 		redraw_events_enabled:     C.int(boolInt(config.OnRedraw != nil)),
 		dynamic_text_input:        C.int(boolInt(config.DynamicTextInput)),

@@ -35,6 +35,8 @@ type Config struct {
 	OnKey      func(event gfx.KeyEvent) gfx.EventResult
 	OnShortcut func(event gfx.KeyEvent) gfx.EventResult
 	OnScroll   func(event gfx.ScrollEvent) gfx.EventResult
+	// OnPinch receives two-finger pinch gestures (its begin, each change and its end).
+	OnPinch func(event gfx.PinchEvent) gfx.EventResult
 	// OnFileDrop receives files dragged from the page's outside over the
 	// canvas, and the drop. The browser reports no paths: the event's Files carry
 	// the chosen File objects.

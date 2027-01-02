@@ -1,4 +1,5 @@
 #import "core.h"
+#include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -432,6 +433,16 @@ extern void vivaScrollEvent(
     double y,
     int modifiers,
     int precise
+);
+extern void vivaPinchEvent(
+    uintptr_t callbackHandle,
+    void *view,
+    int phase,
+    double scale,
+    double delta,
+    double x,
+    double y,
+    int modifiers
 );
 
 extern void vivaCloseRequested(
@@ -1449,6 +1460,9 @@ static NSString *viva_single_line_paste(NSString *value) {
     BOOL _minimizeEventsEnabled;
     BOOL _keyEventsEnabled;
     BOOL _scrollEventsEnabled;
+    BOOL _pinchEventsEnabled;
+    BOOL _pinchActive;
+    double _pinchScale;
     BOOL _fileDropEnabled;
     BOOL _modifierTapsEnabled;
     int _windowMode;
@@ -1530,6 +1544,7 @@ static NSString *viva_single_line_paste(NSString *value) {
                         clearColor:(MTLClearColor)clearColor;
 - (void)enableFileDrops;
 - (void)setModifierTapsEnabled:(BOOL)enabled;
+- (void)setPinchEventsEnabled:(BOOL)enabled;
 - (void)render;
 - (void)setClearComposition:(MTLClearColor)clear;
 - (void)renderWaitingForSchedule:(BOOL)wait;
@@ -1707,6 +1722,7 @@ static int viva_navigation_command(SEL selector) {
         _resizeEventsEnabled = resizeEventsEnabled;
         _keyEventsEnabled = keyEventsEnabled;
         _scrollEventsEnabled = scrollEventsEnabled;
+        _pinchScale = 1.0;
         _windowMode = windowMode;
         _titlebarHeight = VIVA_DEFAULT_TITLEBAR_HEIGHT;
         _textFrame = NSMakeRect(
@@ -2194,6 +2210,14 @@ static int viva_navigation_command(SEL selector) {
     _modifierTapsEnabled = enabled;
 }
 
+- (void)setPinchEventsEnabled:(BOOL)enabled {
+    _pinchEventsEnabled = enabled;
+    if (!enabled) {
+        _pinchActive = NO;
+        _pinchScale = 1.0;
+    }
+}
+
 - (void)enableFileDrops {
     _fileDropEnabled = YES;
     [self registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
@@ -2349,6 +2373,96 @@ static int viva_navigation_command(SEL selector) {
         (double)y,
         modifiers,
         precise ? 1 : 0
+    );
+}
+
+- (void)magnifyWithEvent:(NSEvent *)event {
+    if (_callbackHandle == 0 || !_pinchEventsEnabled) {
+        return;
+    }
+    int phase = 0;
+    switch (event.phase) {
+        case NSEventPhaseBegan:
+            phase = 1; // gfx.PinchBegin
+            break;
+        case NSEventPhaseChanged:
+            phase = 2; // gfx.PinchChange
+            break;
+        case NSEventPhaseEnded:
+        case NSEventPhaseCancelled:
+            phase = 3; // gfx.PinchEnd
+            break;
+        default:
+            return;
+    }
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    [self emitPinchPhase:phase
+           magnification:(double)event.magnification
+                       x:point.x
+                       y:self.bounds.size.height - point.y
+               modifiers:viva_modifier_flags(event.modifierFlags)];
+}
+
+- (void)emitPinchPhase:(int)phase
+         magnification:(double)magnification
+                     x:(CGFloat)x
+                     y:(CGFloat)y
+             modifiers:(int)modifiers {
+    if (_callbackHandle == 0 || !_pinchEventsEnabled) {
+        return;
+    }
+    const double minFactor = 1e-4;
+    double scale = 1.0;
+    double delta = 1.0;
+    switch (phase) {
+        case 1: // gfx.PinchBegin
+            _pinchActive = YES;
+            _pinchScale = 1.0;
+            scale = 1.0;
+            delta = 1.0;
+            break;
+        case 2: { // gfx.PinchChange
+            if (!_pinchActive) {
+                _pinchActive = YES;
+                _pinchScale = 1.0;
+            }
+            double nextDelta = 1.0 + magnification;
+            if (!isfinite(nextDelta)) {
+                nextDelta = 1.0;
+            } else if (nextDelta < minFactor) {
+                nextDelta = minFactor;
+            }
+            double nextScale = _pinchScale * nextDelta;
+            if (!isfinite(nextScale)) {
+                nextScale = _pinchScale >= minFactor ? _pinchScale : 1.0;
+                nextDelta = 1.0;
+            } else if (nextScale < minFactor) {
+                nextScale = minFactor;
+                nextDelta = _pinchScale >= minFactor ? nextScale / _pinchScale : 1.0;
+            }
+            _pinchScale = nextScale;
+            scale = nextScale;
+            delta = nextDelta;
+            break;
+        }
+        case 3: // gfx.PinchEnd
+            scale = (_pinchActive && isfinite(_pinchScale) && _pinchScale >= minFactor) ? _pinchScale : 1.0;
+            delta = 1.0;
+            _pinchActive = NO;
+            _pinchScale = 1.0;
+            break;
+        default:
+            return;
+    }
+    vivaPinchEvent(
+        _callbackHandle,
+        self,
+        phase,
+        scale,
+        delta,
+        (double)x,
+        (double)y,
+        modifiers
     );
 }
 
@@ -2923,6 +3037,11 @@ static void viva_set_secure_event_input(BOOL on) {
     }
     // The keys that were down will be released to whichever window has the
     // keyboard now, so the application must let go of them here.
+    if ([notification.name isEqualToString:NSWindowDidResignKeyNotification] &&
+        notification.object == self.window) {
+        _pinchActive = NO;
+        _pinchScale = 1.0;
+    }
     if ([notification.name isEqualToString:NSWindowDidResignKeyNotification] &&
         notification.object == self.window && _callbackHandle != 0 && _keyEventsEnabled) {
         vivaFocusLost(_callbackHandle, self);
@@ -5011,6 +5130,7 @@ static NSRect viva_screens_union(void) {
     BOOL _closeInterceptEnabled;
     BOOL _fileDropEnabled;
     BOOL _modifierTapsEnabled;
+    BOOL _pinchEventsEnabled;
     BOOL _closeConfirmed;
     uintptr_t _callbackHandle;
     BOOL _running;
@@ -5043,6 +5163,7 @@ static NSRect viva_screens_union(void) {
                         callbackHandle:(uintptr_t)callbackHandle;
 - (void)setFileDropEnabled:(BOOL)enabled;
 - (void)setModifierTapsEnabled:(BOOL)enabled;
+- (void)setPinchEventsEnabled:(BOOL)enabled;
 - (void)confirmClose;
 - (void)hideWindow;
 - (void)showWindow;
@@ -5150,6 +5271,10 @@ static NSRect viva_screens_union(void) {
 
 - (void)setModifierTapsEnabled:(BOOL)enabled {
     _modifierTapsEnabled = enabled;
+}
+
+- (void)setPinchEventsEnabled:(BOOL)enabled {
+    _pinchEventsEnabled = enabled;
 }
 
 - (void)dealloc {
@@ -5296,6 +5421,7 @@ static NSRect viva_screens_union(void) {
         [view enableFileDrops];
     }
     [view setModifierTapsEnabled:_modifierTapsEnabled];
+    [view setPinchEventsEnabled:_pinchEventsEnabled];
     [view setTitlebarHeight:_titlebarHeight];
     if (_windowMode == VIVA_WINDOW_CUSTOM_TITLEBAR) {
         [self keepTrafficLightsCentered];
@@ -6564,6 +6690,7 @@ void *viva_application_open_window(viva_window_config config) {
                                                                    callbackHandle:config.callback_handle];
         [delegate setFileDropEnabled:config.file_drop_enabled != 0];
         [delegate setModifierTapsEnabled:config.modifier_taps_enabled != 0];
+        [delegate setPinchEventsEnabled:config.pinch_events_enabled != 0];
         if (delegate == nil) {
             [rectangleBuffer release];
             [textPipeline release];

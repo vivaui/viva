@@ -219,8 +219,11 @@ type Config struct {
 	// TakeTextMenu hands the adapter the text menu the runtime wants shown, once the
 	// adapter has delivered a press and presented the frame it produced. It returns
 	// false when no menu was asked for. Nil means the runtime shows none.
-	TakeTextMenu     func() (TextMenuRequest, bool)
-	DynamicTextInput bool
+	TakeTextMenu func() (TextMenuRequest, bool)
+	// OnPinch, when set, receives two-finger pinch gestures from a trackpad or
+	// touch screen. Nil disables native pinch reporting on adapters that gate
+	// on it.
+	OnPinch PinchHandler
 	// ReadOnlyTextFocused reports the last painted focused hit. Linux uses it
 	// to recheck a disabled native input before routing a new key.
 	ReadOnlyTextFocused func() bool
@@ -236,8 +239,9 @@ type Config struct {
 	NativeViews []NativeView
 	// Anchor is where a WindowPanel appears: beside the status item that was
 	// clicked. Without one the panel is centered on the screen.
-	Anchor    ScreenRect
-	HasAnchor bool
+	Anchor           ScreenRect
+	HasAnchor        bool
+	DynamicTextInput bool
 }
 
 // WindowActions are the operations behind the minimize, maximize and close
@@ -909,6 +913,13 @@ type ScrollEvent struct {
 
 // ScrollHandler applies one scroll gesture and returns an optional repaint.
 type ScrollHandler func(ScrollEvent) (Frame, error)
+
+// PinchHandler applies one step of a two-finger pinch gesture at X,Y in
+// logical window pixels and returns an optional repaint. Scale is
+// cumulative relative to the start of the gesture (1 at PinchBegin), and
+// Delta is the multiplier since the previous event (1 at PinchBegin and
+// PinchEnd).
+type PinchHandler func(phase gfx.PinchPhase, x, y, scale, delta float32, modifiers input.Modifiers) (Frame, error)
 
 // FileDropPhase is where a drag of files from the system is.
 type FileDropPhase uint8
